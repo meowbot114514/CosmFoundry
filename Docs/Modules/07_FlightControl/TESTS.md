@@ -13,7 +13,29 @@
 | FLT-A05 | `CosmFoundry.Flight.ThrottleCut` | 油门轴/切断/虚拟输入 | TODO |
 | FLT-A06 | `CosmFoundry.Flight.NodeEntry` | K/6/7/节点阶段入口 | TODO |
 
-## 2. 无渲染 smoke
+## 2. 多星球 QA（控制器入口）
+
+```powershell
+# 依次巡测 5 个天体
+... -game -windowed -CosmInfiniteFuel -CosmPlanetTour
+
+# 单天体
+... -game -windowed -CosmInfiniteFuel -CosmStartBody=Vesper -CosmStartAlt=80
+```
+
+控制台：
+
+```text
+CosmOrbitBody <BodyName> <AltitudeKm>
+```
+
+用途：
+
+- 验证 `UpdatePlanetLODArbiter` 在 SOI 切换时把 PQS 详细权交给正确天体。
+- 验证 shell → PQS → 近地/着陆的显示切换。
+- 复现并回归 Vesper/Ceria 错误仲裁、六边形 shell 等视觉问题。
+
+## 3. 无渲染 smoke
 
 `RunAutoTransferSmoke.ps1` 覆盖：
 
@@ -22,7 +44,7 @@
 - 节点/有限点火入口。
 - `CosmSmoke: AutoTransfer PASS`。
 
-## 3. 手工验收
+## 4. 手工验收
 
 | ID | 场景 | 步骤 | 期望 |
 |---|---|---|---|
@@ -35,7 +57,7 @@
 | FLT-M07 | 地表 | V/L/E | 载具/EVA 切换明确；不丢船 |
 | FLT-M08 | PQS 着陆 | 从 10 km 降落到地面 | 相机/接触稳定；无 tile 接管 |
 
-## 4. 缺口
+## 5. 缺口
 
 1. 输入/相机/SAS 没有自动化；主要靠手工。
 2. 没有 Enhanced Input 上下文测试。

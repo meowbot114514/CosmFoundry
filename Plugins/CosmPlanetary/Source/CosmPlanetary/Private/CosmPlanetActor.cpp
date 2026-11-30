@@ -335,7 +335,14 @@ void ACosmPlanetActor::UpdateVisualState()
 	// The shell is the high layer. It remains through the start/end fade
 	// window and until PQS is dense enough to cover the view; below the end
 	// altitude it is hidden as soon as the near terrain is ready.
-	const int32 CoverageChunkThreshold = 2000;
+	//
+	// A fixed 2000-chunk threshold only works for the 2000 km home world. On
+	// Vesper (350 km) an 80 km orbit only needs a few hundred chunks, so the
+	// shell never hid and its hex cells were visible as a giant low-res sphere.
+	const double CoverageScale = FMath::Square(
+		FMath::Max(RadiusM, 1.0) / 2000000.0);
+	const int32 CoverageChunkThreshold = FMath::Clamp(
+		FMath::RoundToInt(2000.0 * CoverageScale), 128, 2000);
 	bool bShowShell = bFarShellOnly || !bArbiterDetailAllowed
 		|| bAbovePqsRange || AltitudeM > ShellBackdropEndM
 		|| (bPQSAllowed && (!bPQSReady || BuiltChunks < CoverageChunkThreshold));
@@ -371,7 +378,7 @@ void ACosmPlanetActor::UpdateVisualState()
 		{
 			LastVisualLogTime = Now;
 			UE_LOG(LogTemp, Warning,
-				TEXT("CosmVis %s dist=%.0f alt=%.0f shellOnly=%d pqs=%d chunks=%d vis=%d shell=%d suppressed=%d nearSuppressed=%d"),
+				TEXT("CosmVis %s dist=%.0f alt=%.0f shellOnly=%d pqs=%d chunks=%d vis=%d shell=%d suppressed=%d nearSuppressed=%d arbiter=%d above=%d pqsStart=%.0f"),
 				PlanetDefinition ? *PlanetDefinition->DisplayName.ToString() : TEXT("?"),
 				DistanceM, AltitudeM, bFarShellOnly ? 1 : 0,
 				bPQSAllowed ? 1 : 0,
@@ -379,7 +386,10 @@ void ACosmPlanetActor::UpdateVisualState()
 				Terrain ? Terrain->GetVisibleChunkCount() : -1,
 				FarShell ? (FarShell->IsVisible() ? 1 : 0) : -1,
 				Terrain ? (Terrain->IsSuppressed() ? 1 : 0) : -1,
-				bNearTerrainSuppressed ? 1 : 0);
+				bNearTerrainSuppressed ? 1 : 0,
+				bArbiterDetailAllowed ? 1 : 0,
+				bAbovePqsRange ? 1 : 0,
+				PqsPreheatStartM);
 		}
 	}
 }

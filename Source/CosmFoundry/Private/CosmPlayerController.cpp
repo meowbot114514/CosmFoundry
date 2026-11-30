@@ -470,6 +470,54 @@ void ACosmPlayerController::BeginPlay()
 			5.0f, false);
 	}
 
+	// Multi-planet visual QA: -CosmPlanetTour cycles the landable bodies,
+	// places the vessel in a 120 km orbit, then drops it to 2 km for a PQS
+	// reentry/streaming pass. This is a debug probe, not an auto-transfer.
+	if (World && FParse::Param(
+		FCommandLine::Get(), TEXT("CosmPlanetTour")))
+	{
+		PlanetTourStage = 0;
+		World->GetTimerManager().SetTimer(
+			PlanetTourTimer,
+			FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				RunPlanetTourStep();
+			}),
+			6.0f, false);
+	}
+
+	// Fast single-body QA probe: -CosmStartBody=Vesper -CosmStartAlt=80.
+	FString StartBody;
+	if (World && FParse::Value(
+		FCommandLine::Get(), TEXT("CosmStartBody="), StartBody)
+		&& !StartBody.IsEmpty())
+	{
+		float StartAltKm = 120.0f;
+		FParse::Value(
+			FCommandLine::Get(), TEXT("CosmStartAlt="), StartAltKm);
+		FTimerHandle StartHandle;
+		World->GetTimerManager().SetTimer(
+			StartHandle,
+			FTimerDelegate::CreateWeakLambda(
+				this, [this, StartBody, StartAltKm]()
+				{
+					CosmPossessVessel();
+					if (UWorld* W = GetWorld())
+					{
+						FTimerHandle OrbitHandle;
+						W->GetTimerManager().SetTimer(
+							OrbitHandle,
+							FTimerDelegate::CreateWeakLambda(
+								this, [this, StartBody, StartAltKm]()
+								{
+									CosmOrbitBody(StartBody, StartAltKm);
+								}),
+							1.5f, false);
+					}
+				}),
+			5.0f, false);
+	}
+
 	// The space-world camera is the anchored camera, not the legacy pawn
 	// control rotation. Initialise it explicitly at spawn: if Effective stays
 	// Auto, bEvaCameraMode is false and UpdateAnchoredCamera never runs, so
@@ -10984,43 +11032,79 @@ void ACosmPlayerController::UpdatePlanetLODArbiter()
 	}
 	const FVector FocusUniM = Origin->ToUniverseM(Focus->GetActorLocation());
 
+	// The SOI body is the authoritative "where am I" body. Picking by raw
+	// center distance is ambiguous near a moon (the parent planet can be
+	// numerically closer once its radius is subtracted), and it let Ceria keep
+	// the detailed quadtree while the player was in Vesper's SOI.
+	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
 	ACosmPlanetActor* Best = nullptr;
-	double BestDistanceM = TNumericLimits<double>::Max();
-	for (TActorIterator<ACosmPlanetActor> It(World); It; ++It)
+	bool bBestFromSoi = false;
+	if (Orbit)
 	{
-		ACosmPlanetActor* Planet = *It;
-		if (!Planet)
+		// Prefer the vessel's authoritative parent. Actor world location is a
+		// derived value and can be one origin/frame-drag step stale; using it
+		// here made the arbiter keep Ceria detailed while the vessel was
+		// already in Vesper's SOI.
+		if (const AVessel* Vessel = Cast<AVessel>(Focus))
 		{
-			continue;
+			FOrbitalElements Elements;
+			FCosmBodyHandle Parent;
+			if (Vessel->GetOrbitElements(Elements, Parent))
+			{
+				Best = Cast<ACosmPlanetActor>(Orbit->GetBodyActor(Parent));
+			}
 		}
-		const double DistanceM = FMath::Max(
-			FVector::Dist(FocusUniM, Planet->GetUniversePosMeters())
-				- Planet->GetRadiusMeters(), 0.0);
-		if (DistanceM < BestDistanceM)
+		if (!Best)
 		{
-			BestDistanceM = DistanceM;
-			Best = Planet;
+			const FCosmBodyHandle Soi = Orbit->FindSOIBody(FocusUniM);
+			Best = Cast<ACosmPlanetActor>(Orbit->GetBodyActor(Soi));
+		}
+		bBestFromSoi = Best != nullptr;
+	}
+	double BestDistanceM = Best ? 0.0 : TNumericLimits<double>::Max();
+
+	if (!Best)
+	{
+		for (TActorIterator<ACosmPlanetActor> It(World); It; ++It)
+		{
+			ACosmPlanetActor* Planet = *It;
+			if (!Planet)
+			{
+				continue;
+			}
+			const double DistanceM = FMath::Max(
+				FVector::Dist(FocusUniM, Planet->GetUniversePosMeters())
+					- Planet->GetRadiusMeters(), 0.0);
+			if (DistanceM < BestDistanceM)
+			{
+				BestDistanceM = DistanceM;
+				Best = Planet;
+			}
 		}
 	}
 
 	// Hysteresis: keep the current detailed planet unless the challenger is
 	// clearly closer. This stops a moon/planet handoff flickering at an SOI
-	// boundary and avoids rebuilding two quadtrees every second.
-	if (ACosmPlanetActor* Current = ArbiterDetailedPlanet.Get())
+	// boundary and avoids rebuilding two quadtrees every second. The SOI body
+	// bypasses it: crossing an SOI must switch authority immediately.
+	if (!bBestFromSoi)
 	{
-		if (Best && Best != Current)
+		if (ACosmPlanetActor* Current = ArbiterDetailedPlanet.Get())
 		{
-			const double CurrentDistanceM = FMath::Max(
-				FVector::Dist(FocusUniM, Current->GetUniversePosMeters())
-					- Current->GetRadiusMeters(), 0.0);
-			if (BestDistanceM > CurrentDistanceM * 0.85)
+			if (Best && Best != Current)
+			{
+				const double CurrentDistanceM = FMath::Max(
+					FVector::Dist(FocusUniM, Current->GetUniversePosMeters())
+						- Current->GetRadiusMeters(), 0.0);
+				if (BestDistanceM > CurrentDistanceM * 0.85)
+				{
+					Best = Current;
+				}
+			}
+			else if (!Best)
 			{
 				Best = Current;
 			}
-		}
-		else if (!Best)
-		{
-			Best = Current;
 		}
 	}
 
@@ -11031,7 +11115,6 @@ void ACosmPlayerController::UpdatePlanetLODArbiter()
 			Planet->SetArbiterDetailAllowed(Planet == Best);
 		}
 	}
-
 	if (Best != ArbiterDetailedPlanet.Get())
 	{
 		UE_LOG(LogTemp, Display,
@@ -13461,6 +13544,168 @@ void ACosmPlayerController::CosmHomeOrbit()
 		FColor(120, 235, 180));
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmHomeOrbit: 200 km around Foundry-1"));
+}
+
+void ACosmPlayerController::CosmOrbitBody(
+	const FString& BodyName, float AltitudeKm)
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("CosmOrbitBody"), TEXT("Debug"));
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World
+		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	UCosmOriginSubsystem* Origin = World
+		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	AVessel* Vessel = bMapMode ? GetMapVessel() : Cast<AVessel>(GetPawn());
+	if (!Vessel)
+	{
+		Vessel = Cast<AVessel>(GetPawn());
+	}
+	if (!Orbit || !Vessel || BodyName.IsEmpty())
+	{
+		CosmShowMessage(
+			TEXT("Usage: CosmOrbitBody <BodyName> <AltitudeKm> (possess a vessel first)"),
+			FColor::Orange);
+		return;
+	}
+
+	Orbit->UpdatePositionsNow();
+	TArray<FCosmBodyInfo> All;
+	Orbit->GetAllBodies(All);
+	FCosmBodyInfo Target;
+	bool bFound = false;
+	for (const FCosmBodyInfo& Body : All)
+	{
+		if (Body.Name.ToString().Equals(BodyName, ESearchCase::IgnoreCase))
+		{
+			Target = Body;
+			bFound = true;
+			break;
+		}
+	}
+	if (!bFound || Target.GM <= 0.0 || Target.SurfaceRadiusM <= 0.0)
+	{
+		CosmShowMessage(
+			FString::Printf(TEXT("Unknown or unsupported body: %s"), *BodyName),
+			FColor::Orange);
+		return;
+	}
+
+	const double AltM = FMath::Max(static_cast<double>(AltitudeKm), 1.0) * 1000.0;
+	const double RadiusM = Target.SurfaceRadiusM + AltM;
+	// Park on the day side so the visual test has useful lighting. The orbit
+	// normal is taken from the body's own heliocentric motion.
+	FVector Up = (-Target.UniPosM).GetSafeNormal();
+	if (Up.IsNearlyZero())
+	{
+		Up = FVector(0.0, 0.0, 1.0);
+	}
+	FVector Normal = FVector::CrossProduct(Up, Target.UniVelMps).GetSafeNormal();
+	if (Normal.IsNearlyZero())
+	{
+		Normal = FVector(0.0, 0.0, 1.0);
+	}
+	const FVector Tangent = FVector::CrossProduct(Normal, Up).GetSafeNormal();
+	const FVector RelPosM = Up * RadiusM;
+	const FVector RelVelMps = Tangent * FMath::Sqrt(Target.GM / RadiusM);
+	if (!Vessel->ForceRailsStateAround(
+		Target.Handle, Target.UniPosM + RelPosM, RelVelMps))
+	{
+		CosmShowMessage(TEXT("Could not place vessel in that body's SOI"), FColor::Orange);
+		return;
+	}
+	if (Time)
+	{
+		Time->SetWarpIndex(0);
+	}
+	if (Origin)
+	{
+		Origin->SetFocusActor(Vessel);
+	}
+	CosmShowMessage(
+		FString::Printf(TEXT("%s orbit: %.0f km circular, rails on"),
+			*Target.Name.ToString(), AltM / 1000.0),
+		FColor(120, 235, 180));
+	FCosmBodyHandle FoundSoi = Orbit->FindSOIBody(Target.UniPosM + RelPosM);
+	FCosmBodyInfo FoundInfo;
+	Orbit->GetBodyInfo(FoundSoi, FoundInfo);
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmOrbitBody: %s alt=%.1f km radius=%.1f km soi=%.1f km gm=%.3e foundSoi=%s"),
+		*Target.Name.ToString(), AltM / 1000.0, RadiusM / 1000.0,
+		Target.SOIRadiusM / 1000.0, Target.GM,
+		FoundInfo.Name.IsNone() ? TEXT("none") : *FoundInfo.Name.ToString());
+}
+
+void ACosmPlayerController::RunPlanetTourStep()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	struct FTourBody
+	{
+		const TCHAR* Name;
+		float OrbitKm;
+		float DropKm;
+		float DropDwellSec;
+	};
+	static const FTourBody Tour[] =
+	{
+		{ TEXT("Foundry-1"), 120.0f, 20.0f, 70.0f },
+		{ TEXT("Dustmoon"),  90.0f,  1.0f, 40.0f },
+		{ TEXT("Ceria"),     80.0f, 20.0f, 90.0f },
+		{ TEXT("Vesper"),    80.0f,  1.0f, 45.0f },
+		{ TEXT("Ember"),    100.0f,  1.0f, 40.0f },
+	};
+	constexpr int32 BodyCount = UE_ARRAY_COUNT(Tour);
+
+	float DelaySec = 8.0f;
+	if (PlanetTourStage == 0)
+	{
+		CosmPossessVessel();
+		UE_LOG(LogTemp, Warning, TEXT("CosmTour: possess vessel"));
+	}
+	else
+	{
+		const int32 Action = PlanetTourStage - 1;
+		const int32 BodyIndex = Action / 2;
+		const bool bDrop = (Action & 1) != 0;
+		if (BodyIndex >= BodyCount)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("CosmTour: complete"));
+			return;
+		}
+
+		const FTourBody& Body = Tour[BodyIndex];
+		if (bDrop)
+		{
+			CosmDrop(Body.DropKm);
+			DelaySec = Body.DropDwellSec;
+			UE_LOG(LogTemp, Warning,
+				TEXT("CosmTour: stage=%d body=%s drop=%.0f km dwell=%.0f s"),
+				PlanetTourStage, Body.Name, Body.DropKm, Body.DropDwellSec);
+		}
+		else
+		{
+			CosmOrbitBody(Body.Name, Body.OrbitKm);
+			DelaySec = 10.0f;
+			UE_LOG(LogTemp, Warning,
+				TEXT("CosmTour: stage=%d body=%s orbit=%.0f km"),
+				PlanetTourStage, Body.Name, Body.OrbitKm);
+		}
+	}
+
+	++PlanetTourStage;
+	World->GetTimerManager().SetTimer(
+		PlanetTourTimer,
+		FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			RunPlanetTourStep();
+		}),
+		DelaySec, false);
 }
 
 void ACosmPlayerController::CosmStage()

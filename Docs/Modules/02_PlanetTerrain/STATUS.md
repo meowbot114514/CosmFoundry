@@ -2,7 +2,7 @@
 
 > 更新：2026-12-01  
 > 成熟度：Beta  
-> 完成度：74%
+> 完成度：76%
 
 ## 1. 本次完成
 
@@ -27,7 +27,30 @@ EVA ：仍通过 ACosmLocalMapActor（临时桥）
 
 三层中的 local tile 已退出飞行/着陆主路径，但 EVA 仍使用。
 
-## 3. PQS 问题清单（A–D）
+## 3. 实机多星球测试记录（2026-12-01）
+
+使用新 QA 入口：
+
+```text
+-CosmPlanetTour
+-CosmStartBody=Vesper -CosmStartAlt=80
+CosmOrbitBody <BodyName> <AltitudeKm>
+```
+
+| 天体 | 测试 | 结果 |
+|---|---|---|
+| Foundry-1 | 120 km 轨道 → 20 km 投放 → 着陆 | 轨道 shell 正常；20 km 后 PQS 接管（chunks 360→2000+）；4.1 km 着陆；截图中低空颜色偏暗，需继续查光照/材质 |
+| Dustmoon | 90 km 轨道 → 1 km 投放 → 着陆 | PQS 1411+ chunks；近地截图出现明显矩形 LOD/接缝网格，需专项排查 |
+| Ceria | 80 km 轨道 → 20 km 投放 | 投放点为海洋，PQS 海洋为均匀平面；未覆盖陆地样点 |
+| Vesper | 80 km 轨道 → 2 km 投放 | **发现并修复**：仲裁错误保持 Ceria 详细，Vesper 只剩六边形 shell；改为按 SOI/飞船父体仲裁后 Vesper pqs=1、shell=0 |
+
+本轮同时修复：
+
+- PQS 仲裁改为优先使用飞船 `GetOrbitElements` 的父体，再回退 `FindSOIBody`；避免 actor 世界位置落后一帧时把详细星球判给错误天体。
+- shell 覆盖阈值从固定 2000 块改为按星球半径平方缩放（128–2000）；小卫星不会永远停留在低分辨率 hex shell。
+- `CosmVis` 增加 `arbiter/above/pqsStart` 诊断字段。
+
+## 4. PQS 问题清单（A–D）
 
 | 问题 | 根因 | 状态 | 证据 |
 |---|---|---|---|
@@ -36,7 +59,7 @@ EVA ：仍通过 ACosmLocalMapActor（临时桥）
 | C. 高度函数不连续 | 块局部坐标/噪声输入不一致 | 已解决 | 高度只依赖全局单位方向；面边测试通过 |
 | D. LOD 切换不稳定 | 滞回集合每帧重置，分支不可达 | 已修复 | `PrevSplitNodes` + `SplitHysteresis` 测试 |
 
-## 4. 仍存在的风险
+## 5. 仍存在的风险
 
 1. **跨面未对齐层级**：差 1 级且 `GridRes` 为偶数时已 fan；fallback 层级差超过 `GridRes` 覆盖范围或奇数分辨率时回退 skirt。
 2. **EVA tile 桥**：按 E 进入 EVA 仍会 spawn local tile 并压制 PQS；与“去掉 tile 层”的最终目标不一致。
@@ -45,7 +68,7 @@ EVA ：仍通过 ACosmLocalMapActor（临时桥）
 5. **精确碰撞成本**：高 LOD 可见块多时，碰撞 cook 成本需测量。
 6. **实际飞行未回归**：几何测试通过，但尚未在 C481 上完成 100 km→地面全程目视验收。
 
-## 5. 验证基线
+## 6. 验证基线
 
 | 项 | 结果 |
 |---|---|
@@ -54,7 +77,7 @@ EVA ：仍通过 ACosmLocalMapActor（临时桥）
 | 本模块测试 | 6/6 passed |
 | 实际飞行 | 待做（PLAN-M01/M02/M05） |
 
-## 6. 下一里程碑
+## 7. 下一里程碑
 
 **M2：PQS 地表可用**
 
@@ -72,7 +95,7 @@ EVA ：仍通过 ACosmLocalMapActor（临时桥）
 - 视觉与碰撞在同一位置给出同一高度
 ```
 
-## 7. 相关文档
+## 8. 相关文档
 
 - [需求](REQUIREMENTS.md)
 - [技术设计](DESIGN.md)
