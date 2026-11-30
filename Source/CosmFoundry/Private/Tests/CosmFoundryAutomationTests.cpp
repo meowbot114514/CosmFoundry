@@ -4,6 +4,7 @@
 
 #include "CosmArchTrace.h"
 #include "CosmKepler.h"
+#include "CosmLambert.h"
 
 namespace
 {
@@ -119,6 +120,128 @@ bool FCosmKeplerHyperbolicRoundTripTest::RunTest(const FString& Parameters)
 			Solved.PosM, Solved.VelMps, TestMu,
 			EpochSec + 300.0, Rebuilt)
 		&& Rebuilt.Eccentricity > 1.0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmLambertTransferTest,
+	"CosmFoundry.Orbital.LambertTransfer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmLambertTransferTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	const FVector R1(TestRadiusM, 0.0, 0.0);
+	const FVector R2(0.0, TestRadiusM, 0.0);
+	const double TimeOfFlightSec = 3000.0;
+	const double TransferAngleRad = UE_DOUBLE_PI * 0.5;
+
+	FVector V1 = FVector::ZeroVector;
+	FVector V2 = FVector::ZeroVector;
+	if (!TestTrue(
+		TEXT("Lambert solver returns velocities for a quarter-orbit arc"),
+		CosmLambert::LambertVelocities(
+			R1, R2, TimeOfFlightSec, TestMu,
+			TransferAngleRad, V1, V2)))
+	{
+		return false;
+	}
+
+	FOrbitalElements Elements;
+	if (!TestTrue(
+		TEXT("Lambert departure state converts to elements"),
+		CosmKepler::StateToElements(
+			R1, V1, TestMu, 0.0, Elements)))
+	{
+		return false;
+	}
+
+	CosmKepler::FOrbitalState Arrival;
+	if (!TestTrue(
+		TEXT("Lambert transfer propagates to arrival"),
+		CosmKepler::SolveState(
+			Elements, TestMu, TimeOfFlightSec, Arrival)))
+	{
+		return false;
+	}
+
+	TestTrue(
+		TEXT("Lambert arrives at the requested position"),
+		FVector::Dist(Arrival.PosM, R2) < 1000.0);
+	TestTrue(
+		TEXT("Lambert arrival velocity matches the returned V2"),
+		(Arrival.VelMps - V2).Size() < 1.0);
+
+	FVector BadV1 = FVector::ZeroVector;
+	FVector BadV2 = FVector::ZeroVector;
+	TestFalse(
+		TEXT("Lambert rejects collinear geometry"),
+		CosmLambert::LambertVelocities(
+			R1, R1 * 2.0, TimeOfFlightSec, TestMu, 0.0,
+			BadV1, BadV2));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSoiRerootMathTest,
+	"CosmFoundry.Orbital.SoiRerootMath",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSoiRerootMathTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	// The absolute state must be converted through the parent chain before
+	// building elements around the new SOI body. This mirrors the vessel's
+	// SOI re-root math without requiring a UWorld.
+	const FVector ParentPosM(1.5e11, 0.0, 0.0);
+	const FVector ParentVelMps(0.0, 30000.0, 0.0);
+	const FVector MoonRelM(3.84e8, 0.0, 0.0);
+	const FVector MoonRelVelMps(0.0, 1022.0, 0.0);
+	const FVector MoonPosM = ParentPosM + MoonRelM;
+	const FVector MoonVelMps = ParentVelMps + MoonRelVelMps;
+
+	const double MoonGM = 4.9048695e12;
+	const FVector VesselRelPosM(1.0e7, 0.0, 0.0);
+	const FVector VesselRelVelMps(0.0, 700.0, 0.0);
+	const FVector VesselAbsPosM = MoonPosM + VesselRelPosM;
+	const FVector VesselAbsVelMps = MoonVelMps + VesselRelVelMps;
+
+	const FVector RerootedPosM = VesselAbsPosM - MoonPosM;
+	const FVector RerootedVelMps = VesselAbsVelMps - MoonVelMps;
+
+	FOrbitalElements BoundElements;
+	TestTrue(
+		TEXT("SOI re-root freezes a bound moon-relative state"),
+		CosmKepler::StateToElements(
+			RerootedPosM, RerootedVelMps, MoonGM, 1000.0,
+			BoundElements));
+	TestTrue(
+		TEXT("Bound moon-relative state has e < 1"),
+		BoundElements.Eccentricity >= 0.0
+			&& BoundElements.Eccentricity < 1.0);
+	TestTrue(
+		TEXT("Bound moon-relative state has positive semi-major axis"),
+		BoundElements.SemiMajorAxisM > 0.0);
+
+	const FVector FastRelVelMps(0.0, 2000.0, 0.0);
+	const FVector FastAbsVelMps = MoonVelMps + FastRelVelMps;
+	const FVector FastRerootedVelMps = FastAbsVelMps - MoonVelMps;
+	FOrbitalElements HyperbolicElements;
+	TestTrue(
+		TEXT("SOI re-root detects an unbound moon-relative state"),
+		CosmKepler::StateToElements(
+			RerootedPosM, FastRerootedVelMps, MoonGM, 1000.0,
+			HyperbolicElements));
+	TestTrue(
+		TEXT("Unbound moon-relative state has e > 1"),
+		HyperbolicElements.Eccentricity > 1.0);
+	TestTrue(
+		TEXT("Unbound moon-relative state has negative semi-major axis"),
+		HyperbolicElements.SemiMajorAxisM < 0.0);
 
 	return true;
 }

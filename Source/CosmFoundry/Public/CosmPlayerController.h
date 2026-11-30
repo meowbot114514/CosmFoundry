@@ -265,6 +265,11 @@ public:
 	UFUNCTION(Exec)
 	void CosmArchFocus();
 
+	/** Headless smoke: possess the demo vessel, start the node-only auto
+	 *  transfer to a nearby moon, verify the state machine started, then abort. */
+	UFUNCTION(Exec)
+	void CosmAutoTransferSmoke();
+
 	/** Live-tune mouse look (degrees per pixel, default 0.65). */
 	UFUNCTION(Exec)
 	void CosmLookSensitivity(float Value);
