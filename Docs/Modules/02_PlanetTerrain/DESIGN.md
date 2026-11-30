@@ -221,19 +221,20 @@ shell（远景/兜底）
 
 | 问题 | 根因 | 现状 | 后续 |
 |---|---|---|---|
-| A. 相邻块 LOD 不一致 | 邻居 fanning 按期望叶集合烘焙；缓存块邻居拓扑变化 | 已加 `DisplayLeaves` + 拓扑重建；同面同/差 1 级有测试 | 跨面仍只靠 skirt；fallback 碰撞 LOD 待统一 |
+| A. 相邻块 LOD 不一致 | 邻居 fanning 按期望叶集合烘焙；缓存块邻居拓扑变化 | 已加 `DisplayLeaves` + 拓扑重建；同面/跨面同/差 1 级有测试 | fallback 碰撞 LOD 待统一；未对齐层级回退 skirt |
 | B. 浮点精度 | 直接使用地心大坐标 | 已使用块中心相对 float + double 中心 | 保持；新增块不要破坏此约定 |
 | C. 高度函数不连续 | 块局部坐标采样/噪声不一致 | 高度只依赖全局单位方向；立方体面连续性有测试 | 水面/水文采样仍需统一 |
 | D. LOD 切换不稳定 | 滞回集合每帧重置，分支不可达 | 已用 `PrevSplitNodes` 修复；纯函数测试 | 观察实际飞行中的 split/merge 频率 |
 
 ## 8. 已知剩余缺口
 
-1. **跨立方体面 fanning 未实现**：`QueryNeighborLevels` 在构建时 `bAllowCrossFace=false`，跨面边返回未知并依赖 skirt。高山 + LOD 差时 6 m skirt 可能不够。
+1. **跨面 fanning 已接入构建查询**：`QueryNeighborLevels(..., true)` 会返回跨面邻居层级；对于对齐的 2:1 边，细块 even 顶点落在粗块顶点上，fan 后与粗块弦一致。未对齐/差超过 `GridRes` 能覆盖的层级仍回退 skirt。
 2. **EVA 仍使用 local tile**：PQS 上的步行、碰撞、重力、资源查询尚未接管。
 3. **水面/水文**：PQS 海洋球与地形水的块边界、局部 tile 水文尚未统一。
 4. **fallback 祖先碰撞**：低 LOD fallback 块可能没有碰撞体；当前 AVessel 用高度场接触，未来 EVA/物理需要补。
 5. **UV/材质接缝**：UV 是 face-global，跨立方体面 UV 不连续；顶点色材质不受影响，纹理材质会出现接缝。
 6. **碰撞成本**：默认精确碰撞使每块碰撞三角形与视觉相同；高 LOD 块多时需要性能测量。
+7. **GridRes 必须是偶数**：跨面 fanning 依赖粗边中点是真实顶点；`InitPlanet` 会把 `GridRes` 向下取偶。
 
 ## 9. 验证方式
 

@@ -18,13 +18,13 @@
 | PLAN-T09 | 邻居拓扑变化重建 | P0 | DONE | `MaybeRebuildNeighborEdges` |
 | PLAN-T10 | 精确碰撞孪生 | P0 | DONE | `CosmBuildChunkCollisionMesh`、`CollisionGridRes=0` |
 | PLAN-T11 | 近地飞行默认 PQS-only | P0 | DONE | `bUseLocalTileSurface=false`，`-CosmTileSurface` 回滚 |
-| PLAN-T12 | 5 项接缝/碰撞自动化测试 | P0 | DONE | `CosmFoundry.Planetary.*` |
+| PLAN-T12 | 6 项接缝/碰撞自动化测试 | P0 | DONE | `CosmFoundry.Planetary.*` |
+| PLAN-T13 | 跨立方体面 fanning | P0 | DONE | `bAllowCrossFace=true` + `CubeFaceSeamCoarseFine` 测试 |
 
 ## 2. 下一步（P0）
 
 | ID | 任务 | 状态 | 依赖 | 验收 |
 |---|---|---|---|---|
-| PLAN-T13 | 跨立方体面边 fanning | TODO | 面邻接表 | 同/差 1 级跨面边无可见裂缝；新增 `CubeFaceSeamFanning` 测试 |
 | PLAN-T14 | fallback 祖先碰撞覆盖 | TODO | PLAN-T10 | 近地显示的 fallback 块有碰撞或明确使用高度场接触 |
 | PLAN-T15 | PQS 水面/海洋统一 | TODO | 海洋球/地形水 | 水面不出现块状网格；水下地形不穿出海面 |
 | PLAN-T16 | 实际飞行接缝回归 | TODO | 构建 | 100 km→地面全程无可见裂缝/抖动；录屏/日志 |
@@ -50,16 +50,24 @@
 | PLAN-T26 | 侵蚀/沉积 | TODO | 离线烘焙或运行时长期演化 |
 | PLAN-T27 | GPU 驱动细分 | TODO | 保留 CPU 作为权威高度/碰撞 |
 
-## 5. 任务拆分：跨面 fanning
+## 5. 跨面 fanning 的当前实现
 
-1. 建立 6 个面的边邻接表：`(Face, Edge, Direction)` → `(NeighborFace, Edge, Reversed)`。
-2. 对跨面边，把本面边的参数 `t` 映射到邻居面的边参数 `t'`。
-3. 在 `QueryNeighborLevels` 中允许跨面查询叶子层级。
-4. 在 `CosmBuildChunkMesh` 中按 `t'` 对邻居边的粗顶点位置采样，fan 本面边到同一组世界点。
-5. 加 `CubeFaceSeamFanning` 自动化测试：两个面、差 1 级、共享边顶点到粗面折线距离 < 5 cm。
+已实现的最小路径：
+
+1. 构建/重建时 `QueryNeighborLevels(..., bAllowCrossFace=true)`。
+2. 邻面叶层级通过 `FindQuadForDir` + `FindCoveringLeaf` 查询。
+3. `CosmBuildChunkMesh` 只使用层级，把细块边 fan 到自己的 even 顶点弦。
+4. 依据：共享立方体边参数线性映射；2:1 时细边跨度为粗边一半；偶数 `GridRes` 下粗边中点是真实顶点。
+5. 测试：`CosmFoundry.Planetary.CubeFaceSeamCoarseFine`。
+
+仍未覆盖：
+
+- fallback 层级差超过 `GridRes` 能覆盖的 2^d 对齐（回退 skirt）。
+- 奇数 `GridRes`（已向下取偶，但编辑器配置需注意）。
+- 跨面 UV/材质接缝（PLAN-T18）。
 
 ## 6. 风险
 
-- 跨面 fanning 涉及面旋转/镜像，参数映射错误会制造新的裂缝；先写纯函数测试再接渲染。
+- 跨面 fanning 依赖边长/顶点对齐；改 `GridRes` 或层级约束时要重跑测试。
 - 精确碰撞增加 cook 成本；高 LOD 块多时可能卡顿，需要测量后再决定是否分层。
 - PQS-only 后 EVA 仍是 tile 桥，用户可能在地面看到 tile/PQS 两套地形；文档必须明确当前边界。
