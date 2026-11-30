@@ -17,6 +17,10 @@ void UCosmTerrainLODComponent::InitPlanet(ACosmPlanetActor* InPlanet)
 {
 	if (InPlanet)
 	{
+		// Cross-face fanning relies on the coarse edge midpoint being a real
+		// vertex: a fine (level+1) edge spans half of the coarse edge, so its
+		// even vertices land on coarse vertices only for an even GridRes.
+		GridRes = FMath::Clamp(GridRes & ~1, 4, 64);
 		PlanetActor = InPlanet;
 		bInitialized = true;
 	}
@@ -529,7 +533,12 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 		{
 			const TMap<uint64, FCosmQuadId>& NeighborSet =
 				DisplayLeaves.IsEmpty() ? FrameLeaves : DisplayLeaves;
-			StartChunkBuild(Quad, QueryNeighborLevels(Quad, NeighborSet));
+			// Cross-face levels are safe to fan: the shared cube edge has a
+			// linear parameter mapping, and a level+1 chunk spans exactly half
+			// of its coarse neighbour's edge. The fine chunk's even vertices
+			// therefore land on the coarse vertices; fanning its odd vertices
+			// to its own even chord reproduces the coarse edge exactly.
+			StartChunkBuild(Quad, QueryNeighborLevels(Quad, NeighborSet, true));
 			++Started;
 		}
 	}
@@ -869,7 +878,7 @@ void UCosmTerrainLODComponent::MaybeRebuildNeighborEdges(FCosmChunkEntry& Entry)
 	++NeighborChecksThisFrame;
 
 	const FCosmChunkNeighborLevels Current =
-		QueryNeighborLevels(Entry.Quad, DisplayLeaves);
+		QueryNeighborLevels(Entry.Quad, DisplayLeaves, true);
 	if (NeedsEdgeRebuild(Entry.Neighbors, Current, Entry.Quad.Level))
 	{
 		StartChunkBuild(Entry.Quad, Current, /*bRebuild=*/true);

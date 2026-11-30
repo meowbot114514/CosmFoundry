@@ -17,14 +17,16 @@
 - VAB craft JSON `format` / `schema` 校验与 `Docs/SAVE_AND_CRAFT_FORMATS.md`。
 - CI 构建前后 `git status --porcelain` 脏工作区检查，以及生成星球缓存跟踪检查。
 - 项目模块树 `Docs/Modules/`：8 个一级模块，每个含需求、技术设计、开发任务、测试用例、当前进度五份文档。
-- PQS 接缝/精度测试：同 LOD 接缝、粗/细 LOD fanning、立方体面高度连续、LOD 滞回、视觉/碰撞一致，共 5 项。
+- PQS 接缝/精度测试：同 LOD 接缝、粗/细 LOD fanning、跨立方体面粗/细接缝、立方体面高度连续、LOD 滞回、视觉/碰撞一致，共 6 项。
 - `CosmBuildChunkCollisionMesh`：与视觉同 `GridRes`、同邻居 fanning 的精确碰撞孪生。
+- 跨立方体面 coarse/fine fanning：构建查询允许跨面邻居层级；偶数 `GridRes` 下细块 even 顶点与粗块顶点对齐。
 
 ### Changed
 
 - 近地飞行默认改为 PQS-only：`shell + PQS`，local tile 暂时退出飞行/着陆主路径；`-CosmTileSurface` 仅作回滚，EVA 仍使用 local tile 临时桥。
 - PQS 默认 `CollisionGridRes = 0`：物理碰撞与视觉共享同一几何，不再默认使用 6×6 低分辨率碰撞体。
 - 邻居查询改用“实际显示叶集合”`DisplayLeaves`，并在邻居拓扑变化时按预算异步重建块边。
+- PQS 构建邻居查询启用跨面层级；`GridRes` 在 `InitPlanet` 向下取偶，保证粗边中点是真实顶点。
 - 默认控制面板移除旧 `WINDOW` / `EXEC` 传送按钮。
 - 技术文档入口迁移到 `Docs/README.md`；旧 README 归档到 `Docs/Archive/`。
 
@@ -44,7 +46,7 @@
 - `ACosmPlayerController` 仍偏大，待按 Input/Map/Transfer/NodeBurn/Surface/VAB 拆分。
 - 尚无完整存档/读档。
 - 自动化测试覆盖面仍小，端到端飞行仍需手工验收。
-- PQS 跨立方体面目前只靠 skirt；跨面 fanning 尚未实现。
+- PQS 跨面 fanning 已覆盖 2:1 且 `GridRes` 偶数的常见情况；未对齐的 fallback 层级仍回退 skirt。
 - EVA 仍通过 local tile 临时桥，尚未迁移到 PQS。
 - PQS 默认精确碰撞的 cook 成本尚未做高 LOD 性能测量。
 

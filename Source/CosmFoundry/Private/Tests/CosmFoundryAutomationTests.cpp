@@ -483,6 +483,71 @@ bool FCosmChunkSeamCoarseFineTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmCubeFaceSeamCoarseFineTest,
+	"CosmFoundry.Planetary.CubeFaceSeamCoarseFine",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmCubeFaceSeamCoarseFineTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FCosmTestTerrain Terrain = MakeTestTerrain();
+	constexpr int32 N = 8;
+
+	// +X face east edge and +Y face north edge are the same cube edge.
+	// Coarse: face 0, level 5, V in [0.5, 0.53125].
+	// Fine:   face 2, level 6, U in [0.5, 0.515625] (lower half of coarse).
+	const FCosmQuadId Coarse(0, 5, 31, 16);
+	const FCosmQuadId Fine(2, 6, 32, 63);
+	FCosmChunkMeshData CoarseMesh;
+	FCosmChunkMeshData FineMesh;
+	FVector CoarseCenter;
+	FVector FineCenter;
+	FCosmChunkNeighborLevels CoarseNeighbors;
+	FCosmChunkNeighborLevels FineNeighbors;
+	FineNeighbors.NorthA = 5;
+	FineNeighbors.NorthB = 5;
+	FineNeighbors.North = 5;
+
+	if (!TestTrue(TEXT("Build coarse cross-face chunk"),
+		BuildTestChunk(Terrain, Coarse, N, CoarseNeighbors, false, false,
+			CoarseMesh, CoarseCenter)))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("Build fine cross-face chunk"),
+		BuildTestChunk(Terrain, Fine, N, FineNeighbors, true, false,
+			FineMesh, FineCenter)))
+	{
+		return false;
+	}
+
+	// Fine north edge (v=1) lies on the same cube edge as coarse east edge
+	// (u=1). Every fine vertex must lie on the coarse polyline.
+	const int32 VC = N + 1;
+	double MaxErrorM = 0.0;
+	for (int32 IX = 0; IX <= N; ++IX)
+	{
+		const FVector FineP = ChunkVertexWorldM(
+			FineMesh, FineCenter, N * VC + IX);
+		double Best = TNumericLimits<double>::Max();
+		for (int32 K = 0; K + 1 <= N / 2; ++K)
+		{
+			const FVector A = ChunkVertexWorldM(
+				CoarseMesh, CoarseCenter, K * VC + N);
+			const FVector B = ChunkVertexWorldM(
+				CoarseMesh, CoarseCenter, (K + 1) * VC + N);
+			Best = FMath::Min(Best, DistPointSegment(FineP, A, B));
+		}
+		MaxErrorM = FMath::Max(MaxErrorM, Best);
+	}
+
+	TestTrue(
+		TEXT("Cross-face fine edge fans exactly onto the coarse chord"),
+		MaxErrorM < 0.05);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmCubeFaceHeightContinuityTest,
 	"CosmFoundry.Planetary.CubeFaceHeightContinuity",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -110,7 +110,7 @@ CosmFoundry (Game)
 | 模块 | 成熟度 | 完成度 | 最近验证 | 主要风险 |
 |---|---|---:|---|---|
 | 01 Core Framework | Beta | 55% | 构建、5+5 自动化测试、origin smoke | 无全局存档；场景切换仍靠内存 handoff |
-| 02 Planet & Terrain | Beta | 70% | 10 项自动化测试；PQS-only 默认路径 | 跨立方体面只靠 skirt；EVA 仍用 tile 桥接 |
+| 02 Planet & Terrain | Beta | 72% | 11 项自动化测试；PQS-only 默认；跨面 coarse/fine fan | EVA 仍用 tile 桥接；PQS 水面待统一 |
 | 03 Part System | Alpha | 45% | 目录/统计/发射路径 | 无 PartModule 生命周期；数据资产未完全落盘 |
 | 04 Assembly System | Beta | 60% | VAB 编辑、craft schema、发射 | 分离拓扑/子装配/物理接头未完成 |
 | 05 Physics & Simulation | Beta | 68% | Kepler/Lambert/SOI/自动转移 smoke | 无 n-body；碰撞/热/结构仍是近似 |
@@ -142,7 +142,7 @@ STATUS.md         当前进度：成熟度、完成项、风险、下一里程�
 
 | 优先级 | 事项 | 模块 | 原因 |
 |---|---|---|---|
-| P0 | PQS 视觉/物理统一、LOD 滞回、邻居边重建 | 02 | 直接影响无缝降落与地表可信度 |
+| P0 | PQS 视觉/物理统一、LOD 滞回、邻居边重建、跨面 fan | 02 | 直接影响无缝降落与地表可信度 |
 | P0 | PQS-only 默认路径稳定，tile 仅保留为 EVA 临时桥 | 02/07 | 三层结构简化为 shell + PQS |
 | P1 | 全局存档与版本迁移 | 01 | 当前只有内存 handoff 和 VAB craft |
 | P1 | PartModule 生命周期 | 03/04 | 零件行为无法数据驱动扩展 |

@@ -1,7 +1,7 @@
 # 02 · Planet & Terrain — 测试用例
 
 > 自动化命名：`CosmFoundry.Planetary.<Behavior>`  
-> 当前：5 项自动化（本模块），全部 PASS
+> 当前：6 项自动化（本模块），全部 PASS
 
 ## 1. 自动化
 
@@ -12,7 +12,7 @@
 | PLAN-A03 | `CosmFoundry.Planetary.CubeFaceHeightContinuity` | +X/+Y 面共享立方体边的方向与高度 | PASS |
 | PLAN-A04 | `CosmFoundry.Planetary.SplitHysteresis` | 未分裂/已分裂的 split/merge 阈值 | PASS |
 | PLAN-A05 | `CosmFoundry.Planetary.CollisionMatchesVisual` | 视觉与碰撞顶点/三角形完全一致 | PASS |
-| PLAN-A06 | `CosmFoundry.Planetary.CubeFaceSeamFanning` | 跨面差 1 级边 fan | TODO |
+| PLAN-A06 | `CosmFoundry.Planetary.CubeFaceSeamCoarseFine` | +X/+Y 面共享边、差 1 级 fine fan | PASS |
 | PLAN-A07 | `CosmFoundry.Planetary.NeighborRebuild` | `DisplayLeaves` 变化触发重建/不重建 | TODO |
 | PLAN-A08 | `CosmFoundry.Planetary.VertexPrecision` | 高 LOD 块局部坐标范围与 float 误差 | TODO |
 
@@ -28,6 +28,13 @@
 - 粗块 `Level6 / (20,20)`，细块 `Level7 / (42,40)`（粗块东边的南半）。
 - 细块 `WestA=WestB=6`，开启 fanning，关闭 skirt。
 - 对细块西边每个顶点，求到粗块东边折线的最短距离。
+- 断言 < 0.05 m。
+
+### PLAN-A06 细节
+
+- 粗块 `Face0 / Level5 / (31,16)`，细块 `Face2 / Level6 / (32,63)`。
+- `+X` 面东边与 `+Y` 面北边是同一条立方体边；细块 `NorthA/B=5`。
+- 对细块北边每个顶点，求到粗块东边折线的最短距离。
 - 断言 < 0.05 m。
 
 ### PLAN-A05 细节
@@ -75,6 +82,6 @@ CosmTouchdown: PQS landing ...
 ## 5. 缺口
 
 1. 没有实际的“飞行接缝”自动化；当前是纯几何测试。
-2. 没有跨面 fanning 测试（功能未实现）。
+2. 跨面测试覆盖了 2:1/偶数 `GridRes`；未覆盖 fallback 层级差 >4 的回退 skirt 情况。
 3. 没有 `DisplayLeaves` 重建路径的单元测试（依赖 world/组件）。
 4. 没有性能基线测试；0.3 ms/块是开发机经验值。

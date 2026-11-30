@@ -35,7 +35,7 @@
 | PLAN-05 | 同 LOD 相邻块共享边顶点世界坐标一致 | P0 | 自动化测试 `ChunkSeamSameLod` 最大误差 < 5 cm |
 | PLAN-06 | 细块对粗邻居的边必须 fan 到粗块弦上 | P0 | 自动化测试 `ChunkSeamCoarseFine` 最大误差 < 5 cm |
 | PLAN-07 | 邻居拓扑变化后，已缓存块必须重建或补裙边 | P0 | `DisplayLeaves` + `MaybeRebuildNeighborEdges`；不依赖“旧 skirt 永远够用” |
-| PLAN-08 | 立方体面边界不能出现可见裂缝 | P0 | 同 LOD 方向重合；不同 LOD 有 skirt；后续补跨面 stitching |
+| PLAN-08 | 立方体面边界不能出现可见裂缝 | P0 | 同 LOD 方向重合；差 1 级跨面边 fan 到粗块弦；未对齐层级回退 skirt |
 | PLAN-09 | 顶点使用块中心相对的 float 厘米，中心用 double 米 | P0 | 近地局部坐标 < 数 km；无世界坐标大数抖动 |
 | PLAN-10 | 物理碰撞体与视觉网格形状统一 | P0 | 默认 `CollisionGridRes=0`，同一 `GridRes`、同一邻居 fanning；`CollisionMatchesVisual` 通过 |
 | PLAN-11 | 视觉与物理使用独立组件，可独立流式/开关 | P0 | 视觉 `NoCollision`；碰撞组件隐藏、`BlockAll`；视觉 LOD 切换不直接改物理 |
@@ -101,4 +101,4 @@ CollisionMatchesVisual      PASS
 
 | 日期 | 变更 |
 |---|---|
-| 2026-12-01 | PQS-only 默认；视觉/物理统一；滞回修复；新增 5 项接缝/碰撞测试 |
+| 2026-12-01 | PQS-only 默认；视觉/物理统一；滞回修复；新增 6 项接缝/碰撞测试（含跨面 coarse/fine） |
