@@ -1,0 +1,120 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/Object.h"
+#include "CosmPlanetGeography.generated.h"
+
+/**
+ * Deterministic planet-scale geography.
+ *
+ * This is the single source of truth for "where are the continents/oceans and
+ * what is the climate" on a surface body. It is sampled by:
+ *  - the whole-planet shell seen from orbit (continents, oceans, ice, biomes)
+ *  - the separate surface tile world (the local patch around a landing site)
+ *
+ * Model (a lightweight plate-tectonics scheme):
+ *  - N spherical Voronoi plates, each continental or oceanic, with a base
+ *    elevation and a deterministic seed.
+ *  - domain-warped plate lookup -> organic coastlines.
+ *  - continental collision belts raise mountain ranges; oceanic-oceanic
+ *    boundaries raise mid-ocean ridges; continental-oceanic boundaries carve
+ *    trenches and coastal ranges.
+ *  - multi-scale FBM detail + latitude/altitude climate.
+ *
+ * Everything is a pure function of (seed, plate count, continental fraction,
+ * radius, sea level, base temperature) so the space and surface worlds can
+ * reproduce the same planet without sharing actors or world coordinates.
+ */
+UCLASS(BlueprintType)
+class COSMPLANETARY_API UCosmPlanetGeography : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	void Initialize(
+		int32 InSeed,
+		int32 InPlateCount,
+		double InContinentalFraction,
+		double InRadiusM,
+		double InSeaLevelM,
+		double InBaseTemperatureC,
+		bool bInHasOcean,
+		double InOceanFraction);
+
+	bool IsInitialized() const { return bInitialized; }
+	int32 GetSeed() const { return Seed; }
+	int32 GetPlateCount() const { return PlateCount; }
+	double GetContinentalFraction() const { return ContinentalFraction; }
+	double GetRadiusM() const { return RadiusM; }
+	double GetSeaLevelM() const { return SeaLevelM; }
+	double GetBaseTemperatureC() const { return BaseTemperatureC; }
+	bool HasOcean() const { return bHasOcean; }
+	double GetOceanFraction() const { return OceanFraction; }
+
+	/** Elevation (m) above the datum sea level. Negative = ocean basin. */
+	double GetElevationMeters(const FVector& LocalUnitDir) const;
+
+	/** Climate at a direction; altitude is the elevation above sea (m). */
+	void EvalClimate(
+		const FVector& LocalUnitDir,
+		double AltitudeAboveSeaM,
+		double& OutTempC,
+		double& OutMoisture) const;
+
+	bool IsOcean(const FVector& LocalUnitDir) const;
+
+	static constexpr int32 DefaultPlateCount = 18;
+	static constexpr double DefaultContinentalFraction = 0.42;
+
+private:
+	struct FPlate
+	{
+		FVector Center = FVector(0.0, 0.0, 1.0);
+		bool bContinental = false;
+		double BaseElevationM = 0.0;
+	};
+
+	TArray<FPlate> Plates;
+
+	int32 Seed = 0;
+	int32 PlateCount = 0;
+	double ContinentalFraction = DefaultContinentalFraction;
+	double RadiusM = 2000000.0;
+	double SeaLevelM = 0.0;
+	double BaseTemperatureC = 26.0;
+	bool bHasOcean = true;
+	bool bInitialized = false;
+
+	double OceanFraction = 0.68;
+
+	// ---- wind / rain-shadow climate grid (built once in Initialize) ----
+
+	int32 ClimateLon = 0;
+	int32 ClimateLat = 0;
+	bool bClimateReady = false;
+	TArray<float> ClimateSeaTempC;
+	TArray<float> ClimateMoisture;
+	TArray<float> ClimateWindU;
+	TArray<float> ClimateCurrentU;
+	TArray<float> ClimateCurrentV;
+
+	void BuildClimateGrid();
+	bool SampleClimateGrid(
+		const FVector& LocalUnitDir,
+		double AltitudeAboveSeaM,
+		double& OutTempC,
+		double& OutMoisture) const;
+
+	/** Raw datum elevation chosen by the ocean-fraction quantile. */
+	double RawSeaLevelM = 0.0;
+
+	/** Land raw heights sorted ascending, and the Earth-hypsometry target for
+	 *  each rank. GetElevationMeters() monotonically maps raw -> target. */
+	TArray<double> SortedLandRawM;
+	TArray<double> SortedLandTargetM;
+
+	void BuildPlates();
+	void BuildElevationDistribution();
+	double GetRawElevationMeters(const FVector& LocalUnitDir) const;
+	static double EarthHypsometry(double Rank01);
+};

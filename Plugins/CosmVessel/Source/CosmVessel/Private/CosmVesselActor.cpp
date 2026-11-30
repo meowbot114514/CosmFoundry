@@ -1,0 +1,2621 @@
+#include "CosmVesselActor.h"
+
+#include "CosmArchTrace.h"
+
+#include "Camera/CameraComponent.h"
+#include "Camera/CameraTypes.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "CosmCheats.h"
+#include "CosmDebris.h"
+#include "CosmKepler.h"
+#include "CosmOriginSubsystem.h"
+#include "CosmOrbitSubsystem.h"
+#include "CosmTimeSubsystem.h"
+#include "CosmosEventBus.h"
+#include "CosmVesselAssembler.h"
+
+AVessel::AVessel()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	Tags.Add(TEXT("CosmSurfaceVessel"));
+
+	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
+	SetRootComponent(SceneRoot);
+	SceneRoot->SetMobility(EComponentMobility::Movable);
+
+	BodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BodyMesh"));
+	BodyMesh->SetupAttachment(SceneRoot);
+	BodyMesh->SetMobility(EComponentMobility::Movable);
+
+	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
+	// Attach to the unscaled root. Attaching to BodyMesh (scale 2,2,6) scaled
+	// the boom to ~72 m up / 24 m back at ground level, putting the view inside
+	// hills and making the rocket disappear.
+	CameraBoom->SetupAttachment(SceneRoot);
+	CameraBoom->TargetArmLength = 5000.0f;
+	CameraBoom->SocketOffset = FVector(0.0, 0.0, 800.0);
+	// The anchored camera writes a roll-free rotator whose screen-up is the
+	// surface radial (Free) or celestial north (Orbital). The boom must keep
+	// that control-rotation roll: bInheritRoll=false silently flattened it and
+	// made the planet sit diagonally on screen. Vessel-body roll is not used
+	// here because the boom follows control rotation, not actor rotation.
+	CameraBoom->bUsePawnControlRotation = true;
+	CameraBoom->bDoCollisionTest = false;
+	CameraBoom->bInheritPitch = true;
+	CameraBoom->bInheritYaw = true;
+	CameraBoom->bInheritRoll = true;
+	CameraBoom->bEnableCameraLag = false;
+
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("VesselCamera"));
+	Camera->SetupAttachment(CameraBoom);
+	Camera->bUsePawnControlRotation = false;
+	Camera->SetRelativeLocation(FVector::ZeroVector);
+	Camera->SetRelativeRotation(FRotator::ZeroRotator);
+	Camera->SetFieldOfView(70.0f);
+
+	// Compact design-view fill light so the modular stack is readable against
+	// the black sky even when the sun is behind the ship.
+	UPointLightComponent* FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("DesignFillLight"));
+	FillLight->SetupAttachment(Camera);
+	FillLight->SetRelativeLocation(FVector(200.0, 0.0, 0.0));
+	FillLight->SetIntensity(5000000.0f);
+	FillLight->SetAttenuationRadius(30000.0f);
+	FillLight->SetCastShadows(false);
+	FillLight->SetLightColor(FLinearColor(1.0f, 0.94f, 0.84f));
+}
+
+void AVessel::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (!VesselDefinition)
+	{
+		VesselDefinition = CosmVesselAssembler::CreateDemoRocket(this);
+	}
+
+	if (VesselDefinition && BodyMesh)
+	{
+		// The physics body is a compact hidden sphere at the root; the modular
+		// parts are visual-only children so staging can remove them without
+		// rebuilding the rigid body.
+		if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(
+			nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+		{
+			BodyMesh->SetStaticMesh(Sphere);
+		}
+		BodyMesh->SetRelativeScale3D(FVector(1.0));
+		BodyMesh->SetVisibility(false, false);
+		BodyMesh->SetCollisionProfileName(TEXT("NoCollision"));
+		// Orbital flight is integrated in double precision and placed with
+		// SetActorLocation; Chaos is not used because it does not support world
+		// origin rebasing (FPhysScene_Chaos::SupportsOriginShifting() == false).
+		BodyMesh->SetSimulatePhysics(false);
+		BodyMesh->SetEnableGravity(false);
+		BodyMesh->SetMassOverrideInKg(NAME_None, FMath::Max(DryMassKg, 1.0), true);
+		BodyMesh->SetLinearDamping(0.0f);
+		BodyMesh->SetAngularDamping(0.35f);
+
+		BuildModularAssembly();
+		CosmRocketFx::CreatePlume(this, BodyMesh, EnginePlume, FVector(0.0, 0.0, -1250.0));
+		return;
+	}
+
+	// Fallback: content-free single cube.
+	UStaticMesh* Mesh = MeshOverride.LoadSynchronous();
+	if (!Mesh)
+	{
+		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	}
+	if (Mesh)
+	{
+		BodyMesh->SetStaticMesh(Mesh);
+	}
+	BodyMesh->SetWorldScale3D(MeshScaleM);
+	BodyMesh->SetCollisionProfileName(TEXT("NoCollision"));
+	BodyMesh->SetSimulatePhysics(false);
+	BodyMesh->SetEnableGravity(false);
+	BodyMesh->SetMassOverrideInKg(NAME_None, DryMassKg, true);
+	BodyMesh->SetLinearDamping(0.0f);
+	BodyMesh->SetAngularDamping(0.35f);
+	CosmRocketFx::CreatePlume(this, BodyMesh, EnginePlume, FVector(0.0, 0.0, -1250.0));
+}
+
+void AVessel::RestoreFlightState(int32 Stage, double InFuelKg)
+{
+	if (!VesselDefinition)
+	{
+		return;
+	}
+
+	int32 MaxStage = 0;
+	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+	{
+		MaxStage = FMath::Max(MaxStage, Instance.Stage);
+	}
+	CurrentStage = FMath::Clamp(Stage, 0, MaxStage);
+	BuildModularAssembly();
+
+	// Legacy scalar handoff: distribute the total active fuel across the
+	// remaining stages proportionally to their capacity. New handoffs carry the
+	// per-stage array and call RestoreStageFuelState instead.
+	double TotalCapacity = 0.0;
+	for (int32 Index = CurrentStage; Index < Stats.StageFuelCapacityKg.Num(); ++Index)
+	{
+		TotalCapacity += Stats.StageFuelCapacityKg[Index];
+	}
+	const double Ratio = TotalCapacity > 0.0
+		? FMath::Clamp(InFuelKg / TotalCapacity, 0.0, 1.0) : 0.0;
+	for (int32 Index = 0; Index < StageFuelKg.Num(); ++Index)
+	{
+		const double Cap = Stats.StageFuelCapacityKg.IsValidIndex(Index)
+			? Stats.StageFuelCapacityKg[Index] : 0.0;
+		StageFuelKg[Index] = Index >= CurrentStage ? Cap * Ratio : 0.0;
+	}
+	FuelKg = GetTotalActiveFuelKg();
+	UpdatePhysicsMass();
+}
+
+void AVessel::RestoreStageFuelState(
+	int32 Stage,
+	const TArray<double>& InStageFuelKg)
+{
+	if (!VesselDefinition)
+	{
+		return;
+	}
+	int32 MaxStage = 0;
+	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+	{
+		MaxStage = FMath::Max(MaxStage, Instance.Stage);
+	}
+	CurrentStage = FMath::Clamp(Stage, 0, MaxStage);
+	BuildModularAssembly();
+
+	const int32 Count = FMath::Max(
+		Stats.StageFuelCapacityKg.Num(), InStageFuelKg.Num());
+	StageFuelKg.SetNum(Count);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const double Cap = Stats.StageFuelCapacityKg.IsValidIndex(Index)
+			? Stats.StageFuelCapacityKg[Index] : 0.0;
+		const double Value = InStageFuelKg.IsValidIndex(Index)
+			? InStageFuelKg[Index] : 0.0;
+		StageFuelKg[Index] = FMath::Clamp(Value, 0.0, Cap);
+	}
+	FuelKg = GetTotalActiveFuelKg();
+	UpdatePhysicsMass();
+}
+
+void AVessel::RefillAllStageFuel()
+{
+	StageFuelKg.SetNum(Stats.StageFuelCapacityKg.Num());
+	for (int32 Index = 0; Index < StageFuelKg.Num(); ++Index)
+	{
+		StageFuelKg[Index] = Stats.StageFuelCapacityKg[Index];
+	}
+	FuelKg = GetTotalActiveFuelKg();
+	UpdatePhysicsMass();
+}
+
+double AVessel::GetCurrentStageFuelKg() const
+{
+	return StageFuelKg.IsValidIndex(CurrentStage)
+		? StageFuelKg[CurrentStage] : 0.0;
+}
+
+double AVessel::GetCurrentStageFuelCapacityKg() const
+{
+	return Stats.StageFuelCapacityKg.IsValidIndex(CurrentStage)
+		? Stats.StageFuelCapacityKg[CurrentStage] : 0.0;
+}
+
+void AVessel::ApplyVabConfig(const FCosmVabConfig& Config)
+{
+	UVesselDefinition* Definition =
+		CosmVesselAssembler::CreateCatalogRocket(this, Config);
+	if (!Definition)
+	{
+		return;
+	}
+	VesselDefinition = Definition;
+	bStrutsEnabled = Config.StrutCount > 0;
+	// A design applied from the VAB is a fresh, fully fuelled stack. Without
+	// rewinding the stage, applying while a jettisoned stage was current
+	// rebuilt only the surviving upper stage.
+	CurrentStage = 0;
+	StageFuelKg.Reset();
+	BuildModularAssembly();
+	FuelKg = FuelCapacityKg;
+	UpdatePhysicsMass();
+	if (GEngine)
+	{
+		const FCosmVesselStats& S = Stats;
+		GEngine->AddOnScreenDebugMessage(
+			-1, 4.0f, FColor(120, 220, 255),
+			FString::Printf(
+				TEXT("VAB APPLIED  %s  mass %.0f kg  thrust %.0f kN  TWR %.2f  dV %.0f m/s"),
+				*Config.CraftName, S.WetMassKg, S.MaxThrustN / 1000.0,
+				S.LaunchTWR, S.DeltaVMps));
+	}
+}
+
+void AVessel::ApplyCraftDefinition(UVesselDefinition* InDefinition)
+{
+	if (!InDefinition)
+	{
+		return;
+	}
+	VesselDefinition = InDefinition;
+	bStrutsEnabled = false;
+	CurrentStage = 0;
+	StageFuelKg.Reset();
+	Throttle = 0.0;
+	ThrottleRate = 0.0;
+	HeatTempK = 300.0;
+	BuildModularAssembly();
+	FuelKg = FuelCapacityKg;
+	UpdatePhysicsMass();
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(
+			-1, 5.0f, FColor(120, 240, 255),
+			FString::Printf(
+				TEXT("VAB CRAFT  %d parts  %.0f kg  %.0f kN  dV %.0f m/s"),
+				Stats.PartCount, Stats.WetMassKg,
+				Stats.MaxThrustN / 1000.0, Stats.DeltaVMps));
+	}
+}
+
+void AVessel::BuildModularAssembly()
+{	if (!VesselDefinition || !BodyMesh)
+	{
+		return;
+	}
+
+	for (TObjectPtr<UStaticMeshComponent>& Mesh : PartMeshes)
+	{
+		if (UStaticMeshComponent* Component = Mesh.Get())
+		{
+			Component->DestroyComponent();
+		}
+	}
+	PartMeshes.Reset();
+	PartStages.Reset();
+
+	TArray<UStaticMeshComponent*> NewMeshes;
+	TArray<int32> NewStages;
+	CosmVesselAssembler::BuildPartVisuals(
+		this, BodyMesh, *VesselDefinition, CurrentStage, NewMeshes, NewStages);
+	for (UStaticMeshComponent* Mesh : NewMeshes)
+	{
+		PartMeshes.Add(Mesh);
+	}
+	PartStages = MoveTemp(NewStages);
+	PartBaseRelCm.Reset();
+	for (const TObjectPtr<UStaticMeshComponent>& Mesh : PartMeshes)
+	{
+		if (Mesh)
+		{
+			PartBaseRelCm.Add(Mesh->GetRelativeLocation());
+		}
+	}
+	PartFlexOffsetCm.Init(FVector::ZeroVector, PartBaseRelCm.Num());
+	PartFlexVelCm.Init(FVector::ZeroVector, PartBaseRelCm.Num());
+	AeroParts.Reset();
+	LastAero = FCosmAeroResult();
+	bStructuralFailure = false;
+
+	// Build one drag cube per active part. Dims come from the authoring
+	// scale (X/Y = diameter or width, Z = length); the mesh is a primitive
+	// placeholder, so a box approximation is both cheap and honest.
+	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+	{
+		const UPartDefinition* Part = Instance.Part;
+		if (!Part || Instance.Stage < CurrentStage)
+		{
+			continue;
+		}
+		FCosmAeroPart Aero;
+		Aero.RelPosM = Instance.RelTransform.GetLocation() / 100.0;
+		Aero.DimsM = FVector(
+			FMath::Max(Part->MeshScaleM.X, 0.05),
+			FMath::Max(Part->MeshScaleM.Y, 0.05),
+			FMath::Max(Part->MeshScaleM.Z, 0.05));
+		Aero.DryMassKg = Part->DryMassKg;
+		Aero.WingAreaM2 = Part->WingAreaM2;
+		Aero.LiftCoeff = Part->LiftCoefficient;
+		Aero.Stage = Instance.Stage;
+
+		const double DX = Aero.DimsM.X;
+		const double DY = Aero.DimsM.Y;
+		const double DZ = Aero.DimsM.Z;
+		Aero.AxialAreaM2 = UE_DOUBLE_PI * 0.25 * DX * DY;
+		Aero.SideAreaXM2 = DY * DZ;
+		Aero.SideAreaYM2 = DX * DZ;
+		switch (Part->Shape)
+		{
+		case ECosmPartShape::Cone:
+			Aero.AxialCd = 0.25;
+			Aero.SideCd = 0.30;
+			break;
+		case ECosmPartShape::Sphere:
+			Aero.AxialCd = 0.45;
+			Aero.SideCd = 0.45;
+			break;
+		case ECosmPartShape::Wing:
+			Aero.AxialCd = 0.60;
+			Aero.SideCd = 0.08;
+			break;
+		case ECosmPartShape::Cube:
+			Aero.AxialCd = 0.75;
+			Aero.SideCd = 0.50;
+			break;
+		case ECosmPartShape::Cylinder:
+		default:
+			Aero.AxialCd = 0.80;
+			Aero.SideCd = 0.35;
+			break;
+		}
+		Aero.JointStrengthN = 1.5e6 + 2.5e5 * Part->DryMassKg;
+		if (Part->Category == EPartCategory::Engine)
+		{
+			Aero.JointStrengthN *= 1.2;
+		}
+		AeroParts.Add(Aero);
+	}
+
+	// Center of mass and airframe length, used by the aero torque and by the
+	// weld-spring visual lever arms.
+	{
+		double TotalMass = 0.0;
+		FVector Weighted = FVector::ZeroVector;
+		double MinZ = 0.0;
+		double MaxZ = 0.0;
+		for (const FCosmAeroPart& Part : AeroParts)
+		{
+			TotalMass += FMath::Max(Part.DryMassKg, 0.0);
+			Weighted += Part.RelPosM * FMath::Max(Part.DryMassKg, 0.0);
+			MinZ = FMath::Min(MinZ, Part.RelPosM.Z);
+			MaxZ = FMath::Max(MaxZ, Part.RelPosM.Z);
+		}
+		CenterOfMassLocalM = TotalMass > 0.0
+			? Weighted / TotalMass : FVector::ZeroVector;
+		AirframeLengthM = FMath::Max(MaxZ - MinZ, 2.0);
+	}
+
+	// Axial occlusion: a part directly above/below with an overlapping
+	// cross-section covers the face. This is why a nose cone pays off.
+	for (int32 I = 0; I < AeroParts.Num(); ++I)
+	{
+		FCosmAeroPart& A = AeroParts[I];
+		for (int32 J = 0; J < AeroParts.Num(); ++J)
+		{
+			if (I == J)
+			{
+				continue;
+			}
+			const FCosmAeroPart& B = AeroParts[J];
+			const double DX = FMath::Abs(A.RelPosM.X - B.RelPosM.X);
+			const double DY = FMath::Abs(A.RelPosM.Y - B.RelPosM.Y);
+			const bool bOverlap = DX < 0.5 * FMath::Max(A.DimsM.X, B.DimsM.X)
+				&& DY < 0.5 * FMath::Max(A.DimsM.Y, B.DimsM.Y);
+			if (!bOverlap)
+			{
+				continue;
+			}
+			if (B.RelPosM.Z > A.RelPosM.Z + 0.05)
+			{
+				A.bTopOccluded = true;
+			}
+			if (B.RelPosM.Z < A.RelPosM.Z - 0.05)
+			{
+				A.bBottomOccluded = true;
+			}
+		}
+	}
+
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmVessel: assembled '%s' stage=%d parts=%d meshes=%d"),
+		*GetName(), CurrentStage,
+		VesselDefinition->Parts.Num(), PartMeshes.Num());
+	for (int32 Index = 0; Index < VesselDefinition->Parts.Num(); ++Index)
+	{
+		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[Index];
+		if (Instance.Part && Instance.Stage >= CurrentStage)
+		{
+			UE_LOG(LogTemp, Display,
+				TEXT("  part %s stage=%d pos=(%.1f,%.1f,%.1f) scale=(%.1f,%.1f,%.1f) mesh=%s"),
+				*Instance.Part->PartId.ToString(), Instance.Stage,
+				Instance.RelTransform.GetLocation().X,
+				Instance.RelTransform.GetLocation().Y,
+				Instance.RelTransform.GetLocation().Z,
+				Instance.RelTransform.GetScale3D().X,
+				Instance.RelTransform.GetScale3D().Y,
+				Instance.RelTransform.GetScale3D().Z,
+				PartMeshes.IsValidIndex(Index) && PartMeshes[Index]
+					? *PartMeshes[Index]->GetName() : TEXT("?"));
+		}
+	}
+
+	ApplyStats();
+	UpdateCameraStructureCenter();
+
+	for (int32 Index = 0; Index < PartMeshes.Num(); ++Index)
+	{
+		const UStaticMeshComponent* Mesh = PartMeshes[Index].Get();
+		if (!Mesh)
+		{
+			continue;
+		}
+		const FVector Rel = Mesh->GetRelativeLocation();
+		const FVector Scale = Mesh->GetRelativeScale3D();
+		const FVector World = Mesh->GetComponentLocation();
+		UE_LOG(LogTemp, Display,
+			TEXT("  visual %d %s rel=(%.1f,%.1f,%.1f) world=(%.0f,%.0f,%.0f) scale=(%.2f,%.2f,%.2f) vis=%d mesh=%s"),
+			Index, *Mesh->GetName(), Rel.X, Rel.Y, Rel.Z,
+			World.X, World.Y, World.Z,
+			Scale.X, Scale.Y, Scale.Z, Mesh->IsVisible() ? 1 : 0,
+			Mesh->GetStaticMesh() ? *Mesh->GetStaticMesh()->GetName() : TEXT("none"));
+	}
+}
+
+void AVessel::ApplyStats()
+{
+	if (!VesselDefinition)
+	{
+		return;
+	}
+
+	const FCosmVesselStats OldStats = Stats;
+	const TArray<double> OldStageFuel = StageFuelKg;
+	Stats = CosmVesselAssembler::ComputeStats(*VesselDefinition, CurrentStage);
+
+	DryMassKg = Stats.DryMassKg;
+	FuelCapacityKg = Stats.FuelCapacityKg;
+	MaxThrustN = Stats.MaxThrustN;
+	IspSec = Stats.IspSec > 0.0 ? Stats.IspSec : 300.0;
+
+	const int32 Count = FMath::Max(
+		Stats.StageFuelCapacityKg.Num(), StageFuelKg.Num());
+	StageFuelKg.SetNum(Count);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const double NewCap = Stats.StageFuelCapacityKg.IsValidIndex(Index)
+			? Stats.StageFuelCapacityKg[Index] : 0.0;
+		const double OldCap = OldStats.StageFuelCapacityKg.IsValidIndex(Index)
+			? OldStats.StageFuelCapacityKg[Index] : 0.0;
+		const double OldValue = OldStageFuel.IsValidIndex(Index)
+			? OldStageFuel[Index] : 0.0;
+		// A fresh assembly (VAB apply or first spawn) has no previous fuel
+		// array; treat that as a full load instead of an empty tank.
+		const double Ratio = OldStageFuel.Num() == 0
+			? 1.0
+			: (OldCap > 0.0
+				? FMath::Clamp(OldValue / OldCap, 0.0, 1.0) : 1.0);
+		StageFuelKg[Index] = (Index >= CurrentStage ? NewCap * Ratio : 0.0);
+	}
+	FuelKg = GetTotalActiveFuelKg();
+	UpdatePhysicsMass();
+}
+
+void AVessel::UpdatePhysicsMass()
+{
+	if (!BodyMesh)
+	{
+		return;
+	}
+	const double MassKg = FMath::Max(DryMassKg + FuelKg, 1.0);
+	if (FMath::Abs(MassKg - LastMassUpdateKg) > 0.25)
+	{
+		BodyMesh->SetMassOverrideInKg(NAME_None, MassKg, true);
+		LastMassUpdateKg = MassKg;
+	}
+}
+
+void AVessel::InitializeInUniverse(const FVector& InUniPosM, const FVector& InUniVelMps)
+{
+	UniPosM = InUniPosM;
+	UniVelMps = InUniVelMps;
+	SyncManualFrameFromUniverse();
+
+	if (UWorld* World = GetWorld())
+	{
+		if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
+		{
+			SetActorLocation(Origin->ToWorldCm(UniPosM));
+		}
+	}
+}
+
+void AVessel::SetDeepSpacePointMass(bool bEnabled)
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("SetDeepSpacePointMass"), TEXT("Vessel"));
+	if (bDeepSpacePointMass == bEnabled)
+	{
+		return;
+	}
+	bDeepSpacePointMass = bEnabled;
+
+	// The orbit is analytic while point-mass; collision and rigid-body physics
+	// are removed. The mesh stays visible as the point marker so the camera and
+	// the player keep their spatial reference during a high-warp coast.
+	if (BodyMesh)
+	{
+		BodyMesh->SetSimulatePhysics(false);
+	}
+	SetActorEnableCollision(!bEnabled);
+	if (bEnabled)
+	{
+		CosmRocketFx::UpdatePlume(EnginePlume, 0.0, 0.0, 1.0);
+	}
+}
+
+void AVessel::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+	if (!Origin || !Orbit || !Time)
+	{
+		return;
+	}
+
+	if (CosmCheats::bInfiniteFuel)
+	{
+		for (int32 Index = 0; Index < StageFuelKg.Num(); ++Index)
+		{
+			StageFuelKg[Index] = Stats.StageFuelCapacityKg.IsValidIndex(Index)
+				? Stats.StageFuelCapacityKg[Index] : 0.0;
+		}
+		FuelKg = GetTotalActiveFuelKg();
+		UpdatePhysicsMass();
+	}
+
+	// Throttle integrates from the input axis.
+	Throttle = FMath::Clamp(
+		Throttle + (ThrottleRate + static_cast<double>(VirtualThrottleAxis))
+			* static_cast<double>(DeltaTime) * 0.8,
+		0.0, 1.0);
+
+	// Universe state is authoritative; the actor transform is only a view of it.
+	// (Rails write UniPosM in AdvanceRails, manual flight writes it in the
+	// integrator. Never read it back from the UE origin-shifted transform.)
+
+	// SOI + altitude above its surface.
+	SoiBody = Orbit->FindSOIBody(UniPosM);
+	FCosmBodyInfo Info;
+	const bool bHasBody = Orbit->GetBodyInfo(SoiBody, Info);
+	const double SurfaceR = bHasBody ? Info.SurfaceRadiusM : 0.0;
+	const double AtmTop = bHasBody ? Info.AtmosphereTopM : 0.0;
+	const double AltM = bHasBody ? FVector::Dist(UniPosM, Info.UniPosM) - SurfaceR : 0.0;
+
+	UpdateModes(AltM, AtmTop);
+	UpdateCameraForAltitude(AltM);
+
+	// Manual physics may run at a fine 1x..4x, never at a rail-only warp.
+	// If the SOI/atmosphere transition dropped us out of rails during a high
+	// warp, clamp immediately; otherwise the universe time races ahead of the
+	// manual integrator and the orbit appears to decay into the planet.
+	if (!bOnRails && Time->GetEffectiveWarpRate() > 4.01)
+	{
+		Time->SetWarpIndex(3);
+	}
+
+	if (bOnRails)
+	{
+		AdvanceRails();
+	}
+	else
+	{
+		// Near a planet the fine 1x..4x range keeps the real double-precision
+		// physics integrator active. Scale the simulated slice by the effective
+		// warp rate; the contact solver below subdivides it further.
+		const double WarpScale = FMath::Clamp(
+			Time->GetEffectiveWarpRate(), 1.0, 4.0);
+		const double PhysicsDelta = static_cast<double>(DeltaTime) * WarpScale;
+		IntegrateManualFlight(PhysicsDelta);
+		ApplySas(PhysicsDelta);
+	}
+
+	// Weld-spring visual flex: each part is a damped spring around its
+	// authored position, driven by the lateral aerodynamic acceleration. This
+	// is cosmetic today; the same offsets are the future hook for per-part
+	// rigid bodies and joint strain.
+	{
+		const FVector ForceLocal =
+			LastAero.DragForceLocalN + LastAero.LiftForceLocalN;
+		const FVector AccelLocal = ForceLocal / FMath::Max(DryMassKg + FuelKg, 1.0);
+		const double Dt = FMath::Max(static_cast<double>(DeltaTime), 0.0);
+		for (int32 Index = 0; Index < PartMeshes.Num(); ++Index)
+		{
+			if (!PartMeshes[Index] || !PartBaseRelCm.IsValidIndex(Index)
+				|| !PartFlexOffsetCm.IsValidIndex(Index)
+				|| !PartFlexVelCm.IsValidIndex(Index))
+			{
+				continue;
+			}
+			const double Lever = FMath::Clamp(
+				FMath::Abs(PartBaseRelCm[Index].Z) / 1000.0 + 0.4, 0.4, 3.0);
+			FVector Target = FVector(AccelLocal.X, AccelLocal.Y, 0.0)
+				* Lever * 3.0;
+			Target = Target.GetClampedToMaxSize(30.0);
+			FVector& Offset = PartFlexOffsetCm[Index];
+			FVector& Vel = PartFlexVelCm[Index];
+			Vel += (Target * 140.0 - Offset * 140.0 - Vel * 17.0) * Dt;
+			Offset += Vel * Dt;
+			Offset = Offset.GetClampedToMaxSize(35.0);
+			PartMeshes[Index]->SetRelativeLocation(
+				PartBaseRelCm[Index] + Offset);
+		}
+	}
+
+	const double NowSec = World->GetTimeSeconds();
+	CosmRocketFx::UpdatePlume(
+		EnginePlume, bOnRails ? 0.0 : Throttle, NowSec, 1.0);
+
+	CameraShakePhase += static_cast<double>(DeltaTime);
+	if (Camera && !bOnRails && Throttle > 0.01)
+	{
+		const double Amp = 1.8 + 2.2 * Throttle;
+		Camera->SetRelativeLocation(FVector(
+			FMath::Sin(CameraShakePhase * 47.0) * Amp,
+			FMath::Cos(CameraShakePhase * 39.0) * Amp,
+			FMath::Sin(CameraShakePhase * 61.0) * Amp * 0.7));
+	}
+	else if (Camera)
+	{
+		Camera->SetRelativeLocation(FVector::ZeroVector);
+	}
+
+	if (NowSec < StageFlashUntil)
+	{
+		const FVector FlashPos = GetActorLocation()
+			- GetActorUpVector() * 1300.0;
+		const double Alpha = FMath::Clamp(
+			(StageFlashUntil - NowSec) / 0.55, 0.0, 1.0);
+		DrawDebugSphere(World, FlashPos, static_cast<float>(350.0 + 1200.0 * Alpha),
+			18, FColor(255, 160, 60), false, 0.03f, 0, 14.0f);
+		CosmRocketFx::FlashPlume(EnginePlume, 24000.0 * Alpha);
+	}
+
+	// Manual flight now supports the fine 1x..4x range with real physics
+	// substeps; the controller's proximity cap prevents larger manual rates.
+	// Only an atmosphere/landed state remains fully locked.
+	if (Controller)
+	{
+		Time->SetWarpLocked(false);
+	}
+
+	const double HudAltM = bHasBody
+		? FVector::Dist(UniPosM, Info.UniPosM) - SurfaceR : AltM;
+	UpdateDebugHud(HudAltM, Info);
+}
+
+void AVessel::UpdateModes(double AltM, double AtmTopM)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+	UCosmosEventBusSubsystem* Bus = World->GetSubsystem<UCosmosEventBusSubsystem>();
+	if (!Orbit || !Time)
+	{
+		return;
+	}
+
+	if (!bOnRails)
+	{
+		if (!bManualControlOverride && AltM >= AtmTopM + EnterRailsMarginM)
+		{
+			// Above the atmosphere: determine the analytic orbit around the SOI body.
+			FCosmBodyInfo Info;
+			if (Orbit->GetBodyInfo(SoiBody, Info) && Info.GM > 0.0)
+			{
+				FOrbitalElements Elements;
+				const FVector RelPosM = UniPosM - Info.UniPosM;
+				if (CosmKepler::StateToElements(RelPosM, UniVelMps, Info.GM, Time->GetUniverseTime(), Elements))
+				{
+					RailsElements = Elements;
+					RailsParent = SoiBody;
+					bOnRails = true;
+					// Coasting on rails: cut the engine so returning to manual
+					// never resumes a stored high throttle unexpectedly.
+					Throttle = 0.0;
+					ThrottleRate = 0.0;
+					VirtualThrottleAxis = 0.0f;
+
+					BodyMesh->SetSimulatePhysics(false);
+					SetActorEnableCollision(false);
+
+					if (Bus)
+					{
+						FCosmosEvent Event;
+						Event.EventName = ECosmEventChannels::VesselModeChanged;
+						Event.LocationUniM = UniPosM;
+						Event.IntValue = 1;
+						Bus->Publish(ECosmEventChannels::VesselModeChanged, Event);
+					}
+				}
+			}
+		}
+	}
+	else
+	{
+		// Re-entering the atmosphere (or parent lost): back to manual flight.
+		if (AltM < AtmTopM + LeaveRailsMarginM || !RailsParent.IsValid())
+		{
+			// A reentry is a real-time manual event. Letting a 1000x warp
+			// continue into the atmosphere is the source of the "warp makes
+			// the orbit negative" failure.
+			Time->SetWarpIndex(0);
+			LeaveRailsNow();
+		}
+	}
+}
+
+void AVessel::UpdateCameraStructureCenter()
+{
+	if (AeroParts.Num() == 0)
+	{
+		CameraStructureCenterCm = FVector::ZeroVector;
+		if (CameraBoom)
+		{
+			CameraBoom->TargetOffset = FVector::ZeroVector;
+		}
+		return;
+	}
+
+	FVector Min(
+		TNumericLimits<double>::Max(),
+		TNumericLimits<double>::Max(),
+		TNumericLimits<double>::Max());
+	FVector Max(
+		-TNumericLimits<double>::Max(),
+		-TNumericLimits<double>::Max(),
+		-TNumericLimits<double>::Max());
+	for (const FCosmAeroPart& Part : AeroParts)
+	{
+		const FVector CenterCm = Part.RelPosM * 100.0;
+		const FVector HalfCm(
+			FMath::Max(Part.DimsM.X, 0.05) * 50.0,
+			FMath::Max(Part.DimsM.Y, 0.05) * 50.0,
+			FMath::Max(Part.DimsM.Z, 0.05) * 50.0);
+		Min = Min.ComponentMin(CenterCm - HalfCm);
+		Max = Max.ComponentMax(CenterCm + HalfCm);
+	}
+	CameraStructureCenterCm = (Min + Max) * 0.5;
+	if (CameraBoom)
+	{
+		// Keep the camera on its orbit; CalcCamera aims the view at this
+		// centre. Do not use TargetOffset here: that would translate the
+		// camera rather than just aim it.
+		CameraBoom->TargetOffset = FVector::ZeroVector;
+	}
+}
+
+void AVessel::UpdateCameraForAltitude(double AltM)
+{
+	// Do not flatten the control-rotation roll here. The boom follows control
+	// rotation (not the rocket actor), and the anchored camera deliberately
+	// writes roll so that screen-up is the surface radial (Free) or celestial
+	// north (Orbital). Zeroing it made the planet sit diagonally on screen.
+	//
+	// KSP-style layer-aware camera: a 50 m boom is great in orbit but puts the
+	// camera inside a hillside during the final descent. Use the true ground
+	// clearance supplied by the controller (local tile or PQS), not just the
+	// sea-level altitude, so a landing on a 4 km highland still pulls the
+	// camera in.
+	const double ClearanceM = FMath::Max(
+		FMath::Min(AltM, CameraGroundClearanceM), 0.0);
+	if (CameraBoom)
+	{
+		const double HighT = 1.0 - FMath::Clamp((ClearanceM - 500.0) / 19500.0, 0.0, 1.0);
+		double ArmCm = FMath::Lerp(5000.0, 1200.0, HighT);
+		double UpCm = FMath::Lerp(800.0, 260.0, HighT);
+
+		// Final 3 km: collapse the boom and lift the camera above the vessel.
+		// At 10 m AGL the camera sits ~12 m above the root, outside any cliff.
+		const double GroundT = 1.0 - FMath::Clamp((ClearanceM - 50.0) / 3000.0, 0.0, 1.0);
+		// A high socket offset at ground level puts the vessel at the very
+		// bottom edge (or below the frame). Use a short chase boom instead:
+		// 14 m back, 5 m up keeps the whole rocket in view.
+		ArmCm = FMath::Lerp(ArmCm, 2600.0, GroundT);
+		UpCm = FMath::Lerp(UpCm, 500.0, GroundT);
+
+		// Player wheel zoom: applied after the altitude/ground mode so it works
+		// identically in orbit and at touchdown.
+		ArmCm = FMath::Clamp(ArmCm * CameraZoom, 1500.0, 30000.0);
+		UpCm *= FMath::Clamp(FMath::Sqrt(CameraZoom), 0.5, 2.0);
+
+		// Past the closest chase distance the camera enters the hull. Switch to
+		// a clean first-person view instead of showing the inside of the tank.
+		const bool bFirstPerson = ArmCm < 1600.0;
+		if (bFirstPerson != bFirstPersonCamera)
+		{
+			bFirstPersonCamera = bFirstPerson;
+			if (BodyMesh)
+			{
+				BodyMesh->SetVisibility(!bFirstPerson, true);
+			}
+			for (const TObjectPtr<UStaticMeshComponent>& Part : PartMeshes)
+			{
+				if (Part)
+				{
+					Part->SetVisibility(!bFirstPerson, true);
+				}
+			}
+		}
+
+		CameraBoom->TargetArmLength = static_cast<float>(ArmCm);
+		CameraBoom->SocketOffset = FVector(0.0, 0.0, static_cast<float>(UpCm));
+	}
+
+	const bool bWantNearClip = ClearanceM < 20000.0;
+	if (bWantNearClip != bNearClipAdjusted)
+	{
+		bNearClipAdjusted = bWantNearClip;
+		if (GEngine && GetWorld())
+		{
+			GEngine->Exec(GetWorld(),
+				bWantNearClip ? TEXT("r.SetNearClipPlane 2")
+					: TEXT("r.SetNearClipPlane 10"));
+		}
+	}
+}
+
+void AVessel::SetAnchoredCameraRotation(const FRotator& ViewRot)
+{
+	if (!CameraBoom)
+	{
+		return;
+	}
+	// The space camera is anchored to the controller yaw/pitch, not to the
+	// rocket's body rotation (which may be rolled or on rails). Using an
+	// absolute boom rotation also makes right-drag work when the vessel has no
+	// standard AController (observer/view-target possession).
+	CameraBoom->bUsePawnControlRotation = false;
+	CameraBoom->SetUsingAbsoluteRotation(true);
+	CameraBoom->SetWorldRotation(ViewRot);
+}
+
+void AVessel::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	Super::CalcCamera(DeltaTime, OutResult);
+
+	if (bCameraClampValid)
+	{
+		FVector Rel = OutResult.Location - CameraClampCenterWorldCm;
+		const double Dist = Rel.Size();
+		if (Dist > 1.0 && Dist < CameraClampMinRadiusCm)
+		{
+			OutResult.Location = CameraClampCenterWorldCm
+				+ Rel * (CameraClampMinRadiusCm / Dist);
+		}
+	}
+
+	// Aim, do not translate: the camera stays on the spring-arm orbit, but
+	// its view direction points at the current active-stack centre. The
+	// centre is recomputed in BuildModularAssembly after every staging.
+	const FVector TargetWorld = GetActorTransform().TransformPosition(
+		CameraStructureCenterCm);
+	const FVector ToTarget =
+		(TargetWorld - OutResult.Location).GetSafeNormal();
+	if (!ToTarget.IsNearlyZero())
+	{
+		const FVector CurrentUp = FRotationMatrix(OutResult.Rotation)
+			.GetUnitAxis(EAxis::Z);
+		if (!CurrentUp.IsNearlyZero()
+			&& FVector::CrossProduct(ToTarget, CurrentUp).SizeSquared() > 1.0e-4)
+		{
+			OutResult.Rotation =
+				FRotationMatrix::MakeFromXZ(ToTarget, CurrentUp).Rotator();
+		}
+		else
+		{
+			OutResult.Rotation = ToTarget.Rotation();
+		}
+	}
+}
+
+void AVessel::AdvanceRails()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+	if (!Orbit || !Time || !Origin)
+	{
+		return;
+	}
+
+	FCosmBodyInfo ParentInfo;
+	if (!Orbit->GetBodyInfo(RailsParent, ParentInfo) || ParentInfo.GM <= 0.0)
+	{
+		return;
+	}
+
+	CosmKepler::FOrbitalState State;
+	if (!CosmKepler::SolveState(RailsElements, ParentInfo.GM, Time->GetUniverseTime(), State))
+	{
+		return;
+	}
+
+	UniPosM = ParentInfo.UniPosM + State.PosM;
+	UniVelMps = State.VelMps;
+	SetActorLocation(Origin->ToWorldCm(UniPosM));
+
+	// Patched-conic SOI transition: leaving a planet's sphere of influence
+	// re-roots the conic at the parent star; entering a moon/planet re-roots at
+	// that body. Velocities are converted through absolute space so the
+	// trajectory is continuous across the handoff.
+	const FCosmBodyHandle NewParent = Orbit->FindSOIBody(UniPosM);
+	if (NewParent.IsValid() && NewParent != RailsParent)
+	{
+		FCosmBodyInfo NewInfo;
+		if (Orbit->GetBodyInfo(NewParent, NewInfo) && NewInfo.GM > 0.0)
+		{
+			const FVector AbsVelMps = ParentInfo.UniVelMps + State.VelMps;
+			const FVector NewRelPosM = UniPosM - NewInfo.UniPosM;
+			const FVector NewRelVelMps = AbsVelMps - NewInfo.UniVelMps;
+			FOrbitalElements NewElements;
+			if (CosmKepler::StateToElements(
+				NewRelPosM, NewRelVelMps, NewInfo.GM,
+				Time->GetUniverseTime(), NewElements))
+			{
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmVessel: SOI transition %s -> %s at %.0f km, v %.0f m/s"),
+					*ParentInfo.Name.ToString(), *NewInfo.Name.ToString(),
+					NewRelPosM.Size() / 1000.0, NewRelVelMps.Size());
+				RailsParent = NewParent;
+				RailsElements = NewElements;
+				SoiBody = NewParent;
+				UniVelMps = NewRelVelMps;
+			}
+			else
+			{
+				// Hyperbolic relative to the new SOI: rails cannot represent it,
+				// so drop to the double-precision manual integrator.
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmVessel: SOI transition %s -> %s is unbound; switching to manual"),
+					*ParentInfo.Name.ToString(), *NewInfo.Name.ToString());
+				SoiBody = NewParent;
+				UniVelMps = NewRelVelMps;
+				bOnRails = false;
+				if (BodyMesh)
+				{
+					BodyMesh->SetSimulatePhysics(false);
+				}
+				SetActorEnableCollision(false);
+				SyncManualFrameFromUniverse();
+			}
+		}
+	}
+}
+
+void AVessel::SyncManualFrameFromUniverse()
+{
+	ManualRelPosM = UniPosM;
+	ManualRelVelMps = UniVelMps;
+	const FCosmBodyHandle OldBody = SoiBody.IsValid() ? SoiBody : ManualBody;
+	ManualBody = SoiBody;
+
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	if (!Orbit)
+	{
+		return;
+	}
+
+	ManualBody = Orbit->FindSOIBody(UniPosM);
+	FCosmBodyInfo NewInfo;
+	if (!Orbit->GetBodyInfo(ManualBody, NewInfo))
+	{
+		return;
+	}
+	ManualRelPosM = UniPosM - NewInfo.UniPosM;
+
+	if (OldBody.IsValid() && OldBody != ManualBody)
+	{
+		FCosmBodyInfo OldInfo;
+		if (Orbit->GetBodyInfo(OldBody, OldInfo))
+		{
+			const FVector AbsVelMps = OldInfo.UniVelMps + UniVelMps;
+			ManualRelVelMps = AbsVelMps - NewInfo.UniVelMps;
+		}
+	}
+	UniVelMps = ManualRelVelMps;
+	SoiBody = ManualBody;
+}
+
+void AVessel::IntegrateManualFlight(double DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+	if (!Orbit)
+	{
+		return;
+	}
+
+	if (bLandedSleep)
+	{
+		if (Throttle > 0.05)
+		{
+			bLandedSleep = false;
+		}
+		else
+		{
+			// Rest is a body-relative physics state, not a world-space pin.
+			// The planet moves on rails; carrying ManualRelPosM with its center
+			// keeps the vessel on the surface without controller teleports.
+			FCosmBodyInfo RestInfo;
+			if (Orbit->GetBodyInfo(ManualBody, RestInfo) && Origin)
+			{
+				UniPosM = RestInfo.UniPosM + ManualRelPosM;
+				SetActorLocation(Origin->ToWorldCm(UniPosM));
+			}
+			UniVelMps = FVector::ZeroVector;
+			ManualRelVelMps = FVector::ZeroVector;
+			return;
+		}
+	}
+
+	FCosmBodyInfo Info;
+	if (!Orbit->GetBodyInfo(ManualBody, Info))
+	{
+		SyncManualFrameFromUniverse();
+		if (!Orbit->GetBodyInfo(ManualBody, Info))
+		{
+			return;
+		}
+	}
+
+	if (CosmCheats::bInfiniteFuel)
+	{
+		for (int32 Index = 0; Index < StageFuelKg.Num(); ++Index)
+		{
+			StageFuelKg[Index] = Stats.StageFuelCapacityKg.IsValidIndex(Index)
+				? Stats.StageFuelCapacityKg[Index] : 0.0;
+		}
+		FuelKg = GetTotalActiveFuelKg();
+		UpdatePhysicsMass();
+	}
+
+	// Sphere-of-influence changes are rare; re-anchor the relative frame.
+	const FCosmBodyHandle CurrentBody = Orbit->FindSOIBody(UniPosM);
+	if (CurrentBody != ManualBody)
+	{
+		SyncManualFrameFromUniverse();
+		if (!Orbit->GetBodyInfo(ManualBody, Info))
+		{
+			return;
+		}
+	}
+
+	const double MassKg = FMath::Max(DryMassKg + FuelKg, 1.0);
+	FVector RelPosM = ManualRelPosM;
+	FVector RelVelMps = ManualRelVelMps;
+	FVector AccelMps2 = Orbit->CalcGravityMps2(Info.UniPosM + RelPosM);
+
+	const double CurrentStageFuel = GetCurrentStageFuelKg();
+	if (Throttle > 0.0 && MaxThrustN > 0.0 && CurrentStageFuel > 0.0)
+	{
+		// Engine thrust is along the stack's local +Z (the nose axis).
+		const double ThrustN = MaxThrustN * Throttle;
+		AccelMps2 += GetActorUpVector() * (ThrustN / MassKg);
+
+		const double BurnKg = ThrustN / (FMath::Max(IspSec, 1.0) * 9.80665)
+			* DeltaSeconds;
+		if (StageFuelKg.IsValidIndex(CurrentStage))
+		{
+			StageFuelKg[CurrentStage] = FMath::Max(
+				StageFuelKg[CurrentStage] - BurnKg, 0.0);
+		}
+		FuelKg = GetTotalActiveFuelKg();
+		if (GetCurrentStageFuelKg() <= 0.0)
+		{
+			Throttle = 0.0;
+			ThrottleRate = 0.0;
+			if (GEngine)
+			{
+				GEngine->AddOnScreenDebugMessage(
+					-1, 3.0f, FColor::Orange,
+					TEXT("STAGE FLAMEOUT: tanks empty, press Space to stage"));
+			}
+		}
+		UpdatePhysicsMass();
+	}
+	else if (Throttle > 0.0 && CurrentStageFuel <= 0.0 && MaxThrustN > 0.0)
+	{
+		Throttle = 0.0;
+		ThrottleRate = 0.0;
+	}
+	else if (Throttle > 0.0 && MaxThrustN <= 0.0)
+	{
+		// Fallback for legacy single-mesh vessels without a design.
+		AccelMps2 += GetActorUpVector() * (MaxThrustAccelMps2 * Throttle);
+	}
+
+	// Aerodynamic forces. The atmosphere co-rotates with the body in this
+	// compact model, so the manual frame's relative velocity is the airspeed.
+	const double AltM = FMath::Max(
+		RelPosM.Size() - Info.SurfaceRadiusM, 0.0);
+	if (Info.AtmosphereTopM > 0.0
+		&& Info.AtmosphereDensityKgM3 > 0.0
+		&& AltM < Info.AtmosphereTopM
+		&& RelVelMps.SizeSquared() > 0.01)
+	{
+		const double Rho = Info.AtmosphereDensityKgM3 * FMath::Exp(
+			-AltM / FMath::Max(Info.AtmosphereScaleHeightM, 1.0));
+		if (Rho > 1.0e-12)
+		{
+			const FVector LocalVel =
+				GetActorTransform().InverseTransformVectorNoScale(RelVelMps);
+			const double WingArea = Stats.WingAreaM2;
+			const double AvgLift = WingArea > 0.0
+				? Stats.LiftCoefficient / WingArea : 0.0;
+			LastAero = CosmVesselAero::Solve(
+				AeroParts, LocalVel, FVector(0.0, 0.0, 1.0),
+				Rho, 340.0, WingArea, AvgLift,
+				MaxThrustN * Throttle, bStrutsEnabled);
+
+			const FVector DragWorld =
+				GetActorTransform().TransformVectorNoScale(LastAero.DragDirLocal);
+			const FVector LiftWorld =
+				GetActorTransform().TransformVectorNoScale(LastAero.LiftDirLocal);
+			FVector AeroAccel = (DragWorld * LastAero.DragN
+				+ LiftWorld * LastAero.LiftN)
+				/ FMath::Max(MassKg, 1.0);
+
+			// Kraken damper: the explicit integrator must not see a single
+			// frame with unbounded aero acceleration. This clamps the
+			// aggregate (not the physical force) to 12 g.
+			constexpr double MaxAeroAccel = 12.0 * 9.80665;
+			if (AeroAccel.SizeSquared() > MaxAeroAccel * MaxAeroAccel)
+			{
+				AeroAccel = AeroAccel.GetSafeNormal() * MaxAeroAccel;
+			}
+			AccelMps2 += AeroAccel;
+
+			// Aero torque around the center of mass. The attitude input/SAS
+			// still owns the ship; this term gives weathervaning and tumble
+			// when SAS is off.
+			const FVector ForceLocal =
+				LastAero.DragForceLocalN + LastAero.LiftForceLocalN;
+			const FVector Lever =
+				LastAero.CenterOfPressureLocalM - CenterOfMassLocalM;
+			const FVector TorqueLocal =
+				FVector::CrossProduct(Lever, ForceLocal);
+			const double Inertia = FMath::Max(
+				MassKg * AirframeLengthM * AirframeLengthM / 12.0, 500.0);
+			AeroAngularVelocityRad += TorqueLocal / Inertia * DeltaSeconds;
+			AeroAngularVelocityRad *= FMath::Exp(-1.4 * DeltaSeconds);
+			const double AngVel = AeroAngularVelocityRad.Size();
+			if (AngVel > 1.8)
+			{
+				AeroAngularVelocityRad *= 1.8 / AngVel;
+			}
+
+			// Sutton-Graves-style stagnation heat flux, simplified. The
+			// threshold is a gameplay damage limit, not a real TPS model.
+			const double Speed = RelVelMps.Size();
+			HeatFluxWm2 = 1.83e-4 * FMath::Sqrt(
+				FMath::Max(Rho, 0.0) / 0.5) * Speed * Speed * Speed;
+			HeatTempK += (HeatFluxWm2 * 0.0006
+				- 0.018 * (HeatTempK - 300.0)) * DeltaSeconds;
+			HeatTempK = FMath::Clamp(HeatTempK, 300.0, 3000.0);
+			if (!bStructuralFailure && HeatTempK > 1500.0)
+			{
+				bStructuralFailure = true;
+				Throttle = 0.0;
+				if (GEngine)
+				{
+					GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Orange,
+						FString::Printf(
+							TEXT("HULL OVERHEAT: %.0f K at q=%.0f Pa - structure lost"),
+							HeatTempK, LastAero.DynamicPressurePa));
+				}
+				if (CurrentStage + 1 < Stats.StageCount)
+				{
+					InputStage();
+				}
+			}
+
+			if (!bStructuralFailure
+				&& LastAero.MinJointStrengthN > 0.0
+				&& LastAero.LoadN > LastAero.MinJointStrengthN)
+			{
+				bStructuralFailure = true;
+				Throttle = 0.0;
+				ThrottleRate = 0.0;
+				if (GEngine)
+				{
+					GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red,
+						FString::Printf(
+							TEXT("STRUCTURAL FAILURE: %s joint exceeded %.0f kN (load %.0f kN)"),
+							CurrentStage > 0 ? TEXT("upper") : TEXT("booster"),
+							LastAero.MinJointStrengthN / 1000.0,
+							LastAero.LoadN / 1000.0));
+				}
+				// Crude KSP-style separation: shed the current stage. The
+				// next rebuild gives the surviving stack fresh aero parts.
+				if (CurrentStage + 1 < Stats.StageCount)
+				{
+					InputStage();
+				}
+			}
+		}
+	}
+
+	// Terrain contact physics (double-precision spring/damper + friction) with
+	// fixed substepping. This is deliberately not Chaos: origin rebasing moves
+	// actor transforms but Chaos does not shift its solver. Substepping keeps
+	// the contact impulse stable at high impact speed and removes the
+	// "bounce-correct" loop at rest.
+	constexpr double MaxSubstepSeconds = 1.0 / 120.0;
+	constexpr double SpringK = 60.0;
+	constexpr double SpringC = 15.5;
+	constexpr int32 MaxSubsteps = 16;
+	// Cap the simulated slice, not just the substep count: after a long hitch
+	// (async chunk upload) a 2-5 s frame would otherwise produce 0.25-0.6 s
+	// contact steps, which makes the spring explode instead of settle. Slow
+	// motion for one frame is preferable to tunnelling through the ground.
+	const double SimSeconds = FMath::Min(
+		DeltaSeconds, MaxSubstepSeconds * MaxSubsteps);
+	const int32 Substeps = FMath::Clamp(
+		FMath::CeilToInt32(static_cast<float>(SimSeconds / MaxSubstepSeconds)),
+		1, MaxSubsteps);
+	const double SubDelta = SimSeconds / static_cast<double>(Substeps);
+
+	for (int32 Step = 0; Step < Substeps; ++Step)
+	{
+		FVector StepAccel = AccelMps2;
+		double Penetration = 0.0;
+		FVector Up = FVector::ZeroVector;
+		if (bGroundContactValid)
+		{
+			const double Dist = RelPosM.Size();
+			if (Dist > 1.0)
+			{
+				Up = RelPosM / Dist;
+				const double RestDist = GroundContactRadiusM + GroundContactOffsetM;
+				Penetration = RestDist - Dist;
+				if (Penetration > 0.0)
+				{
+					const double RadialVel = FVector::DotProduct(RelVelMps, Up);
+					StepAccel += Up * (SpringK * FMath::Min(Penetration, 5.0)
+						- SpringC * RadialVel);
+				}
+			}
+		}
+
+		RelVelMps += StepAccel * SubDelta;
+		RelPosM += RelVelMps * SubDelta;
+
+		if (bGroundContactValid)
+		{
+			const double Dist = RelPosM.Size();
+			if (Dist > 1.0)
+			{
+				Up = RelPosM / Dist;
+				const double RestDist = GroundContactRadiusM + GroundContactOffsetM;
+				Penetration = RestDist - Dist;
+				if (Penetration > 0.0)
+				{
+					const double RadialVel = FVector::DotProduct(RelVelMps, Up);
+					FVector Tangential = RelVelMps - Up * RadialVel;
+					Tangential *= FMath::Exp(-6.0 * SubDelta);
+
+					// Coulomb-style static friction: without it a resting stack
+					// slowly slides downhill because the radial spring supports
+					// only the normal component. This is still solved in the
+					// body-relative integrator (no body/world pin).
+					const double ContactNormalAccel = FMath::Max(
+						SpringK * FMath::Min(Penetration, 5.0), 0.0);
+					const double MaxFrictionDeltaV =
+						0.8 * ContactNormalAccel * SubDelta;
+					const double TangentialSpeed = Tangential.Size();
+					if (TangentialSpeed <= MaxFrictionDeltaV + 0.1)
+					{
+						Tangential = FVector::ZeroVector;
+					}
+					else if (TangentialSpeed > 0.0)
+					{
+						Tangential -= Tangential
+							* (MaxFrictionDeltaV / TangentialSpeed);
+					}
+					RelVelMps = Up * RadialVel + Tangential;
+
+					// Never let a high-speed impact tunnel through the surface.
+					if (Penetration > 1.0)
+					{
+						RelPosM = Up * RestDist;
+						const double Inward = FVector::DotProduct(RelVelMps, Up);
+						if (Inward < 0.0)
+						{
+							RelVelMps -= Up * Inward;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	ManualRelPosM = RelPosM;
+	ManualRelVelMps = RelVelMps;
+	UniVelMps = RelVelMps;
+	UniPosM = Info.UniPosM + RelPosM;
+
+	// Arcade attitude control: local roll (A/D) tilts the thrust vector
+	// sideways, pitch (arrows) tilts it fore/aft, yaw (Q/E) turns the stack.
+	if (PitchInput != 0.0f || YawInput != 0.0f || RollInput != 0.0f ||
+		VirtualPitchInput != 0.0f || VirtualYawInput != 0.0f || VirtualRollInput != 0.0f)
+	{
+		constexpr double PitchRateDeg = 20.0;
+		constexpr double YawRateDeg = 15.0;
+		constexpr double RollRateDeg = 30.0;
+		const double EffectivePitch = static_cast<double>(PitchInput + VirtualPitchInput);
+		const double EffectiveYaw = static_cast<double>(YawInput + VirtualYawInput);
+		const double EffectiveRoll = static_cast<double>(RollInput + VirtualRollInput);
+		const FRotator DeltaRot(
+			EffectivePitch * PitchRateDeg * DeltaSeconds,
+			EffectiveYaw * YawRateDeg * DeltaSeconds,
+			EffectiveRoll * RollRateDeg * DeltaSeconds);
+		AddActorLocalRotation(DeltaRot);
+	}
+
+	// Weld/aero torque is deliberately applied after the command input so a
+	// pilot or SAS can still counter it; with SAS off it produces the KSP-like
+	// weathervaning/tumble of an unstable stack.
+	if (AeroAngularVelocityRad.SizeSquared() > 1.0e-8)
+	{
+		const double Dt = FMath::Max(DeltaSeconds, 0.0);
+		const FVector Deg = AeroAngularVelocityRad
+			* FMath::RadiansToDegrees(Dt);
+		AddActorLocalRotation(FRotator(Deg.Y, Deg.Z, Deg.X));
+	}
+
+	if (Origin)
+	{
+		SetActorLocation(Origin->ToWorldCm(UniPosM));
+	}
+}
+
+void AVessel::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+{
+	Super::SetupPlayerInputComponent(PlayerInputComponent);
+
+	// All vessel controls are routed through ACosmPlayerController. With the
+	// persistent cursor / GameAndUI input mode the pawn input component could
+	// be skipped when Slate held focus; the controller path stays active in
+	// normal flight and while the map owns the camera.
+}
+
+void AVessel::InputThrottleAxis(float Val)
+{
+	ThrottleRate = static_cast<double>(Val);
+}
+
+void AVessel::InputYaw(float Val)
+{
+	YawInput = Val;
+}
+
+void AVessel::InputPitch(float Val)
+{
+	PitchInput = Val;
+}
+
+void AVessel::InputRoll(float Val)
+{
+	RollInput = Val;
+}
+
+void AVessel::AddCameraZoom(float Val)
+{
+	if (FMath::IsNearlyZero(Val))
+	{
+		return;
+	}
+	// Wheel up (positive) zooms in; one notch is ~15%.
+	CameraZoom = FMath::Clamp(
+		CameraZoom * FMath::Pow(0.85, static_cast<double>(Val)), 0.25, 6.0);
+}
+
+void AVessel::InputCameraZoom(float Val)
+{
+	AddCameraZoom(Val);
+}
+
+void AVessel::InputCutThrottle()
+{
+	Throttle = 0.0;
+	ThrottleRate = 0.0;
+	VirtualThrottleAxis = 0.0f;
+}
+
+void AVessel::CutThrottle()
+{
+	InputCutThrottle();
+}
+
+void AVessel::ToggleManual()
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("ToggleManual"), TEXT("Vessel"));
+	InputToggleManual();
+}
+
+void AVessel::SetVirtualThrottleAxis(float Value)
+{
+	VirtualThrottleAxis = FMath::Clamp(Value, -1.0f, 1.0f);
+}
+
+void AVessel::SetVirtualAttitude(float Roll, float Pitch, float Yaw)
+{
+	VirtualRollInput = FMath::Clamp(Roll, -1.0f, 1.0f);
+	VirtualPitchInput = FMath::Clamp(Pitch, -1.0f, 1.0f);
+	VirtualYawInput = FMath::Clamp(Yaw, -1.0f, 1.0f);
+}
+
+FString AVessel::GetSasModeName() const
+{
+	switch (SasMode)
+	{
+	case ECosmVesselSasMode::Stability: return TEXT("STABILITY");
+	case ECosmVesselSasMode::Prograde: return TEXT("PROGRADE");
+	case ECosmVesselSasMode::Retrograde: return TEXT("RETROGRADE");
+	case ECosmVesselSasMode::RadialOut: return TEXT("RADIAL OUT");
+	case ECosmVesselSasMode::RadialIn: return TEXT("RADIAL IN");
+	case ECosmVesselSasMode::Normal: return TEXT("NORMAL");
+	case ECosmVesselSasMode::AntiNormal: return TEXT("ANTI-NORMAL");
+	case ECosmVesselSasMode::Node:
+		return bSasNodeTargetValid ? TEXT("NODE") : TEXT("NODE (NO PLAN)");
+	case ECosmVesselSasMode::AntiNode:
+		return bSasNodeTargetValid ? TEXT("ANTI-NODE") : TEXT("ANTI-NODE (NO PLAN)");
+	case ECosmVesselSasMode::Target:
+		return bSasTargetValid ? TEXT("TARGET") : TEXT("TARGET (NO TARGET)");
+	case ECosmVesselSasMode::AntiTarget:
+		return bSasTargetValid ? TEXT("ANTI-TARGET") : TEXT("ANTI-TARGET (NO TARGET)");
+	default: return TEXT("OFF");
+	}
+}
+
+void AVessel::SetSasMode(int32 Mode)
+{
+	const int32 Clamped = FMath::Clamp(Mode, 0, 11);
+	SasMode = static_cast<ECosmVesselSasMode>(Clamped);
+	if (SasMode == ECosmVesselSasMode::Stability)
+	{
+		SasHoldRotation = GetActorRotation();
+	}
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(
+			-1, 2.5f, FColor(120, 220, 255),
+			FString::Printf(TEXT("SAS %s"), *GetSasModeName()));
+	}
+}
+
+void AVessel::ToggleSas()
+{
+	if (SasMode == ECosmVesselSasMode::Off)
+	{
+		SasMode = ECosmVesselSasMode::Stability;
+		SasHoldRotation = GetActorRotation();
+	}
+	else
+	{
+		SasMode = ECosmVesselSasMode::Off;
+	}
+
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(
+			-1, 2.5f,
+			SasMode == ECosmVesselSasMode::Off ? FColor::Silver : FColor(120, 220, 255),
+			FString::Printf(TEXT("SAS %s"), *GetSasModeName()));
+	}
+}
+
+void AVessel::CycleSasMode()
+{
+	static const ECosmVesselSasMode Order[] =
+	{
+		ECosmVesselSasMode::Stability,
+		ECosmVesselSasMode::Prograde,
+		ECosmVesselSasMode::Retrograde,
+		ECosmVesselSasMode::RadialOut,
+		ECosmVesselSasMode::RadialIn,
+		ECosmVesselSasMode::Normal,
+		ECosmVesselSasMode::AntiNormal,
+		ECosmVesselSasMode::Node,
+		ECosmVesselSasMode::AntiNode,
+		ECosmVesselSasMode::Target,
+		ECosmVesselSasMode::AntiTarget
+	};
+	constexpr int32 Count = UE_ARRAY_COUNT(Order);
+
+	int32 Index = 0;
+	for (int32 I = 0; I < Count; ++I)
+	{
+		if (Order[I] == SasMode)
+		{
+			Index = I;
+			break;
+		}
+	}
+	if (SasMode == ECosmVesselSasMode::Off)
+	{
+		SasMode = ECosmVesselSasMode::Stability;
+	}
+	else
+	{
+		// Node/target modes only make sense with a plan/target. Skip them
+		// rather than silently falling back to prograde.
+		int32 Next = (Index + 1) % Count;
+		for (int32 Step = 0; Step < Count; ++Step)
+		{
+			const ECosmVesselSasMode Candidate = Order[Next];
+			const bool bNodeCandidate =
+				Candidate == ECosmVesselSasMode::Node
+				|| Candidate == ECosmVesselSasMode::AntiNode;
+			const bool bTargetCandidate =
+				Candidate == ECosmVesselSasMode::Target
+				|| Candidate == ECosmVesselSasMode::AntiTarget;
+			if ((bNodeCandidate && !bSasNodeTargetValid)
+				|| (bTargetCandidate && !bSasTargetValid))
+			{
+				Next = (Next + 1) % Count;
+				continue;
+			}
+			SasMode = Candidate;
+			break;
+		}
+	}
+	if (SasMode == ECosmVesselSasMode::Stability)
+	{
+		SasHoldRotation = GetActorRotation();
+	}
+
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(
+			-1, 2.5f, FColor(120, 220, 255),
+			FString::Printf(TEXT("SAS %s"), *GetSasModeName()));
+	}
+}
+
+void AVessel::SetSasNodeTarget(const FVector& Direction, bool bHasTarget)
+{
+	bSasNodeTargetValid = bHasTarget && !Direction.IsNearlyZero(1.0e-6);
+	SasNodeDirection = bSasNodeTargetValid
+		? Direction.GetSafeNormal() : FVector::ZeroVector;
+
+	// A deleted/zero node cannot be tracked. Return to stability instead of
+	// leaving the HUD in a mode that cannot resolve a direction.
+	if (!bSasNodeTargetValid
+		&& (SasMode == ECosmVesselSasMode::Node
+			|| SasMode == ECosmVesselSasMode::AntiNode))
+	{
+		SasMode = ECosmVesselSasMode::Stability;
+		SasHoldRotation = GetActorRotation();
+	}
+}
+
+void AVessel::SetSasTargetDirection(const FVector& Direction, bool bHasTarget)
+{
+	bSasTargetValid = bHasTarget && !Direction.IsNearlyZero(1.0e-6);
+	SasTargetDirection = bSasTargetValid
+		? Direction.GetSafeNormal() : FVector::ZeroVector;
+
+	if (!bSasTargetValid
+		&& (SasMode == ECosmVesselSasMode::Target
+			|| SasMode == ECosmVesselSasMode::AntiTarget))
+	{
+		SasMode = ECosmVesselSasMode::Stability;
+		SasHoldRotation = GetActorRotation();
+	}
+}
+
+void AVessel::InputToggleSas()
+{
+	ToggleSas();
+}
+
+void AVessel::InputCycleSas()
+{
+	CycleSasMode();
+}
+
+void AVessel::ApplySas(double DeltaSeconds)
+{
+	if (SasMode == ECosmVesselSasMode::Off || bOnRails || bLandedSleep)
+	{
+		return;
+	}
+
+	const bool bPilotAttitude =
+		!FMath::IsNearlyZero(PitchInput) || !FMath::IsNearlyZero(YawInput)
+		|| !FMath::IsNearlyZero(RollInput)
+		|| !FMath::IsNearlyZero(VirtualPitchInput)
+		|| !FMath::IsNearlyZero(VirtualYawInput)
+		|| !FMath::IsNearlyZero(VirtualRollInput);
+	if (bPilotAttitude)
+	{
+		// Manual stick wins; stability re-captures the new attitude so it holds
+		// where the pilot released it.
+		if (SasMode == ECosmVesselSasMode::Stability)
+		{
+			SasHoldRotation = GetActorRotation();
+		}
+		return;
+	}
+
+	FRotator Desired = SasHoldRotation;
+	if (SasMode != ECosmVesselSasMode::Stability)
+	{
+		UWorld* World = GetWorld();
+		UCosmOrbitSubsystem* Orbit = World
+			? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+		FCosmBodyInfo Info;
+		const bool bHasBody = Orbit
+			&& Orbit->GetBodyInfo(Orbit->FindSOIBody(UniPosM), Info)
+			&& Info.SurfaceRadiusM > 0.0;
+
+		const FVector SurfaceUp = bHasBody
+			? (UniPosM - Info.UniPosM).GetSafeNormal() : FVector::UpVector;
+		const FVector Prograde = UniVelMps.GetSafeNormal();
+		FVector Forward = GetActorUpVector();
+		FVector UpRef = SurfaceUp;
+
+		switch (SasMode)
+		{
+		case ECosmVesselSasMode::Prograde:
+			Forward = Prograde.IsNearlyZero() ? Forward : Prograde;
+			break;
+		case ECosmVesselSasMode::Retrograde:
+			Forward = Prograde.IsNearlyZero() ? Forward : -Prograde;
+			break;
+		case ECosmVesselSasMode::RadialOut:
+			Forward = SurfaceUp;
+			UpRef = Prograde.IsNearlyZero() ? UpRef : Prograde;
+			break;
+		case ECosmVesselSasMode::RadialIn:
+			Forward = -SurfaceUp;
+			UpRef = Prograde.IsNearlyZero() ? UpRef : Prograde;
+			break;
+		case ECosmVesselSasMode::Normal:
+			Forward = Prograde.IsNearlyZero()
+				? Forward : FVector::CrossProduct(SurfaceUp, Prograde).GetSafeNormal();
+			break;
+		case ECosmVesselSasMode::AntiNormal:
+			Forward = Prograde.IsNearlyZero()
+				? Forward : -FVector::CrossProduct(SurfaceUp, Prograde).GetSafeNormal();
+			break;
+		case ECosmVesselSasMode::Node:
+			Forward = bSasNodeTargetValid
+				? SasNodeDirection
+				: (Prograde.IsNearlyZero() ? Forward : Prograde);
+			UpRef = SurfaceUp;
+			break;
+		case ECosmVesselSasMode::AntiNode:
+			Forward = bSasNodeTargetValid
+				? -SasNodeDirection
+				: (Prograde.IsNearlyZero() ? Forward : -Prograde);
+			UpRef = SurfaceUp;
+			break;
+		case ECosmVesselSasMode::Target:
+			Forward = bSasTargetValid ? SasTargetDirection : Forward;
+			UpRef = SurfaceUp;
+			break;
+		case ECosmVesselSasMode::AntiTarget:
+			Forward = bSasTargetValid ? -SasTargetDirection : Forward;
+			UpRef = SurfaceUp;
+			break;
+		default:
+			break;
+		}
+
+		if (Forward.IsNearlyZero())
+		{
+			Forward = GetActorUpVector();
+		}
+		if (Forward.IsNearlyZero())
+		{
+			Forward = FVector::ForwardVector;
+		}
+
+		// MakeFromXZ needs a non-parallel up reference.
+		if (FMath::Abs(FVector::DotProduct(Forward, UpRef)) > 0.98)
+		{
+			UpRef = FVector::CrossProduct(Forward, FVector::RightVector);
+			if (UpRef.IsNearlyZero())
+			{
+				UpRef = FVector::CrossProduct(Forward, FVector::ForwardVector);
+			}
+			UpRef = UpRef.GetSafeNormal();
+			if (UpRef.IsNearlyZero())
+			{
+				UpRef = FVector::UpVector;
+			}
+		}
+		// The rocket's thrust/nose axis is local +Z, not +X. MakeFromZX puts
+		// +Z on the target direction; using MakeFromXZ here pointed the side of
+		// the stack at prograde and made SAS burns fight the trajectory.
+		Desired = FRotationMatrix::MakeFromZX(Forward, UpRef).Rotator();
+	}
+
+	constexpr double SasSlewRateDegPerSec = 35.0;
+	SetActorRotation(FMath::RInterpConstantTo(
+		GetActorRotation(), Desired,
+		static_cast<float>(DeltaSeconds), SasSlewRateDegPerSec));
+}
+
+void AVessel::InputToggleManual()
+{
+	if (bOnRails)
+	{
+		bManualControlOverride = true;
+		LeaveRailsNow();
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(
+				-1, 3.0f, FColor::Cyan,
+				TEXT("MANUAL FLIGHT: throttle/attitude active (Z to return to rails)"));
+		}
+	}
+	else
+	{
+		// Ask the normal mode logic to hand back to rails; if the vessel is too
+		// low (or the elements cannot be built), remain in manual instead of
+		// leaving "Z did nothing".
+		double AltM = 0.0;
+		double AtmTopM = 0.0;
+		UWorld* World = GetWorld();
+		UCosmOrbitSubsystem* Orbit = World
+			? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+		if (Orbit)
+		{
+			const FCosmBodyHandle Body = Orbit->FindSOIBody(UniPosM);
+			FCosmBodyInfo Info;
+			if (Orbit->GetBodyInfo(Body, Info) && Info.SurfaceRadiusM > 0.0)
+			{
+				AltM = FVector::Dist(UniPosM, Info.UniPosM) - Info.SurfaceRadiusM;
+				AtmTopM = Info.AtmosphereTopM;
+			}
+		}
+
+		bManualControlOverride = false;
+		UpdateModes(AltM, AtmTopM);
+		if (!bOnRails)
+		{
+			bManualControlOverride = true;
+			if (GEngine)
+			{
+				GEngine->AddOnScreenDebugMessage(
+					-1, 3.0f, FColor::Orange,
+					TEXT("MANUAL: too low for rails; climb above the atmosphere first"));
+			}
+			return;
+		}
+
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(
+				-1, 3.0f, FColor::Cyan,
+				TEXT("RAILS: analytic orbit / time warp available again"));
+		}
+	}
+}
+
+void AVessel::InputStage()
+{
+	if (!VesselDefinition)
+	{
+		return;
+	}
+
+	int32 MaxStage = CurrentStage;
+	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+	{
+		MaxStage = FMath::Max(MaxStage, Instance.Stage);
+	}
+	if (CurrentStage >= MaxStage)
+	{
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(
+				-1, 2.0f, FColor::Orange, TEXT("STAGE: nothing left to jettison"));
+		}
+		return;
+	}
+
+	// Spawn the jettisoned parts as independent universe-space debris before
+	// the modular assembly destroys their visual components.
+	if (UWorld* World = GetWorld())
+	{
+		UCosmOriginSubsystem* Origin =
+			World->GetSubsystem<UCosmOriginSubsystem>();
+		if (Origin)
+		{
+			for (int32 Index = 0; Index < PartMeshes.Num(); ++Index)
+			{
+				UStaticMeshComponent* Mesh = PartMeshes[Index].Get();
+				if (!Mesh || !PartStages.IsValidIndex(Index)
+					|| PartStages[Index] != CurrentStage)
+				{
+					continue;
+				}
+				const FTransform PartTransform = Mesh->GetComponentTransform();
+				const FVector PartUniM =
+					Origin->ToUniverseM(PartTransform.GetLocation());
+				// AVessel::UniVelMps is stored in the SOI body's frame (the
+				// manual integrator and rails both use body-relative speed).
+				// Debris integrates in absolute universe space, so add the
+				// body's universe velocity; otherwise it is left behind at
+				// several km/s and ends up tens of kilometres away.
+				FVector PartVel = UniVelMps;
+				if (UCosmOrbitSubsystem* Orbit =
+					World->GetSubsystem<UCosmOrbitSubsystem>())
+				{
+					FCosmBodyInfo BodyInfo;
+					if (Orbit->GetBodyInfo(ManualBody, BodyInfo))
+					{
+						PartVel += BodyInfo.UniVelMps;
+					}
+				}
+				PartVel += FVector(
+					FMath::FRandRange(-2.0, 2.0),
+					FMath::FRandRange(-2.0, 2.0),
+					FMath::FRandRange(-1.0, 2.0));
+				FActorSpawnParameters Params;
+				Params.SpawnCollisionHandlingOverride =
+					ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				if (ACosmDebris* Debris = World->SpawnActor<ACosmDebris>(
+					ACosmDebris::StaticClass(),
+					PartTransform, Params))
+				{
+					Debris->InitDebris(
+						ManualBody, PartTransform, PartUniM, PartVel,
+						Mesh->GetStaticMesh(), Mesh->GetMaterial(0),
+						PartTransform.GetScale3D(), 100.0);
+				}
+			}
+		}
+	}
+
+	CurrentStage++;
+	BuildModularAssembly();
+	// Lower-stage propellant leaves with the jettisoned stage. Upper stages
+	// keep exactly the propellant they had; they are no longer refilled on
+	// staging.
+	FuelKg = GetTotalActiveFuelKg();
+	UpdatePhysicsMass();
+	if (UWorld* World = GetWorld())
+	{
+		StageFlashUntil = World->GetTimeSeconds() + 0.55;
+	}
+
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(
+			-1, 2.5f, FColor::Green,
+			FString::Printf(TEXT("STAGE %d released  |  wet %.0f kg  TWR %.2f"),
+				CurrentStage - 1, DryMassKg + FuelKg, Stats.LaunchTWR));
+	}
+}
+
+void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
+{
+	if (!GEngine || !IsPlayerControlled())
+	{
+		return;
+	}
+
+	const FString Mode = bOnRails ? TEXT("[RAILS]") : TEXT("[MANUAL]");
+	const FVector VelDir = UniVelMps.GetSafeNormal();
+	const FVector NoseDir = GetActorUpVector();
+	const double ProgradeAngleDeg = (VelDir.IsNearlyZero() || NoseDir.IsNearlyZero())
+		? 0.0
+		: FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
+			FVector::DotProduct(VelDir, NoseDir), -1.0, 1.0)));
+	const double ActiveThrottle = bOnRails ? 0.0 : Throttle;
+	const double ActiveThrustKN = MaxThrustN * ActiveThrottle / 1000.0;
+	const bool bSurfaceBody = Info.bHasSurface && Info.SurfaceRadiusM > 0.0;
+	const double RangeKm = AltM / 1000.0;
+	const FString RangeText = bSurfaceBody
+		? FString::Printf(TEXT("alt: %.1f km"), RangeKm)
+		: (RangeKm > 5.0e7
+			? FString::Printf(TEXT("r: %.3f AU"), AltM / 1.495978707e11)
+			: FString::Printf(TEXT("r: %.0f km"), RangeKm));
+	const int32 BarCells = 10;
+	const int32 FilledCells = FMath::Clamp(
+		FMath::RoundToInt(Throttle * BarCells), 0, BarCells);
+	FString ThrottleBar;
+	ThrottleBar.Reserve(BarCells);
+	for (int32 Index = 0; Index < BarCells; ++Index)
+	{
+		ThrottleBar.AppendChar(Index < FilledCells ? TEXT('#') : TEXT('-'));
+	}
+	const TCHAR* ThrottleTrend = ThrottleRate > 0.01
+		? TEXT("+") : (ThrottleRate < -0.01 ? TEXT("-") : TEXT(" "));
+	GEngine->AddOnScreenDebugMessage(
+		2, 0.0f, FColor::Cyan,
+		FString::Printf(
+			TEXT("VESSEL %s  %s  speed: %.0f m/s  throttle [%s]%s%.0f%%  thrust: %.0f kN  nose->pro %.0f deg"),
+			*Mode, *RangeText, UniVelMps.Size(), *ThrottleBar, ThrottleTrend,
+			Throttle * 100.0, ActiveThrustKN, ProgradeAngleDeg));
+
+	GEngine->AddOnScreenDebugMessage(
+		8, 0.0f, FColor(180, 195, 215),
+		TEXT("[W/S] throttle  [X] cut  [A/D] tilt  [arrows] pitch  [Q/E] yaw  [Hold LMB/RMB] look  [Z] manual/rails  [Space] stage  [T] SAS  [Shift+T] mode"));
+
+	GEngine->AddOnScreenDebugMessage(
+		9, 0.0f,
+		SasMode == ECosmVesselSasMode::Off
+			? FColor(150, 160, 175) : FColor(110, 225, 255),
+		FString::Printf(TEXT("SAS  %s%s"), *GetSasModeName(),
+			SasMode == ECosmVesselSasMode::Off
+				? TEXT("  [T to enable]") : TEXT("")));
+
+	int32 TotalStages = 1;
+	if (VesselDefinition)
+	{
+		for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+		{
+			TotalStages = FMath::Max(TotalStages, Instance.Stage + 1);
+		}
+	}
+
+	const double CurrentMassKg = FMath::Max(DryMassKg + FuelKg, 1.0);
+	const double CurrentTWR = MaxThrustN / (CurrentMassKg * 9.80665);
+	const FString FuelText = CosmCheats::bInfiniteFuel
+		? FString(TEXT("INF"))
+		: FString::Printf(TEXT("stg %.0f/%.0f (tot %.0f) kg"),
+			GetCurrentStageFuelKg(), GetCurrentStageFuelCapacityKg(), FuelKg);
+	GEngine->AddOnScreenDebugMessage(
+		7, 0.0f, FColor(200, 220, 255),
+		FString::Printf(
+			TEXT("DESIGN  stage %d/%d  mass %.0f kg  fuel %s  thrust %.0f kN  TWR %.2f  dV %.0f m/s"),
+			CurrentStage + 1, TotalStages,
+			DryMassKg + FuelKg, *FuelText,
+			MaxThrustN / 1000.0, CurrentTWR, Stats.DeltaVMps));
+
+	if (LastAero.DynamicPressurePa > 0.5)
+	{
+		GEngine->AddOnScreenDebugMessage(
+			27, 0.0f, FColor(255, 190, 120),
+			FString::Printf(
+				TEXT("AERO  q=%.0f Pa  M=%.2f  drag=%.0f kN  lift=%.0f kN  load=%.0f/%.0f kN  CPz=%.1fm"),
+				LastAero.DynamicPressurePa, LastAero.Mach,
+				LastAero.DragN / 1000.0, LastAero.LiftN / 1000.0,
+				LastAero.LoadN / 1000.0,
+				LastAero.MinJointStrengthN / 1000.0,
+				LastAero.CenterOfPressureLocalM.Z));
+		if (HeatFluxWm2 > 1.0e4)
+		{
+			GEngine->AddOnScreenDebugMessage(
+				28, 0.0f, FColor(255, 120, 70),
+				FString::Printf(
+					TEXT("HEAT  flux=%.2f MW/m2  hull=%.0f K"),
+					HeatFluxWm2 / 1.0e6, HeatTempK));
+		}
+	}
+
+	// Osculating orbit readout.
+	FOrbitalElements Elements;
+	FCosmBodyHandle Parent;
+	if (GetOrbitElements(Elements, Parent) && Info.GM > 0.0)
+	{
+		const double RadiusOffsetM = bSurfaceBody ? Info.SurfaceRadiusM : 0.0;
+		const double PeM = Elements.SemiMajorAxisM * (1.0 - Elements.Eccentricity) - RadiusOffsetM;
+		const double ApM = Elements.SemiMajorAxisM * (1.0 + Elements.Eccentricity) - RadiusOffsetM;
+		const double A3 = Elements.SemiMajorAxisM * Elements.SemiMajorAxisM * Elements.SemiMajorAxisM;
+		const double PeriodS = 2.0 * UE_DOUBLE_PI * FMath::Sqrt(A3 / Info.GM);
+		GEngine->AddOnScreenDebugMessage(
+			6, 0.0f, FColor::Green,
+			FString::Printf(TEXT("ORBIT  %s  Pe: %.0f km  Ap: %.0f km  e: %.3f  T: %.0f s"),
+				*Info.Name.ToString(), PeM / 1000.0, ApM / 1000.0,
+				Elements.Eccentricity, PeriodS));
+	}
+	else if (Info.GM > 0.0)
+	{
+		GEngine->AddOnScreenDebugMessage(6, 0.0f, FColor::Green,
+			FString::Printf(TEXT("ORBIT  %s  escape/unbound"), *Info.Name.ToString()));
+	}
+}
+
+void AVessel::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+
+	// The launch observer starts with a near-nadir "orbit view"; when control
+	// moves to the vessel, recover a normal trail pitch instead of keeping the
+	// camera pointed at the planet.
+	if (APlayerController* PC = Cast<APlayerController>(NewController))
+	{
+		const FRotator View = PC->GetControlRotation();
+		if (View.Pitch < -60.0 || View.Pitch > 60.0)
+		{
+			PC->SetControlRotation(FRotator(-15.0, View.Yaw, 0.0));
+		}
+	}
+
+	// Manual control drops rails so the throttle/attitude inputs are live.
+	// Flight is integrated in double precision (no Chaos) and stays stable at
+	// high orbit across world-origin rebases.
+	bManualControlOverride = NewController != nullptr;
+	if (NewController && bOnRails)
+	{
+		LeaveRailsNow();
+	}
+}
+
+void AVessel::SetRemoteControlActive(bool bActive)
+{
+	bRemoteControlActive = bActive;
+	if (bActive)
+	{
+		// Keep the current manual/rails mode and, if already manual, keep the
+		// integrator authoritative so a running engine is not cut.
+		bManualControlOverride = true;
+	}
+}
+
+void AVessel::AlignToLaunchPad(const FVector& SurfaceUp, const FVector& ForwardRef)
+{
+	FVector Up = SurfaceUp.GetSafeNormal();
+	if (Up.IsNearlyZero())
+	{
+		return;
+	}
+
+	FVector Ref = ForwardRef - Up * FVector::DotProduct(ForwardRef, Up);
+	if (Ref.IsNearlyZero())
+	{
+		const FVector Helper = FMath::Abs(Up.Z) > 0.9
+			? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
+		Ref = FVector::CrossProduct(Helper, Up).GetSafeNormal();
+	}
+	if (Ref.IsNearlyZero())
+	{
+		return;
+	}
+
+	// Rocket nose / thrust axis is local +Z.
+	const FRotator Upright = FRotationMatrix::MakeFromZX(Up, Ref).Rotator();
+	SetActorRotation(Upright);
+	if (SasMode == ECosmVesselSasMode::Stability)
+	{
+		SasHoldRotation = Upright;
+	}
+}
+
+void AVessel::UnPossessed()
+{
+	// Opening the map unpossesses the vessel while keeping it controllable via
+	// forwarded input; do not let that drop manual flight / cut the throttle.
+	if (!bRemoteControlActive)
+	{
+		bManualControlOverride = false;
+	}
+	Super::UnPossessed();
+}
+
+void AVessel::LeaveRailsNow()
+{
+	if (!bOnRails)
+	{
+		return;
+	}
+	bOnRails = false;
+
+	UWorld* World = GetWorld();
+	SetActorEnableCollision(false);
+	SyncManualFrameFromUniverse();
+
+	if (World)
+	{
+		if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
+		{
+			SetActorLocation(Origin->ToWorldCm(UniPosM));
+		}
+	}
+
+	if (BodyMesh)
+	{
+		// Manual flight is integrated in universe space; no Chaos body.
+		BodyMesh->SetSimulatePhysics(false);
+		BodyMesh->SetAllPhysicsLinearVelocity(FVector::ZeroVector);
+		BodyMesh->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+	}
+	if (World)
+	{
+		if (UCosmosEventBusSubsystem* Bus = World->GetSubsystem<UCosmosEventBusSubsystem>())
+		{
+			FCosmosEvent Event;
+			Event.EventName = ECosmEventChannels::VesselModeChanged;
+			Event.LocationUniM = UniPosM;
+			Event.IntValue = 0;
+			Bus->Publish(ECosmEventChannels::VesselModeChanged, Event);
+		}
+	}
+}
+
+bool AVessel::CircularizeOrbit(FString& OutMessage)
+{
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	UCosmOriginSubsystem* Origin = World ? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	if (!Orbit || !Time)
+	{
+		OutMessage = TEXT("Orbit subsystem unavailable");
+		return false;
+	}
+
+	SoiBody = Orbit->FindSOIBody(UniPosM);
+	FCosmBodyInfo Info;
+	if (!Orbit->GetBodyInfo(SoiBody, Info) || Info.GM <= 0.0)
+	{
+		OutMessage = TEXT("No gravitating body in this SOI");
+		return false;
+	}
+
+	const FVector RelPosM = UniPosM - Info.UniPosM;
+	const double RadiusM = RelPosM.Size();
+	if (RadiusM < Info.SurfaceRadiusM + 1000.0)
+	{
+		OutMessage = TEXT("Too low to circularize");
+		return false;
+	}
+
+	FVector Normal = FVector::CrossProduct(RelPosM, UniVelMps);
+	if (Normal.IsNearlyZero(1.0))
+	{
+		Normal = FVector::CrossProduct(RelPosM, FVector(0.0, 0.0, 1.0));
+	}
+	if (Normal.IsNearlyZero(1.0))
+	{
+		Normal = FVector::CrossProduct(RelPosM, FVector(1.0, 0.0, 0.0));
+	}
+	Normal = Normal.GetSafeNormal();
+
+	const FVector Radial = RelPosM / RadiusM;
+	FVector Prograde = FVector::CrossProduct(Normal, Radial).GetSafeNormal();
+	if (FVector::DotProduct(Prograde, UniVelMps) < 0.0)
+	{
+		Prograde = -Prograde;
+	}
+
+	const double CircularSpeed = FMath::Sqrt(Info.GM / RadiusM);
+	const FVector NewVelMps = Prograde * CircularSpeed;
+	const double DeltaVMps = (NewVelMps - UniVelMps).Size();
+	UniVelMps = NewVelMps;
+
+	if (bOnRails)
+	{
+		FOrbitalElements Elements;
+		if (!CosmKepler::StateToElements(
+			RelPosM, NewVelMps, Info.GM, Time->GetUniverseTime(), Elements))
+		{
+			OutMessage = TEXT("Circularization produced an unbound/radial orbit");
+			return false;
+		}
+		RailsElements = Elements;
+		RailsParent = SoiBody;
+	}
+	else
+	{
+		SyncManualFrameFromUniverse();
+		if (Origin)
+		{
+			SetActorLocation(Origin->ToWorldCm(UniPosM));
+		}
+	}
+
+	OutMessage = FString::Printf(
+		TEXT("Circularized at %.0f km: v %.0f m/s, dv %.0f m/s"),
+		(RadiusM - Info.SurfaceRadiusM) / 1000.0,
+		CircularSpeed, DeltaVMps);
+	return true;
+}
+
+bool AVessel::SetCircularOrbit(double AltitudeM, FString& OutMessage)
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("SetCircularOrbit"), TEXT("Vessel"));
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	UCosmOriginSubsystem* Origin = World ? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	if (!Orbit || !Time)
+	{
+		OutMessage = TEXT("Orbit subsystem unavailable");
+		return false;
+	}
+
+	SoiBody = Orbit->FindSOIBody(UniPosM);
+	FCosmBodyInfo Info;
+	if (!Orbit->GetBodyInfo(SoiBody, Info) || Info.GM <= 0.0 || !Info.bHasSurface)
+	{
+		OutMessage = TEXT("No surface body in this SOI");
+		return false;
+	}
+
+	const FVector RelPosM = UniPosM - Info.UniPosM;
+	FVector Dir = RelPosM.GetSafeNormal();
+	if (Dir.IsNearlyZero())
+	{
+		Dir = FVector(0.0, 0.0, 1.0);
+	}
+
+	FVector Normal = FVector::CrossProduct(RelPosM, UniVelMps);
+	if (Normal.IsNearlyZero(1.0))
+	{
+		Normal = FVector::CrossProduct(Dir, FVector(0.0, 0.0, 1.0));
+	}
+	if (Normal.IsNearlyZero(1.0))
+	{
+		Normal = FVector::CrossProduct(Dir, FVector(1.0, 0.0, 0.0));
+	}
+	Normal = Normal.GetSafeNormal();
+
+	const double TargetRadiusM = Info.SurfaceRadiusM
+		+ FMath::Max(AltitudeM, 1000.0);
+	const FVector NewRelPosM = Dir * TargetRadiusM;
+	FVector Prograde = FVector::CrossProduct(Normal, Dir).GetSafeNormal();
+	const double CircularSpeed = FMath::Sqrt(Info.GM / TargetRadiusM);
+	const FVector NewVelMps = Prograde * CircularSpeed;
+
+	UniPosM = Info.UniPosM + NewRelPosM;
+	UniVelMps = NewVelMps;
+
+	if (Origin)
+	{
+		SetActorLocation(Origin->ToWorldCm(UniPosM));
+	}
+
+	if (bOnRails)
+	{
+		FOrbitalElements Elements;
+		if (!CosmKepler::StateToElements(
+			NewRelPosM, NewVelMps, Info.GM, Time->GetUniverseTime(), Elements))
+		{
+			OutMessage = TEXT("Failed to build the target orbit");
+			return false;
+		}
+		RailsElements = Elements;
+		RailsParent = SoiBody;
+	}
+	else
+	{
+		SyncManualFrameFromUniverse();
+	}
+
+	OutMessage = FString::Printf(
+		TEXT("Circular orbit set at %.0f km: v %.0f m/s, T %.0f s"),
+		TargetRadiusM / 1000.0 - Info.SurfaceRadiusM / 1000.0,
+		CircularSpeed,
+		2.0 * UE_DOUBLE_PI * FMath::Sqrt(
+			TargetRadiusM * TargetRadiusM * TargetRadiusM / Info.GM));
+	return true;
+}
+
+bool AVessel::ForceRailsState(const FVector& InUniPosM, const FVector& InUniVelMps)
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("ForceRailsState"), TEXT("Vessel"));
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	UCosmOriginSubsystem* Origin = World ? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	if (!Orbit || !Time)
+	{
+		return false;
+	}
+
+	const FCosmBodyHandle Body = Orbit->FindSOIBody(InUniPosM);
+	FCosmBodyInfo Info;
+	if (!Orbit->GetBodyInfo(Body, Info) || Info.GM <= 0.0)
+	{
+		return false;
+	}
+	FOrbitalElements Elements;
+	if (!CosmKepler::StateToElements(
+		InUniPosM - Info.UniPosM, InUniVelMps, Info.GM,
+		Time->GetUniverseTime(), Elements))
+	{
+		return false;
+	}
+
+	SoiBody = Body;
+	RailsParent = Body;
+	RailsElements = Elements;
+	bOnRails = true;
+	// A transfer/orbit change must not leave a stale landing spring behind.
+	// Otherwise UpdateModes can pop back to manual and the model dives to the
+	// old pad while the analytic orbit is already valid.
+	bLandedSleep = false;
+	bGroundContactValid = false;
+	bManualControlOverride = false;
+	Throttle = 0.0;
+	ThrottleRate = 0.0;
+	VirtualThrottleAxis = 0.0f;
+	UniPosM = InUniPosM;
+	UniVelMps = InUniVelMps;
+
+	if (BodyMesh)
+	{
+		BodyMesh->SetSimulatePhysics(false);
+	}
+	SetActorEnableCollision(false);
+	if (Origin)
+	{
+		SetActorLocation(Origin->ToWorldCm(UniPosM));
+	}
+	return true;
+}
+
+bool AVessel::ForceRailsStateAround(
+	const FCosmBodyHandle& BodyHandle,
+	const FVector& InUniPosM,
+	const FVector& InRelVelMps)
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("ForceRailsStateAround"), TEXT("Vessel"));
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	UCosmOriginSubsystem* Origin = World ? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	if (!Orbit || !Time || !BodyHandle.IsValid())
+	{
+		return false;
+	}
+
+	FCosmBodyInfo Info;
+	if (!Orbit->GetBodyInfo(BodyHandle, Info) || Info.GM <= 0.0)
+	{
+		return false;
+	}
+	FOrbitalElements Elements;
+	if (!CosmKepler::StateToElements(
+		InUniPosM - Info.UniPosM, InRelVelMps, Info.GM,
+		Time->GetUniverseTime(), Elements))
+	{
+		return false;
+	}
+
+	SoiBody = BodyHandle;
+	ManualBody = BodyHandle;
+	RailsParent = BodyHandle;
+	RailsElements = Elements;
+	ManualRelPosM = InUniPosM - Info.UniPosM;
+	ManualRelVelMps = InRelVelMps;
+	bOnRails = true;
+	bLandedSleep = false;
+	bGroundContactValid = false;
+	Throttle = 0.0;
+	ThrottleRate = 0.0;
+	VirtualThrottleAxis = 0.0f;
+	UniPosM = InUniPosM;
+	UniVelMps = InRelVelMps;
+
+	if (BodyMesh)
+	{
+		BodyMesh->SetSimulatePhysics(false);
+	}
+	SetActorEnableCollision(false);
+	if (Origin)
+	{
+		SetActorLocation(Origin->ToWorldCm(UniPosM));
+	}
+	return true;
+}
+
+void AVessel::SnapToWorldPosition(const FVector& WorldCm)
+{
+	UWorld* World = GetWorld();
+	UCosmOriginSubsystem* Origin = World ? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	SetUniverseState(
+		Origin ? Origin->ToUniverseM(WorldCm) : UniPosM,
+		FVector::ZeroVector);
+}
+
+bool AVessel::GetBodyRelativeState(
+	const FCosmBodyHandle& Body,
+	FVector& OutRelPosM,
+	FVector& OutRelVelMps)
+{
+	// In manual flight the integrator's state is already body-relative and is
+	// the authority. Computing UniPosM - body center here would mix a position
+	// from the previous tick with a body center from this tick; at orbital
+	// speeds that error is hundreds of metres and makes landing snap sideways.
+	if (!bOnRails && ManualBody == Body)
+	{
+		OutRelPosM = ManualRelPosM;
+		OutRelVelMps = ManualRelVelMps;
+		return true;
+	}
+
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	FCosmBodyInfo Info;
+	if (!Orbit || !Orbit->GetBodyInfo(Body, Info))
+	{
+		return false;
+	}
+	OutRelPosM = UniPosM - Info.UniPosM;
+
+	// UniVelMps is stored relative to the vessel's current conic body, which
+	// is not necessarily the requested Body. Mixing frames here produced a
+	// target-relative velocity that still contained the moon/planet orbital
+	// speed. Convert through absolute velocity when the frames differ.
+	const FCosmBodyHandle VelBody = bOnRails
+		? RailsParent
+		: (ManualBody.IsValid() ? ManualBody : SoiBody);
+	OutRelVelMps = UniVelMps;
+	if (VelBody.IsValid() && VelBody != Body)
+	{
+		FCosmBodyInfo VelInfo;
+		if (Orbit->GetBodyInfo(VelBody, VelInfo))
+		{
+			OutRelVelMps = (VelInfo.UniVelMps + UniVelMps) - Info.UniVelMps;
+		}
+	}
+	return true;
+}
+
+void AVessel::SetBodyRelativeState(
+	const FCosmBodyHandle& Body,
+	const FVector& RelPosM,
+	const FVector& RelVelMps)
+{
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmOriginSubsystem* Origin = World
+		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	FCosmBodyInfo Info;
+	if (!Orbit || !Origin || !Orbit->GetBodyInfo(Body, Info))
+	{
+		SetUniverseState(RelPosM, RelVelMps);
+		return;
+	}
+
+	ManualBody = Body;
+	SoiBody = Body;
+	ManualRelPosM = RelPosM;
+	ManualRelVelMps = RelVelMps;
+	UniVelMps = RelVelMps;
+	UniPosM = Info.UniPosM + RelPosM;
+	// This is the authoritative manual/landing state. Leaving the old rails
+	// flag set let AdvanceRails overwrite the pad position every frame, which
+	// showed up as the model sliding/dropping while the analytic orbit stayed
+	// valid.
+	bOnRails = false;
+	bLandedSleep = false;
+	bGroundContactValid = false;
+	SetActorLocation(Origin->ToWorldCm(UniPosM));
+}
+
+void AVessel::SetUniverseState(const FVector& NewUniPosM, const FVector& NewVelMps)
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("SetUniverseState"), TEXT("Vessel"));
+	// Teleports, launches and debug drops must wake the integrator; the
+	// controller re-enables sleep only after a real touchdown.
+	bLandedSleep = false;
+	bGroundContactValid = false;
+	if (bOnRails)
+	{
+		LeaveRailsNow();
+	}
+
+	UniPosM = NewUniPosM;
+	UniVelMps = NewVelMps;
+	SyncManualFrameFromUniverse();
+
+	if (UWorld* World = GetWorld())
+	{
+		if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
+		{
+			SetActorLocation(Origin->ToWorldCm(UniPosM));
+		}
+	}
+}
+
+bool AVessel::DropAtAltitude(double AltitudeM, FString& OutMessage)
+{
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmOriginSubsystem* Origin = World ? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	if (!Orbit || !Origin)
+	{
+		OutMessage = TEXT("Orbit subsystems unavailable");
+		return false;
+	}
+
+	SoiBody = Orbit->FindSOIBody(UniPosM);
+	FCosmBodyInfo Info;
+	if (!Orbit->GetBodyInfo(SoiBody, Info) || !Info.bHasSurface)
+	{
+		OutMessage = TEXT("No surface body in this SOI");
+		return false;
+	}
+
+	const FVector RelPosM = UniPosM - Info.UniPosM;
+	FVector Dir = RelPosM.GetSafeNormal();
+	if (Dir.IsNearlyZero())
+	{
+		Dir = FVector(0.0, 0.0, 1.0);
+	}
+	const double TargetRadiusM = Info.SurfaceRadiusM + FMath::Max(AltitudeM, 500.0);
+
+	if (bOnRails)
+	{
+		LeaveRailsNow();
+	}
+
+	UniPosM = Info.UniPosM + Dir * TargetRadiusM;
+	UniVelMps = -Dir * 200.0;
+	SyncManualFrameFromUniverse();
+	SetActorLocation(Origin->ToWorldCm(UniPosM));
+
+	OutMessage = FString::Printf(
+		TEXT("Drop test at %.1f km above %s (200 m/s descent)"),
+		AltitudeM / 1000.0, *Info.Name.ToString());
+	return true;
+}
+
+bool AVessel::GetOrbitElements(FOrbitalElements& OutElements, FCosmBodyHandle& OutParent) const
+{
+	OutParent = bOnRails ? RailsParent : SoiBody;
+	if (bOnRails)
+	{
+		OutElements = RailsElements;
+		return true;
+	}
+
+	const UWorld* World = GetWorld();
+	const UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	if (!Orbit || !OutParent.IsValid())
+	{
+		return false;
+	}
+
+	FCosmBodyInfo Info;
+	if (!Orbit->GetBodyInfo(OutParent, Info) || Info.GM <= 0.0)
+	{
+		return false;
+	}
+	const UCosmTimeSubsystem* Time = World
+		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	const double EpochSec = Time ? Time->GetUniverseTime() : 0.0;
+	return CosmKepler::StateToElements(
+		UniPosM - Info.UniPosM, UniVelMps, Info.GM, EpochSec, OutElements);
+}

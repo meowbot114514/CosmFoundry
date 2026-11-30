@@ -1,0 +1,20 @@
+{
+	"FileVersion": 3,
+	"FriendlyName": "Cosm Planetary",
+	"Description": "Procedural planets: noise stack data assets, biome definitions, cube-sphere quadtree terrain LOD, atmosphere parameters, scatter hooks.",
+	"Category": "CosmFoundry",
+	"CreatedBy": "CosmFoundry",
+	"CanContainContent": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "CosmPlanetary",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "CosmCore", "Enabled": true },
+		{ "Name": "ProceduralMeshComponent", "Enabled": true }
+	]
+}

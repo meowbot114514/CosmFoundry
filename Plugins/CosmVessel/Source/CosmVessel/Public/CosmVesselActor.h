@@ -1,0 +1,369 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "CosmRocketFx.h"
+#include "CosmTypes.h"
+#include "CosmOrbitalTypes.h"
+#include "CosmVesselAero.h"
+#include "CosmVesselTypes.h"
+#include "CosmVesselActor.generated.h"
+
+class UStaticMeshComponent;
+class UCameraComponent;
+class USpringArmComponent;
+class UVesselDefinition;
+
+UENUM(BlueprintType)
+enum class ECosmVesselSasMode : uint8
+{
+	Off,
+	Stability,
+	Prograde,
+	Retrograde,
+	RadialOut,
+	RadialIn,
+	Normal,
+	AntiNormal,
+	/** Point the nose along the active maneuver node's burn vector. */
+	Node,
+	AntiNode,
+	/** Point toward / away from the selected navigation target body. */
+	Target,
+	AntiTarget
+};
+
+/**
+ * A vessel with two motion modes, mirroring the KSP contract:
+ *
+ * - OFF-RAILS (physics): Chaos rigid body near surfaces / in atmosphere.
+ *   Custom gravity from CosmOrbital, thrust + attitude via inputs.
+ *   Time warp is locked to 1x in this mode.
+ *
+ * - ON-RAILS (analytic): above the atmosphere, the state is converted into
+ *   Keplerian elements and the vessel becomes an exact function of universe
+ *   time. Collision off, warp up to 10000x, perfectly stable.
+ *
+ * Transitions are automatic with hysteresis margins. The universe position
+ * (double, meters) is always authoritative on this actor; the UE world
+ * transform is derived via the origin subsystem.
+ */
+UCLASS()
+class COSMVESSEL_API AVessel : public APawn
+{
+	GENERATED_BODY()
+
+public:
+	AVessel();
+
+	/** Unscaled actor root: BodyMesh carries the rocket mesh scale, the camera must not inherit it. */
+	UPROPERTY(VisibleAnywhere, Category = "Vessel")
+	TObjectPtr<USceneComponent> SceneRoot;
+
+	UPROPERTY(VisibleAnywhere, Category = "Vessel")
+	TObjectPtr<UStaticMeshComponent> BodyMesh;
+
+	UPROPERTY(VisibleAnywhere, Category = "Vessel")
+	TObjectPtr<UCameraComponent> Camera;
+
+	UPROPERTY(VisibleAnywhere, Category = "Vessel")
+	TObjectPtr<USpringArmComponent> CameraBoom;
+
+	/** Optional modular design; null = build the stock demo rocket at BeginPlay. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel|Design")
+	TObjectPtr<UVesselDefinition> VesselDefinition;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> PartMeshes;
+
+	TArray<int32> PartStages;
+	FCosmVesselStats Stats;
+
+	/** Per-part drag cubes/joint strengths, rebuilt with the active stack. */
+	TArray<FCosmAeroPart> AeroParts;
+	FCosmAeroResult LastAero;
+
+	/** Weld-spring visual flex, one entry per active part mesh. */
+	TArray<FVector> PartBaseRelCm;
+	TArray<FVector> PartFlexOffsetCm;
+	TArray<FVector> PartFlexVelCm;
+	FVector CenterOfMassLocalM = FVector::ZeroVector;
+	double AirframeLengthM = 10.0;
+	FVector AeroAngularVelocityRad = FVector::ZeroVector;
+
+	/** Reentry heating state. */
+	double HeatFluxWm2 = 0.0;
+	double HeatTempK = 300.0;
+
+	/** Reinforced weld joints (VAB struts). */
+	bool bStrutsEnabled = false;
+	bool bStructuralFailure = false;
+	double LastStructuralWarningTime = -1000.0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vessel|Design")
+	int32 CurrentStage = 0;
+
+	double FuelKg = 0.0;
+	double FuelCapacityKg = 0.0;
+	/** Per-stage-number remaining propellant (index = stage number). */
+	TArray<double> StageFuelKg;
+	double MaxThrustN = 0.0;
+	double IspSec = 300.0;
+	double LastMassUpdateKg = -1.0;
+
+	void SetVesselDefinition(UVesselDefinition* InDefinition) { VesselDefinition = InDefinition; }
+	void ApplyVabConfig(const FCosmVabConfig& Config);
+	/** Apply an arbitrary VAB-authored definition as a fresh, fully fuelled stack. */
+	void ApplyCraftDefinition(UVesselDefinition* InDefinition);
+	const FCosmVesselStats& GetStats() const { return Stats; }
+	double GetFuelKg() const { return FuelKg; }
+	double GetFuelCapacityKg() const { return FuelCapacityKg; }
+	double GetTotalActiveFuelKg() const
+	{
+		double Total = 0.0;
+		for (int32 Index = CurrentStage; Index < StageFuelKg.Num(); ++Index)
+		{
+			Total += StageFuelKg[Index];
+		}
+		return Total;
+	}
+	double GetCurrentStageFuelKg() const;
+	double GetCurrentStageFuelCapacityKg() const;
+	const TArray<double>& GetStageFuelKgArray() const { return StageFuelKg; }
+	int32 GetCurrentStage() const { return CurrentStage; }
+	void StageVessel() { InputStage(); }
+	void CutThrottle();
+	void ToggleManual();
+	void SetVirtualThrottleAxis(float Value);
+	void SetVirtualAttitude(float Roll, float Pitch, float Yaw);
+	void RestoreFlightState(int32 Stage, double InFuelKg);
+	void RestoreStageFuelState(int32 Stage, const TArray<double>& InStageFuelKg);
+	void RefillAllStageFuel();
+
+	UPROPERTY(EditAnywhere, Category = "Vessel|Performance")
+	double DryMassKg = 2500.0;
+
+	/** Visual override. Content phase: vessel/part definitions drive this; engine cube is the placeholder. */
+	UPROPERTY(EditAnywhere, Category = "Vessel|Style")
+	TSoftObjectPtr<UStaticMesh> MeshOverride;
+
+	UPROPERTY(EditAnywhere, Category = "Vessel|Style")
+	FVector MeshScaleM = FVector(2.0, 2.0, 6.0);
+
+	/** Full-throttle acceleration in m/s^2 (legacy single-mesh vessels only). */
+	UPROPERTY(EditAnywhere, Category = "Vessel|Performance")
+	double MaxThrustAccelMps2 = 45.0;
+
+	UFUNCTION(BlueprintPure, Category = "Vessel")
+	bool IsOnRails() const { return bOnRails; }
+
+	/** Deep-space analytic coast: hide the mesh and remove collision/physics. */
+	void SetDeepSpacePointMass(bool bEnabled);
+	bool IsDeepSpacePointMass() const { return bDeepSpacePointMass; }
+
+	UFUNCTION(BlueprintPure, Category = "Vessel")
+	double GetThrottle() const { return Throttle; }
+
+	UFUNCTION(BlueprintPure, Category = "Vessel")
+	FVector GetUniversePosMeters() const { return UniPosM; }
+
+	UFUNCTION(BlueprintPure, Category = "Vessel")
+	FVector GetUniverseVelMps() const { return UniVelMps; }
+
+	/** Current osculating orbit: rails elements, or determined from state. False = escape/unbound. */
+	UFUNCTION(BlueprintPure, Category = "Vessel")
+	bool GetOrbitElements(FOrbitalElements& OutElements, FCosmBodyHandle& OutParent) const;
+
+	/** KSP-style SAS: hold attitude or track prograde/radial/normal/node. */
+	void ToggleSas();
+	void CycleSasMode();
+	bool IsSasEnabled() const { return SasMode != ECosmVesselSasMode::Off; }
+	ECosmVesselSasMode GetSasMode() const { return SasMode; }
+	FString GetSasModeName() const;
+	/** Dev/console hook: 0 off, 1 stability, 2 prograde, 3 retrograde,
+	 *  4 radial out, 5 radial in, 6 normal, 7 anti-normal, 8 node,
+	 *  9 anti-node, 10 target, 11 anti-target. */
+	void SetSasMode(int32 Mode);
+
+	/** Active maneuver-node burn direction, in the same parent-relative
+	 *  inertial frame as UniVelMps. Cleared when the node is deleted. */
+	void SetSasNodeTarget(const FVector& Direction, bool bHasTarget);
+
+	/** Direction to the selected navigation target body, in the same
+	 *  parent-relative inertial frame as UniVelMps. */
+	void SetSasTargetDirection(const FVector& Direction, bool bHasTarget);
+
+	/** Spawn helper: place into universe space with an initial state. */
+	void InitializeInUniverse(const FVector& InUniPosM, const FVector& InUniVelMps);
+
+	/** Design tool: burn to a circular orbit at the current radius. */
+	bool CircularizeOrbit(FString& OutMessage);
+
+	/** Design tool: place into a circular orbit at the given surface altitude. */
+	bool SetCircularOrbit(double AltitudeM, FString& OutMessage);
+
+	/** Seamless descent: place the body on the surface patch and zero velocity. */
+	void SnapToWorldPosition(const FVector& WorldCm);
+
+	/** Authoritative universe-space teleport (double-precision state + actor). */
+	void SetUniverseState(const FVector& NewUniPosM, const FVector& NewVelMps);
+
+	/** Set the manual physics state in the body-relative frame. This is the
+	 *  landing/contact path: it avoids absolute-space body-motion drift. */
+	void SetBodyRelativeState(
+		const FCosmBodyHandle& Body,
+		const FVector& RelPosM,
+		const FVector& RelVelMps);
+
+	/** Authoritative state in a body's frame. In manual flight this returns
+	 *  the integrator's own body-relative state, not a stale absolute position
+	 *  differenced against a body center that has since moved on rails. */
+	bool GetBodyRelativeState(
+		const FCosmBodyHandle& Body,
+		FVector& OutRelPosM,
+		FVector& OutRelVelMps);
+
+	/** Force a stable analytic orbit (used by the launch insertion handoff). */
+	/** Explicit-parent rails write used by the system transfer planner. The
+	 *  position may be just outside a child SOI; the caller has already chosen
+	 *  the patched-conic center. */
+	bool ForceRailsStateAround(
+		const FCosmBodyHandle& BodyHandle,
+		const FVector& InUniPosM,
+		const FVector& InRelVelMps);
+	bool ForceRailsState(const FVector& InUniPosM, const FVector& InUniVelMps);
+
+	/** Dev: drop the vessel toward the current sub-point with zero velocity. */
+	bool DropAtAltitude(double AltitudeM, FString& OutMessage);
+
+	/** Player controller supplies the true local-tile/PQS height above ground. */
+	void SetCameraGroundClearanceM(double InClearanceM) { CameraGroundClearanceM = InClearanceM; }
+
+	/** Mouse-wheel zoom entry point (the controller owns the wheel axis). */
+	void AddCameraZoom(float Steps);
+
+	/** Keep the rendered camera above the planet surface (world-space clamp). */
+	void SetCameraWorldClamp(const FVector& CenterWorldCm, double MinRadiusCm)
+	{
+		CameraClampCenterWorldCm = CenterWorldCm;
+		CameraClampMinRadiusCm = MinRadiusCm;
+		bCameraClampValid = true;
+	}
+	void ClearCameraWorldClamp() { bCameraClampValid = false; }
+
+	/** Force the spring-arm camera to an absolute view rotation (anchored
+	 *  space camera). Does not rotate the rocket itself. */
+	void SetAnchoredCameraRotation(const FRotator& ViewRot);
+
+	/** Terrain contact spring for the manual double-precision flight. */
+	void SetGroundContact(double GroundRadiusM, double ContactOffsetM)
+	{
+		GroundContactRadiusM = GroundRadiusM;
+		GroundContactOffsetM = ContactOffsetM;
+		bGroundContactValid = true;
+	}
+	void ClearGroundContact() { bGroundContactValid = false; }
+
+	/** Freeze the manual integrator while resting on the ground (wake on throttle). */
+	void SetLandedSleep(bool bSleep) { bLandedSleep = bSleep; }
+	bool IsLandedSleeping() const { return bLandedSleep; }
+
+	/** Map view remote control: possession changes must not cancel manual
+	 *  flight or cut an engine burn. */
+	void SetRemoteControlActive(bool bActive);
+
+	/** Touchdown: stand the stack on the local radial up so throttle produces
+	 *  vertical thrust instead of sliding along the ground. */
+	void AlignToLaunchPad(const FVector& SurfaceUp, const FVector& ForwardRef);
+
+	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+	virtual void PossessedBy(AController* NewController) override;
+	virtual void UnPossessed() override;
+
+protected:
+	// Input handlers (legacy axis/action bindings; Enhanced Input swap is a content task).
+	void InputThrottleAxis(float Val);
+	void InputYaw(float Val);
+	void InputPitch(float Val);
+	void InputRoll(float Val);
+	void InputCutThrottle();
+	void InputStage();
+	void InputToggleManual();
+	void InputToggleSas();
+	void InputCycleSas();
+	void InputCameraZoom(float Val);
+
+	void UpdateModes(double AltM, double AtmTopM);
+	void UpdateCameraForAltitude(double AltM);
+	void UpdateCameraStructureCenter();
+	void ApplySas(double DeltaSeconds);
+	void LeaveRailsNow();
+	void AdvanceRails();
+	void IntegrateManualFlight(double DeltaSeconds);
+	void SyncManualFrameFromUniverse();
+	void BuildModularAssembly();
+	void ApplyStats();
+	void UpdatePhysicsMass();
+	void UpdateDebugHud(double AltM, const FCosmBodyInfo& Info);
+
+	bool bOnRails = false;
+	/** True while the deep-space point-mass LOD is active (no mesh/collision). */
+	bool bDeepSpacePointMass = false;
+	bool bManualControlOverride = false;
+	bool bRemoteControlActive = false;
+	ECosmVesselSasMode SasMode = ECosmVesselSasMode::Off;
+	FRotator SasHoldRotation = FRotator::ZeroRotator;
+	FVector SasNodeDirection = FVector::ZeroVector;
+	bool bSasNodeTargetValid = false;
+	FVector SasTargetDirection = FVector::ZeroVector;
+	bool bSasTargetValid = false;
+	double Throttle = 0.0;
+	double ThrottleRate = 0.0;
+	float YawInput = 0.0f;
+	float PitchInput = 0.0f;
+	float RollInput = 0.0f;
+	float VirtualThrottleAxis = 0.0f;
+	float VirtualYawInput = 0.0f;
+	float VirtualPitchInput = 0.0f;
+	float VirtualRollInput = 0.0f;
+
+	FCosmBodyHandle SoiBody;
+	FCosmBodyHandle RailsParent;
+	FOrbitalElements RailsElements;
+
+	CosmRocketFx::FEnginePlume EnginePlume;
+	double CameraShakePhase = 0.0;
+	double StageFlashUntil = -1000.0;
+	double CameraGroundClearanceM = 1.0e9;
+	/** Mouse-wheel zoom multiplier applied on top of the altitude boom length. */
+	double CameraZoom = 1.0;
+	bool bFirstPersonCamera = false;
+	bool bCameraClampValid = false;
+	FVector CameraClampCenterWorldCm = FVector::ZeroVector;
+	double CameraClampMinRadiusCm = 0.0;
+	bool bGroundContactValid = false;
+	double GroundContactRadiusM = 0.0;
+	double GroundContactOffsetM = 0.0;
+	bool bLandedSleep = false;
+	bool bNearClipAdjusted = false;
+	/** Local-space centre of the current active (not jettisoned) parts. */
+	FVector CameraStructureCenterCm = FVector::ZeroVector;
+
+	/** Manual flight is integrated in this body-relative frame (double). */
+	FCosmBodyHandle ManualBody;
+	FVector ManualRelPosM = FVector::ZeroVector;
+	FVector ManualRelVelMps = FVector::ZeroVector;
+
+	FVector UniPosM = FVector::ZeroVector;
+	FVector UniVelMps = FVector::ZeroVector;
+
+	/** Altitude margins (m): enter rails 10 km above atmosphere top, leave 5 km below it.
+	 *  The 160 km parking orbit sits 20 km above the 140 km atmosphere, leaving a
+	 *  10 km hysteresis band; using >= avoids the exactly-at-threshold flip. */
+	static constexpr double EnterRailsMarginM = 10000.0;
+	static constexpr double LeaveRailsMarginM = 5000.0;
+};

@@ -1,0 +1,39 @@
+# CosmFoundry 技术文档
+
+本目录是项目技术文档的唯一入口。代码注释解释“怎么做”，文档解释“为什么这样做、边界是什么、如何验证”。
+
+## 入门
+
+- [项目 README](../README.md)
+- [架构总览](ARCHITECTURE.md)
+- [项目规范](CONVENTIONS.md)
+- [构建与测试](BUILD_AND_TEST.md)
+- [版本管理](VERSIONING.md)
+
+## 运行时与调试
+
+- [运行时架构调试器](RuntimeArchitectureDebugger.md)
+- [自动转移与地图修复](AutoTransferAndMapFixes.md)
+- [节点式月球任务](NodeOnlyLunarMission.md)
+
+## 设计与内容
+
+- [VAB 设计](VAB_Design.md)
+
+## 架构决策记录（ADR）
+
+- [ADR 索引](adr/README.md)
+- [0001 运行时架构调试器](adr/0001-runtime-architecture-debugger.md)
+
+## 归档
+
+- [旧版 README（2026-11-26）](Archive/README-2026-11-26-legacy.md)
+
+## 文档规则
+
+1. **先改文档，再改实现**：涉及状态机、坐标/时间、存档格式、网络协议时，先提交设计说明或 ADR。
+2. **设计文档必须包含验证方式**：至少列出可执行的测试、日志关键字或手工验收步骤。
+3. **避免“代码复述”**：文档说明约束、数据流、失败模式和边界条件，不逐行解释代码。
+4. **链接优先**：新文档从本索引可达；新增 ADR 必须更新 `adr/README.md`。
+5. **中文为主，标识符保留英文**：类名、函数名、配置键、命令保持原样，便于搜索。
+6. **归档不删除**：过时文档移入 `Docs/Archive/`，保留历史决策上下文。

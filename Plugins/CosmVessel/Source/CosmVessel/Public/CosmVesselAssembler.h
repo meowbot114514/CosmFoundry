@@ -1,0 +1,53 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "CosmVesselTypes.h"
+
+class AActor;
+class USceneComponent;
+class UStaticMeshComponent;
+
+/**
+ * Runtime vessel assembly helpers.
+ *
+ * The design data model is UVesselDefinition (parts + transforms + stages).
+ * These helpers build stock demo craft from primitive shapes for the
+ * framework milestone, aggregate mass/thrust/delta-v, and spawn the visual
+ * part hierarchy on any actor. A content VAB can later author the same asset
+ * type without changing flight code.
+ */
+namespace CosmVesselAssembler
+{
+	/** Two-stage launch vehicle (booster + upper stage + command pod). */
+	COSMVESSEL_API UVesselDefinition* CreateDemoRocket(UObject* Outer);
+
+	/** Structured VAB recipe -> UVesselDefinition. */
+	COSMVESSEL_API UVesselDefinition* CreateConfiguredRocket(
+		UObject* Outer,
+		const FCosmVabConfig& Config);
+
+	/** Reference two-stage rocket assembled entirely from the part catalog. */
+	COSMVESSEL_API UVesselDefinition* CreateCatalogRocket(
+		UObject* Outer,
+		const FCosmVabConfig& Config);
+
+	/** Atmospheric survey aircraft (wings + twin jets + fuselage). */
+	COSMVESSEL_API UVesselDefinition* CreateDemoAircraft(UObject* Outer);
+
+	/** Aggregate mass/thrust/delta-v for the parts at or above MinStage. */
+	COSMVESSEL_API FCosmVesselStats ComputeStats(
+		const UVesselDefinition& Definition,
+		int32 MinStage);
+
+	/**
+	 * Spawn primitive part meshes attached to AttachRoot. OutMeshes and
+	 * OutStages are parallel; the caller owns/keeps them alive.
+	 */
+	COSMVESSEL_API void BuildPartVisuals(
+		AActor* Owner,
+		USceneComponent* AttachRoot,
+		const UVesselDefinition& Definition,
+		int32 MinStage,
+		TArray<UStaticMeshComponent*>& OutMeshes,
+		TArray<int32>& OutStages);
+}

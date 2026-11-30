@@ -1,0 +1,47 @@
+name: UE Build and Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-test:
+    # Requires a self-hosted Windows runner with UE 5.8 and VS 2022.
+    # Set UE_5_8_ROOT in the runner environment (e.g. E:\UE\UE_5.8).
+    runs-on: [ self-hosted, Windows, ue5 ]
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Verify engine
+        shell: pwsh
+        run: |
+          if (-not $env:UE_5_8_ROOT) { throw "UE_5_8_ROOT is not set on the runner" }
+          $editor = Join-Path $env:UE_5_8_ROOT "Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+          if (-not (Test-Path $editor)) { throw "UnrealEditor-Cmd.exe not found: $editor" }
+          Write-Host "UE root: $env:UE_5_8_ROOT"
+
+      - name: Build
+        shell: pwsh
+        run: .\Scripts\Build\Build.ps1 -Configuration Development -Target CosmFoundryEditor
+
+      - name: Test
+        shell: pwsh
+        run: .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ue-logs
+          path: |
+            Saved/Logs/Build-latest.log
+            Saved/Logs/Tests-*.log
+            Saved/TestReports/
+          if-no-files-found: ignore

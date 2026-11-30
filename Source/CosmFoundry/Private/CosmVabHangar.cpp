@@ -1,0 +1,352 @@
+#include "CosmVabHangar.h"
+
+#include "Components/PointLightComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+
+namespace
+{
+	UStaticMesh* LoadBasicShape(const TCHAR* Name)
+	{
+		return LoadObject<UStaticMesh>(nullptr, Name);
+	}
+
+	UMaterialInterface* LoadBasicMaterial()
+	{
+		return LoadObject<UMaterialInterface>(
+			nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	}
+}
+
+ACosmVabHangar::ACosmVabHangar()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	SetRootComponent(Root);
+
+	CraftRoot = CreateDefaultSubobject<USceneComponent>(TEXT("CraftRoot"));
+	CraftRoot->SetupAttachment(Root);
+	// Floor slab top is 0.5 m; the platform is 1 m thick, so the stack root
+	// sits at 1.5 m and the lowest engine rests on the platform.
+	CraftRoot->SetRelativeLocation(FVector(0.0, 0.0, 150.0));
+}
+
+void ACosmVabHangar::BeginPlay()
+{
+	Super::BeginPlay();
+	BuildHangar();
+}
+
+void ACosmVabHangar::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	CraneTime += DeltaSeconds;
+	if (CraneHook)
+	{
+		const FVector Base = CraneHookBase;
+		CraneHook->SetRelativeLocation(
+			Base + FVector(0.0, 0.0, FMath::Sin(CraneTime * 0.6f) * 35.0f));
+	}
+}
+
+UStaticMeshComponent* ACosmVabHangar::AddMesh(
+	FName Name, UStaticMesh* Mesh, const FVector& LocM,
+	const FVector& ScaleM, const FLinearColor& Color, bool bCastShadow)
+{
+	if (!Mesh || !Root)
+	{
+		return nullptr;
+	}
+
+	UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, Name);
+	if (!Comp)
+	{
+		return nullptr;
+	}
+	AddInstanceComponent(Comp);
+	Comp->SetMobility(EComponentMobility::Movable);
+	Comp->SetStaticMesh(Mesh);
+	Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Comp->SetGenerateOverlapEvents(false);
+	Comp->SetCastShadow(bCastShadow);
+	Comp->RegisterComponent();
+	Comp->AttachToComponent(Root, FAttachmentTransformRules::KeepRelativeTransform);
+	Comp->SetRelativeLocation(LocM * 100.0);
+	Comp->SetRelativeScale3D(ScaleM);
+
+	if (UMaterialInterface* Base = LoadBasicMaterial())
+	{
+		if (UMaterialInstanceDynamic* MID =
+			UMaterialInstanceDynamic::Create(Base, Comp))
+		{
+			MID->SetVectorParameterValue(TEXT("Color"), Color);
+			Comp->SetMaterial(0, MID);
+		}
+	}
+
+	Meshes.Add(Comp);
+	return Comp;
+}
+
+void ACosmVabHangar::AddLight(
+	const FVector& LocM, float Intensity, float RadiusM,
+	const FLinearColor& Color)
+{
+	UPointLightComponent* Light = NewObject<UPointLightComponent>(this);
+	if (!Light)
+	{
+		return;
+	}
+	AddInstanceComponent(Light);
+	Light->SetMobility(EComponentMobility::Movable);
+	Light->RegisterComponent();
+	Light->AttachToComponent(Root, FAttachmentTransformRules::KeepRelativeTransform);
+	Light->SetRelativeLocation(LocM * 100.0);
+	Light->SetIntensity(Intensity);
+	Light->SetAttenuationRadius(RadiusM * 100.0f);
+	Light->SetLightColor(Color);
+	Light->SetCastShadows(false);
+	Lights.Add(Light);
+	LightBaseIntensities.Add(Intensity);
+}
+
+void ACosmVabHangar::BuildHangar()
+{
+	if (bBuilt)
+	{
+		return;
+	}
+	bBuilt = true;
+
+	UStaticMesh* Cube = LoadBasicShape(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cylinder = LoadBasicShape(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (!Cube)
+	{
+		return;
+	}
+
+	const FLinearColor FloorColor(0.045f, 0.055f, 0.065f, 1.0f);
+	const FLinearColor WallColor(0.085f, 0.115f, 0.150f, 1.0f);
+	const FLinearColor CeilingColor(0.055f, 0.065f, 0.080f, 1.0f);
+	const FLinearColor PlatformColor(0.24f, 0.26f, 0.28f, 1.0f);
+	const FLinearColor GridColor(0.04f, 0.42f, 0.62f, 1.0f);
+	const FLinearColor DoorColor(0.30f, 0.18f, 0.055f, 1.0f);
+	const FLinearColor CraneColor(0.55f, 0.42f, 0.06f, 1.0f);
+	const FLinearColor CatwalkColor(0.16f, 0.18f, 0.20f, 1.0f);
+
+	// Room: X = depth (door at +X), Y = width, Z = up. All values in metres.
+	// A very large bay: 400 x 300 x 200 m, enough for any catalog stack and
+	// for future multi-stage heavy lifters. The floor sits on the planet
+	// surface; the apron outside the door continues onto the ground.
+	AddMesh(TEXT("Floor"), Cube, FVector(0, 0, 0.25), FVector(400, 300, 0.5), FloorColor);
+	AddMesh(TEXT("Ceiling"), Cube, FVector(0, 0, 200.25), FVector(400, 300, 0.5), CeilingColor);
+	AddMesh(TEXT("BackWall"), Cube, FVector(-200, 0, 100), FVector(0.8, 300, 200), WallColor);
+	AddMesh(TEXT("LeftWall"), Cube, FVector(0, -150, 100), FVector(400, 0.8, 200), WallColor);
+	AddMesh(TEXT("RightWall"), Cube, FVector(0, 150, 100), FVector(400, 0.8, 200), WallColor);
+
+	// The floor slab bottom is at local Z=0 (the mapped terrain point) and
+	// the apron continues at the same level. A deep foundation follows the
+	// curved terrain down at the edges so the bay reads as planted, not
+	// floating.
+	AddMesh(TEXT("Foundation"), Cube, FVector(0, 0, -25), FVector(400, 300, 50),
+		FLinearColor(0.035f, 0.040f, 0.048f, 1.0f));
+	AddMesh(TEXT("ApronFoundation"), Cube, FVector(300, 0, -25), FVector(200, 300, 50),
+		FLinearColor(0.035f, 0.040f, 0.048f, 1.0f));
+
+	// Front is deliberately open: a 300 m wide x 200 m tall mouth facing the
+	// planet surface, framed by two columns and a header. This is a hangar,
+	// not a sealed box; the pad apron continues outside.
+	AddMesh(TEXT("FrontColumnL"), Cube,
+		FVector(199, -148, 100), FVector(4, 4, 200), WallColor);
+	AddMesh(TEXT("FrontColumnR"), Cube,
+		FVector(199, 148, 100), FVector(4, 4, 200), WallColor);
+	AddMesh(TEXT("FrontHeader"), Cube,
+		FVector(199, 0, 198), FVector(4, 300, 4), WallColor);
+	AddMesh(TEXT("FrontHeaderStripe"), Cube,
+		FVector(196.5, 0, 190), FVector(0.5, 300, 2),
+		FLinearColor(0.55f, 0.42f, 0.06f, 1.0f), false);
+	if (DoorLeft)
+	{
+		DoorLeftClosed = DoorLeft->GetRelativeLocation();
+	}
+	if (DoorRight)
+	{
+		DoorRightClosed = DoorRight->GetRelativeLocation();
+	}
+
+	// Build platform.
+	Platform = AddMesh(TEXT("Platform"), Cylinder,
+		FVector(0, 0, 1.0), FVector(40, 40, 1.0), PlatformColor);
+	if (Platform)
+	{
+		PlatformRaised = Platform->GetRelativeLocation();
+	}
+
+	// 25 m floor grid.
+	for (int32 I = -6; I <= 6; ++I)
+	{
+		const float Y = static_cast<float>(I) * 25.0f;
+		AddMesh(*FString::Printf(TEXT("GridX%d"), I), Cube,
+			FVector(0, Y, 0.515), FVector(380, 0.10, 0.03), GridColor, false);
+	}
+	for (int32 I = -8; I <= 8; ++I)
+	{
+		const float X = static_cast<float>(I) * 25.0f;
+		AddMesh(*FString::Printf(TEXT("GridY%d"), I), Cube,
+			FVector(X, 0, 0.515), FVector(0.10, 280, 0.03), GridColor, false);
+	}
+
+	// Catwalks along the side walls.
+	for (int32 Side = -1; Side <= 1; Side += 2)
+	{
+		const float Y = 145.0f * static_cast<float>(Side);
+		AddMesh(*FString::Printf(TEXT("CatwalkA%d"), Side), Cube,
+			FVector(0, Y, 60.0), FVector(360, 4.0, 0.4), CatwalkColor);
+		AddMesh(*FString::Printf(TEXT("CatwalkB%d"), Side), Cube,
+			FVector(0, Y, 130.0), FVector(360, 4.0, 0.4), CatwalkColor);
+		AddMesh(*FString::Printf(TEXT("RailA%d"), Side), Cube,
+			FVector(0, Y + 1.6f * Side, 61.5), FVector(360, 0.10, 1.6),
+			FLinearColor(0.55f, 0.42f, 0.06f, 1.0f), false);
+		AddMesh(*FString::Printf(TEXT("RailB%d"), Side), Cube,
+			FVector(0, Y + 1.6f * Side, 131.5), FVector(360, 0.10, 1.6),
+			FLinearColor(0.55f, 0.42f, 0.06f, 1.0f), false);
+	}
+
+	// Overhead crane and hook.
+	AddMesh(TEXT("CraneBeam"), Cube,
+		FVector(0, 0, 190.0), FVector(1.2, 290, 1.2), CraneColor);
+	AddMesh(TEXT("CraneTrolley"), Cube,
+		FVector(0, 0, 187.5), FVector(4.0, 4.0, 2.5), CraneColor);
+	AddMesh(TEXT("CraneLine"), Cylinder,
+		FVector(0, 0, 178.0), FVector(0.18, 0.18, 18.0),
+		FLinearColor(0.35f, 0.35f, 0.35f, 1.0f), false);
+	CraneHook = AddMesh(TEXT("CraneHook"), Cube,
+		FVector(0, 0, 168.0), FVector(2.0, 1.0, 1.4), CraneColor);
+	if (CraneHook)
+	{
+		CraneHookBase = CraneHook->GetRelativeLocation();
+	}
+
+	// A blue "control room" strip on the back wall breaks up the flat wall.
+	AddMesh(TEXT("ControlStrip"), Cube,
+		FVector(-199.5, 0, 120.0), FVector(0.2, 100, 6.0),
+		FLinearColor(0.05f, 0.35f, 0.65f, 1.0f), false);
+
+	// Concrete threshold between the hangar floor and the real planet ground.
+	// The outdoor area beyond the apron is the actual PQS/local terrain; it
+	// is not covered by a static fake plane.
+	AddMesh(TEXT("Apron"), Cube,
+		FVector(300, 0, 0.24), FVector(200, 300, 0.5),
+		FLinearColor(0.20f, 0.20f, 0.21f, 1.0f));
+	AddMesh(TEXT("ApronLineL"), Cube,
+		FVector(330, -55, 0.505), FVector(120, 0.4, 0.04),
+		FLinearColor(0.55f, 0.42f, 0.08f, 1.0f), false);
+	AddMesh(TEXT("ApronLineR"), Cube,
+		FVector(330, 55, 0.505), FVector(120, 0.4, 0.04),
+		FLinearColor(0.55f, 0.42f, 0.08f, 1.0f), false);
+
+	// Launch pad outside the open front. The rocket is moved here on LAUNCH
+	// and stays parked until the player throttles up manually.
+	AddMesh(TEXT("LaunchPad"), Cylinder,
+		FVector(280, 0, 0.5), FVector(60, 60, 1.0),
+		FLinearColor(0.16f, 0.17f, 0.19f, 1.0f));
+	AddMesh(TEXT("LaunchPadMarkA"), Cube,
+		FVector(280, 0, 1.02), FVector(2, 40, 0.04),
+		FLinearColor(0.60f, 0.45f, 0.08f, 1.0f), false);
+	AddMesh(TEXT("LaunchPadMarkB"), Cube,
+		FVector(280, 0, 1.02), FVector(40, 2, 0.04),
+		FLinearColor(0.60f, 0.45f, 0.08f, 1.0f), false);
+
+	AddLight(FVector(-100, -100, 170), 1000000.0f, 280.0f,
+		FLinearColor(1.0f, 0.95f, 0.86f, 1.0f));
+	AddLight(FVector(-100, 100, 170), 1000000.0f, 280.0f,
+		FLinearColor(1.0f, 0.95f, 0.86f, 1.0f));
+	AddLight(FVector(100, -100, 170), 800000.0f, 280.0f,
+		FLinearColor(0.86f, 0.92f, 1.0f, 1.0f));
+	AddLight(FVector(100, 100, 170), 800000.0f, 280.0f,
+		FLinearColor(0.86f, 0.92f, 1.0f, 1.0f));
+	AddLight(FVector(0, 0, 195), 700000.0f, 250.0f,
+		FLinearColor(0.80f, 0.90f, 1.0f, 1.0f));
+	// Low, wide interior fill: without these the 200 m bay reads black from
+	// the open front and from the exterior camera.
+	AddLight(FVector(0, 0, 60), 550000.0f, 220.0f,
+		FLinearColor(1.0f, 0.96f, 0.90f, 1.0f));
+	AddLight(FVector(0, 0, 20), 260000.0f, 140.0f,
+		FLinearColor(1.0f, 0.97f, 0.92f, 1.0f));
+	AddLight(FVector(0, -25, 35), 350000.0f, 120.0f,
+		FLinearColor(1.0f, 0.96f, 0.90f, 1.0f));
+	AddLight(FVector(0, 25, 35), 350000.0f, 120.0f,
+		FLinearColor(1.0f, 0.97f, 0.92f, 1.0f));
+	AddLight(FVector(260, -60, 25), 200000.0f, 100.0f,
+		FLinearColor(1.0f, 0.94f, 0.82f, 1.0f));
+	AddLight(FVector(260, 60, 25), 200000.0f, 100.0f,
+		FLinearColor(1.0f, 0.94f, 0.82f, 1.0f));
+
+	// Exposure is handled by the player controller's global Cosm post
+	// process while the VAB is active. A local manual-exposure volume made
+	// the open hangar read as a black frame on some drivers, so it is not
+	// used here.
+}
+
+void ACosmVabHangar::SetDoorOpen(float Alpha)
+{
+	const float T = FMath::Clamp(Alpha, 0.0f, 1.0f);
+	if (DoorLeft)
+	{
+		DoorLeft->SetRelativeLocation(
+			DoorLeftClosed + FVector(0.0, -5000.0 * T, 0.0));
+	}
+	if (DoorRight)
+	{
+		DoorRight->SetRelativeLocation(
+			DoorRightClosed + FVector(0.0, 5000.0 * T, 0.0));
+	}
+}
+
+void ACosmVabHangar::SetPlatformLowered(float Alpha)
+{
+	const float T = FMath::Clamp(Alpha, 0.0f, 1.0f);
+	if (Platform)
+	{
+		Platform->SetRelativeLocation(
+			PlatformRaised + FVector(0.0, 0.0, -80.0 * T));
+	}
+}
+
+FVector ACosmVabHangar::GetCraftWorldLocation() const
+{
+	return CraftRoot ? CraftRoot->GetComponentLocation() : GetActorLocation();
+}
+
+FRotator ACosmVabHangar::GetHangarRotation() const
+{
+	return GetActorRotation();
+}
+
+void ACosmVabHangar::GetLaunchPadWorld(
+	FVector& OutLoc, FVector& OutUp, FVector& OutForward) const
+{
+	const FTransform T = GetActorTransform();
+	OutLoc = T.TransformPosition(FVector(28000.0, 0.0, 100.0));
+	OutUp = T.GetUnitAxis(EAxis::Z);
+	// Face the rocket back toward the open front so the default chase camera
+	// looks past the vehicle at the hangar instead of away from it.
+	OutForward = -T.GetUnitAxis(EAxis::X);
+}
+
+void ACosmVabHangar::SetInteriorLightScale(float Scale)
+{
+	const float S = FMath::Max(Scale, 0.0f);
+	for (int32 I = 0; I < Lights.Num(); ++I)
+	{
+		if (Lights[I] && LightBaseIntensities.IsValidIndex(I))
+		{
+			Lights[I]->SetIntensity(LightBaseIntensities[I] * S);
+		}
+	}
+}

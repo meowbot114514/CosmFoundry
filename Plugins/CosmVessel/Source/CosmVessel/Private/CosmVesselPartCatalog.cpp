@@ -1,0 +1,276 @@
+#include "CosmVesselPartCatalog.h"
+
+#include "CosmVesselTypes.h"
+
+namespace
+{
+	struct FPartSeed
+	{
+		const TCHAR* Id;
+		const TCHAR* Name;
+		EPartCategory Category;
+		ECosmPartShape Shape;
+		double DryMassKg;
+		FVector DimsM;
+		double FuelKg = 0.0;
+		double ThrustN = 0.0;
+		double IspSec = 300.0;
+		double WingAreaM2 = 0.0;
+		double LiftCoeff = 0.0;
+		int32 Crew = 0;
+		double Battery = 0.0;
+		double Solar = 0.0;
+		double Rcs = 0.0;
+		double Science = 0.0;
+		bool bParachute = false;
+		bool bDecoupler = false;
+		bool bStrut = false;
+		bool bLeg = false;
+		int32 Cost = 0;
+	};
+
+	const TArray<FPartSeed>& Seeds()
+	{
+		static const TArray<FPartSeed> Data = {
+			// ---------------- command ----------------
+			{ TEXT("pod_mk1"), TEXT("Mk1 Command Pod"), EPartCategory::Command,
+				ECosmPartShape::Sphere, 900.0, FVector(1.7, 1.7, 1.7),
+				0.0, 0.0, 300.0, 0.0, 0.0, 1, 50.0, 0.0, 0.0, 0.0,
+				false, false, false, false, 1600 },
+			{ TEXT("pod_mk2"), TEXT("Mk2 Lander Can"), EPartCategory::Command,
+				ECosmPartShape::Cylinder, 3200.0, FVector(2.5, 2.5, 2.6),
+				0.0, 0.0, 300.0, 0.0, 0.0, 3, 200.0, 0.0, 0.0, 0.0,
+				false, false, false, false, 4200 },
+			{ TEXT("probe_octo"), TEXT("Octo Probe Core"), EPartCategory::Command,
+				ECosmPartShape::Cube, 200.0, FVector(0.7, 0.7, 0.35),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 100.0, 0.0, 0.0, 0.0,
+				false, false, false, false, 800 },
+			{ TEXT("lander_can"), TEXT("Landing Can"), EPartCategory::Command,
+				ECosmPartShape::Cylinder, 2400.0, FVector(2.5, 2.5, 2.2),
+				0.0, 0.0, 300.0, 0.0, 0.0, 2, 150.0, 0.0, 0.0, 0.0,
+				false, false, false, false, 3600 },
+
+			// ---------------- fuel tanks ----------------
+			{ TEXT("tank_s_short"), TEXT("FL-T200 Tank"), EPartCategory::FuelTank,
+				ECosmPartShape::Cylinder, 150.0, FVector(1.25, 1.25, 1.8),
+				1800.0, 0.0, 300.0 },
+			{ TEXT("tank_s_long"), TEXT("FL-T800 Tank"), EPartCategory::FuelTank,
+				ECosmPartShape::Cylinder, 300.0, FVector(1.25, 1.25, 3.6),
+				4000.0, 0.0, 300.0 },
+			{ TEXT("tank_m"), TEXT("M-6 Tank"), EPartCategory::FuelTank,
+				ECosmPartShape::Cylinder, 900.0, FVector(2.5, 2.5, 6.0),
+				11000.0, 0.0, 300.0 },
+			{ TEXT("tank_l"), TEXT("L-9 Tank"), EPartCategory::FuelTank,
+				ECosmPartShape::Cylinder, 2200.0, FVector(3.75, 3.75, 9.0),
+				32000.0, 0.0, 300.0 },
+			{ TEXT("tank_jumbo"), TEXT("Jumbo-15 Tank"), EPartCategory::FuelTank,
+				ECosmPartShape::Cylinder, 4000.0, FVector(3.75, 3.75, 15.0),
+				60000.0, 0.0, 300.0 },
+			{ TEXT("tank_mono"), TEXT("Mono Tank"), EPartCategory::FuelTank,
+				ECosmPartShape::Cylinder, 100.0, FVector(1.25, 1.25, 1.8),
+				500.0, 0.0, 300.0 },
+
+			// ---------------- engines ----------------
+			{ TEXT("engine_spark"), TEXT("Spark Engine"), EPartCategory::Engine,
+				ECosmPartShape::Cone, 100.0, FVector(0.6, 0.6, 0.8),
+				0.0, 20000.0, 320.0 },
+			{ TEXT("engine_terrier"), TEXT("Terrier Engine"), EPartCategory::Engine,
+				ECosmPartShape::Cone, 180.0, FVector(1.2, 1.2, 1.6),
+				0.0, 80000.0, 340.0 },
+			{ TEXT("engine_reliant"), TEXT("Reliant Engine"), EPartCategory::Engine,
+				ECosmPartShape::Cone, 320.0, FVector(1.3, 1.3, 2.3),
+				0.0, 240000.0, 285.0 },
+			{ TEXT("engine_kestrel"), TEXT("Kestrel Engine"), EPartCategory::Engine,
+				ECosmPartShape::Cone, 800.0, FVector(1.5, 1.5, 2.6),
+				0.0, 120000.0, 330.0 },
+			{ TEXT("engine_forge"), TEXT("Forge Engine"), EPartCategory::Engine,
+				ECosmPartShape::Cone, 3000.0, FVector(2.5, 2.5, 3.2),
+				0.0, 600000.0, 310.0 },
+			{ TEXT("engine_mainsail"), TEXT("Mainsail Engine"), EPartCategory::Engine,
+				ECosmPartShape::Cone, 6000.0, FVector(2.5, 2.5, 3.6),
+				0.0, 1500000.0, 310.0 },
+			{ TEXT("srb_hammer"), TEXT("Hammer SRB"), EPartCategory::Engine,
+				ECosmPartShape::Cylinder, 1500.0, FVector(1.25, 1.25, 5.0),
+				3000.0, 220000.0, 220.0 },
+			{ TEXT("srb_kickback"), TEXT("Kickback SRB"), EPartCategory::Engine,
+				ECosmPartShape::Cylinder, 4500.0, FVector(2.5, 2.5, 8.0),
+				11000.0, 700000.0, 220.0 },
+
+			// ---------------- structural / aero ----------------
+			{ TEXT("nose_cone"), TEXT("Aerodynamic Nose Cone"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 120.0, FVector(1.5, 1.5, 3.0) },
+			{ TEXT("nose_cone_l"), TEXT("Large Nose Cone"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 400.0, FVector(2.5, 2.5, 4.0) },
+			{ TEXT("adapter"), TEXT("2.5m Adapter"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 300.0, FVector(2.5, 2.5, 1.2) },
+			{ TEXT("decoupler_s"), TEXT("TD-12 Decoupler"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 80.0, FVector(1.25, 1.25, 0.5),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				false, true, false, false, 400 },
+			{ TEXT("decoupler_m"), TEXT("TD-25 Decoupler"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 200.0, FVector(2.5, 2.5, 0.8),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				false, true, false, false, 700 },
+			{ TEXT("fin_basic"), TEXT("Basic Fin"), EPartCategory::Structure,
+				ECosmPartShape::Wing, 60.0, FVector(0.16, 2.2, 2.6),
+				0.0, 0.0, 300.0, 2.5, 0.2 },
+			{ TEXT("fin_avionics"), TEXT("Avionics Fin"), EPartCategory::Structure,
+				ECosmPartShape::Wing, 100.0, FVector(0.18, 2.8, 3.2),
+				0.0, 0.0, 300.0, 3.0, 0.4 },
+			{ TEXT("winglet"), TEXT("Winglet"), EPartCategory::Structure,
+				ECosmPartShape::Wing, 40.0, FVector(0.12, 1.6, 1.8),
+				0.0, 0.0, 300.0, 1.5, 0.6 },
+			{ TEXT("strut"), TEXT("Strut Connector"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 10.0, FVector(0.1, 0.1, 1.0),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				false, false, true, false, 50 },
+			{ TEXT("parachute"), TEXT("Mk16 Parachute"), EPartCategory::Utility,
+				ECosmPartShape::Cone, 100.0, FVector(1.25, 1.25, 1.0),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				true, false, false, false, 500 },
+
+			// ---------------- utility ----------------
+			{ TEXT("battery_s"), TEXT("Z-400 Battery"), EPartCategory::Utility,
+				ECosmPartShape::Cube, 10.0, FVector(0.5, 0.5, 0.3),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 400.0 },
+			{ TEXT("solar_s"), TEXT("OX-1 Solar Panel"), EPartCategory::Utility,
+				ECosmPartShape::Cube, 50.0, FVector(0.5, 0.5, 0.1),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0.0, 1.5 },
+			{ TEXT("rcs_tank"), TEXT("RCS Tank"), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 200.0, FVector(1.25, 1.25, 1.8),
+				500.0, 0.0, 300.0 },
+			{ TEXT("rcs_thruster"), TEXT("RCS Thruster Block"), EPartCategory::Utility,
+				ECosmPartShape::Cube, 20.0, FVector(0.3, 0.3, 0.2),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0.0, 0.0, 1000.0 },
+			{ TEXT("landing_leg"), TEXT("LT-1 Landing Leg"), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 100.0, FVector(0.3, 0.3, 1.2),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0,
+				false, false, false, true, 250 },
+			{ TEXT("ladder"), TEXT("Pegasus Ladder"), EPartCategory::Utility,
+				ECosmPartShape::Cube, 10.0, FVector(0.2, 0.2, 1.0) },
+			{ TEXT("antenna"), TEXT("Communotron 16"), EPartCategory::Utility,
+				ECosmPartShape::Cone, 20.0, FVector(0.2, 0.2, 0.8) },
+			{ TEXT("docking_s"), TEXT("Clamp-O-Tron Jr."), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 50.0, FVector(0.8, 0.8, 0.3) },
+			{ TEXT("docking_m"), TEXT("Clamp-O-Tron"), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 100.0, FVector(1.6, 1.6, 0.4) },
+
+			// ---------------- science ----------------
+			{ TEXT("thermo"), TEXT("Thermometer"), EPartCategory::Science,
+				ECosmPartShape::Cube, 5.0, FVector(0.2, 0.2, 0.1),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 5.0 },
+			{ TEXT("goo"), TEXT("Mystery Goo"), EPartCategory::Science,
+				ECosmPartShape::Sphere, 50.0, FVector(0.6, 0.6, 0.6),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 10.0 },
+			{ TEXT("materials"), TEXT("Materials Bay"), EPartCategory::Science,
+				ECosmPartShape::Cube, 200.0, FVector(1.0, 1.0, 0.8),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 25.0 },
+		};
+		return Data;
+	}
+}
+
+const TArray<FName>& CosmPartCatalog::GetPartIds()
+{
+	static TArray<FName> Ids;
+	if (Ids.Num() != Seeds().Num())
+	{
+		Ids.Reset();
+		for (const FPartSeed& Seed : Seeds())
+		{
+			Ids.Add(FName(Seed.Id));
+		}
+	}
+	return Ids;
+}
+
+UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
+{
+	if (!Outer)
+	{
+		return nullptr;
+	}
+	for (const FPartSeed& Seed : Seeds())
+	{
+		if (PartId != FName(Seed.Id))
+		{
+			continue;
+		}
+
+		UPartDefinition* Part = NewObject<UPartDefinition>(Outer);
+		Part->PartId = PartId;
+		Part->DisplayName = FText::FromString(Seed.Name);
+		Part->Category = Seed.Category;
+		Part->Shape = Seed.Shape;
+		Part->DryMassKg = Seed.DryMassKg;
+		Part->MeshScaleM = Seed.DimsM;
+		Part->Engine.MaxThrustN = Seed.ThrustN;
+		Part->Engine.IspSec = Seed.IspSec;
+		Part->Tank.CapacityKg = Seed.FuelKg;
+		Part->WingAreaM2 = Seed.WingAreaM2;
+		Part->LiftCoefficient = Seed.LiftCoeff;
+		Part->bIsCommand = Seed.Category == EPartCategory::Command;
+		Part->CrewCapacity = Seed.Crew;
+		Part->BatteryEC = Seed.Battery;
+		Part->SolarECPerSec = Seed.Solar;
+		Part->RcsThrustN = Seed.Rcs;
+		Part->ScienceValue = Seed.Science;
+		Part->bParachute = Seed.bParachute;
+		Part->ParachuteDragAreaM2 = Seed.bParachute ? 50.0 : 0.0;
+		Part->bDecoupler = Seed.bDecoupler;
+		Part->bStrut = Seed.bStrut;
+		Part->bLandingLeg = Seed.bLeg;
+		Part->bSolar = Seed.Solar > 0.0;
+		Part->Cost = Seed.Cost;
+		Part->CrashToleranceMps = Seed.bLeg ? 15.0 : 8.0;
+		Part->MaxTemperatureK = Seed.bParachute ? 900.0 : 1200.0;
+
+		const double HalfZ = Seed.DimsM.Z * 0.5;
+		FCosmAttachNode Top;
+		Top.NodeId = TEXT("top");
+		Top.RelativePosM = FVector(0.0, 0.0, HalfZ);
+		Top.Direction = FVector(0.0, 0.0, 1.0);
+		Part->AttachNodes.Add(Top);
+		FCosmAttachNode Bottom;
+		Bottom.NodeId = TEXT("bottom");
+		Bottom.RelativePosM = FVector(0.0, 0.0, -HalfZ);
+		Bottom.Direction = FVector(0.0, 0.0, -1.0);
+		Part->AttachNodes.Add(Bottom);
+		if (Seed.bLeg)
+		{
+			FCosmAttachNode Side;
+			Side.NodeId = TEXT("radial");
+			Side.RelativePosM = FVector(0.0, Seed.DimsM.Y * 0.5, 0.0);
+			Side.Direction = FVector(0.0, 1.0, 0.0);
+			Part->AttachNodes.Add(Side);
+		}
+		return Part;
+	}
+	return nullptr;
+}
+
+FString CosmPartCatalog::Describe(const UPartDefinition& Part)
+{
+	FString Text = FString::Printf(TEXT("%-16s cat=%d m=%.0fkg"),
+		*Part.PartId.ToString(), static_cast<int32>(Part.Category),
+		Part.DryMassKg);
+	if (Part.Tank.CapacityKg > 0.0)
+	{
+		Text += FString::Printf(TEXT(" fuel=%.0fkg"), Part.Tank.CapacityKg);
+	}
+	if (Part.Engine.MaxThrustN > 0.0)
+	{
+		Text += FString::Printf(TEXT(" thrust=%.0fkN isp=%.0fs"),
+			Part.Engine.MaxThrustN / 1000.0, Part.Engine.IspSec);
+	}
+	if (Part.WingAreaM2 > 0.0)
+	{
+		Text += FString::Printf(TEXT(" wing=%.1fm2 cl=%.2f"),
+			Part.WingAreaM2, Part.LiftCoefficient);
+	}
+	if (Part.CrewCapacity > 0)
+	{
+		Text += FString::Printf(TEXT(" crew=%d"), Part.CrewCapacity);
+	}
+	return Text;
+}

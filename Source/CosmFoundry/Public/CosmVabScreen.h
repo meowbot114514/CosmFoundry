@@ -1,0 +1,43 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+
+class UCosmVabSubsystem;
+class UPartDefinition;
+
+/** Full-screen VAB overlay: catalog, inspector, stage strip, toolbar. */
+class SCosmVabScreen : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SCosmVabScreen) {}
+		SLATE_ARGUMENT(UCosmVabSubsystem*, Subsystem)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+private:
+	UCosmVabSubsystem* Vab = nullptr;
+
+	TSharedRef<SWidget> BuildCatalogPanel();
+	TSharedRef<SWidget> BuildInspectorPanel();
+	TSharedRef<SWidget> BuildStageStrip();
+	TSharedRef<SWidget> BuildTopBar();
+	TSharedRef<SWidget> BuildLaunchOverlay();
+
+	TSharedRef<SWidget> MakeButton(
+		const FString& Label, TFunction<void()> OnClick,
+		const FLinearColor& Color = FLinearColor(0.06f, 0.14f, 0.23f, 0.95f),
+		int32 FontSize = 10);
+	TSharedRef<SWidget> MakeCategoryButton(
+		const FString& Label, int32 Category);
+	TSharedRef<SWidget> MakeLabel(
+		const FString& Text, int32 FontSize = 11, bool bBold = false,
+		const FLinearColor& Color = FLinearColor(0.82f, 0.90f, 1.0f, 1.0f));
+	TSharedRef<SWidget> MakeLabelLambda(
+		TFunction<FString()> Text, int32 FontSize = 11, bool bBold = false,
+		const FLinearColor& Color = FLinearColor(0.82f, 0.90f, 1.0f, 1.0f));
+	TSharedRef<SWidget> MakeSep();
+	TSharedRef<SWidget> MakePartRow(UPartDefinition* Part);
+	TSharedRef<SWidget> MakeSiteButton(int32 Index);
+};
