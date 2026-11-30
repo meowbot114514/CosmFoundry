@@ -26,6 +26,7 @@
 #include "Misc/Crc.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "TimerManager.h"
 #include "Styling/CoreStyle.h"
 #include "Templates/TypeHash.h"
 #include "Templates/Function.h"
@@ -48,6 +49,7 @@
 #include "CosmFoundryGameMode.h"
 #include "CosmGlobalSurfaceMap.h"
 #include "CosmKepler.h"
+#include "CosmLambert.h"
 #include "CosmLocalMapActor.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOrbitalTypes.h"
@@ -129,142 +131,6 @@ namespace
 				TEXT("%.1f h"), Seconds / 3600.0);
 		}
 		return FString::Printf(TEXT("%.1f d"), Seconds / 86400.0);
-	}
-
-	/** Stumpff functions used by the universal-variable Lambert solver. */
-	double StumpffC(double Z)
-	{
-		if (Z > 1.0e-6)
-		{
-			const double S = FMath::Sqrt(Z);
-			return (1.0 - FMath::Cos(S)) / Z;
-		}
-		if (Z < -1.0e-6)
-		{
-			const double S = FMath::Sqrt(-Z);
-			return (FMath::Cosh(S) - 1.0) / (-Z);
-		}
-		return 0.5 - Z / 24.0 + Z * Z / 720.0;
-	}
-
-	double StumpffS(double Z)
-	{
-		if (Z > 1.0e-6)
-		{
-			const double S = FMath::Sqrt(Z);
-			return (S - FMath::Sin(S)) / (S * S * S);
-		}
-		if (Z < -1.0e-6)
-		{
-			const double S = FMath::Sqrt(-Z);
-			return (FMath::Sinh(S) - S) / (S * S * S);
-		}
-		return 1.0 / 6.0 - Z / 120.0 + Z * Z / 5040.0;
-	}
-
-	/**
-	 * Universal-variable Lambert solve for a single-revolution transfer.
-	 * TransferAngleRad must be positive; A becomes negative for arcs > 180
-	 * degrees, which the same formulation handles.
-	 */
-	bool LambertVelocities(
-		const FVector& R1, const FVector& R2, double TimeOfFlightSec,
-		double Mu, double TransferAngleRad,
-		FVector& OutV1, FVector& OutV2)
-	{
-		const double R1Mag = R1.Size();
-		const double R2Mag = R2.Size();
-		if (Mu <= 0.0 || TimeOfFlightSec <= 1.0
-			|| R1Mag < 1.0 || R2Mag < 1.0)
-		{
-			return false;
-		}
-		const double SinD = FMath::Sin(TransferAngleRad);
-		const double CosD = FMath::Cos(TransferAngleRad);
-		const double OneMinusCos = 1.0 - CosD;
-		if (FMath::Abs(SinD) < 1.0e-3 || OneMinusCos < 1.0e-9)
-		{
-			// Collinear geometry has no unique transfer plane; the caller
-			// scans other departure/arrival pairs.
-			return false;
-		}
-		const double A = SinD * FMath::Sqrt(R1Mag * R2Mag / OneMinusCos);
-
-		double Lo = -4.0 * UE_DOUBLE_PI * UE_DOUBLE_PI;
-		double Hi = 4.0 * UE_DOUBLE_PI * UE_DOUBLE_PI - 0.5;
-		double Z = 0.0;
-		double Y = 1.0;
-		double C = 0.5;
-		double S = 1.0 / 6.0;
-		for (int32 Iter = 0; Iter < 120; ++Iter)
-		{
-			Z = 0.5 * (Lo + Hi);
-			C = StumpffC(Z);
-			S = StumpffS(Z);
-			if (!FMath::IsFinite(C) || C <= 1.0e-9)
-			{
-				Lo = Z;
-				continue;
-			}
-			Y = R1Mag + R2Mag + A * (Z * S - 1.0) / FMath::Sqrt(C);
-			if (A > 0.0 && Y <= 0.0)
-			{
-				Lo = Z;
-				continue;
-			}
-			const double Chi = FMath::Sqrt(Y / C);
-			const double Dt = (Chi * Chi * Chi * S + A * FMath::Sqrt(Y))
-				/ FMath::Sqrt(Mu);
-			if (!FMath::IsFinite(Dt))
-			{
-				Lo = Z;
-				continue;
-			}
-			if (FMath::Abs(Dt - TimeOfFlightSec)
-				<= FMath::Max(TimeOfFlightSec * 1.0e-6, 1.0e-4))
-			{
-				break;
-			}
-			if (Dt < TimeOfFlightSec)
-			{
-				Lo = Z;
-			}
-			else
-			{
-				Hi = Z;
-			}
-		}
-
-		C = StumpffC(Z);
-		S = StumpffS(Z);
-		Y = R1Mag + R2Mag + A * (Z * S - 1.0) / FMath::Sqrt(FMath::Max(C, 1.0e-9));
-		if (!FMath::IsFinite(Y) || Y <= 0.0)
-		{
-			return false;
-		}
-		const double ChiCheck = FMath::Sqrt(Y / FMath::Max(C, 1.0e-9));
-		const double DtCheck = (ChiCheck * ChiCheck * ChiCheck * S
-			+ A * FMath::Sqrt(Y)) / FMath::Sqrt(Mu);
-		if (!FMath::IsFinite(DtCheck)
-			|| FMath::Abs(DtCheck - TimeOfFlightSec)
-				> FMath::Max(TimeOfFlightSec * 1.0e-4, 1.0))
-		{
-			// Bisection hit a guard or the requested arc is outside the
-			// single-revolution branch.
-			return false;
-		}
-		const double F = 1.0 - Y / R1Mag;
-		const double G = A * FMath::Sqrt(Y / Mu);
-		const double Gdot = 1.0 - Y / R2Mag;
-		if (!FMath::IsFinite(G) || FMath::Abs(G) < 1.0e-9)
-		{
-			return false;
-		}
-		OutV1 = (R2 - R1 * F) / G;
-		OutV2 = (R2 * Gdot - R1) / G;
-		return FMath::IsFinite(OutV1.X) && FMath::IsFinite(OutV1.Y)
-			&& FMath::IsFinite(OutV1.Z) && FMath::IsFinite(OutV2.X)
-			&& FMath::IsFinite(OutV2.Y) && FMath::IsFinite(OutV2.Z);
 	}
 
 	/** Two-body conic summary used by the mission capture/targeting helpers. */
@@ -577,6 +443,31 @@ void ACosmPlayerController::BeginPlay()
 	CreateVirtualControlPanel();
 	CreateFlightHud();
 	CreateArchWindow();
+
+	// Headless smoke hook: launch with -CosmAutoTransferSmoke. The timer gives
+	// the world/vessel one tick to finish setup, then exits after the smoke
+	// command has written its PASS/FAIL line to the log.
+	if (World && FParse::Param(
+		FCommandLine::Get(), TEXT("CosmAutoTransferSmoke")))
+	{
+		FTimerHandle SmokeHandle;
+		World->GetTimerManager().SetTimer(
+			SmokeHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				CosmAutoTransferSmoke();
+			}),
+			2.0f, false);
+
+		FTimerHandle ExitHandle;
+		World->GetTimerManager().SetTimer(
+			ExitHandle,
+			FTimerDelegate::CreateLambda([]()
+			{
+				FPlatformMisc::RequestExit(false);
+			}),
+			5.0f, false);
+	}
 
 	// The space-world camera is the anchored camera, not the legacy pawn
 	// control rotation. Initialise it explicitly at spawn: if Effective stays
@@ -5118,7 +5009,7 @@ bool ACosmPlayerController::DesignLocalLambertNode(
 				FVector Aim = TArr.PosM;
 				FVector L1;
 				FVector L2;
-				if (!LambertVelocities(
+				if (!CosmLambert::LambertVelocities(
 					VDep.PosM, Aim, Tof, Mu, Angle, L1, L2))
 				{
 					continue;
@@ -5164,7 +5055,7 @@ bool ACosmPlayerController::DesignLocalLambertNode(
 					{
 						AngleA += 2.0 * UE_DOUBLE_PI;
 					}
-					if (!LambertVelocities(
+					if (!CosmLambert::LambertVelocities(
 						VDep.PosM, Aim, Tof, Mu, AngleA, L1, L2))
 					{
 						bAimOk = false;
@@ -6652,7 +6543,7 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 						FVector Aim = TArr.PosM;
 						FVector L1;
 						FVector L2;
-						if (!LambertVelocities(
+						if (!CosmLambert::LambertVelocities(
 							VDep.PosM, Aim, Tof,
 							CenterInfo.GM, Angle, L1, L2))
 						{
@@ -6705,7 +6596,7 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 								{
 									AngleA += 2.0 * UE_DOUBLE_PI;
 								}
-								if (!LambertVelocities(
+								if (!CosmLambert::LambertVelocities(
 									VDep.PosM, Aim, Tof,
 									CenterInfo.GM, AngleA, L1, L2))
 								{
@@ -8644,6 +8535,100 @@ void ACosmPlayerController::CosmArchFocus()
 	}
 	ApplyArchInputMode();
 	LastArchInputModeSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+}
+
+void ACosmPlayerController::CosmAutoTransferSmoke()
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("CosmAutoTransferSmoke"), TEXT("AutoTransfer"));
+
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	if (!World || !Orbit)
+	{
+		UE_LOG(LogTemp, Error, TEXT("CosmSmoke: AutoTransfer FAIL no world/orbit"));
+		return;
+	}
+
+	AVessel* Vessel = bMapMode ? GetMapVessel() : Cast<AVessel>(GetPawn());
+	if (!Vessel)
+	{
+		for (TActorIterator<AVessel> It(World); It; ++It)
+		{
+			Vessel = *It;
+			break;
+		}
+		if (Vessel)
+		{
+			Possess(Vessel);
+		}
+	}
+	if (!Vessel)
+	{
+		UE_LOG(LogTemp, Error, TEXT("CosmSmoke: AutoTransfer FAIL no vessel"));
+		return;
+	}
+
+	if (!Vessel->IsOnRails())
+	{
+		Vessel->ToggleManual();
+	}
+	if (!Vessel->IsOnRails())
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("CosmSmoke: AutoTransfer FAIL vessel has no rail orbit"));
+		return;
+	}
+
+	const FCosmBodyHandle CurrentSoi =
+		Orbit->FindSOIBody(Vessel->GetUniversePosMeters());
+	const FCosmBodyHandle Root = Orbit->GetRootBodyHandle();
+
+	TArray<FCosmBodyInfo> Bodies;
+	Orbit->GetAllBodies(Bodies);
+	FCosmBodyHandle Target;
+	FString TargetName;
+	for (const FCosmBodyInfo& Body : Bodies)
+	{
+		if (Body.Handle == CurrentSoi || Body.Handle == Root
+			|| !Body.bHasSurface)
+		{
+			continue;
+		}
+		if (Body.ParentHandle == CurrentSoi)
+		{
+			Target = Body.Handle;
+			TargetName = Body.Name.ToString();
+			break;
+		}
+		if (!Target.IsValid())
+		{
+			Target = Body.Handle;
+			TargetName = Body.Name.ToString();
+		}
+	}
+
+	if (!Target.IsValid())
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("CosmSmoke: AutoTransfer FAIL no target body"));
+		return;
+	}
+
+	NavigationTarget = Target;
+	StartAutoTransferTo(Target);
+
+	const bool bStarted = IsAutoTransferActive();
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmSmoke: AutoTransfer %s target=%s phase=%d status=%s"),
+		bStarted ? TEXT("PASS") : TEXT("FAIL"),
+		*TargetName, static_cast<int32>(AutoTransferPhase),
+		*GetAutoTransferStatus());
+
+	if (bStarted)
+	{
+		DisableAutoTransfer();
+	}
 }
 
 
