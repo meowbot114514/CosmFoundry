@@ -41,6 +41,11 @@ if (-not $AllowDirty) {
 
 $buildScript = Join-Path $RepoRoot "Scripts\Build\Build.ps1"
 $testScript = Join-Path $RepoRoot "Scripts\Test\RunTests.ps1"
+$docsScript = Join-Path $RepoRoot "Scripts\CI\Test-ModuleDocs.ps1"
+
+Write-Host "=== CosmFoundry CI: module docs ===" -ForegroundColor Cyan
+& $docsScript -RepoRoot $RepoRoot
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "=== CosmFoundry CI: build ===" -ForegroundColor Cyan
 & $buildScript -ProjectFile $ProjectFile -EngineRoot $EngineRoot -Configuration Development -Target CosmFoundryEditor

@@ -60,6 +60,26 @@ inline double CosmQuadArcMeters(uint8 Level, double PlanetRadiusM)
 	return (UE_DOUBLE_PI / 2.0) * PlanetRadiusM / static_cast<double>(1ULL << Level);
 }
 
+/**
+ * Split/merge predicate with hysteresis.
+ *
+ * bWasSplit must be true when this quad was split on the previous frame, not
+ * when it is about to split on this frame. Using the current frame's split set
+ * makes the hysteresis branch unreachable (the set is reset before the walk),
+ * which is exactly what caused LOD flip-flop at the threshold.
+ */
+inline bool CosmShouldSplitQuad(
+	double ChunkArcM,
+	double SplitDistanceFactor,
+	double Hysteresis,
+	bool bWasSplit,
+	double FocusDistanceM)
+{
+	const double Threshold = ChunkArcM * SplitDistanceFactor
+		* (bWasSplit ? FMath::Max(Hysteresis, 1.0) : 1.0);
+	return FocusDistanceM < Threshold;
+}
+
 /** One chunk's render-ready mesh data, relative to the chunk center (cm). */
 struct FCosmChunkMeshData
 {
@@ -184,3 +204,26 @@ COSMPLANETARY_API bool CosmBuildChunkMesh(
 	const FCosmChunkNeighborLevels& NeighborLevels = FCosmChunkNeighborLevels(),
 	bool bFanEdges = true,
 	bool bAddSkirts = true);
+
+/**
+ * Exact collision twin of a visual chunk.
+ *
+ * This is deliberately NOT a lower-resolution resample. It uses the same
+ * GridRes, the same neighbour levels and the same edge fanning as the visual
+ * mesh, so the collision surface is bit-identical on every shared edge and
+ * every T-junction. Skirts are omitted (vertical walls must not collide) and
+ * back faces are not duplicated.
+ *
+ * Physics may live on a separate component for streaming/authority reasons,
+ * but its geometry is the visual geometry, not an approximation.
+ */
+COSMPLANETARY_API bool CosmBuildChunkCollisionMesh(
+	const UCosmTerrainSampler& Sampler,
+	const UPlanetDefinition& Planet,
+	const FVector& PlanetUniM,
+	const FCosmQuadId& Quad,
+	int32 GridRes,
+	FCosmChunkMeshData& OutMesh,
+	FVector& OutCenterUniM,
+	double& OutCenterHeightM,
+	const FCosmChunkNeighborLevels& NeighborLevels);

@@ -50,7 +50,7 @@ UE 5.8 的 KSP 式航天 + 星球殖民框架。核心模拟（轨道、时间�
 CosmFoundry/
   Config/                 # 游戏/引擎/输入/星系定义
   Content/                # 手工内容资产；生成的星球缓存不入库
-  Docs/                   # 架构、设计、构建、ADR、归档文档
+  Docs/                   # 架构、设计、构建、ADR、模块文档、归档
   Plugins/
     CosmCore/             # 单位、时间、浮动原点、事件总线、架构追踪
     CosmPlanetary/        # 行星数据、地理/气候、地形、全球图、球壳
@@ -74,12 +74,13 @@ CosmFoundry/
 
 - **双坐标系**：宇宙空间用双精度米；UE 世界用厘米。`UCosmOriginSubsystem` 负责 frame drag 与 origin rebasing。
 - **双时间/双运动**：`UCosmTimeSubsystem` 是唯一时间源；天体和 rails 飞船是宇宙时间的解析函数；近地/大气内使用体相对手动积分。
-- **行星四层**：`UPlanetDefinition` → `UCosmPlanetGeography` / `SurfaceProfile` → 全球 hex map + 球壳 + PQS → 近地 local tile。
+- **行星两层（当前）**：`UPlanetDefinition` → `UCosmPlanetGeography` / `SurfaceProfile` → 全球图/球壳（远景）+ PQS（近景直到地面）。近地 local tile 暂时退出飞行主路径，`-CosmTileSurface` 仅作回滚；EVA 仍使用 local tile 作为临时桥。
+- **PQS 视觉/物理分离**：视觉块 `NoCollision`，碰撞块独立隐藏；默认 `CollisionGridRes=0`，两者使用同一高度、同一 LOD 邻居 fanning，保证形状统一。
 - **飞船**：`AVessel` 双模式（rails / manual），数据驱动部件、分级、燃料、气动、SAS、再入、碎片。
 - **自动转移**：节点链 + 有限点火；出发/中段/Lambert 扫描/捕获椭圆/圆轨；自动路径不使用时间跳转或直接状态写入。
 - **调试**：`F10` 运行时架构窗口，显示操作调用树、调用图、反射结构；`CosmArchDump` 输出到 `Saved/CosmArchitecture.txt`。
 
-更完整的模块与数据流说明见 [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md)。
+更完整的模块与数据流说明见 [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md)，一级模块状态见 [Docs/Modules/README.md](Docs/Modules/README.md)。
 
 ## 输入速查
 
@@ -106,6 +107,7 @@ CosmFoundry/
 ## 文档
 
 - [文档索引](Docs/README.md)
+- [项目模块树](Docs/Modules/README.md)
 - [项目规范](Docs/CONVENTIONS.md)
 - [构建与测试](Docs/BUILD_AND_TEST.md)
 - [版本管理](Docs/VERSIONING.md)
@@ -123,8 +125,19 @@ CosmFoundry/
 - 每个可运行里程碑打 tag：`v0.1.0-c481` 形式。
 - 提交信息遵循 Conventional Commits，见 [Docs/VERSIONING.md](Docs/VERSIONING.md)。
 
+## 启动参数（近期）
+
+| 参数 | 作用 |
+|---|---|
+| `-CosmPqsOnly` | 纯 PQS 近地路径；当前已是默认行为，保留兼容 |
+| `-CosmTileSurface` | 恢复旧 local tile 接管，仅用于对比/回滚 |
+| `-CosmNoSeamless` | 恢复旧的 100 km 关卡加载路径 |
+| `-CosmInfiniteFuel` | 调试：燃料每 tick 补满 |
+| `-CosmAutoTransferSmoke` | 无渲染自动转移启动 smoke |
+
 ## 注意
 
+- 行星近地默认使用 PQS；EVA 仍会临时 spawn local tile，迁移计划见 [02 · Planet & Terrain](Docs/Modules/02_PlanetTerrain/STATUS.md)。
 - `Content/CosmPlanetAssets/*.cosmplanet` 和 `*.cosmhydro` 是可再生成的烘焙缓存，默认不提交；需要时用 `-CosmRebakePlanets` 重新生成。
 - 大型二进制资产（uasset/umap/图片/音频/模型）使用 Git LFS，首次克隆后执行 `git lfs install`。
 - 自动转移主路径已去除 `SetUniverseTime` / 直接状态写入；旧调试命令仍保留，使用前请确认目的。

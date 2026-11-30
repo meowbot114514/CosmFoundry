@@ -1,0 +1,43 @@
+# 06 · Resource System — 开发任务
+
+> 状态：TODO / DOING / DONE / BLOCKED
+
+## 1. 已完成
+
+| ID | 任务 | 优先级 | 状态 | 证据 |
+|---|---|---|---|---|
+| RES-T01 | 分级推进剂 `StageFuelKg` | P0 | DONE | `AVessel` |
+| RES-T02 | 引擎质量流率/熄火 | P0 | DONE | `IntegrateManualFlight` |
+| RES-T03 | 燃料质量计入总质量 | P0 | DONE | `UpdatePhysicsMass` |
+| RES-T04 | 无限燃料 cheat | P2 | DONE | `CosmCheats::bInfiniteFuel` |
+| RES-T05 | 殖民地生产/消耗字段 | P1 | DONE | `UBuildingDefinition` |
+| RES-T06 | 殖民地流量 HUD | P1 | DONE | `GetNetworkFlows` |
+
+## 2. 进行中 / 下一步
+
+| ID | 任务 | 优先级 | 状态 | 依赖 | 验收 |
+|---|---|---|---|---|---|
+| RES-T07 | `FCosmResourceType` + 注册表 | P0 | TODO | 无 | 资源 ID/单位/密度统一 |
+| RES-T08 | `FCosmResourceContainer` | P0 | TODO | RES-T07 | 容量/流率/优先级；不变量测试 |
+| RES-T09 | 飞船容器化（替代裸 `StageFuelKg`） | P0 | TODO | RES-T08 | 分级/分离/加注正确 |
+| RES-T10 | 电力容器/太阳能/消耗 | P1 | TODO | RES-T08 | EC 充放电；HUD |
+| RES-T11 | RCS 资源/姿态 | P1 | TODO | RES-T10 | RCS 推力/消耗 |
+| RES-T12 | 殖民地库存/建造扣费/停机 | P1 | TODO | RES-T08 | 资源不足不能建造；建筑降级 |
+| RES-T13 | 资源存档 | P1 | TODO | 01 存档 | 容器状态恢复 |
+| RES-T14 | 资源 UI | P1 | TODO | RES-T10 | 当前/容量/流率/告警 |
+| RES-T15 | ISRU/转换 | P2 | TODO | RES-T12 | 转换速率/效率 |
+| RES-T16 | 飞船↔殖民地传输 | P2 | TODO | RES-T12 | 对接/传输受流率限制 |
+
+## 3. 迁移策略
+
+1. **先加容器，不删旧字段**：`StageFuelKg` 继续作为投影/缓存，容器成为真值。
+2. **引擎模块**：把质量流率移到 `UEnginePartModule`（与 03 联动）。
+3. **电力/RCS**：先在 HUD 显示“未接入”，接入后替换。
+4. **殖民地**：先加库存与建造扣费，再做 proximity graph。
+5. **存档**：容器 schema 与全局存档一起设计，避免二次迁移。
+
+## 4. 风险
+
+- 资源容器化会影响 craft 存档、飞行质量、分离拓扑和自动转移 Δv；必须分阶段。
+- 电力/RCS 字段当前“看起来有”，接入前不要在 UI 中暗示已生效。
+- 殖民地全局池与 proximity graph 是两种模型；先锁 v1 语义，避免存档结构反复。

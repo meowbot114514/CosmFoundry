@@ -45,12 +45,16 @@
 - 时间只通过 `UCosmTimeSubsystem` 推进；禁止在自动转移路径写 `SetUniverseTime` 绕过飞行过程。
 - 速度转换必须明确参考系：体相对 / 绝对 / 世界。禁止把 `Vessel->GetUniverseVelMps()` 当绝对速度使用。
 - 新代码涉及 SOI 切换时，必须考虑父体重根和双曲/逃逸回退。
+- PQS 视觉与物理必须共享同一高度函数、同一 LOD 邻居层级和同一 `GridRes`（默认 `CollisionGridRes=0`）；不得用低分辨率碰撞体近似视觉地形而不标注。
+- PQS 顶点必须相对块中心存储；禁止把地心绝对坐标直接转 float 作为顶点。
 
 ## 4. 文档规则
 
 - 新功能：在 `Docs/` 增加设计说明，并在 `Docs/README.md` 加链接。
 - 影响架构的决策：新增 `Docs/adr/NNNN-title.md`，更新 `adr/README.md`。
 - 设计文档至少包含：目标、非目标、数据流、边界条件、验证方式、回滚/兼容性。
+- 一级模块必须维护 `Docs/Modules/<NN_Name>/` 下的五份文档：`REQUIREMENTS.md`、`DESIGN.md`、`TASKS.md`、`TESTS.md`、`STATUS.md`，并从 `Docs/Modules/README.md` 可达。
+- 代码行为变化时，同一提交内更新对应模块的 `STATUS.md` 与 `TESTS.md`。
 - 过时文档移到 `Docs/Archive/`，不直接删除。
 - 文档中的命令、类名、配置键保持可搜索的英文原文。
 

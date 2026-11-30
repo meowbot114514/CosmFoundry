@@ -410,11 +410,12 @@ void ACosmPlayerController::BeginPlay()
 		}
 	}
 
-	// Near-ground default is the high-detail local tile (prewarmed under PQS
-	// at 30 km, takes over at 28 km). PQS still renders above the handoff.
-	// -CosmPqsOnly forces the pure PQS path for debug/comparison.
-	bUseLocalTileSurface = !FParse::Param(
-		FCommandLine::Get(), TEXT("CosmPqsOnly"));
+	// Seamless surface is PQS-only for now: shell (far) + PQS (near, down to
+	// the ground). The old local-tile takeover is a legacy fallback behind
+	// -CosmTileSurface. -CosmPqsOnly is kept as an accepted no-op for older
+	// shortcuts and is the default behavior.
+	bUseLocalTileSurface = FParse::Param(
+		FCommandLine::Get(), TEXT("CosmTileSurface"));
 
 	if (World && !bSurfaceWorld
 		&& FParse::Param(FCommandLine::Get(), TEXT("CosmDropLanding")))
@@ -1067,6 +1068,13 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 	if (bSurfaceWorld || bMapMode)
 	{
 		return;
+	}
+
+	// PQS-only flight: an EVA local tile may still be alive after boarding.
+	// Drop it and restore the PQS/shell layers before the vessel logic runs.
+	if (!bUseLocalTileSurface && SeamlessSurfaceMap.IsValid())
+	{
+		DestroyPatch();
 	}
 
 	AVessel* Vessel = Cast<AVessel>(GetPawn());
