@@ -1,0 +1,129 @@
+# CosmFoundry
+
+UE 5.8 的 KSP 式航天 + 星球殖民框架。核心模拟（轨道、时间、行星地形、飞船）是 C++，内容与配置尽量数据驱动。
+
+当前基线：**C481**  
+运行架构调试器已接入：`F10` 打开，详见 [Docs/RuntimeArchitectureDebugger.md](Docs/RuntimeArchitectureDebugger.md)。
+
+## 快速开始
+
+### 环境
+
+- Unreal Engine 5.8（默认路径 `E:\UE\UE_5.8`，可用 `UE_5_8_ROOT` 覆盖）
+- Visual Studio 2022（MSVC 14.44）
+- Git 2.56+ / Git LFS 3.8+
+- Windows 10/11
+
+### 构建
+
+```powershell
+.\Scripts\Build\Build.cmd
+```
+
+或指定配置：
+
+```powershell
+.\Scripts\Build\Build.ps1 -Configuration Development -Target CosmFoundryEditor
+```
+
+构建日志写入 `Saved/Logs/Build-*.log`。首次构建或切换引擎版本后建议 `-Clean`。
+
+### 运行测试
+
+```powershell
+.\Scripts\Test\RunTests.cmd
+```
+
+测试过滤、无渲染运行和报告输出由脚本处理；报告写入 `Saved/TestReports/`。
+
+### 启动游戏
+
+```powershell
+& "E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
+  "$PWD\CosmFoundry.uproject" -game -windowed -ResX=1600 -ResY=900 `
+  -nosplash -NoSound -CosmInfiniteFuel
+```
+
+## 目录结构
+
+```text
+CosmFoundry/
+  Config/                 # 游戏/引擎/输入/星系定义
+  Content/                # 手工内容资产；生成的星球缓存不入库
+  Docs/                   # 架构、设计、构建、ADR、归档文档
+  Plugins/
+    CosmCore/             # 单位、时间、浮动原点、事件总线、架构追踪
+    CosmPlanetary/        # 行星数据、地理/气候、地形、全球图、球壳
+    CosmOrbital/          # SOI、patched conics、Kepler
+    CosmVessel/           # 飞船、部件、分级、气动、碎片
+    CosmColony/           # 建筑、放置、施工、资源流
+  Scripts/
+    Build/                # 本地/CI 构建脚本
+    Test/                 # Automation 测试运行器
+    CI/                   # 构建 + 测试流水线入口
+  Source/
+    CosmFoundry/          # 世界编排、玩家控制、地图/HUD、VAB、地表
+      Private/Tests/      # Unreal Automation 测试
+  Tests/                  # 测试策略与手工验收说明
+  CosmFoundry.uproject
+```
+
+详细规范见 [Docs/CONVENTIONS.md](Docs/CONVENTIONS.md)。
+
+## 架构速览
+
+- **双坐标系**：宇宙空间用双精度米；UE 世界用厘米。`UCosmOriginSubsystem` 负责 frame drag 与 origin rebasing。
+- **双时间/双运动**：`UCosmTimeSubsystem` 是唯一时间源；天体和 rails 飞船是宇宙时间的解析函数；近地/大气内使用体相对手动积分。
+- **行星四层**：`UPlanetDefinition` → `UCosmPlanetGeography` / `SurfaceProfile` → 全球 hex map + 球壳 + PQS → 近地 local tile。
+- **飞船**：`AVessel` 双模式（rails / manual），数据驱动部件、分级、燃料、气动、SAS、再入、碎片。
+- **自动转移**：节点链 + 有限点火；出发/中段/Lambert 扫描/捕获椭圆/圆轨；自动路径不使用时间跳转或直接状态写入。
+- **调试**：`F10` 运行时架构窗口，显示操作调用树、调用图、反射结构；`CosmArchDump` 输出到 `Saved/CosmArchitecture.txt`。
+
+更完整的模块与数据流说明见 [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md)。
+
+## 输入速查
+
+| 按键 | 功能 |
+|---|---|
+| `F10` | 运行时架构调试器 |
+| `M` | 3D 系统地图 |
+| `V` | 登上最近飞船 / 切换地表载具 |
+| `L` / `E` | 着陆 / 进入地表 EVA |
+| `1` / `2` / `3` | 月球转移 / 捕获 / 返回（固定任务） |
+| `6` / `7` | 规划转移 / 自动转移到导航目标 |
+| `K` | 创建机动节点 |
+| `U/I`、`O/P` | 节点顺行/法向 ± |
+| `[` / `]` | 选择节点阶段 |
+| `PgUp/PgDn` | 节点时间前后 |
+| `\` | 执行节点有限点火 |
+| `Z` | rails / manual |
+| `T` | SAS 开关 / 循环 |
+| `Space` | 分级 |
+| `X` | 切断油门 |
+
+完整按键与开发命令见 [Docs/Archive/README-2026-11-26-legacy.md](Docs/Archive/README-2026-11-26-legacy.md)。
+
+## 文档
+
+- [文档索引](Docs/README.md)
+- [项目规范](Docs/CONVENTIONS.md)
+- [构建与测试](Docs/BUILD_AND_TEST.md)
+- [版本管理](Docs/VERSIONING.md)
+- [运行时架构调试器](Docs/RuntimeArchitectureDebugger.md)
+- [自动转移与地图修复](Docs/AutoTransferAndMapFixes.md)
+- [节点式月球任务](Docs/NodeOnlyLunarMission.md)
+- [VAB 设计](Docs/VAB_Design.md)
+
+## 版本与分支
+
+- `main`：可构建、可运行基线。
+- `feature/<topic>`：功能开发。
+- `fix/<topic>`：缺陷修复。
+- 每个可运行里程碑打 tag：`v0.1.0-c481` 形式。
+- 提交信息遵循 Conventional Commits，见 [Docs/VERSIONING.md](Docs/VERSIONING.md)。
+
+## 注意
+
+- `Content/CosmPlanetAssets/*.cosmplanet` 和 `*.cosmhydro` 是可再生成的烘焙缓存，默认不提交；需要时用 `-CosmRebakePlanets` 重新生成。
+- 大型二进制资产（uasset/umap/图片/音频/模型）使用 Git LFS，首次克隆后执行 `git lfs install`。
+- 自动转移主路径已去除 `SetUniverseTime` / 直接状态写入；旧调试命令仍保留，使用前请确认目的。

@@ -1,0 +1,51 @@
+# Unreal Engine generated output
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+/Build/
+Plugins/**/Binaries/
+Plugins/**/Intermediate/
+
+# Generated / regenerable planet bake caches.
+# Rebuild with: UnrealEditor ... -CosmRebakePlanets
+Content/CosmPlanetAssets/**/*.cosmplanet
+Content/CosmPlanetAssets/**/*.cosmhydro
+Content/CosmPlanetAssets/**/*.bak
+
+# Unreal editor / IDE
+.vs/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.user
+*.userprefs
+.idea/
+.vscode/
+*.code-workspace
+compile_commands.json
+.clangd/
+.cache/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Logs, reports, crash dumps, temp files
+*.log
+Saved/TestReports/
+Saved/Crashes/
+Saved/Logs/
+*.tmp
+*.temp
+~$*
+
+# Python tooling
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

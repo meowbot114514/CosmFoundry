@@ -1,0 +1,20 @@
+{
+	"FileVersion": 3,
+	"FriendlyName": "Cosm Vessel",
+	"Description": "Data-driven rocket parts and vessel assembly, on-rails/off-rails vessel physics, staging and fuel hooks.",
+	"Category": "CosmFoundry",
+	"CreatedBy": "CosmFoundry",
+	"CanContainContent": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "CosmVessel",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "CosmCore", "Enabled": true },
+		{ "Name": "CosmOrbital", "Enabled": true }
+	]
+}

@@ -1,0 +1,188 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "CosmOrbitalTypes.h"
+#include "Cosm3DMapPawn.generated.h"
+
+class UCameraComponent;
+class USceneComponent;
+class UStaticMeshComponent;
+class UDirectionalLightComponent;
+class UPointLightComponent;
+class APlayerController;
+
+/**
+ * Interactive 3D orbital map (M).
+ *
+ * This pawn is possessed only in map mode. It is a free orbit camera around
+ * the focused body in a scaled 3D replica of the system:
+ *   - orbit ellipses and SOI spheres (3D, depth-independent debug lines)
+ *   - body markers + labels + focus marker
+ *   - vessel trajectory + Pe/Ap markers
+ *   - ecliptic reference grid at system scale
+ *
+ * Controls (handled by ACosmPlayerController):
+ *   LMB/RMB drag  rotate camera (selected with [ / ] or the LOOK button)
+ *   Wheel         zoom
+ *   LMB click     select body / orbit node (drag is ruled out first)
+ *   TAB           cycle focus
+ *   R             refit view
+ *   M             close map
+ *
+ * Universe positions are scaled by MapScale (1e-5) into map space; the map is
+ * anchored 50 km above the player's last world position. Simulation data comes
+ * from UCosmOrbitSubsystem, so the map is purely a presentation layer.
+ */
+UCLASS()
+class COSMFOUNDRY_API ACosm3DMapPawn : public APawn
+{
+	GENERATED_BODY()
+
+public:
+	ACosm3DMapPawn();
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	void OpenMap(APawn* InReturnPawn, const FVector& InAnchorWorldCm);
+	void CloseMap();
+	bool IsMapActive() const { return bMapActive; }
+
+	/** Focus a registered body (transfer planner / external navigation). */
+	void SetFocusBody(const FCosmBodyHandle& Handle);
+	void RotateBy(float DeltaX, float DeltaY);
+	void ZoomBy(float Steps);
+	void CycleFocus(int32 Direction);
+	void RefitView();
+	/** Fit the camera to the controlled vessel's live orbit (node planning). */
+	void FrameVesselOrbit();
+	bool SelectAtScreen(APlayerController* PC);
+
+	/** Hit-test a body without changing focus (map confirmation menu). */
+	FCosmBodyHandle HitTestBodyAtScreen(APlayerController* PC);
+
+	/** Hit-test the controlled vessel's live orbit; returns the next universe
+	 *  time at the clicked orbit point for maneuver-node creation. */
+	bool HitTestVesselOrbitAtScreen(
+		APlayerController* PC, double& OutNodeTimeSec);
+
+	/**
+	 * Hit-test every stage base orbit and the last stage's result orbit.
+	 * Returns the stage to edit and the clicked node time; bOutAppendStage is
+	 * true when the click was on the last preview orbit (NODE+ at that point).
+	 */
+	bool HitTestManeuverOrbitAtScreen(
+		APlayerController* PC,
+		int32& OutStageIndex,
+		double& OutNodeTimeSec,
+		bool& bOutAppendStage);
+
+	FCosmBodyHandle GetFocusHandle() const { return FocusHandle; }
+	APawn* GetReturnPawn() const { return ReturnPawn.Get(); }
+
+	/** Project a universe position through this map's camera to screen space. */
+	bool ProjectUniverseToScreen(
+		const FVector& UniPosM, FVector2D& OutScreen) const;
+
+	/** Uni meters -> map cm scale: 1e-5 means 1e8 m becomes 1e5 cm (1 km). */
+	UPROPERTY(EditAnywhere, Category = "Map")
+	double MapScale = 1.0e-5;
+
+	UPROPERTY(EditAnywhere, Category = "Map")
+	float RotateSensitivity = 0.65f;
+
+	UPROPERTY(EditAnywhere, Category = "Map")
+	float ZoomStepFactor = 1.35f;
+
+	UPROPERTY(EditAnywhere, Category = "Map")
+	double MinDistanceCm = 1000.0;
+
+	UPROPERTY(EditAnywhere, Category = "Map")
+	double MaxDistanceCm = 3.0e8;
+
+	UPROPERTY(EditAnywhere, Category = "Map")
+	int32 OrbitSegments = 160;
+
+	/** Lifetime for transient debug primitives. Kept just over one frame so
+	 *  the current frame is visible but old copies never echo after a camera
+	 *  or floating-origin shift. Updated from Tick. */
+	float MapDrawLifeTime = 0.02f;
+
+protected:
+	void RefreshBodies();
+	void UpdateCamera();
+	void DrawMap();
+
+	void DrawOrbits();
+	void DrawVessel();
+	void DrawBodies();
+	void DrawTransferPlan();
+	void DrawManeuverNode();
+
+	/** Solid, true-scale body spheres (occlude orbit lines like real geometry). */
+	void UpdateBodySpheres();
+	double GetFocusRadiusCm() const;
+
+	/** Hide/show planet shells, the seamless surface patch and vessels while the
+	 *  map overlay is open, leaving a clean starfield background. */
+	void SetWorldVisualsHidden(bool bHideVisuals);
+
+	FVector BodyMapPos(const FCosmBodyInfo& Body) const;
+	FVector FocusMapPos() const;
+	const FCosmBodyInfo* FindBody(const FCosmBodyHandle& Handle) const;
+	FString FormatKm(double Meters) const;
+	/** Shared screen-space hit test for an elliptical orbit. */
+	bool HitTestOrbitAtScreen(
+		APlayerController* PC,
+		const FOrbitalElements& Elements,
+		const FCosmBodyInfo& Parent,
+		double EarliestTimeSec,
+		double& OutTimeSec,
+		double& OutDistPx) const;
+	/** Debug-line thickness that stays visible as the map zooms out. */
+	float GetMapLineThickness() const;
+	float GetMapPointSize() const;
+	/** Draw a map line with a constant screen-space pixel width. */
+	void DrawMapLine(
+		UWorld* World,
+		const FVector& Start,
+		const FVector& End,
+		const FColor& Color,
+		float PixelWidth) const;
+	/** Radius used by the solid body spheres / hit test, clamped so the star
+	 *  or a focused planet cannot cover the entire map and hide the orbits. */
+	double GetMapBodyRadiusCm(const FCosmBodyInfo& Body) const;
+
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<USceneComponent> SceneRoot;
+
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<UCameraComponent> Camera;
+
+	/** Map-only key/fill lights for the solid body spheres. */
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<UDirectionalLightComponent> KeyLight;
+
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<UPointLightComponent> FillLight;
+
+	TArray<FCosmBodyInfo> Bodies;
+
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<UStaticMeshComponent>> BodySphereComponents;
+
+	FCosmBodyHandle FocusHandle;
+	TWeakObjectPtr<APawn> ReturnPawn;
+	TArray<TWeakObjectPtr<AActor>> HiddenMapActors;
+
+	FVector RootWorldCm = FVector::ZeroVector;
+	FVector RootBodyUniM = FVector::ZeroVector;
+	/** World origin at the time RootWorldCm was last shifted. Updates only on
+	 *  an actual origin rebase; the frame-drag motion must not translate the
+	 *  map, or every transient debug line leaves a visible echo. */
+	FIntVector LastWorldOriginCm = FIntVector::ZeroValue;
+	FRotator ViewRotation = FRotator(-55.0f, 0.0f, 0.0f);
+	double OrbitDistanceCm = 2.0e6;
+	double SystemRadiusCm = 1.0e6;
+	bool bMapActive = false;
+};

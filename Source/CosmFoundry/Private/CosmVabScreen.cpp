@@ -1,0 +1,786 @@
+#include "CosmVabScreen.h"
+
+#include "CosmVabSubsystem.h"
+#include "CosmVesselTypes.h"
+
+#include "Input/Reply.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateColor.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Layout/SUniformGridPanel.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+
+namespace
+{
+	const FLinearColor PanelBg(0.018f, 0.045f, 0.080f, 0.94f);
+	const FLinearColor PanelBorder(0.10f, 0.28f, 0.45f, 0.85f);
+	const FLinearColor TextMain(0.82f, 0.91f, 1.0f, 1.0f);
+	const FLinearColor TextDim(0.55f, 0.68f, 0.82f, 1.0f);
+	const FLinearColor Accent(1.0f, 0.62f, 0.18f, 1.0f);
+}
+
+void SCosmVabScreen::Construct(const FArguments& InArgs)
+{
+	Vab = InArgs._Subsystem;
+
+	ChildSlot
+	[
+		SNew(SOverlay)
+
+		// Left: catalog.
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Fill)
+		.Padding(FMargin(8.0f, 58.0f, 0.0f, 8.0f))
+		[
+			SNew(SBox)
+			.WidthOverride(360.0f)
+			[
+				BuildCatalogPanel()
+			]
+		]
+
+		// Right: inspector.
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Fill)
+		.Padding(FMargin(0.0f, 58.0f, 8.0f, 8.0f))
+		[
+			SNew(SBox)
+			.WidthOverride(380.0f)
+			[
+				BuildInspectorPanel()
+			]
+		]
+
+		// Top: toolbar.
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Top)
+		.Padding(FMargin(372.0f, 8.0f, 392.0f, 0.0f))
+		[
+			BuildTopBar()
+		]
+
+		// Bottom: stage strip.
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Bottom)
+		.Padding(FMargin(372.0f, 0.0f, 392.0f, 8.0f))
+		[
+			BuildStageStrip()
+		]
+
+		// Centre: launch countdown.
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			BuildLaunchOverlay()
+		]
+	];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::MakeButton(
+	const FString& Label, TFunction<void()> OnClick,
+	const FLinearColor& Color, int32 FontSize)
+{
+	return SNew(SButton)
+		.ButtonColorAndOpacity(FSlateColor(Color))
+		.ContentPadding(FMargin(8.0f, 5.0f))
+		.OnClicked_Lambda([OnClick]()
+		{
+			OnClick();
+			return FReply::Handled();
+		})
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Label))
+			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), FontSize))
+			.ColorAndOpacity(FSlateColor(FLinearColor::White))
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::MakeCategoryButton(
+	const FString& Label, int32 Category)
+{
+	return SNew(SButton)
+		.ButtonColorAndOpacity(TAttribute<FSlateColor>::CreateLambda(
+			[this, Category]()
+			{
+				return FSlateColor(Vab && Vab->GetCategoryFilter() == Category
+					? FLinearColor(0.08f, 0.38f, 0.62f, 1.0f)
+					: FLinearColor(0.04f, 0.11f, 0.18f, 0.95f));
+			}))
+		.ContentPadding(FMargin(2.0f, 3.0f))
+		.OnClicked_Lambda([this, Category]()
+		{
+			if (Vab)
+			{
+				Vab->SetCategoryFilter(Category);
+			}
+			return FReply::Handled();
+		})
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Label))
+			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 8))
+			.ColorAndOpacity(FSlateColor(TextMain))
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::MakeLabel(
+	const FString& Text, int32 FontSize, bool bBold, const FLinearColor& Color)
+{
+	return SNew(STextBlock)
+		.Text(FText::FromString(Text))
+		.Font(FCoreStyle::GetDefaultFontStyle(
+			bBold ? TEXT("Bold") : TEXT("Regular"), FontSize))
+		.ColorAndOpacity(FSlateColor(Color));
+}
+
+TSharedRef<SWidget> SCosmVabScreen::MakeLabelLambda(
+	TFunction<FString()> Text, int32 FontSize, bool bBold, const FLinearColor& Color)
+{
+	return SNew(STextBlock)
+		.Text(TAttribute<FText>::CreateLambda([Text]()
+		{
+			return FText::FromString(Text());
+		}))
+		.Font(FCoreStyle::GetDefaultFontStyle(
+			bBold ? TEXT("Bold") : TEXT("Regular"), FontSize))
+		.ColorAndOpacity(FSlateColor(Color))
+		.AutoWrapText(true);
+}
+
+TSharedRef<SWidget> SCosmVabScreen::MakeSep()
+{
+	return SNew(SBox)
+		.HeightOverride(1.0f)
+		.Padding(FMargin(0.0f, 5.0f))
+		[
+			SNew(SBorder)
+			.BorderBackgroundColor(FLinearColor(0.10f, 0.28f, 0.45f, 0.55f))
+			.Padding(0.0f)
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::MakePartRow(UPartDefinition* Part)
+{	if (!Part)
+	{
+		return SNew(SBox);
+	}
+	return SNew(SButton)
+		.Visibility(TAttribute<EVisibility>::CreateLambda([this, Part]()
+		{
+			return Vab && Vab->IsCatalogPartVisible(Part)
+				? EVisibility::Visible : EVisibility::Collapsed;
+		}))
+		.ButtonColorAndOpacity(TAttribute<FSlateColor>::CreateLambda(
+			[this, Part]()
+			{
+				return FSlateColor(Vab && Vab->GetPendingPartId() == Part->PartId
+					? FLinearColor(0.10f, 0.38f, 0.58f, 1.0f)
+					: FLinearColor(0.035f, 0.085f, 0.145f, 0.92f));
+			}))
+		.ContentPadding(FMargin(7.0f, 4.0f))
+		.OnClicked_Lambda([this, Part]()
+		{
+			if (Vab)
+			{
+				Vab->SetPendingPart(Part->PartId);
+			}
+			return FReply::Handled();
+		})
+		.ToolTipText(FText::FromString(FString::Printf(
+			TEXT("%s\n%s\nDry %.2f t  Fuel %.0f kg  Thrust %.0f kN  Isp %.0f s\nSize %.2f x %.2f x %.2f m"),
+			*Part->DisplayName.ToString(), *Part->PartId.ToString(),
+			Part->DryMassKg / 1000.0, Part->Tank.CapacityKg,
+			Part->Engine.MaxThrustN / 1000.0, Part->Engine.IspSec,
+			Part->MeshScaleM.X, Part->MeshScaleM.Y, Part->MeshScaleM.Z)))
+		[
+			SNew(STextBlock)
+			.Text(TAttribute<FText>::CreateLambda([this, Part]()
+			{
+				return FText::FromString(Vab ? Vab->GetPartLine(Part) : FString());
+			}))
+			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+			.ColorAndOpacity(FSlateColor(TextMain))
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::MakeSiteButton(int32 Index)
+{
+	return SNew(SButton)
+		.ButtonColorAndOpacity(TAttribute<FSlateColor>::CreateLambda(
+			[this, Index]()
+			{
+				return FSlateColor(Vab && Vab->GetSelectedSite() == Index
+					? FLinearColor(0.30f, 0.17f, 0.02f, 1.0f)
+					: FLinearColor(0.035f, 0.085f, 0.145f, 0.92f));
+			}))
+		.ContentPadding(FMargin(5.0f, 4.0f))
+		.OnClicked_Lambda([this, Index]()
+		{
+			if (Vab)
+			{
+				Vab->SetLaunchSite(Index);
+			}
+			return FReply::Handled();
+		})
+		[
+			MakeLabelLambda([this, Index]()
+			{
+				return Vab ? Vab->GetSiteSummary(Index) : FString();
+			}, 7, false, TextMain)
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::BuildCatalogPanel()
+{
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 5))
+	[
+		MakeLabel(TEXT("PART CATALOG"), 15, true, FLinearColor(0.55f, 0.85f, 1.0f))
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 5))
+	[
+		SNew(SEditableTextBox)
+		.HintText(FText::FromString(TEXT("Search parts...")))
+		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+		.OnTextChanged_Lambda([this](const FText& Text)
+		{
+			if (Vab)
+			{
+				Vab->SetFilterText(Text.ToString());
+			}
+		})
+	];
+
+	TSharedRef<SUniformGridPanel> Categories = SNew(SUniformGridPanel)
+		.SlotPadding(FMargin(1.0f));
+	const FString Labels[8] = {
+		TEXT("ALL"), TEXT("STR"), TEXT("ENG"), TEXT("TANK"),
+		TEXT("POD"), TEXT("UTL"), TEXT("SCI"), TEXT("WING")
+	};
+	for (int32 I = 0; I < 8; ++I)
+	{
+		Categories->AddSlot(I % 4, I / 4)
+		[
+			MakeCategoryButton(Labels[I], I)
+		];
+	}
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 5))
+	[
+		Categories
+	];
+
+	TSharedRef<SScrollBox> Scroll = SNew(SScrollBox);
+	if (Vab)
+	{
+		for (UPartDefinition* Part : Vab->GetCatalog())
+		{
+			Scroll->AddSlot()
+			.Padding(FMargin(0.0f, 1.0f))
+			[
+				MakePartRow(Part)
+			];
+		}
+	}
+	Box->AddSlot().FillHeight(1.0f)
+	[
+		Scroll
+	];
+
+	return SNew(SBorder)
+		.BorderBackgroundColor(PanelBorder)
+		.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+		.Padding(1.0f)
+		[
+			SNew(SBorder)
+			.BorderBackgroundColor(PanelBg)
+			.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+			.Padding(9.0f)
+			[
+				Box
+			]
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::BuildInspectorPanel()
+{
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 5))
+	[
+		MakeLabel(TEXT("INSPECTOR"), 15, true, FLinearColor(0.55f, 0.85f, 1.0f))
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 6))
+	[
+		MakeLabelLambda([this]()
+		{
+			return Vab ? Vab->GetSelectedText() : FString();
+		}, 10, false, TextMain)
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("TOP"), [this]() { if (Vab) Vab->AttachPending(ECosmVabAttach::Top); })
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("BOTTOM"), [this]() { if (Vab) Vab->AttachPending(ECosmVabAttach::Bottom); })
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("RADIAL"), [this]() { if (Vab) Vab->AttachPending(ECosmVabAttach::Radial); })
+		]
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("ROT Y"), [this]() { if (Vab) Vab->RotateSelected(true); })
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("ROT P"), [this]() { if (Vab) Vab->RotateSelected(false); })
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("DUP"), [this]() { if (Vab) Vab->DuplicateSelected(); })
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("DEL"), [this]() { if (Vab) Vab->DeleteSelected(); },
+				FLinearColor(0.32f, 0.09f, 0.07f, 0.95f))
+		]
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("S-"), [this]() { if (Vab) Vab->MoveSelectedStage(-1); })
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("S+"), [this]() { if (Vab) Vab->MoveSelectedStage(1); })
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.4f).Padding(1.0f)
+		[
+			MakeButton(TEXT("AUTO-STAGE"), [this]() { if (Vab) Vab->AutoStage(); })
+		]
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(3.0f, 0.0f)
+		[
+			MakeLabel(TEXT("SYM"), 9, true, TextDim)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("1"), [this]() { if (Vab) Vab->SetSymmetry(1); }, FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 9)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("2"), [this]() { if (Vab) Vab->SetSymmetry(2); }, FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 9)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("3"), [this]() { if (Vab) Vab->SetSymmetry(3); }, FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 9)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("4"), [this]() { if (Vab) Vab->SetSymmetry(4); }, FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 9)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("6"), [this]() { if (Vab) Vab->SetSymmetry(6); }, FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 9)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("8"), [this]() { if (Vab) Vab->SetSymmetry(8); }, FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 9)
+		]
+	];
+
+	Box->AddSlot().AutoHeight()
+	[
+		MakeSep()
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 4))
+	[
+		MakeLabel(TEXT("CRAFT"), 13, true, FLinearColor(0.55f, 0.85f, 1.0f))
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 5))
+	[
+		MakeLabelLambda([this]()
+		{
+			return Vab ? Vab->GetSummary() : FString();
+		}, 10, false, TextMain)
+	];
+
+	Box->AddSlot().AutoHeight()
+	[
+		MakeSep()
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
+	[
+		MakeLabel(TEXT("LAUNCH SITE"), 12, true, FLinearColor(0.55f, 0.85f, 1.0f))
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 4))
+	[
+		MakeLabelLambda([this]()
+		{
+			return Vab ? Vab->GetSelectedSiteText() : FString();
+		}, 9, false, TextDim)
+	];
+
+	{
+		TSharedRef<SUniformGridPanel> SiteGrid =
+			SNew(SUniformGridPanel).SlotPadding(FMargin(2.0f));
+		if (Vab)
+		{
+			for (int32 I = 0; I < Vab->GetSiteCount(); ++I)
+			{
+				SiteGrid->AddSlot(I % 2, I / 2)
+				[
+					MakeSiteButton(I)
+				];
+			}
+		}
+		Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 5))
+		[
+			SiteGrid
+		];
+	}
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 5))
+	[
+		SNew(STextBlock)
+		.Text(TAttribute<FText>::CreateLambda([this]()
+		{
+			return FText::FromString(Vab ? Vab->GetValidation() : FString());
+		}))
+		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 9))
+		.AutoWrapText(true)
+		.ColorAndOpacity(TAttribute<FSlateColor>::CreateLambda([this]()
+		{
+			if (!Vab)
+			{
+				return FSlateColor(TextDim);
+			}
+			if (Vab->HasErrors())
+			{
+				return FSlateColor(FLinearColor(1.0f, 0.35f, 0.25f, 1.0f));
+			}
+			return FSlateColor(Vab->GetValidation().StartsWith(TEXT("WARN"))
+				? FLinearColor(1.0f, 0.80f, 0.22f, 1.0f)
+				: FLinearColor(0.35f, 1.0f, 0.50f, 1.0f));
+		}))
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
+	[
+		MakeLabelLambda([this]()
+		{
+			return Vab ? Vab->GetStatusMessage() : FString();
+		}, 9, false, FLinearColor(0.55f, 0.82f, 1.0f, 1.0f))
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
+	[
+		MakeLabelLambda([this]()
+		{
+			return Vab ? Vab->GetPerformanceText() : FString();
+		}, 8, false, FLinearColor(0.45f, 0.75f, 0.95f, 1.0f))
+	];
+
+	Box->AddSlot().FillHeight(1.0f)
+	[
+		SNew(SSpacer)
+	];
+
+	Box->AddSlot().AutoHeight()
+	[
+		MakeLabel(TEXT("RMB orbit   MMB pan   wheel zoom   LMB select/place"),
+			8, false, TextDim)
+	];
+
+	return SNew(SBorder)
+		.BorderBackgroundColor(PanelBorder)
+		.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+		.Padding(1.0f)
+		[
+			SNew(SBorder)
+			.BorderBackgroundColor(PanelBg)
+			.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+			.Padding(9.0f)
+			[
+				Box
+			]
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::BuildStageStrip()
+{
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 4))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
+			MakeLabel(TEXT("STAGES"), 12, true, FLinearColor(0.55f, 0.85f, 1.0f))
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(10.0f, 0.0f)
+		[
+			MakeLabel(TEXT("0 jettisons first  |  click a card to select that stage"),
+				8, false, TextDim)
+		]
+	];
+
+	TSharedRef<SHorizontalBox> Cards = SNew(SHorizontalBox);
+	for (int32 S = 0; S < 5; ++S)
+	{
+		Cards->AddSlot()
+		.FillWidth(1.0f)
+		.Padding(2.0f)
+		[
+			SNew(SBox)
+			.Visibility(TAttribute<EVisibility>::CreateLambda([this, S]()
+			{
+				return Vab && S <= Vab->GetMaxStage()
+					? EVisibility::Visible : EVisibility::Collapsed;
+			}))
+			[
+				SNew(SBorder)
+				.BorderBackgroundColor(TAttribute<FSlateColor>::CreateLambda(
+					[this, S]()
+					{
+						const int32 SelStage = Vab ? Vab->GetSelectedStage() : INDEX_NONE;
+						return FSlateColor(S == SelStage
+							? FLinearColor(0.10f, 0.34f, 0.52f, 0.95f)
+							: FLinearColor(0.035f, 0.085f, 0.145f, 0.92f));
+					}))
+				.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+				.Padding(1.0f)
+				[
+					SNew(SBorder)
+					.BorderBackgroundColor(FLinearColor(0.025f, 0.060f, 0.100f, 0.95f))
+					.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+					.Padding(6.0f)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							MakeLabelLambda([this, S]()
+							{
+								return Vab ? Vab->GetStageSummary(S) : FString();
+							}, 9, false, TextMain)
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 3.0f, 0.0f, 0.0f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+							[
+								MakeButton(TEXT("SEL"), [this, S]() { if (Vab) Vab->SelectStage(S); }, FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 8)
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+							[
+								MakeButton(TEXT("S-"), [this]() { if (Vab) Vab->MoveSelectedStage(-1); }, FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 8)
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+							[
+								MakeButton(TEXT("S+"), [this]() { if (Vab) Vab->MoveSelectedStage(1); }, FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 8)
+							]
+						]
+					]
+				]
+			]
+		];
+	}
+	Box->AddSlot().AutoHeight()
+	[
+		Cards
+	];
+
+	return SNew(SBorder)
+		.BorderBackgroundColor(PanelBorder)
+		.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+		.Padding(1.0f)
+		[
+			SNew(SBorder)
+			.BorderBackgroundColor(PanelBg)
+			.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+			.Padding(8.0f)
+			[
+				Box
+			]
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::BuildTopBar()
+{
+	return SNew(SBorder)
+		.BorderBackgroundColor(PanelBorder)
+		.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+		.Padding(1.0f)
+		[
+			SNew(SBorder)
+			.BorderBackgroundColor(PanelBg)
+			.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+			.Padding(6.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					MakeButton(TEXT("NEW"), [this]() { if (Vab) Vab->BuildDefaultCraft(); })
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					MakeButton(TEXT("EMPTY"), [this]() { if (Vab) Vab->NewEmptyCraft(); })
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					MakeButton(TEXT("SAVE"), [this]() { if (Vab) Vab->SaveCraft(); })
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					MakeButton(TEXT("LOAD"), [this]() { if (Vab) Vab->LoadCraft(); })
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					SNew(SButton)
+					.ButtonColorAndOpacity(FSlateColor(FLinearColor(0.06f, 0.14f, 0.23f, 0.95f)))
+					.ContentPadding(FMargin(8.0f, 5.0f))
+					.IsEnabled_Lambda([this]() { return Vab && Vab->CanUndo(); })
+					.OnClicked_Lambda([this]()
+					{
+						if (Vab)
+						{
+							Vab->Undo();
+						}
+						return FReply::Handled();
+					})
+					[
+						MakeLabel(TEXT("UNDO"), 10, true, FLinearColor::White)
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					SNew(SButton)
+					.ButtonColorAndOpacity(FSlateColor(FLinearColor(0.06f, 0.14f, 0.23f, 0.95f)))
+					.ContentPadding(FMargin(8.0f, 5.0f))
+					.IsEnabled_Lambda([this]() { return Vab && Vab->CanRedo(); })
+					.OnClicked_Lambda([this]()
+					{
+						if (Vab)
+						{
+							Vab->Redo();
+						}
+						return FReply::Handled();
+					})
+					[
+						MakeLabel(TEXT("REDO"), 10, true, FLinearColor::White)
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					MakeButton(TEXT("FREE CAM"), [this]()
+					{
+						if (Vab)
+						{
+							Vab->ToggleFreeCamera();
+						}
+					}, FLinearColor(0.08f, 0.22f, 0.34f, 1.0f), 9)
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(8.0f, 0.0f)
+				[
+					SNew(SBox)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SEditableTextBox)
+						.Text_Lambda([this]()
+						{
+							return FText::FromString(
+								Vab ? Vab->GetCraftName() : FString());
+						})
+						.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type)
+						{
+							if (Vab)
+							{
+								Vab->SetCraftName(Text.ToString());
+							}
+						})
+						.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					MakeButton(TEXT("LAUNCH"), [this]() { if (Vab) Vab->StartLaunch(); },
+						FLinearColor(0.48f, 0.22f, 0.03f, 1.0f), 11)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					MakeButton(TEXT("EXIT"), [this]()
+					{
+						if (Vab)
+						{
+							Vab->ExitVab(false);
+						}
+					}, FLinearColor(0.18f, 0.10f, 0.10f, 0.95f))
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::BuildLaunchOverlay()
+{
+	return SNew(SBox)
+		.Visibility(TAttribute<EVisibility>::CreateLambda([this]()
+		{
+			return Vab && Vab->IsLaunching()
+				? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+		}))
+		[
+			SNew(SBorder)
+			.BorderBackgroundColor(FLinearColor(0.01f, 0.02f, 0.04f, 0.78f))
+			.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+			.Padding(FMargin(48.0f, 28.0f))
+			[
+				SNew(STextBlock)
+				.Text(TAttribute<FText>::CreateLambda([this]()
+				{
+					return FText::FromString(
+						Vab ? Vab->GetLaunchStatus() : FString());
+				}))
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 34))
+				.ColorAndOpacity(FSlateColor(Accent))
+				.Justification(ETextJustify::Center)
+			]
+		];
+}

@@ -1,0 +1,124 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "CosmPlanetTypes.h"
+#include "CosmTerrainSampler.h"
+#include "CosmPlanetActor.generated.h"
+
+class UCosmTerrainLODComponent;
+class UCosmPlanetShellComponent;
+class UCosmPlanetGeography;
+class UCosmGlobalSurfaceMap;
+class UProceduralMeshComponent;
+
+/**
+ * Runtime representation of one celestial body's surface world.
+ *
+ * The universe-scale position (double, meters) is authoritative here; the UE
+ * world transform is derived from it via UCosmOriginSubsystem and refreshed
+ * by CosmOrbital every tick (bodies are on rails). The terrain quadtree
+ * streams in/out around the focus actor automatically.
+ */
+UCLASS()
+class COSMPLANETARY_API ACosmPlanetActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ACosmPlanetActor();
+
+	UPROPERTY(VisibleAnywhere, Category = "Planet")
+	TObjectPtr<USceneComponent> SceneRoot;
+
+	UPROPERTY(VisibleAnywhere, Category = "Planet")
+	TObjectPtr<UCosmTerrainLODComponent> Terrain;
+
+	/** Low-res whole-sphere shell shown when the camera is far away. */
+	UPROPERTY(VisibleAnywhere, Category = "Planet")
+	TObjectPtr<UCosmPlanetShellComponent> FarShell;
+
+	/** Smooth sea-level sphere used when SurfaceProfile.bUseOceanSphere is on. */
+	UPROPERTY(VisibleAnywhere, Category = "Planet")
+	TObjectPtr<UProceduralMeshComponent> OceanSphere;
+
+	UPROPERTY(EditAnywhere, Category = "Planet")
+	TObjectPtr<UPlanetDefinition> PlanetDefinition;
+
+	/** Bind a definition (creates sampler, initializes terrain LOD). Idempotent. */
+	void InitWithDefinition(UPlanetDefinition* InDef);
+
+	/**
+	 * Space gameplay uses whole-planet shells only: the seamless near terrain
+	 * is paused and the shell stays visible at every distance. Surface gameplay
+	 * happens in a separate local-map world, so the quadtree is no longer used.
+	 */
+	void SetFarShellOnly(bool bInFarShellOnly);
+	bool IsFarShellOnly() const { return bFarShellOnly; }
+
+	/** Enable/disable the near cube-sphere PQS (shell + high-detail tile still own far/near). */
+	void SetNearTerrainSuppressed(bool bInSuppressed);
+
+	/** Multi-planet LOD arbiter: only the nearest planet may stream PQS. */
+	void SetArbiterDetailAllowed(bool bAllowed);
+	bool IsNearTerrainSuppressed() const { return bNearTerrainSuppressed; }
+
+	UFUNCTION(BlueprintPure, Category = "Planet")
+	UPlanetDefinition* GetPlanetDefinition() const { return PlanetDefinition; }
+
+	/** Terrain sampling interface; the seam where a voxel backend can plug in later. */
+	UFUNCTION(BlueprintPure, Category = "Planet")
+	UCosmTerrainSampler* GetSampler() const { return Sampler; }
+
+	/** Planet-scale continents/oceans/climate model (shared with the surface world via the landing record). */
+	UFUNCTION(BlueprintPure, Category = "Planet")
+	UCosmPlanetGeography* GetGeography() const { return Geography; }
+
+	/** Complete coarse surface map generated before the exterior shell. */
+	UPROPERTY(Transient)
+	TObjectPtr<UCosmGlobalSurfaceMap> SurfaceMap;
+
+	UFUNCTION(BlueprintPure, Category = "Planet")
+	UCosmGlobalSurfaceMap* GetSurfaceMap() const { return SurfaceMap; }
+
+	/** Set the whole-planet shell resolution before InitWithDefinition. */
+	void SetShellResolution(int32 Resolution);
+
+
+	const FVector& GetUniversePosMeters() const { return UniversePosM; }
+
+	/** Called by CosmOrbital every tick. Updates bookkeeping + world transform. */
+	void SetUniversePosMeters(const FVector& InUniM);
+
+	UFUNCTION(BlueprintPure, Category = "Planet")
+	double GetRadiusMeters() const;
+
+	/** Surface displacement (m) for a planet-local unit direction. */
+	UFUNCTION(BlueprintPure, Category = "Planet")
+	double GetHeightAtDirMeters(const FVector& LocalUnitDir) const;
+
+protected:
+	virtual void BeginPlay() override;
+
+	void UpdateVisualState();
+	void BuildOceanSphere();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCosmTerrainSampler> Sampler;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCosmPlanetGeography> Geography;
+
+	/** Smooth cube-sphere map used by the exterior shell when the planet asks
+	 *  for high-resolution orbit views. The hex map stays authoritative for
+	 *  cell names/map data. */
+	UPROPERTY(Transient)
+	TObjectPtr<UCosmGlobalSurfaceMap> SmoothSurfaceMap;
+
+	FVector UniversePosM = FVector::ZeroVector;
+	double LastVisualLogTime = -1000.0;
+	bool bFarShellOnly = false;
+	bool bNearTerrainSuppressed = false;
+	bool bArbiterDetailAllowed = true;
+	bool bPQSReadyLatched = false;
+};

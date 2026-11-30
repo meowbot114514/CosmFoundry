@@ -1,0 +1,16 @@
+{
+	"FileVersion": 3,
+	"FriendlyName": "Cosm Core",
+	"Description": "Universe coordinates (double, meters), floating origin management, warpable time system, event bus.",
+	"Category": "CosmFoundry",
+	"CreatedBy": "CosmFoundry",
+	"CanContainContent": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "CosmCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

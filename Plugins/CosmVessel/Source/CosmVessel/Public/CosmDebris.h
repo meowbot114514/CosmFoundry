@@ -1,0 +1,49 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "CosmOrbitalTypes.h"
+#include "CosmDebris.generated.h"
+
+class UStaticMesh;
+class UStaticMeshComponent;
+class UMaterialInterface;
+
+/**
+ * A detached part/stage. It carries a full universe-space state (double
+ * meters), not a world-space Chaos body, so it survives floating-origin
+ * rebases and can coast or reenter independently of the parent vessel.
+ */
+UCLASS()
+class COSMVESSEL_API ACosmDebris : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ACosmDebris();
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	void InitDebris(
+		const FCosmBodyHandle& InBody,
+		const FTransform& WorldTransform,
+		const FVector& InUniPosM,
+		const FVector& InUniVelMps,
+		UStaticMesh* InMesh,
+		UMaterialInterface* InMaterial,
+		const FVector& InWorldScale,
+		double InMassKg);
+
+private:
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> MeshComp;
+
+	FCosmBodyHandle BodyHandle;
+	FVector UniPosM = FVector::ZeroVector;
+	FVector UniVelMps = FVector::ZeroVector;
+	FVector AngularVelDeg = FVector::ZeroVector;
+	double MassKg = 100.0;
+	double Age = 0.0;
+	double SurfaceAge = 0.0;
+	bool bTouchedSurface = false;
+};

@@ -1,0 +1,310 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "CosmVesselTypes.generated.h"
+
+/**
+ * Data-driven part system. Parts are assets; vessels are recipes of parts.
+ * The v1 demo vessel is a single hardcoded body (AVessel); the assembly
+ * machinery that consumes these definitions is the P2 milestone (editor +
+ * staging). Types live here from day one so content can start early.
+ */
+
+UENUM(BlueprintType)
+enum class EPartCategory : uint8
+{
+	Structure,
+	Engine,
+	FuelTank,
+	Command,
+	Utility,
+	Science,
+	Wing
+};
+
+/** Placeholder visual shape used by the runtime assembler. */
+UENUM(BlueprintType)
+enum class ECosmPartShape : uint8
+{
+	Cylinder,
+	Cone,
+	Cube,
+	Sphere,
+	Wing
+};
+
+USTRUCT(BlueprintType)
+struct FCosmAttachNode
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Node")
+	FName NodeId;
+
+	/** Position of the node relative to the part origin (meters). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Node")
+	FVector RelativePosM = FVector::ZeroVector;
+
+	/** Attachment direction (unit vector, part-local). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Node")
+	FVector Direction = FVector(0.0, 0.0, 1.0);
+};
+
+USTRUCT(BlueprintType)
+struct FCosmEngineSpec
+{
+	GENERATED_BODY()
+
+	/** Maximum thrust in Newtons at full throttle. 0 = not an engine. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
+	double MaxThrustN = 0.0;
+
+	/** Specific impulse in seconds (fuel efficiency). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
+	double IspSec = 300.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
+	FName Propellant = TEXT("LFO");
+};
+
+USTRUCT(BlueprintType)
+struct FCosmTankSpec
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank")
+	double CapacityKg = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank")
+	FName Propellant = TEXT("LFO");
+};
+
+UCLASS(BlueprintType)
+class COSMVESSEL_API UPartDefinition : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	FName PartId = TEXT("part");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	FText DisplayName = NSLOCTEXT("Cosm", "PartDefault", "Part");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	EPartCategory Category = EPartCategory::Structure;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	double DryMassKg = 100.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	double DragCoefficient = 0.3;
+
+	UPROPERTY(EditAnywhere, Category = "Part")
+	TSoftObjectPtr<UStaticMesh> Mesh;
+
+	/** Mesh is authored at 1 m cube scale; this scales it (meters). */
+	UPROPERTY(EditAnywhere, Category = "Part")
+	FVector MeshScaleM = FVector(1.0, 1.0, 1.0);
+
+	/** Placeholder shape used when no Mesh is assigned. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Visual")
+	ECosmPartShape Shape = ECosmPartShape::Cylinder;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Visual")
+	FLinearColor Tint = FLinearColor(0.65f, 0.66f, 0.68f, 1.0f);
+
+	/** Exposed wing area for atmospheric lift (m^2). 0 = non-lifting part. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aero")
+	double WingAreaM2 = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aero")
+	double LiftCoefficient = 1.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
+	FCosmEngineSpec Engine;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank")
+	FCosmTankSpec Tank;
+
+	UPROPERTY(EditAnywhere, Category = "Part")
+	bool bIsCommand = false;
+
+	// ---------------- KSP-style utility / gameplay attributes ----------------
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	int32 CrewCapacity = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	double CrashToleranceMps = 8.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	double MaxTemperatureK = 1200.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	double BatteryEC = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	double SolarECPerSec = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	double RcsThrustN = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aero")
+	bool bParachute = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aero")
+	double ParachuteDragAreaM2 = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Structure")
+	bool bDecoupler = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Structure")
+	bool bStrut = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	bool bLandingLeg = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	bool bSolar = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Science")
+	double ScienceValue = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	int32 Cost = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach")
+	TArray<FCosmAttachNode> AttachNodes;
+
+	bool HasEngine() const { return Engine.MaxThrustN > 0.0; }
+	bool HasTank() const { return Tank.CapacityKg > 0.0; }
+};
+
+/** One placed part in a vessel recipe. */
+USTRUCT(BlueprintType)
+struct FCosmVesselPartInstance
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	TObjectPtr<UPartDefinition> Part = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	FTransform RelTransform = FTransform::Identity;
+
+	/** 0 = first stage to be jettisoned; higher numbers stay longer. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	int32 Stage = 0;
+};
+
+/** Aggregated flight numbers for one stage set. */
+USTRUCT(BlueprintType)
+struct FCosmVesselStats
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	double DryMassKg = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	double FuelCapacityKg = 0.0;
+
+	/** Per-stage-number tank capacity; index = stage number (0 = first jettisoned). */
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	TArray<double> StageFuelCapacityKg;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	TArray<double> StageDryMassKg;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	TArray<double> StageThrustN;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	TArray<double> StageIspSec;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	double WetMassKg = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	double MaxThrustN = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	double IspSec = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	double LaunchTWR = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	double DeltaVMps = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	double WingAreaM2 = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	double LiftCoefficient = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	int32 StageCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Stats")
+	int32 PartCount = 0;
+};
+
+/** A saved craft: list of parts + transforms relative to the root part. */
+UCLASS(BlueprintType)
+class COSMVESSEL_API UVesselDefinition : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
+	TArray<FCosmVesselPartInstance> Parts;
+};
+
+/**
+ * Structured VAB recipe. This is the formal, inspectable design input that
+ * feeds the runtime assembler. It deliberately stays small: stage count,
+ * radial boosters, tank stretch, engine cluster and payload mass.
+ */
+USTRUCT(BlueprintType)
+struct FCosmVabConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VAB")
+	FString CraftName = TEXT("Foundry Launch Vehicle");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VAB", meta = (ClampMin = "1", ClampMax = "3"))
+	int32 StageCount = 2;
+
+	/** 0, 2 or 4 radial boosters on the first stage. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VAB", meta = (ClampMin = "0", ClampMax = "4"))
+	int32 BoosterCount = 0;
+
+	/** Tank stretch multiplier (1..3). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VAB", meta = (ClampMin = "1", ClampMax = "3"))
+	int32 TankScale = 1;
+
+	/** Core engines on the first stage (1..3). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VAB", meta = (ClampMin = "1", ClampMax = "3"))
+	int32 CoreEngineCount = 1;
+
+	/** Extra payload mass, kg. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VAB", meta = (ClampMin = "0", ClampMax = "40000"))
+	double PayloadMassKg = 0.0;
+
+	/** Reinforced struts across the stack; multiplies weld strength. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VAB", meta = (ClampMin = "0", ClampMax = "24"))
+	int32 StrutCount = 0;
+
+	FString ToSummary() const
+	{
+		return FString::Printf(
+			TEXT("%s  %d stages  %d boosters  tank x%d  %d core engines  payload %.0f kg%s"),
+			*CraftName, StageCount, BoosterCount, TankScale,
+			CoreEngineCount, PayloadMassKg,
+			StrutCount > 0 ? TEXT("  STRUTS") : TEXT(""));
+	}
+};

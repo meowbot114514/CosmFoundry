@@ -1,0 +1,264 @@
+{
+  "systemName": "Foundry",
+  "homeBody": "Foundry-1",
+  "bodies": [
+    {
+      "name": "Foundry",
+      "mapColor": [255, 190, 40],
+      "gm": 3.75e16,
+      "soiRadius": 1.0e10,
+      "visualRadius": 12000000.0,
+      "temperatureK": 4500.0,
+      "luminosity": 1.0
+    },
+    {
+      "name": "Ember",
+      "parent": "Foundry",
+      "mapColor": [255, 120, 40],
+      "orbit": {
+        "semiMajorAxis": 1.4e8,
+        "eccentricity": 0.05,
+        "inclinationDeg": 0.4,
+        "ascendingNodeDeg": 15.0,
+        "argPeriapsisDeg": 40.0,
+        "meanAnomalyDeg": 210.0
+      },
+      "planet": {
+        "displayName": "Ember",
+        "radius": 900000.0,
+        "gravity": 7.5,
+        "rotationPeriod": 216000.0,
+        "axialTilt": 4.0,
+        "baseTemperature": 95.0,
+        "atmosphereTop": 0.0,
+        "noiseSeed": 77001,
+        "noiseLayers": [
+          { "type": "ridged", "frequency": 7.0, "amplitude": 5500.0, "octaves": 6, "warp": 0.2 },
+          { "type": "crater", "frequency": 16.0, "amplitude": 2600.0, "octaves": 1 },
+          { "type": "fbm", "frequency": 40.0, "amplitude": 300.0, "octaves": 4 }
+        ],
+        "biomes": [
+          { "id": "ember_rift", "tint": [200, 90, 30], "tempMin": -1000, "tempMax": 1000, "moistMin": 0, "moistMax": 1, "altMin": 6000 },
+          { "id": "scorch", "tint": [120, 60, 40], "tempMin": 60, "tempMax": 1000, "moistMin": 0, "moistMax": 1 },
+          { "id": "ash", "tint": [90, 85, 80], "tempMin": -1000, "tempMax": 60, "moistMin": 0, "moistMax": 1 }
+        ]
+      }
+    },
+    {
+      "name": "Foundry-1",
+      "parent": "Foundry",
+      "mapColor": [80, 170, 255],
+      "orbit": {
+        "semiMajorAxis": 2.5e8,
+        "eccentricity": 0.01,
+        "inclinationDeg": 0.05,
+        "ascendingNodeDeg": 0.0,
+        "argPeriapsisDeg": 0.0,
+        "meanAnomalyDeg": 0.0
+      },
+      "planet": {
+        "displayName": "Foundry-1",
+        "radius": 2000000.0,
+        "gravity": 9.81,
+        "seaLevel": 1200.0,
+        "ocean": true,
+        "oceanFraction": 0.70,
+        "tectonicPlates": 24,
+        "continentalFraction": 0.44,
+        "oceanColor": [10, 48, 105],
+        "beachHeight": 220.0,
+        "beachColor": [215, 200, 155],
+        "rockSlope": 0.34,
+        "rockColor": [95, 88, 80],
+        "snowLine": 6000.0,
+        "snowColor": [235, 240, 245],
+        "rotationPeriod": 86400.0,
+        "axialTilt": 23.4,
+        "baseTemperature": 22.0,
+        "atmosphereTop": 100000.0,
+        "atmosphereDensity": 1.0,
+        "atmosphereScaleHeight": 9000.0,
+        "atmosphereTint": [120, 170, 255],
+        "noiseSeed": 20261125,
+        "noiseLayers": [
+          { "type": "fbm", "frequency": 1.6, "amplitude": 6240.0, "octaves": 5, "warp": 0.18 },
+          { "type": "ridged", "frequency": 6.5, "amplitude": 3360.0, "octaves": 6, "warp": 0.30 },
+          { "type": "fbm", "frequency": 22.0, "amplitude": 1200.0, "octaves": 4 },
+          { "type": "fbm", "frequency": 70.0, "amplitude": 300.0, "octaves": 3 }
+        ],
+        "biomes": [
+          { "id": "ice", "tint": [232, 240, 246], "tempMin": -1000, "tempMax": -12, "moistMin": 0, "moistMax": 1 },
+          { "id": "alpine", "tint": [125, 122, 115], "tempMin": -1000, "tempMax": 1000, "moistMin": 0, "moistMax": 1, "altMin": 6000 },
+          { "id": "tundra", "tint": [145, 160, 138], "tempMin": -12, "tempMax": 2, "moistMin": 0, "moistMax": 1 },
+          { "id": "desert", "tint": [212, 186, 132], "tempMin": 5, "tempMax": 60, "moistMin": 0, "moistMax": 0.3 },
+          { "id": "forest", "tint": [32, 95, 50], "tempMin": 2, "tempMax": 28, "moistMin": 0.55, "moistMax": 1 },
+          { "id": "grassland", "tint": [88, 150, 72], "tempMin": -5, "tempMax": 45, "moistMin": 0.3, "moistMax": 1 }
+        ],
+        "surfaceProfile": {
+          "enabled": true,
+          "styleId": "earthlike",
+          "relief": 12000.0,
+          "oceanSphere": true,
+          "noise": [
+            { "type": "fbm", "frequency": 1.6, "amplitude": 0.52, "octaves": 5, "warp": 0.18 },
+            { "type": "ridged", "frequency": 6.5, "amplitude": 0.28, "octaves": 6, "warp": 0.30 },
+            { "type": "fbm", "frequency": 22.0, "amplitude": 0.10, "octaves": 4 },
+            { "type": "fbm", "frequency": 70.0, "amplitude": 0.025, "octaves": 3 }
+          ],
+          "heightColors": [
+            { "height": -5000, "color": [8, 30, 60] },
+            { "height": -1200, "color": [12, 50, 95] },
+            { "height": 0, "color": [40, 120, 160] },
+            { "height": 15, "color": [210, 198, 155] },
+            { "height": 180, "color": [195, 180, 135] },
+            { "height": 600, "color": [82, 132, 68] },
+            { "height": 1500, "color": [55, 105, 55] },
+            { "height": 2800, "color": [120, 110, 85] },
+            { "height": 4200, "color": [105, 95, 85] },
+            { "height": 5600, "color": [150, 145, 140] },
+            { "height": 6500, "color": [235, 240, 245] }
+          ]
+        },
+        "renderTransitions": {
+          "shellPqsFadeStart": 100000.0,
+          "shellPqsFadeEnd": 95000.0,
+          "shellPqsBuffer": 10000.0,
+          "pqsTileFadeStart": 32000.0,
+          "pqsTileFadeEnd": 28000.0
+        }
+      }
+    },
+    {
+      "name": "Dustmoon",
+      "parent": "Foundry-1",
+      "mapColor": [200, 200, 205],
+      "orbit": {
+        "semiMajorAxis": 8.0e6,
+        "eccentricity": 0.02,
+        "inclinationDeg": 5.0,
+        "ascendingNodeDeg": 30.0,
+        "argPeriapsisDeg": 60.0,
+        "meanAnomalyDeg": 90.0
+      },
+      "planet": {
+        "displayName": "Dustmoon",
+        "radius": 600000.0,
+        "gravity": 1.6,
+        "seaLevel": 0.0,
+        "ocean": false,
+        "oceanFraction": 0.0,
+        "rotationPeriod": 22696.0,
+        "axialTilt": 2.0,
+        "baseTemperature": -20.0,
+        "atmosphereTop": 0.0,
+        "atmosphereDensity": 0.0,
+        "noiseSeed": 411,
+        "surfaceProfile": {
+          "enabled": true,
+          "styleId": "regolith",
+          "relief": 2600.0,
+          "oceanSphere": false,
+          "noise": [
+            { "type": "crater", "frequency": 24.0, "amplitude": 0.85, "octaves": 1 },
+            { "type": "fbm", "frequency": 60.0, "amplitude": 0.15, "octaves": 3 }
+          ],
+          "heightColors": [
+            { "height": -2000, "color": [58, 58, 62] },
+            { "height": -500, "color": [84, 84, 88] },
+            { "height": 0, "color": [104, 104, 108] },
+            { "height": 800, "color": [126, 126, 130] },
+            { "height": 1800, "color": [150, 150, 148] },
+            { "height": 3000, "color": [176, 176, 172] }
+          ]
+        },
+        "biomes": [
+          { "id": "highland", "tint": [170, 170, 168], "tempMin": -1000, "tempMax": 1000, "moistMin": 0, "moistMax": 1, "altMin": 2500 },
+          { "id": "regolith", "tint": [105, 105, 108], "tempMin": -1000, "tempMax": 1000, "moistMin": 0, "moistMax": 1 }
+        ]
+      }
+    },
+    {
+      "name": "Ceria",
+      "parent": "Foundry",
+      "mapColor": [160, 210, 255],
+      "orbit": {
+        "semiMajorAxis": 4.5e8,
+        "eccentricity": 0.03,
+        "inclinationDeg": 1.2,
+        "ascendingNodeDeg": 70.0,
+        "argPeriapsisDeg": 200.0,
+        "meanAnomalyDeg": 120.0
+      },
+      "planet": {
+        "displayName": "Ceria",
+        "radius": 1300000.0,
+        "gravity": 6.0,
+        "seaLevel": 0.0,
+        "ocean": true,
+        "oceanColor": [150, 185, 215],
+        "beachHeight": 80.0,
+        "rotationPeriod": 72000.0,
+        "axialTilt": 12.0,
+        "baseTemperature": -30.0,
+        "atmosphereTop": 60000.0,
+        "noiseSeed": 31007,
+        "noiseLayers": [
+          { "type": "fbm", "frequency": 3.0, "amplitude": 8000.0, "octaves": 5 },
+          { "type": "ridged", "frequency": 8.0, "amplitude": 2500.0, "octaves": 6, "warp": 0.3 },
+          { "type": "fbm", "frequency": 30.0, "amplitude": 600.0, "octaves": 4 }
+        ],
+        "biomes": [
+          { "id": "glacier", "tint": [225, 240, 250], "tempMin": -1000, "tempMax": -25, "moistMin": 0, "moistMax": 1 },
+          { "id": "frozen_sea", "tint": [150, 190, 230], "tempMin": -25, "tempMax": -8, "moistMin": 0, "moistMax": 1 },
+          { "id": "snowfield", "tint": [235, 235, 240], "tempMin": -8, "tempMax": 1000, "moistMin": 0, "moistMax": 1 }
+        ]
+      }
+    },
+    {
+      "name": "Vesper",
+      "parent": "Ceria",
+      "mapColor": [220, 235, 245],
+      "orbit": {
+        "semiMajorAxis": 3.6e6,
+        "eccentricity": 0.015,
+        "inclinationDeg": 2.5,
+        "ascendingNodeDeg": 80.0,
+        "argPeriapsisDeg": 120.0,
+        "meanAnomalyDeg": 300.0
+      },
+      "planet": {
+        "displayName": "Vesper",
+        "radius": 350000.0,
+        "gravity": 1.1,
+        "rotationPeriod": 13477.0,
+        "axialTilt": 1.0,
+        "baseTemperature": -80.0,
+        "atmosphereTop": 0.0,
+        "noiseSeed": 90210,
+        "noiseLayers": [
+          { "type": "crater", "frequency": 30.0, "amplitude": 1200.0, "octaves": 1 },
+          { "type": "fbm", "frequency": 80.0, "amplitude": 120.0, "octaves": 3 }
+        ],
+        "biomes": [
+          { "id": "ice_highland", "tint": [205, 220, 235], "tempMin": -1000, "tempMax": 1000, "moistMin": 0, "moistMax": 1, "altMin": 1500 },
+          { "id": "ice_plain", "tint": [170, 190, 210], "tempMin": -1000, "tempMax": 1000, "moistMin": 0, "moistMax": 1 }
+        ]
+      }
+    },
+    {
+      "name": "Cinder",
+      "parent": "Foundry",
+      "mapColor": [170, 190, 210],
+      "gm": 5.0e7,
+      "soiRadius": 150000.0,
+      "orbit": {
+        "semiMajorAxis": 6.5e8,
+        "eccentricity": 0.68,
+        "inclinationDeg": 24.0,
+        "ascendingNodeDeg": 35.0,
+        "argPeriapsisDeg": 60.0,
+        "meanAnomalyDeg": 15.0
+      }
+    }
+  ]
+}

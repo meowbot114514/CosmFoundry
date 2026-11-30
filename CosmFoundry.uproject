@@ -1,0 +1,21 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.8",
+	"Category": "Game",
+	"Description": "CosmFoundry - Spaceflight + planetary colonization framework (KSP-like seamless planets, SOI patched conics, procedural biomes, colony building).",
+	"Modules": [
+		{
+			"Name": "CosmFoundry",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "CosmCore", "Enabled": true },
+		{ "Name": "CosmPlanetary", "Enabled": true },
+		{ "Name": "CosmOrbital", "Enabled": true },
+		{ "Name": "CosmVessel", "Enabled": true },
+		{ "Name": "CosmColony", "Enabled": true }
+	],
+	"TargetPlatforms": [ "Windows" ]
+}

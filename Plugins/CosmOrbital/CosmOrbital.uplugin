@@ -1,0 +1,20 @@
+{
+	"FileVersion": 3,
+	"FriendlyName": "Cosm Orbital",
+	"Description": "SOI (patched conics) orbital mechanics: Kepler solver, orbital determination, body registry, gravity queries, frame-drag feeding for the origin subsystem.",
+	"Category": "CosmFoundry",
+	"CreatedBy": "CosmFoundry",
+	"CanContainContent": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "CosmOrbital",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "CosmCore", "Enabled": true },
+		{ "Name": "CosmPlanetary", "Enabled": true }
+	]
+}

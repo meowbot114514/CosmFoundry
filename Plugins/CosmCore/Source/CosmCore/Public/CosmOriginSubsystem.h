@@ -1,0 +1,105 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "CosmTimeSubsystem.h"
+#include "CosmTypes.h"
+#include "CosmOriginSubsystem.generated.h"
+
+/**
+ * Floating origin manager: owns the mapping between double universe space
+ * (meters) and float UE world space (centimeters).
+ *
+ * Two cooperating mechanisms:
+ *
+ * 1. FRAME DRAG (continuous, every frame): the focus actor's SOI body moves
+ *    on rails (planets orbit their star). If we did nothing, a pawn standing
+ *    on the surface would see the ground slide underneath it. Instead the
+ *    uni<->world mapping is dragged along with the SOI body each frame, so
+ *    the effective world frame is PLANET-FIXED: co-moving objects keep their
+ *    world coordinates, and orbital motion appears as what it physically is
+ *    - motion RELATIVE to the body.
+ *
+ * 2. WORLD ORIGIN REBASING (occasional): when the focus actor travels more
+ *    than RebaseThresholdMeters from the UE world origin, we call
+ *    SetWorldOrigin() so float coordinates stay small near the camera.
+ *
+ * The combination gives jitter-free precision from surface to orbit to
+ * interplanetary space, with no loading boundaries anywhere.
+ */
+UCLASS()
+class COSMCORE_API UCosmOriginSubsystem : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	//~ Begin USubsystem
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+	//~ End USubsystem
+
+	//~ Begin FTickableGameObject
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+	//~ End FTickableGameObject
+
+	/** Universe point (m) that currently maps to UE world (0,0,0). */
+	FVector GetUniverseOriginM() const { return UniverseOriginM; }
+
+	/** Uni(m, double) -> UE world(cm, safe near origin). */
+	FVector ToWorldCm(const FVector& UniM) const;
+
+	/** UE world(cm) -> Uni(m, double). Valid anywhere. */
+	FVector ToUniverseM(const FVector& WorldCm) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Cosm|Origin")
+	void SetFocusActor(AActor* InFocus) { FocusActor = InFocus; }
+
+	UFUNCTION(BlueprintPure, Category = "Cosm|Origin")
+	AActor* GetFocusActor() const { return FocusActor.Get(); }
+
+	/**
+	 * Feed the on-rails universe position of the focus' SOI body every tick
+	 * (UCosmOrbitSubsystem does this). Invalid (unset) = inertial frame.
+	 */
+	void SetFrameBodyUniM(const FVector& BodyUniM);
+
+	/** Handle-aware variant. When the anchor body changes, the inter-body
+	 *  separation is not fed into the one-frame frame-drag delta; otherwise
+	 *  an SOI transition drags the whole world by the distance between the
+	 *  old and new body and can visibly break planet rendering. */
+	void SetFrameBody(const FCosmBodyHandle& Handle, const FVector& BodyUniM);
+
+	/** Force the mapping so that UniAnchorM sits at world (0,0,0). World setup only. */
+	void InitializeOriginAt(const FVector& UniAnchorM);
+
+	/**
+	 * Pause automatic world-origin rebasing. The system map renders its own
+	 * scaled scene while the real vessel keeps moving; a rebase teleports the
+	 * map's debug primitives between their draw and their render, which shows
+	 * up as ghost orbit lines. The map disables rebasing for its lifetime and
+	 * re-enables it on close.
+	 */
+	void SetRebaseEnabled(bool bEnabled) { bRebaseEnabled = bEnabled; }
+	bool IsRebaseEnabled() const { return bRebaseEnabled; }
+
+	/** Pause the SOI body's frame drag (used by the ground VAB). */
+	void SetFrameDragEnabled(bool bEnabled) { bFrameDragEnabled = bEnabled; }
+	bool IsFrameDragEnabled() const { return bFrameDragEnabled; }
+
+private:
+	void ApplyRebase(const FIntVector& NewOriginWorldCm);
+
+	FVector UniverseOriginM = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> FocusActor;
+
+	bool bFrameBodyValid = false;
+	bool bRebaseEnabled = true;
+	bool bFrameDragEnabled = true;
+	FVector FrameBodyUniM = FVector::ZeroVector;
+	FVector LastFrameBodyUniM = FVector::ZeroVector;
+	FCosmBodyHandle FrameBodyHandle;
+
+	/** Rebase when the focus drifts this far (m) from the current world origin. */
+	static constexpr double RebaseThresholdMeters = 20000.0;
+};

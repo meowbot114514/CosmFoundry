@@ -1,0 +1,20 @@
+{
+	"FileVersion": 3,
+	"FriendlyName": "Cosm Colony",
+	"Description": "Colony base building: building definitions, placement validation (slope/spacing), construction state machine, aggregated resource networks.",
+	"Category": "CosmFoundry",
+	"CreatedBy": "CosmFoundry",
+	"CanContainContent": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "CosmColony",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "CosmCore", "Enabled": true },
+		{ "Name": "CosmOrbital", "Enabled": true }
+	]
+}
