@@ -52,6 +52,12 @@ $EngineRoot = Resolve-EngineRoot -Requested $EngineRoot
 $RunUAT = Join-Path $EngineRoot "Engine\Build\BatchFiles\RunUAT.bat"
 if (-not (Test-Path $RunUAT)) { throw "RunUAT.bat not found: $RunUAT" }
 
+$targetReceipt = Join-Path (Split-Path $ProjectFile) "Binaries\Win64\CosmFoundry.target"
+if ($SkipBuild -and -not (Test-Path $targetReceipt))
+{
+    throw "Game target receipt missing: $targetReceipt. Build the CosmFoundry (not Editor) target first, or omit -SkipBuild."
+}
+
 New-Item -ItemType Directory -Force -Path $ArchiveDir | Out-Null
 $LogDir = Join-Path $RepoRoot "Saved\Logs"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null

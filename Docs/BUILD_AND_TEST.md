@@ -59,6 +59,8 @@
 
 日志：`Saved/Logs/Package-*.log`，最新副本 `Package-latest.log`。
 
+`-SkipBuild` 要求已存在游戏 target 的 receipt（`Binaries/Win64/CosmFoundry.target`）；只构建 Editor 不够，必须先构建 `CosmFoundry` target 或省略 `-SkipBuild`。`-SkipCook` 使用已有 `Saved/Cooked`，脚本会传 `-skipcook`。
+
 ## 4. 运行 Automation 测试
 
 ```powershell
