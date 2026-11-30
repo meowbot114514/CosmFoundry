@@ -1,0 +1,43 @@
+# 07 · Flight & Control — 测试用例
+
+> 当前：0 项专属自动化；自动转移 smoke 覆盖部分入口
+
+## 1. 自动化
+
+| ID | 测试 | 覆盖 | 状态 |
+|---|---|---|---|
+| FLT-A01 | `CosmFoundry.Flight.SasModes` | 12 模式目标方向/收敛 | TODO |
+| FLT-A02 | `CosmFoundry.Flight.InputSuppression` | 面板/地图/EVA 输入不穿透 | TODO |
+| FLT-A03 | `CosmFoundry.Flight.CameraGroundClamp` | 地面相机不穿山 | TODO |
+| FLT-A04 | `CosmFoundry.Flight.MapRestoreState` | 地图开关恢复 pawn/姿态/时间 | TODO |
+| FLT-A05 | `CosmFoundry.Flight.ThrottleCut` | 油门轴/切断/虚拟输入 | TODO |
+| FLT-A06 | `CosmFoundry.Flight.NodeEntry` | K/6/7/节点阶段入口 | TODO |
+
+## 2. 无渲染 smoke
+
+`RunAutoTransferSmoke.ps1` 覆盖：
+
+- 控制器 timer 启动自动转移。
+- 目标选择/Dustmoon 路线。
+- 节点/有限点火入口。
+- `CosmSmoke: AutoTransfer PASS`。
+
+## 3. 手工验收
+
+| ID | 场景 | 步骤 | 期望 |
+|---|---|---|---|
+| FLT-M01 | 发射 | 全油门/姿态/分级 | 响应平滑；HUD 正确 |
+| FLT-M02 | SAS | 循环 12 模式 | 目标方向正确；无明显振荡 |
+| FLT-M03 | 相机 | 地面/低空/轨道切换 | 不穿山；模式切换平滑 |
+| FLT-M04 | 地图 | M 打开/选择目标/关闭 | 飞行状态/时间/姿态恢复 |
+| FLT-M05 | 节点 | K 创建/调整/执行 | 节点/预测/点火一致 |
+| FLT-M06 | UI 抑制 | 指针在面板上拖动 | 相机不转；按钮正常 |
+| FLT-M07 | 地表 | V/L/E | 载具/EVA 切换明确；不丢船 |
+| FLT-M08 | PQS 着陆 | 从 10 km 降落到地面 | 相机/接触稳定；无 tile 接管 |
+
+## 4. 缺口
+
+1. 输入/相机/SAS 没有自动化；主要靠手工。
+2. 没有 Enhanced Input 上下文测试。
+3. 没有控制权仲裁测试（功能未实现）。
+4. EVA tile 桥仍是已知行为，测试应明确“当前预期”。

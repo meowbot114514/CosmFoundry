@@ -1,0 +1,82 @@
+# 02 · Planet & Terrain — 当前进度
+
+> 更新：2026-12-01  
+> 成熟度：Beta  
+> 完成度：70%
+
+## 1. 本次完成
+
+- **PQS-only 默认**：`bUseLocalTileSurface` 默认 false；shell + PQS 负责从轨道到地面；`-CosmTileSurface` 仅回滚。
+- **EVA 退出清理**：退出 EVA 后销毁遗留 local tile 并恢复 PQS/球壳，避免 tile 永久压制 PQS。
+- **LOD 滞回修复**：`PrevSplitNodes` 保存上一帧分裂集合，`SplitHysteresis` 真正生效。
+- **显示叶集合**：`DisplayLeaves` 区分“期望叶”和“实际显示叶”，邻居查询不再 fan 到未显示的同级块。
+- **邻居拓扑重建**：`MaybeRebuildNeighborEdges` 在邻居变粗/跨面变化时按预算异步重建；重建复用视觉组件并同步碰撞。
+- **视觉/物理统一**：`CollisionGridRes=0` 默认使用与视觉相同的 `GridRes`、邻居层级和 fanning；新增 `CosmBuildChunkCollisionMesh`。
+- **5 项新自动化测试**：同 LOD 接缝、粗/细接缝、立方体面高度连续、滞回、碰撞一致。
+- 测试总数从 5 增至 **10**，全部通过。
+
+## 2. 当前架构
+
+```text
+远景：UCosmPlanetShellComponent（全球图/球壳）
+近景：UCosmTerrainLODComponent（PQS 四叉树，直到地面）
+物理：AVessel 高度场弹簧接触 + 每块精确碰撞孪生
+EVA ：仍通过 ACosmLocalMapActor（临时桥）
+```
+
+三层中的 local tile 已退出飞行/着陆主路径，但 EVA 仍使用。
+
+## 3. PQS 问题清单（A–D）
+
+| 问题 | 根因 | 状态 | 证据 |
+|---|---|---|---|
+| A. 相邻块 LOD 不一致 | 期望叶 vs 显示叶不一致；缓存块 fanning 过期 | 部分修复 | `DisplayLeaves` + `MaybeRebuildNeighborEdges`；同面测试通过 |
+| B. 浮点精度不足 | 地心大坐标直接进 float | 已解决 | 块中心相对 float 顶点；double 中心 |
+| C. 高度函数不连续 | 块局部坐标/噪声输入不一致 | 已解决 | 高度只依赖全局单位方向；面边测试通过 |
+| D. LOD 切换不稳定 | 滞回集合每帧重置，分支不可达 | 已修复 | `PrevSplitNodes` + `SplitHysteresis` 测试 |
+
+## 4. 仍存在的风险
+
+1. **跨立方体面只靠 skirt**：构建时跨面邻居返回 unknown，差 1 级时 6 m skirt 在高山边界可能不够。
+2. **EVA tile 桥**：按 E 进入 EVA 仍会 spawn local tile 并压制 PQS；与“去掉 tile 层”的最终目标不一致。
+3. **fallback 碰撞**：低 LOD fallback 块可能没有碰撞体；当前飞船用高度场接触，未来 EVA/物理需补。
+4. **水面/水文**：PQS 海洋球与地形水、local tile 水文尚未统一。
+5. **精确碰撞成本**：高 LOD 可见块多时，碰撞 cook 成本需测量。
+6. **实际飞行未回归**：几何测试通过，但尚未在 C481 上完成 100 km→地面全程目视验收。
+
+## 5. 验证基线
+
+| 项 | 结果 |
+|---|---|
+| 构建 | Succeeded（C: 镜像，`CosmFoundryEditor`） |
+| 自动化 | 10/10 passed |
+| 本模块测试 | 5/5 passed |
+| 实际飞行 | 待做（PLAN-M01/M02/M05） |
+
+## 6. 下一里程碑
+
+**M2：跨面无缝 + PQS 地表可用**
+
+1. 实现跨面边 fanning（PLAN-T13）。
+2. 补 fallback 祖先碰撞（PLAN-T14）。
+3. 统一 PQS 水面（PLAN-T15）。
+4. 实测 100 km→地面→低空巡航，记录裂缝/抖动（PLAN-T16）。
+5. 评估 EVA 迁移 PQS 的最小路径（PLAN-T17）。
+
+验收：
+
+```text
+- 立方体面边界（含差 1 级）无可见裂缝
+- 近地 LOD 切换无闪烁
+- 着陆/低空飞行无整体抖动
+- 视觉与碰撞在同一位置给出同一高度
+```
+
+## 7. 相关文档
+
+- [需求](REQUIREMENTS.md)
+- [技术设计](DESIGN.md)
+- [开发任务](TASKS.md)
+- [测试用例](TESTS.md)
+- [模块索引](../README.md)
+- [架构总览](../../ARCHITECTURE.md)

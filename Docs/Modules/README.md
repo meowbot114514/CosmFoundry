@@ -1,0 +1,161 @@
+# CosmFoundry 项目模块树
+
+> 基线：C481（2026-12-01）  
+> 本文是一级模块的唯一索引。每个模块固定维护五份文档：需求、技术设计、开发任务、测试用例、当前进度。
+
+## 1. 模块树
+
+```text
+CosmFoundry
+├── 01 Core Framework
+│   ├── Universe Time
+│   ├── Origin / Floating Origin
+│   ├── Event Bus
+│   ├── Session / Scene Handoff
+│   └── Save / Load
+├── 02 Planet & Terrain
+│   ├── Cube Sphere
+│   ├── PQS / Quadtree
+│   ├── LOD / Neighbour Stitching
+│   ├── Terrain Sampling / Geography
+│   ├── Shell / Ocean
+│   └── Collision Terrain
+├── 03 Part System
+│   ├── Part Definition
+│   ├── Part Catalog
+│   ├── Part Module / Lifecycle
+│   └── Part Data Schema
+├── 04 Assembly System
+│   ├── Attach Graph
+│   ├── Symmetry
+│   ├── Staging
+│   ├── Validation
+│   └── Craft Save / Load
+├── 05 Physics & Simulation
+│   ├── Celestial Bodies / SOI
+│   ├── Kepler / Patched Conics
+│   ├── Rails / Manual Flight
+│   ├── Aerodynamics / Reentry
+│   └── Maneuver Nodes / Finite Burns
+├── 06 Resource System
+│   ├── Propellant
+│   ├── Electric Charge
+│   ├── Resource Containers
+│   ├── Flow / Consumption
+│   └── Colony Networks
+├── 07 Flight & Control
+│   ├── Input / Camera
+│   ├── Throttle / Staging
+│   ├── SAS / Attitude
+│   ├── NavBall / HUD
+│   ├── Map View
+│   └── Surface Vehicles
+└── 08 Agent & Evaluation
+    ├── Observation
+    ├── Action
+    ├── Task / Mission
+    ├── Scoring
+    ├── Replay
+    └── Headless Evaluation
+```
+
+## 2. 代码落点
+
+当前仓库没有为 8 个概念模块各建一个插件。下表是“目标模块 → 现有代码”的映射，新增代码应优先收敛到目标模块，而不是继续堆进 `ACosmPlayerController`。
+
+| 一级模块 | 当前主要落点 | 目标形态 |
+|---|---|---|
+| 01 Core Framework | `Plugins/CosmCore`、`UCosmSessionSubsystem`、`ACosmFoundryGameMode` | `CosmCore` + `CosmSession` |
+| 02 Planet & Terrain | `Plugins/CosmPlanetary` | `CosmPlanetary` |
+| 03 Part System | `CosmVesselTypes.h`、`UCosmNoiseTerrainSampler` 之外的 `UPartDefinition`、`CosmVesselPartCatalog` | `CosmParts`（可从 CosmVessel 拆出） |
+| 04 Assembly System | `CosmVesselAssembler`、`UCosmVabSubsystem`、`ACosmVabHangar`、`SCosmVabScreen` | `CosmAssembly` + `CosmVab`（游戏层） |
+| 05 Physics & Simulation | `Plugins/CosmOrbital`、`AVessel`、`CosmVesselAero` | `CosmOrbital` + `CosmSimulation` |
+| 06 Resource System | `AVessel::FuelKg` / `StageFuelKg`、`CosmColonyTypes` 的 `BuildCost` / `ProductionPerSec` | `CosmResources` |
+| 07 Flight & Control | `AVessel` 控制/SAS、`ACosmPlayerController`、`SCosmNavBall`、`ACosm3DMapPawn` | `CosmFlight` + 游戏层 UI |
+| 08 Agent & Evaluation | 仅 `ACosmPlayerController` 的 `Mission*` 固定流程 | `CosmAgent` + `CosmEval` |
+
+### 依赖方向
+
+```text
+CosmCore
+├── CosmPlanetary
+│   └── CosmOrbital
+│       ├── CosmVessel
+│       └── CosmColony
+└── CosmResources（目标）
+    ├── CosmParts（目标）
+    └── CosmAssembly（目标）
+
+CosmFoundry (Game)
+  └── 依赖以上所有插件；插件不得反向依赖 Game。
+```
+
+规则：
+
+1. 纯数学/坐标/时间/资源容器放在插件，不放在 Game。
+2. 跨模块通信优先 `UCosmosEventBusSubsystem` 或 `CosmCore` 中的稳定类型。
+3. 新增一级模块前先加目录、接口和这五份文档，再写实现。
+4. 不允许 `CosmPlanetary` 依赖 `CosmVessel`，也不允许任何插件依赖 `CosmFoundry`。
+
+## 3. 状态总览
+
+成熟度：
+
+- `Planned`：只有设计，没有运行时代码。
+- `Skeleton`：类型/接口存在，主路径未打通。
+- `Alpha`：主路径可运行，边界条件/存档/测试不完整。
+- `Beta`：主路径稳定，有自动化回归，仍有已知缺口。
+- `Stable`：接口、存档、测试、性能基线均受控。
+
+| 模块 | 成熟度 | 完成度 | 最近验证 | 主要风险 |
+|---|---|---:|---|---|
+| 01 Core Framework | Beta | 55% | 构建、5+5 自动化测试、origin smoke | 无全局存档；场景切换仍靠内存 handoff |
+| 02 Planet & Terrain | Beta | 70% | 10 项自动化测试；PQS-only 默认路径 | 跨立方体面只靠 skirt；EVA 仍用 tile 桥接 |
+| 03 Part System | Alpha | 45% | 目录/统计/发射路径 | 无 PartModule 生命周期；数据资产未完全落盘 |
+| 04 Assembly System | Beta | 60% | VAB 编辑、craft schema、发射 | 分离拓扑/子装配/物理接头未完成 |
+| 05 Physics & Simulation | Beta | 68% | Kepler/Lambert/SOI/自动转移 smoke | 无 n-body；碰撞/热/结构仍是近似 |
+| 06 Resource System | Skeleton | 25% | 分级燃料、无限燃料 cheat、殖民地流量 | 只有 LFO；无 EC/资源流/存档 |
+| 07 Flight & Control | Beta | 62% | SAS、节点、自动转移、相机 clamp | 控制器过大；Enhanced Input 未迁移 |
+| 08 Agent & Evaluation | Planned | 8% | 无 | 无观测/动作/评分/回放；固定 Mission 流程 |
+
+## 4. 文档契约
+
+每个模块目录必须包含：
+
+```text
+REQUIREMENTS.md   需求：目标、非目标、功能/非功能需求、验收标准
+DESIGN.md         技术设计：现状、数据流、关键类型、边界与失败模式
+TASKS.md          开发任务：里程碑、优先级、状态、依赖、验收
+TESTS.md          测试用例：自动化、手工、缺口
+STATUS.md         当前进度：成熟度、完成项、风险、下一里程碑
+```
+
+维护规则：
+
+1. 代码行为变化时，同一个提交内更新对应 `STATUS.md` 和 `TESTS.md`。
+2. 需求变化先改 `REQUIREMENTS.md`，再改 `DESIGN.md`，最后改代码。
+3. 任务状态只用 `TODO` / `DOING` / `DONE` / `BLOCKED`，不写模糊描述。
+4. 测试用例必须有稳定 ID（如 `PLAN-01`），自动化测试同时写 Unreal 测试名。
+5. 任何模块的“完成”必须同时满足：主路径可运行、失败模式有处理、自动化或手工验收可复现、文档已更新。
+
+## 5. 当前跨模块优先级
+
+| 优先级 | 事项 | 模块 | 原因 |
+|---|---|---|---|
+| P0 | PQS 视觉/物理统一、LOD 滞回、邻居边重建 | 02 | 直接影响无缝降落与地表可信度 |
+| P0 | PQS-only 默认路径稳定，tile 仅保留为 EVA 临时桥 | 02/07 | 三层结构简化为 shell + PQS |
+| P1 | 全局存档与版本迁移 | 01 | 当前只有内存 handoff 和 VAB craft |
+| P1 | PartModule 生命周期 | 03/04 | 零件行为无法数据驱动扩展 |
+| P1 | 统一资源容器与 EC | 06 | 燃料/电力/殖民地经济需要同一套模型 |
+| P2 | 观测/动作/评分/回放接口 | 08 | 为自动评测和 Agent 训练提供稳定边界 |
+
+## 6. 模块文档
+
+- [01 Core Framework](01_CoreFramework/REQUIREMENTS.md)
+- [02 Planet & Terrain](02_PlanetTerrain/REQUIREMENTS.md)
+- [03 Part System](03_PartSystem/REQUIREMENTS.md)
+- [04 Assembly System](04_AssemblySystem/REQUIREMENTS.md)
+- [05 Physics & Simulation](05_PhysicsSimulation/REQUIREMENTS.md)
+- [06 Resource System](06_ResourceSystem/REQUIREMENTS.md)
+- [07 Flight & Control](07_FlightControl/REQUIREMENTS.md)
+- [08 Agent & Evaluation](08_AgentEvaluation/REQUIREMENTS.md)

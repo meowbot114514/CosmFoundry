@@ -19,6 +19,7 @@ struct FCosmChunkBuildResult
 	double CenterHeightM = 0.0;
 	FCosmChunkNeighborLevels Neighbors;
 	bool bSuccess = false;
+	bool bRebuild = false;
 };
 
 struct FCosmPendingChunkBuild
@@ -60,12 +61,14 @@ struct FCosmChunkEntry
 	UPROPERTY(Transient)
 	double CenterHeightM = 0.0;
 
+	FCosmQuadId Quad;
 	FCosmChunkNeighborLevels Neighbors;
 
 	bool bBuilt = false;
 	bool bVisible = false;
 	bool bCollisionBuilt = false;
 	uint64 LastAccessFrame = 0;
+	uint64 LastNeighborCheckFrame = 0;
 };
 
 UCLASS(ClassGroup = (Cosm), meta = (BlueprintSpawnableComponent))
@@ -106,10 +109,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "0", ClampMax = "8"))
 	int32 CollisionChunksPerFrame = 1;
 
-	/** Physics twin resolution. It samples the same height field as the visual
-	 *  mesh but at a fraction of the vertex/collision cost. */
-	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "2", ClampMax = "32"))
-	int32 CollisionGridRes = 6;
+	/**
+	 * Physics twin resolution. 0 = exact visual geometry (recommended and the
+	 * default): same GridRes, same neighbour fanning, same edges. A nonzero
+	 * value is an experimental lower-resolution collision mesh and is NOT
+	 * guaranteed to match the visual surface; use only for profiling.
+	 */
+	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "0", ClampMax = "32"))
+	int32 CollisionGridRes = 0;
 
 	/** Chunks at or above this LOD level generate (async-cooked) collision. */
 	UPROPERTY(EditAnywhere, Category = "LOD")
@@ -177,14 +184,23 @@ private:
 	void ShowLeaf(const FCosmQuadId& Quad);
 	void QueueChunk(const FCosmQuadId& Quad);
 	void ProcessBuildQueue(int32 Budget);
-	void StartChunkBuild(const FCosmQuadId& Quad, const FCosmChunkNeighborLevels& Neighbors);
+	void StartChunkBuild(
+		const FCosmQuadId& Quad,
+		const FCosmChunkNeighborLevels& Neighbors,
+		bool bRebuild = false);
 	void UploadChunk(const FCosmChunkBuildResult& Result);
 	UProceduralMeshComponent* AcquireChunkMesh();
 	void ReleaseChunkMesh(FCosmChunkEntry& Entry);
 	void BuildCollisionChunk(
 		const FCosmQuadId& Quad,
-		FCosmChunkEntry& Entry);
+		FCosmChunkEntry& Entry,
+		bool bForce = false);
 	void ShowEntry(FCosmChunkEntry& Entry);
+	void MaybeRebuildNeighborEdges(FCosmChunkEntry& Entry);
+	static bool NeedsEdgeRebuild(
+		const FCosmChunkNeighborLevels& Baked,
+		const FCosmChunkNeighborLevels& Current,
+		uint8 QuadLevel);
 	void SweepHiddenChunks();
 	void EvictStaleChunks();
 	bool IsChunkBuilt(const FCosmQuadId& Quad) const;
@@ -205,6 +221,15 @@ private:
 	/** Leaves of the current walk; neighbour queries and build priorities read this. */
 	TMap<uint64, FCosmQuadId> FrameLeaves;
 
+	/**
+	 * What is actually on screen this frame: built leaves plus the nearest
+	 * built ancestors used as fallbacks for leaves still streaming. Neighbour
+	 * queries must use this set, not FrameLeaves, otherwise a built chunk fans
+	 * to a neighbour that is not rendered yet and a crack opens at the
+	 * streaming frontier.
+	 */
+	TMap<uint64, FCosmQuadId> DisplayLeaves;
+
 	TArray<FCosmQuadId> BuildQueue;
 	TSet<uint64> QueuedSet;
 	TMap<uint64, TSharedPtr<FCosmPendingChunkBuild>> PendingBuilds;
@@ -212,9 +237,12 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UProceduralMeshComponent>> ChunkMeshPool;
 
-	/** Quads that were split on the previous frame, for merge hysteresis. */
+	/** Quads split by the current frame's walk. */
 	TSet<uint64> SplitNodes;
+	/** Previous frame's split set. This is what drives merge hysteresis. */
+	TSet<uint64> PrevSplitNodes;
 	int32 CollisionBuildsThisFrame = 0;
+	int32 NeighborChecksThisFrame = 0;
 
 	uint64 FrameCounter = 0;
 	bool bInitialized = false;

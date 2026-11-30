@@ -114,7 +114,7 @@
 .\Scripts\CI\BuildAndTest.ps1
 ```
 
-该脚本先构建 `CosmFoundryEditor`，再运行 `CosmFoundry` 测试；任一步失败即返回非 0。默认在构建前/后执行：
+该脚本先校验 `Docs/Modules/` 的 8×5 模块文档，再构建 `CosmFoundryEditor`，最后运行 `CosmFoundry` 测试；任一步失败即返回非 0。默认在构建前/后执行：
 
 ```powershell
 git status --porcelain
@@ -132,6 +132,7 @@ GitHub Actions 模板：`.github/workflows/ue-build.yml`，默认使用 self-hos
 | 纯函数/数学 | `Plugins/*/Source/*/Private/Tests/` | Kepler 状态↔根数往返、双曲轨道 |
 | 框架/追踪 | `Source/CosmFoundry/Private/Tests/` | `CosmArchTrace` 捕获、环形缓冲 |
 | 无渲染 smoke | 控制器/子系统测试（后续） | 自动转移状态机、SOI 重根 |
+| 模块文档 | `Docs/Modules/` | 8 个一级模块各 5 份文档 |
 | 手工验收 | `Tests/ManualChecks.md` | 端到端飞行、视觉/LOD、输入冲突 |
 
 ## 7. 常见问题

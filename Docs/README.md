@@ -5,11 +5,25 @@
 ## 入门
 
 - [项目 README](../README.md)
+- [项目模块树](Modules/README.md)
 - [架构总览](ARCHITECTURE.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)
 - [存档与飞船配方格式](SAVE_AND_CRAFT_FORMATS.md)
+
+## 一级模块
+
+每个模块固定包含需求、技术设计、开发任务、测试用例、当前进度五份文档。
+
+- [01 Core Framework](Modules/01_CoreFramework/REQUIREMENTS.md)
+- [02 Planet & Terrain](Modules/02_PlanetTerrain/REQUIREMENTS.md)
+- [03 Part System](Modules/03_PartSystem/REQUIREMENTS.md)
+- [04 Assembly System](Modules/04_AssemblySystem/REQUIREMENTS.md)
+- [05 Physics & Simulation](Modules/05_PhysicsSimulation/REQUIREMENTS.md)
+- [06 Resource System](Modules/06_ResourceSystem/REQUIREMENTS.md)
+- [07 Flight & Control](Modules/07_FlightControl/REQUIREMENTS.md)
+- [08 Agent & Evaluation](Modules/08_AgentEvaluation/REQUIREMENTS.md)
 
 ## 运行时与调试
 

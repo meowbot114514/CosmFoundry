@@ -54,21 +54,25 @@ CosmCore
 
 ## 4. 行星与地表
 
-四层管线：
+当前飞行主路径是两层：
 
 ```text
 UPlanetDefinition
   → Geography / SurfaceProfile
   → UCosmGlobalSurfaceMap（hex/coarse 数据，可烘焙缓存）
-  → UCosmPlanetShellComponent（远景球壳）
-  → UCosmTerrainLODComponent（PQS）
-  → ACosmLocalMapActor（近地 5 m tile + LOD rings + 水文）
+  → UCosmPlanetShellComponent（远景球壳 / 流式兜底）
+  → UCosmTerrainLODComponent（PQS，从轨道直到地面）
 ```
 
 - `UCosmTerrainSampler` 是未来体素后端的扩展缝。
 - `UCosmPlanetGeography` 是行星尺度大陆/海洋/气候的确定性真值。
-- 全球图先生成，球壳读取全球图，近地 tile 共享同一套 seed/高度函数。
+- 全球图先生成，球壳读取全球图，PQS 共享同一套 seed/高度函数。
+- PQS 默认 `CollisionGridRes=0`：视觉与碰撞使用同一 `GridRes`、同一邻居 fanning；碰撞是独立组件但几何统一。
+- 近地 local tile 暂时退出飞行/着陆主路径；`-CosmTileSurface` 可恢复旧路径。
+- `ACosmLocalMapActor` 仍被 EVA/VAB 使用，是待迁移的临时桥。
 - 烘焙缓存：`Content/CosmPlanetAssets/*.cosmplanet`、`*.cosmhydro`；默认不入库，可用 `-CosmRebakePlanets` 重建。
+
+详见 [02 · Planet & Terrain](Modules/02_PlanetTerrain/DESIGN.md)。
 
 ## 5. 世界与会话
 
@@ -89,10 +93,14 @@ UPlanetDefinition
 ## 7. 已知架构债务
 
 1. `ACosmPlayerController` 过大，后续按 Input/Camera、Map、Transfer、NodeBurn、Surface、VAB 拆分。
-2. 无缝同世界 EVA 与独立地表层并存，需要统一会话模型。
+2. 无缝同世界 EVA 仍使用 local tile，与 PQS-only 飞行路径不一致；需要迁移到 PQS。
 3. 旧调试命令仍包含直接状态写入；自动转移路径已清理，但全项目“无传送”尚未完成。
 4. 尚无完整存档/读档。
 5. 自动化测试覆盖面仍小，优先补纯函数与无渲染 smoke test。
+6. PQS 跨立方体面目前只靠 skirt，尚未实现跨面 fanning。
+7. 全局资源/电力系统仍是骨架，PartModule 生命周期未实现。
+
+模块状态与任务见 [项目模块树](Modules/README.md)。
 
 ## 8. 验证基线
 

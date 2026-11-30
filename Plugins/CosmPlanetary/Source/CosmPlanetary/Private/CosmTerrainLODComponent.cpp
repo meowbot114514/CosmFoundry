@@ -74,6 +74,12 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 	BuildQueue.Reset();
 	QueuedSet.Reset();
 	CollisionBuildsThisFrame = 0;
+	NeighborChecksThisFrame = 0;
+
+	// Hysteresis reads the PREVIOUS frame's split set. The current set is
+	// rebuilt below and must not be consulted while deciding this frame's
+	// splits (that made SplitHysteresis unreachable).
+	PrevSplitNodes = MoveTemp(SplitNodes);
 	SplitNodes.Reset();
 
 	FrameLeaves.Reset();
@@ -103,12 +109,6 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 		return DotA > DotB;
 	});
 
-	// All desired leaves stream in; the ones already built can render now.
-	for (const FCosmQuadId& Quad : Leaves)
-	{
-		QueueChunk(Quad);
-	}
-
 	// While a split is still streaming, its built siblings must NOT render on
 	// top of the parent fallback: overlapping coplanar chunks z-fight into the
 	// dark rectangular seams seen during descent. Pick one nearest built
@@ -136,9 +136,8 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 		}
 	}
 
-	for (const FCosmQuadId& Quad : Leaves)
+	auto IsUnderFallback = [&FallbackKeys](const FCosmQuadId& Quad)
 	{
-		bool bUnderFallback = false;
 		for (int32 Level = Quad.Level - 1; Level >= 0; --Level)
 		{
 			const int32 Shift = Quad.Level - Level;
@@ -149,24 +148,62 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 				Quad.Y >> Shift);
 			if (FallbackKeys.Contains(Ancestor.Key()))
 			{
-				bUnderFallback = true;
-				break;
+				return true;
 			}
 		}
-		if (bUnderFallback)
+		return false;
+	};
+
+	// DisplayLeaves is the set that actually contributes pixels this frame:
+	// built desired leaves plus fallback ancestors. This is the authoritative
+	// neighbour set for fanning queries; using FrameLeaves here would fan to
+	// neighbours that are still streaming and leave a visible crack at the
+	// frontier.
+	DisplayLeaves.Reset();
+	for (const FCosmQuadId& Quad : Leaves)
+	{
+		if (IsUnderFallback(Quad))
 		{
 			continue;
 		}
-
-		ShowLeaf(Quad);
+		if (IsChunkBuilt(Quad))
+		{
+			DisplayLeaves.Add(Quad.Key(), Quad);
+		}
+	}
+	for (const uint64 FallbackKey : FallbackKeys)
+	{
+		if (const FCosmChunkEntry* Entry = Chunks.Find(static_cast<int64>(FallbackKey)))
+		{
+			DisplayLeaves.Add(FallbackKey, Entry->Quad);
+		}
 	}
 
+	// All desired leaves stream in; the ones already built can render now.
+	for (const FCosmQuadId& Quad : Leaves)
+	{
+		QueueChunk(Quad);
+	}
+
+	// Check fallback ancestors first: they sit at the streaming frontier and
+	// are the most likely place for a visual crack to be on screen.
 	for (const uint64 FallbackKey : FallbackKeys)
 	{
 		if (FCosmChunkEntry* Entry = Chunks.Find(static_cast<int64>(FallbackKey)))
 		{
 			ShowEntry(*Entry);
+			MaybeRebuildNeighborEdges(*Entry);
 		}
+	}
+
+	for (const FCosmQuadId& Quad : Leaves)
+	{
+		if (IsUnderFallback(Quad))
+		{
+			continue;
+		}
+
+		ShowLeaf(Quad);
 	}
 }
 
@@ -383,11 +420,13 @@ void UCosmTerrainLODComponent::ShowLeaf(const FCosmQuadId& Quad)
 	{
 		if (Entry->bBuilt)
 		{
-			// Edge fanning is baked at build time. A later neighbour split is
-			// covered by the existing downward skirt until this chunk is
-			// evicted/rebuilt; no per-frame neighbour rebuild (that caused
-			// streaming starvation during descent).
+			// Edge fanning is baked at build time. If the displayed neighbour
+			// topology changed since then, the old edge is no longer watertight
+			// (a coarse neighbour merged away, or a cross-face seam appeared).
+			// Rebuild conservatively, with a per-frame budget, instead of
+			// relying on the skirt to hide a topology mismatch.
 			ShowEntry(*Entry);
+			MaybeRebuildNeighborEdges(*Entry);
 			if (!Entry->bCollisionBuilt
 				&& Quad.Level >= CollisionLODLevel
 				&& CollisionBuildsThisFrame < CollisionChunksPerFrame)
@@ -405,9 +444,10 @@ bool UCosmTerrainLODComponent::ShouldSplitQuad(
 	double ChunkArcM,
 	const FVector& FocusUniM) const
 {
-	const double Threshold = ChunkArcM * SplitDistanceFactor
-		* (SplitNodes.Contains(Quad.Key()) ? SplitHysteresis : 1.0);
-	return FVector::Dist(FocusUniM, ChunkCenterUniM) < Threshold;
+	return CosmShouldSplitQuad(
+		ChunkArcM, SplitDistanceFactor, SplitHysteresis,
+		PrevSplitNodes.Contains(Quad.Key()),
+		FVector::Dist(FocusUniM, ChunkCenterUniM));
 }
 
 bool UCosmTerrainLODComponent::IsBeyondHorizon(const FVector& ChunkDirUni, double ChunkHalfArcM, const FVector& CamDirUni, double CamAltM, double PlanetRadiusM) const
@@ -459,11 +499,17 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 
 		TSharedPtr<FCosmChunkBuildResult> Result = It.Value()->Future.Get();
 		It.RemoveCurrent();
-		if (Result.IsValid() && Result->bSuccess
-			&& !Chunks.Contains(static_cast<int64>(Result->Quad.Key())))
+		if (Result.IsValid() && Result->bSuccess)
 		{
-			UploadChunk(*Result);
-			++Uploaded;
+			const bool bAlreadyBuilt =
+				Chunks.Contains(static_cast<int64>(Result->Quad.Key()));
+			// A normal build must not overwrite an existing chunk; a rebuild
+			// exists precisely to replace one.
+			if (Result->bRebuild || !bAlreadyBuilt)
+			{
+				UploadChunk(*Result);
+				++Uploaded;
+			}
 		}
 	}
 
@@ -481,7 +527,9 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 		if (!Chunks.Contains(static_cast<int64>(Quad.Key()))
 			&& !PendingBuilds.Contains(Quad.Key()))
 		{
-			StartChunkBuild(Quad, QueryNeighborLevels(Quad, FrameLeaves));
+			const TMap<uint64, FCosmQuadId>& NeighborSet =
+				DisplayLeaves.IsEmpty() ? FrameLeaves : DisplayLeaves;
+			StartChunkBuild(Quad, QueryNeighborLevels(Quad, NeighborSet));
 			++Started;
 		}
 	}
@@ -489,7 +537,8 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 
 void UCosmTerrainLODComponent::StartChunkBuild(
 	const FCosmQuadId& Quad,
-	const FCosmChunkNeighborLevels& Neighbors)
+	const FCosmChunkNeighborLevels& Neighbors,
+	bool bRebuild)
 {
 	ACosmPlanetActor* Planet = PlanetActor.Get();
 	if (!Planet || !Planet->GetSampler() || !Planet->GetPlanetDefinition())
@@ -498,7 +547,11 @@ void UCosmTerrainLODComponent::StartChunkBuild(
 	}
 
 	const int64 Key = static_cast<int64>(Quad.Key());
-	if (Chunks.Contains(Key) || PendingBuilds.Contains(Quad.Key()))
+	if (PendingBuilds.Contains(Quad.Key()))
+	{
+		return;
+	}
+	if (!bRebuild && Chunks.Contains(Key))
 	{
 		return;
 	}
@@ -510,6 +563,7 @@ void UCosmTerrainLODComponent::StartChunkBuild(
 	TSharedPtr<FCosmChunkBuildResult> Result = MakeShared<FCosmChunkBuildResult>();
 	Result->Quad = Quad;
 	Result->Neighbors = Neighbors;
+	Result->bRebuild = bRebuild;
 
 	TSharedPtr<TPromise<TSharedPtr<FCosmChunkBuildResult>>> Promise =
 		MakeShared<TPromise<TSharedPtr<FCosmChunkBuildResult>>>();
@@ -591,11 +645,19 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	const FVector CenterWorldCm = Origin
 		? Origin->ToWorldCm(Result.CenterUniM) : FVector::ZeroVector;
 
-	UProceduralMeshComponent* MeshComp = AcquireChunkMesh();
+	const int64 Key = static_cast<int64>(Result.Quad.Key());
+	FCosmChunkEntry* Existing = Chunks.Find(Key);
+	UProceduralMeshComponent* MeshComp = Existing ? Existing->Mesh.Get() : nullptr;
+	const bool bReplacing = MeshComp != nullptr;
+	if (!MeshComp)
+	{
+		MeshComp = AcquireChunkMesh();
+	}
 	if (!MeshComp)
 	{
 		return;
 	}
+
 	MeshComp->SetWorldLocation(CenterWorldCm);
 	MeshComp->CreateMeshSection_LinearColor(
 		0, Result.MeshData.Vertices, Result.MeshData.Triangles,
@@ -609,15 +671,27 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 		MeshComp->SetMaterial(0, SurfaceMaterial);
 	}
 
-	FCosmChunkEntry& Entry = Chunks.FindOrAdd(
-		static_cast<int64>(Result.Quad.Key()));
+	FCosmChunkEntry& Entry = Chunks.FindOrAdd(Key);
+	Entry.Quad = Result.Quad;
 	Entry.Mesh = MeshComp;
 	Entry.CenterUniM = Result.CenterUniM;
 	Entry.CenterHeightM = Result.CenterHeightM;
 	Entry.Neighbors = Result.Neighbors;
 	Entry.bBuilt = true;
-	Entry.bVisible = false;
+	if (!bReplacing)
+	{
+		Entry.bVisible = false;
+	}
 	Entry.LastAccessFrame = FrameCounter;
+	Entry.LastNeighborCheckFrame = FrameCounter;
+
+	// The collision twin is a separate component (so visual streaming can
+	// never be blocked by physics cooking), but it must describe the exact
+	// same surface. If the visual edge topology changed, rebuild it now.
+	if (bReplacing && Entry.bCollisionBuilt)
+	{
+		BuildCollisionChunk(Result.Quad, Entry, /*bForce=*/true);
+	}
 }
 
 void UCosmTerrainLODComponent::ReleaseChunkMesh(FCosmChunkEntry& Entry)
@@ -645,11 +719,12 @@ void UCosmTerrainLODComponent::ReleaseChunkMesh(FCosmChunkEntry& Entry)
 
 void UCosmTerrainLODComponent::BuildCollisionChunk(
 	const FCosmQuadId& Quad,
-	FCosmChunkEntry& Entry)
+	FCosmChunkEntry& Entry,
+	bool bForce)
 {
 	ACosmPlanetActor* Planet = PlanetActor.Get();
 	UWorld* World = GetWorld();
-	if (!Planet || !World || Entry.bCollisionBuilt
+	if (!Planet || !World || (Entry.bCollisionBuilt && !bForce)
 		|| !Planet->GetSampler() || !Planet->GetPlanetDefinition())
 	{
 		return;
@@ -658,12 +733,15 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 	FCosmChunkMeshData MeshData;
 	FVector CenterUniM = FVector::ZeroVector;
 	double CenterHeightM = 0.0;
-	const FCosmChunkNeighborLevels Neighbors = QueryNeighborLevels(Quad, FrameLeaves);
-	const int32 PhysRes = FMath::Clamp(CollisionGridRes, 2, GridRes);
-	if (!CosmBuildChunkMesh(
+	// CollisionGridRes=0 is the exact visual mesh. A nonzero value is an
+	// explicitly experimental lower-resolution twin; it still shares the
+	// height field and edge fanning, but its interior is a coarser chord.
+	const int32 PhysRes = CollisionGridRes <= 0
+		? GridRes : FMath::Clamp(CollisionGridRes, 2, GridRes);
+	if (!CosmBuildChunkCollisionMesh(
 		*Planet->GetSampler(), *Planet->GetPlanetDefinition(),
 		Planet->GetUniversePosMeters(), Quad, PhysRes, MeshData,
-		CenterUniM, CenterHeightM, true, Neighbors, false, false))
+		CenterUniM, CenterHeightM, Entry.Neighbors))
 	{
 		return;
 	}
@@ -671,29 +749,39 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
 	const FVector CenterWorldCm = Origin ? Origin->ToWorldCm(CenterUniM) : FVector::ZeroVector;
 
-	UProceduralMeshComponent* Collision = NewObject<UProceduralMeshComponent>(GetOwner());
+	UProceduralMeshComponent* Collision = Entry.CollisionMesh.Get();
 	if (!Collision)
 	{
-		return;
-	}
-	Collision->SetMobility(EComponentMobility::Movable);
-	Collision->bUseAsyncCooking = true;
-	Collision->SetCollisionProfileName(TEXT("BlockAll"));
-	Collision->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-	Collision->SetGenerateOverlapEvents(false);
-	Collision->SetCastShadow(false);
-	Collision->SetVisibility(false, true);
+		Collision = NewObject<UProceduralMeshComponent>(GetOwner());
+		if (!Collision)
+		{
+			return;
+		}
+		Collision->SetMobility(EComponentMobility::Movable);
+		Collision->bUseAsyncCooking = true;
+		Collision->SetCollisionProfileName(TEXT("BlockAll"));
+		Collision->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		Collision->SetGenerateOverlapEvents(false);
+		Collision->SetCastShadow(false);
+		Collision->SetVisibility(false, true);
 
-	GetOwner()->AddInstanceComponent(Collision);
-	Collision->AttachToComponent(
-		Planet->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
-	Collision->RegisterComponent();
+		GetOwner()->AddInstanceComponent(Collision);
+		Collision->AttachToComponent(
+			Planet->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
+		Collision->RegisterComponent();
+		Entry.CollisionMesh = Collision;
+	}
+
 	Collision->SetWorldLocation(CenterWorldCm);
+	// Replacing section 0 also replaces the cooked collision body. This keeps
+	// physics and visuals on the same edge topology after a neighbour rebuild.
 	Collision->CreateMeshSection_LinearColor(
 		0, MeshData.Vertices, MeshData.Triangles, MeshData.Normals, MeshData.UVs,
 		MeshData.Colors, TArray<FProcMeshTangent>(), true);
+	Collision->SetCollisionEnabled(Entry.bVisible
+		? ECollisionEnabled::QueryAndPhysics
+		: ECollisionEnabled::NoCollision);
 
-	Entry.CollisionMesh = Collision;
 	Entry.bCollisionBuilt = true;
 }
 
@@ -712,6 +800,80 @@ void UCosmTerrainLODComponent::ShowEntry(FCosmChunkEntry& Entry)
 		Entry.CollisionMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	}
 	Entry.LastAccessFrame = FrameCounter;
+}
+
+bool UCosmTerrainLODComponent::NeedsEdgeRebuild(
+	const FCosmChunkNeighborLevels& Baked,
+	const FCosmChunkNeighborLevels& Current,
+	uint8 QuadLevel)
+{
+	// The baked edge is correct for one of three states:
+	//  - fanned down to a coarser neighbour (Baked < QuadLevel),
+	//  - full resolution plus a skirt for an unknown/cross-face neighbour,
+	//  - full resolution with no fan for a same/finer neighbour.
+	// Any change that moves the required edge away from the baked one can
+	// open a T-junction, so rebuild conservatively.
+	auto HalfNeedsRebuild = [QuadLevel](uint8 BakedLevel, uint8 CurrentLevel)
+	{
+		if (CurrentLevel == CosmNoNeighborLevel)
+		{
+			// Cross-face/unknown: the current mesh needs a skirt. A baked
+			// same/finer edge has none.
+			return BakedLevel != CosmNoNeighborLevel;
+		}
+		if (CurrentLevel < QuadLevel)
+		{
+			// Neighbour is coarser: our edge must fan to exactly its level.
+			return BakedLevel != CurrentLevel;
+		}
+		// Neighbour is same or finer: our edge must be full resolution.
+		// A baked coarse fan is an over-collapsed edge and no longer matches.
+		return BakedLevel != CosmNoNeighborLevel && BakedLevel < QuadLevel;
+	};
+
+	return HalfNeedsRebuild(Baked.SouthA, Current.SouthA)
+		|| HalfNeedsRebuild(Baked.SouthB, Current.SouthB)
+		|| HalfNeedsRebuild(Baked.NorthA, Current.NorthA)
+		|| HalfNeedsRebuild(Baked.NorthB, Current.NorthB)
+		|| HalfNeedsRebuild(Baked.WestA, Current.WestA)
+		|| HalfNeedsRebuild(Baked.WestB, Current.WestB)
+		|| HalfNeedsRebuild(Baked.EastA, Current.EastA)
+		|| HalfNeedsRebuild(Baked.EastB, Current.EastB);
+}
+
+void UCosmTerrainLODComponent::MaybeRebuildNeighborEdges(FCosmChunkEntry& Entry)
+{
+	if (!Entry.bVisible || !Entry.Mesh || PendingBuilds.Contains(Entry.Quad.Key()))
+	{
+		return;
+	}
+	// Rebuilds share the async pool with new chunks. Cap the in-flight count
+	// here; otherwise a frontier with many stale edges can start one worker per
+	// checked chunk in a single frame.
+	if (PendingBuilds.Num() >= FMath::Max(MaxAsyncChunkBuilds, 1))
+	{
+		return;
+	}
+	// Checking every visible chunk every frame is wasteful. The displayed
+	// topology only changes on split/merge events; a short stagger catches it
+	// without turning neighbour queries into a per-frame cost.
+	if (FrameCounter - Entry.LastNeighborCheckFrame < 5)
+	{
+		return;
+	}
+	Entry.LastNeighborCheckFrame = FrameCounter;
+	if (NeighborChecksThisFrame >= 64)
+	{
+		return;
+	}
+	++NeighborChecksThisFrame;
+
+	const FCosmChunkNeighborLevels Current =
+		QueryNeighborLevels(Entry.Quad, DisplayLeaves);
+	if (NeedsEdgeRebuild(Entry.Neighbors, Current, Entry.Quad.Level))
+	{
+		StartChunkBuild(Entry.Quad, Current, /*bRebuild=*/true);
+	}
 }
 
 void UCosmTerrainLODComponent::SweepHiddenChunks()

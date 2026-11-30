@@ -1,0 +1,80 @@
+# 02 · Planet & Terrain — 测试用例
+
+> 自动化命名：`CosmFoundry.Planetary.<Behavior>`  
+> 当前：5 项自动化（本模块），全部 PASS
+
+## 1. 自动化
+
+| ID | 测试 | 覆盖 | 状态 |
+|---|---|---|---|
+| PLAN-A01 | `CosmFoundry.Planetary.ChunkSeamSameLod` | 同 LOD、同面相邻块的共享边顶点世界坐标 | PASS |
+| PLAN-A02 | `CosmFoundry.Planetary.ChunkSeamCoarseFine` | 细块边 fan 到粗块弦 | PASS |
+| PLAN-A03 | `CosmFoundry.Planetary.CubeFaceHeightContinuity` | +X/+Y 面共享立方体边的方向与高度 | PASS |
+| PLAN-A04 | `CosmFoundry.Planetary.SplitHysteresis` | 未分裂/已分裂的 split/merge 阈值 | PASS |
+| PLAN-A05 | `CosmFoundry.Planetary.CollisionMatchesVisual` | 视觉与碰撞顶点/三角形完全一致 | PASS |
+| PLAN-A06 | `CosmFoundry.Planetary.CubeFaceSeamFanning` | 跨面差 1 级边 fan | TODO |
+| PLAN-A07 | `CosmFoundry.Planetary.NeighborRebuild` | `DisplayLeaves` 变化触发重建/不重建 | TODO |
+| PLAN-A08 | `CosmFoundry.Planetary.VertexPrecision` | 高 LOD 块局部坐标范围与 float 误差 | TODO |
+
+### PLAN-A01 细节
+
+- 构造 `UPlanetDefinition`（R=2,000 km、无海洋）+ FBM 噪声 sampler。
+- 构建 `Face0 / Level6 / X20,Y20` 与 `X21,Y20`，`GridRes=8`，关闭 skirt/backface。
+- 对共享边 9 个顶点比较 `Center + Vertex/100`。
+- 断言最大误差 < 0.05 m（实际应远小于，阈值覆盖 float 相对误差）。
+
+### PLAN-A02 细节
+
+- 粗块 `Level6 / (20,20)`，细块 `Level7 / (42,40)`（粗块东边的南半）。
+- 细块 `WestA=WestB=6`，开启 fanning，关闭 skirt。
+- 对细块西边每个顶点，求到粗块东边折线的最短距离。
+- 断言 < 0.05 m。
+
+### PLAN-A05 细节
+
+- 同一 Quad、同 `GridRes=8`、同 `Neighbors`。
+- 视觉用 `bMaterialTwoSided=true`、`bAddSkirts=false`。
+- 碰撞用 `CosmBuildChunkCollisionMesh`。
+- 断言顶点数、三角形数、每个顶点、每个索引完全一致。
+
+## 2. 手工验收
+
+| ID | 场景 | 步骤 | 期望 |
+|---|---|---|---|
+| PLAN-M01 | 纯 PQS 降落 | `-game -windowed -CosmPqsOnly`，从 100 km 降到地面 | 无 tile 接管；无块状裂缝；无整体抖动 |
+| PLAN-M02 | 低空巡航 | 离地 1–10 km 水平飞行 | LOD 切换不闪烁；边界无暗缝 |
+| PLAN-M03 | 地表着陆 | 着陆到山坡/海岸 | 船体不穿地；接触弹簧稳定；相机不穿山 |
+| PLAN-M04 | 旧 tile 对比 | `-CosmTileSurface` | 旧路径仍可运行，用于对比 |
+| PLAN-M05 | 立方体面边界 | 飞到面边界（如赤道/经线切换） | 无可见裂缝/高度跳变 |
+| PLAN-M06 | 海洋 | 海岸/海面低空 | 海面平整；水下地形不穿出 |
+| PLAN-M07 | 长时间悬停 | 在阈值高度悬停 60 s | 不出现 split/merge 闪烁 |
+
+## 3. 日志断言
+
+```text
+CosmVis <planet> dist=... alt=... pqs=1 chunks=... vis=...
+CosmPqs: alt=... agl=... ground=... landed=... frozen=... chunks=...
+CosmTouchdown: PQS landing ...
+```
+
+检查：
+
+- `chunks` 不应在阈值附近持续大幅震荡。
+- `frozen=1` 只应出现在着陆静止状态。
+- 不应出现 `CosmSeamless: handoff PQS -> local tile`（默认 PQS-only 下）。
+
+## 4. 性能检查
+
+| 指标 | 采集方式 | 目标 |
+|---|---|---|
+| 单块生成时间 | `CosmBuildChunkMesh` 外部计时/Unreal Insights | GridRes=16 约 0.3 ms |
+| 每帧构建数 | `ChunksBuiltPerFrame` / 日志 | 不造成明显卡顿 |
+| 可见块数 | `CosmVis` | 近地数百级，随 LOD 收敛 |
+| 碰撞 cook 时间 | `bUseAsyncCooking` / Insights | 不阻塞游戏线程 |
+
+## 5. 缺口
+
+1. 没有实际的“飞行接缝”自动化；当前是纯几何测试。
+2. 没有跨面 fanning 测试（功能未实现）。
+3. 没有 `DisplayLeaves` 重建路径的单元测试（依赖 world/组件）。
+4. 没有性能基线测试；0.3 ms/块是开发机经验值。

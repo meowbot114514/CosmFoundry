@@ -598,3 +598,23 @@ bool CosmBuildChunkMesh(
 
 	return true;
 }
+
+bool CosmBuildChunkCollisionMesh(
+	const UCosmTerrainSampler& Sampler,
+	const UPlanetDefinition& Planet,
+	const FVector& PlanetUniM,
+	const FCosmQuadId& Quad,
+	int32 GridRes,
+	FCosmChunkMeshData& OutMesh,
+	FVector& OutCenterUniM,
+	double& OutCenterHeightM,
+	const FCosmChunkNeighborLevels& NeighborLevels)
+{
+	// bMaterialTwoSided=true suppresses the duplicate back-face triangles.
+	// bAddSkirts=false keeps the vertical crack hiders out of collision.
+	return CosmBuildChunkMesh(
+		Sampler, Planet, PlanetUniM, Quad, GridRes, OutMesh,
+		OutCenterUniM, OutCenterHeightM,
+		/*bMaterialTwoSided=*/true, NeighborLevels,
+		/*bFanEdges=*/true, /*bAddSkirts=*/false);
+}

@@ -27,6 +27,10 @@ jobs:
           if (-not (Test-Path $editor)) { throw "UnrealEditor-Cmd.exe not found: $editor" }
           Write-Host "UE root: $env:UE_5_8_ROOT"
 
+      - name: Module docs
+        shell: pwsh
+        run: .\Scripts\CI\Test-ModuleDocs.ps1
+
       - name: Build
         shell: pwsh
         run: .\Scripts\Build\Build.ps1 -Configuration Development -Target CosmFoundryEditor

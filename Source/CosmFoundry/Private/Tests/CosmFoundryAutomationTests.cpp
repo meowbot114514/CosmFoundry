@@ -4,7 +4,11 @@
 
 #include "CosmArchTrace.h"
 #include "CosmKepler.h"
+#include "CosmNoise.h"
 #include "CosmLambert.h"
+#include "CosmPlanetTypes.h"
+#include "CosmTerrainQuad.h"
+#include "CosmTerrainSampler.h"
 
 namespace
 {
@@ -296,6 +300,309 @@ bool FCosmArchTraceCaptureTest::RunTest(const FString& Parameters)
 
 	CosmArchTrace::Clear();
 	CosmArchTrace::SetEnabled(bWasEnabled);
+	return true;
+}
+
+namespace
+{
+	struct FCosmTestTerrain
+	{
+		UPlanetDefinition* Planet = nullptr;
+		UCosmNoiseStackDef* Shape = nullptr;
+		UCosmNoiseTerrainSampler* Sampler = nullptr;
+	};
+
+	FCosmTestTerrain MakeTestTerrain()
+	{
+		FCosmTestTerrain Terrain;
+		Terrain.Planet = NewObject<UPlanetDefinition>(GetTransientPackage());
+		Terrain.Planet->RadiusMeters = 2000000.0;
+		Terrain.Planet->SeaLevelMeters = 0.0;
+		Terrain.Planet->bHasOcean = false;
+
+		Terrain.Shape = NewObject<UCosmNoiseStackDef>(GetTransientPackage());
+		FCosmNoiseLayer& Layer = Terrain.Shape->Layers.AddDefaulted_GetRef();
+		Layer.Type = ECosmNoiseType::FBM;
+		Layer.Frequency = 3.0;
+		Layer.Amplitude = 450.0;
+		Layer.Octaves = 3;
+		Layer.Lacunarity = 2.0;
+		Layer.Gain = 0.5;
+
+		Terrain.Sampler = NewObject<UCosmNoiseTerrainSampler>(GetTransientPackage());
+		Terrain.Sampler->ShapeStack = Terrain.Shape;
+		Terrain.Sampler->DatumRadiusMeters = Terrain.Planet->RadiusMeters;
+		Terrain.Sampler->SeaLevelMeters = Terrain.Planet->SeaLevelMeters;
+		return Terrain;
+	}
+
+	bool BuildTestChunk(
+		const FCosmTestTerrain& Terrain,
+		const FCosmQuadId& Quad,
+		int32 GridRes,
+		const FCosmChunkNeighborLevels& Neighbors,
+		bool bFanEdges,
+		bool bAddSkirts,
+		FCosmChunkMeshData& OutMesh,
+		FVector& OutCenter)
+	{
+		double CenterHeightM = 0.0;
+		return CosmBuildChunkMesh(
+			*Terrain.Sampler, *Terrain.Planet, FVector::ZeroVector,
+			Quad, GridRes, OutMesh, OutCenter, CenterHeightM, true,
+			Neighbors, bFanEdges, bAddSkirts);
+	}
+
+	FVector ChunkVertexWorldM(const FCosmChunkMeshData& Mesh, const FVector& CenterM, int32 Index)
+	{
+		return CenterM + Mesh.Vertices[Index] / 100.0;
+	}
+
+	double DistPointSegment(
+		const FVector& P, const FVector& A, const FVector& B)
+	{
+		const FVector AB = B - A;
+		const double Denom = AB.SizeSquared();
+		if (Denom < 1.0e-12)
+		{
+			return FVector::Dist(P, A);
+		}
+		const double T = FMath::Clamp(
+			FVector::DotProduct(P - A, AB) / Denom, 0.0, 1.0);
+		return FVector::Dist(P, A + AB * T);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmChunkSeamSameLodTest,
+	"CosmFoundry.Planetary.ChunkSeamSameLod",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmChunkSeamSameLodTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FCosmTestTerrain Terrain = MakeTestTerrain();
+	constexpr int32 N = 8;
+
+	const FCosmQuadId A(0, 6, 20, 20);
+	const FCosmQuadId B(0, 6, 21, 20);
+	FCosmChunkMeshData MeshA;
+	FCosmChunkMeshData MeshB;
+	FVector CenterA;
+	FVector CenterB;
+	FCosmChunkNeighborLevels NoNeighbors;
+
+	if (!TestTrue(TEXT("Build west chunk"),
+		BuildTestChunk(Terrain, A, N, NoNeighbors, false, false, MeshA, CenterA)))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("Build east chunk"),
+		BuildTestChunk(Terrain, B, N, NoNeighbors, false, false, MeshB, CenterB)))
+	{
+		return false;
+	}
+
+	const int32 VC = N + 1;
+	double MaxErrorM = 0.0;
+	for (int32 IY = 0; IY <= N; ++IY)
+	{
+		const int32 East = IY * VC + N;
+		const int32 West = IY * VC;
+		MaxErrorM = FMath::Max(MaxErrorM, FVector::Dist(
+			ChunkVertexWorldM(MeshA, CenterA, East),
+			ChunkVertexWorldM(MeshB, CenterB, West)));
+	}
+
+	TestTrue(
+		TEXT("Same-LOD shared edge vertices coincide in world space"),
+		MaxErrorM < 0.05);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmChunkSeamCoarseFineTest,
+	"CosmFoundry.Planetary.ChunkSeamCoarseFine",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmChunkSeamCoarseFineTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FCosmTestTerrain Terrain = MakeTestTerrain();
+	constexpr int32 N = 8;
+
+	// Coarse level 6 tile, with the fine level 7 tile on its east edge.
+	const FCosmQuadId Coarse(0, 6, 20, 20);
+	const FCosmQuadId Fine(0, 7, 42, 40);
+	FCosmChunkMeshData CoarseMesh;
+	FCosmChunkMeshData FineMesh;
+	FVector CoarseCenter;
+	FVector FineCenter;
+	FCosmChunkNeighborLevels CoarseNeighbors;
+	FCosmChunkNeighborLevels FineNeighbors;
+	FineNeighbors.WestA = 6;
+	FineNeighbors.WestB = 6;
+	FineNeighbors.West = 6;
+
+	if (!TestTrue(TEXT("Build coarse chunk"),
+		BuildTestChunk(Terrain, Coarse, N, CoarseNeighbors, false, false,
+			CoarseMesh, CoarseCenter)))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("Build fine chunk with coarse west neighbour"),
+		BuildTestChunk(Terrain, Fine, N, FineNeighbors, true, false,
+			FineMesh, FineCenter)))
+	{
+		return false;
+	}
+
+	// Fine west edge spans the south half of the coarse east edge. Every fine
+	// vertex must lie on the coarse polyline after fanning.
+	const int32 VC = N + 1;
+	double MaxErrorM = 0.0;
+	for (int32 IY = 0; IY <= N; ++IY)
+	{
+		const FVector FineP = ChunkVertexWorldM(FineMesh, FineCenter, IY * VC);
+		double Best = TNumericLimits<double>::Max();
+		for (int32 K = 0; K + 1 <= N / 2; ++K)
+		{
+			const FVector A = ChunkVertexWorldM(
+				CoarseMesh, CoarseCenter, K * VC + N);
+			const FVector B = ChunkVertexWorldM(
+				CoarseMesh, CoarseCenter, (K + 1) * VC + N);
+			Best = FMath::Min(Best, DistPointSegment(FineP, A, B));
+		}
+		MaxErrorM = FMath::Max(MaxErrorM, Best);
+	}
+
+	TestTrue(
+		TEXT("Fine edge fans exactly onto the coarse chord"),
+		MaxErrorM < 0.05);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmCubeFaceHeightContinuityTest,
+	"CosmFoundry.Planetary.CubeFaceHeightContinuity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmCubeFaceHeightContinuityTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FCosmTestTerrain Terrain = MakeTestTerrain();
+
+	for (const double T : { 0.1, 0.5, 0.9 })
+	{
+		// +X face east edge and +Y face north edge are the same cube edge.
+		const FVector DirA = CosmQuadDir(0, 1.0, T);
+		const FVector DirB = CosmQuadDir(2, T, 1.0);
+		TestTrue(
+			TEXT("Cube-face shared edge directions agree"),
+			FVector::Dist(DirA, DirB) < 1.0e-12);
+
+		const double HA = Terrain.Sampler->GetHeightMeters(DirA);
+		const double HB = Terrain.Sampler->GetHeightMeters(DirB);
+		TestTrue(
+			TEXT("Cube-face shared edge heights agree"),
+			FMath::Abs(HA - HB) < 1.0e-6);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSplitHysteresisTest,
+	"CosmFoundry.Planetary.SplitHysteresis",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSplitHysteresisTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	constexpr double ArcM = 1000.0;
+	constexpr double Factor = 4.5;
+	constexpr double Hysteresis = 1.35;
+
+	TestTrue(TEXT("Unsplitted quad splits below the split threshold"),
+		CosmShouldSplitQuad(ArcM, Factor, Hysteresis, false, 4400.0));
+	TestFalse(TEXT("Unsplitted quad stays whole above the split threshold"),
+		CosmShouldSplitQuad(ArcM, Factor, Hysteresis, false, 4600.0));
+	TestTrue(TEXT("Previously split quad holds inside the merge band"),
+		CosmShouldSplitQuad(ArcM, Factor, Hysteresis, true, 6000.0));
+	TestFalse(TEXT("Previously split quad merges past the hysteresis threshold"),
+		CosmShouldSplitQuad(ArcM, Factor, Hysteresis, true, 6100.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmCollisionMatchesVisualTest,
+	"CosmFoundry.Planetary.CollisionMatchesVisual",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmCollisionMatchesVisualTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FCosmTestTerrain Terrain = MakeTestTerrain();
+	constexpr int32 N = 8;
+
+	const FCosmQuadId Quad(0, 7, 42, 40);
+	FCosmChunkNeighborLevels Neighbors;
+	Neighbors.WestA = 6;
+	Neighbors.WestB = 6;
+	Neighbors.West = 6;
+
+	FCosmChunkMeshData Visual;
+	FCosmChunkMeshData Collision;
+	FVector VisualCenter;
+	FVector CollisionCenter;
+	double VisualHeight = 0.0;
+	double CollisionHeight = 0.0;
+
+	if (!TestTrue(TEXT("Build visual surface"),
+		CosmBuildChunkMesh(
+			*Terrain.Sampler, *Terrain.Planet, FVector::ZeroVector,
+			Quad, N, Visual, VisualCenter, VisualHeight,
+			true, Neighbors, true, false)))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("Build exact collision twin"),
+		CosmBuildChunkCollisionMesh(
+			*Terrain.Sampler, *Terrain.Planet, FVector::ZeroVector,
+			Quad, N, Collision, CollisionCenter, CollisionHeight, Neighbors)))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Collision has the visual surface vertex count"),
+		Collision.Vertices.Num(), Visual.Vertices.Num());
+	TestEqual(TEXT("Collision has the visual surface triangle count"),
+		Collision.Triangles.Num(), Visual.Triangles.Num());
+	TestTrue(TEXT("Collision and visual share a chunk center"),
+		FVector::Dist(CollisionCenter, VisualCenter) < 1.0e-9);
+
+	double MaxErrorM = 0.0;
+	const int32 Count = FMath::Min(Collision.Vertices.Num(), Visual.Vertices.Num());
+	for (int32 I = 0; I < Count; ++I)
+	{
+		MaxErrorM = FMath::Max(MaxErrorM, FVector::Dist(
+			Collision.Vertices[I], Visual.Vertices[I]));
+	}
+	TestTrue(TEXT("Collision vertices are the visual vertices"),
+		MaxErrorM < 1.0e-9);
+
+	bool bTrianglesEqual = Collision.Triangles.Num() == Visual.Triangles.Num();
+	if (bTrianglesEqual)
+	{
+		for (int32 I = 0; I < Collision.Triangles.Num(); ++I)
+		{
+			if (Collision.Triangles[I] != Visual.Triangles[I])
+			{
+				bTrianglesEqual = false;
+				break;
+			}
+		}
+	}
+	TestTrue(TEXT("Collision triangles are the visual triangles"), bTrianglesEqual);
 	return true;
 }
 
