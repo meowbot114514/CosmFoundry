@@ -5,7 +5,9 @@
 | 脚本 | 用途 |
 |---|---|
 | `Build\Build.ps1` / `.cmd` | 编译 `CosmFoundryEditor` 或其他 target |
+| `Build\Package.ps1` / `.cmd` | BuildCookRun 打包 Win64 |
 | `Test\RunTests.ps1` / `.cmd` | 运行 UE Automation 测试 |
+| `Test\RunAutoTransferSmoke.ps1` / `.cmd` | 自动转移启动路径无渲染 smoke |
 | `CI\BuildAndTest.ps1` / `.cmd` | 构建 + 测试流水线入口 |
 
 ## 环境变量

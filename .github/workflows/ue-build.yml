@@ -35,6 +35,10 @@ jobs:
         shell: pwsh
         run: .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry
 
+      - name: Auto-transfer smoke
+        shell: pwsh
+        run: .\Scripts\Test\RunAutoTransferSmoke.ps1
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4

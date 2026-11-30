@@ -1842,7 +1842,9 @@ void UCosmVabSubsystem::SaveCraft()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SaveCraft"), TEXT("VAB"));
 	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("format"), TEXT("cosmfoundry.vab.craft"));
 	Root->SetNumberField(TEXT("schema"), 1);
+	Root->SetStringField(TEXT("game_version"), TEXT("0.1.0"));
 	Root->SetStringField(TEXT("name"), CraftName);
 
 	TArray<TSharedPtr<FJsonValue>> PartArray;
@@ -1916,6 +1918,23 @@ void UCosmVabSubsystem::LoadCraft()
 	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
 	{
 		Notify(TEXT("Craft JSON is invalid."), true);
+		return;
+	}
+
+	const int32 SchemaVersion = Root->HasField(TEXT("schema"))
+		? static_cast<int32>(Root->GetNumberField(TEXT("schema"))) : 1;
+	if (SchemaVersion > 1)
+	{
+		Notify(FString::Printf(
+			TEXT("Craft schema %d is newer than this build (max 1)."),
+			SchemaVersion), true);
+		return;
+	}
+	FString Format;
+	if (Root->TryGetStringField(TEXT("format"), Format)
+		&& !Format.Equals(TEXT("cosmfoundry.vab.craft")))
+	{
+		Notify(FString::Printf(TEXT("Unknown craft format: %s"), *Format), true);
 		return;
 	}
 

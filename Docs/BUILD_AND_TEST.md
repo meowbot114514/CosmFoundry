@@ -35,7 +35,31 @@
 
 退出码非 0 表示构建失败；CI 应直接使用该退出码。
 
-## 3. 运行 Automation 测试
+## 3. 打包（BuildCookRun）
+
+```powershell
+# Development 包，输出到 Saved/Package/Win64-Development
+.\Scripts\Build\Package.cmd
+
+# Shipping 包
+.\Scripts\Build\Package.ps1 -Configuration Shipping
+
+# 只打包，不重新编译
+.\Scripts\Build\Package.ps1 -SkipBuild
+
+# 自定义输出目录与地图
+.\Scripts\Build\Package.ps1 -ArchiveDir "D:\Builds\CosmFoundry" -Maps "/Engine/Maps/Entry"
+```
+
+脚本调用 `RunUAT.bat BuildCookRun`：
+
+```text
+-build -cook -stage -pak -archive -archivedirectory=...
+```
+
+日志：`Saved/Logs/Package-*.log`，最新副本 `Package-latest.log`。
+
+## 4. 运行 Automation 测试
 
 ```powershell
 # 全部 CosmFoundry.* 测试
@@ -66,17 +90,40 @@
 - 报告：`Saved/TestReports/`
 - 退出码非 0 或日志中出现 `LogAutomationController: Error` / `Result: Failed` 视为失败。
 
-## 4. CI 入口
+### 自动转移无渲染 smoke
+
+```powershell
+.\Scripts\Test\RunAutoTransferSmoke.cmd
+```
+
+以 `-game -nullrhi -ExecCmds="CosmAutoTransferSmoke; Quit"` 启动，验证：
+
+- 找到/接管 DemoVessel；
+- 轨道为 rails；
+- 选择当前 SOI 的子天体作为目标；
+- `StartAutoTransferTo` 真正进入自动转移状态机；
+- 日志出现 `CosmSmoke: AutoTransfer PASS`。
+
+这是启动路径 smoke，不替代端到端有限点火飞行验收；完整流程仍见 `Tests/ManualChecks.md`。
+
+## 5. CI 入口
 
 ```powershell
 .\Scripts\CI\BuildAndTest.ps1
 ```
 
-该脚本先构建 `CosmFoundryEditor`，再运行 `CosmFoundry` 测试；任一步失败即返回非 0。
+该脚本先构建 `CosmFoundryEditor`，再运行 `CosmFoundry` 测试；任一步失败即返回非 0。默认在构建前/后执行：
+
+```powershell
+git status --porcelain
+git ls-files | Select-String '\.cosmplanet$|\.cosmhydro$'
+```
+
+工作区不干净或生成星球缓存被跟踪时立即失败。本地有未提交改动时可显式使用 `-AllowDirty` 仅跳过脏工作区检查（生成缓存检查仍生效）。
 
 GitHub Actions 模板：`.github/workflows/ue-build.yml`，默认使用 self-hosted Windows runner（需安装 UE 5.8 并设置 `UE_5_8_ROOT`）。
 
-## 5. 测试分层
+## 6. 测试分层
 
 | 层 | 位置 | 例子 |
 |---|---|---|
@@ -85,7 +132,7 @@ GitHub Actions 模板：`.github/workflows/ue-build.yml`，默认使用 self-hos
 | 无渲染 smoke | 控制器/子系统测试（后续） | 自动转移状态机、SOI 重根 |
 | 手工验收 | `Tests/ManualChecks.md` | 端到端飞行、视觉/LOD、输入冲突 |
 
-## 6. 常见问题
+## 7. 常见问题
 
 ### 构建使用了错误的引擎
 
