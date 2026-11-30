@@ -231,7 +231,7 @@ shell（远景/兜底）
 1. **跨面 fanning 已接入构建查询**：`QueryNeighborLevels(..., true)` 会返回跨面邻居层级；对于对齐的 2:1 边，细块 even 顶点落在粗块顶点上，fan 后与粗块弦一致。未对齐/差超过 `GridRes` 能覆盖的层级仍回退 skirt。
 2. **EVA 仍使用 local tile**：PQS 上的步行、碰撞、重力、资源查询尚未接管。
 3. **水面/水文**：PQS 海洋球与地形水的块边界、局部 tile 水文尚未统一。
-4. **fallback 祖先碰撞**：低 LOD fallback 块可能没有碰撞体；当前 AVessel 用高度场接触，未来 EVA/物理需要补。
+4. **fallback 祖先碰撞已补**：`MaybeBuildCollision` 对 `CollisionMaxDistanceM` 内的显示块生成碰撞，不再只看 `CollisionLODLevel`；远距离 fallback 仍不生成。
 5. **UV/材质接缝**：UV 是 face-global，跨立方体面 UV 不连续；顶点色材质不受影响，纹理材质会出现接缝。
 6. **碰撞成本**：默认精确碰撞使每块碰撞三角形与视觉相同；高 LOD 块多时需要性能测量。
 7. **GridRes 必须是偶数**：跨面 fanning 依赖粗边中点是真实顶点；`InitPlanet` 会把 `GridRes` 向下取偶。

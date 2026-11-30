@@ -27,6 +27,7 @@
 - PQS 默认 `CollisionGridRes = 0`：物理碰撞与视觉共享同一几何，不再默认使用 6×6 低分辨率碰撞体。
 - 邻居查询改用“实际显示叶集合”`DisplayLeaves`，并在邻居拓扑变化时按预算异步重建块边。
 - PQS 构建邻居查询启用跨面层级；`GridRes` 在 `InitPlanet` 向下取偶，保证粗边中点是真实顶点。
+- PQS fallback 祖先碰撞：焦点 50 km 内显示的块不再受 `CollisionLODLevel` 限制，流式前沿也有物理孪生。
 - 默认控制面板移除旧 `WINDOW` / `EXEC` 传送按钮。
 - 技术文档入口迁移到 `Docs/README.md`；旧 README 归档到 `Docs/Archive/`。
 

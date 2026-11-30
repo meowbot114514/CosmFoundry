@@ -68,6 +68,7 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 	}
 
 	const FVector FocusUniM = Origin->ToUniverseM(Focus->GetActorLocation());
+	CurrentFocusUniM = FocusUniM;
 	const FVector PlanetUniM = Planet->GetUniversePosMeters();
 	const double PlanetRadiusM = Planet->GetPlanetDefinition()->RadiusMeters;
 	const double CamAltM = FMath::Max(FVector::Dist(FocusUniM, PlanetUniM) - PlanetRadiusM, 100.0);
@@ -197,6 +198,7 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 		{
 			ShowEntry(*Entry);
 			MaybeRebuildNeighborEdges(*Entry);
+			MaybeBuildCollision(*Entry);
 		}
 	}
 
@@ -431,13 +433,7 @@ void UCosmTerrainLODComponent::ShowLeaf(const FCosmQuadId& Quad)
 			// relying on the skirt to hide a topology mismatch.
 			ShowEntry(*Entry);
 			MaybeRebuildNeighborEdges(*Entry);
-			if (!Entry->bCollisionBuilt
-				&& Quad.Level >= CollisionLODLevel
-				&& CollisionBuildsThisFrame < CollisionChunksPerFrame)
-			{
-				BuildCollisionChunk(Quad, *Entry);
-				++CollisionBuildsThisFrame;
-			}
+			MaybeBuildCollision(*Entry);
 		}
 	}
 }
@@ -792,6 +788,30 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 		: ECollisionEnabled::NoCollision);
 
 	Entry.bCollisionBuilt = true;
+}
+
+void UCosmTerrainLODComponent::MaybeBuildCollision(FCosmChunkEntry& Entry)
+{
+	if (Entry.bCollisionBuilt || !Entry.Mesh || !Entry.bVisible
+		|| CollisionBuildsThisFrame >= CollisionChunksPerFrame)
+	{
+		return;
+	}
+
+	// A fallback ancestor can be the visible surface while its high-detail
+	// children stream. Level alone is not enough: build a twin for anything
+	// displayed near the focus, not just chunks above CollisionLODLevel.
+	const bool bHighDetail = Entry.Quad.Level >= CollisionLODLevel;
+	const bool bNearFocus = CollisionMaxDistanceM > 0.0
+		&& FVector::Dist(Entry.CenterUniM, CurrentFocusUniM)
+			<= CollisionMaxDistanceM;
+	if (!bHighDetail && !bNearFocus)
+	{
+		return;
+	}
+
+	BuildCollisionChunk(Entry.Quad, Entry);
+	++CollisionBuildsThisFrame;
 }
 
 void UCosmTerrainLODComponent::ShowEntry(FCosmChunkEntry& Entry)
