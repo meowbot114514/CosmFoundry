@@ -20,12 +20,12 @@
 | PLAN-T11 | 近地飞行默认 PQS-only | P0 | DONE | `bUseLocalTileSurface=false`，`-CosmTileSurface` 回滚 |
 | PLAN-T12 | 6 项接缝/碰撞自动化测试 | P0 | DONE | `CosmFoundry.Planetary.*` |
 | PLAN-T13 | 跨立方体面 fanning | P0 | DONE | `bAllowCrossFace=true` + `CubeFaceSeamCoarseFine` 测试 |
+| PLAN-T14 | fallback 祖先碰撞覆盖 | P0 | DONE | `MaybeBuildCollision` + `CollisionMaxDistanceM` |
 
 ## 2. 下一步（P0）
 
 | ID | 任务 | 状态 | 依赖 | 验收 |
 |---|---|---|---|---|
-| PLAN-T14 | fallback 祖先碰撞覆盖 | TODO | PLAN-T10 | 近地显示的 fallback 块有碰撞或明确使用高度场接触 |
 | PLAN-T15 | PQS 水面/海洋统一 | TODO | 海洋球/地形水 | 水面不出现块状网格；水下地形不穿出海面 |
 | PLAN-T16 | 实际飞行接缝回归 | TODO | 构建 | 100 km→地面全程无可见裂缝/抖动；录屏/日志 |
 

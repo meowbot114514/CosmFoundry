@@ -2,7 +2,7 @@
 
 > 更新：2026-12-01  
 > 成熟度：Beta  
-> 完成度：70%
+> 完成度：74%
 
 ## 1. 本次完成
 
@@ -12,6 +12,7 @@
 - **显示叶集合**：`DisplayLeaves` 区分“期望叶”和“实际显示叶”，邻居查询不再 fan 到未显示的同级块。
 - **邻居拓扑重建**：`MaybeRebuildNeighborEdges` 在邻居变粗/跨面变化时按预算异步重建；重建复用视觉组件并同步碰撞。
 - **视觉/物理统一**：`CollisionGridRes=0` 默认使用与视觉相同的 `GridRes`、邻居层级和 fanning；新增 `CosmBuildChunkCollisionMesh`。
+- **fallback 碰撞覆盖**：`MaybeBuildCollision` 对焦点 50 km 内显示的块生成碰撞，不再只按 `CollisionLODLevel`，流式前沿的粗祖先也有物理孪生。
 - **6 项新自动化测试**：同 LOD 接缝、粗/细接缝、跨面粗/细接缝、立方体面高度连续、滞回、碰撞一致。
 - 测试总数从 5 增至 **11**，全部通过。
 
@@ -39,7 +40,7 @@ EVA ：仍通过 ACosmLocalMapActor（临时桥）
 
 1. **跨面未对齐层级**：差 1 级且 `GridRes` 为偶数时已 fan；fallback 层级差超过 `GridRes` 覆盖范围或奇数分辨率时回退 skirt。
 2. **EVA tile 桥**：按 E 进入 EVA 仍会 spawn local tile 并压制 PQS；与“去掉 tile 层”的最终目标不一致。
-3. **fallback 碰撞**：低 LOD fallback 块可能没有碰撞体；当前飞船用高度场接触，未来 EVA/物理需补。
+3. **fallback 碰撞范围**：只覆盖焦点 50 km 内；极远 fallback 仍无碰撞，依赖高度场/远处不需要。
 4. **水面/水文**：PQS 海洋球与地形水、local tile 水文尚未统一。
 5. **精确碰撞成本**：高 LOD 可见块多时，碰撞 cook 成本需测量。
 6. **实际飞行未回归**：几何测试通过，但尚未在 C481 上完成 100 km→地面全程目视验收。
@@ -57,11 +58,10 @@ EVA ：仍通过 ACosmLocalMapActor（临时桥）
 
 **M2：PQS 地表可用**
 
-1. 补 fallback 祖先碰撞（PLAN-T14）。
-2. 统一 PQS 水面（PLAN-T15）。
-3. 实测 100 km→地面→低空巡航，记录裂缝/抖动（PLAN-T16）。
-4. 评估 EVA 迁移 PQS 的最小路径（PLAN-T17）。
-5. 跨面 fanning 已覆盖 2:1/偶数 GridRes；继续观察未对齐层级回退 skirt 的实际表现。
+1. 统一 PQS 水面（PLAN-T15）。
+2. 实测 100 km→地面→低空巡航，记录裂缝/抖动（PLAN-T16）。
+3. 评估 EVA 迁移 PQS 的最小路径（PLAN-T17）。
+4. 跨面 fanning 已覆盖 2:1/偶数 GridRes；继续观察未对齐层级回退 skirt 的实际表现。
 
 验收：
 

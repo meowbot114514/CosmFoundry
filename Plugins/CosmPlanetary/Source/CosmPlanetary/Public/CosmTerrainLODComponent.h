@@ -122,6 +122,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LOD")
 	int32 CollisionLODLevel = 14;
 
+	/** Also build collision for displayed fallback ancestors this close to the
+	 *  focus. Without this, a coarse ancestor can be the visible surface while
+	 *  its high-detail children stream, but it has no physics twin. */
+	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "0"))
+	double CollisionMaxDistanceM = 50000.0;
+
 	UPROPERTY(EditAnywhere, Category = "LOD")
 	int32 MaxCachedChunks = 5000;
 
@@ -195,6 +201,7 @@ private:
 		const FCosmQuadId& Quad,
 		FCosmChunkEntry& Entry,
 		bool bForce = false);
+	void MaybeBuildCollision(FCosmChunkEntry& Entry);
 	void ShowEntry(FCosmChunkEntry& Entry);
 	void MaybeRebuildNeighborEdges(FCosmChunkEntry& Entry);
 	static bool NeedsEdgeRebuild(
@@ -241,6 +248,7 @@ private:
 	TSet<uint64> SplitNodes;
 	/** Previous frame's split set. This is what drives merge hysteresis. */
 	TSet<uint64> PrevSplitNodes;
+	FVector CurrentFocusUniM = FVector::ZeroVector;
 	int32 CollisionBuildsThisFrame = 0;
 	int32 NeighborChecksThisFrame = 0;
 
