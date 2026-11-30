@@ -9,6 +9,7 @@
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)
+- [存档与飞船配方格式](SAVE_AND_CRAFT_FORMATS.md)
 
 ## 运行时与调试
 

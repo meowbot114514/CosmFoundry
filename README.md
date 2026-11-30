@@ -109,6 +109,7 @@ CosmFoundry/
 - [项目规范](Docs/CONVENTIONS.md)
 - [构建与测试](Docs/BUILD_AND_TEST.md)
 - [版本管理](Docs/VERSIONING.md)
+- [存档与飞船配方格式](Docs/SAVE_AND_CRAFT_FORMATS.md)
 - [运行时架构调试器](Docs/RuntimeArchitectureDebugger.md)
 - [自动转移与地图修复](Docs/AutoTransferAndMapFixes.md)
 - [节点式月球任务](Docs/NodeOnlyLunarMission.md)

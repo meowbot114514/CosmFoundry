@@ -1,0 +1,119 @@
+# 存档与飞船配方格式
+
+> 状态：VAB craft 格式已实现；全局存档格式仍为规划。  
+> 原则：格式一旦发布只增不改；删除/重命名字段必须走 schema 版本升级和迁移。
+
+## 1. VAB craft JSON（已实现）
+
+位置：
+
+```text
+Saved/Crafts/<sanitized-craft-name>.json
+```
+
+当前 schema：**1**  
+`format`：`cosmfoundry.vab.craft`
+
+### 顶层字段
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `format` | string | 固定 `cosmfoundry.vab.craft`；缺失视为旧文件 |
+| `schema` | int | 格式版本；当前 1；大于当前版本拒绝加载 |
+| `game_version` | string | 写入时的项目版本，仅诊断用，不参与兼容判断 |
+| `name` | string | 飞船名 |
+| `parts` | array | 部件实例数组 |
+
+### 部件字段
+
+| 字段 | 类型 | 单位/说明 |
+|---|---|---|
+| `part_id` | string | `UPartDefinition::PartId`，通过目录解析 |
+| `stage` | int | 分级编号，0 = 最先分离 |
+| `parent` | int | 父部件索引，-1 = 根 |
+| `attach` | int | `ECosmVabAttach`：Root/Top/Bottom/Radial |
+| `sym_group` | int | 对称组，-1 = 无 |
+| `sym_index` | int | 对称组内序号 |
+| `sym_count` | int | 对称数量，>=1 |
+| `loc_m` | [x,y,z] | 飞船局部坐标，**米** |
+| `rot_deg` | [pitch,yaw,roll] | 角度 |
+| `scale_m` | [x,y,z] | 网格缩放 |
+
+### 加载规则
+
+1. JSON 解析失败：拒绝。
+2. `schema > 1`：拒绝并提示“新于当前构建”。
+3. `format` 存在且不匹配：拒绝。
+4. `parts` 缺失/为空：拒绝。
+5. `part_id` 无法解析：跳过该部件；若全部跳过则拒绝。
+6. 缺省字段使用默认值；新增可选字段必须可缺省。
+7. `stage` 当前 clamp 到 0..7；扩展前先升 schema。
+
+### 兼容策略
+
+- **新增可选字段**：不升 schema，旧文件仍可加载。
+- **修改语义/删除字段/重命名**：升 schema，并提供迁移函数。
+- **未知 schema**：拒绝加载，不猜测。
+- 不把运行时缓存、部件指针或 UObject 路径写入文件，只存稳定 ID。
+
+## 2. 全局存档（规划）
+
+当前 `UCosmSessionSubsystem` 只是**内存跨世界数据桥**，不是存档：
+
+- 宇宙时间
+- 着陆记录
+- 发射/再入手递状态
+- VAB 配方
+
+未来正式存档建议：
+
+```text
+Saved/SaveGames/<slot>.sav
+  header:
+    format: "cosmfoundry.save"
+    schema: 1
+    game_version
+    engine_version
+    created_at
+    universe_time_sec
+  bodies[]
+  vessels[]
+  colonies[]
+  player
+  rng_state
+  mods[]
+```
+
+规则：
+
+- 稳定 ID 优先：天体名/稳定 body ID、飞船 GUID、建筑 GUID。
+- 不存 actor 指针、UObject 路径、临时缓存。
+- 时间/坐标使用双精度米/秒。
+- 版本升级采用显式 `MigrateV1ToV2` 链；无法迁移时拒绝加载并保留原文件。
+- 写入采用临时文件 + 原子替换，避免半写存档。
+- 自动存档与手动存档使用同一 schema；自动存档可额外带 `reason`。
+
+## 3. 生成缓存不是存档
+
+以下文件可由 seed/参数重建，不属于用户存档：
+
+```text
+Content/CosmPlanetAssets/*.cosmplanet
+Content/CosmPlanetAssets/**/*.cosmhydro
+```
+
+它们默认被 `.gitignore` 忽略，也不应打进普通存档。需要复现画面时，用 Git LFS 或独立缓存包，并记录：
+
+- 星球名、seed、半径、板块数、大陆比例、海平面
+- hex 频率
+- 生成器版本/缓存 schema
+
+## 4. 版本兼容检查清单
+
+- [ ] 读取旧版本文件测试
+- [ ] 未知 schema 拒绝测试
+- [ ] 缺省可选字段测试
+- [ ] 损坏/截断文件不崩溃
+- [ ] 写入中断不破坏旧文件
+- [ ] 迁移函数有单元测试或最小样例
+- [ ] 文档更新 `Docs/SAVE_AND_CRAFT_FORMATS.md`

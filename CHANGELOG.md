@@ -10,8 +10,12 @@
 - `CosmArchTrace` 轻量 span 追踪与 `CosmArchDump` 输出。
 - Git 仓库基础设施：`.gitignore`、`.gitattributes`、`.editorconfig`、目录规范。
 - 自动化构建/测试脚本：`Scripts/Build`、`Scripts/Test`、`Scripts/CI`。
-- Unreal Automation 基础测试：Kepler 椭圆/双曲往返、架构追踪捕获。
-- 技术文档体系：架构总览、目录规范、构建测试、版本管理、ADR。
+- `BuildCookRun` 打包脚本：`Scripts/Build/Package.ps1`。
+- Unreal Automation 测试：Kepler 椭圆/双曲往返、Lambert 转移、SOI 重根数学、架构追踪捕获。
+- 无渲染自动转移启动 smoke：`Scripts/Test/RunAutoTransferSmoke.ps1`。
+- 技术文档体系：架构总览、目录规范、构建测试、版本管理、存档/飞船格式、ADR。
+- VAB craft JSON `format` / `schema` 校验与 `Docs/SAVE_AND_CRAFT_FORMATS.md`。
+- CI 构建前后 `git status --porcelain` 脏工作区检查，以及生成星球缓存跟踪检查。
 
 ### Fixed
 
