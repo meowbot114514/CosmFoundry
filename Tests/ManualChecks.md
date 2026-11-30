@@ -17,6 +17,7 @@
 
 参见 `Docs/AutoTransferAndMapFixes.md`：
 
+- [ ] `Scripts/Test/RunAutoTransferSmoke.cmd` 通过（启动路径 smoke）
 - [ ] Foundry-1 → Ceria：出发、日心滑行、捕获椭圆、圆轨
 - [ ] Ceria → Foundry-1 反向
 - [ ] Cinder / Ember / Vesper 往返
