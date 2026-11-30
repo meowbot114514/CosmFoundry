@@ -20,6 +20,7 @@
 - PQS 接缝/精度测试：同 LOD 接缝、粗/细 LOD fanning、跨立方体面粗/细接缝、立方体面高度连续、LOD 滞回、视觉/碰撞一致，共 6 项。
 - `CosmBuildChunkCollisionMesh`：与视觉同 `GridRes`、同邻居 fanning 的精确碰撞孪生。
 - 跨立方体面 coarse/fine fanning：构建查询允许跨面邻居层级；偶数 `GridRes` 下细块 even 顶点与粗块顶点对齐。
+- 多星球视觉 QA 入口：`-CosmPlanetTour`、`-CosmStartBody=<Name> -CosmStartAlt=<Km>`、`CosmOrbitBody <Name> <Km>`。
 
 ### Changed
 
@@ -28,6 +29,8 @@
 - 邻居查询改用“实际显示叶集合”`DisplayLeaves`，并在邻居拓扑变化时按预算异步重建块边。
 - PQS 构建邻居查询启用跨面层级；`GridRes` 在 `InitPlanet` 向下取偶，保证粗边中点是真实顶点。
 - PQS fallback 祖先碰撞：焦点 50 km 内显示的块不再受 `CollisionLODLevel` 限制，流式前沿也有物理孪生。
+- PQS 详细星球仲裁改为优先使用飞船 `GetOrbitElements` 的父体/当前 SOI；修复 Vesper 80 km 仍保持 Ceria 详细、Vesper 只剩 hex shell 的问题。
+- shell 覆盖阈值按星球半径平方缩放（128–2000 块），小卫星不会永远停留在低分辨率 hex shell。
 - 默认控制面板移除旧 `WINDOW` / `EXEC` 传送按钮。
 - 技术文档入口迁移到 `Docs/README.md`；旧 README 归档到 `Docs/Archive/`。
 
@@ -37,6 +40,7 @@
 - PQS 缓存块邻居 fanning 过期/流式前沿裂缝：`DisplayLeaves` + `MaybeRebuildNeighborEdges`。
 - 跨立方体面/同 LOD 共享边的高度与方向连续性回归测试。
 - EVA 退出后遗留 local tile 继续压制 PQS：PQS-only 路径现在会销毁 tile 并恢复 PQS/球壳。
+- 多星球实测发现 Dustmoon 近地矩形网格、Foundry-1 低空偏暗；已记录为 PLAN-T28，待专项排查。
 - 架构窗口打开时左键点击与飞行 look 冲突；光标在面板上时抑制 look/放置/地图滚轮。
 - 普通 `7` 同时绑定自动转移和旧 `WarpTransfer` 时间跳转；旧入口改为 `Shift+7`，普通 `7` 只执行节点自动转移。
 - 架构窗口的 Solid Slate 背景与自适应布局。

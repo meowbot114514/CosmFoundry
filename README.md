@@ -134,6 +134,8 @@ CosmFoundry/
 | `-CosmNoSeamless` | 恢复旧的 100 km 关卡加载路径 |
 | `-CosmInfiniteFuel` | 调试：燃料每 tick 补满 |
 | `-CosmAutoTransferSmoke` | 无渲染自动转移启动 smoke |
+| `-CosmPlanetTour` | 多星球视觉 QA：依次在 Foundry-1/Dustmoon/Ceria/Vesper/Ember 入轨并低空投放 |
+| `-CosmStartBody=Vesper -CosmStartAlt=80` | 单天体快速 QA 探针 |
 
 ## 注意
 

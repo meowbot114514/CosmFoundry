@@ -44,7 +44,44 @@
 - 碰撞用 `CosmBuildChunkCollisionMesh`。
 - 断言顶点数、三角形数、每个顶点、每个索引完全一致。
 
-## 2. 手工验收
+## 2. 多星球实机巡测（2026-12-01）
+
+启动：
+
+```powershell
+& "E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
+  "C:\uep\CosmFoundry\CosmFoundry.uproject" `
+  -game -windowed -ResX=1280 -ResY=720 -nosplash -NoSound -CosmInfiniteFuel `
+  -CosmPlanetTour
+```
+
+或单天体快速探针：
+
+```powershell
+... -CosmStartBody=Vesper -CosmStartAlt=80
+```
+
+控制台/QA 命令：
+
+```text
+CosmOrbitBody <BodyName> <AltitudeKm>
+```
+
+结果摘要：
+
+| 天体 | 结果 |
+|---|---|
+| Foundry-1 | 120 km 轨道 shell → 20 km PQS 接管 → 4.1 km 着陆；未做固定样点复测 |
+| Dustmoon | 90 km → 1 km 着陆；近地出现矩形 LOD/接缝网格，待查 |
+| Ceria | 80 km → 20 km；样点为海洋，只能验证海面 |
+| Vesper | 80 km 发现 hex shell + 仲裁错误；修复后 PQS=341、shell=0；2 km 表面平滑 |
+
+已修复的实机问题：
+
+- Vesper 80 km 仍以 Ceria 为详细星球（SOI/飞船父体仲裁）。
+- 小半径天体固定 2000 块阈值导致 hex shell 永不隐藏。
+
+## 3. 手工验收
 
 | ID | 场景 | 步骤 | 期望 |
 |---|---|---|---|
@@ -56,7 +93,7 @@
 | PLAN-M06 | 海洋 | 海岸/海面低空 | 海面平整；水下地形不穿出 |
 | PLAN-M07 | 长时间悬停 | 在阈值高度悬停 60 s | 不出现 split/merge 闪烁 |
 
-## 3. 日志断言
+## 4. 日志断言
 
 ```text
 CosmVis <planet> dist=... alt=... pqs=1 chunks=... vis=...
@@ -70,7 +107,7 @@ CosmTouchdown: PQS landing ...
 - `frozen=1` 只应出现在着陆静止状态。
 - 不应出现 `CosmSeamless: handoff PQS -> local tile`（默认 PQS-only 下）。
 
-## 4. 性能检查
+## 5. 性能检查
 
 | 指标 | 采集方式 | 目标 |
 |---|---|---|
@@ -79,7 +116,7 @@ CosmTouchdown: PQS landing ...
 | 可见块数 | `CosmVis` | 近地数百级，随 LOD 收敛 |
 | 碰撞 cook 时间 | `bUseAsyncCooking` / Insights | 不阻塞游戏线程 |
 
-## 5. 缺口
+## 6. 缺口
 
 1. 没有实际的“飞行接缝”自动化；当前是纯几何测试。
 2. 跨面测试覆盖了 2:1/偶数 `GridRes`；未覆盖 fallback 层级差 >4 的回退 skirt 情况。

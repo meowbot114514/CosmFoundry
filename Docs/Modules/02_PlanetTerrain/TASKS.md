@@ -21,13 +21,16 @@
 | PLAN-T12 | 6 项接缝/碰撞自动化测试 | P0 | DONE | `CosmFoundry.Planetary.*` |
 | PLAN-T13 | 跨立方体面 fanning | P0 | DONE | `bAllowCrossFace=true` + `CubeFaceSeamCoarseFine` 测试 |
 | PLAN-T14 | fallback 祖先碰撞覆盖 | P0 | DONE | `MaybeBuildCollision` + `CollisionMaxDistanceM` |
+| PLAN-T29 | shell 覆盖阈值按半径缩放 | P0 | DONE | 固定 2000 块导致小卫星永远显示 hex shell；已改为 128–2000 |
+| PLAN-T30 | SOI/飞船父体仲裁 | P0 | DONE | 修复 Vesper 80 km 仍以 Ceria 为详细星球的问题 |
 
 ## 2. 下一步（P0）
 
 | ID | 任务 | 状态 | 依赖 | 验收 |
 |---|---|---|---|---|
 | PLAN-T15 | PQS 水面/海洋统一 | TODO | 海洋球/地形水 | 水面不出现块状网格；水下地形不穿出海面 |
-| PLAN-T16 | 实际飞行接缝回归 | TODO | 构建 | 100 km→地面全程无可见裂缝/抖动；录屏/日志 |
+| PLAN-T16 | 实际飞行接缝回归 | DOING | 构建 | 已完成 Foundry-1/Dustmoon/Ceria/Vesper 初步巡测；仍需固定样点/录屏复核 |
+| PLAN-T28 | 近地 PQS 网格/暗面视觉排查 | TODO | 截图/材质 | Dustmoon 近地矩形网格、Foundry-1 低空偏暗；区分 LOD、法线、光照、材质 |
 
 ## 3. P1
 

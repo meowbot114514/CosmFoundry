@@ -134,6 +134,15 @@ public:
 	UFUNCTION(Exec)
 	void CosmHomeOrbit();
 
+	/** Dev/QA: place the possessed vessel in a circular orbit around a named body.
+	 *  This is a rendering/streaming probe, not an auto-transfer path. */
+	UFUNCTION(Exec)
+	void CosmOrbitBody(const FString& BodyName, float AltitudeKm);
+
+	/** Dev/QA: -CosmPlanetTour cycles bodies and performs orbit + 2 km drop
+	 *  probes for multi-planet PQS/shell rendering. */
+	void RunPlanetTourStep();
+
 	/** Dev: release the current stage of the possessed vessel. */
 	UFUNCTION(Exec)
 	void CosmStage();
@@ -846,6 +855,9 @@ protected:
 	/** Near-ground surface uses the high-detail local tile by default;
 	 *  -CosmPqsOnly forces the pure PQS path. */
 	bool bUseLocalTileSurface = true;
+
+	FTimerHandle PlanetTourTimer;
+	int32 PlanetTourStage = 0;
 
 	/** PQS/shell/tile atmosphere and exposure are tuned by altitude. */
 	void UpdateAtmosphereForAltitude(double AltitudeM, ACosmPlanetActor* Planet);
