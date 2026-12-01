@@ -1,6 +1,8 @@
 # 手工验收清单
 
 > 自动化测试无法覆盖的输入、视觉、LOD、长流程。每次里程碑至少跑一次相关项。
+>
+> 快速启动：双击 `LaunchGame.cmd` 或桌面 `CosmFoundry Test`，选择场景；也可 `.\LaunchGame.cmd -Scenario fixed`。
 
 ## 运行时架构调试器
 

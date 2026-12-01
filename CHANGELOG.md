@@ -22,6 +22,7 @@
 - 跨立方体面 coarse/fine fanning：构建查询允许跨面邻居层级；偶数 `GridRes` 下细块 even 顶点与粗块顶点对齐。
 - 多星球视觉 QA 入口：`-CosmPlanetTour`、`-CosmStartBody=<Name> -CosmStartAlt=<Km>`、`CosmOrbitBody <Name> <Km>`。
 - 固定 LOD QA 模式：`-CosmFixedLOD=<Level>` / `CosmFixedLOD <Level>`；六个面强制同一细分等级。
+- 快速启动：根目录 `LaunchGame.cmd` / 桌面快捷方式；内置普通、PQS、固定 LOD、多星球巡测、单体、再入、smoke 场景菜单，并自动选择较新的构建。
 - 新增同 LOD 跨面接缝与 2×2 网格自动化测试，总测试数 13。
 
 ### Changed

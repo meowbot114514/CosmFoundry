@@ -1,0 +1,240 @@
+[CmdletBinding()]
+param(
+    [ValidateSet(
+        "menu",
+        "normal",
+        "pqs",
+        "fixed",
+        "tour",
+        "vesper",
+        "dustmoon",
+        "ceria",
+        "ember",
+        "reentry",
+        "smoke",
+        "custom"
+    )]
+    [string]$Scenario = "menu",
+    [string]$ProjectFile,
+    [string]$EngineRoot = $env:UE_5_8_ROOT,
+    [int]$Width = 1600,
+    [int]$Height = 900,
+    [int]$FixedLevel = 5,
+    [switch]$NoInfiniteFuel,
+    [switch]$BuildFirst,
+    [switch]$Wait,
+    [switch]$DryRun,
+    [string[]]$ExtraArgs = @()
+)
+
+$ErrorActionPreference = "Stop"
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$RepoRoot = (Resolve-Path (Join-Path $ScriptDir "..\..")).Path
+
+function Resolve-Engine {
+    param([string]$Requested)
+    $candidates = @()
+    if ($Requested) { $candidates += $Requested }
+    if ($env:UE_5_8_ROOT) { $candidates += $env:UE_5_8_ROOT }
+    $candidates += @(
+        "E:\UE\UE_5.8",
+        "C:\Program Files\Epic Games\UE_5.8",
+        "D:\UE\UE_5.8"
+    )
+    foreach ($candidate in $candidates) {
+        if (-not $candidate) { continue }
+        $editor = Join-Path $candidate "Engine\Binaries\Win64\UnrealEditor.exe"
+        if (Test-Path $editor) {
+            return (Resolve-Path $candidate).Path
+        }
+    }
+    throw "UE 5.8 editor not found. Set UE_5_8_ROOT or pass -EngineRoot."
+}
+
+function Get-DllTime {
+    param([string]$Project)
+    $dll = Join-Path (Split-Path $Project -Parent) "Binaries\Win64\UnrealEditor-CosmFoundry.dll"
+    if (Test-Path $dll) {
+        return (Get-Item $dll).LastWriteTime
+    }
+    return $null
+}
+
+function Resolve-TestProject {
+    param([string]$Requested)
+    if ($Requested) {
+        if (-not (Test-Path $Requested)) {
+            throw "Project not found: $Requested"
+        }
+        return (Resolve-Path $Requested).Path
+    }
+    if ($env:COSM_TEST_PROJECT) {
+        if (-not (Test-Path $env:COSM_TEST_PROJECT)) {
+            throw "COSM_TEST_PROJECT not found: $env:COSM_TEST_PROJECT"
+        }
+        return (Resolve-Path $env:COSM_TEST_PROJECT).Path
+    }
+
+    $repoProject = Join-Path $RepoRoot "CosmFoundry.uproject"
+    $repoDllTime = Get-DllTime $repoProject
+
+    # Local workflow keeps a fast-build mirror on C:. Use it only when it is
+    # actually newer than the repository worktree; otherwise stay on E:.
+    $mirrorProject = "C:\uep\CosmFoundry\CosmFoundry.uproject"
+    if (Test-Path $mirrorProject) {
+        $mirrorDllTime = Get-DllTime $mirrorProject
+        if ($mirrorDllTime -and (-not $repoDllTime -or $mirrorDllTime -gt $repoDllTime)) {
+            return (Resolve-Path $mirrorProject).Path
+        }
+    }
+    return (Resolve-Path $repoProject).Path
+}
+
+function Get-ScenarioArgs {
+    param([string]$Name)
+    switch ($Name) {
+        "normal"   { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=120") }
+        "pqs"      { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=80") }
+        "fixed"    { return @("-CosmFixedLOD=$FixedLevel", "-CosmStartBody=Foundry-1", "-CosmStartAlt=80") }
+        "tour"     { return @("-CosmPlanetTour") }
+        "vesper"   { return @("-CosmStartBody=Vesper", "-CosmStartAlt=80") }
+        "dustmoon" { return @("-CosmStartBody=Dustmoon", "-CosmStartAlt=90") }
+        "ceria"    { return @("-CosmStartBody=Ceria", "-CosmStartAlt=80") }
+        "ember"    { return @("-CosmStartBody=Ember", "-CosmStartAlt=100") }
+        "reentry"  { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=20") }
+        default    { return @() }
+    }
+}
+
+function Get-CustomArgs {
+    $body = Read-Host "Body name (default Foundry-1)"
+    if ([string]::IsNullOrWhiteSpace($body)) { $body = "Foundry-1" }
+    $altText = Read-Host "Altitude km (default 80)"
+    if ([string]::IsNullOrWhiteSpace($altText)) { $altText = "80" }
+    return @("-CosmStartBody=$body", "-CosmStartAlt=$altText")
+}
+
+function Invoke-Smoke {
+    param([string]$Project, [string]$Engine)
+    $smoke = Join-Path $RepoRoot "Scripts\Test\RunAutoTransferSmoke.ps1"
+    $smokeArgs = @("-ProjectFile", $Project, "-EngineRoot", $Engine)
+    Write-Host "Running auto-transfer smoke..." -ForegroundColor Cyan
+    & $smoke @smokeArgs
+    exit $LASTEXITCODE
+}
+
+function Start-Game {
+    param([string]$Name)
+
+    $project = Resolve-TestProject $ProjectFile
+    $engine = Resolve-Engine $EngineRoot
+    $editor = Join-Path $engine "Engine\Binaries\Win64\UnrealEditor.exe"
+
+    if ($BuildFirst) {
+        Write-Host "Building $project ..." -ForegroundColor Cyan
+        $build = Join-Path $RepoRoot "Scripts\Build\Build.ps1"
+        & $build -ProjectFile $project -EngineRoot $engine
+        if ($LASTEXITCODE -ne 0) {
+            throw "Build failed."
+        }
+    }
+
+    if ($Name -eq "smoke") {
+        if ($DryRun) {
+            Write-Host "DRY RUN: would run auto-transfer smoke on $project"
+            return
+        }
+        Invoke-Smoke $project $engine
+    }
+
+    $scenarioArgs = @()
+    if ($Name -eq "custom") {
+        $scenarioArgs = @(Get-CustomArgs)
+    } else {
+        $scenarioArgs = @(Get-ScenarioArgs $Name)
+    }
+
+    $logDir = Join-Path $RepoRoot "Saved\Logs"
+    New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $logPath = Join-Path $logDir "Launch-$Name-$stamp.log"
+
+    $gameArgs = @(
+        $project,
+        "-game",
+        "-windowed",
+        "-ResX=$Width",
+        "-ResY=$Height",
+        "-nosplash",
+        "-NoSound",
+        "-abslog=$logPath"
+    )
+    if (-not $NoInfiniteFuel) {
+        $gameArgs += "-CosmInfiniteFuel"
+    }
+    $gameArgs += $scenarioArgs
+    $gameArgs += $ExtraArgs
+
+    Write-Host ""
+    Write-Host "CosmFoundry quick launch" -ForegroundColor Green
+    Write-Host "  Scenario : $Name"
+    Write-Host "  Project  : $project"
+    Write-Host "  Engine   : $engine"
+    Write-Host "  Log      : $logPath"
+    if ($scenarioArgs.Count -gt 0) {
+        Write-Host "  Args     : $($scenarioArgs -join ' ')"
+    }
+    Write-Host ""
+
+    if ($DryRun) {
+        Write-Host "DRY RUN: $editor $($gameArgs -join ' ')"
+        return
+    }
+
+    $process = Start-Process -FilePath $editor -ArgumentList $gameArgs `
+        -WorkingDirectory (Split-Path $project -Parent) -PassThru
+    Write-Host "Started UnrealEditor PID $($process.Id)" -ForegroundColor Green
+    Write-Host "Use the window, or close it from the title bar."
+
+    if ($Wait) {
+        $process.WaitForExit()
+        Write-Host "UnrealEditor exited with code $($process.ExitCode)"
+        exit $process.ExitCode
+    }
+}
+
+if ($Scenario -ne "menu") {
+    Start-Game $Scenario
+    exit 0
+}
+
+while ($true) {
+    Write-Host ""
+    Write-Host "CosmFoundry quick launch" -ForegroundColor Cyan
+    Write-Host "  1) Foundry-1 120 km orbit"
+    Write-Host "  2) Foundry-1 80 km PQS"
+    Write-Host "  3) Fixed LOD $FixedLevel (Foundry-1 80 km)"
+    Write-Host "  4) Multi-planet tour"
+    Write-Host "  5) Vesper 80 km"
+    Write-Host "  6) Dustmoon 90 km"
+    Write-Host "  7) Ceria 80 km"
+    Write-Host "  8) Foundry-1 20 km reentry"
+    Write-Host "  9) Auto-transfer smoke (headless)"
+    Write-Host " 10) Custom body / altitude"
+    Write-Host "  0) Exit"
+    $choice = Read-Host "Select"
+    switch ($choice) {
+        "1" { Start-Game "normal"; exit 0 }
+        "2" { Start-Game "pqs"; exit 0 }
+        "3" { Start-Game "fixed"; exit 0 }
+        "4" { Start-Game "tour"; exit 0 }
+        "5" { Start-Game "vesper"; exit 0 }
+        "6" { Start-Game "dustmoon"; exit 0 }
+        "7" { Start-Game "ceria"; exit 0 }
+        "8" { Start-Game "reentry"; exit 0 }
+        "9" { Start-Game "smoke"; exit 0 }
+        "10" { Start-Game "custom"; exit 0 }
+        "0" { exit 0 }
+        default { Write-Host "Unknown choice: $choice" -ForegroundColor Yellow }
+    }
+}
