@@ -284,7 +284,13 @@ void ACosmPlanetActor::UpdateVisualState()
 		{
 			if (const AActor* Focus = Origin->GetFocusActor())
 			{
-				DistanceM = FVector::Dist(Origin->ToUniverseM(Focus->GetActorLocation()), UniversePosM);
+				// Both transforms share the current world origin, so their
+				// difference is stable against the one-frame frame-drag lag.
+				// ToUniverseM(FocusWorld) would add the SOI body's orbital
+				// motion for this frame and can flip the shell/PQS visibility
+				// threshold while the focus is stationary.
+				DistanceM = FVector::Dist(
+					Focus->GetActorLocation(), GetActorLocation()) / 100.0;
 			}
 		}
 	}

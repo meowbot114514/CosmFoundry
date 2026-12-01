@@ -17,6 +17,7 @@ param(
         "flatcolor",
         "fixedground",
         "pqsground",
+        "drop",
         "flatcolorground",
         "flatcolorland",
         "wireframe",
@@ -117,6 +118,7 @@ function Get-ScenarioArgs {
         "flatcolor" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmStartBody=Dustmoon", "-CosmStartAlt=20") }
         "fixedground" { return @("-CosmFixedLOD=$FixedLevel", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         "pqsground"  { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
+        "drop"       { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=80", "-CosmDropLanding", "-CosmDropDelay=15", "-CosmLandingLog", "-CosmOriginLog") }
         "flatcolorground" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         "flatcolorland" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmNoOcean", "-CosmNoShell", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         "wireframe" { return @("-CosmWireframe", "-CosmNoOcean", "-CosmNoShell", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
@@ -248,6 +250,7 @@ while ($true) {
     Write-Host " 17) Unlit + flat white at 2 km - Foundry-1"
     Write-Host " 18) Unlit + flat white + no ocean + no shell - Foundry-1"
     Write-Host " 19) Wireframe + no ocean + no shell - Foundry-1"
+    Write-Host " 20) Landing drop + origin/jitter probe - Foundry-1"
     Write-Host "  0) Exit"
     $choice = Read-Host "Select"
     switch ($choice) {
@@ -270,6 +273,7 @@ while ($true) {
         "17" { Start-Game "flatcolorground"; exit 0 }
         "18" { Start-Game "flatcolorland"; exit 0 }
         "19" { Start-Game "wireframe"; exit 0 }
+        "20" { Start-Game "drop"; exit 0 }
         "0" { exit 0 }
         default { Write-Host "Unknown choice: $choice" -ForegroundColor Yellow }
     }

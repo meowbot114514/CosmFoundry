@@ -29,6 +29,8 @@
 - 孤立排查开关：`-CosmFlatTerrain`、`-CosmUnlitTerrain`、`-CosmFlatColor`、`-CosmNoOcean`、`-CosmNoShell`、`-CosmWireframe`。
 - 逐 Chunk 统计：`noSection`、`boundsBad`、`bHasSection`、`bBoundsMismatch`。
 - 近地性能优化：GridRes=32 / MaxLODLevel=15 / SplitDistanceFactor=2.25，LOD 高度缓存，shell 阈值按半径和 GridRes 缩放；Foundry-1 地面从约 2001 chunks / 35 FPS 降到约 540 chunks / 187–205 FPS（1600×900）。
+- 落地/原点诊断：`-CosmLandingLog`、`-CosmOriginLog`；快速启动新增 `drop` 场景。
+- 低空 `-CosmStartAlt` 现在按地形高度放置；低于大气顶时以零速度投放，不再从地下以轨道速度弹飞。
 
 ### Changed
 
@@ -39,6 +41,8 @@
 - PQS fallback 祖先碰撞：焦点 50 km 内显示的块不再受 `CollisionLODLevel` 限制，流式前沿也有物理孪生。
 - PQS 详细星球仲裁改为优先使用飞船 `GetOrbitElements` 的父体/当前 SOI；修复 Vesper 80 km 仍保持 Ceria 详细、Vesper 只剩 hex shell 的问题。
 - shell 覆盖阈值按星球半径平方缩放（128–2000 块），小卫星不会永远停留在低分辨率 hex shell。
+- 浮动原点 frame drag 改由 Orbit 在 `PushToActors`/`FeedFrameAnchor` 之后驱动；近地 10 km 内禁止 rebase，阈值提高到 50 km。
+- PQS 四叉树移到 `TG_PostUpdateWork`，焦点位置改用 planet-relative 世界差，避免把单帧轨道位移叠加到 LOD 距离。
 - 默认控制面板移除旧 `WINDOW` / `EXEC` 传送按钮。
 - 技术文档入口迁移到 `Docs/README.md`；旧 README 归档到 `Docs/Archive/`。
 
@@ -49,6 +53,9 @@
 - 跨立方体面/同 LOD 共享边的高度与方向连续性回归测试。
 - EVA 退出后遗留 local tile 继续压制 PQS：PQS-only 路径现在会销毁 tile 并恢复 PQS/球壳。
 - 多星球实测发现 Dustmoon 近地矩形网格、Foundry-1 低空偏暗；已记录为 PLAN-T28，待专项排查。
+- 落地抖动：近地 rebase 与 PQS 焦点单帧轨道位移会造成相机/地形相对跳变；已加 clearance 门限、Orbit 驱动 origin、PQS post-update。30 FPS 落地后 vessel step=0、相机 <0.05 cm。
+- 流式 chunk 在 frame drag 之后用新 origin 定位，导致新块相对已有地形偏移一帧行星位移；视觉/碰撞上传改为相对 planet actor 定位。
+- `-CosmStartAlt=2` 在 Foundry-1 高地会从地下以 4.4 km/s 轨道速度触地；现在按地形高度放置，低空为垂直投放。
 - 架构窗口打开时左键点击与飞行 look 冲突；光标在面板上时抑制 look/放置/地图滚轮。
 - 普通 `7` 同时绑定自动转移和旧 `WarpTransfer` 时间跳转；旧入口改为 `Shift+7`，普通 `7` 只执行节点自动转移。
 - 架构窗口的 Solid Slate 背景与自适应布局。

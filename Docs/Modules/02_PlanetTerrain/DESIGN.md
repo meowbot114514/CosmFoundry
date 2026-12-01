@@ -159,6 +159,46 @@ OutMesh.Vertices[Idx] = (UniM - OutCenterUniM) * 100.0;
 
 **不要**把 `PlanetUniM + Dir*R` 直接存成 float 顶点；那会在 2,000 km 尺度上产生米级抖动。
 
+### 4.1 浮动原点与 PQS 时序
+
+`UCosmOriginSubsystem` 的 frame drag 不能早于本帧天体位置解析：
+
+```text
+Orbit::Tick
+  ResolveAllPositions
+  PushToActors          // planet actor 使用本帧 P
+  FeedFrameAnchor       // FrameBody = 本帧 P
+  Origin::TickAfterOrbit // frame drag 使用同一 P
+```
+
+PQS 四叉树本身在 `TG_PostUpdateWork` 运行，并且焦点位置用：
+
+```cpp
+FocusUniM = PlanetUniM + (FocusWorld - PlanetWorld) / 100.0;
+```
+
+不要用 `Origin->ToUniverseM(FocusWorld)`：那会把 SOI 天体本帧的轨道位移
+（30–100 m/帧）叠加到焦点上，在地面接近 L2 split 阈值，随帧率触发
+split/merge 翻转。两者共享同一个 world origin，世界坐标差就是稳定的
+body-relative 位置。
+
+近地 10 km 内禁止 world-origin rebase；触地时相机贴近地面，任何
+actor/mapping 的一帧不一致都会表现为整块地形/相机跳动。
+
+流式上传 chunk 时也不能用 `Origin->ToWorldCm(CenterUniM)` 定位组件：
+
+```cpp
+// 错：上传发生在 frame drag 之后，新块用新 origin，旧块仍用旧 origin
+MeshComp->SetWorldLocation(Origin->ToWorldCm(CenterUniM));
+
+// 对：相对 planet actor 定位，与父级和已有块共享同一帧状态
+MeshComp->SetRelativeLocation(
+    (CenterUniM - Planet->GetUniversePosMeters()) * 100.0);
+```
+
+否则新流进来的块会相对已有地形偏移一帧行星位移（30–100 m），表现为
+流式前沿的 pop/抖动。视觉与碰撞组件都必须这样定位。
+
 ## 5. 视觉层与物理层
 
 ### 5.1 分离

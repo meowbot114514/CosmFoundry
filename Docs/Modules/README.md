@@ -110,7 +110,7 @@ CosmFoundry (Game)
 | 模块 | 成熟度 | 完成度 | 最近验证 | 主要风险 |
 |---|---|---:|---|---|
 | 01 Core Framework | Beta | 55% | 构建、5+5 自动化测试、origin smoke | 无全局存档；场景切换仍靠内存 handoff |
-| 02 Planet & Terrain | Beta | 82% | 13 项自动化测试；PQS-only；跨面 fan；固定 LOD；近地 540 chunks/200 FPS | EVA 仍用 tile 桥接；水面颜色块待改 |
+| 02 Planet & Terrain | Beta | 84% | 13 项自动化测试；PQS-only；跨面 fan；固定 LOD；近地 540 chunks/200 FPS；落地 step=0 | EVA 仍用 tile 桥接；水面颜色块待改 |
 | 03 Part System | Alpha | 45% | 目录/统计/发射路径 | 无 PartModule 生命周期；数据资产未完全落盘 |
 | 04 Assembly System | Beta | 60% | VAB 编辑、craft schema、发射 | 分离拓扑/子装配/物理接头未完成 |
 | 05 Physics & Simulation | Beta | 68% | Kepler/Lambert/SOI/自动转移 smoke | 无 n-body；碰撞/热/结构仍是近似 |

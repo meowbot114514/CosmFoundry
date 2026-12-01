@@ -43,6 +43,12 @@ public:
 	virtual TStatId GetStatId() const override;
 	//~ End FTickableGameObject
 
+	/** Frame drag must run after the orbit subsystem has resolved and pushed
+	 *  this frame's body positions. World subsystems tick in registration
+	 *  order (Core before Orbital), so let the orbit tick drive this one. */
+	void TickAfterOrbit(float DeltaTime);
+	void SetOrbitDriven(bool bInOrbitDriven) { bOrbitDriven = bInOrbitDriven; }
+
 	/** Universe point (m) that currently maps to UE world (0,0,0). */
 	FVector GetUniverseOriginM() const { return UniverseOriginM; }
 
@@ -87,6 +93,20 @@ public:
 	void SetFrameDragEnabled(bool bEnabled) { bFrameDragEnabled = bEnabled; }
 	bool IsFrameDragEnabled() const { return bFrameDragEnabled; }
 
+	/** Current clearance above the local surface (m), supplied by the
+	 *  controller. Rebasing is suppressed near the ground so a threshold
+	 *  crossing cannot shift the world during final descent/touchdown. */
+	void SetSurfaceClearanceM(double InClearanceM)
+	{
+		SurfaceClearanceM = FMath::Max(InClearanceM, 0.0);
+	}
+
+	/** QA counters: how many times the world origin has moved, and the last
+	 *  frame's SOI-body drag. Used by the landing/origin probe. */
+	int32 GetRebaseCount() const { return RebaseCount; }
+	FVector GetLastRebaseDeltaM() const { return LastRebaseDeltaM; }
+	double GetLastFrameDragM() const { return LastFrameDragM; }
+
 private:
 	void ApplyRebase(const FIntVector& NewOriginWorldCm);
 
@@ -100,6 +120,18 @@ private:
 	FVector LastFrameBodyUniM = FVector::ZeroVector;
 	FCosmBodyHandle FrameBodyHandle;
 
-	/** Rebase when the focus drifts this far (m) from the current world origin. */
-	static constexpr double RebaseThresholdMeters = 20000.0;
+	/** Rebase when the focus drifts this far (m) from the current world origin.
+	 *  50 km keeps float centimetre precision well under a millimetre at the
+	 *  focus (LWC handles the rest) and, importantly, avoids a rebase during
+	 *  the final descent/touchdown where a one-frame actor/mapping mismatch is
+	 *  visible as a camera/terrain jolt. */
+	static constexpr double RebaseThresholdMeters = 50000.0;
+
+	int32 RebaseCount = 0;
+	FVector LastRebaseDeltaM = FVector::ZeroVector;
+	double LastFrameDragM = 0.0;
+	double SurfaceClearanceM = 1.0e9;
+	bool bOrbitDriven = false;
+	bool bOriginLog = false;
+	double OriginLogTime = -1000.0;
 };
