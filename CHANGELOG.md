@@ -26,6 +26,7 @@
 - 3 项 Decoupler 自动化 + SaveRoundTrip schema。
 - 分离子图克隆为独立 `AVessel`，stage 重基到 0，继承位置/速度 + 冲量/姿态/分级燃料；测试总数 20。
 - 演示入口：`-CosmCatalogCraft`（应用目录火箭）+ `-CosmStageAfter=<sec>`（自动分级分离）。
+- 修复分离后操作即抖动：飞船状态带 universe time 戳，rails 根数按状态时间打 epoch，离开 rails 前先推进到当前时刻，manual 积分与 rails 共用 universe time delta；子船继承母船状态时间。
 - `CosmBuildChunkCollisionMesh`：与视觉同 `GridRes`、同邻居 fanning 的精确碰撞孪生。
 - 跨立方体面 coarse/fine fanning：构建查询允许跨面邻居层级；偶数 `GridRes` 下细块 even 顶点与粗块顶点对齐。
 - 多星球视觉 QA 入口：`-CosmPlanetTour`、`-CosmStartBody=<Name> -CosmStartAlt=<Km>`、`CosmOrbitBody <Name> <Km>`。

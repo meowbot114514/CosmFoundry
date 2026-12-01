@@ -205,6 +205,8 @@ CosmFoundry/
 | `-CosmSaveAfter=<sec>` | QA：运行 N 秒后保存 `quick` 槽 |
 | `-CosmCatalogCraft` | QA：8 s 后把当前飞船替换成目录火箭（含 decoupler） |
 | `-CosmStageAfter=<sec>` | QA：运行 N 秒后自动按 Space 分级，用于演示分离 |
+| `-CosmVesselLog` | QA：逐帧记录船只 universe/world/rel 状态、rails 标志和油门 |
+| `-CosmVesselLogEvery` | QA：不做 30 Hz 节流，每帧记录（用于同一帧对比多艘船） |
 
 存档控制台命令（游戏内 `~`）：
 
