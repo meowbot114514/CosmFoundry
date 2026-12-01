@@ -24,6 +24,9 @@
 - 固定 LOD QA 模式：`-CosmFixedLOD=<Level>` / `CosmFixedLOD <Level>`；六个面强制同一细分等级。
 - 快速启动：根目录 `LaunchGame.cmd` / 桌面快捷方式；内置普通、PQS、固定 LOD、多星球巡测、单体、再入、smoke 场景菜单，并自动选择较新的构建。
 - 新增同 LOD 跨面接缝与 2×2 网格自动化测试，总测试数 13。
+- PQS 网格完整性校验：拒绝空顶点/索引越界/属性数量不一致的 chunk，不再用坏网格替换旧网格。
+- `CosmTerrainStats` + HUD `TERRAIN`：chunks/vis/failed/verts/tris/updates/frame/minL/maxL/levels。
+- 孤立排查开关：`-CosmFlatTerrain`、`-CosmUnlitTerrain`、`-CosmFlatColor`、`-CosmNoOcean`。
 
 ### Changed
 

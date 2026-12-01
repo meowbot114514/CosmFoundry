@@ -51,6 +51,14 @@ UE 5.8 的 KSP 式航天 + 星球殖民框架。核心模拟（轨道、时间�
 8) Foundry-1 20 km reentry
 9) Auto-transfer smoke (headless)
 10) Custom body / altitude
+11) Flat sphere (no height)
+12) Six faces, one chunk each
+13) Unlit vertex color
+14) Fixed LOD 5 at 2 km
+15) Unlit + flat white color
+16) Dynamic PQS at 2 km
+17) Unlit + flat white at 2 km
+18) Unlit + flat white + no ocean
 ```
 
 也可以直接指定场景：
@@ -178,6 +186,10 @@ CosmFoundry/
 | `-CosmStartBody=Vesper -CosmStartAlt=80` | 单天体快速 QA 探针 |
 | `-CosmFixedLOD=5` | 关闭动态 LOD，六个面强制同一细分等级（QA） |
 | `CosmFixedLOD <Level>` | 运行时切换固定 LOD；`-1` 恢复动态 |
+| `-CosmFlatTerrain` | 隔离实验 A：高度=0 的纯球面 |
+| `-CosmUnlitTerrain` | 隔离实验 D：无光照顶点色 |
+| `-CosmFlatColor` | 顶点色全白，排除颜色/水面干扰 |
+| `-CosmNoOcean` | 隐藏海洋球，区分蓝色水面与网格空洞 |
 
 ## 注意
 

@@ -1061,6 +1061,36 @@ void ACosmPlayerController::Tick(float DeltaTime)
 		{
 			GEngine->AddOnScreenDebugMessage(
 				12, 0.0f, FColor(140, 205, 255), GetSoiTargetSummary());
+
+			if (UWorld* World = GetWorld())
+			{
+				UCosmOrbitSubsystem* Orbit =
+					World->GetSubsystem<UCosmOrbitSubsystem>();
+				AVessel* Vessel = Cast<AVessel>(GetPawn());
+				if (Orbit && Vessel)
+				{
+					FOrbitalElements Elements;
+					FCosmBodyHandle Parent;
+					Vessel->GetOrbitElements(Elements, Parent);
+					ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(
+						Orbit->GetBodyActor(Parent));
+					if (Planet && Planet->Terrain)
+					{
+						GEngine->AddOnScreenDebugMessage(
+							14, 0.0f, FColor(175, 215, 175),
+							FString::Printf(
+								TEXT("TERRAIN chunks=%d vis=%d fail=%d verts=%d tris=%d upd=%d fixed=%d L=%d"),
+								Planet->Terrain->GetBuiltChunkCount(),
+								Planet->Terrain->GetVisibleChunkCount(),
+								Planet->Terrain->GetFailedChunkCount(),
+								Planet->Terrain->GetTotalVertexCount(),
+								Planet->Terrain->GetTotalTriangleCount(),
+								Planet->Terrain->GetMeshUpdatesThisFrame(),
+								Planet->Terrain->IsFixedLOD() ? 1 : 0,
+								Planet->Terrain->GetFixedLODLevel()));
+					}
+				}
+			}
 		}
 		else
 		{
