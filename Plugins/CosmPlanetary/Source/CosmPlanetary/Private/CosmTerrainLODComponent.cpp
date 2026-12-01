@@ -140,6 +140,17 @@ void UCosmTerrainLODComponent::InitPlanet(ACosmPlanetActor* InPlanet)
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmTerrainLOD: wireframe material enabled"));
 		}
+		// Skirts default off: edge fanning already seals known LOD
+		// transitions and cross-face tests show matching vertices. A 6 m
+		// vertical skirt on an unknown/cross-face edge appears as a bright
+		// diagonal wall at ground level. -CosmSkirts restores the fallback.
+		bNoSkirts = !FParse::Param(
+			FCommandLine::Get(), TEXT("CosmSkirts"));
+		if (bNoSkirts)
+		{
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmTerrainLOD: skirts disabled (default)"));
+		}
 	}
 }
 
@@ -765,15 +776,17 @@ void UCosmTerrainLODComponent::StartChunkBuild(
 	const UPlanetDefinition* Definition = Planet->GetPlanetDefinition();
 	const FVector PlanetUniM = Planet->GetUniversePosMeters();
 	const int32 Resolution = GridRes;
+	const bool bAddSkirts = !bNoSkirts;
 
 	Async(EAsyncExecution::ThreadPool,
 		[Result, Promise, Sampler, Definition, PlanetUniM, Resolution,
-			bTwoSidedMaterial, Neighbors]()
+			bTwoSidedMaterial, Neighbors, bAddSkirts]()
 		{
 			Result->bSuccess = CosmBuildChunkMesh(
 				*Sampler, *Definition, PlanetUniM, Result->Quad, Resolution,
 				Result->MeshData, Result->CenterUniM, Result->CenterHeightM,
-				bTwoSidedMaterial, Neighbors, true);
+				bTwoSidedMaterial, Neighbors, /*bFanEdges=*/true,
+				bAddSkirts);
 			Promise->SetValue(Result);
 		});
 }

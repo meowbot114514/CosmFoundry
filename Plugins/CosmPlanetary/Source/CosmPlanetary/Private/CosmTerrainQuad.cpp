@@ -454,8 +454,13 @@ bool CosmBuildChunkMesh(
 			for (int32 H = 0; H < 2; ++H)
 			{
 				const uint8 NeighborLevel = Level[H];
-				const bool bNeedsSkirt = NeighborLevel == CosmNoNeighborLevel
-					|| NeighborLevel < Quad.Level;
+				// A known coarser neighbour is already sealed by FanEdge():
+				// the fine edge vertices are collapsed onto the coarse chord.
+				// Adding a 2-6 m vertical skirt there as well produces bright
+				// strips/walls at every LOD transition, which is exactly what
+				// the player sees as a surface seam near the ground. Skirts are
+				// only a fallback for an unknown/cross-face edge.
+				const bool bNeedsSkirt = NeighborLevel == CosmNoNeighborLevel;
 				if (!bNeedsSkirt)
 				{
 					continue;

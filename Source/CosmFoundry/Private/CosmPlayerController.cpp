@@ -419,6 +419,10 @@ void ACosmPlayerController::BeginPlay()
 
 	bLandingProbeEnabled = FParse::Param(
 		FCommandLine::Get(), TEXT("CosmLandingLog"));
+	FParse::Value(
+		FCommandLine::Get(), TEXT("CosmHoldAlt="), CosmHoldAltitudeKm);
+	bCosmLookDown = FParse::Param(
+		FCommandLine::Get(), TEXT("CosmLookDown"));
 
 	if (World && !bSurfaceWorld
 		&& FParse::Param(FCommandLine::Get(), TEXT("CosmDropLanding")))
@@ -1256,12 +1260,58 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 		{
 			TerrainHeightM = FMath::Max(TerrainHeightM, PqsDef->SeaLevelMeters);
 		}
-		const double GroundRadiusM = Info.SurfaceRadiusM + TerrainHeightM;
-		const double AltitudeAboveGroundM = DistanceM - GroundRadiusM;
+		double GroundRadiusM = Info.SurfaceRadiusM + TerrainHeightM;
+		double AltitudeAboveGroundM = DistanceM - GroundRadiusM;
+
+		// The height field is the ideal surface; the rendered/collision mesh
+		// is a chord through it and sits slightly lower on slopes. Near the
+		// ground, use the actual collision surface for the contact plane so
+		// the model stands on what the player sees instead of floating above
+		// it by the chord error.
+		if (AltitudeAboveGroundM < 500.0)
+		{
+			FHitResult ContactHit;
+			FCollisionQueryParams ContactParams(
+				SCENE_QUERY_STAT(CosmGroundContact), false, Vessel);
+			const FVector VesselWorldCm = Vessel->GetActorLocation();
+			if (World->LineTraceSingleByChannel(
+				ContactHit,
+				VesselWorldCm + RadialDir * 50000.0,
+				VesselWorldCm - RadialDir * 50000.0,
+				ECC_WorldStatic, ContactParams))
+			{
+				const double HitAltM = (Origin->ToUniverseM(ContactHit.ImpactPoint)
+					- Info.UniPosM).Size() - Info.SurfaceRadiusM;
+				// The ocean sphere has no collision; a trace over water hits
+				// the seabed. Keep the analytic sea-level contact in that case,
+				// otherwise the vessel would sink below the visible water.
+				const bool bBelowSea = PqsDef && PqsDef->bHasOcean
+					&& HitAltM < PqsDef->SeaLevelMeters;
+				if (!bBelowSea)
+				{
+					GroundRadiusM = Info.SurfaceRadiusM + HitAltM;
+					AltitudeAboveGroundM = DistanceM - GroundRadiusM;
+				}
+			}
+		}
+
 		Vessel->SetCameraGroundClearanceM(
 			FMath::Max(AltitudeAboveGroundM, 0.0));
 		Origin->SetSurfaceClearanceM(
 			FMath::Max(AltitudeAboveGroundM, 0.0));
+
+		if (CosmHoldAltitudeKm > 0.0f)
+		{
+			const double HoldAltM = static_cast<double>(CosmHoldAltitudeKm) * 1000.0;
+			Vessel->SetBodyRelativeState(
+				Soi, RadialDir * (GroundRadiusM + HoldAltM), FVector::ZeroVector);
+			Vessel->SetLandedSleep(true);
+			Vessel->SetCameraGroundClearanceM(HoldAltM);
+			Vessel->ClearCameraWorldClamp();
+			Origin->SetSurfaceClearanceM(HoldAltM);
+			bSeamlessLanded = false;
+			return;
+		}
 
 		if (bLandingProbeEnabled && AltitudeAboveGroundM < 300.0)
 		{
@@ -1293,8 +1343,25 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 						- Planet->GetUniversePosMeters();
 					const double CamToPlanetCm = FVector::Dist(
 						CamWorldCm, PlanetWorldCm);
+					FHitResult GroundHit;
+					FCollisionQueryParams GroundParams(
+						SCENE_QUERY_STAT(CosmLandingGround), false, Vessel);
+					const bool bGroundHit = World->LineTraceSingleByChannel(
+						GroundHit,
+						CamWorldCm + RadialDir * 50000.0,
+						CamWorldCm - RadialDir * 50000.0,
+						ECC_WorldStatic, GroundParams);
+					double TraceAltM = -1.0;
+					double TraceDeltaM = 0.0;
+					if (bGroundHit)
+					{
+						TraceAltM = (Origin->ToUniverseM(GroundHit.ImpactPoint)
+							- Info.UniPosM).Size() - Info.SurfaceRadiusM;
+						TraceDeltaM = TraceAltM
+							- (GroundRadiusM - Info.SurfaceRadiusM);
+					}
 					UE_LOG(LogTemp, Display,
-						TEXT("CosmLanding: t=%.2f agl=%.3f dist=%.3f stepCm=%.4f maxStepCm=%.4f camStepCm=%.4f maxCamStepCm=%.4f rel=(%.3f,%.3f,%.3f) vel=(%.3f,%.3f,%.3f) vesselWorld=(%.1f,%.1f,%.1f) camWorld=(%.1f,%.1f,%.1f) planetWorld=(%.1f,%.1f,%.1f) planetMapErrM=%.4f camPlanetCm=%.1f worldOrigin=(%d,%d,%d) uniOriginM=(%.2f,%.2f,%.2f) rebases=%d dragM=%.3f"),
+						TEXT("CosmLanding: t=%.2f agl=%.3f dist=%.3f stepCm=%.4f maxStepCm=%.4f camStepCm=%.4f maxCamStepCm=%.4f rel=(%.3f,%.3f,%.3f) vel=(%.3f,%.3f,%.3f) vesselWorld=(%.1f,%.1f,%.1f) camWorld=(%.1f,%.1f,%.1f) planetWorld=(%.1f,%.1f,%.1f) planetMapErrM=%.4f camPlanetCm=%.1f traceHit=%d traceAlt=%.3f traceDelta=%.3f worldOrigin=(%d,%d,%d) uniOriginM=(%.2f,%.2f,%.2f) rebases=%d dragM=%.3f"),
 						Now, AltitudeAboveGroundM, DistanceM, StepCm,
 						LandingProbeMaxStepCm, CamStepCm,
 						LandingProbeMaxCamStepCm,
@@ -1306,6 +1373,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 						CamWorldCm.X, CamWorldCm.Y, CamWorldCm.Z,
 						PlanetWorldCm.X, PlanetWorldCm.Y, PlanetWorldCm.Z,
 						PlanetMapErrM.Size(), CamToPlanetCm,
+						bGroundHit ? 1 : 0, TraceAltM, TraceDeltaM,
 						World->OriginLocation.X, World->OriginLocation.Y,
 						World->OriginLocation.Z,
 						Origin->GetUniverseOriginM().X,
@@ -1361,7 +1429,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 		// hard per-frame position pin. That is stable against jitter, lets the
 		// vessel settle on slopes, and allows takeoff as soon as thrust exceeds
 		// weight.
-		constexpr double RootClearanceM = 40.0;
+		const double RootClearanceM = Vessel->GetGroundContactClearanceM();
 		Vessel->SetGroundContact(GroundRadiusM, RootClearanceM);
 
 		if (bSeamlessLanded && Vessel->GetThrottle() > 0.05)
@@ -1695,7 +1763,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 		else
 		{
 		const double GroundM = Map->GetGroundZLocal(LocalM.X, LocalM.Y);
-		constexpr double RootClearanceM = 40.0;
+		const double RootClearanceM = Vessel->GetGroundContactClearanceM();
 
 		// Radial touchdown clamp. Using the tangent-plane LocalM.Z here was
 		// wrong once the vessel had travelled tens of km from the tile center:
@@ -2317,7 +2385,7 @@ void ACosmPlayerController::UpdateAnchoredCamera(float DeltaSeconds)
 			FMath::Atan2(
 				FVector::DotProduct(Forward0, North),
 				FVector::DotProduct(Forward0, East)));
-		CameraPitchDeg = -15.0;
+		CameraPitchDeg = bCosmLookDown ? -86.0 : -15.0;
 		bCameraAnchorValid = true;
 	}
 

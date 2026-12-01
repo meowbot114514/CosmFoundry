@@ -32,6 +32,9 @@
 | PLAN-T37 | 落地抖动与浮动原点排查 | P0 | DONE | `-CosmLandingLog`/`-CosmOriginLog`；30 FPS 落地后 vessel step=0，相机 <0.05 cm |
 | PLAN-T38 | PQS LOD 去 origin 单帧误差 | P0 | DONE | focus 用 planet-relative 世界差；PQS tick 移到 `TG_PostUpdateWork`；Origin 由 Orbit tick 驱动 |
 | PLAN-T39 | 流式 chunk 相对 planet 定位 | P0 | DONE | 视觉/碰撞上传不再用 `ToWorldCm`；避免新块偏移一帧行星位移 |
+| PLAN-T40 | 22 km 以下 shell/PQS 接缝 | P0 | DONE | 30 km 以下 PQS 64 块即隐藏 shell；24.4 km 实测 shell=0 |
+| PLAN-T41 | 竖直 skirt 亮色斜墙 | P0 | DONE | 已知 LOD 由 fanning 密封；视觉块默认不加 skirt，`-CosmSkirts` 回滚 |
+| PLAN-T42 | 物理接触面与显示面统一 | P0 | DONE | 接触 clearance 由模型最低点计算；近地用碰撞网格 line trace；root agl 13.6 m，traceDelta -0.31 m |
 
 ## 2. 下一步（P0）
 

@@ -223,7 +223,33 @@ planet actor 世界位置。
 `updates/frame=0`。视觉与碰撞块都使用 planet-relative 定位，不再在
 frame drag 之后用新 origin 放置。
 
-## 7. 手工验收
+## 7. 低空接缝/物理层复测（2026-12-01）
+
+```powershell
+.\LaunchGame.cmd -Scenario hold8
+.\LaunchGame.cmd -Scenario hold22
+```
+
+判定：
+
+```text
+22 km：shell=0，PQS 单独接管；无 shell/PQS 大块接缝
+8 km ：无 shell 隐藏 pop；wireframe 表面连续
+视觉块默认无 skirt；-CosmSkirts 可回滚
+```
+
+落地接触：
+
+```text
+旧的 agl = 39.8 m（root，模型悬浮约 27 m）
+新的 agl = 13.6 m（root，模型底部约 0.5 m）
+traceHit=1，traceDelta ≈ -0.31 m（碰撞网格 vs 高度场）
+```
+
+flat white + wireframe 对照：去掉 skirt 后，原来的亮色斜墙消失；
+`noSection=0 boundsBad=0 failed=0`。
+
+## 8. 手工验收
 
 | ID | 场景 | 步骤 | 期望 |
 |---|---|---|---|
@@ -235,7 +261,7 @@ frame drag 之后用新 origin 放置。
 | PLAN-M06 | 海洋 | 海岸/海面低空 | 海面平整；水下地形不穿出 |
 | PLAN-M07 | 长时间悬停 | 在阈值高度悬停 60 s | 不出现 split/merge 闪烁 |
 
-## 8. 日志断言
+## 9. 日志断言
 
 ```text
 CosmVis <planet> dist=... alt=... pqs=1 chunks=... vis=...
@@ -249,7 +275,7 @@ CosmTouchdown: PQS landing ...
 - `frozen=1` 只应出现在着陆静止状态。
 - 不应出现 `CosmSeamless: handoff PQS -> local tile`（默认 PQS-only 下）。
 
-## 9. 性能检查
+## 10. 性能检查
 
 | 指标 | 采集方式 | 目标 |
 |---|---|---|
@@ -258,7 +284,7 @@ CosmTouchdown: PQS landing ...
 | 可见块数 | `CosmVis` | 近地数百级，随 LOD 收敛 |
 | 碰撞 cook 时间 | `bUseAsyncCooking` / Insights | 不阻塞游戏线程 |
 
-## 10. 缺口
+## 11. 缺口
 
 1. 没有实际的“飞行接缝”自动化；当前是纯几何测试。
 2. 跨面测试覆盖了 2:1/偶数 `GridRes`；未覆盖 fallback 层级差 >4 的回退 skirt 情况。

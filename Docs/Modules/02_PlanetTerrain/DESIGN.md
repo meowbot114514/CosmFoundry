@@ -230,11 +230,29 @@ CosmBuildChunkCollisionMesh(...)
 
 `CollisionMatchesVisual` 测试逐顶点、逐索引比较。
 
+视觉块现在默认 **不加 skirt**：已知邻居的 LOD 差已经由 `FanEdge`
+接到粗边弦，跨面同/粗/细接缝也有测试覆盖。旧逻辑在未知/粗邻居边
+加 2–6 m 竖直裙边，近地相机会把它看成亮色斜墙/接缝。
+`-CosmSkirts` 仅作为回滚开关；碰撞块始终不加 skirt。
+
 ### 5.3 LOD 切换
 
 - 视觉块显示/隐藏时，对应碰撞组件同步启用/禁用。
 - 视觉块因邻居拓扑重建时，碰撞体强制重建。
 - `CollisionGridRes != 0` 仅作为性能实验；非 0 时内部网格是更粗的弦，可能与视觉有高度差，不满足“统一”承诺。
+
+### 5.4 落地接触
+
+控制器不再使用固定的 40 m root clearance：
+
+```text
+GroundContactClearanceM = -LowestPartZ + 0.5 m
+```
+
+离地 500 m 内，从飞船位置向下对 PQS 碰撞块做一次 line trace，
+用命中点半径作为接触球半径；这样物理接触跟随碰撞网格，而不是
+理想高度场。水面以下不采用 trace（海洋球无碰撞），继续使用解析
+海平面。
 
 ## 6. 当前 PQS-only 路径
 
