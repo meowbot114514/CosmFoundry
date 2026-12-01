@@ -802,6 +802,16 @@ protected:
 	FVector SeamlessTouchdownDir = FVector(0.0, 0.0, 1.0);
 	double SeamlessTouchdownRadiusM = 0.0;
 
+	/** Landing/origin probe: log the body-relative state and the origin
+	 *  mapping for a few seconds around touchdown. Enabled by -CosmLandingLog. */
+	bool bLandingProbeEnabled = false;
+	double LandingProbeEndTime = 0.0;
+	double LandingProbeLogTime = -1000.0;
+	FVector LandingProbePrevRelPosM = FVector::ZeroVector;
+	FVector LandingProbePrevCamWorldCm = FVector::ZeroVector;
+	double LandingProbeMaxStepCm = 0.0;
+	double LandingProbeMaxCamStepCm = 0.0;
+
 	/** Shared-world EVA state. When true the pawn is ACosmSurfaceCharacter in
 	 *  the space world; the landed vessel and its local surface tile remain
 	 *  live instead of being replaced by a separate level. */

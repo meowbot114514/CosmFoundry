@@ -60,6 +60,7 @@ UE 5.8 的 KSP 式航天 + 星球殖民框架。核心模拟（轨道、时间�
 17) Unlit + flat white at 2 km
 18) Unlit + flat white + no ocean + no shell
 19) Wireframe + no ocean + no shell
+20) Landing drop + origin/jitter probe
 ```
 
 也可以直接指定场景：
@@ -193,6 +194,8 @@ CosmFoundry/
 | `-CosmNoOcean` | 隐藏海洋球，区分蓝色水面与网格空洞 |
 | `-CosmNoShell` | 隐藏远景球壳，只保留 PQS |
 | `-CosmWireframe` | 使用引擎 WireframeMaterial 检查几何 |
+| `-CosmLandingLog` | 记录触地前后 8 s 的 body-relative/相机/origin 状态 |
+| `-CosmOriginLog` | 每秒记录 world/universe origin 与 frame drag |
 
 ## 注意
 

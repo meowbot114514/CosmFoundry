@@ -417,6 +417,9 @@ void ACosmPlayerController::BeginPlay()
 	bUseLocalTileSurface = FParse::Param(
 		FCommandLine::Get(), TEXT("CosmTileSurface"));
 
+	bLandingProbeEnabled = FParse::Param(
+		FCommandLine::Get(), TEXT("CosmLandingLog"));
+
 	if (World && !bSurfaceWorld
 		&& FParse::Param(FCommandLine::Get(), TEXT("CosmDropLanding")))
 	{
@@ -1213,6 +1216,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 	// Fallback clearance: sea-level altitude. The PQS/local-tile branches below
 	// replace it with the true height above ground.
 	Vessel->SetCameraGroundClearanceM(AltitudeM);
+	Origin->SetSurfaceClearanceM(AltitudeM);
 
 	RefreshCameraMode(*Vessel, Info, AltitudeM);
 	UpdateAtmosphereForAltitude(AltitudeM, Planet);
@@ -1256,6 +1260,63 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 		const double AltitudeAboveGroundM = DistanceM - GroundRadiusM;
 		Vessel->SetCameraGroundClearanceM(
 			FMath::Max(AltitudeAboveGroundM, 0.0));
+		Origin->SetSurfaceClearanceM(
+			FMath::Max(AltitudeAboveGroundM, 0.0));
+
+		if (bLandingProbeEnabled && AltitudeAboveGroundM < 300.0)
+		{
+			const double Now = World->GetTimeSeconds();
+			if (LandingProbeEndTime <= 0.0)
+			{
+				LandingProbeEndTime = Now + 8.0;
+				LandingProbePrevRelPosM = RelPosM;
+				LandingProbePrevCamWorldCm = Vessel->Camera
+					? Vessel->Camera->GetComponentLocation()
+					: Vessel->GetActorLocation();
+			}
+			if (Now <= LandingProbeEndTime)
+			{
+				const FVector CamWorldCm = Vessel->Camera
+					? Vessel->Camera->GetComponentLocation()
+					: Vessel->GetActorLocation();
+				const double StepCm = (RelPosM - LandingProbePrevRelPosM).Size() * 100.0;
+				const double CamStepCm =
+					(CamWorldCm - LandingProbePrevCamWorldCm).Size();
+				LandingProbeMaxStepCm = FMath::Max(LandingProbeMaxStepCm, StepCm);
+				LandingProbeMaxCamStepCm = FMath::Max(
+					LandingProbeMaxCamStepCm, CamStepCm);
+				if (Now - LandingProbeLogTime >= 0.25)
+				{
+					LandingProbeLogTime = Now;
+					const FVector PlanetWorldCm = Planet->GetActorLocation();
+					const FVector PlanetMapErrM = Origin->ToUniverseM(PlanetWorldCm)
+						- Planet->GetUniversePosMeters();
+					const double CamToPlanetCm = FVector::Dist(
+						CamWorldCm, PlanetWorldCm);
+					UE_LOG(LogTemp, Display,
+						TEXT("CosmLanding: t=%.2f agl=%.3f dist=%.3f stepCm=%.4f maxStepCm=%.4f camStepCm=%.4f maxCamStepCm=%.4f rel=(%.3f,%.3f,%.3f) vel=(%.3f,%.3f,%.3f) vesselWorld=(%.1f,%.1f,%.1f) camWorld=(%.1f,%.1f,%.1f) planetWorld=(%.1f,%.1f,%.1f) planetMapErrM=%.4f camPlanetCm=%.1f worldOrigin=(%d,%d,%d) uniOriginM=(%.2f,%.2f,%.2f) rebases=%d dragM=%.3f"),
+						Now, AltitudeAboveGroundM, DistanceM, StepCm,
+						LandingProbeMaxStepCm, CamStepCm,
+						LandingProbeMaxCamStepCm,
+						RelPosM.X, RelPosM.Y, RelPosM.Z,
+						RelVelMps.X, RelVelMps.Y, RelVelMps.Z,
+						Vessel->GetActorLocation().X,
+						Vessel->GetActorLocation().Y,
+						Vessel->GetActorLocation().Z,
+						CamWorldCm.X, CamWorldCm.Y, CamWorldCm.Z,
+						PlanetWorldCm.X, PlanetWorldCm.Y, PlanetWorldCm.Z,
+						PlanetMapErrM.Size(), CamToPlanetCm,
+						World->OriginLocation.X, World->OriginLocation.Y,
+						World->OriginLocation.Z,
+						Origin->GetUniverseOriginM().X,
+						Origin->GetUniverseOriginM().Y,
+						Origin->GetUniverseOriginM().Z,
+						Origin->GetRebaseCount(), Origin->GetLastFrameDragM());
+				}
+				LandingProbePrevRelPosM = RelPosM;
+				LandingProbePrevCamWorldCm = CamWorldCm;
+			}
+		}
 
 		// Camera ground clamp: sample the PQS height at the camera's own
 		// sub-point and keep the rendered camera above it. Free-look at ground
@@ -13625,14 +13686,31 @@ void ACosmPlayerController::CosmOrbitBody(
 	}
 
 	const double AltM = FMath::Max(static_cast<double>(AltitudeKm), 1.0) * 1000.0;
-	const double RadiusM = Target.SurfaceRadiusM + AltM;
-	// Park on the day side so the visual test has useful lighting. The orbit
-	// normal is taken from the body's own heliocentric motion.
+	// Altitude is above the local terrain, not the datum sphere. The old
+	// SurfaceRadius+Alt placement put a 2 km start several kilometres
+	// underground on Foundry-1's 4.8 km highlands and produced an instant
+	// "touchdown" at orbital speed.
 	FVector Up = (-Target.UniPosM).GetSafeNormal();
 	if (Up.IsNearlyZero())
 	{
 		Up = FVector(0.0, 0.0, 1.0);
 	}
+	double TerrainHeightM = 0.0;
+	if (ACosmPlanetActor* TargetPlanet = Cast<ACosmPlanetActor>(
+		Orbit->GetBodyActor(Target.Handle)))
+	{
+		TerrainHeightM = TargetPlanet->GetHeightAtDirMeters(Up);
+		if (const UPlanetDefinition* Def = TargetPlanet->GetPlanetDefinition())
+		{
+			if (Def->bHasOcean)
+			{
+				TerrainHeightM = FMath::Max(TerrainHeightM, Def->SeaLevelMeters);
+			}
+		}
+	}
+	const double RadiusM = Target.SurfaceRadiusM + TerrainHeightM + AltM;
+	// Park on the day side so the visual test has useful lighting. The orbit
+	// normal is taken from the body's own heliocentric motion.
 	FVector Normal = FVector::CrossProduct(Up, Target.UniVelMps).GetSafeNormal();
 	if (Normal.IsNearlyZero())
 	{
@@ -13640,8 +13718,19 @@ void ACosmPlayerController::CosmOrbitBody(
 	}
 	const FVector Tangent = FVector::CrossProduct(Normal, Up).GetSafeNormal();
 	const FVector RelPosM = Up * RadiusM;
-	const FVector RelVelMps = Tangent * FMath::Sqrt(Target.GM / RadiusM);
-	if (!Vessel->ForceRailsStateAround(
+	// Below the atmosphere top a circular orbit is not a valid state: the
+	// vessel immediately drops to manual flight and would cross the ground at
+	// ~4 km/s. Start a low-altitude QA pass as a vertical drop instead.
+	const bool bSuborbital = AltM < Target.AtmosphereTopM + 5000.0;
+	const FVector RelVelMps = bSuborbital
+		? FVector::ZeroVector
+		: Tangent * FMath::Sqrt(Target.GM / RadiusM);
+	if (bSuborbital)
+	{
+		Vessel->SetUniverseState(
+			Target.UniPosM + RelPosM, FVector::ZeroVector);
+	}
+	else if (!Vessel->ForceRailsStateAround(
 		Target.Handle, Target.UniPosM + RelPosM, RelVelMps))
 	{
 		CosmShowMessage(TEXT("Could not place vessel in that body's SOI"), FColor::Orange);
@@ -13656,8 +13745,11 @@ void ACosmPlayerController::CosmOrbitBody(
 		Origin->SetFocusActor(Vessel);
 	}
 	CosmShowMessage(
-		FString::Printf(TEXT("%s orbit: %.0f km circular, rails on"),
-			*Target.Name.ToString(), AltM / 1000.0),
+		bSuborbital
+			? FString::Printf(TEXT("%s suborbital drop: %.0f km above ground"),
+				*Target.Name.ToString(), AltM / 1000.0)
+			: FString::Printf(TEXT("%s orbit: %.0f km circular, rails on"),
+				*Target.Name.ToString(), AltM / 1000.0),
 		FColor(120, 235, 180));
 	FCosmBodyHandle FoundSoi = Orbit->FindSOIBody(Target.UniPosM + RelPosM);
 	FCosmBodyInfo FoundInfo;

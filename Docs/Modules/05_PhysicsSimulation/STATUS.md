@@ -14,6 +14,8 @@
 - 机动节点/节点链、有限点火、自动转移（Lambert/相位窗/捕获/圆轨）。
 - 自动转移 smoke：Dustmoon，出发节点，`PASS`。
 - 气动阻力/升力/压心、再入热、结构载荷近似、PQS 地面接触弹簧。
+- 落地抖动定位：`-CosmLandingLog` 记录触地前后 body-relative/相机/origin 状态；30 FPS 下落地后 `vessel step=0.0000 cm`、相机步进 < 0.05 cm。
+- 浮动原点顺序修正：Orbit 在 `PushToActors`/`FeedFrameAnchor` 后驱动 Origin frame drag；近地 10 km 内禁止 rebase，阈值 50 km，避免触地时整世界平移。
 
 ## 2. 进行中
 
@@ -36,6 +38,7 @@
 3. **热/结构是近似**：没有材料分层/烧蚀/真实约束。
 4. **manual 积分确定性未声明**：不同帧率可能产生不同结果。
 5. **旧调试命令仍可 teleport**：自动转移主路径已清理，但全项目未完全禁止。
+6. **大 teleport 后的首次 rebase 仍可能有一帧不一致**：`SetNewWorldOrigin` 在焦点刚切换/传送的同一帧没有稳定移动新焦点；近地已用 10 km clearance 禁止 rebase，轨道 teleport 仍需继续收敛。
 
 ## 5. 下一里程碑
 

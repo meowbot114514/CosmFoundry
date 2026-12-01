@@ -88,6 +88,12 @@ namespace
 UCosmTerrainLODComponent::UCosmTerrainLODComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	// The orbit and floating-origin subsystems tick in TickObjects, after the
+	// normal actor tick groups. Running the quadtree in PostUpdateWork means
+	// the planet actor and focus actor are seen in the same frame/frame-drag
+	// state, instead of differencing a current focus against last frame's
+	// planet position (which made close LOD splits flip with frame rate).
+	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 }
 
 void UCosmTerrainLODComponent::InitPlanet(ACosmPlanetActor* InPlanet)
@@ -213,9 +219,19 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 		return;
 	}
 
-	const FVector FocusUniM = Origin->ToUniverseM(Focus->GetActorLocation());
-	CurrentFocusUniM = FocusUniM;
 	const FVector PlanetUniM = Planet->GetUniversePosMeters();
+
+	// Derive the focus position from the world-space offset to the planet,
+	// not from ToUniverseM(FocusWorld). The origin subsystem applies the SOI
+	// body's frame drag after actor ticks, so at PQS tick time ToUniverseM()
+	// adds one frame of planetary orbital motion (~40-200 m) to the focus.
+	// At ground level that error is comparable to the L2 split threshold and
+	// makes chunks flip between LODs every frame. Both actor transforms share
+	// the same (stale) world origin, so their difference is body-relative and
+	// stable.
+	const FVector FocusUniM = PlanetUniM
+		+ (Focus->GetActorLocation() - Planet->GetActorLocation()) / 100.0;
+	CurrentFocusUniM = FocusUniM;
 	const double PlanetRadiusM = Planet->GetPlanetDefinition()->RadiusMeters;
 	const double CamAltM = FMath::Max(FVector::Dist(FocusUniM, PlanetUniM) - PlanetRadiusM, 100.0);
 
@@ -809,15 +825,18 @@ UProceduralMeshComponent* UCosmTerrainLODComponent::AcquireChunkMesh()
 void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 {
 	ACosmPlanetActor* Planet = PlanetActor.Get();
-	UWorld* World = GetWorld();
-	if (!Planet || !World)
+	if (!Planet)
 	{
 		return;
 	}
 
-	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
-	const FVector CenterWorldCm = Origin
-		? Origin->ToWorldCm(Result.CenterUniM) : FVector::ZeroVector;
+	// Position the chunk relative to the planet actor, not via ToWorldCm().
+	// Uploads run after the origin's frame drag; using the new origin here
+	// while the planet actor (and every existing chunk) still carries the
+	// previous frame's origin shifts a freshly streamed chunk by one frame of
+	// planetary motion, which reads as a pop/jitter at the streaming frontier.
+	const FVector CenterRelCm = (Result.CenterUniM
+		- Planet->GetUniversePosMeters()) * 100.0;
 
 	const int64 Key = static_cast<int64>(Result.Quad.Key());
 	FCosmChunkEntry* Existing = Chunks.Find(Key);
@@ -861,7 +880,7 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	const TArray<FLinearColor>& VertexColors = bFlatColor
 		? DebugColors : Result.MeshData.Colors;
 
-	MeshComp->SetWorldLocation(CenterWorldCm);
+	MeshComp->SetRelativeLocation(CenterRelCm);
 	MeshComp->CreateMeshSection_LinearColor(
 		0, Result.MeshData.Vertices, Result.MeshData.Triangles,
 		Result.MeshData.Normals, Result.MeshData.UVs, VertexColors,
@@ -986,8 +1005,7 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 	bool bForce)
 {
 	ACosmPlanetActor* Planet = PlanetActor.Get();
-	UWorld* World = GetWorld();
-	if (!Planet || !World || (Entry.bCollisionBuilt && !bForce)
+	if (!Planet || (Entry.bCollisionBuilt && !bForce)
 		|| !Planet->GetSampler() || !Planet->GetPlanetDefinition())
 	{
 		return;
@@ -1009,8 +1027,8 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 		return;
 	}
 
-	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
-	const FVector CenterWorldCm = Origin ? Origin->ToWorldCm(CenterUniM) : FVector::ZeroVector;
+	const FVector CenterRelCm = (CenterUniM
+		- Planet->GetUniversePosMeters()) * 100.0;
 
 	UProceduralMeshComponent* Collision = Entry.CollisionMesh.Get();
 	if (!Collision)
@@ -1035,7 +1053,7 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 		Entry.CollisionMesh = Collision;
 	}
 
-	Collision->SetWorldLocation(CenterWorldCm);
+	Collision->SetRelativeLocation(CenterRelCm);
 	// Replacing section 0 also replaces the cooked collision body. This keeps
 	// physics and visuals on the same edge topology after a neighbour rebuild.
 	Collision->CreateMeshSection_LinearColor(

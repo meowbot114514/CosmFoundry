@@ -186,7 +186,44 @@ Wireframe 结果：540 chunks，`tris=2488320`（单面材质复制背面），�
 
 水面分类检查：`CosmTerrainQuad.cpp` 中 `bWater = H < SeaLevel` 是**逐顶点**判断，不是按 Chunk 中心；低 LOD 的块状海岸线来自顶点色插值/采样密度，不是整块水体翻转。
 
-## 6. 手工验收
+## 6. 落地抖动/浮动原点复测（2026-12-01）
+
+命令：
+
+```powershell
+.\LaunchGame.cmd -Scenario drop
+# 或
+UnrealEditor.exe <project> -game -windowed \
+  -CosmStartBody=Foundry-1 -CosmStartAlt=2 \
+  -CosmLandingLog -CosmOriginLog -ExecCmds="t.MaxFPS 30"
+```
+
+判定：
+
+```text
+触地后 Vessel stepCm = 0.0000
+相机 stepCm < 0.05
+CosmTerrainStats updates/frame=0
+近地无 CosmOrigin: rebase
+```
+
+30 FPS 实测：
+
+```text
+chunks=584 vis=546 noSection=0 boundsBad=0 failed=0
+vessel stepCm=0.0000
+camera stepCm=0.000–0.044
+```
+
+同时验证：`-CosmOriginLog` 每秒打印 world origin / universe origin /
+frameDrag；`-CosmLandingLog` 打印触地前后 8 s 的 body-relative 状态和
+planet actor 世界位置。
+
+流式上传统一性：`noSection=0`、`boundsBad=0`、`failed=0`；落定后
+`updates/frame=0`。视觉与碰撞块都使用 planet-relative 定位，不再在
+frame drag 之后用新 origin 放置。
+
+## 7. 手工验收
 
 | ID | 场景 | 步骤 | 期望 |
 |---|---|---|---|
@@ -198,7 +235,7 @@ Wireframe 结果：540 chunks，`tris=2488320`（单面材质复制背面），�
 | PLAN-M06 | 海洋 | 海岸/海面低空 | 海面平整；水下地形不穿出 |
 | PLAN-M07 | 长时间悬停 | 在阈值高度悬停 60 s | 不出现 split/merge 闪烁 |
 
-## 7. 日志断言
+## 8. 日志断言
 
 ```text
 CosmVis <planet> dist=... alt=... pqs=1 chunks=... vis=...
@@ -212,7 +249,7 @@ CosmTouchdown: PQS landing ...
 - `frozen=1` 只应出现在着陆静止状态。
 - 不应出现 `CosmSeamless: handoff PQS -> local tile`（默认 PQS-only 下）。
 
-## 8. 性能检查
+## 9. 性能检查
 
 | 指标 | 采集方式 | 目标 |
 |---|---|---|
@@ -221,7 +258,7 @@ CosmTouchdown: PQS landing ...
 | 可见块数 | `CosmVis` | 近地数百级，随 LOD 收敛 |
 | 碰撞 cook 时间 | `bUseAsyncCooking` / Insights | 不阻塞游戏线程 |
 
-## 9. 缺口
+## 10. 缺口
 
 1. 没有实际的“飞行接缝”自动化；当前是纯几何测试。
 2. 跨面测试覆盖了 2:1/偶数 `GridRes`；未覆盖 fallback 层级差 >4 的回退 skirt 情况。

@@ -2,7 +2,7 @@
 
 > 更新：2026-12-01  
 > 成熟度：Beta  
-> 完成度：82%
+> 完成度：84%
 
 ## 1. 本次完成
 
@@ -135,7 +135,50 @@ FPS≈35
 
 优化主要来自：draw call/组件数下降、LOD 高度采样缓存、shell 更早隐藏。
 
-## 6. PQS 问题清单（A–D）
+## 6. 落地抖动与浮动原点（2026-12-01）
+
+新增诊断：
+
+```text
+-CosmLandingLog   记录触地前后 8 s 的 body-relative 位置/速度、
+                  相机世界位置、planet actor 位置、origin/rebase 统计
+-CosmOriginLog    每秒记录 world origin、universe origin、frame drag
+```
+
+结论：
+
+1. **Frame drag 正常**：着陆后 `vesselWorld` 与 `camWorld` 保持不变，
+   `stepCm=0.0000`，相机步进 < 0.05 cm；PQS `updates/frame=0`。
+2. **世界原点 rebase 在地面不应触发**：触地时如果 world origin 正好跨过
+   阈值，`SetNewWorldOrigin` 会在同一帧移动所有 actor；近地相机对任何
+   actor/mapping 偏差都非常敏感。现在 `SurfaceClearanceM < 10 km` 时禁止
+   rebase，阈值提高到 50 km，触地前不再移动世界原点。
+3. **PQS 不再通过 `ToUniverseM(FocusWorld)` 取焦点**：原写法会把 SOI 天体
+   本帧的轨道位移（30–100 m/帧）叠加到焦点上；在地面这已经接近 L2 split
+   阈值，会随帧率产生 LOD 翻转。现在用
+   `PlanetUniM + (FocusWorld - PlanetWorld)`，两者共享同一 origin，差值
+   是稳定的 body-relative 位置。
+4. **Origin 由 Orbit tick 驱动**：`UCosmOrbitSubsystem::Tick` 在
+   `PushToActors` / `FeedFrameAnchor` 之后调用
+   `UCosmOriginSubsystem::TickAfterOrbit`，避免 Core 子系统先 tick 时用
+   上一帧天体位移做 frame drag。
+5. **PQS 组件改到 `TG_PostUpdateWork`**：四叉树在 Orbit/Origin 之后运行，
+   看到的 planet/focus 变换属于同一帧状态。
+6. **Chunk 上传改用 planet-relative 定位**：`SetRelativeLocation((CenterUniM -
+   PlanetUniM)*100)`，不再在 frame drag 之后用 `ToWorldCm`；否则新流进来的
+   块会比已有地形偏移一帧行星位移，形成流式前沿 pop。
+
+30 FPS 实测（Foundry-1 2 km 投放，`t.MaxFPS 30`）：
+
+```text
+落地后 chunks=584 vis=546
+updates/frame=0
+vessel step=0.0000 cm
+camera step=0.000–0.044 cm
+rebase 只发生在进入近地前的初始化阶段
+```
+
+## 7. PQS 问题清单（A–D）
 
 | 问题 | 根因 | 状态 | 证据 |
 |---|---|---|---|
@@ -144,7 +187,7 @@ FPS≈35
 | C. 高度函数不连续 | 块局部坐标/噪声输入不一致 | 已解决 | 高度只依赖全局单位方向；面边测试通过 |
 | D. LOD 切换不稳定 | 滞回集合每帧重置，分支不可达 | 已修复 | `PrevSplitNodes` + `SplitHysteresis` 测试 |
 
-## 7. 仍存在的风险
+## 8. 仍存在的风险
 
 1. **跨面未对齐层级**：差 1 级且 `GridRes` 为偶数时已 fan；fallback 层级差超过 `GridRes` 覆盖范围或奇数分辨率时回退 skirt。
 2. **EVA tile 桥**：按 E 进入 EVA 仍会 spawn local tile 并压制 PQS；与“去掉 tile 层”的最终目标不一致。
@@ -152,8 +195,9 @@ FPS≈35
 4. **水面/水文**：PQS 海洋球与地形水、local tile 水文尚未统一。
 5. **精确碰撞成本**：高 LOD 可见块多时，碰撞 cook 成本需测量。
 6. **实际飞行未回归**：几何测试通过，但尚未在 C481 上完成 100 km→地面全程目视验收。
+7. **大 teleport 后的首次 rebase**：焦点刚切换/传送时 `SetNewWorldOrigin` 可能有一帧没有移动新焦点；近地已禁止 rebase，轨道 teleport 仍需处理。
 
-## 8. 验证基线
+## 9. 验证基线
 
 | 项 | 结果 |
 |---|---|
@@ -162,7 +206,7 @@ FPS≈35
 | 本模块测试 | 8/8 passed |
 | 实际飞行 | 待做（PLAN-M01/M02/M05） |
 
-## 9. 下一里程碑
+## 10. 下一里程碑
 
 **M2：PQS 地表可用**
 
@@ -180,7 +224,7 @@ FPS≈35
 - 视觉与碰撞在同一位置给出同一高度
 ```
 
-## 10. 相关文档
+## 11. 相关文档
 
 - [需求](REQUIREMENTS.md)
 - [技术设计](DESIGN.md)
