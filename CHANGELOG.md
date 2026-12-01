@@ -23,7 +23,8 @@
 - PartModule M3 骨架：`UCosmPartModule` / `FCosmPartState` / engine/tank 子类，AVessel 聚合 `PartModules`；`BuildStates` 统一目录/统计；状态进入 schema 1 存档。
 - 3 项 Part 自动化 + SaveRoundTrip 扩展。
 - M4 分离拓扑：`FCosmDecouplerLink`（stage/子零件索引/冲量），`BuildDecouplerLinks`、`GetDecouplerLinks`，分级 debris 应用分离冲量。
-- 3 项 Decoupler 自动化 + SaveRoundTrip schema，测试总数 20。
+- 3 项 Decoupler 自动化 + SaveRoundTrip schema。
+- 分离子图克隆为独立 `AVessel`，stage 重基到 0，继承位置/速度 + 冲量/姿态/分级燃料；测试总数 20。
 - `CosmBuildChunkCollisionMesh`：与视觉同 `GridRes`、同邻居 fanning 的精确碰撞孪生。
 - 跨立方体面 coarse/fine fanning：构建查询允许跨面邻居层级；偶数 `GridRes` 下细块 even 顶点与粗块顶点对齐。
 - 多星球视觉 QA 入口：`-CosmPlanetTour`、`-CosmStartBody=<Name> -CosmStartAlt=<Km>`、`CosmOrbitBody <Name> <Km>`。

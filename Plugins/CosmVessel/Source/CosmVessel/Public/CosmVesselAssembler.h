@@ -44,6 +44,14 @@ namespace CosmVesselAssembler
 	COSMVESSEL_API TArray<FCosmDecouplerLink> BuildDecouplerLinks(
 		const UVesselDefinition& Definition);
 
+	/** Clone selected parts into a new definition with stage numbers rebased
+	 *  so the lowest child stage becomes 0. */
+	COSMVESSEL_API UVesselDefinition* BuildSubVesselDefinition(
+		const UVesselDefinition& Source,
+		const TArray<int32>& PartIndices,
+		UObject* Outer,
+		int32& OutMinStage);
+
 	/**
 	 * Spawn primitive part meshes attached to AttachRoot. OutMeshes and
 	 * OutStages are parallel; the caller owns/keeps them alive.

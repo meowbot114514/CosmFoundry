@@ -22,7 +22,7 @@
 
 | ID | 任务 | 优先级 | 状态 | 依赖 | 验收 |
 |---|---|---|---|---|---|
-| ASM-T10 | 显式分离拓扑 | P1 | DOING | 03 PartModule | 链接/冲量/测试已完成；子图生成独立 `AVessel` 仍待实现 |
+| ASM-T10 | 显式分离拓扑 | P1 | DOING | 03 PartModule | stage 子图/独立子级 AVessel/冲量已完成；径向挂点图与对接待做 |
 | ASM-T11 | 物理接头/结构失效 | P1 | TODO | 05 物理 | 过载/侧向载荷触发失效；有日志/HUD |
 | ASM-T12 | 子装配/蓝图 | P2 | TODO | ASM-T10 | 可保存/复用一组零件 |
 | ASM-T13 | craft schema 迁移框架 | P1 | TODO | ASM-T06 | 旧 schema 可迁移；未知新版本拒绝 |
