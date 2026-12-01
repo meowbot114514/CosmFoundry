@@ -798,6 +798,10 @@ protected:
 	bool bPqsEntryActive = false;
 	bool bPendingDropLanding = false;
 	double PendingDropLandingTime = 0.0;
+	/** QA: hold the vessel at this altitude above terrain (km); 0 = off. */
+	float CosmHoldAltitudeKm = 0.0f;
+	/** QA: start the anchored camera looking almost straight down. */
+	bool bCosmLookDown = false;
 	double LastTouchdownLogTime = -1000.0;
 	FVector SeamlessTouchdownDir = FVector(0.0, 0.0, 1.0);
 	double SeamlessTouchdownRadiusM = 0.0;

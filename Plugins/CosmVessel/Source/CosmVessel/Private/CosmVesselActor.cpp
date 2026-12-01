@@ -380,16 +380,24 @@ void AVessel::BuildModularAssembly()
 		FVector Weighted = FVector::ZeroVector;
 		double MinZ = 0.0;
 		double MaxZ = 0.0;
+		double LowestZ = 0.0;
 		for (const FCosmAeroPart& Part : AeroParts)
 		{
 			TotalMass += FMath::Max(Part.DryMassKg, 0.0);
 			Weighted += Part.RelPosM * FMath::Max(Part.DryMassKg, 0.0);
 			MinZ = FMath::Min(MinZ, Part.RelPosM.Z);
 			MaxZ = FMath::Max(MaxZ, Part.RelPosM.Z);
+			LowestZ = FMath::Min(
+				LowestZ, Part.RelPosM.Z - Part.DimsM.Z * 0.5);
 		}
 		CenterOfMassLocalM = TotalMass > 0.0
 			? Weighted / TotalMass : FVector::ZeroVector;
 		AirframeLengthM = FMath::Max(MaxZ - MinZ, 2.0);
+		// The manual integrator places the actor root on the contact sphere.
+		// RootClearance must therefore be the distance from the root to the
+		// lowest visible part, not an arbitrary 40 m; otherwise the rocket
+		// hovers far above the PQS mesh it is supposedly standing on.
+		GroundContactClearanceM = FMath::Max(-LowestZ + 0.5, 0.5);
 	}
 
 	// Axial occlusion: a part directly above/below with an overlapping

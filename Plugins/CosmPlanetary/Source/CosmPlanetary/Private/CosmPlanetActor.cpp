@@ -351,11 +351,20 @@ void ACosmPlanetActor::UpdateVisualState()
 		* FMath::Square(16.0 / static_cast<double>(TerrainGridRes));
 	const int32 CoverageChunkThreshold = FMath::Clamp(
 		FMath::RoundToInt(2000.0 * CoverageScale), 32, 2000);
+	// Below 30 km the shell is not a useful backdrop: it is inset 30 km and
+	// its low-resolution surface shows through the PQS frontier as large
+	// mismatched patches. It also used to hide only after ~500 chunks, which
+	// happened around 8 km and produced a visible pop during final descent.
+	// Once the local PQS has a basic ring, the shell can go away much earlier.
+	const int32 LowAltitudeCoverageChunks = 64;
+	const int32 EffectiveCoverageChunks = AltitudeM < 30000.0
+		? FMath::Min(CoverageChunkThreshold, LowAltitudeCoverageChunks)
+		: CoverageChunkThreshold;
 	const bool bNoShell = FParse::Param(
 		FCommandLine::Get(), TEXT("CosmNoShell"));
 	bool bShowShell = !bNoShell && (bFarShellOnly || !bArbiterDetailAllowed
 		|| bAbovePqsRange || AltitudeM > ShellBackdropEndM
-		|| (bPQSAllowed && (!bPQSReady || BuiltChunks < CoverageChunkThreshold)));
+		|| (bPQSAllowed && (!bPQSReady || BuiltChunks < EffectiveCoverageChunks)));
 	if (bNearTerrainSuppressed)
 	{
 		// The local high-detail tile owns the view; the controller hides the

@@ -89,6 +89,7 @@ public:
 	TArray<FVector> PartFlexVelCm;
 	FVector CenterOfMassLocalM = FVector::ZeroVector;
 	double AirframeLengthM = 10.0;
+	double GroundContactClearanceM = 40.0;
 	FVector AeroAngularVelocityRad = FVector::ZeroVector;
 
 	/** Reentry heating state. */
@@ -254,6 +255,11 @@ public:
 	/** Force the spring-arm camera to an absolute view rotation (anchored
 	 *  space camera). Does not rotate the rocket itself. */
 	void SetAnchoredCameraRotation(const FRotator& ViewRot);
+
+	/** Distance from the actor root to the lowest visible part of the active
+	 *  stack. The controller uses this as the terrain contact offset so the
+	 *  model stands on the surface instead of floating 40 m above it. */
+	double GetGroundContactClearanceM() const { return GroundContactClearanceM; }
 
 	/** Terrain contact spring for the manual double-precision flight. */
 	void SetGroundContact(double GroundRadiusM, double ContactOffsetM)

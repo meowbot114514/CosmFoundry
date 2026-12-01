@@ -131,6 +131,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LOD")
 	bool bWireframe = false;
 
+	/** Skirts default off: known neighbour LODs are sealed by edge fanning,
+	 *  and vertical skirts on unknown/cross-face edges appear as bright walls
+	 *  near the ground. `-CosmSkirts` restores the fallback. */
+	UPROPERTY(EditAnywhere, Category = "LOD")
+	bool bNoSkirts = true;
+
 	/** Grid cells per chunk side. 32 => 1089 verts per chunk. The default is
 	 *  paired with MaxLODLevel=15: same world-space sample density as 16/16,
 	 *  but 4x fewer chunk components and draw calls near the ground. */

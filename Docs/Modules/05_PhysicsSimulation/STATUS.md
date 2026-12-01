@@ -16,6 +16,7 @@
 - 气动阻力/升力/压心、再入热、结构载荷近似、PQS 地面接触弹簧。
 - 落地抖动定位：`-CosmLandingLog` 记录触地前后 body-relative/相机/origin 状态；30 FPS 下落地后 `vessel step=0.0000 cm`、相机步进 < 0.05 cm。
 - 浮动原点顺序修正：Orbit 在 `PushToActors`/`FeedFrameAnchor` 后驱动 Origin frame drag；近地 10 km 内禁止 rebase，阈值 50 km，避免触地时整世界平移。
+- 接地高度改为由模型最低点计算（`GroundContactClearanceM`），不再固定 40 m；离地 500 m 内用 PQS 碰撞块 line trace 作为接触面，Foundry-1 root agl 39.8 m → 13.6 m。
 
 ## 2. 进行中
 

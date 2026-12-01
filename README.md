@@ -61,6 +61,8 @@ UE 5.8 的 KSP 式航天 + 星球殖民框架。核心模拟（轨道、时间�
 18) Unlit + flat white + no ocean + no shell
 19) Wireframe + no ocean + no shell
 20) Landing drop + origin/jitter probe
+21) Hold 8 km AGL, no shell
+22) Hold 22 km AGL, no shell
 ```
 
 也可以直接指定场景：
@@ -196,6 +198,9 @@ CosmFoundry/
 | `-CosmWireframe` | 使用引擎 WireframeMaterial 检查几何 |
 | `-CosmLandingLog` | 记录触地前后 8 s 的 body-relative/相机/origin 状态 |
 | `-CosmOriginLog` | 每秒记录 world/universe origin 与 frame drag |
+| `-CosmHoldAlt=<km>` | 悬停在离地指定高度，适合检查接缝/接触 |
+| `-CosmLookDown` | 初始相机俯视 |
+| `-CosmSkirts` | 回滚：重新启用视觉块竖直 skirt（默认关闭） |
 
 ## 注意
 

@@ -18,6 +18,8 @@ param(
         "fixedground",
         "pqsground",
         "drop",
+        "hold8",
+        "hold22",
         "flatcolorground",
         "flatcolorland",
         "wireframe",
@@ -119,6 +121,8 @@ function Get-ScenarioArgs {
         "fixedground" { return @("-CosmFixedLOD=$FixedLevel", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         "pqsground"  { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         "drop"       { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=80", "-CosmDropLanding", "-CosmDropDelay=15", "-CosmLandingLog", "-CosmOriginLog") }
+        "hold8"      { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=8", "-CosmHoldAlt=8", "-CosmNoShell") }
+        "hold22"     { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=22", "-CosmHoldAlt=22", "-CosmNoShell") }
         "flatcolorground" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         "flatcolorland" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmNoOcean", "-CosmNoShell", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         "wireframe" { return @("-CosmWireframe", "-CosmNoOcean", "-CosmNoShell", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
@@ -251,6 +255,8 @@ while ($true) {
     Write-Host " 18) Unlit + flat white + no ocean + no shell - Foundry-1"
     Write-Host " 19) Wireframe + no ocean + no shell - Foundry-1"
     Write-Host " 20) Landing drop + origin/jitter probe - Foundry-1"
+    Write-Host " 21) Hold 8 km AGL, no shell - Foundry-1"
+    Write-Host " 22) Hold 22 km AGL, no shell - Foundry-1"
     Write-Host "  0) Exit"
     $choice = Read-Host "Select"
     switch ($choice) {
@@ -274,6 +280,8 @@ while ($true) {
         "18" { Start-Game "flatcolorland"; exit 0 }
         "19" { Start-Game "wireframe"; exit 0 }
         "20" { Start-Game "drop"; exit 0 }
+        "21" { Start-Game "hold8"; exit 0 }
+        "22" { Start-Game "hold22"; exit 0 }
         "0" { exit 0 }
         default { Write-Host "Unknown choice: $choice" -ForegroundColor Yellow }
     }
