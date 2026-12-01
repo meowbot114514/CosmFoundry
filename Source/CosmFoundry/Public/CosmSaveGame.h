@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
 #include "CosmOrbitalTypes.h"
+#include "CosmPartModule.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmVesselTypes.h"
 #include "CosmSaveGame.generated.h"
@@ -84,6 +85,9 @@ struct FCosmPlayerSave
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	TArray<double> StageFuelKg;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	TArray<FCosmPartState> PartStates;
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	bool bHasVabConfig = false;

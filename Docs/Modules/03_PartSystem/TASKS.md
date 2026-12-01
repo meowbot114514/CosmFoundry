@@ -13,18 +13,20 @@
 | PART-T05 | 统计聚合 | P0 | DONE | `ComputeStats` |
 | PART-T06 | VAB craft 序列化 | P0 | DONE | `CosmVabSubsystem::SaveCraft` |
 | PART-T07 | 零件实例 stage/transform | P0 | DONE | `FCosmVesselPartInstance` |
+| PART-T15 | PartModule 骨架 + 状态容器 | P0 | DONE | `UCosmPartModule`、`FCosmPartState`、`CosmPartModules::BuildStates` |
+| PART-T16 | 目录/统计/未知 ID/存档测试 | P0 | DONE | `Part.Catalog`、`Part.ModuleStats`、`Part.UnknownId`、`Core.SaveRoundTrip` |
 
 ## 2. 进行中 / 下一步
 
 | ID | 任务 | 优先级 | 状态 | 依赖 | 验收 |
 |---|---|---|---|---|---|
-| PART-T08 | 定义 `UCosmPartModule` 接口 | P1 | TODO | 无 | 模块可挂载；`OnStart/OnTick/OnStage` 被调用 |
-| PART-T09 | 零件状态容器 | P1 | TODO | PART-T08 | 每个 part 有可序列化状态（资源、损伤、开关） |
+| PART-T08 | 定义 `UCosmPartModule` 接口 | P1 | DOING | 无 | 模块已挂载/OnStage；`OnStart/OnTick` 待接 AVessel tick |
+| PART-T09 | 零件状态容器 | P1 | DONE | PART-T08 | `FCosmPartState` 已入存档；资源/损伤字段待 M6 |
 | PART-T10 | 目录迁移到 DataAsset | P1 | TODO | 无 | 新增零件不改代码；`CosmPartCatalog` 仅 fallback |
 | PART-T11 | 零件 schema/迁移 | P1 | TODO | PART-T10 | 旧 craft 可加载；未知新版本拒绝 |
 | PART-T12 | 电池/太阳能/RCS 消费者 | P1 | TODO | 06 资源系统 | EC 消耗/充电/RCS 推力生效 |
 | PART-T13 | 零件目录 UI 增强 | P2 | TODO | 无 | 类别/搜索/详细参数 |
-| PART-T14 | 零件测试集 | P0 | TODO | 无 | 4 项自动化测试通过 |
+| PART-T14 | 零件测试集 | P0 | DONE | 无 | 3 项 Part 测试 + SaveRoundTrip；总计 17 项通过 |
 
 ## 3. PartModule 拆分
 

@@ -454,6 +454,7 @@ void AVessel::BuildModularAssembly()
 		}
 	}
 
+	RebuildPartModules();
 	ApplyStats();
 	UpdateCameraStructureCenter();
 
@@ -474,6 +475,41 @@ void AVessel::BuildModularAssembly()
 			Scale.X, Scale.Y, Scale.Z, Mesh->IsVisible() ? 1 : 0,
 			Mesh->GetStaticMesh() ? *Mesh->GetStaticMesh()->GetName() : TEXT("none"));
 	}
+}
+
+void AVessel::RebuildPartModules()
+{
+	PartModules.Reset();
+	if (!VesselDefinition)
+	{
+		return;
+	}
+	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+	{
+		if (!Instance.Part || Instance.Stage < CurrentStage)
+		{
+			continue;
+		}
+		if (UCosmPartModule* Module = CosmPartModules::CreateForPart(
+			this, Instance.Part, Instance.Stage))
+		{
+			PartModules.Add(Module);
+		}
+	}
+}
+
+TArray<FCosmPartState> AVessel::GetPartStates() const
+{
+	TArray<FCosmPartState> States;
+	States.Reserve(PartModules.Num());
+	for (const TObjectPtr<UCosmPartModule>& Module : PartModules)
+	{
+		if (Module)
+		{
+			States.Add(Module->GetState());
+		}
+	}
+	return States;
 }
 
 void AVessel::ApplyStats()

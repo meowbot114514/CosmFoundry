@@ -1,16 +1,16 @@
 # 03 · Part System — 测试用例
 
-> 当前：0 项专属自动化（统计/目录逻辑尚未单独测试）
+> 当前：3 项专属自动化 + SaveRoundTrip 覆盖 PartStates；全局 17/17
 
 ## 1. 自动化
 
 | ID | 测试 | 覆盖 | 状态 |
 |---|---|---|---|
-| PART-A01 | `CosmFoundry.Parts.CatalogLookup` | 已知/未知 PartId | TODO |
-| PART-A02 | `CosmFoundry.Parts.StatsAggregation` | 干质量、燃料、推力、Isp、Δv、TWR | TODO |
-| PART-A03 | `CosmFoundry.Parts.UnknownIdRejected` | 加载未知 part 时跳过/拒绝 | TODO |
-| PART-A04 | `CosmFoundry.Parts.CraftRoundTrip` | `FCosmVabPart` ↔ JSON ↔ 定义 | TODO |
-| PART-A05 | `CosmFoundry.Parts.ModuleLifecycle` | PartModule 启动/ticks/stage/save | TODO（接口未实现） |
+| PART-A01 | `CosmFoundry.Part.Catalog` | 目录非空、已知油箱/引擎、类别/参数 | PASS |
+| PART-A02 | `CosmFoundry.Part.ModuleStats` | PartModule 聚合 vs `ComputeStats`：质量/燃料/最大级推力 | PASS |
+| PART-A03 | `CosmFoundry.Part.UnknownId` | 未知 PartId 返回 null | PASS |
+| PART-A04 | `CosmFoundry.Core.SaveRoundTrip` | `FCosmPartState` 入档/读回 | PASS |
+| PART-A05 | `CosmFoundry.Part.ModuleLifecycle` | OnStart/OnTick/stage | DOING（接口骨架已存在） |
 
 ### PART-A02 期望
 
@@ -36,6 +36,6 @@
 ## 3. 缺口
 
 1. 目录是代码 seed，测试需要构造 `UPartDefinition`，没有资产驱动测试。
-2. 没有 PartModule，生命周期无从测试。
+2. PartModule 已挂载/OnStage，但 OnStart/OnTick 尚未接入 AVessel tick。
 3. 电池/太阳能/RCS 只有字段，没有行为断言。
 4. 统计测试应覆盖多级/助推器/捆绑，不只单级。
