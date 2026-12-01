@@ -38,6 +38,45 @@ UE 5.8 的 KSP 式航天 + 星球殖民框架。核心模拟（轨道、时间�
 
 ### 启动游戏
 
+最方便：双击根目录的 `LaunchGame.cmd`，或桌面快捷方式 `CosmFoundry Test`。会显示场景菜单：
+
+```text
+1) Foundry-1 120 km orbit
+2) Foundry-1 80 km PQS
+3) Fixed LOD 5 (Foundry-1 80 km)
+4) Multi-planet tour
+5) Vesper 80 km
+6) Dustmoon 90 km
+7) Ceria 80 km
+8) Foundry-1 20 km reentry
+9) Auto-transfer smoke (headless)
+10) Custom body / altitude
+```
+
+也可以直接指定场景：
+
+```powershell
+.\LaunchGame.cmd -Scenario fixed
+.\LaunchGame.cmd -Scenario tour
+.\LaunchGame.cmd -Scenario vesper
+.\LaunchGame.cmd -Scenario reentry
+```
+
+脚本会自动选择较新的构建：
+
+```text
+E:\uep\CosmFoundry\Binaries\...
+C:\uep\CosmFoundry\Binaries\...
+```
+
+需要强制使用某个项目时：
+
+```powershell
+.\LaunchGame.cmd -Scenario pqs -ProjectFile E:\uep\CosmFoundry\CosmFoundry.uproject
+```
+
+等价的手工启动：
+
 ```powershell
 & "E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
   "$PWD\CosmFoundry.uproject" -game -windowed -ResX=1600 -ResY=900 `
@@ -59,8 +98,9 @@ CosmFoundry/
     CosmColony/           # 建筑、放置、施工、资源流
   Scripts/
     Build/                # 本地/CI 构建脚本
-    Test/                 # Automation 测试运行器
+    Test/                 # Automation 测试 + 快速启动
     CI/                   # 构建 + 测试流水线入口
+  LaunchGame.cmd          # 双击快速启动 / 场景菜单
   Source/
     CosmFoundry/          # 世界编排、玩家控制、地图/HUD、VAB、地表
       Private/Tests/      # Unreal Automation 测试
