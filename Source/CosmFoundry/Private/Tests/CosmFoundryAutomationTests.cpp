@@ -916,7 +916,7 @@ namespace
 
 		FCosmVesselPartInstance Link;
 		Link.Part = Decoupler;
-		Link.Stage = 1;
+		Link.Stage = 0;
 		Link.RelTransform.SetLocation(FVector(0.0, 0.0, 0.0));
 		Definition->Parts.Add(Link);
 
@@ -958,10 +958,10 @@ bool FCosmDecouplerAttachTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("One decoupler link"), Links.Num(), 1);
 	if (Links.Num() == 1)
 	{
-		TestEqual(TEXT("Link separates stage 1"), Links[0].DecouplerStage, 1);
-		TestEqual(TEXT("Parent keeps stage 1"), Links[0].ParentStage, 1);
-		TestEqual(TEXT("Lower stage is the child"),
-			Links[0].ChildPartIndices.Num(), 1);
+		TestEqual(TEXT("Link separates stage 0"), Links[0].DecouplerStage, 0);
+		TestEqual(TEXT("Parent starts at stage 1"), Links[0].ParentStage, 1);
+		TestEqual(TEXT("Decoupler + lower stage are the child"),
+			Links[0].ChildPartIndices.Num(), 2);
 	}
 	return true;
 }
