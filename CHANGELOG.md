@@ -26,7 +26,9 @@
 - 新增同 LOD 跨面接缝与 2×2 网格自动化测试，总测试数 13。
 - PQS 网格完整性校验：拒绝空顶点/索引越界/属性数量不一致的 chunk，不再用坏网格替换旧网格。
 - `CosmTerrainStats` + HUD `TERRAIN`：chunks/vis/failed/verts/tris/updates/frame/minL/maxL/levels。
-- 孤立排查开关：`-CosmFlatTerrain`、`-CosmUnlitTerrain`、`-CosmFlatColor`、`-CosmNoOcean`。
+- 孤立排查开关：`-CosmFlatTerrain`、`-CosmUnlitTerrain`、`-CosmFlatColor`、`-CosmNoOcean`、`-CosmNoShell`、`-CosmWireframe`。
+- 逐 Chunk 统计：`noSection`、`boundsBad`、`bHasSection`、`bBoundsMismatch`。
+- 近地性能优化：GridRes=32 / MaxLODLevel=15 / SplitDistanceFactor=2.25，LOD 高度缓存，shell 阈值按半径和 GridRes 缩放；Foundry-1 地面从约 2001 chunks / 35 FPS 降到约 540 chunks / 187–205 FPS（1600×900）。
 
 ### Changed
 

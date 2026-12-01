@@ -209,6 +209,12 @@ bool CosmBuildChunkMesh(
 			// Ocean sphere mode keeps the underlying terrain un-flattened; the
 			// separate smooth sea sphere covers it. Legacy worlds keep the
 			// per-vertex sea-level clamp.
+			//
+			// Classification is intentionally PER VERTEX, not per chunk center.
+			// A chunk-center test would turn a whole chunk into water/land,
+			// producing large rectangular jumps at coastlines. At low LOD the
+			// per-vertex boundary can still look polygonal because the land/
+			// water color is interpolated over chunk-sized triangles.
 			const bool bWater = Planet.bHasOcean && H < Planet.SeaLevelMeters;
 			const bool bFlattenWater = Planet.bHasOcean
 				&& !Planet.SurfaceProfile.bUseOceanSphere;

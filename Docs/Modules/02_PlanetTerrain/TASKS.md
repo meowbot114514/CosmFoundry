@@ -26,6 +26,9 @@
 | PLAN-T31 | 固定 LOD QA 模式 | P0 | DONE | `-CosmFixedLOD=5` / `CosmFixedLOD <Level>`；6 面 6144 块稳定，无 split/merge 抖动 |
 | PLAN-T32 | Mesh 校验 / TerrainStats / HUD | P0 | DONE | `failed=0`；稳定后 `updates/frame=0`；HUD `TERRAIN` 行 |
 | PLAN-T33 | 海面/陆地颜色块排查 | P0 | TODO | `-CosmNoOcean -CosmUnlitTerrain -CosmFlatColor` 对照，区分水面/陆地/壳层 |
+| PLAN-T34 | 近地性能优化 | P0 | DONE | Grid32/L15/Split2.25 + LOD 高度缓存；Foundry 地面 540 chunks，FPS 187–205 |
+| PLAN-T35 | `-CosmNoShell` / Wireframe / 逐 Chunk 统计 | P0 | DONE | noSection=0、boundsBad=0；wireframe 表面连续 |
+| PLAN-T36 | 水面/陆地低 LOD 颜色改进 | P1 | TODO | 逐顶点分类已确认；需改善低 LOD 海岸线颜色/采样 |
 
 ## 2. 下一步（P0）
 

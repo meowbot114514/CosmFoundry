@@ -339,13 +339,17 @@ void ACosmPlanetActor::UpdateVisualState()
 	// A fixed 2000-chunk threshold only works for the 2000 km home world. On
 	// Vesper (350 km) an 80 km orbit only needs a few hundred chunks, so the
 	// shell never hid and its hex cells were visible as a giant low-res sphere.
+	const int32 TerrainGridRes = Terrain ? FMath::Max(Terrain->GridRes, 4) : 16;
 	const double CoverageScale = FMath::Square(
-		FMath::Max(RadiusM, 1.0) / 2000000.0);
+		FMath::Max(RadiusM, 1.0) / 2000000.0)
+		* FMath::Square(16.0 / static_cast<double>(TerrainGridRes));
 	const int32 CoverageChunkThreshold = FMath::Clamp(
-		FMath::RoundToInt(2000.0 * CoverageScale), 128, 2000);
-	bool bShowShell = bFarShellOnly || !bArbiterDetailAllowed
+		FMath::RoundToInt(2000.0 * CoverageScale), 32, 2000);
+	const bool bNoShell = FParse::Param(
+		FCommandLine::Get(), TEXT("CosmNoShell"));
+	bool bShowShell = !bNoShell && (bFarShellOnly || !bArbiterDetailAllowed
 		|| bAbovePqsRange || AltitudeM > ShellBackdropEndM
-		|| (bPQSAllowed && (!bPQSReady || BuiltChunks < CoverageChunkThreshold));
+		|| (bPQSAllowed && (!bPQSReady || BuiltChunks < CoverageChunkThreshold)));
 	if (bNearTerrainSuppressed)
 	{
 		// The local high-detail tile owns the view; the controller hides the

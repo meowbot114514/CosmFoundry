@@ -1079,9 +1079,11 @@ void ACosmPlayerController::Tick(float DeltaTime)
 						GEngine->AddOnScreenDebugMessage(
 							14, 0.0f, FColor(175, 215, 175),
 							FString::Printf(
-								TEXT("TERRAIN chunks=%d vis=%d fail=%d verts=%d tris=%d upd=%d fixed=%d L=%d"),
+								TEXT("TERRAIN chunks=%d vis=%d noSec=%d bBad=%d fail=%d verts=%d tris=%d upd=%d fixed=%d L=%d"),
 								Planet->Terrain->GetBuiltChunkCount(),
 								Planet->Terrain->GetVisibleChunkCount(),
+								Planet->Terrain->GetVisibleWithoutSectionCount(),
+								Planet->Terrain->GetBoundsMismatchCount(),
 								Planet->Terrain->GetFailedChunkCount(),
 								Planet->Terrain->GetTotalVertexCount(),
 								Planet->Terrain->GetTotalTriangleCount(),

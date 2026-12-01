@@ -58,7 +58,8 @@ UE 5.8 的 KSP 式航天 + 星球殖民框架。核心模拟（轨道、时间�
 15) Unlit + flat white color
 16) Dynamic PQS at 2 km
 17) Unlit + flat white at 2 km
-18) Unlit + flat white + no ocean
+18) Unlit + flat white + no ocean + no shell
+19) Wireframe + no ocean + no shell
 ```
 
 也可以直接指定场景：
@@ -190,6 +191,8 @@ CosmFoundry/
 | `-CosmUnlitTerrain` | 隔离实验 D：无光照顶点色 |
 | `-CosmFlatColor` | 顶点色全白，排除颜色/水面干扰 |
 | `-CosmNoOcean` | 隐藏海洋球，区分蓝色水面与网格空洞 |
+| `-CosmNoShell` | 隐藏远景球壳，只保留 PQS |
+| `-CosmWireframe` | 使用引擎 WireframeMaterial 检查几何 |
 
 ## 注意
 
