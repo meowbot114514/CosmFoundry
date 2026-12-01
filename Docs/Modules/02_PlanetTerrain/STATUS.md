@@ -2,7 +2,7 @@
 
 > 更新：2026-12-01  
 > 成熟度：Beta  
-> 完成度：78%
+> 完成度：82%
 
 ## 1. 本次完成
 
@@ -87,7 +87,55 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 - 真正缺失三角形若仍出现，优先用 `-CosmFlatColor -CosmUnlitTerrain` + `-CosmNoOcean` 对照；目前未复现 failed mesh。
 - 高 LOD 固定等级（6/7）成本较高，需单独测试。
 
-## 5. PQS 问题清单（A–D）
+## 5. 近地性能优化（2026-12-01）
+
+默认参数改为：
+
+```text
+GridRes = 32
+MaxLODLevel = 15
+SplitDistanceFactor = 2.25
+```
+
+三者的关系：
+
+- GridRes 翻倍 → 每个 Chunk 边长翻倍；
+- MaxLODLevel 减 1 → 世界采样密度不变；
+- SplitDistanceFactor 减半 → 近地高细节覆盖半径不变；
+- 结果：三角形数量基本不变，Chunk 组件/draw call 数约降到 1/4。
+
+同时：
+
+- `ComputeQuadCenterUniM` 缓存每个 Quad 的高度，避免每帧为 Quadtree 节点采样噪声。
+- shell 覆盖阈值同时按星球半径和 `GridRes` 缩放；Foundry-1 540 块即可隐藏 shell。
+- 未降低地平线剔除阈值：在 5 km 高度启用会把根面全部误剔除，需先修 focus 坐标一致性。
+
+Foundry-1 4.9 km AGL 实测：
+
+```text
+chunks=540
+vis=540
+verts=661500
+tris=1244160
+maxL=15
+noSection=0
+boundsBad=0
+failed=0
+updates/frame=0
+FPS 187–205 @1600×900
+```
+
+对比优化前：
+
+```text
+chunks≈2001
+tris≈1.28M
+FPS≈35
+```
+
+优化主要来自：draw call/组件数下降、LOD 高度采样缓存、shell 更早隐藏。
+
+## 6. PQS 问题清单（A–D）
 
 | 问题 | 根因 | 状态 | 证据 |
 |---|---|---|---|
@@ -96,7 +144,7 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 | C. 高度函数不连续 | 块局部坐标/噪声输入不一致 | 已解决 | 高度只依赖全局单位方向；面边测试通过 |
 | D. LOD 切换不稳定 | 滞回集合每帧重置，分支不可达 | 已修复 | `PrevSplitNodes` + `SplitHysteresis` 测试 |
 
-## 6. 仍存在的风险
+## 7. 仍存在的风险
 
 1. **跨面未对齐层级**：差 1 级且 `GridRes` 为偶数时已 fan；fallback 层级差超过 `GridRes` 覆盖范围或奇数分辨率时回退 skirt。
 2. **EVA tile 桥**：按 E 进入 EVA 仍会 spawn local tile 并压制 PQS；与“去掉 tile 层”的最终目标不一致。
@@ -105,7 +153,7 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 5. **精确碰撞成本**：高 LOD 可见块多时，碰撞 cook 成本需测量。
 6. **实际飞行未回归**：几何测试通过，但尚未在 C481 上完成 100 km→地面全程目视验收。
 
-## 7. 验证基线
+## 8. 验证基线
 
 | 项 | 结果 |
 |---|---|
@@ -114,7 +162,7 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 | 本模块测试 | 8/8 passed |
 | 实际飞行 | 待做（PLAN-M01/M02/M05） |
 
-## 8. 下一里程碑
+## 9. 下一里程碑
 
 **M2：PQS 地表可用**
 
@@ -132,7 +180,7 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 - 视觉与碰撞在同一位置给出同一高度
 ```
 
-## 9. 相关文档
+## 10. 相关文档
 
 - [需求](REQUIREMENTS.md)
 - [技术设计](DESIGN.md)

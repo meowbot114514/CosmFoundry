@@ -19,6 +19,7 @@ param(
         "pqsground",
         "flatcolorground",
         "flatcolorland",
+        "wireframe",
         "smoke",
         "custom"
     )]
@@ -117,7 +118,8 @@ function Get-ScenarioArgs {
         "fixedground" { return @("-CosmFixedLOD=$FixedLevel", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         "pqsground"  { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         "flatcolorground" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
-        "flatcolorland" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmNoOcean", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
+        "flatcolorland" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmNoOcean", "-CosmNoShell", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
+        "wireframe" { return @("-CosmWireframe", "-CosmNoOcean", "-CosmNoShell", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         default    { return @() }
     }
 }
@@ -244,7 +246,8 @@ while ($true) {
     Write-Host " 15) Unlit + flat white color - Dustmoon"
     Write-Host " 16) Dynamic PQS at 2 km - Foundry-1"
     Write-Host " 17) Unlit + flat white at 2 km - Foundry-1"
-    Write-Host " 18) Unlit + flat white + no ocean - Foundry-1"
+    Write-Host " 18) Unlit + flat white + no ocean + no shell - Foundry-1"
+    Write-Host " 19) Wireframe + no ocean + no shell - Foundry-1"
     Write-Host "  0) Exit"
     $choice = Read-Host "Select"
     switch ($choice) {
@@ -266,6 +269,7 @@ while ($true) {
         "16" { Start-Game "pqsground"; exit 0 }
         "17" { Start-Game "flatcolorground"; exit 0 }
         "18" { Start-Game "flatcolorland"; exit 0 }
+        "19" { Start-Game "wireframe"; exit 0 }
         "0" { exit 0 }
         default { Write-Host "Unknown choice: $choice" -ForegroundColor Yellow }
     }

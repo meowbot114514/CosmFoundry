@@ -66,6 +66,8 @@ struct FCosmChunkEntry
 
 	bool bBuilt = false;
 	bool bVisible = false;
+	bool bHasSection = false;
+	bool bBoundsMismatch = false;
 	bool bCollisionBuilt = false;
 	uint64 LastAccessFrame = 0;
 	uint64 LastNeighborCheckFrame = 0;
@@ -94,8 +96,11 @@ public:
 
 	// --- streaming tunables (behavior, not style) ---
 
+	/** Max quadtree level. With GridRes=32 this keeps the same ~3 m sample
+	 *  spacing as the old GridRes=16/level16 pair, with 4x fewer chunk
+	 *  components and draw calls. */
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "4", ClampMax = "24"))
-	int32 MaxLODLevel = 16;
+	int32 MaxLODLevel = 15;
 
 	/** QA/debug: bypass the distance quadtree and build every face down to
 	 *  exactly FixedLODLevel. All visible chunks then have the same LOD, which
@@ -122,12 +127,22 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LOD")
 	bool bFlatColor = false;
 
-	/** Grid cells per chunk side. 16 => 289 verts per chunk. */
-	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "4", ClampMax = "64"))
-	int32 GridRes = 16;
-
+	/** QA: override the terrain material with the engine wireframe material. */
 	UPROPERTY(EditAnywhere, Category = "LOD")
-	double SplitDistanceFactor = 4.5;
+	bool bWireframe = false;
+
+	/** Grid cells per chunk side. 32 => 1089 verts per chunk. The default is
+	 *  paired with MaxLODLevel=15: same world-space sample density as 16/16,
+	 *  but 4x fewer chunk components and draw calls near the ground. */
+	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "4", ClampMax = "64"))
+	int32 GridRes = 32;
+
+	/** Split distance is measured in chunk widths. Keep this paired with
+	 *  GridRes/MaxLODLevel: 32-grid chunks are twice as wide, so 2.25 keeps
+	 *  the same world-space detail radius as the old 16-grid/4.5 pair while
+	 *  using 4x fewer chunk components. */
+	UPROPERTY(EditAnywhere, Category = "LOD")
+	double SplitDistanceFactor = 2.25;
 
 	/** A quad that is already split only merges when the focus is this much
 	 *  farther than the split threshold. Stops LOD flip-flopping (flicker). */
@@ -170,6 +185,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "0", ClampMax = "1024"))
 	int32 MaxPooledChunkMeshes = 256;
 
+	/** Enable horizon culling once the camera is this high. Kept at 30 km for
+	 *  now: at lower altitude the focus->universe mapping can be one frame
+	 *  stale, and culling the root quads from that direction produced a fully
+	 *  empty terrain. Fix the focus mapping before lowering this. */
 	UPROPERTY(EditAnywhere, Category = "LOD")
 	double HorizonCullMinAltitudeM = 30000.0;
 
@@ -180,6 +199,8 @@ public:
 	int32 GetMeshUpdatesThisFrame() const { return MeshUpdatesThisFrame; }
 	int32 GetTotalVertexCount() const { return TotalVertices; }
 	int32 GetTotalTriangleCount() const { return TotalTriangles; }
+	int32 GetVisibleWithoutSectionCount() const { return VisibleWithoutSection; }
+	int32 GetBoundsMismatchCount() const { return BoundsMismatchChunks; }
 
 	int32 GetVisibleChunkCount() const
 	{
@@ -254,7 +275,7 @@ private:
 		double ChunkArcM,
 		const FVector& FocusUniM) const;
 	bool IsBeyondHorizon(const FVector& ChunkDirUni, double ChunkHalfArcM, const FVector& CamDirUni, double CamAltM, double PlanetRadiusM) const;
-	FVector ComputeQuadCenterUniM(const FCosmQuadId& Quad, double& OutChunkArcM) const;
+	FVector ComputeQuadCenterUniM(const FCosmQuadId& Quad, double& OutChunkArcM);
 
 	TWeakObjectPtr<ACosmPlanetActor> PlanetActor;
 
@@ -264,6 +285,11 @@ private:
 
 	/** Leaves of the current walk; neighbour queries and build priorities read this. */
 	TMap<uint64, FCosmQuadId> FrameLeaves;
+
+	/** Quad -> sampled center height (m). The quadtree visits nodes every
+	 *  frame; sampling the noise stack for each node was a large CPU cost.
+	 *  Heights are deterministic for a given planet, so cache them once. */
+	TMap<uint64, double> QuadCenterHeightCache;
 
 	/**
 	 * What is actually on screen this frame: built leaves plus the nearest
@@ -293,6 +319,8 @@ private:
 	int32 MeshUpdatesTotal = 0;
 	int32 TotalVertices = 0;
 	int32 TotalTriangles = 0;
+	int32 VisibleWithoutSection = 0;
+	int32 BoundsMismatchChunks = 0;
 
 	uint64 FrameCounter = 0;
 	bool bInitialized = false;

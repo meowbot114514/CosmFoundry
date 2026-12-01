@@ -153,7 +153,40 @@ bValidateChunkMesh
   3. 壳层在流式早期透出。
 - 用 `-CosmNoOcean -CosmUnlitTerrain -CosmFlatColor` 可区分“空洞”与“蓝色水面”。
 
-## 5. 手工验收
+## 5. 性能与隔离复测（2026-12-01）
+
+优化后 Foundry-1 4.9 km AGL：
+
+```text
+GridRes=32 MaxLOD=15 SplitDistanceFactor=2.25
+chunks=540 vis=540
+verts=661500 tris=1244160
+noSection=0 boundsBad=0 failed=0
+updates/frame=0
+FPS 187–205 @1600×900
+```
+
+对比优化前：
+
+```text
+chunks≈2001 tris≈1.28M FPS≈35
+```
+
+隔离开关验证：
+
+```text
+-CosmNoShell             shell 不再参与
+-CosmWireframe           引擎 WireframeMaterial，表面连续
+-CosmNoOcean             隐藏海洋球
+-CosmUnlitTerrain        无光照
+-CosmFlatColor           顶点全白
+```
+
+Wireframe 结果：540 chunks，`tris=2488320`（单面材质复制背面），表面连续，无缺块。
+
+水面分类检查：`CosmTerrainQuad.cpp` 中 `bWater = H < SeaLevel` 是**逐顶点**判断，不是按 Chunk 中心；低 LOD 的块状海岸线来自顶点色插值/采样密度，不是整块水体翻转。
+
+## 6. 手工验收
 
 | ID | 场景 | 步骤 | 期望 |
 |---|---|---|---|
@@ -165,7 +198,7 @@ bValidateChunkMesh
 | PLAN-M06 | 海洋 | 海岸/海面低空 | 海面平整；水下地形不穿出 |
 | PLAN-M07 | 长时间悬停 | 在阈值高度悬停 60 s | 不出现 split/merge 闪烁 |
 
-## 6. 日志断言
+## 7. 日志断言
 
 ```text
 CosmVis <planet> dist=... alt=... pqs=1 chunks=... vis=...
@@ -179,7 +212,7 @@ CosmTouchdown: PQS landing ...
 - `frozen=1` 只应出现在着陆静止状态。
 - 不应出现 `CosmSeamless: handoff PQS -> local tile`（默认 PQS-only 下）。
 
-## 7. 性能检查
+## 8. 性能检查
 
 | 指标 | 采集方式 | 目标 |
 |---|---|---|
@@ -188,7 +221,7 @@ CosmTouchdown: PQS landing ...
 | 可见块数 | `CosmVis` | 近地数百级，随 LOD 收敛 |
 | 碰撞 cook 时间 | `bUseAsyncCooking` / Insights | 不阻塞游戏线程 |
 
-## 8. 缺口
+## 9. 缺口
 
 1. 没有实际的“飞行接缝”自动化；当前是纯几何测试。
 2. 跨面测试覆盖了 2:1/偶数 `GridRes`；未覆盖 fallback 层级差 >4 的回退 skirt 情况。

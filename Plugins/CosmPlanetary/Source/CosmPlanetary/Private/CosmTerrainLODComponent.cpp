@@ -10,6 +10,18 @@
 
 namespace
 {
+	UMaterialInterface* ResolveWireframeMaterial()
+	{
+		static TWeakObjectPtr<UMaterialInterface> Cache;
+		if (!Cache.IsValid())
+		{
+			Cache = LoadObject<UMaterialInterface>(
+				nullptr,
+				TEXT("/Engine/EngineDebugMaterials/WireframeMaterial.WireframeMaterial"));
+		}
+		return Cache.Get();
+	}
+
 	bool ValidateChunkMeshData(
 		const FCosmChunkMeshData& Mesh, int32 GridRes, FString& OutReason)
 	{
@@ -87,6 +99,7 @@ void UCosmTerrainLODComponent::InitPlanet(ACosmPlanetActor* InPlanet)
 		// even vertices land on coarse vertices only for an even GridRes.
 		GridRes = FMath::Clamp(GridRes & ~1, 4, 64);
 		PlanetActor = InPlanet;
+		QuadCenterHeightCache.Reset();
 		bInitialized = true;
 
 		int32 Level = FixedLODLevel;
@@ -114,6 +127,13 @@ void UCosmTerrainLODComponent::InitPlanet(ACosmPlanetActor* InPlanet)
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmTerrainLOD: flat white vertex color enabled"));
 		}
+		bWireframe = FParse::Param(
+			FCommandLine::Get(), TEXT("CosmWireframe"));
+		if (bWireframe)
+		{
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmTerrainLOD: wireframe material enabled"));
+		}
 	}
 }
 
@@ -133,7 +153,7 @@ void UCosmTerrainLODComponent::SetFixedLOD(bool bEnabled, int32 Level)
 	PrevSplitNodes.Reset();
 }
 
-FVector UCosmTerrainLODComponent::ComputeQuadCenterUniM(const FCosmQuadId& Quad, double& OutChunkArcM) const
+FVector UCosmTerrainLODComponent::ComputeQuadCenterUniM(const FCosmQuadId& Quad, double& OutChunkArcM)
 {
 	OutChunkArcM = 0.0;
 
@@ -149,7 +169,26 @@ FVector UCosmTerrainLODComponent::ComputeQuadCenterUniM(const FCosmQuadId& Quad,
 	const double Inv = 1.0 / static_cast<double>(1ULL << Quad.Level);
 	const FVector Dir = CosmQuadDir(
 		Quad.Face, (Quad.X + 0.5) * Inv, (Quad.Y + 0.5) * Inv);
-	const double HeightM = Planet->GetSampler()->GetHeightMeters(Dir);
+
+	// The quadtree visits nodes every frame, so sample the noise stack only
+	// once per quad. Using the datum sphere here would lose high-altitude
+	// detail (a 4.9 km-high landing site would stop at L12 instead of L15),
+	// so keep the real center height but cache it.
+	const uint64 Key = Quad.Key();
+	double HeightM = 0.0;
+	if (const double* Cached = QuadCenterHeightCache.Find(Key))
+	{
+		HeightM = *Cached;
+	}
+	else
+	{
+		HeightM = Planet->GetSampler()->GetHeightMeters(Dir);
+		if (QuadCenterHeightCache.Num() > 200000)
+		{
+			QuadCenterHeightCache.Reset();
+		}
+		QuadCenterHeightCache.Add(Key, HeightM);
+	}
 	return Planet->GetUniversePosMeters() + Dir * (RadiusM + HeightM);
 }
 
@@ -690,8 +729,9 @@ void UCosmTerrainLODComponent::StartChunkBuild(
 		return;
 	}
 
-	UMaterialInterface* SurfaceMaterial =
-		CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition());
+	UMaterialInterface* SurfaceMaterial = bWireframe
+		? ResolveWireframeMaterial()
+		: CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition());
 	const bool bTwoSidedMaterial = SurfaceMaterial && SurfaceMaterial->IsTwoSided();
 
 	TSharedPtr<FCosmChunkBuildResult> Result = MakeShared<FCosmChunkBuildResult>();
@@ -800,6 +840,7 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 
 	const int32 OldVertexCount = Existing ? Existing->VertexCount : 0;
 	const int32 OldTriangleCount = Existing ? Existing->TriangleCount : 0;
+	const bool bOldBoundsMismatch = Existing ? Existing->bBoundsMismatch : false;
 
 	UProceduralMeshComponent* MeshComp = Existing ? Existing->Mesh.Get() : nullptr;
 	const bool bReplacing = MeshComp != nullptr;
@@ -826,13 +867,31 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 		Result.MeshData.Normals, Result.MeshData.UVs, VertexColors,
 		TArray<FProcMeshTangent>(), false);
 
-	UMaterialInterface* SurfaceMaterial = bUnlitTerrain
-		? CosmPlanetVisual::ResolveUnlitVertexColorMaterial()
-		: CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition());
+	UMaterialInterface* SurfaceMaterial = bWireframe
+		? ResolveWireframeMaterial()
+		: (bUnlitTerrain
+			? CosmPlanetVisual::ResolveUnlitVertexColorMaterial()
+			: CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition()));
 	if (SurfaceMaterial)
 	{
 		MeshComp->SetMaterial(0, SurfaceMaterial);
 	}
+
+	FBox ExpectedBounds(ForceInit);
+	for (const FVector& Vertex : Result.MeshData.Vertices)
+	{
+		ExpectedBounds += Vertex;
+	}
+	const FBoxSphereBounds ActualBounds =
+		MeshComp->CalcBounds(FTransform::Identity);
+	const FBox ActualBox(
+		ActualBounds.Origin - ActualBounds.BoxExtent,
+		ActualBounds.Origin + ActualBounds.BoxExtent);
+	const bool bBoundsMismatch = !ExpectedBounds.IsValid
+		|| !ActualBox.IsValid
+		|| !ActualBox.Min.Equals(ExpectedBounds.Min, 1.0)
+		|| !ActualBox.Max.Equals(ExpectedBounds.Max, 1.0);
+	const bool bHasSection = MeshComp->GetNumSections() > 0;
 
 	FCosmChunkEntry& Entry = Chunks.FindOrAdd(Key);
 	Entry.Quad = Result.Quad;
@@ -841,6 +900,8 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	Entry.CenterHeightM = Result.CenterHeightM;
 	Entry.Neighbors = Result.Neighbors;
 	Entry.bBuilt = true;
+	Entry.bHasSection = bHasSection;
+	Entry.bBoundsMismatch = bBoundsMismatch;
 	if (!bReplacing)
 	{
 		Entry.bVisible = false;
@@ -854,6 +915,25 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	Entry.TriangleCount = Result.MeshData.Triangles.Num() / 3;
 	TotalVertices += Entry.VertexCount;
 	TotalTriangles += Entry.TriangleCount;
+	if (bOldBoundsMismatch)
+	{
+		--BoundsMismatchChunks;
+	}
+	if (bBoundsMismatch)
+	{
+		++BoundsMismatchChunks;
+		UE_LOG(LogTemp, Warning,
+			TEXT("CosmTerrain: bounds mismatch quad face=%u level=%u x=%u y=%u expected=(%s,%s) actual=(%s,%s)"),
+			Result.Quad.Face, Result.Quad.Level, Result.Quad.X, Result.Quad.Y,
+			*ExpectedBounds.Min.ToString(), *ExpectedBounds.Max.ToString(),
+			*ActualBox.Min.ToString(), *ActualBox.Max.ToString());
+	}
+	if (!bHasSection)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("CosmTerrain: chunk has no mesh section quad face=%u level=%u x=%u y=%u"),
+			Result.Quad.Face, Result.Quad.Level, Result.Quad.X, Result.Quad.Y);
+	}
 	++MeshUpdatesThisFrame;
 	++MeshUpdatesTotal;
 
@@ -870,8 +950,14 @@ void UCosmTerrainLODComponent::ReleaseChunkMesh(FCosmChunkEntry& Entry)
 {
 	TotalVertices -= Entry.VertexCount;
 	TotalTriangles -= Entry.TriangleCount;
+	if (Entry.bBoundsMismatch)
+	{
+		--BoundsMismatchChunks;
+	}
 	Entry.VertexCount = 0;
 	Entry.TriangleCount = 0;
+	Entry.bHasSection = false;
+	Entry.bBoundsMismatch = false;
 
 	ACosmPlanetActor* Planet = PlanetActor.Get();
 	if (!Entry.Mesh)
@@ -1221,6 +1307,8 @@ void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	{
 		int32 MinVisibleLevel = 255;
 		int32 MaxVisibleLevel = 0;
+		int32 VisNoSection = 0;
+		int32 VisBoundsBad = 0;
 		TMap<uint8, int32> LevelCounts;
 		for (const TPair<int64, FCosmChunkEntry>& Pair : Chunks)
 		{
@@ -1228,21 +1316,30 @@ void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			{
 				continue;
 			}
+			if (!Pair.Value.bHasSection)
+			{
+				++VisNoSection;
+			}
+			if (Pair.Value.bBoundsMismatch)
+			{
+				++VisBoundsBad;
+			}
 			const int32 Level = Pair.Value.Quad.Level;
 			MinVisibleLevel = FMath::Min(MinVisibleLevel, Level);
 			MaxVisibleLevel = FMath::Max(MaxVisibleLevel, Level);
 			LevelCounts.FindOrAdd(static_cast<uint8>(Level))++;
 		}
+		VisibleWithoutSection = VisNoSection;
 		FString LevelSummary;
 		for (const TPair<uint8, int32>& Pair : LevelCounts)
 		{
 			LevelSummary += FString::Printf(TEXT("L%d:%d "), Pair.Key, Pair.Value);
 		}
 		UE_LOG(LogTemp, Display,
-			TEXT("CosmTerrainStats: chunks=%d vis=%d queue=%d pending=%d failed=%d verts=%d tris=%d updates/frame=%d updates=%d fixed=%d level=%d minL=%d maxL=%d levels=%s"),
-			Chunks.Num(), GetVisibleChunkCount(), BuildQueue.Num(),
-			PendingBuilds.Num(), FailedChunkBuilds, TotalVertices,
-			TotalTriangles, MeshUpdatesThisFrame, MeshUpdatesTotal,
+			TEXT("CosmTerrainStats: chunks=%d vis=%d noSection=%d boundsBad=%d queue=%d pending=%d failed=%d verts=%d tris=%d updates/frame=%d updates=%d fixed=%d level=%d minL=%d maxL=%d levels=%s"),
+			Chunks.Num(), GetVisibleChunkCount(), VisNoSection, VisBoundsBad,
+			BuildQueue.Num(), PendingBuilds.Num(), FailedChunkBuilds,
+			TotalVertices, TotalTriangles, MeshUpdatesThisFrame, MeshUpdatesTotal,
 			bFixedLOD ? 1 : 0, FixedLODLevel,
 			MinVisibleLevel == 255 ? -1 : MinVisibleLevel, MaxVisibleLevel,
 			*LevelSummary);
