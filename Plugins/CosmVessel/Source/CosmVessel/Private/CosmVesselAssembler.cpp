@@ -604,6 +604,51 @@ TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(
 	return Links;
 }
 
+UVesselDefinition* CosmVesselAssembler::BuildSubVesselDefinition(
+	const UVesselDefinition& Source,
+	const TArray<int32>& PartIndices,
+	UObject* Outer,
+	int32& OutMinStage)
+{
+	OutMinStage = INDEX_NONE;
+	for (const int32 Index : PartIndices)
+	{
+		if (Source.Parts.IsValidIndex(Index)
+			&& Source.Parts[Index].Part)
+		{
+			OutMinStage = OutMinStage == INDEX_NONE
+				? Source.Parts[Index].Stage
+				: FMath::Min(OutMinStage, Source.Parts[Index].Stage);
+		}
+	}
+	if (OutMinStage == INDEX_NONE)
+	{
+		return nullptr;
+	}
+
+	UVesselDefinition* Child = NewObject<UVesselDefinition>(
+		Outer ? Outer : GetTransientPackage());
+	if (!Child)
+	{
+		return nullptr;
+	}
+	for (const int32 Index : PartIndices)
+	{
+		if (!Source.Parts.IsValidIndex(Index))
+		{
+			continue;
+		}
+		FCosmVesselPartInstance Instance = Source.Parts[Index];
+		if (!Instance.Part)
+		{
+			continue;
+		}
+		Instance.Stage = FMath::Max(Instance.Stage - OutMinStage, 0);
+		Child->Parts.Add(Instance);
+	}
+	return Child->Parts.Num() > 0 ? Child : nullptr;
+}
+
 void CosmVesselAssembler::BuildPartVisuals(
 	AActor* Owner,
 	USceneComponent* AttachRoot,

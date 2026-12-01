@@ -1908,13 +1908,72 @@ void AVessel::InputStage()
 		return;
 	}
 
-	// Spawn the jettisoned parts as independent universe-space debris before
-	// the modular assembly destroys their visual components.
+	FCosmDecouplerLink ActiveLink;
+	bool bHasLink = false;
+	for (const FCosmDecouplerLink& Link : GetDecouplerLinks())
+	{
+		if (Link.DecouplerStage == CurrentStage)
+		{
+			ActiveLink = Link;
+			bHasLink = true;
+			break;
+		}
+	}
+
+	bool bSpawnedChild = false;
 	if (UWorld* World = GetWorld())
 	{
 		UCosmOriginSubsystem* Origin =
 			World->GetSubsystem<UCosmOriginSubsystem>();
-		if (Origin)
+		if (Origin && bHasLink)
+		{
+			int32 ChildMinStage = INDEX_NONE;
+			UVesselDefinition* ChildDefinition =
+				CosmVesselAssembler::BuildSubVesselDefinition(
+					*VesselDefinition, ActiveLink.ChildPartIndices, this,
+					ChildMinStage);
+			if (ChildDefinition)
+			{
+				FActorSpawnParameters Params;
+				Params.SpawnCollisionHandlingOverride =
+					ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				const FTransform SpawnTransform = GetActorTransform();
+				AVessel* Child = World->SpawnActorDeferred<AVessel>(
+					AVessel::StaticClass(), SpawnTransform, this, nullptr,
+					ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+				if (Child)
+				{
+					Child->SetVesselDefinition(ChildDefinition);
+					Child->CurrentStage = 0;
+					Child->FinishSpawning(SpawnTransform);
+					Child->SetActorRotation(GetActorRotation());
+					const FVector Impulse =
+						GetActorTransform().TransformVectorNoScale(
+							ActiveLink.SeparationImpulseMps);
+					Child->InitializeInUniverse(
+						UniPosM, UniVelMps + Impulse);
+					int32 ChildMaxStage = 0;
+					for (const FCosmVesselPartInstance& Part
+						: ChildDefinition->Parts)
+					{
+						ChildMaxStage = FMath::Max(ChildMaxStage, Part.Stage);
+					}
+					const int32 ChildStageCount = FMath::Max(1, ChildMaxStage + 1);
+					TArray<double> ChildFuel;
+					ChildFuel.SetNumZeroed(ChildStageCount);
+					for (int32 Index = 0; Index < ChildStageCount; ++Index)
+					{
+						const int32 ParentIndex = ChildMinStage + Index;
+						ChildFuel[Index] = StageFuelKg.IsValidIndex(ParentIndex)
+							? StageFuelKg[ParentIndex] : 0.0;
+					}
+					Child->RestoreStageFuelState(0, ChildFuel);
+					bSpawnedChild = true;
+				}
+			}
+		}
+
+		if (Origin && !bSpawnedChild)
 		{
 			for (int32 Index = 0; Index < PartMeshes.Num(); ++Index)
 			{

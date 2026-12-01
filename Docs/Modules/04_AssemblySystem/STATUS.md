@@ -15,11 +15,12 @@
 - 分级丢弃与简化 debris。
 - `FCosmDecouplerLink`：分离器 stage/父 stage/子零件索引/局部冲量；按 stage 排序。
 - `AVessel::GetDecouplerLinks`；`InputStage` 使用链接冲量分离 debris。
+- 分离时从 `ChildPartIndices` 克隆子 `UVesselDefinition`（stage 重基到 0），生成独立 `AVessel`，继承母船宇宙位置/速度 + 冲量、姿态和分级燃料。
 - 4 项测试覆盖：DecouplerAttach / DecouplerSymmetry / DecouplerAutoStage / SaveRoundTrip schema。
 
 ## 2. 进行中
 
-- 显式分离拓扑（ASM-T10）：链接、冲量、测试已完成；子图生成独立 `AVessel` 及对接仍待实现。
+- 显式分离拓扑（ASM-T10）：stage 子图、独立子级 AVessel、冲量已完成；径向/挂点图与对接仍待实现。
 - 物理接头/结构失效（ASM-T11）：气动载荷近似，不是约束求解。
 - 子装配/蓝图（ASM-T12）：未实现。
 - craft schema 迁移（ASM-T13）：还没有迁移函数。
@@ -45,7 +46,7 @@
 **M4：可分离的飞行器**
 
 1. [x] `FCosmDecouplerLink` + 按 stage 子图索引。
-2. [~] 分离 debris 继承相对状态 + 冲量；独立 `AVessel` 子级待做。
+2. [x] 子级克隆为独立 `AVessel`，继承位置/速度 + 冲量；径向挂点图待做。
 3. [x] 母船质量/推力/燃料随 stage 更新。
 4. [x] 4 项自动化测试（Attach/Symmetry/AutoStage/Schema）。
 5. [ ] VAB 统计与飞行一致性回归。
