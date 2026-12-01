@@ -13,6 +13,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Misc/CommandLine.h"
 #include "CosmCheats.h"
 #include "CosmDebris.h"
 #include "CosmKepler.h"
@@ -572,13 +573,22 @@ void AVessel::UpdatePhysicsMass()
 	}
 }
 
-void AVessel::InitializeInUniverse(const FVector& InUniPosM, const FVector& InUniVelMps)
+void AVessel::InitializeInUniverse(
+	const FVector& InUniPosM, const FVector& InUniVelMps,
+	double InStateTimeSec)
 {
 	UniPosM = InUniPosM;
 	UniVelMps = InUniVelMps;
+
+	UWorld* World = GetWorld();
+	UCosmTimeSubsystem* Time = World
+		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	LastStateUniverseTimeSec = InStateTimeSec >= 0.0
+		? InStateTimeSec
+		: (Time ? Time->GetUniverseTime() : 0.0);
 	SyncManualFrameFromUniverse();
 
-	if (UWorld* World = GetWorld())
+	if (World)
 	{
 		if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
 		{
@@ -675,11 +685,16 @@ void AVessel::Tick(float DeltaTime)
 	else
 	{
 		// Near a planet the fine 1x..4x range keeps the real double-precision
-		// physics integrator active. Scale the simulated slice by the effective
-		// warp rate; the contact solver below subdivides it further.
-		const double WarpScale = FMath::Clamp(
+		// physics integrator active. Advance by the universe-time delta that
+		// actually elapsed for this state, so a manual parent and a rails child
+		// stay on the same clock even when a control key changes modes mid-frame.
+		double PhysicsDelta = static_cast<double>(DeltaTime) * FMath::Clamp(
 			Time->GetEffectiveWarpRate(), 1.0, 4.0);
-		const double PhysicsDelta = static_cast<double>(DeltaTime) * WarpScale;
+		if (LastStateUniverseTimeSec >= 0.0)
+		{
+			PhysicsDelta = FMath::Clamp(
+				Time->GetUniverseTime() - LastStateUniverseTimeSec, 0.0, 1.0);
+		}
 		IntegrateManualFlight(PhysicsDelta);
 		ApplySas(PhysicsDelta);
 	}
@@ -755,6 +770,28 @@ void AVessel::Tick(float DeltaTime)
 
 	const double HudAltM = bHasBody
 		? FVector::Dist(UniPosM, Info.UniPosM) - SurfaceR : AltM;
+
+	// End-of-tick diagnostic: positions here are the rendered state for this
+	// frame, so two vessels logged on the same frame are directly comparable.
+	if (FParse::Param(FCommandLine::Get(), TEXT("CosmVesselLog"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("CosmVesselLogEvery")))
+	{
+		const double Now = World->GetTimeSeconds();
+		if (FParse::Param(FCommandLine::Get(), TEXT("CosmVesselLogEvery"))
+			|| Now - LastVesselLogTime > 0.033)
+		{
+			LastVesselLogTime = Now;
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmVesselLog: %s frame=%llu uni=(%.3f,%.3f,%.3f) world=(%.1f,%.1f,%.1f) vel=(%.3f,%.3f,%.3f) rel=(%.3f,%.3f,%.3f) rails=%d thr=%.3f"),
+				*GetName(), GFrameCounter,
+				UniPosM.X, UniPosM.Y, UniPosM.Z,
+				GetActorLocation().X, GetActorLocation().Y, GetActorLocation().Z,
+				UniVelMps.X, UniVelMps.Y, UniVelMps.Z,
+				ManualRelPosM.X, ManualRelPosM.Y, ManualRelPosM.Z,
+				bOnRails ? 1 : 0, Throttle);
+		}
+	}
+
 	UpdateDebugHud(HudAltM, Info);
 }
 
@@ -783,7 +820,10 @@ void AVessel::UpdateModes(double AltM, double AtmTopM)
 			{
 				FOrbitalElements Elements;
 				const FVector RelPosM = UniPosM - Info.UniPosM;
-				if (CosmKepler::StateToElements(RelPosM, UniVelMps, Info.GM, Time->GetUniverseTime(), Elements))
+				const double StateTimeSec = LastStateUniverseTimeSec >= 0.0
+					? LastStateUniverseTimeSec : Time->GetUniverseTime();
+				if (CosmKepler::StateToElements(
+					RelPosM, UniVelMps, Info.GM, StateTimeSec, Elements))
 				{
 					RailsElements = Elements;
 					RailsParent = SoiBody;
@@ -1016,6 +1056,7 @@ void AVessel::AdvanceRails()
 
 	UniPosM = ParentInfo.UniPosM + State.PosM;
 	UniVelMps = State.VelMps;
+	LastStateUniverseTimeSec = Time->GetUniverseTime();
 	SetActorLocation(Origin->ToWorldCm(UniPosM));
 
 	// Patched-conic SOI transition: leaving a planet's sphere of influence
@@ -1134,6 +1175,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			}
 			UniVelMps = FVector::ZeroVector;
 			ManualRelVelMps = FVector::ZeroVector;
+			LastStateUniverseTimeSec += FMath::Max(DeltaSeconds, 0.0);
 			return;
 		}
 	}
@@ -1338,8 +1380,9 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// (async chunk upload) a 2-5 s frame would otherwise produce 0.25-0.6 s
 	// contact steps, which makes the spring explode instead of settle. Slow
 	// motion for one frame is preferable to tunnelling through the ground.
-	const double SimSeconds = FMath::Min(
-		DeltaSeconds, MaxSubstepSeconds * MaxSubsteps);
+	const double SimSeconds = bGroundContactValid
+		? FMath::Min(DeltaSeconds, MaxSubstepSeconds * MaxSubsteps)
+		: FMath::Min(DeltaSeconds, 0.5);
 	const int32 Substeps = FMath::Clamp(
 		FMath::CeilToInt32(static_cast<float>(SimSeconds / MaxSubstepSeconds)),
 		1, MaxSubsteps);
@@ -1457,6 +1500,10 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	{
 		SetActorLocation(Origin->ToWorldCm(UniPosM));
 	}
+
+	// The state now corresponds to the end of the integrated slice; keep the
+	// epoch in lockstep with the universe clock used by rails vessels.
+	LastStateUniverseTimeSec += SimSeconds;
 }
 
 void AVessel::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -1951,7 +1998,8 @@ void AVessel::InputStage()
 						GetActorTransform().TransformVectorNoScale(
 							ActiveLink.SeparationImpulseMps);
 					Child->InitializeInUniverse(
-						UniPosM, UniVelMps + Impulse);
+						UniPosM, UniVelMps + Impulse,
+						LastStateUniverseTimeSec);
 					int32 ChildMaxStage = 0;
 					for (const FCosmVesselPartInstance& Part
 						: ChildDefinition->Parts)
@@ -2256,6 +2304,12 @@ void AVessel::LeaveRailsNow()
 	{
 		return;
 	}
+
+	// Bring the analytic state to the current universe time before handing it
+	// to the manual integrator. Otherwise the first manual frame starts from
+	// the previous tick's rail state while the rest of the universe (and any
+	// child vessel) is already one frame ahead, producing a visible snap.
+	AdvanceRails();
 	bOnRails = false;
 
 	UWorld* World = GetWorld();
@@ -2490,6 +2544,7 @@ bool AVessel::ForceRailsState(const FVector& InUniPosM, const FVector& InUniVelM
 	VirtualThrottleAxis = 0.0f;
 	UniPosM = InUniPosM;
 	UniVelMps = InUniVelMps;
+	LastStateUniverseTimeSec = Time->GetUniverseTime();
 
 	if (BodyMesh)
 	{
@@ -2635,6 +2690,10 @@ void AVessel::SetBodyRelativeState(
 	ManualRelVelMps = RelVelMps;
 	UniVelMps = RelVelMps;
 	UniPosM = Info.UniPosM + RelPosM;
+	if (UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
+	{
+		LastStateUniverseTimeSec = Time->GetUniverseTime();
+	}
 	// This is the authoritative manual/landing state. Leaving the old rails
 	// flag set let AdvanceRails overwrite the pad position every frame, which
 	// showed up as the model sliding/dropping while the analytic orbit stayed
@@ -2659,6 +2718,13 @@ void AVessel::SetUniverseState(const FVector& NewUniPosM, const FVector& NewVelM
 
 	UniPosM = NewUniPosM;
 	UniVelMps = NewVelMps;
+	if (UWorld* World = GetWorld())
+	{
+		if (UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
+		{
+			LastStateUniverseTimeSec = Time->GetUniverseTime();
+		}
+	}
 	SyncManualFrameFromUniverse();
 
 	if (UWorld* World = GetWorld())

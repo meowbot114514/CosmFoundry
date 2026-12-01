@@ -209,8 +209,14 @@ public:
 	 *  parent-relative inertial frame as UniVelMps. */
 	void SetSasTargetDirection(const FVector& Direction, bool bHasTarget);
 
-	/** Spawn helper: place into universe space with an initial state. */
-	void InitializeInUniverse(const FVector& InUniPosM, const FVector& InUniVelMps);
+	/** Spawn helper: place into universe space with an initial state.
+	 *  InStateTimeSec is the universe time the state belongs to (optional). */
+	void InitializeInUniverse(
+		const FVector& InUniPosM, const FVector& InUniVelMps,
+		double InStateTimeSec = -1.0);
+
+	/** Universe time stamp for the current UniPosM/UniVelMps state. */
+	double GetStateUniverseTimeSec() const { return LastStateUniverseTimeSec; }
 
 	/** Design tool: burn to a circular orbit at the current radius. */
 	bool CircularizeOrbit(FString& OutMessage);
@@ -359,6 +365,14 @@ protected:
 
 	CosmRocketFx::FEnginePlume EnginePlume;
 	double CameraShakePhase = 0.0;
+	double LastVesselLogTime = -100.0;
+	/**
+	 * Universe time that UniPosM/UniVelMps correspond to. Rails elements are
+	 * always built against this stamp, never against "now", otherwise a mode
+	 * change (or a newly spawned child) starts its conic one frame stale and
+	 * visibly snaps relative to the other vessel.
+	 */
+	double LastStateUniverseTimeSec = -1.0;
 	double StageFlashUntil = -1000.0;
 	double CameraGroundClearanceM = 1.0e9;
 	/** Mouse-wheel zoom multiplier applied on top of the altitude boom length. */

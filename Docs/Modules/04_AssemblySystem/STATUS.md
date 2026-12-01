@@ -16,6 +16,7 @@
 - `FCosmDecouplerLink`：分离器 stage/父 stage/子零件索引/局部冲量；按 stage 排序。
 - `AVessel::GetDecouplerLinks`；`InputStage` 使用链接冲量分离 debris。
 - 分离时从 `ChildPartIndices` 克隆子 `UVesselDefinition`（stage 重基到 0），生成独立 `AVessel`，继承母船宇宙位置/速度 + 冲量、姿态和分级燃料。
+- 子船继承母船状态 universe time；rails 根数按状态时间打 epoch，分离/切手动不再产生一帧相对跳变。
 - 4 项测试覆盖：DecouplerAttach / DecouplerSymmetry / DecouplerAutoStage / SaveRoundTrip schema。
 
 ## 2. 进行中
