@@ -200,7 +200,7 @@ CosmFoundry/
 | `-CosmOriginLog` | 每秒记录 world/universe origin 与 frame drag |
 | `-CosmHoldAlt=<km>` | 悬停在离地指定高度，适合检查接缝/接触 |
 | `-CosmLookDown` | 初始相机俯视 |
-| `-CosmSkirts` | 回滚：重新启用视觉块竖直 skirt（默认关闭） |
+| `-CosmNoSkirts` | 关闭未知边的水平 crack flange，用于对照 |
 
 ## 注意
 

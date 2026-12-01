@@ -131,11 +131,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LOD")
 	bool bWireframe = false;
 
-	/** Skirts default off: known neighbour LODs are sealed by edge fanning,
-	 *  and vertical skirts on unknown/cross-face edges appear as bright walls
-	 *  near the ground. `-CosmSkirts` restores the fallback. */
+	/** Crack flanges default on: a shallow horizontal overlap on unknown
+	 *  edges fills tiny seam gaps without the vertical wall of a skirt.
+	 *  `-CosmNoSkirts` disables them for comparison. */
 	UPROPERTY(EditAnywhere, Category = "LOD")
-	bool bNoSkirts = true;
+	bool bNoSkirts = false;
 
 	/** Grid cells per chunk side. 32 => 1089 verts per chunk. The default is
 	 *  paired with MaxLODLevel=15: same world-space sample density as 16/16,
@@ -153,7 +153,7 @@ public:
 	/** A quad that is already split only merges when the focus is this much
 	 *  farther than the split threshold. Stops LOD flip-flopping (flicker). */
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "1.0", ClampMax = "3.0"))
-	double SplitHysteresis = 1.35;
+	double SplitHysteresis = 1.8;
 
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "1", ClampMax = "16"))
 	int32 ChunksBuiltPerFrame = 6;
@@ -207,6 +207,7 @@ public:
 	int32 GetTotalTriangleCount() const { return TotalTriangles; }
 	int32 GetVisibleWithoutSectionCount() const { return VisibleWithoutSection; }
 	int32 GetBoundsMismatchCount() const { return BoundsMismatchChunks; }
+	int32 GetHoleLeafCount() const { return HoleLeafCount; }
 
 	int32 GetVisibleChunkCount() const
 	{
@@ -327,6 +328,7 @@ private:
 	int32 TotalTriangles = 0;
 	int32 VisibleWithoutSection = 0;
 	int32 BoundsMismatchChunks = 0;
+	int32 HoleLeafCount = 0;
 
 	uint64 FrameCounter = 0;
 	bool bInitialized = false;

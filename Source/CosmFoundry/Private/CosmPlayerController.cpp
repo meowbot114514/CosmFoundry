@@ -1086,11 +1086,12 @@ void ACosmPlayerController::Tick(float DeltaTime)
 						GEngine->AddOnScreenDebugMessage(
 							14, 0.0f, FColor(175, 215, 175),
 							FString::Printf(
-								TEXT("TERRAIN chunks=%d vis=%d noSec=%d bBad=%d fail=%d verts=%d tris=%d upd=%d fixed=%d L=%d"),
+								TEXT("TERRAIN chunks=%d vis=%d noSec=%d bBad=%d holes=%d fail=%d verts=%d tris=%d upd=%d fixed=%d L=%d"),
 								Planet->Terrain->GetBuiltChunkCount(),
 								Planet->Terrain->GetVisibleChunkCount(),
 								Planet->Terrain->GetVisibleWithoutSectionCount(),
 								Planet->Terrain->GetBoundsMismatchCount(),
+								Planet->Terrain->GetHoleLeafCount(),
 								Planet->Terrain->GetFailedChunkCount(),
 								Planet->Terrain->GetTotalVertexCount(),
 								Planet->Terrain->GetTotalTriangleCount(),
@@ -1260,40 +1261,8 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 		{
 			TerrainHeightM = FMath::Max(TerrainHeightM, PqsDef->SeaLevelMeters);
 		}
-		double GroundRadiusM = Info.SurfaceRadiusM + TerrainHeightM;
-		double AltitudeAboveGroundM = DistanceM - GroundRadiusM;
-
-		// The height field is the ideal surface; the rendered/collision mesh
-		// is a chord through it and sits slightly lower on slopes. Near the
-		// ground, use the actual collision surface for the contact plane so
-		// the model stands on what the player sees instead of floating above
-		// it by the chord error.
-		if (AltitudeAboveGroundM < 500.0)
-		{
-			FHitResult ContactHit;
-			FCollisionQueryParams ContactParams(
-				SCENE_QUERY_STAT(CosmGroundContact), false, Vessel);
-			const FVector VesselWorldCm = Vessel->GetActorLocation();
-			if (World->LineTraceSingleByChannel(
-				ContactHit,
-				VesselWorldCm + RadialDir * 50000.0,
-				VesselWorldCm - RadialDir * 50000.0,
-				ECC_WorldStatic, ContactParams))
-			{
-				const double HitAltM = (Origin->ToUniverseM(ContactHit.ImpactPoint)
-					- Info.UniPosM).Size() - Info.SurfaceRadiusM;
-				// The ocean sphere has no collision; a trace over water hits
-				// the seabed. Keep the analytic sea-level contact in that case,
-				// otherwise the vessel would sink below the visible water.
-				const bool bBelowSea = PqsDef && PqsDef->bHasOcean
-					&& HitAltM < PqsDef->SeaLevelMeters;
-				if (!bBelowSea)
-				{
-					GroundRadiusM = Info.SurfaceRadiusM + HitAltM;
-					AltitudeAboveGroundM = DistanceM - GroundRadiusM;
-				}
-			}
-		}
+		const double GroundRadiusM = Info.SurfaceRadiusM + TerrainHeightM;
+		const double AltitudeAboveGroundM = DistanceM - GroundRadiusM;
 
 		Vessel->SetCameraGroundClearanceM(
 			FMath::Max(AltitudeAboveGroundM, 0.0));

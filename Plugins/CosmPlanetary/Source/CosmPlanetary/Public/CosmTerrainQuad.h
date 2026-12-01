@@ -155,6 +155,10 @@ namespace CosmSurfaceTiles
 	/** Cube-sphere quad containing a planet-local unit direction. */
 	COSMPLANETARY_API FCosmQuadId FindQuadForDir(const FVector& UnitDir, int32 Level = DefaultLevel);
 
+	/** Exact face-space UV of a direction on the given cube face. */
+	COSMPLANETARY_API bool ProjectDirToFace(
+		uint8 Face, const FVector& UnitDir, double& OutU, double& OutV);
+
 	/** Center direction, and a local East/North frame at that center. */
 	COSMPLANETARY_API FVector QuadCenterDir(const FCosmQuadId& Quad);
 	COSMPLANETARY_API void QuadFrame(
