@@ -548,6 +548,122 @@ bool FCosmCubeFaceSeamCoarseFineTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmCubeFaceSeamSameLodTest,
+	"CosmFoundry.Planetary.CubeFaceSeamSameLod",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmCubeFaceSeamSameLodTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FCosmTestTerrain Terrain = MakeTestTerrain();
+	constexpr int32 N = 8;
+
+	// Same cube edge, same level, opposite faces. This is the fixed-LOD case:
+	// no fanning, no skirt, vertices must coincide directly.
+	const FCosmQuadId A(0, 4, 15, 8);   // +X east edge, V in [0.5, 0.5625]
+	const FCosmQuadId B(2, 4, 8, 15);   // +Y north edge, U in [0.5, 0.5625]
+	FCosmChunkMeshData MeshA;
+	FCosmChunkMeshData MeshB;
+	FVector CenterA;
+	FVector CenterB;
+	FCosmChunkNeighborLevels NoNeighbors;
+
+	if (!TestTrue(TEXT("Build +X same-level edge chunk"),
+		BuildTestChunk(Terrain, A, N, NoNeighbors, false, false, MeshA, CenterA)))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("Build +Y same-level edge chunk"),
+		BuildTestChunk(Terrain, B, N, NoNeighbors, false, false, MeshB, CenterB)))
+	{
+		return false;
+	}
+
+	const int32 VC = N + 1;
+	double MaxErrorM = 0.0;
+	for (int32 I = 0; I <= N; ++I)
+	{
+		const FVector PA = ChunkVertexWorldM(MeshA, CenterA, I * VC + N);
+		const FVector PB = ChunkVertexWorldM(MeshB, CenterB, N * VC + I);
+		MaxErrorM = FMath::Max(MaxErrorM, FVector::Dist(PA, PB));
+	}
+
+	TestTrue(
+		TEXT("Same-LOD cross-face edge vertices coincide"),
+		MaxErrorM < 0.05);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmChunkSeamGrid2x2Test,
+	"CosmFoundry.Planetary.ChunkSeamGrid2x2",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmChunkSeamGrid2x2Test::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FCosmTestTerrain Terrain = MakeTestTerrain();
+	constexpr int32 N = 8;
+	constexpr int32 VC = N + 1;
+
+	FCosmChunkMeshData Meshes[4];
+	FVector Centers[4];
+	FCosmChunkNeighborLevels NoNeighbors;
+	const FCosmQuadId Quads[4] =
+	{
+		FCosmQuadId(0, 5, 16, 16),
+		FCosmQuadId(0, 5, 17, 16),
+		FCosmQuadId(0, 5, 16, 17),
+		FCosmQuadId(0, 5, 17, 17)
+	};
+	for (int32 I = 0; I < 4; ++I)
+	{
+		if (!TestTrue(
+			*FString::Printf(TEXT("Build 2x2 chunk %d"), I),
+			BuildTestChunk(Terrain, Quads[I], N, NoNeighbors,
+				false, false, Meshes[I], Centers[I])))
+		{
+			return false;
+		}
+	}
+
+	auto EdgeError = [&](int32 A, auto AIndexFn, int32 B, auto BIndexFn) -> double
+	{
+		double MaxError = 0.0;
+		for (int32 I = 0; I <= N; ++I)
+		{
+			const int32 IA = AIndexFn(I);
+			const int32 IB = BIndexFn(I);
+			MaxError = FMath::Max(MaxError, FVector::Dist(
+				ChunkVertexWorldM(Meshes[A], Centers[A], IA),
+				ChunkVertexWorldM(Meshes[B], Centers[B], IB)));
+		}
+		return MaxError;
+	};
+
+	// South row: 0 east <-> 1 west; north row: 2 east <-> 3 west.
+	const double EastWestSouth = EdgeError(
+		0, [VC, N](int32 I) { return I * VC + N; },
+		1, [VC](int32 I) { return I * VC; });
+	const double EastWestNorth = EdgeError(
+		2, [VC, N](int32 I) { return I * VC + N; },
+		3, [VC](int32 I) { return I * VC; });
+	// West column: 0 north <-> 2 south; east column: 1 north <-> 3 south.
+	const double SouthNorthWest = EdgeError(
+		0, [VC, N](int32 I) { return N * VC + I; },
+		2, [VC](int32 I) { return I; });
+	const double SouthNorthEast = EdgeError(
+		1, [VC, N](int32 I) { return N * VC + I; },
+		3, [VC](int32 I) { return I; });
+
+	TestTrue(TEXT("2x2 south row seam"), EastWestSouth < 0.05);
+	TestTrue(TEXT("2x2 north row seam"), EastWestNorth < 0.05);
+	TestTrue(TEXT("2x2 west column seam"), SouthNorthWest < 0.05);
+	TestTrue(TEXT("2x2 east column seam"), SouthNorthEast < 0.05);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmCubeFaceHeightContinuityTest,
 	"CosmFoundry.Planetary.CubeFaceHeightContinuity",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

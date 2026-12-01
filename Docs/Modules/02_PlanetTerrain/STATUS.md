@@ -2,7 +2,7 @@
 
 > 更新：2026-12-01  
 > 成熟度：Beta  
-> 完成度：76%
+> 完成度：78%
 
 ## 1. 本次完成
 
@@ -12,9 +12,11 @@
 - **显示叶集合**：`DisplayLeaves` 区分“期望叶”和“实际显示叶”，邻居查询不再 fan 到未显示的同级块。
 - **邻居拓扑重建**：`MaybeRebuildNeighborEdges` 在邻居变粗/跨面变化时按预算异步重建；重建复用视觉组件并同步碰撞。
 - **视觉/物理统一**：`CollisionGridRes=0` 默认使用与视觉相同的 `GridRes`、邻居层级和 fanning；新增 `CosmBuildChunkCollisionMesh`。
+- **固定 LOD 排查模式**：关闭距离细分/horizon cull/2:1 约束，强制六个面到同一级别；用于隔离邻接、边界索引和更新时序问题。
 - **fallback 碰撞覆盖**：`MaybeBuildCollision` 对焦点 50 km 内显示的块生成碰撞，不再只按 `CollisionLODLevel`，流式前沿的粗祖先也有物理孪生。
-- **6 项新自动化测试**：同 LOD 接缝、粗/细接缝、跨面粗/细接缝、立方体面高度连续、滞回、碰撞一致。
-- 测试总数从 5 增至 **11**，全部通过。
+- **8 项本模块自动化测试**：同 LOD 接缝、2×2 网格、粗/细接缝、跨面同 LOD/粗/细接缝、立方体面高度连续、滞回、碰撞一致。
+- 测试总数从 5 增至 **13**，全部通过。
+- **固定 LOD QA**：`-CosmFixedLOD=5` / `CosmFixedLOD <Level>`；Foundry-1 六个面 6144 个同级 chunk 达到稳定，无 split/merge 抖动。
 
 ## 2. 当前架构
 
@@ -73,8 +75,8 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 | 项 | 结果 |
 |---|---|
 | 构建 | Succeeded（C: 镜像，`CosmFoundryEditor`） |
-| 自动化 | 11/11 passed |
-| 本模块测试 | 6/6 passed |
+| 自动化 | 13/13 passed |
+| 本模块测试 | 8/8 passed |
 | 实际飞行 | 待做（PLAN-M01/M02/M05） |
 
 ## 7. 下一里程碑

@@ -139,6 +139,11 @@ public:
 	UFUNCTION(Exec)
 	void CosmOrbitBody(const FString& BodyName, float AltitudeKm);
 
+	/** Dev/QA: force the focused planet's PQS to one LOD level (Level < 0
+	 *  restores dynamic LOD). */
+	UFUNCTION(Exec)
+	void CosmFixedLOD(int32 Level);
+
 	/** Dev/QA: -CosmPlanetTour cycles bodies and performs orbit + 2 km drop
 	 *  probes for multi-planet PQS/shell rendering. */
 	void RunPlanetTourStep();

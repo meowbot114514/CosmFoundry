@@ -23,7 +23,35 @@ void UCosmTerrainLODComponent::InitPlanet(ACosmPlanetActor* InPlanet)
 		GridRes = FMath::Clamp(GridRes & ~1, 4, 64);
 		PlanetActor = InPlanet;
 		bInitialized = true;
+
+		int32 Level = FixedLODLevel;
+		const bool bFixedRequested = FParse::Value(
+			FCommandLine::Get(), TEXT("CosmFixedLOD="), Level)
+			|| FParse::Param(FCommandLine::Get(), TEXT("CosmFixedLOD"));
+		if (bFixedRequested)
+		{
+			SetFixedLOD(true, Level);
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmTerrainLOD: fixed LOD enabled at level %d (%d chunks/face)"),
+				FixedLODLevel, 1 << FixedLODLevel);
+		}
 	}
+}
+
+void UCosmTerrainLODComponent::SetFixedLOD(bool bEnabled, int32 Level)
+{
+	bFixedLOD = bEnabled;
+	if (bFixedLOD)
+	{
+		FixedLODLevel = FMath::Clamp(Level, 0, FMath::Max(MaxLODLevel, 0));
+	}
+	// Drop transient walk/build state; cached chunks remain valid.
+	BuildQueue.Reset();
+	QueuedSet.Reset();
+	FrameLeaves.Reset();
+	DisplayLeaves.Reset();
+	SplitNodes.Reset();
+	PrevSplitNodes.Reset();
 }
 
 FVector UCosmTerrainLODComponent::ComputeQuadCenterUniM(const FCosmQuadId& Quad, double& OutChunkArcM) const
@@ -219,6 +247,22 @@ void UCosmTerrainLODComponent::CollectLeaves(
 	double CamAltM,
 	TMap<uint64, FCosmQuadId>& OutLeaves)
 {
+	// Fixed-LOD QA mode: no distance test, no horizon cull, no split/merge.
+	// Every face is a complete same-level leaf set.
+	if (bFixedLOD)
+	{
+		if (Quad.Level < FixedLODLevel)
+		{
+			for (int32 ChildIdx = 0; ChildIdx < 4; ++ChildIdx)
+			{
+				CollectLeaves(Quad.Child(ChildIdx), FocusUniM, CamAltM, OutLeaves);
+			}
+			return;
+		}
+		OutLeaves.Add(Quad.Key(), Quad);
+		return;
+	}
+
 	double ChunkArcM = 0.0;
 	const FVector ChunkCenterUniM = ComputeQuadCenterUniM(Quad, ChunkArcM);
 
@@ -255,6 +299,12 @@ void UCosmTerrainLODComponent::CollectLeaves(
 
 void UCosmTerrainLODComponent::EnforceNeighborLodConstraint(TMap<uint64, FCosmQuadId>& Leaves)
 {
+	// Fixed-LOD leaves are all the same level by construction.
+	if (bFixedLOD)
+	{
+		return;
+	}
+
 	// Splitting the coarse side can create a new coarse/fine pair one level
 	// further out, so iterate until the whole visible set is consistent.
 	constexpr int32 MaxPasses = 16;
@@ -872,6 +922,12 @@ bool UCosmTerrainLODComponent::NeedsEdgeRebuild(
 
 void UCosmTerrainLODComponent::MaybeRebuildNeighborEdges(FCosmChunkEntry& Entry)
 {
+	// All fixed-LOD leaves are the same level; there is no coarse/fine fanning
+	// to invalidate. Cross-face skirts are sufficient for streaming holes.
+	if (bFixedLOD)
+	{
+		return;
+	}
 	if (!Entry.bVisible || !Entry.Mesh || PendingBuilds.Contains(Entry.Quad.Key()))
 	{
 		return;
