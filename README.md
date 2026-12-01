@@ -203,6 +203,8 @@ CosmFoundry/
 | `-CosmNoSkirts` | 关闭未知边的水平 crack flange，用于对照 |
 | `-CosmLoadSlot=<name>` | 启动 5 s 后读取存档槽 |
 | `-CosmSaveAfter=<sec>` | QA：运行 N 秒后保存 `quick` 槽 |
+| `-CosmCatalogCraft` | QA：8 s 后把当前飞船替换成目录火箭（含 decoupler） |
+| `-CosmStageAfter=<sec>` | QA：运行 N 秒后自动按 Space 分级，用于演示分离 |
 
 存档控制台命令（游戏内 `~`）：
 

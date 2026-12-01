@@ -440,6 +440,50 @@ void ACosmPlayerController::BeginPlay()
 				}),
 			5.0f, false);
 	}
+	if (World && FParse::Param(
+		FCommandLine::Get(), TEXT("CosmCatalogCraft")))
+	{
+		FTimerHandle CraftHandle;
+		World->GetTimerManager().SetTimer(
+			CraftHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				AVessel* Vessel = Cast<AVessel>(GetPawn());
+				if (!Vessel)
+				{
+					return;
+				}
+				FCosmVabConfig Demo;
+				Demo.CraftName = TEXT("Catalog Demo");
+				Demo.StageCount = 2;
+				Demo.BoosterCount = 2;
+				Demo.TankScale = 1;
+				Demo.CoreEngineCount = 1;
+				Vessel->ApplyVabConfig(Demo);
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmDemo: applied catalog craft"));
+			}),
+			8.0f, false);
+	}
+	float StageAfterSec = 0.0f;
+	if (World && FParse::Value(
+		FCommandLine::Get(), TEXT("CosmStageAfter="), StageAfterSec)
+		&& StageAfterSec > 0.0f)
+	{
+		FTimerHandle StageHandle;
+		World->GetTimerManager().SetTimer(
+			StageHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				if (AVessel* Vessel = Cast<AVessel>(GetPawn()))
+				{
+					Vessel->StageVessel();
+					UE_LOG(LogTemp, Display,
+						TEXT("CosmDemo: staged catalog craft"));
+				}
+			}),
+			StageAfterSec, false);
+	}
 	float SaveAfterSec = 0.0f;
 	if (World && FParse::Value(
 		FCommandLine::Get(), TEXT("CosmSaveAfter="), SaveAfterSec)

@@ -25,6 +25,7 @@
 - M4 分离拓扑：`FCosmDecouplerLink`（stage/子零件索引/冲量），`BuildDecouplerLinks`、`GetDecouplerLinks`，分级 debris 应用分离冲量。
 - 3 项 Decoupler 自动化 + SaveRoundTrip schema。
 - 分离子图克隆为独立 `AVessel`，stage 重基到 0，继承位置/速度 + 冲量/姿态/分级燃料；测试总数 20。
+- 演示入口：`-CosmCatalogCraft`（应用目录火箭）+ `-CosmStageAfter=<sec>`（自动分级分离）。
 - `CosmBuildChunkCollisionMesh`：与视觉同 `GridRes`、同邻居 fanning 的精确碰撞孪生。
 - 跨立方体面 coarse/fine fanning：构建查询允许跨面邻居层级；偶数 `GridRes` 下细块 even 顶点与粗块顶点对齐。
 - 多星球视觉 QA 入口：`-CosmPlanetTour`、`-CosmStartBody=<Name> -CosmStartAlt=<Km>`、`CosmOrbitBody <Name> <Km>`。

@@ -579,11 +579,14 @@ TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(
 		Link.DecouplerPartId = Instance.Part->PartId;
 		Link.DecouplerPartIndex = Index;
 		Link.DecouplerStage = Instance.Stage;
-		Link.ParentStage = Instance.Stage;
+		// The decoupler belongs to the stage that is jettisoned. Everything at
+		// or below that stage leaves as the child; the parent starts at the
+		// next stage.
+		Link.ParentStage = Instance.Stage + 1;
 		for (int32 Child = 0; Child < Definition.Parts.Num(); ++Child)
 		{
 			const FCosmVesselPartInstance& Candidate = Definition.Parts[Child];
-			if (Candidate.Part && Candidate.Stage < Instance.Stage)
+			if (Candidate.Part && Candidate.Stage <= Instance.Stage)
 			{
 				Link.ChildPartIndices.Add(Child);
 			}
