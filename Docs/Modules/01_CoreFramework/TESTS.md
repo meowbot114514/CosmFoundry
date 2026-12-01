@@ -1,7 +1,7 @@
 # 01 · Core Framework — 测试用例
 
 > 自动化测试命名：`CosmFoundry.<Domain>.<Behavior>`  
-> 当前测试总数：10（本模块 1 项）
+> 当前测试总数：14（本模块 2 项）
 
 ## 1. 自动化
 
@@ -12,6 +12,7 @@
 | CORE-A03 | `CosmFoundry.Core.FrameDragSoiHandoff` | SOI handle 变化不产生 drag 脉冲 | TODO |
 | CORE-A04 | `CosmFoundry.Core.WarpLockRestore` | 锁定/解锁恢复请求倍率 | TODO |
 | CORE-A05 | `CosmFoundry.Core.EventBusChannel` | 同频道订阅/退订、跨频道隔离 | TODO |
+| CORE-A06 | `CosmFoundry.Core.SaveRoundTrip` | 写盘/读回时间、天体、飞船位置/燃料、VAB、landing/handoff；schema 拒绝 | PASS |
 
 ### CORE-A01 现状
 
@@ -32,6 +33,8 @@
 | CORE-M03 | SOI 交班 | 执行月球转移并跨 SOI | 行星/月球不整体位移；`CosmOrigin` 无异常 |
 | CORE-M04 | 场景交接 | 发射到太空再返回地表 | 时间、燃料、级数保留 |
 | CORE-M05 | 架构追踪 | F10 打开/关闭，执行 `CosmArchDump` | 窗口有操作树/调用图；文件生成 |
+| CORE-M06 | 存档/读档 | `CosmQuickSave` → 退出 → `-CosmLoadSlot=quick` | 时间、飞船位置/速度/级数/燃料、VAB、landing 一致 |
+| CORE-M07 | 存档拒绝 | 写一个 schema=99 的槽位后读档 | 明确报错，不加载、不覆盖旧档 |
 
 ## 3. 日志断言
 
@@ -46,5 +49,5 @@
 ## 4. 缺口
 
 1. 没有无渲染 world 的 origin/time 测试；当前只能靠手工飞行。
-2. 没有存档回归；CORE-T08 完成后必须增加“保存→读档→状态一致”测试。
+2. 存档已有 DTO/写盘回归；仍缺“真实世界保存→重启→读档”的自动化（当前为手工 CORE-M06）。
 3. 事件总线没有频道拼写校验测试。

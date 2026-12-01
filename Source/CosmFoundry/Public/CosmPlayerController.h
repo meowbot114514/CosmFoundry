@@ -139,6 +139,22 @@ public:
 	UFUNCTION(Exec)
 	void CosmOrbitBody(const FString& BodyName, float AltitudeKm);
 
+	/** Save/load the current universe state. */
+	UFUNCTION(Exec)
+	void CosmSaveSlot(const FString& SlotName);
+
+	UFUNCTION(Exec)
+	void CosmLoadSlot(const FString& SlotName);
+
+	UFUNCTION(Exec)
+	void CosmQuickSave();
+
+	UFUNCTION(Exec)
+	void CosmQuickLoad();
+
+	UFUNCTION(Exec)
+	void CosmSaveList();
+
 	/** Dev/QA: force the focused planet's PQS to one LOD level (Level < 0
 	 *  restores dynamic LOD). */
 	UFUNCTION(Exec)

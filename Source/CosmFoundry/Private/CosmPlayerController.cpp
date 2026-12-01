@@ -59,6 +59,7 @@
 #include "CosmPlanetShellComponent.h"
 #include "CosmPlanetTypes.h"
 #include "CosmTerrainLODComponent.h"
+#include "CosmSaveSubsystem.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmSpaceSky.h"
 #include "CosmVesselPartCatalog.h"
@@ -423,6 +424,36 @@ void ACosmPlayerController::BeginPlay()
 		FCommandLine::Get(), TEXT("CosmHoldAlt="), CosmHoldAltitudeKm);
 	bCosmLookDown = FParse::Param(
 		FCommandLine::Get(), TEXT("CosmLookDown"));
+
+	FString StartupLoadSlot;
+	if (World && FParse::Value(
+		FCommandLine::Get(), TEXT("CosmLoadSlot="), StartupLoadSlot)
+		&& !StartupLoadSlot.IsEmpty())
+	{
+		FTimerHandle LoadHandle;
+		World->GetTimerManager().SetTimer(
+			LoadHandle,
+			FTimerDelegate::CreateWeakLambda(
+				this, [this, StartupLoadSlot]()
+				{
+					CosmLoadSlot(StartupLoadSlot);
+				}),
+			5.0f, false);
+	}
+	float SaveAfterSec = 0.0f;
+	if (World && FParse::Value(
+		FCommandLine::Get(), TEXT("CosmSaveAfter="), SaveAfterSec)
+		&& SaveAfterSec > 0.0f)
+	{
+		FTimerHandle SaveHandle;
+		World->GetTimerManager().SetTimer(
+			SaveHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				CosmQuickSave();
+			}),
+			SaveAfterSec, false);
+	}
 
 	if (World && !bSurfaceWorld
 		&& FParse::Param(FCommandLine::Get(), TEXT("CosmDropLanding")))
@@ -13796,6 +13827,80 @@ void ACosmPlayerController::CosmOrbitBody(
 		*Target.Name.ToString(), AltM / 1000.0, RadiusM / 1000.0,
 		Target.SOIRadiusM / 1000.0, Target.GM,
 		FoundInfo.Name.IsNone() ? TEXT("none") : *FoundInfo.Name.ToString());
+}
+
+void ACosmPlayerController::CosmSaveSlot(const FString& SlotName)
+{
+	UCosmSaveSubsystem* Save = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>() : nullptr;
+	if (!Save)
+	{
+		CosmShowMessage(TEXT("Save subsystem unavailable"), FColor::Orange);
+		return;
+	}
+	FString Error;
+	if (Save->SaveSlot(SlotName, Error))
+	{
+		CosmShowMessage(FString::Printf(TEXT("Saved '%s'"), *SlotName), FColor::Green);
+		UE_LOG(LogTemp, Display, TEXT("CosmSave: saved slot '%s'"), *SlotName);
+	}
+	else
+	{
+		CosmShowMessage(Error, FColor::Orange);
+		UE_LOG(LogTemp, Warning, TEXT("CosmSave: %s"), *Error);
+	}
+}
+
+void ACosmPlayerController::CosmLoadSlot(const FString& SlotName)
+{
+	UCosmSaveSubsystem* Save = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>() : nullptr;
+	if (!Save)
+	{
+		CosmShowMessage(TEXT("Save subsystem unavailable"), FColor::Orange);
+		return;
+	}
+	FString Error;
+	if (Save->LoadSlot(SlotName, Error))
+	{
+		CosmShowMessage(FString::Printf(TEXT("Loaded '%s'"), *SlotName), FColor::Green);
+		UE_LOG(LogTemp, Display, TEXT("CosmSave: loaded slot '%s'"), *SlotName);
+	}
+	else
+	{
+		CosmShowMessage(Error, FColor::Orange);
+		UE_LOG(LogTemp, Warning, TEXT("CosmSave: %s"), *Error);
+	}
+}
+
+void ACosmPlayerController::CosmQuickSave()
+{
+	CosmSaveSlot(TEXT("quick"));
+}
+
+void ACosmPlayerController::CosmQuickLoad()
+{
+	CosmLoadSlot(TEXT("quick"));
+}
+
+void ACosmPlayerController::CosmSaveList()
+{
+	UCosmSaveSubsystem* Save = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>() : nullptr;
+	if (!Save)
+	{
+		return;
+	}
+	const TArray<FString> Slots = Save->ListSlots();
+	UE_LOG(LogTemp, Display, TEXT("CosmSave: %d slot(s)"), Slots.Num());
+	for (const FString& Slot : Slots)
+	{
+		UE_LOG(LogTemp, Display, TEXT("CosmSave: %s"), *Slot);
+	}
+	CosmShowMessage(
+		Slots.IsEmpty() ? TEXT("No save slots")
+			: FString::Printf(TEXT("%d save slot(s) - see log"), Slots.Num()),
+		FColor::Cyan);
 }
 
 void ACosmPlayerController::CosmFixedLOD(int32 Level)

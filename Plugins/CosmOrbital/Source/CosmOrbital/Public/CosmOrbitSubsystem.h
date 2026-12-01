@@ -94,6 +94,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Cosm|Orbit")
 	bool GetBodyElements(const FCosmBodyHandle& Handle, FOrbitalElements& OutElements) const;
 
+	/** Restore a body's parent-relative conic by stable name (save/load). */
+	UFUNCTION(BlueprintCallable, Category = "Cosm|Orbit")
+	bool SetBodyElementsByName(const FName& BodyName, const FOrbitalElements& Elements);
+
 	/** Surface/visual actor registered for this body (may be null: star/comet). */
 	UFUNCTION(BlueprintPure, Category = "Cosm|Orbit")
 	AActor* GetBodyActor(const FCosmBodyHandle& Handle) const;

@@ -18,6 +18,8 @@
 - CI 构建前后 `git status --porcelain` 脏工作区检查，以及生成星球缓存跟踪检查。
 - 项目模块树 `Docs/Modules/`：8 个一级模块，每个含需求、技术设计、开发任务、测试用例、当前进度五份文档。
 - PQS 接缝/精度测试：同 LOD 接缝、粗/细 LOD fanning、跨立方体面粗/细接缝、立方体面高度连续、LOD 滞回、视觉/碰撞一致，共 6 项。
+- 全局存档 M1：`UCosmSaveGame` / `UCosmSaveSubsystem`，保存宇宙时间、天体根数、玩家飞船绝对状态/级数/燃料、VAB、landing/handoff；临时 slot + replace，未知 schema 拒绝。
+- 存档入口：`CosmQuickSave` / `CosmQuickLoad` / `CosmSaveSlot` / `CosmLoadSlot` / `CosmSaveList`，启动 `-CosmLoadSlot=`，QA `-CosmSaveAfter=`。
 - `CosmBuildChunkCollisionMesh`：与视觉同 `GridRes`、同邻居 fanning 的精确碰撞孪生。
 - 跨立方体面 coarse/fine fanning：构建查询允许跨面邻居层级；偶数 `GridRes` 下细块 even 顶点与粗块顶点对齐。
 - 多星球视觉 QA 入口：`-CosmPlanetTour`、`-CosmStartBody=<Name> -CosmStartAlt=<Km>`、`CosmOrbitBody <Name> <Km>`。
@@ -59,7 +61,7 @@
 - 竖直 skirt 在近地形成亮色斜墙：未知边改为 0.75 m 水平 flange（抬高 2 cm），不再生成竖直墙；`-CosmNoSkirts` 可关闭。
 - PQS 跨面邻居查询使用精确 face UV 并 clamp 到 [0,1]；`SplitHysteresis` 1.35 → 1.8，减少贴地 LOD 翻动。
 - `CosmTerrainStats`/HUD 新增 `holes`（无自身网格且无可用祖先的叶数量），用于区分裂缝与真正缺块。
-- 落地悬浮：root clearance 改为模型最低点计算，并在近地用 PQS 碰撞块 line trace 作为接触面；Foundry-1 root agl 从 39.8 m 降到 13.6 m。
+- 落地悬浮：root clearance 改为模型最低点计算；Foundry-1 root agl 从 39.8 m 降到 13.5 m。碰撞 trace 仅作诊断，驱动接触会弹飞，已回退。
 - `-CosmStartAlt=2` 在 Foundry-1 高地会从地下以 4.4 km/s 轨道速度触地；现在按地形高度放置，低空为垂直投放。
 - 架构窗口打开时左键点击与飞行 look 冲突；光标在面板上时抑制 look/放置/地图滚轮。
 - 普通 `7` 同时绑定自动转移和旧 `WarpTransfer` 时间跳转；旧入口改为 `Shift+7`，普通 `7` 只执行节点自动转移。

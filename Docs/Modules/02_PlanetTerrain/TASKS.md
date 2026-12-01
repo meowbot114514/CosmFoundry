@@ -34,7 +34,8 @@
 | PLAN-T39 | 流式 chunk 相对 planet 定位 | P0 | DONE | 视觉/碰撞上传不再用 `ToWorldCm`；避免新块偏移一帧行星位移 |
 | PLAN-T40 | 22 km 以下 shell/PQS 接缝 | P0 | DONE | 30 km 以下 PQS 64 块即隐藏 shell；24.4 km 实测 shell=0 |
 | PLAN-T41 | 竖直 skirt 亮色斜墙 | P0 | DONE | 未知边改为 0.75 m 水平 flange（+2 cm），不再生成竖直墙；`-CosmNoSkirts` 关闭 |
-| PLAN-T42 | 物理接触面与显示面统一 | P0 | DONE | 接触 clearance 由模型最低点计算；近地用碰撞网格 line trace；root agl 13.6 m，traceDelta -0.31 m |
+| PLAN-T42 | 接地 clearance 与模型统一 | P0 | DONE | `GroundContactClearanceM` 由模型最低点计算；root agl 39.8→13.5 m；接触仍用解析高度场，trace 仅作诊断（trace 驱动接触会弹飞，已回退） |
+| PLAN-T43 | 低空裂缝/flange 收尾 | P0 | DOING | `holes=0`；未知边水平 flange；仍需实机确认细裂缝与贴地抖动 |
 
 ## 2. 下一步（P0）
 

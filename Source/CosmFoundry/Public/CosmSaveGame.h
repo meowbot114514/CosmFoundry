@@ -1,0 +1,189 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/SaveGame.h"
+#include "CosmOrbitalTypes.h"
+#include "CosmSessionSubsystem.h"
+#include "CosmVesselTypes.h"
+#include "CosmSaveGame.generated.h"
+
+/**
+ * CosmFoundry save header.  The format/schema pair is intentionally explicit:
+ * loading code must reject an unknown schema instead of guessing.
+ */
+USTRUCT(BlueprintType)
+struct FCosmSaveHeader
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FString Format = TEXT("cosmfoundry.save");
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	int32 Schema = 1;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FString GameVersion;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FString EngineVersion;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FString CreatedAtUtc;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	double UniverseTimeSec = 0.0;
+};
+
+/** One celestial body's parent-relative Keplerian state. */
+USTRUCT(BlueprintType)
+struct FCosmBodySave
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FName Name;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FOrbitalElements Elements;
+};
+
+/** The controlled vessel.  Absolute universe state is authoritative; the
+ *  world transform is always reconstructed through the origin subsystem. */
+USTRUCT(BlueprintType)
+struct FCosmPlayerSave
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bValid = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FString VesselName;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FVector UniPosM = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FVector UniVelMps = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bOnRails = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bLandedSleep = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	int32 CurrentStage = 0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bHasStageFuelState = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	TArray<double> StageFuelKg;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bHasVabConfig = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FCosmVabConfig VabConfig;
+};
+
+/**
+ * Cross-world session record.  This is deliberately a save DTO rather than a
+ * live actor pointer; it lets a save restore the space/surface handoff after
+ * the process has exited.
+ */
+USTRUCT(BlueprintType)
+struct FCosmSessionSave
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bSurfaceMode = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	double SpaceTimeSec = 0.0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FLinearColor StarLightColor = FLinearColor::White;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	float StarLightIntensity = 6.0f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	float StarTemperatureK = 5800.0f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FCosmLandingSite Landing;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	ECosmHandoffMode HandoffMode = ECosmHandoffMode::None;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FVector HandoffDirection = FVector(0.0, 0.0, 1.0);
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	double HandoffAltitudeM = 0.0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	double HandoffFuelKg = 0.0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bHasStageFuelState = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	TArray<double> HandoffStageFuelKg;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	int32 HandoffStage = 0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	double HandoffVerticalSpeedMps = 0.0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bHasHandoffFlightState = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FVector HandoffLocalPositionM = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FVector HandoffLocalVelocityMps = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FVector HandoffAttitudeUp = FVector(0.0, 0.0, 1.0);
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FVector HandoffAttitudeForward = FVector(1.0, 0.0, 0.0);
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	double HandoffDatumAltitudeM = 0.0;
+};
+
+/** Root USaveGame object written to Saved/SaveGames/<slot>.sav. */
+UCLASS(BlueprintType)
+class COSMFOUNDRY_API UCosmSaveGame : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FCosmSaveHeader Header;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	TArray<FCosmBodySave> Bodies;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FCosmPlayerSave Player;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FCosmSessionSave Session;
+
+	/** Returns false for a missing/foreign format or schema > current. */
+	static bool ValidateHeader(const FCosmSaveHeader& InHeader, FString& OutError);
+
+	static constexpr int32 CurrentSchema = 1;
+};
