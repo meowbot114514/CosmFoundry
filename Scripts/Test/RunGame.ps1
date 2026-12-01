@@ -11,6 +11,14 @@ param(
         "ceria",
         "ember",
         "reentry",
+        "flat",
+        "faces",
+        "unlit",
+        "flatcolor",
+        "fixedground",
+        "pqsground",
+        "flatcolorground",
+        "flatcolorland",
         "smoke",
         "custom"
     )]
@@ -102,6 +110,14 @@ function Get-ScenarioArgs {
         "ceria"    { return @("-CosmStartBody=Ceria", "-CosmStartAlt=80") }
         "ember"    { return @("-CosmStartBody=Ember", "-CosmStartAlt=100") }
         "reentry"  { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=20") }
+        "flat"     { return @("-CosmFlatTerrain", "-CosmStartBody=Dustmoon", "-CosmStartAlt=80") }
+        "faces"    { return @("-CosmFixedLOD=0", "-CosmStartBody=Dustmoon", "-CosmStartAlt=80") }
+        "unlit"    { return @("-CosmUnlitTerrain", "-CosmStartBody=Dustmoon", "-CosmStartAlt=20") }
+        "flatcolor" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmStartBody=Dustmoon", "-CosmStartAlt=20") }
+        "fixedground" { return @("-CosmFixedLOD=$FixedLevel", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
+        "pqsground"  { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
+        "flatcolorground" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
+        "flatcolorland" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmNoOcean", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         default    { return @() }
     }
 }
@@ -221,6 +237,14 @@ while ($true) {
     Write-Host "  8) Foundry-1 20 km reentry"
     Write-Host "  9) Auto-transfer smoke (headless)"
     Write-Host " 10) Custom body / altitude"
+    Write-Host " 11) Flat sphere (no height) - Dustmoon"
+    Write-Host " 12) Six faces, one chunk each - Dustmoon"
+    Write-Host " 13) Unlit vertex color - Dustmoon"
+    Write-Host " 14) Fixed LOD $FixedLevel at 2 km - Foundry-1"
+    Write-Host " 15) Unlit + flat white color - Dustmoon"
+    Write-Host " 16) Dynamic PQS at 2 km - Foundry-1"
+    Write-Host " 17) Unlit + flat white at 2 km - Foundry-1"
+    Write-Host " 18) Unlit + flat white + no ocean - Foundry-1"
     Write-Host "  0) Exit"
     $choice = Read-Host "Select"
     switch ($choice) {
@@ -234,6 +258,14 @@ while ($true) {
         "8" { Start-Game "reentry"; exit 0 }
         "9" { Start-Game "smoke"; exit 0 }
         "10" { Start-Game "custom"; exit 0 }
+        "11" { Start-Game "flat"; exit 0 }
+        "12" { Start-Game "faces"; exit 0 }
+        "13" { Start-Game "unlit"; exit 0 }
+        "14" { Start-Game "fixedground"; exit 0 }
+        "15" { Start-Game "flatcolor"; exit 0 }
+        "16" { Start-Game "pqsground"; exit 0 }
+        "17" { Start-Game "flatcolorground"; exit 0 }
+        "18" { Start-Game "flatcolorland"; exit 0 }
         "0" { exit 0 }
         default { Write-Host "Unknown choice: $choice" -ForegroundColor Yellow }
     }

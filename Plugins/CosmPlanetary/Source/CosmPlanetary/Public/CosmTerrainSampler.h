@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Crc.h"
 #include "CosmPlanetGeography.h"
 #include "CosmPlanetTypes.h"
@@ -79,6 +80,14 @@ public:
 
 	virtual double GetHeightMeters(const FVector& LocalUnitDir) const override
 	{
+		// Isolation experiment A: pure sphere, no height displacement.
+		static const bool bFlatTerrain = FParse::Param(
+			FCommandLine::Get(), TEXT("CosmFlatTerrain"));
+		if (bFlatTerrain)
+		{
+			return 0.0;
+		}
+
 		double Height = 0.0;
 		if (bUseProfileHeight)
 		{

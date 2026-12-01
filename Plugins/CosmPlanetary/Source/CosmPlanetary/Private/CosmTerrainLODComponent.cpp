@@ -8,6 +8,71 @@
 #include "CosmPlanetActor.h"
 #include "CosmPlanetVisual.h"
 
+namespace
+{
+	bool ValidateChunkMeshData(
+		const FCosmChunkMeshData& Mesh, int32 GridRes, FString& OutReason)
+	{
+		const int32 MinVertices = (GridRes + 1) * (GridRes + 1);
+		if (Mesh.Vertices.Num() < MinVertices)
+		{
+			OutReason = FString::Printf(
+				TEXT("vertices=%d < surface=%d"), Mesh.Vertices.Num(), MinVertices);
+			return false;
+		}
+		if (Mesh.Triangles.Num() == 0 || (Mesh.Triangles.Num() % 3) != 0)
+		{
+			OutReason = FString::Printf(
+				TEXT("triangles=%d is not a non-empty multiple of 3"),
+				Mesh.Triangles.Num());
+			return false;
+		}
+		const int32 MinIndices = 6 * GridRes * GridRes;
+		if (Mesh.Triangles.Num() < MinIndices)
+		{
+			OutReason = FString::Printf(
+				TEXT("indices=%d < expected=%d"), Mesh.Triangles.Num(), MinIndices);
+			return false;
+		}
+		if (Mesh.Normals.Num() != Mesh.Vertices.Num()
+			|| Mesh.UVs.Num() != Mesh.Vertices.Num()
+			|| Mesh.Colors.Num() != Mesh.Vertices.Num()
+			|| Mesh.Weights.Num() != Mesh.Vertices.Num())
+		{
+			OutReason = FString::Printf(
+				TEXT("attribute counts v=%d n=%d uv=%d c=%d w=%d"),
+				Mesh.Vertices.Num(), Mesh.Normals.Num(), Mesh.UVs.Num(),
+				Mesh.Colors.Num(), Mesh.Weights.Num());
+			return false;
+		}
+
+		for (int32 I = 0; I < Mesh.Vertices.Num(); ++I)
+		{
+			const FVector& V = Mesh.Vertices[I];
+			if (V.ContainsNaN()
+				|| !FMath::IsFinite(V.X)
+				|| !FMath::IsFinite(V.Y)
+				|| !FMath::IsFinite(V.Z))
+			{
+				OutReason = FString::Printf(TEXT("vertex[%d] is not finite"), I);
+				return false;
+			}
+		}
+		for (int32 I = 0; I < Mesh.Triangles.Num(); ++I)
+		{
+			const int32 Index = Mesh.Triangles[I];
+			if (Index < 0 || Index >= Mesh.Vertices.Num())
+			{
+				OutReason = FString::Printf(
+					TEXT("index[%d]=%d outside [0,%d)"),
+					I, Index, Mesh.Vertices.Num());
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
 UCosmTerrainLODComponent::UCosmTerrainLODComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
@@ -34,6 +99,20 @@ void UCosmTerrainLODComponent::InitPlanet(ACosmPlanetActor* InPlanet)
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmTerrainLOD: fixed LOD enabled at level %d (%d chunks/face)"),
 				FixedLODLevel, 1 << FixedLODLevel);
+		}
+		bUnlitTerrain = FParse::Param(
+			FCommandLine::Get(), TEXT("CosmUnlitTerrain"));
+		if (bUnlitTerrain)
+		{
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmTerrainLOD: unlit vertex-color material enabled"));
+		}
+		bFlatColor = FParse::Param(
+			FCommandLine::Get(), TEXT("CosmFlatColor"));
+		if (bFlatColor)
+		{
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmTerrainLOD: flat white vertex color enabled"));
 		}
 	}
 }
@@ -702,6 +781,26 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 
 	const int64 Key = static_cast<int64>(Result.Quad.Key());
 	FCosmChunkEntry* Existing = Chunks.Find(Key);
+
+	if (bValidateChunkMesh)
+	{
+		FString Reason;
+		if (!ValidateChunkMeshData(Result.MeshData, GridRes, Reason))
+		{
+			++FailedChunkBuilds;
+			UE_LOG(LogTemp, Error,
+				TEXT("CosmTerrain: invalid mesh rejected quad face=%u level=%u x=%u y=%u: %s"),
+				Result.Quad.Face, Result.Quad.Level,
+				Result.Quad.X, Result.Quad.Y, *Reason);
+			// Keep the old section if this was a rebuild. Never replace a good
+			// chunk with an empty/partial section.
+			return;
+		}
+	}
+
+	const int32 OldVertexCount = Existing ? Existing->VertexCount : 0;
+	const int32 OldTriangleCount = Existing ? Existing->TriangleCount : 0;
+
 	UProceduralMeshComponent* MeshComp = Existing ? Existing->Mesh.Get() : nullptr;
 	const bool bReplacing = MeshComp != nullptr;
 	if (!MeshComp)
@@ -713,14 +812,23 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 		return;
 	}
 
+	TArray<FLinearColor> DebugColors;
+	if (bFlatColor)
+	{
+		DebugColors.Init(FLinearColor::White, Result.MeshData.Vertices.Num());
+	}
+	const TArray<FLinearColor>& VertexColors = bFlatColor
+		? DebugColors : Result.MeshData.Colors;
+
 	MeshComp->SetWorldLocation(CenterWorldCm);
 	MeshComp->CreateMeshSection_LinearColor(
 		0, Result.MeshData.Vertices, Result.MeshData.Triangles,
-		Result.MeshData.Normals, Result.MeshData.UVs, Result.MeshData.Colors,
+		Result.MeshData.Normals, Result.MeshData.UVs, VertexColors,
 		TArray<FProcMeshTangent>(), false);
 
-	UMaterialInterface* SurfaceMaterial =
-		CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition());
+	UMaterialInterface* SurfaceMaterial = bUnlitTerrain
+		? CosmPlanetVisual::ResolveUnlitVertexColorMaterial()
+		: CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition());
 	if (SurfaceMaterial)
 	{
 		MeshComp->SetMaterial(0, SurfaceMaterial);
@@ -740,6 +848,15 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	Entry.LastAccessFrame = FrameCounter;
 	Entry.LastNeighborCheckFrame = FrameCounter;
 
+	TotalVertices -= OldVertexCount;
+	TotalTriangles -= OldTriangleCount;
+	Entry.VertexCount = Result.MeshData.Vertices.Num();
+	Entry.TriangleCount = Result.MeshData.Triangles.Num() / 3;
+	TotalVertices += Entry.VertexCount;
+	TotalTriangles += Entry.TriangleCount;
+	++MeshUpdatesThisFrame;
+	++MeshUpdatesTotal;
+
 	// The collision twin is a separate component (so visual streaming can
 	// never be blocked by physics cooking), but it must describe the exact
 	// same surface. If the visual edge topology changed, rebuild it now.
@@ -751,6 +868,11 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 
 void UCosmTerrainLODComponent::ReleaseChunkMesh(FCosmChunkEntry& Entry)
 {
+	TotalVertices -= Entry.VertexCount;
+	TotalTriangles -= Entry.TriangleCount;
+	Entry.VertexCount = 0;
+	Entry.TriangleCount = 0;
+
 	ACosmPlanetActor* Planet = PlanetActor.Get();
 	if (!Entry.Mesh)
 	{
@@ -1079,6 +1201,7 @@ void UCosmTerrainLODComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+	MeshUpdatesThisFrame = 0;
 	if (!bInitialized || bSuppressed || bStreamingFrozen)
 	{
 		return;
@@ -1092,5 +1215,36 @@ void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	if ((FrameCounter & 255u) == 0)
 	{
 		EvictStaleChunks();
+	}
+
+	if ((FrameCounter % 300u) == 0)
+	{
+		int32 MinVisibleLevel = 255;
+		int32 MaxVisibleLevel = 0;
+		TMap<uint8, int32> LevelCounts;
+		for (const TPair<int64, FCosmChunkEntry>& Pair : Chunks)
+		{
+			if (!Pair.Value.bVisible)
+			{
+				continue;
+			}
+			const int32 Level = Pair.Value.Quad.Level;
+			MinVisibleLevel = FMath::Min(MinVisibleLevel, Level);
+			MaxVisibleLevel = FMath::Max(MaxVisibleLevel, Level);
+			LevelCounts.FindOrAdd(static_cast<uint8>(Level))++;
+		}
+		FString LevelSummary;
+		for (const TPair<uint8, int32>& Pair : LevelCounts)
+		{
+			LevelSummary += FString::Printf(TEXT("L%d:%d "), Pair.Key, Pair.Value);
+		}
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmTerrainStats: chunks=%d vis=%d queue=%d pending=%d failed=%d verts=%d tris=%d updates/frame=%d updates=%d fixed=%d level=%d minL=%d maxL=%d levels=%s"),
+			Chunks.Num(), GetVisibleChunkCount(), BuildQueue.Num(),
+			PendingBuilds.Num(), FailedChunkBuilds, TotalVertices,
+			TotalTriangles, MeshUpdatesThisFrame, MeshUpdatesTotal,
+			bFixedLOD ? 1 : 0, FixedLODLevel,
+			MinVisibleLevel == 255 ? -1 : MinVisibleLevel, MaxVisibleLevel,
+			*LevelSummary);
 	}
 }

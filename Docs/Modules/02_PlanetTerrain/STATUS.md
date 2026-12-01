@@ -52,7 +52,42 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 - shell 覆盖阈值从固定 2000 块改为按星球半径平方缩放（128–2000）；小卫星不会永远停留在低分辨率 hex shell。
 - `CosmVis` 增加 `arbiter/above/pqsStart` 诊断字段。
 
-## 4. PQS 问题清单（A–D）
+## 4. 固定 LOD / 网格完整性排查（2026-12-01 第二阶段）
+
+新增运行时诊断：
+
+- `bValidateChunkMesh`：创建 Mesh Section 前校验顶点数量、属性数量、索引范围、NaN；失败拒绝替换旧网格。
+- `CosmTerrainStats`：`chunks / vis / queue / pending / failed / verts / tris / updates/frame / minL / maxL / levels`。
+- HUD `TERRAIN` 行：显示 chunks、vis、fail、verts、tris、updates/frame、fixed、level。
+- `-CosmFlatTerrain`、`-CosmUnlitTerrain`、`-CosmFlatColor`、`-CosmNoOcean` 隔离开关。
+- `-CosmFixedLOD=5`：六个面 6144 个同级 chunk。
+
+实测：
+
+| 测试 | 结果 |
+|---|---|
+| Foundry-1 固定 level 5（80 km） | 6144/6144 chunks；failed=0；达到满额后 updates/frame=0 |
+| Foundry-1 地面动态 PQS（4.9 km AGL） | 2001/2001 chunks；minL=2 maxL=16；failed=0；updates/frame=0；queue/pending=0 |
+| Dustmoon 20 km 动态 | 1073 chunks；maxL=8；failed=0；unlit 后表面连续 |
+| Dustmoon 固定 level 0（实验 B） | 6 chunks；2166 verts / 3840 tris；failed=0 |
+| Dustmoon 纯球面（实验 A） | 256 chunks；failed=0；表面连续 |
+| Foundry-1 20 km 动态 | 512 chunks 起，streaming 时 gaps 存在；稳定后 2001/2001 |
+
+结论（P0）：
+
+1. **网格索引/顶点本身没有越界或空数组**：所有测试 `failed=0`，`tris/verts` 与 `GridRes` 预期一致。
+2. **静止时没有持续重建**：稳定后 `updates/frame=0`，`queue=0`，`pending=0`。
+3. **动态 LOD 在地面确实达到 level 16**；固定 level 5 只有 196 km 块，视觉粗是预期，不是 LOD 失效。
+4. **Dustmoon unlit/flat 测试表面连续**，没有“缺块”证据；Foundry-1 的蓝/暗块更像水面/陆地/壳层颜色与低 LOD 采样边界。
+5. 固定 level 5 的 FPS 低于动态近地，是因为 6144 个块全部保留且全部可见；不代表动态 LOD 更新仍在进行。
+
+剩余待查：
+
+- 水下/海面与 PQS 陆地边界在低 LOD 的矩形色块（重点，`PLAN-T28/T33`）。
+- 真正缺失三角形若仍出现，优先用 `-CosmFlatColor -CosmUnlitTerrain` + `-CosmNoOcean` 对照；目前未复现 failed mesh。
+- 高 LOD 固定等级（6/7）成本较高，需单独测试。
+
+## 5. PQS 问题清单（A–D）
 
 | 问题 | 根因 | 状态 | 证据 |
 |---|---|---|---|
@@ -61,7 +96,7 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 | C. 高度函数不连续 | 块局部坐标/噪声输入不一致 | 已解决 | 高度只依赖全局单位方向；面边测试通过 |
 | D. LOD 切换不稳定 | 滞回集合每帧重置，分支不可达 | 已修复 | `PrevSplitNodes` + `SplitHysteresis` 测试 |
 
-## 5. 仍存在的风险
+## 6. 仍存在的风险
 
 1. **跨面未对齐层级**：差 1 级且 `GridRes` 为偶数时已 fan；fallback 层级差超过 `GridRes` 覆盖范围或奇数分辨率时回退 skirt。
 2. **EVA tile 桥**：按 E 进入 EVA 仍会 spawn local tile 并压制 PQS；与“去掉 tile 层”的最终目标不一致。
@@ -70,7 +105,7 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 5. **精确碰撞成本**：高 LOD 可见块多时，碰撞 cook 成本需测量。
 6. **实际飞行未回归**：几何测试通过，但尚未在 C481 上完成 100 km→地面全程目视验收。
 
-## 6. 验证基线
+## 7. 验证基线
 
 | 项 | 结果 |
 |---|---|
@@ -79,7 +114,7 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 | 本模块测试 | 8/8 passed |
 | 实际飞行 | 待做（PLAN-M01/M02/M05） |
 
-## 7. 下一里程碑
+## 8. 下一里程碑
 
 **M2：PQS 地表可用**
 
@@ -97,7 +132,7 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 - 视觉与碰撞在同一位置给出同一高度
 ```
 
-## 8. 相关文档
+## 9. 相关文档
 
 - [需求](REQUIREMENTS.md)
 - [技术设计](DESIGN.md)

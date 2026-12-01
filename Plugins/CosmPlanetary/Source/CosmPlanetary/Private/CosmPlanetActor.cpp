@@ -363,7 +363,8 @@ void ACosmPlanetActor::UpdateVisualState()
 		// bakes a flattened sea and the near tile owns its own water plane.
 		const bool bShowOcean = PlanetDefinition->SurfaceProfile.bUseOceanSphere
 			&& PlanetDefinition->bHasOcean && bPQSAllowed
-			&& !bNearTerrainSuppressed && !bFarShellOnly;
+			&& !bNearTerrainSuppressed && !bFarShellOnly
+			&& !FParse::Param(FCommandLine::Get(), TEXT("CosmNoOcean"));
 		OceanSphere->SetVisibility(bShowOcean, true);
 	}
 	if (Terrain)

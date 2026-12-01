@@ -111,7 +111,49 @@ CosmFixedLOD -1    # 恢复动态
 
 固定 level 5 截图未看到明显裂缝；但 level 5 本身很粗，不能替代高 LOD 视觉验收。
 
-## 4. 手工验收
+## 4. 网格完整性诊断（2026-12-01）
+
+新增诊断开关：
+
+```text
+-CosmFlatTerrain     纯球面，高度=0
+-CosmFixedLOD=0      六个面各一个 chunk
+-CosmUnlitTerrain    无光照顶点色
+-CosmFlatColor       顶点色全部白色
+-CosmNoOcean         隐藏海洋球
+```
+
+新增运行时校验：
+
+```text
+bValidateChunkMesh
+  - 顶点数 >= (GridRes+1)^2
+  - 索引数是 3 的倍数且 >= 6*GridRes^2
+  - 索引全部在 [0, Vertices.Num())
+  - Normals/UVs/Colors/Weights 数量一致
+  - 顶点非 NaN/Inf
+```
+
+结果：
+
+| 场景 | 数据 |
+|---|---|
+| Foundry-1 固定 level 5，80 km | 6144/6144 chunks；failed=0；满额后 updates/frame=0 |
+| Foundry-1 动态地面，4.9 km AGL | 2001/2001 chunks；minL=2 maxL=16；failed=0；updates/frame=0 |
+| Dustmoon 20 km 动态 | 1073 chunks；maxL=8；failed=0；unlit 表面连续 |
+| Dustmoon 固定 level 0 | 6 chunks；2166 verts / 3840 tris；failed=0 |
+| Dustmoon 纯球面 | 256 chunks；failed=0；表面连续 |
+
+结论：
+
+- 没有发现索引越界、空顶点数组或持续重建。
+- 关闭动态 LOD 后仍然“块状”的观感，优先转向：
+  1. 海面/陆地顶点色与低 LOD 采样；
+  2. 海洋球与 PQS 的交叠；
+  3. 壳层在流式早期透出。
+- 用 `-CosmNoOcean -CosmUnlitTerrain -CosmFlatColor` 可区分“空洞”与“蓝色水面”。
+
+## 5. 手工验收
 
 | ID | 场景 | 步骤 | 期望 |
 |---|---|---|---|
@@ -123,7 +165,7 @@ CosmFixedLOD -1    # 恢复动态
 | PLAN-M06 | 海洋 | 海岸/海面低空 | 海面平整；水下地形不穿出 |
 | PLAN-M07 | 长时间悬停 | 在阈值高度悬停 60 s | 不出现 split/merge 闪烁 |
 
-## 5. 日志断言
+## 6. 日志断言
 
 ```text
 CosmVis <planet> dist=... alt=... pqs=1 chunks=... vis=...
@@ -137,7 +179,7 @@ CosmTouchdown: PQS landing ...
 - `frozen=1` 只应出现在着陆静止状态。
 - 不应出现 `CosmSeamless: handoff PQS -> local tile`（默认 PQS-only 下）。
 
-## 6. 性能检查
+## 7. 性能检查
 
 | 指标 | 采集方式 | 目标 |
 |---|---|---|
@@ -146,7 +188,7 @@ CosmTouchdown: PQS landing ...
 | 可见块数 | `CosmVis` | 近地数百级，随 LOD 收敛 |
 | 碰撞 cook 时间 | `bUseAsyncCooking` / Insights | 不阻塞游戏线程 |
 
-## 7. 缺口
+## 8. 缺口
 
 1. 没有实际的“飞行接缝”自动化；当前是纯几何测试。
 2. 跨面测试覆盖了 2:1/偶数 `GridRes`；未覆盖 fallback 层级差 >4 的回退 skirt 情况。

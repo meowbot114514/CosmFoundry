@@ -69,6 +69,8 @@ struct FCosmChunkEntry
 	bool bCollisionBuilt = false;
 	uint64 LastAccessFrame = 0;
 	uint64 LastNeighborCheckFrame = 0;
+	int32 VertexCount = 0;
+	int32 TriangleCount = 0;
 };
 
 UCLASS(ClassGroup = (Cosm), meta = (BlueprintSpawnableComponent))
@@ -103,6 +105,22 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "0", ClampMax = "16"))
 	int32 FixedLODLevel = 4;
+
+	/** Reject empty/NaN/out-of-range chunk data before touching the render
+	 *  mesh. A failed build must never replace a good chunk with an empty one. */
+	UPROPERTY(EditAnywhere, Category = "LOD")
+	bool bValidateChunkMesh = true;
+
+	/** QA: use the unlit vertex-color material to remove lighting/normals from
+	 *  the diagnosis. */
+	UPROPERTY(EditAnywhere, Category = "LOD")
+	bool bUnlitTerrain = false;
+
+	/** QA: submit every vertex as white, removing biome/ocean color from the
+	 *  diagnosis. If blocky patches remain, the problem is geometry/streaming,
+	 *  not vertex color. */
+	UPROPERTY(EditAnywhere, Category = "LOD")
+	bool bFlatColor = false;
 
 	/** Grid cells per chunk side. 16 => 289 verts per chunk. */
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "4", ClampMax = "64"))
@@ -157,6 +175,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LOD")
 	int32 GetBuiltChunkCount() const { return Chunks.Num(); }
+
+	int32 GetFailedChunkCount() const { return FailedChunkBuilds; }
+	int32 GetMeshUpdatesThisFrame() const { return MeshUpdatesThisFrame; }
+	int32 GetTotalVertexCount() const { return TotalVertices; }
+	int32 GetTotalTriangleCount() const { return TotalTriangles; }
 
 	int32 GetVisibleChunkCount() const
 	{
@@ -265,6 +288,11 @@ private:
 	FVector CurrentFocusUniM = FVector::ZeroVector;
 	int32 CollisionBuildsThisFrame = 0;
 	int32 NeighborChecksThisFrame = 0;
+	int32 FailedChunkBuilds = 0;
+	int32 MeshUpdatesThisFrame = 0;
+	int32 MeshUpdatesTotal = 0;
+	int32 TotalVertices = 0;
+	int32 TotalTriangles = 0;
 
 	uint64 FrameCounter = 0;
 	bool bInitialized = false;
