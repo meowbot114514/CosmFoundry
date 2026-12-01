@@ -1,7 +1,7 @@
 # 02 · Planet & Terrain — 测试用例
 
 > 自动化命名：`CosmFoundry.Planetary.<Behavior>`  
-> 当前：6 项自动化（本模块），全部 PASS
+> 当前：8 项自动化（本模块），全部 PASS；全局 13 项
 
 ## 1. 自动化
 
@@ -13,8 +13,10 @@
 | PLAN-A04 | `CosmFoundry.Planetary.SplitHysteresis` | 未分裂/已分裂的 split/merge 阈值 | PASS |
 | PLAN-A05 | `CosmFoundry.Planetary.CollisionMatchesVisual` | 视觉与碰撞顶点/三角形完全一致 | PASS |
 | PLAN-A06 | `CosmFoundry.Planetary.CubeFaceSeamCoarseFine` | +X/+Y 面共享边、差 1 级 fine fan | PASS |
-| PLAN-A07 | `CosmFoundry.Planetary.NeighborRebuild` | `DisplayLeaves` 变化触发重建/不重建 | TODO |
-| PLAN-A08 | `CosmFoundry.Planetary.VertexPrecision` | 高 LOD 块局部坐标范围与 float 误差 | TODO |
+| PLAN-A07 | `CosmFoundry.Planetary.CubeFaceSeamSameLod` | 同 LOD 跨面共享边顶点重合 | PASS |
+| PLAN-A08 | `CosmFoundry.Planetary.ChunkSeamGrid2x2` | 2×2 同 LOD 网格四向边界 | PASS |
+| PLAN-A09 | `CosmFoundry.Planetary.NeighborRebuild` | `DisplayLeaves` 变化触发重建/不重建 | TODO |
+| PLAN-A10 | `CosmFoundry.Planetary.VertexPrecision` | 高 LOD 块局部坐标范围与 float 误差 | TODO |
 
 ### PLAN-A01 细节
 
@@ -81,7 +83,35 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 - Vesper 80 km 仍以 Ceria 为详细星球（SOI/飞船父体仲裁）。
 - 小半径天体固定 2000 块阈值导致 hex shell 永不隐藏。
 
-## 3. 手工验收
+## 3. 固定 LOD 排查（2026-12-01）
+
+启动：
+
+```powershell
+... -game -windowed -CosmInfiniteFuel `
+  -CosmFixedLOD=5 `
+  -CosmStartBody=Foundry-1 -CosmStartAlt=80
+```
+
+运行时切换：
+
+```text
+CosmFixedLOD 5     # 固定 level 5
+CosmFixedLOD -1    # 恢复动态
+```
+
+检查项与结果：
+
+| 检查项 | 观察 |
+|---|---|
+| Quadtree 邻接 | 六个面全部展开到 level 5；`chunks=6144 vis=6144`，全部叶节点同级 |
+| LOD Split/Merge | 固定模式跳过距离判定/horizon cull/2:1 约束；chunks 到达 6144 后稳定，无 split/merge 震荡 |
+| 边界索引生成 | 新增 `CubeFaceSeamSameLod`、`ChunkSeamGrid2x2`；同面/跨面同 LOD 边顶点 < 5 cm |
+| Chunk 更新时序 | 从 1296 → 2288 → 3136 → 3920 → 4656 → 6144，达到满额后保持；shell 在 >2000 块后隐藏 |
+
+固定 level 5 截图未看到明显裂缝；但 level 5 本身很粗，不能替代高 LOD 视觉验收。
+
+## 4. 手工验收
 
 | ID | 场景 | 步骤 | 期望 |
 |---|---|---|---|
@@ -93,7 +123,7 @@ CosmOrbitBody <BodyName> <AltitudeKm>
 | PLAN-M06 | 海洋 | 海岸/海面低空 | 海面平整；水下地形不穿出 |
 | PLAN-M07 | 长时间悬停 | 在阈值高度悬停 60 s | 不出现 split/merge 闪烁 |
 
-## 4. 日志断言
+## 5. 日志断言
 
 ```text
 CosmVis <planet> dist=... alt=... pqs=1 chunks=... vis=...
@@ -107,7 +137,7 @@ CosmTouchdown: PQS landing ...
 - `frozen=1` 只应出现在着陆静止状态。
 - 不应出现 `CosmSeamless: handoff PQS -> local tile`（默认 PQS-only 下）。
 
-## 5. 性能检查
+## 6. 性能检查
 
 | 指标 | 采集方式 | 目标 |
 |---|---|---|
@@ -116,7 +146,7 @@ CosmTouchdown: PQS landing ...
 | 可见块数 | `CosmVis` | 近地数百级，随 LOD 收敛 |
 | 碰撞 cook 时间 | `bUseAsyncCooking` / Insights | 不阻塞游戏线程 |
 
-## 6. 缺口
+## 7. 缺口
 
 1. 没有实际的“飞行接缝”自动化；当前是纯几何测试。
 2. 跨面测试覆盖了 2:1/偶数 `GridRes`；未覆盖 fallback 层级差 >4 的回退 skirt 情况。

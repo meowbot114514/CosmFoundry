@@ -21,6 +21,8 @@
 - `CosmBuildChunkCollisionMesh`：与视觉同 `GridRes`、同邻居 fanning 的精确碰撞孪生。
 - 跨立方体面 coarse/fine fanning：构建查询允许跨面邻居层级；偶数 `GridRes` 下细块 even 顶点与粗块顶点对齐。
 - 多星球视觉 QA 入口：`-CosmPlanetTour`、`-CosmStartBody=<Name> -CosmStartAlt=<Km>`、`CosmOrbitBody <Name> <Km>`。
+- 固定 LOD QA 模式：`-CosmFixedLOD=<Level>` / `CosmFixedLOD <Level>`；六个面强制同一细分等级。
+- 新增同 LOD 跨面接缝与 2×2 网格自动化测试，总测试数 13。
 
 ### Changed
 

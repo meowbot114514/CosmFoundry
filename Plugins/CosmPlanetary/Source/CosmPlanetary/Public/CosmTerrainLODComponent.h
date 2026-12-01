@@ -85,10 +85,24 @@ public:
 	/** Bind to its planet actor. Idempotent. */
 	void InitPlanet(ACosmPlanetActor* InPlanet);
 
+	/** Runtime QA switch: Level < 0 returns to dynamic LOD. */
+	void SetFixedLOD(bool bEnabled, int32 Level);
+	bool IsFixedLOD() const { return bFixedLOD; }
+	int32 GetFixedLODLevel() const { return FixedLODLevel; }
+
 	// --- streaming tunables (behavior, not style) ---
 
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "4", ClampMax = "24"))
 	int32 MaxLODLevel = 16;
+
+	/** QA/debug: bypass the distance quadtree and build every face down to
+	 *  exactly FixedLODLevel. All visible chunks then have the same LOD, which
+	 *  isolates seam/index/update bugs from LOD split/merge. */
+	UPROPERTY(EditAnywhere, Category = "LOD")
+	bool bFixedLOD = false;
+
+	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "0", ClampMax = "16"))
+	int32 FixedLODLevel = 4;
 
 	/** Grid cells per chunk side. 16 => 289 verts per chunk. */
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "4", ClampMax = "64"))

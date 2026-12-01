@@ -13637,6 +13637,55 @@ void ACosmPlayerController::CosmOrbitBody(
 		FoundInfo.Name.IsNone() ? TEXT("none") : *FoundInfo.Name.ToString());
 }
 
+void ACosmPlayerController::CosmFixedLOD(int32 Level)
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("CosmFixedLOD"), TEXT("Debug"));
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmOriginSubsystem* Origin = World
+		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	if (!Orbit || !Origin)
+	{
+		return;
+	}
+
+	FCosmBodyHandle Body;
+	if (const AVessel* Vessel = Cast<AVessel>(Origin->GetFocusActor()))
+	{
+		FOrbitalElements Elements;
+		Vessel->GetOrbitElements(Elements, Body);
+	}
+	if (!Body.IsValid())
+	{
+		Body = Orbit->FindSOIBody(
+			Origin->ToUniverseM(Origin->GetFocusActor()
+				? Origin->GetFocusActor()->GetActorLocation()
+				: FVector::ZeroVector));
+	}
+	ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(
+		Orbit->GetBodyActor(Body));
+	if (!Planet || !Planet->Terrain)
+	{
+		CosmShowMessage(TEXT("No focused planet terrain"), FColor::Orange);
+		return;
+	}
+
+	Planet->Terrain->SetFixedLOD(Level >= 0, Level);
+	CosmShowMessage(
+		Level >= 0
+			? FString::Printf(TEXT("Fixed PQS LOD %d on %s"),
+				Planet->Terrain->GetFixedLODLevel(),
+				*Planet->GetPlanetDefinition()->DisplayName.ToString())
+			: FString::Printf(TEXT("Dynamic PQS LOD restored on %s"),
+				*Planet->GetPlanetDefinition()->DisplayName.ToString()),
+		FColor(120, 235, 180));
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmFixedLOD: level=%d fixed=%d planet=%s"),
+		Level, Planet->Terrain->IsFixedLOD() ? 1 : 0,
+		*Planet->GetPlanetDefinition()->DisplayName.ToString());
+}
+
 void ACosmPlayerController::RunPlanetTourStep()
 {
 	UWorld* World = GetWorld();

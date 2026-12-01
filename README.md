@@ -136,6 +136,8 @@ CosmFoundry/
 | `-CosmAutoTransferSmoke` | 无渲染自动转移启动 smoke |
 | `-CosmPlanetTour` | 多星球视觉 QA：依次在 Foundry-1/Dustmoon/Ceria/Vesper/Ember 入轨并低空投放 |
 | `-CosmStartBody=Vesper -CosmStartAlt=80` | 单天体快速 QA 探针 |
+| `-CosmFixedLOD=5` | 关闭动态 LOD，六个面强制同一细分等级（QA） |
+| `CosmFixedLOD <Level>` | 运行时切换固定 LOD；`-1` 恢复动态 |
 
 ## 注意
 

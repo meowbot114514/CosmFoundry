@@ -23,6 +23,7 @@
 | PLAN-T14 | fallback 祖先碰撞覆盖 | P0 | DONE | `MaybeBuildCollision` + `CollisionMaxDistanceM` |
 | PLAN-T29 | shell 覆盖阈值按半径缩放 | P0 | DONE | 固定 2000 块导致小卫星永远显示 hex shell；已改为 128–2000 |
 | PLAN-T30 | SOI/飞船父体仲裁 | P0 | DONE | 修复 Vesper 80 km 仍以 Ceria 为详细星球的问题 |
+| PLAN-T31 | 固定 LOD QA 模式 | P0 | DONE | `-CosmFixedLOD=5` / `CosmFixedLOD <Level>`；6 面 6144 块稳定，无 split/merge 抖动 |
 
 ## 2. 下一步（P0）
 
