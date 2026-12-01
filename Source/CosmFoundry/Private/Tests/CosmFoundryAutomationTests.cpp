@@ -6,7 +6,10 @@
 #include "CosmKepler.h"
 #include "CosmNoise.h"
 #include "CosmLambert.h"
+#include "CosmPartModule.h"
 #include "CosmPlanetTypes.h"
+#include "CosmVesselAssembler.h"
+#include "CosmVesselPartCatalog.h"
 #include "CosmSaveGame.h"
 #include "CosmTerrainQuad.h"
 #include "CosmTerrainSampler.h"
@@ -794,6 +797,102 @@ bool FCosmCollisionMatchesVisualTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPartCatalogTest,
+	"CosmFoundry.Part.Catalog",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmPartCatalogTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const TArray<FName>& Ids = CosmPartCatalog::GetPartIds();
+	TestTrue(TEXT("Catalog is non-empty"), Ids.Num() > 0);
+
+	UPartDefinition* Tank = CosmPartCatalog::CreatePart(
+		GetTransientPackage(), TEXT("tank_m"));
+	TestNotNull(TEXT("Known tank id resolves"), Tank);
+	if (Tank)
+	{
+		TestTrue(TEXT("Tank has capacity"), Tank->Tank.CapacityKg > 0.0);
+		TestTrue(TEXT("Tank category"),
+			Tank->Category == EPartCategory::FuelTank);
+	}
+
+	UPartDefinition* Engine = CosmPartCatalog::CreatePart(
+		GetTransientPackage(), TEXT("engine_terrier"));
+	TestNotNull(TEXT("Known engine id resolves"), Engine);
+	if (Engine)
+	{
+		TestTrue(TEXT("Engine has thrust"), Engine->Engine.MaxThrustN > 0.0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPartModuleStatsTest,
+	"CosmFoundry.Part.ModuleStats",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmPartModuleStatsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmVabConfig Config;
+	Config.StageCount = 2;
+	Config.BoosterCount = 2;
+	UVesselDefinition* Definition = CosmVesselAssembler::CreateCatalogRocket(
+		GetTransientPackage(), Config);
+	if (!TestNotNull(TEXT("Catalog rocket created"), Definition))
+	{
+		return false;
+	}
+	const FCosmVesselStats Stats = CosmVesselAssembler::ComputeStats(*Definition, 0);
+	const TArray<FCosmPartState> States = CosmPartModules::BuildStates(*Definition, 0);
+	TestEqual(TEXT("Module count matches stats part count"),
+		States.Num(), Stats.PartCount);
+
+	double DryMass = 0.0;
+	double Fuel = 0.0;
+	double MaxStageThrust = 0.0;
+	TMap<int32, double> ThrustByStage;
+	int32 Engines = 0;
+	int32 Tanks = 0;
+	for (const FCosmPartState& State : States)
+	{
+		DryMass += State.DryMassKg;
+		Fuel += State.FuelCapacityKg;
+		ThrustByStage.FindOrAdd(State.Stage) += State.MaxThrustN;
+		Engines += State.bEngine ? 1 : 0;
+		Tanks += State.bTank ? 1 : 0;
+	}
+	for (const TPair<int32, double>& Pair : ThrustByStage)
+	{
+		MaxStageThrust = FMath::Max(MaxStageThrust, Pair.Value);
+	}
+	TestTrue(TEXT("Module dry mass matches stats"),
+		FMath::IsNearlyEqual(DryMass, Stats.DryMassKg, 1.0e-6));
+	TestTrue(TEXT("Module fuel capacity matches stats"),
+		FMath::IsNearlyEqual(Fuel, Stats.FuelCapacityKg, 1.0e-6));
+	TestTrue(TEXT("Module thrust matches stats"),
+		FMath::IsNearlyEqual(MaxStageThrust, Stats.MaxThrustN, 1.0e-6));
+	TestTrue(TEXT("Catalog has engines"), Engines > 0);
+	TestTrue(TEXT("Catalog has tanks"), Tanks > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPartUnknownIdTest,
+	"CosmFoundry.Part.UnknownId",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmPartUnknownIdTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UPartDefinition* Unknown = CosmPartCatalog::CreatePart(
+		GetTransientPackage(), TEXT("does_not_exist"));
+	TestNull(TEXT("Unknown id returns null"), Unknown);
+	return Unknown == nullptr;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmSaveRoundTripTest,
 	"CosmFoundry.Core.SaveRoundTrip",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -830,6 +929,12 @@ bool FCosmSaveRoundTripTest::RunTest(const FString& Parameters)
 	Save->Player.CurrentStage = 1;
 	Save->Player.bHasStageFuelState = true;
 	Save->Player.StageFuelKg = { 100.0, 250.0 };
+	FCosmPartState PartState;
+	PartState.PartId = TEXT("tank_m");
+	PartState.Stage = 1;
+	PartState.bTank = true;
+	PartState.FuelCapacityKg = 250.0;
+	Save->Player.PartStates.Add(PartState);
 	Save->Player.bHasVabConfig = true;
 	Save->Player.VabConfig.StageCount = 2;
 
@@ -866,6 +971,13 @@ bool FCosmSaveRoundTripTest::RunTest(const FString& Parameters)
 			Loaded->Player.UniPosM.Equals(Save->Player.UniPosM, 1.0e-6));
 		TestEqual(TEXT("Stage fuel round-trips"),
 			Loaded->Player.StageFuelKg.Num(), 2);
+		TestEqual(TEXT("Part state count round-trips"),
+			Loaded->Player.PartStates.Num(), 1);
+		if (Loaded->Player.PartStates.Num() == 1)
+		{
+			TestEqual(TEXT("Part id round-trips"),
+				Loaded->Player.PartStates[0].PartId, FName(TEXT("tank_m")));
+		}
 		TestTrue(TEXT("Landing direction round-trips"),
 			Loaded->Session.Landing.Direction.Equals(FVector(1.0, 0.0, 0.0), 1.0e-9));
 		TestEqual(TEXT("Handoff stage round-trips"),

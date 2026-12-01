@@ -2,7 +2,7 @@
 
 > 更新：2026-12-01  
 > 成熟度：Alpha  
-> 完成度：45%
+> 完成度：58%
 
 ## 1. 已完成
 
@@ -12,10 +12,14 @@
 - `FCosmVesselPartInstance` 零件实例（定义 + 变换 + stage）。
 - `ComputeStats` 聚合干质量、燃料、推力、Isp、TWR、Δv、机翼。
 - VAB craft JSON 保存/加载，含 `format`/`schema` 校验。
+- `UCosmPartModule` / `FCosmPartState` / `UCosmEngineModule` / `UCosmTankModule`。
+- `AVessel::PartModules` 随 stage 重建；`CosmPartModules::BuildStates` 是唯一聚合路径。
+- 零件状态已进入 schema 1 存档（`Player.PartStates`）。
+- 3 项 Part 自动化：目录、模块统计、未知 ID；SaveRoundTrip 也覆盖 PartStates。
 
 ## 2. 进行中
 
-- PartModule 生命周期仍是设计，不是代码。
+- `OnStart/OnTick` 尚未接入 AVessel tick；模块目前主要是状态/聚合。
 - 电池/太阳能/RCS 字段已存在，但飞行/资源系统没有消费者。
 - 目录仍是代码 seed，不是 DataAsset 集合。
 
@@ -24,7 +28,7 @@
 | 项 | 结果 |
 |---|---|
 | 构建 | 通过 |
-| 本模块自动化 | 0 项 |
+| 本模块自动化 | 3 项 + SaveRoundTrip；全局 17/17 |
 | 手工 | VAB 放置/发射/分级可用；气动/机翼可用 |
 
 ## 4. 已知风险
@@ -39,10 +43,10 @@
 
 **M3：PartModule 最小闭环**
 
-1. `UCosmPartModule` 接口 + `FCosmPartState`。
-2. 引擎/油箱模块迁移，`AVessel` 只做聚合调度。
-3. 电池/太阳能/RCS 接入资源系统（与 06 模块联动）。
-4. 4 项自动化测试（目录/统计/未知 ID/存档往返）。
+1. [x] `UCosmPartModule` 接口 + `FCosmPartState`。
+2. [x] 基础引擎/油箱模块类；AVessel 聚合 `PartModules`。
+3. [ ] `OnStart/OnTick` 接入资源系统（与 06 模块联动）。
+4. [x] 4 项测试覆盖（目录/统计/未知 ID/存档往返）。
 
 验收：
 

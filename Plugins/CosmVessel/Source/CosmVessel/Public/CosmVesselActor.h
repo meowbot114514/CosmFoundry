@@ -7,6 +7,7 @@
 #include "CosmOrbitalTypes.h"
 #include "CosmVesselAero.h"
 #include "CosmVesselTypes.h"
+#include "CosmPartModule.h"
 #include "CosmVesselActor.generated.h"
 
 class UStaticMeshComponent;
@@ -78,6 +79,17 @@ public:
 
 	TArray<int32> PartStages;
 	FCosmVesselStats Stats;
+
+	/** Active per-part modules. AVessel owns/ticks the aggregate; concrete
+	 *  modules expose engine/tank state without the vessel knowing each type. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UCosmPartModule>> PartModules;
+
+	const TArray<TObjectPtr<UCosmPartModule>>& GetPartModules() const
+	{
+		return PartModules;
+	}
+	TArray<FCosmPartState> GetPartStates() const;
 
 	/** Per-part drag cubes/joint strengths, rebuilt with the active stack. */
 	TArray<FCosmAeroPart> AeroParts;
@@ -312,6 +324,7 @@ protected:
 	void IntegrateManualFlight(double DeltaSeconds);
 	void SyncManualFrameFromUniverse();
 	void BuildModularAssembly();
+	void RebuildPartModules();
 	void ApplyStats();
 	void UpdatePhysicsMass();
 	void UpdateDebugHud(double AltM, const FCosmBodyInfo& Info);
