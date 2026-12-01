@@ -90,6 +90,9 @@ struct FCosmPlayerSave
 	TArray<FCosmPartState> PartStates;
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	TArray<FCosmDecouplerLink> DecouplerLinks;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	bool bHasVabConfig = false;
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")

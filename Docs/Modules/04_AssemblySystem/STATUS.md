@@ -2,7 +2,7 @@
 
 > 更新：2026-12-01  
 > 成熟度：Beta  
-> 完成度：60%
+> 完成度：68%
 
 ## 1. 已完成
 
@@ -13,10 +13,13 @@
 - craft JSON `format = cosmfoundry.vab.craft`、`schema = 1`，加载校验/未知 PartId 跳过。
 - 发射到地面/轨道，继承定义/stage/燃料。
 - 分级丢弃与简化 debris。
+- `FCosmDecouplerLink`：分离器 stage/父 stage/子零件索引/局部冲量；按 stage 排序。
+- `AVessel::GetDecouplerLinks`；`InputStage` 使用链接冲量分离 debris。
+- 4 项测试覆盖：DecouplerAttach / DecouplerSymmetry / DecouplerAutoStage / SaveRoundTrip schema。
 
 ## 2. 进行中
 
-- 显式分离拓扑（ASM-T10）：未实现，当前按 stage 整体丢弃。
+- 显式分离拓扑（ASM-T10）：链接、冲量、测试已完成；子图生成独立 `AVessel` 及对接仍待实现。
 - 物理接头/结构失效（ASM-T11）：气动载荷近似，不是约束求解。
 - 子装配/蓝图（ASM-T12）：未实现。
 - craft schema 迁移（ASM-T13）：还没有迁移函数。
@@ -26,7 +29,7 @@
 | 项 | 结果 |
 |---|---|
 | 构建 | 通过 |
-| 本模块自动化 | 0 项 |
+| 本模块自动化 | 3 项专属 + SaveRoundTrip schema；全局 20/20 |
 | 手工 | 搭建/对称/分级/保存/发射可用 |
 
 ## 4. 已知风险
@@ -41,11 +44,11 @@
 
 **M4：可分离的飞行器**
 
-1. `FCosmDecouplerLink` + 子图拆分。
-2. 分离后子级继承相对状态 + 冲量，生成独立 `AVessel`/debris。
-3. 母船质量/推力/燃料更新。
-4. 4 项自动化测试（Attach/Symmetry/AutoStage/Schema）。
-5. VAB 统计与飞行一致性回归。
+1. [x] `FCosmDecouplerLink` + 按 stage 子图索引。
+2. [~] 分离 debris 继承相对状态 + 冲量；独立 `AVessel` 子级待做。
+3. [x] 母船质量/推力/燃料随 stage 更新。
+4. [x] 4 项自动化测试（Attach/Symmetry/AutoStage/Schema）。
+5. [ ] VAB 统计与飞行一致性回归。
 
 验收：
 

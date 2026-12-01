@@ -91,6 +91,9 @@ public:
 	}
 	TArray<FCosmPartState> GetPartStates() const;
 
+	/** Stage-boundary decoupler links derived from the current definition. */
+	TArray<FCosmDecouplerLink> GetDecouplerLinks() const;
+
 	/** Per-part drag cubes/joint strengths, rebuilt with the active stack. */
 	TArray<FCosmAeroPart> AeroParts;
 	FCosmAeroResult LastAero;

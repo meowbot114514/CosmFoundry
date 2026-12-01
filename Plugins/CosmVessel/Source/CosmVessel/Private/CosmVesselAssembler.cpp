@@ -564,6 +564,46 @@ FCosmVesselStats CosmVesselAssembler::ComputeStats(
 	return Stats;
 }
 
+TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(
+	const UVesselDefinition& Definition)
+{
+	TArray<FCosmDecouplerLink> Links;
+	for (int32 Index = 0; Index < Definition.Parts.Num(); ++Index)
+	{
+		const FCosmVesselPartInstance& Instance = Definition.Parts[Index];
+		if (!Instance.Part || !Instance.Part->bDecoupler)
+		{
+			continue;
+		}
+		FCosmDecouplerLink Link;
+		Link.DecouplerPartId = Instance.Part->PartId;
+		Link.DecouplerPartIndex = Index;
+		Link.DecouplerStage = Instance.Stage;
+		Link.ParentStage = Instance.Stage;
+		for (int32 Child = 0; Child < Definition.Parts.Num(); ++Child)
+		{
+			const FCosmVesselPartInstance& Candidate = Definition.Parts[Child];
+			if (Candidate.Part && Candidate.Stage < Instance.Stage)
+			{
+				Link.ChildPartIndices.Add(Child);
+			}
+		}
+		if (Link.ChildPartIndices.Num() > 0)
+		{
+			Links.Add(Link);
+		}
+	}
+	Links.Sort([](const FCosmDecouplerLink& A, const FCosmDecouplerLink& B)
+	{
+		if (A.DecouplerStage != B.DecouplerStage)
+		{
+			return A.DecouplerStage < B.DecouplerStage;
+		}
+		return A.DecouplerPartId.LexicalLess(B.DecouplerPartId);
+	});
+	return Links;
+}
+
 void CosmVesselAssembler::BuildPartVisuals(
 	AActor* Owner,
 	USceneComponent* AttachRoot,

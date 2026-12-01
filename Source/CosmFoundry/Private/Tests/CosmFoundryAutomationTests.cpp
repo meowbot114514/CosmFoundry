@@ -892,6 +892,137 @@ bool FCosmPartUnknownIdTest::RunTest(const FString& Parameters)
 	return Unknown == nullptr;
 }
 
+namespace
+{
+	UVesselDefinition* MakeDecouplerTestCraft(
+		UObject* Outer, bool bTwoDecouplers = false)
+	{
+		UVesselDefinition* Definition = NewObject<UVesselDefinition>(Outer);
+		UPartDefinition* Tank = CosmPartCatalog::CreatePart(
+			Outer, TEXT("tank_m"));
+		UPartDefinition* Decoupler = CosmPartCatalog::CreatePart(
+			Outer, TEXT("decoupler_m"));
+		UPartDefinition* Engine = CosmPartCatalog::CreatePart(
+			Outer, TEXT("engine_terrier"));
+		if (!Definition || !Tank || !Decoupler || !Engine)
+		{
+			return nullptr;
+		}
+		FCosmVesselPartInstance Lower;
+		Lower.Part = Tank;
+		Lower.Stage = 0;
+		Lower.RelTransform.SetLocation(FVector(0.0, 0.0, -300.0));
+		Definition->Parts.Add(Lower);
+
+		FCosmVesselPartInstance Link;
+		Link.Part = Decoupler;
+		Link.Stage = 1;
+		Link.RelTransform.SetLocation(FVector(0.0, 0.0, 0.0));
+		Definition->Parts.Add(Link);
+
+		FCosmVesselPartInstance Upper;
+		Upper.Part = Engine;
+		Upper.Stage = 1;
+		Upper.RelTransform.SetLocation(FVector(0.0, 0.0, 300.0));
+		Definition->Parts.Add(Upper);
+
+		if (bTwoDecouplers)
+		{
+			FCosmVesselPartInstance LowerTwo = Lower;
+			LowerTwo.RelTransform.SetLocation(FVector(150.0, 0.0, -300.0));
+			Definition->Parts.Add(LowerTwo);
+			FCosmVesselPartInstance LinkTwo = Link;
+			LinkTwo.RelTransform.SetLocation(FVector(150.0, 0.0, 0.0));
+			Definition->Parts.Add(LinkTwo);
+		}
+		return Definition;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmDecouplerAttachTest,
+	"CosmFoundry.Part.DecouplerAttach",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmDecouplerAttachTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UVesselDefinition* Definition = MakeDecouplerTestCraft(
+		GetTransientPackage());
+	if (!TestNotNull(TEXT("Decoupler craft created"), Definition))
+	{
+		return false;
+	}
+	const TArray<FCosmDecouplerLink> Links =
+		CosmVesselAssembler::BuildDecouplerLinks(*Definition);
+	TestEqual(TEXT("One decoupler link"), Links.Num(), 1);
+	if (Links.Num() == 1)
+	{
+		TestEqual(TEXT("Link separates stage 1"), Links[0].DecouplerStage, 1);
+		TestEqual(TEXT("Parent keeps stage 1"), Links[0].ParentStage, 1);
+		TestEqual(TEXT("Lower stage is the child"),
+			Links[0].ChildPartIndices.Num(), 1);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmDecouplerSymmetryTest,
+	"CosmFoundry.Part.DecouplerSymmetry",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmDecouplerSymmetryTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UVesselDefinition* Definition = MakeDecouplerTestCraft(
+		GetTransientPackage(), true);
+	if (!TestNotNull(TEXT("Symmetric decoupler craft created"), Definition))
+	{
+		return false;
+	}
+	const TArray<FCosmDecouplerLink> Links =
+		CosmVesselAssembler::BuildDecouplerLinks(*Definition);
+	TestEqual(TEXT("Two decoupler links"), Links.Num(), 2);
+	if (Links.Num() == 2)
+	{
+		TestEqual(TEXT("Both links have the same child count"),
+			Links[0].ChildPartIndices.Num(), Links[1].ChildPartIndices.Num());
+		TestTrue(TEXT("Decoupler instances differ"),
+			Links[0].DecouplerPartIndex != Links[1].DecouplerPartIndex);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmDecouplerAutoStageTest,
+	"CosmFoundry.Part.DecouplerAutoStage",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmDecouplerAutoStageTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UVesselDefinition* Definition = MakeDecouplerTestCraft(
+		GetTransientPackage(), true);
+	if (!TestNotNull(TEXT("Auto-stage craft created"), Definition))
+	{
+		return false;
+	}
+	const TArray<FCosmDecouplerLink> Links =
+		CosmVesselAssembler::BuildDecouplerLinks(*Definition);
+	for (int32 Index = 1; Index < Links.Num(); ++Index)
+	{
+		TestTrue(TEXT("Links sorted by stage"),
+			Links[Index - 1].DecouplerStage <= Links[Index].DecouplerStage);
+	}
+	const FCosmVesselStats Stage0 = CosmVesselAssembler::ComputeStats(*Definition, 0);
+	const FCosmVesselStats Stage1 = CosmVesselAssembler::ComputeStats(*Definition, 1);
+	TestTrue(TEXT("Parent stage is lighter"),
+		Stage1.WetMassKg < Stage0.WetMassKg);
+	TestTrue(TEXT("Parent keeps a valid stage"),
+		Stage1.StageCount >= 1);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmSaveRoundTripTest,
 	"CosmFoundry.Core.SaveRoundTrip",
@@ -935,6 +1066,13 @@ bool FCosmSaveRoundTripTest::RunTest(const FString& Parameters)
 	PartState.bTank = true;
 	PartState.FuelCapacityKg = 250.0;
 	Save->Player.PartStates.Add(PartState);
+	FCosmDecouplerLink LinkState;
+	LinkState.DecouplerPartId = TEXT("decoupler_m");
+	LinkState.DecouplerPartIndex = 2;
+	LinkState.DecouplerStage = 1;
+	LinkState.ParentStage = 1;
+	LinkState.ChildPartIndices = { 0 };
+	Save->Player.DecouplerLinks.Add(LinkState);
 	Save->Player.bHasVabConfig = true;
 	Save->Player.VabConfig.StageCount = 2;
 
@@ -977,6 +1115,13 @@ bool FCosmSaveRoundTripTest::RunTest(const FString& Parameters)
 		{
 			TestEqual(TEXT("Part id round-trips"),
 				Loaded->Player.PartStates[0].PartId, FName(TEXT("tank_m")));
+		}
+		TestEqual(TEXT("Decoupler link count round-trips"),
+			Loaded->Player.DecouplerLinks.Num(), 1);
+		if (Loaded->Player.DecouplerLinks.Num() == 1)
+		{
+			TestEqual(TEXT("Decoupler child count round-trips"),
+				Loaded->Player.DecouplerLinks[0].ChildPartIndices.Num(), 1);
 		}
 		TestTrue(TEXT("Landing direction round-trips"),
 			Loaded->Session.Landing.Direction.Equals(FVector(1.0, 0.0, 0.0), 1.0e-9));
