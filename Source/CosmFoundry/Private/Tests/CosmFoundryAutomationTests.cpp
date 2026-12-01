@@ -7,8 +7,14 @@
 #include "CosmNoise.h"
 #include "CosmLambert.h"
 #include "CosmPlanetTypes.h"
+#include "CosmSaveGame.h"
 #include "CosmTerrainQuad.h"
 #include "CosmTerrainSampler.h"
+
+#include "HAL/FileManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
 
 namespace
 {
@@ -785,6 +791,88 @@ bool FCosmCollisionMatchesVisualTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Collision triangles are the visual triangles"), bTrianglesEqual);
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSaveRoundTripTest,
+	"CosmFoundry.Core.SaveRoundTrip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSaveRoundTripTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UCosmSaveGame* Save = NewObject<UCosmSaveGame>(GetTransientPackage());
+	if (!TestNotNull(TEXT("Create save object"), Save))
+	{
+		return false;
+	}
+	Save->Header.Schema = UCosmSaveGame::CurrentSchema;
+	Save->Header.Format = TEXT("cosmfoundry.save");
+	Save->Header.UniverseTimeSec = 123456.75;
+	Save->Header.GameVersion = TEXT("test");
+	Save->Header.EngineVersion = TEXT("test");
+	Save->Header.CreatedAtUtc = TEXT("2026-12-01T00:00:00Z");
+
+	FCosmBodySave Body;
+	Body.Name = TEXT("Foundry-1");
+	Body.Elements.SemiMajorAxisM = 2.5e8;
+	Body.Elements.Eccentricity = 0.01;
+	Body.Elements.InclinationDeg = 0.05;
+	Body.Elements.MeanAnomalyAtEpoch = 0.25;
+	Body.Elements.EpochTimeSec = 123000.0;
+	Save->Bodies.Add(Body);
+
+	Save->Player.bValid = true;
+	Save->Player.VesselName = TEXT("SaveTestVessel");
+	Save->Player.UniPosM = FVector(2.1e8, 3.0e7, -4.0e6);
+	Save->Player.UniVelMps = FVector(10.0, -20.0, 30.0);
+	Save->Player.CurrentStage = 1;
+	Save->Player.bHasStageFuelState = true;
+	Save->Player.StageFuelKg = { 100.0, 250.0 };
+	Save->Player.bHasVabConfig = true;
+	Save->Player.VabConfig.StageCount = 2;
+
+	Save->Session.SpaceTimeSec = 123456.75;
+	Save->Session.Landing.bValid = true;
+	Save->Session.Landing.PlanetName = TEXT("Foundry-1");
+	Save->Session.Landing.Direction = FVector(1.0, 0.0, 0.0);
+	Save->Session.HandoffMode = ECosmHandoffMode::LaunchToSpace;
+	Save->Session.HandoffStage = 1;
+	Save->Session.HandoffStageFuelKg = { 100.0, 250.0 };
+
+	FString Error;
+	TestTrue(TEXT("Header validates"), UCosmSaveGame::ValidateHeader(Save->Header, Error));
+
+	FCosmSaveHeader Bad = Save->Header;
+	Bad.Schema = UCosmSaveGame::CurrentSchema + 1;
+	TestFalse(TEXT("Newer schema is rejected"), UCosmSaveGame::ValidateHeader(Bad, Error));
+
+	const FString Slot = FString::Printf(
+		TEXT("CosmSaveTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	if (!TestTrue(TEXT("Write save slot"), UGameplayStatics::SaveGameToSlot(Save, Slot, 0)))
+	{
+		return false;
+	}
+	USaveGame* RawLoaded = UGameplayStatics::LoadGameFromSlot(Slot, 0);
+	UCosmSaveGame* Loaded = Cast<UCosmSaveGame>(RawLoaded);
+	const bool bLoaded = TestNotNull(TEXT("Load save slot"), Loaded);
+	if (bLoaded)
+	{
+		TestEqual(TEXT("Universe time round-trips"),
+			Loaded->Header.UniverseTimeSec, 123456.75);
+		TestEqual(TEXT("Body count round-trips"), Loaded->Bodies.Num(), 1);
+		TestTrue(TEXT("Vessel position round-trips"),
+			Loaded->Player.UniPosM.Equals(Save->Player.UniPosM, 1.0e-6));
+		TestEqual(TEXT("Stage fuel round-trips"),
+			Loaded->Player.StageFuelKg.Num(), 2);
+		TestTrue(TEXT("Landing direction round-trips"),
+			Loaded->Session.Landing.Direction.Equals(FVector(1.0, 0.0, 0.0), 1.0e-9));
+		TestEqual(TEXT("Handoff stage round-trips"),
+			Loaded->Session.HandoffStage, 1);
+	}
+	UGameplayStatics::DeleteGameInSlot(Slot, 0);
+	return bLoaded;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

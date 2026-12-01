@@ -250,10 +250,9 @@ CosmBuildChunkCollisionMesh(...)
 GroundContactClearanceM = -LowestPartZ + 0.5 m
 ```
 
-离地 500 m 内，从飞船位置向下对 PQS 碰撞块做一次 line trace，
-用命中点半径作为接触球半径；这样物理接触跟随碰撞网格，而不是
-理想高度场。水面以下不采用 trace（海洋球无碰撞），继续使用解析
-海平面。
+接触球半径仍由解析高度场给出；`-CosmLandingLog` 的向下 line trace
+只用于比较碰撞网格与高度场。不要让命中点直接驱动接触半径：贴地
+时命中会在不同 chunk/缝之间跳变，弹簧会把飞船弹起。
 
 ## 6. 当前 PQS-only 路径
 

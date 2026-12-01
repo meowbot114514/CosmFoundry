@@ -287,6 +287,24 @@ bool UCosmOrbitSubsystem::GetBodyElements(const FCosmBodyHandle& Handle, FOrbita
 	return true;
 }
 
+bool UCosmOrbitSubsystem::SetBodyElementsByName(
+	const FName& BodyName, const FOrbitalElements& Elements)
+{
+	if (BodyName.IsNone())
+	{
+		return false;
+	}
+	for (TPair<int32, FCosmBodyRecord>& Pair : Bodies)
+	{
+		if (Pair.Value.Name == BodyName)
+		{
+			Pair.Value.Elements = Elements;
+			return true;
+		}
+	}
+	return false;
+}
+
 AActor* UCosmOrbitSubsystem::GetBodyActor(const FCosmBodyHandle& Handle) const
 {
 	const FCosmBodyRecord* R = FindRecord(Handle);

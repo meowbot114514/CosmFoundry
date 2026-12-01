@@ -210,19 +210,18 @@ rebase 只发生在进入近地前的初始化阶段
 GroundContactClearanceM = -LowestPartZ + 0.5 m
 ```
 
-并且离地 500 m 内，用一次向下 line trace 命中 **PQS 碰撞块**，
-把接触半径改为真实碰撞面；水面以下不采用（海洋球无碰撞，否则会
-沉到海底），仍用解析海平面。
+接触仍使用解析高度场；`-CosmLandingLog` 里的 line trace 只用于
+诊断（`traceDelta` 是碰撞网格与高度场的差），不再驱动接触半径。
+曾试过用 trace 命中点作为接触面，但贴地时命中会在不同 chunk 之间
+跳变，反而把飞船弹到 148 m，已回退。
 
 实测 Foundry-1：
 
 ```text
 旧：agl = 39.8 m（root），模型悬浮约 27 m
-新：agl = 13.6 m（root），traceDelta ≈ -0.31 m
+新：agl = 13.5 m（root），模型底部约 0.5 m
+traceDelta ≈ -0.31 m（仅诊断）
 ```
-
-`traceDelta` 是碰撞网格与解析高度场的差；现在接触使用碰撞网格，
-所以模型底部与可见/碰撞表面保持一致。
 
 QA 入口：
 

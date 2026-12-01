@@ -58,30 +58,50 @@ Saved/Crafts/<sanitized-craft-name>.json
 
 ## 2. 全局存档（规划）
 
-当前 `UCosmSessionSubsystem` 只是**内存跨世界数据桥**，不是存档：
+`UCosmSessionSubsystem` 仍是**内存跨世界数据桥**；持久化由
+`UCosmSaveSubsystem` + `UCosmSaveGame` 负责。
 
-- 宇宙时间
-- 着陆记录
-- 发射/再入手递状态
-- VAB 配方
-
-未来正式存档建议：
+当前已实现 schema 1：
 
 ```text
 Saved/SaveGames/<slot>.sav
-  header:
-    format: "cosmfoundry.save"
-    schema: 1
-    game_version
-    engine_version
-    created_at
-    universe_time_sec
-  bodies[]
-  vessels[]
-  colonies[]
-  player
-  rng_state
-  mods[]
+  UCosmSaveGame:
+    header:
+      format: "cosmfoundry.save"
+      schema: 1
+      game_version
+      engine_version
+      created_at_utc
+      universe_time_sec
+    bodies[]:
+      Name
+      Elements (parent-relative)
+    player:
+      bValid / VesselName
+      UniPosM / UniVelMps / Rotation
+      bOnRails / bLandedSleep / CurrentStage / StageFuelKg
+      bHasVabConfig / VabConfig
+    session:
+      bSurfaceMode / SpaceTimeSec / StarLight*
+      Landing (FCosmLandingSite)
+      Handoff* (launch/entry records)
+```
+
+控制台 / Exec：
+
+```text
+CosmQuickSave
+CosmQuickLoad
+CosmSaveSlot <name>
+CosmLoadSlot <name>
+CosmSaveList
+```
+
+启动读档 / QA 自动保存：
+
+```text
+-CosmLoadSlot=<name>
+-CosmSaveAfter=<seconds>
 ```
 
 规则：

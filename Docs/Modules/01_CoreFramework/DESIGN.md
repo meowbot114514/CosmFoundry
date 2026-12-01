@@ -122,6 +122,19 @@ Handoff 记录包括：
 
 这些字段是临时内存交接，不是存档格式。
 
+### 5.1 持久化
+
+`UCosmSaveGame` 保存 header + `Bodies[]` + `Player` + `Session`：
+
+- `Header`：`format="cosmfoundry.save"`、`schema=1`、版本、UTC 时间、宇宙时间。
+- `Bodies`：天体稳定名 + 父级相对 `FOrbitalElements`；不存 actor/指针。
+- `Player`：飞船名、绝对 `UniPosM/UniVelMps`、姿态、rails/manual/sleep、级数、分级燃料、VAB。
+- `Session`：landing + handoff + 星空光照，供跨世界恢复。
+
+`UCosmSaveSubsystem` 写临时 slot 后 replace；`-CosmLoadSlot=` 在
+玩家/飞船生成后 5 s 恢复。`CosmQuickSave` / `CosmQuickLoad` 等
+Exec 在游戏内可用。
+
 ## 6. 失败模式
 
 | 失败 | 现象 | 当前处理 | 后续 |

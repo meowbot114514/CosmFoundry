@@ -201,6 +201,18 @@ CosmFoundry/
 | `-CosmHoldAlt=<km>` | 悬停在离地指定高度，适合检查接缝/接触 |
 | `-CosmLookDown` | 初始相机俯视 |
 | `-CosmNoSkirts` | 关闭未知边的水平 crack flange，用于对照 |
+| `-CosmLoadSlot=<name>` | 启动 5 s 后读取存档槽 |
+| `-CosmSaveAfter=<sec>` | QA：运行 N 秒后保存 `quick` 槽 |
+
+存档控制台命令（游戏内 `~`）：
+
+```text
+CosmQuickSave
+CosmQuickLoad
+CosmSaveSlot <name>
+CosmLoadSlot <name>
+CosmSaveList
+```
 
 ## 注意
 
