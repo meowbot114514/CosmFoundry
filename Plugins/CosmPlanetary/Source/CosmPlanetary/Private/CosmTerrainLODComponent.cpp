@@ -140,16 +140,12 @@ void UCosmTerrainLODComponent::InitPlanet(ACosmPlanetActor* InPlanet)
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmTerrainLOD: wireframe material enabled"));
 		}
-		// Skirts default off: edge fanning already seals known LOD
-		// transitions and cross-face tests show matching vertices. A 6 m
-		// vertical skirt on an unknown/cross-face edge appears as a bright
-		// diagonal wall at ground level. -CosmSkirts restores the fallback.
-		bNoSkirts = !FParse::Param(
-			FCommandLine::Get(), TEXT("CosmSkirts"));
+		bNoSkirts = FParse::Param(
+			FCommandLine::Get(), TEXT("CosmNoSkirts"));
 		if (bNoSkirts)
 		{
 			UE_LOG(LogTemp, Display,
-				TEXT("CosmTerrainLOD: skirts disabled (default)"));
+				TEXT("CosmTerrainLOD: crack flanges disabled"));
 		}
 	}
 }
@@ -357,6 +353,15 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 		}
 	}
 
+	HoleLeafCount = 0;
+	for (const FCosmQuadId& Quad : Leaves)
+	{
+		if (!IsUnderFallback(Quad) && !IsChunkBuilt(Quad))
+		{
+			++HoleLeafCount;
+		}
+	}
+
 	// All desired leaves stream in; the ones already built can render now.
 	for (const FCosmQuadId& Quad : Leaves)
 	{
@@ -558,13 +563,24 @@ FCosmChunkNeighborLevels UCosmTerrainLODComponent::QueryNeighborLevels(
 			return false;
 		}
 		// Outside this face's UV square: project the point through the cube to
-		// find the neighbouring face, then query that face's leaf set.
+		// find the neighbouring face, then query that face's leaf set using the
+		// exact direction UV. Using the containing max-LOD cell center (the old
+		// code) frequently landed just outside the actual leaf and reported
+		// Unknown, forcing a skirt on every cube-face seam.
 		const FVector Dir = CosmQuadDir(Quad.Face, U, V);
 		const FCosmQuadId Sample = CosmSurfaceTiles::FindQuadForDir(Dir, MaxLODLevel);
-		const double Side = static_cast<double>(1ULL << MaxLODLevel);
-		return FindCoveringLeaf(
-			Leaves, Sample.Face,
-			(Sample.X + 0.5) / Side, (Sample.Y + 0.5) / Side, OutLeaf);
+		double FaceU = 0.5;
+		double FaceV = 0.5;
+		if (!CosmSurfaceTiles::ProjectDirToFace(Sample.Face, Dir, FaceU, FaceV))
+		{
+			return false;
+		}
+		// Exact cube-edge directions can land a few ulps outside [0,1].
+		// FindCoveringLeaf rejects those, which made every face seam look
+		// Unknown and forced a skirt.
+		FaceU = FMath::Clamp(FaceU, 0.0, 1.0);
+		FaceV = FMath::Clamp(FaceV, 0.0, 1.0);
+		return FindCoveringLeaf(Leaves, Sample.Face, FaceU, FaceV, OutLeaf);
 	};
 
 	// Sample three points along each edge: one fine neighbour can cover only
@@ -667,7 +683,8 @@ void UCosmTerrainLODComponent::QueueChunk(const FCosmQuadId& Quad)
 
 bool UCosmTerrainLODComponent::IsChunkBuilt(const FCosmQuadId& Quad) const
 {
-	return Chunks.Contains(static_cast<int64>(Quad.Key()));
+	const FCosmChunkEntry* Entry = Chunks.Find(static_cast<int64>(Quad.Key()));
+	return Entry && Entry->bBuilt && Entry->bHasSection && Entry->Mesh;
 }
 
 void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
@@ -1367,8 +1384,9 @@ void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			LevelSummary += FString::Printf(TEXT("L%d:%d "), Pair.Key, Pair.Value);
 		}
 		UE_LOG(LogTemp, Display,
-			TEXT("CosmTerrainStats: chunks=%d vis=%d noSection=%d boundsBad=%d queue=%d pending=%d failed=%d verts=%d tris=%d updates/frame=%d updates=%d fixed=%d level=%d minL=%d maxL=%d levels=%s"),
+			TEXT("CosmTerrainStats: chunks=%d vis=%d noSection=%d boundsBad=%d holes=%d queue=%d pending=%d failed=%d verts=%d tris=%d updates/frame=%d updates=%d fixed=%d level=%d minL=%d maxL=%d levels=%s"),
 			Chunks.Num(), GetVisibleChunkCount(), VisNoSection, VisBoundsBad,
+			HoleLeafCount,
 			BuildQueue.Num(), PendingBuilds.Num(), FailedChunkBuilds,
 			TotalVertices, TotalTriangles, MeshUpdatesThisFrame, MeshUpdatesTotal,
 			bFixedLOD ? 1 : 0, FixedLODLevel,

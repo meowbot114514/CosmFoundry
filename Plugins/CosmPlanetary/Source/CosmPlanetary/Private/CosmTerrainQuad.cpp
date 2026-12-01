@@ -70,6 +70,25 @@ namespace CosmSurfaceTiles
 		return FCosmQuadId(BestFace, static_cast<uint8>(Level), X, Y);
 	}
 
+	bool ProjectDirToFace(
+		uint8 Face, const FVector& UnitDir, double& OutU, double& OutV)
+	{
+		if (Face >= 6)
+		{
+			return false;
+		}
+		const FVector Dir = UnitDir.GetSafeNormal();
+		const FCosmFaceBasis& B = GFaceBasis[Face];
+		const double Denom = FVector::DotProduct(Dir, B.Normal);
+		if (FMath::Abs(Denom) < 1.0e-12)
+		{
+			return false;
+		}
+		OutU = (FVector::DotProduct(Dir, B.TangentU) / Denom + 1.0) * 0.5;
+		OutV = (FVector::DotProduct(Dir, B.TangentV) / Denom + 1.0) * 0.5;
+		return true;
+	}
+
 	FVector QuadCenterDir(const FCosmQuadId& Quad)
 	{
 		const double Side = static_cast<double>(1ULL << Quad.Level);
@@ -377,45 +396,50 @@ bool CosmBuildChunkMesh(
 		}
 	}
 
-	// --- skirts: hide T-junction cracks against lower-LOD neighbors ---
-	const double SkirtDepthM = FMath::Min(
-		CosmQuadArcMeters(Quad.Level, R) * 0.12 + 2.0, 6.0);
+	// --- crack flanges: hide tiny T-junction gaps without vertical walls ---
+	// A 0.5-1 m horizontal overlap along an unknown edge covers the gap while
+	// staying nearly coplanar with the surface. Vertical skirts produced
+	// bright diagonal walls at grazing angles even when only 1 m deep.
+	constexpr double FlangeOverlapM = 0.75;
+	TArray<int32> SkirtTopIndex;
 
-	auto AddSkirtStrip = [&OutMesh, &PlanetUniM, &Planet, &RadialDir, &HeightCache, &WaterFlags, &OutCenterUniM, &PushTri, R, SkirtDepthM](const TArray<int32>& TopIdx)
+	auto AddSkirtStrip = [&OutMesh, &RadialDir, &HeightCache, &WaterFlags, &PushTri, &SkirtTopIndex](const TArray<int32>& TopIdx, const FVector& Outward)
 	{
 		const int32 Count = TopIdx.Num();
-		TArray<int32> SkirtIdx;
-		SkirtIdx.Reserve(Count);
+		TArray<int32> FlangeIdx;
+		FlangeIdx.Reserve(Count);
 
 		for (int32 I = 0; I < Count; ++I)
 		{
 			const int32 Top = TopIdx[I];
-			const FVector Dir = RadialDir[Top];
-			const double TopRawHeight = HeightCache[Top];
-			const uint8 TopWater = WaterFlags[Top];
-			const double TopRenderH = TopWater ? Planet.SeaLevelMeters : TopRawHeight;
-			const FVector SkirtUni = PlanetUniM + Dir * (R + TopRenderH - SkirtDepthM);
+			const FVector FlangeCm = OutMesh.Vertices[Top]
+				+ Outward * (FlangeOverlapM * 100.0)
+				+ RadialDir[Top] * 2.0; // 2 cm above the crack, avoids z-fighting
 
-			const int32 SkirtVertex = OutMesh.Vertices.Add((SkirtUni - OutCenterUniM) * 100.0);
+			const int32 FlangeVertex = OutMesh.Vertices.Add(FlangeCm);
 			OutMesh.Normals.Add(FVector::ZeroVector);
 
 			// Copy by value BEFORE Add: passing a reference to an element of the
 			// same array into a reallocating Add is a dangling reference.
 			const FVector2D TopUV = OutMesh.UVs[Top];
+			const FVector TopDir = RadialDir[Top];
+			const double TopHeight = HeightCache[Top];
+			const uint8 TopWater = WaterFlags[Top];
 			OutMesh.UVs.Add(TopUV);
 			OutMesh.Colors.Add(FLinearColor::White);
-			RadialDir.Add(Dir);
-			HeightCache.Add(TopRawHeight);
+			RadialDir.Add(TopDir);
+			HeightCache.Add(TopHeight);
 			WaterFlags.Add(TopWater);
-			SkirtIdx.Add(SkirtVertex);
+			FlangeIdx.Add(FlangeVertex);
+			SkirtTopIndex.Add(Top);
 		}
 
 		for (int32 I = 0; I < Count - 1; ++I)
 		{
 			const int32 T0 = TopIdx[I];
 			const int32 T1 = TopIdx[I + 1];
-			const int32 S0 = SkirtIdx[I];
-			const int32 S1 = SkirtIdx[I + 1];
+			const int32 S0 = FlangeIdx[I];
+			const int32 S1 = FlangeIdx[I + 1];
 			PushTri(T0, T1, S0);
 			PushTri(T1, S1, S0);
 		}
@@ -454,12 +478,10 @@ bool CosmBuildChunkMesh(
 			for (int32 H = 0; H < 2; ++H)
 			{
 				const uint8 NeighborLevel = Level[H];
-				// A known coarser neighbour is already sealed by FanEdge():
-				// the fine edge vertices are collapsed onto the coarse chord.
-				// Adding a 2-6 m vertical skirt there as well produces bright
-				// strips/walls at every LOD transition, which is exactly what
-				// the player sees as a surface seam near the ground. Skirts are
-				// only a fallback for an unknown/cross-face edge.
+				// Only unknown/cross-face edges need the horizontal flange.
+				// Known LOD transitions are sealed by FanEdge; adding an
+				// overlap on both sides of every seam z-fights into a visible
+				// band at ground level.
 				const bool bNeedsSkirt = NeighborLevel == CosmNoNeighborLevel;
 				if (!bNeedsSkirt)
 				{
@@ -473,7 +495,15 @@ bool CosmBuildChunkMesh(
 				{
 					HalfEdge.Add(Edge[I]);
 				}
-				AddSkirtStrip(HalfEdge);
+				const FVector Up = RadialDir[HalfEdge[HalfEdge.Num() / 2]];
+				const FVector Ref = FMath::Abs(Up.Z) > 0.9
+					? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
+				const FVector East = FVector::CrossProduct(Ref, Up).GetSafeNormal();
+				const FVector North = FVector::CrossProduct(Up, East).GetSafeNormal();
+				const FVector Outward = EdgeIndex == 0 ? -North
+					: EdgeIndex == 1 ? North
+					: EdgeIndex == 2 ? -East : East;
+				AddSkirtStrip(HalfEdge, Outward);
 			}
 		};
 
@@ -587,6 +617,22 @@ bool CosmBuildChunkMesh(
 			FMath::Lerp(OutMesh.Weights[A].G, OutMesh.Weights[B].G, T),
 			FMath::Lerp(OutMesh.Weights[A].B, OutMesh.Weights[B].B, T),
 			FMath::Lerp(OutMesh.Weights[A].A, OutMesh.Weights[B].A, T));
+	}
+
+	// Skirt vertices inherit their top edge's final normal/color/weights. A
+	// radial normal made the shallow wall catch the light differently and
+	// still read as a bright seam.
+	for (int32 S = 0; S < SkirtTopIndex.Num(); ++S)
+	{
+		const int32 V = SurfaceVertexCount + S;
+		const int32 Top = SkirtTopIndex[S];
+		if (!OutMesh.Normals.IsValidIndex(V) || !OutMesh.Normals.IsValidIndex(Top))
+		{
+			continue;
+		}
+		OutMesh.Normals[V] = OutMesh.Normals[Top];
+		OutMesh.Colors[V] = OutMesh.Colors[Top];
+		OutMesh.Weights[V] = OutMesh.Weights[Top];
 	}
 
 	// Two-sided safety only for single-sided materials: duplicate every

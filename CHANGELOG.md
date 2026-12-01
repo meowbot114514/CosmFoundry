@@ -56,7 +56,9 @@
 - 落地抖动：近地 rebase 与 PQS 焦点单帧轨道位移会造成相机/地形相对跳变；已加 clearance 门限、Orbit 驱动 origin、PQS post-update。30 FPS 落地后 vessel step=0、相机 <0.05 cm。
 - 流式 chunk 在 frame drag 之后用新 origin 定位，导致新块相对已有地形偏移一帧行星位移；视觉/碰撞上传改为相对 planet actor 定位。
 - 22 km 以下 shell/PQS 接缝：30 km 以下 PQS 达到 64 块即隐藏 shell，不再等到 ~8 km/500 块。
-- 竖直 skirt 在已知粗邻居边上形成亮色斜墙：视觉块默认不加 skirt，`-CosmSkirts` 回滚；碰撞块始终无 skirt。
+- 竖直 skirt 在近地形成亮色斜墙：未知边改为 0.75 m 水平 flange（抬高 2 cm），不再生成竖直墙；`-CosmNoSkirts` 可关闭。
+- PQS 跨面邻居查询使用精确 face UV 并 clamp 到 [0,1]；`SplitHysteresis` 1.35 → 1.8，减少贴地 LOD 翻动。
+- `CosmTerrainStats`/HUD 新增 `holes`（无自身网格且无可用祖先的叶数量），用于区分裂缝与真正缺块。
 - 落地悬浮：root clearance 改为模型最低点计算，并在近地用 PQS 碰撞块 line trace 作为接触面；Foundry-1 root agl 从 39.8 m 降到 13.6 m。
 - `-CosmStartAlt=2` 在 Foundry-1 高地会从地下以 4.4 km/s 轨道速度触地；现在按地形高度放置，低空为垂直投放。
 - 架构窗口打开时左键点击与飞行 look 冲突；光标在面板上时抑制 look/放置/地图滚轮。

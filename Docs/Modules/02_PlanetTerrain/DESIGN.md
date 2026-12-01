@@ -230,10 +230,11 @@ CosmBuildChunkCollisionMesh(...)
 
 `CollisionMatchesVisual` 测试逐顶点、逐索引比较。
 
-视觉块现在默认 **不加 skirt**：已知邻居的 LOD 差已经由 `FanEdge`
-接到粗边弦，跨面同/粗/细接缝也有测试覆盖。旧逻辑在未知/粗邻居边
-加 2–6 m 竖直裙边，近地相机会把它看成亮色斜墙/接缝。
-`-CosmSkirts` 仅作为回滚开关；碰撞块始终不加 skirt。
+已知邻居的 LOD 差由 `FanEdge` 接到粗边弦，跨面同/粗/细接缝也有
+测试覆盖。未知边使用 **0.75 m 水平 flange**：在边缘外扩并抬高
+2 cm，用上边缘的法线/颜色/权重填充细缝。它不会像旧的 2–6 m
+竖直 skirt 那样在近地形成亮色斜墙。`-CosmNoSkirts` 可关闭；
+碰撞块始终不加 flange。
 
 ### 5.3 LOD 切换
 

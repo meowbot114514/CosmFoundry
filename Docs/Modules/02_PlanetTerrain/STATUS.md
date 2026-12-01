@@ -191,12 +191,13 @@ rebase 只发生在进入近地前的初始化阶段
    现在 `AltitudeM < 30 km` 时，PQS 达到 64 块即隐藏 shell；
    Foundry-1 实测 24.4 km 已经 `shell=0`。
 
-2. **垂直 skirt 被当成“防裂缝”加在所有粗邻居边上**。已知的 2:1
-   邻居已经由 `FanEdge` 接到粗边弦上，再加 2–6 m 竖直裙边只会
-   形成亮色斜墙。`-CosmNoSkirts` 对照中斜墙完全消失，wireframe
-   表面连续。
-   现在视觉块默认 **不加 skirt**，`-CosmSkirts` 仅作回滚。碰撞块
-   本来就不加 skirt。
+2. **垂直 skirt 形成亮色斜墙**。已知的 2:1 邻居由 `FanEdge` 密封；
+   旧逻辑仍在粗/未知边加 2–6 m 竖直裙边，近地相机把它看成亮色斜墙。
+   现在仅对未知边使用 **0.75 m 水平 flange**（抬高 2 cm，属性与
+   上边缘一致），不再生成竖直墙；`-CosmNoSkirts` 可完全关闭。
+   碰撞块不加任何 flange。
+   `SplitHysteresis` 同时从 1.35 提高到 1.8，减少贴地移动时的
+   split/merge 翻动。
 
 ### 7.2 物理层与显示层
 
