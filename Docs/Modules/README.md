@@ -112,7 +112,7 @@ CosmFoundry (Game)
 | 01 Core Framework | Beta | 68% | 构建、14 项自动化测试、存档写盘/启动读档、origin smoke | 殖民地/任务未入档；场景切换仍靠内存 handoff |
 | 02 Planet & Terrain | Beta | 86% | 13 项自动化测试；PQS-only；跨面 fan；固定 LOD；近地 540 chunks/200 FPS；落地 step=0；无 skirt 接缝；碰撞接触面 | EVA 仍用 tile 桥接；低 LOD 海岸颜色待改 |
 | 03 Part System | Alpha | 58% | PartModule 骨架/状态/聚合；3 项 Part 测试；PartStates 入档 | OnStart/OnTick 未接资源；数据资产未完全落盘 |
-| 04 Assembly System | Beta | 60% | VAB 编辑、craft schema、发射 | 分离拓扑/子装配/物理接头未完成 |
+| 04 Assembly System | Beta | 68% | VAB 编辑、craft schema、发射、DecouplerLink/冲量/4 项测试 | 独立子级 AVessel、子装配、物理接头未完成 |
 | 05 Physics & Simulation | Beta | 68% | Kepler/Lambert/SOI/自动转移 smoke | 无 n-body；碰撞/热/结构仍是近似 |
 | 06 Resource System | Skeleton | 25% | 分级燃料、无限燃料 cheat、殖民地流量 | 只有 LFO；无 EC/资源流/存档 |
 | 07 Flight & Control | Beta | 62% | SAS、节点、自动转移、相机 clamp | 控制器过大；Enhanced Input 未迁移 |

@@ -512,6 +512,13 @@ TArray<FCosmPartState> AVessel::GetPartStates() const
 	return States;
 }
 
+TArray<FCosmDecouplerLink> AVessel::GetDecouplerLinks() const
+{
+	return VesselDefinition
+		? CosmVesselAssembler::BuildDecouplerLinks(*VesselDefinition)
+		: TArray<FCosmDecouplerLink>();
+}
+
 void AVessel::ApplyStats()
 {
 	if (!VesselDefinition)
@@ -1935,10 +1942,21 @@ void AVessel::InputStage()
 						PartVel += BodyInfo.UniVelMps;
 					}
 				}
-				PartVel += FVector(
-					FMath::FRandRange(-2.0, 2.0),
-					FMath::FRandRange(-2.0, 2.0),
-					FMath::FRandRange(-1.0, 2.0));
+				FVector SeparationImpulse = FVector::ZeroVector;
+				for (const FCosmDecouplerLink& Link : GetDecouplerLinks())
+				{
+					if (Link.DecouplerStage == CurrentStage)
+					{
+						SeparationImpulse =
+							GetActorTransform().TransformVectorNoScale(
+								Link.SeparationImpulseMps);
+						break;
+					}
+				}
+				PartVel += SeparationImpulse + FVector(
+					FMath::FRandRange(-0.35, 0.35),
+					FMath::FRandRange(-0.35, 0.35),
+					FMath::FRandRange(-0.35, 0.35));
 				FActorSpawnParameters Params;
 				Params.SpawnCollisionHandlingOverride =
 					ESpawnActorCollisionHandlingMethod::AlwaysSpawn;

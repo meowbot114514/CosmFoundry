@@ -171,6 +171,7 @@ bool UCosmSaveSubsystem::BuildSave(
 		Player.bHasStageFuelState = true;
 		Player.StageFuelKg = Vessel->GetStageFuelKgArray();
 		Player.PartStates = Vessel->GetPartStates();
+		Player.DecouplerLinks = Vessel->GetDecouplerLinks();
 	}
 
 	if (Session)

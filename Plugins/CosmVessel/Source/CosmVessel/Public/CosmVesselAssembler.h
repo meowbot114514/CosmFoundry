@@ -39,6 +39,11 @@ namespace CosmVesselAssembler
 		const UVesselDefinition& Definition,
 		int32 MinStage);
 
+	/** Build decoupler links from a craft definition, sorted by decoupler
+	 *  stage. ChildPartIndices point into Definition.Parts. */
+	COSMVESSEL_API TArray<FCosmDecouplerLink> BuildDecouplerLinks(
+		const UVesselDefinition& Definition);
+
 	/**
 	 * Spawn primitive part meshes attached to AttachRoot. OutMeshes and
 	 * OutStages are parallel; the caller owns/keeps them alive.

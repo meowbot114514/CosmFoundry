@@ -199,6 +199,36 @@ struct FCosmVesselPartInstance
 	int32 Stage = 0;
 };
 
+/**
+ * One decoupler's child subgraph.  The child indices refer to
+ * UVesselDefinition::Parts; the parent keeps the decoupler and every part at
+ * or above ParentStage.
+ */
+USTRUCT(BlueprintType)
+struct FCosmDecouplerLink
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Decoupler")
+	FName DecouplerPartId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Decoupler")
+	int32 DecouplerPartIndex = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Decoupler")
+	int32 DecouplerStage = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Decoupler")
+	int32 ParentStage = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Decoupler")
+	TArray<int32> ChildPartIndices;
+
+	/** Local stack-axis separation impulse added to the child state. */
+	UPROPERTY(BlueprintReadOnly, Category = "Decoupler")
+	FVector SeparationImpulseMps = FVector(0.0, 0.0, -1.5);
+};
+
 /** Aggregated flight numbers for one stage set. */
 USTRUCT(BlueprintType)
 struct FCosmVesselStats

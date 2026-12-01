@@ -21,7 +21,9 @@
 - 全局存档 M1：`UCosmSaveGame` / `UCosmSaveSubsystem`，保存宇宙时间、天体根数、玩家飞船绝对状态/级数/燃料、VAB、landing/handoff；临时 slot + replace，未知 schema 拒绝。
 - 存档入口：`CosmQuickSave` / `CosmQuickLoad` / `CosmSaveSlot` / `CosmLoadSlot` / `CosmSaveList`，启动 `-CosmLoadSlot=`，QA `-CosmSaveAfter=`。
 - PartModule M3 骨架：`UCosmPartModule` / `FCosmPartState` / engine/tank 子类，AVessel 聚合 `PartModules`；`BuildStates` 统一目录/统计；状态进入 schema 1 存档。
-- 3 项 Part 自动化 + SaveRoundTrip 扩展，测试总数 17。
+- 3 项 Part 自动化 + SaveRoundTrip 扩展。
+- M4 分离拓扑：`FCosmDecouplerLink`（stage/子零件索引/冲量），`BuildDecouplerLinks`、`GetDecouplerLinks`，分级 debris 应用分离冲量。
+- 3 项 Decoupler 自动化 + SaveRoundTrip schema，测试总数 20。
 - `CosmBuildChunkCollisionMesh`：与视觉同 `GridRes`、同邻居 fanning 的精确碰撞孪生。
 - 跨立方体面 coarse/fine fanning：构建查询允许跨面邻居层级；偶数 `GridRes` 下细块 even 顶点与粗块顶点对齐。
 - 多星球视觉 QA 入口：`-CosmPlanetTour`、`-CosmStartBody=<Name> -CosmStartAlt=<Km>`、`CosmOrbitBody <Name> <Km>`。
