@@ -152,6 +152,33 @@ void UCosmVabSubsystem::Tick(float DeltaTime)
 
 	if (!bInVab)
 	{
+		// A persistent base hangar keeps its lights on outside the VAB too,
+		// but never let a distant base override the current planet's sun.
+		if (Hangar)
+		{
+			bool bNearBase = true;
+			if (PC)
+			{
+				if (const APawn* Pawn = PC->GetPawn())
+				{
+					bNearBase = FVector::Dist(
+						Pawn->GetActorLocation(), Hangar->GetActorLocation())
+						< 2000000.0;
+				}
+			}
+			if (bNearBase)
+			{
+				if (const UWorld* World = GetWorld())
+				{
+					const double Now = World->GetTimeSeconds();
+					if (Now - LastStarLightingTime > 0.2)
+					{
+						LastStarLightingTime = Now;
+						UpdateStarLighting();
+					}
+				}
+			}
+		}
 		return;
 	}
 
@@ -336,7 +363,10 @@ bool UCosmVabSubsystem::EnterVab(ACosmPlayerController* InPC)
 	}
 
 	Vessel->SetActorHiddenInGame(true);
-	Vessel->SetActorTickEnabled(false);
+	// Keep the source ticking while hidden so a landed/orbiting vessel keeps
+	// following its body frame across a long VAB session. Background-vessel
+	// work (camera, flex, shake) is already skipped in AVessel::Tick.
+	Vessel->SetActorTickEnabled(true);
 	Vessel->SetActorEnableCollision(false);
 
 	bInVab = true;
@@ -404,8 +434,10 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 	}
 	if (bKeepHangar && Origin && Hangar)
 	{
-		// Keep the shed at the pad under the new origin mapping.
+		// Keep the shed at the pad under the new origin mapping, then pin it
+		// to the body so it stays on the base while the planet coasts.
 		Hangar->SetActorLocation(Origin->ToWorldCm(KeptHangarUniM));
+		AnchorHangarToBody(Hangar);
 	}
 
 	// The source vessel is never moved or replaced by a launch; it returns to
@@ -926,6 +958,128 @@ void UCosmVabSubsystem::SetLaunchSite(int32 Index)
 		*GetSelectedSiteText(), *Pos.ToCompactString(), *Rot.ToString());
 	Notify(FString::Printf(TEXT("Launch site: %s"),
 		*GetSelectedSiteText()));
+}
+
+void UCosmVabSubsystem::SetLaunchSiteByName(const FString& SiteName)
+{
+	for (int32 Index = 0; Index < NumVabSites; ++Index)
+	{
+		if (GVabSites[Index].Name.Equals(SiteName, ESearchCase::IgnoreCase)
+			|| GVabSites[Index].DisplayName.Equals(
+				SiteName, ESearchCase::IgnoreCase))
+		{
+			SetLaunchSite(Index);
+			return;
+		}
+	}
+}
+
+bool UCosmVabSubsystem::PlaceBaseHangar(const FString& SiteName)
+{
+	if (bInVab || !GetWorld())
+	{
+		return false;
+	}
+	SetLaunchSiteByName(SiteName);
+	if (!HomeBodyHandle.IsValid())
+	{
+		LocateHomeBody();
+	}
+
+	FVector Pos;
+	FVector Up;
+	FRotator Rot;
+	if (!ComputeSiteTransform(SelectedSite, Pos, Rot, Up))
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("CosmVab: could not place base hangar at %s"), *SiteName);
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride =
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ACosmVabHangar* Base = GetWorld()->SpawnActor<ACosmVabHangar>(
+		ACosmVabHangar::StaticClass(), Pos, Rot, Params);
+	if (!Base)
+	{
+		return false;
+	}
+	Base->BuildHangar();
+	Hangar = Base;
+	if (UWorld* World = GetWorld())
+	{
+		UCosmOriginSubsystem* Origin =
+			World->GetSubsystem<UCosmOriginSubsystem>();
+		UCosmOrbitSubsystem* Orbit =
+			World->GetSubsystem<UCosmOrbitSubsystem>();
+		if (Origin && Orbit)
+		{
+			// Anchor from the freshly computed site transform, not the actor
+			// transform: the latter can still show the pre-origin setup value.
+			const FVector PosUniM = Origin->ToUniverseM(Pos);
+			const FCosmBodyHandle Body = Orbit->FindSOIBody(PosUniM);
+			FCosmBodyInfo Info;
+			if (Orbit->GetBodyInfo(Body, Info))
+			{
+				const AActor* BodyActor = Orbit->GetBodyActor(Body);
+				const FQuat BodyQuat = BodyActor
+					? BodyActor->GetActorQuat() : FQuat::Identity;
+				Base->SetBodyAnchor(
+					Body,
+					PosUniM - Info.UniPosM,
+					BodyQuat.Inverse() * Rot.Quaternion());
+			}
+		}
+	}
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmDemo: base hangar placed at %s pos=%s rot=%s"),
+		*GetSelectedSiteText(), *Pos.ToCompactString(), *Rot.ToString());
+	return true;
+}
+
+int32 UCosmVabSubsystem::GetHangarLightCount() const
+{
+	return Hangar ? Hangar->GetLightCount() : 0;
+}
+
+void UCosmVabSubsystem::AnchorHangarToBody(ACosmVabHangar* InHangar)
+{
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmOriginSubsystem* Origin = World
+		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	if (!InHangar || !Orbit || !Origin)
+	{
+		return;
+	}
+	const FVector PosUniM =
+		Origin->ToUniverseM(InHangar->GetActorLocation());
+	const FCosmBodyHandle Body = Orbit->FindSOIBody(PosUniM);
+	FCosmBodyInfo Info;
+	if (!Orbit->GetBodyInfo(Body, Info))
+	{
+		return;
+	}
+	const AActor* BodyActor = Orbit->GetBodyActor(Body);
+	const FQuat BodyQuat = BodyActor
+		? BodyActor->GetActorQuat() : FQuat::Identity;
+	InHangar->SetBodyAnchor(
+		Body,
+		PosUniM - Info.UniPosM,
+		BodyQuat.Inverse() * InHangar->GetActorQuat());
+}
+
+bool UCosmVabSubsystem::GetBasePadWorld(
+	FVector& OutLoc, FVector& OutUp, FVector& OutForward) const
+{
+	if (!Hangar)
+	{
+		return false;
+	}
+	Hangar->GetLaunchPadWorld(OutLoc, OutUp, OutForward);
+	return true;
 }
 
 UPartDefinition* UCosmVabSubsystem::CreateCatalogPart(FName PartId)
@@ -2136,6 +2290,8 @@ void UCosmVabSubsystem::FinishLaunch()
 	NewVessel->SetCameraWorldClamp(
 		Origin->ToWorldCm(Info.UniPosM),
 		(Info.SurfaceRadiusM + 5.0) * 100.0);
+	// Pull the chase camera back for the full stack on the pad.
+	NewVessel->AddCameraZoom(-4.0f);
 
 	// Default post-rollout view: look from outside the pad toward the new
 	// rocket and the open hangar behind it.
@@ -2144,6 +2300,10 @@ void UCosmVabSubsystem::FinishLaunch()
 	bHasLaunchView = true;
 	LaunchVessel = NewVessel;
 	bKeepHangarOnLaunch = true;
+	if (PC)
+	{
+		PC->OnDemoVabLaunched(NewVessel);
+	}
 
 	if (GEngine)
 	{

@@ -13,6 +13,7 @@
 #include "CosmSaveGame.h"
 #include "CosmTerrainQuad.h"
 #include "CosmTerrainSampler.h"
+#include "CosmWarpPolicy.h"
 
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -1164,6 +1165,126 @@ bool FCosmSaveRoundTripTest::RunTest(const FString& Parameters)
 	}
 	UGameplayStatics::DeleteGameInSlot(Slot, 0);
 	return bLoaded;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmWarpGroundSettledTest,
+	"CosmFoundry.Warp.GroundSettled",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmWarpGroundSettledTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmVesselWarpState State;
+	State.bSettledOnGround = true;
+	State.bOnRails = false;
+	State.AltitudeM = 0.0;
+	State.bInAtmosphere = true;
+
+	FCosmVesselWarpLimits Limits;
+	Limits.MaxSettledGroundRate = 1000.0;
+	Limits.MaxAtmosphereRate = 4.0;
+	Limits.MaxSpaceRate = 1000.0;
+	Limits.SafeAltitudeM = 120000.0;
+
+	TestTrue(TEXT("Settled craft gets the ground cap"),
+		NearlyEqual(CosmWarpPolicy::ComputeCap(State, Limits), 1000.0, 1.0e-9));
+
+	State.bSettledOnGround = false;
+	TestTrue(TEXT("Lifting off drops back to live physics"),
+		NearlyEqual(CosmWarpPolicy::ComputeCap(State, Limits), 1.0, 1.0e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmWarpAtmosphereBandTest,
+	"CosmFoundry.Warp.AtmosphereBand",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmWarpAtmosphereBandTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmVesselWarpState State;
+	State.bOnRails = true;
+	State.AltitudeM = 30000.0;
+	State.bInAtmosphere = true;
+	State.PeriapsisAltitudeM = 30000.0;
+
+	FCosmVesselWarpLimits Limits;
+	Limits.MaxAtmosphereRate = 4.0;
+	Limits.MaxSpaceRate = 1000.0;
+	Limits.SafeAltitudeM = 110000.0;
+
+	TestTrue(TEXT("Atmosphere band stays at live pace"),
+		NearlyEqual(CosmWarpPolicy::ComputeCap(State, Limits), 4.0, 1.0e-9));
+
+	State.bInAtmosphere = false;
+	State.AltitudeM = 80000.0;
+	State.PeriapsisAltitudeM = 80000.0;
+	TestTrue(TEXT("Safety buffer below the safe altitude stays at live pace"),
+		NearlyEqual(CosmWarpPolicy::ComputeCap(State, Limits), 4.0, 1.0e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmWarpSpaceBandTest,
+	"CosmFoundry.Warp.SpaceBandPerBody",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmWarpSpaceBandTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmVesselWarpState State;
+	State.bOnRails = true;
+	State.AltitudeM = 220000.0;
+	State.bInAtmosphere = false;
+	State.PeriapsisAltitudeM = 160000.0;
+
+	FCosmVesselWarpLimits Limits;
+	Limits.MaxAtmosphereRate = 4.0;
+	Limits.MaxSpaceRate = 1000.0;
+	Limits.SafeAltitudeM = 120000.0;
+
+	TestTrue(TEXT("Above the safe altitude reaches x1000"),
+		NearlyEqual(CosmWarpPolicy::ComputeCap(State, Limits), 1000.0, 1.0e-9));
+
+	// Per-planet override: a heavy-atmosphere world can expose a lower cap.
+	Limits.MaxSpaceRate = 500.0;
+	Limits.SafeAltitudeM = 0.0;
+	Limits.AtmosphereTopM = 100000.0;
+	TestTrue(TEXT("Auto safe altitude is atmosphere top + 10 km"),
+		NearlyEqual(Limits.GetSafeAltitudeM(), 110000.0, 1.0e-9));
+	TestTrue(TEXT("Per-body space cap is honoured"),
+		NearlyEqual(CosmWarpPolicy::ComputeCap(State, Limits), 500.0, 1.0e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmWarpReentryGuardTest,
+	"CosmFoundry.Warp.ReentryGuard",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmWarpReentryGuardTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmVesselWarpState State;
+	State.bOnRails = true;
+	State.AltitudeM = 220000.0;
+	State.bInAtmosphere = false;
+	State.PeriapsisAltitudeM = 45000.0;
+
+	FCosmVesselWarpLimits Limits;
+	Limits.MaxAtmosphereRate = 4.0;
+	Limits.MaxSpaceRate = 1000.0;
+	Limits.SafeAltitudeM = 120000.0;
+
+	TestTrue(TEXT("A periapsis inside the atmosphere blocks high warp"),
+		NearlyEqual(CosmWarpPolicy::ComputeCap(State, Limits), 4.0, 1.0e-9));
+
+	State.PeriapsisAltitudeM = 125000.0;
+	TestTrue(TEXT("A periapsis above the safe altitude releases high warp"),
+		NearlyEqual(CosmWarpPolicy::ComputeCap(State, Limits), 1000.0, 1.0e-9));
+	return true;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

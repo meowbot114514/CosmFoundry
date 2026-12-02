@@ -237,3 +237,10 @@ CosmNextVessel
 - `Content/CosmPlanetAssets/*.cosmplanet` 和 `*.cosmhydro` 是可再生成的烘焙缓存，默认不提交；需要时用 `-CosmRebakePlanets` 重新生成。
 - 大型二进制资产（uasset/umap/图片/音频/模型）使用 Git LFS，首次克隆后执行 `git lfs install`。
 - 自动转移主路径已去除 `SetUniverseTime` / 直接状态写入；旧调试命令仍保留，使用前请确认目的。
+
+### Warp safety bands (2026-12-02)
+
+- Per-planet `MaxSettledGroundWarpRate` / `MaxAtmosphereWarpRate` / `MaxSpaceWarpRate` / `SafeWarpAltitudeM` (`UPlanetDefinition` and `CosmSystem.json`; Foundry-1 110 km, Ceria 70 km, airless bodies 15-30 km).
+- A craft settled on the ground (contact within 5 m, speed <2 m/s, zero throttle) can warp to the body's ground cap (default 1000x); the planet advances while the craft rests in the body frame.
+- Above the atmosphere and safe altitude, a controlled manual craft is handed to analytic rails for high warp and returns to manual when warp drops to <=4x. Impact orbits stay at 4x (periapsis guard), and other bodies' safe zones cap warp to prevent tunneling.
+- Initial demo: `-CosmDemoBase`; `Y` returns the view to Equator Base while the launched craft keeps flying; `CosmDemoOverview` shows the lit hangar at night; `CosmWarpInfo` logs the current band.
