@@ -119,4 +119,4 @@ CosmFoundry-v0.2.0-Win64.sha256
 
 解压/运行前请用该 SHA256 校验 `CosmFoundry-v0.2.0-Win64.zip`。Hash 也会显示在 GitHub Release 页面；包内不写死 zip 的 hash，避免“改文档导致 hash 变化”的自引用问题。
 
-> GitHub 的 tag 页面会自动附带 `Source code (zip)` / `Source code (tar.gz)`，那只是仓库源码，不是可运行游戏包；请下载 Release 资产里的 `CosmFoundry-v0.2.0-Win64.zip`（约 697 MB）。
+> GitHub 的 tag 页面会自动附带 `Source code (zip)` / `Source code (tar.gz)`，那只是仓库源码，不是可运行游戏包；请下载 Release 资产里的 `CosmFoundry-v0.2.0-Win64.zip`（约 714 MB）。
