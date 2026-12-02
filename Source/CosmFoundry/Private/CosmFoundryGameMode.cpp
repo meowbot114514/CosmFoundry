@@ -84,6 +84,10 @@ namespace
 		Planet->OceanFraction = 0.68;
 		Planet->Atmosphere.bHasAtmosphere = true;
 		Planet->Atmosphere.TopAltitudeMeters = 140000.0;
+		Planet->MaxSettledGroundWarpRate = 1000.0;
+		Planet->MaxAtmosphereWarpRate = 4.0;
+		Planet->MaxSpaceWarpRate = 1000.0;
+		Planet->SafeWarpAltitudeM = 150000.0;
 		Planet->Shape = Shape;
 
 		auto AddBiome = [Planet, Outer](const TCHAR* Id, const FColor& Tint,

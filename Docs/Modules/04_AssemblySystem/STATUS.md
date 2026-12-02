@@ -1,8 +1,8 @@
 # 04 · Assembly System — 当前进度
 
-> 更新：2026-12-02
+> 更新：2026-12-03
 > 成熟度：Beta  
-> 完成度：76%
+> 完成度：78%
 
 ## 1. 已完成
 
@@ -20,6 +20,11 @@
 - 分离时从 `ChildPartIndices` 克隆子 `UVesselDefinition`（stage 重基到 0），生成独立 `AVessel`，继承母船宇宙位置/速度 + 冲量、姿态和分级燃料。
 - 子船继承母船状态 universe time；rails 根数按状态时间打 epoch，分离/切手动不再产生一帧相对跳变。
 - 4 项测试覆盖：DecouplerAttach / DecouplerSymmetry / DecouplerAutoStage / SaveRoundTrip schema。
+- **初始 demo**：`-CosmDemoBase` 在 Equator 站点放主基地；`SetupDemoBase` 把源船停在发射台旁 300 m 并朝向机库中心；按 B 进 VAB，LAUNCH 新船，Y 切回基地视角。
+- **基地 body-relative 锚定**：`ACosmVabHangar::SetBodyAnchor()` 每 tick 用 SOI 位置重算 world 变换；行星 rails 运动时基地不会被留在宇宙空间；LAUNCH 后保留的机库在 `ExitVab()` 重新锚定。
+- **基地夜间灯光**：4 根 26 m 泛光灯杆、发射台高位补光、机库正面/apron 洗墙灯、左右停机坪灯、屋顶红色信标；非 VAB 状态且玩家在基地 20 km 内时继续更新 star lighting / auto exposure。
+- **Y 语义**：只切换视角；发射船若在飞行则 `ForceRailsState()` 后继续 rails，若仍停在地面则保持 landed；不传送、不再入、不删除飞行器。
+- `CosmDemoOverview` QA 镜头：从 aprons 看机库正面，验证夜间灯光。
 
 ## 2. 进行中
 
@@ -33,8 +38,9 @@
 | 项 | 结果 |
 |---|---|
 | 构建 | 通过 |
-| 本模块自动化 | 3 项专属 + SaveRoundTrip schema；全局 20/20 |
-| 手工 | 搭建/对称/分级/保存/发射可用 |
+| 本模块自动化 | 3 项专属 + SaveRoundTrip schema；全局 24/24 |
+| 手工 | 搭建/对称/分级/保存/发射可用；`BASE → VAB → LAUNCH → Y VIEW` 通过 |
+| 夜间基地 | `CosmDemoOverview` 下机库正面、发射台和停机坪灯光可读 |
 
 ## 4. 已知风险
 

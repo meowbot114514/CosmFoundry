@@ -114,6 +114,17 @@ public:
 	FString GetSelectedSiteText() const;
 	int32 GetSelectedSite() const { return SelectedSite; }
 	void SetLaunchSite(int32 Index);
+	void SetLaunchSiteByName(const FString& SiteName);
+	/** Spawn a persistent base hangar at a site without entering the editor. */
+	bool PlaceBaseHangar(const FString& SiteName);
+	bool GetBasePadWorld(
+		FVector& OutLoc, FVector& OutUp, FVector& OutForward) const;
+	bool HasHangar() const { return Hangar != nullptr; }
+	ACosmVabHangar* GetHangar() const { return Hangar; }
+	/** QA/diagnostics: number of base light components in the current hangar. */
+	int32 GetHangarLightCount() const;
+	/** Pin a persistent shed to the current SOI body frame. */
+	void AnchorHangarToBody(ACosmVabHangar* InHangar);
 	void StartLaunch();
 	bool IsLaunching() const { return bLaunching; }
 	FString GetLaunchStatus() const;
