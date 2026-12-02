@@ -117,6 +117,12 @@ public:
 	void SetLaunchSiteByName(const FString& SiteName);
 	/** Spawn a persistent base hangar at a site without entering the editor. */
 	bool PlaceBaseHangar(const FString& SiteName);
+	/**
+	 * Demo base: place the shed at the nearest equatorial land point under the
+	 * star (subsolar longitude), so the first view is on the day side and not
+	 * on an ocean tile. Cached after the first resolve.
+	 */
+	bool PlaceSunlitEquatorBase();
 	bool GetBasePadWorld(
 		FVector& OutLoc, FVector& OutUp, FVector& OutForward) const;
 	bool HasHangar() const { return Hangar != nullptr; }
@@ -198,6 +204,10 @@ private:
 	int32 NextSymmetryGroup = 0;
 	int32 MaxStage = 0;
 	int32 SelectedSite = 0;
+	/** Demo base site resolved from the star direction, not a fixed pad. */
+	bool bUseCustomSite = false;
+	double CustomSiteLatDeg = 0.0;
+	double CustomSiteLonDeg = 0.0;
 	FName PendingPartId = NAME_None;
 	FString CraftName = TEXT("Foundry Launch Vehicle");
 	FString FilterText;
@@ -214,6 +224,12 @@ private:
 
 	void LoadCatalog();
 	void UpdateStarLighting();
+	bool ComputeSiteTransformFromDir(
+		const FVector& LocalDir, FVector& OutWorldPos,
+		FRotator& OutRot, FVector& OutWorldUp) const;
+	bool PlaceBaseHangarAtSelectedSite();
+	bool FindSunlitEquatorSite(
+		double& OutLatDeg, double& OutLonDeg, FString& OutLog) const;
 	void RebuildPreview();
 	void RecomputeStats();
 	void PushUndo();

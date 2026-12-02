@@ -90,6 +90,9 @@ public:
 	bool ProjectUniverseToScreen(
 		const FVector& UniPosM, FVector2D& OutScreen) const;
 
+	/** True when a solid body sphere blocks this universe point from the map camera. */
+	bool IsUniversePointOccluded(const FVector& UniPosM) const;
+
 	/** Uni meters -> map cm scale: 1e-5 means 1e8 m becomes 1e5 cm (1 km). */
 	UPROPERTY(EditAnywhere, Category = "Map")
 	double MapScale = 1.0e-5;
@@ -148,6 +151,9 @@ protected:
 	/** Debug-line thickness that stays visible as the map zooms out. */
 	float GetMapLineThickness() const;
 	float GetMapPointSize() const;
+	/** True when a solid body sphere covers this map-space segment. */
+	bool IsMapSegmentOccluded(
+		const FVector& StartWorldCm, const FVector& EndWorldCm) const;
 	/** Draw a map line with a constant screen-space pixel width. */
 	void DrawMapLine(
 		UWorld* World,

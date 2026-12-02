@@ -33,18 +33,26 @@
 
 ```text
 Body:      Foundry-1
-Site:      Equator   0.0000 N   0.0000 E
+Site:      dynamic sunlit equator (lat 0, nearest land to subsolar longitude)
 Hangar:    ACosmVabHangar（复用机库/发射台）
 Start pad: 发射台旁 +300 m 停机位（避免与新建火箭重叠）
 ```
 
-- 基地使用 VAB 站点表里已有的 `EQUATOR` 站点。
-- `UCosmVabSubsystem::PlaceBaseHangar("EQUATOR")` 在不进入 VAB 的情况下放置机库。
+- 初始基地不再写死 `EQUATOR 0,0`。`UCosmVabSubsystem::PlaceSunlitEquatorBase()`
+  将恒星方向转到星球 local frame，投影到赤道面得到 subsolar 经度，再从该
+  经度向两侧扫描最近的**赤道陆地**点。
+- 选点规则：`Height > SeaLevel + 25 m`（不是海洋）、`Height < SeaLevel + 4200 m`
+  （不放在高峰）、周围 ~500 m 环带高差 <350 m（机库地基不跨陡坡）。
+  先扫 lat=0，找不到才扫 ±2°…±12°。
+- `PlaceSunlitEquatorBase()` 会缓存 custom site；进入 VAB 时 `ComputeSiteTransform()`
+  直接复用该 lat/lon，不会又回到 0,0 的海面站点。
 - `SetupDemoBase()` 把玩家飞船放到停机位，并把机库/发射台设为 origin 焦点。
 - VAB 进入时会重建同一站点上的机库；取消 VAB 时 `UpdateDemoFlow` 会补回基地机库。
 - **机库按 body-relative 锚定**：`ACosmVabHangar::SetBodyAnchor()` 每 tick 用
   SOI 天体位置 + 相对位姿重算 world 位置。行星 rails 运动时基地不会被留在
   宇宙空间里；LAUNCH 后保留的机库也会在 `ExitVab()` 时重新锚定。
+- 实测日志：`sunlit equator base lat=0.000 lon=-179.977 height=4868 m
+  (sea 1200, sun zenith 0.0 deg)`；基地在赤道、太阳直射点、陆地上。
 
 ## 3. 状态机
 
@@ -149,10 +157,11 @@ CosmDemo: view returned to base 'Vessel_0'; launched craft 'Vessel_1' continues 
 ```
 
 - 构建通过
-- Automation 24/24（含 4 项 warp policy）
+- Automation 28/28（4 项 warp policy + 4 项地图遮挡）
 - 模块文档 8×5 通过
 - 地面 warp：`cap=1000 requested=100000 effective=1000`
 - 200 km 轨道 warp：`rails=1 cap=1000 effective=1000`
+- 地图：轨道线在星球背面被裁剪，不再画到星球圆面上
 
 ## 10. 已知限制 / 下一版
 

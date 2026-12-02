@@ -5,6 +5,9 @@
 ## [Unreleased]
 
 ### Added
+- Initial demo base is now resolved dynamically: the star direction is projected to the planet equator, then the nearest land longitude is chosen (no ocean, no high peak, gentle 500 m footprint). The custom site is cached and reused when entering/leaving the VAB.
+- Orbital map lines now clip against solid body spheres in both the 3D debug pass and the 2D HUD fallback; orbit segments behind a planet are hidden while in-front segments stay visible.
+- 4 map occlusion tests (Behind/Front/Miss/SegmentMidpoint); test total 28.
 - Per-planet warp bands: ground/atmosphere/space caps + safe altitude in UPlanetDefinition/FCosmBodyInfo; settled ground or above the safe altitude can reach 1000x, star-SOI deep space keeps 100000x.
 - High warp auto-rails above the safe altitude and returns to manual at <=4x; conic-periapsis reentry guard and cross-body safe-zone caps prevent one-frame atmosphere/SOI skips.
 - 4 warp policy automation tests: GroundSettled / AtmosphereBand / SpaceBandPerBody / ReentryGuard; test total 24.

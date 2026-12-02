@@ -6,6 +6,7 @@
 #include "CosmKepler.h"
 #include "CosmNoise.h"
 #include "CosmLambert.h"
+#include "CosmMapOcclusion.h"
 #include "CosmPartModule.h"
 #include "CosmPlanetTypes.h"
 #include "CosmVesselAssembler.h"
@@ -1284,6 +1285,75 @@ bool FCosmWarpReentryGuardTest::RunTest(const FString& Parameters)
 	State.PeriapsisAltitudeM = 125000.0;
 	TestTrue(TEXT("A periapsis above the safe altitude releases high warp"),
 		NearlyEqual(CosmWarpPolicy::ComputeCap(State, Limits), 1000.0, 1.0e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmMapOcclusionBehindTest,
+	"CosmFoundry.Map.OcclusionBehindSphere",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmMapOcclusionBehindTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FVector Camera(-1000.0, 0.0, 0.0);
+	const FVector Center(0.0, 0.0, 0.0);
+	const FVector Behind(500.0, 0.0, 0.0);
+	TestTrue(TEXT("A point behind a solid body is occluded"),
+		CosmMapOcclusion::IsPointOccludedBySphere(
+			Camera, Behind, Center, 100.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmMapOcclusionFrontTest,
+	"CosmFoundry.Map.OcclusionFrontOfSphere",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmMapOcclusionFrontTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FVector Camera(-1000.0, 0.0, 0.0);
+	const FVector Center(0.0, 0.0, 0.0);
+	const FVector Front(-200.0, 0.0, 0.0);
+	TestFalse(TEXT("A point between camera and body is visible"),
+		CosmMapOcclusion::IsPointOccludedBySphere(
+			Camera, Front, Center, 100.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmMapOcclusionMissTest,
+	"CosmFoundry.Map.OcclusionMiss",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmMapOcclusionMissTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FVector Camera(-1000.0, 0.0, 0.0);
+	const FVector Center(0.0, 0.0, 0.0);
+	const FVector OffAxis(500.0, 500.0, 0.0);
+	TestFalse(TEXT("A point outside the body silhouette is visible"),
+		CosmMapOcclusion::IsPointOccludedBySphere(
+			Camera, OffAxis, Center, 100.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmMapOcclusionSegmentTest,
+	"CosmFoundry.Map.OcclusionSegmentMidpoint",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmMapOcclusionSegmentTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FVector Camera(-1000.0, 0.0, 0.0);
+	const FVector Center(0.0, 0.0, 0.0);
+	const FVector A(500.0, 500.0, 0.0);
+	const FVector B(500.0, -500.0, 0.0);
+	TestTrue(TEXT("A chord whose midpoint passes behind a body is hidden"),
+		CosmMapOcclusion::IsSegmentOccludedBySphere(
+			Camera, A, B, Center, 100.0));
 	return true;
 }
 

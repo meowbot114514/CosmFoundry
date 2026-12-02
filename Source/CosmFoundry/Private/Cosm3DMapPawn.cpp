@@ -27,6 +27,7 @@
 #include "CosmKepler.h"
 #include "CosmBodyVisualActor.h"
 #include "CosmLocalMapActor.h"
+#include "CosmMapOcclusion.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
@@ -986,6 +987,31 @@ bool ACosm3DMapPawn::ProjectUniverseToScreen(
 		PC, WorldCm, OutScreen, false);
 }
 
+bool ACosm3DMapPawn::IsUniversePointOccluded(const FVector& UniPosM) const
+{
+	if (!Camera || !bMapActive)
+	{
+		return false;
+	}
+	const FVector CameraPos = Camera->GetComponentLocation();
+	const FVector PointWorldCm = RootWorldCm
+		+ (UniPosM - RootBodyUniM) * (MapScale * 100.0);
+	for (const FCosmBodyInfo& Body : Bodies)
+	{
+		const double RadiusCm = GetMapBodyRadiusCm(Body);
+		if (RadiusCm <= 0.0)
+		{
+			continue;
+		}
+		if (CosmMapOcclusion::IsPointOccludedBySphere(
+			CameraPos, PointWorldCm, BodyMapPos(Body), RadiusCm))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 float ACosm3DMapPawn::GetMapLineThickness() const
 {
 	// Debug lines are in world-space units. A fixed 2.5 cm line disappears
@@ -1003,6 +1029,31 @@ float ACosm3DMapPawn::GetMapPointSize() const
 	return 5.0f;
 }
 
+bool ACosm3DMapPawn::IsMapSegmentOccluded(
+	const FVector& StartWorldCm, const FVector& EndWorldCm) const
+{
+	if (!Camera)
+	{
+		return false;
+	}
+	const FVector CameraPos = Camera->GetComponentLocation();
+	for (const FCosmBodyInfo& Body : Bodies)
+	{
+		const double RadiusCm = GetMapBodyRadiusCm(Body);
+		if (RadiusCm <= 0.0)
+		{
+			continue;
+		}
+		if (CosmMapOcclusion::IsSegmentOccludedBySphere(
+			CameraPos, StartWorldCm, EndWorldCm,
+			BodyMapPos(Body), RadiusCm))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void ACosm3DMapPawn::DrawMapLine(
 	UWorld* World,
 	const FVector& Start,
@@ -1011,6 +1062,13 @@ void ACosm3DMapPawn::DrawMapLine(
 	float PixelWidth) const
 {
 	if (!World)
+	{
+		return;
+	}
+	// Depth-tested debug lines still leak through the solid body meshes on
+	// some renderer paths. Clip against the body spheres explicitly so an
+	// orbit behind a planet is never painted across the disc.
+	if (IsMapSegmentOccluded(Start, End))
 	{
 		return;
 	}
@@ -1433,23 +1491,16 @@ void ACosm3DMapPawn::DrawVessel()
 				if (Index > 0)
 				{
 					DrawMapLine(World, Prev, Point, VesselColor, 2.2f);
-					// A faint foreground companion keeps the player's orbit
-					// visible when the camera is edge-on or the depth-tested
-					// line is hidden by a body sphere. Other body orbits remain
-					// properly depth-occluded.
-					DrawDebugLine(World, Prev, Point,
-						FColor(155, 125, 25), false, MapDrawLifeTime,
-						GMapDepth, 1.0f);
 				}
 				// Edge-on circles collapse to a line that can disappear behind
-				// the body silhouette. A sparse ring of foreground dots keeps
-				// the orbit readable at every camera angle.
+				// the body silhouette. The dots are depth-tested too, so a
+				// planet still hides the part of the ring behind it.
 				const int32 DotStride = FMath::Max(Segments / 64, 1);
 				if (Index % DotStride == 0)
 				{
 					DrawDebugPoint(World, Point,
 						GetMapPointSize() * 0.45f, VesselColor,
-						false, MapDrawLifeTime, GMapDepth);
+						false, MapDrawLifeTime, GMapOrbitDepth);
 				}
 				Prev = Point;
 			}
