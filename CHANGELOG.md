@@ -4,7 +4,12 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
+**首个可运行 Windows Release。**
+
 ### Added
+- 首个可运行 Windows Release：`CosmFoundry.exe` Shipping 包，包含 **初始 Demo**（日面赤道基地 → VAB → LAUNCH → Y 基地视角）。
 - Initial demo base is now resolved dynamically: the star direction is projected to the planet equator, then the nearest land longitude is chosen (no ocean, no high peak, gentle 500 m footprint). The custom site is cached and reused when entering/leaving the VAB.
 - Orbital map lines now clip against solid body spheres in both the 3D debug pass and the 2D HUD fallback; orbit segments behind a planet are hidden while in-front segments stay visible.
 - 4 map occlusion tests (Behind/Front/Miss/SegmentMidpoint); test total 28.
@@ -92,8 +97,8 @@
 
 - 自动转移端到端有限点火仍需在干净飞船会话中复测。
 - `ACosmPlayerController` 仍偏大，待按 Input/Map/Transfer/NodeBurn/Surface/VAB 拆分。
-- 尚无完整存档/读档。
-- 自动化测试覆盖面仍小，端到端飞行仍需手工验收。
+- 端到端飞行、4K 性能和完整大气再入仍需手工验收。
+- 低空 horizon culling 仍受 focus→universe 坐标一致性限制。
 - PQS 跨面 fanning 已覆盖 2:1 且 `GridRes` 偶数的常见情况；未对齐的 fallback 层级仍回退 skirt。
 - EVA 仍通过 local tile 临时桥，尚未迁移到 PQS。
 - PQS 默认精确碰撞的 cook 成本尚未做高 LOD 性能测量。

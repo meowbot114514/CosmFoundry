@@ -41,18 +41,20 @@ Start pad: 发射台旁 +300 m 停机位（避免与新建火箭重叠）
 - 初始基地不再写死 `EQUATOR 0,0`。`UCosmVabSubsystem::PlaceSunlitEquatorBase()`
   将恒星方向转到星球 local frame，投影到赤道面得到 subsolar 经度，再从该
   经度向两侧扫描最近的**赤道陆地**点。
-- 选点规则：`Height > SeaLevel + 25 m`（不是海洋）、`Height < SeaLevel + 4200 m`
-  （不放在高峰）、周围 ~500 m 环带高差 <350 m（机库地基不跨陡坡）。
-  先扫 lat=0，找不到才扫 ±2°…±12°。
+- 选点规则：`Height > SeaLevel + 25 m`（不是海洋）、周围 ~500 m 环带高差
+  <350 m（机库地基不跨陡坡）；优先低地，再按与 subsolar 经度的距离评分。
+  先找 ±75° 日面赤道带内的低地（`< SeaLevel + 1500 m`），找不到才放宽到
+  `SeaLevel + 4200 m`。避免“正对太阳但落在 4 km 荒原”的坏点。
 - `PlaceSunlitEquatorBase()` 会缓存 custom site；进入 VAB 时 `ComputeSiteTransform()`
   直接复用该 lat/lon，不会又回到 0,0 的海面站点。
-- `SetupDemoBase()` 把玩家飞船放到停机位，并把机库/发射台设为 origin 焦点。
+- `SetupDemoBase()` 把玩家飞船放到机库正前方的 apron 停机位，并把机库/发射台设为 origin 焦点；这样初始镜头看到机库正面和地形，而不是侧墙。
 - VAB 进入时会重建同一站点上的机库；取消 VAB 时 `UpdateDemoFlow` 会补回基地机库。
 - **机库按 body-relative 锚定**：`ACosmVabHangar::SetBodyAnchor()` 每 tick 用
   SOI 天体位置 + 相对位姿重算 world 位置。行星 rails 运动时基地不会被留在
   宇宙空间里；LAUNCH 后保留的机库也会在 `ExitVab()` 时重新锚定。
-- 实测日志：`sunlit equator base lat=0.000 lon=-179.977 height=4868 m
-  (sea 1200, sun zenith 0.0 deg)`；基地在赤道、太阳直射点、陆地上。
+- 实测日志：`sunlit equator base lat=-2.000 lon=178.023 height=1340 m
+  (sea 1200, sun zenith 2.8 deg)`；基地在赤道附近、日面低地，海拔仅比海面高
+  140 m，旁边仍是海洋/海岸而不是把机库放在水里。
 
 ## 3. 状态机
 

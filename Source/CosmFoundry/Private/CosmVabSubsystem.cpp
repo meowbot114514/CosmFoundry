@@ -1104,16 +1104,16 @@ bool UCosmVabSubsystem::FindSunlitEquatorSite(
 		FMath::Atan2(EquatorDir.Y, EquatorDir.X));
 
 	const double SeaLevelM = Definition->SeaLevelMeters;
-	auto MatchesSite = [&](const FVector& Dir, double& OutHeightM)
+	auto MatchesSite = [&](const FVector& Dir, double MaxHeightAboveSeaM,
+		double& OutHeightM)
 	{
 		OutHeightM = Planet->GetHeightAtDirMeters(Dir);
 		if (Definition->bHasOcean && OutHeightM < SeaLevelM + 25.0)
 		{
 			return false;
 		}
-		if (OutHeightM > SeaLevelM + 4200.0)
+		if (OutHeightM > SeaLevelM + MaxHeightAboveSeaM)
 		{
-			// Avoid putting the 400 m bay on a high peak.
 			return false;
 		}
 		// Reject a footprint whose surrounding ring drops into water or climbs
@@ -1143,46 +1143,74 @@ bool UCosmVabSubsystem::FindSunlitEquatorSite(
 		return MaxH - MinH < 350.0;
 	};
 
-	// Search lat 0 first, then a narrow equatorial band. The longitude sweep
-	// alternates around the subsolar longitude, so the first hit is the
-	// nearest day-side land point.
-	FVector FoundDir = FVector::ZeroVector;
-	double FoundHeightM = 0.0;
-	auto SearchBand = [&](double LatDeg) -> bool
+	// Search for the best day-side equatorial site, not merely the first land
+	// point. A site directly under the star can be a 4 km barren plateau; a
+	// lowland site 20-60 degrees east/west is still daytime and much more
+	// suitable for the 400 m bay. Prefer low elevation, then proximity to the
+	// subsolar longitude, and keep the base on the lit side.
+	struct FCandidate
 	{
-		for (int32 Step = 0; Step <= 360; ++Step)
+		FVector Dir = FVector::ZeroVector;
+		double HeightM = 0.0;
+		double Score = TNumericLimits<double>::Max();
+	};
+	FCandidate Best;
+	const double MaxLonOffsetDeg = 75.0;
+	auto ScanPass = [&](double MaxHeightAboveSeaM)
+	{
+		for (int32 LatRing = 0; LatRing <= 3; ++LatRing)
 		{
-			const int32 Signs[2] = { 1, -1 };
-			for (int32 SignIndex = 0; SignIndex < 2; ++SignIndex)
+			const double LatDeg = (LatRing == 0)
+				? 0.0 : ((LatRing % 2 == 1) ? 2.0 : -2.0)
+					* static_cast<double>((LatRing + 1) / 2);
+			for (int32 Step = 0; Step <= static_cast<int32>(MaxLonOffsetDeg); Step += 2)
 			{
-				if (Step == 0 && SignIndex == 1)
+				const int32 Signs[2] = { 1, -1 };
+				for (int32 SignIndex = 0; SignIndex < 2; ++SignIndex)
 				{
-					continue;
-				}
-				const double LonDeg = BaseLonDeg
-					+ static_cast<double>(Signs[SignIndex] * Step);
-				const FVector Dir = LatLonToLocalDir(LatDeg, LonDeg);
-				if (MatchesSite(Dir, FoundHeightM))
-				{
-					FoundDir = Dir;
-					return true;
+					if (Step == 0 && SignIndex == 1)
+					{
+						continue;
+					}
+					const double OffsetDeg = static_cast<double>(
+						Signs[SignIndex] * Step);
+					const double LonDeg = BaseLonDeg + OffsetDeg;
+					const FVector Dir = LatLonToLocalDir(LatDeg, LonDeg);
+					double HeightM = 0.0;
+					if (!MatchesSite(Dir, MaxHeightAboveSeaM, HeightM))
+					{
+						continue;
+					}
+					const double HeightAboveSeaM =
+						FMath::Max(HeightM - SeaLevelM, 0.0);
+					const double Score = FMath::Abs(OffsetDeg) * 0.4
+						+ FMath::Abs(LatDeg) * 1.5
+						+ HeightAboveSeaM * 0.01;
+					if (Score < Best.Score)
+					{
+						Best.Dir = Dir;
+						Best.HeightM = HeightM;
+						Best.Score = Score;
+					}
 				}
 			}
 		}
-		return false;
 	};
 
-	bool bFound = SearchBand(0.0);
-	for (int32 Ring = 1; !bFound && Ring <= 6; ++Ring)
+	// First pass: lowland. Second pass: relaxed elevation if the day-side
+	// band has no lowland plateau at all.
+	ScanPass(1500.0);
+	if (Best.Dir.IsNearlyZero())
 	{
-		const double Lat = 2.0 * static_cast<double>(Ring);
-		bFound = SearchBand(Lat) || SearchBand(-Lat);
+		ScanPass(4200.0);
 	}
-	if (!bFound)
+	if (Best.Dir.IsNearlyZero())
 	{
-		OutLog = TEXT("no land found along the equator");
+		OutLog = TEXT("no land found in the day-side equatorial band");
 		return false;
 	}
+	const FVector FoundDir = Best.Dir;
+	const double FoundHeightM = Best.HeightM;
 
 	LocalDirToLatLon(FoundDir, OutLatDeg, OutLonDeg);
 	const FVector WorldDir = Planet->GetActorQuat().RotateVector(FoundDir);

@@ -59,6 +59,20 @@
 
 日志：`Saved/Logs/Package-*.log`，最新副本 `Package-latest.log`。
 
+### v0.2.0 Release 打包
+
+```powershell
+.\Scripts\Build\Build.ps1 -Target CosmFoundry -Configuration Development
+.\Scripts\Build\Package.ps1 `
+  -Configuration Development `
+  -ArchiveDir "E:\uep\CosmFoundry\Saved\Release\CosmFoundry-v0.2.0-Win64-Dev" `
+  -Maps "/Engine/Maps/Entry" -SkipBuild
+```
+
+产物：`Saved\Release\CosmFoundry-v0.2.0-Win64-Dev\Windows\CosmFoundry.exe`。  
+v0.2.0 暂时使用 Development 配置以保留开发版参数 HUD 与材质/光照一致性。  
+发布包额外附带 `LaunchDemo.cmd`、`README.md` 与 `RELEASE_NOTES_v0.2.0.md`。
+
 `-SkipBuild` 要求已存在游戏 target 的 receipt（`Binaries/Win64/CosmFoundry.target`）；只构建 Editor 不够，必须先构建 `CosmFoundry` target 或省略 `-SkipBuild`。`-SkipCook` 使用已有 `Saved/Cooked`，脚本会传 `-skipcook`。
 
 ## 4. 运行 Automation 测试

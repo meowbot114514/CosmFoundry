@@ -7,6 +7,7 @@ UE 5.8 C++ 实现的 KSP 式航天模拟 + 星球殖民框架。
 ![Unreal](https://img.shields.io/badge/Unreal-5.8-313131?logo=unrealengine&logoColor=white)
 ![C++](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-28%2F28-brightgreen)
+![Release](https://img.shields.io/badge/release-v0.2.0-blue)
 ![Demo](https://img.shields.io/badge/initial%20demo-ready-brightgreen)
 
 ## 当前状态
@@ -18,6 +19,7 @@ UE 5.8 C++ 实现的 KSP 式航天模拟 + 星球殖民框架。
 | 存档 | schema 2：宇宙时间、天体、全部飞行器、零件、VAB |
 | 自动化 | **28 / 28** Unreal Automation 测试通过 |
 | 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行 |
+| Release | **v0.2.0**：首个 Windows Shipping 可运行包 |
 | 模块文档 | 8 个一级模块 × 5 份文档，CI 校验通过 |
 
 近期完成：
@@ -30,6 +32,27 @@ UE 5.8 C++ 实现的 KSP 式航天模拟 + 星球殖民框架。
 - 多飞行器存档、地图切换控制、VAB 3D gizmo 与节点吸附。
 
 ---
+
+## Release v0.2.0
+
+首个可运行 Windows Shipping 包：
+
+```text
+CosmFoundry-v0.2.0-Win64.zip
+  Windows\CosmFoundry.exe
+  LaunchDemo.cmd
+```
+
+解压后双击 `LaunchDemo.cmd`，或运行：
+
+```powershell
+.\Windows\CosmFoundry.exe -CosmDemoBase -CosmInfiniteFuel `
+  -CosmStartBody=Foundry-1 -CosmStartAlt=120
+```
+
+首发 Release 暂时使用 **Development 配置**打包，以保留开发期参数 HUD（`SKY` / `ORBIT` / `VESSEL` / `TERRAIN` / `FPS`）和与编辑器一致的材质/光照行为；后续参数 HUD 改为 Canvas/Slate 自绘后再切回 Shipping。
+
+发布说明：[Docs/RELEASE_NOTES_v0.2.0.md](Docs/RELEASE_NOTES_v0.2.0.md)
 
 ## 核心架构
 
@@ -341,6 +364,7 @@ CosmFoundry/
 - [节点式月球任务](Docs/NodeOnlyLunarMission.md)
 - [VAB 设计](Docs/VAB_Design.md)
 - [初始 Demo 设计](Docs/INITIAL_DEMO.md)
+- [v0.2.0 Release Notes](Docs/RELEASE_NOTES_v0.2.0.md)
 
 ---
 

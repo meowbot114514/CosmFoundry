@@ -380,6 +380,14 @@ ACosmPlayerController::ACosmPlayerController()
 void ACosmPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	// The release build intentionally keeps the development parameter readout
+	// (SKY/ORBIT/VESSEL/TERRAIN/FPS). Shipping defaults can hide the screen
+	// message pass, so force it on for this milestone.
+	if (GEngine)
+	{
+		GEngine->bEnableOnScreenDebugMessages = true;
+		GEngine->bEnableOnScreenDebugMessagesDisplay = true;
+	}
 	// Left-drag look is the default now. `-CosmRmbLook` restores right-drag;
 	// `-CosmLmbLook` is accepted as an explicit no-op for older shortcuts.
 	bUseLeftMouseLook = !FParse::Param(
@@ -506,14 +514,13 @@ void ACosmPlayerController::BeginPlay()
 		FCommandLine::Get(), TEXT("CosmDemoBase"));
 	if (World && bDemoBaseMode)
 	{
-		FTimerHandle DemoHandle;
+		// Packaged/cooked startup can take longer than the editor; retry until
+		// the world, vessel and height map are all ready instead of silently
+		// leaving the player in the survey pawn.
 		World->GetTimerManager().SetTimer(
-			DemoHandle,
-			FTimerDelegate::CreateWeakLambda(this, [this]()
-			{
-				SetupDemoBase();
-			}),
-			8.0f, false);
+			DemoSetupTimer, this,
+			&ACosmPlayerController::TrySetupDemoBase,
+			1.0f, true, 8.0f);
 	}
 
 	if (World && !bSurfaceWorld
@@ -586,8 +593,10 @@ void ACosmPlayerController::BeginPlay()
 	}
 
 	// Fast single-body QA probe: -CosmStartBody=Vesper -CosmStartAlt=80.
+	// The demo owns possession and the base relocation; do not let the QA
+	// probe put the vessel back into a 120 km orbit after the base is ready.
 	FString StartBody;
-	if (World && FParse::Value(
+	if (World && !bDemoBaseMode && FParse::Value(
 		FCommandLine::Get(), TEXT("CosmStartBody="), StartBody)
 		&& !StartBody.IsEmpty())
 	{
@@ -12308,11 +12317,11 @@ void ACosmPlayerController::CosmVabEditor()
 	}
 }
 
-void ACosmPlayerController::SetupDemoBase()
+bool ACosmPlayerController::SetupDemoBase()
 {
 	if (!bDemoBaseMode || !GetWorld())
 	{
-		return;
+		return false;
 	}
 	AVessel* Vessel = Cast<AVessel>(GetPawn());
 	UCosmVabSubsystem* Vab = GetWorld()->GetSubsystem<UCosmVabSubsystem>();
@@ -12320,16 +12329,25 @@ void ACosmPlayerController::SetupDemoBase()
 	UCosmOrbitSubsystem* Orbit = GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
 	if (!Vessel || !Vab || !Origin || !Orbit)
 	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("CosmDemo: base setup skipped (vessel=%d vab=%d origin=%d orbit=%d)"),
-			Vessel ? 1 : 0, Vab ? 1 : 0, Origin ? 1 : 0, Orbit ? 1 : 0);
-		return;
+		return false;
 	}
 
-	if (!Vab->PlaceSunlitEquatorBase())
+	// Do not place the base until the planet height field is built; otherwise
+	// every height sample is zero and the land search can only fall back to the
+	// fixed equator pad (often ocean). The retry timer calls us again.
+	const FCosmBodyHandle VesselBody = Orbit->FindSOIBody(
+		Vessel->GetUniversePosMeters());
+	ACosmPlanetActor* HomePlanet = Cast<ACosmPlanetActor>(
+		Orbit->GetBodyActor(VesselBody));
+	if (!HomePlanet || !HomePlanet->GetGeography()
+		|| !HomePlanet->GetGeography()->IsInitialized())
 	{
-		CosmShowMessage(TEXT("DEMO: could not place Equator Base"), FColor::Red);
-		return;
+		return false;
+	}
+
+	if (!Vab->HasHangar() && !Vab->PlaceSunlitEquatorBase())
+	{
+		return false;
 	}
 
 	FVector PadLoc;
@@ -12337,20 +12355,21 @@ void ACosmPlayerController::SetupDemoBase()
 	FVector PadForward;
 	if (!Vab->GetBasePadWorld(PadLoc, PadUp, PadForward))
 	{
-		return;
+		return false;
 	}
 	const FVector PadUniM = Origin->ToUniverseM(PadLoc);
 	const FCosmBodyHandle Body = Orbit->FindSOIBody(PadUniM);
 	FCosmBodyInfo Info;
 	if (!Orbit->GetBodyInfo(Body, Info))
 	{
-		return;
+		return false;
 	}
 	// Park the starting craft beside the main pad so the LAUNCH-created ship
 	// does not spawn inside it.
 	const FVector PadRight = FVector::CrossProduct(
 		PadUp, PadForward).GetSafeNormal();
-	const FVector SourceLoc = PadLoc + PadRight * 300.0;
+	const FVector SourceLoc = PadLoc - PadForward * 220.0
+		+ PadRight * 120.0;
 	const FVector SourceUniM = Origin->ToUniverseM(SourceLoc);
 	const FVector RelPosM = SourceUniM - Info.UniPosM;
 	// Face the hangar centre instead of looking straight past its side wall,
@@ -12397,6 +12416,58 @@ void ACosmPlayerController::SetupDemoBase()
 		TEXT("CosmDemo: Equator Base ready pad=%s source=%s vessel=%s"),
 		*PadLoc.ToCompactString(), *SourceLoc.ToCompactString(),
 		*Vessel->GetName());
+	return true;
+}
+
+void ACosmPlayerController::TrySetupDemoBase()
+{
+	if (!bDemoBaseMode)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(DemoSetupTimer);
+		}
+		return;
+	}
+	// The editor may already have a possessed vessel by t=8 s. A cooked
+	// Shipping build can still be loading its first map; keep retrying until
+	// the vessel, planet geography and height map are ready.
+	if (bDemoBaseValid)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(DemoSetupTimer);
+		}
+		return;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	if (World->GetTimeSeconds() > 120.0)
+	{
+		World->GetTimerManager().ClearTimer(DemoSetupTimer);
+		UE_LOG(LogTemp, Warning,
+			TEXT("CosmDemo: base setup timed out (pawn=%s)"),
+			*GetNameSafe(GetPawn()));
+		return;
+	}
+
+	if (!Cast<AVessel>(GetPawn()))
+	{
+		// In Shipping the -CosmStartBody possession timer can fire before the
+		// world has spawned the demo vessel. Find it and board it here.
+		CosmPossessVessel();
+	}
+	if (!Cast<AVessel>(GetPawn()))
+	{
+		return;
+	}
+	if (SetupDemoBase())
+	{
+		World->GetTimerManager().ClearTimer(DemoSetupTimer);
+	}
 }
 
 FString ACosmPlayerController::GetDemoObjective() const

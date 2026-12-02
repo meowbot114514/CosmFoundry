@@ -52,10 +52,15 @@ $EngineRoot = Resolve-EngineRoot -Requested $EngineRoot
 $RunUAT = Join-Path $EngineRoot "Engine\Build\BatchFiles\RunUAT.bat"
 if (-not (Test-Path $RunUAT)) { throw "RunUAT.bat not found: $RunUAT" }
 
-$targetReceipt = Join-Path (Split-Path $ProjectFile) "Binaries\Win64\CosmFoundry.target"
-if ($SkipBuild -and -not (Test-Path $targetReceipt))
+$binaryDir = Join-Path (Split-Path $ProjectFile) "Binaries\Win64"
+$targetReceipts = @(
+    (Join-Path $binaryDir "CosmFoundry.target"),
+    (Join-Path $binaryDir "CosmFoundry-Win64-Development.target"),
+    (Join-Path $binaryDir "CosmFoundry-Win64-Shipping.target")
+)
+if ($SkipBuild -and -not ($targetReceipts | Where-Object { Test-Path $_ }))
 {
-    throw "Game target receipt missing: $targetReceipt. Build the CosmFoundry (not Editor) target first, or omit -SkipBuild."
+    throw "Game target receipt missing: $($targetReceipts -join ', '). Build the CosmFoundry (not Editor) target first, or omit -SkipBuild."
 }
 
 New-Item -ItemType Directory -Force -Path $ArchiveDir | Out-Null
@@ -75,6 +80,7 @@ $uatArgs = @(
     "-unattended",
     "-utf8output",
     "-NoUBA",
+    "-ubtargs=-NoUBA",
     "-pak",
     "-archive"
 )
@@ -115,6 +121,21 @@ if ($errors) {
 $archiveSize = 0
 if (Test-Path $ArchiveDir) {
     $archiveSize = (Get-ChildItem $ArchiveDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+}
+
+# UAT stages only Config/*.ini, not the project's star-system JSON. The
+# runtime reads CosmSystem.json from ProjectConfigDir(), so copy it into the
+# packaged project Config directory as a loose file.
+$archiveExe = Get-ChildItem $ArchiveDir -Recurse -Filter "CosmFoundry.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($archiveExe)
+{
+    $stagedConfigDir = Join-Path $archiveExe.Directory.FullName "CosmFoundry\Config"
+    $sourceSystemJson = Join-Path (Split-Path $ProjectFile -Parent) "Config\CosmSystem.json"
+    if (Test-Path $sourceSystemJson)
+    {
+        New-Item -ItemType Directory -Force -Path $stagedConfigDir | Out-Null
+        Copy-Item $sourceSystemJson (Join-Path $stagedConfigDir "CosmSystem.json") -Force
+    }
 }
 Write-Host ""
 Write-Host ("PACKAGE SUCCEEDED: {0} ({1:N1} MB)" -f $ArchiveDir, ($archiveSize / 1MB)) -ForegroundColor Green
