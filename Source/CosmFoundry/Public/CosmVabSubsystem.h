@@ -19,6 +19,16 @@ class USceneComponent;
 class UVesselDefinition;
 class SWidget;
 
+/** VAB transform-gizmo handle currently being dragged. */
+enum class ECosmVabGizmoMode : uint8
+{
+	None,
+	AxisX,
+	AxisY,
+	AxisZ,
+	Yaw
+};
+
 /**
  * Runtime VAB. Owns the editable craft graph, the procedural hangar, the
  * orbit camera and the Slate screen. Entered from a possessed AVessel; the
@@ -70,6 +80,12 @@ public:
 	void AutoStage();
 	void CancelPending();
 
+	// ---- 3D gizmo / snapping ------------------------------------------
+	void ToggleSnap();
+	bool IsSnapEnabled() const { return bSnapEnabled; }
+	bool IsGizmoDragging() const { return bGizmoDragging; }
+	FString GetGizmoHint() const;
+
 	// ---- undo / save ---------------------------------------------------
 	void Undo();
 	void Redo();
@@ -120,6 +136,11 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<AVessel> SourceVessel;
+
+	/** New AVessel spawned on the pad by LAUNCH; the source vessel stays in
+	 *  its previous orbit/position. */
+	UPROPERTY()
+	TObjectPtr<AVessel> LaunchVessel;
 
 	UPROPERTY()
 	TObjectPtr<ACosmVabHangar> Hangar;
@@ -185,6 +206,42 @@ private:
 	void RebuildPreview();
 	void RecomputeStats();
 	void PushUndo();
+
+	// ---- gizmo state --------------------------------------------------
+	bool TryBeginGizmoDrag();
+	void UpdateGizmoDrag();
+	void EndGizmoDrag();
+	void DrawGizmo();
+	void ApplyGizmoTranslation(double Cm);
+	void ApplyGizmoYaw(double DeltaDeg);
+	void UpdatePreviewTransforms();
+	bool FindGizmoSnap(
+		FVector& OutAdjustment, int32& OutParent,
+		ECosmVabAttach& OutAttach) const;
+	void CollectSubtree(int32 Root, TArray<int32>& Out) const;
+	FVector GetPartNodeLocal(int32 Index, bool bTop) const;
+	FVector GetPartCenterLocal(int32 Index) const;
+	double GetPartRadiusCm(int32 Index) const;
+	double GetGizmoAxisLengthCm() const;
+
+	ECosmVabGizmoMode GizmoMode = ECosmVabGizmoMode::None;
+	bool bGizmoDragging = false;
+	bool bGizmoDetached = false;
+	bool bGizmoUndoPushed = false;
+	bool bSnapEnabled = true;
+	FVector2D GizmoStartMouse = FVector2D::ZeroVector;
+	FVector GizmoStartCenter = FVector::ZeroVector;
+	FVector GizmoAxisLocal = FVector::ZeroVector;
+	double GizmoAppliedCm = 0.0;
+	double GizmoAppliedYawDeg = 0.0;
+	int32 GizmoStartParent = INDEX_NONE;
+	ECosmVabAttach GizmoStartAttach = ECosmVabAttach::Root;
+	int32 GizmoSnapParent = INDEX_NONE;
+	ECosmVabAttach GizmoSnapAttach = ECosmVabAttach::Root;
+	bool bGizmoSnapped = false;
+	FVector GizmoSnapPoint = FVector::ZeroVector;
+	TArray<int32> GizmoSubtree;
+	TArray<FTransform> GizmoStartTransforms;
 	void LocateHomeBody();
 	bool ComputeSiteTransform(
 		int32 Index, FVector& OutWorldPos, FRotator& OutRot,

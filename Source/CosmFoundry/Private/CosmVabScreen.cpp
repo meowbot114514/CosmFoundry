@@ -423,6 +423,27 @@ TSharedRef<SWidget> SCosmVabScreen::BuildInspectorPanel()
 		]
 	];
 
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(3.0f, 0.0f)
+		[
+			MakeLabel(TEXT("GIZMO"), 9, true, TextDim)
+		]
+		+ SHorizontalBox::Slot().FillWidth(0.8f).Padding(1.0f)
+		[
+			MakeButton(TEXT("SNAP"), [this]() { if (Vab) Vab->ToggleSnap(); },
+				FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 9)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.6f).VAlign(VAlign_Center).Padding(3.0f, 0.0f)
+		[
+			MakeLabelLambda([this]()
+			{
+				return Vab ? Vab->GetGizmoHint() : FString();
+			}, 8, false, TextMain)
+		]
+	];
+
 	Box->AddSlot().AutoHeight()
 	[
 		MakeSep()

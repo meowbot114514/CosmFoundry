@@ -31,6 +31,8 @@
 - 系统地图绘制所有飞行器：不同颜色轨道/标记/名称，信息面板列出 `VESSELS n`；同一轨道上标签按序号错开。
 - 多船 QA：`CosmNextVessel` 按名称顺序切换受控船；地图 `*` 标记当前受控船。
 - 系统地图点击飞行器标记弹出上下文菜单：`SWITCH CONTROL` / `SET AS TARGET` / `CANCEL`；目标船有红色目标框/`[TARGET]` 并可用于 SAS Target；切换控制才退出地图。菜单为后续自动对接留扩展位。
+- VAB 建模操作：选中部件显示三轴平移 gizmo + 偏航环，拖动同步移动/旋转子树；SNAP 支持 Top/Bottom/Radial 节点吸附与中心线/10 cm 网格；新增 `SNAP` 开关。
+- VAB `LAUNCH` 语义改为“在选定发射场新建 `AVessel`”：满燃料、stage 0，新船受控；原飞船保留原轨道/位置，不再被设计覆盖。
 - `CosmBuildChunkCollisionMesh`：与视觉同 `GridRes`、同邻居 fanning 的精确碰撞孪生。
 - 跨立方体面 coarse/fine fanning：构建查询允许跨面邻居层级；偶数 `GridRes` 下细块 even 顶点与粗块顶点对齐。
 - 多星球视觉 QA 入口：`-CosmPlanetTour`、`-CosmStartBody=<Name> -CosmStartAlt=<Km>`、`CosmOrbitBody <Name> <Km>`。
