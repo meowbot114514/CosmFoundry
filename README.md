@@ -1,9 +1,175 @@
 # CosmFoundry
 
-UE 5.8 的 KSP 式航天 + 星球殖民框架。核心模拟（轨道、时间、行星地形、飞船）是 C++，内容与配置尽量数据驱动。
+UE 5.8 C++ 实现的 KSP 式航天模拟 + 星球殖民框架。
 
-当前基线：**C481**  
-运行架构调试器已接入：`F10` 打开，详见 [Docs/RuntimeArchitectureDebugger.md](Docs/RuntimeArchitectureDebugger.md)。
+核心模拟（轨道、时间、行星地形、飞船）全部在 C++；内容、星系与星球参数尽量数据驱动。
+
+![Unreal](https://img.shields.io/badge/Unreal-5.8-313131?logo=unrealengine&logoColor=white)
+![C++](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-28%2F28-brightgreen)
+![Demo](https://img.shields.io/badge/initial%20demo-ready-brightgreen)
+
+## 当前状态
+
+| 项目 | 状态 |
+|---|---|
+| 引擎 | Unreal Engine 5.8 / MSVC 14.44 / Windows 10–11 |
+| 主世界 | `/Engine/Maps/Entry` 单世界 + 双精度宇宙坐标 |
+| 存档 | schema 2：宇宙时间、天体、全部飞行器、零件、VAB |
+| 自动化 | **28 / 28** Unreal Automation 测试通过 |
+| 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行 |
+| 模块文档 | 8 个一级模块 × 5 份文档，CI 校验通过 |
+
+近期完成：
+
+- 按星球配置时间加速区间，地面/太空可到 **1000×**；
+- 高 warp 自动 rails、近地点再入保护和跨天体安全区；
+- 赤道主基地改为 **日面赤道陆地自动选点**，不再落在海洋；
+- 基地机库 body-relative 锚定 + 夜间泛光/洗墙/信标灯；
+- 系统地图轨道线与星球球体之间做深度裁剪；
+- 多飞行器存档、地图切换控制、VAB 3D gizmo 与节点吸附。
+
+---
+
+## 核心架构
+
+```text
+CosmCore
+ ├── CosmPlanetary
+ │    └── CosmOrbital
+ │         ├── CosmVessel
+ │         └── CosmColony
+ └── CosmFoundry（Game 层，依赖以上所有插件）
+```
+
+| 模块 | 职责 | 关键类型 |
+|---|---|---|
+| `CosmCore` | 宇宙时间、浮动原点、事件总线、架构追踪 | `UCosmTimeSubsystem`、`UCosmOriginSubsystem` |
+| `CosmPlanetary` | 行星定义、地理/气候、地形采样、全球图、球壳、PQS | `UPlanetDefinition`、`UCosmPlanetGeography`、`UCosmTerrainLODComponent` |
+| `CosmOrbital` | 天体注册、SOI、Kepler、Lambert、patched conics | `UCosmOrbitSubsystem`、`CosmKepler` |
+| `CosmVessel` | 飞船、零件、分级、燃料、气动、SAS、分离、碎片 | `AVessel`、`UVesselDefinition`、`CosmVesselAssembler` |
+| `CosmColony` | 建筑定义、放置、施工、殖民地资源骨架 | `UBuildingDefinition`、`UCosmBuildManager` |
+| `CosmFoundry` | 世界编排、玩家控制器、地图/HUD、VAB、地表、Demo | `ACosmFoundryGameMode`、`ACosmPlayerController`、`ACosm3DMapPawn` |
+
+插件不得反向依赖 Game 层；跨系统通信优先走 `UCosmosEventBusSubsystem` 和 `CosmCore` 中的稳定类型。
+
+### 坐标模型
+
+- **宇宙空间**：双精度米，惯性系，原点在恒星系统质心。
+- **UE 世界**：厘米，只在焦点附近保持浮点精度。
+- `UCosmOriginSubsystem` 负责：
+  - **frame drag**：世界跟随当前 SOI 天体；
+  - **origin rebasing**：焦点离原点过远时整体重定位；
+  - 地图/VAB 可临时关闭 rebase 或 frame drag。
+- 飞船、机库和基地都使用 **body-relative 状态**，行星在 rails 上运动时不会被留在宇宙空间。
+
+### 时间与运动
+
+- `UCosmTimeSubsystem` 是唯一时间源，`UniverseTime` 驱动所有解析轨道。
+- `AVessel` 两种模式：
+  - **rails**：轨道根数解析传播，可高倍速；
+  - **manual**：体相对双精度积分，近地/大气/接触使用。
+- 每颗星球独立配置变速区间：
+
+```text
+MaxSettledGroundWarpRate   地面停稳上限（默认 1000×）
+MaxAtmosphereWarpRate      大气/安全缓冲区（默认 4×）
+MaxSpaceWarpRate           安全高度以上（默认 1000×）
+SafeWarpAltitudeM          安全高度（0 = 大气顶 +10 km / 无大气 50 km）
+```
+
+- 地面停稳：飞船固定在 body frame，允许 1000×。
+- 安全高度以上请求高 warp：受控 manual 船自动转 rails；降到 ≤4× 自动恢复 manual。
+- 轨道近地点低于安全高度：限制 4×，防止一帧跳过再入。
+- 其他天体安全区：即使不在当前 SOI，也会降低 cap。
+- SOI 为恒星时：最高 100000×。
+
+---
+
+## 主要系统
+
+### 行星与地形
+
+```text
+UPlanetDefinition
+  → Geography / SurfaceProfile
+  → GlobalSurfaceMap（全球高度/颜色/海洋）
+  → PlanetShellComponent（远景球壳 / 流式兜底）
+  → TerrainLODComponent（PQS 四叉树，从轨道直到地面）
+```
+
+- 立方体球 + 四叉树 LOD；
+- 同 LOD / 跨面接缝 fanning；
+- 视觉与碰撞共用 `GridRes`、邻居拓扑和 fanning；
+- LOD 滞回、显示叶集合、异步邻居边重建；
+- 海洋球、海岸颜色、气候/生物群系；
+- 低空默认 PQS-only，local tile 仅 EVA/VAB 使用。
+
+### 飞船与 VAB
+
+- `AVessel`：rails/manual 双模式、分级、燃料、气动、再入热、SAS；
+- 零件 catalog + `UCosmPartModule` engine/tank 聚合；
+- 分离器子图克隆为独立 `AVessel`，继承状态/速度/冲量；
+- VAB 编辑图：放置、删除、复制、旋转、对称、自动分级；
+- 3D gizmo：X/Y/Z 平移 + 偏航环；`SNAP` 节点/中心线/10 cm 网格；
+- `LAUNCH` 在发射台生成新的满燃料 `AVessel`，原船保留。
+
+### 地图
+
+- `ACosm3DMapPawn`：缩放约 `1e-5` 的 3D 系统地图；
+- `ACosmSystemMapHUD`：2D 轨道线、信息面板、时间徽章；
+- 所有飞行器轨道/标记，点击弹出：
+  - `SWITCH CONTROL`
+  - `SET AS TARGET`
+  - `CANCEL`
+- 轨道线遮挡：
+  - 3D 线先对天体球做线段裁剪；
+  - 2D HUD fallback 使用同一套 ray-sphere 深度测试；
+  - 星球背后的轨道段不会画到圆面上。
+
+### 存档
+
+存档 schema 2 持久化：
+
+- 宇宙时间；
+- 所有天体轨道根数；
+- 所有独立 `AVessel`：
+  - 宇宙位置/速度；
+  - rails/manual；
+  - 级数、每级燃料；
+  - 零件表、PartStates、DecouplerLinks；
+- VAB 配置；
+- landing / handoff / session。
+
+读档会删除存档外的多余船，保证世界状态一致。
+
+---
+
+## 初始 Demo
+
+```text
+Equator Base（日面赤道陆地）
+  → B 进入 VAB
+  → LAUNCH 生成新船
+  → 飞行
+  → Y 只切回基地视角，飞行器继续飞
+  → DEMO COMPLETE
+```
+
+- 基地位置动态计算：恒星方向投影到赤道面得到 subsolar 经度，再搜索最近的赤道陆地；
+- 排除海洋、高峰和陡坡；
+- 机库/发射台按 body-relative 锚定；
+- 夜间基地有泛光灯杆、发射台高位补光、机库正面/apron 洗墙灯、停机坪灯和屋顶红色信标。
+
+启动：
+
+```powershell
+.\LaunchGame.cmd -Scenario demo
+```
+
+`Y` **不会**让飞行器返航或传送：只把相机/控制切回停放的基地飞船；发射船若在飞行会转 rails 继续飞。
+
+---
 
 ## 快速开始
 
@@ -28,72 +194,110 @@ UE 5.8 的 KSP 式航天 + 星球殖民框架。核心模拟（轨道、时间�
 
 构建日志写入 `Saved/Logs/Build-*.log`。首次构建或切换引擎版本后建议 `-Clean`。
 
-### 运行测试
+### 测试
 
 ```powershell
 .\Scripts\Test\RunTests.cmd
 ```
 
-测试过滤、无渲染运行和报告输出由脚本处理；报告写入 `Saved/TestReports/`。
+报告写入 `Saved/TestReports/`。
 
-### 启动游戏
-
-最方便：双击根目录的 `LaunchGame.cmd`，或桌面快捷方式 `CosmFoundry Test`。会显示场景菜单：
-
-```text
-1) Foundry-1 120 km orbit
-2) Foundry-1 80 km PQS
-3) Fixed LOD 5 (Foundry-1 80 km)
-4) Multi-planet tour
-5) Vesper 80 km
-6) Dustmoon 90 km
-7) Ceria 80 km
-8) Foundry-1 20 km reentry
-9) Auto-transfer smoke (headless)
-10) Custom body / altitude
-11) Flat sphere (no height)
-12) Six faces, one chunk each
-13) Unlit vertex color
-14) Fixed LOD 5 at 2 km
-15) Unlit + flat white color
-16) Dynamic PQS at 2 km
-17) Unlit + flat white at 2 km
-18) Unlit + flat white + no ocean + no shell
-19) Wireframe + no ocean + no shell
-20) Landing drop + origin/jitter probe
-21) Hold 8 km AGL, no shell
-22) Hold 22 km AGL, no shell
-```
-
-也可以直接指定场景：
+### 启动
 
 ```powershell
-.\LaunchGame.cmd -Scenario fixed
+.\LaunchGame.cmd
+```
+
+场景菜单包括轨道、PQS、固定 LOD、多星球巡测、再入、着陆探针和初始 Demo。
+
+也可以直接指定：
+
+```powershell
+.\LaunchGame.cmd -Scenario demo
+.\LaunchGame.cmd -Scenario normal
+.\LaunchGame.cmd -Scenario pqs
 .\LaunchGame.cmd -Scenario tour
-.\LaunchGame.cmd -Scenario vesper
 .\LaunchGame.cmd -Scenario reentry
 ```
 
-脚本会自动选择较新的构建：
-
-```text
-E:\uep\CosmFoundry\Binaries\...
-C:\uep\CosmFoundry\Binaries\...
-```
-
-需要强制使用某个项目时：
-
-```powershell
-.\LaunchGame.cmd -Scenario pqs -ProjectFile E:\uep\CosmFoundry\CosmFoundry.uproject
-```
-
-等价的手工启动：
+等价手工启动：
 
 ```powershell
 & "E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
   "$PWD\CosmFoundry.uproject" -game -windowed -ResX=1600 -ResY=900 `
-  -nosplash -NoSound -CosmInfiniteFuel
+  -nosplash -NoSound -CosmInfiniteFuel -CosmDemoBase
 ```
+
+---
+
+## 按键速查
+
+| 按键 | 功能 |
+|---|---|
+| `F10` | 运行时架构调试器 |
+| `M` | 3D 系统地图 |
+| `B` | 打开/关闭 VAB 机库（需在飞船内） |
+| `V` | 登上最近飞船 / 切换地表载具 |
+| `L` / `E` | 着陆 / 进入地表 EVA |
+| `Y` | Demo：把视角切回赤道基地 |
+| `Z` | rails / manual |
+| `T` | SAS 开关 / 循环 |
+| `Space` | 分级 |
+| `X` | 切断油门 |
+| `K` | 创建机动节点 |
+| `U/I`、`O/P` | 节点顺行/法向 ± |
+| `[` / `]` | 选择节点阶段 |
+| `PgUp/PgDn` | 节点时间前后 |
+| `\` | 执行节点有限点火 |
+| `.` / `,` | 时间加速 / 减速 |
+
+完整按键与开发命令见 [Docs/Archive/README-2026-11-26-legacy.md](Docs/Archive/README-2026-11-26-legacy.md)。
+
+---
+
+## 常用启动参数
+
+| 参数 | 作用 |
+|---|---|
+| `-CosmDemoBase` | 启动初始 Demo（日面赤道基地） |
+| `-CosmInfiniteFuel` | 调试：燃料每 tick 补满 |
+| `-CosmStartBody=Vesper -CosmStartAlt=80` | 单天体快速 QA 探针 |
+| `-CosmPlanetTour` | 多星球视觉 QA 巡测 |
+| `-CosmFixedLOD=5` | 关闭动态 LOD，强制固定细分等级 |
+| `-CosmPqsOnly` | 纯 PQS 近地路径（当前默认行为） |
+| `-CosmNoShell` | 隐藏远景球壳，只保留 PQS |
+| `-CosmWireframe` | WireframeMaterial 检查几何 |
+| `-CosmLandingLog` | 记录触地前后 body-relative/相机/origin 状态 |
+| `-CosmOriginLog` | 每秒记录 world/universe origin 与 frame drag |
+| `-CosmLoadSlot=<name>` | 启动后读取存档槽 |
+| `-CosmSaveAfter=<sec>` | 运行 N 秒后保存 `quick` 槽 |
+| `-CosmVesselLog` | 逐帧记录船只宇宙/世界/相对状态、rails 和油门 |
+
+存档控制台命令：
+
+```text
+CosmQuickSave
+CosmQuickLoad
+CosmSaveSlot <name>
+CosmLoadSlot <name>
+CosmSaveList
+CosmNextVessel
+CosmWarpInfo
+CosmDemoOverview
+```
+
+---
+
+## VAB 操作
+
+- `B` 进入机库；目录选部件后点击船体节点/`TOP` `BOTTOM` `RADIAL` 吸附放置。
+- 选中部件后显示 3D gizmo：
+  - 拖动红/绿/蓝轴：沿 X/Y/Z 平移选中部件及其子树；
+  - 拖动青色偏航环：绕箭体 Z 轴旋转；
+  - `SNAP`：节点吸附 + 中心线/10 cm 网格吸附开关。
+- `LAUNCH`：在当前发射场生成 **新的** `AVessel`（满燃料、stage 0），原飞船保留原轨道/位置。
+
+---
 
 ## 目录结构
 
@@ -105,7 +309,7 @@ CosmFoundry/
   Plugins/
     CosmCore/             # 单位、时间、浮动原点、事件总线、架构追踪
     CosmPlanetary/        # 行星数据、地理/气候、地形、全球图、球壳
-    CosmOrbital/          # SOI、patched conics、Kepler
+    CosmOrbital/          # SOI、patched conics、Kepler、Lambert
     CosmVessel/           # 飞船、部件、分级、气动、碎片
     CosmColony/           # 建筑、放置、施工、资源流
   Scripts/
@@ -122,55 +326,13 @@ CosmFoundry/
 
 详细规范见 [Docs/CONVENTIONS.md](Docs/CONVENTIONS.md)。
 
-## 架构速览
-
-- **双坐标系**：宇宙空间用双精度米；UE 世界用厘米。`UCosmOriginSubsystem` 负责 frame drag 与 origin rebasing。
-- **双时间/双运动**：`UCosmTimeSubsystem` 是唯一时间源；天体和 rails 飞船是宇宙时间的解析函数；近地/大气内使用体相对手动积分。
-- **行星两层（当前）**：`UPlanetDefinition` → `UCosmPlanetGeography` / `SurfaceProfile` → 全球图/球壳（远景）+ PQS（近景直到地面）。近地 local tile 暂时退出飞行主路径，`-CosmTileSurface` 仅作回滚；EVA 仍使用 local tile 作为临时桥。
-- **PQS 视觉/物理分离**：视觉块 `NoCollision`，碰撞块独立隐藏；默认 `CollisionGridRes=0`，两者使用同一高度、同一 LOD 邻居 fanning，保证形状统一。
-- **飞船**：`AVessel` 双模式（rails / manual），数据驱动部件、分级、燃料、气动、SAS、再入、碎片。
-- **自动转移**：节点链 + 有限点火；出发/中段/Lambert 扫描/捕获椭圆/圆轨；自动路径不使用时间跳转或直接状态写入。
-- **调试**：`F10` 运行时架构窗口，显示操作调用树、调用图、反射结构；`CosmArchDump` 输出到 `Saved/CosmArchitecture.txt`。
-
-更完整的模块与数据流说明见 [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md)，一级模块状态见 [Docs/Modules/README.md](Docs/Modules/README.md)。
-
-## 输入速查
-
-| 按键 | 功能 |
-|---|---|
-| `F10` | 运行时架构调试器 |
-| `M` | 3D 系统地图 |
-| `B` | 打开/关闭 VAB 机库（需在飞船内） |
-| `V` | 登上最近飞船 / 切换地表载具 |
-| `L` / `E` | 着陆 / 进入地表 EVA |
-| `1` / `2` / `3` | 月球转移 / 捕获 / 返回（固定任务） |
-| `6` / `7` | 规划转移 / 自动转移到导航目标 |
-| `K` | 创建机动节点 |
-| `U/I`、`O/P` | 节点顺行/法向 ± |
-| `[` / `]` | 选择节点阶段 |
-| `PgUp/PgDn` | 节点时间前后 |
-| `\` | 执行节点有限点火 |
-| `Z` | rails / manual |
-| `T` | SAS 开关 / 循环 |
-| `Space` | 分级 |
-| `X` | 切断油门 |
-
-完整按键与开发命令见 [Docs/Archive/README-2026-11-26-legacy.md](Docs/Archive/README-2026-11-26-legacy.md)。
-
-## VAB 操作
-
-- `B` 进入机库；目录选部件后点击船体节点/`TOP` `BOTTOM` `RADIAL` 吸附放置。
-- 选中部件后显示 3D gizmo：
-  - 拖动红/绿/蓝轴：沿 X/Y/Z 平移选中部件及其子树；
-  - 拖动青色偏航环：绕箭体 Z 轴旋转；
-  - `SNAP`：节点吸附 + 中心线/10 cm 网格吸附开关。
-- `LAUNCH`：在当前发射场生成**新的** `AVessel`（满燃料、stage 0），原飞船保留原轨道/位置。
+---
 
 ## 文档
 
 - [文档索引](Docs/README.md)
+- [架构总览](Docs/ARCHITECTURE.md)
 - [项目模块树](Docs/Modules/README.md)
-- [项目规范](Docs/CONVENTIONS.md)
 - [构建与测试](Docs/BUILD_AND_TEST.md)
 - [版本管理](Docs/VERSIONING.md)
 - [存档与飞船配方格式](Docs/SAVE_AND_CRAFT_FORMATS.md)
@@ -178,74 +340,30 @@ CosmFoundry/
 - [自动转移与地图修复](Docs/AutoTransferAndMapFixes.md)
 - [节点式月球任务](Docs/NodeOnlyLunarMission.md)
 - [VAB 设计](Docs/VAB_Design.md)
+- [初始 Demo 设计](Docs/INITIAL_DEMO.md)
+
+---
+
+## 已知限制
+
+1. `ACosmPlayerController` 仍偏大，后续按 Input/Camera、Map、Transfer、NodeBurn、Surface、VAB 拆分。
+2. EVA 仍使用 local tile 临时桥，尚未完全迁移到 PQS。
+3. 殖民地、任务和完整资源网络仍是骨架；EC/资源流未入档。
+4. 自动转移的完整端到端有限点火回归仍在补。
+5. 低空 horizon culling 仍受 focus→universe 坐标一致性限制。
+6. 完整 4K 性能和全流程大气再入回归尚未系统验证。
+7. 物理仍是 patched conics 单 SOI 二体，没有 n-body/拉格朗日点。
 
 ## 版本与分支
 
 - `main`：可构建、可运行基线。
 - `feature/<topic>`：功能开发。
 - `fix/<topic>`：缺陷修复。
-- 每个可运行里程碑打 tag：`v0.1.0-c481` 形式。
 - 提交信息遵循 Conventional Commits，见 [Docs/VERSIONING.md](Docs/VERSIONING.md)。
-
-## 启动参数（近期）
-
-| 参数 | 作用 |
-|---|---|
-| `-CosmPqsOnly` | 纯 PQS 近地路径；当前已是默认行为，保留兼容 |
-| `-CosmTileSurface` | 恢复旧 local tile 接管，仅用于对比/回滚 |
-| `-CosmNoSeamless` | 恢复旧的 100 km 关卡加载路径 |
-| `-CosmInfiniteFuel` | 调试：燃料每 tick 补满 |
-| `-CosmAutoTransferSmoke` | 无渲染自动转移启动 smoke |
-| `-CosmPlanetTour` | 多星球视觉 QA：依次在 Foundry-1/Dustmoon/Ceria/Vesper/Ember 入轨并低空投放 |
-| `-CosmStartBody=Vesper -CosmStartAlt=80` | 单天体快速 QA 探针 |
-| `-CosmFixedLOD=5` | 关闭动态 LOD，六个面强制同一细分等级（QA） |
-| `CosmFixedLOD <Level>` | 运行时切换固定 LOD；`-1` 恢复动态 |
-| `-CosmFlatTerrain` | 隔离实验 A：高度=0 的纯球面 |
-| `-CosmUnlitTerrain` | 隔离实验 D：无光照顶点色 |
-| `-CosmFlatColor` | 顶点色全白，排除颜色/水面干扰 |
-| `-CosmNoOcean` | 隐藏海洋球，区分蓝色水面与网格空洞 |
-| `-CosmNoShell` | 隐藏远景球壳，只保留 PQS |
-| `-CosmWireframe` | 使用引擎 WireframeMaterial 检查几何 |
-| `-CosmLandingLog` | 记录触地前后 8 s 的 body-relative/相机/origin 状态 |
-| `-CosmOriginLog` | 每秒记录 world/universe origin 与 frame drag |
-| `-CosmHoldAlt=<km>` | 悬停在离地指定高度，适合检查接缝/接触 |
-| `-CosmLookDown` | 初始相机俯视 |
-| `-CosmNoSkirts` | 关闭未知边的水平 crack flange，用于对照 |
-| `-CosmLoadSlot=<name>` | 启动 5 s 后读取存档槽 |
-| `-CosmSaveAfter=<sec>` | QA：运行 N 秒后保存 `quick` 槽 |
-| `-CosmCatalogCraft` | QA：8 s 后把当前飞船替换成目录火箭（含 decoupler） |
-| `-CosmStageAfter=<sec>` | QA：运行 N 秒后自动按 Space 分级，用于演示分离 |
-| `-CosmVesselLog` | QA：逐帧记录船只 universe/world/rel 状态、rails 标志和油门 |
-| `-CosmVesselLogEvery` | QA：不做 30 Hz 节流，每帧记录（用于同一帧对比多艘船） |
-
-存档控制台命令（游戏内 `~`）：
-
-```text
-CosmQuickSave
-CosmQuickLoad
-CosmSaveSlot <name>
-CosmLoadSlot <name>
-CosmSaveList
-CosmNextVessel
-```
-
-多船 QA：`CosmNextVessel` 按名称顺序切换受控 `AVessel`；系统地图 `M` 会绘制所有船的轨道、标记和名称，面板显示 `VESSELS n`。**LMB 点击飞行器标记** 弹出菜单：`SWITCH CONTROL` / `SET AS TARGET` / `CANCEL`；设为目标后显示红色目标框和 `[TARGET]`，并作为 SAS Target 使用；切换控制才退出地图。菜单结构可直接扩展自动对接等操作。
 
 ## 注意
 
-- 行星近地默认使用 PQS；EVA 仍会临时 spawn local tile，迁移计划见 [02 · Planet & Terrain](Docs/Modules/02_PlanetTerrain/STATUS.md)。
+- 行星近地默认使用 PQS；EVA 仍会临时 spawn local tile。
 - `Content/CosmPlanetAssets/*.cosmplanet` 和 `*.cosmhydro` 是可再生成的烘焙缓存，默认不提交；需要时用 `-CosmRebakePlanets` 重新生成。
 - 大型二进制资产（uasset/umap/图片/音频/模型）使用 Git LFS，首次克隆后执行 `git lfs install`。
 - 自动转移主路径已去除 `SetUniverseTime` / 直接状态写入；旧调试命令仍保留，使用前请确认目的。
-
-### Warp safety bands (2026-12-02)
-
-- Per-planet `MaxSettledGroundWarpRate` / `MaxAtmosphereWarpRate` / `MaxSpaceWarpRate` / `SafeWarpAltitudeM` (`UPlanetDefinition` and `CosmSystem.json`; Foundry-1 110 km, Ceria 70 km, airless bodies 15-30 km).
-- A craft settled on the ground (contact within 5 m, speed <2 m/s, zero throttle) can warp to the body's ground cap (default 1000x); the planet advances while the craft rests in the body frame.
-- Above the atmosphere and safe altitude, a controlled manual craft is handed to analytic rails for high warp and returns to manual when warp drops to <=4x. Impact orbits stay at 4x (periapsis guard), and other bodies' safe zones cap warp to prevent tunneling.
-- Initial demo: `-CosmDemoBase`; `Y` returns the view to Equator Base while the launched craft keeps flying; `CosmDemoOverview` shows the lit hangar at night; `CosmWarpInfo` logs the current band.
-
-### Sunlit equator base and map occlusion (2026-12-02)
-
-- The initial demo base is no longer fixed at 0,0. `PlaceSunlitEquatorBase()` projects the star direction into the planet's local equatorial plane, then scans the nearest equatorial longitude with land (height above sea), no high peak, and a gentle 500 m footprint. The chosen custom site is reused by the VAB and after launch.
-- Map orbit curves are now clipped against solid body spheres in both the 3D debug pass and the 2D HUD fallback; lines behind a planet are hidden, lines in front remain visible. Added 4 occlusion tests (total 28).

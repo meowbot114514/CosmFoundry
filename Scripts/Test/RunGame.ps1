@@ -2,6 +2,7 @@
 param(
     [ValidateSet(
         "menu",
+        "demo",
         "normal",
         "pqs",
         "fixed",
@@ -105,6 +106,7 @@ function Resolve-TestProject {
 function Get-ScenarioArgs {
     param([string]$Name)
     switch ($Name) {
+        "demo"     { return @("-CosmDemoBase", "-CosmStartBody=Foundry-1", "-CosmStartAlt=120") }
         "normal"   { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=120") }
         "pqs"      { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=80") }
         "fixed"    { return @("-CosmFixedLOD=$FixedLevel", "-CosmStartBody=Foundry-1", "-CosmStartAlt=80") }
@@ -257,6 +259,7 @@ while ($true) {
     Write-Host " 20) Landing drop + origin/jitter probe - Foundry-1"
     Write-Host " 21) Hold 8 km AGL, no shell - Foundry-1"
     Write-Host " 22) Hold 22 km AGL, no shell - Foundry-1"
+    Write-Host " 23) Initial demo - Equator Base -> VAB -> launch"
     Write-Host "  0) Exit"
     $choice = Read-Host "Select"
     switch ($choice) {
@@ -282,6 +285,7 @@ while ($true) {
         "20" { Start-Game "drop"; exit 0 }
         "21" { Start-Game "hold8"; exit 0 }
         "22" { Start-Game "hold22"; exit 0 }
+        "23" { Start-Game "demo"; exit 0 }
         "0" { exit 0 }
         default { Write-Host "Unknown choice: $choice" -ForegroundColor Yellow }
     }
