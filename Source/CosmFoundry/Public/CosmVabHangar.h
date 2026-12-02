@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "CosmOrbitalTypes.h"
 #include "CosmVabHangar.generated.h"
 
 class UStaticMesh;
@@ -26,6 +27,19 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	void BuildHangar();
+
+	/** Number of base/hangar light components (QA/diagnostics). */
+	int32 GetLightCount() const { return Lights.Num(); }
+
+	/**
+	 * Pin the shed to a body frame. Used by the persistent Equator Base and
+	 * by a hangar kept after launch: the planet keeps coasting on rails, so a
+	 * static world-space shed would otherwise be left behind within seconds.
+	 */
+	void SetBodyAnchor(
+		const FCosmBodyHandle& Body,
+		const FVector& InBodyRelPosM,
+		const FQuat& InBodyRelRot);
 
 	/** 0 = closed, 1 = open. */
 	void SetDoorOpen(float Alpha);
@@ -80,6 +94,11 @@ private:
 
 	bool bBuilt = false;
 	float CraneTime = 0.0f;
+
+	FCosmBodyHandle AnchorBody;
+	FVector AnchorBodyRelPosM = FVector::ZeroVector;
+	FQuat AnchorBodyRelRot = FQuat::Identity;
+	bool bHasBodyAnchor = false;
 
 	UStaticMeshComponent* AddMesh(
 		FName Name, UStaticMesh* Mesh, const FVector& LocM,

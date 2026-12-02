@@ -1,6 +1,6 @@
 # 02 · Planet & Terrain — 当前进度
 
-> 更新：2026-12-01  
+> 更新：2026-12-03  
 > 成熟度：Beta  
 > 完成度：86%
 
@@ -17,6 +17,7 @@
 - **8 项本模块自动化测试**：同 LOD 接缝、2×2 网格、粗/细接缝、跨面同 LOD/粗/细接缝、立方体面高度连续、滞回、碰撞一致。
 - 测试总数从 5 增至 **13**，全部通过。
 - **固定 LOD QA**：`-CosmFixedLOD=5` / `CosmFixedLOD <Level>`；Foundry-1 六个面 6144 个同级 chunk 达到稳定，无 split/merge 抖动。
+- **按星球 warp 安全区**：`UPlanetDefinition` 新增 `MaxSettledGroundWarpRate` / `MaxAtmosphereWarpRate` / `MaxSpaceWarpRate` / `SafeWarpAltitudeM`；`CosmSystem.json` 每颗星球可配不同区间（Foundry-1 110 km、Ceria 70 km、无大气天体 15–30 km），并透传到 `FCosmBodyInfo` 供飞行/物理层使用。
 
 ## 2. 当前架构
 

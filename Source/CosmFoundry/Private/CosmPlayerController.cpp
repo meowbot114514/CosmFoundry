@@ -1,5 +1,6 @@
 #include "CosmPlayerController.h"
 
+#include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "DrawDebugHelpers.h"
@@ -72,6 +73,7 @@
 #include "CosmSystemMapHUD.h"
 #include "CosmTerrainQuad.h"
 #include "CosmTimeSubsystem.h"
+#include "CosmWarpPolicy.h"
 #include "CosmVesselActor.h"
 #include "CosmDebris.h"
 #include "CosmVabSubsystem.h"
@@ -499,6 +501,21 @@ void ACosmPlayerController::BeginPlay()
 			SaveAfterSec, false);
 	}
 
+	// Initial demo: Equator Base -> hangar/VAB -> new vessel -> return.
+	bDemoBaseMode = !bSurfaceWorld && FParse::Param(
+		FCommandLine::Get(), TEXT("CosmDemoBase"));
+	if (World && bDemoBaseMode)
+	{
+		FTimerHandle DemoHandle;
+		World->GetTimerManager().SetTimer(
+			DemoHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				SetupDemoBase();
+			}),
+			8.0f, false);
+	}
+
 	if (World && !bSurfaceWorld
 		&& FParse::Param(FCommandLine::Get(), TEXT("CosmDropLanding")))
 	{
@@ -629,6 +646,7 @@ void ACosmPlayerController::BeginPlay()
 		InputComponent->BindAction(TEXT("FlySpeedUp"), IE_Pressed, this, &ACosmPlayerController::OnFlySpeedUp);
 		InputComponent->BindAction(TEXT("FlySpeedDown"), IE_Pressed, this, &ACosmPlayerController::OnFlySpeedDown);
 		InputComponent->BindAction(TEXT("ToggleBuildMode"), IE_Pressed, this, &ACosmPlayerController::OnToggleBuildMode);
+		InputComponent->BindAction(TEXT("DemoReturnToBase"), IE_Pressed, this, &ACosmPlayerController::OnDemoReturnToBase);
 		InputComponent->BindAction(TEXT("ConfirmPlacement"), IE_Pressed, this, &ACosmPlayerController::OnConfirmPlacement);
 		InputComponent->BindAction(TEXT("CancelPlacement"), IE_Pressed, this, &ACosmPlayerController::OnCancelPlacement);
 		InputComponent->BindAction(TEXT("PossessNearestVessel"), IE_Pressed, this, &ACosmPlayerController::OnPossessNearestVessel);
@@ -735,6 +753,7 @@ void ACosmPlayerController::RegisterDefaultMappings()
 	AddAction("FlySpeedUp", EKeys::Equals);
 	AddAction("FlySpeedDown", EKeys::Hyphen);
 	AddAction("ToggleBuildMode", EKeys::B);
+	AddAction("DemoReturnToBase", EKeys::Y);
 	AddAction("ConfirmPlacement", EKeys::LeftMouseButton);
 	AddAction("CancelPlacement", EKeys::RightMouseButton);
 	AddAction("SurfaceLook", EKeys::LeftMouseButton);
@@ -841,6 +860,7 @@ void ACosmPlayerController::Tick(float DeltaTime)
 
 	// The VAB owns its own camera, cursor and Slate screen. Do not run the
 	// flight look / input / HUD state machine underneath it.
+	UpdateDemoFlow();
 	if (bVabMode)
 	{
 		return;
@@ -2352,6 +2372,70 @@ void ACosmPlayerController::CycleCameraViewMode()
 	}
 	bCameraAnchorValid = false;
 	ApplyCameraInputMode();
+}
+
+void ACosmPlayerController::AimAnchoredCameraAt(const FVector& TargetWorld)
+{
+	AVessel* Vessel = Cast<AVessel>(GetPawn());
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	if (!Vessel || !Orbit)
+	{
+		return;
+	}
+	FCosmBodyInfo Info;
+	const FCosmBodyHandle Soi =
+		Orbit->FindSOIBody(Vessel->GetUniversePosMeters());
+	if (!Orbit->GetBodyInfo(Soi, Info) || !Info.bHasSurface)
+	{
+		return;
+	}
+	const FVector Rel =
+		Vessel->GetUniversePosMeters() - Info.UniPosM;
+	const double Dist = Rel.Size();
+	if (Dist < 1.0)
+	{
+		return;
+	}
+	const FVector SurfaceUp = Rel / Dist;
+	FVector AnchorUp = SurfaceUp;
+	if (EffectiveCameraMode == ECosmCameraViewMode::Orbital)
+	{
+		AnchorUp = FVector::UpVector;
+		if (FMath::Abs(FVector::DotProduct(AnchorUp, SurfaceUp)) > 0.995)
+		{
+			AnchorUp = FVector::CrossProduct(
+				SurfaceUp, FVector::RightVector).GetSafeNormal();
+			if (AnchorUp.IsNearlyZero())
+			{
+				AnchorUp = FVector::ForwardVector;
+			}
+		}
+	}
+	const FVector Ref = FMath::Abs(AnchorUp.Z) > 0.9
+		? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
+	FVector East = FVector::CrossProduct(Ref, AnchorUp).GetSafeNormal();
+	if (East.IsNearlyZero())
+	{
+		East = FVector::CrossProduct(
+			FVector::ForwardVector, AnchorUp).GetSafeNormal();
+	}
+	const FVector North = FVector::CrossProduct(AnchorUp, East).GetSafeNormal();
+	const FVector ToTarget = (TargetWorld
+		- Vessel->GetActorLocation()).GetSafeNormal();
+	if (ToTarget.IsNearlyZero())
+	{
+		return;
+	}
+	CameraYawDeg = FMath::RadiansToDegrees(FMath::Atan2(
+		FVector::DotProduct(ToTarget, North),
+		FVector::DotProduct(ToTarget, East)));
+	CameraPitchDeg = FMath::Clamp(
+		FMath::RadiansToDegrees(FMath::Asin(
+			FVector::DotProduct(ToTarget, AnchorUp))),
+		-80.0, 70.0);
+	bCameraAnchorValid = true;
 }
 
 void ACosmPlayerController::UpdateAnchoredCamera(float DeltaSeconds)
@@ -8920,6 +9004,39 @@ void ACosmPlayerController::CosmWarp(int32 Index)
 		Index, Time->GetRequestedWarpRate());
 }
 
+void ACosmPlayerController::CosmWarpInfo()
+{
+	UWorld* World = GetWorld();
+	UCosmTimeSubsystem* Time = World
+		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	AVessel* Vessel = Cast<AVessel>(GetPawn());
+	if (!Time || !Orbit || !Vessel)
+	{
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmWarpInfo: no controllable vessel"));
+		return;
+	}
+	const FVector PosM = Vessel->GetUniversePosMeters();
+	const FCosmBodyHandle Soi = Orbit->FindSOIBody(PosM);
+	FCosmBodyInfo Info;
+	const bool bHasInfo = Orbit->GetBodyInfo(Soi, Info);
+	const double AltM = bHasInfo
+		? FVector::Dist(PosM, Info.UniPosM) - Info.SurfaceRadiusM : 0.0;
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmWarpInfo: body=%s alt=%.0f sleep=%d rest=%d rails=%d manual=%d cap=%.0f requested=%.0f effective=%.0f"),
+		bHasInfo ? *Info.Name.ToString() : TEXT("none"),
+		AltM,
+		Vessel->IsLandedSleeping() ? 1 : 0,
+		bHasInfo && Vessel->IsRestingOnGround(Info) ? 1 : 0,
+		Vessel->IsOnRails() ? 1 : 0,
+		Vessel->IsManualControlOverride() ? 1 : 0,
+		Time->GetWarpRateCap(),
+		Time->GetRequestedWarpRate(),
+		Time->GetEffectiveWarpRate());
+}
+
 void ACosmPlayerController::CosmParts()
 {
 	const TArray<FName>& Ids = CosmPartCatalog::GetPartIds();
@@ -9042,8 +9159,10 @@ void ACosmPlayerController::CosmWarpSafety(int32 bEnable)
 {
 	bWarpNearBodySafety = bEnable != 0;
 	CosmShowMessage(
-		FString::Printf(TEXT("Near-body warp altitude safety %s"),
-			bWarpNearBodySafety ? TEXT("ON (4x near bodies)") : TEXT("OFF (high warp allowed)")),
+		FString::Printf(TEXT("Per-body warp safety %s"),
+			bWarpNearBodySafety
+				? TEXT("ON (ground/space bands per planet)")
+				: TEXT("OFF (high warp allowed)")),
 		bWarpNearBodySafety ? FColor::Green : FColor::Orange);
 	UE_LOG(LogTemp, Display, TEXT("CosmWarpSafety: %s"),
 		bWarpNearBodySafety ? TEXT("ON") : TEXT("OFF"));
@@ -11346,108 +11465,138 @@ double ACosmPlayerController::ComputeSafetyWarpCap(const AVessel& Vessel) const
 	UWorld* World = GetWorld();
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	UCosmTimeSubsystem* Time = World
-		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	if (!Orbit || !Vessel.IsOnRails())
+	if (!Orbit)
 	{
 		return 1.0;
 	}
 	if (!bWarpNearBodySafety)
 	{
 		// Temporarily disabled: allow high warp near a body for testing.
-		// The manual/physics path still returns 1x above.
+		// The manual/physics path still returns 1x below.
 		return 100000.0;
 	}
 
-	// Proximity policy:
-	//  - inside a body's near zone: at most 4x, physics/collision stay live;
-	//  - leaving the near zone: warp may grow with the remaining deterministic
-	//    coast, but is capped so a frame cannot step across the boundary;
-	//  - deep space on rails: analytic point-mass propagation is safe.
 	const FVector PosM = Vessel.GetUniversePosMeters();
 	const FVector VelMps = Vessel.GetUniverseVelMps();
-	TArray<FCosmBodyInfo> Bodies;
-	Orbit->GetAllBodies(Bodies);
 
-	const FCosmBodyInfo* Nearest = nullptr;
-	double NearestDistM = TNumericLimits<double>::Max();
-	for (const FCosmBodyInfo& Body : Bodies)
-	{
-		if (!Body.bHasSurface && Body.GM <= 0.0)
-		{
-			continue;
-		}
-		if (Body.SurfaceRadiusM <= 0.0 && Body.SOIRadiusM <= 0.0)
-		{
-			continue;
-		}
-		const double Dist = FVector::Dist(PosM, Body.UniPosM);
-		if (Dist < NearestDistM)
-		{
-			NearestDistM = Dist;
-			Nearest = &Body;
-		}
-	}
-	if (!Nearest)
-	{
-		return 100000.0;
-	}
-
-	// The safe warp distance is atmosphere-dependent:
-	//   - atmospheric body: 200 km above the top of its atmosphere;
-	//   - airless body:     50 km above the surface.
-	// A fixed 500 km for every body was both too strict for moons and too
-	// forgiving for a 100 km atmosphere.
-	const double SafeAltitudeM = Nearest->AtmosphereTopM > 0.0
-		? FMath::Max(Nearest->AtmosphereTopM + 200000.0, 200000.0)
-		: 50000.0;
-	const double NearZoneM = Nearest->SurfaceRadiusM + SafeAltitudeM;
-	const double AltM = NearestDistM - Nearest->SurfaceRadiusM;
-	if (AltM <= 0.0)
+	// The SOI body owns this craft's warp policy. Ground rest is special:
+	// the manual integrator freezes a landed craft in the body frame, so
+	// universe time may advance without physics/collision work.
+	const FCosmBodyHandle Soi = Orbit->FindSOIBody(PosM);
+	FCosmBodyInfo SoiInfo;
+	if (!Orbit->GetBodyInfo(Soi, SoiInfo))
 	{
 		return 1.0;
 	}
-	if (NearestDistM <= NearZoneM)
+
+	const double DistM = FVector::Dist(PosM, SoiInfo.UniPosM);
+	const double AltM = DistM - SoiInfo.SurfaceRadiusM;
+	// Touchdown normally disables the landed-sleep pin so the contact spring
+	// owns the rest state. Treat a craft sitting on its contact plane with
+	// near-zero body-relative speed as settled too.
+	const double HeightAboveContactM = Vessel.HasGroundContact()
+		? DistM - Vessel.GetGroundContactRadiusM()
+			- Vessel.GetGroundContactClearanceM()
+		: 1.0e9;
+	const bool bSettled = SoiInfo.bHasSurface
+		&& VelMps.SizeSquared() < 4.0
+		&& Vessel.GetThrottle() <= 0.05
+		&& (Vessel.IsLandedSleeping()
+			|| (Vessel.HasGroundContact()
+				&& FMath::Abs(HeightAboveContactM) < 5.0));
+
+	FCosmVesselWarpState State;
+	State.bSettledOnGround = bSettled;
+	State.bOnRails = Vessel.IsOnRails();
+	State.bInAtmosphere = SoiInfo.AtmosphereTopM > 0.0
+		&& AltM < SoiInfo.AtmosphereTopM;
+	State.bUnderThrust = Vessel.GetThrottle() > 0.01;
+	State.AltitudeM = AltM;
+
+	FCosmVesselWarpLimits Limits;
+	Limits.MaxSettledGroundRate = SoiInfo.MaxSettledGroundWarpRate;
+	Limits.MaxAtmosphereRate = SoiInfo.MaxAtmosphereWarpRate;
+	Limits.MaxSpaceRate = SoiInfo.MaxSpaceWarpRate;
+	Limits.SafeAltitudeM = SoiInfo.SafeWarpAltitudeM;
+	Limits.AtmosphereTopM = SoiInfo.AtmosphereTopM;
+
+	// A conic that dips back into the atmosphere must not be stepped over.
+	// Bound orbits stay at live pace; an unbound inbound approach is allowed
+	// to warp far out and is throttled as it closes on the boundary.
+	bool bBoundOrbit = true;
+	bool bUnboundOutbound = false;
+	double RadialMps = 0.0;
+	if (!bSettled)
 	{
-		return 4.0;
+		FOrbitalElements Elements;
+		FCosmBodyHandle ElementsParent;
+		if (Vessel.GetOrbitElements(Elements, ElementsParent)
+			&& ElementsParent == Soi
+			&& Elements.SemiMajorAxisM != 0.0)
+		{
+			const double PeM = Elements.SemiMajorAxisM
+				* (1.0 - Elements.Eccentricity);
+			State.PeriapsisAltitudeM = PeM - SoiInfo.SurfaceRadiusM;
+			bBoundOrbit = Elements.Eccentricity < 1.0;
+
+			const FVector RelPosM = PosM - SoiInfo.UniPosM;
+			const FVector RelVelMps = VelMps; // already body-relative
+			RadialMps = FVector::DotProduct(
+				RelVelMps, RelPosM.GetSafeNormal());
+			bUnboundOutbound = !bBoundOrbit && RadialMps >= -1.0;
+		}
 	}
 
-	// Closing speed toward the near-zone boundary. Outbound or circular motion
-	// does not threaten to skip the boundary, so it keeps the full rate.
-	const FVector RelPos = PosM - Nearest->UniPosM;
-	// Vessel UniVelMps is relative to its current SOI body, while body
-	// UniVelMps values are absolute. Convert through absolute velocity before
-	// taking the radial closing speed; mixing the two frames made the cap
-	// random near a moon and could let a frame skip the near-zone boundary.
-	FVector VesselAbsVelMps = VelMps;
-	const FCosmBodyHandle VesselSoi =
-		Orbit->FindSOIBody(PosM);
-	FCosmBodyInfo VesselSoiInfo;
-	if (Orbit->GetBodyInfo(VesselSoi, VesselSoiInfo))
+	double Cap = CosmWarpPolicy::ComputeCap(State, Limits);
+
+	// Unbound approach with a low periapsis: far out, allow the space cap;
+	// close in, bound each frame to ~20x the time remaining to the safety
+	// boundary. Bound low-periapsis orbits stay at atmosphere pace until a
+	// burn raises them.
+	if (!bSettled && State.bOnRails && !bBoundOrbit
+		&& State.PeriapsisAltitudeM < Limits.GetSafeAltitudeM()
+		&& State.AltitudeM >= Limits.GetSafeAltitudeM())
 	{
-		VesselAbsVelMps += VesselSoiInfo.UniVelMps;
-	}
-	const FVector RelVel = VesselAbsVelMps - Nearest->UniVelMps;
-	const double RadialMps = FVector::DotProduct(
-		RelVel, RelPos.GetSafeNormal());
-	if (RadialMps >= -1.0)
-	{
-		return 100000.0;
+		const double BoundaryM = SoiInfo.SurfaceRadiusM
+			+ Limits.GetSafeAltitudeM();
+		if (bUnboundOutbound)
+		{
+			Cap = FMath::Max(Cap, Limits.MaxSpaceRate);
+		}
+		else
+		{
+			const double ToBoundarySec = FMath::Max(
+				(DistM - BoundaryM) / FMath::Max(-RadialMps, 1.0), 0.0);
+			const double ApproachCap = FMath::Max(
+				ToBoundarySec * 20.0, Limits.MaxAtmosphereRate);
+			Cap = FMath::Clamp(
+				ApproachCap, 1.0, Limits.MaxSpaceRate);
+		}
 	}
 
-	const double TimeToBoundarySec = (NearestDistM - NearZoneM)
-		/ FMath::Max(-RadialMps, 1.0);
-	double Cap = TimeToBoundarySec * 20.0;
-	if (Cap < 4.0)
+	// Other bodies: a high-rate frame must not tunnel through a moon or a
+	// planet that happens to be close even when the craft's SOI is elsewhere.
+	TArray<FCosmBodyInfo> Bodies;
+	Orbit->GetAllBodies(Bodies);
+	for (const FCosmBodyInfo& Body : Bodies)
 	{
-		Cap = 4.0;
+		if (Body.Handle == Soi || !Body.bHasSurface)
+		{
+			continue;
+		}
+		const double BodyDistM = FVector::Dist(PosM, Body.UniPosM);
+		const double BodyAltM = BodyDistM - Body.SurfaceRadiusM;
+		const double SafeAltM = Body.SafeWarpAltitudeM > 0.0
+			? Body.SafeWarpAltitudeM
+			: (Body.AtmosphereTopM > 0.0
+				? Body.AtmosphereTopM + 10000.0 : 50000.0);
+		if (BodyAltM < SafeAltM)
+		{
+			Cap = FMath::Min(Cap, Body.MaxAtmosphereWarpRate);
+		}
 	}
-	// Never grant more than requested; this is a cap, not a boost.
-	if (Time && Time->GetRequestedWarpRate() < Cap)
-	{
-		Cap = Time->GetRequestedWarpRate();
-	}
-	return FMath::Clamp(Cap, 4.0, 100000.0);
+
+	return FMath::Clamp(Cap, 1.0, 100000.0);
 }
 
 void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
@@ -11485,6 +11634,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 	// body's near zone, the vessel is a point mass. All mesh/collision/physics
 	// work is removed; the analytic Kepler propagation is the simulation.
 	const bool bPointMass = Vessel->IsOnRails()
+		&& !Vessel->IsLandedSleeping()
 		&& Cap > 4.5
 		&& Time->GetEffectiveWarpRate() > 4.01;
 	if (bPointMass != bWarpPointMass)
@@ -12120,7 +12270,11 @@ void ACosmPlayerController::EnterVab()
 	if (UCosmVabSubsystem* Vab = GetWorld()
 		? GetWorld()->GetSubsystem<UCosmVabSubsystem>() : nullptr)
 	{
-		Vab->EnterVab(this);
+		if (Vab->EnterVab(this) && bDemoBaseMode)
+		{
+			DemoStage = 1;
+			CosmShowMessage(GetDemoObjective(), FColor(120, 220, 255));
+		}
 	}
 }
 
@@ -12152,6 +12306,329 @@ void ACosmPlayerController::CosmVabEditor()
 	{
 		EnterVab();
 	}
+}
+
+void ACosmPlayerController::SetupDemoBase()
+{
+	if (!bDemoBaseMode || !GetWorld())
+	{
+		return;
+	}
+	AVessel* Vessel = Cast<AVessel>(GetPawn());
+	UCosmVabSubsystem* Vab = GetWorld()->GetSubsystem<UCosmVabSubsystem>();
+	UCosmOriginSubsystem* Origin = GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
+	UCosmOrbitSubsystem* Orbit = GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+	if (!Vessel || !Vab || !Origin || !Orbit)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("CosmDemo: base setup skipped (vessel=%d vab=%d origin=%d orbit=%d)"),
+			Vessel ? 1 : 0, Vab ? 1 : 0, Origin ? 1 : 0, Orbit ? 1 : 0);
+		return;
+	}
+
+	if (!Vab->PlaceBaseHangar(TEXT("EQUATOR")))
+	{
+		CosmShowMessage(TEXT("DEMO: could not place Equator Base"), FColor::Red);
+		return;
+	}
+
+	FVector PadLoc;
+	FVector PadUp;
+	FVector PadForward;
+	if (!Vab->GetBasePadWorld(PadLoc, PadUp, PadForward))
+	{
+		return;
+	}
+	const FVector PadUniM = Origin->ToUniverseM(PadLoc);
+	const FCosmBodyHandle Body = Orbit->FindSOIBody(PadUniM);
+	FCosmBodyInfo Info;
+	if (!Orbit->GetBodyInfo(Body, Info))
+	{
+		return;
+	}
+	// Park the starting craft beside the main pad so the LAUNCH-created ship
+	// does not spawn inside it.
+	const FVector PadRight = FVector::CrossProduct(
+		PadUp, PadForward).GetSafeNormal();
+	const FVector SourceLoc = PadLoc + PadRight * 300.0;
+	const FVector SourceUniM = Origin->ToUniverseM(SourceLoc);
+	const FVector RelPosM = SourceUniM - Info.UniPosM;
+	// Face the hangar centre instead of looking straight past its side wall,
+	// so the base is in frame on the first spawn and after Y returns the view.
+	const FVector HangarCentreLoc = PadLoc + PadForward * 280.0;
+	FVector LookDir = HangarCentreLoc - SourceLoc;
+	LookDir -= PadUp * FVector::DotProduct(LookDir, PadUp);
+	LookDir = LookDir.GetSafeNormal();
+	if (LookDir.IsNearlyZero())
+	{
+		LookDir = PadForward;
+	}
+	Vessel->SetBodyRelativeState(Body, RelPosM, FVector::ZeroVector);
+	Vessel->AlignToLaunchPad(PadUp, LookDir);
+	Vessel->SetActorLocation(SourceLoc);
+	Vessel->SetActorRotation(
+		FRotationMatrix::MakeFromXZ(LookDir, PadUp).Rotator());
+	Vessel->SetGroundContact(RelPosM.Size(), 0.0);
+	Vessel->SetLandedSleep(true);
+	Vessel->SetCameraWorldClamp(
+		Origin->ToWorldCm(Info.UniPosM),
+		(Info.SurfaceRadiusM + 5.0) * 100.0);
+	Vessel->SetActorHiddenInGame(false);
+	Vessel->SetActorTickEnabled(true);
+	Vessel->SetActorEnableCollision(true);
+
+	Origin->SetFocusActor(Vessel);
+	const FRotator BaseLookRot = (HangarCentreLoc - SourceLoc).Rotation();
+	SetControlRotation(FRotator(
+		FMath::Clamp(static_cast<double>(BaseLookRot.Pitch), -12.0, 0.0),
+		BaseLookRot.Yaw, 0.0));
+	AimAnchoredCameraAt(HangarCentreLoc);
+	DemoBaseUniM = PadUniM;
+	DemoBaseRelPosM = PadUniM - Info.UniPosM;
+	DemoBaseUp = PadUp;
+	DemoBaseVessel = Vessel;
+	bDemoBaseValid = true;
+	DemoStage = 0;
+	ShowDemoObjective(true);
+	CosmShowMessage(
+		TEXT("DEMO 1/4 — Equator Base. Press B to enter the hangar."),
+		FColor(120, 220, 255));
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmDemo: Equator Base ready pad=%s source=%s vessel=%s"),
+		*PadLoc.ToCompactString(), *SourceLoc.ToCompactString(),
+		*Vessel->GetName());
+}
+
+FString ACosmPlayerController::GetDemoObjective() const
+{
+	switch (DemoStage)
+	{
+	case 0:
+		return TEXT("DEMO 1/4  Equator Base: press B to enter the hangar");
+	case 1:
+		return TEXT("DEMO 2/4  VAB: demo rocket loaded - press LAUNCH");
+	case 2:
+		return TEXT("DEMO 3/4  Flight: fly the craft; press Y to return the VIEW to base");
+	case 3:
+		return TEXT("DEMO 4/4  View: Equator Base - launched craft continues");
+	case 4:
+		return TEXT("DEMO COMPLETE: view at Equator Base; launched craft continues");
+	default:
+		return FString();
+	}
+}
+
+void ACosmPlayerController::ShowDemoObjective(bool bForce)
+{
+	if (!bDemoBaseMode || !GEngine || bMapMode)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	if (!bForce && Now - DemoLastObjectiveTime < 0.9)
+	{
+		return;
+	}
+	DemoLastObjectiveTime = Now;
+	const FColor Color = DemoStage >= 4
+		? FColor(120, 255, 150)
+		: (DemoStage == 3 ? FColor(255, 190, 110) : FColor(120, 220, 255));
+	GEngine->AddOnScreenDebugMessage(
+		31, 1.2f, Color, GetDemoObjective());
+}
+
+void ACosmPlayerController::OnDemoVabLaunched(AVessel* NewVessel)
+{
+	if (!bDemoBaseMode)
+	{
+		return;
+	}
+	DemoStage = 2;
+	if (!bDemoBaseValid && NewVessel)
+	{
+		DemoBaseUniM = NewVessel->GetUniversePosMeters();
+		DemoBaseUp = NewVessel->GetActorUpVector();
+		bDemoBaseValid = true;
+	}
+	ShowDemoObjective(true);
+	CosmShowMessage(
+		TEXT("DEMO 3/4 — Flight. Press Y to return the VIEW to Equator Base."),
+		FColor(120, 220, 255));
+}
+
+void ACosmPlayerController::OnDemoReturnToBase()
+{
+	CosmReturnToBase();
+}
+
+void ACosmPlayerController::CosmReturnToBase()
+{
+	if (!bDemoBaseMode)
+	{
+		CosmShowMessage(TEXT("Equator demo is not active"), FColor::Orange);
+		return;
+	}
+	if (bVabMode || bMapMode)
+	{
+		return;
+	}
+	AVessel* FlyingVessel = Cast<AVessel>(GetPawn());
+	AVessel* BaseVessel = DemoBaseVessel.Get();
+	UWorld* World = GetWorld();
+	UCosmOriginSubsystem* Origin = World
+		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	if (!FlyingVessel || !BaseVessel)
+	{
+		CosmShowMessage(
+			TEXT("No base vessel for the return view"), FColor::Orange);
+		return;
+	}
+	if (FlyingVessel == BaseVessel)
+	{
+		CosmShowMessage(
+			TEXT("Already viewing Equator Base"), FColor::Cyan);
+		return;
+	}
+
+	// Y returns the VIEW, not the craft. A craft that is actually flying gets
+	// handed to analytic rails so it coasts without a pilot; one still sitting
+	// on the pad is left in its landed rest state.
+	if (!FlyingVessel->IsOnRails()
+		&& FlyingVessel->GetUniverseVelMps().SizeSquared() > 25.0)
+	{
+		FlyingVessel->ForceRailsState(
+			FlyingVessel->GetUniversePosMeters(),
+			FlyingVessel->GetUniverseVelMps());
+	}
+
+	// Hand the camera and control back to the craft parked at the base. The
+	// launched vessel keeps its universe state and keeps ticking in the
+	// background.
+	if (Origin)
+	{
+		Origin->SetFocusActor(BaseVessel);
+	}
+	Possess(BaseVessel);
+	// Aim the chase camera at the shed rather than trusting the parked
+	// craft's yaw, which can be changed by the landing/contact path.
+	FVector LookTarget = BaseVessel->GetActorLocation()
+		+ BaseVessel->GetActorForwardVector() * 58000.0;
+	if (UCosmVabSubsystem* Vab = World
+		? World->GetSubsystem<UCosmVabSubsystem>() : nullptr)
+	{
+		if (const ACosmVabHangar* Hangar = Vab->GetHangar())
+		{
+			LookTarget = Hangar->GetActorLocation()
+				+ Hangar->GetActorUpVector() * 2000.0;
+		}
+	}
+	const FRotator LookRot = (LookTarget
+		- BaseVessel->GetActorLocation()).Rotation();
+	SetControlRotation(FRotator(
+		FMath::Clamp(static_cast<double>(LookRot.Pitch), -12.0, 0.0),
+		LookRot.Yaw, 0.0));
+	AimAnchoredCameraAt(LookTarget);
+	DemoStage = 4;
+	ShowDemoObjective(true);
+	CosmShowMessage(
+		TEXT("DEMO COMPLETE — view at Equator Base; launched craft continues."),
+		FColor(120, 255, 150));
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmDemo: view returned to base '%s'; launched craft '%s' continues at %s"),
+		*BaseVessel->GetName(), *FlyingVessel->GetName(),
+		*FlyingVessel->GetUniversePosMeters().ToCompactString());
+}
+
+void ACosmPlayerController::CosmDemoOverview()
+{
+	AVessel* BaseVessel = DemoBaseVessel.Get();
+	UWorld* World = GetWorld();
+	if (!BaseVessel || !World)
+	{
+		CosmShowMessage(TEXT("Equator Base is not ready"), FColor::Orange);
+		return;
+	}
+	if (DemoOverviewCamera.IsValid())
+	{
+		DemoOverviewCamera->Destroy();
+		DemoOverviewCamera = nullptr;
+		SetViewTarget(BaseVessel);
+		return;
+	}
+
+	UCosmVabSubsystem* Vab = World
+		? World->GetSubsystem<UCosmVabSubsystem>() : nullptr;
+	ACosmVabHangar* Hangar = Vab ? Vab->GetHangar() : nullptr;
+	if (!Hangar)
+	{
+		CosmShowMessage(TEXT("Equator Base hangar is missing"), FColor::Orange);
+		return;
+	}
+	// Use the hangar frame: +X is the open front. This wide QA shot sits on
+	// the apron and looks back into the lit bay.
+	const FTransform HangarT = Hangar->GetActorTransform();
+	const FVector CamWorldCm = HangarT.TransformPosition(
+		FVector(62000.0, 0.0, 7000.0));
+	const FVector TargetWorldCm = HangarT.TransformPosition(
+		FVector(14000.0, 0.0, 1800.0));
+	const FVector CamDir = (TargetWorldCm - CamWorldCm).GetSafeNormal();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride =
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ACameraActor* Cam = World->SpawnActor<ACameraActor>(
+		ACameraActor::StaticClass(), CamWorldCm, CamDir.Rotation(), Params);
+	if (!Cam)
+	{
+		return;
+	}
+	Cam->GetCameraComponent()->SetFieldOfView(70.0f);
+	Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
+	// The anchored shed moves with the planet each tick; ride with it so the
+	// QA shot stays inside the bay instead of being left in space.
+	Cam->AttachToActor(Hangar, FAttachmentTransformRules::KeepWorldTransform);
+	DemoOverviewCamera = Cam;
+	SetViewTargetWithBlend(Cam, 0.0f);
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmDemo: overview hangar=%s scale=%s cam=%s target=%s lights=%d"),
+		*HangarT.GetLocation().ToCompactString(),
+		*HangarT.GetScale3D().ToCompactString(),
+		*CamWorldCm.ToCompactString(),
+		*TargetWorldCm.ToCompactString(),
+		Vab ? Vab->GetHangarLightCount() : -1);
+}
+
+void ACosmPlayerController::UpdateDemoFlow()
+{
+	if (!bDemoBaseMode)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	// If the player leaves the VAB without launching, put the base shed back.
+	if (bDemoBaseValid && !bVabMode && !bMapMode && DemoStage <= 1)
+	{
+		if (UCosmVabSubsystem* Vab =
+			World->GetSubsystem<UCosmVabSubsystem>())
+		{
+			if (!Vab->HasHangar())
+			{
+				Vab->PlaceBaseHangar(TEXT("EQUATOR"));
+			}
+		}
+	}
+
+	ShowDemoObjective(false);
 }
 
 void ACosmPlayerController::CosmVabFreeCam()

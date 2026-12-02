@@ -7,6 +7,8 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "CosmOrbitSubsystem.h"
+#include "CosmOriginSubsystem.h"
 
 namespace
 {
@@ -52,6 +54,38 @@ void ACosmVabHangar::Tick(float DeltaSeconds)
 		CraneHook->SetRelativeLocation(
 			Base + FVector(0.0, 0.0, FMath::Sin(CraneTime * 0.6f) * 35.0f));
 	}
+
+	if (bHasBodyAnchor)
+	{
+		UWorld* World = GetWorld();
+		UCosmOrbitSubsystem* Orbit = World
+			? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+		UCosmOriginSubsystem* Origin = World
+			? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+		FCosmBodyInfo Info;
+		if (Orbit && Origin && Orbit->GetBodyInfo(AnchorBody, Info))
+		{
+			const FVector UniPosM = Info.UniPosM + AnchorBodyRelPosM;
+			const AActor* BodyActor = Orbit->GetBodyActor(AnchorBody);
+			const FQuat BodyQuat = BodyActor
+				? BodyActor->GetActorQuat() : FQuat::Identity;
+			SetActorLocationAndRotation(
+				Origin->ToWorldCm(UniPosM),
+				(BodyQuat * AnchorBodyRelRot).Rotator(),
+				false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+}
+
+void ACosmVabHangar::SetBodyAnchor(
+	const FCosmBodyHandle& Body,
+	const FVector& InBodyRelPosM,
+	const FQuat& InBodyRelRot)
+{
+	AnchorBody = Body;
+	AnchorBodyRelPosM = InBodyRelPosM;
+	AnchorBodyRelRot = InBodyRelRot.GetNormalized();
+	bHasBodyAnchor = Body.IsValid();
 }
 
 UStaticMeshComponent* ACosmVabHangar::AddMesh(
@@ -125,9 +159,14 @@ void ACosmVabHangar::BuildHangar()
 
 	UStaticMesh* Cube = LoadBasicShape(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UStaticMesh* Cylinder = LoadBasicShape(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Sphere = LoadBasicShape(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	if (!Cube)
 	{
 		return;
+	}
+	if (!Sphere)
+	{
+		Sphere = Cube;
 	}
 
 	const FLinearColor FloorColor(0.045f, 0.055f, 0.065f, 1.0f);
@@ -286,6 +325,49 @@ void ACosmVabHangar::BuildHangar()
 		FLinearColor(1.0f, 0.94f, 0.82f, 1.0f));
 	AddLight(FVector(260, 60, 25), 200000.0f, 100.0f,
 		FLinearColor(1.0f, 0.94f, 0.82f, 1.0f));
+
+	// ---- base / launch-pad lighting -----------------------------------
+	// Four floodlight masts around the pad plus a high area light keep the
+	// base readable at night. The lights are intentionally always on; during
+	// the day they add only a small warm fill.
+	const FLinearColor FloodColor(1.0f, 0.92f, 0.78f, 1.0f);
+	const FLinearColor MastColor(0.10f, 0.11f, 0.12f, 1.0f);
+	const FLinearColor LampColor(1.0f, 0.94f, 0.80f, 1.0f);
+	const FVector MastOffsets[4] = {
+		FVector(235.0, -45.0, 0.0),
+		FVector(235.0, 45.0, 0.0),
+		FVector(325.0, -45.0, 0.0),
+		FVector(325.0, 45.0, 0.0)
+	};
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		const FVector& Base = MastOffsets[Index];
+		AddMesh(*FString::Printf(TEXT("PadFloodMast_%d"), Index), Cylinder,
+			Base + FVector(0.0, 0.0, 13.0), FVector(0.35, 0.35, 26.0),
+			MastColor, false);
+		AddMesh(*FString::Printf(TEXT("PadFloodHead_%d"), Index), Cube,
+			Base + FVector(0.0, 0.0, 26.2), FVector(1.4, 0.8, 0.5),
+			LampColor, false);
+		AddLight(Base + FVector(0.0, 0.0, 27.0),
+			420000.0f, 180.0f, FloodColor);
+	}
+	// High, wide pad fill.
+	AddLight(FVector(280, 0, 42), 600000.0f, 280.0f, FloodColor);
+	// Low front apron wash so the hangar face and pad edge read from outside.
+	AddLight(FVector(205, -35, 10), 260000.0f, 110.0f,
+		FLinearColor(1.0f, 0.90f, 0.76f, 1.0f));
+	AddLight(FVector(205, 35, 10), 260000.0f, 110.0f,
+		FLinearColor(1.0f, 0.90f, 0.76f, 1.0f));
+	// Parking aprons beside the pad (the demo source craft starts here).
+	AddLight(FVector(280, 320, 12), 300000.0f, 150.0f, FloodColor);
+	AddLight(FVector(280, -320, 12), 300000.0f, 150.0f, FloodColor);
+
+	// Red obstruction beacon on the bay roof.
+	AddMesh(TEXT("BaseBeacon"), Sphere, FVector(0.0, 0.0, 52.0),
+		FVector(0.8, 0.8, 0.8), FLinearColor(0.8f, 0.06f, 0.04f, 1.0f),
+		false);
+	AddLight(FVector(0.0, 0.0, 53.0), 160000.0f, 90.0f,
+		FLinearColor(1.0f, 0.05f, 0.03f, 1.0f));
 
 	// Exposure is handled by the player controller's global Cosm post
 	// process while the VAB is active. A local manual-exposure volume made

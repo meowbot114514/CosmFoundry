@@ -140,6 +140,21 @@ struct FCosmBodyInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Body")
 	double AtmosphereScaleHeightM = 8500.0;
 
+	/** Per-body warp policy, copied from UPlanetDefinition. */
+	UPROPERTY(BlueprintReadOnly, Category = "Body")
+	double MaxSettledGroundWarpRate = 1000.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Body")
+	double MaxAtmosphereWarpRate = 4.0;
+
+	/** Star/airless bodies default to deep-space rates when no definition exists. */
+	UPROPERTY(BlueprintReadOnly, Category = "Body")
+	double MaxSpaceWarpRate = 100000.0;
+
+	/** Resolved safe altitude above the surface for high warp (m). */
+	UPROPERTY(BlueprintReadOnly, Category = "Body")
+	double SafeWarpAltitudeM = 0.0;
+
 	/** Visual radius (m) for star billboards/spheres; 0 = not rendered as a disk. */
 	UPROPERTY(BlueprintReadOnly, Category = "Body")
 	double VisualRadiusM = 0.0;

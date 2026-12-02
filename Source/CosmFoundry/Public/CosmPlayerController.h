@@ -124,9 +124,29 @@ public:
 	UFUNCTION(Exec)
 	void CosmVabInfo();
 
+	/** Demo flow: return the view to the parked base craft (craft keeps flying). */
+	UFUNCTION(Exec)
+	void CosmReturnToBase();
+
+	/** Dev/QA: toggle a fixed wide shot of Equator Base and the hangar. */
+	UFUNCTION(Exec)
+	void CosmDemoOverview();
+
+	/** Aim the anchored surface/orbital camera at a world-space point. */
+	void AimAnchoredCameraAt(const FVector& TargetWorld);
+	FString GetDemoObjective() const;
+	int32 GetDemoStage() const { return DemoStage; }
+	bool IsDemoBaseMode() const { return bDemoBaseMode; }
+	/** Called by the VAB subsystem after LAUNCH spawns the new vessel. */
+	void OnDemoVabLaunched(AVessel* NewVessel);
+
 	/** Developer aid: select a time-warp preset (0 = 1x ... 8 = 100000x). */
 	UFUNCTION(Exec)
 	void CosmWarp(int32 Index);
+
+	/** Developer aid: log the current vessel's warp band and cap. */
+	UFUNCTION(Exec)
+	void CosmWarpInfo();
 
 	/** Dev console helpers (also used by the headless transition smoke test). */
 	UFUNCTION(Exec)
@@ -915,6 +935,24 @@ protected:
 	bool bVabMode = false;
 	bool bVabSavedExposure = false;
 	float VabSavedExposureBias = 0.0f;
+
+	// ---- initial demo flow (Equator Base -> VAB -> launch -> return) ----
+	bool bDemoBaseMode = false;
+	int32 DemoStage = 0;
+	bool bDemoBaseValid = false;
+	FVector DemoBaseUniM = FVector::ZeroVector;
+	/** Base anchor in the SOI body frame; the body keeps moving on rails. */
+	FVector DemoBaseRelPosM = FVector::ZeroVector;
+	FVector DemoBaseUp = FVector::UpVector;
+	/** Parked craft at Equator Base used for the return-to-base view. */
+	TWeakObjectPtr<AVessel> DemoBaseVessel;
+	/** QA wide shot spawned by CosmDemoOverview. */
+	TWeakObjectPtr<AActor> DemoOverviewCamera;
+	double DemoLastObjectiveTime = -100.0;
+	void SetupDemoBase();
+	void UpdateDemoFlow();
+	void OnDemoReturnToBase();
+	void ShowDemoObjective(bool bForce);
 
 	/** Near-ground surface uses the high-detail local tile by default;
 	 *  -CosmPqsOnly forces the pure PQS path. */

@@ -5,6 +5,11 @@
 ## [Unreleased]
 
 ### Added
+- Per-planet warp bands: ground/atmosphere/space caps + safe altitude in UPlanetDefinition/FCosmBodyInfo; settled ground or above the safe altitude can reach 1000x, star-SOI deep space keeps 100000x.
+- High warp auto-rails above the safe altitude and returns to manual at <=4x; conic-periapsis reentry guard and cross-body safe-zone caps prevent one-frame atmosphere/SOI skips.
+- 4 warp policy automation tests: GroundSettled / AtmosphereBand / SpaceBandPerBody / ReentryGuard; test total 24.
+- Equator Base hangar is body-relative anchored; persistent base lights and star/exposure updates stay active within 20 km of the base after launch.
+- Initial demo Y now returns the view only; the launched craft keeps flying. Added CosmDemoOverview and CosmWarpInfo QA hooks.
 
 - 运行时架构调试器：`F10` / `CosmArch*`，操作调用树、调用图、反射结构页。
 - `CosmArchTrace` 轻量 span 追踪与 `CosmArchDump` 输出。

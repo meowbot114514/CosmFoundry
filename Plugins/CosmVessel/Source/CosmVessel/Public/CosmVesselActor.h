@@ -191,6 +191,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vessel")
 	bool GetOrbitElements(FOrbitalElements& OutElements, FCosmBodyHandle& OutParent) const;
 
+	/** True when the craft is sitting on its ground contact plane with
+	 *  near-zero body-relative speed and no thrust. */
+	bool IsRestingOnGround(const FCosmBodyInfo& Info) const;
+	bool IsManualControlOverride() const { return bManualControlOverride; }
+
 	/** KSP-style SAS: hold attitude or track prograde/radial/normal/node. */
 	void ToggleSas();
 	void CycleSasMode();
@@ -282,6 +287,8 @@ public:
 	 *  stack. The controller uses this as the terrain contact offset so the
 	 *  model stands on the surface instead of floating 40 m above it. */
 	double GetGroundContactClearanceM() const { return GroundContactClearanceM; }
+	bool HasGroundContact() const { return bGroundContactValid; }
+	double GetGroundContactRadiusM() const { return GroundContactRadiusM; }
 
 	/** Terrain contact spring for the manual double-precision flight. */
 	void SetGroundContact(double GroundRadiusM, double ContactOffsetM)
@@ -343,6 +350,8 @@ protected:
 	/** True while the deep-space point-mass LOD is active (no mesh/collision). */
 	bool bDeepSpacePointMass = false;
 	bool bManualControlOverride = false;
+	/** True when high warp hands this manual craft to analytic rails. */
+	bool bAutoWarpRails = false;
 	bool bRemoteControlActive = false;
 	ECosmVesselSasMode SasMode = ECosmVesselSasMode::Off;
 	FRotator SasHoldRotation = FRotator::ZeroRotator;
