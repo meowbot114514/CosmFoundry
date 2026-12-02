@@ -258,6 +258,26 @@ bool UCosmOrbitSubsystem::GetBodyInfo(const FCosmBodyHandle& Handle, FCosmBodyIn
 		? R->PlanetDef->Atmosphere.SeaLevelDensity : 0.0;
 	OutInfo.AtmosphereScaleHeightM = R->PlanetDef
 		? FMath::Max(R->PlanetDef->Atmosphere.ScaleHeightMeters, 1.0) : 8500.0;
+	if (R->PlanetDef)
+	{
+		OutInfo.MaxSettledGroundWarpRate =
+			R->PlanetDef->MaxSettledGroundWarpRate;
+		OutInfo.MaxAtmosphereWarpRate =
+			R->PlanetDef->MaxAtmosphereWarpRate;
+		OutInfo.MaxSpaceWarpRate = R->PlanetDef->MaxSpaceWarpRate;
+		OutInfo.SafeWarpAltitudeM = R->PlanetDef->SafeWarpAltitudeM > 0.0
+			? R->PlanetDef->SafeWarpAltitudeM
+			: (OutInfo.AtmosphereTopM > 0.0
+				? OutInfo.AtmosphereTopM + 10000.0 : 50000.0);
+	}
+	else
+	{
+		// The star/root body behaves as deep space for warp purposes.
+		OutInfo.MaxSettledGroundWarpRate = 1000.0;
+		OutInfo.MaxAtmosphereWarpRate = 4.0;
+		OutInfo.MaxSpaceWarpRate = 100000.0;
+		OutInfo.SafeWarpAltitudeM = 0.0;
+	}
 	OutInfo.VisualRadiusM = R->VisualRadiusM;
 	return true;
 }

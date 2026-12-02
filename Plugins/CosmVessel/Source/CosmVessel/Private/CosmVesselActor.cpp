@@ -665,17 +665,33 @@ void AVessel::Tick(float DeltaTime)
 	const double SurfaceR = bHasBody ? Info.SurfaceRadiusM : 0.0;
 	const double AtmTop = bHasBody ? Info.AtmosphereTopM : 0.0;
 	const double AltM = bHasBody ? FVector::Dist(UniPosM, Info.UniPosM) - SurfaceR : 0.0;
+	const bool bPlayerControlled = IsPlayerControlled();
 
 	UpdateModes(AltM, AtmTop);
-	UpdateCameraForAltitude(AltM);
+	if (bPlayerControlled)
+	{
+		UpdateCameraForAltitude(AltM);
+	}
 
 	// Manual physics may run at a fine 1x..4x, never at a rail-only warp.
 	// If the SOI/atmosphere transition dropped us out of rails during a high
 	// warp, clamp immediately; otherwise the universe time races ahead of the
 	// manual integrator and the orbit appears to decay into the planet.
-	if (!bOnRails && Time->GetEffectiveWarpRate() > 4.01)
+	// Ground rest is the exception: the body-relative rest state is safe and
+	// the per-planet policy allows up to the ground cap.
+	if (!bOnRails && (bPlayerControlled || bRemoteControlActive)
+		&& Time->GetEffectiveWarpRate() > 4.01)
 	{
-		Time->SetWarpIndex(3);
+		if (IsRestingOnGround(Info))
+		{
+			// Freeze the manual integrator while the planet is advanced under
+			// the craft; throttle in IntegrateManualFlight wakes it.
+			bLandedSleep = true;
+		}
+		else
+		{
+			Time->SetWarpIndex(3);
+		}
 	}
 
 	if (bOnRails)
@@ -696,13 +712,15 @@ void AVessel::Tick(float DeltaTime)
 				Time->GetUniverseTime() - LastStateUniverseTimeSec, 0.0, 1.0);
 		}
 		IntegrateManualFlight(PhysicsDelta);
-		ApplySas(PhysicsDelta);
+		if (bPlayerControlled)
+		{
+			ApplySas(PhysicsDelta);
+		}
 	}
 
-	// Weld-spring visual flex: each part is a damped spring around its
-	// authored position, driven by the lateral aerodynamic acceleration. This
-	// is cosmetic today; the same offsets are the future hook for per-part
-	// rigid bodies and joint strain.
+	// Weld-spring visual flex is only visible on the controlled ship; skip it
+	// for background vessels to keep multi-vessel saves cheap.
+	if (bPlayerControlled)
 	{
 		const FVector ForceLocal =
 			LastAero.DragForceLocalN + LastAero.LiftForceLocalN;
@@ -735,21 +753,24 @@ void AVessel::Tick(float DeltaTime)
 	CosmRocketFx::UpdatePlume(
 		EnginePlume, bOnRails ? 0.0 : Throttle, NowSec, 1.0);
 
-	CameraShakePhase += static_cast<double>(DeltaTime);
-	if (Camera && !bOnRails && Throttle > 0.01)
+	if (bPlayerControlled)
 	{
-		const double Amp = 1.8 + 2.2 * Throttle;
-		Camera->SetRelativeLocation(FVector(
-			FMath::Sin(CameraShakePhase * 47.0) * Amp,
-			FMath::Cos(CameraShakePhase * 39.0) * Amp,
-			FMath::Sin(CameraShakePhase * 61.0) * Amp * 0.7));
-	}
-	else if (Camera)
-	{
-		Camera->SetRelativeLocation(FVector::ZeroVector);
+		CameraShakePhase += static_cast<double>(DeltaTime);
+		if (Camera && !bOnRails && Throttle > 0.01)
+		{
+			const double Amp = 1.8 + 2.2 * Throttle;
+			Camera->SetRelativeLocation(FVector(
+				FMath::Sin(CameraShakePhase * 47.0) * Amp,
+				FMath::Cos(CameraShakePhase * 39.0) * Amp,
+				FMath::Sin(CameraShakePhase * 61.0) * Amp * 0.7));
+		}
+		else if (Camera)
+		{
+			Camera->SetRelativeLocation(FVector::ZeroVector);
+		}
 	}
 
-	if (NowSec < StageFlashUntil)
+	if (bPlayerControlled && NowSec < StageFlashUntil)
 	{
 		const FVector FlashPos = GetActorLocation()
 			- GetActorUpVector() * 1300.0;
@@ -795,6 +816,27 @@ void AVessel::Tick(float DeltaTime)
 	UpdateDebugHud(HudAltM, Info);
 }
 
+bool AVessel::IsRestingOnGround(const FCosmBodyInfo& Info) const
+{
+	if (!Info.bHasSurface || Throttle > 0.05
+		|| UniVelMps.SizeSquared() >= 4.0)
+	{
+		return false;
+	}
+	if (bLandedSleep)
+	{
+		return true;
+	}
+	if (!bGroundContactValid)
+	{
+		return false;
+	}
+	const double HeightAboveContactM =
+		FVector::Dist(UniPosM, Info.UniPosM)
+		- GroundContactRadiusM - GroundContactClearanceM;
+	return FMath::Abs(HeightAboveContactM) < 5.0;
+}
+
 void AVessel::UpdateModes(double AltM, double AtmTopM)
 {
 	UWorld* World = GetWorld();
@@ -812,51 +854,97 @@ void AVessel::UpdateModes(double AltM, double AtmTopM)
 
 	if (!bOnRails)
 	{
-		if (!bManualControlOverride && AltM >= AtmTopM + EnterRailsMarginM)
+		FCosmBodyInfo Info;
+		const bool bHasBody = Orbit->GetBodyInfo(SoiBody, Info)
+			&& Info.GM > 0.0;
+		const double SafeWarpAltM = bHasBody
+			? (Info.SafeWarpAltitudeM > 0.0
+				? Info.SafeWarpAltitudeM
+				: (Info.AtmosphereTopM > 0.0
+					? Info.AtmosphereTopM + 10000.0 : 50000.0))
+			: 0.0;
+		// A piloted craft above the safe altitude is handed to rails while
+		// the requested warp is high, so the manual integrator never sees a
+		// warp-sized delta. Warping back down restores manual flight.
+		const bool bWarpRailRequested = bManualControlOverride
+			&& Time->GetEffectiveWarpRate() > 4.01
+			&& Throttle <= 0.01
+			&& bHasBody
+			&& AltM >= SafeWarpAltM;
+
+		if (bHasBody
+			&& (!bManualControlOverride || bWarpRailRequested)
+			&& AltM >= AtmTopM + EnterRailsMarginM)
 		{
 			// Above the atmosphere: determine the analytic orbit around the SOI body.
-			FCosmBodyInfo Info;
-			if (Orbit->GetBodyInfo(SoiBody, Info) && Info.GM > 0.0)
+			FOrbitalElements Elements;
+			const FVector RelPosM = UniPosM - Info.UniPosM;
+			const double StateTimeSec = LastStateUniverseTimeSec >= 0.0
+				? LastStateUniverseTimeSec : Time->GetUniverseTime();
+			if (CosmKepler::StateToElements(
+				RelPosM, UniVelMps, Info.GM, StateTimeSec, Elements))
 			{
-				FOrbitalElements Elements;
-				const FVector RelPosM = UniPosM - Info.UniPosM;
-				const double StateTimeSec = LastStateUniverseTimeSec >= 0.0
-					? LastStateUniverseTimeSec : Time->GetUniverseTime();
-				if (CosmKepler::StateToElements(
-					RelPosM, UniVelMps, Info.GM, StateTimeSec, Elements))
+				RailsElements = Elements;
+				RailsParent = SoiBody;
+				bOnRails = true;
+				bAutoWarpRails = bWarpRailRequested;
+				bLandedSleep = false;
+				bGroundContactValid = false;
+				// Coasting on rails: cut the engine so returning to manual
+				// never resumes a stored high throttle unexpectedly.
+				Throttle = 0.0;
+				ThrottleRate = 0.0;
+				VirtualThrottleAxis = 0.0f;
+
+				BodyMesh->SetSimulatePhysics(false);
+				SetActorEnableCollision(false);
+
+				if (Bus)
 				{
-					RailsElements = Elements;
-					RailsParent = SoiBody;
-					bOnRails = true;
-					// Coasting on rails: cut the engine so returning to manual
-					// never resumes a stored high throttle unexpectedly.
-					Throttle = 0.0;
-					ThrottleRate = 0.0;
-					VirtualThrottleAxis = 0.0f;
-
-					BodyMesh->SetSimulatePhysics(false);
-					SetActorEnableCollision(false);
-
-					if (Bus)
-					{
-						FCosmosEvent Event;
-						Event.EventName = ECosmEventChannels::VesselModeChanged;
-						Event.LocationUniM = UniPosM;
-						Event.IntValue = 1;
-						Bus->Publish(ECosmEventChannels::VesselModeChanged, Event);
-					}
+					FCosmosEvent Event;
+					Event.EventName = ECosmEventChannels::VesselModeChanged;
+					Event.LocationUniM = UniPosM;
+					Event.IntValue = 1;
+					Bus->Publish(ECosmEventChannels::VesselModeChanged, Event);
 				}
 			}
 		}
 	}
 	else
 	{
+		// Drop the temporary warp rails once the player returns to normal
+		// time; subsequent input belongs to the double-precision integrator.
+		if (bAutoWarpRails && bManualControlOverride
+			&& Time->GetEffectiveWarpRate() <= 4.01)
+		{
+			bAutoWarpRails = false;
+			LeaveRailsNow();
+			return;
+		}
+
 		// Re-entering the atmosphere (or parent lost): back to manual flight.
-		if (AltM < AtmTopM + LeaveRailsMarginM || !RailsParent.IsValid())
+		// At high warp the SOI body and the rail state can be resolved a frame
+		// apart, which shifts the instantaneous altitude by hundreds of km.
+		// Trust the conic periapsis: an orbit whose periapsis stays above the
+		// atmosphere cannot re-enter, regardless of that one-frame artifact.
+		FCosmBodyInfo RailInfo;
+		bool bPeriapsisSafe = false;
+		if (RailsParent.IsValid()
+			&& Orbit->GetBodyInfo(RailsParent, RailInfo)
+			&& RailsElements.SemiMajorAxisM != 0.0)
+		{
+			const double PeRadiusM = RailsElements.SemiMajorAxisM
+				* (1.0 - RailsElements.Eccentricity);
+			bPeriapsisSafe = PeRadiusM - RailInfo.SurfaceRadiusM
+				> RailInfo.AtmosphereTopM + LeaveRailsMarginM;
+		}
+		if ((AltM < AtmTopM + LeaveRailsMarginM && !bPeriapsisSafe)
+			|| !RailsParent.IsValid())
 		{
 			// A reentry is a real-time manual event. Letting a 1000x warp
 			// continue into the atmosphere is the source of the "warp makes
 			// the orbit negative" failure.
+			bAutoWarpRails = false;
 			Time->SetWarpIndex(0);
 			LeaveRailsNow();
 		}
@@ -2300,6 +2388,7 @@ void AVessel::UnPossessed()
 
 void AVessel::LeaveRailsNow()
 {
+	bAutoWarpRails = false;
 	if (!bOnRails)
 	{
 		return;
@@ -2471,6 +2560,9 @@ bool AVessel::SetCircularOrbit(double AltitudeM, FString& OutMessage)
 
 	UniPosM = Info.UniPosM + NewRelPosM;
 	UniVelMps = NewVelMps;
+	bLandedSleep = false;
+	bGroundContactValid = false;
+	bAutoWarpRails = false;
 
 	if (Origin)
 	{
@@ -2533,6 +2625,7 @@ bool AVessel::ForceRailsState(const FVector& InUniPosM, const FVector& InUniVelM
 	RailsParent = Body;
 	RailsElements = Elements;
 	bOnRails = true;
+	bAutoWarpRails = false;
 	// A transfer/orbit change must not leave a stale landing spring behind.
 	// Otherwise UpdateModes can pop back to manual and the model dives to the
 	// old pad while the analytic orbit is already valid.
@@ -2699,6 +2792,7 @@ void AVessel::SetBodyRelativeState(
 	// showed up as the model sliding/dropping while the analytic orbit stayed
 	// valid.
 	bOnRails = false;
+	bAutoWarpRails = false;
 	bLandedSleep = false;
 	bGroundContactValid = false;
 	SetActorLocation(Origin->ToWorldCm(UniPosM));
@@ -2710,6 +2804,7 @@ void AVessel::SetUniverseState(const FVector& NewUniPosM, const FVector& NewVelM
 	// Teleports, launches and debug drops must wake the integrator; the
 	// controller re-enables sleep only after a real touchdown.
 	bLandedSleep = false;
+	bAutoWarpRails = false;
 	bGroundContactValid = false;
 	if (bOnRails)
 	{

@@ -1,8 +1,8 @@
 # 05 · Physics & Simulation — 当前进度
 
-> 更新：2026-12-01  
+> 更新：2026-12-02  
 > 成熟度：Beta  
-> 完成度：68%
+> 完成度：70%
 
 ## 1. 已完成
 
@@ -18,6 +18,10 @@
 - 浮动原点顺序修正：Orbit 在 `PushToActors`/`FeedFrameAnchor` 后驱动 Origin frame drag；近地 10 km 内禁止 rebase，阈值 50 km，避免触地时整世界平移。
 - 状态时间戳：`UniPosM`/`UniVelMps` 记录所属 universe time，rails 根数用该时间戳打 epoch；离开 rails 前先 `AdvanceRails` 到当前时刻，manual 积分用 universe time delta。分离子船继承母船状态时间，避免切模式/生成子级时相对位置跳一帧。
 - 接地高度改为由模型最低点计算（`GroundContactClearanceM`），不再固定 40 m；离地 500 m 内用 PQS 碰撞块 line trace 作为接触面，Foundry-1 root agl 39.8 m → 13.6 m。
+- **高 warp 物理策略**：地面接触面 ±5 m、速度 <2 m/s、油门 0 时视为 settled，允许按星球 ground cap（默认 1000x）推进；行星推进期间 manual 积分冻结在 body frame。
+- **自动 rails**：安全高度以上请求 >4x 时，受控 manual 船转 analytical rails；warp 回 ≤4x 自动恢复 manual。近地点低于安全高度时保持 4x，防止一帧跳过再入。
+- **再入判定用 conic 近地点**：高 warp 时天体缓存与 rail 状态可能差一帧，`UpdateModes` 不再只按瞬时高度判定 reentry；periapsis 高于大气顶的轨道保持 rails。
+- 其他天体安全区：即使当前 SOI 不是该天体，进入任一 surface body 的安全高度也会降 cap，避免穿过卫星/行星。
 
 ## 2. 进行中
 
@@ -30,6 +34,7 @@
 |---|---|
 | 构建 | 通过 |
 | 轨道自动化 | 4/4 PASS |
+| Warp policy 自动化 | 4/4 PASS（地面/大气/太空/再入保护） |
 | 自动转移 smoke | PASS（Dustmoon，phase 1） |
 | 手工再入/着陆 | 可用；未做完整回归 |
 

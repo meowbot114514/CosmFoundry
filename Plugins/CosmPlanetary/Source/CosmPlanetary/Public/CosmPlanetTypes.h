@@ -333,6 +333,35 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Atmosphere")
 	FCosmAtmosphereParams Atmosphere;
 
+	// ---- time-warp policy ------------------------------------------------
+	// Each body owns its safe warp band. Near the ground a craft may warp
+	// only while it is resting on the surface (the body-relative rest state
+	// keeps it pinned); above the safe altitude analytic rail propagation is
+	// used. The atmosphere band always stays at live-physics rates.
+
+	/** Maximum warp rate while the craft is settled on the ground. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Warp",
+		meta = (ClampMin = "1.0", ClampMax = "100000.0"))
+	double MaxSettledGroundWarpRate = 1000.0;
+
+	/** Maximum warp rate while flying inside the atmosphere/safety buffer. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Warp",
+		meta = (ClampMin = "1.0", ClampMax = "100000.0"))
+	double MaxAtmosphereWarpRate = 4.0;
+
+	/** Maximum warp rate above the safe altitude while inside this SOI. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Warp",
+		meta = (ClampMin = "1.0", ClampMax = "100000.0"))
+	double MaxSpaceWarpRate = 1000.0;
+
+	/**
+	 * Altitude above the surface where space warp becomes safe. 0 = auto:
+	 * atmosphere top + 10 km, or 50 km on airless bodies.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Warp",
+		meta = (ClampMin = "0.0"))
+	double SafeWarpAltitudeM = 0.0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shape")
 	TObjectPtr<UCosmNoiseStackDef> Shape = nullptr;
 

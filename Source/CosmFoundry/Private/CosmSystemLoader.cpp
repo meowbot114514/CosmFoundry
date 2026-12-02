@@ -129,6 +129,14 @@ namespace
 		Planet->Atmosphere.ScaleHeightMeters = FMath::Max(ReadNumber(Object, TEXT("atmosphereScaleHeight"), 8500.0), 1.0);
 		Planet->Atmosphere.TintColor = FLinearColor(ReadColor(
 			ReadArray(Object, TEXT("atmosphereTint")), FColor(77, 128, 230)));
+		Planet->MaxSettledGroundWarpRate = FMath::Clamp(
+			ReadNumber(Object, TEXT("warpGroundRate"), 1000.0), 1.0, 100000.0);
+		Planet->MaxAtmosphereWarpRate = FMath::Clamp(
+			ReadNumber(Object, TEXT("warpAtmosphereRate"), 4.0), 1.0, 100000.0);
+		Planet->MaxSpaceWarpRate = FMath::Clamp(
+			ReadNumber(Object, TEXT("warpSpaceRate"), 1000.0), 1.0, 100000.0);
+		Planet->SafeWarpAltitudeM = FMath::Max(
+			ReadNumber(Object, TEXT("warpSafeAltitude"), 0.0), 0.0);
 
 		// ---- shape: noise stack ----
 		UCosmNoiseStackDef* Shape = NewObject<UCosmNoiseStackDef>(Outer);
