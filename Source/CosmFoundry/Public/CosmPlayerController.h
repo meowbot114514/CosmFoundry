@@ -949,7 +949,9 @@ protected:
 	/** QA wide shot spawned by CosmDemoOverview. */
 	TWeakObjectPtr<AActor> DemoOverviewCamera;
 	double DemoLastObjectiveTime = -100.0;
-	void SetupDemoBase();
+	FTimerHandle DemoSetupTimer;
+	bool SetupDemoBase();
+	void TrySetupDemoBase();
 	void UpdateDemoFlow();
 	void OnDemoReturnToBase();
 	void ShowDemoObjective(bool bForce);

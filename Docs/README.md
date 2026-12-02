@@ -34,6 +34,8 @@
 ## 设计与内容
 
 - [VAB 设计](VAB_Design.md)
+- [初始 Demo 设计](INITIAL_DEMO.md)
+- [v0.2.0 Release Notes](RELEASE_NOTES_v0.2.0.md)
 
 ## 架构决策记录（ADR）
 

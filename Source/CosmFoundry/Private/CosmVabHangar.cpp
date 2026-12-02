@@ -361,6 +361,7 @@ void ACosmVabHangar::BuildHangar()
 	// Parking aprons beside the pad (the demo source craft starts here).
 	AddLight(FVector(280, 320, 12), 300000.0f, 150.0f, FloodColor);
 	AddLight(FVector(280, -320, 12), 300000.0f, 150.0f, FloodColor);
+	AddLight(FVector(500, 120, 14), 300000.0f, 160.0f, FloodColor);
 
 	// Red obstruction beacon on the bay roof.
 	AddMesh(TEXT("BaseBeacon"), Sphere, FVector(0.0, 0.0, 52.0),
