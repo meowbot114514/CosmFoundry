@@ -30,6 +30,7 @@
 - 存档 schema 2：保存/恢复所有独立 `AVessel`（含零件表、级数、燃料、rails/manual），重启读档后分离子船仍存在；读档删除存档外的多余船。
 - 系统地图绘制所有飞行器：不同颜色轨道/标记/名称，信息面板列出 `VESSELS n`；同一轨道上标签按序号错开。
 - 多船 QA：`CosmNextVessel` 按名称顺序切换受控船；地图 `*` 标记当前受控船。
+- 系统地图点击切船：LMB 命中任意飞行器标记即切换控制并退出地图；标记悬停放大/显示 `[CLICK]`；重合标记优先选择非当前船。
 - `CosmBuildChunkCollisionMesh`：与视觉同 `GridRes`、同邻居 fanning 的精确碰撞孪生。
 - 跨立方体面 coarse/fine fanning：构建查询允许跨面邻居层级；偶数 `GridRes` 下细块 even 顶点与粗块顶点对齐。
 - 多星球视觉 QA 入口：`-CosmPlanetTour`、`-CosmStartBody=<Name> -CosmStartAlt=<Km>`、`CosmOrbitBody <Name> <Km>`。

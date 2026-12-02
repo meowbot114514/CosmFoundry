@@ -15,6 +15,7 @@
 - **全局存档/读档**：`UCosmSaveGame` + `UCosmSaveSubsystem`，保存时间、全部天体根数、**全部独立飞行器**（位置/速度/级数/燃料/零件表/DecouplerLinks）、VAB、landing/handoff；临时 slot + replace；未知 format/schema 拒绝。
 - **存档入口**：`CosmQuickSave` / `CosmQuickLoad` / `CosmSaveSlot` / `CosmLoadSlot` / `CosmSaveList`，启动 `-CosmLoadSlot=`，QA `-CosmSaveAfter=`。
 - **SaveRoundTrip** 自动化测试：写盘、读回、关键字段、多船零件表与 schema 拒绝。
+- **多船地图/切换**：系统地图绘制所有 `AVessel`；LMB 点击标记切换控制并退出地图，重合标记优先切到非当前船；`CosmNextVessel` 供控制台 QA。
 
 ## 2. 进行中
 

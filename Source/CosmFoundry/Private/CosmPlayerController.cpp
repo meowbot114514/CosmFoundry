@@ -12248,6 +12248,29 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 		return;
 	}
 
+	// Vessel marker -> switch control and leave the map. This takes priority
+	// over body/orbit hits so a ship parked over a planet is still selectable.
+	if (AVessel* ClickedVessel = MapPawn->HitTestVesselMarkerAtScreen(this))
+	{
+		if (AVessel* OldVessel = Cast<AVessel>(PreMapPawn.Get()))
+		{
+			OldVessel->SetRemoteControlActive(false);
+		}
+		PreMapPawn = ClickedVessel;
+		// The pre-map rotation belonged to the old ship; use a normal trail
+		// pitch for the new one.
+		PreMapControlRotation = FRotator(
+			-15.0, PreMapControlRotation.Yaw, 0.0);
+		CloseMapMode();
+		CosmShowMessage(
+			FString::Printf(TEXT("Switched to %s"), *ClickedVessel->GetName()),
+			FColor::Cyan);
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmMap: switched to vessel '%s' via marker click"),
+			*ClickedVessel->GetName());
+		return;
+	}
+
 	// Body click -> second-click menu (focus / set target).
 	const FCosmBodyHandle Body = MapPawn->HitTestBodyAtScreen(this);
 	if (Body.IsValid())
