@@ -19,7 +19,7 @@ Windows\CosmFoundry.exe
 
 首次启动会加载程序化星球数据；`Content/CosmPlanetAssets` 已随包打入，不需要重新烘焙。
 
-> 包内 `CosmFoundry.exe` 未做代码签名，Windows SmartScreen 可能提示“未知发布者”；选择“更多信息 → 仍要运行”即可。
+> 包内 `CosmFoundry.exe` 未做代码签名，Windows SmartScreen 可能提示“未知发布者”；选择“更多信息 → 仍要运行”即可。首次运行还可能弹出 Windows 防火墙提示；单机模式选择“允许”或“取消”都可以。
 
 ## 2. 本次 Release 包含
 

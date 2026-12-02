@@ -63,6 +63,8 @@ CosmFoundry-v0.2.0-Win64.zip
 
 首发 Release 暂时使用 **Development 配置**打包，以保留开发期参数 HUD（`SKY` / `ORBIT` / `VESSEL` / `TERRAIN` / `FPS`）和与编辑器一致的材质/光照行为；后续参数 HUD 改为 Canvas/Slate 自绘后再切回 Shipping。
 
+> 首次运行可能弹出 Windows 防火墙提示；单机模式选择“允许”或“取消”都可以。未签名 exe 可能触发 SmartScreen，选择“更多信息 → 仍要运行”。
+
 发布说明：[Docs/RELEASE_NOTES_v0.2.0.md](Docs/RELEASE_NOTES_v0.2.0.md)
 
 ## 核心架构
