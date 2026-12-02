@@ -12326,7 +12326,7 @@ void ACosmPlayerController::SetupDemoBase()
 		return;
 	}
 
-	if (!Vab->PlaceBaseHangar(TEXT("EQUATOR")))
+	if (!Vab->PlaceSunlitEquatorBase())
 	{
 		CosmShowMessage(TEXT("DEMO: could not place Equator Base"), FColor::Red);
 		return;
@@ -12623,7 +12623,7 @@ void ACosmPlayerController::UpdateDemoFlow()
 		{
 			if (!Vab->HasHangar())
 			{
-				Vab->PlaceBaseHangar(TEXT("EQUATOR"));
+				Vab->PlaceSunlitEquatorBase();
 			}
 		}
 	}

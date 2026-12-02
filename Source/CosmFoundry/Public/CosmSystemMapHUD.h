@@ -56,6 +56,11 @@ protected:
 	void DrawBodyOrbits2D();
 	void DrawVesselOrbit2D();
 	void DrawVesselOrbit2DFor(AVessel& Vessel, const FLinearColor& Color);
+	/** 2D fallback line: true when a solid body sphere covers this 3D segment. */
+	bool IsUniverseSegmentHidden(
+		const class ACosm3DMapPawn* MapPawn,
+		const FVector& A,
+		const FVector& B) const;
 	void BuildNightStars();
 	void DrawTextShadowed(const FString& Text, float X, float Y, const FLinearColor& Color, float Scale, bool bLarge);
 

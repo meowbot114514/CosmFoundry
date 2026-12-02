@@ -20,6 +20,8 @@
 - **高 warp 自动 rails**：受控 manual 船在安全高度以上请求 >4x 时自动转 rails，warp 回 ≤4x 自动恢复 manual；轨道近地点低于安全高度时限制 4x，避免一帧跳过再入。
 - **4 项 warp 自动化测试**：`Warp.GroundSettled`、`Warp.AtmosphereBand`、`Warp.SpaceBandPerBody`、`Warp.ReentryGuard`。
 - `CosmWarpInfo` 控制台命令：打印 SOI、高度、sleep/rest、rails/manual、cap/requested/effective。
+- **系统地图深度遮挡**：3D 轨道线在 `DrawMapLine` 内先做 body-sphere 线段裁剪；2D HUD fallback 轨道线用同一个 `CosmMapOcclusion` 做端点/中点深度测试。行星背后的轨道段不再画到星球圆面上；穿行于行星前方的轨道仍可见。
+- **4 项地图遮挡自动化测试**：Behind / Front / Miss / SegmentMidpoint。
 
 ## 2. 进行中
 
@@ -32,7 +34,7 @@
 | 项 | 结果 |
 |---|---|
 | 构建 | `CosmFoundryEditor Win64 Development` 通过 |
-| 自动化测试 | 24/24 通过（本模块 2 项 + 4 项 warp policy） |
+| 自动化测试 | 28/28 通过（本模块 2 项 + 4 项 warp policy + 4 项地图遮挡） |
 | 手工 | 存档写入/启动读档已实测：120 km 飞船位置/速度/轨道恢复；多船分离后存档→重启读档恢复两艘船与地图标记 |
 
 ## 4. 已知风险

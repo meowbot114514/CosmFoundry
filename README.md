@@ -244,3 +244,8 @@ CosmNextVessel
 - A craft settled on the ground (contact within 5 m, speed <2 m/s, zero throttle) can warp to the body's ground cap (default 1000x); the planet advances while the craft rests in the body frame.
 - Above the atmosphere and safe altitude, a controlled manual craft is handed to analytic rails for high warp and returns to manual when warp drops to <=4x. Impact orbits stay at 4x (periapsis guard), and other bodies' safe zones cap warp to prevent tunneling.
 - Initial demo: `-CosmDemoBase`; `Y` returns the view to Equator Base while the launched craft keeps flying; `CosmDemoOverview` shows the lit hangar at night; `CosmWarpInfo` logs the current band.
+
+### Sunlit equator base and map occlusion (2026-12-02)
+
+- The initial demo base is no longer fixed at 0,0. `PlaceSunlitEquatorBase()` projects the star direction into the planet's local equatorial plane, then scans the nearest equatorial longitude with land (height above sea), no high peak, and a gentle 500 m footprint. The chosen custom site is reused by the VAB and after launch.
+- Map orbit curves are now clipped against solid body spheres in both the 3D debug pass and the 2D HUD fallback; lines behind a planet are hidden, lines in front remain visible. Added 4 occlusion tests (total 28).

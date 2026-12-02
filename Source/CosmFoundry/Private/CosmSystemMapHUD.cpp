@@ -280,6 +280,23 @@ void ACosmSystemMapHUD::DrawNightSky()
 	}
 }
 
+bool ACosmSystemMapHUD::IsUniverseSegmentHidden(
+	const ACosm3DMapPawn* MapPawn,
+	const FVector& A,
+	const FVector& B) const
+{
+	if (!MapPawn)
+	{
+		return false;
+	}
+	// The HUD is painted after the 3D pass, so it must reproduce the sphere
+	// depth test itself. Endpoints plus midpoint keep the common planet
+	// occultation case correct without drawing over the disc.
+	return MapPawn->IsUniversePointOccluded(A)
+		|| MapPawn->IsUniversePointOccluded((A + B) * 0.5)
+		|| MapPawn->IsUniversePointOccluded(B);
+}
+
 void ACosmSystemMapHUD::DrawBodyOrbits2D()
 {
 	UWorld* World = GetWorld();
@@ -330,6 +347,7 @@ void ACosmSystemMapHUD::DrawBodyOrbits2D()
 			96 + static_cast<int32>(Elements.Eccentricity * 256.0),
 			96, 384);
 		FVector2D Prev = FVector2D::ZeroVector;
+		FVector PrevUniM = FVector::ZeroVector;
 		bool bHavePrev = false;
 		for (int32 Index = 0; Index <= Segments; ++Index)
 		{
@@ -344,20 +362,22 @@ void ACosmSystemMapHUD::DrawBodyOrbits2D()
 				bHavePrev = false;
 				continue;
 			}
+			const FVector UniPosM = Parent->UniPosM + State.PosM;
 			FVector2D Screen;
-			if (!MapPawn->ProjectUniverseToScreen(
-				Parent->UniPosM + State.PosM, Screen))
+			if (!MapPawn->ProjectUniverseToScreen(UniPosM, Screen))
 			{
 				bHavePrev = false;
 				continue;
 			}
-			if (bHavePrev)
+			if (bHavePrev
+				&& !IsUniverseSegmentHidden(MapPawn, PrevUniM, UniPosM))
 			{
 				DrawLine(
 					Prev.X, Prev.Y, Screen.X, Screen.Y,
 					Color, bFocused ? 2.0f : 1.3f);
 			}
 			Prev = Screen;
+			PrevUniM = UniPosM;
 			bHavePrev = true;
 		}
 	}
@@ -475,27 +495,31 @@ void ACosmSystemMapHUD::DrawVesselOrbit2DFor(
 		return;
 	}
 
-	// Draw the live orbit as a screen-space polyline. This remains visible
-	// when the 3D debug line is edge-on or occluded by a body sphere.
+	// Screen-space fallback for the 3D curve. It is only painted where the
+	// 3D segment is not behind a solid body sphere, so planets keep their
+	// proper occlusion instead of having every orbit painted on top.
 	constexpr int32 Segments = 192;
 	FVector2D Prev = FVector2D::ZeroVector;
+	FVector PrevUniM = FVector::ZeroVector;
 	bool bHavePrev = false;
 	auto ProjectAndDraw = [&](const FVector& RelPosM)
 	{
+		const FVector UniPosM = Parent->UniPosM + RelPosM;
 		FVector2D Screen;
-		if (!MapPawn->ProjectUniverseToScreen(
-			Parent->UniPosM + RelPosM, Screen))
+		if (!MapPawn->ProjectUniverseToScreen(UniPosM, Screen))
 		{
 			bHavePrev = false;
 			return;
 		}
-		if (bHavePrev)
+		if (bHavePrev
+			&& !IsUniverseSegmentHidden(MapPawn, PrevUniM, UniPosM))
 		{
 			DrawLine(
 				Prev.X, Prev.Y, Screen.X, Screen.Y,
 				Color, 1.6f);
 		}
 		Prev = Screen;
+		PrevUniM = UniPosM;
 		bHavePrev = true;
 	};
 

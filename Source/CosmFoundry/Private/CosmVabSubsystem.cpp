@@ -116,6 +116,14 @@ namespace
 			FMath::Cos(Lat) * FMath::Sin(Lon),
 			FMath::Sin(Lat));
 	}
+
+	void LocalDirToLatLon(const FVector& Dir, double& OutLatDeg, double& OutLonDeg)
+	{
+		const FVector N = Dir.GetSafeNormal();
+		OutLatDeg = FMath::RadiansToDegrees(
+			FMath::Asin(FMath::Clamp(N.Z, -1.0, 1.0)));
+		OutLonDeg = FMath::RadiansToDegrees(FMath::Atan2(N.Y, N.X));
+	}
 }
 
 TStatId UCosmVabSubsystem::GetStatId() const
@@ -747,10 +755,28 @@ bool UCosmVabSubsystem::ComputeSiteTransform(
 	int32 Index, FVector& OutWorldPos, FRotator& OutRot,
 	FVector& OutWorldUp) const
 {
-	if (Index < 0 || Index >= NumVabSites)
+	FVector LocalDir;
+	if (Index == NumVabSites && bUseCustomSite)
+	{
+		LocalDir = LatLonToLocalDir(CustomSiteLatDeg, CustomSiteLonDeg);
+	}
+	else if (Index >= 0 && Index < NumVabSites)
+	{
+		const FCosmVabSite& Site = GVabSites[Index];
+		LocalDir = LatLonToLocalDir(Site.LatDeg, Site.LonDeg);
+	}
+	else
 	{
 		return false;
 	}
+	return ComputeSiteTransformFromDir(
+		LocalDir, OutWorldPos, OutRot, OutWorldUp);
+}
+
+bool UCosmVabSubsystem::ComputeSiteTransformFromDir(
+	const FVector& LocalDir, FVector& OutWorldPos, FRotator& OutRot,
+	FVector& OutWorldUp) const
+{
 	UWorld* World = GetWorld();
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
@@ -763,8 +789,6 @@ bool UCosmVabSubsystem::ComputeSiteTransform(
 		return false;
 	}
 
-	const FCosmVabSite& Site = GVabSites[Index];
-	const FVector LocalDir = LatLonToLocalDir(Site.LatDeg, Site.LonDeg);
 	ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(HomePlanetActor.Get());
 
 	double GroundHeightM = 0.0;
@@ -888,6 +912,12 @@ FString UCosmVabSubsystem::GetSiteSummary(int32 Index) const
 
 FString UCosmVabSubsystem::GetSelectedSiteText() const
 {
+	if (SelectedSite == NumVabSites && bUseCustomSite)
+	{
+		return FString::Printf(
+			TEXT("Equator Base (sunlit)   %.4f N  %.4f E"),
+			CustomSiteLatDeg, CustomSiteLonDeg);
+	}
 	if (SelectedSite < 0 || SelectedSite >= NumVabSites)
 	{
 		return FString();
@@ -903,6 +933,7 @@ void UCosmVabSubsystem::SetLaunchSite(int32 Index)
 	{
 		return;
 	}
+	bUseCustomSite = false;
 	SelectedSite = Index;
 	if (!HomeBodyHandle.IsValid())
 	{
@@ -985,14 +1016,196 @@ bool UCosmVabSubsystem::PlaceBaseHangar(const FString& SiteName)
 	{
 		LocateHomeBody();
 	}
+	return PlaceBaseHangarAtSelectedSite();
+}
 
+bool UCosmVabSubsystem::PlaceSunlitEquatorBase()
+{
+	if (bInVab || !GetWorld())
+	{
+		return false;
+	}
+	if (!HomeBodyHandle.IsValid())
+	{
+		LocateHomeBody();
+	}
+	if (!bUseCustomSite)
+	{
+		FString SiteLog;
+		if (FindSunlitEquatorSite(
+			CustomSiteLatDeg, CustomSiteLonDeg, SiteLog))
+		{
+			bUseCustomSite = true;
+			SelectedSite = NumVabSites;
+			UE_LOG(LogTemp, Display, TEXT("CosmDemo: %s"), *SiteLog);
+		}
+		else
+		{
+			// No equatorial land found (or the surface map is not ready):
+			// keep the old fixed pad as a safe fallback.
+			bUseCustomSite = false;
+			SelectedSite = NumVabSites - 1;
+			for (int32 Index = 0; Index < NumVabSites; ++Index)
+			{
+				if (GVabSites[Index].Name == TEXT("EQUATOR"))
+				{
+					SelectedSite = Index;
+					break;
+				}
+			}
+			UE_LOG(LogTemp, Warning,
+				TEXT("CosmDemo: sunlit equator search failed (%s); using fixed Equator pad"),
+				*SiteLog);
+		}
+	}
+	return PlaceBaseHangarAtSelectedSite();
+}
+
+bool UCosmVabSubsystem::FindSunlitEquatorSite(
+	double& OutLatDeg, double& OutLonDeg, FString& OutLog) const
+{
+	OutLog.Reset();
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(HomePlanetActor.Get());
+	FCosmBodyInfo Info;
+	if (!Orbit || !Planet || !HomeBodyHandle.IsValid()
+		|| !Orbit->GetBodyInfo(HomeBodyHandle, Info))
+	{
+		OutLog = TEXT("home planet unavailable");
+		return false;
+	}
+	const UPlanetDefinition* Definition = Planet->GetPlanetDefinition();
+	if (!Definition)
+	{
+		OutLog = TEXT("planet definition missing");
+		return false;
+	}
+	FVector StarUniM;
+	if (!Orbit->GetBodyPosition(Orbit->GetRootBodyHandle(), StarUniM))
+	{
+		OutLog = TEXT("star position unavailable");
+		return false;
+	}
+
+	// Subsolar direction in the planet's local frame. The local XY plane is
+	// the equator, so projecting the star onto it gives the equatorial
+	// longitude that faces the star most directly.
+	const FVector LocalStar = Planet->GetActorQuat().UnrotateVector(
+		StarUniM - Info.UniPosM).GetSafeNormal();
+	FVector EquatorDir(LocalStar.X, LocalStar.Y, 0.0);
+	if (EquatorDir.SizeSquared() < 1.0e-8)
+	{
+		EquatorDir = FVector(1.0, 0.0, 0.0);
+	}
+	EquatorDir = EquatorDir.GetSafeNormal();
+	double BaseLonDeg = FMath::RadiansToDegrees(
+		FMath::Atan2(EquatorDir.Y, EquatorDir.X));
+
+	const double SeaLevelM = Definition->SeaLevelMeters;
+	auto MatchesSite = [&](const FVector& Dir, double& OutHeightM)
+	{
+		OutHeightM = Planet->GetHeightAtDirMeters(Dir);
+		if (Definition->bHasOcean && OutHeightM < SeaLevelM + 25.0)
+		{
+			return false;
+		}
+		if (OutHeightM > SeaLevelM + 4200.0)
+		{
+			// Avoid putting the 400 m bay on a high peak.
+			return false;
+		}
+		// Reject a footprint whose surrounding ring drops into water or climbs
+		// a steep slope. ~500 m radius on a 2,000 km world.
+		const FVector Ref = FMath::Abs(Dir.Z) > 0.9
+			? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
+		const FVector T1 = FVector::CrossProduct(Dir, Ref).GetSafeNormal();
+		const FVector T2 = FVector::CrossProduct(Dir, T1).GetSafeNormal();
+		constexpr double RingRad = 0.00025;
+		double MinH = OutHeightM;
+		double MaxH = OutHeightM;
+		for (int32 Ring = 0; Ring < 8; ++Ring)
+		{
+			const double Angle = 2.0 * UE_DOUBLE_PI
+				* static_cast<double>(Ring) / 8.0;
+			const FVector Sample = (Dir
+				+ T1 * (FMath::Cos(Angle) * RingRad)
+				+ T2 * (FMath::Sin(Angle) * RingRad)).GetSafeNormal();
+			const double H = Planet->GetHeightAtDirMeters(Sample);
+			MinH = FMath::Min(MinH, H);
+			MaxH = FMath::Max(MaxH, H);
+		}
+		if (Definition->bHasOcean && MinH < SeaLevelM + 5.0)
+		{
+			return false;
+		}
+		return MaxH - MinH < 350.0;
+	};
+
+	// Search lat 0 first, then a narrow equatorial band. The longitude sweep
+	// alternates around the subsolar longitude, so the first hit is the
+	// nearest day-side land point.
+	FVector FoundDir = FVector::ZeroVector;
+	double FoundHeightM = 0.0;
+	auto SearchBand = [&](double LatDeg) -> bool
+	{
+		for (int32 Step = 0; Step <= 360; ++Step)
+		{
+			const int32 Signs[2] = { 1, -1 };
+			for (int32 SignIndex = 0; SignIndex < 2; ++SignIndex)
+			{
+				if (Step == 0 && SignIndex == 1)
+				{
+					continue;
+				}
+				const double LonDeg = BaseLonDeg
+					+ static_cast<double>(Signs[SignIndex] * Step);
+				const FVector Dir = LatLonToLocalDir(LatDeg, LonDeg);
+				if (MatchesSite(Dir, FoundHeightM))
+				{
+					FoundDir = Dir;
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+
+	bool bFound = SearchBand(0.0);
+	for (int32 Ring = 1; !bFound && Ring <= 6; ++Ring)
+	{
+		const double Lat = 2.0 * static_cast<double>(Ring);
+		bFound = SearchBand(Lat) || SearchBand(-Lat);
+	}
+	if (!bFound)
+	{
+		OutLog = TEXT("no land found along the equator");
+		return false;
+	}
+
+	LocalDirToLatLon(FoundDir, OutLatDeg, OutLonDeg);
+	const FVector WorldDir = Planet->GetActorQuat().RotateVector(FoundDir);
+	const double SunCos = FVector::DotProduct(
+		WorldDir, (StarUniM - Info.UniPosM).GetSafeNormal());
+	const double ZenithDeg = FMath::RadiansToDegrees(
+		FMath::Acos(FMath::Clamp(SunCos, -1.0, 1.0)));
+	OutLog = FString::Printf(
+		TEXT("sunlit equator base lat=%.3f lon=%.3f height=%.0f m (sea %.0f, sun zenith %.1f deg)"),
+		OutLatDeg, OutLonDeg, FoundHeightM, SeaLevelM, ZenithDeg);
+	return true;
+}
+
+bool UCosmVabSubsystem::PlaceBaseHangarAtSelectedSite()
+{
 	FVector Pos;
 	FVector Up;
 	FRotator Rot;
 	if (!ComputeSiteTransform(SelectedSite, Pos, Rot, Up))
 	{
 		UE_LOG(LogTemp, Warning,
-			TEXT("CosmVab: could not place base hangar at %s"), *SiteName);
+			TEXT("CosmVab: could not place base hangar at %s"),
+			*GetSelectedSiteText());
 		return false;
 	}
 
@@ -2216,7 +2429,7 @@ FString UCosmVabSubsystem::GetLaunchStatus() const
 	}
 	const int32 Count = FMath::Max(0, 3 - FMath::FloorToInt(LaunchTimer));
 	return FString::Printf(TEXT("LAUNCH\nT-%d\n%s\nFROM %s"),
-		Count, *CraftName, *GetSiteName(SelectedSite));
+		Count, *CraftName, *GetSelectedSiteText());
 }
 
 void UCosmVabSubsystem::FinishLaunch()
