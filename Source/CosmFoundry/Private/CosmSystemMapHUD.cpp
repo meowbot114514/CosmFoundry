@@ -387,6 +387,11 @@ void ACosmSystemMapHUD::DrawVesselOrbit2D()
 	{
 		return;
 	}
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+	const bool bHaveMouse = GetOwningPlayerController()
+		&& GetOwningPlayerController()->GetMousePosition(MouseX, MouseY);
+	const FVector2D MousePos(MouseX, MouseY);
 	Vessels.Sort([Controlled](const AVessel& A, const AVessel& B)
 	{
 		if (&A == Controlled) { return true; }
@@ -417,14 +422,20 @@ void ACosmSystemMapHUD::DrawVesselOrbit2D()
 		if (MapPawn->ProjectUniverseToScreen(
 			Vessel->GetUniversePosMeters(), Screen))
 		{
-			DrawRect(Color, Screen.X - 3.0f, Screen.Y - 3.0f, 6.0f, 6.0f);
+			const bool bHovered = bHaveMouse
+				&& FVector2D::DistSquared(Screen, MousePos) <= 18.0 * 18.0;
+			const float MarkerSize = bHovered ? 12.0f : 6.0f;
+			DrawRect(
+				Color, Screen.X - MarkerSize * 0.5f,
+				Screen.Y - MarkerSize * 0.5f, MarkerSize, MarkerSize);
 			// Offset labels by index: two ships on the same orbit can be only
 			// metres apart and would otherwise paint their names on top of
 			// each other.
 			const float LabelY = Screen.Y - 14.0f - Index * 13.0f;
 			DrawTextShadowed(
-				FString::Printf(TEXT("%d %s%s"), Index + 1, *Vessel->GetName(),
-					bControlled ? TEXT(" *") : TEXT("")),
+				FString::Printf(TEXT("%d %s%s%s"), Index + 1,
+					*Vessel->GetName(), bControlled ? TEXT(" *") : TEXT(""),
+					bHovered && !bControlled ? TEXT("  [CLICK]") : TEXT("")),
 				Screen.X + 8.0f, LabelY, Color, 0.78f, false);
 		}
 	}
@@ -827,7 +838,7 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 	DrawTextShadowed(FString::Printf(
 		TEXT("%s drag  rotate    WHEEL  zoom    [ ] swap drag"),
 		DragButton), PanelX + 16.0f, ControlsY, Dim, 0.82f, false);
-	DrawTextShadowed(TEXT("LMB click  body: menu   orbit: create node"), PanelX + 16.0f, ControlsY + 17.0f, Dim, 0.82f, false);
+	DrawTextShadowed(TEXT("LMB click  vessel: control / body: menu / orbit: node"), PanelX + 16.0f, ControlsY + 17.0f, Dim, 0.82f, false);
 	DrawTextShadowed(TEXT("TAB focus  R refit  M close map"), PanelX + 16.0f, ControlsY + 34.0f, Dim, 0.82f, false);
 	DrawTextShadowed(TEXT("W/S throttle  Space stage  T SAS  Z manual"), PanelX + 16.0f, ControlsY + 51.0f, Dim, 0.82f, false);
 }

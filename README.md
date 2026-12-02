@@ -219,7 +219,7 @@ CosmSaveList
 CosmNextVessel
 ```
 
-多船 QA：`CosmNextVessel` 按名称顺序切换受控 `AVessel`；系统地图 `M` 会绘制所有船的轨道、标记和名称，面板显示 `VESSELS n`。
+多船 QA：`CosmNextVessel` 按名称顺序切换受控 `AVessel`；系统地图 `M` 会绘制所有船的轨道、标记和名称，面板显示 `VESSELS n`。地图上 **LMB 点击飞行器标记** 直接切换到该船并退出地图；标记悬停会放大并显示 `[CLICK]`。
 
 ## 注意
 

@@ -650,6 +650,56 @@ FCosmBodyHandle ACosm3DMapPawn::HitTestBodyAtScreen(APlayerController* PC)
 	return Best;
 }
 
+AVessel* ACosm3DMapPawn::HitTestVesselMarkerAtScreen(
+	APlayerController* PC, double RadiusPx) const
+{
+	if (!bMapActive || !PC || RadiusPx <= 0.0)
+	{
+		return nullptr;
+	}
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+	if (!PC->GetMousePosition(MouseX, MouseY))
+	{
+		return nullptr;
+	}
+	const FVector2D MousePos(MouseX, MouseY);
+	AVessel* Current = Cast<AVessel>(ReturnPawn.Get());
+	AVessel* Best = nullptr;
+	double BestDistSq = RadiusPx * RadiusPx;
+	AVessel* BestOther = nullptr;
+	double BestOtherDistSq = RadiusPx * RadiusPx;
+	for (TActorIterator<AVessel> It(GetWorld()); It; ++It)
+	{
+		AVessel* Vessel = *It;
+		if (!Vessel)
+		{
+			continue;
+		}
+		FVector2D ScreenPos;
+		if (!ProjectUniverseToScreen(
+			Vessel->GetUniversePosMeters(), ScreenPos))
+		{
+			continue;
+		}
+		const double DistSq = FVector2D::DistSquared(ScreenPos, MousePos);
+		if (DistSq <= BestDistSq)
+		{
+			BestDistSq = DistSq;
+			Best = Vessel;
+		}
+		if (Vessel != Current && DistSq <= BestOtherDistSq)
+		{
+			BestOtherDistSq = DistSq;
+			BestOther = Vessel;
+		}
+	}
+	// Two ships sharing an orbit can be a couple of pixels apart. Once the
+	// player clicks a cluster, switch to a different ship rather than
+	// re-selecting the one already under control.
+	return BestOther ? BestOther : Best;
+}
+
 bool ACosm3DMapPawn::SelectAtScreen(APlayerController* PC)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SelectAtScreen"), TEXT("Map"));

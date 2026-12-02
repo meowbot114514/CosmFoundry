@@ -11,6 +11,7 @@ class UStaticMeshComponent;
 class UDirectionalLightComponent;
 class UPointLightComponent;
 class APlayerController;
+class AVessel;
 
 /**
  * Interactive 3D orbital map (M).
@@ -25,7 +26,7 @@ class APlayerController;
  * Controls (handled by ACosmPlayerController):
  *   LMB/RMB drag  rotate camera (selected with [ / ] or the LOOK button)
  *   Wheel         zoom
- *   LMB click     select body / orbit node (drag is ruled out first)
+ *   LMB click     select vessel / body / orbit node (drag is ruled out first)
  *   TAB           cycle focus
  *   R             refit view
  *   M             close map
@@ -60,6 +61,11 @@ public:
 
 	/** Hit-test a body without changing focus (map confirmation menu). */
 	FCosmBodyHandle HitTestBodyAtScreen(APlayerController* PC);
+
+	/** Hit-test any independent vessel's map marker. Returns the nearest
+	 *  vessel within RadiusPx, or null. */
+	AVessel* HitTestVesselMarkerAtScreen(
+		APlayerController* PC, double RadiusPx = 18.0) const;
 
 	/** Hit-test the controlled vessel's live orbit; returns the next universe
 	 *  time at the clicked orbit point for maneuver-node creation. */
