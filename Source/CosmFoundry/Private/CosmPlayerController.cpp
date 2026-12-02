@@ -10912,7 +10912,8 @@ void ACosmPlayerController::UpdateMapDrag()
 	{
 		return;
 	}
-	if (bVirtualControlPanelOpen || MapBodyMenu.IsValid())
+	if (bVirtualControlPanelOpen
+		|| MapBodyMenu.IsValid() || MapVesselMenu.IsValid())
 	{
 		bMapMouseDragging = false;
 		bMapClickPending = false;
@@ -11141,7 +11142,16 @@ void ACosmPlayerController::ApplyMapVesselInputs()
 	// universe position. Clear the mode when no target is selected.
 	FVector TargetDirection = FVector::ZeroVector;
 	bool bTargetValid = false;
-	if (NavigationTarget.IsValid())
+	if (AVessel* TargetVessel = NavigationVesselTarget.Get())
+	{
+		if (TargetVessel != Vessel)
+		{
+			TargetDirection = (TargetVessel->GetUniversePosMeters()
+				- Vessel->GetUniversePosMeters()).GetSafeNormal();
+			bTargetValid = !TargetDirection.IsNearlyZero(1.0e-6);
+		}
+	}
+	else if (NavigationTarget.IsValid())
 	{
 		UWorld* World = GetWorld();
 		UCosmOrbitSubsystem* Orbit = World
@@ -12243,31 +12253,22 @@ void ACosmPlayerController::OnToggleBuildMode()
 void ACosmPlayerController::HandleMapClickAtCursor()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("HandleMapClickAtCursor"), TEXT("Map"));
-	if (!bMapMode || !MapPawn || MapBodyMenu.IsValid())
+	if (!bMapMode || !MapPawn
+		|| MapBodyMenu.IsValid() || MapVesselMenu.IsValid())
 	{
 		return;
 	}
 
-	// Vessel marker -> switch control and leave the map. This takes priority
-	// over body/orbit hits so a ship parked over a planet is still selectable.
+	// Vessel marker -> context menu (switch control / set target). This takes
+	// priority over body/orbit hits so a ship parked over a planet is still
+	// selectable. Keeping it a menu leaves room for future actions such as
+	// auto-docking.
 	if (AVessel* ClickedVessel = MapPawn->HitTestVesselMarkerAtScreen(this))
 	{
-		if (AVessel* OldVessel = Cast<AVessel>(PreMapPawn.Get()))
-		{
-			OldVessel->SetRemoteControlActive(false);
-		}
-		PreMapPawn = ClickedVessel;
-		// The pre-map rotation belonged to the old ship; use a normal trail
-		// pitch for the new one.
-		PreMapControlRotation = FRotator(
-			-15.0, PreMapControlRotation.Yaw, 0.0);
-		CloseMapMode();
-		CosmShowMessage(
-			FString::Printf(TEXT("Switched to %s"), *ClickedVessel->GetName()),
-			FColor::Cyan);
-		UE_LOG(LogTemp, Display,
-			TEXT("CosmMap: switched to vessel '%s' via marker click"),
-			*ClickedVessel->GetName());
+		float MouseX = 0.0f;
+		float MouseY = 0.0f;
+		GetMousePosition(MouseX, MouseY);
+		OpenMapVesselMenu(ClickedVessel, FVector2D(MouseX, MouseY));
 		return;
 	}
 
@@ -12371,7 +12372,8 @@ void ACosmPlayerController::OnConfirmPlacement()
 	{
 		// While the confirmation menu or the virtual panel is open its Slate
 		// widgets own the click.
-		if (!MapPawn || MapBodyMenu.IsValid() || bVirtualControlPanelOpen)
+		if (!MapPawn || MapBodyMenu.IsValid()
+			|| MapVesselMenu.IsValid() || bVirtualControlPanelOpen)
 		{
 			return;
 		}
@@ -13991,6 +13993,10 @@ void ACosmPlayerController::CosmNextVessel()
 	{
 		Origin->SetFocusActor(Next);
 	}
+	if (GetNavigationVesselTarget() == Next)
+	{
+		ClearNavigationTarget();
+	}
 	Possess(Next);
 	CosmShowMessage(
 		FString::Printf(TEXT("Switched to %s"), *Next->GetName()),
@@ -14554,6 +14560,174 @@ void ACosmPlayerController::OnMapZoom(float Value)
 	}
 }
 
+void ACosmPlayerController::OpenMapVesselMenu(
+	AVessel* Vessel, const FVector2D& ScreenPos)
+{
+	if (!bMapMode || !MapPawn || !Vessel
+		|| !GEngine || !GEngine->GameViewport)
+	{
+		return;
+	}
+
+	CloseMapVesselMenu();
+	CloseMapBodyMenu();
+	MapVesselMenuSelection = Vessel;
+
+	const FString VesselName = Vessel->GetName();
+	const bool bControlled = Vessel == PreMapPawn.Get();
+	const bool bIsTarget = GetNavigationVesselTarget() == Vessel;
+
+	FVector2D ViewportSize(1600.0, 900.0);
+	GEngine->GameViewport->GetViewportSize(ViewportSize);
+	const double MenuX = FMath::Clamp(
+		ScreenPos.X + 16.0, 8.0, ViewportSize.X - 280.0);
+	const double MenuY = FMath::Clamp(
+		ScreenPos.Y + 16.0, 8.0, ViewportSize.Y - 190.0);
+
+	TSharedRef<SConstraintCanvas> Canvas = SNew(SConstraintCanvas);
+	Canvas->AddSlot()
+		.Anchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f))
+		.Offset(FMargin(MenuX, MenuY, 0.0f, 0.0f))
+		.AutoSize(true)
+		[
+			SNew(SBorder)
+			.BorderBackgroundColor(FLinearColor(0.025f, 0.045f, 0.08f, 0.96f))
+			.BorderImage(FCoreStyle::Get().GetBrush(TEXT("Border")))
+			.Padding(FMargin(12.0f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(0.0f, 0.0f, 0.0f, 2.0f))
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(VesselName))
+					.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 13))
+					.ColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.92f, 1.0f, 1.0f)))
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(0.0f, 0.0f, 0.0f, 8.0f))
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(
+						bControlled ? TEXT("CONTROLLED VESSEL")
+							: (bIsTarget ? TEXT("NAVIGATION TARGET") : TEXT("VESSEL"))))
+					.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+					.ColorAndOpacity(FSlateColor(FLinearColor(0.55f, 0.67f, 0.80f, 1.0f)))
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(0.0f, 2.0f))
+				[
+					SNew(SButton)
+					.OnClicked_Lambda([this, Vessel]()
+					{
+						SwitchToVesselFromMap(Vessel);
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock).Text(FText::FromString(
+							bControlled ? TEXT("RETURN TO THIS VESSEL")
+								: TEXT("SWITCH CONTROL")))
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(0.0f, 2.0f))
+				[
+					SNew(SButton)
+					.IsEnabled(!bControlled)
+					.OnClicked_Lambda([this, Vessel, VesselName, bIsTarget]()
+					{
+						if (bIsTarget)
+						{
+							ClearNavigationTarget();
+							CosmShowMessage(
+								TEXT("Navigation target cleared"),
+								FColor(200, 200, 200));
+						}
+						else
+						{
+							SetNavigationVesselTarget(Vessel);
+							CosmShowMessage(
+								FString::Printf(
+									TEXT("Target set: %s"), *VesselName),
+								FColor(130, 245, 170));
+						}
+						CloseMapVesselMenu();
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock).Text(FText::FromString(
+							bControlled ? TEXT("CURRENT VESSEL")
+								: (bIsTarget ? TEXT("CLEAR TARGET")
+									: TEXT("SET AS TARGET"))))
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(0.0f, 2.0f))
+				[
+					SNew(SButton)
+					.OnClicked_Lambda([this]()
+					{
+						CloseMapVesselMenu();
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock).Text(FText::FromString(TEXT("CANCEL")))
+					]
+				]
+			]
+		];
+
+	GEngine->GameViewport->AddViewportWidgetContent(Canvas, 300);
+	MapVesselMenu = Canvas;
+}
+
+void ACosmPlayerController::CloseMapVesselMenu()
+{
+	if (MapVesselMenu.IsValid() && GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(
+			MapVesselMenu.ToSharedRef());
+	}
+	MapVesselMenu.Reset();
+	MapVesselMenuSelection.Reset();
+}
+
+void ACosmPlayerController::SwitchToVesselFromMap(AVessel* Vessel)
+{
+	if (!bMapMode || !Vessel)
+	{
+		return;
+	}
+	if (GetNavigationVesselTarget() == Vessel)
+	{
+		// Targeting the ship you now control is meaningless; drop the marker
+		// instead of leaving a self-target that SAS cannot resolve.
+		ClearNavigationTarget();
+	}
+	if (AVessel* OldVessel = Cast<AVessel>(PreMapPawn.Get()))
+	{
+		OldVessel->SetRemoteControlActive(false);
+	}
+	PreMapPawn = Vessel;
+	// The pre-map rotation belonged to the old ship; use a normal trail
+	// pitch for the new one.
+	PreMapControlRotation = FRotator(
+		-15.0, PreMapControlRotation.Yaw, 0.0);
+	CloseMapVesselMenu();
+	CloseMapMode();
+	CosmShowMessage(
+		FString::Printf(TEXT("Switched to %s"), *Vessel->GetName()),
+		FColor::Cyan);
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmMap: switched to vessel '%s' via menu"),
+		*Vessel->GetName());
+}
+
 void ACosmPlayerController::OpenMapBodyMenu(
 	const FCosmBodyHandle& Body, const FVector2D& ScreenPos)
 {
@@ -14571,6 +14745,7 @@ void ACosmPlayerController::OpenMapBodyMenu(
 		return;
 	}
 
+	CloseMapVesselMenu();
 	CloseMapBodyMenu();
 	MapBodyMenuSelection = Body;
 	const FString BodyName = Info.Name.ToString();
@@ -14712,6 +14887,7 @@ void ACosmPlayerController::CloseMapBodyMenu()
 	}
 	MapBodyMenu.Reset();
 	MapBodyMenuSelection = FCosmBodyHandle();
+	CloseMapVesselMenu();
 }
 
 void ACosmPlayerController::RotateMap(float YawDeltaDeg, float PitchDeltaDeg)

@@ -26,7 +26,7 @@ class AVessel;
  * Controls (handled by ACosmPlayerController):
  *   LMB/RMB drag  rotate camera (selected with [ / ] or the LOOK button)
  *   Wheel         zoom
- *   LMB click     select vessel / body / orbit node (drag is ruled out first)
+ *   LMB click     vessel menu / body menu / orbit node (drag is ruled out first)
  *   TAB           cycle focus
  *   R             refit view
  *   M             close map

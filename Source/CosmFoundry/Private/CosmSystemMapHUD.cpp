@@ -375,6 +375,7 @@ void ACosmSystemMapHUD::DrawVesselOrbit2D()
 	}
 
 	AVessel* Controlled = Cast<AVessel>(MapPawn->GetReturnPawn());
+	AVessel* Target = PC ? PC->GetNavigationVesselTarget() : nullptr;
 	TArray<AVessel*> Vessels;
 	for (TActorIterator<AVessel> It(World); It; ++It)
 	{
@@ -428,13 +429,23 @@ void ACosmSystemMapHUD::DrawVesselOrbit2D()
 			DrawRect(
 				Color, Screen.X - MarkerSize * 0.5f,
 				Screen.Y - MarkerSize * 0.5f, MarkerSize, MarkerSize);
+			if (Vessel == Target)
+			{
+				const float R = 11.0f;
+				const FLinearColor TargetColor(1.0f, 0.35f, 0.35f, 0.95f);
+				DrawLine(Screen.X - R, Screen.Y - R, Screen.X + R, Screen.Y - R, TargetColor, 1.5f);
+				DrawLine(Screen.X + R, Screen.Y - R, Screen.X + R, Screen.Y + R, TargetColor, 1.5f);
+				DrawLine(Screen.X + R, Screen.Y + R, Screen.X - R, Screen.Y + R, TargetColor, 1.5f);
+				DrawLine(Screen.X - R, Screen.Y + R, Screen.X - R, Screen.Y - R, TargetColor, 1.5f);
+			}
 			// Offset labels by index: two ships on the same orbit can be only
 			// metres apart and would otherwise paint their names on top of
 			// each other.
 			const float LabelY = Screen.Y - 14.0f - Index * 13.0f;
 			DrawTextShadowed(
-				FString::Printf(TEXT("%d %s%s%s"), Index + 1,
+				FString::Printf(TEXT("%d %s%s%s%s"), Index + 1,
 					*Vessel->GetName(), bControlled ? TEXT(" *") : TEXT(""),
+					Vessel == Target ? TEXT(" [TARGET]") : TEXT(""),
 					bHovered && !bControlled ? TEXT("  [CLICK]") : TEXT("")),
 				Screen.X + 8.0f, LabelY, Color, 0.78f, false);
 		}
@@ -692,9 +703,13 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 		}
 	}
 	AVessel* ControlledMapVessel = nullptr;
-	if (APlayerController* PC = GetOwningPlayerController())
+	AVessel* TargetMapVessel = nullptr;
+	if (ACosmPlayerController* CosmPC =
+		Cast<ACosmPlayerController>(GetOwningPlayerController()))
 	{
-		if (ACosm3DMapPawn* MapPawn = Cast<ACosm3DMapPawn>(PC->GetPawn()))
+		TargetMapVessel = CosmPC->GetNavigationVesselTarget();
+		if (ACosm3DMapPawn* MapPawn =
+			Cast<ACosm3DMapPawn>(CosmPC->GetPawn()))
 		{
 			ControlledMapVessel = Cast<AVessel>(MapPawn->GetReturnPawn());
 		}
@@ -710,6 +725,10 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 		if (MapVessels[Index] == ControlledMapVessel)
 		{
 			VesselNames += TEXT(" *");
+		}
+		if (MapVessels[Index] == TargetMapVessel)
+		{
+			VesselNames += TEXT(" [TARGET]");
 		}
 	}
 	DrawTextShadowed(
@@ -838,7 +857,7 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 	DrawTextShadowed(FString::Printf(
 		TEXT("%s drag  rotate    WHEEL  zoom    [ ] swap drag"),
 		DragButton), PanelX + 16.0f, ControlsY, Dim, 0.82f, false);
-	DrawTextShadowed(TEXT("LMB click  vessel: control / body: menu / orbit: node"), PanelX + 16.0f, ControlsY + 17.0f, Dim, 0.82f, false);
+	DrawTextShadowed(TEXT("LMB click  vessel: menu / body: menu / orbit: node"), PanelX + 16.0f, ControlsY + 17.0f, Dim, 0.82f, false);
 	DrawTextShadowed(TEXT("TAB focus  R refit  M close map"), PanelX + 16.0f, ControlsY + 34.0f, Dim, 0.82f, false);
 	DrawTextShadowed(TEXT("W/S throttle  Space stage  T SAS  Z manual"), PanelX + 16.0f, ControlsY + 51.0f, Dim, 0.82f, false);
 }
