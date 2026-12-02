@@ -44,9 +44,17 @@ UE 5.8 C++ 实现的航天模拟 + 星球殖民框架。
 - 行星大气环境显示衔接未处理
 ---
 
-## Release v0.2.0
+## 下载 / Release v0.2.0
 
 首个可运行 Windows 包（Development 配置，保留开发版 HUD）：
+
+```text
+Release 资产：CosmFoundry-v0.2.0-Win64.zip（约 697 MB）
+SHA256：FA033B77A54B84230027E620B01A3A2BF93A9123450E17E967A8B1A40FFB5C72
+Release 页面：https://github.com/meowbot114514/CosmFoundry/releases/tag/v0.2.0
+```
+
+> GitHub 自动生成的 `Source code (zip)` / `Source code (tar.gz)` 只是仓库源码，不是可运行游戏包。
 
 ```text
 CosmFoundry-v0.2.0-Win64.zip

@@ -83,7 +83,7 @@ Esc     退出/关闭界面
 ## 5. 验证基线
 
 ```text
-Build:   CosmFoundry Win64 Shipping
+Build:   CosmFoundry Win64 Development
 Cook:    /Engine/Maps/Entry
 Package: WindowsNoEditor / Windows
 Tests:   28/28 Unreal Automation
@@ -113,4 +113,10 @@ Docs:    8 modules x 5 docs OK
 CosmFoundry-v0.2.0-Win64.sha256
 ```
 
+```text
+FA033B77A54B84230027E620B01A3A2BF93A9123450E17E967A8B1A40FFB5C72
+```
+
 解压/运行前请用该 SHA256 校验 `CosmFoundry-v0.2.0-Win64.zip`。
+
+> GitHub 的 tag 页面会自动附带 `Source code (zip)` / `Source code (tar.gz)`，那只是仓库源码，不是可运行游戏包；请下载 Release 资产里的 `CosmFoundry-v0.2.0-Win64.zip`（约 697 MB）。
