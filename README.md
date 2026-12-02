@@ -216,7 +216,10 @@ CosmQuickLoad
 CosmSaveSlot <name>
 CosmLoadSlot <name>
 CosmSaveList
+CosmNextVessel
 ```
+
+多船 QA：`CosmNextVessel` 按名称顺序切换受控 `AVessel`；系统地图 `M` 会绘制所有船的轨道、标记和名称，面板显示 `VESSELS n`。
 
 ## 注意
 

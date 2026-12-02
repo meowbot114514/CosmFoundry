@@ -1,6 +1,6 @@
 # 存档与飞船配方格式
 
-> 状态：VAB craft 格式已实现；全局存档格式仍为规划。  
+> 状态：VAB craft 格式已实现；全局存档 schema 2（多飞行器）已实现。
 > 原则：格式一旦发布只增不改；删除/重命名字段必须走 schema 版本升级和迁移。
 
 ## 1. VAB craft JSON（已实现）
@@ -56,19 +56,19 @@ Saved/Crafts/<sanitized-craft-name>.json
 - **未知 schema**：拒绝加载，不猜测。
 - 不把运行时缓存、部件指针或 UObject 路径写入文件，只存稳定 ID。
 
-## 2. 全局存档（规划）
+## 2. 全局存档（已实现 schema 2）
 
 `UCosmSessionSubsystem` 仍是**内存跨世界数据桥**；持久化由
 `UCosmSaveSubsystem` + `UCosmSaveGame` 负责。
 
-当前已实现 schema 1：
+当前已实现 schema 2：
 
 ```text
 Saved/SaveGames/<slot>.sav
   UCosmSaveGame:
     header:
       format: "cosmfoundry.save"
-      schema: 1
+      schema: 2
       game_version
       engine_version
       created_at_utc
@@ -76,16 +76,31 @@ Saved/SaveGames/<slot>.sav
     bodies[]:
       Name
       Elements (parent-relative)
-    player:
+    player:                 # schema 1 兼容字段；受控船镜像
       bValid / VesselName
       UniPosM / UniVelMps / Rotation
       bOnRails / bLandedSleep / CurrentStage / StageFuelKg
+      PartStates / DecouplerLinks
       bHasVabConfig / VabConfig
+    vessels[]:              # schema 2：所有独立 AVessel
+      VesselName / bControlled
+      UniPosM / UniVelMps / Rotation
+      bOnRails / bLandedSleep / CurrentStage / StageFuelKg
+      PartStates / DecouplerLinks
+      parts[]:
+        PartId / Stage / RelTransform
     session:
       bSurfaceMode / SpaceTimeSec / StarLight*
       Landing (FCosmLandingSite)
       Handoff* (launch/entry records)
 ```
+
+加载规则：
+
+- `vessels[]` 非空时以它为准：按 `VesselName` 复用现有船，缺失的用 `parts[]` 通过部件目录重建并 spawn。
+- 读档后删除不在存档中的多余 `AVessel`，使读档结果确定。
+- `player.VabConfig` 仍恢复到 Session，供 VAB 预览；船体本身由 `vessels[].parts[]` 精确重建。
+- `vessels[]` 为空时回退到 schema 1 的 `player` 单船路径。
 
 控制台 / Exec：
 

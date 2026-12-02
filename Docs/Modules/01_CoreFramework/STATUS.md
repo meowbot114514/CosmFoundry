@@ -12,13 +12,13 @@
 - `CosmArchTrace` + F10 运行时架构窗口：操作树、调用图、反射结构、dump。
 - `UCosmSessionSubsystem`：着陆记录、时间、handoff 飞行状态、燃料/级数、VAB 配置。
 - `ACosmFoundryGameMode`：按 `bSurfaceMode` 启动太空/地表层。
-- **全局存档/读档**：`UCosmSaveGame` + `UCosmSaveSubsystem`，保存时间、全部天体根数、玩家飞船绝对状态/级数/燃料、VAB、landing/handoff；临时 slot + replace；未知 format/schema 拒绝。
+- **全局存档/读档**：`UCosmSaveGame` + `UCosmSaveSubsystem`，保存时间、全部天体根数、**全部独立飞行器**（位置/速度/级数/燃料/零件表/DecouplerLinks）、VAB、landing/handoff；临时 slot + replace；未知 format/schema 拒绝。
 - **存档入口**：`CosmQuickSave` / `CosmQuickLoad` / `CosmSaveSlot` / `CosmLoadSlot` / `CosmSaveList`，启动 `-CosmLoadSlot=`，QA `-CosmSaveAfter=`。
-- **SaveRoundTrip** 自动化测试：写盘、读回、关键字段与 schema 拒绝。
+- **SaveRoundTrip** 自动化测试：写盘、读回、关键字段、多船零件表与 schema 拒绝。
 
 ## 2. 进行中
 
-- 版本迁移链（CORE-T09）：schema 1 已可用；`MigrateV1ToV2` 留给后续 schema。
+- 版本迁移链（CORE-T09）：schema 2 已可用（多船 `vessels[]`）；`MigrateV1ToV2` 留给旧 save 的显式迁移。
 - 场景状态机（CORE-T10）：save 已包含 session，但 VAB/地图模式运行中切换仍未统一。
 - 时间/原点自动化回归（CORE-T12）：尚未添加。
 
@@ -27,12 +27,12 @@
 | 项 | 结果 |
 |---|---|
 | 构建 | `CosmFoundryEditor Win64 Development` 通过 |
-| 自动化测试 | 14/14 通过（本模块 2 项） |
-| 手工 | 存档写入/启动读档已实测：120 km 飞船位置/速度/轨道恢复；着陆/起飞/自动转移路径可用 |
+| 自动化测试 | 20/20 通过（本模块 2 项） |
+| 手工 | 存档写入/启动读档已实测：120 km 飞船位置/速度/轨道恢复；多船分离后存档→重启读档恢复两艘船与地图标记 |
 
 ## 4. 已知风险
 
-1. **殖民地/任务未入档**：v1 保存飞船/天体/session，殖民地与任务状态仍为空。
+1. **殖民地/任务未入档**：schema 2 保存飞船/天体/session，殖民地与任务状态仍为空。
 2. **场景双层模型**：太空世界内 EVA 与独立地表层并存，会话状态可能分叉。
 3. **时间跳变遗留**：旧调试命令仍可写 `SetUniverseTime`；自动转移主路径已清理。
 4. **事件频道无 schema**：拼写错误只能靠运行时发现。
@@ -42,8 +42,8 @@
 
 **M1：可保存的单次运行状态（主体完成）**
 
-- [x] `FCosmSaveGame` header/body + schema 1。
-- [x] 保存/恢复宇宙时间、天体轨道根数、玩家飞船状态、VAB、landing/handoff。
+- [x] `FCosmSaveGame` header/body + schema 2（多船）。
+- [x] 保存/恢复宇宙时间、天体轨道根数、全部船状态/零件表、VAB、landing/handoff。
 - [x] `CosmFoundry.Core.SaveRoundTrip` 自动化测试。
 - [x] 启动 `-CosmLoadSlot=` 实测恢复 120 km 飞船状态。
 - [ ] 殖民地/任务分片。

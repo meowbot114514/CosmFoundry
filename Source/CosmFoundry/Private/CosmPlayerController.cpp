@@ -13927,6 +13927,55 @@ void ACosmPlayerController::CosmQuickLoad()
 	CosmLoadSlot(TEXT("quick"));
 }
 
+void ACosmPlayerController::CosmNextVessel()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	if (bMapMode)
+	{
+		CosmShowMessage(TEXT("Close the map before switching vessels"), FColor::Orange);
+		return;
+	}
+	AVessel* Current = Cast<AVessel>(GetPawn());
+	TArray<AVessel*> Vessels;
+	for (TActorIterator<AVessel> It(World); It; ++It)
+	{
+		if (*It)
+		{
+			Vessels.Add(*It);
+		}
+	}
+	Vessels.Sort([](const AVessel& A, const AVessel& B)
+	{
+		return A.GetName() < B.GetName();
+	});
+	if (Vessels.Num() == 0)
+	{
+		CosmShowMessage(TEXT("No vessels in this universe"), FColor::Orange);
+		return;
+	}
+	int32 Index = Vessels.IndexOfByKey(Current);
+	AVessel* Next = Vessels[(Index + 1) % Vessels.Num()];
+	if (Next == Current)
+	{
+		CosmShowMessage(TEXT("Only one vessel in this universe"), FColor::Orange);
+		return;
+	}
+	if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
+	{
+		Origin->SetFocusActor(Next);
+	}
+	Possess(Next);
+	CosmShowMessage(
+		FString::Printf(TEXT("Switched to %s"), *Next->GetName()),
+		FColor::Cyan);
+	UE_LOG(LogTemp, Display, TEXT("CosmSave: switched to vessel '%s'"),
+		*Next->GetName());
+}
+
 void ACosmPlayerController::CosmSaveList()
 {
 	UCosmSaveSubsystem* Save = GetGameInstance()
