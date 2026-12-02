@@ -99,6 +99,72 @@ struct FCosmPlayerSave
 	FCosmVabConfig VabConfig;
 };
 
+/** One placed part in a saved vessel. The runtime definition is rebuilt from
+ *  the part catalog by PartId, so a saved child vessel does not need the VAB
+ *  recipe that originally produced it. */
+USTRUCT(BlueprintType)
+struct FCosmVesselPartSave
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FName PartId;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	int32 Stage = 0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FTransform RelTransform = FTransform::Identity;
+};
+
+/** One independent vessel in the universe. Absolute universe state is
+ *  authoritative; stage fuel and part states are restored after the
+ *  definition is rebuilt. */
+USTRUCT(BlueprintType)
+struct FCosmVesselSave
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FString VesselName;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bControlled = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FVector UniPosM = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FVector UniVelMps = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bOnRails = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bLandedSleep = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	int32 CurrentStage = 0;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bHasStageFuelState = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	TArray<double> StageFuelKg;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	TArray<FCosmPartState> PartStates;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	TArray<FCosmDecouplerLink> DecouplerLinks;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	TArray<FCosmVesselPartSave> Parts;
+};
+
 /**
  * Cross-world session record.  This is deliberately a save DTO rather than a
  * live actor pointer; it lets a save restore the space/surface handoff after
@@ -186,11 +252,16 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	FCosmPlayerSave Player;
 
+	/** Schema 2+: every independent vessel in the universe, including the
+	 *  controlled one (Player is retained for schema-1 readers). */
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	TArray<FCosmVesselSave> Vessels;
+
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	FCosmSessionSave Session;
 
 	/** Returns false for a missing/foreign format or schema > current. */
 	static bool ValidateHeader(const FCosmSaveHeader& InHeader, FString& OutError);
 
-	static constexpr int32 CurrentSchema = 1;
+	static constexpr int32 CurrentSchema = 2;
 };

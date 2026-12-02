@@ -373,14 +373,77 @@ void ACosmSystemMapHUD::DrawVesselOrbit2D()
 	{
 		return;
 	}
-	AVessel* Vessel = Cast<AVessel>(MapPawn->GetReturnPawn());
-	if (!Vessel)
+
+	AVessel* Controlled = Cast<AVessel>(MapPawn->GetReturnPawn());
+	TArray<AVessel*> Vessels;
+	for (TActorIterator<AVessel> It(World); It; ++It)
+	{
+		if (*It)
+		{
+			Vessels.Add(*It);
+		}
+	}
+	if (Vessels.Num() == 0)
+	{
+		return;
+	}
+	Vessels.Sort([Controlled](const AVessel& A, const AVessel& B)
+	{
+		if (&A == Controlled) { return true; }
+		if (&B == Controlled) { return false; }
+		return A.GetName() < B.GetName();
+	});
+
+	// Distinct colors keep every independent ship readable when several share
+	// the same body/SOI. The controlled ship stays cyan.
+	static const FLinearColor OtherVesselColors[] = {
+		FLinearColor(1.00f, 0.62f, 0.22f, 0.95f),
+		FLinearColor(0.55f, 1.00f, 0.55f, 0.95f),
+		FLinearColor(1.00f, 0.45f, 0.75f, 0.95f),
+		FLinearColor(0.95f, 0.90f, 0.35f, 0.95f)
+	};
+
+	for (int32 Index = 0; Index < Vessels.Num(); ++Index)
+	{
+		AVessel* Vessel = Vessels[Index];
+		const bool bControlled = Vessel == Controlled;
+		const FLinearColor Color = bControlled
+			? VesselColor
+			: OtherVesselColors[Index % UE_ARRAY_COUNT(OtherVesselColors)];
+
+		DrawVesselOrbit2DFor(*Vessel, Color);
+
+		FVector2D Screen;
+		if (MapPawn->ProjectUniverseToScreen(
+			Vessel->GetUniversePosMeters(), Screen))
+		{
+			DrawRect(Color, Screen.X - 3.0f, Screen.Y - 3.0f, 6.0f, 6.0f);
+			// Offset labels by index: two ships on the same orbit can be only
+			// metres apart and would otherwise paint their names on top of
+			// each other.
+			const float LabelY = Screen.Y - 14.0f - Index * 13.0f;
+			DrawTextShadowed(
+				FString::Printf(TEXT("%d %s%s"), Index + 1, *Vessel->GetName(),
+					bControlled ? TEXT(" *") : TEXT("")),
+				Screen.X + 8.0f, LabelY, Color, 0.78f, false);
+		}
+	}
+}
+
+void ACosmSystemMapHUD::DrawVesselOrbit2DFor(
+	AVessel& Vessel, const FLinearColor& Color)
+{
+	UWorld* World = GetWorld();
+	ACosmPlayerController* PC =
+		Cast<ACosmPlayerController>(GetOwningPlayerController());
+	ACosm3DMapPawn* MapPawn = PC ? PC->GetMapPawn() : nullptr;
+	if (!World || !MapPawn)
 	{
 		return;
 	}
 	FOrbitalElements Elements;
 	FCosmBodyHandle ParentHandle;
-	if (!Vessel->GetOrbitElements(Elements, ParentHandle))
+	if (!Vessel.GetOrbitElements(Elements, ParentHandle))
 	{
 		return;
 	}
@@ -408,7 +471,7 @@ void ACosmSystemMapHUD::DrawVesselOrbit2D()
 		{
 			DrawLine(
 				Prev.X, Prev.Y, Screen.X, Screen.Y,
-				VesselColor, 1.6f);
+				Color, 1.6f);
 		}
 		Prev = Screen;
 		bHavePrev = true;
@@ -526,7 +589,7 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 	const float PanelX = 22.0f;
 	const float PanelY = 20.0f;
 	const float PanelW = 410.0f;
-	const float PanelH = 406.0f;
+	const float PanelH = 426.0f;
 
 	DrawRect(PanelColor, PanelX, PanelY, PanelW, PanelH);
 	DrawRect(FLinearColor(0.30f, 0.55f, 0.85f, 0.60f), PanelX, PanelY, PanelW, 2.0f);
@@ -609,8 +672,45 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 	DrawRect(FLinearColor(0.30f, 0.55f, 0.85f, 0.25f), PanelX + 16.0f, Y, PanelW - 32.0f, 1.0f);
 	Y += 10.0f;
 
-	DrawTextShadowed(TEXT("VESSEL"), PanelX + 16.0f, Y, Dim, 0.80f, false);
+	TArray<AVessel*> MapVessels;
+	for (TActorIterator<AVessel> It(World); It; ++It)
+	{
+		if (*It)
+		{
+			MapVessels.Add(*It);
+		}
+	}
+	AVessel* ControlledMapVessel = nullptr;
+	if (APlayerController* PC = GetOwningPlayerController())
+	{
+		if (ACosm3DMapPawn* MapPawn = Cast<ACosm3DMapPawn>(PC->GetPawn()))
+		{
+			ControlledMapVessel = Cast<AVessel>(MapPawn->GetReturnPawn());
+		}
+	}
+	FString VesselNames;
+	for (int32 Index = 0; Index < MapVessels.Num() && Index < 4; ++Index)
+	{
+		if (Index > 0)
+		{
+			VesselNames += TEXT(", ");
+		}
+		VesselNames += MapVessels[Index]->GetName();
+		if (MapVessels[Index] == ControlledMapVessel)
+		{
+			VesselNames += TEXT(" *");
+		}
+	}
+	DrawTextShadowed(
+		FString::Printf(TEXT("VESSELS %d"), MapVessels.Num()),
+		PanelX + 16.0f, Y, Dim, 0.80f, false);
 	Y += 17.0f;
+	if (!VesselNames.IsEmpty())
+	{
+		DrawTextShadowed(
+			VesselNames, PanelX + 16.0f, Y, ValueColor, 0.82f, false);
+		Y += 16.0f;
+	}
 
 	AVessel* Vessel = nullptr;
 	if (APlayerController* PC = GetOwningPlayerController())

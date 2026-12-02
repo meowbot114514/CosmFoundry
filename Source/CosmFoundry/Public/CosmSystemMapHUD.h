@@ -5,6 +5,8 @@
 #include "CosmOrbitalTypes.h"
 #include "CosmSystemMapHUD.generated.h"
 
+class AVessel;
+
 /**
  * 2D overlay for the interactive 3D system map.
  *
@@ -53,6 +55,7 @@ protected:
 	void DrawNightSky();
 	void DrawBodyOrbits2D();
 	void DrawVesselOrbit2D();
+	void DrawVesselOrbit2DFor(AVessel& Vessel, const FLinearColor& Color);
 	void BuildNightStars();
 	void DrawTextShadowed(const FString& Text, float X, float Y, const FLinearColor& Color, float Scale, bool bLarge);
 

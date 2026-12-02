@@ -155,6 +155,10 @@ public:
 	UFUNCTION(Exec)
 	void CosmSaveList();
 
+	/** QA: possess the next independent vessel (sorted by name). */
+	UFUNCTION(Exec)
+	void CosmNextVessel();
+
 	/** Dev/QA: force the focused planet's PQS to one LOD level (Level < 0
 	 *  restores dynamic LOD). */
 	UFUNCTION(Exec)

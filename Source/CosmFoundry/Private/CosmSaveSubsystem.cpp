@@ -6,6 +6,8 @@
 #include "CosmSessionSubsystem.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
+#include "CosmVesselPartCatalog.h"
+#include "CosmVesselTypes.h"
 
 #include "Engine/World.h"
 #include "Misc/EngineVersion.h"
@@ -16,6 +18,93 @@
 #include "Misc/DateTime.h"
 #include "Misc/Paths.h"
 #include "EngineUtils.h"
+
+namespace
+{
+	void CaptureVesselSave(
+		AVessel& Vessel, FCosmVesselSave& OutSave, bool bControlled)
+	{
+		OutSave = FCosmVesselSave();
+		OutSave.VesselName = Vessel.GetName();
+		OutSave.bControlled = bControlled;
+		OutSave.UniPosM = Vessel.GetUniversePosMeters();
+		OutSave.UniVelMps = Vessel.GetUniverseVelMps();
+		OutSave.Rotation = Vessel.GetActorRotation();
+		OutSave.bOnRails = Vessel.IsOnRails();
+		OutSave.bLandedSleep = Vessel.IsLandedSleeping();
+		OutSave.CurrentStage = Vessel.GetCurrentStage();
+		OutSave.bHasStageFuelState = true;
+		OutSave.StageFuelKg = Vessel.GetStageFuelKgArray();
+		OutSave.PartStates = Vessel.GetPartStates();
+		OutSave.DecouplerLinks = Vessel.GetDecouplerLinks();
+
+		const UVesselDefinition* Definition = Vessel.GetVesselDefinition();
+		if (!Definition)
+		{
+			return;
+		}
+		for (const FCosmVesselPartInstance& Instance : Definition->Parts)
+		{
+			if (!Instance.Part)
+			{
+				continue;
+			}
+			FCosmVesselPartSave Part;
+			Part.PartId = Instance.Part->PartId;
+			Part.Stage = Instance.Stage;
+			Part.RelTransform = Instance.RelTransform;
+			OutSave.Parts.Add(Part);
+		}
+	}
+
+	UVesselDefinition* RebuildVesselDefinition(
+		const FCosmVesselSave& VesselSave, UObject* Outer)
+	{
+		if (VesselSave.Parts.Num() == 0)
+		{
+			return nullptr;
+		}
+		UVesselDefinition* Definition = NewObject<UVesselDefinition>(
+			Outer ? Outer : GetTransientPackage());
+		if (!Definition)
+		{
+			return nullptr;
+		}
+		for (const FCosmVesselPartSave& SavedPart : VesselSave.Parts)
+		{
+			UPartDefinition* Part = CosmPartCatalog::CreatePart(
+				Definition, SavedPart.PartId);
+			if (!Part)
+			{
+				continue;
+			}
+			FCosmVesselPartInstance& Instance = Definition->Parts.AddDefaulted_GetRef();
+			Instance.Part = Part;
+			Instance.Stage = SavedPart.Stage;
+			Instance.RelTransform = SavedPart.RelTransform;
+		}
+		return Definition->Parts.Num() > 0 ? Definition : nullptr;
+	}
+
+	void ApplyVesselSaveState(AVessel& Vessel, const FCosmVesselSave& VesselSave)
+	{
+		if (VesselSave.bOnRails)
+		{
+			Vessel.ForceRailsState(VesselSave.UniPosM, VesselSave.UniVelMps);
+		}
+		else
+		{
+			Vessel.SetUniverseState(VesselSave.UniPosM, VesselSave.UniVelMps);
+		}
+		Vessel.SetActorRotation(VesselSave.Rotation);
+		if (VesselSave.bHasStageFuelState)
+		{
+			Vessel.RestoreStageFuelState(
+				VesselSave.CurrentStage, VesselSave.StageFuelKg);
+		}
+		Vessel.SetLandedSleep(VesselSave.bLandedSleep);
+	}
+}
 
 void UCosmSaveSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -156,22 +245,44 @@ bool UCosmSaveSubsystem::BuildSave(
 		Save->Bodies.Add(BodySave);
 	}
 
-	AVessel* Vessel = FindSaveVessel();
-	if (Vessel)
+	AVessel* ControlledVessel = FindSaveVessel();
+	TArray<AVessel*> Vessels;
+	for (TActorIterator<AVessel> It(World); It; ++It)
+	{
+		Vessels.Add(*It);
+	}
+	if (!ControlledVessel && Vessels.Num() > 0)
+	{
+		ControlledVessel = Vessels[0];
+	}
+	Vessels.Sort([ControlledVessel](const AVessel& A, const AVessel& B)
+	{
+		if (&A == ControlledVessel) { return true; }
+		if (&B == ControlledVessel) { return false; }
+		return A.GetName() < B.GetName();
+	});
+	for (AVessel* Vessel : Vessels)
+	{
+		FCosmVesselSave VesselSave;
+		CaptureVesselSave(*Vessel, VesselSave, Vessel == ControlledVessel);
+		Save->Vessels.Add(MoveTemp(VesselSave));
+	}
+
+	if (ControlledVessel)
 	{
 		FCosmPlayerSave& Player = Save->Player;
 		Player.bValid = true;
-		Player.VesselName = Vessel->GetName();
-		Player.UniPosM = Vessel->GetUniversePosMeters();
-		Player.UniVelMps = Vessel->GetUniverseVelMps();
-		Player.Rotation = Vessel->GetActorRotation();
-		Player.bOnRails = Vessel->IsOnRails();
-		Player.bLandedSleep = Vessel->IsLandedSleeping();
-		Player.CurrentStage = Vessel->GetCurrentStage();
+		Player.VesselName = ControlledVessel->GetName();
+		Player.UniPosM = ControlledVessel->GetUniversePosMeters();
+		Player.UniVelMps = ControlledVessel->GetUniverseVelMps();
+		Player.Rotation = ControlledVessel->GetActorRotation();
+		Player.bOnRails = ControlledVessel->IsOnRails();
+		Player.bLandedSleep = ControlledVessel->IsLandedSleeping();
+		Player.CurrentStage = ControlledVessel->GetCurrentStage();
 		Player.bHasStageFuelState = true;
-		Player.StageFuelKg = Vessel->GetStageFuelKgArray();
-		Player.PartStates = Vessel->GetPartStates();
-		Player.DecouplerLinks = Vessel->GetDecouplerLinks();
+		Player.StageFuelKg = ControlledVessel->GetStageFuelKgArray();
+		Player.PartStates = ControlledVessel->GetPartStates();
+		Player.DecouplerLinks = ControlledVessel->GetDecouplerLinks();
 	}
 
 	if (Session)
@@ -308,20 +419,104 @@ bool UCosmSaveSubsystem::ApplySave(
 		}
 	}
 
-	AVessel* Vessel = FindSaveVessel();
-	if (Save.Player.bValid && !Save.Player.VesselName.IsEmpty())
+	TArray<AVessel*> LoadedVessels;
+	AVessel* ControlledVessel = nullptr;
+
+	auto FindVesselByName = [World](const FString& Name) -> AVessel*
 	{
+		if (Name.IsEmpty())
+		{
+			return nullptr;
+		}
 		for (TActorIterator<AVessel> It(World); It; ++It)
 		{
-			if (It->GetName() == Save.Player.VesselName)
+			if (It->GetName() == Name)
 			{
-				Vessel = *It;
+				return *It;
+			}
+		}
+		return nullptr;
+	};
+
+	if (Save.Vessels.Num() > 0)
+	{
+		FString ControlledName = Save.Player.VesselName;
+		for (const FCosmVesselSave& VesselSave : Save.Vessels)
+		{
+			if (VesselSave.bControlled)
+			{
+				ControlledName = VesselSave.VesselName;
 				break;
 			}
 		}
+
+		for (const FCosmVesselSave& VesselSave : Save.Vessels)
+		{
+			UVesselDefinition* Definition = RebuildVesselDefinition(
+				VesselSave, this);
+			AVessel* Vessel = FindVesselByName(VesselSave.VesselName);
+			if (!Vessel)
+			{
+				if (!Definition)
+				{
+					OutError = FString::Printf(
+						TEXT("Vessel '%s' has no saved parts and does not exist"),
+						*VesselSave.VesselName);
+					return false;
+				}
+				FActorSpawnParameters Params;
+				Params.SpawnCollisionHandlingOverride =
+					ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				Vessel = World->SpawnActorDeferred<AVessel>(
+					AVessel::StaticClass(), FTransform::Identity,
+					nullptr, nullptr,
+					ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+				if (!Vessel)
+				{
+					OutError = FString::Printf(
+						TEXT("Could not spawn saved vessel '%s'"),
+						*VesselSave.VesselName);
+					return false;
+				}
+				Vessel->SetVesselDefinition(Definition);
+				Vessel->FinishSpawning(FTransform::Identity);
+			}
+			else if (Definition)
+			{
+				Vessel->ApplyCraftDefinition(Definition);
+			}
+			ApplyVesselSaveState(*Vessel, VesselSave);
+			LoadedVessels.Add(Vessel);
+			if (VesselSave.bControlled
+				|| VesselSave.VesselName == ControlledName)
+			{
+				ControlledVessel = Vessel;
+			}
+		}
+
+		// A load is authoritative: remove vessels that are not in the save
+		// (e.g. a child left over from the session that is being replaced).
+		TArray<AVessel*> StaleVessels;
+		for (TActorIterator<AVessel> It(World); It; ++It)
+		{
+			if (*It && !LoadedVessels.Contains(*It))
+			{
+				StaleVessels.Add(*It);
+			}
+		}
+		for (AVessel* Stale : StaleVessels)
+		{
+			Stale->Destroy();
+		}
 	}
-	if (Save.Player.bValid)
+	else if (Save.Player.bValid)
 	{
+		// Schema 1: one controlled vessel, rebuilt from the VAB recipe.
+		AVessel* Vessel = FindVesselByName(Save.Player.VesselName);
+		if (!Vessel)
+		{
+			Vessel = FindSaveVessel();
+		}
 		if (!Vessel)
 		{
 			OutError = TEXT("Save contains a vessel but the world has none");
@@ -348,19 +543,34 @@ bool UCosmSaveSubsystem::ApplySave(
 				Save.Player.CurrentStage, Save.Player.StageFuelKg);
 		}
 		Vessel->SetLandedSleep(Save.Player.bLandedSleep);
+		LoadedVessels.Add(Vessel);
+		ControlledVessel = Vessel;
 	}
 
-	if (Vessel)
+	if (!ControlledVessel && LoadedVessels.Num() > 0)
 	{
-		Origin->SetFocusActor(Vessel);
-		Origin->InitializeOriginAt(Vessel->GetUniversePosMeters());
+		ControlledVessel = LoadedVessels[0];
+	}
+	if (ControlledVessel)
+	{
+		Origin->SetFocusActor(ControlledVessel);
+		Origin->InitializeOriginAt(ControlledVessel->GetUniversePosMeters());
 		Origin->SetRebaseEnabled(true);
-		Vessel->SetActorLocation(FVector::ZeroVector);
+
+		// Every vessel must be re-mapped through the origin chosen for the
+		// controlled ship; the state setters above ran against the pre-load
+		// origin and are intentionally overwritten here.
+		for (AVessel* Vessel : LoadedVessels)
+		{
+			Vessel->SetActorLocation(
+				Origin->ToWorldCm(Vessel->GetUniversePosMeters()));
+		}
+
 		if (APlayerController* PC = World->GetFirstPlayerController())
 		{
-			if (PC->GetPawn() != Vessel)
+			if (PC->GetPawn() != ControlledVessel)
 			{
-				PC->Possess(Vessel);
+				PC->Possess(ControlledVessel);
 			}
 		}
 	}

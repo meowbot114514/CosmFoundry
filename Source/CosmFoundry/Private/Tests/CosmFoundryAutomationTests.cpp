@@ -1084,6 +1084,22 @@ bool FCosmSaveRoundTripTest::RunTest(const FString& Parameters)
 	Save->Session.HandoffStage = 1;
 	Save->Session.HandoffStageFuelKg = { 100.0, 250.0 };
 
+	FCosmVesselSave ChildSave;
+	ChildSave.VesselName = TEXT("SaveTestChild");
+	ChildSave.UniPosM = FVector(2.2e8, 3.1e7, -4.1e6);
+	ChildSave.UniVelMps = FVector(11.0, -21.0, 31.0);
+	ChildSave.Rotation = FRotator(1.0, 2.0, 3.0);
+	ChildSave.bOnRails = true;
+	ChildSave.CurrentStage = 0;
+	ChildSave.bHasStageFuelState = true;
+	ChildSave.StageFuelKg = { 50.0 };
+	FCosmVesselPartSave ChildPart;
+	ChildPart.PartId = TEXT("tank_s_long");
+	ChildPart.Stage = 0;
+	ChildPart.RelTransform.SetLocation(FVector(0.0, 0.0, -100.0));
+	ChildSave.Parts.Add(ChildPart);
+	Save->Vessels.Add(ChildSave);
+
 	FString Error;
 	TestTrue(TEXT("Header validates"), UCosmSaveGame::ValidateHeader(Save->Header, Error));
 
@@ -1127,6 +1143,24 @@ bool FCosmSaveRoundTripTest::RunTest(const FString& Parameters)
 			Loaded->Session.Landing.Direction.Equals(FVector(1.0, 0.0, 0.0), 1.0e-9));
 		TestEqual(TEXT("Handoff stage round-trips"),
 			Loaded->Session.HandoffStage, 1);
+		TestEqual(TEXT("Multi-vessel count round-trips"),
+			Loaded->Vessels.Num(), 1);
+		if (Loaded->Vessels.Num() == 1)
+		{
+			TestEqual(TEXT("Saved child name round-trips"),
+				Loaded->Vessels[0].VesselName, FString(TEXT("SaveTestChild")));
+			TestTrue(TEXT("Saved child position round-trips"),
+				Loaded->Vessels[0].UniPosM.Equals(
+					Save->Vessels[0].UniPosM, 1.0e-6));
+			TestEqual(TEXT("Saved child part count round-trips"),
+				Loaded->Vessels[0].Parts.Num(), 1);
+			if (Loaded->Vessels[0].Parts.Num() == 1)
+			{
+				TestEqual(TEXT("Saved child part id round-trips"),
+					Loaded->Vessels[0].Parts[0].PartId,
+					FName(TEXT("tank_s_long")));
+			}
+		}
 	}
 	UGameplayStatics::DeleteGameInSlot(Slot, 0);
 	return bLoaded;

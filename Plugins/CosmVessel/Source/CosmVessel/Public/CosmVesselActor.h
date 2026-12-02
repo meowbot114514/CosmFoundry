@@ -128,6 +128,7 @@ public:
 	double LastMassUpdateKg = -1.0;
 
 	void SetVesselDefinition(UVesselDefinition* InDefinition) { VesselDefinition = InDefinition; }
+	const UVesselDefinition* GetVesselDefinition() const { return VesselDefinition; }
 	void ApplyVabConfig(const FCosmVabConfig& Config);
 	/** Apply an arbitrary VAB-authored definition as a fresh, fully fuelled stack. */
 	void ApplyCraftDefinition(UVesselDefinition* InDefinition);
