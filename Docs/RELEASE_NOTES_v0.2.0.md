@@ -41,6 +41,7 @@ Windows\CosmFoundry.exe
 - 首发 Release 暂时保留开发期参数 HUD（左上角 `SKY` / `ORBIT` / `VESSEL` / `TERRAIN` / `FPS`），与开发版一致；
 - v0.2.0 使用 Development 配置打包；后续会把参数 HUD 改为 Canvas/Slate 自绘后再切回 Shipping；
 - 打包版 Demo 启动带重试：等待世界、飞行器和行星高度场就绪后再放置基地，避免落在海上/停留在 survey pawn；
+- 打包时强制 cook 引擎地形顶点色、无光照网格和银河天空盒材质，修复 Release 地面回退成棋盘格、天空盒丢失的问题；
 - 28/28 自动化测试通过。
 
 ## 3. 推荐启动方式
@@ -70,7 +71,8 @@ Windows\CosmFoundry.exe
 B       进入 VAB
 LAUNCH  在发射台生成新飞行器
 W/S     油门
-A/D     俯仰
+Up/Down 俯仰
+A/D     滚转
 Q/E     偏航
 Space   分级
 T       SAS
@@ -79,6 +81,8 @@ Y       把视角切回赤道基地（飞行器继续飞）
 M       系统地图
 Esc     退出/关闭界面
 ```
+
+> 起飞后先垂直爬升，10 km 以上用 `Up/Down` 缓慢压杆做重力转弯；一直垂直飞会掉回大气层，再入时可能因过热损失第一级。
 
 ## 5. 验证基线
 
@@ -113,10 +117,6 @@ Docs:    8 modules x 5 docs OK
 CosmFoundry-v0.2.0-Win64.sha256
 ```
 
-```text
-FA033B77A54B84230027E620B01A3A2BF93A9123450E17E967A8B1A40FFB5C72
-```
-
-解压/运行前请用该 SHA256 校验 `CosmFoundry-v0.2.0-Win64.zip`。
+解压/运行前请用该 SHA256 校验 `CosmFoundry-v0.2.0-Win64.zip`。Hash 也会显示在 GitHub Release 页面；包内不写死 zip 的 hash，避免“改文档导致 hash 变化”的自引用问题。
 
 > GitHub 的 tag 页面会自动附带 `Source code (zip)` / `Source code (tar.gz)`，那只是仓库源码，不是可运行游戏包；请下载 Release 资产里的 `CosmFoundry-v0.2.0-Win64.zip`（约 697 MB）。
