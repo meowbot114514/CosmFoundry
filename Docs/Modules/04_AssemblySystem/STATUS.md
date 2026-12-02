@@ -1,8 +1,8 @@
 # 04 · Assembly System — 当前进度
 
-> 更新：2026-12-01  
+> 更新：2026-12-02
 > 成熟度：Beta  
-> 完成度：68%
+> 完成度：76%
 
 ## 1. 已完成
 
@@ -12,6 +12,8 @@
 - 结构化配方 `FCosmVabConfig`（stage/booster/tank/engine/payload/strut）。
 - craft JSON `format = cosmfoundry.vab.craft`、`schema = 1`，加载校验/未知 PartId 跳过。
 - 发射到地面/轨道，继承定义/stage/燃料。
+- 3D 变换 gizmo：X/Y/Z 平移轴 + 偏航环，拖动选中部件及子树；`SNAP` 节点/中心线/10 cm 网格吸附。
+- `LAUNCH` 改为在选定发射场**新建** `AVessel`（满燃料、stage 0）；原飞船保留原轨道/位置。
 - 分级丢弃与简化 debris。
 - `FCosmDecouplerLink`：分离器 stage/父 stage/子零件索引/局部冲量；按 stage 排序。
 - `AVessel::GetDecouplerLinks`；`InputStage` 使用链接冲量分离 debris。

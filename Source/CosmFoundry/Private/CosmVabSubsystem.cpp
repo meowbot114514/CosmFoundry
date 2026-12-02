@@ -28,6 +28,8 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Kismet/GameplayStatics.h"
+#include "SceneTypes.h"
 #include "HAL/FileManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -163,7 +165,11 @@ void UCosmVabSubsystem::Tick(float DeltaTime)
 		}
 	}
 
-	UpdateHover();
+	UpdateGizmoDrag();
+	if (!bGizmoDragging)
+	{
+		UpdateHover();
+	}
 	DrawVabDebug();
 
 	if (bLaunching)
@@ -384,60 +390,60 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 	{
 		KeptHangarUniM = Origin->ToUniverseM(Hangar->GetActorLocation());
 	}
-	if (Origin && SourceVessel)
+	AVessel* ReturnVessel = LaunchVessel
+		? LaunchVessel.Get() : SourceVessel.Get();
+	if (Origin && ReturnVessel)
 	{
-		// Re-anchor the floating origin to the vessel before handing the
-		// camera back; the VAB anchored it to the surface pad.
+		// Re-anchor the floating origin to the ship that will be controlled
+		// after the VAB: the new pad vessel for a launch, otherwise the source.
 		Origin->SetFrameDragEnabled(true);
 		Origin->SetRebaseEnabled(true);
-		Origin->InitializeOriginAt(SourceVessel->GetUniversePosMeters());
-		SourceVessel->SetActorLocation(
-			Origin->ToWorldCm(SourceVessel->GetUniversePosMeters()));
+		Origin->InitializeOriginAt(ReturnVessel->GetUniversePosMeters());
+		ReturnVessel->SetActorLocation(
+			Origin->ToWorldCm(ReturnVessel->GetUniversePosMeters()));
 	}
-	if (bKeepHangar && Origin)
+	if (bKeepHangar && Origin && Hangar)
 	{
-		// The vessel was placed 280 m outside the open front. After the
-		// origin moved to the vessel, keep the shed at the correct relative
-		// position so the pad remains under the rocket.
+		// Keep the shed at the pad under the new origin mapping.
 		Hangar->SetActorLocation(Origin->ToWorldCm(KeptHangarUniM));
-
-		// Re-place the rocket after the origin rebase with the current pad
-		// universe position. The earlier placement used the pre-rebase
-		// origin and could be tens of kilometres away by the time the model
-		// was rendered.
-		if (SourceVessel)
-		{
-			if (!HomeBodyHandle.IsValid())
-			{
-				LocateHomeBody();
-			}
-			FVector PadLoc;
-			FVector PadUp;
-			FVector PadForward;
-			Hangar->GetLaunchPadWorld(PadLoc, PadUp, PadForward);
-			FCosmBodyInfo PadInfo;
-			UCosmOrbitSubsystem* PadOrbit = World
-				? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-			if (PadOrbit && PadOrbit->GetBodyInfo(HomeBodyHandle, PadInfo))
-			{
-				const FVector PadUniM = Origin->ToUniverseM(PadLoc);
-				const FVector RelPosM = PadUniM - PadInfo.UniPosM;
-				SourceVessel->SetBodyRelativeState(
-					HomeBodyHandle, RelPosM, FVector::ZeroVector);
-				SourceVessel->AlignToLaunchPad(PadUp, PadForward);
-				SourceVessel->SetActorLocation(PadLoc);
-				SourceVessel->SetActorRotation(
-					FRotationMatrix::MakeFromXZ(PadForward, PadUp).Rotator());
-				SourceVessel->SetGroundContact(RelPosM.Size(), 0.0);
-				SourceVessel->SetLandedSleep(true);
-			}
-		}
 	}
+
+	// The source vessel is never moved or replaced by a launch; it returns to
+	// the exact universe state it had when the VAB was entered.
 	if (SourceVessel)
 	{
+		if (Origin)
+		{
+			SourceVessel->SetActorLocation(
+				Origin->ToWorldCm(SourceVessel->GetUniversePosMeters()));
+		}
 		SourceVessel->SetActorHiddenInGame(false);
 		SourceVessel->SetActorTickEnabled(true);
 		SourceVessel->SetActorEnableCollision(true);
+	}
+
+	if (LaunchVessel)
+	{
+		if (Origin)
+		{
+			LaunchVessel->SetActorLocation(
+				Origin->ToWorldCm(LaunchVessel->GetUniversePosMeters()));
+		}
+		if (PC)
+		{
+			PC->Possess(LaunchVessel);
+			if (bHasLaunchView)
+			{
+				PC->SetControlRotation(LaunchViewRotation);
+			}
+		}
+		if (Origin)
+		{
+			Origin->SetFocusActor(LaunchVessel);
+		}
+	}
+	else if (SourceVessel)
+	{
 		if (PC)
 		{
 			PC->Possess(SourceVessel);
@@ -446,12 +452,12 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 				PC->SetControlRotation(LaunchViewRotation);
 			}
 		}
-		bHasLaunchView = false;
 		if (Origin)
 		{
 			Origin->SetFocusActor(SourceVessel);
 		}
 	}
+	bHasLaunchView = false;
 
 	if (PC)
 	{
@@ -497,6 +503,7 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 	}
 	bLocalMapMode = false;
 	SourceVessel = nullptr;
+	LaunchVessel = nullptr;
 	PC = nullptr;
 }
 
@@ -2066,66 +2073,90 @@ void UCosmVabSubsystem::FinishLaunch()
 	{
 		LocateHomeBody();
 	}
-	ApplyCraftToVessel();
-
 	UWorld* World = GetWorld();
 	UCosmOriginSubsystem* Origin = World
 		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	if (!World || !Hangar || !Origin || !Orbit)
+	{
+		Notify(TEXT("Launch failed: hangar/world unavailable."), true);
+		return;
+	}
+
+	UVesselDefinition* Definition = BuildDefinition(this);
+	if (!Definition || Definition->Parts.Num() == 0)
+	{
+		Notify(TEXT("Launch failed: the craft has no parts."), true);
+		return;
+	}
+
 	FCosmBodyInfo Info;
-	if (SourceVessel && Hangar && Origin && Orbit
-		&& Orbit->GetBodyInfo(HomeBodyHandle, Info))
+	if (!Orbit->GetBodyInfo(HomeBodyHandle, Info))
 	{
-		FVector PadLoc;
-		FVector PadUp;
-		FVector PadForward;
-		Hangar->GetLaunchPadWorld(PadLoc, PadUp, PadForward);
-
-		const FVector PadUniM = Origin->ToUniverseM(PadLoc);
-		const FVector RelPosM = PadUniM - Info.UniPosM;
-		// Park with an explicitly zero body-relative velocity. Using the
-		// body's absolute velocity here fed the manual integrator a huge
-		// sideways velocity, which is what made the rocket slide on the pad.
-		SourceVessel->SetBodyRelativeState(
-			HomeBodyHandle, RelPosM, FVector::ZeroVector);
-		SourceVessel->AlignToLaunchPad(PadUp, PadForward);
-		SourceVessel->SetActorLocation(PadLoc);
-		SourceVessel->SetActorRotation(
-			FRotationMatrix::MakeFromXZ(PadForward, PadUp).Rotator());
-		// Contact rest distance is the pad-top radius from the body centre,
-		// not a 1 m offset. The old value never reached the ground.
-		SourceVessel->SetGroundContact(RelPosM.Size(), 0.0);
-		SourceVessel->SetLandedSleep(true);
-		SourceVessel->SetCameraWorldClamp(
-			Origin->ToWorldCm(Info.UniPosM),
-			(Info.SurfaceRadiusM + 5.0) * 100.0);
-		// Default post-rollout view: look from outside the pad toward the
-		// rocket and the open hangar behind it.
-		LaunchViewRotation =
-			FRotationMatrix::MakeFromXZ(PadForward, PadUp).Rotator();
-		bHasLaunchView = true;
-	}
-	else if (SourceVessel && Hangar)
-	{
-		FVector PadLoc;
-		FVector PadUp;
-		FVector PadForward;
-		Hangar->GetLaunchPadWorld(PadLoc, PadUp, PadForward);
-		SourceVessel->SetActorLocation(PadLoc);
-		SourceVessel->SetActorRotation(
-			FRotationMatrix::MakeFromXZ(PadForward, PadUp).Rotator());
+		Notify(TEXT("Launch failed: home body unavailable."), true);
+		return;
 	}
 
+	FVector PadLoc;
+	FVector PadUp;
+	FVector PadForward;
+	Hangar->GetLaunchPadWorld(PadLoc, PadUp, PadForward);
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride =
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AVessel* NewVessel = World->SpawnActorDeferred<AVessel>(
+		AVessel::StaticClass(), FTransform::Identity,
+		nullptr, nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!NewVessel)
+	{
+		Notify(TEXT("Launch failed: could not create the vessel."), true);
+		return;
+	}
+	NewVessel->SetVesselDefinition(Definition);
+	NewVessel->FinishSpawning(FTransform::Identity);
+	// Full propellant and stage 0 for a freshly rolled-out craft.
+	NewVessel->ApplyCraftDefinition(Definition);
+
+	const FVector PadUniM = Origin->ToUniverseM(PadLoc);
+	const FVector RelPosM = PadUniM - Info.UniPosM;
+	// Park with an explicitly zero body-relative velocity. Using the body's
+	// absolute velocity here feeds the manual integrator a huge sideways
+	// velocity and makes the rocket slide on the pad.
+	NewVessel->SetBodyRelativeState(
+		HomeBodyHandle, RelPosM, FVector::ZeroVector);
+	NewVessel->AlignToLaunchPad(PadUp, PadForward);
+	NewVessel->SetActorLocation(PadLoc);
+	NewVessel->SetActorRotation(
+		FRotationMatrix::MakeFromXZ(PadForward, PadUp).Rotator());
+	NewVessel->SetGroundContact(RelPosM.Size(), 0.0);
+	NewVessel->SetLandedSleep(true);
+	NewVessel->SetCameraWorldClamp(
+		Origin->ToWorldCm(Info.UniPosM),
+		(Info.SurfaceRadiusM + 5.0) * 100.0);
+
+	// Default post-rollout view: look from outside the pad toward the new
+	// rocket and the open hangar behind it.
+	LaunchViewRotation =
+		FRotationMatrix::MakeFromXZ(PadForward, PadUp).Rotator();
+	bHasLaunchView = true;
+	LaunchVessel = NewVessel;
 	bKeepHangarOnLaunch = true;
+
 	if (GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(
 			-1, 8.0f, FColor::Green,
 			FString::Printf(
-				TEXT("ROCKET ON PAD: %s - W throttle, Space stage, manual launch"),
+				TEXT("NEW VESSEL ON PAD: %s - source vessel remains in place, W throttle, Space stage"),
 				*CraftName));
 	}
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmVab: launched new vessel '%s' at pad %s (source '%s' kept)"),
+		*NewVessel->GetName(), *PadLoc.ToCompactString(),
+		SourceVessel ? *SourceVessel->GetName() : TEXT("none"));
 	ExitVab(false);
 }
 
@@ -2190,6 +2221,580 @@ bool UCosmVabSubsystem::IsFreeCamera() const
 	return VabPawn && VabPawn->IsFreeCamera();
 }
 
+void UCosmVabSubsystem::ToggleSnap()
+{
+	bSnapEnabled = !bSnapEnabled;
+	Notify(bSnapEnabled
+		? TEXT("Snap ON: grid + attach nodes")
+		: TEXT("Snap OFF: free placement"), false);
+}
+
+FString UCosmVabSubsystem::GetGizmoHint() const
+{
+	return FString::Printf(
+		TEXT("%s\nLMB drag axis: move   ring: rotate"),
+		bSnapEnabled ? TEXT("SNAP ON") : TEXT("SNAP OFF"));
+}
+
+void UCosmVabSubsystem::CollectSubtree(int32 Root, TArray<int32>& Out) const
+{
+	if (!Parts.IsValidIndex(Root) || Out.Contains(Root))
+	{
+		return;
+	}
+	Out.Add(Root);
+	for (int32 Index = 0; Index < Parts.Num(); ++Index)
+	{
+		if (Parts[Index].Parent == Root)
+		{
+			CollectSubtree(Index, Out);
+		}
+	}
+}
+
+FVector UCosmVabSubsystem::GetPartCenterLocal(int32 Index) const
+{
+	return Parts.IsValidIndex(Index)
+		? Parts[Index].Transform.GetLocation() : FVector::ZeroVector;
+}
+
+FVector UCosmVabSubsystem::GetPartNodeLocal(int32 Index, bool bTop) const
+{
+	if (!Parts.IsValidIndex(Index))
+	{
+		return FVector::ZeroVector;
+	}
+	const FCosmVabPart& Part = Parts[Index];
+	const double HalfZ = Part.Part ? Part.Part->MeshScaleM.Z * 50.0 : 0.0;
+	const FVector Axis = Part.Transform.GetRotation().RotateVector(
+		FVector(0.0, 0.0, bTop ? HalfZ : -HalfZ));
+	return Part.Transform.GetLocation() + Axis;
+}
+
+double UCosmVabSubsystem::GetPartRadiusCm(int32 Index) const
+{
+	if (!Parts.IsValidIndex(Index) || !Parts[Index].Part)
+	{
+		return 0.0;
+	}
+	return FMath::Max(
+		Parts[Index].Part->MeshScaleM.X,
+		Parts[Index].Part->MeshScaleM.Y) * 50.0;
+}
+
+double UCosmVabSubsystem::GetGizmoAxisLengthCm() const
+{
+	const double Radius = GetPartRadiusCm(SelectedIndex);
+	return FMath::Clamp(Radius * 2.5, 140.0, 700.0);
+}
+
+bool UCosmVabSubsystem::FindGizmoSnap(
+	FVector& OutAdjustment, int32& OutParent,
+	ECosmVabAttach& OutAttach) const
+{
+	OutAdjustment = FVector::ZeroVector;
+	OutParent = INDEX_NONE;
+	OutAttach = ECosmVabAttach::Root;
+	if (!Parts.IsValidIndex(SelectedIndex))
+	{
+		return false;
+	}
+
+	constexpr double SnapDistanceCm = 45.0;
+	const FVector SelectedTop = GetPartNodeLocal(SelectedIndex, true);
+	const FVector SelectedBottom = GetPartNodeLocal(SelectedIndex, false);
+	const FVector SelectedCenter = GetPartCenterLocal(SelectedIndex);
+	const double SelectedRadius = GetPartRadiusCm(SelectedIndex);
+	double BestDist = SnapDistanceCm;
+
+	for (int32 Index = 0; Index < Parts.Num(); ++Index)
+	{
+		if (Index == SelectedIndex || GizmoSubtree.Contains(Index)
+			|| !Parts[Index].Part)
+		{
+			continue;
+		}
+		const FVector OtherTop = GetPartNodeLocal(Index, true);
+		const FVector OtherBottom = GetPartNodeLocal(Index, false);
+		const FVector OtherCenter = GetPartCenterLocal(Index);
+		const double OtherRadius = GetPartRadiusCm(Index);
+
+		// Stack the selected part's bottom onto another part's top.
+		double Dist = FVector::Dist(SelectedBottom, OtherTop);
+		if (Dist < BestDist)
+		{
+			BestDist = Dist;
+			OutAdjustment = OtherTop - SelectedBottom;
+			OutParent = Index;
+			OutAttach = ECosmVabAttach::Top;
+		}
+		// ...or its top onto another part's bottom.
+		Dist = FVector::Dist(SelectedTop, OtherBottom);
+		if (Dist < BestDist)
+		{
+			BestDist = Dist;
+			OutAdjustment = OtherBottom - SelectedTop;
+			OutParent = Index;
+			OutAttach = ECosmVabAttach::Bottom;
+		}
+		// Radial snap: the selected part centre onto one of four side nodes.
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			const double Angle = UE_DOUBLE_PI * 0.5 * Side;
+			const FVector Dir = Parts[Index].Transform.GetRotation().RotateVector(
+				FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0));
+			const FVector Node = OtherCenter
+				+ Dir * (OtherRadius + SelectedRadius);
+			Dist = FVector::Dist(SelectedCenter, Node);
+			if (Dist < BestDist)
+			{
+				BestDist = Dist;
+				OutAdjustment = Node - SelectedCenter;
+				OutParent = Index;
+				OutAttach = ECosmVabAttach::Radial;
+			}
+		}
+	}
+	return OutParent != INDEX_NONE;
+}
+
+bool UCosmVabSubsystem::TryBeginGizmoDrag()
+{
+	if (!bInVab || bLaunching || !PC || !Hangar
+		|| !Parts.IsValidIndex(SelectedIndex)
+		|| PendingPartId != NAME_None)
+	{
+		return false;
+	}
+	USceneComponent* CraftRoot = Hangar->GetCraftRoot();
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+	if (!CraftRoot || !PC->GetMousePosition(MouseX, MouseY))
+	{
+		return false;
+	}
+	const FVector2D Mouse(MouseX, MouseY);
+	const FTransform RootTransform = CraftRoot->GetComponentTransform();
+	const FVector Center = GetPartCenterLocal(SelectedIndex);
+	const FVector WorldCenter = RootTransform.TransformPosition(Center);
+	const double AxisLength = GetGizmoAxisLengthCm();
+	const FVector WorldAxes[3] = {
+		RootTransform.TransformVectorNoScale(FVector(1.0, 0.0, 0.0)),
+		RootTransform.TransformVectorNoScale(FVector(0.0, 1.0, 0.0)),
+		RootTransform.TransformVectorNoScale(FVector(0.0, 0.0, 1.0))
+	};
+
+	FVector2D CenterScreen;
+	if (!UGameplayStatics::ProjectWorldToScreen(
+		PC, WorldCenter, CenterScreen, true))
+	{
+		return false;
+	}
+
+	auto DistToSegment = [](const FVector2D& Point,
+		const FVector2D& A, const FVector2D& B)
+	{
+		const FVector2D AB = B - A;
+		const double Denom = FMath::Max(AB.SizeSquared(), 1.0);
+		const double T = FMath::Clamp(
+			FVector2D::DotProduct(Point - A, AB) / Denom, 0.0, 1.0);
+		return (Point - (A + AB * T)).Size();
+	};
+
+	ECosmVabGizmoMode BestMode = ECosmVabGizmoMode::None;
+	double BestDist = 18.0;
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		FVector2D EndScreen;
+		if (!UGameplayStatics::ProjectWorldToScreen(
+			PC, WorldCenter + WorldAxes[Axis] * AxisLength,
+			EndScreen, true))
+		{
+			continue;
+		}
+		FVector2D Direction = EndScreen - CenterScreen;
+		if (Direction.Size() < 4.0)
+		{
+			continue;
+		}
+		if (Direction.Size() < 24.0)
+		{
+			EndScreen = CenterScreen + Direction.GetSafeNormal() * 90.0;
+		}
+		const double Dist = DistToSegment(Mouse, CenterScreen, EndScreen);
+		if (Dist < BestDist)
+		{
+			BestDist = Dist;
+			BestMode = Axis == 0 ? ECosmVabGizmoMode::AxisX
+				: (Axis == 1 ? ECosmVabGizmoMode::AxisY
+					: ECosmVabGizmoMode::AxisZ);
+		}
+	}
+
+	// Yaw ring in the craft XY plane.
+	const double RingRadius = AxisLength * 0.85;
+	constexpr int32 RingSegments = 48;
+	FVector2D PrevScreen;
+	bool bHavePrev = false;
+	for (int32 Index = 0; Index <= RingSegments; ++Index)
+	{
+		const double Angle = 2.0 * UE_DOUBLE_PI
+			* static_cast<double>(Index % RingSegments) / RingSegments;
+		const FVector Local = Center + FVector(
+			FMath::Cos(Angle) * RingRadius,
+			FMath::Sin(Angle) * RingRadius, 0.0);
+		FVector2D Screen;
+		if (!UGameplayStatics::ProjectWorldToScreen(
+			PC, RootTransform.TransformPosition(Local), Screen, true))
+		{
+			bHavePrev = false;
+			continue;
+		}
+		if (bHavePrev)
+		{
+			const double Dist = DistToSegment(Mouse, PrevScreen, Screen);
+			if (Dist < 14.0 && Dist < BestDist)
+			{
+				BestDist = Dist;
+				BestMode = ECosmVabGizmoMode::Yaw;
+			}
+		}
+		PrevScreen = Screen;
+		bHavePrev = true;
+	}
+
+	if (BestMode == ECosmVabGizmoMode::None)
+	{
+		return false;
+	}
+
+	GizmoMode = BestMode;
+	GizmoStartMouse = Mouse;
+	GizmoStartCenter = Center;
+	GizmoAxisLocal = BestMode == ECosmVabGizmoMode::AxisX
+		? FVector(1.0, 0.0, 0.0)
+		: (BestMode == ECosmVabGizmoMode::AxisY
+			? FVector(0.0, 1.0, 0.0) : FVector(0.0, 0.0, 1.0));
+	GizmoAppliedCm = 0.0;
+	GizmoAppliedYawDeg = 0.0;
+	GizmoStartParent = Parts[SelectedIndex].Parent;
+	GizmoStartAttach = Parts[SelectedIndex].ParentAttach;
+	GizmoSnapParent = INDEX_NONE;
+	GizmoSnapAttach = ECosmVabAttach::Root;
+	bGizmoSnapped = false;
+	bGizmoDetached = false;
+	bGizmoUndoPushed = false;
+	GizmoSubtree.Reset();
+	CollectSubtree(SelectedIndex, GizmoSubtree);
+	GizmoStartTransforms.Reset();
+	for (const int32 Index : GizmoSubtree)
+	{
+		GizmoStartTransforms.Add(Parts[Index].Transform);
+	}
+	bGizmoDragging = true;
+	return true;
+}
+
+void UCosmVabSubsystem::ApplyGizmoTranslation(double Cm)
+{
+	const FVector Delta = GizmoAxisLocal * Cm;
+	for (int32 Index = 0; Index < GizmoSubtree.Num(); ++Index)
+	{
+		const int32 PartIndex = GizmoSubtree[Index];
+		if (!Parts.IsValidIndex(PartIndex)
+			|| !GizmoStartTransforms.IsValidIndex(Index))
+		{
+			continue;
+		}
+		FTransform Transform = GizmoStartTransforms[Index];
+		Transform.SetLocation(Transform.GetLocation() + Delta);
+		Parts[PartIndex].Transform = Transform;
+	}
+
+	bGizmoSnapped = false;
+	GizmoSnapParent = INDEX_NONE;
+	if (bSnapEnabled)
+	{
+		FVector Adjustment;
+		int32 ParentIndex = INDEX_NONE;
+		ECosmVabAttach Attach = ECosmVabAttach::Root;
+		if (FindGizmoSnap(Adjustment, ParentIndex, Attach))
+		{
+			for (const int32 PartIndex : GizmoSubtree)
+			{
+				if (Parts.IsValidIndex(PartIndex))
+				{
+					Parts[PartIndex].Transform.SetLocation(
+						Parts[PartIndex].Transform.GetLocation() + Adjustment);
+				}
+			}
+			GizmoSnapParent = ParentIndex;
+			GizmoSnapAttach = Attach;
+			bGizmoSnapped = true;
+			GizmoSnapPoint = Attach == ECosmVabAttach::Top
+				? GetPartNodeLocal(SelectedIndex, false)
+				: (Attach == ECosmVabAttach::Bottom
+					? GetPartNodeLocal(SelectedIndex, true)
+					: GetPartCenterLocal(SelectedIndex));
+		}
+		else
+		{
+			// Grid fallback: keep stacks on the centreline and round Z.
+			const FVector Center = GetPartCenterLocal(SelectedIndex);
+			FVector Snapped = Center;
+			if (FMath::Abs(Snapped.X) < 25.0) { Snapped.X = 0.0; }
+			if (FMath::Abs(Snapped.Y) < 25.0) { Snapped.Y = 0.0; }
+			Snapped.Z = FMath::RoundToDouble(Snapped.Z / 10.0) * 10.0;
+			const FVector GridAdjustment = Snapped - Center;
+			if (!GridAdjustment.IsNearlyZero(0.1))
+			{
+				for (const int32 PartIndex : GizmoSubtree)
+				{
+					if (Parts.IsValidIndex(PartIndex))
+					{
+						Parts[PartIndex].Transform.SetLocation(
+							Parts[PartIndex].Transform.GetLocation()
+							+ GridAdjustment);
+					}
+				}
+			}
+			GizmoSnapPoint = Snapped;
+		}
+	}
+	GizmoAppliedCm = Cm;
+	UpdatePreviewTransforms();
+}
+
+void UCosmVabSubsystem::ApplyGizmoYaw(double DeltaDeg)
+{
+	const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(DeltaDeg));
+	for (int32 Index = 0; Index < GizmoSubtree.Num(); ++Index)
+	{
+		const int32 PartIndex = GizmoSubtree[Index];
+		if (!Parts.IsValidIndex(PartIndex)
+			|| !GizmoStartTransforms.IsValidIndex(Index))
+		{
+			continue;
+		}
+		FTransform Transform = GizmoStartTransforms[Index];
+		const FVector Relative =
+			Transform.GetLocation() - GizmoStartCenter;
+		Transform.SetLocation(
+			GizmoStartCenter + Rotation.RotateVector(Relative));
+		Transform.SetRotation(
+			(Rotation * Transform.GetRotation()).GetNormalized());
+		Parts[PartIndex].Transform = Transform;
+	}
+	GizmoAppliedYawDeg = DeltaDeg;
+	bGizmoSnapped = false;
+	UpdatePreviewTransforms();
+}
+
+void UCosmVabSubsystem::UpdateGizmoDrag()
+{
+	if (!bGizmoDragging || !PC || !Hangar)
+	{
+		return;
+	}
+	const bool bLmbDown = FSlateApplication::IsInitialized()
+		&& FSlateApplication::Get().GetPressedMouseButtons()
+			.Contains(EKeys::LeftMouseButton);
+	if (!bLmbDown)
+	{
+		EndGizmoDrag();
+		return;
+	}
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+	if (!PC->GetMousePosition(MouseX, MouseY))
+	{
+		return;
+	}
+	const FVector2D Mouse(MouseX, MouseY);
+	const FVector2D MouseDelta = Mouse - GizmoStartMouse;
+
+	if (GizmoMode == ECosmVabGizmoMode::Yaw)
+	{
+		double DeltaDeg = MouseDelta.X * 0.6;
+		if (bSnapEnabled)
+		{
+			DeltaDeg = FMath::RoundToDouble(DeltaDeg / 15.0) * 15.0;
+		}
+		DeltaDeg = FMath::Clamp(DeltaDeg, -180.0, 180.0);
+		if (!bGizmoUndoPushed && FMath::Abs(DeltaDeg) > 0.5)
+		{
+			PushUndo();
+			bGizmoUndoPushed = true;
+		}
+		ApplyGizmoYaw(DeltaDeg);
+		return;
+	}
+
+	USceneComponent* CraftRoot = Hangar->GetCraftRoot();
+	if (!CraftRoot)
+	{
+		return;
+	}
+	const FTransform RootTransform = CraftRoot->GetComponentTransform();
+	const FVector WorldCenter =
+		RootTransform.TransformPosition(GizmoStartCenter);
+	const FVector WorldAxis =
+		RootTransform.TransformVectorNoScale(GizmoAxisLocal);
+	const double AxisLength = GetGizmoAxisLengthCm();
+	FVector2D StartScreen;
+	FVector2D EndScreen;
+	if (!UGameplayStatics::ProjectWorldToScreen(
+			PC, WorldCenter, StartScreen, true)
+		|| !UGameplayStatics::ProjectWorldToScreen(
+			PC, WorldCenter + WorldAxis * AxisLength, EndScreen, true))
+	{
+		return;
+	}
+	const FVector2D ScreenAxis = EndScreen - StartScreen;
+	const double PixelsPerCm = ScreenAxis.Size() / FMath::Max(AxisLength, 1.0);
+	if (PixelsPerCm < 1.0e-4)
+	{
+		return;
+	}
+	const double Cm = FVector2D::DotProduct(
+		MouseDelta, ScreenAxis.GetSafeNormal()) / PixelsPerCm;
+	if (!bGizmoUndoPushed && FMath::Abs(Cm) > 0.5)
+	{
+		PushUndo();
+		bGizmoUndoPushed = true;
+	}
+	if (!bGizmoDetached && FMath::Abs(Cm) > 0.5
+		&& Parts.IsValidIndex(SelectedIndex))
+	{
+		Parts[SelectedIndex].Parent = INDEX_NONE;
+		Parts[SelectedIndex].ParentAttach = ECosmVabAttach::Root;
+		bGizmoDetached = true;
+	}
+	ApplyGizmoTranslation(Cm);
+}
+
+void UCosmVabSubsystem::EndGizmoDrag()
+{
+	if (!bGizmoDragging)
+	{
+		return;
+	}
+	if (GizmoMode != ECosmVabGizmoMode::Yaw
+		&& Parts.IsValidIndex(SelectedIndex))
+	{
+		if (bGizmoSnapped && Parts.IsValidIndex(GizmoSnapParent))
+		{
+			Parts[SelectedIndex].Parent = GizmoSnapParent;
+			Parts[SelectedIndex].ParentAttach = GizmoSnapAttach;
+			if (Parts[GizmoSnapParent].Part)
+			{
+				Notify(FString::Printf(
+					TEXT("Snapped %s to %s"),
+					*Parts[SelectedIndex].Part->DisplayName.ToString(),
+					*Parts[GizmoSnapParent].Part->DisplayName.ToString()));
+			}
+		}
+		else if (!bGizmoDetached)
+		{
+			Parts[SelectedIndex].Parent = GizmoStartParent;
+			Parts[SelectedIndex].ParentAttach = GizmoStartAttach;
+		}
+	}
+	bGizmoDragging = false;
+	GizmoMode = ECosmVabGizmoMode::None;
+	bGizmoSnapped = false;
+	bGizmoDetached = false;
+	GizmoSubtree.Reset();
+	GizmoStartTransforms.Reset();
+	RebuildPreview();
+	RecomputeStats();
+}
+
+void UCosmVabSubsystem::UpdatePreviewTransforms()
+{
+	for (const int32 Index : GizmoSubtree)
+	{
+		if (PreviewMeshes.IsValidIndex(Index) && PreviewMeshes[Index])
+		{
+			PreviewMeshes[Index]->SetRelativeTransform(Parts[Index].Transform);
+		}
+	}
+}
+
+void UCosmVabSubsystem::DrawGizmo()
+{
+	UWorld* World = GetWorld();
+	if (!World || !Hangar || PendingPartId != NAME_None
+		|| !Parts.IsValidIndex(SelectedIndex))
+	{
+		return;
+	}
+	USceneComponent* CraftRoot = Hangar->GetCraftRoot();
+	if (!CraftRoot)
+	{
+		return;
+	}
+	const FTransform RootTransform = CraftRoot->GetComponentTransform();
+	const FVector Center =
+		RootTransform.TransformPosition(GetPartCenterLocal(SelectedIndex));
+	const double AxisLength = GetGizmoAxisLengthCm();
+	const FVector Axes[3] = {
+		RootTransform.TransformVectorNoScale(FVector(1.0, 0.0, 0.0)),
+		RootTransform.TransformVectorNoScale(FVector(0.0, 1.0, 0.0)),
+		RootTransform.TransformVectorNoScale(FVector(0.0, 0.0, 1.0))
+	};
+	const FColor Colors[3] = {
+		FColor(235, 80, 70), FColor(80, 220, 110), FColor(80, 140, 255)
+	};
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		const bool bActive =
+			(Axis == 0 && GizmoMode == ECosmVabGizmoMode::AxisX)
+			|| (Axis == 1 && GizmoMode == ECosmVabGizmoMode::AxisY)
+			|| (Axis == 2 && GizmoMode == ECosmVabGizmoMode::AxisZ);
+		const FColor Color = bActive ? FColor::Yellow : Colors[Axis];
+		const FVector End = Center + Axes[Axis] * AxisLength;
+		DrawDebugLine(World, Center, End, Color, false, 0.0f,
+			SDPG_Foreground, 3.0f);
+		DrawDebugSphere(World, End, 8.0f, 8, Color, false, 0.0f,
+			SDPG_Foreground, 1.5f);
+	}
+	DrawDebugSphere(World, Center, 10.0f, 12, FColor::White, false,
+		0.0f, SDPG_Foreground, 1.5f);
+
+	// Yaw ring in the craft XY plane.
+	const double RingRadius = AxisLength * 0.85;
+	const bool bRingActive = GizmoMode == ECosmVabGizmoMode::Yaw;
+	const FColor RingColor = bRingActive ? FColor::Yellow : FColor(80, 215, 255);
+	constexpr int32 RingSegments = 48;
+	FVector Prev;
+	bool bHavePrev = false;
+	for (int32 Index = 0; Index <= RingSegments; ++Index)
+	{
+		const double Angle = 2.0 * UE_DOUBLE_PI
+			* static_cast<double>(Index % RingSegments) / RingSegments;
+		const FVector Point = RootTransform.TransformPosition(
+			GetPartCenterLocal(SelectedIndex) + FVector(
+				FMath::Cos(Angle) * RingRadius,
+				FMath::Sin(Angle) * RingRadius, 0.0));
+		if (bHavePrev)
+		{
+			DrawDebugLine(World, Prev, Point, RingColor, false, 0.0f,
+				SDPG_Foreground, 2.0f);
+		}
+		Prev = Point;
+		bHavePrev = true;
+	}
+
+	if (bGizmoSnapped)
+	{
+		DrawDebugSphere(World,
+			RootTransform.TransformPosition(GizmoSnapPoint),
+			10.0f, 10, FColor::Green, false, 0.0f,
+			SDPG_Foreground, 2.0f);
+	}
+}
+
 void UCosmVabSubsystem::UpdateHover()
 {
 	HoveredIndex = INDEX_NONE;
@@ -2211,6 +2816,10 @@ void UCosmVabSubsystem::UpdateHover()
 void UCosmVabSubsystem::HandleClick()
 {
 	if (!bInVab || bLaunching || !PC)
+	{
+		return;
+	}
+	if (TryBeginGizmoDrag())
 	{
 		return;
 	}
@@ -2279,6 +2888,7 @@ void UCosmVabSubsystem::DrawVabDebug()
 		DrawDebugBox(World, Bounds.Origin, Bounds.BoxExtent,
 			FQuat::Identity, FColor::Yellow, false, 0.0f, 0, 2.0f);
 	}
+	DrawGizmo();
 
 	if (PendingPartId == NAME_None)
 	{
