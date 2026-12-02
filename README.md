@@ -1,6 +1,6 @@
-# CosmFoundry
+# CosmFoundry 临时名字
 
-UE 5.8 C++ 实现的 KSP 式航天模拟 + 星球殖民框架。
+UE 5.8 C++ 实现的航天模拟 + 星球殖民框架。
 
 核心模拟（轨道、时间、行星地形、飞船）全部在 C++；内容、星系与星球参数尽量数据驱动。
 
@@ -10,6 +10,8 @@ UE 5.8 C++ 实现的 KSP 式航天模拟 + 星球殖民框架。
 ![Demo](https://img.shields.io/badge/initial%20demo-ready-brightgreen)
 
 ## 当前状态
+
+目前为早期基础玩法构建版本
 
 | 项目 | 状态 |
 |---|---|
