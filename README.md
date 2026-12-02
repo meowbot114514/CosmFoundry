@@ -219,7 +219,7 @@ CosmSaveList
 CosmNextVessel
 ```
 
-多船 QA：`CosmNextVessel` 按名称顺序切换受控 `AVessel`；系统地图 `M` 会绘制所有船的轨道、标记和名称，面板显示 `VESSELS n`。地图上 **LMB 点击飞行器标记** 直接切换到该船并退出地图；标记悬停会放大并显示 `[CLICK]`。
+多船 QA：`CosmNextVessel` 按名称顺序切换受控 `AVessel`；系统地图 `M` 会绘制所有船的轨道、标记和名称，面板显示 `VESSELS n`。**LMB 点击飞行器标记** 弹出菜单：`SWITCH CONTROL` / `SET AS TARGET` / `CANCEL`；设为目标后显示红色目标框和 `[TARGET]`，并作为 SAS Target 使用；切换控制才退出地图。菜单结构可直接扩展自动对接等操作。
 
 ## 注意
 

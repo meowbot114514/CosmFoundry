@@ -72,9 +72,26 @@ public:
 		{
 			DisableAutoTransfer();
 		}
+		NavigationVesselTarget.Reset();
 		NavigationTarget = Handle;
 	}
 	FCosmBodyHandle GetNavigationTarget() const { return NavigationTarget; }
+
+	/** Target another vessel (docking approach / SAS target). */
+	void SetNavigationVesselTarget(AVessel* Vessel)
+	{
+		NavigationTarget = FCosmBodyHandle();
+		NavigationVesselTarget = Vessel;
+	}
+	AVessel* GetNavigationVesselTarget() const
+	{
+		return NavigationVesselTarget.Get();
+	}
+	void ClearNavigationTarget()
+	{
+		NavigationTarget = FCosmBodyHandle();
+		NavigationVesselTarget.Reset();
+	}
 
 	/** True while the console or another Slate text box owns keyboard focus. */
 	bool IsSlateTextInputFocused() const;
@@ -679,6 +696,11 @@ protected:
 	void OpenMapBodyMenu(const FCosmBodyHandle& Body, const FVector2D& ScreenPos);
 	void CloseMapBodyMenu();
 
+	/** Context menu for a vessel marker (switch control / set target / cancel). */
+	void OpenMapVesselMenu(AVessel* Vessel, const FVector2D& ScreenPos);
+	void CloseMapVesselMenu();
+	void SwitchToVesselFromMap(AVessel* Vessel);
+
 	/** KSP-style bottom flight HUD: navball, SAS buttons, maneuver controls. */
 	void CreateFlightHud();
 	void RemoveFlightHud();
@@ -775,6 +797,7 @@ protected:
 
 	/** Selected map target for Target/AntiTarget SAS. */
 	FCosmBodyHandle NavigationTarget;
+	TWeakObjectPtr<AVessel> NavigationVesselTarget;
 
 	// TEMP: one context-sensitive on-screen launch/stage/retro button. Remove
 	// this block + the Slate setup in BeginPlay/cpp when the control experiment
@@ -856,6 +879,8 @@ protected:
 	TObjectPtr<ACosm3DMapPawn> MapPawn;
 	TSharedPtr<SWidget> MapBodyMenu;
 	FCosmBodyHandle MapBodyMenuSelection;
+	TSharedPtr<SWidget> MapVesselMenu;
+	TWeakObjectPtr<AVessel> MapVesselMenuSelection;
 
 	TSharedPtr<SWidget> FlightHudRoot;
 	TSharedPtr<SWidget> NavBallBox;
