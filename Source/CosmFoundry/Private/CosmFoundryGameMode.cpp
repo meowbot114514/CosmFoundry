@@ -884,6 +884,10 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 			if (LaunchVessel)
 			{
 				LaunchVessel->Tags.Add(TEXT("CosmOwned"));
+				if (Snapshot.VesselId.IsValid())
+				{
+					LaunchVessel->RestorePersistentId(Snapshot.VesselId);
+				}
 				if (Session->HandoffCraft)
 				{
 					LaunchVessel->ApplyCraftDefinition(Session->HandoffCraft);
@@ -1249,6 +1253,10 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 			if (bEntry)
 			{
 				const FCosmFlightHandoff& Snapshot = Session->FlightHandoff;
+				if (Snapshot.VesselId.IsValid())
+				{
+					SurfaceRocket->RestorePersistentId(Snapshot.VesselId);
+				}
 				const bool bBodyState = Snapshot.HasBodyState();
 				const FVector Position = bBodyState ? LocalMap->ToTilePositionM(Snapshot.BodyPositionM)
 					: FVector(PadLocal.X, PadLocal.Y, Snapshot.AltitudeM);

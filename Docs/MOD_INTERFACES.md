@@ -1,6 +1,6 @@
 # CosmFoundry Mod 接口清单
 
-> 本地内容目录沿用 `v0.2.0` 的内置部件和配方。内容来源与使用方见 [目标架构图](TARGET_ARCHITECTURE.md#内容与创意工坊预留)。
+本地内容目录沿用 `v0.2.0` 的内置部件和配方。内容来源与使用方见 [重构后架构](TARGET_ARCHITECTURE.md#内容与创意工坊预留)。
 
 ## 包入口与清单
 
@@ -56,16 +56,13 @@
 
 ## 游戏内部接口与职责
 
-表中接口名用于描述职责。接入内容目录时确认实际 C++ 签名。
-
-| 拟议接口 | 输入与结果 | 责任归属 |
+| 接口 | 输入与结果 | 责任归属 |
 | --- | --- | --- |
-| `DiscoverPackages` | 枚举可用包根目录和来源标识。工坊条目 ID 作为来源信息保留。 | 游戏层的内容来源适配。Steam 接入复用这里的目录输入。 |
-| `BuildContentCatalog` | 读取清单与定义，按依赖构建目录，返回已解析目录和诊断。 | 游戏层的内容装配入口，定义校验归对应域模块。 |
-| `ListParts` / `ResolvePart` | 枚举可用零件，或按稳定 ID 取得定义。兼容读取时先解析旧 `PartId` 映射。 | `CosmVessel` 的零件目录。VAB、装配与存档恢复共用查询。 |
-| `ResolveSystem` / `ListBuildings` / `ResolveBuilding` | 按 ID 取得星系或建筑定义，或枚举可建造条目。 | 游戏层选择星系，`CosmOrbital`、`CosmPlanetary` 和 `CosmColony` 接收各自的数据。 |
-| `ResolveCraft` | 对配方中的部件引用和结构做校验，产出可交给 VAB 的配方；诊断定位到具体条目。 | VAB 配方读取，依赖零件目录。 |
-| `ValidateSaveDependencies` | 检查存档所需包和内容引用，返回可恢复的数据或所缺依赖。 | `UCosmSaveSubsystem` 在应用世界状态前调用。 |
+| `UCosmContentCatalog::RegisterPackageDirectories`（内部） | 接收包目录，按依赖顺序注册定义。`GetDiagnostics` 提供目录构建结果。 | 游戏层。未来的 Steam 安装目录复用该入口。 |
+| `ListParts` / `ResolvePart` | 列出可用零件，或按稳定 ID 取得定义。兼容读取沿用旧 `PartId`。 | 会话目录，供 VAB、装配和读档消费。 |
+| `ResolveSystem` / `ResolveBuilding` | 按 ID 取得星系 JSON 或建筑定义。 | 游戏层选择星系，`CosmOrbital`、`CosmPlanetary` 和 `CosmColony` 接收各自的数据。 |
+| `ResolveCraft` | 按 ID 读取配方 JSON，VAB 解析部件引用、连接和分级。 | 会话目录提供内容，VAB 保留配方校验和装配。 |
+| `CollectPackagesFor` / `ValidatePackages` | 根据定义 ID 收集所属包及其依赖，读档时校验实际安装版本。 | `UCosmSaveSubsystem` 通过内容目录记录并验证依赖。 |
 
 会话内容目录使用 `CosmVessel` 的内置部件工厂创建原版定义。VAB 和世界读档共用已经注册的零件，建筑放置由同一目录解析定义 ID。相关入口见 [内容目录](../Source/CosmFoundry/Private/CosmContentCatalog.cpp)、[VAB 子系统](../Source/CosmFoundry/Private/CosmVabSubsystem.cpp) 和 [存档子系统](../Source/CosmFoundry/Private/CosmSaveSubsystem.cpp)。
 

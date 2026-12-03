@@ -6,10 +6,7 @@
 #include "CosmSessionSubsystem.generated.h"
 
 /**
- * One landing site. This is the ONLY data shared between the space world and
- * the separate surface world. The two worlds do not share actors, time,
- * coordinates or simulation; they only exchange this landing record (and the
- * space time) in near orbit.
+ * Site definition exchanged between worlds alongside the flight handoff.
  */
 USTRUCT(BlueprintType)
 struct FCosmLandingSite
@@ -143,6 +140,7 @@ struct FCosmFlightHandoff
 	UPROPERTY() ECosmHandoffMode Mode = ECosmHandoffMode::None;
 	UPROPERTY() ECosmHandoffFrame Frame = ECosmHandoffFrame::LegacyAltitude;
 	UPROPERTY() FName BodyName;
+	UPROPERTY() FGuid VesselId;
 	UPROPERTY() double EpochSec = 0.0;
 	UPROPERTY() FVector BodyPositionM = FVector::ZeroVector;
 	UPROPERTY() FVector BodyVelocityMps = FVector::ZeroVector;

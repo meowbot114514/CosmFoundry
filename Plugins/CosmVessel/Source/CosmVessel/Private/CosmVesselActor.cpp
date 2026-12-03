@@ -77,6 +77,10 @@ AVessel::AVessel()
 void AVessel::BeginPlay()
 {
 	Super::BeginPlay();
+	if (!PersistentId.IsValid())
+	{
+		PersistentId = FGuid::NewGuid();
+	}
 
 	if (!VesselDefinition)
 	{
@@ -2711,6 +2715,7 @@ bool AVessel::ForceRailsStateAround(
 	VirtualThrottleAxis = 0.0f;
 	UniPosM = InUniPosM;
 	UniVelMps = InRelVelMps;
+	LastStateUniverseTimeSec = Time->GetUniverseTime();
 
 	if (BodyMesh)
 	{
@@ -2893,7 +2898,7 @@ bool AVessel::DropAtAltitude(double AltitudeM, FString& OutMessage)
 
 bool AVessel::GetOrbitElements(FOrbitalElements& OutElements, FCosmBodyHandle& OutParent) const
 {
-	OutParent = bOnRails ? RailsParent : SoiBody;
+	OutParent = bOnRails ? RailsParent : ManualBody;
 	if (bOnRails)
 	{
 		OutElements = RailsElements;
@@ -2908,13 +2913,10 @@ bool AVessel::GetOrbitElements(FOrbitalElements& OutElements, FCosmBodyHandle& O
 	}
 
 	FCosmBodyInfo Info;
-	if (!Orbit->GetBodyInfo(OutParent, Info) || Info.GM <= 0.0)
+	if (!Orbit->GetBodyInfoAtTime(OutParent, LastStateUniverseTimeSec, Info) || Info.GM <= 0.0)
 	{
 		return false;
 	}
-	const UCosmTimeSubsystem* Time = World
-		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	const double EpochSec = Time ? Time->GetUniverseTime() : 0.0;
 	return CosmKepler::StateToElements(
-		UniPosM - Info.UniPosM, UniVelMps, Info.GM, EpochSec, OutElements);
+		ManualRelPosM, ManualRelVelMps, Info.GM, LastStateUniverseTimeSec, OutElements);
 }

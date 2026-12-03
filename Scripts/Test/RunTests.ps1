@@ -6,7 +6,8 @@ param(
     [switch]$BuildFirst,
     [switch]$Game,
     [switch]$RenderedGame,
-    [string]$ModsDir
+    [string]$ModsDir,
+    [string]$RoundTripSlot
 )
 
 $ErrorActionPreference = "Stop"
@@ -84,6 +85,9 @@ if ($RenderedGame) {
 }
 if ($ModsDir) {
     $testArgs += "-CosmModsDir=$((Resolve-Path -LiteralPath $ModsDir).Path)"
+}
+if ($RoundTripSlot) {
+    $testArgs += "-CosmRoundTripSlot=$RoundTripSlot"
 }
 
 Write-Host "CosmFoundry automation tests" -ForegroundColor Cyan

@@ -1,5 +1,7 @@
 #include "CosmPlanetSceneSubsystem.h"
 
+#include "CosmBuildManager.h"
+#include "CosmConstructionSite.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
@@ -48,7 +50,8 @@ bool UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(
 
 void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 {
-	const UCosmOrbitSubsystem* Orbit = GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+	const UWorld* World = GetWorld();
+	const UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
 	for (const auto& Entry : Planets)
 	{
 		FVector Position;
@@ -58,6 +61,16 @@ void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 			{
 				Planet->SetUniversePosMeters(Position);
 			}
+		}
+	}
+	const UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+	const UCosmBuildManager* Build = World->GetSubsystem<UCosmBuildManager>();
+	for (ACosmConstructionSite* Site : Build->GetPlacedBuildings())
+	{
+		FVector BodyCentre;
+		if (IsValid(Site) && Orbit->GetBodyPosition(Site->GetAnchorBody(), BodyCentre))
+		{
+			Site->SetActorLocation(Origin->ToWorldCm(BodyCentre + Site->GetAnchorPositionM()));
 		}
 	}
 }

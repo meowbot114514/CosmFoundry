@@ -85,7 +85,6 @@ void UCosmOrbitSubsystem::ResolveAllPositions(double UniverseTimeSec)
 		ResolveBodyState(Pair.Value, UniverseTimeSec, Info.UniPosM, Info.UniVelMps);
 		Info.UniverseTimeSec = UniverseTimeSec;
 	}
-	EphemerisUpdated.Broadcast();
 }
 
 void UCosmOrbitSubsystem::FeedFrameAnchor()
@@ -125,6 +124,7 @@ void UCosmOrbitSubsystem::AdvanceEphemeris(const FCosmSimulationStep& Step)
 	{
 		Origin->TickAfterOrbit(Step.RealDeltaTimeSec);
 	}
+	EphemerisUpdated.Broadcast();
 }
 
 FCosmBodyHandle UCosmOrbitSubsystem::RegisterBody(const FCosmBodySpec& Spec)
@@ -350,4 +350,5 @@ void UCosmOrbitSubsystem::UpdatePositionsNow()
 	UWorld* World = GetWorld();
 	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
 	ResolveAllPositions(Time ? Time->GetUniverseTime() : 0.0);
+	EphemerisUpdated.Broadcast();
 }

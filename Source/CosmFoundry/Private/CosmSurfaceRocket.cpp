@@ -62,6 +62,7 @@ ACosmSurfaceRocket::ACosmSurfaceRocket()
 void ACosmSurfaceRocket::BeginPlay()
 {
 	Super::BeginPlay();
+	PersistentId = FGuid::NewGuid();
 
 	if (!Design)
 	{
@@ -712,6 +713,7 @@ void ACosmSurfaceRocket::TriggerLaunchHandoff()
 	FCosmFlightHandoff Snapshot;
 	Snapshot.Mode = ECosmHandoffMode::LaunchToSpace;
 	Snapshot.Frame = ECosmHandoffFrame::BodyCentredInertial;
+	Snapshot.VesselId = PersistentId;
 	Snapshot.BodyName = Session->FlightHandoff.BodyName.IsNone()
 		? FName(*Session->Landing.PlanetName) : Session->FlightHandoff.BodyName;
 	Snapshot.EpochSec = Session->SpaceTimeSec;
