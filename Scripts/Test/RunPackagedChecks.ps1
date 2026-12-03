@@ -66,7 +66,7 @@ function Measure-Rendering($Target, [string]$Label) {
     $null = New-Item -ItemType Directory -Path $profileUser -Force
     $log = Invoke-Game $Target $Label $profileUser @(
         "-RenderOffscreen", "-Windowed", "-ResX=1280", "-ResY=720",
-        "-NoVSync", "-csvCaptureFrames=600", "-ExitAfterCsvProfiling"
+        "-NoVSync", "-csvCaptureFrames=600", "-ExitAfterCsvProfiling", '"-ExecCmds=csv.ForceExit 1"'
     )
     $csv = Get-ChildItem -LiteralPath $profileUser -Recurse -File -Filter "*.csv" |
         Sort-Object LastWriteTime | Select-Object -Last 1
