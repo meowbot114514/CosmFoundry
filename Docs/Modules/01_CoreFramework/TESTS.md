@@ -1,7 +1,7 @@
 # 01 · Core Framework — 测试用例
 
 > 自动化测试命名：`CosmFoundry.<Domain>.<Behavior>`  
-> 当前测试总数：14（本模块 2 项）
+> 当前全量自动化：31 项通过
 
 ## 1. 自动化
 
@@ -13,6 +13,7 @@
 | CORE-A04 | `CosmFoundry.Core.WarpLockRestore` | 锁定/解锁恢复请求倍率 | TODO |
 | CORE-A05 | `CosmFoundry.Core.EventBusChannel` | 同频道订阅/退订、跨频道隔离 | TODO |
 | CORE-A06 | `CosmFoundry.Core.SaveRoundTrip` | 写盘/读回时间、天体、飞船位置/燃料、VAB、landing/handoff；schema 拒绝 | PASS |
+| CORE-A07 | `CosmFoundry.Core.PlanetFrameAlignment` | 移动 SOI 锚点、同帧行星 Actor 变换、SOI 交班和两次连续 rebase | PASS |
 
 ### CORE-A01 现状
 
@@ -48,6 +49,6 @@
 
 ## 4. 缺口
 
-1. 没有无渲染 world 的 origin/time 测试；当前只能靠手工飞行。
+1. 无渲染 world 已覆盖同帧映射和重复重定位，时间锁定仍需自动化测试。
 2. 存档已有 DTO/写盘回归；仍缺“真实世界保存→重启→读档”的自动化（当前为手工 CORE-M06）。
 3. 事件总线没有频道拼写校验测试。

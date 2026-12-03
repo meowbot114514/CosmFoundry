@@ -143,19 +143,19 @@ Step = 1 << Diff
 
 ```text
 PlanetUniM          double 米（宇宙）
-ChunkCenterUniM     double 米（块中心）
-Vertex              float 厘米（相对块中心）
+ChunkCenterRelM     double 米（块中心相对行星）
+Vertex              厘米（相对块中心）
 Component transform double（UE LWC）
 ```
 
-关键行：
+几何生成器以调用方指定的原点计算中心和顶点。PQS 运行时传入零向量，将行星中心作为计算原点。生成器在 double 中计算顶点偏移：
 
 ```cpp
 const FVector UniM = PlanetUniM + Dir * (R + RenderH);
 OutMesh.Vertices[Idx] = (UniM - OutCenterUniM) * 100.0;
 ```
 
-减法在 double 中完成，然后才转 float。近地高 LOD 块的局部范围只有几十米到几公里，float 厘米精度远优于毫米。远地低 LOD 块局部范围大，但距离远，误差不可见。
+渲染阶段使用块中心相对顶点。近地高 LOD 块的局部范围只有几十米到几公里，保留了局部厘米精度。
 
 **不要**把 `PlanetUniM + Dir*R` 直接存成 float 顶点；那会在 2,000 km 尺度上产生米级抖动。
 
@@ -166,9 +166,9 @@ OutMesh.Vertices[Idx] = (UniM - OutCenterUniM) * 100.0;
 ```text
 Orbit::Tick
   ResolveAllPositions
-  PushToActors          // planet actor 使用本帧 P
   FeedFrameAnchor       // FrameBody = 本帧 P
-  Origin::TickAfterOrbit // frame drag 使用同一 P
+  Origin::TickAfterOrbit // 应用 frame drag 和必要的 rebase
+  PushToActors          // 视觉块与碰撞块共享最终的行星变换
 ```
 
 PQS 四叉树本身在 `TG_PostUpdateWork` 运行，并且焦点位置用：
@@ -177,27 +177,25 @@ PQS 四叉树本身在 `TG_PostUpdateWork` 运行，并且焦点位置用：
 FocusUniM = PlanetUniM + (FocusWorld - PlanetWorld) / 100.0;
 ```
 
-不要用 `Origin->ToUniverseM(FocusWorld)`：那会把 SOI 天体本帧的轨道位移
-（30–100 m/帧）叠加到焦点上，在地面接近 L2 split 阈值，随帧率触发
-split/merge 翻转。两者共享同一个 world origin，世界坐标差就是稳定的
-body-relative 位置。
+焦点与行星 Actor 的世界坐标差直接给出体相对位置，统一供 LOD 和近焦点碰撞查询使用。
 
 近地 10 km 内禁止 world-origin rebase；触地时相机贴近地面，任何
 actor/mapping 的一帧不一致都会表现为整块地形/相机跳动。
 
-流式上传 chunk 时也不能用 `Origin->ToWorldCm(CenterUniM)` 定位组件：
+流式 worker 以行星中心为计算原点，输出双精度 `CenterRelM` 和块中心相对厘米顶点。视觉上传和碰撞组件都以各自的 `CenterRelM` 挂载到行星根组件：
 
 ```cpp
-// 错：上传发生在 frame drag 之后，新块用新 origin，旧块仍用旧 origin
-MeshComp->SetWorldLocation(Origin->ToWorldCm(CenterUniM));
-
-// 对：相对 planet actor 定位，与父级和已有块共享同一帧状态
-MeshComp->SetRelativeLocation(
-    (CenterUniM - Planet->GetUniversePosMeters()) * 100.0);
+MeshComp->SetRelativeLocation(CenterRelM * 100.0);
 ```
 
-否则新流进来的块会相对已有地形偏移一帧行星位移（30–100 m），表现为
-流式前沿的 pop/抖动。视觉与碰撞组件都必须这样定位。
+异步任务提交和上传之间可能经过多个轨道更新。用提交时的宇宙块中心减去上传时的宇宙行星中心，会把这段轨道位移写进视觉块的相对位置。体相对中心由采样方向和高度确定，可在后续帧直接使用。近焦点碰撞距离也在体相对米中计算。视觉与碰撞继续共用高度函数、邻居层级和默认 `GridRes`。
+
+### 4.2 球壳与 PQS 交接
+
+- 默认在 110 km 以下开始流式加载 PQS；球壳在两层重叠期间提供内缩的深度背景。
+- 下降到 95 km 且可见范围均被有效网格或祖先覆盖后，PQS 接管。背面待构建块不计入可见缺口，剔除界限包含 cube-sphere 块角。
+- 上升到 100 km 恢复球壳，PQS 可继续显示到 110 km。视野覆盖丢失时立即恢复球壳。三个高度使用每颗行星现有的 `FadeStart`、`FadeEnd`、`Buffer` 配置。
+- 海洋球在 PQS 建好可见陆地覆盖后显示，避免在流式缺口中把内缩球壳上的陆地染成海面。重叠的祖先兜底块只显示最外层祖先，对应后代的视觉与碰撞同时隐藏。
 
 ## 5. 视觉层与物理层
 

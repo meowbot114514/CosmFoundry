@@ -43,9 +43,8 @@ public:
 	virtual TStatId GetStatId() const override;
 	//~ End FTickableGameObject
 
-	/** Frame drag must run after the orbit subsystem has resolved and pushed
-	 *  this frame's body positions. World subsystems tick in registration
-	 *  order (Core before Orbital), so let the orbit tick drive this one. */
+	/** Run after orbit positions and the frame anchor are resolved, before
+	 *  those positions are mapped to world-space actor transforms. */
 	void TickAfterOrbit(float DeltaTime);
 	void SetOrbitDriven(bool bInOrbitDriven) { bOrbitDriven = bInOrbitDriven; }
 

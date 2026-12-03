@@ -17,7 +17,7 @@ UCosmOriginSubsystem (WorldSubsystem, Tickable)
   ├── ToWorldCm(UniM)  = (UniM - UniverseOriginM) * 100
   ├── ToUniverseM(Cm)  = UniverseOriginM + Cm / 100
   ├── Frame Drag       = 跟随当前 SOI 天体的 rails 位移
-  └── Rebase           = 焦点离原点 > 20 km 时 SetNewWorldOrigin
+  └── Rebase           = 焦点任一世界坐标轴达 50 km 时 SetNewWorldOrigin
 
 UCosmosEventBusSubsystem
   ├── Channels: FName -> FCosmosEventNativeDelegate
@@ -50,6 +50,8 @@ LastFrameBodyUniM = FrameBodyUniM
 
 效果：世界参考系跟随当前 SOI 天体，行星在屏幕上保持固定，地表物体不会因行星公转被拖走。
 
+轨道系统先解析本帧天体位置并选取 SOI 锚点，再驱动 frame drag 和 rebase，最后用同一帧的映射写入行星 Actor。PQS 视觉组件和碰撞组件共同继承该变换。
+
 SOI 切换时：
 
 ```cpp
@@ -61,18 +63,19 @@ if (bFrameBodyValid && !(FrameBodyHandle == Handle))
 
 ### 2.3 Rebase
 
-焦点世界坐标任一轴超过 `RebaseThresholdMeters = 20000 m` 时：
+焦点世界坐标任一轴达到 `RebaseThresholdMeters = 50000 m`，且离地间隙允许时：
 
 ```text
-NewOriginCm = round(FocusWorldCm)
-UniverseOriginM += NewOriginCm / 100
-World->SetNewWorldOrigin(NewOriginCm)
+NewOriginCm = round(OldOriginCm + FocusWorldCm)
+ShiftCm = NewOriginCm - OldOriginCm
+if World->SetNewWorldOrigin(NewOriginCm) succeeds:
+    UniverseOriginM += ShiftCm / 100
 ```
 
 不变量：
 
 ```text
-ToWorldCm(x) before rebase - NewOriginCm == ToWorldCm(x) after rebase
+ToWorldCm(x) before rebase - ShiftCm == ToWorldCm(x) after rebase
 ```
 
 任何跨 rebase 的逻辑状态必须存 UniM 或体相对值，不能只存 WorldCm。

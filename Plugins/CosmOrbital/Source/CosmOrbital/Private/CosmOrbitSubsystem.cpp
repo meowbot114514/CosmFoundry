@@ -124,6 +124,7 @@ void UCosmOrbitSubsystem::AdvanceEphemeris(const FCosmSimulationStep& Step)
 	{
 		Origin->TickAfterOrbit(Step.RealDeltaTimeSec);
 	}
+	// Scene subscribers map terrain and its collision into the finalized world frame.
 	EphemerisUpdated.Broadcast();
 }
 
