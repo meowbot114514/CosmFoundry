@@ -69,9 +69,11 @@ public:
 	/** Safety cap applied on top of the requested rate (altitude/periapsis). */
 	UFUNCTION(BlueprintCallable, Category = "Cosm")
 	void SetWarpRateCap(double NewCap);
+	/** Clamp the shared clock to an active flight task's next physical event. */
+	void SetFlightWarpRateCap(double NewCap) { FlightWarpRateCap = FMath::Clamp(NewCap, 1.0, 100000.0); }
 
 	UFUNCTION(BlueprintPure, Category = "Cosm")
-	double GetWarpRateCap() const { return WarpRateCap; }
+	double GetWarpRateCap() const { return FMath::Min(WarpRateCap, FlightWarpRateCap); }
 
 	UFUNCTION(BlueprintCallable, Category = "Cosm")
 	void WarpUp();
@@ -118,6 +120,7 @@ private:
 	bool bUseCustomRate = false;
 	double CustomWarpRate = 1.0;
 	double WarpRateCap = 100000.0;
+	double FlightWarpRateCap = 100000.0;
 
 	static TArray<double> WarpRates;
 };

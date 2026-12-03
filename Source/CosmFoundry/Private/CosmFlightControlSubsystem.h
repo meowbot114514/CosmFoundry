@@ -7,6 +7,7 @@
 
 class AVessel;
 struct FCosmSimulationStep;
+struct FCosmBodyInfo;
 
 struct FCosmNodeBurnOutcome
 {
@@ -87,6 +88,7 @@ struct FCosmVesselFlightState
 	FCosmBodyHandle NodeBaseOverrideParent;
 
 	bool bNodeBurnActive = false;
+	bool bAutoTransferBurn = false;
 	bool bNodeBurnAuto = false;
 	bool bNodeBurnForceWarp = false;
 	bool bNodeBurnWaiting = false;
@@ -115,13 +117,26 @@ public:
 	FCosmVesselFlightState& EditState(AVessel* Vessel);
 	const FCosmVesselFlightState& ReadState(AVessel* Vessel) const;
 	static const FCosmVesselFlightState& EmptyState();
+	static constexpr int32 MaxNodeWarpIndex = 6;
+	static bool GetNodeBurnTiming(const AVessel& Vessel, const FCosmManeuverNode& Node, double& OutBurnSec, double& OutLeadSec);
+	bool BeginNodeBurn(AVessel& Vessel, const FCosmManeuverNode& Node, bool bAutoThrottle, bool bAutoWarp,
+		const TArray<FCosmManeuverNode>& FollowUpStages, double& OutBurnSec, FString& OutError);
 	void CancelNodeBurn(AVessel* Vessel, bool bCutThrottle);
 
+	void SetWarpVessel(AVessel* Vessel) { WarpVessel = Vessel; }
+	void StartAutoTransfer(AVessel& Vessel, FCosmBodyHandle Target);
+	void CancelAutoTransfer(AVessel& Vessel);
+	bool DesignLunarDepartureNode(AVessel& Vessel, const FCosmTransferPlan& Plan,
+		const FCosmBodyInfo& Moon, double TargetPeM, double& OutPeM);
+	bool CreateLunarCaptureNode(AVessel& Vessel, const FCosmBodyInfo& Moon, FString& OutMessage);
+
 private:
-	void AdvanceBurns(const FCosmSimulationStep& Step);
+	void AdvanceFlight(const FCosmSimulationStep& Step);
 	void AdvanceBurn(AVessel& Vessel, FCosmVesselFlightState& State, double NowSec);
+	void AdvanceTransfers();
 	void ResetBurn(AVessel& Vessel, FCosmVesselFlightState& State, bool bCutThrottle);
 
 	TMap<TWeakObjectPtr<AVessel>, FCosmVesselFlightState> States;
 	FCosmVesselFlightState UnboundState;
+	TWeakObjectPtr<AVessel> WarpVessel;
 };

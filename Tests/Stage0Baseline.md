@@ -8,7 +8,9 @@
 .\Scripts\Build\Build.cmd
 .\Scripts\Test\RunTests.cmd
 .\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Baseline
-.\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Flight.AutoTransferToDustmoon
+.\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Flight
+.\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Persistence.SaveSurfaceFlight -Surface -RoundTripSlot SurfaceFlight
+.\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Persistence.ResumeSurfaceFlight -LoadSlot SurfaceFlight
 .\Scripts\Test\RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered.MapVesselMenu
 .\Scripts\Test\RunAutoTransferSmoke.cmd
 ```
@@ -19,7 +21,7 @@
 
 ## 回归场景
 
-准备阶段使用现有 QA 入口或设定初始状态，执行和观察发生在真实游戏世界中。`MapVesselMenu` 使用渲染组，`AutoTransferToDustmoon` 使用飞行组，其他用例属于 `CosmFoundry.Baseline`。
+部分基线用例通过 QA 入口设置初始工况，执行和观察发生在实际游戏世界中。`MapVesselMenu` 属于渲染组。自动转移、后台转移和连续飞行属于 `CosmFoundry.Flight`，地表保存和重启续飞属于 `CosmFoundry.Persistence`，其余表中用例属于 `CosmFoundry.Baseline`。
 
 | 用例 | 入口与准备 | 验收结果 |
 | --- | --- | --- |
@@ -39,6 +41,9 @@
 | `CrossWorldFlight` | 置飞船于 Foundry-1 的 25 km 基准高度并赋予水平速度，执行 `CosmEntry`。等待地表火箭落地，再用高度夹具触发正常的 100 km 升空交接。 | 两次实际换世界。核对飞船 GUID、天体参考系、位置、速度、姿态、第 1 级和 121 kg 燃料。 |
 | `Schema3WorldRestore` | 以原版生成零件的飞船与已完工建筑保存世界，改变当前状态，再读回正常档和引用无效零件的存档。 | 正常读档恢复时钟、飞船、燃料、建筑及 GUID。无效存档保留当前世界与磁盘文件。 |
 | `AutoTransferToDustmoon` | 使用原版启动时的 Foundry-1 停泊轨道和 `CosmAutoTransfer`，运行完整转移。 | 通过实际有限点火和捕获进入 Dustmoon 的束缚轨道，近月点在表面上方，远月点在 SOI 内。 |
+| `BackgroundTransferAfterSwitch` | 原船离轨点火期间，用 `CosmNextVessel` 接管另一艘停泊船。 | 原船在无人操控的情况下消耗燃料并完成 Dustmoon 捕获。第二艘船保持占有、停泊轨道和燃料。 |
+| `PadToDustmoon` | 从 VAB 发射原版三级火箭，使用 SAS、油门和正常分级飞出大气，再由实际达到的停泊轨道启动自动转移。 | 从发射台到捕获使用同一艘飞船。逐步核对上升的位置和速度连续性，以及分级、耗油、入轨和最终的 Dustmoon 束缚轨道。 |
+| `SaveSurfaceFlight` / `ResumeSurfaceFlight` | 首个进程启动独立地表火箭、改变俯仰并在持续给油时存档。第二个进程从普通启动路径用 `-CosmLoadSlot` 读档。 | 加载原着陆点和同一枚火箭，核对控制、分级、俯仰、油门、燃料及首批模拟步的位姿与速度。火箭继续爬升并耗油。 |
 
 世界存档样本位于 [`Fixtures/Stage0`](Fixtures/Stage0)。两份样本都由 `v0.2.0` 的 `UCosmSaveGame` 结构和 UE 序列化器生成。schema 1 样本使用单船兼容字段，schema 2 样本使用多船字段。测试读取固定字节，使用独立槽名并在读回后清理测试槽。格式背景见 [存档与飞船配方](../Docs/SAVE_AND_CRAFT_FORMATS.md)。
 

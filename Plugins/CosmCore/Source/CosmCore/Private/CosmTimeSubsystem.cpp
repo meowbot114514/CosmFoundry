@@ -25,6 +25,7 @@ void UCosmTimeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	bUseCustomRate = false;
 	CustomWarpRate = 1.0;
 	WarpRateCap = 100000.0;
+	FlightWarpRateCap = 100000.0;
 }
 
 void UCosmTimeSubsystem::SetWarpRateCap(double NewCap)
@@ -51,7 +52,7 @@ double UCosmTimeSubsystem::GetEffectiveWarpRate() const
 	{
 		return 1.0;
 	}
-	return FMath::Max(0.1, FMath::Min(GetRequestedWarpRate(), WarpRateCap));
+	return FMath::Max(0.1, FMath::Min(GetRequestedWarpRate(), GetWarpRateCap()));
 }
 
 double UCosmTimeSubsystem::GetRequestedWarpRate() const

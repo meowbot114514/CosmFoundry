@@ -33,8 +33,8 @@ CosmOrbital、CosmPlanetary、CosmColony → CosmCore
   - 唯一时间源，preset 1×…100000×；
   - `FCosmSimulationStep` 记录每次推进的首尾时刻和有效倍率，供星历与飞控读取；
   - 所有 rails 运动是 `UniverseTime` 的解析函数；
-  - 手动飞行/大气内强制 1×；
-  - warp safety cap 由控制器按最近天体、接近速度和安全高度计算。
+  - 控制器按当前飞船的地表、高度、速度和天体安全区计算环境倍率上限；
+  - 世界飞控为全部运行中的自动转移计算点火与 SOI 接近的倍率上限。时钟取玩家请求及各上限中的最小值。
 
 ## 3. 轨道与飞船
 
@@ -44,8 +44,8 @@ CosmOrbital、CosmPlanetary、CosmColony → CosmCore
   - rails：轨道根数解析传播，可高倍速；
   - manual：体相对双精度积分，近地/大气/接触使用。
 - SOI 切换时以新天体为父体重根；相对新 SOI 双曲且无法表示时切 manual。
-- 机动节点携带宇宙时刻、P/N/R Δv 和预测轨道。世界飞控子系统按飞船保存并推进点火，可在地图切换后继续执行当前点火。
-- `CosmTransferPlanner` 根据轨道和天体层级构建路线、计算转移计划。控制器的任务流程通过飞控执行轨道转移、捕获和圆化的有限点火。
+- 机动节点携带宇宙时刻、P/N/R Δv 和预测轨道。世界飞控子系统按飞船保存并推进点火和自动转移。
+- `CosmTransferPlanner` 根据轨道和天体层级计算路线、节点与窗口。世界飞控接续出发点火、巡航修正、目标 SOI 进入、捕获与圆化。换船时，原船继续执行任务，游戏时钟的主动倍率请求交给当前受控飞船。
 
 详见 [AutoTransferAndMapFixes.md](AutoTransferAndMapFixes.md) 和 [NodeOnlyLunarMission.md](NodeOnlyLunarMission.md)。
 
@@ -78,7 +78,7 @@ UPlanetDefinition
 - 主着陆路径：太空世界内 seamless local tile + EVA。
 - 独立地表层仍用于 100 km 地面火箭发射/再入交接。
 - `UCosmSessionSubsystem` 交接稳定天体名、飞船 GUID、历元、天体相对位姿和速度、分级、燃料及装配数据。
-- `UCosmSaveSubsystem` 负责文件持久化，先检查包版本与实体引用，再恢复世界。世界存档写入 schema 3，支持读取 schema 1 和 2。参见 [存档与配方格式](SAVE_AND_CRAFT_FORMATS.md)。
+- `UCosmSaveSubsystem` 负责文件持久化，先检查包版本与实体引用，再恢复世界。独立地表读档会加载存档中的着陆点并恢复飞行中的火箭。世界存档写入 schema 4，支持读取 schema 1、2 和 3。参见 [存档与配方格式](SAVE_AND_CRAFT_FORMATS.md)。
 
 ## 6. UI 与调试
 
@@ -90,7 +90,7 @@ UPlanetDefinition
 
 ## 7. 已知架构债务
 
-1. 玩家控制器内还保留自动转移阶段的衔接、固定演示任务和视图入口。
+1. 玩家控制器内还保留固定演示任务的编排。
 2. 同世界 EVA 使用局部地表。PQS 的跨立方体面拼接使用裙边。
 3. 全局资源与电力网络、PartModule 生命周期仍待完整实现。
 
