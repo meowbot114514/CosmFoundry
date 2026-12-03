@@ -719,7 +719,7 @@ void AVessel::Tick(float DeltaTime)
 				Time->GetUniverseTime() - LastStateUniverseTimeSec, 0.0, 1.0);
 		}
 		IntegrateManualFlight(PhysicsDelta);
-		if (bPlayerControlled || AutomationCommand.bGuideAttitude)
+		if (bPlayerControlled || !AutomationCommand.GuidanceDirection.IsNearlyZero())
 		{
 			ApplySas(PhysicsDelta);
 		}
@@ -1704,7 +1704,8 @@ FString AVessel::GetSasModeName() const
 	case ECosmVesselSasMode::Normal: return TEXT("NORMAL");
 	case ECosmVesselSasMode::AntiNormal: return TEXT("ANTI-NORMAL");
 	case ECosmVesselSasMode::Node:
-		return bSasNodeTargetValid ? TEXT("NODE") : TEXT("NODE (NO PLAN)");
+		return bSasNodeTargetValid || !AutomationCommand.GuidanceDirection.IsNearlyZero()
+			? TEXT("NODE") : TEXT("NODE (NO PLAN)");
 	case ECosmVesselSasMode::AntiNode:
 		return bSasNodeTargetValid ? TEXT("ANTI-NODE") : TEXT("ANTI-NODE (NO PLAN)");
 	case ECosmVesselSasMode::Target:
@@ -1826,11 +1827,11 @@ void AVessel::SetSasNodeTarget(const FVector& Direction, bool bHasTarget)
 	SasNodeDirection = bSasNodeTargetValid
 		? Direction.GetSafeNormal() : FVector::ZeroVector;
 
-	// A deleted/zero node cannot be tracked. Return to stability instead of
-	// leaving the HUD in a mode that cannot resolve a direction.
-	if (!bSasNodeTargetValid
-		&& (SasMode == ECosmVesselSasMode::Node
-			|| SasMode == ECosmVesselSasMode::AntiNode))
+	// The display node and guidance command have distinct lifetimes.
+	const bool bGuidedNode = SasMode == ECosmVesselSasMode::Node
+		&& !AutomationCommand.GuidanceDirection.IsNearlyZero();
+	if (!bSasNodeTargetValid && !bGuidedNode
+		&& (SasMode == ECosmVesselSasMode::Node || SasMode == ECosmVesselSasMode::AntiNode))
 	{
 		SasMode = ECosmVesselSasMode::Stability;
 		SasHoldRotation = GetActorRotation();
@@ -1928,9 +1929,16 @@ void AVessel::ApplySas(double DeltaSeconds)
 				? Forward : -FVector::CrossProduct(SurfaceUp, Prograde).GetSafeNormal();
 			break;
 		case ECosmVesselSasMode::Node:
-			Forward = bSasNodeTargetValid
-				? SasNodeDirection
-				: (Prograde.IsNearlyZero() ? Forward : Prograde);
+			if (!AutomationCommand.GuidanceDirection.IsNearlyZero())
+			{
+				Forward = AutomationCommand.GuidanceDirection.GetSafeNormal();
+			}
+			else
+			{
+				Forward = bSasNodeTargetValid
+					? SasNodeDirection
+					: (Prograde.IsNearlyZero() ? Forward : Prograde);
+			}
 			UpRef = SurfaceUp;
 			break;
 		case ECosmVesselSasMode::AntiNode:
@@ -2399,9 +2407,9 @@ void AVessel::AlignToLaunchPad(const FVector& SurfaceUp, const FVector& ForwardR
 
 void AVessel::UnPossessed()
 {
-	// Opening the map unpossesses the vessel while keeping it controllable via
-	// forwarded input; do not let that drop manual flight / cut the throttle.
-	if (!bRemoteControlActive)
+	// Map control and world guidance both keep a vessel in manual integration
+	// across a possession change, including during a powered burn.
+	if (!bRemoteControlActive && AutomationCommand.GuidanceDirection.IsNearlyZero())
 	{
 		bManualControlOverride = false;
 	}

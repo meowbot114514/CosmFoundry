@@ -12,7 +12,8 @@
 
 struct FCosmVesselAutomationCommand
 {
-	bool bGuideAttitude = false;
+	/** Desired world-space thrust direction in node SAS mode. Zero releases guidance. */
+	FVector GuidanceDirection = FVector::ZeroVector;
 	float ThrottleAxis = 0.0f;
 };
 

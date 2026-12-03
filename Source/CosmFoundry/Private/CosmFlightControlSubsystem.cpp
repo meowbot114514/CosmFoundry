@@ -1,6 +1,8 @@
 #include "CosmFlightControlSubsystem.h"
 
 #include "CosmArchTrace.h"
+#include "CosmCheats.h"
+#include "CosmKepler.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
@@ -10,7 +12,7 @@ void UCosmFlightControlSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 	Super::Initialize(Collection);
 	Collection.InitializeDependency<UCosmOrbitSubsystem>();
 	UCosmTimeSubsystem* Time = Collection.InitializeDependency<UCosmTimeSubsystem>();
-	Time->OnStepAdvanced().AddUObject(this, &UCosmFlightControlSubsystem::AdvanceBurns);
+	Time->OnStepAdvanced().AddUObject(this, &UCosmFlightControlSubsystem::AdvanceFlight);
 }
 
 void UCosmFlightControlSubsystem::Deinitialize()
@@ -44,6 +46,71 @@ const FCosmVesselFlightState& UCosmFlightControlSubsystem::EmptyState()
 	return Empty;
 }
 
+bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmManeuverNode& Node,
+	bool bAutoThrottle, bool bAutoWarp, const TArray<FCosmManeuverNode>& FollowUpStages,
+	double& OutBurnSec, FString& OutError)
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("StartNodeBurnNode"), TEXT("Node"));
+	const UCosmOrbitSubsystem* Orbit = GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+	const UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+	FCosmBodyHandle CurrentParent;
+	FOrbitalElements CurrentElements;
+	if (Vessel.GetOrbitElements(CurrentElements, CurrentParent) && CurrentParent.IsValid() && Node.ParentBody.IsValid())
+	{
+		if (CurrentParent != Node.ParentBody)
+		{
+			OutError = TEXT("Node belongs to a different SOI - rebuild it before burning");
+			return false;
+		}
+		FCosmBodyInfo Parent;
+		CosmKepler::FOrbitalState AtNode;
+		if (Orbit->GetBodyInfo(Node.ParentBody, Parent) && Parent.GM > 0.0
+			&& CosmKepler::SolveState(CurrentElements, Parent.GM, Node.NodeTimeSec, AtNode)
+			&& (FVector::Dist(AtNode.PosM, Node.BasePosRelM) > 50000.0
+				|| FVector::Dist(AtNode.VelMps, Node.BaseVelRelM) > 5.0))
+		{
+			OutError = TEXT("Node base is not the current trajectory - execute the previous stage first");
+			return false;
+		}
+	}
+	const double DeltaV = Node.DeltaVMps.Size();
+	if (DeltaV < 0.5)
+	{
+		OutError = TEXT("Node dV is zero - adjust P/N/R first");
+		return false;
+	}
+	double LeadSec = 0.0;
+	if (!GetNodeBurnTiming(Vessel, Node, OutBurnSec, LeadSec))
+	{
+		OutError = TEXT("No active engine/thrust for this burn");
+		return false;
+	}
+
+	FCosmVesselFlightState& State = EditState(&Vessel);
+	State.CompletedBurn.Reset();
+	State.bManualThrottleHintPending = false;
+	State.NodeBurnFollowUpStages = FollowUpStages;
+	State.bNodeBurnActive = true;
+	State.bAutoTransferBurn = false;
+	State.bNodeBurnAuto = bAutoThrottle;
+	State.bNodeBurnForceWarp = bAutoWarp;
+	State.bNodeBurnAligning = true;
+	State.bNodeBurnIgnitionSet = false;
+	State.bNodeBurnManualNotified = false;
+	State.NodeBurnTargetDv = DeltaV;
+	State.NodeBurnDirection = Node.DeltaVMps.GetSafeNormal();
+	State.NodeBurnIgnitionTime = Node.NodeTimeSec - LeadSec;
+	State.bNodeBurnWaiting = State.NodeBurnIgnitionTime - Time->GetUniverseTime() > 0.8;
+	Vessel.CutThrottle();
+	Vessel.SetAutomationCommand({});
+	Vessel.SetSasMode(8);
+	if (State.bNodeBurnWaiting != Vessel.IsOnRails())
+	{
+		Vessel.ToggleManual();
+	}
+	return true;
+}
+
 void UCosmFlightControlSubsystem::CancelNodeBurn(AVessel* Vessel, bool bCutThrottle)
 {
 	if (Vessel)
@@ -52,6 +119,7 @@ void UCosmFlightControlSubsystem::CancelNodeBurn(AVessel* Vessel, bool bCutThrot
 		{
 			ResetBurn(*Vessel, *State, bCutThrottle);
 			State->CompletedBurn.Reset();
+			State->bAutoTransferBurn = false;
 		}
 	}
 }
@@ -78,7 +146,7 @@ void UCosmFlightControlSubsystem::ResetBurn(AVessel& Vessel, FCosmVesselFlightSt
 	State.NodeBurnFollowUpStages.Reset();
 }
 
-void UCosmFlightControlSubsystem::AdvanceBurns(const FCosmSimulationStep& Step)
+void UCosmFlightControlSubsystem::AdvanceFlight(const FCosmSimulationStep& Step)
 {
 	for (auto It = States.CreateIterator(); It; ++It)
 	{
@@ -92,6 +160,7 @@ void UCosmFlightControlSubsystem::AdvanceBurns(const FCosmSimulationStep& Step)
 			AdvanceBurn(*Vessel, It.Value(), Step.EndUniverseTimeSec);
 		}
 	}
+	AdvanceTransfers();
 }
 
 void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlightState& State, double NowSec)
@@ -114,7 +183,7 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 	Vessel.SetSasNodeTarget(State.NodeBurnDirection, true);
 	if (State.bNodeBurnAligning)
 	{
-		Vessel.SetAutomationCommand({true, 0.0f});
+		Vessel.SetAutomationCommand({State.NodeBurnDirection, 0.0f});
 		const double Alignment = FVector::DotProduct(Vessel.GetActorUpVector(), State.NodeBurnDirection);
 		if (Alignment < FMath::Cos(FMath::DegreesToRadians(5.0)))
 		{
@@ -152,7 +221,7 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 		State.bNodeBurnIgnitionSet = true;
 		COSM_ARCH_EVENT(TEXT("NodeBurn/Ignition"), TEXT("Node"));
 	}
-	Vessel.SetAutomationCommand({true, State.bNodeBurnAuto ? 1.0f : 0.0f});
+	Vessel.SetAutomationCommand({State.NodeBurnDirection, State.bNodeBurnAuto ? 1.0f : 0.0f});
 
 	const FVector DeltaV = Velocity - State.NodeBurnStartVel;
 	const double Progress = FVector::DotProduct(DeltaV, State.NodeBurnDirection);
@@ -163,4 +232,68 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 		ResetBurn(Vessel, State, true);
 		COSM_ARCH_EVENT(TEXT("NodeBurn/Complete"), TEXT("Node"));
 	}
+}
+
+bool UCosmFlightControlSubsystem::GetNodeBurnTiming(
+	const AVessel& Vessel, const FCosmManeuverNode& Node, double& OutBurnSec, double& OutLeadSec)
+{
+	OutBurnSec = 0.0;
+	OutLeadSec = 0.0;
+	if (!Node.bValid)
+	{
+		return false;
+	}
+	const double TargetDv = Node.DeltaVMps.Size();
+	if (TargetDv < 0.5)
+	{
+		return false;
+	}
+	const FCosmVesselStats& S = Vessel.GetStats();
+	const int32 Stage = Vessel.GetCurrentStage();
+	double ThrustN = (S.StageThrustN.IsValidIndex(Stage)
+		? S.StageThrustN[Stage] : S.MaxThrustN);
+	double IspSec = (S.StageIspSec.IsValidIndex(Stage)
+		? S.StageIspSec[Stage] : S.IspSec);
+	if (ThrustN <= 0.0)
+	{
+		ThrustN = Vessel.MaxThrustN;
+	}
+	if (IspSec <= 0.0)
+	{
+		IspSec = Vessel.IspSec;
+	}
+	if (ThrustN <= 0.0 || IspSec <= 0.0)
+	{
+		return false;
+	}
+
+	constexpr double G0 = 9.80665;
+	const double MassKg = FMath::Max(Vessel.DryMassKg + Vessel.FuelKg, 1.0);
+	const double MassFlowKgSec = ThrustN / (IspSec * G0);
+	if (MassFlowKgSec <= 0.0)
+	{
+		return false;
+	}
+	if (CosmCheats::bInfiniteFuel)
+	{
+		// Infinite fuel keeps mass constant, so the burn duration is simply
+		// dv / acceleration. Do not clamp it to the nominal tank capacity:
+		// the executor must budget the full burn when testing long transfers.
+		const double AccelMps2 = ThrustN / MassKg;
+		OutBurnSec = FMath::Clamp(
+			TargetDv / FMath::Max(AccelMps2, 0.01), 0.1, 1.0e6);
+		OutLeadSec = OutBurnSec * 0.5;
+		return true;
+	}
+	// Tsiolkovsky: m1 = m0 * exp(-dV / (Isp*g0)); time = propellant / flow.
+	const double FinalMassKg = MassKg * FMath::Exp(
+		-TargetDv / (IspSec * G0));
+	const double RequiredFuelKg = FMath::Max(MassKg - FinalMassKg, 0.0);
+	const double AvailableFuelKg = FMath::Max(
+		Vessel.GetCurrentStageFuelKg(), 0.0);
+	const double BurnSec = FMath::Max(
+		FMath::Min(RequiredFuelKg, AvailableFuelKg) / MassFlowKgSec, 0.1);
+	OutBurnSec = FMath::Clamp(BurnSec, 0.1, 1.0e6);
+	OutLeadSec = OutBurnSec * 0.5;
+	return true;
 }

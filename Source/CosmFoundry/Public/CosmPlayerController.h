@@ -395,16 +395,6 @@ public:
 	void UpdateMissionFlow(float DeltaSeconds);
 
 	/** Generic target-driven multi-leg auto transfer state machine. */
-	void UpdateAutoTransfer(float DeltaSeconds);
-	bool StartAutoLeg();
-	bool CreateEscapeNode(
-		const FCosmTransferPlan& Plan,
-		FString& OutMessage);
-	void AdvanceAutoLeg();
-	bool StartAutoCircularize();
-	bool BuildAndStartAutoRoute();
-	bool StartAutoMidCourse();
-	void ExecuteAutoNode();
 	bool AdoptNodeResultAsBase();
 
 	/**
@@ -428,20 +418,12 @@ public:
 	 * the current position that raises its periapsis to the parking radius.
 	 * Returns true when such a node was created and executed.
 	 */
-	bool TryRaiseCapturePeriapsis(const FCosmBodyInfo& Moon);
 
 	/**
 	 * Lambert departure from the current parking orbit to a moon/sibling in
 	 * the same SOI. Replaces the phase-window Hohmann guess when the target
 	 * SOI is small (Vesper) or the origin parking phase is unfavourable.
 	 */
-	bool DesignLocalLambertNode(
-		const FCosmBodyInfo& Center,
-		const FCosmBodyInfo& Target,
-		double& OutDepSec,
-		double& OutArrSec,
-		double& OutPeM,
-		FString& OutMessage);
 
 	/** Build the Foundry-1 periapsis capture node from the current conic. */
 	bool MissionCreateEarthCaptureNode();

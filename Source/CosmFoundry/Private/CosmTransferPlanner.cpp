@@ -2,6 +2,7 @@
 
 #include "CosmArchTrace.h"
 #include "CosmKepler.h"
+#include "CosmManeuverNode.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmVesselActor.h"
 
@@ -755,5 +756,204 @@ namespace CosmTransferPlanner
 			return true;
 		}
 		return BuildEscapePlan(Orbit, Vessel, Step, OutPlan);
+	}
+
+	bool EvaluateMissionConic(
+		const FVector& RelPosM, const FVector& RelVelMps, double Mu,
+		FCosmMissionConic& Out)
+	{
+		Out = FCosmMissionConic();
+		const double RMag = RelPosM.Size();
+		const FVector H = FVector::CrossProduct(RelPosM, RelVelMps);
+		const double HMag = H.Size();
+		if (Mu <= 0.0 || RMag < 1.0 || HMag < 1.0)
+		{
+			return false;
+		}
+		const FVector EVec = FVector::CrossProduct(RelVelMps, H) / Mu
+			- RelPosM / RMag;
+		const double E = EVec.Size();
+		Out.bValid = true;
+		Out.Eccentricity = E;
+		Out.PeriapsisM = (HMag * HMag / Mu) / FMath::Max(1.0 + E, 1.0e-9);
+		Out.PeriapsisDir = E > 1.0e-8 ? EVec / E : RelPosM / RMag;
+		Out.Normal = H / HMag;
+		return true;
+	}
+
+	double TimeToApsisFromElements(
+		const FOrbitalElements& Elements, double Mu, double NowSec,
+		bool bApoapsis)
+	{
+		const double A = Elements.SemiMajorAxisM;
+		const double E = Elements.Eccentricity;
+		if (Mu <= 0.0 || A <= 0.0 || E < 0.0 || E >= 1.0)
+		{
+			return 0.0;
+		}
+		const double N = FMath::Sqrt(Mu / (A * A * A));
+		if (N <= 0.0)
+		{
+			return 0.0;
+		}
+		const double M = CosmTransferPlanner::WrapPositiveAngle(
+			Elements.MeanAnomalyAtEpoch
+			+ N * (NowSec - Elements.EpochTimeSec));
+		const double TargetM = bApoapsis ? UE_DOUBLE_PI : 0.0;
+		double Delta = TargetM - M;
+		while (Delta < 0.0)
+		{
+			Delta += 2.0 * UE_DOUBLE_PI;
+		}
+		const double ToApsis = Delta / N;
+		return ToApsis < 5.0 ? 0.0 : ToApsis;
+	}
+
+	double TimeToPeriapsisFromElements(
+		const FOrbitalElements& Elements, double Mu, double NowSec)
+	{
+		const double A = Elements.SemiMajorAxisM;
+		if (Mu <= 0.0 || FMath::Abs(A) <= 0.0)
+		{
+			return 0.0;
+		}
+		const double AbsA = FMath::Abs(A);
+		const double N = FMath::Sqrt(Mu / (AbsA * AbsA * AbsA));
+		if (N <= 0.0)
+		{
+			return 0.0;
+		}
+		if (A < 0.0)
+		{
+			const double M = Elements.MeanAnomalyAtEpoch
+				+ N * (NowSec - Elements.EpochTimeSec);
+			return M < 0.0 ? -M / N : 0.0;
+		}
+		const double M = CosmTransferPlanner::WrapPositiveAngle(
+			Elements.MeanAnomalyAtEpoch
+			+ N * (NowSec - Elements.EpochTimeSec));
+		const double ToPe = (2.0 * UE_DOUBLE_PI - M) / N;
+		return (M < 1.0e-4 || ToPe < 5.0) ? 0.0 : ToPe;
+	}
+
+	bool BuildManeuverNode(const UCosmOrbitSubsystem& Orbit, FCosmManeuverNode& Node,
+		const FOrbitalElements& BaseElements, FCosmBodyHandle ParentBody, double Now, double NodeTimeSec)
+	{
+		FCosmBodyInfo ParentInfo;
+		if (!Orbit.GetBodyInfo(ParentBody, ParentInfo) || ParentInfo.GM <= 0.0)
+		{
+			Node.bValid = false;
+			return false;
+		}
+
+		const double MU = ParentInfo.GM;
+		const double A = BaseElements.SemiMajorAxisM;
+		const double BaseE = BaseElements.Eccentricity;
+		if (FMath::Abs(A) <= 0.0)
+		{
+			Node.bValid = false;
+			return false;
+		}
+		const bool bHyperbolicBase = A < 0.0 && BaseE > 1.0;
+		const double AbsA = FMath::Abs(A);
+		const double Period = 2.0 * UE_DOUBLE_PI
+			* FMath::Sqrt(AbsA * AbsA * AbsA / MU);
+		const double MinTime = Now + 5.0;
+		const double MaxTime = Now + (bHyperbolicBase
+			? FMath::Max(Period * 0.5, 172800.0)
+			: FMath::Max(Period * 1.5, 60.0));
+		NodeTimeSec = FMath::Clamp(NodeTimeSec, MinTime, MaxTime);
+
+		Node.bValid = true;
+		Node.ParentBody = ParentBody;
+		Node.BaseElements = BaseElements;
+		Node.CreatedTimeSec = Now;
+		Node.NodeTimeSec = NodeTimeSec;
+		Node.PeriodSec = Period;
+		Node.ProgradeMps = FMath::Clamp(Node.ProgradeMps, -50000.0, 50000.0);
+		Node.NormalMps = FMath::Clamp(Node.NormalMps, -50000.0, 50000.0);
+		Node.RadialMps = FMath::Clamp(Node.RadialMps, -50000.0, 50000.0);
+
+		CosmKepler::FOrbitalState BaseState;
+		if (!CosmKepler::SolveState(BaseElements, MU, NodeTimeSec, BaseState))
+		{
+			Node.bValid = false;
+			return false;
+		}
+		Node.BasePosRelM = BaseState.PosM;
+		Node.BaseVelRelM = BaseState.VelMps;
+		Node.Prograde = BaseState.VelMps.GetSafeNormal();
+		Node.Normal = FVector::CrossProduct(
+			BaseState.PosM, BaseState.VelMps).GetSafeNormal();
+		if (Node.Prograde.IsNearlyZero() || Node.Normal.IsNearlyZero())
+		{
+			Node.bValid = false;
+			return false;
+		}
+		Node.Radial = FVector::CrossProduct(
+			Node.Prograde, Node.Normal).GetSafeNormal();
+		Node.DeltaVMps = Node.Prograde * Node.ProgradeMps
+			+ Node.Normal * Node.NormalMps
+			+ Node.Radial * Node.RadialMps;
+		Node.ResultPosRelM = Node.BasePosRelM;
+		Node.ResultVelRelM = Node.BaseVelRelM + Node.DeltaVMps;
+		const bool bHaveResult = CosmKepler::StateToElements(
+			Node.ResultPosRelM, Node.ResultVelRelM, MU,
+			Node.NodeTimeSec, Node.ResultElements);
+		Node.bResultBound = bHaveResult
+			&& Node.ResultElements.SemiMajorAxisM > 0.0
+			&& Node.ResultElements.Eccentricity < 1.0;
+
+		const double TotalDeltaV = Node.DeltaVMps.Size();
+		Node.Status = FString::Printf(
+			TEXT("NODE T+%s  dV %.0f m/s (P %.0f / N %.0f / R %.0f)"),
+			*CosmTransferPlanner::FormatDuration(NodeTimeSec - Now), TotalDeltaV,
+			Node.ProgradeMps, Node.NormalMps, Node.RadialMps);
+		if (Node.bResultBound)
+		{
+			const double PeM = Node.ResultElements.SemiMajorAxisM
+				* (1.0 - Node.ResultElements.Eccentricity)
+				- ParentInfo.SurfaceRadiusM;
+			const double ApM = Node.ResultElements.SemiMajorAxisM
+				* (1.0 + Node.ResultElements.Eccentricity)
+				- ParentInfo.SurfaceRadiusM;
+			Node.Status += FString::Printf(
+				TEXT("  Pe %.0f km Ap %.0f km e %.3f"),
+				PeM / 1000.0, ApM / 1000.0,
+				Node.ResultElements.Eccentricity);
+		}
+		else if (bHaveResult && Node.ResultElements.Eccentricity > 1.0)
+		{
+			const double PeM = Node.ResultElements.SemiMajorAxisM
+				* (1.0 - Node.ResultElements.Eccentricity)
+				- ParentInfo.SurfaceRadiusM;
+			Node.Status += FString::Printf(
+				TEXT("  hyperbolic Pe %.0f km e %.2f"),
+				PeM / 1000.0, Node.ResultElements.Eccentricity);
+		}
+		else
+		{
+			Node.Status += TEXT("  escape/unbound");
+		}
+		return true;
+	}
+
+	FString DescribeRoute(const TArray<FCosmTransferRouteStep>& Route, int32 StepIndex)
+	{
+		if (Route.IsEmpty())
+		{
+			return FString(TEXT("No route planned."));
+		}
+		FString Summary = FString::Printf(
+			TEXT("ROUTE %d/%d  "), StepIndex + 1, Route.Num());
+		for (int32 Index = 0; Index < Route.Num(); ++Index)
+		{
+			if (Index > 0)
+			{
+				Summary += TEXT("  |  ");
+			}
+			Summary += Route[Index].Label;
+		}
+		return Summary;
 	}
 }

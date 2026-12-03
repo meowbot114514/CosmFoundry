@@ -127,7 +127,7 @@ $modsArg = '"-CosmModsDir={0}"' -f $mods
 $emptyArg = '"-CosmModsDir={0}"' -f $emptyMods
 
 Invoke-Automation "Gameplay" "CosmFoundry.Baseline" 14 @("-nullrhi", $emptyArg)
-Invoke-Automation "FullTransfer" "CosmFoundry.Flight.AutoTransferToDustmoon" 1 @("-nullrhi", $emptyArg)
+Invoke-Automation "Flight" "CosmFoundry.Flight" 3 @("-nullrhi", $emptyArg)
 Invoke-Automation "Map" "CosmFoundry.Rendered.MapVesselMenu" 1 @("-RenderOffscreen", "-Windowed", "-ResX=1280", "-ResY=720", $emptyArg)
 Invoke-Automation "ModLaunch" "CosmFoundry.Mods.LocalPartLaunch" 1 @("-nullrhi", $modsArg, $slotArg)
 Invoke-Automation "ModRestart" "CosmFoundry.Mods.RestoreSavedLaunch" 1 @("-nullrhi", $modsArg, $slotArg)

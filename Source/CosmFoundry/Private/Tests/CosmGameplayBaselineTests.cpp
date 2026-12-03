@@ -7,6 +7,7 @@
 #include "CosmBuildManager.h"
 #include "CosmContentCatalog.h"
 #include "CosmConstructionSite.h"
+#include "CosmFlightControlSubsystem.h"
 #include "CosmLocalMapActor.h"
 #include "CosmManeuverNode.h"
 #include "CosmOrbitSubsystem.h"
@@ -73,9 +74,9 @@ namespace
 		explicit FGameplayScenario(FAutomationTestBase& InTest, bool bOpenFreshSpace = true)
 			: Test(InTest), bRequestedTravel(!bOpenFreshSpace), bStarted(!bOpenFreshSpace) {}
 
-		void AddStep(const TCHAR* Description, TFunction<bool(ACosmPlayerController&)> Run)
+		void AddStep(const TCHAR* Description, TFunction<bool(ACosmPlayerController&)> Run, double TimeoutSec = StepTimeoutSec)
 		{
-			Steps.Add({Description, MoveTemp(Run)});
+			Steps.Add({Description, MoveTemp(Run), TimeoutSec});
 		}
 
 		bool Update() override
@@ -87,7 +88,7 @@ namespace
 			const double Now = FPlatformTime::Seconds();
 			if (Deadline == 0.0)
 			{
-				Deadline = Now + StepTimeoutSec;
+				Deadline = Now + Steps[StepIndex].TimeoutSec;
 			}
 			UWorld* World = FindGameWorld();
 			if (!bRequestedTravel && World && World->HasBegunPlay())
@@ -119,7 +120,7 @@ namespace
 			if (Controller && bStarted && Steps[StepIndex].Run(*Controller))
 			{
 				++StepIndex;
-				Deadline = Now + StepTimeoutSec;
+				Deadline = 0.0;
 				return Test.HasAnyErrors() || StepIndex == Steps.Num();
 			}
 			if (Now >= Deadline)
@@ -136,6 +137,7 @@ namespace
 		{
 			FString Description;
 			TFunction<bool(ACosmPlayerController&)> Run;
+			double TimeoutSec;
 		};
 
 		FAutomationTestBase& Test;
@@ -177,6 +179,40 @@ namespace
 			return true;
 		}
 		return false;
+	}
+
+	bool GetDustmoon(FAutomationTestBase& Test, const UCosmOrbitSubsystem& Orbit, FCosmBodyInfo& OutBody)
+	{
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit.GetAllBodies(Bodies);
+		const FCosmBodyInfo* Moon = Bodies.FindByPredicate(
+			[](const FCosmBodyInfo& Body) { return Body.Name == TEXT("Dustmoon"); });
+		if (!Test.TestNotNull(TEXT("Dustmoon is registered"), Moon))
+		{
+			return false;
+		}
+		OutBody = *Moon;
+		return true;
+	}
+
+	void CheckDustmoonCapture(FAutomationTestBase& Test, AVessel& Vessel, FCosmBodyHandle Target)
+	{
+		const UCosmOrbitSubsystem& Orbit = *Vessel.GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+		FCosmBodyHandle Parent;
+		FOrbitalElements Elements;
+		FCosmBodyInfo Moon;
+		if (Test.TestTrue(TEXT("The vessel arrives at the selected moon"), Orbit.FindSOIBody(Vessel.GetUniversePosMeters()) == Target)
+			&& Test.TestTrue(TEXT("Arrival is a bound orbit about Dustmoon"), Vessel.GetOrbitElements(Elements, Parent)
+				&& Parent == Target && Elements.SemiMajorAxisM > 0.0 && Elements.Eccentricity < 1.0
+				&& Orbit.GetBodyInfo(Target, Moon)))
+		{
+			const double PeriapsisM = Elements.SemiMajorAxisM * (1.0 - Elements.Eccentricity);
+			const double ApoapsisM = Elements.SemiMajorAxisM * (1.0 + Elements.Eccentricity);
+			Test.TestTrue(TEXT("The captured orbit clears Dustmoon's surface"), PeriapsisM > Moon.SurfaceRadiusM);
+			Test.TestTrue(TEXT("The captured orbit stays inside Dustmoon's SOI"), ApoapsisM < Moon.SOIRadiusM);
+			Test.AddInfo(FString::Printf(TEXT("Dustmoon capture: Pe %.1f km, Ap %.1f km"),
+				(PeriapsisM - Moon.SurfaceRadiusM) / 1000.0, (ApoapsisM - Moon.SurfaceRadiusM) / 1000.0));
+		}
 	}
 
 	TSharedPtr<SButton> FindSwitchControlButton(const TSharedRef<SWidget>& Widget)
@@ -1562,18 +1598,16 @@ bool FCosmFullTransfer::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		TArray<FCosmBodyInfo> Bodies;
 		const UCosmOrbitSubsystem* Orbit = Controller.GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
-		Orbit->GetAllBodies(Bodies);
-		const FCosmBodyInfo* Moon = Bodies.FindByPredicate([](const FCosmBodyInfo& Body) { return Body.Name == TEXT("Dustmoon"); });
-		if (TestNotNull(TEXT("Dustmoon is available for auto transfer"), Moon))
+		FCosmBodyInfo Moon;
+		if (GetDustmoon(*this, *Orbit, Moon))
 		{
-			*Target = Moon->Handle;
+			*Target = Moon.Handle;
 			AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
 			FCosmBodyHandle Parent;
 			FOrbitalElements Elements;
 			if (!TestTrue(TEXT("The stock startup has a parking orbit around Foundry-1"),
-				Vessel->GetOrbitElements(Elements, Parent) && Parent == Moon->ParentHandle))
+				Vessel->GetOrbitElements(Elements, Parent) && Parent == Moon.ParentHandle))
 			{
 				return true;
 			}
@@ -1589,21 +1623,335 @@ bool FCosmFullTransfer::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		CheckDustmoonCapture(*this, *CastChecked<AVessel>(Controller.GetPawn()), *Target);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBackgroundTransfer, "CosmFoundry.Flight.BackgroundTransferAfterSwitch", GameplayFlags)
+bool FCosmBackgroundTransfer::RunTest(const FString& Parameters)
+{
+	struct FFlight
+	{
+		TWeakObjectPtr<AVessel> Original;
+		TWeakObjectPtr<AVessel> Observer;
+		FCosmBodyHandle Target;
+		FCosmBodyHandle ObserverParent;
+		double OriginalFuelKg = 0.0;
+		double ObserverFuelKg = 0.0;
+	};
+	const TSharedRef<FFlight> Flight = MakeShared<FFlight>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("starting a transfer with two ships in orbit"), [this, Flight](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		if (World.GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime() < 2.0)
+		{
+			return false;
+		}
+		FCosmBodyInfo Moon, Home;
+		if (!GetDustmoon(*this, *World.GetSubsystem<UCosmOrbitSubsystem>(), Moon)
+			|| !GetHomeBody(*this, World, Home))
+		{
+			return true;
+		}
+		AVessel* Original = CastChecked<AVessel>(Controller.GetPawn());
+		AVessel* Observer = World.SpawnActor<AVessel>();
+		const double RadiusM = Home.SurfaceRadiusM + 300000.0;
+		if (!TestTrue(TEXT("The second ship can park around Foundry-1"), Observer
+			&& Observer->ForceRailsStateAround(Home.Handle, Home.UniPosM + FVector(RadiusM, 0.0, 0.0),
+				FVector(0.0, FMath::Sqrt(Home.GM / RadiusM), 0.0))))
+		{
+			return true;
+		}
+		Flight->Original = Original;
+		Flight->Observer = Observer;
+		Flight->Target = Moon.Handle;
+		Flight->ObserverParent = Home.Handle;
+		Flight->OriginalFuelKg = Original->GetTotalActiveFuelKg();
+		Flight->ObserverFuelKg = Observer->GetTotalActiveFuelKg();
+		Controller.SetNavigationTarget(Moon.Handle);
+		Controller.CosmAutoTransfer();
+		TestTrue(TEXT("The original ship accepts the transfer"), Controller.IsAutoTransferActive());
+		return true;
+	});
+	Scenario->AddStep(TEXT("switching ships during the powered departure burn"), [this, Flight](ACosmPlayerController& Controller)
+	{
+		AVessel* Original = Flight->Original.Get();
+		AVessel* Observer = Flight->Observer.Get();
+		if (!TestTrue(TEXT("The two ships are available at departure"), Original && Observer
+			&& Controller.GetPawn() == Original))
+		{
+			return true;
+		}
+		const UCosmFlightControlSubsystem* Control = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		const FCosmVesselFlightState& Departure = Control->ReadState(Original);
+		if (!Departure.bNodeBurnIgnitionSet || Original->GetThrottle() < 0.25)
+		{
+			return false;
+		}
+		Controller.CosmNextVessel();
+		TestTrue(TEXT("Normal vessel switching leaves the second ship possessed"), Controller.GetPawn() == Observer);
+		TestTrue(TEXT("The original ship is still in a powered transfer"),
+			Departure.bAutoTransferActive && Departure.bNodeBurnActive && !Original->IsOnRails());
+		Controller.CosmWarp(6);
+		return true;
+	});
+	Scenario->AddStep(TEXT("the unpossessed ship to execute every burn and capture at Dustmoon"), [this, Flight](ACosmPlayerController& Controller)
+	{
+		AVessel* Original = Flight->Original.Get();
+		AVessel* Observer = Flight->Observer.Get();
+		if (!TestTrue(TEXT("Both ships still exist and the player stays on the second"), Original && Observer
+			&& Controller.GetPawn() == Observer && Original->GetController() == nullptr))
+		{
+			return true;
+		}
+		if (Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(Original).bAutoTransferActive)
+		{
+			return false;
+		}
+		CheckDustmoonCapture(*this, *Original, Flight->Target);
+		TestTrue(TEXT("The original ship used propellant while unpossessed"), Original->GetTotalActiveFuelKg() < Flight->OriginalFuelKg);
 		FCosmBodyHandle Parent;
 		FOrbitalElements Elements;
+		TestTrue(TEXT("The second ship remains in its own parking orbit"), Observer->GetOrbitElements(Elements, Parent)
+			&& Parent == Flight->ObserverParent);
+		TestEqual(TEXT("The second ship used no propellant"), Observer->GetTotalActiveFuelKg(), Flight->ObserverFuelKg, 0.001);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmPadToDustmoon, "CosmFoundry.Flight.PadToDustmoon", GameplayFlags)
+bool FCosmPadToDustmoon::RunTest(const FString& Parameters)
+{
+	struct FFlight
+	{
+		TWeakObjectPtr<AVessel> Vessel;
+		FGuid VesselId;
+		FCosmBodyInfo Home;
+		FCosmBodyHandle Target;
+		FVector MoonOrbitNormal;
+		FVector LastPositionM;
+		FVector LastVelocityMps;
+		double PadRadiusM = 0.0;
+		double LastTimeSec = 0.0;
+		double NextReportSec = 0.0;
+		double FuelOnPadKg = 0.0;
+		double FuelInOrbitKg = 0.0;
+		bool bLiftedOff = false;
+	};
+	const TSharedRef<FFlight> Flight = MakeShared<FFlight>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("rolling the stock three-stage VAB craft out onto its launch pad"), [this, Flight](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
 		FCosmBodyInfo Moon;
-		const UCosmOrbitSubsystem* Orbit = Controller.GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
-		if (TestTrue(TEXT("Auto transfer arrives at the selected moon"), Orbit->FindSOIBody(Vessel->GetUniversePosMeters()) == *Target)
-			&& TestTrue(TEXT("Arrival is a bound orbit about Dustmoon"), Vessel->GetOrbitElements(Elements, Parent)
-				&& Parent == *Target && Elements.SemiMajorAxisM > 0.0 && Elements.Eccentricity < 1.0
-				&& Orbit->GetBodyInfo(*Target, Moon)))
+		if (!GetHomeBody(*this, World, Flight->Home)
+			|| !GetDustmoon(*this, *World.GetSubsystem<UCosmOrbitSubsystem>(), Moon))
 		{
-			const double PeriapsisM = Elements.SemiMajorAxisM * (1.0 - Elements.Eccentricity);
-			const double ApoapsisM = Elements.SemiMajorAxisM * (1.0 + Elements.Eccentricity);
-			TestTrue(TEXT("The captured orbit has a periapsis above the surface"), PeriapsisM > Moon.SurfaceRadiusM);
-			TestTrue(TEXT("The captured orbit stays inside Dustmoon's SOI"), ApoapsisM < Moon.SOIRadiusM);
+			return true;
 		}
+		Flight->Target = Moon.Handle;
+		Flight->MoonOrbitNormal = FVector::CrossProduct(Moon.UniPosM - Flight->Home.UniPosM,
+			Moon.UniVelMps - Flight->Home.UniVelMps).GetSafeNormal();
+		UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		AVessel* Original = CastChecked<AVessel>(Controller.GetPawn());
+		if (!TestTrue(TEXT("Enter the normal VAB"), Vab->EnterVab(&Controller)))
+		{
+			return true;
+		}
+		Vab->BuildDefaultCraft();
+		TestEqual(TEXT("The stock VAB design has three stages"), Vab->GetStageCount(), 3);
+		Vab->StartLaunch();
+		AVessel* Vessel = Cast<AVessel>(Controller.GetPawn());
+		if (!TestTrue(TEXT("The VAB created a new, fuelled vessel resting on the pad"),
+			Vessel && Vessel != Original && Vessel->IsLandedSleeping() && Vessel->GetCurrentStage() == 0
+			&& Vessel->GetBodyRelativeState(Flight->Home.Handle, Flight->LastPositionM, Flight->LastVelocityMps)
+			&& Flight->LastVelocityMps.IsNearlyZero()))
+		{
+			return true;
+		}
+		Flight->Vessel = Vessel;
+		Flight->VesselId = Vessel->GetPersistentId();
+		Flight->FuelOnPadKg = Vessel->GetTotalActiveFuelKg();
+		Flight->LastTimeSec = World.GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime();
+		return true;
+	});
+	Scenario->AddStep(TEXT("settling on the terrain at zero throttle before ignition"), [this, Flight](ACosmPlayerController& Controller)
+	{
+		const double NowSec = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime();
+		if (NowSec - Flight->LastTimeSec < 0.25)
+		{
+			return false;
+		}
+		AVessel* Vessel = Flight->Vessel.Get();
+		if (!TestTrue(TEXT("The original craft has settled on its pad"), Vessel && Controller.GetPawn() == Vessel
+			&& Vessel->HasGroundContact()
+			&& Vessel->GetBodyRelativeState(Flight->Home.Handle, Flight->LastPositionM, Flight->LastVelocityMps)
+			&& Flight->LastVelocityMps.Size() < 1.0))
+		{
+			return true;
+		}
+		Flight->PadRadiusM = Flight->LastPositionM.Size();
+		Flight->LastTimeSec = NowSec;
+		Vessel->SetSasMode(static_cast<int32>(ECosmVesselSasMode::Node));
+		Vessel->SetAutomationCommand({Flight->LastPositionM.GetSafeNormal(), 1.0f});
+		return true;
+	});
+	Scenario->AddStep(TEXT("flying, staging and inserting the original craft under its own power"), [this, Flight](ACosmPlayerController& Controller)
+	{
+		AVessel* Vessel = Flight->Vessel.Get();
+		if (!TestTrue(TEXT("The launched vessel remains under control throughout ascent"),
+			Vessel && Controller.GetPawn() == Vessel && Vessel->GetPersistentId() == Flight->VesselId))
+		{
+			return true;
+		}
+		FVector PositionM, VelocityMps;
+		if (!TestTrue(TEXT("Ascent remains in the Foundry-1 frame"),
+			Vessel->GetBodyRelativeState(Flight->Home.Handle, PositionM, VelocityMps)))
+		{
+			return true;
+		}
+		const double NowSec = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime();
+		const double DeltaSec = NowSec - Flight->LastTimeSec;
+		const double TravelM = FVector::Dist(PositionM, Flight->LastPositionM);
+		if (!TestTrue(TEXT("The ascent has no position or velocity jump"), DeltaSec >= 0.0 && DeltaSec < 0.2
+			&& TravelM <= FMath::Max(Flight->LastVelocityMps.Size(), VelocityMps.Size()) * DeltaSec + 5.0
+			&& FVector::Dist(VelocityMps, Flight->LastVelocityMps) < 150.0 * DeltaSec + 5.0))
+		{
+			AddInfo(FString::Printf(TEXT("Ascent sample at T=%.3f s: dt %.3f s, travel %.1f m, velocity change %.1f m/s"),
+				NowSec, DeltaSec, TravelM, FVector::Dist(VelocityMps, Flight->LastVelocityMps)));
+			return true;
+		}
+		Flight->LastPositionM = PositionM;
+		Flight->LastVelocityMps = VelocityMps;
+		Flight->LastTimeSec = NowSec;
+
+		const double RadiusM = PositionM.Size();
+		const double AltitudeM = RadiusM - Flight->Home.SurfaceRadiusM;
+		const double RiseM = RadiusM - Flight->PadRadiusM;
+		if (!Flight->bLiftedOff && RiseM >= 5.0)
+		{
+			Flight->bLiftedOff = true;
+			TestTrue(TEXT("Liftoff expended first-stage fuel"), Vessel->GetTotalActiveFuelKg() < Flight->FuelOnPadKg);
+			Controller.CosmWarp(3);
+		}
+		if (Flight->bLiftedOff && !TestTrue(TEXT("The craft remains above the launch pad"), RiseM > 0.0))
+		{
+			return true;
+		}
+		const int32 Stage = Vessel->GetCurrentStage();
+		if (Vessel->GetCurrentStageFuelKg() < 1.0)
+		{
+			if (!TestTrue(TEXT("The craft has another stage before reaching orbit"), Stage < 2))
+			{
+				return true;
+			}
+			Controller.CosmStage();
+			TestEqual(TEXT("Normal staging ignites a fresh upper stage"), Vessel->GetCurrentStage(), Stage + 1);
+			TestTrue(TEXT("The upper stage has its original fuel"), Vessel->GetCurrentStageFuelKg() > 0.0);
+			return false;
+		}
+
+		const FVector Up = PositionM / RadiusM;
+		const FVector Tangent = FVector::CrossProduct(Flight->MoonOrbitNormal, Up).GetSafeNormal();
+		const FVector CrossTrack = FVector::CrossProduct(Up, Tangent);
+		const double RadialSpeedMps = FVector::DotProduct(VelocityMps, Up);
+		const double TangentialSpeedMps = FVector::DotProduct(VelocityMps, Tangent);
+		const double CrossTrackSpeedMps = FVector::DotProduct(VelocityMps, CrossTrack);
+		FCosmBodyHandle Parent;
+		FOrbitalElements Elements;
+		const bool bBound = Vessel->GetOrbitElements(Elements, Parent) && Parent == Flight->Home.Handle
+			&& Elements.SemiMajorAxisM > 0.0 && Elements.Eccentricity < 1.0;
+		const double PeriapsisAltitudeM = bBound
+			? Elements.SemiMajorAxisM * (1.0 - Elements.Eccentricity) - Flight->Home.SurfaceRadiusM : 0.0;
+		if (NowSec >= Flight->NextReportSec)
+		{
+			Flight->NextReportSec = NowSec + 30.0;
+			UE_LOG(LogTemp, Display, TEXT("CosmFlightTest: T=%.1fs stage=%d alt=%.1fkm radial=%.0fm/s tangent=%.0fm/s Pe=%.1fkm fuel=%.0fkg"),
+				NowSec, Stage, AltitudeM / 1000.0, RadialSpeedMps, TangentialSpeedMps, PeriapsisAltitudeM / 1000.0,
+				Vessel->GetCurrentStageFuelKg());
+		}
+		if (Stage > 0 && bBound && Elements.Eccentricity < 0.06
+			&& PeriapsisAltitudeM > Flight->Home.AtmosphereTopM + 25000.0)
+		{
+			Vessel->SetAutomationCommand({});
+			Vessel->CutThrottle();
+			if (Stage == 1)
+			{
+				Controller.CosmStage();
+				TestEqual(TEXT("The transfer starts with the separated upper stage"), Vessel->GetCurrentStage(), 2);
+			}
+			Controller.CosmWarp(0);
+			if (!Vessel->IsOnRails())
+			{
+				Vessel->ToggleManual();
+			}
+			TestTrue(TEXT("Normal rails insertion accepts the orbit produced by the ascent"), Vessel->IsOnRails());
+			TestTrue(TEXT("The craft lifted off and consumed fuel to achieve orbit"),
+				Flight->bLiftedOff && Vessel->GetTotalActiveFuelKg() < Flight->FuelOnPadKg);
+			Flight->FuelInOrbitKg = Vessel->GetTotalActiveFuelKg();
+			AddInfo(FString::Printf(TEXT("VAB ascent achieved %.1f km periapsis at T=%.1f s with %.0f kg remaining"),
+				PeriapsisAltitudeM / 1000.0, NowSec, Flight->FuelInOrbitKg));
+			return true;
+		}
+		if (Stage == 0)
+		{
+			// Start vertically and turn only after clearing the pad. The dense
+			// part of the atmosphere is crossed before pitching toward orbit.
+			const double TiltRad = FMath::DegreesToRadians(52.0 * FMath::Clamp((RiseM - 1500.0) / 42000.0, 0.0, 1.0));
+			Vessel->SetAutomationCommand({Up * FMath::Cos(TiltRad) + Tangent * FMath::Sin(TiltRad), 1.0f});
+		}
+		else
+		{
+			const double ParkingAltitudeM = Flight->Home.AtmosphereTopM + 105000.0;
+			const double CircularSpeedMps = FMath::Sqrt(Flight->Home.GM / RadiusM);
+			const double AvailableAccel = Vessel->MaxThrustN / (Vessel->DryMassKg + Vessel->GetFuelKg());
+			// Account for gravity and the outward acceleration of curved flight,
+			// then use altitude and climb rate to settle into the parking orbit.
+			constexpr double AltitudeResponse = 0.012;
+			const double TangentialTargetMps = FMath::Sqrt(FMath::Max(0.0,
+				FMath::Square(CircularSpeedMps) - FMath::Square(CrossTrackSpeedMps)));
+			const double RadialAccel = (FMath::Square(TangentialTargetMps) - FMath::Square(TangentialSpeedMps)) / RadiusM
+				+ FMath::Square(AltitudeResponse) * (ParkingAltitudeM - AltitudeM) - 2.0 * AltitudeResponse * RadialSpeedMps;
+			const double TangentAccel = FMath::Clamp((TangentialTargetMps - TangentialSpeedMps) / 12.0,
+				-AvailableAccel, AvailableAccel);
+			const double CrossAccel = FMath::Clamp(-FVector::DotProduct(PositionM, Flight->MoonOrbitNormal) * 0.00005
+				- CrossTrackSpeedMps * 0.016, -2.5, 2.5);
+			const FVector RequestedAccel = RadialAccel * Up + TangentAccel * Tangent + CrossAccel * CrossTrack;
+			const double Throttle = FMath::Clamp(RequestedAccel.Size() / AvailableAccel, 0.0, 1.0);
+			Vessel->SetAutomationCommand({RequestedAccel.GetSafeNormal(),
+				static_cast<float>(FMath::Clamp(4.0 * (Throttle - Vessel->GetThrottle()), -1.0, 1.0))});
+		}
+		return false;
+	}, 150.0); // Ascent traverses the atmosphere at the game's effective warp rate.
+	Scenario->AddStep(TEXT("requesting Dustmoon transfer from the orbit actually flown"), [this, Flight](ACosmPlayerController& Controller)
+	{
+		Controller.SetNavigationTarget(Flight->Target);
+		Controller.CosmAutoTransfer();
+		TestTrue(TEXT("The auto transfer accepts the parking orbit flown from the pad"), Controller.IsAutoTransferActive());
+		return true;
+	});
+	Scenario->AddStep(TEXT("the launched vessel to reach a bound orbit around Dustmoon"), [this, Flight](ACosmPlayerController& Controller)
+	{
+		AVessel* Vessel = Flight->Vessel.Get();
+		if (!TestTrue(TEXT("The same launched vessel flies the entire transfer"),
+			Vessel && Controller.GetPawn() == Vessel && Vessel->GetPersistentId() == Flight->VesselId))
+		{
+			return true;
+		}
+		if (Controller.IsAutoTransferActive())
+		{
+			return false;
+		}
+		CheckDustmoonCapture(*this, *Vessel, Flight->Target);
+		TestEqual(TEXT("The original upper stage reached Dustmoon"), Vessel->GetCurrentStage(), 2);
+		TestTrue(TEXT("Transfer and capture expended some of the fuel left by the ascent"),
+			Vessel->GetTotalActiveFuelKg() < Flight->FuelInOrbitKg && Vessel->GetTotalActiveFuelKg() > 0.0);
 		return true;
 	});
 	AddCommand(Scenario);
