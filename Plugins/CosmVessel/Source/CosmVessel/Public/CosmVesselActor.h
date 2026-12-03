@@ -192,6 +192,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Vessel")
 	FVector GetUniverseVelMps() const { return UniVelMps; }
+	FCosmBodyHandle GetVelocityReferenceBody() const { return bOnRails ? RailsParent : ManualBody; }
+	const FGuid& GetPersistentId() const { return PersistentId; }
+	void RestorePersistentId(const FGuid& SavedId) { PersistentId = SavedId; }
 
 	/** Current osculating orbit: rails elements, or determined from state. False = escape/unbound. */
 	UFUNCTION(BlueprintPure, Category = "Vessel")
@@ -415,6 +418,7 @@ protected:
 	FVector ManualRelVelMps = FVector::ZeroVector;
 
 	FVector UniPosM = FVector::ZeroVector;
+	FGuid PersistentId;
 	FVector UniVelMps = FVector::ZeroVector;
 
 	/** Altitude margins (m): enter rails 10 km above atmosphere top, leave 5 km below it.

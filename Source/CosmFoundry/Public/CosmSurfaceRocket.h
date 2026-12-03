@@ -21,8 +21,7 @@ class UVesselDefinition;
  * same UVesselDefinition / CosmVesselAssembler stats as the space AVessel,
  * but flies in the local map's (X,Y,Z) tangent frame instead of universe
  * space. At 100 km AGL it stores the state in UCosmSessionSubsystem and opens
- * the space world; the space GameMode spawns an AVessel on the same heading
- * with a circular-orbit insertion velocity.
+ * the space world, which restores the rocket's body-relative flight state.
  */
 UCLASS()
 class COSMFOUNDRY_API ACosmSurfaceRocket : public APawn
@@ -60,6 +59,8 @@ public:
 	double GetCurrentStageFuelCapacityKg() const;
 	double GetTotalActiveFuelKg() const;
 	const TArray<double>& GetStageFuelKgArray() const { return StageFuelKg; }
+	const FGuid& GetPersistentId() const { return PersistentId; }
+	void RestorePersistentId(const FGuid& SavedId) { PersistentId = SavedId; }
 
 	void NotifyPossessed();
 	void SetTestAltitude(double AltitudeM);
@@ -81,6 +82,8 @@ public:
 	FVector GetTileVelocityMps() const { return FVector(VelocityX, VelocityY, VelocityZ); }
 
 protected:
+	FGuid PersistentId;
+
 	void InputThrottleAxis(float Value);
 	void InputCutThrottle();
 	void InputStage();

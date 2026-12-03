@@ -59,6 +59,7 @@ public:
 	/** True while the dedicated VAB editor owns the camera and input. */
 	bool IsVabMode() const { return bVabMode; }
 	void SetVabMode(bool bEnable);
+	void PrepareForWorldRestore();
 	/** Selected drag button for both flight look and the system map. */
 	bool IsLeftMouseLook() const { return bUseLeftMouseLook; }
 	/** Exponentially smoothed frame rate for the on-screen / map readout. */
@@ -567,9 +568,6 @@ protected:
 	bool BuildTransferRoute(
 		FCosmBodyHandle TargetHandle,
 		TArray<FCosmTransferRouteStep>& OutRoute) const;
-	bool BuildEscapeTransferPlan(
-		const FCosmTransferRouteStep& Step,
-		FCosmTransferPlan& OutPlan) const;
 	bool BuildRouteLegPlan(
 		const FCosmTransferRouteStep& Step,
 		FCosmTransferPlan& OutPlan) const;

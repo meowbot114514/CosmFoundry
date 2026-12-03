@@ -6,6 +6,7 @@
 #include "Cosm3DMapPawn.h"
 #include "CosmBuildManager.h"
 #include "CosmContentCatalog.h"
+#include "CosmConstructionSite.h"
 #include "CosmLocalMapActor.h"
 #include "CosmManeuverNode.h"
 #include "CosmOrbitSubsystem.h"
@@ -13,6 +14,7 @@
 #include "CosmPlanetActor.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmPlayerController.h"
+#include "CosmSaveGame.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmSurfaceCharacter.h"
@@ -32,8 +34,11 @@
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/JsonSerializer.h"
 #include "Slate/SceneViewport.h"
 #include "Widgets/Input/SButton.h"
@@ -397,6 +402,33 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 			return false;
 		}
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+		Vessel->CutThrottle();
+		const double UpperStageFuelKg = Vessel->GetStageFuelKgArray().IsValidIndex(1) ? Vessel->GetStageFuelKgArray()[1] : 0.0;
+		Controller.CosmStage();
+		TestEqual(TEXT("The launched craft can separate its first stage"), Vessel->GetCurrentStage(), 1);
+		TestTrue(TEXT("Separation retains the upper stage propellant"), UpperStageFuelKg > 0.0
+			&& Vessel->GetStageFuelKgArray().IsValidIndex(1)
+			&& FMath::IsNearlyEqual(Vessel->GetStageFuelKgArray()[1], UpperStageFuelKg));
+		return true;
+	});
+	Scenario->AddStep(TEXT("engaging rails from a near-orbit ascent state on the same staged craft"), [this, Launch](ACosmPlayerController& Controller)
+	{
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		FCosmBodyInfo Home;
+		if (GetHomeBody(*this, *Controller.GetWorld(), Home))
+		{
+			const double RadiusM = Home.SurfaceRadiusM + 240000.0;
+			const double SpeedMps = FMath::Sqrt(Home.GM / RadiusM);
+			Vessel->SetBodyRelativeState(Launch->Body, FVector::ForwardVector * RadiusM,
+				FVector::RightVector * SpeedMps + FVector::ForwardVector * 5.0);
+			Vessel->ToggleManual();
+			FCosmBodyHandle Parent;
+			FOrbitalElements Elements;
+			TestTrue(TEXT("The staged craft can enter a stable home orbit"), Vessel->IsOnRails()
+				&& Vessel->GetOrbitElements(Elements, Parent) && Parent == Launch->Body
+				&& Elements.Eccentricity < 1.0
+				&& Elements.SemiMajorAxisM * (1.0 - Elements.Eccentricity) > Home.SurfaceRadiusM + Home.AtmosphereTopM);
+		}
 		return true;
 	});
 	AddCommand(Scenario);
@@ -616,15 +648,25 @@ bool FCosmBaselineColonyPlacement::RunTest(const FString& Parameters)
 	});
 	Scenario->AddStep(TEXT("construction to finish and publish active resource rates"), [this](ACosmPlayerController& Controller)
 	{
+		UWorld& World = *Controller.GetWorld();
+		const UCosmBuildManager* Build = World.GetSubsystem<UCosmBuildManager>();
 		TMap<FName, double> Produced;
 		TMap<FName, double> Consumed;
-		Controller.GetWorld()->GetSubsystem<UCosmBuildManager>()->GetNetworkFlows(Produced, Consumed);
+		Build->GetNetworkFlows(Produced, Consumed);
 		if (!Produced.Contains(TEXT("Power")))
 		{
 			return false;
 		}
 		TestEqual(TEXT("Active power production per second"), Produced.FindRef(TEXT("Power")), 2.0);
 		TestEqual(TEXT("Active water consumption per second"), Consumed.FindRef(TEXT("Water")), 0.25);
+		FCosmBodyInfo Home;
+		if (GetHomeBody(*this, World, Home))
+		{
+			const ACosmConstructionSite* Site = Build->GetPlacedBuildings()[0];
+			const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+			TestTrue(TEXT("The active site follows its body in the same ephemeris and origin"),
+				(Origin->ToUniverseM(Site->GetActorLocation()) - Home.UniPosM).Equals(Site->GetAnchorPositionM(), 0.02));
+		}
 		return true;
 	});
 	AddCommand(Scenario);
@@ -1000,8 +1042,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineCrossWorldFlight, "CosmFoundry.Bas
 bool FCosmBaselineCrossWorldFlight::RunTest(const FString& Parameters)
 {
 	const TSharedRef<TWeakObjectPtr<UWorld>> SurfaceWorld = MakeShared<TWeakObjectPtr<UWorld>>();
+	const TSharedRef<FGuid> VesselId = MakeShared<FGuid>();
 	FGameplayScenario* Scenario = new FGameplayScenario(*this);
-	Scenario->AddStep(TEXT("requesting a body-relative entry into the separate surface world"), [this](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("requesting a body-relative entry into the separate surface world"), [this, VesselId](ACosmPlayerController& Controller)
 	{
 		UWorld& World = *Controller.GetWorld();
 		World.GetSubsystem<UCosmTimeSubsystem>()->SetUniverseTime(42.0);
@@ -1013,6 +1056,7 @@ bool FCosmBaselineCrossWorldFlight::RunTest(const FString& Parameters)
 		}
 		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
 		const FVector Up = -Home.UniPosM.GetSafeNormal();
+		*VesselId = Vessel->GetPersistentId();
 		const FVector East = FVector::CrossProduct(FVector::UpVector, Up).GetSafeNormal();
 		Vessel->CutThrottle();
 		Vessel->RestoreStageFuelState(1, {0.0, 121.0});
@@ -1021,7 +1065,7 @@ bool FCosmBaselineCrossWorldFlight::RunTest(const FString& Parameters)
 		Controller.CosmEntry();
 		return true;
 	});
-	Scenario->AddStep(TEXT("checking the entry rocket's restored pose, velocity and fuel"), [this, SurfaceWorld](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("checking the entry rocket's restored pose, velocity and fuel"), [this, SurfaceWorld, VesselId](ACosmPlayerController& Controller)
 	{
 		if (!Controller.IsSurfaceWorld())
 		{
@@ -1043,6 +1087,7 @@ bool FCosmBaselineCrossWorldFlight::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Entry consumed the Foundry-1 snapshot at its epoch"),
 			Snapshot.Mode == ECosmHandoffMode::None && Snapshot.BodyName == HomeBodyName && Rocket->IsEntrySpawn());
 		TestEqual(TEXT("Entry snapshot epoch"), Snapshot.EpochSec, 42.0, 0.001);
+		TestTrue(TEXT("Entry retains the vessel instance ID"), VesselId->IsValid() && Rocket->GetPersistentId() == *VesselId);
 		TestTrue(TEXT("Entry position survives the change to a local tile"), BodyPosition.Equals(Snapshot.BodyPositionM, 3.0));
 		TestTrue(TEXT("Entry preserves lateral and vertical velocity"), BodyVelocity.Equals(Snapshot.BodyVelocityMps, 1.0));
 		TestTrue(TEXT("Entry preserves the rocket's attitude"),
@@ -1062,7 +1107,7 @@ bool FCosmBaselineCrossWorldFlight::RunTest(const FString& Parameters)
 		Rocket->SetTestAltitude(100000.0);
 		return true;
 	});
-	Scenario->AddStep(TEXT("checking the inherited vessel in the reloaded space world"), [this, SurfaceWorld](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("checking the inherited vessel in the reloaded space world"), [this, SurfaceWorld, VesselId](ACosmPlayerController& Controller)
 	{
 		if (Controller.IsSurfaceWorld() || Controller.GetWorld() == SurfaceWorld->Get())
 		{
@@ -1081,11 +1126,114 @@ bool FCosmBaselineCrossWorldFlight::RunTest(const FString& Parameters)
 		{
 			TestTrue(TEXT("Space consumed the launch handoff from the same body"),
 				Snapshot.Mode == ECosmHandoffMode::None && Snapshot.BodyName == Home.Name);
+			TestTrue(TEXT("Space restores the same vessel instance ID"), Vessel->GetPersistentId() == *VesselId);
 			TestTrue(TEXT("Launch position agrees with the snapshot plus one tick of motion"), Position.Equals(Snapshot.BodyPositionM, 60.0));
 			TestTrue(TEXT("Launch retains the local rocket's velocity"), Velocity.Equals(Snapshot.BodyVelocityMps, 1.0));
 			TestTrue(TEXT("Launch retains the local rocket's attitude"), Vessel->GetActorQuat().Equals(Snapshot.BodyAttitude, 0.001));
 			TestEqual(TEXT("Launch restores the stage"), Vessel->GetCurrentStage(), 1);
 			TestEqual(TEXT("Launch restores the fuel"), Vessel->GetFuelKg(), 121.0, 0.001);
+		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineSchema3WorldRestore, "CosmFoundry.Baseline.Schema3WorldRestore", GameplayFlags)
+bool FCosmBaselineSchema3WorldRestore::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("saving and restoring stable vessel and colony state atomically"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		UCosmSaveSubsystem* Save = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		UCosmBuildManager* Build = World.GetSubsystem<UCosmBuildManager>();
+		UCosmTimeSubsystem* Time = World.GetSubsystem<UCosmTimeSubsystem>();
+		UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		Time->SetUniverseTime(55.0);
+		Controller.CosmOrbitBody(HomeBodyName.ToString(), 200.0f);
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home))
+		{
+			return true;
+		}
+		Vessel->RestoreStageFuelState(0, {231.0, 43.0});
+		const FGuid VesselId = Vessel->GetPersistentId();
+		const TArray<FCosmPartState> ExpectedParts = Vessel->GetPartStates();
+
+		Controller.CosmPlaceBuilding(TEXT("cosmfoundry.base:habitat"));
+		FHitResult Hit;
+		Hit.bBlockingHit = true;
+		Hit.ImpactPoint = Origin->ToWorldCm(Home.UniPosM + FVector(Home.SurfaceRadiusM, 0.0, 0.0));
+		Hit.ImpactNormal = FVector::ForwardVector;
+		FCosmSurfaceSample Surface;
+		UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, Hit.ImpactPoint, Surface);
+		Build->UpdateGhostPlacement(Hit, Surface);
+		if (!TestTrue(TEXT("Commit the stock colony building"), Build->ConfirmPlacement()))
+		{
+			return true;
+		}
+		const FGuid BuildingId = Build->GetPlacedBuildings()[0]->GetPersistentId();
+		const FString Slot = TEXT("CosmBaseline_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const FString InvalidSlot = Slot + TEXT("_invalid");
+		ON_SCOPE_EXIT
+		{
+			Save->DeleteSlot(Slot);
+			Save->DeleteSlot(InvalidSlot);
+		};
+		FString Error;
+		const bool bSaved = Save->SaveSlot(Slot, Error);
+		if (!TestTrue(FString::Printf(TEXT("Write schema 3 (%s)"), *Error), bSaved))
+		{
+			return true;
+		}
+
+		Time->SetUniverseTime(71.0);
+		Vessel->RestoreStageFuelState(0, {19.0, 23.0});
+		const bool bLoaded = Save->LoadSlot(Slot, Error);
+		if (!TestTrue(FString::Printf(TEXT("Restore schema 3 (%s)"), *Error), bLoaded))
+		{
+			return true;
+		}
+		TestTrue(TEXT("The existing vessel is matched by its persistent ID"),
+			Controller.GetPawn() == Vessel && Vessel->GetPersistentId() == VesselId);
+		TestEqual(TEXT("The universe epoch is restored"), Time->GetUniverseTime(), 55.0, 0.001);
+		TestEqual(TEXT("The vessel's active fuel is restored"), Vessel->GetFuelKg(), 274.0, 0.001);
+		const TArray<FCosmPartState> RestoredParts = Vessel->GetPartStates();
+		if (TestEqual(TEXT("The procedural stock design keeps all parts"), RestoredParts.Num(), ExpectedParts.Num()))
+		{
+			for (int32 Index = 0; Index < RestoredParts.Num(); ++Index)
+			{
+				TestTrue(TEXT("Procedural part ID and engine specification survive"), RestoredParts[Index].PartId == ExpectedParts[Index].PartId
+					&& RestoredParts[Index].MaxThrustN == ExpectedParts[Index].MaxThrustN
+					&& RestoredParts[Index].FuelCapacityKg == ExpectedParts[Index].FuelCapacityKg);
+			}
+		}
+		if (TestEqual(TEXT("Exactly one colony building is restored"), Build->GetBuildingCount(), 1))
+		{
+			TestTrue(TEXT("The colony building keeps its ID and operating state"),
+				Build->GetPlacedBuildings()[0]->GetPersistentId() == BuildingId
+				&& Build->GetPlacedBuildings()[0]->State == EConstructionState::Active);
+		}
+
+		UCosmSaveGame* Invalid = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		if (!TestTrue(TEXT("Read a copy of the on-disk save"), Invalid && !Invalid->Vessels.IsEmpty() && !Invalid->Vessels[0].Parts.IsEmpty()))
+		{
+			return true;
+		}
+		Invalid->Header.UniverseTimeSec = 300000.0;
+		Invalid->Vessels[0].Parts[0].PartId = TEXT("uninstalled.pack:missing_part");
+		Invalid->Vessels[0].Parts[0].StockGeneratedDefinition.Reset();
+		if (TestTrue(TEXT("Write the invalid copy into a separate slot"), UGameplayStatics::SaveGameToSlot(Invalid, InvalidSlot, 0)))
+		{
+			TestFalse(TEXT("Unresolved content prevents the restore"), Save->LoadSlot(InvalidSlot, Error));
+			TestTrue(TEXT("The error identifies the missing definition"), Error.Contains(TEXT("uninstalled.pack:missing_part")));
+			TestEqual(TEXT("A rejected restore leaves the epoch unchanged"), Time->GetUniverseTime(), 55.0, 0.001);
+			TestTrue(TEXT("A rejected restore leaves the same vessel possessed"), Controller.GetPawn() == Vessel);
+			TestEqual(TEXT("A rejected restore leaves all fuel unchanged"), Vessel->GetFuelKg(), 274.0, 0.001);
+			TestEqual(TEXT("A rejected restore leaves the existing colony active"), Build->GetBuildingCount(), 1);
+			TestTrue(TEXT("The rejected slot is still readable"), Save->DoesSlotExist(InvalidSlot));
 		}
 		return true;
 	});
@@ -1149,7 +1297,7 @@ bool FCosmModPartLaunch::RunTest(const FString& Parameters)
 		}
 		return true;
 	});
-	Scenario->AddStep(TEXT("the package engine to burn fuel and lift the vessel"), [Launch](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("the package engine to burn fuel and lift the vessel"), [this, Launch](ACosmPlayerController& Controller)
 	{
 		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
 		FVector Position, Velocity;
@@ -1159,6 +1307,155 @@ bool FCosmModPartLaunch::RunTest(const FString& Parameters)
 			return false;
 		}
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+		FString Slot, Error;
+		if (FParse::Value(FCommandLine::Get(), TEXT("CosmRoundTripSlot="), Slot))
+		{
+			Vessel->CutThrottle();
+			UCosmSaveSubsystem* Save = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+			const bool bSaved = Save->SaveSlot(Slot, Error);
+			TestTrue(FString::Printf(TEXT("Write the modded vessel for a process restart (%s)"), *Error), bSaved);
+		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmModSaveRestart, "CosmFoundry.Mods.RestoreSavedLaunch", GameplayFlags)
+bool FCosmModSaveRestart::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("restoring a modded flight saved by a previous game process"), [this](ACosmPlayerController& Controller)
+	{
+		FString Slot;
+		if (!TestTrue(TEXT("A previous save is named with -CosmRoundTripSlot"), FParse::Value(FCommandLine::Get(), TEXT("CosmRoundTripSlot="), Slot)))
+		{
+			return true;
+		}
+		const UCosmSaveGame* DiskSave = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		if (!TestNotNull(TEXT("Read the previous process save"), DiskSave))
+		{
+			return true;
+		}
+		TestEqual(TEXT("The save uses schema 3"), DiskSave->Header.Schema, 3);
+		TestEqual(TEXT("The save pins the required package version"),
+			DiskSave->Header.RequiredPackages.FindRef(TEXT("example.flightpack")), FString(TEXT("1.0.0")));
+		const FCosmVesselSave* Expected = DiskSave->Vessels.FindByPredicate([](const FCosmVesselSave& Vessel) { return Vessel.bControlled; });
+		if (!TestNotNull(TEXT("The saved fleet identifies its controlled vessel"), Expected))
+		{
+			return true;
+		}
+		UCosmSaveSubsystem* Save = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		FString Error;
+		const bool bLoaded = Save->LoadSlot(Slot, Error);
+		if (!TestTrue(FString::Printf(TEXT("Read the save through the gameplay loader (%s)"), *Error), bLoaded))
+		{
+			return true;
+		}
+		AVessel* Restored = CastChecked<AVessel>(Controller.GetPawn());
+		TestTrue(TEXT("The saved persistent vessel ID survives restart"), Restored->GetPersistentId() == Expected->PersistentId);
+		TestEqual(TEXT("Stage survives restart"), Restored->GetCurrentStage(), Expected->CurrentStage);
+		TestTrue(TEXT("Every stage retains its saved fuel"), Restored->GetStageFuelKgArray() == Expected->StageFuelKg);
+		TestTrue(TEXT("Engine ID and thrust survive restart"), Restored->GetPartStates().ContainsByPredicate([](const FCosmPartState& Part)
+		{
+			return Part.PartId == TEXT("example.flightpack:engine_small") && FMath::IsNearlyEqual(Part.MaxThrustN, 420000.0, 0.01);
+		}));
+		FCosmBodyInfo Home;
+		FVector Position, Velocity;
+		if (GetHomeBody(*this, *Controller.GetWorld(), Home)
+			&& TestTrue(TEXT("The ship uses the saved reference body"), Restored->GetBodyRelativeState(Home.Handle, Position, Velocity)))
+		{
+			TestTrue(TEXT("Body-relative position survives restart"), Position.Equals(Expected->BodyPositionM, 0.01));
+			TestTrue(TEXT("Body-relative velocity survives restart"), Velocity.Equals(Expected->UniVelMps, 0.01));
+		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmModSaveMissingPackage, "CosmFoundry.Mods.RejectMissingForSavedLaunch", GameplayFlags)
+bool FCosmModSaveMissingPackage::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("rejecting a missing mod without applying any saved state"), [this](ACosmPlayerController& Controller)
+	{
+		FString Slot;
+		if (!TestTrue(TEXT("A previous save is named with -CosmRoundTripSlot"), FParse::Value(FCommandLine::Get(), TEXT("CosmRoundTripSlot="), Slot)))
+		{
+			return true;
+		}
+		UCosmSaveSubsystem* Save = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		const UCosmTimeSubsystem* Time = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+		const AVessel* Original = CastChecked<AVessel>(Controller.GetPawn());
+		const double Epoch = Time->GetUniverseTime();
+		const double Fuel = Original->GetFuelKg();
+		FString Error;
+		TestFalse(TEXT("The missing dependency prevents restore"), Save->LoadSlot(Slot, Error));
+		TestTrue(TEXT("Diagnostic names the missing flight pack"), Error.Contains(TEXT("example.flightpack")));
+		TestTrue(TEXT("The same vessel remains under control"), Controller.GetPawn() == Original);
+		TestEqual(TEXT("Rejected restore preserves the clock"), Time->GetUniverseTime(), Epoch);
+		TestEqual(TEXT("Rejected restore preserves the vessel's fuel"), Original->GetFuelKg(), Fuel);
+		TestTrue(TEXT("The rejected save remains available on disk"), Save->DoesSlotExist(Slot));
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmFullTransfer, "CosmFoundry.Flight.AutoTransferToDustmoon", GameplayFlags)
+bool FCosmFullTransfer::RunTest(const FString& Parameters)
+{
+	const TSharedRef<FCosmBodyHandle> Target = MakeShared<FCosmBodyHandle>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("requesting the existing auto transfer from a Foundry-1 parking orbit"), [this, Target](ACosmPlayerController& Controller)
+	{
+		if (Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime() < 2.0)
+		{
+			return false;
+		}
+		TArray<FCosmBodyInfo> Bodies;
+		const UCosmOrbitSubsystem* Orbit = Controller.GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+		Orbit->GetAllBodies(Bodies);
+		const FCosmBodyInfo* Moon = Bodies.FindByPredicate([](const FCosmBodyInfo& Body) { return Body.Name == TEXT("Dustmoon"); });
+		if (TestNotNull(TEXT("Dustmoon is available for auto transfer"), Moon))
+		{
+			*Target = Moon->Handle;
+			AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+			FCosmBodyHandle Parent;
+			FOrbitalElements Elements;
+			if (!TestTrue(TEXT("The stock startup has a parking orbit around Foundry-1"),
+				Vessel->GetOrbitElements(Elements, Parent) && Parent == Moon->ParentHandle))
+			{
+				return true;
+			}
+			Controller.SetNavigationTarget(*Target);
+			Controller.CosmAutoTransfer();
+			TestTrue(TEXT("Parking orbit accepted the auto transfer request"), Controller.IsAutoTransferActive());
+		}
+		return true;
+	});
+	Scenario->AddStep(TEXT("the automatic finite burns to deliver a bound Dustmoon orbit"), [this, Target](ACosmPlayerController& Controller)
+	{
+		if (Controller.IsAutoTransferActive())
+		{
+			return false;
+		}
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		FCosmBodyHandle Parent;
+		FOrbitalElements Elements;
+		FCosmBodyInfo Moon;
+		const UCosmOrbitSubsystem* Orbit = Controller.GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+		if (TestTrue(TEXT("Auto transfer arrives at the selected moon"), Orbit->FindSOIBody(Vessel->GetUniversePosMeters()) == *Target)
+			&& TestTrue(TEXT("Arrival is a bound orbit about Dustmoon"), Vessel->GetOrbitElements(Elements, Parent)
+				&& Parent == *Target && Elements.SemiMajorAxisM > 0.0 && Elements.Eccentricity < 1.0
+				&& Orbit->GetBodyInfo(*Target, Moon)))
+		{
+			const double PeriapsisM = Elements.SemiMajorAxisM * (1.0 - Elements.Eccentricity);
+			const double ApoapsisM = Elements.SemiMajorAxisM * (1.0 + Elements.Eccentricity);
+			TestTrue(TEXT("The captured orbit has a periapsis above the surface"), PeriapsisM > Moon.SurfaceRadiusM);
+			TestTrue(TEXT("The captured orbit stays inside Dustmoon's SOI"), ApoapsisM < Moon.SOIRadiusM);
+		}
 		return true;
 	});
 	AddCommand(Scenario);

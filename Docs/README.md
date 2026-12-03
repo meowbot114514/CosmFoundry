@@ -7,7 +7,7 @@
 - [项目 README](../README.md)
 - [项目模块树](Modules/README.md)
 - [架构总览](ARCHITECTURE.md)
-- [目标架构图](TARGET_ARCHITECTURE.md)
+- [重构前后架构](TARGET_ARCHITECTURE.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)

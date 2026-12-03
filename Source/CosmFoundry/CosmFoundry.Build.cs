@@ -25,6 +25,7 @@ public class CosmFoundry : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Json",
+			"JsonUtilities",
 			"ProceduralMeshComponent"
 		});
 	}
