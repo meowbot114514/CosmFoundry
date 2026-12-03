@@ -384,9 +384,8 @@ void ACosmPlayerController::BeginPlay()
 		FCommandLine::Get(), TEXT("CosmLookDown"));
 
 	FString StartupLoadSlot;
-	if (World && FParse::Value(
-		FCommandLine::Get(), TEXT("CosmLoadSlot="), StartupLoadSlot)
-		&& !StartupLoadSlot.IsEmpty())
+	UCosmSaveSubsystem* StartupSave = GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+	if (World && StartupSave && StartupSave->ConsumeStartupLoad(StartupLoadSlot))
 	{
 		FTimerHandle LoadHandle;
 		World->GetTimerManager().SetTimer(
@@ -8571,7 +8570,9 @@ void ACosmPlayerController::ApplyVirtualInputs()
 			else if (IsInputKeyDown(EKeys::S)) RocketThrottle = -1.0f;
 		}
 		Rocket->SetVirtualThrottleAxis(RocketThrottle);
-		Rocket->SetVirtualAttitude(VirtualAttitudeInput.X, VirtualAttitudeInput.Y);
+		Rocket->SetVirtualAttitude(
+			FMath::IsNearlyZero(VirtualAttitudeInput.X) ? MapVesselRollAxis : VirtualAttitudeInput.X,
+			FMath::IsNearlyZero(VirtualAttitudeInput.Y) ? MapVesselPitchAxis : VirtualAttitudeInput.Y);
 	}
 	else if (AVessel* Vessel = Cast<AVessel>(CurrentPawn))
 	{
@@ -13587,8 +13588,11 @@ void ACosmPlayerController::CosmLoadSlot(const FString& SlotName)
 	FString Error;
 	if (Save->LoadSlot(SlotName, Error))
 	{
-		CosmShowMessage(FString::Printf(TEXT("Loaded '%s'"), *SlotName), FColor::Green);
-		UE_LOG(LogTemp, Display, TEXT("CosmSave: loaded slot '%s'"), *SlotName);
+		const FString Message = Save->GetPendingSurfaceState()
+			? FString::Printf(TEXT("Opening saved surface for '%s'"), *SlotName)
+			: FString::Printf(TEXT("Loaded '%s'"), *SlotName);
+		CosmShowMessage(Message, FColor::Green);
+		UE_LOG(LogTemp, Display, TEXT("CosmSave: %s"), *Message);
 	}
 	else
 	{

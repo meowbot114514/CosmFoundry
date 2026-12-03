@@ -270,6 +270,28 @@ struct FCosmSessionSave
 };
 
 USTRUCT()
+struct FCosmSurfaceRocketState
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FGuid PersistentId;
+	/** Position and velocity in the saved landing tile frame, in m and m/s. */
+	UPROPERTY() FVector2D PadLocalM = FVector2D::ZeroVector;
+	UPROPERTY() FVector PositionM = FVector::ZeroVector;
+	UPROPERTY() FVector VelocityMps = FVector::ZeroVector;
+	UPROPERTY() FQuat EntryAttitude = FQuat::Identity;
+	UPROPERTY() double ThrustYawDeg = 0.0;
+	UPROPERTY() double ThrustPitchDeg = 0.0;
+	UPROPERTY() double Throttle = 0.0;
+	UPROPERTY() int32 Stage = 0;
+	UPROPERTY() TArray<double> StageFuelKg;
+	UPROPERTY() bool bOnPad = true;
+	UPROPERTY() bool bEntrySpawn = false;
+	UPROPERTY() bool bControlled = false;
+	UPROPERTY() TArray<FCosmVesselPartSave> Parts;
+};
+
+USTRUCT()
 struct FCosmBuildingSave
 {
 	GENERATED_BODY()
@@ -309,8 +331,12 @@ public:
 	UPROPERTY()
 	TArray<FCosmBuildingSave> Buildings;
 
+	/** Schema 4 live state for the independent surface world. */
+	UPROPERTY()
+	FCosmSurfaceRocketState SurfaceRocket;
+
 	/** Returns false for a missing/foreign format or schema > current. */
 	static bool ValidateHeader(const FCosmSaveHeader& InHeader, FString& OutError);
 
-	static constexpr int32 CurrentSchema = 3;
+	static constexpr int32 CurrentSchema = 4;
 };

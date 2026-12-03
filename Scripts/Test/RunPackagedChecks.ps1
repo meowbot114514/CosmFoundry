@@ -132,6 +132,8 @@ Invoke-Automation "Map" "CosmFoundry.Rendered.MapVesselMenu" 1 @("-RenderOffscre
 Invoke-Automation "ModLaunch" "CosmFoundry.Mods.LocalPartLaunch" 1 @("-nullrhi", $modsArg, $slotArg)
 Invoke-Automation "ModRestart" "CosmFoundry.Mods.RestoreSavedLaunch" 1 @("-nullrhi", $modsArg, $slotArg)
 Invoke-Automation "ModMissing" "CosmFoundry.Mods.RejectMissingForSavedLaunch" 1 @("-nullrhi", $emptyArg, $slotArg)
+Invoke-Automation "SurfaceSave" "CosmFoundry.Persistence.SaveSurfaceFlight" 1 @("-nullrhi", $emptyArg, "-CosmSurface", "-CosmRoundTripSlot=PackagedSurfaceFlight")
+Invoke-Automation "SurfaceRestart" "CosmFoundry.Persistence.ResumeSurfaceFlight" 1 @("-nullrhi", $emptyArg, "-CosmLoadSlot=PackagedSurfaceFlight")
 $smoke = Invoke-Game $binary "TransferSmoke" $userDir @("-nullrhi", "-CosmAutoTransferSmoke", $emptyArg)
 if (-not (Select-String -LiteralPath $smoke -Pattern 'CosmSmoke: AutoTransfer PASS')) {
     throw "Automatic transfer smoke did not pass. See $smoke"

@@ -4,11 +4,14 @@
 #include "CosmBuildManager.h"
 #include "CosmConstructionSite.h"
 #include "CosmFlightControlSubsystem.h"
+#include "CosmFoundryGameMode.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmSaveGame.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmPlayerController.h"
+#include "CosmSurfaceRocket.h"
+#include "CosmSurfaceRules.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
 #include "CosmVesselAssembler.h"
@@ -20,8 +23,10 @@
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/DateTime.h"
 #include "Misc/Paths.h"
+#include "Misc/Parse.h"
 #include "EngineUtils.h"
 #include "Algo/AllOf.h"
 #include "JsonObjectConverter.h"
@@ -201,6 +206,11 @@ void UCosmSaveSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	LastError.Reset();
 	PendingStartupSlot.Reset();
+	FString StartupSlot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("CosmLoadSlot="), StartupSlot) && !StartupSlot.IsEmpty())
+	{
+		RequestLoadOnStartup(StartupSlot);
+	}
 }
 
 FString UCosmSaveSubsystem::SanitizeSlotName(const FString& SlotName)
@@ -260,6 +270,94 @@ bool UCosmSaveSubsystem::ConsumeStartupLoad(FString& OutSlotName)
 	OutSlotName = PendingStartupSlot;
 	PendingStartupSlot.Reset();
 	return true;
+}
+
+bool UCosmSaveSubsystem::QueueSurfaceRestore(UCosmSaveGame& Save, FString& OutError)
+{
+	UWorld* World = GetWorld();
+	const UCosmContentCatalog* Content = GetGameInstance()->GetSubsystem<UCosmContentCatalog>();
+	if (!World || !Content || PendingSurfaceSave)
+	{
+		OutError = TEXT("The saved surface world cannot start a new travel");
+		return false;
+	}
+	if (!Content->ValidatePackages(Save.Header.RequiredPackages, OutError))
+	{
+		return false;
+	}
+	if (!Save.Header.SystemId.IsNone() && !Content->ResolveSystem(Save.Header.SystemId))
+	{
+		OutError = FString::Printf(TEXT("Save requires system '%s'"), *Save.Header.SystemId.ToString());
+		return false;
+	}
+	const FCosmSurfaceRocketState& State = Save.SurfaceRocket;
+	const FCosmLandingSite& Site = Save.Session.Landing;
+	if (!Site.bValid || Site.PlanetName.IsEmpty() || Site.Direction.ContainsNaN()
+		|| !State.PersistentId.IsValid() || State.PadLocalM.ContainsNaN() || State.PositionM.ContainsNaN()
+		|| State.VelocityMps.ContainsNaN() || !State.EntryAttitude.IsNormalized() || State.Stage < 0
+		|| !FMath::IsFinite(State.ThrustYawDeg) || !FMath::IsFinite(State.ThrustPitchDeg)
+		|| !FMath::IsFinite(State.Throttle) || State.Throttle < 0.0 || State.Throttle > 1.0
+		|| !Algo::AllOf(State.StageFuelKg, [](double Fuel) { return FMath::IsFinite(Fuel) && Fuel >= 0.0; })
+		|| State.Parts.IsEmpty() || !State.Parts.ContainsByPredicate([&State](const FCosmVesselPartSave& Part)
+		{
+			return Part.Stage >= State.Stage;
+		}))
+	{
+		OutError = TEXT("Invalid surface rocket or landing site in save");
+		return false;
+	}
+	UVesselDefinition* Craft = nullptr;
+	if (!RestoreParts(State.Parts, *this, *Content, nullptr, Craft, OutError))
+	{
+		return false;
+	}
+
+	PendingSurfaceSave = &Save;
+	PendingSurfaceCraft = Craft;
+	UGameplayStatics::OpenLevel(World, FName(CosmSurface::TransitionLevel));
+	return true;
+}
+
+void UCosmSaveSubsystem::BindPendingSurfaceSession()
+{
+	if (!PendingSurfaceSave)
+	{
+		return;
+	}
+	UGameInstance* Instance = GetGameInstance();
+	UCosmSessionSubsystem* Session = Instance->GetSubsystem<UCosmSessionSubsystem>();
+	const FCosmSessionSave& Saved = PendingSurfaceSave->Session;
+	Session->bSurfaceMode = true;
+	Session->Landing = Saved.Landing;
+	Session->SpaceTimeSec = Saved.SpaceTimeSec;
+	Session->StarLightColor = Saved.StarLightColor;
+	Session->StarLightIntensity = Saved.StarLightIntensity;
+	Session->StarTemperatureK = Saved.StarTemperatureK;
+	Session->FlightHandoff = Saved.FlightHandoff;
+	Session->FlightHandoff.Mode = ECosmHandoffMode::None;
+	Session->HandoffCraft = nullptr;
+	Session->bHasVabConfig = PendingSurfaceSave->Player.bHasVabConfig;
+	Session->VabConfig = PendingSurfaceSave->Player.VabConfig;
+	Instance->GetSubsystem<UCosmContentCatalog>()->SetActiveSystemId(PendingSurfaceSave->Header.SystemId);
+}
+
+const FCosmSurfaceRocketState* UCosmSaveSubsystem::GetPendingSurfaceState() const
+{
+	return PendingSurfaceSave ? &PendingSurfaceSave->SurfaceRocket : nullptr;
+}
+
+void UCosmSaveSubsystem::FinishSurfaceRestore(ACosmLocalMapActor& Map, ACosmSurfaceRocket& Rocket)
+{
+	if (!PendingSurfaceSave || !PendingSurfaceCraft)
+	{
+		return;
+	}
+	Rocket.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->SetUniverseTime(PendingSurfaceSave->Header.UniverseTimeSec);
+	Rocket.RestoreSaveState(Map, *PendingSurfaceCraft, PendingSurfaceSave->SurfaceRocket);
+	UE_LOG(LogTemp, Display, TEXT("CosmSave: resumed surface rocket %s at %.1f m AGL"),
+		*Rocket.GetPersistentId().ToString(), Rocket.GetAGLM());
+	PendingSurfaceSave = nullptr;
+	PendingSurfaceCraft = nullptr;
 }
 
 AVessel* UCosmSaveSubsystem::FindSaveVessel() const
@@ -396,7 +494,8 @@ bool UCosmSaveSubsystem::BuildSave(
 		S.Landing = Session->Landing;
 		const FCosmFlightHandoff& Snapshot = Session->FlightHandoff;
 		S.FlightHandoff = Snapshot;
-		if (!CaptureParts(Session->HandoffCraft, *Content, S.HandoffCraftParts, Save->Header.RequiredPackages, OutError))
+		if (!S.bSurfaceMode
+			&& !CaptureParts(Session->HandoffCraft, *Content, S.HandoffCraftParts, Save->Header.RequiredPackages, OutError))
 		{
 			return false;
 		}
@@ -418,6 +517,22 @@ bool UCosmSaveSubsystem::BuildSave(
 		{
 			Save->Player.bHasVabConfig = true;
 			Save->Player.VabConfig = Session->VabConfig;
+		}
+	}
+	if (Save->Session.bSurfaceMode)
+	{
+		const ACosmFoundryGameMode* Mode = World->GetAuthGameMode<ACosmFoundryGameMode>();
+		const ACosmSurfaceRocket* Rocket = Mode ? Mode->GetSurfaceRocket() : nullptr;
+		if (!Rocket || !Rocket->GetCraftDefinition())
+		{
+			OutError = TEXT("The surface rocket is unavailable to save");
+			return false;
+		}
+		Rocket->CaptureSaveState(Save->SurfaceRocket);
+		if (!CaptureParts(Rocket->GetCraftDefinition(), *Content, Save->SurfaceRocket.Parts,
+			Save->Header.RequiredPackages, OutError))
+		{
+			return false;
 		}
 	}
 
@@ -886,7 +1001,8 @@ bool UCosmSaveSubsystem::LoadSlot(
 		LastError = OutError;
 		return false;
 	}
-	if (!ApplySave(*Save, OutError))
+	const bool bRestoreSurface = Save->Header.Schema >= 4 && Save->Session.bSurfaceMode;
+	if (!(bRestoreSurface ? QueueSurfaceRestore(*Save, OutError) : ApplySave(*Save, OutError)))
 	{
 		LastError = OutError;
 		return false;
