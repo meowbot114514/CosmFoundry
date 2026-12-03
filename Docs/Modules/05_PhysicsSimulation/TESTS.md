@@ -1,6 +1,6 @@
 # 05 · Physics & Simulation — 测试用例
 
-> 当前：4 项轨道自动化 + 1 项自动转移 smoke
+> 当前：4 项轨道自动化、1 项同帧映射回归、1 项自动转移 smoke
 
 ## 1. 自动化
 
@@ -14,6 +14,9 @@
 | SIM-A06 | `CosmFoundry.Sim.FiniteBurnDv` | 有限点火 Δv/时长/质量流率 | TODO |
 | SIM-A07 | `CosmFoundry.Sim.GroundContact` | 弹簧接触稳定/不穿地 | TODO |
 | SIM-A08 | `CosmFoundry.Sim.Determinism` | 固定步长可重放 | TODO |
+| SIM-A09 | `CosmFoundry.Core.PlanetFrameAlignment` | 天体位置、SOI 锚点与行星 Actor 的同帧映射 | PASS |
+
+本轮变更后出发段 smoke 通过，见 `Saved/Logs/AutoTransferSmoke-20261204-004259.log`。编辑器和打包版的 104 km 投放记录见 [Planet & Terrain 验收](../02_PlanetTerrain/TESTS.md)。
 
 ## 2. 无渲染 smoke
 

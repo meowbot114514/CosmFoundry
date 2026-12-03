@@ -284,93 +284,31 @@ void ACosmPlanetActor::UpdateVisualState()
 		{
 			if (const AActor* Focus = Origin->GetFocusActor())
 			{
-				// Both transforms share the current world origin, so their
-				// difference is stable against the one-frame frame-drag lag.
-				// ToUniverseM(FocusWorld) would add the SOI body's orbital
-				// motion for this frame and can flip the shell/PQS visibility
-				// threshold while the focus is stationary.
 				DistanceM = FVector::Dist(
 					Focus->GetActorLocation(), GetActorLocation()) / 100.0;
 			}
 		}
 	}
 
-	// Three layers, KSP-style:
-	//   far   : baked/scaled whole-planet shell (always available, cheap)
-	//   middle: 6-face cube-sphere PQS quadtree around the focus
-	//   near  : ACosmLocalMapActor high-detail tile (hydrology/gameplay)
-	// The shell stays visible until the PQS has enough chunks to cover the
-	// horizon, avoiding a hole during the first frames of quadtree streaming.
-	// PQS owns the visible surface all the way from deep orbit to the ground;
-	// the baked shell is only a fallback until the quadtree is ready. This
-	// removes the old 160 km shell/PQS pop.
 	const double NearTerrainMaxAltitudeM = FMath::Max(RadiusM * 5.0, 250000.0);
-	const double ShellOnlyAltitudeM = NearTerrainMaxAltitudeM;
 	const FCosmLayerTransitionSettings& Trans =
 		PlanetDefinition ? PlanetDefinition->LayerTransitions
 			: FCosmLayerTransitionSettings();
-	const double ShellPqsStartM = FMath::Max(Trans.ShellPqsFadeStartM, 1.0);
-	const double ShellPqsEndM = FMath::Clamp(
-		Trans.ShellPqsFadeEndM, 1.0, ShellPqsStartM);
-	const double ShellPqsBufferM = FMath::Max(Trans.ShellPqsBufferM, 0.0);
-	// Prewarm above the fade window and keep the shell as a depth backdrop
-	// below it. This gives the quadtree a 10 km head start and a 10 km tail
-	// instead of switching on a single altitude.
-	const double PqsPreheatStartM = ShellPqsStartM + ShellPqsBufferM;
-	const double ShellBackdropEndM = FMath::Max(
-		ShellPqsEndM - ShellPqsBufferM, 1.0);
+	const double PqsPreheatStartM = Trans.GetPqsPreheatAltitudeM();
 	const double AltitudeM = DistanceM - RadiusM;
 	const bool bAbovePqsRange = AltitudeM > PqsPreheatStartM;
-	const int32 VisibleChunks = Terrain ? Terrain->GetVisibleChunkCount() : 0;
-	const int32 BuiltChunks = Terrain ? Terrain->GetBuiltChunkCount() : 0;
-	const bool bPQSAllowed = !bFarShellOnly && !bNearTerrainSuppressed
+	const bool bPqsAllowed = Terrain && PlanetDefinition && !bFarShellOnly && !bNearTerrainSuppressed
 		&& bArbiterDetailAllowed && !bAbovePqsRange
 		&& AltitudeM < NearTerrainMaxAltitudeM;
-	if (!bPQSAllowed)
-	{
-		bPQSReadyLatched = false;
-	}
-	else if (!bPQSReadyLatched && (BuiltChunks >= 16 || VisibleChunks >= 4))
-	{
-		bPQSReadyLatched = true;
-	}
-	const bool bPQSReady = bPQSAllowed && bPQSReadyLatched;
-	const bool bSuppressTerrain = bFarShellOnly || bNearTerrainSuppressed
-		|| !bArbiterDetailAllowed || bAbovePqsRange
-		|| AltitudeM >= NearTerrainMaxAltitudeM;
-	// The shell is the high layer. It remains through the start/end fade
-	// window and until PQS is dense enough to cover the view; below the end
-	// altitude it is hidden as soon as the near terrain is ready.
-	//
-	// A fixed 2000-chunk threshold only works for the 2000 km home world. On
-	// Vesper (350 km) an 80 km orbit only needs a few hundred chunks, so the
-	// shell never hid and its hex cells were visible as a giant low-res sphere.
-	const int32 TerrainGridRes = Terrain ? FMath::Max(Terrain->GridRes, 4) : 16;
-	const double CoverageScale = FMath::Square(
-		FMath::Max(RadiusM, 1.0) / 2000000.0)
-		* FMath::Square(16.0 / static_cast<double>(TerrainGridRes));
-	const int32 CoverageChunkThreshold = FMath::Clamp(
-		FMath::RoundToInt(2000.0 * CoverageScale), 32, 2000);
-	// Below 30 km the shell is not a useful backdrop: it is inset 30 km and
-	// its low-resolution surface shows through the PQS frontier as large
-	// mismatched patches. It also used to hide only after ~500 chunks, which
-	// happened around 8 km and produced a visible pop during final descent.
-	// Once the local PQS has a basic ring, the shell can go away much earlier.
-	const int32 LowAltitudeCoverageChunks = 64;
-	const int32 EffectiveCoverageChunks = AltitudeM < 30000.0
-		? FMath::Min(CoverageChunkThreshold, LowAltitudeCoverageChunks)
-		: CoverageChunkThreshold;
+	const bool bHasPqsCoverage = bPqsAllowed && Terrain->HasCompleteVisibleCoverage();
+	const bool bWasPqsOnly = bPqsOnly;
+	const bool bWasPqsStreaming = Terrain && !Terrain->IsSuppressed();
+	bPqsOnly = Trans.ShouldUsePqsOnly(AltitudeM, bHasPqsCoverage, bWasPqsOnly);
+	// The inset shell fills gaps while near terrain streams in and remains
+	// behind the PQS during the overlap. Cache size does not measure coverage.
 	const bool bNoShell = FParse::Param(
 		FCommandLine::Get(), TEXT("CosmNoShell"));
-	bool bShowShell = !bNoShell && (bFarShellOnly || !bArbiterDetailAllowed
-		|| bAbovePqsRange || AltitudeM > ShellBackdropEndM
-		|| (bPQSAllowed && (!bPQSReady || BuiltChunks < EffectiveCoverageChunks)));
-	if (bNearTerrainSuppressed)
-	{
-		// The local high-detail tile owns the view; the controller hides the
-		// shell itself when it spawns/destroys the patch.
-		bShowShell = false;
-	}
+	const bool bShowShell = !bNoShell && !bNearTerrainSuppressed && !bPqsOnly;
 
 	if (FarShell)
 	{
@@ -378,30 +316,29 @@ void ACosmPlanetActor::UpdateVisualState()
 	}
 	if (OceanSphere && PlanetDefinition)
 	{
-		// The smooth ocean belongs to the mid PQS layer; the far shell already
-		// bakes a flattened sea and the near tile owns its own water plane.
+		// The shell already includes water. Wait until PQS covers its visible
+		// land before drawing an ocean sphere above the inset shell.
 		const bool bShowOcean = PlanetDefinition->SurfaceProfile.bUseOceanSphere
-			&& PlanetDefinition->bHasOcean && bPQSAllowed
-			&& !bNearTerrainSuppressed && !bFarShellOnly
+			&& PlanetDefinition->bHasOcean && bPqsAllowed && (bHasPqsCoverage || bNoShell)
 			&& !FParse::Param(FCommandLine::Get(), TEXT("CosmNoOcean"));
 		OceanSphere->SetVisibility(bShowOcean, true);
 	}
 	if (Terrain)
 	{
-		Terrain->SetSuppressed(bSuppressTerrain);
+		Terrain->SetSuppressed(!bPqsAllowed);
 	}
 
 	if (UWorld* World = GetWorld())
 	{
 		const double Now = World->GetTimeSeconds();
-		if (Now - LastVisualLogTime > 5.0)
+		if (Now - LastVisualLogTime > 5.0 || bPqsOnly != bWasPqsOnly || bPqsAllowed != bWasPqsStreaming)
 		{
 			LastVisualLogTime = Now;
 			UE_LOG(LogTemp, Warning,
-				TEXT("CosmVis %s dist=%.0f alt=%.0f shellOnly=%d pqs=%d chunks=%d vis=%d shell=%d suppressed=%d nearSuppressed=%d arbiter=%d above=%d pqsStart=%.0f"),
+				TEXT("CosmVis %s dist=%.0f alt=%.0f shellOnly=%d pqs=%d chunks=%d vis=%d shell=%d suppressed=%d nearSuppressed=%d arbiter=%d above=%d pqsStart=%.0f coverage=%d holes=%d"),
 				PlanetDefinition ? *PlanetDefinition->DisplayName.ToString() : TEXT("?"),
 				DistanceM, AltitudeM, bFarShellOnly ? 1 : 0,
-				bPQSAllowed ? 1 : 0,
+				bPqsAllowed ? 1 : 0,
 				Terrain ? Terrain->GetBuiltChunkCount() : -1,
 				Terrain ? Terrain->GetVisibleChunkCount() : -1,
 				FarShell ? (FarShell->IsVisible() ? 1 : 0) : -1,
@@ -409,7 +346,8 @@ void ACosmPlanetActor::UpdateVisualState()
 				bNearTerrainSuppressed ? 1 : 0,
 				bArbiterDetailAllowed ? 1 : 0,
 				bAbovePqsRange ? 1 : 0,
-				PqsPreheatStartM);
+				PqsPreheatStartM, bHasPqsCoverage ? 1 : 0,
+				Terrain ? Terrain->GetVisibleHoleLeafCount() : -1);
 		}
 	}
 }

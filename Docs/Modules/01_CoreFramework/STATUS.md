@@ -1,13 +1,13 @@
 # 01 · Core Framework — 当前进度
 
-> 更新：2026-12-02  
+> 更新：2026-12-04
 > 成熟度：Beta  
 > 完成度：70%
 
 ## 1. 已完成
 
 - `UCosmTimeSubsystem`：宇宙时间单源、预设/自由倍率、锁定、倍率上限、`AdvanceAndGetDelta`。
-- `UCosmOriginSubsystem`：双精度宇宙米 ↔ UE 厘米、frame drag、20 km rebase、SOI handle 保护。
+- `UCosmOriginSubsystem`：双精度宇宙米 ↔ UE 厘米、frame drag、50 km rebase、SOI handle 保护。Actor 使用应用完 frame drag 与 rebase 的同帧映射，连续 rebase 按新旧原点的差值更新宇宙原点。
 - `UCosmosEventBusSubsystem`：C++ 按频道订阅/退订、Blueprint `OnAnyEvent`。
 - `CosmArchTrace` + F10 运行时架构窗口：操作树、调用图、反射结构、dump。
 - `UCosmSessionSubsystem`：着陆记录、时间、handoff 飞行状态、燃料/级数、VAB 配置。
@@ -27,7 +27,7 @@
 
 - 版本迁移链（CORE-T09）：schema 2 已可用（多船 `vessels[]`）；`MigrateV1ToV2` 留给旧 save 的显式迁移。
 - 场景状态机（CORE-T10）：save 已包含 session，但 VAB/地图模式运行中切换仍未统一。
-- 时间/原点自动化回归（CORE-T12）：尚未添加。
+- 时间/原点自动化回归（CORE-T12）：新增 `PlanetFrameAlignment`，覆盖移动锚点、SOI 交班与重复重定位。时间锁定仍待专测。
 
 ## 3. 验证基线
 
@@ -43,7 +43,7 @@
 2. **场景双层模型**：太空世界内 EVA 与独立地表层并存，会话状态可能分叉。
 3. **时间跳变遗留**：旧调试命令仍可写 `SetUniverseTime`；自动转移主路径已清理。
 4. **事件频道无 schema**：拼写错误只能靠运行时发现。
-5. **Origin 测试缺失**：当前依赖日志与手工飞行，回归成本高。
+5. **Origin 飞行验收**：自动化覆盖同帧映射、SOI 锚点变化和重复重定位。真实飞行跨 SOI 仍需端到端检查。
 
 ## 5. 下一里程碑
 

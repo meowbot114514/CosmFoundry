@@ -139,10 +139,17 @@ void UCosmOriginSubsystem::TickAfterOrbit(float DeltaTime)
 		return;
 	}
 
+	// UE expects an absolute origin. The focus location is an offset from
+	// the current origin, which may already have been rebased.
+	const FVector NewOriginWorldCm = FVector(World->OriginLocation) + FocusWorldCm;
+	if (NewOriginWorldCm.GetAbsMax() > MAX_int32 || FocusWorldCm.GetAbsMax() > MAX_int32)
+	{
+		return;
+	}
 	const FIntVector NewOriginCm(
-		FMath::RoundToInt32(FocusWorldCm.X),
-		FMath::RoundToInt32(FocusWorldCm.Y),
-		FMath::RoundToInt32(FocusWorldCm.Z));
+		FMath::RoundToInt32(NewOriginWorldCm.X),
+		FMath::RoundToInt32(NewOriginWorldCm.Y),
+		FMath::RoundToInt32(NewOriginWorldCm.Z));
 
 	ApplyRebase(NewOriginCm);
 }
@@ -157,15 +164,12 @@ void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
 	}
 
 	// The universe point mapping to world zero moves by the rebase delta.
-	const FVector DeltaCm(
-		static_cast<double>(NewOriginWorldCm.X),
-		static_cast<double>(NewOriginWorldCm.Y),
-		static_cast<double>(NewOriginWorldCm.Z));
 	const FIntVector OldWorldOrigin = World->OriginLocation;
 	if (OldWorldOrigin == NewOriginWorldCm)
 	{
 		return;
 	}
+	const FVector DeltaCm = FVector(NewOriginWorldCm) - FVector(OldWorldOrigin);
 	const FVector OldUniOriginM = UniverseOriginM;
 
 	// The universe mapping must only move when the world shift actually

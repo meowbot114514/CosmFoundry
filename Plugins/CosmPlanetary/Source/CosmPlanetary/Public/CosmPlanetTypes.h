@@ -123,28 +123,38 @@ struct FCosmPlanetSurfaceProfile
 };
 
 /**
- * Altitude windows for the three rendering layers. Descending order:
- * Start is the higher altitude. Both start/end are exposed per planet so styles
- * can tune their own atmosphere/scale transitions.
+ * Altitude windows for the rendering layers. The shell and PQS overlap
+ * between the per-planet thresholds so visible coverage can stream in.
  */
 USTRUCT(BlueprintType)
 struct FCosmLayerTransitionSettings
 {
 	GENERATED_BODY()
 
-	/** At/below this altitude PQS starts streaming (shell still visible). */
+	/** At or above this altitude the shell is restored on ascent. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
 	double ShellPqsFadeStartM = 100000.0;
 
-	/** At/below this altitude the shell is hidden and PQS owns the view. */
+	/** At or below this altitude complete PQS coverage can hide the shell. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
 	double ShellPqsFadeEndM = 95000.0;
 
-	/** Preheat/coverage buffer around the shell/PQS window. PQS starts
-	 *  streaming this far above FadeStart, and the shell stays as a backdrop
-	 *  this far below FadeEnd while the quadtree finishes. */
+	/** PQS starts streaming this far above FadeStart. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
 	double ShellPqsBufferM = 10000.0;
+
+	double GetPqsPreheatAltitudeM() const
+	{
+		return FMath::Max(ShellPqsFadeStartM, 1.0) + FMath::Max(ShellPqsBufferM, 0.0);
+	}
+
+	bool ShouldUsePqsOnly(double AltitudeM, bool bHasCoverage, bool bWasPqsOnly) const
+	{
+		const double ShellRestoreAltitudeM = FMath::Max(ShellPqsFadeStartM, 1.0);
+		const double ShellHideAltitudeM = FMath::Clamp(ShellPqsFadeEndM, 1.0, ShellRestoreAltitudeM);
+		return bHasCoverage && AltitudeM < ShellRestoreAltitudeM
+			&& (bWasPqsOnly || AltitudeM <= ShellHideAltitudeM);
+	}
 
 	/** At/below this altitude the local tile starts prewarming hidden. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
