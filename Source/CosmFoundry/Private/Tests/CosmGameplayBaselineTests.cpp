@@ -196,10 +196,13 @@ namespace
 	struct FBurnStart
 	{
 		double FuelKg = 0.0;
+		double UserThrottleTimeSec = 0.0;
 		double IdleCheckTimeSec = 0.0;
 	};
 
-	void AddNodeBurnSteps(FAutomationTestBase& Test, FGameplayScenario& Scenario, bool bCancel)
+	enum class EBurnCheck { Auto, Cancel, Manual };
+
+	void AddNodeBurnSteps(FAutomationTestBase& Test, FGameplayScenario& Scenario, EBurnCheck Check)
 	{
 		const TSharedRef<FBurnStart> Start = MakeShared<FBurnStart>();
 		Scenario.AddStep(TEXT("placing the vessel in a Foundry-1 parking orbit"), [](ACosmPlayerController& Controller)
@@ -220,6 +223,7 @@ namespace
 			}
 			Test.TestEqual(TEXT("Requested node delta-v"), Node.DeltaVMps.Size(), 20.0, 0.01);
 			Start->FuelKg = Vessel->GetFuelKg();
+			Start->UserThrottleTimeSec = Node.NodeTimeSec + 0.3;
 			Test.TestTrue(TEXT("The test vessel has fuel"), Start->FuelKg > 0.0);
 
 			// Set the initial clock and attitude near ignition. The execution itself
@@ -230,12 +234,35 @@ namespace
 			Vessel->SetActorRotation(FRotationMatrix::MakeFromZ(Node.DeltaVMps.GetSafeNormal()).Rotator());
 			return true;
 		});
-		Scenario.AddStep(TEXT("executing the finite burn"), [](ACosmPlayerController& Controller)
+		Scenario.AddStep(TEXT("executing the finite burn"), [Check](ACosmPlayerController& Controller)
 		{
-			Controller.CosmNodeExecute();
+			if (Check == EBurnCheck::Manual)
+			{
+				Controller.CosmNodeManualBurn();
+			}
+			else
+			{
+				Controller.CosmNodeExecute();
+			}
 			return true;
 		});
-		Scenario.AddStep(TEXT("observing thrust and propellant consumption before the node clears"), [&Test, Start, bCancel](ACosmPlayerController& Controller)
+		if (Check == EBurnCheck::Manual)
+		{
+			Scenario.AddStep(TEXT("waiting past ignition for player throttle input"), [&Test, Start](ACosmPlayerController& Controller)
+			{
+				AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+				Test.TestEqual(TEXT("Manual guidance leaves throttle under player control"), Vessel->GetThrottle(), 0.0);
+				Test.TestEqual(TEXT("Manual guidance waits with full initial fuel"), Vessel->GetFuelKg(), Start->FuelKg, 0.001);
+				const UCosmTimeSubsystem* Time = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+				if (Time->GetUniverseTime() < Start->UserThrottleTimeSec)
+				{
+					return false;
+				}
+				Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
+				return true;
+			});
+		}
+		Scenario.AddStep(TEXT("observing thrust and propellant consumption before the node clears"), [&Test, Start, Check](ACosmPlayerController& Controller)
 		{
 			AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
 			FCosmManeuverNode Node;
@@ -243,13 +270,18 @@ namespace
 			{
 				return true;
 			}
-			if (Vessel->GetFuelKg() >= Start->FuelKg || Vessel->GetThrottle() <= 0.0)
+			const double MinThrottle = Check == EBurnCheck::Manual ? 0.35 : 0.0;
+			if (Vessel->GetFuelKg() >= Start->FuelKg || Vessel->GetThrottle() <= MinThrottle)
 			{
 				return false;
 			}
-			if (bCancel)
+			if (Check == EBurnCheck::Cancel)
 			{
 				Controller.CosmNodeClear();
+			}
+			if (Check == EBurnCheck::Manual)
+			{
+				Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
 			}
 			return true;
 		});
@@ -277,7 +309,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineFiniteNodeBurn, "CosmFoundry.Basel
 bool FCosmBaselineFiniteNodeBurn::RunTest(const FString& Parameters)
 {
 	FGameplayScenario* Scenario = new FGameplayScenario(*this);
-	AddNodeBurnSteps(*this, *Scenario, false);
+	AddNodeBurnSteps(*this, *Scenario, EBurnCheck::Auto);
 	AddCommand(Scenario);
 	return true;
 }
@@ -286,7 +318,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineCancelNodeBurn, "CosmFoundry.Basel
 bool FCosmBaselineCancelNodeBurn::RunTest(const FString& Parameters)
 {
 	FGameplayScenario* Scenario = new FGameplayScenario(*this);
-	AddNodeBurnSteps(*this, *Scenario, true);
+	AddNodeBurnSteps(*this, *Scenario, EBurnCheck::Cancel);
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineManualNodeBurn, "CosmFoundry.Baseline.ManualNodeBurn", GameplayFlags)
+bool FCosmBaselineManualNodeBurn::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	AddNodeBurnSteps(*this, *Scenario, EBurnCheck::Manual);
 	AddCommand(Scenario);
 	return true;
 }
@@ -412,6 +453,42 @@ bool FCosmBaselineMapAndVesselSwitch::RunTest(const FString& Parameters)
 			Controller.CosmNextVessel();
 			CheckVesselSwitch(*this, Controller, Target);
 		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineSeparateVesselPlans, "CosmFoundry.Baseline.SeparateVesselPlans", GameplayFlags)
+bool FCosmBaselineSeparateVesselPlans::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("creating and clearing independent maneuver plans after changing vessels"), [this](ACosmPlayerController& Controller)
+	{
+		AVessel* First = CastChecked<AVessel>(Controller.GetPawn());
+		AVessel* Second = PrepareMapRoundTrip(*this, Controller);
+		if (!Second)
+		{
+			return true;
+		}
+		Controller.CosmOrbitBody(HomeBodyName.ToString(), 200.0f);
+		Controller.CosmNode();
+		Controller.CosmNodeAdjust(0, 20.0f);
+		FCosmManeuverNode Node;
+		TestTrue(TEXT("The first vessel has a plan"), Controller.GetActiveManeuverNode(Node));
+		Controller.CosmNextVessel();
+		TestTrue(TEXT("The second vessel is controlled"), Controller.GetPawn() == Second);
+		TestFalse(TEXT("The second vessel starts with its own empty plan"), Controller.GetActiveManeuverNode(Node));
+		Controller.CosmNode();
+		Controller.CosmNodeAdjust(0, 10.0f);
+		TestTrue(TEXT("The second vessel creates its own plan"), Controller.GetActiveManeuverNode(Node));
+		TestEqual(TEXT("The second vessel's requested delta-v"), Node.DeltaVMps.Size(), 10.0, 0.01);
+		Controller.CosmNodeClear();
+		TestFalse(TEXT("Clearing affects the selected vessel"), Controller.GetActiveManeuverNode(Node));
+		Controller.CosmNextVessel();
+		TestTrue(TEXT("The first vessel is controlled again"), Controller.GetPawn() == First);
+		TestTrue(TEXT("The first vessel still has its plan"), Controller.GetActiveManeuverNode(Node));
+		TestEqual(TEXT("The first vessel retains its requested delta-v"), Node.DeltaVMps.Size(), 20.0, 0.01);
 		return true;
 	});
 	AddCommand(Scenario);

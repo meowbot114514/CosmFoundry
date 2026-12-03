@@ -10,6 +10,12 @@
 #include "CosmPartModule.h"
 #include "CosmVesselActor.generated.h"
 
+struct FCosmVesselAutomationCommand
+{
+	bool bGuideAttitude = false;
+	float ThrottleAxis = 0.0f;
+};
+
 class UStaticMeshComponent;
 class UCameraComponent;
 class USpringArmComponent;
@@ -307,6 +313,7 @@ public:
 	/** Map view remote control: possession changes must not cancel manual
 	 *  flight or cut an engine burn. */
 	void SetRemoteControlActive(bool bActive);
+	void SetAutomationCommand(const FCosmVesselAutomationCommand& Command) { AutomationCommand = Command; }
 
 	/** Touchdown: stand the stack on the local radial up so throttle produces
 	 *  vertical thrust instead of sliding along the ground. */
@@ -393,6 +400,7 @@ protected:
 	FVector CameraClampCenterWorldCm = FVector::ZeroVector;
 	double CameraClampMinRadiusCm = 0.0;
 	bool bGroundContactValid = false;
+	FCosmVesselAutomationCommand AutomationCommand;
 	FCosmBodyHandle GroundContactBody;
 	double GroundContactRadiusM = 0.0;
 	double GroundContactOffsetM = 0.0;

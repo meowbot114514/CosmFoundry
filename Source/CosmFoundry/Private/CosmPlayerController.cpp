@@ -2,6 +2,7 @@
 
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmContentCatalog.h"
+#include "CosmFlightControlSubsystem.h"
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -1134,16 +1135,13 @@ void ACosmPlayerController::Tick(float DeltaTime)
 		UpdateAtmosphericEntry(DeltaTime);
 		DrawSurfaceSiteMarker();
 		UpdateWarpSafety(DeltaTime);
+		UpdateNodeBurn();
 		UpdateMissionFlow(DeltaTime);
 		UpdateAutoTransfer(DeltaTime);
 		UpdateTransferRoute(DeltaTime);
 		UpdatePlanetLODArbiter();
 	}
 
-	if (!bEvaMode)
-	{
-		UpdateNodeBurn(DeltaTime);
-	}
 	if (GEngine)
 	{
 		if (SmoothedFps > 0.0)
@@ -4126,7 +4124,7 @@ void ACosmPlayerController::PlanTransferToBody(const FCosmBodyHandle& Target)
 					TEXT("TRANSFER BLOCKED: no stable parking orbit around %s.\nCircularize with [4] (or Z for rails) before planning to %s."),
 					*StartInfo.Name.ToString(), *TargetInfo.Name.ToString()),
 				FColor::Orange);
-			ActiveTransferPlan = FCosmTransferPlan();
+			GetFlightState().ActiveTransferPlan = FCosmTransferPlan();
 			return;
 		}
 
@@ -4150,7 +4148,7 @@ void ACosmPlayerController::PlanTransferToBody(const FCosmBodyHandle& Target)
 					PeAltKm, *StartInfo.Name.ToString(), SafeAltKm,
 					*StartInfo.Name.ToString()),
 				FColor::Orange);
-			ActiveTransferPlan = FCosmTransferPlan();
+			GetFlightState().ActiveTransferPlan = FCosmTransferPlan();
 			return;
 		}
 	}
@@ -4168,14 +4166,14 @@ void ACosmPlayerController::PlanTransferToBody(const FCosmBodyHandle& Target)
 		return;
 	}
 
-	ActiveRoute = Route;
-	ActiveRouteStep = 0;
-	bRouteLegEnroute = false;
-	bRouteEscapeHold = false;
-	RouteLegArrivalTimeSec = 0.0;
+	GetFlightState().ActiveRoute = Route;
+	GetFlightState().ActiveRouteStep = 0;
+	GetFlightState().bRouteLegEnroute = false;
+	GetFlightState().bRouteEscapeHold = false;
+	GetFlightState().RouteLegArrivalTimeSec = 0.0;
 
 	FCosmTransferPlan Plan;
-	if (!BuildRouteLegPlan(ActiveRoute[0], Plan))
+	if (!BuildRouteLegPlan(GetFlightState().ActiveRoute[0], Plan))
 	{
 		UE_LOG(LogTemp, Warning,
 			TEXT("CosmTransferRoute: leg plan failed for %s (steps=%d)"),
@@ -4183,11 +4181,11 @@ void ACosmPlayerController::PlanTransferToBody(const FCosmBodyHandle& Target)
 		CosmShowMessage(
 			TEXT("Route found, but the first leg needs a stable parking orbit"),
 			FColor::Orange);
-		ActiveTransferPlan = FCosmTransferPlan();
+		GetFlightState().ActiveTransferPlan = FCosmTransferPlan();
 		return;
 	}
 	Plan.RouteSummary = GetRouteSummary();
-	ActiveTransferPlan = Plan;
+	GetFlightState().ActiveTransferPlan = Plan;
 
 	if (MapPawn)
 	{
@@ -4202,19 +4200,19 @@ void ACosmPlayerController::PlanTransferToBody(const FCosmBodyHandle& Target)
 
 FString ACosmPlayerController::GetRouteSummary() const
 {
-	if (ActiveRoute.IsEmpty())
+	if (GetFlightState().ActiveRoute.IsEmpty())
 	{
 		return FString(TEXT("No route planned."));
 	}
 	FString Summary = FString::Printf(
-		TEXT("ROUTE %d/%d  "), ActiveRouteStep + 1, ActiveRoute.Num());
-	for (int32 Index = 0; Index < ActiveRoute.Num(); ++Index)
+		TEXT("ROUTE %d/%d  "), GetFlightState().ActiveRouteStep + 1, GetFlightState().ActiveRoute.Num());
+	for (int32 Index = 0; Index < GetFlightState().ActiveRoute.Num(); ++Index)
 	{
 		if (Index > 0)
 		{
 			Summary += TEXT("  |  ");
 		}
-		Summary += ActiveRoute[Index].Label;
+		Summary += GetFlightState().ActiveRoute[Index].Label;
 	}
 	return Summary;
 }
@@ -4492,9 +4490,9 @@ void ACosmPlayerController::UpdateTransferRoute(float DeltaSeconds)
 	// leg; writing a moon-relative circular state there is the "capture
 	// teleports" reference-frame bug. Parent captures are already inside the
 	// centre SOI for the whole leg, so their arrival clock is valid.
-	bool bReady = Time && ActiveTransferPlan.bTargetIsCenter
-		&& Now >= RouteLegArrivalTimeSec - 60.0;
-	if (!bRouteLegEnroute || ActiveRoute.IsEmpty())
+	bool bReady = Time && GetFlightState().ActiveTransferPlan.bTargetIsCenter
+		&& Now >= GetFlightState().RouteLegArrivalTimeSec - 60.0;
+	if (!GetFlightState().bRouteLegEnroute || GetFlightState().ActiveRoute.IsEmpty())
 	{
 		return;
 	}
@@ -4502,29 +4500,29 @@ void ACosmPlayerController::UpdateTransferRoute(float DeltaSeconds)
 	{
 		return;
 	}
-	if (!bReady && !ActiveTransferPlan.bTargetIsCenter)
+	if (!bReady && !GetFlightState().ActiveTransferPlan.bTargetIsCenter)
 	{
 		// A fast moon/planet encounter can reach the surface inside the last
 		// 60 seconds. Capture as soon as the patched-conic transition enters
 		// the target SOI; the conic solver picks the periapsis.
-		if (Orbit && Vessel && ActiveTransferPlan.TargetBody.IsValid())
+		if (Orbit && Vessel && GetFlightState().ActiveTransferPlan.TargetBody.IsValid())
 		{
 			const FCosmBodyHandle VesselSoi = Orbit->FindSOIBody(
 				Vessel->GetUniversePosMeters());
-			if (VesselSoi == ActiveTransferPlan.TargetBody)
+			if (VesselSoi == GetFlightState().ActiveTransferPlan.TargetBody)
 			{
 				bReady = true;
 			}
 		}
 	}
-	if (!bReady && ActiveTransferPlan.bTargetIsCenter)
+	if (!bReady && GetFlightState().ActiveTransferPlan.bTargetIsCenter)
 	{
 		// Parent returns are already inside the center SOI for the whole leg.
 		// Capture at the current conic's periapsis instead of relying only on
 		// the predicted arrival clock, which can drift with the escape offset.
 		FCosmBodyInfo Center;
 		if (Orbit && Vessel
-			&& Orbit->GetBodyInfo(ActiveTransferPlan.CenterBody, Center))
+			&& Orbit->GetBodyInfo(GetFlightState().ActiveTransferPlan.CenterBody, Center))
 		{
 			const FVector RelPos = Vessel->GetUniversePosMeters() - Center.UniPosM;
 			const double RM = RelPos.Size();
@@ -4554,20 +4552,20 @@ void ACosmPlayerController::UpdateTransferRoute(float DeltaSeconds)
 
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmRouteTick: capture attempt targetCenter=%d targetH=%d centerH=%d now=%.1f arrival=%.1f"),
-		ActiveTransferPlan.bTargetIsCenter ? 1 : 0,
-		ActiveTransferPlan.TargetBody.Handle,
-		ActiveTransferPlan.CenterBody.Handle,
-		Now, RouteLegArrivalTimeSec);
+		GetFlightState().ActiveTransferPlan.bTargetIsCenter ? 1 : 0,
+		GetFlightState().ActiveTransferPlan.TargetBody.Handle,
+		GetFlightState().ActiveTransferPlan.CenterBody.Handle,
+		Now, GetFlightState().RouteLegArrivalTimeSec);
 
 	FString Message;
 	bool bCaptured = false;
-	if (ActiveTransferPlan.bTargetIsCenter)
+	if (GetFlightState().ActiveTransferPlan.bTargetIsCenter)
 	{
-		bCaptured = CaptureRouteParent(ActiveTransferPlan, Message);
+		bCaptured = CaptureRouteParent(GetFlightState().ActiveTransferPlan, Message);
 	}
 	else
 	{
-		bCaptured = CaptureRouteTarget(ActiveTransferPlan.TargetBody, Message);
+		bCaptured = CaptureRouteTarget(GetFlightState().ActiveTransferPlan.TargetBody, Message);
 	}
 	if (!bCaptured)
 	{
@@ -4578,18 +4576,18 @@ void ACosmPlayerController::UpdateTransferRoute(float DeltaSeconds)
 	}
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmTransferRoute: leg %d/%d complete: %s"),
-		ActiveRouteStep + 1, ActiveRoute.Num(), *Message);
+		GetFlightState().ActiveRouteStep + 1, GetFlightState().ActiveRoute.Num(), *Message);
 
-	bRouteLegEnroute = false;
-	bRouteEscapeHold = false;
-	++ActiveRouteStep;
-	if (ActiveRouteStep < ActiveRoute.Num())
+	GetFlightState().bRouteLegEnroute = false;
+	GetFlightState().bRouteEscapeHold = false;
+	++GetFlightState().ActiveRouteStep;
+	if (GetFlightState().ActiveRouteStep < GetFlightState().ActiveRoute.Num())
 	{
 		FCosmTransferPlan NextPlan;
-		if (BuildRouteLegPlan(ActiveRoute[ActiveRouteStep], NextPlan))
+		if (BuildRouteLegPlan(GetFlightState().ActiveRoute[GetFlightState().ActiveRouteStep], NextPlan))
 		{
 			NextPlan.RouteSummary = GetRouteSummary();
-			ActiveTransferPlan = NextPlan;
+			GetFlightState().ActiveTransferPlan = NextPlan;
 			if (MapPawn)
 			{
 				MapPawn->SetFocusBody(NextPlan.CenterBody);
@@ -4601,7 +4599,7 @@ void ACosmPlayerController::UpdateTransferRoute(float DeltaSeconds)
 		}
 		else
 		{
-			ActiveTransferPlan = FCosmTransferPlan();
+			GetFlightState().ActiveTransferPlan = FCosmTransferPlan();
 			CosmShowMessage(
 				FString::Printf(TEXT("%s\nNext leg needs a stable parking orbit"),
 					*Message),
@@ -4610,10 +4608,10 @@ void ACosmPlayerController::UpdateTransferRoute(float DeltaSeconds)
 	}
 	else
 	{
-		const FString FinalTarget = ActiveTransferPlan.TargetName;
-		ActiveTransferPlan = FCosmTransferPlan();
-		ActiveRoute.Reset();
-		ActiveRouteStep = 0;
+		const FString FinalTarget = GetFlightState().ActiveTransferPlan.TargetName;
+		GetFlightState().ActiveTransferPlan = FCosmTransferPlan();
+		GetFlightState().ActiveRoute.Reset();
+		GetFlightState().ActiveRouteStep = 0;
 		CosmShowMessage(
 			FString::Printf(TEXT("%s\nSYSTEM TRANSFER COMPLETE: %s"),
 				*Message, *FinalTarget),
@@ -4626,11 +4624,11 @@ void ACosmPlayerController::PlanNextTransfer(int32 Direction)
 	// Plan the currently selected slot, then advance. This makes the first
 	// XFER press select the first body in the alphabetical system list instead
 	// of skipping it.
-	const FCosmBodyHandle Target = FindTransferTarget(TransferTargetCursor);
+	const FCosmBodyHandle Target = FindTransferTarget(GetFlightState().TransferTargetCursor);
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmTransferRoute: cycle cursor=%d target=%s"),
-		TransferTargetCursor, Target.IsValid() ? TEXT("valid") : TEXT("none"));
-	TransferTargetCursor += Direction >= 0 ? 1 : -1;
+		GetFlightState().TransferTargetCursor, Target.IsValid() ? TEXT("valid") : TEXT("none"));
+	GetFlightState().TransferTargetCursor += Direction >= 0 ? 1 : -1;
 	if (!Target.IsValid())
 	{
 		CosmShowMessage(TEXT("No transfer target in this system"), FColor::Orange);
@@ -4660,12 +4658,12 @@ void ACosmPlayerController::CosmTransferExecute()
 void ACosmPlayerController::CosmTransferClear()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("CosmTransferClear"), TEXT("Planner"));
-	ActiveTransferPlan = FCosmTransferPlan();
-	ActiveRoute.Reset();
-	ActiveRouteStep = 0;
-	bRouteLegEnroute = false;
-	bRouteEscapeHold = false;
-	RouteLegArrivalTimeSec = 0.0;
+	GetFlightState().ActiveTransferPlan = FCosmTransferPlan();
+	GetFlightState().ActiveRoute.Reset();
+	GetFlightState().ActiveRouteStep = 0;
+	GetFlightState().bRouteLegEnroute = false;
+	GetFlightState().bRouteEscapeHold = false;
+	GetFlightState().RouteLegArrivalTimeSec = 0.0;
 	bLandConfirmPending = false;
 	NavigationTarget = FCosmBodyHandle();
 	CosmShowMessage(TEXT("Transfer plan cleared"), FColor::Cyan);
@@ -4673,7 +4671,7 @@ void ACosmPlayerController::CosmTransferClear()
 
 void ACosmPlayerController::WarpToTransferWindow()
 {
-	if (!ActiveTransferPlan.bValid)
+	if (!GetFlightState().ActiveTransferPlan.bValid)
 	{
 		CosmShowMessage(TEXT("Plan a transfer first (XFER)"), FColor::Orange);
 		return;
@@ -4687,7 +4685,7 @@ void ACosmPlayerController::WarpToTransferWindow()
 		return;
 	}
 
-	if (ActiveTransferPlan.DepartureTimeSec <= Time->GetUniverseTime() + 1.0)
+	if (GetFlightState().ActiveTransferPlan.DepartureTimeSec <= Time->GetUniverseTime() + 1.0)
 	{
 		CosmShowMessage(
 			TEXT("Transfer window has passed - press XFER [6] to plan the next window (or EXEC [8] to rebuild and burn)"),
@@ -4698,10 +4696,10 @@ void ACosmPlayerController::WarpToTransferWindow()
 	if (Vessel->IsOnRails())
 	{
 		Time->SetWarpIndex(0);
-		Time->SetUniverseTime(ActiveTransferPlan.DepartureTimeSec);
+		Time->SetUniverseTime(GetFlightState().ActiveTransferPlan.DepartureTimeSec);
 		CosmShowMessage(
 			FString::Printf(TEXT("Time advanced to transfer window: %s"),
-				*ActiveTransferPlan.Status),
+				*GetFlightState().ActiveTransferPlan.Status),
 			FColor::Green);
 	}
 	else
@@ -4737,7 +4735,7 @@ bool ACosmPlayerController::DesignLunarDepartureNode(
 	}
 	FCosmBodyInfo Center;
 	FOrbitalElements MoonElements;
-	if (!Orbit || !Vessel || !ActiveManeuverNode.bValid
+	if (!Orbit || !Vessel || !GetFlightState().ActiveManeuverNode.bValid
 		|| !Orbit->GetBodyInfo(Plan.CenterBody, Center)
 		|| Center.GM <= 0.0
 		|| !Orbit->GetBodyElements(Moon.Handle, MoonElements)
@@ -4745,21 +4743,21 @@ bool ACosmPlayerController::DesignLunarDepartureNode(
 	{
 		return false;
 	}
-	if (ActiveManeuverNode.ParentBody != Plan.CenterBody)
+	if (GetFlightState().ActiveManeuverNode.ParentBody != Plan.CenterBody)
 	{
 		return false;
 	}
 
 	const double Mu = Center.GM;
 	const double MoonMu = Moon.GM;
-	const double Dep = ActiveManeuverNode.NodeTimeSec;
+	const double Dep = GetFlightState().ActiveManeuverNode.NodeTimeSec;
 	const double Duration = FMath::Max(Plan.TransferDurationSec, 60.0);
-	const FVector R0 = ActiveManeuverNode.BasePosRelM;
-	const FVector V0 = ActiveManeuverNode.BaseVelRelM;
+	const FVector R0 = GetFlightState().ActiveManeuverNode.BasePosRelM;
+	const FVector V0 = GetFlightState().ActiveManeuverNode.BaseVelRelM;
 	const FVector BaseDv = Plan.DepartureRelVelMps - V0;
-	const FVector AxP = ActiveManeuverNode.Prograde;
-	const FVector AxN = ActiveManeuverNode.Normal;
-	const FVector AxR = ActiveManeuverNode.Radial;
+	const FVector AxP = GetFlightState().ActiveManeuverNode.Prograde;
+	const FVector AxN = GetFlightState().ActiveManeuverNode.Normal;
+	const FVector AxR = GetFlightState().ActiveManeuverNode.Radial;
 	if (R0.IsNearlyZero() || V0.IsNearlyZero()
 		|| AxP.IsNearlyZero() || AxN.IsNearlyZero()
 		|| AxR.IsNearlyZero())
@@ -4960,10 +4958,10 @@ bool ACosmPlayerController::DesignLunarDepartureNode(
 
 	const FVector BestDv =
 		BaseDv + AxP * BestDp + AxN * BestDn + AxR * BestDr;
-	ActiveManeuverNode.ProgradeMps = FVector::DotProduct(BestDv, AxP);
-	ActiveManeuverNode.NormalMps = FVector::DotProduct(BestDv, AxN);
-	ActiveManeuverNode.RadialMps = FVector::DotProduct(BestDv, AxR);
-	ActiveManeuverNode.NodeTimeSec = Dep;
+	GetFlightState().ActiveManeuverNode.ProgradeMps = FVector::DotProduct(BestDv, AxP);
+	GetFlightState().ActiveManeuverNode.NormalMps = FVector::DotProduct(BestDv, AxN);
+	GetFlightState().ActiveManeuverNode.RadialMps = FVector::DotProduct(BestDv, AxR);
+	GetFlightState().ActiveManeuverNode.NodeTimeSec = Dep;
 	if (!RebuildManeuverNode(Dep))
 	{
 		return false;
@@ -5002,7 +5000,7 @@ bool ACosmPlayerController::CreateLunarCaptureNode(
 		OutMessage = TEXT("No lunar conic to capture from");
 		return false;
 	}
-	bNodeBaseOverride = false;
+	GetFlightState().bNodeBaseOverride = false;
 
 	const double ToPe = TimeToPeriapsisFromElements(Elements, Moon.GM, Now);
 	const double NodeTime = Now + FMath::Max(ToPe, 20.0);
@@ -5059,18 +5057,18 @@ bool ACosmPlayerController::CreateLunarCaptureNode(
 		(CaptureApR - Moon.SurfaceRadiusM) / 1000.0,
 		Dv.Size());
 
-	ActiveManeuverNode = FCosmManeuverNode();
+	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 	if (!RebuildManeuverNode(NodeTime))
 	{
 		OutMessage = TEXT("Could not build the lunar capture node");
 		return false;
 	}
-	ActiveManeuverNode.ProgradeMps =
-		FVector::DotProduct(Dv, ActiveManeuverNode.Prograde);
-	ActiveManeuverNode.NormalMps =
-		FVector::DotProduct(Dv, ActiveManeuverNode.Normal);
-	ActiveManeuverNode.RadialMps =
-		FVector::DotProduct(Dv, ActiveManeuverNode.Radial);
+	GetFlightState().ActiveManeuverNode.ProgradeMps =
+		FVector::DotProduct(Dv, GetFlightState().ActiveManeuverNode.Prograde);
+	GetFlightState().ActiveManeuverNode.NormalMps =
+		FVector::DotProduct(Dv, GetFlightState().ActiveManeuverNode.Normal);
+	GetFlightState().ActiveManeuverNode.RadialMps =
+		FVector::DotProduct(Dv, GetFlightState().ActiveManeuverNode.Radial);
 	if (!RebuildManeuverNode(NodeTime))
 	{
 		OutMessage = TEXT("Lunar capture node is not representable");
@@ -5092,7 +5090,7 @@ bool ACosmPlayerController::TryRaiseCapturePeriapsis(
 	const FCosmBodyInfo& Moon)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("TryRaiseCapturePeriapsis"), TEXT("AutoTransfer"));
-	if (AutoCaptureRaiseCount >= 2)
+	if (GetFlightState().AutoCaptureRaiseCount >= 2)
 	{
 		return false;
 	}
@@ -5207,25 +5205,25 @@ bool ACosmPlayerController::TryRaiseCapturePeriapsis(
 		return false;
 	}
 
-	ActiveManeuverNode = FCosmManeuverNode();
-	bNodeBaseOverride = false;
+	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
+	GetFlightState().bNodeBaseOverride = false;
 	if (!RebuildManeuverNode(NodeTime))
 	{
 		return false;
 	}
 	const FVector DvVec = That * BestDv;
-	ActiveManeuverNode.ProgradeMps =
-		FVector::DotProduct(DvVec, ActiveManeuverNode.Prograde);
-	ActiveManeuverNode.NormalMps =
-		FVector::DotProduct(DvVec, ActiveManeuverNode.Normal);
-	ActiveManeuverNode.RadialMps =
-		FVector::DotProduct(DvVec, ActiveManeuverNode.Radial);
+	GetFlightState().ActiveManeuverNode.ProgradeMps =
+		FVector::DotProduct(DvVec, GetFlightState().ActiveManeuverNode.Prograde);
+	GetFlightState().ActiveManeuverNode.NormalMps =
+		FVector::DotProduct(DvVec, GetFlightState().ActiveManeuverNode.Normal);
+	GetFlightState().ActiveManeuverNode.RadialMps =
+		FVector::DotProduct(DvVec, GetFlightState().ActiveManeuverNode.Radial);
 	if (!RebuildManeuverNode(NodeTime))
 	{
 		return false;
 	}
-	++AutoCaptureRaiseCount;
-	AutoTransferStatus = FString::Printf(
+	++GetFlightState().AutoCaptureRaiseCount;
+	GetFlightState().AutoTransferStatus = FString::Printf(
 		TEXT("CAPTURE RAISE %.0f m/s"), BestDv);
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmAuto: capture raise Pe %.0f -> %.0f km dV=%.0f m/s pod=%.0f km"),
@@ -5472,20 +5470,20 @@ bool ACosmPlayerController::DesignLocalLambertNode(
 		return false;
 	}
 
-	bNodeBaseOverride = false;
-	ActiveManeuverNode = FCosmManeuverNode();
+	GetFlightState().bNodeBaseOverride = false;
+	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 	if (!RebuildManeuverNode(BestDep))
 	{
 		OutMessage = TEXT("Local Lambert node not representable");
 		return false;
 	}
-	const FVector DvVec = BestV1 - ActiveManeuverNode.BaseVelRelM;
-	ActiveManeuverNode.ProgradeMps =
-		FVector::DotProduct(DvVec, ActiveManeuverNode.Prograde);
-	ActiveManeuverNode.NormalMps =
-		FVector::DotProduct(DvVec, ActiveManeuverNode.Normal);
-	ActiveManeuverNode.RadialMps =
-		FVector::DotProduct(DvVec, ActiveManeuverNode.Radial);
+	const FVector DvVec = BestV1 - GetFlightState().ActiveManeuverNode.BaseVelRelM;
+	GetFlightState().ActiveManeuverNode.ProgradeMps =
+		FVector::DotProduct(DvVec, GetFlightState().ActiveManeuverNode.Prograde);
+	GetFlightState().ActiveManeuverNode.NormalMps =
+		FVector::DotProduct(DvVec, GetFlightState().ActiveManeuverNode.Normal);
+	GetFlightState().ActiveManeuverNode.RadialMps =
+		FVector::DotProduct(DvVec, GetFlightState().ActiveManeuverNode.Radial);
 	if (!RebuildManeuverNode(BestDep))
 	{
 		OutMessage = TEXT("Local Lambert node is not representable");
@@ -5498,7 +5496,7 @@ bool ACosmPlayerController::DesignLocalLambertNode(
 	if (CosmKepler::SolveState(
 			TargetElements, Mu, BestArr, TargetArr)
 		&& CosmKepler::SolveState(
-			ActiveManeuverNode.ResultElements, Mu, BestArr, ResultArr))
+			GetFlightState().ActiveManeuverNode.ResultElements, Mu, BestArr, ResultArr))
 	{
 		MissM = (ResultArr.PosM - TargetArr.PosM).Size();
 	}
@@ -5513,7 +5511,7 @@ bool ACosmPlayerController::DesignLocalLambertNode(
 	OutPeM = TargetPeM;
 	FCosmMissionConic Conic;
 	if (CosmKepler::SolveState(
-			ActiveManeuverNode.ResultElements, Mu, BestArr, ResultArr)
+			GetFlightState().ActiveManeuverNode.ResultElements, Mu, BestArr, ResultArr)
 		&& CosmKepler::SolveState(
 			TargetElements, Mu, BestArr, TargetArr)
 		&& EvaluateMissionConic(
@@ -5538,7 +5536,7 @@ bool ACosmPlayerController::DesignLocalLambertNode(
 void ACosmPlayerController::CosmAutoTransfer()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("CosmAutoTransfer"), TEXT("AutoTransfer"));
-	if (bAutoTransferActive)
+	if (GetFlightState().bAutoTransferActive)
 	{
 		DisableAutoTransfer();
 		return;
@@ -5555,7 +5553,7 @@ void ACosmPlayerController::CosmAutoTransfer()
 
 FString ACosmPlayerController::GetAutoTransferStatus() const
 {
-	if (!bAutoTransferActive)
+	if (!GetFlightState().bAutoTransferActive)
 	{
 		return FString(TEXT("AUTO TRANSFER: OFF"));
 	}
@@ -5564,36 +5562,36 @@ FString ACosmPlayerController::GetAutoTransferStatus() const
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 	FString TargetName = TEXT("?");
-	if (Orbit && Orbit->GetBodyInfo(AutoTransferTarget, TargetInfo))
+	if (Orbit && Orbit->GetBodyInfo(GetFlightState().AutoTransferTarget, TargetInfo))
 	{
 		TargetName = TargetInfo.Name.ToString();
 	}
 	return FString::Printf(
 		TEXT("AUTO TRANSFER: ON -> %s  leg %d/%d  %s"),
-		*TargetName, ActiveRouteStep + 1,
-		FMath::Max(ActiveRoute.Num(), 1), *AutoTransferStatus);
+		*TargetName, GetFlightState().ActiveRouteStep + 1,
+		FMath::Max(GetFlightState().ActiveRoute.Num(), 1), *GetFlightState().AutoTransferStatus);
 }
 
 void ACosmPlayerController::DisableAutoTransfer()
 {
-	if (bNodeBurnActive)
+	if (GetFlightState().bNodeBurnActive)
 	{
 		StopNodeBurn(true);
 	}
-	if (bWarpToNodeActive)
+	if (GetFlightState().bWarpToNodeActive)
 	{
 		CancelWarpToNode(false);
 	}
-	bAutoTransferActive = false;
-	AutoTransferPhase = 0;
-	AutoTransferTarget = FCosmBodyHandle();
-	AutoTransferStatus = TEXT("OFF");
-	bAutoCenterNodeDone = false;
-	bAutoCaptureNodeCreated = false;
-	AutoCaptureRaiseCount = 0;
-	bAutoCircularizeForArrival = false;
-	bRouteLegEnroute = false;
-	bRouteEscapeHold = false;
+	GetFlightState().bAutoTransferActive = false;
+	GetFlightState().AutoTransferPhase = 0;
+	GetFlightState().AutoTransferTarget = FCosmBodyHandle();
+	GetFlightState().AutoTransferStatus = TEXT("OFF");
+	GetFlightState().bAutoCenterNodeDone = false;
+	GetFlightState().bAutoCaptureNodeCreated = false;
+	GetFlightState().AutoCaptureRaiseCount = 0;
+	GetFlightState().bAutoCircularizeForArrival = false;
+	GetFlightState().bRouteLegEnroute = false;
+	GetFlightState().bRouteEscapeHold = false;
 	CosmShowMessage(TEXT("AUTO TRANSFER: OFF"), FColor(180, 200, 230));
 }
 
@@ -5681,25 +5679,25 @@ void ACosmPlayerController::StartAutoTransferTo(const FCosmBodyHandle& Target)
 		|| PeAltKm < (CurrentInfo.AtmosphereTopM + 5000.0) / 1000.0
 		|| ApAltKm > 5000.0)
 	{
-		MoonMissionPhase = 0;
-		bMissionMoonEnroute = false;
-		bMissionMoonApproachReady = false;
-		if (bNodeBurnActive)
+		GetFlightState().MoonMissionPhase = 0;
+		GetFlightState().bMissionMoonEnroute = false;
+		GetFlightState().bMissionMoonApproachReady = false;
+		if (GetFlightState().bNodeBurnActive)
 		{
 			StopNodeBurn(true);
 		}
-		if (bWarpToNodeActive)
+		if (GetFlightState().bWarpToNodeActive)
 		{
 			CancelWarpToNode(false);
 		}
-		AutoTransferTarget = Target;
+		GetFlightState().AutoTransferTarget = Target;
 		NavigationTarget = Target;
-		bAutoTransferActive = true;
-		AutoEccFixAttempts = 1;
-		bAutoCircularizeForArrival = false;
-		AutoTransferPhase = 5;
-		AutoTransferPhaseStartSec = Time->GetUniverseTime();
-		AutoTransferStatus = FString::Printf(
+		GetFlightState().bAutoTransferActive = true;
+		GetFlightState().AutoEccFixAttempts = 1;
+		GetFlightState().bAutoCircularizeForArrival = false;
+		GetFlightState().AutoTransferPhase = 5;
+		GetFlightState().AutoTransferPhaseStartSec = Time->GetUniverseTime();
+		GetFlightState().AutoTransferStatus = FString::Printf(
 			TEXT("CIRCULARIZE first (Pe %.0f km Ap %.0f km e %.3f)"),
 			PeAltKm, ApAltKm, ParkingElements.Eccentricity);
 		CosmShowMessage(
@@ -5707,14 +5705,14 @@ void ACosmPlayerController::StartAutoTransferTo(const FCosmBodyHandle& Target)
 				TEXT("AUTO TRANSFER: eccentricity first  Pe %.0f km  Ap %.0f km  e %.3f"),
 				PeAltKm, ApAltKm, ParkingElements.Eccentricity),
 			FColor(120, 235, 180));
-		bAutoCircularizeForArrival = false;
+		GetFlightState().bAutoCircularizeForArrival = false;
 		if (!StartAutoCircularize())
 		{
 			DisableAutoTransfer();
 		}
 		return;
 	}
-	AutoEccFixAttempts = 0;
+	GetFlightState().AutoEccFixAttempts = 0;
 	if (!Vessel->IsOnRails())
 	{
 		Vessel->ToggleManual();
@@ -5739,55 +5737,55 @@ void ACosmPlayerController::StartAutoTransferTo(const FCosmBodyHandle& Target)
 
 	// The generic target route supersedes the fixed lunar mission and any
 	// assisted leg that was already running.
-	MoonMissionPhase = 0;
-	bMissionMoonEnroute = false;
-	bMissionMoonApproachReady = false;
-	bMissionMoonWarpEngaged = false;
-	if (bNodeBurnActive)
+	GetFlightState().MoonMissionPhase = 0;
+	GetFlightState().bMissionMoonEnroute = false;
+	GetFlightState().bMissionMoonApproachReady = false;
+	GetFlightState().bMissionMoonWarpEngaged = false;
+	if (GetFlightState().bNodeBurnActive)
 	{
 		StopNodeBurn(true);
 	}
-	if (bWarpToNodeActive)
+	if (GetFlightState().bWarpToNodeActive)
 	{
 		CancelWarpToNode(false);
 	}
-	bRouteLegEnroute = false;
-	bRouteEscapeHold = false;
+	GetFlightState().bRouteLegEnroute = false;
+	GetFlightState().bRouteEscapeHold = false;
 
-	ActiveRoute = Route;
-	ActiveRouteStep = 0;
-	AutoTransferTarget = Target;
+	GetFlightState().ActiveRoute = Route;
+	GetFlightState().ActiveRouteStep = 0;
+	GetFlightState().AutoTransferTarget = Target;
 	NavigationTarget = Target;
-	bAutoTransferActive = true;
-	AutoTransferPhase = 4;
-	AutoTransferPhaseStartSec = Time->GetUniverseTime();
-	AutoSoiEntrySec = -1.0;
-	AutoManualRetrySec = -1.0;
-	bAutoCenterNodeDone = false;
-	bAutoCaptureNodeCreated = false;
-	AutoCaptureRaiseCount = 0;
-	bAutoCircularizeForArrival = false;
-	AutoTransferStatus = FString::Printf(
+	GetFlightState().bAutoTransferActive = true;
+	GetFlightState().AutoTransferPhase = 4;
+	GetFlightState().AutoTransferPhaseStartSec = Time->GetUniverseTime();
+	GetFlightState().AutoSoiEntrySec = -1.0;
+	GetFlightState().AutoManualRetrySec = -1.0;
+	GetFlightState().bAutoCenterNodeDone = false;
+	GetFlightState().bAutoCaptureNodeCreated = false;
+	GetFlightState().AutoCaptureRaiseCount = 0;
+	GetFlightState().bAutoCircularizeForArrival = false;
+	GetFlightState().AutoTransferStatus = FString::Printf(
 		TEXT("ROUTE %s"), *GetRouteSummary());
 	CosmShowMessage(
 		FString::Printf(
 			TEXT("AUTO TRANSFER: %s\n%s"),
-			*GetRouteSummary(), *AutoTransferStatus),
+			*GetRouteSummary(), *GetFlightState().AutoTransferStatus),
 		FColor(120, 235, 180));
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmAuto: start target=%s routeSteps=%d"),
-		*TargetInfo.Name.ToString(), ActiveRoute.Num());
+		*TargetInfo.Name.ToString(), GetFlightState().ActiveRoute.Num());
 	StartAutoLeg();
 }
 
 bool ACosmPlayerController::StartAutoLeg()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("StartAutoLeg"), TEXT("AutoTransfer"));
-	if (!bAutoTransferActive)
+	if (!GetFlightState().bAutoTransferActive)
 	{
 		return false;
 	}
-	if (!ActiveRoute.IsValidIndex(ActiveRouteStep))
+	if (!GetFlightState().ActiveRoute.IsValidIndex(GetFlightState().ActiveRouteStep))
 	{
 		AdvanceAutoLeg();
 		return false;
@@ -5811,14 +5809,14 @@ bool ACosmPlayerController::StartAutoLeg()
 	}
 
 	FCosmTransferPlan Plan;
-	if (!BuildRouteLegPlan(ActiveRoute[ActiveRouteStep], Plan)
+	if (!BuildRouteLegPlan(GetFlightState().ActiveRoute[GetFlightState().ActiveRouteStep], Plan)
 		|| !Plan.bValid)
 	{
 		UE_LOG(LogTemp, Warning,
 			TEXT("CosmAuto: leg plan failed step=%d/%d kind=%d label=%s"),
-			ActiveRouteStep + 1, ActiveRoute.Num(),
-			static_cast<int32>(ActiveRoute[ActiveRouteStep].Kind),
-			*ActiveRoute[ActiveRouteStep].Label);
+			GetFlightState().ActiveRouteStep + 1, GetFlightState().ActiveRoute.Num(),
+			static_cast<int32>(GetFlightState().ActiveRoute[GetFlightState().ActiveRouteStep].Kind),
+			*GetFlightState().ActiveRoute[GetFlightState().ActiveRouteStep].Label);
 		CosmShowMessage(
 			TEXT("AUTO TRANSFER: current leg has no stable parking orbit"),
 			FColor::Orange);
@@ -5826,14 +5824,14 @@ bool ACosmPlayerController::StartAutoLeg()
 		return false;
 	}
 	Plan.RouteSummary = GetRouteSummary();
-	ActiveTransferPlan = Plan;
-	bAutoCenterNodeDone = false;
-	AutoDiagLastSoi = 0;
-	bAutoCaptureNodeCreated = false;
-	AutoCaptureRaiseCount = 0;
-	bAutoCircularizeForArrival = false;
-	AutoSoiEntrySec = -1.0;
-	AutoManualRetrySec = -1.0;
+	GetFlightState().ActiveTransferPlan = Plan;
+	GetFlightState().bAutoCenterNodeDone = false;
+	GetFlightState().AutoDiagLastSoi = 0;
+	GetFlightState().bAutoCaptureNodeCreated = false;
+	GetFlightState().AutoCaptureRaiseCount = 0;
+	GetFlightState().bAutoCircularizeForArrival = false;
+	GetFlightState().AutoSoiEntrySec = -1.0;
+	GetFlightState().AutoManualRetrySec = -1.0;
 
 	FCosmBodyInfo TargetInfo;
 	const FCosmBodyHandle TargetHandle = Plan.bTargetIsCenter
@@ -5854,11 +5852,11 @@ bool ACosmPlayerController::StartAutoLeg()
 
 	if (Plan.bLocalMoonTransfer)
 	{
-		if (bWarpToNodeActive)
+		if (GetFlightState().bWarpToNodeActive)
 		{
 			CancelWarpToNode(false);
 		}
-		ActiveManeuverNode = FCosmManeuverNode();
+		GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 		FCosmBodyInfo LocalCenter;
 		double DesignedPeM = 0.0;
 		bool bLocalNodeReady = false;
@@ -5875,7 +5873,7 @@ bool ACosmPlayerController::StartAutoLeg()
 				Plan.DepartureTimeSec = LocalDepSec;
 				Plan.ArrivalTimeSec = LocalArrSec;
 				Plan.TransferDurationSec = LocalArrSec - LocalDepSec;
-				ActiveTransferPlan = Plan;
+				GetFlightState().ActiveTransferPlan = Plan;
 				UE_LOG(LogTemp, Display,
 					TEXT("CosmAuto: %s"), *LambertMsg);
 			}
@@ -5893,11 +5891,11 @@ bool ACosmPlayerController::StartAutoLeg()
 				DisableAutoTransfer();
 				return false;
 			}
-			if (ActiveManeuverNode.ParentBody != Plan.CenterBody)
+			if (GetFlightState().ActiveManeuverNode.ParentBody != Plan.CenterBody)
 			{
 				UE_LOG(LogTemp, Warning,
 					TEXT("CosmAuto: local node frame mismatch nodeParent=%d center=%d"),
-					ActiveManeuverNode.ParentBody.Handle, Plan.CenterBody.Handle);
+					GetFlightState().ActiveManeuverNode.ParentBody.Handle, Plan.CenterBody.Handle);
 				CosmShowMessage(
 					TEXT("AUTO TRANSFER: departure node is in the wrong SOI - aborting"),
 					FColor::Orange);
@@ -5925,10 +5923,10 @@ bool ACosmPlayerController::StartAutoLeg()
 		}
 		{
 			FCosmBodyInfo CenterInfo;
-			const FOrbitalElements& Result = ActiveManeuverNode.ResultElements;
+			const FOrbitalElements& Result = GetFlightState().ActiveManeuverNode.ResultElements;
 			const double ResultApM = Result.SemiMajorAxisM
 				* (1.0 + Result.Eccentricity);
-			if (!ActiveManeuverNode.bResultBound
+			if (!GetFlightState().ActiveManeuverNode.bResultBound
 				|| Result.SemiMajorAxisM <= 0.0
 				|| Result.Eccentricity >= 1.0
 				|| (Orbit->GetBodyInfo(Plan.CenterBody, CenterInfo)
@@ -5938,7 +5936,7 @@ bool ACosmPlayerController::StartAutoLeg()
 					TEXT("CosmAuto: departure would leave SOI resultAp=%.0f soi=%.0f dV=%.0f"),
 					ResultApM,
 					CenterInfo.SOIRadiusM,
-					ActiveManeuverNode.DeltaVMps.Size());
+					GetFlightState().ActiveManeuverNode.DeltaVMps.Size());
 				CosmShowMessage(
 					TEXT("AUTO TRANSFER: departure would leave the origin SOI - replanning needed"),
 					FColor::Orange);
@@ -5953,32 +5951,32 @@ bool ACosmPlayerController::StartAutoLeg()
 			UE_LOG(LogTemp, Warning,
 				TEXT("CosmAuto: no burn timing throttle=%.2f rails=%d dV=%.0f"),
 				Vessel->GetThrottle(), Vessel->IsOnRails() ? 1 : 0,
-				ActiveManeuverNode.DeltaVMps.Size());
+				GetFlightState().ActiveManeuverNode.DeltaVMps.Size());
 			CosmShowMessage(
 				TEXT("AUTO TRANSFER: no active engine for departure"),
 				FColor::Orange);
 			DisableAutoTransfer();
 			return false;
 		}
-		bAutoLegIsEscape = false;
-		bAutoCenterNodeDone = true; // local leg has no post-escape node
-		AutoTransferPhase = 1;
-		AutoTransferPhaseStartSec = Time->GetUniverseTime();
-		AutoTransferStatus = FString::Printf(
+		GetFlightState().bAutoLegIsEscape = false;
+		GetFlightState().bAutoCenterNodeDone = true; // local leg has no post-escape node
+		GetFlightState().AutoTransferPhase = 1;
+		GetFlightState().AutoTransferPhaseStartSec = Time->GetUniverseTime();
+		GetFlightState().AutoTransferStatus = FString::Printf(
 			TEXT("DEPARTURE node dV %.0f m/s  Pe %.0f km"),
-			ActiveManeuverNode.DeltaVMps.Size(),
+			GetFlightState().ActiveManeuverNode.DeltaVMps.Size(),
 			(DesignedPeM - TargetInfo.SurfaceRadiusM) / 1000.0);
 		UE_LOG(LogTemp, Display,
 			TEXT("CosmAuto: local leg %d/%d target=%s node dV=%.0f Pe=%.0f km"),
-			ActiveRouteStep + 1, ActiveRoute.Num(),
+			GetFlightState().ActiveRouteStep + 1, GetFlightState().ActiveRoute.Num(),
 			*TargetInfo.Name.ToString(),
-			ActiveManeuverNode.DeltaVMps.Size(),
+			GetFlightState().ActiveManeuverNode.DeltaVMps.Size(),
 			(DesignedPeM - TargetInfo.SurfaceRadiusM) / 1000.0);
 		CosmShowMessage(
 			FString::Printf(
 				TEXT("AUTO DEPARTURE: %s  node dV %.0f m/s  Pe %.0f km"),
 				*TargetInfo.Name.ToString(),
-				ActiveManeuverNode.DeltaVMps.Size(),
+				GetFlightState().ActiveManeuverNode.DeltaVMps.Size(),
 				(DesignedPeM - TargetInfo.SurfaceRadiusM) / 1000.0),
 			FColor(120, 235, 180));
 		ExecuteAutoNode();
@@ -5992,19 +5990,19 @@ bool ACosmPlayerController::StartAutoLeg()
 		DisableAutoTransfer();
 		return false;
 	}
-	bAutoLegIsEscape = true;
+	GetFlightState().bAutoLegIsEscape = true;
 	// The escape burn puts the vessel in the centre SOI. For a sibling
 	// transfer the centre branch will build a second, star-centred node from
 	// the actual post-escape state; this corrects the heliocentric phasing
 	// instead of relying on the escape conic alone. Parent returns use the
 	// same branch for the centre capture node.
-	bAutoCenterNodeDone = false;
-	AutoTransferPhase = 1;
-	AutoTransferPhaseStartSec = Time->GetUniverseTime();
-	AutoTransferStatus = EscapeMessage;
+	GetFlightState().bAutoCenterNodeDone = false;
+	GetFlightState().AutoTransferPhase = 1;
+	GetFlightState().AutoTransferPhaseStartSec = Time->GetUniverseTime();
+	GetFlightState().AutoTransferStatus = EscapeMessage;
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmAuto: escape leg %d/%d origin=%s target=%s"),
-		ActiveRouteStep + 1, ActiveRoute.Num(),
+		GetFlightState().ActiveRouteStep + 1, GetFlightState().ActiveRoute.Num(),
 		*Plan.OriginName, *Plan.TargetName);
 	CosmShowMessage(EscapeMessage, FColor(120, 235, 180));
 	ExecuteAutoNode();
@@ -6085,13 +6083,13 @@ bool ACosmPlayerController::CreateEscapeNode(
 		TEXT("CosmAuto: escape phase dot=%.3f period=%.0f s (window kept)"),
 		BestDot, ParkingPeriod);
 
-	ActiveManeuverNode = FCosmManeuverNode();
+	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 	if (!RebuildManeuverNode(BestTime))
 	{
 		OutMessage = TEXT("AUTO ESCAPE: node needs a stable parking orbit");
 		return false;
 	}
-	if (ActiveManeuverNode.ParentBody != Plan.OriginBody)
+	if (GetFlightState().ActiveManeuverNode.ParentBody != Plan.OriginBody)
 	{
 		OutMessage = TEXT("AUTO ESCAPE: node frame mismatch - aborting");
 		return false;
@@ -6117,31 +6115,31 @@ bool ACosmPlayerController::CreateEscapeNode(
 	}
 
 	const double R = FMath::Max(
-		ActiveManeuverNode.BasePosRelM.Size(), 1.0);
+		GetFlightState().ActiveManeuverNode.BasePosRelM.Size(), 1.0);
 	const double VHyp = FMath::Sqrt(
 		VInf.SizeSquared() + 2.0 * Origin.GM / R);
 	FVector VDesired = VInfDir * VHyp;
 	// A purely radial desired velocity has zero angular momentum and cannot
 	// be represented by the conic rails; add a tiny tangential component.
 	if (FVector::CrossProduct(
-		ActiveManeuverNode.BasePosRelM, VDesired).SizeSquared() < 1.0)
+		GetFlightState().ActiveManeuverNode.BasePosRelM, VDesired).SizeSquared() < 1.0)
 	{
-		VDesired += ActiveManeuverNode.Prograde * 1.0;
+		VDesired += GetFlightState().ActiveManeuverNode.Prograde * 1.0;
 	}
-	const FVector Dv = VDesired - ActiveManeuverNode.BaseVelRelM;
-	ActiveManeuverNode.ProgradeMps =
-		FVector::DotProduct(Dv, ActiveManeuverNode.Prograde);
-	ActiveManeuverNode.NormalMps =
-		FVector::DotProduct(Dv, ActiveManeuverNode.Normal);
-	ActiveManeuverNode.RadialMps =
-		FVector::DotProduct(Dv, ActiveManeuverNode.Radial);
+	const FVector Dv = VDesired - GetFlightState().ActiveManeuverNode.BaseVelRelM;
+	GetFlightState().ActiveManeuverNode.ProgradeMps =
+		FVector::DotProduct(Dv, GetFlightState().ActiveManeuverNode.Prograde);
+	GetFlightState().ActiveManeuverNode.NormalMps =
+		FVector::DotProduct(Dv, GetFlightState().ActiveManeuverNode.Normal);
+	GetFlightState().ActiveManeuverNode.RadialMps =
+		FVector::DotProduct(Dv, GetFlightState().ActiveManeuverNode.Radial);
 	if (!RebuildManeuverNode(BestTime))
 	{
 		OutMessage = TEXT("AUTO ESCAPE: escape node is not representable");
 		return false;
 	}
-	if (!(ActiveManeuverNode.ResultElements.SemiMajorAxisM < 0.0
-		&& ActiveManeuverNode.ResultElements.Eccentricity > 1.0))
+	if (!(GetFlightState().ActiveManeuverNode.ResultElements.SemiMajorAxisM < 0.0
+		&& GetFlightState().ActiveManeuverNode.ResultElements.Eccentricity > 1.0))
 	{
 		OutMessage = TEXT("AUTO ESCAPE: escape node did not produce a hyperbola");
 		return false;
@@ -6154,32 +6152,32 @@ bool ACosmPlayerController::CreateEscapeNode(
 	// between a clean escape and the "auto transfer re-enters Foundry-1"
 	// failure.
 	{
-		const double ResA = ActiveManeuverNode.ResultElements.SemiMajorAxisM;
-		const double ResE = ActiveManeuverNode.ResultElements.Eccentricity;
+		const double ResA = GetFlightState().ActiveManeuverNode.ResultElements.SemiMajorAxisM;
+		const double ResE = GetFlightState().ActiveManeuverNode.ResultElements.Eccentricity;
 		const double ResPeM = ResA * (1.0 - ResE);
 		const double SafePeM = Origin.SurfaceRadiusM
 			+ Origin.AtmosphereTopM + 5000.0;
 		if (ResPeM < SafePeM)
 		{
 			const double EscapeR = FMath::Max(
-				ActiveManeuverNode.BasePosRelM.Size(), 1.0);
-			const double VNow = ActiveManeuverNode.BaseVelRelM.Size();
+				GetFlightState().ActiveManeuverNode.BasePosRelM.Size(), 1.0);
+			const double VNow = GetFlightState().ActiveManeuverNode.BaseVelRelM.Size();
 			const double VEsc = FMath::Sqrt(2.0 * Origin.GM / EscapeR);
 			const double Mag = FMath::Max(
 				Plan.DepartureDeltaVMps, VEsc - VNow + 250.0);
 			const FVector TangentialDv =
-				ActiveManeuverNode.Prograde * Mag;
-			ActiveManeuverNode.ProgradeMps = FVector::DotProduct(
-				TangentialDv, ActiveManeuverNode.Prograde);
-			ActiveManeuverNode.NormalMps = 0.0;
-			ActiveManeuverNode.RadialMps = 0.0;
+				GetFlightState().ActiveManeuverNode.Prograde * Mag;
+			GetFlightState().ActiveManeuverNode.ProgradeMps = FVector::DotProduct(
+				TangentialDv, GetFlightState().ActiveManeuverNode.Prograde);
+			GetFlightState().ActiveManeuverNode.NormalMps = 0.0;
+			GetFlightState().ActiveManeuverNode.RadialMps = 0.0;
 			if (!RebuildManeuverNode(BestTime))
 			{
 				OutMessage = TEXT("AUTO ESCAPE: tangential escape not representable");
 				return false;
 			}
-			const double FixedA = ActiveManeuverNode.ResultElements.SemiMajorAxisM;
-			const double FixedE = ActiveManeuverNode.ResultElements.Eccentricity;
+			const double FixedA = GetFlightState().ActiveManeuverNode.ResultElements.SemiMajorAxisM;
+			const double FixedE = GetFlightState().ActiveManeuverNode.ResultElements.Eccentricity;
 			const double FixedPeM = FixedA * (1.0 - FixedE);
 			if (!(FixedA < 0.0 && FixedE > 1.0)
 				|| FixedPeM < SafePeM)
@@ -6203,20 +6201,20 @@ bool ACosmPlayerController::CreateEscapeNode(
 	OutMessage = FString::Printf(
 		TEXT("AUTO ESCAPE: %s -> %s  dV %.0f m/s"),
 		*Origin.Name.ToString(), *Center.Name.ToString(),
-		ActiveManeuverNode.DeltaVMps.Size());
+		GetFlightState().ActiveManeuverNode.DeltaVMps.Size());
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmAuto: escape node origin=%s center=%s dV=%.0f burn=%.1f vinf=%.0f dotProg=%.3f dotOrigin=%.3f"),
 		*Origin.Name.ToString(), *Center.Name.ToString(),
-		ActiveManeuverNode.DeltaVMps.Size(), BurnSec,
-		VInf.Size(), FVector::DotProduct(VInfDir, ActiveManeuverNode.Prograde),
+		GetFlightState().ActiveManeuverNode.DeltaVMps.Size(), BurnSec,
+		VInf.Size(), FVector::DotProduct(VInfDir, GetFlightState().ActiveManeuverNode.Prograde),
 		FVector::DotProduct(
-			ActiveManeuverNode.Prograde, OriginRelVel.GetSafeNormal()));
+			GetFlightState().ActiveManeuverNode.Prograde, OriginRelVel.GetSafeNormal()));
 	return true;
 }
 
 bool ACosmPlayerController::BuildAndStartAutoRoute()
 {
-	if (!bAutoTransferActive || !AutoTransferTarget.IsValid())
+	if (!GetFlightState().bAutoTransferActive || !GetFlightState().AutoTransferTarget.IsValid())
 	{
 		return false;
 	}
@@ -6233,7 +6231,7 @@ bool ACosmPlayerController::BuildAndStartAutoRoute()
 		return false;
 	}
 	TArray<FCosmTransferRouteStep> Route;
-	if (!BuildTransferRoute(AutoTransferTarget, Route) || Route.IsEmpty())
+	if (!BuildTransferRoute(GetFlightState().AutoTransferTarget, Route) || Route.IsEmpty())
 	{
 		CosmShowMessage(
 			TEXT("AUTO TRANSFER: no route from the current orbit"),
@@ -6241,13 +6239,13 @@ bool ACosmPlayerController::BuildAndStartAutoRoute()
 		DisableAutoTransfer();
 		return false;
 	}
-	ActiveRoute = Route;
-	ActiveRouteStep = 0;
-	bRouteLegEnroute = false;
-	bRouteEscapeHold = false;
-	AutoTransferPhase = 4;
-	AutoTransferPhaseStartSec = 0.0;
-	AutoTransferStatus = TEXT("PLANNING");
+	GetFlightState().ActiveRoute = Route;
+	GetFlightState().ActiveRouteStep = 0;
+	GetFlightState().bRouteLegEnroute = false;
+	GetFlightState().bRouteEscapeHold = false;
+	GetFlightState().AutoTransferPhase = 4;
+	GetFlightState().AutoTransferPhaseStartSec = 0.0;
+	GetFlightState().AutoTransferStatus = TEXT("PLANNING");
 	return StartAutoLeg();
 }
 
@@ -6330,25 +6328,25 @@ bool ACosmPlayerController::StartAutoCircularize()
 		return BuildAndStartAutoRoute();
 	}
 
-	ActiveManeuverNode = FCosmManeuverNode();
-	bNodeBaseOverride = false;
+	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
+	GetFlightState().bNodeBaseOverride = false;
 	if (!RebuildManeuverNode(NodeTime))
 	{
 		return false;
 	}
-	ActiveManeuverNode.ProgradeMps =
-		FVector::DotProduct(Dv, ActiveManeuverNode.Prograde);
-	ActiveManeuverNode.NormalMps =
-		FVector::DotProduct(Dv, ActiveManeuverNode.Normal);
-	ActiveManeuverNode.RadialMps =
-		FVector::DotProduct(Dv, ActiveManeuverNode.Radial);
+	GetFlightState().ActiveManeuverNode.ProgradeMps =
+		FVector::DotProduct(Dv, GetFlightState().ActiveManeuverNode.Prograde);
+	GetFlightState().ActiveManeuverNode.NormalMps =
+		FVector::DotProduct(Dv, GetFlightState().ActiveManeuverNode.Normal);
+	GetFlightState().ActiveManeuverNode.RadialMps =
+		FVector::DotProduct(Dv, GetFlightState().ActiveManeuverNode.Radial);
 	if (!RebuildManeuverNode(NodeTime))
 	{
 		return false;
 	}
-	AutoTransferPhase = 5;
-	AutoTransferPhaseStartSec = Now;
-	AutoTransferStatus = FString::Printf(
+	GetFlightState().AutoTransferPhase = 5;
+	GetFlightState().AutoTransferPhaseStartSec = Now;
+	GetFlightState().AutoTransferStatus = FString::Printf(
 		TEXT("CIRCULARIZE %s dV %.0f m/s at %.0f km"),
 		bApoapsis ? TEXT("Ap") : TEXT("Pe"),
 		Dv.Size(), (R - SoiInfo.SurfaceRadiusM) / 1000.0);
@@ -6370,8 +6368,8 @@ bool ACosmPlayerController::StartAutoCircularize()
 bool ACosmPlayerController::StartAutoMidCourse()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("StartAutoMidCourse"), TEXT("AutoTransfer"));
-	if (!ActiveTransferPlan.bValid
-		|| !ActiveTransferPlan.bLocalMoonTransfer)
+	if (!GetFlightState().ActiveTransferPlan.bValid
+		|| !GetFlightState().ActiveTransferPlan.bLocalMoonTransfer)
 	{
 		return false;
 	}
@@ -6388,12 +6386,12 @@ bool ACosmPlayerController::StartAutoMidCourse()
 	FCosmBodyInfo TargetInfo;
 	if (!Orbit || !Time || !Vessel
 		|| !Orbit->GetBodyInfo(
-			ActiveTransferPlan.TargetBody, TargetInfo))
+			GetFlightState().ActiveTransferPlan.TargetBody, TargetInfo))
 	{
 		return false;
 	}
 	const double Now = Time->GetUniverseTime();
-	const double Remaining = ActiveTransferPlan.ArrivalTimeSec - Now;
+	const double Remaining = GetFlightState().ActiveTransferPlan.ArrivalTimeSec - Now;
 	if (Remaining < 180.0)
 	{
 		return false;
@@ -6403,32 +6401,32 @@ bool ACosmPlayerController::StartAutoMidCourse()
 	FOrbitalElements Base;
 	FCosmBodyHandle Parent;
 	if (!Vessel->GetOrbitElements(Base, Parent)
-		|| Parent != ActiveTransferPlan.CenterBody)
+		|| Parent != GetFlightState().ActiveTransferPlan.CenterBody)
 	{
 		return false;
 	}
 	CosmKepler::FOrbitalState BaseState;
 	if (!CosmKepler::SolveState(
-		Base, ActiveTransferPlan.CenterGM, NodeTime, BaseState))
+		Base, GetFlightState().ActiveTransferPlan.CenterGM, NodeTime, BaseState))
 	{
 		return false;
 	}
 
-	FCosmTransferPlan Synthetic = ActiveTransferPlan;
+	FCosmTransferPlan Synthetic = GetFlightState().ActiveTransferPlan;
 	Synthetic.DepartureTimeSec = NodeTime;
-	Synthetic.ArrivalTimeSec = ActiveTransferPlan.ArrivalTimeSec;
+	Synthetic.ArrivalTimeSec = GetFlightState().ActiveTransferPlan.ArrivalTimeSec;
 	Synthetic.TransferDurationSec = FMath::Max(
-		ActiveTransferPlan.ArrivalTimeSec - NodeTime, 60.0);
+		GetFlightState().ActiveTransferPlan.ArrivalTimeSec - NodeTime, 60.0);
 	Synthetic.DepartureRelM = BaseState.PosM;
 	Synthetic.DepartureRelVelMps = BaseState.VelMps;
 
-	ActiveManeuverNode = FCosmManeuverNode();
-	bNodeBaseOverride = false;
+	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
+	GetFlightState().bNodeBaseOverride = false;
 	if (!RebuildManeuverNode(NodeTime))
 	{
 		return false;
 	}
-	if (ActiveManeuverNode.ParentBody != Synthetic.CenterBody)
+	if (GetFlightState().ActiveManeuverNode.ParentBody != Synthetic.CenterBody)
 	{
 		return false;
 	}
@@ -6441,24 +6439,24 @@ bool ACosmPlayerController::StartAutoMidCourse()
 	{
 		return false;
 	}
-	const double Dv = ActiveManeuverNode.DeltaVMps.Size();
+	const double Dv = GetFlightState().ActiveManeuverNode.DeltaVMps.Size();
 	if (Dv > 1200.0)
 	{
 		// A large correction is not a mid-course burn; leave the main leg to
 		// the normal coast instead of burning a second transfer.
-		ActiveManeuverNode = FCosmManeuverNode();
+		GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 		return false;
 	}
 	double BurnSec = 0.0;
 	double LeadSec = 0.0;
 	if (!GetNodeBurnTiming(BurnSec, LeadSec))
 	{
-		ActiveManeuverNode = FCosmManeuverNode();
+		GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 		return false;
 	}
-	AutoTransferPhase = 6;
-	AutoTransferPhaseStartSec = Now;
-	AutoTransferStatus = FString::Printf(
+	GetFlightState().AutoTransferPhase = 6;
+	GetFlightState().AutoTransferPhaseStartSec = Now;
+	GetFlightState().AutoTransferStatus = FString::Printf(
 		TEXT("MID-COURSE dV %.0f m/s -> Pe %.0f km"),
 		Dv, (PeM - TargetInfo.SurfaceRadiusM) / 1000.0);
 	COSM_ARCH_EVENT(TEXT("AutoTransfer/MidCourse"), TEXT("AutoTransfer"));
@@ -6477,29 +6475,29 @@ bool ACosmPlayerController::StartAutoMidCourse()
 void ACosmPlayerController::AdvanceAutoLeg()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("AdvanceAutoLeg"), TEXT("AutoTransfer"));
-	++ActiveRouteStep;
-	bAutoCenterNodeDone = false;
-	AutoDiagLastSoi = 0;
-	bAutoCaptureNodeCreated = false;
-	AutoCaptureRaiseCount = 0;
-	bAutoCircularizeForArrival = false;
-	AutoSoiEntrySec = -1.0;
-	AutoManualRetrySec = -1.0;
-	if (!ActiveRoute.IsValidIndex(ActiveRouteStep))
+	++GetFlightState().ActiveRouteStep;
+	GetFlightState().bAutoCenterNodeDone = false;
+	GetFlightState().AutoDiagLastSoi = 0;
+	GetFlightState().bAutoCaptureNodeCreated = false;
+	GetFlightState().AutoCaptureRaiseCount = 0;
+	GetFlightState().bAutoCircularizeForArrival = false;
+	GetFlightState().AutoSoiEntrySec = -1.0;
+	GetFlightState().AutoManualRetrySec = -1.0;
+	if (!GetFlightState().ActiveRoute.IsValidIndex(GetFlightState().ActiveRouteStep))
 	{
 		FCosmBodyInfo TargetInfo;
 		UWorld* World = GetWorld();
 		UCosmOrbitSubsystem* Orbit = World
 			? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 		FString TargetName = TEXT("?");
-		if (Orbit && Orbit->GetBodyInfo(AutoTransferTarget, TargetInfo))
+		if (Orbit && Orbit->GetBodyInfo(GetFlightState().AutoTransferTarget, TargetInfo))
 		{
 			TargetName = TargetInfo.Name.ToString();
 		}
-		bAutoTransferActive = false;
-		AutoTransferPhase = 0;
+		GetFlightState().bAutoTransferActive = false;
+		GetFlightState().AutoTransferPhase = 0;
 		COSM_ARCH_EVENT(TEXT("AutoTransfer/Complete"), TEXT("AutoTransfer"));
-		AutoTransferStatus = FString::Printf(
+		GetFlightState().AutoTransferStatus = FString::Printf(
 			TEXT("COMPLETE at %s"), *TargetName);
 		CosmShowMessage(
 			FString::Printf(
@@ -6509,15 +6507,15 @@ void ACosmPlayerController::AdvanceAutoLeg()
 			TEXT("CosmAuto: complete target=%s"), *TargetName);
 		return;
 	}
-	AutoTransferPhase = 4;
-	AutoTransferPhaseStartSec = 0.0; // set by UpdateAutoTransfer on next tick
-	AutoTransferStatus = TEXT("NEXT LEG");
+	GetFlightState().AutoTransferPhase = 4;
+	GetFlightState().AutoTransferPhaseStartSec = 0.0; // set by UpdateAutoTransfer on next tick
+	GetFlightState().AutoTransferStatus = TEXT("NEXT LEG");
 }
 
 void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 {
 	(void)DeltaSeconds;
-	if (!bAutoTransferActive)
+	if (!GetFlightState().bAutoTransferActive)
 	{
 		return;
 	}
@@ -6543,7 +6541,7 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 	const FVector Pos = Vessel->GetUniversePosMeters();
 	const FCosmBodyHandle Soi = Orbit->FindSOIBody(Pos);
 	FCosmBodyInfo PlanTarget;
-	if (!Orbit->GetBodyInfo(ActiveTransferPlan.TargetBody, PlanTarget))
+	if (!Orbit->GetBodyInfo(GetFlightState().ActiveTransferPlan.TargetBody, PlanTarget))
 	{
 		PlanTarget = FCosmBodyInfo();
 	}
@@ -6555,9 +6553,9 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 			// Retry rails at most every few seconds; below the atmosphere the
 			// vessel cannot rail and a per-tick ToggleManual call floods the
 			// HUD with "too low for rails".
-			if (Now - AutoManualRetrySec > 2.0)
+			if (Now - GetFlightState().AutoManualRetrySec > 2.0)
 			{
-				AutoManualRetrySec = Now;
+				GetFlightState().AutoManualRetrySec = Now;
 				FCosmBodyInfo SoiInfo;
 				if (Orbit->GetBodyInfo(Soi, SoiInfo) && SoiInfo.GM > 0.0)
 				{
@@ -6569,8 +6567,8 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 					}
 				}
 			}
-			if (!Vessel->IsOnRails() && AutoTransferPhaseStartSec > 0.0
-				&& Now - AutoTransferPhaseStartSec > 20.0)
+			if (!Vessel->IsOnRails() && GetFlightState().AutoTransferPhaseStartSec > 0.0
+				&& Now - GetFlightState().AutoTransferPhaseStartSec > 20.0)
 			{
 				CosmShowMessage(
 					TEXT("AUTO TRANSFER: lost the coast orbit (manual/below rails)"),
@@ -6600,21 +6598,21 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 					Time->GetWarpRateCap());
 			}
 			const double EffectiveRate = Time->GetEffectiveWarpRate();
-			AutoTransferStatus = FString::Printf(
+			GetFlightState().AutoTransferStatus = FString::Printf(
 				TEXT("COAST x%.0f"), EffectiveRate);
 		}
 	};
 
 	auto BeginCapture = [&](const FCosmBodyInfo& Body) -> bool
 	{
-		if (AutoSoiEntrySec < 0.0)
+		if (GetFlightState().AutoSoiEntrySec < 0.0)
 		{
-			AutoSoiEntrySec = Now;
+			GetFlightState().AutoSoiEntrySec = Now;
 		}
 		FString Msg;
 		if (!CreateLunarCaptureNode(Body, Msg))
 		{
-			if (Now - AutoSoiEntrySec < 60.0)
+			if (Now - GetFlightState().AutoSoiEntrySec < 60.0)
 			{
 				return false;
 			}
@@ -6625,30 +6623,30 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 			return false;
 		}
 		Time->SetWarpIndex(0);
-		if (bWarpToNodeActive)
+		if (GetFlightState().bWarpToNodeActive)
 		{
 			CancelWarpToNode(false);
 		}
-		bAutoCaptureNodeCreated = true;
-		AutoTransferPhase = 3;
-		AutoTransferPhaseStartSec = Now;
-		AutoTransferStatus = Msg;
+		GetFlightState().bAutoCaptureNodeCreated = true;
+		GetFlightState().AutoTransferPhase = 3;
+		GetFlightState().AutoTransferPhaseStartSec = Now;
+		GetFlightState().AutoTransferStatus = Msg;
 		COSM_ARCH_EVENT(TEXT("AutoTransfer/Capture"), TEXT("AutoTransfer"));
 		CosmShowMessage(Msg, FColor(120, 235, 180));
 		ExecuteAutoNode();
 		return true;
 	};
 
-	if (AutoTransferPhase == 1)
+	if (GetFlightState().AutoTransferPhase == 1)
 	{
-		if (bNodeBurnActive)
+		if (GetFlightState().bNodeBurnActive)
 		{
 			return;
 		}
-		if (ActiveManeuverNode.bValid)
+		if (GetFlightState().ActiveManeuverNode.bValid)
 		{
-			if (!bWarpToNodeActive
-				&& Now - AutoTransferPhaseStartSec > 300.0)
+			if (!GetFlightState().bWarpToNodeActive
+				&& Now - GetFlightState().AutoTransferPhaseStartSec > 300.0)
 			{
 				CosmShowMessage(
 					TEXT("AUTO TRANSFER: departure burn did not start"),
@@ -6657,81 +6655,81 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 			}
 			return;
 		}
-		if (ActiveTransferPlan.bLocalMoonTransfer
+		if (GetFlightState().ActiveTransferPlan.bLocalMoonTransfer
 			&& StartAutoMidCourse())
 		{
 			return;
 		}
-		AutoTransferPhase = 2;
-		AutoTransferPhaseStartSec = Now;
-		AutoSoiEntrySec = -1.0;
-		AutoManualRetrySec = -1.0;
-		AutoDiagLastSoi = 0;
-		AutoTransferStatus = TEXT("COAST");
+		GetFlightState().AutoTransferPhase = 2;
+		GetFlightState().AutoTransferPhaseStartSec = Now;
+		GetFlightState().AutoSoiEntrySec = -1.0;
+		GetFlightState().AutoManualRetrySec = -1.0;
+		GetFlightState().AutoDiagLastSoi = 0;
+		GetFlightState().AutoTransferStatus = TEXT("COAST");
 		COSM_ARCH_EVENT(TEXT("AutoTransfer/Coast"), TEXT("AutoTransfer"));
 		UE_LOG(LogTemp, Display,
 			TEXT("CosmAuto: coast begin centre=%d target=%d done=%d local=%d"),
-			ActiveTransferPlan.CenterBody.Handle,
-			ActiveTransferPlan.TargetBody.Handle,
-			bAutoCenterNodeDone ? 1 : 0,
-			ActiveTransferPlan.bLocalMoonTransfer ? 1 : 0);
+			GetFlightState().ActiveTransferPlan.CenterBody.Handle,
+			GetFlightState().ActiveTransferPlan.TargetBody.Handle,
+			GetFlightState().bAutoCenterNodeDone ? 1 : 0,
+			GetFlightState().ActiveTransferPlan.bLocalMoonTransfer ? 1 : 0);
 		return;
 	}
 
-	if (AutoTransferPhase == 6)
+	if (GetFlightState().AutoTransferPhase == 6)
 	{
-		if (bNodeBurnActive)
+		if (GetFlightState().bNodeBurnActive)
 		{
 			return;
 		}
-		if (ActiveManeuverNode.bValid)
+		if (GetFlightState().ActiveManeuverNode.bValid)
 		{
 			return;
 		}
-		AutoTransferPhase = 2;
-		AutoTransferPhaseStartSec = Now;
-		AutoSoiEntrySec = -1.0;
-		AutoManualRetrySec = -1.0;
-		AutoDiagLastSoi = 0;
-		AutoTransferStatus = TEXT("COAST");
+		GetFlightState().AutoTransferPhase = 2;
+		GetFlightState().AutoTransferPhaseStartSec = Now;
+		GetFlightState().AutoSoiEntrySec = -1.0;
+		GetFlightState().AutoManualRetrySec = -1.0;
+		GetFlightState().AutoDiagLastSoi = 0;
+		GetFlightState().AutoTransferStatus = TEXT("COAST");
 		COSM_ARCH_EVENT(TEXT("AutoTransfer/Coast"), TEXT("AutoTransfer"));
 		return;
 	}
 
-	if (AutoTransferPhase == 2)
+	if (GetFlightState().AutoTransferPhase == 2)
 	{
-		if (Soi.Handle != AutoDiagLastSoi)
+		if (Soi.Handle != GetFlightState().AutoDiagLastSoi)
 		{
-			AutoDiagLastSoi = Soi.Handle;
+			GetFlightState().AutoDiagLastSoi = Soi.Handle;
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmAuto: phase2 soi=%d centre=%d target=%d done=%d local=%d parent=%d"),
-				Soi.Handle, ActiveTransferPlan.CenterBody.Handle,
-				ActiveTransferPlan.TargetBody.Handle,
-				bAutoCenterNodeDone ? 1 : 0,
-				ActiveTransferPlan.bLocalMoonTransfer ? 1 : 0,
-				ActiveTransferPlan.OriginBody.Handle);
+				Soi.Handle, GetFlightState().ActiveTransferPlan.CenterBody.Handle,
+				GetFlightState().ActiveTransferPlan.TargetBody.Handle,
+				GetFlightState().bAutoCenterNodeDone ? 1 : 0,
+				GetFlightState().ActiveTransferPlan.bLocalMoonTransfer ? 1 : 0,
+				GetFlightState().ActiveTransferPlan.OriginBody.Handle);
 		}
 		// Drop to 1x the moment the capture SOI is reached. At deep-space
 		// warp a single frame can otherwise cross the whole SOI before the
 		// rail re-root and the capture node exist; the 60 s retry window is
 		// measured in universe seconds and would expire immediately.
 		const bool bAtCaptureSoi =
-			Soi == ActiveTransferPlan.TargetBody
-			|| (ActiveTransferPlan.bTargetIsCenter
-				&& Soi == ActiveTransferPlan.CenterBody);
+			Soi == GetFlightState().ActiveTransferPlan.TargetBody
+			|| (GetFlightState().ActiveTransferPlan.bTargetIsCenter
+				&& Soi == GetFlightState().ActiveTransferPlan.CenterBody);
 		if (bAtCaptureSoi)
 		{
 			Time->SetWarpIndex(0);
-			if (bWarpToNodeActive)
+			if (GetFlightState().bWarpToNodeActive)
 			{
 				CancelWarpToNode(false);
 			}
 		}
 		// Local moon transfer, or the second (centre-frame) leg of a sibling
 		// transfer: wait for the destination SOI.
-		if (ActiveTransferPlan.bLocalMoonTransfer)
+		if (GetFlightState().ActiveTransferPlan.bLocalMoonTransfer)
 		{
-			if (Soi == ActiveTransferPlan.TargetBody)
+			if (Soi == GetFlightState().ActiveTransferPlan.TargetBody)
 			{
 				if (TryRaiseCapturePeriapsis(PlanTarget))
 				{
@@ -6745,17 +6743,17 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 		}
 
 		// Parent return: escape the moon, then capture at the parent.
-		if (ActiveTransferPlan.bTargetIsCenter)
+		if (GetFlightState().ActiveTransferPlan.bTargetIsCenter)
 		{
-			if (Soi == ActiveTransferPlan.CenterBody)
+			if (Soi == GetFlightState().ActiveTransferPlan.CenterBody)
 			{
-				if (!bAutoCenterNodeDone)
+				if (!GetFlightState().bAutoCenterNodeDone)
 				{
 					FCosmBodyInfo Center;
 					if (Orbit->GetBodyInfo(
-						ActiveTransferPlan.CenterBody, Center))
+						GetFlightState().ActiveTransferPlan.CenterBody, Center))
 					{
-						bAutoCenterNodeDone = true;
+						GetFlightState().bAutoCenterNodeDone = true;
 						BeginCapture(Center);
 					}
 				}
@@ -6767,15 +6765,15 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 
 		// Sibling transfer: after leaving the origin SOI, build a real
 		// star-centred transfer node to the destination, then coast again.
-		if (Soi == ActiveTransferPlan.CenterBody
-			&& !bAutoCenterNodeDone)
+		if (Soi == GetFlightState().ActiveTransferPlan.CenterBody
+			&& !GetFlightState().bAutoCenterNodeDone)
 		{
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmAuto: centre branch enter soi=%d centre=%d target=%d"),
-				Soi.Handle, ActiveTransferPlan.CenterBody.Handle,
-				ActiveTransferPlan.TargetBody.Handle);
+				Soi.Handle, GetFlightState().ActiveTransferPlan.CenterBody.Handle,
+				GetFlightState().ActiveTransferPlan.TargetBody.Handle);
 			Time->SetWarpIndex(0);
-			if (bWarpToNodeActive)
+			if (GetFlightState().bWarpToNodeActive)
 			{
 				CancelWarpToNode(false);
 			}
@@ -6784,11 +6782,11 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 			FOrbitalElements VesselElements;
 			FOrbitalElements TargetElements;
 			FCosmBodyHandle VesselParent;
-			if (!Orbit->GetBodyInfo(ActiveTransferPlan.CenterBody, CenterInfo)
-				|| !Orbit->GetBodyInfo(ActiveTransferPlan.OriginBody, OriginInfo)
+			if (!Orbit->GetBodyInfo(GetFlightState().ActiveTransferPlan.CenterBody, CenterInfo)
+				|| !Orbit->GetBodyInfo(GetFlightState().ActiveTransferPlan.OriginBody, OriginInfo)
 				|| !Orbit->GetBodyElements(PlanTarget.Handle, TargetElements)
 				|| !Vessel->GetOrbitElements(VesselElements, VesselParent)
-				|| VesselParent != ActiveTransferPlan.CenterBody
+				|| VesselParent != GetFlightState().ActiveTransferPlan.CenterBody
 				|| VesselElements.SemiMajorAxisM <= 0.0
 				|| VesselElements.Eccentricity >= 1.0
 				|| CenterInfo.GM <= 0.0)
@@ -6796,7 +6794,7 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 				// The rail re-root happens one or more ticks after FindSOIBody
 				// reports the centre. Planning on that transition tick sees
 				// the old escape elements and produces a NaN plan.
-				AutoTransferStatus = TEXT("WAITING FOR CENTRE STATE");
+				GetFlightState().AutoTransferStatus = TEXT("WAITING FOR CENTRE STATE");
 				UE_LOG(LogTemp, Display,
 					TEXT("CosmAuto: centre state wait parent=%d a=%.0f e=%.3f"),
 					VesselParent.Handle,
@@ -6804,7 +6802,7 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 					VesselElements.Eccentricity);
 				return;
 			}
-			if (bNodeBurnActive)
+			if (GetFlightState().bNodeBurnActive)
 			{
 				StopNodeBurn(true);
 			}
@@ -6814,7 +6812,7 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 			if (!CosmKepler::SolveState(
 				VesselElements, CenterInfo.GM, Now + LeadSec, VStart))
 			{
-				AutoTransferStatus = TEXT("WAITING FOR CENTRE STATE");
+				GetFlightState().AutoTransferStatus = TEXT("WAITING FOR CENTRE STATE");
 				return;
 			}
 			const double TargetA = TargetElements.SemiMajorAxisM > 0.0
@@ -7001,32 +6999,32 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 			}
 			if (!bFound)
 			{
-				AutoTransferStatus = TEXT("WAITING FOR CENTRE WINDOW");
+				GetFlightState().AutoTransferStatus = TEXT("WAITING FOR CENTRE WINDOW");
 				UE_LOG(LogTemp, Display,
 					TEXT("CosmAuto: centre lambert found no solution"));
 				return;
 			}
 
-			bNodeBaseOverride = false;
-			ActiveManeuverNode = FCosmManeuverNode();
+			GetFlightState().bNodeBaseOverride = false;
+			GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 			if (!RebuildManeuverNode(BestDep))
 			{
-				AutoTransferStatus = TEXT("WAITING FOR CENTRE NODE");
+				GetFlightState().AutoTransferStatus = TEXT("WAITING FOR CENTRE NODE");
 				UE_LOG(LogTemp, Display,
 					TEXT("CosmAuto: centre node not representable"));
 				return;
 			}
 			const FVector DvVec =
-				BestV1 - ActiveManeuverNode.BaseVelRelM;
-			ActiveManeuverNode.ProgradeMps =
-				FVector::DotProduct(DvVec, ActiveManeuverNode.Prograde);
-			ActiveManeuverNode.NormalMps =
-				FVector::DotProduct(DvVec, ActiveManeuverNode.Normal);
-			ActiveManeuverNode.RadialMps =
-				FVector::DotProduct(DvVec, ActiveManeuverNode.Radial);
+				BestV1 - GetFlightState().ActiveManeuverNode.BaseVelRelM;
+			GetFlightState().ActiveManeuverNode.ProgradeMps =
+				FVector::DotProduct(DvVec, GetFlightState().ActiveManeuverNode.Prograde);
+			GetFlightState().ActiveManeuverNode.NormalMps =
+				FVector::DotProduct(DvVec, GetFlightState().ActiveManeuverNode.Normal);
+			GetFlightState().ActiveManeuverNode.RadialMps =
+				FVector::DotProduct(DvVec, GetFlightState().ActiveManeuverNode.Radial);
 			if (!RebuildManeuverNode(BestDep))
 			{
-				AutoTransferStatus = TEXT("WAITING FOR CENTRE NODE");
+				GetFlightState().AutoTransferStatus = TEXT("WAITING FOR CENTRE NODE");
 				return;
 			}
 
@@ -7036,14 +7034,14 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 			if (CosmKepler::SolveState(
 					TargetElements, CenterInfo.GM, BestArr, TargetArr)
 				&& CosmKepler::SolveState(
-					ActiveManeuverNode.ResultElements,
+					GetFlightState().ActiveManeuverNode.ResultElements,
 					CenterInfo.GM, BestArr, ResultArr))
 			{
 				MissM = (ResultArr.PosM - TargetArr.PosM).Size();
 			}
 			if (!FMath::IsFinite(MissM) || MissM > TargetSoiM * 0.9)
 			{
-				AutoTransferStatus = TEXT("WAITING FOR CENTRE TARGET");
+				GetFlightState().AutoTransferStatus = TEXT("WAITING FOR CENTRE TARGET");
 				UE_LOG(LogTemp, Display,
 					TEXT("CosmAuto: centre node miss=%.0f km soi=%.0f km"),
 					MissM / 1000.0, TargetSoiM / 1000.0);
@@ -7066,64 +7064,64 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 			CentrePlan.ArrivalTimeSec = BestArr;
 			CentrePlan.TransferDurationSec = BestArr - BestDep;
 			CentrePlan.DepartureRelM =
-				ActiveManeuverNode.BasePosRelM;
+				GetFlightState().ActiveManeuverNode.BasePosRelM;
 			CentrePlan.DepartureRelVelMps = BestV1;
 			double PeM = 0.0;
 			if (!DesignLunarDepartureNode(
 				CentrePlan, PlanTarget, TargetPeM, PeM))
 			{
-				AutoTransferStatus = TEXT("WAITING FOR CENTRE CAPTURE");
+				GetFlightState().AutoTransferStatus = TEXT("WAITING FOR CENTRE CAPTURE");
 				UE_LOG(LogTemp, Display,
 					TEXT("CosmAuto: centre periapsis refine failed dV=%.0f"),
-					ActiveManeuverNode.DeltaVMps.Size());
+					GetFlightState().ActiveManeuverNode.DeltaVMps.Size());
 				return;
 			}
 
-			ActiveTransferPlan = FCosmTransferPlan();
-			ActiveTransferPlan.bValid = true;
-			ActiveTransferPlan.bLocalMoonTransfer = true;
-			ActiveTransferPlan.bTargetIsCenter = false;
-			ActiveTransferPlan.OriginBody = OriginInfo.Handle;
-			ActiveTransferPlan.TargetBody = PlanTarget.Handle;
-			ActiveTransferPlan.CenterBody = CenterInfo.Handle;
-			ActiveTransferPlan.CenterName =
+			GetFlightState().ActiveTransferPlan = FCosmTransferPlan();
+			GetFlightState().ActiveTransferPlan.bValid = true;
+			GetFlightState().ActiveTransferPlan.bLocalMoonTransfer = true;
+			GetFlightState().ActiveTransferPlan.bTargetIsCenter = false;
+			GetFlightState().ActiveTransferPlan.OriginBody = OriginInfo.Handle;
+			GetFlightState().ActiveTransferPlan.TargetBody = PlanTarget.Handle;
+			GetFlightState().ActiveTransferPlan.CenterBody = CenterInfo.Handle;
+			GetFlightState().ActiveTransferPlan.CenterName =
 				CenterInfo.Name.ToString();
-			ActiveTransferPlan.OriginName =
+			GetFlightState().ActiveTransferPlan.OriginName =
 				OriginInfo.Name.ToString();
-			ActiveTransferPlan.TargetName =
+			GetFlightState().ActiveTransferPlan.TargetName =
 				PlanTarget.Name.ToString();
-			ActiveTransferPlan.CenterGM = CenterInfo.GM;
-			ActiveTransferPlan.CreatedTimeSec = Now;
-			ActiveTransferPlan.DepartureTimeSec = BestDep;
-			ActiveTransferPlan.ArrivalTimeSec = BestArr;
-			ActiveTransferPlan.TransferDurationSec = BestArr - BestDep;
-			ActiveTransferPlan.DeltaVMps =
-				ActiveManeuverNode.DeltaVMps.Size();
-			ActiveTransferPlan.RouteSummary = GetRouteSummary();
+			GetFlightState().ActiveTransferPlan.CenterGM = CenterInfo.GM;
+			GetFlightState().ActiveTransferPlan.CreatedTimeSec = Now;
+			GetFlightState().ActiveTransferPlan.DepartureTimeSec = BestDep;
+			GetFlightState().ActiveTransferPlan.ArrivalTimeSec = BestArr;
+			GetFlightState().ActiveTransferPlan.TransferDurationSec = BestArr - BestDep;
+			GetFlightState().ActiveTransferPlan.DeltaVMps =
+				GetFlightState().ActiveManeuverNode.DeltaVMps.Size();
+			GetFlightState().ActiveTransferPlan.RouteSummary = GetRouteSummary();
 
-			bAutoCenterNodeDone = true;
-			AutoTransferPhase = 1;
-			AutoTransferPhaseStartSec = Time->GetUniverseTime();
-			AutoTransferStatus = FString::Printf(
+			GetFlightState().bAutoCenterNodeDone = true;
+			GetFlightState().AutoTransferPhase = 1;
+			GetFlightState().AutoTransferPhaseStartSec = Time->GetUniverseTime();
+			GetFlightState().AutoTransferStatus = FString::Printf(
 				TEXT("CENTRE BURN dV %.0f m/s"),
-				ActiveManeuverNode.DeltaVMps.Size());
+				GetFlightState().ActiveManeuverNode.DeltaVMps.Size());
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmAuto: centre node dV=%.0f vinf=%.0f Pe=%.0f km dep=+%.0f tof=%.0f"),
-				ActiveManeuverNode.DeltaVMps.Size(), BestVInf,
+				GetFlightState().ActiveManeuverNode.DeltaVMps.Size(), BestVInf,
 				(PeM - PlanTarget.SurfaceRadiusM) / 1000.0,
 				BestDep - Now, BestArr - BestDep);
 			CosmShowMessage(
 				FString::Printf(
 					TEXT("AUTO CENTRE BURN: %s  dV %.0f m/s  Pe %.0f km"),
 					*PlanTarget.Name.ToString(),
-					ActiveManeuverNode.DeltaVMps.Size(),
+					GetFlightState().ActiveManeuverNode.DeltaVMps.Size(),
 					(PeM - PlanTarget.SurfaceRadiusM) / 1000.0),
 				FColor(120, 235, 180));
 			ExecuteAutoNode();
 			return;
 		}
 
-		if (Soi == ActiveTransferPlan.TargetBody)
+		if (Soi == GetFlightState().ActiveTransferPlan.TargetBody)
 		{
 			if (TryRaiseCapturePeriapsis(PlanTarget))
 			{
@@ -7136,13 +7134,13 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 		return;
 	}
 
-	if (AutoTransferPhase == 3)
+	if (GetFlightState().AutoTransferPhase == 3)
 	{
-		if (bNodeBurnActive)
+		if (GetFlightState().bNodeBurnActive)
 		{
 			return;
 		}
-		if (ActiveManeuverNode.bValid)
+		if (GetFlightState().ActiveManeuverNode.bValid)
 		{
 			return;
 		}
@@ -7173,28 +7171,28 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 				CapturedElements.Eccentricity >= 0.02
 				|| FMath::Abs(ApAltKm - PeAltKm) > 50.0;
 		}
-		if (bNeedsCircularize && AutoEccFixAttempts < 3)
+		if (bNeedsCircularize && GetFlightState().AutoEccFixAttempts < 3)
 		{
-			++AutoEccFixAttempts;
-			bAutoCircularizeForArrival = true;
+			++GetFlightState().AutoEccFixAttempts;
+			GetFlightState().bAutoCircularizeForArrival = true;
 			if (StartAutoCircularize())
 			{
 				return;
 			}
 		}
-		AutoEccFixAttempts = 0;
-		bAutoCircularizeForArrival = false;
+		GetFlightState().AutoEccFixAttempts = 0;
+		GetFlightState().bAutoCircularizeForArrival = false;
 		AdvanceAutoLeg();
 		return;
 	}
 
-	if (AutoTransferPhase == 5)
+	if (GetFlightState().AutoTransferPhase == 5)
 	{
-		if (bNodeBurnActive)
+		if (GetFlightState().bNodeBurnActive)
 		{
 			return;
 		}
-		if (ActiveManeuverNode.bValid)
+		if (GetFlightState().ActiveManeuverNode.bValid)
 		{
 			return;
 		}
@@ -7221,18 +7219,18 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 				|| PeAlt < (SoiInfo.AtmosphereTopM + 5000.0) / 1000.0
 				|| ApAlt > 5000.0;
 		}
-		if (bNeedsFix && AutoEccFixAttempts < 2)
+		if (bNeedsFix && GetFlightState().AutoEccFixAttempts < 2)
 		{
-			++AutoEccFixAttempts;
+			++GetFlightState().AutoEccFixAttempts;
 			if (StartAutoCircularize())
 			{
 				return;
 			}
 		}
-		AutoEccFixAttempts = 0;
-		if (bAutoCircularizeForArrival)
+		GetFlightState().AutoEccFixAttempts = 0;
+		if (GetFlightState().bAutoCircularizeForArrival)
 		{
-			bAutoCircularizeForArrival = false;
+			GetFlightState().bAutoCircularizeForArrival = false;
 			AdvanceAutoLeg();
 		}
 		else
@@ -7242,11 +7240,11 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 		return;
 	}
 
-	if (AutoTransferPhase == 4)
+	if (GetFlightState().AutoTransferPhase == 4)
 	{
-		if (AutoTransferPhaseStartSec <= 0.0)
+		if (GetFlightState().AutoTransferPhaseStartSec <= 0.0)
 		{
-			AutoTransferPhaseStartSec = Now;
+			GetFlightState().AutoTransferPhaseStartSec = Now;
 		}
 		if (!Vessel->IsOnRails())
 		{
@@ -7262,12 +7260,12 @@ void ACosmPlayerController::UpdateAutoTransfer(float DeltaSeconds)
 			StartAutoLeg();
 			return;
 		}
-		if (Now - AutoTransferPhaseStartSec > 30.0)
+		if (Now - GetFlightState().AutoTransferPhaseStartSec > 30.0)
 		{
 			CosmShowMessage(
 				TEXT("AUTO TRANSFER: waiting for a stable parking orbit for the next leg"),
 				FColor::Orange);
-			AutoTransferPhaseStartSec = Now;
+			GetFlightState().AutoTransferPhaseStartSec = Now;
 		}
 		return;
 	}
@@ -7372,7 +7370,7 @@ void ACosmPlayerController::MissionMoonTransfer()
 		CosmShowMessage(TEXT("Could not build the lunar transfer plan"), FColor::Orange);
 		return;
 	}
-	ActiveTransferPlan = Plan;
+	GetFlightState().ActiveTransferPlan = Plan;
 
 	// Accelerate to the departure window. This is a time-only jump: the
 	// parking orbit and the eventual burn are untouched, and the node still
@@ -7394,11 +7392,11 @@ void ACosmPlayerController::MissionMoonTransfer()
 	// the difference between the plan's departure velocity and the current
 	// parking orbit, so the assisted burn timing is the same Tsiolkovsky burn
 	// the AUTO BURN panel uses.
-	if (bWarpToNodeActive)
+	if (GetFlightState().bWarpToNodeActive)
 	{
 		CancelWarpToNode(false);
 	}
-	ActiveManeuverNode = FCosmManeuverNode();
+	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 	if (!RebuildManeuverNode(Plan.DepartureTimeSec))
 	{
 		CosmShowMessage(
@@ -7434,28 +7432,28 @@ void ACosmPlayerController::MissionMoonTransfer()
 		return;
 	}
 
-	bMissionMoonEnroute = true;
-	bMissionMoonApproachReady = false;
-	bMissionMoonWarpEngaged = false;
-	bMissionMoonApproachAnnounced = false;
-	MoonMissionPhase = 1;
-	MoonMissionPhaseStartSec = Time->GetUniverseTime();
-	MoonMissionTargetPeM = TargetPeM;
-	bMoonCaptureNodeCreated = false;
-	MoonSoiEntrySec = -1.0;
+	GetFlightState().bMissionMoonEnroute = true;
+	GetFlightState().bMissionMoonApproachReady = false;
+	GetFlightState().bMissionMoonWarpEngaged = false;
+	GetFlightState().bMissionMoonApproachAnnounced = false;
+	GetFlightState().MoonMissionPhase = 1;
+	GetFlightState().MoonMissionPhaseStartSec = Time->GetUniverseTime();
+	GetFlightState().MoonMissionTargetPeM = TargetPeM;
+	GetFlightState().bMoonCaptureNodeCreated = false;
+	GetFlightState().MoonSoiEntrySec = -1.0;
 
 	CosmShowMessage(
 		FString::Printf(
 			TEXT("MOON TRANSFER: node T-%s  dV %.0f m/s  burn %.1fs  target Pe %.0f km  AUTO BURN"),
-			*FormatDuration(FMath::Max(ActiveManeuverNode.NodeTimeSec
+			*FormatDuration(FMath::Max(GetFlightState().ActiveManeuverNode.NodeTimeSec
 				- Time->GetUniverseTime(), 0.0)),
-			ActiveManeuverNode.DeltaVMps.Size(), BurnSec,
+			GetFlightState().ActiveManeuverNode.DeltaVMps.Size(), BurnSec,
 			TargetPeM / 1000.0 - Moon.SurfaceRadiusM / 1000.0),
 		FColor(120, 235, 180));
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmMission: lunar departure node dV=%.1f m/s at %.0f s (burn %.1f s) targetPe=%.0f km"),
-		ActiveManeuverNode.DeltaVMps.Size(),
-		ActiveManeuverNode.NodeTimeSec, BurnSec,
+		GetFlightState().ActiveManeuverNode.DeltaVMps.Size(),
+		GetFlightState().ActiveManeuverNode.NodeTimeSec, BurnSec,
 		TargetPeM / 1000.0);
 	StartNodeBurn(true);
 }
@@ -7521,28 +7519,28 @@ bool ACosmPlayerController::MissionCreateEarthCaptureNode()
 		return false;
 	}
 
-	ActiveManeuverNode = FCosmManeuverNode();
+	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 	if (!RebuildManeuverNode(Time->GetUniverseTime() + ToPe))
 	{
 		return false;
 	}
-	ActiveManeuverNode.ProgradeMps = Dv;
-	ActiveManeuverNode.NormalMps = 0.0;
-	ActiveManeuverNode.RadialMps = 0.0;
-	if (!RebuildManeuverNode(ActiveManeuverNode.NodeTimeSec))
+	GetFlightState().ActiveManeuverNode.ProgradeMps = Dv;
+	GetFlightState().ActiveManeuverNode.NormalMps = 0.0;
+	GetFlightState().ActiveManeuverNode.RadialMps = 0.0;
+	if (!RebuildManeuverNode(GetFlightState().ActiveManeuverNode.NodeTimeSec))
 	{
 		return false;
 	}
 	CosmShowMessage(
 		FString::Printf(
 			TEXT("CAPTURE NODE: T-%s  retrograde %.0f m/s  at %.0f km"),
-			*FormatDuration(ActiveManeuverNode.NodeTimeSec
+			*FormatDuration(GetFlightState().ActiveManeuverNode.NodeTimeSec
 				- Time->GetUniverseTime()),
 			FMath::Abs(Dv), (PeR - ParentInfo.SurfaceRadiusM) / 1000.0),
 		FColor(120, 235, 180));
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmMission: Foundry-1 capture node T-%.0f s dV=%.0f m/s Pe=%.0f km"),
-		ActiveManeuverNode.NodeTimeSec - Time->GetUniverseTime(),
+		GetFlightState().ActiveManeuverNode.NodeTimeSec - Time->GetUniverseTime(),
 		Dv, (PeR - ParentInfo.SurfaceRadiusM) / 1000.0);
 	return true;
 }
@@ -7588,11 +7586,11 @@ void ACosmPlayerController::MissionCaptureCurrent()
 			return;
 		}
 		Time->SetWarpIndex(0);
-		bMissionMoonApproachReady = false;
-		bMissionMoonEnroute = false;
-		MoonMissionPhase = 3;
-		MoonMissionPhaseStartSec = Time->GetUniverseTime();
-		bMoonCaptureNodeCreated = true;
+		GetFlightState().bMissionMoonApproachReady = false;
+		GetFlightState().bMissionMoonEnroute = false;
+		GetFlightState().MoonMissionPhase = 3;
+		GetFlightState().MoonMissionPhaseStartSec = Time->GetUniverseTime();
+		GetFlightState().bMoonCaptureNodeCreated = true;
 		CosmShowMessage(CaptureMessage, FColor(120, 235, 180));
 		UE_LOG(LogTemp, Display,
 			TEXT("CosmMission: [2] created node-only lunar capture"));
@@ -7602,7 +7600,7 @@ void ACosmPlayerController::MissionCaptureCurrent()
 
 	if (Current.Name.ToString().Equals(TEXT("Foundry-1"), ESearchCase::IgnoreCase))
 	{
-		if (ActiveManeuverNode.bValid)
+		if (GetFlightState().ActiveManeuverNode.bValid)
 		{
 			CosmShowMessage(
 				TEXT("STARTING FOUNDRY-1 CAPTURE BURN"), FColor(120, 235, 180));
@@ -7734,9 +7732,9 @@ void ACosmPlayerController::MissionReturnHome()
 	}
 	Vessel->SetActorRotation(FRotationMatrix::MakeFromZ(
 		Prograde).Rotator());
-	bMissionReturnEnroute = true;
-	bMissionMoonEnroute = false;
-	bMissionMoonApproachReady = false;
+	GetFlightState().bMissionReturnEnroute = true;
+	GetFlightState().bMissionMoonEnroute = false;
+	GetFlightState().bMissionMoonApproachReady = false;
 
 	CosmShowMessage(
 		FString::Printf(
@@ -7762,7 +7760,7 @@ void ACosmPlayerController::MissionReturnHome()
 void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 {
 	(void)DeltaSeconds;
-	if (bSurfaceWorld || MoonMissionPhase == 0)
+	if (bSurfaceWorld || GetFlightState().MoonMissionPhase == 0)
 	{
 		return;
 	}
@@ -7805,33 +7803,33 @@ void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 
 	// Phase 1: the departure node is burning (or waiting for its ignition
 	// warp). The node executor owns time warp and throttle here.
-	if (MoonMissionPhase == 1)
+	if (GetFlightState().MoonMissionPhase == 1)
 	{
-		if (bNodeBurnActive)
+		if (GetFlightState().bNodeBurnActive)
 		{
 			return;
 		}
-		if (ActiveManeuverNode.bValid)
+		if (GetFlightState().ActiveManeuverNode.bValid)
 		{
 			// The node still exists but no burn is active. If the executor
 			// could not start (no engine, below rails) stop cleanly instead of
 			// leaving the mission half-armed.
-			if (!bWarpToNodeActive && Now - MoonMissionPhaseStartSec > 300.0)
+			if (!GetFlightState().bWarpToNodeActive && Now - GetFlightState().MoonMissionPhaseStartSec > 300.0)
 			{
 				CosmShowMessage(
 					TEXT("Lunar departure burn did not start; mission paused"),
 					FColor::Orange);
-				MoonMissionPhase = 0;
-				bMissionMoonEnroute = false;
+				GetFlightState().MoonMissionPhase = 0;
+				GetFlightState().bMissionMoonEnroute = false;
 			}
 			return;
 		}
-		MoonMissionPhase = 2;
-		MoonMissionPhaseStartSec = Now;
-		bMissionMoonApproachReady = false;
-		bMissionMoonEnroute = true;
-		bMissionMoonWarpEngaged = false;
-		bMissionMoonApproachAnnounced = false;
+		GetFlightState().MoonMissionPhase = 2;
+		GetFlightState().MoonMissionPhaseStartSec = Now;
+		GetFlightState().bMissionMoonApproachReady = false;
+		GetFlightState().bMissionMoonEnroute = true;
+		GetFlightState().bMissionMoonWarpEngaged = false;
+		GetFlightState().bMissionMoonApproachAnnounced = false;
 		CosmShowMessage(
 			TEXT("MOON TRANSFER COAST: departure burn complete, waiting for rails"),
 			FColor(120, 235, 180));
@@ -7841,18 +7839,18 @@ void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 	}
 
 	// Phase 2: coast on the analytic conic until the moon SOI is entered.
-	if (MoonMissionPhase == 2)
+	if (GetFlightState().MoonMissionPhase == 2)
 	{
 		if (Soi == Moon.Handle)
 		{
 			Time->SetWarpIndex(0);
-			if (bWarpToNodeActive)
+			if (GetFlightState().bWarpToNodeActive)
 			{
 				CancelWarpToNode(false);
 			}
-			if (MoonSoiEntrySec < 0.0)
+			if (GetFlightState().MoonSoiEntrySec < 0.0)
 			{
-				MoonSoiEntrySec = Now;
+				GetFlightState().MoonSoiEntrySec = Now;
 			}
 			FString CaptureMessage;
 			if (!CreateLunarCaptureNode(Moon, CaptureMessage))
@@ -7861,7 +7859,7 @@ void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 				// controller can observe Soi == Moon one tick before
 				// GetOrbitElements has re-rooted RailsParent. Wait a few
 				// seconds and retry instead of aborting the mission.
-				if (Now - MoonSoiEntrySec < 15.0)
+				if (Now - GetFlightState().MoonSoiEntrySec < 15.0)
 				{
 					return;
 				}
@@ -7869,15 +7867,15 @@ void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 				UE_LOG(LogTemp, Warning,
 					TEXT("CosmMission: lunar capture node failed: %s"),
 					*CaptureMessage);
-				MoonMissionPhase = 0;
-				bMissionMoonEnroute = false;
+				GetFlightState().MoonMissionPhase = 0;
+				GetFlightState().bMissionMoonEnroute = false;
 				return;
 			}
-			bMoonCaptureNodeCreated = true;
-			MoonMissionPhase = 3;
-			MoonMissionPhaseStartSec = Now;
-			bMissionMoonEnroute = false;
-			bMissionMoonWarpEngaged = false;
+			GetFlightState().bMoonCaptureNodeCreated = true;
+			GetFlightState().MoonMissionPhase = 3;
+			GetFlightState().MoonMissionPhaseStartSec = Now;
+			GetFlightState().bMissionMoonEnroute = false;
+			GetFlightState().bMissionMoonWarpEngaged = false;
 			CosmShowMessage(CaptureMessage, FColor(120, 235, 180));
 			StartNodeBurn(true);
 			return;
@@ -7896,9 +7894,9 @@ void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 				}
 			}
 		}
-		if (Vessel->IsOnRails() && !bMissionMoonWarpEngaged)
+		if (Vessel->IsOnRails() && !GetFlightState().bMissionMoonWarpEngaged)
 		{
-			bMissionMoonWarpEngaged = true;
+			GetFlightState().bMissionMoonWarpEngaged = true;
 			Time->SetWarpIndex(6); // x1000; proximity safety cap still applies
 			CosmShowMessage(
 				TEXT("MOON TRANSFER COAST: warp x1000 (safe cap applies)"),
@@ -7910,19 +7908,19 @@ void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 	}
 
 	// Phase 3: the capture node is waiting/burning inside the moon SOI.
-	if (MoonMissionPhase == 3)
+	if (GetFlightState().MoonMissionPhase == 3)
 	{
-		if (bNodeBurnActive)
+		if (GetFlightState().bNodeBurnActive)
 		{
 			return;
 		}
-		if (ActiveManeuverNode.bValid)
+		if (GetFlightState().ActiveManeuverNode.bValid)
 		{
 			return;
 		}
-		MoonMissionPhase = 4;
-		MoonMissionPhaseStartSec = Now;
-		bMoonCaptureNodeCreated = false;
+		GetFlightState().MoonMissionPhase = 4;
+		GetFlightState().MoonMissionPhaseStartSec = Now;
+		GetFlightState().bMoonCaptureNodeCreated = false;
 
 		FOrbitalElements Elements;
 		FCosmBodyHandle Parent;
@@ -7959,22 +7957,22 @@ void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 FString ACosmPlayerController::GetTransferSummary() const
 {
 	FString Summary;
-	if (!ActiveRoute.IsEmpty())
+	if (!GetFlightState().ActiveRoute.IsEmpty())
 	{
 		Summary = GetRouteSummary();
-		if (ActiveTransferPlan.bValid)
+		if (GetFlightState().ActiveTransferPlan.bValid)
 		{
 			Summary += TEXT("\n");
-			Summary += ActiveTransferPlan.Status;
-			if (bRouteLegEnroute)
+			Summary += GetFlightState().ActiveTransferPlan.Status;
+			if (GetFlightState().bRouteLegEnroute)
 			{
 				Summary += TEXT("\nLEG ENROUTE");
 			}
 		}
 		return Summary;
 	}
-	return ActiveTransferPlan.bValid
-		? ActiveTransferPlan.Status
+	return GetFlightState().ActiveTransferPlan.bValid
+		? GetFlightState().ActiveTransferPlan.Status
 		: FString(TEXT("No transfer plan. Press XFER or [6] to cycle all bodies."));
 }
 
@@ -8114,11 +8112,11 @@ bool ACosmPlayerController::RebuildManeuverNode(double NodeTimeSec)
 
 	FOrbitalElements BaseElements;
 	FCosmBodyHandle ParentBody;
-	if (bNodeBaseOverride
-		&& NodeBaseOverrideParent.IsValid())
+	if (GetFlightState().bNodeBaseOverride
+		&& GetFlightState().NodeBaseOverrideParent.IsValid())
 	{
-		BaseElements = NodeBaseOverrideElements;
-		ParentBody = NodeBaseOverrideParent;
+		BaseElements = GetFlightState().NodeBaseOverrideElements;
+		ParentBody = GetFlightState().NodeBaseOverrideParent;
 	}
 	else if (!Vessel->GetOrbitElements(BaseElements, ParentBody))
 	{
@@ -8129,17 +8127,17 @@ bool ACosmPlayerController::RebuildManeuverNode(double NodeTimeSec)
 		return false;
 	}
 
-	FCosmManeuverNode Node = ActiveManeuverNode;
+	FCosmManeuverNode Node = GetFlightState().ActiveManeuverNode;
 	if (!BuildManeuverNodeFromBase(
 		Node, BaseElements, ParentBody, NodeTimeSec))
 	{
-		ActiveManeuverNode.bValid = false;
+		GetFlightState().ActiveManeuverNode.bValid = false;
 		return false;
 	}
-	ActiveManeuverNode = Node;
-	if (bWarpToNodeActive)
+	GetFlightState().ActiveManeuverNode = Node;
+	if (GetFlightState().bWarpToNodeActive)
 	{
-		WarpToNodeTargetSec = ActiveManeuverNode.NodeTimeSec;
+		GetFlightState().WarpToNodeTargetSec = GetFlightState().ActiveManeuverNode.NodeTimeSec;
 	}
 	return true;
 }
@@ -8150,11 +8148,11 @@ FCosmManeuverNode* ACosmPlayerController::GetManeuverStagePtr(int32 Index)
 	{
 		return nullptr;
 	}
-	if (Index < ManeuverNodeChain.Num())
+	if (Index < GetFlightState().ManeuverNodeChain.Num())
 	{
-		return &ManeuverNodeChain[Index];
+		return &GetFlightState().ManeuverNodeChain[Index];
 	}
-	return ActiveManeuverNode.bValid ? &ActiveManeuverNode : nullptr;
+	return GetFlightState().ActiveManeuverNode.bValid ? &GetFlightState().ActiveManeuverNode : nullptr;
 }
 
 const FCosmManeuverNode* ACosmPlayerController::GetManeuverStagePtr(
@@ -8164,18 +8162,18 @@ const FCosmManeuverNode* ACosmPlayerController::GetManeuverStagePtr(
 	{
 		return nullptr;
 	}
-	if (Index < ManeuverNodeChain.Num())
+	if (Index < GetFlightState().ManeuverNodeChain.Num())
 	{
-		return &ManeuverNodeChain[Index];
+		return &GetFlightState().ManeuverNodeChain[Index];
 	}
-	return ActiveManeuverNode.bValid ? &ActiveManeuverNode : nullptr;
+	return GetFlightState().ActiveManeuverNode.bValid ? &GetFlightState().ActiveManeuverNode : nullptr;
 }
 
 bool ACosmPlayerController::GetSelectedManeuverNode(
 	FCosmManeuverNode& OutNode) const
 {
 	const FCosmManeuverNode* Node =
-		GetManeuverStagePtr(SelectedManeuverStage);
+		GetManeuverStagePtr(GetFlightState().SelectedManeuverStage);
 	if (!Node || !Node->bValid)
 	{
 		return false;
@@ -8199,8 +8197,8 @@ bool ACosmPlayerController::GetNextManeuverNode(
 void ACosmPlayerController::ClampSelectedManeuverStage()
 {
 	const int32 Count = GetManeuverStageCount();
-	SelectedManeuverStage = Count > 0
-		? FMath::Clamp(SelectedManeuverStage, 0, Count - 1)
+	GetFlightState().SelectedManeuverStage = Count > 0
+		? FMath::Clamp(GetFlightState().SelectedManeuverStage, 0, Count - 1)
 		: 0;
 }
 
@@ -8212,35 +8210,35 @@ void ACosmPlayerController::CycleManeuverStage(int32 Direction)
 		return;
 	}
 	const int32 Step = Direction >= 0 ? 1 : -1;
-	SelectedManeuverStage =
-		(SelectedManeuverStage + Step + Count) % Count;
+	GetFlightState().SelectedManeuverStage =
+		(GetFlightState().SelectedManeuverStage + Step + Count) % Count;
 	CosmShowMessage(
 		FString::Printf(TEXT("Edit node stage %d/%d"),
-			SelectedManeuverStage + 1, Count),
+			GetFlightState().SelectedManeuverStage + 1, Count),
 		FColor(200, 140, 255));
 }
 
 void ACosmPlayerController::SetManeuverStages(
 	const TArray<FCosmManeuverNode>& Stages)
 {
-	ManeuverNodeChain.Reset();
+	GetFlightState().ManeuverNodeChain.Reset();
 	for (int32 Index = 0; Index + 1 < Stages.Num(); ++Index)
 	{
-		ManeuverNodeChain.Add(Stages[Index]);
+		GetFlightState().ManeuverNodeChain.Add(Stages[Index]);
 	}
-	ActiveManeuverNode = Stages.Num() > 0
+	GetFlightState().ActiveManeuverNode = Stages.Num() > 0
 		? Stages.Last() : FCosmManeuverNode();
 	if (Stages.Num() >= 2)
 	{
-		bNodeBaseOverride = true;
-		NodeBaseOverrideElements =
+		GetFlightState().bNodeBaseOverride = true;
+		GetFlightState().NodeBaseOverrideElements =
 			Stages[Stages.Num() - 2].ResultElements;
-		NodeBaseOverrideParent =
+		GetFlightState().NodeBaseOverrideParent =
 			Stages[Stages.Num() - 2].ParentBody;
 	}
 	else
 	{
-		bNodeBaseOverride = false;
+		GetFlightState().bNodeBaseOverride = false;
 	}
 	ClampSelectedManeuverStage();
 }
@@ -8355,13 +8353,13 @@ void ACosmPlayerController::CreateManeuverNode()
 		FMath::Abs(Elements.SemiMajorAxisM), 1.0);
 	const double Period = 2.0 * UE_DOUBLE_PI
 		* FMath::Sqrt(A * A * A / ParentInfo.GM);
-	bNodeBaseOverride = false;
-	ManeuverNodeChain.Reset();
-	SelectedManeuverStage = 0;
-	ActiveManeuverNode = FCosmManeuverNode();
+	GetFlightState().bNodeBaseOverride = false;
+	GetFlightState().ManeuverNodeChain.Reset();
+	GetFlightState().SelectedManeuverStage = 0;
+	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 	if (RebuildManeuverNode(Time->GetUniverseTime() + Period * 0.25))
 	{
-		CosmShowMessage(ActiveManeuverNode.Status, FColor(200, 140, 255));
+		CosmShowMessage(GetFlightState().ActiveManeuverNode.Status, FColor(200, 140, 255));
 	}
 }
 
@@ -8377,7 +8375,7 @@ void ACosmPlayerController::MoveManeuverNode(double FractionOfPeriod)
 		}
 	}
 	FCosmManeuverNode* Stage =
-		GetManeuverStagePtr(SelectedManeuverStage);
+		GetManeuverStagePtr(GetFlightState().SelectedManeuverStage);
 	if (!Stage || !Stage->bValid)
 	{
 		return;
@@ -8387,7 +8385,7 @@ void ACosmPlayerController::MoveManeuverNode(double FractionOfPeriod)
 		+ Stage->PeriodSec * FractionOfPeriod;
 	Stage->NodeTimeSec = NewTime;
 	const int32 Count = GetManeuverStageCount();
-	for (int32 Index = SelectedManeuverStage + 1;
+	for (int32 Index = GetFlightState().SelectedManeuverStage + 1;
 		Index < Count; ++Index)
 	{
 		if (FCosmManeuverNode* Later = GetManeuverStagePtr(Index))
@@ -8395,7 +8393,7 @@ void ACosmPlayerController::MoveManeuverNode(double FractionOfPeriod)
 			Later->NodeTimeSec += NewTime - OldTime;
 		}
 	}
-	if (RebuildManeuverChain(SelectedManeuverStage))
+	if (RebuildManeuverChain(GetFlightState().SelectedManeuverStage))
 	{
 		FCosmManeuverNode Node;
 		if (GetSelectedManeuverNode(Node))
@@ -8423,7 +8421,7 @@ void ACosmPlayerController::AdjustManeuverNode(int32 Axis, double DeltaMps)
 		}
 	}
 	FCosmManeuverNode* Stage =
-		GetManeuverStagePtr(SelectedManeuverStage);
+		GetManeuverStagePtr(GetFlightState().SelectedManeuverStage);
 	if (!Stage || !Stage->bValid)
 	{
 		return;
@@ -8440,7 +8438,7 @@ void ACosmPlayerController::AdjustManeuverNode(int32 Axis, double DeltaMps)
 	{
 		Stage->RadialMps += DeltaMps;
 	}
-	if (RebuildManeuverChain(SelectedManeuverStage))
+	if (RebuildManeuverChain(GetFlightState().SelectedManeuverStage))
 	{
 		FCosmManeuverNode Node;
 		if (GetSelectedManeuverNode(Node))
@@ -8458,23 +8456,23 @@ void ACosmPlayerController::AdjustManeuverNode(int32 Axis, double DeltaMps)
 
 void ACosmPlayerController::ClearManeuverNode()
 {
-	if (bNodeBurnActive)
+	if (GetFlightState().bNodeBurnActive)
 	{
 		StopNodeBurn(true);
 	}
 	CancelWarpToNode(true);
-	bNodeBaseOverride = false;
-	ManeuverNodeChain.Reset();
-	SelectedManeuverStage = 0;
-	ActiveManeuverNode = FCosmManeuverNode();
+	GetFlightState().bNodeBaseOverride = false;
+	GetFlightState().ManeuverNodeChain.Reset();
+	GetFlightState().SelectedManeuverStage = 0;
+	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 }
 
 bool ACosmPlayerController::AdoptNodeResultAsBase()
 {
-	if (!ActiveManeuverNode.bValid
-		|| !ActiveManeuverNode.bResultBound
-		|| ActiveManeuverNode.ResultElements.SemiMajorAxisM <= 0.0
-		|| ActiveManeuverNode.ResultElements.Eccentricity >= 1.0)
+	if (!GetFlightState().ActiveManeuverNode.bValid
+		|| !GetFlightState().ActiveManeuverNode.bResultBound
+		|| GetFlightState().ActiveManeuverNode.ResultElements.SemiMajorAxisM <= 0.0
+		|| GetFlightState().ActiveManeuverNode.ResultElements.Eccentricity >= 1.0)
 	{
 		return false;
 	}
@@ -8483,41 +8481,41 @@ bool ACosmPlayerController::AdoptNodeResultAsBase()
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 	FCosmBodyInfo ParentInfo;
 	if (!Orbit || !Orbit->GetBodyInfo(
-		ActiveManeuverNode.ParentBody, ParentInfo)
+		GetFlightState().ActiveManeuverNode.ParentBody, ParentInfo)
 		|| ParentInfo.GM <= 0.0)
 	{
 		return false;
 	}
-	const double A = ActiveManeuverNode.ResultElements.SemiMajorAxisM;
+	const double A = GetFlightState().ActiveManeuverNode.ResultElements.SemiMajorAxisM;
 	const double Period = 2.0 * UE_DOUBLE_PI
 		* FMath::Sqrt(A * A * A / ParentInfo.GM);
 
 	FCosmManeuverNode Next;
 	Next.bValid = true;
-	Next.ParentBody = ActiveManeuverNode.ParentBody;
-	Next.BaseElements = ActiveManeuverNode.ResultElements;
-	Next.NodeTimeSec = ActiveManeuverNode.NodeTimeSec
+	Next.ParentBody = GetFlightState().ActiveManeuverNode.ParentBody;
+	Next.BaseElements = GetFlightState().ActiveManeuverNode.ResultElements;
+	Next.NodeTimeSec = GetFlightState().ActiveManeuverNode.NodeTimeSec
 		+ FMath::Max(Period * 0.25, 60.0);
 	Next.PeriodSec = Period;
 	Next.ProgradeMps = 0.0;
 	Next.NormalMps = 0.0;
 	Next.RadialMps = 0.0;
 
-	bNodeBaseOverride = true;
-	NodeBaseOverrideElements = Next.BaseElements;
-	NodeBaseOverrideParent = Next.ParentBody;
-	ManeuverNodeChain.Add(ActiveManeuverNode);
-	if (ManeuverNodeChain.Num() > 8)
+	GetFlightState().bNodeBaseOverride = true;
+	GetFlightState().NodeBaseOverrideElements = Next.BaseElements;
+	GetFlightState().NodeBaseOverrideParent = Next.ParentBody;
+	GetFlightState().ManeuverNodeChain.Add(GetFlightState().ActiveManeuverNode);
+	if (GetFlightState().ManeuverNodeChain.Num() > 8)
 	{
-		ManeuverNodeChain.RemoveAt(0);
+		GetFlightState().ManeuverNodeChain.RemoveAt(0);
 	}
-	ActiveManeuverNode = Next;
+	GetFlightState().ActiveManeuverNode = Next;
 	if (!RebuildManeuverNode(Next.NodeTimeSec))
 	{
-		bNodeBaseOverride = false;
+		GetFlightState().bNodeBaseOverride = false;
 		return false;
 	}
-	SelectedManeuverStage = ManeuverNodeChain.Num();
+	GetFlightState().SelectedManeuverStage = GetFlightState().ManeuverNodeChain.Num();
 	return true;
 }
 
@@ -8533,12 +8531,12 @@ void ACosmPlayerController::CosmAddNextNode()
 		CosmShowMessage(TEXT("Create a maneuver node first"), FColor::Orange);
 		return;
 	}
-	if (SelectedManeuverStage + 1 < GetManeuverStageCount())
+	if (GetFlightState().SelectedManeuverStage + 1 < GetManeuverStageCount())
 	{
 		// NODE+ from an earlier stage branches the plan: later stages are
 		// discarded before the new node is appended.
 		TArray<FCosmManeuverNode> Stages;
-		for (int32 Index = 0; Index <= SelectedManeuverStage; ++Index)
+		for (int32 Index = 0; Index <= GetFlightState().SelectedManeuverStage; ++Index)
 		{
 			if (const FCosmManeuverNode* Stage = GetManeuverStagePtr(Index))
 			{
@@ -8557,7 +8555,7 @@ void ACosmPlayerController::CosmAddNextNode()
 	CosmShowMessage(
 		FString::Printf(
 			TEXT("NODE+ on predicted orbit: %s"),
-			*ActiveManeuverNode.Status),
+			*GetFlightState().ActiveManeuverNode.Status),
 		FColor(200, 140, 255));
 }
 
@@ -8573,7 +8571,7 @@ void ACosmPlayerController::ExecuteManeuverNode()
 	TArray<FCosmManeuverNode> FollowUpStages;
 	TArray<FCosmManeuverNode> AllStages;
 	GetManeuverNodeChain(AllStages);
-	for (int32 Index = SelectedManeuverStage + 1;
+	for (int32 Index = GetFlightState().SelectedManeuverStage + 1;
 		Index < AllStages.Num(); ++Index)
 	{
 		FollowUpStages.Add(AllStages[Index]);
@@ -8587,7 +8585,7 @@ void ACosmPlayerController::ExecuteManeuverNode()
 void ACosmPlayerController::ExecuteAutoNode()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("ExecuteAutoNode"), TEXT("AutoTransfer"));
-	if (!ActiveManeuverNode.bValid)
+	if (!GetFlightState().ActiveManeuverNode.bValid)
 	{
 		return;
 	}
@@ -8600,7 +8598,7 @@ void ACosmPlayerController::ExecuteAutoNode()
 	}
 	TArray<FCosmManeuverNode> EmptyFollowUp;
 	StartNodeBurnNode(
-		ActiveManeuverNode, true, true, EmptyFollowUp);
+		GetFlightState().ActiveManeuverNode, true, true, EmptyFollowUp);
 	bCameraAnchorValid = false;
 }
 
@@ -8625,7 +8623,7 @@ FString ACosmPlayerController::GetManeuverSummary() const
 				*FormatDuration(Remaining),
 				Time->GetEffectiveWarpRate(),
 				Time->GetWarpRateCap(),
-				bWarpToNodeActive ? TEXT("   WARPING") : TEXT(""));
+				GetFlightState().bWarpToNodeActive ? TEXT("   WARPING") : TEXT(""));
 		}
 	}
 	return Summary;
@@ -8657,6 +8655,11 @@ void ACosmPlayerController::CosmNodeAutoBurn()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("CosmNodeAutoBurn"), TEXT("Node"));
 	StartNodeBurn(true);
+}
+
+void ACosmPlayerController::CosmNodeManualBurn()
+{
+	StartNodeBurn(false);
 }
 
 void ACosmPlayerController::CosmPossessVessel()
@@ -8979,7 +8982,7 @@ void ACosmPlayerController::CosmAutoTransferSmoke()
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmSmoke: AutoTransfer %s target=%s phase=%d status=%s"),
 		bStarted ? TEXT("PASS") : TEXT("FAIL"),
-		*TargetName, static_cast<int32>(AutoTransferPhase),
+		*TargetName, static_cast<int32>(GetFlightState().AutoTransferPhase),
 		*GetAutoTransferStatus());
 
 	if (bStarted)
@@ -9208,17 +9211,17 @@ FString ACosmPlayerController::GetLookButtonSummary() const
 
 FCosmBodyHandle ACosmPlayerController::GetActiveNavigationTarget() const
 {
-	if (!ActiveRoute.IsEmpty())
+	if (!GetFlightState().ActiveRoute.IsEmpty())
 	{
-		const FCosmBodyHandle RouteTarget = ActiveRoute.Last().TargetBody;
+		const FCosmBodyHandle RouteTarget = GetFlightState().ActiveRoute.Last().TargetBody;
 		if (RouteTarget.IsValid())
 		{
 			return RouteTarget;
 		}
 	}
-	if (ActiveTransferPlan.bValid && ActiveTransferPlan.TargetBody.IsValid())
+	if (GetFlightState().ActiveTransferPlan.bValid && GetFlightState().ActiveTransferPlan.TargetBody.IsValid())
 	{
-		return ActiveTransferPlan.TargetBody;
+		return GetFlightState().ActiveTransferPlan.TargetBody;
 	}
 	return NavigationTarget;
 }
@@ -9252,8 +9255,8 @@ FString ACosmPlayerController::GetSoiTargetSummary() const
 	{
 		TargetName = TargetInfo.Name.ToString();
 	}
-	const FString AutoSuffix = bAutoTransferActive
-		? FString::Printf(TEXT("   [AUTO -> %s]"), *AutoTransferStatus)
+	const FString AutoSuffix = GetFlightState().bAutoTransferActive
+		? FString::Printf(TEXT("   [AUTO -> %s]"), *GetFlightState().AutoTransferStatus)
 		: FString();
 	return FString::Printf(TEXT("SOI: %s   TARGET: %s%s"),
 		*SoiName, *TargetName, *AutoSuffix);
@@ -10430,7 +10433,7 @@ void ACosmPlayerController::RefreshFlightHudVisibility()
 		SasPanelBox->SetVisibility(
 			bShowFlight ? EVisibility::Visible : EVisibility::Collapsed);
 	}
-	const bool bShowNode = ActiveManeuverNode.bValid
+	const bool bShowNode = GetFlightState().ActiveManeuverNode.bValid
 		&& (bMapMode || (V && !bSurfaceWorld && !bEvaMode));
 	if (NodePanelBox.IsValid())
 	{
@@ -10450,10 +10453,10 @@ FString ACosmPlayerController::GetActiveNodeDeltaSummary() const
 		return TEXT("NO NODE - click the orbit");
 	}
 	FString State;
-	if (bNodeBurnActive)
+	if (GetFlightState().bNodeBurnActive)
 	{
-		State = bNodeBurnWaiting ? TEXT(" WARP")
-			: (bNodeBurnAligning ? TEXT(" ALIGN") : TEXT(" BURN"));
+		State = GetFlightState().bNodeBurnWaiting ? TEXT(" WARP")
+			: (GetFlightState().bNodeBurnAligning ? TEXT(" ALIGN") : TEXT(" BURN"));
 	}
 	UWorld* World = GetWorld();
 	UCosmTimeSubsystem* Time = World
@@ -10486,7 +10489,7 @@ FString ACosmPlayerController::GetActiveNodeDeltaSummary() const
 
 	return FString::Printf(
 		TEXT("EDIT %d/%d  T%s  dV %.0f m/s\nP %.0f  N %.0f  R %.0f%s  AUTO WARP %s%s%s"),
-		SelectedManeuverStage + 1, Count,
+		GetFlightState().SelectedManeuverStage + 1, Count,
 		*FormatDuration(FMath::Max(Remaining, 0.0)),
 		Node.DeltaVMps.Size(),
 		Node.ProgradeMps, Node.NormalMps, Node.RadialMps,
@@ -10589,7 +10592,7 @@ void ACosmPlayerController::StartNodeBurn(bool bAutoThrottle)
 	TArray<FCosmManeuverNode> FollowUpStages;
 	TArray<FCosmManeuverNode> AllStages;
 	GetManeuverNodeChain(AllStages);
-	for (int32 Index = SelectedManeuverStage + 1;
+	for (int32 Index = GetFlightState().SelectedManeuverStage + 1;
 		Index < AllStages.Num(); ++Index)
 	{
 		FollowUpStages.Add(AllStages[Index]);
@@ -10678,22 +10681,19 @@ void ACosmPlayerController::StartNodeBurnNode(
 
 	// Stages after the burned node are restored when this finite burn
 	// completes. The auto path passes an empty array.
-	NodeBurnFollowUpStages = FollowUpStages;
-
-	NodeBurnVessel = Vessel;
-	bNodeBurnActive = true;
-	bNodeBurnAuto = bAutoThrottle;
-	bNodeBurnForceWarp = bForceAutoWarp;
-	bNodeBurnWaiting = false;
-	bNodeBurnAligning = true;
-	bNodeBurnBurning = false;
-	bNodeBurnIgnitionSet = false;
-	bNodeBurnManualNotified = false;
-	NodeBurnTargetDv = DeltaV;
-	NodeBurnProgressDv = 0.0;
-	NodeBurnDurationSec = BurnSec;
-	NodeBurnLeadSec = LeadSec;
-	NodeBurnDirection = Node.DeltaVMps.GetSafeNormal();
+	FCosmVesselFlightState& Flight = GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->EditState(Vessel);
+	Flight.CompletedBurn.Reset();
+	Flight.bManualThrottleHintPending = false;
+	Flight.NodeBurnFollowUpStages = FollowUpStages;
+	Flight.bNodeBurnActive = true;
+	Flight.bNodeBurnAuto = bAutoThrottle;
+	Flight.bNodeBurnForceWarp = bForceAutoWarp;
+	Flight.bNodeBurnWaiting = false;
+	Flight.bNodeBurnAligning = true;
+	Flight.bNodeBurnIgnitionSet = false;
+	Flight.bNodeBurnManualNotified = false;
+	Flight.NodeBurnTargetDv = DeltaV;
+	Flight.NodeBurnDirection = Node.DeltaVMps.GetSafeNormal();
 	Vessel->CutThrottle();
 	Vessel->SetSasMode(8); // NODE, aligned to the planned burn vector
 
@@ -10701,26 +10701,26 @@ void ACosmPlayerController::StartNodeBurnNode(
 	UCosmTimeSubsystem* Time = World
 		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
 	const double Now = Time ? Time->GetUniverseTime() : 0.0;
-	NodeBurnIgnitionTime = Node.NodeTimeSec - NodeBurnLeadSec;
-	const double WaitSec = NodeBurnIgnitionTime - Now;
+	Flight.NodeBurnIgnitionTime = Node.NodeTimeSec - LeadSec;
+	const double WaitSec = Flight.NodeBurnIgnitionTime - Now;
 
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmNodeBurn: request stage=%d/%d dV=%.0f T-%.0f autoWarp=%d"),
-		SelectedManeuverStage + 1, GetManeuverStageCount(),
+		Flight.SelectedManeuverStage + 1, GetManeuverStageCount(),
 		DeltaV, WaitSec, bForceAutoWarp ? 1 : 0);
 
 	if (WaitSec > 0.8 && Time)
 	{
-		bNodeBurnWaiting = true;
+		Flight.bNodeBurnWaiting = true;
 		if (!Vessel->IsOnRails())
 		{
 			Vessel->ToggleManual();
 		}
 		if (bForceAutoWarp && Vessel->IsOnRails())
 		{
-			WarpIndexBeforeNode = Time->GetWarpRateIndex();
-			WarpToNodeTargetSec = NodeBurnIgnitionTime;
-			bWarpToNodeActive = true;
+			Flight.WarpIndexBeforeNode = Time->GetWarpRateIndex();
+			Flight.WarpToNodeTargetSec = Flight.NodeBurnIgnitionTime;
+			Flight.bWarpToNodeActive = true;
 			// Apply the proximity cap before requesting max warp: the time
 			// subsystem ticks before the controller, so one uncapped frame at
 			// 100000x could otherwise step across an SOI.
@@ -10746,7 +10746,7 @@ void ACosmPlayerController::StartNodeBurnNode(
 			// burn waits at 1x until the node; WARP can still jump manually.
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmNodeBurn: armed stage=%d/%d T-%.0f autoWarp=0 waiting=1"),
-				SelectedManeuverStage + 1, GetManeuverStageCount(),
+				Flight.SelectedManeuverStage + 1, GetManeuverStageCount(),
 				WaitSec);
 			CosmShowMessage(
 				FString::Printf(
@@ -10757,7 +10757,7 @@ void ACosmPlayerController::StartNodeBurnNode(
 		}
 		// Below the atmosphere/rails unavailable: coast and align as soon as
 		// possible rather than pretending to warp.
-		bNodeBurnWaiting = false;
+		Flight.bNodeBurnWaiting = false;
 		CosmShowMessage(
 			TEXT("Cannot enter rails for warp; aligning at current time"),
 			FColor::Orange);
@@ -10767,7 +10767,7 @@ void ACosmPlayerController::StartNodeBurnNode(
 	{
 		Vessel->ToggleManual();
 	}
-	bNodeBurnAligning = true;
+	Flight.bNodeBurnAligning = true;
 	CosmShowMessage(
 		FString::Printf(
 			TEXT("Node burn %s: align %s, burn %.1fs"),
@@ -10779,183 +10779,66 @@ void ACosmPlayerController::StartNodeBurnNode(
 void ACosmPlayerController::StopNodeBurn(bool bCutThrottle)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("StopNodeBurn"), TEXT("Node"));
-	if (bWarpToNodeActive)
+	if (GetFlightState().bWarpToNodeActive)
 	{
 		CancelWarpToNode(true);
 	}
-	if (AVessel* Vessel = NodeBurnVessel.Get())
-	{
-		if (bCutThrottle)
-		{
-			Vessel->CutThrottle();
-		}
-		if (Vessel->GetSasMode() == ECosmVesselSasMode::Node
-			|| Vessel->GetSasMode() == ECosmVesselSasMode::AntiNode)
-		{
-			Vessel->SetSasMode(1);
-		}
-	}
-	bNodeBurnActive = false;
-	bNodeBurnAuto = false;
-	bNodeBurnForceWarp = false;
-	bNodeBurnWaiting = false;
-	bNodeBurnAligning = false;
-	bNodeBurnBurning = false;
-	bNodeBurnIgnitionSet = false;
-	bNodeBurnManualNotified = false;
-	NodeBurnVessel.Reset();
-	NodeBurnFollowUpStages.Reset();
+	GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->CancelNodeBurn(GetFlightVessel(), bCutThrottle);
 }
 
-void ACosmPlayerController::UpdateNodeBurn(float DeltaSeconds)
+void ACosmPlayerController::UpdateNodeBurn()
 {
-	(void)DeltaSeconds;
-	if (!bNodeBurnActive)
-	{
-		return;
-	}
-	AVessel* Vessel = NodeBurnVessel.Get();
+	AVessel* Vessel = GetFlightVessel();
 	if (!Vessel)
 	{
-		StopNodeBurn(true);
 		return;
 	}
-
-	UWorld* World = GetWorld();
-	UCosmTimeSubsystem* Time = World
-		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	const double Now = Time ? Time->GetUniverseTime() : 0.0;
-
-	if (bNodeBurnWaiting)
+	FCosmVesselFlightState& Flight = GetFlightState();
+	if (Flight.bManualThrottleHintPending)
 	{
-		const bool bUseAutoWarp =
-			bNodeBurnForceWarp || bNodeAutoWarp;
-		// Auto-warp OFF: stay at 1x until the ignition time, then burn.
-		if (!bUseAutoWarp && Now < NodeBurnIgnitionTime - 0.1)
-		{
-			return;
-		}
-		if (bWarpToNodeActive && Now < NodeBurnIgnitionTime - 0.1)
-		{
-			return;
-		}
-		// The start path can miss the warp window (for example if rails were
-		// established one tick later). Re-engage the capped node warp here so
-		// a long wait does not silently run at 1x.
-		if (bUseAutoWarp && !bWarpToNodeActive
-			&& Now < NodeBurnIgnitionTime - 0.8
-			&& Vessel->IsOnRails())
-		{
-			WarpIndexBeforeNode = Time->GetWarpRateIndex();
-			WarpToNodeTargetSec = NodeBurnIgnitionTime;
-			bWarpToNodeActive = true;
-			CurrentSafetyWarpCap = ComputeSafetyWarpCap(*Vessel);
-			Time->SetWarpRateCap(CurrentSafetyWarpCap);
-			Time->SetWarpIndex(FMath::Min(
-				kMaxAutoNodeWarpIndex,
-				UCosmTimeSubsystem::GetWarpRates().Num() - 1));
-			UE_LOG(LogTemp, Display,
-				TEXT("CosmNodeBurn: re-engaged warp ignition T-%.0f s cap=%.0f"),
-				NodeBurnIgnitionTime - Now, CurrentSafetyWarpCap);
-			return;
-		}
-		bNodeBurnWaiting = false;
-		if (Vessel->IsOnRails())
-		{
-			Vessel->ToggleManual();
-		}
-		Vessel->SetSasMode(8);
-		bNodeBurnAligning = true;
+		Flight.bManualThrottleHintPending = false;
+		CosmShowMessage(TEXT("NODE ALIGNED - throttle up (W) to burn"), FColor(210, 160, 255));
 	}
-
-	// SAS must bring the nose (local +Z) onto the burn vector before ignition.
-	if (bNodeBurnAligning)
+	if (Flight.CompletedBurn.IsSet())
 	{
-		const FVector Nose = Vessel->GetActorUpVector().GetSafeNormal();
-		const double Alignment = FVector::DotProduct(Nose, NodeBurnDirection);
-		if (Alignment < FMath::Cos(FMath::DegreesToRadians(5.0)))
+		FCosmNodeBurnOutcome Outcome = MoveTemp(Flight.CompletedBurn.GetValue());
+		Flight.CompletedBurn.Reset();
+		if (Flight.bWarpToNodeActive)
 		{
-			if (bNodeBurnAuto && Vessel->GetThrottle() > 0.02)
-			{
-				Vessel->CutThrottle();
-			}
-			return;
+			CancelWarpToNode(true);
 		}
-		bNodeBurnAligning = false;
-	}
-
-	if (Now < NodeBurnIgnitionTime - 0.05)
-	{
-		return;
-	}
-
-	if (!bNodeBurnIgnitionSet)
-	{
-		if (bNodeBurnAuto)
-		{
-			Vessel->SetVirtualThrottleAxis(1.0f);
-		}
-		else if (Vessel->GetThrottle() < 0.05)
-		{
-			if (!bNodeBurnManualNotified)
-			{
-				bNodeBurnManualNotified = true;
-				CosmShowMessage(
-					TEXT("NODE ALIGNED - throttle up (W) to burn"),
-					FColor(210, 160, 255));
-			}
-			return;
-		}
-		NodeBurnStartVel = Vessel->GetUniverseVelMps();
-		NodeBurnProgressDv = 0.0;
-		bNodeBurnIgnitionSet = true;
-		bNodeBurnBurning = true;
-		COSM_ARCH_EVENT(TEXT("NodeBurn/Ignition"), TEXT("Node"));
-	}
-
-	if (bNodeBurnAuto)
-	{
-		Vessel->SetVirtualThrottleAxis(1.0f);
-	}
-
-	const FVector DeltaV = Vessel->GetUniverseVelMps() - NodeBurnStartVel;
-	NodeBurnProgressDv = FVector::DotProduct(DeltaV, NodeBurnDirection);
-	const double TotalBurnDv = DeltaV.Size();
-	// The projection alone can stall below the target when the vessel's
-	// velocity direction rotates during a long burn; with infinite fuel that
-	// kept burning until the ship escaped the SOI. Stop on either the planned
-	// directional delta-v or the total velocity change.
-	if (NodeBurnProgressDv >= NodeBurnTargetDv - 0.5
-		|| TotalBurnDv >= NodeBurnTargetDv)
-	{
-		TArray<FCosmManeuverNode> FollowUp = NodeBurnFollowUpStages;
-		StopNodeBurn(true);
-		NodeBurnFollowUpStages.Reset();
 		ClearManeuverNode();
-		if (FollowUp.Num() > 0)
+		if (!Outcome.FollowUpStages.IsEmpty())
 		{
 			if (!Vessel->IsOnRails())
 			{
 				Vessel->ToggleManual();
 			}
-			SetManeuverStages(FollowUp);
-			SelectedManeuverStage = 0;
+			SetManeuverStages(Outcome.FollowUpStages);
+			Flight.SelectedManeuverStage = 0;
 			RebuildManeuverChain(0);
 			FCosmManeuverNode Next;
 			if (GetNextManeuverNode(Next))
 			{
-				CosmShowMessage(
-					FString::Printf(
-						TEXT("NEXT NODE  %s"), *Next.Status),
-					FColor(180, 225, 255));
+				CosmShowMessage(FString::Printf(TEXT("NEXT NODE  %s"), *Next.Status), FColor(180, 225, 255));
 			}
 		}
-		CosmShowMessage(
-			FString::Printf(
-				TEXT("NODE BURN COMPLETE  %.0f/%.0f m/s (total %.0f)"),
-				NodeBurnProgressDv, NodeBurnTargetDv, TotalBurnDv),
-			FColor(130, 245, 170));
-		COSM_ARCH_EVENT(TEXT("NodeBurn/Complete"), TEXT("Node"));
+		CosmShowMessage(FString::Printf(TEXT("NODE BURN COMPLETE  %.0f/%.0f m/s (total %.0f)"),
+			Outcome.ProgressMps, Outcome.TargetMps, Outcome.TotalMps), FColor(130, 245, 170));
+		return;
+	}
+
+	UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+	if (Time && Flight.bNodeBurnWaiting && (Flight.bNodeBurnForceWarp || bNodeAutoWarp)
+		&& !Flight.bWarpToNodeActive && Time->GetUniverseTime() < Flight.NodeBurnIgnitionTime - 0.8
+		&& Vessel->IsOnRails())
+	{
+		Flight.WarpIndexBeforeNode = Time->GetWarpRateIndex();
+		Flight.WarpToNodeTargetSec = Flight.NodeBurnIgnitionTime;
+		Flight.bWarpToNodeActive = true;
+		CurrentSafetyWarpCap = ComputeSafetyWarpCap(*Vessel);
+		Time->SetWarpRateCap(CurrentSafetyWarpCap);
+		Time->SetWarpIndex(FMath::Min(kMaxAutoNodeWarpIndex, UCosmTimeSubsystem::GetWarpRates().Num() - 1));
 	}
 }
 
@@ -11264,10 +11147,12 @@ void ACosmPlayerController::ApplyMapVesselInputs()
 	// Feed maneuver-node SAS its burn direction every tick. This also clears
 	// node modes when the plan is deleted, so SAS cannot keep chasing a node
 	// that no longer exists.
-	const bool bNodeTargetValid = ActiveManeuverNode.bValid
-		&& !ActiveManeuverNode.DeltaVMps.IsNearlyZero(1.0e-6);
-	Vessel->SetSasNodeTarget(
-		ActiveManeuverNode.DeltaVMps, bNodeTargetValid);
+	const FCosmVesselFlightState& Flight = GetFlightState();
+	if (!Flight.bNodeBurnActive)
+	{
+		const FCosmManeuverNode& Node = Flight.ActiveManeuverNode;
+		Vessel->SetSasNodeTarget(Node.DeltaVMps, Node.bValid && !Node.DeltaVMps.IsNearlyZero(1.0e-6));
+	}
 
 	// Target SAS points at the selected body, from the vessel's current
 	// universe position. Clear the mode when no target is selected.
@@ -11635,7 +11520,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 	if (!Vessel)
 	{
 		Time->SetWarpRateCap(100000.0);
-		bWarpPointMass = false;
+		GetFlightState().bWarpPointMass = false;
 		return;
 	}
 
@@ -11649,25 +11534,25 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 		&& !Vessel->IsLandedSleeping()
 		&& Cap > 4.5
 		&& Time->GetEffectiveWarpRate() > 4.01;
-	if (bPointMass != bWarpPointMass)
+	if (bPointMass != GetFlightState().bWarpPointMass)
 	{
-		bWarpPointMass = bPointMass;
+		GetFlightState().bWarpPointMass = bPointMass;
 		Vessel->SetDeepSpacePointMass(bPointMass);
 	}
 
-	if (bWarpToNodeActive)
+	if (GetFlightState().bWarpToNodeActive)
 	{
-		if (!ActiveManeuverNode.bValid)
+		if (!GetFlightState().ActiveManeuverNode.bValid)
 		{
 			CancelWarpToNode(true);
 		}
 		else
 		{
-			const double Remaining = WarpToNodeTargetSec - Time->GetUniverseTime();
+			const double Remaining = GetFlightState().WarpToNodeTargetSec - Time->GetUniverseTime();
 			if (Remaining <= 0.05)
 			{
 				Time->SetWarpIndex(0);
-				bWarpToNodeActive = false;
+				GetFlightState().bWarpToNodeActive = false;
 				CosmShowMessage(
 					TEXT("Warp to node complete - press EXEC to burn"),
 					FColor(210, 160, 255));
@@ -11711,9 +11596,9 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 		}
 	}
 
-	if (bRouteLegEnroute)
+	if (GetFlightState().bRouteLegEnroute)
 	{
-		const double Remaining = RouteLegArrivalTimeSec - Time->GetUniverseTime();
+		const double Remaining = GetFlightState().RouteLegArrivalTimeSec - Time->GetUniverseTime();
 		if (Remaining <= 0.05)
 		{
 			Time->SetWarpIndex(0);
@@ -11727,34 +11612,34 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 		}
 	}
 
-	if (bRouteEscapeHold && Vessel)
+	if (GetFlightState().bRouteEscapeHold && Vessel)
 	{
 		UCosmOrbitSubsystem* Orbit = World
 			? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 		FCosmBodyInfo EscapeInfo;
-		if (!Orbit || !Orbit->GetBodyInfo(RouteEscapeBody, EscapeInfo))
+		if (!Orbit || !Orbit->GetBodyInfo(GetFlightState().RouteEscapeBody, EscapeInfo))
 		{
-			bRouteEscapeHold = false;
+			GetFlightState().bRouteEscapeHold = false;
 		}
 		else
 		{
 			const double DistM = FVector::Dist(
 				Vessel->GetUniversePosMeters(), EscapeInfo.UniPosM);
-			if (DistM < RouteEscapeClearM)
+			if (DistM < GetFlightState().RouteEscapeClearM)
 			{
 				Cap = FMath::Min(Cap, 100.0);
 			}
 			else
 			{
-				bRouteEscapeHold = false;
+				GetFlightState().bRouteEscapeHold = false;
 				Time->SetWarpIndex(
 					UCosmTimeSubsystem::GetWarpRates().Num() - 1);
 			}
 		}
 	}
 
-	if (bAutoTransferActive && AutoTransferPhase == 2
-		&& ActiveTransferPlan.bValid && Vessel)
+	if (GetFlightState().bAutoTransferActive && GetFlightState().AutoTransferPhase == 2
+		&& GetFlightState().ActiveTransferPlan.bValid && Vessel)
 	{
 		// A heliocentric coast may request x100000, but the last approach to
 		// the target SOI must not jump across the boundary in one frame.
@@ -11762,7 +11647,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 			? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 		FCosmBodyInfo SoiTarget;
 		if (Orbit && Orbit->GetBodyInfo(
-			ActiveTransferPlan.TargetBody, SoiTarget))
+			GetFlightState().ActiveTransferPlan.TargetBody, SoiTarget))
 		{
 			FVector RelPosM;
 			FVector RelVelMps;
@@ -11789,7 +11674,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 
 	Time->SetWarpRateCap(Cap);
 
-	if (bWarpToNodeActive)
+	if (GetFlightState().bWarpToNodeActive)
 	{
 		static double LastNodeWarpLogSec = -1.0e9;
 		const double RealNowSec = World ? World->GetTimeSeconds() : 0.0;
@@ -11798,7 +11683,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 			LastNodeWarpLogSec = RealNowSec;
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmNodeWarp: rem=%.0f s index=%d requested=%.0f cap=%.0f effective=%.0f locked=%d"),
-				WarpToNodeTargetSec - Time->GetUniverseTime(),
+				GetFlightState().WarpToNodeTargetSec - Time->GetUniverseTime(),
 				Time->GetWarpRateIndex(),
 				Time->GetRequestedWarpRate(), Cap,
 				Time->GetEffectiveWarpRate(),
@@ -11806,18 +11691,18 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 		}
 	}
 
-	if (GEngine && ActiveManeuverNode.bValid)
+	if (GEngine && GetFlightState().ActiveManeuverNode.bValid)
 	{
 		const double Remaining = FMath::Max(
-			WarpToNodeTargetSec - Time->GetUniverseTime(), 0.0);
+			GetFlightState().WarpToNodeTargetSec - Time->GetUniverseTime(), 0.0);
 		GEngine->AddOnScreenDebugMessage(
 			11, 0.0f, FColor(210, 160, 255),
 			FString::Printf(
 				TEXT("NODE  T-%s  dV %.0f m/s  warp x%.0f / cap x%.0f%s"),
 				*FormatDuration(Remaining),
-				ActiveManeuverNode.DeltaVMps.Size(),
+				GetFlightState().ActiveManeuverNode.DeltaVMps.Size(),
 				Time->GetEffectiveWarpRate(), Time->GetWarpRateCap(),
-				bWarpToNodeActive ? TEXT("  WARPING") : TEXT("")));
+				GetFlightState().bWarpToNodeActive ? TEXT("  WARPING") : TEXT("")));
 	}
 	else if (GEngine && (Time->GetWarpRateIndex() > 0 || Time->GetWarpRateCap() < 100000.0))
 	{
@@ -11827,7 +11712,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 				TEXT("TIME WARP  x%.0f  / safe cap x%.0f  %s%s%s"),
 				Time->GetEffectiveWarpRate(), Time->GetWarpRateCap(),
 				bWarpNearBodySafety ? TEXT("") : TEXT("SAFE OFF  "),
-				bWarpPointMass ? TEXT("POINT MASS  ") : TEXT(""),
+				GetFlightState().bWarpPointMass ? TEXT("POINT MASS  ") : TEXT(""),
 				Time->IsWarpLocked() ? TEXT("[LOCKED]") : TEXT("")));
 	}
 }
@@ -11888,9 +11773,9 @@ void ACosmPlayerController::WarpToManeuverNode()
 		return;
 	}
 
-	WarpIndexBeforeNode = Time->GetWarpRateIndex();
-	WarpToNodeTargetSec = Node.NodeTimeSec;
-	bWarpToNodeActive = true;
+	GetFlightState().WarpIndexBeforeNode = Time->GetWarpRateIndex();
+	GetFlightState().WarpToNodeTargetSec = Node.NodeTimeSec;
+	GetFlightState().bWarpToNodeActive = true;
 	CurrentSafetyWarpCap = ComputeSafetyWarpCap(*Vessel);
 	Time->SetWarpRateCap(CurrentSafetyWarpCap);
 	Time->SetWarpIndex(FMath::Min(
@@ -11904,18 +11789,18 @@ void ACosmPlayerController::WarpToManeuverNode()
 
 void ACosmPlayerController::CancelWarpToNode(bool bRestoreWarp)
 {
-	if (!bWarpToNodeActive)
+	if (!GetFlightState().bWarpToNodeActive)
 	{
 		return;
 	}
-	bWarpToNodeActive = false;
+	GetFlightState().bWarpToNodeActive = false;
 	if (bRestoreWarp)
 	{
 		if (UWorld* World = GetWorld())
 		{
 			if (UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
 			{
-				Time->SetWarpIndex(WarpIndexBeforeNode);
+				Time->SetWarpIndex(GetFlightState().WarpIndexBeforeNode);
 			}
 		}
 	}
@@ -12890,14 +12775,14 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 				NewNode.NodeTimeSec = NodeTimeSec;
 				Stages.Add(NewNode);
 				SetManeuverStages(Stages);
-				SelectedManeuverStage = Stages.Num() - 1;
-				bApplied = RebuildManeuverChain(SelectedManeuverStage);
+				GetFlightState().SelectedManeuverStage = Stages.Num() - 1;
+				bApplied = RebuildManeuverChain(GetFlightState().SelectedManeuverStage);
 			}
 		}
 		else if (FCosmManeuverNode* Stage =
 			GetManeuverStagePtr(StageIndex))
 		{
-			SelectedManeuverStage = StageIndex;
+			GetFlightState().SelectedManeuverStage = StageIndex;
 			Stage->NodeTimeSec = NodeTimeSec;
 			bApplied = RebuildManeuverChain(StageIndex);
 		}
@@ -12921,12 +12806,12 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 	{
 		// Clicking the orbit creates a fresh plan; do not inherit the last
 		// node's dV components.
-		ActiveManeuverNode = FCosmManeuverNode();
-		ManeuverNodeChain.Reset();
-		SelectedManeuverStage = 0;
+		GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
+		GetFlightState().ManeuverNodeChain.Reset();
+		GetFlightState().SelectedManeuverStage = 0;
 		if (RebuildManeuverNode(NodeTimeSec))
 		{
-			CosmShowMessage(ActiveManeuverNode.Status,
+			CosmShowMessage(GetFlightState().ActiveManeuverNode.Status,
 				FColor(200, 140, 255));
 		}
 		CloseMapBodyMenu();
@@ -13148,6 +13033,10 @@ void ACosmPlayerController::OnPossessNearestVessel()
 
 	if (Best)
 	{
+		if (Best != GetFlightVessel())
+		{
+			ReleaseFlightWarpForSwitch();
+		}
 		Possess(Best);
 		if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
 		{
@@ -13188,6 +13077,7 @@ void ACosmPlayerController::OnReturnToSurveyPawn()
 	APawn* Survey = SurveyPawnRef.Get();
 	if (Survey)
 	{
+		ReleaseFlightWarpForSwitch();
 		Possess(Survey);
 		if (UWorld* World = GetWorld())
 		{
@@ -14325,19 +14215,19 @@ void ACosmPlayerController::CosmHomeOrbit()
 	const FVector NewVel =
 		Prograde * FMath::Sqrt(Home.GM / R);
 
-	if (bNodeBurnActive)
+	if (GetFlightState().bNodeBurnActive)
 	{
 		StopNodeBurn(true);
 	}
-	if (bWarpToNodeActive)
+	if (GetFlightState().bWarpToNodeActive)
 	{
 		CancelWarpToNode(false);
 	}
-	if (bAutoTransferActive)
+	if (GetFlightState().bAutoTransferActive)
 	{
 		DisableAutoTransfer();
 	}
-	ActiveManeuverNode = FCosmManeuverNode();
+	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
 	if (!Vessel->ForceRailsStateAround(Home.Handle, NewPos, NewVel))
 	{
 		CosmShowMessage(TEXT("HOME ORBIT: could not establish the orbit"), FColor::Orange);
@@ -14580,6 +14470,7 @@ void ACosmPlayerController::CosmNextVessel()
 	{
 		ClearNavigationTarget();
 	}
+	ReleaseFlightWarpForSwitch();
 	Possess(Next);
 	CosmShowMessage(
 		FString::Printf(TEXT("Switched to %s"), *Next->GetName()),
@@ -15293,6 +15184,10 @@ void ACosmPlayerController::SwitchToVesselFromMap(AVessel* Vessel)
 	}
 	if (AVessel* OldVessel = Cast<AVessel>(PreMapPawn.Get()))
 	{
+		if (OldVessel != Vessel)
+		{
+			ReleaseFlightWarpForSwitch();
+		}
 		OldVessel->SetRemoteControlActive(false);
 	}
 	PreMapPawn = Vessel;
@@ -15402,7 +15297,7 @@ void ACosmPlayerController::OpenMapBodyMenu(
 					SNew(SButton)
 					.OnClicked_Lambda([this, Body]()
 					{
-						if (bAutoTransferActive && AutoTransferTarget == Body)
+						if (GetFlightState().bAutoTransferActive && GetFlightState().AutoTransferTarget == Body)
 						{
 							DisableAutoTransfer();
 						}
@@ -15415,7 +15310,7 @@ void ACosmPlayerController::OpenMapBodyMenu(
 					})
 					[
 						SNew(STextBlock).Text(FText::FromString(
-							(bAutoTransferActive && AutoTransferTarget == Body)
+							(GetFlightState().bAutoTransferActive && GetFlightState().AutoTransferTarget == Body)
 								? TEXT("AUTO TRANSFER: ON  (CLICK TO STOP)")
 								: TEXT("ENABLE AUTO TRANSFER")))
 					]
@@ -15482,3 +15377,108 @@ void ACosmPlayerController::RotateMap(float YawDeltaDeg, float PitchDeltaDeg)
 	MapPawn->RotateBy(YawDeltaDeg, PitchDeltaDeg);
 }
 
+
+void ACosmPlayerController::SetNavigationTarget(const FCosmBodyHandle& Handle)
+{
+	if (GetFlightState().bAutoTransferActive && Handle != GetFlightState().AutoTransferTarget)
+	{
+		DisableAutoTransfer();
+	}
+	NavigationVesselTarget.Reset();
+	NavigationTarget = Handle;
+}
+
+bool ACosmPlayerController::IsAutoTransferActive() const
+{
+	return GetFlightState().bAutoTransferActive;
+}
+
+bool ACosmPlayerController::GetActiveTransferPlan(FCosmTransferPlan& OutPlan) const
+{
+	OutPlan = GetFlightState().ActiveTransferPlan;
+	return GetFlightState().ActiveTransferPlan.bValid;
+}
+
+bool ACosmPlayerController::GetActiveManeuverNode(FCosmManeuverNode& OutNode) const
+{
+	OutNode = GetFlightState().ActiveManeuverNode;
+	return GetFlightState().ActiveManeuverNode.bValid;
+}
+
+void ACosmPlayerController::GetManeuverNodeChain(TArray<FCosmManeuverNode>& OutNodes) const
+{
+	OutNodes = GetFlightState().ManeuverNodeChain;
+	if (GetFlightState().ActiveManeuverNode.bValid)
+	{
+		OutNodes.Add(GetFlightState().ActiveManeuverNode);
+	}
+}
+
+int32 ACosmPlayerController::GetManeuverStageCount() const
+{
+	return GetFlightState().ManeuverNodeChain.Num()
+		+ (GetFlightState().ActiveManeuverNode.bValid ? 1 : 0);
+}
+
+int32 ACosmPlayerController::GetSelectedManeuverStage() const
+{
+	return GetFlightState().SelectedManeuverStage;
+}
+
+AVessel* ACosmPlayerController::GetFlightVessel() const
+{
+	if (bMapMode)
+	{
+		return GetMapVessel();
+	}
+	if (bEvaMode)
+	{
+		return EvaVessel.Get();
+	}
+	if (bVabMode)
+	{
+		const UCosmVabSubsystem* Vab = GetWorld()->GetSubsystem<UCosmVabSubsystem>();
+		return Vab ? Vab->GetEditingVessel() : nullptr;
+	}
+	return Cast<AVessel>(GetPawn());
+}
+
+void ACosmPlayerController::ReleaseFlightWarpForSwitch()
+{
+	AVessel* Vessel = GetFlightVessel();
+	if (!Vessel)
+	{
+		return;
+	}
+	FCosmVesselFlightState& Flight = GetFlightState();
+	const bool bHadAutomaticWarp = Flight.bWarpToNodeActive || Flight.bAutoTransferActive
+		|| Flight.MoonMissionPhase != 0 || Flight.bRouteLegEnroute;
+	if (Flight.bWarpToNodeActive)
+	{
+		CancelWarpToNode(false);
+	}
+	if (Flight.bWarpPointMass)
+	{
+		Vessel->SetDeepSpacePointMass(false);
+		Flight.bWarpPointMass = false;
+	}
+	if (bHadAutomaticWarp)
+	{
+		if (UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>())
+		{
+			Time->SetWarpIndex(0);
+		}
+	}
+}
+
+FCosmVesselFlightState& ACosmPlayerController::GetFlightState()
+{
+	return GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->EditState(GetFlightVessel());
+}
+
+const FCosmVesselFlightState& ACosmPlayerController::GetFlightState() const
+{
+	const UWorld* World = GetWorld();
+	const UCosmFlightControlSubsystem* Flight = World ? World->GetSubsystem<UCosmFlightControlSubsystem>() : nullptr;
+	return Flight ? Flight->ReadState(GetFlightVessel()) : UCosmFlightControlSubsystem::EmptyState();
+}
