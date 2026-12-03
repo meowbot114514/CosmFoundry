@@ -124,5 +124,5 @@ protected:
 	bool bFarShellOnly = false;
 	bool bNearTerrainSuppressed = false;
 	bool bArbiterDetailAllowed = true;
-	bool bPQSReadyLatched = false;
+	bool bPqsOnly = false;
 };
