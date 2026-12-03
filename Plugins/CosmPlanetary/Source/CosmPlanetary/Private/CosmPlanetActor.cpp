@@ -258,6 +258,23 @@ double ACosmPlanetActor::GetHeightAtDirMeters(const FVector& LocalUnitDir) const
 	return Sampler ? Sampler->GetHeightMeters(LocalUnitDir) : 0.0;
 }
 
+bool ACosmPlanetActor::SampleSurface(FCosmBodyHandle Body, double UniverseTimeSec,
+	const FVector& BodyRelativeM, FCosmSurfaceSample& OutSample) const
+{
+	if (!PlanetDefinition || BodyRelativeM.SizeSquared() < 1.0)
+	{
+		return false;
+	}
+	OutSample.Body = Body;
+	OutSample.UniverseTimeSec = UniverseTimeSec;
+	OutSample.BodyRelativeM = BodyRelativeM;
+	OutSample.DatumRadiusM = GetRadiusMeters();
+	OutSample.TerrainHeightM = GetHeightAtDirMeters(OutSample.GetRadialUp());
+	OutSample.SeaLevelM = PlanetDefinition->SeaLevelMeters;
+	OutSample.bHasOcean = PlanetDefinition->bHasOcean;
+	return true;
+}
+
 void ACosmPlanetActor::SetUniversePosMeters(const FVector& InUniM)
 {
 	UniversePosM = InUniM;

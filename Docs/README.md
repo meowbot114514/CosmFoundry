@@ -7,6 +7,7 @@
 - [项目 README](../README.md)
 - [项目模块树](Modules/README.md)
 - [架构总览](ARCHITECTURE.md)
+- [重构前后架构](TARGET_ARCHITECTURE.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)
@@ -27,6 +28,7 @@
 
 ## 运行时与调试
 
+- [阶段 0 游戏行为基线](../Tests/Stage0Baseline.md)
 - [运行时架构调试器](RuntimeArchitectureDebugger.md)
 - [自动转移与地图修复](AutoTransferAndMapFixes.md)
 - [节点式月球任务](NodeOnlyLunarMission.md)
@@ -34,6 +36,7 @@
 ## 设计与内容
 
 - [VAB 设计](VAB_Design.md)
+- [Mod 接口清单](MOD_INTERFACES.md)
 - [初始 Demo 设计](INITIAL_DEMO.md)
 - [v0.2.0 Release Notes](RELEASE_NOTES_v0.2.0.md)
 

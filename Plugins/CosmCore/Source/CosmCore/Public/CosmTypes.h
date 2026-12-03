@@ -14,10 +14,8 @@
  *    world origin. UCosmOriginSubsystem owns the mapping between the two spaces
  *    and rebases the UE world origin when the focus actor drifts too far.
  *
- * EXTENSION CONTRACT:
- *  - Other Cosm* plugins may depend ONLY on CosmCore types + subsystems.
- *  - Cross-system communication goes through UCosmosEventBusSubsystem, never
- *    through direct references, so systems can be swapped or disabled per-feature.
+ * Domain plugins share these reference frames. The game module binds domain
+ * state to the actors and input in a particular world.
  */
 
 /** Handle to a registered celestial body (UCosmOrbitSubsystem). 0 = invalid/root. */
@@ -31,6 +29,22 @@ struct FCosmBodyHandle
 
 	bool IsValid() const { return Handle != 0; }
 	bool operator==(const FCosmBodyHandle& Other) const { return Handle == Other.Handle; }
+};
+
+/** A planet sample at a stated epoch. Body-relative vectors use inertial
+ * axes and metres, which remain stable when the UE world origin moves. */
+struct FCosmSurfaceSample
+{
+	FCosmBodyHandle Body;
+	double UniverseTimeSec = 0.0;
+	FVector BodyRelativeM = FVector::ZeroVector;
+	double DatumRadiusM = 0.0;
+	double TerrainHeightM = 0.0;
+	double SeaLevelM = 0.0;
+	bool bHasOcean = false;
+
+	FVector GetRadialUp() const { return BodyRelativeM.GetSafeNormal(); }
+	double GetSurfaceHeightM() const { return bHasOcean ? FMath::Max(TerrainHeightM, SeaLevelM) : TerrainHeightM; }
 };
 
 /** Generic event payload published through the event bus. */

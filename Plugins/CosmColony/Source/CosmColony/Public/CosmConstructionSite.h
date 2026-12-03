@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "CosmColonyTypes.h"
+#include "CosmTypes.h"
 #include "CosmConstructionSite.generated.h"
 
 class UStaticMeshComponent;
@@ -49,8 +50,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Building")
 	double GetBuildProgress() const { return BuildProgressSec; }
 
-	virtual void Tick(float DeltaTime) override;
+	/** Construction advances by elapsed real simulation seconds. */
+	void AdvanceConstruction(double RealDeltaSec);
+	void SetSurfaceAnchor(FCosmBodyHandle Body, const FVector& PositionM);
+	void RestoreProgress(const FGuid& Id, double ProgressSec);
+
+	const FGuid& GetPersistentId() const { return PersistentId; }
+	FCosmBodyHandle GetAnchorBody() const { return AnchorBody; }
+	const FVector& GetAnchorPositionM() const { return AnchorPositionM; }
 
 protected:
 	double BuildProgressSec = 0.0;
+	FGuid PersistentId;
+	FCosmBodyHandle AnchorBody;
+	FVector AnchorPositionM = FVector::ZeroVector;
 };

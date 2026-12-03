@@ -1,5 +1,7 @@
 #include "CosmSurveyPawn.h"
 
+#include "CosmPlanetSceneSubsystem.h"
+
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/Engine.h"
@@ -93,7 +95,7 @@ void ACosmSurveyPawn::Tick(float DeltaTime)
 		{
 			const FVector UniPosM = Origin->ToUniverseM(GetActorLocation());
 			const FCosmBodyHandle Soi = Orbit->FindSOIBody(UniPosM);
-			if (ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(Orbit->GetBodyActor(Soi)))
+			if (ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Soi))
 			{
 				FCosmBodyInfo Info;
 				if (Orbit->GetBodyInfo(Soi, Info) && Info.SurfaceRadiusM > 0.0)

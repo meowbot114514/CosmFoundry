@@ -6,10 +6,7 @@
 #include "CosmSessionSubsystem.generated.h"
 
 /**
- * One landing site. This is the ONLY data shared between the space world and
- * the separate surface world. The two worlds do not share actors, time,
- * coordinates or simulation; they only exchange this landing record (and the
- * space time) in near orbit.
+ * Site definition exchanged between worlds alongside the flight handoff.
  */
 USTRUCT(BlueprintType)
 struct FCosmLandingSite
@@ -126,6 +123,40 @@ enum class ECosmHandoffMode : uint8
 	EntryToSurface
 };
 
+UENUM(BlueprintType)
+enum class ECosmHandoffFrame : uint8
+{
+	LegacyAltitude,
+	BodyCentredInertial
+};
+
+/** Cross-world state at one universe epoch. The body name survives travel.
+ * Positions and velocities are relative to its centre in inertial axes. */
+USTRUCT(BlueprintType)
+struct FCosmFlightHandoff
+{
+	GENERATED_BODY()
+
+	UPROPERTY() ECosmHandoffMode Mode = ECosmHandoffMode::None;
+	UPROPERTY() ECosmHandoffFrame Frame = ECosmHandoffFrame::LegacyAltitude;
+	UPROPERTY() FName BodyName;
+	UPROPERTY() FGuid VesselId;
+	UPROPERTY() double EpochSec = 0.0;
+	UPROPERTY() FVector BodyPositionM = FVector::ZeroVector;
+	UPROPERTY() FVector BodyVelocityMps = FVector::ZeroVector;
+	UPROPERTY() FQuat BodyAttitude = FQuat::Identity;
+	UPROPERTY() FVector Direction = FVector::UpVector;
+	UPROPERTY() double AltitudeM = 0.0;
+	UPROPERTY() double DatumAltitudeM = 0.0;
+	UPROPERTY() double VerticalSpeedMps = 0.0;
+	UPROPERTY() int32 Stage = 0;
+	UPROPERTY() double FuelKg = 0.0;
+	UPROPERTY() bool bHasStageFuel = false;
+	UPROPERTY() TArray<double> StageFuelKg;
+
+	bool HasBodyState() const { return Frame == ECosmHandoffFrame::BodyCentredInertial; }
+};
+
 /**
  * Cross-world session state.
  *
@@ -162,62 +193,14 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Session")
 	FCosmLandingSite Landing;
 
-	// ---- high-altitude vessel handoff (launch / entry) ----
+	/** Last flight snapshot received by this game instance. */
+	UPROPERTY(BlueprintReadOnly, Category = "Session")
+	FCosmFlightHandoff FlightHandoff;
 
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	ECosmHandoffMode HandoffMode = ECosmHandoffMode::None;
+	UPROPERTY(Transient)
+	TObjectPtr<UVesselDefinition> HandoffCraft;
 
-	/** Planet-local sub-point direction of the handoff. */
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	FVector HandoffDirection = FVector(0.0, 0.0, 1.0);
-
-	/** Handoff altitude above the local ground / sea (m). */
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	double HandoffAltitudeM = 0.0;
-
-	/** Remaining fuel and current stage to preserve through the handoff. */
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	double HandoffFuelKg = 0.0;
-
-	/** Per-stage propellant at handoff (index = stage number). */
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	bool bHasStageFuelState = false;
-
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	TArray<double> HandoffStageFuelKg;
-
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	int32 HandoffStage = 0;
-
-	/** Radial velocity for the atmosphere-entry handoff (m/s, negative = down). */
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	double HandoffVerticalSpeedMps = 0.0;
-
-	/**
-	 * Full inherited flight state (launch handoff). Position is planet-local
-	 * relative to the body center (m); velocity is relative to the body (m/s).
-	 * When bHasHandoffFlightState is false the space layer falls back to the
-	 * old insertion-assist path.
-	 */
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	bool bHasHandoffFlightState = false;
-
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	FVector HandoffLocalPositionM = FVector::ZeroVector;
-
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	FVector HandoffLocalVelocityMps = FVector::ZeroVector;
-
-	/** Rocket body axes mapped into planet-local space. */
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	FVector HandoffAttitudeUp = FVector(0.0, 0.0, 1.0);
-
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	FVector HandoffAttitudeForward = FVector(1.0, 0.0, 0.0);
-
-	/** Radius above the planet datum (m), for HUD/fallback. */
-	UPROPERTY(BlueprintReadWrite, Category = "Session|Handoff")
-	double HandoffDatumAltitudeM = 0.0;
+	void BeginFlightHandoff(const FCosmFlightHandoff& Snapshot, const FCosmLandingSite& Site, const UVesselDefinition* Craft);
 
 	// ---- VAB design carried across the surface/space handoff ----
 
