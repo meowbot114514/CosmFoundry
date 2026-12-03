@@ -14,6 +14,7 @@
 #include "CosmCheats.h"
 #include "CosmLocalMapActor.h"
 #include "CosmSessionSubsystem.h"
+#include "CosmSaveGame.h"
 #include "CosmSurfaceRules.h"
 #include "CosmVesselAssembler.h"
 
@@ -105,8 +106,7 @@ void ACosmSurfaceRocket::InitializeOnPad(ACosmLocalMapActor* InMap, const FVecto
 	VelocityZ = 0.0;
 	ThrustYawDeg = 0.0;
 	ThrustPitchDeg = 0.0;
-	YawInput = 0.0f;
-	PitchInput = 0.0f;
+	SetVirtualAttitude(0.0f, 0.0f);
 	AGLM = 0.0;
 	UpdateFlightTransform();
 	CosmRocketFx::CreatePlume(
@@ -177,8 +177,7 @@ void ACosmSurfaceRocket::InitializeEntry(
 	EntryAttitudeInTile = TileAttitude;
 	ThrustYawDeg = 0.0;
 	ThrustPitchDeg = 0.0;
-	YawInput = 0.0f;
-	PitchInput = 0.0f;
+	SetVirtualAttitude(0.0f, 0.0f);
 	AGLM = FlightZ - MinZ;
 	UpdateFlightTransform();
 	CosmRocketFx::CreatePlume(
@@ -197,6 +196,39 @@ void ACosmSurfaceRocket::ApplyVabConfig(const FCosmVabConfig& Config)
 				*Config.CraftName, Stats.WetMassKg, Stats.MaxThrustN / 1000.0,
 				Stats.LaunchTWR, Stats.DeltaVMps));
 	}
+}
+
+void ACosmSurfaceRocket::CaptureSaveState(FCosmSurfaceRocketState& OutState) const
+{
+	OutState = FCosmSurfaceRocketState{};
+	OutState.PersistentId = PersistentId;
+	OutState.PadLocalM = PadLocal;
+	OutState.PositionM = GetTilePositionM();
+	OutState.VelocityMps = GetTileVelocityMps();
+	OutState.EntryAttitude = EntryAttitudeInTile;
+	OutState.ThrustYawDeg = ThrustYawDeg;
+	OutState.ThrustPitchDeg = ThrustPitchDeg;
+	OutState.Throttle = Throttle;
+	OutState.Stage = CurrentStage;
+	OutState.StageFuelKg = StageFuelKg;
+	OutState.bOnPad = bOnPad;
+	OutState.bEntrySpawn = bEntrySpawn;
+	OutState.bControlled = IsPlayerControlled();
+}
+
+void ACosmSurfaceRocket::RestoreSaveState(ACosmLocalMapActor& Map, UVesselDefinition& Craft,
+	const FCosmSurfaceRocketState& State)
+{
+	Design = &Craft;
+	PersistentId = State.PersistentId;
+	InitializeEntry(&Map, State.PadLocalM, State.PositionM, State.VelocityMps, State.EntryAttitude,
+		false, State.Stage, 0.0, State.StageFuelKg);
+	bOnPad = State.bOnPad;
+	bEntrySpawn = State.bEntrySpawn;
+	ThrustYawDeg = State.ThrustYawDeg;
+	ThrustPitchDeg = State.ThrustPitchDeg;
+	Throttle = State.Throttle;
+	UpdateFlightTransform();
 }
 
 void ACosmSurfaceRocket::ApplyCraftDefinition(UVesselDefinition* NewDesign)
@@ -418,10 +450,10 @@ void ACosmSurfaceRocket::Tick(float DeltaSeconds)
 
 	const double DT = static_cast<double>(DeltaSeconds);
 	ThrustYawDeg = FMath::Clamp(
-		ThrustYawDeg + static_cast<double>(YawInput + VirtualRollInput) * 40.0 * DT,
+		ThrustYawDeg + static_cast<double>(VirtualRollInput) * 40.0 * DT,
 		-80.0, 80.0);
 	ThrustPitchDeg = FMath::Clamp(
-		ThrustPitchDeg + static_cast<double>(PitchInput + VirtualPitchInput) * 40.0 * DT,
+		ThrustPitchDeg + static_cast<double>(VirtualPitchInput) * 40.0 * DT,
 		-80.0, 80.0);
 	const FVector ThrustDir = GetThrustDirection();
 
@@ -539,16 +571,6 @@ void ACosmSurfaceRocket::InputThrottleAxis(float Value)
 	ThrottleRate = static_cast<double>(Value);
 }
 
-void ACosmSurfaceRocket::InputYaw(float Value)
-{
-	YawInput = Value;
-}
-
-void ACosmSurfaceRocket::InputPitch(float Value)
-{
-	PitchInput = Value;
-}
-
 void ACosmSurfaceRocket::AddCameraZoom(float Value)
 {
 	if (FMath::IsNearlyZero(Value))
@@ -622,10 +644,6 @@ void ACosmSurfaceRocket::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 	PlayerInputComponent->BindAxis(
 		TEXT("VesselThrottle"), this, &ACosmSurfaceRocket::InputThrottleAxis);
-	PlayerInputComponent->BindAxis(
-		TEXT("VesselRoll"), this, &ACosmSurfaceRocket::InputYaw);
-	PlayerInputComponent->BindAxis(
-		TEXT("VesselPitch"), this, &ACosmSurfaceRocket::InputPitch);
 	PlayerInputComponent->BindAction(
 		TEXT("VesselCutThrottle"), IE_Pressed, this,
 		&ACosmSurfaceRocket::InputCutThrottle);

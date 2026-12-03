@@ -13,6 +13,7 @@ class USpringArmComponent;
 class UStaticMeshComponent;
 class ACosmLocalMapActor;
 class UVesselDefinition;
+struct FCosmSurfaceRocketState;
 
 /**
  * Surface-world launch vehicle.
@@ -53,6 +54,9 @@ public:
 	/** Replace the design with a structured VAB recipe, preserving flight state. */
 	void ApplyVabConfig(const FCosmVabConfig& Config);
 	void ApplyCraftDefinition(UVesselDefinition* NewDesign);
+	const UVesselDefinition* GetCraftDefinition() const { return Design; }
+	void CaptureSaveState(FCosmSurfaceRocketState& OutState) const;
+	void RestoreSaveState(ACosmLocalMapActor& Map, UVesselDefinition& Craft, const FCosmSurfaceRocketState& State);
 	void RestoreStageFuelState(const TArray<double>& InStageFuelKg);
 	void RefillAllStageFuel();
 	double GetCurrentStageFuelKg() const;
@@ -87,8 +91,6 @@ protected:
 	void InputThrottleAxis(float Value);
 	void InputCutThrottle();
 	void InputStage();
-	void InputYaw(float Value);
-	void InputPitch(float Value);
 	void InputCameraZoom(float Value);
 
 	void BuildDesign();
@@ -143,8 +145,6 @@ protected:
 	FQuat EntryAttitudeInTile = FQuat::Identity;
 	double ThrustYawDeg = 0.0;
 	double ThrustPitchDeg = 0.0;
-	float YawInput = 0.0f;
-	float PitchInput = 0.0f;
 	float VirtualThrottleAxis = 0.0f;
 	float VirtualRollInput = 0.0f;
 	float VirtualPitchInput = 0.0f;

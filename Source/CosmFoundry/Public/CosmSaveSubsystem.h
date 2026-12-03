@@ -6,6 +6,10 @@
 
 class UCosmSaveGame;
 class AVessel;
+class ACosmLocalMapActor;
+class ACosmSurfaceRocket;
+class UVesselDefinition;
+struct FCosmSurfaceRocketState;
 
 /**
  * Global save/load facade for the current game instance.
@@ -29,7 +33,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cosm|Save")
 	bool SaveSlot(const FString& SlotName, FString& OutError);
 
-	/** Restore a save into the current world. */
+	/** Restore a space save in place or open the saved surface site and resume its rocket. */
 	UFUNCTION(BlueprintCallable, Category = "Cosm|Save")
 	bool LoadSlot(const FString& SlotName, FString& OutError);
 
@@ -46,6 +50,9 @@ public:
 	 *  vessel exist, then apply it once. */
 	void RequestLoadOnStartup(const FString& SlotName);
 	bool ConsumeStartupLoad(FString& OutSlotName);
+	void BindPendingSurfaceSession();
+	const FCosmSurfaceRocketState* GetPendingSurfaceState() const;
+	void FinishSurfaceRestore(ACosmLocalMapActor& Map, ACosmSurfaceRocket& Rocket);
 
 	/** Last human-readable error, for console/HUD output. */
 	const FString& GetLastError() const { return LastError; }
@@ -53,6 +60,7 @@ public:
 private:
 	bool BuildSave(UCosmSaveGame*& OutSave, FString& OutError);
 	bool ApplySave(const UCosmSaveGame& Save, FString& OutError);
+	bool QueueSurfaceRestore(UCosmSaveGame& Save, FString& OutError);
 
 	AVessel* FindSaveVessel() const;
 	static FString SanitizeSlotName(const FString& SlotName);
@@ -60,4 +68,9 @@ private:
 
 	FString LastError;
 	FString PendingStartupSlot;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCosmSaveGame> PendingSurfaceSave;
+	UPROPERTY(Transient)
+	TObjectPtr<UVesselDefinition> PendingSurfaceCraft;
 };

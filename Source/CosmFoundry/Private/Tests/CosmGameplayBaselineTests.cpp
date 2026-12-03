@@ -65,12 +65,13 @@ namespace
 		return nullptr;
 	}
 
-	// Each scenario travels to a fresh game world and polls real game ticks. All
-	// waits use wall time so a stalled simulation fails with the step's name.
+	// Poll real game ticks, normally after creating a fresh space world. Restart
+	// tests keep the launch arguments and observe the game's own world selection.
 	class FGameplayScenario final : public IAutomationLatentCommand
 	{
 	public:
-		explicit FGameplayScenario(FAutomationTestBase& InTest) : Test(InTest) {}
+		explicit FGameplayScenario(FAutomationTestBase& InTest, bool bOpenFreshSpace = true)
+			: Test(InTest), bRequestedTravel(!bOpenFreshSpace), bStarted(!bOpenFreshSpace) {}
 
 		void AddStep(const TCHAR* Description, TFunction<bool(ACosmPlayerController&)> Run)
 		{
@@ -1184,7 +1185,19 @@ bool FCosmBaselineSchema3WorldRestore::RunTest(const FString& Parameters)
 		};
 		FString Error;
 		const bool bSaved = Save->SaveSlot(Slot, Error);
-		if (!TestTrue(FString::Printf(TEXT("Write schema 3 (%s)"), *Error), bSaved))
+		if (!TestTrue(FString::Printf(TEXT("Write the world save (%s)"), *Error), bSaved))
+		{
+			return true;
+		}
+		// The space fields used by schema 3 are unchanged. Exercise that header
+		// version explicitly so this test also runs after the surface format bump.
+		UCosmSaveGame* Legacy = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		if (!TestNotNull(TEXT("Read the space payload"), Legacy))
+		{
+			return true;
+		}
+		Legacy->Header.Schema = 3;
+		if (!TestTrue(TEXT("Write a schema 3 fixture"), UGameplayStatics::SaveGameToSlot(Legacy, Slot, 0)))
 		{
 			return true;
 		}
@@ -1337,7 +1350,7 @@ bool FCosmModSaveRestart::RunTest(const FString& Parameters)
 		{
 			return true;
 		}
-		TestEqual(TEXT("The save uses schema 3"), DiskSave->Header.Schema, 3);
+		TestEqual(TEXT("The save uses the current schema"), DiskSave->Header.Schema, UCosmSaveGame::CurrentSchema);
 		TestEqual(TEXT("The save pins the required package version"),
 			DiskSave->Header.RequiredPackages.FindRef(TEXT("example.flightpack")), FString(TEXT("1.0.0")));
 		const FCosmVesselSave* Expected = DiskSave->Vessels.FindByPredicate([](const FCosmVesselSave& Vessel) { return Vessel.bControlled; });
@@ -1366,7 +1379,7 @@ bool FCosmModSaveRestart::RunTest(const FString& Parameters)
 			&& TestTrue(TEXT("The ship uses the saved reference body"), Restored->GetBodyRelativeState(Home.Handle, Position, Velocity)))
 		{
 			TestTrue(TEXT("Body-relative position survives restart"), Position.Equals(Expected->BodyPositionM, 0.01));
-			TestTrue(TEXT("Body-relative velocity survives restart"), Velocity.Equals(Expected->UniVelMps, 0.01));
+			TestTrue(TEXT("Body-relative velocity survives restart"), Velocity.Equals(Expected->BodyVelocityMps, 0.01));
 		}
 		return true;
 	});
@@ -1398,6 +1411,141 @@ bool FCosmModSaveMissingPackage::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Rejected restore preserves the vessel's fuel"), Original->GetFuelKg(), Fuel);
 		TestTrue(TEXT("The rejected save remains available on disk"), Save->DoesSlotExist(Slot));
 		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSaveSurfaceFlight, "CosmFoundry.Persistence.SaveSurfaceFlight", GameplayFlags)
+bool FCosmSaveSurfaceFlight::RunTest(const FString& Parameters)
+{
+	FString Slot;
+	if (!TestTrue(TEXT("A new slot is named with -CosmRoundTripSlot"), FParse::Value(FCommandLine::Get(), TEXT("CosmRoundTripSlot="), Slot)))
+	{
+		return false;
+	}
+	FGameplayScenario* Scenario = new FGameplayScenario(*this, false);
+	Scenario->AddStep(TEXT("boarding and launching the independent surface rocket"), [this](ACosmPlayerController& Controller)
+	{
+		if (!TestTrue(TEXT("The first process starts with -CosmSurface"), Controller.IsSurfaceWorld()))
+		{
+			return true;
+		}
+		Controller.CosmRocket();
+		if (Cast<ACosmSurfaceRocket>(Controller.GetPawn()))
+		{
+			Controller.CosmLaunch();
+			return true;
+		}
+		return false;
+	});
+	Scenario->AddStep(TEXT("liftoff before applying a pitch input"), [](ACosmPlayerController& Controller)
+	{
+		const ACosmSurfaceRocket* Rocket = CastChecked<ACosmSurfaceRocket>(Controller.GetPawn());
+		if (Rocket->GetAGLM() < 8.0)
+		{
+			return false;
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Up, IE_Pressed, 1.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("a small pitch change before releasing the input"), [this](ACosmPlayerController& Controller)
+	{
+		const ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(Controller.GetPawn());
+		if (!TestTrue(TEXT("Pitch input moves the surface rocket before it climbs past 1 km"), Rocket && Rocket->GetAGLM() < 1000.0))
+		{
+			return true;
+		}
+		FCosmSurfaceRocketState Live;
+		Rocket->CaptureSaveState(Live);
+		if (Live.ThrustPitchDeg < 6.0)
+		{
+			return false;
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Up, IE_Released, 0.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("saving under thrust after real liftoff"), [this, Slot](ACosmPlayerController& Controller)
+	{
+		ACosmSurfaceRocket* Rocket = CastChecked<ACosmSurfaceRocket>(Controller.GetPawn());
+		if (Rocket->GetAGLM() < 40.0)
+		{
+			return false;
+		}
+		Controller.CosmSaveSlot(Slot);
+		const UCosmSaveGame* DiskSave = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		if (TestNotNull(TEXT("The gameplay save entry writes the slot"), DiskSave))
+		{
+			const FCosmSurfaceRocketState& Saved = DiskSave->SurfaceRocket;
+			TestTrue(TEXT("The airborne rocket's identity and control are saved"),
+				Saved.PersistentId == Rocket->GetPersistentId() && Saved.bControlled && !Saved.bOnPad);
+			TestTrue(TEXT("The flight snapshot records powered climb and steering in the saved tile"),
+				Saved.VelocityMps.Z > 1.0 && Saved.ThrustPitchDeg > 1.0 && Saved.Throttle > 0.9);
+			TestTrue(TEXT("The in-flight save contains the design and the exact remaining stage fuel"),
+				!Saved.Parts.IsEmpty() && Saved.StageFuelKg == Rocket->GetStageFuelKgArray());
+		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmResumeSurfaceFlight, "CosmFoundry.Persistence.ResumeSurfaceFlight", GameplayFlags)
+bool FCosmResumeSurfaceFlight::RunTest(const FString& Parameters)
+{
+	FString Slot;
+	if (!TestTrue(TEXT("Restart requests the saved slot with -CosmLoadSlot"), FParse::Value(FCommandLine::Get(), TEXT("CosmLoadSlot="), Slot)))
+	{
+		return false;
+	}
+	const UCosmSaveGame* DiskSave = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+	if (!TestNotNull(TEXT("Read the surface snapshot from the previous process"), DiskSave))
+	{
+		return false;
+	}
+	const FCosmSurfaceRocketState Expected = DiskSave->SurfaceRocket;
+	const double SavedTime = DiskSave->Header.UniverseTimeSec;
+	const double GravityMps2 = DiskSave->Session.Landing.SurfaceGravity;
+	FGameplayScenario* Scenario = new FGameplayScenario(*this, false);
+	Scenario->AddStep(TEXT("the startup loader to enter the saved site and possess its rocket"), [this, Expected, SavedTime, GravityMps2](ACosmPlayerController& Controller)
+	{
+		ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(Controller.GetPawn());
+		if (!Controller.IsSurfaceWorld() || !Rocket)
+		{
+			return false;
+		}
+		FCosmSurfaceRocketState Restored;
+		Rocket->CaptureSaveState(Restored);
+		TestTrue(TEXT("The new process resumes the same airborne rocket and stage"),
+			Restored.PersistentId == Expected.PersistentId && Restored.Stage == Expected.Stage && !Restored.bOnPad);
+		TestEqual(TEXT("The saved steering angle survives restart"), Restored.ThrustPitchDeg, Expected.ThrustPitchDeg, 0.01);
+		TestEqual(TEXT("The throttle stays applied after restart"), Restored.Throttle, Expected.Throttle, 0.01);
+		if (TestTrue(TEXT("The restored stage has a fuel record"), Restored.StageFuelKg.IsValidIndex(Restored.Stage)
+			&& Expected.StageFuelKg.IsValidIndex(Expected.Stage)))
+		{
+			const double Elapsed = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime() - SavedTime;
+			const FCosmVesselStats& Stats = Rocket->GetStats();
+			const double ThrustN = Stats.MaxThrustN * Expected.Throttle;
+			const double FlowKgSec = ThrustN / (Stats.IspSec * 9.80665);
+			const double BurnedKg = Expected.StageFuelKg[Expected.Stage] - Restored.StageFuelKg[Restored.Stage];
+			TestTrue(TEXT("Restart retains the saved fuel apart from the first few simulation ticks"),
+				Elapsed >= 0.0 && Elapsed < 1.0 && FMath::IsNearlyEqual(BurnedKg, FlowKgSec * Elapsed, FlowKgSec * 0.06));
+			const FVector ThrustAxis = (Expected.EntryAttitude * FRotator(Expected.ThrustPitchDeg, 0.0, Expected.ThrustYawDeg).Quaternion()).GetAxisZ();
+			const double AverageMassKg = FMath::Max(1.0, Stats.DryMassKg + Rocket->GetFuelKg() + BurnedKg * 0.5);
+			const FVector Acceleration = ThrustAxis * (ThrustN / AverageMassKg) - FVector::UpVector * GravityMps2;
+			const FVector PredictedVelocity = Expected.VelocityMps + Acceleration * Elapsed;
+			const FVector PredictedPosition = Expected.PositionM + (Expected.VelocityMps + PredictedVelocity) * (0.5 * Elapsed);
+			TestTrue(TEXT("Position and velocity follow the saved trajectory after live ticks"),
+				Restored.PositionM.Equals(PredictedPosition, 0.5 + PredictedVelocity.Size() * 0.06)
+				&& Restored.VelocityMps.Equals(PredictedVelocity, 0.5 + Acceleration.Size() * 0.06));
+		}
+		return true;
+	});
+	Scenario->AddStep(TEXT("the restored rocket to keep climbing and consuming propellant"), [Expected](ACosmPlayerController& Controller)
+	{
+		const ACosmSurfaceRocket* Rocket = CastChecked<ACosmSurfaceRocket>(Controller.GetPawn());
+		return Rocket->GetTilePositionM().Z > Expected.PositionM.Z + 15.0
+			&& Rocket->GetCurrentStageFuelKg() < Expected.StageFuelKg[Expected.Stage] - 1.0;
 	});
 	AddCommand(Scenario);
 	return true;

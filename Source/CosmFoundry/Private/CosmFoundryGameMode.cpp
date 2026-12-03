@@ -42,6 +42,8 @@
 #include "CosmPlanetActor.h"
 #include "CosmPlanetTypes.h"
 #include "CosmPlayerController.h"
+#include "CosmSaveGame.h"
+#include "CosmSaveSubsystem.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmSpaceSky.h"
 #include "CosmSurfaceCharacter.h"
@@ -213,6 +215,10 @@ void ACosmFoundryGameMode::InitGame(const FString& MapName, const FString& Optio
 	UCosmSessionSubsystem* Session = GetSessionSubsystem();
 	if (Session)
 	{
+		if (UCosmSaveSubsystem* Save = GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>())
+		{
+			Save->BindPendingSurfaceSession();
+		}
 		// Dev switch for smoke tests: boot straight into a default surface site.
 		if (!Session->Landing.bValid && FParse::Param(FCommandLine::Get(), TEXT("CosmSurface")))
 		{
@@ -1116,6 +1122,8 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 	StripForeignLevelActors();
 
 	UCosmSessionSubsystem* Session = GetSessionSubsystem();
+	UCosmSaveSubsystem* Save = GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+	const FCosmSurfaceRocketState* SurfaceRestore = Save ? Save->GetPendingSurfaceState() : nullptr;
 	FCosmLandingSite Site;
 	if (Session && Session->Landing.bValid)
 	{
@@ -1157,7 +1165,7 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 			this, SystemPath, SurfaceBodies, SurfaceHome,
 			LoadedPlanets, SurfaceLoadError))
 		{
-			const FName BodyName = Session && Session->FlightHandoff.Mode == ECosmHandoffMode::EntryToSurface
+			const FName BodyName = Session && (SurfaceRestore || Session->FlightHandoff.Mode == ECosmHandoffMode::EntryToSurface)
 				? Session->FlightHandoff.BodyName : NAME_None;
 			for (const FCosmSystemBodyDef& Candidate : SurfaceBodies)
 			{
@@ -1200,7 +1208,11 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 			&& Session->FlightHandoff.Mode == ECosmHandoffMode::EntryToSurface;
 
 		FVector2D PadLocal = LocalMap->GetLandingPointLocalM() + FVector2D(40.0, 40.0);
-		if (bEntry)
+		if (SurfaceRestore)
+		{
+			PadLocal = SurfaceRestore->PadLocalM;
+		}
+		else if (bEntry)
 		{
 			PadLocal = LocalMap->GetLandingPointLocalM();
 		}
@@ -1246,11 +1258,16 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 			{
 				SurfaceRocket->ApplyCraftDefinition(Session->HandoffCraft);
 			}
-			else if (Session && Session->bHasVabConfig)
+			else if (!SurfaceRestore && Session && Session->bHasVabConfig)
 			{
 				SurfaceRocket->ApplyVabConfig(Session->VabConfig);
 			}
-			if (bEntry)
+			if (SurfaceRestore)
+			{
+				RestoredSurfaceRocketControl = SurfaceRestore->bControlled;
+				Save->FinishSurfaceRestore(*LocalMap, *SurfaceRocket);
+			}
+			else if (bEntry)
 			{
 				const FCosmFlightHandoff& Snapshot = Session->FlightHandoff;
 				if (Snapshot.VesselId.IsValid())
@@ -1481,7 +1498,7 @@ void ACosmFoundryGameMode::PlacePlayerPawn(APlayerController* NewPlayer)
 
 	if (bSurfaceWorld)
 	{
-		if (SurfaceRocket && SurfaceRocket->IsEntrySpawn())
+		if (SurfaceRocket && RestoredSurfaceRocketControl.Get(SurfaceRocket->IsEntrySpawn()))
 		{
 			if (NewPlayer->GetPawn() != SurfaceRocket)
 			{

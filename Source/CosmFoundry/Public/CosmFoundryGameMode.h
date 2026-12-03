@@ -41,6 +41,7 @@ public:
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 
 	ACosmLocalMapActor* GetLocalMap() const { return LocalMap; }
+	const ACosmSurfaceRocket* GetSurfaceRocket() const { return SurfaceRocket; }
 
 protected:
 	/** Star system, orbits, shells, vessels: the unchanged space layer. */
@@ -55,6 +56,7 @@ protected:
 
 	/** Place the player in the current layer (called from both setup and login). */
 	void PlacePlayerPawn(APlayerController* NewPlayer);
+	TOptional<bool> RestoredSurfaceRocketControl;
 
 	UCosmSessionSubsystem* GetSessionSubsystem() const;
 
