@@ -5,8 +5,6 @@
 
 ACosmConstructionSite::ACosmConstructionSite()
 {
-	PrimaryActorTick.bCanEverTick = true;
-
 	MeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	SetRootComponent(MeshComp);
 	MeshComp->SetMobility(EComponentMobility::Movable);
@@ -41,6 +39,7 @@ void ACosmConstructionSite::InitFromDefinition(UBuildingDefinition* InDef, bool 
 	}
 	else
 	{
+		PersistentId = FGuid::NewGuid();
 		State = BuildingDef->BuildTimeSec > 0.0 ? EConstructionState::Constructing : EConstructionState::Active;
 		SetActorEnableCollision(State == EConstructionState::Active);
 	}
@@ -54,6 +53,7 @@ EConstructionState ACosmConstructionSite::ConfirmPlacement()
 	}
 
 	SetActorEnableCollision(true);
+	PersistentId = FGuid::NewGuid();
 	if (BuildingDef && BuildingDef->BuildTimeSec > 0.0)
 	{
 		State = EConstructionState::Constructing;
@@ -66,17 +66,28 @@ EConstructionState ACosmConstructionSite::ConfirmPlacement()
 	return State;
 }
 
-void ACosmConstructionSite::Tick(float DeltaTime)
+void ACosmConstructionSite::AdvanceConstruction(double RealDeltaSec)
 {
-	Super::Tick(DeltaTime);
-
 	if (State == EConstructionState::Constructing && BuildingDef)
 	{
-		BuildProgressSec += static_cast<double>(DeltaTime);
+		BuildProgressSec = FMath::Min(BuildProgressSec + RealDeltaSec, BuildingDef->BuildTimeSec);
 		if (BuildProgressSec >= BuildingDef->BuildTimeSec)
 		{
 			State = EConstructionState::Active;
 			SetActorEnableCollision(true);
 		}
 	}
+}
+
+void ACosmConstructionSite::SetSurfaceAnchor(FCosmBodyHandle Body, const FVector& PositionM)
+{
+	AnchorBody = Body;
+	AnchorPositionM = PositionM;
+}
+
+void ACosmConstructionSite::RestoreProgress(const FGuid& Id, double ProgressSec)
+{
+	PersistentId = Id;
+	BuildProgressSec = 0.0;
+	AdvanceConstruction(ProgressSec);
 }

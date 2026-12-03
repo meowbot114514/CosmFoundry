@@ -2766,25 +2766,22 @@ void ACosmPlayerController::IssueEntryHandoff()
 	UWorld* World = GetWorld();
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	UCosmTimeSubsystem* Time = World
-		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	UCosmOriginSubsystem* Origin = World
-		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
-	if (!Vessel || !Orbit || !Origin)
+	if (!Vessel || !Orbit)
 	{
 		CosmShowMessage(TEXT("Entry handoff needs a possessed vessel in space"), FColor::Orange);
 		return;
 	}
 
-	const FVector UniPosM = Vessel->GetUniversePosMeters();
-	const FCosmBodyHandle Soi = Orbit->FindSOIBody(UniPosM);
+	const double EpochSec = Vessel->GetStateUniverseTimeSec();
+	const FCosmBodyHandle Soi = Orbit->FindSOIBodyAtTime(Vessel->GetUniversePosMeters(), EpochSec);
 	FCosmBodyInfo Info;
-	if (!Orbit->GetBodyInfo(Soi, Info) || !Info.bHasSurface)
+	FVector RelPosM, BodyRelVelocity;
+	if (!Orbit->GetBodyInfoAtTime(Soi, EpochSec, Info) || !Info.bHasSurface
+		|| !Vessel->GetBodyRelativeState(Soi, RelPosM, BodyRelVelocity))
 	{
 		CosmShowMessage(TEXT("No surface body in this SOI"), FColor::Orange);
 		return;
 	}
-	const FVector RelPosM = UniPosM - Info.UniPosM;
 	const double DistanceM = RelPosM.Size();
 	const double AltitudeM = DistanceM - Info.SurfaceRadiusM;
 	if (DistanceM < 1.0 || AltitudeM <= 0.0 || AltitudeM > 100000.0)
@@ -2813,35 +2810,29 @@ void ACosmPlayerController::IssueEntryHandoff()
 		return;
 	}
 
-	Session->Landing = Site;
-	Session->bSurfaceMode = true;
-	Session->HandoffMode = ECosmHandoffMode::EntryToSurface;
-	Session->HandoffDirection = Dir;
-	Session->HandoffAltitudeM = AltitudeM;
-	Session->HandoffFuelKg = Vessel->GetFuelKg();
-	Session->bHasStageFuelState = true;
-	Session->HandoffStageFuelKg = Vessel->GetStageFuelKgArray();
-	Session->HandoffStage = Vessel->GetCurrentStage();
-	const FVector BodyRelVelocity = Vessel->GetUniverseVelMps();
-	Session->HandoffVerticalSpeedMps = FVector::DotProduct(BodyRelVelocity, Dir);
-	Session->bHasHandoffFlightState = true;
-	Session->HandoffLocalPositionM = RelPosM;
-	Session->HandoffLocalVelocityMps = BodyRelVelocity;
-	// Keep the vessel attitude for the ground-side entry vehicle.
-	const FVector BodyUp = Vessel->GetActorUpVector().GetSafeNormal();
-	const FVector BodyForward = Vessel->GetActorForwardVector().GetSafeNormal();
-	Session->HandoffAttitudeUp = BodyUp;
-	Session->HandoffAttitudeForward = BodyForward;
-	Session->HandoffDatumAltitudeM = DistanceM - Info.SurfaceRadiusM;
-	Session->SpaceTimeSec = Time ? Time->GetUniverseTime() : 0.0;
+	FCosmFlightHandoff Snapshot;
+	Snapshot.Mode = ECosmHandoffMode::EntryToSurface;
+	Snapshot.Frame = ECosmHandoffFrame::BodyCentredInertial;
+	Snapshot.BodyName = Info.Name;
+	Snapshot.EpochSec = EpochSec;
+	Snapshot.Direction = Dir;
+	Snapshot.AltitudeM = AltitudeM;
+	Snapshot.DatumAltitudeM = AltitudeM;
+	Snapshot.BodyPositionM = RelPosM;
+	Snapshot.BodyVelocityMps = BodyRelVelocity;
+	Snapshot.BodyAttitude = Vessel->GetActorQuat();
+	Snapshot.VerticalSpeedMps = BodyRelVelocity | Dir;
+	Snapshot.FuelKg = Vessel->GetFuelKg();
+	Snapshot.bHasStageFuel = true;
+	Snapshot.StageFuelKg = Vessel->GetStageFuelKgArray();
+	Snapshot.Stage = Vessel->GetCurrentStage();
+	Session->BeginFlightHandoff(Snapshot, Site, Vessel->GetVesselDefinition());
 	bEntryHandoffIssued = true;
 
 	UE_LOG(LogTemp, Display,
-		TEXT("CosmEntry: handoff to surface at %.1f km, v=(%.0f,%.0f,%.0f) m/s (vr %.0f, vh %.0f), stage=%d fuel=%.0f kg"),
-		AltitudeM / 1000.0, BodyRelVelocity.X, BodyRelVelocity.Y, BodyRelVelocity.Z,
-		Session->HandoffVerticalSpeedMps,
-		FVector::Dist(BodyRelVelocity, Dir * Session->HandoffVerticalSpeedMps),
-		Session->HandoffStage, Session->HandoffFuelKg);
+		TEXT("CosmEntry: handing off %s at %.1f km datum (t=%.3f s), stage=%d fuel=%.1f kg, v=%s m/s"),
+		*Snapshot.BodyName.ToString(), Snapshot.DatumAltitudeM / 1000.0,
+		Snapshot.EpochSec, Snapshot.Stage, Snapshot.FuelKg, *Snapshot.BodyVelocityMps.ToString());
 
 	UGameplayStatics::OpenLevel(this, FName(CosmSurface::TransitionLevel));
 }
@@ -13783,7 +13774,7 @@ bool ACosmPlayerController::EnterEvaAtSite(
 			Session->Landing = Site;
 			// Shared-world EVA is not the legacy surface level.
 			Session->bSurfaceMode = false;
-			Session->HandoffMode = ECosmHandoffMode::None;
+			Session->FlightHandoff = FCosmFlightHandoff{};
 			Session->SpaceTimeSec = Time ? Time->GetUniverseTime() : 0.0;
 		}
 	}

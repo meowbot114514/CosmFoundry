@@ -27,6 +27,11 @@ void UCosmBuildManager::Deinitialize()
 void UCosmBuildManager::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	PlacedBuildings.RemoveAll([](const auto& Site) { return !IsValid(Site.Get()); });
+	for (ACosmConstructionSite* Site : PlacedBuildings)
+	{
+		Site->AdvanceConstruction(DeltaTime);
+	}
 
 	if (GEngine && !PlacedBuildings.IsEmpty())
 	{
@@ -135,6 +140,7 @@ void UCosmBuildManager::UpdateGhostPlacement(const FHitResult& Hit, const FCosmS
 
 	Ghost->SetActorHiddenInGame(false);
 	Ghost->SetActorLocation(Hit.ImpactPoint + Hit.ImpactNormal * 50.0);
+	Ghost->SetSurfaceAnchor(Surface.Body, Surface.BodyRelativeM + Hit.ImpactNormal * 0.5);
 
 	// The hit normal and sample radial direction share the same axes.
 	bool bValid = true;
@@ -215,4 +221,17 @@ void UCosmBuildManager::GetNetworkFlows(TMap<FName, double>& OutProduction, TMap
 			OutConsumption.FindOrAdd(C.Key) += C.Value;
 		}
 	}
+}
+
+void UCosmBuildManager::ReplaceBuildings(TArray<TObjectPtr<ACosmConstructionSite>>&& Buildings)
+{
+	CancelPlaceMode();
+	for (ACosmConstructionSite* Site : PlacedBuildings)
+	{
+		if (IsValid(Site))
+		{
+			Site->Destroy();
+		}
+	}
+	PlacedBuildings = MoveTemp(Buildings);
 }
