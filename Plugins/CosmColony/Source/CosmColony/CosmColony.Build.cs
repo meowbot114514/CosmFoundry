@@ -11,8 +11,7 @@ public class CosmColony : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"CosmCore",
-			"CosmOrbital"
+			"CosmCore"
 		});
 	}
 }

@@ -48,6 +48,7 @@ public:
 	bool EnterVab(ACosmPlayerController* PC);
 	void ExitVab(bool bApplyCraft);
 	bool IsInVab() const { return bInVab; }
+	AVessel* GetEditingVessel() const { return SourceVessel.Get(); }
 	bool IsLocalMapMode() const { return bLocalMapMode; }
 
 	void BuildDefaultCraft();
@@ -93,6 +94,7 @@ public:
 	bool CanRedo() const { return RedoStack.Num() > 0; }
 	void SaveCraft();
 	void LoadCraft();
+	bool LoadCatalogCraft(FName DefinitionId);
 	FString GetCraftName() const { return CraftName; }
 	void SetCraftName(const FString& Name);
 
@@ -290,5 +292,6 @@ private:
 		int32 SymmetryIndex, int32 InSymmetryCount);
 	void FinishLaunch();
 	FString CraftFilePath() const;
+	bool LoadCraftFile(const FString& Path, bool bUseSavedName);
 	void DrawVabDebug();
 };

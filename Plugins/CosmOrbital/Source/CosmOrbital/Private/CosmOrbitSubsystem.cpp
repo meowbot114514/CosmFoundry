@@ -3,9 +3,7 @@
 #include "CosmArchTrace.h"
 
 #include "CosmOriginSubsystem.h"
-#include "CosmPlanetActor.h"
 #include "CosmTimeSubsystem.h"
-#include "Stats/Stats.h"
 
 void UCosmOrbitSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -13,15 +11,23 @@ void UCosmOrbitSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Bodies.Empty();
 	RootHandle = FCosmBodyHandle();
 	NextHandleId = 1;
+	UCosmTimeSubsystem* Time = Collection.InitializeDependency<UCosmTimeSubsystem>();
+	Time->OnStepAdvanced().AddUObject(this, &UCosmOrbitSubsystem::AdvanceEphemeris);
+	Collection.InitializeDependency<UCosmOriginSubsystem>()->SetOrbitDriven(true);
 }
 
 void UCosmOrbitSubsystem::Deinitialize()
 {
+	if (UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>())
+	{
+		Time->OnStepAdvanced().RemoveAll(this);
+	}
+	EphemerisUpdated.Clear();
 	Bodies.Empty();
 	Super::Deinitialize();
 }
 
-const FCosmBodyRecord* UCosmOrbitSubsystem::FindRecord(const FCosmBodyHandle& Handle) const
+const UCosmOrbitSubsystem::FCosmBodyRecord* UCosmOrbitSubsystem::FindRecord(const FCosmBodyHandle& Handle) const
 {
 	return Handle.IsValid() ? Bodies.Find(Handle.Handle) : nullptr;
 }
@@ -40,7 +46,7 @@ void UCosmOrbitSubsystem::ResolveBodyState(
 	FVector& OutPosM,
 	FVector& OutVelMps) const
 {
-	if (!Rec.Parent.IsValid())
+	if (!Rec.Info.ParentHandle.IsValid())
 	{
 		// Root (star) sits at the universe origin, motionless.
 		OutPosM = FVector::ZeroVector;
@@ -48,7 +54,7 @@ void UCosmOrbitSubsystem::ResolveBodyState(
 		return;
 	}
 
-	const FCosmBodyRecord* Parent = FindRecord(Rec.Parent);
+	const FCosmBodyRecord* Parent = FindRecord(Rec.Info.ParentHandle);
 	if (!Parent)
 	{
 		OutPosM = FVector::ZeroVector;
@@ -61,7 +67,7 @@ void UCosmOrbitSubsystem::ResolveBodyState(
 	ResolveBodyState(*Parent, UniverseTimeSec, ParentPosM, ParentVelMps);
 
 	CosmKepler::FOrbitalState State;
-	if (!CosmKepler::SolveState(Rec.Elements, Parent->GM, UniverseTimeSec, State))
+	if (!CosmKepler::SolveState(Rec.Elements, Parent->Info.GM, UniverseTimeSec, State))
 	{
 		OutPosM = ParentPosM;
 		OutVelMps = ParentVelMps;
@@ -75,21 +81,9 @@ void UCosmOrbitSubsystem::ResolveAllPositions(double UniverseTimeSec)
 {
 	for (TPair<int32, FCosmBodyRecord>& Pair : Bodies)
 	{
-		ResolveBodyState(
-			Pair.Value, UniverseTimeSec,
-			Pair.Value.CachedUniM, Pair.Value.CachedUniVelMps);
-	}
-}
-
-void UCosmOrbitSubsystem::PushToActors()
-{
-	for (TPair<int32, FCosmBodyRecord>& Pair : Bodies)
-	{
-		FCosmBodyRecord& R = Pair.Value;
-		if (ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(R.Actor.Get()))
-		{
-			Planet->SetUniversePosMeters(R.CachedUniM);
-		}
+		FCosmBodyInfo& Info = Pair.Value.Info;
+		ResolveBodyState(Pair.Value, UniverseTimeSec, Info.UniPosM, Info.UniVelMps);
+		Info.UniverseTimeSec = UniverseTimeSec;
 	}
 }
 
@@ -122,100 +116,73 @@ void UCosmOrbitSubsystem::FeedFrameAnchor()
 	}
 }
 
-void UCosmOrbitSubsystem::Tick(float DeltaTime)
+void UCosmOrbitSubsystem::AdvanceEphemeris(const FCosmSimulationStep& Step)
 {
-	Super::Tick(DeltaTime);
-
-	UWorld* World = GetWorld();
-	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	if (!Time)
-	{
-		return;
-	}
-
-	ResolveAllPositions(Time->GetUniverseTime());
-	PushToActors();
+	ResolveAllPositions(Step.EndUniverseTimeSec);
 	FeedFrameAnchor();
-
-	// Drive the floating origin explicitly, after this frame's planet
-	// positions have been pushed and the frame anchor has been fed. Letting
-	// the origin's own world-subsystem tick run in registration order (Core
-	// before Orbital) made it drag by the previous frame's body motion while
-	// the planet actors used the current motion; the residual (the change in
-	// orbital velocity per frame) moved the terrain relative to the vessel.
-	if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
+	if (UCosmOriginSubsystem* Origin = GetWorld()->GetSubsystem<UCosmOriginSubsystem>())
 	{
-		Origin->SetOrbitDriven(true);
-		Origin->TickAfterOrbit(DeltaTime);
+		Origin->TickAfterOrbit(Step.RealDeltaTimeSec);
 	}
-}
-
-TStatId UCosmOrbitSubsystem::GetStatId() const
-{
-	RETURN_QUICK_DECLARE_CYCLE_STAT(UCosmOrbitSubsystem, STATGROUP_Tickables);
+	EphemerisUpdated.Broadcast();
 }
 
 FCosmBodyHandle UCosmOrbitSubsystem::RegisterBody(const FCosmBodySpec& Spec)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("RegisterBody"), TEXT("Orbit"));
-	FCosmBodyRecord R;
-	R.Name = Spec.BodyName;
-	R.Parent = Spec.Parent;
-	R.Elements = Spec.Elements;
-	R.PlanetDef = Spec.PlanetDefinition;
-	R.Actor = Spec.PlanetActor;
-
-	if (Spec.GMOverride > 0.0)
+	FCosmBodyRecord Record;
+	Record.Elements = Spec.Elements;
+	FCosmBodyInfo& Info = Record.Info;
+	Info.Name = Spec.BodyName;
+	Info.ParentHandle = Spec.Parent;
+	Info.GM = Spec.GM;
+	Info.bHasSurface = Spec.bHasSurface;
+	Info.SurfaceRadiusM = Spec.SurfaceRadiusM;
+	Info.VisualRadiusM = Spec.VisualRadiusM;
+	Info.MapColor = Spec.MapColor;
+	Info.AtmosphereTopM = Spec.AtmosphereTopM;
+	Info.AtmosphereDensityKgM3 = Spec.AtmosphereDensityKgM3;
+	Info.AtmosphereScaleHeightM = FMath::Max(Spec.AtmosphereScaleHeightM, 1.0);
+	Info.MaxSettledGroundWarpRate = Spec.MaxSettledGroundWarpRate;
+	Info.MaxAtmosphereWarpRate = Spec.MaxAtmosphereWarpRate;
+	Info.MaxSpaceWarpRate = Spec.MaxSpaceWarpRate;
+	Info.SafeWarpAltitudeM = Spec.SafeWarpAltitudeM;
+	if (Info.bHasSurface && Info.SafeWarpAltitudeM <= 0.0)
 	{
-		R.GM = Spec.GMOverride;
+		Info.SafeWarpAltitudeM = Info.AtmosphereTopM > 0.0 ? Info.AtmosphereTopM + 10000.0 : 50000.0;
 	}
-	else if (Spec.PlanetDefinition)
-	{
-		R.GM = Spec.PlanetDefinition->GetGM();
-	}
-	R.SurfaceRadiusM = Spec.PlanetDefinition ? Spec.PlanetDefinition->RadiusMeters : 0.0;
-	R.VisualRadiusM = Spec.VisualRadiusM;
-	R.MapColor = Spec.MapColor;
 
-	// SOI radius: override > KSP-style a*(mu/muParent)^0.4 > radius fallback.
+	// Explicit values take precedence over the patched-conic default.
 	if (Spec.SOIRadiusOverrideM > 0.0)
 	{
-		R.SOIRadiusM = Spec.SOIRadiusOverrideM;
+		Info.SOIRadiusM = Spec.SOIRadiusOverrideM;
 	}
 	else if (!Spec.Parent.IsValid())
 	{
-		R.SOIRadiusM = 1.0e13;
+		Info.SOIRadiusM = 1.0e13;
 	}
-	else if (Spec.PlanetDefinition)
+	else if (Spec.bHasSurface)
 	{
 		const FCosmBodyRecord* Parent = FindRecord(Spec.Parent);
-		if (Parent && Parent->GM > 0.0 && R.GM > 0.0 && Spec.Elements.SemiMajorAxisM > 0.0)
-		{
-			R.SOIRadiusM = Spec.Elements.SemiMajorAxisM * FMath::Pow(R.GM / Parent->GM, 0.4);
-		}
-		else
-		{
-			R.SOIRadiusM = R.SurfaceRadiusM * 50.0;
-		}
+		Info.SOIRadiusM = Parent && Parent->Info.GM > 0.0 && Info.GM > 0.0 && Spec.Elements.SemiMajorAxisM > 0.0
+			? Spec.Elements.SemiMajorAxisM * FMath::Pow(Info.GM / Parent->Info.GM, 0.4)
+			: Info.SurfaceRadiusM * 50.0;
 	}
 
-	FCosmBodyHandle H;
-	H.Handle = NextHandleId++;
-	R.Handle = H;
-	Bodies.Add(H.Handle, R);
-
+	FCosmBodyHandle Handle;
+	Handle.Handle = NextHandleId++;
+	Info.Handle = Handle;
 	if (!Spec.Parent.IsValid())
 	{
-		RootHandle = H;
+		RootHandle = Handle;
 	}
 
-	// Resolve immediately so world setup can read the position.
-	UCosmTimeSubsystem* Time = GetWorld() ? GetWorld()->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	FCosmBodyRecord& Stored = Bodies[H.Handle];
-	FVector StoredVel;
-	ResolveBodyState(Stored, Time ? Time->GetUniverseTime() : 0.0, Stored.CachedUniM, StoredVel);
-	Stored.CachedUniVelMps = StoredVel;
-	return H;
+	// World setup can query a newly registered body before the first tick.
+	const UCosmTimeSubsystem* Time = GetWorld() ? GetWorld()->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	Info.UniverseTimeSec = Time ? Time->GetUniverseTime() : 0.0;
+	ResolveBodyState(Record, Info.UniverseTimeSec, Info.UniPosM, Info.UniVelMps);
+	Bodies.Add(Handle.Handle, MoveTemp(Record));
+	return Handle;
 }
 
 void UCosmOrbitSubsystem::ClearAllBodies()
@@ -229,7 +196,7 @@ bool UCosmOrbitSubsystem::GetBodyPosition(const FCosmBodyHandle& Handle, FVector
 {
 	if (const FCosmBodyRecord* R = FindRecord(Handle))
 	{
-		OutUniM = R->CachedUniM;
+		OutUniM = R->Info.UniPosM;
 		return true;
 	}
 	return false;
@@ -243,42 +210,24 @@ bool UCosmOrbitSubsystem::GetBodyInfo(const FCosmBodyHandle& Handle, FCosmBodyIn
 		return false;
 	}
 
-	OutInfo.Name = R->Name;
-	OutInfo.Handle = R->Handle;
-	OutInfo.UniPosM = R->CachedUniM;
-	OutInfo.UniVelMps = R->CachedUniVelMps;
-	OutInfo.GM = R->GM;
-	OutInfo.SOIRadiusM = R->SOIRadiusM;
-	OutInfo.SurfaceRadiusM = R->SurfaceRadiusM;
-	OutInfo.bHasSurface = R->PlanetDef != nullptr;
-	OutInfo.ParentHandle = R->Parent;
-	OutInfo.MapColor = R->MapColor;
-	OutInfo.AtmosphereTopM = R->PlanetDef ? R->PlanetDef->Atmosphere.TopAltitudeMeters : 0.0;
-	OutInfo.AtmosphereDensityKgM3 = R->PlanetDef
-		? R->PlanetDef->Atmosphere.SeaLevelDensity : 0.0;
-	OutInfo.AtmosphereScaleHeightM = R->PlanetDef
-		? FMath::Max(R->PlanetDef->Atmosphere.ScaleHeightMeters, 1.0) : 8500.0;
-	if (R->PlanetDef)
+	OutInfo = R->Info;
+	return true;
+}
+
+bool UCosmOrbitSubsystem::GetBodyInfoAtTime(
+	const FCosmBodyHandle& Handle, double UniverseTimeSec, FCosmBodyInfo& OutInfo) const
+{
+	const FCosmBodyRecord* Record = FindRecord(Handle);
+	if (!Record)
 	{
-		OutInfo.MaxSettledGroundWarpRate =
-			R->PlanetDef->MaxSettledGroundWarpRate;
-		OutInfo.MaxAtmosphereWarpRate =
-			R->PlanetDef->MaxAtmosphereWarpRate;
-		OutInfo.MaxSpaceWarpRate = R->PlanetDef->MaxSpaceWarpRate;
-		OutInfo.SafeWarpAltitudeM = R->PlanetDef->SafeWarpAltitudeM > 0.0
-			? R->PlanetDef->SafeWarpAltitudeM
-			: (OutInfo.AtmosphereTopM > 0.0
-				? OutInfo.AtmosphereTopM + 10000.0 : 50000.0);
+		return false;
 	}
-	else
+	OutInfo = Record->Info;
+	if (OutInfo.UniverseTimeSec != UniverseTimeSec)
 	{
-		// The star/root body behaves as deep space for warp purposes.
-		OutInfo.MaxSettledGroundWarpRate = 1000.0;
-		OutInfo.MaxAtmosphereWarpRate = 4.0;
-		OutInfo.MaxSpaceWarpRate = 100000.0;
-		OutInfo.SafeWarpAltitudeM = 0.0;
+		ResolveBodyState(*Record, UniverseTimeSec, OutInfo.UniPosM, OutInfo.UniVelMps);
+		OutInfo.UniverseTimeSec = UniverseTimeSec;
 	}
-	OutInfo.VisualRadiusM = R->VisualRadiusM;
 	return true;
 }
 
@@ -286,13 +235,9 @@ void UCosmOrbitSubsystem::GetAllBodies(TArray<FCosmBodyInfo>& OutInfos) const
 {
 	OutInfos.Reset();
 	OutInfos.Reserve(Bodies.Num());
-	for (const TPair<int32, FCosmBodyRecord>& Pair : Bodies)
+	for (const auto& Pair : Bodies)
 	{
-		FCosmBodyInfo Info;
-		if (GetBodyInfo(Pair.Value.Handle, Info))
-		{
-			OutInfos.Add(MoveTemp(Info));
-		}
+		OutInfos.Add(Pair.Value.Info);
 	}
 }
 
@@ -316,7 +261,7 @@ bool UCosmOrbitSubsystem::SetBodyElementsByName(
 	}
 	for (TPair<int32, FCosmBodyRecord>& Pair : Bodies)
 	{
-		if (Pair.Value.Name == BodyName)
+		if (Pair.Value.Info.Name == BodyName)
 		{
 			Pair.Value.Elements = Elements;
 			return true;
@@ -325,13 +270,18 @@ bool UCosmOrbitSubsystem::SetBodyElementsByName(
 	return false;
 }
 
-AActor* UCosmOrbitSubsystem::GetBodyActor(const FCosmBodyHandle& Handle) const
+FCosmBodyHandle UCosmOrbitSubsystem::FindSOIBody(const FVector& UniPosM) const
 {
-	const FCosmBodyRecord* R = FindRecord(Handle);
-	return R ? R->Actor.Get() : nullptr;
+	return FindSOIBodyInternal(UniPosM, {});
 }
 
-FCosmBodyHandle UCosmOrbitSubsystem::FindSOIBody(const FVector& UniPosM) const
+FCosmBodyHandle UCosmOrbitSubsystem::FindSOIBodyAtTime(const FVector& UniPosM, double UniverseTimeSec) const
+{
+	return FindSOIBodyInternal(UniPosM, UniverseTimeSec);
+}
+
+FCosmBodyHandle UCosmOrbitSubsystem::FindSOIBodyInternal(
+	const FVector& UniPosM, TOptional<double> UniverseTimeSec) const
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("FindSOIBody"), TEXT("Orbit"));
 	if (Bodies.IsEmpty() || !RootHandle.IsValid())
@@ -350,16 +300,18 @@ FCosmBodyHandle UCosmOrbitSubsystem::FindSOIBody(const FVector& UniPosM) const
 
 		for (const TPair<int32, FCosmBodyRecord>& Pair : Bodies)
 		{
-			const FCosmBodyRecord& R = Pair.Value;
-			if (!R.Parent.IsValid() || R.Parent.Handle != Current.Handle)
+			const FCosmBodyRecord& Record = Pair.Value;
+			const FCosmBodyInfo& Info = Record.Info;
+			if (Info.ParentHandle != Current || Info.SOIRadiusM <= 0.0 || Info.SOIRadiusM >= BestSOI)
 			{
 				continue;
 			}
-			const double Dist = FVector::Dist(UniPosM, R.CachedUniM);
-			if (R.SOIRadiusM > 0.0 && Dist < R.SOIRadiusM && R.SOIRadiusM < BestSOI)
+			const FVector Centre = UniverseTimeSec.IsSet() && UniverseTimeSec.GetValue() != Info.UniverseTimeSec
+				? ResolveBodyUniM(Record, UniverseTimeSec.GetValue()) : Info.UniPosM;
+			if (FVector::DistSquared(UniPosM, Centre) < FMath::Square(Info.SOIRadiusM))
 			{
-				BestSOI = R.SOIRadiusM;
-				Next = R.Handle;
+				BestSOI = Info.SOIRadiusM;
+				Next = Info.Handle;
 			}
 		}
 
@@ -376,12 +328,12 @@ FVector UCosmOrbitSubsystem::CalcGravityMps2(const FVector& UniPosM) const
 {
 	const FCosmBodyHandle Soi = FindSOIBody(UniPosM);
 	const FCosmBodyRecord* R = FindRecord(Soi);
-	if (!R || R->GM <= 0.0)
+	if (!R || R->Info.GM <= 0.0)
 	{
 		return FVector::ZeroVector;
 	}
 
-	const FVector ToBody = R->CachedUniM - UniPosM;
+	const FVector ToBody = R->Info.UniPosM - UniPosM;
 	const double D2 = ToBody.SquaredLength();
 	if (D2 < 1.0)
 	{
@@ -389,7 +341,7 @@ FVector UCosmOrbitSubsystem::CalcGravityMps2(const FVector& UniPosM) const
 	}
 
 	const double D = FMath::Sqrt(D2);
-	return ToBody * (R->GM / (D2 * D));
+	return ToBody * (R->Info.GM / (D2 * D));
 }
 
 void UCosmOrbitSubsystem::UpdatePositionsNow()
@@ -398,5 +350,5 @@ void UCosmOrbitSubsystem::UpdatePositionsNow()
 	UWorld* World = GetWorld();
 	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
 	ResolveAllPositions(Time ? Time->GetUniverseTime() : 0.0);
-	PushToActors();
+	EphemerisUpdated.Broadcast();
 }

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "package_id": "example.flightpack",
+  "version": "1.0.0",
+  "dependencies": [],
+  "definitions": [
+    { "kind": "part", "id": "example.flightpack:engine_small", "file": "engine.json" },
+    { "kind": "craft", "id": "example.flightpack:launch_vehicle", "file": "craft.json" }
+  ]
+}

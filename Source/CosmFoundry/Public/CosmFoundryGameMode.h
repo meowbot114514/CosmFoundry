@@ -83,9 +83,7 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<AVessel> LaunchVessel;
 
-	FVector LaunchHandoffPosition = FVector::ZeroVector;
-	FVector LaunchHandoffVelocity = FVector::ZeroVector;
-	bool bHasLaunchHandoffState = false;
+	FCosmBodyHandle LaunchHandoffBody;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ACosmPlanetActor> HomePlanetActor;

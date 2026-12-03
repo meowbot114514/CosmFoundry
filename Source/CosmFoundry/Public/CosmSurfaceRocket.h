@@ -21,8 +21,7 @@ class UVesselDefinition;
  * same UVesselDefinition / CosmVesselAssembler stats as the space AVessel,
  * but flies in the local map's (X,Y,Z) tangent frame instead of universe
  * space. At 100 km AGL it stores the state in UCosmSessionSubsystem and opens
- * the space world; the space GameMode spawns an AVessel on the same heading
- * with a circular-orbit insertion velocity.
+ * the space world, which restores the rocket's body-relative flight state.
  */
 UCLASS()
 class COSMFOUNDRY_API ACosmSurfaceRocket : public APawn
@@ -39,25 +38,29 @@ public:
 	/** Place the rocket upright on a launch pad in the local map. */
 	void InitializeOnPad(ACosmLocalMapActor* InMap, const FVector2D& InPadLocal);
 
-	/** Spawn from the atmosphere-entry handoff at AltitudeM above ground. */
+	/** Restore the entry state expressed in the surface tile frame. */
 	void InitializeEntry(
 		ACosmLocalMapActor* InMap,
-		double AltitudeM,
-		double VerticalSpeedMps,
+		const FVector2D& InPadLocal,
+		const FVector& LocalPositionM,
+		const FVector& LocalVelocityMps,
+		const FQuat& TileAttitude,
+		bool bUseAltitudeAboveGround,
 		int32 Stage,
 		double InFuelKg,
-		const FVector2D& HorizontalVelocityMps = FVector2D::ZeroVector,
-		const FVector2D& InPadLocal = FVector2D::ZeroVector,
-		const TArray<double>& InStageFuelKg = TArray<double>());
+		const TArray<double>& InStageFuelKg);
 
 	/** Replace the design with a structured VAB recipe, preserving flight state. */
 	void ApplyVabConfig(const FCosmVabConfig& Config);
+	void ApplyCraftDefinition(UVesselDefinition* NewDesign);
 	void RestoreStageFuelState(const TArray<double>& InStageFuelKg);
 	void RefillAllStageFuel();
 	double GetCurrentStageFuelKg() const;
 	double GetCurrentStageFuelCapacityKg() const;
 	double GetTotalActiveFuelKg() const;
 	const TArray<double>& GetStageFuelKgArray() const { return StageFuelKg; }
+	const FGuid& GetPersistentId() const { return PersistentId; }
+	void RestorePersistentId(const FGuid& SavedId) { PersistentId = SavedId; }
 
 	void NotifyPossessed();
 	void SetTestAltitude(double AltitudeM);
@@ -75,8 +78,12 @@ public:
 	const FCosmVesselStats& GetStats() const { return Stats; }
 	double GetFuelKg() const { return FuelKg; }
 	int32 GetCurrentStage() const { return CurrentStage; }
+	FVector GetTilePositionM() const { return FVector(FlightX, FlightY, FlightZ); }
+	FVector GetTileVelocityMps() const { return FVector(VelocityX, VelocityY, VelocityZ); }
 
 protected:
+	FGuid PersistentId;
+
 	void InputThrottleAxis(float Value);
 	void InputCutThrottle();
 	void InputStage();
@@ -97,6 +104,7 @@ protected:
 	double GetGroundAt(double LocalX, double LocalY) const;
 	double GetGravityMps2() const;
 	FVector GetThrustDirection() const;
+	FQuat GetTileAttitude() const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Rocket")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -132,6 +140,7 @@ protected:
 	double AGLM = 0.0;
 	double GravityMps2 = 9.81;
 	double RootHeightM = 13.0;
+	FQuat EntryAttitudeInTile = FQuat::Identity;
 	double ThrustYawDeg = 0.0;
 	double ThrustPitchDeg = 0.0;
 	float YawInput = 0.0f;
