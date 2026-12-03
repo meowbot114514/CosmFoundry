@@ -4,6 +4,30 @@
 
 ## [Unreleased]
 
+### Added
+
+- 游戏从本地 `Mods` 目录加载数据包，支持在 VAB 使用新增零件和飞船配方，也支持注册星系与建筑定义。参见 [Mod 接口清单](Docs/MOD_INTERFACES.md)。
+- 世界存档升级到 schema 3，记录飞船和建筑的持久标识，以及实际使用的 Mod 版本。继续支持读取 schema 1 和 2 的世界存档及 schema 1 的 VAB 配方。参见 [存档与配方格式](Docs/SAVE_AND_CRAFT_FORMATS.md)。
+
+### Changed
+
+- 每艘飞船保留自己的机动节点与转移计划。打开地图或切换受控飞船后，计划仍归原飞船。
+- 飞船在太空与独立地表场景之间交接时，保留身份、位置、速度、姿态、分级和燃料。建筑随所在天体更新位置。
+
+### Fixed
+
+- 修复飞船跨越天体引力范围（SOI）时的位置和速度跳变，以及浮动原点连续重定位后的坐标偏差。
+- 修复前往 Dustmoon 的自动转移在捕获阶段中断的问题。成品包中已验证有限点火、捕获和圆化。
+- 读档时若缺少所需 Mod，或存档引用了无效定义，游戏会报告缺失内容并保留当前世界与原存档。
+
+### Known issues
+
+- Steam 创意工坊的订阅与下载仍待接入。现有内容包通过本地目录加载。
+
+### Verification
+
+- 编辑器自动化 28 项通过。Win64 Development 成品包 19 项自动化及启动 smoke 通过，覆盖完整 Dustmoon 转移、旧档恢复和 Mod 重启读档。参见 [游戏行为基线](Tests/Stage0Baseline.md) 和 [重构 PR #2](https://github.com/mizukidesuwa/CosmFoundry/pull/2)。
+
 ## [0.2.0] - 2026-12-02
 
 **首个可运行 Windows Release。**
