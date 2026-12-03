@@ -5,9 +5,12 @@
 #include "Components/InputComponent.h"
 #include "Cosm3DMapPawn.h"
 #include "CosmBuildManager.h"
+#include "CosmContentCatalog.h"
 #include "CosmManeuverNode.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
+#include "CosmPlanetActor.h"
+#include "CosmPlanetSceneSubsystem.h"
 #include "CosmPlayerController.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmSessionSubsystem.h"
@@ -15,18 +18,21 @@
 #include "CosmTimeSubsystem.h"
 #include "CosmVabSubsystem.h"
 #include "CosmVesselActor.h"
+#include "Dom/JsonObject.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonSerializer.h"
 #include "Slate/SceneViewport.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SViewport.h"
@@ -506,12 +512,20 @@ bool FCosmBaselineColonyPlacement::RunTest(const FString& Parameters)
 		FHitResult Hit;
 		Hit.bBlockingHit = true;
 		Hit.ImpactPoint = Origin->ToWorldCm(Home.UniPosM + FVector(Home.SurfaceRadiusM, 0.0, 0.0));
+		FCosmSurfaceSample Surface;
+		if (!TestTrue(TEXT("Placement resolves the home planet sample"),
+			UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, Hit.ImpactPoint, Surface)))
+		{
+			return true;
+		}
+		TestTrue(TEXT("Placement receives the correct body and radial direction"),
+			Surface.Body == Home.Handle && Surface.GetRadialUp().Equals(FVector::ForwardVector));
 		Hit.ImpactNormal = FVector::UpVector;
-		Build->UpdateGhostPlacement(Hit);
+		Build->UpdateGhostPlacement(Hit, Surface);
 		TestFalse(TEXT("A steep placement surface cannot be confirmed"), Build->ConfirmPlacement());
 		TestEqual(TEXT("Rejected placement creates no building"), Build->GetBuildingCount(), 0);
 		Hit.ImpactNormal = FVector::ForwardVector;
-		Build->UpdateGhostPlacement(Hit);
+		Build->UpdateGhostPlacement(Hit, Surface);
 		TestTrue(TEXT("Level site can be confirmed"), Build->ConfirmPlacement());
 		TestEqual(TEXT("One building is registered"), Build->GetBuildingCount(), 1);
 		TMap<FName, double> Produced;
@@ -672,6 +686,302 @@ bool FCosmBaselineLegacySaveRestore::RunTest(const FString& Parameters)
 		}
 		TestEqual(TEXT("Schema 2 replaces the world with the two saved ships"), VesselCount, 2);
 		TestTrue(TEXT("Schema 2 restores the second ship with its own fuel"), bFoundCompanion);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineEphemerisAndRebase, "CosmFoundry.Baseline.EphemerisAndRebase", GameplayFlags)
+bool FCosmBaselineEphemerisAndRebase::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("validating the stock ephemeris at its epoch and rebasing a vessel"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		World.GetSubsystem<UCosmTimeSubsystem>()->SetUniverseTime(0.0);
+		Orbit->UpdatePositionsNow();
+
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit->GetAllBodies(Bodies);
+		TMap<FName, FCosmBodyHandle> Handles;
+		for (const FCosmBodyInfo& Body : Bodies)
+		{
+			Handles.Add(Body.Name, Body.Handle);
+		}
+		const TPair<FName, FName> ExpectedParents[] = {
+			{TEXT("Foundry"), NAME_None}, {TEXT("Ember"), TEXT("Foundry")},
+			{TEXT("Foundry-1"), TEXT("Foundry")}, {TEXT("Dustmoon"), TEXT("Foundry-1")},
+			{TEXT("Ceria"), TEXT("Foundry")}, {TEXT("Vesper"), TEXT("Ceria")},
+			{TEXT("Cinder"), TEXT("Foundry")}
+		};
+		TestEqual(TEXT("Stock system body count"), Bodies.Num(), static_cast<int32>(UE_ARRAY_COUNT(ExpectedParents)));
+		for (const auto& Pair : ExpectedParents)
+		{
+			FCosmBodyInfo Body;
+			if (TestTrue(FString::Printf(TEXT("Registered body %s"), *Pair.Key.ToString()), Orbit->GetBodyInfo(Handles.FindRef(Pair.Key), Body)))
+			{
+				TestTrue(FString::Printf(TEXT("Parent of %s"), *Pair.Key.ToString()), Body.ParentHandle == Handles.FindRef(Pair.Value));
+			}
+		}
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home))
+		{
+			return true;
+		}
+		TestEqual(TEXT("Home surface datum in metres"), Home.SurfaceRadiusM, 2000000.0, 0.01);
+		TestTrue(TEXT("Home periapsis at the stock epoch"), Home.UniPosM.Equals(FVector(247500000.0, 0.0, 0.0), 0.01));
+		TestEqual(TEXT("Home orbital speed at the stock epoch"), Home.UniVelMps.Size(), 12370.542, 0.01);
+		ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+		if (!TestNotNull(TEXT("The home body has a surface actor"), Planet))
+		{
+			return true;
+		}
+		TestTrue(TEXT("The scene receives the resolved planet centre"), Planet->GetUniversePosMeters().Equals(Home.UniPosM, 0.01));
+
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		Origin->SetFocusActor(Vessel);
+		Origin->SetFrameDragEnabled(false);
+		Origin->SetRebaseEnabled(true);
+		Origin->SetSurfaceClearanceM(200000.0);
+		for (const double OffsetCm : {8000000.0, -6500000.0})
+		{
+			const FVector Position = Origin->ToUniverseM(FVector(OffsetCm, 0.0, 0.0));
+			Vessel->SetBodyRelativeState(Home.Handle, Position - Home.UniPosM, FVector::ZeroVector);
+			const double InitialDistanceM = FVector::Dist(Vessel->GetActorLocation(), Planet->GetActorLocation()) / 100.0;
+			const int32 InitialRebaseCount = Origin->GetRebaseCount();
+			Origin->TickAfterOrbit(0.0f);
+
+			TestEqual(TEXT("The focused vessel triggers a real UE origin shift"), Origin->GetRebaseCount(), InitialRebaseCount + 1);
+			TestEqual(TEXT("Altitude over the home datum survives the origin shift"),
+				FVector::Dist(Vessel->GetActorLocation(), Planet->GetActorLocation()) / 100.0, InitialDistanceM, 0.02);
+			TestTrue(TEXT("Vessel actor maps to the same universe point"), Origin->ToUniverseM(Vessel->GetActorLocation()).Equals(Position, 0.02));
+			TestTrue(TEXT("Surface actor maps to the solved ephemeris"), Origin->ToUniverseM(Planet->GetActorLocation()).Equals(Home.UniPosM, 0.02));
+		}
+		Origin->SetFrameDragEnabled(true);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineLegacyCraft, "CosmFoundry.Baseline.LegacyCraft", GameplayFlags)
+bool FCosmBaselineLegacyCraft::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("loading and round-tripping the schema 1 craft through the VAB"), [this](ACosmPlayerController& Controller)
+	{
+		const FString Source = FPaths::ProjectDir() / TEXT("Tests/Fixtures/Stage0/CraftSchema1.json");
+		FString Before;
+		if (!TestTrue(TEXT("Read the schema 1 craft fixture"), FFileHelper::LoadFileToString(Before, *Source)))
+		{
+			return true;
+		}
+		UCosmVabSubsystem* Vab = Controller.GetWorld()->GetSubsystem<UCosmVabSubsystem>();
+		if (!TestTrue(TEXT("Open the VAB through its normal entry"), Vab->EnterVab(&Controller)))
+		{
+			return true;
+		}
+		const FString CraftName = TEXT("CosmBaseline_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const FString CraftDir = FPaths::ProjectSavedDir() / TEXT("Crafts");
+		IFileManager::Get().MakeDirectory(*CraftDir, true);
+		const FString TemporaryCraft = CraftDir / (CraftName + TEXT(".json"));
+		if (!TestTrue(TEXT("Copy the fixture into an isolated craft slot"), FFileHelper::SaveStringToFile(Before, *TemporaryCraft)))
+		{
+			return true;
+		}
+		Vab->SetCraftName(CraftName);
+		Vab->LoadCraft();
+		TestEqual(TEXT("All legacy part definitions were resolved"), Vab->GetStats().PartCount, 6);
+		TestEqual(TEXT("Legacy stage layout is retained"), Vab->GetMaxStage(), 1);
+		Vab->SaveCraft();
+		FString After;
+		const bool bReadOutput = FFileHelper::LoadFileToString(After, *TemporaryCraft);
+		TestTrue(TEXT("Remove the isolated craft slot"), IFileManager::Get().Delete(*TemporaryCraft));
+		TSharedPtr<FJsonObject> Expected;
+		TSharedPtr<FJsonObject> Actual;
+		if (TestTrue(TEXT("Read the saved craft JSON"), bReadOutput
+			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Before), Expected)
+			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(After), Actual)))
+		{
+			const auto& ExpectedParts = Expected->GetArrayField(TEXT("parts"));
+			const auto& ActualParts = Actual->GetArrayField(TEXT("parts"));
+			if (TestEqual(TEXT("Craft part list survives the round trip"), ActualParts.Num(), ExpectedParts.Num()))
+			{
+				for (int32 Index = 0; Index < ExpectedParts.Num(); ++Index)
+				{
+					const FJsonObject& ExpectedPart = *ExpectedParts[Index]->AsObject();
+					const FJsonObject& ActualPart = *ActualParts[Index]->AsObject();
+					for (const auto& Field : ExpectedPart.Values)
+					{
+						const FString Label = FString::Printf(TEXT("Part %d retains %s"), Index, *Field.Key);
+						if (Field.Key == TEXT("rot_deg"))
+						{
+							const auto& Angles = ActualPart.GetArrayField(Field.Key);
+							if (TestEqual(Label, Angles.Num(), 3))
+							{
+								for (int32 Axis = 0; Axis < Angles.Num(); ++Axis)
+								{
+									TestEqual(Label, Angles[Axis]->AsNumber(), Field.Value->AsArray()[Axis]->AsNumber(), 0.0001);
+								}
+							}
+						}
+						else if (const TSharedPtr<FJsonValue> Saved = ActualPart.TryGetField(Field.Key))
+						{
+							TestTrue(Label, *Saved == *Field.Value);
+						}
+						else
+						{
+							AddError(Label);
+						}
+					}
+				}
+			}
+		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineSoiContinuity, "CosmFoundry.Baseline.SoiContinuity", GameplayFlags)
+bool FCosmBaselineSoiContinuity::RunTest(const FString& Parameters)
+{
+	struct FCrossing
+	{
+		FCosmBodyHandle Moon;
+		FVector PositionM;
+		FVector VelocityMps;
+		double EpochSec = 0.0;
+	};
+	const TSharedRef<FCrossing> Crossing = MakeShared<FCrossing>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("placing a coasting vessel just outside the Dustmoon SOI"), [this, Crossing](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		Orbit->UpdatePositionsNow();
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit->GetAllBodies(Bodies);
+		const FCosmBodyInfo* Moon = Bodies.FindByPredicate([](const FCosmBodyInfo& Body) { return Body.Name == TEXT("Dustmoon"); });
+		FCosmBodyInfo Home;
+		if (!TestNotNull(TEXT("Dustmoon is registered"), Moon) || !GetHomeBody(*this, World, Home))
+		{
+			return true;
+		}
+		const FVector Outward = (Moon->UniPosM - Home.UniPosM).GetSafeNormal();
+		Crossing->Moon = Moon->Handle;
+		Crossing->PositionM = Moon->UniPosM + Outward * (Moon->SOIRadiusM + 15.0);
+		Crossing->VelocityMps = Moon->UniVelMps - Outward * 120.0;
+		TestTrue(TEXT("The initial point is in Foundry-1's SOI"), Orbit->FindSOIBody(Crossing->PositionM) == Home.Handle);
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		Controller.CosmWarp(0);
+		Vessel->CutThrottle();
+		Vessel->SetBodyRelativeState(Home.Handle, Crossing->PositionM - Home.UniPosM, Crossing->VelocityMps - Home.UniVelMps);
+		Crossing->EpochSec = Vessel->GetStateUniverseTimeSec();
+		return true;
+	});
+	Scenario->AddStep(TEXT("entering the moon frame without a position or velocity jump"), [this, Crossing](ACosmPlayerController& Controller)
+	{
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		const UCosmOrbitSubsystem* Orbit = Controller.GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+		FVector Position;
+		FVector Velocity;
+		if (!TestTrue(TEXT("Vessel state can be compared in the star's inertial frame"),
+			Vessel->GetBodyRelativeState(Orbit->GetRootBodyHandle(), Position, Velocity)))
+		{
+			return true;
+		}
+		const double EpochSec = Vessel->GetStateUniverseTimeSec();
+		const double StepSec = EpochSec - Crossing->EpochSec;
+		if (StepSec <= 0.0)
+		{
+			return false;
+		}
+		const double PositionErrorM = FVector::Dist(Position, Crossing->PositionM + Crossing->VelocityMps * StepSec);
+		const double VelocityChangeMps = FVector::Dist(Velocity, Crossing->VelocityMps);
+		TestTrue(FString::Printf(TEXT("Propagated universe position differs by %.3f m between %.5f and %.5f s"),
+			PositionErrorM, Crossing->EpochSec, EpochSec), PositionErrorM < 0.6);
+		TestTrue(FString::Printf(TEXT("Absolute velocity changes by %.3f m/s"), VelocityChangeMps), VelocityChangeMps < 0.15);
+		Crossing->PositionM = Position;
+		Crossing->VelocityMps = Velocity;
+		Crossing->EpochSec = EpochSec;
+		FCosmBodyInfo Moon;
+		return Orbit->FindSOIBodyAtTime(Position, EpochSec) == Crossing->Moon && Orbit->GetBodyInfoAtTime(Crossing->Moon, EpochSec, Moon)
+			&& (Vessel->GetUniverseVelMps() + Moon.UniVelMps).Equals(Velocity, 0.05);
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmModPartLaunch, "CosmFoundry.Mods.LocalPartLaunch", GameplayFlags)
+bool FCosmModPartLaunch::RunTest(const FString& Parameters)
+{
+	struct FLaunch
+	{
+		FCosmBodyHandle Body;
+		double FuelKg = 0.0;
+		double PadRadiusM = 0.0;
+	};
+	const TSharedRef<FLaunch> Launch = MakeShared<FLaunch>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("loading a package craft from the session catalog and launching at the base"), [this, Launch](ACosmPlayerController& Controller)
+	{
+		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(Controller);
+		const FName PartId(TEXT("example.flightpack:engine_small"));
+		const FName CraftId(TEXT("example.flightpack:launch_vehicle"));
+		if (!TestTrue(TEXT("The flight pack was discovered using -CosmModsDir"), Content && Content->ResolvePart(PartId)))
+		{
+			return true;
+		}
+		UPartDefinition* StockPod = Content->ResolvePart(TEXT("pod_mk1"));
+		TestTrue(TEXT("Legacy and namespaced stock IDs resolve to the same definition"),
+			StockPod && StockPod == Content->ResolvePart(TEXT("cosmfoundry.base:pod_mk1")));
+		Controller.CosmLoadModCraft(CraftId.ToString());
+		UWorld& World = *Controller.GetWorld();
+		UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		if (!TestTrue(TEXT("The VAB loaded the three-part catalog craft"), Vab->IsInVab() && Vab->GetStats().PartCount == 3))
+		{
+			return true;
+		}
+		Vab->StartLaunch();
+		AVessel* Vessel = Cast<AVessel>(Controller.GetPawn());
+		if (!TestNotNull(TEXT("The mod craft became a vessel"), Vessel))
+		{
+			return true;
+		}
+		const TArray<FCosmPartState> Parts = Vessel->GetPartStates();
+		const FCosmPartState* Engine = Parts.FindByPredicate([PartId](const FCosmPartState& Part) { return Part.PartId == PartId; });
+		if (!TestNotNull(TEXT("The runtime vessel includes the registered engine"), Engine))
+		{
+			return true;
+		}
+		TestEqual(TEXT("Engine uses the package thrust"), Engine->MaxThrustN, 420000.0, 0.01);
+		TestEqual(TEXT("Engine uses the package specific impulse"), Engine->IspSec, 315.0, 0.01);
+		FCosmBodyInfo Home;
+		FVector Position, Velocity;
+		if (GetHomeBody(*this, World, Home)
+			&& TestTrue(TEXT("The vessel begins beside the launch pad"), Vessel->GetBodyRelativeState(Home.Handle, Position, Velocity)))
+		{
+			Launch->Body = Home.Handle;
+			Launch->PadRadiusM = Position.Size();
+			Launch->FuelKg = Vessel->GetFuelKg();
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
+		}
+		return true;
+	});
+	Scenario->AddStep(TEXT("the package engine to burn fuel and lift the vessel"), [Launch](ACosmPlayerController& Controller)
+	{
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		FVector Position, Velocity;
+		if (!Vessel->GetBodyRelativeState(Launch->Body, Position, Velocity)
+			|| Position.Size() < Launch->PadRadiusM + 5.0 || Vessel->GetFuelKg() >= Launch->FuelKg)
+		{
+			return false;
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
 		return true;
 	});
 	AddCommand(Scenario);

@@ -1,5 +1,8 @@
 #include "CosmVabSubsystem.h"
 
+#include "CosmPlanetSceneSubsystem.h"
+#include "CosmContentCatalog.h"
+
 #include "CosmArchTrace.h"
 
 #include "CosmVabHangar.h"
@@ -693,12 +696,9 @@ FString UCosmVabSubsystem::GetPerformanceText() const
 void UCosmVabSubsystem::LoadCatalog()
 {
 	Catalog.Reset();
-	for (const FName& Id : CosmPartCatalog::GetPartIds())
+	if (const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this))
 	{
-		if (UPartDefinition* Part = CosmPartCatalog::CreatePart(this, Id))
-		{
-			Catalog.Add(Part);
-		}
+		Catalog = Content->ListParts();
 	}
 }
 
@@ -748,7 +748,7 @@ void UCosmVabSubsystem::LocateHomeBody()
 	}
 
 	HomeBodyHandle = Chosen.Handle;
-	HomePlanetActor = Orbit->GetBodyActor(HomeBodyHandle);
+	HomePlanetActor = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), HomeBodyHandle);
 }
 
 bool UCosmVabSubsystem::ComputeSiteTransform(
@@ -1263,7 +1263,7 @@ bool UCosmVabSubsystem::PlaceBaseHangarAtSelectedSite()
 			FCosmBodyInfo Info;
 			if (Orbit->GetBodyInfo(Body, Info))
 			{
-				const AActor* BodyActor = Orbit->GetBodyActor(Body);
+				const AActor* BodyActor = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Body);
 				const FQuat BodyQuat = BodyActor
 					? BodyActor->GetActorQuat() : FQuat::Identity;
 				Base->SetBodyAnchor(
@@ -1303,7 +1303,7 @@ void UCosmVabSubsystem::AnchorHangarToBody(ACosmVabHangar* InHangar)
 	{
 		return;
 	}
-	const AActor* BodyActor = Orbit->GetBodyActor(Body);
+	const AActor* BodyActor = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Body);
 	const FQuat BodyQuat = BodyActor
 		? BodyActor->GetActorQuat() : FQuat::Identity;
 	InHangar->SetBodyAnchor(
@@ -1325,14 +1325,8 @@ bool UCosmVabSubsystem::GetBasePadWorld(
 
 UPartDefinition* UCosmVabSubsystem::CreateCatalogPart(FName PartId)
 {
-	for (const TObjectPtr<UPartDefinition>& Part : Catalog)
-	{
-		if (Part && Part->PartId == PartId)
-		{
-			return Part.Get();
-		}
-	}
-	return CosmPartCatalog::CreatePart(this, PartId);
+	const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
+	return Content ? Content->ResolvePart(PartId) : nullptr;
 }
 
 void UCosmVabSubsystem::BuildDefaultCraft()
@@ -2306,13 +2300,29 @@ void UCosmVabSubsystem::SaveCraft()
 
 void UCosmVabSubsystem::LoadCraft()
 {
+	LoadCraftFile(CraftFilePath(), false);
+}
+
+bool UCosmVabSubsystem::LoadCatalogCraft(FName DefinitionId)
+{
+	const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
+	const FString* Path = Content ? Content->ResolveCraft(DefinitionId) : nullptr;
+	if (!Path)
+	{
+		Notify(FString::Printf(TEXT("Unknown craft '%s'"), *DefinitionId.ToString()), true);
+		return false;
+	}
+	return LoadCraftFile(*Path, true);
+}
+
+bool UCosmVabSubsystem::LoadCraftFile(const FString& Path, bool bUseSavedName)
+{
 	COSM_ARCH_SCOPE_CAT(TEXT("LoadCraft"), TEXT("VAB"));
-	const FString Path = CraftFilePath();
 	FString Json;
 	if (!FFileHelper::LoadFileToString(Json, *Path))
 	{
 		Notify(FString::Printf(TEXT("No craft at %s"), *Path), true);
-		return;
+		return false;
 	}
 
 	TSharedPtr<FJsonObject> Root;
@@ -2320,7 +2330,7 @@ void UCosmVabSubsystem::LoadCraft()
 	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
 	{
 		Notify(TEXT("Craft JSON is invalid."), true);
-		return;
+		return false;
 	}
 
 	const int32 SchemaVersion = Root->HasField(TEXT("schema"))
@@ -2330,42 +2340,44 @@ void UCosmVabSubsystem::LoadCraft()
 		Notify(FString::Printf(
 			TEXT("Craft schema %d is newer than this build (max 1)."),
 			SchemaVersion), true);
-		return;
+		return false;
 	}
 	FString Format;
 	if (Root->TryGetStringField(TEXT("format"), Format)
 		&& !Format.Equals(TEXT("cosmfoundry.vab.craft")))
 	{
 		Notify(FString::Printf(TEXT("Unknown craft format: %s"), *Format), true);
-		return;
+		return false;
 	}
 
 	const TArray<TSharedPtr<FJsonValue>>* PartArray = nullptr;
 	if (!Root->TryGetArrayField(TEXT("parts"), PartArray) || !PartArray)
 	{
 		Notify(TEXT("Craft has no parts."), true);
-		return;
+		return false;
 	}
 
-	PushUndo();
 	TArray<FCosmVabPart> Loaded;
 	for (const TSharedPtr<FJsonValue>& Value : *PartArray)
 	{
 		const TSharedPtr<FJsonObject>* ObjPtr = nullptr;
 		if (!Value.IsValid() || !Value->TryGetObject(ObjPtr) || !ObjPtr)
 		{
-			continue;
+			Notify(TEXT("Craft contains an invalid part record."), true);
+			return false;
 		}
 		const TSharedPtr<FJsonObject>& O = *ObjPtr;
 		FString PartId;
 		if (!O->TryGetStringField(TEXT("part_id"), PartId))
 		{
-			continue;
+			Notify(TEXT("Craft part is missing its definition ID."), true);
+			return false;
 		}
 		UPartDefinition* Part = CreateCatalogPart(FName(*PartId));
 		if (!Part)
 		{
-			continue;
+			Notify(FString::Printf(TEXT("Craft requires unknown part '%s'"), *PartId), true);
+			return false;
 		}
 
 		FVector LocM = FVector::ZeroVector;
@@ -2419,15 +2431,40 @@ void UCosmVabSubsystem::LoadCraft()
 	if (Loaded.Num() == 0)
 	{
 		Notify(TEXT("Craft file had no resolvable parts."), true);
-		return;
+		return false;
 	}
 
+	for (int32 Index = 0; Index < Loaded.Num(); ++Index)
+	{
+		int32 Parent = Loaded[Index].Parent;
+		int32 Visited = 0;
+		while (Parent != INDEX_NONE)
+		{
+			if (!Loaded.IsValidIndex(Parent) || Parent == Index || ++Visited >= Loaded.Num())
+			{
+				Notify(FString::Printf(TEXT("Craft part %d has an invalid attachment chain."), Index), true);
+				return false;
+			}
+			Parent = Loaded[Parent].Parent;
+		}
+	}
+
+	PushUndo();
 	Parts = MoveTemp(Loaded);
+	if (bUseSavedName)
+	{
+		FString Name;
+		if (Root->TryGetStringField(TEXT("name"), Name) && !Name.IsEmpty())
+		{
+			SetCraftName(Name);
+		}
+	}
 	SelectedIndex = INDEX_NONE;
 	PendingPartId = NAME_None;
 	RebuildPreview();
 	RecomputeStats();
 	Notify(FString::Printf(TEXT("Loaded %s (%d parts)"), *Path, Parts.Num()));
+	return true;
 }
 
 void UCosmVabSubsystem::StartLaunch()
@@ -2526,7 +2563,7 @@ void UCosmVabSubsystem::FinishLaunch()
 	NewVessel->SetActorLocation(PadLoc);
 	NewVessel->SetActorRotation(
 		FRotationMatrix::MakeFromXZ(PadForward, PadUp).Rotator());
-	NewVessel->SetGroundContact(RelPosM.Size(), 0.0);
+	NewVessel->SetGroundContact(Info.Handle, RelPosM.Size(), 0.0);
 	NewVessel->SetLandedSleep(true);
 	NewVessel->SetCameraWorldClamp(
 		Origin->ToWorldCm(Info.UniPosM),

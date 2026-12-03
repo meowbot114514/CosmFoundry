@@ -1,0 +1,7 @@
+{
+  "base_part": "cosmfoundry.base:engine_reliant",
+  "display_name": "Workshop Test Engine",
+  "dry_mass_kg": 380,
+  "max_thrust_n": 420000,
+  "isp_s": 315
+}

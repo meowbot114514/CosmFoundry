@@ -291,8 +291,9 @@ public:
 	double GetGroundContactRadiusM() const { return GroundContactRadiusM; }
 
 	/** Terrain contact spring for the manual double-precision flight. */
-	void SetGroundContact(double GroundRadiusM, double ContactOffsetM)
+	void SetGroundContact(FCosmBodyHandle Body, double GroundRadiusM, double ContactOffsetM)
 	{
+		GroundContactBody = Body;
 		GroundContactRadiusM = GroundRadiusM;
 		GroundContactOffsetM = ContactOffsetM;
 		bGroundContactValid = true;
@@ -392,6 +393,7 @@ protected:
 	FVector CameraClampCenterWorldCm = FVector::ZeroVector;
 	double CameraClampMinRadiusCm = 0.0;
 	bool bGroundContactValid = false;
+	FCosmBodyHandle GroundContactBody;
 	double GroundContactRadiusM = 0.0;
 	double GroundContactOffsetM = 0.0;
 	bool bLandedSleep = false;

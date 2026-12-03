@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "CosmTypes.h"
-#include "CosmPlanetTypes.h"
 #include "CosmOrbitalTypes.generated.h"
 
 /**
@@ -67,20 +66,41 @@ struct FCosmBodySpec
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
 	FOrbitalElements Elements;
 
-	/** m^3/s^2. 0 = derive from the planet definition's gravity x radius^2. */
+	/** Standard gravitational parameter in m^3/s^2, resolved by world setup. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
-	double GMOverride = 0.0;
+	double GM = 0.0;
 
 	/** m. 0 = KSP-style auto: a * (mu/mu_parent)^0.4. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
 	double SOIRadiusOverrideM = 0.0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
-	TObjectPtr<UPlanetDefinition> PlanetDefinition = nullptr;
+	bool bHasSurface = false;
 
-	/** The surface actor, if this body has one (receives on-rails position pushes). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
-	TWeakObjectPtr<AActor> PlanetActor = nullptr;
+	double SurfaceRadiusM = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	double AtmosphereTopM = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	double AtmosphereDensityKgM3 = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	double AtmosphereScaleHeightM = 8500.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	double MaxSettledGroundWarpRate = 1000.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	double MaxAtmosphereWarpRate = 4.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	double MaxSpaceWarpRate = 100000.0;
+
+	/** Altitude in metres; zero selects the default for a surface body. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	double SafeWarpAltitudeM = 0.0;
 
 	/** Map view tint. Presentation hint carried along by sim data (v1). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
@@ -109,6 +129,10 @@ struct FCosmBodyInfo
 	/** Absolute universe velocity (m/s) of the body, including its parent chain. */
 	UPROPERTY(BlueprintReadOnly, Category = "Body")
 	FVector UniVelMps = FVector::ZeroVector;
+
+	/** Universe epoch in seconds shared by UniPosM and UniVelMps. */
+	UPROPERTY(BlueprintReadOnly, Category = "Body")
+	double UniverseTimeSec = 0.0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Body")
 	double GM = 0.0;

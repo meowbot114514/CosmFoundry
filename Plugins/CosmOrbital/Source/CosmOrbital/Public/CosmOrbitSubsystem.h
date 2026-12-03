@@ -7,41 +7,9 @@
 #include "CosmKepler.h"
 #include "CosmOrbitSubsystem.generated.h"
 
-/** Internal registry record (file-scope USTRUCT so the GC-visible TMap works). */
-USTRUCT()
-struct FCosmBodyRecord
-{
-	GENERATED_BODY()
+DECLARE_MULTICAST_DELEGATE(FCosmEphemerisUpdated);
 
-	UPROPERTY(Transient)
-	FName Name;
-
-	UPROPERTY(Transient)
-	FCosmBodyHandle Handle;
-
-	UPROPERTY(Transient)
-	FCosmBodyHandle Parent;
-
-	UPROPERTY(Transient)
-	FOrbitalElements Elements;
-
-	/** Standard gravitational parameter, m^3/s^2. */
-	double GM = 0.0;
-	double SOIRadiusM = 0.0;
-	double SurfaceRadiusM = 0.0;
-	double VisualRadiusM = 0.0;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UPlanetDefinition> PlanetDef = nullptr;
-
-	UPROPERTY(Transient)
-	TWeakObjectPtr<AActor> Actor = nullptr;
-
-	FColor MapColor = FColor::White;
-
-	FVector CachedUniM = FVector::ZeroVector;
-	FVector CachedUniVelMps = FVector::ZeroVector;
-};
+struct FCosmSimulationStep;
 
 /**
  * Registry + solver for all celestial bodies (SOI / patched conics).
@@ -51,12 +19,10 @@ struct FCosmBodyRecord
  * - Gravity at a point comes from the deepest body whose SOI sphere contains
  *   it (monodirectional, KSP-style). Full n-body can be added later as an
  *   alternative solver without changing any consumer.
- * - Every tick, positions are pushed to the registered surface actors, and
- *   the origin subsystem's frame anchor is fed the focus' SOI body position
- *   (see UCosmOriginSubsystem: planet-fixed world frame).
+ * - Every tick, the published ephemeris feeds the focus body's origin frame.
  */
 UCLASS()
-class COSMORBITAL_API UCosmOrbitSubsystem : public UTickableWorldSubsystem
+class COSMORBITAL_API UCosmOrbitSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -65,11 +31,6 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	//~ End USubsystem
-
-	//~ Begin FTickableGameObject
-	virtual void Tick(float DeltaTime) override;
-	virtual TStatId GetStatId() const override;
-	//~ End FTickableGameObject
 
 	UFUNCTION(BlueprintCallable, Category = "Cosm|Orbit")
 	FCosmBodyHandle RegisterBody(const FCosmBodySpec& Spec);
@@ -82,6 +43,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Cosm|Orbit")
 	bool GetBodyInfo(const FCosmBodyHandle& Handle, FCosmBodyInfo& OutInfo) const;
+
+	/** Sample at the caller's state epoch without changing the published snapshot. */
+	bool GetBodyInfoAtTime(const FCosmBodyHandle& Handle, double UniverseTimeSec, FCosmBodyInfo& OutInfo) const;
+
+	FCosmEphemerisUpdated& OnEphemerisUpdated() { return EphemerisUpdated; }
 
 	/** Snapshot of all registered bodies (map view / UI). */
 	UFUNCTION(BlueprintPure, Category = "Cosm|Orbit")
@@ -98,13 +64,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cosm|Orbit")
 	bool SetBodyElementsByName(const FName& BodyName, const FOrbitalElements& Elements);
 
-	/** Surface/visual actor registered for this body (may be null: star/comet). */
-	UFUNCTION(BlueprintPure, Category = "Cosm|Orbit")
-	AActor* GetBodyActor(const FCosmBodyHandle& Handle) const;
-
 	/** Deepest body whose SOI contains UniPosM; root (star) is the fallback. */
 	UFUNCTION(BlueprintPure, Category = "Cosm|Orbit")
 	FCosmBodyHandle FindSOIBody(const FVector& UniPosM) const;
+
+	/** Evaluate SOI spheres at the same epoch as UniPosM. */
+	FCosmBodyHandle FindSOIBodyAtTime(const FVector& UniPosM, double UniverseTimeSec) const;
 
 	/** Gravitational acceleration (m/s^2) at a universe point, from its SOI body. */
 	UFUNCTION(BlueprintPure, Category = "Cosm|Orbit")
@@ -114,7 +79,14 @@ public:
 	void UpdatePositionsNow();
 
 private:
+	struct FCosmBodyRecord
+	{
+		FCosmBodyInfo Info;
+		FOrbitalElements Elements;
+	};
+
 	void ResolveAllPositions(double UniverseTimeSec);
+	void AdvanceEphemeris(const FCosmSimulationStep& Step);
 	FVector ResolveBodyUniM(const FCosmBodyRecord& Rec, double UniverseTimeSec) const;
 	void ResolveBodyState(
 		const FCosmBodyRecord& Rec,
@@ -122,11 +94,11 @@ private:
 		FVector& OutPosM,
 		FVector& OutVelMps) const;
 	const FCosmBodyRecord* FindRecord(const FCosmBodyHandle& Handle) const;
-	void PushToActors();
+	FCosmBodyHandle FindSOIBodyInternal(const FVector& UniPosM, TOptional<double> UniverseTimeSec) const;
 	void FeedFrameAnchor();
 
-	UPROPERTY(Transient)
 	TMap<int32, FCosmBodyRecord> Bodies;
+	FCosmEphemerisUpdated EphemerisUpdated;
 
 	FCosmBodyHandle RootHandle;
 	int32 NextHandleId = 1;

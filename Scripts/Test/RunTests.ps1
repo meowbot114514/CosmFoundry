@@ -5,7 +5,8 @@ param(
     [string]$ProjectFile,
     [switch]$BuildFirst,
     [switch]$Game,
-    [switch]$RenderedGame
+    [switch]$RenderedGame,
+    [string]$ModsDir
 )
 
 $ErrorActionPreference = "Stop"
@@ -80,6 +81,9 @@ if ($RenderedGame) {
     $testArgs += @("-RenderOffscreen", "-Windowed", "-ResX=1280", "-ResY=720")
 } else {
     $testArgs += "-nullrhi"
+}
+if ($ModsDir) {
+    $testArgs += "-CosmModsDir=$((Resolve-Path -LiteralPath $ModsDir).Path)"
 }
 
 Write-Host "CosmFoundry automation tests" -ForegroundColor Cyan

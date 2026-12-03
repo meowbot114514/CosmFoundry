@@ -49,8 +49,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Cosm|Colony")
 	bool IsPlacementValid() const { return bGhostValid; }
 
-	/** The player controller feeds its aim trace here while placing. */
-	void UpdateGhostPlacement(const FHitResult& Hit);
+	/** The game supplies the aim trace and its planetary reference frame. */
+	void UpdateGhostPlacement(const FHitResult& Hit, const FCosmSurfaceSample& Surface);
 
 	UFUNCTION(BlueprintCallable, Category = "Cosm|Colony")
 	bool ConfirmPlacement();
@@ -67,6 +67,7 @@ public:
 	/** Lazily created fallback definition so the demo runs content-free. */
 	UFUNCTION(BlueprintCallable, Category = "Cosm|Colony")
 	UBuildingDefinition* GetOrCreateDefaultDefinition();
+	static UBuildingDefinition* CreateStockBuilding(UObject* Outer);
 
 private:
 	void SpawnGhost();

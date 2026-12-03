@@ -1,5 +1,8 @@
 #include "CosmFoundryGameMode.h"
 
+#include "CosmPlanetSceneSubsystem.h"
+#include "CosmContentCatalog.h"
+
 #include "CosmArchTrace.h"
 
 #include "Components/DirectionalLightComponent.h"
@@ -385,7 +388,30 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 		ForeignStripTimer, this, &ACosmFoundryGameMode::StripForeignLevelActorsDelayed, 1.0f, true, 1.0f);
 
 	// ---------------- system definition ----------------
-	const FString SystemPath = FPaths::Combine(FPaths::ProjectConfigDir(), SystemDefinitionFile);
+	FString SystemPath = FPaths::Combine(FPaths::ProjectConfigDir(), SystemDefinitionFile);
+	FName SystemId = UCosmContentCatalog::StockSystemId;
+	UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
+	if (Content)
+	{
+		FString RequestedId;
+		FParse::Value(FCommandLine::Get(), TEXT("CosmSystemId="), RequestedId);
+		if (!RequestedId.IsEmpty())
+		{
+			if (const FString* Registered = Content->ResolveSystem(FName(*RequestedId)))
+			{
+				SystemId = FName(*RequestedId);
+				SystemPath = *Registered;
+			}
+			else
+			{
+				UE_LOG(LogTemp, Warning, TEXT("CosmSystem: unknown system '%s', using the stock system"), *RequestedId);
+			}
+		}
+		else if (SystemDefinitionFile == TEXT("CosmSystem.json"))
+		{
+			SystemPath = *Content->ResolveSystem(SystemId);
+		}
+	}
 
 	TArray<FCosmSystemBodyDef> Bodies;
 	FName HomeBodyName;
@@ -394,10 +420,18 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 
 	if (CosmSystemLoader::LoadSystem(this, SystemPath, Bodies, HomeBodyName, LoadedPlanets, LoadError))
 	{
+		if (Content)
+		{
+			Content->SetActiveSystemId(SystemId);
+		}
 		UE_LOG(LogTemp, Display, TEXT("CosmSystem: loaded %d bodies from %s"), Bodies.Num(), *SystemPath);
 	}
 	else
 	{
+		if (Content)
+		{
+			Content->SetActiveSystemId(NAME_None);
+		}
 		UE_LOG(LogTemp, Warning, TEXT("CosmSystem: %s - using built-in two-body fallback"), *LoadError);
 
 		LoadedPlanets.Reset();
@@ -428,6 +462,7 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 	}
 
 	// ---------------- register bodies (parents may be authored after children) ----------------
+	UCosmPlanetSceneSubsystem* PlanetScene = World->GetSubsystem<UCosmPlanetSceneSubsystem>();
 	TMap<FName, FCosmBodyHandle> Handles;
 	TArray<bool> Registered;
 	Registered.Init(false, Bodies.Num());
@@ -461,11 +496,24 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 			Spec.BodyName = Body.Name;
 			Spec.Parent = ParentHandle;
 			Spec.Elements = Body.Elements;
-			Spec.GMOverride = Body.GMOverride;
+			Spec.GM = Body.GMOverride;
 			Spec.SOIRadiusOverrideM = Body.SOIRadiusOverrideM;
-			Spec.PlanetDefinition = Body.PlanetDefinition;
 			Spec.MapColor = Body.MapColor;
 			Spec.VisualRadiusM = Body.VisualRadiusM;
+			if (const UPlanetDefinition* Definition = Body.PlanetDefinition)
+			{
+				Spec.GM = Spec.GM > 0.0 ? Spec.GM : Definition->GetGM();
+				Spec.bHasSurface = true;
+				Spec.SurfaceRadiusM = Definition->RadiusMeters;
+				Spec.AtmosphereTopM = Definition->Atmosphere.TopAltitudeMeters;
+				Spec.AtmosphereDensityKgM3 = Definition->Atmosphere.SeaLevelDensity;
+				Spec.AtmosphereScaleHeightM = Definition->Atmosphere.ScaleHeightMeters;
+				Spec.MaxSettledGroundWarpRate = Definition->MaxSettledGroundWarpRate;
+				Spec.MaxAtmosphereWarpRate = Definition->MaxAtmosphereWarpRate;
+				Spec.MaxSpaceWarpRate = Definition->MaxSpaceWarpRate;
+				Spec.SafeWarpAltitudeM = Definition->SafeWarpAltitudeM;
+			}
+			const FCosmBodyHandle BodyHandle = Orbit->RegisterBody(Spec);
 
 			if (Body.PlanetDefinition)
 			{
@@ -486,7 +534,7 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 					const bool bDisablePQS = FParse::Param(
 						FCommandLine::Get(), TEXT("CosmNoPQS"));
 					SurfaceActor->SetFarShellOnly(bDisablePQS);
-					Spec.PlanetActor = SurfaceActor;
+					PlanetScene->BindPlanet(BodyHandle, *SurfaceActor);
 					if (bHomeSurface)
 					{
 						HomePlanetActor = SurfaceActor;
@@ -494,7 +542,7 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 				}
 			}
 
-			Handles.Add(Body.Name, Orbit->RegisterBody(Spec));
+			Handles.Add(Body.Name, BodyHandle);
 			Registered[Index] = true;
 			--Remaining;
 			bProgress = true;
@@ -1077,8 +1125,7 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 		{
 			continue;
 		}
-		ACosmPlanetActor* PlanetActor = Cast<ACosmPlanetActor>(
-			Orbit->GetBodyActor(*Handle));
+		ACosmPlanetActor* PlanetActor = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), *Handle);
 		if (!PlanetActor)
 		{
 			continue;

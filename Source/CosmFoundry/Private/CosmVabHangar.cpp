@@ -1,5 +1,6 @@
 #include "CosmVabHangar.h"
 
+
 #include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SceneComponent.h"
@@ -9,6 +10,8 @@
 #include "Materials/MaterialInterface.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
+#include "CosmPlanetActor.h"
+#include "CosmPlanetSceneSubsystem.h"
 
 namespace
 {
@@ -66,7 +69,7 @@ void ACosmVabHangar::Tick(float DeltaSeconds)
 		if (Orbit && Origin && Orbit->GetBodyInfo(AnchorBody, Info))
 		{
 			const FVector UniPosM = Info.UniPosM + AnchorBodyRelPosM;
-			const AActor* BodyActor = Orbit->GetBodyActor(AnchorBody);
+			const AActor* BodyActor = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), AnchorBody);
 			const FQuat BodyQuat = BodyActor
 				? BodyActor->GetActorQuat() : FQuat::Identity;
 			SetActorLocationAndRotation(

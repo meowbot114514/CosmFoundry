@@ -139,12 +139,19 @@ void UCosmOriginSubsystem::TickAfterOrbit(float DeltaTime)
 		return;
 	}
 
-	const FIntVector NewOriginCm(
-		FMath::RoundToInt32(FocusWorldCm.X),
-		FMath::RoundToInt32(FocusWorldCm.Y),
-		FMath::RoundToInt32(FocusWorldCm.Z));
-
-	ApplyRebase(NewOriginCm);
+	// UE uses int32 centimetres for its origin. Keep each shift representable
+	// even when the accumulated engine origin wraps during long-distance travel.
+	const auto ShiftAxis = [](int32 Current, double DistanceCm)
+	{
+		constexpr double MaxShiftCm = 1000000000.0;
+		const int32 Offset = FMath::RoundToInt32(FMath::Clamp(DistanceCm, -MaxShiftCm, MaxShiftCm));
+		return static_cast<int32>(static_cast<uint32>(Current) + static_cast<uint32>(Offset));
+	};
+	const FIntVector Current = World->OriginLocation;
+	ApplyRebase(FIntVector(
+		ShiftAxis(Current.X, FocusWorldCm.X),
+		ShiftAxis(Current.Y, FocusWorldCm.Y),
+		ShiftAxis(Current.Z, FocusWorldCm.Z)));
 }
 
 void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
@@ -157,10 +164,6 @@ void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
 	}
 
 	// The universe point mapping to world zero moves by the rebase delta.
-	const FVector DeltaCm(
-		static_cast<double>(NewOriginWorldCm.X),
-		static_cast<double>(NewOriginWorldCm.Y),
-		static_cast<double>(NewOriginWorldCm.Z));
 	const FIntVector OldWorldOrigin = World->OriginLocation;
 	if (OldWorldOrigin == NewOriginWorldCm)
 	{
@@ -181,8 +184,8 @@ void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
 		return;
 	}
 
-	UniverseOriginM += DeltaCm / 100.0;
-	LastRebaseDeltaM = DeltaCm / 100.0;
+	LastRebaseDeltaM = -World->OriginOffsetThisFrame / 100.0;
+	UniverseOriginM += LastRebaseDeltaM;
 	++RebaseCount;
 
 	const FVector FocusWorldAfter = FocusActor.IsValid()
