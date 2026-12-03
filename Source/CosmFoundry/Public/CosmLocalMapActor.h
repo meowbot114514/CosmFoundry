@@ -265,6 +265,12 @@ public:
 	FVector LocalToWorldCm(double LocalX, double LocalY, double LocalZ) const;
 	FVector WorldCmToLocal(const FVector& WorldCm) const;
 
+	/** Positions in metres and vectors in the same axes as the tile. */
+	FVector ToBodyVector(const FVector& LocalVector) const;
+	FVector ToTileVector(const FVector& BodyVector) const;
+	FVector ToBodyPositionM(const FVector& LocalPositionM) const;
+	FVector ToTilePositionM(const FVector& BodyPositionM) const;
+
 	/** Local tangent plane drops below the sphere: R - sqrt(R^2 - d^2). */
 	double GetCurvatureDropM(double LocalX, double LocalY) const;
 

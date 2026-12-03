@@ -60,6 +60,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Cosm|Colony")
 	int32 GetBuildingCount() const { return PlacedBuildings.Num(); }
+	const TArray<TObjectPtr<ACosmConstructionSite>>& GetPlacedBuildings() const { return PlacedBuildings; }
+	void ReplaceBuildings(TArray<TObjectPtr<ACosmConstructionSite>>&& Buildings);
 
 	UFUNCTION(BlueprintPure, Category = "Cosm|Colony")
 	void GetNetworkFlows(TMap<FName, double>& OutProduction, TMap<FName, double>& OutConsumption) const;

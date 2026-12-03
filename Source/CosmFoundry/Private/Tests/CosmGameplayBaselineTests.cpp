@@ -6,6 +6,7 @@
 #include "Cosm3DMapPawn.h"
 #include "CosmBuildManager.h"
 #include "CosmContentCatalog.h"
+#include "CosmLocalMapActor.h"
 #include "CosmManeuverNode.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
@@ -15,6 +16,7 @@
 #include "CosmSaveSubsystem.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmSurfaceCharacter.h"
+#include "CosmSurfaceRocket.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVabSubsystem.h"
 #include "CosmVesselActor.h"
@@ -90,7 +92,8 @@ namespace
 				{
 					Session->bSurfaceMode = false;
 					Session->Landing = FCosmLandingSite();
-					Session->HandoffMode = ECosmHandoffMode::None;
+					Session->FlightHandoff = FCosmFlightHandoff{};
+					Session->HandoffCraft = nullptr;
 					Session->SpaceTimeSec = 0.0;
 				}
 				UGameplayStatics::OpenLevel(World, FName(TEXT("/Engine/Maps/Entry")));
@@ -988,6 +991,103 @@ bool FCosmBaselineSoiContinuity::RunTest(const FString& Parameters)
 		FCosmBodyInfo Moon;
 		return Orbit->FindSOIBodyAtTime(Position, EpochSec) == Crossing->Moon && Orbit->GetBodyInfoAtTime(Crossing->Moon, EpochSec, Moon)
 			&& (Vessel->GetUniverseVelMps() + Moon.UniVelMps).Equals(Velocity, 0.05);
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineCrossWorldFlight, "CosmFoundry.Baseline.CrossWorldFlight", GameplayFlags)
+bool FCosmBaselineCrossWorldFlight::RunTest(const FString& Parameters)
+{
+	const TSharedRef<TWeakObjectPtr<UWorld>> SurfaceWorld = MakeShared<TWeakObjectPtr<UWorld>>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("requesting a body-relative entry into the separate surface world"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		World.GetSubsystem<UCosmTimeSubsystem>()->SetUniverseTime(42.0);
+		World.GetSubsystem<UCosmOrbitSubsystem>()->UpdatePositionsNow();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home))
+		{
+			return true;
+		}
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		const FVector Up = -Home.UniPosM.GetSafeNormal();
+		const FVector East = FVector::CrossProduct(FVector::UpVector, Up).GetSafeNormal();
+		Vessel->CutThrottle();
+		Vessel->RestoreStageFuelState(1, {0.0, 121.0});
+		Vessel->SetBodyRelativeState(Home.Handle, Up * (Home.SurfaceRadiusM + 25000.0), East * 45.0 - Up * 20.0);
+		Vessel->SetActorRotation(FRotationMatrix::MakeFromXZ(East, (Up + FVector::UpVector * 0.12).GetSafeNormal()).ToQuat());
+		Controller.CosmEntry();
+		return true;
+	});
+	Scenario->AddStep(TEXT("checking the entry rocket's restored pose, velocity and fuel"), [this, SurfaceWorld](ACosmPlayerController& Controller)
+	{
+		if (!Controller.IsSurfaceWorld())
+		{
+			return false;
+		}
+		ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(Controller.GetPawn());
+		TActorIterator<ACosmLocalMapActor> Maps(Controller.GetWorld());
+		if (!Rocket || !Maps)
+		{
+			return false;
+		}
+		*SurfaceWorld = Controller.GetWorld();
+		const UCosmSessionSubsystem* Session = Controller.GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>();
+		const FCosmFlightHandoff& Snapshot = Session->FlightHandoff;
+		const ACosmLocalMapActor* Map = *Maps;
+		const FVector BodyPosition = Map->ToBodyPositionM(Rocket->GetTilePositionM());
+		const FVector BodyVelocity = Map->ToBodyVector(Rocket->GetTileVelocityMps());
+		const FQuat TileAttitude = Map->GetActorQuat().Inverse() * Rocket->GetActorQuat();
+		TestTrue(TEXT("Entry consumed the Foundry-1 snapshot at its epoch"),
+			Snapshot.Mode == ECosmHandoffMode::None && Snapshot.BodyName == HomeBodyName && Rocket->IsEntrySpawn());
+		TestEqual(TEXT("Entry snapshot epoch"), Snapshot.EpochSec, 42.0, 0.001);
+		TestTrue(TEXT("Entry position survives the change to a local tile"), BodyPosition.Equals(Snapshot.BodyPositionM, 3.0));
+		TestTrue(TEXT("Entry preserves lateral and vertical velocity"), BodyVelocity.Equals(Snapshot.BodyVelocityMps, 1.0));
+		TestTrue(TEXT("Entry preserves the rocket's attitude"),
+			Map->ToBodyVector(TileAttitude.GetAxisX()).Equals(Snapshot.BodyAttitude.GetAxisX(), 0.001)
+			&& Map->ToBodyVector(TileAttitude.GetAxisZ()).Equals(Snapshot.BodyAttitude.GetAxisZ(), 0.001));
+		TestEqual(TEXT("Entry preserves the current stage"), Rocket->GetCurrentStage(), 1);
+		TestEqual(TEXT("Entry preserves remaining fuel"), Rocket->GetFuelKg(), 121.0, 0.001);
+		return true;
+	});
+	Scenario->AddStep(TEXT("letting the entry rocket touch down, then exercising the 100 km launch handoff"), [](ACosmPlayerController& Controller)
+	{
+		ACosmSurfaceRocket* Rocket = CastChecked<ACosmSurfaceRocket>(Controller.GetPawn());
+		if (Rocket->IsEntrySpawn() || !Rocket->IsOnPad())
+		{
+			return false;
+		}
+		Rocket->SetTestAltitude(100000.0);
+		return true;
+	});
+	Scenario->AddStep(TEXT("checking the inherited vessel in the reloaded space world"), [this, SurfaceWorld](ACosmPlayerController& Controller)
+	{
+		if (Controller.IsSurfaceWorld() || Controller.GetWorld() == SurfaceWorld->Get())
+		{
+			return false;
+		}
+		AVessel* Vessel = Cast<AVessel>(Controller.GetPawn());
+		if (!Vessel)
+		{
+			return false;
+		}
+		const FCosmFlightHandoff& Snapshot = Controller.GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>()->FlightHandoff;
+		FCosmBodyInfo Home;
+		FVector Position, Velocity;
+		if (GetHomeBody(*this, *Controller.GetWorld(), Home)
+			&& TestTrue(TEXT("Space restores the launch vessel in the home body's frame"), Vessel->GetBodyRelativeState(Home.Handle, Position, Velocity)))
+		{
+			TestTrue(TEXT("Space consumed the launch handoff from the same body"),
+				Snapshot.Mode == ECosmHandoffMode::None && Snapshot.BodyName == Home.Name);
+			TestTrue(TEXT("Launch position agrees with the snapshot plus one tick of motion"), Position.Equals(Snapshot.BodyPositionM, 60.0));
+			TestTrue(TEXT("Launch retains the local rocket's velocity"), Velocity.Equals(Snapshot.BodyVelocityMps, 1.0));
+			TestTrue(TEXT("Launch retains the local rocket's attitude"), Vessel->GetActorQuat().Equals(Snapshot.BodyAttitude, 0.001));
+			TestEqual(TEXT("Launch restores the stage"), Vessel->GetCurrentStage(), 1);
+			TestEqual(TEXT("Launch restores the fuel"), Vessel->GetFuelKg(), 121.0, 0.001);
+		}
+		return true;
 	});
 	AddCommand(Scenario);
 	return true;

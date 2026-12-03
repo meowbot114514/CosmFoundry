@@ -39,19 +39,21 @@ public:
 	/** Place the rocket upright on a launch pad in the local map. */
 	void InitializeOnPad(ACosmLocalMapActor* InMap, const FVector2D& InPadLocal);
 
-	/** Spawn from the atmosphere-entry handoff at AltitudeM above ground. */
+	/** Restore the entry state expressed in the surface tile frame. */
 	void InitializeEntry(
 		ACosmLocalMapActor* InMap,
-		double AltitudeM,
-		double VerticalSpeedMps,
+		const FVector2D& InPadLocal,
+		const FVector& LocalPositionM,
+		const FVector& LocalVelocityMps,
+		const FQuat& TileAttitude,
+		bool bUseAltitudeAboveGround,
 		int32 Stage,
 		double InFuelKg,
-		const FVector2D& HorizontalVelocityMps = FVector2D::ZeroVector,
-		const FVector2D& InPadLocal = FVector2D::ZeroVector,
-		const TArray<double>& InStageFuelKg = TArray<double>());
+		const TArray<double>& InStageFuelKg);
 
 	/** Replace the design with a structured VAB recipe, preserving flight state. */
 	void ApplyVabConfig(const FCosmVabConfig& Config);
+	void ApplyCraftDefinition(UVesselDefinition* NewDesign);
 	void RestoreStageFuelState(const TArray<double>& InStageFuelKg);
 	void RefillAllStageFuel();
 	double GetCurrentStageFuelKg() const;
@@ -75,6 +77,8 @@ public:
 	const FCosmVesselStats& GetStats() const { return Stats; }
 	double GetFuelKg() const { return FuelKg; }
 	int32 GetCurrentStage() const { return CurrentStage; }
+	FVector GetTilePositionM() const { return FVector(FlightX, FlightY, FlightZ); }
+	FVector GetTileVelocityMps() const { return FVector(VelocityX, VelocityY, VelocityZ); }
 
 protected:
 	void InputThrottleAxis(float Value);
@@ -97,6 +101,7 @@ protected:
 	double GetGroundAt(double LocalX, double LocalY) const;
 	double GetGravityMps2() const;
 	FVector GetThrustDirection() const;
+	FQuat GetTileAttitude() const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Rocket")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -132,6 +137,7 @@ protected:
 	double AGLM = 0.0;
 	double GravityMps2 = 9.81;
 	double RootHeightM = 13.0;
+	FQuat EntryAttitudeInTile = FQuat::Identity;
 	double ThrustYawDeg = 0.0;
 	double ThrustPitchDeg = 0.0;
 	float YawInput = 0.0f;

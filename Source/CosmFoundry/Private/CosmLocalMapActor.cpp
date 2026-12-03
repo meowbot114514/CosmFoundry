@@ -2143,6 +2143,26 @@ FVector ACosmLocalMapActor::WorldCmToLocal(const FVector& WorldCm) const
 	return GetActorTransform().InverseTransformPosition(WorldCm) / 100.0;
 }
 
+FVector ACosmLocalMapActor::ToBodyVector(const FVector& LocalVector) const
+{
+	return FrameEast * LocalVector.X + FrameNorth * LocalVector.Y + FrameDir * LocalVector.Z;
+}
+
+FVector ACosmLocalMapActor::ToTileVector(const FVector& BodyVector) const
+{
+	return FVector(BodyVector | FrameEast, BodyVector | FrameNorth, BodyVector | FrameDir);
+}
+
+FVector ACosmLocalMapActor::ToBodyPositionM(const FVector& LocalPositionM) const
+{
+	return FrameDir * (PlanetRadiusM + LocalBaseElevationM) + ToBodyVector(LocalPositionM);
+}
+
+FVector ACosmLocalMapActor::ToTilePositionM(const FVector& BodyPositionM) const
+{
+	return ToTileVector(BodyPositionM - FrameDir * (PlanetRadiusM + LocalBaseElevationM));
+}
+
 double ACosmLocalMapActor::GetSurfaceHeightLocal(double LocalX, double LocalY) const
 {
 	const double SafeTileSize = FMath::Max(TileSizeM, 1.0);
