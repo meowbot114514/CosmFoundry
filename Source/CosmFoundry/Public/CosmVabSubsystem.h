@@ -48,6 +48,7 @@ public:
 	bool EnterVab(ACosmPlayerController* PC);
 	void ExitVab(bool bApplyCraft);
 	bool IsInVab() const { return bInVab; }
+	AVessel* GetEditingVessel() const { return SourceVessel.Get(); }
 	bool IsLocalMapMode() const { return bLocalMapMode; }
 
 	void BuildDefaultCraft();

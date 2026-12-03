@@ -648,9 +648,11 @@ void AVessel::Tick(float DeltaTime)
 		UpdatePhysicsMass();
 	}
 
-	// Throttle integrates from the input axis.
+	// Resolve the player and automation inputs once before integrating fuel and thrust.
+	const double AuxiliaryThrottle = AutomationCommand.ThrottleAxis != 0.0f
+		? AutomationCommand.ThrottleAxis : VirtualThrottleAxis;
 	Throttle = FMath::Clamp(
-		Throttle + (ThrottleRate + static_cast<double>(VirtualThrottleAxis))
+		Throttle + (ThrottleRate + AuxiliaryThrottle)
 			* static_cast<double>(DeltaTime) * 0.8,
 		0.0, 1.0);
 
@@ -713,7 +715,7 @@ void AVessel::Tick(float DeltaTime)
 				Time->GetUniverseTime() - LastStateUniverseTimeSec, 0.0, 1.0);
 		}
 		IntegrateManualFlight(PhysicsDelta);
-		if (bPlayerControlled)
+		if (bPlayerControlled || AutomationCommand.bGuideAttitude)
 		{
 			ApplySas(PhysicsDelta);
 		}
