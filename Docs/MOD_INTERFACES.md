@@ -1,0 +1,78 @@
+# CosmFoundry Mod 接口清单
+
+> 接口草案，以 `v0.2.0`（`9abea45`）为现状基线。实施阶段见 [全工程重构计划](REFACTOR_PLAN.md#创意工坊预留)。
+
+## 包入口与清单
+
+内置内容、本地 `Mods` 目录和未来的创意工坊安装目录都是内容来源。内容来源提供包根目录及来源信息。游戏在建立或恢复会话时解析清单、依赖和定义，发布该会话使用的内容目录。VAB、世界启动、建造和读档通过同一目录查找定义。
+
+| 清单字段 | 作用 |
+| --- | --- |
+| `schema` | 清单结构版本，由对应版本的读取器解析。 |
+| `package_id` | 内容包的稳定 ID，例如 `example.flightpack`。同一个包从本地目录移到工坊后沿用该 ID。 |
+| `version` | 内容包发布版本，用于依赖解析和存档恢复。 |
+| `dependencies` | 所需的包 ID 和版本约束。空数组表示可独立使用。 |
+| `definitions` | 本包提供的定义。每项声明 `kind`、全局定义 `id` 和相对于包根目录的 `file`。 |
+
+以下示例描述目标清单结构。
+
+```json
+{
+  "schema": 1,
+  "package_id": "example.flightpack",
+  "version": "1.0.0",
+  "dependencies": [],
+  "definitions": [
+    {
+      "kind": "part",
+      "id": "example.flightpack:engine_small",
+      "file": "parts/engine_small.json"
+    }
+  ]
+}
+```
+
+定义 ID 使用 `包ID:内容名`，例如 `example.flightpack:engine_small`。文件路径和显示名可以随包调整，存档引用以定义 ID 为准。依赖先于使用方解析，同一组包和版本得到一致的目录。重复 ID 和缺失依赖的诊断包含包 ID、定义 ID 或文件路径，以及具体原因。
+
+## 内容接口
+
+| 定义类型 | 数据与单位 | 使用方与落点 | 当前可复用入口 |
+| --- | --- | --- | --- |
+| `part` 零件 | 部件 ID、质量（kg）、连接节点、分类与能力参数。发动机推力用 N，比冲用 s，油箱容量用 kg。 | VAB 列出并装配零件，`CosmVessel` 按已支持的能力运行。读档按同一个 ID 还原零件定义。 | [`CosmPartCatalog` 和 `UPartDefinition`](../Plugins/CosmVessel/Source/CosmVessel/Public/CosmVesselPartCatalog.h) |
+| `craft` 飞船配方 | 部件 ID、连接、分级和局部变换。旧配方沿用 `loc_m`（米）和 `rot_deg`（度）。 | VAB 加载与预览，使用统一目录解析部件。 | [配方 schema 1](SAVE_AND_CRAFT_FORMATS.md#1-vab-craft-json已实现) |
+| `system` 星系 | 星系与天体 ID、母天体、轨道、半径、大气与地表生成参数。轨道和地表数据注明单位与参考天体。 | 游戏层选择并加载星系，`CosmOrbital` 注册天体，`CosmPlanetary` 读取地表定义。 | [`CosmSystem.json`](../Config/CosmSystem.json) 与 [星系读取器](../Source/CosmFoundry/Private/CosmSystemLoader.cpp) |
+| `building` 建筑 | 建筑 ID、占地、坡度（度）、间距（米）、施工时间（s）、成本和每秒产耗。 | 建造界面列出已启用的建筑，`CosmColony` 应用放置、施工与产耗规则。 | [`UBuildingDefinition`](../Plugins/CosmColony/Source/CosmColony/Public/CosmColonyTypes.h) |
+| 资产引用 | 稳定的引用 ID，由内容目录交给资产解析。 | 样包复用已有的资产引用。自定义网格和材质随独立的 Cook 与资产发布契约接入。 | `UPartDefinition`、`UBuildingDefinition` 的现有表现字段 |
+
+首个验收样包聚焦一个使用现有发动机能力的 `part`。其他定义类型保留在接口范围内，各自的字段 schema 在对应加载路径实现时确认。
+
+## 游戏内部接口与职责
+
+表中接口名用于描述职责，实际 C++ 签名由重构阶段 2 确定。
+
+| 拟议接口 | 输入与结果 | 责任归属 |
+| --- | --- | --- |
+| `DiscoverPackages` | 枚举可用包根目录和来源标识。工坊条目 ID 作为来源信息保留。 | 游戏层的内容来源适配。Steam 接入复用这里的目录输入。 |
+| `BuildContentCatalog` | 读取清单与定义，按依赖构建目录，返回已解析目录和诊断。 | 游戏层的内容装配入口，定义校验归对应域模块。 |
+| `ListParts` / `ResolvePart` | 枚举可用零件，或按稳定 ID 取得定义。兼容读取时先解析旧 `PartId` 映射。 | `CosmVessel` 的零件目录。VAB、装配与存档恢复共用查询。 |
+| `ResolveSystem` / `ListBuildings` / `ResolveBuilding` | 按 ID 取得星系或建筑定义，或枚举可建造条目。 | 游戏层选择星系，`CosmOrbital`、`CosmPlanetary` 和 `CosmColony` 接收各自的数据。 |
+| `ResolveCraft` | 对配方中的部件引用和结构做校验，产出可交给 VAB 的配方；诊断定位到具体条目。 | VAB 配方读取，依赖零件目录。 |
+| `ValidateSaveDependencies` | 检查存档所需包和内容引用，返回可恢复的数据或所缺依赖。 | `UCosmSaveSubsystem` 在应用世界状态前调用。 |
+
+当前 VAB 读取 C++ 部件目录，世界读档也按 `PartId` 从该目录创建部件。迁移时让两个入口共用注册后的目录，再接入本地来源，便于对照内置定义和旧配方的恢复结果。相关入口见 [VAB 子系统](../Source/CosmFoundry/Private/CosmVabSubsystem.cpp) 和 [存档子系统](../Source/CosmFoundry/Private/CosmSaveSubsystem.cpp)。
+
+## 配方、存档与版本兼容
+
+- 包 `version` 记录内容发布版，`schema` 记录对应文件的结构。字段语义发生变化时，定义新 schema 的读取或迁移方式。
+- 配方 schema 1 和世界存档 schema 1/2 走兼容读取。迁移时保留部件、建筑和天体的定义标识，并将飞船等运行实例的持久 ID 单独保存。
+- 新的 Mod 内容存档记录实际使用的包 ID 和版本。在应用世界状态前完成包、天体和部件引用的校验。缺失时提示所需包与定义，保留当前世界和原存档。
+- 星球生成缓存依照定义和生成器版本重新生成，相关约定见 [存档与飞船配方格式](SAVE_AND_CRAFT_FORMATS.md#3-生成缓存不是存档)。
+
+## 阶段验收
+
+| 阶段 | 验收场景 | 可观察的结果 |
+| --- | --- | --- |
+| 2．统一内容目录 | 从内置来源加载现有星系、部件和建筑。读取一份旧配方。 | 内置目录一致，旧 `PartId` 解析到原部件，装配和分级结果一致。 |
+| 5．本地 Mod 与旧档 | 启用发动机样包，在 VAB 装配并发射，存档并重启游戏。 | 零件使用样包定义的参数。读档后能恢复飞船、燃料、分级和同一零件 ID。 |
+| 5．依赖和恢复诊断 | 测试缺少依赖、重复 ID 和存档引用未安装内容。 | 能定位具体包和定义。存档无法恢复时，当前世界与原存档保持完整。 |
+| 6．成品包 | 在干净 Win64 运行目录离线启用同一个样包，复跑装配、发射和跨重启恢复。 | 打包游戏通过自己的内容入口完成闭环。未来的工坊提供者对同一目录格式复用此验收。 |

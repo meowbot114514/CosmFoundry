@@ -3,7 +3,9 @@ param(
     [string]$TestFilter = "CosmFoundry",
     [string]$EngineRoot = $env:UE_5_8_ROOT,
     [string]$ProjectFile,
-    [switch]$BuildFirst
+    [switch]$BuildFirst,
+    [switch]$Game,
+    [switch]$RenderedGame
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,24 +48,39 @@ if ($BuildFirst) {
 
 $LogDir = Join-Path $RepoRoot "Saved\Logs"
 $ReportDir = Join-Path $RepoRoot "Saved\TestReports"
+$RunName = "Tests"
+if ($RenderedGame) {
+    $RunName = "RenderedGameplayTests"
+    $ReportDir = Join-Path $ReportDir "RenderedGameplay"
+} elseif ($Game) {
+    $RunName = "GameplayTests"
+    $ReportDir = Join-Path $ReportDir "Gameplay"
+}
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 New-Item -ItemType Directory -Force -Path $ReportDir | Out-Null
 $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$LogPath = Join-Path $LogDir "Tests-$Stamp.log"
-$ConsoleLogPath = Join-Path $LogDir "Tests-$Stamp.console.log"
+$LogPath = Join-Path $LogDir "$RunName-$Stamp.log"
+$ConsoleLogPath = Join-Path $LogDir "$RunName-$Stamp.console.log"
 
 $testArgs = @(
     $ProjectFile,
     "-ExecCmds=Automation RunTests $TestFilter; Quit",
     "-unattended",
     "-nop4",
-    "-nullrhi",
     "-NoSound",
     "-NoSplash",
     "-abslog=$LogPath",
     "-TestExit=Automation Test Queue Empty",
     "-ReportExportPath=$ReportDir"
 )
+if ($Game -or $RenderedGame) {
+    $testArgs += @("-game", "-Deterministic", "-FPS=60")
+}
+if ($RenderedGame) {
+    $testArgs += @("-RenderOffscreen", "-Windowed", "-ResX=1280", "-ResY=720")
+} else {
+    $testArgs += "-nullrhi"
+}
 
 Write-Host "CosmFoundry automation tests" -ForegroundColor Cyan
 Write-Host "  Filter : $TestFilter"
@@ -85,7 +102,7 @@ $failures = Select-String -Path $LogPath -Pattern "Result=\{Fail\}|LogAutomation
 $success = Select-String -Path $LogPath -Pattern "TEST COMPLETE\. EXIT CODE: 0" -ErrorAction SilentlyContinue
 $passedTests = (Select-String -Path $LogPath -Pattern "Test Completed\. Result=\{Success\}" -ErrorAction SilentlyContinue | Measure-Object).Count
 
-if ($exitCode -ne 0 -or $failures -or -not $success) {
+if ($exitCode -ne 0 -or $failures -or -not $success -or $passedTests -eq 0) {
     Write-Host ""
     Write-Host "TESTS FAILED or did not complete (exit $exitCode). See $LogPath" -ForegroundColor Red
     if ($failures) {
@@ -101,8 +118,8 @@ if ($exitCode -ne 0 -or $failures -or -not $success) {
     exit 1
 }
 
-Copy-Item $LogPath (Join-Path $LogDir "Tests-latest.log") -Force -ErrorAction SilentlyContinue
-Copy-Item $ConsoleLogPath (Join-Path $LogDir "Tests-latest.console.log") -Force -ErrorAction SilentlyContinue
+Copy-Item $LogPath (Join-Path $LogDir "$RunName-latest.log") -Force -ErrorAction SilentlyContinue
+Copy-Item $ConsoleLogPath (Join-Path $LogDir "$RunName-latest.console.log") -Force -ErrorAction SilentlyContinue
 Write-Host ""
 Write-Host "TESTS PASSED: $passedTests test(s), $LogPath" -ForegroundColor Green
 exit 0
