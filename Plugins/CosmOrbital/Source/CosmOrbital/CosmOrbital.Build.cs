@@ -11,8 +11,7 @@ public class CosmOrbital : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"CosmCore",
-			"CosmPlanetary"
+			"CosmCore"
 		});
 	}
 }

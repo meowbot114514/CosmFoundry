@@ -1,5 +1,8 @@
 #include "CosmPlayerController.h"
 
+#include "CosmPlanetSceneSubsystem.h"
+#include "CosmContentCatalog.h"
+
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -1183,8 +1186,7 @@ void ACosmPlayerController::Tick(float DeltaTime)
 					FOrbitalElements Elements;
 					FCosmBodyHandle Parent;
 					Vessel->GetOrbitElements(Elements, Parent);
-					ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(
-						Orbit->GetBodyActor(Parent));
+					ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Parent);
 					if (Planet && Planet->Terrain)
 					{
 						GEngine->AddOnScreenDebugMessage(
@@ -1291,7 +1293,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 		DestroyPatch();
 		return;
 	}
-	ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(Orbit->GetBodyActor(Soi));
+	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Soi);
 	if (!Planet)
 	{
 		DestroyPatch();
@@ -1340,7 +1342,11 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 	if (!bUseLocalTileSurface)
 	{
 		const UPlanetDefinition* PqsDef = Planet->GetPlanetDefinition();
-		double TerrainHeightM = Planet->GetHeightAtDirMeters(RadialDir);
+		FCosmSurfaceSample Surface;
+		if (!Planet->SampleSurface(Soi, Vessel->GetStateUniverseTimeSec(), RelPosM, Surface))
+		{
+			return;
+		}
 		// Near the ground sample a small ring around the sub-point and use the
 		// highest terrain. A single centre sample lets the uphill side of a
 		// slope cut through the rocket hull after touchdown.
@@ -1357,14 +1363,11 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 				const FVector Dir = (RadialDir
 					+ T1 * (FMath::Cos(Angle) * RingStepRad)
 					+ T2 * (FMath::Sin(Angle) * RingStepRad)).GetSafeNormal();
-				TerrainHeightM = FMath::Max(
-					TerrainHeightM, Planet->GetHeightAtDirMeters(Dir));
+				Surface.TerrainHeightM = FMath::Max(
+					Surface.TerrainHeightM, Planet->GetHeightAtDirMeters(Dir));
 			}
 		}
-		if (PqsDef && PqsDef->bHasOcean)
-		{
-			TerrainHeightM = FMath::Max(TerrainHeightM, PqsDef->SeaLevelMeters);
-		}
+		const double TerrainHeightM = Surface.GetSurfaceHeightM();
 		const double GroundRadiusM = Info.SurfaceRadiusM + TerrainHeightM;
 		const double AltitudeAboveGroundM = DistanceM - GroundRadiusM;
 
@@ -1503,7 +1506,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 		// vessel settle on slopes, and allows takeoff as soon as thrust exceeds
 		// weight.
 		const double RootClearanceM = Vessel->GetGroundContactClearanceM();
-		Vessel->SetGroundContact(GroundRadiusM, RootClearanceM);
+		Vessel->SetGroundContact(Soi, GroundRadiusM, RootClearanceM);
 
 		if (bSeamlessLanded && Vessel->GetThrottle() > 0.05)
 		{
@@ -1861,7 +1864,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 		// supplies the current ground radius; AVessel's spring/damper (fixed
 		// substeps + static friction) owns the rest state. No per-frame world
 		// teleport and no landed sleep.
-		Vessel->SetGroundContact(GroundRadiusM, RootClearanceM);
+		Vessel->SetGroundContact(Soi, GroundRadiusM, RootClearanceM);
 
 		if (AltitudeAboveGroundM < RootClearanceM)
 		{
@@ -2658,7 +2661,7 @@ void ACosmPlayerController::DrawSurfaceSiteMarker()
 	{
 		return;
 	}
-	ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(Orbit->GetBodyActor(Soi));
+	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Soi);
 	UPlanetDefinition* Definition = Planet ? Planet->GetPlanetDefinition() : nullptr;
 	if (!Planet || !Definition)
 	{
@@ -2795,7 +2798,7 @@ void ACosmPlayerController::IssueEntryHandoff()
 		return;
 	}
 
-	ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(Orbit->GetBodyActor(Soi));
+	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Soi);
 	const FVector Dir = RelPosM / DistanceM;
 	FCosmLandingSite Site;
 	if (!Planet || !MakeLandingSiteForDirection(Planet, Dir, Site))
@@ -11394,13 +11397,13 @@ void ACosmPlayerController::UpdatePlanetLODArbiter()
 			FCosmBodyHandle Parent;
 			if (Vessel->GetOrbitElements(Elements, Parent))
 			{
-				Best = Cast<ACosmPlanetActor>(Orbit->GetBodyActor(Parent));
+				Best = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Parent);
 			}
 		}
 		if (!Best)
 		{
 			const FCosmBodyHandle Soi = Orbit->FindSOIBody(FocusUniM);
-			Best = Cast<ACosmPlanetActor>(Orbit->GetBodyActor(Soi));
+			Best = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Soi);
 		}
 		bBestFromSoi = Best != nullptr;
 	}
@@ -11931,7 +11934,8 @@ void ACosmPlayerController::UpdateBuildAim()
 		return;
 	}
 
-	UCosmBuildManager* Build = GetWorld() ? GetWorld()->GetSubsystem<UCosmBuildManager>() : nullptr;
+	UWorld* World = GetWorld();
+	UCosmBuildManager* Build = World ? World->GetSubsystem<UCosmBuildManager>() : nullptr;
 	if (!Build || !Build->IsPlacing())
 	{
 		return;
@@ -11945,15 +11949,12 @@ void ACosmPlayerController::UpdateBuildAim()
 	FCollisionQueryParams Params(TEXT("CosmBuildAim"), true);
 	const FVector End = CamLoc + CamRot.Vector() * 1.0e7;   // 100 km reach
 
-	if (GetWorld() && GetWorld()->LineTraceSingleByChannel(Hit, CamLoc, End, ECC_Visibility, Params))
+	FCosmSurfaceSample Surface;
+	if (World->LineTraceSingleByChannel(Hit, CamLoc, End, ECC_Visibility, Params))
 	{
-		Build->UpdateGhostPlacement(Hit);
+		UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(*World, Hit.ImpactPoint, Surface);
 	}
-	else
-	{
-		FHitResult NoHit;
-		Build->UpdateGhostPlacement(NoHit);
-	}
+	Build->UpdateGhostPlacement(Hit, Surface);
 }
 
 void ACosmPlayerController::OnTimeWarpUp()
@@ -12162,7 +12163,7 @@ void ACosmPlayerController::OnDebugDropLanding()
 		return;
 	}
 
-	ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(Orbit->GetBodyActor(Soi));
+	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Soi);
 	UPlanetDefinition* Def = Planet ? Planet->GetPlanetDefinition() : nullptr;
 	if (!Planet || !Def)
 	{
@@ -12337,8 +12338,7 @@ bool ACosmPlayerController::SetupDemoBase()
 	// fixed equator pad (often ocean). The retry timer calls us again.
 	const FCosmBodyHandle VesselBody = Orbit->FindSOIBody(
 		Vessel->GetUniversePosMeters());
-	ACosmPlanetActor* HomePlanet = Cast<ACosmPlanetActor>(
-		Orbit->GetBodyActor(VesselBody));
+	ACosmPlanetActor* HomePlanet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), VesselBody);
 	if (!HomePlanet || !HomePlanet->GetGeography()
 		|| !HomePlanet->GetGeography()->IsInitialized())
 	{
@@ -12387,7 +12387,7 @@ bool ACosmPlayerController::SetupDemoBase()
 	Vessel->SetActorLocation(SourceLoc);
 	Vessel->SetActorRotation(
 		FRotationMatrix::MakeFromXZ(LookDir, PadUp).Rotator());
-	Vessel->SetGroundContact(RelPosM.Size(), 0.0);
+	Vessel->SetGroundContact(Body, RelPosM.Size(), 0.0);
 	Vessel->SetLandedSleep(true);
 	Vessel->SetCameraWorldClamp(
 		Origin->ToWorldCm(Info.UniPosM),
@@ -12794,7 +12794,43 @@ void ACosmPlayerController::OnToggleBuildMode()
 	}
 	else
 	{
-		Build->BeginPlaceMode(Build->GetOrCreateDefaultDefinition());
+		CosmPlaceBuilding(UCosmContentCatalog::StockBuildingId.ToString());
+	}
+}
+
+void ACosmPlayerController::CosmPlaceBuilding(const FString& DefinitionId)
+{
+	UWorld* World = GetWorld();
+	const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
+	UCosmBuildManager* Build = World ? World->GetSubsystem<UCosmBuildManager>() : nullptr;
+	UBuildingDefinition* Definition = Content ? Content->ResolveBuilding(FName(*DefinitionId)) : nullptr;
+	if (Build && Definition)
+	{
+		Build->BeginPlaceMode(Definition);
+	}
+	else
+	{
+		CosmShowMessage(FString::Printf(TEXT("Unknown building '%s'"), *DefinitionId), FColor::Orange);
+	}
+}
+
+void ACosmPlayerController::CosmLoadModCraft(const FString& DefinitionId)
+{
+	const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
+	const FName Id(*DefinitionId);
+	if (!Content || !Content->ResolveCraft(Id))
+	{
+		CosmShowMessage(FString::Printf(TEXT("Unknown craft '%s'"), *DefinitionId), FColor::Orange);
+		return;
+	}
+	UCosmVabSubsystem* Vab = GetWorld()->GetSubsystem<UCosmVabSubsystem>();
+	if (Vab && !Vab->IsInVab())
+	{
+		EnterVab();
+	}
+	if (Vab && Vab->IsInVab())
+	{
+		Vab->LoadCatalogCraft(Id);
 	}
 }
 
@@ -13346,7 +13382,7 @@ void ACosmPlayerController::OnLandOnSurface()
 		return;
 	}
 
-	ACosmPlanetActor* PlanetActor = Cast<ACosmPlanetActor>(Orbit->GetBodyActor(Soi));
+	ACosmPlanetActor* PlanetActor = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Soi);
 	UPlanetDefinition* Definition = PlanetActor ? PlanetActor->GetPlanetDefinition() : nullptr;
 	if (!PlanetActor || !Definition)
 	{
@@ -13595,7 +13631,7 @@ void ACosmPlayerController::OnEnterSurfaceEva()
 	{
 		return;
 	}
-	ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(Orbit->GetBodyActor(Soi));
+	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Soi);
 	if (!Planet)
 	{
 		return;
@@ -14381,8 +14417,7 @@ void ACosmPlayerController::CosmOrbitBody(
 		Up = FVector(0.0, 0.0, 1.0);
 	}
 	double TerrainHeightM = 0.0;
-	if (ACosmPlanetActor* TargetPlanet = Cast<ACosmPlanetActor>(
-		Orbit->GetBodyActor(Target.Handle)))
+	if (ACosmPlanetActor* TargetPlanet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Target.Handle))
 	{
 		TerrainHeightM = TargetPlanet->GetHeightAtDirMeters(Up);
 		if (const UPlanetDefinition* Def = TargetPlanet->GetPlanetDefinition())
@@ -14599,8 +14634,7 @@ void ACosmPlayerController::CosmFixedLOD(int32 Level)
 				? Origin->GetFocusActor()->GetActorLocation()
 				: FVector::ZeroVector));
 	}
-	ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(
-		Orbit->GetBodyActor(Body));
+	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Body);
 	if (!Planet || !Planet->Terrain)
 	{
 		CosmShowMessage(TEXT("No focused planet terrain"), FColor::Orange);

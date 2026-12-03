@@ -258,6 +258,12 @@ public:
 	UFUNCTION(Exec)
 	void CosmVab(int32 Stages, int32 Boosters, int32 TankScale);
 
+	UFUNCTION(Exec)
+	void CosmLoadModCraft(const FString& DefinitionId);
+
+	UFUNCTION(Exec)
+	void CosmPlaceBuilding(const FString& DefinitionId);
+
 	/** Dev: kick the possessed vessel onto a clearly hyperbolic trajectory. */
 	UFUNCTION(Exec)
 	void CosmEscape();

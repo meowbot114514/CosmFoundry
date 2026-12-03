@@ -1,0 +1,10 @@
+{
+  "format": "cosmfoundry.vab.craft",
+  "schema": 1,
+  "name": "Flight Pack Test Vehicle",
+  "parts": [
+    { "part_id": "cosmfoundry.base:pod_mk1", "stage": 0, "parent": -1, "attach": 0, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0, 0, 3], "rot_deg": [0, 0, 0], "scale_m": [1.1, 1.1, 1.5] },
+    { "part_id": "cosmfoundry.base:tank_s_long", "stage": 0, "parent": 0, "attach": 2, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0, 0, 0.8], "rot_deg": [0, 0, 0], "scale_m": [1.25, 1.25, 2.4] },
+    { "part_id": "example.flightpack:engine_small", "stage": 0, "parent": 1, "attach": 2, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0, 0, -1.2], "rot_deg": [0, 0, 0], "scale_m": [1.1, 1.1, 1.3] }
+  ]
+}

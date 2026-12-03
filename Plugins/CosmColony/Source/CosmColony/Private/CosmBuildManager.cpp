@@ -6,7 +6,6 @@
 #include "Engine/Engine.h"
 #include "CosmConstructionSite.h"
 #include "CosmOriginSubsystem.h"
-#include "CosmOrbitSubsystem.h"
 #include "CosmosEventBus.h"
 #include "Stats/Stats.h"
 
@@ -58,17 +57,23 @@ UBuildingDefinition* UCosmBuildManager::GetOrCreateDefaultDefinition()
 {
 	if (!CachedDefaultDef)
 	{
-		CachedDefaultDef = NewObject<UBuildingDefinition>(this);
-		CachedDefaultDef->BuildingId = TEXT("Habitat");
-		CachedDefaultDef->DisplayName = NSLOCTEXT("Cosm", "Habitat", "Habitat");
-		CachedDefaultDef->FootprintM = FVector(8.0, 8.0, 6.0);
-		CachedDefaultDef->MaxSlopeDeg = 35.0;
-		CachedDefaultDef->MinSpacingM = 12.0;
-		CachedDefaultDef->ProductionPerSec.Add(TEXT("Power"), 5.0);
-		CachedDefaultDef->ProductionPerSec.Add(TEXT("Air"), 0.1);
-		CachedDefaultDef->ConsumptionPerSec.Add(TEXT("Water"), 0.01);
+		CachedDefaultDef = CreateStockBuilding(this);
 	}
 	return CachedDefaultDef;
+}
+
+UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(UObject* Outer)
+{
+	UBuildingDefinition* Definition = NewObject<UBuildingDefinition>(Outer);
+	Definition->BuildingId = TEXT("Habitat");
+	Definition->DisplayName = NSLOCTEXT("Cosm", "Habitat", "Habitat");
+	Definition->FootprintM = FVector(8.0, 8.0, 6.0);
+	Definition->MaxSlopeDeg = 35.0;
+	Definition->MinSpacingM = 12.0;
+	Definition->ProductionPerSec.Add(TEXT("Power"), 5.0);
+	Definition->ProductionPerSec.Add(TEXT("Air"), 0.1);
+	Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.01);
+	return Definition;
 }
 
 void UCosmBuildManager::BeginPlaceMode(UBuildingDefinition* Def)
@@ -114,7 +119,7 @@ void UCosmBuildManager::CancelPlaceMode()
 	bGhostValid = false;
 }
 
-void UCosmBuildManager::UpdateGhostPlacement(const FHitResult& Hit)
+void UCosmBuildManager::UpdateGhostPlacement(const FHitResult& Hit, const FCosmSurfaceSample& Surface)
 {
 	if (!Ghost || !ActiveDef)
 	{
@@ -131,25 +136,13 @@ void UCosmBuildManager::UpdateGhostPlacement(const FHitResult& Hit)
 	Ghost->SetActorHiddenInGame(false);
 	Ghost->SetActorLocation(Hit.ImpactPoint + Hit.ImpactNormal * 50.0);
 
-	UWorld* World = GetWorld();
-	UCosmOriginSubsystem* Origin = World ? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
-	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-
+	// The hit normal and sample radial direction share the same axes.
 	bool bValid = true;
-
-	// Slope: surface normal vs. radial "up" at the hit point.
-	if (Origin && Orbit)
+	if (Surface.Body.IsValid())
 	{
-		const FVector HitUniM = Origin->ToUniverseM(Hit.ImpactPoint);
-		const FCosmBodyHandle Soi = Orbit->FindSOIBody(HitUniM);
-		FVector BodyUniM;
-		if (Soi.IsValid() && Orbit->GetBodyPosition(Soi, BodyUniM))
-		{
-			// World axes == universe axes in v1 (planets don't rotate yet).
-			const FVector UpUni = (HitUniM - BodyUniM).GetSafeNormal();
-			const double SlopeDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hit.ImpactNormal, UpUni), -1.0, 1.0)));
-			bValid = SlopeDeg <= ActiveDef->MaxSlopeDeg;
-		}
+		const double Alignment = FVector::DotProduct(Hit.ImpactNormal, Surface.GetRadialUp());
+		const double SlopeDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Alignment, -1.0, 1.0)));
+		bValid = SlopeDeg <= ActiveDef->MaxSlopeDeg;
 	}
 
 	// Spacing against existing buildings (world-space distance is fine locally).

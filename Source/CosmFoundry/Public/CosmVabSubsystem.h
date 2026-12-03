@@ -93,6 +93,7 @@ public:
 	bool CanRedo() const { return RedoStack.Num() > 0; }
 	void SaveCraft();
 	void LoadCraft();
+	bool LoadCatalogCraft(FName DefinitionId);
 	FString GetCraftName() const { return CraftName; }
 	void SetCraftName(const FString& Name);
 
@@ -290,5 +291,6 @@ private:
 		int32 SymmetryIndex, int32 InSymmetryCount);
 	void FinishLaunch();
 	FString CraftFilePath() const;
+	bool LoadCraftFile(const FString& Path, bool bUseSavedName);
 	void DrawVabDebug();
 };

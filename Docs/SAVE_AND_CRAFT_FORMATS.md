@@ -45,7 +45,7 @@ Saved/Crafts/<sanitized-craft-name>.json
 2. `schema > 1`：拒绝并提示“新于当前构建”。
 3. `format` 存在且不匹配：拒绝。
 4. `parts` 缺失/为空：拒绝。
-5. `part_id` 无法解析：跳过该部件；若全部跳过则拒绝。
+5. `part_id` 无法解析或挂载链无效：报告原因，保留当前配方。
 6. 缺省字段使用默认值；新增可选字段必须可缺省。
 7. `stage` 当前 clamp 到 0..7；扩展前先升 schema。
 

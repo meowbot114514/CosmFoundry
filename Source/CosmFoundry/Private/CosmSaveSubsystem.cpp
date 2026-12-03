@@ -1,12 +1,12 @@
 #include "CosmSaveSubsystem.h"
 
+#include "CosmContentCatalog.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmSaveGame.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
-#include "CosmVesselPartCatalog.h"
 #include "CosmVesselTypes.h"
 
 #include "Engine/World.h"
@@ -58,7 +58,7 @@ namespace
 	}
 
 	UVesselDefinition* RebuildVesselDefinition(
-		const FCosmVesselSave& VesselSave, UObject* Outer)
+		const FCosmVesselSave& VesselSave, UObject* Outer, const UCosmContentCatalog& Content)
 	{
 		if (VesselSave.Parts.Num() == 0)
 		{
@@ -72,8 +72,7 @@ namespace
 		}
 		for (const FCosmVesselPartSave& SavedPart : VesselSave.Parts)
 		{
-			UPartDefinition* Part = CosmPartCatalog::CreatePart(
-				Definition, SavedPart.PartId);
+			UPartDefinition* Part = Content.ResolvePart(SavedPart.PartId);
 			if (!Part)
 			{
 				continue;
@@ -369,9 +368,10 @@ bool UCosmSaveSubsystem::ApplySave(
 	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
 	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
 	UGameInstance* GameInstance = GetGameInstance();
+	const UCosmContentCatalog* Content = GameInstance->GetSubsystem<UCosmContentCatalog>();
 	UCosmSessionSubsystem* Session = GameInstance
 		? GameInstance->GetSubsystem<UCosmSessionSubsystem>() : nullptr;
-	if (!Time || !Orbit || !Origin)
+	if (!Time || !Orbit || !Origin || !Content)
 	{
 		OutError = TEXT("Time/Orbit/Origin subsystem unavailable");
 		return false;
@@ -453,7 +453,7 @@ bool UCosmSaveSubsystem::ApplySave(
 		for (const FCosmVesselSave& VesselSave : Save.Vessels)
 		{
 			UVesselDefinition* Definition = RebuildVesselDefinition(
-				VesselSave, this);
+				VesselSave, this, *Content);
 			AVessel* Vessel = FindVesselByName(VesselSave.VesselName);
 			if (!Vessel)
 			{
