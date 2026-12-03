@@ -8,7 +8,6 @@
 - [项目模块树](Modules/README.md)
 - [架构总览](ARCHITECTURE.md)
 - [目标架构图](TARGET_ARCHITECTURE.md)
-- [全工程重构计划](REFACTOR_PLAN.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)
