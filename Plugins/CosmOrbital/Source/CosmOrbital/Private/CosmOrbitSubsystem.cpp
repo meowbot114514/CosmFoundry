@@ -134,20 +134,17 @@ void UCosmOrbitSubsystem::Tick(float DeltaTime)
 	}
 
 	ResolveAllPositions(Time->GetUniverseTime());
-	PushToActors();
 	FeedFrameAnchor();
 
-	// Drive the floating origin explicitly, after this frame's planet
-	// positions have been pushed and the frame anchor has been fed. Letting
-	// the origin's own world-subsystem tick run in registration order (Core
-	// before Orbital) made it drag by the previous frame's body motion while
-	// the planet actors used the current motion; the residual (the change in
-	// orbital velocity per frame) moved the terrain relative to the vessel.
+	// Finalize the mapping for this frame before converting the resolved
+	// planet positions to world space. The terrain and its collision twin
+	// both inherit that transform.
 	if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
 	{
 		Origin->SetOrbitDriven(true);
 		Origin->TickAfterOrbit(DeltaTime);
 	}
+	PushToActors();
 }
 
 TStatId UCosmOrbitSubsystem::GetStatId() const

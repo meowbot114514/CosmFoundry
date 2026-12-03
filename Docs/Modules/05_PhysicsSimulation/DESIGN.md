@@ -29,7 +29,7 @@ Absolute = ParentAbsolute + Relative
 
 - `FindSOIBody(UniPosM)`：从根开始找最深包含点的 SOI。
 - `CalcGravityMps2`：只取当前 SOI 天体的 `-GM * r / |r|^3`。
-- 每 tick 把位置推给注册 actor，并把焦点 SOI 天体位置喂给 `UCosmOriginSubsystem`。
+- 每 tick 先解析天体位置，把焦点 SOI 天体位置提交给 `UCosmOriginSubsystem`。完成 frame drag 和 rebase 后，再用最终映射更新注册的行星 Actor。
 
 ## 2. Kepler
 

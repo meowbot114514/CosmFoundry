@@ -15,7 +15,7 @@ struct FCosmChunkBuildResult
 {
 	FCosmQuadId Quad;
 	FCosmChunkMeshData MeshData;
-	FVector CenterUniM = FVector::ZeroVector;
+	FVector CenterRelM = FVector::ZeroVector;
 	double CenterHeightM = 0.0;
 	FCosmChunkNeighborLevels Neighbors;
 	bool bSuccess = false;
@@ -56,7 +56,7 @@ struct FCosmChunkEntry
 	TObjectPtr<UProceduralMeshComponent> CollisionMesh = nullptr;
 
 	UPROPERTY(Transient)
-	FVector CenterUniM = FVector::ZeroVector;
+	FVector CenterRelM = FVector::ZeroVector;
 
 	UPROPERTY(Transient)
 	double CenterHeightM = 0.0;
@@ -208,6 +208,11 @@ public:
 	int32 GetVisibleWithoutSectionCount() const { return VisibleWithoutSection; }
 	int32 GetBoundsMismatchCount() const { return BoundsMismatchChunks; }
 	int32 GetHoleLeafCount() const { return HoleLeafCount; }
+	int32 GetVisibleHoleLeafCount() const { return VisibleHoleLeafCount; }
+	bool HasCompleteVisibleCoverage() const
+	{
+		return !bSuppressed && !DisplayLeaves.IsEmpty() && VisibleHoleLeafCount == 0;
+	}
 
 	int32 GetVisibleChunkCount() const
 	{
@@ -235,6 +240,8 @@ public:
 	bool IsStreamingFrozen() const { return bStreamingFrozen; }
 
 private:
+	friend class FCosmPqsChunkPlacementTest;
+
 	void UpdateQuadtree();
 	void CollectLeaves(
 		const FCosmQuadId& Quad,
@@ -281,7 +288,7 @@ private:
 		const FVector& ChunkCenterUniM,
 		double ChunkArcM,
 		const FVector& FocusUniM) const;
-	bool IsBeyondHorizon(const FVector& ChunkDirUni, double ChunkHalfArcM, const FVector& CamDirUni, double CamAltM, double PlanetRadiusM) const;
+	bool IsBeyondHorizon(const FVector& ChunkDirUni, double ChunkArcM, const FVector& CamDirUni, double CamAltM, double PlanetRadiusM) const;
 	FVector ComputeQuadCenterUniM(const FCosmQuadId& Quad, double& OutChunkArcM);
 
 	TWeakObjectPtr<ACosmPlanetActor> PlanetActor;
@@ -318,7 +325,7 @@ private:
 	TSet<uint64> SplitNodes;
 	/** Previous frame's split set. This is what drives merge hysteresis. */
 	TSet<uint64> PrevSplitNodes;
-	FVector CurrentFocusUniM = FVector::ZeroVector;
+	FVector CurrentFocusRelM = FVector::ZeroVector;
 	int32 CollisionBuildsThisFrame = 0;
 	int32 NeighborChecksThisFrame = 0;
 	int32 FailedChunkBuilds = 0;
@@ -329,6 +336,7 @@ private:
 	int32 VisibleWithoutSection = 0;
 	int32 BoundsMismatchChunks = 0;
 	int32 HoleLeafCount = 0;
+	int32 VisibleHoleLeafCount = 0;
 
 	uint64 FrameCounter = 0;
 	bool bInitialized = false;

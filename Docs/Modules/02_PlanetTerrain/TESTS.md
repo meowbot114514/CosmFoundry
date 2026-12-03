@@ -1,7 +1,7 @@
 # 02 · Planet & Terrain — 测试用例
 
 > 自动化命名：`CosmFoundry.Planetary.<Behavior>`  
-> 当前：8 项自动化（本模块），全部 PASS；全局 13 项
+> 当前：10 项自动化（本模块），全部通过；全局 31 项通过
 
 ## 1. 自动化
 
@@ -17,6 +17,8 @@
 | PLAN-A08 | `CosmFoundry.Planetary.ChunkSeamGrid2x2` | 2×2 同 LOD 网格四向边界 | PASS |
 | PLAN-A09 | `CosmFoundry.Planetary.NeighborRebuild` | `DisplayLeaves` 变化触发重建/不重建 | TODO |
 | PLAN-A10 | `CosmFoundry.Planetary.VertexPrecision` | 高 LOD 块局部坐标范围与 float 误差 | TODO |
+| PLAN-A11 | `CosmFoundry.Planetary.ChunkPlacementWhilePlanetMoves` | 异步构建、新块上传及边重建期间移动行星，比较跨面边和碰撞组件中心 | PASS |
+| PLAN-A12 | `CosmFoundry.Planetary.PqsShellAltitudeHandoff` | 预热高度、下降交接、上升滞回、可见覆盖丢失时恢复球壳 | PASS |
 
 ### PLAN-A01 细节
 
@@ -45,6 +47,14 @@
 - 视觉用 `bMaterialTwoSided=true`、`bAddSkirts=false`。
 - 碰撞用 `CosmBuildChunkCollisionMesh`。
 - 断言顶点数、三角形数、每个顶点、每个索引完全一致。
+
+### PLAN-A11 细节
+
+- 在临时世界使用实际 PQS worker 和上传路径，先完成 `+X` 东边块，再提交 `+Y` 北边块，并在上传前移动行星。
+- 比较 `+Y` 块的视觉与碰撞组件中心，以及两个块的跨面共享边顶点。容差沿用接缝用例的 5 cm。
+- 在第二次位移后重建 `+Y` 块，重复同样的空间一致性检查。
+- 修复前日志 `Saved/Logs/Tests-20261203-234243.log` 记录首次上传后接缝误差 `13152.946 cm`、重建后 `19949.937 cm`，两次均触发视觉与碰撞中心断言。
+- 修复后 `Saved/Logs/Tests-20261203-235244.log` 记录两次接缝误差均低于 5 cm，视觉与碰撞中心通过同一容差检查。全量 29 项通过，其中本用例伴随临时世界初始化的 `CosmVis` 诊断警告。
 
 ## 2. 多星球实机巡测（2026-12-01）
 
@@ -290,3 +300,46 @@ CosmTouchdown: PQS landing ...
 2. 跨面测试覆盖了 2:1/偶数 `GridRes`；未覆盖 fallback 层级差 >4 的回退 skirt 情况。
 3. 没有 `DisplayLeaves` 重建路径的单元测试（依赖 world/组件）。
 4. 没有性能基线测试；0.3 ms/块是开发机经验值。
+
+## 12. 异步块定位复验
+
+在编辑器 `-game` 和本轮新生成的 Win64 Development 包分别传入以下参数。两边都走默认飞行路径，保留球壳、海洋和材质。先用 2 km 投放检查近地流式加载和触地，再用 `-CosmStartAlt=22` 检查 30 km 以下的 PQS 过渡。
+
+```text
+-windowed -ResX=1280 -ResY=720 -NoSplash -NoSound
+-CosmStartBody=Foundry-1 -CosmStartAlt=2 -CosmLookDown
+-CosmLandingLog -CosmOriginLog -ExecCmds="t.MaxFPS 30"
+```
+
+- 观察近摄像机的地形块和地平线，记录是否有整块位移、裂缝或着陆抖动。实飞跨面时使用动态 LOD，观察共享边上的粗细过渡。`PLAN-A11` 单独验证两个上传批次之间的跨面定位。
+- 在 `CosmTerrainStats` 中检查收敛后 `holes=0`、`failed=0`、`noSection=0`、`boundsBad=0`，对照 `CosmLanding` 的 `stepCm`、`camStepCm` 和 `traceDelta`。`traceDelta` 仍用于比较碰撞网格和解析高度场。
+- 新包从 `Windows/CosmFoundry.exe` 启动 Demo，检查窗口标题、HUD、地面和银河天空。核对 Pak/IoStore 中的 `VertexColorMaterial` 与 `EmissiveTexturedMaterial`，搜索烘焙日志和运行日志中的 `SkipPackage`、`Failed to find object`。
+
+编辑器验证记录 `Saved/Logs/QA-PQS-Editor-22km.log` 显示 Foundry-1 在 22 km 投放后触地。落定时 `chunks=702 vis=600`，`noSection=0 boundsBad=0 holes=0 queue=0 pending=0 failed=0 updates/frame=0`，飞船体相对 `stepCm=0.0000` 且 `traceHit=1`。停稳时 `planetMapErrM` 仍在约 400–580 m，采样值与该帧的 `dragM` 一致。该项属于行星 Actor 和原点映射的更新时序，保留为独立复验项。
+
+Win64 Development 包生成于 `Saved/Release/PQS-ChunkPlacement-QA`，烘焙 `/Engine/Maps/Entry`，日志 `Saved/Logs/Package-Development-20261203-235724.log`。`Windows/CosmFoundry.exe` 以等价 Demo 参数启动，英文窗口标题为 `CosmFoundry (64-bit Development PCD3D_SM5)`。Demo 日志记录 `Equator Base ready` 和 `galaxy dome ready`。引擎原生截图位于 `Saved/QA/PQS-ChunkPlacement`，包含启动 HUD、无棋盘格的基地地面和轨道银河。`Saved/Logs/QA-PQS-IoStore.csv` 列出两个目标材质，烘焙与运行日志均未出现 `SkipPackage` 或 `Failed to find object`。桌面控制权限未开放，VAB 到返回基地的交互链未复验。
+
+初次打包版 22 km 投放在 `GPU Scene Lights is stale` 诊断处停止推进。同一引擎诊断见于 v0.2.0 留存日志。单独运行并传入 `-unattended -NoCrashDialog` 后，该诊断仍有记录，投放完成，见 `Saved/Logs/QA-PQS-Packaged-22km-Retry.log`。落定时 `chunks=614 vis=540`，`noSection=0 boundsBad=0 holes=0 queue=0 pending=0 failed=0 updates/frame=0`，飞船 `stepCm=0.0000`、`traceHit=1`，运行按验证时限退出。`planetMapErrM` 约 412 m，与当帧的 `dragM` 一致，打包版也复现了待修的行星 Actor 映射偏差。
+
+## 13. 跨高度 PQS 交接与地面映射
+
+在编辑器 `-game` 和由本轮源码重新烘焙的 Win64 Development 包分别运行。初始生成的 200 km 轨道验证球壳，随后投放到约 109 km 的行星基准面高度并下降。`CosmStartAlt` 参数以本地地形为基准，`CosmVis alt` 以行星基准半径为基准。
+
+```text
+-windowed -RenderOffscreen -unattended -NoCrashDialog -NoSplash -NoSound
+-CosmStartBody=Foundry-1 -CosmStartAlt=104 -CosmLookDown
+-CosmLandingLog -CosmOriginLog -seconds=235 -ExecCmds="t.MaxFPS 30"
+```
+
+- `CosmVis` 记录 `pqs=0 shell=1` 的远景、`pqs=1 shell=1` 的预热和 `coverage=1 shell=0` 的接管。接管后检查低于 30 km 时覆盖仍连续。`holes` 在此行表示可见缺口，`CosmTerrainStats` 的同名字段还计入背面待建块。
+- `CosmLanding` 检查 `planetMapErrM`、`stepCm` 和 `traceHit`。`traceDelta` 比较网格与解析高度场，仍会反映高度插值和探针所在位置的差异。
+- 上升时球壳应在 100 km 恢复，PQS 可工作至 110 km。该高度滞回和覆盖丢失分支由 `PLAN-A12` 覆盖。
+- 旧版对照 `Saved/Logs/QA-PQS-Shell-Baseline-104km.log` 在接近 70 km 时仍保持 `shell=1`。
+
+编辑器日志 `Saved/Logs/QA-PQS-Shell-Editor-104km.log` 记录 200 km 的单球壳视图、108.9 km 的重叠，以及 94.994 km 的接管。连续下降跨过 30 km 后，`CosmVis` 仍为 `shell=0 coverage=1 holes=0`。触地后稳定采样为 `planetMapErrM=0.0000`、`stepCm=0.0000`、`camStepCm=0.0000`、`traceHit=1`。`traceDelta` 约 `-1.64 m`，此值比较射线命中与飞船触地使用的解析采样面。
+
+全量自动化日志为 `Saved/Logs/Tests-20261204-003232.log`。31 项通过，两个临时世界用例分别记录了一条 `CosmVis` 诊断警告。
+
+Win64 Development 包位于 `Saved/Release/PQS-ShellTransition-QA`，烘焙并归档日志为 `Saved/Logs/Package-Development-20261204-004122.log`。打包版日志 `Saved/Logs/QA-PQS-Shell-Packaged-104km.log` 记录 94.997 km 接管，跨过 30 km 后仍为 `shell=0 coverage=1 holes=0`。落地后的样本中 `planetMapErrM=0.0000`、`stepCm=0.0000`、`camStepCm=0.0000` 且 `traceHit=1`，`traceDelta` 同为约 `-1.64 m`。
+
+`Windows/CosmFoundry.exe` 启动窗口标题为 `CosmFoundry (64-bit Development PCD3D_SM5)`。`Saved/QA/PQS-ShellTransition` 保存原生 HUD、PQS 基地地面和球壳/银河截图，基地截图采自 `coverage=1 holes=0` 稳定后。`Saved/Logs/QA-PQS-Shell-IoStore.csv` 中核对了 `VertexColorMaterial` 和 `EmissiveTexturedMaterial`，烘焙及这些运行日志中均无 `SkipPackage` 或 `Failed to find object`。

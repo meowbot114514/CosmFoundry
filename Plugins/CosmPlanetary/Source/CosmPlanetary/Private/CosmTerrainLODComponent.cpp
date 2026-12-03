@@ -228,19 +228,13 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 
 	const FVector PlanetUniM = Planet->GetUniversePosMeters();
 
-	// Derive the focus position from the world-space offset to the planet,
-	// not from ToUniverseM(FocusWorld). The origin subsystem applies the SOI
-	// body's frame drag after actor ticks, so at PQS tick time ToUniverseM()
-	// adds one frame of planetary orbital motion (~40-200 m) to the focus.
-	// At ground level that error is comparable to the L2 split threshold and
-	// makes chunks flip between LODs every frame. Both actor transforms share
-	// the same (stale) world origin, so their difference is body-relative and
-	// stable.
-	const FVector FocusUniM = PlanetUniM
-		+ (Focus->GetActorLocation() - Planet->GetActorLocation()) / 100.0;
-	CurrentFocusUniM = FocusUniM;
+	// The two transforms share the current world origin. Their difference
+	// gives the body-relative focus used by the quadtree and collision range.
+	CurrentFocusRelM =
+		(Focus->GetActorLocation() - Planet->GetActorLocation()) / 100.0;
+	const FVector FocusUniM = PlanetUniM + CurrentFocusRelM;
 	const double PlanetRadiusM = Planet->GetPlanetDefinition()->RadiusMeters;
-	const double CamAltM = FMath::Max(FVector::Dist(FocusUniM, PlanetUniM) - PlanetRadiusM, 100.0);
+	const double CamAltM = FMath::Max(CurrentFocusRelM.Size() - PlanetRadiusM, 100.0);
 
 	// Rebuild the work queue every frame from the current leaf set. A chunk
 	// that stopped being a leaf must not keep consuming build budget, and the
@@ -275,7 +269,7 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 	{
 		Leaves.Add(Pair.Value);
 	}
-	const FVector FocusDir = (FocusUniM - PlanetUniM).GetSafeNormal();
+	const FVector FocusDir = CurrentFocusRelM.GetSafeNormal();
 	Leaves.Sort([&FocusDir](const FCosmQuadId& A, const FCosmQuadId& B)
 	{
 		const double DotA = FVector::DotProduct(CosmSurfaceTiles::QuadCenterDir(A), FocusDir);
@@ -347,18 +341,26 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 	}
 	for (const uint64 FallbackKey : FallbackKeys)
 	{
-		if (const FCosmChunkEntry* Entry = Chunks.Find(static_cast<int64>(FallbackKey)))
+		if (const FCosmChunkEntry* Entry = Chunks.Find(static_cast<int64>(FallbackKey));
+			Entry && !IsUnderFallback(Entry->Quad))
 		{
 			DisplayLeaves.Add(FallbackKey, Entry->Quad);
 		}
 	}
 
 	HoleLeafCount = 0;
+	VisibleHoleLeafCount = 0;
 	for (const FCosmQuadId& Quad : Leaves)
 	{
 		if (!IsUnderFallback(Quad) && !IsChunkBuilt(Quad))
 		{
 			++HoleLeafCount;
+			const double ChunkArcM = CosmQuadArcMeters(Quad.Level, PlanetRadiusM);
+			if (bFixedLOD || !IsBeyondHorizon(CosmSurfaceTiles::QuadCenterDir(Quad),
+				ChunkArcM, FocusDir, CamAltM, PlanetRadiusM))
+			{
+				++VisibleHoleLeafCount;
+			}
 		}
 	}
 
@@ -372,22 +374,18 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 	// are the most likely place for a visual crack to be on screen.
 	for (const uint64 FallbackKey : FallbackKeys)
 	{
-		if (FCosmChunkEntry* Entry = Chunks.Find(static_cast<int64>(FallbackKey)))
+		if (DisplayLeaves.Contains(FallbackKey))
 		{
-			ShowEntry(*Entry);
-			MaybeRebuildNeighborEdges(*Entry);
-			MaybeBuildCollision(*Entry);
+			ShowLeaf(DisplayLeaves.FindChecked(FallbackKey));
 		}
 	}
 
 	for (const FCosmQuadId& Quad : Leaves)
 	{
-		if (IsUnderFallback(Quad))
+		if (DisplayLeaves.Contains(Quad.Key()))
 		{
-			continue;
+			ShowLeaf(Quad);
 		}
-
-		ShowLeaf(Quad);
 	}
 }
 
@@ -426,7 +424,7 @@ void UCosmTerrainLODComponent::CollectLeaves(
 			const double PlanetRadiusM = Planet->GetRadiusMeters();
 			const FVector CamDirUni = (FocusUniM - PlanetUniM).GetSafeNormal();
 			const FVector ChunkDirUni = (ChunkCenterUniM - PlanetUniM).GetSafeNormal();
-			if (IsBeyondHorizon(ChunkDirUni, ChunkArcM * 0.5, CamDirUni, CamAltM, PlanetRadiusM))
+			if (IsBeyondHorizon(ChunkDirUni, ChunkArcM, CamDirUni, CamAltM, PlanetRadiusM))
 			{
 				// Culled: not touched this frame => the sweep hides any built chunk.
 				return;
@@ -661,12 +659,14 @@ bool UCosmTerrainLODComponent::ShouldSplitQuad(
 		FVector::Dist(FocusUniM, ChunkCenterUniM));
 }
 
-bool UCosmTerrainLODComponent::IsBeyondHorizon(const FVector& ChunkDirUni, double ChunkHalfArcM, const FVector& CamDirUni, double CamAltM, double PlanetRadiusM) const
+bool UCosmTerrainLODComponent::IsBeyondHorizon(const FVector& ChunkDirUni, double ChunkArcM, const FVector& CamDirUni, double CamAltM, double PlanetRadiusM) const
 {
 	const double CosHorizon = PlanetRadiusM / (PlanetRadiusM + FMath::Max(CamAltM, 1.0));
 	const double HorizonAngle = FMath::Acos(FMath::Clamp(CosHorizon, -1.0, 1.0));
-	const double ChunkHalfAngle = FMath::Atan(ChunkHalfArcM / FMath::Max(PlanetRadiusM, 1.0));
-	const double VisibleAngle = HorizonAngle + ChunkHalfAngle + 0.05;   // safety margin
+	// The full nominal arc bounds the center-to-corner angle, including at
+	// cube-face edges where a half-edge angle can cull visible corners.
+	const double ChunkCornerAngle = ChunkArcM / FMath::Max(PlanetRadiusM, 1.0);
+	const double VisibleAngle = HorizonAngle + ChunkCornerAngle + 0.05;
 	return FVector::DotProduct(ChunkDirUni, CamDirUni) < FMath::Cos(VisibleAngle);
 }
 
@@ -791,17 +791,18 @@ void UCosmTerrainLODComponent::StartChunkBuild(
 
 	const UCosmTerrainSampler* Sampler = Planet->GetSampler();
 	const UPlanetDefinition* Definition = Planet->GetPlanetDefinition();
-	const FVector PlanetUniM = Planet->GetUniversePosMeters();
 	const int32 Resolution = GridRes;
 	const bool bAddSkirts = !bNoSkirts;
 
 	Async(EAsyncExecution::ThreadPool,
-		[Result, Promise, Sampler, Definition, PlanetUniM, Resolution,
+		[Result, Promise, Sampler, Definition, Resolution,
 			bTwoSidedMaterial, Neighbors, bAddSkirts]()
 		{
+			// Use the planet center as the mesh build origin. The result stays
+			// body-relative even if the planet moves before the upload.
 			Result->bSuccess = CosmBuildChunkMesh(
-				*Sampler, *Definition, PlanetUniM, Result->Quad, Resolution,
-				Result->MeshData, Result->CenterUniM, Result->CenterHeightM,
+				*Sampler, *Definition, FVector::ZeroVector, Result->Quad, Resolution,
+				Result->MeshData, Result->CenterRelM, Result->CenterHeightM,
 				bTwoSidedMaterial, Neighbors, /*bFanEdges=*/true,
 				bAddSkirts);
 			Promise->SetValue(Result);
@@ -860,13 +861,7 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 		return;
 	}
 
-	// Position the chunk relative to the planet actor, not via ToWorldCm().
-	// Uploads run after the origin's frame drag; using the new origin here
-	// while the planet actor (and every existing chunk) still carries the
-	// previous frame's origin shifts a freshly streamed chunk by one frame of
-	// planetary motion, which reads as a pop/jitter at the streaming frontier.
-	const FVector CenterRelCm = (Result.CenterUniM
-		- Planet->GetUniversePosMeters()) * 100.0;
+	const FVector CenterRelCm = Result.CenterRelM * 100.0;
 
 	const int64 Key = static_cast<int64>(Result.Quad.Key());
 	FCosmChunkEntry* Existing = Chunks.Find(Key);
@@ -945,7 +940,7 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	FCosmChunkEntry& Entry = Chunks.FindOrAdd(Key);
 	Entry.Quad = Result.Quad;
 	Entry.Mesh = MeshComp;
-	Entry.CenterUniM = Result.CenterUniM;
+	Entry.CenterRelM = Result.CenterRelM;
 	Entry.CenterHeightM = Result.CenterHeightM;
 	Entry.Neighbors = Result.Neighbors;
 	Entry.bBuilt = true;
@@ -1042,7 +1037,7 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 	}
 
 	FCosmChunkMeshData MeshData;
-	FVector CenterUniM = FVector::ZeroVector;
+	FVector CenterRelM = FVector::ZeroVector;
 	double CenterHeightM = 0.0;
 	// CollisionGridRes=0 is the exact visual mesh. A nonzero value is an
 	// explicitly experimental lower-resolution twin; it still shares the
@@ -1051,14 +1046,13 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 		? GridRes : FMath::Clamp(CollisionGridRes, 2, GridRes);
 	if (!CosmBuildChunkCollisionMesh(
 		*Planet->GetSampler(), *Planet->GetPlanetDefinition(),
-		Planet->GetUniversePosMeters(), Quad, PhysRes, MeshData,
-		CenterUniM, CenterHeightM, Entry.Neighbors))
+		FVector::ZeroVector, Quad, PhysRes, MeshData,
+		CenterRelM, CenterHeightM, Entry.Neighbors))
 	{
 		return;
 	}
 
-	const FVector CenterRelCm = (CenterUniM
-		- Planet->GetUniversePosMeters()) * 100.0;
+	const FVector CenterRelCm = CenterRelM * 100.0;
 
 	UProceduralMeshComponent* Collision = Entry.CollisionMesh.Get();
 	if (!Collision)
@@ -1109,7 +1103,7 @@ void UCosmTerrainLODComponent::MaybeBuildCollision(FCosmChunkEntry& Entry)
 	// displayed near the focus, not just chunks above CollisionLODLevel.
 	const bool bHighDetail = Entry.Quad.Level >= CollisionLODLevel;
 	const bool bNearFocus = CollisionMaxDistanceM > 0.0
-		&& FVector::Dist(Entry.CenterUniM, CurrentFocusUniM)
+		&& FVector::Dist(Entry.CenterRelM, CurrentFocusRelM)
 			<= CollisionMaxDistanceM;
 	if (!bHighDetail && !bNearFocus)
 	{
@@ -1298,6 +1292,7 @@ void UCosmTerrainLODComponent::SetSuppressed(bool bInSuppressed)
 
 	if (bSuppressed)
 	{
+		DisplayLeaves.Reset();
 		for (TPair<int64, FCosmChunkEntry>& Pair : Chunks)
 		{
 			FCosmChunkEntry& Entry = Pair.Value;
