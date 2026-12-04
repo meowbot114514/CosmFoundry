@@ -3771,6 +3771,10 @@ void ACosmPlayerController::CosmTransferExecute()
 void ACosmPlayerController::CosmTransferClear()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("CosmTransferClear"), TEXT("Planner"));
+	if (GetFlightState().bWarpToTransferWindow)
+	{
+		CancelTargetWarp(true);
+	}
 	GetFlightState().ActiveTransferPlan = FCosmTransferPlan();
 	GetFlightState().ActiveRoute.Reset();
 	GetFlightState().ActiveRouteStep = 0;
@@ -3784,44 +3788,38 @@ void ACosmPlayerController::CosmTransferClear()
 
 void ACosmPlayerController::WarpToTransferWindow()
 {
-	if (!GetFlightState().ActiveTransferPlan.bValid)
+	const FCosmVesselFlightState& Flight = GetFlightState();
+	if (!Flight.ActiveTransferPlan.bValid)
 	{
 		CosmShowMessage(TEXT("Plan a transfer first (XFER)"), FColor::Orange);
 		return;
 	}
-	UWorld* World = GetWorld();
-	UCosmTimeSubsystem* Time = World
-		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	AVessel* Vessel = Cast<AVessel>(GetPawn());
+	UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+	AVessel* Vessel = bMapMode ? GetMapVessel() : Cast<AVessel>(GetPawn());
 	if (!Time || !Vessel)
 	{
 		return;
 	}
-
-	if (GetFlightState().ActiveTransferPlan.DepartureTimeSec <= Time->GetUniverseTime() + 1.0)
+	if (Flight.bNodeBurnActive || Flight.bAutoTransferActive)
 	{
-		CosmShowMessage(
-			TEXT("Transfer window has passed - press XFER [6] to plan the next window (or EXEC [8] to rebuild and burn)"),
-			FColor::Orange);
+		CosmShowMessage(TEXT("The current flight task already controls warp"), FColor::Orange);
 		return;
 	}
-
-	if (Vessel->IsOnRails())
+	if (!Vessel->IsOnRails())
 	{
-		Time->SetWarpIndex(0);
-		Time->SetUniverseTime(GetFlightState().ActiveTransferPlan.DepartureTimeSec);
-		CosmShowMessage(
-			FString::Printf(TEXT("Time advanced to transfer window: %s"),
-				*GetFlightState().ActiveTransferPlan.Status),
-			FColor::Green);
+		CosmShowMessage(TEXT("Transfer window warp needs a stable rails orbit"), FColor::Orange);
+		return;
 	}
-	else
+	const double DepartureTimeSec = Flight.ActiveTransferPlan.DepartureTimeSec;
+	const double RemainingSec = DepartureTimeSec - Time->GetUniverseTime();
+	if (RemainingSec <= 1.0)
 	{
-		Time->SetWarpIndex(UCosmTimeSubsystem::GetWarpRates().Num() - 1);
-		CosmShowMessage(
-			TEXT("Manual flight: max time warp selected; press Z for rails for an exact window jump"),
-			FColor::Orange);
+		CosmShowMessage(TEXT("Transfer window has passed - use XFER [6] to find the next window"), FColor::Orange);
+		return;
 	}
+	BeginTargetWarp(*Time, *Vessel, DepartureTimeSec, true);
+	CosmShowMessage(FString::Printf(TEXT("Warping to transfer window T-%s"),
+		*CosmTransferPlanner::FormatDuration(RemainingSec)), FColor(210, 160, 255));
 }
 
 void ACosmPlayerController::ExecuteTransfer()
@@ -4020,31 +4018,11 @@ void ACosmPlayerController::MissionMoonTransfer()
 	}
 	GetFlightState().ActiveTransferPlan = Plan;
 
-	// Accelerate to the departure window. This is a time-only jump: the
-	// parking orbit and the eventual burn are untouched, and the node still
-	// executes through the normal burn/warp path. Leaving the wait at the
-	// near-body 4x safety cap would make a 50-minute window take 13 real
-	// minutes; 120 s before ignition is enough for the executor to align.
-	const double PlanNow = Time->GetUniverseTime();
-	if (Plan.DepartureTimeSec > PlanNow + 180.0)
-	{
-		const double JumpTo = Plan.DepartureTimeSec - 120.0;
-		Time->SetUniverseTime(JumpTo);
-		Orbit->UpdatePositionsNow();
-		UE_LOG(LogTemp, Display,
-			TEXT("CosmMission: time advanced to departure window T-%.0f s"),
-			Plan.DepartureTimeSec - JumpTo);
-	}
-
 	// Build the real maneuver node at the phase window. The node's delta-v is
 	// the difference between the plan's departure velocity and the current
 	// parking orbit, so the assisted burn timing is the same Tsiolkovsky burn
 	// the AUTO BURN panel uses.
-	if (GetFlightState().bWarpToNodeActive)
-	{
-		CancelWarpToNode(false);
-	}
-	GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
+	ClearManeuverNode();
 	if (!RebuildManeuverNode(Plan.DepartureTimeSec))
 	{
 		CosmShowMessage(
@@ -4103,7 +4081,7 @@ void ACosmPlayerController::MissionMoonTransfer()
 		GetFlightState().ActiveManeuverNode.DeltaVMps.Size(),
 		GetFlightState().ActiveManeuverNode.NodeTimeSec, BurnSec,
 		TargetPeM / 1000.0);
-	StartNodeBurn(true);
+	StartNodeBurnNode(GetFlightState().ActiveManeuverNode, true, true, {});
 }
 
 bool ACosmPlayerController::MissionCreateEarthCaptureNode()
@@ -4462,7 +4440,7 @@ void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 			// The node still exists but no burn is active. If the executor
 			// could not start (no engine, below rails) stop cleanly instead of
 			// leaving the mission half-armed.
-			if (!GetFlightState().bWarpToNodeActive && Now - GetFlightState().MoonMissionPhaseStartSec > 300.0)
+			if (!GetFlightState().bWarpToTargetActive && Now - GetFlightState().MoonMissionPhaseStartSec > 300.0)
 			{
 				CosmShowMessage(
 					TEXT("Lunar departure burn did not start; mission paused"),
@@ -4492,9 +4470,9 @@ void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 		if (Soi == Moon.Handle)
 		{
 			Time->SetWarpIndex(0);
-			if (GetFlightState().bWarpToNodeActive)
+			if (GetFlightState().bWarpToTargetActive)
 			{
-				CancelWarpToNode(false);
+				CancelTargetWarp(false);
 			}
 			if (GetFlightState().MoonSoiEntrySec < 0.0)
 			{
@@ -4684,9 +4662,9 @@ bool ACosmPlayerController::RebuildManeuverNode(double NodeTimeSec)
 		return false;
 	}
 	GetFlightState().ActiveManeuverNode = Node;
-	if (GetFlightState().bWarpToNodeActive)
+	if (GetFlightState().bWarpToTargetActive && !GetFlightState().bWarpToTransferWindow)
 	{
-		GetFlightState().WarpToNodeTargetSec = GetFlightState().ActiveManeuverNode.NodeTimeSec;
+		GetFlightState().WarpTargetSec = GetFlightState().ActiveManeuverNode.NodeTimeSec;
 	}
 	return true;
 }
@@ -5009,7 +4987,7 @@ void ACosmPlayerController::ClearManeuverNode()
 	{
 		StopNodeBurn(true);
 	}
-	CancelWarpToNode(true);
+	CancelTargetWarp(true);
 	GetFlightState().bNodeBaseOverride = false;
 	GetFlightState().ManeuverNodeChain.Reset();
 	GetFlightState().SelectedManeuverStage = 0;
@@ -5152,7 +5130,7 @@ FString ACosmPlayerController::GetManeuverSummary() const
 				*CosmTransferPlanner::FormatDuration(Remaining),
 				Time->GetEffectiveWarpRate(),
 				Time->GetWarpRateCap(),
-				GetFlightState().bWarpToNodeActive ? TEXT("   WARPING") : TEXT(""));
+				GetFlightState().bWarpToTargetActive ? TEXT("   WARPING") : TEXT(""));
 		}
 	}
 	return Summary;
@@ -6195,7 +6173,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 			}
 		}),
 		MakeButton(TEXT("WARP NODE"), [this]() { WarpToManeuverNode(); }),
-		MakeButton(TEXT("STOP WARP"), [this]() { CancelWarpToNode(false); })
+		MakeButton(TEXT("STOP WARP"), [this]() { CancelTargetWarp(false); })
 	});
 
 	AddSection(TEXT("ORBIT"));
@@ -6379,7 +6357,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 	});
 	AddRow({
 		MakeButton(TEXT("WARP NODE"), [this]() { WarpToManeuverNode(); }),
-		MakeButton(TEXT("STOP WARP"), [this]() { CancelWarpToNode(false); }),
+		MakeButton(TEXT("STOP WARP"), [this]() { CancelTargetWarp(false); }),
 		MakeButton(TEXT("AUTO WARP"), [this]()
 		{
 			bNodeAutoWarp = !bNodeAutoWarp;
@@ -7093,6 +7071,10 @@ void ACosmPlayerController::StartNodeBurnNode(const FCosmManeuverNode& Node, boo
 	FCosmVesselFlightState& Flight = Control->EditState(Vessel);
 	UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
 	const double WaitSec = Flight.NodeBurnIgnitionTime - Time->GetUniverseTime();
+	if (Flight.bWarpToTransferWindow)
+	{
+		CancelTargetWarp(true);
+	}
 
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmNodeBurn: request stage=%d/%d dV=%.0f T-%.0f autoWarp=%d"),
@@ -7103,17 +7085,7 @@ void ACosmPlayerController::StartNodeBurnNode(const FCosmManeuverNode& Node, boo
 	{
 		if (bForceAutoWarp && Vessel->IsOnRails())
 		{
-			Flight.WarpIndexBeforeNode = Time->GetWarpRateIndex();
-			Flight.WarpToNodeTargetSec = Flight.NodeBurnIgnitionTime;
-			Flight.bWarpToNodeActive = true;
-			// Apply the proximity cap before requesting max warp: the time
-			// subsystem ticks before the controller, so one uncapped frame at
-			// 100000x could otherwise step across an SOI.
-			CurrentSafetyWarpCap = ComputeSafetyWarpCap(*Vessel);
-			Time->SetWarpRateCap(CurrentSafetyWarpCap);
-			Time->SetWarpIndex(FMath::Min(
-				UCosmFlightControlSubsystem::MaxNodeWarpIndex,
-				UCosmTimeSubsystem::GetWarpRates().Num() - 1));
+			BeginTargetWarp(*Time, *Vessel, Flight.NodeBurnIgnitionTime);
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmNodeBurn: warp engaged ignition T-%.0f s cap=%.0f index=%d rails=%d"),
 				WaitSec, CurrentSafetyWarpCap,
@@ -7128,7 +7100,7 @@ void ACosmPlayerController::StartNodeBurnNode(const FCosmManeuverNode& Node, boo
 		if (!bForceAutoWarp)
 		{
 			// Per-node AUTO BURN is armed even when auto-warp is off. The
-			// burn waits at 1x until the node; WARP can still jump manually.
+			// burn waits at 1x until the node; WARP can still advance to it.
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmNodeBurn: armed stage=%d/%d T-%.0f autoWarp=0 waiting=1"),
 				Flight.SelectedManeuverStage + 1, GetManeuverStageCount(),
@@ -7164,9 +7136,9 @@ void ACosmPlayerController::StartNodeBurnNode(const FCosmManeuverNode& Node, boo
 void ACosmPlayerController::StopNodeBurn(bool bCutThrottle)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("StopNodeBurn"), TEXT("Node"));
-	if (GetFlightState().bWarpToNodeActive)
+	if (GetFlightState().bWarpToTargetActive)
 	{
-		CancelWarpToNode(true);
+		CancelTargetWarp(true);
 	}
 	GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->CancelNodeBurn(GetFlightVessel(), bCutThrottle);
 }
@@ -7192,9 +7164,9 @@ void ACosmPlayerController::UpdateNodeBurn()
 	{
 		FCosmNodeBurnOutcome Outcome = MoveTemp(Flight.CompletedBurn.GetValue());
 		Flight.CompletedBurn.Reset();
-		if (Flight.bWarpToNodeActive)
+		if (Flight.bWarpToTargetActive)
 		{
-			CancelWarpToNode(true);
+			CancelTargetWarp(true);
 		}
 		ClearManeuverNode();
 		if (!Outcome.FollowUpStages.IsEmpty())
@@ -7219,15 +7191,10 @@ void ACosmPlayerController::UpdateNodeBurn()
 
 	UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
 	if (Time && Flight.bNodeBurnWaiting && (Flight.bNodeBurnForceWarp || bNodeAutoWarp)
-		&& !Flight.bWarpToNodeActive && Time->GetUniverseTime() < Flight.NodeBurnIgnitionTime - 0.8
+		&& !Flight.bWarpToTargetActive && Time->GetUniverseTime() < Flight.NodeBurnIgnitionTime - 0.8
 		&& Vessel->IsOnRails())
 	{
-		Flight.WarpIndexBeforeNode = Time->GetWarpRateIndex();
-		Flight.WarpToNodeTargetSec = Flight.NodeBurnIgnitionTime;
-		Flight.bWarpToNodeActive = true;
-		CurrentSafetyWarpCap = ComputeSafetyWarpCap(*Vessel);
-		Time->SetWarpRateCap(CurrentSafetyWarpCap);
-		Time->SetWarpIndex(FMath::Min(UCosmFlightControlSubsystem::MaxNodeWarpIndex, UCosmTimeSubsystem::GetWarpRates().Num() - 1));
+		BeginTargetWarp(*Time, *Vessel, Flight.NodeBurnIgnitionTime);
 	}
 }
 
@@ -7930,21 +7897,27 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 		Vessel->SetDeepSpacePointMass(bPointMass);
 	}
 
-	if (GetFlightState().bWarpToNodeActive)
+	if (GetFlightState().bWarpToTargetActive)
 	{
-		if (!GetFlightState().ActiveManeuverNode.bValid)
+		const FCosmVesselFlightState& Flight = GetFlightState();
+		const bool bHasTarget = Flight.bWarpToTransferWindow
+			? Flight.ActiveTransferPlan.bValid && Flight.ActiveTransferPlan.DepartureTimeSec == Flight.WarpTargetSec
+				&& Vessel->IsOnRails()
+			: Flight.ActiveManeuverNode.bValid;
+		if (!bHasTarget)
 		{
-			CancelWarpToNode(true);
+			CancelTargetWarp(true);
 		}
 		else
 		{
-			const double Remaining = GetFlightState().WarpToNodeTargetSec - Time->GetUniverseTime();
+			const double Remaining = Flight.WarpTargetSec - Time->GetUniverseTime();
 			if (Remaining <= 0.05)
 			{
+				const bool bTransferWindow = Flight.bWarpToTransferWindow;
+				CancelTargetWarp(false);
 				Time->SetWarpIndex(0);
-				GetFlightState().bWarpToNodeActive = false;
 				CosmShowMessage(
-					TEXT("Warp to node complete - press EXEC to burn"),
+					bTransferWindow ? TEXT("Transfer window reached") : TEXT("Warp to node complete - press EXEC to burn"),
 					FColor(210, 160, 255));
 			}
 			else
@@ -8064,7 +8037,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 
 	Time->SetWarpRateCap(Cap);
 
-	if (GetFlightState().bWarpToNodeActive)
+	if (GetFlightState().bWarpToTargetActive)
 	{
 		static double LastNodeWarpLogSec = -1.0e9;
 		const double RealNowSec = World ? World->GetTimeSeconds() : 0.0;
@@ -8073,7 +8046,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 			LastNodeWarpLogSec = RealNowSec;
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmNodeWarp: rem=%.0f s index=%d requested=%.0f cap=%.0f effective=%.0f locked=%d"),
-				GetFlightState().WarpToNodeTargetSec - Time->GetUniverseTime(),
+				GetFlightState().WarpTargetSec - Time->GetUniverseTime(),
 				Time->GetWarpRateIndex(),
 				Time->GetRequestedWarpRate(), Cap,
 				Time->GetEffectiveWarpRate(),
@@ -8084,7 +8057,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 	if (GEngine && GetFlightState().ActiveManeuverNode.bValid)
 	{
 		const double Remaining = FMath::Max(
-			GetFlightState().WarpToNodeTargetSec - Time->GetUniverseTime(), 0.0);
+			GetFlightState().WarpTargetSec - Time->GetUniverseTime(), 0.0);
 		GEngine->AddOnScreenDebugMessage(
 			11, 0.0f, FColor(210, 160, 255),
 			FString::Printf(
@@ -8092,7 +8065,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 				*CosmTransferPlanner::FormatDuration(Remaining),
 				GetFlightState().ActiveManeuverNode.DeltaVMps.Size(),
 				Time->GetEffectiveWarpRate(), Time->GetWarpRateCap(),
-				GetFlightState().bWarpToNodeActive ? TEXT("  WARPING") : TEXT("")));
+				GetFlightState().bWarpToTargetActive ? TEXT("  WARPING") : TEXT("")));
 	}
 	else if (GEngine && (Time->GetWarpRateIndex() > 0 || Time->GetWarpRateCap() < 100000.0))
 	{
@@ -8163,34 +8136,46 @@ void ACosmPlayerController::WarpToManeuverNode()
 		return;
 	}
 
-	GetFlightState().WarpIndexBeforeNode = Time->GetWarpRateIndex();
-	GetFlightState().WarpToNodeTargetSec = Node.NodeTimeSec;
-	GetFlightState().bWarpToNodeActive = true;
-	CurrentSafetyWarpCap = ComputeSafetyWarpCap(*Vessel);
-	Time->SetWarpRateCap(CurrentSafetyWarpCap);
-	Time->SetWarpIndex(FMath::Min(
-		UCosmFlightControlSubsystem::MaxNodeWarpIndex,
-		UCosmTimeSubsystem::GetWarpRates().Num() - 1));
+	BeginTargetWarp(*Time, *Vessel, Node.NodeTimeSec);
 	CosmShowMessage(
 		FString::Printf(TEXT("Warping to node  T-%s"),
 			*CosmTransferPlanner::FormatDuration(Remaining)),
 		FColor(210, 160, 255));
 }
 
-void ACosmPlayerController::CancelWarpToNode(bool bRestoreWarp)
+void ACosmPlayerController::BeginTargetWarp(UCosmTimeSubsystem& Time, const AVessel& Vessel, double TargetSec,
+	bool bTransferWindow)
 {
-	if (!GetFlightState().bWarpToNodeActive)
+	FCosmVesselFlightState& Flight = GetFlightState();
+	if (!Flight.bWarpToTargetActive)
+	{
+		Flight.WarpIndexBeforeTarget = Time.GetWarpRateIndex();
+	}
+	Flight.WarpTargetSec = TargetSec;
+	Flight.bWarpToTransferWindow = bTransferWindow;
+	Flight.bWarpToTargetActive = true;
+	CurrentSafetyWarpCap = ComputeSafetyWarpCap(Vessel);
+	const double RemainingSec = TargetSec - Time.GetUniverseTime();
+	Time.SetWarpRateCap(FMath::Min(CurrentSafetyWarpCap, RemainingSec > 2.0 ? RemainingSec : 1.0));
+	Time.SetWarpIndex(FMath::Min(UCosmFlightControlSubsystem::MaxNodeWarpIndex, UCosmTimeSubsystem::GetWarpRates().Num() - 1));
+}
+
+void ACosmPlayerController::CancelTargetWarp(bool bRestoreWarp)
+{
+	FCosmVesselFlightState& Flight = GetFlightState();
+	Flight.bWarpToTransferWindow = false;
+	if (!Flight.bWarpToTargetActive)
 	{
 		return;
 	}
-	GetFlightState().bWarpToNodeActive = false;
+	Flight.bWarpToTargetActive = false;
 	if (bRestoreWarp)
 	{
 		if (UWorld* World = GetWorld())
 		{
 			if (UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
 			{
-				Time->SetWarpIndex(GetFlightState().WarpIndexBeforeNode);
+				Time->SetWarpIndex(Flight.WarpIndexBeforeTarget);
 			}
 		}
 	}
@@ -8248,7 +8233,7 @@ void ACosmPlayerController::OnTimeWarpUp()
 	{
 		if (UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
 		{
-			CancelWarpToNode(false);
+			CancelTargetWarp(false);
 			Time->WarpUp();
 		}
 	}
@@ -8270,7 +8255,7 @@ void ACosmPlayerController::OnTimeWarpDown()
 	{
 		if (UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
 		{
-			CancelWarpToNode(false);
+			CancelTargetWarp(false);
 			Time->WarpDown();
 		}
 	}
@@ -10609,9 +10594,9 @@ void ACosmPlayerController::CosmHomeOrbit()
 	{
 		StopNodeBurn(true);
 	}
-	if (GetFlightState().bWarpToNodeActive)
+	if (GetFlightState().bWarpToTargetActive)
 	{
-		CancelWarpToNode(false);
+		CancelTargetWarp(false);
 	}
 	if (GetFlightState().bAutoTransferActive)
 	{
@@ -11863,11 +11848,11 @@ void ACosmPlayerController::ReleaseFlightWarpForSwitch()
 		return;
 	}
 	FCosmVesselFlightState& Flight = GetFlightState();
-	const bool bHadAutomaticWarp = Flight.bWarpToNodeActive || Flight.bAutoTransferActive
+	const bool bHadAutomaticWarp = Flight.bWarpToTargetActive || Flight.bAutoTransferActive
 		|| Flight.MoonMissionPhase != 0 || Flight.bRouteLegEnroute;
-	if (Flight.bWarpToNodeActive)
+	if (Flight.bWarpToTargetActive)
 	{
-		CancelWarpToNode(false);
+		CancelTargetWarp(false);
 	}
 	if (Flight.bWarpPointMass)
 	{

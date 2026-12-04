@@ -1645,6 +1645,29 @@ bool FCosmFullTransfer::RunTest(const FString& Parameters)
 			{
 				return true;
 			}
+			if (!Vessel->IsOnRails())
+			{
+				Vessel->ToggleManual();
+			}
+			if (!TestTrue(TEXT("MOON XFER starts from a rails orbit"), Vessel->IsOnRails()))
+			{
+				return true;
+			}
+			const UCosmTimeSubsystem* Time = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+			const double EpochSec = Time->GetUniverseTime();
+			if (!InvokeAction(*this, Controller, TEXT("MissionMoon")))
+			{
+				return true;
+			}
+			const UCosmFlightControlSubsystem* Control = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+			const FCosmVesselFlightState& Mission = Control->ReadState(Vessel);
+			TestEqual(TEXT("MOON XFER does not advance the clock in the input handler"), Time->GetUniverseTime(), EpochSec);
+			TestTrue(TEXT("The lunar test starts outside the old 180 second jump threshold"),
+				Mission.ActiveTransferPlan.DepartureTimeSec > EpochSec + 180.0);
+			TestTrue(TEXT("MOON XFER arms a finite burn and schedules warp to ignition"),
+				Mission.bNodeBurnActive && Mission.bNodeBurnWaiting && Mission.bWarpToTargetActive);
+			Controller.CosmNodeClear();
+
 			Controller.SetNavigationTarget(*Target);
 			Controller.CosmAutoTransfer();
 			TestTrue(TEXT("Parking orbit accepted the auto transfer request"), Controller.IsAutoTransferActive());
@@ -1675,6 +1698,7 @@ bool FCosmBackgroundTransfer::RunTest(const FString& Parameters)
 		FCosmBodyHandle ObserverParent;
 		double OriginalFuelKg = 0.0;
 		double ObserverFuelKg = 0.0;
+		double ObserverWindowSec = 0.0;
 	};
 	const TSharedRef<FFlight> Flight = MakeShared<FFlight>();
 	FGameplayScenario* Scenario = new FGameplayScenario(*this);
@@ -1720,7 +1744,7 @@ bool FCosmBackgroundTransfer::RunTest(const FString& Parameters)
 		{
 			return true;
 		}
-		const UCosmFlightControlSubsystem* Control = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		UCosmFlightControlSubsystem* Control = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
 		const FCosmVesselFlightState& Departure = Control->ReadState(Original);
 		if (!Departure.bNodeBurnIgnitionSet || Original->GetThrottle() < 0.25)
 		{
@@ -1730,6 +1754,37 @@ bool FCosmBackgroundTransfer::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Normal vessel switching leaves the second ship possessed"), Controller.GetPawn() == Observer);
 		TestTrue(TEXT("The original ship is still in a powered transfer"),
 			Departure.bAutoTransferActive && Departure.bNodeBurnActive && !Original->IsOnRails());
+		if (!Observer->IsOnRails())
+		{
+			Observer->ToggleManual();
+		}
+		if (!TestTrue(TEXT("The controlled ship can request warp from rails"), Observer->IsOnRails()))
+		{
+			return true;
+		}
+		const UCosmTimeSubsystem* Time = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+		const double EpochSec = Time->GetUniverseTime();
+		Flight->ObserverWindowSec = EpochSec + 3.0;
+		FCosmVesselFlightState& ObserverState = Control->EditState(Observer);
+		ObserverState.ActiveTransferPlan.bValid = true;
+		ObserverState.ActiveTransferPlan.DepartureTimeSec = Flight->ObserverWindowSec;
+		Controller.CosmTransferWarp();
+		TestEqual(TEXT("Transfer window command leaves the clock at its current epoch"), Time->GetUniverseTime(), EpochSec);
+		TestTrue(TEXT("The selected ship starts a timed warp to its window"),
+			ObserverState.bWarpToTargetActive && ObserverState.bWarpToTransferWindow);
+		TestEqual(TEXT("The unpossessed powered ship still caps the shared warp rate"), Time->GetEffectiveWarpRate(), 1.0);
+		return true;
+	});
+	Scenario->AddStep(TEXT("waiting for the second ship's transfer window without skipping the first ship's burn"), [this, Flight](ACosmPlayerController& Controller)
+	{
+		const UCosmFlightControlSubsystem* Control = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		if (Control->ReadState(Flight->Observer.Get()).bWarpToTargetActive)
+		{
+			return false;
+		}
+		const UCosmTimeSubsystem* Time = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+		TestEqual(TEXT("Warp finishes at the transfer window"), Time->GetUniverseTime(), Flight->ObserverWindowSec, 0.25);
+		TestEqual(TEXT("Warp returns to 1x at the window"), Time->GetWarpRateIndex(), 0);
 		Controller.CosmWarp(6);
 		return true;
 	});
