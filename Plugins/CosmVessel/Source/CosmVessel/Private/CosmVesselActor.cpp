@@ -77,6 +77,10 @@ AVessel::AVessel()
 void AVessel::BeginPlay()
 {
 	Super::BeginPlay();
+	if (!PersistentId.IsValid())
+	{
+		PersistentId = FGuid::NewGuid();
+	}
 
 	if (!VesselDefinition)
 	{
@@ -648,9 +652,11 @@ void AVessel::Tick(float DeltaTime)
 		UpdatePhysicsMass();
 	}
 
-	// Throttle integrates from the input axis.
+	// Resolve the player and automation inputs once before integrating fuel and thrust.
+	const double AuxiliaryThrottle = AutomationCommand.ThrottleAxis != 0.0f
+		? AutomationCommand.ThrottleAxis : VirtualThrottleAxis;
 	Throttle = FMath::Clamp(
-		Throttle + (ThrottleRate + static_cast<double>(VirtualThrottleAxis))
+		Throttle + (ThrottleRate + AuxiliaryThrottle)
 			* static_cast<double>(DeltaTime) * 0.8,
 		0.0, 1.0);
 
@@ -659,9 +665,10 @@ void AVessel::Tick(float DeltaTime)
 	// integrator. Never read it back from the UE origin-shifted transform.)
 
 	// SOI + altitude above its surface.
-	SoiBody = Orbit->FindSOIBody(UniPosM);
+	const double StateTimeSec = LastStateUniverseTimeSec >= 0.0 ? LastStateUniverseTimeSec : Time->GetUniverseTime();
+	SoiBody = Orbit->FindSOIBodyAtTime(UniPosM, StateTimeSec);
 	FCosmBodyInfo Info;
-	const bool bHasBody = Orbit->GetBodyInfo(SoiBody, Info);
+	const bool bHasBody = Orbit->GetBodyInfoAtTime(SoiBody, StateTimeSec, Info);
 	const double SurfaceR = bHasBody ? Info.SurfaceRadiusM : 0.0;
 	const double AtmTop = bHasBody ? Info.AtmosphereTopM : 0.0;
 	const double AltM = bHasBody ? FVector::Dist(UniPosM, Info.UniPosM) - SurfaceR : 0.0;
@@ -712,7 +719,7 @@ void AVessel::Tick(float DeltaTime)
 				Time->GetUniverseTime() - LastStateUniverseTimeSec, 0.0, 1.0);
 		}
 		IntegrateManualFlight(PhysicsDelta);
-		if (bPlayerControlled)
+		if (bPlayerControlled || !AutomationCommand.GuidanceDirection.IsNearlyZero())
 		{
 			ApplySas(PhysicsDelta);
 		}
@@ -827,7 +834,7 @@ bool AVessel::IsRestingOnGround(const FCosmBodyInfo& Info) const
 	{
 		return true;
 	}
-	if (!bGroundContactValid)
+	if (!bGroundContactValid || GroundContactBody != Info.Handle)
 	{
 		return false;
 	}
@@ -878,11 +885,12 @@ void AVessel::UpdateModes(double AltM, double AtmTopM)
 		{
 			// Above the atmosphere: determine the analytic orbit around the SOI body.
 			FOrbitalElements Elements;
-			const FVector RelPosM = UniPosM - Info.UniPosM;
+			FVector RelPosM;
+			FVector RelVelMps;
 			const double StateTimeSec = LastStateUniverseTimeSec >= 0.0
 				? LastStateUniverseTimeSec : Time->GetUniverseTime();
-			if (CosmKepler::StateToElements(
-				RelPosM, UniVelMps, Info.GM, StateTimeSec, Elements))
+			if (GetBodyRelativeState(SoiBody, RelPosM, RelVelMps)
+				&& CosmKepler::StateToElements(RelPosM, RelVelMps, Info.GM, StateTimeSec, Elements))
 			{
 				RailsElements = Elements;
 				RailsParent = SoiBody;
@@ -1130,32 +1138,33 @@ void AVessel::AdvanceRails()
 		return;
 	}
 
+	const double EpochSec = Time->GetUniverseTime();
 	FCosmBodyInfo ParentInfo;
-	if (!Orbit->GetBodyInfo(RailsParent, ParentInfo) || ParentInfo.GM <= 0.0)
+	if (!Orbit->GetBodyInfoAtTime(RailsParent, EpochSec, ParentInfo) || ParentInfo.GM <= 0.0)
 	{
 		return;
 	}
 
 	CosmKepler::FOrbitalState State;
-	if (!CosmKepler::SolveState(RailsElements, ParentInfo.GM, Time->GetUniverseTime(), State))
+	if (!CosmKepler::SolveState(RailsElements, ParentInfo.GM, EpochSec, State))
 	{
 		return;
 	}
 
 	UniPosM = ParentInfo.UniPosM + State.PosM;
 	UniVelMps = State.VelMps;
-	LastStateUniverseTimeSec = Time->GetUniverseTime();
+	LastStateUniverseTimeSec = EpochSec;
 	SetActorLocation(Origin->ToWorldCm(UniPosM));
 
 	// Patched-conic SOI transition: leaving a planet's sphere of influence
 	// re-roots the conic at the parent star; entering a moon/planet re-roots at
 	// that body. Velocities are converted through absolute space so the
 	// trajectory is continuous across the handoff.
-	const FCosmBodyHandle NewParent = Orbit->FindSOIBody(UniPosM);
+	const FCosmBodyHandle NewParent = Orbit->FindSOIBodyAtTime(UniPosM, EpochSec);
 	if (NewParent.IsValid() && NewParent != RailsParent)
 	{
 		FCosmBodyInfo NewInfo;
-		if (Orbit->GetBodyInfo(NewParent, NewInfo) && NewInfo.GM > 0.0)
+		if (Orbit->GetBodyInfoAtTime(NewParent, EpochSec, NewInfo) && NewInfo.GM > 0.0)
 		{
 			const FVector AbsVelMps = ParentInfo.UniVelMps + State.VelMps;
 			const FVector NewRelPosM = UniPosM - NewInfo.UniPosM;
@@ -1163,7 +1172,7 @@ void AVessel::AdvanceRails()
 			FOrbitalElements NewElements;
 			if (CosmKepler::StateToElements(
 				NewRelPosM, NewRelVelMps, NewInfo.GM,
-				Time->GetUniverseTime(), NewElements))
+				EpochSec, NewElements))
 			{
 				UE_LOG(LogTemp, Display,
 					TEXT("CosmVessel: SOI transition %s -> %s at %.0f km, v %.0f m/s"),
@@ -1209,9 +1218,9 @@ void AVessel::SyncManualFrameFromUniverse()
 		return;
 	}
 
-	ManualBody = Orbit->FindSOIBody(UniPosM);
+	ManualBody = Orbit->FindSOIBodyAtTime(UniPosM, LastStateUniverseTimeSec);
 	FCosmBodyInfo NewInfo;
-	if (!Orbit->GetBodyInfo(ManualBody, NewInfo))
+	if (!Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, NewInfo))
 	{
 		return;
 	}
@@ -1220,7 +1229,7 @@ void AVessel::SyncManualFrameFromUniverse()
 	if (OldBody.IsValid() && OldBody != ManualBody)
 	{
 		FCosmBodyInfo OldInfo;
-		if (Orbit->GetBodyInfo(OldBody, OldInfo))
+		if (Orbit->GetBodyInfoAtTime(OldBody, LastStateUniverseTimeSec, OldInfo))
 		{
 			const FVector AbsVelMps = OldInfo.UniVelMps + UniVelMps;
 			ManualRelVelMps = AbsVelMps - NewInfo.UniVelMps;
@@ -1256,23 +1265,23 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			// The planet moves on rails; carrying ManualRelPosM with its center
 			// keeps the vessel on the surface without controller teleports.
 			FCosmBodyInfo RestInfo;
-			if (Orbit->GetBodyInfo(ManualBody, RestInfo) && Origin)
+			LastStateUniverseTimeSec += FMath::Max(DeltaSeconds, 0.0);
+			if (Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, RestInfo) && Origin)
 			{
 				UniPosM = RestInfo.UniPosM + ManualRelPosM;
 				SetActorLocation(Origin->ToWorldCm(UniPosM));
 			}
 			UniVelMps = FVector::ZeroVector;
 			ManualRelVelMps = FVector::ZeroVector;
-			LastStateUniverseTimeSec += FMath::Max(DeltaSeconds, 0.0);
 			return;
 		}
 	}
 
 	FCosmBodyInfo Info;
-	if (!Orbit->GetBodyInfo(ManualBody, Info))
+	if (!Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, Info))
 	{
 		SyncManualFrameFromUniverse();
-		if (!Orbit->GetBodyInfo(ManualBody, Info))
+		if (!Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, Info))
 		{
 			return;
 		}
@@ -1289,21 +1298,32 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		UpdatePhysicsMass();
 	}
 
-	// Sphere-of-influence changes are rare; re-anchor the relative frame.
-	const FCosmBodyHandle CurrentBody = Orbit->FindSOIBody(UniPosM);
+	// Re-anchor using the centres and velocities at the vessel's existing epoch.
+	// SoiBody is a query for presentation while ManualBody owns the integrator.
+	const FCosmBodyHandle CurrentBody = Orbit->FindSOIBodyAtTime(UniPosM, LastStateUniverseTimeSec);
 	if (CurrentBody != ManualBody)
 	{
-		SyncManualFrameFromUniverse();
-		if (!Orbit->GetBodyInfo(ManualBody, Info))
+		FCosmBodyInfo NewInfo;
+		if (!Orbit->GetBodyInfoAtTime(CurrentBody, LastStateUniverseTimeSec, NewInfo))
 		{
 			return;
 		}
+		ManualRelPosM += Info.UniPosM - NewInfo.UniPosM;
+		ManualRelVelMps += Info.UniVelMps - NewInfo.UniVelMps;
+		ManualBody = CurrentBody;
+		SoiBody = CurrentBody;
+		Info = NewInfo;
 	}
 
 	const double MassKg = FMath::Max(DryMassKg + FuelKg, 1.0);
 	FVector RelPosM = ManualRelPosM;
 	FVector RelVelMps = ManualRelVelMps;
-	FVector AccelMps2 = Orbit->CalcGravityMps2(Info.UniPosM + RelPosM);
+	FVector AccelMps2 = FVector::ZeroVector;
+	const double RadiusSquaredM = RelPosM.SizeSquared();
+	if (RadiusSquaredM >= 1.0)
+	{
+		AccelMps2 = -RelPosM * (Info.GM / (RadiusSquaredM * FMath::Sqrt(RadiusSquaredM)));
+	}
 
 	const double CurrentStageFuel = GetCurrentStageFuelKg();
 	if (Throttle > 0.0 && MaxThrustN > 0.0 && CurrentStageFuel > 0.0)
@@ -1468,7 +1488,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// (async chunk upload) a 2-5 s frame would otherwise produce 0.25-0.6 s
 	// contact steps, which makes the spring explode instead of settle. Slow
 	// motion for one frame is preferable to tunnelling through the ground.
-	const double SimSeconds = bGroundContactValid
+	const bool bUseGroundContact = bGroundContactValid && GroundContactBody == ManualBody;
+	const double SimSeconds = bUseGroundContact
 		? FMath::Min(DeltaSeconds, MaxSubstepSeconds * MaxSubsteps)
 		: FMath::Min(DeltaSeconds, 0.5);
 	const int32 Substeps = FMath::Clamp(
@@ -1481,7 +1502,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		FVector StepAccel = AccelMps2;
 		double Penetration = 0.0;
 		FVector Up = FVector::ZeroVector;
-		if (bGroundContactValid)
+		if (bUseGroundContact)
 		{
 			const double Dist = RelPosM.Size();
 			if (Dist > 1.0)
@@ -1501,7 +1522,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		RelVelMps += StepAccel * SubDelta;
 		RelPosM += RelVelMps * SubDelta;
 
-		if (bGroundContactValid)
+		if (bUseGroundContact)
 		{
 			const double Dist = RelPosM.Size();
 			if (Dist > 1.0)
@@ -1553,7 +1574,12 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	ManualRelPosM = RelPosM;
 	ManualRelVelMps = RelVelMps;
 	UniVelMps = RelVelMps;
-	UniPosM = Info.UniPosM + RelPosM;
+	LastStateUniverseTimeSec += SimSeconds;
+	FCosmBodyInfo EndBody;
+	if (Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, EndBody))
+	{
+		UniPosM = EndBody.UniPosM + RelPosM;
+	}
 
 	// Arcade attitude control: local roll (A/D) tilts the thrust vector
 	// sideways, pitch (arrows) tilts it fore/aft, yaw (Q/E) turns the stack.
@@ -1588,10 +1614,6 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	{
 		SetActorLocation(Origin->ToWorldCm(UniPosM));
 	}
-
-	// The state now corresponds to the end of the integrated slice; keep the
-	// epoch in lockstep with the universe clock used by rails vessels.
-	LastStateUniverseTimeSec += SimSeconds;
 }
 
 void AVessel::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -1682,7 +1704,8 @@ FString AVessel::GetSasModeName() const
 	case ECosmVesselSasMode::Normal: return TEXT("NORMAL");
 	case ECosmVesselSasMode::AntiNormal: return TEXT("ANTI-NORMAL");
 	case ECosmVesselSasMode::Node:
-		return bSasNodeTargetValid ? TEXT("NODE") : TEXT("NODE (NO PLAN)");
+		return bSasNodeTargetValid || !AutomationCommand.GuidanceDirection.IsNearlyZero()
+			? TEXT("NODE") : TEXT("NODE (NO PLAN)");
 	case ECosmVesselSasMode::AntiNode:
 		return bSasNodeTargetValid ? TEXT("ANTI-NODE") : TEXT("ANTI-NODE (NO PLAN)");
 	case ECosmVesselSasMode::Target:
@@ -1804,11 +1827,11 @@ void AVessel::SetSasNodeTarget(const FVector& Direction, bool bHasTarget)
 	SasNodeDirection = bSasNodeTargetValid
 		? Direction.GetSafeNormal() : FVector::ZeroVector;
 
-	// A deleted/zero node cannot be tracked. Return to stability instead of
-	// leaving the HUD in a mode that cannot resolve a direction.
-	if (!bSasNodeTargetValid
-		&& (SasMode == ECosmVesselSasMode::Node
-			|| SasMode == ECosmVesselSasMode::AntiNode))
+	// The display node and guidance command have distinct lifetimes.
+	const bool bGuidedNode = SasMode == ECosmVesselSasMode::Node
+		&& !AutomationCommand.GuidanceDirection.IsNearlyZero();
+	if (!bSasNodeTargetValid && !bGuidedNode
+		&& (SasMode == ECosmVesselSasMode::Node || SasMode == ECosmVesselSasMode::AntiNode))
 	{
 		SasMode = ECosmVesselSasMode::Stability;
 		SasHoldRotation = GetActorRotation();
@@ -1906,9 +1929,16 @@ void AVessel::ApplySas(double DeltaSeconds)
 				? Forward : -FVector::CrossProduct(SurfaceUp, Prograde).GetSafeNormal();
 			break;
 		case ECosmVesselSasMode::Node:
-			Forward = bSasNodeTargetValid
-				? SasNodeDirection
-				: (Prograde.IsNearlyZero() ? Forward : Prograde);
+			if (!AutomationCommand.GuidanceDirection.IsNearlyZero())
+			{
+				Forward = AutomationCommand.GuidanceDirection.GetSafeNormal();
+			}
+			else
+			{
+				Forward = bSasNodeTargetValid
+					? SasNodeDirection
+					: (Prograde.IsNearlyZero() ? Forward : Prograde);
+			}
 			UpRef = SurfaceUp;
 			break;
 		case ECosmVesselSasMode::AntiNode:
@@ -2377,9 +2407,9 @@ void AVessel::AlignToLaunchPad(const FVector& SurfaceUp, const FVector& ForwardR
 
 void AVessel::UnPossessed()
 {
-	// Opening the map unpossesses the vessel while keeping it controllable via
-	// forwarded input; do not let that drop manual flight / cut the throttle.
-	if (!bRemoteControlActive)
+	// Map control and world guidance both keep a vessel in manual integration
+	// across a possession change, including during a powered burn.
+	if (!bRemoteControlActive && AutomationCommand.GuidanceDirection.IsNearlyZero())
 	{
 		bManualControlOverride = false;
 	}
@@ -2693,6 +2723,7 @@ bool AVessel::ForceRailsStateAround(
 	VirtualThrottleAxis = 0.0f;
 	UniPosM = InUniPosM;
 	UniVelMps = InRelVelMps;
+	LastStateUniverseTimeSec = Time->GetUniverseTime();
 
 	if (BodyMesh)
 	{
@@ -2735,7 +2766,7 @@ bool AVessel::GetBodyRelativeState(
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 	FCosmBodyInfo Info;
-	if (!Orbit || !Orbit->GetBodyInfo(Body, Info))
+	if (!Orbit || !Orbit->GetBodyInfoAtTime(Body, LastStateUniverseTimeSec, Info))
 	{
 		return false;
 	}
@@ -2752,7 +2783,7 @@ bool AVessel::GetBodyRelativeState(
 	if (VelBody.IsValid() && VelBody != Body)
 	{
 		FCosmBodyInfo VelInfo;
-		if (Orbit->GetBodyInfo(VelBody, VelInfo))
+		if (Orbit->GetBodyInfoAtTime(VelBody, LastStateUniverseTimeSec, VelInfo))
 		{
 			OutRelVelMps = (VelInfo.UniVelMps + UniVelMps) - Info.UniVelMps;
 		}
@@ -2770,8 +2801,10 @@ void AVessel::SetBodyRelativeState(
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 	UCosmOriginSubsystem* Origin = World
 		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	const UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	const double EpochSec = Time ? Time->GetUniverseTime() : LastStateUniverseTimeSec;
 	FCosmBodyInfo Info;
-	if (!Orbit || !Origin || !Orbit->GetBodyInfo(Body, Info))
+	if (!Orbit || !Origin || !Orbit->GetBodyInfoAtTime(Body, EpochSec, Info))
 	{
 		SetUniverseState(RelPosM, RelVelMps);
 		return;
@@ -2783,10 +2816,7 @@ void AVessel::SetBodyRelativeState(
 	ManualRelVelMps = RelVelMps;
 	UniVelMps = RelVelMps;
 	UniPosM = Info.UniPosM + RelPosM;
-	if (UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
-	{
-		LastStateUniverseTimeSec = Time->GetUniverseTime();
-	}
+	LastStateUniverseTimeSec = EpochSec;
 	// This is the authoritative manual/landing state. Leaving the old rails
 	// flag set let AdvanceRails overwrite the pad position every frame, which
 	// showed up as the model sliding/dropping while the analytic orbit stayed
@@ -2876,7 +2906,7 @@ bool AVessel::DropAtAltitude(double AltitudeM, FString& OutMessage)
 
 bool AVessel::GetOrbitElements(FOrbitalElements& OutElements, FCosmBodyHandle& OutParent) const
 {
-	OutParent = bOnRails ? RailsParent : SoiBody;
+	OutParent = bOnRails ? RailsParent : ManualBody;
 	if (bOnRails)
 	{
 		OutElements = RailsElements;
@@ -2891,13 +2921,10 @@ bool AVessel::GetOrbitElements(FOrbitalElements& OutElements, FCosmBodyHandle& O
 	}
 
 	FCosmBodyInfo Info;
-	if (!Orbit->GetBodyInfo(OutParent, Info) || Info.GM <= 0.0)
+	if (!Orbit->GetBodyInfoAtTime(OutParent, LastStateUniverseTimeSec, Info) || Info.GM <= 0.0)
 	{
 		return false;
 	}
-	const UCosmTimeSubsystem* Time = World
-		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	const double EpochSec = Time ? Time->GetUniverseTime() : 0.0;
 	return CosmKepler::StateToElements(
-		UniPosM - Info.UniPosM, UniVelMps, Info.GM, EpochSec, OutElements);
+		ManualRelPosM, ManualRelVelMps, Info.GM, LastStateUniverseTimeSec, OutElements);
 }

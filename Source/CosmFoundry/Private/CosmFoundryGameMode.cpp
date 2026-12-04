@@ -1,5 +1,8 @@
 #include "CosmFoundryGameMode.h"
 
+#include "CosmPlanetSceneSubsystem.h"
+#include "CosmContentCatalog.h"
+
 #include "CosmArchTrace.h"
 
 #include "Components/DirectionalLightComponent.h"
@@ -39,6 +42,8 @@
 #include "CosmPlanetActor.h"
 #include "CosmPlanetTypes.h"
 #include "CosmPlayerController.h"
+#include "CosmSaveGame.h"
+#include "CosmSaveSubsystem.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmSpaceSky.h"
 #include "CosmSurfaceCharacter.h"
@@ -210,6 +215,10 @@ void ACosmFoundryGameMode::InitGame(const FString& MapName, const FString& Optio
 	UCosmSessionSubsystem* Session = GetSessionSubsystem();
 	if (Session)
 	{
+		if (UCosmSaveSubsystem* Save = GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>())
+		{
+			Save->BindPendingSurfaceSession();
+		}
 		// Dev switch for smoke tests: boot straight into a default surface site.
 		if (!Session->Landing.bValid && FParse::Param(FCommandLine::Get(), TEXT("CosmSurface")))
 		{
@@ -385,7 +394,30 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 		ForeignStripTimer, this, &ACosmFoundryGameMode::StripForeignLevelActorsDelayed, 1.0f, true, 1.0f);
 
 	// ---------------- system definition ----------------
-	const FString SystemPath = FPaths::Combine(FPaths::ProjectConfigDir(), SystemDefinitionFile);
+	FString SystemPath = FPaths::Combine(FPaths::ProjectConfigDir(), SystemDefinitionFile);
+	FName SystemId = UCosmContentCatalog::StockSystemId;
+	UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
+	if (Content)
+	{
+		FString RequestedId;
+		FParse::Value(FCommandLine::Get(), TEXT("CosmSystemId="), RequestedId);
+		if (!RequestedId.IsEmpty())
+		{
+			if (const FString* Registered = Content->ResolveSystem(FName(*RequestedId)))
+			{
+				SystemId = FName(*RequestedId);
+				SystemPath = *Registered;
+			}
+			else
+			{
+				UE_LOG(LogTemp, Warning, TEXT("CosmSystem: unknown system '%s', using the stock system"), *RequestedId);
+			}
+		}
+		else if (SystemDefinitionFile == TEXT("CosmSystem.json"))
+		{
+			SystemPath = *Content->ResolveSystem(SystemId);
+		}
+	}
 
 	TArray<FCosmSystemBodyDef> Bodies;
 	FName HomeBodyName;
@@ -394,10 +426,18 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 
 	if (CosmSystemLoader::LoadSystem(this, SystemPath, Bodies, HomeBodyName, LoadedPlanets, LoadError))
 	{
+		if (Content)
+		{
+			Content->SetActiveSystemId(SystemId);
+		}
 		UE_LOG(LogTemp, Display, TEXT("CosmSystem: loaded %d bodies from %s"), Bodies.Num(), *SystemPath);
 	}
 	else
 	{
+		if (Content)
+		{
+			Content->SetActiveSystemId(NAME_None);
+		}
 		UE_LOG(LogTemp, Warning, TEXT("CosmSystem: %s - using built-in two-body fallback"), *LoadError);
 
 		LoadedPlanets.Reset();
@@ -428,6 +468,7 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 	}
 
 	// ---------------- register bodies (parents may be authored after children) ----------------
+	UCosmPlanetSceneSubsystem* PlanetScene = World->GetSubsystem<UCosmPlanetSceneSubsystem>();
 	TMap<FName, FCosmBodyHandle> Handles;
 	TArray<bool> Registered;
 	Registered.Init(false, Bodies.Num());
@@ -461,11 +502,24 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 			Spec.BodyName = Body.Name;
 			Spec.Parent = ParentHandle;
 			Spec.Elements = Body.Elements;
-			Spec.GMOverride = Body.GMOverride;
+			Spec.GM = Body.GMOverride;
 			Spec.SOIRadiusOverrideM = Body.SOIRadiusOverrideM;
-			Spec.PlanetDefinition = Body.PlanetDefinition;
 			Spec.MapColor = Body.MapColor;
 			Spec.VisualRadiusM = Body.VisualRadiusM;
+			if (const UPlanetDefinition* Definition = Body.PlanetDefinition)
+			{
+				Spec.GM = Spec.GM > 0.0 ? Spec.GM : Definition->GetGM();
+				Spec.bHasSurface = true;
+				Spec.SurfaceRadiusM = Definition->RadiusMeters;
+				Spec.AtmosphereTopM = Definition->Atmosphere.TopAltitudeMeters;
+				Spec.AtmosphereDensityKgM3 = Definition->Atmosphere.SeaLevelDensity;
+				Spec.AtmosphereScaleHeightM = Definition->Atmosphere.ScaleHeightMeters;
+				Spec.MaxSettledGroundWarpRate = Definition->MaxSettledGroundWarpRate;
+				Spec.MaxAtmosphereWarpRate = Definition->MaxAtmosphereWarpRate;
+				Spec.MaxSpaceWarpRate = Definition->MaxSpaceWarpRate;
+				Spec.SafeWarpAltitudeM = Definition->SafeWarpAltitudeM;
+			}
+			const FCosmBodyHandle BodyHandle = Orbit->RegisterBody(Spec);
 
 			if (Body.PlanetDefinition)
 			{
@@ -486,7 +540,7 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 					const bool bDisablePQS = FParse::Param(
 						FCommandLine::Get(), TEXT("CosmNoPQS"));
 					SurfaceActor->SetFarShellOnly(bDisablePQS);
-					Spec.PlanetActor = SurfaceActor;
+					PlanetScene->BindPlanet(BodyHandle, *SurfaceActor);
 					if (bHomeSurface)
 					{
 						HomePlanetActor = SurfaceActor;
@@ -494,7 +548,7 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 				}
 			}
 
-			Handles.Add(Body.Name, Orbit->RegisterBody(Spec));
+			Handles.Add(Body.Name, BodyHandle);
 			Registered[Index] = true;
 			--Remaining;
 			bProgress = true;
@@ -804,163 +858,74 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 		DemoVessel->InitializeInUniverse(VesselUniM, Tangent * OrbitSpeed);
 	}
 
-	// ---------------- launch handoff: spawn the player's vessel ----------------
-	if (Session && Session->HandoffMode == ECosmHandoffMode::LaunchToSpace)
+	// Restore the handoff in its original body's frame, then give that vessel to the player.
+	if (Session && Session->FlightHandoff.Mode == ECosmHandoffMode::LaunchToSpace)
 	{
-		// The surface rocket can launch from any landable body. Interpret the
-		// planet-local handoff state at that body, not always at the home world.
-		FCosmBodyHandle HandoffBodyHandle = PlanetHandle;
-		FVector HandoffBodyPosM = PlanetUniPosM;
-		double HandoffBodyGM = PlanetDef ? PlanetDef->GetGM() : 0.0;
-		double HandoffBodyRadiusM = PlanetDef ? PlanetDef->RadiusMeters : 0.0;
-		if (Session->Landing.bValid)
+		const FCosmFlightHandoff& Snapshot = Session->FlightHandoff;
+		const FCosmBodyHandle Body = Snapshot.BodyName.IsNone()
+			? PlanetHandle : Handles.FindRef(Snapshot.BodyName);
+		FCosmBodyInfo Info;
+		if (!Orbit->GetBodyInfoAtTime(Body, Snapshot.EpochSec, Info) || !Info.bHasSurface || Info.GM <= 0.0)
 		{
-			const FCosmBodyHandle* Found = Handles.Find(
-				FName(Session->Landing.PlanetName));
-			FCosmBodyInfo HandoffInfo;
-			if (Found && Orbit->GetBodyInfo(*Found, HandoffInfo)
-				&& HandoffInfo.GM > 0.0)
-			{
-				HandoffBodyHandle = *Found;
-				HandoffBodyPosM = HandoffInfo.UniPosM;
-				HandoffBodyGM = HandoffInfo.GM;
-				HandoffBodyRadiusM = HandoffInfo.SurfaceRadiusM;
-			}
+			UE_LOG(LogTemp, Error, TEXT("CosmLaunch: handoff body '%s' is unavailable"), *Snapshot.BodyName.ToString());
 		}
-
-		const FVector Dir = Session->HandoffDirection.GetSafeNormal();
-		if (PlanetDef && (Session->bHasHandoffFlightState || !Dir.IsNearlyZero()))
+		else
 		{
-			const bool bInheritFlightState = Session->bHasHandoffFlightState
-				&& Session->HandoffLocalPositionM.SizeSquared() > 1.0;
-
-			FVector HandoffPosition;
-			FVector HandoffVel;
-			FRotator HandoffRot;
-
-			if (bInheritFlightState)
+			FVector Position = Snapshot.BodyPositionM;
+			FVector Velocity = Snapshot.BodyVelocityMps;
+			FQuat Attitude = Snapshot.BodyAttitude;
+			if (!Snapshot.HasBodyState())
 			{
-				// Full inheritance: position above the datum, velocity relative
-				// to the planet, and the actual rocket attitude in planet space.
-				HandoffPosition = HandoffBodyPosM + Session->HandoffLocalPositionM;
-				HandoffVel = Session->HandoffLocalVelocityMps;
-
-				FVector Up = Session->HandoffAttitudeUp.GetSafeNormal();
-				FVector Fwd = Session->HandoffAttitudeForward.GetSafeNormal();
-				if (Up.IsNearlyZero())
-				{
-					Up = (HandoffPosition - HandoffBodyPosM).GetSafeNormal();
-				}
-				Fwd = (Fwd - Up * FVector::DotProduct(Fwd, Up)).GetSafeNormal();
-				if (Fwd.IsNearlyZero())
-				{
-					const FVector Ref = FMath::Abs(Up.Z) > 0.9
-						? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
-					Fwd = FVector::CrossProduct(Ref, Up).GetSafeNormal();
-				}
-				HandoffRot = FRotationMatrix::MakeFromXZ(Fwd, Up).Rotator();
+				// Old saves supplied only direction, altitude and fuel for assisted orbit insertion.
+				const FVector Direction = Snapshot.Direction.GetSafeNormal();
+				const double RadiusM = Info.SurfaceRadiusM + FMath::Max(Snapshot.AltitudeM, 160000.0);
+				const FVector Reference = FMath::Abs(Direction.Z) > 0.9 ? FVector::ForwardVector : FVector::UpVector;
+				const FVector East = FVector::CrossProduct(Reference, Direction).GetSafeNormal();
+				Position = Direction * RadiusM;
+				Velocity = East * FMath::Sqrt(Info.GM / RadiusM);
+				Attitude = FRotationMatrix::MakeFromZ(Velocity.GetSafeNormal()).ToQuat();
 			}
-			else
-			{
-				// Legacy fallback for old handoffs without a full state: the
-				// previous 160 km parking-orbit insertion assist.
-				const double InsertionAltitudeM = FMath::Max(
-					Session->HandoffAltitudeM, 160000.0);
-				const double HandoffR = HandoffBodyRadiusM + InsertionAltitudeM;
-				HandoffPosition = HandoffBodyPosM + Dir * HandoffR;
-				const FVector Ref = FMath::Abs(Dir.Z) > 0.9
-					? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
-				const FVector East = FVector::CrossProduct(Ref, Dir).GetSafeNormal();
-				const double Vcirc = FMath::Sqrt(HandoffBodyGM / HandoffR);
-				HandoffVel = East * Vcirc;
-				HandoffRot = FRotationMatrix::MakeFromZ(
-					HandoffVel.GetSafeNormal()).Rotator();
-			}
-
-			const FTransform HandoffT(
-				HandoffRot, Origin->ToWorldCm(HandoffPosition), FVector::OneVector);
-			LaunchVessel = World->SpawnActor<AVessel>(
-				AVessel::StaticClass(), HandoffT);
+			LaunchVessel = World->SpawnActor<AVessel>(AVessel::StaticClass(),
+				FTransform(Attitude, Origin->ToWorldCm(Info.UniPosM + Position)));
 			if (LaunchVessel)
 			{
 				LaunchVessel->Tags.Add(TEXT("CosmOwned"));
-				// A VAB design authored on the surface follows the vehicle into
-				// space; stage/fuel are restored afterwards from the handoff.
-				if (Session->bHasVabConfig)
+				if (Snapshot.VesselId.IsValid())
+				{
+					LaunchVessel->RestorePersistentId(Snapshot.VesselId);
+				}
+				if (Session->HandoffCraft)
+				{
+					LaunchVessel->ApplyCraftDefinition(Session->HandoffCraft);
+				}
+				else if (Session->bHasVabConfig)
 				{
 					LaunchVessel->ApplyVabConfig(Session->VabConfig);
 				}
-				LaunchVessel->InitializeInUniverse(HandoffPosition, HandoffVel);
-				LaunchVessel->SetActorRotation(HandoffRot);
-				if (Session->bHasStageFuelState)
+				if (Snapshot.HasBodyState())
 				{
-					LaunchVessel->RestoreStageFuelState(
-						Session->HandoffStage, Session->HandoffStageFuelKg);
+					LaunchVessel->SetBodyRelativeState(Body, Position, Velocity);
 				}
 				else
 				{
-					LaunchVessel->RestoreFlightState(
-						Session->HandoffStage, Session->HandoffFuelKg);
+					LaunchVessel->ForceRailsStateAround(Body, Info.UniPosM + Position, Velocity);
 				}
-				if (!bInheritFlightState)
+				LaunchVessel->SetActorRotation(Attitude);
+				if (Snapshot.bHasStageFuel)
 				{
-					LaunchVessel->ForceRailsState(HandoffPosition, HandoffVel);
+					LaunchVessel->RestoreStageFuelState(Snapshot.Stage, Snapshot.StageFuelKg);
 				}
-				LaunchHandoffPosition = HandoffPosition;
-				LaunchHandoffVelocity = HandoffVel;
-				bHasLaunchHandoffState = true;
-
-				// The initial observer pawn may already have received the old
-				// "look down at the planet" orbit rotation. Override it now so
-				// the camera enters the trail view with the vessel.
-				if (APlayerController* PC = World->GetFirstPlayerController())
+				else
 				{
-					const FVector Up = (HandoffPosition - HandoffBodyPosM).GetSafeNormal();
-					FVector Forward = HandoffVel.GetSafeNormal();
-					Forward = (Forward - Up * FVector::DotProduct(Forward, Up))
-						.GetSafeNormal();
-					if (!Up.IsNearlyZero() && !Forward.IsNearlyZero())
-					{
-						PC->SetControlRotation(
-							FRotator(-15.0, Forward.Rotation().Yaw, 0.0));
-					}
+					LaunchVessel->RestoreFlightState(Snapshot.Stage, Snapshot.FuelKg);
 				}
-
-				FCosmBodyInfo BodyInfo;
-				if (Orbit->GetBodyInfo(HandoffBodyHandle, BodyInfo) && BodyInfo.GM > 0.0)
-				{
-					const FVector RelPos = HandoffPosition - BodyInfo.UniPosM;
-					FOrbitalElements Elements;
-					const double UT = Time ? Time->GetUniverseTime() : 0.0;
-					if (CosmKepler::StateToElements(
-						RelPos, HandoffVel, BodyInfo.GM, UT, Elements))
-					{
-						const double PeM = Elements.SemiMajorAxisM
-							* (1.0 - Elements.Eccentricity) - BodyInfo.SurfaceRadiusM;
-						const double ApM = Elements.SemiMajorAxisM
-							* (1.0 + Elements.Eccentricity) - BodyInfo.SurfaceRadiusM;
-						UE_LOG(LogTemp, Display,
-							TEXT("CosmLaunch: inherited orbit Pe=%.1f km Ap=%.1f km e=%.3f, v=%.0f m/s, attitude=(%.2f,%.2f,%.2f)"),
-							PeM / 1000.0, ApM / 1000.0, Elements.Eccentricity,
-							HandoffVel.Size(), HandoffRot.Vector().X,
-							HandoffRot.Vector().Y, HandoffRot.Vector().Z);
-					}
-					else
-					{
-						UE_LOG(LogTemp, Display,
-							TEXT("CosmLaunch: inherited state is unbound/hyperbolic, v=%.0f m/s; manual flight"),
-							HandoffVel.Size());
-					}
-				}
-				UE_LOG(LogTemp, Display,
-					TEXT("CosmLaunch: spawned launch vessel at %.1f km datum, stage=%d fuel=%.0f kg, inherited=%d"),
-					(HandoffPosition - HandoffBodyPosM).Size() / 1000.0
-						- HandoffBodyRadiusM / 1000.0,
-					Session->HandoffStage, Session->HandoffFuelKg,
-					bInheritFlightState ? 1 : 0);
+				LaunchHandoffBody = Body;
+				Session->FlightHandoff.Mode = ECosmHandoffMode::None;
+				UE_LOG(LogTemp, Display, TEXT("CosmLaunch: restored %s at %.1f km datum, stage=%d fuel=%.1f kg"),
+					*Info.Name.ToString(), (Position.Size() - Info.SurfaceRadiusM) / 1000.0,
+					LaunchVessel->GetCurrentStage(), LaunchVessel->GetFuelKg());
 			}
 		}
-		Session->HandoffMode = ECosmHandoffMode::None;
 	}
 
 	// ---------------- visible stars / special bodies ----------------
@@ -1077,8 +1042,7 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 		{
 			continue;
 		}
-		ACosmPlanetActor* PlanetActor = Cast<ACosmPlanetActor>(
-			Orbit->GetBodyActor(*Handle));
+		ACosmPlanetActor* PlanetActor = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), *Handle);
 		if (!PlanetActor)
 		{
 			continue;
@@ -1141,6 +1105,43 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 	World->SetMapNeedsLightingFullyRebuilt(0, 0);
 }
 
+UPlanetDefinition* ACosmFoundryGameMode::LoadSurfacePlanet(UObject& DefinitionOwner, FName SystemId, FName BodyName,
+	const FCosmLandingSite& Site, FString& OutError) const
+{
+	FString SystemPath = FPaths::Combine(FPaths::ProjectConfigDir(), SystemDefinitionFile);
+	if (!SystemId.IsNone() && SystemId != UCosmContentCatalog::StockSystemId)
+	{
+		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
+		const FString* Registered = Content ? Content->ResolveSystem(SystemId) : nullptr;
+		if (!Registered)
+		{
+			OutError = FString::Printf(TEXT("Surface world requires system '%s'"), *SystemId.ToString());
+			return nullptr;
+		}
+		SystemPath = *Registered;
+	}
+
+	TArray<FCosmSystemBodyDef> Bodies;
+	TArray<TObjectPtr<UPlanetDefinition>> Definitions;
+	FName HomeBody;
+	if (!CosmSystemLoader::LoadSystem(&DefinitionOwner, SystemPath, Bodies, HomeBody, Definitions, OutError))
+	{
+		return nullptr;
+	}
+
+	for (const FCosmSystemBodyDef& Body : Bodies)
+	{
+		if (Body.PlanetDefinition && (BodyName.IsNone() || Body.Name == BodyName)
+			&& (Body.Name == FName(*Site.PlanetName) || Body.PlanetDefinition->DisplayName.ToString() == Site.PlanetName))
+		{
+			return Body.PlanetDefinition;
+		}
+	}
+	OutError = FString::Printf(TEXT("Landing planet '%s' does not match a surface body (saved body '%s')"),
+		*Site.PlanetName, *BodyName.ToString());
+	return nullptr;
+}
+
 void ACosmFoundryGameMode::SetupSurfaceWorld()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SetupSurfaceWorld"), TEXT("World"));
@@ -1158,6 +1159,8 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 	StripForeignLevelActors();
 
 	UCosmSessionSubsystem* Session = GetSessionSubsystem();
+	UCosmSaveSubsystem* Save = GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+	const FCosmSurfaceRocketState* SurfaceRestore = Save ? Save->GetPendingSurfaceState() : nullptr;
 	FCosmLandingSite Site;
 	if (Session && Session->Landing.bValid)
 	{
@@ -1172,31 +1175,21 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 		}
 	}
 
-	// The surface world starts from a landing record, not from the space-world
-	// actor graph. Load the same planet definition by name so the local tile
-	// can build the authoritative Profile sampler instead of legacy geography.
-	UPlanetDefinition* SurfacePlanetDef = PlanetDef.Get();
-	if (!Site.PlanetName.IsEmpty())
+	const UPlanetDefinition* SurfacePlanetDef = PlanetDef.Get();
+	if (SurfaceRestore)
 	{
-		TArray<FCosmSystemBodyDef> SurfaceBodies;
-		FName SurfaceHome;
+		SurfacePlanetDef = Save->GetPendingSurfacePlanet();
+	}
+	else if (!Site.PlanetName.IsEmpty())
+	{
+		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
+		const FName SystemId = Content ? Content->GetActiveSystemId() : NAME_None;
+		const FName BodyName = Session && Session->FlightHandoff.Mode == ECosmHandoffMode::EntryToSurface
+			? Session->FlightHandoff.BodyName : NAME_None;
 		FString SurfaceLoadError;
-		LoadedPlanets.Reset();
-		const FString SystemPath = FPaths::Combine(
-			FPaths::ProjectConfigDir(), SystemDefinitionFile);
-		if (CosmSystemLoader::LoadSystem(
-			this, SystemPath, SurfaceBodies, SurfaceHome,
-			LoadedPlanets, SurfaceLoadError))
+		if (const UPlanetDefinition* Definition = LoadSurfacePlanet(*this, SystemId, BodyName, Site, SurfaceLoadError))
 		{
-			for (const TObjectPtr<UPlanetDefinition>& Candidate : LoadedPlanets)
-			{
-				if (Candidate
-					&& Candidate->DisplayName.ToString() == Site.PlanetName)
-				{
-					SurfacePlanetDef = Candidate.Get();
-					break;
-				}
-			}
+			SurfacePlanetDef = Definition;
 		}
 		else
 		{
@@ -1226,10 +1219,14 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 	if (LocalMap)
 	{
 		const bool bEntry = Session
-			&& Session->HandoffMode == ECosmHandoffMode::EntryToSurface;
+			&& Session->FlightHandoff.Mode == ECosmHandoffMode::EntryToSurface;
 
 		FVector2D PadLocal = LocalMap->GetLandingPointLocalM() + FVector2D(40.0, 40.0);
-		if (bEntry)
+		if (SurfaceRestore)
+		{
+			PadLocal = SurfaceRestore->PadLocalM;
+		}
+		else if (bEntry)
 		{
 			PadLocal = LocalMap->GetLandingPointLocalM();
 		}
@@ -1271,42 +1268,42 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 		if (SurfaceRocket)
 		{
 			SurfaceRocket->Tags.Add(TEXT("CosmOwned"));
-			if (Session && Session->bHasVabConfig)
+			if (bEntry && Session->HandoffCraft)
+			{
+				SurfaceRocket->ApplyCraftDefinition(Session->HandoffCraft);
+			}
+			else if (!SurfaceRestore && Session && Session->bHasVabConfig)
 			{
 				SurfaceRocket->ApplyVabConfig(Session->VabConfig);
 			}
-			if (bEntry)
+			if (SurfaceRestore)
 			{
-				// Full reentry state: radial descent plus the horizontal orbital
-				// velocity mapped into the local tile frame. The old path only
-				// carried HandoffVerticalSpeedMps, so a returning vessel fell
-				// straight down.
-				FVector LocalVelocity = Session->HandoffLocalVelocityMps;
-				const FVector Radial = Session->HandoffDirection.GetSafeNormal();
-				const FVector East = LocalMap->GetLandingEast().GetSafeNormal();
-				const FVector North = LocalMap->GetLandingNorth().GetSafeNormal();
-				const double VerticalMps = FVector::DotProduct(LocalVelocity, Radial);
-				const FVector Horizontal = LocalVelocity - Radial * VerticalMps;
-				const FVector2D LocalHorizontal(
-					FVector::DotProduct(Horizontal, East),
-					FVector::DotProduct(Horizontal, North));
+				RestoredSurfaceRocketControl = SurfaceRestore->bControlled;
+				Save->FinishSurfaceRestore(*LocalMap, *SurfaceRocket);
+			}
+			else if (bEntry)
+			{
+				const FCosmFlightHandoff& Snapshot = Session->FlightHandoff;
+				if (Snapshot.VesselId.IsValid())
+				{
+					SurfaceRocket->RestorePersistentId(Snapshot.VesselId);
+				}
+				const bool bBodyState = Snapshot.HasBodyState();
+				const FVector Position = bBodyState ? LocalMap->ToTilePositionM(Snapshot.BodyPositionM)
+					: FVector(PadLocal.X, PadLocal.Y, Snapshot.AltitudeM);
+				const FVector Velocity = bBodyState ? LocalMap->ToTileVector(Snapshot.BodyVelocityMps)
+					: FVector(0.0, 0.0, Snapshot.VerticalSpeedMps);
+				const FQuat Attitude = bBodyState ? FRotationMatrix::MakeFromXZ(
+					LocalMap->ToTileVector(Snapshot.BodyAttitude.GetAxisX()),
+					LocalMap->ToTileVector(Snapshot.BodyAttitude.GetAxisZ())).ToQuat() : FQuat::Identity;
 
-				SurfaceRocket->InitializeEntry(
-					LocalMap,
-					Session->HandoffAltitudeM,
-					VerticalMps,
-					Session->HandoffStage,
-					Session->HandoffFuelKg,
-					LocalHorizontal,
-					PadLocal,
-					Session->bHasStageFuelState
-						? Session->HandoffStageFuelKg : TArray<double>());
-				Session->HandoffMode = ECosmHandoffMode::None;
-				UE_LOG(LogTemp, Display,
-					TEXT("CosmEntry: spawning surface entry vehicle at %.1f km, stage=%d fuel=%.0f kg, v=(%.0f,%.0f,%.0f) m/s"),
-					Session->HandoffAltitudeM / 1000.0,
-					Session->HandoffStage, Session->HandoffFuelKg,
-					LocalVelocity.X, LocalVelocity.Y, LocalVelocity.Z);
+				SurfaceRocket->InitializeEntry(LocalMap, PadLocal, Position, Velocity, Attitude,
+					!bBodyState, Snapshot.Stage, Snapshot.FuelKg,
+					Snapshot.bHasStageFuel ? Snapshot.StageFuelKg : TArray<double>());
+				Session->FlightHandoff.Mode = ECosmHandoffMode::None;
+				UE_LOG(LogTemp, Display, TEXT("CosmEntry: restored entry vehicle for %s, stage=%d fuel=%.1f kg, local v=%s m/s"),
+					*Snapshot.BodyName.ToString(), SurfaceRocket->GetCurrentStage(), SurfaceRocket->GetFuelKg(),
+					*Velocity.ToString());
 			}
 			else
 			{
@@ -1515,7 +1512,7 @@ void ACosmFoundryGameMode::PlacePlayerPawn(APlayerController* NewPlayer)
 
 	if (bSurfaceWorld)
 	{
-		if (SurfaceRocket && SurfaceRocket->IsEntrySpawn())
+		if (SurfaceRocket && RestoredSurfaceRocketControl.Get(SurfaceRocket->IsEntrySpawn()))
 		{
 			if (NewPlayer->GetPawn() != SurfaceRocket)
 			{
@@ -1545,23 +1542,10 @@ void ACosmFoundryGameMode::PlacePlayerPawn(APlayerController* NewPlayer)
 		{
 			Origin->SetFocusActor(LaunchVessel);
 		}
-		FVector ViewUp;
-		FVector ViewForward;
-		if (bHasLaunchHandoffState)
-		{
-			// Re-apply the exact inherited state after the origin focus moved to
-			// the vessel. Do not force a circular parking orbit; the HUD computes
-			// the real osculating orbit from this state.
-			LaunchVessel->SetUniverseState(
-				LaunchHandoffPosition, LaunchHandoffVelocity);
-			ViewUp = (LaunchHandoffPosition - PlanetUniPosM).GetSafeNormal();
-			ViewForward = LaunchHandoffVelocity;
-		}
-		else
-		{
-			ViewUp = (LaunchVessel->GetUniversePosMeters() - PlanetUniPosM).GetSafeNormal();
-			ViewForward = LaunchVessel->GetUniverseVelMps();
-		}
+		FVector Position = LaunchVessel->GetUniversePosMeters() - PlanetUniPosM;
+		FVector ViewForward = LaunchVessel->GetUniverseVelMps();
+		LaunchVessel->GetBodyRelativeState(LaunchHandoffBody, Position, ViewForward);
+		const FVector ViewUp = Position.GetSafeNormal();
 
 		// Third-person trail view along the insertion direction. The old code
 		// looked straight down at the planet, which left the camera stuck in an

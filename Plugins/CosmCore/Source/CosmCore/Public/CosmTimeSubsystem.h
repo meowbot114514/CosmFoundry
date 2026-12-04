@@ -5,6 +5,17 @@
 #include "CosmTypes.h"
 #include "CosmTimeSubsystem.generated.h"
 
+/** One advancement of the shared clock, recorded at the applied warp rate. */
+struct FCosmSimulationStep
+{
+	double StartUniverseTimeSec = 0.0;
+	double EndUniverseTimeSec = 0.0;
+	float RealDeltaTimeSec = 0.0f;
+	double EffectiveWarpRate = 1.0;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FCosmSimulationStepAdvanced, const FCosmSimulationStep&);
+
 /**
  * Warpable universe time. Single source of truth for "when" anything is.
  *
@@ -33,7 +44,9 @@ public:
 
 	/** Universe time in seconds since universe epoch. Double precision. */
 	UFUNCTION(BlueprintPure, Category = "Cosm")
-	double GetUniverseTime() const { return UniverseTimeSec; }
+	double GetUniverseTime() const { return LastStep.EndUniverseTimeSec; }
+	const FCosmSimulationStep& GetLastStep() const { return LastStep; }
+	FCosmSimulationStepAdvanced& OnStepAdvanced() { return StepAdvanced; }
 
 	/** Restore universe time (space world reload / save). Also traced: any
 	 *  debug or legacy path that jumps time is visible in the architecture
@@ -56,9 +69,11 @@ public:
 	/** Safety cap applied on top of the requested rate (altitude/periapsis). */
 	UFUNCTION(BlueprintCallable, Category = "Cosm")
 	void SetWarpRateCap(double NewCap);
+	/** Clamp the shared clock to an active flight task's next physical event. */
+	void SetFlightWarpRateCap(double NewCap) { FlightWarpRateCap = FMath::Clamp(NewCap, 1.0, 100000.0); }
 
 	UFUNCTION(BlueprintPure, Category = "Cosm")
-	double GetWarpRateCap() const { return WarpRateCap; }
+	double GetWarpRateCap() const { return FMath::Min(WarpRateCap, FlightWarpRateCap); }
 
 	UFUNCTION(BlueprintCallable, Category = "Cosm")
 	void WarpUp();
@@ -98,12 +113,14 @@ public:
 private:
 	void ClampWarpIndex();
 
-	double UniverseTimeSec = 0.0;
+	FCosmSimulationStep LastStep;
+	FCosmSimulationStepAdvanced StepAdvanced;
 	int32 WarpIndex = 0;
 	bool bWarpLocked = false;
 	bool bUseCustomRate = false;
 	double CustomWarpRate = 1.0;
 	double WarpRateCap = 100000.0;
+	double FlightWarpRateCap = 100000.0;
 
 	static TArray<double> WarpRates;
 };

@@ -1,0 +1,14 @@
+{
+  "format": "cosmfoundry.vab.craft",
+  "schema": 1,
+  "game_version": "0.2.0",
+  "name": "Foundry two-stage fixture",
+  "parts": [
+    { "part_id": "pod_mk1", "stage": 1, "parent": -1, "attach": 0, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0, 0, 3], "rot_deg": [0, 0, 0], "scale_m": [1.1, 1.1, 1.5] },
+    { "part_id": "tank_s_short", "stage": 1, "parent": 0, "attach": 2, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0, 0, 1], "rot_deg": [0, 0, 0], "scale_m": [1.25, 1.25, 1.6] },
+    { "part_id": "engine_spark", "stage": 1, "parent": 1, "attach": 2, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0, 0, 0], "rot_deg": [0, 0, 0], "scale_m": [0.7, 0.7, 0.6] },
+    { "part_id": "decoupler_s", "stage": 0, "parent": 2, "attach": 2, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0, 0, -0.6], "rot_deg": [0, 0, 0], "scale_m": [1.25, 1.25, 0.2] },
+    { "part_id": "tank_s_long", "stage": 0, "parent": 3, "attach": 2, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0, 0, -2], "rot_deg": [0, 0, 0], "scale_m": [1.25, 1.25, 2.4] },
+    { "part_id": "engine_reliant", "stage": 0, "parent": 4, "attach": 2, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0, 0, -4.2], "rot_deg": [0, 15, 0], "scale_m": [1.1, 1.1, 1.3] }
+  ]
+}

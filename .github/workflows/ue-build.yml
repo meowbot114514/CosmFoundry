@@ -39,6 +39,23 @@ jobs:
         shell: pwsh
         run: .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry
 
+      - name: Gameplay baseline
+        shell: pwsh
+        run: .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Baseline
+
+      - name: Continuous flight and background transfer
+        shell: pwsh
+        run: .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Flight
+
+      - name: Surface flight save and restart
+        shell: pwsh
+        run: |
+          $slot = "CISurfaceFlight"
+          & .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Persistence.SaveSurfaceFlight -Surface -RoundTripSlot $slot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Persistence.ResumeSurfaceFlight -LoadSlot $slot
+          exit $LASTEXITCODE
+
       - name: Auto-transfer smoke
         shell: pwsh
         run: .\Scripts\Test\RunAutoTransferSmoke.ps1
@@ -51,5 +68,6 @@ jobs:
           path: |
             Saved/Logs/Build-latest.log
             Saved/Logs/Tests-*.log
+            Saved/Logs/GameplayTests-*.log
             Saved/TestReports/
           if-no-files-found: ignore

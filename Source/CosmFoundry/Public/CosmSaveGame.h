@@ -34,6 +34,13 @@ struct FCosmSaveHeader
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	double UniverseTimeSec = 0.0;
+
+	/** Schema 3 content identities and versions required by this save. */
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FName SystemId;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	TMap<FName, FString> RequiredPackages;
 };
 
 /** One celestial body's parent-relative Keplerian state. */
@@ -115,6 +122,10 @@ struct FCosmVesselPartSave
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	FTransform RelTransform = FTransform::Identity;
+
+	/** Stock procedural definitions have no package ID and carry their authored data. */
+	UPROPERTY()
+	FString StockGeneratedDefinition;
 };
 
 /** One independent vessel in the universe. Absolute universe state is
@@ -127,6 +138,22 @@ struct FCosmVesselSave
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	FString VesselName;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FGuid PersistentId;
+
+	/** A schema 3 position and velocity are relative to this body's centre. */
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FName FrameBodyName;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FVector BodyPositionM = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FVector BodyVelocityMps = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	double StateTimeSec = 0.0;
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	bool bControlled = false;
@@ -234,6 +261,47 @@ struct FCosmSessionSave
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	double HandoffDatumAltitudeM = 0.0;
+
+	UPROPERTY()
+	FCosmFlightHandoff FlightHandoff;
+
+	UPROPERTY()
+	TArray<FCosmVesselPartSave> HandoffCraftParts;
+};
+
+USTRUCT()
+struct FCosmSurfaceRocketState
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FGuid PersistentId;
+	/** Position and velocity in the saved landing tile frame, in m and m/s. */
+	UPROPERTY() FVector2D PadLocalM = FVector2D::ZeroVector;
+	UPROPERTY() FVector PositionM = FVector::ZeroVector;
+	UPROPERTY() FVector VelocityMps = FVector::ZeroVector;
+	UPROPERTY() FQuat EntryAttitude = FQuat::Identity;
+	UPROPERTY() double ThrustYawDeg = 0.0;
+	UPROPERTY() double ThrustPitchDeg = 0.0;
+	UPROPERTY() double Throttle = 0.0;
+	UPROPERTY() int32 Stage = 0;
+	UPROPERTY() TArray<double> StageFuelKg;
+	UPROPERTY() bool bOnPad = true;
+	UPROPERTY() bool bEntrySpawn = false;
+	UPROPERTY() bool bControlled = false;
+	UPROPERTY() TArray<FCosmVesselPartSave> Parts;
+};
+
+USTRUCT()
+struct FCosmBuildingSave
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FGuid PersistentId;
+	UPROPERTY() FName DefinitionId;
+	UPROPERTY() FName FrameBodyName;
+	UPROPERTY() FVector PositionM = FVector::ZeroVector;
+	UPROPERTY() FQuat Rotation = FQuat::Identity;
+	UPROPERTY() double ProgressSec = 0.0;
 };
 
 /** Root USaveGame object written to Saved/SaveGames/<slot>.sav. */
@@ -260,8 +328,15 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	FCosmSessionSave Session;
 
+	UPROPERTY()
+	TArray<FCosmBuildingSave> Buildings;
+
+	/** Schema 4 live state for the independent surface world. */
+	UPROPERTY()
+	FCosmSurfaceRocketState SurfaceRocket;
+
 	/** Returns false for a missing/foreign format or schema > current. */
 	static bool ValidateHeader(const FCosmSaveHeader& InHeader, FString& OutError);
 
-	static constexpr int32 CurrentSchema = 2;
+	static constexpr int32 CurrentSchema = 4;
 };

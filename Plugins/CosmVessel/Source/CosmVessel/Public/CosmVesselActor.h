@@ -10,6 +10,13 @@
 #include "CosmPartModule.h"
 #include "CosmVesselActor.generated.h"
 
+struct FCosmVesselAutomationCommand
+{
+	/** Desired world-space thrust direction in node SAS mode. Zero releases guidance. */
+	FVector GuidanceDirection = FVector::ZeroVector;
+	float ThrottleAxis = 0.0f;
+};
+
 class UStaticMeshComponent;
 class UCameraComponent;
 class USpringArmComponent;
@@ -186,6 +193,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Vessel")
 	FVector GetUniverseVelMps() const { return UniVelMps; }
+	FCosmBodyHandle GetVelocityReferenceBody() const { return bOnRails ? RailsParent : ManualBody; }
+	const FGuid& GetPersistentId() const { return PersistentId; }
+	void RestorePersistentId(const FGuid& SavedId) { PersistentId = SavedId; }
 
 	/** Current osculating orbit: rails elements, or determined from state. False = escape/unbound. */
 	UFUNCTION(BlueprintPure, Category = "Vessel")
@@ -291,8 +301,9 @@ public:
 	double GetGroundContactRadiusM() const { return GroundContactRadiusM; }
 
 	/** Terrain contact spring for the manual double-precision flight. */
-	void SetGroundContact(double GroundRadiusM, double ContactOffsetM)
+	void SetGroundContact(FCosmBodyHandle Body, double GroundRadiusM, double ContactOffsetM)
 	{
+		GroundContactBody = Body;
 		GroundContactRadiusM = GroundRadiusM;
 		GroundContactOffsetM = ContactOffsetM;
 		bGroundContactValid = true;
@@ -306,6 +317,7 @@ public:
 	/** Map view remote control: possession changes must not cancel manual
 	 *  flight or cut an engine burn. */
 	void SetRemoteControlActive(bool bActive);
+	void SetAutomationCommand(const FCosmVesselAutomationCommand& Command) { AutomationCommand = Command; }
 
 	/** Touchdown: stand the stack on the local radial up so throttle produces
 	 *  vertical thrust instead of sliding along the ground. */
@@ -392,6 +404,8 @@ protected:
 	FVector CameraClampCenterWorldCm = FVector::ZeroVector;
 	double CameraClampMinRadiusCm = 0.0;
 	bool bGroundContactValid = false;
+	FCosmVesselAutomationCommand AutomationCommand;
+	FCosmBodyHandle GroundContactBody;
 	double GroundContactRadiusM = 0.0;
 	double GroundContactOffsetM = 0.0;
 	bool bLandedSleep = false;
@@ -405,6 +419,7 @@ protected:
 	FVector ManualRelVelMps = FVector::ZeroVector;
 
 	FVector UniPosM = FVector::ZeroVector;
+	FGuid PersistentId;
 	FVector UniVelMps = FVector::ZeroVector;
 
 	/** Altitude margins (m): enter rails 10 km above atmosphere top, leave 5 km below it.

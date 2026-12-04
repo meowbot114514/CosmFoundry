@@ -5,6 +5,7 @@
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "CosmPlanetSceneSubsystem.h"
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
 
@@ -34,15 +35,16 @@ bool FCosmPlanetFrameTest::RunTest(const FString& Parameters)
 
 	FCosmBodySpec Star;
 	Star.BodyName = TEXT("FrameTestStar");
-	Star.GMOverride = 1.0e14;
+	Star.GM = 1.0e14;
 	FCosmBodySpec PlanetSpec;
 	PlanetSpec.BodyName = TEXT("FrameTestPlanet");
 	PlanetSpec.Parent = Orbit.RegisterBody(Star);
 	PlanetSpec.Elements.SemiMajorAxisM = 1.0e8;
 	PlanetSpec.Elements.Eccentricity = 0.0;
 	PlanetSpec.SOIRadiusOverrideM = 1.0e6;
-	PlanetSpec.PlanetActor = Planet;
+	PlanetSpec.bHasSurface = true;
 	const FCosmBodyHandle PlanetHandle = Orbit.RegisterBody(PlanetSpec);
+	World->GetSubsystem<UCosmPlanetSceneSubsystem>()->BindPlanet(PlanetHandle, *Planet);
 	FVector InitialPlanetUniM;
 	if (!TestTrue(TEXT("Initial body position resolved"), Orbit.GetBodyPosition(PlanetHandle, InitialPlanetUniM)))
 	{
@@ -52,10 +54,9 @@ bool FCosmPlanetFrameTest::RunTest(const FString& Parameters)
 	Origin.SetFocusActor(Focus);
 	Origin.SetRebaseEnabled(false);
 	constexpr float DeltaSec = 0.5f;
-	Orbit.Tick(DeltaSec);
+	Time.AdvanceAndGetDelta(0.0f);
 	const FVector InitialPlanetWorldCm = Planet->GetActorLocation();
 	Time.AdvanceAndGetDelta(DeltaSec);
-	Orbit.Tick(DeltaSec);
 	TestTrue(TEXT("Orbit advances and frame drag follows the current SOI"), Origin.GetLastFrameDragM() > 100.0);
 	TestTrue(TEXT("Anchored surface actor stays in place"), Planet->GetActorLocation().Equals(InitialPlanetWorldCm, 0.01));
 	TestTrue(TEXT("Surface actor uses the final frame mapping"), Planet->GetActorLocation().Equals(
@@ -64,7 +65,6 @@ bool FCosmPlanetFrameTest::RunTest(const FString& Parameters)
 	Focus->SetActorLocation(Origin.ToWorldCm(FVector::ZeroVector));
 	const FVector OriginBeforeHandoffUniM = Origin.GetUniverseOriginM();
 	Time.AdvanceAndGetDelta(DeltaSec);
-	Orbit.Tick(DeltaSec);
 	TestTrue(TEXT("SOI switch does not drag the world by the bodies' separation"),
 		Origin.GetUniverseOriginM().Equals(OriginBeforeHandoffUniM, 0.01));
 	TestEqual(TEXT("Handoff frame drag in meters"), Origin.GetLastFrameDragM(), 0.0);

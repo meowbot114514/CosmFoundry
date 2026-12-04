@@ -1,7 +1,6 @@
 # 存档与飞船配方格式
 
-> 状态：VAB craft 格式已实现；全局存档 schema 2（多飞行器）已实现。
-> 原则：格式一旦发布只增不改；删除/重命名字段必须走 schema 版本升级和迁移。
+VAB 配方使用 schema 1。新世界存档使用 schema 4，可读取既有的 schema 1、2 和 3。已发布字段的语义通过升版本和兼容读取演进。
 
 ## 1. VAB craft JSON（已实现）
 
@@ -45,7 +44,7 @@ Saved/Crafts/<sanitized-craft-name>.json
 2. `schema > 1`：拒绝并提示“新于当前构建”。
 3. `format` 存在且不匹配：拒绝。
 4. `parts` 缺失/为空：拒绝。
-5. `part_id` 无法解析：跳过该部件；若全部跳过则拒绝。
+5. `part_id` 无法解析或挂载链无效：报告原因，保留当前配方。
 6. 缺省字段使用默认值；新增可选字段必须可缺省。
 7. `stage` 当前 clamp 到 0..7；扩展前先升 schema。
 
@@ -56,51 +55,25 @@ Saved/Crafts/<sanitized-craft-name>.json
 - **未知 schema**：拒绝加载，不猜测。
 - 不把运行时缓存、部件指针或 UObject 路径写入文件，只存稳定 ID。
 
-## 2. 全局存档（已实现 schema 2）
+## 2. 全局存档
 
-`UCosmSessionSubsystem` 仍是**内存跨世界数据桥**；持久化由
-`UCosmSaveSubsystem` + `UCosmSaveGame` 负责。
+`UCosmSaveSubsystem` 将 `UCosmSaveGame` 写入 `Saved/SaveGames/<slot>.sav`。格式标识为 `cosmfoundry.save`。
 
-当前已实现 schema 2：
+| 记录 | Schema 4 的含义 |
+| --- | --- |
+| `Header` | 宇宙时刻、活动星系 ID、实际使用的内容包 ID 及版本。游戏和引擎版本用于诊断。 |
+| `Bodies` | 稳定天体名及相对母体的轨道根数。 |
+| `Vessels` | 飞船实例 GUID、控制归属、参考天体、历元、相对位置和速度，以及姿态、分级、燃料和零件状态。 |
+| `Vessels[].Parts` | 部件定义 ID、分级和飞船局部变换。原版程序生成零件携带重建所需的数据，Mod 零件由内容目录解析。 |
+| `Buildings` | 建筑实例 GUID、定义 ID、地表锚点、姿态和施工进度。 |
+| `Session` | 着陆地点、星光、跨世界飞行快照及交接飞船所需的零件。`Player.VabConfig` 保留旧版装配参数。 |
+| `SurfaceRocket` | 独立地表火箭的实例 GUID、发射台切平面位置、飞行位置与速度、入场姿态、转向角、油门、分级与燃料、玩家是否操控，以及装配零件。 |
 
-```text
-Saved/SaveGames/<slot>.sav
-  UCosmSaveGame:
-    header:
-      format: "cosmfoundry.save"
-      schema: 2
-      game_version
-      engine_version
-      created_at_utc
-      universe_time_sec
-    bodies[]:
-      Name
-      Elements (parent-relative)
-    player:                 # schema 1 兼容字段；受控船镜像
-      bValid / VesselName
-      UniPosM / UniVelMps / Rotation
-      bOnRails / bLandedSleep / CurrentStage / StageFuelKg
-      PartStates / DecouplerLinks
-      bHasVabConfig / VabConfig
-    vessels[]:              # schema 2：所有独立 AVessel
-      VesselName / bControlled
-      UniPosM / UniVelMps / Rotation
-      bOnRails / bLandedSleep / CurrentStage / StageFuelKg
-      PartStates / DecouplerLinks
-      parts[]:
-        PartId / Stage / RelTransform
-    session:
-      bSurfaceMode / SpaceTimeSec / StarLight*
-      Landing (FCosmLandingSite)
-      Handoff* (launch/entry records)
-```
-
-加载规则：
-
-- `vessels[]` 非空时以它为准：按 `VesselName` 复用现有船，缺失的用 `parts[]` 通过部件目录重建并 spawn。
-- 读档后删除不在存档中的多余 `AVessel`，使读档结果确定。
-- `player.VabConfig` 仍恢复到 Session，供 VAB 预览；船体本身由 `vessels[].parts[]` 精确重建。
-- `vessels[]` 为空时回退到 schema 1 的 `player` 单船路径。
+- Schema 1 读取 `Player` 的单船状态。Schema 2 使用 `Vessels` 重建多船，按旧 Actor 名匹配兼容实例。Schema 3 使用实例 GUID，重建后的内容仍由各定义 ID 标识。Schema 4 增加独立地表火箭数据，并沿用 schema 3 的太空世界数据。
+- 太空读档先检查格式、版本、星系、内容包和实体引用，再准备飞船和建筑。准备成功后恢复时钟、替换实体及控制权。
+- 独立地表读档先解析星系、着陆点和火箭零件，再进入存档中的地表世界。场景生成后按保存的宇宙时刻、切平面位姿和速度恢复火箭，并继续计算燃料与推力。火箭曾由玩家操控时，读档将控制权交回该火箭。
+- 缺包或引用失效会报告具体 ID，保留原世界和磁盘存档。
+- 保存将数据写入同目录的临时文件，序列化成功后替换目标槽。世界坐标和飞行状态使用双精度米、米每秒与宇宙秒。零件局部变换沿用 UE 的 `FTransform`。
 
 控制台 / Exec：
 
@@ -119,15 +92,6 @@ CosmSaveList
 -CosmSaveAfter=<seconds>
 ```
 
-规则：
-
-- 稳定 ID 优先：天体名/稳定 body ID、飞船 GUID、建筑 GUID。
-- 不存 actor 指针、UObject 路径、临时缓存。
-- 时间/坐标使用双精度米/秒。
-- 版本升级采用显式 `MigrateV1ToV2` 链；无法迁移时拒绝加载并保留原文件。
-- 写入采用临时文件 + 原子替换，避免半写存档。
-- 自动存档与手动存档使用同一 schema；自动存档可额外带 `reason`。
-
 ## 3. 生成缓存不是存档
 
 以下文件可由 seed/参数重建，不属于用户存档：
@@ -143,12 +107,6 @@ Content/CosmPlanetAssets/**/*.cosmhydro
 - hex 频率
 - 生成器版本/缓存 schema
 
-## 4. 版本兼容检查清单
+## 4. 复验
 
-- [ ] 读取旧版本文件测试
-- [ ] 未知 schema 拒绝测试
-- [ ] 缺省可选字段测试
-- [ ] 损坏/截断文件不崩溃
-- [ ] 写入中断不破坏旧文件
-- [ ] 迁移函数有单元测试或最小样例
-- [ ] 文档更新 `Docs/SAVE_AND_CRAFT_FORMATS.md`
+旧格式、世界存档恢复和缺少内容包的用例见 [游戏行为基线](../Tests/Stage0Baseline.md)。

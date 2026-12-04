@@ -19,12 +19,13 @@ const TArray<double>& UCosmTimeSubsystem::GetWarpRates()
 void UCosmTimeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	UniverseTimeSec = 0.0;
+	LastStep = FCosmSimulationStep{};
 	WarpIndex = 0;
 	bWarpLocked = false;
 	bUseCustomRate = false;
 	CustomWarpRate = 1.0;
 	WarpRateCap = 100000.0;
+	FlightWarpRateCap = 100000.0;
 }
 
 void UCosmTimeSubsystem::SetWarpRateCap(double NewCap)
@@ -36,11 +37,12 @@ void UCosmTimeSubsystem::SetWarpRateCap(double NewCap)
 void UCosmTimeSubsystem::SetUniverseTime(double NewTimeSec)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SetUniverseTime"), TEXT("Time"));
-	UniverseTimeSec = NewTimeSec;
+	LastStep = {NewTimeSec, NewTimeSec, 0.0f, GetEffectiveWarpRate()};
 }
 
 void UCosmTimeSubsystem::Deinitialize()
 {
+	StepAdvanced.Clear();
 	Super::Deinitialize();
 }
 
@@ -50,7 +52,7 @@ double UCosmTimeSubsystem::GetEffectiveWarpRate() const
 	{
 		return 1.0;
 	}
-	return FMath::Max(0.1, FMath::Min(GetRequestedWarpRate(), WarpRateCap));
+	return FMath::Max(0.1, FMath::Min(GetRequestedWarpRate(), GetWarpRateCap()));
 }
 
 double UCosmTimeSubsystem::GetRequestedWarpRate() const
@@ -93,7 +95,7 @@ void UCosmTimeSubsystem::AddUniverseTime(double Seconds)
 {
 	if (FMath::IsFinite(Seconds))
 	{
-		UniverseTimeSec += Seconds;
+		SetUniverseTime(GetUniverseTime() + Seconds);
 	}
 }
 
@@ -117,7 +119,9 @@ double UCosmTimeSubsystem::AdvanceAndGetDelta(float RealDeltaTime)
 {
 	const double Rate = GetEffectiveWarpRate();
 	const double UniDelta = static_cast<double>(RealDeltaTime) * Rate;
-	UniverseTimeSec += UniDelta;
+	const double Start = GetUniverseTime();
+	LastStep = {Start, Start + UniDelta, RealDeltaTime, Rate};
+	StepAdvanced.Broadcast(LastStep);
 	return UniDelta;
 }
 

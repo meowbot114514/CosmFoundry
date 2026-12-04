@@ -12,6 +12,7 @@
 | FLT-A04 | `CosmFoundry.Flight.MapRestoreState` | 地图开关恢复 pawn/姿态/时间 | TODO |
 | FLT-A05 | `CosmFoundry.Flight.ThrottleCut` | 油门轴/切断/虚拟输入 | TODO |
 | FLT-A06 | `CosmFoundry.Flight.NodeEntry` | K/6/7/节点阶段入口 | TODO |
+| FLT-A07 | `CosmFoundry.Flight.AutoTransferToDustmoon` / `BackgroundTransferAfterSwitch` | 月球任务等待实际点火窗口，换船后的窗口加速遵守后台飞船倍率限制 | CI |
 
 ## 2. 多星球 QA（控制器入口）
 

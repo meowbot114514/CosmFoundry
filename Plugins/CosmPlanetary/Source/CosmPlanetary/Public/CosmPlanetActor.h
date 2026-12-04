@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmTypes.h"
 #include "GameFramework/Actor.h"
 #include "CosmPlanetTypes.h"
 #include "CosmTerrainSampler.h"
@@ -87,7 +88,7 @@ public:
 
 	const FVector& GetUniversePosMeters() const { return UniversePosM; }
 
-	/** Called by CosmOrbital every tick. Updates bookkeeping + world transform. */
+	/** Applies a centre from the scene's ephemeris binding. */
 	void SetUniversePosMeters(const FVector& InUniM);
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
@@ -96,6 +97,9 @@ public:
 	/** Surface displacement (m) for a planet-local unit direction. */
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetHeightAtDirMeters(const FVector& LocalUnitDir) const;
+
+	bool SampleSurface(FCosmBodyHandle Body, double UniverseTimeSec, const FVector& BodyRelativeM,
+		FCosmSurfaceSample& OutSample) const;
 
 protected:
 	virtual void BeginPlay() override;

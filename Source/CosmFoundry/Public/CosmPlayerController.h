@@ -16,9 +16,11 @@ class ACosmSurfaceRocket;
 class AVessel;
 class ACosmVabPawn;
 class UCosmVabSubsystem;
+class UCosmTimeSubsystem;
 class SCosmArchWindow;
 class ADirectionalLight;
 struct FCosmLandingSite;
+struct FCosmVesselFlightState;
 class SWidget;
 class FReply;
 
@@ -58,6 +60,7 @@ public:
 	/** True while the dedicated VAB editor owns the camera and input. */
 	bool IsVabMode() const { return bVabMode; }
 	void SetVabMode(bool bEnable);
+	void PrepareForWorldRestore();
 	/** Selected drag button for both flight look and the system map. */
 	bool IsLeftMouseLook() const { return bUseLeftMouseLook; }
 	/** Exponentially smoothed frame rate for the on-screen / map readout. */
@@ -66,15 +69,7 @@ public:
 	double GetPointOnePercentLowFps() const { return PointOnePercentLowFps; }
 
 	/** Current navigation target selected in the orbit map. */
-	void SetNavigationTarget(const FCosmBodyHandle& Handle)
-	{
-		if (bAutoTransferActive && Handle != AutoTransferTarget)
-		{
-			DisableAutoTransfer();
-		}
-		NavigationVesselTarget.Reset();
-		NavigationTarget = Handle;
-	}
+	void SetNavigationTarget(const FCosmBodyHandle& Handle);
 	FCosmBodyHandle GetNavigationTarget() const { return NavigationTarget; }
 
 	/** Target another vessel (docking approach / SAS target). */
@@ -258,6 +253,12 @@ public:
 	UFUNCTION(Exec)
 	void CosmVab(int32 Stages, int32 Boosters, int32 TankScale);
 
+	UFUNCTION(Exec)
+	void CosmLoadModCraft(const FString& DefinitionId);
+
+	UFUNCTION(Exec)
+	void CosmPlaceBuilding(const FString& DefinitionId);
+
 	/** Dev: kick the possessed vessel onto a clearly hyperbolic trajectory. */
 	UFUNCTION(Exec)
 	void CosmEscape();
@@ -280,7 +281,9 @@ public:
 	void CosmWarpNode();
 
 	void WarpToManeuverNode();
-	void CancelWarpToNode(bool bRestoreWarp);
+	void BeginTargetWarp(UCosmTimeSubsystem& Time, const AVessel& Vessel, double TargetSec,
+		bool bTransferWindow = false);
+	void CancelTargetWarp(bool bRestoreWarp);
 
 	/** Execute the planned local moon transfer (instantaneous assisted burn). */
 	UFUNCTION(Exec)
@@ -306,6 +309,9 @@ public:
 	/** Exec: auto-burn the selected stage (per-node AUTO BURN). */
 	UFUNCTION(Exec)
 	void CosmNodeAutoBurn();
+
+	UFUNCTION(Exec)
+	void CosmNodeManualBurn();
 
 	/** Exec: possess the nearest vessel (test harness aid). */
 	UFUNCTION(Exec)
@@ -379,7 +385,7 @@ public:
 
 	void StartAutoTransferTo(const FCosmBodyHandle& Target);
 	void DisableAutoTransfer();
-	bool IsAutoTransferActive() const { return bAutoTransferActive; }
+	bool IsAutoTransferActive() const;
 	FString GetAutoTransferStatus() const;
 
 	/** In-game UI helpers: 0 opens the control panel, 4 circularizes. */
@@ -392,16 +398,6 @@ public:
 	void UpdateMissionFlow(float DeltaSeconds);
 
 	/** Generic target-driven multi-leg auto transfer state machine. */
-	void UpdateAutoTransfer(float DeltaSeconds);
-	bool StartAutoLeg();
-	bool CreateEscapeNode(
-		const FCosmTransferPlan& Plan,
-		FString& OutMessage);
-	void AdvanceAutoLeg();
-	bool StartAutoCircularize();
-	bool BuildAndStartAutoRoute();
-	bool StartAutoMidCourse();
-	void ExecuteAutoNode();
 	bool AdoptNodeResultAsBase();
 
 	/**
@@ -425,20 +421,12 @@ public:
 	 * the current position that raises its periapsis to the parking radius.
 	 * Returns true when such a node was created and executed.
 	 */
-	bool TryRaiseCapturePeriapsis(const FCosmBodyInfo& Moon);
 
 	/**
 	 * Lambert departure from the current parking orbit to a moon/sibling in
 	 * the same SOI. Replaces the phase-window Hohmann guess when the target
 	 * SOI is small (Vesper) or the origin parking phase is unfavourable.
 	 */
-	bool DesignLocalLambertNode(
-		const FCosmBodyInfo& Center,
-		const FCosmBodyInfo& Target,
-		double& OutDepSec,
-		double& OutArrSec,
-		double& OutPeM,
-		FString& OutMessage);
 
 	/** Build the Foundry-1 periapsis capture node from the current conic. */
 	bool MissionCreateEarthCaptureNode();
@@ -453,37 +441,15 @@ public:
 	/** Flight HUD: "SOI: Foundry-1   TARGET: Dustmoon". */
 	FString GetSoiTargetSummary() const;
 
-	bool GetActiveTransferPlan(FCosmTransferPlan& OutPlan) const
-	{
-		OutPlan = ActiveTransferPlan;
-		return ActiveTransferPlan.bValid;
-	}
+	bool GetActiveTransferPlan(FCosmTransferPlan& OutPlan) const;
 
-	bool GetActiveManeuverNode(FCosmManeuverNode& OutNode) const
-	{
-		OutNode = ActiveManeuverNode;
-		return ActiveManeuverNode.bValid;
-	}
+	bool GetActiveManeuverNode(FCosmManeuverNode& OutNode) const;
 
 	/** Previous NODE+ steps followed by the active node (multi-stage chain). */
-	void GetManeuverNodeChain(TArray<FCosmManeuverNode>& OutNodes) const
-	{
-		OutNodes = ManeuverNodeChain;
-		if (ActiveManeuverNode.bValid)
-		{
-			OutNodes.Add(ActiveManeuverNode);
-		}
-	}
+	void GetManeuverNodeChain(TArray<FCosmManeuverNode>& OutNodes) const;
 
-	int32 GetManeuverStageCount() const
-	{
-		return ManeuverNodeChain.Num()
-			+ (ActiveManeuverNode.bValid ? 1 : 0);
-	}
-	int32 GetSelectedManeuverStage() const
-	{
-		return SelectedManeuverStage;
-	}
+	int32 GetManeuverStageCount() const;
+	int32 GetSelectedManeuverStage() const;
 	void CycleManeuverStage(int32 Direction);
 	bool GetSelectedManeuverNode(FCosmManeuverNode& OutNode) const;
 	/** Stage 0 is the next burn in the chain. */
@@ -494,6 +460,10 @@ public:
 	FString GetManeuverSummary() const;
 
 protected:
+	AVessel* GetFlightVessel() const;
+	void ReleaseFlightWarpForSwitch();
+	FCosmVesselFlightState& GetFlightState();
+	const FCosmVesselFlightState& GetFlightState() const;
 	void RegisterDefaultMappings();
 
 	void OnTimeWarpUp();
@@ -519,54 +489,11 @@ protected:
 	void UpdatePlanetLODArbiter();
 	TWeakObjectPtr<ACosmPlanetActor> ArbiterDetailedPlanet;
 	double PlanetArbiterNextTime = -1000.0;
-	bool bWarpToNodeActive = false;
-	double WarpToNodeTargetSec = 0.0;
-	int32 WarpIndexBeforeNode = 0;
 	/** AUTO BURN may warp to the node; off by default (explicit WARP only). */
 	bool bNodeAutoWarp = false;
 	double CurrentSafetyWarpCap = 100000.0;
 	/** Temporarily switched off for high-warp near-body testing. */
 	bool bWarpNearBodySafety = true;
-	/** True while the vessel is coasting as an analytic point mass in deep space. */
-	bool bWarpPointMass = false;
-	/** True once the outbound lunar transfer has been injected. */
-	bool bMissionMoonEnroute = false;
-	/** True once the lunar SOI approach has been aimed at a safe periapsis. */
-	bool bMissionMoonApproachReady = false;
-	/** True once the return transfer to Foundry-1 has been injected. */
-	bool bMissionReturnEnroute = false;
-	/** One-shot: engage the mission coast warp after the departure burn. */
-	bool bMissionMoonWarpEngaged = false;
-	/** One-shot: announce the lunar approach targeting. */
-	bool bMissionMoonApproachAnnounced = false;
-	/**
-	 * Node-only lunar mission state machine:
-	 * 0 = idle, 1 = departure node/burn, 2 = transfer coast,
-	 * 3 = capture node/burn, 4 = low lunar orbit, 5 = complete.
-	 */
-	uint8 MoonMissionPhase = 0;
-	double MoonMissionPhaseStartSec = 0.0;
-	double MoonMissionTargetPeM = 0.0;
-	bool bMoonCaptureNodeCreated = false;
-	double MoonSoiEntrySec = -1.0;
-
-	// ---- generic target auto transfer ----
-	bool bAutoTransferActive = false;
-	FCosmBodyHandle AutoTransferTarget;
-	/** 0 idle, 1 departure/escape burn, 2 coast/capture, 3 capture burn, 4 next leg. */
-	uint8 AutoTransferPhase = 0;
-	double AutoTransferPhaseStartSec = 0.0;
-	double AutoSoiEntrySec = -1.0;
-	double AutoManualRetrySec = -1.0;
-	int32 AutoDiagLastSoi = 0;
-	bool bAutoCenterNodeDone = false;
-	bool bAutoCaptureNodeCreated = false;
-	int32 AutoCaptureRaiseCount = 0;
-	bool bAutoLegIsEscape = false;
-	FString AutoTransferStatus;
-	int32 AutoEccFixAttempts = 0;
-	/** True when the next circularization is the arrival insertion, not a pre-leg fix. */
-	bool bAutoCircularizeForArrival = false;
 	float MapVesselThrottleAxis = 0.0f;
 	float MapVesselPitchAxis = 0.0f;
 	float MapVesselYawAxis = 0.0f;
@@ -626,9 +553,6 @@ protected:
 	bool BuildTransferRoute(
 		FCosmBodyHandle TargetHandle,
 		TArray<FCosmTransferRouteStep>& OutRoute) const;
-	bool BuildEscapeTransferPlan(
-		const FCosmTransferRouteStep& Step,
-		FCosmTransferPlan& OutPlan) const;
 	bool BuildRouteLegPlan(
 		const FCosmTransferRouteStep& Step,
 		FCosmTransferPlan& OutPlan) const;
@@ -638,15 +562,6 @@ protected:
 	void WarpToTransferWindow();
 	void ExecuteTransfer();
 	FCosmBodyHandle FindTransferTarget(int32 Cursor) const;
-
-	TArray<FCosmTransferRouteStep> ActiveRoute;
-	int32 ActiveRouteStep = 0;
-	bool bRouteLegEnroute = false;
-	double RouteLegArrivalTimeSec = 0.0;
-	/** After an escape injection, hold at moderate warp until clear of the origin SOI. */
-	bool bRouteEscapeHold = false;
-	FCosmBodyHandle RouteEscapeBody;
-	double RouteEscapeClearM = 0.0;
 
 	// ---- maneuver node ----
 	bool RebuildManeuverNode(double NodeTimeSec);
@@ -678,7 +593,7 @@ protected:
 		bool bForceAutoWarp,
 		const TArray<FCosmManeuverNode>& FollowUpStages);
 	void StopNodeBurn(bool bCutThrottle);
-	void UpdateNodeBurn(float DeltaSeconds);
+	void UpdateNodeBurn();
 	bool GetNodeBurnTiming(double& OutBurnSec, double& OutLeadSec) const;
 	bool GetNodeBurnTimingFor(
 		const FCosmManeuverNode& Node,
@@ -783,38 +698,6 @@ protected:
 	FCosmVabConfig VabConfig;
 	FCosmVesselStats VabPreviewStats;
 	bool bVabConfigDirty = true;
-	int32 TransferTargetCursor = 0;
-	FCosmTransferPlan ActiveTransferPlan;
-	FCosmManeuverNode ActiveManeuverNode;
-	/** Previous NODE+ nodes; the map draws them as dim stage markers. */
-	TArray<FCosmManeuverNode> ManeuverNodeChain;
-	/** Index into chain+active selected for editing; stage 0 is the next burn. */
-	int32 SelectedManeuverStage = 0;
-
-	/** Planning-only base for a chained node: the previous node's result orbit. */
-	bool bNodeBaseOverride = false;
-	FOrbitalElements NodeBaseOverrideElements;
-	FCosmBodyHandle NodeBaseOverrideParent;
-
-	bool bNodeBurnActive = false;
-	bool bNodeBurnAuto = false;
-	bool bNodeBurnForceWarp = false;
-	bool bNodeBurnWaiting = false;
-	bool bNodeBurnAligning = false;
-	bool bNodeBurnBurning = false;
-	bool bNodeBurnIgnitionSet = false;
-	bool bNodeBurnManualNotified = false;
-	double NodeBurnTargetDv = 0.0;
-	double NodeBurnProgressDv = 0.0;
-	double NodeBurnDurationSec = 0.0;
-	double NodeBurnLeadSec = 0.0;
-	double NodeBurnIgnitionTime = 0.0;
-	FVector NodeBurnDirection = FVector::ZeroVector;
-	FVector NodeBurnStartVel = FVector::ZeroVector;
-	TWeakObjectPtr<AVessel> NodeBurnVessel;
-	/** Stages after the next burn; restored when the finite burn completes. */
-	TArray<FCosmManeuverNode> NodeBurnFollowUpStages;
-
 	/** Selected map target for Target/AntiTarget SAS. */
 	FCosmBodyHandle NavigationTarget;
 	TWeakObjectPtr<AVessel> NavigationVesselTarget;

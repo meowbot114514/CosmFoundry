@@ -14,6 +14,7 @@
 #include "CosmCheats.h"
 #include "CosmLocalMapActor.h"
 #include "CosmSessionSubsystem.h"
+#include "CosmSaveGame.h"
 #include "CosmSurfaceRules.h"
 #include "CosmVesselAssembler.h"
 
@@ -62,6 +63,7 @@ ACosmSurfaceRocket::ACosmSurfaceRocket()
 void ACosmSurfaceRocket::BeginPlay()
 {
 	Super::BeginPlay();
+	PersistentId = FGuid::NewGuid();
 
 	if (!Design)
 	{
@@ -76,6 +78,7 @@ void ACosmSurfaceRocket::InitializeOnPad(ACosmLocalMapActor* InMap, const FVecto
 	MapActor = InMap;
 	PadLocal = InPadLocal;
 	bEntrySpawn = false;
+	EntryAttitudeInTile = FQuat::Identity;
 	bOnPad = true;
 	bLaunchHandoffIssued = false;
 	CurrentStage = 0;
@@ -103,8 +106,7 @@ void ACosmSurfaceRocket::InitializeOnPad(ACosmLocalMapActor* InMap, const FVecto
 	VelocityZ = 0.0;
 	ThrustYawDeg = 0.0;
 	ThrustPitchDeg = 0.0;
-	YawInput = 0.0f;
-	PitchInput = 0.0f;
+	SetVirtualAttitude(0.0f, 0.0f);
 	AGLM = 0.0;
 	UpdateFlightTransform();
 	CosmRocketFx::CreatePlume(
@@ -113,12 +115,13 @@ void ACosmSurfaceRocket::InitializeOnPad(ACosmLocalMapActor* InMap, const FVecto
 
 void ACosmSurfaceRocket::InitializeEntry(
 	ACosmLocalMapActor* InMap,
-	double AltitudeM,
-	double VerticalSpeedMps,
+	const FVector2D& InPadLocal,
+	const FVector& LocalPositionM,
+	const FVector& LocalVelocityMps,
+	const FQuat& TileAttitude,
+	bool bUseAltitudeAboveGround,
 	int32 Stage,
 	double InFuelKg,
-	const FVector2D& HorizontalVelocityMps,
-	const FVector2D& InPadLocal,
 	const TArray<double>& InStageFuelKg)
 {
 	MapActor = InMap;
@@ -164,19 +167,18 @@ void ACosmSurfaceRocket::InitializeEntry(
 
 	PadGroundM = GetPadGroundM();
 	GravityMps2 = GetGravityMps2();
-	FlightX = PadLocal.X;
-	FlightY = PadLocal.Y;
-	FlightZ = PadGroundM + RootHeightM + FMath::Max(AltitudeM, 0.0);
-	// Keep the full reentry velocity: radial descent alone made a returning
-	// vessel fall straight down after the world handoff.
-	VelocityX = HorizontalVelocityMps.X;
-	VelocityY = HorizontalVelocityMps.Y;
-	VelocityZ = VerticalSpeedMps;
+	FlightX = LocalPositionM.X;
+	FlightY = LocalPositionM.Y;
+	const double MinZ = GetGroundAt(FlightX, FlightY) + RootHeightM;
+	FlightZ = bUseAltitudeAboveGround ? MinZ + FMath::Max(LocalPositionM.Z, 0.0) : FMath::Max(LocalPositionM.Z, MinZ);
+	VelocityX = LocalVelocityMps.X;
+	VelocityY = LocalVelocityMps.Y;
+	VelocityZ = LocalVelocityMps.Z;
+	EntryAttitudeInTile = TileAttitude;
 	ThrustYawDeg = 0.0;
 	ThrustPitchDeg = 0.0;
-	YawInput = 0.0f;
-	PitchInput = 0.0f;
-	AGLM = FMath::Max(AltitudeM, 0.0);
+	SetVirtualAttitude(0.0f, 0.0f);
+	AGLM = FlightZ - MinZ;
 	UpdateFlightTransform();
 	CosmRocketFx::CreatePlume(
 		this, SceneRoot, EnginePlume, FVector(0.0, 0.0, -RootHeightM * 100.0));
@@ -184,8 +186,53 @@ void ACosmSurfaceRocket::InitializeEntry(
 
 void ACosmSurfaceRocket::ApplyVabConfig(const FCosmVabConfig& Config)
 {
-	UVesselDefinition* NewDesign =
-		CosmVesselAssembler::CreateConfiguredRocket(this, Config);
+	ApplyCraftDefinition(CosmVesselAssembler::CreateConfiguredRocket(this, Config));
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(
+			-1, 4.0f, FColor(120, 220, 255),
+			FString::Printf(
+				TEXT("VAB APPLIED  %s  mass %.0f kg  thrust %.0f kN  TWR %.2f  dV %.0f m/s"),
+				*Config.CraftName, Stats.WetMassKg, Stats.MaxThrustN / 1000.0,
+				Stats.LaunchTWR, Stats.DeltaVMps));
+	}
+}
+
+void ACosmSurfaceRocket::CaptureSaveState(FCosmSurfaceRocketState& OutState) const
+{
+	OutState = FCosmSurfaceRocketState{};
+	OutState.PersistentId = PersistentId;
+	OutState.PadLocalM = PadLocal;
+	OutState.PositionM = GetTilePositionM();
+	OutState.VelocityMps = GetTileVelocityMps();
+	OutState.EntryAttitude = EntryAttitudeInTile;
+	OutState.ThrustYawDeg = ThrustYawDeg;
+	OutState.ThrustPitchDeg = ThrustPitchDeg;
+	OutState.Throttle = Throttle;
+	OutState.Stage = CurrentStage;
+	OutState.StageFuelKg = StageFuelKg;
+	OutState.bOnPad = bOnPad;
+	OutState.bEntrySpawn = bEntrySpawn;
+	OutState.bControlled = IsPlayerControlled();
+}
+
+void ACosmSurfaceRocket::RestoreSaveState(ACosmLocalMapActor& Map, UVesselDefinition& Craft,
+	const FCosmSurfaceRocketState& State)
+{
+	Design = &Craft;
+	PersistentId = State.PersistentId;
+	InitializeEntry(&Map, State.PadLocalM, State.PositionM, State.VelocityMps, State.EntryAttitude,
+		false, State.Stage, 0.0, State.StageFuelKg);
+	bOnPad = State.bOnPad;
+	bEntrySpawn = State.bEntrySpawn;
+	ThrustYawDeg = State.ThrustYawDeg;
+	ThrustPitchDeg = State.ThrustPitchDeg;
+	Throttle = State.Throttle;
+	UpdateFlightTransform();
+}
+
+void ACosmSurfaceRocket::ApplyCraftDefinition(UVesselDefinition* NewDesign)
+{
 	if (!NewDesign)
 	{
 		return;
@@ -202,15 +249,7 @@ void ACosmSurfaceRocket::ApplyVabConfig(const FCosmVabConfig& Config)
 		FlightZ = PadGroundM + RootHeightM;
 	}
 	UpdateFlightTransform();
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(
-			-1, 4.0f, FColor(120, 220, 255),
-			FString::Printf(
-				TEXT("VAB APPLIED  %s  mass %.0f kg  thrust %.0f kN  TWR %.2f  dV %.0f m/s"),
-				*Config.CraftName, Stats.WetMassKg, Stats.MaxThrustN / 1000.0,
-				Stats.LaunchTWR, Stats.DeltaVMps));
-	}
+
 }
 
 void ACosmSurfaceRocket::UpdateRootHeightFromDesign()
@@ -411,10 +450,10 @@ void ACosmSurfaceRocket::Tick(float DeltaSeconds)
 
 	const double DT = static_cast<double>(DeltaSeconds);
 	ThrustYawDeg = FMath::Clamp(
-		ThrustYawDeg + static_cast<double>(YawInput + VirtualRollInput) * 40.0 * DT,
+		ThrustYawDeg + static_cast<double>(VirtualRollInput) * 40.0 * DT,
 		-80.0, 80.0);
 	ThrustPitchDeg = FMath::Clamp(
-		ThrustPitchDeg + static_cast<double>(PitchInput + VirtualPitchInput) * 40.0 * DT,
+		ThrustPitchDeg + static_cast<double>(VirtualPitchInput) * 40.0 * DT,
 		-80.0, 80.0);
 	const FVector ThrustDir = GetThrustDirection();
 
@@ -460,6 +499,7 @@ void ACosmSurfaceRocket::Tick(float DeltaSeconds)
 			// After an entry touchdown the vehicle is a normal launchable rocket
 			// again; the 100 km entry spawn must not immediately hand back to space.
 			bEntrySpawn = false;
+			EntryAttitudeInTile = FQuat::Identity;
 		}
 	}
 
@@ -529,16 +569,6 @@ void ACosmSurfaceRocket::Tick(float DeltaSeconds)
 void ACosmSurfaceRocket::InputThrottleAxis(float Value)
 {
 	ThrottleRate = static_cast<double>(Value);
-}
-
-void ACosmSurfaceRocket::InputYaw(float Value)
-{
-	YawInput = Value;
-}
-
-void ACosmSurfaceRocket::InputPitch(float Value)
-{
-	PitchInput = Value;
 }
 
 void ACosmSurfaceRocket::AddCameraZoom(float Value)
@@ -614,10 +644,6 @@ void ACosmSurfaceRocket::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 	PlayerInputComponent->BindAxis(
 		TEXT("VesselThrottle"), this, &ACosmSurfaceRocket::InputThrottleAxis);
-	PlayerInputComponent->BindAxis(
-		TEXT("VesselRoll"), this, &ACosmSurfaceRocket::InputYaw);
-	PlayerInputComponent->BindAxis(
-		TEXT("VesselPitch"), this, &ACosmSurfaceRocket::InputPitch);
 	PlayerInputComponent->BindAction(
 		TEXT("VesselCutThrottle"), IE_Pressed, this,
 		&ACosmSurfaceRocket::InputCutThrottle);
@@ -670,8 +696,12 @@ FVector ACosmSurfaceRocket::GetThrustDirection() const
 	// A/D is a lateral tilt (roll about the rocket's forward axis), arrows are
 	// fore/aft pitch. The ±80° envelope is a near-free thrust vector; the only
 	// limit is keeping the nose from folding through the stack.
-	return FRotationMatrix(FRotator(ThrustPitchDeg, 0.0, ThrustYawDeg))
-		.GetUnitAxis(EAxis::Z);
+	return GetTileAttitude().GetAxisZ();
+}
+
+FQuat ACosmSurfaceRocket::GetTileAttitude() const
+{
+	return EntryAttitudeInTile * FRotator(ThrustPitchDeg, 0.0, ThrustYawDeg).Quaternion();
 }
 
 void ACosmSurfaceRocket::UpdateFlightTransform()
@@ -679,7 +709,7 @@ void ACosmSurfaceRocket::UpdateFlightTransform()
 	if (const ACosmLocalMapActor* Map = MapActor.Get())
 	{
 		SetActorLocation(Map->LocalToWorldCm(FlightX, FlightY, FlightZ));
-		SetActorRotation(FRotator(ThrustPitchDeg, 0.0, ThrustYawDeg));
+		SetActorRotation(Map->GetActorQuat() * GetTileAttitude());
 	}
 }
 
@@ -689,71 +719,42 @@ void ACosmSurfaceRocket::TriggerLaunchHandoff()
 	{
 		return;
 	}
-	bLaunchHandoffIssued = true;
 
-	UWorld* World = GetWorld();
-	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
-	UCosmSessionSubsystem* Session = GameInstance
-		? GameInstance->GetSubsystem<UCosmSessionSubsystem>() : nullptr;
-	ACosmLocalMapActor* Map = MapActor.Get();
+	UGameInstance* Instance = GetGameInstance();
+	UCosmSessionSubsystem* Session = Instance ? Instance->GetSubsystem<UCosmSessionSubsystem>() : nullptr;
+	const ACosmLocalMapActor* Map = MapActor.Get();
 	if (!Session || !Map)
 	{
 		return;
 	}
 
-	Session->HandoffMode = ECosmHandoffMode::LaunchToSpace;
-
-	const FVector FrameUp = Map->GetFrameCenterDirection().GetSafeNormal();
-	const FVector FrameEast = Map->GetLandingEast().GetSafeNormal();
-	const FVector FrameNorth = Map->GetLandingNorth().GetSafeNormal();
-	const double PlanetR = Map->GetPlanetRadiusM();
-	const double LocalBase = Map->GetLocalBaseElevationM();
-
-	// Temporary launch loading buffer: the 100 km handoff happens before the
-	// accelerated space world finishes loading. Give the spawn state an extra
-	// 5 km along the radial so the player sees the ascent continue instead of
-	// the exact 100 km handoff point.
-	constexpr double LaunchTransitionAltitudeM = 5000.0;
-
-	// The surface map's local (X,Y,Z) axes are the tile frame; build the full
-	// planet-local position at the vehicle (not just the sub-point direction).
-	FVector LocalPosPlanet = FrameUp * (PlanetR + LocalBase + FlightZ)
-		+ FrameEast * FlightX + FrameNorth * FlightY;
-	const FVector LocalVelPlanet =
-		FrameEast * VelocityX + FrameNorth * VelocityY + FrameUp * VelocityZ;
-	const FVector Dir = LocalPosPlanet.GetSafeNormal();
-	LocalPosPlanet += Dir * LaunchTransitionAltitudeM;
-
-	auto LocalDirToPlanet = [&FrameUp, &FrameEast, &FrameNorth](const FVector& V)
-	{
-		return (FrameEast * V.X + FrameNorth * V.Y + FrameUp * V.Z).GetSafeNormal();
-	};
-	const FVector AttitudeUpPlanet = LocalDirToPlanet(GetActorUpVector());
-	const FVector AttitudeForwardPlanet = LocalDirToPlanet(GetActorForwardVector());
-
-	Session->bHasHandoffFlightState = true;
-	Session->HandoffLocalPositionM = LocalPosPlanet;
-	Session->HandoffLocalVelocityMps = LocalVelPlanet;
-	Session->HandoffAttitudeUp = AttitudeUpPlanet;
-	Session->HandoffAttitudeForward = AttitudeForwardPlanet;
-	Session->HandoffDirection = Dir;
-	Session->HandoffAltitudeM = AGLM;
-	Session->HandoffDatumAltitudeM = LocalPosPlanet.Size() - PlanetR;
-	Session->HandoffFuelKg = FuelKg;
-	Session->bHasStageFuelState = true;
-	Session->HandoffStageFuelKg = StageFuelKg;
-	Session->HandoffStage = CurrentStage;
-	Session->HandoffVerticalSpeedMps = FVector::DotProduct(LocalVelPlanet, Dir);
-	Session->bSurfaceMode = false;
+	FCosmFlightHandoff Snapshot;
+	Snapshot.Mode = ECosmHandoffMode::LaunchToSpace;
+	Snapshot.Frame = ECosmHandoffFrame::BodyCentredInertial;
+	Snapshot.VesselId = PersistentId;
+	Snapshot.BodyName = Session->FlightHandoff.BodyName.IsNone()
+		? FName(*Session->Landing.PlanetName) : Session->FlightHandoff.BodyName;
+	Snapshot.EpochSec = Session->SpaceTimeSec;
+	Snapshot.BodyPositionM = Map->ToBodyPositionM(GetTilePositionM());
+	Snapshot.BodyVelocityMps = Map->ToBodyVector(GetTileVelocityMps());
+	const FQuat TileAttitude = GetTileAttitude();
+	Snapshot.BodyAttitude = FRotationMatrix::MakeFromXZ(
+		Map->ToBodyVector(TileAttitude.GetAxisX()), Map->ToBodyVector(TileAttitude.GetAxisZ())).ToQuat();
+	Snapshot.Direction = Snapshot.BodyPositionM.GetSafeNormal();
+	Snapshot.AltitudeM = AGLM;
+	Snapshot.DatumAltitudeM = Snapshot.BodyPositionM.Size() - Map->GetPlanetRadiusM();
+	Snapshot.VerticalSpeedMps = Snapshot.BodyVelocityMps | Snapshot.Direction;
+	Snapshot.FuelKg = FuelKg;
+	Snapshot.bHasStageFuel = true;
+	Snapshot.StageFuelKg = StageFuelKg;
+	Snapshot.Stage = CurrentStage;
+	Session->BeginFlightHandoff(Snapshot, Session->Landing, Design);
+	bLaunchHandoffIssued = true;
 
 	UE_LOG(LogTemp, Display,
-		TEXT("CosmLaunch: inherited state at %.1f km agl (%.1f km datum), load transition +%.1f km, stage=%d fuel=%.0f kg, vel=(%.0f,%.0f,%.0f) m/s, up=(%.2f,%.2f,%.2f)"),
-		AGLM / 1000.0, Session->HandoffDatumAltitudeM / 1000.0,
-		LaunchTransitionAltitudeM / 1000.0,
-		CurrentStage, FuelKg,
-		LocalVelPlanet.X, LocalVelPlanet.Y, LocalVelPlanet.Z,
-		AttitudeUpPlanet.X, AttitudeUpPlanet.Y, AttitudeUpPlanet.Z);
-
+		TEXT("CosmLaunch: handing off %s at %.1f km datum (t=%.3f s), stage=%d fuel=%.1f kg, v=%s m/s"),
+		*Snapshot.BodyName.ToString(), Snapshot.DatumAltitudeM / 1000.0,
+		Snapshot.EpochSec, Snapshot.Stage, Snapshot.FuelKg, *Snapshot.BodyVelocityMps.ToString());
 	UGameplayStatics::OpenLevel(this, FName(CosmSurface::TransitionLevel));
 }
 
