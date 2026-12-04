@@ -1,60 +1,44 @@
-# CosmFoundry 临时名字
+# CosmFoundry
 
-UE 5.8 C++ 实现的航天模拟 + 星球殖民框架。
+基于 Unreal Engine 5.8 和 C++20 的单机航天模拟与星球殖民框架。
 
 核心模拟（轨道、时间、行星地形、飞船）全部在 C++；内容、星系与星球参数尽量数据驱动。
 
 ![Unreal](https://img.shields.io/badge/Unreal-5.8-313131?logo=unrealengine&logoColor=white)
 ![C++](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-28%2F28-brightgreen)
-![Release](https://img.shields.io/badge/release-v0.2.0-blue)
+[![UE Build and Test](https://github.com/meowbot114514/CosmFoundry/actions/workflows/ue-build.yml/badge.svg?branch=main)](https://github.com/meowbot114514/CosmFoundry/actions/workflows/ue-build.yml)
+[![Release](https://img.shields.io/badge/release-v0.2.0-blue)](https://github.com/meowbot114514/CosmFoundry/releases/tag/v0.2.0)
 ![Demo](https://img.shields.io/badge/initial%20demo-ready-brightgreen)
 
 ## 当前状态
 
-目前为早期基础玩法构建版本
+`main` 是早期开发版本，已合并世界模拟、飞控、内容加载与存档重构。当前可下载的 Windows Release 是重构前的 v0.2.0。
 
 | 项目 | 状态 |
 |---|---|
 | 引擎 | Unreal Engine 5.8 / MSVC 14.44 / Windows 10–11 |
-| 主世界 | `/Engine/Maps/Entry` 单世界 + 双精度宇宙坐标 |
-| 存档 | schema 2：宇宙时间、天体、全部飞行器、零件、VAB |
-| 自动化 | **28 / 28** Unreal Automation 测试通过 |
+| 世界 | `/Engine/Maps/Entry` 共用入口，运行时进入太空或独立地表场景。模拟使用双精度宇宙坐标。 |
+| 存档 | 世界存档写入 schema 4，兼容读取 schema 1–3。独立地表火箭支持飞行中保存与重启续飞。 |
+| 自动化 | 合并前通过 31 项 Editor、14 项玩法基线、3 项飞行、2 项地表存档测试及自动转移 smoke。 [CI #35](https://github.com/meowbot114514/CosmFoundry/actions/runs/47369395435) |
 | 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行 |
 | Release | **v0.2.0**：首个 Windows 可运行包（Development 配置，保留开发版 HUD） |
 | 模块文档 | 8 个一级模块 × 5 份文档，CI 校验通过 |
 
-近期完成：
+### 近期完成
 
-- 按星球配置时间加速区间，地面/太空可到 **1000×**；
-- 高 warp 自动 rails、近地点再入保护和跨天体安全区；
-- 赤道主基地改为 **日面赤道陆地自动选点**，不再落在海洋；
-- 基地机库 body-relative 锚定 + 夜间泛光/洗墙/信标灯；
-- 系统地图轨道线与星球球体之间做深度裁剪；
-- 多飞行器存档、地图切换控制、VAB 3D gizmo 与节点吸附。
+- 太空与独立地表之间交接同一飞船，保留参考天体、历元、位姿、速度、分级和燃料。
+- 世界飞控按船推进有限点火和自动转移。回归覆盖从 VAB 发射台起飞、进入 Foundry-1 停泊轨道，再到 Dustmoon 捕获，也验证了换船后原船继续执行转移。
+- 本地内容包支持零件、飞船配方、星系和建筑。世界恢复按稳定 ID 和包版本解析引用。
 
-目前未解决问题:
-
-- 30km以下的近地面PQS视觉层仍然存在抖动与割裂(不影响物理层）
-- 统一环境光照系统未完成
-- 机动节点自动点火功能窗口计算不完全准确
-- 跨行星自动转移规划不准确
-- 机库编辑系统gizmo操作未完成
-- 多级机动节点未完全验证
-- 行星大气环境显示衔接未处理
 ---
 
 ## 下载 / Release v0.2.0
 
-首个可运行 Windows 包（Development 配置，保留开发版 HUD）：
+这是重构前的首个 Windows 可运行包，采用 Development 配置并保留开发版 HUD。上方 `main` 的功能需要从源码构建。
 
-```text
-Release 资产：CosmFoundry-v0.2.0-Win64.zip（约 714 MB）
-SHA256：见 Release 资产 `CosmFoundry-v0.2.0-Win64.sha256`
-Release 页面：https://github.com/meowbot114514/CosmFoundry/releases/tag/v0.2.0
-```
-
-> GitHub 自动生成的 `Source code (zip)` / `Source code (tar.gz)` 只是仓库源码，不是可运行游戏包。
+- [Windows ZIP](https://github.com/meowbot114514/CosmFoundry/releases/download/v0.2.0/CosmFoundry-v0.2.0-Win64.zip)
+- [SHA256 校验文件](https://github.com/meowbot114514/CosmFoundry/releases/download/v0.2.0/CosmFoundry-v0.2.0-Win64.sha256)
+- [v0.2.0 发布说明](Docs/RELEASE_NOTES_v0.2.0.md)
 
 ```text
 CosmFoundry-v0.2.0-Win64.zip
@@ -69,21 +53,14 @@ CosmFoundry-v0.2.0-Win64.zip
   -CosmStartBody=Foundry-1 -CosmStartAlt=120
 ```
 
-首发 Release 暂时使用 **Development 配置**打包，以保留开发期参数 HUD（`SKY` / `ORBIT` / `VESSEL` / `TERRAIN` / `FPS`）和与编辑器一致的材质/光照行为；后续参数 HUD 改为 Canvas/Slate 自绘后再切回 Shipping。
-
 > 首次运行可能弹出 Windows 防火墙提示；单机模式选择“允许”或“取消”都可以。未签名 exe 可能触发 SmartScreen，选择“更多信息 → 仍要运行”。
-
-发布说明：[Docs/RELEASE_NOTES_v0.2.0.md](Docs/RELEASE_NOTES_v0.2.0.md)
 
 ## 核心架构
 
 ```text
-CosmCore
- ├── CosmPlanetary
- │    └── CosmOrbital
- │         ├── CosmVessel
- │         └── CosmColony
- └── CosmFoundry（Game 层，依赖以上所有插件）
+CosmFoundry → CosmCore、CosmPlanetary、CosmOrbital、CosmVessel、CosmColony
+CosmVessel → CosmCore、CosmOrbital
+CosmPlanetary、CosmOrbital、CosmColony → CosmCore
 ```
 
 | 模块 | 职责 | 关键类型 |
@@ -93,9 +70,9 @@ CosmCore
 | `CosmOrbital` | 天体注册、SOI、Kepler、Lambert、patched conics | `UCosmOrbitSubsystem`、`CosmKepler` |
 | `CosmVessel` | 飞船、零件、分级、燃料、气动、SAS、分离、碎片 | `AVessel`、`UVesselDefinition`、`CosmVesselAssembler` |
 | `CosmColony` | 建筑定义、放置、施工、殖民地资源骨架 | `UBuildingDefinition`、`UCosmBuildManager` |
-| `CosmFoundry` | 世界编排、玩家控制器、地图/HUD、VAB、地表、Demo | `ACosmFoundryGameMode`、`ACosmPlayerController`、`ACosm3DMapPawn` |
+| `CosmFoundry` | 世界编排、行星场景同步、按船飞控、内容目录、会话与存档 | `ACosmFoundryGameMode`、`UCosmPlanetSceneSubsystem`、`UCosmFlightControlSubsystem`、`UCosmContentCatalog`、`UCosmSaveSubsystem` |
 
-插件不得反向依赖 Game 层；跨系统通信优先走 `UCosmosEventBusSubsystem` 和 `CosmCore` 中的稳定类型。
+跨系统通信优先使用 `UCosmosEventBusSubsystem` 和 `CosmCore` 中的稳定类型。游戏层在浮动原点更新后同步行星及地表建筑。
 
 ### 坐标模型
 
@@ -109,7 +86,8 @@ CosmCore
 
 ### 时间与运动
 
-- `UCosmTimeSubsystem` 是唯一时间源，`UniverseTime` 驱动所有解析轨道。
+- `UCosmTimeSubsystem` 是唯一时间源，每步发布起止宇宙时刻和有效倍率。星历按模拟时刻求解，飞船跨 SOI 时在同一历元换算到新天体参考系。
+- 转移窗口和月球任务推进正常模拟步。共享倍率同时受控于玩家请求、当前飞行环境和后台任务的点火及 SOI 接近限制。
 - `AVessel` 两种模式：
   - **rails**：轨道根数解析传播，可高倍速；
   - **manual**：体相对双精度积分，近地/大气/接触使用。
@@ -143,11 +121,11 @@ UPlanetDefinition
 ```
 
 - 立方体球 + 四叉树 LOD；
-- 同 LOD / 跨面接缝 fanning；
-- 视觉与碰撞共用 `GridRes`、邻居拓扑和 fanning；
+- 同面粗细 LOD 接缝使用 fanning，跨立方体面使用裙边兜底；
+- 视觉与碰撞默认共用地形高度函数、`GridRes` 和邻居拼接规则；
 - LOD 滞回、显示叶集合、异步邻居边重建；
 - 海洋球、海岸颜色、气候/生物群系；
-- 低空默认 PQS-only，local tile 仅 EVA/VAB 使用。
+- 太空场景近地默认 PQS-only。EVA 临时地块和独立地表场景使用局部地形。
 
 ### 飞船与 VAB
 
@@ -173,19 +151,15 @@ UPlanetDefinition
 
 ### 存档
 
-存档 schema 2 持久化：
+世界存档写入 schema 4，兼容 schema 1–3。VAB JSON 配方继续使用 schema 1。
 
-- 宇宙时间；
-- 所有天体轨道根数；
-- 所有独立 `AVessel`：
-  - 宇宙位置/速度；
-  - rails/manual；
-  - 级数、每级燃料；
-  - 零件表、PartStates、DecouplerLinks；
-- VAB 配置；
-- landing / handoff / session。
+- 太空存档记录宇宙时间、星系、内容包版本、天体轨道以及飞船和建筑。飞船状态包含实例 GUID、参考天体、历元、位姿、速度、分级、燃料和装配。
+- 独立地表存档可恢复同一枚火箭的切平面位姿、速度、姿态、油门、分级、燃料和控制权。
+- 读档先验证内容包与实体引用。地表读档在切换世界前验证着陆天体，发现无效天体引用时保留当前世界。写档经同目录临时文件替换目标槽。
 
-读档会删除存档外的多余船，保证世界状态一致。
+### 本地 Mod
+
+在项目或游戏目录的 `Mods/<包目录>/manifest.json` 放置本地内容包，也可用 `-CosmModsDir=<目录>` 指定来源。包可以注册零件、配方、星系和建筑。用 `-CosmSystemId=<星系ID>` 选择星系，在 VAB 用 `CosmLoadModCraft <配方ID>` 加载配方，或用 `CosmPlaceBuilding <建筑ID>` 启动放置流程。 [Mod 格式与样包](Docs/MOD_INTERFACES.md)
 
 ---
 
@@ -219,7 +193,7 @@ Equator Base（日面赤道陆地）
 
 ### 环境
 
-- Unreal Engine 5.8（默认路径 `E:\UE\UE_5.8`，可用 `UE_5_8_ROOT` 覆盖）
+- Unreal Engine 5.8。可将 `UE_5_8_ROOT` 设为本机引擎安装目录。
 - Visual Studio 2022（MSVC 14.44）
 - Git 2.56+ / Git LFS 3.8+
 - Windows 10/11
@@ -242,9 +216,12 @@ Equator Base（日面赤道陆地）
 
 ```powershell
 .\Scripts\Test\RunTests.cmd
+.\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Baseline
+.\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Flight
+.\Scripts\Test\RunAutoTransferSmoke.ps1
 ```
 
-报告写入 `Saved/TestReports/`。
+报告写入 `Saved/TestReports/`。地表跨进程存档、渲染地图和 Win64 成品包有独立验证步骤，见 [玩法基线](Tests/Stage0Baseline.md)。
 
 ### 启动
 
@@ -267,7 +244,7 @@ Equator Base（日面赤道陆地）
 等价手工启动：
 
 ```powershell
-& "E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
+& (Join-Path $env:UE_5_8_ROOT 'Engine\Binaries\Win64\UnrealEditor.exe') `
   "$PWD\CosmFoundry.uproject" -game -windowed -ResX=1600 -ResY=900 `
   -nosplash -NoSound -CosmInfiniteFuel -CosmDemoBase
 ```
@@ -289,6 +266,7 @@ Equator Base（日面赤道陆地）
 | `Space` | 分级 |
 | `X` | 切断油门 |
 | `K` | 创建机动节点 |
+| `1` / `7` | 固定月球任务 / 对选定目标自动转移 |
 | `U/I`、`O/P` | 节点顺行/法向 ± |
 | `[` / `]` | 选择节点阶段 |
 | `PgUp/PgDn` | 节点时间前后 |
@@ -314,6 +292,8 @@ Equator Base（日面赤道陆地）
 | `-CosmLandingLog` | 记录触地前后 body-relative/相机/origin 状态 |
 | `-CosmOriginLog` | 每秒记录 world/universe origin 与 frame drag |
 | `-CosmLoadSlot=<name>` | 启动后读取存档槽 |
+| `-CosmModsDir=<目录>` | 指定本地内容包目录 |
+| `-CosmSystemId=<星系ID>` | 选择已注册的星系 |
 | `-CosmSaveAfter=<sec>` | 运行 N 秒后保存 `quick` 槽 |
 | `-CosmVesselLog` | 逐帧记录船只宇宙/世界/相对状态、rails 和油门 |
 
@@ -376,10 +356,14 @@ CosmFoundry/
 
 - [文档索引](Docs/README.md)
 - [架构总览](Docs/ARCHITECTURE.md)
+- [重构前后架构](Docs/TARGET_ARCHITECTURE.md)
 - [项目模块树](Docs/Modules/README.md)
 - [构建与测试](Docs/BUILD_AND_TEST.md)
 - [版本管理](Docs/VERSIONING.md)
 - [存档与飞船配方格式](Docs/SAVE_AND_CRAFT_FORMATS.md)
+- [本地 Mod 接口](Docs/MOD_INTERFACES.md)
+- [游戏行为基线](Tests/Stage0Baseline.md)
+- [变更记录](CHANGELOG.md)
 - [运行时架构调试器](Docs/RuntimeArchitectureDebugger.md)
 - [自动转移与地图修复](Docs/AutoTransferAndMapFixes.md)
 - [节点式月球任务](Docs/NodeOnlyLunarMission.md)
@@ -394,21 +378,20 @@ CosmFoundry/
 1. `ACosmPlayerController` 仍偏大，后续按 Input/Camera、Map、Transfer、NodeBurn、Surface、VAB 拆分。
 2. EVA 仍使用 local tile 临时桥，尚未完全迁移到 PQS。
 3. 殖民地、任务和完整资源网络仍是骨架；EC/资源流未入档。
-4. 自动转移的完整端到端有限点火回归仍在补。
-5. 低空 horizon culling 仍受 focus→universe 坐标一致性限制。
-6. 完整 4K 性能和全流程大气再入回归尚未系统验证。
-7. 物理仍是 patched conics 单 SOI 二体，没有 n-body/拉格朗日点。
+4. 已覆盖发射台至 Dustmoon 捕获。跨行星转移窗口与多级机动节点仍需扩大验证范围。
+5. 低空 PQS 抖动、割裂、地平线裁剪及大气显示衔接仍需专项验证。
+6. 统一环境光照、机库 gizmo 后续能力、完整 4K 性能及全流程大气再入仍待完善或验证。
+7. 轨道采用 patched conics 单 SOI 二体模型。
+8. Steam Workshop 的发布、订阅和下载待接入。
 
 ## 版本与分支
 
-- `main`：可构建、可运行基线。
+- `main`：源码开发基线，合并后的功能见 [Unreleased](CHANGELOG.md#unreleased)。
 - `feature/<topic>`：功能开发。
 - `fix/<topic>`：缺陷修复。
 - 提交信息遵循 Conventional Commits，见 [Docs/VERSIONING.md](Docs/VERSIONING.md)。
 
 ## 注意
 
-- 行星近地默认使用 PQS；EVA 仍会临时 spawn local tile。
 - `Content/CosmPlanetAssets/*.cosmplanet` 和 `*.cosmhydro` 是可再生成的烘焙缓存，默认不提交；需要时用 `-CosmRebakePlanets` 重新生成。
 - 大型二进制资产（uasset/umap/图片/音频/模型）使用 Git LFS，首次克隆后执行 `git lfs install`。
-- 自动转移主路径已去除 `SetUniverseTime` / 直接状态写入；旧调试命令仍保留，使用前请确认目的。
