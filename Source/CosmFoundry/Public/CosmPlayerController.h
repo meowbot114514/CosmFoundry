@@ -16,6 +16,7 @@ class ACosmSurfaceRocket;
 class AVessel;
 class ACosmVabPawn;
 class UCosmVabSubsystem;
+class UCosmTimeSubsystem;
 class SCosmArchWindow;
 class ADirectionalLight;
 struct FCosmLandingSite;
@@ -280,7 +281,9 @@ public:
 	void CosmWarpNode();
 
 	void WarpToManeuverNode();
-	void CancelWarpToNode(bool bRestoreWarp);
+	void BeginTargetWarp(UCosmTimeSubsystem& Time, const AVessel& Vessel, double TargetSec,
+		bool bTransferWindow = false);
+	void CancelTargetWarp(bool bRestoreWarp);
 
 	/** Execute the planned local moon transfer (instantaneous assisted burn). */
 	UFUNCTION(Exec)

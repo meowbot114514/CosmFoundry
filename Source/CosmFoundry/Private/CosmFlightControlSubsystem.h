@@ -20,9 +20,10 @@ struct FCosmNodeBurnOutcome
 /** Plans and execution state belong to a specific vessel, independent of its view pawn. */
 struct FCosmVesselFlightState
 {
-	bool bWarpToNodeActive = false;
-	double WarpToNodeTargetSec = 0.0;
-	int32 WarpIndexBeforeNode = 0;
+	bool bWarpToTargetActive = false;
+	bool bWarpToTransferWindow = false;
+	double WarpTargetSec = 0.0;
+	int32 WarpIndexBeforeTarget = 0;
 
 	/** True while the vessel is coasting as an analytic point mass in deep space. */
 	bool bWarpPointMass = false;

@@ -935,9 +935,9 @@ namespace
 		{
 			Control.CancelNodeBurn(Vessel, true);
 		}
-		if (State.bWarpToNodeActive)
+		if (State.bWarpToTargetActive)
 		{
-			State.bWarpToNodeActive = false;
+			State.bWarpToTargetActive = false;
 		}
 		if (State.bAutoTransferActive)
 		{
@@ -1030,9 +1030,9 @@ namespace
 			{
 				Control.CancelNodeBurn(Vessel, true);
 			}
-			if (State.bWarpToNodeActive)
+			if (State.bWarpToTargetActive)
 			{
-				State.bWarpToNodeActive = false;
+				State.bWarpToTargetActive = false;
 			}
 			State.AutoTransferTarget = Target;
 			State.bAutoTransferActive = true;
@@ -1088,9 +1088,9 @@ namespace
 		{
 			Control.CancelNodeBurn(Vessel, true);
 		}
-		if (State.bWarpToNodeActive)
+		if (State.bWarpToTargetActive)
 		{
-			State.bWarpToNodeActive = false;
+			State.bWarpToTargetActive = false;
 		}
 		State.bRouteLegEnroute = false;
 		State.bRouteEscapeHold = false;
@@ -1177,9 +1177,9 @@ namespace
 
 		if (Plan.bLocalMoonTransfer)
 		{
-			if (State.bWarpToNodeActive)
+			if (State.bWarpToTargetActive)
 			{
-				State.bWarpToNodeActive = false;
+				State.bWarpToTargetActive = false;
 			}
 			State.ActiveManeuverNode = FCosmManeuverNode();
 			FCosmBodyInfo LocalCenter;
@@ -1881,9 +1881,9 @@ namespace
 				return false;
 			}
 			RequestWarp(0);
-			if (State.bWarpToNodeActive)
+			if (State.bWarpToTargetActive)
 			{
-				State.bWarpToNodeActive = false;
+				State.bWarpToTargetActive = false;
 			}
 			State.bAutoCaptureNodeCreated = true;
 			State.AutoTransferPhase = 3;
@@ -1903,7 +1903,7 @@ namespace
 			}
 			if (State.ActiveManeuverNode.bValid)
 			{
-				if (!State.bWarpToNodeActive
+				if (!State.bWarpToTargetActive
 					&& Now - State.AutoTransferPhaseStartSec > 300.0)
 				{
 					ShowMessage(
@@ -1982,9 +1982,9 @@ namespace
 			if (bAtCaptureSoi)
 			{
 				RequestWarp(0);
-				if (State.bWarpToNodeActive)
+				if (State.bWarpToTargetActive)
 				{
-					State.bWarpToNodeActive = false;
+					State.bWarpToTargetActive = false;
 				}
 			}
 			// Local moon transfer, or the second (centre-frame) leg of a sibling
@@ -2035,9 +2035,9 @@ namespace
 					Soi.Handle, State.ActiveTransferPlan.CenterBody.Handle,
 					State.ActiveTransferPlan.TargetBody.Handle);
 				RequestWarp(0);
-				if (State.bWarpToNodeActive)
+				if (State.bWarpToTargetActive)
 				{
-					State.bWarpToNodeActive = false;
+					State.bWarpToTargetActive = false;
 				}
 				FCosmBodyInfo CenterInfo;
 				FCosmBodyInfo OriginInfo;
