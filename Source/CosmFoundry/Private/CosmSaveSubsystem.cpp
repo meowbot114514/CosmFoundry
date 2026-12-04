@@ -285,11 +285,6 @@ bool UCosmSaveSubsystem::QueueSurfaceRestore(UCosmSaveGame& Save, FString& OutEr
 	{
 		return false;
 	}
-	if (!Save.Header.SystemId.IsNone() && !Content->ResolveSystem(Save.Header.SystemId))
-	{
-		OutError = FString::Printf(TEXT("Save requires system '%s'"), *Save.Header.SystemId.ToString());
-		return false;
-	}
 	const FCosmSurfaceRocketState& State = Save.SurfaceRocket;
 	const FCosmLandingSite& Site = Save.Session.Landing;
 	if (!Site.bValid || Site.PlanetName.IsEmpty() || Site.Direction.ContainsNaN()
@@ -306,6 +301,18 @@ bool UCosmSaveSubsystem::QueueSurfaceRestore(UCosmSaveGame& Save, FString& OutEr
 		OutError = TEXT("Invalid surface rocket or landing site in save");
 		return false;
 	}
+	const ACosmFoundryGameMode* Mode = World->GetAuthGameMode<ACosmFoundryGameMode>();
+	if (!Mode)
+	{
+		OutError = TEXT("The current world cannot resolve a saved landing site");
+		return false;
+	}
+	UPlanetDefinition* SurfacePlanet = Mode->LoadSurfacePlanet(*this, Save.Header.SystemId,
+		Save.Session.FlightHandoff.BodyName, Site, OutError);
+	if (!SurfacePlanet)
+	{
+		return false;
+	}
 	UVesselDefinition* Craft = nullptr;
 	if (!RestoreParts(State.Parts, *this, *Content, nullptr, Craft, OutError))
 	{
@@ -314,6 +321,7 @@ bool UCosmSaveSubsystem::QueueSurfaceRestore(UCosmSaveGame& Save, FString& OutEr
 
 	PendingSurfaceSave = &Save;
 	PendingSurfaceCraft = Craft;
+	PendingSurfacePlanet = SurfacePlanet;
 	UGameplayStatics::OpenLevel(World, FName(CosmSurface::TransitionLevel));
 	return true;
 }
@@ -358,6 +366,7 @@ void UCosmSaveSubsystem::FinishSurfaceRestore(ACosmLocalMapActor& Map, ACosmSurf
 		*Rocket.GetPersistentId().ToString(), Rocket.GetAGLM());
 	PendingSurfaceSave = nullptr;
 	PendingSurfaceCraft = nullptr;
+	PendingSurfacePlanet = nullptr;
 }
 
 AVessel* UCosmSaveSubsystem::FindSaveVessel() const

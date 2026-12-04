@@ -8,6 +8,7 @@ class UCosmSaveGame;
 class AVessel;
 class ACosmLocalMapActor;
 class ACosmSurfaceRocket;
+class UPlanetDefinition;
 class UVesselDefinition;
 struct FCosmSurfaceRocketState;
 
@@ -52,6 +53,7 @@ public:
 	bool ConsumeStartupLoad(FString& OutSlotName);
 	void BindPendingSurfaceSession();
 	const FCosmSurfaceRocketState* GetPendingSurfaceState() const;
+	const UPlanetDefinition* GetPendingSurfacePlanet() const { return PendingSurfacePlanet; }
 	void FinishSurfaceRestore(ACosmLocalMapActor& Map, ACosmSurfaceRocket& Rocket);
 
 	/** Last human-readable error, for console/HUD output. */
@@ -73,4 +75,7 @@ private:
 	TObjectPtr<UCosmSaveGame> PendingSurfaceSave;
 	UPROPERTY(Transient)
 	TObjectPtr<UVesselDefinition> PendingSurfaceCraft;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPlanetDefinition> PendingSurfacePlanet;
 };

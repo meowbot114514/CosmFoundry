@@ -1522,6 +1522,40 @@ bool FCosmSaveSurfaceFlight::RunTest(const FString& Parameters)
 		}
 		return true;
 	});
+	Scenario->AddStep(TEXT("rejecting surface saves that reference a missing planet"), [this, Slot](ACosmPlayerController& Controller)
+	{
+		UWorld* World = Controller.GetWorld();
+		UCosmSaveSubsystem* Save = World->GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		const UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+		APawn* Rocket = Controller.GetPawn();
+		const double EpochSec = Time->GetUniverseTime();
+		UCosmSaveGame* Invalid = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		if (!TestNotNull(TEXT("Read the valid flight snapshot before corrupting a copy"), Invalid))
+		{
+			return true;
+		}
+
+		const FString InvalidSlot = TEXT("InvalidSurfacePlanet-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(InvalidSlot, 0); };
+		const FString SavedPlanetName = Invalid->Session.Landing.PlanetName;
+		for (const bool bHasMissingBodyId : { false, true })
+		{
+			Invalid->Session.Landing.PlanetName = bHasMissingBodyId ? SavedPlanetName : TEXT("Missing-1");
+			Invalid->Session.FlightHandoff.BodyName = bHasMissingBodyId ? FName(TEXT("Missing-1")) : NAME_None;
+			if (!TestTrue(TEXT("Write a separate slot with an unknown landing reference"),
+				UGameplayStatics::SaveGameToSlot(Invalid, InvalidSlot, 0)))
+			{
+				return true;
+			}
+			FString Error;
+			TestFalse(TEXT("An unresolved landing reference does not queue travel"), Save->LoadSlot(InvalidSlot, Error));
+			TestTrue(TEXT("The error identifies the missing planet"), Error.Contains(TEXT("Missing-1")));
+			TestNull(TEXT("No new surface state is pending"), Save->GetPendingSurfaceState());
+			TestEqual(TEXT("A rejected surface save preserves the universe epoch"), Time->GetUniverseTime(), EpochSec);
+			TestTrue(TEXT("The current surface rocket stays possessed"), Controller.GetPawn() == Rocket);
+		}
+		return true;
+	});
 	AddCommand(Scenario);
 	return true;
 }

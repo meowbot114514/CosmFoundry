@@ -6,6 +6,8 @@
 
 ## 1. 已完成
 
+- 地表读档在切换世界前解析并验证存档天体。恢复过程使用已经验证的地形定义。
+
 - `UCosmTimeSubsystem`：宇宙时间单源、预设/自由倍率、锁定、倍率上限、`AdvanceAndGetDelta`。
 - `UCosmOriginSubsystem`：双精度宇宙米 ↔ UE 厘米、frame drag、50 km rebase、SOI handle 保护。Actor 使用应用完 frame drag 与 rebase 的同帧映射，连续 rebase 按新旧原点的差值更新宇宙原点。
 - `UCosmosEventBusSubsystem`：C++ 按频道订阅/退订、Blueprint `OnAnyEvent`。
