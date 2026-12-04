@@ -13,6 +13,7 @@ class ACosmSurfaceRocket;
 class UPlanetDefinition;
 class UCosmNoiseStackDef;
 class UCosmSessionSubsystem;
+struct FCosmLandingSite;
 
 /**
  * Two-world orchestrator.
@@ -42,6 +43,10 @@ public:
 
 	ACosmLocalMapActor* GetLocalMap() const { return LocalMap; }
 	const ACosmSurfaceRocket* GetSurfaceRocket() const { return SurfaceRocket; }
+
+	/** Resolve a landing site against the same definitions used to build the surface world. */
+	UPlanetDefinition* LoadSurfacePlanet(UObject& DefinitionOwner, FName SystemId, FName BodyName,
+		const FCosmLandingSite& Site, FString& OutError) const;
 
 protected:
 	/** Star system, orbits, shells, vessels: the unchanged space layer. */

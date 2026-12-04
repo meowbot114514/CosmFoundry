@@ -1105,6 +1105,43 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 	World->SetMapNeedsLightingFullyRebuilt(0, 0);
 }
 
+UPlanetDefinition* ACosmFoundryGameMode::LoadSurfacePlanet(UObject& DefinitionOwner, FName SystemId, FName BodyName,
+	const FCosmLandingSite& Site, FString& OutError) const
+{
+	FString SystemPath = FPaths::Combine(FPaths::ProjectConfigDir(), SystemDefinitionFile);
+	if (!SystemId.IsNone() && SystemId != UCosmContentCatalog::StockSystemId)
+	{
+		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
+		const FString* Registered = Content ? Content->ResolveSystem(SystemId) : nullptr;
+		if (!Registered)
+		{
+			OutError = FString::Printf(TEXT("Surface world requires system '%s'"), *SystemId.ToString());
+			return nullptr;
+		}
+		SystemPath = *Registered;
+	}
+
+	TArray<FCosmSystemBodyDef> Bodies;
+	TArray<TObjectPtr<UPlanetDefinition>> Definitions;
+	FName HomeBody;
+	if (!CosmSystemLoader::LoadSystem(&DefinitionOwner, SystemPath, Bodies, HomeBody, Definitions, OutError))
+	{
+		return nullptr;
+	}
+
+	for (const FCosmSystemBodyDef& Body : Bodies)
+	{
+		if (Body.PlanetDefinition && (BodyName.IsNone() || Body.Name == BodyName)
+			&& (Body.Name == FName(*Site.PlanetName) || Body.PlanetDefinition->DisplayName.ToString() == Site.PlanetName))
+		{
+			return Body.PlanetDefinition;
+		}
+	}
+	OutError = FString::Printf(TEXT("Landing planet '%s' does not match a surface body (saved body '%s')"),
+		*Site.PlanetName, *BodyName.ToString());
+	return nullptr;
+}
+
 void ACosmFoundryGameMode::SetupSurfaceWorld()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SetupSurfaceWorld"), TEXT("World"));
@@ -1138,44 +1175,21 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 		}
 	}
 
-	// The surface world starts from a landing record, not from the space-world
-	// actor graph. Load the same planet definition by name so the local tile
-	// can build the authoritative Profile sampler instead of legacy geography.
-	UPlanetDefinition* SurfacePlanetDef = PlanetDef.Get();
-	if (!Site.PlanetName.IsEmpty())
+	const UPlanetDefinition* SurfacePlanetDef = PlanetDef.Get();
+	if (SurfaceRestore)
 	{
-		TArray<FCosmSystemBodyDef> SurfaceBodies;
-		FName SurfaceHome;
+		SurfacePlanetDef = Save->GetPendingSurfacePlanet();
+	}
+	else if (!Site.PlanetName.IsEmpty())
+	{
+		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
+		const FName SystemId = Content ? Content->GetActiveSystemId() : NAME_None;
+		const FName BodyName = Session && Session->FlightHandoff.Mode == ECosmHandoffMode::EntryToSurface
+			? Session->FlightHandoff.BodyName : NAME_None;
 		FString SurfaceLoadError;
-		LoadedPlanets.Reset();
-		FString SystemPath = FPaths::Combine(
-			FPaths::ProjectConfigDir(), SystemDefinitionFile);
-		if (const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this))
+		if (const UPlanetDefinition* Definition = LoadSurfacePlanet(*this, SystemId, BodyName, Site, SurfaceLoadError))
 		{
-			const FName SystemId = Content->GetActiveSystemId();
-			if (SystemId != UCosmContentCatalog::StockSystemId)
-			{
-				if (const FString* Registered = Content->ResolveSystem(SystemId))
-				{
-					SystemPath = *Registered;
-				}
-			}
-		}
-		if (CosmSystemLoader::LoadSystem(
-			this, SystemPath, SurfaceBodies, SurfaceHome,
-			LoadedPlanets, SurfaceLoadError))
-		{
-			const FName BodyName = Session && (SurfaceRestore || Session->FlightHandoff.Mode == ECosmHandoffMode::EntryToSurface)
-				? Session->FlightHandoff.BodyName : NAME_None;
-			for (const FCosmSystemBodyDef& Candidate : SurfaceBodies)
-			{
-				if (Candidate.PlanetDefinition && (BodyName.IsNone()
-					? Candidate.PlanetDefinition->DisplayName.ToString() == Site.PlanetName : Candidate.Name == BodyName))
-				{
-					SurfacePlanetDef = Candidate.PlanetDefinition;
-					break;
-				}
-			}
+			SurfacePlanetDef = Definition;
 		}
 		else
 		{
