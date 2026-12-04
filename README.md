@@ -6,23 +6,24 @@ UE 5.8 C++ 实现的航天模拟 + 星球殖民框架。
 
 ![Unreal](https://img.shields.io/badge/Unreal-5.8-313131?logo=unrealengine&logoColor=white)
 ![C++](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-28%2F28-brightgreen)
+![Tests](https://img.shields.io/badge/tests-31%20editor%20%2F%2023%20packaged-brightgreen)
 ![Release](https://img.shields.io/badge/release-v0.2.0-blue)
 ![Demo](https://img.shields.io/badge/initial%20demo-ready-brightgreen)
 
 ## 当前状态
 
-目前为早期基础玩法构建版本
+早期基础玩法构建版本；`main` 已完成世界模拟、飞控、内容加载与存档重构，尚未发布新版本。
 
 | 项目 | 状态 |
 |---|---|
 | 引擎 | Unreal Engine 5.8 / MSVC 14.44 / Windows 10–11 |
 | 主世界 | `/Engine/Maps/Entry` 单世界 + 双精度宇宙坐标 |
-| 存档 | schema 2：宇宙时间、天体、全部飞行器、零件、VAB |
-| 自动化 | **28 / 28** Unreal Automation 测试通过 |
+| 存档 | schema 4（兼容 1/2/3 世界存档与 schema 1 配方）；独立地表火箭飞行中存档、跨进程续飞 |
+| 自动化 | 编辑器 31 项 + Win64 成品包 23 项（14 玩法基线 / 3 飞行回归 / 地图换船 / 3 Mod / 2 地表存档） |
 | 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行 |
-| Release | **v0.2.0**：首个 Windows 可运行包（Development 配置，保留开发版 HUD） |
-| 模块文档 | 8 个一级模块 × 5 份文档，CI 校验通过 |
+| 当前代码 | `main` @ `17ef895`：已合并 PR #2、PR #1 重构，尚未打新 tag |
+| Release | **v0.2.0**（tag @ `9abea45`）：重构前基线，首个 Windows 可运行包（Development 配置，保留开发版 HUD） |
+| 模块文档 | 8 个一级模块 × 5 份文档 + `AGENTS.md` + `Tests/Stage0Baseline.md`，CI 校验通过 |
 
 近期完成：
 
@@ -31,20 +32,23 @@ UE 5.8 C++ 实现的航天模拟 + 星球殖民框架。
 - 赤道主基地改为 **日面赤道陆地自动选点**，不再落在海洋；
 - 基地机库 body-relative 锚定 + 夜间泛光/洗墙/信标灯；
 - 系统地图轨道线与星球球体之间做深度裁剪；
-- 多飞行器存档、地图切换控制、VAB 3D gizmo 与节点吸附。
+- 多飞行器存档、地图切换控制、VAB 3D gizmo 与节点吸附；
+- 世界模拟步进 `FCosmSimulationStep` + 按历元求星历/SOI，换船后原船继续完成转移与捕获；
+- 存档 schema 4、本地 Mod/内容目录（`UCosmContentCatalog`）与连续飞行回归（VAB → Foundry-1 停泊轨道 → Dustmoon 捕获）。
 
 目前未解决问题:
 
-- 30km以下的近地面PQS视觉层仍然存在抖动与割裂(不影响物理层）
+- Steam 创意工坊的发布、订阅与下载尚未接入（当前 Mod 从本地目录加载）；
+- 30km以下的近地面PQS视觉层已有多项针对性修复，仍需专项复测；
 - 统一环境光照系统未完成
-- 机动节点自动点火功能窗口计算不完全准确
-- 跨行星自动转移规划不准确
 - 机库编辑系统gizmo操作未完成
 - 多级机动节点未完全验证
 - 行星大气环境显示衔接未处理
 ---
 
 ## 下载 / Release v0.2.0
+
+> **注意**：该 zip 对应 tag `v0.2.0`（commit `9abea45`），是重构前基线；当前 `main`（`17ef895`，含 PR #2 + PR #1）的 schema 4、世界飞控和 Mod 等改动尚未打进新的 Release。
 
 首个可运行 Windows 包（Development 配置，保留开发版 HUD）：
 
@@ -173,19 +177,20 @@ UPlanetDefinition
 
 ### 存档
 
-存档 schema 2 持久化：
+存档 schema 4 持久化（兼容 schema 1/2/3 世界存档与 schema 1 VAB 配方）：
 
-- 宇宙时间；
+- 宇宙时间、活动星系与内容包；
 - 所有天体轨道根数；
 - 所有独立 `AVessel`：
-  - 宇宙位置/速度；
+  - 宇宙位置/速度、参考天体与历元；
   - rails/manual；
   - 级数、每级燃料；
-  - 零件表、PartStates、DecouplerLinks；
+  - 零件表、PartStates、DecouplerLinks、姿态与控制归属；
+- 独立地表火箭可在飞行中保存，并从新进程恢复同一枚火箭（切平面位姿/速度、油门、分级、燃料、装配）；
 - VAB 配置；
 - landing / handoff / session。
 
-读档会删除存档外的多余船，保证世界状态一致。
+读档先解析星系、包依赖与实体引用；缺包或引用无效时报错并保留当前世界。先写同目录临时文件，成功后再替换目标槽。
 
 ---
 
@@ -386,6 +391,8 @@ CosmFoundry/
 - [VAB 设计](Docs/VAB_Design.md)
 - [初始 Demo 设计](Docs/INITIAL_DEMO.md)
 - [v0.2.0 Release Notes](Docs/RELEASE_NOTES_v0.2.0.md)
+- [AGENTS.md](AGENTS.md)
+- [游戏行为基线（含复现命令）](Tests/Stage0Baseline.md)
 
 ---
 
@@ -394,14 +401,15 @@ CosmFoundry/
 1. `ACosmPlayerController` 仍偏大，后续按 Input/Camera、Map、Transfer、NodeBurn、Surface、VAB 拆分。
 2. EVA 仍使用 local tile 临时桥，尚未完全迁移到 PQS。
 3. 殖民地、任务和完整资源网络仍是骨架；EC/资源流未入档。
-4. 自动转移的完整端到端有限点火回归仍在补。
+4. 自动转移与连续飞行已在成品包回归；跨天体转移规划仍有边界场景待验证。
 5. 低空 horizon culling 仍受 focus→universe 坐标一致性限制。
 6. 完整 4K 性能和全流程大气再入回归尚未系统验证。
 7. 物理仍是 patched conics 单 SOI 二体，没有 n-body/拉格朗日点。
 
 ## 版本与分支
 
-- `main`：可构建、可运行基线。
+- `main`：可构建、可运行基线，当前 @ `17ef895`（PR #2 + PR #1 重构后），尚未打新 tag。
+- `v0.2.0`：tag @ `9abea45`，可下载 zip 为重构前基线。
 - `feature/<topic>`：功能开发。
 - `fix/<topic>`：缺陷修复。
 - 提交信息遵循 Conventional Commits，见 [Docs/VERSIONING.md](Docs/VERSIONING.md)。
