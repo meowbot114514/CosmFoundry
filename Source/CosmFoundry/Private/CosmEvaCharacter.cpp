@@ -1,24 +1,135 @@
 #include "CosmEvaCharacter.h"
 
 #include "Camera/CameraComponent.h"
-#include "Components/InputComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "CosmPlanetVisual.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 
 ACosmEvaCharacter::ACosmEvaCharacter()
 {
+	PrimaryActorTick.bCanEverTick = true;
+
 	Tags.Add(TEXT("CosmOwned"));
-	SuitLight->SetVisibility(true);
+
+	bUseControllerRotationPitch = false;
+	bUseControllerRotationYaw = false;
+	bUseControllerRotationRoll = false;
+
+	Capsule = CreateDefaultSubobject<UCapsuleComponent>(TEXT("Capsule"));
+	Capsule->InitCapsuleSize(35.0f, 90.0f);
+	Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SetRootComponent(Capsule);
+
+	BodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
+	BodyMesh->SetupAttachment(Capsule);
+	BodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BodyMesh->SetGenerateOverlapEvents(false);
+	BodyMesh->SetCastShadow(true);
+	// Engine cylinder is 100 cm tall; scale to a ~1.8 m body.
+	BodyMesh->SetRelativeScale3D(FVector(0.6, 0.6, 1.8));
+
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(Capsule);
+	Camera->bUsePawnControlRotation = false;
+
+	SuitLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("SuitLight"));
+	SuitLight->SetupAttachment(Capsule);
+	SuitLight->SetRelativeLocation(FVector(0.0, 0.0, 80.0));
+	SuitLight->SetIntensity(350.0f);
+	SuitLight->SetAttenuationRadius(1800.0f);
+	SuitLight->SetLightColor(FLinearColor(1.0f, 0.94f, 0.84f));
+	SuitLight->SetCastShadows(false);
 }
 
-void ACosmEvaCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+void ACosmEvaCharacter::BeginPlay()
 {
-	Super::SetupPlayerInputComponent(PlayerInputComponent);
-	// W/S, A/D and Space also have vessel bindings on the controller.
-	PlayerInputComponent->Priority = 1;
+	Super::BeginPlay();
+
+	if (Capsule)
+	{
+		Capsule->InitCapsuleSize(35.0f, static_cast<float>(CapsuleHalfHeightM * 100.0));
+	}
+
+	if (BodyMesh)
+	{
+		if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+		{
+			BodyMesh->SetStaticMesh(Mesh);
+		}
+		if (UMaterialInterface* Material = CosmPlanetVisual::ResolveUnlitVertexColorMaterial())
+		{
+			BodyMesh->SetMaterial(0, Material);
+		}
+	}
+}
+
+void ACosmEvaCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (IsPlayerControlled())
+	{
+		UpdateWalking(DeltaSeconds);
+	}
+}
+
+void ACosmEvaCharacter::SetMoveInput(const FVector2D& Input)
+{
+	MoveInput = Input.GetClampedToMaxSize(1.0);
+}
+
+void ACosmEvaCharacter::RequestJump()
+{
+	if (bGrounded)
+	{
+		VerticalVelocityMps = JumpSpeedMps;
+		bGrounded = false;
+	}
+}
+
+void ACosmEvaCharacter::ScaleMoveSpeed(double Factor)
+{
+	MoveSpeedMps = FMath::Clamp(MoveSpeedMps * Factor, 1.0, 40.0);
+}
+
+FVector ACosmEvaCharacter::GetWalkDirection() const
+{
+	FVector Forward = FVector::VectorPlaneProject(GetControlRotation().Vector(), SurfaceUp).GetSafeNormal();
+	if (Forward.IsNearlyZero())
+	{
+		Forward = SurfaceForward;
+	}
+	const FVector Right = FVector::CrossProduct(SurfaceUp, Forward);
+	return (Forward * MoveInput.X + Right * MoveInput.Y)
+		.GetClampedToMaxSize(1.0);
+}
+
+void ACosmEvaCharacter::AdvanceJump(double DeltaSeconds, double GravityMps2)
+{
+	if (!bGrounded || VerticalOffsetM > 0.0)
+	{
+		VerticalVelocityMps -= GravityMps2 * DeltaSeconds;
+		VerticalOffsetM += VerticalVelocityMps * DeltaSeconds;
+		if (VerticalOffsetM <= 0.0)
+		{
+			VerticalOffsetM = 0.0;
+			VerticalVelocityMps = 0.0;
+			bGrounded = true;
+		}
+	}
+}
+
+FVector ACosmEvaCharacter::GetCameraPositionWorldCm(const FVector& HeadWorldCm, const FVector& Up) const
+{
+	const FVector Look = GetControlRotation().Vector();
+	const FVector Side = FVector::CrossProduct(Up, Look).GetSafeNormal();
+	return HeadWorldCm - Look * (CameraDistanceM * 100.0)
+		+ Side * (CameraSideM * 100.0) + Up * (CameraHeightM * 100.0);
 }
 
 bool ACosmEvaCharacter::InitializeSurface(
@@ -59,7 +170,7 @@ void ACosmEvaCharacter::UpdateWalking(float DeltaSeconds)
 		return;
 	}
 
-	const FVector Walk = GetWalkDirection(SurfaceUp, SurfaceForward);
+	const FVector Walk = GetWalkDirection();
 	const FVector GroundRelM = SurfaceUp * GroundRadiusM + Walk * (MoveSpeedMps * DeltaSeconds);
 	FCosmSurfaceSample Surface;
 	if (!Planet->SampleSurface(SurfaceBody, Body.UniverseTimeSec, GroundRelM, Surface))

@@ -91,7 +91,7 @@ Auto / SurfaceFree / OrbitalNorthUp / Chase
 
 - `ACosmSurfaceRocket`：地面发射/再入交接；使用 local tile 或 PQS 高度。
 - `ACosmSurfaceFlyer`：大气飞机。
-- `ACosmSurfaceCharacter` 负责独立地表世界的 local tile 步行，`ACosmEvaCharacter` 负责共享世界的 PQS 步行。
+- `ACosmEvaCharacter` 负责共享世界的 PQS 步行，控制器将键盘和面板移动输入都交给当前舱外角色。
 - `L` 辅助着陆后出舱，正常接地后按 `E` 出舱。在共享世界 EVA 中按 `F` 或 `V` 登回原船。
 - 舱外表示和控制交接见 [共享世界地表 EVA](../../EVA_Design.md)。
 

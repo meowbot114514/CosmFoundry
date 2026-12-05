@@ -2,7 +2,9 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Camera/CameraTypes.h"
 #include "Components/InputComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Cosm3DMapPawn.h"
 #include "CosmBuildManager.h"
 #include "CosmContentCatalog.h"
@@ -19,7 +21,6 @@
 #include "CosmSaveGame.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmSessionSubsystem.h"
-#include "CosmSurfaceCharacter.h"
 #include "CosmSurfaceRocket.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVabSubsystem.h"
@@ -167,6 +168,15 @@ namespace
 		}
 		Test.AddError(FString::Printf(TEXT("Missing pressed action: %s"), *Name.ToString()));
 		return false;
+	}
+
+	bool HasVisibleHull(const AVessel& Vessel)
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(&Vessel);
+		return !Vessel.IsHidden() && Meshes.ContainsByPredicate([&Vessel](const UStaticMeshComponent* Mesh)
+		{
+			return Mesh != Vessel.BodyMesh && Mesh->GetStaticMesh() && Mesh->IsVisible();
+		});
 	}
 
 	bool GetHomeBody(FAutomationTestBase& Test, UWorld& World, FCosmBodyInfo& OutBody)
@@ -715,6 +725,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineLandingAndEva, "CosmFoundry.Baseli
 bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 {
 	const TSharedRef<TWeakObjectPtr<AVessel>> Lander = MakeShared<TWeakObjectPtr<AVessel>>();
+	const TSharedRef<TWeakObjectPtr<AVessel>> Companion = MakeShared<TWeakObjectPtr<AVessel>>();
 	const TSharedRef<TWeakObjectPtr<ACosmEvaCharacter>> Exterior = MakeShared<TWeakObjectPtr<ACosmEvaCharacter>>();
 	const TSharedRef<FVector> StartRelM = MakeShared<FVector>(FVector::ZeroVector);
 	FGameplayScenario* Scenario = new FGameplayScenario(*this);
@@ -746,9 +757,10 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		Vessel->CutThrottle();
 		Vessel->SetBodyRelativeState(Home.Handle, PadRelM + PadUp * (Vessel->GetGroundContactClearanceM() + 15.0), -PadUp * 3.0);
 		Vessel->AlignToLaunchPad(PadUp, PadForward);
+		Vessel->AddCameraZoom(30.0f);
 		return true;
 	});
-	Scenario->AddStep(TEXT("PQS touchdown and the shared-world EVA entry"), [this, Lander, Exterior](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("PQS touchdown and the shared-world EVA entry"), [this, Lander, Companion, Exterior](ACosmPlayerController& Controller)
 	{
 		UWorld& World = *Controller.GetWorld();
 		const UCosmSessionSubsystem* Session = World.GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>();
@@ -756,9 +768,16 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		TestTrue(TEXT("The landed vessel stays in the space world"), Controller.GetPawn() == Lander->Get() && !Controller.IsSurfaceWorld());
+		if (!TestTrue(TEXT("The landed vessel stays in the space world"), Lander->IsValid()
+			&& Controller.GetPawn() == Lander->Get() && !Controller.IsSurfaceWorld()))
+		{
+			return true;
+		}
 		TestEqual(TEXT("Landing site is on the home planet"), Session->Landing.PlanetName, HomeBodyName.ToString());
-		ACosmSurfaceCharacter* OtherCharacter = World.SpawnActor<ACosmSurfaceCharacter>();
+		TestFalse(TEXT("The lander's own first-person camera hides its hull"), HasVisibleHull(*Lander->Get()));
+		ACosmEvaCharacter* OtherCharacter = World.SpawnActor<ACosmEvaCharacter>();
+		*Companion = World.SpawnActor<AVessel>(Lander->Get()->GetActorLocation() + Lander->Get()->GetActorRightVector() * 3000.0,
+			Lander->Get()->GetActorRotation());
 		InvokeAction(*this, Controller, TEXT("EnterSurfaceEva"));
 		ACosmEvaCharacter* Character = Cast<ACosmEvaCharacter>(Controller.GetPawn());
 		if (!TestNotNull(TEXT("EVA possesses a newly spawned exterior character"), Character))
@@ -768,19 +787,28 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		*Exterior = Character;
 		const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
 		TestTrue(TEXT("The same origin now follows the exterior character"), Origin->GetFocusActor() == Character);
-		TestTrue(TEXT("The original vessel remains in this world"), Controller.GetEvaVessel() == Lander->Get());
-		TestTrue(TEXT("EVA leaves existing characters in the world"), IsValid(OtherCharacter));
+		TestTrue(TEXT("The original vessel and EVA remain in the same world"), Controller.GetEvaVessel() == Lander->Get()
+			&& Character->GetWorld() == Lander->Get()->GetWorld());
+		TestTrue(TEXT("The ship's visible hull is restored on egress"), HasVisibleHull(*Lander->Get()));
+		TestTrue(TEXT("Other vehicles stay visible in the same world"), Companion->IsValid()
+			&& Companion->Get()->GetWorld() == Character->GetWorld() && HasVisibleHull(*Companion->Get()));
+		TestTrue(TEXT("EVA does not reuse an existing character"), IsValid(OtherCharacter) && Character != OtherCharacter);
 		TestFalse(TEXT("EVA creates no replacement terrain tile"), static_cast<bool>(TActorIterator<ACosmLocalMapActor>(&World)));
 		InvokeAction(*this, Controller, TEXT("EnterSurfaceEva"));
 		TestTrue(TEXT("Repeated egress keeps the current exterior character"), Controller.GetPawn() == Character);
 		return true;
 	});
-	Scenario->AddStep(TEXT("walking input after possession"), [this, Exterior, StartRelM](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("initial EVA camera and walking input"), [this, Exterior, Lander, StartRelM](ACosmPlayerController& Controller)
 	{
 		UWorld& World = *Controller.GetWorld();
 		FCosmBodyInfo Home;
-		if (GetHomeBody(*this, World, Home) && Exterior->IsValid())
+		if (GetHomeBody(*this, World, Home) && Exterior->IsValid() && Lander->IsValid())
 		{
+			FVector ViewWorldCm;
+			FRotator ViewRotation;
+			Controller.GetPlayerViewPoint(ViewWorldCm, ViewRotation);
+			const FVector ToHull = (Lander->Get()->GetStructureCenterWorldCm() - ViewWorldCm).GetSafeNormal();
+			TestTrue(TEXT("The initial EVA camera faces the ship"), (ViewRotation.Vector() | ToHull) > 0.90);
 			const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
 			*StartRelM = Origin->ToUniverseM(Exterior->Get()->GetActorLocation()) - Home.UniPosM;
 		}
@@ -1214,13 +1242,16 @@ bool FCosmBaselineCrossWorldFlight::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Entry preserves remaining fuel"), Rocket->GetFuelKg(), 121.0, 0.001);
 		return true;
 	});
-	Scenario->AddStep(TEXT("letting the entry rocket touch down, then exercising the 100 km launch handoff"), [](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("letting the entry rocket touch down, then exercising the 100 km launch handoff"), [this](ACosmPlayerController& Controller)
 	{
 		ACosmSurfaceRocket* Rocket = CastChecked<ACosmSurfaceRocket>(Controller.GetPawn());
 		if (Rocket->IsEntrySpawn() || !Rocket->IsOnPad())
 		{
 			return false;
 		}
+		InvokeAction(*this, Controller, TEXT("BoardRocket"));
+		TestTrue(TEXT("The isolated flight scenario cannot switch to the old tile EVA pawn"), Controller.GetPawn() == Rocket);
+		TestFalse(TEXT("The isolated flight scenario has no EVA pawn"), static_cast<bool>(TActorIterator<ACosmEvaCharacter>(Controller.GetWorld())));
 		Rocket->SetTestAltitude(100000.0);
 		return true;
 	});

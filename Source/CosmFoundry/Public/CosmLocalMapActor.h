@@ -208,9 +208,6 @@ public:
 		TerrainSampler = const_cast<UCosmTerrainSampler*>(InSampler);
 	}
 
-	/** Possess the surface character and place it on a nearby land tile. */
-	void EnterMap(APlayerController* PC);
-
 	bool IsMapActive() const { return bMapActive; }
 
 	/** Explicit focus (usually the player pawn is picked automatically). */

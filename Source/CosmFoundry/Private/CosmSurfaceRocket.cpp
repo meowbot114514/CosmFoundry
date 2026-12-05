@@ -299,8 +299,8 @@ void ACosmSurfaceRocket::NotifyPossessed()
 		GEngine->AddOnScreenDebugMessage(
 			-1, 4.0f, FColor::Green,
 			bEntrySpawn
-				? TEXT("Entry vehicle: retro-burn with W, cut with X, stage with Space, R to EVA after touchdown")
-				: TEXT("Rocket: W throttle, X cut, Space stage, R to EVA"));
+				? TEXT("Entry vehicle: retro-burn with W, cut with X, stage with Space")
+				: TEXT("Rocket: W throttle, X cut, Space stage"));
 	}
 }
 
@@ -859,5 +859,5 @@ void ACosmSurfaceRocket::UpdateHud()
 
 	GEngine->AddOnScreenDebugMessage(
 		3, 0.0f, FColor(180, 195, 215),
-		TEXT("[W/S] throttle  [X] cut  [A/D] tilt  [arrows] pitch  [Hold LMB/RMB] look  [SPACE] stage  [R] EVA/board  [F] return"));
+		TEXT("[W/S] throttle  [X] cut  [A/D] tilt  [arrows] pitch  [Hold LMB/RMB] look  [SPACE] stage  [V] aircraft  [F] return"));
 }

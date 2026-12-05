@@ -18,7 +18,6 @@
 #include "CosmPlanetGeography.h"
 #include "CosmTerrainSampler.h"
 #include "CosmPlanetVisual.h"
-#include "CosmSurfaceCharacter.h"
 #include "CosmTerrainQuad.h"
 
 namespace
@@ -2297,77 +2296,4 @@ FVector2D ACosmLocalMapActor::FindSpawnLocal() const
 	}
 
 	return LandingPointLocalM;
-}
-
-void ACosmLocalMapActor::EnterMap(APlayerController* PC)
-{
-	COSM_ARCH_SCOPE_CAT(TEXT("EnterMap"), TEXT("Surface"));
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	ACosmSurfaceCharacter* Found = PC ? Cast<ACosmSurfaceCharacter>(PC->GetPawn()) : nullptr;
-	if (!Found)
-	{
-		for (TActorIterator<ACosmSurfaceCharacter> It(World); It; ++It)
-		{
-			Found = *It;
-			break;
-		}
-	}
-
-	if (!Found)
-	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		Found = World->SpawnActor<ACosmSurfaceCharacter>(
-			ACosmSurfaceCharacter::StaticClass(), FTransform::Identity, SpawnParams);
-		if (Found && PC)
-		{
-			PC->Possess(Found);
-		}
-	}
-
-	if (Found)
-	{
-		const FVector2D Spawn = FindSpawnLocal();
-		const double Height = GetGroundZLocal(Spawn.X, Spawn.Y);
-		Found->SetActorLocation(LocalToWorldCm(Spawn.X, Spawn.Y, Height + 1.0));
-		StreamingFocus = Found;
-		FocusLocalM = Spawn;
-		FocusChunk = WorldToChunk(Spawn);
-		bHasFocusChunk = true;
-
-		// Prime the immediate 3x3 chunks synchronously so the first frame the
-		// player sees is already full-detail; the rest streams in.
-		for (int32 DY = -1; DY <= 1; ++DY)
-		{
-			for (int32 DX = -1; DX <= 1; ++DX)
-			{
-				BuildHighChunk(FocusChunk + FIntPoint(DX, DY));
-			}
-		}
-
-		if (PC)
-		{
-			// Look along the local tangent frame, slightly downward. A fixed
-			// world-space FRotator(-18,45,0) pointed at the sky on landing
-			// sites whose local up was not world +Z.
-			const FVector LocalUp = GetActorUpVector().GetSafeNormal();
-			const FVector LocalForward = GetActorForwardVector().GetSafeNormal();
-			const FVector LookDir = (LocalForward * 0.94
-				- LocalUp * 0.34).GetSafeNormal();
-			PC->SetControlRotation(
-				FRotationMatrix::MakeFromXZ(LookDir, LocalUp).Rotator());
-		}
-
-		const FIntPoint SpawnTile = WorldToTile(Spawn);
-		UE_LOG(LogTemp, Display,
-			TEXT("CosmSurface: player entered seamless tile world at tile (%d,%d) local=(%.0f,%.0f) primedHigh=%d"),
-			SpawnTile.X, SpawnTile.Y, Spawn.X, Spawn.Y, HighChunks.Num());
-	}
-
-	bMapActive = true;
 }

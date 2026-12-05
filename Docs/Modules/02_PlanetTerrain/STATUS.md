@@ -22,6 +22,7 @@
 
 - **PQS-only 默认**：`bUseLocalTileSurface` 默认 false；shell + PQS 负责从轨道到地面；`-CosmTileSurface` 仅回滚。
 - 共享世界的 EVA 以 PQS 提供地面与相机高度，流式观察焦点随玩家角色切换。
+- 独立地表场景的局部地形处理飞行交接与兼容存档，步行角色从共享世界创建。
 - **LOD 滞回修复**：`PrevSplitNodes` 保存上一帧分裂集合，`SplitHysteresis` 真正生效。
 - **显示叶集合**：`DisplayLeaves` 区分“期望叶”和“实际显示叶”，邻居查询不再 fan 到未显示的同级块。
 - **邻居拓扑重建**：`MaybeRebuildNeighborEdges` 在邻居变粗/跨面变化时按预算异步重建；重建复用视觉组件并同步碰撞。

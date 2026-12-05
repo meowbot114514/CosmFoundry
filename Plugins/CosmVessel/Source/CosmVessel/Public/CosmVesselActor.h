@@ -279,6 +279,8 @@ public:
 
 	/** Mouse-wheel zoom entry point (the controller owns the wheel axis). */
 	void AddCameraZoom(float Steps);
+	/** Centre of the active stack in UE world centimetres. */
+	FVector GetStructureCenterWorldCm() const;
 
 	/** Keep the rendered camera above the planet surface (world-space clamp). */
 	void SetCameraWorldClamp(const FVector& CenterWorldCm, double MinRadiusCm)
@@ -346,6 +348,7 @@ protected:
 
 	void UpdateModes(double AltM, double AtmTopM);
 	void UpdateCameraForAltitude(double AltM);
+	void SetFirstPersonCamera(bool bEnabled);
 	void UpdateCameraStructureCenter();
 	void ApplySas(double DeltaSeconds);
 	void LeaveRailsNow();

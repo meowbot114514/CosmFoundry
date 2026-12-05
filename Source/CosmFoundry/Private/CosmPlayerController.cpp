@@ -52,7 +52,6 @@
 #include "CosmBuildManager.h"
 #include "CosmCheats.h"
 #include "CosmEvaCharacter.h"
-#include "CosmFoundryGameMode.h"
 #include "CosmGlobalSurfaceMap.h"
 #include "CosmKepler.h"
 #include "CosmLambert.h"
@@ -70,7 +69,6 @@
 #include "CosmSpaceSky.h"
 #include "CosmVesselPartCatalog.h"
 #include "CosmVesselTypes.h"
-#include "CosmSurfaceCharacter.h"
 #include "CosmSurfaceFlyer.h"
 #include "CosmSurfaceRocket.h"
 #include "CosmSurfaceRules.h"
@@ -903,10 +901,6 @@ void ACosmPlayerController::Tick(float DeltaTime)
 
 	if (bSurfaceWorld)
 	{
-		if (!SurfaceEvaRef.IsValid() && GetPawn() && GetPawn()->IsA<ACosmSurfaceCharacter>())
-		{
-			SurfaceEvaRef = GetPawn();
-		}
 		if (bPendingBoardRocket)
 		{
 			if (UWorld* World = GetWorld())
@@ -2835,16 +2829,8 @@ void ACosmPlayerController::OnBoardRocket()
 		return;
 	}
 
-	if (ACosmSurfaceRocket* Current = Cast<ACosmSurfaceRocket>(GetPawn()))
+	if (Cast<ACosmSurfaceRocket>(GetPawn()))
 	{
-		if (ACosmFoundryGameMode* GameMode = Cast<ACosmFoundryGameMode>(
-			UGameplayStatics::GetGameMode(this)))
-		{
-			if (ACosmLocalMapActor* Map = GameMode->GetLocalMap())
-			{
-				Map->EnterMap(this);
-			}
-		}
 		return;
 	}
 
@@ -5885,9 +5871,12 @@ void ACosmPlayerController::ApplyVirtualInputs()
 	}
 
 	APawn* CurrentPawn = GetPawn();
-	if (ACosmSurfaceCharacter* SurfacePawn = Cast<ACosmSurfaceCharacter>(CurrentPawn))
+	if (ACosmEvaCharacter* SurfacePawn = Cast<ACosmEvaCharacter>(CurrentPawn))
 	{
-		SurfacePawn->SetVirtualMoveInput(VirtualMoveInput.X, VirtualMoveInput.Y);
+		// Use the controller input stack for both EVA and vessel control.
+		const FVector2D KeyboardMove(MapVesselThrottleAxis, -MapVesselRollAxis);
+		SurfacePawn->SetMoveInput(VirtualMoveInput
+			+ (IsSlateTextInputFocused() ? FVector2D::ZeroVector : KeyboardMove));
 	}
 	else if (ACosmSurfaceFlyer* Flyer = Cast<ACosmSurfaceFlyer>(CurrentPawn))
 	{
@@ -6060,7 +6049,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 			{
 				Mode += TEXT(" / AIRCRAFT");
 			}
-			else if (Cast<ACosmSurfaceCharacter>(GetPawn()))
+			else if (Cast<ACosmEvaCharacter>(GetPawn()))
 			{
 				Mode += TEXT(" / EVA");
 			}
@@ -6123,7 +6112,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 				Rocket->SetThrottleFull();
 			}
 		}),
-		MakeButton(TEXT("AIR/EVA"), [this]()
+		MakeButton(TEXT("AIRCRAFT/EVA"), [this]()
 		{
 			if (bSurfaceWorld)
 			{
@@ -6418,8 +6407,8 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 	AddRow({
 		MakeButton(TEXT("JUMP"), [this]()
 		{
-			if (ACosmSurfaceCharacter* Character =
-				Cast<ACosmSurfaceCharacter>(GetPawn()))
+			if (ACosmEvaCharacter* Character =
+				Cast<ACosmEvaCharacter>(GetPawn()))
 			{
 				Character->RequestJump();
 			}
@@ -7423,6 +7412,11 @@ void ACosmPlayerController::OnMapVesselCutThrottle()
 
 void ACosmPlayerController::OnMapVesselStage()
 {
+	if (ACosmEvaCharacter* SurfacePawn = Cast<ACosmEvaCharacter>(GetPawn()))
+	{
+		SurfacePawn->RequestJump();
+		return;
+	}
 	// Surface rockets have their own stage model; Space is documented as the
 	// stage key in both worlds, so route it here instead of relying on the
 	// pawn input component (which the GameAndUI input mode can skip).
@@ -8276,7 +8270,7 @@ void ACosmPlayerController::OnFlySpeedUp()
 	{
 		Survey->ScaleFlySpeed(2.0);
 	}
-	else if (ACosmSurfaceCharacter* SurfaceCharacter = Cast<ACosmSurfaceCharacter>(GetPawn()))
+	else if (ACosmEvaCharacter* SurfaceCharacter = Cast<ACosmEvaCharacter>(GetPawn()))
 	{
 		SurfaceCharacter->ScaleMoveSpeed(2.0);
 	}
@@ -8292,7 +8286,7 @@ void ACosmPlayerController::OnFlySpeedDown()
 	{
 		Survey->ScaleFlySpeed(0.5);
 	}
-	else if (ACosmSurfaceCharacter* SurfaceCharacter = Cast<ACosmSurfaceCharacter>(GetPawn()))
+	else if (ACosmEvaCharacter* SurfaceCharacter = Cast<ACosmEvaCharacter>(GetPawn()))
 	{
 		SurfaceCharacter->ScaleMoveSpeed(0.5);
 	}
@@ -9315,66 +9309,32 @@ void ACosmPlayerController::OnPossessNearestVessel()
 
 	if (bSurfaceWorld)
 	{
-		// Surface: V toggles the EVA character and the atmospheric survey craft.
-		// The tile world's LOD profile follows the possessed pawn.
-		if (ACosmSurfaceFlyer* CurrentFlyer = Cast<ACosmSurfaceFlyer>(GetPawn()))
+		ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn());
+		if (!Rocket)
 		{
-			APawn* Eva = SurfaceEvaRef.Get();
-			if (!Eva)
-			{
-				for (TActorIterator<ACosmSurfaceCharacter> It(World); It; ++It)
-				{
-					Eva = *It;
-					break;
-				}
-			}
-			if (Eva)
-			{
-				SurfaceEvaRef = Eva;
-				Possess(Eva);
-				if (GEngine)
-				{
-					GEngine->AddOnScreenDebugMessage(
-						-1, 2.5f, FColor::Green, TEXT("Back on EVA - walk with WASD"));
-				}
-			}
+			OnBoardRocket();
 			return;
 		}
 
-		if (ACosmSurfaceCharacter* Eva = Cast<ACosmSurfaceCharacter>(GetPawn()))
+		ACosmSurfaceFlyer* Flyer = nullptr;
+		for (TActorIterator<ACosmSurfaceFlyer> It(World); It; ++It)
 		{
-			SurfaceEvaRef = Eva;
-
-			ACosmSurfaceFlyer* Flyer = nullptr;
-			for (TActorIterator<ACosmSurfaceFlyer> It(World); It; ++It)
-			{
-				Flyer = *It;
-				break;
-			}
-			if (!Flyer)
-			{
-				FActorSpawnParameters SpawnParams;
-				SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-				const FVector SpawnLoc = Eva->GetActorLocation() + FVector(0.0, 0.0, 3000.0);
-				Flyer = World->SpawnActor<ACosmSurfaceFlyer>(
-					ACosmSurfaceFlyer::StaticClass(),
-					FTransform(FRotator::ZeroRotator, SpawnLoc),
-					SpawnParams);
-			}
-
-			if (Flyer)
-			{
-				Flyer->SetActorLocation(Eva->GetActorLocation() + FVector(0.0, 0.0, 3000.0));
-				Possess(Flyer);
-				SetControlRotation(FRotator(-10.0, GetControlRotation().Yaw, 0.0));
-				if (GEngine)
-				{
-					GEngine->AddOnScreenDebugMessage(
-						-1, 3.0f, FColor::Cyan,
-						TEXT("Survey aircraft - V exits, F returns to orbit. LOD profile: VESSEL"));
-				}
-			}
-			return;
+			Flyer = *It;
+			break;
+		}
+		const FVector SpawnWorldCm = Rocket->GetActorLocation() + FVector(0.0, 0.0, 3000.0);
+		if (!Flyer)
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			Flyer = World->SpawnActor<ACosmSurfaceFlyer>(
+				ACosmSurfaceFlyer::StaticClass(), FTransform(SpawnWorldCm), Params);
+		}
+		if (Flyer)
+		{
+			Flyer->SetActorLocation(SpawnWorldCm);
+			Possess(Flyer);
+			SetControlRotation(FRotator(-10.0, GetControlRotation().Yaw, 0.0));
 		}
 		return;
 	}

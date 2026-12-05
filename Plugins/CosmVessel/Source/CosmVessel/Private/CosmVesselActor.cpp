@@ -1035,22 +1035,7 @@ void AVessel::UpdateCameraForAltitude(double AltM)
 
 		// Past the closest chase distance the camera enters the hull. Switch to
 		// a clean first-person view instead of showing the inside of the tank.
-		const bool bFirstPerson = ArmCm < 1600.0;
-		if (bFirstPerson != bFirstPersonCamera)
-		{
-			bFirstPersonCamera = bFirstPerson;
-			if (BodyMesh)
-			{
-				BodyMesh->SetVisibility(!bFirstPerson, true);
-			}
-			for (const TObjectPtr<UStaticMeshComponent>& Part : PartMeshes)
-			{
-				if (Part)
-				{
-					Part->SetVisibility(!bFirstPerson, true);
-				}
-			}
-		}
+		SetFirstPersonCamera(ArmCm < 1600.0);
 
 		CameraBoom->TargetArmLength = static_cast<float>(ArmCm);
 		CameraBoom->SocketOffset = FVector(0.0, 0.0, static_cast<float>(UpCm));
@@ -1067,6 +1052,32 @@ void AVessel::UpdateCameraForAltitude(double AltM)
 					: TEXT("r.SetNearClipPlane 10"));
 		}
 	}
+}
+
+void AVessel::SetFirstPersonCamera(bool bEnabled)
+{
+	if (bFirstPersonCamera == bEnabled)
+	{
+		return;
+	}
+	bFirstPersonCamera = bEnabled;
+	if (BodyMesh)
+	{
+		// The modular assembly uses the root sphere for physics only.
+		BodyMesh->SetVisibility(!bEnabled && !VesselDefinition, false);
+	}
+	for (const TObjectPtr<UStaticMeshComponent>& Part : PartMeshes)
+	{
+		if (Part)
+		{
+			Part->SetVisibility(!bEnabled, true);
+		}
+	}
+}
+
+FVector AVessel::GetStructureCenterWorldCm() const
+{
+	return GetActorTransform().TransformPosition(CameraStructureCenterCm);
 }
 
 void AVessel::SetAnchoredCameraRotation(const FRotator& ViewRot)
@@ -1102,8 +1113,7 @@ void AVessel::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 	// Aim, do not translate: the camera stays on the spring-arm orbit, but
 	// its view direction points at the current active-stack centre. The
 	// centre is recomputed in BuildModularAssembly after every staging.
-	const FVector TargetWorld = GetActorTransform().TransformPosition(
-		CameraStructureCenterCm);
+	const FVector TargetWorld = GetStructureCenterWorldCm();
 	const FVector ToTarget =
 		(TargetWorld - OutResult.Location).GetSafeNormal();
 	if (!ToTarget.IsNearlyZero())
@@ -2407,6 +2417,9 @@ void AVessel::AlignToLaunchPad(const FVector& SurfaceUp, const FVector& ForwardR
 
 void AVessel::UnPossessed()
 {
+	// First-person hiding belongs to the pilot's view, including spectators
+	// who switch to EVA or another vessel while the camera is zoomed in.
+	SetFirstPersonCamera(false);
 	// Map control and world guidance both keep a vessel in manual integration
 	// across a possession change, including during a powered burn.
 	if (!bRemoteControlActive && AutomationCommand.GuidanceDirection.IsNearlyZero())

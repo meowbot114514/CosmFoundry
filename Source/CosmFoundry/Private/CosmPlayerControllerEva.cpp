@@ -111,8 +111,12 @@ bool ACosmPlayerController::EnterEvaAtSite(
 	PlanetArbiterNextTime = 0.0;
 	UpdatePlanetLODArbiter();
 
-	EvaViewYawDeg = 0.0;
-	EvaViewPitchDeg = -12.0;
+	const FVector& ViewUp = SurfacePawn->GetSurfaceUp();
+	const FVector& ViewForward = SurfacePawn->GetSurfaceForward();
+	const FVector ViewRight = FVector::CrossProduct(ViewUp, ViewForward);
+	const FVector ToHull = (Vessel.GetStructureCenterWorldCm() - SurfacePawn->GetActorLocation()).GetSafeNormal();
+	EvaViewYawDeg = FMath::RadiansToDegrees(FMath::Atan2(ToHull | ViewRight, ToHull | ViewForward));
+	EvaViewPitchDeg = FMath::Clamp(FMath::RadiansToDegrees(FMath::Asin(ToHull | ViewUp)), -80.0, 70.0);
 	UpdateEvaControlRotation();
 
 	if (UGameInstance* GameInstance = World->GetGameInstance())

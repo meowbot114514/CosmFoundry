@@ -663,7 +663,7 @@ protected:
 
 	bool bEnableSeamlessSurfacePatch = true;
 
-	/** Board the nearest surface rocket or exit the current one. */
+	/** Board the rocket in the isolated surface-flight scenario. */
 	void OnBoardRocket();
 
 	/** Surface world: hold LMB to capture the mouse and rotate the spring-arm camera. */
@@ -782,7 +782,6 @@ protected:
 	TSharedPtr<SWidget> NodePanelBox;
 
 	TWeakObjectPtr<APawn> SurveyPawnRef;
-	TWeakObjectPtr<APawn> SurfaceEvaRef;
 	TWeakObjectPtr<APawn> PreMapPawn;
 	FRotator PreMapControlRotation = FRotator::ZeroRotator;
 	FVector2D LastMapMousePos = FVector2D::ZeroVector;
