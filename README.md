@@ -12,21 +12,23 @@
 
 ## 当前状态
 
-`main` 是早期开发基线。当前源码包含世界模拟、飞控、内容加载、存档和共享世界地表 EVA。下方提供的 Windows v0.2.0 发布包早于这些源码改动。
+`main` 是源码开发基线。当前分支包含共享世界地表 EVA，以及 manual 飞行的湿质心和偏置推力。Windows v0.2.0 发布包对应更早的源码版本。
 
 | 项目 | 状态 |
 |---|---|
 | 引擎 | Unreal Engine 5.8 / MSVC 14.44 / Windows 10–11 |
 | 世界 | `/Engine/Maps/Entry` 共用入口，运行时进入太空或独立地表场景。模拟使用双精度宇宙坐标。 |
+| 飞行 | rails 解析推进轨道。manual 使用双精度积分，按在船部件和剩余燃料计算湿质心，支持偏置推力引起的船体转动。 |
 | EVA | 共享世界地表出舱、步行、跳跃和登船已实现。太空自由飞行和舱内移动处于设计阶段。 |
 | 存档 | 世界存档写入 schema 4，兼容读取 schema 1–3。独立地表火箭支持飞行中保存与重启续飞。 |
-| 自动化 | 2026-12-05 构建 `CosmFoundryEditor` 通过，31 项编辑器自动化和 14 项游戏基线通过，含地表 EVA。合并前的飞行、地表存档和自动转移 smoke 见 [CI #35](https://github.com/meowbot114514/CosmFoundry/actions/runs/47369395435)。 |
+| 自动化 | 2026-12-05 构建 `CosmFoundryEditor` 通过。本轮通过三部件质量与推力、默认火箭发射分级、旧存档恢复三项游戏回归。地表 EVA 已通过无渲染与离屏渲染回归，见[飞行测试](Docs/Modules/07_FlightControl/TESTS.md)。 |
 | 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行 |
 | Release | **v0.2.0**：首个 Windows 可运行包（Development 配置，保留开发版 HUD） |
 | 模块文档 | 8 个一级模块 × 5 份文档，CI 校验通过 |
 
 ### 近期完成
 
+- 共享世界 EVA 的移动和跳跃由控制器分发。第一人称出舱会显示原船，初始视角朝向原船。
 - 太空与独立地表之间交接同一飞船，保留参考天体、历元、位姿、速度、分级和燃料。
 - 世界飞控按船推进有限点火和自动转移。回归覆盖从 VAB 发射台起飞、进入 Foundry-1 停泊轨道，再到 Dustmoon 捕获，也验证了换船后原船继续执行转移。
 - 本地内容包支持零件、飞船配方、星系和建筑。世界恢复按稳定 ID 和包版本解析引用。
@@ -126,7 +128,7 @@ UPlanetDefinition
 - 视觉与碰撞默认共用地形高度函数、`GridRes` 和邻居拼接规则；
 - LOD 滞回、显示叶集合、异步邻居边重建；
 - 海洋球、海岸颜色、气候/生物群系；
-- 太空场景近地飞行、着陆和地表 EVA 默认共用 PQS。独立地表场景使用局部地形。
+- 太空场景近地飞行、着陆和地表 EVA 默认共用 PQS。独立地表场景使用局部地形进行兼容飞行与存档恢复。
 
 ### 地表 EVA
 
@@ -136,9 +138,10 @@ UPlanetDefinition
 
 ### 飞船与 VAB
 
-- `AVessel`：rails/manual 双模式、分级、燃料、气动、再入热、SAS；
-- 零件 catalog + `UCosmPartModule` engine/tank 聚合；
-- 分离器子图克隆为独立 `AVessel`，继承状态/速度/冲量；
+- `AVessel` 支持 rails/manual 双模式、分级、燃料、气动、再入热和 SAS。
+- 内置零件目录和 `UCosmPartModule` 提供引擎、油箱等部件参数。manual 按同级油箱容量分配剩余燃料，并用仍连接的部件计算湿质心。飞行 HUD 显示局部 `COM (X, Y, Z)`，单位为米。
+- manual 使用当前级的推力和比冲，引擎安装偏移会产生绕湿质心的力矩。[三部件测试样船](Tests/Fixtures/PartPhysics/ThreePartCraft.json)覆盖耗油、质心变化和真空中的实际转动。
+- 有匹配分离器时，分级可生成独立子级，继承母船位姿和速度并叠加分离速度。
 - VAB 编辑图：放置、删除、复制、旋转、对称、自动分级；
 - 3D gizmo：X/Y/Z 平移 + 偏航环；`SNAP` 节点/中心线/10 cm 网格；
 - `LAUNCH` 在发射台生成新的满燃料 `AVessel`，原船保留。
@@ -224,6 +227,7 @@ Equator Base（日面赤道陆地）
 ```powershell
 .\Scripts\Test\RunTests.cmd
 .\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Baseline.LandingAndEva
+.\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Baseline.PartMassAndThrust
 .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Baseline
 .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Flight
 .\Scripts\Test\RunAutoTransferSmoke.ps1
@@ -238,6 +242,8 @@ Equator Base（日面赤道陆地）
 ```
 
 场景菜单包括轨道、PQS、固定 LOD、多星球巡测、再入、着陆探针和初始 Demo。
+
+源码更新后用 `LaunchGame.cmd -Scenario normal -BuildFirst` 构建并启动当前代码。
 
 也可以直接指定：
 
@@ -394,6 +400,7 @@ CosmFoundry/
 6. 统一环境光照、机库 gizmo 后续能力、完整 4K 性能及全流程大气再入仍待完善或验证。
 7. 轨道采用 patched conics 单 SOI 二体模型。
 8. Steam Workshop 的发布、订阅和下载待接入。
+9. manual 以整船积分为主体。逐件独立运动、接头约束和局部断裂待接入。
 
 ## 版本与分支
 
