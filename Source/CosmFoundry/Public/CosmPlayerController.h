@@ -73,15 +73,8 @@ public:
 	FCosmBodyHandle GetNavigationTarget() const { return NavigationTarget; }
 
 	/** Target another vessel (docking approach / SAS target). */
-	void SetNavigationVesselTarget(AVessel* Vessel)
-	{
-		NavigationTarget = FCosmBodyHandle();
-		NavigationVesselTarget = Vessel;
-	}
-	AVessel* GetNavigationVesselTarget() const
-	{
-		return NavigationVesselTarget.Get();
-	}
+	void SetNavigationVesselTarget(AVessel* Vessel);
+	AVessel* GetNavigationVesselTarget() const;
 	void ClearNavigationTarget()
 	{
 		NavigationTarget = FCosmBodyHandle();

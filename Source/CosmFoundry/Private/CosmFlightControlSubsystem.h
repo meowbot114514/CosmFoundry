@@ -124,7 +124,7 @@ public:
 		const TArray<FCosmManeuverNode>& FollowUpStages, double& OutBurnSec, FString& OutError);
 	void CancelNodeBurn(AVessel* Vessel, bool bCutThrottle);
 
-	void SetWarpVessel(AVessel* Vessel) { WarpVessel = Vessel; }
+	void SetWarpVessel(AVessel* Vessel);
 	void StartAutoTransfer(AVessel& Vessel, FCosmBodyHandle Target);
 	void CancelAutoTransfer(AVessel& Vessel);
 	bool DesignLunarDepartureNode(AVessel& Vessel, const FCosmTransferPlan& Plan,

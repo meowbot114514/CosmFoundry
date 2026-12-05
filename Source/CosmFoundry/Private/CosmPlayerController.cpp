@@ -11220,6 +11220,17 @@ void ACosmPlayerController::RotateMap(float YawDeltaDeg, float PitchDeltaDeg)
 }
 
 
+void ACosmPlayerController::SetNavigationVesselTarget(AVessel* Vessel)
+{
+	NavigationTarget = FCosmBodyHandle();
+	NavigationVesselTarget = Vessel;
+}
+
+AVessel* ACosmPlayerController::GetNavigationVesselTarget() const
+{
+	return NavigationVesselTarget.Get();
+}
+
 void ACosmPlayerController::SetNavigationTarget(const FCosmBodyHandle& Handle)
 {
 	if (GetFlightState().bAutoTransferActive && Handle != GetFlightState().AutoTransferTarget)
