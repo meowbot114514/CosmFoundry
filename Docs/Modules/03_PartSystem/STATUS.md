@@ -15,6 +15,7 @@
 - `UCosmPartModule` / `FCosmPartState` / `UCosmEngineModule` / `UCosmTankModule`。
 - `AVessel::PartModules` 随 stage 重建；`CosmPartModules::BuildStates` 是唯一聚合路径。
 - 零件状态已进入 schema 1 存档（`Player.PartStates`）。
+- `AVessel` 从各级剩余燃料重建在船部件的湿质量，并用装配位置计算湿质心。
 - 3 项 Part 自动化：目录、模块统计、未知 ID；SaveRoundTrip 也覆盖 PartStates。
 
 ## 2. 进行中

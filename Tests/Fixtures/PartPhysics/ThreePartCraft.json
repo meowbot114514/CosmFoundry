@@ -1,0 +1,10 @@
+{
+  "format": "cosmfoundry.vab.craft",
+  "schema": 1,
+  "name": "Three-part mass and thrust test",
+  "parts": [
+    { "part_id": "pod_mk1", "stage": 0, "parent": 1, "attach": 1, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0, 0, 4.25], "rot_deg": [0, 0, 0], "scale_m": [1.7, 1.7, 1.7] },
+    { "part_id": "tank_s_short", "stage": 0, "parent": -1, "attach": 0, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0, 0, 2.5], "rot_deg": [0, 0, 0], "scale_m": [1.25, 1.25, 1.8] },
+    { "part_id": "engine_terrier", "stage": 0, "parent": 1, "attach": 2, "sym_group": -1, "sym_index": 0, "sym_count": 1, "loc_m": [0.75, 0, 0.8], "rot_deg": [180, 0, 0], "scale_m": [1.2, 1.2, 1.6] }
+  ]
+}

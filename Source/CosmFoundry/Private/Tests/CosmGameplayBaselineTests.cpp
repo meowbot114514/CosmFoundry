@@ -426,6 +426,7 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Launching closes VAB"), Vab->IsInVab());
 		TestEqual(TEXT("Launched part count equals the editor's craft"), Vessel->GetPartStates().Num(), PartCount);
 		TestEqual(TEXT("Fresh vessel starts on stage zero"), Vessel->GetCurrentStage(), 0);
+		TestEqual(TEXT("Default full rocket uses the wet assembly centre"), Vessel->CenterOfMassLocalM.Z, 10.495849, 1.0e-5);
 		TestTrue(TEXT("Fresh vessel starts parked on the pad"), Vessel->IsLandedSleeping());
 		FVector Position;
 		FVector Velocity;
@@ -454,6 +455,8 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		const double UpperStageFuelKg = Vessel->GetStageFuelKgArray().IsValidIndex(1) ? Vessel->GetStageFuelKgArray()[1] : 0.0;
 		Controller.CosmStage();
 		TestEqual(TEXT("The launched craft can separate its first stage"), Vessel->GetCurrentStage(), 1);
+		TestEqual(TEXT("Staging computes a new wet centre for the surviving stack"),
+			Vessel->CenterOfMassLocalM.Z, 18.213983, 1.0e-5);
 		TestTrue(TEXT("Separation retains the upper stage propellant"), UpperStageFuelKg > 0.0
 			&& Vessel->GetStageFuelKgArray().IsValidIndex(1)
 			&& FMath::IsNearlyEqual(Vessel->GetStageFuelKgArray()[1], UpperStageFuelKg));
@@ -1028,6 +1031,106 @@ bool FCosmBaselineEphemerisAndRebase::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Surface actor maps to the solved ephemeris"), Origin->ToUniverseM(Planet->GetActorLocation()).Equals(Home.UniPosM, 0.02));
 		}
 		Origin->SetFrameDragEnabled(true);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselinePartMassAndThrust,
+	"CosmFoundry.Baseline.PartMassAndThrust", GameplayFlags)
+
+bool FCosmBaselinePartMassAndThrust::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("launching the three-part mass test craft"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home))
+		{
+			return true;
+		}
+		AVessel* Original = CastChecked<AVessel>(Controller.GetPawn());
+		UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		if (!TestTrue(TEXT("Enter the VAB"), Vab && Vab->EnterVab(&Controller)))
+		{
+			return true;
+		}
+
+		const FString Name = TEXT("CosmPartMass_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const FString CraftDir = FPaths::ProjectSavedDir() / TEXT("Crafts");
+		IFileManager::Get().MakeDirectory(*CraftDir, true);
+		const FString CraftPath = CraftDir / (Name + TEXT(".json"));
+		ON_SCOPE_EXIT
+		{
+			IFileManager::Get().Delete(*CraftPath);
+		};
+		const FString Fixture = FPaths::ProjectDir() / TEXT("Tests/Fixtures/PartPhysics/ThreePartCraft.json");
+		FString Craft;
+		if (!TestTrue(TEXT("Copy the three-part craft to an isolated slot"),
+			FFileHelper::LoadFileToString(Craft, *Fixture) && FFileHelper::SaveStringToFile(Craft, *CraftPath)))
+		{
+			return true;
+		}
+		Vab->SetCraftName(Name);
+		Vab->LoadCraft();
+		if (!TestTrue(TEXT("VAB accepts the three-part craft"), Vab->GetStats().PartCount == 3 && !Vab->HasErrors()))
+		{
+			return true;
+		}
+		Vab->StartLaunch();
+		AVessel* Vessel = Cast<AVessel>(Controller.GetPawn());
+		if (!TestTrue(TEXT("VAB launches and possesses the fixture"), Vessel && Vessel != Original))
+		{
+			return true;
+		}
+
+		TestEqual(TEXT("Three attached parts have mass state"), Vessel->GetPartMassStates().Num(), 3);
+		TestTrue(TEXT("The full tank carries its wet mass"),
+			Vessel->GetPartMassStates().ContainsByPredicate([](const FCosmPartMassState& Part)
+			{
+				return Part.DefinitionIndex == 1 && Part.FuelKg == 1800.0 && Part.MassKg == 1950.0;
+			}));
+		TestTrue(TEXT("Full-fuel centre follows the three-part mass distribution"),
+			Vessel->CenterOfMassLocalM.Equals(FVector(0.044554, 0.0, 2.918812), 1.0e-5));
+
+		Vessel->RestoreStageFuelState(0, {900.0});
+		TestTrue(TEXT("Restoring half fuel moves the centre toward the dry parts"),
+			Vessel->CenterOfMassLocalM.Equals(FVector(0.063380, 0.0, 3.095775), 1.0e-5));
+		Vessel->RestoreStageFuelState(0, {0.0});
+		TestTrue(TEXT("Empty fuel state uses the dry distribution"),
+			Vessel->CenterOfMassLocalM.Equals(FVector(0.109756, 0.0, 3.531707), 1.0e-5));
+
+		Vessel->RefillAllStageFuel();
+		const double OrbitRadiusM = Home.SurfaceRadiusM + FMath::Max(300000.0, Home.AtmosphereTopM + 50000.0);
+		const double OrbitSpeedMps = FMath::Sqrt(Home.GM / OrbitRadiusM);
+		Vessel->SetBodyRelativeState(Home.Handle, FVector(OrbitRadiusM, 0.0, 0.0),
+			FVector(0.0, OrbitSpeedMps, 0.0));
+		Vessel->SetActorRotation(FQuat::Identity);
+		Vessel->SetRemoteControlActive(true);
+		Vessel->SetSasMode(static_cast<int32>(ECosmVesselSasMode::Off));
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("producing torque from the offset engine in vacuum"), [this](ACosmPlayerController& Controller)
+	{
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		if (Vessel->GetThrottle() < 0.15 || Vessel->GetThrustTorqueLocalNm().IsNearlyZero())
+		{
+			return false;
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+		TestTrue(TEXT("The test vessel is still in manual flight"), !Vessel->IsOnRails());
+		const FCosmPartMassState* Tank = Vessel->GetPartMassStates().FindByPredicate(
+			[](const FCosmPartMassState& Part) { return Part.DefinitionIndex == 1; });
+		TestTrue(TEXT("Only the attached tank supplies fuel"), Tank && Vessel->GetFuelKg() < 1800.0
+			&& FMath::IsNearlyEqual(Tank->FuelKg, Vessel->GetFuelKg()));
+		TestEqual(TEXT("The offset engine produces the expected lateral moment"),
+			Vessel->GetThrustTorqueLocalNm().Y / Vessel->GetThrottle(), -56435.64, 20.0);
+		TestTrue(TEXT("The thrust rotates the craft toward negative X"), Vessel->GetActorUpVector().X < -0.001);
+		Vessel->SetRemoteControlActive(false);
+		Vessel->CutThrottle();
 		return true;
 	});
 	AddCommand(Scenario);

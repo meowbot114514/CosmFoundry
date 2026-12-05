@@ -17,6 +17,15 @@ struct FCosmVesselAutomationCommand
 	float ThrottleAxis = 0.0f;
 };
 
+/** Mass of an attached part, derived from the current stage fuel. */
+struct FCosmPartMassState
+{
+	int32 DefinitionIndex = INDEX_NONE;
+	FVector CenterLocalM = FVector::ZeroVector;
+	double FuelKg = 0.0;
+	double MassKg = 0.0;
+};
+
 class UStaticMeshComponent;
 class UCameraComponent;
 class USpringArmComponent;
@@ -44,9 +53,8 @@ enum class ECosmVesselSasMode : uint8
 /**
  * A vessel with two motion modes, mirroring the KSP contract:
  *
- * - OFF-RAILS (physics): Chaos rigid body near surfaces / in atmosphere.
- *   Custom gravity from CosmOrbital, thrust + attitude via inputs.
- *   Time warp is locked to 1x in this mode.
+ * - OFF-RAILS (manual): custom double-precision flight physics with gravity
+ *   from CosmOrbital, thrust and attitude input.
  *
  * - ON-RAILS (analytic): above the atmosphere, the state is converted into
  *   Keplerian elements and the vessel becomes an exact function of universe
@@ -110,9 +118,7 @@ public:
 	TArray<FVector> PartFlexOffsetCm;
 	TArray<FVector> PartFlexVelCm;
 	FVector CenterOfMassLocalM = FVector::ZeroVector;
-	double AirframeLengthM = 10.0;
 	double GroundContactClearanceM = 40.0;
-	FVector AeroAngularVelocityRad = FVector::ZeroVector;
 
 	/** Reentry heating state. */
 	double HeatFluxWm2 = 0.0;
@@ -142,6 +148,9 @@ public:
 	const FCosmVesselStats& GetStats() const { return Stats; }
 	double GetFuelKg() const { return FuelKg; }
 	double GetFuelCapacityKg() const { return FuelCapacityKg; }
+	const TArray<FCosmPartMassState>& GetPartMassStates() const { return PartMassStates; }
+	/** Last manual-step thrust torque about the wet centre of mass, in craft-local N m. */
+	const FVector& GetThrustTorqueLocalNm() const { return ThrustTorqueLocalNm; }
 	double GetTotalActiveFuelKg() const
 	{
 		double Total = 0.0;
@@ -418,6 +427,12 @@ protected:
 
 	/** Manual flight is integrated in this body-relative frame (double). */
 	FCosmBodyHandle ManualBody;
+	TArray<FCosmPartMassState> PartMassStates;
+	FVector InertiaDiagonalLocalKgM2 = FVector(1.0);
+	FVector StageThrustCenterLocalM = FVector::ZeroVector;
+	FVector ThrustTorqueLocalNm = FVector::ZeroVector;
+	FVector ManualAngularVelocityLocalRad = FVector::ZeroVector;
+
 	FVector ManualRelPosM = FVector::ZeroVector;
 	FVector ManualRelVelMps = FVector::ZeroVector;
 

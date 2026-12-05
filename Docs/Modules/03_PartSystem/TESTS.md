@@ -11,6 +11,7 @@
 | PART-A03 | `CosmFoundry.Part.UnknownId` | 未知 PartId 返回 null | PASS |
 | PART-A04 | `CosmFoundry.Core.SaveRoundTrip` | `FCosmPartState` 入档/读回 | PASS |
 | PART-A05 | `CosmFoundry.Part.ModuleLifecycle` | OnStart/OnTick/stage | DOING（接口骨架已存在） |
+| PART-A06 | `CosmFoundry.Baseline.PartMassAndThrust` | VAB 发射三部件样船，校验满油、半油及空箱质心、剩余燃料质量和偏置推力力矩 | PASS（2026-12-05，游戏无渲染） |
 
 ### PART-A02 期望
 

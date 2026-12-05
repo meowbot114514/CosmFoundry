@@ -32,6 +32,8 @@ VirtualThrottleAxis / VirtualYaw/Pitch/Roll
 
 `ApplyVirtualInputs` 把面板输入合并到轴值；`CutThrottle` 立即归零。
 
+Manual 使用装配局部坐标计算湿质心，位置单位为米。同一级的剩余燃料按油箱容量比例分配，兼容现有分级燃料存档。部件惯量以包围盒近似并折算到湿质心。当前级发动机沿飞行器局部 +Z 施力，安装位置决定其对湿质心的力矩。燃料消耗与位置积分使用相同的模拟时段。
+
 ## 2. SAS
 
 `ECosmVesselSasMode`：
