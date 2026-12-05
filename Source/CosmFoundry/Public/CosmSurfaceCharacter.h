@@ -11,16 +11,8 @@ class UPointLightComponent;
 class ACosmLocalMapActor;
 
 /**
- * Third-person explorer for the separate, RimWorld-style surface world.
- *
- * This pawn only exists in the local surface map world. It has no knowledge of
- * planets, orbits or the space world: it walks on the local tile heightfield,
- * jumps with the landing site's gravity, and uses the local map actor for all
- * ground queries.
- *
- * Movement is deliberately heightfield-glued (no CharacterMovement physics):
- * the local map is a generated tile map and a proper EVA/colonist controller
- * (collision, animation, inventory) belongs to the content phase.
+ * Third-person walking pawn for the local surface world. The shared-world
+ * EVA pawn reuses its input, jump and camera calculations with its own terrain.
  */
 UCLASS()
 class COSMFOUNDRY_API ACosmSurfaceCharacter : public APawn
@@ -38,16 +30,6 @@ public:
 	void SetVirtualMoveInput(float Forward, float Right);
 	void RequestJump();
 
-	/** Shared-world EVA: authoritatively place the character at map-local
-	 *  coordinates. The local position is kept in double precision across
-	 *  floating-origin rebases. */
-	void SetLocalPosition(double X, double Y);
-
-	/** Shared-world EVA: F boards the nearby vessel instead of leaving the
-	 *  (nonexistent) surface level. Also enables the suit lamp on the night
-	 *  side of an airless moon. */
-	void SetBoardVesselHint(bool bEnable);
-
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<UCapsuleComponent> Capsule;
 
@@ -61,6 +43,11 @@ public:
 	TObjectPtr<UPointLightComponent> SuitLight;
 
 protected:
+	virtual void UpdateWalking(float DeltaSeconds);
+	FVector GetWalkDirection(const FVector& Up, const FVector& FallbackForward) const;
+	void AdvanceJump(double DeltaSeconds, double GravityMps2);
+	FVector GetCameraPositionWorldCm(const FVector& HeadWorldCm, const FVector& Up) const;
+
 	void InputForward(float Value);
 	void InputRight(float Value);
 	void InputJump();
@@ -103,7 +90,6 @@ protected:
 	double VerticalOffsetM = 0.0;
 	double VerticalVelocityMps = 0.0;
 	bool bGrounded = true;
-	bool bBoardVesselHint = false;
 
 	/** Authoritative position in the local map's tangent plane. Keeping this
 	 *  here avoids feeding world-space origin rebases back into the character

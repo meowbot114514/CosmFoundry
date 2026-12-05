@@ -1,6 +1,6 @@
 # 02 · Planet & Terrain — 当前进度
 
-> 更新：2026-12-04
+> 更新：2026-12-05
 > 成熟度：Beta  
 > 完成度：86%
 
@@ -21,7 +21,7 @@
 ## 1. 本次完成
 
 - **PQS-only 默认**：`bUseLocalTileSurface` 默认 false；shell + PQS 负责从轨道到地面；`-CosmTileSurface` 仅回滚。
-- **EVA 退出清理**：退出 EVA 后销毁遗留 local tile 并恢复 PQS/球壳，避免 tile 永久压制 PQS。
+- 共享世界的 EVA 以 PQS 提供地面与相机高度，流式观察焦点随玩家角色切换。
 - **LOD 滞回修复**：`PrevSplitNodes` 保存上一帧分裂集合，`SplitHysteresis` 真正生效。
 - **显示叶集合**：`DisplayLeaves` 区分“期望叶”和“实际显示叶”，邻居查询不再 fan 到未显示的同级块。
 - **邻居拓扑重建**：`MaybeRebuildNeighborEdges` 在邻居变粗/跨面变化时按预算异步重建；重建复用视觉组件并同步碰撞。
@@ -40,10 +40,10 @@
 远景：UCosmPlanetShellComponent（全球图/球壳）
 近景：UCosmTerrainLODComponent（PQS 四叉树，直到地面）
 物理：AVessel 高度场弹簧接触 + 每块精确碰撞孪生
-EVA ：仍通过 ACosmLocalMapActor（临时桥）
+EVA ：ACosmEvaCharacter 通过 ACosmPlanetActor::SampleSurface 采样高度
 ```
 
-三层中的 local tile 已退出飞行/着陆主路径，但 EVA 仍使用。
+local tile 用于独立地表世界与 `-CosmTileSurface` 的飞行路径。
 
 ## 3. 实机多星球测试记录（2026-12-01）
 
@@ -260,7 +260,7 @@ QA 入口：
 ## 9. 仍存在的风险
 
 1. **跨面未对齐层级**：差 1 级且 `GridRes` 为偶数时已 fan；fallback 层级差超过 `GridRes` 覆盖范围或奇数分辨率时回退 skirt。
-2. **EVA tile 桥**：按 E 进入 EVA 仍会 spawn local tile 并压制 PQS；与“去掉 tile 层”的最终目标不一致。
+2. **EVA 地表交互**：角色通过高度采样步行，障碍物碰撞和水下移动待实现。
 3. **fallback 碰撞范围**：只覆盖焦点 50 km 内；极远 fallback 仍无碰撞，依赖高度场/远处不需要。
 4. **水面/水文**：PQS 海洋球与地形水、local tile 水文尚未统一。
 5. **精确碰撞成本**：高 LOD 可见块多时，碰撞 cook 成本需测量。
@@ -283,7 +283,7 @@ QA 入口：
 
 1. 统一 PQS 水面（PLAN-T15）。
 2. 实测 100 km→地面→低空巡航，记录裂缝/抖动（PLAN-T16）。
-3. 评估 EVA 迁移 PQS 的最小路径（PLAN-T17）。
+3. 复跑 PQS 地表 EVA 的视角和坡面验收（PLAN-T17）。
 4. 跨面 fanning 已覆盖 2:1/偶数 GridRes；继续观察未对齐层级回退 skirt 的实际表现。
 
 验收：

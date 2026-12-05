@@ -7,6 +7,7 @@
 #include "CosmBuildManager.h"
 #include "CosmContentCatalog.h"
 #include "CosmConstructionSite.h"
+#include "CosmEvaCharacter.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmLocalMapActor.h"
 #include "CosmManeuverNode.h"
@@ -714,6 +715,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineLandingAndEva, "CosmFoundry.Baseli
 bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 {
 	const TSharedRef<TWeakObjectPtr<AVessel>> Lander = MakeShared<TWeakObjectPtr<AVessel>>();
+	const TSharedRef<TWeakObjectPtr<ACosmEvaCharacter>> Exterior = MakeShared<TWeakObjectPtr<ACosmEvaCharacter>>();
+	const TSharedRef<FVector> StartRelM = MakeShared<FVector>(FVector::ZeroVector);
 	FGameplayScenario* Scenario = new FGameplayScenario(*this);
 	Scenario->AddStep(TEXT("setting up a short drop over the existing equator base"), [this, Lander](ACosmPlayerController& Controller)
 	{
@@ -745,7 +748,7 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		Vessel->AlignToLaunchPad(PadUp, PadForward);
 		return true;
 	});
-	Scenario->AddStep(TEXT("PQS touchdown and the shared-world EVA entry"), [this, Lander](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("PQS touchdown and the shared-world EVA entry"), [this, Lander, Exterior](ACosmPlayerController& Controller)
 	{
 		UWorld& World = *Controller.GetWorld();
 		const UCosmSessionSubsystem* Session = World.GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>();
@@ -755,14 +758,91 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("The landed vessel stays in the space world"), Controller.GetPawn() == Lander->Get() && !Controller.IsSurfaceWorld());
 		TestEqual(TEXT("Landing site is on the home planet"), Session->Landing.PlanetName, HomeBodyName.ToString());
+		ACosmSurfaceCharacter* OtherCharacter = World.SpawnActor<ACosmSurfaceCharacter>();
 		InvokeAction(*this, Controller, TEXT("EnterSurfaceEva"));
-		TestNotNull(TEXT("EVA possesses a surface character"), Cast<ACosmSurfaceCharacter>(Controller.GetPawn()));
+		ACosmEvaCharacter* Character = Cast<ACosmEvaCharacter>(Controller.GetPawn());
+		if (!TestNotNull(TEXT("EVA possesses a newly spawned exterior character"), Character))
+		{
+			return true;
+		}
+		*Exterior = Character;
+		const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		TestTrue(TEXT("The same origin now follows the exterior character"), Origin->GetFocusActor() == Character);
+		TestTrue(TEXT("The original vessel remains in this world"), Controller.GetEvaVessel() == Lander->Get());
+		TestTrue(TEXT("EVA leaves existing characters in the world"), IsValid(OtherCharacter));
+		TestFalse(TEXT("EVA creates no replacement terrain tile"), static_cast<bool>(TActorIterator<ACosmLocalMapActor>(&World)));
+		InvokeAction(*this, Controller, TEXT("EnterSurfaceEva"));
+		TestTrue(TEXT("Repeated egress keeps the current exterior character"), Controller.GetPawn() == Character);
 		return true;
 	});
-	Scenario->AddStep(TEXT("boarding the original vessel after EVA"), [this, Lander](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("walking input after possession"), [this, Exterior, StartRelM](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (GetHomeBody(*this, World, Home) && Exterior->IsValid())
+		{
+			const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+			*StartRelM = Origin->ToUniverseM(Exterior->Get()->GetActorLocation()) - Home.UniPosM;
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("walking on the planet's own surface"), [this, Exterior, StartRelM](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home)
+			|| !TestTrue(TEXT("The exterior character remains controlled while walking"),
+				Exterior->IsValid() && Controller.GetPawn() == Exterior->Get()))
+		{
+			return true;
+		}
+		const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		const FVector RelM = Origin->ToUniverseM(Exterior->Get()->GetActorLocation()) - Home.UniPosM;
+		if (FVector::VectorPlaneProject(RelM - *StartRelM, StartRelM->GetSafeNormal()).Size() < 1.0)
+		{
+			return false;
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+		FCosmSurfaceSample Surface;
+		const ACosmPlanetActor* Planet = Exterior->Get()->GetSurfacePlanet();
+		if (TestTrue(TEXT("The planet provides ground at the character's position"),
+			Planet && Planet->SampleSurface(Home.Handle, Home.UniverseTimeSec, RelM, Surface)))
+		{
+			const double ClearanceM = RelM.Size() - Surface.DatumRadiusM - Surface.GetSurfaceHeightM();
+			TestTrue(TEXT("The character walks at standing height above PQS"), FMath::IsNearlyEqual(ClearanceM, 0.9, 0.05));
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Pressed, 1.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("jump input raises the exterior character"), [this, Exterior](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmSurfaceSample Surface;
+		if (!TestTrue(TEXT("The EVA character has a planetary surface beneath it"), Exterior->IsValid()
+			&& UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, Exterior->Get()->GetActorLocation(), Surface)))
+		{
+			return true;
+		}
+		const double ClearanceM = Surface.BodyRelativeM.Size() - Surface.DatumRadiusM - Surface.GetSurfaceHeightM();
+		if (ClearanceM < 1.1)
+		{
+			return false;
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Released, 0.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("boarding the original vessel after EVA"), [this, Lander, Exterior](ACosmPlayerController& Controller)
 	{
 		InvokeAction(*this, Controller, TEXT("ReturnToSurveyPawn"));
 		TestTrue(TEXT("Boarding returns to the original landed vessel"), Lander->IsValid() && Controller.GetPawn() == Lander->Get());
+		const UCosmOriginSubsystem* Origin = Controller.GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
+		TestTrue(TEXT("Boarding returns origin focus to the vessel"), Origin->GetFocusActor() == Lander->Get());
+		TestFalse(TEXT("Boarding destroys the exterior character"), Exterior->IsValid());
+		InvokeAction(*this, Controller, TEXT("EnterSurfaceEva"));
+		TestNotNull(TEXT("A second EVA spawns a new exterior character"), Cast<ACosmEvaCharacter>(Controller.GetPawn()));
+		InvokeAction(*this, Controller, TEXT("ReturnToSurveyPawn"));
+		TestTrue(TEXT("Repeated EVA still boards the original vessel"), Controller.GetPawn() == Lander->Get());
 		return true;
 	});
 	AddCommand(Scenario);

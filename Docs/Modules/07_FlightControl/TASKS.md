@@ -26,7 +26,7 @@
 | FLT-T13 | 自动驾驶 API | P1 | TODO | 08 接口 | 外部设置油门/姿态/节点；可取消 |
 | FLT-T14 | SAS 自动化测试 | P0 | TODO | 无 | 模式收敛/不振荡 |
 | FLT-T15 | 地图状态恢复测试 | P1 | TODO | 无 | 关闭地图后姿态/时间/pawn 一致 |
-| FLT-T16 | 地表 EVA 迁移 PQS | P1 | TODO | 02 PLAN-T17 | 不再依赖 local tile |
+| FLT-T16 | 地表 EVA 迁移 PQS | P1 | DONE | 02 PLAN-T17 | 角色生成、PQS 步行与登船回收 |
 | FLT-T17 | 相机 PQS 采样优化 | P2 | TODO | 02 | 不穿山且采样成本可控 |
 
 ## 3. 拆分顺序

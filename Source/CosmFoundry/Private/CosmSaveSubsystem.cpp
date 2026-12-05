@@ -17,6 +17,7 @@
 #include "CosmVesselAssembler.h"
 #include "CosmVesselTypes.h"
 
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Misc/EngineVersion.h"
 #include "GameFramework/PlayerController.h"
@@ -388,6 +389,13 @@ AVessel* UCosmSaveSubsystem::FindSaveVessel() const
 		if (AVessel* PawnVessel = Cast<AVessel>(PC->GetPawn()))
 		{
 			return PawnVessel;
+		}
+		if (const ACosmPlayerController* CosmPC = Cast<ACosmPlayerController>(PC))
+		{
+			if (AVessel* EvaVessel = CosmPC->GetEvaVessel())
+			{
+				return EvaVessel;
+			}
 		}
 	}
 	for (TActorIterator<AVessel> It(World); It; ++It)

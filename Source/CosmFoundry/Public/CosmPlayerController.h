@@ -11,14 +11,12 @@ class ACosm3DMapPawn;
 class ACosmSurveyPawn;
 class ACosmPlanetActor;
 class ACosmLocalMapActor;
-class ACosmSurfaceCharacter;
 class ACosmSurfaceRocket;
 class AVessel;
 class ACosmVabPawn;
 class UCosmVabSubsystem;
 class UCosmTimeSubsystem;
 class SCosmArchWindow;
-class ADirectionalLight;
 struct FCosmLandingSite;
 struct FCosmVesselFlightState;
 class SWidget;
@@ -57,6 +55,8 @@ public:
 	ACosm3DMapPawn* GetMapPawn() const { return MapPawn.Get(); }
 	bool IsMapMode() const { return bMapMode; }
 	bool IsSurfaceWorld() const { return bSurfaceWorld; }
+	/** Vessel the current EVA departed from, if it is still in the world. */
+	AVessel* GetEvaVessel() const;
 	/** True while the dedicated VAB editor owns the camera and input. */
 	bool IsVabMode() const { return bVabMode; }
 	void SetVabMode(bool bEnable);
@@ -599,7 +599,7 @@ protected:
 		const FCosmManeuverNode& Node,
 		double& OutBurnSec, double& OutLeadSec) const;
 
-	/** Space layer: enter the separate surface world if in near orbit. */
+	/** Assisted landing and EVA in the current world. */
 	void OnLandOnSurface();
 	void OnEnterSurfaceEva();
 
@@ -607,16 +607,16 @@ protected:
 	 *  space world instead of loading the legacy surface level. */
 	bool EnterEvaAtSite(
 		const FCosmLandingSite& Site,
-		ACosmPlanetActor* Planet,
+		ACosmPlanetActor& Planet,
 		const struct FCosmBodyInfo& Info,
-		AVessel* Vessel);
+		AVessel& Vessel);
+	bool BeginEva(AVessel& Vessel, APawn& InteriorPawn, APawn& ExteriorPawn);
 	void ExitEvaInWorld();
-	void UpdateEvaInSpaceWorld(float DeltaSeconds);
+	/** Transfer control before retiring the exterior pawn. A null destination
+	 *  releases EVA for a world restore or controller teardown. */
+	bool CompleteEva(APawn* Destination);
+	void UpdateEva();
 	void UpdateEvaControlRotation();
-	bool EnsureEvaSurfaceMap(
-		const FCosmLandingSite& Site,
-		ACosmPlanetActor* Planet,
-		const struct FCosmBodyInfo& Info);
 
 	/** Surface layer: discard the local map world and restore near orbit. */
 	void OnReturnToSpace();
@@ -654,9 +654,7 @@ protected:
 		const FVector& LandingDir,
 		FCosmLandingSite& OutSite) const;
 
-	/** Spawn/stream the high-detail local patch while a vessel is in the lower
-	 *  atmosphere, and clamp it to the patch's ground. This is the seamless
-	 *  launch/landing path; L still opens the separate EVA tile world. */
+	/** Update shared-world terrain and ground contact for the controlled vessel. */
 	void UpdateSeamlessSurfaceMap(float DeltaSeconds);
 	void RefreshCameraMode(const class AVessel& Vessel, const struct FCosmBodyInfo& Info, double AltitudeM);
 	void ApplyCameraInputMode();
@@ -762,19 +760,12 @@ protected:
 	double LandingProbeMaxStepCm = 0.0;
 	double LandingProbeMaxCamStepCm = 0.0;
 
-	/** Shared-world EVA state. When true the pawn is ACosmSurfaceCharacter in
-	 *  the space world; the landed vessel and its local surface tile remain
-	 *  live instead of being replaced by a separate level. */
+	/** Control handoff between a vessel and its temporary exterior pawn. */
 	bool bEvaMode = false;
 	TWeakObjectPtr<AVessel> EvaVessel;
-	TWeakObjectPtr<ACosmLocalMapActor> EvaMap;
-	TWeakObjectPtr<ACosmPlanetActor> EvaPlanet;
-	TWeakObjectPtr<ACosmSurfaceCharacter> EvaCharacter;
-	FCosmBodyHandle EvaSoi;
+	TWeakObjectPtr<APawn> EvaPawn;
 	double EvaViewYawDeg = 0.0;
 	double EvaViewPitchDeg = -15.0;
-	/** Temporary local fill light while EVA is active in the space world. */
-	TWeakObjectPtr<ADirectionalLight> EvaFillLight;
 
 	void UpdateBuildAim();
 

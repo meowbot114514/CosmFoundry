@@ -36,6 +36,7 @@
 ## 设计与内容
 
 - [VAB 设计](VAB_Design.md)
+- [共享世界地表 EVA](EVA_Design.md)
 - [Mod 接口清单](MOD_INTERFACES.md)
 - [初始 Demo 设计](INITIAL_DEMO.md)
 - [v0.2.0 Release Notes](RELEASE_NOTES_v0.2.0.md)

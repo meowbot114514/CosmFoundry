@@ -2330,13 +2330,12 @@ void ACosmLocalMapActor::EnterMap(APlayerController* PC)
 		}
 	}
 
-	Character = Found;
-	if (Character)
+	if (Found)
 	{
 		const FVector2D Spawn = FindSpawnLocal();
 		const double Height = GetGroundZLocal(Spawn.X, Spawn.Y);
-		Character->SetActorLocation(LocalToWorldCm(Spawn.X, Spawn.Y, Height + 1.0));
-		StreamingFocus = Character;
+		Found->SetActorLocation(LocalToWorldCm(Spawn.X, Spawn.Y, Height + 1.0));
+		StreamingFocus = Found;
 		FocusLocalM = Spawn;
 		FocusChunk = WorldToChunk(Spawn);
 		bHasFocusChunk = true;
@@ -2372,13 +2371,3 @@ void ACosmLocalMapActor::EnterMap(APlayerController* PC)
 
 	bMapActive = true;
 }
-
-void ACosmLocalMapActor::ExitMap()
-{
-	COSM_ARCH_SCOPE_CAT(TEXT("ExitMap"), TEXT("Surface"));
-	bMapActive = false;
-	Character = nullptr;
-	StreamingFocus = nullptr;
-}
-
-

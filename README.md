@@ -12,14 +12,15 @@
 
 ## 当前状态
 
-`main` 是早期开发版本，已合并世界模拟、飞控、内容加载与存档重构。当前可下载的 Windows Release 是重构前的 v0.2.0。
+`main` 是早期开发基线。当前源码包含世界模拟、飞控、内容加载、存档和共享世界地表 EVA。下方提供的 Windows v0.2.0 发布包早于这些源码改动。
 
 | 项目 | 状态 |
 |---|---|
 | 引擎 | Unreal Engine 5.8 / MSVC 14.44 / Windows 10–11 |
 | 世界 | `/Engine/Maps/Entry` 共用入口，运行时进入太空或独立地表场景。模拟使用双精度宇宙坐标。 |
+| EVA | 共享世界地表出舱、步行、跳跃和登船已实现。太空自由飞行和舱内移动处于设计阶段。 |
 | 存档 | 世界存档写入 schema 4，兼容读取 schema 1–3。独立地表火箭支持飞行中保存与重启续飞。 |
-| 自动化 | 合并前通过 31 项 Editor、14 项玩法基线、3 项飞行、2 项地表存档测试及自动转移 smoke。 [CI #35](https://github.com/meowbot114514/CosmFoundry/actions/runs/47369395435) |
+| 自动化 | 2026-12-05 构建 `CosmFoundryEditor` 通过，31 项编辑器自动化和 14 项游戏基线通过，含地表 EVA。合并前的飞行、地表存档和自动转移 smoke 见 [CI #35](https://github.com/meowbot114514/CosmFoundry/actions/runs/47369395435)。 |
 | 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行 |
 | Release | **v0.2.0**：首个 Windows 可运行包（Development 配置，保留开发版 HUD） |
 | 模块文档 | 8 个一级模块 × 5 份文档，CI 校验通过 |
@@ -34,7 +35,7 @@
 
 ## 下载 / Release v0.2.0
 
-这是重构前的首个 Windows 可运行包，采用 Development 配置并保留开发版 HUD。上方 `main` 的功能需要从源码构建。
+这是重构前的首个 Windows 可运行包，采用 Development 配置并保留开发版 HUD。当前开发功能可从源码构建运行。
 
 - [Windows ZIP](https://github.com/meowbot114514/CosmFoundry/releases/download/v0.2.0/CosmFoundry-v0.2.0-Win64.zip)
 - [SHA256 校验文件](https://github.com/meowbot114514/CosmFoundry/releases/download/v0.2.0/CosmFoundry-v0.2.0-Win64.sha256)
@@ -125,7 +126,13 @@ UPlanetDefinition
 - 视觉与碰撞默认共用地形高度函数、`GridRes` 和邻居拼接规则；
 - LOD 滞回、显示叶集合、异步邻居边重建；
 - 海洋球、海岸颜色、气候/生物群系；
-- 太空场景近地默认 PQS-only。EVA 临时地块和独立地表场景使用局部地形。
+- 太空场景近地飞行、着陆和地表 EVA 默认共用 PQS。独立地表场景使用局部地形。
+
+### 地表 EVA
+
+飞船着陆后，按 `E` 或 `Enter` 在同一个世界生成舱外角色。使用 `WASD` 步行、空格跳跃。按 `F` 或 `V` 登船时，先把控制权和浮动原点焦点交回原船，再回收舱外角色。
+
+出舱和登船的控制交接可复用于未来的太空 EVA 和舱内角色。太空方案包含舱门速度继承，以及按相对距离和速度判定登船。EVA 期间保存时，读档会恢复原船控制。[EVA 设计与验证](Docs/EVA_Design.md)
 
 ### 飞船与 VAB
 
@@ -216,6 +223,7 @@ Equator Base（日面赤道陆地）
 
 ```powershell
 .\Scripts\Test\RunTests.cmd
+.\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Baseline.LandingAndEva
 .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Baseline
 .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Flight
 .\Scripts\Test\RunAutoTransferSmoke.ps1
@@ -258,12 +266,14 @@ Equator Base（日面赤道陆地）
 | `F10` | 运行时架构调试器 |
 | `M` | 3D 系统地图 |
 | `B` | 打开/关闭 VAB 机库（需在飞船内） |
-| `V` | 登上最近飞船 / 切换地表载具 |
-| `L` / `E` | 着陆 / 进入地表 EVA |
+| `V` | 接管飞船 / 切换飞船相机或地表载具 / 从 EVA 登船 |
+| `L` | 近表面辅助着陆并进入地表 EVA |
+| `E` / `Enter` | 着陆后出舱 |
+| `F` | 共享世界 EVA 时登回原船 |
 | `Y` | Demo：把视角切回赤道基地 |
 | `Z` | rails / manual |
 | `T` | SAS 开关 / 循环 |
-| `Space` | 分级 |
+| `Space` | 飞船分级 / EVA 跳跃 |
 | `X` | 切断油门 |
 | `K` | 创建机动节点 |
 | `1` / `7` | 固定月球任务 / 对选定目标自动转移 |
@@ -361,6 +371,7 @@ CosmFoundry/
 - [构建与测试](Docs/BUILD_AND_TEST.md)
 - [版本管理](Docs/VERSIONING.md)
 - [存档与飞船配方格式](Docs/SAVE_AND_CRAFT_FORMATS.md)
+- [共享世界地表 EVA](Docs/EVA_Design.md)
 - [本地 Mod 接口](Docs/MOD_INTERFACES.md)
 - [游戏行为基线](Tests/Stage0Baseline.md)
 - [变更记录](CHANGELOG.md)
@@ -376,7 +387,7 @@ CosmFoundry/
 ## 已知限制
 
 1. `ACosmPlayerController` 仍偏大，后续按 Input/Camera、Map、Transfer、NodeBurn、Surface、VAB 拆分。
-2. EVA 仍使用 local tile 临时桥，尚未完全迁移到 PQS。
+2. 地表 EVA 使用行星高度采样。船体和基地障碍物碰撞、舱门交互、太空自由飞行和舱内移动待实现。
 3. 殖民地、任务和完整资源网络仍是骨架；EC/资源流未入档。
 4. 已覆盖发射台至 Dustmoon 捕获。跨行星转移窗口与多级机动节点仍需扩大验证范围。
 5. 低空 PQS 抖动、割裂、地平线裁剪及大气显示衔接仍需专项验证。

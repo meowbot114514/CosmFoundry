@@ -10,13 +10,12 @@
 #include "Camera/PlayerCameraManager.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
-#include "Engine/DirectionalLight.h"
-#include "Components/DirectionalLightComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/PostProcessVolume.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Engine/SkyLight.h"
+#include "Engine/StaticMesh.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -52,6 +51,7 @@
 #include "Cosm3DMapPawn.h"
 #include "CosmBuildManager.h"
 #include "CosmCheats.h"
+#include "CosmEvaCharacter.h"
 #include "CosmFoundryGameMode.h"
 #include "CosmGlobalSurfaceMap.h"
 #include "CosmKepler.h"
@@ -971,7 +971,7 @@ void ACosmPlayerController::Tick(float DeltaTime)
 
 	if (bEvaMode)
 	{
-		UpdateEvaInSpaceWorld(DeltaTime);
+		UpdateEva();
 	}
 	else if (!bSurfaceWorld)
 	{
@@ -983,6 +983,9 @@ void ACosmPlayerController::Tick(float DeltaTime)
 		UpdateNodeBurn();
 		UpdateMissionFlow(DeltaTime);
 		UpdateTransferRoute(DeltaTime);
+	}
+	if (!bSurfaceWorld)
+	{
 		UpdatePlanetLODArbiter();
 	}
 
@@ -1006,12 +1009,15 @@ void ACosmPlayerController::Tick(float DeltaTime)
 			10, 0.0f, FColor(170, 205, 235), GetLookButtonSummary());
 		if (bEvaMode)
 		{
-			const FString PlanetName = EvaMap.IsValid()
-				? EvaMap->GetPlanetName() : FString(TEXT("?"));
+			const ACosmEvaCharacter* SurfacePawn = Cast<ACosmEvaCharacter>(EvaPawn.Get());
+			const ACosmPlanetActor* Planet = SurfacePawn ? SurfacePawn->GetSurfacePlanet() : nullptr;
+			const UPlanetDefinition* Definition = Planet ? Planet->GetPlanetDefinition() : nullptr;
+			const FString PlanetName = Definition ? Definition->DisplayName.ToString() : FString(TEXT("-"));
 			GEngine->AddOnScreenDebugMessage(
 				12, 0.0f, FColor(160, 235, 190),
 				FString::Printf(
-					TEXT("EVA  %s  [F] board vessel  [WASD] walk"), *PlanetName));
+					TEXT("EVA  %s  [WASD] walk  [SPACE] jump  %s"),
+					*PlanetName, GetEvaVessel() ? TEXT("[F] board vessel") : TEXT("Vessel unavailable")));
 		}
 		else if (!bSurfaceWorld)
 		{
@@ -1106,8 +1112,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 		return;
 	}
 
-	// PQS-only flight: an EVA local tile may still be alive after boarding.
-	// Drop it and restore the PQS/shell layers before the vessel logic runs.
+	// Drop any legacy flight tile before running PQS-only vessel logic.
 	if (!bUseLocalTileSurface && SeamlessSurfaceMap.IsValid())
 	{
 		DestroyPatch();
@@ -5771,6 +5776,10 @@ FString ACosmPlayerController::GetSoiTargetSummary() const
 
 void ACosmPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (EndPlayReason == EEndPlayReason::Destroyed && bEvaMode)
+	{
+		CompleteEva(nullptr);
+	}
 	RemoveVirtualLaunchButton();
 	RemoveVirtualControlPanel();
 	RemoveFlightHud();
@@ -5876,9 +5885,9 @@ void ACosmPlayerController::ApplyVirtualInputs()
 	}
 
 	APawn* CurrentPawn = GetPawn();
-	if (ACosmSurfaceCharacter* EvaPawn = Cast<ACosmSurfaceCharacter>(CurrentPawn))
+	if (ACosmSurfaceCharacter* SurfacePawn = Cast<ACosmSurfaceCharacter>(CurrentPawn))
 	{
-		EvaPawn->SetVirtualMoveInput(VirtualMoveInput.X, VirtualMoveInput.Y);
+		SurfacePawn->SetVirtualMoveInput(VirtualMoveInput.X, VirtualMoveInput.Y);
 	}
 	else if (ACosmSurfaceFlyer* Flyer = Cast<ACosmSurfaceFlyer>(CurrentPawn))
 	{
@@ -7600,7 +7609,7 @@ void ACosmPlayerController::ApplyMapVesselInputs()
 void ACosmPlayerController::UpdatePlanetLODArbiter()
 {
 	UWorld* World = GetWorld();
-	if (!World || bEvaMode)
+	if (!World)
 	{
 		return;
 	}
@@ -9591,8 +9600,7 @@ void ACosmPlayerController::OnLandOnSurface()
 		return;
 	}
 
-	// L is only the landing/touchdown key. After touchdown, E enters the
-	// surface/EVA world, so the two actions no longer share one key.
+	// An already landed vessel uses the normal E egress path.
 	if (bSeamlessLanded)
 	{
 		if (GEngine)
@@ -9618,7 +9626,6 @@ void ACosmPlayerController::OnLandOnSurface()
 
 	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
 	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
-	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
 	if (!Origin || !Orbit)
 	{
 		return;
@@ -9636,10 +9643,8 @@ void ACosmPlayerController::OnLandOnSurface()
 		return;
 	}
 
-	FVector UniPosM = Origin->ToUniverseM(CurrentPawn->GetActorLocation());
-	UniPosM = Lander->GetUniversePosMeters();
-
-	const FCosmBodyHandle Soi = Orbit->FindSOIBody(UniPosM);
+	const FCosmBodyHandle Soi = Orbit->FindSOIBodyAtTime(
+		Lander->GetUniversePosMeters(), Lander->GetStateUniverseTimeSec());
 	FCosmBodyInfo Info;
 	if (!Orbit->GetBodyInfo(Soi, Info) || !Info.bHasSurface)
 	{
@@ -9655,7 +9660,12 @@ void ACosmPlayerController::OnLandOnSurface()
 		return;
 	}
 
-	const FVector Relative = UniPosM - Info.UniPosM;
+	FVector Relative;
+	FVector RelVelMps;
+	if (!Lander->GetBodyRelativeState(Soi, Relative, RelVelMps))
+	{
+		return;
+	}
 	const double DistanceM = Relative.Size();
 	if (DistanceM < 1.0)
 	{
@@ -9800,543 +9810,37 @@ void ACosmPlayerController::OnLandOnSurface()
 		return;
 	}
 
-	UGameInstance* GameInstance = World->GetGameInstance();
-	UCosmSessionSubsystem* Session = GameInstance
-		? GameInstance->GetSubsystem<UCosmSessionSubsystem>() : nullptr;
-	if (!Session)
+	FCosmSurfaceSample Surface;
+	if (!PlanetActor->SampleSurface(Soi, Info.UniverseTimeSec, LandingDir * Info.SurfaceRadiusM, Surface))
 	{
-		ShowMessage(TEXT("Session subsystem unavailable"), FColor::Red);
+		ShowMessage(TEXT("Could not sample the landing surface"), FColor::Red);
 		return;
 	}
-
-	Session->SpaceTimeSec = Time ? Time->GetUniverseTime() : 0.0;
-	Session->Landing = Site;
-	// This path used to load the legacy flat surface level. Now the landing
-	// stays in the shared space world and enters EVA on the local tile.
-	Session->bSurfaceMode = false;
-
-	if (!EnsureEvaSurfaceMap(Site, PlanetActor, Info))
-	{
-		ShowMessage(TEXT("Could not build the local EVA tile"), FColor::Red);
-		return;
-	}
-
-	ACosmLocalMapActor* Map = SeamlessSurfaceMap.Get();
-	if (Lander && Map)
-	{
-		const FVector2D LandingLocal = Map->GetLandingPointLocalM();
-		const double GroundZ = Map->GetGroundZLocal(
-			LandingLocal.X, LandingLocal.Y);
-		const FVector WorldCm = Map->LocalToWorldCm(
-			LandingLocal.X, LandingLocal.Y, GroundZ + 40.0);
-		const FVector UniM = Origin->ToUniverseM(WorldCm);
-		const FVector RelPos = UniM - Info.UniPosM;
-		Lander->SetBodyRelativeState(Info.Handle, RelPos, FVector::ZeroVector);
-		Lander->AlignToLaunchPad(
-			Site.Direction, Lander->GetActorForwardVector());
-		Lander->SetLandedSleep(true);
-		bSeamlessLanded = true;
-		SeamlessTouchdownDir = Site.Direction;
-		SeamlessTouchdownRadiusM = RelPos.Size();
-		SeamlessSurfacePlanet = PlanetActor;
-	}
-
-	ShowMessage(
-		FString::Printf(
-			TEXT("Landed at %s / %s (seed %d) - entering shared-world EVA"),
-			*Site.PlanetName, *Site.BiomeName, Site.Seed),
-		FColor::Green);
-
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmLand: landing body=%s target=%s alt=%.1f km tile=%s sharedEVA=%d"),
-		*Info.Name.ToString(),
-		IntendedName.IsEmpty() ? TEXT("none") : *IntendedName,
-		AltitudeM / 1000.0, *Site.TileName, Lander ? 1 : 0);
-
-	if (!EnterEvaAtSite(Site, PlanetActor, Info, Lander))
-	{
-		ShowMessage(TEXT("Could not enter shared-world EVA"), FColor::Red);
-	}
-}
-
-void ACosmPlayerController::OnEnterSurfaceEva()
-{
-	COSM_ARCH_SCOPE_CAT(TEXT("OnEnterSurfaceEva"), TEXT("Surface"));
-	if (bVabMode)
-	{
-		return;
-	}
-	if (bSurfaceWorld || bEvaMode)
-	{
-		return;
-	}
-	// E is also the vessel yaw axis; stay silent until actually landed so
-	// normal flight input does not spam the HUD.
-	if (!bSeamlessLanded)
-	{
-		return;
-	}
-
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
-	AVessel* Vessel = Cast<AVessel>(GetPawn());
-	if (!Orbit || !Vessel)
-	{
-		return;
-	}
-
-	const FCosmBodyHandle Soi =
-		Orbit->FindSOIBody(Vessel->GetUniversePosMeters());
-	FCosmBodyInfo Info;
-	if (!Orbit->GetBodyInfo(Soi, Info) || !Info.bHasSurface)
-	{
-		return;
-	}
-	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Soi);
-	if (!Planet)
-	{
-		return;
-	}
-
-	const FVector RelPos = Vessel->GetUniversePosMeters() - Info.UniPosM;
-	const FVector Dir = RelPos.GetSafeNormal();
-	FCosmLandingSite Site;
-	if (!MakeLandingSiteForDirection(Planet, Dir, Site))
-	{
-		return;
-	}
+	const double TouchdownRadiusM = Surface.DatumRadiusM + Surface.GetSurfaceHeightM()
+		+ Lander->GetGroundContactClearanceM();
+	Lander->SetBodyRelativeState(Soi, LandingDir * TouchdownRadiusM, FVector::ZeroVector);
+	Lander->AlignToLaunchPad(LandingDir, Lander->GetActorForwardVector());
+	Lander->SetLandedSleep(true);
+	bSeamlessLanded = true;
+	SeamlessTouchdownDir = LandingDir;
+	SeamlessTouchdownRadiusM = TouchdownRadiusM;
 	if (UGameInstance* GameInstance = World->GetGameInstance())
 	{
-		if (UCosmSessionSubsystem* Session =
-			GameInstance->GetSubsystem<UCosmSessionSubsystem>())
+		if (UCosmSessionSubsystem* Session = GameInstance->GetSubsystem<UCosmSessionSubsystem>())
 		{
 			Session->Landing = Site;
 		}
 	}
-	if (!EnterEvaAtSite(Site, Planet, Info, Vessel))
-	{
-		CosmShowMessage(
-			TEXT("Could not enter shared-world EVA (local tile unavailable)"),
-			FColor::Orange);
-	}
-}
 
-bool ACosmPlayerController::EnsureEvaSurfaceMap(
-	const FCosmLandingSite& Site,
-	ACosmPlanetActor* Planet,
-	const FCosmBodyInfo& Info)
-{
-	if (!Planet || Site.PlanetName.IsEmpty())
-	{
-		return false;
-	}
-	UWorld* World = GetWorld();
-	UCosmOriginSubsystem* Origin = World
-		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
-	if (!World || !Origin)
-	{
-		return false;
-	}
-
-	// Large planets can have a landing point beyond the half-width of a
-	// level-6 cube tile (the gnomonic offset is measured in metres, not tile
-	// fractions). Building that tile leaves the character outside its mesh and
-	// the EVA view goes black. Fall back to a landing-centred local frame when
-	// the point would not be covered by the streamed tile.
-	FCosmLandingSite MapSite = Site;
-	if (Site.TileLevel > 0 && Site.TileSizeM > 0.0)
-	{
-		const double HalfTileM = Site.TileSizeM * 0.5;
-		const double OffsetM = FMath::Sqrt(
-			Site.TileLocalX * Site.TileLocalX
-			+ Site.TileLocalY * Site.TileLocalY);
-		if (OffsetM > HalfTileM * 0.95)
-		{
-			UE_LOG(LogTemp, Warning,
-				TEXT("CosmEVA: landing offset %.0f m exceeds tile half %.0f m on %s; using landing-centred map"),
-				OffsetM, HalfTileM, *Site.PlanetName);
-			MapSite.TileLevel = 0;
-			MapSite.TileFace = 0;
-			MapSite.TileX = 0;
-			MapSite.TileY = 0;
-			MapSite.TileSizeM = 0.0;
-			MapSite.TileLocalX = 0.0;
-			MapSite.TileLocalY = 0.0;
-		}
-	}
-
-	ACosmLocalMapActor* Map = SeamlessSurfaceMap.Get();
-	if (Map && (Map->GetTileName() != MapSite.TileName
-		|| SeamlessSurfacePlanet.Get() != Planet))
-	{
-		Map->Destroy();
-		SeamlessSurfaceMap.Reset();
-		SeamlessSurfacePlanet.Reset();
-		Map = nullptr;
-	}
-	if (!Map)
-	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.SpawnCollisionHandlingOverride =
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		Map = World->SpawnActor<ACosmLocalMapActor>(
-			ACosmLocalMapActor::StaticClass(), FTransform::Identity, SpawnParams);
-		if (!Map)
-		{
-			return false;
-		}
-		Map->Tags.Add(TEXT("CosmOwned"));
-		Map->SetPlanetDefinition(Planet->GetPlanetDefinition());
-		Map->SetTerrainSampler(Planet->GetSampler());
-		// EVA can start from an instant L landing, so build every ring now;
-		// the seamless prewarm path may still defer rings until later.
-		// Airless worlds have no sea-level datum: align the tile to the local
-		// patch minimum so a landing below the planet datum (Dustmoon craters
-		// can be >1 km below 0) is not spawned under the terrain. Ocean worlds
-		// keep the global sea-level alignment for the coastal handoff.
-		Map->BuildMap(
-			MapSite, FVector::ZeroVector, false, MapSite.bPlanetHasOcean);
-		SeamlessSurfaceMap = Map;
-		SeamlessSurfacePlanet = Planet;
-	}
-
-	// The space world is not a flat local map: orient the tile so local Z is
-	// the planet radial. Without this the character would walk on a plane
-	// fixed to world Z, which is a vertical wall at most landing sites.
-	const FVector Up = Map->GetFrameCenterDirection();
-	const FVector East = Map->GetLandingEast();
-	Map->SetActorRotation(
-		FRotationMatrix::MakeFromXZ(East, Up).Rotator());
-	const FVector AnchorUniM = Info.UniPosM
-		+ Up * (Info.SurfaceRadiusM + Map->GetLocalBaseElevationM());
-	Map->SetActorLocation(Origin->ToWorldCm(AnchorUniM));
-	Map->SetObserverMode(ECosmSurfaceObserverMode::Eva);
-	Map->SetSurfaceVisible(true);
-	bLocalTileActive = true;
-	Planet->SetNearTerrainSuppressed(true);
-	if (Planet->FarShell)
-	{
-		Planet->FarShell->SetVisibility(false, true);
-	}
-
-	EvaMap = Map;
-	EvaPlanet = Planet;
-	EvaSoi = Info.Handle;
-	return true;
-}
-
-bool ACosmPlayerController::EnterEvaAtSite(
-	const FCosmLandingSite& Site,
-	ACosmPlanetActor* Planet,
-	const FCosmBodyInfo& Info,
-	AVessel* Vessel)
-{
-	if (bSurfaceWorld || bEvaMode)
-	{
-		return false;
-	}
-	UWorld* World = GetWorld();
-	UCosmTimeSubsystem* Time = World
-		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	UCosmOriginSubsystem* Origin = World
-		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
-	UCosmOrbitSubsystem* Orbit = World
-		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	if (!World || !Origin || !Orbit)
-	{
-		return false;
-	}
-	if (!EnsureEvaSurfaceMap(Site, Planet, Info))
-	{
-		return false;
-	}
-
-	ACosmLocalMapActor* Map = EvaMap.Get();
-	if (!Map)
-	{
-		return false;
-	}
-
-	// The vessel stays in the shared world. Pin it to the body-fixed rest
-	// state while the player is on foot; throttle wakes it again.
-	EvaVessel.Reset();
-	if (Vessel)
-	{
-		if (!bSeamlessLanded)
-		{
-			const FVector RelPos = Vessel->GetUniversePosMeters() - Info.UniPosM;
-			Vessel->SetBodyRelativeState(Info.Handle, RelPos, FVector::ZeroVector);
-			Vessel->SetLandedSleep(true);
-			bSeamlessLanded = true;
-			SeamlessTouchdownDir = RelPos.GetSafeNormal();
-			SeamlessTouchdownRadiusM = RelPos.Size();
-		}
-		Vessel->SetLandedSleep(true);
-		EvaVessel = Vessel;
-	}
-
-	EvaCharacter = nullptr;
-	Map->SetObserverMode(ECosmSurfaceObserverMode::Eva);
-	Map->EnterMap(this);
-	ACosmSurfaceCharacter* EvaPawn = Map->GetCharacter();
-	if (!EvaPawn)
-	{
-		return false;
-	}
-	EvaCharacter = EvaPawn;
-	EvaMap = Map;
-	EvaPlanet = Planet;
-	EvaSoi = Info.Handle;
-
-	// EnterMap puts the character on the landing point, which is also where
-	// the vessel rests. Offset a few metres so the first frame is not inside
-	// the hull.
-	const FVector2D LandingLocal = Map->GetLandingPointLocalM();
-	const FVector2D SpawnLocal(
-		LandingLocal.X + 12.0, LandingLocal.Y + 8.0);
-	EvaPawn->SetLocalPosition(SpawnLocal.X, SpawnLocal.Y);
-
-	// Start with a level third-person view along the local east direction.
-	const FVector Up = Map->GetActorUpVector();
-	const FVector East = Map->GetActorForwardVector();
-	EvaPawn->SetActorRotation(
-		FRotationMatrix::MakeFromXZ(East, Up).Rotator());
-	EvaPawn->SetBoardVesselHint(Vessel != nullptr);
-	EvaViewYawDeg = 0.0;
-	EvaViewPitchDeg = -12.0;
-	bEvaMode = true;
-	if (Origin)
-	{
-		Origin->SetFocusActor(EvaPawn);
-	}
-	UpdateEvaControlRotation();
-
-	// Airless moons are often on the night side; add a soft local fill so the
-	// EVA terrain is readable without changing the space-world sun globally.
-	if (!EvaFillLight.IsValid())
-	{
-		FActorSpawnParameters LightParams;
-		LightParams.SpawnCollisionHandlingOverride =
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		ADirectionalLight* Fill = World->SpawnActor<ADirectionalLight>(
-			ADirectionalLight::StaticClass(),
-			FTransform(
-				FRotationMatrix::MakeFromX(-Up).Rotator(),
-				FVector::ZeroVector, FVector::OneVector),
-			LightParams);
-		if (Fill)
-		{
-			Fill->Tags.Add(TEXT("CosmOwned"));
-			if (UDirectionalLightComponent* FillComp =
-				Cast<UDirectionalLightComponent>(Fill->GetLightComponent()))
-			{
-				FillComp->SetMobility(EComponentMobility::Movable);
-				// Night-side readability, not daylight. This is further
-				// scaled by the local sun elevation in UpdateEva.
-				FillComp->SetIntensity(0.10f);
-				FillComp->SetLightColor(FLinearColor(0.58f, 0.68f, 1.0f));
-				FillComp->SetCastShadows(false);
-				FillComp->SetAtmosphereSunLight(false);
-			}
-			EvaFillLight = Fill;
-		}
-	}
-
-	if (Time)
-	{
-		Time->SetWarpIndex(0);
-	}
-	if (UGameInstance* GameInstance = World->GetGameInstance())
-	{
-		if (UCosmSessionSubsystem* Session =
-			GameInstance->GetSubsystem<UCosmSessionSubsystem>())
-		{
-			Session->Landing = Site;
-			// Shared-world EVA is not the legacy surface level.
-			Session->bSurfaceMode = false;
-			Session->FlightHandoff = FCosmFlightHandoff{};
-			Session->SpaceTimeSec = Time ? Time->GetUniverseTime() : 0.0;
-		}
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(
-			-1, 4.0f, FColor(120, 255, 170),
-			FString::Printf(
-				TEXT("EVA on %s - shared space world. [F] boards the nearby vessel."),
-				*Map->GetPlanetName()));
-	}
 	UE_LOG(LogTemp, Display,
-		TEXT("CosmEVA: entered shared space world on %s tile=%s vessel=%d"),
-		*Map->GetPlanetName(), *Map->GetTileName(), Vessel ? 1 : 0);
-	return true;
-}
+		TEXT("CosmLand: landing body=%s target=%s alt=%.1f km tile=%s"),
+		*Info.Name.ToString(), IntendedName.IsEmpty() ? TEXT("none") : *IntendedName,
+		AltitudeM / 1000.0, *Site.TileName);
 
-void ACosmPlayerController::ExitEvaInWorld()
-{
-	if (!bEvaMode)
+	if (!EnterEvaAtSite(Site, *PlanetActor, Info, *Lander))
 	{
-		return;
+		ShowMessage(TEXT("Landed. Press E to retry EVA"), FColor::Orange);
 	}
-	AVessel* Vessel = EvaVessel.Get();
-	if (!Vessel)
-	{
-		CosmShowMessage(
-			TEXT("No vessel to board - launch a surface rocket or press F again"),
-			FColor::Orange);
-		return;
-	}
-
-	UWorld* World = GetWorld();
-	UCosmOriginSubsystem* Origin = World
-		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
-	TWeakObjectPtr<ACosmSurfaceCharacter> OldEva = EvaCharacter;
-	ACosmLocalMapActor* Map = EvaMap.Get();
-
-	if (Map)
-	{
-		Map->ExitMap();
-		Map->SetObserverMode(ECosmSurfaceObserverMode::Vessel);
-		Map->SetStreamingFocus(Vessel);
-	}
-	bEvaMode = false;
-	EvaCharacter.Reset();
-
-	Possess(Vessel);
-	Vessel->SetLandedSleep(true);
-	if (EvaFillLight.IsValid())
-	{
-		EvaFillLight->Destroy();
-		EvaFillLight.Reset();
-	}
-	if (Origin)
-	{
-		Origin->SetFocusActor(Vessel);
-	}
-	SetControlRotation(Vessel->GetActorRotation());
-	if (OldEva.IsValid())
-	{
-		OldEva->SetBoardVesselHint(false);
-		OldEva->Destroy();
-	}
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(
-			-1, 3.0f, FColor(120, 235, 180),
-			TEXT("Boarded vessel - W/S throttle, Z manual/rails"));
-	}
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmEVA: returned to vessel %s"),
-		*Vessel->GetName());
-}
-
-void ACosmPlayerController::UpdateEvaControlRotation()
-{
-	if (!bEvaMode)
-	{
-		return;
-	}
-	ACosmLocalMapActor* Map = EvaMap.Get();
-	if (!Map)
-	{
-		return;
-	}
-	const FVector Up = Map->GetActorUpVector();
-	const FVector East = Map->GetActorForwardVector();
-	const FVector North = Map->GetActorRightVector();
-	const double YawRad = FMath::DegreesToRadians(EvaViewYawDeg);
-	const double PitchRad = FMath::DegreesToRadians(EvaViewPitchDeg);
-	const double CosPitch = FMath::Cos(PitchRad);
-	const FVector Look =
-		East * (CosPitch * FMath::Cos(YawRad))
-		+ North * (CosPitch * FMath::Sin(YawRad))
-		+ Up * FMath::Sin(PitchRad);
-	if (!Look.IsNearlyZero())
-	{
-		SetControlRotation(Look.Rotation());
-	}
-}
-
-void ACosmPlayerController::UpdateEvaInSpaceWorld(float DeltaSeconds)
-{
-	(void)DeltaSeconds;
-	if (!bEvaMode)
-	{
-		return;
-	}
-	UWorld* World = GetWorld();
-	UCosmTimeSubsystem* Time = World
-		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	UCosmOriginSubsystem* Origin = World
-		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
-	UCosmOrbitSubsystem* Orbit = World
-		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	if (!World || !Origin || !Orbit || !Time)
-	{
-		return;
-	}
-	Time->SetWarpIndex(0);
-
-	ACosmLocalMapActor* Map = EvaMap.Get();
-	ACosmPlanetActor* Planet = EvaPlanet.Get();
-	if (!Map || !Planet || !EvaCharacter.IsValid())
-	{
-		ExitEvaInWorld();
-		return;
-	}
-
-	FCosmBodyInfo Info;
-	FCosmBodyHandle Soi = EvaSoi;
-	if (!Orbit->GetBodyInfo(Soi, Info))
-	{
-		Soi = Orbit->FindSOIBody(
-			Origin->ToUniverseM(EvaCharacter->GetActorLocation()));
-		if (!Orbit->GetBodyInfo(Soi, Info))
-		{
-			return;
-		}
-		EvaSoi = Soi;
-	}
-
-	// Keep the tile anchored to the moving planet and aligned to its local
-	// radial while the player walks; the floating origin may rebase every
-	// frame but the local map transform follows it.
-	const FVector Up = Map->GetFrameCenterDirection();
-	const FVector East = Map->GetLandingEast();
-	if (ADirectionalLight* Fill = EvaFillLight.Get())
-	{
-		Fill->SetActorRotation(
-			FRotationMatrix::MakeFromX(-Up).Rotator());
-		if (UDirectionalLightComponent* FillComp =
-			Cast<UDirectionalLightComponent>(Fill->GetLightComponent()))
-		{
-			// The landing fill exists to keep the EVA terrain readable, but at
-			// night it must read as faint moonlight, not a second daytime sun.
-			FVector StarUniM;
-			double SunElev = -1.0;
-			if (Orbit->GetBodyPosition(
-				Orbit->GetRootBodyHandle(), StarUniM))
-			{
-				const FVector ToStar =
-					(StarUniM - Info.UniPosM).GetSafeNormal();
-				SunElev = FVector::DotProduct(Up, ToStar);
-			}
-			const float NightT = static_cast<float>(FMath::Clamp(
-				(0.10 - SunElev) / 0.20, 0.0, 1.0));
-			FillComp->SetIntensity(FMath::Lerp(0.28f, 0.11f, NightT));
-		}
-	}
-	Map->SetActorRotation(
-		FRotationMatrix::MakeFromXZ(East, Up).Rotator());
-	const FVector AnchorUniM = Info.UniPosM
-		+ Up * (Info.SurfaceRadiusM + Map->GetLocalBaseElevationM());
-	Map->SetActorLocation(Origin->ToWorldCm(AnchorUniM));
-	UpdateEvaControlRotation();
 }
 
 void ACosmPlayerController::OnReturnToSpace()
@@ -11781,11 +11285,11 @@ void ACosmPlayerController::PrepareForWorldRestore()
 	{
 		ExitVab(false);
 	}
-	if (bEvaMode)
-	{
-		ExitEvaInWorld();
-	}
 	ReleaseFlightWarpForSwitch();
+	if (bEvaMode && !CompleteEva(GetEvaVessel()))
+	{
+		CompleteEva(nullptr);
+	}
 	ClearNavigationTarget();
 }
 

@@ -19,6 +19,7 @@
 | PLAN-A10 | `CosmFoundry.Planetary.VertexPrecision` | 高 LOD 块局部坐标范围与 float 误差 | TODO |
 | PLAN-A11 | `CosmFoundry.Planetary.ChunkPlacementWhilePlanetMoves` | 异步构建、新块上传及边重建期间移动行星，比较跨面边和碰撞组件中心 | PASS |
 | PLAN-A12 | `CosmFoundry.Planetary.PqsShellAltitudeHandoff` | 预热高度、下降交接、上升滞回、可见覆盖丢失时恢复球壳 | PASS |
+| PLAN-A13 | `CosmFoundry.Baseline.LandingAndEva` | 共享世界出舱时保持 PQS，步行高度与行星采样一致 | PASS（2026-12-05） |
 
 ### PLAN-A01 细节
 

@@ -2,6 +2,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/InputComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -139,28 +140,6 @@ void ACosmSurfaceCharacter::RequestJump()
 	InputJump();
 }
 
-void ACosmSurfaceCharacter::SetBoardVesselHint(bool bEnable)
-{
-	bBoardVesselHint = bEnable;
-	if (SuitLight)
-	{
-		SuitLight->SetVisibility(bEnable);
-	}
-}
-
-void ACosmSurfaceCharacter::SetLocalPosition(double X, double Y)
-{
-	LocalXM = X;
-	LocalYM = Y;
-	bLocalPositionValid = true;
-	if (ACosmLocalMapActor* Map = ResolveMap())
-	{
-		const double GroundZ = Map->GetGroundZLocal(LocalXM, LocalYM);
-		SetActorLocation(Map->LocalToWorldCm(
-			LocalXM, LocalYM, GroundZ + CapsuleHalfHeightM + VerticalOffsetM));
-	}
-}
-
 ACosmLocalMapActor* ACosmSurfaceCharacter::ResolveMap()
 {
 	if (MapActor.IsValid())
@@ -184,20 +163,55 @@ void ACosmSurfaceCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	// The character stays put while the player is in the aircraft.
-	if (!IsPlayerControlled())
+	if (IsPlayerControlled())
 	{
-		return;
+		UpdateWalking(DeltaSeconds);
 	}
+}
 
+FVector ACosmSurfaceCharacter::GetWalkDirection(const FVector& Up, const FVector& FallbackForward) const
+{
+	FVector Forward = FVector::VectorPlaneProject(GetControlRotation().Vector(), Up).GetSafeNormal();
+	if (Forward.IsNearlyZero())
+	{
+		Forward = FallbackForward;
+	}
+	const FVector Right = FVector::CrossProduct(Up, Forward);
+	return (Forward * (ForwardInput + VirtualForward) + Right * (RightInput + VirtualRight))
+		.GetClampedToMaxSize(1.0);
+}
+
+void ACosmSurfaceCharacter::AdvanceJump(double DeltaSeconds, double GravityMps2)
+{
+	if (!bGrounded || VerticalOffsetM > 0.0)
+	{
+		VerticalVelocityMps -= GravityMps2 * DeltaSeconds;
+		VerticalOffsetM += VerticalVelocityMps * DeltaSeconds;
+		if (VerticalOffsetM <= 0.0)
+		{
+			VerticalOffsetM = 0.0;
+			VerticalVelocityMps = 0.0;
+			bGrounded = true;
+		}
+	}
+}
+
+FVector ACosmSurfaceCharacter::GetCameraPositionWorldCm(const FVector& HeadWorldCm, const FVector& Up) const
+{
+	const FVector Look = GetControlRotation().Vector();
+	const FVector Side = FVector::CrossProduct(Up, Look).GetSafeNormal();
+	return HeadWorldCm - Look * (CameraDistanceM * 100.0)
+		+ Side * (CameraSideM * 100.0) + Up * (CameraHeightM * 100.0);
+}
+
+void ACosmSurfaceCharacter::UpdateWalking(float DeltaSeconds)
+{
 	ACosmLocalMapActor* Map = ResolveMap();
 	if (!Map)
 	{
 		return;
 	}
 
-	// Local tangent frame of the map. In the legacy flat surface world this
-	// is world X/Y/Z; in the shared space world the map actor is rotated so
-	// local Z is the planet radial and local X/Y are east/north.
 	const FVector LocalUp = Map->GetActorUpVector();
 	const FVector LocalEast = Map->GetActorForwardVector();
 	const FVector LocalNorth = Map->GetActorRightVector();
@@ -216,26 +230,7 @@ void ACosmSurfaceCharacter::Tick(float DeltaSeconds)
 	double LocalX = LocalXM;
 	double LocalY = LocalYM;
 
-	const FRotator ControlRot = GetControlRotation();
-	const FVector WorldLook = ControlRot.Vector();
-	FVector TangentForward = WorldLook
-		- LocalUp * FVector::DotProduct(WorldLook, LocalUp);
-	if (TangentForward.IsNearlyZero())
-	{
-		TangentForward = LocalEast;
-	}
-	TangentForward.Normalize();
-	const FVector TangentRight =
-		FVector::CrossProduct(LocalUp, TangentForward).GetSafeNormal();
-
-	FVector DesiredMove =
-		TangentForward * (ForwardInput + VirtualForward)
-		+ TangentRight * (RightInput + VirtualRight);
-	if (DesiredMove.SizeSquared() > 1.0)
-	{
-		DesiredMove.Normalize();
-	}
-
+	const FVector DesiredMove = GetWalkDirection(LocalUp, LocalEast);
 	if (!DesiredMove.IsNearlyZero())
 	{
 		LocalX += FVector::DotProduct(DesiredMove, LocalEast)
@@ -246,39 +241,17 @@ void ACosmSurfaceCharacter::Tick(float DeltaSeconds)
 			FRotationMatrix::MakeFromXZ(DesiredMove, LocalUp).Rotator());
 	}
 
-	const double TerrainHeightM = Map->GetSurfaceHeightLocal(LocalX, LocalY);
 	const double WalkHeightM = Map->GetGroundZLocal(LocalX, LocalY);
-	const double GravityMps2 = Map->GetGravityMps2();
-
-	// Heightfield jump: vertical offset above the walkable surface.
-	if (!bGrounded || VerticalOffsetM > 0.0)
-	{
-		VerticalVelocityMps -= GravityMps2 * DeltaSeconds;
-		VerticalOffsetM += VerticalVelocityMps * DeltaSeconds;
-		if (VerticalOffsetM <= 0.0)
-		{
-			VerticalOffsetM = 0.0;
-			VerticalVelocityMps = 0.0;
-			bGrounded = true;
-		}
-	}
+	AdvanceJump(DeltaSeconds, Map->GetGravityMps2());
 
 	const double ActorHeightM = WalkHeightM + CapsuleHalfHeightM + VerticalOffsetM;
 	LocalXM = LocalX;
 	LocalYM = LocalY;
 	SetActorLocation(Map->LocalToWorldCm(LocalX, LocalY, ActorHeightM));
 
-	// Third-person camera: behind the view direction with a shoulder offset,
-	// clamped above the ground. The up vector follows the local map so a
-	// shared-world EVA on the side of a planet still has a level horizon.
 	const FVector HeadWorldCm = Map->LocalToWorldCm(
 		LocalX, LocalY, WalkHeightM + EyeHeightM + VerticalOffsetM);
-	const FVector SideDir =
-		FVector::CrossProduct(LocalUp, WorldLook).GetSafeNormal();
-	FVector CameraWorldCm = HeadWorldCm
-		- WorldLook * (CameraDistanceM * 100.0)
-		+ SideDir * (CameraSideM * 100.0)
-		+ LocalUp * (CameraHeightM * 100.0);
+	FVector CameraWorldCm = GetCameraPositionWorldCm(HeadWorldCm, LocalUp);
 
 	const FVector CameraLocal = Map->WorldCmToLocal(CameraWorldCm);
 	const double CameraGroundM = Map->GetGroundZLocal(CameraLocal.X, CameraLocal.Y);
@@ -289,7 +262,7 @@ void ACosmSurfaceCharacter::Tick(float DeltaSeconds)
 	}
 	Camera->SetWorldLocationAndRotation(
 		CameraWorldCm,
-		FRotationMatrix::MakeFromXZ(WorldLook, LocalUp).Rotator());
+		FRotationMatrix::MakeFromXZ(GetControlRotation().Vector(), LocalUp).Rotator());
 
 	int32 TileX = 0;
 	int32 TileY = 0;
@@ -359,7 +332,5 @@ void ACosmSurfaceCharacter::UpdateDebugHud(
 
 	GEngine->AddOnScreenDebugMessage(
 		1, 0.0f, FColor(185, 195, 205),
-		FString::Printf(
-			TEXT("[WASD] walk   [SPACE] jump   [Hold LMB/RMB] look   [= / -] speed   [V] aircraft   [F] %s"),
-			bBoardVesselHint ? TEXT("board vessel") : TEXT("return to orbit")));
+		TEXT("[WASD] walk   [SPACE] jump   [Hold LMB/RMB] look   [= / -] speed   [V] aircraft   [F] return to orbit"));
 }
