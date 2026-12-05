@@ -103,6 +103,20 @@ function Resolve-TestProject {
     return (Resolve-Path $repoProject).Path
 }
 
+function Test-StaleGameModule {
+    param([string]$Project)
+    $moduleTime = Get-DllTime $Project
+    if (-not $moduleTime) { return $false }
+
+    $projectDir = Split-Path $Project -Parent
+    $sourceDirs = @(Join-Path $projectDir 'Source')
+    $sourceDirs += @(Get-ChildItem (Join-Path $projectDir 'Plugins') -Directory -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'Source' })
+    $newerSource = Get-ChildItem -LiteralPath $sourceDirs -Recurse -File -Include '*.cpp','*.h','*.cs' -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -gt $moduleTime } | Select-Object -First 1
+    return $null -ne $newerSource
+}
+
 function Get-ScenarioArgs {
     param([string]$Name)
     switch ($Name) {
@@ -163,6 +177,8 @@ function Start-Game {
         if ($LASTEXITCODE -ne 0) {
             throw "Build failed."
         }
+    } elseif (Test-StaleGameModule $project) {
+        Write-Warning "Game binaries predate the source in $project. Use -BuildFirst to launch the current code."
     }
 
     if ($Name -eq "smoke") {
