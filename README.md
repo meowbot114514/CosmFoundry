@@ -2,6 +2,8 @@
 
 基于 Unreal Engine 5.8 和 C++20 的单机航天模拟与星球殖民框架。
 
+![](https://i.imgs.ovh/2026/12/06/bb8fd93259884bdc56f1db91435b2a40.jpg)
+
 核心模拟（轨道、时间、行星地形、飞船）全部在 C++；内容、星系与星球参数尽量数据驱动。
 
 ![Unreal](https://img.shields.io/badge/Unreal-5.8-313131?logo=unrealengine&logoColor=white)
