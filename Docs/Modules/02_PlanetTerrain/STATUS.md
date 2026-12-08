@@ -1,8 +1,15 @@
 # 02 · Planet & Terrain — 当前进度
 
-> 更新：2026-12-05
+> 更新：2026-12-07
 > 成熟度：Beta  
-> 完成度：86%
+> 完成度：87%
+
+## 殖民地区块网格（P0）
+
+- `BuildGeodesicDual` 提升为公共 `UCosmHexGrid`（`CosmHexGrid.h/.cpp`）：正二十面体细分取对偶、5/6 边形、邻接、方向查询、球面面积与跨度。`UCosmGlobalSurfaceMap` 改为复用，不再保留第二份生成代码。
+- 行星地图频率改由 `UPlanetDefinition::ColonyTileSpanM` 推导（默认 38 km：Foundry-1 64、Ceria 42、Ember 29、Dustmoon 19、Vesper 11），地图与殖民地共用一套单元 ID。
+- 新增 `FCosmTileTerrainSample` + `CosmSampleTileTerrain`：中心与角点采样高度、平面拟合坡度、水陆/海岸/冰盖、气候与生物群系；只读采样，不触碰 PQS/碰撞/材质。
+- 新增 3 项 `CosmFoundry.Colony.HexGrid.*` 自动化：重建确定性、12 个五边形、邻接对称、面积守恒、查询与暴力最近中心一致。全量 47 项通过（2026-12-07）。
 
 ## PQS 异步块定位
 

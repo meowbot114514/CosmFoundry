@@ -34,6 +34,10 @@ namespace CosmVesselAssembler
 	/** Atmospheric survey aircraft (wings + twin jets + fuselage). */
 	COSMVESSEL_API UVesselDefinition* CreateDemoAircraft(UObject* Outer);
 
+	/** Small deep-space signal satellite used by the system-wide stress test. */
+	COSMVESSEL_API UVesselDefinition* CreateSignalSatellite(
+		UObject* Outer, bool bOpticalTerminal = true);
+
 	/** Aggregate mass/thrust/delta-v for the parts at or above MinStage. */
 	COSMVESSEL_API FCosmVesselStats ComputeStats(
 		const UVesselDefinition& Definition,

@@ -13,6 +13,8 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "CosmCheats.h"
 #include "CosmDebris.h"
@@ -630,6 +632,65 @@ void AVessel::UpdatePhysicsMass()
 	}
 }
 
+void AVessel::AttachSignalTestAntenna()
+{
+	if (bHasSignalTestAntenna || !SceneRoot)
+	{
+		return;
+	}
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(
+		nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (!Mesh)
+	{
+		return;
+	}
+	USceneComponent* AttachParent = SceneRoot.Get();
+	UStaticMeshComponent* Antenna = NewObject<UStaticMeshComponent>(
+		this, TEXT("SignalTestAntenna"));
+	Antenna->SetMobility(EComponentMobility::Movable);
+	Antenna->SetStaticMesh(Mesh);
+	Antenna->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Antenna->SetGenerateOverlapEvents(false);
+	Antenna->SetCastShadow(true);
+	Antenna->RegisterComponent();
+	Antenna->AttachToComponent(
+		AttachParent, FAttachmentTransformRules::KeepRelativeTransform);
+	// A small cyan dish/mast on the side of the stock rocket; visual only, it
+	// never enters UVesselDefinition, mass, staging or the VAB part count.
+	Antenna->SetRelativeLocation(FVector(0.0, 220.0, 300.0));
+	Antenna->SetRelativeScale3D(FVector(0.28, 0.28, 1.6));
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(
+		nullptr,
+		TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+	{
+		if (UMaterialInstanceDynamic* MID =
+			UMaterialInstanceDynamic::Create(Base, Antenna))
+		{
+			MID->SetVectorParameterValue(
+				TEXT("Color"), FLinearColor(0.10f, 0.78f, 1.0f, 1.0f));
+			Antenna->SetMaterial(0, MID);
+		}
+	}
+	SignalTestAntennaMesh = Antenna;
+	bHasSignalTestAntenna = true;
+}
+
+FCosmAntennaSpec AVessel::GetSignalTestAntennaSpec() const
+{
+	FCosmAntennaSpec Spec;
+	Spec.Band = TEXT("X");
+	Spec.FrequencyHz = 8.4e9;
+	Spec.TxPowerW = 100.0;
+	Spec.TxGainDbi = 35.0;
+	Spec.RxGainDbi = 35.0;
+	Spec.NoiseFigureDb = 2.0;
+	Spec.BandwidthHz = 5.0e6;
+	Spec.RequiredSnrDb = 3.0;
+	Spec.bCanRelay = true;
+	Spec.MaxRangeM = 5.0e9;
+	return Spec;
+}
+
 void AVessel::InitializeInUniverse(
 	const FVector& InUniPosM, const FVector& InUniVelMps,
 	double InStateTimeSec)
@@ -759,6 +820,13 @@ void AVessel::Tick(float DeltaTime)
 		ManualAngularVelocityLocalRad = FVector::ZeroVector;
 		ThrustTorqueLocalNm = FVector::ZeroVector;
 		AdvanceRails();
+		// SAS is attitude-only, so it is safe while the orbit is analytic. The
+		// map possesses the map pawn and drives the vessel through remote
+		// control; without this branch T did nothing until returning to flight.
+		if (bPlayerControlled || bRemoteControlActive)
+		{
+			ApplySas(FMath::Min(static_cast<double>(DeltaTime), 0.1));
+		}
 	}
 	else
 	{
@@ -1127,6 +1195,10 @@ void AVessel::SetFirstPersonCamera(bool bEnabled)
 		{
 			Part->SetVisibility(!bEnabled, true);
 		}
+	}
+	if (SignalTestAntennaMesh)
+	{
+		SignalTestAntennaMesh->SetVisibility(!bEnabled, true);
 	}
 }
 
@@ -1916,7 +1988,7 @@ void AVessel::InputCycleSas()
 
 void AVessel::ApplySas(double DeltaSeconds)
 {
-	if (SasMode == ECosmVesselSasMode::Off || bOnRails || bLandedSleep)
+	if (SasMode == ECosmVesselSasMode::Off || bLandedSleep)
 	{
 		return;
 	}

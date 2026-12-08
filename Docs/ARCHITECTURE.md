@@ -5,8 +5,9 @@
 ## 1. 模块与依赖
 
 ```text
-CosmFoundry → CosmCore、CosmOrbital、CosmPlanetary、CosmVessel、CosmColony
+CosmFoundry → CosmCore、CosmOrbital、CosmPlanetary、CosmVessel、CosmColony、CosmSignal
 CosmVessel → CosmCore、CosmOrbital
+CosmSignal → CosmCore、CosmOrbital、CosmVessel
 CosmOrbital、CosmPlanetary、CosmColony → CosmCore
 ```
 
@@ -17,6 +18,7 @@ CosmOrbital、CosmPlanetary、CosmColony → CosmCore
 | `CosmOrbital` | 天体注册、带时刻的星历、SOI、Kepler 二体和拼接圆锥曲线 | `UCosmOrbitSubsystem`、`CosmKepler` |
 | `CosmVessel` | 飞船、部件、分级、燃料、气动、SAS、手动积分与解析轨道推进 | `AVessel`、`UVesselDefinition`、`CosmVesselAssembler` |
 | `CosmColony` | 建筑定义、地表放置规则、实时时间施工和资源流 | `UBuildingDefinition`、`UCosmBuildManager` |
+| `CosmSignal` | 深空链路预算、星球遮挡、多频段天线、中继路由 | `FCosmAntennaSpec`、`CosmSignal::EvaluateLink`、`UCosmSignalSubsystem` |
 | `CosmFoundry` | 世界组装、场景同步、按船飞控、玩家交互、内容目录、会话与存档 | `ACosmFoundryGameMode`、`UCosmPlanetSceneSubsystem`、`UCosmFlightControlSubsystem`、`UCosmContentCatalog`、`UCosmSaveSubsystem` |
 
 游戏模块把轨道和地形的值数据传给各域。`UCosmosEventBusSubsystem` 用于发布建造等通知。Mod 定义与稳定 ID 由会话内容目录统一解析。参见 [Mod 接口清单](MOD_INTERFACES.md)。
@@ -65,6 +67,7 @@ UPlanetDefinition
 - `UCosmPlanetGeography` 是行星尺度大陆/海洋/气候的确定性真值。
 - 全球图先生成，球壳读取全球图，PQS 共享同一套 seed/高度函数。
 - PQS 默认 `CollisionGridRes=0`：视觉与碰撞使用同一 `GridRes`、同一邻居 fanning；碰撞是独立组件但几何统一。
+- 球壳/PQS 交接使用覆盖率去抖（0.35 s 进入、0.50 s 丢失宽限），避免流式单帧空洞来回切换造成地表亮度闪烁；实时 `SkyLight` 不再每帧 `RecaptureSky`，银河环境光在 0.32–0.78 空间可见度间平滑过渡。
 - 近地 local tile 暂时退出飞行/着陆主路径；`-CosmTileSurface` 可恢复旧路径。
 - `ACosmLocalMapActor` 提供 EVA、基地及独立地表层所需的局部地表，并负责飞行快照与切平面坐标之间的变换。
 - 烘焙缓存：`Content/CosmPlanetAssets/*.cosmplanet`、`*.cosmhydro`；默认不入库，可用 `-CosmRebakePlanets` 重建。

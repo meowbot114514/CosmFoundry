@@ -132,7 +132,7 @@ UStaticMeshComponent* ACosmVabHangar::AddMesh(
 
 void ACosmVabHangar::AddLight(
 	const FVector& LocM, float Intensity, float RadiusM,
-	const FLinearColor& Color)
+	const FLinearColor& Color, bool bCastShadows)
 {
 	UPointLightComponent* Light = NewObject<UPointLightComponent>(this);
 	if (!Light)
@@ -147,7 +147,7 @@ void ACosmVabHangar::AddLight(
 	Light->SetIntensity(Intensity);
 	Light->SetAttenuationRadius(RadiusM * 100.0f);
 	Light->SetLightColor(Color);
-	Light->SetCastShadows(false);
+	Light->SetCastShadows(bCastShadows);
 	Lights.Add(Light);
 	LightBaseIntensities.Add(Intensity);
 }
@@ -200,6 +200,42 @@ void ACosmVabHangar::BuildHangar()
 	AddMesh(TEXT("ApronFoundation"), Cube, FVector(300, 0, -25), FVector(200, 300, 50),
 		FLinearColor(0.035f, 0.040f, 0.048f, 1.0f));
 
+	// ---- grounded plinth -------------------------------------------------
+	// The bay sits on a terraced concrete plinth. Each step gets wider and
+	// deeper so the 400 m slab reads as planted in the terrain rather than a
+	// box hovering over the curved surface.
+	AddMesh(TEXT("PlinthStep1"), Cube, FVector(0, 0, -5),
+		FVector(424, 324, 10), FLinearColor(0.075f, 0.080f, 0.088f, 1.0f));
+	AddMesh(TEXT("PlinthStep2"), Cube, FVector(0, 0, -16),
+		FVector(448, 348, 12), FLinearColor(0.055f, 0.060f, 0.068f, 1.0f));
+	AddMesh(TEXT("PlinthStep3"), Cube, FVector(0, 0, -32),
+		FVector(472, 372, 20), FLinearColor(0.042f, 0.046f, 0.052f, 1.0f));
+	AddMesh(TEXT("PlinthSkirt"), Cube, FVector(0, 0, -48),
+		FVector(486, 386, 14), FLinearColor(0.030f, 0.034f, 0.040f, 1.0f));
+
+	// Corner buttresses anchor the plinth visually at the four corners.
+	for (int32 CornerX = -1; CornerX <= 1; CornerX += 2)
+	{
+		for (int32 CornerY = -1; CornerY <= 1; CornerY += 2)
+		{
+			const FString Name = FString::Printf(
+				TEXT("PlinthButtress_%d_%d"), CornerX, CornerY);
+			AddMesh(*Name, Cube,
+				FVector(198.0 * CornerX, 138.0 * CornerY, -22),
+				FVector(18, 18, 44),
+				FLinearColor(0.070f, 0.075f, 0.082f, 1.0f));
+		}
+	}
+
+	// A broad concrete pad merges the building footprint with the local
+	// terrain. The real PQS ground remains visible beyond its edge.
+	AddMesh(TEXT("GroundedApron"), Cylinder, FVector(0, 0, 0.05),
+		FVector(520, 520, 0.30),
+		FLinearColor(0.115f, 0.118f, 0.122f, 1.0f));
+	AddMesh(TEXT("ApronGravel"), Cylinder, FVector(0, 0, -0.15),
+		FVector(560, 560, 0.25),
+		FLinearColor(0.085f, 0.086f, 0.090f, 1.0f));
+
 	// Front is deliberately open: a 300 m wide x 200 m tall mouth facing the
 	// planet surface, framed by two columns and a header. This is a hangar,
 	// not a sealed box; the pad apron continues outside.
@@ -212,6 +248,29 @@ void ACosmVabHangar::BuildHangar()
 	AddMesh(TEXT("FrontHeaderStripe"), Cube,
 		FVector(196.5, 0, 190), FVector(0.5, 300, 2),
 		FLinearColor(0.55f, 0.42f, 0.06f, 1.0f), false);
+
+	// Two sliding blast doors. They start parked at the outer edges so the
+	// default VAB view keeps the open-front read; LAUNCH slides them the rest
+	// of the way out while the platform lowers.
+	DoorLeft = AddMesh(TEXT("DoorLeft"), Cube,
+		FVector(198.8, -235, 100), FVector(1.5, 130, 200),
+		DoorColor);
+	DoorRight = AddMesh(TEXT("DoorRight"), Cube,
+		FVector(198.8, 235, 100), FVector(1.5, 130, 200),
+		DoorColor);
+	for (int32 Side = -1; Side <= 1; Side += 2)
+	{
+		const double Y = 235.0 * Side;
+		AddMesh(*FString::Printf(TEXT("DoorRibA%d"), Side), Cube,
+			FVector(197.6, Y - 45.0 * Side, 100), FVector(0.5, 5, 196),
+			FLinearColor(0.42f, 0.26f, 0.08f, 1.0f), false);
+		AddMesh(*FString::Printf(TEXT("DoorRibB%d"), Side), Cube,
+			FVector(197.6, Y + 45.0 * Side, 100), FVector(0.5, 5, 196),
+			FLinearColor(0.42f, 0.26f, 0.08f, 1.0f), false);
+		AddMesh(*FString::Printf(TEXT("DoorHazard%d"), Side), Cube,
+			FVector(197.4, Y, 12), FVector(0.35, 128, 4),
+			FLinearColor(0.72f, 0.55f, 0.06f, 1.0f), false);
+	}
 	if (DoorLeft)
 	{
 		DoorLeftClosed = DoorLeft->GetRelativeLocation();
@@ -227,6 +286,25 @@ void ACosmVabHangar::BuildHangar()
 	if (Platform)
 	{
 		PlatformRaised = Platform->GetRelativeLocation();
+	}
+	// Platform trim, center cross and hazard ring read the lift table as a
+	// machined surface instead of an untextured disc.
+	AddMesh(TEXT("PlatformRim"), Cylinder, FVector(0, 0, 1.52),
+		FVector(41.5, 41.5, 0.06),
+		FLinearColor(0.55f, 0.42f, 0.08f, 1.0f), false);
+	AddMesh(TEXT("PlatformCenterA"), Cube, FVector(0, 0, 1.56),
+		FVector(24, 0.5, 0.03), FLinearColor(0.70f, 0.58f, 0.12f, 1.0f),
+		false);
+	AddMesh(TEXT("PlatformCenterB"), Cube, FVector(0, 0, 1.56),
+		FVector(0.5, 24, 0.03), FLinearColor(0.70f, 0.58f, 0.12f, 1.0f),
+		false);
+	for (int32 Mark = 0; Mark < 12; ++Mark)
+	{
+		const double Angle = 2.0 * UE_DOUBLE_PI * Mark / 12.0;
+		AddMesh(*FString::Printf(TEXT("PlatformHazard%d"), Mark), Cube,
+			FVector(FMath::Cos(Angle) * 19.0, FMath::Sin(Angle) * 19.0, 1.54),
+			FVector(2.0, 0.9, 0.04),
+			FLinearColor(0.72f, 0.55f, 0.06f, 1.0f), false);
 	}
 
 	// 25 m floor grid.
@@ -304,6 +382,63 @@ void ACosmVabHangar::BuildHangar()
 		FVector(280, 0, 1.02), FVector(40, 2, 0.04),
 		FLinearColor(0.60f, 0.45f, 0.08f, 1.0f), false);
 
+	// Flame trench, hold-down clamps and a service access ring. These are the
+	// ground-contact cues that make the pad read as supporting the rocket.
+	AddMesh(TEXT("FlameTrench"), Cylinder, FVector(280, 0, 0.72),
+		FVector(22, 22, 0.35), FLinearColor(0.025f, 0.026f, 0.030f, 1.0f),
+		false);
+	for (int32 Clamp = 0; Clamp < 4; ++Clamp)
+	{
+		const double Angle = UE_DOUBLE_PI * 0.5 * Clamp + UE_DOUBLE_PI * 0.25;
+		AddMesh(*FString::Printf(TEXT("HoldDownClamp%d"), Clamp), Cube,
+			FVector(280 + FMath::Cos(Angle) * 5.0,
+				FMath::Sin(Angle) * 5.0, 2.4),
+			FVector(2.2, 1.4, 2.8),
+			FLinearColor(0.32f, 0.33f, 0.35f, 1.0f));
+	}
+	AddMesh(TEXT("PadCurb"), Cylinder, FVector(280, 0, 0.62),
+		FVector(63, 63, 0.16),
+		FLinearColor(0.42f, 0.40f, 0.34f, 1.0f), false);
+	AddMesh(TEXT("PadApproachLineL"), Cube,
+		FVector(420, -18, 0.22), FVector(220, 0.8, 0.05),
+		FLinearColor(0.72f, 0.62f, 0.18f, 1.0f), false);
+	AddMesh(TEXT("PadApproachLineR"), Cube,
+		FVector(420, 18, 0.22), FVector(220, 0.8, 0.05),
+		FLinearColor(0.72f, 0.62f, 0.18f, 1.0f), false);
+	for (int32 Dash = 0; Dash < 8; ++Dash)
+	{
+		AddMesh(*FString::Printf(TEXT("PadCenterDash%d"), Dash), Cube,
+			FVector(325.0 + Dash * 26.0, 0, 0.23),
+			FVector(10, 0.9, 0.05),
+			FLinearColor(0.72f, 0.62f, 0.18f, 1.0f), false);
+	}
+
+	// Ceiling light fixtures. Emissive boxes give the bay a visible lighting
+	// layout even when the star is on the far side of the planet.
+	const FLinearColor FixtureColor(0.95f, 0.93f, 0.84f, 1.0f);
+	for (int32 X = -1; X <= 1; ++X)
+	{
+		for (int32 Y = -2; Y <= 2; ++Y)
+		{
+			AddMesh(*FString::Printf(TEXT("CeilingFixture_%d_%d"), X, Y), Cube,
+				FVector(X * 95.0, Y * 70.0, 196.5),
+				FVector(10, 3.2, 0.6), FixtureColor, false);
+		}
+	}
+	AddMesh(TEXT("CeilingSpine"), Cube, FVector(0, 0, 197.0),
+		FVector(360, 1.2, 0.4), FLinearColor(0.28f, 0.30f, 0.34f, 1.0f),
+		false);
+	for (int32 Side = -1; Side <= 1; Side += 2)
+	{
+		for (int32 Strip = 0; Strip < 3; ++Strip)
+		{
+			const float Z = 34.0f + Strip * 55.0f;
+			AddMesh(*FString::Printf(TEXT("WallStrip_%d_%d"), Side, Strip), Cube,
+				FVector(0.0, Side * 149.4, Z), FVector(340, 0.35, 2.4),
+				FLinearColor(0.80f, 0.88f, 1.0f, 1.0f), false);
+		}
+	}
+
 	AddLight(FVector(-100, -100, 170), 1000000.0f, 280.0f,
 		FLinearColor(1.0f, 0.95f, 0.86f, 1.0f));
 	AddLight(FVector(-100, 100, 170), 1000000.0f, 280.0f,
@@ -324,6 +459,20 @@ void ACosmVabHangar::BuildHangar()
 		FLinearColor(1.0f, 0.96f, 0.90f, 1.0f));
 	AddLight(FVector(0, 25, 35), 350000.0f, 120.0f,
 		FLinearColor(1.0f, 0.97f, 0.92f, 1.0f));
+	AddLight(FVector(-95, -140, 190), 300000.0f, 120.0f,
+		FLinearColor(0.92f, 0.96f, 1.0f, 1.0f));
+	AddLight(FVector(-95, 140, 190), 300000.0f, 120.0f,
+		FLinearColor(0.92f, 0.96f, 1.0f, 1.0f));
+	AddLight(FVector(95, -140, 190), 300000.0f, 120.0f,
+		FLinearColor(0.92f, 0.96f, 1.0f, 1.0f));
+	AddLight(FVector(95, 140, 190), 300000.0f, 120.0f,
+		FLinearColor(0.92f, 0.96f, 1.0f, 1.0f));
+	AddLight(FVector(-196, 0, 90), 260000.0f, 130.0f,
+		FLinearColor(0.72f, 0.84f, 1.0f, 1.0f));
+	AddLight(FVector(0, -145, 90), 240000.0f, 120.0f,
+		FLinearColor(0.86f, 0.92f, 1.0f, 1.0f));
+	AddLight(FVector(0, 145, 90), 240000.0f, 120.0f,
+		FLinearColor(1.0f, 0.95f, 0.88f, 1.0f));
 	AddLight(FVector(260, -60, 25), 200000.0f, 100.0f,
 		FLinearColor(1.0f, 0.94f, 0.82f, 1.0f));
 	AddLight(FVector(260, 60, 25), 200000.0f, 100.0f,
@@ -397,10 +546,18 @@ void ACosmVabHangar::SetDoorOpen(float Alpha)
 void ACosmVabHangar::SetPlatformLowered(float Alpha)
 {
 	const float T = FMath::Clamp(Alpha, 0.0f, 1.0f);
+	const float LowerCm = 80.0f * T;
 	if (Platform)
 	{
 		Platform->SetRelativeLocation(
-			PlatformRaised + FVector(0.0, 0.0, -80.0 * T));
+			PlatformRaised + FVector(0.0, 0.0, -LowerCm));
+	}
+	// The stack rides the lift table: keeping CraftRoot fixed made the rocket
+	// hover while the platform dropped away under it.
+	if (CraftRoot)
+	{
+		CraftRoot->SetRelativeLocation(
+			FVector(0.0, 0.0, 150.0 - LowerCm));
 	}
 }
 

@@ -67,7 +67,7 @@ OutProduction[resource] += building.ProductionPerSec[resource]
 OutConsumption[resource] += building.ConsumptionPerSec[resource]
 ```
 
-当前只用于 HUD 文本；没有库存、没有建造扣费、没有不足停机。
+`GetNetworkFlows` 仍用于 HUD 汇总；P2 的区块库存、建造扣费、缺料停机与路线输送在 `UCosmColonySubsystem::SimulateEconomy` 中结算。
 
 ## 2. 目标模型
 
@@ -133,7 +133,7 @@ UCosmBuildManager
         4. 建造队列扣费
 ```
 
-v1 仍是全局池；P1 再升级为 proximity graph。
+殖民地 P2 已把全局池升级为区块库存 + 邻接/路线容量与延迟；逐建筑寻路、管道压力和统一飞船容器仍在后续。区块化地块、区块间链路与结算方式见 [殖民地区块架构](../../COLONY_ARCHITECTURE.md)。
 
 ## 3. 质量流率与 Δv
 
@@ -153,7 +153,7 @@ m_dot = Thrust / (Isp * g0)
 | 燃料为负 | 质量/推力异常 | `max(...,0)` | 容器不变量 |
 | 分级后燃料归属错误 | Δv 突变 | 当前只按 stage 数组 | 分离拓扑 + 容器继承 |
 | 电力字段无消费者 | 太阳能/电池无效 | 仅存储 | RES-05 |
-| 殖民地流量不扣库存 | 无限资源 | 仅 HUD | 库存/扣费/停机 |
+| 殖民地流量不扣库存 | 无限资源 | 仅 HUD | P2 已改为区块库存/扣费/停机 |
 | 资源更新顺序不定 | 结果不确定 | 无 | 固定顺序/优先级 |
 | 存档丢失容器 | 读档后燃料/EC 重置 | 无全局存档 | 容器序列化 |
 

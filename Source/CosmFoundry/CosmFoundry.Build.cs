@@ -19,7 +19,8 @@ public class CosmFoundry : ModuleRules
 			"CosmPlanetary",
 			"CosmOrbital",
 			"CosmVessel",
-			"CosmColony"
+			"CosmColony",
+			"CosmSignal"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

@@ -1,0 +1,329 @@
+#include "CosmSignalSubsystem.h"
+
+#include "CosmSignal.h"
+#include "CosmOrbitSubsystem.h"
+#include "CosmVesselActor.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+
+TStatId UCosmSignalSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UCosmSignalSubsystem, STATGROUP_Tickables);
+}
+
+bool UCosmSignalSubsystem::DoesSupportWorldType(
+	const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game
+		|| WorldType == EWorldType::PIE
+		|| WorldType == EWorldType::GamePreview;
+}
+
+void UCosmSignalSubsystem::Deinitialize()
+{
+	GroundStations.Reset();
+	GroundStationBodies.Reset();
+	GroundStationLocalOffsets.Reset();
+	Terminals.Reset();
+	Statuses.Reset();
+	LastBodies.Reset();
+	Super::Deinitialize();
+}
+
+TArray<FCosmAntennaSpec> UCosmSignalSubsystem::MakeDefaultGroundAntennas()
+{
+	TArray<FCosmAntennaSpec> Antennas;
+	Antennas.Add(CosmSignal::MakeAntenna(
+		TEXT("X"), 8.4e9, 1000.0, 60.0, 60.0, 5.0e6, 3.0, true, 5.0e9));
+	Antennas.Add(CosmSignal::MakeAntenna(
+		TEXT("S"), 2.2e9, 500.0, 45.0, 45.0, 2.0e6, 3.0, true, 5.0e7));
+	Antennas.Add(CosmSignal::MakeAntenna(
+		TEXT("OPT"), 1.934e14, 1000.0, 95.0, 95.0, 1000.0, 0.0, true, 1.0e13));
+	return Antennas;
+}
+
+void UCosmSignalSubsystem::RegisterGroundStation(
+	FName Id, const FVector& UniversePosM,
+	const TArray<FCosmAntennaSpec>& Antennas)
+{
+	FCosmSignalTerminal Station;
+	Station.Id = Id;
+	Station.PositionM = UniversePosM;
+	Station.Antennas = Antennas;
+	Station.bGroundStation = true;
+	Station.bRelay = true;
+	GroundStations.Add(MoveTemp(Station));
+	GroundStationBodies.Add(FCosmBodyHandle());
+	GroundStationLocalOffsets.Add(FVector::ZeroVector);
+	bAutoStationsInitialized = true;
+	Recalculate();
+}
+
+void UCosmSignalSubsystem::RegisterGroundStationOnBody(
+	FName Id, FCosmBodyHandle Body, const FVector& BodyLocalOffsetM,
+	const TArray<FCosmAntennaSpec>& Antennas)
+{
+	FCosmSignalTerminal Station;
+	Station.Id = Id;
+	Station.Antennas = Antennas;
+	Station.bGroundStation = true;
+	Station.bRelay = true;
+	UWorld* World = GetWorld();
+	if (UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr)
+	{
+		FVector BodyPos;
+		Station.PositionM = Orbit->GetBodyPosition(Body, BodyPos)
+			? BodyPos + BodyLocalOffsetM : BodyLocalOffsetM;
+	}
+	else
+	{
+		Station.PositionM = BodyLocalOffsetM;
+	}
+	GroundStations.Add(MoveTemp(Station));
+	GroundStationBodies.Add(Body);
+	GroundStationLocalOffsets.Add(BodyLocalOffsetM);
+	bAutoStationsInitialized = true;
+	Recalculate();
+}
+
+void UCosmSignalSubsystem::ClearGroundStations()
+{
+	GroundStations.Reset();
+	GroundStationBodies.Reset();
+	GroundStationLocalOffsets.Reset();
+	bAutoStationsInitialized = false;
+	Statuses.Reset();
+}
+
+void UCosmSignalSubsystem::AddAutoGroundStations()
+{
+	if (!bAutoGroundStations || GroundStations.Num() > 0)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	if (!Orbit)
+	{
+		return;
+	}
+	TArray<FCosmBodyInfo> Bodies;
+	Orbit->GetAllBodies(Bodies);
+	const TArray<FCosmAntennaSpec> Antennas = MakeDefaultGroundAntennas();
+	for (const FCosmBodyInfo& Body : Bodies)
+	{
+		if (!Body.bHasSurface || Body.SurfaceRadiusM <= 0.0)
+		{
+			continue;
+		}
+		FCosmSignalTerminal Station;
+		Station.Id = FName(*FString::Printf(
+			TEXT("DSN_%s"), *Body.Name.ToString()));
+		Station.PositionM = Body.UniPosM
+			+ FVector(Body.SurfaceRadiusM + 1.0, 0.0, 0.0);
+		Station.Antennas = Antennas;
+		Station.bGroundStation = true;
+		Station.bRelay = true;
+		GroundStations.Add(MoveTemp(Station));
+		GroundStationBodies.Add(FCosmBodyHandle{Body.Handle});
+		GroundStationLocalOffsets.Add(
+			FVector(Body.SurfaceRadiusM + 1.0, 0.0, 0.0));
+	}
+	if (GroundStations.Num() > 0)
+	{
+		bAutoStationsInitialized = true;
+	}
+}
+
+void UCosmSignalSubsystem::CollectVessels(
+	TArray<FCosmSignalTerminal>& OutTerminals) const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	for (TActorIterator<AVessel> It(World); It; ++It)
+	{
+		AVessel* Vessel = *It;
+		if (!Vessel)
+		{
+			continue;
+		}
+		FCosmSignalTerminal Terminal;
+		Terminal.Id = Vessel->GetFName();
+		Terminal.PositionM = Vessel->GetUniversePosMeters();
+		const UVesselDefinition* Definition = Vessel->GetVesselDefinition();
+		if (Definition)
+		{
+			for (const FCosmVesselPartInstance& Instance : Definition->Parts)
+			{
+				if (!Instance.Part || !Instance.Part->HasAntenna()
+					|| Instance.Stage < Vessel->GetCurrentStage())
+				{
+					continue;
+				}
+				Terminal.Antennas.Add(Instance.Part->Antenna);
+				Terminal.bRelay |= Instance.Part->Antenna.bCanRelay;
+			}
+		}
+		if (Terminal.Antennas.IsEmpty() && Vessel->HasSignalTestAntenna())
+		{
+			Terminal.Antennas.Add(Vessel->GetSignalTestAntennaSpec());
+			Terminal.bRelay = true;
+		}
+		OutTerminals.Add(MoveTemp(Terminal));
+	}
+}
+
+void UCosmSignalSubsystem::Recalculate()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	AddAutoGroundStations();
+
+	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	// Ground stations anchored to a body must follow it every refresh; a
+	// fixed registration position would leave radar nodes behind as the planet
+	// moves along its orbit.
+	if (Orbit)
+	{
+		for (int32 Index = 0; Index < GroundStations.Num(); ++Index)
+		{
+			if (!GroundStationBodies.IsValidIndex(Index)
+				|| !GroundStationBodies[Index].IsValid()
+				|| !GroundStationLocalOffsets.IsValidIndex(Index))
+			{
+				continue;
+			}
+			FVector BodyPos;
+			if (Orbit->GetBodyPosition(GroundStationBodies[Index], BodyPos))
+			{
+				GroundStations[Index].PositionM =
+					BodyPos + GroundStationLocalOffsets[Index];
+			}
+		}
+	}
+	TArray<FCosmSignalBody> Bodies;
+	if (Orbit)
+	{
+		TArray<FCosmBodyInfo> BodyInfos;
+		Orbit->GetAllBodies(BodyInfos);
+		for (const FCosmBodyInfo& Info : BodyInfos)
+		{
+			const double RadiusM = FMath::Max(
+				Info.SurfaceRadiusM, Info.VisualRadiusM);
+			if (RadiusM <= 0.0)
+			{
+				continue;
+			}
+			FCosmSignalBody& Body = Bodies.AddDefaulted_GetRef();
+			Body.Name = Info.Name;
+			Body.PositionM = Info.UniPosM;
+			Body.RadiusM = RadiusM;
+			Body.AtmosphereTopM = Info.AtmosphereTopM;
+			Body.bOpaque = true;
+		}
+	}
+
+	Terminals.Reset();
+	Terminals.Append(GroundStations);
+	const int32 GroundCount = Terminals.Num();
+	CollectVessels(Terminals);
+	LastBodies = Bodies;
+
+	Statuses.Reset();
+	for (int32 Index = GroundCount; Index < Terminals.Num(); ++Index)
+	{
+		const FCosmSignalTerminal& VesselTerminal = Terminals[Index];
+		FCosmSignalStatus Status;
+		Status.TerminalId = VesselTerminal.Id;
+		if (!VesselTerminal.HasAnyAntenna())
+		{
+			Status.Summary = TEXT("NO ANTENNA");
+			Statuses.Add(MoveTemp(Status));
+			continue;
+		}
+		Status.Route = CosmSignal::FindRouteToGround(
+			VesselTerminal.Id, Terminals, Bodies, 8);
+		Status.bConnected = Status.Route.bConnected;
+		Status.Hops = FMath::Max(0, Status.Route.Path.Num() - 1);
+		if (Status.bConnected)
+		{
+			TArray<FString> Names;
+			for (const FName& Hop : Status.Route.Path)
+			{
+				Names.Add(Hop.ToString());
+			}
+			Status.Summary = FString::Printf(
+				TEXT("%s  |  %d hop(s)  |  min margin %.1f dB  |  %.1f kbps  |  %.1f s"),
+				*FString::Join(Names, TEXT(" > ")),
+				Status.Hops, Status.Route.MinMarginDb,
+				Status.Route.DataRateBps / 1000.0,
+				Status.Route.TotalLatencySec);
+		}
+		else if (!Status.Route.BlockedBy.IsNone())
+		{
+			Status.Summary = FString::Printf(
+				TEXT("NO SIGNAL  |  blocked by %s"),
+				*Status.Route.BlockedBy.ToString());
+		}
+		else
+		{
+			Status.Summary = TEXT("NO SIGNAL  |  link budget / range / relay");
+		}
+		Statuses.Add(MoveTemp(Status));
+	}
+}
+
+void UCosmSignalSubsystem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	if (RefreshIntervalSec <= 0.0f)
+	{
+		// High time warp moves every terminal between frames. Rebuild every
+		// tick so line endpoints do not trail the planet/vessel by a second.
+		Recalculate();
+		return;
+	}
+	RefreshTimer += DeltaTime;
+	if (RefreshTimer >= RefreshIntervalSec)
+	{
+		RefreshTimer = 0.0f;
+		Recalculate();
+	}
+}
+
+FCosmSignalStatus UCosmSignalSubsystem::GetVesselStatus(FName VesselId) const
+{
+	for (const FCosmSignalStatus& Status : Statuses)
+	{
+		if (Status.TerminalId == VesselId)
+		{
+			return Status;
+		}
+	}
+	return FCosmSignalStatus();
+}
+
+FString UCosmSignalSubsystem::GetStatusText() const
+{
+	if (Statuses.IsEmpty())
+	{
+		return TEXT("SIGNAL  no vessels");
+	}
+	FString Text = FString::Printf(
+		TEXT("SIGNAL  %d ground station(s)  |  %d tracked vessel(s)"),
+		GroundStations.Num(), Statuses.Num());
+	for (const FCosmSignalStatus& Status : Statuses)
+	{
+		Text += FString::Printf(TEXT("\n%s  %s"),
+			*Status.TerminalId.ToString(), *Status.Summary);
+	}
+	return Text;
+}

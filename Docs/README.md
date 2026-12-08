@@ -25,6 +25,8 @@
 - [06 Resource System](Modules/06_ResourceSystem/REQUIREMENTS.md)
 - [07 Flight & Control](Modules/07_FlightControl/REQUIREMENTS.md)
 - [08 Agent & Evaluation](Modules/08_AgentEvaluation/REQUIREMENTS.md)
+- [09 Signal System](Modules/09_SignalSystem/REQUIREMENTS.md)
+- [深空信号系统架构](SIGNAL_ARCHITECTURE.md)
 
 ## 运行时与调试
 
@@ -37,6 +39,7 @@
 
 - [VAB 设计](VAB_Design.md)
 - [共享世界地表 EVA](EVA_Design.md)
+- [殖民地区块架构](COLONY_ARCHITECTURE.md)
 - [Mod 接口清单](MOD_INTERFACES.md)
 - [初始 Demo 设计](INITIAL_DEMO.md)
 - [v0.2.0 Release Notes](RELEASE_NOTES_v0.2.0.md)

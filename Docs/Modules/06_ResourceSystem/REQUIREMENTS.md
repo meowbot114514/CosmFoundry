@@ -61,7 +61,7 @@
 - `CosmCheats::bInfiniteFuel`：每 tick 补满。
 - `UPartDefinition::BatteryEC` / `SolarECPerSec` / `RcsThrustN`：字段存在，未消费。
 - `UBuildingDefinition::BuildCost` / `ProductionPerSec` / `ConsumptionPerSec`：字段存在。
-- `UCosmBuildManager::GetNetworkFlows`：全局池求和，仅 HUD 显示；不扣库存/不执行建造成本。
+- `UCosmBuildManager::GetNetworkFlows`：聚合流量供 HUD；P2 已由区块库存/扣费/停机与路线输送接替实际结算。
 
 ## 7. 变更记录
 

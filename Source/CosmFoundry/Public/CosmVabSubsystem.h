@@ -14,6 +14,7 @@ class ACosmLocalMapActor;
 class ADirectionalLight;
 class AVessel;
 class UPartDefinition;
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 class USceneComponent;
 class UVesselDefinition;
@@ -46,6 +47,12 @@ public:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
 	bool EnterVab(ACosmPlayerController* PC);
+	ACosmPlayerController* GetPlayerController() const { return PC.Get(); }
+	FCosmBodyHandle GetHomeBodyHandle() const { return HomeBodyHandle; }
+	bool GetSelectedSiteLocalDir(FVector& OutLocalDir) const;
+	/** VAB orbit button: false = RMB (default), true = LMB. */
+	void SetLeftMouseOrbit(bool bLeft) { bLeftMouseOrbit = bLeft; }
+	bool IsLeftMouseOrbit() const { return bLeftMouseOrbit; }
 	void ExitVab(bool bApplyCraft);
 	bool IsInVab() const { return bInVab; }
 	AVessel* GetEditingVessel() const { return SourceVessel.Get(); }
@@ -64,6 +71,20 @@ public:
 	void SetPendingPart(FName PartId);
 	FName GetPendingPartId() const { return PendingPartId; }
 
+	// ---- drag and drop -------------------------------------------------
+	/** Catalog row LMB down. Starts a press that can become a drag. */
+	void NotifyCatalogPressed(FName PartId);
+	/** True once per catalog click that must not select a pending part. */
+	bool ConsumeCatalogClick();
+	bool IsCatalogDragActive() const
+	{
+		return Interaction == ECosmVabInteraction::CatalogDrag;
+	}
+	/** Human-readable state for the viewport HUD. */
+	FString GetInteractionHint() const;
+	/** Still available for console/test callers: place by screen ray. */
+	bool DropPartAtScreen(FName PartId, const FVector2D& ScreenPos);
+
 	// ---- selection / editing ------------------------------------------
 	void SetSelectedIndex(int32 Index);
 	int32 GetSelectedIndex() const { return SelectedIndex; }
@@ -78,8 +99,21 @@ public:
 	void RotateSelected(bool bYaw);
 	void SetSymmetry(int32 Count) { SymmetryCount = FMath::Clamp(Count, 1, 8); }
 	int32 GetSymmetry() const { return SymmetryCount; }
+	void SetSymmetryMode(ECosmVabSymmetryMode Mode);
+	ECosmVabSymmetryMode GetSymmetryMode() const { return SymmetryMode; }
+	/** Pull the selected part onto the nearest free node / craft centerline. */
+	void FitSelectedToNearest();
 	void AutoStage();
 	void CancelPending();
+
+	// ---- release sequence ----------------------------------------------
+	const TArray<FCosmVabReleaseEvent>& GetReleaseEvents() const { return ReleaseEvents; }
+	/** Move a release event to a new slot, then rebuild stages. */
+	bool MoveReleaseToIndex(int32 SourcePart, int32 TargetSlot);
+
+	// ---- connectivity --------------------------------------------------
+	bool IsPartConnected(int32 Index) const;
+	int32 GetConnectedPartCount() const { return ConnectedPartCount; }
 
 	// ---- 3D gizmo / snapping ------------------------------------------
 	void ToggleSnap();
@@ -203,6 +237,7 @@ private:
 	int32 HoveredIndex = INDEX_NONE;
 	int32 ActiveStage = 0;
 	int32 SymmetryCount = 1;
+	ECosmVabSymmetryMode SymmetryMode = ECosmVabSymmetryMode::Radial;
 	int32 NextSymmetryGroup = 0;
 	int32 MaxStage = 0;
 	int32 SelectedSite = 0;
@@ -211,6 +246,36 @@ private:
 	double CustomSiteLatDeg = 0.0;
 	double CustomSiteLonDeg = 0.0;
 	FName PendingPartId = NAME_None;
+	ECosmVabInteraction Interaction = ECosmVabInteraction::Idle;
+	FName PressPartId = NAME_None;
+	int32 PressPartIndex = INDEX_NONE;
+	FVector2D PressStartMouse = FVector2D::ZeroVector;
+	FVector2D LastMouse = FVector2D::ZeroVector;
+	bool bSuppressCatalogClick = false;
+	FCosmVabDropTarget CurrentDropTarget;
+	FString InteractionHint;
+
+	UPROPERTY()
+	TObjectPtr<UPartDefinition> DragPart;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> GhostMeshes;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> GhostMaterials;
+
+	TArray<int32> PartDragSubtree;
+	TArray<FTransform> PartDragStartTransforms;
+	FVector PartDragPlaneNormal = FVector::ZeroVector;
+	FVector PartDragPlanePoint = FVector::ZeroVector;
+	FVector PartDragStartWorld = FVector::ZeroVector;
+	bool bPartDragMoved = false;
+	bool bPartDragSnapped = false;
+	int32 PartDragSnapParent = INDEX_NONE;
+	ECosmVabAttach PartDragSnapAttach = ECosmVabAttach::Root;
+	TArray<FCosmVabReleaseEvent> ReleaseEvents;
+	mutable TArray<bool> PartConnected;
+	mutable int32 ConnectedPartCount = 0;
 	FString CraftName = TEXT("Foundry Launch Vehicle");
 	FString FilterText;
 	int32 CategoryFilter = 0;
@@ -235,6 +300,53 @@ private:
 	void RebuildPreview();
 	void RecomputeStats();
 	void PushUndo();
+	void UpdateConnectivity() const;
+	void RefreshReleaseEvents();
+	void ApplyReleaseSequence();
+
+	// ---- interaction state machine -------------------------------------
+	void UpdateInteraction();
+	void BeginCatalogDrag();
+	void UpdateCatalogDrag();
+	void CommitCatalogDrop();
+	void CancelCatalogDrag();
+	void BeginPartDrag();
+	void UpdatePartDrag();
+	void EndPartDrag();
+	void DestroyGhostPreview();
+	void UpdateGhostPreview(const FCosmVabDropTarget& Target);
+	bool IsScreenInBuildArea(const FVector2D& ScreenPos) const;
+	bool GetViewportCursorPosition(FVector2D& OutScreenPos) const;
+	bool GetMouseRay(
+		const FVector2D& ScreenPos, FVector& OutOrigin, FVector& OutDir) const;
+	bool ComputeDropTarget(
+		FName PartId, const FVector2D& ScreenPos,
+		FCosmVabDropTarget& OutTarget);
+	int32 FindNearestFreeNodeOnPart(
+		int32 PartIndex, const FVector& ContactWorld,
+		ECosmVabAttach& OutSide, FVector& OutRadialDir,
+		FVector& OutNodeWorld) const;
+	void CommitDropTarget(const FCosmVabDropTarget& Target);
+
+	// ---- symmetry / fitting -------------------------------------------
+	TArray<FTransform> MakeSymmetryTransforms(
+		int32 ParentIndex, ECosmVabAttach Side, const FVector& RadialDir,
+		const UPartDefinition& Child) const;
+	FTransform MirrorTransformAroundParent(
+		const FTransform& ChildTransform, const FTransform& ParentTransform,
+		bool bMirrorX, bool bMirrorY) const;
+	FTransform RotateTransformAroundParent(
+		const FTransform& ChildTransform, const FTransform& ParentTransform,
+		double AngleRad) const;
+	int32 AddSymmetricParts(
+		UPartDefinition* Child, int32 ParentIndex, ECosmVabAttach Side,
+		const FVector& RadialDir, int32 Stage);
+	bool PlacePartFree(
+		UPartDefinition* Child, const FVector& CraftLocalLocation);
+	int32 FindDropPartIndex(const FVector2D& ScreenPos, FVector& OutHitWorld) const;
+	bool FindNearestFreeNode(
+		const FVector2D& ScreenPos, int32& OutParent, ECosmVabAttach& OutSide,
+		FVector& OutRadialDir, double MaxPixels) const;
 
 	// ---- gizmo state --------------------------------------------------
 	bool TryBeginGizmoDrag();
@@ -246,7 +358,7 @@ private:
 	void UpdatePreviewTransforms();
 	bool FindGizmoSnap(
 		FVector& OutAdjustment, int32& OutParent,
-		ECosmVabAttach& OutAttach) const;
+		ECosmVabAttach& OutAttach, double MaxDistanceCm = 45.0) const;
 	void CollectSubtree(int32 Root, TArray<int32>& Out) const;
 	FVector GetPartNodeLocal(int32 Index, bool bTop) const;
 	FVector GetPartCenterLocal(int32 Index) const;
@@ -255,6 +367,7 @@ private:
 
 	ECosmVabGizmoMode GizmoMode = ECosmVabGizmoMode::None;
 	bool bGizmoDragging = false;
+	bool bLeftMouseOrbit = false;
 	bool bGizmoDetached = false;
 	bool bGizmoUndoPushed = false;
 	bool bSnapEnabled = true;

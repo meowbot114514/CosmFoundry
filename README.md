@@ -12,7 +12,7 @@
 
 ## 当前状态
 
-`main` 是源码开发基线。当前分支包含共享世界地表 EVA，以及 manual 飞行的湿质心和偏置推力。Windows v0.2.0 发布包对应更早的源码版本。
+`main` 是源码开发基线。当前分支包含共享世界地表 EVA、manual 飞行、殖民地六边区块、机库拖放装配、深空信号和全星系卫星网络。Windows v0.2.0 发布包对应更早的源码版本。
 
 | 项目 | 状态 |
 |---|---|
@@ -20,11 +20,13 @@
 | 世界 | `/Engine/Maps/Entry` 共用入口，运行时进入太空或独立地表场景。模拟使用双精度宇宙坐标。 |
 | 飞行 | rails 解析推进轨道。manual 使用双精度积分，按在船部件和剩余燃料计算湿质心，支持偏置推力引起的船体转动。 |
 | EVA | 共享世界地表出舱、步行、跳跃和登船已实现。太空自由飞行和舱内移动处于设计阶段。 |
-| 存档 | 世界存档写入 schema 4，兼容读取 schema 1–3。独立地表火箭支持飞行中保存与重启续飞。 |
-| 自动化 | 2026-12-05 构建 `CosmFoundryEditor` 通过。本轮通过三部件质量与推力、默认火箭发射分级、旧存档恢复三项游戏回归。地表 EVA 已通过无渲染与离屏渲染回归，见[飞行测试](Docs/Modules/07_FlightControl/TESTS.md)。 |
-| 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行 |
+| 殖民地 | 六边区块、归属/勘测/路线、库存与生产、3D tile/区块近景、AIM、11 种 stock building 摆放、schema 5 存档。 |
+| 深空信号 | FSPL/热噪声/大气/等离子/球体遮挡、Dijkstra 中继、雷达站、地图信号线、卫星网络压力测试。 |
+| 存档 | 世界存档写入 schema 5，兼容读取 schema 1–4。独立地表火箭支持飞行中保存与重启续飞。 |
+| 自动化 | 2026-12-09：`CosmFoundryEditor` 构建通过；编辑器 **58/58**、玩法基线 **17/17**。覆盖飞行/分级、殖民地、VAB、地图、信号和卫星样式。 |
+| 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行；`CosmDemoExperience` 可自动跑雷达殖民地→区块建造→地图/SAS→120 卫星网络→清理。 |
 | Release | **v0.2.0**：首个 Windows 可运行包（Development 配置，保留开发版 HUD） |
-| 模块文档 | 8 个一级模块 × 5 份文档，CI 校验通过 |
+| 模块文档 | 9 个一级模块 × 5 份文档，CI 校验通过 |
 
 ### 近期完成
 
@@ -32,6 +34,9 @@
 - 太空与独立地表之间交接同一飞船，保留参考天体、历元、位姿、速度、分级和燃料。
 - 世界飞控按船推进有限点火和自动转移。回归覆盖从 VAB 发射台起飞、进入 Foundry-1 停泊轨道，再到 Dustmoon 捕获，也验证了换船后原船继续执行转移。
 - 本地内容包支持零件、飞船配方、星系和建筑。世界恢复按稳定 ID 和包版本解析引用。
+- 殖民地区块 P1/P2/P3：测地六边形网格、只读区块属性、建站与相邻扩张、自由放置校验、路线连通、独立 3D 殖民地视图（`Q`）和 schema 5 存档落地；地图、着陆点和殖民地共用同一套区块 ID。P2 增加区块库存、建筑生产/消耗/存储、矿床扣减、施工成本、缺料停机、相邻/路线容量与延迟输送；P3 增加 Mod 规则集注册、按星球规则集/跨度、系统地图殖民地标记、宇宙时间驱动的后台勘测和跨场景殖民地快照。
+- 深空信号插件 `CosmSignal`：链路预算、遮挡、中继路由、地面站/雷达、地图信号线、S/OPT 天线，以及 `CosmSignalSatelliteStress` 全星系卫星压力测试。
+- `CosmDemoExperience` 自动 Demo：雷达殖民地 → 区块 CMD/Solar 建造 → 地图/SAS → 120 卫星网络 → 清理，连续两次 `failures=0`；完整流程见 [Demo 流程](Docs/DEMO_FLOW.md)。
 
 ---
 
@@ -61,9 +66,11 @@ CosmFoundry-v0.2.0-Win64.zip
 ## 核心架构
 
 ```text
-CosmFoundry → CosmCore、CosmPlanetary、CosmOrbital、CosmVessel、CosmColony
+CosmFoundry → CosmCore、CosmPlanetary、CosmOrbital、CosmVessel、CosmColony、CosmSignal
 CosmVessel → CosmCore、CosmOrbital
-CosmPlanetary、CosmOrbital、CosmColony → CosmCore
+CosmColony → CosmCore、CosmPlanetary
+CosmSignal → CosmCore、CosmOrbital、CosmVessel
+CosmPlanetary、CosmOrbital → CosmCore
 ```
 
 | 模块 | 职责 | 关键类型 |
@@ -73,6 +80,7 @@ CosmPlanetary、CosmOrbital、CosmColony → CosmCore
 | `CosmOrbital` | 天体注册、SOI、Kepler、Lambert、patched conics | `UCosmOrbitSubsystem`、`CosmKepler` |
 | `CosmVessel` | 飞船、零件、分级、燃料、气动、SAS、分离、碎片 | `AVessel`、`UVesselDefinition`、`CosmVesselAssembler` |
 | `CosmColony` | 建筑定义、放置、施工、殖民地资源骨架 | `UBuildingDefinition`、`UCosmBuildManager` |
+| `CosmSignal` | 深空链路预算、星球遮挡、多频段天线、中继路由 | `FCosmAntennaSpec`、`CosmSignal::EvaluateLink`、`UCosmSignalSubsystem` |
 | `CosmFoundry` | 世界编排、行星场景同步、按船飞控、内容目录、会话与存档 | `ACosmFoundryGameMode`、`UCosmPlanetSceneSubsystem`、`UCosmFlightControlSubsystem`、`UCosmContentCatalog`、`UCosmSaveSubsystem` |
 
 跨系统通信优先使用 `UCosmosEventBusSubsystem` 和 `CosmCore` 中的稳定类型。游戏层在浮动原点更新后同步行星及地表建筑。
@@ -142,14 +150,34 @@ UPlanetDefinition
 - 内置零件目录和 `UCosmPartModule` 提供引擎、油箱等部件参数。manual 按同级油箱容量分配剩余燃料，并用仍连接的部件计算湿质心。飞行 HUD 显示局部 `COM (X, Y, Z)`，单位为米。
 - manual 使用当前级的推力和比冲，引擎安装偏移会产生绕湿质心的力矩。[三部件测试样船](Tests/Fixtures/PartPhysics/ThreePartCraft.json)覆盖耗油、质心变化和真空中的实际转动。
 - 有匹配分离器时，分级可生成独立子级，继承母船位姿和速度并叠加分离速度。
-- VAB 编辑图：放置、删除、复制、旋转、对称、自动分级；
-- 3D gizmo：X/Y/Z 平移 + 偏航环；`SNAP` 节点/中心线/10 cm 网格；
+- VAB 编辑图：放置、删除、复制、旋转、径向/镜像对称、自动分级；
+- 目录部件可直接拖入 3D 机库：拖到部件表面/节点自动吸附，拖到空处则成为红色“未连接”件，不计入火箭；`FIT` 可把它吸回最近节点；
+- 未连接件不参与统计、发射和分离；检查器与摘要会显示 `DETACHED` 数量和 `CONNECTED` 状态；
+- 释放顺序条可横向拖拽分离器、整流罩和降落伞；分离器会带着自己下方的整组部件改级；
+- 机库新增台阶式基座、接地 apron、发射台夹持/焰槽、可升降平台联动和分层顶灯/灯带；
+- 3D gizmo：X/Y/Z 平移 + 偏航环；`SNAP` 节点/中心线/10 cm 网格吸附；
 - `LAUNCH` 在发射台生成新的满燃料 `AVessel`，原船保留。
+
+### 深空信号
+
+- `CosmSignal` 独立插件：自由空间损耗、热噪声、行星大气/星际等离子、球体遮挡和 Dijkstra 中继路由。
+- 天线部件：`antenna`/`antenna_omni`（UHF）、`antenna_dish`（X）、`antenna_relay`（S，可中继）、`antenna_optical`（光通信，1 AU 级）。
+- 运行时 `UCosmSignalSubsystem` 每帧收集天体、飞船活跃天线和地面站；地面站绑定天体局部锚点，随星球轨道更新；没有手注册站点时为每个有地表天体建立自动 `DSN_<Body>`。
+- demo 默认飞船附带一根可视化、非结构性的 X 波段测试天线，因此启动后即可看到信号路由；它不计入质量/分级/VAB 部件数。
+- 控制台 `CosmSignalInfo` 输出每艘船的路径、跳数、最小余量、数据率、时延或遮挡体。
+- `CosmSignalRadarDemo` 在母星放置 3 个实体雷达站并注册为地面终端；信号连线只在地图 `M` 中显示，飞行视图不画线。`CosmSignalLines` 开关地图信号线：
+  - 亮绿：当前到地面站的路由；
+  - 暗青：其他可用链路；
+  - 红色虚线：被天体遮挡的可见端；线段被星球裁掉，不会横穿星球。
+- `CosmSignalSatelliteStress` 生成全星系卫星网络压力测试：卫星是真实 `AVessel`，使用 `CreateSignalSatellite` 的 probe/太阳能/电池/RCS/S+光通信样式，按 5 个可殖民天体的 3 条倾斜轨道环均匀分布；默认 240 颗，上限 1200。命令同时报告生成耗时、覆盖天体和连通数量。
+- `CosmSignalSatelliteClear` 清理压力卫星；地图信号线在超过 900 条时只保留路由边和上限内的网络边，避免 240+ 卫星时渲染卡死。[深空信号架构](Docs/SIGNAL_ARCHITECTURE.md)
 
 ### 地图
 
 - `ACosm3DMapPawn`：缩放约 `1e-5` 的 3D 系统地图；
 - `ACosmSystemMapHUD`：2D 轨道线、信息面板、时间徽章；
+- 地图显示信号链路：亮绿路由、暗青可用边、红色虚线遮挡；
+- 功能建筑按**真实地表方向**投影到地图：图标大小随星球投影像素半径缩放，背面建筑被星球遮挡隐藏；点击图标直接打开该建筑所属殖民地的 3D 视图；
 - 所有飞行器轨道/标记，点击弹出：
   - `SWITCH CONTROL`
   - `SET AS TARGET`
@@ -272,13 +300,19 @@ Equator Base（日面赤道陆地）
 | `F10` | 运行时架构调试器 |
 | `M` | 3D 系统地图 |
 | `B` | 打开/关闭 VAB 机库（需在飞船内） |
+| `Q` | 任何时候打开殖民地 3D 视图（默认主基地近景）；区块近景时按 `Q` 返回整星球 tile 视角，tile 视角再按 `Q` 关闭 |
+| `F7` | 在当前火箭/发射场/EVA 附近生成 1 个混合功能区块、8 座功能建筑，直接摆在星球地表 |
+| `LOOK L / LOOK R` | 切换鼠标观察键；飞行控制面板、机库顶栏、殖民地面板都有该选项 |
+| 点击殖民地区块 | 只选中区块并显示属性，不自动移动相机；点击 `AIM AT COLONY` 后才进入区块近景 |
+| `BACK TO TILES` / `R` | 从区块近景回到整星球 tile 视角并恢复六边形网格 |
+| `AIM AT COLONY` | 把相机移动到选中区块的建筑中心近景 |
 | `V` | 接管飞船 / 切换飞船相机或地表载具 / 从 EVA 登船 |
 | `L` | 近表面辅助着陆并进入地表 EVA |
 | `E` / `Enter` | 着陆后出舱 |
 | `F` | 共享世界 EVA 时登回原船 |
 | `Y` | Demo：把视角切回赤道基地 |
 | `Z` | rails / manual |
-| `T` | SAS 开关 / 循环 |
+| `T` | SAS 开关 / 循环；系统地图中同样对 `PreMapPawn` 生效 |
 | `Space` | 飞船分级 / EVA 跳跃 |
 | `X` | 切断油门 |
 | `K` | 创建机动节点 |
@@ -326,15 +360,51 @@ CosmWarpInfo
 CosmDemoOverview
 ```
 
+殖民地控制台命令：
+
+```text
+CosmColonyInfo           # 查看瞄准地块的属性/归属
+CosmColonyClaim          # 把瞄准地块并入相邻殖民地
+CosmColonyScreen         # 等同按 Q 打开独立 3D 殖民地视图
+CosmColonyDemo <radius>  # 在瞄准地块建站并向邻接扩张（地图/QA 用）
+CosmColonyShowcase        # / F7：在火箭/发射场/EVA 附近生成 1 个混合功能区块，含 8 座功能建筑
+
+### 殖民地建筑摆放
+
+- 只在区块近景摆放；整星球 tile 视角只负责选中区块；
+- 选中区块 → `AIM AT COLONY` → 右侧 `BUILD · DISTRICT` 选择建筑；
+- 固定目录为 11 种 stock building：指挥中心、太阳能、水厂、矿机、混凝土厂、研究站、生产区、运输仓、机库、发射台、雷达站；
+- 鼠标在聚焦区块内移动时显示 ghost；不可建时状态栏给出原因；
+- 左键确认并扣除库存，`Esc` 取消；可连续点击继续建造；
+- 建筑进入 `UCosmBuildManager` / `UCosmColonySubsystem`，地图与信号系统会看到新建筑。
+CosmSignalInfo            # 深空信号：地面站、每艘船的中继路径/余量/数据率/遮挡
+CosmSignalRadarDemo       # 在母星放置 3 个雷达站（各自建立殖民地区块）并开启信号连线
+CosmSignalLines           # 开关地图内的信号连接线（飞行视图不显示）
+CosmSignalSatelliteStress <N> # 生成 N 颗全星系信号卫星（AVessel），默认 240，上限 1200
+CosmSignalSatelliteClear     # 清理压力测试卫星并恢复信号刷新间隔
+CosmDemoExperience           # 一次跑完雷达殖民地→区块建造→地图/SAS→120 卫星网络→清理
+CosmColonyBuild <Id>      # 在已聚焦区块内进入指定 stock building 的摆放模式（QA/demo）
+CosmPlaceBuilding Habitat|Solar|WaterExtractor|MetalMine|ConcretePlant|CommandCenter|Mine|ResearchLab|ProductionZone|TransportLauncher|LaunchPad|Hangar|RadarStation
+```
+
 ---
 
 ## VAB 操作
 
-- `B` 进入机库；目录选部件后点击船体节点/`TOP` `BOTTOM` `RADIAL` 吸附放置。
+- `B` 进入机库；目录部件可**直接拖入 3D 区域**：
+  - 按住目录行拖入机库，绿色 ghost 跟随鼠标；
+  - 射线命中部件时，以命中点为接触点吸附到该部件最近的空闲节点；
+  - 未命中部件时吸附到光标附近节点；再远则作为橙色/红色自由件放到平台；
+  - 也可先点目录部件，再点船体节点或 `TOP` `BOTTOM` `RADIAL` 放置。
+- 选中已放置部件后**直接按住拖动**：未点击 X/Y/Z 轴向移动器时，部件及子树在相机平面内跟随鼠标；靠近节点自动吸附，松开即连接；拖到空处则变成红色未连接件。
+- 右侧 `SYM` 选择 1/2/3/4/6/8 份；`MODE` 选择 `RADIAL` / `MIRROR X` / `MIRROR Y`。径向对称绕父件轴线均布，镜像对称用于助推器、翼和侧挂设备。
 - 选中部件后显示 3D gizmo：
   - 拖动红/绿/蓝轴：沿 X/Y/Z 平移选中部件及其子树；
   - 拖动青色偏航环：绕箭体 Z 轴旋转；
-  - `SNAP`：节点吸附 + 中心线/10 cm 网格吸附开关。
+  - `SNAP`：节点吸附 + 中心线/10 cm 网格吸附开关；
+  - `FIT`：把选中件及子树吸到 6 m 内最近节点，或回正到箭体中心线。
+- 底部 `RELEASE ORDER`：横向拖动分离器/整流罩/降落伞改变释放顺序。分离器会带着其下方整组部件换级；整流罩和降落伞在释放序中显示 `S#` 动作级。
+- 未连接到主火箭的部件显示为红色，`INSPECTOR` 显示 `DETACHED`，统计与 `LAUNCH` 会忽略它们。
 - `LAUNCH`：在当前发射场生成 **新的** `AVessel`（满燃料、stage 0），原飞船保留原轨道/位置。
 
 ---
@@ -352,6 +422,7 @@ CosmFoundry/
     CosmOrbital/          # SOI、patched conics、Kepler、Lambert
     CosmVessel/           # 飞船、部件、分级、气动、碎片
     CosmColony/           # 建筑、放置、施工、资源流
+    CosmSignal/           # 深空链路、遮挡、天线部件、中继路由
   Scripts/
     Build/                # 本地/CI 构建脚本
     Test/                 # Automation 测试 + 快速启动
@@ -378,6 +449,7 @@ CosmFoundry/
 - [版本管理](Docs/VERSIONING.md)
 - [存档与飞船配方格式](Docs/SAVE_AND_CRAFT_FORMATS.md)
 - [共享世界地表 EVA](Docs/EVA_Design.md)
+- [完整体验 Demo 流程](Docs/DEMO_FLOW.md)
 - [本地 Mod 接口](Docs/MOD_INTERFACES.md)
 - [游戏行为基线](Tests/Stage0Baseline.md)
 - [变更记录](CHANGELOG.md)
@@ -385,6 +457,7 @@ CosmFoundry/
 - [自动转移与地图修复](Docs/AutoTransferAndMapFixes.md)
 - [节点式月球任务](Docs/NodeOnlyLunarMission.md)
 - [VAB 设计](Docs/VAB_Design.md)
+- [深空信号系统](Docs/SIGNAL_ARCHITECTURE.md)
 - [初始 Demo 设计](Docs/INITIAL_DEMO.md)
 - [v0.2.0 Release Notes](Docs/RELEASE_NOTES_v0.2.0.md)
 
@@ -394,7 +467,7 @@ CosmFoundry/
 
 1. `ACosmPlayerController` 仍偏大，后续按 Input/Camera、Map、Transfer、NodeBurn、Surface、VAB 拆分。
 2. 地表 EVA 使用行星高度采样。船体和基地障碍物碰撞、舱门交互、太空自由飞行和舱内移动待实现。
-3. 殖民地、任务和完整资源网络仍是骨架；EC/资源流未入档。
+3. 殖民地库存/生产/输送/停机已落地，但统一资源容器、飞船 EC 与任务系统仍是骨架。
 4. 已覆盖发射台至 Dustmoon 捕获。跨行星转移窗口与多级机动节点仍需扩大验证范围。
 5. 低空 PQS 抖动、割裂、地平线裁剪及大气显示衔接仍需专项验证。
 6. 统一环境光照、机库 gizmo 后续能力、完整 4K 性能及全流程大气再入仍待完善或验证。

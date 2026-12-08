@@ -69,7 +69,8 @@ public:
 	/** Lazily created fallback definition so the demo runs content-free. */
 	UFUNCTION(BlueprintCallable, Category = "Cosm|Colony")
 	UBuildingDefinition* GetOrCreateDefaultDefinition();
-	static UBuildingDefinition* CreateStockBuilding(UObject* Outer);
+	static UBuildingDefinition* CreateStockBuilding(
+		UObject* Outer, FName BuildingId = TEXT("Habitat"));
 
 private:
 	void SpawnGhost();

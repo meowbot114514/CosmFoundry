@@ -1,0 +1,21 @@
+{
+	"FileVersion": 3,
+	"FriendlyName": "Cosm Signal",
+	"Description": "Deep-space link budget, planet occlusion and relay routing for CosmFoundry vessels, satellites and ground stations.",
+	"Category": "CosmFoundry",
+	"CreatedBy": "CosmFoundry",
+	"CanContainContent": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "CosmSignal",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "CosmCore", "Enabled": true },
+		{ "Name": "CosmOrbital", "Enabled": true },
+		{ "Name": "CosmVessel", "Enabled": true }
+	]
+}

@@ -50,13 +50,19 @@ CosmFoundry
 │   ├── NavBall / HUD
 │   ├── Map View
 │   └── Surface Vehicles
-└── 08 Agent & Evaluation
-    ├── Observation
-    ├── Action
-    ├── Task / Mission
-    ├── Scoring
-    ├── Replay
-    └── Headless Evaluation
+├── 08 Agent & Evaluation
+│   ├── Observation
+│   ├── Action
+│   ├── Task / Mission
+│   ├── Scoring
+│   ├── Replay
+│   └── Headless Evaluation
+└── 09 Signal System
+    ├── Link Budget
+    ├── Deep-Space Attenuation
+    ├── Planet Occlusion
+    ├── Relay Routing
+    └── Antenna Parts
 ```
 
 ## 2. 代码落点
@@ -73,6 +79,7 @@ CosmFoundry
 | 06 Resource System | `AVessel::FuelKg` / `StageFuelKg`、`CosmColonyTypes` 的 `BuildCost` / `ProductionPerSec` | `CosmResources` |
 | 07 Flight & Control | `AVessel` 控制/SAS、`ACosmPlayerController`、`SCosmNavBall`、`ACosm3DMapPawn` | `CosmFlight` + 游戏层 UI |
 | 08 Agent & Evaluation | 仅 `ACosmPlayerController` 的 `Mission*` 固定流程 | `CosmAgent` + `CosmEval` |
+| 09 Signal System | `Plugins/CosmSignal`、`UPartDefinition::Antenna`、`CosmSignalInfo` | `CosmSignal` |
 
 ### 依赖方向
 
@@ -81,6 +88,7 @@ CosmCore
 ├── CosmPlanetary
 │   └── CosmOrbital
 │       ├── CosmVessel
+│       │   └── CosmSignal
 │       └── CosmColony
 └── CosmResources（目标）
     ├── CosmParts（目标）
@@ -117,6 +125,7 @@ CosmFoundry (Game)
 | 06 Resource System | Skeleton | 25% | 分级燃料、无限燃料 cheat、殖民地流量 | 只有 LFO；无 EC/资源流/存档 |
 | 07 Flight & Control | Beta | 62% | SAS、节点、自动转移、相机 clamp | 控制器过大；Enhanced Input 未迁移 |
 | 08 Agent & Evaluation | Planned | 8% | 无 | 无观测/动作/评分/回放；固定 Mission 流程 |
+| 09 Signal System | Alpha | 70% | 7 项 Signal 测试 + 卫星样式测试；全局 58 项编辑器 + 17 项玩法；运行时自动 DSN + 240 卫星压力测试 | 天线指向、链路调度、地面站存档未做 |
 
 ## 4. 文档契约
 
@@ -159,3 +168,4 @@ STATUS.md         当前进度：成熟度、完成项、风险、下一里程�
 - [06 Resource System](06_ResourceSystem/REQUIREMENTS.md)
 - [07 Flight & Control](07_FlightControl/REQUIREMENTS.md)
 - [08 Agent & Evaluation](08_AgentEvaluation/REQUIREMENTS.md)
+- [09 Signal System](09_SignalSystem/REQUIREMENTS.md)

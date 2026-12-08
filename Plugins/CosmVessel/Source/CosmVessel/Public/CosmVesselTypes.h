@@ -80,6 +80,58 @@ struct FCosmTankSpec
 	FName Propellant = TEXT("LFO");
 };
 
+/**
+ * One antenna/transceiver mounted on a part.
+ *
+ * Distances are meters, frequencies Hz, powers W and gains dBi. A terminal can
+ * carry several antennas (e.g. an X-band relay plus an optical deep-space
+ * head); the signal solver picks the compatible pair with the best margin.
+ */
+USTRUCT(BlueprintType)
+struct FCosmAntennaSpec
+{
+	GENERATED_BODY()
+
+	/** Logical band: UHF / S / X / OPT / ANY. Bands must match, or be ANY. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	FName Band = TEXT("X");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	double FrequencyHz = 8.4e9;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	double TxPowerW = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	double TxGainDbi = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	double RxGainDbi = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	double NoiseFigureDb = 2.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	double BandwidthHz = 1.0e6;
+
+	/** Minimum demodulator SNR required for a usable link. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	double RequiredSnrDb = 3.0;
+
+	/** Can this antenna forward traffic for another terminal? */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	bool bCanRelay = false;
+
+	/** Hard cut-off in meters; 0 = no explicit limit (link budget only). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	double MaxRangeM = 0.0;
+
+	bool IsValidAntenna() const
+	{
+		return TxPowerW > 0.0 && FrequencyHz > 0.0 && BandwidthHz > 0.0;
+	}
+};
+
 UCLASS(BlueprintType)
 class COSMVESSEL_API UPartDefinition : public UPrimaryDataAsset
 {
@@ -128,6 +180,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tank")
 	FCosmTankSpec Tank;
 
+	/** Zero TxPowerW = this part has no radio/optical antenna. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	FCosmAntennaSpec Antenna;
+
 	UPROPERTY(EditAnywhere, Category = "Part")
 	bool bIsCommand = false;
 
@@ -160,6 +216,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Structure")
 	bool bDecoupler = false;
 
+	/** Payload shroud; released as a one-piece shell, not a stack joint. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Structure")
+	bool bFairing = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Structure")
 	bool bStrut = false;
 
@@ -180,6 +240,7 @@ public:
 
 	bool HasEngine() const { return Engine.MaxThrustN > 0.0; }
 	bool HasTank() const { return Tank.CapacityKg > 0.0; }
+	bool HasAntenna() const { return Antenna.IsValidAntenna(); }
 };
 
 /** One placed part in a vessel recipe. */

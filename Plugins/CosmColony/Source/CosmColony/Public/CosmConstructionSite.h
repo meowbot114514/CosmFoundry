@@ -3,21 +3,11 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "CosmColonyTypes.h"
+#include "CosmTileTypes.h"
 #include "CosmTypes.h"
 #include "CosmConstructionSite.generated.h"
 
 class UStaticMeshComponent;
-
-UENUM(BlueprintType)
-enum class EConstructionState : uint8
-{
-	/** Placement preview: no collision, follows the aim point. */
-	Ghost,
-	/** Committed, building up (BuildTimeSec > 0). */
-	Constructing,
-	/** Fully operational, participates in resource networks. */
-	Active
-};
 
 /**
  * One building instance. State machine: Ghost -> Constructing -> Active.
@@ -38,6 +28,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Building")
 	TObjectPtr<UBuildingDefinition> BuildingDef;
 
+	/** District this building belongs to (set on confirm / restore). */
+	UPROPERTY(BlueprintReadOnly, Category = "Building")
+	FCosmTileId TileId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Building")
+	FCosmTileAttributes TileAttributes;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Building")
 	EConstructionState State = EConstructionState::Ghost;
 
@@ -45,7 +42,7 @@ public:
 	void InitFromDefinition(UBuildingDefinition* InDef, bool bAsGhost);
 
 	/** Ghost -> Constructing/Active. Returns final state. */
-	EConstructionState ConfirmPlacement();
+	EConstructionState ConfirmPlacement(const FGuid& InPersistentId = FGuid());
 
 	UFUNCTION(BlueprintPure, Category = "Building")
 	double GetBuildProgress() const { return BuildProgressSec; }
@@ -54,6 +51,10 @@ public:
 	void AdvanceConstruction(double RealDeltaSec);
 	void SetSurfaceAnchor(FCosmBodyHandle Body, const FVector& PositionM);
 	void RestoreProgress(const FGuid& Id, double ProgressSec);
+
+	void SetTile(const FCosmTileId& InTileId, const FCosmTileAttributes& InAttributes);
+	const FCosmTileId& GetTileId() const { return TileId; }
+	const FCosmTileAttributes& GetTileAttributes() const { return TileAttributes; }
 
 	const FGuid& GetPersistentId() const { return PersistentId; }
 	FCosmBodyHandle GetAnchorBody() const { return AnchorBody; }

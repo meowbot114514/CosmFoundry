@@ -7,10 +7,13 @@
 #include "Components/StaticMeshComponent.h"
 #include "Cosm3DMapPawn.h"
 #include "CosmBuildManager.h"
+#include "CosmColonyState.h"
+#include "CosmColonySubsystem.h"
 #include "CosmContentCatalog.h"
 #include "CosmConstructionSite.h"
 #include "CosmEvaCharacter.h"
 #include "CosmFlightControlSubsystem.h"
+#include "CosmHexGrid.h"
 #include "CosmLocalMapActor.h"
 #include "CosmManeuverNode.h"
 #include "CosmOrbitSubsystem.h"
@@ -42,6 +45,7 @@
 #include "Misc/Paths.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
+#include "Math/RandomStream.h"
 #include "Serialization/JsonSerializer.h"
 #include "Slate/SceneViewport.h"
 #include "Widgets/Input/SButton.h"
@@ -188,6 +192,61 @@ namespace
 		{
 			OutBody = *Home;
 			return true;
+		}
+		return false;
+	}
+
+	/** Find a dry-land surface point for colony placement tests. */
+	bool FindLandPoint(
+		FAutomationTestBase& Test, UWorld& World, const FCosmBodyInfo& Home,
+		FVector& OutWorldCm, FVector& OutNormal)
+	{
+		ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+		const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		const UPlanetDefinition* Definition = Planet ? Planet->GetPlanetDefinition() : nullptr;
+		if (!Test.TestNotNull(TEXT("Home planet actor"), Planet)
+			|| !Test.TestNotNull(TEXT("Origin subsystem"), Origin)
+			|| !Test.TestNotNull(TEXT("Planet definition"), Definition))
+		{
+			return false;
+		}
+
+		const double SeaLevel = Definition->SeaLevelMeters;
+		FRandomStream Stream(20261207);
+		for (int32 Attempt = 0; Attempt < 8192; ++Attempt)
+		{
+			const FVector Dir = FVector(
+				Stream.FRandRange(-1.0, 1.0),
+				Stream.FRandRange(-1.0, 1.0),
+				Stream.FRandRange(-1.0, 1.0)).GetSafeNormal();
+			if (Dir.IsNearlyZero())
+			{
+				continue;
+			}
+			const double HeightM = Planet->GetHeightAtDirMeters(Dir);
+			if (HeightM > SeaLevel + 100.0)
+			{
+				// Keep the test site gentle: sample two nearby points and reject
+				// anything that would exceed the default 35 degree slope limit.
+				const FVector Ref = FMath::Abs(Dir.Z) > 0.9
+					? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
+				const FVector East = FVector::CrossProduct(Dir, Ref).GetSafeNormal();
+				const FVector North = FVector::CrossProduct(Dir, East).GetSafeNormal();
+				const double StepRad = 500.0 / FMath::Max(Definition->RadiusMeters, 1.0);
+				const double EastHeight = Planet->GetHeightAtDirMeters(
+					(Dir + East * StepRad).GetSafeNormal());
+				const double NorthHeight = Planet->GetHeightAtDirMeters(
+					(Dir + North * StepRad).GetSafeNormal());
+				if (FMath::Abs(EastHeight - HeightM) > 30.0
+					|| FMath::Abs(NorthHeight - HeightM) > 30.0)
+				{
+					continue;
+				}
+				OutNormal = Dir;
+				OutWorldCm = Origin->ToWorldCm(
+					Home.UniPosM + Dir * (Definition->RadiusMeters + HeightM));
+				return true;
+			}
 		}
 		return false;
 	}
@@ -671,10 +730,17 @@ bool FCosmBaselineColonyPlacement::RunTest(const FString& Parameters)
 		Definition->BuildTimeSec = 0.5;
 		Definition->ProductionPerSec.Add(TEXT("Power"), 2.0);
 		Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.25);
+		Definition->bFoundsColony = true;
 		Build->BeginPlaceMode(Definition);
+		FVector LandWorldCm;
+		FVector LandNormal;
+		if (!FindLandPoint(*this, World, Home, LandWorldCm, LandNormal))
+		{
+			return true;
+		}
 		FHitResult Hit;
 		Hit.bBlockingHit = true;
-		Hit.ImpactPoint = Origin->ToWorldCm(Home.UniPosM + FVector(Home.SurfaceRadiusM, 0.0, 0.0));
+		Hit.ImpactPoint = LandWorldCm;
 		FCosmSurfaceSample Surface;
 		if (!TestTrue(TEXT("Placement resolves the home planet sample"),
 			UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, Hit.ImpactPoint, Surface)))
@@ -682,12 +748,17 @@ bool FCosmBaselineColonyPlacement::RunTest(const FString& Parameters)
 			return true;
 		}
 		TestTrue(TEXT("Placement receives the correct body and radial direction"),
-			Surface.Body == Home.Handle && Surface.GetRadialUp().Equals(FVector::ForwardVector));
-		Hit.ImpactNormal = FVector::UpVector;
+			Surface.Body == Home.Handle && Surface.GetRadialUp().Equals(LandNormal, 0.01));
+		FVector SteepNormal = FVector::CrossProduct(LandNormal, FVector::UpVector).GetSafeNormal();
+		if (SteepNormal.IsNearlyZero())
+		{
+			SteepNormal = FVector::ForwardVector;
+		}
+		Hit.ImpactNormal = SteepNormal;
 		Build->UpdateGhostPlacement(Hit, Surface);
 		TestFalse(TEXT("A steep placement surface cannot be confirmed"), Build->ConfirmPlacement());
 		TestEqual(TEXT("Rejected placement creates no building"), Build->GetBuildingCount(), 0);
-		Hit.ImpactNormal = FVector::ForwardVector;
+		Hit.ImpactNormal = LandNormal;
 		Build->UpdateGhostPlacement(Hit, Surface);
 		TestTrue(TEXT("Level site can be confirmed"), Build->ConfirmPlacement());
 		TestEqual(TEXT("One building is registered"), Build->GetBuildingCount(), 1);
@@ -1414,10 +1485,16 @@ bool FCosmBaselineSchema3WorldRestore::RunTest(const FString& Parameters)
 		const TArray<FCosmPartState> ExpectedParts = Vessel->GetPartStates();
 
 		Controller.CosmPlaceBuilding(TEXT("cosmfoundry.base:habitat"));
+		FVector LandWorldCm;
+		FVector LandNormal;
+		if (!FindLandPoint(*this, World, Home, LandWorldCm, LandNormal))
+		{
+			return true;
+		}
 		FHitResult Hit;
 		Hit.bBlockingHit = true;
-		Hit.ImpactPoint = Origin->ToWorldCm(Home.UniPosM + FVector(Home.SurfaceRadiusM, 0.0, 0.0));
-		Hit.ImpactNormal = FVector::ForwardVector;
+		Hit.ImpactPoint = LandWorldCm;
+		Hit.ImpactNormal = LandNormal;
 		FCosmSurfaceSample Surface;
 		UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, Hit.ImpactPoint, Surface);
 		Build->UpdateGhostPlacement(Hit, Surface);
@@ -2255,6 +2332,143 @@ bool FCosmPadToDustmoon::RunTest(const FString& Parameters)
 		TestEqual(TEXT("The original upper stage reached Dustmoon"), Vessel->GetCurrentStage(), 2);
 		TestTrue(TEXT("Transfer and capture expended some of the fuel left by the ascent"),
 			Vessel->GetTotalActiveFuelKg() < Flight->FuelInOrbitKg && Vessel->GetTotalActiveFuelKg() > 0.0);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmBaselineSchema5ColonyRoundTrip,
+	"CosmFoundry.Baseline.Schema5ColonyRoundTrip",
+	GameplayFlags)
+
+bool FCosmBaselineSchema5ColonyRoundTrip::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("schema 5 save and load keep claimed districts and building tile IDs"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home))
+		{
+			return true;
+		}
+		UCosmBuildManager* Build = World.GetSubsystem<UCosmBuildManager>();
+		UCosmColonySubsystem* Colony = World.GetSubsystem<UCosmColonySubsystem>();
+		UCosmSaveSubsystem* Save = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(Controller);
+		UBuildingDefinition* Definition = Content
+			? Content->ResolveBuilding(UCosmContentCatalog::StockBuildingId) : nullptr;
+		if (!TestNotNull(TEXT("Stock building"), Definition)
+			|| !TestNotNull(TEXT("Colony subsystem"), Colony)
+			|| !TestNotNull(TEXT("Save subsystem"), Save))
+		{
+			return true;
+		}
+
+		FVector LandWorldCm;
+		FVector LandNormal;
+		if (!FindLandPoint(*this, World, Home, LandWorldCm, LandNormal))
+		{
+			return true;
+		}
+		Build->BeginPlaceMode(Definition);
+		FHitResult Hit;
+		Hit.bBlockingHit = true;
+		Hit.ImpactPoint = LandWorldCm;
+		Hit.ImpactNormal = LandNormal;
+		FCosmSurfaceSample Surface;
+		UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, Hit.ImpactPoint, Surface);
+		Build->UpdateGhostPlacement(Hit, Surface);
+		if (!TestTrue(TEXT("Commit a founding building"), Build->ConfirmPlacement())
+			|| !TestEqual(TEXT("One building exists"), Build->GetBuildingCount(), 1))
+		{
+			return true;
+		}
+
+		const FGuid BuildingId = Build->GetPlacedBuildings()[0]->GetPersistentId();
+		const FCosmTileId TileId = Build->GetPlacedBuildings()[0]->GetTileId();
+		TestTrue(TEXT("Building has a district"), TileId.IsValid());
+
+		ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+		const FName BodyName = Colony->GetBodyName(Planet);
+		const FCosmBodyColonyState* Before = Colony->FindBodyState(BodyName);
+		if (!TestNotNull(TEXT("Colony state exists"), Before))
+		{
+			return true;
+		}
+
+		// Also exercise route persistence: claim a neighbour and connect it.
+		UCosmHexGrid* Grid = Colony->GetGrid(Planet);
+		if (Grid && !Before->Colonies.IsEmpty())
+		{
+			const int32 NeighborCell = Grid->GetNeighbor(TileId.CellIndex, 0);
+			FString RouteError;
+			if (NeighborCell != INDEX_NONE && !Colony->GetTileState(Planet, NeighborCell))
+			{
+				Colony->ClaimTile(Planet, NeighborCell, Before->Colonies[0].ColonyId, RouteError);
+			}
+			if (NeighborCell != INDEX_NONE)
+			{
+				TArray<FCosmTileId> RoutePath;
+				RoutePath.Add(TileId);
+				RoutePath.Add(FCosmTileId{ Grid->GetFrequency(), NeighborCell });
+				FGuid RouteId;
+				Colony->CreateRoute(Planet, RoutePath, RouteId, RouteError);
+			}
+		}
+		const int32 RouteCount = Before->Routes.Num();
+		const int32 TileCount = Before->Tiles.Num();
+		TestTrue(TEXT("At least one district is claimed"), TileCount >= 1);
+
+		const FString Slot = TEXT("CosmSchema5_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		ON_SCOPE_EXIT { Save->DeleteSlot(Slot); };
+		FString Error;
+		if (!TestTrue(FString::Printf(TEXT("Write schema 5 (%s)"), *Error), Save->SaveSlot(Slot, Error))
+			|| !TestTrue(FString::Printf(TEXT("Read schema 5 (%s)"), *Error), Save->LoadSlot(Slot, Error)))
+		{
+			return true;
+		}
+
+		const FCosmBodyColonyState* After = Colony->FindBodyState(BodyName);
+		if (TestNotNull(TEXT("Colony state survives the round trip"), After))
+		{
+			TestEqual(TEXT("District count survives"), After->Tiles.Num(), TileCount);
+			TestEqual(TEXT("Route count survives"), After->Routes.Num(), RouteCount);
+			const FCosmTileState* Tile = Colony->GetTileState(Planet, TileId.CellIndex);
+			TestNotNull(TEXT("Restored district exists"), Tile);
+			TestTrue(TEXT("Restored district still owns the building"),
+				Tile && Tile->Buildings.Contains(BuildingId));
+		}
+		if (TestEqual(TEXT("One building survives"), Build->GetBuildingCount(), 1))
+		{
+			TestTrue(TEXT("Restored building keeps its district ID"),
+				Build->GetPlacedBuildings()[0]->GetTileId() == TileId);
+		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmBaselineColonyScreen,
+	"CosmFoundry.Baseline.ColonyScreen",
+	GameplayFlags)
+
+bool FCosmBaselineColonyScreen::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("the dedicated colony screen opens and closes without touching the 3D view"), [this](ACosmPlayerController& Controller)
+	{
+		TestFalse(TEXT("Screen starts closed"), Controller.IsColonyScreenOpen());
+		Controller.CosmColonyScreen();
+		TestTrue(TEXT("Screen opens"), Controller.IsColonyScreenOpen());
+		Controller.CosmColonyScreen();
+		TestFalse(TEXT("Screen closes"), Controller.IsColonyScreenOpen());
 		return true;
 	});
 	AddCommand(Scenario);

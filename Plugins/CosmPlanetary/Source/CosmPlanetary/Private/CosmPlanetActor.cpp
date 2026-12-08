@@ -4,6 +4,7 @@
 
 #include "CosmTerrainLODComponent.h"
 #include "CosmGlobalSurfaceMap.h"
+#include "CosmHexGrid.h"
 #include "CosmPlanetGeography.h"
 #include "CosmPlanetShellComponent.h"
 #include "CosmPlanetVisual.h"
@@ -103,7 +104,12 @@ void ACosmPlanetActor::InitWithDefinition(UPlanetDefinition* InDef)
 		// Confirmed pipeline: coarse hex cells for the whole planet -> landform
 		// subdivision -> orbit exterior from the finished terrain.
 		SurfaceMap = NewObject<UCosmGlobalSurfaceMap>(this);
-		const int32 HexFrequency = FarShell->FaceResolution >= 256 ? 64 : 16;
+		// Colony districts and the visual map share one frequency so cell IDs
+		// stay aligned across map, HUD and gameplay.
+		const int32 HexFrequency = PlanetDefinition->ColonyTileSpanM > 0.0
+			? UCosmHexGrid::ComputeFrequency(
+				PlanetDefinition->RadiusMeters, PlanetDefinition->ColonyTileSpanM)
+			: (FarShell->FaceResolution >= 256 ? 64 : 16);
 		// Asset-backed pipeline: load the pre-baked, aligned ground/orbit planet
 		// asset when available; generate+save only on first run or with
 		// -CosmRebakePlanets.
@@ -319,8 +325,36 @@ void ACosmPlanetActor::UpdateVisualState()
 		&& AltitudeM < NearTerrainMaxAltitudeM;
 	const bool bHasPqsCoverage = bPqsAllowed && Terrain->HasCompleteVisibleCoverage();
 	const bool bWasPqsOnly = bPqsOnly;
+
+	// Coverage can drop for a single streaming frame. Keep the previous
+	// shell/PQS handoff for a short grace window instead of toggling the whole
+	// planet between two differently lit surfaces.
+	double CoverageDeltaSec = 0.0;
+	if (UWorld* VisualWorld = GetWorld())
+	{
+		const double NowSec = VisualWorld->GetTimeSeconds();
+		if (LastVisualStateTime >= 0.0)
+		{
+			CoverageDeltaSec = FMath::Clamp(NowSec - LastVisualStateTime, 0.0, 0.25);
+		}
+		LastVisualStateTime = NowSec;
+	}
+	if (bHasPqsCoverage)
+	{
+		PqsCoverageStableSec += CoverageDeltaSec;
+		PqsCoverageLossSec = 0.0;
+	}
+	else
+	{
+		PqsCoverageStableSec = 0.0;
+		PqsCoverageLossSec += CoverageDeltaSec;
+	}
+	const bool bCoverageForHandoff = bHasPqsCoverage
+		? (PqsCoverageStableSec >= 0.35 || bWasPqsOnly)
+		: (bWasPqsOnly && PqsCoverageLossSec < 0.50);
 	const bool bWasPqsStreaming = Terrain && !Terrain->IsSuppressed();
-	bPqsOnly = Trans.ShouldUsePqsOnly(AltitudeM, bHasPqsCoverage, bWasPqsOnly);
+	bPqsOnly = Trans.ShouldUsePqsOnly(
+		AltitudeM, bCoverageForHandoff, bWasPqsOnly);
 	// The inset shell fills gaps while near terrain streams in and remains
 	// behind the PQS during the overlap. Cache size does not measure coverage.
 	const bool bNoShell = FParse::Param(

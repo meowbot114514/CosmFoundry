@@ -2,7 +2,10 @@
 
 #include "CosmContentCatalog.h"
 #include "CosmBuildManager.h"
+#include "CosmColonySubsystem.h"
 #include "CosmConstructionSite.h"
+#include "CosmPlanetActor.h"
+#include "CosmPlanetSceneSubsystem.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmFoundryGameMode.h"
 #include "CosmOriginSubsystem.h"
@@ -564,6 +567,7 @@ bool UCosmSaveSubsystem::BuildSave(
 			FCosmBuildingSave& Building = Save->Buildings.AddDefaulted_GetRef();
 			Building.PersistentId = Site->GetPersistentId();
 			Building.DefinitionId = Site->BuildingDef->BuildingId;
+			Building.TileId = Site->GetTileId();
 			Building.PositionM = Origin->ToUniverseM(Site->GetActorLocation());
 			Building.Rotation = Site->GetActorQuat();
 			Building.ProgressSec = Site->GetBuildProgress();
@@ -579,6 +583,13 @@ bool UCosmSaveSubsystem::BuildSave(
 				Building.PositionM = Site->GetAnchorPositionM();
 			}
 			Content->CollectPackagesFor(Building.DefinitionId, Save->Header.RequiredPackages);
+		}
+	if (const UCosmColonySubsystem* Colony = World->GetSubsystem<UCosmColonySubsystem>())
+		{
+			for (const TPair<FName, FCosmBodyColonyState>& Pair : Colony->GetBodyStates())
+			{
+				Save->ColonyBodies.Add(Pair.Value);
+			}
 		}
 	}
 
@@ -986,6 +997,55 @@ bool UCosmSaveSubsystem::ApplySave(
 			LoadedBuildings.Add(Entry.Actor);
 		}
 		Build->ReplaceBuildings(MoveTemp(LoadedBuildings));
+	}
+
+	if (UCosmColonySubsystem* Colony = World->GetSubsystem<UCosmColonySubsystem>())
+	{
+		if (Save.Header.Schema >= 5)
+		{
+			Colony->RestoreBodyStates(Save.ColonyBodies);
+		}
+
+		for (FBuildingRestore& Entry : BuildingStates)
+		{
+			ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, Entry.Frame);
+			if (!Planet || !Entry.Actor || !Entry.Definition)
+			{
+				continue;
+			}
+
+			FCosmTileId TileId = Entry.Record->TileId;
+			if (!TileId.IsValid())
+			{
+				// Schema 4 and older: derive the district from the body-relative
+				// anchor and adopt the building into a fresh colony.
+				Colony->GetTileIdAtDir(Planet, Entry.Record->PositionM, TileId);
+				if (!TileId.IsValid())
+				{
+					continue;
+				}
+				if (!Colony->GetTileState(Planet, TileId.CellIndex))
+				{
+					FName LegacyColonyId;
+					FString LegacyError;
+					Colony->FoundColony(
+						Planet, TileId.CellIndex, Entry.Record->PersistentId,
+						LegacyColonyId, LegacyError);
+				}
+				FName LegacyColonyId;
+				FString LegacyError;
+				Colony->PlaceBuilding(
+					Planet, TileId.CellIndex, Entry.Record->PersistentId,
+					*Entry.Definition, LegacyColonyId, LegacyError);
+			}
+
+			FCosmTileAttributes Attributes;
+			if (Colony->GetTileAttributes(Planet, TileId.CellIndex, Attributes))
+			{
+				Entry.Actor->SetTile(TileId, Attributes);
+			}
+			Colony->RegisterBuilding(*Entry.Actor, Colony->GetBodyName(Planet));
+		}
 	}
 	Orbit->UpdatePositionsNow();
 	return true;

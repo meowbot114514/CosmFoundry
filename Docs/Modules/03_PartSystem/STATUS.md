@@ -1,14 +1,16 @@
 # 03 · Part System — 当前进度
 
-> 更新：2026-12-01  
+> 更新：2026-12-08
 > 成熟度：Alpha  
-> 完成度：58%
+> 完成度：60%
 
 ## 1. 已完成
 
 - `UPartDefinition` 覆盖身份、质量、视觉、挂点、引擎、油箱、气动、实用、电源、科学、成本。
 - `FCosmAttachNode` 顶/底/径向挂点数据。
-- `CosmVesselPartCatalog` 代码目录，约 30+ 零件 ID，含油箱/引擎/指令舱/机翼/分离器/电池/太阳能/RCS/降落伞等。
+- `CosmVesselPartCatalog` 代码目录，48 个零件 ID，含油箱/引擎/指令舱/机翼/分离器/整流罩/降落伞/电池/太阳能/RCS/天线等。
+- `FCosmAntennaSpec` 天线频段/功率/增益/带宽/中继/距离；4 种信号部件。
+- `bFairing` 独立标记；整流罩与降落伞作为释放事件进入 VAB 释放序列。
 - `FCosmVesselPartInstance` 零件实例（定义 + 变换 + stage）。
 - `ComputeStats` 聚合干质量、燃料、推力、Isp、TWR、Δv、机翼。
 - VAB craft JSON 保存/加载，含 `format`/`schema` 校验。
@@ -29,7 +31,7 @@
 | 项 | 结果 |
 |---|---|
 | 构建 | 通过 |
-| 本模块自动化 | 3 项 + SaveRoundTrip；全局 17/17 |
+| 本模块自动化 | 8 项 `Part.*` + SaveRoundTrip；全局编辑器 58/58、玩法基线 17/17 |
 | 手工 | VAB 放置/发射/分级可用；气动/机翼可用 |
 
 ## 4. 已知风险

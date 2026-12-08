@@ -45,7 +45,7 @@ void ACosmConstructionSite::InitFromDefinition(UBuildingDefinition* InDef, bool 
 	}
 }
 
-EConstructionState ACosmConstructionSite::ConfirmPlacement()
+EConstructionState ACosmConstructionSite::ConfirmPlacement(const FGuid& InPersistentId)
 {
 	if (State != EConstructionState::Ghost)
 	{
@@ -53,7 +53,7 @@ EConstructionState ACosmConstructionSite::ConfirmPlacement()
 	}
 
 	SetActorEnableCollision(true);
-	PersistentId = FGuid::NewGuid();
+	PersistentId = InPersistentId.IsValid() ? InPersistentId : FGuid::NewGuid();
 	if (BuildingDef && BuildingDef->BuildTimeSec > 0.0)
 	{
 		State = EConstructionState::Constructing;
@@ -90,4 +90,11 @@ void ACosmConstructionSite::RestoreProgress(const FGuid& Id, double ProgressSec)
 	PersistentId = Id;
 	BuildProgressSec = 0.0;
 	AdvanceConstruction(ProgressSec);
+}
+
+void ACosmConstructionSite::SetTile(
+	const FCosmTileId& InTileId, const FCosmTileAttributes& InAttributes)
+{
+	TileId = InTileId;
+	TileAttributes = InAttributes;
 }

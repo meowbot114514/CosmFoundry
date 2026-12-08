@@ -856,6 +856,9 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 	if (DemoVessel)
 	{
 		DemoVessel->InitializeInUniverse(VesselUniM, Tangent * OrbitSpeed);
+		// Demo/QA signal link: a visible, non-structural X-band antenna so the
+		// default ship can exercise the signal graph without editing the craft.
+		DemoVessel->AttachSignalTestAntenna();
 	}
 
 	// Restore the handoff in its original body's frame, then give that vessel to the player.

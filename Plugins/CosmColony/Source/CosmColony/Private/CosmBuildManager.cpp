@@ -4,6 +4,8 @@
 
 #include "Engine/World.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "CosmColonySubsystem.h"
 #include "CosmConstructionSite.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmosEventBus.h"
@@ -28,9 +30,16 @@ void UCosmBuildManager::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	PlacedBuildings.RemoveAll([](const auto& Site) { return !IsValid(Site.Get()); });
+	UCosmColonySubsystem* Colony = GetWorld()
+		? GetWorld()->GetSubsystem<UCosmColonySubsystem>() : nullptr;
 	for (ACosmConstructionSite* Site : PlacedBuildings)
 	{
 		Site->AdvanceConstruction(DeltaTime);
+		if (Colony && Site->GetPersistentId().IsValid())
+		{
+			Colony->UpdateBuildingState(
+				Site->GetPersistentId(), Site->State, Site->GetBuildProgress());
+		}
 	}
 
 	if (GEngine && !PlacedBuildings.IsEmpty())
@@ -47,9 +56,46 @@ void UCosmBuildManager::Tick(float DeltaTime)
 		{
 			Flows += FString::Printf(TEXT("%s -%.2f/s  "), *C.Key.ToString(), C.Value);
 		}
+
+		int32 Starved = 0;
+		double InTransit = 0.0;
+		if (Colony)
+		{
+			const ACosmConstructionSite* First = PlacedBuildings[0];
+			const ACosmPlanetActor* Planet = First
+				? Colony->FindPlanet(First->GetAnchorBody()) : nullptr;
+			if (Planet)
+			{
+				const FName BodyName = Colony->GetBodyName(Planet);
+				const FCosmColonySummary Summary = Colony->GetBodySummary(BodyName);
+				Starved = Summary.StarvedBuildings;
+				InTransit = Summary.InTransitUnits;
+
+				TMap<FName, double> Totals;
+				Colony->GetBodyResourceTotals(BodyName, Totals);
+				TArray<FName> Keys;
+				Totals.GetKeys(Keys);
+				Keys.Sort([](const FName& A, const FName& B)
+				{
+					return A.ToString() < B.ToString();
+				});
+				if (!Keys.IsEmpty())
+				{
+					Flows += TEXT("|  STOCK ");
+					for (FName Key : Keys)
+					{
+						Flows += FString::Printf(
+							TEXT("%s %.0f  "), *Key.ToString(), Totals.FindRef(Key));
+					}
+				}
+			}
+		}
+
 		GEngine->AddOnScreenDebugMessage(
-			3, 0.0f, FColor::Green,
-			FString::Printf(TEXT("COLONY  buildings: %d  %s"), PlacedBuildings.Num(), *Flows));
+			3, 0.0f, Starved > 0 ? FColor::Orange : FColor::Green,
+			FString::Printf(
+				TEXT("COLONY  buildings: %d  %s| starved %d  transit %.0f"),
+				PlacedBuildings.Num(), *Flows, Starved, InTransit));
 	}
 }
 
@@ -67,17 +113,168 @@ UBuildingDefinition* UCosmBuildManager::GetOrCreateDefaultDefinition()
 	return CachedDefaultDef;
 }
 
-UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(UObject* Outer)
+UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(
+	UObject* Outer, FName BuildingId)
 {
 	UBuildingDefinition* Definition = NewObject<UBuildingDefinition>(Outer);
-	Definition->BuildingId = TEXT("Habitat");
-	Definition->DisplayName = NSLOCTEXT("Cosm", "Habitat", "Habitat");
+	const FName Id = BuildingId.IsNone() ? FName(TEXT("Habitat")) : BuildingId;
+	Definition->BuildingId = Id;
 	Definition->FootprintM = FVector(8.0, 8.0, 6.0);
+	Definition->AreaM2 = 64.0;
 	Definition->MaxSlopeDeg = 35.0;
 	Definition->MinSpacingM = 12.0;
-	Definition->ProductionPerSec.Add(TEXT("Power"), 5.0);
-	Definition->ProductionPerSec.Add(TEXT("Air"), 0.1);
-	Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.01);
+
+	if (Id == TEXT("Solar"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "Solar", "Solar Array");
+		Definition->FootprintM = FVector(10.0, 10.0, 2.0);
+		Definition->AreaM2 = 100.0;
+		Definition->MaxSlopeDeg = 25.0;
+		Definition->MinSpacingM = 8.0;
+		Definition->BuildTimeSec = 2.0;
+		Definition->BuildCost.Add(TEXT("Metal"), 20.0);
+		Definition->ProductionPerSec.Add(TEXT("Power"), 10.0);
+		Definition->StorageCapacity.Add(TEXT("Power"), 500.0);
+	}
+	else if (Id == TEXT("WaterExtractor"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "WaterExtractor", "Water Extractor");
+		Definition->FootprintM = FVector(6.0, 6.0, 5.0);
+		Definition->AreaM2 = 36.0;
+		Definition->BuildTimeSec = 3.0;
+		Definition->BuildCost.Add(TEXT("Metal"), 30.0);
+		Definition->ProductionPerSec.Add(TEXT("Water"), 2.0);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
+		Definition->StorageCapacity.Add(TEXT("Water"), 500.0);
+	}
+	else if (Id == TEXT("MetalMine"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "MetalMine", "Metal Mine");
+		Definition->FootprintM = FVector(8.0, 8.0, 5.0);
+		Definition->AreaM2 = 64.0;
+		Definition->BuildTimeSec = 4.0;
+		Definition->BuildCost.Add(TEXT("Metal"), 40.0);
+		Definition->ProductionPerSec.Add(TEXT("Metal"), 1.0);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
+		Definition->StorageCapacity.Add(TEXT("Metal"), 500.0);
+	}
+	else if (Id == TEXT("ConcretePlant"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "ConcretePlant", "Concrete Plant");
+		Definition->FootprintM = FVector(9.0, 9.0, 6.0);
+		Definition->AreaM2 = 81.0;
+		Definition->BuildTimeSec = 3.0;
+		Definition->BuildCost.Add(TEXT("Metal"), 25.0);
+		Definition->ProductionPerSec.Add(TEXT("Concrete"), 2.0);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
+		Definition->StorageCapacity.Add(TEXT("Concrete"), 800.0);
+	}
+	else if (Id == TEXT("CommandCenter"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "CommandCenter", "Command Center");
+		Definition->Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Definition->FootprintM = FVector(12.0, 12.0, 8.0);
+		Definition->AreaM2 = 144.0;
+		Definition->bFoundsColony = true;
+		Definition->MaxSlopeDeg = 30.0;
+		Definition->MinSpacingM = 14.0;
+		Definition->ProductionPerSec.Add(TEXT("Power"), 10.0);
+		Definition->ProductionPerSec.Add(TEXT("Air"), 0.2);
+		Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.05);
+		Definition->StorageCapacity.Add(TEXT("Power"), 800.0);
+		Definition->StorageCapacity.Add(TEXT("Water"), 300.0);
+	}
+	else if (Id == TEXT("Mine"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "Mine", "Mining Rig");
+		Definition->Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cone.Cone")));
+		Definition->FootprintM = FVector(8.0, 8.0, 7.0);
+		Definition->AreaM2 = 64.0;
+		Definition->BuildCost.Add(TEXT("Metal"), 30.0);
+		Definition->ProductionPerSec.Add(TEXT("Metal"), 2.0);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
+		Definition->StorageCapacity.Add(TEXT("Metal"), 600.0);
+	}
+	else if (Id == TEXT("ResearchLab"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "ResearchLab", "Research Lab");
+		Definition->Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+		Definition->FootprintM = FVector(8.0, 8.0, 6.0);
+		Definition->AreaM2 = 64.0;
+		Definition->BuildCost.Add(TEXT("Metal"), 35.0);
+		Definition->ProductionPerSec.Add(TEXT("Research"), 0.8);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 2.0);
+		Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.2);
+		Definition->StorageCapacity.Add(TEXT("Research"), 300.0);
+	}
+	else if (Id == TEXT("ProductionZone"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "ProductionZone", "Production Zone");
+		Definition->Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Definition->FootprintM = FVector(11.0, 11.0, 6.0);
+		Definition->AreaM2 = 121.0;
+		Definition->BuildCost.Add(TEXT("Metal"), 40.0);
+		Definition->ProductionPerSec.Add(TEXT("Parts"), 1.0);
+		Definition->ConsumptionPerSec.Add(TEXT("Metal"), 1.0);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 2.0);
+		Definition->StorageCapacity.Add(TEXT("Parts"), 400.0);
+	}
+	else if (Id == TEXT("TransportLauncher"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "TransportLauncher", "Transport Depot Launcher");
+		Definition->Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+		Definition->FootprintM = FVector(9.0, 9.0, 10.0);
+		Definition->AreaM2 = 81.0;
+		Definition->BuildCost.Add(TEXT("Metal"), 50.0);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
+		Definition->StorageCapacity.Add(TEXT("Metal"), 1200.0);
+		Definition->StorageCapacity.Add(TEXT("Parts"), 800.0);
+		Definition->StorageCapacity.Add(TEXT("Research"), 400.0);
+	}
+	else if (Id == TEXT("LaunchPad"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "LaunchPad", "Launch Pad");
+		Definition->Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+		Definition->FootprintM = FVector(16.0, 16.0, 2.0);
+		Definition->AreaM2 = 256.0;
+		Definition->MaxSlopeDeg = 20.0;
+		Definition->BuildCost.Add(TEXT("Metal"), 60.0);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
+		Definition->StorageCapacity.Add(TEXT("Parts"), 1000.0);
+		Definition->StorageCapacity.Add(TEXT("Power"), 500.0);
+	}
+	else if (Id == TEXT("Hangar"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "Hangar", "Hangar");
+		Definition->Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Definition->FootprintM = FVector(14.0, 10.0, 7.0);
+		Definition->AreaM2 = 140.0;
+		Definition->BuildCost.Add(TEXT("Metal"), 40.0);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 0.5);
+		Definition->StorageCapacity.Add(TEXT("Parts"), 500.0);
+		Definition->StorageCapacity.Add(TEXT("Metal"), 500.0);
+	}
+	else if (Id == TEXT("RadarStation"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "RadarStation", "Radar Station");
+		Definition->Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cone.Cone")));
+		Definition->FootprintM = FVector(6.0, 6.0, 9.0);
+		Definition->AreaM2 = 36.0;
+		Definition->BuildCost.Add(TEXT("Metal"), 25.0);
+		Definition->ProductionPerSec.Add(TEXT("Research"), 0.2);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.5);
+		Definition->StorageCapacity.Add(TEXT("Research"), 200.0);
+	}
+	else
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "Habitat", "Habitat");
+		Definition->bFoundsColony = true;
+		Definition->ProductionPerSec.Add(TEXT("Power"), 5.0);
+		Definition->ProductionPerSec.Add(TEXT("Air"), 0.1);
+		Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.01);
+		Definition->StorageCapacity.Add(TEXT("Power"), 250.0);
+		Definition->StorageCapacity.Add(TEXT("Water"), 100.0);
+	}
 	return Definition;
 }
 
@@ -109,6 +306,7 @@ void UCosmBuildManager::SpawnGhost()
 	if (Ghost)
 	{
 		Ghost->InitFromDefinition(ActiveDef, true);
+		Ghost->SetTile(FCosmTileId(), FCosmTileAttributes());
 		bGhostValid = false;
 	}
 }
@@ -164,6 +362,35 @@ void UCosmBuildManager::UpdateGhostPlacement(const FHitResult& Hit, const FCosmS
 		}
 	}
 
+	// District rules: footprint containment, claim/founding and occupancy.
+	UCosmColonySubsystem* Colony = GetWorld()
+		? GetWorld()->GetSubsystem<UCosmColonySubsystem>() : nullptr;
+	const ACosmPlanetActor* Planet = Colony && Surface.Body.IsValid()
+		? Colony->FindPlanet(Surface.Body) : nullptr;
+	if (bValid && Colony && Planet)
+	{
+		const int32 CellIndex = Colony->FindTileAtDir(Planet, Surface.BodyRelativeM);
+		FCosmTileAttributes Attributes;
+		FString Error;
+		if (CellIndex == INDEX_NONE
+			|| !Colony->GetTileAttributes(Planet, CellIndex, Attributes)
+			|| !Colony->IsFootprintInsideDistrict(
+				Planet, Surface, ActiveDef->FootprintM, CellIndex)
+			|| !Colony->ValidateBuildingPlacement(
+				Planet, CellIndex, *ActiveDef, Error))
+		{
+			bValid = false;
+		}
+		else
+		{
+			Ghost->SetTile(Attributes.Id, Attributes);
+		}
+		if (!bValid)
+		{
+			Ghost->SetTile(FCosmTileId(), FCosmTileAttributes());
+		}
+	}
+
 	bGhostValid = bValid;
 }
 
@@ -175,8 +402,36 @@ bool UCosmBuildManager::ConfirmPlacement()
 		return false;
 	}
 
-	Ghost->ConfirmPlacement();
+	UCosmColonySubsystem* Colony = GetWorld()
+		? GetWorld()->GetSubsystem<UCosmColonySubsystem>() : nullptr;
+	const ACosmPlanetActor* Planet = Colony ? Colony->FindPlanet(Ghost->GetAnchorBody()) : nullptr;
+	const FGuid BuildingId = FGuid::NewGuid();
+	if (Colony && Planet && Ghost->GetTileId().IsValid())
+	{
+		FName ColonyId;
+		FString Error;
+		if (!Colony->CanAffordBuilding(
+			Planet, Ghost->GetTileId().CellIndex, *ActiveDef, Error))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Colony placement rejected: %s"), *Error);
+			return false;
+		}
+		if (!Colony->PlaceBuilding(
+			Planet, Ghost->GetTileId().CellIndex, BuildingId, *ActiveDef, ColonyId, Error))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Colony placement rejected: %s"), *Error);
+			return false;
+		}
+		Colony->ConsumeBuildingCost(
+			Planet, Ghost->GetTileId().CellIndex, *ActiveDef, Error);
+	}
+
+	Ghost->ConfirmPlacement(BuildingId);
 	PlacedBuildings.Add(Ghost);
+	if (Colony && Planet)
+	{
+		Colony->RegisterBuilding(*Ghost, Colony->GetBodyName(Planet));
+	}
 
 	if (UCosmosEventBusSubsystem* Bus = GetWorld() ? GetWorld()->GetSubsystem<UCosmosEventBusSubsystem>() : nullptr)
 	{
@@ -198,6 +453,15 @@ void UCosmBuildManager::RegisterBuilding(ACosmConstructionSite* Building)
 	if (Building && !PlacedBuildings.Contains(Building))
 	{
 		PlacedBuildings.Add(Building);
+		if (UCosmColonySubsystem* Colony = GetWorld()
+			? GetWorld()->GetSubsystem<UCosmColonySubsystem>() : nullptr)
+		{
+			if (const ACosmPlanetActor* Planet =
+				Colony->FindPlanet(Building->GetAnchorBody()))
+			{
+				Colony->RegisterBuilding(*Building, Colony->GetBodyName(Planet));
+			}
+		}
 	}
 }
 
@@ -226,6 +490,11 @@ void UCosmBuildManager::GetNetworkFlows(TMap<FName, double>& OutProduction, TMap
 void UCosmBuildManager::ReplaceBuildings(TArray<TObjectPtr<ACosmConstructionSite>>&& Buildings)
 {
 	CancelPlaceMode();
+	if (UCosmColonySubsystem* Colony = GetWorld()
+		? GetWorld()->GetSubsystem<UCosmColonySubsystem>() : nullptr)
+	{
+		Colony->ClearBuildingRuntimes();
+	}
 	for (ACosmConstructionSite* Site : PlacedBuildings)
 	{
 		if (IsValid(Site))

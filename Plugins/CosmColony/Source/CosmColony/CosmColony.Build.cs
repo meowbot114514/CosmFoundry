@@ -11,7 +11,14 @@ public class CosmColony : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"CosmCore"
+			"CosmCore",
+			"CosmPlanetary"
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			// Runtime content-pack ruleset discovery (mods ship data assets).
+			"AssetRegistry"
 		});
 	}
 }

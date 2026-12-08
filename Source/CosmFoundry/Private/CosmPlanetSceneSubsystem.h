@@ -19,6 +19,8 @@ public:
 	void BindPlanet(FCosmBodyHandle Body, ACosmPlanetActor& Planet);
 	static ACosmPlanetActor* FindPlanet(const UWorld* World, FCosmBodyHandle Body);
 	static bool SampleSurfaceAtWorldPoint(const UWorld& World, const FVector& PointWorldCm, FCosmSurfaceSample& OutSample);
+	/** Force the scene's planet/building transforms onto the current ephemeris. */
+	void SyncNow() { SyncPlanetPositions(); }
 
 private:
 	void SyncPlanetPositions();

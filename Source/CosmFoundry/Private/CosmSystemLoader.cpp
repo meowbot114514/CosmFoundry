@@ -138,6 +138,13 @@ namespace
 		Planet->SafeWarpAltitudeM = FMath::Max(
 			ReadNumber(Object, TEXT("warpSafeAltitude"), 0.0), 0.0);
 
+		// ---- colony district content ----
+		Planet->ColonyTileSpanM = FMath::Max(
+			ReadNumber(Object, TEXT("colonyTileSpan"), 38000.0), 0.0);
+		Planet->bColonizable = ReadBool(Object, TEXT("colonizable"), true);
+		Planet->ColonyRulesetId = ParseName(ReadString(
+			Object, TEXT("colonyRuleset"), TEXT("default")));
+
 		// ---- shape: noise stack ----
 		UCosmNoiseStackDef* Shape = NewObject<UCosmNoiseStackDef>(Outer);
 		Shape->BaseSeed = static_cast<int64>(ReadNumber(Object, TEXT("noiseSeed"), 1337.0));

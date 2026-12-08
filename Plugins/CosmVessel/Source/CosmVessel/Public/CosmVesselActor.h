@@ -92,6 +92,12 @@ public:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> PartMeshes;
 
+	/** Visual-only demo antenna; not part of the flight definition/stats. */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> SignalTestAntennaMesh;
+
+	bool bHasSignalTestAntenna = false;
+
 	TArray<int32> PartStages;
 	FCosmVesselStats Stats;
 
@@ -202,6 +208,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Vessel")
 	FVector GetUniverseVelMps() const { return UniVelMps; }
+
+	/** Demo/QA: add a visible, non-structural X-band antenna to the stock ship. */
+	void AttachSignalTestAntenna();
+	bool HasSignalTestAntenna() const { return bHasSignalTestAntenna; }
+	FCosmAntennaSpec GetSignalTestAntennaSpec() const;
 	FCosmBodyHandle GetVelocityReferenceBody() const { return bOnRails ? RailsParent : ManualBody; }
 	const FGuid& GetPersistentId() const { return PersistentId; }
 	void RestorePersistentId(const FGuid& SavedId) { PersistentId = SavedId; }

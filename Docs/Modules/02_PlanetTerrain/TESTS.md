@@ -1,7 +1,7 @@
 # 02 · Planet & Terrain — 测试用例
 
-> 自动化命名：`CosmFoundry.Planetary.<Behavior>`  
-> 当前：10 项自动化（本模块），全部通过；全局 31 项通过
+> 自动化命名：`CosmFoundry.Planetary.<Behavior>`（殖民地区块网格 P0 使用 `CosmFoundry.Colony.HexGrid.*`）
+> 当前：本模块 13 项自动化 + 3 项区块网格测试；全局 47 项通过（2026-12-07）
 
 ## 1. 自动化
 
@@ -20,6 +20,9 @@
 | PLAN-A11 | `CosmFoundry.Planetary.ChunkPlacementWhilePlanetMoves` | 异步构建、新块上传及边重建期间移动行星，比较跨面边和碰撞组件中心 | PASS |
 | PLAN-A12 | `CosmFoundry.Planetary.PqsShellAltitudeHandoff` | 预热高度、下降交接、上升滞回、可见覆盖丢失时恢复球壳 | PASS |
 | PLAN-A13 | `CosmFoundry.Baseline.LandingAndEva` | 共享世界出舱时保持 PQS，步行高度与行星采样一致 | PASS（2026-12-05，无渲染和离屏渲染） |
+| PLAN-A14 | `CosmFoundry.Colony.HexGrid.Stability` | 同频重建确定、单元数、12 个五边形、面积和=球面积 | PASS |
+| PLAN-A15 | `CosmFoundry.Colony.HexGrid.Neighbors` | 邻接对称、边数=角点数、无自环 | PASS |
+| PLAN-A16 | `CosmFoundry.Colony.HexGrid.Lookup` | 中心/随机方向/角点查询与暴力最近中心一致 | PASS |
 
 ### PLAN-A01 细节
 

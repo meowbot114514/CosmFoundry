@@ -7,6 +7,7 @@
 
 class ACosmPlanetActor;
 class UCosmPlanetGeography;
+class UCosmHexGrid;
 
 /** One coarse hexagonal cell of the complete planet map. */
 USTRUCT(BlueprintType)
@@ -125,6 +126,9 @@ public:
 	FString FindHexCellNameAtDir(const FVector& Direction) const;
 	int32 FindHexCellIndexAtDir(const FVector& Direction) const;
 
+	/** Shared geometry for map cells and colony districts. */
+	UCosmHexGrid* GetHexGrid() const { return HexGrid; }
+
 	const TArray<FVector>& GetHexMeshDirs() const { return HexMeshDirs; }
 	const TArray<float>& GetHexMeshHeightsM() const { return HexMeshHeightsM; }
 	const TArray<FLinearColor>& GetHexMeshColors() const { return HexMeshColors; }
@@ -155,6 +159,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<ACosmPlanetActor> PlanetActor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCosmHexGrid> HexGrid;
 
 	int32 FaceResolution = 0;
 	TArray<float> HeightsM;

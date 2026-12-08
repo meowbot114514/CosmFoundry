@@ -6,6 +6,7 @@
 #include "CosmPartModule.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmVesselTypes.h"
+#include "CosmColonyState.h"
 #include "CosmSaveGame.generated.h"
 
 /**
@@ -302,6 +303,8 @@ struct FCosmBuildingSave
 	UPROPERTY() FVector PositionM = FVector::ZeroVector;
 	UPROPERTY() FQuat Rotation = FQuat::Identity;
 	UPROPERTY() double ProgressSec = 0.0;
+	/** Schema 5: owning colony district. Empty in schema 4 saves. */
+	UPROPERTY() FCosmTileId TileId;
 };
 
 /** Root USaveGame object written to Saved/SaveGames/<slot>.sav. */
@@ -331,6 +334,10 @@ public:
 	UPROPERTY()
 	TArray<FCosmBuildingSave> Buildings;
 
+	/** Schema 5: claimed district state, colonies and routes per body. */
+	UPROPERTY()
+	TArray<FCosmBodyColonyState> ColonyBodies;
+
 	/** Schema 4 live state for the independent surface world. */
 	UPROPERTY()
 	FCosmSurfaceRocketState SurfaceRocket;
@@ -338,5 +345,5 @@ public:
 	/** Returns false for a missing/foreign format or schema > current. */
 	static bool ValidateHeader(const FCosmSaveHeader& InHeader, FString& OutError);
 
-	static constexpr int32 CurrentSchema = 4;
+	static constexpr int32 CurrentSchema = 5;
 };

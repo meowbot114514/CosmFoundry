@@ -1,8 +1,14 @@
 #include "CosmVabScreen.h"
 
 #include "CosmVabSubsystem.h"
+#include "CosmVabTypes.h"
+#include "CosmVabGraph.h"
+#include "CosmPlayerController.h"
 #include "CosmVesselTypes.h"
 
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Input/Reply.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
@@ -25,6 +31,26 @@ namespace
 	const FLinearColor TextMain(0.82f, 0.91f, 1.0f, 1.0f);
 	const FLinearColor TextDim(0.55f, 0.68f, 0.82f, 1.0f);
 	const FLinearColor Accent(1.0f, 0.62f, 0.18f, 1.0f);
+}
+
+FCosmVabReleaseDragDropOp::FCosmVabReleaseDragDropOp(
+	UCosmVabSubsystem* InVab, int32 InPartIndex, const FString& InLabel)
+	: Vab(InVab), PartIndex(InPartIndex), Label(InLabel)
+{
+}
+
+TSharedPtr<SWidget> FCosmVabReleaseDragDropOp::GetDefaultDecorator() const
+{
+	return SNew(SBorder)
+		.BorderBackgroundColor(FLinearColor(0.42f, 0.24f, 0.04f, 0.94f))
+		.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+		.Padding(FMargin(7.0f, 3.0f))
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Label))
+			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 9))
+			.ColorAndOpacity(FSlateColor(FLinearColor::White))
+		];
 }
 
 void SCosmVabScreen::Construct(const FArguments& InArgs)
@@ -77,6 +103,15 @@ void SCosmVabScreen::Construct(const FArguments& InArgs)
 		.Padding(FMargin(372.0f, 0.0f, 392.0f, 8.0f))
 		[
 			BuildStageStrip()
+		]
+
+		// Centre: interaction HUD above the stage strip.
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Bottom)
+		.Padding(FMargin(372.0f, 0.0f, 392.0f, 206.0f))
+		[
+			BuildViewportHud()
 		]
 
 		// Centre: launch countdown.
@@ -192,9 +227,16 @@ TSharedRef<SWidget> SCosmVabScreen::MakePartRow(UPartDefinition* Part)
 					: FLinearColor(0.035f, 0.085f, 0.145f, 0.92f));
 			}))
 		.ContentPadding(FMargin(7.0f, 4.0f))
-		.OnClicked_Lambda([this, Part]()
+		.OnPressed_Lambda([this, Part]()
 		{
 			if (Vab)
+			{
+				Vab->NotifyCatalogPressed(Part->PartId);
+			}
+		})
+		.OnClicked_Lambda([this, Part]()
+		{
+			if (Vab && !Vab->ConsumeCatalogClick())
 			{
 				Vab->SetPendingPart(Part->PartId);
 			}
@@ -241,6 +283,95 @@ TSharedRef<SWidget> SCosmVabScreen::MakeSiteButton(int32 Index)
 			{
 				return Vab ? Vab->GetSiteSummary(Index) : FString();
 			}, 7, false, TextMain)
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::MakeReleaseChip(int32 Slot)
+{
+	return SNew(SButton)
+		.AllowDragDrop(true)
+		.Visibility(TAttribute<EVisibility>::CreateLambda([this, Slot]()
+		{
+			return Vab && Vab->GetReleaseEvents().IsValidIndex(Slot)
+				? EVisibility::Visible : EVisibility::Collapsed;
+		}))
+		.ButtonColorAndOpacity(TAttribute<FSlateColor>::CreateLambda(
+			[this, Slot]()
+			{
+				if (!Vab || !Vab->GetReleaseEvents().IsValidIndex(Slot))
+				{
+					return FSlateColor(FLinearColor(0.04f, 0.10f, 0.17f, 0.95f));
+				}
+				const ECosmVabReleaseType Type =
+					Vab->GetReleaseEvents()[Slot].Type;
+				switch (Type)
+				{
+				case ECosmVabReleaseType::Fairing:
+					return FSlateColor(FLinearColor(0.30f, 0.18f, 0.04f, 0.96f));
+				case ECosmVabReleaseType::Parachute:
+					return FSlateColor(FLinearColor(0.06f, 0.30f, 0.16f, 0.96f));
+				case ECosmVabReleaseType::Decoupler:
+				default:
+					return FSlateColor(FLinearColor(0.20f, 0.12f, 0.34f, 0.96f));
+				}
+			}))
+		.ContentPadding(FMargin(5.0f, 3.0f))
+		.ToolTipText(FText::FromString(
+			TEXT("Drag sideways to change when this item fires.\n"
+				"Decouplers also move their whole stack group to the new stage.")))
+		.OnClicked_Lambda([this, Slot]()
+		{
+			if (Vab && Vab->GetReleaseEvents().IsValidIndex(Slot))
+			{
+				Vab->SetSelectedIndex(
+					Vab->GetReleaseEvents()[Slot].PartIndex);
+			}
+			return FReply::Handled();
+		})
+		.OnSlateButtonDragDetected_Lambda(
+			[this, Slot](const FGeometry&, const FPointerEvent&) -> FReply
+			{
+				if (!Vab || !Vab->GetReleaseEvents().IsValidIndex(Slot))
+				{
+					return FReply::Unhandled();
+				}
+				const FCosmVabReleaseEvent& Event =
+					Vab->GetReleaseEvents()[Slot];
+				return FReply::Handled().BeginDragDrop(
+					MakeShared<FCosmVabReleaseDragDropOp>(
+						Vab, Event.PartIndex, Event.Label));
+			})
+		.OnSlateButtonDragOver_Lambda(
+			[](const FGeometry&, const FDragDropEvent&) -> FReply
+			{
+				return FReply::Handled();
+			})
+		.OnSlateButtonDrop_Lambda(
+			[this, Slot](const FGeometry&, const FDragDropEvent& Event) -> FReply
+			{
+				const TSharedPtr<FCosmVabReleaseDragDropOp> Op =
+					Event.GetOperationAs<FCosmVabReleaseDragDropOp>();
+				if (Op.IsValid() && Vab)
+				{
+					Vab->MoveReleaseToIndex(Op->PartIndex, Slot);
+					return FReply::Handled();
+				}
+				return FReply::Unhandled();
+			})
+		[
+			MakeLabelLambda([this, Slot]()
+			{
+				if (!Vab || !Vab->GetReleaseEvents().IsValidIndex(Slot))
+				{
+					return FString();
+				}
+				const FCosmVabReleaseEvent& Event =
+					Vab->GetReleaseEvents()[Slot];
+				return FString::Printf(TEXT("%d %s  S%d"),
+					Event.Order,
+					*CosmVabGraph::GetReleaseTypeLabel(Event.Type),
+					Event.Stage);
+			}, 8, true, FLinearColor(0.88f, 0.94f, 1.0f, 1.0f))
 		];
 }
 
@@ -336,6 +467,17 @@ TSharedRef<SWidget> SCosmVabScreen::BuildInspectorPanel()
 
 	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
 	[
+		MakeLabel(TEXT("Drag a placed part to move it with the mouse. Axis handles constrain the move; release near a node to attach."),
+			8, false, TextDim)
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 6, 0, 3))
+	[
+		MakeLabel(TEXT("PLACEMENT"), 11, true, FLinearColor(0.55f, 0.85f, 1.0f))
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
+	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
 		[
@@ -390,6 +532,11 @@ TSharedRef<SWidget> SCosmVabScreen::BuildInspectorPanel()
 		]
 	];
 
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 6, 0, 3))
+	[
+		MakeLabel(TEXT("SYMMETRY / SNAP"), 11, true, FLinearColor(0.55f, 0.85f, 1.0f))
+	];
+
 	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
 	[
 		SNew(SHorizontalBox)
@@ -428,12 +575,41 @@ TSharedRef<SWidget> SCosmVabScreen::BuildInspectorPanel()
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(3.0f, 0.0f)
 		[
+			MakeLabel(TEXT("MODE"), 9, true, TextDim)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("RADIAL"), [this]() { if (Vab) Vab->SetSymmetryMode(ECosmVabSymmetryMode::Radial); },
+				FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 8)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("MIRROR X"), [this]() { if (Vab) Vab->SetSymmetryMode(ECosmVabSymmetryMode::MirrorX); },
+				FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 8)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[
+			MakeButton(TEXT("MIRROR Y"), [this]() { if (Vab) Vab->SetSymmetryMode(ECosmVabSymmetryMode::MirrorY); },
+				FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 8)
+		]
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 3))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(3.0f, 0.0f)
+		[
 			MakeLabel(TEXT("GIZMO"), 9, true, TextDim)
 		]
 		+ SHorizontalBox::Slot().FillWidth(0.8f).Padding(1.0f)
 		[
 			MakeButton(TEXT("SNAP"), [this]() { if (Vab) Vab->ToggleSnap(); },
 				FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 9)
+		]
+		+ SHorizontalBox::Slot().FillWidth(0.8f).Padding(1.0f)
+		[
+			MakeButton(TEXT("FIT"), [this]() { if (Vab) Vab->FitSelectedToNearest(); },
+				FLinearColor(0.08f, 0.24f, 0.20f, 1.0f), 9)
 		]
 		+ SHorizontalBox::Slot().FillWidth(1.6f).VAlign(VAlign_Center).Padding(3.0f, 0.0f)
 		[
@@ -547,7 +723,7 @@ TSharedRef<SWidget> SCosmVabScreen::BuildInspectorPanel()
 
 	Box->AddSlot().AutoHeight()
 	[
-		MakeLabel(TEXT("RMB orbit   MMB pan   wheel zoom   LMB select/place"),
+		MakeLabel(TEXT("Drag a catalog part into the bay  |  RMB orbit  MMB pan  wheel zoom  LMB select"),
 			8, false, TextDim)
 	];
 
@@ -582,6 +758,45 @@ TSharedRef<SWidget> SCosmVabScreen::BuildStageStrip()
 			MakeLabel(TEXT("0 jettisons first  |  click a card to select that stage"),
 				8, false, TextDim)
 		]
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 5))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 8.0f, 0.0f)
+		[
+			MakeLabel(TEXT("RELEASE ORDER"), 9, true, FLinearColor(1.0f, 0.72f, 0.30f, 1.0f))
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+			[ MakeReleaseChip(0) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+			[ MakeReleaseChip(1) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+			[ MakeReleaseChip(2) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+			[ MakeReleaseChip(3) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+			[ MakeReleaseChip(4) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+			[ MakeReleaseChip(5) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+			[ MakeReleaseChip(6) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+			[ MakeReleaseChip(7) ]
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.0f, 0.0f, 0.0f, 0.0f)
+		[
+			MakeLabel(TEXT("drag to reorder"), 8, false, TextDim)
+		]
+	];
+
+	Box->AddSlot().AutoHeight()
+	[
+		SNew(SSeparator)
+		.ColorAndOpacity(FLinearColor(0.10f, 0.28f, 0.45f, 0.55f))
 	];
 
 	TSharedRef<SHorizontalBox> Cards = SNew(SHorizontalBox);
@@ -739,6 +954,26 @@ TSharedRef<SWidget> SCosmVabScreen::BuildTopBar()
 						}
 					}, FLinearColor(0.08f, 0.22f, 0.34f, 1.0f), 9)
 				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					MakeButton(TEXT("LOOK L"), [this]()
+					{
+						if (Vab)
+						{
+							Vab->SetLeftMouseOrbit(true);
+						}
+					}, FLinearColor(0.08f, 0.22f, 0.34f, 1.0f), 9)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					MakeButton(TEXT("LOOK R"), [this]()
+					{
+						if (Vab)
+						{
+							Vab->SetLeftMouseOrbit(false);
+						}
+					}, FLinearColor(0.08f, 0.22f, 0.34f, 1.0f), 9)
+				]
 				+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(8.0f, 0.0f)
 				[
 					SNew(SBox)
@@ -775,6 +1010,39 @@ TSharedRef<SWidget> SCosmVabScreen::BuildTopBar()
 						}
 					}, FLinearColor(0.18f, 0.10f, 0.10f, 0.95f))
 				]
+			]
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::BuildViewportHud()
+{
+	return SNew(SBorder)
+		.BorderBackgroundColor(FLinearColor(0.01f, 0.045f, 0.085f, 0.78f))
+		.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+		.Padding(FMargin(14.0f, 6.0f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(TAttribute<FText>::CreateLambda([this]()
+				{
+					return FText::FromString(
+						Vab ? Vab->GetInteractionHint() : FString());
+				}))
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 9))
+				.ColorAndOpacity(TAttribute<FSlateColor>::CreateLambda([this]()
+				{
+					return FSlateColor(Vab && Vab->IsCatalogDragActive()
+						? FLinearColor(0.35f, 1.0f, 0.72f, 1.0f)
+						: FLinearColor(0.60f, 0.84f, 1.0f, 1.0f));
+				}))
+				.Justification(ETextJustify::Center)
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				MakeLabel(TEXT("LMB drag part: follow mouse  |  axis handles: constrained  |  RMB orbit"),
+					7, false, TextDim)
 			]
 		];
 }
