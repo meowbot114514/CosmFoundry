@@ -7,6 +7,7 @@
 #include "CosmVesselSimulationSubsystem.generated.h"
 
 class AVessel;
+class ACosmVesselSwarmRenderer;
 class APawn;
 
 /**
@@ -37,6 +38,7 @@ public:
 	void ClearStressRecords();
 	void UpdateOrbits(double UniverseTimeSec, bool bForce = false);
 	void PromoteNearby(APawn* Viewer, double RadiusM, int32 MaxActive);
+	void UpdateNearFieldRenderer(const FVector& ViewerUniM, double RadiusM);
 
 	const TArray<FCosmVesselRecord>& GetRecords() const { return Records; }
 	int32 Num() const { return Records.Num(); }
@@ -57,6 +59,7 @@ private:
 	void DeactivateRecord(FCosmVesselRecord& Record);
 
 	TArray<FCosmVesselRecord> Records;
+	TWeakObjectPtr<ACosmVesselSwarmRenderer> SwarmRenderer;
 	TMap<uint32, FCosmBodyInfo> CachedBodies;
 	double LastOrbitUpdateSec = -1.0;
 	double LastPromotionSec = -1.0;

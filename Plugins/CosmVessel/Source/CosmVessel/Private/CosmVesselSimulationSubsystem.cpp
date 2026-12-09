@@ -5,6 +5,8 @@
 #include "CosmOriginSubsystem.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
+#include "CosmVesselSwarmRenderer.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -27,6 +29,12 @@ void UCosmVesselSimulationSubsystem::Deinitialize()
 	}
 	Records.Reset();
 	CachedBodies.Reset();
+	if (ACosmVesselSwarmRenderer* Renderer = SwarmRenderer.Get())
+	{
+		Renderer->ClearInstances();
+		Renderer->Destroy();
+	}
+	SwarmRenderer.Reset();
 	Super::Deinitialize();
 }
 
@@ -66,6 +74,10 @@ void UCosmVesselSimulationSubsystem::ClearStressRecords()
 		}
 		DeactivateRecord(Records[Index]);
 		Records.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+	}
+	if (ACosmVesselSwarmRenderer* Renderer = SwarmRenderer.Get())
+	{
+		Renderer->ClearInstances();
 	}
 }
 
@@ -151,13 +163,97 @@ void UCosmVesselSimulationSubsystem::Tick(float DeltaSeconds)
 	const double NowSec = Time ? Time->GetUniverseTime() : 0.0;
 	UpdateOrbits(NowSec);
 
+	UCosmOriginSubsystem* Origin =
+		World->GetSubsystem<UCosmOriginSubsystem>();
+	if (!Origin)
+	{
+		return;
+	}
+
 	const double NowReal = FPlatformTime::Seconds();
 	if (LastPromotionSec >= 0.0 && NowReal - LastPromotionSec < 0.25)
 	{
 		return;
 	}
 	LastPromotionSec = NowReal;
+	const FVector ViewerUniM =
+		Origin->ToUniverseM(Viewer->GetActorLocation());
 	PromoteNearby(Viewer, 5000.0, 8);
+	UpdateNearFieldRenderer(ViewerUniM, 50000.0);
+}
+
+void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
+	const FVector& ViewerUniM, double RadiusM)
+{
+	UWorld* World = GetWorld();
+	UCosmOriginSubsystem* Origin = World
+		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	if (!World || !Origin)
+	{
+		return;
+	}
+	ACosmVesselSwarmRenderer* Renderer = SwarmRenderer.Get();
+	if (!Renderer)
+	{
+		Renderer = World->SpawnActor<ACosmVesselSwarmRenderer>();
+		if (!Renderer)
+		{
+			return;
+		}
+		Renderer->Tags.Add(TEXT("CosmVesselSwarmRenderer"));
+		SwarmRenderer = Renderer;
+	}
+	UStaticMesh* ProxyMesh = nullptr;
+	FVector ProxyScale(1.0, 1.0, 1.0);
+	for (const FCosmVesselRecord& Record : Records)
+	{
+		if (!Record.Definition)
+		{
+			continue;
+		}
+		for (const FCosmVesselPartInstance& Instance : Record.Definition->Parts)
+		{
+			if (Instance.Part && !Instance.Part->Mesh.IsNull())
+			{
+				ProxyMesh = Instance.Part->Mesh.LoadSynchronous();
+				if (ProxyMesh)
+				{
+					ProxyScale = Instance.Part->MeshScaleM;
+					break;
+				}
+			}
+		}
+		if (ProxyMesh)
+		{
+			break;
+		}
+	}
+	if (ProxyMesh)
+	{
+		Renderer->SetProxyMesh(ProxyMesh);
+	}
+	const double RadiusSq = RadiusM * RadiusM;
+	TArray<FTransform> Transforms;
+	constexpr int32 MaxNearInstances = 512;
+	Transforms.Reserve(FMath::Min(Records.Num(), MaxNearInstances));
+	for (const FCosmVesselRecord& Record : Records)
+	{
+		if (Transforms.Num() >= MaxNearInstances)
+		{
+			break;
+		}
+		if (Record.IsActive())
+		{
+			continue;
+		}
+		if (FVector::DistSquared(Record.PositionM, ViewerUniM) > RadiusSq)
+		{
+			continue;
+		}
+		const FVector WorldCm = Origin->ToWorldCm(Record.PositionM);
+		Transforms.Emplace(FRotator::ZeroRotator, WorldCm, ProxyScale);
+	}
+	Renderer->UpdateInstances(Transforms);
 }
 
 void UCosmVesselSimulationSubsystem::PromoteNearby(

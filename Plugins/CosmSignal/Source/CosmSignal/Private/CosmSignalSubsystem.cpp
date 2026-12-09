@@ -350,6 +350,67 @@ void UCosmSignalSubsystem::Recalculate()
 	{
 		RouteSources.Add(Index);
 	}
+	if (VesselCount > MaxSampledVessels)
+	{
+		// Swarm path: connect every vessel directly to its best ground node.
+		// This is sparse O(vessels * ground stations), not the full N^2 matrix.
+		Statuses.Reset();
+		Statuses.Reserve(VesselCount);
+		int32 SparseConnected = 0;
+		for (int32 VesselIndex = GroundCount; VesselIndex < Terminals.Num(); ++VesselIndex)
+		{
+			const FCosmSignalTerminal& VesselTerminal = Terminals[VesselIndex];
+			FCosmSignalStatus Status;
+			Status.TerminalId = VesselTerminal.Id;
+			if (!VesselTerminal.HasAnyAntenna())
+			{
+				Status.Summary = TEXT("NO ANTENNA");
+				Statuses.Add(MoveTemp(Status));
+				continue;
+			}
+			FCosmSignalLink BestLink;
+			FName BestGround;
+			int32 BestGroundIndex = INDEX_NONE;
+			for (int32 GroundIndex = 0; GroundIndex < GroundCount; ++GroundIndex)
+			{
+				const FCosmSignalLink Link = CosmSignal::EvaluateLink(
+					VesselTerminal, Terminals[GroundIndex], Bodies);
+				if (Link.bValid && (!BestLink.bValid
+					|| Link.MarginDb > BestLink.MarginDb))
+				{
+					BestLink = Link;
+					BestGround = Terminals[GroundIndex].Id;
+					BestGroundIndex = GroundIndex;
+				}
+			}
+			if (BestGroundIndex != INDEX_NONE)
+			{
+				Status.bConnected = true;
+				Status.Hops = 1;
+				Status.Route.bConnected = true;
+				Status.Route.MinMarginDb = BestLink.MarginDb;
+				Status.Route.Path.Add(VesselTerminal.Id);
+				Status.Route.Path.Add(BestGround);
+				Status.Route.Links.Add(BestLink);
+				Status.Route.DataRateBps = BestLink.DataRateBps;
+				Status.Route.TotalLatencySec = BestLink.LatencySec;
+				Status.Summary = FString::Printf(
+					TEXT("%s > %s  |  1 hop(s)  |  min margin %.1f dB"),
+					*VesselTerminal.Id.ToString(), *BestGround.ToString(),
+					BestLink.MarginDb);
+				++SparseConnected;
+			}
+			else
+			{
+				Status.Summary = TEXT("NO SIGNAL  |  direct ground link");
+			}
+			Statuses.Add(MoveTemp(Status));
+		}
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmSignal: sparse grounded=%d/%d terminals=%d"),
+			SparseConnected, VesselCount, Terminals.Num());
+		return;
+	}
 	TArray<FCosmSignalRoute> Routes;
 	CosmSignal::FindRoutesToGround(
 		RouteSources, RoutedTerminals, Bodies, 8, Routes);

@@ -39,6 +39,7 @@
 #include "CosmTimeSubsystem.h"
 #include "Components/LineBatchComponent.h"
 #include "CosmVesselActor.h"
+#include "CosmVesselSwarmRenderer.h"
 #include "CosmVesselSimulationSubsystem.h"
 
 namespace
@@ -427,6 +428,10 @@ void ACosm3DMapPawn::SetWorldVisualsHidden(bool bHideVisuals)
 			HideActor(*It);
 		}
 		for (TActorIterator<AVessel> It(World); It; ++It)
+		{
+			HideActor(*It);
+		}
+		for (TActorIterator<ACosmVesselSwarmRenderer> It(World); It; ++It)
 		{
 			HideActor(*It);
 		}
