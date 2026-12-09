@@ -15,6 +15,7 @@
 #include "Engine/Scene.h"
 #include "Engine/SkyLight.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -1887,17 +1888,16 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 	{
 		SwarmOrbits->SetVisibility(false);
 		SwarmOrbits->ClearBatch(0);
+		for (UProceduralMeshComponent* Mesh : SwarmBodyOrbitMeshes)
+		{
+			if (Mesh)
+			{
+				Mesh->ClearAllMeshSections();
+				Mesh->SetVisibility(false);
+			}
+		}
 		return;
 	}
-	const double NowSec = World->GetTimeSeconds();
-	if (LastSwarmOrbitRefreshSec >= 0.0
-		&& NowSec - LastSwarmOrbitRefreshSec < 1.0)
-	{
-		return;
-	}
-	LastSwarmOrbitRefreshSec = NowSec;
-	SwarmOrbits->SetVisibility(true);
-	SwarmOrbits->ClearBatch(0);
 	TArray<FCosmBodyInfo> BodyInfos;
 	Orbit->GetAllBodies(BodyInfos);
 	TMap<uint32, FCosmBodyInfo> BodyMap;
@@ -1905,49 +1905,155 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 	{
 		BodyMap.Add(Info.Handle.Handle, Info);
 	}
+
+	// Orbit shapes are fixed in each parent's local frame.  Build one GPU
+	// ribbon mesh per body only when the swarm count changes, then update the
+	// few body transforms every frame.  This removes the 10k-orbit CPU rebuild.
+	if (LastSwarmOrbitRecordCount != Swarm->Num())
+	{
+		for (UProceduralMeshComponent* Mesh : SwarmBodyOrbitMeshes)
+		{
+			if (Mesh)
+			{
+				Mesh->ClearAllMeshSections();
+				Mesh->DestroyComponent();
+			}
+		}
+		SwarmBodyOrbitMeshes.Reset();
+		SwarmBodyOrbitHandles.Reset();
+		LastSwarmOrbitRecordCount = Swarm->Num();
+
+		struct FBodyOrbitBuild
+		{
+			TArray<FVector> Vertices;
+			TArray<int32> Triangles;
+			TArray<FVector> Normals;
+			TArray<FVector2D> UVs;
+			TArray<FLinearColor> Colors;
+		};
+		TMap<uint32, FBodyOrbitBuild> Builds;
+		const double ToMapCm = MapScale * 100.0;
+		const float Thick = FMath::Max(GetMapLineThickness() * 0.14f, 0.5f);
+		const FLinearColor DimColor(0.10f, 0.20f, 0.28f, 1.0f);
+		constexpr int32 Segments = 12;
+		for (const FCosmVesselRecord& Record : Swarm->GetRecords())
+		{
+			const FCosmBodyInfo* Body = BodyMap.Find(Record.Body.Handle);
+			if (!Body || Body->GM <= 0.0)
+			{
+				continue;
+			}
+			FBodyOrbitBuild& Build = Builds.FindOrAdd(Record.Body.Handle);
+			FVector Points[Segments + 1];
+			for (int32 Index = 0; Index <= Segments; ++Index)
+			{
+				CosmKepler::FOrbitalState State;
+				const double M = TwoPi * static_cast<double>(Index) / Segments;
+				if (!SampleEllipse(Record.Elements, Body->GM, M, State))
+				{
+					break;
+				}
+				Points[Index] = State.PosM * ToMapCm;
+			}
+			for (int32 Index = 0; Index < Segments; ++Index)
+			{
+				const FVector& P0 = Points[Index];
+				const FVector& P1 = Points[Index + 1];
+				const FVector Dir = (P1 - P0).GetSafeNormal();
+				FVector Side = FVector::CrossProduct(Dir, FVector::UpVector);
+				if (Side.IsNearlyZero())
+				{
+					Side = FVector::RightVector;
+				}
+				Side = Side.GetSafeNormal() * Thick;
+				const int32 Base = Build.Vertices.Num();
+				Build.Vertices.Add(P0 + Side);
+				Build.Vertices.Add(P0 - Side);
+				Build.Vertices.Add(P1 + Side);
+				Build.Vertices.Add(P1 - Side);
+				for (int32 N = 0; N < 4; ++N)
+				{
+					Build.Normals.Add(FVector::UpVector);
+					Build.UVs.Add(FVector2D::ZeroVector);
+					Build.Colors.Add(DimColor);
+				}
+				Build.Triangles.Add(Base + 0);
+				Build.Triangles.Add(Base + 1);
+				Build.Triangles.Add(Base + 2);
+				Build.Triangles.Add(Base + 2);
+				Build.Triangles.Add(Base + 1);
+				Build.Triangles.Add(Base + 3);
+			}
+		}
+		for (const TPair<uint32, FBodyOrbitBuild>& Pair : Builds)
+		{
+			UProceduralMeshComponent* Mesh =
+				NewObject<UProceduralMeshComponent>(this);
+			Mesh->SetupAttachment(SceneRoot);
+			Mesh->SetMobility(EComponentMobility::Movable);
+			Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Mesh->SetGenerateOverlapEvents(false);
+			Mesh->SetCastShadow(false);
+			Mesh->RegisterComponent();
+			AddInstanceComponent(Mesh);
+			TArray<FProcMeshTangent> Tangents;
+			Mesh->CreateMeshSection_LinearColor(
+				0, Pair.Value.Vertices, Pair.Value.Triangles,
+				Pair.Value.Normals, Pair.Value.UVs, Pair.Value.Colors,
+				Tangents, false);
+			if (GEngine && GEngine->DebugMeshMaterial)
+			{
+				Mesh->SetMaterial(0, GEngine->DebugMeshMaterial);
+			}
+			Mesh->SetVisibility(bShowAllSwarmOrbits);
+			SwarmBodyOrbitHandles.Add(Pair.Key);
+			SwarmBodyOrbitMeshes.Add(Mesh);
+		}
+	}
+
+	for (int32 Index = 0; Index < SwarmBodyOrbitHandles.Num(); ++Index)
+	{
+		UProceduralMeshComponent* Mesh = SwarmBodyOrbitMeshes[Index];
+		const FCosmBodyInfo* Body = BodyMap.Find(SwarmBodyOrbitHandles[Index]);
+		if (Mesh && Body)
+		{
+			Mesh->SetWorldLocation(BodyMapPos(*Body));
+			Mesh->SetVisibility(bShowAllSwarmOrbits && bMapActive);
+		}
+	}
+
+	SwarmOrbits->SetVisibility(true);
+	SwarmOrbits->ClearBatch(0);
 	const double ToMapCm = MapScale * 100.0;
 	const float Thick = FMath::Max(GetMapLineThickness() * 0.14f, 0.5f);
 	const float SelectedThick = FMath::Max(GetMapLineThickness() * 0.7f, 1.0f);
-	const bool bLimitLowDetail =
-		!bShowAllSwarmOrbits && Swarm->Num() > 512;
-	int32 LowDetailDrawn = 0;
-	for (const FCosmVesselRecord& Record : Swarm->GetRecords())
+	if (SelectedSwarmId != NAME_None)
 	{
-		const bool bSelected = Record.Id == SelectedSwarmId;
-		if (!bSelected && bLimitLowDetail && LowDetailDrawn >= 128)
+		if (const FCosmVesselRecord* Record = Swarm->FindRecord(SelectedSwarmId))
 		{
-			continue;
-		}
-		const FCosmBodyInfo* Body = BodyMap.Find(Record.Body.Handle);
-		if (!Body || Body->GM <= 0.0)
-		{
-			continue;
-		}
-		if (!bSelected)
-		{
-			++LowDetailDrawn;
-		}
-		const int32 Segments = bSelected ? 64 : 3;
-		const FVector ParentMap = BodyMapPos(*Body);
-		const FColor Color = bSelected
-			? FColor(80, 240, 255) : FColor(28, 48, 64);
-		FVector Prev = FVector::ZeroVector;
-		for (int32 Index = 0; Index <= Segments; ++Index)
-		{
-			CosmKepler::FOrbitalState State;
-			const double M = TwoPi * static_cast<double>(Index) / Segments;
-			if (!SampleEllipse(Record.Elements, Body->GM, M, State))
+			if (const FCosmBodyInfo* Body = BodyMap.Find(Record->Body.Handle))
 			{
-				break;
+				const FVector ParentMap = BodyMapPos(*Body);
+				const int32 Segments = 64;
+				FVector Prev = FVector::ZeroVector;
+				for (int32 Index = 0; Index <= Segments; ++Index)
+				{
+					CosmKepler::FOrbitalState State;
+					const double M = TwoPi * static_cast<double>(Index) / Segments;
+					if (!SampleEllipse(Record->Elements, Body->GM, M, State))
+					{
+						break;
+					}
+					const FVector Point = ParentMap + State.PosM * ToMapCm;
+					if (Index > 0)
+					{
+						SwarmOrbits->DrawLine(
+							Prev, Point, FColor(80, 240, 255),
+							GMapOrbitDepth, SelectedThick, 0.0f, 0);
+					}
+					Prev = Point;
+				}
 			}
-			const FVector Point = ParentMap + State.PosM * ToMapCm;
-			if (Index > 0)
-			{
-				SwarmOrbits->DrawLine(
-					Prev, Point, Color, GMapOrbitDepth,
-					bSelected ? SelectedThick : Thick, 0.0f, 0);
-			}
-			Prev = Point;
 		}
 	}
 	for (TActorIterator<AVessel> It(World); It; ++It)
@@ -1964,7 +2070,7 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 			continue;
 		}
 		const FVector ParentMap = BodyMapPos(*Body);
-		const int32 Segments = 48;
+		constexpr int32 Segments = 48;
 		FVector Prev = FVector::ZeroVector;
 		for (int32 Index = 0; Index <= Segments; ++Index)
 		{
@@ -1985,7 +2091,6 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 		}
 	}
 }
-
 void ACosm3DMapPawn::DrawSignalLinks()
 {
 	if (!bShowSignalLinks)

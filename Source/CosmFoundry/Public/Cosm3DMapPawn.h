@@ -7,6 +7,7 @@
 
 class ULineBatchComponent;
 class UInstancedStaticMeshComponent;
+class UProceduralMeshComponent;
 class UCameraComponent;
 class USceneComponent;
 class UStaticMeshComponent;
@@ -206,8 +207,13 @@ protected:
 	/** Batched selected/all-record orbit LOD. */
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TObjectPtr<ULineBatchComponent> SwarmOrbits;
+	/** One procedural ribbon mesh per parent body for all swarm orbits. */
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TArray<TObjectPtr<UProceduralMeshComponent>> SwarmBodyOrbitMeshes;
+	TArray<int32> SwarmBodyOrbitHandles;
+	int32 LastSwarmOrbitRecordCount = -1;
 	FName SelectedSwarmId;
-	bool bShowAllSwarmOrbits = false;
+	bool bShowAllSwarmOrbits = true;
 	double LastSwarmOrbitRefreshSec = -1.0;
 	/** Point positions only change at the orbit refresh cadence. */
 	double LastSatellitePointRefreshSec = -1.0;
