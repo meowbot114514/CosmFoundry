@@ -6600,6 +6600,65 @@ void ACosmPlayerController::CosmSwarmOrbits(int32 bEnable)
 		: TEXT("Swarm orbit LOD ON"), FColor::Cyan);
 }
 
+void ACosmPlayerController::CosmSwarmWarpTest()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	World->GetTimerManager().ClearTimer(SwarmWarpTestTimer);
+	SwarmWarpTestStep = 0;
+	UE_LOG(LogTemp, Display, TEXT("CosmWarpTest: START 10k"));
+	World->GetTimerManager().SetTimer(
+		SwarmWarpTestTimer, this,
+		&ACosmPlayerController::RunSwarmWarpTestStep, 1.5f, true, 0.2f);
+}
+
+void ACosmPlayerController::RunSwarmWarpTestStep()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const int32 Step = SwarmWarpTestStep++;
+	if (Step == 0)
+	{
+		CosmSignalSatelliteStress(10000);
+		return;
+	}
+	if (Step == 1)
+	{
+		if (!bMapMode)
+		{
+			OpenMapMode();
+		}
+		return;
+	}
+	if (Step >= 2 && Step <= 10)
+	{
+		UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+		const int32 Level = Step - 2;
+		if (Time)
+		{
+			Time->SetWarpIndex(Level);
+		}
+		const double Fps = FApp::GetDeltaTime() > 0.0
+			? 1.0 / FApp::GetDeltaTime() : 0.0;
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmWarpTest: level=%d fps=%.1f records=10000 map=1"),
+			Level, Fps);
+		return;
+	}
+	World->GetTimerManager().ClearTimer(SwarmWarpTestTimer);
+	if (UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
+	{
+		Time->SetWarpIndex(0);
+	}
+	UE_LOG(LogTemp, Display, TEXT("CosmWarpTest: COMPLETE"));
+}
+
 void ACosmPlayerController::CosmSwarmFocus(FName Id)
 {
 	FocusSwarmVessel(Id);

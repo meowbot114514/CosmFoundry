@@ -402,6 +402,11 @@ public:
 	UFUNCTION(Exec)
 	void CosmSwarmFocus(FName Id);
 	void FocusSwarmVessel(FName Id);
+	UFUNCTION(Exec)
+	void CosmSwarmWarpTest();
+	FTimerHandle SwarmWarpTestTimer;
+	int32 SwarmWarpTestStep = 0;
+	void RunSwarmWarpTestStep();
 
 	UFUNCTION(Exec)
 	void CosmArchTab(int32 Index);

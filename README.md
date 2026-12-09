@@ -391,6 +391,7 @@ CosmSignalLines           # 开关地图内的信号连接线（飞行视图不�
 CosmSignalSatelliteStress <N> # 生成 N 颗 data-only 全星系卫星，默认 240，上限 50,000
 CosmSignalSatelliteClear     # 清理压力测试记录/近场 AVessel
 CosmSwarmNear                # QA：在玩家当前位置生成 1 条记录并验证 5 km 内 AVessel 升级
+CosmSwarmWarpTest            # 10k 记录 + 地图，依次测试 warp 0–8 的轨道/信号显示
 CosmPerfStats                # 输出 FPS、帧时间、记录数和近场 AVessel 数
 CosmDemoExperience           # 一次跑完雷达殖民地→区块建造→地图/SAS→120 卫星网络→清理
 CosmDevConsole               # 打开/关闭右下角临时控制台面板（等价于 CONSOLE 按钮）
