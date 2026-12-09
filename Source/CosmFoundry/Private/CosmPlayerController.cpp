@@ -699,6 +699,30 @@ void ACosmPlayerController::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	if (UWorld* PerfWorld = GetWorld())
+	{
+		if (const UCosmVesselSimulationSubsystem* Swarm =
+			PerfWorld->GetSubsystem<UCosmVesselSimulationSubsystem>())
+		{
+			if (Swarm->Num() > 1000)
+			{
+				++PerfWindowFrames;
+				PerfWindowSec += DeltaTime;
+				PerfWindowMaxMs = FMath::Max(
+					PerfWindowMaxMs, static_cast<double>(DeltaTime) * 1000.0);
+				if (PerfWindowSec >= 1.0)
+				{
+					UE_LOG(LogTemp, Display,
+						TEXT("CosmFrame: fps=%.1f max=%.1fms records=%d"),
+						PerfWindowFrames / PerfWindowSec,
+						PerfWindowMaxMs, Swarm->Num());
+					PerfWindowSec = 0.0;
+					PerfWindowFrames = 0;
+					PerfWindowMaxMs = 0.0;
+				}
+			}
+		}
+	}
 	TickColonyView();
 
 	// Smoothed FPS: a raw 1/DeltaTime readout flickers too much to read, and
@@ -5827,6 +5851,7 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 	Signal->SetRefreshInterval(0.25f);
 	Signal->InvalidateRouteCache();
 	Signal->Recalculate();
+	Signal->WaitForSparseRoutes();
 	int32 Connected = 0;
 	for (const FCosmSignalStatus& Status : Signal->GetStatuses())
 	{

@@ -917,6 +917,9 @@ protected:
 	TSharedPtr<SEditableTextBox> DevConsoleInput;
 	TSharedPtr<STextBlock> DevConsoleOutput;
 	bool bDevConsoleOpen = false;
+	double PerfWindowSec = 0.0;
+	int32 PerfWindowFrames = 0;
+	double PerfWindowMaxMs = 0.0;
 	void TrySetupDemoBase();
 	void UpdateDemoFlow();
 	void OnDemoReturnToBase();

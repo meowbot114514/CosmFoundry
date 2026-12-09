@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "CosmTypes.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Async/Future.h"
 #include "CosmSignalTypes.h"
 #include "CosmSignalSubsystem.generated.h"
 
@@ -48,6 +49,8 @@ public:
 		LastSparseBuildRealSec = -1.0;
 		LastSparseTerminalCount = -1;
 	}
+	/** Blocking wait used once by the stress command after spawning. */
+	void WaitForSparseRoutes();
 
 	/** Interval between automatic graph refreshes, seconds. */
 	void SetRefreshInterval(float Seconds)
@@ -79,6 +82,7 @@ private:
 	/** Sparse 10k routing is cached; endpoint positions still sync each frame. */
 	double LastSparseBuildRealSec = -1.0;
 	int32 LastSparseTerminalCount = -1;
+	TFuture<TArray<FCosmSignalStatus>> SparseFuture;
 	TArray<FCosmSignalStatus> Statuses;
 	TArray<FCosmSignalBody> LastBodies;
 	float RefreshTimer = 0.0f;
