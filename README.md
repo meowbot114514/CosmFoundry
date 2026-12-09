@@ -455,6 +455,8 @@ CosmFoundry/
 ## 文档
 
 - [文档索引](Docs/README.md)
+- [性能测试交接](Docs/Performance/HANDOFF.md)
+- [性能系统设计](Docs/Performance/SYSTEM_DESIGN.md)
 - [架构总览](Docs/ARCHITECTURE.md)
 - [重构前后架构](Docs/TARGET_ARCHITECTURE.md)
 - [项目模块树](Docs/Modules/README.md)
