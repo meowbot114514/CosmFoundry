@@ -193,6 +193,9 @@ protected:
 	/** Batched far-swarm map markers; one ISM draw for 10k+ records. */
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TObjectPtr<UInstancedStaticMeshComponent> SatelliteInstances;
+	/** Larger markers for active/hero records (selection/icon layer). */
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<UInstancedStaticMeshComponent> SatelliteIcons;
 	/** Point positions only change at the orbit refresh cadence. */
 	double LastSatellitePointRefreshSec = -1.0;
 	int32 LastSatellitePointCount = -1;
