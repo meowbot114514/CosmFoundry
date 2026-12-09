@@ -12,7 +12,7 @@
 
 ## 当前状态
 
-`main` 是源码开发基线。当前分支包含共享世界地表 EVA、manual 飞行、殖民地六边区块、机库拖放装配、深空信号和全星系卫星网络。Windows v0.2.0 发布包对应更早的源码版本。
+`main` 是源码开发基线。当前分支包含共享世界地表 EVA、manual 飞行、殖民地六边区块、机库拖放装配、深空信号、全星系卫星网络，以及 **CosmPerf 性能监测/场景/基线比较器**。Windows v0.2.0 发布包对应更早的源码版本。
 
 | 项目 | 状态 |
 |---|---|
@@ -23,7 +23,8 @@
 | 殖民地 | 六边区块、归属/勘测/路线、库存与生产、3D tile/区块近景、AIM、11 种 stock building 摆放、schema 5 存档。 |
 | 深空信号 | FSPL/热噪声/大气/等离子/球体遮挡、Dijkstra 中继、雷达站、地图信号线、卫星网络压力测试。 |
 | 存档 | 世界存档写入 schema 5，兼容读取 schema 1–4。独立地表火箭支持飞行中保存与重启续飞。 |
-| 自动化 | 2026-12-09：`CosmFoundryEditor` 构建通过；编辑器 **62/62**、玩法基线 **17/17**。覆盖飞行/分级、殖民地、VAB、地图、信号和卫星样式。 |
+| 自动化 | 2026-12-09：`CosmFoundryEditor` 构建通过；编辑器 **62/62**、玩法基线 **17/17**、性能场景 **25/25**。覆盖飞行/分级、殖民地、VAB、地图、信号、卫星样式和性能回归。 |
+| 性能监测 | `CosmPerf` 三档模式（Off/Counters/Trace）；Time/Origin/Orbital/Vessel/PQS/Colony 埋点；11 个场景、25 个运行点；同机基线 + 阈值比较器；CI `Performance Smoke` run `48301322485` 通过。详见 [交接文档](Docs/Performance/HANDOFF.md)。 |
 | 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行；`CosmDemoExperience` 可自动跑雷达殖民地→区块建造→地图/SAS→120 卫星网络→清理。 |
 | Release | **v0.2.0**：首个 Windows 可运行包（Development 配置，保留开发版 HUD） |
 | 模块文档 | 9 个一级模块 × 5 份文档，CI 校验通过 |
@@ -36,6 +37,7 @@
 - 本地内容包支持零件、飞船配方、星系和建筑。世界恢复按稳定 ID 和包版本解析引用。
 - 殖民地区块 P1/P2/P3：测地六边形网格、只读区块属性、建站与相邻扩张、自由放置校验、路线连通、独立 3D 殖民地视图（`Q`）和 schema 5 存档落地；地图、着陆点和殖民地共用同一套区块 ID。P2 增加区块库存、建筑生产/消耗/存储、矿床扣减、施工成本、缺料停机、相邻/路线容量与延迟输送；P3 增加 Mod 规则集注册、按星球规则集/跨度、系统地图殖民地标记、宇宙时间驱动的后台勘测和跨场景殖民地快照。
 - 深空信号插件 `CosmSignal`：链路预算、遮挡、中继路由、地面站/雷达、地图信号线、S/OPT 天线，以及 `CosmSignalSatelliteStress` 全星系卫星压力测试。
+- 性能监测系统：`CosmPerf` 统一采集/导出，覆盖 Time、Origin、Orbital、Vessel、PQS、Colony；11 个场景/25 个运行点通过，含 100000× warp cap、Dustmoon 自动转移、10/50/200 次 origin rebase；同机基线与阈值比较器已接入。详见 [性能交接文档](Docs/Performance/HANDOFF.md) 和 [性能测试计划](Tests/PerformancePlan.md)。
 - `CosmDemoExperience` 自动 Demo：雷达殖民地 → 区块 CMD/Solar 建造 → 地图/SAS → 120 卫星网络 → 清理，连续两次 `failures=0`；完整流程见 [Demo 流程](Docs/DEMO_FLOW.md)。
 
 ---
@@ -267,9 +269,21 @@ Equator Base（日面赤道陆地）
 .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Baseline
 .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Flight
 .\Scripts\Test\RunAutoTransferSmoke.ps1
+
+# 性能 API / 场景
+.\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Performance
+.\Scripts\Test\RunPerformanceTests.ps1 -Scenario PERF-003
+
+# 同机基线 + 回归比较
+.\Scripts\Test\NewPerformanceBaseline.ps1 -Scenario all -Runs 3 `
+  -Thresholds .\Scripts\Test\Performance\Thresholds.json `
+  -Output .\Tests\PerformanceBaselines\local.json
+.\Scripts\Test\RunPerformanceTests.ps1 -Scenario PERF-003 `
+  -Baseline .\Tests\PerformanceBaselines\local.json `
+  -Thresholds .\Scripts\Test\Performance\Thresholds.json
 ```
 
-报告写入 `Saved/TestReports/`。地表跨进程存档、渲染地图和 Win64 成品包有独立验证步骤，见 [玩法基线](Tests/Stage0Baseline.md)。
+报告写入 `Saved/TestReports/`；性能报告在 `Saved/TestReports/Performance/<ScenarioId>/<RunId>/`。地表跨进程存档、渲染地图和 Win64 成品包有独立验证步骤，见 [玩法基线](Tests/Stage0Baseline.md)。性能场景/矩阵说明见 [Runner 说明](Scripts/Test/Performance/README.md) 和 [性能测试计划](Tests/PerformancePlan.md)。
 
 ### 启动
 
@@ -491,11 +505,16 @@ CosmFoundry/
 7. 轨道采用 patched conics 单 SOI 二体模型。
 8. Steam Workshop 的发布、订阅和下载待接入。
 9. manual 以整船积分为主体。逐件独立运动、接头约束和局部断裂待接入。
+10. 性能 CI 目前只跑 4 个 Perf API 测试 + `PERF-003`；完整 25 个场景点仍需 nightly/手动执行。
+11. VBox 内的 `CosmFoundry-UE58` runner 因 VirtualBox hardening 启动失败，当前 CI 使用同机临时 self-hosted runner；VM runner 修复后再恢复。
+12. packaged 600 帧 baseline（`PERF-001`）本轮未重跑；`PERF-000` 是 WorldSmoke，不能替代。
+13. `game_thread_ms` / `render_thread_ms` / `gpu_frame_ms` 仍 unavailable；PERF-007 固定 LOD 只到 4/6，PERF-010/011 仍是 smoke/60 s soak。详见 [性能交接文档](Docs/Performance/HANDOFF.md)。
 
 ## 版本与分支
 
 - `main`：源码开发基线，合并后的功能见 [Unreleased](CHANGELOG.md#unreleased)。
 - `feature/<topic>`：功能开发。
+- `feature/performance-observability`：CosmPerf 性能采集、场景 runner、同机基线与回归比较器（尚未合并）。
 - `fix/<topic>`：缺陷修复。
 - 提交信息遵循 Conventional Commits，见 [Docs/VERSIONING.md](Docs/VERSIONING.md)。
 
