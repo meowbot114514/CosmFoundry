@@ -232,6 +232,15 @@ ACosm3DMapPawn::ACosm3DMapPawn()
 		SatelliteIcons->SetStaticMesh(const_cast<UStaticMesh*>(Cone));
 	}
 
+	SwarmOrbits = CreateDefaultSubobject<ULineBatchComponent>(
+		TEXT("SwarmOrbits"));
+	SwarmOrbits->SetupAttachment(SceneRoot);
+	SwarmOrbits->SetMobility(EComponentMobility::Movable);
+	SwarmOrbits->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SwarmOrbits->SetGenerateOverlapEvents(false);
+	SwarmOrbits->SetCastShadow(false);
+	SwarmOrbits->SetVisibility(false);
+
 	// Fill is a camera-mounted point light: a second directional light would
 	// trigger UE's "multiple directional lights" forward-shading warning.
 	FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MapFillLight"));
@@ -743,14 +752,78 @@ AVessel* ACosm3DMapPawn::HitTestVesselMarkerAtScreen(
 bool ACosm3DMapPawn::SelectAtScreen(APlayerController* PC)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SelectAtScreen"), TEXT("Map"));
+	const FName SwarmId = HitTestSwarmAtScreen(PC);
+	if (!SwarmId.IsNone())
+	{
+		FocusSwarmRecord(SwarmId);
+		return true;
+	}
 	const FCosmBodyHandle Best = HitTestBodyAtScreen(PC);
 	if (Best.IsValid())
 	{
 		FocusHandle = Best;
+		SelectedSwarmId = NAME_None;
 		RefitView();
 		return true;
 	}
 	return false;
+}
+
+FName ACosm3DMapPawn::HitTestSwarmAtScreen(APlayerController* PC) const
+{
+	if (!bMapActive || !PC)
+	{
+		return NAME_None;
+	}
+	UWorld* World = GetWorld();
+	UCosmVesselSimulationSubsystem* Swarm = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	if (!Swarm)
+	{
+		return NAME_None;
+	}
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+	if (!PC->GetMousePosition(MouseX, MouseY))
+	{
+		return NAME_None;
+	}
+	const FVector2D Mouse(MouseX, MouseY);
+	double BestDistSq = 24.0 * 24.0;
+	FName BestId = NAME_None;
+	for (const FCosmVesselRecord& Record : Swarm->GetRecords())
+	{
+		FVector2D Screen;
+		if (!ProjectUniverseToScreen(Record.PositionM, Screen))
+		{
+			continue;
+		}
+		const double DistSq = FVector2D::DistSquared(Screen, Mouse);
+		if (DistSq <= BestDistSq)
+		{
+			BestDistSq = DistSq;
+			BestId = Record.Id;
+		}
+	}
+	return BestId;
+}
+
+void ACosm3DMapPawn::FocusSwarmRecord(FName Id)
+{
+	UWorld* World = GetWorld();
+	UCosmVesselSimulationSubsystem* Swarm = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	if (!Swarm)
+	{
+		return;
+	}
+	if (const FCosmVesselRecord* Record = Swarm->FindRecord(Id))
+	{
+		SelectedSwarmId = Id;
+		FocusHandle = Record->Body;
+		LastSwarmOrbitRefreshSec = -1.0;
+		RefitView();
+	}
 }
 
 bool ACosm3DMapPawn::HitTestOrbitAtScreen(
@@ -1236,6 +1309,7 @@ void ACosm3DMapPawn::DrawMap()
 	DrawVessel();
 	DrawBodies();
 	DrawSatellitePoints();
+	DrawSwarmOrbits();
 	DrawSignalLinks();
 }
 
@@ -1283,7 +1357,7 @@ void ACosm3DMapPawn::DrawSatellitePoints()
 		const FVector Point = RootWorldCm
 			+ (Record.PositionM - RootBodyUniM) * (MapScale * 100.0);
 		Transforms.Emplace(FQuat::Identity, Point, Scale);
-		if (Record.IsActive())
+		if (Record.IsActive() || Record.Id == SelectedSwarmId)
 		{
 			IconTransforms.Emplace(
 				FQuat::Identity, Point, Scale * 2.4f);
@@ -1795,6 +1869,118 @@ void ACosm3DMapPawn::UpdateBodySpheres()
 			const FLinearColor BodyColor(Body.MapColor);
 			MID->SetVectorParameterValue(TEXT("Color"), BodyColor);
 			MID->SetVectorParameterValue(TEXT("BaseColor"), BodyColor);
+		}
+	}
+}
+
+void ACosm3DMapPawn::DrawSwarmOrbits()
+{
+	UWorld* World = GetWorld();
+	if (!World || !SwarmOrbits)
+	{
+		return;
+	}
+	UCosmVesselSimulationSubsystem* Swarm =
+		World->GetSubsystem<UCosmVesselSimulationSubsystem>();
+	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	if (!Swarm || !Orbit || Swarm->Num() == 0)
+	{
+		SwarmOrbits->SetVisibility(false);
+		SwarmOrbits->ClearBatch(0);
+		return;
+	}
+	const double NowSec = World->GetTimeSeconds();
+	if (LastSwarmOrbitRefreshSec >= 0.0
+		&& NowSec - LastSwarmOrbitRefreshSec < 1.0)
+	{
+		return;
+	}
+	LastSwarmOrbitRefreshSec = NowSec;
+	SwarmOrbits->SetVisibility(true);
+	SwarmOrbits->ClearBatch(0);
+	TArray<FCosmBodyInfo> BodyInfos;
+	Orbit->GetAllBodies(BodyInfos);
+	TMap<uint32, FCosmBodyInfo> BodyMap;
+	for (const FCosmBodyInfo& Info : BodyInfos)
+	{
+		BodyMap.Add(Info.Handle.Handle, Info);
+	}
+	const double ToMapCm = MapScale * 100.0;
+	const float Thick = FMath::Max(GetMapLineThickness() * 0.14f, 0.5f);
+	const float SelectedThick = FMath::Max(GetMapLineThickness() * 0.7f, 1.0f);
+	const bool bLimitLowDetail = Swarm->Num() > 512;
+	int32 LowDetailDrawn = 0;
+	for (const FCosmVesselRecord& Record : Swarm->GetRecords())
+	{
+		const bool bSelected = Record.Id == SelectedSwarmId;
+		if (!bSelected && bLimitLowDetail && LowDetailDrawn >= 128)
+		{
+			continue;
+		}
+		const FCosmBodyInfo* Body = BodyMap.Find(Record.Body.Handle);
+		if (!Body || Body->GM <= 0.0)
+		{
+			continue;
+		}
+		if (!bSelected)
+		{
+			++LowDetailDrawn;
+		}
+		const int32 Segments = bSelected ? 64 : 3;
+		const FVector ParentMap = BodyMapPos(*Body);
+		const FColor Color = bSelected
+			? FColor(80, 240, 255) : FColor(28, 48, 64);
+		FVector Prev = FVector::ZeroVector;
+		for (int32 Index = 0; Index <= Segments; ++Index)
+		{
+			CosmKepler::FOrbitalState State;
+			const double M = TwoPi * static_cast<double>(Index) / Segments;
+			if (!SampleEllipse(Record.Elements, Body->GM, M, State))
+			{
+				break;
+			}
+			const FVector Point = ParentMap + State.PosM * ToMapCm;
+			if (Index > 0)
+			{
+				SwarmOrbits->DrawLine(
+					Prev, Point, Color, GMapOrbitDepth,
+					bSelected ? SelectedThick : Thick, 0.0f, 0);
+			}
+			Prev = Point;
+		}
+	}
+	for (TActorIterator<AVessel> It(World); It; ++It)
+	{
+		FOrbitalElements Elements;
+		FCosmBodyHandle ParentHandle;
+		if (!It->GetOrbitElements(Elements, ParentHandle))
+		{
+			continue;
+		}
+		const FCosmBodyInfo* Body = BodyMap.Find(ParentHandle.Handle);
+		if (!Body || Body->GM <= 0.0)
+		{
+			continue;
+		}
+		const FVector ParentMap = BodyMapPos(*Body);
+		const int32 Segments = 48;
+		FVector Prev = FVector::ZeroVector;
+		for (int32 Index = 0; Index <= Segments; ++Index)
+		{
+			CosmKepler::FOrbitalState State;
+			const double M = TwoPi * static_cast<double>(Index) / Segments;
+			if (!SampleEllipse(Elements, Body->GM, M, State))
+			{
+				break;
+			}
+			const FVector Point = ParentMap + State.PosM * ToMapCm;
+			if (Index > 0)
+			{
+				SwarmOrbits->DrawLine(
+					Prev, Point, FColor(55, 95, 125),
+					GMapOrbitDepth, Thick * 0.8f, 0.0f, 0);
+			}
+			Prev = Point;
 		}
 	}
 }

@@ -63,7 +63,11 @@ public:
 	void FrameVesselOrbit();
 	bool SelectAtScreen(APlayerController* PC);
 
-	/** Hit-test a body without changing focus (map confirmation menu). */
+	/** Hit-test a satellite/vessel record without changing focus. */
+	FName HitTestSwarmAtScreen(APlayerController* PC) const;
+	/** Select a data-only satellite and focus its parent body. */
+	void FocusSwarmRecord(FName Id);
+	FName GetSelectedSwarmId() const { return SelectedSwarmId; }
 	FCosmBodyHandle HitTestBodyAtScreen(APlayerController* PC);
 
 	/** Hit-test any independent vessel's map marker. Returns the nearest
@@ -135,6 +139,7 @@ protected:
 	void DrawVessel();
 	void DrawBodies();
 	void DrawSatellitePoints();
+	void DrawSwarmOrbits();
 	void DrawSignalLinks();
 	void DrawTransferPlan();
 	void DrawManeuverNode();
@@ -196,6 +201,11 @@ protected:
 	/** Larger markers for active/hero records (selection/icon layer). */
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TObjectPtr<UInstancedStaticMeshComponent> SatelliteIcons;
+	/** Batched selected/all-record orbit LOD. */
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<ULineBatchComponent> SwarmOrbits;
+	FName SelectedSwarmId;
+	double LastSwarmOrbitRefreshSec = -1.0;
 	/** Point positions only change at the orbit refresh cadence. */
 	double LastSatellitePointRefreshSec = -1.0;
 	int32 LastSatellitePointCount = -1;

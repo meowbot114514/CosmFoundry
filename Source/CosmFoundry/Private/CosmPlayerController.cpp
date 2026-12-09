@@ -11159,6 +11159,20 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 		return;
 	}
 
+	// Satellite/vessel record marker -> focus its orbit.  This includes the
+	// 10k swarm's data-only records, which have no AVessel to hit-test.
+	if (MapPawn)
+	{
+		const FName SwarmId = MapPawn->HitTestSwarmAtScreen(this);
+		if (!SwarmId.IsNone())
+		{
+			MapPawn->FocusSwarmRecord(SwarmId);
+			CosmShowMessage(FString::Printf(
+				TEXT("Tracking %s"), *SwarmId.ToString()), FColor::Cyan);
+			return;
+		}
+	}
+
 	// Body click -> second-click menu (focus / set target).
 	const FCosmBodyHandle Body = MapPawn->HitTestBodyAtScreen(this);
 	if (Body.IsValid())
