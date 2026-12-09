@@ -58,6 +58,7 @@ CosmSignalInfo / HUD / 未来地图链路层
   - 红色虚线：被球体遮挡的可见端，线段按星球逐段裁剪，不会横穿星球；
   - 地图 HUD 按真实地表方向投影功能建筑；图标大小随星球屏幕半径缩放，星球背面建筑隐藏，点击图标打开对应殖民地区块。
 - 地图连线每帧重建，使用当前终端位置；与轨道线共用 `DrawMapLine` 屏幕空间绘制，线宽随地图缩放调整。
+- `SyncTerminalPositions()` 在每帧绘制前刷新地面站和飞船端点，避免地图先于信号子系统 tick 时连接错位。
 
 ## 5. 全星系卫星压力测试
 
@@ -66,7 +67,7 @@ CosmSignalInfo / HUD / 未来地图链路层
 - 每个可殖民天体的卫星使用随机轨道高度、偏心率、倾角、RAAN、近地点幅角和初始平近点角；偏心率与近地点共同保证卫星不撞地表；
 - 生成约 20% 的**深空环日卫星**，绕根恒星分布在 0.8e8–7.0e8 m 的随机偏心轨道；
 - 生成后调用 `UCosmSignalSubsystem::Recalculate()`，日志报告 `spawned/requested bodies deep connected elapsed`；
-- 压力测试期间信号刷新间隔降到 0.5 s；`CosmSignalSatelliteClear` 清理卫星并恢复每帧刷新；
+- 压力测试期间信号图仍每帧刷新，绘制前同步端点；`CosmSignalSatelliteClear` 清理卫星并恢复默认刷新；
 - 地图信号线在 900 条网络边后截断，但路由边始终保留。
 
 ## 5. 测试

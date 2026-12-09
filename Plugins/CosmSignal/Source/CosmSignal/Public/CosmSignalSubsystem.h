@@ -41,6 +41,8 @@ public:
 
 	/** Force a recalculation; call after spawning/landing a vessel. */
 	void Recalculate();
+	/** Update cached terminal positions without rebuilding routes. */
+	void SyncTerminalPositions();
 
 	/** Interval between automatic graph refreshes, seconds. */
 	void SetRefreshInterval(float Seconds)
@@ -75,4 +77,5 @@ private:
 
 	void AddAutoGroundStations();
 	void CollectVessels(TArray<FCosmSignalTerminal>& OutTerminals) const;
+	void UpdateGroundStationPositions();
 };

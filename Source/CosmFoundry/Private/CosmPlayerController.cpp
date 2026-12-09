@@ -5838,7 +5838,7 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		}
 	}
 
-	Signal->SetRefreshInterval(0.5f);
+	Signal->SetRefreshInterval(0.0f);
 	Signal->Recalculate();
 	int32 Connected = 0;
 	for (const FCosmSignalStatus& Status : Signal->GetStatuses())

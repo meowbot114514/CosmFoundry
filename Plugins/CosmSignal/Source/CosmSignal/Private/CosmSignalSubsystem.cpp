@@ -178,6 +178,70 @@ void UCosmSignalSubsystem::CollectVessels(
 	}
 }
 
+void UCosmSignalSubsystem::UpdateGroundStationPositions()
+{
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	if (!Orbit)
+	{
+		return;
+	}
+	for (int32 Index = 0; Index < GroundStations.Num(); ++Index)
+	{
+		if (!GroundStationBodies.IsValidIndex(Index)
+			|| !GroundStationBodies[Index].IsValid()
+			|| !GroundStationLocalOffsets.IsValidIndex(Index))
+		{
+			continue;
+		}
+		FVector BodyPos;
+		if (Orbit->GetBodyPosition(GroundStationBodies[Index], BodyPos))
+		{
+			GroundStations[Index].PositionM =
+				BodyPos + GroundStationLocalOffsets[Index];
+		}
+	}
+}
+
+void UCosmSignalSubsystem::SyncTerminalPositions()
+{
+	UpdateGroundStationPositions();
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	TMap<FName, FVector> GroundPositions;
+	for (const FCosmSignalTerminal& Station : GroundStations)
+	{
+		GroundPositions.Add(Station.Id, Station.PositionM);
+	}
+	TMap<FName, FVector> VesselPositions;
+	for (TActorIterator<AVessel> It(World); It; ++It)
+	{
+		if (*It)
+		{
+			VesselPositions.Add(
+				It->GetFName(), It->GetUniversePosMeters());
+		}
+	}
+	for (FCosmSignalTerminal& Terminal : Terminals)
+	{
+		if (Terminal.bGroundStation)
+		{
+			if (const FVector* Position = GroundPositions.Find(Terminal.Id))
+			{
+				Terminal.PositionM = *Position;
+			}
+		}
+		else if (const FVector* Position = VesselPositions.Find(Terminal.Id))
+		{
+			Terminal.PositionM = *Position;
+		}
+	}
+}
+
 void UCosmSignalSubsystem::Recalculate()
 {
 	UWorld* World = GetWorld();
@@ -188,27 +252,7 @@ void UCosmSignalSubsystem::Recalculate()
 	AddAutoGroundStations();
 
 	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
-	// Ground stations anchored to a body must follow it every refresh; a
-	// fixed registration position would leave radar nodes behind as the planet
-	// moves along its orbit.
-	if (Orbit)
-	{
-		for (int32 Index = 0; Index < GroundStations.Num(); ++Index)
-		{
-			if (!GroundStationBodies.IsValidIndex(Index)
-				|| !GroundStationBodies[Index].IsValid()
-				|| !GroundStationLocalOffsets.IsValidIndex(Index))
-			{
-				continue;
-			}
-			FVector BodyPos;
-			if (Orbit->GetBodyPosition(GroundStationBodies[Index], BodyPos))
-			{
-				GroundStations[Index].PositionM =
-					BodyPos + GroundStationLocalOffsets[Index];
-			}
-		}
-	}
+	UpdateGroundStationPositions();
 	TArray<FCosmSignalBody> Bodies;
 	if (Orbit)
 	{

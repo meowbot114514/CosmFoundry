@@ -17,7 +17,7 @@
   - `antenna_relay`（S，可中继）
   - `antenna_optical`（OPT，深空）
 - `UCosmSignalSubsystem`：每帧收集天体/飞船/地面站，自动 DSN，缓存状态；地面站可绑定 `FCosmBodyHandle + 局部偏移`，每个图刷新按当前星历重算，不再随星球轨道漂移。
-- 信号图默认每帧刷新；高倍时间加速下链路端点仍跟随星球/飞船。
+- 信号图默认每帧刷新；地图绘制前 `SyncTerminalPositions()` 再同步最新端点，高倍时间加速下链路端点仍跟随星球/飞船。
 - `CosmSignalInfo` 控制台输出。
 - `CosmSignalRadarDemo`：在母星放置 3 个实体雷达站并注册为地面终端；每个雷达站先建立/复用殖民地区块，因此可在殖民地视图选中放大。
 - 信号线**只在地图**显示；飞行视图不生成 `ACosmSignalLinkActor`。`CosmSignalLines` 开关地图线：路由亮绿、普通可用边暗青、遮挡红色虚线；遮挡段按星球逐段裁剪，不穿透星球。

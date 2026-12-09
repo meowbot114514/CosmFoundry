@@ -1712,6 +1712,9 @@ void ACosm3DMapPawn::DrawSignalLinks()
 	{
 		return;
 	}
+	// The map may tick before the signal subsystem; refresh endpoints right
+	// before projecting so lines land on the current planet/vessel positions.
+	Signal->SyncTerminalPositions();
 	const TArray<FCosmSignalTerminal>& Terminals = Signal->GetTerminals();
 	const TArray<FCosmSignalBody>& SignalBodies = Signal->GetBodies();
 	if (Terminals.Num() < 2)
