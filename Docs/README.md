@@ -27,6 +27,8 @@
 - [08 Agent & Evaluation](Modules/08_AgentEvaluation/REQUIREMENTS.md)
 - [09 Signal System](Modules/09_SignalSystem/REQUIREMENTS.md)
 - [深空信号系统架构](SIGNAL_ARCHITECTURE.md)
+- [可扩展飞船群架构](SCALABLE_VESSEL_SWARM.md)
+- [10k 星群当前问题交接](SWARM_OPEN_ISSUES.md)
 
 ## 运行时与调试
 

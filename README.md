@@ -463,6 +463,7 @@ CosmFoundry/
 - [存档与飞船配方格式](Docs/SAVE_AND_CRAFT_FORMATS.md)
 - [共享世界地表 EVA](Docs/EVA_Design.md)
 - [可扩展飞船群架构](Docs/SCALABLE_VESSEL_SWARM.md)
+- [10k 星群当前问题交接](Docs/SWARM_OPEN_ISSUES.md)
 - [完整体验 Demo 流程](Docs/DEMO_FLOW.md)
 - [本地 Mod 接口](Docs/MOD_INTERFACES.md)
 - [游戏行为基线](Tests/Stage0Baseline.md)
