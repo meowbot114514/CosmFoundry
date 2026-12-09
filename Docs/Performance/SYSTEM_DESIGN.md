@@ -399,7 +399,7 @@ Saved/TestReports/Performance/PERF-001-WORLD-SMOKE/<RunId>/
 | `CosmFoundry.Performance.SOITransition` | 1/1 PASS（120 m/s 进入 Dustmoon SOI） |
 | `CosmFoundry.Performance.ColonyScale` | 1/1 PASS（雷达殖民地建筑） |
 | `NewPerformanceBaseline.ps1` + `ComparePerformance.ps1` | 自身对比 PASS；合成 +50% `rebase_ms` 被判定 FAIL |
-| GitHub Actions `performance.yml` | 已添加 workflow_dispatch + nightly；尚未在 self-hosted runner 实际执行 |
+| GitHub Actions `performance.yml` | **PASS**：run [48301322485](https://github.com/meowbot114514/CosmFoundry/actions/runs/48301322485)，commit `6ffa0cd`；Build/API/PERF-003/上传全部 success |
 | 玩法基线重试 | 17/17 通过；仍偶尔受引擎 `GPU Scene Lights is stale` ensure 影响，需要 CI 重试策略 |
 
 最新 runner 报告：
@@ -429,7 +429,7 @@ Saved/TestReports/Performance/PERF-001-WORLD-SMOKE/<RunId>/
 4. `PERF-007` 固定 LOD 只覆盖 4/6；LOD 10/12 在 10 km 下会产生过多 chunk，当前不作为门禁。
 5. `PERF-010` 是雷达殖民地 smoke，不是建筑数量阶梯；`PERF-011` 是 60 秒进程内 soak，尚未验证跨 `OpenLevel` 的长会话连续性。
 6. `PERF-012/013` 仍等资源系统/Agent 模块。
-7. 回归比较器已实现，基线是机器本地文件；CI workflow 已加入，但尚未在 self-hosted runner 上实测阈值稳定性。
+7. 回归比较器已实现，基线是机器本地文件；CI workflow 已在 self-hosted runner 上通过（run `48301322485`），但阈值仍只在单机单场景上验证，尚未做多机校准。
 8. 报告 schema 为 1；`git_commit`/`git_branch` 由 runner 注入，C++ 不读取 `.git`。
 9. 世界存档 schema 未改变（仍为 5）；性能报告 schema 独立。
 10. `dropped_samples` 只反映 Event ring 溢出；Duration 降采样不算丢样，但 `retained` 会小于 `count`。

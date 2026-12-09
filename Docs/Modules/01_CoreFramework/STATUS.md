@@ -45,6 +45,7 @@
 - `CosmFoundry.Performance.ApiLifecycle` / `ThreadSafety` / `BufferOverflow` / `ExportReports` 4/4 通过。
 - `WorldSmoke`、`TimeWarpSweep`（含 100000× cap）、`OriginRebase`（10/50/200）通过。
 - 全量编辑器 62/62；玩法基线 17/17；详细场景与阈值见 [性能测试计划](../../../Tests/PerformancePlan.md)。
+- GitHub Actions `Performance Smoke` run `48301322485` PASS（build + API + PERF-003 + artifact）。
 
 ## 4. 已知风险
 

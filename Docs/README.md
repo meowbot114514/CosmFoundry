@@ -34,6 +34,7 @@
 
 - [性能系统设计](Performance/SYSTEM_DESIGN.md)
 - [Phase 0 审计](Performance/CODE_AUDIT.md)
+- [性能 CI 实测](Performance/CI.md)
 - [性能测试计划](../Tests/PerformancePlan.md)
 - [Runner 与场景说明](../Scripts/Test/Performance/README.md)
 - [同机基线](Performance/SYSTEM_DESIGN.md#64-基线与回归比较)

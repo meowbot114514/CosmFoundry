@@ -126,7 +126,7 @@ CosmFoundry (Game)
 | 07 Flight & Control | Beta | 62% | SAS、节点、自动转移、相机 clamp | 控制器过大；Enhanced Input 未迁移 |
 | 08 Agent & Evaluation | Planned | 8% | 无 | 无观测/动作/评分/回放；固定 Mission 流程 |
 | 09 Signal System | Alpha | 70% | 7 项 Signal 测试 + 卫星样式测试；全局 58 项编辑器 + 17 项玩法；运行时自动 DSN + 240 卫星压力测试 | 天线指向、链路调度、地面站存档未做 |
-| 跨模块性能 | Beta | - | 4 项 Perf API；25 次场景运行（PERF-000…011）；全量编辑器 62/62、玩法基线 17/17；同机基线/阈值/比较器 | 打包 baseline 未重跑；CI 阈值待 runner 校准；GPU/线程时间不可用 |
+| 跨模块性能 | Beta | - | 4 项 Perf API；25 次场景运行（PERF-000…011）；全量编辑器 62/62、玩法基线 17/17；同机基线/阈值/比较器；GitHub Actions run `48301322485` PASS | 打包 baseline 未重跑；CI 阈值待多机校准；GPU/线程时间不可用 |
 
 ## 4. 文档契约
 
@@ -178,6 +178,7 @@ STATUS.md         当前进度：成熟度、完成项、风险、下一里程�
 | 文档 | 内容 |
 |---|---|
 | [性能系统设计](../Performance/SYSTEM_DESIGN.md) | 采集架构、指标目录、线程/缓冲、导出格式、验证结果 |
+| [性能 CI 实测](../Performance/CI.md) | GitHub Actions run、runner、artifact、VM 说明 |
 | [Phase 0 审计](../Performance/CODE_AUDIT.md) | 现有基线/计时/日志盘点与差异 |
 | [性能测试计划](../../Tests/PerformancePlan.md) | PERF-000…PERF-011 场景、命令、状态、已知缺口 |
 | [Runner 说明](../../Scripts/Test/Performance/README.md) | JSON 场景、variants、时钟模式、报告目录 |

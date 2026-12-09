@@ -43,6 +43,7 @@
 - 轨道/Kepler/SOI/自动转移已接入 Perf 指标；1×/10×/100×/1000×/100000× 请求倍率通过，100000× 被 cap 到 1000×。
 - SOI 120/240/480 m/s、10/50/200 次 rebase、真实 Dustmoon 自动转移均通过。
 - 全量编辑器 62/62；玩法基线 17/17；场景详见 [性能测试计划](../../../Tests/PerformancePlan.md)。
+- GitHub Actions `Performance Smoke` run `48301322485` PASS（含 PERF-003 warp sweep）。
 
 ## 4. 已知风险
 

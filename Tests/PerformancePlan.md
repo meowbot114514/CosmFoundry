@@ -96,7 +96,7 @@ Saved/TestReports/Performance/<ScenarioId>/<RunId>/
 | `RunPerformanceTests.ps1 -Scenario PERF-010` | PASS |
 | `RunPerformanceTests.ps1 -Scenario PERF-011` | PASS，60 s，125699 帧 |
 | `NewPerformanceBaseline.ps1` + `ComparePerformance.ps1` | 3 次基线 + 单次比较 PASS；合成 +50% 回归 FAIL；单次基线会因亚毫秒抖动误报，应使用 `-Runs 3` |
-| `.github/workflows/performance.yml` | 已添加；未在 CI runner 实测 |
+| `.github/workflows/performance.yml` | **PASS**：run `48301322485`，commit `6ffa0cd`；Build/API/PERF-003/Upload 全部 success |
 | `ColonyPlacement`（单测） | PASS |
 
 ## 5. 已知基线问题
