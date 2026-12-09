@@ -52,10 +52,11 @@ so the run used an ephemeral self-hosted runner on the host with the same
 `ue5` label and `UE_5_8_ROOT=E:\UE\UE_5.8`.
 
 Windows PowerShell execution policy on that host was temporarily set to
-`CurrentUser=Bypass` for the run, then restored to `RemoteSigned`. If a
-future runner uses Windows PowerShell, `RemoteSigned` is sufficient for the
-locally checked-out scripts; `pwsh` is not installed on this host, so the
-workflow deliberately uses `shell: powershell`.
+`CurrentUser=Bypass` for the run, then restored to `RemoteSigned`. The
+successful run above used Bypass; re-running under `RemoteSigned` was not
+repeated. `RemoteSigned` should allow the locally checked-out scripts, but
+that needs confirmation on the next run. `pwsh` is not installed on this
+host, so the workflow deliberately uses `shell: powershell`.
 
 ## Known gaps
 
