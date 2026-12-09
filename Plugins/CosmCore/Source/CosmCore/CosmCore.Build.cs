@@ -12,5 +12,12 @@ public class CosmCore : ModuleRules
 			"CoreUObject",
 			"Engine"
 		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			// Performance report export (JSON/CSV) is an implementation detail;
+			// the public Perf API does not expose Json types.
+			"Json"
+		});
 	}
 }

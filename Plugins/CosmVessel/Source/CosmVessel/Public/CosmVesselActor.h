@@ -382,6 +382,8 @@ protected:
 	void UpdateDebugHud(double AltM, const FCosmBodyInfo& Info);
 
 	bool bOnRails = false;
+	/** Fixed-step backlog for manual flight; preserves physics time across frame spikes. */
+	double PendingManualSimSec = 0.0;
 	/** True while the deep-space point-mass LOD is active (no mesh/collision). */
 	bool bDeepSpacePointMass = false;
 	bool bManualControlOverride = false;

@@ -53,6 +53,8 @@ public:
 	const TArray<FCosmSignalStatus>& GetStatuses() const { return Statuses; }
 	FCosmSignalStatus GetVesselStatus(FName VesselId) const;
 	const TArray<FCosmSignalTerminal>& GetTerminals() const { return Terminals; }
+	/** Ground stations plus the capped set used for route solving. */
+	const TArray<FCosmSignalTerminal>& GetRoutedTerminals() const { return RoutedTerminals; }
 	const TArray<FCosmSignalBody>& GetBodies() const { return LastBodies; }
 	FString GetStatusText() const;
 
@@ -68,6 +70,7 @@ private:
 	TArray<FVector> GroundStationLocalOffsets;
 
 	TArray<FCosmSignalTerminal> Terminals;
+	TArray<FCosmSignalTerminal> RoutedTerminals;
 	TArray<FCosmSignalStatus> Statuses;
 	TArray<FCosmSignalBody> LastBodies;
 	float RefreshTimer = 0.0f;

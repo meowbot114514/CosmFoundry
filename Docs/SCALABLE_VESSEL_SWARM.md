@@ -1,0 +1,97 @@
+# 可扩展飞船群架构
+
+## 目标
+
+- 数据层支持 10,000–50,000 艘逻辑飞船；
+- 飞行视图只显示浮动原点安全范围内的对象；
+- 地图只用质点/图标显示全量，不创建 Actor；
+- 低端硬件优先保证 144 FPS 的可调档位；
+- 玩家/近场对象保留完整 `AVessel` 行为。
+
+## 分层
+
+```text
+UCosmVesselSimulationSubsystem
+  FCosmVesselRecord[]                  data-only 记录
+  ├─ UVesselDefinition / 部件 / 天线
+  ├─ FOrbitalElements + parent body
+  ├─ double PositionM / VelocityMps
+  └─ TWeakObjectPtr<AVessel> ActiveActor
+
+飞行视图
+  ├─ 5 km 内：最多 8 个 AVessel（完整部件/物理）
+  └─ 5 km 外：不渲染
+
+地图
+  ├─ UInstancedStaticMeshComponent：全部记录质点，1 个 draw
+  ├─ 信号线：仅路由/采样链路
+  └─ 图标：后续按选中/分类扩展
+```
+
+## 当前实现
+
+### 数据记录
+
+- `FCosmVesselRecord` 保存定义、轨道元素、天体、历元、位置/速度、天线和深空标记；
+- 位置由 `CosmKepler::SolveState()` 解析推进，默认 0.25 s 批量更新；
+- 不创建 Actor、组件或物理；
+- 只有 `PromoteNearby()` 在玩家 5 km 内升级为 `AVessel`，最多 8 个；离开后销毁代理并回写状态。
+
+### 压力测试
+
+```text
+CosmSignalSatelliteStress 10000
+```
+
+- 记录默认无 Actor；
+- 随机高度/偏心率/倾角/RAAN/近地点幅角/初始平近点角；
+- 20% 深空环日记录；
+- 上限 50,000；
+- 生成后信号图使用最多 96 颗代表卫星做路由采样，避免 `N²` 全连接矩阵。
+
+### 地图
+
+- `UInstancedStaticMeshComponent` 一个组件绘制全部记录质点；
+- 刷新 1 Hz，避免每帧 10k transform 上传；
+- 地图信号线只处理采样终端，不遍历 10k²。
+
+### 固定步长
+
+`AVessel::IntegrateManualFlight()` 现在由固定 1/120 s 累加器驱动：
+
+```text
+Pending += PhysicsDelta
+while Pending >= 1/120 and steps < 60:
+    Integrate(1/120)
+```
+
+低帧时不再静默丢失物理时间；积压上限 0.5 s。
+
+## 实测
+
+开发机、1600×900、`-game`：
+
+| 场景 | 结果 |
+|---|---|
+| 10,000 记录生成 | 17.2 ms |
+| 5 天体 / 深空 2,000 | 成功 |
+| 10k 地图质点 | 约 330 FPS（帧号采样） |
+| 240 记录 | 8.6 ms 生成，约 240 FPS |
+| `CosmSwarmNear` | 5 km 内记录升级为 AVessel 成功 |
+
+这些是开发机数据，不代表低端硬件；低端硬件需要画质档和更低地图刷新。
+
+## 已知限制
+
+- 信号路由当前是 96 颗代表采样，不是全 10k 精确路由；
+- 地图图标尚未按分类展开，只有质点；
+- 近场 AVessel 上限 8，尚未实现 LOD 距离档位；
+- 低端硬件 144 FPS 仍需画质档、动态分辨率和近场 HISM。
+
+## 后续
+
+1. 稀疏 KNN 信号图 + 多源 Dijkstra，覆盖全部记录；
+2. 地图图标/筛选层；
+3. 近场 HISM 与 5 km/20 km/50 km LOD；
+4. 低端画质档和 144 FPS 验收；
+5. 固定步长飞行回归。

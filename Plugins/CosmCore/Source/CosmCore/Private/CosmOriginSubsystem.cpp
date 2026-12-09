@@ -1,10 +1,42 @@
 #include "CosmOriginSubsystem.h"
 
 #include "CosmArchTrace.h"
+#include "Performance/CosmPerf.h"
 
 #include "GameFramework/Actor.h"
 #include "Misc/CommandLine.h"
 #include "Stats/Stats.h"
+
+namespace
+{
+	struct FOriginPerfMetrics
+	{
+		CosmPerf::FCosmPerfMetricHandle FrameDragMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.core.origin.frame_drag_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Core.Origin"));
+		CosmPerf::FCosmPerfMetricHandle LastFrameDragM = CosmPerf::RegisterMetric(
+			TEXT("cosm.core.origin.last_frame_drag_m"),
+			ECosmPerfMetricType::Gauge, TEXT("m"), TEXT("Core.Origin"));
+		CosmPerf::FCosmPerfMetricHandle RebaseCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.core.origin.rebase_count"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Core.Origin"));
+		CosmPerf::FCosmPerfMetricHandle RebaseMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.core.origin.rebase_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Core.Origin"));
+		CosmPerf::FCosmPerfMetricHandle RebaseEvent = CosmPerf::RegisterMetric(
+			TEXT("cosm.core.origin.rebase_event"),
+			ECosmPerfMetricType::Event, TEXT("event"), TEXT("Core.Origin"));
+		CosmPerf::FCosmPerfMetricHandle RebaseRejected = CosmPerf::RegisterMetric(
+			TEXT("cosm.core.origin.rebase_rejected_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Core.Origin"));
+	};
+
+	FOriginPerfMetrics& GetOriginPerfMetrics()
+	{
+		static FOriginPerfMetrics Metrics;
+		return Metrics;
+	}
+}
 
 void UCosmOriginSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -81,6 +113,8 @@ void UCosmOriginSubsystem::TickAfterOrbit(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	// --- 1. frame drag: compensate the SOI body's on-rails motion ---
+	const bool bCapture = CosmPerf::IsCapturing();
+	const double DragStartSec = bCapture ? FPlatformTime::Seconds() : 0.0;
 	LastFrameDragM = 0.0;
 	if (bFrameBodyValid && bFrameDragEnabled)
 	{
@@ -90,6 +124,15 @@ void UCosmOriginSubsystem::TickAfterOrbit(float DeltaTime)
 	}
 	LastFrameBodyUniM = FrameBodyUniM;
 	bFrameBodyValid = true;
+
+	if (bCapture)
+	{
+		FOriginPerfMetrics& Metrics = GetOriginPerfMetrics();
+		CosmPerf::RecordDuration(
+			Metrics.FrameDragMs, (FPlatformTime::Seconds() - DragStartSec) * 1000.0);
+		CosmPerf::SetGauge(Metrics.LastFrameDragM, LastFrameDragM);
+		CosmPerf::SetGauge(Metrics.RebaseCount, static_cast<double>(RebaseCount));
+	}
 
 	AActor* Focus = FocusActor.Get();
 	UWorld* World = GetWorld();
@@ -157,6 +200,7 @@ void UCosmOriginSubsystem::TickAfterOrbit(float DeltaTime)
 void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("ApplyRebase"), TEXT("Origin"));
+	FCosmPerfDurationScope PerfScope(GetOriginPerfMetrics().RebaseMs);
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -177,6 +221,10 @@ void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
 	// actor from its universe position and shows up as a one-frame jump.
 	if (!World->SetNewWorldOrigin(NewOriginWorldCm))
 	{
+		if (CosmPerf::IsCapturing())
+		{
+			CosmPerf::AddCounter(GetOriginPerfMetrics().RebaseRejected);
+		}
 		UE_LOG(LogTemp, Warning,
 			TEXT("CosmOrigin: rebase rejected oldWorld=(%d,%d,%d) requested=(%d,%d,%d)"),
 			OldWorldOrigin.X, OldWorldOrigin.Y, OldWorldOrigin.Z,
@@ -187,6 +235,12 @@ void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
 	LastRebaseDeltaM = -World->OriginOffsetThisFrame / 100.0;
 	UniverseOriginM += LastRebaseDeltaM;
 	++RebaseCount;
+	if (CosmPerf::IsCapturing())
+	{
+		FOriginPerfMetrics& Metrics = GetOriginPerfMetrics();
+		CosmPerf::SetGauge(Metrics.RebaseCount, static_cast<double>(RebaseCount));
+		CosmPerf::AddEvent(Metrics.RebaseEvent);
+	}
 
 	const FVector FocusWorldAfter = FocusActor.IsValid()
 		? FocusActor->GetActorLocation() : FVector::ZeroVector;

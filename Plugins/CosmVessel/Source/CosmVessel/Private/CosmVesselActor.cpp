@@ -841,10 +841,25 @@ void AVessel::Tick(float DeltaTime)
 			PhysicsDelta = FMath::Clamp(
 				Time->GetUniverseTime() - LastStateUniverseTimeSec, 0.0, 1.0);
 		}
-		IntegrateManualFlight(PhysicsDelta);
+		// Fixed simulation steps keep the integrator and ground-contact model
+// independent of render FPS.  A 5 FPS frame must not silently drop physics
+// time; the backlog is caught up over the next frames.
+		constexpr double FixedSimStepSec = 1.0 / 120.0;
+		constexpr double MaxCatchupSec = 0.5;
+		constexpr int32 MaxCatchupSteps = 60;
+		PendingManualSimSec = FMath::Min(
+			PendingManualSimSec + PhysicsDelta, MaxCatchupSec);
+		int32 CatchupSteps = 0;
+		while (PendingManualSimSec >= FixedSimStepSec
+			&& CatchupSteps < MaxCatchupSteps)
+		{
+			IntegrateManualFlight(FixedSimStepSec);
+			PendingManualSimSec -= FixedSimStepSec;
+			++CatchupSteps;
+		}
 		if (bPlayerControlled || !AutomationCommand.GuidanceDirection.IsNearlyZero())
 		{
-			ApplySas(PhysicsDelta);
+			ApplySas(FMath::Min(PhysicsDelta, 0.1));
 		}
 	}
 

@@ -393,6 +393,10 @@ public:
 	void CosmDemoExperience();
 	UFUNCTION(Exec)
 	void CosmDevConsole();
+	UFUNCTION(Exec)
+	void CosmPerfStats();
+	UFUNCTION(Exec)
+	void CosmSwarmNear();
 
 	UFUNCTION(Exec)
 	void CosmArchTab(int32 Index);

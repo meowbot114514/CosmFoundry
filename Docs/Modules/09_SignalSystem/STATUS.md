@@ -24,7 +24,7 @@
 - demo 默认飞船附带可视化、非结构性的 X 波段测试天线（`AVessel::AttachSignalTestAntenna`），不进入质量/分级/VAB 部件数；启动后可直接看到信号路由。
 - 地图层 `ACosm3DMapPawn` 同步绘制信号边；`ACosmSystemMapHUD` 按真实地表方向投影功能建筑，图标随星球屏幕半径缩放，星球背面建筑隐藏，点击图标打开对应殖民地区块。
 - 7 项 `CosmFoundry.Signal.*` 自动化：路径损耗、遮挡、地球/月球/Foundry 中继、深空光通信、天线目录。
-- `CosmFoundry.Part.SatelliteDefinition` 验证卫星样式的多部件/单级/S+OPT 天线；`CosmSignalSatelliteStress` 可生成 240（上限 1200）颗全星系卫星，随机高度/偏心率/倾角/RAAN/近地点/平近点角，并含 20% 深空环日卫星；实测 120 颗（24 深空）全部连通。
+- `CosmFoundry.Part.SatelliteDefinition` 验证卫星样式的多部件/单级/S+OPT 天线；`CosmSignalSatelliteStress` 现在生成 data-only 记录（上限 50,000），随机高度/偏心率/倾角/RAAN/近地点/平近点角，并含 20% 深空环日记录；10,000 颗实测生成 17.2 ms，路由使用 96 颗代表采样。
 
 ## 2. 进行中
 
@@ -38,7 +38,7 @@
 |---|---|
 | 构建 | 通过（2026-12-08） |
 | 本模块自动化 | 7/7 |
-| 全局编辑器 | 58/58 |
+| 全局编辑器 | 62/62 |
 | 玩法基线 | 17/17 |
 | 运行时 | 默认船带测试天线，`CosmSignalInfo` 显示 `Vessel_0 > DSN...`；`CosmSignalRadarDemo` 后 3 个雷达站、3 colonies / 3 districts / 3 buildings；地图显示 4 个信号终端、6 条链路和按朝向遮挡的可见建筑图标 |
 

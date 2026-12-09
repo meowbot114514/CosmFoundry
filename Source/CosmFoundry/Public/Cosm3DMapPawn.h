@@ -5,6 +5,8 @@
 #include "CosmOrbitalTypes.h"
 #include "Cosm3DMapPawn.generated.h"
 
+class ULineBatchComponent;
+class UInstancedStaticMeshComponent;
 class UCameraComponent;
 class USceneComponent;
 class UStaticMeshComponent;
@@ -132,6 +134,7 @@ protected:
 	void DrawOrbits();
 	void DrawVessel();
 	void DrawBodies();
+	void DrawSatellitePoints();
 	void DrawSignalLinks();
 	void DrawTransferPlan();
 	void DrawManeuverNode();
@@ -186,6 +189,13 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TObjectPtr<UPointLightComponent> FillLight;
+
+	/** Batched far-swarm map markers; one ISM draw for 10k+ records. */
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<UInstancedStaticMeshComponent> SatelliteInstances;
+	/** Point positions only change at the orbit refresh cadence. */
+	double LastSatellitePointRefreshSec = -1.0;
+	int32 LastSatellitePointCount = -1;
 
 	TArray<FCosmBodyInfo> Bodies;
 

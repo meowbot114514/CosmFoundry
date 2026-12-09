@@ -23,7 +23,7 @@
 | 殖民地 | 六边区块、归属/勘测/路线、库存与生产、3D tile/区块近景、AIM、11 种 stock building 摆放、schema 5 存档。 |
 | 深空信号 | FSPL/热噪声/大气/等离子/球体遮挡、Dijkstra 中继、雷达站、地图信号线、卫星网络压力测试。 |
 | 存档 | 世界存档写入 schema 5，兼容读取 schema 1–4。独立地表火箭支持飞行中保存与重启续飞。 |
-| 自动化 | 2026-12-09：`CosmFoundryEditor` 构建通过；编辑器 **58/58**、玩法基线 **17/17**。覆盖飞行/分级、殖民地、VAB、地图、信号和卫星样式。 |
+| 自动化 | 2026-12-09：`CosmFoundryEditor` 构建通过；编辑器 **62/62**、玩法基线 **17/17**。覆盖飞行/分级、殖民地、VAB、地图、信号和卫星样式。 |
 | 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行；`CosmDemoExperience` 可自动跑雷达殖民地→区块建造→地图/SAS→120 卫星网络→清理。 |
 | Release | **v0.2.0**：首个 Windows 可运行包（Development 配置，保留开发版 HUD） |
 | 模块文档 | 9 个一级模块 × 5 份文档，CI 校验通过 |
@@ -162,16 +162,17 @@ UPlanetDefinition
 
 - `CosmSignal` 独立插件：自由空间损耗、热噪声、行星大气/星际等离子、球体遮挡和 Dijkstra 中继路由。
 - 天线部件：`antenna`/`antenna_omni`（UHF）、`antenna_dish`（X）、`antenna_relay`（S，可中继）、`antenna_optical`（光通信，1 AU 级）。
-- 运行时 `UCosmSignalSubsystem` 每帧收集天体、飞船活跃天线和地面站；地面站绑定天体局部锚点，随星球轨道更新；没有手注册站点时为每个有地表天体建立自动 `DSN_<Body>`。
+- 运行时 `UCosmSignalSubsystem` 收集天体、活动 `AVessel` 和 data-only 卫星记录的天线；地面站绑定天体局部锚点，随星球轨道更新；没有手注册站点时为每个有地表天体建立自动 `DSN_<Body>`。
+- 10k+ 压力测试使用 `UCosmVesselSimulationSubsystem` 的 data-only 记录：只有玩家 5 km 内的卫星升级为 AVessel（最多 8 颗），其余解析轨道推进；地图以 ISM 质点显示全部记录，不创建 10k 个 Actor。
 - demo 默认飞船附带一根可视化、非结构性的 X 波段测试天线，因此启动后即可看到信号路由；它不计入质量/分级/VAB 部件数。
-- 控制台 `CosmSignalInfo` 输出每艘船的路径、跳数、最小余量、数据率、时延或遮挡体。
+- 控制台 `CosmSignalInfo` 输出每艘船的路径、跳数、最小余量、数据率、时延或遮挡体；10k 压力时只对 96 颗代表卫星做路由采样，避免全连接矩阵。
 - `CosmSignalRadarDemo` 在母星放置 3 个实体雷达站并注册为地面终端；信号连线只在地图 `M` 中显示，飞行视图不画线。`CosmSignalLines` 开关地图信号线：
   - 亮绿：当前到地面站的路由；
   - 暗青：其他可用链路；
   - 红色虚线：被天体遮挡的可见端；线段被星球裁掉，不会横穿星球。
   - 使用与轨道线相同的 `DrawMapLine` 屏幕空间绘制，线宽随地图缩放调整。
-- `CosmSignalSatelliteStress` 生成全星系卫星网络压力测试：卫星是真实 `AVessel`，使用 `CreateSignalSatellite` 的 probe/太阳能/电池/RCS/S+光通信样式；每个可殖民天体使用随机高度、偏心率、倾角、RAAN、近地点幅角和初始平近点角，另生成 20% 的深空环日卫星。默认 240 颗，上限 1200。命令报告生成耗时、天体数、深空数量和连通数量。
-- `CosmSignalSatelliteClear` 清理压力卫星；地图信号线在超过 900 条时只保留路由边和上限内的网络边，避免 240+ 卫星时渲染卡死。[深空信号架构](Docs/SIGNAL_ARCHITECTURE.md)
+- `CosmSignalSatelliteStress` 生成全星系卫星网络压力测试：默认无 Actor 的 data-only 记录，使用 `CreateSignalSatellite` 的 probe/太阳能/电池/RCS/S+光通信样式；每个可殖民天体使用随机高度、偏心率、倾角、RAAN、近地点幅角和初始平近点角，另生成 20% 的深空环日卫星。默认 240 颗，上限 50,000；10,000 颗实测生成 17.2 ms。命令报告天体数、深空数量和采样连通数量。
+- `CosmSignalSatelliteClear` 清理压力测试记录和近场代理 AVessel；地图信号线在超过 900 条时只保留路由边和上限内的网络边。
 - 纯 `DSN_<Body>` 自动地面站之间的遮挡诊断线已隐藏；手动雷达站、飞船和卫星的遮挡线仍保留。
 - 地图信号线在绘制前同步最新天地/飞船端点，避免地图与信号子系统 tick 顺序造成连接错位。
 
@@ -384,8 +385,10 @@ CosmColonyShowcase        # / F7：在火箭/发射场/EVA 附近生成 1 个混
 CosmSignalInfo            # 深空信号：地面站、每艘船的中继路径/余量/数据率/遮挡
 CosmSignalRadarDemo       # 在母星放置 3 个雷达站（各自建立殖民地区块）并开启信号连线
 CosmSignalLines           # 开关地图内的信号连接线（飞行视图不显示）
-CosmSignalSatelliteStress <N> # 生成 N 颗全星系信号卫星（AVessel），默认 240，上限 1200
-CosmSignalSatelliteClear     # 清理压力测试卫星并恢复信号刷新间隔
+CosmSignalSatelliteStress <N> # 生成 N 颗 data-only 全星系卫星，默认 240，上限 50,000
+CosmSignalSatelliteClear     # 清理压力测试记录/近场 AVessel
+CosmSwarmNear                # QA：在玩家当前位置生成 1 条记录并验证 5 km 内 AVessel 升级
+CosmPerfStats                # 输出 FPS、帧时间、记录数和近场 AVessel 数
 CosmDemoExperience           # 一次跑完雷达殖民地→区块建造→地图/SAS→120 卫星网络→清理
 CosmDevConsole               # 打开/关闭右下角临时控制台面板（等价于 CONSOLE 按钮）
 CosmColonyBuild <Id>      # 在已聚焦区块内进入指定 stock building 的摆放模式（QA/demo）
@@ -454,6 +457,7 @@ CosmFoundry/
 - [版本管理](Docs/VERSIONING.md)
 - [存档与飞船配方格式](Docs/SAVE_AND_CRAFT_FORMATS.md)
 - [共享世界地表 EVA](Docs/EVA_Design.md)
+- [可扩展飞船群架构](Docs/SCALABLE_VESSEL_SWARM.md)
 - [完整体验 Demo 流程](Docs/DEMO_FLOW.md)
 - [本地 Mod 接口](Docs/MOD_INTERFACES.md)
 - [游戏行为基线](Tests/Stage0Baseline.md)

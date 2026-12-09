@@ -1,4 +1,5 @@
 #include "CosmSignalSubsystem.h"
+#include "CosmVesselSimulationSubsystem.h"
 
 #include "CosmSignal.h"
 #include "CosmOrbitSubsystem.h"
@@ -176,6 +177,26 @@ void UCosmSignalSubsystem::CollectVessels(
 		}
 		OutTerminals.Add(MoveTemp(Terminal));
 	}
+	if (const UCosmVesselSimulationSubsystem* Swarm =
+		World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+	{
+		for (const FCosmVesselRecord& Record : Swarm->GetRecords())
+		{
+			if (Record.ActiveActor.IsValid())
+			{
+				continue;
+			}
+			FCosmSignalTerminal Terminal;
+			Terminal.Id = Record.Id;
+			Terminal.PositionM = Record.PositionM;
+			Terminal.Antennas = Record.Antennas;
+			for (const FCosmAntennaSpec& Antenna : Record.Antennas)
+			{
+				Terminal.bRelay |= Antenna.bCanRelay;
+			}
+			OutTerminals.Add(MoveTemp(Terminal));
+		}
+	}
 }
 
 void UCosmSignalSubsystem::UpdateGroundStationPositions()
@@ -226,6 +247,17 @@ void UCosmSignalSubsystem::SyncTerminalPositions()
 				It->GetFName(), It->GetUniversePosMeters());
 		}
 	}
+	if (const UCosmVesselSimulationSubsystem* Swarm =
+		World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+	{
+		for (const FCosmVesselRecord& Record : Swarm->GetRecords())
+		{
+			if (!Record.ActiveActor.IsValid())
+			{
+				VesselPositions.Add(Record.Id, Record.PositionM);
+			}
+		}
+	}
 	for (FCosmSignalTerminal& Terminal : Terminals)
 	{
 		if (Terminal.bGroundStation)
@@ -236,6 +268,18 @@ void UCosmSignalSubsystem::SyncTerminalPositions()
 			}
 		}
 		else if (const FVector* Position = VesselPositions.Find(Terminal.Id))
+		{
+			Terminal.PositionM = *Position;
+		}
+	}
+	TMap<FName, FVector> LivePositions;
+	for (const FCosmSignalTerminal& Terminal : Terminals)
+	{
+		LivePositions.Add(Terminal.Id, Terminal.PositionM);
+	}
+	for (FCosmSignalTerminal& Terminal : RoutedTerminals)
+	{
+		if (const FVector* Position = LivePositions.Find(Terminal.Id))
 		{
 			Terminal.PositionM = *Position;
 		}
@@ -282,9 +326,37 @@ void UCosmSignalSubsystem::Recalculate()
 	LastBodies = Bodies;
 
 	Statuses.Reset();
-	for (int32 Index = GroundCount; Index < Terminals.Num(); ++Index)
+	RoutedTerminals.Reset();
+	RoutedTerminals.Append(GroundStations);
+	const int32 VesselCount = Terminals.Num() - GroundCount;
+	constexpr int32 MaxSampledVessels = 96;
+	if (VesselCount <= MaxSampledVessels)
 	{
-		const FCosmSignalTerminal& VesselTerminal = Terminals[Index];
+		for (int32 Index = GroundCount; Index < Terminals.Num(); ++Index)
+		{
+			RoutedTerminals.Add(Terminals[Index]);
+		}
+	}
+	else
+	{
+		const int32 Step = FMath::Max(1, VesselCount / MaxSampledVessels);
+		for (int32 Index = 0; Index < VesselCount; Index += Step)
+		{
+			RoutedTerminals.Add(Terminals[GroundCount + Index]);
+		}
+	}
+	TArray<int32> RouteSources;
+	for (int32 Index = GroundCount; Index < RoutedTerminals.Num(); ++Index)
+	{
+		RouteSources.Add(Index);
+	}
+	TArray<FCosmSignalRoute> Routes;
+	CosmSignal::FindRoutesToGround(
+		RouteSources, RoutedTerminals, Bodies, 8, Routes);
+	for (int32 RouteIndex = 0; RouteIndex < RouteSources.Num(); ++RouteIndex)
+	{
+		const int32 Index = RouteSources[RouteIndex];
+		const FCosmSignalTerminal& VesselTerminal = RoutedTerminals[Index];
 		FCosmSignalStatus Status;
 		Status.TerminalId = VesselTerminal.Id;
 		if (!VesselTerminal.HasAnyAntenna())
@@ -293,8 +365,10 @@ void UCosmSignalSubsystem::Recalculate()
 			Statuses.Add(MoveTemp(Status));
 			continue;
 		}
-		Status.Route = CosmSignal::FindRouteToGround(
-			VesselTerminal.Id, Terminals, Bodies, 8);
+		if (Routes.IsValidIndex(RouteIndex))
+		{
+			Status.Route = Routes[RouteIndex];
+		}
 		Status.bConnected = Status.Route.bConnected;
 		Status.Hops = FMath::Max(0, Status.Route.Path.Num() - 1);
 		if (Status.bConnected)
@@ -322,6 +396,12 @@ void UCosmSignalSubsystem::Recalculate()
 			Status.Summary = TEXT("NO SIGNAL  |  link budget / range / relay");
 		}
 		Statuses.Add(MoveTemp(Status));
+	}
+	if (VesselCount > MaxSampledVessels)
+	{
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmSignal: routed sample=%d/%d terminals=%d"),
+			RoutedTerminals.Num() - GroundCount, VesselCount, Terminals.Num());
 	}
 }
 

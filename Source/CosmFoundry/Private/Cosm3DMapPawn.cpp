@@ -14,6 +14,8 @@
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/Scene.h"
 #include "Engine/SkyLight.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
@@ -35,7 +37,9 @@
 #include "CosmPlanetActor.h"
 #include "CosmPlayerController.h"
 #include "CosmTimeSubsystem.h"
+#include "Components/LineBatchComponent.h"
 #include "CosmVesselActor.h"
+#include "CosmVesselSimulationSubsystem.h"
 
 namespace
 {
@@ -198,6 +202,20 @@ ACosm3DMapPawn::ACosm3DMapPawn()
 	KeyLight->SetCastShadows(false);
 	KeyLight->SetRelativeRotation(FRotator(-52.0f, -38.0f, 0.0f));
 	KeyLight->SetVisibility(false);
+
+	SatelliteInstances = CreateDefaultSubobject<UInstancedStaticMeshComponent>(
+		TEXT("SatelliteInstances"));
+	SatelliteInstances->SetupAttachment(SceneRoot);
+	SatelliteInstances->SetMobility(EComponentMobility::Movable);
+	SatelliteInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SatelliteInstances->SetGenerateOverlapEvents(false);
+	SatelliteInstances->SetCastShadow(false);
+	SatelliteInstances->SetVisibility(false);
+	if (const UStaticMesh* Cube = LoadObject<UStaticMesh>(
+		nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	{
+		SatelliteInstances->SetStaticMesh(const_cast<UStaticMesh*>(Cube));
+	}
 
 	// Fill is a camera-mounted point light: a second directional light would
 	// trigger UE's "multiple directional lights" forward-shading warning.
@@ -1198,7 +1216,48 @@ void ACosm3DMapPawn::DrawMap()
 	DrawManeuverNode();
 	DrawVessel();
 	DrawBodies();
+	DrawSatellitePoints();
 	DrawSignalLinks();
+}
+
+void ACosm3DMapPawn::DrawSatellitePoints()
+{
+	UWorld* World = GetWorld();
+	if (!World || !SatelliteInstances)
+	{
+		return;
+	}
+	UCosmVesselSimulationSubsystem* Swarm =
+		World->GetSubsystem<UCosmVesselSimulationSubsystem>();
+	if (!Swarm || Swarm->Num() == 0)
+	{
+		SatelliteInstances->SetVisibility(false);
+		SatelliteInstances->ClearInstances();
+		LastSatellitePointCount = 0;
+		return;
+	}
+	const double NowSec = World->GetTimeSeconds();
+	if (LastSatellitePointCount == Swarm->Num()
+		&& LastSatellitePointRefreshSec >= 0.0
+		&& NowSec - LastSatellitePointRefreshSec < 1.0)
+	{
+		return;
+	}
+	LastSatellitePointRefreshSec = NowSec;
+	LastSatellitePointCount = Swarm->Num();
+	SatelliteInstances->SetVisibility(true);
+	SatelliteInstances->ClearInstances();
+	const float PointSizeCm = FMath::Max(GetMapLineThickness() * 0.35f, 2.0f);
+	const FVector Scale(PointSizeCm / 100.0f);
+	TArray<FTransform> Transforms;
+	Transforms.Reserve(Swarm->Num());
+	for (const FCosmVesselRecord& Record : Swarm->GetRecords())
+	{
+		const FVector Point = RootWorldCm
+			+ (Record.PositionM - RootBodyUniM) * (MapScale * 100.0);
+		Transforms.Emplace(FQuat::Identity, Point, Scale);
+	}
+	SatelliteInstances->AddInstances(Transforms, false, true);
 }
 
 void ACosm3DMapPawn::DrawOrbits()
@@ -1715,7 +1774,9 @@ void ACosm3DMapPawn::DrawSignalLinks()
 	// The map may tick before the signal subsystem; refresh endpoints right
 	// before projecting so lines land on the current planet/vessel positions.
 	Signal->SyncTerminalPositions();
-	const TArray<FCosmSignalTerminal>& Terminals = Signal->GetTerminals();
+	const TArray<FCosmSignalTerminal>& Routed = Signal->GetRoutedTerminals();
+	const TArray<FCosmSignalTerminal>& Terminals =
+		Routed.IsEmpty() ? Signal->GetTerminals() : Routed;
 	const TArray<FCosmSignalBody>& SignalBodies = Signal->GetBodies();
 	if (Terminals.Num() < 2)
 	{

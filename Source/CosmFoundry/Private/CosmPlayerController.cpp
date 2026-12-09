@@ -33,6 +33,7 @@
 #include "Input/Reply.h"
 #include "Kismet/GameplayStatics.h"
 #include "Layout/Visibility.h"
+#include "Misc/App.h"
 #include "Misc/Crc.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -92,6 +93,7 @@
 #include "CosmSignalLinkActor.h"
 #include "CosmSignal.h"
 #include "CosmVesselAssembler.h"
+#include "CosmVesselSimulationSubsystem.h"
 
 bool ACosmPlayerController::bDefaultMappingsRegistered = false;
 
@@ -5707,11 +5709,13 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		? World->GetSubsystem<UCosmSignalSubsystem>() : nullptr;
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	if (!World || !Signal || !Orbit)
+	UCosmVesselSimulationSubsystem* Swarm = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	if (!World || !Signal || !Orbit || !Swarm)
 	{
 		return;
 	}
-	Count = FMath::Clamp(Count, 1, 1200);
+	Count = FMath::Clamp(Count, 1, 50000);
 	for (TActorIterator<AVessel> It(World); It; ++It)
 	{
 		if (It->ActorHasTag(TEXT("CosmStressSatellite")))
@@ -5719,6 +5723,7 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 			It->Destroy();
 		}
 	}
+	Swarm->ClearStressRecords();
 
 	TArray<FCosmBodyInfo> AllBodies;
 	Orbit->GetAllBodies(AllBodies);
@@ -5750,6 +5755,19 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		CosmShowMessage(TEXT("Satellite stress: definition failed"), FColor::Orange);
 		return;
 	}
+	TArray<FCosmAntennaSpec> SatelliteAntennas;
+	for (const FCosmVesselPartInstance& Instance : SatelliteDefinition->Parts)
+	{
+		if (Instance.Part && Instance.Part->HasAntenna())
+		{
+			SatelliteAntennas.Add(Instance.Part->Antenna);
+		}
+	}
+	if (SatelliteAntennas.IsEmpty())
+	{
+		CosmShowMessage(TEXT("Satellite stress: no antennas"), FColor::Orange);
+		return;
+	}
 
 	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
 	const double EpochSec = Time ? Time->GetUniverseTime() : 0.0;
@@ -5757,8 +5775,8 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		? FMath::Max(8, Count / 5) : 0;
 	FRandomStream Rng(0x5A7E11 + Count * 131);
 	const double StartSec = FPlatformTime::Seconds();
-	int32 Spawned = 0;
-	int32 SpawnedDeep = 0;
+	int32 Added = 0;
+	int32 AddedDeep = 0;
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		const bool bDeepSpace = RootBody && Index < DeepSpaceCount;
@@ -5771,15 +5789,13 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		const double MinAltM = Body.bHasSurface
 			? FMath::Max(80000.0, BaseRadiusM * 0.08) : 0.0;
 
-		// Random altitude + eccentricity, then derive a from the periapsis so
-		// every satellite stays above the surface while its apoapsis varies.
 		const double PeriapsisM = bDeepSpace
 			? Rng.FRandRange(0.8e8, 7.0e8)
 			: BaseRadiusM + MinAltM * Rng.FRandRange(0.6, 3.0);
 		const double Eccentricity = Rng.FRandRange(
 			0.0, bDeepSpace ? 0.25 : 0.32);
 		double SemiMajorM = PeriapsisM / FMath::Max(1.0 - Eccentricity, 0.05);
-		double ApoapsisM = SemiMajorM * (1.0 + Eccentricity);
+		const double ApoapsisM = SemiMajorM * (1.0 + Eccentricity);
 		if (Body.SOIRadiusM > 0.0 && ApoapsisM > Body.SOIRadiusM * 0.90)
 		{
 			SemiMajorM = Body.SOIRadiusM * 0.90
@@ -5797,48 +5813,18 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		Elements.MeanAnomalyAtEpoch = Rng.FRandRange(0.0, 2.0 * UE_DOUBLE_PI);
 		Elements.EpochTimeSec = EpochSec;
 
-		CosmKepler::FOrbitalState State;
-		if (!CosmKepler::SolveState(Elements, Body.GM, EpochSec, State))
-		{
-			continue;
-		}
-		const FVector SpawnPosM = Body.UniPosM + State.PosM;
-		const FVector SpawnVelMps = State.VelMps;
-
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride =
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AVessel* Satellite = World->SpawnActorDeferred<AVessel>(
-			AVessel::StaticClass(), FTransform::Identity, this, nullptr,
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		if (!Satellite)
-		{
-			continue;
-		}
-		Satellite->SetVesselDefinition(SatelliteDefinition);
-		Satellite->FinishSpawning(FTransform::Identity);
-		Satellite->Tags.Add(TEXT("CosmStressSatellite"));
-		Satellite->InitializeInUniverse(SpawnPosM, SpawnVelMps);
-		Satellite->SetActorRotation(
-			FRotationMatrix::MakeFromZ(
-				State.PosM.GetSafeNormal()).Rotator());
-		if (!Satellite->ForceRailsStateAround(
-			Body.Handle, SpawnPosM, SpawnVelMps))
-		{
-			UE_LOG(LogTemp, Warning,
-				TEXT("CosmSatNet: rails failed around %s"),
-				*Body.Name.ToString());
-			Satellite->Destroy();
-			continue;
-		}
-		++Spawned;
+		Swarm->AddRecord(
+			SatelliteDefinition, Elements, Body.Handle,
+			SatelliteAntennas, true, bDeepSpace);
+		++Added;
 		if (bDeepSpace)
 		{
-			++SpawnedDeep;
+			++AddedDeep;
 		}
 	}
+	Swarm->UpdateOrbits(EpochSec, true);
 
-	Signal->SetRefreshInterval(0.0f);
+	Signal->SetRefreshInterval(0.25f);
 	Signal->Recalculate();
 	int32 Connected = 0;
 	for (const FCosmSignalStatus& Status : Signal->GetStatuses())
@@ -5851,11 +5837,13 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 	const double ElapsedMs =
 		(FPlatformTime::Seconds() - StartSec) * 1000.0;
 	UE_LOG(LogTemp, Display,
-		TEXT("CosmSatNet: spawned=%d/%d bodies=%d deep=%d connected=%d elapsed=%.1fms"),
-		Spawned, Count, Bodies.Num(), SpawnedDeep, Connected, ElapsedMs);
+		TEXT("CosmSatNet: records=%d/%d bodies=%d deep=%d routed=%d connected=%d elapsed=%.1fms"),
+		Added, Count, Bodies.Num(), AddedDeep,
+		Signal->GetStatuses().Num(), Connected, ElapsedMs);
 	CosmShowMessage(FString::Printf(
-		TEXT("Satellite stress: %d satellites / %d bodies / %d deep-space / %d connected"),
-		Spawned, Bodies.Num(), SpawnedDeep, Connected), FColor::Cyan);
+		TEXT("Satellite swarm: %d records / %d bodies / %d deep / %d routed / %d connected"),
+		Added, Bodies.Num(), AddedDeep,
+		Signal->GetStatuses().Num(), Connected), FColor::Cyan);
 }
 
 void ACosmPlayerController::CosmDemoExperience()
@@ -5988,6 +5976,12 @@ void ACosmPlayerController::CosmSignalSatelliteClear()
 		return;
 	}
 	int32 Removed = 0;
+	if (UCosmVesselSimulationSubsystem* Swarm =
+		World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+	{
+		Removed += Swarm->Num();
+		Swarm->ClearStressRecords();
+	}
 	for (TActorIterator<AVessel> It(World); It; ++It)
 	{
 		if (It->ActorHasTag(TEXT("CosmStressSatellite")))
@@ -6564,6 +6558,84 @@ void ACosmPlayerController::CreateDevConsoleOverlay()
 	DevConsoleOutput = Output;
 	Panel->SetVisibility(EVisibility::Collapsed);
 	GEngine->GameViewport->AddViewportWidgetContent(Root, 600);
+}
+
+void ACosmPlayerController::CosmSwarmNear()
+{
+	UWorld* World = GetWorld();
+	AVessel* PlayerVessel = Cast<AVessel>(GetPawn());
+	UCosmVesselSimulationSubsystem* Swarm = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World
+		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	if (!World || !PlayerVessel || !Swarm || !Orbit || !Time)
+	{
+		CosmShowMessage(TEXT("SwarmNear: need a flown vessel"), FColor::Orange);
+		return;
+	}
+	const FCosmBodyHandle Body = PlayerVessel->GetVelocityReferenceBody();
+	FCosmBodyInfo Info;
+	const double NowSec = Time->GetUniverseTime();
+	if (!Orbit->GetBodyInfoAtTime(Body, NowSec, Info))
+	{
+		return;
+	}
+	FOrbitalElements Elements;
+	if (!CosmKepler::StateToElements(
+		PlayerVessel->GetUniversePosMeters() - Info.UniPosM,
+		PlayerVessel->GetUniverseVelMps() - Info.UniVelMps,
+		Info.GM, NowSec, Elements))
+	{
+		CosmShowMessage(TEXT("SwarmNear: state conversion failed"), FColor::Orange);
+		return;
+	}
+	UVesselDefinition* Definition =
+		CosmVesselAssembler::CreateSignalSatellite(this, true);
+	if (!Definition)
+	{
+		return;
+	}
+	TArray<FCosmAntennaSpec> Antennas;
+	for (const FCosmVesselPartInstance& Instance : Definition->Parts)
+	{
+		if (Instance.Part && Instance.Part->HasAntenna())
+		{
+			Antennas.Add(Instance.Part->Antenna);
+		}
+	}
+	const FName Id = Swarm->AddRecord(
+		Definition, Elements, Body, Antennas, true, false);
+	Swarm->UpdateOrbits(NowSec, true);
+	Swarm->PromoteNearby(PlayerVessel, 5000.0, 8);
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmSwarm: near record=%s active=%d"),
+		*Id.ToString(), Swarm->FindRecord(Id)
+			&& Swarm->FindRecord(Id)->IsActive() ? 1 : 0);
+}
+
+void ACosmPlayerController::CosmPerfStats()
+{
+	const double Delta = FApp::GetDeltaTime();
+	const double Fps = Delta > 0.0 ? 1.0 / Delta : 0.0;
+	int32 Records = 0;
+	int32 Active = 0;
+	if (UWorld* World = GetWorld())
+	{
+		if (UCosmVesselSimulationSubsystem* Swarm =
+			World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+		{
+			Records = Swarm->Num();
+			for (const FCosmVesselRecord& Record : Swarm->GetRecords())
+			{
+				Active += Record.IsActive() ? 1 : 0;
+			}
+		}
+	}
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmPerf: fps=%.1f frame=%.2fms records=%d active=%d map=%d"),
+		Fps, Delta * 1000.0, Records, Active, bMapMode ? 1 : 0);
 }
 
 void ACosmPlayerController::CosmDevConsole()
