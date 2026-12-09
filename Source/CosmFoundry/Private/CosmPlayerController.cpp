@@ -13243,12 +13243,30 @@ void ACosmPlayerController::SwitchToVesselFromMap(AVessel* Vessel)
 		-15.0, PreMapControlRotation.Yaw, 0.0);
 	CloseMapVesselMenu();
 	CloseMapMode();
+	Vessel->SetActorHiddenInGame(false);
+	SetViewTarget(Vessel);
+	if (UWorld* World = GetWorld())
+	{
+		if (UCosmOriginSubsystem* Origin =
+			World->GetSubsystem<UCosmOriginSubsystem>())
+		{
+			// The promoted satellite may be billions of cm from the old
+			// surface origin. Center the new floating origin on it before the
+			// first camera frame, otherwise the cockpit view sees empty space.
+			Origin->InitializeOriginAt(Vessel->GetUniversePosMeters());
+			Origin->SetFocusActor(Vessel);
+			Origin->SetRebaseEnabled(true);
+			Vessel->SetActorLocation(
+				Origin->ToWorldCm(Vessel->GetUniversePosMeters()));
+		}
+	}
 	CosmShowMessage(
 		FString::Printf(TEXT("Switched to %s"), *Vessel->GetName()),
 		FColor::Cyan);
 	UE_LOG(LogTemp, Display,
-		TEXT("CosmMap: switched to vessel '%s' via menu"),
-		*Vessel->GetName());
+		TEXT("CosmMap: switched to vessel '%s' via menu pos=%s hidden=%d"),
+		*Vessel->GetName(), *Vessel->GetActorLocation().ToCompactString(),
+		Vessel->IsHidden() ? 1 : 0);
 }
 
 void ACosmPlayerController::OpenMapBodyMenu(

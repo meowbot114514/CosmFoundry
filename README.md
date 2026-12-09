@@ -163,7 +163,7 @@ UPlanetDefinition
 - `CosmSignal` 独立插件：自由空间损耗、热噪声、行星大气/星际等离子、球体遮挡和 Dijkstra 中继路由。
 - 天线部件：`antenna`/`antenna_omni`（UHF）、`antenna_dish`（X）、`antenna_relay`（S，可中继）、`antenna_optical`（光通信，1 AU 级）。
 - 运行时 `UCosmSignalSubsystem` 收集天体、活动 `AVessel` 和 data-only 卫星记录的天线；地面站绑定天体局部锚点，随星球轨道更新；没有手注册站点时为每个有地表天体建立自动 `DSN_<Body>`。
-- 10k+ 压力测试使用 `UCosmVesselSimulationSubsystem` 的 data-only 记录：只有玩家 5 km 内的卫星升级为 AVessel（最多 8 颗），其余解析轨道推进；地图以 ISM 质点显示全部记录、为 active/hero 记录叠加放大图标，不创建 10k 个 Actor。
+- 10k 压力测试使用 `UCosmVesselSimulationSubsystem` 的 data-only 记录，按需升级：点击任意卫星节点时提升为可操作 AVessel，并可 `SWITCH TO VESSEL`；切换时立即把浮动原点重定到该卫星，避免相机落在空虚空间；其余卫星保持解析轨道。
 - demo 默认飞船附带一根可视化、非结构性的 X 波段测试天线，因此启动后即可看到信号路由；它不计入质量/分级/VAB 部件数。
 - 控制台 `CosmSignalInfo` 输出每艘船的路径、跳数、最小余量、数据率、时延或遮挡体；10k 压力时先直连地面站，再通过已连通节点做稀疏中继（实测 9,795/10,001 连通），地图信号线只画 96 颗代表节点。
 - `CosmSignalRadarDemo` 在母星放置 3 个实体雷达站并注册为地面终端；信号连线只在地图 `M` 中显示，飞行视图不画线。`CosmSignalLines` 开关地图信号线：
