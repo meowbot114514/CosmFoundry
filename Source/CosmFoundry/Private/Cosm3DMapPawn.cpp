@@ -52,6 +52,7 @@ namespace
 	// Orbit curves use SDPG_World so the solid body spheres depth-occlude them.
 	// A line passing behind a planet is then hidden instead of painted on top.
 	constexpr uint8 GMapOrbitDepth = 0;
+	constexpr uint32 SwarmOrbitBatchId = 0x4F52u;
 
 	bool SampleEllipse(const FOrbitalElements& Elements, double ParentGM, double MeanAnomaly,
 		CosmKepler::FOrbitalState& OutState)
@@ -2036,6 +2037,7 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 	{
 		SwarmOrbits->SetVisibility(false);
 		SwarmOrbits->ClearBatch(0);
+	SwarmOrbits->ClearBatch(SwarmOrbitBatchId);
 		for (UProceduralMeshComponent* Mesh : SwarmBodyOrbitMeshes)
 		{
 			if (Mesh)
@@ -2085,7 +2087,7 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 		};
 		TMap<uint32, FBodyOrbitBuild> Builds;
 		const double ToMapCm = MapScale * 100.0;
-		const float Thick = FMath::Max(GetMapLineThickness() * 0.14f, 0.5f);
+		const float Thick = FMath::Max(GetMapLineThickness() * 0.035f, 0.2f);
 		const FLinearColor DimColor(0.10f, 0.20f, 0.28f, 1.0f);
 		int32 TotalOrbitSegments = 0;
 		int32 MaxOrbitSegments = 0;
@@ -2197,9 +2199,10 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 
 	SwarmOrbits->SetVisibility(true);
 	SwarmOrbits->ClearBatch(0);
+	SwarmOrbits->ClearBatch(SwarmOrbitBatchId);
 	const double ToMapCm = MapScale * 100.0;
-	const float Thick = FMath::Max(GetMapLineThickness() * 0.14f, 0.5f);
-	const float SelectedThick = FMath::Max(GetMapLineThickness() * 0.7f, 1.0f);
+	const float Thick = FMath::Max(GetMapLineThickness() * 0.035f, 0.2f);
+	const float SelectedThick = FMath::Max(GetMapLineThickness() * 0.12f, 0.5f);
 	if (SelectedSwarmId != NAME_None)
 	{
 		if (const FCosmVesselRecord* Record = Swarm->FindRecord(SelectedSwarmId))
@@ -2222,7 +2225,7 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 					{
 						SwarmOrbits->DrawLine(
 							Prev, Point, FColor(80, 240, 255),
-							GMapOrbitDepth, SelectedThick, 0.0f, 0);
+							GMapOrbitDepth, SelectedThick, 0.0f, SwarmOrbitBatchId);
 					}
 					Prev = Point;
 				}
@@ -2258,7 +2261,7 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 			{
 				SwarmOrbits->DrawLine(
 					Prev, Point, FColor(55, 95, 125),
-					GMapOrbitDepth, Thick * 0.8f, 0.0f, 0);
+					GMapOrbitDepth, Thick * 0.8f, 0.0f, SwarmOrbitBatchId);
 			}
 			Prev = Point;
 		}

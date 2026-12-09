@@ -6682,7 +6682,12 @@ void ACosmPlayerController::FocusSwarmVessel(FName Id)
 	}
 	if (bMapMode)
 	{
-		CloseMapMode();
+		// Reuse the normal vessel menu switch path: it updates PreMapPawn,
+		// closes the map, possesses the promoted satellite and rebases the
+		// origin around it.  SetViewTargetWithBlend alone left the old
+		// surface pawn in control.
+		SwitchToVesselFromMap(Vessel);
+		return;
 	}
 	SetViewTargetWithBlend(Vessel, 0.45f, VTBlend_Cubic);
 	CosmShowMessage(FString::Printf(
