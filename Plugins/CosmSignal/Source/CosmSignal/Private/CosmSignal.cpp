@@ -570,6 +570,69 @@ namespace CosmSignal
 		return Route;
 	}
 
+	void FindRoutesToGround(
+		const TArray<int32>& SourceIndices,
+		const TArray<FCosmSignalTerminal>& Terminals,
+		const TArray<FCosmSignalBody>& Bodies, int32 MaxHops,
+		TArray<FCosmSignalRoute>& OutRoutes)
+	{
+		OutRoutes.Reset();
+		if (Terminals.IsEmpty() || SourceIndices.IsEmpty())
+		{
+			return;
+		}
+		const int32 Count = Terminals.Num();
+		TArray<FCosmSignalLink> Matrix;
+		Matrix.SetNum(Count * Count);
+		for (int32 A = 0; A < Count; ++A)
+		{
+			for (int32 B = 0; B < Count; ++B)
+			{
+				if (A != B)
+				{
+					Matrix[A * Count + B] =
+						EvaluateLink(Terminals[A], Terminals[B], Bodies);
+				}
+			}
+		}
+		OutRoutes.SetNum(SourceIndices.Num());
+		for (int32 RouteIndex = 0; RouteIndex < SourceIndices.Num(); ++RouteIndex)
+		{
+			const int32 Source = SourceIndices[RouteIndex];
+			if (!Terminals.IsValidIndex(Source))
+			{
+				continue;
+			}
+			FCosmSignalRoute& Route = OutRoutes[RouteIndex];
+			TArray<int32> Path;
+			TArray<FCosmSignalLink> Links;
+			double MinMargin = 0.0;
+			FName Blocker;
+			const int32 Found = FindBestRouteInternal(
+				Source, INDEX_NONE, true, Terminals, Matrix, MaxHops,
+				Path, Links, MinMargin, Blocker);
+			Route.BlockedBy = Blocker;
+			if (Found == INDEX_NONE)
+			{
+				continue;
+			}
+			Route.bConnected = true;
+			Route.MinMarginDb = MinMargin;
+			for (const int32 Index : Path)
+			{
+				Route.Path.Add(Terminals[Index].Id);
+			}
+			Route.Links = MoveTemp(Links);
+			for (const FCosmSignalLink& Link : Route.Links)
+			{
+				Route.TotalLatencySec += Link.LatencySec;
+				Route.DataRateBps = Route.DataRateBps <= 0.0
+					? Link.DataRateBps
+					: FMath::Min(Route.DataRateBps, Link.DataRateBps);
+			}
+		}
+	}
+
 	FString DescribeLink(
 		FName From, FName To, const FCosmSignalLink& Link)
 	{

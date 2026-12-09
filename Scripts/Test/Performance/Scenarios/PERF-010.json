@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "scenario_id": "PERF-010",
+  "name": "ColonyBuildingScale",
+  "description": "Create radar colony buildings and measure build-manager tick, building count, placement path.",
+  "test": "CosmFoundry.Performance.ColonyScale",
+  "clock_mode": "realtime",
+  "frame_cap": 0,
+  "warmup_seconds": 0,
+  "measure_seconds": 5,
+  "iterations": 1,
+  "seed": 20261209,
+  "arguments": [
+    "-nullrhi"
+  ]
+}

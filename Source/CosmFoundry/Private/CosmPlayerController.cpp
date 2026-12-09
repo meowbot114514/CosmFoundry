@@ -33,6 +33,7 @@
 #include "Input/Reply.h"
 #include "Kismet/GameplayStatics.h"
 #include "Layout/Visibility.h"
+#include "Misc/App.h"
 #include "Misc/Crc.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -92,6 +93,7 @@
 #include "CosmSignalLinkActor.h"
 #include "CosmSignal.h"
 #include "CosmVesselAssembler.h"
+#include "CosmVesselSimulationSubsystem.h"
 
 bool ACosmPlayerController::bDefaultMappingsRegistered = false;
 
@@ -697,6 +699,30 @@ void ACosmPlayerController::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	if (UWorld* PerfWorld = GetWorld())
+	{
+		if (const UCosmVesselSimulationSubsystem* Swarm =
+			PerfWorld->GetSubsystem<UCosmVesselSimulationSubsystem>())
+		{
+			if (Swarm->Num() > 1000)
+			{
+				++PerfWindowFrames;
+				PerfWindowSec += DeltaTime;
+				PerfWindowMaxMs = FMath::Max(
+					PerfWindowMaxMs, static_cast<double>(DeltaTime) * 1000.0);
+				if (PerfWindowSec >= 1.0)
+				{
+					UE_LOG(LogTemp, Display,
+						TEXT("CosmFrame: fps=%.1f max=%.1fms records=%d"),
+						PerfWindowFrames / PerfWindowSec,
+						PerfWindowMaxMs, Swarm->Num());
+					PerfWindowSec = 0.0;
+					PerfWindowFrames = 0;
+					PerfWindowMaxMs = 0.0;
+				}
+			}
+		}
+	}
 	TickColonyView();
 
 	// Smoothed FPS: a raw 1/DeltaTime readout flickers too much to read, and
@@ -5707,11 +5733,13 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		? World->GetSubsystem<UCosmSignalSubsystem>() : nullptr;
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	if (!World || !Signal || !Orbit)
+	UCosmVesselSimulationSubsystem* Swarm = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	if (!World || !Signal || !Orbit || !Swarm)
 	{
 		return;
 	}
-	Count = FMath::Clamp(Count, 1, 1200);
+	Count = FMath::Clamp(Count, 1, 50000);
 	for (TActorIterator<AVessel> It(World); It; ++It)
 	{
 		if (It->ActorHasTag(TEXT("CosmStressSatellite")))
@@ -5719,6 +5747,7 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 			It->Destroy();
 		}
 	}
+	Swarm->ClearStressRecords();
 
 	TArray<FCosmBodyInfo> AllBodies;
 	Orbit->GetAllBodies(AllBodies);
@@ -5750,6 +5779,19 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		CosmShowMessage(TEXT("Satellite stress: definition failed"), FColor::Orange);
 		return;
 	}
+	TArray<FCosmAntennaSpec> SatelliteAntennas;
+	for (const FCosmVesselPartInstance& Instance : SatelliteDefinition->Parts)
+	{
+		if (Instance.Part && Instance.Part->HasAntenna())
+		{
+			SatelliteAntennas.Add(Instance.Part->Antenna);
+		}
+	}
+	if (SatelliteAntennas.IsEmpty())
+	{
+		CosmShowMessage(TEXT("Satellite stress: no antennas"), FColor::Orange);
+		return;
+	}
 
 	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
 	const double EpochSec = Time ? Time->GetUniverseTime() : 0.0;
@@ -5757,8 +5799,8 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		? FMath::Max(8, Count / 5) : 0;
 	FRandomStream Rng(0x5A7E11 + Count * 131);
 	const double StartSec = FPlatformTime::Seconds();
-	int32 Spawned = 0;
-	int32 SpawnedDeep = 0;
+	int32 Added = 0;
+	int32 AddedDeep = 0;
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		const bool bDeepSpace = RootBody && Index < DeepSpaceCount;
@@ -5771,15 +5813,13 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		const double MinAltM = Body.bHasSurface
 			? FMath::Max(80000.0, BaseRadiusM * 0.08) : 0.0;
 
-		// Random altitude + eccentricity, then derive a from the periapsis so
-		// every satellite stays above the surface while its apoapsis varies.
 		const double PeriapsisM = bDeepSpace
 			? Rng.FRandRange(0.8e8, 7.0e8)
 			: BaseRadiusM + MinAltM * Rng.FRandRange(0.6, 3.0);
 		const double Eccentricity = Rng.FRandRange(
 			0.0, bDeepSpace ? 0.25 : 0.32);
 		double SemiMajorM = PeriapsisM / FMath::Max(1.0 - Eccentricity, 0.05);
-		double ApoapsisM = SemiMajorM * (1.0 + Eccentricity);
+		const double ApoapsisM = SemiMajorM * (1.0 + Eccentricity);
 		if (Body.SOIRadiusM > 0.0 && ApoapsisM > Body.SOIRadiusM * 0.90)
 		{
 			SemiMajorM = Body.SOIRadiusM * 0.90
@@ -5797,49 +5837,21 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		Elements.MeanAnomalyAtEpoch = Rng.FRandRange(0.0, 2.0 * UE_DOUBLE_PI);
 		Elements.EpochTimeSec = EpochSec;
 
-		CosmKepler::FOrbitalState State;
-		if (!CosmKepler::SolveState(Elements, Body.GM, EpochSec, State))
-		{
-			continue;
-		}
-		const FVector SpawnPosM = Body.UniPosM + State.PosM;
-		const FVector SpawnVelMps = State.VelMps;
-
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride =
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AVessel* Satellite = World->SpawnActorDeferred<AVessel>(
-			AVessel::StaticClass(), FTransform::Identity, this, nullptr,
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		if (!Satellite)
-		{
-			continue;
-		}
-		Satellite->SetVesselDefinition(SatelliteDefinition);
-		Satellite->FinishSpawning(FTransform::Identity);
-		Satellite->Tags.Add(TEXT("CosmStressSatellite"));
-		Satellite->InitializeInUniverse(SpawnPosM, SpawnVelMps);
-		Satellite->SetActorRotation(
-			FRotationMatrix::MakeFromZ(
-				State.PosM.GetSafeNormal()).Rotator());
-		if (!Satellite->ForceRailsStateAround(
-			Body.Handle, SpawnPosM, SpawnVelMps))
-		{
-			UE_LOG(LogTemp, Warning,
-				TEXT("CosmSatNet: rails failed around %s"),
-				*Body.Name.ToString());
-			Satellite->Destroy();
-			continue;
-		}
-		++Spawned;
+		Swarm->AddRecord(
+			SatelliteDefinition, Elements, Body.Handle,
+			SatelliteAntennas, true, bDeepSpace);
+		++Added;
 		if (bDeepSpace)
 		{
-			++SpawnedDeep;
+			++AddedDeep;
 		}
 	}
+	Swarm->UpdateOrbits(EpochSec, true);
 
-	Signal->SetRefreshInterval(0.0f);
+	Signal->SetRefreshInterval(0.25f);
+	Signal->InvalidateRouteCache();
 	Signal->Recalculate();
+	Signal->WaitForSparseRoutes();
 	int32 Connected = 0;
 	for (const FCosmSignalStatus& Status : Signal->GetStatuses())
 	{
@@ -5851,11 +5863,13 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 	const double ElapsedMs =
 		(FPlatformTime::Seconds() - StartSec) * 1000.0;
 	UE_LOG(LogTemp, Display,
-		TEXT("CosmSatNet: spawned=%d/%d bodies=%d deep=%d connected=%d elapsed=%.1fms"),
-		Spawned, Count, Bodies.Num(), SpawnedDeep, Connected, ElapsedMs);
+		TEXT("CosmSatNet: records=%d/%d bodies=%d deep=%d routed=%d connected=%d elapsed=%.1fms"),
+		Added, Count, Bodies.Num(), AddedDeep,
+		Signal->GetStatuses().Num(), Connected, ElapsedMs);
 	CosmShowMessage(FString::Printf(
-		TEXT("Satellite stress: %d satellites / %d bodies / %d deep-space / %d connected"),
-		Spawned, Bodies.Num(), SpawnedDeep, Connected), FColor::Cyan);
+		TEXT("Satellite swarm: %d records / %d bodies / %d deep / %d routed / %d connected"),
+		Added, Bodies.Num(), AddedDeep,
+		Signal->GetStatuses().Num(), Connected), FColor::Cyan);
 }
 
 void ACosmPlayerController::CosmDemoExperience()
@@ -5988,6 +6002,12 @@ void ACosmPlayerController::CosmSignalSatelliteClear()
 		return;
 	}
 	int32 Removed = 0;
+	if (UCosmVesselSimulationSubsystem* Swarm =
+		World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+	{
+		Removed += Swarm->Num();
+		Swarm->ClearStressRecords();
+	}
 	for (TActorIterator<AVessel> It(World); It; ++It)
 	{
 		if (It->ActorHasTag(TEXT("CosmStressSatellite")))
@@ -6000,6 +6020,7 @@ void ACosmPlayerController::CosmSignalSatelliteClear()
 		World->GetSubsystem<UCosmSignalSubsystem>())
 	{
 		Signal->SetRefreshInterval(0.0f);
+		Signal->InvalidateRouteCache();
 		Signal->Recalculate();
 	}
 	UE_LOG(LogTemp, Display,
@@ -6564,6 +6585,280 @@ void ACosmPlayerController::CreateDevConsoleOverlay()
 	DevConsoleOutput = Output;
 	Panel->SetVisibility(EVisibility::Collapsed);
 	GEngine->GameViewport->AddViewportWidgetContent(Root, 600);
+}
+
+void ACosmPlayerController::CosmSwarmOrbits(int32 bEnable)
+{
+	if (!MapPawn)
+	{
+		CosmShowMessage(TEXT("Swarm orbits: open the map first"), FColor::Orange);
+		return;
+	}
+	MapPawn->SetShowAllSwarmOrbits(bEnable != 0);
+	CosmShowMessage(bEnable != 0
+		? TEXT("All swarm orbits ON (heavy at 10k)")
+		: TEXT("Swarm orbit LOD ON"), FColor::Cyan);
+}
+
+void ACosmPlayerController::CosmSwarmWarpTest()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	World->GetTimerManager().ClearTimer(SwarmWarpTestTimer);
+	SwarmWarpTestStep = 0;
+	UE_LOG(LogTemp, Display, TEXT("CosmWarpTest: START 10k"));
+	World->GetTimerManager().SetTimer(
+		SwarmWarpTestTimer, this,
+		&ACosmPlayerController::RunSwarmWarpTestStep, 1.5f, true, 0.2f);
+}
+
+void ACosmPlayerController::RunSwarmWarpTestStep()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const int32 Step = SwarmWarpTestStep++;
+	if (Step == 0)
+	{
+		CosmSignalSatelliteStress(10000);
+		return;
+	}
+	if (Step == 1)
+	{
+		if (!bMapMode)
+		{
+			OpenMapMode();
+		}
+		return;
+	}
+	if (Step >= 2 && Step <= 10)
+	{
+		UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+		const int32 Level = Step - 2;
+		if (Time)
+		{
+			Time->SetWarpIndex(Level);
+		}
+		const double Fps = FApp::GetDeltaTime() > 0.0
+			? 1.0 / FApp::GetDeltaTime() : 0.0;
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmWarpTest: level=%d fps=%.1f records=10000 map=1"),
+			Level, Fps);
+		return;
+	}
+	World->GetTimerManager().ClearTimer(SwarmWarpTestTimer);
+	if (UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
+	{
+		Time->SetWarpIndex(0);
+	}
+	UE_LOG(LogTemp, Display, TEXT("CosmWarpTest: COMPLETE"));
+}
+
+void ACosmPlayerController::CosmSwarmSwitchTest()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	World->GetTimerManager().ClearTimer(SwarmSwitchTestTimer);
+	SwarmSwitchTestStep = 0;
+	UE_LOG(LogTemp, Display, TEXT("CosmSwitchTest: START"));
+	World->GetTimerManager().SetTimer(
+		SwarmSwitchTestTimer, this,
+		&ACosmPlayerController::RunSwarmSwitchTestStep, 2.0f, true, 0.2f);
+}
+
+void ACosmPlayerController::RunSwarmSwitchTestStep()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const int32 Step = SwarmSwitchTestStep++;
+	if (Step == 0)
+	{
+		CosmSignalSatelliteStress(10000);
+		return;
+	}
+	if (Step == 1)
+	{
+		OpenMapMode();
+		return;
+	}
+	if (Step == 2)
+	{
+		if (UCosmVesselSimulationSubsystem* Swarm =
+			World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+		{
+			if (!Swarm->GetRecords().IsEmpty())
+			{
+				const FName Id = Swarm->GetRecords()[0].Id;
+				if (AVessel* Vessel = Swarm->PromoteRecord(Id))
+				{
+					SwitchToVesselFromMap(Vessel);
+					UE_LOG(LogTemp, Display,
+						TEXT("CosmSwitchTest: switched %s"), *Id.ToString());
+				}
+			}
+		}
+		return;
+	}
+	World->GetTimerManager().ClearTimer(SwarmSwitchTestTimer);
+	CosmSwarmDebug();
+	UE_LOG(LogTemp, Display, TEXT("CosmSwitchTest: COMPLETE"));
+}
+
+void ACosmPlayerController::CosmSwarmDebug()
+{
+	AVessel* V = Cast<AVessel>(GetPawn());
+	UWorld* World = GetWorld();
+	UCosmVesselSimulationSubsystem* Swarm = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	if (!V)
+	{
+		UE_LOG(LogTemp, Display, TEXT("CosmSwarmDbg: pawn is not AVessel"));
+		return;
+	}
+	FOrbitalElements Elements;
+	FCosmBodyHandle Body;
+	const bool bOrbit = V->GetOrbitElements(Elements, Body);
+	FVector CameraLoc = FVector::ZeroVector;
+	if (PlayerCameraManager)
+	{
+		CameraLoc = PlayerCameraManager->GetCameraLocation();
+	}
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmSwarmDbg: pawn=%s view=%s pos=%s vel=%s onRails=%d orbit=%d a=%.3g e=%.3f body=%d cam=%s"),
+		*V->GetName(),
+		GetViewTarget() ? *GetViewTarget()->GetName() : TEXT("NONE"),
+		*V->GetActorLocation().ToCompactString(),
+		*V->GetUniverseVelMps().ToCompactString(), V->IsOnRails() ? 1 : 0,
+		bOrbit ? 1 : 0, Elements.SemiMajorAxisM, Elements.Eccentricity,
+		Body.Handle, *CameraLoc.ToCompactString());
+	if (Swarm && !MapPawn)
+	{
+		UE_LOG(LogTemp, Display, TEXT("CosmSwarmDbg: records=%d"), Swarm->Num());
+	}
+}
+
+void ACosmPlayerController::CosmSwarmFocus(FName Id)
+{
+	FocusSwarmVessel(Id);
+}
+
+void ACosmPlayerController::FocusSwarmVessel(FName Id)
+{
+	UWorld* World = GetWorld();
+	UCosmVesselSimulationSubsystem* Swarm = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	if (!Swarm)
+	{
+		return;
+	}
+	AVessel* Vessel = Swarm->PromoteRecord(Id);
+	if (!Vessel)
+	{
+		CosmShowMessage(FString::Printf(
+			TEXT("Cannot activate %s"), *Id.ToString()), FColor::Orange);
+		return;
+	}
+	if (bMapMode)
+	{
+		// Reuse the normal vessel menu switch path: it updates PreMapPawn,
+		// closes the map, possesses the promoted satellite and rebases the
+		// origin around it.  SetViewTargetWithBlend alone left the old
+		// surface pawn in control.
+		SwitchToVesselFromMap(Vessel);
+		return;
+	}
+	SetViewTargetWithBlend(Vessel, 0.45f, VTBlend_Cubic);
+	CosmShowMessage(FString::Printf(
+		TEXT("Viewing %s vessel"), *Id.ToString()), FColor::Cyan);
+}
+
+void ACosmPlayerController::CosmSwarmNear()
+{
+	UWorld* World = GetWorld();
+	AVessel* PlayerVessel = Cast<AVessel>(GetPawn());
+	UCosmVesselSimulationSubsystem* Swarm = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World
+		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	if (!World || !PlayerVessel || !Swarm || !Orbit || !Time)
+	{
+		CosmShowMessage(TEXT("SwarmNear: need a flown vessel"), FColor::Orange);
+		return;
+	}
+	const FCosmBodyHandle Body = PlayerVessel->GetVelocityReferenceBody();
+	FCosmBodyInfo Info;
+	const double NowSec = Time->GetUniverseTime();
+	if (!Orbit->GetBodyInfoAtTime(Body, NowSec, Info))
+	{
+		return;
+	}
+	FOrbitalElements Elements;
+	if (!CosmKepler::StateToElements(
+		PlayerVessel->GetUniversePosMeters() - Info.UniPosM,
+		PlayerVessel->GetUniverseVelMps() - Info.UniVelMps,
+		Info.GM, NowSec, Elements))
+	{
+		CosmShowMessage(TEXT("SwarmNear: state conversion failed"), FColor::Orange);
+		return;
+	}
+	UVesselDefinition* Definition =
+		CosmVesselAssembler::CreateSignalSatellite(this, true);
+	if (!Definition)
+	{
+		return;
+	}
+	TArray<FCosmAntennaSpec> Antennas;
+	for (const FCosmVesselPartInstance& Instance : Definition->Parts)
+	{
+		if (Instance.Part && Instance.Part->HasAntenna())
+		{
+			Antennas.Add(Instance.Part->Antenna);
+		}
+	}
+	const FName Id = Swarm->AddRecord(
+		Definition, Elements, Body, Antennas, true, false);
+	Swarm->UpdateOrbits(NowSec, true);
+	Swarm->PromoteNearby(PlayerVessel, 5000.0, 8);
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmSwarm: near record=%s active=%d"),
+		*Id.ToString(), Swarm->FindRecord(Id)
+			&& Swarm->FindRecord(Id)->IsActive() ? 1 : 0);
+}
+
+void ACosmPlayerController::CosmPerfStats()
+{
+	const double Delta = FApp::GetDeltaTime();
+	const double Fps = Delta > 0.0 ? 1.0 / Delta : 0.0;
+	int32 Records = 0;
+	int32 Active = 0;
+	if (UWorld* World = GetWorld())
+	{
+		if (UCosmVesselSimulationSubsystem* Swarm =
+			World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+		{
+			Records = Swarm->Num();
+			for (const FCosmVesselRecord& Record : Swarm->GetRecords())
+			{
+				Active += Record.IsActive() ? 1 : 0;
+			}
+		}
+	}
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmPerf: fps=%.1f frame=%.2fms records=%d active=%d map=%d"),
+		Fps, Delta * 1000.0, Records, Active, bMapMode ? 1 : 0);
 }
 
 void ACosmPlayerController::CosmDevConsole()
@@ -11060,10 +11355,50 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 		return;
 	}
 
+	// Satellite/vessel record marker -> focus its orbit.  This includes the
+	// 10k swarm's data-only records, which have no AVessel to hit-test.
+	if (MapPawn)
+	{
+		const FName SwarmId = MapPawn->HitTestSwarmAtScreen(this);
+		if (!SwarmId.IsNone())
+		{
+			if (MapPawn->GetSelectedSwarmId() == SwarmId)
+			{
+				UWorld* World = GetWorld();
+				UCosmVesselSimulationSubsystem* Swarm = World
+					? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+				AVessel* Vessel = Swarm ? Swarm->PromoteRecord(SwarmId) : nullptr;
+				if (Vessel)
+				{
+					float MouseX = 0.0f;
+					float MouseY = 0.0f;
+					GetMousePosition(MouseX, MouseY);
+					OpenMapVesselMenu(Vessel, FVector2D(MouseX, MouseY));
+					return;
+				}
+			}
+			MapPawn->FocusSwarmRecord(SwarmId);
+			CosmShowMessage(FString::Printf(
+				TEXT("Tracking %s - click again to view vessel"),
+				*SwarmId.ToString()), FColor::Cyan);
+			return;
+		}
+		const FName OrbitId = MapPawn->HitTestSwarmOrbitAtScreen(this);
+		if (!OrbitId.IsNone())
+		{
+			MapPawn->FocusSwarmRecord(OrbitId);
+			CosmShowMessage(FString::Printf(
+				TEXT("Tracking %s orbit - click node to view vessel"),
+				*OrbitId.ToString()), FColor::Cyan);
+			return;
+		}
+	}
+
 	// Body click -> second-click menu (focus / set target).
 	const FCosmBodyHandle Body = MapPawn->HitTestBodyAtScreen(this);
 	if (Body.IsValid())
 	{
+		MapPawn->ClearSelectedSwarm();
 		float MouseX = 0.0f;
 		float MouseY = 0.0f;
 		GetMousePosition(MouseX, MouseY);
@@ -11078,7 +11413,19 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 	int32 StageIndex = INDEX_NONE;
 	double NodeTimeSec = 0.0;
 	bool bAppendStage = false;
-	if (MapPawn->HitTestManeuverOrbitAtScreen(
+	const bool bLargeSwarm = [this]()
+	{
+		if (UWorld* W = GetWorld())
+		{
+			if (const UCosmVesselSimulationSubsystem* S =
+				W->GetSubsystem<UCosmVesselSimulationSubsystem>())
+			{
+				return S->Num() > 512;
+			}
+		}
+		return false;
+	}();
+	if (!bLargeSwarm && MapPawn->HitTestManeuverOrbitAtScreen(
 		this, StageIndex, NodeTimeSec, bAppendStage))
 	{
 		bool bApplied = false;
@@ -12890,7 +13237,7 @@ void ACosmPlayerController::OpenMapVesselMenu(
 					[
 						SNew(STextBlock).Text(FText::FromString(
 							bControlled ? TEXT("RETURN TO THIS VESSEL")
-								: TEXT("SWITCH CONTROL")))
+								: TEXT("SWITCH TO VESSEL")))
 					]
 				]
 				+ SVerticalBox::Slot()
@@ -12970,6 +13317,7 @@ void ACosmPlayerController::SwitchToVesselFromMap(AVessel* Vessel)
 		// instead of leaving a self-target that SAS cannot resolve.
 		ClearNavigationTarget();
 	}
+	AVessel* OldVesselToDemote = Cast<AVessel>(PreMapPawn.Get());
 	if (AVessel* OldVessel = Cast<AVessel>(PreMapPawn.Get()))
 	{
 		if (OldVessel != Vessel)
@@ -12985,12 +13333,60 @@ void ACosmPlayerController::SwitchToVesselFromMap(AVessel* Vessel)
 		-15.0, PreMapControlRotation.Yaw, 0.0);
 	CloseMapVesselMenu();
 	CloseMapMode();
+	Vessel->SetActorHiddenInGame(false);
+	SetViewTarget(Vessel);
+	if (PlayerCameraManager)
+	{
+		// Force the camera manager to the promoted satellite immediately;
+		// the map camera may otherwise keep the old view target for a frame.
+		PlayerCameraManager->SetViewTarget(Vessel);
+		PlayerCameraManager->UpdateCamera(0.0f);
+	}
+	if (UWorld* World = GetWorld())
+	{
+		if (UCosmOriginSubsystem* Origin =
+			World->GetSubsystem<UCosmOriginSubsystem>())
+		{
+			// The promoted satellite may be billions of cm from the old
+			// surface origin. Center the new floating origin on it before the
+			// first camera frame, otherwise the cockpit view sees empty space.
+			Origin->InitializeOriginAt(Vessel->GetUniversePosMeters());
+			Origin->SetFocusActor(Vessel);
+			Origin->SetRebaseEnabled(true);
+			Vessel->SetActorLocation(
+				Origin->ToWorldCm(Vessel->GetUniversePosMeters()));
+			if (USceneComponent* Root = Vessel->GetRootComponent())
+			{
+				Root->UpdateComponentToWorld();
+				Root->MarkRenderTransformDirty();
+			}
+		}
+	}
+	if (PlayerCameraManager)
+	{
+		// Re-target after the origin rebase; updating before InitializeOriginAt
+		// left the camera cache in the old world frame.
+		PlayerCameraManager->SetViewTarget(Vessel);
+		PlayerCameraManager->UpdateCamera(0.0f);
+	}
+	if (OldVesselToDemote && OldVesselToDemote != Vessel)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UCosmVesselSimulationSubsystem* Swarm =
+				World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+			{
+				Swarm->DemoteVessel(OldVesselToDemote);
+			}
+		}
+	}
 	CosmShowMessage(
 		FString::Printf(TEXT("Switched to %s"), *Vessel->GetName()),
 		FColor::Cyan);
 	UE_LOG(LogTemp, Display,
-		TEXT("CosmMap: switched to vessel '%s' via menu"),
-		*Vessel->GetName());
+		TEXT("CosmMap: switched to vessel '%s' via menu pos=%s hidden=%d"),
+		*Vessel->GetName(), *Vessel->GetActorLocation().ToCompactString(),
+		Vessel->IsHidden() ? 1 : 0);
 }
 
 void ACosmPlayerController::OpenMapBodyMenu(

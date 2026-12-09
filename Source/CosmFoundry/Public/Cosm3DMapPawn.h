@@ -5,6 +5,9 @@
 #include "CosmOrbitalTypes.h"
 #include "Cosm3DMapPawn.generated.h"
 
+class ULineBatchComponent;
+class UInstancedStaticMeshComponent;
+class UProceduralMeshComponent;
 class UCameraComponent;
 class USceneComponent;
 class UStaticMeshComponent;
@@ -61,7 +64,16 @@ public:
 	void FrameVesselOrbit();
 	bool SelectAtScreen(APlayerController* PC);
 
-	/** Hit-test a body without changing focus (map confirmation menu). */
+	/** Hit-test a satellite/vessel record without changing focus. */
+	FName HitTestSwarmAtScreen(APlayerController* PC) const;
+	/** Hit-test any data-only orbit polyline; returns the owning record. */
+	FName HitTestSwarmOrbitAtScreen(APlayerController* PC) const;
+	/** Select a data-only satellite and focus its current map position. */
+	void FocusSwarmRecord(FName Id);
+	void ClearSelectedSwarm();
+	FName GetSelectedSwarmId() const { return SelectedSwarmId; }
+	void SetShowAllSwarmOrbits(bool bShow) { bShowAllSwarmOrbits = bShow; }
+	bool AreAllSwarmOrbitsShown() const { return bShowAllSwarmOrbits; }
 	FCosmBodyHandle HitTestBodyAtScreen(APlayerController* PC);
 
 	/** Hit-test any independent vessel's map marker. Returns the nearest
@@ -132,6 +144,8 @@ protected:
 	void DrawOrbits();
 	void DrawVessel();
 	void DrawBodies();
+	void DrawSatellitePoints();
+	void DrawSwarmOrbits();
 	void DrawSignalLinks();
 	void DrawTransferPlan();
 	void DrawManeuverNode();
@@ -186,6 +200,32 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TObjectPtr<UPointLightComponent> FillLight;
+
+	/** Batched far-swarm map markers; one ISM draw for 10k+ records. */
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<UInstancedStaticMeshComponent> SatelliteInstances;
+	/** Larger markers for active/hero records (selection/icon layer). */
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<UInstancedStaticMeshComponent> SatelliteIcons;
+	/** Batched selected/all-record orbit LOD. */
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<ULineBatchComponent> SwarmOrbits;
+	/** GPU route-line mesh for the 10k swarm (all active route edges). */
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<UProceduralMeshComponent> SignalRouteMesh;
+	double LastSignalRouteMeshSec = -1.0;
+	/** One procedural ribbon mesh per parent body for all swarm orbits. */
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TArray<TObjectPtr<UProceduralMeshComponent>> SwarmBodyOrbitMeshes;
+	TArray<int32> SwarmBodyOrbitHandles;
+	int32 LastSwarmOrbitRecordCount = -1;
+	int32 LastSwarmOrbitZoomTier = MIN_int32;
+	FName SelectedSwarmId;
+	bool bShowAllSwarmOrbits = true;
+	double LastSwarmOrbitRefreshSec = -1.0;
+	/** Point positions only change at the orbit refresh cadence. */
+	double LastSatellitePointRefreshSec = -1.0;
+	int32 LastSatellitePointCount = -1;
 
 	TArray<FCosmBodyInfo> Bodies;
 

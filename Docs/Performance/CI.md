@@ -1,0 +1,70 @@
+# Performance CI
+
+> 交接上下文、未完成项与复现命令见 [HANDOFF.md](HANDOFF.md)。
+
+## Latest run
+
+| 项 | 值 |
+|---|---|
+| Workflow | `Performance Smoke` (`.github/workflows/performance.yml`) |
+| Run | [48301322485](https://github.com/meowbot114514/CosmFoundry/actions/runs/48301322485) |
+| Commit | `6ffa0cd1549e5d9f6fd361f3ff82f3379dd454c1` |
+| Runner | self-hosted Windows, labels `self-hosted`, `Windows`, `ue5` |
+| Result | **success** |
+| Scenario | `PERF-003`（1/10/100/1000/100000× TimeWarp） |
+| Artifact | `performance-reports`（156 KB） |
+
+Steps:
+
+```text
+Verify engine             success   UE 5.8 auto-detected
+Build editor              success
+Performance API tests     success   4/4
+Performance scenarios     success   PERF-003
+Upload reports and logs   success
+```
+
+Artifact contents:
+
+```text
+Saved/Logs/Perf-PERF-003-<stamp>-1.log
+Saved/TestReports/Performance/Automation/Runner-<stamp>.csv
+Saved/TestReports/Performance/PERF-003/<run_id>/{Summary,Metadata,Assertions}.json
+Saved/TestReports/Performance/PERF-003/<run_id>/{Metrics,MetricSummary}.csv
+```
+
+## How to rerun
+
+```powershell
+# workflow_dispatch, or push to the feature branch
+.\Scripts\Test\RunPerformanceTests.ps1 -Scenario PERF-003
+```
+
+The workflow accepts `scenario` and optional `baseline` inputs. It uses
+Windows PowerShell on the runner, auto-detects UE 5.8 from `UE_5_8_ROOT` or
+the standard `E:\UE\UE_5.8` / `C:\UE\UE_5.8` / `D:\UE\UE_5.8` paths, and
+uploads logs/reports even when a step fails.
+
+## Runner note
+
+The registered `CosmFoundry-UE58-User` VM runner was offline. Starting
+`CosmFoundry-UE58` failed in VirtualBox hardening with
+`Error -104 in supR3HardenedWinReSpawn` / `Error relaunching VirtualBox VM process: 5`,
+so the run used an ephemeral self-hosted runner on the host with the same
+`ue5` label and `UE_5_8_ROOT=E:\UE\UE_5.8`.
+
+Windows PowerShell execution policy on that host was temporarily set to
+`CurrentUser=Bypass` for the run, then restored to `RemoteSigned`. The
+successful run above used Bypass; re-running under `RemoteSigned` was not
+repeated. `RemoteSigned` should allow the locally checked-out scripts, but
+that needs confirmation on the next run. `pwsh` is not installed on this
+host, so the workflow deliberately uses `shell: powershell`.
+
+## Known gaps
+
+1. The packaged 600-frame baseline is still external (`RunPackagedChecks.ps1`).
+2. CI currently runs one scenario (`PERF-003`) plus API tests; it does not run
+   the full 25-point matrix.
+3. Threshold calibration is local, not multi-machine.
+4. The VM runner needs the VirtualBox hardening issue fixed before it can be
+   used again.

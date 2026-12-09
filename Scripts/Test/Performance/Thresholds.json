@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "defaults": {
+    "aggregate": "p95",
+    "warning_relative": 0.05,
+    "fail_relative": 0.15
+  },
+  "metrics": {
+    "cosm.engine.frame.frame_time_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.05, "fail_relative": 0.15 },
+    "cosm.core.time.advance_cost_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.core.origin.frame_drag_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.core.origin.rebase_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.30 },
+    "cosm.orbital.kepler_solve_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.orbital.soi_query_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.orbital.update_positions_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.orbital.ephemeris_update_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.vessel.tick_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.vessel.rails_update_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.vessel.manual_integration_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.vessel.sas_update_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.vessel.swarm_update_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.vessel.promotion_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.vessel.swarm_renderer_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.planetary.pqs.tick_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.planetary.pqs.quadtree_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.30 },
+    "cosm.planetary.pqs.build_queue_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.30 },
+    "cosm.planetary.pqs.chunk_build_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.30 },
+    "cosm.planetary.pqs.chunk_upload_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.30 },
+    "cosm.planetary.pqs.collision_build_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.30 },
+    "cosm.planetary.pqs.neighbor_rebuild_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.30 },
+    "cosm.colony.build.tick_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.colony.build.placement_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.30 },
+    "cosm.engine.memory.current_mb": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.core.time.universe_time_s": { "direction": "neutral" },
+    "cosm.core.time.universe_delta_s": { "direction": "neutral" },
+    "cosm.core.time.measured_warp_ratio": { "direction": "neutral" }
+  }
+}

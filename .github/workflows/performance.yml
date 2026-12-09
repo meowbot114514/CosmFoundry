@@ -1,0 +1,81 @@
+name: Performance Smoke
+
+on:
+  push:
+    branches:
+      - feature/performance-observability
+    paths:
+      - ".github/workflows/performance.yml"
+      - "Scripts/Test/**"
+      - "Source/CosmFoundry/Private/Tests/CosmPerformance*"
+      - "Plugins/CosmCore/Source/CosmCore/**/Performance/**"
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "Scenario id or 'all'"
+        required: false
+        default: "PERF-003"
+      baseline:
+        description: "Optional baseline JSON for comparison"
+        required: false
+        default: ""
+  schedule:
+    # Nightly at 03:17 UTC (11:17 Asia/Shanghai).
+    - cron: "17 3 * * *"
+
+jobs:
+  performance-smoke:
+    runs-on: [ self-hosted, Windows, ue5 ]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Verify engine
+        shell: powershell
+        run: |
+          $candidates = @()
+          if ($env:UE_5_8_ROOT) { $candidates += $env:UE_5_8_ROOT }
+          $candidates += @("E:\UE\UE_5.8", "C:\UE\UE_5.8", "D:\UE\UE_5.8")
+          $root = $null
+          foreach ($candidate in $candidates) {
+            $editor = Join-Path $candidate "Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+            if (Test-Path -LiteralPath $editor) { $root = (Resolve-Path -LiteralPath $candidate).Path; break }
+          }
+          if (-not $root) { throw "UE 5.8 not found. Tried: $($candidates -join ', ')" }
+          "UE_5_8_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "UE root: $root"
+
+      - name: Build editor
+        shell: powershell
+        run: .\Scripts\Build\Build.ps1 -Target CosmFoundryEditor -Configuration Development -UseUBA
+
+      - name: Performance API tests
+        shell: powershell
+        run: .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Performance
+
+      - name: Performance scenarios
+        shell: powershell
+        run: |
+          $scenario = "${{ github.event.inputs.scenario }}"
+          if (-not $scenario) { $scenario = "PERF-003" }
+          $baseline = "${{ github.event.inputs.baseline }}"
+          if ($baseline) {
+            & .\Scripts\Test\RunPerformanceTests.ps1 -Scenario $scenario -Baseline $baseline -Thresholds ".\Scripts\Test\Performance\Thresholds.json"
+          }
+          else {
+            & .\Scripts\Test\RunPerformanceTests.ps1 -Scenario $scenario
+          }
+          exit $LASTEXITCODE
+
+      - name: Upload reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-reports
+          path: |
+            Saved/Logs/Perf-*.log
+            Saved/TestReports/Performance/
+          if-no-files-found: ignore

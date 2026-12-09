@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "scenario_id": "PERF-005",
+  "name": "SOITransitionStress",
+  "description": "Coast into Dustmoon's SOI at 1x; assert re-root and finite state at 120/240/480 m/s.",
+  "test": "CosmFoundry.Performance.SOITransition",
+  "clock_mode": "realtime",
+  "frame_cap": 0,
+  "warmup_seconds": 0,
+  "measure_seconds": 2,
+  "iterations": 1,
+  "seed": 20261209,
+  "arguments": [
+    "-nullrhi"
+  ],
+  "variants": [
+    { "id": "v120", "arguments": [ "-CosmPerfSoiSpeed=120" ] },
+    { "id": "v240", "arguments": [ "-CosmPerfSoiSpeed=240" ] },
+    { "id": "v480", "arguments": [ "-CosmPerfSoiSpeed=480" ] }
+  ]
+}

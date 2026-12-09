@@ -15,6 +15,9 @@
 | SIM-A07 | `CosmFoundry.Sim.GroundContact` | 弹簧接触稳定/不穿地 | TODO |
 | SIM-A08 | `CosmFoundry.Sim.Determinism` | 固定步长可重放 | TODO |
 | SIM-A09 | `CosmFoundry.Core.PlanetFrameAlignment` | 天体位置、SOI 锚点与行星 Actor 的同帧映射 | PASS |
+| SIM-A10 | `CosmFoundry.Performance.SOITransition` | 120/240/480 m/s 进入 Dustmoon SOI，重根与有限状态 | PASS |
+| SIM-A11 | `CosmFoundry.Performance.BackgroundTransfer` | 真实自动转移至 Dustmoon 捕获，燃料消耗 | PASS |
+| SIM-A12 | `CosmFoundry.Performance.TimeWarpSweep` / `OriginRebase` | 1/10/100/1000/100000× warp；10/50/200 次 rebase | PASS |
 
 本轮变更后出发段 smoke 通过，见 `Saved/Logs/AutoTransferSmoke-20261204-004259.log`。编辑器和打包版的 104 km 投放记录见 [Planet & Terrain 验收](../02_PlanetTerrain/TESTS.md)。
 

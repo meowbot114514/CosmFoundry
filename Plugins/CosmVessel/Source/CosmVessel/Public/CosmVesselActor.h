@@ -7,6 +7,7 @@
 #include "CosmOrbitalTypes.h"
 #include "CosmVesselAero.h"
 #include "CosmVesselTypes.h"
+#include "CosmVesselRecord.h"
 #include "CosmPartModule.h"
 #include "CosmVesselActor.generated.h"
 
@@ -177,6 +178,8 @@ public:
 	void SetVirtualAttitude(float Roll, float Pitch, float Yaw);
 	void RestoreFlightState(int32 Stage, double InFuelKg);
 	void RestoreStageFuelState(int32 Stage, const TArray<double>& InStageFuelKg);
+	FCosmVesselRuntimeState CaptureRuntimeState() const;
+	void ApplyRuntimeState(const FCosmVesselRuntimeState& State);
 	void RefillAllStageFuel();
 
 	UPROPERTY(EditAnywhere, Category = "Vessel|Performance")
@@ -296,6 +299,8 @@ public:
 
 	/** Player controller supplies the true local-tile/PQS height above ground. */
 	void SetCameraGroundClearanceM(double InClearanceM) { CameraGroundClearanceM = InClearanceM; }
+	/** Tune the spring-arm for tiny satellites when promoted from a record. */
+	void SetViewerCameraDistance(float ArmLengthCm, const FVector& SocketOffsetCm);
 
 	/** Mouse-wheel zoom entry point (the controller owns the wheel axis). */
 	void AddCameraZoom(float Steps);
@@ -382,6 +387,10 @@ protected:
 	void UpdateDebugHud(double AltM, const FCosmBodyInfo& Info);
 
 	bool bOnRails = false;
+	/** Previous frame's rails state, used only for perf transition events. */
+	bool bLastPerfOnRails = false;
+	/** Fixed-step backlog for manual flight; preserves physics time across frame spikes. */
+	double PendingManualSimSec = 0.0;
 	/** True while the deep-space point-mass LOD is active (no mesh/collision). */
 	bool bDeepSpacePointMass = false;
 	bool bManualControlOverride = false;

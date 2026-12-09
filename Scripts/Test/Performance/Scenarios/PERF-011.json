@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "scenario_id": "PERF-011",
+  "name": "LongSessionSoak",
+  "description": "60 s world soak: frame time, memory, time/orbit/vessel/PQS tick stability.",
+  "test": "CosmFoundry.Performance.WorldSmoke",
+  "clock_mode": "realtime",
+  "frame_cap": 0,
+  "warmup_seconds": 0,
+  "measure_seconds": 60,
+  "iterations": 1,
+  "seed": 20261209,
+  "arguments": [
+    "-nullrhi"
+  ]
+}

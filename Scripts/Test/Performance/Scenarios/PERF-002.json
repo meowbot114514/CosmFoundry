@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "scenario_id": "PERF-002",
+  "name": "OrbitalRailsScale",
+  "description": "Data-oriented rail vessel ladder: measure swarm orbit update, Kepler solves, and frame time.",
+  "test": "CosmFoundry.Performance.OrbitalScaleSmoke",
+  "clock_mode": "realtime",
+  "frame_cap": 0,
+  "warmup_seconds": 0,
+  "measure_seconds": 4,
+  "iterations": 1,
+  "seed": 20261209,
+  "arguments": [
+    "-nullrhi"
+  ],
+  "variants": [
+    { "id": "n1", "arguments": [ "-CosmPerfVesselCount=1" ] },
+    { "id": "n10", "arguments": [ "-CosmPerfVesselCount=10" ] },
+    { "id": "n50", "arguments": [ "-CosmPerfVesselCount=50" ] },
+    { "id": "n100", "arguments": [ "-CosmPerfVesselCount=100" ] },
+    { "id": "n500", "arguments": [ "-CosmPerfVesselCount=500" ] }
+  ]
+}

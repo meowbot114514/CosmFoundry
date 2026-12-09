@@ -62,6 +62,17 @@ namespace CosmSignal
 		FName SourceId, const TArray<FCosmSignalTerminal>& Terminals,
 		const TArray<FCosmSignalBody>& Bodies, int32 MaxHops = 8);
 
+	/**
+	 * Batch route variant: builds the N x N link matrix once and routes every
+	 * source index.  Used by the swarm stress path so 96 sources do not each
+	 * rebuild the same matrix.
+	 */
+	COSMSIGNAL_API void FindRoutesToGround(
+		const TArray<int32>& SourceIndices,
+		const TArray<FCosmSignalTerminal>& Terminals,
+		const TArray<FCosmSignalBody>& Bodies, int32 MaxHops,
+		TArray<FCosmSignalRoute>& OutRoutes);
+
 	/** Human-readable one-line link description (diagnostics/HUD). */
 	COSMSIGNAL_API FString DescribeLink(
 		FName From, FName To, const FCosmSignalLink& Link);

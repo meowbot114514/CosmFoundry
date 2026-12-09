@@ -14,7 +14,7 @@
 
 ## 当前状态
 
-`main` 是源码开发基线。当前分支包含共享世界地表 EVA、manual 飞行、殖民地六边区块、机库拖放装配、深空信号和全星系卫星网络。Windows v0.2.0 发布包对应更早的源码版本。
+`main` 是源码开发基线。当前分支包含共享世界地表 EVA、manual 飞行、殖民地六边区块、机库拖放装配、深空信号、全星系卫星网络，以及 **CosmPerf 性能监测/场景/基线比较器**。Windows v0.2.0 发布包对应更早的源码版本。
 
 | 项目 | 状态 |
 |---|---|
@@ -25,7 +25,8 @@
 | 殖民地 | 六边区块、归属/勘测/路线、库存与生产、3D tile/区块近景、AIM、11 种 stock building 摆放、schema 5 存档。 |
 | 深空信号 | FSPL/热噪声/大气/等离子/球体遮挡、Dijkstra 中继、雷达站、地图信号线、卫星网络压力测试。 |
 | 存档 | 世界存档写入 schema 5，兼容读取 schema 1–4。独立地表火箭支持飞行中保存与重启续飞。 |
-| 自动化 | 2026-12-09：`CosmFoundryEditor` 构建通过；编辑器 **58/58**、玩法基线 **17/17**。覆盖飞行/分级、殖民地、VAB、地图、信号和卫星样式。 |
+| 自动化 | 2026-12-09：`CosmFoundryEditor` 构建通过；编辑器 **62/62**、玩法基线 **17/17**、性能场景 **25/25**。覆盖飞行/分级、殖民地、VAB、地图、信号、卫星样式和性能回归。 |
+| 性能监测 | `CosmPerf` 三档模式（Off/Counters/Trace）；Time/Origin/Orbital/Vessel/PQS/Colony 埋点；11 个场景、25 个运行点；同机基线 + 阈值比较器；CI `Performance Smoke` run `48301322485` 通过。详见 [交接文档](Docs/Performance/HANDOFF.md)。 |
 | 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行；`CosmDemoExperience` 可自动跑雷达殖民地→区块建造→地图/SAS→120 卫星网络→清理。 |
 | Release | **v0.2.0**：首个 Windows 可运行包（Development 配置，保留开发版 HUD） |
 | 模块文档 | 9 个一级模块 × 5 份文档，CI 校验通过 |
@@ -38,6 +39,7 @@
 - 本地内容包支持零件、飞船配方、星系和建筑。世界恢复按稳定 ID 和包版本解析引用。
 - 殖民地区块 P1/P2/P3：测地六边形网格、只读区块属性、建站与相邻扩张、自由放置校验、路线连通、独立 3D 殖民地视图（`Q`）和 schema 5 存档落地；地图、着陆点和殖民地共用同一套区块 ID。P2 增加区块库存、建筑生产/消耗/存储、矿床扣减、施工成本、缺料停机、相邻/路线容量与延迟输送；P3 增加 Mod 规则集注册、按星球规则集/跨度、系统地图殖民地标记、宇宙时间驱动的后台勘测和跨场景殖民地快照。
 - 深空信号插件 `CosmSignal`：链路预算、遮挡、中继路由、地面站/雷达、地图信号线、S/OPT 天线，以及 `CosmSignalSatelliteStress` 全星系卫星压力测试。
+- 性能监测系统：`CosmPerf` 统一采集/导出，覆盖 Time、Origin、Orbital、Vessel、PQS、Colony；11 个场景/25 个运行点通过，含 100000× warp cap、Dustmoon 自动转移、10/50/200 次 origin rebase；同机基线与阈值比较器已接入。详见 [性能交接文档](Docs/Performance/HANDOFF.md) 和 [性能测试计划](Tests/PerformancePlan.md)。
 - `CosmDemoExperience` 自动 Demo：雷达殖民地 → 区块 CMD/Solar 建造 → 地图/SAS → 120 卫星网络 → 清理，连续两次 `failures=0`；完整流程见 [Demo 流程](Docs/DEMO_FLOW.md)。
 
 ---
@@ -164,17 +166,22 @@ UPlanetDefinition
 
 - `CosmSignal` 独立插件：自由空间损耗、热噪声、行星大气/星际等离子、球体遮挡和 Dijkstra 中继路由。
 - 天线部件：`antenna`/`antenna_omni`（UHF）、`antenna_dish`（X）、`antenna_relay`（S，可中继）、`antenna_optical`（光通信，1 AU 级）。
-- 运行时 `UCosmSignalSubsystem` 每帧收集天体、飞船活跃天线和地面站；地面站绑定天体局部锚点，随星球轨道更新；没有手注册站点时为每个有地表天体建立自动 `DSN_<Body>`。
+- 运行时 `UCosmSignalSubsystem` 收集天体、活动 `AVessel` 和 data-only 卫星记录的天线；地面站绑定天体局部锚点，随星球轨道更新；没有手注册站点时为每个有地表天体建立自动 `DSN_<Body>`。
+- 10k 压力测试使用 `UCosmVesselSimulationSubsystem` 的 data-only 记录，按需升级：点击任意卫星节点时提升为可操作 AVessel，并可 `SWITCH TO VESSEL`；切换时立即把浮动原点重定到该卫星，避免相机落在空虚空间；其余卫星保持解析轨道。
 - demo 默认飞船附带一根可视化、非结构性的 X 波段测试天线，因此启动后即可看到信号路由；它不计入质量/分级/VAB 部件数。
-- 控制台 `CosmSignalInfo` 输出每艘船的路径、跳数、最小余量、数据率、时延或遮挡体。
+- 控制台 `CosmSignalInfo` 输出每艘船的路径、跳数、最小余量、数据率、时延或遮挡体；10k 压力时先直连地面站，再通过已连通节点做稀疏中继（实测 9,795/10,001 连通），地图信号线只画 96 颗代表节点。
 - `CosmSignalRadarDemo` 在母星放置 3 个实体雷达站并注册为地面终端；信号连线只在地图 `M` 中显示，飞行视图不画线。`CosmSignalLines` 开关地图信号线：
   - 亮绿：当前到地面站的路由；
   - 暗青：其他可用链路；
   - 红色虚线：被天体遮挡的可见端；线段被星球裁掉，不会横穿星球。
   - 使用与轨道线相同的 `DrawMapLine` 屏幕空间绘制，线宽随地图缩放调整。
-- `CosmSignalSatelliteStress` 生成全星系卫星网络压力测试：卫星是真实 `AVessel`，使用 `CreateSignalSatellite` 的 probe/太阳能/电池/RCS/S+光通信样式；每个可殖民天体使用随机高度、偏心率、倾角、RAAN、近地点幅角和初始平近点角，另生成 20% 的深空环日卫星。默认 240 颗，上限 1200。命令报告生成耗时、天体数、深空数量和连通数量。
-- `CosmSignalSatelliteClear` 清理压力卫星；地图信号线在超过 900 条时只保留路由边和上限内的网络边，避免 240+ 卫星时渲染卡死。[深空信号架构](Docs/SIGNAL_ARCHITECTURE.md)
+  - 高密度时普通网络边自动变细、变暗；活动路由保持亮绿全宽。
+- 10k 压力下所有活动路由合并为一个 GPU route mesh 显示，不再只画 96 个代表节点；地图打开时约 80 FPS。
+- `CosmSignalSatelliteStress` 生成全星系卫星网络压力测试：默认无 Actor 的 data-only 记录，使用 `CreateSignalSatellite` 的 probe/太阳能/电池/RCS/S+光通信样式；每个可殖民天体使用随机高度、偏心率、倾角、RAAN、近地点幅角和初始平近点角，另生成 20% 的深空环日卫星。默认 240 颗，上限 50,000；10,000 颗实测生成 17.2 ms，直连 + 稀疏中继 9,795/10,001 连通；稀疏图在后台线程构建，稳定段平均约 230 FPS、1 s 窗口最大帧 7–11 ms。
+- `CosmSignalSatelliteClear` 清理压力测试记录和近场代理 AVessel；地图信号线在超过 900 条时只保留路由边和上限内的网络边。
 - 纯 `DSN_<Body>` 自动地面站之间的遮挡诊断线已隐藏；手动雷达站、飞船和卫星的遮挡线仍保留。
+- 点击卫星轨道会选中对应记录并把镜头移到该记录当前位置；节点用青色放大标记，再次点击节点打开与普通飞行器相同的菜单（`SWITCH TO VESSEL` / `SET AS TARGET`）；点击天体清除选择，不再残留蓝色轨道。10k 地图不绘制 maneuver stage 轨道，避免与卫星轨道混淆。
+- 地图质点点击可选中卫星/飞行器记录：选中项显示完整高亮轨道并聚焦其母天体；其余记录默认按母天体分组，构建成少量 GPU 轨道 ribbon mesh，10k 轨道仍可显示；轨道分段按屏幕半径、半长轴/天体半径和偏心率自适应（16–96 段），高轨不再折线；`CosmSwarmOrbits 0/1` 切换全部轨道层。
 - 地图信号线在绘制前同步最新天地/飞船端点，避免地图与信号子系统 tick 顺序造成连接错位。
 
 ### 地图
@@ -264,9 +271,21 @@ Equator Base（日面赤道陆地）
 .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Baseline
 .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Flight
 .\Scripts\Test\RunAutoTransferSmoke.ps1
+
+# 性能 API / 场景
+.\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Performance
+.\Scripts\Test\RunPerformanceTests.ps1 -Scenario PERF-003
+
+# 同机基线 + 回归比较
+.\Scripts\Test\NewPerformanceBaseline.ps1 -Scenario all -Runs 3 `
+  -Thresholds .\Scripts\Test\Performance\Thresholds.json `
+  -Output .\Tests\PerformanceBaselines\local.json
+.\Scripts\Test\RunPerformanceTests.ps1 -Scenario PERF-003 `
+  -Baseline .\Tests\PerformanceBaselines\local.json `
+  -Thresholds .\Scripts\Test\Performance\Thresholds.json
 ```
 
-报告写入 `Saved/TestReports/`。地表跨进程存档、渲染地图和 Win64 成品包有独立验证步骤，见 [玩法基线](Tests/Stage0Baseline.md)。
+报告写入 `Saved/TestReports/`；性能报告在 `Saved/TestReports/Performance/<ScenarioId>/<RunId>/`。地表跨进程存档、渲染地图和 Win64 成品包有独立验证步骤，见 [玩法基线](Tests/Stage0Baseline.md)。性能场景/矩阵说明见 [Runner 说明](Scripts/Test/Performance/README.md) 和 [性能测试计划](Tests/PerformancePlan.md)。
 
 ### 启动
 
@@ -386,8 +405,11 @@ CosmColonyShowcase        # / F7：在火箭/发射场/EVA 附近生成 1 个混
 CosmSignalInfo            # 深空信号：地面站、每艘船的中继路径/余量/数据率/遮挡
 CosmSignalRadarDemo       # 在母星放置 3 个雷达站（各自建立殖民地区块）并开启信号连线
 CosmSignalLines           # 开关地图内的信号连接线（飞行视图不显示）
-CosmSignalSatelliteStress <N> # 生成 N 颗全星系信号卫星（AVessel），默认 240，上限 1200
-CosmSignalSatelliteClear     # 清理压力测试卫星并恢复信号刷新间隔
+CosmSignalSatelliteStress <N> # 生成 N 颗 data-only 全星系卫星，默认 240，上限 50,000
+CosmSignalSatelliteClear     # 清理压力测试记录/近场 AVessel
+CosmSwarmNear                # QA：在玩家当前位置生成 1 条记录并验证 5 km 内 AVessel 升级
+CosmSwarmWarpTest            # 10k 记录 + 地图，依次测试 warp 0–8 的轨道/信号显示
+CosmPerfStats                # 输出 FPS、帧时间、记录数和近场 AVessel 数
 CosmDemoExperience           # 一次跑完雷达殖民地→区块建造→地图/SAS→120 卫星网络→清理
 CosmDevConsole               # 打开/关闭右下角临时控制台面板（等价于 CONSOLE 按钮）
 CosmColonyBuild <Id>      # 在已聚焦区块内进入指定 stock building 的摆放模式（QA/demo）
@@ -449,6 +471,8 @@ CosmFoundry/
 ## 文档
 
 - [文档索引](Docs/README.md)
+- [性能测试交接](Docs/Performance/HANDOFF.md)
+- [性能系统设计](Docs/Performance/SYSTEM_DESIGN.md)
 - [架构总览](Docs/ARCHITECTURE.md)
 - [重构前后架构](Docs/TARGET_ARCHITECTURE.md)
 - [项目模块树](Docs/Modules/README.md)
@@ -456,6 +480,8 @@ CosmFoundry/
 - [版本管理](Docs/VERSIONING.md)
 - [存档与飞船配方格式](Docs/SAVE_AND_CRAFT_FORMATS.md)
 - [共享世界地表 EVA](Docs/EVA_Design.md)
+- [可扩展飞船群架构](Docs/SCALABLE_VESSEL_SWARM.md)
+- [10k 星群当前问题交接](Docs/SWARM_OPEN_ISSUES.md)
 - [完整体验 Demo 流程](Docs/DEMO_FLOW.md)
 - [本地 Mod 接口](Docs/MOD_INTERFACES.md)
 - [游戏行为基线](Tests/Stage0Baseline.md)
@@ -481,11 +507,16 @@ CosmFoundry/
 7. 轨道采用 patched conics 单 SOI 二体模型。
 8. Steam Workshop 的发布、订阅和下载待接入。
 9. manual 以整船积分为主体。逐件独立运动、接头约束和局部断裂待接入。
+10. 性能 CI 目前只跑 4 个 Perf API 测试 + `PERF-003`；完整 25 个场景点仍需 nightly/手动执行。
+11. VBox 内的 `CosmFoundry-UE58` runner 因 VirtualBox hardening 启动失败，当前 CI 使用同机临时 self-hosted runner；VM runner 修复后再恢复。
+12. packaged 600 帧 baseline（`PERF-001`）本轮未重跑；`PERF-000` 是 WorldSmoke，不能替代。
+13. `game_thread_ms` / `render_thread_ms` / `gpu_frame_ms` 仍 unavailable；PERF-007 固定 LOD 只到 4/6，PERF-010/011 仍是 smoke/60 s soak。详见 [性能交接文档](Docs/Performance/HANDOFF.md)。
 
 ## 版本与分支
 
 - `main`：源码开发基线，合并后的功能见 [Unreleased](CHANGELOG.md#unreleased)。
 - `feature/<topic>`：功能开发。
+- `feature/performance-observability`：CosmPerf 性能采集、场景 runner、同机基线与回归比较器（尚未合并）。
 - `fix/<topic>`：缺陷修复。
 - 提交信息遵循 Conventional Commits，见 [Docs/VERSIONING.md](Docs/VERSIONING.md)。
 

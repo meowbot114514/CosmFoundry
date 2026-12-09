@@ -1,9 +1,53 @@
 #include "CosmOrbitSubsystem.h"
 
 #include "CosmArchTrace.h"
+#include "Performance/CosmPerf.h"
 
 #include "CosmOriginSubsystem.h"
 #include "CosmTimeSubsystem.h"
+
+namespace
+{
+	struct FOrbitPerfMetrics
+	{
+		CosmPerf::FCosmPerfMetricHandle BodyCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.body_count"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle RegisterCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.register_body_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle EphemerisUpdateCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.ephemeris_update_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle EphemerisUpdateMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.ephemeris_update_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle ResolveAllMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.resolve_all_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle SoiQueryCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.soi_query_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle SoiQueryMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.soi_query_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle EphemerisQueryCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.ephemeris_query_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle UpdatePositionsCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.update_positions_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle UpdatePositionsMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.update_positions_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Orbital"));
+	};
+
+	FOrbitPerfMetrics& GetOrbitPerfMetrics()
+	{
+		static FOrbitPerfMetrics Metrics;
+		return Metrics;
+	}
+}
 
 void UCosmOrbitSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -79,6 +123,11 @@ void UCosmOrbitSubsystem::ResolveBodyState(
 
 void UCosmOrbitSubsystem::ResolveAllPositions(double UniverseTimeSec)
 {
+	FCosmPerfDurationScope PerfScope(GetOrbitPerfMetrics().ResolveAllMs);
+	if (CosmPerf::IsCapturing())
+	{
+		CosmPerf::SetGauge(GetOrbitPerfMetrics().BodyCount, Bodies.Num());
+	}
 	for (TPair<int32, FCosmBodyRecord>& Pair : Bodies)
 	{
 		FCosmBodyInfo& Info = Pair.Value.Info;
@@ -118,6 +167,11 @@ void UCosmOrbitSubsystem::FeedFrameAnchor()
 
 void UCosmOrbitSubsystem::AdvanceEphemeris(const FCosmSimulationStep& Step)
 {
+	FCosmPerfDurationScope PerfScope(GetOrbitPerfMetrics().EphemerisUpdateMs);
+	if (CosmPerf::IsCapturing())
+	{
+		CosmPerf::AddCounter(GetOrbitPerfMetrics().EphemerisUpdateCount);
+	}
 	ResolveAllPositions(Step.EndUniverseTimeSec);
 	FeedFrameAnchor();
 	if (UCosmOriginSubsystem* Origin = GetWorld()->GetSubsystem<UCosmOriginSubsystem>())
@@ -131,6 +185,10 @@ void UCosmOrbitSubsystem::AdvanceEphemeris(const FCosmSimulationStep& Step)
 FCosmBodyHandle UCosmOrbitSubsystem::RegisterBody(const FCosmBodySpec& Spec)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("RegisterBody"), TEXT("Orbit"));
+	if (CosmPerf::IsCapturing())
+	{
+		CosmPerf::AddCounter(GetOrbitPerfMetrics().RegisterCount);
+	}
 	FCosmBodyRecord Record;
 	Record.Elements = Spec.Elements;
 	FCosmBodyInfo& Info = Record.Info;
@@ -183,6 +241,10 @@ FCosmBodyHandle UCosmOrbitSubsystem::RegisterBody(const FCosmBodySpec& Spec)
 	Info.UniverseTimeSec = Time ? Time->GetUniverseTime() : 0.0;
 	ResolveBodyState(Record, Info.UniverseTimeSec, Info.UniPosM, Info.UniVelMps);
 	Bodies.Add(Handle.Handle, MoveTemp(Record));
+	if (CosmPerf::IsCapturing())
+	{
+		CosmPerf::SetGauge(GetOrbitPerfMetrics().BodyCount, Bodies.Num());
+	}
 	return Handle;
 }
 
@@ -191,6 +253,10 @@ void UCosmOrbitSubsystem::ClearAllBodies()
 	Bodies.Empty();
 	RootHandle = FCosmBodyHandle();
 	NextHandleId = 1;
+	if (CosmPerf::IsCapturing())
+	{
+		CosmPerf::SetGauge(GetOrbitPerfMetrics().BodyCount, 0.0);
+	}
 }
 
 bool UCosmOrbitSubsystem::GetBodyPosition(const FCosmBodyHandle& Handle, FVector& OutUniM) const
@@ -218,6 +284,10 @@ bool UCosmOrbitSubsystem::GetBodyInfo(const FCosmBodyHandle& Handle, FCosmBodyIn
 bool UCosmOrbitSubsystem::GetBodyInfoAtTime(
 	const FCosmBodyHandle& Handle, double UniverseTimeSec, FCosmBodyInfo& OutInfo) const
 {
+	if (CosmPerf::IsCapturing())
+	{
+		CosmPerf::AddCounter(GetOrbitPerfMetrics().EphemerisQueryCount);
+	}
 	const FCosmBodyRecord* Record = FindRecord(Handle);
 	if (!Record)
 	{
@@ -285,6 +355,11 @@ FCosmBodyHandle UCosmOrbitSubsystem::FindSOIBodyInternal(
 	const FVector& UniPosM, TOptional<double> UniverseTimeSec) const
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("FindSOIBody"), TEXT("Orbit"));
+	FCosmPerfDurationScope PerfScope(GetOrbitPerfMetrics().SoiQueryMs);
+	if (CosmPerf::IsCapturing())
+	{
+		CosmPerf::AddCounter(GetOrbitPerfMetrics().SoiQueryCount);
+	}
 	if (Bodies.IsEmpty() || !RootHandle.IsValid())
 	{
 		return FCosmBodyHandle();
@@ -348,6 +423,11 @@ FVector UCosmOrbitSubsystem::CalcGravityMps2(const FVector& UniPosM) const
 void UCosmOrbitSubsystem::UpdatePositionsNow()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("UpdatePositionsNow"), TEXT("Orbit"));
+	FCosmPerfDurationScope PerfScope(GetOrbitPerfMetrics().UpdatePositionsMs);
+	if (CosmPerf::IsCapturing())
+	{
+		CosmPerf::AddCounter(GetOrbitPerfMetrics().UpdatePositionsCount);
+	}
 	UWorld* World = GetWorld();
 	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
 	ResolveAllPositions(Time ? Time->GetUniverseTime() : 0.0);

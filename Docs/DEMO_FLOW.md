@@ -114,7 +114,7 @@ CosmSignalSatelliteStress 240
 .\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Baseline
 ```
 
-当前基线：58 项编辑器测试 + 17 项玩法基线。
+当前基线：62 项编辑器测试 + 17 项玩法基线。
 
 ## 3. 验收清单
 
@@ -126,4 +126,4 @@ CosmSignalSatelliteStress 240
 - [ ] 飞行视图无信号线，地图有线且遮挡不穿透星球
 - [ ] 多次切换星球后主星建筑/相机不再错位抖动
 - [ ] 地图内 SAS 立即生效
-- [ ] 58/58 编辑器测试、17/17 玩法基线通过
+- [ ] 62/62 编辑器测试、17/17 玩法基线通过

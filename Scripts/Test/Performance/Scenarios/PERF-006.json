@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "scenario_id": "PERF-006",
+  "name": "BackgroundTransferStress",
+  "description": "Full real auto-transfer from Foundry-1 parking orbit to Dustmoon capture; fuel and finite orbit asserted.",
+  "test": "CosmFoundry.Performance.BackgroundTransfer",
+  "clock_mode": "realtime",
+  "frame_cap": 0,
+  "warmup_seconds": 0,
+  "measure_seconds": 0,
+  "iterations": 1,
+  "seed": 20261209,
+  "arguments": [
+    "-nullrhi"
+  ]
+}

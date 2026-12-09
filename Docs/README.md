@@ -27,6 +27,19 @@
 - [08 Agent & Evaluation](Modules/08_AgentEvaluation/REQUIREMENTS.md)
 - [09 Signal System](Modules/09_SignalSystem/REQUIREMENTS.md)
 - [深空信号系统架构](SIGNAL_ARCHITECTURE.md)
+- [可扩展飞船群架构](SCALABLE_VESSEL_SWARM.md)
+- [10k 星群当前问题交接](SWARM_OPEN_ISSUES.md)
+
+## 性能测试
+
+- [性能交接文档](Performance/HANDOFF.md)
+- [性能系统设计](Performance/SYSTEM_DESIGN.md)
+- [Phase 0 审计](Performance/CODE_AUDIT.md)
+- [性能 CI 实测](Performance/CI.md)
+- [性能测试计划](../Tests/PerformancePlan.md)
+- [Runner 与场景说明](../Scripts/Test/Performance/README.md)
+- [同机基线](Performance/SYSTEM_DESIGN.md#64-基线与回归比较)
+- [阈值配置](../Scripts/Test/Performance/Thresholds.json)
 
 ## 运行时与调试
 

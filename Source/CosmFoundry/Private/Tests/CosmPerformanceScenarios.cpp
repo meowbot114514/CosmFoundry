@@ -1,0 +1,1135 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+
+#include "CosmOrbitSubsystem.h"
+#include "CosmOriginSubsystem.h"
+#include "CosmPlayerController.h"
+#include "CosmTimeSubsystem.h"
+#include "CosmVesselActor.h"
+#include "CosmVesselAssembler.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Performance/CosmPerf.h"
+
+namespace
+{
+	constexpr EAutomationTestFlags ScenarioWorldFlags =
+		EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter;
+
+	const FCosmPerfMetricSummary* FindScenarioMetric(
+		const FCosmPerfRunReport& Report, const TCHAR* Name)
+	{
+		const FName Wanted(Name);
+		return Report.Metrics.FindByPredicate(
+			[Wanted](const FCosmPerfMetricSummary& Metric)
+			{
+				return Metric.Name == Wanted;
+			});
+	}
+
+	UWorld* FindPerfGameWorld()
+	{
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			if (Context.WorldType == EWorldType::Game
+				&& Context.World() && Context.World()->HasBegunPlay())
+			{
+				return Context.World();
+			}
+		}
+		return nullptr;
+	}
+
+	bool FindHomeBody(UCosmOrbitSubsystem* Orbit, FCosmBodyInfo& OutBody)
+	{
+		if (!Orbit)
+		{
+			return false;
+		}
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit->GetAllBodies(Bodies);
+		const FCosmBodyInfo* Home = Bodies.FindByPredicate(
+			[](const FCosmBodyInfo& Body)
+			{
+				return Body.Name == FName(TEXT("Foundry-1"));
+			});
+		if (Home)
+		{
+			OutBody = *Home;
+			return true;
+		}
+		return false;
+	}
+
+	double ParseDoubleParam(const TCHAR* Key, double DefaultValue)
+	{
+		double Value = DefaultValue;
+		FParse::Value(FCommandLine::Get(), Key, Value);
+		return Value;
+	}
+
+	int32 ParseIntParam(const TCHAR* Key, int32 DefaultValue)
+	{
+		int32 Value = DefaultValue;
+		FParse::Value(FCommandLine::Get(), Key, Value);
+		return Value;
+	}
+
+	void ApplyScenarioOverride(FCosmPerfRunMetadata& Metadata)
+	{
+		FString Scenario;
+		if (FParse::Value(FCommandLine::Get(), TEXT("CosmPerfScenario="), Scenario)
+			&& !Scenario.IsEmpty())
+		{
+			Metadata.ScenarioId = Scenario;
+		}
+	}
+
+	bool ExportScenarioReport(
+		FAutomationTestBase& Test, const FCosmPerfRunReport& Report,
+		const TCHAR* Label)
+	{
+		FString Error;
+		const bool bExported = CosmPerf::Export(FString(), Error);
+		Test.TestTrue(
+			*FString::Printf(TEXT("%s exports its report"), Label), bExported);
+		if (!bExported)
+		{
+			Test.AddError(Error);
+			return true;
+		}
+		const FString SummaryPath = FPaths::Combine(
+			FPaths::ProjectSavedDir(),
+			TEXT("TestReports/Performance"),
+			Report.Metadata.ScenarioId,
+			Report.Metadata.RunId,
+			TEXT("Summary.json"));
+		Test.TestTrue(
+			*FString::Printf(TEXT("%s wrote Summary.json"), Label),
+			IFileManager::Get().FileExists(*SummaryPath));
+		return true;
+	}
+
+	/**
+	 * PERF-003: request 1x/10x/100x/1000x on a rails vessel, wait a short
+	 * window at each rate, and assert requested/effective/measured are
+	 * consistent and finite. Each rate publishes its own gauges so the report
+	 * keeps per-rate values instead of only the final gauge.
+	 */
+	class FCosmPerfTimeWarpCommand final : public IAutomationLatentCommand
+	{
+	public:
+		explicit FCosmPerfTimeWarpCommand(FAutomationTestBase& InTest)
+			: Test(InTest)
+		{
+			FString Spec;
+			if (FParse::Value(FCommandLine::Get(), TEXT("CosmPerfWarpRates="), Spec))
+			{
+				// FParse stops at comma on some command lines; accept both
+				// separators and normalize to '+'.
+				Spec.ReplaceCharInline(TEXT(','), TEXT('+'));
+				TArray<FString> Parts;
+				Spec.ParseIntoArray(Parts, TEXT("+"), true);
+				for (const FString& Part : Parts)
+				{
+					const double Rate = FCString::Atod(*Part.TrimStartAndEnd());
+					if (Rate > 0.0)
+					{
+						Rates.Add(Rate);
+					}
+				}
+			}
+			if (Rates.IsEmpty())
+			{
+				Rates = { 1.0, 10.0, 100.0, 1000.0 };
+			}
+			StepSeconds = FMath::Clamp(
+				ParseDoubleParam(TEXT("CosmPerfWarpStepSeconds="), 0.5), 0.1, 5.0);
+		}
+
+		virtual bool Update() override
+		{
+			if (Test.HasAnyErrors())
+			{
+				return true;
+			}
+			const double Now = FPlatformTime::Seconds();
+			if (Deadline == 0.0)
+			{
+				Deadline = Now + 120.0;
+			}
+
+			UWorld* World = FindPerfGameWorld();
+			ACosmPlayerController* Controller = World
+				? Cast<ACosmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			if (!World || !Controller)
+			{
+				if (Now > Deadline)
+				{
+					Test.AddError(TEXT("TimeWarp: timed out waiting for game world/controller"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bStarted)
+			{
+				if (!Cast<AVessel>(Controller->GetPawn()))
+				{
+					Controller->CosmPossessVessel();
+				}
+				if (!Test.TestTrue(TEXT("TimeWarp possesses a vessel"),
+					Cast<AVessel>(Controller->GetPawn()) != nullptr))
+				{
+					return true;
+				}
+				Controller->CosmOrbitBody(TEXT("Foundry-1"), 200.0f);
+				Time = World->GetSubsystem<UCosmTimeSubsystem>();
+				if (!Test.TestTrue(TEXT("TimeWarp has a time subsystem"), Time != nullptr))
+				{
+					return true;
+				}
+
+				FCosmPerfRunMetadata Metadata;
+				Metadata.ScenarioId = TEXT("PERF-003");
+				ApplyScenarioOverride(Metadata);
+				Metadata.Mode = ECosmPerfMode::Counters;
+				Metadata.MapOrWorld = World->GetMapName();
+				Metadata.MeasureSeconds = Rates.Num() * StepSeconds;
+				Metadata.Iterations = 1;
+				if (!Test.TestTrue(TEXT("TimeWarp starts a run"),
+					CosmPerf::BeginRun(Metadata)))
+				{
+					return true;
+				}
+
+				RateIndex = 0;
+				AccumRealDelta = 0.0;
+				ApplyRate(Rates[0]);
+				StepStart = Now;
+				StepUniverseStart = Time->GetUniverseTime();
+				bStarted = true;
+				return false;
+			}
+
+			if (Time)
+			{
+				AccumRealDelta += Time->GetLastStep().RealDeltaTimeSec;
+			}
+			if (Now - StepStart < StepSeconds)
+			{
+				return false;
+			}
+
+			EvaluateRate(Rates[RateIndex], Now);
+			++RateIndex;
+			if (RateIndex < Rates.Num())
+			{
+				ApplyRate(Rates[RateIndex]);
+				StepStart = Now;
+				StepUniverseStart = Time->GetUniverseTime();
+				AccumRealDelta = 0.0;
+				return false;
+			}
+
+			Test.TestTrue(TEXT("TimeWarp evaluated all configured rates"),
+				RateIndex == Rates.Num());
+			TArray<FString> RateTexts;
+			for (const double Rate : Rates)
+			{
+				RateTexts.Add(FString::Printf(TEXT("%g"), Rate));
+			}
+			Test.AddInfo(FString::Printf(
+				TEXT("TimeWarp configured rates: %s"),
+				*FString::Join(RateTexts, TEXT(","))));
+			ApplyRate(1.0);
+			CosmPerf::EndRun();
+			const FCosmPerfRunReport& Report = CosmPerf::GetLastReport();
+			Test.TestTrue(TEXT("TimeWarp captured frame samples"),
+				Report.FrameSamples.Num() > 0);
+			const FCosmPerfMetricSummary* Measured =
+				FindScenarioMetric(Report, TEXT("cosm.core.time.measured_warp_ratio"));
+			Test.TestTrue(TEXT("TimeWarp measured-warp gauge is populated"),
+				Measured && Measured->Count > 0);
+			return ExportScenarioReport(Test, Report, TEXT("TimeWarp"));
+		}
+
+	private:
+		void ApplyRate(double Rate)
+		{
+			if (Time)
+			{
+				Time->SetWarpRate(Rate);
+			}
+		}
+
+		void EvaluateRate(double Rate, double Now)
+		{
+			const double WallDelta = Now - StepStart;
+			const double RealDelta = AccumRealDelta > UE_SMALL_NUMBER
+				? AccumRealDelta : WallDelta;
+			const double UniDelta = Time->GetUniverseTime() - StepUniverseStart;
+			const double Requested = Time->GetRequestedWarpRate();
+			const double Effective = Time->GetEffectiveWarpRate();
+			const double Measured = RealDelta > UE_SMALL_NUMBER
+				? UniDelta / RealDelta : 0.0;
+
+			const FString Key = FString::Printf(
+				TEXT("cosm.scenario.timewarp.rate_%d"), FMath::RoundToInt(Rate));
+			const CosmPerf::FCosmPerfMetricHandle RequestedHandle =
+				CosmPerf::RegisterMetric(
+					*(Key + TEXT(".requested_ratio")),
+					ECosmPerfMetricType::Gauge, TEXT("ratio"),
+					TEXT("Scenario.TimeWarp"));
+			const CosmPerf::FCosmPerfMetricHandle EffectiveHandle =
+				CosmPerf::RegisterMetric(
+					*(Key + TEXT(".effective_ratio")),
+					ECosmPerfMetricType::Gauge, TEXT("ratio"),
+					TEXT("Scenario.TimeWarp"));
+			const CosmPerf::FCosmPerfMetricHandle MeasuredHandle =
+				CosmPerf::RegisterMetric(
+					*(Key + TEXT(".measured_ratio")),
+					ECosmPerfMetricType::Gauge, TEXT("ratio"),
+					TEXT("Scenario.TimeWarp"));
+			CosmPerf::SetGauge(RequestedHandle, Requested);
+			CosmPerf::SetGauge(EffectiveHandle, Effective);
+			CosmPerf::SetGauge(MeasuredHandle, Measured);
+
+			const FString Prefix = FString::Printf(TEXT("TimeWarp %gx"), Rate);
+			Test.TestTrue(
+				*FString::Printf(TEXT("%s: requested is finite and matches"), *Prefix),
+				FMath::IsFinite(Requested)
+					&& FMath::Abs(Requested - Rate) <= FMath::Max(0.01 * Rate, 0.1));
+			Test.TestTrue(
+				*FString::Printf(TEXT("%s: effective is finite and not above requested"), *Prefix),
+				FMath::IsFinite(Effective) && Effective <= Rate * 1.01 + 0.1);
+			Test.TestTrue(
+				*FString::Printf(TEXT("%s: measured follows effective"), *Prefix),
+				FMath::IsFinite(Measured)
+					&& FMath::Abs(Measured - Effective)
+						<= FMath::Max(0.05 * Effective, 0.25));
+			Test.TestTrue(
+				*FString::Printf(TEXT("%s: universe time advanced"), *Prefix),
+				UniDelta > 0.0);
+			Test.AddInfo(FString::Printf(
+				TEXT("TimeWarp %gx: requested=%.3f effective=%.3f measured=%.3f real=%.3fs uni=%.3fs"),
+				Rate, Requested, Effective, Measured, RealDelta, UniDelta));
+		}
+
+		FAutomationTestBase& Test;
+		TArray<double> Rates;
+		UCosmTimeSubsystem* Time = nullptr;
+		double StepSeconds = 0.5;
+		double StepStart = 0.0;
+		double StepUniverseStart = 0.0;
+		double AccumRealDelta = 0.0;
+		double Deadline = 0.0;
+		int32 RateIndex = 0;
+		bool bStarted = false;
+	};
+
+	/**
+	 * PERF-004: spawn several real AVessels at low altitude and force them
+	 * into manual flight. Measures manual integration/substeps and the global
+	 * rails/manual counts.
+	 */
+	class FCosmPerfManualScaleCommand final : public IAutomationLatentCommand
+	{
+	public:
+		explicit FCosmPerfManualScaleCommand(FAutomationTestBase& InTest)
+			: Test(InTest)
+		{
+			VesselCount = FMath::Clamp(
+				ParseIntParam(TEXT("CosmPerfManualCount="), 10), 1, 50);
+			MeasureSeconds = FMath::Clamp(
+				ParseDoubleParam(TEXT("CosmPerfMeasureSeconds="), 5.0), 1.0, 30.0);
+		}
+
+		virtual bool Update() override
+		{
+			if (Test.HasAnyErrors())
+			{
+				Cleanup();
+				return true;
+			}
+			const double Now = FPlatformTime::Seconds();
+			if (Deadline == 0.0)
+			{
+				Deadline = Now + 120.0;
+			}
+
+			UWorld* World = FindPerfGameWorld();
+			ACosmPlayerController* Controller = World
+				? Cast<ACosmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			if (!World || !Controller)
+			{
+				if (Now > Deadline)
+				{
+					Test.AddError(TEXT("ManualScale: timed out waiting for game world/controller"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bStarted)
+			{
+				if (!Cast<AVessel>(Controller->GetPawn()))
+				{
+					Controller->CosmPossessVessel();
+				}
+				if (!Test.TestTrue(TEXT("ManualScale possesses a vessel"),
+					Cast<AVessel>(Controller->GetPawn()) != nullptr))
+				{
+					return true;
+				}
+
+				UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+				FCosmBodyInfo Home;
+				if (!Test.TestTrue(TEXT("ManualScale finds Foundry-1"),
+					FindHomeBody(Orbit, Home)))
+				{
+					return true;
+				}
+
+				UVesselDefinition* Definition =
+					CosmVesselAssembler::CreateDemoRocket(Controller);
+				if (!Test.TestTrue(TEXT("ManualScale creates a vessel definition"),
+					Definition != nullptr))
+				{
+					return true;
+				}
+
+				const double RadiusM = Home.SurfaceRadiusM + 20000.0;
+				const double SpeedMps = FMath::Sqrt(Home.GM / RadiusM);
+				for (int32 Index = 0; Index < VesselCount; ++Index)
+				{
+					AVessel* Vessel = World->SpawnActorDeferred<AVessel>(
+						AVessel::StaticClass(), FTransform::Identity,
+						Controller, nullptr,
+						ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+					if (!Vessel)
+					{
+						continue;
+					}
+					Vessel->SetVesselDefinition(Definition);
+					Vessel->FinishSpawning(FTransform::Identity);
+					Vessel->Tags.Add(TEXT("CosmPerfManual"));
+					const FVector PosM = Home.UniPosM + FVector(RadiusM, 0.0, 0.0)
+						+ FVector(0.0, Index * 1000.0, 0.0);
+					const FVector VelMps(0.0, SpeedMps, 0.0);
+					Vessel->InitializeInUniverse(PosM, VelMps);
+					Vessel->ForceRailsStateAround(Home.Handle, PosM, VelMps);
+					Vessel->SetBodyRelativeState(
+						Home.Handle, PosM - Home.UniPosM, VelMps);
+					Vessel->ToggleManual();
+					if (!Vessel->IsOnRails())
+					{
+						Spawned.Add(Vessel);
+					}
+				}
+
+				Test.TestTrue(TEXT("ManualScale created manual vessels"),
+					Spawned.Num() > 0);
+				FCosmPerfRunMetadata Metadata;
+				Metadata.ScenarioId = TEXT("PERF-004");
+				ApplyScenarioOverride(Metadata);
+				Metadata.Mode = ECosmPerfMode::Counters;
+				Metadata.MapOrWorld = World->GetMapName();
+				Metadata.MeasureSeconds = MeasureSeconds;
+				Metadata.Iterations = 1;
+				if (!Test.TestTrue(TEXT("ManualScale starts a run"),
+					CosmPerf::BeginRun(Metadata)))
+				{
+					Cleanup();
+					return true;
+				}
+				StartedSec = Now;
+				bStarted = true;
+				return false;
+			}
+
+			if (Now - StartedSec < MeasureSeconds)
+			{
+				return false;
+			}
+
+			CosmPerf::EndRun();
+			const FCosmPerfRunReport& Report = CosmPerf::GetLastReport();
+			const FCosmPerfMetricSummary* Manual =
+				FindScenarioMetric(Report, TEXT("cosm.vessel.manual_count"));
+			Test.TestTrue(TEXT("ManualScale reports manual vessel count"),
+				Manual && Manual->Last >= Spawned.Num());
+			const FCosmPerfMetricSummary* Integration =
+				FindScenarioMetric(Report, TEXT("cosm.vessel.manual_integration_count"));
+			Test.TestTrue(TEXT("ManualScale measures manual integration"),
+				Integration && Integration->Count > 0);
+			const FCosmPerfMetricSummary* Substeps =
+				FindScenarioMetric(Report, TEXT("cosm.vessel.manual_substeps"));
+			Test.TestTrue(TEXT("ManualScale records manual substeps"),
+				Substeps && Substeps->Count > 0);
+
+			ExportScenarioReport(Test, Report, TEXT("ManualScale"));
+			Cleanup();
+			return true;
+		}
+
+	private:
+		void Cleanup()
+		{
+			for (TWeakObjectPtr<AVessel>& Vessel : Spawned)
+			{
+				if (Vessel.IsValid())
+				{
+					Vessel->Destroy();
+				}
+			}
+			Spawned.Reset();
+		}
+
+		FAutomationTestBase& Test;
+		TArray<TWeakObjectPtr<AVessel>> Spawned;
+		double StartedSec = 0.0;
+		double Deadline = 0.0;
+		double MeasureSeconds = 5.0;
+		int32 VesselCount = 10;
+		bool bStarted = false;
+	};
+
+	/**
+	 * PERF-009: repeatedly teleport the focus vessel across the rebase
+	 * threshold and validate the universe<->world mapping invariant after each
+	 * rebase.
+	 */
+	class FCosmPerfOriginRebaseCommand final : public IAutomationLatentCommand
+	{
+	public:
+		explicit FCosmPerfOriginRebaseCommand(FAutomationTestBase& InTest)
+			: Test(InTest)
+		{
+			StepCount = FMath::Clamp(
+				ParseIntParam(TEXT("CosmPerfRebaseSteps="), 10), 1, 50);
+		}
+
+		virtual bool Update() override
+		{
+			if (Test.HasAnyErrors())
+			{
+				RestoreOrigin();
+				return true;
+			}
+			const double Now = FPlatformTime::Seconds();
+			if (Deadline == 0.0)
+			{
+				Deadline = Now + 120.0;
+			}
+
+			UWorld* World = FindPerfGameWorld();
+			ACosmPlayerController* Controller = World
+				? Cast<ACosmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			if (!World || !Controller)
+			{
+				if (Now > Deadline)
+				{
+					Test.AddError(TEXT("OriginRebase: timed out waiting for game world/controller"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bStarted)
+			{
+				if (!Cast<AVessel>(Controller->GetPawn()))
+				{
+					Controller->CosmPossessVessel();
+				}
+				AVessel* Vessel = Cast<AVessel>(Controller->GetPawn());
+				if (!Test.TestTrue(TEXT("OriginRebase possesses a vessel"), Vessel != nullptr))
+				{
+					return true;
+				}
+				Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+				Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+				Time = World->GetSubsystem<UCosmTimeSubsystem>();
+				if (!Test.TestTrue(TEXT("OriginRebase finds orbit/origin/time"),
+					Orbit != nullptr && Origin != nullptr && Time != nullptr)
+					|| !Test.TestTrue(TEXT("OriginRebase finds Foundry-1"),
+						FindHomeBody(Orbit, Home)))
+				{
+					return true;
+				}
+
+				FCosmPerfRunMetadata Metadata;
+				Metadata.ScenarioId = TEXT("PERF-009");
+				ApplyScenarioOverride(Metadata);
+				Metadata.Mode = ECosmPerfMode::Counters;
+				Metadata.MapOrWorld = World->GetMapName();
+				Metadata.Iterations = 1;
+				if (!Test.TestTrue(TEXT("OriginRebase starts a run"),
+					CosmPerf::BeginRun(Metadata)))
+				{
+					return true;
+				}
+
+				FocusVessel = Vessel;
+				Origin->SetFocusActor(Vessel);
+				Origin->SetFrameDragEnabled(false);
+				Origin->SetRebaseEnabled(true);
+				Origin->SetSurfaceClearanceM(200000.0);
+				bStarted = true;
+				return false;
+			}
+
+			if (StepIndex < StepCount)
+			{
+				// Stay outside the planet: offset from the body centre by ~300 km
+				// above the surface, not from the universe origin.
+				const double OffsetM = (StepIndex % 2 == 0) ? 2500000.0 : -3000000.0;
+				FCosmBodyInfo CurrentHome;
+				Orbit->GetBodyInfoAtTime(
+					Home.Handle, Time->GetUniverseTime(), CurrentHome);
+				const FVector PositionUniM =
+					CurrentHome.UniPosM + FVector(OffsetM, 0.0, 0.0);
+				FocusVessel->SetBodyRelativeState(
+					Home.Handle, FVector(OffsetM, 0.0, 0.0),
+					FVector::ZeroVector);
+				const FVector ExpectedUniM = FocusVessel->GetUniversePosMeters();
+				const int32 Before = Origin->GetRebaseCount();
+				Origin->TickAfterOrbit(0.0f);
+				const int32 After = Origin->GetRebaseCount();
+				const FVector MappedUniM =
+					Origin->ToUniverseM(FocusVessel->GetActorLocation());
+				const bool bRebased = After > Before;
+				const bool bInvariant = MappedUniM.Equals(ExpectedUniM, 0.05)
+					&& ExpectedUniM.Equals(PositionUniM, 0.05);
+				if (bRebased)
+				{
+					++RebaseSuccesses;
+				}
+				Test.TestTrue(
+					*FString::Printf(TEXT("OriginRebase step %d mapping invariant"), StepIndex + 1),
+					bInvariant);
+				const FString StepDetail = FString::Printf(
+					TEXT("before=%d after=%d"), Before, After);
+				CosmPerf::AddAssertion(
+					*FString::Printf(TEXT("rebase_step_%d"), StepIndex + 1),
+					bInvariant,
+					*StepDetail);
+				++StepIndex;
+				return false;
+			}
+
+			CosmPerf::EndRun();
+			const FCosmPerfRunReport& Report = CosmPerf::GetLastReport();
+			const int32 RequiredRebases = FMath::CeilToInt(StepCount * 0.9);
+			Test.TestTrue(TEXT("OriginRebase performs most teleports"),
+				RebaseSuccesses >= RequiredRebases);
+			CosmPerf::AddAssertion(
+				TEXT("rebase_success_ratio"),
+				RebaseSuccesses >= RequiredRebases,
+				*FString::Printf(TEXT("%d/%d"), RebaseSuccesses, StepCount));
+			const FCosmPerfMetricSummary* RebaseCount =
+				FindScenarioMetric(Report, TEXT("cosm.core.origin.rebase_count"));
+			Test.TestTrue(TEXT("OriginRebase reports rebase count"),
+				RebaseCount && RebaseCount->Last >= RequiredRebases);
+			const FCosmPerfMetricSummary* RebaseMs =
+				FindScenarioMetric(Report, TEXT("cosm.core.origin.rebase_ms"));
+			Test.TestTrue(TEXT("OriginRebase measures rebase cost"),
+				RebaseMs && RebaseMs->Count > 0);
+
+			RestoreOrigin();
+			return ExportScenarioReport(Test, Report, TEXT("OriginRebase"));
+		}
+
+	private:
+		void RestoreOrigin()
+		{
+			if (Origin)
+			{
+				Origin->SetFrameDragEnabled(true);
+				Origin->SetSurfaceClearanceM(1.0e9);
+			}
+		}
+
+		FAutomationTestBase& Test;
+		UCosmOrbitSubsystem* Orbit = nullptr;
+		UCosmOriginSubsystem* Origin = nullptr;
+		UCosmTimeSubsystem* Time = nullptr;
+		AVessel* FocusVessel = nullptr;
+		FCosmBodyInfo Home;
+		double Deadline = 0.0;
+		int32 StepCount = 10;
+		int32 StepIndex = 0;
+		int32 RebaseSuccesses = 0;
+		bool bStarted = false;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPerfTimeWarpTest,
+	"CosmFoundry.Performance.TimeWarpSweep",
+	ScenarioWorldFlags)
+
+bool FCosmPerfTimeWarpTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	AddCommand(new FCosmPerfTimeWarpCommand(*this));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPerfManualScaleTest,
+	"CosmFoundry.Performance.ManualScale",
+	ScenarioWorldFlags)
+
+bool FCosmPerfManualScaleTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	AddCommand(new FCosmPerfManualScaleCommand(*this));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPerfOriginRebaseTest,
+	"CosmFoundry.Performance.OriginRebase",
+	ScenarioWorldFlags)
+
+bool FCosmPerfOriginRebaseTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	AddCommand(new FCosmPerfOriginRebaseCommand(*this));
+	return true;
+}
+
+/**
+	 * PERF-006: run the real background auto-transfer to Dustmoon and measure
+	 * the full transfer until the vessel is captured by the moon.
+	 */
+	class FCosmPerfBackgroundTransferCommand final : public IAutomationLatentCommand
+	{
+	public:
+		explicit FCosmPerfBackgroundTransferCommand(FAutomationTestBase& InTest)
+			: Test(InTest)
+		{
+		}
+
+		virtual bool Update() override
+		{
+			if (Test.HasAnyErrors())
+			{
+				return true;
+			}
+			const double Now = FPlatformTime::Seconds();
+			if (Deadline == 0.0)
+			{
+				Deadline = Now + 300.0;
+			}
+
+			UWorld* World = FindPerfGameWorld();
+			ACosmPlayerController* Controller = World
+				? Cast<ACosmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			if (!World || !Controller)
+			{
+				if (Now > Deadline)
+				{
+					Test.AddError(TEXT("BackgroundTransfer: timed out waiting for world/controller"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bStarted)
+			{
+				if (!Cast<AVessel>(Controller->GetPawn()))
+				{
+					Controller->CosmPossessVessel();
+				}
+				AVessel* Vessel = Cast<AVessel>(Controller->GetPawn());
+				if (!Test.TestTrue(TEXT("BackgroundTransfer possesses a vessel"),
+					Vessel != nullptr))
+				{
+					return true;
+				}
+				Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+				TArray<FCosmBodyInfo> Bodies;
+				if (Orbit) { Orbit->GetAllBodies(Bodies); }
+				const FCosmBodyInfo* MoonPtr = Bodies.FindByPredicate(
+					[](const FCosmBodyInfo& Body)
+					{
+						return Body.Name == FName(TEXT("Dustmoon"));
+					});
+				if (!Test.TestTrue(TEXT("BackgroundTransfer finds Dustmoon"),
+					MoonPtr != nullptr))
+				{
+					return true;
+				}
+				Moon = *MoonPtr;
+				if (!Vessel->IsOnRails())
+				{
+					Vessel->ToggleManual();
+				}
+				if (!Test.TestTrue(TEXT("BackgroundTransfer vessel is on rails"),
+					Vessel->IsOnRails()))
+				{
+					return true;
+				}
+
+				FCosmPerfRunMetadata Metadata;
+				Metadata.ScenarioId = TEXT("PERF-006");
+				ApplyScenarioOverride(Metadata);
+				Metadata.Mode = ECosmPerfMode::Counters;
+				Metadata.MapOrWorld = World->GetMapName();
+				Metadata.Iterations = 1;
+				if (!Test.TestTrue(TEXT("BackgroundTransfer starts a run"),
+					CosmPerf::BeginRun(Metadata)))
+				{
+					return true;
+				}
+				FocusVessel = Vessel;
+				InitialFuelKg = Vessel->GetFuelKg();
+				Controller->SetNavigationTarget(Moon.Handle);
+				Controller->StartAutoTransferTo(Moon.Handle);
+				bStarted = true;
+				StartedSec = Now;
+				return false;
+			}
+
+			const FCosmBodyHandle Current =
+				Orbit ? Orbit->FindSOIBody(FocusVessel->GetUniversePosMeters())
+					: FCosmBodyHandle();
+			if (Current == Moon.Handle)
+			{
+				FOrbitalElements Elements;
+				FCosmBodyHandle Parent;
+				const bool bHasElements =
+					FocusVessel->GetOrbitElements(Elements, Parent);
+				if (!bHasElements || Parent != Moon.Handle)
+				{
+					// The actor crosses the SOI on its tick; the rails elements
+					// are re-rooted on the following update. Give it a short
+					// grace window before declaring failure.
+					if (CaptureDetectedSec == 0.0)
+					{
+						CaptureDetectedSec = Now;
+					}
+					if (Now - CaptureDetectedSec < 2.0)
+					{
+						return false;
+					}
+					Test.AddError(TEXT("BackgroundTransfer SOI reached but elements did not re-root"));
+					CosmPerf::EndRun();
+					return true;
+				}
+				const double FuelKg = FocusVessel->GetFuelKg();
+				Test.TestTrue(TEXT("BackgroundTransfer consumed fuel"),
+					FuelKg < InitialFuelKg);
+				Test.TestTrue(TEXT("BackgroundTransfer captured around Dustmoon"),
+					bHasElements
+						&& Parent == Moon.Handle
+						&& FMath::IsFinite(Elements.SemiMajorAxisM)
+						&& FMath::IsFinite(Elements.Eccentricity));
+				CosmPerf::AddAssertion(TEXT("transfer_capture"),
+					Parent == Moon.Handle, TEXT(""));
+				Test.AddInfo(FString::Printf(
+					TEXT("BackgroundTransfer captured in %.1f s, fuel %.1f -> %.1f kg"),
+					Now - StartedSec, InitialFuelKg, FuelKg));
+				CosmPerf::EndRun();
+				return ExportScenarioReport(
+					Test, CosmPerf::GetLastReport(), TEXT("BackgroundTransfer"));
+			}
+
+			if (Now - StartedSec > 240.0)
+			{
+				Test.AddError(TEXT("BackgroundTransfer did not capture around Dustmoon"));
+				CosmPerf::EndRun();
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		FAutomationTestBase& Test;
+		UCosmOrbitSubsystem* Orbit = nullptr;
+		AVessel* FocusVessel = nullptr;
+		FCosmBodyInfo Moon;
+		double InitialFuelKg = 0.0;
+		double StartedSec = 0.0;
+		double CaptureDetectedSec = 0.0;
+		double Deadline = 0.0;
+		bool bStarted = false;
+	};
+
+/**
+	 * PERF-005: coast a vessel into Dustmoon's SOI at 1x and assert the
+	 * parent-space re-root without NaNs or an infinite element set.
+	 */
+	class FCosmPerfSoiTransitionCommand final : public IAutomationLatentCommand
+	{
+	public:
+		explicit FCosmPerfSoiTransitionCommand(FAutomationTestBase& InTest)
+			: Test(InTest)
+		{
+			EntrySpeedMps = FMath::Clamp(
+				ParseDoubleParam(TEXT("CosmPerfSoiSpeed="), 120.0), 10.0, 2000.0);
+		}
+
+		virtual bool Update() override
+		{
+			if (Test.HasAnyErrors())
+			{
+				return true;
+			}
+			const double Now = FPlatformTime::Seconds();
+			if (Deadline == 0.0)
+			{
+				Deadline = Now + 120.0;
+			}
+
+			UWorld* World = FindPerfGameWorld();
+			ACosmPlayerController* Controller = World
+				? Cast<ACosmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			if (!World || !Controller)
+			{
+				if (Now > Deadline)
+				{
+					Test.AddError(TEXT("SOI: timed out waiting for game world/controller"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bStarted)
+			{
+				if (!Cast<AVessel>(Controller->GetPawn()))
+				{
+					Controller->CosmPossessVessel();
+				}
+				AVessel* Vessel = Cast<AVessel>(Controller->GetPawn());
+				if (!Test.TestTrue(TEXT("SOI possesses a vessel"), Vessel != nullptr))
+				{
+					return true;
+				}
+				Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+				if (!Test.TestTrue(TEXT("SOI finds the orbit subsystem"), Orbit != nullptr))
+				{
+					return true;
+				}
+				Orbit->UpdatePositionsNow();
+				TArray<FCosmBodyInfo> Bodies;
+				Orbit->GetAllBodies(Bodies);
+				const FCosmBodyInfo* MoonPtr = Bodies.FindByPredicate(
+					[](const FCosmBodyInfo& Body)
+					{
+						return Body.Name == FName(TEXT("Dustmoon"));
+					});
+				if (!Test.TestTrue(TEXT("SOI finds Dustmoon"), MoonPtr != nullptr)
+					|| !Test.TestTrue(TEXT("SOI finds the home body"),
+						FindHomeBody(Orbit, Home)))
+				{
+					return true;
+				}
+				Moon = *MoonPtr;
+				const FVector Outward = (Moon.UniPosM - Home.UniPosM).GetSafeNormal();
+				const FVector CrossingPosM =
+					Moon.UniPosM + Outward * (Moon.SOIRadiusM + 15.0);
+				const FVector CrossingVelMps =
+					Moon.UniVelMps - Outward * EntrySpeedMps;
+				Test.TestTrue(TEXT("SOI start is outside Dustmoon"),
+					Orbit->FindSOIBody(CrossingPosM) == Home.Handle);
+
+				Controller->CosmWarp(0);
+				Vessel->CutThrottle();
+				Vessel->SetBodyRelativeState(
+					Home.Handle, CrossingPosM - Home.UniPosM,
+					CrossingVelMps - Home.UniVelMps);
+
+				FCosmPerfRunMetadata Metadata;
+				Metadata.ScenarioId = TEXT("PERF-005");
+				ApplyScenarioOverride(Metadata);
+				Metadata.Mode = ECosmPerfMode::Counters;
+				Metadata.MapOrWorld = World->GetMapName();
+				Metadata.MeasureSeconds = 2.0;
+				Metadata.Iterations = 1;
+				if (!Test.TestTrue(TEXT("SOI starts a run"),
+					CosmPerf::BeginRun(Metadata)))
+				{
+					return true;
+				}
+				FocusVessel = Vessel;
+				StartedSec = Now;
+				bStarted = true;
+				return false;
+			}
+
+			const FCosmBodyHandle Current =
+				Orbit->FindSOIBody(FocusVessel->GetUniversePosMeters());
+			if (Current == Moon.Handle)
+			{
+				FOrbitalElements Elements;
+				FCosmBodyHandle Parent;
+				const bool bHasOrbit = FocusVessel->GetOrbitElements(Elements, Parent);
+				Test.TestTrue(TEXT("SOI re-roots at Dustmoon"), Parent == Moon.Handle);
+				Test.TestTrue(TEXT("SOI elements are finite"),
+					bHasOrbit && FMath::IsFinite(Elements.SemiMajorAxisM)
+						&& FMath::IsFinite(Elements.Eccentricity)
+						&& FocusVessel->GetUniversePosMeters().ContainsNaN() == false
+						&& FocusVessel->GetUniverseVelMps().ContainsNaN() == false);
+				CosmPerf::AddAssertion(
+					TEXT("soi_handoff"), bHasOrbit && Parent == Moon.Handle, TEXT(""));
+				Test.AddInfo(FString::Printf(
+					TEXT("SOI handoff at %.3f s (entry %.1f m/s)"),
+					Now - StartedSec, EntrySpeedMps));
+				CosmPerf::EndRun();
+				const FCosmPerfRunReport& Report = CosmPerf::GetLastReport();
+				return ExportScenarioReport(Test, Report, TEXT("SOI"));
+			}
+
+			if (Now - StartedSec > 30.0)
+			{
+				Test.AddError(TEXT("SOI vessel did not cross into Dustmoon within 30 s"));
+				CosmPerf::EndRun();
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		FAutomationTestBase& Test;
+		UCosmOrbitSubsystem* Orbit = nullptr;
+		AVessel* FocusVessel = nullptr;
+		FCosmBodyInfo Home;
+		FCosmBodyInfo Moon;
+		double EntrySpeedMps = 120.0;
+		double StartedSec = 0.0;
+		double Deadline = 0.0;
+		bool bStarted = false;
+	};
+
+	/**
+	 * PERF-010: use the existing radar-colony demo to create real colony
+	 * buildings, then measure the build manager tick and building count.
+	 */
+	class FCosmPerfColonyCommand final : public IAutomationLatentCommand
+	{
+	public:
+		explicit FCosmPerfColonyCommand(FAutomationTestBase& InTest)
+			: Test(InTest)
+		{
+			MeasureSeconds = FMath::Clamp(
+				ParseDoubleParam(TEXT("CosmPerfMeasureSeconds="), 5.0), 1.0, 30.0);
+		}
+
+		virtual bool Update() override
+		{
+			if (Test.HasAnyErrors())
+			{
+				return true;
+			}
+			const double Now = FPlatformTime::Seconds();
+			if (Deadline == 0.0)
+			{
+				Deadline = Now + 120.0;
+			}
+
+			UWorld* World = FindPerfGameWorld();
+			ACosmPlayerController* Controller = World
+				? Cast<ACosmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			if (!World || !Controller)
+			{
+				if (Now > Deadline)
+				{
+					Test.AddError(TEXT("Colony: timed out waiting for game world/controller"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bStarted)
+			{
+				Controller->CosmSignalRadarDemo();
+				FCosmPerfRunMetadata Metadata;
+				Metadata.ScenarioId = TEXT("PERF-010");
+				ApplyScenarioOverride(Metadata);
+				Metadata.Mode = ECosmPerfMode::Counters;
+				Metadata.MapOrWorld = World->GetMapName();
+				Metadata.MeasureSeconds = MeasureSeconds;
+				Metadata.Iterations = 1;
+				if (!Test.TestTrue(TEXT("Colony starts a run"),
+					CosmPerf::BeginRun(Metadata)))
+				{
+					return true;
+				}
+				StartedSec = Now;
+				bStarted = true;
+				return false;
+			}
+
+			if (Now - StartedSec < MeasureSeconds)
+			{
+				return false;
+			}
+
+			CosmPerf::EndRun();
+			const FCosmPerfRunReport& Report = CosmPerf::GetLastReport();
+			const FCosmPerfMetricSummary* Buildings =
+				FindScenarioMetric(Report, TEXT("cosm.colony.build.building_count"));
+			Test.TestTrue(TEXT("Colony created buildings"),
+				Buildings && Buildings->Last > 0);
+			const FCosmPerfMetricSummary* Ticks =
+				FindScenarioMetric(Report, TEXT("cosm.colony.build.tick_count"));
+			Test.TestTrue(TEXT("Colony build tick is measured"),
+				Ticks && Ticks->Count > 0);
+			return ExportScenarioReport(Test, Report, TEXT("Colony"));
+		}
+
+	private:
+		FAutomationTestBase& Test;
+		double StartedSec = 0.0;
+		double Deadline = 0.0;
+		double MeasureSeconds = 5.0;
+		bool bStarted = false;
+	};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPerfBackgroundTransferTest,
+	"CosmFoundry.Performance.BackgroundTransfer",
+	ScenarioWorldFlags)
+
+bool FCosmPerfBackgroundTransferTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	AddCommand(new FCosmPerfBackgroundTransferCommand(*this));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPerfSoiTransitionTest,
+	"CosmFoundry.Performance.SOITransition",
+	ScenarioWorldFlags)
+
+bool FCosmPerfSoiTransitionTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	AddCommand(new FCosmPerfSoiTransitionCommand(*this));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPerfColonyTest,
+	"CosmFoundry.Performance.ColonyScale",
+	ScenarioWorldFlags)
+
+bool FCosmPerfColonyTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	AddCommand(new FCosmPerfColonyCommand(*this));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

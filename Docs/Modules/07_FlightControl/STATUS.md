@@ -36,6 +36,12 @@
 | 自动转移 smoke | PASS（出发段） |
 | 手工 | 发射/分级/SAS/地图/着陆可用 |
 
+## 3.1 性能回归（2026-12-09）
+
+- Manual 飞行已接入 tick/积分/substeps/SAS 耗时与全局 rails/manual/sleeping/part 计数。
+- PERF-004 的 1/10/50 艘 manual 阶梯 3/3 通过；报告含 `manual_count`、`manual_integration_count`。
+- 详见 [性能测试计划](../../../Tests/PerformancePlan.md)。
+
 ## 4. 已知风险
 
 1. **控制器过大**：输入/相机/地图/转移/地表/HUD 混在 `ACosmPlayerController`。

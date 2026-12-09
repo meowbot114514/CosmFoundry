@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "CosmTypes.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Async/Future.h"
 #include "CosmSignalTypes.h"
 #include "CosmSignalSubsystem.generated.h"
 
@@ -43,6 +44,13 @@ public:
 	void Recalculate();
 	/** Update cached terminal positions without rebuilding routes. */
 	void SyncTerminalPositions();
+	void InvalidateRouteCache()
+	{
+		LastSparseBuildRealSec = -1.0;
+		LastSparseTerminalCount = -1;
+	}
+	/** Blocking wait used once by the stress command after spawning. */
+	void WaitForSparseRoutes();
 
 	/** Interval between automatic graph refreshes, seconds. */
 	void SetRefreshInterval(float Seconds)
@@ -53,6 +61,8 @@ public:
 	const TArray<FCosmSignalStatus>& GetStatuses() const { return Statuses; }
 	FCosmSignalStatus GetVesselStatus(FName VesselId) const;
 	const TArray<FCosmSignalTerminal>& GetTerminals() const { return Terminals; }
+	/** Ground stations plus the capped set used for route solving. */
+	const TArray<FCosmSignalTerminal>& GetRoutedTerminals() const { return RoutedTerminals; }
 	const TArray<FCosmSignalBody>& GetBodies() const { return LastBodies; }
 	FString GetStatusText() const;
 
@@ -68,6 +78,11 @@ private:
 	TArray<FVector> GroundStationLocalOffsets;
 
 	TArray<FCosmSignalTerminal> Terminals;
+	TArray<FCosmSignalTerminal> RoutedTerminals;
+	/** Sparse 10k routing is cached; endpoint positions still sync each frame. */
+	double LastSparseBuildRealSec = -1.0;
+	int32 LastSparseTerminalCount = -1;
+	TFuture<TArray<FCosmSignalStatus>> SparseFuture;
 	TArray<FCosmSignalStatus> Statuses;
 	TArray<FCosmSignalBody> LastBodies;
 	float RefreshTimer = 0.0f;

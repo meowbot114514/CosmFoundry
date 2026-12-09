@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "scenario_id": "PERF-000",
+  "name": "WorldSmoke",
+  "description": "3 s baseline run in the normal Entry world: time, origin, orbit, vessel rails, PQS tick.",
+  "test": "CosmFoundry.Performance.WorldSmoke",
+  "clock_mode": "realtime",
+  "frame_cap": 0,
+  "warmup_seconds": 0,
+  "measure_seconds": 3,
+  "iterations": 1,
+  "seed": 20261209,
+  "arguments": [
+    "-nullrhi"
+  ]
+}

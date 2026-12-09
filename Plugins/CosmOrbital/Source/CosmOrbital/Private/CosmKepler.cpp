@@ -1,9 +1,32 @@
 #include "CosmKepler.h"
 
 #include "CosmArchTrace.h"
+#include "Performance/CosmPerf.h"
 
 namespace
 {
+	struct FKeplerPerfMetrics
+	{
+		CosmPerf::FCosmPerfMetricHandle SolveCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.kepler_solve_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle SolveMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.kepler_solve_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle StateToElementsCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.state_to_elements_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Orbital"));
+		CosmPerf::FCosmPerfMetricHandle StateToElementsMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.orbital.state_to_elements_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Orbital"));
+	};
+
+	FKeplerPerfMetrics& GetKeplerPerfMetrics()
+	{
+		static FKeplerPerfMetrics Metrics;
+		return Metrics;
+	}
+
 	const double TwoPi = 2.0 * UE_DOUBLE_PI;
 
 	FORCEINLINE double WrapPos(double Angle)
@@ -36,6 +59,11 @@ namespace
 bool CosmKepler::SolveState(const FOrbitalElements& E, double ParentGM, double UniverseTimeSec, FOrbitalState& OutState)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SolveState"), TEXT("Orbit"));
+	FCosmPerfDurationScope PerfScope(GetKeplerPerfMetrics().SolveMs);
+	if (CosmPerf::IsCapturing())
+	{
+		CosmPerf::AddCounter(GetKeplerPerfMetrics().SolveCount);
+	}
 	const double a = E.SemiMajorAxisM;
 	const double e = E.Eccentricity;
 
@@ -133,6 +161,11 @@ bool CosmKepler::SolveState(const FOrbitalElements& E, double ParentGM, double U
 bool CosmKepler::StateToElements(const FVector& PosM, const FVector& VelMps, double ParentGM, double UniverseTimeSec, FOrbitalElements& OutElements)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("StateToElements"), TEXT("Orbit"));
+	FCosmPerfDurationScope PerfScope(GetKeplerPerfMetrics().StateToElementsMs);
+	if (CosmPerf::IsCapturing())
+	{
+		CosmPerf::AddCounter(GetKeplerPerfMetrics().StateToElementsCount);
+	}
 	if (ParentGM <= 0.0)
 	{
 		return false;

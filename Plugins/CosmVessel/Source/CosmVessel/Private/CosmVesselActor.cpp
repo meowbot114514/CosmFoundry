@@ -24,6 +24,59 @@
 #include "CosmTimeSubsystem.h"
 #include "CosmosEventBus.h"
 #include "CosmVesselAssembler.h"
+#include "Performance/CosmPerf.h"
+
+namespace
+{
+	struct FVesselPerfMetrics
+	{
+		CosmPerf::FCosmPerfMetricHandle TickMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.tick_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle TickCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.tick_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle RailsUpdateMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.rails_update_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle RailsUpdateCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.rails_update_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle ManualIntegrationMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.manual_integration_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle ManualIntegrationCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.manual_integration_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle ManualSubsteps = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.manual_substeps"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle SasUpdateMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.sas_update_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle SasUpdateCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.sas_update_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle StageEventCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.stage_event_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle ModeTransitionCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.mode_transition_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle RailsEvent = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.mode_rails_event"),
+			ECosmPerfMetricType::Event, TEXT("event"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle ManualEvent = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.mode_manual_event"),
+			ECosmPerfMetricType::Event, TEXT("event"), TEXT("Vessel"));
+	};
+
+	FVesselPerfMetrics& GetVesselPerfMetrics()
+	{
+		static FVesselPerfMetrics Metrics;
+		return Metrics;
+	}
+}
 
 AVessel::AVessel()
 {
@@ -134,6 +187,7 @@ void AVessel::BeginPlay()
 	BodyMesh->SetLinearDamping(0.0f);
 	BodyMesh->SetAngularDamping(0.35f);
 	CosmRocketFx::CreatePlume(this, BodyMesh, EnginePlume, FVector(0.0, 0.0, -1250.0));
+	bLastPerfOnRails = bOnRails;
 }
 
 void AVessel::RestoreFlightState(int32 Stage, double InFuelKg)
@@ -199,6 +253,52 @@ void AVessel::RestoreStageFuelState(
 		StageFuelKg[Index] = FMath::Clamp(Value, 0.0, Cap);
 	}
 	FuelKg = GetTotalActiveFuelKg();
+	UpdatePhysicsMass();
+}
+
+FCosmVesselRuntimeState AVessel::CaptureRuntimeState() const
+{
+	FCosmVesselRuntimeState State;
+	State.CurrentStage = CurrentStage;
+	State.StageFuelKg = StageFuelKg;
+	State.Throttle = Throttle;
+	State.SasMode = static_cast<uint8>(SasMode);
+	State.SasHoldRotation = SasHoldRotation;
+	State.SasNodeDirection = SasNodeDirection;
+	State.bSasTargetValid = bSasTargetValid;
+	State.ManualAngularVelocityLocalRad = ManualAngularVelocityLocalRad;
+	State.bLandedSleep = bLandedSleep;
+	State.bStrutsEnabled = bStrutsEnabled;
+	State.bStructuralFailure = bStructuralFailure;
+	State.HeatFluxWm2 = HeatFluxWm2;
+	State.HeatTempK = HeatTempK;
+	State.ActorRotation = GetActorRotation();
+	State.GuidanceDirection = AutomationCommand.GuidanceDirection;
+	State.GuidanceThrottleAxis = AutomationCommand.ThrottleAxis;
+	return State;
+}
+
+void AVessel::ApplyRuntimeState(const FCosmVesselRuntimeState& State)
+{
+	if (!VesselDefinition)
+	{
+		return;
+	}
+	RestoreStageFuelState(State.CurrentStage, State.StageFuelKg);
+	Throttle = FMath::Clamp(State.Throttle, 0.0, 1.0);
+	SasMode = static_cast<ECosmVesselSasMode>(State.SasMode);
+	SasHoldRotation = State.SasHoldRotation;
+	SasNodeDirection = State.SasNodeDirection;
+	bSasTargetValid = State.bSasTargetValid;
+	ManualAngularVelocityLocalRad = State.ManualAngularVelocityLocalRad;
+	bLandedSleep = State.bLandedSleep;
+	bStrutsEnabled = State.bStrutsEnabled;
+	bStructuralFailure = State.bStructuralFailure;
+	HeatFluxWm2 = State.HeatFluxWm2;
+	HeatTempK = State.HeatTempK;
+	SetActorRotation(State.ActorRotation);
+	AutomationCommand.GuidanceDirection = State.GuidanceDirection;
+	AutomationCommand.ThrottleAxis = State.GuidanceThrottleAxis;
 	UpdatePhysicsMass();
 }
 
@@ -741,6 +841,8 @@ void AVessel::SetDeepSpacePointMass(bool bEnabled)
 void AVessel::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	FCosmPerfDurationScope PerfTick(GetVesselPerfMetrics().TickMs);
+	CosmPerf::AddCounter(GetVesselPerfMetrics().TickCount);
 
 	UWorld* World = GetWorld();
 	if (!World)
@@ -753,6 +855,15 @@ void AVessel::Tick(float DeltaTime)
 	if (!Origin || !Orbit || !Time)
 	{
 		return;
+	}
+
+	if (bLastPerfOnRails != bOnRails)
+	{
+		bLastPerfOnRails = bOnRails;
+		CosmPerf::AddCounter(GetVesselPerfMetrics().ModeTransitionCount);
+		CosmPerf::AddEvent(bOnRails
+			? GetVesselPerfMetrics().RailsEvent
+			: GetVesselPerfMetrics().ManualEvent);
 	}
 
 	if (CosmCheats::bInfiniteFuel)
@@ -841,10 +952,33 @@ void AVessel::Tick(float DeltaTime)
 			PhysicsDelta = FMath::Clamp(
 				Time->GetUniverseTime() - LastStateUniverseTimeSec, 0.0, 1.0);
 		}
-		IntegrateManualFlight(PhysicsDelta);
+		// Fixed simulation steps keep the integrator and ground-contact model
+// independent of render FPS.  A 5 FPS frame must not silently drop physics
+// time; the backlog is caught up over the next frames.
+		constexpr double FixedSimStepSec = 1.0 / 120.0;
+		constexpr double MaxCatchupSec = 0.5;
+		constexpr int32 MaxCatchupSteps = 60;
+		PendingManualSimSec = FMath::Min(
+			PendingManualSimSec + PhysicsDelta, MaxCatchupSec);
+		int32 CatchupSteps = 0;
+		while (PendingManualSimSec >= FixedSimStepSec
+			&& CatchupSteps < MaxCatchupSteps)
+		{
+			IntegrateManualFlight(FixedSimStepSec);
+			PendingManualSimSec -= FixedSimStepSec;
+			++CatchupSteps;
+		}
+		// Integrate the sub-step remainder every frame.  Leaving it queued
+		// makes the vessel visual lag the terrain by up to 8.3 ms at 144 Hz,
+		// which reads as relative jitter between the craft and the surface.
+		if (PendingManualSimSec > UE_DOUBLE_SMALL_NUMBER)
+		{
+			IntegrateManualFlight(PendingManualSimSec);
+			PendingManualSimSec = 0.0;
+		}
 		if (bPlayerControlled || !AutomationCommand.GuidanceDirection.IsNearlyZero())
 		{
-			ApplySas(PhysicsDelta);
+			ApplySas(FMath::Min(PhysicsDelta, 0.1));
 		}
 	}
 
@@ -1262,6 +1396,8 @@ void AVessel::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 
 void AVessel::AdvanceRails()
 {
+	FCosmPerfDurationScope PerfScope(GetVesselPerfMetrics().RailsUpdateMs);
+	CosmPerf::AddCounter(GetVesselPerfMetrics().RailsUpdateCount);
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -1378,6 +1514,8 @@ void AVessel::SyncManualFrameFromUniverse()
 
 void AVessel::IntegrateManualFlight(double DeltaSeconds)
 {
+	FCosmPerfDurationScope PerfScope(GetVesselPerfMetrics().ManualIntegrationMs);
+	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualIntegrationCount);
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -1616,6 +1754,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	const int32 Substeps = FMath::Clamp(
 		FMath::CeilToInt32(static_cast<float>(SimSeconds / MaxSubstepSeconds)),
 		1, MaxSubsteps);
+	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualSubsteps, Substeps);
 	const double SubDelta = SimSeconds / static_cast<double>(Substeps);
 
 	for (int32 Step = 0; Step < Substeps; ++Step)
@@ -1988,6 +2127,8 @@ void AVessel::InputCycleSas()
 
 void AVessel::ApplySas(double DeltaSeconds)
 {
+	FCosmPerfDurationScope PerfScope(GetVesselPerfMetrics().SasUpdateMs);
+	CosmPerf::AddCounter(GetVesselPerfMetrics().SasUpdateCount);
 	if (SasMode == ECosmVesselSasMode::Off || bLandedSleep)
 	{
 		return;
@@ -2176,6 +2317,7 @@ void AVessel::InputToggleManual()
 
 void AVessel::InputStage()
 {
+	CosmPerf::AddCounter(GetVesselPerfMetrics().StageEventCount);
 	if (!VesselDefinition)
 	{
 		return;
@@ -2463,6 +2605,16 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 	}
 }
 
+void AVessel::SetViewerCameraDistance(
+	float ArmLengthCm, const FVector& SocketOffsetCm)
+{
+	if (CameraBoom)
+	{
+		CameraBoom->TargetArmLength = FMath::Max(ArmLengthCm, 50.0f);
+		CameraBoom->SocketOffset = SocketOffsetCm;
+	}
+}
+
 void AVessel::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
@@ -2485,6 +2637,14 @@ void AVessel::PossessedBy(AController* NewController)
 	bManualControlOverride = NewController != nullptr;
 	if (NewController && bOnRails)
 	{
+		// Signal probes have no main engine. Dropping them onto the manual
+		// integrator added no control value and produced unstable/odd orbits
+		// when a stress satellite was promoted. Keep engine-less probes on
+		// their analytic rails; the camera, SAS and vessel menu remain live.
+		if (Stats.MaxThrustN <= 0.0)
+		{
+			return;
+		}
 		LeaveRailsNow();
 	}
 }

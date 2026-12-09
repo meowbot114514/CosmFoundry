@@ -7,9 +7,74 @@
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
 #include "CosmPlanetVisual.h"
+#include "Performance/CosmPerf.h"
 
 namespace
 {
+	struct FPqsPerfMetrics
+	{
+		CosmPerf::FCosmPerfMetricHandle TickMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.tick_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle TickCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.tick_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle QuadtreeMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.quadtree_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle BuildQueueMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.build_queue_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle ChunkBuildCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.chunk_build_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle ChunkBuildMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.chunk_build_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle ChunkUploadMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.chunk_upload_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle CollisionBuildCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.collision_build_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle CollisionBuildMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.collision_build_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle NeighborCheckCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.neighbor_check_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle NeighborRebuildCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.neighbor_rebuild_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle NeighborRebuildMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.neighbor_rebuild_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle EvictCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.evict_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle VisibleChunks = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.visible_chunks"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle DisplayLeaves = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.display_leaves"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle PendingBuilds = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.pending_builds"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle BuildQueueLength = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.build_queue"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle FixedLodCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.fixed_lod_change_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Planetary.PQS"));
+	};
+
+	FPqsPerfMetrics& GetPqsPerfMetrics()
+	{
+		static FPqsPerfMetrics Metrics;
+		return Metrics;
+	}
+
 	UMaterialInterface* ResolveWireframeMaterial()
 	{
 		static TWeakObjectPtr<UMaterialInterface> Cache;
@@ -152,6 +217,7 @@ void UCosmTerrainLODComponent::InitPlanet(ACosmPlanetActor* InPlanet)
 
 void UCosmTerrainLODComponent::SetFixedLOD(bool bEnabled, int32 Level)
 {
+	CosmPerf::AddCounter(GetPqsPerfMetrics().FixedLodCount);
 	bFixedLOD = bEnabled;
 	if (bFixedLOD)
 	{
@@ -207,6 +273,7 @@ FVector UCosmTerrainLODComponent::ComputeQuadCenterUniM(const FCosmQuadId& Quad,
 
 void UCosmTerrainLODComponent::UpdateQuadtree()
 {
+	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().QuadtreeMs);
 	const ACosmPlanetActor* Planet = PlanetActor.Get();
 	UWorld* World = GetWorld();
 	if (!Planet || !Planet->GetPlanetDefinition() || !World)
@@ -689,6 +756,7 @@ bool UCosmTerrainLODComponent::IsChunkBuilt(const FCosmQuadId& Quad) const
 
 void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 {
+	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().BuildQueueMs);
 	ACosmPlanetActor* Planet = PlanetActor.Get();
 	UWorld* World = GetWorld();
 	if (!Planet || !World || !Planet->GetSampler() || !Planet->GetPlanetDefinition())
@@ -794,17 +862,20 @@ void UCosmTerrainLODComponent::StartChunkBuild(
 	const int32 Resolution = GridRes;
 	const bool bAddSkirts = !bNoSkirts;
 
+	CosmPerf::AddCounter(GetPqsPerfMetrics().ChunkBuildCount);
 	Async(EAsyncExecution::ThreadPool,
 		[Result, Promise, Sampler, Definition, Resolution,
 			bTwoSidedMaterial, Neighbors, bAddSkirts]()
 		{
 			// Use the planet center as the mesh build origin. The result stays
 			// body-relative even if the planet moves before the upload.
+			const double BuildStartSec = FPlatformTime::Seconds();
 			Result->bSuccess = CosmBuildChunkMesh(
 				*Sampler, *Definition, FVector::ZeroVector, Result->Quad, Resolution,
 				Result->MeshData, Result->CenterRelM, Result->CenterHeightM,
 				bTwoSidedMaterial, Neighbors, /*bFanEdges=*/true,
 				bAddSkirts);
+			Result->BuildMs = (FPlatformTime::Seconds() - BuildStartSec) * 1000.0;
 			Promise->SetValue(Result);
 		});
 }
@@ -855,6 +926,8 @@ UProceduralMeshComponent* UCosmTerrainLODComponent::AcquireChunkMesh()
 
 void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 {
+	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().ChunkUploadMs);
+	CosmPerf::RecordDuration(GetPqsPerfMetrics().ChunkBuildMs, Result.BuildMs);
 	ACosmPlanetActor* Planet = PlanetActor.Get();
 	if (!Planet)
 	{
@@ -1029,12 +1102,14 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 	FCosmChunkEntry& Entry,
 	bool bForce)
 {
+	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().CollisionBuildMs);
 	ACosmPlanetActor* Planet = PlanetActor.Get();
 	if (!Planet || (Entry.bCollisionBuilt && !bForce)
 		|| !Planet->GetSampler() || !Planet->GetPlanetDefinition())
 	{
 		return;
 	}
+	CosmPerf::AddCounter(GetPqsPerfMetrics().CollisionBuildCount);
 
 	FCosmChunkMeshData MeshData;
 	FVector CenterRelM = FVector::ZeroVector;
@@ -1203,10 +1278,13 @@ void UCosmTerrainLODComponent::MaybeRebuildNeighborEdges(FCosmChunkEntry& Entry)
 	}
 	++NeighborChecksThisFrame;
 
+	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().NeighborRebuildMs);
+	CosmPerf::AddCounter(GetPqsPerfMetrics().NeighborCheckCount);
 	const FCosmChunkNeighborLevels Current =
 		QueryNeighborLevels(Entry.Quad, DisplayLeaves, true);
 	if (NeedsEdgeRebuild(Entry.Neighbors, Current, Entry.Quad.Level))
 	{
+		CosmPerf::AddCounter(GetPqsPerfMetrics().NeighborRebuildCount);
 		StartChunkBuild(Entry.Quad, Current, /*bRebuild=*/true);
 	}
 }
@@ -1277,6 +1355,7 @@ void UCosmTerrainLODComponent::EvictStaleChunks()
 				Entry->CollisionMesh->DestroyComponent();
 			}
 			Chunks.Remove(Candidate.Key);
+			CosmPerf::AddCounter(GetPqsPerfMetrics().EvictCount);
 			--Excess;
 		}
 	}
@@ -1329,6 +1408,8 @@ void UCosmTerrainLODComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().TickMs);
+	CosmPerf::AddCounter(GetPqsPerfMetrics().TickCount);
 
 	MeshUpdatesThisFrame = 0;
 	if (!bInitialized || bSuppressed || bStreamingFrozen)
@@ -1340,6 +1421,17 @@ void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	UpdateQuadtree();
 	ProcessBuildQueue(ChunksBuiltPerFrame);
 	SweepHiddenChunks();
+
+	{
+		FPqsPerfMetrics& Metrics = GetPqsPerfMetrics();
+		CosmPerf::SetGauge(Metrics.BuildQueueLength, BuildQueue.Num());
+		CosmPerf::SetGauge(Metrics.PendingBuilds, PendingBuilds.Num());
+		CosmPerf::SetGauge(Metrics.DisplayLeaves, DisplayLeaves.Num());
+		if ((FrameCounter % 300u) == 0)
+		{
+			CosmPerf::SetGauge(Metrics.VisibleChunks, GetVisibleChunkCount());
+		}
+	}
 
 	if ((FrameCounter & 255u) == 0)
 	{

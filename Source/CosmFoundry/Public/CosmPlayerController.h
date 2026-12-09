@@ -393,6 +393,27 @@ public:
 	void CosmDemoExperience();
 	UFUNCTION(Exec)
 	void CosmDevConsole();
+	UFUNCTION(Exec)
+	void CosmPerfStats();
+	UFUNCTION(Exec)
+	void CosmSwarmNear();
+	UFUNCTION(Exec)
+	void CosmSwarmOrbits(int32 bEnable = 1);
+	UFUNCTION(Exec)
+	void CosmSwarmDebug();
+	UFUNCTION(Exec)
+	void CosmSwarmSwitchTest();
+	FTimerHandle SwarmSwitchTestTimer;
+	int32 SwarmSwitchTestStep = 0;
+	void RunSwarmSwitchTestStep();
+	UFUNCTION(Exec)
+	void CosmSwarmFocus(FName Id);
+	void FocusSwarmVessel(FName Id);
+	UFUNCTION(Exec)
+	void CosmSwarmWarpTest();
+	FTimerHandle SwarmWarpTestTimer;
+	int32 SwarmWarpTestStep = 0;
+	void RunSwarmWarpTestStep();
 
 	UFUNCTION(Exec)
 	void CosmArchTab(int32 Index);
@@ -913,6 +934,9 @@ protected:
 	TSharedPtr<SEditableTextBox> DevConsoleInput;
 	TSharedPtr<STextBlock> DevConsoleOutput;
 	bool bDevConsoleOpen = false;
+	double PerfWindowSec = 0.0;
+	int32 PerfWindowFrames = 0;
+	double PerfWindowMaxMs = 0.0;
 	void TrySetupDemoBase();
 	void UpdateDemoFlow();
 	void OnDemoReturnToBase();
