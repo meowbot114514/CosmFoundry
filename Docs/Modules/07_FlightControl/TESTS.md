@@ -15,6 +15,7 @@
 | FLT-A07 | `CosmFoundry.Flight.AutoTransferToDustmoon` / `BackgroundTransferAfterSwitch` | 月球任务等待实际点火窗口，换船后的窗口加速遵守后台飞船倍率限制 | CI |
 | FLT-A08 | `CosmFoundry.Baseline.LandingAndEva` | 从第一人称出舱后恢复船体显示，初始相机朝向原船，其他飞船留在同一世界，PQS 步行、跳跃和回收 | PASS（2026-12-05，无渲染和离屏渲染） |
 | FLT-A09 | `CosmFoundry.Baseline.PartMassAndThrust` | 三部件样船在真空关 SAS 后，偏置引擎耗油并产生预期力矩和转动 | PASS（2026-12-05，游戏无渲染） |
+| FLT-A10 | `CosmFoundry.Performance.ManualScale` | 1/10/50 艘 manual 船：tick、积分、substeps、SAS、全局 rails/manual 计数 | PASS |
 
 ## 2. 多星球 QA（控制器入口）
 

@@ -9,7 +9,45 @@
 #include "CosmConstructionSite.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmosEventBus.h"
+#include "Performance/CosmPerf.h"
 #include "Stats/Stats.h"
+
+namespace
+{
+	struct FColonyPerfMetrics
+	{
+		CosmPerf::FCosmPerfMetricHandle TickMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.colony.build.tick_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Colony.Build"));
+		CosmPerf::FCosmPerfMetricHandle TickCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.colony.build.tick_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Colony.Build"));
+		CosmPerf::FCosmPerfMetricHandle BuildingCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.colony.build.building_count"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Colony.Build"));
+		CosmPerf::FCosmPerfMetricHandle PlacementMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.colony.build.placement_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Colony.Build"));
+		CosmPerf::FCosmPerfMetricHandle PlacementCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.colony.build.placement_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Colony.Build"));
+		CosmPerf::FCosmPerfMetricHandle PlacementFailedCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.colony.build.placement_failed_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Colony.Build"));
+		CosmPerf::FCosmPerfMetricHandle ConstructionCompleteCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.colony.build.construction_complete_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Colony.Build"));
+		CosmPerf::FCosmPerfMetricHandle ConstructionCompleteEvent = CosmPerf::RegisterMetric(
+			TEXT("cosm.colony.build.construction_complete_event"),
+			ECosmPerfMetricType::Event, TEXT("event"), TEXT("Colony.Build"));
+	};
+
+	FColonyPerfMetrics& GetColonyPerfMetrics()
+	{
+		static FColonyPerfMetrics Metrics;
+		return Metrics;
+	}
+}
 
 void UCosmBuildManager::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -29,12 +67,22 @@ void UCosmBuildManager::Deinitialize()
 void UCosmBuildManager::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	FCosmPerfDurationScope PerfScope(GetColonyPerfMetrics().TickMs);
+	CosmPerf::AddCounter(GetColonyPerfMetrics().TickCount);
 	PlacedBuildings.RemoveAll([](const auto& Site) { return !IsValid(Site.Get()); });
+	CosmPerf::SetGauge(GetColonyPerfMetrics().BuildingCount, PlacedBuildings.Num());
 	UCosmColonySubsystem* Colony = GetWorld()
 		? GetWorld()->GetSubsystem<UCosmColonySubsystem>() : nullptr;
 	for (ACosmConstructionSite* Site : PlacedBuildings)
 	{
+		const EConstructionState PreviousState = Site->State;
 		Site->AdvanceConstruction(DeltaTime);
+		if (PreviousState != EConstructionState::Active
+			&& Site->State == EConstructionState::Active)
+		{
+			CosmPerf::AddCounter(GetColonyPerfMetrics().ConstructionCompleteCount);
+			CosmPerf::AddEvent(GetColonyPerfMetrics().ConstructionCompleteEvent);
+		}
 		if (Colony && Site->GetPersistentId().IsValid())
 		{
 			Colony->UpdateBuildingState(
@@ -397,8 +445,10 @@ void UCosmBuildManager::UpdateGhostPlacement(const FHitResult& Hit, const FCosmS
 bool UCosmBuildManager::ConfirmPlacement()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("ConfirmPlacement"), TEXT("Colony"));
+	FCosmPerfDurationScope PerfScope(GetColonyPerfMetrics().PlacementMs);
 	if (!Ghost || !bGhostValid || !ActiveDef)
 	{
+		CosmPerf::AddCounter(GetColonyPerfMetrics().PlacementFailedCount);
 		return false;
 	}
 
@@ -413,12 +463,14 @@ bool UCosmBuildManager::ConfirmPlacement()
 		if (!Colony->CanAffordBuilding(
 			Planet, Ghost->GetTileId().CellIndex, *ActiveDef, Error))
 		{
+			CosmPerf::AddCounter(GetColonyPerfMetrics().PlacementFailedCount);
 			UE_LOG(LogTemp, Warning, TEXT("Colony placement rejected: %s"), *Error);
 			return false;
 		}
 		if (!Colony->PlaceBuilding(
 			Planet, Ghost->GetTileId().CellIndex, BuildingId, *ActiveDef, ColonyId, Error))
 		{
+			CosmPerf::AddCounter(GetColonyPerfMetrics().PlacementFailedCount);
 			UE_LOG(LogTemp, Warning, TEXT("Colony placement rejected: %s"), *Error);
 			return false;
 		}
@@ -445,6 +497,8 @@ bool UCosmBuildManager::ConfirmPlacement()
 
 	// Chain a fresh ghost so placing stays fluid.
 	SpawnGhost();
+	CosmPerf::AddCounter(GetColonyPerfMetrics().PlacementCount);
+	CosmPerf::SetGauge(GetColonyPerfMetrics().BuildingCount, PlacedBuildings.Num());
 	return true;
 }
 

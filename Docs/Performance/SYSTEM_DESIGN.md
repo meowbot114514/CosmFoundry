@@ -1,6 +1,6 @@
 # CosmFoundry 性能监测系统设计与 Phase 1 说明
 
-> 状态：Phase 1 已完成；Phase 2 的 Vessel 与 PQS 埋点已接入并通过编译/世界 smoke，Colony 与场景 runner 待做。
+> 状态：Phase 1 已完成；Phase 2 的 Time/Origin/Orbital/Vessel/PQS/Colony 埋点均已接入；Phase 3 的 smoke 场景 runner 已可用，完整场景矩阵与回归比较器待做。
 > 基线：`feature/performance-observability`（从 `79c17ef` 创建的工作分支）。
 > 相关文档：[Phase 0 代码审查](CODE_AUDIT.md)、[性能测试计划](../../Tests/PerformancePlan.md)。
 
@@ -97,8 +97,8 @@ Phase 1 只有 `frame_time_ms` 和 `memory_mb` 可用；`game_thread_ms`、`rend
 ### 4.2 热路径
 
 - 计数器/Gauge：原子 count/sum/last/min/max，不写缓冲区。
-- Duration/Event：写线程本地的固定大小 ring（65536 条），无锁、无分配、无字符串。
-- Duration 分布采用确定性降采样：每个指标最多保留约 2K~10K 个样本，stride 随调用次数翻倍；`count/sum/min/max` 仍精确。
+- Duration/Event：写线程本地的固定大小 ring（131072 条），无锁、无分配、无字符串。
+- Duration 分布采用确定性降采样：每个指标最多保留约 1K~5K 个样本，stride 随调用次数翻倍；`count/sum/min/max` 仍精确。131072 容量是为 100 条 rail records、约 5 秒高帧率场景校准的；更长的 soak 需要继续观察 `dropped_samples`。
 - Event 不降采样；超过 ring 容量才丢，并计入 `dropped_samples`。
 - 每帧只由模块级 `FTickableGameObject` 采样一次帧时间；每 30 帧采样一次进程内存。
 - 文件写入只在 `Export()`；每帧不写 JSON/CSV、不 `UE_LOG`。
@@ -233,6 +233,21 @@ cosm.planetary.pqs.fixed_lod_change_count counter  count
 - `collision_build_count` 和 `evict_count` 只统计实际执行/淘汰的数量，不统计提前返回。
 - 不改变 PQS 的 tick group、异步预算、邻居重建条件或碰撞一致性。
 
+### 5.6 Colony
+
+```text
+cosm.colony.build.tick_ms                       duration ms
+cosm.colony.build.tick_count                    counter  count
+cosm.colony.build.building_count                gauge    count
+cosm.colony.build.placement_ms                  duration ms
+cosm.colony.build.placement_count               counter  count
+cosm.colony.build.placement_failed_count        counter  count
+cosm.colony.build.construction_complete_count   counter  count
+cosm.colony.build.construction_complete_event   event    event
+```
+
+只测已实现的建筑放置/施工路径；不包含居民 AI、寻路或完整资源网络。
+
 ## 6. 使用方式
 
 ### 6.1 C++
@@ -282,12 +297,59 @@ CosmPerfStatus            打印当前 run 状态
 CosmPerfExport [Dir]      导出最后一次完成的 run
 ```
 
-### 6.3 自动化测试
+### 6.3 自动化测试与场景 runner
 
 ```powershell
 .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Performance
 .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Performance.WorldSmoke
+.\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Performance.PQSSmoke
+
+# 场景 runner（JSON 配置）
+.\Scripts\Test\RunPerformanceTests.ps1 -Scenario PERF-001
+.\Scripts\Test\RunPerformanceTests.ps1 -Scenario all -Iterations 3
 ```
+
+场景配置位于 `Scripts/Test/Performance/Scenarios/`，说明见
+`Scripts/Test/Performance/README.md`。Runner 会注入 Git commit/branch、
+scenario id、seed、clock mode、frame cap 和 measure 秒数，并检查
+`TEST COMPLETE. EXIT CODE: 0`。
+
+场景支持 `variants` 矩阵，例如：
+
+```json
+"variants": [
+  { "id": "n1", "arguments": [ "-CosmPerfVesselCount=1" ] },
+  { "id": "n10", "arguments": [ "-CosmPerfVesselCount=10" ] }
+]
+```
+
+每个 variant 生成独立场景 ID（如 `PERF-002-n10`）和独立报告，便于逐级比较。
+
+### 6.4 基线与回归比较
+
+```powershell
+# 从最近的报告生成同机基线（默认每个场景取最近 3 次）
+.\Scripts\Test\NewPerformanceBaseline.ps1 `
+  -Scenario all -Runs 3 `
+  -Thresholds .\Scripts\Test\Performance\Thresholds.json `
+  -Output .\Tests\PerformanceBaselines\local.json
+
+# 跑场景并立即比较
+.\Scripts\Test\RunPerformanceTests.ps1 `
+  -Scenario PERF-003 `
+  -Baseline .\Tests\PerformanceBaselines\local.json `
+  -Thresholds .\Scripts\Test\Performance\Thresholds.json
+```
+
+比较器只比较同一场景、同一指标，默认使用 P95；`lower` 指标变差为回归，
+`higher` 指标下降为回归。输出 `Compare-*.json` 和退出码；基线机器与当前机器
+不一致时至少给出 WARNING。阈值配置见
+`Scripts/Test/Performance/Thresholds.json`。
+
+基线至少要取 3 次运行的**中位数**；单次基线会被亚毫秒级抖动放大（例如
+`pqs.tick_ms` 从 0.0001 到 0.0002 就是 100%）。比较器默认跳过基线 P95 低于
+0.01 ms 的指标；需要更严的阈值时在 `Thresholds.json` 中按指标覆盖
+`warning_relative` / `fail_relative` / `min_absolute`。
 
 `WorldSmoke` 在真实 `/Engine/Maps/Entry` 游戏中开始 Run、采集 3 秒、结束并导出。报告写入：
 
@@ -322,42 +384,60 @@ Saved/TestReports/Performance/PERF-001-WORLD-SMOKE/<RunId>/
 | `RunTests.ps1 -Game -TestFilter CosmFoundry.Performance.WorldSmoke` | 1/1 通过，生成报告 |
 | `RunTests.ps1 -Game -TestFilter CosmFoundry.Performance.PQSSmoke` | 1/1 通过，生成报告 |
 | `RunTests.ps1 -Game -TestFilter CosmFoundry.Performance` | 2/2 通过（WorldSmoke + PQSSmoke） |
-| 玩法基线第一次尝试 | 进程在 `LandingAndEva` 地图重建时以 exit -1 结束；日志无测试失败，属于引擎 `GPU Scene Lights is stale` 的已知诊断/闪退，重试通过 |
+| `RunPerformanceTests.ps1 -Scenario PERF-001` | PASS，dropped=0 |
+| `RunPerformanceTests.ps1 -Scenario PERF-002` | PASS，100 records，dropped=0 |
+| `RunPerformanceTests.ps1 -Scenario PERF-007` | PASS，dropped=0 |
+| `RunPerformanceTests.ps1 -Scenario PERF-003` | PASS，1x/10x/100x/1000x 的 requested/effective/measured 一致 |
+| `RunPerformanceTests.ps1 -Scenario PERF-004` | PASS，10 个 manual 船 |
+| `RunPerformanceTests.ps1 -Scenario PERF-009` | PASS，10 次 rebase 断言 |
+| `RunPerformanceTests.ps1 -Scenario all`（单点 smoke） | 6/6 PASS，dropped=0（`Runner-20261209-170729.csv`） |
+| `RunPerformanceTests.ps1` variant 矩阵 | PERF-002 5/5、PERF-004 3/3、PERF-005 3/3、PERF-007 3/3、PERF-008 3/3、PERF-009 3/3 全部 PASS |
+| `RunPerformanceTests.ps1 -Scenario PERF-006` | PASS，Dustmoon 捕获，fuel 14200 → 7521 kg |
+| `RunPerformanceTests.ps1 -Scenario PERF-003`（5 倍率） | PASS，100000× requested，effective/measured 被 cap 到 1000× |
+| `RunPerformanceTests.ps1 -Scenario PERF-000` | PASS，dropped=0（WorldSmoke 更名） |
+| `RunPerformanceTests.ps1 -Scenario PERF-011` | PASS，60.0 s soak，125699 帧，dropped=0 |
+| `CosmFoundry.Performance.SOITransition` | 1/1 PASS（120 m/s 进入 Dustmoon SOI） |
+| `CosmFoundry.Performance.ColonyScale` | 1/1 PASS（雷达殖民地建筑） |
+| `NewPerformanceBaseline.ps1` + `ComparePerformance.ps1` | 自身对比 PASS；合成 +50% `rebase_ms` 被判定 FAIL |
+| GitHub Actions `performance.yml` | 已添加 workflow_dispatch + nightly；尚未在 self-hosted runner 实际执行 |
+| 玩法基线重试 | 17/17 通过；仍偶尔受引擎 `GPU Scene Lights is stale` ensure 影响，需要 CI 重试策略 |
 
-WorldSmoke 最新报告（`PERF-001-WORLD-SMOKE-20261209-071015-002`）：`result=PASS`、`dropped_samples=0`、6205 帧，`rails_update_count=6205`，说明 rails 路径已被实际测量。
+最新 runner 报告：
 
-PQS smoke 最新报告（`PERF-007-PQS-SMOKE-20261209-071007-001`）：`result=PASS`、`dropped_samples=0`、1897 帧。关键指标：
-
-```text
-pqs.tick_ms             count 9355
-pqs.quadtree_ms         count 1897, mean 3.27 ms
-pqs.chunk_build_count   755
-pqs.chunk_build_ms      755, mean 3.0 ms
-pqs.collision_build_count 359
-pqs.neighbor_check_count 34431（修正后只统计实际邻居查询）
-pqs.visible_chunks      669（1 Hz 采样）
-pqs.display_leaves      687
-```
-
-这些数字只用于证明链路可用，不作为跨机器门槛。
+| 场景 | RunId | 帧数 | 关键值 |
+|---|---|---|---|
+| PERF-000 | `PERF-000-20261209-101328-001` | 6730 | WorldSmoke，`rails_update_count` 与帧数一致 |
+| PERF-001 | 外部 `RunPackagedChecks.ps1` | - | PackagedFrameBaseline；本轮未重新打包 |
+| PERF-002 | `PERF-002-n500-20261209-111143-001` | - | 1/10/50/100/500 records 全部 PASS |
+| PERF-003 | `PERF-003-20261209-114748-001` | - | 1/10/100/1000/100000×；100000× 被 cap 到 1000× |
+| PERF-004 | `PERF-004-n50-20261209-111447-001` | - | 1/10/50 manual 船全部 PASS |
+| PERF-005 | `PERF-005-v480-20261209-113806-001` | - | 120/240/480 m/s 进入 Dustmoon SOI 全部 PASS |
+| PERF-006 | `PERF-006-20261209-114246-001` | - | 后台转移到 Dustmoon，fuel 14200 → 7521 kg |
+| PERF-007 | `PERF-007-lod6-20261209-114642-001` | - | dynamic + LOD4/6 全部 PASS |
+| PERF-008 | `PERF-008-alt10-20261209-113432-001` | - | 100/50/10 km 动态 LOD 全部 PASS |
+| PERF-009 | `PERF-009-n200-20261209-110640-001` | - | 10/50/200 次 rebase 全部 PASS |
+| PERF-010 | `PERF-010-20261209-102752-001` | - | 雷达殖民地建筑，build tick/建筑数有值 |
+| PERF-011 | `PERF-011-20261209-101114-001` | 125699 | 60 s soak，dropped=0 |
 
 这些数字只用于证明链路可用，不作为跨机器门槛。
 
 ## 9. 已知限制
 
 1. `game_thread_ms` / `render_thread_ms` / `gpu_frame_ms` 当前为 unavailable；GPU 时间来源未验证，不能填猜测值。
-2. 没有独立场景 JSON/runner；目前用自动化测试和 `WorldSmoke` 验证。Phase 3 再实现 `RunPerformanceTests.ps1` 与场景配置。
-3. Colony 埋点尚未接入（Phase 2 后续批次）；Vessel/PQS 已接入，但还没有对应的大规模专用场景。
-4. `git_commit`/`git_branch` 需要由脚本或环境变量注入；C++ 不读取 `.git`。
-5. 报告 schema 为 1，尚未做历史基线比较器。
-6. 世界存档 schema 未改变（仍为 5）；性能报告 schema 独立。
-7. 报告中的 `dropped_samples` 只在 Event ring 溢出时出现；Duration 降采样不算丢样，但会反映在 `retained` 小于 `count`。
+2. `PERF-001 PackagedFrameBaseline` 仍由既有 `RunPackagedChecks.ps1` 承担，本轮没有重新打包/重跑；runner 的 `PERF-000` 是 WorldSmoke，不能替代 600 帧 packaged baseline。
+3. `PERF-006` 已完成一次真实转移（43 s，fuel 14200 → 7521 kg）；后台换船/长时间转移仍需单独压力场景。
+4. `PERF-007` 固定 LOD 只覆盖 4/6；LOD 10/12 在 10 km 下会产生过多 chunk，当前不作为门禁。
+5. `PERF-010` 是雷达殖民地 smoke，不是建筑数量阶梯；`PERF-011` 是 60 秒进程内 soak，尚未验证跨 `OpenLevel` 的长会话连续性。
+6. `PERF-012/013` 仍等资源系统/Agent 模块。
+7. 回归比较器已实现，基线是机器本地文件；CI workflow 已加入，但尚未在 self-hosted runner 上实测阈值稳定性。
+8. 报告 schema 为 1；`git_commit`/`git_branch` 由 runner 注入，C++ 不读取 `.git`。
+9. 世界存档 schema 未改变（仍为 5）；性能报告 schema 独立。
+10. `dropped_samples` 只反映 Event ring 溢出；Duration 降采样不算丢样，但 `retained` 会小于 `count`。
 
 ## 10. 下一阶段
 
-1. Vessel：Rails/Manual 数量、积分子步、Aero/SAS 耗时、模式/分级事件。
-2. PQS：visible chunks、pending builds、chunk build/upload/collision/neighbor rebuild、LOD 转变。
-3. Colony：建筑数、放置耗时、施工完成事件；不虚构居民 AI/资源网络。
-4. `RunPerformanceTests.ps1` + `Scripts/Test/Performance/Scenarios/*.json`。
-5. 基线比较器与 PASS/WARNING/FAIL 阈值配置。
-6. 报告关联 `git_commit`/`run_id`，并评估 CI 机器是否具备 UE 5.8/渲染能力。
+1. 重跑 packaged 600 帧 baseline，确认既有路径与新报告链路兼容。
+2. 在 self-hosted runner 上运行 `performance.yml`，校准 CI 阈值/重试策略。
+3. 视需要扩展 PQS 固定 LOD 8（需评估 chunk 数量/内存）和 Colony 建筑数量阶梯。
+4. 跨 `OpenLevel` 长会话 soak、peak memory、game/render thread/GPU 指标。
+5. 更新模块 `TESTS.md/STATUS.md` 与 `Docs/README.md` 索引。

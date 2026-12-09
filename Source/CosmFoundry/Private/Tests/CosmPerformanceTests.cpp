@@ -3,15 +3,21 @@
 #include "Misc/AutomationTest.h"
 
 #include "Async/ParallelFor.h"
+#include "CosmOrbitSubsystem.h"
+#include "CosmOriginSubsystem.h"
 #include "CosmPlayerController.h"
+#include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
+#include "CosmVesselAssembler.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Performance/CosmPerf.h"
 #include "Serialization/JsonReader.h"
@@ -213,7 +219,7 @@ bool FCosmPerfBufferOverflowTest::RunTest(const FString& Parameters)
 	const CosmPerf::FCosmPerfMetricHandle Event = CosmPerf::RegisterMetric(
 		TEXT("test.overflow.event"),
 		ECosmPerfMetricType::Event, TEXT("event"), TEXT("Test"));
-	constexpr int32 SampleCount = 70000;
+	constexpr int32 SampleCount = 140000;
 	for (int32 Index = 0; Index < SampleCount; ++Index)
 	{
 		CosmPerf::AddEvent(Event);
@@ -331,9 +337,18 @@ namespace
 	{
 	public:
 		explicit FCosmPerfWorldSmokeCommand(
-			FAutomationTestBase& InTest, bool bInPqsDrop = false)
-			: Test(InTest), bPqsDrop(bInPqsDrop)
+			FAutomationTestBase& InTest,
+			bool bInPqsDrop = false,
+			bool bInOrbitalScale = false,
+			int32 InVesselCount = 100)
+			: Test(InTest)
+			, bPqsDrop(bInPqsDrop)
+			, bOrbitalScale(bInOrbitalScale)
+			, VesselCount(InVesselCount)
 		{
+			double DropAltitudeM = 10000.0;
+			FParse::Value(FCommandLine::Get(), TEXT("CosmPerfDropAltitude="), DropAltitudeM);
+			PqsDropAltitudeM = FMath::Clamp(DropAltitudeM, 1000.0, 120000.0);
 		}
 
 		virtual bool Update() override
@@ -398,25 +413,45 @@ namespace
 					CosmPerf::EndRun();
 				}
 				FCosmPerfRunMetadata Metadata;
-				Metadata.ScenarioId = bPqsDrop
-					? TEXT("PERF-007-PQS-SMOKE")
-					: TEXT("PERF-001-WORLD-SMOKE");
+				Metadata.ScenarioId = bOrbitalScale
+					? TEXT("PERF-002-ORBITAL-SCALE")
+					: (bPqsDrop
+						? TEXT("PERF-007-PQS-SMOKE")
+						: TEXT("PERF-001-WORLD-SMOKE"));
+				FString ScenarioOverride;
+				if (FParse::Value(FCommandLine::Get(),
+					TEXT("CosmPerfScenario="), ScenarioOverride)
+					&& !ScenarioOverride.IsEmpty())
+				{
+					Metadata.ScenarioId = ScenarioOverride;
+				}
 				Metadata.Mode = ECosmPerfMode::Counters;
 				Metadata.MapOrWorld = World->GetMapName();
 				Metadata.WarmupSeconds = 0.0;
-				Metadata.MeasureSeconds = bPqsDrop ? 8.0 : 3.0;
+				Metadata.MeasureSeconds = bOrbitalScale ? 5.0 : (bPqsDrop ? 8.0 : 3.0);
+				float MeasureOverride = 0.0f;
+				if (FParse::Value(FCommandLine::Get(),
+					TEXT("CosmPerfMeasureSeconds="), MeasureOverride)
+					&& MeasureOverride > 0.0f)
+				{
+					Metadata.MeasureSeconds = MeasureOverride;
+				}
 				Metadata.Iterations = 1;
 				if (!Test.TestTrue(TEXT("World smoke starts a run"),
 					CosmPerf::BeginRun(Metadata)))
 				{
 					return true;
 				}
-				if (bPqsDrop)
+				if (bOrbitalScale)
+				{
+					Controller->CosmSignalSatelliteStress(VesselCount);
+				}
+				else if (bPqsDrop)
 				{
 					if (AVessel* Vessel = Cast<AVessel>(Controller->GetPawn()))
 					{
 						FString Message;
-						Vessel->DropAtAltitude(10000.0, Message);
+						Vessel->DropAtAltitude(PqsDropAltitudeM, Message);
 						Test.AddInfo(FString::Printf(
 							TEXT("PQS smoke drop: %s"), *Message));
 					}
@@ -464,12 +499,25 @@ namespace
 			Test.TestTrue(TEXT("Vessel tick instrumentation is populated"),
 				VesselTicks && VesselTicks->Count > 0);
 
-			if (!bPqsDrop)
+			if (!bPqsDrop && !bOrbitalScale)
 			{
 				const FCosmPerfMetricSummary* RailsUpdates =
 					FindMetric(Report, TEXT("cosm.vessel.rails_update_count"));
 				Test.TestTrue(TEXT("Rails update instrumentation is populated"),
 					RailsUpdates && RailsUpdates->Count > 0);
+			}
+
+			if (bOrbitalScale)
+			{
+				const FCosmPerfMetricSummary* Records =
+					FindMetric(Report, TEXT("cosm.vessel.record_count"));
+				Test.TestTrue(TEXT("Orbital scale creates swarm records"),
+					Records && Records->Last >= VesselCount * 0.9);
+				const FCosmPerfMetricSummary* SwarmUpdates =
+					FindMetric(Report, TEXT("cosm.vessel.swarm_update_ms"));
+				Test.TestTrue(TEXT("Swarm orbit update is measured"),
+					SwarmUpdates && SwarmUpdates->Count > 0);
+				Controller->CosmSignalSatelliteClear();
 			}
 
 			const FCosmPerfMetricSummary* PqsTicks =
@@ -514,8 +562,11 @@ namespace
 		double Deadline = 0.0;
 		double StartedSec = 0.0;
 		double MeasureSeconds = 3.0;
+		double PqsDropAltitudeM = 10000.0;
 		bool bStarted = false;
 		bool bPqsDrop = false;
+		bool bOrbitalScale = false;
+		int32 VesselCount = 100;
 	};
 
 	constexpr EAutomationTestFlags WorldSmokeFlags =
@@ -543,6 +594,21 @@ bool FCosmPerfPqsSmokeTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 	AddCommand(new FCosmPerfWorldSmokeCommand(*this, true));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPerfOrbitalScaleSmokeTest,
+	"CosmFoundry.Performance.OrbitalScaleSmoke",
+	WorldSmokeFlags)
+
+bool FCosmPerfOrbitalScaleSmokeTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	int32 VesselCount = 100;
+	FParse::Value(FCommandLine::Get(), TEXT("CosmPerfVesselCount="), VesselCount);
+	VesselCount = FMath::Clamp(VesselCount, 1, 50000);
+	AddCommand(new FCosmPerfWorldSmokeCommand(*this, false, true, VesselCount));
 	return true;
 }
 

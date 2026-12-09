@@ -30,6 +30,15 @@
 - [可扩展飞船群架构](SCALABLE_VESSEL_SWARM.md)
 - [10k 星群当前问题交接](SWARM_OPEN_ISSUES.md)
 
+## 性能测试
+
+- [性能系统设计](Performance/SYSTEM_DESIGN.md)
+- [Phase 0 审计](Performance/CODE_AUDIT.md)
+- [性能测试计划](../Tests/PerformancePlan.md)
+- [Runner 与场景说明](../Scripts/Test/Performance/README.md)
+- [同机基线](Performance/SYSTEM_DESIGN.md#64-基线与回归比较)
+- [阈值配置](../Scripts/Test/Performance/Thresholds.json)
+
 ## 运行时与调试
 
 - [阶段 0 游戏行为基线](../Tests/Stage0Baseline.md)

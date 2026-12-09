@@ -19,10 +19,10 @@
 
 namespace
 {
-	constexpr int32 MaxRecordsPerThread = 65536;
+	constexpr int32 MaxRecordsPerThread = 131072;
 	constexpr int32 MaxMetrics = 1024;
 	/** Keep percentile samples bounded per metric; counters stay exact. */
-	constexpr int64 TargetDurationSamples = 2048;
+	constexpr int64 TargetDurationSamples = 1024;
 	constexpr int32 MaxFrameSamples = 200000;
 	constexpr int32 MaxReportedEvents = 4096;
 
@@ -153,7 +153,7 @@ namespace
 		int32 RunCounter = 0;
 	};
 
-	FCosmPerfState& State()
+	FCosmPerfState& PerfState()
 	{
 		// Deliberately leaked: workers and static scopes can still reach it
 		// during engine teardown.
@@ -182,7 +182,7 @@ namespace
 
 	FCosmPerfThreadBuffer* GetThreadBuffer()
 	{
-		if (!State().bAccepting.load(std::memory_order_acquire))
+		if (!PerfState().bAccepting.load(std::memory_order_acquire))
 		{
 			return nullptr;
 		}
@@ -191,8 +191,8 @@ namespace
 			FCosmPerfThreadBuffer* NewBuffer = new FCosmPerfThreadBuffer();
 			NewBuffer->ThreadId = FPlatformTLS::GetCurrentThreadId();
 			{
-				FScopeLock Lock(&State().RegistryLock);
-				State().ThreadBuffers.Add(NewBuffer);
+				FScopeLock Lock(&PerfState().RegistryLock);
+				PerfState().ThreadBuffers.Add(NewBuffer);
 			}
 			GThreadBuffer = NewBuffer;
 		}
@@ -202,7 +202,7 @@ namespace
 	void RecordSample(int32 MetricIndex, double Value)
 	{
 		if (MetricIndex < 0
-			|| MetricIndex >= State().NumMetrics.load(std::memory_order_acquire))
+			|| MetricIndex >= PerfState().NumMetrics.load(std::memory_order_acquire))
 		{
 			return;
 		}
@@ -214,7 +214,7 @@ namespace
 		}
 
 		Buffer->ActiveWriters.fetch_add(1, std::memory_order_acq_rel);
-		if (!State().bAccepting.load(std::memory_order_acquire))
+		if (!PerfState().bAccepting.load(std::memory_order_acquire))
 		{
 			Buffer->ActiveWriters.fetch_sub(1, std::memory_order_release);
 			return;
@@ -239,8 +239,8 @@ namespace
 
 	void ResetThreadBuffers()
 	{
-		FScopeLock Lock(&State().RegistryLock);
-		for (FCosmPerfThreadBuffer* Buffer : State().ThreadBuffers)
+		FScopeLock Lock(&PerfState().RegistryLock);
+		for (FCosmPerfThreadBuffer* Buffer : PerfState().ThreadBuffers)
 		{
 			Buffer->Count.store(0, std::memory_order_relaxed);
 			Buffer->Dropped.store(0, std::memory_order_relaxed);
@@ -251,11 +251,11 @@ namespace
 	{
 		for (int32 Guard = 0; Guard < 2000; ++Guard)
 		{
-			bool bAnyWriter = State().MetricWriters.load(std::memory_order_acquire) != 0;
+			bool bAnyWriter = PerfState().MetricWriters.load(std::memory_order_acquire) != 0;
 			if (!bAnyWriter)
 			{
-				FScopeLock Lock(&State().RegistryLock);
-				for (FCosmPerfThreadBuffer* Buffer : State().ThreadBuffers)
+				FScopeLock Lock(&PerfState().RegistryLock);
+				for (FCosmPerfThreadBuffer* Buffer : PerfState().ThreadBuffers)
 				{
 					if (Buffer->ActiveWriters.load(std::memory_order_acquire) != 0)
 					{
@@ -363,6 +363,24 @@ namespace
 				Metadata.Seed = Seed;
 			}
 		}
+		if (Metadata.ClockMode.IsEmpty())
+		{
+			Metadata.ClockMode = CommandLineValue(TEXT("CosmPerfClockMode="));
+			if (Metadata.ClockMode.IsEmpty())
+			{
+				Metadata.ClockMode = TEXT("realtime");
+			}
+		}
+		if (Metadata.FrameCap <= 0)
+		{
+			int32 FrameCap = 0;
+			if (FParse::Value(FCommandLine::Get(), TEXT("CosmPerfFrameCap="), FrameCap))
+			{
+				Metadata.FrameCap = FMath::Max(FrameCap, 0);
+			}
+		}
+		Metadata.bDeterministic =
+			FParse::Param(FCommandLine::Get(), TEXT("Deterministic"));
 		if (Metadata.StartUtc.IsEmpty())
 		{
 			Metadata.StartUtc = FDateTime::UtcNow().ToIso8601();
@@ -372,7 +390,7 @@ namespace
 			FString Scenario = Metadata.ScenarioId.IsEmpty()
 				? FString(TEXT("PERF")) : Metadata.ScenarioId;
 			const FString Stamp = FDateTime::UtcNow().ToString(TEXT("%Y%m%d-%H%M%S"));
-			const int32 Sequence = ++State().RunCounter;
+			const int32 Sequence = ++PerfState().RunCounter;
 			Metadata.RunId = FString::Printf(
 				TEXT("%s-%s-%03d"), *Scenario, *Stamp, Sequence);
 		}
@@ -382,7 +400,7 @@ namespace
 
 	void AggregateReport()
 	{
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		FCosmPerfRunReport Report;
 		Report.Metadata = S.Metadata;
 		Report.Metadata.MeasuredFrames = S.FrameSamples.Num();
@@ -632,7 +650,7 @@ namespace CosmPerf
 {
 	void SetMode(ECosmPerfMode NewMode)
 	{
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		S.Mode.store(NewMode, std::memory_order_relaxed);
 		const bool bNowCapturing = S.bRunning.load(std::memory_order_acquire)
 			&& NewMode != ECosmPerfMode::Off;
@@ -646,17 +664,17 @@ namespace CosmPerf
 
 	ECosmPerfMode GetMode()
 	{
-		return State().Mode.load(std::memory_order_relaxed);
+		return PerfState().Mode.load(std::memory_order_relaxed);
 	}
 
 	bool IsRunning()
 	{
-		return State().bRunning.load(std::memory_order_acquire);
+		return PerfState().bRunning.load(std::memory_order_acquire);
 	}
 
 	bool IsCapturing()
 	{
-		return State().bCapturing.load(std::memory_order_relaxed);
+		return PerfState().bCapturing.load(std::memory_order_relaxed);
 	}
 
 	bool IsTrace()
@@ -676,7 +694,7 @@ namespace CosmPerf
 		}
 
 		const FName MetricName(Name);
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		FScopeLock Lock(&S.RegistryLock);
 		if (const int32* Found = S.MetricIndex.Find(MetricName))
 		{
@@ -705,7 +723,7 @@ namespace CosmPerf
 		{
 			return FCosmPerfMetricHandle{};
 		}
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		FScopeLock Lock(&S.RegistryLock);
 		if (const int32* Found = S.MetricIndex.Find(FName(Name)))
 		{
@@ -719,17 +737,17 @@ namespace CosmPerf
 		FCosmPerfMetricState* GetMetricState(int32 Index)
 		{
 			if (Index < 0
-				|| Index >= State().NumMetrics.load(std::memory_order_acquire))
+				|| Index >= PerfState().NumMetrics.load(std::memory_order_acquire))
 			{
 				return nullptr;
 			}
-			return State().Metrics[Index];
+			return PerfState().Metrics[Index];
 		}
 	}
 
 	void AddCounter(FCosmPerfMetricHandle Handle, int64 Delta)
 	{
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		FMetricWriterScope Writer(S);
 		if (!S.bAccepting.load(std::memory_order_acquire))
 		{
@@ -747,7 +765,7 @@ namespace CosmPerf
 
 	void SetGauge(FCosmPerfMetricHandle Handle, double Value)
 	{
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		FMetricWriterScope Writer(S);
 		if (!S.bAccepting.load(std::memory_order_acquire))
 		{
@@ -766,7 +784,7 @@ namespace CosmPerf
 
 	void RecordDuration(FCosmPerfMetricHandle Handle, double DurationMs)
 	{
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		FMetricWriterScope Writer(S);
 		if (!S.bAccepting.load(std::memory_order_acquire))
 		{
@@ -792,7 +810,7 @@ namespace CosmPerf
 
 	void AddEvent(FCosmPerfMetricHandle Handle)
 	{
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		FMetricWriterScope Writer(S);
 		if (!S.bAccepting.load(std::memory_order_acquire))
 		{
@@ -854,7 +872,7 @@ namespace CosmPerf
 
 	bool BeginRun(const FCosmPerfRunMetadata& InMetadata)
 	{
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		if (S.bRunning.load(std::memory_order_acquire))
 		{
 			return false;
@@ -909,7 +927,7 @@ namespace CosmPerf
 
 	void EndRun()
 	{
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		if (!S.bRunning.load(std::memory_order_acquire))
 		{
 			return;
@@ -930,19 +948,19 @@ namespace CosmPerf
 
 	const FCosmPerfRunReport& GetLastReport()
 	{
-		return State().LastReport;
+		return PerfState().LastReport;
 	}
 
 	FString GetRunId()
 	{
-		return State().LastReport.Metadata.RunId.IsEmpty()
-			? State().Metadata.RunId
-			: State().LastReport.Metadata.RunId;
+		return PerfState().LastReport.Metadata.RunId.IsEmpty()
+			? PerfState().Metadata.RunId
+			: PerfState().LastReport.Metadata.RunId;
 	}
 
 	FString GetScenarioId()
 	{
-		return State().Metadata.ScenarioId;
+		return PerfState().Metadata.ScenarioId;
 	}
 
 	void AddAssertion(const TCHAR* Name, bool bPassed, const TCHAR* Detail)
@@ -951,20 +969,20 @@ namespace CosmPerf
 		Assertion.Name = Name ? Name : TEXT("");
 		Assertion.bPassed = bPassed;
 		Assertion.Detail = Detail ? Detail : TEXT("");
-		State().Assertions.Add(MoveTemp(Assertion));
+		PerfState().Assertions.Add(MoveTemp(Assertion));
 	}
 
 	void AddWarning(const TCHAR* Warning)
 	{
 		if (Warning && *Warning)
 		{
-			State().Warnings.Add(Warning);
+			PerfState().Warnings.Add(Warning);
 		}
 	}
 
 	void CaptureFrameSample(const FCosmPerfSample& Sample)
 	{
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		FScopeLock Lock(&S.FrameLock);
 		if (!S.bCapturing.load(std::memory_order_acquire))
 		{
@@ -982,17 +1000,17 @@ namespace CosmPerf
 
 	void SetUniverseTime(double TimeSec)
 	{
-		State().UniverseTime.store(TimeSec, std::memory_order_relaxed);
+		PerfState().UniverseTime.store(TimeSec, std::memory_order_relaxed);
 	}
 
 	double GetUniverseTime()
 	{
-		return State().UniverseTime.load(std::memory_order_relaxed);
+		return PerfState().UniverseTime.load(std::memory_order_relaxed);
 	}
 
 	int32 GetDroppedSampleCount()
 	{
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		int32 Dropped = S.FrameSamplesDropped;
 		FScopeLock Lock(&S.RegistryLock);
 		for (FCosmPerfThreadBuffer* Buffer : S.ThreadBuffers)
@@ -1004,7 +1022,7 @@ namespace CosmPerf
 
 	FString GetStatusLine()
 	{
-		FCosmPerfState& S = State();
+		FCosmPerfState& S = PerfState();
 		return FString::Printf(
 			TEXT("CosmPerf: running=%d mode=%d run=%s scenario=%s frames=%d dropped=%d metrics=%d"),
 			S.bRunning.load(std::memory_order_relaxed) ? 1 : 0,

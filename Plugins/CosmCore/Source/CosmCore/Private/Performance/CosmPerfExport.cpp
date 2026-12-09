@@ -58,6 +58,9 @@ namespace
 		Obj->SetNumberField(TEXT("resolution_y"), Metadata.ResolutionY);
 		Obj->SetStringField(TEXT("map_or_world"), Metadata.MapOrWorld);
 		Obj->SetNumberField(TEXT("seed"), Metadata.Seed);
+		Obj->SetStringField(TEXT("clock_mode"), Metadata.ClockMode);
+		Obj->SetNumberField(TEXT("frame_cap"), Metadata.FrameCap);
+		Obj->SetBoolField(TEXT("deterministic"), Metadata.bDeterministic);
 		Obj->SetStringField(TEXT("start_utc"), Metadata.StartUtc);
 		Obj->SetNumberField(TEXT("warmup_seconds"), Metadata.WarmupSeconds);
 		Obj->SetNumberField(TEXT("measure_seconds"), Metadata.MeasureSeconds);

@@ -39,6 +39,13 @@
 | 自动化测试 | 28/28 通过（本模块 2 项 + 4 项 warp policy + 4 项地图遮挡） |
 | 手工 | 存档写入/启动读档已实测：120 km 飞船位置/速度/轨道恢复；多船分离后存档→重启读档恢复两艘船与地图标记 |
 
+## 3.1 性能回归（2026-12-09）
+
+- 时间/原点/轨道已接入 `CosmPerf` Counters/Trace 埋点；报告与存档 schema 独立。
+- `CosmFoundry.Performance.ApiLifecycle` / `ThreadSafety` / `BufferOverflow` / `ExportReports` 4/4 通过。
+- `WorldSmoke`、`TimeWarpSweep`（含 100000× cap）、`OriginRebase`（10/50/200）通过。
+- 全量编辑器 62/62；玩法基线 17/17；详细场景与阈值见 [性能测试计划](../../../Tests/PerformancePlan.md)。
+
 ## 4. 已知风险
 
 1. **殖民地/任务未入档**：schema 2 保存飞船/天体/session，殖民地与任务状态仍为空。

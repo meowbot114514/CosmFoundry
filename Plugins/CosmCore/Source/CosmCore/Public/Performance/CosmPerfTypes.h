@@ -53,6 +53,12 @@ struct FCosmPerfRunMetadata
 	FString MapOrWorld;
 	int32 Seed = 0;
 
+	/** realtime | fixed_step; how the runner drove the engine clock. */
+	FString ClockMode;
+	/** 0 = uncapped; otherwise the runner's -FPS value. */
+	int32 FrameCap = 0;
+	bool bDeterministic = false;
+
 	FString StartUtc;
 	double WarmupSeconds = 0.0;
 	double MeasureSeconds = 0.0;

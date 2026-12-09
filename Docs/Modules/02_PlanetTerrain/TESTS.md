@@ -23,6 +23,8 @@
 | PLAN-A14 | `CosmFoundry.Colony.HexGrid.Stability` | 同频重建确定、单元数、12 个五边形、面积和=球面积 | PASS |
 | PLAN-A15 | `CosmFoundry.Colony.HexGrid.Neighbors` | 邻接对称、边数=角点数、无自环 | PASS |
 | PLAN-A16 | `CosmFoundry.Colony.HexGrid.Lookup` | 中心/随机方向/角点查询与暴力最近中心一致 | PASS |
+| PLAN-A17 | `CosmFoundry.Performance.PQSSmoke` | 10 km 动态 PQS：quadtree/build queue/chunk build/upload/collision/neighbor 指标 | PASS |
+| PLAN-A18 | `PERF-007` / `PERF-008` 矩阵 | 固定 LOD 4/6；100/50/10 km 动态下降；均由 runner variants 执行 | PASS |
 
 ### PLAN-A01 细节
 

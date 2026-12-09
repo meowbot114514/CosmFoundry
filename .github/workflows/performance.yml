@@ -1,0 +1,73 @@
+name: Performance Smoke
+
+on:
+  push:
+    branches:
+      - feature/performance-observability
+    paths:
+      - ".github/workflows/performance.yml"
+      - "Scripts/Test/**"
+      - "Source/CosmFoundry/Private/Tests/CosmPerformance*"
+      - "Plugins/CosmCore/Source/CosmCore/**/Performance/**"
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "Scenario id or 'all'"
+        required: false
+        default: "PERF-003"
+      baseline:
+        description: "Optional baseline JSON for comparison"
+        required: false
+        default: ""
+  schedule:
+    # Nightly at 03:17 UTC (11:17 Asia/Shanghai).
+    - cron: "17 3 * * *"
+
+jobs:
+  performance-smoke:
+    runs-on: [ self-hosted, Windows, ue5 ]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Verify engine
+        shell: pwsh
+        run: |
+          if (-not $env:UE_5_8_ROOT) { throw "UE_5_8_ROOT is not set on the runner" }
+          $editor = Join-Path $env:UE_5_8_ROOT "Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+          if (-not (Test-Path $editor)) { throw "UnrealEditor-Cmd.exe not found: $editor" }
+          Write-Host "UE root: $env:UE_5_8_ROOT"
+
+      - name: Build editor
+        shell: pwsh
+        run: .\Scripts\Build\Build.ps1 -Target CosmFoundryEditor -Configuration Development -UseUBA
+
+      - name: Performance API tests
+        shell: pwsh
+        run: .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Performance
+
+      - name: Performance scenarios
+        shell: pwsh
+        run: |
+          $scenario = "${{ github.event.inputs.scenario }}"
+          if (-not $scenario) { $scenario = "PERF-003" }
+          $baseline = "${{ github.event.inputs.baseline }}"
+          $runArgs = @("-Scenario", $scenario)
+          if ($baseline) {
+            $runArgs += @("-Baseline", $baseline, "-Thresholds", ".\Scripts\Test\Performance\Thresholds.json")
+          }
+          & .\Scripts\Test\RunPerformanceTests.ps1 @runArgs
+          exit $LASTEXITCODE
+
+      - name: Upload reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-reports
+          path: |
+            Saved/Logs/Perf-*.log
+            Saved/TestReports/Performance/
+          if-no-files-found: ignore

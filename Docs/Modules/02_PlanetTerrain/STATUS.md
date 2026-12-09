@@ -256,6 +256,14 @@ QA 入口：
 -Scenario hold22    22 km AGL，隐藏 shell
 ```
 
+## 7.1 性能回归（2026-12-09）
+
+- PQS 已接入 tick/quadtree/build queue/chunk build/upload/collision/neighbor/evict 指标。
+- `CosmFoundry.Performance.PQSSmoke` 在 10 km 动态 LOD 通过。
+- PERF-007：dynamic + 固定 LOD 4/6 通过；LOD 8+ 在 10 km 下 chunk 数过大，暂不作为门禁。
+- PERF-008：100/50/10 km 动态下降 3/3 通过。
+- 全量编辑器 62/62、玩法基线 17/17；场景详见 [性能测试计划](../../../Tests/PerformancePlan.md)。
+
 ## 8. PQS 问题清单（A–D）
 
 | 问题 | 根因 | 状态 | 证据 |

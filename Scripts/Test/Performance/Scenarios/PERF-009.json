@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "scenario_id": "PERF-009",
+  "name": "OriginRebaseStress",
+  "description": "Origin rebase ladder: 10/50/200 teleports across the 50 km threshold; mapping invariant and cost.",
+  "test": "CosmFoundry.Performance.OriginRebase",
+  "clock_mode": "realtime",
+  "frame_cap": 0,
+  "warmup_seconds": 0,
+  "measure_seconds": 0,
+  "iterations": 1,
+  "seed": 20261209,
+  "arguments": [
+    "-nullrhi"
+  ],
+  "variants": [
+    { "id": "n10", "arguments": [ "-CosmPerfRebaseSteps=10" ] },
+    { "id": "n50", "arguments": [ "-CosmPerfRebaseSteps=50" ] },
+    { "id": "n200", "arguments": [ "-CosmPerfRebaseSteps=200" ] }
+  ]
+}

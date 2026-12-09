@@ -15,6 +15,8 @@
 | CORE-A06 | `CosmFoundry.Core.SaveRoundTrip` | 写盘/读回时间、天体、飞船位置/燃料、VAB、landing/handoff；schema 拒绝 | PASS |
 | CORE-A07 | `CosmFoundry.Core.PlanetFrameAlignment` | 移动 SOI 锚点、同帧行星 Actor 变换、SOI 交班和两次连续 rebase | PASS |
 | CORE-A08 | `CosmFoundry.Persistence.SaveSurfaceFlight` / `ResumeSurfaceFlight` | 写入有效地表飞行存档，拒绝引用缺失天体的副本，跨进程恢复有效存档 | CI |
+| CORE-A09 | `CosmFoundry.Performance.ApiLifecycle` / `ThreadSafety` / `BufferOverflow` / `ExportReports` | Perf run 生命周期、线程聚合、有界缓冲、JSON/CSV 导出 | PASS |
+| CORE-A10 | `CosmFoundry.Performance.WorldSmoke` / `TimeWarpSweep` / `OriginRebase` | 真实世界 Time/Origin/Orbital 链路、1/10/100/1000/100000× warp、10/50/200 次 rebase | PASS |
 
 ### CORE-A01 现状
 
