@@ -207,7 +207,7 @@ void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
 	FVector ProxyScale(1.0, 1.0, 1.0);
 	for (const FCosmVesselRecord& Record : Records)
 	{
-		if (!Record.Definition)
+		if (!IsValid(Record.Definition))
 		{
 			continue;
 		}
@@ -313,7 +313,7 @@ void UCosmVesselSimulationSubsystem::PromoteNearby(
 AVessel* UCosmVesselSimulationSubsystem::ActivateRecord(FCosmVesselRecord& Record)
 {
 	UWorld* World = GetWorld();
-	if (!World || !Record.Definition)
+	if (!World || !IsValid(Record.Definition))
 	{
 		return nullptr;
 	}

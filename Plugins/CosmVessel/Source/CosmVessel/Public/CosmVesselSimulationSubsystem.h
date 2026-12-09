@@ -58,7 +58,9 @@ private:
 	AVessel* ActivateRecord(FCosmVesselRecord& Record);
 	void DeactivateRecord(FCosmVesselRecord& Record);
 
+	UPROPERTY()
 	TArray<FCosmVesselRecord> Records;
+	UPROPERTY()
 	TWeakObjectPtr<ACosmVesselSwarmRenderer> SwarmRenderer;
 	TMap<uint32, FCosmBodyInfo> CachedBodies;
 	double LastOrbitUpdateSec = -1.0;
