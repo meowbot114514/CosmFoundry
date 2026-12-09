@@ -1,4 +1,4 @@
-#include "CosmTileAttributes.h"
+﻿#include "CosmTileAttributes.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -15,7 +15,7 @@
 
 namespace
 {
-	ACosmPlanetActor* SpawnTestPlanet(UWorld& World, UPlanetDefinition*& OutDefinition)
+	ACosmPlanetActor* SpawnTileAttributesTestPlanet(UWorld& World, UPlanetDefinition*& OutDefinition)
 	{
 		UPlanetDefinition* Definition = NewObject<UPlanetDefinition>(&World);
 		Definition->DisplayName = FText::FromString(TEXT("TileTest"));
@@ -98,7 +98,7 @@ bool FCosmTileAttributesDeterministicTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT { World->DestroyWorld(false); };
 
 	UPlanetDefinition* Definition = nullptr;
-	ACosmPlanetActor* Planet = SpawnTestPlanet(*World, Definition);
+	ACosmPlanetActor* Planet = SpawnTileAttributesTestPlanet(*World, Definition);
 	if (!TestNotNull(TEXT("Planet actor"), Planet) || !TestNotNull(TEXT("Sampler"), Planet->GetSampler()))
 	{
 		return false;
@@ -161,7 +161,7 @@ bool FCosmTileAttributesBiomeTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT { World->DestroyWorld(false); };
 
 	UPlanetDefinition* Definition = nullptr;
-	ACosmPlanetActor* Planet = SpawnTestPlanet(*World, Definition);
+	ACosmPlanetActor* Planet = SpawnTileAttributesTestPlanet(*World, Definition);
 	if (!TestNotNull(TEXT("Planet actor"), Planet) || !TestNotNull(TEXT("Definition"), Definition))
 	{
 		return false;
@@ -212,7 +212,7 @@ bool FCosmTileTerrainReadOnlyTest::RunTest(const FString& Parameters)
 	ON_SCOPE_EXIT { World->DestroyWorld(false); };
 
 	UPlanetDefinition* Definition = nullptr;
-	ACosmPlanetActor* Planet = SpawnTestPlanet(*World, Definition);
+	ACosmPlanetActor* Planet = SpawnTileAttributesTestPlanet(*World, Definition);
 	if (!TestNotNull(TEXT("Planet actor"), Planet) || !TestNotNull(TEXT("Sampler"), Planet->GetSampler()))
 	{
 		return false;

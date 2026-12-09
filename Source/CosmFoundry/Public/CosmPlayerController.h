@@ -20,9 +20,11 @@ class UCosmColonySubsystem;
 class ACosmColonyViewPawn;
 class SCosmArchWindow;
 class SCosmColonyScreen;
+class SEditableTextBox;
+class STextBlock;
+class SWidget;
 struct FCosmLandingSite;
 struct FCosmVesselFlightState;
-class SWidget;
 class FReply;
 
 /**
@@ -389,6 +391,8 @@ public:
 	/** One-shot end-to-end demo: radar colony, district build, map, satellite net. */
 	UFUNCTION(Exec)
 	void CosmDemoExperience();
+	UFUNCTION(Exec)
+	void CosmDevConsole();
 
 	UFUNCTION(Exec)
 	void CosmArchTab(int32 Index);
@@ -899,6 +903,16 @@ protected:
 	int32 DemoExperienceStep = 0;
 	int32 DemoExperienceFailures = 0;
 	void RunDemoExperienceStep();
+
+	/** Temporary on-screen console opener. */
+	void CreateDevConsoleOverlay();
+	void ToggleDevConsole();
+	void ExecuteDevConsoleCommand();
+	TSharedPtr<SWidget> DevConsoleRoot;
+	TSharedPtr<SWidget> DevConsolePanel;
+	TSharedPtr<SEditableTextBox> DevConsoleInput;
+	TSharedPtr<STextBlock> DevConsoleOutput;
+	bool bDevConsoleOpen = false;
 	void TrySetupDemoBase();
 	void UpdateDemoFlow();
 	void OnDemoReturnToBase();

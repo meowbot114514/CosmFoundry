@@ -41,6 +41,7 @@
 #include "Templates/TypeHash.h"
 #include "Templates/Function.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
@@ -404,6 +405,7 @@ void ACosmPlayerController::BeginPlay()
 	CreateVirtualControlPanel();
 	CreateFlightHud();
 	CreateArchWindow();
+	CreateDevConsoleOverlay();
 
 	// Headless smoke hook: launch with -CosmAutoTransferSmoke. The timer gives
 	// the world/vessel one tick to finish setup, then exits after the smoke
@@ -566,6 +568,7 @@ void ACosmPlayerController::BeginPlay()
 		InputComponent->BindAction(TEXT("ToggleControlPanel"), IE_Pressed, this, &ACosmPlayerController::OnToggleControlPanel);
 		InputComponent->BindAction(TEXT("ToggleArchWindow"), IE_Pressed, this, &ACosmPlayerController::OnToggleArchWindow);
 		InputComponent->BindAction(TEXT("ToggleColonyScreen"), IE_Pressed, this, &ACosmPlayerController::OnToggleColonyScreen);
+	InputComponent->BindAction(TEXT("ToggleDevConsole"), IE_Pressed, this, &ACosmPlayerController::ToggleDevConsole);
 	InputComponent->BindAction(TEXT("ToggleColonyOverview"), IE_Pressed, this, &ACosmPlayerController::OnToggleColonyOverview);
 		InputComponent->BindAction(TEXT("DebugShowcase"), IE_Pressed, this, &ACosmPlayerController::CosmColonyShowcase);
 		InputComponent->BindAction(TEXT("Circularize"), IE_Pressed, this, &ACosmPlayerController::MissionCircularize);
@@ -671,6 +674,7 @@ void ACosmPlayerController::RegisterDefaultMappings()
 	AddAction("ToggleControlPanel", EKeys::Zero);
 	AddAction("ToggleArchWindow", EKeys::F10);
 	AddAction("ToggleColonyScreen", EKeys::Q);
+	AddAction("ToggleDevConsole", EKeys::BackSpace);
 	AddAction("ToggleColonyOverview", EKeys::R);
 	AddAction("DebugShowcase", EKeys::F7);
 	Settings->AddActionMapping(FInputActionKeyMapping(
@@ -6398,12 +6402,195 @@ void ACosmPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		CompleteEva(nullptr);
 	}
+	if (DevConsoleRoot.IsValid() && GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(
+			DevConsoleRoot.ToSharedRef());
+	}
+	DevConsoleRoot.Reset();
+	DevConsolePanel.Reset();
+	DevConsoleInput.Reset();
+	DevConsoleOutput.Reset();
 	RemoveVirtualLaunchButton();
 	RemoveVirtualControlPanel();
 	CloseColonyScreen();
 	RemoveFlightHud();
 	RemoveArchWindow();
 	Super::EndPlay(EndPlayReason);
+}
+
+void ACosmPlayerController::CreateDevConsoleOverlay()
+{
+	if (DevConsoleRoot.IsValid() || !GEngine || !GEngine->GameViewport)
+	{
+		return;
+	}
+
+	TSharedPtr<SEditableTextBox> Input;
+	TSharedPtr<STextBlock> Output;
+	TSharedPtr<SWidget> Panel;
+
+	TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
+	Body->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(0.0f, 0.0f, 0.0f, 4.0f))
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(TEXT("DEV CONSOLE  |  Enter to run  |  Backspace to close")))
+			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 9))
+			.ColorAndOpacity(FSlateColor(FLinearColor(0.35f, 0.9f, 1.0f, 1.0f)))
+		];
+	Body->AddSlot()
+		.AutoHeight()
+		[
+			SAssignNew(Input, SEditableTextBox)
+			.HintText(FText::FromString(TEXT("console command")))
+			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+			.OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type Commit)
+			{
+				if (Commit == ETextCommit::OnEnter)
+				{
+					ExecuteDevConsoleCommand();
+				}
+			})
+		];
+	Body->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(0.0f, 4.0f, 0.0f, 4.0f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+			[
+				SNew(SButton)
+				.OnClicked_Lambda([this]()
+				{
+					ExecuteDevConsoleCommand();
+					return FReply::Handled();
+				})
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("RUN")))
+					.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 8))
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.OnClicked_Lambda([this]()
+				{
+					ToggleDevConsole();
+					return FReply::Handled();
+				})
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(TEXT("CLOSE")))
+					.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 8))
+				]
+			]
+		];
+	Body->AddSlot()
+		.FillHeight(1.0f)
+		[
+			SAssignNew(Output, STextBlock)
+			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8))
+			.ColorAndOpacity(FSlateColor(FLinearColor(0.75f, 0.88f, 0.95f, 1.0f)))
+			.AutoWrapText(true)
+		];
+
+	TSharedRef<SOverlay> Root = SNew(SOverlay);
+	Root->SetVisibility(EVisibility::SelfHitTestInvisible);
+	Root->AddSlot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Top)
+		.Padding(FMargin(18.0f, 52.0f, 0.0f, 0.0f))
+		[
+			SNew(SBox)
+			.WidthOverride(560.0f)
+			.HeightOverride(260.0f)
+			[
+				SAssignNew(Panel, SBorder)
+				.BorderImage(FCoreStyle::Get().GetBrush(TEXT("Border")))
+				.BorderBackgroundColor(FLinearColor(0.012f, 0.026f, 0.045f, 0.97f))
+				.Padding(FMargin(10.0f))
+				[
+					Body
+				]
+			]
+		];
+
+	DevConsoleRoot = Root;
+	DevConsolePanel = Panel;
+	DevConsoleInput = Input;
+	DevConsoleOutput = Output;
+	Panel->SetVisibility(EVisibility::Collapsed);
+	GEngine->GameViewport->AddViewportWidgetContent(Root, 600);
+}
+
+void ACosmPlayerController::CosmDevConsole()
+{
+	ToggleDevConsole();
+}
+
+void ACosmPlayerController::ToggleDevConsole()
+{
+	if (!DevConsoleRoot.IsValid() || !DevConsolePanel.IsValid())
+	{
+		return;
+	}
+	bDevConsoleOpen = !bDevConsoleOpen;
+	DevConsolePanel->SetVisibility(
+		bDevConsoleOpen ? EVisibility::Visible : EVisibility::Collapsed);
+	if (bDevConsoleOpen)
+	{
+		bShowMouseCursor = true;
+		FInputModeGameAndUI InputMode;
+		InputMode.SetHideCursorDuringCapture(false);
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		SetInputMode(InputMode);
+		if (DevConsoleInput.IsValid())
+		{
+			FSlateApplication::Get().SetKeyboardFocus(DevConsoleInput);
+		}
+	}
+	else if (!bMapMode && !bColonyScreenOpen)
+	{
+		ApplyCameraInputMode();
+		if (GEngine && GEngine->GameViewport)
+		{
+			FSlateApplication::Get().SetKeyboardFocus(
+				GEngine->GameViewport->GetGameViewportWidget());
+		}
+	}
+}
+
+void ACosmPlayerController::ExecuteDevConsoleCommand()
+{
+	if (!DevConsoleInput.IsValid())
+	{
+		return;
+	}
+	const FString Command =
+		DevConsoleInput->GetText().ToString().TrimStartAndEnd();
+	if (Command.IsEmpty())
+	{
+		return;
+	}
+	const FString Result = ConsoleCommand(Command, true);
+	FString Display = FString::Printf(TEXT("> %s\n%s"), *Command, *Result);
+	if (Display.Len() > 2400)
+	{
+		Display = FString(TEXT("[...]\n")) + Display.Right(2400);
+	}
+	if (DevConsoleOutput.IsValid())
+	{
+		DevConsoleOutput->SetText(FText::FromString(Display));
+	}
+	DevConsoleInput->SetText(FText::GetEmpty());
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmDevConsole: %s"), *Command);
 }
 
 void ACosmPlayerController::CreateVirtualLaunchButton()
@@ -7238,20 +7425,45 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 				? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
 		}));
 	ToggleBox->SetContent(
-		SNew(SButton)
-		.IsFocusable(false)
-		.ContentPadding(FMargin(16.0f, 10.0f))
-		.ButtonColorAndOpacity(FLinearColor(0.03f, 0.10f, 0.18f, 0.95f))
-		.OnClicked(FOnClicked::CreateLambda([this]()
-		{
-			SetVirtualControlPanelOpen(true);
-			return FReply::Handled();
-		}))
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			SNew(STextBlock)
-			.Text(FText::FromString(TEXT("CONTROLS")))
-			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 14))
-			.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.95f, 1.0f, 1.0f)))
+			SNew(SButton)
+			.IsFocusable(false)
+			.ContentPadding(FMargin(16.0f, 10.0f))
+			.ButtonColorAndOpacity(FLinearColor(0.03f, 0.10f, 0.18f, 0.95f))
+			.OnClicked(FOnClicked::CreateLambda([this]()
+			{
+				SetVirtualControlPanelOpen(true);
+				return FReply::Handled();
+			}))
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TEXT("CONTROLS")))
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 14))
+				.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.95f, 1.0f, 1.0f)))
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(FMargin(0.0f, 4.0f, 0.0f, 0.0f))
+		[
+			SNew(SButton)
+			.IsFocusable(false)
+			.ContentPadding(FMargin(16.0f, 8.0f))
+			.ButtonColorAndOpacity(FLinearColor(0.12f, 0.05f, 0.02f, 0.95f))
+			.OnClicked(FOnClicked::CreateLambda([this]()
+			{
+				ToggleDevConsole();
+				return FReply::Handled();
+			}))
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TEXT("CONSOLE")))
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 12))
+				.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.82f, 0.55f, 1.0f)))
+			]
 		]);
 
 	VirtualControlPanel = PanelBox;
@@ -9308,7 +9520,7 @@ bool ACosmPlayerController::SetupDemoBase()
 	DemoStage = 0;
 	ShowDemoObjective(true);
 	CosmShowMessage(
-		TEXT("DEMO 1/4 — Equator Base. Press B to enter the hangar."),
+		TEXT("DEMO 1/4 - Equator Base. Press B to enter the hangar."),
 		FColor(120, 220, 255));
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmDemo: Equator Base ready pad=%s source=%s vessel=%s"),
@@ -9426,7 +9638,7 @@ void ACosmPlayerController::OnDemoVabLaunched(AVessel* NewVessel)
 	}
 	ShowDemoObjective(true);
 	CosmShowMessage(
-		TEXT("DEMO 3/4 — Flight. Press Y to return the VIEW to Equator Base."),
+		TEXT("DEMO 3/4 - Flight. Press Y to return the VIEW to Equator Base."),
 		FColor(120, 220, 255));
 }
 
@@ -9505,7 +9717,7 @@ void ACosmPlayerController::CosmReturnToBase()
 	DemoStage = 4;
 	ShowDemoObjective(true);
 	CosmShowMessage(
-		TEXT("DEMO COMPLETE — view at Equator Base; launched craft continues."),
+		TEXT("DEMO COMPLETE - view at Equator Base; launched craft continues."),
 		FColor(120, 255, 150));
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmDemo: view returned to base '%s'; launched craft '%s' continues at %s"),
@@ -10262,7 +10474,7 @@ void ACosmPlayerController::CosmColonyShowcase()
 	}
 
 	const FString Message = FString::Printf(
-		TEXT("Showcase: 1 mixed-use district, %d buildings  ·  launch or EVA nearby to inspect"),
+		TEXT("Showcase: 1 mixed-use district, %d buildings  |  launch or EVA nearby to inspect"),
 		BuildingCount);
 	UE_LOG(LogTemp, Display, TEXT("CosmShowcase: %s"), *Message);
 	CosmShowMessage(Message, FColor::Green);

@@ -300,6 +300,7 @@ Equator Base（日面赤道陆地）
 | `F10` | 运行时架构调试器 |
 | `M` | 3D 系统地图 |
 | `B` | 打开/关闭 VAB 机库（需在飞船内） |
+| `CONSOLE` 按钮 / `Backspace` | 右下 `CONTROLS` 旁临时按钮或快捷键打开内置命令面板；输入命令回车执行，`CLOSE` 关闭 |
 | `Q` | 任何时候打开殖民地 3D 视图（默认主基地近景）；区块近景时按 `Q` 返回整星球 tile 视角，tile 视角再按 `Q` 关闭 |
 | `F7` | 在当前火箭/发射场/EVA 附近生成 1 个混合功能区块、8 座功能建筑，直接摆在星球地表 |
 | `LOOK L / LOOK R` | 切换鼠标观察键；飞行控制面板、机库顶栏、殖民地面板都有该选项 |
@@ -383,6 +384,7 @@ CosmSignalLines           # 开关地图内的信号连接线（飞行视图不�
 CosmSignalSatelliteStress <N> # 生成 N 颗全星系信号卫星（AVessel），默认 240，上限 1200
 CosmSignalSatelliteClear     # 清理压力测试卫星并恢复信号刷新间隔
 CosmDemoExperience           # 一次跑完雷达殖民地→区块建造→地图/SAS→120 卫星网络→清理
+CosmDevConsole               # 打开/关闭右下角临时控制台面板（等价于 CONSOLE 按钮）
 CosmColonyBuild <Id>      # 在已聚焦区块内进入指定 stock building 的摆放模式（QA/demo）
 CosmPlaceBuilding Habitat|Solar|WaterExtractor|MetalMine|ConcretePlant|CommandCenter|Mine|ResearchLab|ProductionZone|TransportLauncher|LaunchPad|Hangar|RadarStation
 ```

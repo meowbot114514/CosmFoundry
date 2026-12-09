@@ -31,8 +31,8 @@ namespace
 	const FLinearColor HeaderBg(0.008f, 0.016f, 0.028f, 0.96f);
 	const FLinearColor TextMain(0.84f, 0.92f, 1.0f, 1.0f);
 	const FLinearColor TextDim(0.55f, 0.70f, 0.84f, 1.0f);
-	const FLinearColor AccentCyan(0.20f, 0.86f, 1.0f, 1.0f);
-	const FLinearColor AccentOrange(1.0f, 0.60f, 0.22f, 1.0f);
+	const FLinearColor ColonyAccentCyan(0.20f, 0.86f, 1.0f, 1.0f);
+	const FLinearColor ColonyAccentOrange(1.0f, 0.60f, 0.22f, 1.0f);
 
 	FString TerrainLabel(ECosmTileTerrain Terrain)
 	{
@@ -114,7 +114,7 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 									const ACosmColonyViewPawn* View = GetViewPawn();
 									const bool bCurrent =
 										View && View->GetBodyHandle().Handle == Handle.Handle;
-									return FSlateColor(bCurrent ? AccentCyan : TextMain);
+									return FSlateColor(bCurrent ? ColonyAccentCyan : TextMain);
 								})
 							]
 						]
@@ -144,7 +144,7 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 					SNew(STextBlock)
 					.Text(FText::FromString(TEXT("COLONY VIEW")))
 					.Font(TitleFont)
-					.ColorAndOpacity(FSlateColor(AccentCyan))
+					.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
 				]
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.0f)
@@ -191,7 +191,7 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 							SNew(STextBlock)
 							.Text(FText::FromString(TEXT("PLANETS")))
 							.Font(SectionFont)
-							.ColorAndOpacity(FSlateColor(AccentCyan))
+							.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
 						]
 					]
 					+ SVerticalBox::Slot()
@@ -220,7 +220,7 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 						SNew(STextBlock)
 						.Text(FText::FromString(TEXT("LOOK BUTTON")))
 						.Font(SectionFont)
-						.ColorAndOpacity(FSlateColor(AccentCyan))
+						.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
 					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()
@@ -277,17 +277,17 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 						SNew(STextBlock)
 						.Text(FText::FromString(TEXT("BUILDING MARKERS")))
 						.Font(SectionFont)
-						.ColorAndOpacity(FSlateColor(AccentCyan))
+						.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
 					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					[
 						SNew(STextBlock)
 						.Text(FText::FromString(TEXT(
-							"white command · orange mine\n"
-							"magenta research · yellow production\n"
-							"cyan transport · green launch\n"
-							"blue hangar · red radar")))
+							"white command 路 orange mine\n"
+							"magenta research 路 yellow production\n"
+							"cyan transport 路 green launch\n"
+							"blue hangar 路 red radar")))
 						.Font(BodyFont)
 						.ColorAndOpacity(FSlateColor(TextDim))
 						.AutoWrapText(true)
@@ -348,7 +348,7 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 						SNew(STextBlock)
 						.Text(FText::FromString(TEXT("DISTRICT")))
 						.Font(SectionFont)
-						.ColorAndOpacity(FSlateColor(AccentCyan))
+						.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 8.0f)
 					[
@@ -362,7 +362,7 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 						SNew(STextBlock)
 						.Text(FText::FromString(TEXT("COLONY")))
 						.Font(SectionFont)
-						.ColorAndOpacity(FSlateColor(AccentCyan))
+						.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 8.0f)
 					[
@@ -376,7 +376,7 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 						SNew(STextBlock)
 						.Text(FText::FromString(TEXT("ROUTE")))
 						.Font(SectionFont)
-						.ColorAndOpacity(FSlateColor(AccentCyan))
+						.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 8.0f)
 					[
@@ -437,16 +437,16 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 					[
 						SAssignNew(StatusText, STextBlock)
 						.Font(BodyFont)
-						.ColorAndOpacity(FSlateColor(AccentOrange))
+						.ColorAndOpacity(FSlateColor(ColonyAccentOrange))
 						.AutoWrapText(true)
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 12.0f, 0.0f, 0.0f)
 					[
 						SNew(STextBlock)
 						.Text(FText::FromString(
-							TEXT("LMB select / route  ·  drag orbit  ·  wheel zoom\n")
+							TEXT("LMB select / route  路  drag orbit  路  wheel zoom\n")
 							TEXT("Route: click claimed start, then adjacent districts\n")
-							TEXT("Q back / close  ·  Esc close")))
+							TEXT("Q back / close  路  Esc close")))
 						.Font(BodyFont)
 						.ColorAndOpacity(FSlateColor(TextDim))
 						.AutoWrapText(true)
@@ -525,7 +525,7 @@ void SCosmColonyScreen::RefreshPanel()
 	{
 		const UPlanetDefinition* Definition = Planet->GetPlanetDefinition();
 		PlanetText->SetText(FText::FromString(Definition
-			? FString::Printf(TEXT("%s  ·  %.0f km view"),
+			? FString::Printf(TEXT("%s  路  %.0f km view"),
 				*Definition->DisplayName.ToString(), View->GetDistanceM() / 1000.0)
 			: TEXT("Unknown planet")));
 	}
@@ -536,7 +536,7 @@ void SCosmColonyScreen::RefreshPanel()
 		&& Colony->GetTileAttributes(Planet, View->GetSelectedTile().CellIndex, Attributes))
 	{
 		TileDesc = FString::Printf(
-			TEXT("H%d  ·  %s  ·  %s\n")
+			TEXT("H%d  路  %s  路  %s\n")
 			TEXT("Temp %.1f C   Moisture %.2f\n")
 			TEXT("Buildable %.2f   Habitability %.2f\n")
 			TEXT("Height %.0f m   Relief %.0f m"),
@@ -627,7 +627,7 @@ void SCosmColonyScreen::RefreshPanel()
 			const UCosmTileRuleset* Ruleset = Colony->GetRulesetForPlanet(Planet);
 			const double Interval = Ruleset ? Ruleset->SurveyIntervalSec : 0.0;
 			ColonyDesc += FString::Printf(
-				TEXT("\nNext survey %.0f%%  ·  %s"),
+				TEXT("\nNext survey %.0f%%  路  %s"),
 				Interval > 0.0
 					? FMath::Clamp(
 						Body->Colonies[0].SurveyProgressSec / Interval, 0.0, 1.0) * 100.0
@@ -679,8 +679,8 @@ void SCosmColonyScreen::RefreshPanel()
 	}
 
 	FString RouteDesc = View->IsRouteMode()
-		? FString::Printf(TEXT("MODE ACTIVE  ·  path %d"), View->GetRoutePath().Num())
-		: TEXT("Idle  ·  press ROUTE MODE to design");
+		? FString::Printf(TEXT("MODE ACTIVE  路  path %d"), View->GetRoutePath().Num())
+		: TEXT("Idle  路  press ROUTE MODE to design");
 	if (const FCosmBodyColonyState* Body = Colony->FindBodyState(Colony->GetBodyName(Planet)))
 	{
 		RouteDesc += FString::Printf(TEXT("\nRoutes on body: %d"), Body->Routes.Num());
@@ -735,7 +735,7 @@ FString SCosmColonyScreen::PlanetButtonLabel(const FCosmBodyInfo& Body) const
 				Label += Summary.HasColony()
 					? FString::Printf(TEXT("   %dD / %dC"),
 						Summary.DistrictCount, Summary.ColonyCount)
-					: FString(TEXT("   —"));
+					: FString(TEXT("   -"));
 			}
 		}
 	}
@@ -940,9 +940,9 @@ TSharedRef<SWidget> SCosmColonyScreen::MakeBuildingCatalog()
 		.Padding(FMargin(0.0f, 0.0f, 0.0f, 4.0f))
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(TEXT("BUILD · DISTRICT")))
+			.Text(FText::FromString(TEXT("BUILD 路 DISTRICT")))
 			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 8))
-			.ColorAndOpacity(FSlateColor(AccentCyan))
+			.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
 		];
 	Box->AddSlot()
 		.AutoHeight()
@@ -955,7 +955,7 @@ TSharedRef<SWidget> SCosmColonyScreen::MakeBuildingCatalog()
 		[
 			SNew(STextBlock)
 			.Text(FText::FromString(TEXT(
-				"AIM AT COLONY first · click ground to place · Esc cancel")))
+				"AIM AT COLONY first 路 click ground to place 路 Esc cancel")))
 			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 7))
 			.ColorAndOpacity(FSlateColor(TextDim))
 			.AutoWrapText(true)
