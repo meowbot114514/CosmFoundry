@@ -400,6 +400,13 @@ public:
 	UFUNCTION(Exec)
 	void CosmSwarmOrbits(int32 bEnable = 1);
 	UFUNCTION(Exec)
+	void CosmSwarmDebug();
+	UFUNCTION(Exec)
+	void CosmSwarmSwitchTest();
+	FTimerHandle SwarmSwitchTestTimer;
+	int32 SwarmSwitchTestStep = 0;
+	void RunSwarmSwitchTestStep();
+	UFUNCTION(Exec)
 	void CosmSwarmFocus(FName Id);
 	void FocusSwarmVessel(FName Id);
 	UFUNCTION(Exec)
