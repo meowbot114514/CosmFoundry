@@ -1,6 +1,7 @@
 # CosmFoundry 性能测试计划
 
-> 状态：Core Perf API、各领域埋点与 smoke runner 已可执行；大规模场景矩阵与回归比较器待实施。
+> 状态：11 个场景/25 个运行点已通过；同机基线 + 回归比较器已可用；CI `Performance Smoke` run `48301322485` 通过。
+> 交接文档：[HANDOFF.md](../Docs/Performance/HANDOFF.md)
 > 设计说明：[SYSTEM_DESIGN.md](../Docs/Performance/SYSTEM_DESIGN.md)
 > 代码审查：[CODE_AUDIT.md](../Docs/Performance/CODE_AUDIT.md)
 

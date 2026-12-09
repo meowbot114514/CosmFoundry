@@ -177,6 +177,7 @@ STATUS.md         当前进度：成熟度、完成项、风险、下一里程�
 
 | 文档 | 内容 |
 |---|---|
+| [性能交接文档](../Performance/HANDOFF.md) | 当前状态、已完成/未完成、风险、复现命令、交接清单 |
 | [性能系统设计](../Performance/SYSTEM_DESIGN.md) | 采集架构、指标目录、线程/缓冲、导出格式、验证结果 |
 | [性能 CI 实测](../Performance/CI.md) | GitHub Actions run、runner、artifact、VM 说明 |
 | [Phase 0 审计](../Performance/CODE_AUDIT.md) | 现有基线/计时/日志盘点与差异 |

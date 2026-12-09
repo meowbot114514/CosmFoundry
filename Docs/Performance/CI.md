@@ -1,5 +1,7 @@
 # Performance CI
 
+> 交接上下文、未完成项与复现命令见 [HANDOFF.md](HANDOFF.md)。
+
 ## Latest run
 
 | 项 | 值 |
