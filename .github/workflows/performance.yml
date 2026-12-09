@@ -1,4 +1,4 @@
-﻿name: Performance Smoke
+name: Performance Smoke
 
 on:
   push:
@@ -62,11 +62,12 @@ jobs:
           $scenario = "${{ github.event.inputs.scenario }}"
           if (-not $scenario) { $scenario = "PERF-003" }
           $baseline = "${{ github.event.inputs.baseline }}"
-          $runArgs = @("-Scenario", $scenario)
           if ($baseline) {
-            $runArgs += @("-Baseline", $baseline, "-Thresholds", ".\Scripts\Test\Performance\Thresholds.json")
+            & .\Scripts\Test\RunPerformanceTests.ps1 -Scenario $scenario -Baseline $baseline -Thresholds ".\Scripts\Test\Performance\Thresholds.json"
           }
-          & .\Scripts\Test\RunPerformanceTests.ps1 @runArgs
+          else {
+            & .\Scripts\Test\RunPerformanceTests.ps1 -Scenario $scenario
+          }
           exit $LASTEXITCODE
 
       - name: Upload reports and logs
