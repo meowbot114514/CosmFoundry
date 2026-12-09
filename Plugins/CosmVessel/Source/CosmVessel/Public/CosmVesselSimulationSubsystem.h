@@ -46,6 +46,9 @@ public:
 	const FCosmVesselRecord* FindRecord(FName Id) const;
 	/** Force a data record into a full AVessel (map inspection/spectate). */
 	AVessel* PromoteRecord(FName Id);
+	/** Return a controlled/promoted vessel to its data-only record. */
+	bool DemoteRecord(FName Id);
+	bool DemoteVessel(AVessel* Vessel);
 
 	/** Set to 0 to disable automatic orbit ticking (tests). */
 	void SetOrbitUpdateInterval(double Seconds)

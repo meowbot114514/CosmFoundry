@@ -169,6 +169,34 @@ AVessel* UCosmVesselSimulationSubsystem::PromoteRecord(FName Id)
 	return ActivateRecord(*Record);
 }
 
+bool UCosmVesselSimulationSubsystem::DemoteRecord(FName Id)
+{
+	FCosmVesselRecord* Record = FindRecord(Id);
+	if (!Record || !Record->ActiveActor.IsValid())
+	{
+		return false;
+	}
+	DeactivateRecord(*Record);
+	return true;
+}
+
+bool UCosmVesselSimulationSubsystem::DemoteVessel(AVessel* Vessel)
+{
+	if (!Vessel)
+	{
+		return false;
+	}
+	for (FCosmVesselRecord& Record : Records)
+	{
+		if (Record.ActiveActor.Get() == Vessel)
+		{
+			DeactivateRecord(Record);
+			return true;
+		}
+	}
+	return false;
+}
+
 void UCosmVesselSimulationSubsystem::UpdateOrbits(
 	double UniverseTimeSec, bool bForce)
 {
@@ -423,6 +451,12 @@ void UCosmVesselSimulationSubsystem::PromoteNearby(
 		if (Record.ActiveActor.IsValid())
 		{
 			++ActiveCount;
+			// Never demote the currently possessed satellite just because the
+			// controlled vessel is far from the viewer/LOD centre.
+			if (Record.ActiveActor.Get() == Viewer)
+			{
+				continue;
+			}
 			const double DistSq =
 				FVector::DistSquared(Record.PositionM, ViewerUniM);
 			if (DistSq > DemoteSq)
@@ -495,6 +529,30 @@ void UCosmVesselSimulationSubsystem::DeactivateRecord(FCosmVesselRecord& Record)
 	}
 	Record.PositionM = Vessel->GetUniversePosMeters();
 	Record.VelocityMps = Vessel->GetUniverseVelMps();
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World
+		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	if (Orbit && Time)
+	{
+		const double NowSec = Time->GetUniverseTime();
+		const FCosmBodyHandle Body = Vessel->GetVelocityReferenceBody();
+		FCosmBodyInfo Info;
+		if (Orbit->GetBodyInfoAtTime(Body, NowSec, Info) && Info.GM > 0.0)
+		{
+			FOrbitalElements Elements;
+			if (CosmKepler::StateToElements(
+				Record.PositionM - Info.UniPosM,
+				Record.VelocityMps - Info.UniVelMps,
+				Info.GM, NowSec, Elements))
+			{
+				Record.Elements = Elements;
+				Record.Body = Body;
+				Record.EpochSec = NowSec;
+			}
+		}
+	}
 	Record.ActiveActor.Reset();
 	Vessel->Destroy();
 }

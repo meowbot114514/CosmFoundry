@@ -13228,6 +13228,7 @@ void ACosmPlayerController::SwitchToVesselFromMap(AVessel* Vessel)
 		// instead of leaving a self-target that SAS cannot resolve.
 		ClearNavigationTarget();
 	}
+	AVessel* OldVesselToDemote = Cast<AVessel>(PreMapPawn.Get());
 	if (AVessel* OldVessel = Cast<AVessel>(PreMapPawn.Get()))
 	{
 		if (OldVessel != Vessel)
@@ -13258,6 +13259,17 @@ void ACosmPlayerController::SwitchToVesselFromMap(AVessel* Vessel)
 			Origin->SetRebaseEnabled(true);
 			Vessel->SetActorLocation(
 				Origin->ToWorldCm(Vessel->GetUniversePosMeters()));
+		}
+	}
+	if (OldVesselToDemote && OldVesselToDemote != Vessel)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UCosmVesselSimulationSubsystem* Swarm =
+				World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+			{
+				Swarm->DemoteVessel(OldVesselToDemote);
+			}
 		}
 	}
 	CosmShowMessage(
