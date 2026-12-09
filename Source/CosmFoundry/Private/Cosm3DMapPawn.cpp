@@ -1743,6 +1743,13 @@ void ACosm3DMapPawn::DrawSignalLinks()
 
 	int32 DrawnLines = 0;
 	constexpr int32 MaxNetworkLines = 900;
+	// Same screen-space DrawMapLine path as the orbit lines; scale the pixel
+	// width with map zoom so the network stays readable at system scale.
+	const float ZoomWidth = FMath::Clamp(
+		static_cast<float>(OrbitDistanceCm / 2.0e6), 0.7f, 2.4f);
+	const float NetworkWidth = 1.1f * ZoomWidth;
+	const float RouteWidth = 2.6f * ZoomWidth;
+	const float BlockedWidth = 1.4f * ZoomWidth;
 	for (int32 A = 0; A < Terminals.Num(); ++A)
 	{
 		for (int32 B = A + 1; B < Terminals.Num(); ++B)
@@ -1777,14 +1784,14 @@ void ACosm3DMapPawn::DrawSignalLinks()
 						Start, End,
 						static_cast<double>(Index + 1) / SegmentCount);
 					DrawMapLine(World, SegmentA, SegmentB,
-						FColor(240, 55, 38), 1.4f);
+						FColor(240, 55, 38), BlockedWidth);
 				}
 				++DrawnLines;
 				continue;
 			}
 			DrawMapLine(World, Start, End,
 				bRoute ? FColor(30, 255, 120) : FColor(30, 135, 225),
-				bRoute ? 2.6f : 1.1f, true);
+				bRoute ? RouteWidth : NetworkWidth, true);
 			++DrawnLines;
 		}
 	}

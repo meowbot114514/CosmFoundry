@@ -169,7 +169,8 @@ UPlanetDefinition
   - 亮绿：当前到地面站的路由；
   - 暗青：其他可用链路；
   - 红色虚线：被天体遮挡的可见端；线段被星球裁掉，不会横穿星球。
-- `CosmSignalSatelliteStress` 生成全星系卫星网络压力测试：卫星是真实 `AVessel`，使用 `CreateSignalSatellite` 的 probe/太阳能/电池/RCS/S+光通信样式，按 5 个可殖民天体的 3 条倾斜轨道环均匀分布；默认 240 颗，上限 1200。命令同时报告生成耗时、覆盖天体和连通数量。
+  - 使用与轨道线相同的 `DrawMapLine` 屏幕空间绘制，线宽随地图缩放调整。
+- `CosmSignalSatelliteStress` 生成全星系卫星网络压力测试：卫星是真实 `AVessel`，使用 `CreateSignalSatellite` 的 probe/太阳能/电池/RCS/S+光通信样式；每个可殖民天体使用随机高度、偏心率、倾角、RAAN、近地点幅角和初始平近点角，另生成 20% 的深空环日卫星。默认 240 颗，上限 1200。命令报告生成耗时、天体数、深空数量和连通数量。
 - `CosmSignalSatelliteClear` 清理压力卫星；地图信号线在超过 900 条时只保留路由边和上限内的网络边，避免 240+ 卫星时渲染卡死。[深空信号架构](Docs/SIGNAL_ARCHITECTURE.md)
 
 ### 地图

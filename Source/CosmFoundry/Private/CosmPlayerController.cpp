@@ -5723,8 +5723,14 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 	TArray<FCosmBodyInfo> AllBodies;
 	Orbit->GetAllBodies(AllBodies);
 	TArray<FCosmBodyInfo> Bodies;
+	const FCosmBodyInfo* RootBody = nullptr;
 	for (const FCosmBodyInfo& Body : AllBodies)
 	{
+		if (!Body.ParentHandle.IsValid() && Body.GM > 0.0
+			&& Body.VisualRadiusM > 0.0)
+		{
+			RootBody = &Body;
+		}
 		if (Body.bHasSurface && Body.GM > 0.0
 			&& Body.SurfaceRadiusM > 0.0)
 		{
@@ -5745,34 +5751,59 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		return;
 	}
 
+	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+	const double EpochSec = Time ? Time->GetUniverseTime() : 0.0;
+	const int32 DeepSpaceCount = RootBody
+		? FMath::Max(8, Count / 5) : 0;
+	FRandomStream Rng(0x5A7E11 + Count * 131);
 	const double StartSec = FPlatformTime::Seconds();
 	int32 Spawned = 0;
+	int32 SpawnedDeep = 0;
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
-		const FCosmBodyInfo& Body = Bodies[Index % Bodies.Num()];
-		const int32 LocalIndex = Index / Bodies.Num();
-		const int32 Ring = LocalIndex % 3;
-		const double PerBody = static_cast<double>(Count)
-			/ static_cast<double>(Bodies.Num());
-		const double Angle = 2.0 * UE_DOUBLE_PI
-			* (static_cast<double>(LocalIndex) + 0.5 * Ring)
-			/ FMath::Max(PerBody, 1.0);
-		const double InclinationDeg = 25.0 + 30.0 * Ring;
-		const double BaseAltM = FMath::Max(80000.0,
-			Body.SurfaceRadiusM * 0.08);
-		const double AltitudeM = BaseAltM * (1.0 + 0.7 * Ring);
-		const double RadiusM = Body.SurfaceRadiusM + AltitudeM;
+		const bool bDeepSpace = RootBody && Index < DeepSpaceCount;
+		const FCosmBodyInfo& Body = bDeepSpace
+			? *RootBody
+			: Bodies[(Index - DeepSpaceCount) % Bodies.Num()];
+		const double BaseRadiusM = Body.bHasSurface
+			? Body.SurfaceRadiusM
+			: FMath::Max(Body.VisualRadiusM, 1.0);
+		const double MinAltM = Body.bHasSurface
+			? FMath::Max(80000.0, BaseRadiusM * 0.08) : 0.0;
 
-		const FVector RotAxis(1.0, 0.0, 0.0);
-		const FVector PlaneNormal = FVector(0.0, 0.0, 1.0)
-			.RotateAngleAxis(InclinationDeg, RotAxis).GetSafeNormal();
-		FVector Dir(FMath::Cos(Angle), FMath::Sin(Angle), 0.0);
-		Dir = Dir.RotateAngleAxis(InclinationDeg, RotAxis).GetSafeNormal();
-		const FVector Prograde = FVector::CrossProduct(
-			PlaneNormal, Dir).GetSafeNormal();
-		const FVector SpawnPosM = Body.UniPosM + Dir * RadiusM;
-		const FVector SpawnVelMps = Prograde
-			* FMath::Sqrt(Body.GM / RadiusM);
+		// Random altitude + eccentricity, then derive a from the periapsis so
+		// every satellite stays above the surface while its apoapsis varies.
+		const double PeriapsisM = bDeepSpace
+			? Rng.FRandRange(0.8e8, 7.0e8)
+			: BaseRadiusM + MinAltM * Rng.FRandRange(0.6, 3.0);
+		const double Eccentricity = Rng.FRandRange(
+			0.0, bDeepSpace ? 0.25 : 0.32);
+		double SemiMajorM = PeriapsisM / FMath::Max(1.0 - Eccentricity, 0.05);
+		double ApoapsisM = SemiMajorM * (1.0 + Eccentricity);
+		if (Body.SOIRadiusM > 0.0 && ApoapsisM > Body.SOIRadiusM * 0.90)
+		{
+			SemiMajorM = Body.SOIRadiusM * 0.90
+				/ FMath::Max(1.0 + Eccentricity, 1.01);
+		}
+
+		FOrbitalElements Elements;
+		Elements.SemiMajorAxisM = SemiMajorM;
+		Elements.Eccentricity = Eccentricity;
+		Elements.InclinationDeg = bDeepSpace
+			? Rng.FRandRange(0.0, 22.0)
+			: Rng.FRandRange(5.0, 85.0);
+		Elements.AscendingNodeDeg = Rng.FRandRange(0.0, 360.0);
+		Elements.ArgPeriapsisDeg = Rng.FRandRange(0.0, 360.0);
+		Elements.MeanAnomalyAtEpoch = Rng.FRandRange(0.0, 2.0 * UE_DOUBLE_PI);
+		Elements.EpochTimeSec = EpochSec;
+
+		CosmKepler::FOrbitalState State;
+		if (!CosmKepler::SolveState(Elements, Body.GM, EpochSec, State))
+		{
+			continue;
+		}
+		const FVector SpawnPosM = Body.UniPosM + State.PosM;
+		const FVector SpawnVelMps = State.VelMps;
 
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride =
@@ -5788,17 +5819,23 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 		Satellite->FinishSpawning(FTransform::Identity);
 		Satellite->Tags.Add(TEXT("CosmStressSatellite"));
 		Satellite->InitializeInUniverse(SpawnPosM, SpawnVelMps);
-		Satellite->SetActorRotation(FRotationMatrix::MakeFromZ(Dir).Rotator());
-		FString OrbitError;
-		if (!Satellite->SetCircularOrbit(AltitudeM, OrbitError))
+		Satellite->SetActorRotation(
+			FRotationMatrix::MakeFromZ(
+				State.PosM.GetSafeNormal()).Rotator());
+		if (!Satellite->ForceRailsStateAround(
+			Body.Handle, SpawnPosM, SpawnVelMps))
 		{
 			UE_LOG(LogTemp, Warning,
-				TEXT("CosmSatNet: orbit failed around %s: %s"),
-				*Body.Name.ToString(), *OrbitError);
+				TEXT("CosmSatNet: rails failed around %s"),
+				*Body.Name.ToString());
 			Satellite->Destroy();
 			continue;
 		}
 		++Spawned;
+		if (bDeepSpace)
+		{
+			++SpawnedDeep;
+		}
 	}
 
 	Signal->SetRefreshInterval(0.5f);
@@ -5814,11 +5851,11 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 	const double ElapsedMs =
 		(FPlatformTime::Seconds() - StartSec) * 1000.0;
 	UE_LOG(LogTemp, Display,
-		TEXT("CosmSatNet: spawned=%d/%d bodies=%d connected=%d elapsed=%.1fms"),
-		Spawned, Count, Bodies.Num(), Connected, ElapsedMs);
+		TEXT("CosmSatNet: spawned=%d/%d bodies=%d deep=%d connected=%d elapsed=%.1fms"),
+		Spawned, Count, Bodies.Num(), SpawnedDeep, Connected, ElapsedMs);
 	CosmShowMessage(FString::Printf(
-		TEXT("Satellite stress: %d satellites / %d bodies / %d connected"),
-		Spawned, Bodies.Num(), Connected), FColor::Cyan);
+		TEXT("Satellite stress: %d satellites / %d bodies / %d deep-space / %d connected"),
+		Spawned, Bodies.Num(), SpawnedDeep, Connected), FColor::Cyan);
 }
 
 void ACosmPlayerController::CosmDemoExperience()

@@ -33,7 +33,7 @@ CosmDemoExperience
 
 ```text
 CosmDemoFlow: COMPLETE failures=0
-CosmSatNet: spawned=120/120 bodies=5 connected=121
+CosmSatNet: spawned=120/120 bodies=5 deep=24 connected=121
 CosmDemoFlow: terminals=124 connected=121
 ```
 

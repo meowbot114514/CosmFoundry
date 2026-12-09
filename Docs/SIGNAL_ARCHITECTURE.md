@@ -57,14 +57,15 @@ CosmSignalInfo / HUD / 未来地图链路层
   - 暗青：可用直连/中继边；
   - 红色虚线：被球体遮挡的可见端，线段按星球逐段裁剪，不会横穿星球；
   - 地图 HUD 按真实地表方向投影功能建筑；图标大小随星球屏幕半径缩放，星球背面建筑隐藏，点击图标打开对应殖民地区块。
-- 地图连线每帧重建，使用当前终端位置；不再有 0.25 s 世界线缓存。
+- 地图连线每帧重建，使用当前终端位置；与轨道线共用 `DrawMapLine` 屏幕空间绘制，线宽随地图缩放调整。
 
 ## 5. 全星系卫星压力测试
 
 - `UVesselDefinition` 由 `CosmVesselAssembler::CreateSignalSatellite()` 生成：octo probe、2×太阳能、电池、RCS、S 中继和光学终端，全部 stage 0；
 - `CosmSignalSatelliteStress <N>` 将卫星作为真实 `AVessel` 生成，默认 240、上限 1200；
-- 覆盖所有 `bHasSurface` 天体；每个天体 3 条倾斜轨道环（25°/55°/85°），卫星均匀分布；
-- 生成后调用 `UCosmSignalSubsystem::Recalculate()`，日志报告 `spawned/requested bodies connected elapsed`；
+- 每个可殖民天体的卫星使用随机轨道高度、偏心率、倾角、RAAN、近地点幅角和初始平近点角；偏心率与近地点共同保证卫星不撞地表；
+- 生成约 20% 的**深空环日卫星**，绕根恒星分布在 0.8e8–7.0e8 m 的随机偏心轨道；
+- 生成后调用 `UCosmSignalSubsystem::Recalculate()`，日志报告 `spawned/requested bodies deep connected elapsed`；
 - 压力测试期间信号刷新间隔降到 0.5 s；`CosmSignalSatelliteClear` 清理卫星并恢复每帧刷新；
 - 地图信号线在 900 条网络边后截断，但路由边始终保留。
 
