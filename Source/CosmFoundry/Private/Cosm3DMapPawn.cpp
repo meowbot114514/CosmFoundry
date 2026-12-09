@@ -1918,8 +1918,12 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 	// Orbit shapes are fixed in each parent's local frame.  Build one GPU
 	// ribbon mesh per body only when the swarm count changes, then update the
 	// few body transforms every frame.  This removes the 10k-orbit CPU rebuild.
-	if (LastSwarmOrbitRecordCount != Swarm->Num())
+	const int32 ZoomTier = FMath::RoundToInt(
+		FMath::Log2(FMath::Max(OrbitDistanceCm, 1.0)));
+	if (LastSwarmOrbitRecordCount != Swarm->Num()
+		|| LastSwarmOrbitZoomTier != ZoomTier)
 	{
+		LastSwarmOrbitZoomTier = ZoomTier;
 		for (UProceduralMeshComponent* Mesh : SwarmBodyOrbitMeshes)
 		{
 			if (Mesh)
@@ -1944,7 +1948,8 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 		const double ToMapCm = MapScale * 100.0;
 		const float Thick = FMath::Max(GetMapLineThickness() * 0.14f, 0.5f);
 		const FLinearColor DimColor(0.10f, 0.20f, 0.28f, 1.0f);
-		constexpr int32 Segments = 12;
+		int32 TotalOrbitSegments = 0;
+		int32 MaxOrbitSegments = 0;
 		for (const FCosmVesselRecord& Record : Swarm->GetRecords())
 		{
 			const FCosmBodyInfo* Body = BodyMap.Find(Record.Body.Handle);
@@ -1952,8 +1957,24 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 			{
 				continue;
 			}
+			const double BodyRadius = FMath::Max(
+				Body->SurfaceRadiusM, Body->VisualRadiusM);
+			const double OrbitRatio = BodyRadius > 0.0
+				? Record.Elements.SemiMajorAxisM / BodyRadius : 1.0;
+			const double ScreenRadius = FMath::Max(
+				Record.Elements.SemiMajorAxisM * ToMapCm
+				/ FMath::Max(OrbitDistanceCm, 1.0) * 900.0, 1.0);
+			const int32 Segments = FMath::Clamp(
+				FMath::RoundToInt(
+					12.0 + 8.0 * FMath::Log2(FMath::Max(OrbitRatio, 1.0))
+					+ Record.Elements.Eccentricity * 24.0
+					+ FMath::Sqrt(ScreenRadius) * 0.5),
+				16, 96);
+			TotalOrbitSegments += Segments;
+			MaxOrbitSegments = FMath::Max(MaxOrbitSegments, Segments);
 			FBodyOrbitBuild& Build = Builds.FindOrAdd(Record.Body.Handle);
-			FVector Points[Segments + 1];
+			TArray<FVector> Points;
+			Points.SetNum(Segments + 1);
 			for (int32 Index = 0; Index <= Segments; ++Index)
 			{
 				CosmKepler::FOrbitalState State;
@@ -2018,6 +2039,10 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 			SwarmBodyOrbitHandles.Add(Pair.Key);
 			SwarmBodyOrbitMeshes.Add(Mesh);
 		}
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmOrbit: records=%d bodies=%d segments=%d max=%d"),
+			Swarm->Num(), Builds.Num(),
+			TotalOrbitSegments, MaxOrbitSegments);
 	}
 
 	for (int32 Index = 0; Index < SwarmBodyOrbitHandles.Num(); ++Index)

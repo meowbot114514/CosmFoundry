@@ -56,7 +56,7 @@ CosmSignalSatelliteStress 10000
 - 刷新 1 Hz，避免每帧 10k transform 上传；
 - 地图信号线只处理当前路由边，不遍历 10k²；10k 路由合并为一个 GPU mesh；
 - 高密度时普通网络边变细变暗，活动路由保持高亮；
-- 地图点击质点选中记录：选中项显示完整轨道并聚焦母天体；其余轨道按母天体分组建模为 GPU procedural ribbon（10k 默认全部显示，约 97 FPS），`CosmSwarmOrbits 0` 可关闭轨道层。
+- 地图点击质点选中记录：选中项显示完整轨道并聚焦母天体；其余轨道按母天体分组建模为 GPU procedural ribbon（10k 默认全部显示，约 79 FPS）。轨道分段按屏幕半径、半长轴/天体半径和偏心率自适应（16–96 段），高轨保持平滑；`CosmSwarmOrbits 0` 可关闭轨道层。
 
 ### 固定步长
 
