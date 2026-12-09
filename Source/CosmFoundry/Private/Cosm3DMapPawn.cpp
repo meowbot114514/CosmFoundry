@@ -1271,7 +1271,9 @@ void ACosm3DMapPawn::DrawSatellitePoints()
 	LastSatellitePointCount = Swarm->Num();
 	SatelliteInstances->SetVisibility(true);
 	SatelliteInstances->ClearInstances();
-	const float PointSizeCm = FMath::Max(GetMapLineThickness() * 0.35f, 2.0f);
+	const float PointSizeCm = FMath::Max(
+		GetMapLineThickness() * 0.35f
+		* (Swarm->Num() > 2000 ? 0.65f : 1.0f), 1.5f);
 	const FVector Scale(PointSizeCm / 100.0f);
 	TArray<FTransform> Transforms;
 	TArray<FTransform> IconTransforms;
@@ -1850,9 +1852,15 @@ void ACosm3DMapPawn::DrawSignalLinks()
 	// width with map zoom so the network stays readable at system scale.
 	const float ZoomWidth = FMath::Clamp(
 		static_cast<float>(OrbitDistanceCm / 2.0e6), 0.7f, 2.4f);
-	const float NetworkWidth = 1.1f * ZoomWidth;
+	const bool bDense = Terminals.Num() > 64;
+	const float NetworkWidth = (bDense ? 0.55f : 1.1f) * ZoomWidth;
 	const float RouteWidth = 2.6f * ZoomWidth;
-	const float BlockedWidth = 1.4f * ZoomWidth;
+	const float BlockedWidth = (bDense ? 0.8f : 1.4f) * ZoomWidth;
+	const FColor NetworkColor = bDense
+		? FColor(18, 58, 86) : FColor(30, 135, 225);
+	const FColor BlockedColor = bDense
+		? FColor(92, 28, 22) : FColor(240, 55, 38);
+	TSet<uint64> SeenScreenEdges;
 	for (int32 A = 0; A < Terminals.Num(); ++A)
 	{
 		for (int32 B = A + 1; B < Terminals.Num(); ++B)
@@ -1882,6 +1890,29 @@ void ACosm3DMapPawn::DrawSignalLinks()
 			}
 			const FVector Start = ToMap(Terminals[A].PositionM);
 			const FVector End = ToMap(Terminals[B].PositionM);
+			if (!bRoute)
+			{
+				FVector2D ScreenA;
+				FVector2D ScreenB;
+				if (ProjectUniverseToScreen(Terminals[A].PositionM, ScreenA)
+					&& ProjectUniverseToScreen(Terminals[B].PositionM, ScreenB))
+				{
+					const int32 AX = FMath::RoundToInt(ScreenA.X / 5.0);
+					const int32 AY = FMath::RoundToInt(ScreenA.Y / 5.0);
+					const int32 BX = FMath::RoundToInt(ScreenB.X / 5.0);
+					const int32 BY = FMath::RoundToInt(ScreenB.Y / 5.0);
+					const uint64 Key = (static_cast<uint64>(
+						static_cast<uint32>(AX)) << 48)
+						^ (static_cast<uint64>(static_cast<uint32>(AY)) << 32)
+						^ (static_cast<uint64>(static_cast<uint32>(BX)) << 16)
+						^ static_cast<uint32>(BY);
+					if (SeenScreenEdges.Contains(Key))
+					{
+						continue;
+					}
+					SeenScreenEdges.Add(Key);
+				}
+			}
 			if (Link.bOccluded)
 			{
 				// Split the blocked link into small pieces and let the map
@@ -1897,14 +1928,21 @@ void ACosm3DMapPawn::DrawSignalLinks()
 						Start, End,
 						static_cast<double>(Index + 1) / SegmentCount);
 					DrawMapLine(World, SegmentA, SegmentB,
-						FColor(240, 55, 38), BlockedWidth);
+						BlockedColor, BlockedWidth);
 				}
 				++DrawnLines;
 				continue;
 			}
-			DrawMapLine(World, Start, End,
-				bRoute ? FColor(30, 255, 120) : FColor(30, 135, 225),
-				bRoute ? RouteWidth : NetworkWidth, true);
+			if (bRoute)
+			{
+				DrawMapLine(World, Start, End,
+					FColor(30, 255, 120), RouteWidth, true);
+			}
+			else
+			{
+				DrawMapLine(World, Start, End,
+					NetworkColor, NetworkWidth, true);
+			}
 			++DrawnLines;
 		}
 	}

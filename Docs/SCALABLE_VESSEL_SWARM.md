@@ -54,7 +54,8 @@ CosmSignalSatelliteStress 10000
 - `UInstancedStaticMeshComponent` 一个组件绘制全部记录质点；
 - active/hero 记录叠加一个更大的 ISM 图标层；
 - 刷新 1 Hz，避免每帧 10k transform 上传；
-- 地图信号线只处理采样终端，不遍历 10k²。
+- 地图信号线只处理采样终端，不遍历 10k²；
+- 高密度时普通网络边变细变暗，并按屏幕空间量化去重重叠边；活动路由保持高亮。
 
 ### 固定步长
 
