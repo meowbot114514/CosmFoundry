@@ -43,6 +43,11 @@ public:
 	void Recalculate();
 	/** Update cached terminal positions without rebuilding routes. */
 	void SyncTerminalPositions();
+	void InvalidateRouteCache()
+	{
+		LastSparseBuildRealSec = -1.0;
+		LastSparseTerminalCount = -1;
+	}
 
 	/** Interval between automatic graph refreshes, seconds. */
 	void SetRefreshInterval(float Seconds)
@@ -71,6 +76,9 @@ private:
 
 	TArray<FCosmSignalTerminal> Terminals;
 	TArray<FCosmSignalTerminal> RoutedTerminals;
+	/** Sparse 10k routing is cached; endpoint positions still sync each frame. */
+	double LastSparseBuildRealSec = -1.0;
+	int32 LastSparseTerminalCount = -1;
 	TArray<FCosmSignalStatus> Statuses;
 	TArray<FCosmSignalBody> LastBodies;
 	float RefreshTimer = 0.0f;

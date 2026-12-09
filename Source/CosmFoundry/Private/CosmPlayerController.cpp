@@ -5825,6 +5825,7 @@ void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 	Swarm->UpdateOrbits(EpochSec, true);
 
 	Signal->SetRefreshInterval(0.25f);
+	Signal->InvalidateRouteCache();
 	Signal->Recalculate();
 	int32 Connected = 0;
 	for (const FCosmSignalStatus& Status : Signal->GetStatuses())
@@ -5994,6 +5995,7 @@ void ACosmPlayerController::CosmSignalSatelliteClear()
 		World->GetSubsystem<UCosmSignalSubsystem>())
 	{
 		Signal->SetRefreshInterval(0.0f);
+		Signal->InvalidateRouteCache();
 		Signal->Recalculate();
 	}
 	UE_LOG(LogTemp, Display,

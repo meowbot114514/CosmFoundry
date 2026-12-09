@@ -24,7 +24,7 @@
 - demo 默认飞船附带可视化、非结构性的 X 波段测试天线（`AVessel::AttachSignalTestAntenna`），不进入质量/分级/VAB 部件数；启动后可直接看到信号路由。
 - 地图层 `ACosm3DMapPawn` 同步绘制信号边；`ACosmSystemMapHUD` 按真实地表方向投影功能建筑，图标随星球屏幕半径缩放，星球背面建筑隐藏，点击图标打开对应殖民地区块。
 - 7 项 `CosmFoundry.Signal.*` 自动化：路径损耗、遮挡、地球/月球/Foundry 中继、深空光通信、天线目录。
-- `CosmFoundry.Part.SatelliteDefinition` 验证卫星样式的多部件/单级/S+OPT 天线；`CosmSignalSatelliteStress` 现在生成 data-only 记录（上限 50,000），随机高度/偏心率/倾角/RAAN/近地点/平近点角，并含 20% 深空环日记录；10,000 颗实测生成 17.2 ms，稀疏直接匹配地面站 7,093/10,001 连通。
+- `CosmFoundry.Part.SatelliteDefinition` 验证卫星样式的多部件/单级/S+OPT 天线；`CosmSignalSatelliteStress` 现在生成 data-only 记录（上限 50,000），随机高度/偏心率/倾角/RAAN/近地点/平近点角，并含 20% 深空环日记录；10,000 颗实测生成 17.2 ms，直连 + 稀疏中继 9,795/10,001 连通。
 
 ## 2. 进行中
 
