@@ -52,6 +52,7 @@ CosmSignalSatelliteStress 10000
 ### 地图
 
 - `UInstancedStaticMeshComponent` 一个组件绘制全部记录质点；
+- active/hero 记录叠加一个更大的 ISM 图标层；
 - 刷新 1 Hz，避免每帧 10k transform 上传；
 - 地图信号线只处理采样终端，不遍历 10k²。
 
@@ -84,7 +85,7 @@ while Pending >= 1/120 and steps < 60:
 ## 已知限制
 
 - 信号路由当前是地面直连 + 1 跳/链式稀疏中继；10k 时约 9,795 连通，仍约 205 个深空/遮挡节点无信号；
-- 近场 5–50 km 已加入 HISM 代理，地图图标尚未按分类展开，只有质点；
+- 近场 5–50 km 已加入 HISM 代理，地图图标仅 active/hero 记录有放大图标，分类筛选未实现；
 - 近场 AVessel 上限 8，尚未实现 LOD 距离档位；
 - 低端硬件 144 FPS 仍需画质档、动态分辨率和近场 HISM。
 

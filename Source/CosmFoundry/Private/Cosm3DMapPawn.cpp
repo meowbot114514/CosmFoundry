@@ -218,6 +218,20 @@ ACosm3DMapPawn::ACosm3DMapPawn()
 		SatelliteInstances->SetStaticMesh(const_cast<UStaticMesh*>(Cube));
 	}
 
+	SatelliteIcons = CreateDefaultSubobject<UInstancedStaticMeshComponent>(
+		TEXT("SatelliteIcons"));
+	SatelliteIcons->SetupAttachment(SceneRoot);
+	SatelliteIcons->SetMobility(EComponentMobility::Movable);
+	SatelliteIcons->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SatelliteIcons->SetGenerateOverlapEvents(false);
+	SatelliteIcons->SetCastShadow(false);
+	SatelliteIcons->SetVisibility(false);
+	if (const UStaticMesh* Cone = LoadObject<UStaticMesh>(
+		nullptr, TEXT("/Engine/BasicShapes/Cone.Cone")))
+	{
+		SatelliteIcons->SetStaticMesh(const_cast<UStaticMesh*>(Cone));
+	}
+
 	// Fill is a camera-mounted point light: a second directional light would
 	// trigger UE's "multiple directional lights" forward-shading warning.
 	FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MapFillLight"));
@@ -1238,6 +1252,11 @@ void ACosm3DMapPawn::DrawSatellitePoints()
 	{
 		SatelliteInstances->SetVisibility(false);
 		SatelliteInstances->ClearInstances();
+		if (SatelliteIcons)
+		{
+			SatelliteIcons->SetVisibility(false);
+			SatelliteIcons->ClearInstances();
+		}
 		LastSatellitePointCount = 0;
 		return;
 	}
@@ -1255,14 +1274,29 @@ void ACosm3DMapPawn::DrawSatellitePoints()
 	const float PointSizeCm = FMath::Max(GetMapLineThickness() * 0.35f, 2.0f);
 	const FVector Scale(PointSizeCm / 100.0f);
 	TArray<FTransform> Transforms;
+	TArray<FTransform> IconTransforms;
 	Transforms.Reserve(Swarm->Num());
 	for (const FCosmVesselRecord& Record : Swarm->GetRecords())
 	{
 		const FVector Point = RootWorldCm
 			+ (Record.PositionM - RootBodyUniM) * (MapScale * 100.0);
 		Transforms.Emplace(FQuat::Identity, Point, Scale);
+		if (Record.IsActive())
+		{
+			IconTransforms.Emplace(
+				FQuat::Identity, Point, Scale * 2.4f);
+		}
 	}
 	SatelliteInstances->AddInstances(Transforms, false, true);
+	if (SatelliteIcons)
+	{
+		SatelliteIcons->ClearInstances();
+		SatelliteIcons->SetVisibility(!IconTransforms.IsEmpty());
+		if (!IconTransforms.IsEmpty())
+		{
+			SatelliteIcons->AddInstances(IconTransforms, false, true);
+		}
+	}
 }
 
 void ACosm3DMapPawn::DrawOrbits()
