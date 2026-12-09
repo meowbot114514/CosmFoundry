@@ -2559,6 +2559,16 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 	}
 }
 
+void AVessel::SetViewerCameraDistance(
+	float ArmLengthCm, const FVector& SocketOffsetCm)
+{
+	if (CameraBoom)
+	{
+		CameraBoom->TargetArmLength = FMath::Max(ArmLengthCm, 50.0f);
+		CameraBoom->SocketOffset = SocketOffsetCm;
+	}
+}
+
 void AVessel::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
@@ -2581,6 +2591,14 @@ void AVessel::PossessedBy(AController* NewController)
 	bManualControlOverride = NewController != nullptr;
 	if (NewController && bOnRails)
 	{
+		// Signal probes have no main engine. Dropping them onto the manual
+		// integrator added no control value and produced unstable/odd orbits
+		// when a stress satellite was promoted. Keep engine-less probes on
+		// their analytic rails; the camera, SAS and vessel menu remain live.
+		if (Stats.MaxThrustN <= 0.0)
+		{
+			return;
+		}
 		LeaveRailsNow();
 	}
 }

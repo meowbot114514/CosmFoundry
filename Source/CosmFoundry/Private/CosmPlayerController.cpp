@@ -6659,6 +6659,95 @@ void ACosmPlayerController::RunSwarmWarpTestStep()
 	UE_LOG(LogTemp, Display, TEXT("CosmWarpTest: COMPLETE"));
 }
 
+void ACosmPlayerController::CosmSwarmSwitchTest()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	World->GetTimerManager().ClearTimer(SwarmSwitchTestTimer);
+	SwarmSwitchTestStep = 0;
+	UE_LOG(LogTemp, Display, TEXT("CosmSwitchTest: START"));
+	World->GetTimerManager().SetTimer(
+		SwarmSwitchTestTimer, this,
+		&ACosmPlayerController::RunSwarmSwitchTestStep, 2.0f, true, 0.2f);
+}
+
+void ACosmPlayerController::RunSwarmSwitchTestStep()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const int32 Step = SwarmSwitchTestStep++;
+	if (Step == 0)
+	{
+		CosmSignalSatelliteStress(10000);
+		return;
+	}
+	if (Step == 1)
+	{
+		OpenMapMode();
+		return;
+	}
+	if (Step == 2)
+	{
+		if (UCosmVesselSimulationSubsystem* Swarm =
+			World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+		{
+			if (!Swarm->GetRecords().IsEmpty())
+			{
+				const FName Id = Swarm->GetRecords()[0].Id;
+				if (AVessel* Vessel = Swarm->PromoteRecord(Id))
+				{
+					SwitchToVesselFromMap(Vessel);
+					UE_LOG(LogTemp, Display,
+						TEXT("CosmSwitchTest: switched %s"), *Id.ToString());
+				}
+			}
+		}
+		return;
+	}
+	World->GetTimerManager().ClearTimer(SwarmSwitchTestTimer);
+	CosmSwarmDebug();
+	UE_LOG(LogTemp, Display, TEXT("CosmSwitchTest: COMPLETE"));
+}
+
+void ACosmPlayerController::CosmSwarmDebug()
+{
+	AVessel* V = Cast<AVessel>(GetPawn());
+	UWorld* World = GetWorld();
+	UCosmVesselSimulationSubsystem* Swarm = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	if (!V)
+	{
+		UE_LOG(LogTemp, Display, TEXT("CosmSwarmDbg: pawn is not AVessel"));
+		return;
+	}
+	FOrbitalElements Elements;
+	FCosmBodyHandle Body;
+	const bool bOrbit = V->GetOrbitElements(Elements, Body);
+	FVector CameraLoc = FVector::ZeroVector;
+	if (PlayerCameraManager)
+	{
+		CameraLoc = PlayerCameraManager->GetCameraLocation();
+	}
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmSwarmDbg: pawn=%s view=%s pos=%s vel=%s onRails=%d orbit=%d a=%.3g e=%.3f body=%d cam=%s"),
+		*V->GetName(),
+		GetViewTarget() ? *GetViewTarget()->GetName() : TEXT("NONE"),
+		*V->GetActorLocation().ToCompactString(),
+		*V->GetUniverseVelMps().ToCompactString(), V->IsOnRails() ? 1 : 0,
+		bOrbit ? 1 : 0, Elements.SemiMajorAxisM, Elements.Eccentricity,
+		Body.Handle, *CameraLoc.ToCompactString());
+	if (Swarm && !MapPawn)
+	{
+		UE_LOG(LogTemp, Display, TEXT("CosmSwarmDbg: records=%d"), Swarm->Num());
+	}
+}
+
 void ACosmPlayerController::CosmSwarmFocus(FName Id)
 {
 	FocusSwarmVessel(Id);
@@ -13246,6 +13335,13 @@ void ACosmPlayerController::SwitchToVesselFromMap(AVessel* Vessel)
 	CloseMapMode();
 	Vessel->SetActorHiddenInGame(false);
 	SetViewTarget(Vessel);
+	if (PlayerCameraManager)
+	{
+		// Force the camera manager to the promoted satellite immediately;
+		// the map camera may otherwise keep the old view target for a frame.
+		PlayerCameraManager->SetViewTarget(Vessel);
+		PlayerCameraManager->UpdateCamera(0.0f);
+	}
 	if (UWorld* World = GetWorld())
 	{
 		if (UCosmOriginSubsystem* Origin =
@@ -13259,7 +13355,19 @@ void ACosmPlayerController::SwitchToVesselFromMap(AVessel* Vessel)
 			Origin->SetRebaseEnabled(true);
 			Vessel->SetActorLocation(
 				Origin->ToWorldCm(Vessel->GetUniversePosMeters()));
+			if (USceneComponent* Root = Vessel->GetRootComponent())
+			{
+				Root->UpdateComponentToWorld();
+				Root->MarkRenderTransformDirty();
+			}
 		}
+	}
+	if (PlayerCameraManager)
+	{
+		// Re-target after the origin rebase; updating before InitializeOriginAt
+		// left the camera cache in the old world frame.
+		PlayerCameraManager->SetViewTarget(Vessel);
+		PlayerCameraManager->UpdateCamera(0.0f);
 	}
 	if (OldVesselToDemote && OldVesselToDemote != Vessel)
 	{

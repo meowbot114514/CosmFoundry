@@ -517,6 +517,10 @@ AVessel* UCosmVesselSimulationSubsystem::ActivateRecord(FCosmVesselRecord& Recor
 		return nullptr;
 	}
 	Record.ActiveActor = Vessel;
+	// A signal satellite is much smaller than a launch vehicle.  The default
+	// 50 m spring arm makes it a sub-pixel dot when possessed, which reads as
+	// an empty camera.
+	Vessel->SetViewerCameraDistance(900.0f, FVector(0.0, 0.0, 120.0));
 	return Vessel;
 }
 

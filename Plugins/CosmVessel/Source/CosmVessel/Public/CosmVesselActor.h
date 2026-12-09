@@ -296,6 +296,8 @@ public:
 
 	/** Player controller supplies the true local-tile/PQS height above ground. */
 	void SetCameraGroundClearanceM(double InClearanceM) { CameraGroundClearanceM = InClearanceM; }
+	/** Tune the spring-arm for tiny satellites when promoted from a record. */
+	void SetViewerCameraDistance(float ArmLengthCm, const FVector& SocketOffsetCm);
 
 	/** Mouse-wheel zoom entry point (the controller owns the wheel axis). */
 	void AddCameraZoom(float Steps);
