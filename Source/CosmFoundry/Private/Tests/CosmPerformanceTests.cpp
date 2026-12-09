@@ -208,20 +208,22 @@ bool FCosmPerfBufferOverflowTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const CosmPerf::FCosmPerfMetricHandle Duration = CosmPerf::RegisterMetric(
-		TEXT("test.overflow.duration_ms"),
-		ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Test"));
+	// Events are never downsampled, so they exercise the real full-buffer
+	// path; duration metrics use deterministic downsampling instead.
+	const CosmPerf::FCosmPerfMetricHandle Event = CosmPerf::RegisterMetric(
+		TEXT("test.overflow.event"),
+		ECosmPerfMetricType::Event, TEXT("event"), TEXT("Test"));
 	constexpr int32 SampleCount = 70000;
 	for (int32 Index = 0; Index < SampleCount; ++Index)
 	{
-		CosmPerf::RecordDuration(Duration, 1.0);
+		CosmPerf::AddEvent(Event);
 	}
 
 	CosmPerf::EndRun();
 	const FCosmPerfRunReport& Report = CosmPerf::GetLastReport();
 	TestTrue(TEXT("Overflow is reported, not hidden"), Report.DroppedSamples > 0);
 	const FCosmPerfMetricSummary* Summary =
-		FindMetric(Report, TEXT("test.overflow.duration_ms"));
+		FindMetric(Report, TEXT("test.overflow.event"));
 	if (TestNotNull(TEXT("Overflow metric exists"), Summary))
 	{
 		TestEqual(TEXT("Aggregate count includes all calls"),
@@ -328,8 +330,9 @@ namespace
 	class FCosmPerfWorldSmokeCommand final : public IAutomationLatentCommand
 	{
 	public:
-		explicit FCosmPerfWorldSmokeCommand(FAutomationTestBase& InTest)
-			: Test(InTest)
+		explicit FCosmPerfWorldSmokeCommand(
+			FAutomationTestBase& InTest, bool bInPqsDrop = false)
+			: Test(InTest), bPqsDrop(bInPqsDrop)
 		{
 		}
 
@@ -395,23 +398,43 @@ namespace
 					CosmPerf::EndRun();
 				}
 				FCosmPerfRunMetadata Metadata;
-				Metadata.ScenarioId = TEXT("PERF-001-WORLD-SMOKE");
+				Metadata.ScenarioId = bPqsDrop
+					? TEXT("PERF-007-PQS-SMOKE")
+					: TEXT("PERF-001-WORLD-SMOKE");
 				Metadata.Mode = ECosmPerfMode::Counters;
 				Metadata.MapOrWorld = World->GetMapName();
 				Metadata.WarmupSeconds = 0.0;
-				Metadata.MeasureSeconds = 3.0;
+				Metadata.MeasureSeconds = bPqsDrop ? 8.0 : 3.0;
 				Metadata.Iterations = 1;
 				if (!Test.TestTrue(TEXT("World smoke starts a run"),
 					CosmPerf::BeginRun(Metadata)))
 				{
 					return true;
 				}
+				if (bPqsDrop)
+				{
+					if (AVessel* Vessel = Cast<AVessel>(Controller->GetPawn()))
+					{
+						FString Message;
+						Vessel->DropAtAltitude(10000.0, Message);
+						Test.AddInfo(FString::Printf(
+							TEXT("PQS smoke drop: %s"), *Message));
+					}
+				}
+				else
+				{
+					// Put the measured vessel on a stable rails orbit so the
+					// base smoke also exercises AdvanceRails rather than only
+					// the manual integrator.
+					Controller->CosmOrbitBody(TEXT("Foundry-1"), 200.0f);
+				}
 				StartedSec = Now;
+				MeasureSeconds = Metadata.MeasureSeconds;
 				bStarted = true;
 				return false;
 			}
 
-			if (Now - StartedSec < 3.0)
+			if (Now - StartedSec < MeasureSeconds)
 			{
 				return false;
 			}
@@ -436,6 +459,36 @@ namespace
 			Test.TestTrue(TEXT("Origin frame drag is measured"),
 				FrameDrag && FrameDrag->Count > 0);
 
+			const FCosmPerfMetricSummary* VesselTicks =
+				FindMetric(Report, TEXT("cosm.vessel.tick_count"));
+			Test.TestTrue(TEXT("Vessel tick instrumentation is populated"),
+				VesselTicks && VesselTicks->Count > 0);
+
+			if (!bPqsDrop)
+			{
+				const FCosmPerfMetricSummary* RailsUpdates =
+					FindMetric(Report, TEXT("cosm.vessel.rails_update_count"));
+				Test.TestTrue(TEXT("Rails update instrumentation is populated"),
+					RailsUpdates && RailsUpdates->Count > 0);
+			}
+
+			const FCosmPerfMetricSummary* PqsTicks =
+				FindMetric(Report, TEXT("cosm.planetary.pqs.tick_count"));
+			Test.TestTrue(TEXT("PQS tick instrumentation is populated"),
+				PqsTicks && PqsTicks->Count > 0);
+
+			if (bPqsDrop)
+			{
+				const FCosmPerfMetricSummary* Quadtree =
+					FindMetric(Report, TEXT("cosm.planetary.pqs.quadtree_ms"));
+				Test.TestTrue(TEXT("PQS quadtree update is measured"),
+					Quadtree && Quadtree->Count > 0);
+				const FCosmPerfMetricSummary* ChunkBuilds =
+					FindMetric(Report, TEXT("cosm.planetary.pqs.chunk_build_count"));
+				Test.TestTrue(TEXT("PQS chunk builds are measured"),
+					ChunkBuilds && ChunkBuilds->Count > 0);
+			}
+
 			FString Error;
 			const bool bExported = CosmPerf::Export(FString(), Error);
 			Test.TestTrue(TEXT("World smoke exports its report"), bExported);
@@ -448,7 +501,7 @@ namespace
 			const FString SummaryPath = FPaths::Combine(
 				FPaths::ProjectSavedDir(),
 				TEXT("TestReports/Performance"),
-				TEXT("PERF-001-WORLD-SMOKE"),
+				Report.Metadata.ScenarioId,
 				Report.Metadata.RunId,
 				TEXT("Summary.json"));
 			Test.TestTrue(TEXT("World smoke wrote Summary.json"),
@@ -460,7 +513,9 @@ namespace
 		FAutomationTestBase& Test;
 		double Deadline = 0.0;
 		double StartedSec = 0.0;
+		double MeasureSeconds = 3.0;
 		bool bStarted = false;
+		bool bPqsDrop = false;
 	};
 
 	constexpr EAutomationTestFlags WorldSmokeFlags =
@@ -476,6 +531,18 @@ bool FCosmPerfWorldSmokeTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 	AddCommand(new FCosmPerfWorldSmokeCommand(*this));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPerfPqsSmokeTest,
+	"CosmFoundry.Performance.PQSSmoke",
+	WorldSmokeFlags)
+
+bool FCosmPerfPqsSmokeTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	AddCommand(new FCosmPerfWorldSmokeCommand(*this, true));
 	return true;
 }
 

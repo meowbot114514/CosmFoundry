@@ -8,8 +8,65 @@
 #include "CosmVesselSwarmRenderer.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Performance/CosmPerf.h"
+
+namespace
+{
+	struct FSwarmPerfMetrics
+	{
+		CosmPerf::FCosmPerfMetricHandle RecordCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.record_count"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Vessel.Swarm"));
+		CosmPerf::FCosmPerfMetricHandle ActiveActorCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.active_actor_count"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Vessel.Swarm"));
+		CosmPerf::FCosmPerfMetricHandle TotalCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.total_count"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle RailsCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.rails_count"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle ManualCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.manual_count"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle SleepingCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.sleeping_count"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle PartCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.part_count"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle UpdateOrbitsMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.swarm_update_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Vessel.Swarm"));
+		CosmPerf::FCosmPerfMetricHandle UpdateOrbitsCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.swarm_update_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel.Swarm"));
+		CosmPerf::FCosmPerfMetricHandle PromotionMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.promotion_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Vessel.Swarm"));
+		CosmPerf::FCosmPerfMetricHandle PromotionCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.promotion_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel.Swarm"));
+		CosmPerf::FCosmPerfMetricHandle RendererMs = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.swarm_renderer_ms"),
+			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Vessel.Swarm"));
+		CosmPerf::FCosmPerfMetricHandle AddRecordCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.add_record_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel.Swarm"));
+		CosmPerf::FCosmPerfMetricHandle ClearStressCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.clear_stress_count"),
+			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel.Swarm"));
+	};
+
+	FSwarmPerfMetrics& GetSwarmPerfMetrics()
+	{
+		static FSwarmPerfMetrics Metrics;
+		return Metrics;
+	}
+}
 
 void UCosmVesselSimulationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -19,6 +76,7 @@ void UCosmVesselSimulationSubsystem::Initialize(FSubsystemCollectionBase& Collec
 	NextId = 1;
 	LastOrbitUpdateSec = -1.0;
 	LastPromotionSec = -1.0;
+	LastCountMetricsSec = -1.0;
 }
 
 void UCosmVesselSimulationSubsystem::Deinitialize()
@@ -61,6 +119,8 @@ FName UCosmVesselSimulationSubsystem::AddRecord(
 	Record.Antennas = Antennas;
 	Record.bStress = bStress;
 	Record.bDeepSpace = bDeepSpace;
+	CosmPerf::AddCounter(GetSwarmPerfMetrics().AddRecordCount);
+	CosmPerf::SetGauge(GetSwarmPerfMetrics().RecordCount, Records.Num());
 	return Record.Id;
 }
 
@@ -79,6 +139,8 @@ void UCosmVesselSimulationSubsystem::ClearStressRecords()
 	{
 		Renderer->ClearInstances();
 	}
+	CosmPerf::AddCounter(GetSwarmPerfMetrics().ClearStressCount);
+	CosmPerf::SetGauge(GetSwarmPerfMetrics().RecordCount, Records.Num());
 }
 
 FCosmVesselRecord* UCosmVesselSimulationSubsystem::FindRecord(FName Id)
@@ -90,6 +152,9 @@ FCosmVesselRecord* UCosmVesselSimulationSubsystem::FindRecord(FName Id)
 void UCosmVesselSimulationSubsystem::UpdateOrbits(
 	double UniverseTimeSec, bool bForce)
 {
+	FCosmPerfDurationScope PerfScope(GetSwarmPerfMetrics().UpdateOrbitsMs);
+	CosmPerf::AddCounter(GetSwarmPerfMetrics().UpdateOrbitsCount);
+	CosmPerf::SetGauge(GetSwarmPerfMetrics().RecordCount, Records.Num());
 	if (!bForce && LastOrbitUpdateSec >= 0.0
 		&& UniverseTimeSec - LastOrbitUpdateSec < OrbitUpdateIntervalSec)
 	{
@@ -180,11 +245,55 @@ void UCosmVesselSimulationSubsystem::Tick(float DeltaSeconds)
 		Origin->ToUniverseM(Viewer->GetActorLocation());
 	PromoteNearby(Viewer, 5000.0, 8);
 	UpdateNearFieldRenderer(ViewerUniM, 50000.0);
+
+	if (LastCountMetricsSec < 0.0 || NowReal - LastCountMetricsSec >= 1.0)
+	{
+		LastCountMetricsSec = NowReal;
+		int32 Total = 0;
+		int32 Rails = 0;
+		int32 Manual = 0;
+		int32 Sleeping = 0;
+		int32 Parts = 0;
+		for (TActorIterator<AVessel> It(World); It; ++It)
+		{
+			++Total;
+			if (It->IsOnRails())
+			{
+				++Rails;
+			}
+			else
+			{
+				++Manual;
+			}
+			if (It->IsLandedSleeping())
+			{
+				++Sleeping;
+			}
+			Parts += It->GetStats().PartCount;
+		}
+		int32 Active = 0;
+		for (const FCosmVesselRecord& Record : Records)
+		{
+			if (Record.ActiveActor.IsValid())
+			{
+				++Active;
+			}
+		}
+		FSwarmPerfMetrics& Metrics = GetSwarmPerfMetrics();
+		CosmPerf::SetGauge(Metrics.TotalCount, Total);
+		CosmPerf::SetGauge(Metrics.RailsCount, Rails);
+		CosmPerf::SetGauge(Metrics.ManualCount, Manual);
+		CosmPerf::SetGauge(Metrics.SleepingCount, Sleeping);
+		CosmPerf::SetGauge(Metrics.PartCount, Parts);
+		CosmPerf::SetGauge(Metrics.ActiveActorCount, Active);
+		CosmPerf::SetGauge(Metrics.RecordCount, Records.Num());
+	}
 }
 
 void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
 	const FVector& ViewerUniM, double RadiusM)
 {
+	FCosmPerfDurationScope PerfScope(GetSwarmPerfMetrics().RendererMs);
 	UWorld* World = GetWorld();
 	UCosmOriginSubsystem* Origin = World
 		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
@@ -259,6 +368,8 @@ void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
 void UCosmVesselSimulationSubsystem::PromoteNearby(
 	APawn* Viewer, double RadiusM, int32 MaxActive)
 {
+	FCosmPerfDurationScope PerfScope(GetSwarmPerfMetrics().PromotionMs);
+	CosmPerf::AddCounter(GetSwarmPerfMetrics().PromotionCount);
 	UWorld* World = GetWorld();
 	UCosmOriginSubsystem* Origin = World
 		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;

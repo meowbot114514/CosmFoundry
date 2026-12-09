@@ -65,6 +65,7 @@ private:
 	TMap<uint32, FCosmBodyInfo> CachedBodies;
 	double LastOrbitUpdateSec = -1.0;
 	double LastPromotionSec = -1.0;
+	double LastCountMetricsSec = -1.0;
 	double OrbitUpdateIntervalSec = 0.25;
 	int32 NextId = 1;
 };

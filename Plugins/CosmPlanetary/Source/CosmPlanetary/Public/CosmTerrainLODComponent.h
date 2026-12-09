@@ -20,6 +20,8 @@ struct FCosmChunkBuildResult
 	FCosmChunkNeighborLevels Neighbors;
 	bool bSuccess = false;
 	bool bRebuild = false;
+	/** Worker-side mesh generation time, recorded on upload. */
+	double BuildMs = 0.0;
 };
 
 struct FCosmPendingChunkBuild

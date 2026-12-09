@@ -1,6 +1,7 @@
 # CosmFoundry 性能测试系统：Phase 0 代码审查
 
-> 状态：Phase 0 交付物，审阅用；尚未修改运行时 C++ 代码。
+> 状态：Phase 0 交付物，审阅用；本报告完成时尚未修改运行时 C++ 代码。
+> Phase 1 已在此报告之后实现，见 [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md)。
 > 审查日期：2026-12-09
 > 审查基线：`feature/shared-world-eva` / `79c17ef`
 > 对应方案：`CosmFoundry_Performance_Testing_Agent_Handoff.md`
@@ -52,7 +53,7 @@
 
 ### 1.3 审查期间的并发改动
 
-审查开始时 `git status --porcelain` 为空。审查过程中（13:28–13:35）工作区出现了不属于本会话的改动，且仍在增加：
+审查开始时 `git status --porcelain` 为空。审查过程中（13:28–13:35）工作区出现了不属于本会话的改动，且仍在增加。审查结束后，这些改动（连同本报告的早期版本和初步 Perf API）被另一个 Agent 提交为 `0cab400`；本报告的分析仍以 `79c17ef` 为基线。
 
 ```text
  M Plugins/CosmSignal/Source/CosmSignal/Private/CosmSignalSubsystem.cpp

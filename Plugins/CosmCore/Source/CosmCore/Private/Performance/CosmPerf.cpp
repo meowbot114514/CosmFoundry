@@ -21,6 +21,8 @@ namespace
 {
 	constexpr int32 MaxRecordsPerThread = 65536;
 	constexpr int32 MaxMetrics = 1024;
+	/** Keep percentile samples bounded per metric; counters stay exact. */
+	constexpr int64 TargetDurationSamples = 2048;
 	constexpr int32 MaxFrameSamples = 200000;
 	constexpr int32 MaxReportedEvents = 4096;
 
@@ -73,6 +75,28 @@ namespace
 		}
 	}
 
+	/**
+	 * Deterministic downsampling keeps duration percentiles bounded even when
+	 * a solver is called hundreds of thousands of times per second. The
+	 * stride doubles as the count grows, so early samples are dense and later
+	 * samples are a uniform sample of the tail.
+	 */
+	bool ShouldRetainDurationSample(int64 NewCount)
+	{
+		if (NewCount <= TargetDurationSamples)
+		{
+			return true;
+		}
+		int64 Bucket = TargetDurationSamples;
+		int64 Stride = 1;
+		while (Bucket < NewCount)
+		{
+			Bucket <<= 1;
+			Stride <<= 1;
+		}
+		return (NewCount & (Stride - 1)) == 0;
+	}
+
 	struct FCosmPerfRecord
 	{
 		int32 MetricIndex = INDEX_NONE;
@@ -106,6 +130,9 @@ namespace
 		std::atomic<ECosmPerfMode> Mode{ECosmPerfMode::Off};
 		std::atomic<double> UniverseTime{0.0};
 
+		/** Active counter/gauge/duration/event writers (atomic path). */
+		std::atomic<int32> MetricWriters{0};
+
 		FCosmPerfMetricState* Metrics[MaxMetrics] = {};
 		std::atomic<int32> NumMetrics{0};
 		TMap<FName, int32> MetricIndex;
@@ -135,6 +162,23 @@ namespace
 	}
 
 	thread_local FCosmPerfThreadBuffer* GThreadBuffer = nullptr;
+
+	/** Keeps EndRun from aggregating while an atomic metric update is in flight. */
+	struct FMetricWriterScope
+	{
+		explicit FMetricWriterScope(FCosmPerfState& InState)
+			: StateRef(InState)
+		{
+			StateRef.MetricWriters.fetch_add(1, std::memory_order_acq_rel);
+		}
+
+		~FMetricWriterScope()
+		{
+			StateRef.MetricWriters.fetch_sub(1, std::memory_order_release);
+		}
+
+		FCosmPerfState& StateRef;
+	};
 
 	FCosmPerfThreadBuffer* GetThreadBuffer()
 	{
@@ -207,7 +251,8 @@ namespace
 	{
 		for (int32 Guard = 0; Guard < 2000; ++Guard)
 		{
-			bool bAnyWriter = false;
+			bool bAnyWriter = State().MetricWriters.load(std::memory_order_acquire) != 0;
+			if (!bAnyWriter)
 			{
 				FScopeLock Lock(&State().RegistryLock);
 				for (FCosmPerfThreadBuffer* Buffer : State().ThreadBuffers)
@@ -416,6 +461,12 @@ namespace
 			if (Summary.Type == ECosmPerfMetricType::Duration
 				|| Summary.Type == ECosmPerfMetricType::Event)
 			{
+				Summary.Retained = Values.Num();
+			}
+			if (Summary.Type == ECosmPerfMetricType::Event)
+			{
+				// Event records are never intentionally downsampled; any gap
+				// is a real full-buffer loss.
 				Summary.Dropped = FMath::Max(
 					0, static_cast<int32>(Summary.Count) - Values.Num());
 			}
@@ -678,7 +729,9 @@ namespace CosmPerf
 
 	void AddCounter(FCosmPerfMetricHandle Handle, int64 Delta)
 	{
-		if (!IsCapturing())
+		FCosmPerfState& S = State();
+		FMetricWriterScope Writer(S);
+		if (!S.bAccepting.load(std::memory_order_acquire))
 		{
 			return;
 		}
@@ -694,7 +747,9 @@ namespace CosmPerf
 
 	void SetGauge(FCosmPerfMetricHandle Handle, double Value)
 	{
-		if (!IsCapturing())
+		FCosmPerfState& S = State();
+		FMetricWriterScope Writer(S);
+		if (!S.bAccepting.load(std::memory_order_acquire))
 		{
 			return;
 		}
@@ -711,7 +766,9 @@ namespace CosmPerf
 
 	void RecordDuration(FCosmPerfMetricHandle Handle, double DurationMs)
 	{
-		if (!IsCapturing())
+		FCosmPerfState& S = State();
+		FMetricWriterScope Writer(S);
+		if (!S.bAccepting.load(std::memory_order_acquire))
 		{
 			return;
 		}
@@ -721,17 +778,23 @@ namespace CosmPerf
 			return;
 		}
 		const double Value = FMath::IsFinite(DurationMs) ? DurationMs : 0.0;
-		Metric->Count.fetch_add(1, std::memory_order_relaxed);
+		const int64 NewCount = Metric->Count.fetch_add(
+			1, std::memory_order_relaxed) + 1;
 		AtomicAdd(Metric->Sum, Value);
 		Metric->Last.store(Value, std::memory_order_relaxed);
 		AtomicMin(Metric->Min, Value);
 		AtomicMax(Metric->Max, Value);
-		RecordSample(Handle.Index, Value);
+		if (ShouldRetainDurationSample(NewCount))
+		{
+			RecordSample(Handle.Index, Value);
+		}
 	}
 
 	void AddEvent(FCosmPerfMetricHandle Handle)
 	{
-		if (!IsCapturing())
+		FCosmPerfState& S = State();
+		FMetricWriterScope Writer(S);
+		if (!S.bAccepting.load(std::memory_order_acquire))
 		{
 			return;
 		}
@@ -855,7 +918,12 @@ namespace CosmPerf
 		S.bAccepting.store(false, std::memory_order_release);
 		S.bCapturing.store(false, std::memory_order_release);
 		WaitForWriters();
-		AggregateReport();
+		{
+			// Sampling and aggregation must not overlap: a sampler that passed
+			// its outer checks re-checks bCapturing under this lock.
+			FScopeLock FrameLock(&S.FrameLock);
+			AggregateReport();
+		}
 
 		S.bRunning.store(false, std::memory_order_release);
 	}
@@ -896,12 +964,12 @@ namespace CosmPerf
 
 	void CaptureFrameSample(const FCosmPerfSample& Sample)
 	{
-		if (!IsCapturing())
+		FCosmPerfState& S = State();
+		FScopeLock Lock(&S.FrameLock);
+		if (!S.bCapturing.load(std::memory_order_acquire))
 		{
 			return;
 		}
-		FCosmPerfState& S = State();
-		FScopeLock Lock(&S.FrameLock);
 		if (S.FrameSamples.Num() < MaxFrameSamples)
 		{
 			S.FrameSamples.Add(Sample);

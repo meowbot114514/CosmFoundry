@@ -117,6 +117,7 @@ namespace
 			Entry->SetNumberField(TEXT("p99"), Metric.P99);
 			Entry->SetNumberField(TEXT("max"), Metric.Max);
 			Entry->SetNumberField(TEXT("last"), Metric.Last);
+			Entry->SetNumberField(TEXT("retained"), Metric.Retained);
 			Entry->SetNumberField(TEXT("dropped"), Metric.Dropped);
 			Entry->SetStringField(TEXT("unit"), Metric.Unit);
 			Entry->SetStringField(TEXT("category"), Metric.Category.ToString());
@@ -203,11 +204,11 @@ namespace
 	{
 		FString Csv;
 		Csv.Reserve(256 + Report.Metrics.Num() * 160);
-		Csv += TEXT("run_id,scenario_id,metric_name,metric_type,unit,category,count,sum,min,mean,median,p95,p99,max,last,dropped\n");
+		Csv += TEXT("run_id,scenario_id,metric_name,metric_type,unit,category,count,sum,min,mean,median,p95,p99,max,last,retained,dropped\n");
 		for (const FCosmPerfMetricSummary& Metric : Report.Metrics)
 		{
 			Csv += FString::Printf(
-				TEXT("%s,%s,%s,%s,%s,%s,%lld,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d\n"),
+				TEXT("%s,%s,%s,%s,%s,%s,%lld,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d\n"),
 				*Report.Metadata.RunId,
 				*Report.Metadata.ScenarioId,
 				*Metric.Name.ToString(),
@@ -216,7 +217,7 @@ namespace
 				*Metric.Category.ToString(),
 				Metric.Count, Metric.Sum, Metric.Min, Metric.Mean,
 				Metric.Median, Metric.P95, Metric.P99, Metric.Max, Metric.Last,
-				Metric.Dropped);
+				Metric.Retained, Metric.Dropped);
 		}
 		if (!FFileHelper::SaveStringToFile(
 			Csv, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))

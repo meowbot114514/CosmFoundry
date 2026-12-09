@@ -107,6 +107,9 @@ struct FCosmPerfMetricSummary
 	double P99 = 0.0;
 	double Last = 0.0;
 
+	/** Distribution samples retained for percentiles (duration/event only). */
+	int32 Retained = 0;
+	/** Samples lost to a full buffer (not intentional downsampling). */
 	int32 Dropped = 0;
 };
 
