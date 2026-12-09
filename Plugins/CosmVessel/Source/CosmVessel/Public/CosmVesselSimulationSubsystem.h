@@ -43,6 +43,7 @@ public:
 	const TArray<FCosmVesselRecord>& GetRecords() const { return Records; }
 	int32 Num() const { return Records.Num(); }
 	FCosmVesselRecord* FindRecord(FName Id);
+	const FCosmVesselRecord* FindRecord(FName Id) const;
 	/** Force a data record into a full AVessel (map inspection/spectate). */
 	AVessel* PromoteRecord(FName Id);
 

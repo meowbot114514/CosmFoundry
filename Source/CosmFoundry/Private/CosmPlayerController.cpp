@@ -11279,12 +11279,22 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 				*SwarmId.ToString()), FColor::Cyan);
 			return;
 		}
+		const FName OrbitId = MapPawn->HitTestSwarmOrbitAtScreen(this);
+		if (!OrbitId.IsNone())
+		{
+			MapPawn->FocusSwarmRecord(OrbitId);
+			CosmShowMessage(FString::Printf(
+				TEXT("Tracking %s orbit - click node to view vessel"),
+				*OrbitId.ToString()), FColor::Cyan);
+			return;
+		}
 	}
 
 	// Body click -> second-click menu (focus / set target).
 	const FCosmBodyHandle Body = MapPawn->HitTestBodyAtScreen(this);
 	if (Body.IsValid())
 	{
+		MapPawn->ClearSelectedSwarm();
 		float MouseX = 0.0f;
 		float MouseY = 0.0f;
 		GetMousePosition(MouseX, MouseY);

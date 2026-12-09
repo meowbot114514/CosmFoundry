@@ -149,6 +149,12 @@ FCosmVesselRecord* UCosmVesselSimulationSubsystem::FindRecord(FName Id)
 		[Id](const FCosmVesselRecord& Record) { return Record.Id == Id; });
 }
 
+const FCosmVesselRecord* UCosmVesselSimulationSubsystem::FindRecord(FName Id) const
+{
+	return Records.FindByPredicate(
+		[Id](const FCosmVesselRecord& Record) { return Record.Id == Id; });
+}
+
 AVessel* UCosmVesselSimulationSubsystem::PromoteRecord(FName Id)
 {
 	FCosmVesselRecord* Record = FindRecord(Id);

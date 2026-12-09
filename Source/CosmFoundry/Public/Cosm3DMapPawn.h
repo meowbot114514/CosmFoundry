@@ -66,8 +66,11 @@ public:
 
 	/** Hit-test a satellite/vessel record without changing focus. */
 	FName HitTestSwarmAtScreen(APlayerController* PC) const;
-	/** Select a data-only satellite and focus its parent body. */
+	/** Hit-test any data-only orbit polyline; returns the owning record. */
+	FName HitTestSwarmOrbitAtScreen(APlayerController* PC) const;
+	/** Select a data-only satellite and focus its current map position. */
 	void FocusSwarmRecord(FName Id);
+	void ClearSelectedSwarm();
 	FName GetSelectedSwarmId() const { return SelectedSwarmId; }
 	void SetShowAllSwarmOrbits(bool bShow) { bShowAllSwarmOrbits = bShow; }
 	bool AreAllSwarmOrbitsShown() const { return bShowAllSwarmOrbits; }
@@ -216,6 +219,7 @@ protected:
 	TArray<TObjectPtr<UProceduralMeshComponent>> SwarmBodyOrbitMeshes;
 	TArray<int32> SwarmBodyOrbitHandles;
 	int32 LastSwarmOrbitRecordCount = -1;
+	int32 LastSwarmOrbitZoomTier = MIN_int32;
 	FName SelectedSwarmId;
 	bool bShowAllSwarmOrbits = true;
 	double LastSwarmOrbitRefreshSec = -1.0;

@@ -818,6 +818,88 @@ FName ACosm3DMapPawn::HitTestSwarmAtScreen(APlayerController* PC) const
 	return BestId;
 }
 
+FName ACosm3DMapPawn::HitTestSwarmOrbitAtScreen(APlayerController* PC) const
+{
+	if (!bMapActive || !PC)
+	{
+		return NAME_None;
+	}
+	UWorld* World = GetWorld();
+	UCosmVesselSimulationSubsystem* Swarm = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	if (!Swarm || !Orbit)
+	{
+		return NAME_None;
+	}
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+	if (!PC->GetMousePosition(MouseX, MouseY))
+	{
+		return NAME_None;
+	}
+	const FVector2D Mouse(MouseX, MouseY);
+	TArray<FCosmBodyInfo> BodyInfos;
+	Orbit->GetAllBodies(BodyInfos);
+	TMap<uint32, FCosmBodyInfo> BodyMap;
+	for (const FCosmBodyInfo& Info : BodyInfos)
+	{
+		BodyMap.Add(Info.Handle.Handle, Info);
+	}
+	double BestDistSq = 10.0 * 10.0;
+	FName BestId = NAME_None;
+	constexpr int32 Segments = 6;
+	for (const FCosmVesselRecord& Record : Swarm->GetRecords())
+	{
+		const FCosmBodyInfo* Body = BodyMap.Find(Record.Body.Handle);
+		if (!Body || Body->GM <= 0.0)
+		{
+			continue;
+		}
+		FVector2D PrevScreen;
+		bool bHavePrev = false;
+		for (int32 Index = 0; Index <= Segments; ++Index)
+		{
+			CosmKepler::FOrbitalState State;
+			const double M = TwoPi * static_cast<double>(Index) / Segments;
+			if (!SampleEllipse(Record.Elements, Body->GM, M, State))
+			{
+				break;
+			}
+			FVector2D Screen;
+			if (!ProjectUniverseToScreen(
+				Body->UniPosM + State.PosM, Screen))
+			{
+				bHavePrev = false;
+				continue;
+			}
+			if (bHavePrev)
+			{
+				const FVector2D AB = Screen - PrevScreen;
+				const double LenSq = AB.SizeSquared();
+				double T = 0.0;
+				if (LenSq > UE_DOUBLE_SMALL_NUMBER)
+				{
+					T = FMath::Clamp(
+						FVector2D::DotProduct(Mouse - PrevScreen, AB) / LenSq,
+						0.0, 1.0);
+				}
+				const FVector2D Closest = PrevScreen + AB * T;
+				const double DistSq = FVector2D::DistSquared(Mouse, Closest);
+				if (DistSq < BestDistSq)
+				{
+					BestDistSq = DistSq;
+					BestId = Record.Id;
+				}
+			}
+			PrevScreen = Screen;
+			bHavePrev = true;
+		}
+	}
+	return BestId;
+}
+
 void ACosm3DMapPawn::FocusSwarmRecord(FName Id)
 {
 	UWorld* World = GetWorld();
@@ -832,8 +914,22 @@ void ACosm3DMapPawn::FocusSwarmRecord(FName Id)
 		SelectedSwarmId = Id;
 		FocusHandle = Record->Body;
 		LastSwarmOrbitRefreshSec = -1.0;
-		RefitView();
+		OrbitDistanceCm = FMath::Clamp(
+			FMath::Max(GetFocusRadiusCm() * 1.2, 2.0e4),
+			MinDistanceCm, MaxDistanceCm);
+		UpdateCamera();
 	}
+}
+
+void ACosm3DMapPawn::ClearSelectedSwarm()
+{
+	if (SelectedSwarmId.IsNone())
+	{
+		return;
+	}
+	SelectedSwarmId = NAME_None;
+	LastSwarmOrbitRefreshSec = -1.0;
+	UpdateCamera();
 }
 
 bool ACosm3DMapPawn::HitTestOrbitAtScreen(
@@ -1255,6 +1351,22 @@ double ACosm3DMapPawn::GetMapBodyRadiusCm(const FCosmBodyInfo& Body) const
 
 FVector ACosm3DMapPawn::FocusMapPos() const
 {
+	if (!SelectedSwarmId.IsNone())
+	{
+		if (const UWorld* World = GetWorld())
+		{
+			if (const UCosmVesselSimulationSubsystem* Swarm =
+				World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+			{
+				if (const FCosmVesselRecord* Record =
+					Swarm->FindRecord(SelectedSwarmId))
+				{
+					return RootWorldCm
+						+ (Record->PositionM - RootBodyUniM) * (MapScale * 100.0);
+				}
+			}
+		}
+	}
 	if (const FCosmBodyInfo* Focus = FindBody(FocusHandle))
 	{
 		return BodyMapPos(*Focus);
@@ -1367,7 +1479,15 @@ void ACosm3DMapPawn::DrawSatellitePoints()
 		const FVector Point = RootWorldCm
 			+ (Record.PositionM - RootBodyUniM) * (MapScale * 100.0);
 		Transforms.Emplace(FQuat::Identity, Point, Scale);
-		if (Record.IsActive() || Record.Id == SelectedSwarmId)
+		if (Record.Id == SelectedSwarmId)
+		{
+			IconTransforms.Emplace(
+				FQuat::Identity, Point, Scale * 5.0f);
+			DrawDebugPoint(
+				World, Point, GetMapPointSize() * 2.5f,
+				FColor(80, 240, 255), false, MapDrawLifeTime, GMapDepth);
+		}
+		else if (Record.IsActive())
 		{
 			IconTransforms.Emplace(
 				FQuat::Identity, Point, Scale * 2.4f);
