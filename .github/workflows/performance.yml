@@ -1,4 +1,4 @@
-name: Performance Smoke
+﻿name: Performance Smoke
 
 on:
   push:
@@ -34,7 +34,7 @@ jobs:
           lfs: true
 
       - name: Verify engine
-        shell: pwsh
+        shell: powershell
         run: |
           $candidates = @()
           if ($env:UE_5_8_ROOT) { $candidates += $env:UE_5_8_ROOT }
@@ -49,15 +49,15 @@ jobs:
           Write-Host "UE root: $root"
 
       - name: Build editor
-        shell: pwsh
+        shell: powershell
         run: .\Scripts\Build\Build.ps1 -Target CosmFoundryEditor -Configuration Development -UseUBA
 
       - name: Performance API tests
-        shell: pwsh
+        shell: powershell
         run: .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Performance
 
       - name: Performance scenarios
-        shell: pwsh
+        shell: powershell
         run: |
           $scenario = "${{ github.event.inputs.scenario }}"
           if (-not $scenario) { $scenario = "PERF-003" }
