@@ -68,6 +68,8 @@ public:
 	/** Select a data-only satellite and focus its parent body. */
 	void FocusSwarmRecord(FName Id);
 	FName GetSelectedSwarmId() const { return SelectedSwarmId; }
+	void SetShowAllSwarmOrbits(bool bShow) { bShowAllSwarmOrbits = bShow; }
+	bool AreAllSwarmOrbitsShown() const { return bShowAllSwarmOrbits; }
 	FCosmBodyHandle HitTestBodyAtScreen(APlayerController* PC);
 
 	/** Hit-test any independent vessel's map marker. Returns the nearest
@@ -205,6 +207,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TObjectPtr<ULineBatchComponent> SwarmOrbits;
 	FName SelectedSwarmId;
+	bool bShowAllSwarmOrbits = false;
 	double LastSwarmOrbitRefreshSec = -1.0;
 	/** Point positions only change at the orbit refresh cadence. */
 	double LastSatellitePointRefreshSec = -1.0;

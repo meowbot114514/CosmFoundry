@@ -6587,6 +6587,19 @@ void ACosmPlayerController::CreateDevConsoleOverlay()
 	GEngine->GameViewport->AddViewportWidgetContent(Root, 600);
 }
 
+void ACosmPlayerController::CosmSwarmOrbits(int32 bEnable)
+{
+	if (!MapPawn)
+	{
+		CosmShowMessage(TEXT("Swarm orbits: open the map first"), FColor::Orange);
+		return;
+	}
+	MapPawn->SetShowAllSwarmOrbits(bEnable != 0);
+	CosmShowMessage(bEnable != 0
+		? TEXT("All swarm orbits ON (heavy at 10k)")
+		: TEXT("Swarm orbit LOD ON"), FColor::Cyan);
+}
+
 void ACosmPlayerController::CosmSwarmNear()
 {
 	UWorld* World = GetWorld();

@@ -1908,7 +1908,8 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 	const double ToMapCm = MapScale * 100.0;
 	const float Thick = FMath::Max(GetMapLineThickness() * 0.14f, 0.5f);
 	const float SelectedThick = FMath::Max(GetMapLineThickness() * 0.7f, 1.0f);
-	const bool bLimitLowDetail = Swarm->Num() > 512;
+	const bool bLimitLowDetail =
+		!bShowAllSwarmOrbits && Swarm->Num() > 512;
 	int32 LowDetailDrawn = 0;
 	for (const FCosmVesselRecord& Record : Swarm->GetRecords())
 	{

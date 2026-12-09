@@ -397,6 +397,8 @@ public:
 	void CosmPerfStats();
 	UFUNCTION(Exec)
 	void CosmSwarmNear();
+	UFUNCTION(Exec)
+	void CosmSwarmOrbits(int32 bEnable = 1);
 
 	UFUNCTION(Exec)
 	void CosmArchTab(int32 Index);
