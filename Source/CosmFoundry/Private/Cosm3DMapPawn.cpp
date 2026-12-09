@@ -1763,6 +1763,16 @@ void ACosm3DMapPawn::DrawSignalLinks()
 			{
 				continue;
 			}
+			// The auto DSNs sit at every body's +X point; their pairwise
+			// occlusion diagnostics are visually noisy and do not represent a
+			// useful route. Keep manual stations (RADAR_*) and vessel links.
+			const bool bBothAutoDsn =
+				Terminals[A].Id.ToString().StartsWith(TEXT("DSN_"))
+				&& Terminals[B].Id.ToString().StartsWith(TEXT("DSN_"));
+			if (Link.bOccluded && bBothAutoDsn)
+			{
+				continue;
+			}
 			const bool bRoute = RouteEdges.Contains(
 				Terminals[A].Id.ToString() + TEXT("|")
 				+ Terminals[B].Id.ToString());

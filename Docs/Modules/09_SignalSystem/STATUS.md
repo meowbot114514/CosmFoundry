@@ -20,7 +20,7 @@
 - 信号图默认每帧刷新；地图绘制前 `SyncTerminalPositions()` 再同步最新端点，高倍时间加速下链路端点仍跟随星球/飞船。
 - `CosmSignalInfo` 控制台输出。
 - `CosmSignalRadarDemo`：在母星放置 3 个实体雷达站并注册为地面终端；每个雷达站先建立/复用殖民地区块，因此可在殖民地视图选中放大。
-- 信号线**只在地图**显示；飞行视图不生成 `ACosmSignalLinkActor`。`CosmSignalLines` 开关地图线：路由亮绿、普通可用边暗青、遮挡红色虚线；遮挡段按星球逐段裁剪，不穿透星球。
+- 信号线**只在地图**显示；飞行视图不生成 `ACosmSignalLinkActor`。`CosmSignalLines` 开关地图线：路由亮绿、普通可用边暗青、遮挡红色虚线；遮挡段按星球逐段裁剪，不穿透星球。纯 `DSN_*` 自动地面站之间的遮挡线隐藏，避免全星系诊断线刷屏。
 - demo 默认飞船附带可视化、非结构性的 X 波段测试天线（`AVessel::AttachSignalTestAntenna`），不进入质量/分级/VAB 部件数；启动后可直接看到信号路由。
 - 地图层 `ACosm3DMapPawn` 同步绘制信号边；`ACosmSystemMapHUD` 按真实地表方向投影功能建筑，图标随星球屏幕半径缩放，星球背面建筑隐藏，点击图标打开对应殖民地区块。
 - 7 项 `CosmFoundry.Signal.*` 自动化：路径损耗、遮挡、地球/月球/Foundry 中继、深空光通信、天线目录。
