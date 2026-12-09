@@ -149,6 +149,20 @@ FCosmVesselRecord* UCosmVesselSimulationSubsystem::FindRecord(FName Id)
 		[Id](const FCosmVesselRecord& Record) { return Record.Id == Id; });
 }
 
+AVessel* UCosmVesselSimulationSubsystem::PromoteRecord(FName Id)
+{
+	FCosmVesselRecord* Record = FindRecord(Id);
+	if (!Record)
+	{
+		return nullptr;
+	}
+	if (AVessel* Existing = Record->ActiveActor.Get())
+	{
+		return Existing;
+	}
+	return ActivateRecord(*Record);
+}
+
 void UCosmVesselSimulationSubsystem::UpdateOrbits(
 	double UniverseTimeSec, bool bForce)
 {
@@ -218,7 +232,17 @@ void UCosmVesselSimulationSubsystem::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UWorld* World = GetWorld();
-	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	if (!World)
+	{
+		return;
+	}
+	const double NowReal = FPlatformTime::Seconds();
+	CollectCountMetrics(World, NowReal);
+	if (Records.IsEmpty())
+	{
+		return;
+	}
+	APlayerController* PC = World->GetFirstPlayerController();
 	APawn* Viewer = PC ? PC->GetPawn() : nullptr;
 	if (!Viewer)
 	{
@@ -235,7 +259,6 @@ void UCosmVesselSimulationSubsystem::Tick(float DeltaSeconds)
 		return;
 	}
 
-	const double NowReal = FPlatformTime::Seconds();
 	if (LastPromotionSec >= 0.0 && NowReal - LastPromotionSec < 0.25)
 	{
 		return;
@@ -246,48 +269,55 @@ void UCosmVesselSimulationSubsystem::Tick(float DeltaSeconds)
 	PromoteNearby(Viewer, 5000.0, 8);
 	UpdateNearFieldRenderer(ViewerUniM, 50000.0);
 
-	if (LastCountMetricsSec < 0.0 || NowReal - LastCountMetricsSec >= 1.0)
-	{
-		LastCountMetricsSec = NowReal;
-		int32 Total = 0;
-		int32 Rails = 0;
-		int32 Manual = 0;
-		int32 Sleeping = 0;
-		int32 Parts = 0;
-		for (TActorIterator<AVessel> It(World); It; ++It)
-		{
-			++Total;
-			if (It->IsOnRails())
-			{
-				++Rails;
-			}
-			else
-			{
-				++Manual;
-			}
-			if (It->IsLandedSleeping())
-			{
-				++Sleeping;
-			}
-			Parts += It->GetStats().PartCount;
-		}
-		int32 Active = 0;
-		for (const FCosmVesselRecord& Record : Records)
-		{
-			if (Record.ActiveActor.IsValid())
-			{
-				++Active;
-			}
-		}
-		FSwarmPerfMetrics& Metrics = GetSwarmPerfMetrics();
-		CosmPerf::SetGauge(Metrics.TotalCount, Total);
-		CosmPerf::SetGauge(Metrics.RailsCount, Rails);
-		CosmPerf::SetGauge(Metrics.ManualCount, Manual);
-		CosmPerf::SetGauge(Metrics.SleepingCount, Sleeping);
-		CosmPerf::SetGauge(Metrics.PartCount, Parts);
-		CosmPerf::SetGauge(Metrics.ActiveActorCount, Active);
-		CosmPerf::SetGauge(Metrics.RecordCount, Records.Num());
 	}
+
+void UCosmVesselSimulationSubsystem::CollectCountMetrics(
+	UWorld* World, double NowReal)
+{
+	if (!World || (LastCountMetricsSec >= 0.0
+		&& NowReal - LastCountMetricsSec < 1.0))
+	{
+		return;
+	}
+	LastCountMetricsSec = NowReal;
+	int32 Total = 0;
+	int32 Rails = 0;
+	int32 Manual = 0;
+	int32 Sleeping = 0;
+	int32 Parts = 0;
+	for (TActorIterator<AVessel> It(World); It; ++It)
+	{
+		++Total;
+		if (It->IsOnRails())
+		{
+			++Rails;
+		}
+		else
+		{
+			++Manual;
+		}
+		if (It->IsLandedSleeping())
+		{
+			++Sleeping;
+		}
+		Parts += It->GetStats().PartCount;
+	}
+	int32 Active = 0;
+	for (const FCosmVesselRecord& Record : Records)
+	{
+		if (Record.ActiveActor.IsValid())
+		{
+			++Active;
+		}
+	}
+	FSwarmPerfMetrics& Metrics = GetSwarmPerfMetrics();
+	CosmPerf::SetGauge(Metrics.TotalCount, Total);
+	CosmPerf::SetGauge(Metrics.RailsCount, Rails);
+	CosmPerf::SetGauge(Metrics.ManualCount, Manual);
+	CosmPerf::SetGauge(Metrics.SleepingCount, Sleeping);
+	CosmPerf::SetGauge(Metrics.PartCount, Parts);
+	CosmPerf::SetGauge(Metrics.ActiveActorCount, Active);
+	CosmPerf::SetGauge(Metrics.RecordCount, Records.Num());
 }
 
 void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(

@@ -25,7 +25,7 @@ public:
 	virtual void Deinitialize() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual TStatId GetStatId() const override;
-	virtual bool IsTickable() const override { return !Records.IsEmpty(); }
+	virtual bool IsTickable() const override { return true; }
 
 	FName AddRecord(
 		UVesselDefinition* Definition,
@@ -43,6 +43,8 @@ public:
 	const TArray<FCosmVesselRecord>& GetRecords() const { return Records; }
 	int32 Num() const { return Records.Num(); }
 	FCosmVesselRecord* FindRecord(FName Id);
+	/** Force a data record into a full AVessel (map inspection/spectate). */
+	AVessel* PromoteRecord(FName Id);
 
 	/** Set to 0 to disable automatic orbit ticking (tests). */
 	void SetOrbitUpdateInterval(double Seconds)
@@ -57,6 +59,7 @@ private:
 		double UniverseTimeSec);
 	AVessel* ActivateRecord(FCosmVesselRecord& Record);
 	void DeactivateRecord(FCosmVesselRecord& Record);
+	void CollectCountMetrics(UWorld* World, double NowReal);
 
 	UPROPERTY()
 	TArray<FCosmVesselRecord> Records;

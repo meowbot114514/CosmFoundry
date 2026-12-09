@@ -6600,6 +6600,36 @@ void ACosmPlayerController::CosmSwarmOrbits(int32 bEnable)
 		: TEXT("Swarm orbit LOD ON"), FColor::Cyan);
 }
 
+void ACosmPlayerController::CosmSwarmFocus(FName Id)
+{
+	FocusSwarmVessel(Id);
+}
+
+void ACosmPlayerController::FocusSwarmVessel(FName Id)
+{
+	UWorld* World = GetWorld();
+	UCosmVesselSimulationSubsystem* Swarm = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	if (!Swarm)
+	{
+		return;
+	}
+	AVessel* Vessel = Swarm->PromoteRecord(Id);
+	if (!Vessel)
+	{
+		CosmShowMessage(FString::Printf(
+			TEXT("Cannot activate %s"), *Id.ToString()), FColor::Orange);
+		return;
+	}
+	if (bMapMode)
+	{
+		CloseMapMode();
+	}
+	SetViewTargetWithBlend(Vessel, 0.45f, VTBlend_Cubic);
+	CosmShowMessage(FString::Printf(
+		TEXT("Viewing %s vessel"), *Id.ToString()), FColor::Cyan);
+}
+
 void ACosmPlayerController::CosmSwarmNear()
 {
 	UWorld* World = GetWorld();
@@ -11179,9 +11209,15 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 		const FName SwarmId = MapPawn->HitTestSwarmAtScreen(this);
 		if (!SwarmId.IsNone())
 		{
+			if (MapPawn->GetSelectedSwarmId() == SwarmId)
+			{
+				FocusSwarmVessel(SwarmId);
+				return;
+			}
 			MapPawn->FocusSwarmRecord(SwarmId);
 			CosmShowMessage(FString::Printf(
-				TEXT("Tracking %s"), *SwarmId.ToString()), FColor::Cyan);
+				TEXT("Tracking %s - click again to view vessel"),
+				*SwarmId.ToString()), FColor::Cyan);
 			return;
 		}
 	}

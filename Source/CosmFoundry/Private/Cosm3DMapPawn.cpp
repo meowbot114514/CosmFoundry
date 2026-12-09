@@ -242,6 +242,15 @@ ACosm3DMapPawn::ACosm3DMapPawn()
 	SwarmOrbits->SetCastShadow(false);
 	SwarmOrbits->SetVisibility(false);
 
+	SignalRouteMesh = CreateDefaultSubobject<UProceduralMeshComponent>(
+		TEXT("SignalRouteMesh"));
+	SignalRouteMesh->SetupAttachment(SceneRoot);
+	SignalRouteMesh->SetMobility(EComponentMobility::Movable);
+	SignalRouteMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SignalRouteMesh->SetGenerateOverlapEvents(false);
+	SignalRouteMesh->SetCastShadow(false);
+	SignalRouteMesh->SetVisibility(false);
+
 	// Fill is a camera-mounted point light: a second directional light would
 	// trigger UE's "multiple directional lights" forward-shading warning.
 	FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MapFillLight"));
@@ -2111,6 +2120,8 @@ void ACosm3DMapPawn::DrawSignalLinks()
 	const TArray<FCosmSignalTerminal>& Terminals =
 		Routed.IsEmpty() ? Signal->GetTerminals() : Routed;
 	const TArray<FCosmSignalBody>& SignalBodies = Signal->GetBodies();
+	const TArray<FCosmSignalTerminal>& AllTerminals = Signal->GetTerminals();
+	const bool bLargeSignalGraph = AllTerminals.Num() > 512;
 	if (Terminals.Num() < 2)
 	{
 		return;
@@ -2125,7 +2136,8 @@ void ACosm3DMapPawn::DrawSignalLinks()
 	for (const FCosmSignalStatus& Status : Signal->GetStatuses())
 	{
 		if (!Status.bConnected
-			|| !VisibleTerminalIds.Contains(Status.TerminalId))
+			|| (!bLargeSignalGraph
+				&& !VisibleTerminalIds.Contains(Status.TerminalId)))
 		{
 			continue;
 		}
@@ -2134,7 +2146,6 @@ void ACosm3DMapPawn::DrawSignalLinks()
 			const FName& A = Status.Route.Path[Index];
 			const FName& B = Status.Route.Path[Index + 1];
 			RouteEdges.Add(A.ToString() + TEXT("|") + B.ToString());
-			RouteEdges.Add(B.ToString() + TEXT("|") + A.ToString());
 		}
 	}
 
@@ -2143,6 +2154,90 @@ void ACosm3DMapPawn::DrawSignalLinks()
 		return RootWorldCm
 			+ (UniPosM - RootBodyUniM) * (MapScale * 100.0);
 	};
+
+	if (bLargeSignalGraph && SignalRouteMesh)
+	{
+		const double NowSec = World->GetTimeSeconds();
+		if (LastSignalRouteMeshSec >= 0.0
+			&& NowSec - LastSignalRouteMeshSec < 1.0)
+		{
+			SignalRouteMesh->SetVisibility(true);
+			return;
+		}
+		LastSignalRouteMeshSec = NowSec;
+		TMap<FName, FVector> Positions;
+		for (const FCosmSignalTerminal& Terminal : AllTerminals)
+		{
+			Positions.Add(Terminal.Id, ToMap(Terminal.PositionM));
+		}
+		TArray<FVector> Vertices;
+		TArray<int32> Triangles;
+		TArray<FVector> Normals;
+		TArray<FVector2D> UVs;
+		TArray<FLinearColor> Colors;
+		TArray<FProcMeshTangent> Tangents;
+		const float Width = FMath::Max(GetMapLineThickness() * 0.12f, 0.5f);
+		const FLinearColor Color(0.12f, 1.0f, 0.42f, 1.0f);
+		for (const FString& Edge : RouteEdges)
+		{
+			FString AText;
+			FString BText;
+			if (!Edge.Split(TEXT("|"), &AText, &BText))
+			{
+				continue;
+			}
+			const FVector* A = Positions.Find(FName(*AText));
+			const FVector* B = Positions.Find(FName(*BText));
+			if (!A || !B)
+			{
+				continue;
+			}
+			const FVector Dir = (*B - *A).GetSafeNormal();
+			FVector Side = FVector::CrossProduct(Dir, FVector::UpVector);
+			if (Side.IsNearlyZero())
+			{
+				Side = FVector::RightVector;
+			}
+			Side = Side.GetSafeNormal() * Width;
+			const int32 Base = Vertices.Num();
+			Vertices.Add(*A + Side);
+			Vertices.Add(*A - Side);
+			Vertices.Add(*B + Side);
+			Vertices.Add(*B - Side);
+			for (int32 N = 0; N < 4; ++N)
+			{
+				Normals.Add(FVector::UpVector);
+				UVs.Add(FVector2D::ZeroVector);
+				Colors.Add(Color);
+			}
+			Triangles.Add(Base + 0);
+			Triangles.Add(Base + 1);
+			Triangles.Add(Base + 2);
+			Triangles.Add(Base + 2);
+			Triangles.Add(Base + 1);
+			Triangles.Add(Base + 3);
+		}
+		SignalRouteMesh->ClearAllMeshSections();
+		if (!Vertices.IsEmpty())
+		{
+			SignalRouteMesh->SetVisibility(true);
+			SignalRouteMesh->CreateMeshSection_LinearColor(
+				0, Vertices, Triangles, Normals, UVs, Colors, Tangents, false);
+			if (GEngine && GEngine->DebugMeshMaterial)
+			{
+				SignalRouteMesh->SetMaterial(0, GEngine->DebugMeshMaterial);
+			}
+		}
+		else
+		{
+			SignalRouteMesh->SetVisibility(false);
+		}
+		return;
+	}
+	if (SignalRouteMesh)
+	{
+		SignalRouteMesh->SetVisibility(false);
+	}
 
 	int32 DrawnLines = 0;
 	constexpr int32 MaxNetworkLines = 900;

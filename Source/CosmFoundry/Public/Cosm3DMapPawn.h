@@ -207,6 +207,10 @@ protected:
 	/** Batched selected/all-record orbit LOD. */
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TObjectPtr<ULineBatchComponent> SwarmOrbits;
+	/** GPU route-line mesh for the 10k swarm (all active route edges). */
+	UPROPERTY(VisibleAnywhere, Category = "Map")
+	TObjectPtr<UProceduralMeshComponent> SignalRouteMesh;
+	double LastSignalRouteMeshSec = -1.0;
 	/** One procedural ribbon mesh per parent body for all swarm orbits. */
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TArray<TObjectPtr<UProceduralMeshComponent>> SwarmBodyOrbitMeshes;
