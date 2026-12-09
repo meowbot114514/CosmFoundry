@@ -29,6 +29,26 @@ UCosmVesselSimulationSubsystem
 
 **不采用**“10k 个完整 AVessel”。这是为了保留 10k 数据量和可用帧率。
 
+### 1.1 不可违反的设计约束
+
+压力测试的最终目标不是“地图上能看到 10k 个点”，而是证明**实际 AVessel 部署路径**在万级规模下仍然成立。因此：
+
+- data-only 只是存储/性能优化，不是另一套飞行器；
+- 任意一颗压力卫星被提升时，必须得到一个与正常部署 AVessel **完全相同**的对象；
+- 相机、Possess、`CameraBoom`、`Camera`、Origin、输入、物理/rails、状态恢复必须复用 AVessel 现有实现；
+- **不允许**为压力卫星单独做 camera actor、专用相机、特殊视角或绕过 AVessel 相机；
+- 如果提升后的 AVessel 相机/控制与正常 AVessel 不一致，必须修复提升路径，而不是替换相机。
+
+验收标准：
+
+```text
+正常部署一颗 AVessel A
+提升一颗同轨道状态的 data-only 卫星 B
+分别 SWITCH TO VESSEL
+A 与 B 的 CameraBoom 参数、Camera world transform、
+相对姿态、输入行为、SAS/燃料/级状态必须一致
+```
+
 ## 2. 已验证的部分
 
 - 10k 记录生成：约 17 ms
@@ -40,6 +60,9 @@ UCosmVesselSimulationSubsystem
 - 构建：通过
 - 编辑器自动化：最近一次完整运行 61/62，唯一失败是并发加入的
   `CosmFoundry.Performance.BufferOverflow`，与星群/地图逻辑无直接关系
+
+> 注意：上述性能数字只证明 data-only 显示和批量渲染可行，**不证明**
+> promoted AVessel 与正常部署 AVessel 在相机/输入/控制路径上等价。
 
 ## 3. 最高优先级未解决问题
 
@@ -77,25 +100,48 @@ onRails=1 orbit=1
 - `UpdateCamera(0.0f)`；
 - `Root->UpdateComponentToWorld()`；
 - `MarkRenderTransformDirty()`；
-- 缩短 spring arm。
+- 缩短 spring arm（`SetViewerCameraDistance`）。
 
-**建议下一步：**
+**设计结论：**
 
-不要再依赖 `AVessel` 自带的 spring arm/camera cache。为卫星控制实现一个专用观察相机：
+这些做法里有一部分已经偏离正常 AVessel 路径，不能作为最终方案：
+
+- `SetViewerCameraDistance()` 是压力卫星专属相机参数，违反“复用 AVessel 相机”约束；
+- `InitializeOriginAt()` + 强制 camera manager 刷新是卫星切换专属逻辑，正常 AVessel 切换并不需要；
+- 专用观察相机 actor 同样不可接受，因为它没有验证真实 AVessel 相机。
+
+**下一步应做的是对齐创建/切换路径，而不是替换相机：**
+
+1. 用正常部署路径生成一颗 AVessel（`SpawnActor`/`FinishSpawning`、定义、初始宇宙状态、Origin），记录其：
+   - Actor transform
+   - `CameraBoom->TargetArmLength` / `SocketOffset`
+   - `Camera` world transform
+   - `PlayerCameraManager` view target / camera cache
+2. 用 `PromoteRecord()` 在同轨道状态生成卫星 AVessel；
+3. 两者都走**同一个** `SwitchToVesselFromMap()`，删除压力卫星专属的 origin/camera 覆盖；
+4. 逐帧比较两者相机相对卫星的 transform；
+5. 找出差异来自：
+   - `Promise`/`FinishSpawning` 顺序；
+   - `PossessedBy` 是否 `LeaveRailsNow()`；
+   - `InitializeOriginAt`/Rebase 时序；
+   - `CameraBoom` 是否被 `UpdateCameraForAltitude()` 改写；
+   - `PlayerCameraManager` 的 view target/camera cache 更新顺序。
+
+**必须保持的共同路径：**
 
 ```text
-ACameraActor（或专用 USceneComponent 相机）
-  - 每帧跟随当前 possessed satellite
-  - 位置 = satellite + 固定偏移
-  - 旋转 = LookAt(satellite)
-  - SetViewTarget(这个相机)
+Spawn AVessel
+  -> Set definition
+  -> FinishSpawning
+  -> InitializeInUniverse
+  -> ForceRailsStateAround / normal flight init
+  -> ApplyRuntimeState (if record had one)
+  -> SwitchToVesselFromMap
+  -> Possess
+  -> normal AVessel CameraBoom/Camera
 ```
 
-同时确认：
-
-- origin rebase 与 camera manager 更新顺序；
-- `APlayerCameraManager` 是否在 rebase 后仍缓存旧 view；
-- 专用相机是否在 `SetViewTarget` 后立即更新 component transform。
+压力卫星不应有额外的 camera/origin 分支。
 
 **复现命令：**
 
@@ -109,9 +155,40 @@ M
 
 ```text
 CosmSwarmSwitchTest
+CosmSwarmDebug
 ```
 
 日志会输出 `CosmSwarmDbg`（pawn/view/pos/cam/onRails/orbit）。
+
+### 3.2 必须补的 AVessel 等价性回归
+
+在修复前先建立对照测试，避免再用“地图看起来能动”当作通过：
+
+1. **正常部署 AVessel A**
+   - 使用与真实游戏相同的 `SpawnActor`/`FinishSpawning`/初始化路径；
+   - 位置/速度与某条 data-only 记录 E 完全一致；
+   - 正常 `SWITCH` 到 A。
+2. **提升 AVessel B**
+   - 用 `PromoteRecord(E)` 生成 B；
+   - 使用同一个 `SwitchToVesselFromMap(B)`。
+3. **逐帧记录**
+   - Pawn / ViewTarget 是否都指向 B；
+   - `Camera` 相对卫星的 transform；
+   - `CameraBoom->TargetArmLength`、`SocketOffset`；
+   - `onRails`、当前级、燃料、油门、SAS；
+   - `PlayerCameraManager` camera location。
+4. **判定**
+   - A/B 相机相对 transform 在容差内一致；
+   - A/B 输入、SAS、级/燃料行为一致；
+   - 任何卫星专属分支造成的差异都视为 bug。
+
+建议新增：
+
+```text
+CosmSwarmCompareTest <RecordId>
+```
+
+自动创建一个正常 AVessel 和一个 promoted AVessel，在同一轨道状态切换并输出对照表。
 
 ## 4. 地图轨道与高亮问题
 
@@ -230,7 +307,7 @@ CosmSwarmSwitchTest
 
 ## 9. 建议接手顺序
 
-1. **修复卫星专用观察相机**（最高优先级）；
+1. **对齐 promoted AVessel 与正常 AVessel 的创建/切换路径**，删除压力卫星专属 camera/origin 覆盖，修复真实 AVessel 相机（最高优先级）；
 2. 回归测试轨道点击/高亮/缩放；
 3. 暴露并绘制 KNN 全边；
 4. 把 orbit/signal mesh 构建移到后台；
