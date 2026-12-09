@@ -14,7 +14,7 @@
 
 ## 当前状态
 
-`main` 是源码开发基线。当前分支包含共享世界地表 EVA、manual 飞行、殖民地六边区块、机库拖放装配、深空信号、全星系卫星网络，以及 **CosmPerf 性能监测/场景/基线比较器**。Windows v0.2.0 发布包对应更早的源码版本。
+`main` 是源码开发基线。当前代码包含共享世界地表 EVA、manual 飞行、殖民地六边区块、机库拖放装配、深空信号、全星系卫星网络，以及 **CosmPerf 性能监测/场景/基线比较器**。Windows v0.2.0 发布包对应更早的源码版本。
 
 | 项目 | 状态 |
 |---|---|
@@ -515,8 +515,9 @@ CosmFoundry/
 ## 版本与分支
 
 - `main`：源码开发基线，合并后的功能见 [Unreleased](CHANGELOG.md#unreleased)。
+- `feature/shared-world-eva`：共享世界 EVA、殖民地六边区块、深空信号与卫星网络（已合并到 `main`）。
+- `feature/performance-observability`：CosmPerf 性能采集、场景 runner、同机基线与回归比较器（已合并到 `main`）。
 - `feature/<topic>`：功能开发。
-- `feature/performance-observability`：CosmPerf 性能采集、场景 runner、同机基线与回归比较器（尚未合并）。
 - `fix/<topic>`：缺陷修复。
 - 提交信息遵循 Conventional Commits，见 [Docs/VERSIONING.md](Docs/VERSIONING.md)。
 

@@ -1,8 +1,8 @@
 # CosmFoundry 性能测试系统 — 交接文档
 
 > 更新：2026-12-09  
-> 分支：`feature/performance-observability`  
-> 基线：UE 5.8.3 / Windows 10/11 / MSVC 14.44  
+> 分支：`main`（性能工作由 `feature/performance-observability` 合并；共享世界 EVA 由 `feature/shared-world-eva` 合并）<br>
+> 基线：UE 5.8.3 / Windows 10/11 / MSVC 14.44<br>
 > 适用范围：性能采集、场景运行、报告导出、基线比较、CI 与模块文档
 
 ---
@@ -17,10 +17,12 @@
 
 ### 1.1 分支与提交
 
-当前分支已推送到：
+当前 `main` 已包含两条功能分支的合并提交：
 
 ```text
-feature/performance-observability
+main
+  ├── feature/shared-world-eva
+  └── feature/performance-observability
 ```
 
 关键提交：
@@ -33,6 +35,8 @@ feature/performance-observability
 | `6ffa0cd` | CI 显式传递 scenario 参数 |
 | `7dfce53` | 记录 CI run，补模块文档索引 |
 | `09c6487` | 澄清 CI 执行策略 |
+| `12acb6d` | merge `feature/shared-world-eva` 到 `main` |
+| `ebd2e56` | merge `feature/performance-observability` 到 `main` |
 
 工作区在 handoff 提交前应是干净的；如果后续有并行 Agent 改动，先执行：
 
@@ -459,9 +463,11 @@ dotnet "E:\UE\UE_5.8\Engine\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll"
 ### 6.5 CI
 
 ```powershell
-# push 到 feature/performance-observability 会触发 performance.yml
+# workflow_dispatch，或 push 到 feature/performance-observability
 git push origin feature/performance-observability
 ```
+
+> 合并到 `main` 后，`main` 本身不会自动触发 `performance.yml`（workflow 的 push trigger 仍限定 feature 分支）；需要手动 `workflow_dispatch`，或后续把 `main` 加入 push trigger。
 
 或手动 `workflow_dispatch`：
 

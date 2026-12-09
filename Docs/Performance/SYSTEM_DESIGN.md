@@ -2,7 +2,7 @@
 
 > 交接摘要、当前状态与未完成项见 [HANDOFF.md](HANDOFF.md)。
 > 状态：Phase 1/2 已完成；Time/Origin/Orbital/Vessel/PQS/Colony 埋点均已接入；runner、variants、同机基线与回归比较器已可用；CI `Performance Smoke` run `48301322485` 通过。
-> 基线：`feature/performance-observability`（从 `79c17ef` 创建的工作分支）。
+> 基线：`feature/performance-observability`（从 `79c17ef` 创建，已合并到 `main`）。
 > 相关文档：[Phase 0 代码审查](CODE_AUDIT.md)、[性能测试计划](../../Tests/PerformancePlan.md)、[CI 实测](CI.md)。
 
 ## 1. 目标与非目标
