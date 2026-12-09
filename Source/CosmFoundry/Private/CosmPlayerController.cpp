@@ -11309,7 +11309,19 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 	int32 StageIndex = INDEX_NONE;
 	double NodeTimeSec = 0.0;
 	bool bAppendStage = false;
-	if (MapPawn->HitTestManeuverOrbitAtScreen(
+	const bool bLargeSwarm = [this]()
+	{
+		if (UWorld* W = GetWorld())
+		{
+			if (const UCosmVesselSimulationSubsystem* S =
+				W->GetSubsystem<UCosmVesselSimulationSubsystem>())
+			{
+				return S->Num() > 512;
+			}
+		}
+		return false;
+	}();
+	if (!bLargeSwarm && MapPawn->HitTestManeuverOrbitAtScreen(
 		this, StageIndex, NodeTimeSec, bAppendStage))
 	{
 		bool bApplied = false;

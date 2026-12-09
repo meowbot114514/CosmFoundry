@@ -1639,6 +1639,11 @@ void ACosm3DMapPawn::DrawTransferPlan()
 
 void ACosm3DMapPawn::DrawManeuverNode()
 {
+	// Swarm orbit inspection must not leave maneuver-stage highlights behind.
+	if (!SelectedSwarmId.IsNone())
+	{
+		return;
+	}
 	ACosmPlayerController* PC = Cast<ACosmPlayerController>(GetController());
 	if (!PC)
 	{
