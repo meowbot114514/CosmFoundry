@@ -36,10 +36,17 @@ jobs:
       - name: Verify engine
         shell: pwsh
         run: |
-          if (-not $env:UE_5_8_ROOT) { throw "UE_5_8_ROOT is not set on the runner" }
-          $editor = Join-Path $env:UE_5_8_ROOT "Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-          if (-not (Test-Path $editor)) { throw "UnrealEditor-Cmd.exe not found: $editor" }
-          Write-Host "UE root: $env:UE_5_8_ROOT"
+          $candidates = @()
+          if ($env:UE_5_8_ROOT) { $candidates += $env:UE_5_8_ROOT }
+          $candidates += @("E:\UE\UE_5.8", "C:\UE\UE_5.8", "D:\UE\UE_5.8")
+          $root = $null
+          foreach ($candidate in $candidates) {
+            $editor = Join-Path $candidate "Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+            if (Test-Path -LiteralPath $editor) { $root = (Resolve-Path -LiteralPath $candidate).Path; break }
+          }
+          if (-not $root) { throw "UE 5.8 not found. Tried: $($candidates -join ', ')" }
+          "UE_5_8_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "UE root: $root"
 
       - name: Build editor
         shell: pwsh
