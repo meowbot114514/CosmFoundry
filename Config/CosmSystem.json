@@ -25,6 +25,9 @@
       },
       "planet": {
         "displayName": "Ember",
+        "colonyRuleset": "volcanic",
+        "colonyTileSpan": 38000.0,
+        "colonizable": true,
         "radius": 900000.0,
         "gravity": 7.5,
         "rotationPeriod": 216000.0,
@@ -62,6 +65,9 @@
       },
       "planet": {
         "displayName": "Foundry-1",
+        "colonyRuleset": "earthlike",
+        "colonyTileSpan": 38000.0,
+        "colonizable": true,
         "radius": 2000000.0,
         "gravity": 9.81,
         "seaLevel": 1200.0,
@@ -150,6 +156,9 @@
       },
       "planet": {
         "displayName": "Dustmoon",
+        "colonyRuleset": "airless",
+        "colonyTileSpan": 38000.0,
+        "colonizable": true,
         "radius": 600000.0,
         "gravity": 1.6,
         "seaLevel": 0.0,
@@ -203,6 +212,9 @@
       },
       "planet": {
         "displayName": "Ceria",
+        "colonyRuleset": "frozen",
+        "colonyTileSpan": 38000.0,
+        "colonizable": true,
         "radius": 1300000.0,
         "gravity": 6.0,
         "seaLevel": 0.0,
@@ -244,6 +256,9 @@
       },
       "planet": {
         "displayName": "Vesper",
+        "colonyRuleset": "frozen",
+        "colonyTileSpan": 38000.0,
+        "colonizable": true,
         "radius": 350000.0,
         "gravity": 1.1,
         "rotationPeriod": 13477.0,

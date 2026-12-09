@@ -21,7 +21,7 @@ flowchart TD
   O[CosmOrbital<br/>天体星历、引力范围、轨道求解]
   P[CosmPlanetary<br/>地表采样、大气、PQS 与碰撞]
   V[CosmVessel<br/>装配、燃料、分级与飞行模拟]
-  B[CosmColony<br/>放置、施工与资源产耗]
+  B[CosmColony<br/>区块、放置、施工与资源产耗]
   G --> C
   G --> O
   G --> P
@@ -31,6 +31,7 @@ flowchart TD
   V --> C
   O --> C
   P --> C
+  B --> P
   B --> C
 ```
 

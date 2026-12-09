@@ -1,0 +1,45 @@
+# 09 · Signal System — 测试用例
+
+## 1. 自动化
+
+| ID | 测试 | 覆盖 | 状态 |
+|---|---|---|---|
+| SIG-A01 | `CosmFoundry.Signal.PathLoss` | FSPL 闭合公式、10× 距离 +20 dB、噪声、等离子 | PASS |
+| SIG-A02 | `CosmFoundry.Signal.Occlusion` | 球体背面遮挡、头顶可见、大气路径 | PASS |
+| SIG-A03 | `CosmFoundry.Signal.EarthOrbitRelay` | 地球 3 中继星绕过球体 | PASS |
+| SIG-A04 | `CosmFoundry.Signal.MoonOrbitRelay` | 月球 3 中继星绕过球体 | PASS |
+| SIG-A05 | `CosmFoundry.Signal.FoundryOrbitRelay` | Foundry-1 3 中继星绕过球体 | PASS |
+| SIG-A06 | `CosmFoundry.Signal.DeepSpaceLink` | 1 AU/10 AU 光通信、40 AU 失败 | PASS |
+| SIG-A07 | `CosmFoundry.Signal.AntennaCatalog` | 4 种天线部件的频段/中继/距离 | PASS |
+
+### SIG-A03/04/05 细节
+
+- 地面站位于 `(R, 0, 0)`，目标位于 `(-R, 0, 0)`，直接链路被球体遮挡。
+- 三颗中继星位于 30°、90°、150°，半径 `R + 高度`。
+- 路径为 `TARGET → RELAY_3 → RELAY_2 → RELAY_1 → GROUND`，共 4 跳。
+- 断言路径节点数 5、包含三颗中继、最小余量为正、数据率 > 0。
+
+### SIG-A06 细节
+
+- 星体在原点，光通信终端在 +X。
+- 1 AU 链路有效且余量为正，10 AU 仍有效，40 AU 超出预算/距离。
+- 1 AU → 10 AU 的余量下降约 20 dB（包含少量等离子差）。
+
+## 2. 手工验收
+
+| ID | 场景 | 步骤 | 期望 |
+|---|---|---|---|
+| SIG-M01 | 运行时地面站 | 启动 demo，控制台 `CosmSignalInfo` | 显示 5 个自动 DSN 与当前船状态 |
+| SIG-M02 | 无天线船 | VAB `NEW` 空船发射后 `CosmSignalInfo` | `NO ANTENNA`；默认 demo 船则带测试天线 |
+| SIG-M03 | 卫星中继 | 在 VAB 给船装 `S-Band Relay Mast`，发射到球体背面 | 状态显示中继路径/余量/时延 |
+| SIG-M04 | 深空光通信 | 装 `Optical Deep-Space Terminal`，远离母星 | 1 AU 内有余量，远距离断链 |
+| SIG-M05 | 遮挡 | 把船放到行星背面 | `blocked by <Body>` |
+| SIG-M06 | 三雷达站与连线 | 控制台 `CosmSignalRadarDemo` 后 `CosmSignalInfo`；按 `M` 打开地图；`CosmSignalLines` 开关；按 `Q` 打开殖民地视图 | 母星出现 3 个 RadarStation 实体，同时创建 3 个殖民地/区块；信号状态显示 3 个 ground station；飞行视图没有信号线；地图显示路由/可用边/遮挡虚线，遮挡段不穿透星球；殖民地视图可选中/放大这 3 个区块 |
+| SIG-M07 | 地图建筑联动 | 按 `M` 打开地图，观察行星周围建筑图标；点击雷达图标 | 地图显示信号链路和功能建筑图标；图标贴合真实地表方向、随缩放变化、背面隐藏；点击图标关闭地图并打开对应殖民地区块；不再出现白/蓝飘动点 |
+
+## 3. 缺口
+
+1. 没有自动化覆盖 `UCosmSignalSubsystem` 的世界收集；目前以纯函数测试为主。
+2. 没有天线姿态/指向误差、太阳噪声、雨衰。
+3. 没有链路调度和带宽争用。
+4. 地面站/中继状态未入存档。

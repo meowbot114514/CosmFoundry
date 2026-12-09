@@ -32,6 +32,8 @@ VirtualThrottleAxis / VirtualYaw/Pitch/Roll
 
 `ApplyVirtualInputs` 把面板输入合并到轴值；`CutThrottle` 立即归零。
 
+Manual 使用装配局部坐标计算湿质心，位置单位为米。同一级的剩余燃料按油箱容量比例分配，兼容现有分级燃料存档。部件惯量以包围盒近似并折算到湿质心。当前级发动机沿飞行器局部 +Z 施力，安装位置决定其对湿质心的力矩。燃料消耗与位置积分使用相同的模拟时段。
+
 ## 2. SAS
 
 `ECosmVesselSasMode`：
@@ -91,10 +93,9 @@ Auto / SurfaceFree / OrbitalNorthUp / Chase
 
 - `ACosmSurfaceRocket`：地面发射/再入交接；使用 local tile 或 PQS 高度。
 - `ACosmSurfaceFlyer`：大气飞机。
-- `ACosmSurfaceCharacter`：EVA；当前仍绑定 local tile 坐标。
-- `V`：登上最近飞船/切换地表载具。
-- `L`：着陆（带目标确认）。
-- `E`：进入 EVA（当前会 spawn local tile 桥）。
+- `ACosmEvaCharacter` 负责共享世界的 PQS 步行，控制器将键盘和面板移动输入都交给当前舱外角色。
+- `L` 辅助着陆后出舱，正常接地后按 `E` 出舱。在共享世界 EVA 中按 `F` 或 `V` 登回原船。
+- 舱外表示和控制交接见 [共享世界地表 EVA](../../EVA_Design.md)。
 
 ## 7. 失败模式
 
@@ -105,7 +106,7 @@ Auto / SurfaceFree / OrbitalNorthUp / Chase
 | 相机穿山 | 地面视角进入地形 | 高度 clamp | 更精确的 PQS 采样 |
 | SAS 抖动 | 目标方向附近振荡 | 角速度/阻尼 | 参数化/测试 |
 | 地图/飞行状态互相破坏 | 关闭地图后姿态/时间错 | 保存/恢复 | 控制权状态机 |
-| EVA tile 桥 | 地面出现两套地形 | 文档标注 | 迁移 PQS |
+| EVA 原船丢失 | 登船目标不可用 | 保留舱外 Pawn | 支持舱门和其他兼容的目标 |
 
 ## 8. 控制器拆分建议
 

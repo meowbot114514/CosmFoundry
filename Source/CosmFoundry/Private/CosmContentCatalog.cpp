@@ -224,7 +224,16 @@ void UCosmContentCatalog::RegisterStock()
 			PartList.Add(Part);
 		}
 	}
-	Buildings.Add(StockBuildingId, UCosmBuildManager::CreateStockBuilding(this));
+	for (const TCHAR* BuildingId : {
+		TEXT("Habitat"), TEXT("Solar"), TEXT("WaterExtractor"),
+		TEXT("MetalMine"), TEXT("ConcretePlant"),
+		TEXT("CommandCenter"), TEXT("Mine"), TEXT("ResearchLab"),
+		TEXT("ProductionZone"), TEXT("TransportLauncher"),
+		TEXT("LaunchPad"), TEXT("Hangar"), TEXT("RadarStation") })
+	{
+		const FName Id(BuildingId);
+		Buildings.Add(Id, UCosmBuildManager::CreateStockBuilding(this, Id));
+	}
 	Systems.Add(StockSystemId, FPaths::ProjectConfigDir() / TEXT("CosmSystem.json"));
 	Packages.Add(StockPackageId, {TEXT("0.2.0"), {}});
 }

@@ -27,6 +27,7 @@ namespace
 		bool bStrut = false;
 		bool bLeg = false;
 		int32 Cost = 0;
+		bool bFairing = false;
 	};
 
 	const TArray<FPartSeed>& Seeds()
@@ -111,6 +112,14 @@ namespace
 				ECosmPartShape::Cylinder, 200.0, FVector(2.5, 2.5, 0.8),
 				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
 				false, true, false, false, 700 },
+			{ TEXT("fairing_s"), TEXT("1.25m Payload Fairing"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 120.0, FVector(1.25, 1.25, 2.2),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				false, false, false, false, 500, true },
+			{ TEXT("fairing_m"), TEXT("2.5m Payload Fairing"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 320.0, FVector(2.5, 2.5, 3.4),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				false, false, false, false, 900, true },
 			{ TEXT("fin_basic"), TEXT("Basic Fin"), EPartCategory::Structure,
 				ECosmPartShape::Wing, 60.0, FVector(0.16, 2.2, 2.6),
 				0.0, 0.0, 300.0, 2.5, 0.2 },
@@ -128,6 +137,14 @@ namespace
 				ECosmPartShape::Cone, 100.0, FVector(1.25, 1.25, 1.0),
 				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
 				true, false, false, false, 500 },
+			{ TEXT("parachute_drogue"), TEXT("Mk2-R Drogue Chute"), EPartCategory::Utility,
+				ECosmPartShape::Cone, 40.0, FVector(0.8, 0.8, 0.8),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				true, false, false, false, 300 },
+			{ TEXT("parachute_mk25"), TEXT("Mk25 Main Chute"), EPartCategory::Utility,
+				ECosmPartShape::Cone, 180.0, FVector(1.6, 1.6, 1.2),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				true, false, false, false, 800 },
 
 			// ---------------- utility ----------------
 			{ TEXT("battery_s"), TEXT("Z-400 Battery"), EPartCategory::Utility,
@@ -150,6 +167,14 @@ namespace
 				ECosmPartShape::Cube, 10.0, FVector(0.2, 0.2, 1.0) },
 			{ TEXT("antenna"), TEXT("Communotron 16"), EPartCategory::Utility,
 				ECosmPartShape::Cone, 20.0, FVector(0.2, 0.2, 0.8) },
+			{ TEXT("antenna_omni"), TEXT("Omni UHF Antenna"), EPartCategory::Utility,
+				ECosmPartShape::Cube, 25.0, FVector(0.25, 0.25, 0.9) },
+			{ TEXT("antenna_dish"), TEXT("X-Band Dish"), EPartCategory::Utility,
+				ECosmPartShape::Sphere, 120.0, FVector(1.2, 1.2, 0.5) },
+			{ TEXT("antenna_relay"), TEXT("S-Band Relay Mast"), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 180.0, FVector(1.0, 1.0, 1.4) },
+			{ TEXT("antenna_optical"), TEXT("Optical Deep-Space Terminal"), EPartCategory::Utility,
+				ECosmPartShape::Sphere, 400.0, FVector(2.0, 2.0, 0.8) },
 			{ TEXT("docking_s"), TEXT("Clamp-O-Tron Jr."), EPartCategory::Utility,
 				ECosmPartShape::Cylinder, 50.0, FVector(0.8, 0.8, 0.3) },
 			{ TEXT("docking_m"), TEXT("Clamp-O-Tron"), EPartCategory::Utility,
@@ -167,6 +192,80 @@ namespace
 				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 25.0 },
 		};
 		return Data;
+	}
+}
+
+namespace
+{
+	void ConfigureAntenna(UPartDefinition* Part, FName Id)
+	{
+		if (!Part)
+		{
+			return;
+		}
+		FCosmAntennaSpec Spec;
+		if (Id == TEXT("antenna"))
+		{
+			Spec.Band = TEXT("UHF");
+			Spec.FrequencyHz = 437.0e6;
+			Spec.TxPowerW = 5.0;
+			Spec.TxGainDbi = 2.0;
+			Spec.RxGainDbi = 2.0;
+			Spec.BandwidthHz = 50.0e3;
+			Spec.RequiredSnrDb = 3.0;
+			Spec.MaxRangeM = 5.0e6;
+		}
+		else if (Id == TEXT("antenna_omni"))
+		{
+			Spec.Band = TEXT("UHF");
+			Spec.FrequencyHz = 437.0e6;
+			Spec.TxPowerW = 5.0;
+			Spec.TxGainDbi = 3.0;
+			Spec.RxGainDbi = 3.0;
+			Spec.BandwidthHz = 100.0e3;
+			Spec.RequiredSnrDb = 3.0;
+			Spec.MaxRangeM = 1.0e7;
+		}
+		else if (Id == TEXT("antenna_dish"))
+		{
+			Spec.Band = TEXT("X");
+			Spec.FrequencyHz = 8.4e9;
+			Spec.TxPowerW = 50.0;
+			Spec.TxGainDbi = 32.0;
+			Spec.RxGainDbi = 32.0;
+			Spec.BandwidthHz = 10.0e6;
+			Spec.RequiredSnrDb = 3.0;
+			Spec.MaxRangeM = 5.0e9;
+		}
+		else if (Id == TEXT("antenna_relay"))
+		{
+			Spec.Band = TEXT("S");
+			Spec.FrequencyHz = 2.2e9;
+			Spec.TxPowerW = 60.0;
+			Spec.TxGainDbi = 30.0;
+			Spec.RxGainDbi = 30.0;
+			Spec.BandwidthHz = 5.0e6;
+			Spec.RequiredSnrDb = 3.0;
+			Spec.bCanRelay = true;
+			Spec.MaxRangeM = 5.0e7;
+		}
+		else if (Id == TEXT("antenna_optical"))
+		{
+			Spec.Band = TEXT("OPT");
+			Spec.FrequencyHz = 1.934e14; // 1550 nm
+			Spec.TxPowerW = 1000.0;
+			Spec.TxGainDbi = 95.0;
+			Spec.RxGainDbi = 95.0;
+			Spec.BandwidthHz = 1000.0;
+			Spec.RequiredSnrDb = 0.0;
+			Spec.bCanRelay = true;
+			Spec.MaxRangeM = 1.0e13;
+		}
+		else
+		{
+			return;
+		}
+		Part->Antenna = Spec;
 	}
 }
 
@@ -218,12 +317,14 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		Part->bParachute = Seed.bParachute;
 		Part->ParachuteDragAreaM2 = Seed.bParachute ? 50.0 : 0.0;
 		Part->bDecoupler = Seed.bDecoupler;
+		Part->bFairing = Seed.bFairing;
 		Part->bStrut = Seed.bStrut;
 		Part->bLandingLeg = Seed.bLeg;
 		Part->bSolar = Seed.Solar > 0.0;
 		Part->Cost = Seed.Cost;
 		Part->CrashToleranceMps = Seed.bLeg ? 15.0 : 8.0;
 		Part->MaxTemperatureK = Seed.bParachute ? 900.0 : 1200.0;
+		ConfigureAntenna(Part, PartId);
 
 		const double HalfZ = Seed.DimsM.Z * 0.5;
 		FCosmAttachNode Top;

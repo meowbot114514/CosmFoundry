@@ -7,6 +7,10 @@
 #include "EngineUtils.h"
 
 #include "Cosm3DMapPawn.h"
+#include "CosmBuildManager.h"
+#include "CosmColonyState.h"
+#include "CosmColonySubsystem.h"
+#include "CosmConstructionSite.h"
 #include "CosmKepler.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
@@ -18,12 +22,67 @@
 TArray<ACosmSystemMapHUD::FNightStar> ACosmSystemMapHUD::NightStars;
 bool ACosmSystemMapHUD::bNightStarsBuilt = false;
 
+namespace
+{
+	FString BuildingAbbreviation(const FName& Id)
+	{
+		const FString Name = Id.ToString();
+		if (Name == TEXT("CommandCenter")) { return TEXT("CMD"); }
+		if (Name == TEXT("RadarStation")) { return TEXT("RADAR"); }
+		if (Name == TEXT("Mine") || Name == TEXT("MetalMine")) { return TEXT("MINE"); }
+		if (Name == TEXT("ResearchLab")) { return TEXT("LAB"); }
+		if (Name == TEXT("ProductionZone")) { return TEXT("PROD"); }
+		if (Name == TEXT("TransportLauncher")) { return TEXT("TRANS"); }
+		if (Name == TEXT("LaunchPad")) { return TEXT("PAD"); }
+		if (Name == TEXT("Hangar")) { return TEXT("HGR"); }
+		if (Name == TEXT("Solar")) { return TEXT("SOLAR"); }
+		if (Name == TEXT("WaterExtractor")) { return TEXT("WATER"); }
+		return Name.Left(6).ToUpper();
+	}
+
+	FLinearColor BuildingColor(const FName& Id)
+	{
+		const FString Name = Id.ToString();
+		if (Name == TEXT("CommandCenter")) { return FLinearColor(0.95f, 0.95f, 1.0f, 1.0f); }
+		if (Name == TEXT("RadarStation")) { return FLinearColor(1.0f, 0.25f, 0.20f, 1.0f); }
+		if (Name == TEXT("Mine") || Name == TEXT("MetalMine")) { return FLinearColor(1.0f, 0.62f, 0.12f, 1.0f); }
+		if (Name == TEXT("ResearchLab")) { return FLinearColor(0.90f, 0.30f, 1.0f, 1.0f); }
+		if (Name == TEXT("ProductionZone")) { return FLinearColor(0.95f, 0.90f, 0.20f, 1.0f); }
+		if (Name == TEXT("TransportLauncher")) { return FLinearColor(0.20f, 0.85f, 1.0f, 1.0f); }
+		if (Name == TEXT("LaunchPad")) { return FLinearColor(0.25f, 1.0f, 0.45f, 1.0f); }
+		if (Name == TEXT("Hangar")) { return FLinearColor(0.30f, 0.55f, 1.0f, 1.0f); }
+		return FLinearColor(0.70f, 0.85f, 1.0f, 1.0f);
+	}
+}
+
 ACosmSystemMapHUD::ACosmSystemMapHUD()
 {
 	// AHUD::Tick ages/removes the DebugTextList populated by DrawDebugString.
 	// Without this tick the map labels accumulate forever and appear as dozens
 	// of duplicated planet/vessel labels at system zoom.
 	PrimaryActorTick.bCanEverTick = true;
+}
+
+bool ACosmSystemMapHUD::HitTestColonyBuildingAtScreen(
+	const FVector2D& ScreenPos, FCosmBodyHandle& OutBody,
+	FVector& OutFocusDir, FString& OutLabel) const
+{
+	OutBody = FCosmBodyHandle();
+	OutFocusDir = FVector::ZeroVector;
+	OutLabel.Reset();
+	double BestDistance = 16.0;
+	for (const FBuildingMarker& Marker : BuildingMarkers)
+	{
+		const double Distance = FVector2D::Distance(Marker.Screen, ScreenPos);
+		if (Distance < BestDistance)
+		{
+			BestDistance = Distance;
+			OutBody = Marker.Body;
+			OutFocusDir = Marker.FocusDir;
+			OutLabel = Marker.Label;
+		}
+	}
+	return OutBody.IsValid();
 }
 
 void ACosmSystemMapHUD::SetMapVisible(bool bInVisible)
@@ -70,6 +129,7 @@ void ACosmSystemMapHUD::DrawHUD()
 	FocusHandle = MapPawn->GetFocusHandle();
 
 	DrawBodyOrbits2D();
+	DrawColonyMarkers2D();
 	DrawVesselOrbit2D();
 	DrawInfoPanel();
 	DrawTimeBadge();
@@ -383,6 +443,197 @@ void ACosmSystemMapHUD::DrawBodyOrbits2D()
 	}
 }
 
+void ACosmSystemMapHUD::DrawColonyMarkers2D()
+{
+	UWorld* World = GetWorld();
+	ACosmPlayerController* PC =
+		Cast<ACosmPlayerController>(GetOwningPlayerController());
+	ACosm3DMapPawn* MapPawn = PC ? PC->GetMapPawn() : nullptr;
+	UCosmColonySubsystem* Colony = World
+		? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
+	if (!MapPawn || !Colony)
+	{
+		return;
+	}
+	BuildingMarkers.Reset();
+	UCosmBuildManager* Build = World
+		? World->GetSubsystem<UCosmBuildManager>() : nullptr;
+
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+	const bool bHaveMouse = GetOwningPlayerController()
+		&& GetOwningPlayerController()->GetMousePosition(MouseX, MouseY);
+	const FVector2D MousePos(MouseX, MouseY);
+
+	for (const FCosmBodyInfo& Body : Bodies)
+	{
+		const FName BodyName(*Body.Name.ToString());
+		const FCosmColonySummary Summary = Colony->GetBodySummary(BodyName);
+		if (!Summary.HasColony())
+		{
+			continue;
+		}
+
+		FVector2D Screen;
+		if (!MapPawn->ProjectUniverseToScreen(Body.UniPosM, Screen))
+		{
+			continue;
+		}
+
+		// Ring radius follows the projected body, so the colony badge sits just
+		// outside the limb instead of on top of the body label.
+		FVector2D LimbScreen;
+		double RadiusPx = 6.0;
+		double RawRadiusPx = 6.0;
+		if (Body.SurfaceRadiusM > 0.0
+			&& MapPawn->ProjectUniverseToScreen(
+				Body.UniPosM + FVector(0.0, 0.0, Body.SurfaceRadiusM), LimbScreen))
+		{
+			RawRadiusPx = FVector2D::Distance(Screen, LimbScreen);
+			RadiusPx = FMath::Clamp(RawRadiusPx, 5.0, 46.0);
+		}
+
+		const bool bHovered = bHaveMouse
+			&& FVector2D::DistSquared(Screen, MousePos) <= FMath::Square(RadiusPx + 12.0);
+		const FLinearColor RingColor = bHovered
+			? FLinearColor(0.55f, 1.0f, 0.70f, 1.0f)
+			: FLinearColor(0.20f, 0.95f, 0.55f, 0.82f);
+
+		constexpr int32 Segments = 28;
+		const double RingRadius = RadiusPx + 5.0;
+		for (int32 Index = 0; Index < Segments; ++Index)
+		{
+			const double A0 = 2.0 * UE_DOUBLE_PI * Index / Segments;
+			const double A1 = 2.0 * UE_DOUBLE_PI * (Index + 1) / Segments;
+			DrawLine(
+				Screen.X + FMath::Cos(A0) * RingRadius,
+				Screen.Y + FMath::Sin(A0) * RingRadius,
+				Screen.X + FMath::Cos(A1) * RingRadius,
+				Screen.Y + FMath::Sin(A1) * RingRadius,
+				RingColor, bHovered ? 2.2f : 1.4f);
+		}
+
+		// Small badge to the right of the ring; count is districts, not raw
+		// surveyed wilderness entries.
+		const double BadgeX = Screen.X + RingRadius + 8.0;
+		const double BadgeY = Screen.Y - 7.0;
+		DrawRect(RingColor, BadgeX, BadgeY, 4.0f, 14.0f);
+		DrawTextShadowed(
+			FString::Printf(TEXT("COLONY %dD / %dC"),
+				Summary.DistrictCount, Summary.ColonyCount),
+			BadgeX + 8.0f, BadgeY - 1.0f, RingColor, 0.78f, false);
+		DrawTextShadowed(
+			FString::Printf(TEXT("%d surveyed   %d routes"),
+				Summary.SurveyedCount, Summary.RouteCount),
+			BadgeX + 8.0f, BadgeY + 12.0f,
+			FLinearColor(0.62f, 0.82f, 0.70f, 0.92f), 0.70f, false);
+
+		if (bHovered)
+		{
+			DrawTextShadowed(
+				TEXT("CLICK BODY FOR COLONY ACTIONS"),
+				BadgeX + 8.0f, BadgeY + 25.0f,
+				FLinearColor(0.80f, 0.95f, 0.85f, 0.95f), 0.68f, false);
+		}
+
+		// Functional buildings are tiny at system scale. Lay them out as a
+		// readable icon ring around the body, connected to their true surface
+		// direction so the map still shows where each district sits.
+		TArray<ACosmConstructionSite*> BodyBuildings;
+		if (Build)
+		{
+			for (const TObjectPtr<ACosmConstructionSite>& Site : Build->GetPlacedBuildings())
+			{
+				if (IsValid(Site) && Site->GetAnchorBody().Handle == Body.Handle.Handle)
+				{
+					BodyBuildings.Add(Site);
+				}
+			}
+		}
+		UCosmOriginSubsystem* Origin = World
+			? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+		for (int32 Index = 0; Index < BodyBuildings.Num(); ++Index)
+		{
+			ACosmConstructionSite* Site = BodyBuildings[Index];
+			FVector Rel = Site->GetAnchorPositionM();
+			if (Rel.IsNearlyZero() && Origin)
+			{
+				Rel = Origin->ToUniverseM(Site->GetActorLocation()) - Body.UniPosM;
+			}
+			FVector Dir = Rel.GetSafeNormal();
+			if (Dir.IsNearlyZero())
+			{
+				Dir = FVector(0.0, 0.0, 1.0);
+			}
+			const FName BuildingId = Site->BuildingDef
+				? Site->BuildingDef->BuildingId : NAME_None;
+			const FString DisplayName = Site->BuildingDef
+				? Site->BuildingDef->DisplayName.ToString()
+				: BuildingId.ToString();
+			const FLinearColor IconColor = BuildingColor(BuildingId);
+			// Buildings are placed at their true surface direction; the icon size
+			// and offset scale with the projected body, so zooming the map keeps
+			// them attached to the planet instead of a fixed screen ring.
+			if (!MapPawn->IsSurfaceDirectionVisible(Body, Dir))
+			{
+				continue;
+			}
+			const FVector BuildingUniM = Body.UniPosM + Rel;
+			FVector2D SurfaceScreen;
+			if (!MapPawn->ProjectUniverseToScreen(BuildingUniM, SurfaceScreen))
+			{
+				continue;
+			}
+			FVector2D Radial = SurfaceScreen - Screen;
+			if (Radial.SizeSquared() < 1.0)
+			{
+				Radial = FVector2D(0.0, -1.0);
+			}
+			Radial.Normalize();
+			const FVector2D Tangent(-Radial.Y, Radial.X);
+			const double IconSize = FMath::Clamp(RawRadiusPx * 0.20, 4.0, 28.0);
+			const double Push = 7.0 + IconSize * 0.5 + (Index % 2) * 7.0;
+			const double Fan = (((Index / 2) % 4) - 1.5) * (IconSize + 3.0);
+			const FVector2D Icon = SurfaceScreen
+				+ Radial * Push + Tangent * Fan;
+
+			DrawLine(SurfaceScreen.X, SurfaceScreen.Y, Icon.X, Icon.Y,
+				FLinearColor(IconColor.R, IconColor.G, IconColor.B, 0.45f),
+				1.0f);
+			DrawRect(IconColor,
+				Icon.X - IconSize * 0.5f, Icon.Y - IconSize,
+				IconSize, IconSize * 2.0f);
+			DrawTextShadowed(BuildingAbbreviation(BuildingId),
+				Icon.X + IconSize * 0.8f, Icon.Y - IconSize * 0.7f,
+				IconColor, 0.58f, false);
+
+			const bool bIconHovered = bHaveMouse
+				&& FVector2D::DistSquared(Icon, MousePos)
+					<= FMath::Square(IconSize + 6.0);
+			if (bIconHovered)
+			{
+				DrawTextShadowed(
+					FString::Printf(TEXT("%s  ·  CLICK OPEN COLONY"),
+						*DisplayName),
+					Icon.X + IconSize * 0.8f, Icon.Y + IconSize * 0.7f,
+					FLinearColor(1.0f, 0.92f, 0.55f, 1.0f), 0.65f, false);
+			}
+			FBuildingMarker& Marker = BuildingMarkers.AddDefaulted_GetRef();
+			Marker.Screen = Icon;
+			Marker.Body = Body.Handle;
+			Marker.FocusDir = Dir;
+			Marker.Label = DisplayName;
+		}
+	}
+	if (BuildingMarkers.Num() != LastBuildingMarkerCount)
+	{
+		LastBuildingMarkerCount = BuildingMarkers.Num();
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmMap: colony building markers=%d"),
+			LastBuildingMarkerCount);
+	}
+}
+
 void ACosmSystemMapHUD::DrawVesselOrbit2D()
 {
 	UWorld* World = GetWorld();
@@ -635,7 +886,7 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 	const float PanelX = 22.0f;
 	const float PanelY = 20.0f;
 	const float PanelW = 410.0f;
-	const float PanelH = 426.0f;
+	const float PanelH = 470.0f;
 
 	DrawRect(PanelColor, PanelX, PanelY, PanelW, PanelH);
 	DrawRect(FLinearColor(0.30f, 0.55f, 0.85f, 0.60f), PanelX, PanelY, PanelW, 2.0f);
@@ -715,6 +966,30 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 	}
 
 	Y += 4.0f;
+
+	UCosmColonySubsystem* Colony = World
+		? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
+	const FCosmColonySummary FocusColony = Colony
+		? Colony->GetBodySummary(FName(*Focus->Name.ToString()))
+		: FCosmColonySummary();
+	if (FocusColony.HasColony())
+	{
+		DrawTextShadowed(TEXT("COLONY"), PanelX + 16.0f, Y, Dim, 0.80f, false);
+		Y += 17.0f;
+		DrawTextShadowed(
+			FString::Printf(TEXT("%d colonies  |  %d districts  |  %d surveyed"),
+				FocusColony.ColonyCount, FocusColony.DistrictCount,
+				FocusColony.SurveyedCount),
+			PanelX + 16.0f, Y, FLinearColor(0.55f, 1.0f, 0.70f, 1.0f), 0.86f, false);
+		Y += 17.0f;
+		DrawTextShadowed(
+			FString::Printf(TEXT("%d buildings  |  %d routes  |  survey sim %s"),
+				FocusColony.BuildingCount, FocusColony.RouteCount,
+				*FormatTime(FocusColony.SimulatedUniverseSec)),
+			PanelX + 16.0f, Y, ValueColor, 0.84f, false);
+		Y += 18.0f;
+	}
+
 	DrawRect(FLinearColor(0.30f, 0.55f, 0.85f, 0.25f), PanelX + 16.0f, Y, PanelW - 32.0f, 1.0f);
 	Y += 10.0f;
 

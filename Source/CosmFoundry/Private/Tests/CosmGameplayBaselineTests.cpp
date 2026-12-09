@@ -2,12 +2,18 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Camera/CameraTypes.h"
 #include "Components/InputComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Cosm3DMapPawn.h"
 #include "CosmBuildManager.h"
+#include "CosmColonyState.h"
+#include "CosmColonySubsystem.h"
 #include "CosmContentCatalog.h"
 #include "CosmConstructionSite.h"
+#include "CosmEvaCharacter.h"
 #include "CosmFlightControlSubsystem.h"
+#include "CosmHexGrid.h"
 #include "CosmLocalMapActor.h"
 #include "CosmManeuverNode.h"
 #include "CosmOrbitSubsystem.h"
@@ -18,7 +24,6 @@
 #include "CosmSaveGame.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmSessionSubsystem.h"
-#include "CosmSurfaceCharacter.h"
 #include "CosmSurfaceRocket.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVabSubsystem.h"
@@ -40,6 +45,7 @@
 #include "Misc/Paths.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
+#include "Math/RandomStream.h"
 #include "Serialization/JsonSerializer.h"
 #include "Slate/SceneViewport.h"
 #include "Widgets/Input/SButton.h"
@@ -168,6 +174,15 @@ namespace
 		return false;
 	}
 
+	bool HasVisibleHull(const AVessel& Vessel)
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(&Vessel);
+		return !Vessel.IsHidden() && Meshes.ContainsByPredicate([&Vessel](const UStaticMeshComponent* Mesh)
+		{
+			return Mesh != Vessel.BodyMesh && Mesh->GetStaticMesh() && Mesh->IsVisible();
+		});
+	}
+
 	bool GetHomeBody(FAutomationTestBase& Test, UWorld& World, FCosmBodyInfo& OutBody)
 	{
 		TArray<FCosmBodyInfo> Bodies;
@@ -177,6 +192,61 @@ namespace
 		{
 			OutBody = *Home;
 			return true;
+		}
+		return false;
+	}
+
+	/** Find a dry-land surface point for colony placement tests. */
+	bool FindLandPoint(
+		FAutomationTestBase& Test, UWorld& World, const FCosmBodyInfo& Home,
+		FVector& OutWorldCm, FVector& OutNormal)
+	{
+		ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+		const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		const UPlanetDefinition* Definition = Planet ? Planet->GetPlanetDefinition() : nullptr;
+		if (!Test.TestNotNull(TEXT("Home planet actor"), Planet)
+			|| !Test.TestNotNull(TEXT("Origin subsystem"), Origin)
+			|| !Test.TestNotNull(TEXT("Planet definition"), Definition))
+		{
+			return false;
+		}
+
+		const double SeaLevel = Definition->SeaLevelMeters;
+		FRandomStream Stream(20261207);
+		for (int32 Attempt = 0; Attempt < 8192; ++Attempt)
+		{
+			const FVector Dir = FVector(
+				Stream.FRandRange(-1.0, 1.0),
+				Stream.FRandRange(-1.0, 1.0),
+				Stream.FRandRange(-1.0, 1.0)).GetSafeNormal();
+			if (Dir.IsNearlyZero())
+			{
+				continue;
+			}
+			const double HeightM = Planet->GetHeightAtDirMeters(Dir);
+			if (HeightM > SeaLevel + 100.0)
+			{
+				// Keep the test site gentle: sample two nearby points and reject
+				// anything that would exceed the default 35 degree slope limit.
+				const FVector Ref = FMath::Abs(Dir.Z) > 0.9
+					? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
+				const FVector East = FVector::CrossProduct(Dir, Ref).GetSafeNormal();
+				const FVector North = FVector::CrossProduct(Dir, East).GetSafeNormal();
+				const double StepRad = 500.0 / FMath::Max(Definition->RadiusMeters, 1.0);
+				const double EastHeight = Planet->GetHeightAtDirMeters(
+					(Dir + East * StepRad).GetSafeNormal());
+				const double NorthHeight = Planet->GetHeightAtDirMeters(
+					(Dir + North * StepRad).GetSafeNormal());
+				if (FMath::Abs(EastHeight - HeightM) > 30.0
+					|| FMath::Abs(NorthHeight - HeightM) > 30.0)
+				{
+					continue;
+				}
+				OutNormal = Dir;
+				OutWorldCm = Origin->ToWorldCm(
+					Home.UniPosM + Dir * (Definition->RadiusMeters + HeightM));
+				return true;
+			}
 		}
 		return false;
 	}
@@ -415,6 +485,7 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Launching closes VAB"), Vab->IsInVab());
 		TestEqual(TEXT("Launched part count equals the editor's craft"), Vessel->GetPartStates().Num(), PartCount);
 		TestEqual(TEXT("Fresh vessel starts on stage zero"), Vessel->GetCurrentStage(), 0);
+		TestEqual(TEXT("Default full rocket uses the wet assembly centre"), Vessel->CenterOfMassLocalM.Z, 10.495849, 1.0e-5);
 		TestTrue(TEXT("Fresh vessel starts parked on the pad"), Vessel->IsLandedSleeping());
 		FVector Position;
 		FVector Velocity;
@@ -443,6 +514,8 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		const double UpperStageFuelKg = Vessel->GetStageFuelKgArray().IsValidIndex(1) ? Vessel->GetStageFuelKgArray()[1] : 0.0;
 		Controller.CosmStage();
 		TestEqual(TEXT("The launched craft can separate its first stage"), Vessel->GetCurrentStage(), 1);
+		TestEqual(TEXT("Staging computes a new wet centre for the surviving stack"),
+			Vessel->CenterOfMassLocalM.Z, 18.213983, 1.0e-5);
 		TestTrue(TEXT("Separation retains the upper stage propellant"), UpperStageFuelKg > 0.0
 			&& Vessel->GetStageFuelKgArray().IsValidIndex(1)
 			&& FMath::IsNearlyEqual(Vessel->GetStageFuelKgArray()[1], UpperStageFuelKg));
@@ -657,10 +730,17 @@ bool FCosmBaselineColonyPlacement::RunTest(const FString& Parameters)
 		Definition->BuildTimeSec = 0.5;
 		Definition->ProductionPerSec.Add(TEXT("Power"), 2.0);
 		Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.25);
+		Definition->bFoundsColony = true;
 		Build->BeginPlaceMode(Definition);
+		FVector LandWorldCm;
+		FVector LandNormal;
+		if (!FindLandPoint(*this, World, Home, LandWorldCm, LandNormal))
+		{
+			return true;
+		}
 		FHitResult Hit;
 		Hit.bBlockingHit = true;
-		Hit.ImpactPoint = Origin->ToWorldCm(Home.UniPosM + FVector(Home.SurfaceRadiusM, 0.0, 0.0));
+		Hit.ImpactPoint = LandWorldCm;
 		FCosmSurfaceSample Surface;
 		if (!TestTrue(TEXT("Placement resolves the home planet sample"),
 			UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, Hit.ImpactPoint, Surface)))
@@ -668,12 +748,17 @@ bool FCosmBaselineColonyPlacement::RunTest(const FString& Parameters)
 			return true;
 		}
 		TestTrue(TEXT("Placement receives the correct body and radial direction"),
-			Surface.Body == Home.Handle && Surface.GetRadialUp().Equals(FVector::ForwardVector));
-		Hit.ImpactNormal = FVector::UpVector;
+			Surface.Body == Home.Handle && Surface.GetRadialUp().Equals(LandNormal, 0.01));
+		FVector SteepNormal = FVector::CrossProduct(LandNormal, FVector::UpVector).GetSafeNormal();
+		if (SteepNormal.IsNearlyZero())
+		{
+			SteepNormal = FVector::ForwardVector;
+		}
+		Hit.ImpactNormal = SteepNormal;
 		Build->UpdateGhostPlacement(Hit, Surface);
 		TestFalse(TEXT("A steep placement surface cannot be confirmed"), Build->ConfirmPlacement());
 		TestEqual(TEXT("Rejected placement creates no building"), Build->GetBuildingCount(), 0);
-		Hit.ImpactNormal = FVector::ForwardVector;
+		Hit.ImpactNormal = LandNormal;
 		Build->UpdateGhostPlacement(Hit, Surface);
 		TestTrue(TEXT("Level site can be confirmed"), Build->ConfirmPlacement());
 		TestEqual(TEXT("One building is registered"), Build->GetBuildingCount(), 1);
@@ -714,6 +799,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineLandingAndEva, "CosmFoundry.Baseli
 bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 {
 	const TSharedRef<TWeakObjectPtr<AVessel>> Lander = MakeShared<TWeakObjectPtr<AVessel>>();
+	const TSharedRef<TWeakObjectPtr<AVessel>> Companion = MakeShared<TWeakObjectPtr<AVessel>>();
+	const TSharedRef<TWeakObjectPtr<ACosmEvaCharacter>> Exterior = MakeShared<TWeakObjectPtr<ACosmEvaCharacter>>();
+	const TSharedRef<FVector> StartRelM = MakeShared<FVector>(FVector::ZeroVector);
 	FGameplayScenario* Scenario = new FGameplayScenario(*this);
 	Scenario->AddStep(TEXT("setting up a short drop over the existing equator base"), [this, Lander](ACosmPlayerController& Controller)
 	{
@@ -743,9 +831,10 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		Vessel->CutThrottle();
 		Vessel->SetBodyRelativeState(Home.Handle, PadRelM + PadUp * (Vessel->GetGroundContactClearanceM() + 15.0), -PadUp * 3.0);
 		Vessel->AlignToLaunchPad(PadUp, PadForward);
+		Vessel->AddCameraZoom(30.0f);
 		return true;
 	});
-	Scenario->AddStep(TEXT("PQS touchdown and the shared-world EVA entry"), [this, Lander](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("PQS touchdown and the shared-world EVA entry"), [this, Lander, Companion, Exterior](ACosmPlayerController& Controller)
 	{
 		UWorld& World = *Controller.GetWorld();
 		const UCosmSessionSubsystem* Session = World.GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>();
@@ -753,16 +842,109 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		TestTrue(TEXT("The landed vessel stays in the space world"), Controller.GetPawn() == Lander->Get() && !Controller.IsSurfaceWorld());
+		if (!TestTrue(TEXT("The landed vessel stays in the space world"), Lander->IsValid()
+			&& Controller.GetPawn() == Lander->Get() && !Controller.IsSurfaceWorld()))
+		{
+			return true;
+		}
 		TestEqual(TEXT("Landing site is on the home planet"), Session->Landing.PlanetName, HomeBodyName.ToString());
+		TestFalse(TEXT("The lander's own first-person camera hides its hull"), HasVisibleHull(*Lander->Get()));
+		ACosmEvaCharacter* OtherCharacter = World.SpawnActor<ACosmEvaCharacter>();
+		*Companion = World.SpawnActor<AVessel>(Lander->Get()->GetActorLocation() + Lander->Get()->GetActorRightVector() * 3000.0,
+			Lander->Get()->GetActorRotation());
 		InvokeAction(*this, Controller, TEXT("EnterSurfaceEva"));
-		TestNotNull(TEXT("EVA possesses a surface character"), Cast<ACosmSurfaceCharacter>(Controller.GetPawn()));
+		ACosmEvaCharacter* Character = Cast<ACosmEvaCharacter>(Controller.GetPawn());
+		if (!TestNotNull(TEXT("EVA possesses a newly spawned exterior character"), Character))
+		{
+			return true;
+		}
+		*Exterior = Character;
+		const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		TestTrue(TEXT("The same origin now follows the exterior character"), Origin->GetFocusActor() == Character);
+		TestTrue(TEXT("The original vessel and EVA remain in the same world"), Controller.GetEvaVessel() == Lander->Get()
+			&& Character->GetWorld() == Lander->Get()->GetWorld());
+		TestTrue(TEXT("The ship's visible hull is restored on egress"), HasVisibleHull(*Lander->Get()));
+		TestTrue(TEXT("Other vehicles stay visible in the same world"), Companion->IsValid()
+			&& Companion->Get()->GetWorld() == Character->GetWorld() && HasVisibleHull(*Companion->Get()));
+		TestTrue(TEXT("EVA does not reuse an existing character"), IsValid(OtherCharacter) && Character != OtherCharacter);
+		TestFalse(TEXT("EVA creates no replacement terrain tile"), static_cast<bool>(TActorIterator<ACosmLocalMapActor>(&World)));
+		InvokeAction(*this, Controller, TEXT("EnterSurfaceEva"));
+		TestTrue(TEXT("Repeated egress keeps the current exterior character"), Controller.GetPawn() == Character);
 		return true;
 	});
-	Scenario->AddStep(TEXT("boarding the original vessel after EVA"), [this, Lander](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("initial EVA camera and walking input"), [this, Exterior, Lander, StartRelM](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (GetHomeBody(*this, World, Home) && Exterior->IsValid() && Lander->IsValid())
+		{
+			FVector ViewWorldCm;
+			FRotator ViewRotation;
+			Controller.GetPlayerViewPoint(ViewWorldCm, ViewRotation);
+			const FVector ToHull = (Lander->Get()->GetStructureCenterWorldCm() - ViewWorldCm).GetSafeNormal();
+			TestTrue(TEXT("The initial EVA camera faces the ship"), (ViewRotation.Vector() | ToHull) > 0.90);
+			const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+			*StartRelM = Origin->ToUniverseM(Exterior->Get()->GetActorLocation()) - Home.UniPosM;
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("walking on the planet's own surface"), [this, Exterior, StartRelM](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home)
+			|| !TestTrue(TEXT("The exterior character remains controlled while walking"),
+				Exterior->IsValid() && Controller.GetPawn() == Exterior->Get()))
+		{
+			return true;
+		}
+		const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		const FVector RelM = Origin->ToUniverseM(Exterior->Get()->GetActorLocation()) - Home.UniPosM;
+		if (FVector::VectorPlaneProject(RelM - *StartRelM, StartRelM->GetSafeNormal()).Size() < 1.0)
+		{
+			return false;
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+		FCosmSurfaceSample Surface;
+		const ACosmPlanetActor* Planet = Exterior->Get()->GetSurfacePlanet();
+		if (TestTrue(TEXT("The planet provides ground at the character's position"),
+			Planet && Planet->SampleSurface(Home.Handle, Home.UniverseTimeSec, RelM, Surface)))
+		{
+			const double ClearanceM = RelM.Size() - Surface.DatumRadiusM - Surface.GetSurfaceHeightM();
+			TestTrue(TEXT("The character walks at standing height above PQS"), FMath::IsNearlyEqual(ClearanceM, 0.9, 0.05));
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Pressed, 1.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("jump input raises the exterior character"), [this, Exterior](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmSurfaceSample Surface;
+		if (!TestTrue(TEXT("The EVA character has a planetary surface beneath it"), Exterior->IsValid()
+			&& UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, Exterior->Get()->GetActorLocation(), Surface)))
+		{
+			return true;
+		}
+		const double ClearanceM = Surface.BodyRelativeM.Size() - Surface.DatumRadiusM - Surface.GetSurfaceHeightM();
+		if (ClearanceM < 1.1)
+		{
+			return false;
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Released, 0.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("boarding the original vessel after EVA"), [this, Lander, Exterior](ACosmPlayerController& Controller)
 	{
 		InvokeAction(*this, Controller, TEXT("ReturnToSurveyPawn"));
 		TestTrue(TEXT("Boarding returns to the original landed vessel"), Lander->IsValid() && Controller.GetPawn() == Lander->Get());
+		const UCosmOriginSubsystem* Origin = Controller.GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
+		TestTrue(TEXT("Boarding returns origin focus to the vessel"), Origin->GetFocusActor() == Lander->Get());
+		TestFalse(TEXT("Boarding destroys the exterior character"), Exterior->IsValid());
+		InvokeAction(*this, Controller, TEXT("EnterSurfaceEva"));
+		TestNotNull(TEXT("A second EVA spawns a new exterior character"), Cast<ACosmEvaCharacter>(Controller.GetPawn()));
+		InvokeAction(*this, Controller, TEXT("ReturnToSurveyPawn"));
+		TestTrue(TEXT("Repeated EVA still boards the original vessel"), Controller.GetPawn() == Lander->Get());
 		return true;
 	});
 	AddCommand(Scenario);
@@ -920,6 +1102,106 @@ bool FCosmBaselineEphemerisAndRebase::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Surface actor maps to the solved ephemeris"), Origin->ToUniverseM(Planet->GetActorLocation()).Equals(Home.UniPosM, 0.02));
 		}
 		Origin->SetFrameDragEnabled(true);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselinePartMassAndThrust,
+	"CosmFoundry.Baseline.PartMassAndThrust", GameplayFlags)
+
+bool FCosmBaselinePartMassAndThrust::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("launching the three-part mass test craft"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home))
+		{
+			return true;
+		}
+		AVessel* Original = CastChecked<AVessel>(Controller.GetPawn());
+		UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		if (!TestTrue(TEXT("Enter the VAB"), Vab && Vab->EnterVab(&Controller)))
+		{
+			return true;
+		}
+
+		const FString Name = TEXT("CosmPartMass_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const FString CraftDir = FPaths::ProjectSavedDir() / TEXT("Crafts");
+		IFileManager::Get().MakeDirectory(*CraftDir, true);
+		const FString CraftPath = CraftDir / (Name + TEXT(".json"));
+		ON_SCOPE_EXIT
+		{
+			IFileManager::Get().Delete(*CraftPath);
+		};
+		const FString Fixture = FPaths::ProjectDir() / TEXT("Tests/Fixtures/PartPhysics/ThreePartCraft.json");
+		FString Craft;
+		if (!TestTrue(TEXT("Copy the three-part craft to an isolated slot"),
+			FFileHelper::LoadFileToString(Craft, *Fixture) && FFileHelper::SaveStringToFile(Craft, *CraftPath)))
+		{
+			return true;
+		}
+		Vab->SetCraftName(Name);
+		Vab->LoadCraft();
+		if (!TestTrue(TEXT("VAB accepts the three-part craft"), Vab->GetStats().PartCount == 3 && !Vab->HasErrors()))
+		{
+			return true;
+		}
+		Vab->StartLaunch();
+		AVessel* Vessel = Cast<AVessel>(Controller.GetPawn());
+		if (!TestTrue(TEXT("VAB launches and possesses the fixture"), Vessel && Vessel != Original))
+		{
+			return true;
+		}
+
+		TestEqual(TEXT("Three attached parts have mass state"), Vessel->GetPartMassStates().Num(), 3);
+		TestTrue(TEXT("The full tank carries its wet mass"),
+			Vessel->GetPartMassStates().ContainsByPredicate([](const FCosmPartMassState& Part)
+			{
+				return Part.DefinitionIndex == 1 && Part.FuelKg == 1800.0 && Part.MassKg == 1950.0;
+			}));
+		TestTrue(TEXT("Full-fuel centre follows the three-part mass distribution"),
+			Vessel->CenterOfMassLocalM.Equals(FVector(0.044554, 0.0, 2.918812), 1.0e-5));
+
+		Vessel->RestoreStageFuelState(0, {900.0});
+		TestTrue(TEXT("Restoring half fuel moves the centre toward the dry parts"),
+			Vessel->CenterOfMassLocalM.Equals(FVector(0.063380, 0.0, 3.095775), 1.0e-5));
+		Vessel->RestoreStageFuelState(0, {0.0});
+		TestTrue(TEXT("Empty fuel state uses the dry distribution"),
+			Vessel->CenterOfMassLocalM.Equals(FVector(0.109756, 0.0, 3.531707), 1.0e-5));
+
+		Vessel->RefillAllStageFuel();
+		const double OrbitRadiusM = Home.SurfaceRadiusM + FMath::Max(300000.0, Home.AtmosphereTopM + 50000.0);
+		const double OrbitSpeedMps = FMath::Sqrt(Home.GM / OrbitRadiusM);
+		Vessel->SetBodyRelativeState(Home.Handle, FVector(OrbitRadiusM, 0.0, 0.0),
+			FVector(0.0, OrbitSpeedMps, 0.0));
+		Vessel->SetActorRotation(FQuat::Identity);
+		Vessel->SetRemoteControlActive(true);
+		Vessel->SetSasMode(static_cast<int32>(ECosmVesselSasMode::Off));
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("producing torque from the offset engine in vacuum"), [this](ACosmPlayerController& Controller)
+	{
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		if (Vessel->GetThrottle() < 0.15 || Vessel->GetThrustTorqueLocalNm().IsNearlyZero())
+		{
+			return false;
+		}
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+		TestTrue(TEXT("The test vessel is still in manual flight"), !Vessel->IsOnRails());
+		const FCosmPartMassState* Tank = Vessel->GetPartMassStates().FindByPredicate(
+			[](const FCosmPartMassState& Part) { return Part.DefinitionIndex == 1; });
+		TestTrue(TEXT("Only the attached tank supplies fuel"), Tank && Vessel->GetFuelKg() < 1800.0
+			&& FMath::IsNearlyEqual(Tank->FuelKg, Vessel->GetFuelKg()));
+		TestEqual(TEXT("The offset engine produces the expected lateral moment"),
+			Vessel->GetThrustTorqueLocalNm().Y / Vessel->GetThrottle(), -56435.64, 20.0);
+		TestTrue(TEXT("The thrust rotates the craft toward negative X"), Vessel->GetActorUpVector().X < -0.001);
+		Vessel->SetRemoteControlActive(false);
+		Vessel->CutThrottle();
 		return true;
 	});
 	AddCommand(Scenario);
@@ -1134,13 +1416,16 @@ bool FCosmBaselineCrossWorldFlight::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Entry preserves remaining fuel"), Rocket->GetFuelKg(), 121.0, 0.001);
 		return true;
 	});
-	Scenario->AddStep(TEXT("letting the entry rocket touch down, then exercising the 100 km launch handoff"), [](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("letting the entry rocket touch down, then exercising the 100 km launch handoff"), [this](ACosmPlayerController& Controller)
 	{
 		ACosmSurfaceRocket* Rocket = CastChecked<ACosmSurfaceRocket>(Controller.GetPawn());
 		if (Rocket->IsEntrySpawn() || !Rocket->IsOnPad())
 		{
 			return false;
 		}
+		InvokeAction(*this, Controller, TEXT("BoardRocket"));
+		TestTrue(TEXT("The isolated flight scenario cannot switch to the old tile EVA pawn"), Controller.GetPawn() == Rocket);
+		TestFalse(TEXT("The isolated flight scenario has no EVA pawn"), static_cast<bool>(TActorIterator<ACosmEvaCharacter>(Controller.GetWorld())));
 		Rocket->SetTestAltitude(100000.0);
 		return true;
 	});
@@ -1200,10 +1485,16 @@ bool FCosmBaselineSchema3WorldRestore::RunTest(const FString& Parameters)
 		const TArray<FCosmPartState> ExpectedParts = Vessel->GetPartStates();
 
 		Controller.CosmPlaceBuilding(TEXT("cosmfoundry.base:habitat"));
+		FVector LandWorldCm;
+		FVector LandNormal;
+		if (!FindLandPoint(*this, World, Home, LandWorldCm, LandNormal))
+		{
+			return true;
+		}
 		FHitResult Hit;
 		Hit.bBlockingHit = true;
-		Hit.ImpactPoint = Origin->ToWorldCm(Home.UniPosM + FVector(Home.SurfaceRadiusM, 0.0, 0.0));
-		Hit.ImpactNormal = FVector::ForwardVector;
+		Hit.ImpactPoint = LandWorldCm;
+		Hit.ImpactNormal = LandNormal;
 		FCosmSurfaceSample Surface;
 		UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, Hit.ImpactPoint, Surface);
 		Build->UpdateGhostPlacement(Hit, Surface);
@@ -2041,6 +2332,143 @@ bool FCosmPadToDustmoon::RunTest(const FString& Parameters)
 		TestEqual(TEXT("The original upper stage reached Dustmoon"), Vessel->GetCurrentStage(), 2);
 		TestTrue(TEXT("Transfer and capture expended some of the fuel left by the ascent"),
 			Vessel->GetTotalActiveFuelKg() < Flight->FuelInOrbitKg && Vessel->GetTotalActiveFuelKg() > 0.0);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmBaselineSchema5ColonyRoundTrip,
+	"CosmFoundry.Baseline.Schema5ColonyRoundTrip",
+	GameplayFlags)
+
+bool FCosmBaselineSchema5ColonyRoundTrip::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("schema 5 save and load keep claimed districts and building tile IDs"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home))
+		{
+			return true;
+		}
+		UCosmBuildManager* Build = World.GetSubsystem<UCosmBuildManager>();
+		UCosmColonySubsystem* Colony = World.GetSubsystem<UCosmColonySubsystem>();
+		UCosmSaveSubsystem* Save = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(Controller);
+		UBuildingDefinition* Definition = Content
+			? Content->ResolveBuilding(UCosmContentCatalog::StockBuildingId) : nullptr;
+		if (!TestNotNull(TEXT("Stock building"), Definition)
+			|| !TestNotNull(TEXT("Colony subsystem"), Colony)
+			|| !TestNotNull(TEXT("Save subsystem"), Save))
+		{
+			return true;
+		}
+
+		FVector LandWorldCm;
+		FVector LandNormal;
+		if (!FindLandPoint(*this, World, Home, LandWorldCm, LandNormal))
+		{
+			return true;
+		}
+		Build->BeginPlaceMode(Definition);
+		FHitResult Hit;
+		Hit.bBlockingHit = true;
+		Hit.ImpactPoint = LandWorldCm;
+		Hit.ImpactNormal = LandNormal;
+		FCosmSurfaceSample Surface;
+		UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, Hit.ImpactPoint, Surface);
+		Build->UpdateGhostPlacement(Hit, Surface);
+		if (!TestTrue(TEXT("Commit a founding building"), Build->ConfirmPlacement())
+			|| !TestEqual(TEXT("One building exists"), Build->GetBuildingCount(), 1))
+		{
+			return true;
+		}
+
+		const FGuid BuildingId = Build->GetPlacedBuildings()[0]->GetPersistentId();
+		const FCosmTileId TileId = Build->GetPlacedBuildings()[0]->GetTileId();
+		TestTrue(TEXT("Building has a district"), TileId.IsValid());
+
+		ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+		const FName BodyName = Colony->GetBodyName(Planet);
+		const FCosmBodyColonyState* Before = Colony->FindBodyState(BodyName);
+		if (!TestNotNull(TEXT("Colony state exists"), Before))
+		{
+			return true;
+		}
+
+		// Also exercise route persistence: claim a neighbour and connect it.
+		UCosmHexGrid* Grid = Colony->GetGrid(Planet);
+		if (Grid && !Before->Colonies.IsEmpty())
+		{
+			const int32 NeighborCell = Grid->GetNeighbor(TileId.CellIndex, 0);
+			FString RouteError;
+			if (NeighborCell != INDEX_NONE && !Colony->GetTileState(Planet, NeighborCell))
+			{
+				Colony->ClaimTile(Planet, NeighborCell, Before->Colonies[0].ColonyId, RouteError);
+			}
+			if (NeighborCell != INDEX_NONE)
+			{
+				TArray<FCosmTileId> RoutePath;
+				RoutePath.Add(TileId);
+				RoutePath.Add(FCosmTileId{ Grid->GetFrequency(), NeighborCell });
+				FGuid RouteId;
+				Colony->CreateRoute(Planet, RoutePath, RouteId, RouteError);
+			}
+		}
+		const int32 RouteCount = Before->Routes.Num();
+		const int32 TileCount = Before->Tiles.Num();
+		TestTrue(TEXT("At least one district is claimed"), TileCount >= 1);
+
+		const FString Slot = TEXT("CosmSchema5_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		ON_SCOPE_EXIT { Save->DeleteSlot(Slot); };
+		FString Error;
+		if (!TestTrue(FString::Printf(TEXT("Write schema 5 (%s)"), *Error), Save->SaveSlot(Slot, Error))
+			|| !TestTrue(FString::Printf(TEXT("Read schema 5 (%s)"), *Error), Save->LoadSlot(Slot, Error)))
+		{
+			return true;
+		}
+
+		const FCosmBodyColonyState* After = Colony->FindBodyState(BodyName);
+		if (TestNotNull(TEXT("Colony state survives the round trip"), After))
+		{
+			TestEqual(TEXT("District count survives"), After->Tiles.Num(), TileCount);
+			TestEqual(TEXT("Route count survives"), After->Routes.Num(), RouteCount);
+			const FCosmTileState* Tile = Colony->GetTileState(Planet, TileId.CellIndex);
+			TestNotNull(TEXT("Restored district exists"), Tile);
+			TestTrue(TEXT("Restored district still owns the building"),
+				Tile && Tile->Buildings.Contains(BuildingId));
+		}
+		if (TestEqual(TEXT("One building survives"), Build->GetBuildingCount(), 1))
+		{
+			TestTrue(TEXT("Restored building keeps its district ID"),
+				Build->GetPlacedBuildings()[0]->GetTileId() == TileId);
+		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmBaselineColonyScreen,
+	"CosmFoundry.Baseline.ColonyScreen",
+	GameplayFlags)
+
+bool FCosmBaselineColonyScreen::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("the dedicated colony screen opens and closes without touching the 3D view"), [this](ACosmPlayerController& Controller)
+	{
+		TestFalse(TEXT("Screen starts closed"), Controller.IsColonyScreenOpen());
+		Controller.CosmColonyScreen();
+		TestTrue(TEXT("Screen opens"), Controller.IsColonyScreenOpen());
+		Controller.CosmColonyScreen();
+		TestFalse(TEXT("Screen closes"), Controller.IsColonyScreenOpen());
 		return true;
 	});
 	AddCommand(Scenario);

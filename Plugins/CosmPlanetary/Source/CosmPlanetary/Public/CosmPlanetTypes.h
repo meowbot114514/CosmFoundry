@@ -392,6 +392,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shape")
 	double DetailNoiseScale = 1.0;
 
+	// ---- colony district grid -------------------------------------------
+
+	/** Target colony district span (m). 0 = keep the legacy visual-map rule. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colony",
+		meta = (ClampMin = "0.0"))
+	double ColonyTileSpanM = 38000.0;
+
+	/** False for gas giants / stars: no surface grid or colony state. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colony")
+	bool bColonizable = true;
+
+	/** Ruleset id resolved by the content catalog. Empty = stock default. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colony")
+	FName ColonyRulesetId = TEXT("default");
+
 	/** Priority-ordered biomes; last one should have a full-range window. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Biomes")
 	TArray<TObjectPtr<UBiomeDefinition>> Biomes;

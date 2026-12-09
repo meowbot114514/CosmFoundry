@@ -15,7 +15,8 @@
 		{ "Name": "CosmPlanetary", "Enabled": true },
 		{ "Name": "CosmOrbital", "Enabled": true },
 		{ "Name": "CosmVessel", "Enabled": true },
-		{ "Name": "CosmColony", "Enabled": true }
+		{ "Name": "CosmColony", "Enabled": true },
+		{ "Name": "CosmSignal", "Enabled": true }
 	],
 	"TargetPlatforms": [ "Windows" ]
 }

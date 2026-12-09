@@ -49,7 +49,7 @@
 
 | ID | 任务 | 状态 | 说明 |
 |---|---|---|---|
-| PLAN-T17 | EVA 迁移到 PQS | TODO | 新 pawn 或改造 `ACosmSurfaceCharacter`，用 PQS 碰撞/高度/重力；移除 EVA tile 桥 |
+| PLAN-T17 | 地表 EVA 迁移到 PQS | DONE | `ACosmEvaCharacter` 使用 PQS 高度与天体重力 |
 | PLAN-T18 | 跨面 UV/材质接缝 | TODO | face-global UV → 连续三平面/世界坐标 UV |
 | PLAN-T19 | 自适应 skirt 深度 | TODO | 按局部高度差/坡度决定，不再固定 6 m |
 | PLAN-T20 | 碰撞性能测量 | TODO | 统计精确碰撞的三角形数/cook 时间/内存 |
@@ -86,4 +86,4 @@
 
 - 跨面 fanning 依赖边长/顶点对齐；改 `GridRes` 或层级约束时要重跑测试。
 - 精确碰撞增加 cook 成本；高 LOD 块多时可能卡顿，需要测量后再决定是否分层。
-- PQS-only 后 EVA 仍是 tile 桥，用户可能在地面看到 tile/PQS 两套地形；文档必须明确当前边界。
+- 地表 EVA 走 PQS 高度采样，障碍物碰撞参见 [EVA 设计](../../EVA_Design.md)。

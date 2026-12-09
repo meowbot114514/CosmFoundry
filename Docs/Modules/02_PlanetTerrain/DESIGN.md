@@ -270,8 +270,7 @@ shell（远景/兜底）
 
 - `-CosmTileSurface` 恢复旧的 local tile 接管。
 - `-CosmPqsOnly` 仍被接受，但已是默认行为。
-- EVA/`EnsureEvaSurfaceMap` 仍使用 local tile，是下一阶段迁移项。
-- 退出 EVA 后，PQS-only 路径会销毁遗留 tile 并恢复 PQS/球壳，避免 tile 永久压制 PQS。
+- 共享世界 EVA 使用 `ACosmPlanetActor::SampleSurface` 计算步行和相机离地高度，PQS 围绕出舱角色继续流式更新。
 
 ## 7. 故障模式与现状
 
@@ -285,7 +284,7 @@ shell（远景/兜底）
 ## 8. 已知剩余缺口
 
 1. **跨面 fanning 已接入构建查询**：`QueryNeighborLevels(..., true)` 会返回跨面邻居层级；对于对齐的 2:1 边，细块 even 顶点落在粗块顶点上，fan 后与粗块弦一致。未对齐/差超过 `GridRes` 能覆盖的层级仍回退 skirt。
-2. **EVA 仍使用 local tile**：PQS 上的步行、碰撞、重力、资源查询尚未接管。
+2. **EVA 地表交互**：已接入 PQS 高度和天体重力。障碍物碰撞与资源交互留给后续玩法。
 3. **水面/水文**：PQS 海洋球与地形水的块边界、局部 tile 水文尚未统一。
 4. **fallback 祖先碰撞已补**：`MaybeBuildCollision` 对 `CollisionMaxDistanceM` 内的显示块生成碰撞，不再只看 `CollisionLODLevel`；远距离 fallback 仍不生成。
 5. **UV/材质接缝**：UV 是 face-global，跨立方体面 UV 不连续；顶点色材质不受影响，纹理材质会出现接缝。

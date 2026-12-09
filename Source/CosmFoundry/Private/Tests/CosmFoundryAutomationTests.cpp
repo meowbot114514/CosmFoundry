@@ -16,6 +16,10 @@
 #include "CosmTerrainSampler.h"
 #include "CosmWarpPolicy.h"
 
+#include "CosmVabGraph.h"
+#include "CosmVabTypes.h"
+#include "CosmVesselTypes.h"
+
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/Guid.h"
@@ -942,6 +946,40 @@ namespace
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSatelliteDefinitionTest,
+	"CosmFoundry.Part.SatelliteDefinition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSatelliteDefinitionTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UVesselDefinition* Definition =
+		CosmVesselAssembler::CreateSignalSatellite(
+			GetTransientPackage(), true);
+	if (!TestNotNull(TEXT("Signal satellite definition created"), Definition))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Satellite has a compact multi-part bus"),
+		Definition->Parts.Num() >= 8);
+	int32 AntennaCount = 0;
+	bool bHasOptical = false;
+	for (const FCosmVesselPartInstance& Part : Definition->Parts)
+	{
+		TestEqual(TEXT("Satellite stays a single stage"), Part.Stage, 0);
+		if (Part.Part && Part.Part->HasAntenna())
+		{
+			++AntennaCount;
+			bHasOptical |= Part.Part->Antenna.Band == FName(TEXT("OPT"));
+		}
+	}
+	TestTrue(TEXT("Satellite carries relay + deep-space antennas"),
+		AntennaCount >= 2);
+	TestTrue(TEXT("Satellite carries an optical terminal"), bHasOptical);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmDecouplerAttachTest,
 	"CosmFoundry.Part.DecouplerAttach",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -964,6 +1002,67 @@ bool FCosmDecouplerAttachTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Parent starts at stage 1"), Links[0].ParentStage, 1);
 		TestEqual(TEXT("Decoupler + lower stage are the child"),
 			Links[0].ChildPartIndices.Num(), 2);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmDecouplerStageIsolationTest,
+	"CosmFoundry.Part.DecouplerStageIsolation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmDecouplerStageIsolationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UVesselDefinition* Definition = MakeDecouplerTestCraft(
+		GetTransientPackage());
+	if (!TestNotNull(TEXT("Multi-stage craft created"), Definition))
+	{
+		return false;
+	}
+	UPartDefinition* Tank2 = CosmPartCatalog::CreatePart(
+		GetTransientPackage(), TEXT("tank_m"));
+	UPartDefinition* Decoupler2 = CosmPartCatalog::CreatePart(
+		GetTransientPackage(), TEXT("decoupler_m"));
+	UPartDefinition* Payload = CosmPartCatalog::CreatePart(
+		GetTransientPackage(), TEXT("probe_octo"));
+	if (!Tank2 || !Decoupler2 || !Payload)
+	{
+		return false;
+	}
+	FCosmVesselPartInstance StageOneTank;
+	StageOneTank.Part = Tank2;
+	StageOneTank.Stage = 1;
+	StageOneTank.RelTransform.SetLocation(FVector(0.0, 0.0, 600.0));
+	Definition->Parts.Add(StageOneTank);
+
+	FCosmVesselPartInstance StageOneLink;
+	StageOneLink.Part = Decoupler2;
+	StageOneLink.Stage = 1;
+	StageOneLink.RelTransform.SetLocation(FVector(0.0, 0.0, 900.0));
+	Definition->Parts.Add(StageOneLink);
+
+	FCosmVesselPartInstance StageTwoPayload;
+	StageTwoPayload.Part = Payload;
+	StageTwoPayload.Stage = 2;
+	StageTwoPayload.RelTransform.SetLocation(FVector(0.0, 0.0, 1200.0));
+	Definition->Parts.Add(StageTwoPayload);
+
+	const TArray<FCosmDecouplerLink> Links =
+		CosmVesselAssembler::BuildDecouplerLinks(*Definition);
+	TestEqual(TEXT("Two decoupler links"), Links.Num(), 2);
+	const FCosmDecouplerLink* UpperLink = Links.FindByPredicate(
+		[](const FCosmDecouplerLink& Link)
+		{
+			return Link.DecouplerStage == 1;
+		});
+	if (TestNotNull(TEXT("Stage-1 decoupler link exists"), UpperLink))
+	{
+		TestEqual(TEXT("Stage-1 child contains only stage-1 hardware"),
+			UpperLink->ChildPartIndices.Num(), 3);
+		TestFalse(TEXT("Stage-1 child does not clone the already-jettisoned first stage"),
+			UpperLink->ChildPartIndices.Contains(0)
+			|| UpperLink->ChildPartIndices.Contains(1));
 	}
 	return true;
 }
@@ -1354,6 +1453,129 @@ bool FCosmMapOcclusionSegmentTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A chord whose midpoint passes behind a body is hidden"),
 		CosmMapOcclusion::IsSegmentOccludedBySphere(
 			Camera, A, B, Center, 100.0));
+	return true;
+}
+
+namespace
+{
+	FCosmVabPart MakeVabGraphPart(
+		FName Id, const FVector& ScaleM, const FVector& LocationM)
+	{
+		UPartDefinition* Definition = NewObject<UPartDefinition>(
+			GetTransientPackage());
+		Definition->PartId = Id;
+		Definition->DisplayName = FText::FromName(Id);
+		Definition->MeshScaleM = ScaleM;
+
+		FCosmVabPart Part;
+		Part.PartId = Id;
+		Part.Part = Definition;
+		Part.Transform = FTransform(
+			FRotator::ZeroRotator, LocationM * 100.0, ScaleM);
+		return Part;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmVabGraphConnectivityTest,
+	"CosmFoundry.Vab.GraphConnectivity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmVabGraphConnectivityTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	TArray<FCosmVabPart> Parts;
+	Parts.Add(MakeVabGraphPart(
+		TEXT("tank"), FVector(1.25, 1.25, 1.8), FVector(0, 0, 2.5)));
+	FCosmVabPart Engine = MakeVabGraphPart(
+		TEXT("engine"), FVector(1.2, 1.2, 1.6), FVector(0, 0, 0.8));
+	Engine.Transform.SetRotation(FRotator(180.0, 0.0, 0.0).Quaternion());
+	Parts.Add(Engine);
+	Parts.Add(MakeVabGraphPart(
+		TEXT("free"), FVector(1.7, 1.7, 1.7), FVector(20, 0, 2.5)));
+
+	TestTrue(TEXT("Tank and inverted engine touch"),
+		CosmVabGraph::PartsTouch(Parts[0], Parts[1]));
+	TestFalse(TEXT("A part 20 m away is not connected"),
+		CosmVabGraph::PartsTouch(Parts[0], Parts[2]));
+
+	int32 Root = INDEX_NONE;
+	const TArray<bool> Connected = CosmVabGraph::ComputeConnectedParts(Parts, Root);
+	TestEqual(TEXT("Three parts are evaluated"), Connected.Num(), 3);
+	if (Connected.Num() == 3)
+	{
+		TestTrue(TEXT("Tank belongs to the assembly"), Connected[0]);
+		TestTrue(TEXT("Engine belongs to the assembly"), Connected[1]);
+		TestFalse(TEXT("Free part is detached"), Connected[2]);
+	}
+	TestTrue(TEXT("A component root was selected"), Parts.IsValidIndex(Root));
+
+	TArray<FCosmVabPart> Inferred = Parts;
+	CosmVabGraph::InferParentLinks(Inferred);
+	TestEqual(TEXT("Stack inference points the engine at the tank"),
+		Inferred[1].Parent, 0);
+	TestEqual(TEXT("Detached part stays parentless"),
+		Inferred[2].Parent, INDEX_NONE);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmVabReleaseOrderTest,
+	"CosmFoundry.Vab.ReleaseOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmVabReleaseOrderTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	TArray<FCosmVabPart> Parts;
+	Parts.Add(MakeVabGraphPart(
+		TEXT("lower_tank"), FVector(1.25, 1.25, 2.0), FVector(0, 0, 0.0)));
+	Parts.Add(MakeVabGraphPart(
+		TEXT("lower_sep"), FVector(1.25, 1.25, 0.4), FVector(0, 0, 1.2)));
+	Parts.Add(MakeVabGraphPart(
+		TEXT("upper_tank"), FVector(1.25, 1.25, 2.0), FVector(0, 0, 2.5)));
+	Parts.Add(MakeVabGraphPart(
+		TEXT("upper_sep"), FVector(1.25, 1.25, 0.4), FVector(0, 0, 3.7)));
+	Parts.Add(MakeVabGraphPart(
+		TEXT("chute"), FVector(1.25, 1.25, 1.0), FVector(0, 0, 4.8)));
+	Parts[1].Part->bDecoupler = true;
+	Parts[3].Part->bDecoupler = true;
+	Parts[4].Part->bParachute = true;
+	Parts[0].Stage = 0;
+	Parts[1].Stage = 0;
+	Parts[2].Stage = 1;
+	Parts[3].Stage = 1;
+	Parts[4].Stage = 2;
+
+	CosmVabGraph::NormalizeReleaseOrders(Parts);
+	CosmVabGraph::ApplyReleaseOrder(Parts);
+	TestEqual(TEXT("Lower decoupler fires first"), Parts[1].Stage, 0);
+	TestEqual(TEXT("Upper decoupler fires second"), Parts[3].Stage, 1);
+	TestEqual(TEXT("Lower tank follows the first separation"), Parts[0].Stage, 0);
+	TestEqual(TEXT("Upper tank follows the second separation"), Parts[2].Stage, 1);
+	TestEqual(TEXT("Chute stays with the surviving stack"), Parts[4].Stage, 2);
+	TestEqual(TEXT("Chute action waits for both decouplers"),
+		Parts[4].ActionStage, 2);
+
+	TestTrue(TEXT("The upper decoupler can be moved to the first slot"),
+		CosmVabGraph::MoveReleaseEvent(Parts, 3, 0));
+	TestEqual(TEXT("The moved decoupler owns stage 0"), Parts[3].Stage, 0);
+	TestEqual(TEXT("The other decoupler owns stage 1"), Parts[1].Stage, 1);
+	TestEqual(TEXT("The upper tank now leaves with the first action"),
+		Parts[2].Stage, 0);
+	TestEqual(TEXT("The lower tank now leaves with the second action"),
+		Parts[0].Stage, 1);
+	TestEqual(TEXT("The chute still survives to the final stage"),
+		Parts[4].Stage, 2);
+
+	const TArray<FCosmVabReleaseEvent> Events =
+		CosmVabGraph::BuildReleaseEvents(Parts);
+	TestEqual(TEXT("Three release events are exposed"), Events.Num(), 3);
+	if (Events.Num() == 3)
+	{
+		TestEqual(TEXT("Moved decoupler is first in the UI"), Events[0].PartIndex, 3);
+		TestEqual(TEXT("Chute is last in the UI"), Events[2].PartIndex, 4);
+	}
 	return true;
 }
 

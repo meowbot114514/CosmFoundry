@@ -125,4 +125,8 @@ protected:
 	bool bNearTerrainSuppressed = false;
 	bool bArbiterDetailAllowed = true;
 	bool bPqsOnly = false;
+	/** Debounce shell <-> PQS handoff so one-frame coverage holes cannot flash. */
+	double LastVisualStateTime = -1.0;
+	double PqsCoverageStableSec = 0.0;
+	double PqsCoverageLossSec = 0.0;
 };

@@ -109,6 +109,7 @@ void ACosmSurfaceFlyer::BuildDesign()
 void ACosmSurfaceFlyer::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
+	PlayerInputComponent->Priority = 1;
 
 	PlayerInputComponent->BindAxis(TEXT("MoveForward"), this, &ACosmSurfaceFlyer::InputForward);
 	PlayerInputComponent->BindAxis(TEXT("MoveRight"), this, &ACosmSurfaceFlyer::InputRight);
@@ -215,6 +216,6 @@ void ACosmSurfaceFlyer::Tick(float DeltaSeconds)
 
 		GEngine->AddOnScreenDebugMessage(
 			1, 0.0f, FColor(180, 195, 215),
-			TEXT("[WASD] fly   [Q/E] down/up   [Hold LMB/RMB] look   [= / -] speed   [V] exit aircraft   [F] return to orbit"));
+			TEXT("[WASD] fly   [Q/E] down/up   [Hold LMB/RMB] look   [= / -] speed   [V/R] board rocket   [F] return to orbit"));
 	}
 }

@@ -149,6 +149,55 @@ UVesselDefinition* CosmVesselAssembler::CreateDemoRocket(UObject* Outer)
 	return Definition;
 }
 
+UVesselDefinition* CosmVesselAssembler::CreateSignalSatellite(
+	UObject* Outer, bool bOpticalTerminal)
+{
+	if (!Outer)
+	{
+		return nullptr;
+	}
+	UVesselDefinition* Definition = NewObject<UVesselDefinition>(Outer);
+	if (!Definition)
+	{
+		return nullptr;
+	}
+
+	auto AddPartById = [Definition, Outer](
+		const TCHAR* PartId, const FVector& Location,
+		const FRotator& Rotation = FRotator::ZeroRotator)
+	{
+		UPartDefinition* Part = CosmPartCatalog::CreatePart(Outer, PartId);
+		if (!Part)
+		{
+			return;
+		}
+		FCosmVesselPartInstance Instance;
+		Instance.Part = Part;
+		Instance.Stage = 0;
+		Instance.RelTransform.SetLocation(Location);
+		Instance.RelTransform.SetRotation(Rotation.Quaternion());
+		Definition->Parts.Add(Instance);
+	};
+
+	// Compact octo-bus satellite: probe core, two solar wings, battery, RCS
+	// and a relay/optical terminal. All parts are one stage and never separate.
+	AddPartById(TEXT("probe_octo"), FVector::ZeroVector);
+	AddPartById(TEXT("battery_s"), FVector(0.0, 0.0, 1.2));
+	AddPartById(TEXT("solar_s"), FVector(1.8, 0.0, 0.0),
+		FRotator(0.0, 0.0, 90.0));
+	AddPartById(TEXT("solar_s"), FVector(-1.8, 0.0, 0.0),
+		FRotator(0.0, 0.0, 90.0));
+	AddPartById(TEXT("rcs_tank"), FVector(0.0, 0.0, -1.1));
+	AddPartById(TEXT("rcs_thruster"), FVector(0.0, 1.0, -1.1));
+	AddPartById(TEXT("rcs_thruster"), FVector(0.0, -1.0, -1.1));
+	AddPartById(TEXT("antenna_relay"), FVector(0.0, 0.0, -2.1));
+	if (bOpticalTerminal)
+	{
+		AddPartById(TEXT("antenna_optical"), FVector(0.0, 0.0, -2.8));
+	}
+	return Definition;
+}
+
 UVesselDefinition* CosmVesselAssembler::CreateConfiguredRocket(
 	UObject* Outer,
 	const FCosmVabConfig& Config)
@@ -579,14 +628,14 @@ TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(
 		Link.DecouplerPartId = Instance.Part->PartId;
 		Link.DecouplerPartIndex = Index;
 		Link.DecouplerStage = Instance.Stage;
-		// The decoupler belongs to the stage that is jettisoned. Everything at
-		// or below that stage leaves as the child; the parent starts at the
-		// next stage.
+		// The decoupler belongs to the stage that is jettisoned. Only that
+		// stage's hardware leaves with it; lower stages were already released by
+		// earlier staging and must not be cloned again into this child.
 		Link.ParentStage = Instance.Stage + 1;
 		for (int32 Child = 0; Child < Definition.Parts.Num(); ++Child)
 		{
 			const FCosmVesselPartInstance& Candidate = Definition.Parts[Child];
-			if (Candidate.Part && Candidate.Stage <= Instance.Stage)
+			if (Candidate.Part && Candidate.Stage == Instance.Stage)
 			{
 				Link.ChildPartIndices.Add(Child);
 			}

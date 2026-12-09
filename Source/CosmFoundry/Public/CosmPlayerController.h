@@ -11,17 +11,20 @@ class ACosm3DMapPawn;
 class ACosmSurveyPawn;
 class ACosmPlanetActor;
 class ACosmLocalMapActor;
-class ACosmSurfaceCharacter;
 class ACosmSurfaceRocket;
 class AVessel;
 class ACosmVabPawn;
 class UCosmVabSubsystem;
 class UCosmTimeSubsystem;
+class UCosmColonySubsystem;
+class ACosmColonyViewPawn;
 class SCosmArchWindow;
-class ADirectionalLight;
+class SCosmColonyScreen;
+class SEditableTextBox;
+class STextBlock;
+class SWidget;
 struct FCosmLandingSite;
 struct FCosmVesselFlightState;
-class SWidget;
 class FReply;
 
 /**
@@ -57,6 +60,9 @@ public:
 	ACosm3DMapPawn* GetMapPawn() const { return MapPawn.Get(); }
 	bool IsMapMode() const { return bMapMode; }
 	bool IsSurfaceWorld() const { return bSurfaceWorld; }
+	bool IsColonyScreenOpen() const { return bColonyScreenOpen; }
+	/** Vessel the current EVA departed from, if it is still in the world. */
+	AVessel* GetEvaVessel() const;
 	/** True while the dedicated VAB editor owns the camera and input. */
 	bool IsVabMode() const { return bVabMode; }
 	void SetVabMode(bool bEnable);
@@ -73,15 +79,8 @@ public:
 	FCosmBodyHandle GetNavigationTarget() const { return NavigationTarget; }
 
 	/** Target another vessel (docking approach / SAS target). */
-	void SetNavigationVesselTarget(AVessel* Vessel)
-	{
-		NavigationTarget = FCosmBodyHandle();
-		NavigationVesselTarget = Vessel;
-	}
-	AVessel* GetNavigationVesselTarget() const
-	{
-		return NavigationVesselTarget.Get();
-	}
+	void SetNavigationVesselTarget(AVessel* Vessel);
+	AVessel* GetNavigationVesselTarget() const;
 	void ClearNavigationTarget()
 	{
 		NavigationTarget = FCosmBodyHandle();
@@ -259,6 +258,43 @@ public:
 	UFUNCTION(Exec)
 	void CosmPlaceBuilding(const FString& DefinitionId);
 
+	/** Colony: inspect the district under the cursor. */
+	UFUNCTION(Exec)
+	void CosmColonyInfo();
+
+	/** Colony: claim the aimed district for an adjacent colony. */
+	UFUNCTION(Exec)
+	void CosmColonyClaim();
+
+	/** Dev: found (or extend) a colony around the aimed district for map/QA. */
+	UFUNCTION(Exec)
+	void CosmColonyDemo(int32 Radius = 1);
+
+	/** Dev: build an 8-district showcase with one of each functional building. */
+	UFUNCTION(Exec)
+	void CosmColonyShowcase();
+
+	/** Colony: dedicated 3D district view. */
+	UFUNCTION(Exec)
+	void CosmColonyScreen();
+
+	void ToggleColonyScreen();
+	void OpenColonyScreen();
+	/** R: toggle between district close-up and the planet tile overview. */
+	void OnToggleColonyOverview();
+	/** Open the colony view for an already-resolved planet/body (map shortcut). */
+	void OpenColonyScreenForPlanet(
+		ACosmPlanetActor* Planet, FCosmBodyHandle Body, const FVector& FocusDir);
+	/** Switch the open colony view to another colonizable body. */
+	bool SwitchColonyPlanet(FCosmBodyHandle Body);
+	void CloseColonyScreen();
+	void OnToggleColonyScreen();
+	void TickColonyView();
+
+	ACosmPlanetActor* GetColonyScreenPlanet() const;
+	ACosmColonyViewPawn* GetColonyViewPawn() const { return ColonyViewPawn; }
+	UCosmColonySubsystem* GetColonySubsystem() const;
+
 	/** Dev: kick the possessed vessel onto a clearly hyperbolic trajectory. */
 	UFUNCTION(Exec)
 	void CosmEscape();
@@ -337,6 +373,28 @@ public:
 	void CosmArchDump();
 
 	UFUNCTION(Exec)
+	void CosmSignalInfo();
+
+	UFUNCTION(Exec)
+	void CosmSignalRadarDemo();
+
+	UFUNCTION(Exec)
+	void CosmSignalLines();
+	/** QA/demo: start district building placement by stock building id. */
+	UFUNCTION(Exec)
+	void CosmColonyBuild(FString BuildingId);
+	/** Spawn a system-wide ring of signal satellites as real AVessels. */
+	UFUNCTION(Exec)
+	void CosmSignalSatelliteStress(int32 Count = 240);
+	UFUNCTION(Exec)
+	void CosmSignalSatelliteClear();
+	/** One-shot end-to-end demo: radar colony, district build, map, satellite net. */
+	UFUNCTION(Exec)
+	void CosmDemoExperience();
+	UFUNCTION(Exec)
+	void CosmDevConsole();
+
+	UFUNCTION(Exec)
 	void CosmArchTab(int32 Index);
 
 	UFUNCTION(Exec)
@@ -354,6 +412,9 @@ public:
 	/** 1 = inverted Y (default), 0 = standard mouse Y. */
 	UFUNCTION(Exec)
 	void CosmLookInvert(int32 bInvert);
+
+	double GetLookSensitivity() const { return LookSensitivity; }
+	bool IsLookYInverted() const { return bInvertLookY; }
 
 	/** Dev: force SAS mode (0 off .. 11 anti-target). */
 	UFUNCTION(Exec)
@@ -599,7 +660,7 @@ protected:
 		const FCosmManeuverNode& Node,
 		double& OutBurnSec, double& OutLeadSec) const;
 
-	/** Space layer: enter the separate surface world if in near orbit. */
+	/** Assisted landing and EVA in the current world. */
 	void OnLandOnSurface();
 	void OnEnterSurfaceEva();
 
@@ -607,16 +668,16 @@ protected:
 	 *  space world instead of loading the legacy surface level. */
 	bool EnterEvaAtSite(
 		const FCosmLandingSite& Site,
-		ACosmPlanetActor* Planet,
+		ACosmPlanetActor& Planet,
 		const struct FCosmBodyInfo& Info,
-		AVessel* Vessel);
+		AVessel& Vessel);
+	bool BeginEva(AVessel& Vessel, APawn& InteriorPawn, APawn& ExteriorPawn);
 	void ExitEvaInWorld();
-	void UpdateEvaInSpaceWorld(float DeltaSeconds);
+	/** Transfer control before retiring the exterior pawn. A null destination
+	 *  releases EVA for a world restore or controller teardown. */
+	bool CompleteEva(APawn* Destination);
+	void UpdateEva();
 	void UpdateEvaControlRotation();
-	bool EnsureEvaSurfaceMap(
-		const FCosmLandingSite& Site,
-		ACosmPlanetActor* Planet,
-		const struct FCosmBodyInfo& Info);
 
 	/** Surface layer: discard the local map world and restore near orbit. */
 	void OnReturnToSpace();
@@ -630,6 +691,10 @@ protected:
 	/** Second-click confirmation menu for a body picked in the map. */
 	void OpenMapBodyMenu(const FCosmBodyHandle& Body, const FVector2D& ScreenPos);
 	void CloseMapBodyMenu();
+
+	/** Spawn/replace the 3D colony view for a resolved planet. */
+	bool CreateColonyView(
+		ACosmPlanetActor* Planet, FCosmBodyHandle Body, const FVector& FocusDir);
 
 	/** Context menu for a vessel marker (switch control / set target / cancel). */
 	void OpenMapVesselMenu(AVessel* Vessel, const FVector2D& ScreenPos);
@@ -654,9 +719,7 @@ protected:
 		const FVector& LandingDir,
 		FCosmLandingSite& OutSite) const;
 
-	/** Spawn/stream the high-detail local patch while a vessel is in the lower
-	 *  atmosphere, and clamp it to the patch's ground. This is the seamless
-	 *  launch/landing path; L still opens the separate EVA tile world. */
+	/** Update shared-world terrain and ground contact for the controlled vessel. */
 	void UpdateSeamlessSurfaceMap(float DeltaSeconds);
 	void RefreshCameraMode(const class AVessel& Vessel, const struct FCosmBodyInfo& Info, double AltitudeM);
 	void ApplyCameraInputMode();
@@ -665,7 +728,7 @@ protected:
 
 	bool bEnableSeamlessSurfacePatch = true;
 
-	/** Board the nearest surface rocket or exit the current one. */
+	/** Board the rocket in the isolated surface-flight scenario. */
 	void OnBoardRocket();
 
 	/** Surface world: hold LMB to capture the mouse and rotate the spring-arm camera. */
@@ -762,19 +825,12 @@ protected:
 	double LandingProbeMaxStepCm = 0.0;
 	double LandingProbeMaxCamStepCm = 0.0;
 
-	/** Shared-world EVA state. When true the pawn is ACosmSurfaceCharacter in
-	 *  the space world; the landed vessel and its local surface tile remain
-	 *  live instead of being replaced by a separate level. */
+	/** Control handoff between a vessel and its temporary exterior pawn. */
 	bool bEvaMode = false;
 	TWeakObjectPtr<AVessel> EvaVessel;
-	TWeakObjectPtr<ACosmLocalMapActor> EvaMap;
-	TWeakObjectPtr<ACosmPlanetActor> EvaPlanet;
-	TWeakObjectPtr<ACosmSurfaceCharacter> EvaCharacter;
-	FCosmBodyHandle EvaSoi;
+	TWeakObjectPtr<APawn> EvaPawn;
 	double EvaViewYawDeg = 0.0;
 	double EvaViewPitchDeg = -15.0;
-	/** Temporary local fill light while EVA is active in the space world. */
-	TWeakObjectPtr<ADirectionalLight> EvaFillLight;
 
 	void UpdateBuildAim();
 
@@ -790,8 +846,17 @@ protected:
 	TSharedPtr<SWidget> SasPanelBox;
 	TSharedPtr<SWidget> NodePanelBox;
 
+	TSharedPtr<SCosmColonyScreen> ColonyScreen;
+	TObjectPtr<ACosmColonyViewPawn> ColonyViewPawn;
+	TWeakObjectPtr<APawn> PreColonyPawn;
+	FVector2D ColonyMouseStart = FVector2D::ZeroVector;
+	FVector2D ColonyMouseLast = FVector2D::ZeroVector;
+	bool bColonyMouseDown = false;
+	bool bColonyDragging = false;
+	bool bColonyPressLeft = true;
+	bool bColonyScreenOpen = false;
+
 	TWeakObjectPtr<APawn> SurveyPawnRef;
-	TWeakObjectPtr<APawn> SurfaceEvaRef;
 	TWeakObjectPtr<APawn> PreMapPawn;
 	FRotator PreMapControlRotation = FRotator::ZeroRotator;
 	FVector2D LastMapMousePos = FVector2D::ZeroVector;
@@ -834,6 +899,20 @@ protected:
 	double DemoLastObjectiveTime = -100.0;
 	FTimerHandle DemoSetupTimer;
 	bool SetupDemoBase();
+	FTimerHandle DemoExperienceTimer;
+	int32 DemoExperienceStep = 0;
+	int32 DemoExperienceFailures = 0;
+	void RunDemoExperienceStep();
+
+	/** Temporary on-screen console opener. */
+	void CreateDevConsoleOverlay();
+	void ToggleDevConsole();
+	void ExecuteDevConsoleCommand();
+	TSharedPtr<SWidget> DevConsoleRoot;
+	TSharedPtr<SWidget> DevConsolePanel;
+	TSharedPtr<SEditableTextBox> DevConsoleInput;
+	TSharedPtr<STextBlock> DevConsoleOutput;
+	bool bDevConsoleOpen = false;
 	void TrySetupDemoBase();
 	void UpdateDemoFlow();
 	void OnDemoReturnToBase();
@@ -850,6 +929,7 @@ protected:
 	void UpdateAtmosphereForAltitude(double AltitudeM, ACosmPlanetActor* Planet);
 	double LastAtmosphereUpdateTime = -1000.0;
 	double LastAtmosphereAltitudeM = -1.0e9;
+	double LastSkyRecaptureHeight = -1.0;
 
 
 	/** Temporary view control: left-drag look by default; -CosmRmbLook

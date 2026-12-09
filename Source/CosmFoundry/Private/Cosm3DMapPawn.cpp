@@ -28,6 +28,8 @@
 #include "CosmBodyVisualActor.h"
 #include "CosmLocalMapActor.h"
 #include "CosmMapOcclusion.h"
+#include "CosmSignal.h"
+#include "CosmSignalSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
@@ -987,6 +989,18 @@ bool ACosm3DMapPawn::ProjectUniverseToScreen(
 		PC, WorldCm, OutScreen, false);
 }
 
+bool ACosm3DMapPawn::IsSurfaceDirectionVisible(
+	const FCosmBodyInfo& Body, const FVector& Dir, double MinDot) const
+{
+	if (!Camera)
+	{
+		return true;
+	}
+	const FVector ToCamera = (Camera->GetComponentLocation() - BodyMapPos(Body))
+		.GetSafeNormal();
+	return FVector::DotProduct(Dir.GetSafeNormal(), ToCamera) > MinDot;
+}
+
 bool ACosm3DMapPawn::IsUniversePointOccluded(const FVector& UniPosM) const
 {
 	if (!Camera || !bMapActive)
@@ -1059,7 +1073,8 @@ void ACosm3DMapPawn::DrawMapLine(
 	const FVector& Start,
 	const FVector& End,
 	const FColor& Color,
-	float PixelWidth) const
+	float PixelWidth,
+	bool bIgnoreOcclusion) const
 {
 	if (!World)
 	{
@@ -1068,7 +1083,7 @@ void ACosm3DMapPawn::DrawMapLine(
 	// Depth-tested debug lines still leak through the solid body meshes on
 	// some renderer paths. Clip against the body spheres explicitly so an
 	// orbit behind a planet is never painted across the disc.
-	if (IsMapSegmentOccluded(Start, End))
+	if (!bIgnoreOcclusion && IsMapSegmentOccluded(Start, End))
 	{
 		return;
 	}
@@ -1183,6 +1198,7 @@ void ACosm3DMapPawn::DrawMap()
 	DrawManeuverNode();
 	DrawVessel();
 	DrawBodies();
+	DrawSignalLinks();
 }
 
 void ACosm3DMapPawn::DrawOrbits()
@@ -1680,6 +1696,124 @@ void ACosm3DMapPawn::UpdateBodySpheres()
 			MID->SetVectorParameterValue(TEXT("Color"), BodyColor);
 			MID->SetVectorParameterValue(TEXT("BaseColor"), BodyColor);
 		}
+	}
+}
+
+void ACosm3DMapPawn::DrawSignalLinks()
+{
+	if (!bShowSignalLinks)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	UCosmSignalSubsystem* Signal = World
+		? World->GetSubsystem<UCosmSignalSubsystem>() : nullptr;
+	if (!World || !Signal)
+	{
+		return;
+	}
+	// The map may tick before the signal subsystem; refresh endpoints right
+	// before projecting so lines land on the current planet/vessel positions.
+	Signal->SyncTerminalPositions();
+	const TArray<FCosmSignalTerminal>& Terminals = Signal->GetTerminals();
+	const TArray<FCosmSignalBody>& SignalBodies = Signal->GetBodies();
+	if (Terminals.Num() < 2)
+	{
+		return;
+	}
+
+	TSet<FString> RouteEdges;
+	for (const FCosmSignalStatus& Status : Signal->GetStatuses())
+	{
+		if (!Status.bConnected)
+		{
+			continue;
+		}
+		for (int32 Index = 0; Index + 1 < Status.Route.Path.Num(); ++Index)
+		{
+			const FName& A = Status.Route.Path[Index];
+			const FName& B = Status.Route.Path[Index + 1];
+			RouteEdges.Add(A.ToString() + TEXT("|") + B.ToString());
+			RouteEdges.Add(B.ToString() + TEXT("|") + A.ToString());
+		}
+	}
+
+	auto ToMap = [this](const FVector& UniPosM)
+	{
+		return RootWorldCm
+			+ (UniPosM - RootBodyUniM) * (MapScale * 100.0);
+	};
+
+	int32 DrawnLines = 0;
+	constexpr int32 MaxNetworkLines = 900;
+	// Same screen-space DrawMapLine path as the orbit lines; scale the pixel
+	// width with map zoom so the network stays readable at system scale.
+	const float ZoomWidth = FMath::Clamp(
+		static_cast<float>(OrbitDistanceCm / 2.0e6), 0.7f, 2.4f);
+	const float NetworkWidth = 1.1f * ZoomWidth;
+	const float RouteWidth = 2.6f * ZoomWidth;
+	const float BlockedWidth = 1.4f * ZoomWidth;
+	for (int32 A = 0; A < Terminals.Num(); ++A)
+	{
+		for (int32 B = A + 1; B < Terminals.Num(); ++B)
+		{
+			const FCosmSignalLink Link = CosmSignal::EvaluateLink(
+				Terminals[A], Terminals[B], SignalBodies);
+			if (!Link.bValid && !Link.bOccluded)
+			{
+				continue;
+			}
+			// The auto DSNs sit at every body's +X point; their pairwise
+			// occlusion diagnostics are visually noisy and do not represent a
+			// useful route. Keep manual stations (RADAR_*) and vessel links.
+			const bool bBothAutoDsn =
+				Terminals[A].Id.ToString().StartsWith(TEXT("DSN_"))
+				&& Terminals[B].Id.ToString().StartsWith(TEXT("DSN_"));
+			if (Link.bOccluded && bBothAutoDsn)
+			{
+				continue;
+			}
+			const bool bRoute = RouteEdges.Contains(
+				Terminals[A].Id.ToString() + TEXT("|")
+				+ Terminals[B].Id.ToString());
+			if (!bRoute && DrawnLines >= MaxNetworkLines)
+			{
+				continue;
+			}
+			const FVector Start = ToMap(Terminals[A].PositionM);
+			const FVector End = ToMap(Terminals[B].PositionM);
+			if (Link.bOccluded)
+			{
+				// Split the blocked link into small pieces and let the map
+				// occlusion test discard the part behind the body. A single
+				// straight red line would visibly cut through the planet.
+				constexpr int32 SegmentCount = 32;
+				for (int32 Index = 0; Index < SegmentCount; Index += 2)
+				{
+					const FVector SegmentA = FMath::Lerp(
+						Start, End,
+						static_cast<double>(Index) / SegmentCount);
+					const FVector SegmentB = FMath::Lerp(
+						Start, End,
+						static_cast<double>(Index + 1) / SegmentCount);
+					DrawMapLine(World, SegmentA, SegmentB,
+						FColor(240, 55, 38), BlockedWidth);
+				}
+				++DrawnLines;
+				continue;
+			}
+			DrawMapLine(World, Start, End,
+				bRoute ? FColor(30, 255, 120) : FColor(30, 135, 225),
+				bRoute ? RouteWidth : NetworkWidth, true);
+			++DrawnLines;
+		}
+	}
+	if (DrawnLines != LastSignalLineCount)
+	{
+		LastSignalLineCount = DrawnLines;
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmMap: signal terminals=%d lines=%d"),
+			Terminals.Num(), DrawnLines);
 	}
 }
 

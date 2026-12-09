@@ -11,7 +11,6 @@ class USceneComponent;
 class UCosmPlanetGeography;
 class UPlanetDefinition;
 class UCosmTerrainSampler;
-class ACosmSurfaceCharacter;
 class APlayerController;
 
 /** RimWorld-style local surface tile types. */
@@ -209,12 +208,7 @@ public:
 		TerrainSampler = const_cast<UCosmTerrainSampler*>(InSampler);
 	}
 
-	/** Possess the surface character and place it on a nearby land tile. */
-	void EnterMap(APlayerController* PC);
-	void ExitMap();
-
 	bool IsMapActive() const { return bMapActive; }
-	ACosmSurfaceCharacter* GetCharacter() const { return Character.Get(); }
 
 	/** Explicit focus (usually the player pawn is picked automatically). */
 	void SetStreamingFocus(AActor* InFocus) { StreamingFocus = InFocus; }
@@ -393,9 +387,6 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "LocalMap")
 	TObjectPtr<UProceduralMeshComponent> WaterMesh;
-
-	UPROPERTY(Transient)
-	TObjectPtr<ACosmSurfaceCharacter> Character;
 
 	/** Full-detail chunks, keyed by packed FIntPoint. */
 	UPROPERTY(Transient)

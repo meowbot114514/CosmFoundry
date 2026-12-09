@@ -25,6 +25,11 @@ void UCosmFlightControlSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
+void UCosmFlightControlSubsystem::SetWarpVessel(AVessel* Vessel)
+{
+	WarpVessel = Vessel;
+}
+
 FCosmVesselFlightState& UCosmFlightControlSubsystem::EditState(AVessel* Vessel)
 {
 	return Vessel ? States.FindOrAdd(Vessel) : UnboundState;

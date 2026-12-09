@@ -1,6 +1,7 @@
 #include "CosmGlobalSurfaceMap.h"
 
 #include "CosmArchTrace.h"
+#include "CosmHexGrid.h"
 
 #include "Async/ParallelFor.h"
 #include "Algo/Reverse.h"
@@ -17,177 +18,6 @@
 
 namespace
 {
-	struct FHexDualCell
-	{
-		FVector Center = FVector(0.0, 0.0, 1.0);
-		TArray<FVector> Corners;
-	};
-
-	bool BuildGeodesicDual(int32 Frequency, TArray<FHexDualCell>& OutCells)
-	{
-		if (Frequency < 2)
-		{
-			return false;
-		}
-
-		const double Phi = (1.0 + FMath::Sqrt(5.0)) * 0.5;
-		TArray<FVector> Ico;
-		Ico.Reserve(12);
-		const double Raw[12][3] =
-		{
-			{-1.0, Phi, 0.0}, {1.0, Phi, 0.0}, {-1.0, -Phi, 0.0}, {1.0, -Phi, 0.0},
-			{0.0, -1.0, Phi}, {0.0, 1.0, Phi}, {0.0, -1.0, -Phi}, {0.0, 1.0, -Phi},
-			{Phi, 0.0, -1.0}, {Phi, 0.0, 1.0}, {-Phi, 0.0, -1.0}, {-Phi, 0.0, 1.0}
-		};
-		for (const auto& V : Raw)
-		{
-			Ico.Add(FVector(V[0], V[1], V[2]).GetSafeNormal());
-		}
-
-		static const int32 Faces[20][3] =
-		{
-			{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11},
-			{1, 5, 9}, {5, 11, 4}, {11, 10, 2}, {10, 7, 6}, {7, 1, 8},
-			{3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9},
-			{4, 9, 5}, {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}
-		};
-
-		TArray<FVector> Verts;
-		Verts.Reserve(10 * Frequency * Frequency + 2);
-		TMap<FIntVector, int32> VertMap;
-		TArray<FIntVector> Tris;
-		Tris.Reserve(20 * Frequency * Frequency * 2);
-
-		auto AddVertex = [&Verts, &VertMap](const FVector& Dir) -> int32
-		{
-			const FVector D = Dir.GetSafeNormal();
-			const FIntVector Key(
-				FMath::RoundToInt(D.X * 1000000.0),
-				FMath::RoundToInt(D.Y * 1000000.0),
-				FMath::RoundToInt(D.Z * 1000000.0));
-			if (const int32* Found = VertMap.Find(Key))
-			{
-				return *Found;
-			}
-			const int32 Index = Verts.Add(D);
-			VertMap.Add(Key, Index);
-			return Index;
-		};
-
-		auto AddTriangle = [&Tris, &Verts](int32 A, int32 B, int32 C)
-		{
-			if (A == B || B == C || A == C)
-			{
-				return;
-			}
-			const FVector N = FVector::CrossProduct(Verts[B] - Verts[A], Verts[C] - Verts[A]);
-			if (FVector::DotProduct(N, Verts[A] + Verts[B] + Verts[C]) < 0.0)
-			{
-				Swap(B, C);
-			}
-			Tris.Add(FIntVector(A, B, C));
-		};
-
-		for (int32 FaceIndex = 0; FaceIndex < 20; ++FaceIndex)
-		{
-			const FVector A = Ico[Faces[FaceIndex][0]];
-			const FVector B = Ico[Faces[FaceIndex][1]];
-			const FVector C = Ico[Faces[FaceIndex][2]];
-			const int32 Stride = Frequency + 1;
-			TArray<int32> Grid;
-			Grid.SetNumZeroed(Stride * Stride);
-
-			for (int32 I = 0; I <= Frequency; ++I)
-			{
-				for (int32 J = 0; J <= Frequency - I; ++J)
-				{
-					const double WA = static_cast<double>(Frequency - I - J) / Frequency;
-					const double WB = static_cast<double>(I) / Frequency;
-					const double WC = static_cast<double>(J) / Frequency;
-					const FVector Dir = (A * WA + B * WB + C * WC).GetSafeNormal();
-					Grid[I * Stride + J] = AddVertex(Dir);
-				}
-			}
-
-			for (int32 I = 0; I < Frequency; ++I)
-			{
-				for (int32 J = 0; J < Frequency - I; ++J)
-				{
-					const int32 V0 = Grid[I * Stride + J];
-					const int32 V1 = Grid[(I + 1) * Stride + J];
-					const int32 V2 = Grid[I * Stride + J + 1];
-					AddTriangle(V0, V1, V2);
-					if (I + J < Frequency - 1)
-					{
-						const int32 V3 = Grid[(I + 1) * Stride + J + 1];
-						AddTriangle(V1, V3, V2);
-					}
-				}
-			}
-		}
-
-		TArray<TArray<int32>> VertexFaces;
-		VertexFaces.SetNum(Verts.Num());
-		for (int32 TriIndex = 0; TriIndex < Tris.Num(); ++TriIndex)
-		{
-			const FIntVector& T = Tris[TriIndex];
-			VertexFaces[T.X].Add(TriIndex);
-			VertexFaces[T.Y].Add(TriIndex);
-			VertexFaces[T.Z].Add(TriIndex);
-		}
-
-		OutCells.Reset();
-		OutCells.Reserve(Verts.Num());
-		for (int32 VertexIndex = 0; VertexIndex < Verts.Num(); ++VertexIndex)
-		{
-			const FVector Center = Verts[VertexIndex];
-			const FVector Ref = FMath::Abs(Center.Z) > 0.9
-				? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
-			const FVector E1 = FVector::CrossProduct(Center, Ref).GetSafeNormal();
-			const FVector E2 = FVector::CrossProduct(Center, E1).GetSafeNormal();
-
-			TArray<TPair<double, FVector>> Around;
-			Around.Reserve(VertexFaces[VertexIndex].Num());
-			for (const int32 TriIndex : VertexFaces[VertexIndex])
-			{
-				const FIntVector& T = Tris[TriIndex];
-				const FVector FaceCenter =
-					(Verts[T.X] + Verts[T.Y] + Verts[T.Z]).GetSafeNormal();
-				const double Angle = FMath::Atan2(
-					FVector::DotProduct(FaceCenter, E2),
-					FVector::DotProduct(FaceCenter, E1));
-				Around.Add(TPair<double, FVector>(Angle, FaceCenter));
-			}
-			Around.Sort([](const TPair<double, FVector>& L, const TPair<double, FVector>& R)
-			{
-				return L.Key < R.Key;
-			});
-
-			if (Around.Num() < 3)
-			{
-				continue;
-			}
-
-			FHexDualCell Cell;
-			Cell.Center = Center;
-			Cell.Corners.Reserve(Around.Num());
-			for (const TPair<double, FVector>& Pair : Around)
-			{
-				Cell.Corners.Add(Pair.Value);
-			}
-
-			const FVector PolyNormal = FVector::CrossProduct(
-				Cell.Corners[1] - Cell.Corners[0],
-				Cell.Corners[2] - Cell.Corners[0]);
-			if (FVector::DotProduct(PolyNormal, Center) < 0.0)
-			{
-				Algo::Reverse(Cell.Corners);
-			}
-			OutCells.Add(MoveTemp(Cell));
-		}
-		return OutCells.Num() > 0;
-	}
-
 	FString SanitizeAssetName(const FString& Name)
 	{
 		FString Out;
@@ -407,25 +237,29 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 	const int32 HexFreq = FMath::Clamp(Frequency, 4, 96);
 
 	const double CoarseStart = FPlatformTime::Seconds();
-	TArray<FHexDualCell> DualCells;
-	if (!BuildGeodesicDual(HexFreq, DualCells))
+	if (!HexGrid)
+	{
+		HexGrid = NewObject<UCosmHexGrid>(this);
+	}
+	HexGrid->Build(HexFreq);
+	if (!HexGrid->IsBuilt())
 	{
 		UE_LOG(LogTemp, Error, TEXT("CosmHexMap: geodesic dual generation failed"));
 		return false;
 	}
 
 	HexFrequency = HexFreq;
-	HexCells.Reserve(DualCells.Num());
+	const int32 CellCount = HexGrid->GetCellCount();
+	HexCells.Reserve(CellCount);
 	int32 OceanCells = 0;
 	int32 PentagonCells = 0;
 	int32 InvalidCells = 0;
 	float MinHeight = TNumericLimits<float>::Max();
 	float MaxHeight = TNumericLimits<float>::Lowest();
 
-	for (int32 CellIndex = 0; CellIndex < DualCells.Num(); ++CellIndex)
+	for (int32 CellIndex = 0; CellIndex < CellCount; ++CellIndex)
 	{
-		const FHexDualCell& Dual = DualCells[CellIndex];
-		const FVector Center = Dual.Center.GetSafeNormal();
+		const FVector Center = HexGrid->GetCenterDir(CellIndex);
 		const double RawHeightM = Sampler.GetHeightMeters(Center);
 		const bool bWater = Planet.bHasOcean && RawHeightM < SeaLevel;
 		const double RenderHeightM = bWater ? SeaLevel : RawHeightM;
@@ -436,10 +270,11 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 		FCosmHexCell Cell;
 		Cell.Name = FString::Printf(TEXT("H%d"), CellIndex);
 		Cell.Center = Center;
-		Cell.Corners = Dual.Corners;
+		HexGrid->CopyCorners(CellIndex, Cell.Corners);
 		Cell.bWater = bWater;
 		Cell.HeightM = RenderHeightM;
 		Cell.Color = Surface.Color;
+		const bool bPentagon = Cell.Corners.Num() == 5;
 		HexCells.Add(MoveTemp(Cell));
 
 		if (!FMath::IsFinite(RenderHeightM))
@@ -452,7 +287,7 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 			MaxHeight = FMath::Max(MaxHeight, static_cast<float>(RenderHeightM));
 		}
 		OceanCells += bWater ? 1 : 0;
-		PentagonCells += Dual.Corners.Num() == 5 ? 1 : 0;
+		PentagonCells += bPentagon ? 1 : 0;
 	}
 
 	const double CoarseMs = (FPlatformTime::Seconds() - CoarseStart) * 1000.0;
@@ -707,6 +542,11 @@ bool UCosmGlobalSurfaceMap::LoadHexAsset(ACosmPlanetActor* InPlanet, int32 Frequ
 	}
 
 	HexFrequency = Frequency;
+	if (!HexGrid)
+	{
+		HexGrid = NewObject<UCosmHexGrid>(this);
+	}
+	HexGrid->Build(HexFrequency);
 	FaceResolution = 0;
 	PlanetActor = InPlanet;
 	Landmarks.Reset();

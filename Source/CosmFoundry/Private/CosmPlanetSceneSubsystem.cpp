@@ -1,6 +1,7 @@
 #include "CosmPlanetSceneSubsystem.h"
 
 #include "CosmBuildManager.h"
+#include "CosmColonySubsystem.h"
 #include "CosmConstructionSite.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
@@ -26,6 +27,10 @@ void UCosmPlanetSceneSubsystem::Deinitialize()
 void UCosmPlanetSceneSubsystem::BindPlanet(FCosmBodyHandle Body, ACosmPlanetActor& Planet)
 {
 	Planets.Add(Body.Handle, &Planet);
+	if (UCosmColonySubsystem* Colony = GetWorld()->GetSubsystem<UCosmColonySubsystem>())
+	{
+		Colony->RegisterPlanet(Body, Planet);
+	}
 }
 
 ACosmPlanetActor* UCosmPlanetSceneSubsystem::FindPlanet(const UWorld* World, FCosmBodyHandle Body)

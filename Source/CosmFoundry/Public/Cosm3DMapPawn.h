@@ -55,6 +55,8 @@ public:
 	void ZoomBy(float Steps);
 	void CycleFocus(int32 Direction);
 	void RefitView();
+	void SetSignalLinksVisible(bool bVisible) { bShowSignalLinks = bVisible; }
+	bool AreSignalLinksVisible() const { return bShowSignalLinks; }
 	/** Fit the camera to the controlled vessel's live orbit (node planning). */
 	void FrameVesselOrbit();
 	bool SelectAtScreen(APlayerController* PC);
@@ -89,6 +91,11 @@ public:
 	/** Project a universe position through this map's camera to screen space. */
 	bool ProjectUniverseToScreen(
 		const FVector& UniPosM, FVector2D& OutScreen) const;
+
+	/** True when a body-local surface direction faces the map camera. */
+	bool IsSurfaceDirectionVisible(
+		const FCosmBodyInfo& Body, const FVector& Dir,
+		double MinDot = 0.05) const;
 
 	/** True when a solid body sphere blocks this universe point from the map camera. */
 	bool IsUniversePointOccluded(const FVector& UniPosM) const;
@@ -125,6 +132,7 @@ protected:
 	void DrawOrbits();
 	void DrawVessel();
 	void DrawBodies();
+	void DrawSignalLinks();
 	void DrawTransferPlan();
 	void DrawManeuverNode();
 
@@ -160,7 +168,8 @@ protected:
 		const FVector& Start,
 		const FVector& End,
 		const FColor& Color,
-		float PixelWidth) const;
+		float PixelWidth,
+		bool bIgnoreOcclusion = false) const;
 	/** Radius used by the solid body spheres / hit test, clamped so the star
 	 *  or a focused planet cannot cover the entire map and hide the orbits. */
 	double GetMapBodyRadiusCm(const FCosmBodyInfo& Body) const;
@@ -197,4 +206,6 @@ protected:
 	double OrbitDistanceCm = 2.0e6;
 	double SystemRadiusCm = 1.0e6;
 	bool bMapActive = false;
+	int32 LastSignalLineCount = -1;
+	bool bShowSignalLinks = true;
 };

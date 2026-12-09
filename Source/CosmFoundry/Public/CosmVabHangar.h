@@ -106,5 +106,5 @@ private:
 		bool bCastShadow = true);
 
 	void AddLight(const FVector& LocM, float Intensity, float RadiusM,
-		const FLinearColor& Color);
+		const FLinearColor& Color, bool bCastShadows = false);
 };

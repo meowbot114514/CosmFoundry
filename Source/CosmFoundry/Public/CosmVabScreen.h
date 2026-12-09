@@ -1,10 +1,27 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Input/DragAndDrop.h"
 #include "Widgets/SCompoundWidget.h"
 
 class UCosmVabSubsystem;
 class UPartDefinition;
+
+/** Release-event chip dragged horizontally to reorder staging. */
+class FCosmVabReleaseDragDropOp : public FDragDropOperation
+{
+public:
+	DRAG_DROP_OPERATOR_TYPE(FCosmVabReleaseDragDropOp, FDragDropOperation)
+
+	FCosmVabReleaseDragDropOp(
+		UCosmVabSubsystem* InVab, int32 InPartIndex, const FString& InLabel);
+
+	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
+
+	TWeakObjectPtr<UCosmVabSubsystem> Vab;
+	int32 PartIndex = INDEX_NONE;
+	FString Label;
+};
 
 /** Full-screen VAB overlay: catalog, inspector, stage strip, toolbar. */
 class SCosmVabScreen : public SCompoundWidget
@@ -24,6 +41,7 @@ private:
 	TSharedRef<SWidget> BuildStageStrip();
 	TSharedRef<SWidget> BuildTopBar();
 	TSharedRef<SWidget> BuildLaunchOverlay();
+	TSharedRef<SWidget> BuildViewportHud();
 
 	TSharedRef<SWidget> MakeButton(
 		const FString& Label, TFunction<void()> OnClick,
@@ -39,5 +57,6 @@ private:
 		const FLinearColor& Color = FLinearColor(0.82f, 0.90f, 1.0f, 1.0f));
 	TSharedRef<SWidget> MakeSep();
 	TSharedRef<SWidget> MakePartRow(UPartDefinition* Part);
+	TSharedRef<SWidget> MakeReleaseChip(int32 Slot);
 	TSharedRef<SWidget> MakeSiteButton(int32 Index);
 };

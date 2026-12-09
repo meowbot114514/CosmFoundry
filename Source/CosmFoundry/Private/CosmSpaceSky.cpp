@@ -633,7 +633,12 @@ void ACosmSpaceSky::UpdateAtmosphereVisibility()
 	// with a constant "day" ambient.
 	if (GalaxyAmbient)
 	{
-		const float TargetIntensity = SpaceVisibility > 0.5f ? 1.0f : 0.02f;
+		// Fade with the atmospheric column; a hard 1.0 -> 0.02 switch at the
+		// atmosphere boundary made terrain brightness pulse during re-entry
+		// when altitude jittered around the threshold.
+		const float TargetIntensity = FMath::Lerp(
+			0.02f, 1.0f,
+			FMath::SmoothStep(0.32f, 0.78f, SpaceVisibility));
 		if (!FMath::IsNearlyEqual(
 			TargetIntensity, LastGalaxyAmbientIntensity, 0.001f))
 		{

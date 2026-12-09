@@ -46,7 +46,7 @@
 #include "CosmSaveSubsystem.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmSpaceSky.h"
-#include "CosmSurfaceCharacter.h"
+#include "CosmSurfaceFlyer.h"
 #include "CosmSurfaceRocket.h"
 #include "CosmSurveyPawn.h"
 #include "CosmSystemLoader.h"
@@ -229,7 +229,7 @@ void ACosmFoundryGameMode::InitGame(const FString& MapName, const FString& Optio
 	}
 
 	DefaultPawnClass = bSurfaceWorld
-		? ACosmSurfaceCharacter::StaticClass()
+		? ACosmSurfaceFlyer::StaticClass()
 		: ACosmSurveyPawn::StaticClass();
 
 	UE_LOG(LogTemp, Display, TEXT("CosmSession: starting %s world"),
@@ -856,6 +856,9 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 	if (DemoVessel)
 	{
 		DemoVessel->InitializeInUniverse(VesselUniM, Tangent * OrbitSpeed);
+		// Demo/QA signal link: a visible, non-structural X-band antenna so the
+		// default ship can exercise the signal graph without editing the craft.
+		DemoVessel->AttachSignalTestAntenna();
 	}
 
 	// Restore the handoff in its original body's frame, then give that vessel to the player.
@@ -1527,7 +1530,11 @@ void ACosmFoundryGameMode::PlacePlayerPawn(APlayerController* NewPlayer)
 		}
 		if (LocalMap)
 		{
-			LocalMap->EnterMap(NewPlayer);
+			const FVector2D Site = LocalMap->GetLandingPointLocalM();
+			const double GroundM = LocalMap->GetGroundZLocal(Site.X, Site.Y);
+			Pawn->SetActorLocation(LocalMap->LocalToWorldCm(Site.X, Site.Y, GroundM + 30.0));
+			LocalMap->SetStreamingFocus(Pawn);
+			NewPlayer->SetControlRotation(FRotator(-10.0, 0.0, 0.0));
 		}
 		return;
 	}

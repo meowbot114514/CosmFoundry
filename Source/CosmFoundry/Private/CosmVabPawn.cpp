@@ -1,7 +1,10 @@
 #include "CosmVabPawn.h"
 
 #include "Camera/CameraComponent.h"
+#include "CosmVabSubsystem.h"
+#include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/PlayerController.h"
 
 ACosmVabPawn::ACosmVabPawn()
 {
@@ -30,17 +33,45 @@ void ACosmVabPawn::Tick(float DeltaSeconds)
 	}
 
 	const TSet<FKey>& Buttons = FSlateApplication::Get().GetPressedMouseButtons();
+	const bool bLeft = Buttons.Contains(EKeys::LeftMouseButton);
 	const bool bRight = Buttons.Contains(EKeys::RightMouseButton);
 	const bool bMiddle = Buttons.Contains(EKeys::MiddleMouseButton);
+	const UCosmVabSubsystem* Vab = GetWorld()
+		? GetWorld()->GetSubsystem<UCosmVabSubsystem>() : nullptr;
+	const bool bUseLeft = Vab && Vab->IsLeftMouseOrbit();
 
-	if (bRight || bMiddle)
+	bool bAllowLeftOrbit = bLeft;
+	if (bUseLeft && bLeft && Vab)
+	{
+		// LMB also selects parts and drags gizmos. Do not steal it while the
+		// cursor is over a part, an active gizmo, or one of the VAB panels.
+		bAllowLeftOrbit = Vab->GetHoveredIndex() == INDEX_NONE
+			&& !Vab->IsGizmoDragging();
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			float MouseX = 0.0f;
+			float MouseY = 0.0f;
+			int32 ViewX = 0;
+			int32 ViewY = 0;
+			PC->GetViewportSize(ViewX, ViewY);
+			if (PC->GetMousePosition(MouseX, MouseY))
+			{
+				bAllowLeftOrbit &= MouseX > 380.0f && MouseX < ViewX - 400.0f
+					&& MouseY > 70.0f && MouseY < ViewY - 100.0f;
+			}
+		}
+	}
+	const bool bOrbit = bUseLeft ? bAllowLeftOrbit : bRight;
+	const bool bPan = bMiddle && !bOrbit;
+
+	if (bOrbit || bPan)
 	{
 		const FVector2D Cursor = FSlateApplication::Get().GetCursorPos();
 		if (!bOrbiting && !bPanning)
 		{
 			LastCursor = Cursor;
-			bOrbiting = bRight;
-			bPanning = bMiddle && !bRight;
+			bOrbiting = bOrbit;
+			bPanning = bPan;
 		}
 		else
 		{
