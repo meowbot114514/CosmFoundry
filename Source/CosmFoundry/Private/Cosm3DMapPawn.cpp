@@ -212,10 +212,10 @@ ACosm3DMapPawn::ACosm3DMapPawn()
 	SatelliteInstances->SetGenerateOverlapEvents(false);
 	SatelliteInstances->SetCastShadow(false);
 	SatelliteInstances->SetVisibility(false);
-	if (const UStaticMesh* Cube = LoadObject<UStaticMesh>(
-		nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	if (const UStaticMesh* Plane = LoadObject<UStaticMesh>(
+		nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")))
 	{
-		SatelliteInstances->SetStaticMesh(const_cast<UStaticMesh*>(Cube));
+		SatelliteInstances->SetStaticMesh(const_cast<UStaticMesh*>(Plane));
 	}
 
 	SatelliteIcons = CreateDefaultSubobject<UInstancedStaticMeshComponent>(
@@ -1825,9 +1825,15 @@ void ACosm3DMapPawn::DrawSignalLinks()
 	}
 
 	TSet<FString> RouteEdges;
+	TSet<FName> VisibleTerminalIds;
+	for (const FCosmSignalTerminal& Terminal : Terminals)
+	{
+		VisibleTerminalIds.Add(Terminal.Id);
+	}
 	for (const FCosmSignalStatus& Status : Signal->GetStatuses())
 	{
-		if (!Status.bConnected)
+		if (!Status.bConnected
+			|| !VisibleTerminalIds.Contains(Status.TerminalId))
 		{
 			continue;
 		}
@@ -1860,7 +1866,6 @@ void ACosm3DMapPawn::DrawSignalLinks()
 		? FColor(18, 58, 86) : FColor(30, 135, 225);
 	const FColor BlockedColor = bDense
 		? FColor(92, 28, 22) : FColor(240, 55, 38);
-	TSet<uint64> SeenScreenEdges;
 	for (int32 A = 0; A < Terminals.Num(); ++A)
 	{
 		for (int32 B = A + 1; B < Terminals.Num(); ++B)
@@ -1890,29 +1895,6 @@ void ACosm3DMapPawn::DrawSignalLinks()
 			}
 			const FVector Start = ToMap(Terminals[A].PositionM);
 			const FVector End = ToMap(Terminals[B].PositionM);
-			if (!bRoute)
-			{
-				FVector2D ScreenA;
-				FVector2D ScreenB;
-				if (ProjectUniverseToScreen(Terminals[A].PositionM, ScreenA)
-					&& ProjectUniverseToScreen(Terminals[B].PositionM, ScreenB))
-				{
-					const int32 AX = FMath::RoundToInt(ScreenA.X / 5.0);
-					const int32 AY = FMath::RoundToInt(ScreenA.Y / 5.0);
-					const int32 BX = FMath::RoundToInt(ScreenB.X / 5.0);
-					const int32 BY = FMath::RoundToInt(ScreenB.Y / 5.0);
-					const uint64 Key = (static_cast<uint64>(
-						static_cast<uint32>(AX)) << 48)
-						^ (static_cast<uint64>(static_cast<uint32>(AY)) << 32)
-						^ (static_cast<uint64>(static_cast<uint32>(BX)) << 16)
-						^ static_cast<uint32>(BY);
-					if (SeenScreenEdges.Contains(Key))
-					{
-						continue;
-					}
-					SeenScreenEdges.Add(Key);
-				}
-			}
 			if (Link.bOccluded)
 			{
 				// Split the blocked link into small pieces and let the map
