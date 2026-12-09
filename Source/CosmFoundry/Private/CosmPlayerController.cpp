@@ -11270,8 +11270,18 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 		{
 			if (MapPawn->GetSelectedSwarmId() == SwarmId)
 			{
-				FocusSwarmVessel(SwarmId);
-				return;
+				UWorld* World = GetWorld();
+				UCosmVesselSimulationSubsystem* Swarm = World
+					? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+				AVessel* Vessel = Swarm ? Swarm->PromoteRecord(SwarmId) : nullptr;
+				if (Vessel)
+				{
+					float MouseX = 0.0f;
+					float MouseY = 0.0f;
+					GetMousePosition(MouseX, MouseY);
+					OpenMapVesselMenu(Vessel, FVector2D(MouseX, MouseY));
+					return;
+				}
 			}
 			MapPawn->FocusSwarmRecord(SwarmId);
 			CosmShowMessage(FString::Printf(
@@ -13133,7 +13143,7 @@ void ACosmPlayerController::OpenMapVesselMenu(
 					[
 						SNew(STextBlock).Text(FText::FromString(
 							bControlled ? TEXT("RETURN TO THIS VESSEL")
-								: TEXT("SWITCH CONTROL")))
+								: TEXT("SWITCH TO VESSEL")))
 					]
 				]
 				+ SVerticalBox::Slot()

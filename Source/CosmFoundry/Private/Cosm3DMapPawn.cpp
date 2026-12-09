@@ -1644,6 +1644,20 @@ void ACosm3DMapPawn::DrawManeuverNode()
 	{
 		return;
 	}
+	if (const UWorld* World = GetWorld())
+	{
+		if (const UCosmVesselSimulationSubsystem* Swarm =
+			World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+		{
+			// In the 10k map the stage orbits are indistinguishable from the
+			// swarm and previously left persistent blue overlays.  Keep the
+			// swarm view clean; node editing remains available below 512.
+			if (Swarm->Num() > 512)
+			{
+				return;
+			}
+		}
+	}
 	ACosmPlayerController* PC = Cast<ACosmPlayerController>(GetController());
 	if (!PC)
 	{
