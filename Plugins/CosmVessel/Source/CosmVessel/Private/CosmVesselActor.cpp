@@ -256,6 +256,52 @@ void AVessel::RestoreStageFuelState(
 	UpdatePhysicsMass();
 }
 
+FCosmVesselRuntimeState AVessel::CaptureRuntimeState() const
+{
+	FCosmVesselRuntimeState State;
+	State.CurrentStage = CurrentStage;
+	State.StageFuelKg = StageFuelKg;
+	State.Throttle = Throttle;
+	State.SasMode = static_cast<uint8>(SasMode);
+	State.SasHoldRotation = SasHoldRotation;
+	State.SasNodeDirection = SasNodeDirection;
+	State.bSasTargetValid = bSasTargetValid;
+	State.ManualAngularVelocityLocalRad = ManualAngularVelocityLocalRad;
+	State.bLandedSleep = bLandedSleep;
+	State.bStrutsEnabled = bStrutsEnabled;
+	State.bStructuralFailure = bStructuralFailure;
+	State.HeatFluxWm2 = HeatFluxWm2;
+	State.HeatTempK = HeatTempK;
+	State.ActorRotation = GetActorRotation();
+	State.GuidanceDirection = AutomationCommand.GuidanceDirection;
+	State.GuidanceThrottleAxis = AutomationCommand.ThrottleAxis;
+	return State;
+}
+
+void AVessel::ApplyRuntimeState(const FCosmVesselRuntimeState& State)
+{
+	if (!VesselDefinition)
+	{
+		return;
+	}
+	RestoreStageFuelState(State.CurrentStage, State.StageFuelKg);
+	Throttle = FMath::Clamp(State.Throttle, 0.0, 1.0);
+	SasMode = static_cast<ECosmVesselSasMode>(State.SasMode);
+	SasHoldRotation = State.SasHoldRotation;
+	SasNodeDirection = State.SasNodeDirection;
+	bSasTargetValid = State.bSasTargetValid;
+	ManualAngularVelocityLocalRad = State.ManualAngularVelocityLocalRad;
+	bLandedSleep = State.bLandedSleep;
+	bStrutsEnabled = State.bStrutsEnabled;
+	bStructuralFailure = State.bStructuralFailure;
+	HeatFluxWm2 = State.HeatFluxWm2;
+	HeatTempK = State.HeatTempK;
+	SetActorRotation(State.ActorRotation);
+	AutomationCommand.GuidanceDirection = State.GuidanceDirection;
+	AutomationCommand.ThrottleAxis = State.GuidanceThrottleAxis;
+	UpdatePhysicsMass();
+}
+
 void AVessel::RefillAllStageFuel()
 {
 	StageFuelKg.SetNum(Stats.StageFuelCapacityKg.Num());

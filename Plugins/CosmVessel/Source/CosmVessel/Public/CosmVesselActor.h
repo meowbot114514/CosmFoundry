@@ -7,6 +7,7 @@
 #include "CosmOrbitalTypes.h"
 #include "CosmVesselAero.h"
 #include "CosmVesselTypes.h"
+#include "CosmVesselRecord.h"
 #include "CosmPartModule.h"
 #include "CosmVesselActor.generated.h"
 
@@ -177,6 +178,8 @@ public:
 	void SetVirtualAttitude(float Roll, float Pitch, float Yaw);
 	void RestoreFlightState(int32 Stage, double InFuelKg);
 	void RestoreStageFuelState(int32 Stage, const TArray<double>& InStageFuelKg);
+	FCosmVesselRuntimeState CaptureRuntimeState() const;
+	void ApplyRuntimeState(const FCosmVesselRuntimeState& State);
 	void RefillAllStageFuel();
 
 	UPROPERTY(EditAnywhere, Category = "Vessel|Performance")

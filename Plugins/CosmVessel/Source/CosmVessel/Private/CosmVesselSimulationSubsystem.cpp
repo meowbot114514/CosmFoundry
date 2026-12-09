@@ -516,6 +516,10 @@ AVessel* UCosmVesselSimulationSubsystem::ActivateRecord(FCosmVesselRecord& Recor
 		Vessel->Destroy();
 		return nullptr;
 	}
+	if (!Record.RuntimeState.StageFuelKg.IsEmpty())
+	{
+		Vessel->ApplyRuntimeState(Record.RuntimeState);
+	}
 	Record.ActiveActor = Vessel;
 	// A signal satellite is much smaller than a launch vehicle.  The default
 	// 50 m spring arm makes it a sub-pixel dot when possessed, which reads as
@@ -533,6 +537,7 @@ void UCosmVesselSimulationSubsystem::DeactivateRecord(FCosmVesselRecord& Record)
 	}
 	Record.PositionM = Vessel->GetUniversePosMeters();
 	Record.VelocityMps = Vessel->GetUniverseVelMps();
+	Record.RuntimeState = Vessel->CaptureRuntimeState();
 	UWorld* World = GetWorld();
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
