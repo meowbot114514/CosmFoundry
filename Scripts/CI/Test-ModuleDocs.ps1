@@ -38,7 +38,8 @@ $ExpectedModules = @(
     "05_PhysicsSimulation",
     "06_ResourceSystem",
     "07_FlightControl",
-    "08_AgentEvaluation"
+    "08_AgentEvaluation",
+    "09_SignalSystem"
 )
 
 $Index = Get-Content $IndexPath -Raw
