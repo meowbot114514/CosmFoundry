@@ -8,6 +8,14 @@
 #include "CosmContentCatalog.h"
 #include "CosmConstructionSite.h"
 #include "CosmFlightControlSubsystem.h"
+#include "SCosmFlightInstruments.h"
+#include "SCosmMissionScript.h"
+#include "SCosmRcsControls.h"
+#include "SCosmLandingControls.h"
+#include "SCosmRendezvousControls.h"
+#include "CosmFlightSurface.h"
+#include "SCosmOrbitOperations.h"
+#include "SCosmSurveyCruise.h"
 #include "CosmTransferPlanner.h"
 
 #include "Camera/CameraActor.h"
@@ -104,6 +112,25 @@ namespace
 		if (GEngine)
 		{
 			GEngine->AddOnScreenDebugMessage(-1, 3.0f, Color, Message);
+		}
+	}
+
+	void SeedColonyStarterCrew(UCosmColonySubsystem& Colony, const ACosmPlanetActor& Planet, FName ColonyId)
+	{
+		const FCosmColony* Settlement = Colony.FindColony(&Planet, ColonyId);
+		if (!Settlement || Settlement->Population.ResidentPop != 0)
+		{
+			return;
+		}
+		const FName BodyName = Colony.GetBodyName(&Planet);
+		const int32 StarterCrew = FMath::Min(8, Colony.GetColonyHousingCapacity(BodyName, ColonyId));
+		if (StarterCrew > 0)
+		{
+			FString Error;
+			if (!Colony.SetColonyPopulation(BodyName, ColonyId, StarterCrew, StarterCrew, Error))
+			{
+				CosmShowMessage(Error, FColor::Orange);
+			}
 		}
 	}
 
@@ -1231,29 +1258,9 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 	{
 		const UPlanetDefinition* PqsDef = Planet->GetPlanetDefinition();
 		FCosmSurfaceSample Surface;
-		if (!Planet->SampleSurface(Soi, Vessel->GetStateUniverseTimeSec(), RelPosM, Surface))
+		if (!CosmFlightSurface::SampleContact(*Planet, Soi, Vessel->GetStateUniverseTimeSec(), RelPosM, Surface))
 		{
 			return;
-		}
-		// Near the ground sample a small ring around the sub-point and use the
-		// highest terrain. A single centre sample lets the uphill side of a
-		// slope cut through the rocket hull after touchdown.
-		if (AltitudeM < 5000.0)
-		{
-			const FVector Ref = FMath::Abs(RadialDir.Z) > 0.9
-				? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
-			const FVector T1 = FVector::CrossProduct(RadialDir, Ref).GetSafeNormal();
-			const FVector T2 = FVector::CrossProduct(RadialDir, T1).GetSafeNormal();
-			constexpr double RingStepRad = 0.00006;   // ~120 m on a 2,000 km world
-			for (int32 I = 0; I < 8; ++I)
-			{
-				const double Angle = (2.0 * UE_DOUBLE_PI * I) / 8.0;
-				const FVector Dir = (RadialDir
-					+ T1 * (FMath::Cos(Angle) * RingStepRad)
-					+ T2 * (FMath::Sin(Angle) * RingStepRad)).GetSafeNormal();
-				Surface.TerrainHeightM = FMath::Max(
-					Surface.TerrainHeightM, Planet->GetHeightAtDirMeters(Dir));
-			}
 		}
 		const double TerrainHeightM = Surface.GetSurfaceHeightM();
 		const double GroundRadiusM = Info.SurfaceRadiusM + TerrainHeightM;
@@ -1438,7 +1445,9 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 				RelVelMps);
 		}
 
-		const bool bTouchingDown = !bSeamlessLanded
+		const auto& Landing = World->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(Vessel).Landing;
+		const bool bGuidingContact = Landing && Landing->Phase == ECosmLandingPhase::Approach;
+		const bool bTouchingDown = !bSeamlessLanded && !bGuidingContact
 			&& AltitudeAboveGroundM < RootClearanceM + 3.0
 			&& RadialSpeed <= 0.5 && !bUnderThrust;
 		if (bTouchingDown)
@@ -4891,6 +4900,7 @@ bool ACosmPlayerController::RebuildManeuverChain(int32 FromStage)
 void ACosmPlayerController::CreateManeuverNode()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("CreateManeuverNode"), TEXT("Node"));
+	if (GetFlightState().HasRunningScript() || GetFlightState().HasGuidanceTask()) { CosmShowMessage(TEXT("Stop active guidance or script to edit nodes"), FColor::Orange); return; }
 	UWorld* World = GetWorld();
 	UCosmTimeSubsystem* Time = World
 		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
@@ -4937,6 +4947,7 @@ void ACosmPlayerController::CreateManeuverNode()
 void ACosmPlayerController::MoveManeuverNode(double FractionOfPeriod)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("MoveManeuverNode"), TEXT("Node"));
+	if (GetFlightState().HasRunningScript() || GetFlightState().HasGuidanceTask()) { return; }
 	if (GetManeuverStageCount() <= 0)
 	{
 		CreateManeuverNode();
@@ -4983,6 +4994,7 @@ void ACosmPlayerController::MoveManeuverNode(double FractionOfPeriod)
 void ACosmPlayerController::AdjustManeuverNode(int32 Axis, double DeltaMps)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("AdjustManeuverNode"), TEXT("Node"));
+	if (GetFlightState().HasRunningScript() || GetFlightState().HasGuidanceTask()) { return; }
 	if (GetManeuverStageCount() <= 0)
 	{
 		CreateManeuverNode();
@@ -5027,6 +5039,14 @@ void ACosmPlayerController::AdjustManeuverNode(int32 Axis, double DeltaMps)
 
 void ACosmPlayerController::ClearManeuverNode()
 {
+	if (GetFlightState().HasGuidanceTask())
+	{
+		if (AVessel* Ship = GetFlightVessel()) { GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->TakeOverGuidance(*Ship); }
+	}
+	if (GetFlightState().HasRunningScript())
+	{
+		if (AVessel* Ship = GetFlightVessel()) { GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->CancelMissionScript(*Ship); }
+	}
 	if (GetFlightState().bNodeBurnActive)
 	{
 		StopNodeBurn(true);
@@ -5093,6 +5113,7 @@ bool ACosmPlayerController::AdoptNodeResultAsBase()
 void ACosmPlayerController::CosmAddNextNode()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("CosmAddNextNode"), TEXT("Node"));
+	if (GetFlightState().HasRunningScript() || GetFlightState().HasGuidanceTask()) { return; }
 	if (GetManeuverStageCount() <= 0)
 	{
 		CreateManeuverNode();
@@ -6005,8 +6026,9 @@ void ACosmPlayerController::CosmSignalSatelliteClear()
 	if (UCosmVesselSimulationSubsystem* Swarm =
 		World->GetSubsystem<UCosmVesselSimulationSubsystem>())
 	{
-		Removed += Swarm->Num();
+		const int32 Before = Swarm->Num();
 		Swarm->ClearStressRecords();
+		Removed += Before - Swarm->Num();
 	}
 	for (TActorIterator<AVessel> It(World); It; ++It)
 	{
@@ -7228,6 +7250,30 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 				})
 		];
 
+	Content->AddSlot().AutoHeight()[SNew(SCosmFlightInstruments)
+		.Visibility_Lambda([this]() { return !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Vessel_Lambda([this]() { return GetFlightVessel(); })];
+	Content->AddSlot().AutoHeight()[SNew(SCosmSurveyCruise)
+		.Visibility_Lambda([this]() { return Cast<ACosmSurfaceFlyer>(GetPawn()) ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Aircraft_Lambda([this]() { return Cast<ACosmSurfaceFlyer>(GetPawn()); })];
+	Content->AddSlot().AutoHeight()[SNew(SCosmMissionScript)
+		.Visibility_Lambda([this]() { return !bSurfaceWorld && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Vessel_Lambda([this]() { return GetFlightVessel(); })];
+	Content->AddSlot().AutoHeight()[SNew(SCosmRcsControls)
+		.Visibility_Lambda([this]()
+		{
+			const AVessel* Ship = Cast<AVessel>(GetPawn());
+			return Ship && Ship->HasRcs() ? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		.Vessel_Lambda([this]() { return Cast<AVessel>(GetPawn()); })];
+	Content->AddSlot().AutoHeight()[SNew(SCosmLandingControls)
+		.Visibility_Lambda([this]() { return !bSurfaceWorld && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Vessel_Lambda([this]() { return GetFlightVessel(); })];
+	Content->AddSlot().AutoHeight()[SNew(SCosmRendezvousControls)
+		.Visibility_Lambda([this]() { return !bSurfaceWorld && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Vessel_Lambda([this]() { return GetFlightVessel(); })
+		.Target_Lambda([this]() { return GetNavigationVesselTarget(); })];
+
 	AddSection(TEXT("ACTIONS"));
 	AddRow({
 		MakeButton(TEXT("LAUNCH"), [this]() { OnVirtualLaunchClicked(); }),
@@ -7254,7 +7300,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 			}
 			else if (AVessel* Vessel = Cast<AVessel>(GetPawn()))
 			{
-				Vessel->CutThrottle();
+				OnMapVesselCutThrottle();
 			}
 		}),
 		MakeButton(TEXT("RETRO"), [this]()
@@ -7485,6 +7531,9 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 	});
 
 	AddSection(TEXT("MANEUVER NODE"));
+	Content->AddSlot().AutoHeight()[SNew(SCosmOrbitOperations)
+		.Visibility_Lambda([this]() { return !bSurfaceWorld && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Vessel_Lambda([this]() { return GetFlightVessel(); })];
 	Content->AddSlot()
 		.AutoHeight()
 		.Padding(FMargin(2.0f, 2.0f))
@@ -7596,7 +7645,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 			}
 			else if (AVessel* Vessel = Cast<AVessel>(GetPawn()))
 			{
-				Vessel->CutThrottle();
+				OnMapVesselCutThrottle();
 			}
 		}),
 		MakeHoldButton(TEXT("THR +"), [this](bool bDown)
@@ -7728,8 +7777,6 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Bottom)
 		.Padding(FMargin(0.0f, 0.0f, 44.0f, 100.0f))
-		.WidthOverride(470.0f)
-		.HeightOverride(600.0f)
 		.Visibility(TAttribute<EVisibility>::CreateLambda([this]()
 		{
 			// SelfHitTestInvisible keeps the full-screen SBox from swallowing
@@ -7739,11 +7786,14 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 				? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 		}));
 	PanelBox->SetContent(
-		SNew(SBorder)
-		.BorderBackgroundColor(FLinearColor(0.015f, 0.025f, 0.04f, 0.93f))
-		.Padding(FMargin(10.0f))
+		SNew(SBox).WidthOverride(470.0f).MaxDesiredHeight(600.0f)
 		[
-			PanelBody
+			SNew(SBorder)
+			.BorderBackgroundColor(FLinearColor(0.015f, 0.025f, 0.04f, 0.93f))
+			.Padding(FMargin(10.0f))
+			[
+				PanelBody
+			]
 		]);
 
 	TSharedRef<SBox> ToggleBox = SNew(SBox)
@@ -8326,7 +8376,7 @@ void ACosmPlayerController::UpdateNodeBurn()
 		return;
 	}
 	FCosmVesselFlightState& Flight = GetFlightState();
-	if (Flight.bAutoTransferBurn)
+	if (Flight.bAutoTransferBurn || Flight.HasRunningScript() || Flight.HasGuidanceTask())
 	{
 		return;
 	}
@@ -8344,6 +8394,11 @@ void ACosmPlayerController::UpdateNodeBurn()
 			CancelTargetWarp(true);
 		}
 		ClearManeuverNode();
+		if (!Outcome.Error.IsEmpty())
+		{
+			CosmShowMessage(Outcome.Error, FColor::Orange);
+			return;
+		}
 		if (!Outcome.FollowUpStages.IsEmpty())
 		{
 			if (!Vessel->IsOnRails())
@@ -8583,6 +8638,7 @@ void ACosmPlayerController::OnMapVesselCutThrottle()
 	}
 	if (Vessel)
 	{
+		GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->TakeOverGuidance(*Vessel);
 		Vessel->CutThrottle();
 	}
 }
@@ -8766,6 +8822,7 @@ void ACosmPlayerController::ApplyMapVesselInputs()
 		|| !FMath::IsNearlyZero(PitchAxis)
 		|| !FMath::IsNearlyZero(YawAxis)
 		|| !FMath::IsNearlyZero(RollAxis);
+	if (bWantsManual) { GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->TakeOverGuidance(*Vessel); }
 	if (bWantsManual && Vessel->IsOnRails())
 	{
 		// Throttle/attitude input while coasting on rails means the pilot wants
@@ -10459,6 +10516,7 @@ void ACosmPlayerController::CosmColonyDemo(int32 Radius)
 			Tile->Inventory.Add(TEXT("Concrete"), 200.0);
 		}
 	}
+	SeedColonyStarterCrew(*Colony, *Planet, ColonyId);
 }
 
 void ACosmPlayerController::CosmColonyShowcase()
@@ -10804,6 +10862,7 @@ void ACosmPlayerController::CosmColonyShowcase()
 			Tile->Inventory.FindOrAdd(TEXT("Parts")) += 50.0;
 		}
 	}
+	SeedColonyStarterCrew(*Colony, *Planet, ColonyId);
 
 	const FString Message = FString::Printf(
 		TEXT("Showcase: 1 mixed-use district, %d buildings  |  launch or EVA nearby to inspect"),
@@ -10818,6 +10877,142 @@ void ACosmPlayerController::CosmColonyShowcase()
 		ColonyViewPawn->SetViewDirection(BlockOriginDir);
 		ColonyViewPawn->SetViewDistance(180000.0);
 		ColonyViewPawn->SetStatus(Message);
+	}
+}
+
+ACosmPlanetActor* ACosmPlayerController::GetColonyCommandPlanet() const
+{
+	if (ACosmPlanetActor* Planet = GetColonyScreenPlanet())
+	{
+		return Planet;
+	}
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+	if (bMapMode && MapPawn && MapPawn->GetFocusHandle().IsValid())
+	{
+		return UCosmPlanetSceneSubsystem::FindPlanet(World, MapPawn->GetFocusHandle());
+	}
+	const UCosmVabSubsystem* Vab = World->GetSubsystem<UCosmVabSubsystem>();
+	if (IsVabMode() && Vab && Vab->GetHomeBodyHandle().IsValid())
+	{
+		return UCosmPlanetSceneSubsystem::FindPlanet(World, Vab->GetHomeBodyHandle());
+	}
+	const UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+	const UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	const APawn* ControlledPawn = GetPawn();
+	return Origin && Orbit && ControlledPawn ? UCosmPlanetSceneSubsystem::FindPlanet(World,
+		Orbit->FindSOIBody(Origin->ToUniverseM(ControlledPawn->GetActorLocation()))) : nullptr;
+}
+
+void ACosmPlayerController::CosmColonyPop(int32 Residents, int32 Employable)
+{
+	UCosmColonySubsystem* Colony = GetColonySubsystem();
+	const ACosmPlanetActor* Planet = GetColonyCommandPlanet();
+	const FName BodyName = Colony && Planet ? Colony->GetBodyName(Planet) : NAME_None;
+	const FCosmBodyColonyState* Body = Colony ? Colony->FindBodyState(BodyName) : nullptr;
+	if (!Body || Body->Colonies.IsEmpty())
+	{
+		CosmShowMessage(TEXT("No colony on the current body"), FColor::Orange);
+		return;
+	}
+	const FCosmTileState* Selected = ColonyViewPawn ? Body->Tiles.Find(ColonyViewPawn->GetSelectedTile()) : nullptr;
+	const FName ColonyId = Selected && !Selected->ColonyId.IsNone() ? Selected->ColonyId : Body->Colonies[0].ColonyId;
+	FString Error;
+	if (Colony->SetColonyPopulation(BodyName, ColonyId, Residents, Employable, Error))
+	{
+		CosmShowMessage(FString::Printf(TEXT("%s population: %d residents, %d employable"),
+			*ColonyId.ToString(), Residents, Employable), FColor::Green);
+	}
+	else
+	{
+		CosmShowMessage(Error, FColor::Orange);
+	}
+}
+
+void ACosmPlayerController::CosmColonyFreight()
+{
+	UCosmColonySubsystem* Colony = GetColonySubsystem();
+	const ACosmPlanetActor* Planet = GetColonyCommandPlanet();
+	const FName BodyName = Colony && Planet ? Colony->GetBodyName(Planet) : NAME_None;
+	const FCosmBodyColonyState* Body = Colony ? Colony->FindBodyState(BodyName) : nullptr;
+	if (!Body)
+	{
+		CosmShowMessage(TEXT("No colony on the current body"), FColor::Orange);
+		return;
+	}
+	const UCosmHexGrid* Grid = Colony->GetGrid(Planet);
+	if (!Grid)
+	{
+		CosmShowMessage(TEXT("No colony district grid on the current body"), FColor::Orange);
+		return;
+	}
+
+	const FName Metal = TEXT("Metal");
+	TArray<FCosmTileId> ClaimedTiles;
+	for (const TPair<FCosmTileId, FCosmTileState>& Tile : Body->Tiles)
+	{
+		if (!Tile.Value.ColonyId.IsNone() && Tile.Key.IsValid()
+			&& Tile.Key.Frequency == Grid->GetFrequency() && Tile.Key.CellIndex < Grid->GetCellCount())
+		{
+			ClaimedTiles.Add(Tile.Key);
+		}
+	}
+	if (ClaimedTiles.Num() < 2)
+	{
+		CosmShowMessage(TEXT("Claim at least two districts to send freight"), FColor::Orange);
+		return;
+	}
+	ClaimedTiles.Sort([](const FCosmTileId& A, const FCosmTileId& B) { return A.CellIndex < B.CellIndex; });
+	FCosmTileId From = ColonyViewPawn ? ColonyViewPawn->GetSelectedTile() : FCosmTileId();
+	if (!ClaimedTiles.Contains(From))
+	{
+		From = ClaimedTiles[0];
+		double BestStock = Colony->GetTileAvailableStock(BodyName, From, Metal);
+		for (const FCosmTileId& Tile : ClaimedTiles)
+		{
+			const double Available = Colony->GetTileAvailableStock(BodyName, Tile, Metal);
+			if (Available > BestStock)
+			{
+				BestStock = Available;
+				From = Tile;
+			}
+		}
+	}
+	const FCosmTileId To = ClaimedTiles[0] == From ? ClaimedTiles[1] : ClaimedTiles[0];
+	const FCosmFreightLane* Existing = Body->FreightLanes.FindByPredicate([&](const FCosmFreightLane& Lane)
+	{
+		return Lane.From == From && Lane.To == To && Lane.ResourceId == Metal;
+	});
+	FGuid LaneId = Existing ? Existing->LaneId : FGuid();
+	FString Error;
+	if (!Existing && !Colony->CreateFreightLane(Planet, From, To, Metal, 20.0, 10.0, 10.0, 15.0, LaneId, Error))
+	{
+		CosmShowMessage(Error, FColor::Orange);
+		return;
+	}
+	FGuid BatchId;
+	ECosmBlockReason Reason = ECosmBlockReason::None;
+	if (Colony->DispatchFreightBatch(BodyName, LaneId, true, BatchId, Reason, Error))
+	{
+		CosmShowMessage(FString::Printf(TEXT("Dispatched Metal freight from H%d to H%d"),
+			From.CellIndex, To.CellIndex), FColor::Green);
+	}
+	else
+	{
+		CosmShowMessage(Error, FColor::Orange);
+	}
+}
+
+void ACosmPlayerController::CosmVabLaunchParts(int32 Enabled)
+{
+	UWorld* World = GetWorld();
+	if (UCosmVabSubsystem* Vab = World ? World->GetSubsystem<UCosmVabSubsystem>() : nullptr)
+	{
+		Vab->SetEnforceColonyLaunchParts(Enabled != 0);
+		CosmShowMessage(Enabled != 0 ? TEXT("Launch Parts required") : TEXT("Launch Parts free"), FColor::Cyan);
 	}
 }
 
@@ -11367,13 +11562,15 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 				UWorld* World = GetWorld();
 				UCosmVesselSimulationSubsystem* Swarm = World
 					? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+				const FCosmVesselRecord* Record = Swarm ? Swarm->FindRecord(SwarmId) : nullptr;
+				const bool bNewActor = Record && !Record->IsActive();
 				AVessel* Vessel = Swarm ? Swarm->PromoteRecord(SwarmId) : nullptr;
 				if (Vessel)
 				{
 					float MouseX = 0.0f;
 					float MouseY = 0.0f;
 					GetMousePosition(MouseX, MouseY);
-					OpenMapVesselMenu(Vessel, FVector2D(MouseX, MouseY));
+					OpenMapVesselMenu(Vessel, FVector2D(MouseX, MouseY), bNewActor ? SwarmId : NAME_None);
 					return;
 				}
 			}
@@ -12571,7 +12768,7 @@ void ACosmPlayerController::CosmNextVessel()
 	TArray<AVessel*> Vessels;
 	for (TActorIterator<AVessel> It(World); It; ++It)
 	{
-		if (*It)
+		if (*It && !It->GetDockHost())
 		{
 			Vessels.Add(*It);
 		}
@@ -12984,6 +13181,10 @@ void ACosmPlayerController::OpenMapMode()
 	MapVesselRollAxis = 0.0f;
 
 	MapPawn->OpenMap(PreMapPawn.Get(), AnchorWorldCm);
+	if (auto* Swarm = World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+	{
+		Swarm->SetMapViewer(MapPawn.Get());
+	}
 	Possess(MapPawn.Get());
 
 	// Keep terrain streaming anchored to the real pawn while the map is open.
@@ -13169,7 +13370,7 @@ void ACosmPlayerController::OnMapZoom(float Value)
 }
 
 void ACosmPlayerController::OpenMapVesselMenu(
-	AVessel* Vessel, const FVector2D& ScreenPos)
+	AVessel* Vessel, const FVector2D& ScreenPos, FName TemporaryRecord)
 {
 	if (!bMapMode || !MapPawn || !Vessel
 		|| !GEngine || !GEngine->GameViewport)
@@ -13180,6 +13381,7 @@ void ACosmPlayerController::OpenMapVesselMenu(
 	CloseMapVesselMenu();
 	CloseMapBodyMenu();
 	MapVesselMenuSelection = Vessel;
+	MapMenuTemporaryRecord = TemporaryRecord;
 
 	const FString VesselName = Vessel->GetName();
 	const bool bControlled = Vessel == PreMapPawn.Get();
@@ -13229,9 +13431,16 @@ void ACosmPlayerController::OpenMapVesselMenu(
 				.Padding(FMargin(0.0f, 2.0f))
 				[
 					SNew(SButton)
-					.OnClicked_Lambda([this, Vessel]()
+					.OnClicked_Lambda([this]()
 					{
-						SwitchToVesselFromMap(Vessel);
+						if (AVessel* Selected = MapVesselMenuSelection.Get())
+						{
+							SwitchToVesselFromMap(Selected);
+						}
+						else
+						{
+							CloseMapVesselMenu();
+						}
 						return FReply::Handled();
 					})
 					[
@@ -13246,7 +13455,7 @@ void ACosmPlayerController::OpenMapVesselMenu(
 				[
 					SNew(SButton)
 					.IsEnabled(!bControlled)
-					.OnClicked_Lambda([this, Vessel, VesselName, bIsTarget]()
+					.OnClicked_Lambda([this, VesselName, bIsTarget]()
 					{
 						if (bIsTarget)
 						{
@@ -13255,9 +13464,9 @@ void ACosmPlayerController::OpenMapVesselMenu(
 								TEXT("Navigation target cleared"),
 								FColor(200, 200, 200));
 						}
-						else
+						else if (AVessel* Selected = MapVesselMenuSelection.Get())
 						{
-							SetNavigationVesselTarget(Vessel);
+							SetNavigationVesselTarget(Selected);
 							CosmShowMessage(
 								FString::Printf(
 									TEXT("Target set: %s"), *VesselName),
@@ -13302,11 +13511,22 @@ void ACosmPlayerController::CloseMapVesselMenu()
 			MapVesselMenu.ToSharedRef());
 	}
 	MapVesselMenu.Reset();
+	if (!MapMenuTemporaryRecord.IsNone() && MapVesselMenuSelection.IsValid()
+		&& MapVesselMenuSelection.Get() != PreMapPawn.Get()
+		&& MapVesselMenuSelection.Get() != GetNavigationVesselTarget())
+	{
+		if (auto* Swarm = GetWorld()->GetSubsystem<UCosmVesselSimulationSubsystem>())
+		{
+			Swarm->DemoteRecord(MapMenuTemporaryRecord);
+		}
+	}
+	MapMenuTemporaryRecord = NAME_None;
 	MapVesselMenuSelection.Reset();
 }
 
 void ACosmPlayerController::SwitchToVesselFromMap(AVessel* Vessel)
 {
+	if (Vessel && Vessel->GetDockHost()) { Vessel = Vessel->GetDockHost(); }
 	if (!bMapMode || !Vessel)
 	{
 		return;
@@ -13717,7 +13937,7 @@ void ACosmPlayerController::ReleaseFlightWarpForSwitch()
 	}
 	FCosmVesselFlightState& Flight = GetFlightState();
 	const bool bHadAutomaticWarp = Flight.bWarpToTargetActive || Flight.bAutoTransferActive
-		|| Flight.MoonMissionPhase != 0 || Flight.bRouteLegEnroute;
+		|| Flight.MoonMissionPhase != 0 || Flight.bRouteLegEnroute || Flight.HasGuidanceTask() || Flight.bNodeBurnForceWarp;
 	if (Flight.bWarpToTargetActive)
 	{
 		CancelTargetWarp(false);

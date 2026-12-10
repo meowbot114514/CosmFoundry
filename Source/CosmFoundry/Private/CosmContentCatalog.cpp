@@ -97,6 +97,42 @@ namespace
 		return true;
 	}
 
+	bool ReadPartVector(const TArray<TSharedPtr<FJsonValue>>& Values, FVector& Out)
+	{
+		return Values.Num() == 3 && Values[0]->TryGetNumber(Out.X) && Values[1]->TryGetNumber(Out.Y)
+			&& Values[2]->TryGetNumber(Out.Z) && !Out.ContainsNaN();
+	}
+
+	bool ReadFlightHardware(const FJsonObject& Json, UPartDefinition& Part)
+	{
+		if (!ReadOptionalNumber(Json, TEXT("rcs_thrust_n"), 0.0, 1.e10, Part.RcsThrustN)
+			|| !ReadOptionalNumber(Json, TEXT("rcs_isp_s"), 1.0, 1.e6, Part.RcsIspSec)) { return false; }
+		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+		if (Json.HasField(TEXT("rcs_jet_directions")))
+		{
+			if (!Json.TryGetArrayField(TEXT("rcs_jet_directions"), Values)) { return false; }
+			Part.RcsJetDirections.Reset(Values->Num());
+			for (const auto& Value : *Values)
+			{
+				const TArray<TSharedPtr<FJsonValue>>* Axis = nullptr;
+				FVector Direction;
+				if (!Value->TryGetArray(Axis) || !ReadPartVector(*Axis, Direction) || !Direction.Normalize()) { return false; }
+				Part.RcsJetDirections.Add(Direction);
+			}
+		}
+		if (Json.HasField(TEXT("docking_size")))
+		{
+			FString Size;
+			if (!Json.TryGetStringField(TEXT("docking_size"), Size)) { return false; }
+			Part.DockingSize = FName(*Size);
+		}
+		if (Json.HasField(TEXT("docking_offset_m")) && (!Json.TryGetArrayField(TEXT("docking_offset_m"), Values)
+			|| !ReadPartVector(*Values, Part.DockingOffsetM))) { return false; }
+		if (Json.HasField(TEXT("docking_normal")) && (!Json.TryGetArrayField(TEXT("docking_normal"), Values)
+			|| !ReadPartVector(*Values, Part.DockingNormal) || !Part.DockingNormal.Normalize())) { return false; }
+		return true;
+	}
+
 	bool ReadFootprint(const FJsonObject& Json, FVector& Out)
 	{
 		if (!Json.HasField(TEXT("footprint_m")))
@@ -321,7 +357,8 @@ bool UCosmContentCatalog::RegisterPackage(const FPackage& Package, FString& OutE
 				bValid = ReadOptionalNumber(*Json, TEXT("dry_mass_kg"), 0.001, 1.0e9, Part->DryMassKg)
 					&& ReadOptionalNumber(*Json, TEXT("max_thrust_n"), 0.0, 1.0e10, Part->Engine.MaxThrustN)
 					&& ReadOptionalNumber(*Json, TEXT("isp_s"), 1.0, 1.0e6, Part->Engine.IspSec)
-					&& ReadOptionalNumber(*Json, TEXT("fuel_capacity_kg"), 0.0, 1.0e9, Part->Tank.CapacityKg);
+					&& ReadOptionalNumber(*Json, TEXT("fuel_capacity_kg"), 0.0, 1.0e9, Part->Tank.CapacityKg)
+					&& ReadFlightHardware(*Json, *Part);
 				NewParts.Add(Part);
 			}
 		}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmSurveyFlight.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "CosmSaveSubsystem.generated.h"
 
@@ -54,7 +55,7 @@ public:
 	void BindPendingSurfaceSession();
 	const FCosmSurfaceRocketState* GetPendingSurfaceState() const;
 	const UPlanetDefinition* GetPendingSurfacePlanet() const { return PendingSurfacePlanet; }
-	void FinishSurfaceRestore(ACosmLocalMapActor& Map, ACosmSurfaceRocket& Rocket);
+	TOptional<FCosmSurveyFlight> FinishSurfaceRestore(ACosmLocalMapActor& Map, ACosmSurfaceRocket& Rocket);
 
 	/** Last human-readable error, for console/HUD output. */
 	const FString& GetLastError() const { return LastError; }

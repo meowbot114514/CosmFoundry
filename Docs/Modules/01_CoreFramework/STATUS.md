@@ -17,7 +17,7 @@
 - **全局存档/读档**：`UCosmSaveGame` + `UCosmSaveSubsystem`，保存时间、全部天体根数、**全部独立飞行器**（位置/速度/级数/燃料/零件表/DecouplerLinks）、VAB、landing/handoff；临时 slot + replace；未知 format/schema 拒绝。
 - **存档入口**：`CosmQuickSave` / `CosmQuickLoad` / `CosmSaveSlot` / `CosmLoadSlot` / `CosmSaveList`，启动 `-CosmLoadSlot=`，QA `-CosmSaveAfter=`。
 - **SaveRoundTrip** 自动化测试：写盘、读回、关键字段、多船零件表与 schema 拒绝。
-- **多船地图/切换**：系统地图绘制所有 `AVessel`；LMB 点击标记弹出 `SWITCH CONTROL / SET AS TARGET / CANCEL` 菜单，设为目标显示红色目标框并可用于 SAS Target，切换控制才退出地图；`CosmNextVessel` 供控制台 QA。
+- 系统地图绘制所有 `AVessel`。点击飞船标记可打开 `SWITCH TO VESSEL / SET AS TARGET / CANCEL` 菜单。后台卫星第一击选中，第二击提升并打开同一菜单。设为目标后显示红色目标框，可用于 SAS Target。切换控制后退出地图。控制台 QA 可使用 `CosmNextVessel`。
 - **按星球 warp 区间**：`UPlanetDefinition` / `FCosmBodyInfo` 增加 `MaxSettledGroundWarpRate`、`MaxAtmosphereWarpRate`、`MaxSpaceWarpRate`、`SafeWarpAltitudeM`；`CosmWarpPolicy` 纯函数决定地面/大气/太空 cap。地面停稳可到 1000x，脱离大气层后安全高度以上可到 1000x，SOI 为恒星时仍可 100,000x。
 - **高 warp 自动 rails**：受控 manual 船在安全高度以上请求 >4x 时自动转 rails，warp 回 ≤4x 自动恢复 manual；轨道近地点低于安全高度时限制 4x，避免一帧跳过再入。
 - **4 项 warp 自动化测试**：`Warp.GroundSettled`、`Warp.AtmosphereBand`、`Warp.SpaceBandPerBody`、`Warp.ReentryGuard`。

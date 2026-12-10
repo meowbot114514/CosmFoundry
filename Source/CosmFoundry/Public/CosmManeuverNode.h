@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "CosmTypes.h"
 #include "CosmOrbitalTypes.h"
+#include "CosmManeuverNode.generated.h"
 
 /**
  * One KSP-style maneuver node on the vessel's current osculating orbit.
@@ -12,32 +13,35 @@
  *
  * The controller edits the node and the map draws the resulting orbit.
  */
+USTRUCT()
 struct FCosmManeuverNode
 {
-	bool bValid = false;
+	GENERATED_BODY()
 
-	FCosmBodyHandle ParentBody;
-	FOrbitalElements BaseElements;
-	FOrbitalElements ResultElements;
-	bool bResultBound = false;
+	UPROPERTY() bool bValid = false;
 
-	double CreatedTimeSec = 0.0;
-	double NodeTimeSec = 0.0;
-	double PeriodSec = 0.0;
+	UPROPERTY() FCosmBodyHandle ParentBody;
+	UPROPERTY() FOrbitalElements BaseElements;
+	UPROPERTY() FOrbitalElements ResultElements;
+	UPROPERTY() bool bResultBound = false;
 
-	FVector BasePosRelM = FVector::ZeroVector;
-	FVector BaseVelRelM = FVector::ZeroVector;
-	FVector Prograde = FVector(1.0, 0.0, 0.0);
-	FVector Normal = FVector(0.0, 0.0, 1.0);
-	FVector Radial = FVector(0.0, 1.0, 0.0);
+	UPROPERTY() double CreatedTimeSec = 0.0;
+	UPROPERTY() double NodeTimeSec = 0.0;
+	UPROPERTY() double PeriodSec = 0.0;
 
-	FVector DeltaVMps = FVector::ZeroVector;
-	double ProgradeMps = 0.0;
-	double NormalMps = 0.0;
-	double RadialMps = 0.0;
+	UPROPERTY() FVector BasePosRelM = FVector::ZeroVector;
+	UPROPERTY() FVector BaseVelRelM = FVector::ZeroVector;
+	UPROPERTY() FVector Prograde = FVector(1.0, 0.0, 0.0);
+	UPROPERTY() FVector Normal = FVector(0.0, 0.0, 1.0);
+	UPROPERTY() FVector Radial = FVector(0.0, 1.0, 0.0);
 
-	FVector ResultPosRelM = FVector::ZeroVector;
-	FVector ResultVelRelM = FVector::ZeroVector;
+	UPROPERTY() FVector DeltaVMps = FVector::ZeroVector;
+	UPROPERTY() double ProgradeMps = 0.0;
+	UPROPERTY() double NormalMps = 0.0;
+	UPROPERTY() double RadialMps = 0.0;
 
-	FString Status;
+	UPROPERTY() FVector ResultPosRelM = FVector::ZeroVector;
+	UPROPERTY() FVector ResultVelRelM = FVector::ZeroVector;
+
+	UPROPERTY() FString Status;
 };

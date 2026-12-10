@@ -5,6 +5,7 @@
   "dependencies": [],
   "definitions": [
     { "kind": "part", "id": "example.flightpack:engine_small", "file": "engine.json" },
+    { "kind": "part", "id": "example.flightpack:service_port", "file": "service_port.json" },
     { "kind": "craft", "id": "example.flightpack:launch_vehicle", "file": "craft.json" }
   ]
 }

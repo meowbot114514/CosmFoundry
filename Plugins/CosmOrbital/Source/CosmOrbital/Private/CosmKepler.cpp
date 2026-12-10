@@ -56,6 +56,28 @@ namespace
 	}
 }
 
+bool CosmKepler::NextTrueAnomalyTime(const FOrbitalElements& E, double ParentGM, double AnomalyRad,
+	double EarliestSec, double& OutUniverseSec)
+{
+	const double A = E.SemiMajorAxisM, Ecc = E.Eccentricity;
+	if (!(A > 0.0 && ParentGM > 0.0 && Ecc >= 0.0 && Ecc < 1.0)) { return false; }
+	const double Motion = FMath::Sqrt(ParentGM / A) / A;
+	const double TargetE = FMath::Atan2(FMath::Sqrt(1.0 - Ecc * Ecc) * FMath::Sin(AnomalyRad), Ecc + FMath::Cos(AnomalyRad));
+	const double TargetM = TargetE - Ecc * FMath::Sin(TargetE);
+	const double StartM = E.MeanAnomalyAtEpoch + Motion * (EarliestSec - E.EpochTimeSec);
+	const double NextSec = EarliestSec + WrapPos(TargetM - StartM) / Motion;
+	if (!FMath::IsFinite(NextSec)) { return false; }
+	OutUniverseSec = NextSec;
+	return true;
+}
+
+bool CosmKepler::NextDirectionTime(const FOrbitalElements& E, double ParentGM, const FVector& Direction,
+	double EarliestSec, double& OutUniverseSec)
+{
+	const FVector Local = OrbitPlaneRotation(E).UnrotateVector(Direction);
+	return Local.SizeSquared2D() > 1.e-12 && NextTrueAnomalyTime(E, ParentGM, FMath::Atan2(Local.Y, Local.X), EarliestSec, OutUniverseSec);
+}
+
 bool CosmKepler::SolveState(const FOrbitalElements& E, double ParentGM, double UniverseTimeSec, FOrbitalState& OutState)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SolveState"), TEXT("Orbit"));
@@ -156,6 +178,30 @@ bool CosmKepler::SolveState(const FOrbitalElements& E, double ParentGM, double U
 	}
 
 	return false;
+}
+
+bool CosmKepler::SampleEllipseOutline(
+	const FOrbitalElements& Elements, TArrayView<FVector> OutPointsM)
+{
+	const double A = Elements.SemiMajorAxisM;
+	const double E = Elements.Eccentricity;
+	const int32 Segments = OutPointsM.Num() - 1;
+	if (!(A > 0.0 && E >= 0.0 && E < 1.0) || Segments < 3
+		|| !FMath::IsFinite(A) || !FMath::IsFinite(Elements.InclinationDeg)
+		|| !FMath::IsFinite(Elements.AscendingNodeDeg) || !FMath::IsFinite(Elements.ArgPeriapsisDeg))
+	{
+		return false;
+	}
+	const FQuat Rotation = OrbitPlaneRotation(Elements);
+	const FVector Major = Rotation.GetAxisX() * A;
+	const FVector Minor = Rotation.GetAxisY() * (A * FMath::Sqrt(1.0 - E * E));
+	for (int32 Index = 0; Index < Segments; ++Index)
+	{
+		const double Angle = TwoPi * Index / Segments;
+		OutPointsM[Index] = Major * (FMath::Cos(Angle) - E) + Minor * FMath::Sin(Angle);
+	}
+	OutPointsM.Last() = OutPointsM[0];
+	return true;
 }
 
 bool CosmKepler::StateToElements(const FVector& PosM, const FVector& VelMps, double ParentGM, double UniverseTimeSec, FOrbitalElements& OutElements)

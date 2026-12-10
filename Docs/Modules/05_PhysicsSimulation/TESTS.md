@@ -1,6 +1,6 @@
 # 05 · Physics & Simulation — 测试用例
 
-> 当前：4 项轨道自动化、1 项同帧映射回归、1 项自动转移 smoke
+> 轨道数值在编辑器自动化中验证，飞行路径在游戏世界内验收。
 
 ## 1. 自动化
 
@@ -18,8 +18,13 @@
 | SIM-A10 | `CosmFoundry.Performance.SOITransition` | 120/240/480 m/s 进入 Dustmoon SOI，重根与有限状态 | PASS |
 | SIM-A11 | `CosmFoundry.Performance.BackgroundTransfer` | 真实自动转移至 Dustmoon 捕获，燃料消耗 | PASS |
 | SIM-A12 | `CosmFoundry.Performance.TimeWarpSweep` / `OriginRebase` | 1/10/100/1000/100000× warp；10/50/200 次 rebase | PASS |
+| SIM-A13 | `CosmFoundry.Orbital.EllipseOutline` | 在三个朝向角都非零的逆行轨道上，分别取偏心率 0 和 0.91，校验近远拱点和闭合。32 个顶点分别与对应时刻的 `SolveState` 位置比较，误差小于 0.002 m | PASS（2026-12-10，Win64 Editor） |
+| SIM-A14 | `CosmFoundry.Orbital.InvalidEllipseOutline` | 至少需要三段，拒绝无效半长轴、负偏心率、非闭合轨道和非有限几何参数 | PASS（2026-12-10，Win64 Editor） |
+| SIM-A15 | `CosmFoundry.Orbital.EncounterWindow` | 比较固定机会与优化后的双端速度增量，独立传播交点，拒绝穿越排除半径的轨道。停泊轨道逃逸还检查渐近速度与能量 | PASS（2026-12-10，Win64 Editor） |
 
-本轮变更后出发段 smoke 通过，见 `Saved/Logs/AutoTransferSmoke-20261204-004259.log`。编辑器和打包版的 104 km 投放记录见 [Planet & Terrain 验收](../02_PlanetTerrain/TESTS.md)。
+用 `.\Scripts\Test\RunTests.cmd -TestFilter CosmFoundry.Orbital` 复跑轨道数值。飞行求解使用的分块质量、惯量、阻力和压心另有逐件对照与万件场景。[部件系统自动化](../03_PartSystem/TESTS.md)
+
+游戏用例 `CosmFoundry.Flight.InterplanetaryWindow` 从 Foundry-1 停泊轨道实飞至 Ceria，核对逃逸点火代价及抵达后的束缚轨道。[飞控验收](../07_FlightControl/TESTS.md) 另记录 Dustmoon 捕获、轨道降落和双船交会。编辑器和打包版的 104 km 投放记录见 [Planet & Terrain 验收](../02_PlanetTerrain/TESTS.md)。
 
 ## 2. 无渲染 smoke
 

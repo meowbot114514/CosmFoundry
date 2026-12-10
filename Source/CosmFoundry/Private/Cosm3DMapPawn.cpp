@@ -12,6 +12,8 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/Scene.h"
 #include "Engine/SkyLight.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -26,6 +28,7 @@
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "SceneTypes.h"
+#include "SceneView.h"
 
 #include "CosmKepler.h"
 #include "CosmBodyVisualActor.h"
@@ -46,6 +49,40 @@
 namespace
 {
 	constexpr double TwoPi = 2.0 * UE_DOUBLE_PI;
+
+	struct FMapPickProjection
+	{
+		FIntRect ViewRect;
+		FMatrix ViewProjection;
+
+		bool Read(const APlayerController& PC)
+		{
+			const ULocalPlayer* Player = PC.GetLocalPlayer();
+			FSceneViewProjectionData Data;
+			if (!Player || !Player->ViewportClient || !Player->GetProjectionData(Player->ViewportClient->Viewport, Data))
+			{
+				return false;
+			}
+			ViewRect = Data.GetConstrainedViewRect();
+			ViewProjection = Data.ComputeViewProjectionMatrix();
+			return true;
+		}
+
+		bool Project(const APlayerController& PC, const FVector& WorldCm, FVector2D& OutScreen) const
+		{
+			return FSceneView::ProjectWorldToScreen(WorldCm, ViewRect, ViewProjection, OutScreen)
+				&& PC.PostProcessWorldToScreen(WorldCm, OutScreen, false);
+		}
+	};
+
+	int32 SwarmOrbitSegments(const FOrbitalElements& Orbit, const FCosmBodyInfo& Body, double ToMapCm, double DistanceCm)
+	{
+		const double BodyRadius = FMath::Max(Body.SurfaceRadiusM, Body.VisualRadiusM);
+		const double OrbitRatio = BodyRadius > 0.0 ? Orbit.SemiMajorAxisM / BodyRadius : 1.0;
+		const double ScreenRadius = FMath::Max(Orbit.SemiMajorAxisM * ToMapCm / FMath::Max(DistanceCm, 1.0) * 900.0, 1.0);
+		return FMath::Clamp(FMath::RoundToInt(12.0 + 8.0 * FMath::Log2(FMath::Max(OrbitRatio, 1.0))
+			+ Orbit.Eccentricity * 24.0 + FMath::Sqrt(ScreenRadius) * 0.5), 16, 96);
+	}
 	// SDPG_Foreground for markers/labels: they must stay readable even when
 	// the projected point is behind a body.
 	constexpr uint8 GMapDepth = 1;
@@ -61,6 +98,32 @@ namespace
 		Sample.EpochTimeSec = 0.0;
 		Sample.MeanAnomalyAtEpoch = MeanAnomaly;
 		return CosmKepler::SolveState(Sample, ParentGM, 0.0, OutState);
+	}
+
+	bool SampleSwarmOutline(const FOrbitalElements& Elements, double GM, TArrayView<FVector> PointsM)
+	{
+		if (CosmKepler::SampleEllipseOutline(Elements, PointsM))
+		{
+			return true;
+		}
+		// Unbound records use the existing finite anomaly interval for their displayed arc.
+		if (!(Elements.SemiMajorAxisM < 0.0 && Elements.Eccentricity > 1.0)
+			|| !FMath::IsFinite(Elements.SemiMajorAxisM) || !FMath::IsFinite(Elements.Eccentricity)
+			|| !FMath::IsFinite(Elements.InclinationDeg) || !FMath::IsFinite(Elements.AscendingNodeDeg)
+			|| !FMath::IsFinite(Elements.ArgPeriapsisDeg))
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < PointsM.Num(); ++Index)
+		{
+			CosmKepler::FOrbitalState State;
+			if (!SampleEllipse(Elements, GM, TwoPi * Index / (PointsM.Num() - 1), State))
+			{
+				return false;
+			}
+			PointsM[Index] = State.PosM;
+		}
+		return true;
 	}
 
 	/**
@@ -801,11 +864,17 @@ FName ACosm3DMapPawn::HitTestSwarmAtScreen(APlayerController* PC) const
 	}
 	const FVector2D Mouse(MouseX, MouseY);
 	double BestDistSq = 24.0 * 24.0;
+	FMapPickProjection Projection;
+	if (!Projection.Read(*PC))
+	{
+		return NAME_None;
+	}
 	FName BestId = NAME_None;
 	for (const FCosmVesselRecord& Record : Swarm->GetRecords())
 	{
 		FVector2D Screen;
-		if (!ProjectUniverseToScreen(Record.PositionM, Screen))
+		const FVector WorldCm = RootWorldCm + (Record.PositionM - RootBodyUniM) * (MapScale * 100.0);
+		if (!Projection.Project(*PC, WorldCm, Screen))
 		{
 			continue;
 		}
@@ -850,7 +919,13 @@ FName ACosm3DMapPawn::HitTestSwarmOrbitAtScreen(APlayerController* PC) const
 	}
 	double BestDistSq = 10.0 * 10.0;
 	FName BestId = NAME_None;
-	constexpr int32 Segments = 6;
+	FMapPickProjection Projection;
+	if (!Projection.Read(*PC))
+	{
+		return NAME_None;
+	}
+	const double ToMapCm = MapScale * 100.0;
+	TArray<FVector, TInlineAllocator<97>> PointsM;
 	for (const FCosmVesselRecord& Record : Swarm->GetRecords())
 	{
 		const FCosmBodyInfo* Body = BodyMap.Find(Record.Body.Handle);
@@ -860,17 +935,16 @@ FName ACosm3DMapPawn::HitTestSwarmOrbitAtScreen(APlayerController* PC) const
 		}
 		FVector2D PrevScreen;
 		bool bHavePrev = false;
-		for (int32 Index = 0; Index <= Segments; ++Index)
+		PointsM.SetNumUninitialized(SwarmOrbitSegments(Record.Elements, *Body, ToMapCm, OrbitDistanceCm) + 1);
+		if (!SampleSwarmOutline(Record.Elements, Body->GM, PointsM))
 		{
-			CosmKepler::FOrbitalState State;
-			const double M = TwoPi * static_cast<double>(Index) / Segments;
-			if (!SampleEllipse(Record.Elements, Body->GM, M, State))
-			{
-				break;
-			}
+			continue;
+		}
+		for (const FVector& PointM : PointsM)
+		{
 			FVector2D Screen;
-			if (!ProjectUniverseToScreen(
-				Body->UniPosM + State.PosM, Screen))
+			const FVector WorldCm = RootWorldCm + (Body->UniPosM - RootBodyUniM + PointM) * ToMapCm;
+			if (!Projection.Project(*PC, WorldCm, Screen))
 			{
 				bHavePrev = false;
 				continue;
@@ -1467,7 +1541,6 @@ void ACosm3DMapPawn::DrawSatellitePoints()
 	LastSatellitePointRefreshSec = NowSec;
 	LastSatellitePointCount = Swarm->Num();
 	SatelliteInstances->SetVisibility(true);
-	SatelliteInstances->ClearInstances();
 	const float PointSizeCm = FMath::Max(
 		GetMapLineThickness() * 0.35f
 		* (Swarm->Num() > 2000 ? 0.65f : 1.0f), 1.5f);
@@ -1494,7 +1567,15 @@ void ACosm3DMapPawn::DrawSatellitePoints()
 				FQuat::Identity, Point, Scale * 2.4f);
 		}
 	}
-	SatelliteInstances->AddInstances(Transforms, false, true);
+	if (SatelliteInstances->GetInstanceCount() == Transforms.Num())
+	{
+		SatelliteInstances->BatchUpdateInstancesTransforms(0, Transforms, true, true, true);
+	}
+	else
+	{
+		SatelliteInstances->ClearInstances();
+		SatelliteInstances->AddInstances(Transforms, false, true);
+	}
 	if (SatelliteIcons)
 	{
 		SatelliteIcons->ClearInstances();
@@ -2037,7 +2118,12 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 	{
 		SwarmOrbits->SetVisibility(false);
 		SwarmOrbits->ClearBatch(0);
-	SwarmOrbits->ClearBatch(SwarmOrbitBatchId);
+		SwarmOrbits->ClearBatch(SwarmOrbitBatchId);
+		if (LastSwarmOrbitRevision == MAX_uint64)
+		{
+			return;
+		}
+		LastSwarmOrbitRevision = MAX_uint64;
 		for (UProceduralMeshComponent* Mesh : SwarmBodyOrbitMeshes)
 		{
 			if (Mesh)
@@ -2056,13 +2142,11 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 		BodyMap.Add(Info.Handle.Handle, Info);
 	}
 
-	// Orbit shapes are fixed in each parent's local frame.  Build one GPU
-	// ribbon mesh per body only when the swarm count changes, then update the
-	// few body transforms every frame.  This removes the 10k-orbit CPU rebuild.
+	// Parent-local ribbons stay valid until an orbit or its display detail changes.
 	const int32 ZoomTier = FMath::RoundToInt(
 		FMath::Log2(FMath::Max(OrbitDistanceCm, 1.0)));
-	if (LastSwarmOrbitRecordCount != Swarm->Num()
-		|| LastSwarmOrbitZoomTier != ZoomTier)
+	if (bShowAllSwarmOrbits && (LastSwarmOrbitRevision != Swarm->GetOrbitRevision()
+		|| LastSwarmOrbitZoomTier != ZoomTier))
 	{
 		LastSwarmOrbitZoomTier = ZoomTier;
 		for (UProceduralMeshComponent* Mesh : SwarmBodyOrbitMeshes)
@@ -2075,7 +2159,7 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 		}
 		SwarmBodyOrbitMeshes.Reset();
 		SwarmBodyOrbitHandles.Reset();
-		LastSwarmOrbitRecordCount = Swarm->Num();
+		LastSwarmOrbitRevision = Swarm->GetOrbitRevision();
 
 		struct FBodyOrbitBuild
 		{
@@ -2091,6 +2175,7 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 		const FLinearColor DimColor(0.10f, 0.20f, 0.28f, 1.0f);
 		int32 TotalOrbitSegments = 0;
 		int32 MaxOrbitSegments = 0;
+		TArray<FVector, TInlineAllocator<97>> PointsM;
 		for (const FCosmVesselRecord& Record : Swarm->GetRecords())
 		{
 			const FCosmBodyInfo* Body = BodyMap.Find(Record.Body.Handle);
@@ -2098,38 +2183,19 @@ void ACosm3DMapPawn::DrawSwarmOrbits()
 			{
 				continue;
 			}
-			const double BodyRadius = FMath::Max(
-				Body->SurfaceRadiusM, Body->VisualRadiusM);
-			const double OrbitRatio = BodyRadius > 0.0
-				? Record.Elements.SemiMajorAxisM / BodyRadius : 1.0;
-			const double ScreenRadius = FMath::Max(
-				Record.Elements.SemiMajorAxisM * ToMapCm
-				/ FMath::Max(OrbitDistanceCm, 1.0) * 900.0, 1.0);
-			const int32 Segments = FMath::Clamp(
-				FMath::RoundToInt(
-					12.0 + 8.0 * FMath::Log2(FMath::Max(OrbitRatio, 1.0))
-					+ Record.Elements.Eccentricity * 24.0
-					+ FMath::Sqrt(ScreenRadius) * 0.5),
-				16, 96);
+			const int32 Segments = SwarmOrbitSegments(Record.Elements, *Body, ToMapCm, OrbitDistanceCm);
+			PointsM.SetNumUninitialized(Segments + 1);
+			if (!SampleSwarmOutline(Record.Elements, Body->GM, PointsM))
+			{
+				continue;
+			}
 			TotalOrbitSegments += Segments;
 			MaxOrbitSegments = FMath::Max(MaxOrbitSegments, Segments);
 			FBodyOrbitBuild& Build = Builds.FindOrAdd(Record.Body.Handle);
-			TArray<FVector> Points;
-			Points.SetNum(Segments + 1);
-			for (int32 Index = 0; Index <= Segments; ++Index)
-			{
-				CosmKepler::FOrbitalState State;
-				const double M = TwoPi * static_cast<double>(Index) / Segments;
-				if (!SampleEllipse(Record.Elements, Body->GM, M, State))
-				{
-					break;
-				}
-				Points[Index] = State.PosM * ToMapCm;
-			}
 			for (int32 Index = 0; Index < Segments; ++Index)
 			{
-				const FVector& P0 = Points[Index];
-				const FVector& P1 = Points[Index + 1];
+				const FVector P0 = PointsM[Index] * ToMapCm;
+				const FVector P1 = PointsM[Index + 1] * ToMapCm;
 				const FVector Dir = (P1 - P0).GetSafeNormal();
 				FVector Side = FVector::CrossProduct(Dir, FVector::UpVector);
 				if (Side.IsNearlyZero())
@@ -2271,6 +2337,11 @@ void ACosm3DMapPawn::DrawSignalLinks()
 {
 	if (!bShowSignalLinks)
 	{
+		if (SignalRouteMesh && SignalRouteMesh->IsVisible())
+		{
+			SignalRouteMesh->SetVisibility(false);
+			LastSignalRouteMeshSec = -1.0;
+		}
 		return;
 	}
 	UWorld* World = GetWorld();
@@ -2280,21 +2351,34 @@ void ACosm3DMapPawn::DrawSignalLinks()
 	{
 		return;
 	}
-	// The map may tick before the signal subsystem; refresh endpoints right
-	// before projecting so lines land on the current planet/vessel positions.
-	Signal->SyncTerminalPositions();
 	const TArray<FCosmSignalTerminal>& Routed = Signal->GetRoutedTerminals();
 	const TArray<FCosmSignalTerminal>& Terminals =
 		Routed.IsEmpty() ? Signal->GetTerminals() : Routed;
 	const TArray<FCosmSignalBody>& SignalBodies = Signal->GetBodies();
 	const TArray<FCosmSignalTerminal>& AllTerminals = Signal->GetTerminals();
 	const bool bLargeSignalGraph = AllTerminals.Num() > 512;
+	if (bLargeSignalGraph && SignalRouteMesh)
+	{
+		const double NowSec = World->GetTimeSeconds();
+		if (LastSignalRouteMeshSec >= 0.0 && NowSec - LastSignalRouteMeshSec < 1.0)
+		{
+			return;
+		}
+		LastSignalRouteMeshSec = NowSec;
+	}
+	else if (SignalRouteMesh)
+	{
+		SignalRouteMesh->SetVisibility(false);
+		LastSignalRouteMeshSec = -1.0;
+	}
 	if (Terminals.Num() < 2)
 	{
 		return;
 	}
+	// Refresh positions immediately before drawing or rebuilding the cached mesh.
+	Signal->SyncTerminalPositions();
 
-	TSet<FString> RouteEdges;
+	TSet<TPair<FName, FName>> RouteEdges;
 	TSet<FName> VisibleTerminalIds;
 	for (const FCosmSignalTerminal& Terminal : Terminals)
 	{
@@ -2312,7 +2396,7 @@ void ACosm3DMapPawn::DrawSignalLinks()
 		{
 			const FName& A = Status.Route.Path[Index];
 			const FName& B = Status.Route.Path[Index + 1];
-			RouteEdges.Add(A.ToString() + TEXT("|") + B.ToString());
+			RouteEdges.Add({A, B});
 		}
 	}
 
@@ -2324,14 +2408,6 @@ void ACosm3DMapPawn::DrawSignalLinks()
 
 	if (bLargeSignalGraph && SignalRouteMesh)
 	{
-		const double NowSec = World->GetTimeSeconds();
-		if (LastSignalRouteMeshSec >= 0.0
-			&& NowSec - LastSignalRouteMeshSec < 1.0)
-		{
-			SignalRouteMesh->SetVisibility(true);
-			return;
-		}
-		LastSignalRouteMeshSec = NowSec;
 		TMap<FName, FVector> Positions;
 		for (const FCosmSignalTerminal& Terminal : AllTerminals)
 		{
@@ -2345,16 +2421,10 @@ void ACosm3DMapPawn::DrawSignalLinks()
 		TArray<FProcMeshTangent> Tangents;
 		const float Width = FMath::Max(GetMapLineThickness() * 0.12f, 0.5f);
 		const FLinearColor Color(0.12f, 1.0f, 0.42f, 1.0f);
-		for (const FString& Edge : RouteEdges)
+		for (const TPair<FName, FName>& Edge : RouteEdges)
 		{
-			FString AText;
-			FString BText;
-			if (!Edge.Split(TEXT("|"), &AText, &BText))
-			{
-				continue;
-			}
-			const FVector* A = Positions.Find(FName(*AText));
-			const FVector* B = Positions.Find(FName(*BText));
+			const FVector* A = Positions.Find(Edge.Key);
+			const FVector* B = Positions.Find(Edge.Value);
 			if (!A || !B)
 			{
 				continue;
@@ -2401,11 +2471,6 @@ void ACosm3DMapPawn::DrawSignalLinks()
 		}
 		return;
 	}
-	if (SignalRouteMesh)
-	{
-		SignalRouteMesh->SetVisibility(false);
-	}
-
 	int32 DrawnLines = 0;
 	constexpr int32 MaxNetworkLines = 900;
 	// Same screen-space DrawMapLine path as the orbit lines; scale the pixel
@@ -2440,9 +2505,8 @@ void ACosm3DMapPawn::DrawSignalLinks()
 			{
 				continue;
 			}
-			const bool bRoute = RouteEdges.Contains(
-				Terminals[A].Id.ToString() + TEXT("|")
-				+ Terminals[B].Id.ToString());
+			const bool bRoute = RouteEdges.Contains({Terminals[A].Id, Terminals[B].Id})
+				|| RouteEdges.Contains({Terminals[B].Id, Terminals[A].Id});
 			if (!bRoute && DrawnLines >= MaxNetworkLines)
 			{
 				continue;

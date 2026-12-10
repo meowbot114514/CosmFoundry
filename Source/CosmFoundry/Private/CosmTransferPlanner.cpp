@@ -755,7 +755,12 @@ namespace CosmTransferPlanner
 				CaptureDv / 1000.0, OutPlan.DeltaVMps / 1000.0);
 			return true;
 		}
-		return BuildEscapePlan(Orbit, Vessel, Step, OutPlan);
+		if (!BuildEscapePlan(Orbit, Vessel, Step, OutPlan)) { return false; }
+		if (Step.Kind == ECosmTransferLegKind::Sibling && !OutPlan.bTargetIsCenter)
+		{
+			OptimizeSiblingWindow(Orbit, Vessel, OutPlan);
+		}
+		return true;
 	}
 
 	bool EvaluateMissionConic(
@@ -837,7 +842,7 @@ namespace CosmTransferPlanner
 	}
 
 	bool BuildManeuverNode(const UCosmOrbitSubsystem& Orbit, FCosmManeuverNode& Node,
-		const FOrbitalElements& BaseElements, FCosmBodyHandle ParentBody, double Now, double NodeTimeSec)
+		const FOrbitalElements& BaseElements, FCosmBodyHandle ParentBody, double Now, double NodeTimeSec, ENodeTimeRange Range)
 	{
 		FCosmBodyInfo ParentInfo;
 		if (!Orbit.GetBodyInfo(ParentBody, ParentInfo) || ParentInfo.GM <= 0.0)
@@ -862,7 +867,8 @@ namespace CosmTransferPlanner
 		const double MaxTime = Now + (bHyperbolicBase
 			? FMath::Max(Period * 0.5, 172800.0)
 			: FMath::Max(Period * 1.5, 60.0));
-		NodeTimeSec = FMath::Clamp(NodeTimeSec, MinTime, MaxTime);
+		if (!FMath::IsFinite(NodeTimeSec)) { Node.bValid = false; return false; }
+		NodeTimeSec = Range == ENodeTimeRange::ScheduledEvent ? FMath::Max(NodeTimeSec, MinTime) : FMath::Clamp(NodeTimeSec, MinTime, MaxTime);
 
 		Node.bValid = true;
 		Node.ParentBody = ParentBody;

@@ -1,4 +1,5 @@
 #include "CosmFlightControlSubsystem.h"
+#include "CosmEncounterWindow.h"
 
 #include "CosmArchTrace.h"
 #include "CosmKepler.h"
@@ -108,7 +109,8 @@ namespace
 			State.ActiveManeuverNode.bValid = false;
 			return false;
 		}
-		return BuildManeuverNode(*Orbit, State.ActiveManeuverNode, Elements, Parent, Time->GetUniverseTime(), TimeSec);
+		return BuildManeuverNode(*Orbit, State.ActiveManeuverNode, Elements, Parent, Time->GetUniverseTime(), TimeSec,
+			State.ActiveTransferPlan.bOptimizedWindow ? CosmTransferPlanner::ENodeTimeRange::ScheduledEvent : CosmTransferPlanner::ENodeTimeRange::MapArc);
 	}
 
 	void FCosmAutomaticTransfer::RequestWarp(int32 Index) const
@@ -131,7 +133,7 @@ namespace
 	{
 		double BurnSec = 0.0;
 		FString Error;
-		if (!Control.BeginNodeBurn(*Vessel, State.ActiveManeuverNode, true, true, {}, BurnSec, Error))
+		if (!Control.BeginNodeBurn(*Vessel, State.ActiveManeuverNode, true, true, {}, BurnSec, Error, ECosmFlightCommandSource::Transfer))
 		{
 			DisableAutoTransfer();
 			State.AutoTransferStatus = Error;
@@ -139,7 +141,9 @@ namespace
 			return;
 		}
 		State.bAutoTransferBurn = true;
-		RequestWarp(State.bNodeBurnWaiting && Vessel->IsOnRails() ? UCosmFlightControlSubsystem::MaxNodeWarpIndex : 0);
+		const int32 WaitingWarp = State.ActiveTransferPlan.bOptimizedWindow ? UCosmTimeSubsystem::GetWarpRates().Num() - 1
+			: UCosmFlightControlSubsystem::MaxNodeWarpIndex;
+		RequestWarp(State.bNodeBurnWaiting && Vessel->IsOnRails() ? WaitingWarp : 0);
 		UE_LOG(LogTemp, Display, TEXT("CosmAuto: armed %s at T=%.1f s (%.1f s burn)"),
 			*Vessel->GetName(), State.NodeBurnIgnitionTime, BurnSec);
 	}
@@ -150,12 +154,20 @@ namespace
 		{
 			if (State.CompletedBurn)
 			{
+				const FString Error = MoveTemp(State.CompletedBurn->Error);
 				State.CompletedBurn.Reset();
 				State.bAutoTransferBurn = false;
 				State.ActiveManeuverNode = FCosmManeuverNode{};
 				State.ManeuverNodeChain.Reset();
 				State.SelectedManeuverStage = 0;
 				Vessel->SetSasNodeTarget(FVector::ZeroVector, false);
+				if (!Error.IsEmpty())
+				{
+					DisableAutoTransfer();
+					State.AutoTransferStatus = Error;
+					ShowMessage(Error, FColor::Orange);
+					return;
+				}
 			}
 			else if (State.bNodeBurnActive && !State.bNodeBurnWaiting)
 			{
@@ -167,7 +179,7 @@ namespace
 
 	double FCosmAutomaticTransfer::GetWarpCap() const
 	{
-		if (!State.bAutoTransferActive)
+		if (!State.bAutoTransferActive && !State.bNodeBurnActive)
 		{
 			return 100000.0;
 		}
@@ -175,7 +187,7 @@ namespace
 		{
 			return 1.0;
 		}
-		if (State.bAutoTransferBurn && State.bNodeBurnActive)
+		if (State.bNodeBurnActive)
 		{
 			return State.bNodeBurnWaiting
 				? FMath::Max(1.0, State.NodeBurnIgnitionTime - Time->GetUniverseTime()) : 1.0;
@@ -1434,6 +1446,13 @@ namespace
 		const double VHyp = FMath::Sqrt(
 			VInf.SizeSquared() + 2.0 * Origin.GM / R);
 		FVector VDesired = VInfDir * VHyp;
+		if (Plan.bOptimizedWindow && !CosmEncounterWindow::EscapeVelocity(
+			{State.ActiveManeuverNode.BasePosRelM, State.ActiveManeuverNode.BaseVelRelM}, Origin.GM, VInf,
+			Origin.SurfaceRadiusM + Origin.AtmosphereTopM + 5000.0, VDesired))
+		{
+			OutMessage = TEXT("Departure orbit changed; refresh the transfer window");
+			return false;
+		}
 		// A purely radial desired velocity has zero angular momentum and cannot
 		// be represented by the conic rails; add a tiny tangential component.
 		if (FVector::CrossProduct(
@@ -1828,10 +1847,9 @@ namespace
 				if (!Vessel->IsOnRails() && State.AutoTransferPhaseStartSec > 0.0
 					&& Now - State.AutoTransferPhaseStartSec > 20.0)
 				{
-					ShowMessage(
-						TEXT("AUTO TRANSFER: lost the coast orbit (manual/below rails)"),
-						FColor::Orange);
 					DisableAutoTransfer();
+					State.AutoTransferStatus = TEXT("Lost the coast orbit (manual/below rails)");
+					ShowMessage(State.AutoTransferStatus, FColor::Orange);
 					return;
 				}
 			}
@@ -2113,10 +2131,12 @@ namespace
 					{
 						continue;
 					}
-					for (int32 Step = 0; Step <= 24; ++Step)
+					// Include the selected arrival epoch when correcting from the actual SOI exit.
+					for (int32 Step = State.ActiveTransferPlan.bOptimizedWindow ? -1 : 0; Step <= 24; ++Step)
 					{
-						const double Tof = HohmannT
+						const double Tof = Step < 0 ? State.ActiveTransferPlan.ArrivalTimeSec - Dep : HohmannT
 							* (0.35 + 2.05 * static_cast<double>(Step) / 24.0);
+						if (Tof <= 1.0) { continue; }
 						const double Arr = Dep + Tof;
 						CosmKepler::FOrbitalState TArr;
 						if (!CosmKepler::SolveState(
@@ -2339,7 +2359,9 @@ namespace
 					return;
 				}
 
+				const bool bOptimizedWindow = State.ActiveTransferPlan.bOptimizedWindow;
 				State.ActiveTransferPlan = FCosmTransferPlan();
+				State.ActiveTransferPlan.bOptimizedWindow = bOptimizedWindow;
 				State.ActiveTransferPlan.bValid = true;
 				State.ActiveTransferPlan.bLocalMoonTransfer = true;
 				State.ActiveTransferPlan.bTargetIsCenter = false;
@@ -2535,8 +2557,10 @@ namespace
 
 }
 
-void UCosmFlightControlSubsystem::StartAutoTransfer(AVessel& Vessel, FCosmBodyHandle Target)
+void UCosmFlightControlSubsystem::StartAutoTransfer(AVessel& Vessel, FCosmBodyHandle Target, ECosmFlightCommandSource Source)
 {
+	if (ReadState(&Vessel).HasGuidanceTask()) { EditState(&Vessel).AutoTransferStatus = TEXT("Stop the active guidance before starting a transfer"); return; }
+	if (Source == ECosmFlightCommandSource::Pilot && ReadState(&Vessel).HasRunningScript()) { CancelMissionScript(Vessel); }
 	FCosmAutomaticTransfer Transfer(*this, Vessel, EditState(&Vessel), WarpVessel.Get() == &Vessel);
 	Transfer.StartAutoTransferTo(Target);
 	if (UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>())
@@ -2564,17 +2588,29 @@ bool UCosmFlightControlSubsystem::CreateLunarCaptureNode(AVessel& Vessel, const 
 	return Transfer.CreateLunarCaptureNode(Moon, OutMessage);
 }
 
-void UCosmFlightControlSubsystem::AdvanceTransfers()
+void UCosmFlightControlSubsystem::UpdateTransfers(bool bAdvance)
 {
 	double Cap = 100000.0;
 	for (auto& Entry : States)
 	{
 		AVessel* Vessel = Entry.Key.Get();
-		if (Vessel && Entry.Value.bAutoTransferActive)
+		if (Vessel && Entry.Value.Rendezvous && Entry.Value.Rendezvous->IsRunning() && !Entry.Value.bNodeBurnActive)
 		{
-			FCosmAutomaticTransfer Transfer(*this, *Vessel, Entry.Value, WarpVessel.Get() == Vessel);
-			Transfer.Advance();
-			Cap = FMath::Min(Cap, Transfer.GetWarpCap());
+			const auto& Task = *Entry.Value.Rendezvous;
+			const double TimeLeft = Task.ArrivalSec - GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime();
+			Cap = FMath::Min(Cap, Task.Phase == ECosmRendezvousPhase::Coast ? FMath::Clamp(TimeLeft * 0.5, 1.0, 1000.0) : 1.0);
+		}
+		if (Vessel && Entry.Value.Landing && Entry.Value.Landing->IsRunning())
+		{
+			const auto& Landing = *Entry.Value.Landing;
+			const double Remaining = Landing.ApproachTimeSec - GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime();
+			Cap = FMath::Min(Cap, Landing.Phase == ECosmLandingPhase::Coast ? FMath::Clamp(Remaining, 1.0, 1000.0) : 1.0);
+		}
+		if (Vessel && (Entry.Value.bAutoTransferActive || Entry.Value.bNodeBurnActive))
+		{
+			FCosmAutomaticTransfer Flight(*this, *Vessel, Entry.Value, WarpVessel.Get() == Vessel);
+			if (bAdvance && Entry.Value.bAutoTransferActive) { Flight.Advance(); }
+			Cap = FMath::Min(Cap, Flight.GetWarpCap());
 		}
 	}
 	GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->SetFlightWarpRateCap(Cap);

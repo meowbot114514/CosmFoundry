@@ -1,0 +1,97 @@
+#include "CosmFlightSurface.h"
+
+#include "CosmOrbitSubsystem.h"
+#include "CosmPlanetActor.h"
+#include "CosmPlanetSceneSubsystem.h"
+#include "CosmVesselActor.h"
+#include "Engine/World.h"
+
+bool CosmFlightSurface::SampleContact(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec,
+	const FVector& RelativeM, FCosmSurfaceSample& Out)
+{
+	if (!Planet.SampleSurface(Body, EpochSec, RelativeM, Out)) { return false; }
+	if (RelativeM.Size() - Out.DatumRadiusM < 5000.0)
+	{
+		const FVector Up = Out.GetRadialUp();
+		const FVector Ref = FMath::Abs(Up.Z) > 0.9 ? FVector::ForwardVector : FVector::UpVector;
+		const FVector T1 = FVector::CrossProduct(Up, Ref).GetSafeNormal();
+		const FVector T2 = FVector::CrossProduct(Up, T1);
+		for (int32 I = 0; I < 8; ++I)
+		{
+			const double Angle = UE_DOUBLE_TWO_PI * I / 8.0;
+			const FVector Direction = (Up + (T1 * FMath::Cos(Angle) + T2 * FMath::Sin(Angle)) * 0.00006).GetSafeNormal();
+			Out.TerrainHeightM = FMath::Max(Out.TerrainHeightM, Planet.GetHeightAtDirMeters(Direction));
+		}
+	}
+	return true;
+}
+
+bool CosmFlightSurface::PredictCoast(const AVessel& Ship, FCoastContact& Out, FString& Error)
+{
+	const double StartSec = Ship.GetStateUniverseTimeSec();
+	const auto* Orbit = Ship.GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+	const FCosmBodyHandle Body = Ship.GetVelocityReferenceBody();
+	const ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(Ship.GetWorld(), Body);
+	FCosmBodyInfo Info;
+	FVector Position, Velocity;
+	if (!Planet || !Orbit->GetBodyInfoAtTime(Body, StartSec, Info) || !Info.bHasSurface || Info.GM <= 0.0
+		|| !Ship.GetBodyRelativeState(Body, Position, Velocity))
+	{
+		Error = TEXT("No surface for this reference body");
+		return false;
+	}
+	const double Mass = Ship.GetWetMassKg();
+	auto Acceleration = [&](const FVector& P, const FVector& V)
+	{
+		const double R = FMath::Max(P.Size(), 1.0);
+		return -P * (Info.GM / (R * R * R)) + Ship.SampleAeroAcceleration(Info, R - Info.SurfaceRadiusM, V, Mass);
+	};
+	auto MeasureClearance = [&](const FVector& P, double Time, double& HeightM)
+	{
+		FCosmSurfaceSample Sample;
+		if (P.ContainsNaN() || !SampleContact(*Planet, Body, Time, P, Sample))
+		{
+			Error = TEXT("Terrain unavailable along this coast");
+			return false;
+		}
+		HeightM = P.Size() - Sample.DatumRadiusM - Sample.GetSurfaceHeightM() - Ship.GetGroundContactClearanceM();
+		return true;
+	};
+	const double PeriodScale = UE_DOUBLE_TWO_PI * FMath::Sqrt(FMath::Pow(Position.Size(), 3.0) / Info.GM);
+	double EndSec = StartSec + FMath::Clamp(PeriodScale * 1.5, 600.0, 3.0 * 86400.0);
+	FOrbitalElements Elements;
+	if (CosmKepler::StateToElements(Position, Velocity, Info.GM, StartSec, Elements) && Elements.SemiMajorAxisM > 0.0)
+	{
+		EndSec = StartSec + FMath::Clamp(UE_DOUBLE_TWO_PI * FMath::Sqrt(FMath::Pow(Elements.SemiMajorAxisM, 3.0) / Info.GM) * 1.2, 600.0, 3.0 * 86400.0);
+	}
+	double Time = StartSec;
+	double Height;
+	if (!MeasureClearance(Position, Time, Height)) { return false; }
+	for (int32 Step = 0; Step < 8192 && Time < EndSec; ++Step)
+	{
+		if (Height <= 0.0) { Out = {Time, Position, Velocity}; return true; }
+		const FVector A = Acceleration(Position, Velocity);
+		const double RadialSpeed = FMath::Abs(Position.GetSafeNormal() | Velocity);
+		const double MaxStep = Position.Size() - Info.SurfaceRadiusM < Info.AtmosphereTopM ? 2.0 : 60.0;
+		const double Dt = FMath::Min3(FMath::Clamp(0.2 * Height / FMath::Max(RadialSpeed, 10.0), 0.05, MaxStep),
+			FMath::Max(0.05, 0.025 * FMath::Sqrt(Position.SizeSquared() * Position.Size() / Info.GM)), EndSec - Time);
+		const FVector MidVel = Velocity + A * (Dt * 0.5);
+		const FVector NextPos = Position + MidVel * Dt;
+		const FVector NextVel = Velocity + Acceleration(Position + Velocity * (Dt * 0.5), MidVel) * Dt;
+		double NextHeight;
+		if (!MeasureClearance(NextPos, Time + Dt, NextHeight)) { return false; }
+		if (NextHeight <= 0.0)
+		{
+			const double Fraction = Height / (Height - NextHeight);
+			Out = {Time + Dt * Fraction, FMath::Lerp(Position, NextPos, Fraction), FMath::Lerp(Velocity, NextVel, Fraction)};
+			return true;
+		}
+		if (Info.SOIRadiusM > 0.0 && NextPos.SizeSquared() > FMath::Square(Info.SOIRadiusM)) { break; }
+		Position = NextPos;
+		Velocity = NextVel;
+		Height = NextHeight;
+		Time += Dt;
+	}
+	Error = TEXT("No surface contact within the coast forecast");
+	return false;
+}

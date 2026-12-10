@@ -119,6 +119,7 @@ FName UCosmVesselSimulationSubsystem::AddRecord(
 	Record.Antennas = Antennas;
 	Record.bStress = bStress;
 	Record.bDeepSpace = bDeepSpace;
+	++OrbitRevision;
 	CosmPerf::AddCounter(GetSwarmPerfMetrics().AddRecordCount);
 	CosmPerf::SetGauge(GetSwarmPerfMetrics().RecordCount, Records.Num());
 	return Record.Id;
@@ -126,6 +127,7 @@ FName UCosmVesselSimulationSubsystem::AddRecord(
 
 void UCosmVesselSimulationSubsystem::ClearStressRecords()
 {
+	const int32 OldCount = Records.Num();
 	for (int32 Index = Records.Num() - 1; Index >= 0; --Index)
 	{
 		if (!Records[Index].bStress)
@@ -134,6 +136,10 @@ void UCosmVesselSimulationSubsystem::ClearStressRecords()
 		}
 		DeactivateRecord(Records[Index]);
 		Records.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+	}
+	if (OldCount != Records.Num())
+	{
+		++OrbitRevision;
 	}
 	if (ACosmVesselSwarmRenderer* Renderer = SwarmRenderer.Get())
 	{
@@ -169,10 +175,16 @@ AVessel* UCosmVesselSimulationSubsystem::PromoteRecord(FName Id)
 	return ActivateRecord(*Record);
 }
 
+bool UCosmVesselSimulationSubsystem::CanDemote(AVessel& Vessel) const
+{
+	return !Vessel.IsDocked() && Vessel.GetRcsRemainingSec() <= 0.0
+		&& (!ShouldRetainActor.IsBound() || !ShouldRetainActor.Execute(Vessel));
+}
+
 bool UCosmVesselSimulationSubsystem::DemoteRecord(FName Id)
 {
 	FCosmVesselRecord* Record = FindRecord(Id);
-	if (!Record || !Record->ActiveActor.IsValid())
+	if (!Record || !Record->ActiveActor.IsValid() || !CanDemote(*Record->ActiveActor.Get()))
 	{
 		return false;
 	}
@@ -182,7 +194,7 @@ bool UCosmVesselSimulationSubsystem::DemoteRecord(FName Id)
 
 bool UCosmVesselSimulationSubsystem::DemoteVessel(AVessel* Vessel)
 {
-	if (!Vessel)
+	if (!Vessel || !CanDemote(*Vessel))
 	{
 		return false;
 	}
@@ -200,16 +212,11 @@ bool UCosmVesselSimulationSubsystem::DemoteVessel(AVessel* Vessel)
 void UCosmVesselSimulationSubsystem::UpdateOrbits(
 	double UniverseTimeSec, bool bForce)
 {
-	FCosmPerfDurationScope PerfScope(GetSwarmPerfMetrics().UpdateOrbitsMs);
-	CosmPerf::AddCounter(GetSwarmPerfMetrics().UpdateOrbitsCount);
-	CosmPerf::SetGauge(GetSwarmPerfMetrics().RecordCount, Records.Num());
-	if (!bForce && LastOrbitUpdateSec >= 0.0
+	if (!bForce && LastOrbitUpdateSec >= 0.0 && UniverseTimeSec >= LastOrbitUpdateSec
 		&& UniverseTimeSec - LastOrbitUpdateSec < OrbitUpdateIntervalSec)
 	{
 		return;
 	}
-	LastOrbitUpdateSec = UniverseTimeSec;
-
 	UWorld* World = GetWorld();
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
@@ -217,11 +224,18 @@ void UCosmVesselSimulationSubsystem::UpdateOrbits(
 	{
 		return;
 	}
+	LastOrbitUpdateSec = UniverseTimeSec;
+	FCosmPerfDurationScope PerfScope(GetSwarmPerfMetrics().UpdateOrbitsMs);
+	CosmPerf::AddCounter(GetSwarmPerfMetrics().UpdateOrbitsCount);
 	TArray<FCosmBodyInfo> BodyInfos;
 	Orbit->GetAllBodies(BodyInfos);
 	CachedBodies.Reset();
-	for (const FCosmBodyInfo& Info : BodyInfos)
+	for (FCosmBodyInfo& Info : BodyInfos)
 	{
+		if (Info.UniverseTimeSec != UniverseTimeSec)
+		{
+			Orbit->GetBodyInfoAtTime(Info.Handle, UniverseTimeSec, Info);
+		}
 		CachedBodies.Add(Info.Handle.Handle, Info);
 	}
 
@@ -233,33 +247,28 @@ void UCosmVesselSimulationSubsystem::UpdateOrbits(
 			Record.VelocityMps = Actor->GetUniverseVelMps();
 			continue;
 		}
-		SolveRecord(Record, CachedBodies, UniverseTimeSec);
+		if (const FCosmBodyInfo* Body = CachedBodies.Find(Record.Body.Handle))
+		{
+			SolveRecord(Record, *Body, UniverseTimeSec);
+		}
 	}
 }
 
-void UCosmVesselSimulationSubsystem::SolveRecord(
+bool UCosmVesselSimulationSubsystem::SolveRecord(
 	FCosmVesselRecord& Record,
-	const TMap<uint32, FCosmBodyInfo>& Bodies,
+	const FCosmBodyInfo& Body,
 	double UniverseTimeSec)
 {
-	if (!Record.Body.IsValid())
-	{
-		return;
-	}
-	const FCosmBodyInfo* Body = Bodies.Find(Record.Body.Handle);
-	if (!Body || Body->GM <= 0.0)
-	{
-		return;
-	}
-	Record.EpochSec = UniverseTimeSec;
 	CosmKepler::FOrbitalState State;
 	if (!CosmKepler::SolveState(
-		Record.Elements, Body->GM, UniverseTimeSec, State))
+		Record.Elements, Body.GM, UniverseTimeSec, State))
 	{
-		return;
+		return false;
 	}
-	Record.PositionM = Body->UniPosM + State.PosM;
+	Record.PositionM = Body.UniPosM + State.PosM;
 	Record.VelocityMps = State.VelMps;
+	Record.EpochSec = UniverseTimeSec;
+	return true;
 }
 
 void UCosmVesselSimulationSubsystem::Tick(float DeltaSeconds)
@@ -285,6 +294,10 @@ void UCosmVesselSimulationSubsystem::Tick(float DeltaSeconds)
 	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
 	const double NowSec = Time ? Time->GetUniverseTime() : 0.0;
 	UpdateOrbits(NowSec);
+	if (Viewer == MapViewer.Get())
+	{
+		return;
+	}
 
 	UCosmOriginSubsystem* Origin =
 		World->GetSubsystem<UCosmOriginSubsystem>();
@@ -303,12 +316,17 @@ void UCosmVesselSimulationSubsystem::Tick(float DeltaSeconds)
 	PromoteNearby(Viewer, 5000.0, 8);
 	UpdateNearFieldRenderer(ViewerUniM, 50000.0);
 
-	}
+}
+
+void UCosmVesselSimulationSubsystem::SetMapViewer(APawn* InMapViewer)
+{
+	MapViewer = InMapViewer;
+}
 
 void UCosmVesselSimulationSubsystem::CollectCountMetrics(
 	UWorld* World, double NowReal)
 {
-	if (!World || (LastCountMetricsSec >= 0.0
+	if (!World || !CosmPerf::IsCapturing() || (LastCountMetricsSec >= 0.0
 		&& NowReal - LastCountMetricsSec < 1.0))
 	{
 		return;
@@ -366,6 +384,28 @@ void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
 		return;
 	}
 	ACosmVesselSwarmRenderer* Renderer = SwarmRenderer.Get();
+	constexpr int32 MaxNearInstances = 512;
+	const double RadiusSq = RadiusM * RadiusM;
+	TArray<FVector, TInlineAllocator<32>> NearWorldCm;
+	for (const FCosmVesselRecord& Record : Records)
+	{
+		if (!Record.IsActive() && FVector::DistSquared(Record.PositionM, ViewerUniM) <= RadiusSq)
+		{
+			NearWorldCm.Add(Origin->ToWorldCm(Record.PositionM));
+			if (NearWorldCm.Num() == MaxNearInstances)
+			{
+				break;
+			}
+		}
+	}
+	if (NearWorldCm.IsEmpty())
+	{
+		if (Renderer)
+		{
+			Renderer->ClearInstances();
+		}
+		return;
+	}
 	if (!Renderer)
 	{
 		Renderer = World->SpawnActor<ACosmVesselSwarmRenderer>();
@@ -378,12 +418,14 @@ void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
 	}
 	UStaticMesh* ProxyMesh = nullptr;
 	FVector ProxyScale(1.0, 1.0, 1.0);
+	TSet<const UVesselDefinition*> CheckedDefinitions;
 	for (const FCosmVesselRecord& Record : Records)
 	{
-		if (!IsValid(Record.Definition))
+		if (!IsValid(Record.Definition) || CheckedDefinitions.Contains(Record.Definition))
 		{
 			continue;
 		}
+		CheckedDefinitions.Add(Record.Definition);
 		for (const FCosmVesselPartInstance& Instance : Record.Definition->Parts)
 		{
 			if (Instance.Part && !Instance.Part->Mesh.IsNull())
@@ -405,25 +447,10 @@ void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
 	{
 		Renderer->SetProxyMesh(ProxyMesh);
 	}
-	const double RadiusSq = RadiusM * RadiusM;
 	TArray<FTransform> Transforms;
-	constexpr int32 MaxNearInstances = 512;
-	Transforms.Reserve(FMath::Min(Records.Num(), MaxNearInstances));
-	for (const FCosmVesselRecord& Record : Records)
+	Transforms.Reserve(NearWorldCm.Num());
+	for (const FVector& WorldCm : NearWorldCm)
 	{
-		if (Transforms.Num() >= MaxNearInstances)
-		{
-			break;
-		}
-		if (Record.IsActive())
-		{
-			continue;
-		}
-		if (FVector::DistSquared(Record.PositionM, ViewerUniM) > RadiusSq)
-		{
-			continue;
-		}
-		const FVector WorldCm = Origin->ToWorldCm(Record.PositionM);
 		Transforms.Emplace(FRotator::ZeroRotator, WorldCm, ProxyScale);
 	}
 	Renderer->UpdateInstances(Transforms);
@@ -459,7 +486,7 @@ void UCosmVesselSimulationSubsystem::PromoteNearby(
 			}
 			const double DistSq =
 				FVector::DistSquared(Record.PositionM, ViewerUniM);
-			if (DistSq > DemoteSq)
+			if (DistSq > DemoteSq && CanDemote(*Record.ActiveActor.Get()))
 			{
 				DeactivateRecord(Record);
 				--ActiveCount;
@@ -498,6 +525,14 @@ AVessel* UCosmVesselSimulationSubsystem::ActivateRecord(FCosmVesselRecord& Recor
 	{
 		return nullptr;
 	}
+	const UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+	const UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	FCosmBodyInfo Parent;
+	if (!Time || !Orbit || !Orbit->GetBodyInfoAtTime(Record.Body, Time->GetUniverseTime(), Parent)
+		|| !SolveRecord(Record, Parent, Time->GetUniverseTime()))
+	{
+		return nullptr;
+	}
 	AVessel* Vessel = World->SpawnActorDeferred<AVessel>(
 		AVessel::StaticClass(), FTransform::Identity, nullptr, nullptr,
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -507,7 +542,10 @@ AVessel* UCosmVesselSimulationSubsystem::ActivateRecord(FCosmVesselRecord& Recor
 	}
 	Vessel->SetVesselDefinition(Record.Definition);
 	Vessel->FinishSpawning(FTransform::Identity);
-	Vessel->Tags.Add(TEXT("CosmStressSatellite"));
+	if (Record.bStress)
+	{
+		Vessel->Tags.Add(TEXT("CosmStressSatellite"));
+	}
 	Vessel->Tags.Add(TEXT("CosmVesselRecordActor"));
 	Vessel->InitializeInUniverse(Record.PositionM, Record.VelocityMps);
 	if (!Vessel->ForceRailsStateAround(
@@ -521,10 +559,6 @@ AVessel* UCosmVesselSimulationSubsystem::ActivateRecord(FCosmVesselRecord& Recor
 		Vessel->ApplyRuntimeState(Record.RuntimeState);
 	}
 	Record.ActiveActor = Vessel;
-	// A signal satellite is much smaller than a launch vehicle.  The default
-	// 50 m spring arm makes it a sub-pixel dot when possessed, which reads as
-	// an empty camera.
-	Vessel->SetViewerCameraDistance(900.0f, FVector(0.0, 0.0, 120.0));
 	return Vessel;
 }
 
@@ -553,12 +587,13 @@ void UCosmVesselSimulationSubsystem::DeactivateRecord(FCosmVesselRecord& Record)
 			FOrbitalElements Elements;
 			if (CosmKepler::StateToElements(
 				Record.PositionM - Info.UniPosM,
-				Record.VelocityMps - Info.UniVelMps,
+				Record.VelocityMps,
 				Info.GM, NowSec, Elements))
 			{
 				Record.Elements = Elements;
 				Record.Body = Body;
 				Record.EpochSec = NowSec;
+				++OrbitRevision;
 			}
 		}
 	}

@@ -26,8 +26,11 @@ namespace CosmTransferPlanner
 	double TimeToApsisFromElements(const FOrbitalElements& Elements, double Mu, double NowSec, bool bApoapsis);
 	double TimeToPeriapsisFromElements(const FOrbitalElements& Elements, double Mu, double NowSec);
 
+	/** Hand-edited nodes stay within the current map arc. A scheduled ephemeris event may be many revolutions away. */
+	enum class ENodeTimeRange : uint8 { MapArc, ScheduledEvent };
 	bool BuildManeuverNode(const UCosmOrbitSubsystem& Orbit, FCosmManeuverNode& Node,
-		const FOrbitalElements& BaseElements, FCosmBodyHandle ParentBody, double Now, double NodeTimeSec);
+		const FOrbitalElements& BaseElements, FCosmBodyHandle ParentBody, double Now, double NodeTimeSec,
+		ENodeTimeRange Range = ENodeTimeRange::MapArc);
 	FString DescribeRoute(const TArray<FCosmTransferRouteStep>& Route, int32 StepIndex);
 
 	bool BuildRoute(const UCosmOrbitSubsystem& Orbit, FCosmBodyHandle Start, FCosmBodyHandle Target,
@@ -36,4 +39,5 @@ namespace CosmTransferPlanner
 		FCosmTransferPlan& OutPlan);
 	bool BuildLegPlan(const UCosmOrbitSubsystem& Orbit, const AVessel& Vessel, const FCosmTransferRouteStep& Step,
 		FCosmTransferPlan& OutPlan);
+	bool OptimizeSiblingWindow(const UCosmOrbitSubsystem& Orbit, const AVessel& Vessel, FCosmTransferPlan& InOut);
 }

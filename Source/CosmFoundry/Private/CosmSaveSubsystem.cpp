@@ -7,12 +7,14 @@
 #include "CosmPlanetActor.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmFlightControlSubsystem.h"
+#include "CosmFlightRecorderSubsystem.h"
 #include "CosmFoundryGameMode.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmSaveGame.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmPlayerController.h"
+#include "CosmSurfaceFlyer.h"
 #include "CosmSurfaceRocket.h"
 #include "CosmSurfaceRules.h"
 #include "CosmTimeSubsystem.h"
@@ -196,6 +198,7 @@ namespace
 			Vessel.RestorePersistentId(Save.PersistentId);
 		}
 		Vessel.CutThrottle();
+		Vessel.StopRcs();
 		Vessel.SetActorRotation(Save.Rotation);
 		if (Save.bHasStageFuelState)
 		{
@@ -290,6 +293,11 @@ bool UCosmSaveSubsystem::QueueSurfaceRestore(UCosmSaveGame& Save, FString& OutEr
 		return false;
 	}
 	const FCosmSurfaceRocketState& State = Save.SurfaceRocket;
+	if (Save.SurveyFlight && (!Save.SurveyFlight->IsValid() || State.bControlled))
+	{
+		OutError = TEXT("Invalid survey aircraft state or conflicting pilot in surface save");
+		return false;
+	}
 	const FCosmLandingSite& Site = Save.Session.Landing;
 	if (!Site.bValid || Site.PlanetName.IsEmpty() || Site.Direction.ContainsNaN()
 		|| !State.PersistentId.IsValid() || State.PadLocalM.ContainsNaN() || State.PositionM.ContainsNaN()
@@ -358,19 +366,21 @@ const FCosmSurfaceRocketState* UCosmSaveSubsystem::GetPendingSurfaceState() cons
 	return PendingSurfaceSave ? &PendingSurfaceSave->SurfaceRocket : nullptr;
 }
 
-void UCosmSaveSubsystem::FinishSurfaceRestore(ACosmLocalMapActor& Map, ACosmSurfaceRocket& Rocket)
+TOptional<FCosmSurveyFlight> UCosmSaveSubsystem::FinishSurfaceRestore(ACosmLocalMapActor& Map, ACosmSurfaceRocket& Rocket)
 {
 	if (!PendingSurfaceSave || !PendingSurfaceCraft)
 	{
-		return;
+		return {};
 	}
 	Rocket.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->SetUniverseTime(PendingSurfaceSave->Header.UniverseTimeSec);
 	Rocket.RestoreSaveState(Map, *PendingSurfaceCraft, PendingSurfaceSave->SurfaceRocket);
 	UE_LOG(LogTemp, Display, TEXT("CosmSave: resumed surface rocket %s at %.1f m AGL"),
 		*Rocket.GetPersistentId().ToString(), Rocket.GetAGLM());
+	TOptional<FCosmSurveyFlight> SurveyFlight = PendingSurfaceSave->SurveyFlight;
 	PendingSurfaceSave = nullptr;
 	PendingSurfaceCraft = nullptr;
 	PendingSurfacePlanet = nullptr;
+	return SurveyFlight;
 }
 
 AVessel* UCosmSaveSubsystem::FindSaveVessel() const
@@ -475,10 +485,16 @@ bool UCosmSaveSubsystem::BuildSave(
 		}
 		return A.GetName() < B.GetName();
 	});
+	UCosmFlightControlSubsystem* Flight = World->GetSubsystem<UCosmFlightControlSubsystem>();
 	for (AVessel* Vessel : Vessels)
 	{
 		FCosmVesselSave VesselSave;
 		CaptureVesselSave(*Vessel, *Orbit, VesselSave, Vessel == ControlledVessel);
+		if (Vessel->IsDocked() && Vessel->GetDockingJoint()) { Save->DockingJoints.Add(*Vessel->GetDockingJoint()); }
+		if (!Flight->CaptureProgram(*Vessel, Save->FlightPrograms, OutError))
+		{
+			return false;
+		}
 		if (!CaptureParts(Vessel->GetVesselDefinition(), *Content, VesselSave.Parts, Save->Header.RequiredPackages, OutError))
 		{
 			return false;
@@ -486,6 +502,7 @@ bool UCosmSaveSubsystem::BuildSave(
 		Save->Vessels.Add(MoveTemp(VesselSave));
 	}
 
+	World->GetSubsystem<UCosmFlightRecorderSubsystem>()->Capture(Save->FlightLogs);
 	if (ControlledVessel)
 	{
 		FCosmPlayerSave& Player = Save->Player;
@@ -549,6 +566,12 @@ bool UCosmSaveSubsystem::BuildSave(
 			return false;
 		}
 		Rocket->CaptureSaveState(Save->SurfaceRocket);
+		const APlayerController* Pilot = World->GetFirstPlayerController();
+		if (const ACosmSurfaceFlyer* Aircraft = Pilot ? Cast<ACosmSurfaceFlyer>(Pilot->GetPawn()) : nullptr)
+		{
+			if (!Mode->GetLocalMap()) { OutError = TEXT("Missing survey aircraft reference tile"); return false; }
+			Save->SurveyFlight = Aircraft->CaptureFlight(*Mode->GetLocalMap());
+		}
 		if (!CaptureParts(Rocket->GetCraftDefinition(), *Content, Save->SurfaceRocket.Parts,
 			Save->Header.RequiredPackages, OutError))
 		{
@@ -804,6 +827,56 @@ bool UCosmSaveSubsystem::ApplySave(
 		}
 	}
 
+	// Resolve program references before changing the clock, spending fuel or replacing any live actors.
+	TMap<FGuid, const FVesselRestore*> ById;
+	for (const auto& Entry : Fleet) { ById.Add(Entry.Record->PersistentId, &Entry); }
+	TSet<FGuid> Coupled;
+	for (const auto& Link : Save.DockingJoints)
+	{
+		const auto* Host = ById.FindRef(Link.HostId);
+		const auto* Guest = ById.FindRef(Link.GuestId);
+		if (!Host || !Guest || Host->Frame != Guest->Frame || Guest->Record->bControlled || Coupled.Contains(Link.HostId) || Coupled.Contains(Link.GuestId)
+			|| !CosmDocking::ValidJoint(Link, Host->Definition, Host->Record->CurrentStage, Guest->Definition, Guest->Record->CurrentStage))
+		{
+			OutError = TEXT("Missing vessel, incompatible port or invalid pose in a docking connection");
+			return false;
+		}
+		Coupled.Add(Link.HostId);
+		Coupled.Add(Link.GuestId);
+	}
+	TMap<FGuid, FCosmVesselFlightState> FlightPrograms;
+	for (const FCosmFlightCheckpoint& Saved : Save.FlightPrograms)
+	{
+		if (!VesselIds.Contains(Saved.VesselId) || FlightPrograms.Contains(Saved.VesselId))
+		{
+			OutError = FString::Printf(TEXT("Missing or duplicate flight program vessel %s"), *Saved.VesselId.ToString());
+			return false;
+		}
+		if (!Saved.Resolve(BodyHandles, FlightPrograms.Add(Saved.VesselId), OutError))
+		{
+			return false;
+		}
+		const auto& Task = FlightPrograms.FindChecked(Saved.VesselId).Rendezvous;
+		if (Task && Task->IsRunning())
+		{
+			const auto* Ship = ById.FindRef(Saved.VesselId);
+			const auto* Target = ById.FindRef(Task->TargetId);
+			FCosmDockingPort A, B;
+			if (!Target || !Ship || Target == Ship || Target->Frame != Task->Body || Ship->Frame != Task->Body || Coupled.Contains(Task->TargetId)
+				|| Coupled.Contains(Saved.VesselId) || (Task->bDock && (!CosmDocking::ReadPort(Ship->Definition, Ship->Record->CurrentStage, Task->Port, A)
+					|| !CosmDocking::ReadPort(Target->Definition, Target->Record->CurrentStage, Task->TargetPort, B) || A.Size != B.Size)))
+			{
+				OutError = TEXT("Unresolvable rendezvous vessel or docking port");
+				return false;
+			}
+		}
+	}
+
+	if (!UCosmFlightRecorderSubsystem::Validate(Save.FlightLogs, VesselIds, BodyHandles, OutError))
+	{
+		return false;
+	}
+
 	FCosmVesselSave LegacyPlayer;
 	if (Fleet.IsEmpty() && Save.Player.bValid)
 	{
@@ -934,11 +1007,12 @@ bool UCosmSaveSubsystem::ApplySave(
 	}
 
 	AVessel* Controlled = nullptr;
+	TMap<FGuid, AVessel*> RestoredVessels;
 	UCosmFlightControlSubsystem* Flight = World->GetSubsystem<UCosmFlightControlSubsystem>();
+	Flight->ResetProgramsForLoad();
+	for (AVessel* Old : OldVessels) { if (Old->IsDocked()) { Old->Undock(false); } }
 	for (const FVesselRestore& Entry : Fleet)
 	{
-		Flight->CancelNodeBurn(Entry.Actor, true);
-		Flight->EditState(Entry.Actor) = FCosmVesselFlightState{};
 		if (Entry.Definition)
 		{
 			Entry.Actor->ApplyCraftDefinition(Entry.Definition);
@@ -946,6 +1020,7 @@ bool UCosmSaveSubsystem::ApplySave(
 		FCosmBodyInfo Frame;
 		Orbit->GetBodyInfo(Entry.Frame, Frame);
 		ApplyVesselSaveState(*Entry.Actor, *Entry.Record, Frame);
+		RestoredVessels.Add(Entry.Actor->GetPersistentId(), Entry.Actor);
 		Entry.Actor->SetActorHiddenInGame(false);
 		Entry.Actor->SetActorTickEnabled(true);
 		if (Entry.Record->bControlled || (Save.Header.Schema < 3 && Entry.Record->VesselName == Save.Player.VesselName))
@@ -969,8 +1044,38 @@ bool UCosmSaveSubsystem::ApplySave(
 		if (PlayerController && PlayerController->GetPawn() != Controlled)
 		{
 			PlayerController->Possess(Controlled);
+			// Possession may leave rails. A restored warp-to-ignition must continue
+			// on its saved conic until the executor enters manual flight itself.
+			if (!Controlled->IsOnRails() && FlightPrograms.Contains(Controlled->GetPersistentId()))
+			{
+				for (const FVesselRestore& Entry : Fleet)
+				{
+					if (Entry.Actor == Controlled && Entry.Record->bOnRails)
+					{
+						FCosmBodyInfo Frame;
+						Orbit->GetBodyInfo(Entry.Frame, Frame);
+						Controlled->ForceRailsStateAround(Entry.Frame, Frame.UniPosM + Entry.Record->BodyPositionM, Entry.Record->BodyVelocityMps);
+						break;
+					}
+				}
+			}
 		}
 	}
+	// Possession initializes the pilot's controls. Restore the saved commands afterwards.
+	for (const auto& Link : Save.DockingJoints)
+	{
+		RestoredVessels.FindChecked(Link.HostId)->RestoreDockingJoint(*RestoredVessels.FindChecked(Link.GuestId), Link);
+	}
+	for (const FCosmFlightCheckpoint& Saved : Save.FlightPrograms)
+	{
+		AVessel* Vessel = RestoredVessels.FindChecked(Saved.VesselId);
+		auto& Program = FlightPrograms.FindChecked(Saved.VesselId);
+		if (Program.Rendezvous) { Program.Rendezvous->Target = RestoredVessels.FindRef(Program.Rendezvous->TargetId); }
+		Flight->RestoreProgram(*Vessel, MoveTemp(Program), Saved.Steering);
+	}
+	Flight->SetWarpVessel(Controlled);
+	Flight->RefreshWarpCap();
+	World->GetSubsystem<UCosmFlightRecorderSubsystem>()->Restore(Save.FlightLogs, RestoredVessels);
 	if (!Save.Vessels.IsEmpty())
 	{
 		for (AVessel* Old : OldVessels)

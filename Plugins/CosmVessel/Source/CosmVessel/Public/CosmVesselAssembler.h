@@ -48,6 +48,10 @@ namespace CosmVesselAssembler
 	COSMVESSEL_API TArray<FCosmDecouplerLink> BuildDecouplerLinks(
 		const UVesselDefinition& Definition);
 
+	/** Resolve just the release being fired. Same-stage decouplers release one stage together. */
+	COSMVESSEL_API bool FindStageDecouplerLink(
+		const UVesselDefinition& Definition, int32 Stage, FCosmDecouplerLink& OutLink);
+
 	/** Clone selected parts into a new definition with stage numbers rebased
 	 *  so the lowest child stage becomes 0. */
 	COSMVESSEL_API UVesselDefinition* BuildSubVesselDefinition(
@@ -57,8 +61,8 @@ namespace CosmVesselAssembler
 		int32& OutMinStage);
 
 	/**
-	 * Spawn primitive part meshes attached to AttachRoot. OutMeshes and
-	 * OutStages are parallel; the caller owns/keeps them alive.
+	 * Spawn part visuals attached to AttachRoot. Large designs use instanced batches
+	 * of like parts within a stage. OutMeshes and OutStages are parallel.
 	 */
 	COSMVESSEL_API void BuildPartVisuals(
 		AActor* Owner,
@@ -67,4 +71,8 @@ namespace CosmVesselAssembler
 		int32 MinStage,
 		TArray<UStaticMeshComponent*>& OutMeshes,
 		TArray<int32>& OutStages);
+
+	/** Destroy released components, preserving the surviving meshes and their order. */
+	COSMVESSEL_API void RemoveReleasedVisuals(int32 MinStage,
+		TArray<TObjectPtr<UStaticMeshComponent>>& Meshes, TArray<int32>& Stages);
 }

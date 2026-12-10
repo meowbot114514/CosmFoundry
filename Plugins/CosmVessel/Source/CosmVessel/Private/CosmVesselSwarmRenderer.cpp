@@ -38,19 +38,26 @@ void ACosmVesselSwarmRenderer::UpdateInstances(
 	{
 		return;
 	}
-	Instances->ClearInstances();
 	if (Transforms.IsEmpty())
 	{
-		Instances->SetVisibility(false);
+		ClearInstances();
 		return;
 	}
 	Instances->SetVisibility(true);
-	Instances->AddInstances(Transforms, false, true);
+	if (Instances->GetInstanceCount() == Transforms.Num())
+	{
+		Instances->BatchUpdateInstancesTransforms(0, Transforms, true, true, true);
+	}
+	else
+	{
+		Instances->ClearInstances();
+		Instances->AddInstances(Transforms, false, true);
+	}
 }
 
 void ACosmVesselSwarmRenderer::ClearInstances()
 {
-	if (Instances)
+	if (Instances && Instances->GetInstanceCount() > 0)
 	{
 		Instances->ClearInstances();
 		Instances->SetVisibility(false);

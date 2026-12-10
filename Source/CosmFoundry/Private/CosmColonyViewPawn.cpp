@@ -1260,29 +1260,20 @@ bool ACosmColonyViewPawn::CommitBuildingPlacement(
 	}
 	const FGuid BuildingId = FGuid::NewGuid();
 	const FVector WorldPos = GetBodyCenterWorldCm() + RelM * 100.0;
-	const FVector Up = RelM.GetSafeNormal();
+	const FTransform Transform(FRotationMatrix::MakeFromZ(RelM.GetSafeNormal()).Rotator(), WorldPos);
 
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride =
-		ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	ACosmConstructionSite* Site = GetWorld()->SpawnActor<ACosmConstructionSite>(
-		ACosmConstructionSite::StaticClass(), Params);
+	// Allocate the actor before settlement and finish spawning only on success.
+	ACosmConstructionSite* Site = GetWorld()->SpawnActorDeferred<ACosmConstructionSite>(
+		ACosmConstructionSite::StaticClass(), Transform, nullptr, nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Site)
 	{
 		Status = TEXT("Could not spawn the building");
 		return false;
 	}
-	Site->InitFromDefinition(Definition, true);
-	Site->SetSurfaceAnchor(BodyHandle, RelM);
-	Site->SetTile(Tile, Attributes);
-	Site->SetActorLocationAndRotation(
-		WorldPos, FRotationMatrix::MakeFromZ(Up).Rotator());
-	Site->ConfirmPlacement(BuildingId);
-	Site->Tags.Add(TEXT("CosmColonyBuilding"));
-
 	FName AssignedColony;
 	FString Error;
-	if (!Colony->PlaceBuilding(
+	if (!Colony->SubmitBuildingPlacement(
 		Planet.Get(), Tile.CellIndex, BuildingId,
 		*Definition, AssignedColony, Error))
 	{
@@ -1290,15 +1281,17 @@ bool ACosmColonyViewPawn::CommitBuildingPlacement(
 		Status = Error;
 		return false;
 	}
-	if (!Colony->ConsumeBuildingCost(
-		Planet.Get(), Tile.CellIndex, *Definition, Error))
+	if (!Definition->bFoundsColony && !AssignedColony.IsNone())
 	{
-		Colony->UnregisterBuilding(
-			Planet.Get(), Tile.CellIndex, BuildingId);
-		Site->Destroy();
-		Status = Error;
-		return false;
+		Colony->RecordDelegationVerification(Colony->GetBodyName(Planet.Get()),
+			ECosmDelegationDomain::Construction, AssignedColony, BuildingId);
 	}
+	Site->FinishSpawning(Transform);
+	Site->InitFromDefinition(Definition, true);
+	Site->SetSurfaceAnchor(BodyHandle, RelM);
+	Site->SetTile(Tile, Attributes);
+	Site->ConfirmPlacement(BuildingId);
+	Site->Tags.Add(TEXT("CosmColonyBuilding"));
 	if (UCosmBuildManager* Build = GetWorld()
 		? GetWorld()->GetSubsystem<UCosmBuildManager>() : nullptr)
 	{

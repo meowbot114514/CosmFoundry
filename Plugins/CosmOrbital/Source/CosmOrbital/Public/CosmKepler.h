@@ -20,6 +20,18 @@ namespace CosmKepler
 	 */
 	COSMORBITAL_API bool SolveState(const FOrbitalElements& E, double ParentGM, double UniverseTimeSec, FOrbitalState& OutState);
 
+	/** Next crossing of a true anomaly (rad), at or after EarliestSec on a bound parent-centred orbit. */
+	COSMORBITAL_API bool NextTrueAnomalyTime(const FOrbitalElements& E, double ParentGM, double AnomalyRad,
+		double EarliestSec, double& OutUniverseSec);
+	/** Next passage over the projection of a parent-frame direction onto a bound orbit's plane. */
+	COSMORBITAL_API bool NextDirectionTime(const FOrbitalElements& E, double ParentGM, const FVector& Direction,
+		double EarliestSec, double& OutUniverseSec);
+
+	/** Sample a closed ellipse in parent-relative meters, uniformly in eccentric anomaly.
+	 *  The last point repeats periapsis. At least three segments are required. */
+	COSMORBITAL_API bool SampleEllipseOutline(
+		const FOrbitalElements& Elements, TArrayView<FVector> OutPointsM);
+
 	/**
 	 * Orbital determination: convert a state (position + velocity relative to
 	 * the parent) into elements. Returns elliptic elements for bound states and

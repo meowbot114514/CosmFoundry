@@ -1,6 +1,6 @@
 # 04 · Assembly System — 测试用例
 
-> 当前：4 项 `CosmFoundry.Part.*` + 2 项 `CosmFoundry.Vab.*` 自动化；VAB 拖放仍靠手工
+> 编辑器测试覆盖装配图、实例拾取与分级。完整鼠标拖放流程见手工用例 ASM-M09 至 ASM-M11。
 
 ## 1. 自动化
 
@@ -13,7 +13,9 @@
 | ASM-A05 | `CosmFoundry.Vab.GraphConnectivity` | 挂点接触、主组件选择、未连接件排除、parent 推断 | PASS |
 | ASM-A06 | `CosmFoundry.Vab.ReleaseOrder` | 释放序列、分离器重排、整组换级、整流罩/伞 ActionStage | PASS |
 | ASM-A07 | `CosmFoundry.Assembly.StatsMatchFlight` | VAB 统计 vs 飞行器初始化 | TODO |
-| ASM-A08 | `CosmFoundry.Assembly.Separation` | 分离后质量/推力/燃料归属 | TODO（拓扑未实现） |
+| ASM-A08 | `CosmFoundry.Part.LargeVesselRelease` | 万件船分离三次，验证子船、燃料、相对冲量、保留的模块与残骸变换 | PASS（2026-12-10，Win64 Editor） |
+| ASM-A09 | `CosmFoundry.Vab.LargeCraftPreview` | 万件旧配方推断、深链校验、真实机库射线拾取、删除/撤销、脱离件排除 | PASS（2026-12-10，Win64 Editor） |
+| ASM-A10 | `CosmFoundry.Rendered.VabEditor` | 真实游戏机库中通过屏幕落件、对称放置、释放序列重排，验证增件和相机变化后的挂点投影 | PASS（2026-12-10，Win64 1280×720 离屏渲染） |
 
 ### ASM-A04 细节
 
@@ -22,7 +24,7 @@
 - 断言零件数、PartId、transform、stage、parent、symmetry 一致。
 - 把 `schema` 改为 2，断言加载被拒绝。
 - 把 `format` 改为未知值，断言拒绝。
-- 删除一个 `part_id`，断言该件被跳过；全部未知时拒绝。
+- 删除一个 `part_id`，或使用当前目录无法解析的 ID，断言加载被拒绝且原装配保留。
 
 ### ASM-A05 细节
 
@@ -37,6 +39,13 @@
 - 默认释放序列：下分离器 stage 0、上分离器 stage 1、伞 stage 2 / action 2。
 - 把上分离器拖到第一位后：上分离器 stage 0、下分离器 stage 1；上方油箱组 stage 0、下方油箱组 stage 1；伞仍在最终级。
 - `BuildReleaseEvents` 顺序与 UI 行一致。
+
+### 万件级场景
+
+- ASM-A09 用 10,000 个油箱构成轴向装配，验证旧配方的每个推断父节点，检查深链与环。随后在真实机库 Actor 中生成预览，通过可见性射线拾取一件油箱，删除 100 件的子树并撤销。用例检查实例索引、组件复用、脱离件颜色分组和待发射定义，并记录旧配方推断与初次预览耗时。
+- ASM-A08 把 10,000 个部件交错分配到四级，每级 2,500 件。第一级有多个同级分离器，第二级生成批次残骸，第三级生成另一艘子船。逐次核对母船部件数、燃料归属、子级硬件及速度，并逐件核对残骸位姿。每次分离单独记录耗时。
+- `CosmFoundry.Baseline.AssemblyLaunch` 通过实际 VAB 发射、点火、分级与入轨入口检查默认船。万件用例在无渲染测试世界中测量装配和分离耗时，画面帧率需在渲染运行中测量。
+- `Scripts/Test/RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered.VabEditor` 从游戏视口把油箱落在船体上方的空闲挂点，验证占用更新，检查一对镜像翼和三个相隔 120° 的径向部件，再旋转、拉近视角并检查挂点的新屏幕坐标。测试经由机库公共操作驱动编辑，Slate 鼠标按住、拖动与松手见手工用例。
 
 ## 2. 手工验收
 
@@ -59,6 +68,6 @@
 
 1. VAB UI 拖放（Slate 命中、drop zone）没有自动化；需要编辑器截图或输入回放。
 2. 没有 craft 版本迁移测试。
-3. 没有分离拓扑测试（径向/对接未实现）。
+3. 径向独立分离和对接仍待实现及验收。
 4. 没有统计与飞行一致性回归。
 5. 整流罩/降落伞的飞行释放还未接入 `ActionStage`。

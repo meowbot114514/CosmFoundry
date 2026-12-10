@@ -53,7 +53,7 @@ Saved/TestReports/Performance/<ScenarioId>/<RunId>/
 |---|---|---|---|---|
 | PERF-000 | WorldSmoke | P0 | 已实现 | 真实 Entry 世界 3 秒，验证 Time/Origin/Orbital/Vessel/PQS 链路；`PERF-001` 留给 packaged baseline |
 | PERF-001 | PackagedFrameBaseline | P0 | 既有路径保留 | `RunPackagedChecks.ps1` 的 600 帧/120 warmup/中位数/P95 不改；本轮未重新打包 |
-| PERF-002 | OrbitalRailsScale | P0 | 已实现（矩阵） | 1/10/50/100/500 条数据型 rail records；由 runner variants 展开 |
+| PERF-002 | OrbitalRailsScale | P0 | 已实现（矩阵） | 1、10、50、100、500、10,000 条数据型轨道记录，分别输出批量传播耗时与近场 Actor 数量 |
 | PERF-003 | TimeWarpRailsSweep | P0 | 已实现 | 1/10/100/1000/100000x；高倍率下 cap/effective 可观测 |
 | PERF-004 | ManualVesselScale | P1 | 已实现（矩阵） | 1/10/50 艘 manual 船；由 runner variants 展开 |
 | PERF-005 | SOITransitionStress | P1 | 已实现 | 120/240/480 m/s 进入 Dustmoon SOI，断言重根与有限状态 |

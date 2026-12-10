@@ -754,6 +754,7 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 		Sun->Tags.Add(TEXT("CosmOwned"));
 		if (ULightComponent* LightComp = Sun->GetLightComponent())
 		{
+			LightComp->SetMobility(EComponentMobility::Movable);
 			LightComp->SetIntensity(StarIntensity);
 			LightComp->SetLightColor(SunColor);
 			if (UDirectionalLightComponent* DirComp = Cast<UDirectionalLightComponent>(LightComp))
@@ -1282,7 +1283,7 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 			if (SurfaceRestore)
 			{
 				RestoredSurfaceRocketControl = SurfaceRestore->bControlled;
-				Save->FinishSurfaceRestore(*LocalMap, *SurfaceRocket);
+				RestoredSurveyFlight = Save->FinishSurfaceRestore(*LocalMap, *SurfaceRocket);
 			}
 			else if (bEntry)
 			{
@@ -1468,10 +1469,6 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 		LocalMap ? LocalMap->GetLowTriangleCount() : 0,
 		LocalMap ? LocalMap->GetHighChunkCount() : 0);
 
-	if (APlayerController* PC = World->GetFirstPlayerController())
-	{
-		PlacePlayerPawn(PC);
-	}
 }
 
 void ACosmFoundryGameMode::PostLogin(APlayerController* NewPlayer)
@@ -1530,6 +1527,13 @@ void ACosmFoundryGameMode::PlacePlayerPawn(APlayerController* NewPlayer)
 		}
 		if (LocalMap)
 		{
+			if (ACosmSurfaceFlyer* Aircraft = Cast<ACosmSurfaceFlyer>(Pawn); Aircraft && RestoredSurveyFlight)
+			{
+				Aircraft->RestoreFlight(*RestoredSurveyFlight, *LocalMap);
+				LocalMap->SetStreamingFocus(Aircraft);
+				RestoredSurveyFlight.Reset();
+				return;
+			}
 			const FVector2D Site = LocalMap->GetLandingPointLocalM();
 			const double GroundM = LocalMap->GetGroundZLocal(Site.X, Site.Y);
 			Pawn->SetActorLocation(LocalMap->LocalToWorldCm(Site.X, Site.Y, GroundM + 30.0));

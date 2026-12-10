@@ -15,6 +15,68 @@ enum class EConstructionState : uint8
 	Active
 };
 
+UENUM(BlueprintType)
+enum class ECosmColonyDesignation : uint8
+{
+	None,
+	MiningOutpost,
+	IndustrialColony
+};
+
+UENUM(BlueprintType)
+enum class ECosmDistrictSpecialization : uint8
+{
+	None,
+	Extraction,
+	Industry
+};
+
+UENUM(BlueprintType)
+enum class ECosmDelegationDomain : uint8
+{
+	Construction,
+	Jobs,
+	Freight,
+	Migration
+};
+
+UENUM(BlueprintType)
+enum class ECosmBlockReason : uint8
+{
+	None,
+	InsufficientWorkers,
+	InsufficientPower,
+	InsufficientInputs,
+	OutputFull,
+	DepositDepleted,
+	DestinationFull,
+	LaneCapacityFull,
+	DelegationLocked,
+	InsufficientHousing,
+	InsufficientBuildStock
+};
+
+USTRUCT(BlueprintType)
+struct FCosmProductionMethod
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	FName MethodId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	int32 RequiredJobs = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	TMap<FName, double> ProductionPerSec;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	TMap<FName, double> ConsumptionPerSec;
+};
+
 /**
  * Data-driven building definitions. A building = asset, not code.
  * The framework's placement system consumes these; new colony content is
@@ -79,6 +141,45 @@ public:
 	/** Resource consumption per second, e.g. { "Power": 2.0 }. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
 	TMap<FName, double> ConsumptionPerSec;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	int32 HousingCapacity = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	int32 BaseJobSlots = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	bool bLifeSupportPriority = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	FName DefaultMethodId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	TArray<FCosmProductionMethod> ProductionMethods;
+
+	const FCosmProductionMethod* FindProductionMethod(FName MethodId) const
+	{
+		return MethodId.IsNone() ? nullptr : ProductionMethods.FindByPredicate(
+			[MethodId](const FCosmProductionMethod& Method) { return Method.MethodId == MethodId; });
+	}
+
+	int32 GetEffectiveRequiredJobs(FName MethodId) const
+	{
+		const FCosmProductionMethod* Method = FindProductionMethod(MethodId);
+		return Method ? Method->RequiredJobs : BaseJobSlots;
+	}
+
+	const TMap<FName, double>& GetEffectiveProduction(FName MethodId) const
+	{
+		const FCosmProductionMethod* Method = FindProductionMethod(MethodId);
+		return Method ? Method->ProductionPerSec : ProductionPerSec;
+	}
+
+	const TMap<FName, double>& GetEffectiveConsumption(FName MethodId) const
+	{
+		const FCosmProductionMethod* Method = FindProductionMethod(MethodId);
+		return Method ? Method->ConsumptionPerSec : ConsumptionPerSec;
+	}
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Placement")
 	double MaxSlopeDeg = 35.0;

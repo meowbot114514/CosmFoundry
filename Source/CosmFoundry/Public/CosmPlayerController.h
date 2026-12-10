@@ -59,6 +59,8 @@ public:
 
 	ACosm3DMapPawn* GetMapPawn() const { return MapPawn.Get(); }
 	bool IsMapMode() const { return bMapMode; }
+	/** Take control of the selected vessel and return from the system map to flight. */
+	void SwitchToVesselFromMap(AVessel* Vessel);
 	bool IsSurfaceWorld() const { return bSurfaceWorld; }
 	bool IsColonyScreenOpen() const { return bColonyScreenOpen; }
 	/** Vessel the current EVA departed from, if it is still in the world. */
@@ -273,6 +275,18 @@ public:
 	/** Dev: build an 8-district showcase with one of each functional building. */
 	UFUNCTION(Exec)
 	void CosmColonyShowcase();
+
+	/** Dev: set population in the selected colony or the first colony on this body. */
+	UFUNCTION(Exec)
+	void CosmColonyPop(int32 Residents, int32 Employable);
+
+	/** Dev: dispatch one manual Metal freight batch on the current body. */
+	UFUNCTION(Exec)
+	void CosmColonyFreight();
+
+	/** Dev: set whether VAB launches require colony Parts. */
+	UFUNCTION(Exec)
+	void CosmVabLaunchParts(int32 Enabled);
 
 	/** Colony: dedicated 3D district view. */
 	UFUNCTION(Exec)
@@ -716,11 +730,11 @@ protected:
 	/** Spawn/replace the 3D colony view for a resolved planet. */
 	bool CreateColonyView(
 		ACosmPlanetActor* Planet, FCosmBodyHandle Body, const FVector& FocusDir);
+	ACosmPlanetActor* GetColonyCommandPlanet() const;
 
 	/** Context menu for a vessel marker (switch control / set target / cancel). */
-	void OpenMapVesselMenu(AVessel* Vessel, const FVector2D& ScreenPos);
+	void OpenMapVesselMenu(AVessel* Vessel, const FVector2D& ScreenPos, FName TemporaryRecord = NAME_None);
 	void CloseMapVesselMenu();
-	void SwitchToVesselFromMap(AVessel* Vessel);
 
 	/** KSP-style bottom flight HUD: navball, SAS buttons, maneuver controls. */
 	void CreateFlightHud();
@@ -861,6 +875,7 @@ protected:
 	FCosmBodyHandle MapBodyMenuSelection;
 	TSharedPtr<SWidget> MapVesselMenu;
 	TWeakObjectPtr<AVessel> MapVesselMenuSelection;
+	FName MapMenuTemporaryRecord;
 
 	TSharedPtr<SWidget> FlightHudRoot;
 	TSharedPtr<SWidget> NavBallBox;

@@ -1,6 +1,6 @@
 # 07 · Flight & Control — 测试用例
 
-> 当前：0 项专属自动化；自动转移 smoke 覆盖部分入口
+> 飞行、后台任务与地表巡航使用真实游戏世界，玩家面板使用离屏渲染。
 
 ## 1. 自动化
 
@@ -16,6 +16,19 @@
 | FLT-A08 | `CosmFoundry.Baseline.LandingAndEva` | 从第一人称出舱后恢复船体显示，初始相机朝向原船，其他飞船留在同一世界，PQS 步行、跳跃和回收 | PASS（2026-12-05，无渲染和离屏渲染） |
 | FLT-A09 | `CosmFoundry.Baseline.PartMassAndThrust` | 三部件样船在真空关 SAS 后，偏置引擎耗油并产生预期力矩和转动 | PASS（2026-12-05，游戏无渲染） |
 | FLT-A10 | `CosmFoundry.Performance.ManualScale` | 1/10/50 艘 manual 船：tick、积分、substeps、SAS、全局 rails/manual 计数 | PASS |
+| FLT-A11 | `CosmFoundry.Flight.RestoreNodeBurn` / `BackgroundTransferAfterSwitch` | 在待点火和燃烧中往返存档，拒绝失效天体引用。另一艘船受控时读回并实飞至月球捕获 | PASS |
+| FLT-A12 | `CosmFoundry.Flight.RecorderRoundTrip` / `CosmFoundry.Rendered.FlightInstruments` | 双船记录隔离、原历元续录、CSV 逐行读回。在游戏面板启停录制，切换高度字段并核对读数和本机配置，再编辑、运行、停止脚本 | PASS |
+| FLT-A13 | `CosmFoundry.Flight.SurveyCruiseHold` | 从轨道进入独立地表，实测飞机地速、航向与离地高度，存读档后按键接管 | PASS |
+| FLT-A14 | `CosmFoundry.Flight.PlannedOrbitOperations` | 检查五种轨道操作、队尾预测和参数校验，再执行有限点火并测量 260 km 目标远点 | PASS |
+| FLT-A15 | `CosmFoundry.Flight.ScriptResume` | 所有步骤通过解析后才执行，分级后的等待、录制和下一步在读档后继续 | PASS |
+| FLT-A16 | `CosmFoundry.Vessel.RcsBalance` / `CosmFoundry.Flight.RcsTranslation` | 偏心/旋转喷口、湿质心迁移和分级。无主发动机探测器喷射中读档后实测轨道面外速度和耗油量 | PASS |
+| FLT-A17 | `Flight.Landing.CoastForecast` / `Atmosphere` / `Vacuum` / `HardContact` | 滑行预报与实际触地误差在 12 m、0.7 s 以内。两种天体上在点火中读档后，用积分器的首次接触事件核对软着陆来速。来不及制动的飞船以 81 m/s 触地，任务记录来速并判为失败 | PASS |
+| FLT-A17b | `Flight.Landing.FromParkingOrbit` | 从 Dustmoon 的 14 km 圆轨道下降到前方指定坐标。发动机制动增量超过 650 m/s，首次物理接触的垂直速率为 0.41 m/s，落点误差小于 0.01 m | PASS |
+| FLT-A18 | `Flight.VesselApproach.TwoOrbits` / `Docking` / `TargetLost` | 不同停泊轨道交会，相对速率低于 0.5 m/s。端口匹配与读档，0.5 m/s 分离。目标在用时保留实例，消失后终止任务并切断推力 | PASS |
+| FLT-A19 | `Flight.InterplanetaryWindow` | 从玩家入口排定到 Ceria 的窗口，核对转移弧和星历交点、实际停泊逃逸代价与点火时刻。双引擎探测器经过恒星参考系的中段修正后捕获并完成全部航段，最终近点高于地表、远点在 SOI 内，仍有余油 | PASS |
+| FLT-A20 | `Mods.FlightHardware` / `Mods.LocalPartLaunch` | 加载真实部件包，核对侧向对接口位置、旋转后的两个 350 N 喷口及比冲耗量，发射自定义部件飞船 | PASS |
+
+2026-12-10 在 Win64 Development Editor 构建上复跑。编辑器 81/81，游戏行为与飞行 40/40，离屏渲染 5/5，自定义部件 2/2。独立进程保存与重启续飞各 1/1，Dustmoon 转移冒烟测试通过。命令和各场景的初始条件见[游戏行为基线](../../../Tests/Stage0Baseline.md)。
 
 ## 2. 多星球 QA（控制器入口）
 

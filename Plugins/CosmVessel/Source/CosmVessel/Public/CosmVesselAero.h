@@ -51,8 +51,24 @@ struct FCosmAeroResult
 	FVector LiftForceLocalN = FVector::ZeroVector;
 };
 
+struct FCosmDragFace
+{
+	double AreaCd = 0.0;
+	FVector FirstMoment = FVector::ZeroVector;
+};
+
+/** Fixed geometry of the attached stack, in vessel-local axes. */
+struct FCosmDragCube
+{
+	FCosmDragFace Top, Bottom, SideX, SideY;
+	double MinJointStrengthN = 0.0;
+};
+
 namespace CosmVesselAero
 {
+	/** Resolve axial occlusion and accumulate exposed face areas and their moments. */
+	FCosmDragCube BuildDragCube(TArray<FCosmAeroPart>& Parts);
+
 	/**
 	 * Solve the aggregate drag/lift for a vessel.
 	 *
@@ -64,7 +80,7 @@ namespace CosmVesselAero
 	 * @param bStruts           Reinforced joints (strut factor).
 	 */
 	FCosmAeroResult Solve(
-		const TArray<FCosmAeroPart>& Parts,
+		const FCosmDragCube& Cube,
 		const FVector& LocalVelocityMps,
 		const FVector& LocalUp,
 		double DensityKgM3,
@@ -73,4 +89,10 @@ namespace CosmVesselAero
 		double AvgLiftCoeff,
 		double ThrustN,
 		bool bStruts);
+
+	/** One-shot solve for callers supplying their own per-part occlusion flags. */
+	FCosmAeroResult Solve(
+		const TArray<FCosmAeroPart>& Parts,
+		const FVector& LocalVelocityMps, const FVector& LocalUp, double DensityKgM3,
+		double SpeedOfSoundMps, double WingAreaM2, double AvgLiftCoeff, double ThrustN, bool bStruts);
 }

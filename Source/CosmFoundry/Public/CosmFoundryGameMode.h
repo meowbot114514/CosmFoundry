@@ -4,6 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "Engine/TimerHandle.h"
 #include "CosmTypes.h"
+#include "CosmSurveyFlight.h"
 #include "CosmFoundryGameMode.generated.h"
 
 class AVessel;
@@ -62,6 +63,7 @@ protected:
 	/** Place the player in the current layer (called from both setup and login). */
 	void PlacePlayerPawn(APlayerController* NewPlayer);
 	TOptional<bool> RestoredSurfaceRocketControl;
+	TOptional<FCosmSurveyFlight> RestoredSurveyFlight;
 
 	UCosmSessionSubsystem* GetSessionSubsystem() const;
 

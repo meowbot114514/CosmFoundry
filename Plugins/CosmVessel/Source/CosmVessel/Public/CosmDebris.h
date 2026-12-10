@@ -6,7 +6,7 @@
 #include "CosmDebris.generated.h"
 
 class UStaticMesh;
-class UStaticMeshComponent;
+class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 
 /**
@@ -32,11 +32,12 @@ public:
 		UStaticMesh* InMesh,
 		UMaterialInterface* InMaterial,
 		const FVector& InWorldScale,
-		double InMassKg);
+		double InMassKg,
+		const UInstancedStaticMeshComponent* SourceInstances = nullptr);
 
 private:
 	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> MeshComp;
+	TObjectPtr<UInstancedStaticMeshComponent> MeshComp;
 
 	FCosmBodyHandle BodyHandle;
 	FVector UniPosM = FVector::ZeroVector;

@@ -1,8 +1,10 @@
 # 10k 星群与地图：当前问题交接
 
-> 更新时间：2026-12-09  
+> 历史记录日期：2026-12-09
 > 分支：`feature/performance-observability`  
 > 最新提交：`950ed7a feat: preserve full vessel state across data-only transitions`
+
+2026-12-10 复核了第 3 节的切船与相机问题。普通船与同轨道后台记录现在共用飞船相机参数和地图切换入口。`CosmFoundry.Baseline.SwarmCameraParity` 在切换当帧及随后两帧核对了相机组件和玩家视角相对船体的位姿、弹簧臂、控制权、级号、燃料和 SAS。`CosmFoundry.Baseline.SwarmMapRoundTrip` 验证了万颗场景中的轨道状态往返。两项均已在 Win64 渲染游戏进程通过。下文保留原始故障记录和手工复现步骤。
 
 ## 1. 当前架构结论
 
@@ -218,7 +220,7 @@ CosmSwarmCompareTest <RecordId>
 
 ### 4.2 轨道点击命中
 
-`HitTestSwarmOrbitAtScreen()` 当前对 10k 记录各采样 6 段并做屏幕空间距离判断。
+2026-12-09 的实现对每条轨道采样 6 段。2026-12-10 将 `HitTestSwarmOrbitAtScreen()` 的取样改为与显示轨道相同的 16–96 段，并在一次点击中共用视口投影矩阵。当前仍需遍历记录来选择屏幕上最近的轨道段。
 
 问题：
 

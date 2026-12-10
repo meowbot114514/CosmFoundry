@@ -1,6 +1,6 @@
 # 03 · Part System — 当前进度
 
-> 更新：2026-12-08
+> 更新于 2026-12-10
 > 成熟度：Alpha  
 > 完成度：60%
 
@@ -15,15 +15,17 @@
 - `ComputeStats` 聚合干质量、燃料、推力、Isp、TWR、Δv、机翼。
 - VAB craft JSON 保存/加载，含 `format`/`schema` 校验。
 - `UCosmPartModule` / `FCosmPartState` / `UCosmEngineModule` / `UCosmTankModule`。
-- `AVessel::PartModules` 随 stage 重建；`CosmPartModules::BuildStates` 是唯一聚合路径。
+- 飞行中分级触发 `OnStage`，留下的部件继续使用原有 `PartModules` 实例与视觉组件。达到 256 件的设计按级、网格和颜色分批，每个实例化网格组件最多容纳 128 件。带分离器的级生成一艘子船，未安装分离器的级按视觉批次生成碎片。
 - 零件状态已进入 schema 1 存档（`Player.PartStates`）。
-- `AVessel` 从各级剩余燃料重建在船部件的湿质量，并用装配位置计算湿质心。
-- 3 项 Part 自动化：目录、模块统计、未知 ID；SaveRoundTrip 也覆盖 PartStates。
+- `AVessel` 在组装和分级时汇总在船部件的干质量分布，以及各级油箱满载时的燃料分布。耗油后按各级填充比例合并，更新船体坐标系下的湿质心（m）与对角转动惯量（kg·m²）。查询 `GetPartMassStates` 时生成当前逐件质量明细，继续使用存档里的各级剩余燃料。
+- 每次装配或分级按部件横截面划分空间区域，查询上、下方遮挡，再汇总各迎风面的面积系数及位置矩。飞行中由来流方向求合力和压心。万件夹具、逐件对照和实飞用例见[部件测试](TESTS.md)。
+
+- RCS 按喷口推力、安装朝向和湿质心驱动实际平移。小型和中型对接口按规格、端口位置及法线进行物理捕获，内容包可自定义这些部件属性。
 
 ## 2. 进行中
 
 - `OnStart/OnTick` 尚未接入 AVessel tick；模块目前主要是状态/聚合。
-- 电池/太阳能/RCS 字段已存在，但飞行/资源系统没有消费者。
+- 电池和太阳能仍待接入飞船资源系统。
 - 目录仍是代码 seed，不是 DataAsset 集合。
 
 ## 3. 验证基线

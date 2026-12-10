@@ -218,7 +218,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TArray<TObjectPtr<UProceduralMeshComponent>> SwarmBodyOrbitMeshes;
 	TArray<int32> SwarmBodyOrbitHandles;
-	int32 LastSwarmOrbitRecordCount = -1;
+	uint64 LastSwarmOrbitRevision = MAX_uint64;
 	int32 LastSwarmOrbitZoomTier = MIN_int32;
 	FName SelectedSwarmId;
 	bool bShowAllSwarmOrbits = true;

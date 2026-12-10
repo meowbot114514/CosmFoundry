@@ -207,6 +207,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
 	double RcsThrustN = 0.0;
 
+	/** Non-empty sizes mate with the same size. Offsets are metres in the unscaled part frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Docking")
+	FName DockingSize;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Docking")
+	FVector DockingOffsetM = FVector::ZeroVector;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Docking")
+	FVector DockingNormal = FVector::UpVector;
+
+	/** RCS force directions in part-local axes. An empty list selects the stock six-way block. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	TArray<FVector> RcsJetDirections;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility", meta = (ClampMin = "1"))
+	double RcsIspSec = 220.0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aero")
 	bool bParachute = false;
 
@@ -261,9 +275,8 @@ struct FCosmVesselPartInstance
 };
 
 /**
- * One decoupler's child subgraph.  The child indices refer to
- * UVesselDefinition::Parts; the parent keeps the decoupler and every part at
- * or above ParentStage.
+ * The decoupler and other parts released with its stage. Child indices refer
+ * to UVesselDefinition::Parts. The parent keeps parts at or above ParentStage.
  */
 USTRUCT(BlueprintType)
 struct FCosmDecouplerLink

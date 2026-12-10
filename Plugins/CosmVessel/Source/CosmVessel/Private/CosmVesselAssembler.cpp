@@ -2,6 +2,7 @@
 
 #include "CosmVesselPartCatalog.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -163,7 +164,7 @@ UVesselDefinition* CosmVesselAssembler::CreateSignalSatellite(
 	}
 
 	auto AddPartById = [Definition, Outer](
-		const TCHAR* PartId, const FVector& Location,
+		const TCHAR* PartId, const FVector& LocationM,
 		const FRotator& Rotation = FRotator::ZeroRotator)
 	{
 		UPartDefinition* Part = CosmPartCatalog::CreatePart(Outer, PartId);
@@ -174,8 +175,7 @@ UVesselDefinition* CosmVesselAssembler::CreateSignalSatellite(
 		FCosmVesselPartInstance Instance;
 		Instance.Part = Part;
 		Instance.Stage = 0;
-		Instance.RelTransform.SetLocation(Location);
-		Instance.RelTransform.SetRotation(Rotation.Quaternion());
+		Instance.RelTransform = FTransform(Rotation, LocationM * 100.0, Part->MeshScaleM);
 		Definition->Parts.Add(Instance);
 	};
 
@@ -617,6 +617,7 @@ TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(
 	const UVesselDefinition& Definition)
 {
 	TArray<FCosmDecouplerLink> Links;
+	TMap<int32, TArray<int32>> ReleasePartsByStage;
 	for (int32 Index = 0; Index < Definition.Parts.Num(); ++Index)
 	{
 		const FCosmVesselPartInstance& Instance = Definition.Parts[Index];
@@ -624,7 +625,7 @@ TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(
 		{
 			continue;
 		}
-		FCosmDecouplerLink Link;
+		FCosmDecouplerLink& Link = Links.AddDefaulted_GetRef();
 		Link.DecouplerPartId = Instance.Part->PartId;
 		Link.DecouplerPartIndex = Index;
 		Link.DecouplerStage = Instance.Stage;
@@ -632,18 +633,23 @@ TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(
 		// stage's hardware leaves with it; lower stages were already released by
 		// earlier staging and must not be cloned again into this child.
 		Link.ParentStage = Instance.Stage + 1;
-		for (int32 Child = 0; Child < Definition.Parts.Num(); ++Child)
+		ReleasePartsByStage.FindOrAdd(Instance.Stage);
+	}
+	if (Links.IsEmpty())
+	{
+		return Links;
+	}
+	for (int32 Index = 0; Index < Definition.Parts.Num(); ++Index)
+	{
+		const FCosmVesselPartInstance& Instance = Definition.Parts[Index];
+		if (TArray<int32>* Indices = ReleasePartsByStage.Find(Instance.Stage); Indices && Instance.Part)
 		{
-			const FCosmVesselPartInstance& Candidate = Definition.Parts[Child];
-			if (Candidate.Part && Candidate.Stage == Instance.Stage)
-			{
-				Link.ChildPartIndices.Add(Child);
-			}
+			Indices->Add(Index);
 		}
-		if (Link.ChildPartIndices.Num() > 0)
-		{
-			Links.Add(Link);
-		}
+	}
+	for (FCosmDecouplerLink& Link : Links)
+	{
+		Link.ChildPartIndices = ReleasePartsByStage.FindChecked(Link.DecouplerStage);
 	}
 	Links.Sort([](const FCosmDecouplerLink& A, const FCosmDecouplerLink& B)
 	{
@@ -651,9 +657,35 @@ TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(
 		{
 			return A.DecouplerStage < B.DecouplerStage;
 		}
-		return A.DecouplerPartId.LexicalLess(B.DecouplerPartId);
+		return A.DecouplerPartId == B.DecouplerPartId
+			? A.DecouplerPartIndex < B.DecouplerPartIndex
+			: A.DecouplerPartId.LexicalLess(B.DecouplerPartId);
 	});
 	return Links;
+}
+
+bool CosmVesselAssembler::FindStageDecouplerLink(
+	const UVesselDefinition& Definition, int32 Stage, FCosmDecouplerLink& OutLink)
+{
+	OutLink = FCosmDecouplerLink();
+	for (int32 Index = 0; Index < Definition.Parts.Num(); ++Index)
+	{
+		const FCosmVesselPartInstance& Instance = Definition.Parts[Index];
+		if (Instance.Stage != Stage || !Instance.Part)
+		{
+			continue;
+		}
+		OutLink.ChildPartIndices.Add(Index);
+		if (Instance.Part->bDecoupler && (OutLink.DecouplerPartIndex == INDEX_NONE
+			|| Instance.Part->PartId.LexicalLess(OutLink.DecouplerPartId)))
+		{
+			OutLink.DecouplerPartIndex = Index;
+			OutLink.DecouplerPartId = Instance.Part->PartId;
+		}
+	}
+	OutLink.DecouplerStage = Stage;
+	OutLink.ParentStage = Stage + 1;
+	return OutLink.DecouplerPartIndex != INDEX_NONE;
 }
 
 UVesselDefinition* CosmVesselAssembler::BuildSubVesselDefinition(
@@ -684,6 +716,7 @@ UVesselDefinition* CosmVesselAssembler::BuildSubVesselDefinition(
 	{
 		return nullptr;
 	}
+	Child->Parts.Reserve(PartIndices.Num());
 	for (const int32 Index : PartIndices)
 	{
 		if (!Source.Parts.IsValidIndex(Index))
@@ -699,6 +732,29 @@ UVesselDefinition* CosmVesselAssembler::BuildSubVesselDefinition(
 		Child->Parts.Add(Instance);
 	}
 	return Child->Parts.Num() > 0 ? Child : nullptr;
+}
+
+void CosmVesselAssembler::RemoveReleasedVisuals(int32 MinStage,
+	TArray<TObjectPtr<UStaticMeshComponent>>& Meshes, TArray<int32>& Stages)
+{
+	check(Meshes.Num() == Stages.Num());
+	int32 Kept = 0;
+	for (int32 Index = 0; Index < Meshes.Num(); ++Index)
+	{
+		if (!Meshes[Index])
+		{
+			continue;
+		}
+		if (Stages[Index] < MinStage)
+		{
+			Meshes[Index]->DestroyComponent();
+			continue;
+		}
+		Meshes[Kept] = Meshes[Index];
+		Stages[Kept++] = Stages[Index];
+	}
+	Meshes.SetNum(Kept, EAllowShrinking::No);
+	Stages.SetNum(Kept, EAllowShrinking::No);
 }
 
 void CosmVesselAssembler::BuildPartVisuals(
@@ -721,6 +777,49 @@ void CosmVesselAssembler::BuildPartVisuals(
 			nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	}
 
+	// Keep small craft individually articulated. A large design carries at most
+	// 128 like-shaped, like-coloured instances in each stage-local flex/debris batch.
+	constexpr int32 InstanceThreshold = 256;
+	constexpr int32 MaxBatchSize = 128;
+	const bool bBatch = Definition.Parts.Num() >= InstanceThreshold;
+	struct FBatch
+	{
+		UStaticMesh* Mesh = nullptr;
+		FLinearColor Tint;
+		int32 Stage = 0;
+		TArray<FTransform> Transforms;
+	};
+	TArray<FBatch> Batches;
+	TMap<TTuple<int32, UStaticMesh*, FLinearColor>, int32> LastBatchByAppearance;
+	TMap<ECosmPartShape, UStaticMesh*> ShapeMeshes;
+	TMap<FLinearColor, UMaterialInstanceDynamic*> Tints;
+	auto PrepareComponent = [&](UStaticMeshComponent& Component, UStaticMesh* Mesh,
+		const FLinearColor& Tint, int32 Stage)
+	{
+		Component.SetMobility(EComponentMobility::Movable);
+		Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component.SetGenerateOverlapEvents(false);
+		Component.SetCanEverAffectNavigation(false);
+		Component.SetCastShadow(true);
+		Component.SetStaticMesh(Mesh);
+		Component.SetupAttachment(AttachRoot);
+		if (UMaterialInterface* Material = BaseMaterial.Get())
+		{
+			UMaterialInstanceDynamic*& Dynamic = Tints.FindOrAdd(Tint);
+			if (!Dynamic)
+			{
+				Dynamic = UMaterialInstanceDynamic::Create(Material, Owner);
+				if (Dynamic)
+				{
+					Dynamic->SetVectorParameterValue(TEXT("Color"), Tint);
+				}
+			}
+			Component.SetMaterial(0, Dynamic);
+		}
+		OutMeshes.Add(&Component);
+		OutStages.Add(Stage);
+	};
+
 	for (const FCosmVesselPartInstance& Instance : Definition.Parts)
 	{
 		const UPartDefinition* Part = Instance.Part;
@@ -732,38 +831,53 @@ void CosmVesselAssembler::BuildPartVisuals(
 		UStaticMesh* Mesh = Part->Mesh.LoadSynchronous();
 		if (!Mesh)
 		{
-			Mesh = LoadShapeMesh(Part->Shape);
+			UStaticMesh*& Primitive = ShapeMeshes.FindOrAdd(Part->Shape);
+			if (!Primitive)
+			{
+				Primitive = LoadShapeMesh(Part->Shape);
+			}
+			Mesh = Primitive;
 		}
 		if (!Mesh)
 		{
 			continue;
 		}
-
-		UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(Owner);
-		Component->SetMobility(EComponentMobility::Movable);
-		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Component->SetGenerateOverlapEvents(false);
-		Component->SetCastShadow(true);
-		Component->SetStaticMesh(Mesh);
-		Component->RegisterComponent();
-		Component->AttachToComponent(
-			AttachRoot, FAttachmentTransformRules::KeepRelativeTransform);
-		Component->SetRelativeTransform(Instance.RelTransform);
-		Component->UpdateComponentToWorld();
-
-		if (UMaterialInterface* Material = BaseMaterial.Get())
+		if (!bBatch)
 		{
-			UMaterialInstanceDynamic* Dynamic = UMaterialInstanceDynamic::Create(Material, Component);
-			if (Dynamic)
-			{
-				Dynamic->SetVectorParameterValue(TEXT("Color"), Part->Tint);
-				Component->SetMaterial(0, Dynamic);
-			}
+			UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(Owner);
+			PrepareComponent(*Component, Mesh, Part->Tint, Instance.Stage);
+			Component->SetRelativeTransform(Instance.RelTransform);
+			Component->RegisterComponent();
+			continue;
 		}
 
-		Component->SetRelativeTransform(Instance.RelTransform);
-
-		OutMeshes.Add(Component);
-		OutStages.Add(Instance.Stage);
+		const auto Key = MakeTuple(Instance.Stage, Mesh, Part->Tint);
+		int32& BatchIndex = LastBatchByAppearance.FindOrAdd(Key, INDEX_NONE);
+		if (BatchIndex == INDEX_NONE || Batches[BatchIndex].Transforms.Num() == MaxBatchSize)
+		{
+			BatchIndex = Batches.AddDefaulted();
+			Batches[BatchIndex].Mesh = Mesh;
+			Batches[BatchIndex].Tint = Part->Tint;
+			Batches[BatchIndex].Stage = Instance.Stage;
+		}
+		Batches[BatchIndex].Transforms.Add(Instance.RelTransform);
+	}
+	for (FBatch& Batch : Batches)
+	{
+		FVector CenterCm = FVector::ZeroVector;
+		for (const FTransform& Transform : Batch.Transforms)
+		{
+			CenterCm += Transform.GetLocation();
+		}
+		CenterCm /= Batch.Transforms.Num();
+		for (FTransform& Transform : Batch.Transforms)
+		{
+			Transform.AddToTranslation(-CenterCm);
+		}
+		UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(Owner);
+		PrepareComponent(*Component, Batch.Mesh, Batch.Tint, Batch.Stage);
+		Component->SetRelativeLocation(CenterCm);
+		Component->AddInstances(Batch.Transforms, false, false, false);
+		Component->RegisterComponent();
 	}
 }

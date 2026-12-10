@@ -1,9 +1,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "CosmGameplayScenario.h"
 
 #include "Camera/CameraTypes.h"
 #include "Components/InputComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Cosm3DMapPawn.h"
 #include "CosmBuildManager.h"
@@ -13,6 +15,8 @@
 #include "CosmConstructionSite.h"
 #include "CosmEvaCharacter.h"
 #include "CosmFlightControlSubsystem.h"
+#include "CosmFlightRecorderSubsystem.h"
+#include "CosmKepler.h"
 #include "CosmHexGrid.h"
 #include "CosmLocalMapActor.h"
 #include "CosmManeuverNode.h"
@@ -24,10 +28,15 @@
 #include "CosmSaveGame.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmSessionSubsystem.h"
+#include "CosmSignalSubsystem.h"
+#include "CosmSurfaceFlyer.h"
 #include "CosmSurfaceRocket.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVabSubsystem.h"
 #include "CosmVesselActor.h"
+#include "CosmVesselAssembler.h"
+#include "CosmVesselSimulationSubsystem.h"
+#include "CosmVesselSwarmRenderer.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -41,6 +50,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/Parse.h"
@@ -49,131 +59,18 @@
 #include "Serialization/JsonSerializer.h"
 #include "Slate/SceneViewport.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
+using namespace CosmGameplayTest;
+
 namespace
 {
-	constexpr EAutomationTestFlags GameplayFlags =
-		EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter;
-	constexpr double StepTimeoutSec = 60.0;
-	const FName HomeBodyName(TEXT("Foundry-1"));
-
-	UWorld* FindGameWorld()
-	{
-		for (const FWorldContext& Context : GEngine->GetWorldContexts())
-		{
-			if (Context.WorldType == EWorldType::Game && Context.World())
-			{
-				return Context.World();
-			}
-		}
-		return nullptr;
-	}
-
-	// Poll real game ticks, normally after creating a fresh space world. Restart
-	// tests keep the launch arguments and observe the game's own world selection.
-	class FGameplayScenario final : public IAutomationLatentCommand
-	{
-	public:
-		explicit FGameplayScenario(FAutomationTestBase& InTest, bool bOpenFreshSpace = true)
-			: Test(InTest), bRequestedTravel(!bOpenFreshSpace), bStarted(!bOpenFreshSpace) {}
-
-		void AddStep(const TCHAR* Description, TFunction<bool(ACosmPlayerController&)> Run, double TimeoutSec = StepTimeoutSec)
-		{
-			Steps.Add({Description, MoveTemp(Run), TimeoutSec});
-		}
-
-		bool Update() override
-		{
-			if (Test.HasAnyErrors() || StepIndex == Steps.Num())
-			{
-				return true;
-			}
-			const double Now = FPlatformTime::Seconds();
-			if (Deadline == 0.0)
-			{
-				Deadline = Now + Steps[StepIndex].TimeoutSec;
-			}
-			UWorld* World = FindGameWorld();
-			if (!bRequestedTravel && World && World->HasBegunPlay())
-			{
-				PreviousWorld = World;
-				bRequestedTravel = true;
-				if (UCosmSessionSubsystem* Session = World->GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>())
-				{
-					Session->bSurfaceMode = false;
-					Session->Landing = FCosmLandingSite();
-					Session->FlightHandoff = FCosmFlightHandoff{};
-					Session->HandoffCraft = nullptr;
-					Session->SpaceTimeSec = 0.0;
-				}
-				UGameplayStatics::OpenLevel(World, FName(TEXT("/Engine/Maps/Entry")));
-				return false;
-			}
-
-			ACosmPlayerController* Controller = World && World != PreviousWorld.Get() && World->HasBegunPlay()
-				? Cast<ACosmPlayerController>(World->GetFirstPlayerController()) : nullptr;
-			if (Controller && bRequestedTravel && !bStarted)
-			{
-				if (!Cast<AVessel>(Controller->GetPawn()))
-				{
-					Controller->CosmPossessVessel();
-				}
-				bStarted = Cast<AVessel>(Controller->GetPawn()) != nullptr;
-			}
-			if (Controller && bStarted && Steps[StepIndex].Run(*Controller))
-			{
-				++StepIndex;
-				Deadline = 0.0;
-				return Test.HasAnyErrors() || StepIndex == Steps.Num();
-			}
-			if (Now >= Deadline)
-			{
-				Test.AddError(FString::Printf(TEXT("Timed out waiting for %s"),
-					bStarted ? *Steps[StepIndex].Description : TEXT("a fresh space world with a possessed vessel")));
-				return true;
-			}
-			return Test.HasAnyErrors();
-		}
-
-	private:
-		struct FStep
-		{
-			FString Description;
-			TFunction<bool(ACosmPlayerController&)> Run;
-			double TimeoutSec;
-		};
-
-		FAutomationTestBase& Test;
-		TArray<FStep> Steps;
-		TWeakObjectPtr<UWorld> PreviousWorld;
-		int32 StepIndex = 0;
-		double Deadline = 0.0;
-		bool bRequestedTravel = false;
-		bool bStarted = false;
-	};
-
-	bool InvokeAction(FAutomationTestBase& Test, ACosmPlayerController& Controller, FName Name)
-	{
-		const UInputComponent* Input = Controller.InputComponent;
-		if (Input)
-		{
-			for (int32 Index = 0; Index < Input->GetNumActionBindings(); ++Index)
-			{
-				const FInputActionBinding& Binding = Input->GetActionBinding(Index);
-				if (Binding.GetActionName() == Name && Binding.KeyEvent == IE_Pressed && Binding.ActionDelegate.IsBound())
-				{
-					Binding.ActionDelegate.Execute(FKey());
-					return true;
-				}
-			}
-		}
-		Test.AddError(FString::Printf(TEXT("Missing pressed action: %s"), *Name.ToString()));
-		return false;
-	}
-
 	bool HasVisibleHull(const AVessel& Vessel)
 	{
 		TInlineComponentArray<UStaticMeshComponent*> Meshes(&Vessel);
@@ -183,18 +80,6 @@ namespace
 		});
 	}
 
-	bool GetHomeBody(FAutomationTestBase& Test, UWorld& World, FCosmBodyInfo& OutBody)
-	{
-		TArray<FCosmBodyInfo> Bodies;
-		World.GetSubsystem<UCosmOrbitSubsystem>()->GetAllBodies(Bodies);
-		const FCosmBodyInfo* Home = Bodies.FindByPredicate([](const FCosmBodyInfo& Body) { return Body.Name == HomeBodyName; });
-		if (Test.TestNotNull(TEXT("Foundry-1 is registered"), Home))
-		{
-			OutBody = *Home;
-			return true;
-		}
-		return false;
-	}
 
 	/** Find a dry-land surface point for colony placement tests. */
 	bool FindLandPoint(
@@ -285,27 +170,69 @@ namespace
 		}
 	}
 
-	TSharedPtr<SButton> FindSwitchControlButton(const TSharedRef<SWidget>& Widget)
+	bool MoveCursorToMapObject(FAutomationTestBase& Test, ACosmPlayerController& Controller, const FVector& PositionM)
 	{
-		if (Widget->GetType() == TEXT("SButton"))
+		ACosm3DMapPawn* Map = Controller.GetMapPawn();
+		UGameViewportClient* Client = GEngine->GameViewport;
+		FSceneViewport* Viewport = Client ? Client->GetGameViewport() : nullptr;
+		TSharedPtr<SViewport> Widget = Client ? Client->GetGameViewportWidget() : nullptr;
+		if (!Test.TestNotNull(TEXT("Game viewport is available"), Viewport)
+			|| !Test.TestTrue(TEXT("Slate viewport is available"), Widget.IsValid()))
 		{
-			const TSharedRef<SButton> Button = StaticCastSharedRef<SButton>(Widget);
-			const TSharedRef<SWidget>& Content = Button->GetContent();
-			if (Content->GetType() == TEXT("STextBlock")
-				&& StaticCastSharedRef<STextBlock>(Content)->GetText().ToString() == TEXT("SWITCH CONTROL"))
-			{
-				return Button;
-			}
+			return false;
 		}
+		if (Viewport->GetSizeXY() == FIntPoint::ZeroValue)
+		{
+			return false;
+		}
+		FVector2D Screen;
+		if (!Test.TestTrue(TEXT("Target projects onto the map"), Map && Map->ProjectUniverseToScreen(PositionM, Screen)))
+		{
+			return false;
+		}
+		// Update the in-game viewport's cached cursor without moving the desktop pointer.
+		const FGeometry& Geometry = Widget->GetCachedGeometry();
+		const FVector2D LocalToPixels = UE::Slate::Viewport::GetViewportLocalToPixelScale(Geometry,
+			FVector2D(Viewport->GetSizeXY()));
+		const FVector2D Cursor = Geometry.LocalToAbsolute(Screen / LocalToPixels);
+		Viewport->OnMouseMove(Geometry, FPointerEvent(0, Cursor, Cursor, TSet<FKey>(),
+			FKey(), 0.0f, FModifierKeysState()));
+		float MouseX = 0.0f;
+		float MouseY = 0.0f;
+		const bool bHaveMouse = Controller.GetMousePosition(MouseX, MouseY);
+		return Test.TestTrue(FString::Printf(TEXT("Viewport cursor is at the target (projected %s, cached %d,%d, mouse attached %d)"),
+			*Screen.ToString(), Viewport->GetMouseX(), Viewport->GetMouseY(), FSlateApplication::Get().IsMouseAttached()),
+			bHaveMouse && FVector2D::DistSquared(Screen, FVector2D(MouseX, MouseY)) < 4.0);
+	}
+
+	TSharedPtr<SWidget> FindDescendant(const TSharedRef<SWidget>& Widget, TFunctionRef<bool(const TSharedRef<SWidget>&)> Matches)
+	{
+		if (Matches(Widget)) { return Widget; }
 		FChildren* Children = Widget->GetChildren();
 		for (int32 Index = 0; Children && Index < Children->Num(); ++Index)
 		{
-			if (TSharedPtr<SButton> Found = FindSwitchControlButton(Children->GetChildAt(Index)))
+			if (TSharedPtr<SWidget> Found = FindDescendant(Children->GetChildAt(Index), Matches))
 			{
 				return Found;
 			}
 		}
 		return nullptr;
+	}
+
+	TSharedPtr<SButton> FindButtonWithLabel(const TSharedRef<SWidget>& Root, const TCHAR* Label)
+	{
+		return StaticCastSharedPtr<SButton>(FindDescendant(Root, [Label](const TSharedRef<SWidget>& W)
+		{
+			if (W->GetType() != TEXT("SButton")) { return false; }
+			const auto& Content = StaticCastSharedRef<SButton>(W)->GetContent();
+			return Content->GetType() == TEXT("STextBlock") && StaticCastSharedRef<STextBlock>(Content)->GetText().ToString() == Label;
+		}));
+	}
+
+	TSharedPtr<SWidget> FindAncestor(TSharedPtr<SWidget> Widget, FName Type)
+	{
+		while (Widget && Widget->GetType() != Type) { Widget = Widget->GetParentWidget(); }
+		return Widget;
 	}
 
 	struct FBurnStart
@@ -315,7 +242,60 @@ namespace
 		double IdleCheckTimeSec = 0.0;
 	};
 
-	enum class EBurnCheck { Auto, Cancel, Manual };
+	enum class EBurnCheck { Auto, Cancel, Manual, Restore };
+
+	bool RoundTripNodeBurn(FAutomationTestBase& Test, ACosmPlayerController& Controller, bool bFiring)
+	{
+		UWorld& World = *Controller.GetWorld();
+		UCosmSaveSubsystem& Saves = *World.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		UCosmFlightControlSubsystem& Flight = *World.GetSubsystem<UCosmFlightControlSubsystem>();
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		const FGuid VesselId = Vessel->GetPersistentId();
+		const FCosmVesselFlightState Before = Flight.ReadState(Vessel);
+		const double Throttle = Vessel->GetThrottle();
+		const double FuelKg = Vessel->GetFuelKg();
+		const FString Slot = TEXT("qa-node-") + FGuid::NewGuid().ToString();
+		const FString InvalidSlot = Slot + TEXT("-bad-body");
+		ON_SCOPE_EXIT { Saves.DeleteSlot(Slot); Saves.DeleteSlot(InvalidSlot); };
+		FString Error;
+		if (!Test.TestTrue(TEXT("Save a real flight program"), Saves.SaveSlot(Slot, Error)))
+		{
+			Test.AddError(Error);
+			return false;
+		}
+		if (bFiring)
+		{
+			UCosmSaveGame* Broken = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+			if (!Test.TestTrue(TEXT("Only the working vessel has a program"), Broken && Broken->FlightPrograms.Num() == 1
+				&& !Broken->FlightPrograms[0].BodyNames.IsEmpty())) { return false; }
+			Broken->FlightPrograms[0].BodyNames[0] = TEXT("Missing-Flying-Body");
+			if (!Test.TestTrue(TEXT("Store invalid reference in isolated slot"), UGameplayStatics::SaveGameToSlot(Broken, InvalidSlot, 0)))
+			{
+				return false;
+			}
+			Test.TestFalse(TEXT("Reject a program with a missing body"), Saves.LoadSlot(InvalidSlot, Error));
+			Test.TestTrue(TEXT("Rejected load preserves the running burn"), Flight.ReadState(Vessel).bNodeBurnIgnitionSet);
+			Test.TestEqual(TEXT("Rejected load preserves throttle"), Vessel->GetThrottle(), Throttle);
+		}
+		Controller.CosmNodeClear();
+		Test.TestFalse(TEXT("Clearing removes the original program"), Flight.ReadState(Vessel).bNodeBurnActive);
+		Error.Reset();
+		if (!Test.TestTrue(TEXT("Load the isolated slot"), Saves.LoadSlot(Slot, Error)))
+		{
+			Test.AddError(Error);
+			return false;
+		}
+		Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		const FCosmVesselFlightState& After = Flight.ReadState(Vessel);
+		Test.TestEqual(TEXT("Restore the program to its vessel"), Vessel->GetPersistentId(), VesselId);
+		Test.TestTrue(TEXT("Resume the same execution phase"), After.bNodeBurnActive
+			&& After.bNodeBurnIgnitionSet == bFiring && After.bNodeBurnWaiting == Before.bNodeBurnWaiting);
+		Test.TestEqual(TEXT("Preserve scheduled ignition"), After.NodeBurnIgnitionTime, Before.NodeBurnIgnitionTime);
+		Test.TestEqual(TEXT("Preserve original velocity at ignition"), After.NodeBurnStartVel, Before.NodeBurnStartVel);
+		Test.TestEqual(TEXT("Preserve remaining propellant"), Vessel->GetFuelKg(), FuelKg, 0.001);
+		Test.TestEqual(TEXT("Preserve applied throttle"), Vessel->GetThrottle(), Throttle, 1e-6);
+		return !Test.HasAnyErrors();
+	}
 
 	void AddNodeBurnSteps(FAutomationTestBase& Test, FGameplayScenario& Scenario, EBurnCheck Check)
 	{
@@ -325,7 +305,7 @@ namespace
 			Controller.CosmOrbitBody(HomeBodyName.ToString(), 200.0f);
 			return true;
 		});
-		Scenario.AddStep(TEXT("preparing a 20 m/s prograde node"), [&Test, Start](ACosmPlayerController& Controller)
+		Scenario.AddStep(TEXT("preparing a 20 m/s prograde node"), [&Test, Start, Check](ACosmPlayerController& Controller)
 		{
 			AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
 			Test.TestTrue(TEXT("Parking orbit is on rails"), Vessel->IsOnRails());
@@ -344,12 +324,12 @@ namespace
 			// Set the initial clock and attitude near ignition. The execution itself
 			// advances through the normal simulation and burns real propellant.
 			UWorld* World = Controller.GetWorld();
-			World->GetSubsystem<UCosmTimeSubsystem>()->SetUniverseTime(Node.NodeTimeSec - 1.0);
+			World->GetSubsystem<UCosmTimeSubsystem>()->SetUniverseTime(Node.NodeTimeSec - (Check == EBurnCheck::Restore ? 10.0 : 1.0));
 			World->GetSubsystem<UCosmOrbitSubsystem>()->UpdatePositionsNow();
 			Vessel->SetActorRotation(FRotationMatrix::MakeFromZ(Node.DeltaVMps.GetSafeNormal()).Rotator());
 			return true;
 		});
-		Scenario.AddStep(TEXT("executing the finite burn"), [Check](ACosmPlayerController& Controller)
+		Scenario.AddStep(TEXT("executing the finite burn"), [&Test, Check](ACosmPlayerController& Controller)
 		{
 			if (Check == EBurnCheck::Manual)
 			{
@@ -358,6 +338,12 @@ namespace
 			else
 			{
 				Controller.CosmNodeExecute();
+			}
+			if (Check == EBurnCheck::Restore)
+			{
+				Test.TestTrue(TEXT("Save during coast before ignition"), Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()
+					->ReadState(CastChecked<AVessel>(Controller.GetPawn())).bNodeBurnWaiting);
+				RoundTripNodeBurn(Test, Controller, false);
 			}
 			return true;
 		});
@@ -393,6 +379,10 @@ namespace
 			if (Check == EBurnCheck::Cancel)
 			{
 				Controller.CosmNodeClear();
+			}
+			if (Check == EBurnCheck::Restore)
+			{
+				RoundTripNodeBurn(Test, Controller, true);
 			}
 			if (Check == EBurnCheck::Manual)
 			{
@@ -443,6 +433,15 @@ bool FCosmBaselineManualNodeBurn::RunTest(const FString& Parameters)
 {
 	FGameplayScenario* Scenario = new FGameplayScenario(*this);
 	AddNodeBurnSteps(*this, *Scenario, EBurnCheck::Manual);
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRestoreNodeBurn, "CosmFoundry.Flight.RestoreNodeBurn", GameplayFlags)
+bool FCosmRestoreNodeBurn::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	AddNodeBurnSteps(*this, *Scenario, EBurnCheck::Restore);
 	AddCommand(Scenario);
 	return true;
 }
@@ -604,6 +603,128 @@ bool FCosmBaselineMapAndVesselSwitch::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSwarmMapRoundTrip, "CosmFoundry.Baseline.SwarmMapRoundTrip", GameplayFlags)
+bool FCosmSwarmMapRoundTrip::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("creating the 10k satellite network and opening its map"), [this](ACosmPlayerController& Controller)
+	{
+		Controller.CosmSignalSatelliteStress(10000);
+		const auto* Swarm = Controller.GetWorld()->GetSubsystem<UCosmVesselSimulationSubsystem>();
+		const auto* Signal = Controller.GetWorld()->GetSubsystem<UCosmSignalSubsystem>();
+		if (TestNotNull(TEXT("Vessel records"), Swarm) && TestNotNull(TEXT("Signal graph"), Signal))
+		{
+			TestEqual(TEXT("All satellites were deployed"), Swarm->Num(), 10000);
+			int32 Connected = 0;
+			for (const FCosmSignalStatus& Status : Signal->GetStatuses())
+			{
+				Connected += Status.bConnected ? 1 : 0;
+			}
+			TestTrue(TEXT("At least 97% of the seeded network can reach a ground station"), Connected >= 9700);
+			InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		}
+		return true;
+	});
+	Scenario->AddStep(TEXT("observing repeated map instance updates"),
+		[this, FirstFrame = uint64(0), StartSec = 0.0, FirstTransform = FTransform::Identity]
+		(ACosmPlayerController& Controller) mutable
+	{
+		ACosm3DMapPawn* Map = Controller.GetMapPawn();
+		const auto* Points = Map ? Cast<UInstancedStaticMeshComponent>(
+			Map->GetDefaultSubobjectByName(TEXT("SatelliteInstances"))) : nullptr;
+		if (!Points || Points->GetInstanceCount() != 10000)
+		{
+			return false;
+		}
+		if (FirstFrame == 0)
+		{
+			Points->GetInstanceTransform(0, FirstTransform, true);
+			FirstFrame = GFrameCounter;
+			StartSec = FPlatformTime::Seconds();
+		}
+		const uint64 Frames = GFrameCounter - FirstFrame;
+		if (Frames < 180)
+		{
+			return false;
+		}
+		FTransform Updated;
+		Points->GetInstanceTransform(0, Updated, true);
+		TestFalse(TEXT("Map positions follow orbit propagation"), Updated.GetLocation().Equals(
+			FirstTransform.GetLocation(), UE_DOUBLE_SMALL_NUMBER));
+		const double Elapsed = FPlatformTime::Seconds() - StartSec;
+		AddInfo(FString::Printf(TEXT("10k map: %llu engine frames in %.3f wall seconds (%.2f ms/frame)"),
+			Frames, Elapsed, Elapsed * 1000.0 / Frames));
+		return true;
+	});
+	Scenario->AddStep(TEXT("drawing all map points and round-tripping a satellite around a moving parent"),
+		[this](ACosmPlayerController& Controller)
+	{
+		ACosm3DMapPawn* Map = Controller.GetMapPawn();
+		if (!TestNotNull(TEXT("Map opened through player input"), Map))
+		{
+			return true;
+		}
+		auto* Points = Cast<UInstancedStaticMeshComponent>(Map->GetDefaultSubobjectByName(TEXT("SatelliteInstances")));
+		if (!TestNotNull(TEXT("Satellite point mesh"), Points) || Points->GetInstanceCount() != 10000)
+		{
+			return false;
+		}
+		UWorld* World = Controller.GetWorld();
+		auto* Swarm = World->GetSubsystem<UCosmVesselSimulationSubsystem>();
+		const auto* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+		const FCosmVesselRecord* Sample = Swarm->GetRecords().FindByPredicate([](const FCosmVesselRecord& Record)
+		{
+			return !Record.bDeepSpace && !Record.IsActive();
+		});
+		if (TestNotNull(TEXT("A planetary satellite is available"), Sample))
+		{
+			const FName Id = Sample->Id;
+			Map->FocusSwarmRecord(Id);
+			TestEqual(TEXT("The map selects this satellite"), Map->GetSelectedSwarmId(), Id);
+			Swarm->UpdateOrbits(Time->GetUniverseTime(), true);
+			const FVector BeforePosM = Sample->PositionM;
+			const FVector BeforeVelMps = Sample->VelocityMps;
+			if (TestNotNull(TEXT("Selected satellite can become a full vessel"), Swarm->PromoteRecord(Id))
+				&& TestTrue(TEXT("Vessel can return to its record"), Swarm->DemoteRecord(Id)))
+			{
+				Swarm->UpdateOrbits(Time->GetUniverseTime(), true);
+				TestTrue(TEXT("Universe position survives promotion and demotion"),
+					Sample->PositionM.Equals(BeforePosM, 0.02));
+				TestTrue(TEXT("Body-relative velocity survives promotion and demotion"),
+					Sample->VelocityMps.Equals(BeforeVelMps, 0.001));
+			}
+		}
+		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		// Include the whole seeded network to exercise both presentation caps.
+		Swarm->PromoteNearby(Controller.GetPawn(), 1.0e13, 8);
+		int32 Active = 0;
+		for (const FCosmVesselRecord& Record : Swarm->GetRecords())
+		{
+			Active += Record.IsActive() ? 1 : 0;
+		}
+		TestEqual(TEXT("Only eight nearby records acquire actors"), Active, 8);
+		Swarm->UpdateNearFieldRenderer(FVector::ZeroVector, 1.0e13);
+		TActorIterator<ACosmVesselSwarmRenderer> NearRenderer(World);
+		if (TestTrue(TEXT("Nearby records create the instance renderer"), static_cast<bool>(NearRenderer)))
+		{
+			const auto* Instances = Cast<UInstancedStaticMeshComponent>(NearRenderer->GetRootComponent());
+			if (TestNotNull(TEXT("Near-field instances"), Instances))
+			{
+				TestEqual(TEXT("Near-field instances are capped"), Instances->GetInstanceCount(), 512);
+				Swarm->UpdateNearFieldRenderer(FVector(1.0e15), 1.0);
+				TestEqual(TEXT("Leaving the near field clears its proxies"), Instances->GetInstanceCount(), 0);
+			}
+		}
+		Controller.CosmSignalSatelliteClear();
+		TestEqual(TEXT("Clearing the stress network removes all records"), Swarm->Num(), 0);
+		TestEqual(TEXT("The route graph returns to the original vessel"),
+			World->GetSubsystem<UCosmSignalSubsystem>()->GetStatuses().Num(), 1);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineSeparateVesselPlans, "CosmFoundry.Baseline.SeparateVesselPlans", GameplayFlags)
 bool FCosmBaselineSeparateVesselPlans::RunTest(const FString& Parameters)
 {
@@ -640,11 +761,195 @@ bool FCosmBaselineSeparateVesselPlans::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmFlightRecorderRoundTrip, "CosmFoundry.Flight.RecorderRoundTrip", GameplayFlags)
+bool FCosmFlightRecorderRoundTrip::RunTest(const FString& Parameters)
+{
+	struct FRecording { FGuid Ship; FGuid Observer; int32 RestoredCount = 0; };
+	const TSharedRef<FRecording> Recording = MakeShared<FRecording>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("starting a recorder and switching ships"), [this, Recording](ACosmPlayerController& Controller)
+	{
+		AVessel* Ship = CastChecked<AVessel>(Controller.GetPawn());
+		AVessel* Observer = PrepareMapRoundTrip(*this, Controller);
+		if (!Observer) { return true; }
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, *Controller.GetWorld(), Home)) { return true; }
+		const double RadiusM = Home.SurfaceRadiusM + 200000.0;
+		if (!TestTrue(TEXT("Place the recorder at a known datum altitude"), Ship->ForceRailsStateAround(Home.Handle,
+			Home.UniPosM + FVector(RadiusM, 0, 0), FVector(0, FMath::Sqrt(Home.GM / RadiusM), 0)))) { return true; }
+		Recording->Ship = Ship->GetPersistentId();
+		Recording->Observer = Observer->GetPersistentId();
+		auto* Recorder = Ship->GetWorld()->GetSubsystem<UCosmFlightRecorderSubsystem>();
+		if (!TestTrue(TEXT("First measurement starts a recording"), Recorder->SetRecording(*Ship, true))) { return true; }
+		const FCosmFlightSample& Initial = Recorder->Find(Recording->Ship)->Sample(0);
+		TestEqual(TEXT("Measurement uses the orbit's reference body"), Initial.Body, HomeBodyName);
+		TestEqual(TEXT("Instrument reports parking altitude in metres"), Initial.AltitudeM, 200000.0, 1.0);
+		TestEqual(TEXT("Measurement uses the vessel's own epoch"), Initial.EpochSec, Ship->GetStateUniverseTimeSec());
+		TestEqual(TEXT("Radial speed in circular parking orbit"), Initial.VerticalSpeedMps(), 0.0, 0.05);
+		Controller.CosmNextVessel();
+		TestTrue(TEXT("Observer becomes the active vessel"), Controller.GetPawn() == Observer);
+		return true;
+	});
+	Scenario->AddStep(TEXT("saving and restoring a background recording"), [this, Recording](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		auto* Recorder = World.GetSubsystem<UCosmFlightRecorderSubsystem>();
+		const FCosmFlightLog* Log = Recorder->Find(Recording->Ship);
+		if (!TestNotNull(TEXT("Recorder still belongs to first ship"), Log)) { return true; }
+		if (Log->Samples.Num() < 3) { return false; }
+		Recording->RestoredCount = Log->Samples.Num();
+		const double FirstEpoch = Log->Sample(0).EpochSec;
+		const double LastEpoch = Log->Sample(Recording->RestoredCount - 1).EpochSec;
+		TestNull(TEXT("Switching vessels never starts the observer's recorder"), Recorder->Find(Recording->Observer));
+		const FString Slot = TEXT("qa-recorder-") + FGuid::NewGuid().ToString();
+		auto* Saves = World.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+		FString Error;
+		if (!TestTrue(TEXT("Write recording to slot"), Saves->SaveSlot(Slot, Error))) { AddError(Error); return true; }
+		Controller.CosmNextVessel();
+		Recorder->SetRecording(*CastChecked<AVessel>(Controller.GetPawn()), false);
+		if (!TestTrue(TEXT("Restore saved recording"), Saves->LoadSlot(Slot, Error))) { AddError(Error); return true; }
+		TestEqual(TEXT("Load possesses the original observer"), CastChecked<AVessel>(Controller.GetPawn())->GetPersistentId(), Recording->Observer);
+		Log = Recorder->Find(Recording->Ship);
+		if (!TestTrue(TEXT("Read restores recording flag and count"), Log && Log->bRecording && Log->Samples.Num() == Recording->RestoredCount)) { return true; }
+		TestEqual(TEXT("Read retains first measurement"), Log->Sample(0).EpochSec, FirstEpoch);
+		TestEqual(TEXT("Read does not add a duplicate measurement"), Log->Sample(Recording->RestoredCount - 1).EpochSec, LastEpoch);
+		return true;
+	});
+	Scenario->AddStep(TEXT("exporting the resumed recording"), [this, Recording](ACosmPlayerController& Controller)
+	{
+		auto* Recorder = Controller.GetWorld()->GetSubsystem<UCosmFlightRecorderSubsystem>();
+		const FCosmFlightLog* Log = Recorder->Find(Recording->Ship);
+		if (!Log || Log->Samples.Num() <= Recording->RestoredCount) { return false; }
+		Controller.CosmNextVessel();
+		auto* Ship = CastChecked<AVessel>(Controller.GetPawn());
+		if (!TestEqual(TEXT("Board the recording ship"), Ship->GetPersistentId(), Recording->Ship)) { return true; }
+		Recorder->SetRecording(*Ship, false);
+		TestFalse(TEXT("STOP freezes the recording"), Log->bRecording);
+		FString File;
+		if (!TestTrue(TEXT("Export flight CSV"), Recorder->ExportCsv(Recording->Ship, File))) { AddError(File); return true; }
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*File); };
+		TArray<FString> Lines;
+		if (!TestTrue(TEXT("Read CSV back from disk"), FFileHelper::LoadFileToStringArray(Lines, *File))
+			|| !TestEqual(TEXT("Every retained sample exported exactly once"), Lines.Num(), Log->Samples.Num() + 1)) { return true; }
+		TestTrue(TEXT("Header declares frame, units and epoch"), Lines[0].StartsWith(TEXT("vessel_guid,universe_s,reference_body,x_m")));
+		for (int32 I = 0; I < Log->Samples.Num(); ++I)
+		{
+			TArray<FString> Columns;
+			Lines[I + 1].ParseIntoArray(Columns, TEXT(","), false);
+			if (!TestEqual(TEXT("All telemetry columns exported"), Columns.Num(), 18)) { break; }
+			TestEqual(TEXT("Exported vessel ID"), Columns[0], Recording->Ship.ToString());
+			TestEqual(TEXT("Chronological sample epoch"), FCString::Atod(*Columns[1]), Log->Sample(I).EpochSec, 1e-7);
+			TestEqual(TEXT("Exported reference body"), Columns[2], FString(TEXT("\"Foundry-1\"")));
+			TestEqual(TEXT("Exported fuel"), FCString::Atod(*Columns[14]), Log->Sample(I).FuelKg, 1e-5);
+		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmInstrumentControls, "CosmFoundry.Rendered.FlightInstruments",
+	GameplayFlags | EAutomationTestFlags::NonNullRHI)
+bool FCosmInstrumentControls::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("opening the virtual controls"), [this](ACosmPlayerController& Controller)
+	{
+		Controller.CosmOrbitBody(HomeBodyName.ToString(), 200.0f);
+		InvokeAction(*this, Controller, TEXT("ToggleControlPanel"));
+		return true;
+	});
+	Scenario->AddStep(TEXT("operating the flight instruments in the real control panel"), [this](ACosmPlayerController& Controller)
+	{
+		TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow();
+		if (!Window) { return false; }
+		TSharedPtr<SButton> Record = FindButtonWithLabel(Window->GetContent(), TEXT("REC"));
+		if (!Record) { return false; }
+		TSharedPtr<SWidget> Parent = FindAncestor(Record, TEXT("SExpandableArea"));
+		if (!TestTrue(TEXT("Recorder is part of the expandable instrument panel"), Parent.IsValid())) { return true; }
+		StaticCastSharedPtr<SExpandableArea>(Parent)->SetExpanded(true);
+		Record->SimulateClick();
+		auto* Ship = CastChecked<AVessel>(Controller.GetPawn());
+		const FCosmFlightLog* Log = Ship->GetWorld()->GetSubsystem<UCosmFlightRecorderSubsystem>()->Find(Ship->GetPersistentId());
+		if (!TestTrue(TEXT("REC starts measurement on the controlled ship"), Log && Log->bRecording)) { return true; }
+		TSharedPtr<SButton> Stop = FindButtonWithLabel(Parent.ToSharedRef(), TEXT("STOP"));
+		if (TestTrue(TEXT("The same control changes to STOP"), Stop.IsValid())) { Stop->SimulateClick(); }
+		TestFalse(TEXT("STOP ends the recording"), Log->bRecording);
+		if (auto Scroll = StaticCastSharedPtr<SScrollBox>(FindAncestor(Parent, TEXT("SScrollBox"))))
+		{
+			Scroll->ScrollDescendantIntoView(Record, false);
+		}
+		return true;
+	});
+	Scenario->AddStep(TEXT("changing a visible instrument in the game viewport"), [this](ACosmPlayerController&)
+	{
+		auto Window = GEngine->GameViewport->GetWindow();
+		auto Record = Window ? FindButtonWithLabel(Window->GetContent(), TEXT("REC")) : nullptr;
+		auto Parent = FindAncestor(Record, TEXT("SExpandableArea"));
+		if (!Parent) { return false; }
+		auto Fields = FindButtonWithLabel(Parent.ToSharedRef(), TEXT("FIELDS"));
+		if (!TestTrue(TEXT("Instrument field selector exists"), Fields.IsValid())) { return true; }
+		Fields->SimulateClick();
+		const auto Altitude = FindDescendant(Parent.ToSharedRef(), [](const auto& W)
+		{
+			return W->GetType() == TEXT("STextBlock") && StaticCastSharedRef<STextBlock>(W)->GetText().ToString() == TEXT("Altitude");
+		});
+		auto Checkbox = StaticCastSharedPtr<SCheckBox>(FindAncestor(Altitude, TEXT("SCheckBox")));
+		auto FieldList = FindAncestor(Checkbox, TEXT("SBox"));
+		if (!TestTrue(TEXT("Altitude choices expand in the panel"), Checkbox && FieldList && FieldList->GetVisibility().IsVisible())) { return true; }
+		const TCHAR* Section = TEXT("CosmFoundry.FlightInstruments");
+		int32 Original = 0;
+		const bool bHadSetting = GConfig->GetInt(Section, TEXT("Fields"), Original, GGameUserSettingsIni);
+		const bool bInitial = Checkbox->IsChecked();
+		Checkbox->ToggleCheckedState();
+		int32 SavedFields = 0;
+		TestTrue(TEXT("Real field selector persists altitude bit"), GConfig->GetInt(Section, TEXT("Fields"), SavedFields, GGameUserSettingsIni)
+			&& bool(SavedFields & 1) != bInitial && Checkbox->IsChecked() != bInitial);
+		const auto AltitudeReadout = FindDescendant(Parent.ToSharedRef(), [](const auto& W)
+		{
+			return W->GetType() == TEXT("STextBlock")
+				&& StaticCastSharedRef<STextBlock>(W)->GetText().ToString().Contains(TEXT("\nAltitude   "));
+		});
+		TestEqual(TEXT("Live readout changes with the selected field"), AltitudeReadout.IsValid(), !bInitial);
+		Checkbox->ToggleCheckedState();
+		Fields->SimulateClick();
+		TestTrue(TEXT("Field choices collapse after editing"), FieldList->GetVisibility() == EVisibility::Collapsed);
+		if (bHadSetting) { GConfig->SetInt(Section, TEXT("Fields"), Original, GGameUserSettingsIni); }
+		else { GConfig->RemoveKey(Section, TEXT("Fields"), GGameUserSettingsIni); }
+		GConfig->Flush(false, GGameUserSettingsIni);
+		return true;
+	});
+	Scenario->AddStep(TEXT("editing, executing and stopping a mission from its Slate panel"), [this](ACosmPlayerController& Controller)
+	{
+		auto Window = GEngine->GameViewport->GetWindow();
+		auto Run = Window ? FindButtonWithLabel(Window->GetContent(), TEXT("RUN SCRIPT")) : nullptr;
+		auto Area = StaticCastSharedPtr<SExpandableArea>(FindAncestor(Run, TEXT("SExpandableArea")));
+		if (!TestTrue(TEXT("Mission panel available"), Area.IsValid())) { return true; }
+		Area->SetExpanded(true);
+		auto Editor = StaticCastSharedPtr<SMultiLineEditableTextBox>(FindDescendant(Area.ToSharedRef(),
+			[](const auto& W) { return W->GetType() == TEXT("SMultiLineEditableTextBox"); }));
+		auto Stop = FindButtonWithLabel(Area.ToSharedRef(), TEXT("STOP SCRIPT"));
+		if (!TestTrue(TEXT("Script editor and stop button available"), Editor && Stop)) { return true; }
+		Editor->SetText(FText::FromString(TEXT("WAIT 30\nRECORD ON")));
+		Run->SimulateClick();
+		auto* Ship = CastChecked<AVessel>(Controller.GetPawn());
+		auto* Flight = Ship->GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		TestTrue(TEXT("RUN SCRIPT submits the editor contents for this vessel"), Flight->ReadState(Ship).HasRunningScript());
+		Stop->SimulateClick();
+		TestFalse(TEXT("STOP SCRIPT releases the controls"), Flight->ReadState(Ship).HasRunningScript());
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRenderedMapVesselMenu, "CosmFoundry.Rendered.MapVesselMenu",
 	GameplayFlags | EAutomationTestFlags::NonNullRHI)
 bool FCosmRenderedMapVesselMenu::RunTest(const FString& Parameters)
 {
 	const TSharedRef<TWeakObjectPtr<AVessel>> Target = MakeShared<TWeakObjectPtr<AVessel>>();
+	const TSharedRef<FName> SatelliteId = MakeShared<FName>();
 	FGameplayScenario* Scenario = new FGameplayScenario(*this);
 	Scenario->AddStep(TEXT("opening the map in a two-vessel world"), [this, Target](ACosmPlayerController& Controller)
 	{
@@ -658,37 +963,10 @@ bool FCosmRenderedMapVesselMenu::RunTest(const FString& Parameters)
 	Scenario->AddStep(TEXT("selecting the second vessel's projected marker in the real map"), [this, Target](ACosmPlayerController& Controller)
 	{
 		ACosm3DMapPawn* Map = Controller.GetMapPawn();
-		UGameViewportClient* Client = GEngine->GameViewport;
-		FSceneViewport* Viewport = Client ? Client->GetGameViewport() : nullptr;
-		TSharedPtr<SViewport> Widget = Client ? Client->GetGameViewportWidget() : nullptr;
-		if (!TestNotNull(TEXT("Game viewport is available"), Viewport)
-			|| !TestTrue(TEXT("Slate viewport is available"), Widget.IsValid()))
-		{
-			return true;
-		}
-		if (Viewport->GetSizeXY() == FIntPoint::ZeroValue)
+		if (!Target->IsValid() || !MoveCursorToMapObject(*this, Controller, Target->Get()->GetUniversePosMeters()))
 		{
 			return false;
 		}
-		FVector2D Screen;
-		if (!TestTrue(TEXT("Target ship projects onto the map"), Map && Target->IsValid()
-			&& Map->ProjectUniverseToScreen(Target->Get()->GetUniversePosMeters(), Screen)))
-		{
-			return true;
-		}
-		// Update the in-game viewport's cached cursor without moving the desktop pointer.
-		const FGeometry& Geometry = Widget->GetCachedGeometry();
-		const FVector2D LocalToPixels = UE::Slate::Viewport::GetViewportLocalToPixelScale(Geometry,
-			FVector2D(Viewport->GetSizeXY()));
-		const FVector2D Cursor = Geometry.LocalToAbsolute(Screen / LocalToPixels);
-		Viewport->OnMouseMove(Geometry, FPointerEvent(0, Cursor, Cursor, TSet<FKey>(),
-			FKey(), 0.0f, FModifierKeysState()));
-		float MouseX = 0.0f;
-		float MouseY = 0.0f;
-		const bool bHaveMouse = Controller.GetMousePosition(MouseX, MouseY);
-		TestTrue(FString::Printf(TEXT("Viewport cursor is at the target (projected %s, cached %d,%d, mouse attached %d)"),
-			*Screen.ToString(), Viewport->GetMouseX(), Viewport->GetMouseY(), FSlateApplication::Get().IsMouseAttached()),
-			bHaveMouse && FVector2D::DistSquared(Screen, FVector2D(MouseX, MouseY)) < 4.0);
 		if (!TestTrue(TEXT("Hit-testing selects the target ship"), Map->HitTestVesselMarkerAtScreen(&Controller) == Target->Get()))
 		{
 			return true;
@@ -696,16 +974,142 @@ bool FCosmRenderedMapVesselMenu::RunTest(const FString& Parameters)
 		InvokeAction(*this, Controller, TEXT("ConfirmPlacement"));
 		return true;
 	});
-	Scenario->AddStep(TEXT("the map context menu to offer SWITCH CONTROL"), [this, Target](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("the map context menu to offer SWITCH TO VESSEL"), [this, Target](ACosmPlayerController& Controller)
 	{
 		TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow();
-		TSharedPtr<SButton> Switch = Window ? FindSwitchControlButton(Window->GetContent()) : nullptr;
+		TSharedPtr<SButton> Switch = Window ? FindButtonWithLabel(Window->GetContent(), TEXT("SWITCH TO VESSEL")) : nullptr;
 		if (!Switch)
 		{
 			return false;
 		}
 		Switch->SimulateClick();
 		CheckVesselSwitch(*this, Controller, Target->Get());
+		return true;
+	});
+	Scenario->AddStep(TEXT("opening the map with a distant data-only satellite"), [this, SatelliteId](ACosmPlayerController& Controller)
+	{
+		UWorld* World = Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, *World, Home))
+		{
+			return true;
+		}
+		auto* Swarm = World->GetSubsystem<UCosmVesselSimulationSubsystem>();
+		const double Now = World->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime();
+		FOrbitalElements Orbit;
+		Orbit.SemiMajorAxisM = Home.SurfaceRadiusM + 220000.0;
+		Orbit.Eccentricity = 0.0;
+		Orbit.EpochTimeSec = Now;
+		// The foreground ship starts on +X. Place the background record a quarter
+		// orbit away so the two pointer hit regions cannot overlap.
+		Orbit.MeanAnomalyAtEpoch = UE_DOUBLE_PI * 0.5;
+		*SatelliteId = Swarm->AddRecord(CosmVesselAssembler::CreateSignalSatellite(World), Orbit, Home.Handle, {}, true, false);
+		Swarm->UpdateOrbits(Now, true);
+		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		return true;
+	});
+	auto ClickRecord = [this, SatelliteId](ACosmPlayerController& Controller, bool bSecondClick)
+	{
+		auto* Swarm = Controller.GetWorld()->GetSubsystem<UCosmVesselSimulationSubsystem>();
+		const FCosmVesselRecord* Record = Swarm->FindRecord(*SatelliteId);
+		ACosm3DMapPawn* Map = Controller.GetMapPawn();
+		if (!TestNotNull(TEXT("Data-only satellite exists"), Record) || !TestNotNull(TEXT("Map is open"), Map))
+		{
+			return true;
+		}
+		if (bSecondClick && Map->GetSelectedSwarmId() != *SatelliteId)
+		{
+			return false;
+		}
+		TestFalse(TEXT("Satellite is still data-only before this click"), Record->IsActive());
+		if (!bSecondClick)
+		{
+			FCosmBodyInfo Home;
+			if (!GetHomeBody(*this, *Controller.GetWorld(), Home))
+			{
+				return true;
+			}
+			// The only satellite is at 90 degrees on this planar circle. At 25
+			// degrees the displayed arc lies between the old six-point vertices.
+			const double Angle = FMath::DegreesToRadians(25.0);
+			const FVector ArcPointM = Home.UniPosM + Record->Elements.SemiMajorAxisM *
+				FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0);
+			if (!MoveCursorToMapObject(*this, Controller, ArcPointM))
+			{
+				return false;
+			}
+			TestNull(TEXT("The arc point is clear of foreground markers"), Map->HitTestVesselMarkerAtScreen(&Controller));
+			TestTrue(TEXT("The arc point is clear of the satellite marker"), Map->HitTestSwarmAtScreen(&Controller).IsNone());
+			TestEqual(TEXT("A point on the displayed arc hits its orbit"), Map->HitTestSwarmOrbitAtScreen(&Controller), *SatelliteId);
+		}
+		if (!MoveCursorToMapObject(*this, Controller, Record->PositionM))
+		{
+			return false;
+		}
+		TestNull(TEXT("The pointer does not hit a foreground ship"), Map->HitTestVesselMarkerAtScreen(&Controller));
+		TestEqual(TEXT("The pointer hits the satellite record"), Map->HitTestSwarmAtScreen(&Controller), *SatelliteId);
+		InvokeAction(*this, Controller, TEXT("ConfirmPlacement"));
+		return true;
+	};
+	Scenario->AddStep(TEXT("selecting the data-only satellite marker"), [ClickRecord](ACosmPlayerController& Controller)
+	{
+		return ClickRecord(Controller, false);
+	});
+	Scenario->AddStep(TEXT("clicking the selected satellite marker again"), [ClickRecord](ACosmPlayerController& Controller)
+	{
+		return ClickRecord(Controller, true);
+	});
+	const TSharedRef<double> MenuOpenedSec = MakeShared<double>(0.0);
+	Scenario->AddStep(TEXT("switching to the promoted satellite through its Slate menu"), [this, SatelliteId, MenuOpenedSec](ACosmPlayerController& Controller)
+	{
+		TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow();
+		TSharedPtr<SButton> Switch = Window ? FindButtonWithLabel(Window->GetContent(), TEXT("SWITCH TO VESSEL")) : nullptr;
+		if (!Switch)
+		{
+			return false;
+		}
+		// A player can read the menu longer than the 0.25-second flight LOD
+		// interval. The scaled map camera must not evict the selected vessel.
+		if (*MenuOpenedSec == 0.0)
+		{
+			*MenuOpenedSec = FPlatformTime::Seconds();
+		}
+		if (FPlatformTime::Seconds() - *MenuOpenedSec < 0.6)
+		{
+			return false;
+		}
+		auto* Swarm = Controller.GetWorld()->GetSubsystem<UCosmVesselSimulationSubsystem>();
+		const FCosmVesselRecord* Record = Swarm->FindRecord(*SatelliteId);
+		AVessel* Promoted = Record ? Record->ActiveActor.Get() : nullptr;
+		if (TestNotNull(TEXT("The second click promoted the selected satellite"), Promoted))
+		{
+			Switch->SimulateClick();
+			CheckVesselSwitch(*this, Controller, Promoted);
+			InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+			*MenuOpenedSec = FPlatformTime::Seconds();
+		}
+		return true;
+	});
+	Scenario->AddStep(TEXT("retaining the controlled satellite while the map is open"), [this, SatelliteId, Target, MenuOpenedSec](ACosmPlayerController& Controller)
+	{
+		if (FPlatformTime::Seconds() - *MenuOpenedSec < 0.6)
+		{
+			return false;
+		}
+		auto* Swarm = Controller.GetWorld()->GetSubsystem<UCosmVesselSimulationSubsystem>();
+		const FCosmVesselRecord* Record = Swarm->FindRecord(*SatelliteId);
+		if (!TestTrue(TEXT("Opening the map retains the ship to return to"), Record && Record->IsActive()))
+		{
+			return true;
+		}
+		AVessel* Satellite = Record->ActiveActor.Get();
+		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		CheckVesselSwitch(*this, Controller, Satellite);
+		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		Controller.SwitchToVesselFromMap(Target->Get());
+		CheckVesselSwitch(*this, Controller, Target->Get());
+		TestFalse(TEXT("Leaving the satellite returns it to its data record"), Record->IsActive());
+		Swarm->ClearStressRecords();
 		return true;
 	});
 	AddCommand(Scenario);
@@ -2053,6 +2457,19 @@ bool FCosmBackgroundTransfer::RunTest(const FString& Parameters)
 		{
 			return true;
 		}
+		auto* Saves = Controller.GetWorld()->GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		const FString Slot = TEXT("qa-background-") + FGuid::NewGuid().ToString();
+		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+		FString Error;
+		if (!TestTrue(TEXT("Save while the unpossessed ship is firing"), Saves->SaveSlot(Slot, Error))
+			|| !TestTrue(TEXT("Read back the two-ship flight"), Saves->LoadSlot(Slot, Error)))
+		{
+			AddError(Error);
+			return true;
+		}
+		TestTrue(TEXT("Background route and guidance resume on the same ship"),
+			Controller.GetPawn() == Observer && Control->ReadState(Original).bNodeBurnIgnitionSet
+			&& Control->ReadState(Original).AutoTransferTarget == Flight->Target);
 		const UCosmTimeSubsystem* Time = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
 		const double EpochSec = Time->GetUniverseTime();
 		Flight->ObserverWindowSec = EpochSec + 3.0;
@@ -2469,6 +2886,670 @@ bool FCosmBaselineColonyScreen::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Screen opens"), Controller.IsColonyScreenOpen());
 		Controller.CosmColonyScreen();
 		TestFalse(TEXT("Screen closes"), Controller.IsColonyScreenOpen());
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmBaselineVabLaunchPartsReservation,
+	"CosmFoundry.Baseline.VabLaunchPartsReservation",
+	GameplayFlags)
+
+bool FCosmBaselineVabLaunchPartsReservation::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("reserving and committing unheld Parts during VAB rollout"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		UCosmColonySubsystem* Colony = World.GetSubsystem<UCosmColonySubsystem>();
+		const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		const UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(Controller);
+		if (!TestNotNull(TEXT("VAB subsystem"), Vab) || !TestNotNull(TEXT("Colony subsystem"), Colony)
+			|| !TestNotNull(TEXT("Origin subsystem"), Origin) || !TestNotNull(TEXT("Orbit subsystem"), Orbit)
+			|| !TestNotNull(TEXT("Content catalog"), Content))
+		{
+			return true;
+		}
+
+		TestFalse(TEXT("Launch Parts enforcement is opt-in"), Vab->IsEnforceColonyLaunchPartsEnabled());
+		if (!TestTrue(TEXT("The base hangar exists"), Vab->HasHangar() || Vab->PlaceSunlitEquatorBase())
+			|| !TestTrue(TEXT("The stock craft enters VAB"), Vab->EnterVab(&Controller)))
+		{
+			return true;
+		}
+		ON_SCOPE_EXIT
+		{
+			Vab->SetEnforceColonyLaunchParts(false);
+			if (Vab->IsInVab())
+			{
+				Vab->ExitVab(false);
+			}
+		};
+
+		const FCosmBodyHandle Home = Vab->GetHomeBodyHandle();
+		FCosmBodyInfo HomeInfo;
+		ACosmPlanetActor* Planet = Colony->FindPlanet(Home);
+		if (!TestTrue(TEXT("The VAB home body is registered"), Orbit->GetBodyInfo(Home, HomeInfo))
+			|| !TestNotNull(TEXT("The home colony planet exists"), Planet))
+		{
+			return true;
+		}
+
+		FCosmTileId PadTileId;
+		auto ResolveBuildablePad = [&]()
+		{
+			FVector PadWorldCm;
+			FVector PadUp;
+			FVector PadForward;
+			FCosmTileAttributes Attributes;
+			return Vab->GetBasePadWorld(PadWorldCm, PadUp, PadForward)
+				&& Colony->GetTileIdAtDir(Planet, Origin->ToUniverseM(PadWorldCm) - HomeInfo.UniPosM, PadTileId)
+				&& Colony->GetTileAttributes(Planet, PadTileId.CellIndex, Attributes)
+				&& Attributes.Terrain != ECosmTileTerrain::Ocean && Attributes.BuildableFraction > 0.0;
+		};
+		bool bBuildablePad = ResolveBuildablePad();
+		// A coastal surface point can fall into a district classified as ocean.
+		for (int32 Site = 0; !bBuildablePad && Site < Vab->GetSiteCount(); ++Site)
+		{
+			Vab->SetLaunchSite(Site);
+			bBuildablePad = ResolveBuildablePad();
+		}
+		if (!TestTrue(TEXT("Resolve a buildable district at the selected pad"), bBuildablePad))
+		{
+			return true;
+		}
+
+		const FName BodyName = Colony->GetBodyName(Planet);
+		const FName PartsResource = TEXT("Parts");
+		for (FName DefinitionId : { FName(TEXT("CommandCenter")), FName(TEXT("LaunchPad")) })
+		{
+			const UBuildingDefinition* Definition = Content->ResolveBuilding(DefinitionId);
+			if (!TestNotNull(TEXT("Stock pad district building"), Definition))
+			{
+				return true;
+			}
+			const FGuid BuildingId = FGuid::NewGuid();
+			FName ColonyId;
+			FString Error;
+			if (!Colony->PlaceBuilding(Planet, PadTileId.CellIndex, BuildingId, *Definition, ColonyId, Error))
+			{
+				AddError(FString::Printf(TEXT("Place %s at the pad district: %s"), *DefinitionId.ToString(), *Error));
+				return true;
+			}
+			Colony->RegisterBuildingRecord(BodyName, PadTileId, BuildingId, *Definition);
+		}
+
+		Vab->SetEnforceColonyLaunchParts(true);
+		const double Required = Vab->ComputeLaunchPartsCost();
+		FCosmTileState* PadTile = Colony->GetTileState(Planet, PadTileId.CellIndex);
+		if (!TestTrue(TEXT("The craft requires Parts"), Required > 0.0)
+			|| !TestNotNull(TEXT("The claimed pad has an inventory"), PadTile)
+			|| !TestFalse(TEXT("The stock craft passes flight validation"), Vab->HasErrors())
+			|| !TestTrue(TEXT("The pad can store the craft's Parts plus spare stock"),
+				Colony->GetTileStorageCapacity(Planet, PadTileId.CellIndex, PartsResource) >= Required + 15.0))
+		{
+			return true;
+		}
+		TestEqual(TEXT("Each connected part costs ten Parts"), Required, Vab->GetStats().PartCount * 10.0);
+
+		auto CountVessels = [&World]()
+		{
+			int32 Count = 0;
+			for (TActorIterator<AVessel> It(&World); It; ++It)
+			{
+				++Count;
+			}
+			return Count;
+		};
+		const int32 VesselCount = CountVessels();
+		AVessel* Original = Vab->GetEditingVessel();
+		FString Error;
+		double StatusRequired = 0.0;
+		double StatusAvailable = 0.0;
+		PadTile->Inventory.Remove(PartsResource);
+		TestFalse(TEXT("Empty stock reports a launch Parts shortfall"),
+			Vab->GetLaunchPadPartsStatus(StatusRequired, StatusAvailable, Error));
+		TestTrue(TEXT("The status explains the shortfall"), Error.Contains(TEXT("required")));
+		TestEqual(TEXT("Status shows the craft's required Parts"), StatusRequired, Required);
+		TestEqual(TEXT("Status shows zero available Parts"), StatusAvailable, 0.0);
+		Vab->StartLaunch();
+		if (!TestEqual(TEXT("A blocked launch spawns no vessel"), CountVessels(), VesselCount)
+			|| !TestTrue(TEXT("A blocked launch leaves the player in VAB"), Vab->IsInVab()))
+		{
+			return true;
+		}
+
+		PadTile->Inventory.Add(PartsResource, Required + 15.0);
+		const FGuid HoldId = FGuid::NewGuid();
+		if (!Colony->ReserveStock(Planet, PadTileId.CellIndex, HoldId, TEXT("OtherWork"),
+			{ { PartsResource, 10.0 } }, Error))
+		{
+			AddError(FString::Printf(TEXT("Reserve spare Parts for other work: %s"), *Error));
+			return true;
+		}
+		TestTrue(TEXT("The launch is affordable after excluding the other hold"),
+			Vab->GetLaunchPadPartsStatus(StatusRequired, StatusAvailable, Error));
+		TestEqual(TEXT("Available Parts exclude the unrelated hold"), StatusAvailable, Required + 5.0);
+
+		Vab->StartLaunch();
+		TestEqual(TEXT("A funded launch spawns one vessel"), CountVessels(), VesselCount + 1);
+		const AVessel* Launched = Cast<AVessel>(Controller.GetPawn());
+		TestTrue(TEXT("The player controls the new vessel"), Launched && Launched != Original);
+		TestFalse(TEXT("Rollout closes VAB"), Vab->IsInVab());
+		TestEqual(TEXT("Rollout spends the launch Parts once"), PadTile->Inventory.FindRef(PartsResource), 15.0);
+		TestEqual(TEXT("Other work still holds ten Parts"), Colony->GetTileHeldStock(BodyName, PadTileId, PartsResource), 10.0);
+		TestEqual(TEXT("Five Parts remain available"), Colony->GetTileAvailableStock(BodyName, PadTileId, PartsResource), 5.0);
+
+		const FCosmBodyColonyState* Body = Colony->FindBodyState(BodyName);
+		if (TestNotNull(TEXT("The pad has a reservation ledger"), Body))
+		{
+			int32 LaunchReservations = 0;
+			for (const FCosmStockReservation& Reservation : Body->Reservations)
+			{
+				if (Reservation.Purpose == TEXT("VabLaunch"))
+				{
+					++LaunchReservations;
+					TestTrue(TEXT("The launch reservation is committed"), Reservation.State == ECosmReservationState::Committed);
+					TestTrue(TEXT("The reservation belongs to the pad district"), Reservation.TileId == PadTileId);
+					TestEqual(TEXT("The reservation covers the craft cost"), Reservation.Amounts.FindRef(PartsResource), Required);
+				}
+			}
+			TestEqual(TEXT("Exactly one launch reservation was created"), LaunchReservations, 1);
+			TestTrue(TEXT("The original hold remains in the ledger"), Body->Reservations.ContainsByPredicate(
+				[&HoldId](const FCosmStockReservation& Reservation)
+				{
+					return Reservation.RequestId == HoldId && Reservation.State == ECosmReservationState::Held;
+				}));
+		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmBaselineColonyGovernanceSaveRoundTrip,
+	"CosmFoundry.Baseline.ColonyGovernanceSaveRoundTrip",
+	GameplayFlags)
+
+bool FCosmBaselineColonyGovernanceSaveRoundTrip::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("saving and restoring colony governance, stock holds and freight"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home))
+		{
+			return true;
+		}
+		UCosmBuildManager* Build = World.GetSubsystem<UCosmBuildManager>();
+		UCosmColonySubsystem* Colony = World.GetSubsystem<UCosmColonySubsystem>();
+		UCosmSaveSubsystem* Save = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(Controller);
+		ACosmPlanetActor* Planet = Colony ? Colony->FindPlanet(Home.Handle) : nullptr;
+		const UCosmHexGrid* Grid = Planet ? Colony->GetGrid(Planet) : nullptr;
+		if (!TestNotNull(TEXT("Build manager"), Build) || !TestNotNull(TEXT("Save subsystem"), Save)
+			|| !TestNotNull(TEXT("Origin subsystem"), Origin) || !TestNotNull(TEXT("Content catalog"), Content)
+			|| !TestNotNull(TEXT("Home planet district grid"), Grid))
+		{
+			return true;
+		}
+		FVector LandWorldCm;
+		FVector LandNormal;
+		if (!TestTrue(TEXT("Find a land point on the home planet"), FindLandPoint(*this, World, Home, LandWorldCm, LandNormal)))
+		{
+			return true;
+		}
+
+		const FName BodyName = Colony->GetBodyName(Planet);
+		const FVector LandRelM = Origin->ToUniverseM(LandWorldCm) - Home.UniPosM;
+		FCosmTileId HomeTile;
+		FCosmTileAttributes Attributes;
+		if (!TestTrue(TEXT("Resolve the founding district"),
+			Colony->GetTileIdAtDir(Planet, LandRelM, HomeTile)
+			&& Colony->GetTileAttributes(Planet, HomeTile.CellIndex, Attributes)))
+		{
+			return true;
+		}
+
+		FString Error;
+		auto Check = [this, &Error](const TCHAR* Description, bool bSucceeded)
+		{
+			return TestTrue(bSucceeded || Error.IsEmpty() ? FString(Description)
+				: FString::Printf(TEXT("%s (%s)"), Description, *Error), bSucceeded);
+		};
+		FName ColonyId;
+		auto PlaceBuilding = [&](FName DefinitionId, double OffsetM) -> FGuid
+		{
+			UBuildingDefinition* Definition = Content->ResolveBuilding(DefinitionId);
+			if (!TestNotNull(TEXT("Stock governance building"), Definition))
+			{
+				return {};
+			}
+			ACosmConstructionSite* Site = World.SpawnActor<ACosmConstructionSite>();
+			if (!TestNotNull(TEXT("Spawn governance building"), Site))
+			{
+				return {};
+			}
+			Site->InitFromDefinition(Definition, false);
+			const FGuid Id = Site->GetPersistentId();
+			if (!Check(TEXT("Place building in the founding district"),
+				Colony->PlaceBuilding(Planet, HomeTile.CellIndex, Id, *Definition, ColonyId, Error)))
+			{
+				Site->Destroy();
+				return {};
+			}
+			// Set up completed buildings so housing and the production method are immediately usable.
+			const FMatrix SurfaceFrame = FRotationMatrix::MakeFromZ(LandNormal);
+			const FVector AnchorRelM = LandRelM + SurfaceFrame.GetUnitAxis(EAxis::X) * OffsetM
+				+ LandNormal * (Definition->FootprintM.Z * 0.5);
+			Site->RestoreProgress(Id, Definition->BuildTimeSec);
+			Site->SetTile(HomeTile, Attributes);
+			Site->SetSurfaceAnchor(Home.Handle, AnchorRelM);
+			Site->SetActorLocationAndRotation(Origin->ToWorldCm(Home.UniPosM + AnchorRelM), SurfaceFrame.Rotator());
+			Build->RegisterBuilding(Site);
+			return Id;
+		};
+		if (!PlaceBuilding(TEXT("Habitat"), 0.0).IsValid())
+		{
+			return true;
+		}
+		const FGuid MineId = PlaceBuilding(TEXT("MetalMine"), 50.0);
+		if (!MineId.IsValid() || !PlaceBuilding(TEXT("ProductionZone"), -50.0).IsValid())
+		{
+			return true;
+		}
+
+		const int32 NeighborCell = Grid->GetNeighbor(HomeTile.CellIndex, 0);
+		if (!Check(TEXT("Claim the neighboring district"), Colony->ClaimTile(Planet, NeighborCell, ColonyId, Error)))
+		{
+			return true;
+		}
+		TSet<int32> LocalCells;
+		LocalCells.Add(HomeTile.CellIndex);
+		for (int32 Slot = 0; Slot < Grid->GetNeighborCount(HomeTile.CellIndex); ++Slot)
+		{
+			LocalCells.Add(Grid->GetNeighbor(HomeTile.CellIndex, Slot));
+		}
+		int32 RemoteCell = INDEX_NONE;
+		for (int32 Slot = 0; Slot < Grid->GetNeighborCount(NeighborCell); ++Slot)
+		{
+			const int32 Candidate = Grid->GetNeighbor(NeighborCell, Slot);
+			if (!LocalCells.Contains(Candidate))
+			{
+				RemoteCell = Candidate;
+				break;
+			}
+		}
+		const FCosmTileId RemoteTile{ HomeTile.Frequency, RemoteCell };
+		const FName Metal = TEXT("Metal");
+		const FName Method = TEXT("high_power_mining");
+		const FGuid ConstructionEvidence = FGuid::NewGuid();
+		const FGuid FreightEvidence = FGuid::NewGuid();
+		if (!TestTrue(TEXT("Find a district beyond the first neighbor"), RemoteTile.IsValid())
+			|| !Check(TEXT("Claim the remote freight destination"), Colony->ClaimTile(Planet, RemoteCell, ColonyId, Error))
+			|| !Check(TEXT("Set the mining designation"), Colony->SetColonyDesignation(
+				BodyName, ColonyId, ECosmColonyDesignation::MiningOutpost, Error))
+			|| !Check(TEXT("Set district specialization"), Colony->SetDistrictSpecialization(
+				Planet, HomeTile.CellIndex, ECosmDistrictSpecialization::Extraction, Error))
+			|| !Check(TEXT("Set the colony population"), Colony->SetColonyPopulation(BodyName, ColonyId, 4, 4, Error))
+			|| !Check(TEXT("Switch the mine method"), Colony->SetBuildingProductionMethod(BodyName, MineId, Method, Error))
+			|| !Check(TEXT("Set the mine job policy"), Colony->SetBuildingJobPolicy(BodyName, MineId, 5, 2, 3, Error))
+			|| !Check(TEXT("Set the Metal reserve floor"), Colony->SetDistrictReserveFloor(Planet, HomeTile.CellIndex, Metal, 15.0, Error))
+			|| !TestTrue(TEXT("Record construction verification"), Colony->RecordDelegationVerification(
+				BodyName, ECosmDelegationDomain::Construction, ColonyId, ConstructionEvidence))
+			|| !TestTrue(TEXT("Record freight verification"), Colony->RecordDelegationVerification(
+				BodyName, ECosmDelegationDomain::Freight, ColonyId, FreightEvidence))
+			|| !Check(TEXT("Delegate construction"), Colony->SetColonyDelegation(
+				BodyName, ColonyId, ECosmDelegationDomain::Construction, true, Error))
+			|| !Check(TEXT("Delegate freight"), Colony->SetColonyDelegation(
+				BodyName, ColonyId, ECosmDelegationDomain::Freight, true, Error)))
+		{
+			return true;
+		}
+
+		FCosmTileState* Source = Colony->GetTileState(Planet, HomeTile.CellIndex);
+		if (!TestNotNull(TEXT("The founding district has an inventory"), Source))
+		{
+			return true;
+		}
+		Source->Inventory.Add(Metal, 60.0);
+		FGuid LaneId;
+		FGuid BatchId;
+		const FGuid HoldId = FGuid::NewGuid();
+		ECosmBlockReason BlockReason = ECosmBlockReason::None;
+		if (!Check(TEXT("Create the remote Metal lane"), Colony->CreateFreightLane(
+			Planet, HomeTile, RemoteTile, Metal, 20.0, 10.0, 10.0, 15.0, LaneId, Error))
+			|| !Check(TEXT("Hold Metal for construction"), Colony->ReserveStock(
+				Planet, HomeTile.CellIndex, HoldId, TEXT("Construction"), { { Metal, 10.0 } }, Error))
+			|| !Check(TEXT("Dispatch the manual freight batch"), Colony->DispatchFreightBatch(
+				BodyName, LaneId, true, BatchId, BlockReason, Error)))
+		{
+			return true;
+		}
+
+		const FString Slot = TEXT("CosmGovernance_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		ON_SCOPE_EXIT { Save->DeleteSlot(Slot); };
+		if (!Check(TEXT("Save the world with freight in transit"), Save->SaveSlot(Slot, Error)))
+		{
+			return true;
+		}
+		Colony->ClearColonyState();
+		if (!Check(TEXT("Load the saved governance state"), Save->LoadSlot(Slot, Error)))
+		{
+			return true;
+		}
+
+		const FCosmBodyColonyState* Body = Colony->FindBodyState(BodyName);
+		const FCosmColony* Restored = Colony->FindColony(Planet, ColonyId);
+		const FCosmTileState* District = Colony->GetTileState(Planet, HomeTile.CellIndex);
+		if (!TestNotNull(TEXT("Restored body colony state"), Body) || !TestNotNull(TEXT("Restored colony"), Restored)
+			|| !TestNotNull(TEXT("Restored founding district"), District))
+		{
+			return true;
+		}
+		TestTrue(TEXT("Mining designation survives"), Restored->Designation == ECosmColonyDesignation::MiningOutpost);
+		TestTrue(TEXT("Extraction specialization survives"), District->Specialization == ECosmDistrictSpecialization::Extraction);
+		TestEqual(TEXT("Resident population survives"), Restored->Population.ResidentPop, 4);
+		TestEqual(TEXT("Employable population survives"), Restored->Population.EmployablePop, 4);
+		TestTrue(TEXT("Construction delegation survives"), Restored->bDelegateConstruction);
+		TestTrue(TEXT("Freight delegation survives"), Restored->bDelegateFreight);
+		auto HasReceipt = [&](ECosmDelegationDomain Domain, const FGuid& Evidence)
+		{
+			return Body->VerificationReceipts.ContainsByPredicate([&](const FCosmDelegationReceipt& Receipt)
+			{
+				return Receipt.Domain == Domain && Receipt.ScopeKey == ColonyId && Receipt.EvidenceId == Evidence;
+			});
+		};
+		TestTrue(TEXT("Construction verification evidence survives"), HasReceipt(ECosmDelegationDomain::Construction, ConstructionEvidence));
+		TestTrue(TEXT("Freight verification evidence survives"), HasReceipt(ECosmDelegationDomain::Freight, FreightEvidence));
+
+		if (const FCosmBuildingPolicy* Policy = Body->BuildingPolicies.Find(MineId))
+		{
+			TestEqual(TEXT("Mine method survives"), Policy->ProductionMethodId, Method);
+			TestEqual(TEXT("Job priority survives"), Policy->Priority, 5);
+			TestEqual(TEXT("Worker lock survives"), Policy->LockedWorkers, 2);
+			TestEqual(TEXT("Worker cap survives"), Policy->MaxWorkersCap, 3);
+		}
+		else
+		{
+			AddError(TEXT("Mine job and production policy were lost"));
+		}
+		TestEqual(TEXT("District reserve floor survives"), District->LocalReserveFloors.FindRef(Metal), 15.0);
+		TestEqual(TEXT("Held Metal balance survives"), Colony->GetTileHeldStock(BodyName, HomeTile, Metal), 10.0);
+		TestEqual(TEXT("Available Metal stays net of freight and holds"),
+			Colony->GetTileAvailableStock(BodyName, HomeTile, Metal), 30.0);
+		TestTrue(TEXT("The held reservation ID survives"), Body->Reservations.ContainsByPredicate(
+			[&HoldId](const FCosmStockReservation& Reservation)
+			{
+				return Reservation.RequestId == HoldId && Reservation.State == ECosmReservationState::Held;
+			}));
+		TestTrue(TEXT("The remote freight lane survives"), Body->FreightLanes.ContainsByPredicate(
+			[&](const FCosmFreightLane& Lane)
+			{
+				return Lane.LaneId == LaneId && Lane.From == HomeTile && Lane.To == RemoteTile
+					&& Lane.ResourceId == Metal && Lane.LatencySec == 10.0;
+			}));
+		TestTrue(TEXT("The manual freight batch is still in transit"), Body->FreightBatches.ContainsByPredicate(
+			[&](const FCosmFreightBatch& Batch)
+			{
+				return Batch.BatchId == BatchId && Batch.LaneId == LaneId && Batch.bManual
+					&& Batch.Amount == 20.0 && Batch.ArriveEconomySec > Body->EconomyTimeSec;
+			}));
+
+		FCosmColonyDashboardView View;
+		if (TestTrue(TEXT("Build the dashboard from the restored world"),
+			Colony->GetColonyDashboardView(Planet, HomeTile.CellIndex, View)))
+		{
+			TestEqual(TEXT("The dashboard selects the restored colony"), View.SelectedColonyId, ColonyId);
+			TestTrue(TEXT("The dashboard shows the restored designation and specialization"),
+				View.Designation == ECosmColonyDesignation::MiningOutpost
+				&& View.DistrictSpecialization == ECosmDistrictSpecialization::Extraction);
+			TestEqual(TEXT("The dashboard shows the restored housing"), View.HousingCapacity, 16);
+			TestEqual(TEXT("The dashboard shows the restored population"), View.Population.ResidentPop, 4);
+			TestTrue(TEXT("The dashboard shows verified and enabled delegations"),
+				View.bConstructionVerified && View.bConstructionDelegated
+				&& View.bFreightVerified && View.bFreightDelegated);
+			TestEqual(TEXT("All three buildings appear on the dashboard"), View.DistrictBuildings.Num(), 3);
+			TestTrue(TEXT("The dashboard shows the restored mine method and lock"), View.DistrictBuildings.ContainsByPredicate(
+				[&](const FCosmBuildingStatusView& Building)
+				{
+					return Building.BuildingId == MineId && Building.ActiveMethodId == Method
+						&& Building.LockedWorkers == 2 && Building.MaxWorkersCap == 3;
+				}));
+			TestTrue(TEXT("The dashboard shows the held Metal"), View.ResourceFlows.ContainsByPredicate(
+				[&Metal](const FCosmResourceFlowView& Flow) { return Flow.ResourceId == Metal && Flow.Held == 10.0; }));
+			TestTrue(TEXT("The dashboard shows freight in transit"), View.FreightLanes.ContainsByPredicate(
+				[&LaneId](const FCosmFreightLaneView& Lane) { return Lane.LaneId == LaneId && Lane.InTransitAmount == 20.0; }));
+		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineColonyEndToEndWiring,
+	"CosmFoundry.Baseline.ColonyEndToEndWiring", GameplayFlags)
+
+bool FCosmBaselineColonyEndToEndWiring::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("verifying manual construction, projecting delegated buildings and delivering freight"),
+		[this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home))
+		{
+			return true;
+		}
+		UCosmBuildManager* Build = World.GetSubsystem<UCosmBuildManager>();
+		UCosmColonySubsystem* Colony = World.GetSubsystem<UCosmColonySubsystem>();
+		UCosmPlanetSceneSubsystem* PlanetScene = World.GetSubsystem<UCosmPlanetSceneSubsystem>();
+		const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(Controller);
+		ACosmPlanetActor* Planet = Colony ? Colony->FindPlanet(Home.Handle) : nullptr;
+		const UCosmHexGrid* Grid = Planet ? Colony->GetGrid(Planet) : nullptr;
+		if (!TestNotNull(TEXT("Build manager"), Build) || !TestNotNull(TEXT("Planet scene"), PlanetScene)
+			|| !TestNotNull(TEXT("Origin subsystem"), Origin) || !TestNotNull(TEXT("Content catalog"), Content)
+			|| !TestNotNull(TEXT("Home planet district grid"), Grid))
+		{
+			return true;
+		}
+
+		FVector LandWorldCm;
+		FVector LandNormal;
+		FCosmSurfaceSample Surface;
+		FCosmTileId HomeTile;
+		if (!TestTrue(TEXT("Find a dry land point"), FindLandPoint(*this, World, Home, LandWorldCm, LandNormal))
+			|| !TestTrue(TEXT("Resolve the construction site on the home body"),
+				UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, LandWorldCm, Surface)
+				&& Surface.Body == Home.Handle && Colony->GetTileIdAtDir(Planet, Surface.BodyRelativeM, HomeTile)))
+		{
+			return true;
+		}
+
+		const UBuildingDefinition* Habitat = Content->ResolveBuilding(TEXT("Habitat"));
+		const UBuildingDefinition* Mine = Content->ResolveBuilding(TEXT("MetalMine"));
+		UBuildingDefinition* Solar = Content->ResolveBuilding(TEXT("Solar"));
+		if (!TestNotNull(TEXT("Stock Habitat"), Habitat) || !TestNotNull(TEXT("Stock MetalMine"), Mine)
+			|| !TestNotNull(TEXT("Stock Solar"), Solar))
+		{
+			return true;
+		}
+
+		FString Error;
+		auto Check = [this, &Error](const TCHAR* Description, bool bSucceeded)
+		{
+			return TestTrue(bSucceeded || Error.IsEmpty() ? FString(Description)
+				: FString::Printf(TEXT("%s (%s)"), Description, *Error), bSucceeded);
+		};
+		const FName BodyName = Colony->GetBodyName(Planet);
+		const FName Metal = TEXT("Metal");
+		FName ColonyId;
+		const FGuid HabitatId = FGuid::NewGuid();
+		if (!Check(TEXT("Found a colony with a Habitat"), Colony->SubmitBuildingPlacement(
+			Planet, HomeTile.CellIndex, HabitatId, *Habitat, ColonyId, Error)))
+		{
+			return true;
+		}
+		Colony->RegisterBuildingRecord(BodyName, HomeTile, HabitatId, *Habitat);
+		FCosmTileState* HomeDistrict = Colony->GetTileState(Planet, HomeTile.CellIndex);
+		if (!TestNotNull(TEXT("Founding district state"), HomeDistrict))
+		{
+			return true;
+		}
+		HomeDistrict->Inventory.Add(Metal, 400.0);
+		HomeDistrict->Inventory.Add(TEXT("Power"), 100.0);
+
+		const FGuid MineId = FGuid::NewGuid();
+		FName MineColonyId;
+		if (!Check(TEXT("Set up a MetalMine"), Colony->SubmitBuildingPlacement(
+			Planet, HomeTile.CellIndex, MineId, *Mine, MineColonyId, Error)))
+		{
+			return true;
+		}
+		Colony->RegisterBuildingRecord(BodyName, HomeTile, MineId, *Mine);
+		if (!Check(TEXT("Set a crew of four"), Colony->SetColonyPopulation(BodyName, ColonyId, 4, 4, Error))
+			|| !Check(TEXT("Pick the mining designation"), Colony->SetColonyDesignation(
+				BodyName, ColonyId, ECosmColonyDesignation::MiningOutpost, Error)))
+		{
+			return true;
+		}
+		TestFalse(TEXT("Construction starts unverified after fixture placement"),
+			Colony->IsDelegationVerified(BodyName, ECosmDelegationDomain::Construction, ColonyId));
+
+		FHitResult Hit;
+		Hit.bBlockingHit = true;
+		Hit.ImpactPoint = LandWorldCm;
+		Hit.ImpactNormal = LandNormal;
+		Build->BeginPlaceMode(Solar);
+		Build->UpdateGhostPlacement(Hit, Surface);
+		const bool bPlacedSolar = Build->ConfirmPlacement();
+		Build->CancelPlaceMode();
+		if (!TestTrue(TEXT("Confirm a manual Solar placement through the build manager"), bPlacedSolar)
+			|| !TestTrue(TEXT("Manual Solar placement verifies construction"),
+				Colony->IsDelegationVerified(BodyName, ECosmDelegationDomain::Construction, ColonyId))
+			|| !Check(TEXT("Enable verified construction delegation"), Colony->SetColonyDelegation(
+				BodyName, ColonyId, ECosmDelegationDomain::Construction, true, Error)))
+		{
+			return true;
+		}
+
+		const int32 BuildingsBeforeProjection = Build->GetBuildingCount();
+		Colony->SimulateEconomy(12.0);
+		HomeDistrict = Colony->GetTileState(Planet, HomeTile.CellIndex);
+		if (!TestTrue(TEXT("Delegation creates a logical building in the founding district"),
+			HomeDistrict && !HomeDistrict->DelegatedBuildingDefinitions.IsEmpty()))
+		{
+			return true;
+		}
+		TestEqual(TEXT("Delegated buildings wait for scene sync"), Build->GetBuildingCount(), BuildingsBeforeProjection);
+		PlanetScene->SyncNow();
+		const int32 ExpectedBuildingCount = BuildingsBeforeProjection + HomeDistrict->DelegatedBuildingDefinitions.Num();
+		TestEqual(TEXT("Scene sync creates one actor per delegated building"), Build->GetBuildingCount(), ExpectedBuildingCount);
+		for (const TPair<FGuid, FName>& Building : HomeDistrict->DelegatedBuildingDefinitions)
+		{
+			const TObjectPtr<ACosmConstructionSite>* Site = Build->GetPlacedBuildings().FindByPredicate(
+				[&Building](const TObjectPtr<ACosmConstructionSite>& Candidate)
+				{
+					return IsValid(Candidate.Get()) && Candidate->GetPersistentId() == Building.Key;
+				});
+			if (TestNotNull(TEXT("Find the 3D site by its delegated building ID"), Site))
+			{
+				const ACosmConstructionSite& Projected = *Site->Get();
+				const FVector& AnchorM = Projected.GetAnchorPositionM();
+				TestTrue(TEXT("The 3D site is active and anchored to its district and body"),
+					Projected.State == EConstructionState::Active && Projected.GetAnchorBody() == Home.Handle
+					&& Projected.GetTileId() == HomeTile);
+				TestTrue(TEXT("The anchor lies on the sampled terrain"), FMath::IsNearlyEqual(AnchorM.Size(),
+					Planet->GetRadiusMeters() + Planet->GetHeightAtDirMeters(AnchorM.GetSafeNormal()), 0.02));
+				TestTrue(TEXT("The actor transform matches the body-relative anchor"),
+					(Origin->ToUniverseM(Projected.GetActorLocation()) - Home.UniPosM).Equals(AnchorM, 0.02));
+			}
+		}
+		PlanetScene->SyncNow();
+		TestEqual(TEXT("Repeated scene sync keeps the existing actors"), Build->GetBuildingCount(), ExpectedBuildingCount);
+		if (!Check(TEXT("Pause construction for the freight leg"), Colony->SetColonyDelegation(
+			BodyName, ColonyId, ECosmDelegationDomain::Construction, false, Error)))
+		{
+			return true;
+		}
+		PlanetScene->SyncNow();
+		TestEqual(TEXT("A later colony revision does not duplicate projected actors"),
+			Build->GetBuildingCount(), ExpectedBuildingCount);
+
+		const int32 NeighborCell = Grid->GetNeighbor(HomeTile.CellIndex, 0);
+		TSet<int32> LocalCells;
+		LocalCells.Add(HomeTile.CellIndex);
+		for (int32 Slot = 0; Slot < Grid->GetNeighborCount(HomeTile.CellIndex); ++Slot)
+		{
+			LocalCells.Add(Grid->GetNeighbor(HomeTile.CellIndex, Slot));
+		}
+		FCosmTileId RemoteTile{ HomeTile.Frequency, INDEX_NONE };
+		for (int32 Slot = 0; Slot < Grid->GetNeighborCount(NeighborCell); ++Slot)
+		{
+			const int32 Candidate = Grid->GetNeighbor(NeighborCell, Slot);
+			if (Candidate != INDEX_NONE && !LocalCells.Contains(Candidate))
+			{
+				RemoteTile.CellIndex = Candidate;
+				break;
+			}
+		}
+		FGuid LaneId;
+		if (!TestTrue(TEXT("Find a district beyond the first neighbor"), RemoteTile.IsValid())
+			|| !Check(TEXT("Claim the neighboring district"), Colony->ClaimTile(Planet, NeighborCell, ColonyId, Error))
+			|| !Check(TEXT("Claim the remote district"), Colony->ClaimTile(Planet, RemoteTile.CellIndex, ColonyId, Error))
+			|| !Check(TEXT("Keep delivered freight in the remote district"), Colony->SetDistrictReserveFloor(
+				Planet, RemoteTile.CellIndex, Metal, 20.0, Error))
+			|| !Check(TEXT("Create a remote Metal freight lane"), Colony->CreateFreightLane(
+				Planet, HomeTile, RemoteTile, Metal, 20.0, 10.0, 10.0, 15.0, LaneId, Error)))
+		{
+			return true;
+		}
+		TestFalse(TEXT("Lane auto-dispatch is locked before manual delivery"),
+			Colony->SetFreightLaneAuto(BodyName, LaneId, true, Error));
+		FGuid BatchId;
+		ECosmBlockReason BlockReason = ECosmBlockReason::None;
+		if (!Check(TEXT("Dispatch manual Metal freight"),
+			Colony->DispatchFreightBatch(BodyName, LaneId, true, BatchId, BlockReason, Error)))
+		{
+			return true;
+		}
+		TestFalse(TEXT("A batch in flight does not verify freight"),
+			Colony->IsDelegationVerified(BodyName, ECosmDelegationDomain::Freight, ColonyId));
+		Colony->SimulateEconomy(12.0);
+		TestTrue(TEXT("The remote district receives the manual cargo"),
+			Colony->GetTileAvailableStock(BodyName, RemoteTile, Metal) >= 20.0);
+		const FCosmBodyColonyState* Body = Colony->FindBodyState(BodyName);
+		TestTrue(TEXT("The Freight receipt identifies the delivered manual batch"),
+			Body && Body->VerificationReceipts.ContainsByPredicate([&](const FCosmDelegationReceipt& Receipt)
+			{
+				return Receipt.Domain == ECosmDelegationDomain::Freight
+					&& Receipt.ScopeKey == ColonyId && Receipt.EvidenceId == BatchId;
+			}));
+		if (!TestTrue(TEXT("Manual delivery verifies Freight delegation"),
+			Colony->IsDelegationVerified(BodyName, ECosmDelegationDomain::Freight, ColonyId))
+			|| !Check(TEXT("Manual delivery unlocks lane auto-dispatch"),
+				Colony->SetFreightLaneAuto(BodyName, LaneId, true, Error)))
+		{
+			return true;
+		}
+		Colony->SimulateEconomy(UCosmColonySubsystem::FixedEconomyStepSec);
+		TestTrue(TEXT("The verified lane dispatches a new automatic batch"),
+			Body && Body->FreightBatches.ContainsByPredicate([&](const FCosmFreightBatch& Batch)
+			{
+				return Batch.LaneId == LaneId && Batch.BatchId != BatchId && !Batch.bManual;
+			}));
 		return true;
 	});
 	AddCommand(Scenario);

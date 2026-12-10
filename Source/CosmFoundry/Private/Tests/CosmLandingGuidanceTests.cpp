@@ -1,0 +1,219 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "CosmGameplayScenario.h"
+#include "CosmFlightControlSubsystem.h"
+#include "CosmFlightSurface.h"
+#include "CosmPlanetActor.h"
+#include "CosmPlanetSceneSubsystem.h"
+#include "CosmSaveSubsystem.h"
+#include "CosmTimeSubsystem.h"
+#include "Misc/ScopeExit.h"
+
+using namespace CosmGameplayTest;
+
+namespace
+{
+	struct FLandingScenarioState
+	{
+		FCosmBodyInfo Body;
+		FVector Site;
+		double InitialFuel = 0.0;
+		CosmFlightSurface::FCoastContact Forecast;
+		TOptional<FVector> ImpactVelocityMps;
+	};
+
+	void ObserveGearContact(AVessel& Ship, const TSharedRef<FLandingScenarioState>& Data)
+	{
+		Ship.OnTerrainContact.AddLambda([Data](AVessel&, FCosmBodyHandle Body, const FVector&, const FVector& IncomingMps)
+		{
+			if (!Data->ImpactVelocityMps && Data->Body.Handle == Body) { Data->ImpactVelocityMps = IncomingMps; }
+		});
+	}
+
+	bool SetUpDescent(FAutomationTestBase& Test, ACosmPlayerController& Controller, FName BodyName,
+		double HeightM, double LateralOffsetM, FVector InitialVelocity, FLandingScenarioState& State)
+	{
+		UWorld& World = *Controller.GetWorld();
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		TArray<FCosmBodyInfo> Bodies;
+		World.GetSubsystem<UCosmOrbitSubsystem>()->GetAllBodies(Bodies);
+		const FCosmBodyInfo* Body = Bodies.FindByPredicate([BodyName](const FCosmBodyInfo& B) { return B.Name == BodyName; });
+		if (!Test.TestNotNull(TEXT("Registered descent body"), Body)) { return false; }
+		State.Body = *Body;
+		const auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Body->Handle);
+		if (!Test.TestNotNull(TEXT("Surface for descent"), Planet)) { return false; }
+		const FVector Up = FVector::UpVector;
+		FCosmSurfaceSample Surface;
+		if (!Test.TestTrue(TEXT("Sample terrain beneath the hull"), CosmFlightSurface::SampleContact(*Planet, Body->Handle,
+			Ship.GetStateUniverseTimeSec(), Up * Body->SurfaceRadiusM, Surface))) { return false; }
+		const double Radius = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
+		State.Site = (Up + FVector::ForwardVector * (LateralOffsetM / Radius)).GetSafeNormal();
+		Ship.CutThrottle();
+		Ship.SetBodyRelativeState(Body->Handle, Up * (Radius + HeightM + Ship.GetGroundContactClearanceM()), InitialVelocity);
+		Ship.AlignToLaunchPad(Up, FVector::ForwardVector);
+		Ship.SetSasMode(int32(ECosmVesselSasMode::Stability));
+		State.InitialFuel = Ship.GetFuelKg();
+		return true;
+	}
+
+	void AddLandingScenario(FAutomationTestBase& Test, FName BodyName)
+	{
+		auto Data = MakeShared<FLandingScenarioState>();
+		FGameplayScenario* Scenario = new FGameplayScenario(Test);
+		Scenario->AddStep(TEXT("starting a powered offset landing"), [&Test, BodyName, Data](ACosmPlayerController& Controller)
+		{
+			if (!SetUpDescent(Test, Controller, BodyName, 160.0, 55.0, FVector(2, 0, -3), *Data)) { return true; }
+			auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+			auto* Flight = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+			FString Error;
+			if (!Test.TestTrue(TEXT("Accept the selected landing site"), Flight->StartLanding(Ship, Data->Site, Error))) { Test.AddError(Error); }
+			return true;
+		});
+		Scenario->AddStep(TEXT("saving after powered descent begins"), [&Test, Data](ACosmPlayerController& Controller)
+		{
+			auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+			if (Ship.GetFuelKg() >= Data->InitialFuel - 0.5) { return false; }
+			auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+			const FString Slot = TEXT("qa-landing-") + FGuid::NewGuid().ToString();
+			ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+			FString Error;
+			if (!Test.TestTrue(TEXT("Save powered landing"), Saves->SaveSlot(Slot, Error))) { Test.AddError(Error); return true; }
+			if (!InvokeAction(Test, Controller, TEXT("VesselCutThrottle"))) { return true; }
+			auto* Flight = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+			Test.TestFalse(TEXT("Player cutoff releases guidance"), Flight->ReadState(&Ship).HasGuidanceTask());
+			if (!Test.TestTrue(TEXT("Resume landing"), Saves->LoadSlot(Slot, Error))) { Test.AddError(Error); return true; }
+			AVessel& Restored = *CastChecked<AVessel>(Controller.GetPawn());
+			ObserveGearContact(Restored, Data);
+			const auto& Task = Flight->ReadState(&Restored).Landing;
+			Test.TestTrue(TEXT("Guidance and site resume on the restored ship"), Task && Task->IsRunning() && Task->TargetDirection.Equals(Data->Site, 1.e-9));
+			return true;
+		});
+		Scenario->AddStep(TEXT("measuring contact speed and site error"), [&Test, Data](ACosmPlayerController& Controller)
+		{
+			auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+			const auto& Task = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Ship).Landing;
+			if (!Task || Task->IsRunning()) { return false; }
+			Test.TestTrue(FString::Printf(TEXT("Powered landing completed (%s, %.2f m miss, %.2f m/s contact)"), *Task->Reason, Task->MissDistanceM, Task->ContactVelocityMps.Size()),
+				Task->Phase == ECosmLandingPhase::Landed);
+			FVector P, V;
+			Ship.GetBodyRelativeState(Data->Body.Handle, P, V);
+			Test.TestTrue(TEXT("Physical vessel within 15 m of chosen site"), (P.GetSafeNormal() - Data->Site).Size() * Data->Body.SurfaceRadiusM <= 15.0);
+			const double Vertical = Task->ContactVelocityMps | P.GetSafeNormal();
+			Test.TestTrue(TEXT("Gear contact under 1.5 m/s in both axes"), FMath::Abs(Vertical) <= 1.5
+				&& (Task->ContactVelocityMps - P.GetSafeNormal() * Vertical).Size() <= 1.5);
+			Test.TestTrue(TEXT("Reported incoming velocity comes from the terrain integrator"),
+				Data->ImpactVelocityMps && Task->ContactVelocityMps.Equals(*Data->ImpactVelocityMps, 1.e-8));
+			Test.TestTrue(TEXT("Actual descent consumed propellant"), Ship.GetFuelKg() < Data->InitialFuel);
+			Test.TestEqual(TEXT("Throttle closes on touchdown"), Ship.GetThrottle(), 0.0);
+			return true;
+		}, 120.0);
+		Test.AddCommand(Scenario);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAirLanding, "CosmFoundry.Flight.Landing.Atmosphere", GameplayFlags)
+bool FCosmAirLanding::RunTest(const FString& Parameters) { AddLandingScenario(*this, HomeBodyName); return true; }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMoonLanding, "CosmFoundry.Flight.Landing.Vacuum", GameplayFlags)
+bool FCosmMoonLanding::RunTest(const FString& Parameters) { AddLandingScenario(*this, TEXT("Dustmoon")); return true; }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmHardLanding, "CosmFoundry.Flight.Landing.HardContact", GameplayFlags)
+bool FCosmHardLanding::RunTest(const FString& Parameters)
+{
+	auto Data = MakeShared<FLandingScenarioState>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("requesting landing too late to arrest a fast descent"), [this, Data](ACosmPlayerController& Controller)
+	{
+		if (!SetUpDescent(*this, Controller, HomeBodyName, 7.0, 0.0, FVector(0, 0, -85.0), *Data)) { return true; }
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		ObserveGearContact(Ship, Data);
+		FString Error;
+		if (!Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->StartLanding(Ship, Data->Site, Error)) { AddError(Error); }
+		return true;
+	});
+	Scenario->AddStep(TEXT("measuring physical impact before the terrain solver arrests the ship"), [this, Data](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const auto& Task = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Ship).Landing;
+		if (!Task || Task->IsRunning()) { return false; }
+		TestTrue(TEXT("A hard contact fails the landing task"), Task->Phase == ECosmLandingPhase::Failed);
+		TestTrue(TEXT("A hard impact retains its incoming speed"), Data->ImpactVelocityMps && Data->ImpactVelocityMps->Z < -40.0
+			&& Task->ContactVelocityMps.Equals(*Data->ImpactVelocityMps, 1.e-8));
+		TestEqual(TEXT("Failed landing releases engine control"), Ship.GetThrottle(), 0.0);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmLandingFromOrbit, "CosmFoundry.Flight.Landing.FromParkingOrbit", GameplayFlags)
+bool FCosmLandingFromOrbit::RunTest(const FString& Parameters)
+{
+	auto Data = MakeShared<FLandingScenarioState>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("arming a surface landing from a bound lunar orbit"), [this, Data](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		TArray<FCosmBodyInfo> Bodies;
+		Ship.GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetAllBodies(Bodies);
+		const auto* Moon = Bodies.FindByPredicate([](const FCosmBodyInfo& B) { return B.Name == TEXT("Dustmoon"); });
+		if (!TestNotNull(TEXT("Parking body"), Moon)) { return true; }
+		Data->Body = *Moon;
+		const double R = Moon->SurfaceRadiusM + 14000.0;
+		const FVector V(0, FMath::Sqrt(Moon->GM / R), 0);
+		if (!TestTrue(TEXT("Place test craft in a safe circular orbit"), Ship.ForceRailsStateAround(Moon->Handle, Moon->UniPosM + FVector(R, 0, 0), V))) { return true; }
+		Data->Site = FQuat(FVector::UpVector, 0.24).RotateVector(FVector::ForwardVector);
+		Data->InitialFuel = Ship.GetFuelKg();
+		ObserveGearContact(Ship, Data);
+		auto* Flight = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		FString Error;
+		if (!TestTrue(TEXT("Acquire lunar surface site"), Flight->StartLanding(Ship, Data->Site, Error))) { AddError(Error); return true; }
+		const auto& Task = Flight->ReadState(&Ship).Landing;
+		TestTrue(TEXT("Wait for the ground track before opening engines"), Task && Task->Phase == ECosmLandingPhase::Coast && Ship.GetThrottle() == 0.0);
+		return true;
+	});
+	Scenario->AddStep(TEXT("flying from the parking conic to the selected lunar site"), [this, Data](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const auto& Task = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Ship).Landing;
+		if (!Task || Task->IsRunning()) { return false; }
+		TestTrue(FString::Printf(TEXT("Touch down after physical orbital braking (%s, %.1f m, %.2f m/s)"),
+			*Task->Reason, Task->MissDistanceM, Task->ContactVelocityMps.Size()), Task->Phase == ECosmLandingPhase::Landed && Task->MissDistanceM <= 15.0);
+		TestTrue(TEXT("Main engine supplied the retrograde burn"), Ship.GetFuelKg() < Data->InitialFuel && Ship.GetEngineDeltaVMps().Size() > 650.0);
+		TestTrue(TEXT("Touchdown velocity matches the first physical ground contact"),
+			Data->ImpactVelocityMps && Task->ContactVelocityMps.Equals(*Data->ImpactVelocityMps, 1.e-8));
+		return true;
+	}, 180.0);
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmCoastForecast, "CosmFoundry.Flight.Landing.CoastForecast", GameplayFlags)
+bool FCosmCoastForecast::RunTest(const FString& Parameters)
+{
+	auto Data = MakeShared<FLandingScenarioState>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("forecasting an unpowered atmospheric descent"), [this, Data](ACosmPlayerController& Controller)
+	{
+		if (!SetUpDescent(*this, Controller, HomeBodyName, 530.0, 0.0, FVector(44, 0, -55), *Data)) { return true; }
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		FString Error;
+		if (!TestTrue(TEXT("Predict a terrain contact"), CosmFlightSurface::PredictCoast(Ship, Data->Forecast, Error))) { AddError(Error); return true; }
+		TestTrue(TEXT("Forecast starts ahead of the present state"), Data->Forecast.EpochSec > Ship.GetStateUniverseTimeSec() + 2.0);
+		return true;
+	});
+	Scenario->AddStep(TEXT("observing the uncontrolled ship touch the terrain"), [this, Data](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		FVector P, V;
+		Ship.GetBodyRelativeState(Data->Body.Handle, P, V);
+		if (V.SizeSquared() > 4.0) { return false; }
+		TestEqual(TEXT("Observed and predicted contact epoch"), Ship.GetStateUniverseTimeSec(), Data->Forecast.EpochSec, 0.7);
+		TestTrue(FString::Printf(TEXT("Observed and forecast contact points within 12 m (%.2f m)"), FVector::Dist(P, Data->Forecast.RelativeM)),
+			FVector::Dist(P, Data->Forecast.RelativeM) < 12.0);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+#endif

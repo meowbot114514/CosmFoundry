@@ -8,6 +8,8 @@
 #include "EngineUtils.h"
 #include "Async/Async.h"
 
+#include <algorithm>
+
 TStatId UCosmSignalSubsystem::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UCosmSignalSubsystem, STATGROUP_Tickables);
@@ -364,6 +366,12 @@ static TArray<FCosmSignalStatus> BuildSparseStatuses(
 			AddRelay(Index, Terminals[Index].PositionM);
 		}
 	}
+	struct FRelayCandidate
+	{
+		int32 Index;
+		double DistSq;
+	};
+	TArray<FRelayCandidate> Candidates;
 	for (int32 VesselIndex = 0; VesselIndex < VesselCount; ++VesselIndex)
 	{
 		const int32 TerminalIndex = GroundCount + VesselIndex;
@@ -372,20 +380,30 @@ static TArray<FCosmSignalStatus> BuildSparseStatuses(
 		{
 			continue;
 		}
-		TArray<int32> Candidates;
+		Candidates.Reset();
+		const FVector Position = Terminals[TerminalIndex].PositionM;
+		const FIntVector Center = CellOf(Position);
 		for (int32 Radius = 1; Radius <= 5 && Candidates.Num() < 16; ++Radius)
 		{
-			const FIntVector Center = CellOf(Terminals[TerminalIndex].PositionM);
 			for (int32 dx = -Radius; dx <= Radius; ++dx)
 			{
 				for (int32 dy = -Radius; dy <= Radius; ++dy)
 				{
 					for (int32 dz = -Radius; dz <= Radius; ++dz)
 					{
+						if (Radius > 1 && FMath::Max3(FMath::Abs(dx),
+							FMath::Abs(dy), FMath::Abs(dz)) < Radius)
+						{
+							continue;
+						}
 						if (const TArray<int32>* Cell = RelayGrid.Find(
 							Center + FIntVector(dx, dy, dz)))
 						{
-							Candidates.Append(*Cell);
+							for (int32 Index : *Cell)
+							{
+								Candidates.Add({Index, FVector::DistSquared(
+									Position, Terminals[Index].PositionM)});
+							}
 						}
 					}
 				}
@@ -395,18 +413,18 @@ static TArray<FCosmSignalStatus> BuildSparseStatuses(
 		{
 			continue;
 		}
-		const FVector Position = Terminals[TerminalIndex].PositionM;
-		Candidates.Sort([&Terminals, &Position](int32 A, int32 B)
-		{
-			return FVector::DistSquared(Position, Terminals[A].PositionM)
-				< FVector::DistSquared(Position, Terminals[B].PositionM);
-		});
 		const int32 MaxCandidates = FMath::Min(Candidates.Num(), 48);
+		std::partial_sort(Candidates.GetData(), Candidates.GetData() + MaxCandidates,
+			Candidates.GetData() + Candidates.Num(),
+			[](const FRelayCandidate& A, const FRelayCandidate& B)
+			{
+				return A.DistSq == B.DistSq ? A.Index < B.Index : A.DistSq < B.DistSq;
+			});
 		FCosmSignalLink BestLink;
 		int32 BestRelay = INDEX_NONE;
 		for (int32 CandidateIndex = 0; CandidateIndex < MaxCandidates; ++CandidateIndex)
 		{
-			const int32 RelayIndex = Candidates[CandidateIndex];
+			const int32 RelayIndex = Candidates[CandidateIndex].Index;
 			if (!Connected[RelayIndex] || RelayIndex == TerminalIndex)
 			{
 				continue;
