@@ -1106,9 +1106,17 @@ bool FCosmRenderedMapVesselMenu::RunTest(const FString& Parameters)
 		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
 		CheckVesselSwitch(*this, Controller, Satellite);
 		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		auto* Recorder = Controller.GetWorld()->GetSubsystem<UCosmFlightRecorderSubsystem>();
+		const FGuid SatelliteGuid = Satellite->GetPersistentId();
+		if (TestTrue(TEXT("Start recording the promoted satellite"), Recorder->SetRecording(*Satellite, true)))
+		{
+			TestFalse(TEXT("Active recording keeps the physical vessel"), Swarm->DemoteRecord(*SatelliteId));
+			Recorder->SetRecording(*Satellite, false);
+		}
 		Controller.SwitchToVesselFromMap(Target->Get());
 		CheckVesselSwitch(*this, Controller, Target->Get());
-		TestFalse(TEXT("Leaving the satellite returns it to its data record"), Record->IsActive());
+		TestFalse(TEXT("A stopped recording permits demotion"), Record->IsActive());
+		TestNotNull(TEXT("The satellite history remains available"), Recorder->Find(SatelliteGuid));
 		Swarm->ClearStressRecords();
 		return true;
 	});

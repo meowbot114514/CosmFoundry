@@ -1,6 +1,6 @@
 # 06 · Resource System — 测试用例
 
-> 当前登记 24 项 `CosmFoundry.Colony.*`，玩法基线另计。Slice 4 已执行 `git diff --check`，宿主机编译和自动化待执行。燃料逻辑沿用飞行与手工验收。
+> 当前登记 26 项 `CosmFoundry.Colony.*`，玩法基线另计。Slice 4 已执行 `git diff --check`，宿主机编译和自动化待执行。燃料逻辑沿用飞行与手工验收。
 
 ## 1. 自动化
 
@@ -29,7 +29,7 @@
 | RES-A21 | `CosmFoundry.Colony.ShowcaseStock` | 八种演示城建筑的 ID、资源功能及占地尺寸 | 待宿主机复跑 |
 | RES-A22 | `CosmFoundry.Colony.Logistics.ReverseDelayedShipment` | 反向延迟运输使用实际起点和终点 | 待宿主机复跑（Slice 1） |
 | RES-A23 | `CosmFoundry.Colony.Economy.FullStorageNoWaste` | 满仓阻塞时保留投入和矿床存量 | 待宿主机复跑（Slice 1） |
-| RES-A24 | `CosmFoundry.Colony.Economy.FixedStepDeterminism` | 固定步长在不同时间切分下保持产耗、库存与余量一致 | 待宿主机复跑（Slice 1） |
+| RES-A24 | `CosmFoundry.Colony.Economy.FixedStepDeterminism` | 固定步长在不同时间切分下保持产耗、库存与余量一致，并检查单帧预算和积压补算 | 待宿主机复跑（Slice 1） |
 | RES-A25 | `CosmFoundry.Colony.Ledger.ReservationsAndAtomicBuild` | 库存预留、释放、提交及建造的原子扣费 | 待宿主机复跑（Slice 1） |
 | RES-A26 | `CosmFoundry.Colony.Governance.DesignationAndSpecialization` | 定位、专业化、委托建设选型及区块输送倍率 | 待宿主机复跑（Slice 2） |
 | RES-A27 | `CosmFoundry.Colony.Governance.VerifiedDelegationUnlock` | 三个委托域分别验证和启停，凭证去重与作用域 | 待宿主机复跑（Slice 2） |
@@ -42,8 +42,10 @@
 | RES-A34 | `CosmFoundry.Baseline.ColonyGovernanceSaveRoundTrip` | 恢复人口、治理、生产方式、岗位策略、预留与在途货物，核对仪表板 | 待宿主机复跑（Slice 3） |
 | RES-A35 | `CosmFoundry.Baseline.ColonyEndToEndWiring` | 手动放置 Solar 解锁建设委托，后台建筑生成带相同 GUID 的地表 Actor，手动卸货解锁并触发自动货运 | 待宿主机运行（Slice 4） |
 | RES-A36 | `CosmFoundry.Baseline.ColonyPlacement` | 建造管理器拒绝陡坡，通过放置后结算施工、产耗并跟随天体锚点 | 待宿主机复跑 |
+| RES-A37 | `CosmFoundry.Colony.Economy.LegacyWorkforce` | 旧殖民地恢复产出，明确设定零人口后进入岗位规则 | 见本轮编辑器回归 |
+| RES-A38 | `CosmFoundry.Colony.Governance.DelegateBuildStock` | 优先区块缺料时检查后续合法区块 | 见本轮编辑器回归 |
 
-`CosmFoundry.Colony.*` 共 24 项，包括 A07–A12、A15–A32。其中 A30–A32 也收录于 [行星地形测试](../02_PlanetTerrain/TESTS.md)。A13、A14、A33–A36 使用玩法测试过滤器 `CosmFoundry.Baseline` 单独运行。
+`CosmFoundry.Colony.*` 共 26 项，包括 A07–A12、A15–A32、A37–A38。其中 A30–A32 也收录于 [行星地形测试](../02_PlanetTerrain/TESTS.md)。A13、A14、A33–A36 使用玩法测试过滤器 `CosmFoundry.Baseline` 单独运行。
 
 ### RES-A01 期望
 

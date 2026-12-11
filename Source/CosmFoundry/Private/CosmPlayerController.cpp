@@ -11862,6 +11862,10 @@ void ACosmPlayerController::OnPossessNearestVessel()
 
 	if (Best)
 	{
+		if (AVessel* Host = Best->GetDockHost())
+		{
+			Best = Host;
+		}
 		if (Best != GetFlightVessel())
 		{
 			ReleaseFlightWarpForSwitch();

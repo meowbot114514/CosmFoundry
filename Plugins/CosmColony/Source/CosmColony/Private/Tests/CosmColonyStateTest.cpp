@@ -1029,6 +1029,20 @@ bool FCosmColonyFixedStepTest::RunTest(const FString& Parameters)
 			&& Colony->GetBodySummary(BodyName).Inventory.FindRef(TEXT("Air")) > 0.0);
 	TestTrue(TEXT("Scenario still has delayed cargo at the end"), !Expected.Shipments.IsEmpty());
 
+	ResetScenario();
+	Colony->SimulateEconomy(10.0, 3);
+	Body = Colony->FindBodyState(BodyName);
+	TestEqual(TEXT("A large tick is limited to its economy budget"), Body->EconomyTimeSec, 3.0);
+	TestEqual(TEXT("The unprocessed time remains queued"), Body->EconomyRemainderSec, 7.0);
+	for (int32 Tick = 0; Tick < 3; ++Tick)
+	{
+		Colony->SimulateEconomy(0.0, 3);
+	}
+	TestEqual(TEXT("Later ticks drain the backlog"), Body->EconomyTimeSec, Expected.EconomyTimeSec);
+	TestEqual(TEXT("Every queued quantum was processed"), Body->EconomyRemainderSec, 0.0);
+	TestTrue(TEXT("Budgeted processing preserves the result"),
+		Body->Tiles.FindChecked(A).Inventory.OrderIndependentCompareEqual(Expected.Tiles.FindChecked(A).Inventory));
+
 	for (const double DeltaSec : { 0.1, 1.0 })
 	{
 		ResetScenario();
@@ -1282,7 +1296,7 @@ namespace
 			}
 		}
 
-		bool Initialize()
+		bool Initialize(bool bSeparateRemoteColony = true)
 		{
 			World = UWorld::CreateWorld(EWorldType::Game, false);
 			if (!World)
@@ -1305,7 +1319,8 @@ namespace
 			FName RemoteColonyId;
 			return Remote.IsValid()
 				&& Subsystem->FoundColony(Planet, Home.CellIndex, FGuid(1, 0, 0, 1), ColonyId, Error)
-				&& Subsystem->FoundColony(Planet, Remote.CellIndex, FGuid(1, 0, 0, 2), RemoteColonyId, Error);
+				&& (!bSeparateRemoteColony || Subsystem->FoundColony(
+					Planet, Remote.CellIndex, FGuid(1, 0, 0, 2), RemoteColonyId, Error));
 		}
 
 		FCosmTileState& Tile(const FCosmTileId& Id) const
@@ -1480,6 +1495,71 @@ bool FCosmColonyDesignationAndSpecializationTest::RunTest(const FString& Paramet
 	return true;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmLegacyWorkforceTest,
+	"CosmFoundry.Colony.Economy.LegacyWorkforce",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmLegacyWorkforceTest::RunTest(const FString& Parameters)
+{
+	FColonyGovernanceFixture Fixture;
+	if (!TestTrue(TEXT("Create the colony"), Fixture.Initialize())) { return false; }
+
+	auto& Colony = *Fixture.Subsystem;
+	UBuildingDefinition* Factory = MakeTestBuilding(Fixture.Planet, false, 10.0);
+	Factory->BaseJobSlots = 2;
+	Factory->ProductionPerSec.Add(TEXT("Parts"), 1.0);
+	const FGuid FactoryId(4, 0, 0, 1);
+	if (!TestTrue(TEXT("Place the factory"), Fixture.AddBuilding(Fixture.Home, FactoryId, *Factory))) { return false; }
+
+	FCosmColonySnapshot Snapshot = Colony.CaptureSnapshot();
+	// An older save has neither the workforce flag nor population.
+	Snapshot.BodyStates[0].Colonies[0].bUsesWorkforce = false;
+	Colony.RestoreSnapshot(Snapshot);
+	Colony.RegisterBuildingRecord(Fixture.BodyName, Fixture.Home, FactoryId, *Factory);
+	Colony.SimulateEconomy(1.0);
+	TestEqual(TEXT("Restoring an old colony preserves production"),
+		Fixture.Tile(Fixture.Home).Inventory.FindRef(TEXT("Parts")), 1.0);
+
+	TestTrue(TEXT("An explicitly managed empty colony uses the workforce rules"),
+		Colony.SetColonyPopulation(Fixture.BodyName, Fixture.ColonyId, 0, 0, Fixture.Error));
+	Colony.SimulateEconomy(1.0);
+	TestEqual(TEXT("An empty managed colony stops producing"),
+		Fixture.Tile(Fixture.Home).Inventory.FindRef(TEXT("Parts")), 1.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmDelegateBuildStockTest,
+	"CosmFoundry.Colony.Governance.DelegateBuildStock",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmDelegateBuildStockTest::RunTest(const FString& Parameters)
+{
+	FColonyGovernanceFixture Fixture;
+	if (!TestTrue(TEXT("Create a colony with a distant district"), Fixture.Initialize(false)
+		&& Fixture.Subsystem->ClaimTile(Fixture.Planet, Fixture.Neighbor.CellIndex, Fixture.ColonyId, Fixture.Error)
+		&& Fixture.Subsystem->ClaimTile(Fixture.Planet, Fixture.Remote.CellIndex, Fixture.ColonyId, Fixture.Error)))
+	{
+		return false;
+	}
+	auto& Colony = *Fixture.Subsystem;
+	TestTrue(TEXT("Prefer the extraction district"),
+		Colony.SetDistrictSpecialization(Fixture.Planet, Fixture.Home.CellIndex, ECosmDistrictSpecialization::Extraction, Fixture.Error));
+	FCosmTileId Target;
+	FName Building;
+	ECosmBlockReason Reason;
+	TestFalse(TEXT("No district can initially pay"), Colony.EvaluateNextDelegatedBuild(
+		Fixture.Planet, Fixture.ColonyId, Target, Building, Reason));
+	TestTrue(TEXT("The initial plan reports the preferred district and its stock shortage"),
+		Target == Fixture.Home && Reason == ECosmBlockReason::InsufficientBuildStock);
+	Fixture.Tile(Fixture.Remote).Inventory.Add(TEXT("Metal"), 100.0);
+	TestTrue(TEXT("An affordable district can be chosen when the preferred district cannot pay"),
+		Colony.EvaluateNextDelegatedBuild(Fixture.Planet, Fixture.ColonyId, Target, Building, Reason));
+	TestTrue(TEXT("The eligible plan clears the stock shortage"), Target != Fixture.Home && Reason == ECosmBlockReason::None);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmColonyVerifiedDelegationUnlockTest,

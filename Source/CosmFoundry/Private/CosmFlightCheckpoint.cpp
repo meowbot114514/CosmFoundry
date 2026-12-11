@@ -178,7 +178,8 @@ bool UCosmFlightControlSubsystem::ShouldRetainActor(AVessel& Vessel) const
 {
 	if (HasProgram(ReadState(&Vessel))) { return true; }
 	const auto* Recorder = GetWorld()->GetSubsystem<UCosmFlightRecorderSubsystem>();
-	if (Recorder && Recorder->Find(Vessel.GetPersistentId())) { return true; }
+	const FCosmFlightLog* Log = Recorder ? Recorder->Find(Vessel.GetPersistentId()) : nullptr;
+	if (Log && Log->bRecording) { return true; }
 	for (const auto& Entry : States)
 	{
 		const auto& Task = Entry.Value.Rendezvous;

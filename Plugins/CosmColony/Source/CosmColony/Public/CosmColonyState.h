@@ -234,6 +234,10 @@ struct FCosmColony
 	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
 	FCosmColonyPopulation Population;
 
+	/** Older colonies retain unstaffed production until workforce management begins. */
+	UPROPERTY()
+	bool bUsesWorkforce = false;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
 	double LastDelegatedBuildEconomySec = -1.0e9;
 };

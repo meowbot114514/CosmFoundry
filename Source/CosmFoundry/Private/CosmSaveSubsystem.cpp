@@ -477,6 +477,10 @@ bool UCosmSaveSubsystem::BuildSave(
 	{
 		ControlledVessel = Vessels[0];
 	}
+	if (AVessel* Host = ControlledVessel ? ControlledVessel->GetDockHost() : nullptr)
+	{
+		ControlledVessel = Host;
+	}
 	Vessels.Sort([ControlledVessel](const AVessel& A, const AVessel& B)
 	{
 		if ((&A == ControlledVessel) != (&B == ControlledVessel))
@@ -831,11 +835,12 @@ bool UCosmSaveSubsystem::ApplySave(
 	TMap<FGuid, const FVesselRestore*> ById;
 	for (const auto& Entry : Fleet) { ById.Add(Entry.Record->PersistentId, &Entry); }
 	TSet<FGuid> Coupled;
+	TMap<FGuid, FGuid> HostsByGuest;
 	for (const auto& Link : Save.DockingJoints)
 	{
 		const auto* Host = ById.FindRef(Link.HostId);
 		const auto* Guest = ById.FindRef(Link.GuestId);
-		if (!Host || !Guest || Host->Frame != Guest->Frame || Guest->Record->bControlled || Coupled.Contains(Link.HostId) || Coupled.Contains(Link.GuestId)
+		if (!Host || !Guest || Host->Frame != Guest->Frame || Coupled.Contains(Link.HostId) || Coupled.Contains(Link.GuestId)
 			|| !CosmDocking::ValidJoint(Link, Host->Definition, Host->Record->CurrentStage, Guest->Definition, Guest->Record->CurrentStage))
 		{
 			OutError = TEXT("Missing vessel, incompatible port or invalid pose in a docking connection");
@@ -843,6 +848,7 @@ bool UCosmSaveSubsystem::ApplySave(
 		}
 		Coupled.Add(Link.HostId);
 		Coupled.Add(Link.GuestId);
+		HostsByGuest.Add(Link.GuestId, Link.HostId);
 	}
 	TMap<FGuid, FCosmVesselFlightState> FlightPrograms;
 	for (const FCosmFlightCheckpoint& Saved : Save.FlightPrograms)
@@ -1034,6 +1040,11 @@ bool UCosmSaveSubsystem::ApplySave(
 	}
 	if (Controlled)
 	{
+		// Older files can name a passive guest as the player vessel.
+		if (const FGuid* HostId = HostsByGuest.Find(Controlled->GetPersistentId()))
+		{
+			Controlled = RestoredVessels.FindChecked(*HostId);
+		}
 		Origin->SetFocusActor(Controlled);
 		Origin->InitializeOriginAt(Controlled->GetUniversePosMeters());
 		Origin->SetRebaseEnabled(true);
@@ -1135,7 +1146,7 @@ bool UCosmSaveSubsystem::ApplySave(
 					FString LegacyError;
 					Colony->FoundColony(
 						Planet, TileId.CellIndex, Entry.Record->PersistentId,
-						LegacyColonyId, LegacyError);
+						LegacyColonyId, LegacyError, /*bUsesWorkforce=*/false);
 				}
 				FName LegacyColonyId;
 				FString LegacyError;

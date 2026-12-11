@@ -3,10 +3,13 @@
 #include "CosmGameplayScenario.h"
 #include "CosmContentCatalog.h"
 #include "CosmFlightControlSubsystem.h"
+#include "CosmOriginSubsystem.h"
+#include "CosmSaveGame.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmVesselAssembler.h"
 #include "CosmVesselPartCatalog.h"
 #include "CosmVesselSimulationSubsystem.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/ScopeExit.h"
 
 using namespace CosmGameplayTest;
@@ -41,7 +44,7 @@ bool FCosmModFlightHardware::RunTest(const FString& Parameters)
 
 namespace
 {
-	void EquipServiceCraft(AVessel& Ship, FName PortSize, bool bEngine)
+	void EquipServiceCraft(AVessel& Ship, FName PortSize, bool bEngine, bool bUnfueledRcs = false)
 	{
 		UVesselDefinition* Craft = CosmVesselAssembler::CreateSignalSatellite(&Ship);
 		auto Add = [&](FName Id, const FVector& PositionM)
@@ -52,6 +55,13 @@ namespace
 		};
 		Add(PortSize, FVector(0, 0, 1.4));
 		if (bEngine) { Add(TEXT("tank_s_short"), FVector(0, 0, -1.2)); Add(TEXT("engine_spark"), FVector(0, 0, -2.0)); }
+		if (bUnfueledRcs)
+		{
+			for (auto& Mount : Craft->Parts)
+			{
+				if (Mount.Part->RcsThrustN > 0.0) { Mount.Stage = 1; }
+			}
+		}
 		Ship.ApplyCraftDefinition(Craft);
 	}
 }
@@ -113,10 +123,27 @@ bool FCosmDockingFlight::RunTest(const FString& Parameters)
 		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
 		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
 		FString Error;
-		if (!TestTrue(TEXT("Save mechanically coupled hulls"), Saves->SaveSlot(Slot, Error))) { AddError(Error); return true; }
+		AVessel* DockedGuest = Task->Target.Get();
+		if (!TestNotNull(TEXT("Docked guest before saving"), DockedGuest)) { return true; }
+		auto* Origin = Ship.GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
+		Origin->SetFocusActor(DockedGuest);
+		const bool bSaved = Saves->SaveSlot(Slot, Error);
+		Origin->SetFocusActor(&Ship);
+		if (!TestTrue(TEXT("Save coupled hulls even with focus on the guest"), bSaved)) { AddError(Error); return true; }
+		UCosmSaveGame* Snapshot = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		if (!TestNotNull(TEXT("Docking save snapshot"), Snapshot)) { return true; }
+		const FGuid HostId = Ship.GetPersistentId();
+		const FGuid GuestId = DockedGuest->GetPersistentId();
+		for (FCosmVesselSave& Saved : Snapshot->Vessels)
+		{
+			TestEqual(TEXT("Saving always records the host as controlled"), Saved.bControlled, Saved.PersistentId == HostId);
+			Saved.bControlled = Saved.PersistentId == GuestId;
+		}
+		if (!TestTrue(TEXT("Write an older guest-controlled snapshot"), UGameplayStatics::SaveGameToSlot(Snapshot, Slot, 0))) { return true; }
 		Ship.Undock();
 		if (!TestTrue(TEXT("Restore the physical connection"), Saves->LoadSlot(Slot, Error))) { AddError(Error); return true; }
 		auto& Host = *CastChecked<AVessel>(Controller.GetPawn());
+		TestEqual(TEXT("Reading an old guest-controlled snapshot redirects to the host"), Host.GetPersistentId(), HostId);
 		auto* Guest = Host.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Host).Rendezvous->Target.Get();
 		if (!TestTrue(TEXT("Connection uses restored hull identity"), Guest && Guest->GetDockHost() == &Host)) { return true; }
 		FVector P1, V1, P2, V2;
@@ -192,7 +219,10 @@ bool FCosmTwoOrbitRendezvous::RunTest(const FString& Parameters)
 		auto* Target = World.SpawnActor<AVessel>();
 		FCosmBodyInfo Home;
 		if (!Target || !GetHomeBody(*this, World, Home)) { return true; }
-		EquipServiceCraft(Ship, TEXT("docking_s"), true);
+		EquipServiceCraft(Ship, TEXT("docking_s"), true, /*bUnfueledRcs=*/true);
+		TestTrue(TEXT("Hardware is installed but only the main engine has fuel"),
+			Ship.HasRcs() && Ship.GetCurrentStageFuelKg() > 0.0
+			&& Ship.GetRcsAuthority(FVector::ForwardVector) == 0.0);
 		const double R = Home.SurfaceRadiusM + 220000.0;
 		Ship.ForceRailsStateAround(Home.Handle, Home.UniPosM + FVector(R, 0, 0), FVector(0, FMath::Sqrt(Home.GM / R), 0));
 		const double Outer = R + 3500.0;

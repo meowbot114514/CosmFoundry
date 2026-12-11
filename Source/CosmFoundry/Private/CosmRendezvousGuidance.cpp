@@ -247,29 +247,34 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 		FinishRendezvous(Ship, State, ECosmRendezvousPhase::Complete, TEXT("Station keeping position reached"));
 		return;
 	}
-	const bool bUseRcs = Ship.HasRcs();
-	if (bUseRcs && Ship.GetRcsRemainingSec() > 0.0) { return; }
+	if (Ship.GetRcsRemainingSec() > 0.0) { return; }
 	const double MainAccel = Ship.GetCurrentStageFuelKg() > 0.0 ? Ship.MaxThrustN / Ship.GetWetMassKg() : 0.0;
 	const double SpeedLimit = Task.Phase == ECosmRendezvousPhase::Closing ? 0.28 : 40.0;
 	const FVector Toward = Goal.GetSafeNormal();
-	const double Authority = bUseRcs ? Ship.GetRcsAuthority(Toward) : MainAccel;
+	const double RcsAuthority = Ship.GetRcsAuthority(Toward);
+	const double Authority = Task.bDock || RcsAuthority > 0.0 ? RcsAuthority : MainAccel;
 	const double DesiredSpeed = FMath::Min3(Goal.Size() * 0.3, SpeedLimit, FMath::Sqrt(Goal.Size() * FMath::Max(0.1, Authority) * 0.5));
 	const FVector Delta = Toward * DesiredSpeed - RelativeVelocity;
-	if (bUseRcs)
+	const FVector Dir = Delta.GetSafeNormal();
+	const double Thrust = Ship.GetRcsAuthority(Dir);
+	if (Thrust > 0.0 || Task.bDock)
 	{
+		if (!Task.bDock) { Ship.SetAutomationCommand({}); }
+		Ship.CutThrottle();
 		if (Delta.IsNearlyZero(0.01)) { return; }
-		const double Thrust = Ship.GetRcsAuthority(Delta.GetSafeNormal());
-		if (Thrust <= 0.0 || !Ship.RequestRcsPulse(Ship.GetActorQuat().UnrotateVector(Delta.GetSafeNormal()) * FMath::Min(1.0, Delta.Size() / Thrust), 0.18, true))
+		if (Thrust > 0.0 && Ship.RequestRcsPulse(
+			Ship.GetActorQuat().UnrotateVector(Dir) * FMath::Min(1.0, Delta.Size() / Thrust), 0.18, true))
+		{
+			return;
+		}
+		if (Task.bDock)
 		{
 			Fail(TEXT("Insufficient fueled RCS on the required axis"));
+			return;
 		}
 	}
-	else
-	{
-		if (MainAccel <= 0.0) { Fail(TEXT("Propellant depleted during relative approach")); return; }
-		const FVector Dir = Delta.GetSafeNormal();
-		const double Alignment = Ship.GetActorUpVector() | Dir;
-		if (Ship.GetSasMode() != ECosmVesselSasMode::Node) { Ship.SetSasMode(int32(ECosmVesselSasMode::Node)); }
-		Ship.SetAutomationCommand({Dir, 0.0f, Alignment > 0.97 ? FMath::Min(1.0, Delta.Size() / MainAccel) : 0.0});
-	}
+	if (MainAccel <= 0.0) { Fail(TEXT("Propellant depleted during relative approach")); return; }
+	const double Alignment = Ship.GetActorUpVector() | Dir;
+	if (Ship.GetSasMode() != ECosmVesselSasMode::Node) { Ship.SetSasMode(int32(ECosmVesselSasMode::Node)); }
+	Ship.SetAutomationCommand({Dir, 0.0f, Alignment > 0.97 ? FMath::Min(1.0, Delta.Size() / MainAccel) : 0.0});
 }

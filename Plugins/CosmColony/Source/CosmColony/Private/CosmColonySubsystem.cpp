@@ -217,8 +217,9 @@ void UCosmColonySubsystem::Tick(float DeltaTime)
 	if (DeltaSec > 0.0)
 	{
 		AdvanceBackgroundSimulation(DeltaSec);
-		SimulateEconomy(DeltaSec);
 	}
+	constexpr int32 MaxEconomyStepsPerBodyPerTick = 64;
+	SimulateEconomy(DeltaSec, MaxEconomyStepsPerBodyPerTick);
 }
 
 TStatId UCosmColonySubsystem::GetStatId() const
@@ -521,7 +522,8 @@ bool UCosmColonySubsystem::FoundColony(
 	int32 CellIndex,
 	const FGuid& CoreBuildingId,
 	FName& OutColonyId,
-	FString& OutError)
+	FString& OutError,
+	bool bUsesWorkforce)
 {
 	OutColonyId = NAME_None;
 	const UCosmHexGrid* Grid = GetGrid(Planet);
@@ -552,6 +554,7 @@ bool UCosmColonySubsystem::FoundColony(
 		TEXT("%s Colony %d"), *BodyName.ToString(), ColonyNumber));
 	Colony.BodyName = BodyName;
 	Colony.CoreBuildingId = CoreBuildingId;
+	Colony.bUsesWorkforce = bUsesWorkforce;
 	Colony.FoundedAtUniverseSec = GetCurrentUniverseTimeSec();
 	Colony.Tiles.Add(TileId);
 
@@ -799,8 +802,9 @@ bool UCosmColonySubsystem::SetColonyPopulation(
 	}
 
 	FCosmColonyPopulation& Population = Colony->Population;
-	if (Population.ResidentPop != ResidentPop || Population.EmployablePop != EmployablePop)
+	if (!Colony->bUsesWorkforce || Population.ResidentPop != ResidentPop || Population.EmployablePop != EmployablePop)
 	{
+		Colony->bUsesWorkforce = true;
 		Population.ResidentPop = ResidentPop;
 		Population.EmployablePop = EmployablePop;
 		++StateRevision;
@@ -876,6 +880,7 @@ bool UCosmColonySubsystem::AdmitCrewBatch(
 		OutError = TEXT("Insufficient housing for this crew");
 		return false;
 	}
+	Colony->bUsesWorkforce = true;
 	Population.ResidentPop += Residents;
 	Population.EmployablePop += Employable;
 	Population.ReservedArrivalBerths = RemainingBerths;
@@ -1023,13 +1028,17 @@ bool UCosmColonySubsystem::EvaluateNextDelegatedBuild(
 		{
 			continue;
 		}
-		OutTileId = Tile->Id;
-		if (!CanAffordBuilding(Planet, Tile->Id.CellIndex, *Definition, Error))
+		if (CanAffordBuilding(Planet, Tile->Id.CellIndex, *Definition, Error))
 		{
-			OutBlockReason = ECosmBlockReason::InsufficientBuildStock;
-			return false;
+			OutTileId = Tile->Id;
+			OutBlockReason = ECosmBlockReason::None;
+			return true;
 		}
-		return true;
+		if (!OutTileId.IsValid())
+		{
+			OutTileId = Tile->Id;
+			OutBlockReason = ECosmBlockReason::InsufficientBuildStock;
+		}
 	}
 	return false;
 }
@@ -1903,11 +1912,13 @@ void UCosmColonySubsystem::AllocateColonyJobs(
 		FCosmBuildingRuntime& Runtime = BuildingRuntimes.FindChecked(BuildingId);
 		const UBuildingDefinition* Definition = FindBuildingDefinition(Runtime.DefinitionId);
 		const FCosmBuildingPolicy* Policy = Body.BuildingPolicies.Find(BuildingId);
+		const FCosmTileState* Tile = Body.Tiles.Find(Runtime.TileId);
+		const FCosmColony* Colony = Tile ? FindColonyById(&Body, Tile->ColonyId) : nullptr;
+		const bool bRequiresWorkforce = Colony && (Colony->bUsesWorkforce || Colony->Population.ResidentPop > 0);
 		Runtime.AssignedWorkers = 0;
-		Runtime.RequiredWorkers = Definition ? FMath::Max(0,
+		Runtime.RequiredWorkers = Definition && bRequiresWorkforce ? FMath::Max(0,
 			Definition->GetEffectiveRequiredJobs(GetActiveMethodId(*Definition, Policy))) : 0;
 		Runtime.StaffingRatio = Runtime.RequiredWorkers == 0 ? 1.0 : 0.0;
-		const FCosmTileState* Tile = Body.Tiles.Find(Runtime.TileId);
 		if (Runtime.RequiredWorkers == 0 || !Tile || Tile->ColonyId.IsNone())
 		{
 			continue;
@@ -1921,7 +1932,6 @@ void UCosmColonySubsystem::AllocateColonyJobs(
 		Job.Locked = Policy ? Policy->LockedWorkers : 0;
 		Job.bLifeSupport = Definition->bLifeSupportPriority;
 
-		const FCosmColony* Colony = FindColonyById(&Body, Tile->ColonyId);
 		const ECosmColonyDesignation Designation = Colony
 			? Colony->Designation : ECosmColonyDesignation::None;
 		if (Runtime.DefinitionId == TEXT("MetalMine") || Runtime.DefinitionId == TEXT("Mine"))
@@ -2287,7 +2297,7 @@ void UCosmColonySubsystem::TransferEdge(
 }
 
 void UCosmColonySubsystem::SimulateBodyEconomy(
-	FCosmBodyColonyState& Body, FName BodyName, double DeltaSec)
+	FCosmBodyColonyState& Body, FName BodyName, double DeltaSec, int32 MaxSteps)
 {
 	TArray<FGuid> BuildingIds;
 	bool bHasOngoingWork = !Body.Routes.IsEmpty() || !Body.FreightLanes.IsEmpty()
@@ -2312,7 +2322,10 @@ void UCosmColonySubsystem::SimulateBodyEconomy(
 	Body.EconomyRemainderSec += DeltaSec;
 	if (Body.EconomyRemainderSec < FixedEconomyStepSec - 1.0e-9)
 	{
-		++StateRevision;
+		if (DeltaSec > 0.0)
+		{
+			++StateRevision;
+		}
 		return;
 	}
 
@@ -2355,7 +2368,8 @@ void UCosmColonySubsystem::SimulateBodyEconomy(
 		}
 	}
 
-	while (Body.EconomyRemainderSec >= FixedEconomyStepSec - 1.0e-9)
+	// Retain work beyond this tick's budget for later ticks and saves.
+	for (int32 Step = 0; Step < MaxSteps && Body.EconomyRemainderSec >= FixedEconomyStepSec - 1.0e-9; ++Step)
 	{
 		Body.EconomyRemainderSec -= FixedEconomyStepSec;
 		if (Body.EconomyRemainderSec < 1.0e-9)
@@ -2433,9 +2447,9 @@ void UCosmColonySubsystem::SimulateBodyEconomy(
 	}
 }
 
-void UCosmColonySubsystem::SimulateEconomy(double DeltaUniverseSec)
+void UCosmColonySubsystem::SimulateEconomy(double DeltaUniverseSec, int32 MaxStepsPerBody)
 {
-	if (!FMath::IsFinite(DeltaUniverseSec) || DeltaUniverseSec <= 0.0)
+	if (!FMath::IsFinite(DeltaUniverseSec) || DeltaUniverseSec < 0.0 || MaxStepsPerBody <= 0)
 	{
 		return;
 	}
@@ -2450,7 +2464,7 @@ void UCosmColonySubsystem::SimulateEconomy(double DeltaUniverseSec)
 	{
 		if (FCosmBodyColonyState* Body = Bodies.Find(BodyName))
 		{
-			SimulateBodyEconomy(*Body, BodyName, DeltaUniverseSec);
+			SimulateBodyEconomy(*Body, BodyName, DeltaUniverseSec, MaxStepsPerBody);
 		}
 	}
 }

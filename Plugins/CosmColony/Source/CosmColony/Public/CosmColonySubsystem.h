@@ -104,7 +104,8 @@ public:
 		int32 CellIndex,
 		const FGuid& CoreBuildingId,
 		FName& OutColonyId,
-		FString& OutError);
+		FString& OutError,
+		bool bUsesWorkforce = true);
 
 	/** Claim an adjacent district for an existing colony (no resource cost yet). */
 	bool ClaimTile(
@@ -205,7 +206,7 @@ public:
 	void ClearBuildingRuntimes();
 
 	/** Advance production, consumption and route transport in fixed universe seconds. */
-	void SimulateEconomy(double DeltaUniverseSec);
+	void SimulateEconomy(double DeltaUniverseSec, int32 MaxStepsPerBody = MAX_int32);
 	static constexpr double FixedEconomyStepSec = 1.0;
 	uint64 GetStateRevision() const { return StateRevision; }
 
@@ -410,7 +411,7 @@ private:
 		const FCosmStorageCache& Cache);
 
 	void SimulateBodyEconomy(
-		FCosmBodyColonyState& Body, FName BodyName, double DeltaSec);
+		FCosmBodyColonyState& Body, FName BodyName, double DeltaSec, int32 MaxSteps);
 
 	UPROPERTY(Transient)
 	TMap<int32, TObjectPtr<UCosmHexGrid>> GridsByFrequency;
