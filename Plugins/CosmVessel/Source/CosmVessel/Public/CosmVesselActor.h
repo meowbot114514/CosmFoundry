@@ -184,6 +184,12 @@ public:
 	void GetDockingPorts(TArray<FCosmDockingPort>& Out) const;
 	bool IsDocked() const { return DockHost.IsValid() || DockGuest.IsValid(); }
 	AVessel* GetDockHost() const { return DockHost.Get(); }
+	/** Vessel that accepts player control for this hull. */
+	AVessel* GetDockControlVessel()
+	{
+		AVessel* Host = GetDockHost();
+		return Host ? Host : this;
+	}
 	const TOptional<FCosmDockingJoint>& GetDockingJoint() const { return DockingJoint; }
 	bool TryDock(AVessel& Guest, int32 HostPort, int32 GuestPort, FString& Error);
 	bool RestoreDockingJoint(AVessel& Guest, const FCosmDockingJoint& Joint);

@@ -557,6 +557,7 @@ public:
 
 protected:
 	AVessel* GetFlightVessel() const;
+	static APawn* ResolveVesselControlPawn(APawn* Pawn);
 	void ReleaseFlightWarpForSwitch();
 	FCosmVesselFlightState& GetFlightState();
 	const FCosmVesselFlightState& GetFlightState() const;

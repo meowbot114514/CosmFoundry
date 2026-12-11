@@ -477,6 +477,10 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 	}
 	AVessel* ReturnVessel = LaunchVessel
 		? LaunchVessel.Get() : SourceVessel.Get();
+	if (ReturnVessel)
+	{
+		ReturnVessel = ReturnVessel->GetDockControlVessel();
+	}
 	if (Origin && ReturnVessel)
 	{
 		// Re-anchor the floating origin to the ship that will be controlled
@@ -509,16 +513,11 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 		SourceVessel->SetActorEnableCollision(true);
 	}
 
-	if (LaunchVessel)
+	if (ReturnVessel)
 	{
-		if (Origin)
-		{
-			LaunchVessel->SetActorLocation(
-				Origin->ToWorldCm(LaunchVessel->GetUniversePosMeters()));
-		}
 		if (PC)
 		{
-			PC->Possess(LaunchVessel);
+			PC->Possess(ReturnVessel);
 			if (bHasLaunchView)
 			{
 				PC->SetControlRotation(LaunchViewRotation);
@@ -526,22 +525,7 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 		}
 		if (Origin)
 		{
-			Origin->SetFocusActor(LaunchVessel);
-		}
-	}
-	else if (SourceVessel)
-	{
-		if (PC)
-		{
-			PC->Possess(SourceVessel);
-			if (bHasLaunchView)
-			{
-				PC->SetControlRotation(LaunchViewRotation);
-			}
-		}
-		if (Origin)
-		{
-			Origin->SetFocusActor(SourceVessel);
+			Origin->SetFocusActor(ReturnVessel);
 		}
 	}
 	bHasLaunchView = false;

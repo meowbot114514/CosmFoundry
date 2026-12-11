@@ -190,6 +190,7 @@ void ACosmPlayerController::ExitEvaInWorld()
 bool ACosmPlayerController::CompleteEva(APawn* Destination)
 {
 	APawn* ExteriorPawn = EvaPawn.Get();
+	Destination = ResolveVesselControlPawn(Destination);
 	if (!bEvaMode || (Destination && (Destination == ExteriorPawn
 		|| Destination->GetWorld() != GetWorld()
 		|| (Destination->GetController() && Destination->GetController() != this))))

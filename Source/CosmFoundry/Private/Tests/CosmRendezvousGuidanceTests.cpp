@@ -126,6 +126,29 @@ bool FCosmDockingFlight::RunTest(const FString& Parameters)
 		AVessel* DockedGuest = Task->Target.Get();
 		if (!TestNotNull(TEXT("Docked guest before saving"), DockedGuest)) { return true; }
 		auto* Origin = Ship.GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
+		const FCosmDockingJoint Joint = Ship.GetDockingJoint().GetValue();
+		auto BoardFreeGuest = [&]()
+		{
+			if (!TestTrue(TEXT("Release the guest to board it before opening a view"), Ship.Undock(false))) { return false; }
+			Controller.CosmNextVessel();
+			return TestTrue(TEXT("The player starts in the free guest vessel"), Controller.GetPawn() == DockedGuest);
+		};
+		if (!BoardFreeGuest()) { return true; }
+		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		if (!TestTrue(TEXT("The map camera now owns possession"), Controller.IsMapMode())
+			|| !TestTrue(TEXT("The vessels dock while the player is in the map"), Ship.RestoreDockingJoint(*DockedGuest, Joint))) { return true; }
+		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		if (!TestTrue(TEXT("Closing the map returns control and origin focus to the dock host"),
+			Controller.GetPawn() == &Ship && Origin->GetFocusActor() == &Ship)) { return true; }
+
+		if (!BoardFreeGuest()) { return true; }
+		Controller.CosmColonyScreen();
+		if (!TestTrue(TEXT("The colony view now owns possession"), Controller.IsColonyScreenOpen())
+			|| !TestTrue(TEXT("The vessels dock while the player is in the colony view"), Ship.RestoreDockingJoint(*DockedGuest, Joint))) { return true; }
+		Controller.CosmColonyScreen();
+		TestTrue(TEXT("Closing the colony view returns control and origin focus to the dock host"),
+			Controller.GetPawn() == &Ship && Origin->GetFocusActor() == &Ship);
+
 		Origin->SetFocusActor(DockedGuest);
 		const bool bSaved = Saves->SaveSlot(Slot, Error);
 		Origin->SetFocusActor(&Ship);
