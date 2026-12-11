@@ -8,6 +8,7 @@
 - [项目模块树](Modules/README.md)
 - [架构总览](ARCHITECTURE.md)
 - [重构前后架构](TARGET_ARCHITECTURE.md)
+- [PlayerController 拆分与 UI/输入解耦方案](Refactor/PLAYER_CONTROLLER_SPLIT_PLAN.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)
