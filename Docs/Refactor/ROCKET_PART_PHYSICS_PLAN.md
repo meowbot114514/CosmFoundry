@@ -27,6 +27,32 @@
 
 **下一位执行者只做 Phase 1：共享动力学抽取，不碰地表火箭。**
 
+### 0.1 外部资料结论
+
+本方案参考了 KSP/KSP2、Kerbal Joint Reinforcement（KJR）、kRPC、MechJeb 和 Unreal Chaos 的公开资料，结论如下：
+
+1. **KSP 的 vessel 是“部件树 + 有限强度 joint”**：joint 的断裂力/力矩取两端较弱值，并按 attachment node 尺寸缩放；一个连接可能由多条 physics joint 组成。
+   来源：[kRPC Parts 文档](https://krpc.github.io/krpc/0.8.0/js/api/space-center/parts.html)
+2. **RCS 必须按每个 nozzle 的位置对 COM 求力矩**：KSP 的 RCS block 有多个 thruster transform，kRPC 的 `RCS.Force/Torque` 明确是“每个 nozzle 的推力对整船 COM 求和”，不同位置喷口会产生 off-axis coupling。
+   来源：[kRPC PR #1080](https://github.com/krpc/krpc/pull/1080)、[KSP Wiki RCS](https://wiki.kerbalspaceprogram.com/wiki/Reaction_Control_System)
+3. **KSP2 把“wobbly rockets”列为重大问题**：他们通过调整 inertia tensor、增加 multi-joint augmentation 来减少高 mass ratio 连接的过柔性；目标是串联部件几乎没有 flex。
+   来源：[KSP2 — A Word About Wobbly Rockets](https://store.steampowered.com/news/posts/?feed=steam_community_announcements&appids=954850&enddate=1687461912)
+4. **KJR 的经验是“关节强度 + physics easing + launch clamp easing”三者缺一不可**：从 rails/加载进入物理时要缓慢施加外部力，发射台夹持要防漂移，interstage 要额外加强；夹持过多会产生 phantom force。
+   来源：[Kerbal Joint Reinforcement README](https://github.com/KSP-RO/Kerbal-Joint-Reinforcement-Continued)
+5. **Unreal Chaos 不作为逐部件刚体后端**：UE 暴露 `FPhysScene_Chaos::SupportsOriginShifting` API；本项目当前代码注释明确按不支持 origin rebasing 处理，继续使用自定义双精度积分。
+   来源：[UE FPhysScene_Chaos::SupportsOriginShifting](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/Physics/Experimental/FPhysScene_Chaos/SupportsOriginShifting?application_version=5.5)
+
+因此本方案的核心不是“复制 KSP 的逐部件 PhysX joint”，而是：
+
+```text
+整船 6DOF 刚体
++ 完整 3×3 惯量张量
++ 多 edge / 面积强度的部件关节图
++ 组合载荷利用率
++ physics easing / 发射台夹持
++ 逐喷口 RCS
+```
+
 ---
 
 ## 1. 硬性约束
@@ -39,6 +65,10 @@
 6. **不改存档 schema 先做迁移**：新增角速度、部件状态、关节状态必须带版本和迁移。
 7. **一次一个领域**：一个 PR 只做动力学、或只做交接、或只做关节。
 8. **每步测试绿**：构建、`CosmFoundry` 85/85、`Baseline` 22/22、`Flight` 18/18、10k 部件 1/1。
+9. **惯量必须是 3×3 张量**：不能只用 `FVector` 对角惯量；不对称捆绑、对接组合体和高 mass ratio 都会需要完整张量。
+10. **关节必须支持多 edge**：一个 attachment 允许多条 joint，强度按 attachment area/node size 缩放，并取两端较弱值；strut 是并联 edge。
+11. **进入物理必须 easing**：从 rails、加载、发射台释放、对接和级间分离进入物理时，要 ramp 外部力/约束，不能一帧内全部生效。
+12. **RCS 必须逐喷口**：位置、方向、推力、比冲都按 nozzle 定义；部件原点只能作为旧内容 fallback。
 
 ---
 
@@ -235,6 +265,55 @@ Mount.RelTransform.GetTranslation()
 
 需要拆成动力学、装配图、力模型和表现层。
 
+### 3.11 惯量只有对角分量
+
+当前 `AVessel` 使用：
+
+```cpp
+FVector InertiaDiagonalLocalKgM2;
+```
+
+这是对角惯量，只对轴对称、局部轴对齐的飞行器足够。以下情况会明显不足：
+
+- 不对称捆绑助推器；
+- 对接后的组合体；
+- 大型空间站；
+- 偏置发动机/RCS；
+- 高 mass ratio 部件。
+
+KSP2 官方把“调整 inertia tensor”作为减少 joint 问题的缓解手段之一；KJR 历史也专门修复过 inertia tensor。我们应直接使用完整 3×3 张量，而不是先对角近似再打补丁。
+
+来源：[KSP2 — A Word About Wobbly Rockets](https://store.steampowered.com/news/posts/?feed=steam_community_announcements&appids=954850&enddate=1687461912)、[KJR README](https://github.com/KSP-RO/Kerbal-Joint-Reinforcement-Continued)
+
+### 3.12 进入物理/发射台没有 easing
+
+当前没有统一的：
+
+- 从 rails 进入物理的力 ramp；
+- 场景加载后的稳定帧；
+- 发射台夹持释放冲量；
+- 对接完成后的约束稳定；
+- 级间分离后的短暂稳定。
+
+KJR 的 Physics Easing / Launch Clamp Easing 专门解决这些问题。没有 easing 时，一帧内完整重力/气动/推力会把 joint 推到极限，表现为“加载即抖/发射台炸船/分离瞬间乱飞”。
+
+来源：[Kerbal Joint Reinforcement README](https://github.com/KSP-RO/Kerbal-Joint-Reinforcement-Continued)
+
+### 3.13 关节强度只有单值，没有 attachment 语义
+
+当前 `FCosmAeroPart::JointStrengthN` 是单值，缺少：
+
+- attachment area / node size；
+- 多 joint 叠加；
+- 取两端较弱值；
+- strut 并联；
+- decoupler/interstage 增强；
+- launch clamp 单独约束。
+
+KSP 的 joint 断裂力取两端较低值并按 node 尺寸缩放；KJR 还会在 stack 上增加额外的弱但硬的 multi-joint。我们的单值模型无法表达这些。
+
+来源：[kRPC Parts 文档](https://krpc.github.io/krpc/0.8.0/js/api/space-center/parts.html)、[KJR README](https://github.com/KSP-RO/Kerbal-Joint-Reinforcement-Continued)
+
 ---
 
 ## 4. 方案选择
@@ -306,9 +385,22 @@ struct FCosmVesselMassProperties
 {
     double MassKg;
     FVector CenterM;
-    FVector InertiaKgM2;
+    /** Full 3x3 inertia about CenterM, assembly-local axes. */
+    FMatrix3d InertiaLocalKgM2;
+    FMatrix3d InverseInertiaLocalKgM2;
 };
 ```
+
+要求：
+
+- 惯量必须从逐部件质量、位置、局部惯量/包围盒累加；
+- 使用平行轴定理；
+- 世界空间逆惯量按姿态变换：
+  ```text
+  I_world^-1 = R * I_local^-1 * R^T
+  ```
+- 对角惯量只能作为旧存档/缺失数据的 fallback，不能作为新装配的目标模型；
+- 对接合并质量时必须重新计算质心、惯量和逆惯量。
 
 积分：
 
@@ -340,21 +432,46 @@ struct FCosmJointEdge
 {
     int32 A;
     int32 B;
-    double AxialStrengthN;
-    double ShearStrengthN;
-    double BendingStrengthNm;
+    /** Attachment node size / contact area used to scale strength. */
+    double AttachmentAreaM2;
+    /** Lower of A's and B's rated strength, already node-scaled. */
+    double BreakingForceN;
+    double BreakingTorqueNm;
     double StiffnessNPerM;
     bool bStrut;
+    bool bDecoupler;
+    bool bLaunchClamp;
+};
+
+struct FCosmJointLoad
+{
+    double AxialForceN;
+    double ShearForceN;
+    double BendingMomentNm;
+    double TorsionNm;
+    double Utilization;
 };
 
 struct FCosmVesselPartGraph
 {
     TArray<FCosmPartNode> Nodes;
+    /** One attachment may have multiple parallel edges. */
     TArray<FCosmJointEdge> Joints;
     TArray<int32> StageRoots;
     TArray<FCosmFuelFeedEdge> FuelEdges;
 };
 ```
+
+规则：
+
+- 一个 attachment 允许多条 joint edge；
+- 强度取两端较低值，并按 attachment node 尺寸/面积缩放；
+- strut 是并联 edge，增加刚度与强度；
+- decoupler 两侧允许额外 interstage 增强；
+- launch clamp 是单独的约束 edge，不参与普通级树；
+- 每条 edge 输出 `FCosmJointLoad.Utilization`，用于断裂/调试/UI。
+
+来源：[kRPC Parts 文档](https://krpc.github.io/krpc/0.8.0/js/api/space-center/parts.html)、[KJR README](https://github.com/KSP-RO/Kerbal-Joint-Reinforcement-Continued)
 
 ### 5.3 交接帧
 
@@ -395,6 +512,7 @@ struct FCosmVesselFrameAdapter
 | 发动机/RCS 运行时 | `FCosmVesselPartRuntime` |
 | 气动 | `FCosmVesselAeroModel` |
 | 接触 | `FCosmVesselContactModel` |
+| 过渡 easing | `FCosmVesselTransitionState` |
 | 任务/点火 | `UCosmFlightControlSubsystem` |
 | 交接 | `FCosmFlightHandoff`（完整运行时快照） |
 | UI | `UCosmUIControllerComponent` |
@@ -413,11 +531,15 @@ Phase 1 把 `AVessel::IntegrateManualFlight` 的平动/转动核心搬到 `FCosm
 - 重力/推力/气动/RCS/接触仍由 `AVessel` 先收集。
 - `Step` 只做积分和状态更新。
 - `AVessel` 同步 Actor Transform。
+- Phase 1 先保留对角惯量作为 parity fallback；
+- Phase 1 完成动态类型迁移后，启用完整 3×3 惯量，并用不对称夹具验证。
 
 验收：
 
 - 现有 `CosmFoundry.Flight` 18/18。
 - 同一初始状态，10 秒轨迹与旧实现一致（容差内）。
+- 对称船使用对角 fallback 时与旧轨迹一致；
+- 不对称/对接组合体的角加速度与解析期望一致。
 
 ### 7.2 地表发射
 
@@ -447,11 +569,31 @@ FCosmVesselDynamics + UCosmSurfaceFlightMode
 - `ThrustYawDeg/PitchDeg`
 - 独立 `DryMassKg/FuelKg/MaxThrustN/IspSec` 积分
 
+发射台必须显式建模，而不是 `bOnPad` 一个 bool：
+
+```cpp
+struct FCosmLaunchClamp
+{
+    int32 PartIndex;
+    FVector LocalPositionM;
+    double BreakingForceN;
+    bool bReleased;
+};
+```
+
+要求：
+
+- 夹持是独立约束 edge，不参与普通级树；
+- 夹持释放有 ramp/冲量，不能瞬间全部放开；
+- 夹持数量/强度有限，避免过约束产生 phantom force；
+- 从 rails/加载/发射台释放进入物理时使用 physics easing。
+
 验收：
 
 - 发射台到 100 km 与当前轨迹一致。
 - 交接前后状态连续。
 - 地表 RCS/SAS/气动可用。
+- 发射台加载/释放不抖动、不炸船。
 
 ### 7.3 发动机
 
@@ -479,6 +621,9 @@ struct FCosmEngineRuntime
 
 ### 7.4 RCS
 
+KSP 的 RCS 放置规则和 kRPC 的 force/torque 实现都说明：RCS 的力矩来自**每个 nozzle 的实际位置**，不是整个 block 的位置。KSP Wiki 明确建议把喷口放在远离 COM 的位置以获得力矩，平移时在 COM 两侧对称布置以抵消力矩；kRPC 的 `RCS.Force/Torque` 按每个 nozzle 对 COM 求和。
+来源：[KSP Wiki RCS](https://wiki.kerbalspaceprogram.com/wiki/Reaction_Control_System)、[kRPC PR #1080](https://github.com/krpc/krpc/pull/1080)
+
 保留当前 `CosmRcs::Allocate` 的数学：
 
 ```cpp
@@ -490,18 +635,29 @@ Torque = Cross(ArmM, Jet.ForceN);
 
 1. `UPartDefinition` 增加逐喷口安装位置：
    ```cpp
+   struct FCosmRcsJetMount
+   {
+       FVector LocalPositionM;
+       FVector LocalDirection;
+       double ThrustN;
+       double IspSec;
+   };
+
    TArray<FCosmRcsJetMount> RcsJets;
    ```
 2. `FCosmRcsJet` 使用真实喷口位置，而不是 `Mount.RelTransform.GetTranslation()`。
 3. 逐喷口方向/推力/比冲。
-4. 每次子步使用当前湿质心（含燃料/对接质量）。
-5. 保留 `bBalance` 有界最小二乘。
-6. 增加测试：
+4. 旧内容只有 `RcsJetDirections` 时，按“部件原点 + 六方向”生成 fallback，并在日志/UI 标记为近似。
+5. 每次子步使用当前湿质心（含燃料/对接质量）。
+6. 保留 `bBalance` 有界最小二乘。
+7. 增加测试：
    - 单喷口偏心点火产生预期力矩。
    - 对称喷口力矩抵消。
    - 对接后重心变化导致同一喷口力矩变化。
    - 燃料消耗后重心移动，力矩变化。
-7. 地表 `AVessel` 同样可用 RCS。
+   - 同一 block 两个不同位置喷口产生不同力矩。
+8. 增加 UI 预览（可选）：六轴可用推力/力矩、当前 COM、偏心喷口警告。
+9. 地表 `AVessel` 同样可用 RCS。
 
 ### 7.5 气动
 
@@ -554,16 +710,34 @@ struct FCosmFuelFeedEdge
 
 统一走 `FCosmVesselPartGraph::DetachSubtree`：
 
-- 计算 joint 载荷：
+- 按子树累加 joint 载荷：
   ```text
-  F = 推力 + RCS + 气动 + 接触
-  M = r × F + 推力偏心 + 气动力矩
+  F = 推力 + RCS + 气动 + 接触 + 分离冲量
+  M = r × F + 推力偏心 + 气动力矩 + 接触力矩
   ```
-- 超过强度 → 标记 joint 失效。
-- 子树生成新 `AVessel` 或 `ACosmDebris`。
-- 继承线速度、角速度、姿态、燃料、级号。
-- 施加分离冲量。
-- 父船更新质量/质心/惯量。
+- 每条 joint edge 计算：
+  ```text
+  Utilization = max(
+      AxialForceN    / BreakingForceN,
+      ShearForceN    / BreakingForceN,
+      BendingMomentNm / BreakingTorqueNm,
+      TorsionNm       / BreakingTorqueNm);
+  ```
+- `Utilization >= 1` → 标记该 edge 失效；
+- 多 edge 同时受载时，按 edge 分别判定；
+- 取子树中第一条失效 edge 作为断裂位置；
+- 子树生成新 `AVessel` 或 `ACosmDebris`；
+- 继承线速度、角速度、姿态、燃料、级号；
+- 施加分离冲量；
+- 父船更新质量/质心/完整惯量张量。
+
+不能只看：
+
+```cpp
+LastAero.LoadN > MinJointStrengthN
+```
+
+因为气动只是载荷来源之一；发动机推力、RCS、接触和分离冲量同样能断 joint。
 
 ### 7.9 交接/存档
 
@@ -587,6 +761,40 @@ FGuid DockHostId;
 - 存档 schema 增加版本；旧存档迁移到“无角速度/无部件状态”默认值。
 - 读档先校验引用，再恢复。
 
+### 7.10 Physics Easing / 发射台夹持
+
+参考 KJR 的 Physics Easing / Launch Clamp Easing：
+
+```cpp
+struct FCosmVesselTransitionState
+{
+    double RampRemainingSec;
+    double GravityFactor;
+    double AeroFactor;
+    double ThrustFactor;
+    double JointStrengthFactor;
+};
+```
+
+触发场景：
+
+- 从 rails 进入 manual；
+- 场景加载完成；
+- 发射台夹持释放；
+- 对接完成；
+- 级间分离；
+- 从地表切换到太空。
+
+要求：
+
+- `GravityFactor`/`AeroFactor`/`ThrustFactor` 在 N 帧内 0→1；
+- 过渡期间 joint 可临时增强，但不能永久改变物理参数；
+- 发射台夹持是独立约束，释放时逐夹持点解除；
+- 夹持不能无限多；过约束会产生 phantom force（KJR 明确警告）；
+- 记录 `easing_active`/`easing_remaining` 到飞行日志，便于复现。
+
+来源：[Kerbal Joint Reinforcement README](https://github.com/KSP-RO/Kerbal-Joint-Reinforcement-Continued)
+
 ---
 
 ## 8. 分阶段实施
@@ -598,12 +806,14 @@ FGuid DockHostId;
 - [ ] 录一段发射/交接/级间分离/着陆基线。
 - [ ] 明确不采用 Chaos 逐部件。
 
-### Phase 1：抽共享动力学（只做这个）
+### Phase 1：抽共享动力学 + 完整惯量类型
 
 - [ ] 新建 `FCosmVesselDynamics` / `FCosmVesselDynamicsState`。
 - [ ] 把 `AVessel::IntegrateManualFlight` 的平动/转动核心搬入。
 - [ ] `AVessel` 仍负责收集重力/推力/气动/RCS/接触力。
-- [ ] 行为不变。
+- [ ] 引入 `FCosmVesselMassProperties` 的完整 3×3 惯量字段。
+- [ ] 对称船先用对角 fallback，保证与旧轨迹一致。
+- [ ] 不对称/对接组合体启用完整张量，并加解析测试。
 - [ ] 加轨迹 parity 测试。
 
 验收：
@@ -613,6 +823,7 @@ FGuid DockHostId;
 - `Flight` 18/18
 - `Part.TenThousandPartPhysics` 1/1
 - 同一初始状态 10 秒轨迹误差在容差内。
+- 不对称组合体的角加速度与解析期望一致。
 
 回滚：只新增动力学类，保留旧路径开关；失败可切回。
 
@@ -628,12 +839,13 @@ FGuid DockHostId;
 - 99 km → 101 km 状态连续。
 - 地表→太空→地表往返不丢状态。
 
-### Phase 3：地表统一
+### Phase 3：地表统一 + 发射台约束
 
 - [ ] 删除 `ACosmSurfaceRocket` 独立积分。
 - [ ] 改为 `AVessel + LaunchPadFrame` 或 dynamics + surface mode。
 - [ ] 地表 6DOF、RCS、SAS、气动。
-- [ ] 发射台夹持/释放。
+- [ ] 发射台夹持/释放：独立 constraint edge、逐夹持点解除。
+- [ ] 实现 physics easing：rails/加载/发射台/对接/分离。
 - [ ] 地表级间分离生成子船/碎片。
 
 验收：
@@ -641,24 +853,33 @@ FGuid DockHostId;
 - 发射轨迹与当前一致。
 - 地表 RCS 可用。
 - 级间分离物理正确。
+- 发射台加载/释放不抖动、不炸船。
+- easing 期间无 phantom force/能量注入。
 
-### Phase 4：部件图/关节/结构
+### Phase 4：部件图/多 edge 关节/结构
 
 - [ ] `FCosmVesselPartGraph`。
-- [ ] joint edge 强度/刚度。
+- [ ] 一个 attachment 支持多条 joint edge。
+- [ ] edge 强度按 attachment area/node size 缩放，取两端较弱值。
+- [ ] strut 并联 edge、decoupler/interstage 增强。
+- [ ] 组合载荷利用率：轴向/剪切/弯曲/扭转。
 - [ ] 载荷按子树累加。
 - [ ] 统一 `DetachSubtree`。
-- [ ] 结构失效测试。
+- [ ] 结构失效测试（气动 + 推力 + RCS + 接触 + 分离冲量）。
 
 验收：
 
 - 过载断裂位置正确。
+- 高 mass ratio 连接不出现异常抖动。
 - 子船质量/速度/角速度/燃料正确。
-- 分离后父船质心/惯量更新。
+- 分离后父船质心/完整惯量更新。
+- 单看气动载荷会漏掉的失效用例能触发。
 
 ### Phase 5：RCS 逐喷口、接触、热
 
-- [ ] `RcsJets` 逐喷口位置。
+- [ ] `RcsJets` 逐喷口位置/方向/推力/比冲。
+- [ ] 旧内容 `RcsJetDirections` 的部件原点 fallback。
+- [ ] `RcsJets` 使用当前湿质心（含对接质量）。
 - [ ] 起落架接触点。
 - [ ] 逐部件热/损伤。
 - [ ] 发动机 gimbal/过热。
@@ -667,6 +888,9 @@ FGuid DockHostId;
 验收：
 
 - 单喷口偏心点火力矩正确。
+- 同 block 不同位置喷口的力矩不同。
+- 对称喷口力矩抵消。
+- 对接/耗油后同一喷口力矩变化。
 - 单腿着陆/斜坡着陆。
 - 硬着陆损伤。
 - 再入热失效。
@@ -697,6 +921,8 @@ git switch -c refactor/vessel-dynamics-phase1
 
 - 新建 `CosmVesselDynamics.h/.cpp`
 - `CosmVesselActor.h/.cpp` 中把积分核心改为调用 dynamics
+- 引入 `FCosmVesselMassProperties` 的完整 3×3 惯量字段
+- 先保留对角 fallback，保证对称船 parity
 - 测试/文档
 
 ### 不允许改
@@ -715,7 +941,8 @@ git switch -c refactor/vessel-dynamics-phase1
 - [ ] `Flight` 18/18
 - [ ] `Part.TenThousandPartPhysics` 1/1
 - [ ] 轨迹 parity 测试通过
-- [ ] 没有任何行为变化
+- [ ] 对称船无行为变化
+- [ ] 不对称组合体 3×3 惯量测试通过
 
 ### 提交信息
 
@@ -741,8 +968,12 @@ refactor(vessel): extract shared 6dof dynamics
 | TD-RKT-03 | 交接丢状态 | `FCosmFlightHandoff` 无角速度/SAS/RCS/部件状态 | 100 km 换船感 | Phase 2 |
 | TD-RKT-04 | 地表无部件质量 | 只有 `DryMassKg + FuelKg` | 无质心/惯量/偏心力矩 | Phase 3 |
 | TD-RKT-05 | 地表级间分离只删网格 | `RemoveReleasedVisuals` | 无子船/碎片/冲量 | Phase 3 |
-| TD-RKT-06 | 无 joint 拓扑 | `JointStrengthN` 是单值 | 无法定位断裂/子树 | Phase 4 |
+| TD-RKT-06 | 无 joint 拓扑/多 edge | `JointStrengthN` 是单值 | 无法定位断裂/子树 | Phase 4 |
 | TD-RKT-07 | 结构失效只看气动 | `LastAero.LoadN` | 发动机/接触载荷不参与 | Phase 4 |
+| TD-RKT-15 | 惯量只有对角分量 | `FVector InertiaDiagonalLocalKgM2` | 不对称/对接组合体角加速度错误 | Phase 1 |
+| TD-RKT-16 | 无 physics easing | rails/加载/发射台一帧内加载全部力 | 抖动/炸船/phantom force | Phase 3 |
+| TD-RKT-17 | 发射台只有 `bOnPad` | 无夹持约束/释放 ramp | 发射台漂移/过约束 | Phase 3 |
+| TD-RKT-18 | 无组合载荷利用率 | 只看 `LastAero.LoadN` | 推力/接触/RCS 导致的断裂漏判 | Phase 4 |
 | TD-RKT-08 | 发动机整船单推力 | `MaxThrustN` + 整船 up | 无 gimbal/安装角/逐发动机 | Phase 5 |
 | TD-RKT-09 | RCS 位置是部件原点 | `BuildJets` 用 `RelTransform` | 单喷口力矩不精确 | Phase 5 |
 | TD-RKT-10 | 地表无 RCS | `ACosmSurfaceRocket` 无 RCS | 发射段不能 RCS | Phase 3 |
@@ -816,6 +1047,10 @@ refactor(vessel): extract shared 6dof dynamics
 7. **结构失效级联**：限制一次断裂的子部件数/碎片数，避免连锁爆船。
 8. **并发改动**：`CosmVesselActor.cpp` 和 `CosmSurfaceRocket.cpp` 是热点，先同步工作区。
 9. **测试基线**：任何 Phase 不得降低 85/85、22/22、18/18、10k 部件结果。
+10. **过约束 phantom force**：发射台夹持/多 joint 不是越多越好；KJR 明确警告过多 clamp 会互相打架，产生 phantom force。需要限制夹持数量/强度。
+11. **惯量病态**：极小部件/极大质量比会让逆惯量数值不稳；需要惯性下限/求解器稳定化，但不能伪造主惯量。
+12. **KSP2 的教训**：即使 AAA 团队也被 wobbly rockets 困住；不要把“软 joint + 视觉 flex”当成目标。inline 部件应尽量刚硬，视觉 flex 只做表现。
+13. **不要一次修复所有**：先动力学、再交接、再地表、再关节、最后 RCS/接触/热。
 
 ---
 
@@ -835,11 +1070,14 @@ refactor(vessel): extract shared 6dof dynamics
 - [ ] 只有一套 6DOF 动力学。
 - [ ] `ACosmSurfaceRocket` 不再拥有独立飞行积分。
 - [ ] 交接状态完整，100 km 前后连续。
-- [ ] 部件 joint 图/结构失效/级间分离统一。
+- [ ] 部件 joint 图/多 edge/面积强度/结构失效/级间分离统一。
+- [ ] 完整 3×3 惯量张量可用。
+- [ ] physics easing / 发射台夹持可用。
 - [ ] RCS 逐喷口位置可用。
 - [ ] 起落架/逐部件接触可用。
 - [ ] 发动机 gimbal/节流/燃料供给可用。
 - [ ] 逐部件热/损伤可用。
+- [ ] 组合载荷利用率可解释断裂。
 - [ ] `CosmFoundry` 85/85
 - [ ] `Baseline` 22/22
 - [ ] `Flight` 18/18
@@ -886,6 +1124,16 @@ Engine state
 (Get-Content Source/CosmFoundry/Private/CosmSurfaceRocket.cpp | Measure-Object -Line).Lines
 ```
 
+## 附录 D：外部参考
+
+- [KSP Wiki — Reaction Control System](https://wiki.kerbalspaceprogram.com/wiki/Reaction_Control_System)：RCS 放置远离 COM 以获得力矩；平移时对称布置以避免力矩；至少两个喷口。
+- [kRPC PR #1080 — RCS force and torque](https://github.com/krpc/krpc/pull/1080)：`RCS.Force/Torque` 是每个 nozzle 对 COM 求和；不同位置喷口产生 off-axis coupling。
+- [kRPC Parts 文档](https://krpc.github.io/krpc/0.8.0/js/api/space-center/parts.html)：joint breaking force/torque 取两端较弱值、按 attachment node 尺寸缩放、可能由多条 physics joint 组成。
+- [Kerbal Joint Reinforcement README](https://github.com/KSP-RO/Kerbal-Joint-Reinforcement-Continued)：physics easing、launch clamp easing、interstage stiffening、multi-part joints、按面积/MOI 强度；过多夹持会产生 phantom force。
+- [KSP2 — A Word About Wobbly Rockets](https://store.steampowered.com/news/posts/?feed=steam_community_announcements&appids=954850&enddate=1687461912)：wobbly rockets 是重大问题；通过 inertia tensor、multi-joint augmentation 缓解；目标是 inline 部件几乎没有 flex。
+- [Juno Feedback — weak joints and high aerodynamic forces](http://www.simplerockets.com/Feedback/View/Y6bOj7/2-rotator-1-wing-bug)：弱 joint + 高气动载荷会导致爆炸，支持组合载荷利用率。
+- [Unreal FPhysScene_Chaos::SupportsOriginShifting](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/Physics/Experimental/FPhysScene_Chaos/SupportsOriginShifting?application_version=5.5)：Chaos origin shifting API；当前项目代码按不支持处理，继续自定义双精度积分。
+
 ---
 
 ## 15. 给下一位执行者的提示
@@ -894,13 +1142,14 @@ Engine state
 
 顺序：
 
-1. 读第 0、1、5、8、9、14 节。
+1. 读第 0、0.1、1、5、8、9、14 节。
 2. 建 `refactor/vessel-dynamics-phase1`。
 3. 新建 `FCosmVesselDynamics`，把 `AVessel` 积分核心搬进去。
-4. 保留所有 force producers 在原处。
-5. 跑 85/85、22/22、18/18、10k 部件。
-6. 确认轨迹 parity。
-7. 提交 `refactor(vessel): extract shared 6dof dynamics`。
+4. 引入完整 3×3 惯量字段，但先保留对角 fallback 保证对称船 parity。
+5. 保留所有 force producers 在原处。
+6. 跑 85/85、22/22、18/18、10k 部件。
+7. 确认轨迹 parity 和不对称组合体角加速度。
+8. 提交 `refactor(vessel): extract shared 6dof dynamics`。
 
 如果 Phase 1 完成，再按 Phase 2 → 3 → 4 → 5 → 6 推进。
 任何阶段都不允许同时改两套模型。
