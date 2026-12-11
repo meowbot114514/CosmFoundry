@@ -473,6 +473,7 @@ CosmFoundry/
 
 - [文档索引](Docs/README.md)
 - [PlayerController 拆分方案](Docs/Refactor/PLAYER_CONTROLLER_SPLIT_PLAN.md)
+- [火箭操控与部件物理方案](Docs/Refactor/ROCKET_PART_PHYSICS_PLAN.md)
 - [性能测试交接](Docs/Performance/HANDOFF.md)
 - [性能系统设计](Docs/Performance/SYSTEM_DESIGN.md)
 - [架构总览](Docs/ARCHITECTURE.md)
