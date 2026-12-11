@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
-#include "CosmVabTypes.h"
+#include "CosmVabGraph.h"
 #include "CosmOrbitalTypes.h"
 #include "Widgets/SWidget.h"
 #include "CosmVabSubsystem.generated.h"
@@ -16,9 +16,24 @@ class AVessel;
 class UPartDefinition;
 class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
+class UInstancedStaticMeshComponent;
 class USceneComponent;
 class UVesselDefinition;
 class SWidget;
+
+/** One selectable instance per part, batched by visible mesh and colour. */
+USTRUCT()
+struct FCosmVabPreviewBatch
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> Mesh;
+
+	FLinearColor Color;
+	TArray<int32> PartIndices;
+	TArray<FTransform> Transforms;
+};
 
 /** VAB transform-gizmo handle currently being dragged. */
 enum class ECosmVabGizmoMode : uint8
@@ -168,6 +183,11 @@ public:
 	/** Pin a persistent shed to the current SOI body frame. */
 	void AnchorHangarToBody(ACosmVabHangar* InHangar);
 	void StartLaunch();
+	void SetEnforceColonyLaunchParts(bool bEnable) { bEnforceColonyLaunchParts = bEnable; }
+	bool IsEnforceColonyLaunchPartsEnabled() const { return bEnforceColonyLaunchParts; }
+	double ComputeLaunchPartsCost() const;
+	/** True when the pad district can supply the craft's Parts from unreserved stock. */
+	bool GetLaunchPadPartsStatus(double& OutRequired, double& OutAvailable, FString& OutError) const;
 	bool IsLaunching() const { return bLaunching; }
 	FString GetLaunchStatus() const;
 	void ToggleFreeCamera();
@@ -183,6 +203,10 @@ public:
 	void Notify(const FString& Message, bool bError = false);
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FCosmVabLargeCraftPreviewTest;
+	friend class FCosmVabEditorPlayTest;
+#endif
 	// ---- owned runtime objects ----------------------------------------
 	UPROPERTY()
 	TObjectPtr<ACosmPlayerController> PC;
@@ -218,7 +242,17 @@ private:
 	TArray<FCosmVabPart> Parts;
 
 	UPROPERTY()
-	TArray<TObjectPtr<UStaticMeshComponent>> PreviewMeshes;
+	TArray<FCosmVabPreviewBatch> PreviewBatches;
+
+	struct FPreviewInstance
+	{
+		int32 Batch = INDEX_NONE;
+		int32 Instance = INDEX_NONE;
+	};
+	TArray<FPreviewInstance> PartPreviewInstances;
+	int32 GetHitPartIndex(const FHitResult& Hit) const;
+	void ClearPreview();
+	void RefreshCraft();
 
 	UPROPERTY()
 	TObjectPtr<UVesselDefinition> PreviewDefinition;
@@ -264,18 +298,33 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> GhostMaterials;
 
-	TArray<int32> PartDragSubtree;
 	TArray<FTransform> PartDragStartTransforms;
 	FVector PartDragPlaneNormal = FVector::ZeroVector;
 	FVector PartDragPlanePoint = FVector::ZeroVector;
 	FVector PartDragStartWorld = FVector::ZeroVector;
 	bool bPartDragMoved = false;
+	bool bDragTransformCurrent = false;
+	FVector LastPartDragDelta = FVector::ZeroVector;
 	bool bPartDragSnapped = false;
 	int32 PartDragSnapParent = INDEX_NONE;
 	ECosmVabAttach PartDragSnapAttach = ECosmVabAttach::Root;
 	TArray<FCosmVabReleaseEvent> ReleaseEvents;
-	mutable TArray<bool> PartConnected;
-	mutable int32 ConnectedPartCount = 0;
+	TArray<bool> PartConnected;
+	TBitArray<> TopOccupied;
+	TBitArray<> BottomOccupied;
+	CosmVabGraph::FPartGrid SnapGrid;
+	struct FProjectedNode
+	{
+		FVector2D Screen;
+		int32 PartIndex;
+		int32 NodeIndex; // 0/1 axial, 2..5 radial
+	};
+	TMap<FIntPoint, TArray<FProjectedNode>> ProjectedNodes;
+	FMatrix ProjectedView = FMatrix::Identity;
+	FTransform ProjectedRoot = FTransform::Identity;
+	FIntRect ProjectedViewRect = FIntRect(0, 0, 0, 0);
+	bool bProjectedNodesValid = false;
+	int32 ConnectedPartCount = 0;
 	FString CraftName = TEXT("Foundry Launch Vehicle");
 	FString FilterText;
 	int32 CategoryFilter = 0;
@@ -284,6 +333,7 @@ private:
 	bool bStatusError = false;
 	bool bInVab = false;
 	bool bLaunching = false;
+	bool bEnforceColonyLaunchParts = false;
 	float LaunchTimer = 0.0f;
 	bool bKeepHangarOnLaunch = false;
 	FRotator LaunchViewRotation = FRotator::ZeroRotator;
@@ -300,9 +350,8 @@ private:
 	void RebuildPreview();
 	void RecomputeStats();
 	void PushUndo();
-	void UpdateConnectivity() const;
+	void UpdateConnectivity();
 	void RefreshReleaseEvents();
-	void ApplyReleaseSequence();
 
 	// ---- interaction state machine -------------------------------------
 	void UpdateInteraction();
@@ -346,7 +395,7 @@ private:
 	int32 FindDropPartIndex(const FVector2D& ScreenPos, FVector& OutHitWorld) const;
 	bool FindNearestFreeNode(
 		const FVector2D& ScreenPos, int32& OutParent, ECosmVabAttach& OutSide,
-		FVector& OutRadialDir, double MaxPixels) const;
+		FVector& OutRadialDir, double MaxPixels);
 
 	// ---- gizmo state --------------------------------------------------
 	bool TryBeginGizmoDrag();
@@ -358,8 +407,7 @@ private:
 	void UpdatePreviewTransforms();
 	bool FindGizmoSnap(
 		FVector& OutAdjustment, int32& OutParent,
-		ECosmVabAttach& OutAttach, double MaxDistanceCm = 45.0) const;
-	void CollectSubtree(int32 Root, TArray<int32>& Out) const;
+		ECosmVabAttach& OutAttach, const TArray<int32>& Subtree, double MaxDistanceCm = 45.0) const;
 	FVector GetPartNodeLocal(int32 Index, bool bTop) const;
 	FVector GetPartCenterLocal(int32 Index) const;
 	double GetPartRadiusCm(int32 Index) const;

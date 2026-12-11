@@ -1,0 +1,303 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "CosmPlayerController.h"
+#include "CosmSessionSubsystem.h"
+#include "CosmVabGraph.h"
+#include "CosmVabHangar.h"
+#include "CosmVabPawn.h"
+#include "CosmVabSubsystem.h"
+#include "CosmVesselActor.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Kismet/GameplayStatics.h"
+#include "Engine/World.h"
+#include "Misc/ScopeExit.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmVabLargeCraftPreviewTest, "CosmFoundry.Vab.LargeCraftPreview",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmVabLargeCraftPreviewTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	UCosmVabSubsystem* Vab = World->GetSubsystem<UCosmVabSubsystem>();
+	Vab->Hangar = World->SpawnActor<ACosmVabHangar>();
+	if (!TestNotNull(TEXT("Hangar"), Vab->Hangar.Get()))
+	{
+		return false;
+	}
+	UPartDefinition* Tank = NewObject<UPartDefinition>(Vab);
+	Tank->PartId = TEXT("tank_s_long");
+	Tank->MeshScaleM = FVector(1.25, 1.25, 3.6);
+
+	// The last (top) part is the root. Every parent is after its child in
+	// the serialized array, which used to require retracing the whole stack.
+	constexpr int32 Count = 10000;
+	for (int32 I = 0; I < Count; ++I)
+	{
+		FCosmVabPart& Part = Vab->Parts.AddDefaulted_GetRef();
+		Part.Part = Tank;
+		Part.PartId = Tank->PartId;
+		Part.Transform = FTransform(FQuat::Identity, FVector(0.0, 0.0, I * 360.0), Tank->MeshScaleM);
+		Part.Parent = I + 1 < Count ? I + 1 : INDEX_NONE;
+		Part.ParentAttach = ECosmVabAttach::Bottom;
+	}
+	TestEqual(TEXT("Ten thousand parent links validate"), CosmVabGraph::FindInvalidParentChain(Vab->Parts), INDEX_NONE);
+	Vab->Parts.Last().Parent = 0;
+	TestEqual(TEXT("A cycle at the far end is rejected"), CosmVabGraph::FindInvalidParentChain(Vab->Parts), 0);
+	Vab->Parts.Last().Parent = INDEX_NONE;
+
+	// Legacy recipes store transforms only. A separated copy lies on the
+	// negative side of the grid and must stay outside the inferred tree.
+	TArray<FCosmVabPart> Legacy = Vab->Parts;
+	for (FCosmVabPart& Part : Legacy)
+	{
+		Part.Parent = INDEX_NONE;
+	}
+	Legacy[0].Transform.AddToTranslation(FVector(-12345, 0, 0));
+	const double InferenceStart = FPlatformTime::Seconds();
+	CosmVabGraph::InferParentLinks(Legacy);
+	const double InferenceMs = (FPlatformTime::Seconds() - InferenceStart) * 1000.0;
+	bool bLegacyLinksMatch = Legacy[0].Parent == INDEX_NONE && Legacy.Last().Parent == INDEX_NONE;
+	for (int32 I = 1; I < Count - 1; ++I)
+	{
+		bLegacyLinksMatch &= Legacy[I].Parent == I + 1;
+	}
+	TestTrue(TEXT("Legacy stack inference preserves the entire chain and detached part"), bLegacyLinksMatch);
+	// Mix a transform-only contact into the explicitly attached ship.
+	Vab->Parts[Count / 2].Parent = INDEX_NONE;
+
+	const double BuildStart = FPlatformTime::Seconds();
+	Vab->RefreshCraft();
+	const double BuildMs = (FPlatformTime::Seconds() - BuildStart) * 1000.0;
+	TestEqual(TEXT("Connected part count"), Vab->GetConnectedPartCount(), Count);
+	if (!TestEqual(TEXT("Identical previews share one batch"), Vab->PreviewBatches.Num(), 1))
+	{
+		return false;
+	}
+	UInstancedStaticMeshComponent* Batch = Vab->PreviewBatches[0].Mesh;
+	TestEqual(TEXT("All preview instances built"), Batch->GetInstanceCount(), Count);
+	if (!TestEqual(TEXT("All connected parts exported"), Vab->PreviewDefinition->Parts.Num(), Count))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Exported instances share their stock definition"),
+		Vab->PreviewDefinition->Parts[0].Part == Vab->PreviewDefinition->Parts.Last().Part);
+
+	TestTrue(TEXT("Child occupies its parent's bottom socket"), Vab->IsNodeOccupied(1, ECosmVabAttach::Bottom));
+	TestFalse(TEXT("Top socket is free"), Vab->IsNodeOccupied(1, ECosmVabAttach::Top));
+	Vab->SetSelectedIndex(0);
+	const FTransform Original = Vab->Parts[0].Transform;
+	Vab->Parts[0].Transform.AddToTranslation(FVector(-20, 0, 0));
+	FVector Adjustment;
+	int32 SnapParent;
+	ECosmVabAttach Side;
+	TestTrue(TEXT("Snap crosses a grid cell boundary"),
+		Vab->FindGizmoSnap(Adjustment, SnapParent, Side, {0}, 70.0));
+	TestEqual(TEXT("Local snap finds the adjacent tank"), SnapParent, 1);
+	TestTrue(TEXT("Snap aligns the axial nodes"), Adjustment.Equals(FVector(20, 0, 0), 0.01));
+	Vab->Parts[0].Transform = Original;
+
+	auto HitIndexAt = [&](int32 I)
+	{
+		const FVector Center = Vab->Hangar->GetCraftRoot()->GetComponentTransform().TransformPosition(
+			FVector(0.0, 0.0, I * 360.0));
+		FHitResult Hit;
+		World->LineTraceSingleByChannel(Hit, Center + FVector(200, 0, 0), Center, ECC_Visibility);
+		return Vab->GetHitPartIndex(Hit);
+	};
+	TestEqual(TEXT("Visibility trace picks one concrete part"), HitIndexAt(210), 210);
+	Vab->SetSelectedIndex(99);
+	Vab->DeleteSelected();
+	TestEqual(TEXT("Deleting a subtree removes its 100 parts"), Vab->Parts.Num(), Count - 100);
+	TestTrue(TEXT("Edits reuse the existing preview component"), Vab->PreviewBatches[0].Mesh.Get() == Batch);
+	TestEqual(TEXT("Picking follows compacted indices"), HitIndexAt(210), 110);
+	Vab->Undo();
+	TestEqual(TEXT("Undo restores original picking"), HitIndexAt(210), 210);
+
+	Vab->Parts[0].Parent = INDEX_NONE;
+	Vab->Parts[0].Transform.AddToTranslation(FVector(-12345, 0, 0));
+	Vab->RefreshCraft();
+	TestEqual(TEXT("Detached part omitted from launch"), Vab->PreviewDefinition->Parts.Num(), Count - 1);
+	TestEqual(TEXT("Detached tint has a second batch"), Vab->PreviewBatches.Num(), 2);
+	AddInfo(FString::Printf(TEXT("10,000 parts: legacy contact inference %.2f ms, initial selectable preview and stats %.2f ms"), InferenceMs, BuildMs));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmVabEditorPlayTest, "CosmFoundry.Rendered.VabEditor",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
+{
+	AddCommand(new FFunctionLatentCommand([this, Step = -1, PreviousWorld = TWeakObjectPtr<UWorld>(),
+		BeforeOrbit = FVector2D::ZeroVector,
+		Deadline = FPlatformTime::Seconds() + 60.0]() mutable
+	{
+		UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+		ACosmPlayerController* PC = World && World->HasBegunPlay()
+			? Cast<ACosmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+		UCosmVabSubsystem* Vab = PC ? World->GetSubsystem<UCosmVabSubsystem>() : nullptr;
+		ON_SCOPE_EXIT
+		{
+			if (Vab && Vab->IsInVab() && HasAnyErrors())
+			{
+				Vab->ExitVab(false);
+			}
+		};
+		if (FPlatformTime::Seconds() > Deadline)
+		{
+			AddError(FString::Printf(TEXT("Timed out waiting for the VAB viewport at step %d"), Step));
+			return true;
+		}
+		if (!Vab || World == PreviousWorld.Get())
+		{
+			return false;
+		}
+		if (Step < 0)
+		{
+			PreviousWorld = World;
+			auto* Session = World->GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>();
+			Session->bSurfaceMode = false;
+			Session->Landing = FCosmLandingSite{};
+			Session->FlightHandoff = FCosmFlightHandoff{};
+			Session->HandoffCraft = nullptr;
+			Session->SpaceTimeSec = 0.0;
+			UGameplayStatics::OpenLevel(World, TEXT("/Engine/Maps/Entry"));
+			++Step;
+			return false;
+		}
+		if (Step == 0)
+		{
+			if (!Cast<AVessel>(PC->GetPawn()))
+			{
+				PC->CosmPossessVessel();
+				return false;
+			}
+			if (!TestTrue(TEXT("Open the editor on the possessed ship"), Vab->EnterVab(PC)))
+			{
+				return true;
+			}
+			const auto& Events = Vab->GetReleaseEvents();
+			if (!TestTrue(TEXT("Stock craft has two release slots"), Events.Num() >= 2))
+			{
+				return true;
+			}
+			const int32 Promoted = Events[1].PartIndex;
+			TestTrue(TEXT("Move a release event to slot zero"), Vab->MoveReleaseToIndex(Promoted, 0));
+			TestEqual(TEXT("Release chip reflects its new slot"), Events[0].PartIndex, Promoted);
+			Vab->NewEmptyCraft();
+			Vab->SetPendingPart(TEXT("tank_s_long"));
+			Vab->AttachPending(ECosmVabAttach::Top);
+			const FTransform Root = Vab->Hangar->GetCraftRoot()->GetComponentTransform();
+			// Interior camera focus is clamped to 10 m above the floor. Keep the
+			// low stack visible above the stage strip at the normal editing zoom.
+			Vab->VabPawn->FocusOn(Root.TransformPosition(FVector(0, 0, 360)), 3500.0f);
+			++Step;
+			return false;
+		}
+
+		const FTransform Root = Vab->Hangar->GetCraftRoot()->GetComponentTransform();
+		auto Project = [&](const FVector& Local, FVector2D& Screen)
+		{
+			return UGameplayStatics::ProjectWorldToScreen(PC, Root.TransformPosition(Local), Screen, true);
+		};
+		auto CheckSocket = [&](const FVector2D& Screen, int32 ExpectedPart, ECosmVabAttach ExpectedSide)
+		{
+			int32 Parent;
+			ECosmVabAttach Side;
+			FVector Direction;
+			return Vab->FindNearestFreeNode(Screen, Parent, Side, Direction, 0.5)
+				&& Parent == ExpectedPart && Side == ExpectedSide;
+		};
+		if (Step == 1)
+		{
+			FVector2D Top, Center;
+			if (!Project(CosmVabGraph::GetNodeLocal(Vab->Parts[0], true), Top)
+				|| !Project(Vab->Parts[0].Transform.GetLocation(), Center))
+			{
+				return false;
+			}
+			if (!TestTrue(TEXT("Root top projects to a free socket"), CheckSocket(Top, 0, ECosmVabAttach::Top)))
+			{
+				return true;
+			}
+			// Miss the mesh and place through the same screen-space fallback as a catalog drop.
+			const FVector2D Drop = Top + (Top - Center).GetSafeNormal() * 45.0;
+			int32 Width, Height;
+			PC->GetViewportSize(Width, Height);
+			if (!TestTrue(FString::Printf(TEXT("Drop point %s is in the %dx%d build area (tank top %s)"),
+				*Drop.ToString(), Width, Height, *Top.ToString()), Vab->IsScreenInBuildArea(Drop))
+				|| !TestTrue(TEXT("Drop a tank above the visible stack"), Vab->DropPartAtScreen(TEXT("tank_s_long"), Drop))
+				|| !TestEqual(TEXT("Dropped tank connected"), Vab->GetConnectedPartCount(), 2))
+			{
+				return true;
+			}
+			TestEqual(TEXT("Drop attached to the top"), Vab->Parts[1].ParentAttach, ECosmVabAttach::Top);
+			TestTrue(TEXT("Occupying the root socket updates projected nodes"),
+				CheckSocket(Top, 1, ECosmVabAttach::Bottom));
+
+			Vab->SetSelectedIndex(1);
+			Vab->SetSymmetryMode(ECosmVabSymmetryMode::MirrorX);
+			Vab->SetPendingPart(TEXT("fin_basic"));
+			const FVector TankCenter = Vab->Parts[1].Transform.GetLocation();
+			Vab->AttachToPart(1, ECosmVabAttach::Radial, Root.TransformPosition(TankCenter + FVector(100, 0, 0)));
+			if (!TestEqual(TEXT("Mirror placement creates two fins"), Vab->Parts.Num(), 4))
+			{
+				return true;
+			}
+			const FVector First = Vab->Parts[2].Transform.GetLocation();
+			const FVector Mirror = Vab->Parts[3].Transform.GetLocation();
+			TestTrue(TEXT("World-space contact lands on the tank's local +X side"), First.X > 0
+				&& FMath::IsNearlyEqual(First.Y, TankCenter.Y, 0.01));
+			TestTrue(TEXT("Fins sit on opposite sides"), FVector(-First.X, First.Y, First.Z).Equals(Mirror, 0.01));
+			TestTrue(TEXT("Mirroring preserves fin dimensions on a scaled tank"),
+				Vab->Parts[2].Transform.GetScale3D().Equals(Vab->Parts[3].Transform.GetScale3D(), 0.001));
+			Vab->SetSelectedIndex(0);
+			Vab->SetSymmetryMode(ECosmVabSymmetryMode::Radial);
+			Vab->SetSymmetry(3);
+			Vab->SetPendingPart(TEXT("fin_basic"));
+			Vab->AttachPending(ECosmVabAttach::Radial);
+			if (!TestEqual(TEXT("Three radial copies join the stack"), Vab->GetConnectedPartCount(), 7))
+			{
+				return true;
+			}
+			const FVector Base = Vab->Parts[0].Transform.GetLocation();
+			const FVector FirstOffset = Vab->Parts[4].Transform.GetLocation() - Base;
+			for (int32 I = 1; I < 3; ++I)
+			{
+				const FVector Expected = Base + FirstOffset.RotateAngleAxis(120.0 * I, FVector::UpVector);
+				TestTrue(TEXT("Radial copy at 120 degree interval"), Vab->Parts[4 + I].Transform.GetLocation().Equals(Expected, 0.01));
+			}
+			Project(CosmVabGraph::GetNodeLocal(Vab->Parts[2], true), BeforeOrbit);
+			TestTrue(TEXT("Fin socket is selectable before orbit"), CheckSocket(BeforeOrbit, 2, ECosmVabAttach::Top));
+			Vab->VabPawn->Orbit(130.0f, 0.0f);
+			Vab->Zoom(2.0f);
+			++Step;
+			return false;
+		}
+
+		FVector2D AfterOrbit;
+		if (!Project(CosmVabGraph::GetNodeLocal(Vab->Parts[2], true), AfterOrbit)
+			|| FVector2D::Distance(BeforeOrbit, AfterOrbit) < 1.0)
+		{
+			return false;
+		}
+		TestTrue(TEXT("Orbit and zoom reproject the fin socket"), CheckSocket(AfterOrbit, 2, ECosmVabAttach::Top));
+		Vab->ExitVab(false);
+		return true;
+	}));
+	return true;
+}
+
+#endif

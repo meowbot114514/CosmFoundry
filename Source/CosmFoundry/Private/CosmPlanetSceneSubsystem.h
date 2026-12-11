@@ -24,6 +24,8 @@ public:
 
 private:
 	void SyncPlanetPositions();
+	void ProjectDelegatedBuildings();
 
 	TMap<int32, TWeakObjectPtr<ACosmPlanetActor>> Planets;
+	uint64 LastProjectedColonyRevision = MAX_uint64;
 };

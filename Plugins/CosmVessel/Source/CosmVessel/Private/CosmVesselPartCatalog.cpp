@@ -313,6 +313,11 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		Part->BatteryEC = Seed.Battery;
 		Part->SolarECPerSec = Seed.Solar;
 		Part->RcsThrustN = Seed.Rcs;
+		if (PartId == TEXT("docking_s") || PartId == TEXT("docking_m"))
+		{
+			Part->DockingSize = PartId;
+			Part->DockingOffsetM = FVector::UpVector * (Seed.DimsM.Z * 0.5);
+		}
 		Part->ScienceValue = Seed.Science;
 		Part->bParachute = Seed.bParachute;
 		Part->ParachuteDragAreaM2 = Seed.bParachute ? 50.0 : 0.0;

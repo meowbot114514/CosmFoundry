@@ -4,6 +4,7 @@
 #include "CosmContentCatalog.h"
 
 #include "CosmArchTrace.h"
+#include "CosmColonySubsystem.h"
 
 #include "CosmVabHangar.h"
 #include "CosmVabPawn.h"
@@ -19,6 +20,7 @@
 #include "CosmVesselPartCatalog.h"
 #include "CosmPlanetActor.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -27,6 +29,8 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "SceneView.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -48,6 +52,7 @@
 namespace
 {
 	constexpr double VabG0 = 9.80665;
+	constexpr double VabFitDistanceCm = 600.0;
 
 	UStaticMesh* LoadVabShape(ECosmPartShape Shape)
 	{
@@ -128,6 +133,32 @@ namespace
 		OutLatDeg = FMath::RadiansToDegrees(
 			FMath::Asin(FMath::Clamp(N.Z, -1.0, 1.0)));
 		OutLonDeg = FMath::RadiansToDegrees(FMath::Atan2(N.Y, N.X));
+	}
+
+	bool ResolveLaunchPadDistrict(
+		UCosmColonySubsystem* Colony, FCosmBodyHandle Body, const FVector& PadRelM,
+		ACosmPlanetActor*& OutPlanet, FCosmTileId& OutTileId, FString& OutError)
+	{
+		if (!Colony)
+		{
+			OutError = TEXT("Launch Parts: colony subsystem unavailable.");
+			return false;
+		}
+
+		OutPlanet = Colony->FindPlanet(Body);
+		if (!OutPlanet || !Colony->GetTileIdAtDir(OutPlanet, PadRelM, OutTileId))
+		{
+			OutError = TEXT("Launch Parts: could not resolve the launch pad district.");
+			return false;
+		}
+
+		const FCosmTileState* Tile = Colony->GetTileState(OutPlanet, OutTileId.CellIndex);
+		if (!Tile || Tile->ColonyId.IsNone())
+		{
+			OutError = TEXT("Launch Parts: the launch pad district must be claimed.");
+			return false;
+		}
+		return true;
 	}
 }
 
@@ -403,8 +434,7 @@ bool UCosmVabSubsystem::EnterVab(ACosmPlayerController* InPC)
 		Origin->SetFocusActor(Hangar);
 	}
 
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 	CreateUI();
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmVab: site=%s hangar=%s rot=%s up=%s pawn=%s"),
@@ -526,14 +556,7 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 		VabPawn->Destroy();
 		VabPawn = nullptr;
 	}
-	for (TObjectPtr<UStaticMeshComponent>& Mesh : PreviewMeshes)
-	{
-		if (Mesh)
-		{
-			Mesh->DestroyComponent();
-		}
-	}
-	PreviewMeshes.Reset();
+	ClearPreview();
 	if (Hangar)
 	{
 		if (bKeepHangar)
@@ -1379,8 +1402,7 @@ void UCosmVabSubsystem::BuildDefaultCraft()
 		RedoStack.Reset();
 		SelectedIndex = INDEX_NONE;
 		ActiveStage = 0;
-		RebuildPreview();
-		RecomputeStats();
+		RefreshCraft();
 	}
 }
 
@@ -1392,8 +1414,7 @@ void UCosmVabSubsystem::NewEmptyCraft()
 	HoveredIndex = INDEX_NONE;
 	PendingPartId = NAME_None;
 	CraftName = TEXT("Untitled Craft");
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 	Notify(TEXT("New empty craft. Pick a command pod or tank first."));
 }
 
@@ -1586,11 +1607,10 @@ FTransform UCosmVabSubsystem::MakeAttachTransform(
 	{
 		FVector Dir = RadialDir;
 		Dir -= Up * FVector::DotProduct(Dir, Up);
-		if (Dir.SizeSquared() < 1.0)
+		if (!Dir.Normalize())
 		{
 			Dir = PT.TransformVectorNoScale(FVector(1.0, 0.0, 0.0));
 		}
-		Dir.Normalize();
 		Loc += Dir * (ParentRadius + ChildRadius);
 		// Keep the child's long axis aligned with the parent; only the
 		// radial yaw changes so fins point outward.
@@ -1604,20 +1624,8 @@ FTransform UCosmVabSubsystem::MakeAttachTransform(
 
 bool UCosmVabSubsystem::IsNodeOccupied(int32 ParentIndex, ECosmVabAttach Side) const
 {
-	// A radial mount can host multiple boosters/fins at different angles;
-	// only the axial stack nodes are single-use sockets.
-	if (Side == ECosmVabAttach::Radial)
-	{
-		return false;
-	}
-	for (const FCosmVabPart& P : Parts)
-	{
-		if (P.Parent == ParentIndex && P.ParentAttach == Side)
-		{
-			return true;
-		}
-	}
-	return false;
+	return (Side == ECosmVabAttach::Top && TopOccupied.IsValidIndex(ParentIndex) && TopOccupied[ParentIndex])
+		|| (Side == ECosmVabAttach::Bottom && BottomOccupied.IsValidIndex(ParentIndex) && BottomOccupied[ParentIndex]);
 }
 
 void UCosmVabSubsystem::AddPart(
@@ -1693,8 +1701,7 @@ void UCosmVabSubsystem::AttachPending(ECosmVabAttach Side)
 
 	PendingPartId = NAME_None;
 	ActiveStage = Parts.IsValidIndex(SelectedIndex) ? Parts[SelectedIndex].Stage : 0;
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 }
 
 void UCosmVabSubsystem::AttachToPart(
@@ -1711,17 +1718,17 @@ void UCosmVabSubsystem::AttachToPart(
 		return;
 	}
 
-	const FVector ParentLoc = Parts[ParentIndex].Transform.GetLocation();
-	FVector Dir = HitWorld - ParentLoc;
+	const FTransform CraftToWorld = Hangar && Hangar->GetCraftRoot()
+		? Hangar->GetCraftRoot()->GetComponentTransform() : FTransform::Identity;
+	FVector Dir = CraftToWorld.InverseTransformPosition(HitWorld) - Parts[ParentIndex].Transform.GetLocation();
 	const FVector Up = Parts[ParentIndex].Transform.TransformVectorNoScale(
 		FVector(0.0, 0.0, 1.0));
 	Dir -= Up * FVector::DotProduct(Dir, Up);
-	if (Dir.SizeSquared() < 1.0)
+	if (!Dir.Normalize())
 	{
 		Dir = Parts[ParentIndex].Transform.TransformVectorNoScale(
 			FVector(1.0, 0.0, 0.0));
 	}
-	Dir.Normalize();
 
 	PushUndo();
 	const FCosmVabPart& Parent = Parts[ParentIndex];
@@ -1735,8 +1742,7 @@ void UCosmVabSubsystem::AttachToPart(
 	SelectedIndex = Parts.Num() - 1;
 	PendingPartId = NAME_None;
 	ActiveStage = Parts.IsValidIndex(SelectedIndex) ? Parts[SelectedIndex].Stage : 0;
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 }
 
 void UCosmVabSubsystem::DeleteSelected()
@@ -1747,24 +1753,12 @@ void UCosmVabSubsystem::DeleteSelected()
 	}
 	PushUndo();
 
-	TSet<int32> Remove;
-	Remove.Add(SelectedIndex);
-	bool bChanged = true;
-	while (bChanged)
+	TArray<int32> Subtree;
+	CosmVabGraph::CollectSubtree(Parts, SelectedIndex, Subtree);
+	TBitArray<> Remove(false, Parts.Num());
+	for (const int32 Index : Subtree)
 	{
-		bChanged = false;
-		for (int32 I = 0; I < Parts.Num(); ++I)
-		{
-			if (Remove.Contains(I))
-			{
-				continue;
-			}
-			if (Remove.Contains(Parts[I].Parent))
-			{
-				Remove.Add(I);
-				bChanged = true;
-			}
-		}
+		Remove[Index] = true;
 	}
 
 	TArray<int32> Remap;
@@ -1772,7 +1766,7 @@ void UCosmVabSubsystem::DeleteSelected()
 	TArray<FCosmVabPart> Kept;
 	for (int32 I = 0; I < Parts.Num(); ++I)
 	{
-		if (Remove.Contains(I))
+		if (Remove[I])
 		{
 			continue;
 		}
@@ -1786,8 +1780,7 @@ void UCosmVabSubsystem::DeleteSelected()
 	}
 	Parts = MoveTemp(Kept);
 	SelectedIndex = INDEX_NONE;
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 }
 
 void UCosmVabSubsystem::DuplicateSelected()
@@ -1801,8 +1794,7 @@ void UCosmVabSubsystem::DuplicateSelected()
 	Copy.Transform.AddToTranslation(FVector(200.0, 0.0, 0.0));
 	Parts.Add(Copy);
 	SelectedIndex = Parts.Num() - 1;
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 }
 
 void UCosmVabSubsystem::MoveSelectedStage(int32 Delta)
@@ -1815,8 +1807,7 @@ void UCosmVabSubsystem::MoveSelectedStage(int32 Delta)
 	Parts[SelectedIndex].Stage = FMath::Clamp(
 		Parts[SelectedIndex].Stage + Delta, 0, 7);
 	ActiveStage = Parts[SelectedIndex].Stage;
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 }
 
 void UCosmVabSubsystem::RotateSelected(bool bYaw)
@@ -1836,8 +1827,7 @@ void UCosmVabSubsystem::RotateSelected(bool bYaw)
 		Rot.Pitch += 180.0;
 	}
 	Parts[SelectedIndex].Transform.SetRotation(Rot.Quaternion());
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 }
 
 void UCosmVabSubsystem::AutoStage()
@@ -1847,8 +1837,7 @@ void UCosmVabSubsystem::AutoStage()
 		return;
 	}
 	PushUndo();
-	ApplyReleaseSequence();
-	RebuildPreview();
+	CosmVabGraph::ApplyReleaseOrder(Parts, &PartConnected);
 	RecomputeStats();
 	Notify(TEXT("Auto-stage applied from the release sequence."));
 }
@@ -2171,10 +2160,10 @@ void UCosmVabSubsystem::BeginPartDrag()
 	}
 	SelectedIndex = PressPartIndex;
 	PushUndo();
-	PartDragSubtree.Reset();
-	CollectSubtree(SelectedIndex, PartDragSubtree);
+	GizmoSubtree.Reset();
+	CosmVabGraph::CollectSubtree(Parts, SelectedIndex, GizmoSubtree);
 	PartDragStartTransforms.Reset();
-	for (const int32 Index : PartDragSubtree)
+	for (const int32 Index : GizmoSubtree)
 	{
 		PartDragStartTransforms.Add(Parts[Index].Transform);
 	}
@@ -2208,6 +2197,7 @@ void UCosmVabSubsystem::BeginPartDrag()
 	PartDragSnapParent = INDEX_NONE;
 	PartDragSnapAttach = ECosmVabAttach::Root;
 	bPartDragMoved = false;
+	bDragTransformCurrent = false;
 	bPartDragSnapped = false;
 	Interaction = ECosmVabInteraction::PartDrag;
 	InteractionHint = TEXT("Part follows the mouse - release near a node to snap");
@@ -2240,16 +2230,18 @@ void UCosmVabSubsystem::UpdatePartDrag()
 		return;
 	}
 	const FVector DeltaWorld = CurrentWorld - PartDragStartWorld;
-	if (DeltaWorld.SizeSquared() < 0.01)
+	const FVector DeltaLocal = RootTransform.InverseTransformVectorNoScale(DeltaWorld);
+	if ((!bPartDragMoved && DeltaWorld.SizeSquared() < 0.01)
+		|| (bDragTransformCurrent && LastPartDragDelta.Equals(DeltaLocal, 0.0)))
 	{
 		return;
 	}
 	bPartDragMoved = true;
-	const FVector DeltaLocal =
-		RootTransform.InverseTransformVectorNoScale(DeltaWorld);
-	for (int32 Index = 0; Index < PartDragSubtree.Num(); ++Index)
+	bDragTransformCurrent = true;
+	LastPartDragDelta = DeltaLocal;
+	for (int32 Index = 0; Index < GizmoSubtree.Num(); ++Index)
 	{
-		const int32 PartIndex = PartDragSubtree[Index];
+		const int32 PartIndex = GizmoSubtree[Index];
 		if (!Parts.IsValidIndex(PartIndex)
 			|| !PartDragStartTransforms.IsValidIndex(Index))
 		{
@@ -2259,7 +2251,6 @@ void UCosmVabSubsystem::UpdatePartDrag()
 		Transform.SetLocation(Transform.GetLocation() + DeltaLocal);
 		Parts[PartIndex].Transform = Transform;
 	}
-	GizmoSubtree = PartDragSubtree;
 	bPartDragSnapped = false;
 	PartDragSnapParent = INDEX_NONE;
 	if (bSnapEnabled)
@@ -2267,9 +2258,9 @@ void UCosmVabSubsystem::UpdatePartDrag()
 		FVector Adjustment;
 		int32 ParentIndex = INDEX_NONE;
 		ECosmVabAttach Attach = ECosmVabAttach::Root;
-		if (FindGizmoSnap(Adjustment, ParentIndex, Attach, 70.0))
+		if (FindGizmoSnap(Adjustment, ParentIndex, Attach, GizmoSubtree, 70.0))
 		{
-			for (const int32 PartIndex : PartDragSubtree)
+			for (const int32 PartIndex : GizmoSubtree)
 			{
 				if (Parts.IsValidIndex(PartIndex))
 				{
@@ -2313,15 +2304,13 @@ void UCosmVabSubsystem::EndPartDrag()
 		}
 	}
 	GizmoSubtree.Reset();
-	PartDragSubtree.Reset();
 	PartDragStartTransforms.Reset();
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmVabDrag: part-drag end moved=%d snapped=%d parent=%d"),
 		bPartDragMoved ? 1 : 0, bPartDragSnapped ? 1 : 0, PartDragSnapParent);
 	Interaction = ECosmVabInteraction::Idle;
 	InteractionHint.Reset();
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 }
 
 void UCosmVabSubsystem::UpdateCatalogDrag()
@@ -2397,8 +2386,7 @@ void UCosmVabSubsystem::CommitDropTarget(const FCosmVabDropTarget& Target)
 		? Parts[SelectedIndex].Stage : 0;
 	DestroyGhostPreview();
 	DragPart = nullptr;
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 	if (Target.bAttach && Parts.IsValidIndex(Target.Parent))
 	{
 		Notify(FString::Printf(TEXT("Attached %s to %s"),
@@ -2613,8 +2601,7 @@ bool UCosmVabSubsystem::DropPartAtScreen(
 	}
 	ActiveStage = Parts.IsValidIndex(SelectedIndex)
 		? Parts[SelectedIndex].Stage : 0;
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 	Notify(Target.bAttach
 		? TEXT("Part attached by drop")
 		: TEXT("Part dropped free (red). Drag it onto a node or press FIT."));
@@ -2639,21 +2626,16 @@ int32 UCosmVabSubsystem::FindDropPartIndex(
 	}
 	FHitResult Hit;
 	FCollisionQueryParams Params(TEXT("CosmVabDrop"), false);
-	Params.AddIgnoredActor(Hangar.Get());
 	Params.AddIgnoredActor(SourceVessel.Get());
 	if (World->LineTraceSingleByChannel(
 		Hit, RayOrigin, RayOrigin + RayDirection * 500000.0,
 		ECC_Visibility, Params) && Hit.bBlockingHit)
 	{
-		if (UStaticMeshComponent* Comp =
-			Cast<UStaticMeshComponent>(Hit.GetComponent()))
+		const int32 Index = GetHitPartIndex(Hit);
+		if (Parts.IsValidIndex(Index))
 		{
-			const int32 Index = PreviewMeshes.IndexOfByKey(Comp);
-			if (Parts.IsValidIndex(Index))
-			{
-				OutHitWorld = Hit.ImpactPoint;
-				return Index;
-			}
+			OutHitWorld = Hit.ImpactPoint;
+			return Index;
 		}
 	}
 	return INDEX_NONE;
@@ -2661,7 +2643,7 @@ int32 UCosmVabSubsystem::FindDropPartIndex(
 
 bool UCosmVabSubsystem::FindNearestFreeNode(
 	const FVector2D& ScreenPos, int32& OutParent, ECosmVabAttach& OutSide,
-	FVector& OutRadialDir, double MaxPixels) const
+	FVector& OutRadialDir, double MaxPixels)
 {
 	OutParent = INDEX_NONE;
 	OutSide = ECosmVabAttach::Root;
@@ -2676,68 +2658,93 @@ bool UCosmVabSubsystem::FindNearestFreeNode(
 		return false;
 	}
 	const FTransform RootTransform = CraftRoot->GetComponentTransform();
-	double BestPixels = MaxPixels;
-
-	for (int32 Index = 0; Index < Parts.Num(); ++Index)
+	const ULocalPlayer* Player = PC->GetLocalPlayer();
+	FSceneViewProjectionData Projection;
+	if (!Player || !Player->ViewportClient
+		|| !Player->GetProjectionData(Player->ViewportClient->Viewport, Projection))
 	{
-		const FCosmVabPart& Part = Parts[Index];
-		if (!Part.Part)
+		return false;
+	}
+	const FIntRect ViewRect = Projection.GetConstrainedViewRect();
+	const FMatrix ViewProjection = Projection.ComputeViewProjectionMatrix();
+	constexpr double CellPixels = 128.0;
+	auto ScreenCell = [](const FVector2D& Screen)
+	{
+		return FIntPoint(FMath::FloorToInt(Screen.X / CellPixels), FMath::FloorToInt(Screen.Y / CellPixels));
+	};
+	auto NodeDirection = [](const FCosmVabPart& Part, int32 Node)
+	{
+		const double Angle = UE_DOUBLE_PI * 0.5 * FMath::Max(Node - 2, 0);
+		return Part.Transform.TransformVectorNoScale(FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0));
+	};
+
+	if (!bProjectedNodesValid || ProjectedView != ViewProjection || ProjectedViewRect != ViewRect
+		|| !ProjectedRoot.Equals(RootTransform, 0.0))
+	{
+		ProjectedNodes.Reset();
+		for (int32 Index = 0; Index < Parts.Num(); ++Index)
+		{
+			const FCosmVabPart& Part = Parts[Index];
+			if (!Part.Part)
+			{
+				continue;
+			}
+			for (int32 Node = 0; Node < 6; ++Node)
+			{
+				if ((Node == 0 && TopOccupied[Index]) || (Node == 1 && BottomOccupied[Index]))
+				{
+					continue;
+				}
+				const FVector Local = Node < 2 ? CosmVabGraph::GetNodeLocal(Part, Node == 0)
+					: Part.Transform.GetLocation() + NodeDirection(Part, Node) * CosmVabGraph::GetPartRadiusCm(Part);
+				const FVector World = RootTransform.TransformPosition(Local);
+				FVector2D Screen;
+				if (FSceneView::ProjectWorldToScreen(World, ViewRect, ViewProjection, Screen))
+				{
+					Screen -= FVector2D(ViewRect.Min);
+					if (PC->PostProcessWorldToScreen(World, Screen, true))
+					{
+						ProjectedNodes.FindOrAdd(ScreenCell(Screen)).Add({Screen, Index, Node});
+					}
+				}
+			}
+		}
+		ProjectedView = ViewProjection;
+		ProjectedViewRect = ViewRect;
+		ProjectedRoot = RootTransform;
+		bProjectedNodesValid = true;
+	}
+
+	const FIntPoint Min = ScreenCell(ScreenPos - FVector2D(MaxPixels, MaxPixels));
+	const FIntPoint Max = ScreenCell(ScreenPos + FVector2D(MaxPixels, MaxPixels));
+	double BestDistanceSquared = FMath::Square(MaxPixels);
+	const FProjectedNode* Best = nullptr;
+	for (int32 X = Min.X; X <= Max.X; ++X)
+	for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+	{
+		const TArray<FProjectedNode>* Bucket = ProjectedNodes.Find(FIntPoint(X, Y));
+		if (!Bucket)
 		{
 			continue;
 		}
-		FVector Nodes[2] = {
-			CosmVabGraph::GetNodeLocal(Part, true),
-			CosmVabGraph::GetNodeLocal(Part, false)
-		};
-		const ECosmVabAttach Sides[2] = {
-			ECosmVabAttach::Top, ECosmVabAttach::Bottom
-		};
-		for (int32 NodeIndex = 0; NodeIndex < 2; ++NodeIndex)
+		for (const FProjectedNode& Node : *Bucket)
 		{
-			if (IsNodeOccupied(Index, Sides[NodeIndex]))
+			const double Distance = FVector2D::DistSquared(ScreenPos, Node.Screen);
+			const bool bEarlier = Best && (Node.PartIndex < Best->PartIndex
+				|| (Node.PartIndex == Best->PartIndex && Node.NodeIndex < Best->NodeIndex));
+			if (Distance < BestDistanceSquared || (Distance == BestDistanceSquared && bEarlier))
 			{
-				continue;
-			}
-			FVector2D Screen;
-			if (!UGameplayStatics::ProjectWorldToScreen(
-				PC, RootTransform.TransformPosition(Nodes[NodeIndex]),
-				Screen, true))
-			{
-				continue;
-			}
-			const double Pixels = FVector2D::Distance(Screen, ScreenPos);
-			if (Pixels < BestPixels)
-			{
-				BestPixels = Pixels;
-				OutParent = Index;
-				OutSide = Sides[NodeIndex];
-				OutRadialDir = Part.Transform.TransformVectorNoScale(
-					FVector(1.0, 0.0, 0.0));
+				BestDistanceSquared = Distance;
+				Best = &Node;
 			}
 		}
-
-		const double Radius = CosmVabGraph::GetPartRadiusCm(Part);
-		for (int32 Side = 0; Side < 4; ++Side)
-		{
-			const double Angle = UE_DOUBLE_PI * 0.5 * Side;
-			const FVector Dir = Part.Transform.TransformVectorNoScale(
-				FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0));
-			const FVector Node = Part.Transform.GetLocation() + Dir * Radius;
-			FVector2D Screen;
-			if (!UGameplayStatics::ProjectWorldToScreen(
-				PC, RootTransform.TransformPosition(Node), Screen, true))
-			{
-				continue;
-			}
-			const double Pixels = FVector2D::Distance(Screen, ScreenPos);
-			if (Pixels < BestPixels)
-			{
-				BestPixels = Pixels;
-				OutParent = Index;
-				OutSide = ECosmVabAttach::Radial;
-				OutRadialDir = Dir;
-			}
-		}
+	}
+	if (Best)
+	{
+		OutParent = Best->PartIndex;
+		OutSide = Best->NodeIndex == 0 ? ECosmVabAttach::Top
+			: (Best->NodeIndex == 1 ? ECosmVabAttach::Bottom : ECosmVabAttach::Radial);
+		OutRadialDir = NodeDirection(Parts[OutParent], Best->NodeIndex);
 	}
 	return OutParent != INDEX_NONE;
 }
@@ -2840,7 +2847,7 @@ FTransform UCosmVabSubsystem::MirrorTransformAroundParent(
 	bool bMirrorX, bool bMirrorY) const
 {
 	FVector LocalLocation =
-		ParentTransform.InverseTransformPosition(ChildTransform.GetLocation());
+		ParentTransform.InverseTransformPositionNoScale(ChildTransform.GetLocation());
 	if (bMirrorX)
 	{
 		LocalLocation.X = -LocalLocation.X;
@@ -2866,9 +2873,8 @@ FTransform UCosmVabSubsystem::MirrorTransformAroundParent(
 	}
 	const FQuat MirroredRotation =
 		FRotationMatrix::MakeFromXZ(Forward, Up).ToQuat();
-	const FTransform Local(
-		MirroredRotation, LocalLocation, ChildTransform.GetScale3D());
-	return Local * ParentTransform;
+	return FTransform(ParentTransform.GetRotation() * MirroredRotation,
+		ParentTransform.TransformPositionNoScale(LocalLocation), ChildTransform.GetScale3D());
 }
 
 FTransform UCosmVabSubsystem::RotateTransformAroundParent(
@@ -2876,15 +2882,14 @@ FTransform UCosmVabSubsystem::RotateTransformAroundParent(
 	double AngleRad) const
 {
 	FVector LocalLocation =
-		ParentTransform.InverseTransformPosition(ChildTransform.GetLocation());
+		ParentTransform.InverseTransformPositionNoScale(ChildTransform.GetLocation());
 	const FQuat Rotation(FVector::UpVector, AngleRad);
 	LocalLocation = Rotation.RotateVector(LocalLocation);
 	const FQuat LocalRotation = Rotation
 		* (ParentTransform.GetRotation().Inverse()
 			* ChildTransform.GetRotation());
-	const FTransform Local(
-		LocalRotation, LocalLocation, ChildTransform.GetScale3D());
-	return Local * ParentTransform;
+	return FTransform(ParentTransform.GetRotation() * LocalRotation,
+		ParentTransform.TransformPositionNoScale(LocalLocation), ChildTransform.GetScale3D());
 }
 
 int32 UCosmVabSubsystem::AddSymmetricParts(
@@ -2926,11 +2931,11 @@ void UCosmVabSubsystem::FitSelectedToNearest()
 	FVector Adjustment;
 	int32 ParentIndex = INDEX_NONE;
 	ECosmVabAttach Attach = ECosmVabAttach::Root;
-	if (FindGizmoSnap(Adjustment, ParentIndex, Attach, 600.0))
+	TArray<int32> Subtree;
+	CosmVabGraph::CollectSubtree(Parts, SelectedIndex, Subtree);
+	if (FindGizmoSnap(Adjustment, ParentIndex, Attach, Subtree, VabFitDistanceCm))
 	{
 		PushUndo();
-		TArray<int32> Subtree;
-		CollectSubtree(SelectedIndex, Subtree);
 		for (const int32 Index : Subtree)
 		{
 			if (Parts.IsValidIndex(Index))
@@ -2948,8 +2953,7 @@ void UCosmVabSubsystem::FitSelectedToNearest()
 				&& Parent.Part && Parent.Part->bDecoupler
 				? FMath::Min(Parent.Stage + 1, 7) : Parent.Stage;
 		}
-		RebuildPreview();
-		RecomputeStats();
+		RefreshCraft();
 		Notify(FString::Printf(TEXT("Fitted %s to %s"),
 			*Parts[SelectedIndex].Part->DisplayName.ToString(),
 			*Parts[ParentIndex].Part->DisplayName.ToString()));
@@ -2965,8 +2969,6 @@ void UCosmVabSubsystem::FitSelectedToNearest()
 	if (!Fitted.Equals(Center, 0.5))
 	{
 		PushUndo();
-		TArray<int32> Subtree;
-		CollectSubtree(SelectedIndex, Subtree);
 		const FVector Delta = Fitted - Center;
 		for (const int32 Index : Subtree)
 		{
@@ -2976,8 +2978,7 @@ void UCosmVabSubsystem::FitSelectedToNearest()
 					Parts[Index].Transform.GetLocation() + Delta);
 			}
 		}
-		RebuildPreview();
-		RecomputeStats();
+		RefreshCraft();
 		Notify(TEXT("Aligned part to the craft centerline."));
 	}
 	else
@@ -2988,15 +2989,12 @@ void UCosmVabSubsystem::FitSelectedToNearest()
 
 bool UCosmVabSubsystem::MoveReleaseToIndex(int32 SourcePart, int32 TargetSlot)
 {
-	UpdateConnectivity();
 	if (!CosmVabGraph::MoveReleaseEvent(
 		Parts, SourcePart, TargetSlot, &PartConnected))
 	{
 		return false;
 	}
-	ApplyReleaseSequence();
 	SelectedIndex = SourcePart;
-	RebuildPreview();
 	RecomputeStats();
 	Notify(FString::Printf(TEXT("Release sequence updated (%d events)"),
 		ReleaseEvents.Num()));
@@ -3022,8 +3020,7 @@ void UCosmVabSubsystem::Undo()
 	RedoStack.Add(Parts);
 	Parts = UndoStack.Pop();
 	SelectedIndex = INDEX_NONE;
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 	Notify(TEXT("Undo"));
 }
 
@@ -3036,30 +3033,52 @@ void UCosmVabSubsystem::Redo()
 	UndoStack.Add(Parts);
 	Parts = RedoStack.Pop();
 	SelectedIndex = INDEX_NONE;
+	RefreshCraft();
+	Notify(TEXT("Redo"));
+}
+
+void UCosmVabSubsystem::RefreshCraft()
+{
+	UpdateConnectivity();
 	RebuildPreview();
 	RecomputeStats();
-	Notify(TEXT("Redo"));
+}
+
+void UCosmVabSubsystem::ClearPreview()
+{
+	for (FCosmVabPreviewBatch& Batch : PreviewBatches)
+	{
+		if (IsValid(Batch.Mesh))
+		{
+			Batch.Mesh->DestroyComponent();
+		}
+	}
+	PreviewBatches.Reset();
+	PartPreviewInstances.Reset();
+	ProjectedNodes.Empty();
+	bProjectedNodesValid = false;
+}
+
+int32 UCosmVabSubsystem::GetHitPartIndex(const FHitResult& Hit) const
+{
+	const int32 BatchIndex = PreviewBatches.IndexOfByPredicate([&Hit](const FCosmVabPreviewBatch& Batch)
+	{
+		return Batch.Mesh.Get() == Hit.GetComponent();
+	});
+	if (!PreviewBatches.IsValidIndex(BatchIndex))
+	{
+		return INDEX_NONE;
+	}
+	const TArray<int32>& Indices = PreviewBatches[BatchIndex].PartIndices;
+	return Indices.IsValidIndex(Hit.Item) ? Indices[Hit.Item] : INDEX_NONE;
 }
 
 void UCosmVabSubsystem::RebuildPreview()
 {
-	UpdateConnectivity();
-	for (TObjectPtr<UStaticMeshComponent>& Mesh : PreviewMeshes)
-	{
-		if (Mesh)
-		{
-			Mesh->DestroyComponent();
-		}
-	}
-	PreviewMeshes.Reset();
-
-	if (!Hangar)
-	{
-		return;
-	}
-	USceneComponent* CraftRoot = Hangar->GetCraftRoot();
+	USceneComponent* CraftRoot = IsValid(Hangar) ? Hangar->GetCraftRoot() : nullptr;
 	if (!CraftRoot)
 	{
+		ClearPreview();
 		return;
 	}
 
@@ -3067,10 +3086,20 @@ void UCosmVabSubsystem::RebuildPreview()
 	if (!BaseMaterial.IsValid())
 	{
 		BaseMaterial = LoadObject<UMaterialInterface>(
-			nullptr,
-			TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+			nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	}
 
+	using FBatchKey = TPair<UStaticMesh*, FLinearColor>;
+	TMap<FBatchKey, int32> Existing;
+	TArray<FCosmVabPreviewBatch> Previous = MoveTemp(PreviewBatches);
+	for (int32 I = 0; I < Previous.Num(); ++I)
+	{
+		Existing.Add(FBatchKey(Previous[I].Mesh->GetStaticMesh(), Previous[I].Color), I);
+	}
+	TMap<FBatchKey, int32> Current;
+	TMap<const UPartDefinition*, UStaticMesh*> ResolvedMeshes;
+	PartPreviewInstances.Reset(Parts.Num());
+	PartPreviewInstances.SetNum(Parts.Num());
 	for (int32 PartIndex = 0; PartIndex < Parts.Num(); ++PartIndex)
 	{
 		const FCosmVabPart& P = Parts[PartIndex];
@@ -3078,51 +3107,125 @@ void UCosmVabSubsystem::RebuildPreview()
 		{
 			continue;
 		}
-		UStaticMesh* Mesh = P.Part->Mesh.LoadSynchronous();
-		if (!Mesh)
+		UStaticMesh** Resolved = ResolvedMeshes.Find(P.Part);
+		if (!Resolved)
 		{
-			Mesh = LoadVabShape(P.Part->Shape);
+			UStaticMesh* Mesh = P.Part->Mesh.LoadSynchronous();
+			Resolved = &ResolvedMeshes.Add(P.Part, Mesh ? Mesh : LoadVabShape(P.Part->Shape));
 		}
-		if (!Mesh)
+		if (!*Resolved)
 		{
 			continue;
 		}
 
-		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(
-			Hangar, *FString::Printf(TEXT("VabPart_%d"), PreviewMeshes.Num()));
-		Comp->SetMobility(EComponentMobility::Movable);
-		Comp->SetStaticMesh(Mesh);
-		Comp->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-		Comp->SetCollisionResponseToAllChannels(ECR_Ignore);
-		Comp->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-		Comp->SetGenerateOverlapEvents(false);
-		Comp->SetCastShadow(true);
-		Comp->RegisterComponent();
-		Comp->AttachToComponent(
-			CraftRoot, FAttachmentTransformRules::KeepRelativeTransform);
-		Comp->SetRelativeTransform(P.Transform);
-
-		if (UMaterialInterface* Base = BaseMaterial.Get())
+		const FLinearColor Color = PartConnected[PartIndex] ? P.Part->Tint : FLinearColor(0.95f, 0.13f, 0.07f);
+		const FBatchKey Key(*Resolved, Color);
+		int32* BatchIndex = Current.Find(Key);
+		if (!BatchIndex)
 		{
-			if (UMaterialInstanceDynamic* MID =
-				UMaterialInstanceDynamic::Create(Base, Comp))
+			BatchIndex = &Current.Add(Key, PreviewBatches.Num());
+			FCosmVabPreviewBatch& Batch = PreviewBatches.AddDefaulted_GetRef();
+			Batch.Color = Color;
+			if (const int32* Old = Existing.Find(Key))
 			{
-				const bool bConnected = PartConnected.IsValidIndex(PartIndex)
-					&& PartConnected[PartIndex];
-				const FLinearColor Color = bConnected
-					? P.Part->Tint
-					: FLinearColor(0.95f, 0.13f, 0.07f, 1.0f);
-				MID->SetVectorParameterValue(TEXT("Color"), Color);
-				Comp->SetMaterial(0, MID);
+				Batch.Mesh = Previous[*Old].Mesh;
+				Previous[*Old].Mesh = nullptr;
+				Batch.Transforms = MoveTemp(Previous[*Old].Transforms);
+			}
+			else
+			{
+				Batch.Mesh = NewObject<UInstancedStaticMeshComponent>(Hangar);
+				Batch.Mesh->SetMobility(EComponentMobility::Movable);
+				Batch.Mesh->SetStaticMesh(*Resolved);
+				Batch.Mesh->SetCanEverAffectNavigation(false);
+				Batch.Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+				Batch.Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+				Batch.Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+				Batch.Mesh->SetGenerateOverlapEvents(false);
+				Batch.Mesh->SetupAttachment(CraftRoot);
+				if (UMaterialInterface* Base = BaseMaterial.Get())
+				{
+					UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, Batch.Mesh);
+					MID->SetVectorParameterValue(TEXT("Color"), Color);
+					Batch.Mesh->SetMaterial(0, MID);
+				}
 			}
 		}
+		FCosmVabPreviewBatch& Batch = PreviewBatches[*BatchIndex];
+		PartPreviewInstances[PartIndex] = { *BatchIndex, Batch.PartIndices.Add(PartIndex) };
+	}
 
-		PreviewMeshes.Add(Comp);
+	for (FCosmVabPreviewBatch& Old : Previous)
+	{
+		if (Old.Mesh)
+		{
+			Old.Mesh->DestroyComponent();
+		}
+	}
+	for (FCosmVabPreviewBatch& Batch : PreviewBatches)
+	{
+		const int32 OldCount = Batch.Transforms.Num();
+		const int32 Count = Batch.PartIndices.Num();
+		if (OldCount > Count)
+		{
+			TArray<int32> Removed;
+			Removed.Reserve(OldCount - Count);
+			for (int32 I = OldCount - 1; I >= Count; --I)
+			{
+				Removed.Add(I);
+			}
+			Batch.Mesh->RemoveInstances(Removed, true);
+		}
+		Batch.Transforms.SetNum(Count);
+		bool bUpdated = false;
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const FTransform& Transform = Parts[Batch.PartIndices[I]].Transform;
+			if (I < OldCount && !Batch.Transforms[I].Equals(Transform, 0.0))
+			{
+				Batch.Mesh->UpdateInstanceTransform(I, Transform, false, false, true);
+				bUpdated = true;
+			}
+			Batch.Transforms[I] = Transform;
+		}
+		if (Count > OldCount)
+		{
+			TArray<FTransform> Added(Batch.Transforms.GetData() + OldCount, Count - OldCount);
+			Batch.Mesh->AddInstances(Added, false, false, false);
+		}
+		if (bUpdated)
+		{
+			Batch.Mesh->MarkRenderStateDirty();
+		}
+		if (!Batch.Mesh->IsRegistered())
+		{
+			Batch.Mesh->RegisterComponent();
+		}
 	}
 }
 
-void UCosmVabSubsystem::UpdateConnectivity() const
+void UCosmVabSubsystem::UpdateConnectivity()
 {
+	// Fixed targets remain in these cells while a subtree moves. The dragged
+	// subtree is excluded from snap queries until the edit is committed.
+	bProjectedNodesValid = false;
+	SnapGrid.Build(Parts, VabFitDistanceCm);
+	TopOccupied.Init(false, Parts.Num());
+	BottomOccupied.Init(false, Parts.Num());
+	for (const FCosmVabPart& Part : Parts)
+	{
+		if (Parts.IsValidIndex(Part.Parent))
+		{
+			if (Part.ParentAttach == ECosmVabAttach::Top)
+			{
+				TopOccupied[Part.Parent] = true;
+			}
+			else if (Part.ParentAttach == ECosmVabAttach::Bottom)
+			{
+				BottomOccupied[Part.Parent] = true;
+			}
+		}
+	}
 	int32 RootIndex = INDEX_NONE;
 	PartConnected = CosmVabGraph::ComputeConnectedParts(Parts, RootIndex);
 	ConnectedPartCount = 0;
@@ -3139,7 +3242,6 @@ bool UCosmVabSubsystem::IsPartConnected(int32 Index) const
 
 void UCosmVabSubsystem::RefreshReleaseEvents()
 {
-	UpdateConnectivity();
 	CosmVabGraph::NormalizeReleaseOrders(Parts, &PartConnected);
 	ReleaseEvents = CosmVabGraph::BuildReleaseEvents(Parts, &PartConnected);
 	for (const FCosmVabReleaseEvent& Event : ReleaseEvents)
@@ -3149,27 +3251,11 @@ void UCosmVabSubsystem::RefreshReleaseEvents()
 			Parts[Event.PartIndex].ActionStage = Event.Stage;
 		}
 	}
-}
-
-void UCosmVabSubsystem::ApplyReleaseSequence()
-{
-	UpdateConnectivity();
-	CosmVabGraph::ApplyReleaseOrder(Parts, &PartConnected);
-	RefreshReleaseEvents();
 }
 
 void UCosmVabSubsystem::RecomputeStats()
 {
-	UpdateConnectivity();
-	CosmVabGraph::NormalizeReleaseOrders(Parts, &PartConnected);
-	ReleaseEvents = CosmVabGraph::BuildReleaseEvents(Parts, &PartConnected);
-	for (const FCosmVabReleaseEvent& Event : ReleaseEvents)
-	{
-		if (Parts.IsValidIndex(Event.PartIndex))
-		{
-			Parts[Event.PartIndex].ActionStage = Event.Stage;
-		}
-	}
+	RefreshReleaseEvents();
 	ValidationErrors.Reset();
 	ValidationWarnings.Reset();
 	StageInfos.Reset();
@@ -3196,6 +3282,15 @@ void UCosmVabSubsystem::RecomputeStats()
 
 	const int32 StageCount = FMath::Max(
 		Stats.StageCount, ConnectedPartCount > 0 ? MaxStage + 1 : 0);
+	TArray<int32> StagePartCounts;
+	StagePartCounts.Init(0, StageCount);
+	for (int32 I = 0; I < Parts.Num(); ++I)
+	{
+		if (PartConnected[I] && StagePartCounts.IsValidIndex(Parts[I].Stage))
+		{
+			++StagePartCounts[Parts[I].Stage];
+		}
+	}
 	double Mass = Stats.WetMassKg;
 	for (int32 S = 0; S < StageCount; ++S)
 	{
@@ -3209,14 +3304,7 @@ void UCosmVabSubsystem::RecomputeStats()
 			? Stats.StageThrustN[S] : 0.0;
 		Info.IspSec = Stats.StageIspSec.IsValidIndex(S)
 			? Stats.StageIspSec[S] : 0.0;
-		for (int32 Index = 0; Index < Parts.Num(); ++Index)
-		{
-			const FCosmVabPart& P = Parts[Index];
-			if (PartConnected[Index] && P.Stage == S)
-			{
-				++Info.PartCount;
-			}
-		}
+		Info.PartCount = StagePartCounts[S];
 		Info.WetMassKg = Mass;
 		Info.TWR = Mass > 0.0
 			? Info.ThrustN / (Mass * VabG0) : 0.0;
@@ -3304,7 +3392,8 @@ UVesselDefinition* UCosmVabSubsystem::BuildDefinition(UObject* Outer) const
 	{
 		return nullptr;
 	}
-	UpdateConnectivity();
+	Def->Parts.Reserve(ConnectedPartCount);
+	TMap<FName, UPartDefinition*> StockDefinitions;
 	for (int32 Index = 0; Index < Parts.Num(); ++Index)
 	{
 		const FCosmVabPart& P = Parts[Index];
@@ -3312,15 +3401,15 @@ UVesselDefinition* UCosmVabSubsystem::BuildDefinition(UObject* Outer) const
 		{
 			continue;
 		}
-		// Each definition owns fresh part objects so the vessel never
-		// references the editor's transient catalog instances.
-		UPartDefinition* Part = CosmPartCatalog::CreatePart(Def, P.PartId);
-		if (!Part)
+		// Fuel, staging and transforms are instance state. Repeated stock parts
+		// can share the same immutable definition under this vessel recipe.
+		UPartDefinition** StockPart = StockDefinitions.Find(P.PartId);
+		if (!StockPart)
 		{
-			Part = P.Part;
+			StockPart = &StockDefinitions.Add(P.PartId, CosmPartCatalog::CreatePart(Def, P.PartId));
 		}
 		FCosmVesselPartInstance& Inst = Def->Parts.AddDefaulted_GetRef();
-		Inst.Part = Part;
+		Inst.Part = *StockPart ? *StockPart : P.Part.Get();
 		Inst.Stage = P.Stage;
 		Inst.RelTransform = P.Transform;
 	}
@@ -3334,6 +3423,7 @@ void UCosmVabSubsystem::ApplyCraftToVessel()
 	{
 		return;
 	}
+	UpdateConnectivity();
 	UVesselDefinition* Def = BuildDefinition(SourceVessel);
 	if (Def)
 	{
@@ -3676,19 +3766,11 @@ bool UCosmVabSubsystem::LoadCraftFile(const FString& Path, bool bUseSavedName)
 		return false;
 	}
 
-	for (int32 Index = 0; Index < Loaded.Num(); ++Index)
+	const int32 InvalidPart = CosmVabGraph::FindInvalidParentChain(Loaded);
+	if (InvalidPart != INDEX_NONE)
 	{
-		int32 Parent = Loaded[Index].Parent;
-		int32 Visited = 0;
-		while (Parent != INDEX_NONE)
-		{
-			if (!Loaded.IsValidIndex(Parent) || Parent == Index || ++Visited >= Loaded.Num())
-			{
-				Notify(FString::Printf(TEXT("Craft part %d has an invalid attachment chain."), Index), true);
-				return false;
-			}
-			Parent = Loaded[Parent].Parent;
-		}
+		Notify(FString::Printf(TEXT("Craft part %d has an invalid attachment chain."), InvalidPart), true);
+		return false;
 	}
 
 	PushUndo();
@@ -3720,9 +3802,56 @@ bool UCosmVabSubsystem::LoadCraftFile(const FString& Path, bool bUseSavedName)
 	}
 	SelectedIndex = INDEX_NONE;
 	PendingPartId = NAME_None;
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 	Notify(FString::Printf(TEXT("Loaded %s (%d parts)"), *Path, Parts.Num()));
+	return true;
+}
+
+double UCosmVabSubsystem::ComputeLaunchPartsCost() const
+{
+	return Parts.IsEmpty() ? 0.0 : FMath::Max(1, ConnectedPartCount) * 10.0;
+}
+
+bool UCosmVabSubsystem::GetLaunchPadPartsStatus(
+	double& OutRequired, double& OutAvailable, FString& OutError) const
+{
+	OutRequired = ComputeLaunchPartsCost();
+	OutAvailable = 0.0;
+	OutError.Reset();
+
+	UWorld* World = GetWorld();
+	const UCosmOriginSubsystem* Origin = World ? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	const UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	FCosmBodyInfo Info;
+	if (!Orbit || !Origin || !Orbit->GetBodyInfo(HomeBodyHandle, Info))
+	{
+		OutError = TEXT("Launch Parts: home body unavailable.");
+		return false;
+	}
+
+	FVector PadWorldCm;
+	FVector PadUp;
+	FVector PadForward;
+	if (!GetBasePadWorld(PadWorldCm, PadUp, PadForward))
+	{
+		OutError = TEXT("Launch Parts: launch pad unavailable.");
+		return false;
+	}
+
+	UCosmColonySubsystem* Colony = World->GetSubsystem<UCosmColonySubsystem>();
+	ACosmPlanetActor* Planet = nullptr;
+	FCosmTileId PadTileId;
+	const FVector PadRelM = Origin->ToUniverseM(PadWorldCm) - Info.UniPosM;
+	if (!ResolveLaunchPadDistrict(Colony, HomeBodyHandle, PadRelM, Planet, PadTileId, OutError))
+	{
+		return false;
+	}
+	OutAvailable = Colony->GetTileAvailableStock(Colony->GetBodyName(Planet), PadTileId, TEXT("Parts"));
+	if (OutAvailable < OutRequired)
+	{
+		OutError = FString::Printf(TEXT("Launch Parts: %.2f required, %.2f available."), OutRequired, OutAvailable);
+		return false;
+	}
 	return true;
 }
 
@@ -3733,6 +3862,7 @@ void UCosmVabSubsystem::StartLaunch()
 	{
 		return;
 	}
+	UpdateConnectivity();
 	RecomputeStats();
 	if (!ValidationErrors.IsEmpty())
 	{
@@ -3775,7 +3905,8 @@ void UCosmVabSubsystem::FinishLaunch()
 		return;
 	}
 
-	UVesselDefinition* Definition = BuildDefinition(this);
+	// StartLaunch validated this snapshot, including its connected-part mask.
+	UVesselDefinition* Definition = PreviewDefinition;
 	if (!Definition || Definition->Parts.Num() == 0)
 	{
 		Notify(TEXT("Launch failed: the craft has no parts."), true);
@@ -3794,25 +3925,70 @@ void UCosmVabSubsystem::FinishLaunch()
 	FVector PadForward;
 	Hangar->GetLaunchPadWorld(PadLoc, PadUp, PadForward);
 
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride =
-		ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FVector RelPosM = Origin->ToUniverseM(PadLoc) - Info.UniPosM;
+	UCosmColonySubsystem* LaunchColony = nullptr;
+	FName BodyName;
+	FGuid LaunchRequestId;
+	if (bEnforceColonyLaunchParts)
+	{
+		LaunchColony = World->GetSubsystem<UCosmColonySubsystem>();
+		ACosmPlanetActor* Planet = nullptr;
+		FCosmTileId PadTileId;
+		FString ReserveError;
+		if (!ResolveLaunchPadDistrict(LaunchColony, HomeBodyHandle, RelPosM, Planet, PadTileId, ReserveError))
+		{
+			Notify(ReserveError, true);
+			return;
+		}
+
+		BodyName = LaunchColony->GetBodyName(Planet);
+		LaunchRequestId = FGuid::NewGuid();
+		const double RequiredParts = ComputeLaunchPartsCost();
+		if (!LaunchColony->ReserveStock(Planet, PadTileId.CellIndex, LaunchRequestId,
+			TEXT("VabLaunch"), { { TEXT("Parts"), RequiredParts } }, ReserveError))
+		{
+			Notify(ReserveError, true);
+			return;
+		}
+	}
+
 	AVessel* NewVessel = World->SpawnActorDeferred<AVessel>(
 		AVessel::StaticClass(), FTransform::Identity,
 		nullptr, nullptr,
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!NewVessel)
 	{
+		if (LaunchColony)
+		{
+			LaunchColony->ReleaseReservation(BodyName, LaunchRequestId);
+		}
 		Notify(TEXT("Launch failed: could not create the vessel."), true);
 		return;
 	}
 	NewVessel->SetVesselDefinition(Definition);
 	NewVessel->FinishSpawning(FTransform::Identity);
-	// Full propellant and stage 0 for a freshly rolled-out craft.
-	NewVessel->ApplyCraftDefinition(Definition);
+	if (LaunchColony)
+	{
+		FString CommitError;
+		if (!IsValid(NewVessel) || !LaunchColony->CommitReservation(BodyName, LaunchRequestId, CommitError))
+		{
+			LaunchColony->ReleaseReservation(BodyName, LaunchRequestId);
+			if (IsValid(NewVessel))
+			{
+				NewVessel->Destroy();
+			}
+			Notify(CommitError.IsEmpty() ? TEXT("Launch failed: could not finish spawning the vessel.") : CommitError, true);
+			return;
+		}
+	}
 
-	const FVector PadUniM = Origin->ToUniverseM(PadLoc);
-	const FVector RelPosM = PadUniM - Info.UniPosM;
+	// FinishSpawning runs BeginPlay in the live world and builds the fresh,
+	// fully fuelled stage-zero assembly from the deferred definition.
+	if (!NewVessel->HasActorBegunPlay())
+	{
+		NewVessel->ApplyCraftDefinition(Definition);
+	}
+
 	// Park with an explicitly zero body-relative velocity. Using the body's
 	// absolute velocity here feeds the manual integrator a huge sideways
 	// velocity and makes the rocket slide on the pad.
@@ -3921,6 +4097,7 @@ bool UCosmVabSubsystem::IsFreeCamera() const
 void UCosmVabSubsystem::ToggleSnap()
 {
 	bSnapEnabled = !bSnapEnabled;
+	bDragTransformCurrent = false;
 	Notify(bSnapEnabled
 		? TEXT("Snap ON: grid + attach nodes")
 		: TEXT("Snap OFF: free placement"), false);
@@ -3931,22 +4108,6 @@ FString UCosmVabSubsystem::GetGizmoHint() const
 	return FString::Printf(
 		TEXT("%s\nLMB axis: move  ring: yaw\nFIT: snap to nearest node"),
 		bSnapEnabled ? TEXT("SNAP ON") : TEXT("SNAP OFF"));
-}
-
-void UCosmVabSubsystem::CollectSubtree(int32 Root, TArray<int32>& Out) const
-{
-	if (!Parts.IsValidIndex(Root) || Out.Contains(Root))
-	{
-		return;
-	}
-	Out.Add(Root);
-	for (int32 Index = 0; Index < Parts.Num(); ++Index)
-	{
-		if (Parts[Index].Parent == Root)
-		{
-			CollectSubtree(Index, Out);
-		}
-	}
 }
 
 FVector UCosmVabSubsystem::GetPartCenterLocal(int32 Index) const
@@ -3987,12 +4148,12 @@ double UCosmVabSubsystem::GetGizmoAxisLengthCm() const
 
 bool UCosmVabSubsystem::FindGizmoSnap(
 	FVector& OutAdjustment, int32& OutParent,
-	ECosmVabAttach& OutAttach, double MaxDistanceCm) const
+	ECosmVabAttach& OutAttach, const TArray<int32>& Subtree, double MaxDistanceCm) const
 {
 	OutAdjustment = FVector::ZeroVector;
 	OutParent = INDEX_NONE;
 	OutAttach = ECosmVabAttach::Root;
-	if (!Parts.IsValidIndex(SelectedIndex))
+	if (!Parts.IsValidIndex(SelectedIndex) || Subtree.Num() == Parts.Num())
 	{
 		return false;
 	}
@@ -4003,10 +4164,31 @@ bool UCosmVabSubsystem::FindGizmoSnap(
 	const FVector SelectedCenter = GetPartCenterLocal(SelectedIndex);
 	const double SelectedRadius = GetPartRadiusCm(SelectedIndex);
 	double BestDist = SnapDistanceCm;
-
-	for (int32 Index = 0; Index < Parts.Num(); ++Index)
+	TBitArray<> Excluded(false, Parts.Num());
+	for (const int32 Index : Subtree)
 	{
-		if (Index == SelectedIndex || GizmoSubtree.Contains(Index)
+		if (Excluded.IsValidIndex(Index))
+		{
+			Excluded[Index] = true;
+		}
+	}
+
+	TArray<int32> Candidates;
+	const FInt64Vector CenterCell = SnapGrid.CellOf(SelectedCenter);
+	for (int32 X = -1; X <= 1; ++X)
+	for (int32 Y = -1; Y <= 1; ++Y)
+	for (int32 Z = -1; Z <= 1; ++Z)
+	{
+		if (const TArray<int32>* Bucket = SnapGrid.Cells.Find(CenterCell + FInt64Vector(X, Y, Z)))
+		{
+			Candidates.Append(*Bucket);
+		}
+	}
+	// Keep index order as the tie-break for equidistant attachment nodes.
+	Candidates.Sort();
+	for (const int32 Index : Candidates)
+	{
+		if (Excluded[Index]
 			|| !Parts[Index].Part)
 		{
 			continue;
@@ -4190,13 +4372,14 @@ bool UCosmVabSubsystem::TryBeginGizmoDrag()
 	bGizmoDetached = false;
 	bGizmoUndoPushed = false;
 	GizmoSubtree.Reset();
-	CollectSubtree(SelectedIndex, GizmoSubtree);
+	CosmVabGraph::CollectSubtree(Parts, SelectedIndex, GizmoSubtree);
 	GizmoStartTransforms.Reset();
 	for (const int32 Index : GizmoSubtree)
 	{
 		GizmoStartTransforms.Add(Parts[Index].Transform);
 	}
 	bGizmoDragging = true;
+	bDragTransformCurrent = false;
 	Interaction = ECosmVabInteraction::GizmoDrag;
 	InteractionHint = TEXT("Axis move / yaw ring active");
 	return true;
@@ -4204,6 +4387,11 @@ bool UCosmVabSubsystem::TryBeginGizmoDrag()
 
 void UCosmVabSubsystem::ApplyGizmoTranslation(double Cm)
 {
+	if (bDragTransformCurrent && GizmoAppliedCm == Cm)
+	{
+		return;
+	}
+	bDragTransformCurrent = true;
 	const FVector Delta = GizmoAxisLocal * Cm;
 	for (int32 Index = 0; Index < GizmoSubtree.Num(); ++Index)
 	{
@@ -4225,7 +4413,7 @@ void UCosmVabSubsystem::ApplyGizmoTranslation(double Cm)
 		FVector Adjustment;
 		int32 ParentIndex = INDEX_NONE;
 		ECosmVabAttach Attach = ECosmVabAttach::Root;
-		if (FindGizmoSnap(Adjustment, ParentIndex, Attach))
+		if (FindGizmoSnap(Adjustment, ParentIndex, Attach, GizmoSubtree))
 		{
 			for (const int32 PartIndex : GizmoSubtree)
 			{
@@ -4274,6 +4462,11 @@ void UCosmVabSubsystem::ApplyGizmoTranslation(double Cm)
 
 void UCosmVabSubsystem::ApplyGizmoYaw(double DeltaDeg)
 {
+	if (bDragTransformCurrent && GizmoAppliedYawDeg == DeltaDeg)
+	{
+		return;
+	}
+	bDragTransformCurrent = true;
 	const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(DeltaDeg));
 	for (int32 Index = 0; Index < GizmoSubtree.Num(); ++Index)
 	{
@@ -4420,18 +4613,34 @@ void UCosmVabSubsystem::EndGizmoDrag()
 	GizmoStartTransforms.Reset();
 	Interaction = ECosmVabInteraction::Idle;
 	InteractionHint.Reset();
-	RebuildPreview();
-	RecomputeStats();
+	RefreshCraft();
 }
 
 void UCosmVabSubsystem::UpdatePreviewTransforms()
 {
+	TSet<int32> Updated;
 	for (const int32 Index : GizmoSubtree)
 	{
-		if (PreviewMeshes.IsValidIndex(Index) && PreviewMeshes[Index])
+		if (!PartPreviewInstances.IsValidIndex(Index))
 		{
-			PreviewMeshes[Index]->SetRelativeTransform(Parts[Index].Transform);
+			continue;
 		}
+		const FPreviewInstance& Ref = PartPreviewInstances[Index];
+		if (PreviewBatches.IsValidIndex(Ref.Batch))
+		{
+			FCosmVabPreviewBatch& Batch = PreviewBatches[Ref.Batch];
+			if (Batch.Transforms[Ref.Instance].Equals(Parts[Index].Transform, 0.0))
+			{
+				continue;
+			}
+			Batch.Transforms[Ref.Instance] = Parts[Index].Transform;
+			Batch.Mesh->UpdateInstanceTransform(Ref.Instance, Parts[Index].Transform, false, false, true);
+			Updated.Add(Ref.Batch);
+		}
+	}
+	for (const int32 Batch : Updated)
+	{
+		PreviewBatches[Batch].Mesh->MarkRenderStateDirty();
 	}
 }
 
@@ -4519,11 +4728,7 @@ void UCosmVabSubsystem::UpdateHover()
 	FHitResult Hit;
 	if (PC->GetHitResultUnderCursor(ECC_Visibility, false, Hit))
 	{
-		if (UStaticMeshComponent* Comp =
-			Cast<UStaticMeshComponent>(Hit.GetComponent()))
-		{
-			HoveredIndex = PreviewMeshes.IndexOfByKey(Comp);
-		}
+		HoveredIndex = GetHitPartIndex(Hit);
 	}
 }
 
@@ -4565,8 +4770,7 @@ void UCosmVabSubsystem::HandleClick()
 		}
 		return;
 	}
-	UStaticMeshComponent* Comp = Cast<UStaticMeshComponent>(Hit.GetComponent());
-	const int32 Index = PreviewMeshes.IndexOfByKey(Comp);
+	const int32 Index = GetHitPartIndex(Hit);
 	if (!Parts.IsValidIndex(Index))
 	{
 		return;
@@ -4593,22 +4797,25 @@ void UCosmVabSubsystem::HandleClick()
 	if (Side == ECosmVabAttach::Root)
 	{
 		Side = ECosmVabAttach::Radial;
-		Dir = Hit.ImpactPoint - Parts[Index].Transform.GetLocation();
+		NodeWorld = Hit.ImpactPoint;
 	}
-	AttachToPart(Index, Side, Hit.ImpactPoint);
+	AttachToPart(Index, Side, NodeWorld);
 }
 
 void UCosmVabSubsystem::DrawVabDebug()
 {
 	UWorld* World = GetWorld();
 	if (!World || !Parts.IsValidIndex(SelectedIndex)
-		|| !PreviewMeshes.IsValidIndex(SelectedIndex))
+		|| !PartPreviewInstances.IsValidIndex(SelectedIndex))
 	{
 		return;
 	}
-	if (UStaticMeshComponent* Selected = PreviewMeshes[SelectedIndex])
+	const FPreviewInstance& Ref = PartPreviewInstances[SelectedIndex];
+	if (PreviewBatches.IsValidIndex(Ref.Batch))
 	{
-		const FBoxSphereBounds Bounds = Selected->Bounds;
+		const UInstancedStaticMeshComponent* Mesh = PreviewBatches[Ref.Batch].Mesh;
+		const FBoxSphereBounds Bounds = Mesh->GetStaticMesh()->GetBounds().TransformBy(
+			Parts[SelectedIndex].Transform * Mesh->GetComponentTransform());
 		DrawDebugBox(World, Bounds.Origin, Bounds.BoxExtent,
 			FQuat::Identity, FColor::Yellow, false, 0.0f, 0, 2.0f);
 	}
@@ -4629,21 +4836,22 @@ void UCosmVabSubsystem::DrawVabDebug()
 		FMath::Max(P.Part->MeshScaleM.X, P.Part->MeshScaleM.Y) * 50.0;
 	const FVector Center = P.Transform.GetLocation();
 	const FVector Up = P.Transform.TransformVectorNoScale(FVector(0, 0, 1));
+	const FTransform CraftToWorld = Hangar->GetCraftRoot()->GetComponentTransform();
 
-	auto DrawNode = [&](const FVector& Pos, ECosmVabAttach Side, const FColor& Color)
+	auto DrawNode = [&](const FVector& Pos, ECosmVabAttach Side)
 	{
 		const bool bFree = !IsNodeOccupied(SelectedIndex, Side);
-		DrawDebugSphere(World, Pos, 18.0f, 10,
+		DrawDebugSphere(World, CraftToWorld.TransformPosition(Pos), 18.0f, 10,
 			bFree ? FColor::Green : FColor::Red, false, 0.0f, 0, 2.0f);
 	};
-	DrawNode(Center + Up * HalfZ, ECosmVabAttach::Top, FColor::Green);
-	DrawNode(Center - Up * HalfZ, ECosmVabAttach::Bottom, FColor::Green);
+	DrawNode(Center + Up * HalfZ, ECosmVabAttach::Top);
+	DrawNode(Center - Up * HalfZ, ECosmVabAttach::Bottom);
 	for (int32 I = 0; I < 4; ++I)
 	{
 		const double Angle = UE_DOUBLE_PI * 0.5 * I;
 		const FVector Dir = P.Transform.TransformVectorNoScale(
 			FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0));
-		DrawDebugSphere(World, Center + Dir * Radius, 14.0f, 8,
+		DrawDebugSphere(World, CraftToWorld.TransformPosition(Center + Dir * Radius), 14.0f, 8,
 			FColor::Cyan, false, 0.0f, 0, 2.0f);
 	}
 }

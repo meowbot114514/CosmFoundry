@@ -604,12 +604,7 @@ void ACosmSurfaceRocket::InputStage()
 		return;
 	}
 
-	int32 MaxStage = CurrentStage;
-	for (const FCosmVesselPartInstance& Instance : Design->Parts)
-	{
-		MaxStage = FMath::Max(MaxStage, Instance.Stage);
-	}
-	if (CurrentStage >= MaxStage)
+	if (!Stats.StageFuelCapacityKg.IsValidIndex(CurrentStage + 1))
 	{
 		return;
 	}
@@ -619,7 +614,7 @@ void ACosmSurfaceRocket::InputStage()
 	// The jettisoned stage takes its remaining fuel with it. Upper stages keep
 	// exactly the propellant they had; staging no longer refills them.
 	FuelKg = GetTotalActiveFuelKg();
-	RebuildParts();
+	CosmVesselAssembler::RemoveReleasedVisuals(CurrentStage, PartMeshes, PartStages);
 	UpdateRootHeightFromDesign();
 	if (bOnPad)
 	{

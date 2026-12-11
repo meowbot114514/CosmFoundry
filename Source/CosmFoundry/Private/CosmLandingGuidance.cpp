@@ -1,0 +1,204 @@
+#include "CosmFlightControlSubsystem.h"
+
+#include "CosmFlightSurface.h"
+#include "CosmOrbitSubsystem.h"
+#include "CosmPlanetActor.h"
+#include "CosmPlanetSceneSubsystem.h"
+#include "CosmTimeSubsystem.h"
+#include "CosmVesselActor.h"
+#include "Engine/World.h"
+
+namespace
+{
+	constexpr double LandingRadiusM = 15.0;
+	constexpr double SoftContactMps = 1.5;
+
+	double AvailableAcceleration(const AVessel& Ship)
+	{
+		return Ship.GetCurrentStageFuelKg() > 0.0 ? Ship.MaxThrustN / Ship.GetWetMassKg() : 0.0;
+	}
+}
+
+void UCosmFlightControlSubsystem::FinishLanding(AVessel& Ship, FCosmLandingTask& Task, ECosmLandingPhase Phase, const TCHAR* Reason)
+{
+	Ship.OnTerrainContact.RemoveAll(this);
+	Task.Phase = Phase;
+	Task.Reason = Reason;
+	Ship.SetAutomationCommand({});
+	Ship.CutThrottle();
+	Ship.SetSasNodeTarget(FVector::ZeroVector, false);
+	Ship.SetSasMode(int32(ECosmVesselSasMode::Stability));
+}
+
+void UCosmFlightControlSubsystem::OnLandingContact(AVessel& Ship, FCosmBodyHandle Body, const FVector& SiteRelM, const FVector& IncomingRelMps)
+{
+	auto* State = States.Find(&Ship);
+	if (!State || !State->Landing || !State->Landing->IsRunning() || State->Landing->Body != Body) { return; }
+	auto& Task = *State->Landing;
+	const FVector Up = SiteRelM.GetSafeNormal();
+	const double Arc = FMath::Atan2(FVector::CrossProduct(Up, Task.TargetDirection).Size(), Up | Task.TargetDirection);
+	Task.MissDistanceM = SiteRelM.Size() * Arc;
+	Task.ContactVelocityMps = IncomingRelMps;
+	const double Vertical = Up | IncomingRelMps;
+	const double Horizontal = (IncomingRelMps - Up * Vertical).Size();
+	const bool bSoft = Task.MissDistanceM <= LandingRadiusM && Horizontal <= SoftContactMps && FMath::Abs(Vertical) <= SoftContactMps;
+	FCosmBodyInfo Info;
+	GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Body, Info);
+	UE_LOG(LogTemp, Display, TEXT("CosmLanding: %s on %s miss=%.2f m vertical=%.2f m/s horizontal=%.2f m/s"),
+		*Ship.GetName(), *Info.Name.ToString(), Task.MissDistanceM, Vertical, Horizontal);
+	FinishLanding(Ship, Task, bSoft ? ECosmLandingPhase::Landed : ECosmLandingPhase::Failed,
+		bSoft ? TEXT("Touchdown") : TEXT("Contact outside landing tolerances"));
+}
+
+bool UCosmFlightControlSubsystem::StartLanding(AVessel& Ship, const FVector& TargetDirection, FString& Error)
+{
+	const auto& State = ReadState(&Ship);
+	if (State.HasGuidanceTask() || State.HasRunningScript() || State.bNodeBurnActive || State.bAutoTransferActive
+		|| State.bWarpToTargetActive || State.ActiveManeuverNode.bValid || State.bMissionMoonEnroute || State.bMissionReturnEnroute)
+	{
+		Error = TEXT("Finish or clear the current flight program before landing");
+		return false;
+	}
+	FCosmLandingTask Task;
+	Task.Body = Ship.GetVelocityReferenceBody();
+	Task.TargetDirection = TargetDirection;
+	auto* Orbit = GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+	const auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Task.Body);
+	FCosmBodyInfo Body;
+	FVector P, V;
+	if (!TargetDirection.IsNormalized() || TargetDirection.ContainsNaN() || !Planet || !Orbit->GetBodyInfo(Task.Body, Body)
+		|| !Body.bHasSurface || Body.SurfaceRadiusM < 1.0 || Body.GM <= 0.0 || !Ship.GetBodyRelativeState(Task.Body, P, V))
+	{
+		Error = TEXT("Select a site on the present surface body");
+		return false;
+	}
+	const double Accel = AvailableAcceleration(Ship);
+	const double Gravity = Body.GM / FMath::Square(Body.SurfaceRadiusM);
+	if (Accel <= Gravity * 1.05) { Error = TEXT("Current fueled stage needs a surface TWR above 1.05"); return false; }
+	if (Ship.IsRestingOnGround(Body)) { Error = TEXT("Vessel is already on the ground"); return false; }
+	const double Epoch = Ship.GetStateUniverseTimeSec();
+	FCosmSurfaceSample Site;
+	if (!CosmFlightSurface::SampleContact(*Planet, Task.Body, Epoch, TargetDirection * Body.SurfaceRadiusM, Site))
+	{
+		Error = TEXT("Landing site terrain unavailable");
+		return false;
+	}
+	Task.SiteRadiusM = Site.DatumRadiusM + Site.GetSurfaceHeightM();
+	Task.bBrakingFromOrbit = FVector::VectorPlaneProject(V, P.GetSafeNormal()).SizeSquared() > FMath::Square(80.0);
+	FOrbitalElements E;
+	if (CosmKepler::StateToElements(P, V, Body.GM, Epoch, E) && E.SemiMajorAxisM > 0.0
+		&& E.SemiMajorAxisM * (1.0 - E.Eccentricity) > Body.SurfaceRadiusM + FMath::Max(Body.AtmosphereTopM, 10000.0))
+	{
+		const FVector Normal = FVector::CrossProduct(P, V).GetSafeNormal();
+		const double LeadRad = FMath::Clamp((V.SizeSquared() / (2.0 * Accel * 0.65) + 5.0 * V.Size()) / P.Size(), 0.001, 1.0);
+		const FVector StartDirection = FQuat(Normal, -LeadRad).RotateVector(TargetDirection);
+		if (FMath::Abs(Normal | TargetDirection) > 0.15 || !CosmKepler::NextDirectionTime(E, Body.GM, StartDirection, Epoch, Task.ApproachTimeSec))
+		{
+			Error = TEXT("Site is outside this ground track; adjust orbital inclination first");
+			return false;
+		}
+		Task.Phase = ECosmLandingPhase::Coast;
+	}
+	else if ((P.GetSafeNormal() | TargetDirection) < 0.85)
+	{
+		Error = TEXT("Site is beyond powered approach range on this descent");
+		return false;
+	}
+	Ship.CutThrottle();
+	Ship.StopRcs();
+	auto& Stored = EditState(&Ship).Landing;
+	Stored = MoveTemp(Task);
+	Ship.OnTerrainContact.AddUObject(this, &ThisClass::OnLandingContact);
+	AdvanceLanding(Ship, *Stored, Epoch);
+	if (Stored->Phase == ECosmLandingPhase::Coast && WarpVessel.Get() == &Ship)
+	{
+		GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->SetWarpIndex(UCosmTimeSubsystem::GetWarpRates().Num() - 1);
+	}
+	RefreshWarpCap();
+	return true;
+}
+
+void UCosmFlightControlSubsystem::CancelLanding(AVessel& Ship)
+{
+	auto* State = States.Find(&Ship);
+	if (State && State->Landing && State->Landing->IsRunning())
+	{
+		FinishLanding(Ship, *State->Landing, ECosmLandingPhase::Cancelled, TEXT("Manual control"));
+		if (WarpVessel.Get() == &Ship) { GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->SetWarpIndex(0); }
+		RefreshWarpCap();
+	}
+}
+
+void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask& Task, double NowSec)
+{
+	if (Task.Body != Ship.GetVelocityReferenceBody()) { FinishLanding(Ship, Task, ECosmLandingPhase::Failed, TEXT("Reference body changed")); return; }
+	if (Task.Phase == ECosmLandingPhase::Coast)
+	{
+		if (NowSec < Task.ApproachTimeSec) { return; }
+		Task.Phase = ECosmLandingPhase::Approach;
+		if (WarpVessel.Get() == &Ship) { GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->SetWarpIndex(0); }
+	}
+	if (Ship.IsOnRails()) { Ship.ToggleManual(); }
+	const ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Task.Body);
+	FCosmBodyInfo Body;
+	FVector P, V;
+	FCosmSurfaceSample Surface;
+	const double Epoch = Ship.GetStateUniverseTimeSec();
+	if (!Planet || !GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfoAtTime(Task.Body, Epoch, Body)
+		|| !Ship.GetBodyRelativeState(Task.Body, P, V) || !CosmFlightSurface::SampleContact(*Planet, Task.Body, Epoch, P, Surface))
+	{
+		FinishLanding(Ship, Task, ECosmLandingPhase::Failed, TEXT("Surface unavailable"));
+		return;
+	}
+	const FVector Up = P.GetSafeNormal();
+	const double GroundRadius = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
+	const double Height = P.Size() - GroundRadius - Ship.GetGroundContactClearanceM();
+	const double Arc = FMath::Atan2(FVector::CrossProduct(Up, Task.TargetDirection).Size(), Up | Task.TargetDirection);
+	const double Distance = GroundRadius * Arc;
+	const double Vertical = Up | V;
+	const FVector Horizontal = V - Vertical * Up;
+	Ship.SetGroundContact(Task.Body, GroundRadius, Ship.GetGroundContactClearanceM());
+	const double Accel = AvailableAcceleration(Ship);
+	const double Gravity = Body.GM / P.SizeSquared();
+	if (Accel <= Gravity) { FinishLanding(Ship, Task, ECosmLandingPhase::Failed, TEXT("Insufficient fueled thrust for landing")); return; }
+	if (Ship.GetSasMode() != ECosmVesselSasMode::Node) { Ship.SetSasMode(int32(ECosmVesselSasMode::Node)); }
+	if (Task.bBrakingFromOrbit && Horizontal.SizeSquared() <= FMath::Square(12.0)) { Task.bBrakingFromOrbit = false; }
+	if (Task.bBrakingFromOrbit && Height > 250.0)
+	{
+		// At orbital speed the first burn removes horizontal motion. Reserve vertical authority as
+		// the orbit stops supporting the vehicle, before handing over to the near-ground controller.
+		const double Lift = FMath::Clamp(Gravity - Horizontal.SizeSquared() / P.Size() + (-8.0 - Vertical) * 0.65, 0.0, Accel * 0.9);
+		const double Brake = 0.78 * FMath::Sqrt(FMath::Max(0.0, Accel * Accel - Lift * Lift));
+		const FVector Command = Lift * Up - Horizontal.GetSafeNormal() * Brake;
+		const FVector Direction = Command.GetSafeNormal();
+		const double Alignment = Ship.GetActorUpVector() | Direction;
+		Ship.SetAutomationCommand({Direction, 0.0f, Alignment > 0.94 ? Command.Size() / Accel : 0.0, FVector::UpVector});
+		return;
+	}
+	// Keep enough height to brake and translate before committing to the final descent.
+	const double AltitudeFloor = FMath::Max(0.0, Task.SiteRadiusM - GroundRadius) + FMath::Min(Distance * 0.5, GroundRadius * 0.02);
+	const double DescentHeight = FMath::Max(0.0, Height - AltitudeFloor);
+	const double BrakingAccel = FMath::Min(0.12 * (Accel - Gravity), Gravity * 0.5);
+	const double DesiredDown = FMath::Min3(FMath::Sqrt(2.0 * BrakingAccel * DescentHeight),
+		0.35 + DescentHeight * 0.12, 85.0);
+	const double DesiredVertical = Height < AltitudeFloor && Distance > LandingRadiusM
+		? FMath::Min((AltitudeFloor - Height) * 0.35, 40.0) : -FMath::Max(DesiredDown, 0.35);
+	const FVector TowardSite = FVector::VectorPlaneProject(Task.TargetDirection * GroundRadius, Up).GetSafeNormal();
+	const double HorizontalBudget = FMath::Min(0.65 * FMath::Sqrt(FMath::Max(0.0, Accel * Accel - Gravity * Gravity)),
+		FMath::Max(1.0, Gravity * 0.55));
+	const double CruiseSpeed = FMath::Min(0.35 * Distance, FMath::Sqrt(HorizontalBudget * Distance));
+	const FVector DesiredHorizontalAccel = ((TowardSite * CruiseSpeed - Horizontal) * 0.8).GetClampedToMaxSize(HorizontalBudget);
+	const double Mass = Ship.GetWetMassKg();
+	const FVector Aero = Ship.SampleAeroAcceleration(Body, P.Size() - Body.SurfaceRadiusM, V, Mass);
+	const double LiftAccel = Gravity - Horizontal.SizeSquared() / P.Size() + (DesiredVertical - Vertical) * 0.9;
+	// Keep room for attitude slew. During descent the engines can coast; directing them into the ground
+	// to acquire the desired down-speed leaves no time to turn the vehicle upright for the flare.
+	const double VerticalLift = FMath::Clamp(LiftAccel - (Aero | Up), Gravity * 0.08, Accel);
+	const FVector Side = (DesiredHorizontalAccel - FVector::VectorPlaneProject(Aero, Up)).GetClampedToMaxSize(VerticalLift * 0.65);
+	const FVector Command = Up * VerticalLift + Side;
+	const FVector Direction = Command.GetSafeNormal(UE_SMALL_NUMBER, Up);
+	const double NoseUp = Ship.GetActorUpVector() | Up;
+	const double Throttle = NoseUp > 0.25 ? FMath::Clamp(VerticalLift / (Accel * NoseUp), 0.0, 1.0) : 0.0;
+	Ship.SetSasNodeTarget(Direction, true);
+	Ship.SetAutomationCommand({Direction, 0.0f, Throttle, FVector::UpVector});
+}

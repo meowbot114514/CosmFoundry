@@ -9,9 +9,10 @@
 .\Scripts\Test\RunTests.cmd
 .\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Baseline
 .\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Flight
+.\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Mods.FlightHardware+CosmFoundry.Mods.LocalPartLaunch -ModsDir Tests/Fixtures/Mods
 .\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Persistence.SaveSurfaceFlight -Surface -RoundTripSlot SurfaceFlight
 .\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Persistence.ResumeSurfaceFlight -LoadSlot SurfaceFlight
-.\Scripts\Test\RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered.MapVesselMenu
+.\Scripts\Test\RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered+CosmFoundry.Baseline.Swarm
 .\Scripts\Test\RunAutoTransferSmoke.cmd
 ```
 
@@ -21,10 +22,14 @@
 
 ## 回归场景
 
-部分基线用例通过 QA 入口设置初始工况，执行和观察发生在实际游戏世界中。`MapVesselMenu` 属于渲染组。自动转移、后台转移和连续飞行属于 `CosmFoundry.Flight`，地表保存和重启续飞属于 `CosmFoundry.Persistence`，其余表中用例属于 `CosmFoundry.Baseline`。
+部分用例通过 QA 入口设置初始工况，执行和观察发生在实际游戏世界中。`MapVesselMenu` 与 `VabEditor` 属于渲染组。万件预览与万件分离在编辑器组中验证。自动转移、后台转移和连续飞行属于 `CosmFoundry.Flight`，地表保存和重启续飞属于 `CosmFoundry.Persistence`。
 
 | 用例 | 入口与准备 | 验收结果 |
 | --- | --- | --- |
+| `LargeCraftPreview` | 编辑器运行 `CosmFoundry.Vab.LargeCraftPreview`，使用含 10,000 件的旧式配方和真实机库预览。 | 拾取指定部件，删除 100 件子树并撤销后再次拾取。未连接件保持可见，从发射定义排除。 |
+| `LargeVesselRelease` | 编辑器运行 `CosmFoundry.Part.LargeVesselRelease`，对四级各 2,500 件的船连续分离三次。 | 核对保留的上面级、独立子船、碎片变换和剩余燃料。模拟生成失败后可重试。 |
+| `SwarmCameraParity` | 在同一游戏世界里，分别从地图接管普通部署的飞船和同轨道状态的后台飞船。 | 切换当帧及随后两帧，核对控制权、参考原点、级号、燃料、SAS、相机弹簧臂，以及相机组件和实际玩家视点相对船体的位姿。 |
+| `SwarmMapRoundTrip` | 运行 `CosmFoundry.Baseline.SwarmMapRoundTrip`，生成 10,000 艘卫星，打开地图，提升并降级一艘绕行星运行的卫星。 | 地图实例数等于记录数，固定场景超过 97% 的终端连通。卫星回到轨道记录后位置和父天体相对速度连续，清理后恢复原网络。 |
 | `AssemblyLaunch` | 进入 VAB 发射默认装配，按 `W` 起飞并分离第一级，然后在同一艘船上准备近轨道上升状态。 | 新船的装配与 VAB 一致，实际耗油并抬升至少 5 m。分级后保留上面级燃料，可由手动飞行切入 Foundry-1 稳定轨道。 |
 | `DecouplerStageIsolation` | 直接运行 `CosmFoundry.Part.DecouplerStageIsolation`，或在三级船连续按两次 `Space`，观察两艘子船的部件。 | 第一次分离生成第一级子船；第二次分离只生成第二级子船，不再次克隆已抛掉的第一级硬件。 |
 | `VabEditor` | 在机库把目录部件拖到船体节点，再把一个翼拖到空处；观察绿色吸附 ghost 与红色未连接件；选中已放置部件后按住拖动（不点 gizmo 轴）；点 `FIT` 吸附；拖动 `RELEASE ORDER` 中的上分离器到第一位；切换 `RADIAL` / `MIRROR X` 放置；按 `LAUNCH`。 | 拖入时 ghost 跟随鼠标，命中部件按接触点吸附到最近空闲节点；空处落件红色且不计入零件数/统计；直接拖动时部件及子树跟随鼠标，松开后连接或变红；`FIT` 后恢复连接；释放序列/阶段卡与统计随拖拽更新；镜像/径向副本位置正确；未连接件不会进入新船。 |
@@ -35,10 +40,18 @@
 | `FiniteNodeBurn` | 在 Foundry-1 的 200 km 停泊轨道创建顺行 20 m/s 节点。夹具初始化到点火窗口附近，然后走 `EXEC`。 | 在节点仍有效时观测到推力和耗油，随后节点完成清理，油门保持切断至少 0.25 宇宙秒。 |
 | `CancelNodeBurn` | 同样的点火准备，观测到推力和耗油后执行 `CosmNodeClear`。 | 清理节点，油门切断并持续保持。 |
 | `ManualNodeBurn` | 用 `CosmNodeManualBurn` 开始同样的节点引导，等待超过点火时刻后按 `W`。 | 等待期间油门与燃料量保持。玩家给油后有耗油，节点完成时切断油门。 |
+| `RestoreNodeBurn` | 分别在等待点火和已耗油时保存、清除并读回节点。另将档内参考天体换为缺失名称。 | 两次恢复相同飞船、阶段、燃料、油门及点火基准，实际完成点火。损坏档保留正在进行的飞行。 |
+| `RecorderRoundTrip` / `FlightInstruments` | 打开 `0 → FLIGHT INSTRUMENTS`，按 `REC`，换船、存读档、切回记录船并导出。在 `FIELDS` 勾选高度，在 `MISSION SCRIPT` 输入并运行脚本。 | 各船独立续录，CSV 的 GUID、参考天体、历元和燃料与实测一致。离屏渲染验证录制启停、高度读数与配置同步、脚本运行及停止。 |
+| `PlannedOrbitOperations` / `ScriptResume` | 飞行面板编排轨道操作，执行机动，或在脚本中等待、分级、录制并保存。 | 有限点火把实际远点送至 260 km。读回脚本按原历元继续，分级只发生一次。 |
+| `Landing.CoastForecast` / `Atmosphere` / `Vacuum` / `FromParkingOrbit` / `HardContact` | 打开 `LANDING GUIDANCE`，预测滑行接地，输入经纬度并开始下降。另从 Dustmoon 14 km 停泊轨道开始，以及从 7 m 高度以 85 m/s 下降。 | 对照实飞落点和时刻，用首次物理接触的来速核对软着陆结果。高速工况保留接触求解器施加冲量前的来速，并判为硬着陆。 |
+| `VesselApproach.TwoOrbits` / `Docking` | 地图设定飞船目标，打开 `RENDEZVOUS & DOCKING`。异轨交会后可在 2 km 内启动对接。 | 检查相对速度、端口规格、接近中读档、锁定后读档，以及解锁后两船的分离速度。 |
+| `InterplanetaryWindow` | 双 Terrier 探测器用 `6` 预览至 Ceria 的窗口，按 `7` 执行。 | 检查转移弧、优化后的逃逸代价与实际点火。飞船从 Foundry-1 出发，跨过恒星和 Ceria 的 SOI，完成捕获与圆化，并保有剩余推进剂。 |
+| `RcsTranslation` / `Mods.FlightHardware` | 在无主发动机的探测器上发出 RCS 脉冲，并从内容包加载带侧向对接口的部件。 | 验证所装喷口、姿态、平移速度、耗料，读档继续剩余脉冲。 |
+| `SurveyCruiseHold` | 从轨道进入地表测绘飞机，在 `SURVEY CRUISE` 设置航向 5°、离地 85 m、地速 20 m/s。巡航中存档并读回。 | 由地表切平面实际位移核对地速和航向，按地形核对高度。原工况续飞，按 `W` 恢复手飞。 |
 | `MapAndVesselSwitch` | 两艘独立飞船。开关地图后通过 `CosmNextVessel` 换船。 | 开图暂停自动重定位，关图恢复原船及重定位。换船使占有和原点焦点都转到目标船，并清除对该船的导航目标。 |
 | `MapSAS` | 飞行中按 `M` 开图，按 `T` 开关 SAS、`Shift+T` 切模式，再按 `M` 返回。 | 地图内 SAS 指示灯/模式立即变化，返回飞行后仍保持；轨道上的飞船姿态按 SAS 目标旋转，而不是必须进入手动飞行才生效。 |
 | `SeparateVesselPlans` | 两艘飞船分别建立 20 m/s 和 10 m/s 节点。在第二艘船上清理节点，再切回第一艘。 | 第二艘船的计划清理后，第一艘船保留自己的节点与目标速度增量。 |
-| `MapVesselMenu` | 在渲染视口内命中另一艘船的地图标记，触发选船菜单和 `SWITCH CONTROL`。 | 菜单返回飞行视图，接管所选飞船并转移原点焦点，恢复重定位并清除对该船的导航目标。 |
+| `MapVesselMenu` | 在渲染视口点击另一艘船的标记，再点击 `SWITCH TO VESSEL`。重新开图，对后台卫星点选两次，等 0.6 秒再接管。接管后重新开图，等 0.6 秒再返回，最后切回普通飞船。 | 每次接管都转移占有和原点焦点，恢复重定位。原导航目标被接管时清除。卫星第一击选中，第二击提升。等待读取菜单及查看地图期间卫星保持活跃，切回普通飞船后恢复为后台记录。 |
 | `LandingAndEva` | 在赤道基地发射台上方释放飞船，拉近到第一人称并等待 PQS 接触。通过 `E` 出舱，步行和跳跃后用 `F` 登船，再重复出舱和登船。 | 产生 Foundry-1 着陆记录。玩家与原船、另一艘飞船留在同一世界。出舱时恢复原船网格并朝向船体，步行高度与 PQS 采样一致。登船恢复飞船控制和原点焦点，销毁舱外角色。 |
 | `ColonyPlacement` | 给建造管理器传入固定位置，分别提供陡坡与平地的命中法线。建筑定义含 0.5 秒施工、每秒产 2 电力及耗 0.25 水。 | 拒绝陡坡放置，平地放置一个建筑。建成后两个速率与定义一致，建筑在星历推进后仍对齐原天体上的锚点。 |
 | `ColonyContentP3` | 在 Foundry-1 用控制台 `CosmColonyDemo 2` 建站，按 `M` 打开系统地图确认殖民地环与摘要；点击天体菜单 `OPEN COLONY VIEW` 返回该星球视图；推进时间等待相邻荒野被自动勘测；再飞到 Dustmoon 重复建站。 | 地图标签显示 `COLONY nD / nC`、勘测数和路线数；菜单能关闭地图并打开目标星球视图；新勘测地块为青色、不改变归属；两颗星球分别使用 earthlike/airless 规则集，流程无需改代码。 |
@@ -53,7 +66,7 @@
 | `CrossWorldFlight` | 置飞船于 Foundry-1 的 25 km 基准高度并赋予水平速度，执行 `CosmEntry`。等待地表火箭落地，再用高度夹具触发正常的 100 km 升空交接。 | 两次实际换世界。核对飞船 GUID、天体参考系、位置、速度、姿态、第 1 级和 121 kg 燃料。 |
 | `Schema3WorldRestore` | 以原版生成零件的飞船与已完工建筑保存世界，改变当前状态，再读回正常档和引用无效零件的存档。 | 正常读档恢复时钟、飞船、燃料、建筑及 GUID。无效存档保留当前世界与磁盘文件。 |
 | `AutoTransferToDustmoon` | 使用原版启动时的 Foundry-1 停泊轨道和 `CosmAutoTransfer`，运行完整转移。 | 通过实际有限点火和捕获进入 Dustmoon 的束缚轨道，近月点在表面上方，远月点在 SOI 内。 |
-| `BackgroundTransferAfterSwitch` | 原船离轨点火期间，用 `CosmNextVessel` 接管另一艘停泊船。 | 原船在无人操控的情况下消耗燃料并完成 Dustmoon 捕获。第二艘船保持占有、停泊轨道和燃料。 |
+| `BackgroundTransferAfterSwitch` | 原船离轨点火期间，用 `CosmNextVessel` 接管另一艘停泊船，保存并读回。 | 原船在无人操控的情况下消耗燃料并完成 Dustmoon 捕获。第二艘船保持占有、停泊轨道和燃料。 |
 | `PadToDustmoon` | 从 VAB 发射原版三级火箭，使用 SAS、油门和正常分级飞出大气，再由实际达到的停泊轨道启动自动转移。 | 从发射台到捕获使用同一艘飞船。逐步核对上升的位置和速度连续性，以及分级、耗油、入轨和最终的 Dustmoon 束缚轨道。 |
 | `SaveSurfaceFlight` / `ResumeSurfaceFlight` | 首个进程启动独立地表火箭、改变俯仰并在持续给油时存档。第二个进程从普通启动路径用 `-CosmLoadSlot` 读档。 | 加载原着陆点和同一枚火箭，核对控制、分级、俯仰、油门、燃料及首批模拟步的位姿与速度。火箭继续爬升并耗油。 |
 

@@ -1,0 +1,10 @@
+{
+  "base_part": "cosmfoundry.base:docking_s",
+  "display_name": "Side-facing service port",
+  "docking_size": "service",
+  "docking_offset_m": [0.4, 0, 0],
+  "docking_normal": [1, 0, 0],
+  "rcs_thrust_n": 350,
+  "rcs_isp_s": 190,
+  "rcs_jet_directions": [[0, 1, 0], [0, -1, 0]]
+}

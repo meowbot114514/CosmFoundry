@@ -7,6 +7,10 @@
 #include "CosmSessionSubsystem.h"
 #include "CosmVesselTypes.h"
 #include "CosmColonyState.h"
+#include "CosmFlightCheckpoint.h"
+#include "CosmDocking.h"
+#include "CosmFlightLog.h"
+#include "CosmSurveyFlight.h"
 #include "CosmSaveGame.generated.h"
 
 /**
@@ -328,6 +332,14 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	TArray<FCosmVesselSave> Vessels;
 
+	/** Optional in schema 5. Idle vessels need no flight-program record. */
+	UPROPERTY()
+	TArray<FCosmFlightCheckpoint> FlightPrograms;
+	UPROPERTY() TArray<FCosmDockingJoint> DockingJoints;
+
+	UPROPERTY()
+	TArray<FCosmFlightLog> FlightLogs;
+
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	FCosmSessionSave Session;
 
@@ -341,6 +353,9 @@ public:
 	/** Schema 4 live state for the independent surface world. */
 	UPROPERTY()
 	FCosmSurfaceRocketState SurfaceRocket;
+
+	UPROPERTY()
+	TOptional<FCosmSurveyFlight> SurveyFlight;
 
 	/** Returns false for a missing/foreign format or schema > current. */
 	static bool ValidateHeader(const FCosmSaveHeader& InHeader, FString& OutError);

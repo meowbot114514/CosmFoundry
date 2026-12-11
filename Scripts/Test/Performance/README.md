@@ -59,7 +59,7 @@ Exit code is non-zero if any run fails, does not print
 `PASS`/`WARNING`.
 
 > - `PERF-000`: 3 s baseline run in the normal Entry world.
-> - `PERF-002`: 1/10/50/100/500 data-oriented rail records.
+> - `PERF-002` covers 1, 10, 50, 100, 500 and 10,000 data-oriented rail records.
 > - `PERF-003`: 1x/10x/100x/1000x/100000x warp sweep on a rails vessel.
 > - `PERF-004`: 1/10/50 real manual vessels at 20 km.
 > - `PERF-005`: 120/240/480 m/s Dustmoon SOI entry.

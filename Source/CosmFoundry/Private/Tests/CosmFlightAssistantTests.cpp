@@ -1,0 +1,380 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "CosmGameplayScenario.h"
+#include "CosmFlightControlSubsystem.h"
+#include "CosmFlightRecorderSubsystem.h"
+#include "CosmKepler.h"
+#include "CosmLocalMapActor.h"
+#include "CosmOrbitOperation.h"
+#include "CosmSaveSubsystem.h"
+#include "CosmSurfaceFlyer.h"
+#include "CosmSurfaceRocket.h"
+#include "CosmTimeSubsystem.h"
+#include "CosmVesselAssembler.h"
+#include "CosmVesselPartCatalog.h"
+#include "EngineUtils.h"
+#include "InputKeyEventArgs.h"
+#include "Misc/ScopeExit.h"
+
+using namespace CosmGameplayTest;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRcsTranslation, "CosmFoundry.Flight.RcsTranslation", GameplayFlags)
+bool FCosmRcsTranslation::RunTest(const FString& Parameters)
+{
+	const TSharedRef<double> Fuel = MakeShared<double>(0.0);
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("commanding a pulse from a six-way RCS probe"), [this, Fuel](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, *Ship.GetWorld(), Home)) { return true; }
+		Ship.ApplyCraftDefinition(CosmVesselAssembler::CreateSignalSatellite(&Ship));
+		TArray<FCosmRcsJet> Jets;
+		CosmRcs::BuildJets(*Ship.GetVesselDefinition(), 0, Jets);
+		TestTrue(TEXT("The satellite's two RCS blocks have metre-scale opposed lever arms"),
+			Jets.ContainsByPredicate([](const FCosmRcsJet& J) { return J.PositionM.Equals(FVector(0, 1.0, -1.1), 1.e-6); })
+			&& Jets.ContainsByPredicate([](const FCosmRcsJet& J) { return J.PositionM.Equals(FVector(0, -1.0, -1.1), 1.e-6); }));
+		const double R = Home.SurfaceRadiusM + 220000.0;
+		if (!TestTrue(TEXT("Park the engine-less probe"), Ship.ForceRailsStateAround(Home.Handle, Home.UniPosM + FVector(R, 0, 0),
+			FVector(0, FMath::Sqrt(Home.GM / R), 0)))) { return true; }
+		Ship.SetActorRotation(FQuat::Identity);
+		Ship.SetSasMode(0);
+		*Fuel = Ship.GetFuelKg();
+		TestTrue(TEXT("RCS block accepts a normal-axis translation"), Ship.RequestRcsPulse(FVector::UpVector, 0.5, true));
+		TestFalse(TEXT("RCS leaves analytic rails even without a main engine"), Ship.IsOnRails());
+		return true;
+	});
+	Scenario->AddStep(TEXT("resuming the unfinished RCS impulse"), [this, Fuel](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (Ship.GetFuelKg() >= *Fuel) { return false; }
+		const double Remaining = Ship.GetRcsRemainingSec();
+		TestTrue(TEXT("Only part of the pulse has elapsed"), Remaining > 0.0 && Remaining < 0.5);
+		const FString Slot = TEXT("qa-rcs-") + FGuid::NewGuid().ToString();
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+		FString Error;
+		if (!TestTrue(TEXT("Save with RCS firing"), Saves->SaveSlot(Slot, Error))) { AddError(Error); return true; }
+		Ship.StopRcs();
+		if (!TestTrue(TEXT("Restore RCS controls"), Saves->LoadSlot(Slot, Error))) { AddError(Error); return true; }
+		TestEqual(TEXT("Restore precisely the remaining impulse time"), CastChecked<AVessel>(Controller.GetPawn())->GetRcsRemainingSec(), Remaining);
+		return true;
+	});
+	Scenario->AddStep(TEXT("measuring physical translation with the main engine off"), [this, Fuel](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (Ship.GetRcsRemainingSec() > 0.0) { return false; }
+		FVector Position, Velocity;
+		if (TestTrue(TEXT("Read actual body-relative velocity"), Ship.GetBodyRelativeState(Ship.GetVelocityReferenceBody(), Position, Velocity)))
+		{
+			TestTrue(TEXT("Probe gained velocity out of its original orbital plane"), Velocity.Z > 0.25);
+		}
+		TestEqual(TEXT("RCS did not open main-engine throttle"), Ship.GetThrottle(), 0.0);
+		TestTrue(TEXT("RCS debited propellant once"), Ship.GetFuelKg() < *Fuel && Ship.GetFuelKg() >= *Fuel - 0.6);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmScriptResume, "CosmFoundry.Flight.ScriptResume", GameplayFlags)
+bool FCosmScriptResume::RunTest(const FString& Parameters)
+{
+	const auto Source = FString(TEXT("# Survey pass\nRECORD ON\nSTAGE\nWAIT 3\nRECORD OFF"));
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("submitting the mission on a staged ship"), [this, Source](ACosmPlayerController& Controller)
+	{
+		AVessel& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		Ship.ApplyCraftDefinition(CosmVesselAssembler::CreateDemoRocket(&Ship));
+		Controller.CosmOrbitBody(HomeBodyName.ToString(), 200.0f);
+		auto* Control = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		FString Error;
+		TestFalse(TEXT("Compile all lines before applying a command"), Control->StartMissionScript(Ship, TEXT("STAGE\nTRANSFER MissingBody"), Error));
+		TestTrue(TEXT("Script diagnostic identifies the line"), Error.Contains(TEXT("Line 2")));
+		TestEqual(TEXT("Rejected script has made no stage change"), Ship.GetCurrentStage(), 0);
+		TestTrue(TEXT("Compiled mission accepted"), Control->StartMissionScript(Ship, Source, Error));
+		return true;
+	});
+	Scenario->AddStep(TEXT("saving a script after its irreversible stage step"), [this](ACosmPlayerController& Controller)
+	{
+		auto* Ship = CastChecked<AVessel>(Controller.GetPawn());
+		auto* Control = Ship->GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		const FCosmMissionScript* M = &Control->ReadState(Ship).Mission.GetValue();
+		if (!TestTrue(TEXT("Script runs without failure"), M->Phase != ECosmMissionPhase::Failed)) { AddError(M->Describe()); return true; }
+		if (M->Phase != ECosmMissionPhase::Waiting) { return false; }
+		TestEqual(TEXT("The first separation already occurred"), Ship->GetCurrentStage(), 1);
+		const double WakeSec = M->ResumeTimeSec;
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		const FString Slot = TEXT("qa-script-") + FGuid::NewGuid().ToString();
+		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+		FString Error;
+		if (!TestTrue(TEXT("Save script and active recorder"), Saves->SaveSlot(Slot, Error))) { AddError(Error); return true; }
+		Controller.CosmNodeClear();
+		TestTrue(TEXT("Player CLEAR stops the script"), Control->ReadState(Ship).Mission->Phase == ECosmMissionPhase::Cancelled);
+		if (!TestTrue(TEXT("Load the waiting script"), Saves->LoadSlot(Slot, Error))) { AddError(Error); return true; }
+		Ship = CastChecked<AVessel>(Controller.GetPawn());
+		const auto& Restored = Control->ReadState(Ship).Mission;
+		if (TestTrue(TEXT("Reader rebuilt script and restored step"), Restored && Restored->Phase == ECosmMissionPhase::Waiting && Restored->Index == 2))
+		{
+			TestEqual(TEXT("Wait ends at original deadline"), Restored->ResumeTimeSec, WakeSec);
+			TestEqual(TEXT("Each source command was rebound"), Restored->Steps.Num(), 4);
+		}
+		return true;
+	});
+	Scenario->AddStep(TEXT("completing the remaining commands without staging twice"), [this](ACosmPlayerController& Controller)
+	{
+		auto* Ship = CastChecked<AVessel>(Controller.GetPawn());
+		const auto& M = Ship->GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(Ship).Mission;
+		if (!M || M->IsRunning()) { return false; }
+		TestTrue(TEXT("Mission reached completion"), M->Phase == ECosmMissionPhase::Complete && M->Index == 4);
+		TestEqual(TEXT("Save and resume never replay an acknowledged separation"), Ship->GetCurrentStage(), 1);
+		const auto* Log = Ship->GetWorld()->GetSubsystem<UCosmFlightRecorderSubsystem>()->Find(Ship->GetPersistentId());
+		TestTrue(TEXT("Recorded while waiting, stopped at the last instruction"), Log && !Log->bRecording && Log->Samples.Num() >= 2);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmPlannedOrbitOperations, "CosmFoundry.Flight.PlannedOrbitOperations", GameplayFlags)
+bool FCosmPlannedOrbitOperations::RunTest(const FString& Parameters)
+{
+	const TSharedRef<double> Fuel = MakeShared<double>(0.0);
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("building a chain of named orbit maneuvers"), [this, Fuel](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		AVessel& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		FCosmBodyInfo Body;
+		if (!GetHomeBody(*this, World, Body)) { return true; }
+		FOrbitalElements Base;
+		const double PeM = Body.SurfaceRadiusM + 200000.0, ApM = Body.SurfaceRadiusM + 230000.0;
+		Base.SemiMajorAxisM = 0.5 * (PeM + ApM);
+		Base.Eccentricity = (ApM - PeM) / (PeM + ApM);
+		Base.InclinationDeg = 18.0;
+		Base.ArgPeriapsisDeg = 23.0;
+		const double Now = World.GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime();
+		Base.EpochTimeSec = Now + 25.0;
+		CosmKepler::FOrbitalState Initial;
+		if (!TestTrue(TEXT("Place the ship upstream of periapsis"), CosmKepler::SolveState(Base, Body.GM, Now, Initial)
+			&& Ship.ForceRailsStateAround(Body.Handle, Body.UniPosM + Initial.PosM, Initial.VelMps))) { return true; }
+		auto& Flight = *World.GetSubsystem<UCosmFlightControlSubsystem>();
+		FString Result;
+		auto Add = [&](ECosmOrbitOperation Op, double Value)
+		{
+			const bool bOk = Flight.QueueOrbitOperation(Ship, Op, Value, Result);
+			return TestTrue(FString::Printf(TEXT("Add maneuver (%s)"), *Result), bOk);
+		};
+		auto Apsis = [&](bool bAp)
+		{
+			const FOrbitalElements& E = Flight.ReadState(&Ship).ActiveManeuverNode.ResultElements;
+			return E.SemiMajorAxisM * (1.0 + (bAp ? E.Eccentricity : -E.Eccentricity)) - Body.SurfaceRadiusM;
+		};
+		if (!Add(ECosmOrbitOperation::SetApoapsis, 260000.0)) { return true; }
+		TestEqual(TEXT("Planned apoapsis altitude"), Apsis(true), 260000.0, 0.25);
+		TestEqual(TEXT("Original periapsis maintained"), Apsis(false), 200000.0, 0.25);
+		if (!Add(ECosmOrbitOperation::SetPeriapsis, 220000.0)) { return true; }
+		TestEqual(TEXT("Follow-up raises periapsis"), Apsis(false), 220000.0, 0.25);
+		if (!Add(ECosmOrbitOperation::SetInclination, 32.0)) { return true; }
+		TestEqual(TEXT("Equatorial plane change"), Flight.ReadState(&Ship).ActiveManeuverNode.ResultElements.InclinationDeg, 32.0, 0.001);
+		TestEqual(TEXT("Plane change retains apoapsis"), Apsis(true), 260000.0, 0.25);
+		TestFalse(TEXT("Invalid inclination leaves the working plan intact"), Flight.QueueOrbitOperation(Ship, ECosmOrbitOperation::SetInclination, -1.0, Result));
+		if (!Add(ECosmOrbitOperation::CircularizeAtPeriapsis, 0.0)) { return true; }
+		TestEqual(TEXT("Circularization at periapsis"), Apsis(true), 220000.0, 0.25);
+		TestEqual(TEXT("Four maneuvers share one queue"), Flight.ReadState(&Ship).ManeuverNodeChain.Num(), 3);
+		Controller.CosmNodeClear();
+		if (!Add(ECosmOrbitOperation::CircularizeAtApoapsis, 0.0)) { return true; }
+		TestEqual(TEXT("Circularization at apoapsis"), Apsis(false), 230000.0, 0.25);
+		Controller.CosmNodeClear();
+		if (!Add(ECosmOrbitOperation::SetApoapsis, 260000.0)) { return true; }
+		*Fuel = Ship.GetFuelKg();
+		Controller.CosmNodeAutoBurn();
+		TestTrue(TEXT("Existing EXEC arms the planned node"), Flight.ReadState(&Ship).bNodeBurnActive);
+		return true;
+	});
+	Scenario->AddStep(TEXT("observing the orbit obtained through finite thrust"), [this, Fuel](ACosmPlayerController& Controller)
+	{
+		AVessel& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Ship).bNodeBurnActive) { return false; }
+		FCosmBodyInfo Body;
+		FOrbitalElements Achieved;
+		FCosmBodyHandle Parent;
+		if (!GetHomeBody(*this, *Controller.GetWorld(), Body) || !TestTrue(TEXT("Burn finishes on a physical orbit"), Ship.GetOrbitElements(Achieved, Parent))) { return true; }
+		TestEqual(TEXT("Achieved apoapsis with finite burn (within 3 km)"), Achieved.SemiMajorAxisM * (1.0 + Achieved.Eccentricity) - Body.SurfaceRadiusM, 260000.0, 3000.0);
+		TestTrue(TEXT("Executing the plan consumed the ship's propellant"), Ship.GetFuelKg() < *Fuel);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSurveyCruiseHold, "CosmFoundry.Flight.SurveyCruiseHold", GameplayFlags)
+bool FCosmSurveyCruiseHold::RunTest(const FString& Parameters)
+{
+	struct FTrack
+	{
+		TWeakObjectPtr<UWorld> InitialWorld;
+		FCosmSurveyFlight Saved;
+		double SampleStartSec = -1.0;
+		FVector StartM = FVector::ZeroVector;
+	};
+	const TSharedRef<FTrack> Track = MakeShared<FTrack>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("entering a survey site"), [](ACosmPlayerController& Controller)
+	{
+		Controller.CosmOrbitBody(HomeBodyName.ToString(), 15.0f);
+		Controller.CosmEntry();
+		return true;
+	});
+	Scenario->AddStep(TEXT("taking control of the survey aircraft"), [this, Track](ACosmPlayerController& Controller)
+	{
+		if (!Controller.IsSurfaceWorld() || !Cast<ACosmSurfaceRocket>(Controller.GetPawn())) { return false; }
+		Controller.CosmFlyer();
+		auto* Aircraft = Cast<ACosmSurfaceFlyer>(Controller.GetPawn());
+		if (!TestNotNull(TEXT("Surface aircraft command boards the aircraft"), Aircraft)) { return true; }
+		Controller.CosmFlyerAlt(0.08f);
+		Controller.ConsoleCommand(TEXT("CosmSurveyHold 5 85 20"));
+		TestTrue(TEXT("Pilot's cruise command accepted"), Aircraft->GetCruise().IsSet());
+		Track->InitialWorld = Controller.GetWorld();
+		return true;
+	});
+	Scenario->AddStep(TEXT("measuring established ground track and saving in cruise"), [this, Track](ACosmPlayerController& Controller)
+	{
+		auto* Aircraft = CastChecked<ACosmSurfaceFlyer>(Controller.GetPawn());
+		TActorIterator<ACosmLocalMapActor> Maps(Controller.GetWorld());
+		if (!Maps) { return false; }
+		const FCosmSurveyFlight Flight = Aircraft->CaptureFlight(**Maps);
+		const FVector& P = Flight.TilePositionM;
+		const double AglM = P.Z - Maps->GetGroundZLocal(P.X, P.Y);
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(Flight.TrackDeg, 5.0)) > 0.05 ||
+			FMath::Abs(Flight.GroundSpeedMps - 20.0) > 0.01 || FMath::Abs(AglM - 85.0) > 0.2) { return false; }
+		const double Now = Controller.GetWorld()->GetTimeSeconds();
+		if (Track->SampleStartSec < 0.0) { Track->SampleStartSec = Now; Track->StartM = P; return false; }
+		const double Elapsed = Now - Track->SampleStartSec;
+		if (Elapsed < 0.5) { return false; }
+		const FVector Displacement = P - Track->StartM;
+		TestEqual(TEXT("Measured horizontal speed on the tile"), Displacement.Size2D() / Elapsed, 20.0, 0.15);
+		TestEqual(TEXT("Measured track clockwise from north"), FMath::RadiansToDegrees(FMath::Atan2(Displacement.X, Displacement.Y)), 5.0, 0.1);
+		Controller.ConsoleCommand(TEXT("CosmSurveyHold 300 0 -8"));
+		TestTrue(TEXT("Rejected targets preserve the established hold"), Aircraft->GetCruise() && Aircraft->GetCruise()->HeadingDeg == 5.0);
+		Track->Saved = Flight;
+		const FString Slot = TEXT("qa-survey-") + FGuid::NewGuid().ToString();
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+		FString Error;
+		if (!TestTrue(TEXT("Save aircraft in flight"), Saves->SaveSlot(Slot, Error))
+			|| !TestTrue(TEXT("Load the surface world again"), Saves->LoadSlot(Slot, Error))) { AddError(Error); }
+		return true;
+	});
+	Scenario->AddStep(TEXT("resuming the same cruise in the new surface world"), [this, Track](ACosmPlayerController& Controller)
+	{
+		auto* Aircraft = Cast<ACosmSurfaceFlyer>(Controller.GetPawn());
+		TActorIterator<ACosmLocalMapActor> Maps(Controller.GetWorld());
+		if (!Aircraft || !Maps || Controller.GetWorld() == Track->InitialWorld.Get()) { return false; }
+		const FCosmSurveyFlight Resumed = Aircraft->CaptureFlight(**Maps);
+		if (!TestTrue(TEXT("New world resumes survey hold"), Resumed.Cruise.IsSet())) { return true; }
+		TestEqual(TEXT("Cruise target restored"), Resumed.Cruise->ClearanceM, 85.0);
+		TestTrue(TEXT("Resumes at the saved tile position"), Resumed.TilePositionM.Equals(Track->Saved.TilePositionM, 3.0));
+		TestEqual(TEXT("Resumes at achieved cruise speed"), Resumed.GroundSpeedMps, 20.0, 0.01);
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("manual input takes over the aircraft"), [this](ACosmPlayerController& Controller)
+	{
+		auto* Aircraft = CastChecked<ACosmSurfaceFlyer>(Controller.GetPawn());
+		if (Aircraft->GetCruise()) { return false; }
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+		TestTrue(TEXT("Manual takeover retains aircraft control"), Aircraft->IsPlayerControlled());
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmInterplanetaryWindow, "CosmFoundry.Flight.InterplanetaryWindow", GameplayFlags)
+bool FCosmInterplanetaryWindow::RunTest(const FString& Parameters)
+{
+	auto InitialFuel = MakeShared<double>(0.0);
+	auto PlannedEpoch = MakeShared<double>(0.0);
+	auto Destination = MakeShared<FCosmBodyInfo>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("planning and arming a sibling transfer to Ceria"), [this, InitialFuel, PlannedEpoch, Destination](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const auto& Orbit = *Ship.GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit.GetAllBodies(Bodies);
+		const auto* Target = Bodies.FindByPredicate([](const FCosmBodyInfo& Body) { return Body.Name == TEXT("Ceria"); });
+		if (!TestNotNull(TEXT("Ceria exists"), Target)) { return true; }
+		*Destination = *Target;
+		auto* Craft = NewObject<UVesselDefinition>(&Ship);
+		auto Mount = [Craft](FName Id, const FVector& PosM)
+		{
+			auto& Instance = Craft->Parts.AddDefaulted_GetRef();
+			Instance.Part = CosmPartCatalog::CreatePart(Craft, Id);
+			Instance.RelTransform = FTransform(FQuat::Identity, PosM * 100.0, Instance.Part->MeshScaleM);
+		};
+		Mount(TEXT("probe_octo"), FVector(0, 0, 2.1));
+		Mount(TEXT("tank_s_long"), FVector::ZeroVector);
+		Mount(TEXT("tank_s_long"), FVector(0, 0, -3.6));
+		Mount(TEXT("engine_terrier"), FVector(0.65, 0, -6.0));
+		Mount(TEXT("engine_terrier"), FVector(-0.65, 0, -6.0));
+		Ship.ApplyCraftDefinition(Craft);
+		FCosmTransferPlan Preview;
+		for (int32 I = 0; I < Bodies.Num(); ++I)
+		{
+			Controller.CosmTransfer();
+			if (Controller.GetActiveTransferPlan(Preview) && Preview.TargetBody == Target->Handle) { break; }
+		}
+		if (!TestTrue(TEXT("Player preview searched a sibling window"), Controller.GetActiveTransferPlan(Preview) && Preview.bOptimizedWindow)) { return true; }
+		const auto& Flight = *Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		FOrbitalElements Transfer;
+		CosmKepler::FOrbitalState Arrival;
+		if (!TestTrue(TEXT("Inspect the selected transfer arc"),
+			CosmKepler::StateToElements(Preview.DepartureRelM, Preview.DepartureRelVelMps, Preview.CenterGM, Preview.DepartureTimeSec, Transfer)
+			&& CosmKepler::SolveState(Transfer, Preview.CenterGM, Preview.ArrivalTimeSec, Arrival))) { return true; }
+		TestTrue(TEXT("Arc actually meets Ceria at the displayed arrival epoch"), FVector::Dist(Arrival.PosM, Preview.ArrivalRelM) < Target->SOIRadiusM * 0.002);
+		Controller.CosmAutoTransfer();
+		const auto& State = Flight.ReadState(&Ship);
+		if (!TestTrue(TEXT("Automatic transfer armed a real finite escape burn"), State.bNodeBurnActive && State.bNodeBurnWaiting && State.ActiveTransferPlan.bOptimizedWindow)) { return true; }
+		TestEqual(TEXT("Burn is scheduled at the optimized window"), State.ActiveManeuverNode.NodeTimeSec, State.ActiveTransferPlan.DepartureTimeSec, 0.5);
+		TestEqual(TEXT("Displayed escape cost includes the actual parking impulse"), State.ActiveManeuverNode.DeltaVMps.Size(),
+			State.ActiveTransferPlan.DepartureDeltaVMps, 0.1);
+		*InitialFuel = Ship.GetFuelKg();
+		*PlannedEpoch = State.NodeBurnIgnitionTime;
+		return true;
+	});
+	Scenario->AddStep(TEXT("reaching the selected interplanetary departure and measuring delivered impulse"), [this, InitialFuel, PlannedEpoch](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (Ship.GetFuelKg() >= *InitialFuel - 1.0) { return false; }
+		TestTrue(TEXT("Ignition follows the planned coast"), Ship.GetStateUniverseTimeSec() >= *PlannedEpoch - 0.5);
+		TestTrue(TEXT("Real engine accelerates the vessel"), Ship.GetEngineDeltaVMps().Size() > 0.01);
+		return true;
+	}, 180.0);
+	Scenario->AddStep(TEXT("following the optimized sibling transfer to capture"), [this, Destination, InitialFuel](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const auto& State = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Ship);
+		if (State.bAutoTransferActive) { return false; }
+		FOrbitalElements Orbit;
+		FCosmBodyHandle Frame;
+		const bool bInOrbit = Ship.GetOrbitElements(Orbit, Frame) && Frame == Destination->Handle
+			&& Orbit.SemiMajorAxisM > 0.0 && Orbit.Eccentricity < 1.0;
+		if (TestTrue(FString::Printf(TEXT("Ceria capture after finite escape and arrival burns (%s, %.1f kg remaining)"),
+			*State.AutoTransferStatus, Ship.GetFuelKg()), bInOrbit))
+		{
+			TestEqual(TEXT("Every leg of the automatic route finished"), State.ActiveRouteStep, State.ActiveRoute.Num());
+			const double Pe = Orbit.SemiMajorAxisM * (1.0 - Orbit.Eccentricity);
+			const double Ap = Orbit.SemiMajorAxisM * (1.0 + Orbit.Eccentricity);
+			TestTrue(TEXT("Capture orbit clears the surface and stays inside the target SOI"),
+				Pe > Destination->SurfaceRadiusM && Ap < Destination->SOIRadiusM);
+			TestTrue(TEXT("Transfer spent real propellant"), Ship.GetFuelKg() < *InitialFuel && Ship.GetFuelKg() > 0.0);
+		}
+		return true;
+	}, 220.0);
+	AddCommand(Scenario);
+	return true;
+}
+
+#endif

@@ -1,6 +1,6 @@
 #include "CosmColonySubsystem.h"
 
-#include "CosmColonyTypes.h"
+#include "CosmBuildManager.h"
 #include "CosmConstructionSite.h"
 #include "CosmGlobalSurfaceMap.h"
 #include "CosmHexGrid.h"
@@ -14,6 +14,66 @@
 
 namespace
 {
+	constexpr double StockTolerance = 1.0e-6;
+	constexpr double StockDust = 1.0e-9;
+	constexpr double DelegatedBuildCooldownSec = 10.0;
+
+	template <typename BodyType>
+	auto* FindColonyById(BodyType* Body, FName ColonyId)
+	{
+		return Body && !ColonyId.IsNone() ? Body->Colonies.FindByPredicate(
+			[ColonyId](const FCosmColony& Colony) { return Colony.ColonyId == ColonyId; }) : nullptr;
+	}
+
+	FName GetActiveMethodId(const UBuildingDefinition& Definition, const FCosmBuildingPolicy* Policy)
+	{
+		return Policy && Definition.FindProductionMethod(Policy->ProductionMethodId)
+			? Policy->ProductionMethodId : Definition.DefaultMethodId;
+	}
+
+	FName GetFreightLaneScope(const FGuid& LaneId)
+	{
+		return FName(*LaneId.ToString(EGuidFormats::Digits));
+	}
+
+	FCosmFreightLane* FindFreightLane(FCosmBodyColonyState* Body, const FGuid& LaneId)
+	{
+		return Body && LaneId.IsValid() ? Body->FreightLanes.FindByPredicate(
+			[&LaneId](const FCosmFreightLane& Lane) { return Lane.LaneId == LaneId; }) : nullptr;
+	}
+
+	uint64 GetEconomyTimeSeed(double EconomyTimeSec)
+	{
+		uint64 Seed;
+		FMemory::Memcpy(&Seed, &EconomyTimeSec, sizeof(Seed));
+		return Seed;
+	}
+
+	FCosmStockReservation* FindReservation(FCosmBodyColonyState* Body, const FGuid& RequestId)
+	{
+		return Body ? Body->Reservations.FindByPredicate(
+			[&RequestId](const FCosmStockReservation& Entry) { return Entry.RequestId == RequestId; })
+			: nullptr;
+	}
+
+	double GetReservedAmount(const FCosmStockReservation& Entry, FName ResourceId)
+	{
+		const double* Override = Entry.HeldAmountOverrides.Find(ResourceId);
+		return Override ? *Override : Entry.Amounts.FindRef(ResourceId);
+	}
+
+	void DebitStock(FCosmTileState& Tile, FName ResourceId, double Amount, double Held)
+	{
+		if (double* Stock = Tile.Inventory.Find(ResourceId))
+		{
+			*Stock = FMath::Max(Held, *Stock - Amount);
+			if (*Stock <= StockDust && Held == 0.0)
+			{
+				Tile.Inventory.Remove(ResourceId);
+			}
+		}
+	}
+
 	bool IsAdjacent(const UCosmHexGrid& Grid, const FCosmTileId& A, const FCosmTileId& B)
 	{
 		if (!A.IsValid() || !B.IsValid() || A.Frequency != B.Frequency)
@@ -157,8 +217,9 @@ void UCosmColonySubsystem::Tick(float DeltaTime)
 	if (DeltaSec > 0.0)
 	{
 		AdvanceBackgroundSimulation(DeltaSec);
-		SimulateEconomy(DeltaSec);
 	}
+	constexpr int32 MaxEconomyStepsPerBodyPerTick = 64;
+	SimulateEconomy(DeltaSec, MaxEconomyStepsPerBodyPerTick);
 }
 
 TStatId UCosmColonySubsystem::GetStatId() const
@@ -446,13 +507,7 @@ FCosmTileState* UCosmColonySubsystem::GetTileState(
 const FCosmColony* UCosmColonySubsystem::FindColony(
 	const ACosmPlanetActor* Planet, FName ColonyId) const
 {
-	const FCosmBodyColonyState* Body = FindBodyState(GetBodyName(Planet));
-	if (!Body || ColonyId.IsNone())
-	{
-		return nullptr;
-	}
-	return Body->Colonies.FindByPredicate(
-		[ColonyId](const FCosmColony& Colony) { return Colony.ColonyId == ColonyId; });
+	return FindColonyById(FindBodyState(GetBodyName(Planet)), ColonyId);
 }
 
 double UCosmColonySubsystem::GetCurrentUniverseTimeSec() const
@@ -467,7 +522,8 @@ bool UCosmColonySubsystem::FoundColony(
 	int32 CellIndex,
 	const FGuid& CoreBuildingId,
 	FName& OutColonyId,
-	FString& OutError)
+	FString& OutError,
+	bool bUsesWorkforce)
 {
 	OutColonyId = NAME_None;
 	const UCosmHexGrid* Grid = GetGrid(Planet);
@@ -498,6 +554,7 @@ bool UCosmColonySubsystem::FoundColony(
 		TEXT("%s Colony %d"), *BodyName.ToString(), ColonyNumber));
 	Colony.BodyName = BodyName;
 	Colony.CoreBuildingId = CoreBuildingId;
+	Colony.bUsesWorkforce = bUsesWorkforce;
 	Colony.FoundedAtUniverseSec = GetCurrentUniverseTimeSec();
 	Colony.Tiles.Add(TileId);
 
@@ -508,6 +565,7 @@ bool UCosmColonySubsystem::FoundColony(
 	Tile.ClaimedAtUniverseSec = Colony.FoundedAtUniverseSec;
 	InitializeTileDeposits(Planet, CellIndex, Tile);
 	Body.MarkNetworkDirty();
+	++StateRevision;
 
 	OutColonyId = ColonyId;
 	return true;
@@ -569,7 +627,420 @@ bool UCosmColonySubsystem::ClaimTile(
 	InitializeTileDeposits(Planet, CellIndex, Tile);
 	Colony->Tiles.AddUnique(TileId);
 	Body->MarkNetworkDirty();
+	++StateRevision;
 	return true;
+}
+
+
+bool UCosmColonySubsystem::SetColonyDesignation(
+	FName BodyName, FName ColonyId, ECosmColonyDesignation Designation, FString& OutError)
+{
+	OutError.Reset();
+	FCosmColony* Colony = FindColonyById(FindBodyState(BodyName), ColonyId);
+	if (!Colony || Designation > ECosmColonyDesignation::IndustrialColony)
+	{
+		OutError = TEXT("Unknown colony or invalid designation");
+		return false;
+	}
+	if (Colony->Designation != Designation)
+	{
+		Colony->Designation = Designation;
+		++StateRevision;
+	}
+	return true;
+}
+
+bool UCosmColonySubsystem::SetDistrictSpecialization(
+	const ACosmPlanetActor* Planet, int32 CellIndex, ECosmDistrictSpecialization Specialization,
+	FString& OutError)
+{
+	OutError.Reset();
+	FCosmTileState* Tile = GetTileState(Planet, CellIndex);
+	if (!Tile || Tile->ColonyId.IsNone() || Specialization > ECosmDistrictSpecialization::Industry)
+	{
+		OutError = TEXT("District must be claimed and specialization must be valid");
+		return false;
+	}
+	if (Tile->Specialization != Specialization)
+	{
+		Tile->Specialization = Specialization;
+		++StateRevision;
+	}
+	return true;
+}
+
+bool UCosmColonySubsystem::SetDistrictReserveFloor(
+	const ACosmPlanetActor* Planet, int32 CellIndex, FName ResourceId, double FloorUnits,
+	FString& OutError)
+{
+	OutError.Reset();
+	FCosmTileState* Tile = GetTileState(Planet, CellIndex);
+	if (!Tile || Tile->ColonyId.IsNone() || ResourceId.IsNone()
+		|| !FMath::IsFinite(FloorUnits) || FloorUnits < 0.0)
+	{
+		OutError = TEXT("A claimed district, resource and nonnegative reserve are required");
+		return false;
+	}
+	if (Tile->LocalReserveFloors.FindRef(ResourceId) != FloorUnits)
+	{
+		if (FloorUnits == 0.0)
+		{
+			Tile->LocalReserveFloors.Remove(ResourceId);
+		}
+		else
+		{
+			Tile->LocalReserveFloors.Add(ResourceId, FloorUnits);
+		}
+		++StateRevision;
+	}
+	return true;
+}
+
+bool UCosmColonySubsystem::RecordDelegationVerification(
+	FName BodyName, ECosmDelegationDomain Domain, FName ScopeKey, const FGuid& EvidenceId)
+{
+	FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	if (!Body || Domain > ECosmDelegationDomain::Migration || ScopeKey.IsNone() || !EvidenceId.IsValid())
+	{
+		return false;
+	}
+	if (!IsDelegationVerified(BodyName, Domain, ScopeKey))
+	{
+		FCosmDelegationReceipt& Receipt = Body->VerificationReceipts.AddDefaulted_GetRef();
+		Receipt.Domain = Domain;
+		Receipt.ScopeKey = ScopeKey;
+		Receipt.EvidenceId = EvidenceId;
+		Receipt.VerifiedAtUniverseSec = GetCurrentUniverseTimeSec();
+		++StateRevision;
+	}
+	return true;
+}
+
+bool UCosmColonySubsystem::IsDelegationVerified(
+	FName BodyName, ECosmDelegationDomain Domain, FName ScopeKey) const
+{
+	const FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	return Body && !ScopeKey.IsNone() && Body->VerificationReceipts.ContainsByPredicate(
+		[Domain, ScopeKey](const FCosmDelegationReceipt& Receipt)
+		{
+			return Receipt.Domain == Domain && Receipt.ScopeKey == ScopeKey;
+		});
+}
+
+bool UCosmColonySubsystem::SetColonyDelegation(
+	FName BodyName, FName ColonyId, ECosmDelegationDomain Domain, bool bEnabled, FString& OutError)
+{
+	OutError.Reset();
+	FCosmColony* Colony = FindColonyById(FindBodyState(BodyName), ColonyId);
+	if (!Colony || Domain > ECosmDelegationDomain::Migration)
+	{
+		OutError = TEXT("Unknown colony or delegation domain");
+		return false;
+	}
+	if (bEnabled && !IsDelegationVerified(BodyName, Domain, ColonyId))
+	{
+		OutError = TEXT("Complete a manual operation before enabling delegation");
+		return false;
+	}
+
+	bool* bDelegated = nullptr;
+	switch (Domain)
+	{
+	case ECosmDelegationDomain::Construction: bDelegated = &Colony->bDelegateConstruction; break;
+	case ECosmDelegationDomain::Jobs: bDelegated = &Colony->bDelegateJobs; break;
+	case ECosmDelegationDomain::Freight: bDelegated = &Colony->bDelegateFreight; break;
+	case ECosmDelegationDomain::Migration: bDelegated = &Colony->bDelegateMigration; break;
+	}
+	if (bDelegated && *bDelegated != bEnabled)
+	{
+		*bDelegated = bEnabled;
+		++StateRevision;
+	}
+	return true;
+}
+
+int32 UCosmColonySubsystem::GetColonyHousingCapacity(FName BodyName, FName ColonyId) const
+{
+	const FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	const FCosmColony* Colony = FindColonyById(Body, ColonyId);
+	int64 Capacity = 0;
+	if (Colony)
+	{
+		for (const FCosmTileId& TileId : Colony->Tiles)
+		{
+			const FCosmTileState* Tile = Body->Tiles.Find(TileId);
+			if (!Tile || Tile->ColonyId != ColonyId)
+			{
+				continue;
+			}
+			for (const FGuid& BuildingId : Tile->Buildings)
+			{
+				const FCosmBuildingRuntime* Runtime = BuildingRuntimes.Find(BuildingId);
+				if (Runtime && Runtime->BodyName == BodyName && Runtime->TileId == TileId
+					&& Runtime->State == EConstructionState::Active)
+				{
+					if (const UBuildingDefinition* Definition = FindBuildingDefinition(Runtime->DefinitionId))
+					{
+						Capacity += FMath::Max(0, Definition->HousingCapacity);
+					}
+				}
+			}
+		}
+	}
+	return static_cast<int32>(FMath::Min<int64>(Capacity, MAX_int32));
+}
+
+bool UCosmColonySubsystem::SetColonyPopulation(
+	FName BodyName, FName ColonyId, int32 ResidentPop, int32 EmployablePop, FString& OutError)
+{
+	OutError.Reset();
+	FCosmColony* Colony = FindColonyById(FindBodyState(BodyName), ColonyId);
+	if (!Colony || ResidentPop < 0 || EmployablePop < 0 || EmployablePop > ResidentPop)
+	{
+		OutError = TEXT("A valid colony and an employable population within the resident count are required");
+		return false;
+	}
+
+	FCosmColonyPopulation& Population = Colony->Population;
+	if (!Colony->bUsesWorkforce || Population.ResidentPop != ResidentPop || Population.EmployablePop != EmployablePop)
+	{
+		Colony->bUsesWorkforce = true;
+		Population.ResidentPop = ResidentPop;
+		Population.EmployablePop = EmployablePop;
+		++StateRevision;
+	}
+	return true;
+}
+
+bool UCosmColonySubsystem::ReserveArrivalBerths(
+	FName BodyName, FName ColonyId, int32 Count, FString& OutError)
+{
+	OutError.Reset();
+	FCosmColony* Colony = FindColonyById(FindBodyState(BodyName), ColonyId);
+	if (!Colony || Count <= 0)
+	{
+		OutError = TEXT("A valid colony and a positive berth count are required");
+		return false;
+	}
+
+	FCosmColonyPopulation& Population = Colony->Population;
+	if (static_cast<int64>(Population.ResidentPop) + Population.ReservedArrivalBerths + Count
+		> GetColonyHousingCapacity(BodyName, ColonyId))
+	{
+		OutError = TEXT("Insufficient housing for arrival berths");
+		return false;
+	}
+	Population.ReservedArrivalBerths += Count;
+	++StateRevision;
+	return true;
+}
+
+bool UCosmColonySubsystem::ReleaseArrivalBerths(FName BodyName, FName ColonyId, int32 Count)
+{
+	FCosmColony* Colony = FindColonyById(FindBodyState(BodyName), ColonyId);
+	if (!Colony || Count <= 0)
+	{
+		return false;
+	}
+
+	int32& Reserved = Colony->Population.ReservedArrivalBerths;
+	const int32 Released = FMath::Min(Reserved, Count);
+	if (Released > 0)
+	{
+		Reserved -= Released;
+		++StateRevision;
+	}
+	return true;
+}
+
+bool UCosmColonySubsystem::AdmitCrewBatch(
+	FName BodyName, FName ColonyId, int32 Residents, int32 Employable,
+	bool bConsumeReservedBerths, FString& OutError)
+{
+	OutError.Reset();
+	FCosmColony* Colony = FindColonyById(FindBodyState(BodyName), ColonyId);
+	if (!Colony || Residents <= 0 || Employable < 0 || Employable > Residents)
+	{
+		OutError = TEXT("A valid colony and crew counts are required");
+		return false;
+	}
+
+	FCosmColonyPopulation& Population = Colony->Population;
+	const int32 ConsumedBerths = bConsumeReservedBerths ? Residents : 0;
+	if (ConsumedBerths > Population.ReservedArrivalBerths)
+	{
+		OutError = TEXT("Insufficient reserved berths for this crew");
+		return false;
+	}
+
+	const int32 RemainingBerths = Population.ReservedArrivalBerths - ConsumedBerths;
+	if (static_cast<int64>(Population.ResidentPop) + Residents + RemainingBerths
+		> GetColonyHousingCapacity(BodyName, ColonyId))
+	{
+		OutError = TEXT("Insufficient housing for this crew");
+		return false;
+	}
+	Colony->bUsesWorkforce = true;
+	Population.ResidentPop += Residents;
+	Population.EmployablePop += Employable;
+	Population.ReservedArrivalBerths = RemainingBerths;
+	++StateRevision;
+	return true;
+}
+
+bool UCosmColonySubsystem::SetBuildingProductionMethod(
+	FName BodyName, const FGuid& BuildingId, FName MethodId, FString& OutError)
+{
+	OutError.Reset();
+	FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	const FCosmBuildingRuntime* Runtime = BuildingRuntimes.Find(BuildingId);
+	const UBuildingDefinition* Definition = Runtime && Runtime->BodyName == BodyName
+		? FindBuildingDefinition(Runtime->DefinitionId) : nullptr;
+	if (!Body || !Definition || !Definition->FindProductionMethod(MethodId))
+	{
+		OutError = TEXT("Unknown building or production method");
+		return false;
+	}
+
+	FCosmBuildingPolicy& Policy = Body->BuildingPolicies.FindOrAdd(BuildingId);
+	if (Policy.ProductionMethodId != MethodId)
+	{
+		Policy.BuildingId = BuildingId;
+		Policy.ProductionMethodId = MethodId;
+		++StateRevision;
+	}
+	return true;
+}
+
+bool UCosmColonySubsystem::SetBuildingJobPolicy(
+	FName BodyName, const FGuid& BuildingId, int32 Priority, int32 LockedWorkers, int32 MaxWorkersCap,
+	FString& OutError)
+{
+	OutError.Reset();
+	FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	const FCosmBuildingRuntime* Runtime = BuildingRuntimes.Find(BuildingId);
+	if (!Body || !Runtime || Runtime->BodyName != BodyName || LockedWorkers < 0 || MaxWorkersCap < -1)
+	{
+		OutError = TEXT("Unknown building or invalid worker lock or cap");
+		return false;
+	}
+
+	const FCosmBuildingPolicy Current = Body->BuildingPolicies.FindRef(BuildingId);
+	if (Current.Priority != Priority || Current.LockedWorkers != LockedWorkers
+		|| Current.MaxWorkersCap != MaxWorkersCap)
+	{
+		FCosmBuildingPolicy& Policy = Body->BuildingPolicies.FindOrAdd(BuildingId);
+		Policy.BuildingId = BuildingId;
+		Policy.Priority = Priority;
+		Policy.LockedWorkers = LockedWorkers;
+		Policy.MaxWorkersCap = MaxWorkersCap;
+		++StateRevision;
+	}
+	return true;
+}
+
+
+bool UCosmColonySubsystem::EvaluateNextDelegatedBuild(
+	const ACosmPlanetActor* Planet, FName ColonyId, FCosmTileId& OutTileId,
+	FName& OutBuildingId, ECosmBlockReason& OutBlockReason) const
+{
+	OutTileId = FCosmTileId();
+	OutBuildingId = NAME_None;
+	OutBlockReason = ECosmBlockReason::None;
+	const FName BodyName = GetBodyName(Planet);
+	const FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	const FCosmColony* Colony = FindColonyById(Body, ColonyId);
+	if (!Colony)
+	{
+		return false;
+	}
+
+	UCosmColonySubsystem* MutableThis = const_cast<UCosmColonySubsystem*>(this);
+	const UCosmHexGrid* Grid = MutableThis->GetGrid(Planet);
+	if (!Grid)
+	{
+		return false;
+	}
+	const int32 Housing = GetColonyHousingCapacity(BodyName, ColonyId);
+	const int32 Residents = Colony->Population.ResidentPop;
+	bool bPowerStarved = false;
+	bool bExtraction = false;
+	bool bIndustry = false;
+	TArray<const FCosmTileState*, TInlineAllocator<8>> Tiles;
+	for (const FCosmTileId& TileId : Colony->Tiles)
+	{
+		const FCosmTileState* Tile = Body->Tiles.Find(TileId);
+		if (!Tile || Tile->ColonyId != ColonyId || TileId.Frequency != Grid->GetFrequency())
+		{
+			continue;
+		}
+		Tiles.Add(Tile);
+		bExtraction |= Tile->Specialization == ECosmDistrictSpecialization::Extraction;
+		bIndustry |= Tile->Specialization == ECosmDistrictSpecialization::Industry;
+		for (const FGuid& BuildingId : Tile->Buildings)
+		{
+			const FCosmBuildingRuntime* Runtime = BuildingRuntimes.Find(BuildingId);
+			bPowerStarved |= Runtime && Runtime->State == EConstructionState::Active
+				&& Runtime->BodyName == BodyName && Runtime->TileId == TileId
+				&& Runtime->BlockReason == ECosmBlockReason::InsufficientPower;
+		}
+	}
+
+	ECosmDistrictSpecialization Preferred = ECosmDistrictSpecialization::None;
+	if (Residents > Housing || (Housing > 0 && Residents == Housing))
+	{
+		OutBuildingId = TEXT("Habitat");
+	}
+	else if (bPowerStarved)
+	{
+		OutBuildingId = TEXT("Solar");
+	}
+	else if (Colony->Designation == ECosmColonyDesignation::MiningOutpost || bExtraction)
+	{
+		OutBuildingId = TEXT("MetalMine");
+		Preferred = ECosmDistrictSpecialization::Extraction;
+	}
+	else if (Colony->Designation == ECosmColonyDesignation::IndustrialColony || bIndustry)
+	{
+		OutBuildingId = TEXT("ProductionZone");
+		Preferred = ECosmDistrictSpecialization::Industry;
+	}
+	else
+	{
+		return false;
+	}
+
+	Tiles.Sort([Preferred](const FCosmTileState& A, const FCosmTileState& B)
+	{
+		const bool bPreferredA = Preferred != ECosmDistrictSpecialization::None
+			&& A.Specialization == Preferred;
+		const bool bPreferredB = Preferred != ECosmDistrictSpecialization::None
+			&& B.Specialization == Preferred;
+		return bPreferredA != bPreferredB ? bPreferredA : A.Id.CellIndex < B.Id.CellIndex;
+	});
+
+	const UBuildingDefinition* Definition = MutableThis->FindOrCreateDelegatedBuildingDefinition(
+		OutBuildingId);
+	FString Error;
+	for (const FCosmTileState* Tile : Tiles)
+	{
+		if (!MutableThis->ValidateBuildingPlacement(Planet, Tile->Id.CellIndex, *Definition, Error))
+		{
+			continue;
+		}
+		if (CanAffordBuilding(Planet, Tile->Id.CellIndex, *Definition, Error))
+		{
+			OutTileId = Tile->Id;
+			OutBlockReason = ECosmBlockReason::None;
+			return true;
+		}
+		if (!OutTileId.IsValid())
+		{
+			OutTileId = Tile->Id;
+			OutBlockReason = ECosmBlockReason::InsufficientBuildStock;
+		}
+	}
+	return false;
 }
 
 bool UCosmColonySubsystem::IsFootprintInsideDistrict(
@@ -729,7 +1200,54 @@ bool UCosmColonySubsystem::PlaceBuilding(
 	Tile->Buildings.AddUnique(BuildingId);
 	Tile->BuildingAreaM2.Add(BuildingId, Definition.GetEffectiveAreaM2());
 	OutColonyId = Tile->ColonyId;
+	++StateRevision;
 	return true;
+}
+
+bool UCosmColonySubsystem::SubmitBuildingPlacement(
+	const ACosmPlanetActor* Planet,
+	int32 CellIndex,
+	const FGuid& BuildingId,
+	const UBuildingDefinition& Definition,
+	FName& OutColonyId,
+	FString& OutError)
+{
+	OutColonyId = NAME_None;
+	OutError.Reset();
+	if (!ValidateBuildingPlacement(Planet, CellIndex, Definition, OutError))
+	{
+		return false;
+	}
+	if (!BuildingId.IsValid())
+	{
+		OutError = TEXT("Invalid building id");
+		return false;
+	}
+
+	FCosmTileState* Payer = nullptr;
+	if (!FindCostSourceTile(Planet, CellIndex, Definition, Payer, OutError))
+	{
+		return false;
+	}
+	const bool bReserved = Payer != nullptr;
+	if (bReserved && !ReserveStock(
+		Planet, Payer->Id.CellIndex, BuildingId, TEXT("Build"), Definition.BuildCost, OutError))
+	{
+		return false;
+	}
+
+	const FName BodyName = GetBodyName(Planet);
+	if (!PlaceBuilding(Planet, CellIndex, BuildingId, Definition, OutColonyId, OutError))
+	{
+		if (bReserved)
+		{
+			ReleaseReservation(BodyName, BuildingId);
+		}
+		return false;
+	}
+
+	// The hold and its already claimed payer remain valid throughout placement.
+	return !bReserved || CommitReservation(BodyName, BuildingId, OutError);
 }
 
 void UCosmColonySubsystem::UnregisterBuilding(
@@ -737,12 +1255,21 @@ void UCosmColonySubsystem::UnregisterBuilding(
 	int32 CellIndex,
 	const FGuid& BuildingId)
 {
+	int32 Removed = BuildingRuntimes.Remove(BuildingId);
 	if (FCosmTileState* Tile = GetTileState(Planet, CellIndex))
 	{
-		Tile->Buildings.Remove(BuildingId);
-		Tile->BuildingAreaM2.Remove(BuildingId);
+		Removed += Tile->Buildings.Remove(BuildingId);
+		Removed += Tile->BuildingAreaM2.Remove(BuildingId);
+		Removed += Tile->DelegatedBuildingDefinitions.Remove(BuildingId);
+		if (FCosmBodyColonyState* Body = FindBodyState(GetBodyName(Planet)))
+		{
+			Removed += Body->BuildingPolicies.Remove(BuildingId);
+		}
 	}
-	BuildingRuntimes.Remove(BuildingId);
+	if (Removed > 0)
+	{
+		++StateRevision;
+	}
 }
 
 void UCosmColonySubsystem::InitializeTileDeposits(
@@ -794,6 +1321,7 @@ void UCosmColonySubsystem::RegisterBuildingRecord(
 	{
 		Runtime.bStarved = false;
 	}
+	++StateRevision;
 }
 
 void UCosmColonySubsystem::RegisterBuilding(
@@ -812,17 +1340,27 @@ void UCosmColonySubsystem::UpdateBuildingState(
 {
 	if (FCosmBuildingRuntime* Runtime = BuildingRuntimes.Find(InstanceId))
 	{
+		ProgressSec = FMath::Max(0.0, ProgressSec);
+		if (Runtime->State == State && Runtime->ProgressSec == ProgressSec)
+		{
+			return;
+		}
 		Runtime->State = State;
-		Runtime->ProgressSec = FMath::Max(0.0, ProgressSec);
+		Runtime->ProgressSec = ProgressSec;
 		if (State != EConstructionState::Active)
 		{
 			Runtime->bStarved = false;
 		}
+		++StateRevision;
 	}
 }
 
 void UCosmColonySubsystem::ClearBuildingRuntimes()
 {
+	if (!BuildingRuntimes.IsEmpty() || !BuildingDefinitions.IsEmpty())
+	{
+		++StateRevision;
+	}
 	BuildingRuntimes.Reset();
 	BuildingDefinitions.Reset();
 }
@@ -832,6 +1370,33 @@ const UBuildingDefinition* UCosmColonySubsystem::FindBuildingDefinition(
 {
 	const TObjectPtr<UBuildingDefinition>* Found = BuildingDefinitions.Find(DefinitionId);
 	return Found ? Found->Get() : nullptr;
+}
+
+const UBuildingDefinition* UCosmColonySubsystem::FindOrCreateDelegatedBuildingDefinition(
+	FName DefinitionId)
+{
+	if (const UBuildingDefinition* Definition = GetBuildingDefinition(DefinitionId))
+	{
+		return Definition;
+	}
+	UBuildingDefinition* Definition = UCosmBuildManager::CreateStockBuilding(this, DefinitionId);
+	BuildingDefinitions.Add(DefinitionId, Definition);
+	return Definition;
+}
+
+void UCosmColonySubsystem::RestoreDelegatedBuildingRecords(const FCosmBodyColonyState& Body)
+{
+	for (const TPair<FCosmTileId, FCosmTileState>& Tile : Body.Tiles)
+	{
+		for (const TPair<FGuid, FName>& Building : Tile.Value.DelegatedBuildingDefinitions)
+		{
+			if (Tile.Value.Buildings.Contains(Building.Key) && !Building.Value.IsNone())
+			{
+				RegisterBuildingRecord(Body.BodyName, Tile.Key, Building.Key,
+					*FindOrCreateDelegatedBuildingDefinition(Building.Value));
+			}
+		}
+	}
 }
 
 double UCosmColonySubsystem::GetTileStorageCapacity(
@@ -948,69 +1513,228 @@ int32 UCosmColonySubsystem::GetStarvedBuildingCount(FName BodyName) const
 	return Count;
 }
 
-FCosmTileState* UCosmColonySubsystem::FindCostSourceTile(
-	const ACosmPlanetActor* Planet,
-	int32 CellIndex,
-	const UBuildingDefinition& Definition)
+double UCosmColonySubsystem::GetTileHeldStock(
+	FName BodyName, const FCosmTileId& TileId, FName ResourceId) const
 {
-	const UCosmHexGrid* Grid = GetGrid(Planet);
-	FCosmBodyColonyState* Body = FindBodyState(GetBodyName(Planet));
-	if (!Grid || !Body)
+	const FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	double Held = 0.0;
+	if (Body)
 	{
-		return nullptr;
-	}
-
-	auto CanPay = [&Definition](const FCosmTileState& Tile)
-	{
-		if (Tile.ColonyId.IsNone())
+		for (const FCosmStockReservation& Entry : Body->Reservations)
 		{
-			return false;
-		}
-		for (const TPair<FName, double>& Cost : Definition.BuildCost)
-		{
-			const double Required = FMath::Max(0.0, Cost.Value);
-			if (Required > 0.0
-				&& Tile.Inventory.FindRef(Cost.Key) + 1.0e-6 < Required)
+			if (Entry.State == ECosmReservationState::Held && Entry.TileId == TileId)
 			{
-				return false;
+				Held += GetReservedAmount(Entry, ResourceId);
 			}
 		}
-		return true;
-	};
+	}
+	return Held;
+}
 
-	FCosmTileState* Fallback = nullptr;
-	const FCosmTileId TargetId{ Grid->GetFrequency(), CellIndex };
-	if (FCosmTileState* Target = Body->Tiles.Find(TargetId))
+double UCosmColonySubsystem::GetTileAvailableStock(
+	FName BodyName, const FCosmTileId& TileId, FName ResourceId) const
+{
+	const FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	const FCosmTileState* Tile = Body ? Body->Tiles.Find(TileId) : nullptr;
+	return Tile ? FMath::Max(0.0,
+		Tile->Inventory.FindRef(ResourceId) - GetTileHeldStock(BodyName, TileId, ResourceId)) : 0.0;
+}
+
+bool UCosmColonySubsystem::HasAvailableStock(
+	FName BodyName,
+	const FCosmTileId& TileId,
+	const TMap<FName, double>& Amounts,
+	FString& OutError) const
+{
+	for (const TPair<FName, double>& Amount : Amounts)
 	{
-		if (CanPay(*Target))
+		if (!FMath::IsFinite(Amount.Value) || Amount.Value < 0.0)
 		{
-			return Target;
+			OutError = TEXT("Stock amounts must be finite and nonnegative");
+			return false;
 		}
-		if (!Target->ColonyId.IsNone())
+		if (GetTileAvailableStock(BodyName, TileId, Amount.Key) + StockTolerance < Amount.Value)
 		{
-			Fallback = Target;
+			OutError = FString::Printf(
+				TEXT("Not enough %s (need %.1f)"), *Amount.Key.ToString(), Amount.Value);
+			return false;
 		}
 	}
+	return true;
+}
 
-	// Expansion into an unclaimed district pays from an adjacent claimed
-	// district, so placing a building across the frontier still costs stock.
+bool UCosmColonySubsystem::ReserveStock(
+	const ACosmPlanetActor* Planet,
+	int32 CellIndex,
+	const FGuid& RequestId,
+	FName Purpose,
+	const TMap<FName, double>& Amounts,
+	FString& OutError)
+{
+	OutError.Reset();
+	if (!RequestId.IsValid())
+	{
+		OutError = TEXT("Invalid stock reservation id");
+		return false;
+	}
+	const FName BodyName = GetBodyName(Planet);
+	FCosmTileState* Tile = GetTileState(Planet, CellIndex);
+	if (!Tile || Tile->ColonyId.IsNone())
+	{
+		OutError = TEXT("Stock can only be reserved in a claimed district");
+		return false;
+	}
+
+	FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	if (const FCosmStockReservation* Existing = FindReservation(Body, RequestId))
+	{
+		if (Existing->State != ECosmReservationState::Held
+			|| Existing->TileId != Tile->Id || !Existing->Amounts.OrderIndependentCompareEqual(Amounts))
+		{
+			OutError = TEXT("Stock reservation id is already in use");
+			return false;
+		}
+		return true;
+	}
+	if (!HasAvailableStock(BodyName, Tile->Id, Amounts, OutError))
+	{
+		return false;
+	}
+
+	FCosmStockReservation Entry;
+	Entry.RequestId = RequestId;
+	Entry.TileId = Tile->Id;
+	Entry.Purpose = Purpose;
+	Entry.Amounts = Amounts;
+	for (const TPair<FName, double>& Amount : Amounts)
+	{
+		const double Available = GetTileAvailableStock(BodyName, Tile->Id, Amount.Key);
+		if (Available < Amount.Value)
+		{
+			Entry.HeldAmountOverrides.Add(Amount.Key, Available);
+		}
+	}
+	Body->Reservations.Add(MoveTemp(Entry));
+	++StateRevision;
+	return true;
+}
+
+bool UCosmColonySubsystem::CommitReservation(
+	FName BodyName, const FGuid& RequestId, FString& OutError)
+{
+	OutError.Reset();
+	FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	FCosmStockReservation* Entry = FindReservation(Body, RequestId);
+	if (!Entry || Entry->State == ECosmReservationState::Released)
+	{
+		OutError = TEXT("Stock reservation is unknown or released");
+		return false;
+	}
+	if (Entry->State == ECosmReservationState::Committed)
+	{
+		return true;
+	}
+	FCosmTileState* Tile = Body->Tiles.Find(Entry->TileId);
+	if (!Tile || Tile->ColonyId.IsNone())
+	{
+		OutError = TEXT("Reserved district is no longer claimed");
+		return false;
+	}
+
+	Entry->State = ECosmReservationState::Committed;
+	for (const TPair<FName, double>& Amount : Entry->Amounts)
+	{
+		const double Reserved = GetReservedAmount(*Entry, Amount.Key);
+		if (Reserved > 0.0)
+		{
+			DebitStock(*Tile, Amount.Key, Reserved, GetTileHeldStock(BodyName, Tile->Id, Amount.Key));
+		}
+	}
+	++StateRevision;
+	return true;
+}
+
+bool UCosmColonySubsystem::ReleaseReservation(FName BodyName, const FGuid& RequestId)
+{
+	FCosmStockReservation* Entry = FindReservation(FindBodyState(BodyName), RequestId);
+	if (!Entry || Entry->State == ECosmReservationState::Committed)
+	{
+		return false;
+	}
+	if (Entry->State == ECosmReservationState::Held)
+	{
+		Entry->State = ECosmReservationState::Released;
+		++StateRevision;
+	}
+	return true;
+}
+
+bool UCosmColonySubsystem::FindCostSourceTile(
+	const ACosmPlanetActor* Planet,
+	int32 CellIndex,
+	const UBuildingDefinition& Definition,
+	FCosmTileState*& OutSource,
+	FString& OutError)
+{
+	OutSource = nullptr;
+	OutError.Reset();
+	if (Definition.BuildCost.IsEmpty())
+	{
+		return true;
+	}
+	const UCosmHexGrid* Grid = GetGrid(Planet);
+	const FName BodyName = GetBodyName(Planet);
+	if (!Grid || BodyName.IsNone() || CellIndex < 0 || CellIndex >= Grid->GetCellCount())
+	{
+		OutError = TEXT("Invalid planet or district");
+		return false;
+	}
+
+	FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	const FCosmTileId TargetId{ Grid->GetFrequency(), CellIndex };
+	FCosmTileState* Target = Body ? Body->Tiles.Find(TargetId) : nullptr;
+	const bool bClaimed = Target && !Target->ColonyId.IsNone();
+	const FName ExpectedColonyId = bClaimed ? Target->ColonyId
+		: Body ? FindAdjacentColony(*Body, *Grid, TargetId) : NAME_None;
+	if (ExpectedColonyId.IsNone())
+	{
+		if (Definition.bFoundsColony)
+		{
+			return true;
+		}
+		OutError = TEXT("District is not part of a colony");
+		return false;
+	}
+	if (!bClaimed && !FindColony(Planet, ExpectedColonyId))
+	{
+		OutError = TEXT("Unknown colony");
+		return false;
+	}
+
+	auto CanPay = [&](FCosmTileState* Tile)
+	{
+		return Tile && Tile->ColonyId == ExpectedColonyId
+			&& HasAvailableStock(BodyName, Tile->Id, Definition.BuildCost, OutError);
+	};
+	if (CanPay(Target))
+	{
+		OutSource = Target;
+		OutError.Reset();
+		return true;
+	}
+
 	for (int32 Slot = 0; Slot < Grid->GetNeighborCount(CellIndex); ++Slot)
 	{
 		const FCosmTileId NeighborId{
 			Grid->GetFrequency(), Grid->GetNeighbor(CellIndex, Slot) };
-		if (FCosmTileState* Neighbor = Body->Tiles.Find(NeighborId))
+		if (FCosmTileState* Neighbor = Body->Tiles.Find(NeighborId); CanPay(Neighbor))
 		{
-			if (CanPay(*Neighbor))
-			{
-				return Neighbor;
-			}
-			if (!Fallback && !Neighbor->ColonyId.IsNone())
-			{
-				Fallback = Neighbor;
-			}
+			OutSource = Neighbor;
+			OutError.Reset();
+			return true;
 		}
 	}
-	return Fallback;
+	return false;
 }
 
 bool UCosmColonySubsystem::CanAffordBuilding(
@@ -1019,33 +1743,9 @@ bool UCosmColonySubsystem::CanAffordBuilding(
 	const UBuildingDefinition& Definition,
 	FString& OutError) const
 {
-	OutError.Reset();
-	if (Definition.BuildCost.IsEmpty())
-	{
-		return true;
-	}
-	FCosmTileState* Source = const_cast<UCosmColonySubsystem*>(this)
-		->FindCostSourceTile(Planet, CellIndex, Definition);
-	if (!Source)
-	{
-		// Isolated founding: the seed building is free.
-		return true;
-	}
-	for (const TPair<FName, double>& Cost : Definition.BuildCost)
-	{
-		const double Required = FMath::Max(0.0, Cost.Value);
-		if (Required <= 0.0)
-		{
-			continue;
-		}
-		if (Source->Inventory.FindRef(Cost.Key) + 1.0e-6 < Required)
-		{
-			OutError = FString::Printf(
-				TEXT("Not enough %s (need %.1f)"), *Cost.Key.ToString(), Required);
-			return false;
-		}
-	}
-	return true;
+	FCosmTileState* Source = nullptr;
+	return const_cast<UCosmColonySubsystem*>(this)->FindCostSourceTile(
+		Planet, CellIndex, Definition, Source, OutError);
 }
 
 bool UCosmColonySubsystem::ConsumeBuildingCost(
@@ -1054,28 +1754,23 @@ bool UCosmColonySubsystem::ConsumeBuildingCost(
 	const UBuildingDefinition& Definition,
 	FString& OutError)
 {
-	if (!CanAffordBuilding(Planet, CellIndex, Definition, OutError))
+	FCosmTileState* Source = nullptr;
+	if (!FindCostSourceTile(Planet, CellIndex, Definition, Source, OutError))
 	{
 		return false;
 	}
-	FCosmTileState* Source = FindCostSourceTile(Planet, CellIndex, Definition);
-	if (!Source)
+	if (Source)
 	{
-		return true;
-	}
-	for (const TPair<FName, double>& Cost : Definition.BuildCost)
-	{
-		const double Required = FMath::Max(0.0, Cost.Value);
-		if (Required <= 0.0)
+		const FName BodyName = GetBodyName(Planet);
+		for (const TPair<FName, double>& Cost : Definition.BuildCost)
 		{
-			continue;
+			if (Cost.Value > 0.0)
+			{
+				DebitStock(*Source, Cost.Key, Cost.Value,
+					GetTileHeldStock(BodyName, Source->Id, Cost.Key));
+			}
 		}
-		double& Stock = Source->Inventory.FindOrAdd(Cost.Key);
-		Stock = FMath::Max(0.0, Stock - Required);
-		if (Stock <= 1.0e-9)
-		{
-			Source->Inventory.Remove(Cost.Key);
-		}
+		++StateRevision;
 	}
 	return true;
 }
@@ -1129,114 +1824,305 @@ void UCosmColonySubsystem::ProcessShipments(
 	}
 }
 
-void UCosmColonySubsystem::RunProduction(
-	FCosmBodyColonyState& Body,
-	FName BodyName,
-	double DeltaSec,
-	const FCosmStorageCache& Cache)
+
+void UCosmColonySubsystem::ProcessFreightArrivals(
+	FCosmBodyColonyState& Body, const FCosmStorageCache& Cache)
 {
-	if (DeltaSec <= 0.0)
+	if (Body.FreightBatches.IsEmpty())
 	{
 		return;
 	}
 
-	ACosmPlanetActor* Planet = FindPlanetByName(BodyName);
-	if (Planet)
+	TSet<FGuid> BlockedLanes;
+	for (FCosmFreightBatch& Batch : Body.FreightBatches)
 	{
-		for (TPair<FCosmTileId, FCosmTileState>& Pair : Body.Tiles)
-		{
-			if (!Pair.Value.ColonyId.IsNone() && !Pair.Value.bDepositsInitialized)
-			{
-				InitializeTileDeposits(Planet, Pair.Key.CellIndex, Pair.Value);
-			}
-		}
-	}
-
-	TArray<FGuid> BuildingIds;
-	BuildingIds.Reserve(BuildingRuntimes.Num());
-	for (const TPair<FGuid, FCosmBuildingRuntime>& Pair : BuildingRuntimes)
-	{
-		if (Pair.Value.BodyName == BodyName)
-		{
-			BuildingIds.Add(Pair.Key);
-		}
-	}
-	BuildingIds.Sort([](const FGuid& A, const FGuid& B)
-	{
-		return A.ToString(EGuidFormats::Digits) < B.ToString(EGuidFormats::Digits);
-	});
-
-	for (const FGuid& BuildingId : BuildingIds)
-	{
-		FCosmBuildingRuntime* Runtime = BuildingRuntimes.Find(BuildingId);
-		if (!Runtime || Runtime->State != EConstructionState::Active)
+		if (Batch.Amount <= 0.0 || Body.EconomyTimeSec + StockDust < Batch.ArriveEconomySec)
 		{
 			continue;
 		}
-		const UBuildingDefinition* Definition =
-			FindBuildingDefinition(Runtime->DefinitionId);
-		FCosmTileState* Tile = Body.Tiles.Find(Runtime->TileId);
+
+		FCosmTileState* Destination = Body.Tiles.Find(Batch.To);
+		const double Room = Destination && !Destination->ColonyId.IsNone()
+			? GetStorageFromCache(Cache, Batch.To, Batch.ResourceId)
+				- Destination->Inventory.FindRef(Batch.ResourceId)
+			: 0.0;
+		if (Room <= StockDust)
+		{
+			BlockedLanes.Add(Batch.LaneId);
+			continue;
+		}
+
+		const double Delivered = FMath::Min(Room, Batch.Amount);
+		Destination->Inventory.FindOrAdd(Batch.ResourceId) += Delivered;
+		Batch.Amount -= Delivered;
+		if (Batch.Amount > StockDust)
+		{
+			BlockedLanes.Add(Batch.LaneId);
+			continue;
+		}
+
+		Batch.Amount = 0.0;
+		if (Batch.bManual)
+		{
+			if (FCosmFreightLane* Lane = FindFreightLane(&Body, Batch.LaneId))
+			{
+				Lane->bVerifiedManualDelivery = true;
+				Lane->LastBlockReason = ECosmBlockReason::None;
+				RecordDelegationVerification(Body.BodyName, ECosmDelegationDomain::Freight,
+					GetFreightLaneScope(Lane->LaneId), Batch.BatchId);
+				RecordDelegationVerification(Body.BodyName, ECosmDelegationDomain::Freight,
+					Lane->ColonyId, Batch.BatchId);
+			}
+		}
+	}
+	Body.FreightBatches.RemoveAll([](const FCosmFreightBatch& Batch)
+	{
+		return Batch.Amount <= 0.0;
+	});
+
+	for (FCosmFreightLane& Lane : Body.FreightLanes)
+	{
+		if (BlockedLanes.Contains(Lane.LaneId))
+		{
+			Lane.LastBlockReason = ECosmBlockReason::DestinationFull;
+		}
+		else if (Lane.LastBlockReason == ECosmBlockReason::DestinationFull)
+		{
+			Lane.LastBlockReason = ECosmBlockReason::None;
+		}
+	}
+}
+
+void UCosmColonySubsystem::AllocateColonyJobs(
+	const FCosmBodyColonyState& Body, const TArray<FGuid>& BuildingIds)
+{
+	struct FJobCandidate
+	{
+		FCosmBuildingRuntime* Runtime = nullptr;
+		int32 Cap = 0;
+		int32 Priority = 0;
+		int32 Locked = 0;
+		int32 SpecializationScore = 0;
+		bool bLifeSupport = false;
+	};
+
+	TMap<FName, TArray<FJobCandidate>> JobsByColony;
+	for (const FGuid& BuildingId : BuildingIds)
+	{
+		FCosmBuildingRuntime& Runtime = BuildingRuntimes.FindChecked(BuildingId);
+		const UBuildingDefinition* Definition = FindBuildingDefinition(Runtime.DefinitionId);
+		const FCosmBuildingPolicy* Policy = Body.BuildingPolicies.Find(BuildingId);
+		const FCosmTileState* Tile = Body.Tiles.Find(Runtime.TileId);
+		const FCosmColony* Colony = Tile ? FindColonyById(&Body, Tile->ColonyId) : nullptr;
+		const bool bRequiresWorkforce = Colony && (Colony->bUsesWorkforce || Colony->Population.ResidentPop > 0);
+		Runtime.AssignedWorkers = 0;
+		Runtime.RequiredWorkers = Definition && bRequiresWorkforce ? FMath::Max(0,
+			Definition->GetEffectiveRequiredJobs(GetActiveMethodId(*Definition, Policy))) : 0;
+		Runtime.StaffingRatio = Runtime.RequiredWorkers == 0 ? 1.0 : 0.0;
+		if (Runtime.RequiredWorkers == 0 || !Tile || Tile->ColonyId.IsNone())
+		{
+			continue;
+		}
+
+		FJobCandidate& Job = JobsByColony.FindOrAdd(Tile->ColonyId).AddDefaulted_GetRef();
+		Job.Runtime = &Runtime;
+		Job.Cap = Policy && Policy->MaxWorkersCap >= 0
+			? FMath::Min(Runtime.RequiredWorkers, Policy->MaxWorkersCap) : Runtime.RequiredWorkers;
+		Job.Priority = Policy ? Policy->Priority : 0;
+		Job.Locked = Policy ? Policy->LockedWorkers : 0;
+		Job.bLifeSupport = Definition->bLifeSupportPriority;
+
+		const ECosmColonyDesignation Designation = Colony
+			? Colony->Designation : ECosmColonyDesignation::None;
+		if (Runtime.DefinitionId == TEXT("MetalMine") || Runtime.DefinitionId == TEXT("Mine"))
+		{
+			Job.SpecializationScore = (Designation == ECosmColonyDesignation::MiningOutpost)
+				+ (Tile->Specialization == ECosmDistrictSpecialization::Extraction);
+		}
+		else if (Runtime.DefinitionId == TEXT("ProductionZone") || Runtime.DefinitionId == TEXT("ResearchLab")
+			|| Runtime.DefinitionId == TEXT("ConcretePlant"))
+		{
+			Job.SpecializationScore = (Designation == ECosmColonyDesignation::IndustrialColony)
+				+ (Tile->Specialization == ECosmDistrictSpecialization::Industry);
+		}
+	}
+
+	if (JobsByColony.IsEmpty())
+	{
+		return;
+	}
+
+	for (const FCosmColony& Colony : Body.Colonies)
+	{
+		TArray<FJobCandidate>* Jobs = JobsByColony.Find(Colony.ColonyId);
+		if (!Jobs || Colony.Population.EmployablePop <= 0)
+		{
+			continue;
+		}
+
+		int32 FreeWorkers = Colony.Population.EmployablePop;
+		auto Assign = [&FreeWorkers](const FJobCandidate& Job, int32 Target)
+		{
+			const int32 Added = FMath::Min(FreeWorkers, FMath::Max(0, Target - Job.Runtime->AssignedWorkers));
+			Job.Runtime->AssignedWorkers += Added;
+			FreeWorkers -= Added;
+		};
+		Jobs->Sort([](const FJobCandidate& A, const FJobCandidate& B)
+		{
+			return A.Priority != B.Priority ? A.Priority > B.Priority
+				: A.Runtime->InstanceId < B.Runtime->InstanceId;
+		});
+		for (const FJobCandidate& Job : *Jobs)
+		{
+			if (Job.bLifeSupport)
+			{
+				Assign(Job, Job.Cap);
+			}
+		}
+		for (const FJobCandidate& Job : *Jobs)
+		{
+			if (Job.Locked > 0)
+			{
+				Assign(Job, FMath::Min(Job.Cap, Job.Locked));
+			}
+		}
+
+		// Life support and explicit worker locks apply in both modes. Delegation
+		// fills remaining jobs from the pool using policy and specialization.
+		if (Colony.bDelegateJobs && FreeWorkers > 0)
+		{
+			Jobs->Sort([](const FJobCandidate& A, const FJobCandidate& B)
+			{
+				if (A.Priority != B.Priority)
+				{
+					return A.Priority > B.Priority;
+				}
+				if (A.SpecializationScore != B.SpecializationScore)
+				{
+					return A.SpecializationScore > B.SpecializationScore;
+				}
+				return A.Runtime->InstanceId < B.Runtime->InstanceId;
+			});
+			for (const FJobCandidate& Job : *Jobs)
+			{
+				Assign(Job, Job.Cap);
+			}
+		}
+		for (const FJobCandidate& Job : *Jobs)
+		{
+			Job.Runtime->StaffingRatio = static_cast<double>(Job.Runtime->AssignedWorkers)
+				/ Job.Runtime->RequiredWorkers;
+		}
+	}
+}
+
+void UCosmColonySubsystem::RunProduction(
+	FCosmBodyColonyState& Body,
+	const TArray<FGuid>& BuildingIds,
+	double DeltaSec,
+	const FCosmStorageCache& Cache)
+{
+	for (const FGuid& BuildingId : BuildingIds)
+	{
+		FCosmBuildingRuntime& Runtime = BuildingRuntimes.FindChecked(BuildingId);
+		const UBuildingDefinition* Definition = FindBuildingDefinition(Runtime.DefinitionId);
+		FCosmTileState* Tile = Body.Tiles.Find(Runtime.TileId);
+		Runtime.bStarved = false;
+		Runtime.BlockReason = ECosmBlockReason::None;
+		Runtime.LastDemandPerSec.Reset();
+		Runtime.LastOutputPerSec.Reset();
 		if (!Definition || !Tile || Tile->ColonyId.IsNone())
 		{
 			continue;
 		}
-
-		bool bCanRun = true;
-		for (const TPair<FName, double>& Consume : Definition->ConsumptionPerSec)
+		if (Runtime.RequiredWorkers > 0 && Runtime.AssignedWorkers == 0)
 		{
-			const double Required = FMath::Max(0.0, Consume.Value) * DeltaSec;
-			if (Required > 0.0
-				&& Tile->Inventory.FindRef(Consume.Key) + 1.0e-6 < Required)
-			{
-				bCanRun = false;
-				break;
-			}
-		}
-		if (!bCanRun)
-		{
-			Runtime->bStarved = true;
+			Runtime.bStarved = true;
+			Runtime.BlockReason = ECosmBlockReason::InsufficientWorkers;
 			continue;
 		}
-		Runtime->bStarved = false;
 
-		for (const TPair<FName, double>& Consume : Definition->ConsumptionPerSec)
+		const FName MethodId = GetActiveMethodId(*Definition, Body.BuildingPolicies.Find(BuildingId));
+		const TMap<FName, double>& Production = Definition->GetEffectiveProduction(MethodId);
+		const TMap<FName, double>& Consumption = Definition->GetEffectiveConsumption(MethodId);
+		TArray<TPair<FName, double>, TInlineAllocator<4>> Outputs;
+		const bool bHasOutputs = !Production.IsEmpty();
+		bool bHasFeasibleOutput = false;
+		bool bDepositDepleted = false;
+		double MaxEffectiveRatio = bHasOutputs ? 0.0 : 1.0;
+		const double StaffedSec = Runtime.StaffingRatio * DeltaSec;
+		for (const TPair<FName, double>& Produce : Production)
 		{
-			const double Required = FMath::Max(0.0, Consume.Value) * DeltaSec;
-			if (Required <= 0.0)
+			const double Desired = Produce.Value * StaffedSec;
+			if (!FMath::IsFinite(Desired) || Desired <= 0.0)
 			{
 				continue;
 			}
-			double& Stock = Tile->Inventory.FindOrAdd(Consume.Key);
-			Stock = FMath::Max(0.0, Stock - Required);
-			if (Stock <= 1.0e-9)
+			const double Capacity = GetStorageFromCache(Cache, Runtime.TileId, Produce.Key);
+			const double Room = FMath::Max(0.0, Capacity - Tile->Inventory.FindRef(Produce.Key));
+			double Effective = FMath::Min(Desired, Room);
+			if (const double* Remaining = Tile->DepositRemaining.Find(Produce.Key))
 			{
-				Tile->Inventory.Remove(Consume.Key);
+				bDepositDepleted |= Room > StockDust && *Remaining <= StockDust;
+				Effective = FMath::Min(Effective, FMath::Max(0.0, *Remaining));
+			}
+			if (Effective > 0.0)
+			{
+				Outputs.Emplace(Produce.Key, Effective);
+				bHasFeasibleOutput |= Effective > StockDust;
+				MaxEffectiveRatio = FMath::Max(MaxEffectiveRatio, Effective / Desired);
 			}
 		}
 
-		for (const TPair<FName, double>& Produce : Definition->ProductionPerSec)
+		if (bHasOutputs && !bHasFeasibleOutput)
 		{
-			double Amount = FMath::Max(0.0, Produce.Value) * DeltaSec;
-			if (Amount <= 0.0)
+			Runtime.BlockReason = bDepositDepleted ? ECosmBlockReason::DepositDepleted
+				: ECosmBlockReason::OutputFull;
+			continue;
+		}
+		const double InputScale = StaffedSec * FMath::Clamp(MaxEffectiveRatio, 0.0, 1.0);
+		for (const TPair<FName, double>& Consume : Consumption)
+		{
+			if (!FMath::IsFinite(Consume.Value) || Consume.Value <= 0.0)
 			{
 				continue;
 			}
-			if (double* Remaining = Tile->DepositRemaining.Find(Produce.Key))
+			const double Required = Consume.Value * InputScale;
+			Runtime.LastDemandPerSec.Add(Consume.Key, Required / DeltaSec);
+			if (GetTileAvailableStock(Body.BodyName, Runtime.TileId, Consume.Key)
+				+ StockTolerance < Required)
 			{
-				Amount = FMath::Min(Amount, FMath::Max(0.0, *Remaining));
-				*Remaining = FMath::Max(0.0, *Remaining - Amount);
+				Runtime.bStarved = true;
+				if (Consume.Key == TEXT("Power"))
+				{
+					Runtime.BlockReason = ECosmBlockReason::InsufficientPower;
+				}
+				else if (Runtime.BlockReason == ECosmBlockReason::None)
+				{
+					Runtime.BlockReason = ECosmBlockReason::InsufficientInputs;
+				}
 			}
-			if (Amount <= 0.0)
+		}
+		if (Runtime.bStarved)
+		{
+			continue;
+		}
+
+		for (const TPair<FName, double>& Consume : Runtime.LastDemandPerSec)
+		{
+			DebitStock(*Tile, Consume.Key, Consume.Value * DeltaSec,
+				GetTileHeldStock(Body.BodyName, Runtime.TileId, Consume.Key));
+		}
+
+		for (const TPair<FName, double>& Output : Outputs)
+		{
+			double& Stock = Tile->Inventory.FindOrAdd(Output.Key);
+			const double Previous = Stock;
+			Stock += Output.Value;
+			Runtime.LastOutputPerSec.Add(Output.Key, (Stock - Previous) / DeltaSec);
+			if (double* Remaining = Tile->DepositRemaining.Find(Output.Key))
 			{
-				continue;
-			}
-			const double Capacity = GetStorageFromCache(
-				Cache, Runtime->TileId, Produce.Key);
-			const double Current = Tile->Inventory.FindRef(Produce.Key);
-			const double Room = FMath::Max(0.0, Capacity - Current);
-			if (Room > 0.0)
-			{
-				Tile->Inventory.FindOrAdd(Produce.Key) += FMath::Min(Amount, Room);
+				*Remaining = FMath::Max(0.0, *Remaining - (Stock - Previous));
 			}
 		}
 	}
@@ -1312,8 +2198,7 @@ void UCosmColonySubsystem::BuildLogisticsEdges(
 		{
 			return A.To.CellIndex < B.To.CellIndex;
 		}
-		return A.RouteId.ToString(EGuidFormats::Digits)
-			< B.RouteId.ToString(EGuidFormats::Digits);
+		return A.RouteId < B.RouteId;
 	});
 }
 
@@ -1322,6 +2207,7 @@ void UCosmColonySubsystem::TransferEdge(
 	const FCosmLogisticsEdge& Edge,
 	double MaxUnits,
 	double NowSec,
+	double ReserveFraction,
 	const FCosmStorageCache& Cache)
 {
 	if (MaxUnits <= 0.0 || Edge.From == Edge.To)
@@ -1334,12 +2220,6 @@ void UCosmColonySubsystem::TransferEdge(
 	{
 		return;
 	}
-
-	const ACosmPlanetActor* Planet = FindPlanetByName(Body.BodyName);
-	const UCosmTileRuleset* Ruleset = Planet
-		? GetRulesetForPlanet(Planet) : nullptr;
-	const double ReserveFraction = Ruleset
-		? FMath::Clamp(Ruleset->TransportReserveFraction, 0.0, 0.9) : 0.10;
 
 	TSet<FName> ResourceSet;
 	TArray<FName> SourceKeys;
@@ -1365,21 +2245,23 @@ void UCosmColonySubsystem::TransferEdge(
 		{
 			break;
 		}
-		const double AStock = A->Inventory.FindRef(ResourceId);
-		const double BStock = B->Inventory.FindRef(ResourceId);
-		if (FMath::Abs(AStock - BStock) <= 1.0e-6)
+		const double AAvail = GetTileAvailableStock(Body.BodyName, A->Id, ResourceId);
+		const double BAvail = GetTileAvailableStock(Body.BodyName, B->Id, ResourceId);
+		if (FMath::Abs(AAvail - BAvail) <= StockTolerance)
 		{
 			continue;
 		}
 
-		FCosmTileState* Source = AStock > BStock ? A : B;
-		FCosmTileState* Destination = AStock > BStock ? B : A;
-		const double SourceStock = FMath::Max(AStock, BStock);
-		const double DestinationStock = FMath::Min(AStock, BStock);
+		FCosmTileState* Source = AAvail > BAvail ? A : B;
+		FCosmTileState* Destination = AAvail > BAvail ? B : A;
+		const double SourceStock = Source->Inventory.FindRef(ResourceId);
+		const double DestinationStock = Destination->Inventory.FindRef(ResourceId);
 		const double DestinationCap =
 			GetStorageFromCache(Cache, Destination->Id, ResourceId);
-		const double Movable = FMath::Max(
-			0.0, SourceStock * (1.0 - ReserveFraction));
+		const double Reserve = FMath::Max(SourceStock * ReserveFraction,
+			Source->LocalReserveFloors.FindRef(ResourceId));
+		const double Movable = FMath::Min(FMath::Max(AAvail, BAvail),
+			FMath::Max(0.0, SourceStock - Reserve));
 		const double Room = FMath::Max(0.0, DestinationCap - DestinationStock);
 		const double Amount = FMath::Min3(Budget, Movable, Room);
 		if (Amount <= 1.0e-9)
@@ -1387,20 +2269,20 @@ void UCosmColonySubsystem::TransferEdge(
 			continue;
 		}
 
-		Source->Inventory.FindOrAdd(ResourceId) = FMath::Max(0.0, SourceStock - Amount);
-		if (Source->Inventory[ResourceId] <= 1.0e-9)
-		{
-			Source->Inventory.Remove(ResourceId);
-		}
+		DebitStock(*Source, ResourceId, Amount,
+			GetTileHeldStock(Body.BodyName, Source->Id, ResourceId));
 		Budget -= Amount;
 
 		if (Edge.LatencySec > 0.01)
 		{
 			FCosmShipment& Shipment = Body.Shipments.AddDefaulted_GetRef();
-			Shipment.ShipmentId = FGuid::NewGuid();
+			// A route dispatches at most one shipment per resource per quantum.
+			Shipment.ShipmentId = FGuid::NewDeterministicGuid(FString::Printf(
+				TEXT("%s/%s"), *Edge.RouteId.ToString(EGuidFormats::Digits),
+				*ResourceId.ToString()), GetEconomyTimeSeed(NowSec));
 			Shipment.RouteId = Edge.RouteId;
-			Shipment.From = Edge.From;
-			Shipment.To = Edge.To;
+			Shipment.From = Source->Id;
+			Shipment.To = Destination->Id;
 			Shipment.ResourceId = ResourceId;
 			Shipment.Amount = Amount;
 			Shipment.DepartUniverseSec = NowSec;
@@ -1414,74 +2296,160 @@ void UCosmColonySubsystem::TransferEdge(
 	}
 }
 
-void UCosmColonySubsystem::RunTransport(
-	FCosmBodyColonyState& Body,
-	double DeltaSec,
-	double NowSec,
-	const FCosmStorageCache& Cache)
-{
-	if (DeltaSec <= 0.0)
-	{
-		return;
-	}
-	ACosmPlanetActor* Planet = FindPlanetByName(Body.BodyName);
-	if (!Planet)
-	{
-		return;
-	}
-	UCosmHexGrid* Grid = GetGrid(Planet);
-	if (!Grid)
-	{
-		return;
-	}
-
-	TArray<FCosmLogisticsEdge> Edges;
-	BuildLogisticsEdges(Body, *Grid, Edges);
-	for (const FCosmLogisticsEdge& Edge : Edges)
-	{
-		TransferEdge(
-			Body, Edge, Edge.CapacityPerSec * DeltaSec, NowSec, Cache);
-	}
-}
-
 void UCosmColonySubsystem::SimulateBodyEconomy(
-	FCosmBodyColonyState& Body, FName BodyName, double DeltaSec)
+	FCosmBodyColonyState& Body, FName BodyName, double DeltaSec, int32 MaxSteps)
 {
-	if (DeltaSec <= 0.0)
+	TArray<FGuid> BuildingIds;
+	bool bHasOngoingWork = !Body.Routes.IsEmpty() || !Body.FreightLanes.IsEmpty()
+		|| Body.Colonies.ContainsByPredicate(
+			[](const FCosmColony& Colony) { return Colony.bDelegateConstruction; });
+	for (const TPair<FGuid, FCosmBuildingRuntime>& Pair : BuildingRuntimes)
 	{
-		return;
-	}
-
-	bool bHasWork = !Body.Routes.IsEmpty() || !Body.Shipments.IsEmpty();
-	if (!bHasWork)
-	{
-		for (const TPair<FGuid, FCosmBuildingRuntime>& Pair : BuildingRuntimes)
+		if (Pair.Value.BodyName == BodyName)
 		{
-			if (Pair.Value.BodyName == BodyName)
+			bHasOngoingWork = true;
+			if (Pair.Value.State == EConstructionState::Active)
 			{
-				bHasWork = true;
-				break;
+				BuildingIds.Add(Pair.Key);
 			}
 		}
 	}
-	if (!bHasWork)
+	if (!bHasOngoingWork && Body.Shipments.IsEmpty() && Body.FreightBatches.IsEmpty())
 	{
 		return;
 	}
 
-	Body.EconomyTimeSec += DeltaSec;
-	const double NowSec = Body.EconomyTimeSec;
+	Body.EconomyRemainderSec += DeltaSec;
+	if (Body.EconomyRemainderSec < FixedEconomyStepSec - 1.0e-9)
+	{
+		if (DeltaSec > 0.0)
+		{
+			++StateRevision;
+		}
+		return;
+	}
 
+	BuildingIds.Sort();
 	FCosmStorageCache Cache;
 	BuildStorageCache(Body, BodyName, Cache);
-	ProcessShipments(Body, NowSec, Cache);
-	RunProduction(Body, BodyName, DeltaSec, Cache);
-	RunTransport(Body, DeltaSec, NowSec, Cache);
+
+	TArray<FCosmLogisticsEdge> Edges;
+	TArray<FCosmFreightLane*> FreightLanes;
+	for (FCosmFreightLane& Lane : Body.FreightLanes)
+	{
+		if (Lane.bAutoEnabled && Lane.bVerifiedManualDelivery)
+		{
+			FreightLanes.Add(&Lane);
+		}
+	}
+	FreightLanes.Sort([](const FCosmFreightLane& A, const FCosmFreightLane& B)
+	{
+		return A.LaneId < B.LaneId;
+	});
+
+	double ReserveFraction = 0.10;
+	const ACosmPlanetActor* Planet = FindPlanetByName(BodyName);
+	if (Planet)
+	{
+		if (const UCosmTileRuleset* Ruleset = GetRulesetForPlanet(Planet))
+		{
+			ReserveFraction = FMath::Clamp(Ruleset->TransportReserveFraction, 0.0, 0.9);
+		}
+		if (const UCosmHexGrid* Grid = GetGrid(Planet))
+		{
+			BuildLogisticsEdges(Body, *Grid, Edges);
+		}
+		for (TPair<FCosmTileId, FCosmTileState>& Pair : Body.Tiles)
+		{
+			if (!Pair.Value.ColonyId.IsNone() && !Pair.Value.bDepositsInitialized)
+			{
+				InitializeTileDeposits(Planet, Pair.Key.CellIndex, Pair.Value);
+			}
+		}
+	}
+
+	// Retain work beyond this tick's budget for later ticks and saves.
+	for (int32 Step = 0; Step < MaxSteps && Body.EconomyRemainderSec >= FixedEconomyStepSec - 1.0e-9; ++Step)
+	{
+		Body.EconomyRemainderSec -= FixedEconomyStepSec;
+		if (Body.EconomyRemainderSec < 1.0e-9)
+		{
+			Body.EconomyRemainderSec = 0.0;
+		}
+		Body.EconomyTimeSec += FixedEconomyStepSec;
+		ProcessShipments(Body, Body.EconomyTimeSec, Cache);
+		ProcessFreightArrivals(Body, Cache);
+		AllocateColonyJobs(Body, BuildingIds);
+		RunProduction(Body, BuildingIds, FixedEconomyStepSec, Cache);
+		for (const FCosmLogisticsEdge& Edge : Edges)
+		{
+			TransferEdge(Body, Edge, Edge.CapacityPerSec * FixedEconomyStepSec,
+				Body.EconomyTimeSec, ReserveFraction, Cache);
+		}
+		for (FCosmFreightLane* Lane : FreightLanes)
+		{
+			const FCosmColony* Colony = FindColonyById(&Body, Lane->ColonyId);
+			if (Colony && Colony->bDelegateFreight)
+			{
+				FGuid BatchId;
+				ECosmBlockReason Reason;
+				FString Error;
+				DispatchFreightBatch(Body, *Lane, false, BatchId, Reason, Error);
+			}
+		}
+
+		bool bBuilt = false;
+		for (FCosmColony& Colony : Body.Colonies)
+		{
+			if (!Planet || !Colony.bDelegateConstruction
+				|| Body.EconomyTimeSec - Colony.LastDelegatedBuildEconomySec + StockDust
+					< DelegatedBuildCooldownSec
+				|| !IsDelegationVerified(BodyName, ECosmDelegationDomain::Construction, Colony.ColonyId))
+			{
+				continue;
+			}
+
+			FCosmTileId TileId;
+			FName DefinitionId;
+			ECosmBlockReason Reason;
+			if (EvaluateNextDelegatedBuild(Planet, Colony.ColonyId, TileId, DefinitionId, Reason))
+			{
+				const UBuildingDefinition* Definition = FindOrCreateDelegatedBuildingDefinition(DefinitionId);
+				const FGuid BuildingId = FGuid::NewDeterministicGuid(FString::Printf(
+					TEXT("%s/%s/DelegatedBuild"), *BodyName.ToString(), *Colony.ColonyId.ToString()),
+					GetEconomyTimeSeed(Body.EconomyTimeSec));
+				FName PlacedColonyId;
+				FString Error;
+				if (SubmitBuildingPlacement(Planet, TileId.CellIndex, BuildingId, *Definition,
+					PlacedColonyId, Error))
+				{
+					Body.Tiles.FindChecked(TileId).DelegatedBuildingDefinitions.Add(BuildingId, DefinitionId);
+					RegisterBuildingRecord(BodyName, TileId, BuildingId, *Definition);
+					Colony.LastDelegatedBuildEconomySec = Body.EconomyTimeSec;
+					BuildingIds.Add(BuildingId);
+					bBuilt = true;
+				}
+			}
+		}
+		if (bBuilt)
+		{
+			BuildingIds.Sort();
+			BuildStorageCache(Body, BodyName, Cache);
+		}
+		++StateRevision;
+
+		// A body that only had cargo in transit may become idle between quanta.
+		if (!bHasOngoingWork && Body.Shipments.IsEmpty() && Body.FreightBatches.IsEmpty())
+		{
+			Body.EconomyRemainderSec = 0.0;
+			break;
+		}
+	}
 }
 
-void UCosmColonySubsystem::SimulateEconomy(double DeltaUniverseSec)
+void UCosmColonySubsystem::SimulateEconomy(double DeltaUniverseSec, int32 MaxStepsPerBody)
 {
-	if (DeltaUniverseSec <= 0.0)
+	if (!FMath::IsFinite(DeltaUniverseSec) || DeltaUniverseSec < 0.0 || MaxStepsPerBody <= 0)
 	{
 		return;
 	}
@@ -1496,9 +2464,188 @@ void UCosmColonySubsystem::SimulateEconomy(double DeltaUniverseSec)
 	{
 		if (FCosmBodyColonyState* Body = Bodies.Find(BodyName))
 		{
-			SimulateBodyEconomy(*Body, BodyName, DeltaUniverseSec);
+			SimulateBodyEconomy(*Body, BodyName, DeltaUniverseSec, MaxStepsPerBody);
 		}
 	}
+}
+
+
+bool UCosmColonySubsystem::CreateFreightLane(
+	const ACosmPlanetActor* Planet, const FCosmTileId& From, const FCosmTileId& To,
+	FName ResourceId, double BatchSize, double LatencySec, double CooldownSec,
+	double SourceReserveFloor, FGuid& OutLaneId, FString& OutError)
+{
+	OutLaneId.Invalidate();
+	OutError.Reset();
+	const UCosmHexGrid* Grid = GetGrid(Planet);
+	FCosmBodyColonyState* Body = FindBodyState(GetBodyName(Planet));
+	const FCosmTileState* Source = Body ? Body->Tiles.Find(From) : nullptr;
+	const FCosmTileState* Destination = Body ? Body->Tiles.Find(To) : nullptr;
+	if (!Grid || From == To || From.Frequency != Grid->GetFrequency()
+		|| To.Frequency != Grid->GetFrequency() || !From.IsValid() || !To.IsValid()
+		|| From.CellIndex >= Grid->GetCellCount() || To.CellIndex >= Grid->GetCellCount()
+		|| !Source || !Destination || Source->ColonyId.IsNone() || Destination->ColonyId.IsNone())
+	{
+		OutError = TEXT("Freight requires two distinct claimed districts on this body");
+		return false;
+	}
+	if (ResourceId.IsNone() || !FMath::IsFinite(BatchSize) || BatchSize <= 0.0
+		|| !FMath::IsFinite(LatencySec) || LatencySec < 0.0
+		|| !FMath::IsFinite(CooldownSec) || CooldownSec < 0.0
+		|| !FMath::IsFinite(SourceReserveFloor) || SourceReserveFloor < 0.0)
+	{
+		OutError = TEXT("Invalid freight resource, batch size, timing or reserve");
+		return false;
+	}
+
+	FCosmFreightLane& Lane = Body->FreightLanes.AddDefaulted_GetRef();
+	Lane.LaneId = FGuid::NewGuid();
+	Lane.ColonyId = Source->ColonyId;
+	Lane.From = From;
+	Lane.To = To;
+	Lane.ResourceId = ResourceId;
+	Lane.BatchSize = BatchSize;
+	Lane.LatencySec = LatencySec;
+	Lane.CooldownSec = CooldownSec;
+	Lane.SourceReserveFloor = SourceReserveFloor;
+	OutLaneId = Lane.LaneId;
+	++StateRevision;
+	return true;
+}
+
+bool UCosmColonySubsystem::SetFreightLaneAuto(
+	FName BodyName, const FGuid& LaneId, bool bAutoEnabled, FString& OutError)
+{
+	OutError.Reset();
+	FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	FCosmFreightLane* Lane = FindFreightLane(Body, LaneId);
+	if (!Lane)
+	{
+		OutError = TEXT("Unknown freight lane");
+		return false;
+	}
+
+	FCosmColony* Colony = FindColonyById(Body, Lane->ColonyId);
+	if (bAutoEnabled && (!Colony || !Lane->bVerifiedManualDelivery
+		|| !IsDelegationVerified(BodyName, ECosmDelegationDomain::Freight, GetFreightLaneScope(LaneId))
+		|| !IsDelegationVerified(BodyName, ECosmDelegationDomain::Freight, Lane->ColonyId)))
+	{
+		OutError = TEXT("Deliver a manual batch before enabling automatic freight");
+		return false;
+	}
+
+	const bool bEnableDelegation = bAutoEnabled && !Colony->bDelegateFreight;
+	if (Lane->bAutoEnabled != bAutoEnabled || bEnableDelegation)
+	{
+		Lane->bAutoEnabled = bAutoEnabled;
+		if (bEnableDelegation)
+		{
+			Colony->bDelegateFreight = true;
+		}
+		++StateRevision;
+	}
+	return true;
+}
+
+bool UCosmColonySubsystem::DispatchFreightBatch(
+	FName BodyName, const FGuid& LaneId, bool bManual, FGuid& OutBatchId,
+	ECosmBlockReason& OutBlockReason, FString& OutError)
+{
+	FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	if (FCosmFreightLane* Lane = FindFreightLane(Body, LaneId))
+	{
+		return DispatchFreightBatch(*Body, *Lane, bManual, OutBatchId, OutBlockReason, OutError);
+	}
+	OutBatchId.Invalidate();
+	OutBlockReason = ECosmBlockReason::None;
+	OutError = TEXT("Unknown freight lane");
+	return false;
+}
+
+bool UCosmColonySubsystem::DispatchFreightBatch(
+	FCosmBodyColonyState& Body, FCosmFreightLane& Lane, bool bManual, FGuid& OutBatchId,
+	ECosmBlockReason& OutBlockReason, FString& OutError)
+{
+	OutBatchId.Invalidate();
+	OutBlockReason = ECosmBlockReason::None;
+	OutError.Reset();
+
+	auto SetDispatchStatus = [&](ECosmBlockReason Reason)
+	{
+		OutBlockReason = Reason;
+		// An arrived batch waiting for space takes precedence until it unloads.
+		if (Lane.LastBlockReason != ECosmBlockReason::DestinationFull
+			&& Lane.LastBlockReason != Reason)
+		{
+			Lane.LastBlockReason = Reason;
+			++StateRevision;
+		}
+	};
+
+	const double NowSec = Body.EconomyTimeSec;
+	if (!bManual)
+	{
+		const FCosmColony* Colony = FindColonyById(&Body, Lane.ColonyId);
+		if (!Lane.bAutoEnabled || !Lane.bVerifiedManualDelivery || !Colony || !Colony->bDelegateFreight
+			|| !IsDelegationVerified(Body.BodyName, ECosmDelegationDomain::Freight, Lane.ColonyId)
+			|| !IsDelegationVerified(Body.BodyName, ECosmDelegationDomain::Freight,
+				GetFreightLaneScope(Lane.LaneId)))
+		{
+			SetDispatchStatus(ECosmBlockReason::DelegationLocked);
+			OutError = TEXT("Freight delegation is disabled or unverified");
+			return false;
+		}
+		if (NowSec - Lane.LastDispatchEconomySec + StockDust < Lane.CooldownSec)
+		{
+			SetDispatchStatus(ECosmBlockReason::LaneCapacityFull);
+			OutError = TEXT("Freight lane is waiting for its next departure");
+			return false;
+		}
+	}
+
+	FCosmTileState* Source = Body.Tiles.Find(Lane.From);
+	const FCosmTileState* Destination = Body.Tiles.Find(Lane.To);
+	if (!Source || Source->ColonyId != Lane.ColonyId || !Destination || Destination->ColonyId.IsNone())
+	{
+		OutError = TEXT("Freight lane endpoints must still be claimed");
+		return false;
+	}
+
+	const double Movable = GetTileAvailableStock(Body.BodyName, Lane.From, Lane.ResourceId)
+		- Lane.SourceReserveFloor;
+	if (Movable <= 0.0 || Movable + StockTolerance < Lane.BatchSize)
+	{
+		SetDispatchStatus(ECosmBlockReason::InsufficientInputs);
+		OutError = TEXT("Insufficient available freight above the source reserve");
+		return false;
+	}
+
+	const double Amount = FMath::Min(Lane.BatchSize, Movable);
+	const FString LaneKey = Lane.LaneId.ToString(EGuidFormats::Digits);
+	const uint64 TimeSeed = GetEconomyTimeSeed(NowSec);
+	OutBatchId = FGuid::NewDeterministicGuid(LaneKey, TimeSeed);
+	// Multiple manual orders can depart the same lane in one economy second.
+	for (int32 Suffix = 1; Body.FreightBatches.ContainsByPredicate(
+		[&OutBatchId](const FCosmFreightBatch& Batch) { return Batch.BatchId == OutBatchId; }); ++Suffix)
+	{
+		OutBatchId = FGuid::NewDeterministicGuid(FString::Printf(TEXT("%s/%d"), *LaneKey, Suffix), TimeSeed);
+	}
+
+	DebitStock(*Source, Lane.ResourceId, Amount, GetTileHeldStock(Body.BodyName, Lane.From, Lane.ResourceId));
+	Lane.LastDispatchEconomySec = NowSec;
+	FCosmFreightBatch& Batch = Body.FreightBatches.AddDefaulted_GetRef();
+	Batch.BatchId = OutBatchId;
+	Batch.LaneId = Lane.LaneId;
+	Batch.From = Lane.From;
+	Batch.To = Lane.To;
+	Batch.ResourceId = Lane.ResourceId;
+	Batch.Amount = Amount;
+	Batch.DepartEconomySec = NowSec;
+	Batch.ArriveEconomySec = NowSec + Lane.LatencySec;
+	Batch.bManual = bManual;
+	SetDispatchStatus(ECosmBlockReason::None);
+	++StateRevision;
+	return true;
 }
 
 bool UCosmColonySubsystem::CreateRoute(
@@ -1565,6 +2712,7 @@ bool UCosmColonySubsystem::CreateRoute(
 	Route.LatencySec = (Ruleset ? Ruleset->RouteLatencyPerHopSec : 2.0)
 		* FMath::Max(0, Path.Num() - 1);
 	Body->MarkNetworkDirty();
+	++StateRevision;
 
 	OutRouteId = Route.PersistentId;
 	return true;
@@ -1601,6 +2749,7 @@ bool UCosmColonySubsystem::RemoveRoute(
 			Body->Shipments.RemoveAt(Index);
 		}
 		Body->MarkNetworkDirty();
+		++StateRevision;
 		return true;
 	}
 	return false;
@@ -1804,6 +2953,7 @@ void UCosmColonySubsystem::AdvanceBackgroundSimulation(double DeltaUniverseSec)
 			continue;
 		}
 		Body->SimulatedUniverseSec += DeltaUniverseSec;
+		++StateRevision;
 
 		if (Body->Colonies.IsEmpty())
 		{
@@ -1880,6 +3030,10 @@ FCosmColonySummary UCosmColonySubsystem::GetBodySummary(FName BodyName) const
 	{
 		Summary.InTransitUnits += FMath::Max(0.0, Shipment.Amount);
 	}
+	for (const FCosmFreightBatch& Batch : Body->FreightBatches)
+	{
+		Summary.InTransitUnits += FMath::Max(0.0, Batch.Amount);
+	}
 	Summary.StarvedBuildings = GetStarvedBuildingCount(BodyName);
 
 	Summary.ColonyCount = Body->Colonies.Num();
@@ -1902,6 +3056,212 @@ FCosmColonySummary UCosmColonySubsystem::GetBodySummary(FName BodyName) const
 	}
 	Summary.SimulatedUniverseSec = Body->SimulatedUniverseSec;
 	return Summary;
+}
+
+
+bool UCosmColonySubsystem::GetColonyDashboardView(
+	const ACosmPlanetActor* Planet, int32 SelectedCellIndex, FCosmColonyDashboardView& OutView) const
+{
+	OutView = FCosmColonyDashboardView();
+	const FName BodyName = GetBodyName(Planet);
+	const UCosmHexGrid* Grid = const_cast<UCosmColonySubsystem*>(this)->GetGrid(Planet);
+	if (BodyName.IsNone() || !Grid || SelectedCellIndex < INDEX_NONE
+		|| SelectedCellIndex >= Grid->GetCellCount())
+	{
+		return false;
+	}
+
+	OutView.StateRevision = StateRevision;
+	OutView.BodyName = BodyName;
+	const FCosmColonySummary Summary = GetBodySummary(BodyName);
+	OutView.ColonyCount = Summary.ColonyCount;
+	OutView.DistrictCount = Summary.DistrictCount;
+	OutView.SurveyedCount = Summary.SurveyedCount;
+	OutView.BuildingCount = Summary.BuildingCount;
+	OutView.RouteCount = Summary.RouteCount;
+	OutView.StarvedBuildings = Summary.StarvedBuildings;
+	OutView.TotalInTransitUnits = Summary.InTransitUnits;
+
+	if (SelectedCellIndex == INDEX_NONE)
+	{
+		return true;
+	}
+	OutView.SelectedTile = FCosmTileId{ Grid->GetFrequency(), SelectedCellIndex };
+	const FCosmBodyColonyState* Body = FindBodyState(BodyName);
+	const FCosmTileState* SelectedTile = Body ? Body->Tiles.Find(OutView.SelectedTile) : nullptr;
+	const FCosmColony* Colony = SelectedTile ? FindColonyById(Body, SelectedTile->ColonyId) : nullptr;
+	if (!Colony)
+	{
+		return true;
+	}
+
+	OutView.SelectedColonyId = Colony->ColonyId;
+	OutView.Designation = Colony->Designation;
+	OutView.DistrictSpecialization = SelectedTile->Specialization;
+	OutView.Population = Colony->Population;
+	OutView.HousingCapacity = GetColonyHousingCapacity(BodyName, Colony->ColonyId);
+	OutView.bConstructionDelegated = Colony->bDelegateConstruction;
+	OutView.bJobsDelegated = Colony->bDelegateJobs;
+	OutView.bFreightDelegated = Colony->bDelegateFreight;
+	OutView.bConstructionVerified = IsDelegationVerified(BodyName,
+		ECosmDelegationDomain::Construction, Colony->ColonyId);
+	OutView.bJobsVerified = IsDelegationVerified(BodyName, ECosmDelegationDomain::Jobs, Colony->ColonyId);
+	OutView.bFreightVerified = IsDelegationVerified(BodyName, ECosmDelegationDomain::Freight, Colony->ColonyId);
+	FCosmTileId NextBuildTile;
+	EvaluateNextDelegatedBuild(Planet, Colony->ColonyId, NextBuildTile,
+		OutView.NextDelegatedBuildId, OutView.NextBuildBlockReason);
+
+	FCosmStorageCache Cache;
+	BuildStorageCache(*Body, BodyName, Cache);
+	TMap<FName, FCosmResourceFlowView> Flows;
+	for (const TPair<FName, double>& Resource : SelectedTile->Inventory)
+	{
+		Flows.FindOrAdd(Resource.Key).OnHand = Resource.Value;
+	}
+	if (const TMap<FName, double>* Capacity = Cache.Find(OutView.SelectedTile))
+	{
+		for (const TPair<FName, double>& Resource : *Capacity)
+		{
+			if (Resource.Key != TEXT("*"))
+			{
+				Flows.FindOrAdd(Resource.Key);
+			}
+		}
+	}
+	for (const FCosmStockReservation& Reservation : Body->Reservations)
+	{
+		if (Reservation.State == ECosmReservationState::Held && Reservation.TileId == OutView.SelectedTile)
+		{
+			for (const TPair<FName, double>& Resource : Reservation.Amounts)
+			{
+				Flows.FindOrAdd(Resource.Key).Held += GetReservedAmount(Reservation, Resource.Key);
+			}
+		}
+	}
+
+	int64 TotalJobSlots = 0;
+	for (const TPair<FGuid, FCosmBuildingRuntime>& Pair : BuildingRuntimes)
+	{
+		const FCosmBuildingRuntime& Runtime = Pair.Value;
+		const FCosmTileState* Tile = Body->Tiles.Find(Runtime.TileId);
+		if (Runtime.BodyName != BodyName || !Tile || Tile->ColonyId != Colony->ColonyId)
+		{
+			continue;
+		}
+
+		const UBuildingDefinition* Definition = FindBuildingDefinition(Runtime.DefinitionId);
+		if (!Definition)
+		{
+			continue;
+		}
+		const FCosmBuildingPolicy* Policy = Body->BuildingPolicies.Find(Pair.Key);
+		const FName MethodId = GetActiveMethodId(*Definition, Policy);
+		const bool bActive = Runtime.State == EConstructionState::Active;
+		const int32 Required = FMath::Max(0, Definition->GetEffectiveRequiredJobs(MethodId));
+		if (bActive)
+		{
+			TotalJobSlots += Required;
+			OutView.AssignedWorkers += Runtime.AssignedWorkers;
+		}
+		if (Runtime.TileId != OutView.SelectedTile)
+		{
+			continue;
+		}
+
+		FCosmBuildingStatusView& Status = OutView.DistrictBuildings.AddDefaulted_GetRef();
+		Status.BuildingId = Pair.Key;
+		Status.DefinitionId = Runtime.DefinitionId;
+		Status.DisplayName = Definition->DisplayName;
+		Status.State = Runtime.State;
+		Status.ActiveMethodId = MethodId;
+		Status.RequiredWorkers = Required;
+		Status.AssignedWorkers = bActive ? Runtime.AssignedWorkers : 0;
+		Status.BlockReason = bActive ? Runtime.BlockReason : ECosmBlockReason::None;
+		if (Policy)
+		{
+			Status.LockedWorkers = Policy->LockedWorkers;
+			Status.MaxWorkersCap = Policy->MaxWorkersCap;
+		}
+		for (const FCosmProductionMethod& Method : Definition->ProductionMethods)
+		{
+			Status.AvailableMethodIds.Add(Method.MethodId);
+		}
+		if (!bActive)
+		{
+			continue;
+		}
+		for (const TPair<FName, double>& Demand : Definition->GetEffectiveConsumption(MethodId))
+		{
+			Flows.FindOrAdd(Demand.Key).DemandPerSec += Runtime.LastDemandPerSec.FindRef(Demand.Key);
+		}
+		for (const TPair<FName, double>& Output : Definition->GetEffectiveProduction(MethodId))
+		{
+			Flows.FindOrAdd(Output.Key).ActualOutputPerSec += Runtime.LastOutputPerSec.FindRef(Output.Key);
+		}
+	}
+	OutView.TotalJobSlots = static_cast<int32>(FMath::Min<int64>(TotalJobSlots, MAX_int32));
+	OutView.FreeWorkers = FMath::Max(0, Colony->Population.EmployablePop - OutView.AssignedWorkers);
+	OutView.DistrictBuildings.Sort([](const FCosmBuildingStatusView& A, const FCosmBuildingStatusView& B)
+	{
+		return A.BuildingId < B.BuildingId;
+	});
+
+	for (const FCosmShipment& Shipment : Body->Shipments)
+	{
+		if (Shipment.To == OutView.SelectedTile)
+		{
+			Flows.FindOrAdd(Shipment.ResourceId).InTransit += Shipment.Amount;
+		}
+	}
+	TMap<FGuid, double> InTransitByLane;
+	for (const FCosmFreightBatch& Batch : Body->FreightBatches)
+	{
+		InTransitByLane.FindOrAdd(Batch.LaneId) += Batch.Amount;
+		if (Batch.To == OutView.SelectedTile)
+		{
+			Flows.FindOrAdd(Batch.ResourceId).InTransit += Batch.Amount;
+		}
+	}
+	for (const FCosmFreightLane& Lane : Body->FreightLanes)
+	{
+		const FCosmTileState* Destination = Body->Tiles.Find(Lane.To);
+		if (Lane.ColonyId != Colony->ColonyId && (!Destination || Destination->ColonyId != Colony->ColonyId))
+		{
+			continue;
+		}
+
+		FCosmFreightLaneView& LaneView = OutView.FreightLanes.AddDefaulted_GetRef();
+		LaneView.LaneId = Lane.LaneId;
+		LaneView.From = Lane.From;
+		LaneView.To = Lane.To;
+		LaneView.ResourceId = Lane.ResourceId;
+		LaneView.BatchSize = Lane.BatchSize;
+		LaneView.LatencySec = Lane.LatencySec;
+		LaneView.SourceReserveFloor = Lane.SourceReserveFloor;
+		LaneView.bVerified = Lane.bVerifiedManualDelivery && IsDelegationVerified(BodyName,
+			ECosmDelegationDomain::Freight, GetFreightLaneScope(Lane.LaneId));
+		LaneView.bAutoEnabled = Lane.bAutoEnabled;
+		LaneView.InTransitAmount = InTransitByLane.FindRef(Lane.LaneId);
+		LaneView.LastBlockReason = Lane.LastBlockReason;
+	}
+	OutView.FreightLanes.Sort([](const FCosmFreightLaneView& A, const FCosmFreightLaneView& B)
+	{
+		return A.LaneId < B.LaneId;
+	});
+
+	for (TPair<FName, FCosmResourceFlowView>& Pair : Flows)
+	{
+		FCosmResourceFlowView& Flow = Pair.Value;
+		Flow.ResourceId = Pair.Key;
+		Flow.Available = FMath::Max(0.0, Flow.OnHand - Flow.Held);
+		Flow.Capacity = GetStorageFromCache(Cache, OutView.SelectedTile, Pair.Key);
+		OutView.ResourceFlows.Add(MoveTemp(Flow));
+	}
+	OutView.ResourceFlows.Sort([](const FCosmResourceFlowView& A, const FCosmResourceFlowView& B)
+	{
+		return A.ResourceId.LexicalLess(B.ResourceId);
+	});
+	return true;
 }
 
 TArray<FCosmColonySummary> UCosmColonySubsystem::GetAllBodySummaries() const
@@ -1952,7 +3312,8 @@ void UCosmColonySubsystem::RestoreSnapshot(
 			FCosmBodyColonyState Copy = State;
 			Copy.bNetworkDirty = true;
 			Copy.NetworkParent.Reset();
-			Bodies.Add(Copy.BodyName, MoveTemp(Copy));
+			RestoreDelegatedBuildingRecords(Bodies.Add(Copy.BodyName, MoveTemp(Copy)));
+			++StateRevision;
 		}
 	}
 	// Prime the background clock against the current universe time so a
@@ -1992,12 +3353,17 @@ void UCosmColonySubsystem::RestoreBodyStates(
 				Route.LatencySec = 0.0;
 			}
 		}
-		Bodies.Add(Copy.BodyName, MoveTemp(Copy));
+		RestoreDelegatedBuildingRecords(Bodies.Add(Copy.BodyName, MoveTemp(Copy)));
 	}
+	++StateRevision;
 }
 
 void UCosmColonySubsystem::ClearColonyState()
 {
+	if (!Bodies.IsEmpty() || !BuildingRuntimes.IsEmpty() || !BuildingDefinitions.IsEmpty())
+	{
+		++StateRevision;
+	}
 	Bodies.Reset();
 	BuildingRuntimes.Reset();
 	BuildingDefinitions.Reset();

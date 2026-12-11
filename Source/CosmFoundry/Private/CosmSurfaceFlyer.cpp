@@ -8,6 +8,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Controller.h"
 #include "Materials/MaterialInterface.h"
 
 #include "CosmLocalMapActor.h"
@@ -133,7 +134,99 @@ void ACosmSurfaceFlyer::InputUp(float Value)
 
 void ACosmSurfaceFlyer::ScaleSpeed(double Factor)
 {
+	CancelCruise();
 	FlySpeedMps = FMath::Clamp(FlySpeedMps * Factor, 5.0, 2000.0);
+}
+
+void ACosmSurfaceFlyer::UnPossessed()
+{
+	CancelCruise();
+	ForwardInput = RightInput = UpInput = 0.0f;
+	SetVirtualInputs(0.0f, 0.0f, 0.0f);
+	GroundSpeedMps = 0.0;
+	Super::UnPossessed();
+}
+
+FCosmSurveyCruise ACosmSurfaceFlyer::GetCurrentCruiseTargets()
+{
+	if (Cruise) { return *Cruise; }
+	FCosmSurveyCruise Targets;
+	if (ACosmLocalMapActor* Map = ResolveMap())
+	{
+		const FVector Local = Map->WorldCmToLocal(GetActorLocation());
+		const FVector Forward = Map->GetActorQuat().UnrotateVector(GetControlRotation().Vector());
+		Targets.HeadingDeg = GroundSpeedMps > 0.1 ? TrackDeg :
+			FRotator::ClampAxis(FMath::RadiansToDegrees(FMath::Atan2(Forward.X, Forward.Y)));
+		Targets.ClearanceM = FMath::Clamp(Local.Z - Map->GetGroundZLocal(Local.X, Local.Y), MinClearanceM, MaxAltitudeAboveGroundM);
+	}
+	Targets.GroundSpeedMps = GroundSpeedMps >= 5.0 ? FMath::Min(GroundSpeedMps, 2000.0) : FlySpeedMps;
+	return Targets;
+}
+
+bool ACosmSurfaceFlyer::SetCruise(const FCosmSurveyCruise& Targets)
+{
+	if (!IsPlayerControlled() || !Targets.IsValid() || !ResolveMap()) { return false; }
+	if (!Cruise) { TrackDeg = GetCurrentCruiseTargets().HeadingDeg; }
+	Cruise = Targets;
+	Cruise->HeadingDeg = FRotator::ClampAxis(Targets.HeadingDeg);
+	return true;
+}
+
+void ACosmSurfaceFlyer::CosmSurveyHold(float HeadingDeg, float HeightAglM, float SpeedMps)
+{
+	FCosmSurveyCruise Targets;
+	Targets.HeadingDeg = HeadingDeg;
+	Targets.ClearanceM = HeightAglM;
+	Targets.GroundSpeedMps = SpeedMps;
+	if (!SetCruise(Targets) && GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 3.0f, FColor::Orange, TEXT("Survey hold requires a mapped tile, height 2–100000 m and speed 5–2000 m/s"));
+	}
+}
+
+FCosmSurveyFlight ACosmSurfaceFlyer::CaptureFlight(const ACosmLocalMapActor& Map) const
+{
+	FCosmSurveyFlight Flight;
+	Flight.TilePositionM = Map.WorldCmToLocal(GetActorLocation());
+	Flight.TileAttitude = Map.GetActorQuat().Inverse() * GetControlRotation().Quaternion();
+	Flight.ManualSpeedMps = FlySpeedMps;
+	Flight.TrackDeg = TrackDeg;
+	Flight.GroundSpeedMps = GroundSpeedMps;
+	Flight.Cruise = Cruise;
+	return Flight;
+}
+
+void ACosmSurfaceFlyer::RestoreFlight(const FCosmSurveyFlight& Flight, ACosmLocalMapActor& Map)
+{
+	const FVector& P = Flight.TilePositionM;
+	SetActorLocation(Map.LocalToWorldCm(P.X, P.Y, P.Z));
+	const FQuat Rotation = Map.GetActorQuat() * Flight.TileAttitude;
+	SetActorRotation(Rotation);
+	if (GetController()) { GetController()->SetControlRotation(Rotation.Rotator()); }
+	MapActor = &Map;
+	FlySpeedMps = Flight.ManualSpeedMps;
+	TrackDeg = Flight.TrackDeg;
+	GroundSpeedMps = Flight.GroundSpeedMps;
+	Cruise = Flight.Cruise;
+}
+
+FVector ACosmSurfaceFlyer::AdvanceCruise(const ACosmLocalMapActor& Map, const FVector& LocalM, double DeltaSec)
+{
+	const FCosmSurveyCruise& Target = Cruise.GetValue();
+	const double TurnLimitDeg = 30.0 * DeltaSec;
+	TrackDeg = FRotator::ClampAxis(TrackDeg + FMath::Clamp(FMath::FindDeltaAngleDegrees(TrackDeg, Target.HeadingDeg), -TurnLimitDeg, TurnLimitDeg));
+	GroundSpeedMps = FMath::FInterpConstantTo(GroundSpeedMps, Target.GroundSpeedMps, DeltaSec, 25.0);
+	const double CourseRad = FMath::DegreesToRadians(TrackDeg);
+	const FVector Direction(FMath::Sin(CourseRad), FMath::Cos(CourseRad), 0.0);
+	FVector Next = LocalM + Direction * (GroundSpeedMps * DeltaSec);
+	const double DesiredZM = Map.GetGroundZLocal(Next.X, Next.Y) + Target.ClearanceM;
+	Next.Z = FMath::FInterpConstantTo(LocalM.Z, DesiredZM, DeltaSec, FMath::Max(10.0, 0.4 * GroundSpeedMps));
+	const FVector Motion = Next - LocalM;
+	if (!Motion.IsNearlyZero())
+	{
+		GetController()->SetControlRotation(Map.GetActorQuat().RotateVector(Motion).Rotation());
+	}
+	return Next;
 }
 
 void ACosmSurfaceFlyer::SetVirtualInputs(float Forward, float Right, float Up)
@@ -165,7 +258,7 @@ void ACosmSurfaceFlyer::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (!IsPlayerControlled())
+	if (!IsPlayerControlled() || DeltaSeconds <= 0.0f)
 	{
 		return;
 	}
@@ -187,8 +280,20 @@ void ACosmSurfaceFlyer::Tick(float DeltaSeconds)
 		Move.Normalize();
 	}
 
-	FVector NewWorldCm = GetActorLocation() + Move * (FlySpeedMps * 100.0 * DeltaSeconds);
-	FVector NewLocal = Map->WorldCmToLocal(NewWorldCm);
+	if (!Move.IsNearlyZero(0.02)) { CancelCruise(); }
+	const FVector LocalM = Map->WorldCmToLocal(GetActorLocation());
+	FVector NewLocal;
+	if (Cruise)
+	{
+		NewLocal = AdvanceCruise(*Map, LocalM, DeltaSeconds);
+	}
+	else
+	{
+		NewLocal = Map->WorldCmToLocal(GetActorLocation() + Move * (FlySpeedMps * 100.0 * DeltaSeconds));
+		const FVector Travel = NewLocal - LocalM;
+		GroundSpeedMps = Travel.Size2D() / DeltaSeconds;
+		if (GroundSpeedMps > 0.1) { TrackDeg = FRotator::ClampAxis(FMath::RadiansToDegrees(FMath::Atan2(Travel.X, Travel.Y))); }
+	}
 
 	const double MinZM = Map->GetGroundZLocal(NewLocal.X, NewLocal.Y) + MinClearanceM;
 	const double MaxZM = MinZM + MaxAltitudeAboveGroundM;
@@ -202,8 +307,8 @@ void ACosmSurfaceFlyer::Tick(float DeltaSeconds)
 		GEngine->AddOnScreenDebugMessage(
 			2, 0.0f, FColor(200, 220, 255),
 			FString::Printf(
-				TEXT("AIRCRAFT  %s [%s]  agl %.0f m  speed %.0f m/s  LOD %s high %.0f m / low %.1f km  chunks %d"),
-				*Map->GetPlanetName(), *Map->GetBiomeName(), AGL, FlySpeedMps,
+				TEXT("AIRCRAFT  %s [%s]  %s  AGL %.0f m  track %.0f deg  ground %.1f m/s  LOD %s high %.0f m / low %.1f km  chunks %d"),
+				*Map->GetPlanetName(), *Map->GetBiomeName(), Cruise ? TEXT("HOLD") : TEXT("MANUAL"), AGL, TrackDeg, GroundSpeedMps,
 				*Map->GetObserverModeName(), Map->GetHighDetailRadiusM(),
 				Map->GetLowDetailRadiusM() / 1000.0, Map->GetHighChunkCount()));
 

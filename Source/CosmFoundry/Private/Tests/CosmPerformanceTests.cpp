@@ -512,7 +512,11 @@ namespace
 				const FCosmPerfMetricSummary* Records =
 					FindMetric(Report, TEXT("cosm.vessel.record_count"));
 				Test.TestTrue(TEXT("Orbital scale creates swarm records"),
-					Records && Records->Last >= VesselCount * 0.9);
+					Records && Records->Last == VesselCount);
+				const FCosmPerfMetricSummary* Active =
+					FindMetric(Report, TEXT("cosm.vessel.active_actor_count"));
+				Test.TestTrue(TEXT("Automatic promotion stays within the near-field actor budget"),
+					Active && Active->Count > 0 && Active->Max <= 8);
 				const FCosmPerfMetricSummary* SwarmUpdates =
 					FindMetric(Report, TEXT("cosm.vessel.swarm_update_ms"));
 				Test.TestTrue(TEXT("Swarm orbit update is measured"),

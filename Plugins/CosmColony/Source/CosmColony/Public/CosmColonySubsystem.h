@@ -104,7 +104,8 @@ public:
 		int32 CellIndex,
 		const FGuid& CoreBuildingId,
 		FName& OutColonyId,
-		FString& OutError);
+		FString& OutError,
+		bool bUsesWorkforce = true);
 
 	/** Claim an adjacent district for an existing colony (no resource cost yet). */
 	bool ClaimTile(
@@ -112,6 +113,40 @@ public:
 		int32 CellIndex,
 		FName ColonyId,
 		FString& OutError);
+
+	// ---- governance / workforce ------------------------------------------
+
+	bool SetColonyDesignation(FName BodyName, FName ColonyId,
+		ECosmColonyDesignation Designation, FString& OutError);
+	bool SetDistrictSpecialization(const ACosmPlanetActor* Planet, int32 CellIndex,
+		ECosmDistrictSpecialization Specialization, FString& OutError);
+	bool SetDistrictReserveFloor(const ACosmPlanetActor* Planet, int32 CellIndex,
+		FName ResourceId, double FloorUnits, FString& OutError);
+	bool RecordDelegationVerification(FName BodyName, ECosmDelegationDomain Domain,
+		FName ScopeKey, const FGuid& EvidenceId);
+	bool IsDelegationVerified(FName BodyName, ECosmDelegationDomain Domain, FName ScopeKey) const;
+	bool SetColonyDelegation(FName BodyName, FName ColonyId, ECosmDelegationDomain Domain,
+		bool bEnabled, FString& OutError);
+
+	int32 GetColonyHousingCapacity(FName BodyName, FName ColonyId) const;
+	bool SetColonyPopulation(FName BodyName, FName ColonyId, int32 ResidentPop,
+		int32 EmployablePop, FString& OutError);
+	bool ReserveArrivalBerths(FName BodyName, FName ColonyId, int32 Count, FString& OutError);
+	bool ReleaseArrivalBerths(FName BodyName, FName ColonyId, int32 Count);
+	bool AdmitCrewBatch(FName BodyName, FName ColonyId, int32 Residents, int32 Employable, FString& OutError)
+	{
+		return AdmitCrewBatch(BodyName, ColonyId, Residents, Employable, false, OutError);
+	}
+	bool AdmitCrewBatch(FName BodyName, FName ColonyId, int32 Residents, int32 Employable,
+		bool bConsumeReservedBerths, FString& OutError);
+
+	bool SetBuildingProductionMethod(FName BodyName, const FGuid& BuildingId,
+		FName MethodId, FString& OutError);
+	bool SetBuildingJobPolicy(FName BodyName, const FGuid& BuildingId, int32 Priority,
+		int32 LockedWorkers, int32 MaxWorkersCap, FString& OutError);
+
+	bool EvaluateNextDelegatedBuild(const ACosmPlanetActor* Planet, FName ColonyId,
+		FCosmTileId& OutTileId, FName& OutBuildingId, ECosmBlockReason& OutBlockReason) const;
 
 	// ---- placement --------------------------------------------------------
 
@@ -130,6 +165,15 @@ public:
 
 	/** Validate + found/claim + register the building in its district. */
 	bool PlaceBuilding(
+		const ACosmPlanetActor* Planet,
+		int32 CellIndex,
+		const FGuid& BuildingId,
+		const UBuildingDefinition& Definition,
+		FName& OutColonyId,
+		FString& OutError);
+
+	/** Validate, reserve and settle the cost of placing a building. */
+	bool SubmitBuildingPlacement(
 		const ACosmPlanetActor* Planet,
 		int32 CellIndex,
 		const FGuid& BuildingId,
@@ -161,8 +205,10 @@ public:
 		const FGuid& InstanceId, EConstructionState State, double ProgressSec);
 	void ClearBuildingRuntimes();
 
-	/** Advance production, consumption and route transport by universe seconds. */
-	void SimulateEconomy(double DeltaUniverseSec);
+	/** Advance production, consumption and route transport in fixed universe seconds. */
+	void SimulateEconomy(double DeltaUniverseSec, int32 MaxStepsPerBody = MAX_int32);
+	static constexpr double FixedEconomyStepSec = 1.0;
+	uint64 GetStateRevision() const { return StateRevision; }
 
 	/** Capacity for one resource in a district (base + active building storage). */
 	double GetTileStorageCapacity(
@@ -172,6 +218,18 @@ public:
 	void GetBodyResourceTotals(FName BodyName, TMap<FName, double>& OutTotals) const;
 
 	int32 GetStarvedBuildingCount(FName BodyName) const;
+
+	double GetTileHeldStock(FName BodyName, const FCosmTileId& TileId, FName ResourceId) const;
+	double GetTileAvailableStock(FName BodyName, const FCosmTileId& TileId, FName ResourceId) const;
+	bool ReserveStock(
+		const ACosmPlanetActor* Planet,
+		int32 CellIndex,
+		const FGuid& RequestId,
+		FName Purpose,
+		const TMap<FName, double>& Amounts,
+		FString& OutError);
+	bool CommitReservation(FName BodyName, const FGuid& RequestId, FString& OutError);
+	bool ReleaseReservation(FName BodyName, const FGuid& RequestId);
 
 	bool CanAffordBuilding(
 		const ACosmPlanetActor* Planet,
@@ -195,6 +253,13 @@ public:
 		FString& OutError);
 
 	bool RemoveRoute(const ACosmPlanetActor* Planet, const FGuid& RouteId);
+	/** Freight timing uses the destination and source body's shared economy clock. */
+	bool CreateFreightLane(const ACosmPlanetActor* Planet, const FCosmTileId& From,
+		const FCosmTileId& To, FName ResourceId, double BatchSize, double LatencySec,
+		double CooldownSec, double SourceReserveFloor, FGuid& OutLaneId, FString& OutError);
+	bool SetFreightLaneAuto(FName BodyName, const FGuid& LaneId, bool bAutoEnabled, FString& OutError);
+	bool DispatchFreightBatch(FName BodyName, const FGuid& LaneId, bool bManual,
+		FGuid& OutBatchId, ECosmBlockReason& OutBlockReason, FString& OutError);
 
 	bool AreConnected(
 		const ACosmPlanetActor* Planet,
@@ -222,6 +287,9 @@ public:
 
 	FCosmColonySummary GetBodySummary(FName BodyName) const;
 	TArray<FCosmColonySummary> GetAllBodySummaries() const;
+	/** Body totals, selected colony governance, and selected district resource flows. */
+	bool GetColonyDashboardView(const ACosmPlanetActor* Planet, int32 SelectedCellIndex,
+		FCosmColonyDashboardView& OutView) const;
 
 	// ---- persistence / cross-scene handoff --------------------------------
 
@@ -250,6 +318,12 @@ private:
 		EConstructionState State = EConstructionState::Active;
 		double ProgressSec = 0.0;
 		bool bStarved = false;
+		int32 AssignedWorkers = 0;
+		int32 RequiredWorkers = 0;
+		double StaffingRatio = 1.0;
+		ECosmBlockReason BlockReason = ECosmBlockReason::None;
+		TMap<FName, double> LastDemandPerSec;
+		TMap<FName, double> LastOutputPerSec;
 	};
 
 	struct FCosmLogisticsEdge
@@ -283,13 +357,23 @@ private:
 	void InitializeTileDeposits(
 		const ACosmPlanetActor* Planet, int32 CellIndex, FCosmTileState& Tile);
 
-	/** Find a claimed district (target or neighbor) able to pay BuildCost. */
-	FCosmTileState* FindCostSourceTile(
+	/** Resolve an affordable payer in the placement colony. A free placement has no payer. */
+	bool FindCostSourceTile(
 		const ACosmPlanetActor* Planet,
 		int32 CellIndex,
-		const UBuildingDefinition& Definition);
+		const UBuildingDefinition& Definition,
+		FCosmTileState*& OutSource,
+		FString& OutError);
+	bool HasAvailableStock(
+		FName BodyName,
+		const FCosmTileId& TileId,
+		const TMap<FName, double>& Amounts,
+		FString& OutError) const;
 
 	const UBuildingDefinition* FindBuildingDefinition(FName DefinitionId) const;
+	const UBuildingDefinition* FindOrCreateDelegatedBuildingDefinition(FName DefinitionId);
+	void RestoreDelegatedBuildingRecords(const FCosmBodyColonyState& Body);
+	void AllocateColonyJobs(const FCosmBodyColonyState& Body, const TArray<FGuid>& BuildingIds);
 
 	void BuildStorageCache(
 		const FCosmBodyColonyState& Body,
@@ -303,10 +387,13 @@ private:
 
 	void ProcessShipments(
 		FCosmBodyColonyState& Body, double NowSec, const FCosmStorageCache& Cache);
+	void ProcessFreightArrivals(FCosmBodyColonyState& Body, const FCosmStorageCache& Cache);
+	bool DispatchFreightBatch(FCosmBodyColonyState& Body, FCosmFreightLane& Lane, bool bManual,
+		FGuid& OutBatchId, ECosmBlockReason& OutBlockReason, FString& OutError);
 
 	void RunProduction(
 		FCosmBodyColonyState& Body,
-		FName BodyName,
+		const TArray<FGuid>& BuildingIds,
 		double DeltaSec,
 		const FCosmStorageCache& Cache);
 
@@ -315,21 +402,16 @@ private:
 		const UCosmHexGrid& Grid,
 		TArray<FCosmLogisticsEdge>& OutEdges) const;
 
-	void RunTransport(
-		FCosmBodyColonyState& Body,
-		double DeltaSec,
-		double NowSec,
-		const FCosmStorageCache& Cache);
-
 	void TransferEdge(
 		FCosmBodyColonyState& Body,
 		const FCosmLogisticsEdge& Edge,
 		double MaxUnits,
 		double NowSec,
+		double ReserveFraction,
 		const FCosmStorageCache& Cache);
 
 	void SimulateBodyEconomy(
-		FCosmBodyColonyState& Body, FName BodyName, double DeltaSec);
+		FCosmBodyColonyState& Body, FName BodyName, double DeltaSec, int32 MaxSteps);
 
 	UPROPERTY(Transient)
 	TMap<int32, TObjectPtr<UCosmHexGrid>> GridsByFrequency;
@@ -362,4 +444,5 @@ private:
 
 	/** Universe time of the previous background tick; negative until primed. */
 	double LastBackgroundUniverseSec = -1.0;
+	uint64 StateRevision = 0;
 };

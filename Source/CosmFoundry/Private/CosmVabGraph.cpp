@@ -1,5 +1,6 @@
 #include "CosmVabGraph.h"
 
+#include "Algo/BinarySearch.h"
 #include "CosmVesselTypes.h"
 
 namespace
@@ -26,30 +27,127 @@ namespace
 		return false;
 	}
 
-	void BuildAdjacency(
-		const TArray<FCosmVabPart>& Parts, double ToleranceCm,
-		TArray<TArray<int32>>& OutAdjacency)
+	// A part's axial nodes, radial nodes and stack-overlap extents each fit
+	// within MaxExtentCm of its centre on every axis. Touching centres must
+	// therefore be in the same cell or neighbouring cells on all three axes.
+	class FContactSearch
 	{
-		const int32 Count = Parts.Num();
-		OutAdjacency.Reset();
-		OutAdjacency.SetNum(Count);
-		for (int32 A = 0; A < Count; ++A)
+	public:
+		FContactSearch(const TArray<FCosmVabPart>& InParts, double InToleranceCm)
+			: Parts(InParts), ToleranceCm(InToleranceCm)
 		{
-			if (Parts[A].Parent != INDEX_NONE && Parts.IsValidIndex(Parts[A].Parent))
+			FirstChild.Init(INDEX_NONE, Parts.Num());
+			NextSibling.Init(INDEX_NONE, Parts.Num());
+			Visited.Init(false, Parts.Num());
+			Grid.Build(Parts, ToleranceCm);
+			for (int32 I = Parts.Num() - 1; I >= 0; --I)
 			{
-				OutAdjacency[A].AddUnique(Parts[A].Parent);
-				OutAdjacency[Parts[A].Parent].AddUnique(A);
-			}
-			for (int32 B = A + 1; B < Count; ++B)
-			{
-				if (CosmVabGraph::PartsTouch(Parts[A], Parts[B], ToleranceCm))
+				const FCosmVabPart& Part = Parts[I];
+				if (Parts.IsValidIndex(Part.Parent))
 				{
-					OutAdjacency[A].AddUnique(B);
-					OutAdjacency[B].AddUnique(A);
+					NextSibling[I] = FirstChild[Part.Parent];
+					FirstChild[Part.Parent] = I;
+				}
+			}
+
+		}
+
+		TArray<int32> FindBestComponent()
+		{
+			TArray<int32> Best, Component;
+			bool bBestHasCommand = false;
+			for (int32 Start = 0; Start < Parts.Num(); ++Start)
+			{
+				if (Visited[Start])
+				{
+					continue;
+				}
+				Walk(Start, Component);
+				const bool bHasCommand = Component.ContainsByPredicate([this](int32 I)
+				{
+					return Parts[I].Part && Parts[I].Part->bIsCommand;
+				});
+				if (Best.IsEmpty() || (bHasCommand && !bBestHasCommand)
+					|| (bHasCommand == bBestHasCommand && Component.Num() > Best.Num()))
+				{
+					Swap(Best, Component);
+					bBestHasCommand = bHasCommand;
+				}
+			}
+			return Best;
+		}
+
+		void Walk(int32 Start, TArray<int32>& Queue, TArray<int32>* Parents = nullptr)
+		{
+			Queue.Reset();
+			Visited[Start] = true;
+			Queue.Add(Start);
+			++VisitedCount;
+			for (int32 Head = 0; Head < Queue.Num() && VisitedCount < Parts.Num(); ++Head)
+			{
+				const int32 Current = Queue[Head];
+				const int32 FirstNew = Queue.Num();
+				auto Visit = [&](int32 Next)
+				{
+					if (Parts.IsValidIndex(Next) && !Visited[Next])
+					{
+						Visited[Next] = true;
+						++VisitedCount;
+						Queue.Add(Next);
+						if (Parents)
+						{
+							(*Parents)[Next] = Current;
+						}
+					}
+				};
+				Visit(Parts[Current].Parent);
+				for (int32 Child = FirstChild[Current]; Child != INDEX_NONE; Child = NextSibling[Child])
+				{
+					Visit(Child);
+				}
+				if (Parts[Current].Part)
+				{
+					const FInt64Vector Cell = Grid.CellOf(Parts[Current].Transform.GetLocation());
+					for (int32 X = -1; X <= 1; ++X)
+					for (int32 Y = -1; Y <= 1; ++Y)
+					for (int32 Z = -1; Z <= 1; ++Z)
+					{
+						TArray<int32>* Bucket = Grid.Cells.Find(Cell + FInt64Vector(X, Y, Z));
+						if (!Bucket)
+						{
+							continue;
+						}
+						for (int32 I = Bucket->Num() - 1; I >= 0; --I)
+						{
+							const int32 Next = (*Bucket)[I];
+							if (!Visited[Next] && CosmVabGraph::PartsTouch(Parts[Current], Parts[Next], ToleranceCm))
+							{
+								Visit(Next);
+							}
+							if (Visited[Next])
+							{
+								Bucket->RemoveAtSwap(I, 1, EAllowShrinking::No);
+							}
+						}
+					}
+				}
+				// Preserve the original index-ordered BFS for transform-only
+				// recipes with several equally plausible parents or commands.
+				if (Queue.Num() > FirstNew + 1)
+				{
+					MakeArrayView(Queue).RightChop(FirstNew).Sort();
 				}
 			}
 		}
-	}
+
+	private:
+		const TArray<FCosmVabPart>& Parts;
+		const double ToleranceCm;
+		CosmVabGraph::FPartGrid Grid;
+		TArray<int32> FirstChild, NextSibling;
+		TBitArray<> Visited;
+		int32 VisitedCount = 0;
+	};
 
 	ECosmVabAttach DetermineAttachSide(
 		const FCosmVabPart& Parent, const FCosmVabPart& Child, double ToleranceCm)
@@ -73,7 +171,6 @@ namespace
 
 	int32 FindComponentRootPreferCommand(
 		const TArray<FCosmVabPart>& Parts,
-		const TArray<TArray<int32>>& Adjacency,
 		const TArray<int32>& Component)
 	{
 		if (Component.IsEmpty())
@@ -109,6 +206,34 @@ namespace
 
 namespace CosmVabGraph
 {
+	void FPartGrid::Build(const TArray<FCosmVabPart>& Parts, double ToleranceCm)
+	{
+		Cells.Reset();
+		double MaxExtentCm = 0.0;
+		for (const FCosmVabPart& Part : Parts)
+		{
+			if (Part.Part)
+			{
+				MaxExtentCm = FMath::Max(MaxExtentCm, 50.0 * Part.Part->MeshScaleM.GetAbsMax());
+			}
+		}
+		CellSizeCm = FMath::Max(1.0, 2.0 * MaxExtentCm + FMath::Max(0.0, ToleranceCm));
+		for (int32 I = 0; I < Parts.Num(); ++I)
+		{
+			if (Parts[I].Part)
+			{
+				Cells.FindOrAdd(CellOf(Parts[I].Transform.GetLocation())).Add(I);
+			}
+		}
+	}
+
+	FInt64Vector FPartGrid::CellOf(const FVector& PositionCm) const
+	{
+		const FVector Cell = PositionCm / CellSizeCm;
+		return FInt64Vector(
+			FMath::FloorToInt64(Cell.X), FMath::FloorToInt64(Cell.Y), FMath::FloorToInt64(Cell.Z));
+	}
+
 	FVector GetPartCenterLocal(const FCosmVabPart& Part)
 	{
 		return Part.Transform.GetLocation();
@@ -207,84 +332,29 @@ namespace CosmVabGraph
 			return;
 		}
 
-		TArray<TArray<int32>> Adjacency;
-		BuildAdjacency(Parts, ToleranceCm, Adjacency);
-
-		// Pick the component root: command part first, else top of the largest
-		// component.
-		TArray<bool> Visited;
-		Visited.Init(false, Count);
-		TArray<int32> BestComponent;
-		bool bBestHasCommand = false;
-		for (int32 Start = 0; Start < Count; ++Start)
-		{
-			if (Visited[Start])
-			{
-				continue;
-			}
-			TArray<int32> Component;
-			TArray<int32> Queue;
-			Queue.Add(Start);
-			Visited[Start] = true;
-			bool bHasCommand = false;
-			for (int32 Head = 0; Head < Queue.Num(); ++Head)
-			{
-				const int32 Current = Queue[Head];
-				Component.Add(Current);
-				if (Parts[Current].Part && Parts[Current].Part->bIsCommand)
-				{
-					bHasCommand = true;
-				}
-				for (const int32 Next : Adjacency[Current])
-				{
-					if (!Visited[Next])
-					{
-						Visited[Next] = true;
-						Queue.Add(Next);
-					}
-				}
-			}
-			const bool bBetter = BestComponent.IsEmpty()
-				|| (bHasCommand && !bBestHasCommand)
-				|| (bHasCommand == bBestHasCommand
-					&& Component.Num() > BestComponent.Num());
-			if (bBetter)
-			{
-				BestComponent = MoveTemp(Component);
-				bBestHasCommand = bHasCommand;
-			}
-		}
+		const TArray<int32> BestComponent = FContactSearch(Parts, ToleranceCm).FindBestComponent();
 		if (BestComponent.IsEmpty())
 		{
 			return;
 		}
 
 		const int32 Root = FindComponentRootPreferCommand(
-			Parts, Adjacency, BestComponent);
+			Parts, BestComponent);
 		if (!Parts.IsValidIndex(Root))
 		{
 			return;
 		}
 
-		TArray<bool> Assigned;
-		Assigned.Init(false, Count);
-		TArray<int32> Queue;
-		Queue.Add(Root);
-		Assigned[Root] = true;
-		for (int32 Head = 0; Head < Queue.Num(); ++Head)
+		TArray<int32> Parents, Component;
+		Parents.Init(INDEX_NONE, Count);
+		FContactSearch(Parts, ToleranceCm).Walk(Root, Component, &Parents);
+		for (const int32 Child : Component)
 		{
-			const int32 ParentIndex = Queue[Head];
-			for (const int32 ChildIndex : Adjacency[ParentIndex])
+			const int32 Parent = Parents[Child];
+			if (Parent != INDEX_NONE)
 			{
-				if (Assigned[ChildIndex])
-				{
-					continue;
-				}
-				Assigned[ChildIndex] = true;
-				Parts[ChildIndex].Parent = ParentIndex;
-				Parts[ChildIndex].ParentAttach = DetermineAttachSide(
-					Parts[ParentIndex], Parts[ChildIndex], ToleranceCm);
-				Queue.Add(ChildIndex);
+				Parts[Child].Parent = Parent;
+				Parts[Child].ParentAttach = DetermineAttachSide(Parts[Parent], Parts[Child], ToleranceCm);
 			}
 		}
 	}
@@ -300,59 +370,71 @@ namespace CosmVabGraph
 			return Connected;
 		}
 
-		TArray<TArray<int32>> Adjacency;
-		BuildAdjacency(Parts, DefaultContactToleranceCm, Adjacency);
-
-		TArray<bool> Visited;
-		Visited.Init(false, Parts.Num());
-		TArray<int32> BestComponent;
-		bool bBestHasCommand = false;
-		for (int32 Start = 0; Start < Parts.Num(); ++Start)
-		{
-			if (Visited[Start])
-			{
-				continue;
-			}
-			TArray<int32> Component;
-			TArray<int32> Queue;
-			Queue.Add(Start);
-			Visited[Start] = true;
-			bool bHasCommand = false;
-			for (int32 Head = 0; Head < Queue.Num(); ++Head)
-			{
-				const int32 Current = Queue[Head];
-				Component.Add(Current);
-				if (Parts[Current].Part && Parts[Current].Part->bIsCommand)
-				{
-					bHasCommand = true;
-				}
-				for (const int32 Next : Adjacency[Current])
-				{
-					if (!Visited[Next])
-					{
-						Visited[Next] = true;
-						Queue.Add(Next);
-					}
-				}
-			}
-
-			const bool bBetter = BestComponent.IsEmpty()
-				|| (bHasCommand && !bBestHasCommand)
-				|| (bHasCommand == bBestHasCommand
-					&& Component.Num() > BestComponent.Num());
-			if (bBetter)
-			{
-				BestComponent = MoveTemp(Component);
-				bBestHasCommand = bHasCommand;
-			}
-		}
-
+		const TArray<int32> BestComponent = FContactSearch(Parts, DefaultContactToleranceCm).FindBestComponent();
 		for (const int32 Index : BestComponent)
 		{
 			Connected[Index] = true;
 		}
 		OutRoot = BestComponent.IsEmpty() ? INDEX_NONE : BestComponent[0];
 		return Connected;
+	}
+
+	int32 FindInvalidParentChain(const TArray<FCosmVabPart>& Parts)
+	{
+		// A path reaching a previously validated node shares its valid suffix.
+		TArray<int32> VisitStart;
+		VisitStart.Init(INDEX_NONE, Parts.Num());
+		for (int32 Start = 0; Start < Parts.Num(); ++Start)
+		{
+			int32 Node = Start;
+			while (Node != INDEX_NONE)
+			{
+				if (!Parts.IsValidIndex(Node) || VisitStart[Node] == Start)
+				{
+					return Start;
+				}
+				if (VisitStart[Node] != INDEX_NONE)
+				{
+					break;
+				}
+				VisitStart[Node] = Start;
+				Node = Parts[Node].Parent;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	void CollectSubtree(const TArray<FCosmVabPart>& Parts, int32 Root, TArray<int32>& Out)
+	{
+		Out.Reset();
+		if (!Parts.IsValidIndex(Root))
+		{
+			return;
+		}
+		TMultiMap<int32, int32> Children;
+		Children.Reserve(Parts.Num());
+		for (int32 I = 0; I < Parts.Num(); ++I)
+		{
+			if (Parts.IsValidIndex(Parts[I].Parent))
+			{
+				Children.Add(Parts[I].Parent, I);
+			}
+		}
+		TBitArray<> Seen(false, Parts.Num());
+		Out.Add(Root);
+		Seen[Root] = true;
+		for (int32 Head = 0; Head < Out.Num(); ++Head)
+		{
+			for (auto It = Children.CreateConstKeyIterator(Out[Head]); It; ++It)
+			{
+				const int32 Child = It.Value();
+				if (!Seen[Child])
+				{
+					Seen[Child] = true;
+					Out.Add(Child);
+				}
+			}
+		}
 	}
 
 	bool IsReleaseEvent(const FCosmVabPart& Part)
@@ -473,42 +555,27 @@ namespace CosmVabGraph
 			{
 				continue;
 			}
-			int32 PrecedingDecouplers = 0;
-			for (const int32 DecouplerIndex : Decouplers)
+			Part.ActionStage = Algo::LowerBoundBy(Decouplers, Part.ReleaseOrder, [&Parts](int32 Index)
 			{
-				if (Parts[DecouplerIndex].ReleaseOrder < Part.ReleaseOrder)
-				{
-					++PrecedingDecouplers;
-				}
-			}
-			Part.ActionStage = PrecedingDecouplers;
+				return Parts[Index].ReleaseOrder;
+			});
 			Part.Stage = DecouplerCount;
 		}
 
 		// Everything else follows the closest decoupler above it. Reordering
 		// the decouplers therefore moves whole physical groups between stages.
+		auto Height = [&Parts](int32 Index) { return Parts[Index].Transform.GetLocation().Z; };
+		// At equal height retain the first release event, as in the linear scan.
+		Decouplers.StableSort([&Height](int32 A, int32 B) { return Height(A) < Height(B); });
 		for (FCosmVabPart& Part : Parts)
 		{
 			if (IsReleaseEvent(Part))
 			{
 				continue;
 			}
-			int32 BestDecoupler = INDEX_NONE;
-			double BestGap = TNumericLimits<double>::Max();
-			const double PartZ = Part.Transform.GetLocation().Z;
-			for (const int32 DecouplerIndex : Decouplers)
-			{
-				const double DecouplerZ =
-					Parts[DecouplerIndex].Transform.GetLocation().Z;
-				const double Gap = DecouplerZ - PartZ;
-				if (Gap > VabGraphAxisEpsilonCm && Gap < BestGap)
-				{
-					BestGap = Gap;
-					BestDecoupler = DecouplerIndex;
-				}
-			}
-			Part.Stage = Parts.IsValidIndex(BestDecoupler)
-				? Parts[BestDecoupler].Stage : DecouplerCount;
+			const double MinHeight = Part.Transform.GetLocation().Z + VabGraphAxisEpsilonCm;
+			const int32 Above = Algo::UpperBoundBy(Decouplers, MinHeight, Height);
+			Part.Stage = Decouplers.IsValidIndex(Above) ? Parts[Decouplers[Above]].Stage : DecouplerCount;
 		}
 	}
 

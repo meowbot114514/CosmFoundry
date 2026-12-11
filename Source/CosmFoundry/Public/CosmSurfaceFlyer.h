@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "CosmVesselTypes.h"
+#include "CosmSurveyFlight.h"
 #include "CosmSurfaceFlyer.generated.h"
 
 class USceneComponent;
@@ -30,11 +31,22 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void UnPossessed() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	void ScaleSpeed(double Factor);
 	double GetFlySpeedMps() const { return FlySpeedMps; }
 	void SetVirtualInputs(float Forward, float Right, float Up);
+	bool SetCruise(const FCosmSurveyCruise& Targets);
+	UFUNCTION(Exec)
+	void CosmSurveyHold(float HeadingDeg, float HeightAglM, float SpeedMps);
+	UFUNCTION(Exec)
+	void CosmSurveyManual() { CancelCruise(); }
+	void CancelCruise() { Cruise.Reset(); }
+	const TOptional<FCosmSurveyCruise>& GetCruise() const { return Cruise; }
+	FCosmSurveyCruise GetCurrentCruiseTargets();
+	FCosmSurveyFlight CaptureFlight(const ACosmLocalMapActor& Map) const;
+	void RestoreFlight(const FCosmSurveyFlight& Flight, ACosmLocalMapActor& Map);
 
 	UPROPERTY(VisibleAnywhere, Category = "Flyer")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -77,4 +89,8 @@ protected:
 	float VirtualUp = 0.0f;
 
 	TWeakObjectPtr<ACosmLocalMapActor> MapActor;
+	TOptional<FCosmSurveyCruise> Cruise;
+	double TrackDeg = 0.0;
+	double GroundSpeedMps = 0.0;
+	FVector AdvanceCruise(const ACosmLocalMapActor& Map, const FVector& LocalM, double DeltaSec);
 };

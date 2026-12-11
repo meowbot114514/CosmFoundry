@@ -1,6 +1,6 @@
 # 05 · Physics & Simulation — 当前进度
 
-> 更新：2026-12-04
+> 更新于 2026-12-10
 > 成熟度：Beta  
 > 完成度：70%
 
@@ -8,12 +8,14 @@
 
 - 天体注册、父级、SOI、二体引力、rails 解析传播。
 - Kepler 椭圆/双曲状态↔根数→传播。
+- `CosmKepler::SampleEllipseOutline` 在偏近点角上均匀采样闭合椭圆，输出父天体参考系中的米制坐标。近拱点作为首尾点，倾角、升交点经度和近拱点幅角决定轮廓朝向。
 - 通用变量 Lambert。
 - 飞船 rails/manual 双模式、体相对双精度积分、10 km/5 km 滞回。
 - SOI 重根：绝对→新天体相对，双曲回退 manual。
 - 机动节点/节点链、有限点火、自动转移（Lambert/相位窗/捕获/圆轨）。
 - 自动转移 smoke：Dustmoon，出发节点，`PASS`。
 - 气动阻力/升力/压心、再入热、结构载荷近似、PQS 地面接触弹簧。
+- 当前装配的轴向上、下两面和 X、Y 侧面分别保存总阻力面积系数与位置矩。手动飞行可直接由四组系数计算瞬时阻力和压心。燃料变化按级合并湿质心和惯量，分级后用剩余结构重建。数值对照见[万件部件回归](../03_PartSystem/TESTS.md)。
 - 落地抖动定位：`-CosmLandingLog` 记录触地前后 body-relative/相机/origin 状态；30 FPS 下落地后 `vessel step=0.0000 cm`、相机步进 < 0.05 cm。
 - 行星 Actor 在 `FeedFrameAnchor`、frame drag 和 rebase 之后更新。PQS 视觉和碰撞层同步继承本帧变换。近地 10 km 内抑制 rebase，远处用本次位移量累加原点。
 - 状态时间戳：`UniPosM`/`UniVelMps` 记录所属 universe time，rails 根数用该时间戳打 epoch；离开 rails 前先 `AdvanceRails` 到当前时刻，manual 积分用 universe time delta。分离子船继承母船状态时间，避免切模式/生成子级时相对位置跳一帧。
@@ -23,17 +25,19 @@
 - **再入判定用 conic 近地点**：高 warp 时天体缓存与 rail 状态可能差一帧，`UpdateModes` 不再只按瞬时高度判定 reentry；periapsis 高于大气顶的轨道保持 rails。
 - 其他天体安全区：即使当前 SOI 不是该天体，进入任一 surface body 的安全高度也会降 cap，避免穿过卫星/行星。
 
+- 恒星与行星参考系均支持点火后切回轨道滑行。双端转移窗口包含两端推进代价和近心点约束。两船对接和分离由飞船模块执行，实飞覆盖见[飞控验收](../07_FlightControl/TESTS.md)。
+
 ## 2. 进行中
 
 - 完整 Foundry-1 → Ceria → Foundry-1 端到端有限点火往返未复测。
-- 自动转移闭环修正、分离/对接约束、固定步长/确定性仍是任务。
+- 自动转移闭环修正、多船连接和固定步长确定性仍可扩展。
 
 ## 3. 验证基线
 
 | 项 | 结果 |
 |---|---|
 | 构建 | 通过 |
-| 轨道自动化 | 4/4 PASS |
+| 轨道自动化 | 7/7 PASS，含转移窗口、停泊逃逸及轨道轮廓 |
 | Warp policy 自动化 | 4/4 PASS（地面/大气/太空/再入保护） |
 | 自动转移 smoke | PASS（Dustmoon，phase 1） |
 | 手工再入/着陆 | 可用；未做完整回归 |
@@ -48,7 +52,7 @@
 ## 4. 已知风险
 
 1. **单 SOI 二体**：无 n-body/拉格朗日点；多体场景是近似。
-2. **自动转移只验证了出发段**：滑行/捕获/圆轨仍需端到端证据。
+2. **行星际转移覆盖**：Foundry-1 到 Ceria 的滑行、捕获与圆化已有游戏回归。Ceria 返回 Foundry-1 的连续往返仍待验证。
 3. **热/结构是近似**：没有材料分层/烧蚀/真实约束。
 4. **manual 积分确定性未声明**：不同帧率可能产生不同结果。
 5. **旧调试命令仍可 teleport**：自动转移主路径已清理，但全项目未完全禁止。
@@ -58,7 +62,7 @@
 
 **M5：端到端有限点火转移**
 
-1. Foundry-1 → Ceria：出发、日心滑行、捕获椭圆、圆轨。
+1. Foundry-1 → Ceria 的出发、日心滑行、捕获和圆化已通过 `Flight.InterplanetaryWindow`。
 2. Ceria → Foundry-1：同样的反向流程。
 3. 断言全程无 `SetUniverseTime`、无直接最终状态写入。
 4. 记录 Δv/时间/到达误差。

@@ -3,9 +3,12 @@
 #include "CosmArchTrace.h"
 #include "Performance/CosmPerf.h"
 
+#include "Components/LightComponent.h"
 #include "GameFramework/Actor.h"
 #include "Misc/CommandLine.h"
+#include "SceneInterface.h"
 #include "Stats/Stats.h"
+#include "UObject/UObjectIterator.h"
 
 namespace
 {
@@ -232,6 +235,19 @@ void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
 		return;
 	}
 
+	// UE 5.8 shifts light proxies in place during SetNewWorldOrigin, without
+	// adding the lights to the GPU Scene change set. Publish their translated
+	// transforms before another scene update or capture uses the old positions.
+	if (World->Scene)
+	{
+		for (TObjectIterator<ULightComponent> Light; Light; ++Light)
+		{
+			if (Light->IsRenderStateCreated() && Light->GetWorld() == World)
+			{
+				World->Scene->UpdateLightTransform(*Light);
+			}
+		}
+	}
 	LastRebaseDeltaM = -World->OriginOffsetThisFrame / 100.0;
 	UniverseOriginM += LastRebaseDeltaM;
 	++RebaseCount;

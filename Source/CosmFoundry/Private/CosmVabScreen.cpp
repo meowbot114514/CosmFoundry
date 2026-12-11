@@ -89,9 +89,9 @@ void SCosmVabScreen::Construct(const FArguments& InArgs)
 
 		// Top: toolbar.
 		+ SOverlay::Slot()
-		.HAlign(HAlign_Fill)
+		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Top)
-		.Padding(FMargin(372.0f, 8.0f, 392.0f, 0.0f))
+		.Padding(FMargin(8.0f, 8.0f, 8.0f, 0.0f))
 		[
 			BuildTopBar()
 		]
@@ -993,6 +993,59 @@ TSharedRef<SWidget> SCosmVabScreen::BuildTopBar()
 							}
 						})
 						.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.Text(TAttribute<FText>::CreateLambda([this]()
+					{
+						if (!Vab || !Vab->IsEnforceColonyLaunchPartsEnabled())
+						{
+							return FText::FromString(TEXT("PARTS: FREE"));
+						}
+						double Required = 0.0;
+						double Available = 0.0;
+						FString Error;
+						Vab->GetLaunchPadPartsStatus(Required, Available, Error);
+						return FText::FromString(FString::Printf(TEXT("PARTS: %g/%g"), Available, Required));
+					}))
+					.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 9))
+					.ColorAndOpacity_Lambda([this]()
+					{
+						if (!Vab || !Vab->IsEnforceColonyLaunchPartsEnabled())
+						{
+							return FSlateColor(TextDim);
+						}
+						double Required = 0.0;
+						double Available = 0.0;
+						FString Error;
+						const bool bSufficient = Vab->GetLaunchPadPartsStatus(Required, Available, Error);
+						return FSlateColor(bSufficient ? FLinearColor(0.38f, 0.88f, 0.50f, 1.0f) : Accent);
+					})
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					SNew(SButton)
+					.ButtonColorAndOpacity(FSlateColor(FLinearColor(0.08f, 0.22f, 0.34f, 1.0f)))
+					.ContentPadding(FMargin(6.0f, 5.0f))
+					.OnClicked_Lambda([this]()
+					{
+						if (Vab)
+						{
+							Vab->SetEnforceColonyLaunchParts(!Vab->IsEnforceColonyLaunchPartsEnabled());
+						}
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock)
+						.Text_Lambda([this]()
+						{
+							return FText::FromString(Vab && Vab->IsEnforceColonyLaunchPartsEnabled()
+								? TEXT("PARTS ON") : TEXT("PARTS OFF"));
+						})
+						.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 9))
+						.ColorAndOpacity(FSlateColor(FLinearColor::White))
 					]
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)

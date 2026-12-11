@@ -8,17 +8,11 @@
 class AVessel;
 class UVesselDefinition;
 
-/** Runtime state that must survive AVessel <-> data-only transitions. */
+/** Actuator state for an in-progress flight command. Directions use inertial axes. */
 USTRUCT(BlueprintType)
-struct COSMVESSEL_API FCosmVesselRuntimeState
+struct COSMVESSEL_API FCosmVesselSteeringState
 {
 	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
-	int32 CurrentStage = 0;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
-	TArray<double> StageFuelKg;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
 	double Throttle = 0.0;
@@ -39,6 +33,31 @@ struct COSMVESSEL_API FCosmVesselRuntimeState
 	FVector ManualAngularVelocityLocalRad = FVector::ZeroVector;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
+	FVector GuidanceDirection = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
+	float GuidanceThrottleAxis = 0.0f;
+	UPROPERTY() TOptional<double> GuidanceThrottleTarget;
+	UPROPERTY() FVector GuidanceAlignmentAxis = FVector::ZeroVector;
+	UPROPERTY() FVector EngineDeltaVMps = FVector::ZeroVector;
+	UPROPERTY() FVector RcsTranslation = FVector::ZeroVector;
+	UPROPERTY() double RcsRemainingSec = 0.0;
+	UPROPERTY() bool bBalanceRcs = true;
+};
+
+/** Runtime state that must survive AVessel <-> data-only transitions. */
+USTRUCT(BlueprintType)
+struct COSMVESSEL_API FCosmVesselRuntimeState : public FCosmVesselSteeringState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
+	int32 CurrentStage = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
+	TArray<double> StageFuelKg;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
 	bool bLandedSleep = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
@@ -55,12 +74,6 @@ struct COSMVESSEL_API FCosmVesselRuntimeState
 
 	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
 	FRotator ActorRotation = FRotator::ZeroRotator;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
-	FVector GuidanceDirection = FVector::ZeroVector;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
-	float GuidanceThrottleAxis = 0.0f;
 };
 
 /**
@@ -91,6 +104,7 @@ struct COSMVESSEL_API FCosmVesselRecord
 	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Record")
 	FVector PositionM = FVector::ZeroVector;
 
+	/** Velocity relative to Body, in m/s. PositionM is in universe meters. */
 	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Record")
 	FVector VelocityMps = FVector::ZeroVector;
 

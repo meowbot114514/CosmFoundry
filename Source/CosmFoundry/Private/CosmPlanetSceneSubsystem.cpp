@@ -2,10 +2,13 @@
 
 #include "CosmBuildManager.h"
 #include "CosmColonySubsystem.h"
+#include "CosmContentCatalog.h"
 #include "CosmConstructionSite.h"
+#include "CosmHexGrid.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "Engine/World.h"
 
 void UCosmPlanetSceneSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -27,6 +30,7 @@ void UCosmPlanetSceneSubsystem::Deinitialize()
 void UCosmPlanetSceneSubsystem::BindPlanet(FCosmBodyHandle Body, ACosmPlanetActor& Planet)
 {
 	Planets.Add(Body.Handle, &Planet);
+	LastProjectedColonyRevision = MAX_uint64;
 	if (UCosmColonySubsystem* Colony = GetWorld()->GetSubsystem<UCosmColonySubsystem>())
 	{
 		Colony->RegisterPlanet(Body, Planet);
@@ -55,8 +59,12 @@ bool UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(
 
 void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 {
-	const UWorld* World = GetWorld();
-	const UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	UWorld* World = GetWorld();
+	const UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	if (!Orbit)
+	{
+		return;
+	}
 	for (const auto& Entry : Planets)
 	{
 		FVector Position;
@@ -68,8 +76,19 @@ void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 			}
 		}
 	}
+
+	UCosmColonySubsystem* Colony = World ? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
+	if (Colony && Colony->GetStateRevision() != LastProjectedColonyRevision)
+	{
+		ProjectDelegatedBuildings();
+	}
+
 	const UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
 	const UCosmBuildManager* Build = World->GetSubsystem<UCosmBuildManager>();
+	if (!Origin || !Build)
+	{
+		return;
+	}
 	for (ACosmConstructionSite* Site : Build->GetPlacedBuildings())
 	{
 		FVector BodyCentre;
@@ -78,4 +97,130 @@ void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 			Site->SetActorLocation(Origin->ToWorldCm(BodyCentre + Site->GetAnchorPositionM()));
 		}
 	}
+}
+
+void UCosmPlanetSceneSubsystem::ProjectDelegatedBuildings()
+{
+	UWorld* World = GetWorld();
+	UCosmColonySubsystem* Colony = World->GetSubsystem<UCosmColonySubsystem>();
+	UCosmBuildManager* Build = World->GetSubsystem<UCosmBuildManager>();
+	const UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	const UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+	if (!Colony || !Build || !Orbit || !Origin)
+	{
+		return;
+	}
+
+	TSet<FGuid> ExistingIds;
+	ExistingIds.Reserve(Build->GetPlacedBuildings().Num());
+	for (const ACosmConstructionSite* Site : Build->GetPlacedBuildings())
+	{
+		if (IsValid(Site))
+		{
+			ExistingIds.Add(Site->GetPersistentId());
+		}
+	}
+
+	const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*World);
+	TArray<int32> BodyHandles;
+	Planets.GetKeys(BodyHandles);
+	BodyHandles.Sort();
+	for (int32 Handle : BodyHandles)
+	{
+		const FCosmBodyHandle BodyHandle{Handle};
+		ACosmPlanetActor* Planet = Planets.FindChecked(Handle).Get();
+		FCosmBodyInfo Info;
+		const FCosmBodyColonyState* Body = Planet ? Colony->FindBodyState(Colony->GetBodyName(Planet)) : nullptr;
+		if (!Body || !Orbit->GetBodyInfo(BodyHandle, Info) || Info.SurfaceRadiusM <= 0.0)
+		{
+			continue;
+		}
+		const UCosmHexGrid* Grid = Colony->GetGrid(Planet);
+		if (!Grid)
+		{
+			continue;
+		}
+
+		TArray<FCosmTileId> Tiles;
+		for (const TPair<FCosmTileId, FCosmTileState>& Tile : Body->Tiles)
+		{
+			if (!Tile.Value.DelegatedBuildingDefinitions.IsEmpty() && Tile.Key.IsValid()
+				&& Tile.Key.Frequency == Grid->GetFrequency() && Tile.Key.CellIndex < Grid->GetCellCount())
+			{
+				Tiles.Add(Tile.Key);
+			}
+		}
+		Tiles.Sort([](const FCosmTileId& A, const FCosmTileId& B) { return A.CellIndex < B.CellIndex; });
+
+		for (const FCosmTileId& TileId : Tiles)
+		{
+			const FCosmTileState& Tile = Body->Tiles.FindChecked(TileId);
+			const FVector CenterDir = Grid->GetCenterDir(TileId.CellIndex);
+			const FMatrix TangentFrame = FRotationMatrix::MakeFromZ(CenterDir);
+			for (int32 Ordinal = 0; Ordinal < Tile.Buildings.Num(); ++Ordinal)
+			{
+				const FGuid& BuildingId = Tile.Buildings[Ordinal];
+				const FName DefinitionId = Tile.DelegatedBuildingDefinitions.FindRef(BuildingId);
+				if (DefinitionId.IsNone() || ExistingIds.Contains(BuildingId))
+				{
+					continue;
+				}
+
+				FCosmTileAttributes Attributes;
+				if (!Colony->GetTileAttributes(Planet, TileId.CellIndex, Attributes))
+				{
+					break;
+				}
+				UBuildingDefinition* Def = Content ? Content->ResolveBuilding(DefinitionId) : nullptr;
+				if (!Def)
+				{
+					Def = const_cast<UBuildingDefinition*>(Colony->GetBuildingDefinition(DefinitionId));
+				}
+				if (!Def)
+				{
+					Def = UCosmBuildManager::CreateStockBuilding(Build, DefinitionId);
+				}
+				if (!Def)
+				{
+					continue;
+				}
+
+				// The golden-angle spiral keeps earlier positions stable as the district grows.
+				constexpr double SpacingM = 28.0;
+				constexpr double GoldenAngleRad = 2.399963229728653;
+				const double AngleRad = Ordinal * GoldenAngleRad;
+				const double OffsetM = SpacingM * FMath::Sqrt(static_cast<double>(Ordinal));
+				const FVector TangentOffsetM = OffsetM * (
+					TangentFrame.GetUnitAxis(EAxis::X) * FMath::Cos(AngleRad)
+					+ TangentFrame.GetUnitAxis(EAxis::Y) * FMath::Sin(AngleRad));
+				const FVector CandidateDir = (CenterDir * Info.SurfaceRadiusM + TangentOffsetM).GetSafeNormal();
+				FCosmSurfaceSample Sample;
+				if (Planet->SampleSurface(BodyHandle, Info.UniverseTimeSec, CandidateDir * Info.SurfaceRadiusM, Sample))
+				{
+					// Sampling reports the terrain height and preserves the query position.
+					Sample.BodyRelativeM = CandidateDir * (Sample.DatumRadiusM + Sample.TerrainHeightM);
+				}
+				else
+				{
+					Sample.BodyRelativeM = CenterDir * Info.SurfaceRadiusM;
+				}
+
+				ACosmConstructionSite* Site = World->SpawnActor<ACosmConstructionSite>();
+				if (!Site)
+				{
+					continue;
+				}
+				Site->InitFromDefinition(Def, false);
+				Site->RestoreProgress(BuildingId, Def->BuildTimeSec);
+				Site->SetTile(TileId, Attributes);
+				Site->SetSurfaceAnchor(BodyHandle, Sample.BodyRelativeM);
+				Site->SetActorLocationAndRotation(Origin->ToWorldCm(Info.UniPosM + Sample.BodyRelativeM),
+					FRotationMatrix::MakeFromZ(Sample.GetRadialUp()).Rotator());
+				Site->Tags.Add(TEXT("CosmColonyBuilding"));
+				Build->RegisterBuilding(Site);
+				ExistingIds.Add(BuildingId);
+			}
+		}
+	}
+	LastProjectedColonyRevision = Colony->GetStateRevision();
 }

@@ -16,6 +16,16 @@ namespace CosmVabGraph
 	/** Maximum node-to-node gap treated as a structural connection (cm). */
 	constexpr double DefaultContactToleranceCm = 160.0;
 
+	/** Centre-cell lookup for geometric contacts in craft-local centimetres. */
+	struct FPartGrid
+	{
+		void Build(const TArray<FCosmVabPart>& Parts, double ToleranceCm);
+		FInt64Vector CellOf(const FVector& PositionCm) const;
+
+		double CellSizeCm = 1.0;
+		TMap<FInt64Vector, TArray<int32>> Cells;
+	};
+
 	/** Craft-local attachment node (centimeters). */
 	FVector GetNodeLocal(const FCosmVabPart& Part, bool bTop);
 
@@ -47,6 +57,12 @@ namespace CosmVabGraph
 	 */
 	TArray<bool> ComputeConnectedParts(
 		const TArray<FCosmVabPart>& Parts, int32& OutRoot);
+
+	/** First part whose parent chain leaves the craft or enters a cycle. */
+	int32 FindInvalidParentChain(const TArray<FCosmVabPart>& Parts);
+
+	/** Collect an explicit attachment subtree, including its root. */
+	void CollectSubtree(const TArray<FCosmVabPart>& Parts, int32 Root, TArray<int32>& Out);
 
 	/** True for decouplers, fairings and parachutes. */
 	bool IsReleaseEvent(const FCosmVabPart& Part);

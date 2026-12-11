@@ -11,6 +11,7 @@
 | SIG-A05 | `CosmFoundry.Signal.FoundryOrbitRelay` | Foundry-1 3 中继星绕过球体 | PASS |
 | SIG-A06 | `CosmFoundry.Signal.DeepSpaceLink` | 1 AU/10 AU 光通信、40 AU 失败 | PASS |
 | SIG-A07 | `CosmFoundry.Signal.AntennaCatalog` | 4 种天线部件的频段/中继/距离 | PASS |
+| SIG-A08 | `CosmFoundry.Baseline.SwarmMapRoundTrip` | 生成 10,000 条记录，统计连通终端，开图检查 10,000 个质点和 180 帧内的位置更新，核对升降级状态、近场实体上限、代理实例与清理后的路由 | PASS（2026-12-10，Win64 游戏世界及离屏渲染） |
 
 ### SIG-A03/04/05 细节
 

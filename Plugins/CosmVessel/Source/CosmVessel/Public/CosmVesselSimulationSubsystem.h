@@ -39,9 +39,13 @@ public:
 	void UpdateOrbits(double UniverseTimeSec, bool bForce = false);
 	void PromoteNearby(APawn* Viewer, double RadiusM, int32 MaxActive);
 	void UpdateNearFieldRenderer(const FVector& ViewerUniM, double RadiusM);
+	/** The scaled system map has no physical observer position for flight LOD. */
+	void SetMapViewer(APawn* InMapViewer);
 
 	const TArray<FCosmVesselRecord>& GetRecords() const { return Records; }
 	int32 Num() const { return Records.Num(); }
+	/** Changes when a record is added, removed or assigned a new orbit. */
+	uint64 GetOrbitRevision() const { return OrbitRevision; }
 	FCosmVesselRecord* FindRecord(FName Id);
 	const FCosmVesselRecord* FindRecord(FName Id) const;
 	/** Force a data record into a full AVessel (map inspection/spectate). */
@@ -49,6 +53,8 @@ public:
 	/** Return a controlled/promoted vessel to its data-only record. */
 	bool DemoteRecord(FName Id);
 	bool DemoteVessel(AVessel* Vessel);
+	/** Gameplay may retain a promoted vessel while its per-actor flight state is in use. */
+	TDelegate<bool(AVessel&)> ShouldRetainActor;
 
 	/** Set to 0 to disable automatic orbit ticking (tests). */
 	void SetOrbitUpdateInterval(double Seconds)
@@ -57,11 +63,12 @@ public:
 	}
 
 private:
-	void SolveRecord(
+	static bool SolveRecord(
 		FCosmVesselRecord& Record,
-		const TMap<uint32, FCosmBodyInfo>& Bodies,
+		const FCosmBodyInfo& Body,
 		double UniverseTimeSec);
 	AVessel* ActivateRecord(FCosmVesselRecord& Record);
+	bool CanDemote(AVessel& Vessel) const;
 	void DeactivateRecord(FCosmVesselRecord& Record);
 	void CollectCountMetrics(UWorld* World, double NowReal);
 
@@ -69,10 +76,12 @@ private:
 	TArray<FCosmVesselRecord> Records;
 	UPROPERTY()
 	TWeakObjectPtr<ACosmVesselSwarmRenderer> SwarmRenderer;
+	TWeakObjectPtr<APawn> MapViewer;
 	TMap<uint32, FCosmBodyInfo> CachedBodies;
 	double LastOrbitUpdateSec = -1.0;
 	double LastPromotionSec = -1.0;
 	double LastCountMetricsSec = -1.0;
 	double OrbitUpdateIntervalSec = 0.25;
 	int32 NextId = 1;
+	uint64 OrbitRevision = 0;
 };

@@ -191,20 +191,42 @@ UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(
 		Definition->AreaM2 = 36.0;
 		Definition->BuildTimeSec = 3.0;
 		Definition->BuildCost.Add(TEXT("Metal"), 30.0);
+		Definition->BaseJobSlots = 2;
+		Definition->bLifeSupportPriority = true;
 		Definition->ProductionPerSec.Add(TEXT("Water"), 2.0);
 		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
 		Definition->StorageCapacity.Add(TEXT("Water"), 500.0);
 	}
-	else if (Id == TEXT("MetalMine"))
+	else if (Id == TEXT("MetalMine") || Id == TEXT("Mine"))
 	{
-		Definition->DisplayName = NSLOCTEXT("Cosm", "MetalMine", "Metal Mine");
-		Definition->FootprintM = FVector(8.0, 8.0, 5.0);
+		const bool bMiningRig = Id == TEXT("Mine");
+		Definition->DisplayName = bMiningRig ? NSLOCTEXT("Cosm", "Mine", "Mining Rig")
+			: NSLOCTEXT("Cosm", "MetalMine", "Metal Mine");
+		if (bMiningRig)
+		{
+			Definition->Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cone.Cone")));
+		}
+		Definition->FootprintM = FVector(8.0, 8.0, bMiningRig ? 7.0 : 5.0);
 		Definition->AreaM2 = 64.0;
-		Definition->BuildTimeSec = 4.0;
-		Definition->BuildCost.Add(TEXT("Metal"), 40.0);
-		Definition->ProductionPerSec.Add(TEXT("Metal"), 1.0);
+		Definition->BuildTimeSec = bMiningRig ? 0.0 : 4.0;
+		Definition->BuildCost.Add(TEXT("Metal"), bMiningRig ? 30.0 : 40.0);
+		Definition->ProductionPerSec.Add(TEXT("Metal"), bMiningRig ? 2.0 : 1.0);
 		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
-		Definition->StorageCapacity.Add(TEXT("Metal"), 500.0);
+		Definition->StorageCapacity.Add(TEXT("Metal"), bMiningRig ? 600.0 : 500.0);
+		Definition->BaseJobSlots = 4;
+		Definition->DefaultMethodId = TEXT("standard");
+		FCosmProductionMethod& Standard = Definition->ProductionMethods.AddDefaulted_GetRef();
+		Standard.MethodId = Definition->DefaultMethodId;
+		Standard.DisplayName = NSLOCTEXT("Cosm", "StandardExtraction", "Standard Extraction");
+		Standard.RequiredJobs = 4;
+		Standard.ProductionPerSec = Definition->ProductionPerSec;
+		Standard.ConsumptionPerSec = Definition->ConsumptionPerSec;
+		FCosmProductionMethod Automated = Standard;
+		Automated.MethodId = TEXT("high_power_mining");
+		Automated.DisplayName = NSLOCTEXT("Cosm", "HighPowerMining", "High-Power Automated");
+		Automated.RequiredJobs = 2;
+		Automated.ConsumptionPerSec.Add(TEXT("Power"), 3.0);
+		Definition->ProductionMethods.Add(MoveTemp(Automated));
 	}
 	else if (Id == TEXT("ConcretePlant"))
 	{
@@ -213,6 +235,7 @@ UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(
 		Definition->AreaM2 = 81.0;
 		Definition->BuildTimeSec = 3.0;
 		Definition->BuildCost.Add(TEXT("Metal"), 25.0);
+		Definition->BaseJobSlots = 3;
 		Definition->ProductionPerSec.Add(TEXT("Concrete"), 2.0);
 		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
 		Definition->StorageCapacity.Add(TEXT("Concrete"), 800.0);
@@ -226,22 +249,13 @@ UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(
 		Definition->bFoundsColony = true;
 		Definition->MaxSlopeDeg = 30.0;
 		Definition->MinSpacingM = 14.0;
+		Definition->HousingCapacity = 12;
+		Definition->bLifeSupportPriority = true;
 		Definition->ProductionPerSec.Add(TEXT("Power"), 10.0);
 		Definition->ProductionPerSec.Add(TEXT("Air"), 0.2);
 		Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.05);
 		Definition->StorageCapacity.Add(TEXT("Power"), 800.0);
 		Definition->StorageCapacity.Add(TEXT("Water"), 300.0);
-	}
-	else if (Id == TEXT("Mine"))
-	{
-		Definition->DisplayName = NSLOCTEXT("Cosm", "Mine", "Mining Rig");
-		Definition->Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cone.Cone")));
-		Definition->FootprintM = FVector(8.0, 8.0, 7.0);
-		Definition->AreaM2 = 64.0;
-		Definition->BuildCost.Add(TEXT("Metal"), 30.0);
-		Definition->ProductionPerSec.Add(TEXT("Metal"), 2.0);
-		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
-		Definition->StorageCapacity.Add(TEXT("Metal"), 600.0);
 	}
 	else if (Id == TEXT("ResearchLab"))
 	{
@@ -250,6 +264,7 @@ UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(
 		Definition->FootprintM = FVector(8.0, 8.0, 6.0);
 		Definition->AreaM2 = 64.0;
 		Definition->BuildCost.Add(TEXT("Metal"), 35.0);
+		Definition->BaseJobSlots = 3;
 		Definition->ProductionPerSec.Add(TEXT("Research"), 0.8);
 		Definition->ConsumptionPerSec.Add(TEXT("Power"), 2.0);
 		Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.2);
@@ -262,6 +277,8 @@ UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(
 		Definition->FootprintM = FVector(11.0, 11.0, 6.0);
 		Definition->AreaM2 = 121.0;
 		Definition->BuildCost.Add(TEXT("Metal"), 40.0);
+		Definition->BaseJobSlots = 4;
+		Definition->DefaultMethodId = TEXT("standard");
 		Definition->ProductionPerSec.Add(TEXT("Parts"), 1.0);
 		Definition->ConsumptionPerSec.Add(TEXT("Metal"), 1.0);
 		Definition->ConsumptionPerSec.Add(TEXT("Power"), 2.0);
@@ -274,6 +291,7 @@ UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(
 		Definition->FootprintM = FVector(9.0, 9.0, 10.0);
 		Definition->AreaM2 = 81.0;
 		Definition->BuildCost.Add(TEXT("Metal"), 50.0);
+		Definition->BaseJobSlots = 1;
 		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
 		Definition->StorageCapacity.Add(TEXT("Metal"), 1200.0);
 		Definition->StorageCapacity.Add(TEXT("Parts"), 800.0);
@@ -317,6 +335,8 @@ UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(
 	{
 		Definition->DisplayName = NSLOCTEXT("Cosm", "Habitat", "Habitat");
 		Definition->bFoundsColony = true;
+		Definition->HousingCapacity = 16;
+		Definition->bLifeSupportPriority = true;
 		Definition->ProductionPerSec.Add(TEXT("Power"), 5.0);
 		Definition->ProductionPerSec.Add(TEXT("Air"), 0.1);
 		Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.01);
@@ -460,22 +480,18 @@ bool UCosmBuildManager::ConfirmPlacement()
 	{
 		FName ColonyId;
 		FString Error;
-		if (!Colony->CanAffordBuilding(
-			Planet, Ghost->GetTileId().CellIndex, *ActiveDef, Error))
-		{
-			CosmPerf::AddCounter(GetColonyPerfMetrics().PlacementFailedCount);
-			UE_LOG(LogTemp, Warning, TEXT("Colony placement rejected: %s"), *Error);
-			return false;
-		}
-		if (!Colony->PlaceBuilding(
+		if (!Colony->SubmitBuildingPlacement(
 			Planet, Ghost->GetTileId().CellIndex, BuildingId, *ActiveDef, ColonyId, Error))
 		{
 			CosmPerf::AddCounter(GetColonyPerfMetrics().PlacementFailedCount);
 			UE_LOG(LogTemp, Warning, TEXT("Colony placement rejected: %s"), *Error);
 			return false;
 		}
-		Colony->ConsumeBuildingCost(
-			Planet, Ghost->GetTileId().CellIndex, *ActiveDef, Error);
+		if (!ActiveDef->bFoundsColony && !ColonyId.IsNone())
+		{
+			Colony->RecordDelegationVerification(
+				Colony->GetBodyName(Planet), ECosmDelegationDomain::Construction, ColonyId, BuildingId);
+		}
 	}
 
 	Ghost->ConfirmPlacement(BuildingId);

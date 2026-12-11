@@ -15,6 +15,16 @@
 | FLT-T07 | 虚拟控制面板 | P2 | DONE | `CreateVirtualControlPanel` |
 | FLT-T08 | UI 指针抑制 | P0 | DONE | 鼠标捕获/`bLookMouseCaptured` |
 | FLT-T09 | PQS-only 近地控制 | P0 | DONE | 默认 `bUseLocalTileSurface=false` |
+| FLT-T18 | 按船恢复节点和自动转移 | P1 | DONE | FLT-A11 |
+| FLT-T19 | 项目内飞行记录和可配仪表 | P1 | DONE | FLT-A12 |
+| FLT-T20 | 地表测绘飞机巡航和接管 | P1 | DONE | FLT-A13 |
+| FLT-T21 | 轨道操作和按船任务脚本 | P1 | DONE | FLT-A14、FLT-A15 |
+| FLT-T22 | 按湿质心平衡 RCS 并执行平移 | P1 | DONE | FLT-A16 |
+| FLT-T23 | 共用气动、地形采样与定点着陆控制 | P1 | DONE | FLT-A17 |
+| FLT-T24 | 同一参考天体下的双船轨道交会 | P1 | DONE | FLT-A18 |
+| FLT-T25 | 端口接近、物理对接、分离与读档 | P1 | DONE | FLT-A18 |
+| FLT-T26 | 同母体行星转移时间窗和两端速度增量搜索 | P1 | DONE | FLT-A19 |
+| FLT-T27 | 内容包定义 RCS 喷口与非轴向对接口 | P1 | DONE | FLT-A20 |
 
 ## 2. 进行中 / 下一步
 

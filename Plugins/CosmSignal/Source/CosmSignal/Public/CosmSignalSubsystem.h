@@ -46,6 +46,10 @@ public:
 	void SyncTerminalPositions();
 	void InvalidateRouteCache()
 	{
+		// An in-flight solve owns copies of the old terminals. Discard its result
+		// when a stress network is replaced, even if the new count is identical.
+		SparseFuture = TFuture<TArray<FCosmSignalStatus>>();
+		Statuses.Reset();
 		LastSparseBuildRealSec = -1.0;
 		LastSparseTerminalCount = -1;
 	}

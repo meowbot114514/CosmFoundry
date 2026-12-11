@@ -128,7 +128,7 @@ v0.2.0 暂时使用 Development 配置以保留开发版参数 HUD 与材质/光
 .\Scripts\CI\BuildAndTest.ps1
 ```
 
-该脚本先校验 `Docs/Modules/` 的 8×5 模块文档，再构建 `CosmFoundryEditor`，最后运行 `CosmFoundry` 测试；任一步失败即返回非 0。默认在构建前/后执行：
+该脚本先校验 `Docs/Modules/` 的 9×5 模块文档，再构建 `CosmFoundryEditor`，最后运行 `CosmFoundry` 测试；任一步失败即返回非 0。默认在构建前/后执行：
 
 ```powershell
 git status --porcelain

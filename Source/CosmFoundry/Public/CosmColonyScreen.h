@@ -1,11 +1,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmColonyState.h"
 #include "CosmOrbitalTypes.h"
 #include "Widgets/SCompoundWidget.h"
 
 class ACosmPlayerController;
 class ACosmColonyViewPawn;
+class ACosmPlanetActor;
+class UCosmColonySubsystem;
 class STextBlock;
 class SButton;
 struct FCosmBodyInfo;
@@ -40,17 +43,42 @@ private:
 	TSharedPtr<STextBlock> ColonyText;
 	TSharedPtr<STextBlock> RouteText;
 	TSharedPtr<STextBlock> StatusText;
+	TSharedPtr<STextBlock> AutoBuildText;
+	TSharedPtr<STextBlock> AutoJobsText;
+	TSharedPtr<STextBlock> AutoFreightText;
 
 	/** Bodies shown in the left list, in the same order as the buttons. */
 	TArray<FCosmBodyInfo> PlanetChoices;
+	TArray<TSharedPtr<STextBlock>> PlanetLabels;
+
+	FCosmColonyDashboardView CachedView;
+	TWeakObjectPtr<ACosmPlanetActor> LastObservedPlanet;
+	uint64 LastObservedRevision = MAX_uint64;
+	FName LastObservedBodyName = NAME_None;
+	FCosmTileId LastObservedTile;
+	double LastObservedDistanceM = -1.0;
+	bool LastRouteMode = false;
+	int32 LastRoutePathCount = -1;
+	FString LastStatusText;
+	bool LastDistrictFocus = false;
 
 	void RefreshPanel();
-	FString PlanetButtonLabel(const FCosmBodyInfo& Body) const;
+	void RefreshDashboardText(UCosmColonySubsystem& Colony, const ACosmPlanetActor& Planet);
+	void RefreshRouteText(const UCosmColonySubsystem& Colony);
 	void OnSelectPlanet(FCosmBodyHandle Body);
 	void OnClaim();
 	void OnRouteToggle();
 	void OnRouteConfirm();
 	void OnRouteClear();
+	void OnCycleDesignation();
+	void OnCycleSpecialization();
+	void OnToggleDelegation(ECosmDelegationDomain Domain, bool FCosmColonyDashboardView::* Delegated);
+	void OnCycleMethod();
+	void OnToggleJobLock();
+	void OnCreateFreightLane();
+	void OnDispatchFreight();
+	void OnToggleFreightLaneAuto();
+	const FCosmFreightLaneView* FindSelectedFreightLane() const;
 	void OnFocusSelectedColony();
 	void OnPlanetView();
 	void OnBeginBuildingPlacement(FName BuildingId);

@@ -1,8 +1,145 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmColonyTypes.h"
 #include "CosmTileTypes.h"
 #include "CosmColonyState.generated.h"
+
+USTRUCT()
+struct FCosmDelegationReceipt
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	ECosmDelegationDomain Domain = ECosmDelegationDomain::Construction;
+
+	UPROPERTY()
+	FName ScopeKey;
+
+	UPROPERTY()
+	FGuid EvidenceId;
+
+	UPROPERTY()
+	double VerifiedAtUniverseSec = 0.0;
+};
+
+USTRUCT(BlueprintType)
+struct FCosmColonyPopulation
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	int32 ResidentPop = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	int32 EmployablePop = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	int32 InTransitPop = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	int32 ReservedArrivalBerths = 0;
+};
+
+USTRUCT()
+struct FCosmBuildingPolicy
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid BuildingId;
+
+	UPROPERTY()
+	FName ProductionMethodId;
+
+	UPROPERTY()
+	int32 Priority = 0;
+
+	UPROPERTY()
+	int32 LockedWorkers = 0;
+
+	/** -1 allows the full job requirement of the active production method. */
+	UPROPERTY()
+	int32 MaxWorkersCap = -1;
+};
+
+USTRUCT()
+struct FCosmFreightLane
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid LaneId;
+
+	UPROPERTY()
+	FName ColonyId;
+
+	UPROPERTY()
+	FCosmTileId From;
+
+	UPROPERTY()
+	FCosmTileId To;
+
+	UPROPERTY()
+	FName ResourceId;
+
+	UPROPERTY()
+	double BatchSize = 20.0;
+
+	UPROPERTY()
+	double LatencySec = 10.0;
+
+	UPROPERTY()
+	double CooldownSec = 10.0;
+
+	UPROPERTY()
+	double LastDispatchEconomySec = -1.0e9;
+
+	UPROPERTY()
+	double SourceReserveFloor = 0.0;
+
+	UPROPERTY()
+	bool bAutoEnabled = false;
+
+	UPROPERTY()
+	bool bVerifiedManualDelivery = false;
+
+	UPROPERTY()
+	ECosmBlockReason LastBlockReason = ECosmBlockReason::None;
+};
+
+USTRUCT()
+struct FCosmFreightBatch
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid BatchId;
+
+	UPROPERTY()
+	FGuid LaneId;
+
+	UPROPERTY()
+	FCosmTileId From;
+
+	UPROPERTY()
+	FCosmTileId To;
+
+	UPROPERTY()
+	FName ResourceId;
+
+	UPROPERTY()
+	double Amount = 0.0;
+
+	UPROPERTY()
+	double DepartEconomySec = 0.0;
+
+	UPROPERTY()
+	double ArriveEconomySec = 0.0;
+
+	UPROPERTY()
+	bool bManual = false;
+};
 
 /** Mutable state of one claimed/exploited district. Saved. */
 USTRUCT(BlueprintType)
@@ -40,6 +177,16 @@ struct FCosmTileState
 
 	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
 	double ClaimedAtUniverseSec = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	ECosmDistrictSpecialization Specialization = ECosmDistrictSpecialization::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	TMap<FName, double> LocalReserveFloors;
+
+	/** Definitions of economy-owned buildings restored without construction actors. */
+	UPROPERTY()
+	TMap<FGuid, FName> DelegatedBuildingDefinitions;
 };
 
 USTRUCT(BlueprintType)
@@ -68,6 +215,31 @@ struct FCosmColony
 	/** Accumulated universe time toward the next automatic district survey. */
 	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
 	double SurveyProgressSec = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	ECosmColonyDesignation Designation = ECosmColonyDesignation::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	bool bDelegateConstruction = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	bool bDelegateJobs = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	bool bDelegateFreight = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	bool bDelegateMigration = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	FCosmColonyPopulation Population;
+
+	/** Older colonies retain unstaffed production until workforce management begins. */
+	UPROPERTY()
+	bool bUsesWorkforce = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
+	double LastDelegatedBuildEconomySec = -1.0e9;
 };
 
 /**
@@ -140,6 +312,39 @@ struct FCosmShipment
 	double ArriveUniverseSec = 0.0;
 };
 
+UENUM()
+enum class ECosmReservationState : uint8
+{
+	Held,
+	Committed,
+	Released
+};
+
+USTRUCT()
+struct FCosmStockReservation
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid RequestId;
+
+	UPROPERTY()
+	FCosmTileId TileId;
+
+	UPROPERTY()
+	FName Purpose;
+
+	UPROPERTY()
+	TMap<FName, double> Amounts;
+
+	UPROPERTY()
+	ECosmReservationState State = ECosmReservationState::Held;
+
+	/** Actual holds for amounts accepted within the affordability tolerance. */
+	UPROPERTY()
+	TMap<FName, double> HeldAmountOverrides;
+};
+
 /**
  * All colony state for one celestial body.
  *
@@ -174,6 +379,25 @@ struct FCosmBodyColonyState
 	/** Monotonic logistics clock; shipments use this so direct test steps work. */
 	UPROPERTY()
 	double EconomyTimeSec = 0.0;
+
+	/** Unsettled universe seconds carried into the next economy step. */
+	UPROPERTY()
+	double EconomyRemainderSec = 0.0;
+
+	UPROPERTY()
+	TArray<FCosmStockReservation> Reservations;
+
+	UPROPERTY()
+	TArray<FCosmDelegationReceipt> VerificationReceipts;
+
+	UPROPERTY()
+	TMap<FGuid, FCosmBuildingPolicy> BuildingPolicies;
+
+	UPROPERTY()
+	TArray<FCosmFreightLane> FreightLanes;
+
+	UPROPERTY()
+	TArray<FCosmFreightBatch> FreightBatches;
 
 	/** Runtime union-find / BFS cache. */
 	TMap<FCosmTileId, FCosmTileId> NetworkParent;
@@ -224,6 +448,207 @@ struct FCosmColonySummary
 	double SimulatedUniverseSec = 0.0;
 
 	bool HasColony() const { return ColonyCount > 0 || DistrictCount > 0; }
+};
+
+USTRUCT(BlueprintType)
+struct FCosmResourceFlowView
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FName ResourceId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double DemandPerSec = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double ActualOutputPerSec = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double OnHand = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double Held = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double Available = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double Capacity = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double InTransit = 0.0;
+};
+
+USTRUCT(BlueprintType)
+struct FCosmBuildingStatusView
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FGuid BuildingId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FName DefinitionId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FText DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	EConstructionState State = EConstructionState::Active;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FName ActiveMethodId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	TArray<FName> AvailableMethodIds;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 AssignedWorkers = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 RequiredWorkers = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 LockedWorkers = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 MaxWorkersCap = -1;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	ECosmBlockReason BlockReason = ECosmBlockReason::None;
+};
+
+USTRUCT(BlueprintType)
+struct FCosmFreightLaneView
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FGuid LaneId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FCosmTileId From;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FCosmTileId To;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FName ResourceId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double BatchSize = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double LatencySec = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double SourceReserveFloor = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	bool bVerified = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	bool bAutoEnabled = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double InTransitAmount = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	ECosmBlockReason LastBlockReason = ECosmBlockReason::None;
+};
+
+USTRUCT(BlueprintType)
+struct FCosmColonyDashboardView
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint64 StateRevision = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FName BodyName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FCosmTileId SelectedTile;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FName SelectedColonyId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	ECosmColonyDesignation Designation = ECosmColonyDesignation::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	ECosmDistrictSpecialization DistrictSpecialization = ECosmDistrictSpecialization::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FCosmColonyPopulation Population;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 HousingCapacity = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 AssignedWorkers = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 FreeWorkers = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 TotalJobSlots = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	bool bConstructionVerified = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	bool bConstructionDelegated = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	bool bJobsVerified = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	bool bJobsDelegated = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	bool bFreightVerified = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	bool bFreightDelegated = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	FName NextDelegatedBuildId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	ECosmBlockReason NextBuildBlockReason = ECosmBlockReason::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	TArray<FCosmResourceFlowView> ResourceFlows;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	TArray<FCosmBuildingStatusView> DistrictBuildings;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	TArray<FCosmFreightLaneView> FreightLanes;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 ColonyCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 DistrictCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 SurveyedCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 BuildingCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 RouteCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	int32 StarvedBuildings = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
+	double TotalInTransitUnits = 0.0;
 };
 
 /**

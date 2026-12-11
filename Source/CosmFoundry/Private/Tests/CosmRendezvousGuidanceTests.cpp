@@ -1,0 +1,255 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "CosmGameplayScenario.h"
+#include "CosmContentCatalog.h"
+#include "CosmFlightControlSubsystem.h"
+#include "CosmOriginSubsystem.h"
+#include "CosmSaveGame.h"
+#include "CosmSaveSubsystem.h"
+#include "CosmVesselAssembler.h"
+#include "CosmVesselPartCatalog.h"
+#include "CosmVesselSimulationSubsystem.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/ScopeExit.h"
+
+using namespace CosmGameplayTest;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmModFlightHardware, "CosmFoundry.Mods.FlightHardware", GameplayFlags)
+bool FCosmModFlightHardware::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("using a package-defined side port on a custom hull"), [this](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		UPartDefinition* Part = UCosmContentCatalog::Get(Controller)->ResolvePart(TEXT("example.flightpack:service_port"));
+		if (!TestNotNull(TEXT("Fixture service port loaded from the package"), Part)) { return true; }
+		auto* Craft = NewObject<UVesselDefinition>(&Ship);
+		auto& Mount = Craft->Parts.AddDefaulted_GetRef();
+		Mount.Part = Part;
+		Mount.RelTransform = FTransform(FQuat(FVector::UpVector, UE_DOUBLE_HALF_PI), FVector(0, 200, 0), Part->MeshScaleM);
+		TArray<FCosmRcsJet> Jets;
+		CosmRcs::BuildJets(*Craft, 0, Jets);
+		FCosmDockingPort Port;
+		if (!TestEqual(TEXT("Two individually defined RCS nozzles"), Jets.Num(), 2)
+			|| !TestTrue(TEXT("Port belongs to the mounted part"), CosmDocking::ReadPort(Craft, 0, 0, Port))) { return true; }
+		TestTrue(TEXT("Mount rotates the actual 350 N thrust axis"), Jets[0].ForceN.Equals(FVector(-350, 0, 0), 0.001));
+		TestEqual(TEXT("Per-nozzle consumption uses the mod's specific impulse"), Jets[0].FuelKgPerSec, 350.0 / (190.0 * 9.80665), 1.e-8);
+		TestTrue(TEXT("Side port pose composes with mounted rotation"), Port.Size == TEXT("service") && Port.NormalLocal.Equals(FVector::RightVector, 1.e-8)
+			&& Port.PositionLocalM.Equals(FVector(0, 2.4, 0), 1.e-8));
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+namespace
+{
+	void EquipServiceCraft(AVessel& Ship, FName PortSize, bool bEngine, bool bUnfueledRcs = false)
+	{
+		UVesselDefinition* Craft = CosmVesselAssembler::CreateSignalSatellite(&Ship);
+		auto Add = [&](FName Id, const FVector& PositionM)
+		{
+			auto& Mount = Craft->Parts.AddDefaulted_GetRef();
+			Mount.Part = CosmPartCatalog::CreatePart(Craft, Id);
+			Mount.RelTransform = FTransform(FQuat::Identity, PositionM * 100.0, Mount.Part->MeshScaleM);
+		};
+		Add(PortSize, FVector(0, 0, 1.4));
+		if (bEngine) { Add(TEXT("tank_s_short"), FVector(0, 0, -1.2)); Add(TEXT("engine_spark"), FVector(0, 0, -2.0)); }
+		if (bUnfueledRcs)
+		{
+			for (auto& Mount : Craft->Parts)
+			{
+				if (Mount.Part->RcsThrustN > 0.0) { Mount.Stage = 1; }
+			}
+		}
+		Ship.ApplyCraftDefinition(Craft);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmDockingFlight, "CosmFoundry.Flight.VesselApproach.Docking", GameplayFlags)
+bool FCosmDockingFlight::RunTest(const FString& Parameters)
+{
+	auto OtherId = MakeShared<FGuid>();
+	auto Mass = MakeShared<double>(0.0);
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("selecting the target vessel and starting a real port approach"), [this, OtherId, Mass](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		UWorld& World = *Ship.GetWorld();
+		AVessel* Target = World.SpawnActor<AVessel>();
+		FCosmBodyInfo Home;
+		if (!TestNotNull(TEXT("Second hull"), Target) || !GetHomeBody(*this, World, Home)) { return true; }
+		EquipServiceCraft(Ship, TEXT("docking_s"), false);
+		EquipServiceCraft(*Target, TEXT("docking_m"), false);
+		const double R = Home.SurfaceRadiusM + 220000.0;
+		const FVector P(R, 0, 0), V(0, FMath::Sqrt(Home.GM / R), 0);
+		Ship.SetBodyRelativeState(Home.Handle, P + FVector(4.0, 0.0, -28.0), V);
+		Ship.SetActorRotation(FQuat(FVector::RightVector, FMath::DegreesToRadians(12.0)));
+		Target->ForceRailsStateAround(Home.Handle, Home.UniPosM + P, V);
+		Target->SetActorRotation(FQuat(FVector::ForwardVector, UE_DOUBLE_PI));
+		auto* Flight = World.GetSubsystem<UCosmFlightControlSubsystem>();
+		Controller.SetNavigationVesselTarget(Target);
+		FString Error;
+		TestFalse(TEXT("Different port sizes cannot mate"), Flight->StartRendezvous(Ship, Controller.GetNavigationVesselTarget(), true, Error));
+		EquipServiceCraft(*Target, TEXT("docking_s"), false);
+		*OtherId = Target->GetPersistentId();
+		*Mass = Ship.GetWetMassKg() + Target->GetWetMassKg();
+		TestFalse(TEXT("Ports out of range cannot latch"), Ship.TryDock(*Target, Ship.GetVesselDefinition()->Parts.Num() - 1, Target->GetVesselDefinition()->Parts.Num() - 1, Error));
+		if (!TestTrue(TEXT("Acquire selected same-size port"), Flight->StartRendezvous(Ship, Controller.GetNavigationVesselTarget(), true, Error))) { AddError(Error); }
+		return true;
+	});
+	Scenario->AddStep(TEXT("restoring an active dual-vessel approach"), [this, OtherId](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (Ship.GetLastRcsOutput().ForceLocalN.IsNearlyZero()) { return false; }
+		const FString Slot = TEXT("qa-dock-approach-") + FGuid::NewGuid().ToString();
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+		FString Error;
+		if (!TestTrue(TEXT("Save active approach"), Saves->SaveSlot(Slot, Error))
+			|| !TestTrue(TEXT("Load active approach"), Saves->LoadSlot(Slot, Error))) { AddError(Error); return true; }
+		const auto& Task = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(CastChecked<AVessel>(Controller.GetPawn())).Rendezvous;
+		TestTrue(TEXT("Target remapped by persistent ship GUID"), Task && Task->Target.IsValid() && Task->Target->GetPersistentId() == *OtherId);
+		return true;
+	});
+	Scenario->AddStep(TEXT("latching the ports, restoring their connection and undocking"), [this, Mass](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const auto& Task = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Ship).Rendezvous;
+		if (!Task || Task->IsRunning()) { return false; }
+		if (!TestTrue(FString::Printf(TEXT("Actual ports latched (%s)"), *Task->Status), Task->Phase == ECosmRendezvousPhase::Complete && Ship.IsDocked())) { return true; }
+		TestTrue(TEXT("Combined wet mass accounts for both hulls and expended RCS"), Ship.GetWetMassKg() <= *Mass && Ship.GetWetMassKg() > *Mass - 25.0);
+		const FString Slot = TEXT("qa-coupled-") + FGuid::NewGuid().ToString();
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+		FString Error;
+		AVessel* DockedGuest = Task->Target.Get();
+		if (!TestNotNull(TEXT("Docked guest before saving"), DockedGuest)) { return true; }
+		auto* Origin = Ship.GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
+		Origin->SetFocusActor(DockedGuest);
+		const bool bSaved = Saves->SaveSlot(Slot, Error);
+		Origin->SetFocusActor(&Ship);
+		if (!TestTrue(TEXT("Save coupled hulls even with focus on the guest"), bSaved)) { AddError(Error); return true; }
+		UCosmSaveGame* Snapshot = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		if (!TestNotNull(TEXT("Docking save snapshot"), Snapshot)) { return true; }
+		const FGuid HostId = Ship.GetPersistentId();
+		const FGuid GuestId = DockedGuest->GetPersistentId();
+		for (FCosmVesselSave& Saved : Snapshot->Vessels)
+		{
+			TestEqual(TEXT("Saving always records the host as controlled"), Saved.bControlled, Saved.PersistentId == HostId);
+			Saved.bControlled = Saved.PersistentId == GuestId;
+		}
+		if (!TestTrue(TEXT("Write an older guest-controlled snapshot"), UGameplayStatics::SaveGameToSlot(Snapshot, Slot, 0))) { return true; }
+		Ship.Undock();
+		if (!TestTrue(TEXT("Restore the physical connection"), Saves->LoadSlot(Slot, Error))) { AddError(Error); return true; }
+		auto& Host = *CastChecked<AVessel>(Controller.GetPawn());
+		TestEqual(TEXT("Reading an old guest-controlled snapshot redirects to the host"), Host.GetPersistentId(), HostId);
+		auto* Guest = Host.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Host).Rendezvous->Target.Get();
+		if (!TestTrue(TEXT("Connection uses restored hull identity"), Guest && Guest->GetDockHost() == &Host)) { return true; }
+		FVector P1, V1, P2, V2;
+		const auto Frame = Host.GetVelocityReferenceBody();
+		Host.GetBodyRelativeState(Frame, P1, V1);
+		if (!TestTrue(TEXT("Release both ports"), Host.Undock())) { return true; }
+		Host.GetBodyRelativeState(Frame, P1, V1);
+		Guest->GetBodyRelativeState(Frame, P2, V2);
+		TestFalse(TEXT("Both ships are independently controllable"), Host.IsDocked() || Guest->IsDocked());
+		TestEqual(TEXT("Opposed separation impulse"), (V2 - V1).Size(), 0.5, 0.08);
+		return true;
+	}, 100.0);
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmLostDockTarget, "CosmFoundry.Flight.VesselApproach.TargetLost", GameplayFlags)
+bool FCosmLostDockTarget::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("protecting a promoted target during an active approach"), [this](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		UWorld& World = *Ship.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home)) { return true; }
+		auto* Swarm = World.GetSubsystem<UCosmVesselSimulationSubsystem>();
+		FOrbitalElements Orbit;
+		Orbit.SemiMajorAxisM = Home.SurfaceRadiusM + 220000.0;
+		Orbit.EpochTimeSec = Ship.GetStateUniverseTimeSec();
+		const FName Record = Swarm->AddRecord(CosmVesselAssembler::CreateSignalSatellite(&World), Orbit, Home.Handle, {}, true, false);
+		auto* Target = Swarm->PromoteRecord(Record);
+		if (!TestNotNull(TEXT("Promote target vessel from its orbital record"), Target)) { return true; }
+		EquipServiceCraft(Ship, TEXT("docking_s"), false);
+		EquipServiceCraft(*Target, TEXT("docking_s"), false);
+		const FVector P(Orbit.SemiMajorAxisM, 0, 0), V(0, FMath::Sqrt(Home.GM / Orbit.SemiMajorAxisM), 0);
+		Target->ForceRailsStateAround(Home.Handle, Home.UniPosM + P, V);
+		Ship.SetBodyRelativeState(Home.Handle, P + FVector(0, 0, -70), V);
+		auto* Flight = World.GetSubsystem<UCosmFlightControlSubsystem>();
+		FString Error;
+		if (!TestTrue(TEXT("Approach the promoted vessel"), Flight->StartRendezvous(Ship, Target, true, Error))) { AddError(Error); return true; }
+		TestFalse(TEXT("Fleet LOD retains an otherwise idle target in use"), Swarm->DemoteRecord(Record));
+		Flight->CancelRendezvous(Ship);
+		if (!TestTrue(TEXT("Start passive-target setup script"), Flight->StartMissionScript(*Target, TEXT("WAIT 60"), Error))) { return true; }
+		TestFalse(TEXT("Docking respects the target's own active flight program"), Flight->StartRendezvous(Ship, Target, true, Error));
+		Flight->CancelMissionScript(*Target);
+		if (!TestTrue(TEXT("Arm close approach to promoted vessel"), Flight->StartRendezvous(Ship, Target, true, Error))) { AddError(Error); return true; }
+		Target->Destroy();
+		return true;
+	});
+	Scenario->AddStep(TEXT("observing the loss of the target on the next simulation step"), [this](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const auto& Task = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Ship).Rendezvous;
+		if (!Task || Task->IsRunning()) { return false; }
+		TestTrue(TEXT("Reason identifies lost target"), Task->Phase == ECosmRendezvousPhase::Failed && Task->Status.Contains(TEXT("Target lost")));
+		TestTrue(TEXT("Target loss releases thrust and RCS"), Ship.GetThrottle() == 0.0 && Ship.GetRcsRemainingSec() == 0.0);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmTwoOrbitRendezvous, "CosmFoundry.Flight.VesselApproach.TwoOrbits", GameplayFlags)
+bool FCosmTwoOrbitRendezvous::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	auto Fuel = MakeShared<double>(0.0);
+	Scenario->AddStep(TEXT("starting rendezvous between separate parking orbits"), [this, Fuel](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		UWorld& World = *Ship.GetWorld();
+		auto* Target = World.SpawnActor<AVessel>();
+		FCosmBodyInfo Home;
+		if (!Target || !GetHomeBody(*this, World, Home)) { return true; }
+		EquipServiceCraft(Ship, TEXT("docking_s"), true, /*bUnfueledRcs=*/true);
+		TestTrue(TEXT("Hardware is installed but only the main engine has fuel"),
+			Ship.HasRcs() && Ship.GetCurrentStageFuelKg() > 0.0
+			&& Ship.GetRcsAuthority(FVector::ForwardVector) == 0.0);
+		const double R = Home.SurfaceRadiusM + 220000.0;
+		Ship.ForceRailsStateAround(Home.Handle, Home.UniPosM + FVector(R, 0, 0), FVector(0, FMath::Sqrt(Home.GM / R), 0));
+		const double Outer = R + 3500.0;
+		const FQuat Phase(FVector::UpVector, 0.008);
+		Target->ForceRailsStateAround(Home.Handle, Home.UniPosM + Phase.RotateVector(FVector(Outer, 0, 0)), Phase.RotateVector(FVector(0, FMath::Sqrt(Home.GM / Outer), 0)));
+		Controller.SetNavigationVesselTarget(Target);
+		*Fuel = Ship.GetFuelKg();
+		FString Error;
+		if (!TestTrue(TEXT("Accept two-orbit approach"), World.GetSubsystem<UCosmFlightControlSubsystem>()->StartRendezvous(Ship, Controller.GetNavigationVesselTarget(), false, Error))) { AddError(Error); }
+		return true;
+	});
+	Scenario->AddStep(TEXT("measuring station keeping after the departure and arrival burns"), [this, Fuel](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const auto& Task = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Ship).Rendezvous;
+		if (!Task || Task->IsRunning()) { return false; }
+		if (!TestTrue(FString::Printf(TEXT("Rendezvous completed (%s)"), *Task->Status), Task->Phase == ECosmRendezvousPhase::Complete)) { return true; }
+		FVector A, Va, B, Vb;
+		if (!TestTrue(TEXT("Measure both hulls at a single epoch"), Ship.GetBodyRelativeState(Task->Body, A, Va) && Task->Target.IsValid()
+			&& Task->Target->SampleFlightState(Task->Body, Ship.GetStateUniverseTimeSec(), B, Vb))) { return true; }
+		TestTrue(TEXT("From different orbits to a safe nearby holding position"), FVector::Dist(A, B) < 100.0);
+		TestTrue(TEXT("Measured relative velocity below 0.5 m/s"), FVector::Dist(Va, Vb) < 0.5);
+		TestTrue(TEXT("Real propulsion supplied the rendezvous"), Ship.GetFuelKg() < *Fuel && Ship.GetEngineDeltaVMps().Size() > 0.1);
+		return true;
+	}, 150.0);
+	AddCommand(Scenario);
+	return true;
+}
+
+#endif

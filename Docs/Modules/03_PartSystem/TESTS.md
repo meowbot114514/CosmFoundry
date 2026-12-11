@@ -1,6 +1,6 @@
 # 03 · Part System — 测试用例
 
-> 当前：3 项专属自动化 + SaveRoundTrip 覆盖 PartStates；全局 17/17
+> 编辑器用例覆盖目录、部件状态与分块物理。发射和耗油在游戏世界内验收。
 
 ## 1. 自动化
 
@@ -12,6 +12,17 @@
 | PART-A04 | `CosmFoundry.Core.SaveRoundTrip` | `FCosmPartState` 入档/读回 | PASS |
 | PART-A05 | `CosmFoundry.Part.ModuleLifecycle` | OnStart/OnTick/stage | DOING（接口骨架已存在） |
 | PART-A06 | `CosmFoundry.Baseline.PartMassAndThrust` | VAB 发射三部件样船，校验满油、半油及空箱质心、剩余燃料质量和偏置推力力矩 | PASS（2026-12-05，游戏无渲染） |
+| PART-A07 | `CosmFoundry.Part.DragCubeOcclusion` | 256 件混合尺寸部件，逐件用两两比较核对上下面遮挡，用三个来流方向核对阻力、压心与最弱连接强度 | PASS（2026-12-10，Win64 Editor） |
+| PART-A08 | `CosmFoundry.Part.TenThousandPartPhysics` | 100 列各 100 件，上下端各暴露 100 面。半数部件带箱，四分之一填充时核对 25,000 kg 湿质量，并与逐件参考值比较质心和惯量 | PASS（2026-12-10，Win64 Editor） |
+| PART-A09 | `CosmFoundry.Part.LargeVesselRelease` | 四级各 2,500 件，连续分离三次，核对母船保留模块、子船级号及剩油、分离速度，以及碎片批次中的位置、朝向、缩放和数量 | PASS（2026-12-10，Win64 Editor） |
+| PART-A10 | `CosmFoundry.Part.SurfaceRocketBatchStage` | 300 件地表火箭经 `StageRocket` 分级后，检查剩余 150 件的位置、上面级保留的 321 kg 推进剂、批次注册状态及可视部件的碰撞设置 | PASS（2026-12-10，Win64 Editor） |
+
+运行部件回归和实际耗油场景。万件用例另记录一次阻力几何构建耗时，单位为毫秒。
+
+```powershell
+.\Scripts\Test\RunTests.cmd -TestFilter CosmFoundry.Part
+.\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Baseline.PartMassAndThrust
+```
 
 ### PART-A02 期望
 
@@ -38,5 +49,5 @@
 
 1. 目录是代码 seed，测试需要构造 `UPartDefinition`，没有资产驱动测试。
 2. PartModule 已挂载/OnStage，但 OnStart/OnTick 尚未接入 AVessel tick。
-3. 电池/太阳能/RCS 只有字段，没有行为断言。
+3. 电池与太阳能待增加行为断言。RCS 的安装和力矩使用 `CosmFoundry.Vessel.RcsBalance` 验证，侧装对接口及自定义喷口使用 `CosmFoundry.Mods.FlightHardware` 验证。
 4. 统计测试应覆盖多级/助推器/捆绑，不只单级。

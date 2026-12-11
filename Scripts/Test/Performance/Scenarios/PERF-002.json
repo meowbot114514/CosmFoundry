@@ -18,6 +18,7 @@
     { "id": "n10", "arguments": [ "-CosmPerfVesselCount=10" ] },
     { "id": "n50", "arguments": [ "-CosmPerfVesselCount=50" ] },
     { "id": "n100", "arguments": [ "-CosmPerfVesselCount=100" ] },
-    { "id": "n500", "arguments": [ "-CosmPerfVesselCount=500" ] }
+    { "id": "n500", "arguments": [ "-CosmPerfVesselCount=500" ] },
+    { "id": "n10000", "arguments": [ "-CosmPerfVesselCount=10000" ] }
   ]
 }

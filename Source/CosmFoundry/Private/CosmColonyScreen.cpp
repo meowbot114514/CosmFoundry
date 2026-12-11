@@ -1,14 +1,10 @@
 #include "CosmColonyScreen.h"
 
-#include "CosmColonyState.h"
 #include "CosmColonySubsystem.h"
 #include "CosmColonyViewPawn.h"
-#include "CosmBuildManager.h"
-#include "CosmConstructionSite.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOrbitalTypes.h"
 #include "CosmPlanetSceneSubsystem.h"
-#include "CosmTileRuleset.h"
 #include "CosmPlanetActor.h"
 #include "CosmPlanetTypes.h"
 #include "CosmPlayerController.h"
@@ -20,6 +16,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -44,6 +41,18 @@ namespace
 		default: return TEXT("Land");
 		}
 	}
+
+	const TCHAR* DelegationLabel(bool bVerified, bool bDelegated)
+	{
+		return !bVerified ? TEXT("LOCKED") : bDelegated ? TEXT("ON") : TEXT("OFF");
+	}
+
+	FString BlockReasonSuffix(ECosmBlockReason Reason)
+	{
+		return Reason == ECosmBlockReason::None ? FString() : FString::Printf(
+			TEXT(" (%s)"), *StaticEnum<ECosmBlockReason>()
+				->GetDisplayNameTextByValue(static_cast<int64>(Reason)).ToString());
+	}
 }
 
 void SCosmColonyScreen::Construct(const FArguments& InArgs)
@@ -63,8 +72,25 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 			.ColorAndOpacity(FSlateColor(FLinearColor(0.82f, 0.93f, 1.0f, 1.0f)));
 	};
 
-	// Build the planet switcher once. Labels are dynamic so district counts and
-	// the current-body highlight stay live without rebuilding the widget tree.
+	auto GovernanceButton = [this](const TSharedRef<SWidget>& Label, auto Action)
+	{
+		return SNew(SButton)
+			.IsEnabled_Lambda([this]() { return !CachedView.SelectedColonyId.IsNone(); })
+			.OnClicked_Lambda([Action]()
+			{
+				Action();
+				return FReply::Handled();
+			})
+			[Label];
+	};
+	auto DelegationButton = [this, &GovernanceButton, BodyFont](
+		TSharedPtr<STextBlock>& Label, ECosmDelegationDomain Domain, bool FCosmColonyDashboardView::* Delegated)
+	{
+		return GovernanceButton(
+			(SAssignNew(Label, STextBlock).Font(BodyFont).ColorAndOpacity(FSlateColor(ColonyTextMain))),
+			[this, Domain, Delegated]() { OnToggleDelegation(Domain, Delegated); });
+	};
+
 	TSharedPtr<SVerticalBox> PlanetList = SNew(SVerticalBox);
 	if (const ACosmPlayerController* PC = Controller.Get())
 	{
@@ -89,6 +115,7 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 						continue;
 					}
 					PlanetChoices.Add(Body);
+					TSharedPtr<STextBlock>& PlanetLabel = PlanetLabels.AddDefaulted_GetRef();
 					PlanetList->AddSlot()
 					.AutoHeight()
 					.Padding(0.0f, 1.0f)
@@ -103,12 +130,9 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 								return FReply::Handled();
 							})
 							[
-								SNew(STextBlock)
+								SAssignNew(PlanetLabel, STextBlock)
 								.Font(BodyFont)
-								.Text_Lambda([this, Body]()
-								{
-									return FText::FromString(PlanetButtonLabel(Body));
-								})
+								.Text(FText::FromName(Body.Name))
 								.ColorAndOpacity_Lambda([this, Handle = Body.Handle]()
 								{
 									const ACosmColonyViewPawn* View = GetViewPawn();
@@ -343,47 +367,112 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 					[
 						MakeBuildingCatalog()
 					]
-					+ SVerticalBox::Slot().AutoHeight()
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
 					[
-						SNew(STextBlock)
-						.Text(FText::FromString(TEXT("DISTRICT")))
-						.Font(SectionFont)
-						.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.0f)
+						[
+							GovernanceButton(ButtonLabel(TEXT("CYCLE DESIGNATION")),
+								[this]() { OnCycleDesignation(); })
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(6.0f, 0.0f, 0.0f, 0.0f)
+						[
+							GovernanceButton(ButtonLabel(TEXT("CYCLE SPEC")),
+								[this]() { OnCycleSpecialization(); })
+						]
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 8.0f)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
 					[
-						SAssignNew(TileText, STextBlock)
-						.Font(BodyFont)
-						.ColorAndOpacity(FSlateColor(ColonyTextMain))
-						.AutoWrapText(true)
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.0f)
+						[
+							DelegationButton(AutoBuildText, ECosmDelegationDomain::Construction,
+								&FCosmColonyDashboardView::bConstructionDelegated)
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(6.0f, 0.0f, 0.0f, 0.0f)
+						[
+							DelegationButton(AutoJobsText, ECosmDelegationDomain::Jobs,
+								&FCosmColonyDashboardView::bJobsDelegated)
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(6.0f, 0.0f, 0.0f, 0.0f)
+						[
+							DelegationButton(AutoFreightText, ECosmDelegationDomain::Freight,
+								&FCosmColonyDashboardView::bFreightDelegated)
+						]
 					]
-					+ SVerticalBox::Slot().AutoHeight()
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
 					[
-						SNew(STextBlock)
-						.Text(FText::FromString(TEXT("COLONY")))
-						.Font(SectionFont)
-						.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.0f)
+						[
+							GovernanceButton(ButtonLabel(TEXT("CYCLE METHOD")), [this]() { OnCycleMethod(); })
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(6.0f, 0.0f, 0.0f, 0.0f)
+						[
+							GovernanceButton(ButtonLabel(TEXT("LOCK JOBS")), [this]() { OnToggleJobLock(); })
+						]
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 8.0f)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
 					[
-						SAssignNew(ColonyText, STextBlock)
-						.Font(BodyFont)
-						.ColorAndOpacity(FSlateColor(ColonyTextMain))
-						.AutoWrapText(true)
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.0f)
+						[
+							GovernanceButton(ButtonLabel(TEXT("NEW FREIGHT")), [this]() { OnCreateFreightLane(); })
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(6.0f, 0.0f, 0.0f, 0.0f)
+						[
+							GovernanceButton(ButtonLabel(TEXT("SEND FREIGHT")), [this]() { OnDispatchFreight(); })
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(6.0f, 0.0f, 0.0f, 0.0f)
+						[
+							GovernanceButton(ButtonLabel(TEXT("AUTO LANE")), [this]() { OnToggleFreightLaneAuto(); })
+						]
 					]
-					+ SVerticalBox::Slot().AutoHeight()
+					+ SVerticalBox::Slot().FillHeight(1.0f).Padding(0.0f, 0.0f, 0.0f, 8.0f)
 					[
-						SNew(STextBlock)
-						.Text(FText::FromString(TEXT("ROUTE")))
-						.Font(SectionFont)
-						.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 8.0f)
-					[
-						SAssignNew(RouteText, STextBlock)
-						.Font(BodyFont)
-						.ColorAndOpacity(FSlateColor(ColonyTextMain))
-						.AutoWrapText(true)
+						SNew(SScrollBox)
+						+ SScrollBox::Slot()
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(TEXT("COLONY")))
+							.Font(SectionFont)
+							.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
+						]
+						+ SScrollBox::Slot().Padding(0.0f, 4.0f, 0.0f, 8.0f)
+						[
+							SAssignNew(ColonyText, STextBlock)
+							.Font(BodyFont)
+							.ColorAndOpacity(FSlateColor(ColonyTextMain))
+							.AutoWrapText(true)
+						]
+						+ SScrollBox::Slot()
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(TEXT("DISTRICT")))
+							.Font(SectionFont)
+							.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
+						]
+						+ SScrollBox::Slot().Padding(0.0f, 4.0f, 0.0f, 8.0f)
+						[
+							SAssignNew(TileText, STextBlock)
+							.Font(BodyFont)
+							.ColorAndOpacity(FSlateColor(ColonyTextMain))
+							.AutoWrapText(true)
+						]
+						+ SScrollBox::Slot()
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(TEXT("ROUTE")))
+							.Font(SectionFont)
+							.ColorAndOpacity(FSlateColor(ColonyAccentCyan))
+						]
+						+ SScrollBox::Slot().Padding(0.0f, 4.0f, 0.0f, 0.0f)
+						[
+							SAssignNew(RouteText, STextBlock)
+							.Font(BodyFont)
+							.ColorAndOpacity(FSlateColor(ColonyTextMain))
+							.AutoWrapText(true)
+						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
 					[
@@ -469,9 +558,20 @@ ACosmColonyViewPawn* SCosmColonyScreen::GetViewPawn() const
 void SCosmColonyScreen::Tick(
 	const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	(void)AllottedGeometry;
-	(void)InDeltaTime;
-	RefreshPanel();
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	const ACosmColonyViewPawn* View = GetViewPawn();
+	const UCosmColonySubsystem* Colony = View ? View->GetColony() : nullptr;
+	if (View && Colony && (Colony->GetStateRevision() != LastObservedRevision
+		|| View->GetPlanet() != LastObservedPlanet.Get()
+		|| View->GetSelectedTile() != LastObservedTile
+		|| View->GetDistanceM() != LastObservedDistanceM
+		|| View->IsRouteMode() != LastRouteMode
+		|| View->GetRoutePath().Num() != LastRoutePathCount
+		|| View->GetStatus() != LastStatusText
+		|| View->IsDistrictFocus() != LastDistrictFocus))
+	{
+		RefreshPanel();
+	}
 }
 
 FReply SCosmColonyScreen::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
@@ -509,34 +609,126 @@ FReply SCosmColonyScreen::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& 
 
 void SCosmColonyScreen::RefreshPanel()
 {
-	ACosmColonyViewPawn* View = GetViewPawn();
-	if (!View)
-	{
-		return;
-	}
-	ACosmPlanetActor* Planet = View->GetPlanet();
-	UCosmColonySubsystem* Colony = View->GetColony();
+	const ACosmColonyViewPawn* View = GetViewPawn();
+	ACosmPlanetActor* Planet = View ? View->GetPlanet() : nullptr;
+	UCosmColonySubsystem* Colony = View ? View->GetColony() : nullptr;
 	if (!Planet || !Colony)
 	{
 		return;
 	}
 
-	if (PlanetText.IsValid())
+	const uint64 Revision = Colony->GetStateRevision();
+	const FName BodyName = Colony->GetBodyName(Planet);
+	const FCosmTileId Tile = View->GetSelectedTile();
+	const double DistanceM = View->GetDistanceM();
+	const bool bDistrictFocus = View->IsDistrictFocus();
+	const bool bRouteMode = View->IsRouteMode();
+	const int32 RoutePathCount = View->GetRoutePath().Num();
+	const bool bBodyChanged = Planet != LastObservedPlanet.Get() || BodyName != LastObservedBodyName;
+	const bool bRevisionChanged = Revision != LastObservedRevision;
+	const bool bDashboardChanged = bRevisionChanged || bBodyChanged || Tile != LastObservedTile;
+	const bool bRouteChanged = bRouteMode != LastRouteMode || RoutePathCount != LastRoutePathCount;
+
+	if (bBodyChanged || DistanceM != LastObservedDistanceM || bDistrictFocus != LastDistrictFocus)
 	{
 		const UPlanetDefinition* Definition = Planet->GetPlanetDefinition();
 		PlanetText->SetText(FText::FromString(Definition
-			? FString::Printf(TEXT("%s  路  %.0f km view"),
-				*Definition->DisplayName.ToString(), View->GetDistanceM() / 1000.0)
+			? FString::Printf(TEXT("%s  ·  %.0f km view"),
+				*Definition->DisplayName.ToString(), DistanceM / 1000.0)
 			: TEXT("Unknown planet")));
 	}
+	if (View->GetStatus() != LastStatusText)
+	{
+		LastStatusText = View->GetStatus();
+		StatusText->SetText(FText::FromString(LastStatusText));
+	}
+
+	LastObservedRevision = Revision;
+	LastObservedPlanet = Planet;
+	LastObservedBodyName = BodyName;
+	LastObservedTile = Tile;
+	LastObservedDistanceM = DistanceM;
+	LastDistrictFocus = bDistrictFocus;
+	LastRouteMode = bRouteMode;
+	LastRoutePathCount = RoutePathCount;
+
+	if (bDashboardChanged)
+	{
+		Colony->GetColonyDashboardView(Planet, Tile.CellIndex, CachedView);
+		RefreshDashboardText(*Colony, *Planet);
+	}
+	if (bDashboardChanged || bRouteChanged)
+	{
+		RefreshRouteText(*Colony);
+	}
+	if (bRevisionChanged || bBodyChanged)
+	{
+		for (int32 Index = 0; Index < PlanetChoices.Num(); ++Index)
+		{
+			const FName Name = PlanetChoices[Index].Name;
+			FString Label = Name.ToString();
+			if (Name == CachedView.BodyName)
+			{
+				Label += CachedView.ColonyCount > 0
+					? FString::Printf(TEXT("   %dD / %dC"), CachedView.DistrictCount, CachedView.ColonyCount)
+					: TEXT("   -");
+			}
+			else
+			{
+				const FCosmColonySummary Summary = Colony->GetBodySummary(Name);
+				Label += Summary.HasColony()
+					? FString::Printf(TEXT("   %dD / %dC"), Summary.DistrictCount, Summary.ColonyCount)
+					: TEXT("   -");
+			}
+			PlanetLabels[Index]->SetText(FText::FromString(Label));
+		}
+	}
+}
+
+void SCosmColonyScreen::RefreshDashboardText(UCosmColonySubsystem& Colony, const ACosmPlanetActor& Planet)
+{
+	const TCHAR* BuildState = DelegationLabel(CachedView.bConstructionVerified, CachedView.bConstructionDelegated);
+	const TCHAR* JobsState = DelegationLabel(CachedView.bJobsVerified, CachedView.bJobsDelegated);
+	const TCHAR* FreightState = DelegationLabel(CachedView.bFreightVerified, CachedView.bFreightDelegated);
+	AutoBuildText->SetText(FText::FromString(FString::Printf(TEXT("AUTO BUILD [%s]"), BuildState)));
+	AutoJobsText->SetText(FText::FromString(FString::Printf(TEXT("AUTO JOBS [%s]"), JobsState)));
+	AutoFreightText->SetText(FText::FromString(FString::Printf(TEXT("AUTO FREIGHT [%s]"), FreightState)));
+
+	FString ColonyDesc = FString::Printf(
+		TEXT("Colonies %d   Districts %d   Surveyed %d   Buildings %d\n")
+		TEXT("Starved %d   In transit %.0f"),
+		CachedView.ColonyCount, CachedView.DistrictCount, CachedView.SurveyedCount,
+		CachedView.BuildingCount, CachedView.StarvedBuildings, CachedView.TotalInTransitUnits);
+	if (!CachedView.SelectedColonyId.IsNone())
+	{
+		ColonyDesc += FString::Printf(
+			TEXT("\n%s\nDesignation: %s\n")
+			TEXT("Population %d res / %d emp / %d in transit   Housing %d\n")
+			TEXT("Workers %d/%d   Free %d\n")
+			TEXT("Auto build %s   Jobs %s   Freight %s"),
+			*CachedView.SelectedColonyId.ToString(),
+			*StaticEnum<ECosmColonyDesignation>()->GetDisplayNameTextByValue(
+				static_cast<int64>(CachedView.Designation)).ToString(),
+			CachedView.Population.ResidentPop, CachedView.Population.EmployablePop,
+			CachedView.Population.InTransitPop, CachedView.HousingCapacity,
+			CachedView.AssignedWorkers, CachedView.TotalJobSlots, CachedView.FreeWorkers,
+			BuildState, JobsState, FreightState);
+		if (!CachedView.NextDelegatedBuildId.IsNone() || CachedView.NextBuildBlockReason != ECosmBlockReason::None)
+		{
+			ColonyDesc += FString::Printf(TEXT("\nNext delegated build: %s%s"),
+				CachedView.NextDelegatedBuildId.IsNone() ? TEXT("—") : *CachedView.NextDelegatedBuildId.ToString(),
+				*BlockReasonSuffix(CachedView.NextBuildBlockReason));
+		}
+	}
+	ColonyText->SetText(FText::FromString(ColonyDesc));
 
 	FString TileDesc = TEXT("Click the planet to select a district.");
 	FCosmTileAttributes Attributes;
-	if (View->GetSelectedTile().IsValid()
-		&& Colony->GetTileAttributes(Planet, View->GetSelectedTile().CellIndex, Attributes))
+	if (CachedView.SelectedTile.IsValid()
+		&& Colony.GetTileAttributes(&Planet, CachedView.SelectedTile.CellIndex, Attributes))
 	{
 		TileDesc = FString::Printf(
-			TEXT("H%d  路  %s  路  %s\n")
+			TEXT("H%d  ·  %s  ·  %s\n")
 			TEXT("Temp %.1f C   Moisture %.2f\n")
 			TEXT("Buildable %.2f   Habitability %.2f\n")
 			TEXT("Height %.0f m   Relief %.0f m"),
@@ -561,185 +753,65 @@ void SCosmColonyScreen::RefreshPanel()
 			}
 		}
 
-		if (const FCosmTileState* Tile = Colony->GetTileState(
-			Planet, Attributes.Id.CellIndex))
+		if (!CachedView.SelectedColonyId.IsNone())
 		{
-			TArray<FName> StockKeys;
-			Tile->Inventory.GetKeys(StockKeys);
-			StockKeys.Sort([](const FName& A, const FName& B)
+			TileDesc += FString::Printf(TEXT("\nSpecialization: %s"),
+				*StaticEnum<ECosmDistrictSpecialization>()->GetDisplayNameTextByValue(
+					static_cast<int64>(CachedView.DistrictSpecialization)).ToString());
+			for (const FCosmResourceFlowView& Flow : CachedView.ResourceFlows)
 			{
-				return A.ToString() < B.ToString();
-			});
-			TileDesc += TEXT("\nStock:");
-			if (StockKeys.IsEmpty())
-			{
-				TileDesc += TEXT(" empty");
+				TileDesc += FString::Printf(TEXT("\n  %s: %.1f / %.1f (held %.1f, in %.2f/s, out %.2f/s)"),
+					*Flow.ResourceId.ToString(), Flow.OnHand, Flow.Capacity,
+					Flow.Held, Flow.DemandPerSec, Flow.ActualOutputPerSec);
 			}
-			else
+			for (const FCosmBuildingStatusView& Building : CachedView.DistrictBuildings)
 			{
-				for (FName Key : StockKeys)
+				TileDesc += FString::Printf(TEXT("\n  %s [%s]  Workers %d/%d%s"),
+					*Building.DisplayName.ToString(), *Building.ActiveMethodId.ToString(),
+					Building.AssignedWorkers, Building.RequiredWorkers,
+					*BlockReasonSuffix(Building.BlockReason));
+				if (Building.LockedWorkers > 0)
 				{
-					const double Capacity = Colony->GetTileStorageCapacity(
-						Planet, Attributes.Id.CellIndex, Key);
-					TileDesc += FString::Printf(TEXT("\n  %s  %.0f / %.0f"),
-						*Key.ToString(), Tile->Inventory.FindRef(Key), Capacity);
-				}
-			}
-
-			if (const ACosmPlayerController* PC = Controller.Get())
-			{
-				if (const UWorld* World = PC->GetWorld())
-				{
-					if (const UCosmBuildManager* Build =
-						World->GetSubsystem<UCosmBuildManager>())
-					{
-						TArray<FString> Names;
-						for (const ACosmConstructionSite* Site : Build->GetPlacedBuildings())
-						{
-							if (IsValid(Site) && Site->BuildingDef
-								&& Site->GetTileId() == Attributes.Id)
-							{
-								Names.Add(Site->BuildingDef->DisplayName.ToString());
-							}
-						}
-						if (!Names.IsEmpty())
-						{
-							Names.Sort();
-							TileDesc += TEXT("\nBuildings: ");
-							TileDesc += FString::Join(Names, TEXT(", "));
-						}
-					}
+					TileDesc += FString::Printf(TEXT("  Locked %d"), Building.LockedWorkers);
 				}
 			}
 		}
-	}
-
-	FString ColonyDesc = TEXT("No colony on this body.");
-	if (const FCosmBodyColonyState* Body = Colony->FindBodyState(Colony->GetBodyName(Planet)))
-	{
-		const FCosmColonySummary Summary = Colony->GetBodySummary(Colony->GetBodyName(Planet));
-		ColonyDesc = FString::Printf(
-			TEXT("Colonies %d   Districts %d   Surveyed %d   Buildings %d"),
-			Summary.ColonyCount, Summary.DistrictCount,
-			Summary.SurveyedCount, Summary.BuildingCount);
-		if (!Body->Colonies.IsEmpty())
+		else
 		{
-			const UCosmTileRuleset* Ruleset = Colony->GetRulesetForPlanet(Planet);
-			const double Interval = Ruleset ? Ruleset->SurveyIntervalSec : 0.0;
-			ColonyDesc += FString::Printf(
-				TEXT("\nNext survey %.0f%%  路  %s"),
-				Interval > 0.0
-					? FMath::Clamp(
-						Body->Colonies[0].SurveyProgressSec / Interval, 0.0, 1.0) * 100.0
-					: 100.0,
-				(Ruleset && Ruleset->bAutoSurveyAdjacent && Interval > 0.0)
-					? TEXT("auto survey on") : TEXT("auto survey off"));
-		}
-
-		TArray<FName> StockKeys;
-		Summary.Inventory.GetKeys(StockKeys);
-		StockKeys.Sort([](const FName& A, const FName& B)
-		{
-			return A.ToString() < B.ToString();
-		});
-		if (!StockKeys.IsEmpty())
-		{
-			ColonyDesc += TEXT("\nNetwork stock:");
-			for (FName Key : StockKeys)
-			{
-				ColonyDesc += FString::Printf(
-					TEXT("  %s %.0f"), *Key.ToString(), Summary.Inventory.FindRef(Key));
-			}
-		}
-		ColonyDesc += FString::Printf(
-			TEXT("\nStarved %d   In transit %.0f"),
-			Summary.StarvedBuildings, Summary.InTransitUnits);
-		if (View->GetSelectedTile().IsValid())
-		{
-			if (const FCosmTileState* Tile = Colony->GetTileState(
-				Planet, View->GetSelectedTile().CellIndex))
-			{
-				if (!Tile->ColonyId.IsNone())
-				{
-					ColonyDesc += FString::Printf(
-						TEXT("\nSelected: %s"), *Tile->ColonyId.ToString());
-				}
-				else
-				{
-					ColonyDesc += Tile->bSurveyed
-						? TEXT("\nSelected: surveyed wilderness")
-						: TEXT("\nSelected: unsurveyed wilderness");
-				}
-			}
-			else
-			{
-				ColonyDesc += TEXT("\nSelected: unsurveyed wilderness");
-			}
+			const FCosmTileState* Tile = Colony.GetTileState(&Planet, CachedView.SelectedTile.CellIndex);
+			TileDesc += Tile && Tile->bSurveyed
+				? TEXT("\nSurveyed wilderness") : TEXT("\nUnsurveyed wilderness");
 		}
 	}
-
-	FString RouteDesc = View->IsRouteMode()
-		? FString::Printf(TEXT("MODE ACTIVE  路  path %d"), View->GetRoutePath().Num())
-		: TEXT("Idle  路  press ROUTE MODE to design");
-	if (const FCosmBodyColonyState* Body = Colony->FindBodyState(Colony->GetBodyName(Planet)))
-	{
-		RouteDesc += FString::Printf(TEXT("\nRoutes on body: %d"), Body->Routes.Num());
-		if (!Body->Routes.IsEmpty())
-		{
-			const FCosmRoute& Route = Body->Routes[0];
-			RouteDesc += FString::Printf(
-				TEXT("   cap %.0f/s   latency %.0fs"),
-				Route.CapacityPerSec, Route.LatencySec);
-		}
-		if (!Body->Shipments.IsEmpty())
-		{
-			double InTransit = 0.0;
-			for (const FCosmShipment& Shipment : Body->Shipments)
-			{
-				InTransit += Shipment.Amount;
-			}
-			RouteDesc += FString::Printf(TEXT("\nIn transit: %.0f"), InTransit);
-		}
-	}
-
-	if (TileText.IsValid())
-	{
-		TileText->SetText(FText::FromString(TileDesc));
-	}
-	if (ColonyText.IsValid())
-	{
-		ColonyText->SetText(FText::FromString(ColonyDesc));
-	}
-	if (RouteText.IsValid())
-	{
-		RouteText->SetText(FText::FromString(RouteDesc));
-	}
-	if (StatusText.IsValid())
-	{
-		StatusText->SetText(FText::FromString(View->GetStatus()));
-	}
+	TileText->SetText(FText::FromString(TileDesc));
 }
 
-FString SCosmColonyScreen::PlanetButtonLabel(const FCosmBodyInfo& Body) const
+void SCosmColonyScreen::RefreshRouteText(const UCosmColonySubsystem& Colony)
 {
-	FString Label = Body.Name.ToString();
-	if (const ACosmPlayerController* PC = Controller.Get())
+	FString RouteDesc = LastRouteMode
+		? FString::Printf(TEXT("MODE ACTIVE  ·  path %d"), LastRoutePathCount)
+		: TEXT("Idle  ·  press ROUTE MODE to design");
+	RouteDesc += FString::Printf(TEXT("\nSurface routes: %d"), CachedView.RouteCount);
+	if (const FCosmBodyColonyState* Body = Colony.FindBodyState(CachedView.BodyName))
 	{
-		if (const UWorld* World = PC->GetWorld())
+		const FCosmRoute* Route = Body->Routes.FindByPredicate([](const FCosmRoute& Candidate)
 		{
-			if (const UCosmColonySubsystem* Colony =
-				World->GetSubsystem<UCosmColonySubsystem>())
-			{
-				const FCosmColonySummary Summary =
-					Colony->GetBodySummary(FName(*Body.Name.ToString()));
-				Label += Summary.HasColony()
-					? FString::Printf(TEXT("   %dD / %dC"),
-						Summary.DistrictCount, Summary.ColonyCount)
-					: FString(TEXT("   -"));
-			}
+			return Candidate.bEnabled;
+		});
+		if (Route)
+		{
+			RouteDesc += FString::Printf(TEXT("   cap %.0f/s   latency %.0fs"), Route->CapacityPerSec, Route->LatencySec);
 		}
 	}
-	return Label;
+	for (const FCosmFreightLaneView& Lane : CachedView.FreightLanes)
+	{
+		RouteDesc += FString::Printf(TEXT("\n  %s H%d->H%d [%s / %s]  In transit %.1f%s"),
+			*Lane.ResourceId.ToString(), Lane.From.CellIndex, Lane.To.CellIndex,
+			Lane.bVerified ? TEXT("Verified") : TEXT("Unverified"),
+			Lane.bAutoEnabled ? TEXT("Auto") : TEXT("Manual"),
+			Lane.InTransitAmount, *BlockReasonSuffix(Lane.LastBlockReason));
+	}
+	RouteText->SetText(FText::FromString(RouteDesc));
 }
 
 bool SCosmColonyScreen::TrySelectPlanetAtScreen(const FVector2D& ScreenPos)
@@ -779,6 +851,7 @@ void SCosmColonyScreen::OnSelectPlanet(FCosmBodyHandle Body)
 			View->SetStatus(TEXT("Could not switch to that planet"));
 		}
 	}
+	RefreshPanel();
 }
 
 void SCosmColonyScreen::OnClaim()
@@ -792,6 +865,7 @@ void SCosmColonyScreen::OnClaim()
 	if (!Tile.IsValid())
 	{
 		View->SetStatus(TEXT("Select a district first"));
+		RefreshPanel();
 		return;
 	}
 	ACosmPlanetActor* Planet = View->GetPlanet();
@@ -800,6 +874,7 @@ void SCosmColonyScreen::OnClaim()
 	if (!Body || Body->Colonies.IsEmpty())
 	{
 		View->SetStatus(TEXT("No colony on this body"));
+		RefreshPanel();
 		return;
 	}
 	for (const FCosmColony& Candidate : Body->Colonies)
@@ -810,10 +885,12 @@ void SCosmColonyScreen::OnClaim()
 			View->SetStatus(FString::Printf(
 				TEXT("Claimed H%d for %s"), Tile.CellIndex, *Candidate.ColonyId.ToString()));
 			View->RebuildOverlay();
+			RefreshPanel();
 			return;
 		}
 	}
 	View->SetStatus(TEXT("No adjacent colony can claim this district"));
+	RefreshPanel();
 }
 
 void SCosmColonyScreen::OnRouteToggle()
@@ -821,6 +898,7 @@ void SCosmColonyScreen::OnRouteToggle()
 	if (ACosmColonyViewPawn* View = GetViewPawn())
 	{
 		View->SetRouteMode(!View->IsRouteMode());
+		RefreshPanel();
 	}
 }
 
@@ -833,6 +911,7 @@ void SCosmColonyScreen::OnRouteConfirm()
 		{
 			View->SetStatus(Error);
 		}
+		RefreshPanel();
 	}
 }
 
@@ -841,7 +920,258 @@ void SCosmColonyScreen::OnRouteClear()
 	if (ACosmColonyViewPawn* View = GetViewPawn())
 	{
 		View->ClearRoutePath();
+		RefreshPanel();
 	}
+}
+
+void SCosmColonyScreen::OnCycleDesignation()
+{
+	ACosmColonyViewPawn* View = GetViewPawn();
+	UCosmColonySubsystem* Colony = View ? View->GetColony() : nullptr;
+	if (!Colony)
+	{
+		return;
+	}
+
+	RefreshPanel();
+	ECosmColonyDesignation Next = ECosmColonyDesignation::None;
+	switch (CachedView.Designation)
+	{
+	case ECosmColonyDesignation::None: Next = ECosmColonyDesignation::MiningOutpost; break;
+	case ECosmColonyDesignation::MiningOutpost: Next = ECosmColonyDesignation::IndustrialColony; break;
+	case ECosmColonyDesignation::IndustrialColony: break;
+	}
+
+	FString Error;
+	Colony->SetColonyDesignation(CachedView.BodyName, CachedView.SelectedColonyId, Next, Error);
+	View->SetStatus(Error);
+	RefreshPanel();
+}
+
+void SCosmColonyScreen::OnCycleSpecialization()
+{
+	ACosmColonyViewPawn* View = GetViewPawn();
+	UCosmColonySubsystem* Colony = View ? View->GetColony() : nullptr;
+	if (!Colony)
+	{
+		return;
+	}
+
+	RefreshPanel();
+	ECosmDistrictSpecialization Next = ECosmDistrictSpecialization::None;
+	switch (CachedView.DistrictSpecialization)
+	{
+	case ECosmDistrictSpecialization::None: Next = ECosmDistrictSpecialization::Extraction; break;
+	case ECosmDistrictSpecialization::Extraction: Next = ECosmDistrictSpecialization::Industry; break;
+	case ECosmDistrictSpecialization::Industry: break;
+	}
+
+	FString Error;
+	Colony->SetDistrictSpecialization(View->GetPlanet(), CachedView.SelectedTile.CellIndex, Next, Error);
+	View->SetStatus(Error);
+	RefreshPanel();
+}
+
+void SCosmColonyScreen::OnToggleDelegation(
+	ECosmDelegationDomain Domain, bool FCosmColonyDashboardView::* Delegated)
+{
+	ACosmColonyViewPawn* View = GetViewPawn();
+	UCosmColonySubsystem* Colony = View ? View->GetColony() : nullptr;
+	if (!Colony)
+	{
+		return;
+	}
+
+	RefreshPanel();
+	FString Error;
+	Colony->SetColonyDelegation(CachedView.BodyName, CachedView.SelectedColonyId,
+		Domain, !(CachedView.*Delegated), Error);
+	View->SetStatus(Error);
+	RefreshPanel();
+}
+
+void SCosmColonyScreen::OnCycleMethod()
+{
+	ACosmColonyViewPawn* View = GetViewPawn();
+	UCosmColonySubsystem* Colony = View ? View->GetColony() : nullptr;
+	if (!Colony)
+	{
+		return;
+	}
+
+	RefreshPanel();
+	const FCosmBuildingStatusView* Building = CachedView.DistrictBuildings.FindByPredicate(
+		[](const FCosmBuildingStatusView& Status) { return Status.AvailableMethodIds.Num() > 1; });
+	if (!Building && !CachedView.DistrictBuildings.IsEmpty())
+	{
+		Building = &CachedView.DistrictBuildings[0];
+	}
+
+	FString Error;
+	if (Building && !Building->AvailableMethodIds.IsEmpty())
+	{
+		const int32 Current = Building->AvailableMethodIds.IndexOfByKey(Building->ActiveMethodId);
+		const int32 Next = (Current + 1) % Building->AvailableMethodIds.Num();
+		Colony->SetBuildingProductionMethod(
+			CachedView.BodyName, Building->BuildingId, Building->AvailableMethodIds[Next], Error);
+	}
+	else
+	{
+		Error = TEXT("No production method available in this district");
+	}
+	View->SetStatus(Error);
+	RefreshPanel();
+}
+
+void SCosmColonyScreen::OnToggleJobLock()
+{
+	ACosmColonyViewPawn* View = GetViewPawn();
+	UCosmColonySubsystem* Colony = View ? View->GetColony() : nullptr;
+	if (!Colony)
+	{
+		return;
+	}
+
+	RefreshPanel();
+	const FCosmBuildingStatusView* Building = CachedView.DistrictBuildings.FindByPredicate(
+		[](const FCosmBuildingStatusView& Status) { return Status.RequiredWorkers > 0; });
+	const FCosmBodyColonyState* Body = Colony->FindBodyState(CachedView.BodyName);
+	FString Error;
+	if (Building && Body)
+	{
+		const FCosmBuildingPolicy* Policy = Body->BuildingPolicies.Find(Building->BuildingId);
+		const int32 Lock = Building->LockedWorkers > 0 ? 0 : Building->RequiredWorkers;
+		if (Colony->SetBuildingJobPolicy(CachedView.BodyName, Building->BuildingId,
+			Policy ? Policy->Priority : 0, Lock, Building->MaxWorkersCap, Error) && Lock > 0)
+		{
+			Colony->RecordDelegationVerification(CachedView.BodyName, ECosmDelegationDomain::Jobs,
+				CachedView.SelectedColonyId, Building->BuildingId);
+		}
+	}
+	else
+	{
+		Error = TEXT("No staffed building in this district");
+	}
+	View->SetStatus(Error);
+	RefreshPanel();
+}
+
+void SCosmColonyScreen::OnCreateFreightLane()
+{
+	ACosmColonyViewPawn* View = GetViewPawn();
+	UCosmColonySubsystem* Colony = View ? View->GetColony() : nullptr;
+	if (!Colony)
+	{
+		return;
+	}
+
+	RefreshPanel();
+	const FCosmTileId From = CachedView.SelectedTile;
+	const FCosmBodyColonyState* Body = Colony->FindBodyState(CachedView.BodyName);
+	const FCosmTileState* Source = Body ? Body->Tiles.Find(From) : nullptr;
+	if (!Source || Source->ColonyId.IsNone())
+	{
+		View->SetStatus(TEXT("Select a claimed district to send freight from"));
+		RefreshPanel();
+		return;
+	}
+
+	FCosmTileId To;
+	for (const TPair<FCosmTileId, FCosmTileState>& Tile : Body->Tiles)
+	{
+		if (Tile.Key != From && Tile.Key.Frequency == From.Frequency && !Tile.Value.ColonyId.IsNone()
+			&& (!To.IsValid() || Tile.Key.CellIndex < To.CellIndex))
+		{
+			To = Tile.Key;
+		}
+	}
+
+	const FName Metal = TEXT("Metal");
+	FString Status;
+	if (!To.IsValid())
+	{
+		Status = TEXT("Claim another district on this body to create a freight lane");
+	}
+	else if (Body->FreightLanes.ContainsByPredicate([&](const FCosmFreightLane& Lane)
+	{
+		return Lane.From == From && Lane.To == To && Lane.ResourceId == Metal;
+	}))
+	{
+		Status = FString::Printf(TEXT("Metal freight lane H%d to H%d already exists"),
+			From.CellIndex, To.CellIndex);
+	}
+	else
+	{
+		FGuid LaneId;
+		if (Colony->CreateFreightLane(View->GetPlanet(), From, To, Metal,
+			20.0, 10.0, 10.0, 15.0, LaneId, Status))
+		{
+			Status = FString::Printf(TEXT("Created Metal freight lane H%d to H%d"),
+				From.CellIndex, To.CellIndex);
+		}
+	}
+	View->SetStatus(Status);
+	RefreshPanel();
+}
+
+const FCosmFreightLaneView* SCosmColonyScreen::FindSelectedFreightLane() const
+{
+	const FCosmFreightLaneView* Lane = CachedView.FreightLanes.FindByPredicate(
+		[this](const FCosmFreightLaneView& Candidate) { return Candidate.From == CachedView.SelectedTile; });
+	return Lane || CachedView.FreightLanes.IsEmpty() ? Lane : &CachedView.FreightLanes[0];
+}
+
+void SCosmColonyScreen::OnDispatchFreight()
+{
+	ACosmColonyViewPawn* View = GetViewPawn();
+	UCosmColonySubsystem* Colony = View ? View->GetColony() : nullptr;
+	if (!Colony)
+	{
+		return;
+	}
+
+	RefreshPanel();
+	FString Status = TEXT("Create a freight lane first");
+	if (const FCosmFreightLaneView* Lane = FindSelectedFreightLane())
+	{
+		FGuid BatchId;
+		ECosmBlockReason Reason = ECosmBlockReason::None;
+		if (Colony->DispatchFreightBatch(CachedView.BodyName, Lane->LaneId, true, BatchId, Reason, Status))
+		{
+			Status = FString::Printf(TEXT("Dispatched %.0f %s from H%d to H%d"), Lane->BatchSize,
+				*Lane->ResourceId.ToString(), Lane->From.CellIndex, Lane->To.CellIndex);
+		}
+		else
+		{
+			Status += BlockReasonSuffix(Reason);
+		}
+	}
+	View->SetStatus(Status);
+	RefreshPanel();
+}
+
+void SCosmColonyScreen::OnToggleFreightLaneAuto()
+{
+	ACosmColonyViewPawn* View = GetViewPawn();
+	UCosmColonySubsystem* Colony = View ? View->GetColony() : nullptr;
+	if (!Colony)
+	{
+		return;
+	}
+
+	RefreshPanel();
+	FString Status = TEXT("Create a freight lane first");
+	if (const FCosmFreightLaneView* Lane = FindSelectedFreightLane())
+	{
+		const bool bEnable = !Lane->bAutoEnabled;
+		if (Colony->SetFreightLaneAuto(CachedView.BodyName, Lane->LaneId, bEnable, Status))
+		{
+			Status = FString::Printf(TEXT("Automatic freight %s for H%d to H%d"),
+				bEnable ? TEXT("enabled") : TEXT("disabled"), Lane->From.CellIndex, Lane->To.CellIndex);
+		}
+	}
+	View->SetStatus(Status);
+	RefreshPanel();
 }
 
 void SCosmColonyScreen::OnFocusSelectedColony()

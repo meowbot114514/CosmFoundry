@@ -1,6 +1,6 @@
 #include "CosmDebris.h"
 
-#include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
@@ -12,11 +12,12 @@ ACosmDebris::ACosmDebris()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
-	MeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DebrisMesh"));
+	MeshComp = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("DebrisMesh"));
 	SetRootComponent(MeshComp);
 	MeshComp->SetMobility(EComponentMobility::Movable);
 	MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	MeshComp->SetGenerateOverlapEvents(false);
+	MeshComp->SetCanEverAffectNavigation(false);
 	MeshComp->SetCastShadow(false);
 	MeshComp->SetReceivesDecals(false);
 
@@ -31,7 +32,8 @@ void ACosmDebris::InitDebris(
 	UStaticMesh* InMesh,
 	UMaterialInterface* InMaterial,
 	const FVector& InWorldScale,
-	double InMassKg)
+	double InMassKg,
+	const UInstancedStaticMeshComponent* SourceInstances)
 {
 	BodyHandle = InBody;
 	UniPosM = InUniPosM;
@@ -49,6 +51,25 @@ void ACosmDebris::InitDebris(
 			MeshComp->SetMaterial(0, InMaterial);
 		}
 		MeshComp->SetWorldScale3D(InWorldScale);
+		MeshComp->ClearInstances();
+		if (SourceInstances)
+		{
+			TArray<FTransform> Transforms;
+			Transforms.Reserve(SourceInstances->GetInstanceCount());
+			for (int32 Index = 0; Index < SourceInstances->GetInstanceCount(); ++Index)
+			{
+				FTransform Local;
+				if (SourceInstances->GetInstanceTransform(Index, Local))
+				{
+					Transforms.Add(Local);
+				}
+			}
+			MeshComp->AddInstances(Transforms, false, false, false);
+		}
+		else
+		{
+			MeshComp->AddInstance(FTransform::Identity);
+		}
 	}
 
 	// A small lateral kick makes a separated stage visibly peel away.
@@ -96,11 +117,12 @@ void ACosmDebris::Tick(float DeltaSeconds)
 		{
 			const double Rho = Info.AtmosphereDensityKgM3 * FMath::Exp(
 				-AltM / FMath::Max(Info.AtmosphereScaleHeightM, 1.0));
-			const double Speed = UniVelMps.Size();
+			const FVector AirVelocityMps = UniVelMps - Info.UniVelMps;
+			const double Speed = AirVelocityMps.Size();
 			// Approximate a tumbling 3 m^2 part at Cd 1.
 			const double DragDecel = 0.5 * Rho * Speed * Speed
 				* 3.0 * 1.0 / MassKg;
-			Accel -= UniVelMps.GetSafeNormal() * DragDecel;
+			Accel -= AirVelocityMps.GetSafeNormal() * DragDecel;
 		}
 		UniVelMps += Accel * DeltaSeconds;
 		UniPosM += UniVelMps * DeltaSeconds;
@@ -119,7 +141,10 @@ void ACosmDebris::Tick(float DeltaSeconds)
 			Destroy();
 			return;
 		}
-		UniVelMps *= FMath::Exp(-6.0 * DeltaSeconds);
+		if (bHasBody)
+		{
+			UniVelMps = Info.UniVelMps + (UniVelMps - Info.UniVelMps) * FMath::Exp(-6.0 * DeltaSeconds);
+		}
 	}
 
 	SetActorLocation(Origin->ToWorldCm(UniPosM));

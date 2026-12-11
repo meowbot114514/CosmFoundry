@@ -6,6 +6,8 @@
 #include "CosmTypes.h"
 #include "CosmOrbitalTypes.h"
 #include "CosmVesselAero.h"
+#include "CosmRcs.h"
+#include "CosmDocking.h"
 #include "CosmVesselTypes.h"
 #include "CosmVesselRecord.h"
 #include "CosmPartModule.h"
@@ -16,6 +18,10 @@ struct FCosmVesselAutomationCommand
 	/** Desired world-space thrust direction in node SAS mode. Zero releases guidance. */
 	FVector GuidanceDirection = FVector::ZeroVector;
 	float ThrottleAxis = 0.0f;
+	/** Closed-loop controllers may command an absolute main-engine throttle fraction. */
+	TOptional<double> ThrottleTarget;
+	/** A local port normal to align to GuidanceDirection. Zero uses the usual nose attitude and roll reference. */
+	FVector AlignmentAxis = FVector::ZeroVector;
 };
 
 /** Mass of an attached part, derived from the current stage fuel. */
@@ -25,6 +31,16 @@ struct FCosmPartMassState
 	FVector CenterLocalM = FVector::ZeroVector;
 	double FuelKg = 0.0;
 	double MassKg = 0.0;
+};
+
+/** Rigid assembly moments about its own centre, in craft-local metres. */
+struct FCosmMassDistribution
+{
+	double MassKg = 0.0;
+	FVector CenterM = FVector::ZeroVector;
+	FVector InertiaKgM2 = FVector::ZeroVector;
+
+	void Add(double AddedMassKg, const FVector& AddedCenterM, const FVector& AddedInertiaKgM2);
 };
 
 class UStaticMeshComponent;
@@ -155,9 +171,28 @@ public:
 	const FCosmVesselStats& GetStats() const { return Stats; }
 	double GetFuelKg() const { return FuelKg; }
 	double GetFuelCapacityKg() const { return FuelCapacityKg; }
-	const TArray<FCosmPartMassState>& GetPartMassStates() const { return PartMassStates; }
+	const TArray<FCosmPartMassState>& GetPartMassStates() const;
 	/** Last manual-step thrust torque about the wet centre of mass, in craft-local N m. */
 	const FVector& GetThrustTorqueLocalNm() const { return ThrustTorqueLocalNm; }
+	/** Integral of actual engine acceleration in inertial axes, m/s. Differences exclude gravity and drag. */
+	const FVector& GetEngineDeltaVMps() const { return EngineDeltaVMps; }
+	bool HasRcs() const { return !RcsJets.IsEmpty(); }
+	double GetRcsRemainingSec() const { return RcsRemainingSec; }
+	const FCosmRcsSolution& GetLastRcsOutput() const { return LastRcsOutput; }
+	/** Total accelerated mass, including a passive docked craft. */
+	double GetWetMassKg() const;
+	void GetDockingPorts(TArray<FCosmDockingPort>& Out) const;
+	bool IsDocked() const { return DockHost.IsValid() || DockGuest.IsValid(); }
+	AVessel* GetDockHost() const { return DockHost.Get(); }
+	const TOptional<FCosmDockingJoint>& GetDockingJoint() const { return DockingJoint; }
+	bool TryDock(AVessel& Guest, int32 HostPort, int32 GuestPort, FString& Error);
+	bool RestoreDockingJoint(AVessel& Guest, const FCosmDockingJoint& Joint);
+	bool Undock(bool bPushApart = true);
+	/** Available translation acceleration in inertial axes from fueled jets at the current attitude, m/s². */
+	double GetRcsAuthority(const FVector& Direction) const;
+	/** Request a timed pulse in vessel-local axes (+Z along the stack), magnitude 0..1. */
+	bool RequestRcsPulse(const FVector& LocalTranslation, double DurationSec, bool bBalance);
+	void StopRcs() { RcsRemainingSec = 0.0; RcsTranslation = FVector::ZeroVector; }
 	double GetTotalActiveFuelKg() const
 	{
 		double Total = 0.0;
@@ -178,6 +213,8 @@ public:
 	void SetVirtualAttitude(float Roll, float Pitch, float Yaw);
 	void RestoreFlightState(int32 Stage, double InFuelKg);
 	void RestoreStageFuelState(int32 Stage, const TArray<double>& InStageFuelKg);
+	FCosmVesselSteeringState CaptureSteeringState() const;
+	void RestoreSteeringState(const FCosmVesselSteeringState& State);
 	FCosmVesselRuntimeState CaptureRuntimeState() const;
 	void ApplyRuntimeState(const FCosmVesselRuntimeState& State);
 	void RefillAllStageFuel();
@@ -282,7 +319,9 @@ public:
 	bool GetBodyRelativeState(
 		const FCosmBodyHandle& Body,
 		FVector& OutRelPosM,
-		FVector& OutRelVelMps);
+		FVector& OutRelVelMps) const;
+	/** Parent-centred state at a common epoch. Manual flight permits interpolation/extrapolation over one short physics interval. */
+	bool SampleFlightState(FCosmBodyHandle Parent, double EpochSec, FVector& PositionM, FVector& VelocityMps) const;
 
 	/** Force a stable analytic orbit (used by the launch insertion handoff). */
 	/** Explicit-parent rails write used by the system transfer planner. The
@@ -299,9 +338,6 @@ public:
 
 	/** Player controller supplies the true local-tile/PQS height above ground. */
 	void SetCameraGroundClearanceM(double InClearanceM) { CameraGroundClearanceM = InClearanceM; }
-	/** Tune the spring-arm for tiny satellites when promoted from a record. */
-	void SetViewerCameraDistance(float ArmLengthCm, const FVector& SocketOffsetCm);
-
 	/** Mouse-wheel zoom entry point (the controller owns the wheel axis). */
 	void AddCameraZoom(float Steps);
 	/** Centre of the active stack in UE world centimetres. */
@@ -324,12 +360,20 @@ public:
 	 *  stack. The controller uses this as the terrain contact offset so the
 	 *  model stands on the surface instead of floating 40 m above it. */
 	double GetGroundContactClearanceM() const { return GroundContactClearanceM; }
+	/** Snapshot of attached-stack aerodynamics at its current attitude, using the same forces as manual flight. */
+	FVector SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumAltitudeM, const FVector& AirVelocityMps,
+		double MassKg, double ThrustN = 0.0, FCosmAeroResult* Result = nullptr) const;
 	bool HasGroundContact() const { return bGroundContactValid; }
 	double GetGroundContactRadiusM() const { return GroundContactRadiusM; }
+	/** First physical contact of the hull with terrain. Site (m) and incoming velocity (m/s)
+	 *  are relative to Body at the contact substep, before friction or impact correction. */
+	DECLARE_MULTICAST_DELEGATE_FourParams(FOnTerrainContact, AVessel&, FCosmBodyHandle, const FVector&, const FVector&);
+	FOnTerrainContact OnTerrainContact;
 
 	/** Terrain contact spring for the manual double-precision flight. */
 	void SetGroundContact(FCosmBodyHandle Body, double GroundRadiusM, double ContactOffsetM)
 	{
+		if (!bGroundContactValid || GroundContactBody != Body) { bTouchingTerrain = false; }
 		GroundContactBody = Body;
 		GroundContactRadiusM = GroundRadiusM;
 		GroundContactOffsetM = ContactOffsetM;
@@ -353,6 +397,7 @@ public:
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 	virtual void PossessedBy(AController* NewController) override;
@@ -380,10 +425,16 @@ protected:
 	void AdvanceRails();
 	void IntegrateManualFlight(double DeltaSeconds);
 	void SyncManualFrameFromUniverse();
-	void BuildModularAssembly();
+	void BuildModularAssembly(bool bStageReleased = false);
 	void RebuildPartModules();
 	void ApplyStats();
+	void BuildMassDistributions();
+	double GetStageFillFraction(int32 Stage) const;
 	void UpdatePhysicsMass();
+	void IncludeDockedMass(FCosmMassDistribution& Wet) const;
+	void FollowDockHost();
+	TWeakObjectPtr<AVessel> DockHost, DockGuest;
+	TOptional<FCosmDockingJoint> DockingJoint;
 	void UpdateDebugHud(double AltM, const FCosmBodyInfo& Info);
 
 	bool bOnRails = false;
@@ -436,6 +487,7 @@ protected:
 	FVector CameraClampCenterWorldCm = FVector::ZeroVector;
 	double CameraClampMinRadiusCm = 0.0;
 	bool bGroundContactValid = false;
+	bool bTouchingTerrain = false;
 	FCosmVesselAutomationCommand AutomationCommand;
 	FCosmBodyHandle GroundContactBody;
 	double GroundContactRadiusM = 0.0;
@@ -447,10 +499,21 @@ protected:
 
 	/** Manual flight is integrated in this body-relative frame (double). */
 	FCosmBodyHandle ManualBody;
-	TArray<FCosmPartMassState> PartMassStates;
+	FCosmDragCube DragCube;
+	FCosmMassDistribution DryMassDistribution;
+	TArray<FCosmMassDistribution> StageFuelDistributions;
+	mutable TArray<FCosmPartMassState> PartMassStates;
+	mutable bool bPartMassStatesDirty = true;
 	FVector InertiaDiagonalLocalKgM2 = FVector(1.0);
 	FVector StageThrustCenterLocalM = FVector::ZeroVector;
 	FVector ThrustTorqueLocalNm = FVector::ZeroVector;
+	FVector EngineDeltaVMps = FVector::ZeroVector;
+	TArray<FCosmRcsJet> RcsJets;
+	FVector RcsTranslation = FVector::ZeroVector;
+	double RcsRemainingSec = 0.0;
+	bool bBalanceRcs = true;
+	FCosmRcsSolution LastRcsOutput;
+	void IntegrateRcs(double SimSec, const FVector& WetCenterM, double MassKg, FVector& AccelMps2, FVector& TorqueLocalNm);
 	FVector ManualAngularVelocityLocalRad = FVector::ZeroVector;
 
 	FVector ManualRelPosM = FVector::ZeroVector;
