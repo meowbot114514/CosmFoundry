@@ -14,7 +14,7 @@
 
 ## 当前状态
 
-`main` 是源码开发基线。当前代码包含共享世界地表 EVA、manual 飞行、殖民地六边区块、机库拖放装配、深空信号、全星系卫星网络，以及 **CosmPerf 性能监测/场景/基线比较器**。Windows v0.2.0 发布包对应更早的源码版本。
+`main` 是源码开发基线。当前代码包含共享世界地表 EVA、manual 飞行、飞行助手、殖民地六边区块、机库拖放装配、深空信号、全星系卫星网络，以及 **CosmPerf 性能监测/场景/基线比较器**。Windows v0.2.0 发布包对应更早的源码版本。
 
 | 项目 | 状态 |
 |---|---|
@@ -25,8 +25,8 @@
 | 殖民地 | 六边区块、归属/勘测/路线、库存与生产、3D tile/区块近景、AIM、11 种 stock building 摆放、schema 5 存档。 |
 | 深空信号 | FSPL/热噪声/大气/等离子/球体遮挡、Dijkstra 中继、雷达站、地图信号线、卫星网络压力测试。 |
 | 存档 | 世界存档写入 schema 5，兼容读取 schema 1–4。独立地表火箭支持飞行中保存与重启续飞。 |
-| 自动化 | 2026-12-09：`CosmFoundryEditor` 构建通过；编辑器 **62/62**、玩法基线 **17/17**、性能场景 **25/25**。覆盖飞行/分级、殖民地、VAB、地图、信号、卫星样式和性能回归。 |
-| 性能监测 | `CosmPerf` 三档模式（Off/Counters/Trace）；Time/Origin/Orbital/Vessel/PQS/Colony 埋点；11 个场景、25 个运行点；同机基线 + 阈值比较器；CI `Performance Smoke` run `48301322485` 通过。详见 [交接文档](Docs/Performance/HANDOFF.md)。 |
+| 自动化 | 2026-12-11：`CosmFoundryEditor` 构建通过；编辑器 **83/83**、玩法基线 **22/22**、飞行回归 **18/18**、性能场景 **26/26**。覆盖飞行助手、RCS/对接、殖民地、VAB、地图、信号、卫星样式和性能回归。 |
+| 性能监测 | `CosmPerf` 三档模式（Off/Counters/Trace）；Time/Origin/Orbital/Vessel/PQS/Colony 埋点；11 个场景、26 个运行点（PERF-002 含 10,000 条记录）；同机基线 + 阈值比较器；CI `Performance Smoke` run `48301322485` 通过。详见 [交接文档](Docs/Performance/HANDOFF.md)。 |
 | 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行；`CosmDemoExperience` 可自动跑雷达殖民地→区块建造→地图/SAS→120 卫星网络→清理。 |
 | Release | **v0.2.0**：首个 Windows 可运行包（Development 配置，保留开发版 HUD） |
 | 模块文档 | 9 个一级模块 × 5 份文档，CI 校验通过 |
@@ -37,9 +37,10 @@
 - 太空与独立地表之间交接同一飞船，保留参考天体、历元、位姿、速度、分级和燃料。
 - 世界飞控按船推进有限点火和自动转移。回归覆盖从 VAB 发射台起飞、进入 Foundry-1 停泊轨道，再到 Dustmoon 捕获，也验证了换船后原船继续执行转移。
 - 本地内容包支持零件、飞船配方、星系和建筑。世界恢复按稳定 ID 和包版本解析引用。
+- 飞行助手：按 `0` 打开面板，可把圆化、远近点和倾角排成机动节点队列；行星际转移搜索出发窗口，`6` 预览、`7` 执行。着陆面板可预测落点/接地速度并执行定点软着陆。地图选中另一艘船后可自动交会，进入 2 km 后由 RCS 对准兼容端口并自动对接。新增地表测绘巡航、任务脚本、可选仪表和按船飞行记录。
 - 殖民地区块 P1/P2/P3：测地六边形网格、只读区块属性、建站与相邻扩张、自由放置校验、路线连通、独立 3D 殖民地视图（`Q`）和 schema 5 存档落地；地图、着陆点和殖民地共用同一套区块 ID。P2 增加区块库存、建筑生产/消耗/存储、矿床扣减、施工成本、缺料停机、相邻/路线容量与延迟输送；P3 增加 Mod 规则集注册、按星球规则集/跨度、系统地图殖民地标记、宇宙时间驱动的后台勘测和跨场景殖民地快照。
 - 深空信号插件 `CosmSignal`：链路预算、遮挡、中继路由、地面站/雷达、地图信号线、S/OPT 天线，以及 `CosmSignalSatelliteStress` 全星系卫星压力测试。
-- 性能监测系统：`CosmPerf` 统一采集/导出，覆盖 Time、Origin、Orbital、Vessel、PQS、Colony；11 个场景/25 个运行点通过，含 100000× warp cap、Dustmoon 自动转移、10/50/200 次 origin rebase；同机基线与阈值比较器已接入。详见 [性能交接文档](Docs/Performance/HANDOFF.md) 和 [性能测试计划](Tests/PerformancePlan.md)。
+- 性能监测系统：`CosmPerf` 统一采集/导出，覆盖 Time、Origin、Orbital、Vessel、PQS、Colony；11 个场景/26 个运行点通过，含 PERF-002 的 10,000 条轨道记录、100000× warp cap、Dustmoon 自动转移、10/50/200 次 origin rebase；同机基线与阈值比较器已接入。详见 [性能交接文档](Docs/Performance/HANDOFF.md) 和 [性能测试计划](Tests/PerformancePlan.md)。
 - `CosmDemoExperience` 自动 Demo：雷达殖民地 → 区块 CMD/Solar 建造 → 地图/SAS → 120 卫星网络 → 清理，连续两次 `failures=0`；完整流程见 [Demo 流程](Docs/DEMO_FLOW.md)。
 
 ---
