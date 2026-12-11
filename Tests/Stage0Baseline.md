@@ -29,13 +29,13 @@
 | `LargeCraftPreview` | 编辑器运行 `CosmFoundry.Vab.LargeCraftPreview`，使用含 10,000 件的旧式配方和真实机库预览。 | 拾取指定部件，删除 100 件子树并撤销后再次拾取。未连接件保持可见，从发射定义排除。 |
 | `LargeVesselRelease` | 编辑器运行 `CosmFoundry.Part.LargeVesselRelease`，对四级各 2,500 件的船连续分离三次。 | 核对保留的上面级、独立子船、碎片变换和剩余燃料。模拟生成失败后可重试。 |
 | `SwarmCameraParity` | 在同一游戏世界里，分别从地图接管普通部署的飞船和同轨道状态的后台飞船。 | 切换当帧及随后两帧，核对控制权、参考原点、级号、燃料、SAS、相机弹簧臂，以及相机组件和实际玩家视点相对船体的位姿。 |
-| `SwarmMapRoundTrip` | 运行 `CosmFoundry.Baseline.SwarmMapRoundTrip`，生成 10,000 艘卫星，打开地图，提升并降级一艘绕行星运行的卫星。 | 地图实例数等于记录数，固定场景超过 97% 的终端连通。卫星回到轨道记录后位置和父天体相对速度连续，清理后恢复原网络。 |
+| `SwarmMapRoundTrip` | 运行 `CosmFoundry.Baseline.SwarmMapRoundTrip`，生成 10,000 艘卫星，打开地图，提升并降级一艘绕行星运行的卫星。 | 前景标点随轨道运动，固定场景超过 97% 的终端连通。卫星回到轨道记录后位置和父天体相对速度连续，清理后恢复原网络。 |
 | `AssemblyLaunch` | 进入 VAB 发射默认装配，按 `W` 起飞并分离第一级，然后在同一艘船上准备近轨道上升状态。 | 新船的装配与 VAB 一致，实际耗油并抬升至少 5 m。分级后保留上面级燃料，可由手动飞行切入 Foundry-1 稳定轨道。 |
 | `DecouplerStageIsolation` | 直接运行 `CosmFoundry.Part.DecouplerStageIsolation`，或在三级船连续按两次 `Space`，观察两艘子船的部件。 | 第一次分离生成第一级子船；第二次分离只生成第二级子船，不再次克隆已抛掉的第一级硬件。 |
 | `VabEditor` | 在机库把目录部件拖到船体节点，再把一个翼拖到空处；观察绿色吸附 ghost 与红色未连接件；选中已放置部件后按住拖动（不点 gizmo 轴）；点 `FIT` 吸附；拖动 `RELEASE ORDER` 中的上分离器到第一位；切换 `RADIAL` / `MIRROR X` 放置；按 `LAUNCH`。 | 拖入时 ghost 跟随鼠标，命中部件按接触点吸附到最近空闲节点；空处落件红色且不计入零件数/统计；直接拖动时部件及子树跟随鼠标，松开后连接或变红；`FIT` 后恢复连接；释放序列/阶段卡与统计随拖拽更新；镜像/径向副本位置正确；未连接件不会进入新船。 |
 | `SignalRelay` | 用 `CosmSignalInfo` 查看默认船；执行 `CosmSignalRadarDemo` 在母星放置 3 个雷达站；确认飞行视图无线；按 `M` 查看地图信号线与建筑图标并缩放/旋转/点击雷达图标；按 `Q` 查看殖民地区块。 | 默认 demo 船带测试天线，显示 `Vessel_0 > DSN...`；雷达 demo 后出现 3 个实体 RadarStation、3 个殖民地/区块，运行时显示 3 个地面站；**飞行界面没有信号线**；地图显示 4 个终端、6 条链路和建筑图标，遮挡线按星球裁剪不穿透，图标贴合真实地表方向并随星球缩放，背面隐藏；点击图标打开殖民地。 |
 | `SignalWarpFollow` | 雷达 demo 后按 `M` 开图，切高倍时间加速/推进时间，观察蓝线雷达节点和飞船端点。 | 雷达端点随星球轨道移动，飞船端点跟随当前飞船；信号图与连线每帧刷新，不出现固定屏幕节点或落后一整秒的连线。 |
-| `SignalSatelliteStress` | 控制台 `CosmSignalSatelliteStress 10000`，等待生成；按 `M` 观察质点；`CosmPerfStats`；再执行 `CosmSignalSatelliteClear`。 | 日志 `CosmSatNet: records=10000/10000 bodies=5 deep=2000 connected≈9795 elapsed≈17ms`；记录无 Actor，带 probe/太阳能/电池/RCS/S+OPT 数据；随机高度/偏心率/倾角/RAAN/近地点/平近点角，约 20% 深空环日；飞行视图 5–50 km 用 HISM、5 km 内最多 8 个 AVessel；地图 ISM 质点 1 个 draw；直连 + 稀疏中继在后台线程构建（约 0.5 s），10k 稳定段 `CosmFrame` 平均约 230 FPS、1 s 窗口最大帧 7–11 ms。 |
+| `SignalSatelliteStress` | 控制台 `CosmSignalSatelliteStress 10000`，按 `M` 检查地图，再执行 `CosmPerfStats` 和 `CosmSignalSatelliteClear`。 | 固定场景生成 10,000 条记录，其中 2,000 条深空记录，约 9,795 个终端连通。缩放时轨道和信号线保持屏幕线宽，选中轨道高亮，当前路由链路按信号余量在红黄绿之间渐变。重叠的卫星标点可通过候选列表点选。 |
 | `DemoExperience` | 新进程启动 `-CosmDemoBase`，控制台 `CosmDemoExperience`；结束后关闭并重复一次。 | 自动完成雷达殖民地、区块放置 CMD/Solar、地图/SAS、120 条卫星记录与清理；`COMPLETE failures=0`，`bodies=5`；信号图为代表采样。 |
 | `FiniteNodeBurn` | 在 Foundry-1 的 200 km 停泊轨道创建顺行 20 m/s 节点。夹具初始化到点火窗口附近，然后走 `EXEC`。 | 在节点仍有效时观测到推力和耗油，随后节点完成清理，油门保持切断至少 0.25 宇宙秒。 |
 | `CancelNodeBurn` | 同样的点火准备，观测到推力和耗油后执行 `CosmNodeClear`。 | 清理节点，油门切断并持续保持。 |

@@ -5,9 +5,7 @@
 #include "CosmOrbitalTypes.h"
 #include "Cosm3DMapPawn.generated.h"
 
-class ULineBatchComponent;
-class UInstancedStaticMeshComponent;
-class UProceduralMeshComponent;
+class UCosmMapLineComponent;
 class UCameraComponent;
 class USceneComponent;
 class UStaticMeshComponent;
@@ -16,13 +14,20 @@ class UPointLightComponent;
 class APlayerController;
 class AVessel;
 
+struct FCosmMapVesselMarker
+{
+	FVector2D Screen = FVector2D::ZeroVector;
+	TWeakObjectPtr<AVessel> Vessel;
+	FName RecordId;
+};
+
 /**
  * Interactive 3D orbital map (M).
  *
  * This pawn is possessed only in map mode. It is a free orbit camera around
  * the focused body in a scaled 3D replica of the system:
- *   - orbit ellipses and SOI spheres (3D, depth-independent debug lines)
- *   - body markers + labels + focus marker
+ *   - orbit outlines and signal routes with fixed screen-space widths
+ *   - body markers, labels and foreground vessel markers
  *   - vessel trajectory + Pe/Ap markers
  *   - ecliptic reference grid at system scale
  *
@@ -62,10 +67,12 @@ public:
 	bool AreSignalLinksVisible() const { return bShowSignalLinks; }
 	/** Fit the camera to the controlled vessel's live orbit (node planning). */
 	void FrameVesselOrbit();
-	bool SelectAtScreen(APlayerController* PC);
 
-	/** Hit-test a satellite/vessel record without changing focus. */
-	FName HitTestSwarmAtScreen(APlayerController* PC) const;
+	/** Screen positions shared by the foreground marker pass and vessel picking. */
+	void GetVesselMarkers(const APlayerController& PC, TArray<FCosmMapVesselMarker>& OutMarkers) const;
+	void GetVesselMarkersAtCursor(APlayerController& PC, TArray<FCosmMapVesselMarker>& OutMarkers) const;
+	void SelectVessel(AVessel* Vessel);
+	bool IsVesselOrbitSelected(const AVessel& Vessel) const;
 	/** Hit-test any data-only orbit polyline; returns the owning record. */
 	FName HitTestSwarmOrbitAtScreen(APlayerController* PC) const;
 	/** Select a data-only satellite and focus its current map position. */
@@ -75,11 +82,6 @@ public:
 	void SetShowAllSwarmOrbits(bool bShow) { bShowAllSwarmOrbits = bShow; }
 	bool AreAllSwarmOrbitsShown() const { return bShowAllSwarmOrbits; }
 	FCosmBodyHandle HitTestBodyAtScreen(APlayerController* PC);
-
-	/** Hit-test any independent vessel's map marker. Returns the nearest
-	 *  vessel within RadiusPx, or null. */
-	AVessel* HitTestVesselMarkerAtScreen(
-		APlayerController* PC, double RadiusPx = 18.0) const;
 
 	/** Hit-test the controlled vessel's live orbit; returns the next universe
 	 *  time at the clicked orbit point for maneuver-node creation. */
@@ -141,10 +143,9 @@ protected:
 	void UpdateCamera();
 	void DrawMap();
 
-	void DrawOrbits();
-	void DrawVessel();
 	void DrawBodies();
-	void DrawSatellitePoints();
+	float GetMapLineThickness() const;
+	void DrawVesselOrbits();
 	void DrawSwarmOrbits();
 	void DrawSignalLinks();
 	void DrawTransferPlan();
@@ -170,8 +171,6 @@ protected:
 		double EarliestTimeSec,
 		double& OutTimeSec,
 		double& OutDistPx) const;
-	/** Debug-line thickness that stays visible as the map zooms out. */
-	float GetMapLineThickness() const;
 	float GetMapPointSize() const;
 	/** True when a solid body sphere covers this map-space segment. */
 	bool IsMapSegmentOccluded(
@@ -201,31 +200,22 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TObjectPtr<UPointLightComponent> FillLight;
 
-	/** Batched far-swarm map markers; one ISM draw for 10k+ records. */
 	UPROPERTY(VisibleAnywhere, Category = "Map")
-	TObjectPtr<UInstancedStaticMeshComponent> SatelliteInstances;
-	/** Larger markers for active/hero records (selection/icon layer). */
+	TObjectPtr<UCosmMapLineComponent> LiveOrbitLines;
+
 	UPROPERTY(VisibleAnywhere, Category = "Map")
-	TObjectPtr<UInstancedStaticMeshComponent> SatelliteIcons;
-	/** Batched selected/all-record orbit LOD. */
-	UPROPERTY(VisibleAnywhere, Category = "Map")
-	TObjectPtr<ULineBatchComponent> SwarmOrbits;
-	/** GPU route-line mesh for the 10k swarm (all active route edges). */
-	UPROPERTY(VisibleAnywhere, Category = "Map")
-	TObjectPtr<UProceduralMeshComponent> SignalRouteMesh;
-	double LastSignalRouteMeshSec = -1.0;
-	/** One procedural ribbon mesh per parent body for all swarm orbits. */
-	UPROPERTY(VisibleAnywhere, Category = "Map")
-	TArray<TObjectPtr<UProceduralMeshComponent>> SwarmBodyOrbitMeshes;
-	TArray<int32> SwarmBodyOrbitHandles;
+	TObjectPtr<UCosmMapLineComponent> SignalRouteLines;
+	double LastSignalRouteRefreshSec = -1.0;
+
+	/** Parent-local background orbits move with their body without rebuilding. */
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<UCosmMapLineComponent>> SwarmBodyOrbitLines;
 	uint64 LastSwarmOrbitRevision = MAX_uint64;
 	int32 LastSwarmOrbitZoomTier = MIN_int32;
+	double LastSwarmOrbitScale = 0.0;
 	FName SelectedSwarmId;
+	TWeakObjectPtr<AVessel> SelectedVessel;
 	bool bShowAllSwarmOrbits = true;
-	double LastSwarmOrbitRefreshSec = -1.0;
-	/** Point positions only change at the orbit refresh cadence. */
-	double LastSatellitePointRefreshSec = -1.0;
-	int32 LastSatellitePointCount = -1;
 
 	TArray<FCosmBodyInfo> Bodies;
 
@@ -246,6 +236,5 @@ protected:
 	double OrbitDistanceCm = 2.0e6;
 	double SystemRadiusCm = 1.0e6;
 	bool bMapActive = false;
-	int32 LastSignalLineCount = -1;
 	bool bShowSignalLinks = true;
 };

@@ -44,7 +44,7 @@ public:
 
 	const TArray<FCosmVesselRecord>& GetRecords() const { return Records; }
 	int32 Num() const { return Records.Num(); }
-	/** Changes when a record is added, removed or assigned a new orbit. */
+	/** Changes when a record is added, removed, promoted, demoted or assigned a new orbit. */
 	uint64 GetOrbitRevision() const { return OrbitRevision; }
 	FCosmVesselRecord* FindRecord(FName Id);
 	const FCosmVesselRecord* FindRecord(FName Id) const;

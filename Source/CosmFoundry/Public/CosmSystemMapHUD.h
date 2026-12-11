@@ -5,14 +5,14 @@
 #include "CosmOrbitalTypes.h"
 #include "CosmSystemMapHUD.generated.h"
 
-class AVessel;
+class ACosm3DMapPawn;
+class APlayerController;
 
 /**
  * 2D overlay for the interactive 3D system map.
  *
- * The map itself is drawn in world space by ACosm3DMapPawn (orbits, SOI
- * spheres, markers, vessel trajectory). This HUD only paints the focus/vessel
- * readout, time-warp badge and control hints, so the 3D view stays unobstructed.
+ * The pawn draws the depth-tested scene. The HUD draws vessel markers
+ * above that scene along with the focus, signal and flight readouts.
  */
 UCLASS()
 class COSMFOUNDRY_API ACosmSystemMapHUD : public AHUD
@@ -60,8 +60,8 @@ protected:
 	void DrawNightSky();
 	void DrawBodyOrbits2D();
 	void DrawColonyMarkers2D();
-	void DrawVesselOrbit2D();
-	void DrawVesselOrbit2DFor(AVessel& Vessel, const FLinearColor& Color);
+	void DrawVesselMarkers(const ACosm3DMapPawn& MapPawn, const APlayerController& PC);
+	void DrawSignalMarginLegend();
 	/** 2D fallback line: true when a solid body sphere covers this 3D segment. */
 	bool IsUniverseSegmentHidden(
 		const class ACosm3DMapPawn* MapPawn,

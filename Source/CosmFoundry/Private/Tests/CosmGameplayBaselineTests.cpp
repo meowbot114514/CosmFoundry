@@ -625,20 +625,29 @@ bool FCosmSwarmMapRoundTrip::RunTest(const FString& Parameters)
 		}
 		return true;
 	});
-	Scenario->AddStep(TEXT("observing repeated map instance updates"),
-		[this, FirstFrame = uint64(0), StartSec = 0.0, FirstTransform = FTransform::Identity]
+	Scenario->AddStep(TEXT("observing repeated foreground map marker updates"),
+		[this, FirstFrame = uint64(0), StartSec = 0.0, RecordId = FName(), FirstScreen = FVector2D::ZeroVector]
 		(ACosmPlayerController& Controller) mutable
 	{
 		ACosm3DMapPawn* Map = Controller.GetMapPawn();
-		const auto* Points = Map ? Cast<UInstancedStaticMeshComponent>(
-			Map->GetDefaultSubobjectByName(TEXT("SatelliteInstances"))) : nullptr;
-		if (!Points || Points->GetInstanceCount() != 10000)
+		if (!Map)
 		{
 			return false;
 		}
 		if (FirstFrame == 0)
 		{
-			Points->GetInstanceTransform(0, FirstTransform, true);
+			TArray<FCosmMapVesselMarker> Markers;
+			Map->GetVesselMarkers(Controller, Markers);
+			const FCosmMapVesselMarker* Marker = Markers.FindByPredicate([](const FCosmMapVesselMarker& Candidate)
+			{
+				return !Candidate.RecordId.IsNone() && !Candidate.Vessel.IsValid();
+			});
+			if (!Marker)
+			{
+				return false;
+			}
+			RecordId = Marker->RecordId;
+			FirstScreen = Marker->Screen;
 			FirstFrame = GFrameCounter;
 			StartSec = FPlatformTime::Seconds();
 		}
@@ -647,27 +656,27 @@ bool FCosmSwarmMapRoundTrip::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		FTransform Updated;
-		Points->GetInstanceTransform(0, Updated, true);
-		TestFalse(TEXT("Map positions follow orbit propagation"), Updated.GetLocation().Equals(
-			FirstTransform.GetLocation(), UE_DOUBLE_SMALL_NUMBER));
+		const auto* Swarm = Controller.GetWorld()->GetSubsystem<UCosmVesselSimulationSubsystem>();
+		const FCosmVesselRecord* Record = Swarm->FindRecord(RecordId);
+		FVector2D Updated;
+		if (TestNotNull(TEXT("The sampled satellite record remains available"), Record)
+			&& TestTrue(TEXT("The sampled satellite projects onto the camera plane"),
+				Map->ProjectUniverseToScreen(Record->PositionM, Updated)))
+		{
+			TestFalse(TEXT("Map positions follow orbit propagation"), Updated.Equals(FirstScreen, 0.01));
+		}
 		const double Elapsed = FPlatformTime::Seconds() - StartSec;
 		AddInfo(FString::Printf(TEXT("10k map: %llu engine frames in %.3f wall seconds (%.2f ms/frame)"),
 			Frames, Elapsed, Elapsed * 1000.0 / Frames));
 		return true;
 	});
-	Scenario->AddStep(TEXT("drawing all map points and round-tripping a satellite around a moving parent"),
+	Scenario->AddStep(TEXT("round-tripping a satellite around a moving parent"),
 		[this](ACosmPlayerController& Controller)
 	{
 		ACosm3DMapPawn* Map = Controller.GetMapPawn();
 		if (!TestNotNull(TEXT("Map opened through player input"), Map))
 		{
 			return true;
-		}
-		auto* Points = Cast<UInstancedStaticMeshComponent>(Map->GetDefaultSubobjectByName(TEXT("SatelliteInstances")));
-		if (!TestNotNull(TEXT("Satellite point mesh"), Points) || Points->GetInstanceCount() != 10000)
-		{
-			return false;
 		}
 		UWorld* World = Controller.GetWorld();
 		auto* Swarm = World->GetSubsystem<UCosmVesselSimulationSubsystem>();
@@ -956,6 +965,15 @@ bool FCosmRenderedMapVesselMenu::RunTest(const FString& Parameters)
 		*Target = PrepareMapRoundTrip(*this, Controller);
 		if (Target->IsValid())
 		{
+			FCosmBodyInfo Home;
+			if (GetHomeBody(*this, *Controller.GetWorld(), Home))
+			{
+				const double RadiusM = Home.SurfaceRadiusM + 220000.0;
+				TestTrue(TEXT("Both ships share the same map marker"),
+					CastChecked<AVessel>(Controller.GetPawn())->ForceRailsStateAround(Home.Handle,
+						Home.UniPosM + FVector(RadiusM, 0.0, 0.0),
+						FVector(0.0, FMath::Sqrt(Home.GM / RadiusM), 0.0)));
+			}
 			InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
 		}
 		return true;
@@ -967,7 +985,11 @@ bool FCosmRenderedMapVesselMenu::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		if (!TestTrue(TEXT("Hit-testing selects the target ship"), Map->HitTestVesselMarkerAtScreen(&Controller) == Target->Get()))
+		TArray<FCosmMapVesselMarker> Candidates;
+		Map->GetVesselMarkersAtCursor(Controller, Candidates);
+		if (!TestEqual(TEXT("Both overlapping ships can be picked"), Candidates.Num(), 2)
+			|| !TestTrue(TEXT("The target ship is in the candidate list"), Candidates.ContainsByPredicate(
+				[Target](const FCosmMapVesselMarker& Marker) { return Marker.Vessel.Get() == Target->Get(); })))
 		{
 			return true;
 		}
@@ -977,6 +999,13 @@ bool FCosmRenderedMapVesselMenu::RunTest(const FString& Parameters)
 	Scenario->AddStep(TEXT("the map context menu to offer SWITCH TO VESSEL"), [this, Target](ACosmPlayerController& Controller)
 	{
 		TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow();
+		if (Target->IsValid() && Window)
+		{
+			if (const TSharedPtr<SButton> Candidate = FindButtonWithLabel(Window->GetContent(), *Target->Get()->GetName()))
+			{
+				Candidate->SimulateClick();
+			}
+		}
 		TSharedPtr<SButton> Switch = Window ? FindButtonWithLabel(Window->GetContent(), TEXT("SWITCH TO VESSEL")) : nullptr;
 		if (!Switch)
 		{
@@ -1022,6 +1051,7 @@ bool FCosmRenderedMapVesselMenu::RunTest(const FString& Parameters)
 			return false;
 		}
 		TestFalse(TEXT("Satellite is still data-only before this click"), Record->IsActive());
+		TArray<FCosmMapVesselMarker> Candidates;
 		if (!bSecondClick)
 		{
 			FCosmBodyInfo Home;
@@ -1038,16 +1068,19 @@ bool FCosmRenderedMapVesselMenu::RunTest(const FString& Parameters)
 			{
 				return false;
 			}
-			TestNull(TEXT("The arc point is clear of foreground markers"), Map->HitTestVesselMarkerAtScreen(&Controller));
-			TestTrue(TEXT("The arc point is clear of the satellite marker"), Map->HitTestSwarmAtScreen(&Controller).IsNone());
+			Map->GetVesselMarkersAtCursor(Controller, Candidates);
+			TestTrue(TEXT("The arc point is clear of foreground markers"), Candidates.IsEmpty());
 			TestEqual(TEXT("A point on the displayed arc hits its orbit"), Map->HitTestSwarmOrbitAtScreen(&Controller), *SatelliteId);
 		}
 		if (!MoveCursorToMapObject(*this, Controller, Record->PositionM))
 		{
 			return false;
 		}
-		TestNull(TEXT("The pointer does not hit a foreground ship"), Map->HitTestVesselMarkerAtScreen(&Controller));
-		TestEqual(TEXT("The pointer hits the satellite record"), Map->HitTestSwarmAtScreen(&Controller), *SatelliteId);
+		Map->GetVesselMarkersAtCursor(Controller, Candidates);
+		if (TestEqual(TEXT("The pointer hits exactly one marker"), Candidates.Num(), 1))
+		{
+			TestEqual(TEXT("The pointer hits the satellite record"), Candidates[0].RecordId, *SatelliteId);
+		}
 		InvokeAction(*this, Controller, TEXT("ConfirmPlacement"));
 		return true;
 	};

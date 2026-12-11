@@ -27,6 +27,8 @@ public class CosmFoundry : ModuleRules
 		{
 			"Json",
 			"JsonUtilities",
+			"RenderCore",
+			"RHI",
 			"ProceduralMeshComponent"
 		});
 	}

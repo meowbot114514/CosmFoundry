@@ -12,6 +12,7 @@
 #include "CosmColonySubsystem.h"
 #include "CosmConstructionSite.h"
 #include "CosmKepler.h"
+#include "CosmMapSignalDisplay.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlayerController.h"
@@ -130,9 +131,13 @@ void ACosmSystemMapHUD::DrawHUD()
 
 	DrawBodyOrbits2D();
 	DrawColonyMarkers2D();
-	DrawVesselOrbit2D();
+	DrawVesselMarkers(*MapPawn, *PC);
 	DrawInfoPanel();
 	DrawTimeBadge();
+	if (MapPawn->AreSignalLinksVisible())
+	{
+		DrawSignalMarginLegend();
+	}
 }
 
 void ACosmSystemMapHUD::BuildNightStars()
@@ -395,8 +400,8 @@ void ACosmSystemMapHUD::DrawBodyOrbits2D()
 		if (!bFocused)
 		{
 			Color = FLinearColor(
-				Color.R * 0.55f, Color.G * 0.55f,
-				Color.B * 0.55f, 0.90f);
+				Color.R * 0.30f, Color.G * 0.30f,
+				Color.B * 0.30f, 0.90f);
 		}
 		else
 		{
@@ -434,7 +439,7 @@ void ACosmSystemMapHUD::DrawBodyOrbits2D()
 			{
 				DrawLine(
 					Prev.X, Prev.Y, Screen.X, Screen.Y,
-					Color, bFocused ? 2.0f : 1.3f);
+					Color, bFocused ? 2.0f : 1.0f);
 			}
 			Prev = Screen;
 			PrevUniM = UniPosM;
@@ -634,220 +639,71 @@ void ACosmSystemMapHUD::DrawColonyMarkers2D()
 	}
 }
 
-void ACosmSystemMapHUD::DrawVesselOrbit2D()
+void ACosmSystemMapHUD::DrawVesselMarkers(const ACosm3DMapPawn& MapPawn, const APlayerController& PC)
 {
-	UWorld* World = GetWorld();
-	ACosmPlayerController* PC =
-		Cast<ACosmPlayerController>(GetOwningPlayerController());
-	ACosm3DMapPawn* MapPawn = PC ? PC->GetMapPawn() : nullptr;
-	if (!World || !MapPawn)
-	{
-		return;
-	}
-
-	AVessel* Controlled = Cast<AVessel>(MapPawn->GetReturnPawn());
-	AVessel* Target = PC ? PC->GetNavigationVesselTarget() : nullptr;
-	TArray<AVessel*> Vessels;
-	for (TActorIterator<AVessel> It(World); It; ++It)
-	{
-		if (*It)
-		{
-			Vessels.Add(*It);
-		}
-	}
-	if (Vessels.Num() == 0)
-	{
-		return;
-	}
+	TArray<FCosmMapVesselMarker> Markers;
+	MapPawn.GetVesselMarkers(PC, Markers);
+	const auto* CosmPC = Cast<ACosmPlayerController>(&PC);
+	const AVessel* Target = CosmPC ? CosmPC->GetNavigationVesselTarget() : nullptr;
+	const FName SelectedRecord = MapPawn.GetSelectedSwarmId();
 	float MouseX = 0.0f;
 	float MouseY = 0.0f;
-	const bool bHaveMouse = GetOwningPlayerController()
-		&& GetOwningPlayerController()->GetMousePosition(MouseX, MouseY);
-	const FVector2D MousePos(MouseX, MouseY);
-	Vessels.Sort([Controlled](const AVessel& A, const AVessel& B)
+	const bool bHaveMouse = PC.GetMousePosition(MouseX, MouseY);
+	const FVector2D Mouse(MouseX, MouseY);
+	const FCosmMapVesselMarker* Hovered = nullptr;
+	double HoverDistSq = FMath::Square(12.0);
+	for (const FCosmMapVesselMarker& Marker : Markers)
 	{
-		if (&A == Controlled) { return true; }
-		if (&B == Controlled) { return false; }
-		return A.GetName() < B.GetName();
-	});
-
-	// Distinct colors keep every independent ship readable when several share
-	// the same body/SOI. The controlled ship stays cyan.
-	static const FLinearColor OtherVesselColors[] = {
-		FLinearColor(1.00f, 0.62f, 0.22f, 0.95f),
-		FLinearColor(0.55f, 1.00f, 0.55f, 0.95f),
-		FLinearColor(1.00f, 0.45f, 0.75f, 0.95f),
-		FLinearColor(0.95f, 0.90f, 0.35f, 0.95f)
-	};
-
-	for (int32 Index = 0; Index < Vessels.Num(); ++Index)
-	{
-		AVessel* Vessel = Vessels[Index];
-		const bool bControlled = Vessel == Controlled;
-		const FLinearColor Color = bControlled
-			? VesselColor
-			: OtherVesselColors[Index % UE_ARRAY_COUNT(OtherVesselColors)];
-
-		DrawVesselOrbit2DFor(*Vessel, Color);
-
-		FVector2D Screen;
-		if (MapPawn->ProjectUniverseToScreen(
-			Vessel->GetUniversePosMeters(), Screen))
+		const FVector2D& P = Marker.Screen;
+		DrawRect(FLinearColor(0.42f, 0.63f, 0.82f, 0.93f), P.X - 2.0f, P.Y - 2.0f, 4.0f, 4.0f);
+		const double DistSq = FVector2D::DistSquared(P, Mouse);
+		if (bHaveMouse && DistSq < HoverDistSq)
 		{
-			const bool bHovered = bHaveMouse
-				&& FVector2D::DistSquared(Screen, MousePos) <= 18.0 * 18.0;
-			const float MarkerSize = bHovered ? 12.0f : 6.0f;
-			DrawRect(
-				Color, Screen.X - MarkerSize * 0.5f,
-				Screen.Y - MarkerSize * 0.5f, MarkerSize, MarkerSize);
-			if (Vessel == Target)
-			{
-				const float R = 11.0f;
-				const FLinearColor TargetColor(1.0f, 0.35f, 0.35f, 0.95f);
-				DrawLine(Screen.X - R, Screen.Y - R, Screen.X + R, Screen.Y - R, TargetColor, 1.5f);
-				DrawLine(Screen.X + R, Screen.Y - R, Screen.X + R, Screen.Y + R, TargetColor, 1.5f);
-				DrawLine(Screen.X + R, Screen.Y + R, Screen.X - R, Screen.Y + R, TargetColor, 1.5f);
-				DrawLine(Screen.X - R, Screen.Y + R, Screen.X - R, Screen.Y - R, TargetColor, 1.5f);
-			}
-			// Offset labels by index: two ships on the same orbit can be only
-			// metres apart and would otherwise paint their names on top of
-			// each other.
-			const float LabelY = Screen.Y - 14.0f - Index * 13.0f;
-			DrawTextShadowed(
-				FString::Printf(TEXT("%d %s%s%s%s"), Index + 1,
-					*Vessel->GetName(), bControlled ? TEXT(" *") : TEXT(""),
-					Vessel == Target ? TEXT(" [TARGET]") : TEXT(""),
-					bHovered && !bControlled ? TEXT("  [CLICK]") : TEXT("")),
-				Screen.X + 8.0f, LabelY, Color, 0.78f, false);
+			HoverDistSq = DistSq;
+			Hovered = &Marker;
 		}
+	}
+
+	// Paint selected/hovered markers after ordinary points, above the whole map scene.
+	for (const FCosmMapVesselMarker& Marker : Markers)
+	{
+		const AVessel* Ship = Marker.Vessel.Get();
+		const bool bSelected = (!SelectedRecord.IsNone() && Marker.RecordId == SelectedRecord)
+			|| (Ship && MapPawn.IsVesselOrbitSelected(*Ship));
+		const bool bTarget = Ship && Ship == Target;
+		if (!bSelected && !bTarget && &Marker != Hovered)
+		{
+			continue;
+		}
+		const FVector2D& P = Marker.Screen;
+		const FLinearColor Color = bTarget ? FLinearColor(1.0f, 0.35f, 0.35f)
+			: bSelected && Ship ? VesselColor : FLinearColor(0.33f, 0.87f, 1.0f);
+		const float HalfSize = bSelected ? 5.0f : 4.0f;
+		DrawRect(FLinearColor::Black, P.X - HalfSize - 1.0f, P.Y - HalfSize - 1.0f,
+			HalfSize * 2.0f + 2.0f, HalfSize * 2.0f + 2.0f);
+		DrawRect(Color, P.X - HalfSize, P.Y - HalfSize, HalfSize * 2.0f, HalfSize * 2.0f);
+		const FString Name = Ship ? Ship->GetName() : Marker.RecordId.ToString();
+		DrawTextShadowed(Name, P.X + HalfSize + 4.0f, P.Y - HalfSize - 11.0f, Color, 0.76f, false);
 	}
 }
 
-void ACosmSystemMapHUD::DrawVesselOrbit2DFor(
-	AVessel& Vessel, const FLinearColor& Color)
+void ACosmSystemMapHUD::DrawSignalMarginLegend()
 {
-	UWorld* World = GetWorld();
-	ACosmPlayerController* PC =
-		Cast<ACosmPlayerController>(GetOwningPlayerController());
-	ACosm3DMapPawn* MapPawn = PC ? PC->GetMapPawn() : nullptr;
-	if (!World || !MapPawn)
+	constexpr int32 Steps = 40;
+	constexpr float Width = 120.0f;
+	const float X = ScreenW - Width - 36.0f;
+	constexpr float Y = 111.0f;
+	DrawTextShadowed(TEXT("SIGNAL MARGIN  dB"), X, Y, FLinearColor::White, 0.74f, false);
+	for (int32 Index = 0; Index < Steps; ++Index)
 	{
-		return;
+		const double Margin = CosmMapSignalDisplay::StrongMarginDb * Index / (Steps - 1);
+		DrawRect(FLinearColor(CosmMapSignalDisplay::ColorForMargin(Margin)),
+			X + Index * Width / Steps, Y + 16.0f, Width / Steps, 3.0f);
 	}
-	FOrbitalElements Elements;
-	FCosmBodyHandle ParentHandle;
-	if (!Vessel.GetOrbitElements(Elements, ParentHandle))
-	{
-		return;
-	}
-	const FCosmBodyInfo* Parent = FindBody(ParentHandle);
-	if (!Parent)
-	{
-		return;
-	}
-
-	// Screen-space fallback for the 3D curve. It is only painted where the
-	// 3D segment is not behind a solid body sphere, so planets keep their
-	// proper occlusion instead of having every orbit painted on top.
-	constexpr int32 Segments = 192;
-	FVector2D Prev = FVector2D::ZeroVector;
-	FVector PrevUniM = FVector::ZeroVector;
-	bool bHavePrev = false;
-	auto ProjectAndDraw = [&](const FVector& RelPosM)
-	{
-		const FVector UniPosM = Parent->UniPosM + RelPosM;
-		FVector2D Screen;
-		if (!MapPawn->ProjectUniverseToScreen(UniPosM, Screen))
-		{
-			bHavePrev = false;
-			return;
-		}
-		if (bHavePrev
-			&& !IsUniverseSegmentHidden(MapPawn, PrevUniM, UniPosM))
-		{
-			DrawLine(
-				Prev.X, Prev.Y, Screen.X, Screen.Y,
-				Color, 1.6f);
-		}
-		Prev = Screen;
-		PrevUniM = UniPosM;
-		bHavePrev = true;
-	};
-
-	if (Elements.Eccentricity < 1.0 && Elements.SemiMajorAxisM > 0.0)
-	{
-		for (int32 Index = 0; Index <= Segments; ++Index)
-		{
-			FOrbitalElements Sample = Elements;
-			Sample.EpochTimeSec = 0.0;
-			Sample.MeanAnomalyAtEpoch = 2.0 * UE_DOUBLE_PI
-				* static_cast<double>(Index) / Segments;
-			CosmKepler::FOrbitalState State;
-			if (!CosmKepler::SolveState(Sample, Parent->GM, 0.0, State))
-			{
-				bHavePrev = false;
-				continue;
-			}
-			ProjectAndDraw(State.PosM);
-		}
-		return;
-	}
-
-	// Hyperbolic escape/flyby conic. Mean anomaly cannot be sampled
-	// uniformly across the asymptotes, so walk true anomaly between them.
-	const double E = Elements.Eccentricity;
-	const double A = Elements.SemiMajorAxisM;
-	if (E <= 1.0 || A >= 0.0)
-	{
-		return;
-	}
-	const double P = A * (1.0 - E * E);
-	if (P <= 0.0)
-	{
-		return;
-	}
-	const double Inc = FMath::DegreesToRadians(Elements.InclinationDeg);
-	const double Lan = FMath::DegreesToRadians(Elements.AscendingNodeDeg);
-	const double Arg = FMath::DegreesToRadians(Elements.ArgPeriapsisDeg);
-	const double CO = FMath::Cos(Lan);
-	const double SO = FMath::Sin(Lan);
-	const double CI = FMath::Cos(Inc);
-	const double SI = FMath::Sin(Inc);
-	const double CW = FMath::Cos(Arg);
-	const double SW = FMath::Sin(Arg);
-	const FVector PDir(
-		CO * CW - SO * SW * CI,
-		SO * CW + CO * SW * CI,
-		SW * SI);
-	const FVector QDir(
-		-CO * SW - SO * CW * CI,
-		-SO * SW + CO * CW * CI,
-		CW * SI);
-	const double NuMax = FMath::Acos(-1.0 / E) - 0.03;
-	if (NuMax <= 0.0)
-	{
-		return;
-	}
-	for (int32 Index = 0; Index <= Segments; ++Index)
-	{
-		const double Nu = -NuMax
-			+ 2.0 * NuMax * static_cast<double>(Index) / Segments;
-		const double Denom = 1.0 + E * FMath::Cos(Nu);
-		if (Denom <= 1.0e-6)
-		{
-			bHavePrev = false;
-			continue;
-		}
-		const double R = P / Denom;
-		if (!FMath::IsFinite(R) || R <= 0.0 || R > 1.0e13)
-		{
-			bHavePrev = false;
-			continue;
-		}
-		ProjectAndDraw(
-			PDir * (R * FMath::Cos(Nu))
-			+ QDir * (R * FMath::Sin(Nu)));
-	}
+	const FLinearColor TextColor(0.70f, 0.79f, 0.88f);
+	DrawTextShadowed(TEXT("0"), X, Y + 22.0f, TextColor, 0.70f, false);
+	DrawTextShadowed(TEXT("10"), X + Width * 0.5f - 6.0f, Y + 22.0f, TextColor, 0.70f, false);
+	DrawTextShadowed(TEXT("20+"), X + Width - 17.0f, Y + 22.0f, TextColor, 0.70f, false);
 }
 
 void ACosmSystemMapHUD::RefreshBodies()

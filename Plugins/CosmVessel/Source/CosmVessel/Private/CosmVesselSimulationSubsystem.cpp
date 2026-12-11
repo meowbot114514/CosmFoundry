@@ -559,6 +559,7 @@ AVessel* UCosmVesselSimulationSubsystem::ActivateRecord(FCosmVesselRecord& Recor
 		Vessel->ApplyRuntimeState(Record.RuntimeState);
 	}
 	Record.ActiveActor = Vessel;
+	++OrbitRevision;
 	return Vessel;
 }
 
@@ -593,10 +594,10 @@ void UCosmVesselSimulationSubsystem::DeactivateRecord(FCosmVesselRecord& Record)
 				Record.Elements = Elements;
 				Record.Body = Body;
 				Record.EpochSec = NowSec;
-				++OrbitRevision;
 			}
 		}
 	}
 	Record.ActiveActor.Reset();
+	++OrbitRevision;
 	Vessel->Destroy();
 }

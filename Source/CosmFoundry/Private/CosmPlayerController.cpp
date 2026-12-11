@@ -53,6 +53,7 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Views/SListView.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
@@ -11507,6 +11508,25 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 		return;
 	}
 
+	TArray<FCosmMapVesselMarker> Candidates;
+	MapPawn->GetVesselMarkersAtCursor(*this, Candidates);
+	if (!Candidates.IsEmpty())
+	{
+		float MouseX = 0.0f;
+		float MouseY = 0.0f;
+		GetMousePosition(MouseX, MouseY);
+		const FVector2D ScreenPos(MouseX, MouseY);
+		if (Candidates.Num() == 1)
+		{
+			ChooseMapVesselMarker(Candidates[0], ScreenPos);
+		}
+		else
+		{
+			OpenMapVesselPicker(Candidates, ScreenPos);
+		}
+		return;
+	}
+
 	// Functional-building icon -> open its colony district directly.
 	if (ACosmSystemMapHUD* MapHUD = Cast<ACosmSystemMapHUD>(GetHUD()))
 	{
@@ -11539,58 +11559,14 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 		}
 	}
 
-	// Vessel marker -> context menu (switch control / set target). This takes
-	// priority over body/orbit hits so a ship parked over a planet is still
-	// selectable. Keeping it a menu leaves room for future actions such as
-	// auto-docking.
-	if (AVessel* ClickedVessel = MapPawn->HitTestVesselMarkerAtScreen(this))
+	const FName OrbitId = MapPawn->HitTestSwarmOrbitAtScreen(this);
+	if (!OrbitId.IsNone())
 	{
-		float MouseX = 0.0f;
-		float MouseY = 0.0f;
-		GetMousePosition(MouseX, MouseY);
-		OpenMapVesselMenu(ClickedVessel, FVector2D(MouseX, MouseY));
+		MapPawn->FocusSwarmRecord(OrbitId);
+		CosmShowMessage(FString::Printf(
+			TEXT("Tracking %s orbit - click node to view vessel"),
+			*OrbitId.ToString()), FColor::Cyan);
 		return;
-	}
-
-	// Satellite/vessel record marker -> focus its orbit.  This includes the
-	// 10k swarm's data-only records, which have no AVessel to hit-test.
-	if (MapPawn)
-	{
-		const FName SwarmId = MapPawn->HitTestSwarmAtScreen(this);
-		if (!SwarmId.IsNone())
-		{
-			if (MapPawn->GetSelectedSwarmId() == SwarmId)
-			{
-				UWorld* World = GetWorld();
-				UCosmVesselSimulationSubsystem* Swarm = World
-					? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
-				const FCosmVesselRecord* Record = Swarm ? Swarm->FindRecord(SwarmId) : nullptr;
-				const bool bNewActor = Record && !Record->IsActive();
-				AVessel* Vessel = Swarm ? Swarm->PromoteRecord(SwarmId) : nullptr;
-				if (Vessel)
-				{
-					float MouseX = 0.0f;
-					float MouseY = 0.0f;
-					GetMousePosition(MouseX, MouseY);
-					OpenMapVesselMenu(Vessel, FVector2D(MouseX, MouseY), bNewActor ? SwarmId : NAME_None);
-					return;
-				}
-			}
-			MapPawn->FocusSwarmRecord(SwarmId);
-			CosmShowMessage(FString::Printf(
-				TEXT("Tracking %s - click again to view vessel"),
-				*SwarmId.ToString()), FColor::Cyan);
-			return;
-		}
-		const FName OrbitId = MapPawn->HitTestSwarmOrbitAtScreen(this);
-		if (!OrbitId.IsNone())
-		{
-			MapPawn->FocusSwarmRecord(OrbitId);
-			CosmShowMessage(FString::Printf(
-				TEXT("Tracking %s orbit - click node to view vessel"),
-				*OrbitId.ToString()), FColor::Cyan);
-			return;
-		}
 	}
 
 	// Body click -> second-click menu (focus / set target).
@@ -11757,6 +11733,7 @@ void ACosmPlayerController::OnCancelPlacement()
 	if (bMapMode)
 	{
 		CloseMapBodyMenu();
+		CloseMapVesselMenu();
 		return;
 	}
 	if (bSurfaceWorld)
@@ -13373,6 +13350,107 @@ void ACosmPlayerController::OnMapZoom(float Value)
 	}
 }
 
+void ACosmPlayerController::ChooseMapVesselMarker(
+	const FCosmMapVesselMarker& Marker, const FVector2D& ScreenPos)
+{
+	if (!bMapMode || !MapPawn)
+	{
+		return;
+	}
+	if (AVessel* Vessel = Marker.Vessel.Get())
+	{
+		MapPawn->SelectVessel(Vessel);
+		OpenMapVesselMenu(Vessel, ScreenPos);
+		return;
+	}
+	if (Marker.RecordId.IsNone())
+	{
+		return;
+	}
+	if (MapPawn->GetSelectedSwarmId() == Marker.RecordId)
+	{
+		auto* Swarm = GetWorld()->GetSubsystem<UCosmVesselSimulationSubsystem>();
+		const FCosmVesselRecord* Record = Swarm ? Swarm->FindRecord(Marker.RecordId) : nullptr;
+		const bool bNewActor = Record && !Record->IsActive();
+		if (AVessel* Vessel = Record ? Swarm->PromoteRecord(Marker.RecordId) : nullptr)
+		{
+			OpenMapVesselMenu(Vessel, ScreenPos, bNewActor ? Marker.RecordId : NAME_None);
+			return;
+		}
+	}
+	MapPawn->FocusSwarmRecord(Marker.RecordId);
+	CosmShowMessage(FString::Printf(TEXT("Tracking %s - click again to view vessel"),
+		*Marker.RecordId.ToString()), FColor::Cyan);
+}
+
+void ACosmPlayerController::OpenMapVesselPicker(
+	TConstArrayView<FCosmMapVesselMarker> Candidates, const FVector2D& ScreenPos)
+{
+	if (!GEngine || !GEngine->GameViewport)
+	{
+		return;
+	}
+	CloseMapVesselMenu();
+	CloseMapBodyMenu();
+	for (const FCosmMapVesselMarker& Marker : Candidates)
+	{
+		MapVesselCandidates.Add(MakeShared<FCosmMapVesselMarker>(Marker));
+	}
+
+	FVector2D ViewportSize;
+	GEngine->GameViewport->GetViewportSize(ViewportSize);
+	const double Width = 224.0;
+	const double ListHeight = FMath::Min(192.0, 31.0 * Candidates.Num());
+	const double MenuX = FMath::Clamp(ScreenPos.X + 16.0, 8.0, FMath::Max(8.0, ViewportSize.X - Width - 24.0));
+	const double MenuY = FMath::Clamp(ScreenPos.Y + 16.0, 8.0, FMath::Max(8.0, ViewportSize.Y - ListHeight - 90.0));
+	TSharedRef<SConstraintCanvas> Canvas = SNew(SConstraintCanvas);
+	Canvas->AddSlot().Anchors(FAnchors(0.0f)).Offset(FMargin(MenuX, MenuY, 0, 0)).AutoSize(true)
+	[
+		SNew(SBorder).Padding(12.0f).BorderBackgroundColor(FLinearColor(0.025f, 0.045f, 0.08f, 0.96f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+			[
+				SNew(STextBlock).Text(FText::FromString(TEXT("SELECT VESSEL")))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox).WidthOverride(Width).HeightOverride(ListHeight)
+				[
+					SNew(SListView<TSharedPtr<FCosmMapVesselMarker>>)
+					.ListItemsSource(&MapVesselCandidates)
+					.SelectionMode(ESelectionMode::None)
+					.OnGenerateRow_Lambda([this, ScreenPos](TSharedPtr<FCosmMapVesselMarker> Item,
+						const TSharedRef<STableViewBase>& Table) -> TSharedRef<ITableRow>
+					{
+						const AVessel* Ship = Item->Vessel.Get();
+						const FString Label = Ship ? Ship->GetName() : Item->RecordId.ToString();
+						return SNew(STableRow<TSharedPtr<FCosmMapVesselMarker>>, Table)
+						[
+							SNew(SButton).Text(FText::FromString(Label))
+							.OnClicked_Lambda([this, Item, ScreenPos]()
+							{
+								const FCosmMapVesselMarker Chosen = *Item;
+								const FVector2D Pointer = ScreenPos;
+								CloseMapVesselMenu();
+								ChooseMapVesselMarker(Chosen, Pointer);
+								return FReply::Handled();
+							})
+						];
+					})
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+			[
+				SNew(SButton).Text(FText::FromString(TEXT("CANCEL")))
+				.OnClicked_Lambda([this]() { CloseMapVesselMenu(); return FReply::Handled(); })
+			]
+		]
+	];
+	GEngine->GameViewport->AddViewportWidgetContent(Canvas, 300);
+	MapVesselMenu = Canvas;
+}
+
 void ACosmPlayerController::OpenMapVesselMenu(
 	AVessel* Vessel, const FVector2D& ScreenPos, FName TemporaryRecord)
 {
@@ -13515,6 +13593,7 @@ void ACosmPlayerController::CloseMapVesselMenu()
 			MapVesselMenu.ToSharedRef());
 	}
 	MapVesselMenu.Reset();
+	MapVesselCandidates.Reset();
 	if (!MapMenuTemporaryRecord.IsNone() && MapVesselMenuSelection.IsValid()
 		&& MapVesselMenuSelection.Get() != PreMapPawn.Get()
 		&& MapVesselMenuSelection.Get() != GetNavigationVesselTarget())
