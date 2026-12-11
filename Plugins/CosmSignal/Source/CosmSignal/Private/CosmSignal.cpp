@@ -436,7 +436,10 @@ namespace CosmSignal
 				}
 			}
 		}
-		if (!Best.bValid && Blocked.bOccluded)
+		// Keep the best rejected candidate (occluded or below margin) so
+		// diagnostics still report distance, path loss, SNR and margin. The
+		// link remains bValid=false; routing only consumes valid links.
+		if (!Best.bValid && Blocked.DistanceM > 0.0)
 		{
 			return Blocked;
 		}

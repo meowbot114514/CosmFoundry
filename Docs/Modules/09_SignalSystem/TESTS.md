@@ -12,6 +12,7 @@
 | SIG-A06 | `CosmFoundry.Signal.DeepSpaceLink` | 1 AU/10 AU 光通信、40 AU 失败 | PASS |
 | SIG-A07 | `CosmFoundry.Signal.AntennaCatalog` | 4 种天线部件的频段/中继/距离 | PASS |
 | SIG-A08 | `CosmFoundry.Baseline.SwarmMapRoundTrip` | 生成 10,000 条记录，统计连通终端，开图检查 10,000 个质点和 180 帧内的位置更新，核对升降级状态、近场实体上限、代理实例与清理后的路由 | PASS（2026-12-10，Win64 游戏世界及离屏渲染） |
+| SIG-A09 | `CosmFoundry.Signal.DistanceSweep` | 同一 X 波段终端在 1 Mm…500 Mm 距离扫描：路径损耗/接收功率/SNR/余量单调下降，数据率不增，100 Mm 连通、150 Mm 断链，并验证 `FindRouteToGround` | PASS（2026-12-11） |
 
 ### SIG-A03/04/05 细节
 
@@ -25,6 +26,25 @@
 - 星体在原点，光通信终端在 +X。
 - 1 AU 链路有效且余量为正，10 AU 仍有效，40 AU 超出预算/距离。
 - 1 AU → 10 AU 的余量下降约 20 dB（包含少量等离子差）。
+
+### SIG-A09 细节
+
+- 固定 X 波段 8.4 GHz、20 W、收发 30 dBi、1 MHz、要求 SNR 3 dB；两端同型终端，无天体遮挡。
+- 距离序列：1、2、5、10、20、50、100、150、200、500 Mm。
+- 每一档断言：`DistanceM`、`LatencySec = d/c`、无遮挡；路径损耗/接收功率/SNR/余量严格下降；数据率不增。
+- 每 10× 距离的路径损耗增加 20 dB（含等离子项，容差 0.02 dB）。
+- 100 Mm 时余量约 +1.05 dB，链路仍有效；150 Mm 时约 −2.47 dB，链路断开且数据率为 0。
+- 同一组近/远终端通过 `FindRouteToGround` 复查：近端连通且最小余量为正，远端不连通。
+
+运行：
+
+```powershell
+.\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Signal.DistanceSweep
+```
+
+测试报告会输出每一档的 `Mm / FSPL / SNR / margin / LINK|NO LINK` 表，便于直接观察距离衰减曲线。
+
+断链档也保留最佳候选的 `DistanceM / PathLossDb / ReceivedPowerDbW / SnrDb / MarginDb`，只有 `bValid=false`、`DataRateBps=0`。这使 HUD/日志能显示“差多少 dB”，而不是在断链时丢掉全部链路诊断。
 
 ## 2. 手工验收
 

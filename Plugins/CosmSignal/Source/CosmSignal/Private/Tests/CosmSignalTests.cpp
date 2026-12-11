@@ -285,6 +285,119 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	"CosmFoundry.Signal.AntennaCatalog",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSignalDistanceSweepTest,
+	"CosmFoundry.Signal.DistanceSweep",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSignalDistanceSweepTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	// Same terminal on both ends, no atmosphere/occluders: only distance may
+	// change the link budget. 20 W, 30 dBi at both ends, 1 MHz X-band.
+	const TArray<FCosmAntennaSpec> Antennas = {
+		CosmSignal::MakeAntenna(
+			TEXT("X"), 8.4e9, 20.0, 30.0, 30.0,
+			1.0e6, 3.0, false, 1.0e9)
+	};
+	const FCosmSignalTerminal Source = MakeSignalTerminal(
+		TEXT("SOURCE"), FVector::ZeroVector, Antennas, false, false);
+	const TArray<FCosmSignalBody> NoBodies;
+	const TArray<double> Distances = {
+		1.0e6, 2.0e6, 5.0e6, 1.0e7, 2.0e7,
+		5.0e7, 1.0e8, 1.5e8, 2.0e8, 5.0e8
+	};
+
+	TArray<FCosmSignalLink> Links;
+	FCosmSignalLink Previous;
+	for (int32 Index = 0; Index < Distances.Num(); ++Index)
+	{
+		const double DistanceM = Distances[Index];
+		const FCosmSignalTerminal Probe = MakeSignalTerminal(
+			TEXT("PROBE"), FVector(DistanceM, 0.0, 0.0), Antennas, false, false);
+		const FCosmSignalLink Link =
+			CosmSignal::EvaluateLink(Source, Probe, NoBodies);
+		Links.Add(Link);
+
+		TestTrue(
+			*FString::Printf(TEXT("distance %d is measured"), Index),
+			FMath::IsNearlyEqual(Link.DistanceM, DistanceM, 1.0e-3));
+		TestFalse(
+			*FString::Printf(TEXT("distance %d is not occluded"), Index),
+			Link.bOccluded);
+		TestTrue(
+			*FString::Printf(TEXT("distance %d reports no blocker"), Index),
+			Link.Blocker.IsNone());
+		TestTrue(
+			*FString::Printf(TEXT("distance %d validity follows margin"), Index),
+			Link.bValid == (Link.MarginDb >= 0.0));
+		TestTrue(
+			*FString::Printf(TEXT("distance %d latency is d/c"), Index),
+			FMath::IsNearlyEqual(
+				Link.LatencySec,
+				DistanceM / CosmSignal::SpeedOfLightMps, 1.0e-9));
+
+		if (Index > 0)
+		{
+			TestTrue(
+				*FString::Printf(TEXT("distance %d path loss increases"), Index),
+				Link.PathLossDb > Previous.PathLossDb);
+			TestTrue(
+				*FString::Printf(TEXT("distance %d received power falls"), Index),
+				Link.ReceivedPowerDbW < Previous.ReceivedPowerDbW);
+			TestTrue(
+				*FString::Printf(TEXT("distance %d SNR falls"), Index),
+				Link.SnrDb < Previous.SnrDb);
+			TestTrue(
+				*FString::Printf(TEXT("distance %d margin falls"), Index),
+				Link.MarginDb < Previous.MarginDb);
+			TestTrue(
+				*FString::Printf(TEXT("distance %d data rate is non-increasing"), Index),
+				Link.DataRateBps <= Previous.DataRateBps + 1.0e-6);
+
+			const double StepRatio = DistanceM / Distances[Index - 1];
+			if (StepRatio > 9.99 && StepRatio < 10.01)
+			{
+				const double LossStep = Link.PathLossDb - Previous.PathLossDb;
+				TestTrue(
+					*FString::Printf(TEXT("distance %d costs 20 dB per decade"), Index),
+					FMath::IsNearlyEqual(LossStep, 20.0, 0.02));
+			}
+		}
+
+		AddInfo(FString::Printf(
+			TEXT("%7.1f Mm  FSPL %6.2f dB  SNR %7.2f dB  margin %7.2f dB  %s"),
+			DistanceM / 1.0e6, Link.PathLossDb, Link.SnrDb, Link.MarginDb,
+			Link.bValid ? TEXT("LINK") : TEXT("NO LINK")));
+		Previous = Link;
+	}
+
+	TestTrue(TEXT("The 100 Mm link still closes"), Links[6].bValid);
+	TestTrue(TEXT("The 100 Mm link carries data"), Links[6].DataRateBps > 0.0);
+	TestFalse(TEXT("The 150 Mm link exceeds the budget"), Links[7].bValid);
+	TestEqual(TEXT("The failed link reports no data rate"), Links[7].DataRateBps, 0.0);
+
+	// Route layer: the same distance behavior must be visible through
+	// FindRouteToGround(), not just the raw link helper.
+	const FCosmSignalTerminal Ground = MakeSignalTerminal(
+		TEXT("DSN"), FVector::ZeroVector, Antennas, true, true);
+	const FCosmSignalTerminal NearProbe = MakeSignalTerminal(
+		TEXT("PROBE"), FVector(1.0e8, 0.0, 0.0), Antennas, false, false);
+	const FCosmSignalTerminal FarProbe = MakeSignalTerminal(
+		TEXT("PROBE"), FVector(1.5e8, 0.0, 0.0), Antennas, false, false);
+
+	const FCosmSignalRoute NearRoute = CosmSignal::FindRouteToGround(
+		TEXT("PROBE"), {Ground, NearProbe}, NoBodies, 4);
+	const FCosmSignalRoute FarRoute = CosmSignal::FindRouteToGround(
+		TEXT("PROBE"), {Ground, FarProbe}, NoBodies, 4);
+	TestTrue(TEXT("Near probe routes to the ground station"), NearRoute.bConnected);
+	TestTrue(TEXT("Near route has a positive bottleneck"), NearRoute.MinMarginDb > 0.0);
+	TestTrue(TEXT("Near route carries data"), NearRoute.DataRateBps > 0.0);
+	TestFalse(TEXT("Far probe routes to the ground station"), FarRoute.bConnected);
+	return true;
+}
+
 bool FCosmSignalAntennaCatalogTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
