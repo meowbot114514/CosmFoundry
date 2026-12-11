@@ -52,8 +52,8 @@ void SCosmRendezvousControls::Construct(const FArguments& Args)
 				const auto& Task = Ship->GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(Ship).Rendezvous;
 				if (!Task) { return FText::GetEmpty(); }
 				if (!Task->IsRunning()) { return FText::FromString(Task->Status); }
-				static const TCHAR* const Labels[] = {TEXT("Departure maneuver"), TEXT("Coasting to encounter"),
+				static const TCHAR* const PhaseLabels[] = {TEXT("Departure maneuver"), TEXT("Coasting to encounter"),
 					TEXT("Matching orbital velocity"), TEXT("Relative approach"), TEXT("Final port approach")};
-				return FText::FromString(Labels[int32(Task->Phase)]);
+				return FText::FromString(PhaseLabels[int32(Task->Phase)]);
 			})]]];
 }
