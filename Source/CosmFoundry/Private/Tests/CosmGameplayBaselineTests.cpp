@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Misc/App.h"
 #include "CosmGameplayScenario.h"
 
 #include "Camera/CameraTypes.h"
@@ -633,6 +634,14 @@ bool FCosmSwarmMapRoundTrip::RunTest(const FString& Parameters)
 		if (!Map)
 		{
 			return false;
+		}
+		if (!FApp::CanEverRender())
+		{
+			// Foreground markers are projected through the player view. The
+			// null-RHI baseline cannot exercise that path; the RenderedGame
+			// Swarm group covers it with a real 1280x720 viewport.
+			AddInfo(TEXT("NullRHI: foreground marker projection deferred to RenderedGame"));
+			return true;
 		}
 		if (FirstFrame == 0)
 		{
