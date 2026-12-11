@@ -8,6 +8,7 @@
 #include "CosmPlayerController.generated.h"
 
 class ACosm3DMapPawn;
+struct FCosmMapVesselMarker;
 class ACosmSurveyPawn;
 class ACosmPlanetActor;
 class ACosmLocalMapActor;
@@ -734,6 +735,8 @@ protected:
 
 	/** Context menu for a vessel marker (switch control / set target / cancel). */
 	void OpenMapVesselMenu(AVessel* Vessel, const FVector2D& ScreenPos, FName TemporaryRecord = NAME_None);
+	void OpenMapVesselPicker(TConstArrayView<FCosmMapVesselMarker> Candidates, const FVector2D& ScreenPos);
+	void ChooseMapVesselMarker(const FCosmMapVesselMarker& Marker, const FVector2D& ScreenPos);
 	void CloseMapVesselMenu();
 
 	/** KSP-style bottom flight HUD: navball, SAS buttons, maneuver controls. */
@@ -875,6 +878,7 @@ protected:
 	FCosmBodyHandle MapBodyMenuSelection;
 	TSharedPtr<SWidget> MapVesselMenu;
 	TWeakObjectPtr<AVessel> MapVesselMenuSelection;
+	TArray<TSharedPtr<FCosmMapVesselMarker>> MapVesselCandidates;
 	FName MapMenuTemporaryRecord;
 
 	TSharedPtr<SWidget> FlightHudRoot;
