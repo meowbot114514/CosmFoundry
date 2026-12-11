@@ -6134,6 +6134,7 @@ void ACosmPlayerController::CosmAutoTransferSmoke()
 		}
 		if (Vessel)
 		{
+			Vessel = Vessel->GetDockControlVessel();
 			Possess(Vessel);
 		}
 	}
@@ -10058,6 +10059,7 @@ void ACosmPlayerController::CosmReturnToBase()
 			TEXT("No base vessel for the return view"), FColor::Orange);
 		return;
 	}
+	BaseVessel = BaseVessel->GetDockControlVessel();
 	if (FlyingVessel == BaseVessel)
 	{
 		CosmShowMessage(
@@ -11365,7 +11367,7 @@ void ACosmPlayerController::CloseColonyScreen()
 	}
 	ColonyScreen.Reset();
 
-	if (APawn* ReturnPawn = PreColonyPawn.Get())
+	if (APawn* ReturnPawn = ResolveVesselControlPawn(PreColonyPawn.Get()))
 	{
 		Possess(ReturnPawn);
 		SetViewTargetWithBlend(ReturnPawn, 0.0f);
@@ -11862,10 +11864,7 @@ void ACosmPlayerController::OnPossessNearestVessel()
 
 	if (Best)
 	{
-		if (AVessel* Host = Best->GetDockHost())
-		{
-			Best = Host;
-		}
+		Best = Best->GetDockControlVessel();
 		if (Best != GetFlightVessel())
 		{
 			ReleaseFlightWarpForSwitch();
@@ -13275,6 +13274,7 @@ void ACosmPlayerController::CloseMapMode()
 		ReturnPawn = SurveyPawnRef.Get();
 	}
 
+	ReturnPawn = ResolveVesselControlPawn(ReturnPawn);
 	if (ReturnPawn)
 	{
 		Possess(ReturnPawn);
@@ -13530,11 +13530,11 @@ void ACosmPlayerController::CloseMapVesselMenu()
 
 void ACosmPlayerController::SwitchToVesselFromMap(AVessel* Vessel)
 {
-	if (Vessel && Vessel->GetDockHost()) { Vessel = Vessel->GetDockHost(); }
 	if (!bMapMode || !Vessel)
 	{
 		return;
 	}
+	Vessel = Vessel->GetDockControlVessel();
 	if (GetNavigationVesselTarget() == Vessel)
 	{
 		// Targeting the ship you now control is meaningless; drop the marker
@@ -13929,6 +13929,12 @@ AVessel* ACosmPlayerController::GetFlightVessel() const
 		return Vab ? Vab->GetEditingVessel() : nullptr;
 	}
 	return Cast<AVessel>(GetPawn());
+}
+
+APawn* ACosmPlayerController::ResolveVesselControlPawn(APawn* Pawn)
+{
+	AVessel* Vessel = Cast<AVessel>(Pawn);
+	return Vessel ? Vessel->GetDockControlVessel() : Pawn;
 }
 
 void ACosmPlayerController::ReleaseFlightWarpForSwitch()

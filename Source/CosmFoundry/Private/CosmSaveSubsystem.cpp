@@ -477,9 +477,9 @@ bool UCosmSaveSubsystem::BuildSave(
 	{
 		ControlledVessel = Vessels[0];
 	}
-	if (AVessel* Host = ControlledVessel ? ControlledVessel->GetDockHost() : nullptr)
+	if (ControlledVessel)
 	{
-		ControlledVessel = Host;
+		ControlledVessel = ControlledVessel->GetDockControlVessel();
 	}
 	Vessels.Sort([ControlledVessel](const AVessel& A, const AVessel& B)
 	{
