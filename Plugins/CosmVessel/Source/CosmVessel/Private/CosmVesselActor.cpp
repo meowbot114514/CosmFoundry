@@ -1,6 +1,7 @@
 #include "CosmVesselActor.h"
 
 #include "CosmArchTrace.h"
+#include "CosmAttitude.h"
 
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraTypes.h"
@@ -1002,7 +1003,10 @@ void AVessel::Tick(float DeltaTime)
 			IntegrateManualFlight(PendingManualSimSec);
 			PendingManualSimSec = 0.0;
 		}
-		if (bPlayerControlled || !AutomationCommand.GuidanceDirection.IsNearlyZero())
+		// Torque mode steers inside IntegrateManualFlight, at the physics step.
+		// The kinematic path stays as the fallback and as the rails behaviour.
+		if (!bTorqueAttitude
+			&& (bPlayerControlled || !AutomationCommand.GuidanceDirection.IsNearlyZero()))
 		{
 			ApplySas(FMath::Min(PhysicsDelta, 0.1));
 		}
@@ -1881,6 +1885,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		AddActorLocalRotation(DeltaRot);
 	}
 
+	// SAS demand becomes torque here, so guidance and the rigid body share one
+	// integration pass (see CosmAttitude). No-op when SAS is off or the legacy
+	// kinematic path is selected.
+	StepAttitudeControl(SimSeconds, TorqueLocalNm);
+
 	ManualAngularVelocityLocalRad += (TorqueLocalNm / StepInertiaLocalKgM2) * SimSeconds;
 	if (bApplyAeroDamping)
 	{
@@ -2147,22 +2156,38 @@ void AVessel::InputCycleSas()
 	CycleSasMode();
 }
 
-void AVessel::ApplySas(double DeltaSeconds)
+namespace
 {
-	FCosmPerfDurationScope PerfScope(GetVesselPerfMetrics().SasUpdateMs);
-	CosmPerf::AddCounter(GetVesselPerfMetrics().SasUpdateCount);
-	if (SasMode == ECosmVesselSasMode::Off || bLandedSleep)
+	constexpr double CosmVesselSasSlewRateDegPerSec = 35.0;
+
+	/**
+	 * P1 synthetic authority. The legacy path could reach the full slew rate
+	 * within one frame, so the placeholder allows the same angular acceleration.
+	 * P2 replaces this with gimbal / CMG / RCS limits.
+	 */
+	constexpr double CosmVesselSyntheticAngularAccelRadPerSec2 = 100.0;
+}
+
+bool AVessel::BuildAttitudeDemand(double DeltaSeconds, FCosmVesselAttitudeDemand& OutDemand)
+{
+	OutDemand = FCosmVesselAttitudeDemand();
+	if (SasMode == ECosmVesselSasMode::Off || bLandedSleep || DeltaSeconds <= 0.0)
 	{
-		return;
+		return false;
 	}
-	constexpr double SasSlewRateDegPerSec = 35.0;
-	if (SasMode == ECosmVesselSasMode::Node && !AutomationCommand.AlignmentAxis.IsNearlyZero() && !AutomationCommand.GuidanceDirection.IsNearlyZero())
+	const FQuat Current = GetActorQuat();
+	OutDemand.MaxRateRadPerSec = FMath::DegreesToRadians(CosmVesselSasSlewRateDegPerSec);
+	if (SasMode == ECosmVesselSasMode::Node
+		&& !AutomationCommand.AlignmentAxis.IsNearlyZero()
+		&& !AutomationCommand.GuidanceDirection.IsNearlyZero())
 	{
-		const FQuat Q = GetActorQuat();
-		const FQuat Turn = FQuat::FindBetweenNormals(Q.RotateVector(AutomationCommand.AlignmentAxis), AutomationCommand.GuidanceDirection);
-		const double Fraction = FMath::Min(1.0, FMath::DegreesToRadians(SasSlewRateDegPerSec * DeltaSeconds) / FMath::Max(Turn.GetAngle(), 1.e-8));
-		SetActorRotation(FQuat::Slerp(Q, Turn * Q, Fraction));
-		return;
+		const FQuat Turn = FQuat::FindBetweenNormals(
+			Current.RotateVector(AutomationCommand.AlignmentAxis),
+			AutomationCommand.GuidanceDirection);
+		OutDemand.DesiredQuat = (Turn * Current).GetNormalized();
+		OutDemand.DesiredRot = OutDemand.DesiredQuat.Rotator();
+		OutDemand.bRelativeAlignment = true;
+		return true;
 	}
 
 	const bool bPilotAttitude =
@@ -2179,7 +2204,7 @@ void AVessel::ApplySas(double DeltaSeconds)
 		{
 			SasHoldRotation = GetActorRotation();
 		}
-		return;
+		return false;
 	}
 
 	FRotator Desired = SasHoldRotation;
@@ -2283,9 +2308,75 @@ void AVessel::ApplySas(double DeltaSeconds)
 		Desired = FRotationMatrix::MakeFromZX(Forward, UpRef).Rotator();
 	}
 
+	OutDemand.DesiredRot = Desired;
+	OutDemand.DesiredQuat = Desired.Quaternion();
+	return true;
+}
+
+void AVessel::ApplySas(double DeltaSeconds)
+{
+	FCosmPerfDurationScope PerfScope(GetVesselPerfMetrics().SasUpdateMs);
+	CosmPerf::AddCounter(GetVesselPerfMetrics().SasUpdateCount);
+
+	FCosmVesselAttitudeDemand Demand;
+	if (!BuildAttitudeDemand(DeltaSeconds, Demand))
+	{
+		return;
+	}
+
+	if (Demand.bRelativeAlignment)
+	{
+		const FQuat Current = GetActorQuat();
+		const double AngleRad = Current.AngularDistance(Demand.DesiredQuat);
+		const double MaxStepRad = FMath::DegreesToRadians(
+			CosmVesselSasSlewRateDegPerSec * DeltaSeconds);
+		const double Fraction = AngleRad > 1.e-8
+			? FMath::Min(1.0, MaxStepRad / AngleRad) : 1.0;
+		SetActorRotation(FQuat::Slerp(Current, Demand.DesiredQuat, Fraction));
+		return;
+	}
+
 	SetActorRotation(FMath::RInterpConstantTo(
-		GetActorRotation(), Desired,
-		static_cast<float>(DeltaSeconds), SasSlewRateDegPerSec));
+		GetActorRotation(), Demand.DesiredRot,
+		static_cast<float>(DeltaSeconds), CosmVesselSasSlewRateDegPerSec));
+}
+
+void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
+{
+	if (!bTorqueAttitude || DeltaSeconds <= 0.0)
+	{
+		return;
+	}
+	// Same gate as the legacy per-frame ApplySas call: never steer background stacks.
+	if (!IsPlayerControlled()
+		&& AutomationCommand.GuidanceDirection.IsNearlyZero()
+		&& AutomationCommand.AlignmentAxis.IsNearlyZero())
+	{
+		return;
+	}
+
+	FCosmPerfDurationScope PerfScope(GetVesselPerfMetrics().SasUpdateMs);
+	CosmPerf::AddCounter(GetVesselPerfMetrics().SasUpdateCount);
+
+	FCosmVesselAttitudeDemand Demand;
+	if (!BuildAttitudeDemand(DeltaSeconds, Demand))
+	{
+		return;
+	}
+
+	// Error -> rate command -> body torque. The rate command divides by the
+	// step so the final substep lands on the target instead of overshooting.
+	const FQuat Error = CosmAttitude::ErrorQuat(GetActorQuat(), Demand.DesiredQuat);
+	const FVector RateCmd = CosmAttitude::RateCommand(
+		Error, Demand.MaxRateRadPerSec, DeltaSeconds);
+
+	CosmAttitude::FCosmControlAuthority Authority;
+	Authority.MaxTorqueNm =
+		InertiaDiagonalLocalKgM2 * CosmVesselSyntheticAngularAccelRadPerSec2;
+
+	InOutTorqueNm += CosmAttitude::TorqueCommand(
+		RateCmd, ManualAngularVelocityLocalRad,
+		InertiaDiagonalLocalKgM2, Authority, 1.0 / DeltaSeconds);
 }
 
 void AVessel::InputToggleManual()

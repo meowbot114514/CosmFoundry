@@ -1,6 +1,6 @@
 # PlayerController 拆分与 UI/输入解耦方案
 
-> 状态：**方案 / 待执行**
+> 状态：**Phase 1 已实施并验证，Phase 2 待执行**
 > 基线：`main` @ `783ea25`（2026-12-12）
 > 目标：把 `ACosmPlayerController` 从 God Object 降为薄控制器，按领域拆分状态、输入、UI、命令和交接流程。
 > 相关文档：[玩家飞行助手设计](../Modules/07_FlightControl/DESIGN.md)、[架构总览](../ARCHITECTURE.md)、[开发约定](../CONVENTIONS.md)
@@ -378,12 +378,12 @@ UCosmPlayerModeComponent* ActiveMode;
 
 迁移：
 
-- [ ] `UpdateAnchoredCamera`
-- [ ] `CycleCameraViewMode`
-- [ ] `RefreshCameraMode`
-- [ ] `ApplyCameraInputMode`
-- [ ] `AimAnchoredCameraAt`
-- [ ] `DrawSurfaceSiteMarker`
+- [x] `UpdateAnchoredCamera`
+- [x] `CycleCameraViewMode`
+- [x] `RefreshCameraMode`
+- [x] `ApplyCameraInputMode` 由输入路由负责 Slate 焦点、光标和面板状态
+- [x] `AimAnchoredCameraAt`
+- [x] `DrawSurfaceSiteMarker`
 
 验收：
 
@@ -552,13 +552,13 @@ git switch -c refactor/pc-phase1-commands-input
 
 ### 完成条件
 
-- [ ] 构建通过
-- [ ] `CosmFoundry` 85/85
-- [ ] `CosmFoundry.Baseline` 22/22
-- [ ] `CosmFoundry.Flight` 18/18
-- [ ] 控制台命令 smoke：`CosmColonyDemo`、`CosmSignalRadarDemo`、`CosmDemoExperience`、`CosmReentryTest`
-- [ ] Controller 行数下降至少 1,000 行
-- [ ] 没有任何现有 `Exec` 名称消失
+- [x] 构建通过
+- [x] `CosmFoundry` 85/85
+- [x] `CosmFoundry.Baseline` 22/22
+- [x] `CosmFoundry.Flight` 18/18
+- [x] 控制台命令 smoke：`CosmColonyDemo`、`CosmSignalRadarDemo`、`CosmDemoExperience`、`CosmReentryTest`
+- [x] Controller 行数下降至少 1,000 行
+- [x] 没有任何现有 `Exec` 名称消失
 
 ### 提交信息
 
@@ -576,6 +576,19 @@ refactor(player): extract dev commands and input routing
 - 需要删除公共 `Cosm*` 函数；
 - 需要改地图/殖民地/飞控行为才能继续。
 
+### 2026-12-12 实施记录
+
+- Phase 1A 将 19 个 Dev/QA 命令的实现迁到 `UCosmDevCommands`，由该组件管理 Demo 和 Swarm 测试定时器。Controller 保留 94 个原有 Exec 声明和同名 C++ 入口。
+- Phase 1B 将默认键位、动作和轴绑定、Slate 文本焦点判断迁到 `UCosmInputRouterComponent`。现有动作优先级和生命周期入口沿用原实现。
+- 按 §2 的统计口径，`CosmPlayerController.cpp` 从 13,231 行降至 11,684 行。新增 `CosmFoundry.PlayerController.DevCommands` 和 `CosmFoundry.PlayerController.InputTextFocus` 校验命令分发、定时流程清理和输入焦点。
+- Win64 Development Editor 构建通过。编辑器 85/85、玩法基线 22/22、飞行 18/18。离屏组通过原有 5 项和新增 2 项，包含 10,000 艘卫星地图回归。
+
+Phase 1C 将锚定相机的模式、角度、朝向计算和地表标记移至 `UCosmCameraRigComponent`。Controller 保留视图交接和原有帧内调用顺序。相机与飞船控制相关的 Slate 输入模式由现有输入路由组件处理。按 §2 的统计口径，主文件进一步降至 11,307 行，Phase 1 累计减少 1,924 行。
+
+`CosmFoundry.PlayerController.CameraModes` 通过现有切换入口检查 Free、Orbital、Chase 和 Auto，验证俯仰上限以及地图往返后恢复飞船、视角、原点焦点与时间倍率。
+
+Phase 1C 的 Win64 Development Editor 构建通过。编辑器 85/85、玩法基线 22/22、飞行 18/18、离屏 8/8，其中离屏包含原有 5 项和 Phase 1 新增 3 项。
+
 ---
 
 ## 9. 技术债登记表
@@ -586,11 +599,11 @@ refactor(player): extract dev commands and input routing
 | TD-02 | 超长函数 | `UpdateSeamlessSurfaceMap` 806、`CreateVirtualControlPanel` 786、`Tick` 412 | 无法 review/测试 | Phase 3–4 |
 | TD-03 | 状态重复归属 | 节点/任务/着陆/地图状态在 Controller 和子系统各一份 | UI 与飞控不同步 | Phase 2/5 |
 | TD-04 | bool 模式组合 | `bMapMode`/`bVabMode`/`bSurfaceWorld`/`bEvaMode` | 非法状态、输入穿透 | Phase 2/6 |
-| TD-05 | Exec 面过大 | 94 个 `UFUNCTION(Exec)` | QA/Demo 混入正式接口 | Phase 1 |
+| TD-05 | Exec 面过大 | 94 个 `UFUNCTION(Exec)` | QA/Demo 混入正式接口 | Phase 1A 已拆出 19 个命令实现，兼容入口保留 |
 | TD-06 | 子系统强耦合 | 195 次 `GetSubsystem`、12 类子系统 | 难测试、难替换 | Phase 1–5 |
 | TD-07 | include 爆炸 | ~80 个 include | 编译耦合 | Phase 1–6 |
 | TD-08 | UI 构建在 Controller | 786 + 269 + 110 行，104 次 `SNew` | UI 无法独立迭代 | Phase 3 |
-| TD-09 | 输入硬编码 | 56 个 `AddAction`、`ForceRebuildKeymaps` | 难重绑定/手柄 | Phase 1 |
+| TD-09 | 输入硬编码 | 56 个 `AddAction`、`ForceRebuildKeymaps` | 难重绑定/手柄 | Phase 1B 已集中现有键位和绑定 |
 | TD-10 | 通知分散 | 244 次 `CosmShowMessage` | 消息覆盖、无分类 | Phase 3 |
 | TD-11 | 遗留路径 | legacy transfer、local-tile fallback、TEMP CONTROLS | 读代码无法判断有效路径 | Phase 6 |
 | TD-12 | 测试不均 | 94 Exec/300 函数，玩法测试只覆盖主路径 | 重构缺安全网 | Phase 0 起 |

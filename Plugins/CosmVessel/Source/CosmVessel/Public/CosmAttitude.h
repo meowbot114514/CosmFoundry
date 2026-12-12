@@ -1,0 +1,55 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+/**
+ * Torque-domain attitude math shared by the flight integrator and its tests.
+ *
+ * The vessel consumes this module so that SAS, stick input and autopilots all
+ * follow one path:
+ *
+ *   error quaternion -> rate command -> body torque -> angular velocity -> attitude
+ *
+ * Every function is a pure function of its arguments (no world or actor
+ * access), so the behaviour can be unit-tested and replayed at a fixed step.
+ * Directions are craft-local unless stated otherwise.
+ */
+namespace CosmAttitude
+{
+	/** Per-axis torque limit in craft-local axes, N·m. A zero axis has no authority. */
+	struct FCosmControlAuthority
+	{
+		FVector MaxTorqueNm = FVector::ZeroVector;
+
+		bool IsValid() const { return MaxTorqueNm.GetAbsMax() > 0.0; }
+	};
+
+	/** Shortest-arc rotation that takes Current to Desired, expressed in body axes. */
+	COSMVESSEL_API FQuat ErrorQuat(const FQuat& Current, const FQuat& Desired);
+
+	/** Unit axis and angle (0..pi) of an error quaternion. Angle 0 clears the axis. */
+	COSMVESSEL_API void ToAxisAngle(const FQuat& Error, FVector& OutAxis, double& OutAngleRad);
+
+	/**
+	 * Rate command toward the target: axis * min(MaxRate, Angle / StepSec).
+	 * Dividing by the step makes the last substep land exactly on the target
+	 * instead of overshooting, which matches the legacy constant-rate slew.
+	 */
+	COSMVESSEL_API FVector RateCommand(const FQuat& Error, double MaxRateRadPerSec, double StepSec);
+
+	/**
+	 * Inertia-scaled rate-error torque, clamped per axis by Authority.
+	 * With RateGainPerSec = 1/Dt the applied torque changes the rate to the
+	 * command within one step when the authority allows it; lower gains give
+	 * the actuator lag expected from real gimbals or RCS.
+	 */
+	COSMVESSEL_API FVector TorqueCommand(const FVector& RateCommand, const FVector& Rate,
+		const FVector& InertiaKgM2, const FCosmControlAuthority& Authority, double RateGainPerSec);
+
+	/** Rate integration with a diagonal inertia; optional gyroscopic term. */
+	COSMVESSEL_API FVector IntegrateRate(const FVector& Rate, const FVector& TorqueNm,
+		const FVector& InertiaKgM2, double Dt, bool bGyroscopic = true);
+
+	/** Apply a body rate over Dt to an orientation (q * dq, normalized). */
+	COSMVESSEL_API FQuat IntegrateRotation(const FQuat& Current, const FVector& Rate, double Dt);
+}

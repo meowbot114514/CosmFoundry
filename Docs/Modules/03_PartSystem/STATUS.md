@@ -27,6 +27,7 @@
 - `OnStart/OnTick` 尚未接入 AVessel tick；模块目前主要是状态/聚合。
 - 电池和太阳能仍待接入飞船资源系统。
 - 目录仍是代码 seed，不是 DataAsset 集合。
+- 完整清单设计（79 件：48 现有 + 31 新增，分 W1/W2/W3 三波）见 [ROSTER.md](ROSTER.md)，尚未实现。
 
 ## 3. 验证基线
 
@@ -38,7 +39,7 @@
 
 ## 4. 已知风险
 
-1. **字段“存在但未生效”**：`BatteryEC`、`SolarECPerSec`、`RcsThrustN` 只在目录里赋值，没有运行逻辑；容易被误认为已完成。
+1. **字段“存在但未生效”**：`BatteryEC`、`SolarECPerSec` 只在目录里赋值，没有运行逻辑；容易被误认为已完成。RCS 已由 `CosmRcs` 接入（推力/朝向/级燃料），不在这一列。
 2. **PartId 稳定性**：重命名没有迁移表，旧 craft 会丢零件。
 3. **目录不可扩展**：新增零件必须改 C++ seed。
 4. **无零件状态**：损伤、资源、开关等 per-part 状态没有容器。
@@ -66,5 +67,6 @@
 - [需求](REQUIREMENTS.md)
 - [技术设计](DESIGN.md)
 - [开发任务](TASKS.md)
+- [完整零件清单（提案）](ROSTER.md)
 - [测试用例](TESTS.md)
 - [模块索引](../README.md)

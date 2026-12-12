@@ -1,0 +1,264 @@
+#include "CosmInputRouterComponent.h"
+
+#include "Components/InputComponent.h"
+#include "CosmCameraRigComponent.h"
+#include "CosmPlayerController.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/InputSettings.h"
+#include "Widgets/SViewport.h"
+#include "Widgets/SWidget.h"
+
+void UCosmInputRouterComponent::RegisterDefaultMappings()
+{
+	static bool bDefaultMappingsRegistered = false;
+	if (bDefaultMappingsRegistered)
+	{
+		return;
+	}
+	bDefaultMappingsRegistered = true;
+
+	UInputSettings* Settings = UInputSettings::GetInputSettings();
+
+	auto AddAxis = [Settings](const FName& AxisName, const FKey& Key, float Scale)
+	{
+		Settings->AddAxisMapping(FInputAxisKeyMapping(AxisName, Key, Scale));
+	};
+	auto AddAction = [Settings](const FName& ActionName, const FKey& Key)
+	{
+		Settings->AddActionMapping(FInputActionKeyMapping(ActionName, Key));
+	};
+
+	// Survey flight / surface walk.
+	AddAxis("MoveForward", EKeys::W, 1.f);   AddAxis("MoveForward", EKeys::S, -1.f);
+	AddAxis("MoveRight", EKeys::D, 1.f);    AddAxis("MoveRight", EKeys::A, -1.f);
+	AddAxis("MoveUp", EKeys::E, 1.f);       AddAxis("MoveUp", EKeys::Q, -1.f);
+	AddAxis("Turn", EKeys::MouseX, 1.f);
+	AddAxis("LookUp", EKeys::MouseY, -1.f);
+
+	// Vessel flight.
+	AddAxis("VesselThrottle", EKeys::W, 1.f);  AddAxis("VesselThrottle", EKeys::S, -1.f);
+	AddAxis("VesselRoll", EKeys::A, 1.f);      AddAxis("VesselRoll", EKeys::D, -1.f);
+	AddAxis("VesselPitch", EKeys::Up, 1.f);    AddAxis("VesselPitch", EKeys::Down, -1.f);
+	AddAxis("VesselYaw", EKeys::Q, -1.f);      AddAxis("VesselYaw", EKeys::E, 1.f);
+
+	// System map.
+	AddAxis("MapZoom", EKeys::MouseWheelAxis, 1.f);
+
+	// Actions.
+	AddAction("TimeWarpUp", EKeys::Period);
+	AddAction("TimeWarpDown", EKeys::Comma);
+	AddAction("FlySpeedUp", EKeys::Equals);
+	AddAction("FlySpeedDown", EKeys::Hyphen);
+	AddAction("ToggleBuildMode", EKeys::B);
+	AddAction("DemoReturnToBase", EKeys::Y);
+	AddAction("ConfirmPlacement", EKeys::LeftMouseButton);
+	AddAction("CancelPlacement", EKeys::RightMouseButton);
+	AddAction("SurfaceLook", EKeys::LeftMouseButton);
+	AddAction("SurfaceLook", EKeys::RightMouseButton);
+	AddAction("PossessNearestVessel", EKeys::V);
+	AddAction("ReturnToSurveyPawn", EKeys::F);
+	AddAction("LandOnSurface", EKeys::L);
+	AddAction("EnterSurfaceEva", EKeys::E);
+	AddAction("EnterSurfaceEva", EKeys::Enter);
+
+	AddAction("BoardRocket", EKeys::R);
+	AddAction("ToggleOrbitMap", EKeys::M);
+	AddAction("MapCycleFocus", EKeys::Tab);
+	AddAction("MapRefit", EKeys::R);
+	AddAction("DebugHyperbola", EKeys::H);
+	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugTransfer"), EKeys::T, false, true));
+	AddAction("DebugTimeScale", EKeys::Y);
+	AddAction("DebugTransferWarp", EKeys::G);
+	AddAction("DebugTransferExecute", EKeys::J);
+	AddAction("DebugReentry", EKeys::N);
+	AddAction("DebugNode", EKeys::K);
+	AddAction("DebugNodeNext", EKeys::Semicolon);
+	AddAction("DebugNodeStagePrev", EKeys::LeftBracket);
+	AddAction("DebugNodeStageNext", EKeys::RightBracket);
+	AddAction("DebugNodeExecute", EKeys::Backslash);
+	AddAction("DebugNodeProgradePlus", EKeys::U);
+	AddAction("DebugNodeProgradeMinus", EKeys::I);
+	AddAction("DebugNodeNormalPlus", EKeys::O);
+	AddAction("DebugNodeNormalMinus", EKeys::P);
+	AddAction("DebugNodeTimePlus", EKeys::PageUp);
+	AddAction("DebugNodeTimeMinus", EKeys::PageDown);
+	AddAction("DebugPqsTest", EKeys::F8);
+	AddAction("DebugDropLanding", EKeys::C);
+	AddAction("VesselCutThrottle", EKeys::X);
+	AddAction("ToggleManualPhysics", EKeys::Z);
+	AddAction("Jump", EKeys::SpaceBar);
+
+	// Shift+T / Ctrl+T are distinguished inside the T handler. Shift+N is
+	// handled by OnDebugReentry; no second action is bound to either key.
+	AddAction("ToggleSAS", EKeys::T);
+	// Mission controls use plain number-row keys. Function keys are still
+	// engine view-mode shortcuts in a -game editor build (F5 = shader
+	// complexity), and Ctrl+digit did not reach the action mapping through
+	// the remote-input path used for validation.
+	AddAction("MissionMoon", EKeys::One);
+	AddAction("AutoTransfer", EKeys::Seven);
+	AddAction("MissionCapture", EKeys::Two);
+	AddAction("MissionReturn", EKeys::Three);
+	AddAction("ToggleControlPanel", EKeys::Zero);
+	AddAction("ToggleArchWindow", EKeys::F10);
+	AddAction("ToggleColonyScreen", EKeys::Q);
+	AddAction("ToggleDevConsole", EKeys::BackSpace);
+	AddAction("ToggleColonyOverview", EKeys::R);
+	AddAction("DebugShowcase", EKeys::F7);
+	Settings->AddActionMapping(FInputActionKeyMapping(
+		TEXT("ToggleArchWindow"), EKeys::F10, false, true));
+	AddAction("Circularize", EKeys::Four);
+	AddAction("FullThrottle", EKeys::Five);
+	AddAction("PlanTransfer", EKeys::Six);
+	// Legacy window jump is debug-only: Shift+7. Plain 7 is AUTO TRANSFER
+	// only, so the auto path cannot accidentally trigger SetUniverseTime.
+	Settings->AddActionMapping(FInputActionKeyMapping(
+		TEXT("WarpTransfer"), EKeys::Seven, true, false));
+	AddAction("ExecuteTransfer", EKeys::Eight);
+	AddAction("ClearTransfer", EKeys::Nine);
+	// [ and ] are node-stage selection. The old LOOK-button toggle shared
+	// these keys and fired on the same press; use CosmLookButton instead.
+
+	Settings->ForceRebuildKeymaps();
+}
+
+void UCosmInputRouterComponent::BindActions(UInputComponent& Input) const
+{
+	ACosmPlayerController* Controller = CastChecked<ACosmPlayerController>(GetOwner());
+	Input.BindAxis(TEXT("Turn"), Controller, &ACosmPlayerController::OnTurnInput);
+	Input.BindAxis(TEXT("LookUp"), Controller, &ACosmPlayerController::OnLookUpInput);
+
+	Input.BindAction(TEXT("TimeWarpUp"), IE_Pressed, Controller, &ACosmPlayerController::OnTimeWarpUp);
+	Input.BindAction(TEXT("TimeWarpDown"), IE_Pressed, Controller, &ACosmPlayerController::OnTimeWarpDown);
+	Input.BindAction(TEXT("FlySpeedUp"), IE_Pressed, Controller, &ACosmPlayerController::OnFlySpeedUp);
+	Input.BindAction(TEXT("FlySpeedDown"), IE_Pressed, Controller, &ACosmPlayerController::OnFlySpeedDown);
+	Input.BindAction(TEXT("ToggleBuildMode"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleBuildMode);
+	Input.BindAction(TEXT("DemoReturnToBase"), IE_Pressed, Controller, &ACosmPlayerController::OnDemoReturnToBase);
+	Input.BindAction(TEXT("ConfirmPlacement"), IE_Pressed, Controller, &ACosmPlayerController::OnConfirmPlacement);
+	Input.BindAction(TEXT("CancelPlacement"), IE_Pressed, Controller, &ACosmPlayerController::OnCancelPlacement);
+	Input.BindAction(TEXT("PossessNearestVessel"), IE_Pressed, Controller, &ACosmPlayerController::OnPossessNearestVessel);
+	Input.BindAction(TEXT("ReturnToSurveyPawn"), IE_Pressed, Controller, &ACosmPlayerController::OnReturnToSurveyPawn);
+	Input.BindAction(TEXT("LandOnSurface"), IE_Pressed, Controller, &ACosmPlayerController::OnLandOnSurface);
+	Input.BindAction(TEXT("EnterSurfaceEva"), IE_Pressed, Controller, &ACosmPlayerController::OnEnterSurfaceEva);
+
+	Input.BindAction(TEXT("BoardRocket"), IE_Pressed, Controller, &ACosmPlayerController::OnBoardRocket);
+	Input.BindAction(TEXT("SurfaceLook"), IE_Pressed, Controller, &ACosmPlayerController::OnSurfaceLookPressed);
+	Input.BindAction(TEXT("SurfaceLook"), IE_Released, Controller, &ACosmPlayerController::OnSurfaceLookReleased);
+	Input.BindAction(TEXT("ToggleOrbitMap"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleOrbitMap);
+	Input.BindAction(TEXT("MapCycleFocus"), IE_Pressed, Controller, &ACosmPlayerController::OnMapCycleFocus);
+	Input.BindAction(TEXT("MapRefit"), IE_Pressed, Controller, &ACosmPlayerController::OnMapRefit);
+	Input.BindAction(TEXT("DebugHyperbola"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugHyperbola);
+	Input.BindAction(TEXT("DebugTransfer"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugTransfer);
+	Input.BindAction(TEXT("DebugTimeScale"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugTimeScale);
+	Input.BindAction(TEXT("DebugTransferWarp"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugTransferWarp);
+	Input.BindAction(TEXT("DebugTransferExecute"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugTransferExecute);
+	// Shift+N is handled inside OnDebugReentry; a separate Shift+N action
+	// also triggered plain-N reentry on the same keypress.
+	Input.BindAction(TEXT("DebugReentry"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugReentry);
+	Input.BindAction(TEXT("DebugNode"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugNode);
+	Input.BindAction(TEXT("DebugNodeNext"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugNodeNext);
+	Input.BindAction(TEXT("DebugNodeStagePrev"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugNodeStagePrev);
+	Input.BindAction(TEXT("DebugNodeStageNext"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugNodeStageNext);
+	Input.BindAction(TEXT("DebugNodeExecute"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugNodeExecute);
+	Input.BindAction(TEXT("DebugNodeProgradePlus"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugNodeProgradePlus);
+	Input.BindAction(TEXT("DebugNodeProgradeMinus"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugNodeProgradeMinus);
+	Input.BindAction(TEXT("DebugNodeNormalPlus"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugNodeNormalPlus);
+	Input.BindAction(TEXT("DebugNodeNormalMinus"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugNodeNormalMinus);
+	Input.BindAction(TEXT("DebugNodeTimePlus"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugNodeTimePlus);
+	Input.BindAction(TEXT("DebugNodeTimeMinus"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugNodeTimeMinus);
+	Input.BindAction(TEXT("DebugPqsTest"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugPqsTest);
+	Input.BindAction(TEXT("DebugDropLanding"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugDropLanding);
+	Input.BindAxis(TEXT("MapZoom"), Controller, &ACosmPlayerController::OnMapZoom);
+
+	// While the map owns the pawn the vessel's InputComponent is inactive;
+	// these handlers forward flight input to the map's return vessel.
+	Input.BindAxis(TEXT("VesselThrottle"), Controller, &ACosmPlayerController::OnMapVesselThrottleAxis);
+	Input.BindAxis(TEXT("VesselPitch"), Controller, &ACosmPlayerController::OnMapVesselPitchAxis);
+	Input.BindAxis(TEXT("VesselYaw"), Controller, &ACosmPlayerController::OnMapVesselYawAxis);
+	Input.BindAxis(TEXT("VesselRoll"), Controller, &ACosmPlayerController::OnMapVesselRollAxis);
+	Input.BindAction(TEXT("VesselCutThrottle"), IE_Pressed, Controller, &ACosmPlayerController::OnMapVesselCutThrottle);
+	Input.BindAction(TEXT("Jump"), IE_Pressed, Controller, &ACosmPlayerController::OnMapVesselStage);
+	Input.BindAction(TEXT("ToggleManualPhysics"), IE_Pressed, Controller, &ACosmPlayerController::OnMapVesselToggleManual);
+	// One binding owns T. Shift is inspected in the handler: a separate
+	// Shift+T action fired together with plain T and toggled SAS off while
+	// trying to cycle modes.
+	Input.BindAction(TEXT("ToggleSAS"), IE_Pressed, Controller, &ACosmPlayerController::OnMapVesselToggleSas);
+	Input.BindAction(TEXT("MissionMoon"), IE_Pressed, Controller, &ACosmPlayerController::MissionMoonTransfer);
+	Input.BindAction(TEXT("MissionCapture"), IE_Pressed, Controller, &ACosmPlayerController::MissionCaptureCurrent);
+	Input.BindAction(TEXT("MissionReturn"), IE_Pressed, Controller, &ACosmPlayerController::MissionReturnHome);
+	Input.BindAction(TEXT("AutoTransfer"), IE_Pressed, Controller, &ACosmPlayerController::CosmAutoTransfer);
+	Input.BindAction(TEXT("ToggleControlPanel"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleControlPanel);
+	Input.BindAction(TEXT("ToggleArchWindow"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleArchWindow);
+	Input.BindAction(TEXT("ToggleColonyScreen"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleColonyScreen);
+	Input.BindAction(TEXT("ToggleDevConsole"), IE_Pressed, Controller, &ACosmPlayerController::ToggleDevConsole);
+	Input.BindAction(TEXT("ToggleColonyOverview"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleColonyOverview);
+	Input.BindAction(TEXT("DebugShowcase"), IE_Pressed, Controller, &ACosmPlayerController::CosmColonyShowcase);
+	Input.BindAction(TEXT("Circularize"), IE_Pressed, Controller, &ACosmPlayerController::MissionCircularize);
+	Input.BindAction(TEXT("FullThrottle"), IE_Pressed, Controller, &ACosmPlayerController::MissionFullThrottle);
+	Input.BindAction(TEXT("PlanTransfer"), IE_Pressed, Controller, &ACosmPlayerController::CosmTransfer);
+	Input.BindAction(TEXT("WarpTransfer"), IE_Pressed, Controller, &ACosmPlayerController::CosmTransferWarp);
+	Input.BindAction(TEXT("ExecuteTransfer"), IE_Pressed, Controller, &ACosmPlayerController::CosmTransferExecute);
+	Input.BindAction(TEXT("ClearTransfer"), IE_Pressed, Controller, &ACosmPlayerController::CosmTransferClear);
+	Input.BindAction(TEXT("ToggleLookButton"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleLookButton);
+}
+
+bool UCosmInputRouterComponent::IsSlateTextInputFocused()
+{
+	const TSharedPtr<SWidget> Focused =
+		FSlateApplication::Get().GetKeyboardFocusedWidget();
+	if (!Focused.IsValid())
+	{
+		return false;
+	}
+	const FName Type = Focused->GetType();
+	return Type == FName(TEXT("SConsoleInputBox"))
+		|| Type == FName(TEXT("SEditableText"))
+		|| Type == FName(TEXT("SEditableTextBox"))
+		|| Type == FName(TEXT("SMultiLineEditableText"))
+		|| Type == FName(TEXT("SMultiLineEditableTextBox"));
+}
+
+void UCosmInputRouterComponent::ApplyCameraInputMode(const UCosmCameraRigComponent& CameraRig) const
+{
+	ACosmPlayerController& Controller = *CastChecked<ACosmPlayerController>(GetOwner());
+	if (Controller.IsSurfaceWorld() || Controller.IsMapMode())
+	{
+		return;
+	}
+
+	const ECosmCameraViewMode EffectiveCameraMode = CameraRig.GetEffectiveMode();
+	UE_LOG(LogTemp, Display, TEXT("CosmCam: apply mode=%d eva=%d"),
+		static_cast<int32>(EffectiveCameraMode), CameraRig.UsesAnchoredCamera() ? 1 : 0);
+	Controller.bSurfaceLookActive = false;
+	Controller.bLookMouseValid = false;
+
+	// Cursor is always visible; look is explicit (hold LMB). GameAndUI keeps
+	// the control panel clickable while flight axes still reach the pawn.
+	Controller.bShowMouseCursor = true;
+	FInputModeGameAndUI InputMode;
+	InputMode.SetHideCursorDuringCapture(false);
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	if (GEngine && GEngine->GameViewport)
+	{
+		InputMode.SetWidgetToFocus(GEngine->GameViewport->GetGameViewportWidget());
+	}
+	Controller.SetInputMode(InputMode);
+	// Keep the cursor but collapse the big panel by default. The CONTROLS
+	// button reopens it; leaving it expanded made Slate eat W/S throttle keys.
+	Controller.SetVirtualControlPanelOpen(false);
+
+	if (GEngine)
+	{
+		const TCHAR* Label = EffectiveCameraMode == ECosmCameraViewMode::Free
+			? TEXT("FREE (surface-down)")
+			: (EffectiveCameraMode == ECosmCameraViewMode::Orbital
+				? TEXT("ORBITAL (north-up)")
+				: (EffectiveCameraMode == ECosmCameraViewMode::Chase
+					? TEXT("CHASE") : TEXT("AUTO")));
+		GEngine->AddOnScreenDebugMessage(-1, 3.0f, FColor(170, 220, 255),
+			FString::Printf(TEXT("Camera: %s - hold %s to look, V to cycle"),
+				Label, Controller.IsLeftMouseLook() ? TEXT("LMB") : TEXT("RMB")));
+	}
+}

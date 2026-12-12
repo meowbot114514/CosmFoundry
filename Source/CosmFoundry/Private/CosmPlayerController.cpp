@@ -1,5 +1,9 @@
 #include "CosmPlayerController.h"
 
+#include "CosmCameraRigComponent.h"
+#include "CosmDevCommands.h"
+#include "CosmInputRouterComponent.h"
+#include "CosmPlayerDebugMessage.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmColonyScreen.h"
 #include "CosmColonyState.h"
@@ -35,16 +39,12 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SViewport.h"
 #include "GameFramework/Controller.h"
-#include "GameFramework/InputSettings.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Input/Reply.h"
 #include "Kismet/GameplayStatics.h"
 #include "Layout/Visibility.h"
-#include "Misc/App.h"
 #include "Misc/Crc.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 #include "TimerManager.h"
 #include "Styling/CoreStyle.h"
 #include "Templates/TypeHash.h"
@@ -99,42 +99,12 @@
 #include "CosmVabSubsystem.h"
 #include "CosmVabHangar.h"
 #include "CosmSignalSubsystem.h"
-#include "CosmSignalLinkActor.h"
 #include "CosmSignal.h"
 #include "CosmVesselAssembler.h"
 #include "CosmVesselSimulationSubsystem.h"
 
-bool ACosmPlayerController::bDefaultMappingsRegistered = false;
-
 namespace
 {
-	void CosmShowMessage(const FString& Message, const FColor& Color)
-	{
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(-1, 3.0f, Color, Message);
-		}
-	}
-
-	void SeedColonyStarterCrew(UCosmColonySubsystem& Colony, const ACosmPlanetActor& Planet, FName ColonyId)
-	{
-		const FCosmColony* Settlement = Colony.FindColony(&Planet, ColonyId);
-		if (!Settlement || Settlement->Population.ResidentPop != 0)
-		{
-			return;
-		}
-		const FName BodyName = Colony.GetBodyName(&Planet);
-		const int32 StarterCrew = FMath::Min(8, Colony.GetColonyHousingCapacity(BodyName, ColonyId));
-		if (StarterCrew > 0)
-		{
-			FString Error;
-			if (!Colony.SetColonyPopulation(BodyName, ColonyId, StarterCrew, StarterCrew, Error))
-			{
-				CosmShowMessage(Error, FColor::Orange);
-			}
-		}
-	}
-
 	/** Time from now to the next periapsis of a bound orbit (0 = now). */
 	double MissionTimeToPeriapsis(
 		const FVector& RelPosM, const FVector& RelVelMps,
@@ -260,6 +230,9 @@ namespace
 
 ACosmPlayerController::ACosmPlayerController()
 {
+	CameraRig = CreateDefaultSubobject<UCosmCameraRigComponent>(TEXT("CameraRig"));
+	DevCommands = CreateDefaultSubobject<UCosmDevCommands>(TEXT("DevCommands"));
+	InputRouter = CreateDefaultSubobject<UCosmInputRouterComponent>(TEXT("InputRouter"));
 	bShowMouseCursor = false;
 }
 
@@ -278,7 +251,7 @@ void ACosmPlayerController::BeginPlay()
 	// `-CosmLmbLook` is accepted as an explicit no-op for older shortcuts.
 	bUseLeftMouseLook = !FParse::Param(
 		FCommandLine::Get(), TEXT("CosmRmbLook"));
-	RegisterDefaultMappings();
+	UCosmInputRouterComponent::RegisterDefaultMappings();
 	bEntryHandoffArmed = false;
 	bEntryHandoffIssued = false;
 	bPendingBoardRocket = false;
@@ -318,7 +291,7 @@ void ACosmPlayerController::BeginPlay()
 		FCommandLine::Get(), TEXT("CosmLandingLog"));
 	FParse::Value(
 		FCommandLine::Get(), TEXT("CosmHoldAlt="), CosmHoldAltitudeKm);
-	bCosmLookDown = FParse::Param(
+	const bool bLookDown = FParse::Param(
 		FCommandLine::Get(), TEXT("CosmLookDown"));
 
 	FString StartupLoadSlot;
@@ -514,11 +487,11 @@ void ACosmPlayerController::BeginPlay()
 
 	// The space-world camera is the anchored camera, not the legacy pawn
 	// control rotation. Initialise it explicitly at spawn: if Effective stays
-	// Auto, bEvaCameraMode is false and UpdateAnchoredCamera never runs, so
+	// Auto, the anchored camera never runs, so
 	// RMB yaw/pitch is written into state that nothing renders.
 	if (!bSurfaceWorld)
 	{
-		EffectiveCameraMode = ECosmCameraViewMode::Free;
+		CameraRig->InitializeSpaceView(bLookDown);
 		ApplyCameraInputMode();
 	}
 
@@ -533,195 +506,9 @@ void ACosmPlayerController::BeginPlay()
 
 	if (InputComponent)
 	{
-		InputComponent->BindAxis(TEXT("Turn"), this, &ACosmPlayerController::OnTurnInput);
-		InputComponent->BindAxis(TEXT("LookUp"), this, &ACosmPlayerController::OnLookUpInput);
-
-		InputComponent->BindAction(TEXT("TimeWarpUp"), IE_Pressed, this, &ACosmPlayerController::OnTimeWarpUp);
-		InputComponent->BindAction(TEXT("TimeWarpDown"), IE_Pressed, this, &ACosmPlayerController::OnTimeWarpDown);
-		InputComponent->BindAction(TEXT("FlySpeedUp"), IE_Pressed, this, &ACosmPlayerController::OnFlySpeedUp);
-		InputComponent->BindAction(TEXT("FlySpeedDown"), IE_Pressed, this, &ACosmPlayerController::OnFlySpeedDown);
-		InputComponent->BindAction(TEXT("ToggleBuildMode"), IE_Pressed, this, &ACosmPlayerController::OnToggleBuildMode);
-		InputComponent->BindAction(TEXT("DemoReturnToBase"), IE_Pressed, this, &ACosmPlayerController::OnDemoReturnToBase);
-		InputComponent->BindAction(TEXT("ConfirmPlacement"), IE_Pressed, this, &ACosmPlayerController::OnConfirmPlacement);
-		InputComponent->BindAction(TEXT("CancelPlacement"), IE_Pressed, this, &ACosmPlayerController::OnCancelPlacement);
-		InputComponent->BindAction(TEXT("PossessNearestVessel"), IE_Pressed, this, &ACosmPlayerController::OnPossessNearestVessel);
-		InputComponent->BindAction(TEXT("ReturnToSurveyPawn"), IE_Pressed, this, &ACosmPlayerController::OnReturnToSurveyPawn);
-		InputComponent->BindAction(TEXT("LandOnSurface"), IE_Pressed, this, &ACosmPlayerController::OnLandOnSurface);
-		InputComponent->BindAction(TEXT("EnterSurfaceEva"), IE_Pressed, this, &ACosmPlayerController::OnEnterSurfaceEva);
-
-		InputComponent->BindAction(TEXT("BoardRocket"), IE_Pressed, this, &ACosmPlayerController::OnBoardRocket);
-		InputComponent->BindAction(TEXT("SurfaceLook"), IE_Pressed, this, &ACosmPlayerController::OnSurfaceLookPressed);
-		InputComponent->BindAction(TEXT("SurfaceLook"), IE_Released, this, &ACosmPlayerController::OnSurfaceLookReleased);
-		InputComponent->BindAction(TEXT("ToggleOrbitMap"), IE_Pressed, this, &ACosmPlayerController::OnToggleOrbitMap);
-		InputComponent->BindAction(TEXT("MapCycleFocus"), IE_Pressed, this, &ACosmPlayerController::OnMapCycleFocus);
-		InputComponent->BindAction(TEXT("MapRefit"), IE_Pressed, this, &ACosmPlayerController::OnMapRefit);
-		InputComponent->BindAction(TEXT("DebugHyperbola"), IE_Pressed, this, &ACosmPlayerController::OnDebugHyperbola);
-		InputComponent->BindAction(TEXT("DebugTransfer"), IE_Pressed, this, &ACosmPlayerController::OnDebugTransfer);
-		InputComponent->BindAction(TEXT("DebugTimeScale"), IE_Pressed, this, &ACosmPlayerController::OnDebugTimeScale);
-		InputComponent->BindAction(TEXT("DebugTransferWarp"), IE_Pressed, this, &ACosmPlayerController::OnDebugTransferWarp);
-		InputComponent->BindAction(TEXT("DebugTransferExecute"), IE_Pressed, this, &ACosmPlayerController::OnDebugTransferExecute);
-		// Shift+N is handled inside OnDebugReentry; a separate Shift+N action
-		// also triggered plain-N reentry on the same keypress.
-		InputComponent->BindAction(TEXT("DebugReentry"), IE_Pressed, this, &ACosmPlayerController::OnDebugReentry);
-		InputComponent->BindAction(TEXT("DebugNode"), IE_Pressed, this, &ACosmPlayerController::OnDebugNode);
-		InputComponent->BindAction(TEXT("DebugNodeNext"), IE_Pressed, this, &ACosmPlayerController::OnDebugNodeNext);
-		InputComponent->BindAction(TEXT("DebugNodeStagePrev"), IE_Pressed, this, &ACosmPlayerController::OnDebugNodeStagePrev);
-		InputComponent->BindAction(TEXT("DebugNodeStageNext"), IE_Pressed, this, &ACosmPlayerController::OnDebugNodeStageNext);
-		InputComponent->BindAction(TEXT("DebugNodeExecute"), IE_Pressed, this, &ACosmPlayerController::OnDebugNodeExecute);
-		InputComponent->BindAction(TEXT("DebugNodeProgradePlus"), IE_Pressed, this, &ACosmPlayerController::OnDebugNodeProgradePlus);
-		InputComponent->BindAction(TEXT("DebugNodeProgradeMinus"), IE_Pressed, this, &ACosmPlayerController::OnDebugNodeProgradeMinus);
-		InputComponent->BindAction(TEXT("DebugNodeNormalPlus"), IE_Pressed, this, &ACosmPlayerController::OnDebugNodeNormalPlus);
-		InputComponent->BindAction(TEXT("DebugNodeNormalMinus"), IE_Pressed, this, &ACosmPlayerController::OnDebugNodeNormalMinus);
-		InputComponent->BindAction(TEXT("DebugNodeTimePlus"), IE_Pressed, this, &ACosmPlayerController::OnDebugNodeTimePlus);
-		InputComponent->BindAction(TEXT("DebugNodeTimeMinus"), IE_Pressed, this, &ACosmPlayerController::OnDebugNodeTimeMinus);
-		InputComponent->BindAction(TEXT("DebugPqsTest"), IE_Pressed, this, &ACosmPlayerController::OnDebugPqsTest);
-		InputComponent->BindAction(TEXT("DebugDropLanding"), IE_Pressed, this, &ACosmPlayerController::OnDebugDropLanding);
-		InputComponent->BindAxis(TEXT("MapZoom"), this, &ACosmPlayerController::OnMapZoom);
-
-		// While the map owns the pawn the vessel's InputComponent is inactive;
-		// these handlers forward flight input to the map's return vessel.
-		InputComponent->BindAxis(TEXT("VesselThrottle"), this, &ACosmPlayerController::OnMapVesselThrottleAxis);
-		InputComponent->BindAxis(TEXT("VesselPitch"), this, &ACosmPlayerController::OnMapVesselPitchAxis);
-		InputComponent->BindAxis(TEXT("VesselYaw"), this, &ACosmPlayerController::OnMapVesselYawAxis);
-		InputComponent->BindAxis(TEXT("VesselRoll"), this, &ACosmPlayerController::OnMapVesselRollAxis);
-		InputComponent->BindAction(TEXT("VesselCutThrottle"), IE_Pressed, this, &ACosmPlayerController::OnMapVesselCutThrottle);
-		InputComponent->BindAction(TEXT("Jump"), IE_Pressed, this, &ACosmPlayerController::OnMapVesselStage);
-		InputComponent->BindAction(TEXT("ToggleManualPhysics"), IE_Pressed, this, &ACosmPlayerController::OnMapVesselToggleManual);
-		// One binding owns T. Shift is inspected in the handler: a separate
-		// Shift+T action fired together with plain T and toggled SAS off while
-		// trying to cycle modes.
-		InputComponent->BindAction(TEXT("ToggleSAS"), IE_Pressed, this, &ACosmPlayerController::OnMapVesselToggleSas);
-		InputComponent->BindAction(TEXT("MissionMoon"), IE_Pressed, this, &ACosmPlayerController::MissionMoonTransfer);
-		InputComponent->BindAction(TEXT("MissionCapture"), IE_Pressed, this, &ACosmPlayerController::MissionCaptureCurrent);
-		InputComponent->BindAction(TEXT("MissionReturn"), IE_Pressed, this, &ACosmPlayerController::MissionReturnHome);
-		InputComponent->BindAction(TEXT("AutoTransfer"), IE_Pressed, this, &ACosmPlayerController::CosmAutoTransfer);
-		InputComponent->BindAction(TEXT("ToggleControlPanel"), IE_Pressed, this, &ACosmPlayerController::OnToggleControlPanel);
-		InputComponent->BindAction(TEXT("ToggleArchWindow"), IE_Pressed, this, &ACosmPlayerController::OnToggleArchWindow);
-		InputComponent->BindAction(TEXT("ToggleColonyScreen"), IE_Pressed, this, &ACosmPlayerController::OnToggleColonyScreen);
-	InputComponent->BindAction(TEXT("ToggleDevConsole"), IE_Pressed, this, &ACosmPlayerController::ToggleDevConsole);
-	InputComponent->BindAction(TEXT("ToggleColonyOverview"), IE_Pressed, this, &ACosmPlayerController::OnToggleColonyOverview);
-		InputComponent->BindAction(TEXT("DebugShowcase"), IE_Pressed, this, &ACosmPlayerController::CosmColonyShowcase);
-		InputComponent->BindAction(TEXT("Circularize"), IE_Pressed, this, &ACosmPlayerController::MissionCircularize);
-		InputComponent->BindAction(TEXT("FullThrottle"), IE_Pressed, this, &ACosmPlayerController::MissionFullThrottle);
-		InputComponent->BindAction(TEXT("PlanTransfer"), IE_Pressed, this, &ACosmPlayerController::CosmTransfer);
-		InputComponent->BindAction(TEXT("WarpTransfer"), IE_Pressed, this, &ACosmPlayerController::CosmTransferWarp);
-		InputComponent->BindAction(TEXT("ExecuteTransfer"), IE_Pressed, this, &ACosmPlayerController::CosmTransferExecute);
-		InputComponent->BindAction(TEXT("ClearTransfer"), IE_Pressed, this, &ACosmPlayerController::CosmTransferClear);
-		InputComponent->BindAction(TEXT("ToggleLookButton"), IE_Pressed, this, &ACosmPlayerController::OnToggleLookButton);
+		InputRouter->BindActions(*InputComponent);
 	}
 }
-
-void ACosmPlayerController::RegisterDefaultMappings()
-{
-	if (bDefaultMappingsRegistered)
-	{
-		return;
-	}
-	bDefaultMappingsRegistered = true;
-
-	UInputSettings* Settings = UInputSettings::GetInputSettings();
-
-	auto AddAxis = [Settings](const FName& AxisName, const FKey& Key, float Scale)
-	{
-		Settings->AddAxisMapping(FInputAxisKeyMapping(AxisName, Key, Scale));
-	};
-	auto AddAction = [Settings](const FName& ActionName, const FKey& Key)
-	{
-		Settings->AddActionMapping(FInputActionKeyMapping(ActionName, Key));
-	};
-
-	// Survey flight / surface walk.
-	AddAxis("MoveForward", EKeys::W, 1.f);   AddAxis("MoveForward", EKeys::S, -1.f);
-	AddAxis("MoveRight", EKeys::D, 1.f);    AddAxis("MoveRight", EKeys::A, -1.f);
-	AddAxis("MoveUp", EKeys::E, 1.f);       AddAxis("MoveUp", EKeys::Q, -1.f);
-	AddAxis("Turn", EKeys::MouseX, 1.f);
-	AddAxis("LookUp", EKeys::MouseY, -1.f);
-
-	// Vessel flight.
-	AddAxis("VesselThrottle", EKeys::W, 1.f);  AddAxis("VesselThrottle", EKeys::S, -1.f);
-	AddAxis("VesselRoll", EKeys::A, 1.f);      AddAxis("VesselRoll", EKeys::D, -1.f);
-	AddAxis("VesselPitch", EKeys::Up, 1.f);    AddAxis("VesselPitch", EKeys::Down, -1.f);
-	AddAxis("VesselYaw", EKeys::Q, -1.f);      AddAxis("VesselYaw", EKeys::E, 1.f);
-
-	// System map.
-	AddAxis("MapZoom", EKeys::MouseWheelAxis, 1.f);
-
-	// Actions.
-	AddAction("TimeWarpUp", EKeys::Period);
-	AddAction("TimeWarpDown", EKeys::Comma);
-	AddAction("FlySpeedUp", EKeys::Equals);
-	AddAction("FlySpeedDown", EKeys::Hyphen);
-	AddAction("ToggleBuildMode", EKeys::B);
-	AddAction("DemoReturnToBase", EKeys::Y);
-	AddAction("ConfirmPlacement", EKeys::LeftMouseButton);
-	AddAction("CancelPlacement", EKeys::RightMouseButton);
-	AddAction("SurfaceLook", EKeys::LeftMouseButton);
-	AddAction("SurfaceLook", EKeys::RightMouseButton);
-	AddAction("PossessNearestVessel", EKeys::V);
-	AddAction("ReturnToSurveyPawn", EKeys::F);
-	AddAction("LandOnSurface", EKeys::L);
-	AddAction("EnterSurfaceEva", EKeys::E);
-	AddAction("EnterSurfaceEva", EKeys::Enter);
-
-	AddAction("BoardRocket", EKeys::R);
-	AddAction("ToggleOrbitMap", EKeys::M);
-	AddAction("MapCycleFocus", EKeys::Tab);
-	AddAction("MapRefit", EKeys::R);
-	AddAction("DebugHyperbola", EKeys::H);
-	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugTransfer"), EKeys::T, false, true));
-	AddAction("DebugTimeScale", EKeys::Y);
-	AddAction("DebugTransferWarp", EKeys::G);
-	AddAction("DebugTransferExecute", EKeys::J);
-	AddAction("DebugReentry", EKeys::N);
-	AddAction("DebugNode", EKeys::K);
-	AddAction("DebugNodeNext", EKeys::Semicolon);
-	AddAction("DebugNodeStagePrev", EKeys::LeftBracket);
-	AddAction("DebugNodeStageNext", EKeys::RightBracket);
-	AddAction("DebugNodeExecute", EKeys::Backslash);
-	AddAction("DebugNodeProgradePlus", EKeys::U);
-	AddAction("DebugNodeProgradeMinus", EKeys::I);
-	AddAction("DebugNodeNormalPlus", EKeys::O);
-	AddAction("DebugNodeNormalMinus", EKeys::P);
-	AddAction("DebugNodeTimePlus", EKeys::PageUp);
-	AddAction("DebugNodeTimeMinus", EKeys::PageDown);
-	AddAction("DebugPqsTest", EKeys::F8);
-	AddAction("DebugDropLanding", EKeys::C);
-	AddAction("VesselCutThrottle", EKeys::X);
-	AddAction("ToggleManualPhysics", EKeys::Z);
-	AddAction("Jump", EKeys::SpaceBar);
-
-	// Shift+T / Ctrl+T are distinguished inside the T handler. Shift+N is
-	// handled by OnDebugReentry; no second action is bound to either key.
-	AddAction("ToggleSAS", EKeys::T);
-	// Mission controls use plain number-row keys. Function keys are still
-	// engine view-mode shortcuts in a -game editor build (F5 = shader
-	// complexity), and Ctrl+digit did not reach the action mapping through
-	// the remote-input path used for validation.
-	AddAction("MissionMoon", EKeys::One);
-	AddAction("AutoTransfer", EKeys::Seven);
-	AddAction("MissionCapture", EKeys::Two);
-	AddAction("MissionReturn", EKeys::Three);
-	AddAction("ToggleControlPanel", EKeys::Zero);
-	AddAction("ToggleArchWindow", EKeys::F10);
-	AddAction("ToggleColonyScreen", EKeys::Q);
-	AddAction("ToggleDevConsole", EKeys::BackSpace);
-	AddAction("ToggleColonyOverview", EKeys::R);
-	AddAction("DebugShowcase", EKeys::F7);
-	Settings->AddActionMapping(FInputActionKeyMapping(
-		TEXT("ToggleArchWindow"), EKeys::F10, false, true));
-	AddAction("Circularize", EKeys::Four);
-	AddAction("FullThrottle", EKeys::Five);
-	AddAction("PlanTransfer", EKeys::Six);
-	// Legacy window jump is debug-only: Shift+7. Plain 7 is AUTO TRANSFER
-	// only, so the auto path cannot accidentally trigger SetUniverseTime.
-	Settings->AddActionMapping(FInputActionKeyMapping(
-		TEXT("WarpTransfer"), EKeys::Seven, true, false));
-	AddAction("ExecuteTransfer", EKeys::Eight);
-	AddAction("ClearTransfer", EKeys::Nine);
-	// [ and ] are node-stage selection. The old LOOK-button toggle shared
-	// these keys and fired on the same press; use CosmLookButton instead.
-
-	Settings->ForceRebuildKeymaps();}
 
 void ACosmPlayerController::Tick(float DeltaTime)
 {
@@ -929,9 +716,10 @@ void ACosmPlayerController::Tick(float DeltaTime)
 
 		if (!FMath::IsNearlyZero(DeltaX) || !FMath::IsNearlyZero(DeltaY))
 		{
+			const FRotator AnchorAngles = CameraRig->GetAnchorAngles();
 			UE_LOG(LogTemp, Verbose,
 				TEXT("CosmLook: dx=%.1f dy=%.1f yaw=%.1f pitch=%.1f"),
-				DeltaX, DeltaY, CameraYawDeg, CameraPitchDeg);
+				DeltaX, DeltaY, AnchorAngles.Yaw, AnchorAngles.Pitch);
 		}
 
 		const double YawDelta = static_cast<double>(DeltaX) * LookSensitivity;
@@ -939,7 +727,7 @@ void ACosmPlayerController::Tick(float DeltaTime)
 			* LookSensitivity * (bInvertLookY ? 1.0 : -1.0);
 		// The anchored camera only exists for a possessed space vessel. The
 		// survey pawn and all surface pawns use the controller rotation.
-		const bool bAnchoredVessel = bEvaCameraMode && !bSurfaceWorld
+		const bool bAnchoredVessel = CameraRig->UsesAnchoredCamera() && !bSurfaceWorld
 			&& Cast<AVessel>(GetPawn()) != nullptr;
 		if (bEvaMode)
 		{
@@ -952,9 +740,7 @@ void ACosmPlayerController::Tick(float DeltaTime)
 		}
 		else if (bAnchoredVessel)
 		{
-			CameraYawDeg += YawDelta;
-			CameraPitchDeg = FMath::Clamp(
-				CameraPitchDeg + PitchDelta, -80.0, 70.0);
+			CameraRig->AddLookDelta(YawDelta, PitchDelta);
 		}
 		else
 		{
@@ -1045,9 +831,15 @@ void ACosmPlayerController::Tick(float DeltaTime)
 	else if (!bSurfaceWorld)
 	{
 		UpdateSeamlessSurfaceMap(DeltaTime);
-		UpdateAnchoredCamera(DeltaTime);
+		if (AVessel* Vessel = Cast<AVessel>(GetPawn()); Vessel && !bMapMode)
+		{
+			CameraRig->UpdateAnchoredCamera(*Vessel);
+		}
 		UpdateAtmosphericEntry(DeltaTime);
-		DrawSurfaceSiteMarker();
+		if (const AVessel* Vessel = Cast<AVessel>(GetPawn()); Vessel && !bMapMode)
+		{
+			CameraRig->DrawSurfaceSiteMarker(*Vessel);
+		}
 		UpdateWarpSafety(DeltaTime);
 		UpdateNodeBurn();
 		UpdateMissionFlow(DeltaTime);
@@ -1245,7 +1037,10 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 	Vessel->SetCameraGroundClearanceM(AltitudeM);
 	Origin->SetSurfaceClearanceM(AltitudeM);
 
-	RefreshCameraMode(*Vessel, Info, AltitudeM);
+	if (!bSurfaceWorld && !bMapMode && CameraRig->RefreshCameraMode(*Vessel, Info, AltitudeM))
+	{
+		ApplyCameraInputMode();
+	}
 	UpdateAtmosphereForAltitude(AltitudeM, Planet);
 
 	// The default space-world surface is now a single continuous PQS down to
@@ -1943,46 +1738,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 
 void ACosmPlayerController::ApplyCameraInputMode()
 {
-	if (bSurfaceWorld || bMapMode)
-	{
-		return;
-	}
-
-	bEvaCameraMode = EffectiveCameraMode == ECosmCameraViewMode::Free
-		|| EffectiveCameraMode == ECosmCameraViewMode::Orbital
-		|| EffectiveCameraMode == ECosmCameraViewMode::Chase;
-	UE_LOG(LogTemp, Display, TEXT("CosmCam: apply mode=%d eva=%d"),
-		static_cast<int32>(EffectiveCameraMode), bEvaCameraMode ? 1 : 0);
-	bSurfaceLookActive = false;
-	bLookMouseValid = false;
-
-	// Cursor is always visible; look is explicit (hold LMB). GameAndUI keeps
-	// the control panel clickable while flight axes still reach the pawn.
-	bShowMouseCursor = true;
-	FInputModeGameAndUI InputMode;
-	InputMode.SetHideCursorDuringCapture(false);
-	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	if (GEngine && GEngine->GameViewport)
-	{
-		InputMode.SetWidgetToFocus(GEngine->GameViewport->GetGameViewportWidget());
-	}
-	SetInputMode(InputMode);
-	// Keep the cursor but collapse the big panel by default. The CONTROLS
-	// button reopens it; leaving it expanded made Slate eat W/S throttle keys.
-	SetVirtualControlPanelOpen(false);
-
-	if (GEngine)
-	{
-		const TCHAR* Label = EffectiveCameraMode == ECosmCameraViewMode::Free
-			? TEXT("FREE (surface-down)")
-			: (EffectiveCameraMode == ECosmCameraViewMode::Orbital
-				? TEXT("ORBITAL (north-up)")
-				: (EffectiveCameraMode == ECosmCameraViewMode::Chase
-					? TEXT("CHASE") : TEXT("AUTO")));
-		GEngine->AddOnScreenDebugMessage(-1, 3.0f, FColor(170, 220, 255),
-			FString::Printf(TEXT("Camera: %s - hold %s to look, V to cycle"),
-				Label, bUseLeftMouseLook ? TEXT("LMB") : TEXT("RMB")));
-	}
+	InputRouter->ApplyCameraInputMode(*CameraRig);
 }
 
 void ACosmPlayerController::UpdateAtmosphereForAltitude(
@@ -2204,259 +1960,11 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 	}
 }
 
-void ACosmPlayerController::RefreshCameraMode(
-	const AVessel& Vessel, const FCosmBodyInfo& Info, double AltitudeM)
-{
-	if (bSurfaceWorld || bMapMode)
-	{
-		return;
-	}
-
-	bool bClosedOrbit = false;
-	UWorld* World = GetWorld();
-	UCosmTimeSubsystem* Time = World
-		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	if (Time && Info.GM > 0.0 && Info.bHasSurface)
-	{
-		const FVector RelPos = Vessel.GetUniversePosMeters() - Info.UniPosM;
-		FOrbitalElements Elements;
-		if (CosmKepler::StateToElements(
-			RelPos, Vessel.GetUniverseVelMps(), Info.GM,
-			Time->GetUniverseTime(), Elements)
-			&& Elements.Eccentricity < 1.0
-			&& Elements.SemiMajorAxisM > 0.0)
-		{
-			const double PeAltitudeM = Elements.SemiMajorAxisM
-				* (1.0 - Elements.Eccentricity) - Info.SurfaceRadiusM;
-			bClosedOrbit = PeAltitudeM > Info.AtmosphereTopM + 5000.0;
-		}
-	}
-	bLastClosedOrbit = bClosedOrbit;
-	const bool bLow = AltitudeM < Info.AtmosphereTopM + 5000.0;
-	bLastLowCamera = bLow;
-
-	ECosmCameraViewMode Want = EffectiveCameraMode;
-	if (RequestedCameraMode == ECosmCameraViewMode::Auto)
-	{
-		Want = (bClosedOrbit && !bLow)
-			? ECosmCameraViewMode::Orbital : ECosmCameraViewMode::Free;
-	}
-	else
-	{
-		Want = RequestedCameraMode;
-	}
-
-	if (Want != EffectiveCameraMode)
-	{
-		EffectiveCameraMode = Want;
-		bCameraAnchorValid = false;
-		ApplyCameraInputMode();
-	}
-}
-
-void ACosmPlayerController::CycleCameraViewMode()
-{
-	if (bSurfaceWorld || bMapMode || !Cast<AVessel>(GetPawn()))
-	{
-		return;
-	}
-
-	switch (RequestedCameraMode)
-	{
-	case ECosmCameraViewMode::Auto:
-		RequestedCameraMode = ECosmCameraViewMode::Free;
-		break;
-	case ECosmCameraViewMode::Free:
-		RequestedCameraMode = ECosmCameraViewMode::Orbital;
-		break;
-	case ECosmCameraViewMode::Orbital:
-		RequestedCameraMode = ECosmCameraViewMode::Chase;
-		break;
-	default:
-		RequestedCameraMode = ECosmCameraViewMode::Auto;
-		break;
-	}
-
-	if (RequestedCameraMode == ECosmCameraViewMode::Auto)
-	{
-		EffectiveCameraMode = (bLastClosedOrbit && !bLastLowCamera)
-			? ECosmCameraViewMode::Orbital : ECosmCameraViewMode::Free;
-	}
-	else
-	{
-		EffectiveCameraMode = RequestedCameraMode;
-	}
-	bCameraAnchorValid = false;
-	ApplyCameraInputMode();
-}
-
 void ACosmPlayerController::AimAnchoredCameraAt(const FVector& TargetWorld)
 {
-	AVessel* Vessel = Cast<AVessel>(GetPawn());
-	UWorld* World = GetWorld();
-	UCosmOrbitSubsystem* Orbit = World
-		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	if (!Vessel || !Orbit)
+	if (const AVessel* Vessel = Cast<AVessel>(GetPawn()))
 	{
-		return;
-	}
-	FCosmBodyInfo Info;
-	const FCosmBodyHandle Soi =
-		Orbit->FindSOIBody(Vessel->GetUniversePosMeters());
-	if (!Orbit->GetBodyInfo(Soi, Info) || !Info.bHasSurface)
-	{
-		return;
-	}
-	const FVector Rel =
-		Vessel->GetUniversePosMeters() - Info.UniPosM;
-	const double Dist = Rel.Size();
-	if (Dist < 1.0)
-	{
-		return;
-	}
-	const FVector SurfaceUp = Rel / Dist;
-	FVector AnchorUp = SurfaceUp;
-	if (EffectiveCameraMode == ECosmCameraViewMode::Orbital)
-	{
-		AnchorUp = FVector::UpVector;
-		if (FMath::Abs(FVector::DotProduct(AnchorUp, SurfaceUp)) > 0.995)
-		{
-			AnchorUp = FVector::CrossProduct(
-				SurfaceUp, FVector::RightVector).GetSafeNormal();
-			if (AnchorUp.IsNearlyZero())
-			{
-				AnchorUp = FVector::ForwardVector;
-			}
-		}
-	}
-	const FVector Ref = FMath::Abs(AnchorUp.Z) > 0.9
-		? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
-	FVector East = FVector::CrossProduct(Ref, AnchorUp).GetSafeNormal();
-	if (East.IsNearlyZero())
-	{
-		East = FVector::CrossProduct(
-			FVector::ForwardVector, AnchorUp).GetSafeNormal();
-	}
-	const FVector North = FVector::CrossProduct(AnchorUp, East).GetSafeNormal();
-	const FVector ToTarget = (TargetWorld
-		- Vessel->GetActorLocation()).GetSafeNormal();
-	if (ToTarget.IsNearlyZero())
-	{
-		return;
-	}
-	CameraYawDeg = FMath::RadiansToDegrees(FMath::Atan2(
-		FVector::DotProduct(ToTarget, North),
-		FVector::DotProduct(ToTarget, East)));
-	CameraPitchDeg = FMath::Clamp(
-		FMath::RadiansToDegrees(FMath::Asin(
-			FVector::DotProduct(ToTarget, AnchorUp))),
-		-80.0, 70.0);
-	bCameraAnchorValid = true;
-}
-
-void ACosmPlayerController::UpdateAnchoredCamera(float DeltaSeconds)
-{
-	(void)DeltaSeconds;
-	if (!bEvaCameraMode || bSurfaceWorld || bMapMode)
-	{
-		return;
-	}
-	AVessel* Vessel = Cast<AVessel>(GetPawn());
-	UWorld* World = GetWorld();
-	UCosmOrbitSubsystem* Orbit = World
-		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	if (!Vessel || !Orbit)
-	{
-		return;
-	}
-
-	FCosmBodyInfo Info;
-	const FCosmBodyHandle Soi = Orbit->FindSOIBody(Vessel->GetUniversePosMeters());
-	if (!Orbit->GetBodyInfo(Soi, Info) || !Info.bHasSurface)
-	{
-		return;
-	}
-	const FVector Rel = Vessel->GetUniversePosMeters() - Info.UniPosM;
-	const double Dist = Rel.Size();
-	if (Dist < 1.0)
-	{
-		return;
-	}
-	const FVector SurfaceUp = Rel / Dist;
-
-	FVector AnchorUp = SurfaceUp;
-	if (EffectiveCameraMode == ECosmCameraViewMode::Orbital)
-	{
-		AnchorUp = FVector::UpVector;   // celestial north = map up
-		if (FMath::Abs(FVector::DotProduct(AnchorUp, SurfaceUp)) > 0.995)
-		{
-			// Over a pole the celestial axis collapses into the view axis.
-			// Fall back to a stable tangent so yaw remains well-defined.
-			AnchorUp = FVector::CrossProduct(
-				SurfaceUp, FVector::RightVector).GetSafeNormal();
-			if (AnchorUp.IsNearlyZero())
-			{
-				AnchorUp = FVector::ForwardVector;
-			}
-		}
-	}
-
-	const FVector Ref = FMath::Abs(AnchorUp.Z) > 0.9
-		? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
-	FVector East = FVector::CrossProduct(Ref, AnchorUp).GetSafeNormal();
-	if (East.IsNearlyZero())
-	{
-		East = FVector::CrossProduct(FVector::ForwardVector, AnchorUp).GetSafeNormal();
-	}
-	const FVector North = FVector::CrossProduct(AnchorUp, East).GetSafeNormal();
-
-	if (!bCameraAnchorValid)
-	{
-		FVector Forward0 = Vessel->GetControlRotation().Vector();
-		Forward0 = (Forward0 - AnchorUp * FVector::DotProduct(Forward0, AnchorUp))
-			.GetSafeNormal();
-		if (Forward0.IsNearlyZero())
-		{
-			Forward0 = Vessel->GetUniverseVelMps();
-			Forward0 = (Forward0 - AnchorUp * FVector::DotProduct(Forward0, AnchorUp))
-				.GetSafeNormal();
-		}
-		if (Forward0.IsNearlyZero())
-		{
-			Forward0 = East;
-		}
-		CameraYawDeg = FMath::RadiansToDegrees(
-			FMath::Atan2(
-				FVector::DotProduct(Forward0, North),
-				FVector::DotProduct(Forward0, East)));
-		CameraPitchDeg = bCosmLookDown ? -86.0 : -15.0;
-		bCameraAnchorValid = true;
-	}
-
-	const double Yaw = FMath::DegreesToRadians(CameraYawDeg);
-	const double Pitch = FMath::DegreesToRadians(CameraPitchDeg);
-	FVector Forward = East * FMath::Cos(Yaw) + North * FMath::Sin(Yaw);
-	FVector ViewDir = (Forward * FMath::Cos(Pitch)
-		+ AnchorUp * FMath::Sin(Pitch)).GetSafeNormal();
-	FRotator ViewRot = FRotationMatrix::MakeFromXZ(ViewDir, AnchorUp).Rotator();
-	if (AController* VesselController = Vessel->GetController())
-	{
-		VesselController->SetControlRotation(ViewRot);
-	}
-	else
-	{
-		SetControlRotation(ViewRot);
-	}
-	Vessel->SetAnchoredCameraRotation(ViewRot);
-
-	static double LastCamLogTime = -100.0;
-	if (World && World->GetTimeSeconds() - LastCamLogTime > 0.5)
-	{
-		LastCamLogTime = World->GetTimeSeconds();
-		UE_LOG(LogTemp, Display,
-			TEXT("CosmCam: mode=%d yaw=%.1f pitch=%.1f up=(%.2f,%.2f,%.2f)"),
-			static_cast<int32>(EffectiveCameraMode), CameraYawDeg, CameraPitchDeg,
-			ViewRot.Vector().X, ViewRot.Vector().Y, ViewRot.Vector().Z);
+		CameraRig->AimAnchoredCameraAt(*Vessel, TargetWorld);
 	}
 }
 
@@ -2530,134 +2038,6 @@ void ACosmPlayerController::UpdateAtmosphericEntry(float DeltaSeconds)
 		return;
 	}
 	IssueEntryHandoff();
-}
-
-void ACosmPlayerController::DrawSurfaceSiteMarker()
-{
-	UWorld* World = GetWorld();
-	if (!World || bSurfaceWorld || bMapMode || bEvaMode || !GEngine)
-	{
-		return;
-	}
-	AVessel* Vessel = Cast<AVessel>(GetPawn());
-	if (!Vessel)
-	{
-		return;
-	}
-	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
-	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
-	UGameInstance* GameInstance = World->GetGameInstance();
-	UCosmSessionSubsystem* Session = GameInstance
-		? GameInstance->GetSubsystem<UCosmSessionSubsystem>() : nullptr;
-	if (!Orbit || !Origin || !Session || !Session->Landing.bValid)
-	{
-		return;
-	}
-
-	const FVector UniPosM = Vessel->GetUniversePosMeters();
-	const FCosmBodyHandle Soi = Orbit->FindSOIBody(UniPosM);
-	FCosmBodyInfo Info;
-	if (!Orbit->GetBodyInfo(Soi, Info) || !Info.bHasSurface)
-	{
-		return;
-	}
-	if (Info.Name.ToString() != Session->Landing.PlanetName)
-	{
-		return;
-	}
-	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Soi);
-	UPlanetDefinition* Definition = Planet ? Planet->GetPlanetDefinition() : nullptr;
-	if (!Planet || !Definition)
-	{
-		return;
-	}
-
-	const double DistanceM = FVector::Dist(UniPosM, Info.UniPosM);
-	const double AltitudeM = DistanceM - Info.SurfaceRadiusM;
-	if (AltitudeM > 1000000.0 || AltitudeM < 0.0)
-	{
-		return;
-	}
-
-	const FCosmLandingSite& Site = Session->Landing;
-	const FVector SiteDir = Site.Direction.GetSafeNormal();
-	const FString HexCellName = Planet->GetSurfaceMap()
-		? Planet->GetSurfaceMap()->FindHexCellNameAtDir(SiteDir)
-		: FString();
-	const double SiteHeightM = FMath::Max(
-		Planet->GetHeightAtDirMeters(SiteDir), Definition->SeaLevelMeters);
-	const FVector SiteUniM = Info.UniPosM
-		+ SiteDir * (Info.SurfaceRadiusM + SiteHeightM);
-	const FVector SiteWorldCm = Origin->ToWorldCm(SiteUniM);
-	const FVector Up = SiteDir;
-	const double MarkerRadiusCm = FMath::Max(
-		Site.TileSizeM > 0.0 ? Site.TileSizeM * 0.05 : 5000.0, 2000.0) * 100.0;
-
-	// Known ground site beacon: a small ring + a short vertical mast. Scale the
-	// debug line thickness with altitude: 100 m thick lines are useful from
-	// orbit, but near the ground the camera sits inside the marker and the
-	// screen turns solid cyan. Below 15 km the HUD text is enough.
-	const bool bDrawWorldMarker = AltitudeM > 50000.0;
-	const float MarkerThickness = static_cast<float>(
-		FMath::Clamp(AltitudeM * 0.02, 20.0, 4000.0));
-	if (bDrawWorldMarker)
-	{
-		if (AltitudeM > 2000.0)
-		{
-			DrawDebugSphere(World, SiteWorldCm, MarkerRadiusCm, 24,
-				FColor(40, 240, 255), false, 0.0f, 0, MarkerThickness);
-		}
-		DrawDebugLine(World, SiteWorldCm, SiteWorldCm + Up * 300000.0,
-			FColor(40, 240, 255), false, 0.0f, 0, MarkerThickness);
-	}
-
-	// Global large-tile boundary, drawn on the actual sphere. This is the same
-	// tile ID the ground HUD shows, so the orbit view is mappable.
-	if (bDrawWorldMarker && Site.TileLevel > 0 && Site.TileSizeM > 0.0)
-	{
-		const uint8 Face = static_cast<uint8>(FMath::Clamp(Site.TileFace, 0, 5));
-		const int32 Level = FMath::Clamp(Site.TileLevel, 0, 24);
-		const uint32 Side = 1u << Level;
-		const uint32 X = static_cast<uint32>(FMath::Clamp(Site.TileX, 0, static_cast<int32>(Side) - 1));
-		const uint32 Y = static_cast<uint32>(FMath::Clamp(Site.TileY, 0, static_cast<int32>(Side) - 1));
-		const double U0 = static_cast<double>(X) / Side;
-		const double U1 = static_cast<double>(X + 1) / Side;
-		const double V0 = static_cast<double>(Y) / Side;
-		const double V1 = static_cast<double>(Y + 1) / Side;
-
-		auto CornerWorld = [&](double U, double V)
-		{
-			const FVector Dir = CosmQuadDir(Face, U, V);
-			const double Height = FMath::Max(
-				Planet->GetHeightAtDirMeters(Dir), Definition->SeaLevelMeters);
-			return Origin->ToWorldCm(
-				Info.UniPosM + Dir * (Info.SurfaceRadiusM + Height));
-		};
-		const FVector C00 = CornerWorld(U0, V0);
-		const FVector C10 = CornerWorld(U1, V0);
-		const FVector C11 = CornerWorld(U1, V1);
-		const FVector C01 = CornerWorld(U0, V1);
-		const FColor TileColor(80, 180, 255);
-		DrawDebugLine(World, C00, C10, TileColor, false, 0.0f, 0, MarkerThickness);
-		DrawDebugLine(World, C10, C11, TileColor, false, 0.0f, 0, MarkerThickness);
-		DrawDebugLine(World, C11, C01, TileColor, false, 0.0f, 0, MarkerThickness);
-		DrawDebugLine(World, C01, C00, TileColor, false, 0.0f, 0, MarkerThickness);
-
-		FCosmQuadId Quad(Face, static_cast<uint8>(Level), X, Y);
-		const FString Label = FString::Printf(TEXT("%s  %s  %s"),
-			*Site.PlanetName, *CosmSurfaceTiles::QuadName(Quad),
-			*HexCellName);
-		DrawDebugString(World, SiteWorldCm + Up * 1000000.0,
-			Label, nullptr, FColor::White, 0.0f, true, 2.0f);
-	}
-
-	GEngine->AddOnScreenDebugMessage(
-		9, 0.0f, FColor(90, 220, 255),
-		FString::Printf(
-			TEXT("SITE %s  tile %s  hex %s  dist %.0f km  ground %.0f m  alt %.0f km"),
-			*Site.PlanetName, *Site.TileName, *HexCellName,
-			FVector::Dist(UniPosM, SiteUniM) / 1000.0,
-			SiteHeightM, AltitudeM / 1000.0));
 }
 
 
@@ -2746,18 +2126,7 @@ void ACosmPlayerController::IssueEntryHandoff()
 
 bool ACosmPlayerController::IsSlateTextInputFocused() const
 {
-	const TSharedPtr<SWidget> Focused =
-		FSlateApplication::Get().GetKeyboardFocusedWidget();
-	if (!Focused.IsValid())
-	{
-		return false;
-	}
-	const FName Type = Focused->GetType();
-	return Type == FName(TEXT("SConsoleInputBox"))
-		|| Type == FName(TEXT("SEditableText"))
-		|| Type == FName(TEXT("SEditableTextBox"))
-		|| Type == FName(TEXT("SMultiLineEditableText"))
-		|| Type == FName(TEXT("SMultiLineEditableTextBox"));
+	return UCosmInputRouterComponent::IsSlateTextInputFocused();
 }
 
 void ACosmPlayerController::OnTurnInput(float Value)
@@ -2871,10 +2240,11 @@ void ACosmPlayerController::OnSurfaceLookReleased()
 		InputMode.SetWidgetToFocus(GEngine->GameViewport->GetGameViewportWidget());
 		SetInputMode(InputMode);
 	}
+	const FRotator AnchorAngles = CameraRig->GetAnchorAngles();
 	UE_LOG(LogTemp, Display, TEXT("CosmLook: %s released yaw=%.1f pitch=%.1f eva=%d mode=%d"),
 		bUseLeftMouseLook ? TEXT("LMB") : TEXT("RMB"),
-		CameraYawDeg, CameraPitchDeg, bEvaCameraMode ? 1 : 0,
-		static_cast<int32>(EffectiveCameraMode));
+		AnchorAngles.Yaw, AnchorAngles.Pitch, CameraRig->UsesAnchoredCamera() ? 1 : 0,
+		static_cast<int32>(CameraRig->GetEffectiveMode()));
 }
 
 void ACosmPlayerController::OnBoardRocket()
@@ -3116,41 +2486,7 @@ void ACosmPlayerController::CosmEscape()
 
 void ACosmPlayerController::CosmReentryTest(float AltitudeKm)
 {
-	COSM_ARCH_SCOPE_CAT(TEXT("CosmReentryTest"), TEXT("Debug"));
-	UWorld* World = GetWorld();
-	UCosmOrbitSubsystem* Orbit = World
-		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	AVessel* Vessel = Cast<AVessel>(GetPawn());
-	if (!Orbit || !Vessel)
-	{
-		CosmShowMessage(TEXT("Possess a space vessel first"), FColor::Orange);
-		return;
-	}
-	FCosmBodyInfo Info;
-	const FCosmBodyHandle Soi = Orbit->FindSOIBody(Vessel->GetUniversePosMeters());
-	if (!Orbit->GetBodyInfo(Soi, Info) || !Info.bHasSurface || Info.GM <= 0.0)
-	{
-		CosmShowMessage(TEXT("No surface body in this SOI"), FColor::Orange);
-		return;
-	}
-	const FVector Rel = Vessel->GetUniversePosMeters() - Info.UniPosM;
-	const FVector Dir = Rel.GetSafeNormal();
-	const double R = Info.SurfaceRadiusM + FMath::Max(AltitudeKm, 0.5f) * 1000.0;
-	const FVector Pos = Info.UniPosM + Dir * R;
-	FVector Tangent = FVector::CrossProduct(Dir, FVector(0.0, 0.0, 1.0));
-	if (Tangent.SizeSquared() < 1.0)
-	{
-		Tangent = FVector::CrossProduct(Dir, FVector(1.0, 0.0, 0.0));
-	}
-	Tangent = Tangent.GetSafeNormal();
-	const double VCirc = FMath::Sqrt(Info.GM / R);
-	const FVector Vel = Tangent * (0.90 * VCirc) - Dir * 35.0;
-	Vessel->SetUniverseState(Pos, Vel);
-	bEntryHandoffArmed = true;
-	CosmShowMessage(
-		FString::Printf(TEXT("Reentry test at %.0f km: speed %.0f m/s (%.0f%% circular)"),
-			AltitudeKm, Vel.Size(), 90.0),
-		FColor(255, 190, 80));
+	DevCommands->CosmReentryTest(AltitudeKm);
 }
 
 FCosmBodyHandle ACosmPlayerController::FindTransferTarget(int32 Cursor) const
@@ -3498,7 +2834,7 @@ bool ACosmPlayerController::CaptureRouteTarget(
 			if (!ToBody.IsNearlyZero())
 			{
 				SetControlRotation(ToBody.Rotation());
-				bCameraAnchorValid = false;
+				CameraRig->ResetAnchor();
 			}
 		}
 	}
@@ -3621,7 +2957,7 @@ bool ACosmPlayerController::CaptureRouteParent(
 			if (!ToBody.IsNearlyZero())
 			{
 				SetControlRotation(ToBody.Rotation());
-				bCameraAnchorValid = false;
+				CameraRig->ResetAnchor();
 			}
 		}
 	}
@@ -5365,83 +4701,12 @@ void ACosmPlayerController::CosmArchClear()
 
 void ACosmPlayerController::CosmArchFreeze()
 {
-	COSM_ARCH_SCOPE_CAT(TEXT("CosmArchFreeze"), TEXT("Arch"));
-	if (!ArchWindow.IsValid())
-	{
-		CreateArchWindow();
-		SetArchWindowVisible(true);
-	}
-	if (!ArchWindow.IsValid())
-	{
-		return;
-	}
-	const bool bNowFrozen = !CosmArchTrace::IsFrozen();
-	CosmArchTrace::SetFrozen(bNowFrozen);
-	ArchWindow->SetCaptureEnabled(!bNowFrozen);
-	CosmShowMessage(
-		bNowFrozen
-			? TEXT("ARCH: capture frozen")
-			: TEXT("ARCH: capture resumed"),
-		bNowFrozen ? FColor::Orange : FColor::Green);
-}
-
-void ACosmPlayerController::WriteArchitectureDump() const
-{
-	FCosmArchSnapshot Snapshot;
-	CosmArchTrace::GetSnapshot(Snapshot);
-
-	FString Out;
-	Out += TEXT("# CosmFoundry runtime architecture trace\n");
-	Out += FString::Printf(
-		TEXT("# ops=%d spans=%d nodes=%d edges=%d dropped=%d\n\n"),
-		Snapshot.Stats.OperationCount, Snapshot.Stats.TotalSpans,
-		Snapshot.Stats.NodeCount, Snapshot.Stats.EdgeCount,
-		Snapshot.Stats.DroppedSpans);
-
-	Out += TEXT("## Recent operations\n");
-	for (const FCosmArchOperationSummary& Op : Snapshot.Operations)
-	{
-		Out += FString::Printf(
-			TEXT("%s  [%s]  %.3f ms  spans=%d%s\n"),
-			*Op.Name.ToString(), *Op.Category.ToString(),
-			Op.GetDurationMs(), Op.SpanCount,
-			Op.bActive ? TEXT("  ACTIVE") : TEXT(""));
-	}
-
-	Out += TEXT("\n## Aggregated call edges\n");
-	for (const FCosmArchEdge& Edge : Snapshot.Edges)
-	{
-		Out += FString::Printf(
-			TEXT("%s -> %s  x%d  %.3f ms\n"),
-			*Edge.From.ToString(), *Edge.To.ToString(),
-			Edge.Count, Edge.TotalMs);
-	}
-
-	Out += TEXT("\n## Nodes\n");
-	for (const FCosmArchNodeInfo& Node : Snapshot.Nodes)
-	{
-		Out += FString::Printf(
-			TEXT("[d%d] %s  [%s]  x%d  %.3f ms%s\n"),
-			Node.Depth, *Node.Name.ToString(), *Node.Category.ToString(),
-			Node.Count, Node.TotalMs, Node.bActive ? TEXT("  ACTIVE") : TEXT(""));
-	}
-
-	const FString Path = FPaths::ProjectSavedDir() / TEXT("CosmArchitecture.txt");
-	if (FFileHelper::SaveStringToFile(Out, *Path))
-	{
-		CosmShowMessage(FString::Printf(TEXT("ARCH dump: %s"), *Path), FColor::Green);
-		UE_LOG(LogTemp, Display, TEXT("CosmArch: dump written to %s"), *Path);
-	}
-	else
-	{
-		CosmShowMessage(TEXT("ARCH: dump write failed"), FColor::Orange);
-	}
+	DevCommands->CosmArchFreeze();
 }
 
 void ACosmPlayerController::CosmArchDump()
 {
-	COSM_ARCH_SCOPE_CAT(TEXT("CosmArchDump"), TEXT("Arch"));
-	WriteArchitectureDump();
+	DevCommands->CosmArchDump();
 }
 
 void ACosmPlayerController::CosmSignalInfo()
@@ -5462,594 +4727,22 @@ void ACosmPlayerController::CosmSignalInfo()
 
 void ACosmPlayerController::CosmSignalRadarDemo()
 {
-	UWorld* World = GetWorld();
-	UCosmSignalSubsystem* Signal = World
-		? World->GetSubsystem<UCosmSignalSubsystem>() : nullptr;
-	UCosmColonySubsystem* Colony = World
-		? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
-	UCosmBuildManager* Build = World
-		? World->GetSubsystem<UCosmBuildManager>() : nullptr;
-	UCosmOriginSubsystem* Origin = World
-		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
-	UCosmOrbitSubsystem* Orbit = World
-		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	UCosmVabSubsystem* Vab = World
-		? World->GetSubsystem<UCosmVabSubsystem>() : nullptr;
-	const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
-	if (!World || !Signal || !Colony || !Build || !Origin || !Orbit)
-	{
-		CosmShowMessage(TEXT("Signal radar demo needs the space world"), FColor::Orange);
-		return;
-	}
-
-	FCosmBodyHandle Body;
-	ACosmPlanetActor* Planet = nullptr;
-	FCosmBodyInfo Info;
-	if (Vab && Vab->GetHomeBodyHandle().IsValid())
-	{
-		Body = Vab->GetHomeBodyHandle();
-		Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, Body);
-	}
-	if (!Planet)
-	{
-		FVector CamLoc;
-		FRotator CamRot;
-		GetPlayerViewPoint(CamLoc, CamRot);
-		const FVector CameraUniM = Origin->ToUniverseM(CamLoc);
-		Body = Orbit->FindSOIBody(CameraUniM);
-		Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, Body);
-	}
-	if (!Planet || !Orbit->GetBodyInfo(Body, Info))
-	{
-		CosmShowMessage(TEXT("No planet for radar stations"), FColor::Orange);
-		return;
-	}
-
-	const FVector RadiusDir = FVector(1.0, 0.0, 0.0);
-	FVector BaseLocal = RadiusDir;
-	if (Vab && Vab->GetSelectedSiteLocalDir(BaseLocal))
-	{
-		BaseLocal = BaseLocal.GetSafeNormal();
-	}
-	else if (const APawn* ControlledPawn = GetPawn())
-	{
-		const FVector PawnUniM = Origin->ToUniverseM(
-			ControlledPawn->GetActorLocation());
-		BaseLocal = Planet->GetActorQuat().UnrotateVector(
-			(PawnUniM - Info.UniPosM).GetSafeNormal());
-	}
-	if (BaseLocal.IsNearlyZero())
-	{
-		BaseLocal = RadiusDir;
-	}
-
-	UCosmHexGrid* Grid = Colony->GetGrid(Planet);
-	TSet<int32> UsedCells;
-	auto IsBuildable = [&](int32 Cell)
-	{
-		FCosmTileAttributes Attributes;
-		return Grid && Cell != INDEX_NONE && !UsedCells.Contains(Cell)
-			&& Colony->GetTileAttributes(Planet, Cell, Attributes)
-			&& Attributes.Terrain != ECosmTileTerrain::Ocean
-			&& Attributes.BuildableFraction > 0.08
-			&& Attributes.MeanSlopeDeg < 28.0;
-	};
-	auto FindCellNear = [&](const FVector& Dir) -> int32
-	{
-		if (!Grid)
-		{
-			return INDEX_NONE;
-		}
-		const int32 Start = Colony->FindTileAtDir(Planet, Dir);
-		if (IsBuildable(Start))
-		{
-			return Start;
-		}
-		if (Start == INDEX_NONE)
-		{
-			return INDEX_NONE;
-		}
-		TArray<TPair<int32, int32>> Queue;
-		TSet<int32> Visited;
-		Queue.Add(TPair<int32, int32>(Start, 0));
-		Visited.Add(Start);
-		for (int32 Head = 0; Head < Queue.Num(); ++Head)
-		{
-			const int32 Cell = Queue[Head].Key;
-			const int32 Depth = Queue[Head].Value;
-			if (IsBuildable(Cell))
-			{
-				return Cell;
-			}
-			if (Depth >= 6)
-			{
-				continue;
-			}
-			for (int32 Slot = 0; Slot < Grid->GetNeighborCount(Cell); ++Slot)
-			{
-				const int32 Neighbor = Grid->GetNeighbor(Cell, Slot);
-				if (Neighbor != INDEX_NONE && !Visited.Contains(Neighbor))
-				{
-					Visited.Add(Neighbor);
-					Queue.Add(TPair<int32, int32>(Neighbor, Depth + 1));
-				}
-			}
-		}
-		// Last resort: nearest buildable district by direction dot product.
-		int32 Best = INDEX_NONE;
-		double BestDot = -2.0;
-		for (int32 Cell = 0; Cell < Grid->GetCellCount(); ++Cell)
-		{
-			if (!IsBuildable(Cell))
-			{
-				continue;
-			}
-			const double Dot = FVector::DotProduct(Grid->GetCenterDir(Cell), Dir);
-			if (Dot > BestDot)
-			{
-				BestDot = Dot;
-				Best = Cell;
-			}
-		}
-		return Best;
-	};
-
-	// Replace any previous demo radar sites and ground terminals.
-	for (TActorIterator<ACosmConstructionSite> It(World); It; ++It)
-	{
-		if (It->ActorHasTag(TEXT("CosmSignalRadar")))
-		{
-			if (Colony && Planet && It->GetTileId().CellIndex != INDEX_NONE)
-			{
-				Colony->UnregisterBuilding(
-					Planet, It->GetTileId().CellIndex,
-					It->GetPersistentId());
-			}
-			It->Destroy();
-		}
-	}
-	Signal->SetAutoGroundStations(false);
-	Signal->ClearGroundStations();
-
-	TArray<FCosmAntennaSpec> RadarAntennas;
-	RadarAntennas.Add(CosmSignal::MakeAntenna(
-		TEXT("S"), 2.2e9, 500.0, 40.0, 40.0, 2.0e6, 3.0, true, 5.0e7));
-	RadarAntennas.Add(CosmSignal::MakeAntenna(
-		TEXT("X"), 8.4e9, 300.0, 45.0, 45.0, 5.0e6, 3.0, true, 5.0e9));
-
-	UBuildingDefinition* RadarDefinition = Content
-		? Content->ResolveBuilding(TEXT("RadarStation")) : nullptr;
-	const double PlanetRadiusM = FMath::Max(Planet->GetRadiusMeters(), 1.0);
-	int32 Placed = 0;
-	for (int32 Index = 0; Index < 3; ++Index)
-	{
-		const double Angle = 2.0 * UE_DOUBLE_PI * Index / 3.0;
-		const FVector Dir = FQuat(FVector::UpVector, Angle)
-			.RotateVector(BaseLocal).GetSafeNormal();
-		const int32 Cell = FindCellNear(Dir);
-		FVector SiteDir = Dir;
-		FCosmTileAttributes Attributes;
-		if (IsBuildable(Cell) && Colony->GetTileAttributes(Planet, Cell, Attributes))
-		{
-			SiteDir = Grid->GetCenterDir(Cell).GetSafeNormal();
-			UsedCells.Add(Cell);
-		}
-		double HeightM = Planet->GetHeightAtDirMeters(SiteDir);
-		if (const UPlanetDefinition* Definition = Planet->GetPlanetDefinition())
-		{
-			if (Definition->bHasOcean)
-			{
-				HeightM = FMath::Max(HeightM, Definition->SeaLevelMeters);
-			}
-		}
-		const double FootprintZ = RadarDefinition
-			? FMath::Max(RadarDefinition->FootprintM.Z, 1.0) : 10.0;
-		const FVector BodyRelative =
-			SiteDir * (PlanetRadiusM + HeightM + FootprintZ * 0.5);
-		const FVector WorldPos = Planet->GetActorTransform()
-			.TransformPosition(BodyRelative * 100.0);
-		const FVector WorldUp = Planet->GetActorTransform()
-			.TransformVectorNoScale(SiteDir).GetSafeNormal();
-
-		if (RadarDefinition)
-		{
-			ACosmConstructionSite* Site =
-				World->SpawnActor<ACosmConstructionSite>();
-			if (Site)
-			{
-				Site->InitFromDefinition(RadarDefinition, false);
-				Site->SetSurfaceAnchor(Body, BodyRelative);
-				if (Attributes.Id.CellIndex != INDEX_NONE)
-				{
-					Site->SetTile(Attributes.Id, Attributes);
-				}
-				Site->SetActorLocationAndRotation(
-					WorldPos, FRotationMatrix::MakeFromZ(WorldUp).Rotator());
-				Site->SetActorHiddenInGame(false);
-				Site->SetActorEnableCollision(true);
-				Site->Tags.Add(TEXT("CosmSignalRadar"));
-				if (Cell != INDEX_NONE)
-				{
-					// Radar is not a founding building. Create a district first
-					// (or reuse one already claimed at this cell), then register
-					// the radar inside it so the colony view can select/zoom it.
-					FName SiteColony;
-					FString ColonyError;
-					const FCosmTileState* ExistingTile =
-						Colony->GetTileState(Planet, Cell);
-					if (ExistingTile && !ExistingTile->ColonyId.IsNone())
-					{
-						SiteColony = ExistingTile->ColonyId;
-					}
-					else if (!Colony->FoundColony(
-						Planet, Cell, Site->GetPersistentId(),
-						SiteColony, ColonyError))
-					{
-						UE_LOG(LogTemp, Warning,
-							TEXT("CosmSignal: radar colony failed on %s: %s"),
-							*Info.Name.ToString(), *ColonyError);
-					}
-					FName AssignedColony;
-					FString PlacementError;
-					if (!SiteColony.IsNone()
-						&& !Colony->PlaceBuilding(
-							Planet, Cell, Site->GetPersistentId(),
-							*RadarDefinition, AssignedColony, PlacementError))
-					{
-						UE_LOG(LogTemp, Warning,
-							TEXT("CosmSignal: radar building registration failed on %s: %s"),
-							*Info.Name.ToString(), *PlacementError);
-					}
-					else if (FCosmTileState* RadarTile =
-						Colony->GetTileState(Planet, Cell))
-					{
-						// Demo seed stock so the district building catalog can
-						// actually be exercised after CosmSignalRadarDemo.
-						RadarTile->Inventory.FindOrAdd(TEXT("Metal")) += 2000.0;
-						RadarTile->Inventory.FindOrAdd(TEXT("Concrete")) += 1000.0;
-						RadarTile->Inventory.FindOrAdd(TEXT("Parts")) += 500.0;
-						RadarTile->Inventory.FindOrAdd(TEXT("Water")) += 500.0;
-						RadarTile->Inventory.FindOrAdd(TEXT("Power")) += 2000.0;
-					}
-				}
-				Build->RegisterBuilding(Site);
-			}
-		}
-
-		Signal->RegisterGroundStationOnBody(
-			FName(*FString::Printf(TEXT("RADAR_%d"), Index + 1)),
-			Body, BodyRelative, RadarAntennas);
-		++Placed;
-	}
-	Signal->Recalculate();
-
-	// Ensure the link visualizer exists and is visible for this test.
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmSignal: radar demo placed %d stations on %s (colonies=%d districts=%d buildings=%d)"),
-		Placed, *Info.Name.ToString(),
-		Colony->GetBodySummary(Info.Name).ColonyCount,
-		Colony->GetBodySummary(Info.Name).DistrictCount,
-		Colony->GetBodySummary(Info.Name).BuildingCount);
-	// Signal links are a map-only diagnostic; never leave a world-space line
-	// actor in the flight view.
-	for (TActorIterator<ACosmSignalLinkActor> It(World); It; ++It)
-	{
-		It->Destroy();
-	}
-	if (MapPawn)
-	{
-		MapPawn->SetSignalLinksVisible(true);
-	}
-	CosmShowMessage(FString::Printf(
-		TEXT("Signal radar demo: %d radar stations on %s; open M for links"),
-		Placed, *Info.Name.ToString()), FColor::Green);
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmSignal: radar demo placed %d stations on %s"),
-		Placed, *Info.Name.ToString());
+	DevCommands->CosmSignalRadarDemo();
 }
 
 void ACosmPlayerController::CosmSignalSatelliteStress(int32 Count)
 {
-	UWorld* World = GetWorld();
-	UCosmSignalSubsystem* Signal = World
-		? World->GetSubsystem<UCosmSignalSubsystem>() : nullptr;
-	UCosmOrbitSubsystem* Orbit = World
-		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	UCosmVesselSimulationSubsystem* Swarm = World
-		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
-	if (!World || !Signal || !Orbit || !Swarm)
-	{
-		return;
-	}
-	Count = FMath::Clamp(Count, 1, 50000);
-	for (TActorIterator<AVessel> It(World); It; ++It)
-	{
-		if (It->ActorHasTag(TEXT("CosmStressSatellite")))
-		{
-			It->Destroy();
-		}
-	}
-	Swarm->ClearStressRecords();
-
-	TArray<FCosmBodyInfo> AllBodies;
-	Orbit->GetAllBodies(AllBodies);
-	TArray<FCosmBodyInfo> Bodies;
-	const FCosmBodyInfo* RootBody = nullptr;
-	for (const FCosmBodyInfo& Body : AllBodies)
-	{
-		if (!Body.ParentHandle.IsValid() && Body.GM > 0.0
-			&& Body.VisualRadiusM > 0.0)
-		{
-			RootBody = &Body;
-		}
-		if (Body.bHasSurface && Body.GM > 0.0
-			&& Body.SurfaceRadiusM > 0.0)
-		{
-			Bodies.Add(Body);
-		}
-	}
-	if (Bodies.IsEmpty())
-	{
-		CosmShowMessage(TEXT("Satellite stress: no surface bodies"), FColor::Orange);
-		return;
-	}
-
-	UVesselDefinition* SatelliteDefinition =
-		CosmVesselAssembler::CreateSignalSatellite(this, true);
-	if (!SatelliteDefinition)
-	{
-		CosmShowMessage(TEXT("Satellite stress: definition failed"), FColor::Orange);
-		return;
-	}
-	TArray<FCosmAntennaSpec> SatelliteAntennas;
-	for (const FCosmVesselPartInstance& Instance : SatelliteDefinition->Parts)
-	{
-		if (Instance.Part && Instance.Part->HasAntenna())
-		{
-			SatelliteAntennas.Add(Instance.Part->Antenna);
-		}
-	}
-	if (SatelliteAntennas.IsEmpty())
-	{
-		CosmShowMessage(TEXT("Satellite stress: no antennas"), FColor::Orange);
-		return;
-	}
-
-	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
-	const double EpochSec = Time ? Time->GetUniverseTime() : 0.0;
-	const int32 DeepSpaceCount = RootBody
-		? FMath::Max(8, Count / 5) : 0;
-	FRandomStream Rng(0x5A7E11 + Count * 131);
-	const double StartSec = FPlatformTime::Seconds();
-	int32 Added = 0;
-	int32 AddedDeep = 0;
-	for (int32 Index = 0; Index < Count; ++Index)
-	{
-		const bool bDeepSpace = RootBody && Index < DeepSpaceCount;
-		const FCosmBodyInfo& Body = bDeepSpace
-			? *RootBody
-			: Bodies[(Index - DeepSpaceCount) % Bodies.Num()];
-		const double BaseRadiusM = Body.bHasSurface
-			? Body.SurfaceRadiusM
-			: FMath::Max(Body.VisualRadiusM, 1.0);
-		const double MinAltM = Body.bHasSurface
-			? FMath::Max(80000.0, BaseRadiusM * 0.08) : 0.0;
-
-		const double PeriapsisM = bDeepSpace
-			? Rng.FRandRange(0.8e8, 7.0e8)
-			: BaseRadiusM + MinAltM * Rng.FRandRange(0.6, 3.0);
-		const double Eccentricity = Rng.FRandRange(
-			0.0, bDeepSpace ? 0.25 : 0.32);
-		double SemiMajorM = PeriapsisM / FMath::Max(1.0 - Eccentricity, 0.05);
-		const double ApoapsisM = SemiMajorM * (1.0 + Eccentricity);
-		if (Body.SOIRadiusM > 0.0 && ApoapsisM > Body.SOIRadiusM * 0.90)
-		{
-			SemiMajorM = Body.SOIRadiusM * 0.90
-				/ FMath::Max(1.0 + Eccentricity, 1.01);
-		}
-
-		FOrbitalElements Elements;
-		Elements.SemiMajorAxisM = SemiMajorM;
-		Elements.Eccentricity = Eccentricity;
-		Elements.InclinationDeg = bDeepSpace
-			? Rng.FRandRange(0.0, 22.0)
-			: Rng.FRandRange(5.0, 85.0);
-		Elements.AscendingNodeDeg = Rng.FRandRange(0.0, 360.0);
-		Elements.ArgPeriapsisDeg = Rng.FRandRange(0.0, 360.0);
-		Elements.MeanAnomalyAtEpoch = Rng.FRandRange(0.0, 2.0 * UE_DOUBLE_PI);
-		Elements.EpochTimeSec = EpochSec;
-
-		Swarm->AddRecord(
-			SatelliteDefinition, Elements, Body.Handle,
-			SatelliteAntennas, true, bDeepSpace);
-		++Added;
-		if (bDeepSpace)
-		{
-			++AddedDeep;
-		}
-	}
-	Swarm->UpdateOrbits(EpochSec, true);
-
-	Signal->SetRefreshInterval(0.25f);
-	Signal->InvalidateRouteCache();
-	Signal->Recalculate();
-	Signal->WaitForSparseRoutes();
-	int32 Connected = 0;
-	for (const FCosmSignalStatus& Status : Signal->GetStatuses())
-	{
-		if (Status.bConnected)
-		{
-			++Connected;
-		}
-	}
-	const double ElapsedMs =
-		(FPlatformTime::Seconds() - StartSec) * 1000.0;
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmSatNet: records=%d/%d bodies=%d deep=%d routed=%d connected=%d elapsed=%.1fms"),
-		Added, Count, Bodies.Num(), AddedDeep,
-		Signal->GetStatuses().Num(), Connected, ElapsedMs);
-	CosmShowMessage(FString::Printf(
-		TEXT("Satellite swarm: %d records / %d bodies / %d deep / %d routed / %d connected"),
-		Added, Bodies.Num(), AddedDeep,
-		Signal->GetStatuses().Num(), Connected), FColor::Cyan);
+	DevCommands->CosmSignalSatelliteStress(Count);
 }
 
 void ACosmPlayerController::CosmDemoExperience()
 {
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-	World->GetTimerManager().ClearTimer(DemoExperienceTimer);
-	DemoExperienceStep = 0;
-	DemoExperienceFailures = 0;
-	UE_LOG(LogTemp, Display, TEXT("CosmDemoFlow: START"));
-	World->GetTimerManager().SetTimer(
-		DemoExperienceTimer, this,
-		&ACosmPlayerController::RunDemoExperienceStep, 1.5f, true, 0.2f);
-}
-
-void ACosmPlayerController::RunDemoExperienceStep()
-{
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-	const int32 Step = DemoExperienceStep++;
-	switch (Step)
-	{
-	case 0:
-		UE_LOG(LogTemp, Display, TEXT("CosmDemoFlow: [1/7] radar colony demo"));
-		CosmSignalRadarDemo();
-		break;
-	case 1:
-		UE_LOG(LogTemp, Display, TEXT("CosmDemoFlow: [2/7] colony district view"));
-		if (!bColonyScreenOpen)
-		{
-			OpenColonyScreen();
-		}
-		if (!bColonyScreenOpen || !ColonyViewPawn)
-		{
-			++DemoExperienceFailures;
-			UE_LOG(LogTemp, Warning, TEXT("CosmDemoFlow: colony view failed"));
-		}
-		break;
-	case 2:
-		UE_LOG(LogTemp, Display, TEXT("CosmDemoFlow: [3/7] district building placement"));
-		if (ColonyViewPawn && ColonyViewPawn->IsDistrictFocus())
-		{
-			if (!ColonyViewPawn->PlaceBuildingInFocusedDistrict(
-				TEXT("CommandCenter"), 0.0f, 0.0f))
-			{
-				++DemoExperienceFailures;
-			}
-			if (!ColonyViewPawn->PlaceBuildingInFocusedDistrict(
-				TEXT("Solar"), 120.0f, 0.65f))
-			{
-				++DemoExperienceFailures;
-			}
-			UE_LOG(LogTemp, Display,
-				TEXT("CosmDemoFlow: placed demo buildings in district H%d"),
-				ColonyViewPawn->GetSelectedTile().CellIndex);
-		}
-		else
-		{
-			++DemoExperienceFailures;
-			UE_LOG(LogTemp, Warning, TEXT("CosmDemoFlow: no district focus"));
-		}
-		break;
-	case 3:
-		UE_LOG(LogTemp, Display, TEXT("CosmDemoFlow: [4/7] system map + SAS"));
-		CloseColonyScreen();
-		OpenMapMode();
-		if (AVessel* MapVessel = GetMapVessel())
-		{
-			MapVessel->ToggleSas();
-		}
-		if (MapPawn)
-		{
-			MapPawn->SetSignalLinksVisible(true);
-		}
-		break;
-	case 4:
-		UE_LOG(LogTemp, Display, TEXT("CosmDemoFlow: [5/7] satellite stress 120"));
-		CosmSignalSatelliteStress(120);
-		break;
-	case 5:
-	{
-		UE_LOG(LogTemp, Display, TEXT("CosmDemoFlow: [6/7] network check"));
-		int32 Connected = 0;
-		int32 Terminals = 0;
-		if (UCosmSignalSubsystem* Signal = World->GetSubsystem<UCosmSignalSubsystem>())
-		{
-			Terminals = Signal->GetTerminals().Num();
-			for (const FCosmSignalStatus& Status : Signal->GetStatuses())
-			{
-				Connected += Status.bConnected ? 1 : 0;
-			}
-		}
-		UE_LOG(LogTemp, Display,
-			TEXT("CosmDemoFlow: terminals=%d connected=%d"), Terminals, Connected);
-		if (Connected <= 0)
-		{
-			++DemoExperienceFailures;
-		}
-		break;
-	}
-	case 6:
-		UE_LOG(LogTemp, Display, TEXT("CosmDemoFlow: [7/7] cleanup"));
-		CosmSignalSatelliteClear();
-		CloseMapMode();
-		break;
-	default:
-		World->GetTimerManager().ClearTimer(DemoExperienceTimer);
-		UE_LOG(LogTemp, Display,
-			TEXT("CosmDemoFlow: COMPLETE failures=%d"), DemoExperienceFailures);
-		CosmShowMessage(
-			DemoExperienceFailures == 0
-				? TEXT("Demo experience complete")
-				: TEXT("Demo experience complete with failures"),
-			DemoExperienceFailures == 0 ? FColor::Green : FColor::Orange);
-		break;
-	}
+	DevCommands->CosmDemoExperience();
 }
 
 void ACosmPlayerController::CosmSignalSatelliteClear()
 {
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-	int32 Removed = 0;
-	if (UCosmVesselSimulationSubsystem* Swarm =
-		World->GetSubsystem<UCosmVesselSimulationSubsystem>())
-	{
-		const int32 Before = Swarm->Num();
-		Swarm->ClearStressRecords();
-		Removed += Before - Swarm->Num();
-	}
-	for (TActorIterator<AVessel> It(World); It; ++It)
-	{
-		if (It->ActorHasTag(TEXT("CosmStressSatellite")))
-		{
-			It->Destroy();
-			++Removed;
-		}
-	}
-	if (UCosmSignalSubsystem* Signal =
-		World->GetSubsystem<UCosmSignalSubsystem>())
-	{
-		Signal->SetRefreshInterval(0.0f);
-		Signal->InvalidateRouteCache();
-		Signal->Recalculate();
-	}
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmSatNet: cleared %d stress satellites"), Removed);
-	CosmShowMessage(FString::Printf(
-		TEXT("Satellite stress cleared (%d)"), Removed), FColor::Cyan);
+	DevCommands->CosmSignalSatelliteClear();
 }
 
 void ACosmPlayerController::CosmColonyBuild(FString BuildingId)
@@ -6613,276 +5306,42 @@ void ACosmPlayerController::CreateDevConsoleOverlay()
 
 void ACosmPlayerController::CosmSwarmOrbits(int32 bEnable)
 {
-	if (!MapPawn)
-	{
-		CosmShowMessage(TEXT("Swarm orbits: open the map first"), FColor::Orange);
-		return;
-	}
-	MapPawn->SetShowAllSwarmOrbits(bEnable != 0);
-	CosmShowMessage(bEnable != 0
-		? TEXT("All swarm orbits ON (heavy at 10k)")
-		: TEXT("Swarm orbit LOD ON"), FColor::Cyan);
+	DevCommands->CosmSwarmOrbits(bEnable);
 }
 
 void ACosmPlayerController::CosmSwarmWarpTest()
 {
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-	World->GetTimerManager().ClearTimer(SwarmWarpTestTimer);
-	SwarmWarpTestStep = 0;
-	UE_LOG(LogTemp, Display, TEXT("CosmWarpTest: START 10k"));
-	World->GetTimerManager().SetTimer(
-		SwarmWarpTestTimer, this,
-		&ACosmPlayerController::RunSwarmWarpTestStep, 1.5f, true, 0.2f);
-}
-
-void ACosmPlayerController::RunSwarmWarpTestStep()
-{
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-	const int32 Step = SwarmWarpTestStep++;
-	if (Step == 0)
-	{
-		CosmSignalSatelliteStress(10000);
-		return;
-	}
-	if (Step == 1)
-	{
-		if (!bMapMode)
-		{
-			OpenMapMode();
-		}
-		return;
-	}
-	if (Step >= 2 && Step <= 10)
-	{
-		UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
-		const int32 Level = Step - 2;
-		if (Time)
-		{
-			Time->SetWarpIndex(Level);
-		}
-		const double Fps = FApp::GetDeltaTime() > 0.0
-			? 1.0 / FApp::GetDeltaTime() : 0.0;
-		UE_LOG(LogTemp, Display,
-			TEXT("CosmWarpTest: level=%d fps=%.1f records=10000 map=1"),
-			Level, Fps);
-		return;
-	}
-	World->GetTimerManager().ClearTimer(SwarmWarpTestTimer);
-	if (UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
-	{
-		Time->SetWarpIndex(0);
-	}
-	UE_LOG(LogTemp, Display, TEXT("CosmWarpTest: COMPLETE"));
+	DevCommands->CosmSwarmWarpTest();
 }
 
 void ACosmPlayerController::CosmSwarmSwitchTest()
 {
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-	World->GetTimerManager().ClearTimer(SwarmSwitchTestTimer);
-	SwarmSwitchTestStep = 0;
-	UE_LOG(LogTemp, Display, TEXT("CosmSwitchTest: START"));
-	World->GetTimerManager().SetTimer(
-		SwarmSwitchTestTimer, this,
-		&ACosmPlayerController::RunSwarmSwitchTestStep, 2.0f, true, 0.2f);
-}
-
-void ACosmPlayerController::RunSwarmSwitchTestStep()
-{
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-	const int32 Step = SwarmSwitchTestStep++;
-	if (Step == 0)
-	{
-		CosmSignalSatelliteStress(10000);
-		return;
-	}
-	if (Step == 1)
-	{
-		OpenMapMode();
-		return;
-	}
-	if (Step == 2)
-	{
-		if (UCosmVesselSimulationSubsystem* Swarm =
-			World->GetSubsystem<UCosmVesselSimulationSubsystem>())
-		{
-			if (!Swarm->GetRecords().IsEmpty())
-			{
-				const FName Id = Swarm->GetRecords()[0].Id;
-				if (AVessel* Vessel = Swarm->PromoteRecord(Id))
-				{
-					SwitchToVesselFromMap(Vessel);
-					UE_LOG(LogTemp, Display,
-						TEXT("CosmSwitchTest: switched %s"), *Id.ToString());
-				}
-			}
-		}
-		return;
-	}
-	World->GetTimerManager().ClearTimer(SwarmSwitchTestTimer);
-	CosmSwarmDebug();
-	UE_LOG(LogTemp, Display, TEXT("CosmSwitchTest: COMPLETE"));
+	DevCommands->CosmSwarmSwitchTest();
 }
 
 void ACosmPlayerController::CosmSwarmDebug()
 {
-	AVessel* V = Cast<AVessel>(GetPawn());
-	UWorld* World = GetWorld();
-	UCosmVesselSimulationSubsystem* Swarm = World
-		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
-	if (!V)
-	{
-		UE_LOG(LogTemp, Display, TEXT("CosmSwarmDbg: pawn is not AVessel"));
-		return;
-	}
-	FOrbitalElements Elements;
-	FCosmBodyHandle Body;
-	const bool bOrbit = V->GetOrbitElements(Elements, Body);
-	FVector CameraLoc = FVector::ZeroVector;
-	if (PlayerCameraManager)
-	{
-		CameraLoc = PlayerCameraManager->GetCameraLocation();
-	}
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmSwarmDbg: pawn=%s view=%s pos=%s vel=%s onRails=%d orbit=%d a=%.3g e=%.3f body=%d cam=%s"),
-		*V->GetName(),
-		GetViewTarget() ? *GetViewTarget()->GetName() : TEXT("NONE"),
-		*V->GetActorLocation().ToCompactString(),
-		*V->GetUniverseVelMps().ToCompactString(), V->IsOnRails() ? 1 : 0,
-		bOrbit ? 1 : 0, Elements.SemiMajorAxisM, Elements.Eccentricity,
-		Body.Handle, *CameraLoc.ToCompactString());
-	if (Swarm && !MapPawn)
-	{
-		UE_LOG(LogTemp, Display, TEXT("CosmSwarmDbg: records=%d"), Swarm->Num());
-	}
+	DevCommands->CosmSwarmDebug();
 }
 
 void ACosmPlayerController::CosmSwarmFocus(FName Id)
 {
-	FocusSwarmVessel(Id);
+	DevCommands->CosmSwarmFocus(Id);
 }
 
 void ACosmPlayerController::FocusSwarmVessel(FName Id)
 {
-	UWorld* World = GetWorld();
-	UCosmVesselSimulationSubsystem* Swarm = World
-		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
-	if (!Swarm)
-	{
-		return;
-	}
-	AVessel* Vessel = Swarm->PromoteRecord(Id);
-	if (!Vessel)
-	{
-		CosmShowMessage(FString::Printf(
-			TEXT("Cannot activate %s"), *Id.ToString()), FColor::Orange);
-		return;
-	}
-	if (bMapMode)
-	{
-		// Reuse the normal vessel menu switch path: it updates PreMapPawn,
-		// closes the map, possesses the promoted satellite and rebases the
-		// origin around it.  SetViewTargetWithBlend alone left the old
-		// surface pawn in control.
-		SwitchToVesselFromMap(Vessel);
-		return;
-	}
-	SetViewTargetWithBlend(Vessel, 0.45f, VTBlend_Cubic);
-	CosmShowMessage(FString::Printf(
-		TEXT("Viewing %s vessel"), *Id.ToString()), FColor::Cyan);
+	DevCommands->CosmSwarmFocus(Id);
 }
 
 void ACosmPlayerController::CosmSwarmNear()
 {
-	UWorld* World = GetWorld();
-	AVessel* PlayerVessel = Cast<AVessel>(GetPawn());
-	UCosmVesselSimulationSubsystem* Swarm = World
-		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
-	UCosmOrbitSubsystem* Orbit = World
-		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	UCosmTimeSubsystem* Time = World
-		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	if (!World || !PlayerVessel || !Swarm || !Orbit || !Time)
-	{
-		CosmShowMessage(TEXT("SwarmNear: need a flown vessel"), FColor::Orange);
-		return;
-	}
-	const FCosmBodyHandle Body = PlayerVessel->GetVelocityReferenceBody();
-	FCosmBodyInfo Info;
-	const double NowSec = Time->GetUniverseTime();
-	if (!Orbit->GetBodyInfoAtTime(Body, NowSec, Info))
-	{
-		return;
-	}
-	FOrbitalElements Elements;
-	if (!CosmKepler::StateToElements(
-		PlayerVessel->GetUniversePosMeters() - Info.UniPosM,
-		PlayerVessel->GetUniverseVelMps() - Info.UniVelMps,
-		Info.GM, NowSec, Elements))
-	{
-		CosmShowMessage(TEXT("SwarmNear: state conversion failed"), FColor::Orange);
-		return;
-	}
-	UVesselDefinition* Definition =
-		CosmVesselAssembler::CreateSignalSatellite(this, true);
-	if (!Definition)
-	{
-		return;
-	}
-	TArray<FCosmAntennaSpec> Antennas;
-	for (const FCosmVesselPartInstance& Instance : Definition->Parts)
-	{
-		if (Instance.Part && Instance.Part->HasAntenna())
-		{
-			Antennas.Add(Instance.Part->Antenna);
-		}
-	}
-	const FName Id = Swarm->AddRecord(
-		Definition, Elements, Body, Antennas, true, false);
-	Swarm->UpdateOrbits(NowSec, true);
-	Swarm->PromoteNearby(PlayerVessel, 5000.0, 8);
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmSwarm: near record=%s active=%d"),
-		*Id.ToString(), Swarm->FindRecord(Id)
-			&& Swarm->FindRecord(Id)->IsActive() ? 1 : 0);
+	DevCommands->CosmSwarmNear();
 }
 
 void ACosmPlayerController::CosmPerfStats()
 {
-	const double Delta = FApp::GetDeltaTime();
-	const double Fps = Delta > 0.0 ? 1.0 / Delta : 0.0;
-	int32 Records = 0;
-	int32 Active = 0;
-	if (UWorld* World = GetWorld())
-	{
-		if (UCosmVesselSimulationSubsystem* Swarm =
-			World->GetSubsystem<UCosmVesselSimulationSubsystem>())
-		{
-			Records = Swarm->Num();
-			for (const FCosmVesselRecord& Record : Swarm->GetRecords())
-			{
-				Active += Record.IsActive() ? 1 : 0;
-			}
-		}
-	}
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmPerf: fps=%.1f frame=%.2fms records=%d active=%d map=%d"),
-		Fps, Delta * 1000.0, Records, Active, bMapMode ? 1 : 0);
+	DevCommands->CosmPerfStats();
 }
 
 void ACosmPlayerController::CosmDevConsole()
@@ -8294,7 +6753,7 @@ void ACosmPlayerController::StartNodeBurnNode(const FCosmManeuverNode& Node, boo
 	{
 		CloseMapMode();
 	}
-	bCameraAnchorValid = false;
+	CameraRig->ResetAnchor();
 	FCosmVesselFlightState& Flight = Control->EditState(Vessel);
 	UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
 	const double WaitSec = Flight.NodeBurnIgnitionTime - Time->GetUniverseTime();
@@ -10425,462 +8884,12 @@ void ACosmPlayerController::CosmColonyClaim()
 
 void ACosmPlayerController::CosmColonyDemo(int32 Radius)
 {
-	UWorld* World = GetWorld();
-	UCosmColonySubsystem* Colony = World ? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
-	if (!Colony || bMapMode || bSurfaceWorld)
-	{
-		return;
-	}
-
-	FVector CamLoc;
-	FRotator CamRot;
-	GetPlayerViewPoint(CamLoc, CamRot);
-	FHitResult Hit;
-	FCollisionQueryParams Params(TEXT("CosmColonyDemo"), true);
-	if (!World->LineTraceSingleByChannel(
-		Hit, CamLoc, CamLoc + CamRot.Vector() * 1.0e7, ECC_Visibility, Params)
-		|| !Hit.bBlockingHit)
-	{
-		CosmShowMessage(TEXT("No surface under cursor"), FColor::Orange);
-		return;
-	}
-
-	FCosmSurfaceSample Surface;
-	ACosmPlanetActor* Planet = nullptr;
-	FCosmTileAttributes Attributes;
-	if (!UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(*World, Hit.ImpactPoint, Surface)
-		|| !(Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, Surface.Body))
-		|| !Colony->GetTileAttributesAtDir(Planet, Surface.BodyRelativeM, Attributes))
-	{
-		CosmShowMessage(TEXT("No colony district at this point"), FColor::Orange);
-		return;
-	}
-
-	const FName BodyName = Colony->GetBodyName(Planet);
-	FCosmBodyColonyState* Body = Colony->FindBodyState(BodyName);
-	FName ColonyId;
-	FString Error;
-	if (!Body || Body->Colonies.IsEmpty())
-	{
-		if (!Colony->FoundColony(
-			Planet, Attributes.Id.CellIndex, FGuid::NewGuid(), ColonyId, Error))
-		{
-			CosmShowMessage(Error, FColor::Orange);
-			return;
-		}
-	}
-	else
-	{
-		ColonyId = Body->Colonies[0].ColonyId;
-	}
-
-	UCosmHexGrid* Grid = Colony->GetGrid(Planet);
-	const int32 EffectiveRadius = FMath::Clamp(Radius, 0, 4);
-	TArray<TPair<int32, int32>> Queue;
-	TSet<int32> Visited;
-	Queue.Add(TPair<int32, int32>(Attributes.Id.CellIndex, 0));
-	Visited.Add(Attributes.Id.CellIndex);
-	int32 Claimed = 0;
-	for (int32 Head = 0; Grid && Head < Queue.Num(); ++Head)
-	{
-		const int32 CellIndex = Queue[Head].Key;
-		const int32 Depth = Queue[Head].Value;
-		if (Depth > 0 && Colony->ClaimTile(Planet, CellIndex, ColonyId, Error))
-		{
-			++Claimed;
-		}
-		if (Depth >= EffectiveRadius)
-		{
-			continue;
-		}
-		for (int32 Slot = 0; Slot < Grid->GetNeighborCount(CellIndex); ++Slot)
-		{
-			const int32 Neighbor = Grid->GetNeighbor(CellIndex, Slot);
-			if (Neighbor != INDEX_NONE && !Visited.Contains(Neighbor))
-			{
-				Visited.Add(Neighbor);
-				Queue.Add(TPair<int32, int32>(Neighbor, Depth + 1));
-			}
-		}
-	}
-
-	CosmShowMessage(FString::Printf(
-		TEXT("Colony %s: %d new district(s) around H%d"),
-		*ColonyId.ToString(), Claimed, Attributes.Id.CellIndex),
-		FColor::Green);
-
-	// QA seed so the P2 HUD/panel can be exercised without a content pack.
-	if (FCosmTileState* Tile = Colony->GetTileState(Planet, Attributes.Id.CellIndex))
-	{
-		if (Tile->Inventory.IsEmpty())
-		{
-			Tile->Inventory.Add(TEXT("Water"), 100.0);
-			Tile->Inventory.Add(TEXT("Metal"), 200.0);
-			Tile->Inventory.Add(TEXT("Concrete"), 200.0);
-		}
-	}
-	SeedColonyStarterCrew(*Colony, *Planet, ColonyId);
+	DevCommands->CosmColonyDemo(Radius);
 }
 
 void ACosmPlayerController::CosmColonyShowcase()
 {
-	UWorld* World = GetWorld();
-	UCosmColonySubsystem* Colony = World ? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
-	UCosmBuildManager* Build = World ? World->GetSubsystem<UCosmBuildManager>() : nullptr;
-	const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
-	if (!Colony || !Build || !Content)
-	{
-		return;
-	}
-
-	FVector CamLoc;
-	FRotator CamRot;
-	GetPlayerViewPoint(CamLoc, CamRot);
-
-	FCosmSurfaceSample Surface;
-	ACosmPlanetActor* Planet = nullptr;
-	int32 AimCell = INDEX_NONE;
-	FCosmBodyHandle PreferredBody;
-	FVector PreferredDir(0.0, 0.0, 1.0);
-	bool bHavePreferred = false;
-
-	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
-	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
-	UCosmVabSubsystem* Vab = World->GetSubsystem<UCosmVabSubsystem>();
-	if (!IsVabMode() && !bMapMode && Origin && Orbit && GetPawn())
-	{
-		// Put the showcase under the controlled vessel / EVA character so the
-		// buildings are around the rocket or astronaut when they spawn.
-		const FVector PawnUniM = Origin->ToUniverseM(GetPawn()->GetActorLocation());
-		const FCosmBodyHandle Body = Orbit->FindSOIBody(PawnUniM);
-		if (Body.IsValid())
-		{
-			if (ACosmPlanetActor* Candidate =
-				UCosmPlanetSceneSubsystem::FindPlanet(World, Body))
-			{
-				FCosmBodyInfo Info;
-				if (Orbit->GetBodyInfo(Body, Info))
-				{
-					Planet = Candidate;
-					PreferredBody = Body;
-					PreferredDir = (PawnUniM - Info.UniPosM).GetSafeNormal();
-					bHavePreferred = true;
-				}
-			}
-		}
-	}
-	if (!bHavePreferred && Vab && Origin && Orbit
-		&& Vab->GetHomeBodyHandle().IsValid())
-	{
-		FVector SiteDir;
-		if (Vab->GetSelectedSiteLocalDir(SiteDir))
-		{
-			if (ACosmPlanetActor* Candidate = UCosmPlanetSceneSubsystem::FindPlanet(
-				World, Vab->GetHomeBodyHandle()))
-			{
-				FCosmBodyInfo Info;
-				if (Orbit->GetBodyInfo(Vab->GetHomeBodyHandle(), Info))
-				{
-					Planet = Candidate;
-					PreferredBody = Vab->GetHomeBodyHandle();
-					PreferredDir = SiteDir.GetSafeNormal();
-					bHavePreferred = true;
-				}
-			}
-		}
-	}
-	if (bHavePreferred)
-	{
-		Surface.Body = PreferredBody;
-		Surface.BodyRelativeM =
-			PreferredDir * FMath::Max(Planet->GetRadiusMeters(), 1.0);
-	}
-
-	if (!Planet)
-	{
-		FHitResult Hit;
-		FCollisionQueryParams Params(TEXT("CosmColonyShowcase"), true);
-		if (World->LineTraceSingleByChannel(
-			Hit, CamLoc, CamLoc + CamRot.Vector() * 1.0e7,
-			ECC_Visibility, Params)
-			&& Hit.bBlockingHit
-			&& UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(
-				*World, Hit.ImpactPoint, Surface))
-		{
-			Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, Surface.Body);
-			PreferredBody = Surface.Body;
-			PreferredDir = Surface.BodyRelativeM.GetSafeNormal();
-			bHavePreferred = Planet != nullptr;
-		}
-	}
-
-	if (!Planet)
-	{
-		// Showcase also works from orbit/looking at space: use the body under
-		// the camera and a district on its camera-facing side.
-		if (Origin && Orbit)
-		{
-			const FVector CameraUniM = Origin->ToUniverseM(CamLoc);
-			const FCosmBodyHandle Body = Orbit->FindSOIBody(CameraUniM);
-			Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, Body);
-			if (Planet)
-			{
-				Surface.Body = Body;
-				FCosmBodyInfo Info;
-				if (Orbit->GetBodyInfo(Body, Info))
-				{
-					Surface.BodyRelativeM =
-						(CameraUniM - Info.UniPosM).GetSafeNormal()
-							* FMath::Max(Info.SurfaceRadiusM, 1.0);
-				}
-				PreferredBody = Body;
-				PreferredDir = Surface.BodyRelativeM.GetSafeNormal();
-				bHavePreferred = true;
-			}
-		}
-	}
-	if (!Planet)
-	{
-		CosmShowMessage(TEXT("Showcase needs a planet under the camera"), FColor::Orange);
-		return;
-	}
-	UCosmHexGrid* Grid = Colony->GetGrid(Planet);
-	if (!Grid)
-	{
-		CosmShowMessage(TEXT("No colony grid on this body"), FColor::Orange);
-		return;
-	}
-	if (!Surface.Body.IsValid() && Surface.BodyRelativeM.IsNearlyZero())
-	{
-		Surface.Body = FCosmBodyHandle();
-		Surface.BodyRelativeM = FVector(0.0, 0.0, 1.0);
-	}
-	AimCell = Colony->FindTileAtDir(Planet, Surface.BodyRelativeM);
-	auto ReadAttrs = [&](int32 Cell, FCosmTileAttributes& Out)
-	{
-		return Colony->GetTileAttributes(Planet, Cell, Out);
-	};
-	auto IsBuildable = [&](int32 Cell)
-	{
-		FCosmTileAttributes Attrs;
-		return ReadAttrs(Cell, Attrs)
-			&& Attrs.Terrain != ECosmTileTerrain::Ocean
-			&& Attrs.BuildableFraction > 0.08
-			&& Attrs.MeanSlopeDeg < 28.0;
-	};
-
-	// Find a nearby flat land district, even when the cursor is over water.
-	int32 BaseCell = INDEX_NONE;
-	if (AimCell != INDEX_NONE && IsBuildable(AimCell))
-	{
-		BaseCell = AimCell;
-	}
-	else if (AimCell != INDEX_NONE)
-	{
-		TArray<TPair<int32, int32>> Queue;
-		TSet<int32> Visited;
-		Queue.Add(TPair<int32, int32>(AimCell, 0));
-		Visited.Add(AimCell);
-		for (int32 Head = 0; Head < Queue.Num() && BaseCell == INDEX_NONE; ++Head)
-		{
-			const int32 Cell = Queue[Head].Key;
-			const int32 Depth = Queue[Head].Value;
-			if (IsBuildable(Cell))
-			{
-				BaseCell = Cell;
-				break;
-			}
-			if (Depth >= 4)
-			{
-				continue;
-			}
-			for (int32 Slot = 0; Slot < Grid->GetNeighborCount(Cell); ++Slot)
-			{
-				const int32 Neighbor = Grid->GetNeighbor(Cell, Slot);
-				if (Neighbor != INDEX_NONE && !Visited.Contains(Neighbor))
-				{
-					Visited.Add(Neighbor);
-					Queue.Add(TPair<int32, int32>(Neighbor, Depth + 1));
-				}
-			}
-		}
-	}
-	if (BaseCell == INDEX_NONE)
-	{
-		CosmShowMessage(TEXT("No flat land district near the cursor"), FColor::Orange);
-		return;
-	}
-
-	// Collect a contiguous buildable cluster. BFS never crosses water/slope.
-	TArray<int32> Cells;
-	TArray<int32> Queue;
-	TSet<int32> Visited;
-	Queue.Add(BaseCell);
-	Visited.Add(BaseCell);
-	for (int32 Head = 0; Head < Queue.Num() && Cells.Num() < 1; ++Head)
-	{
-		const int32 Cell = Queue[Head];
-		if (!IsBuildable(Cell))
-		{
-			continue;
-		}
-		Cells.Add(Cell);
-		if (Cells.Num() >= 1)
-		{
-			break;
-		}
-		for (int32 Slot = 0; Slot < Grid->GetNeighborCount(Cell); ++Slot)
-		{
-			const int32 Neighbor = Grid->GetNeighbor(Cell, Slot);
-			if (Neighbor != INDEX_NONE && !Visited.Contains(Neighbor)
-				&& IsBuildable(Neighbor))
-			{
-				Visited.Add(Neighbor);
-				Queue.Add(Neighbor);
-			}
-		}
-	}
-	if (Cells.IsEmpty())
-	{
-		CosmShowMessage(TEXT("Not enough flat land for the showcase"), FColor::Orange);
-		return;
-	}
-
-	FName ColonyId;
-	int32 BuildingCount = 0;
-	const double RadiusM = FMath::Max(Planet->GetRadiusMeters(), 1.0);
-	const UPlanetDefinition* PlanetDefinition = Planet->GetPlanetDefinition();
-
-	const FVector BlockOriginDir =
-		(BaseCell == AimCell && !Surface.BodyRelativeM.IsNearlyZero())
-			? Surface.BodyRelativeM.GetSafeNormal()
-			: Grid->GetCenterDir(BaseCell).GetSafeNormal();
-
-	auto SpawnBuilding = [&](
-		FName DefinitionId, int32 CellIndex, int32 SlotIndex, int32 SlotCount) -> bool
-	{
-		UBuildingDefinition* Definition = Content->ResolveBuilding(DefinitionId);
-		if (!Definition)
-		{
-			return false;
-		}
-		FCosmTileAttributes Attributes;
-		if (!ReadAttrs(CellIndex, Attributes))
-		{
-			return false;
-		}
-
-		const FVector CentreDir = BlockOriginDir.GetSafeNormal();
-		FVector Dir = CentreDir;
-		if (SlotCount > 1)
-		{
-			// Single mixed-use block: pack the buildings into a compact 3x3
-			// compound within the district, directly around the rocket/EVA.
-			const FVector Ref = FMath::Abs(CentreDir.Z) > 0.9
-				? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
-			const FVector East = FVector::CrossProduct(CentreDir, Ref).GetSafeNormal();
-			const FVector North = FVector::CrossProduct(CentreDir, East).GetSafeNormal();
-			constexpr double SpacingM = 70.0;
-			const double OffsetEastM = (SlotIndex % 3 - 1) * SpacingM;
-			const double OffsetNorthM = (SlotIndex / 3 - 1) * SpacingM;
-			Dir = (CentreDir
-				+ (East * OffsetEastM + North * OffsetNorthM)
-					/ RadiusM).GetSafeNormal();
-		}
-
-		double HeightM = Planet->GetHeightAtDirMeters(Dir);
-		if (PlanetDefinition && PlanetDefinition->bHasOcean)
-		{
-			HeightM = FMath::Max(HeightM, PlanetDefinition->SeaLevelMeters);
-		}
-		const double CentreM = RadiusM + HeightM
-			+ FMath::Max(Definition->FootprintM.Z * 0.5, 1.0);
-		const FVector BodyRelative = Dir * CentreM;
-		const FVector WorldUp =
-			Planet->GetActorTransform().TransformVectorNoScale(Dir).GetSafeNormal();
-		const FVector WorldPos =
-			Planet->GetActorTransform().TransformPosition(BodyRelative * 100.0);
-
-		ACosmConstructionSite* Site = World->SpawnActor<ACosmConstructionSite>();
-		if (!Site)
-		{
-			return false;
-		}
-		Site->InitFromDefinition(Definition, false);
-		Site->SetTile(Attributes.Id, Attributes);
-		Site->SetSurfaceAnchor(Surface.Body, BodyRelative);
-		Site->SetActorLocationAndRotation(
-			WorldPos, FRotationMatrix::MakeFromZ(WorldUp).Rotator());
-		Site->SetActorHiddenInGame(false);
-		Site->SetActorEnableCollision(true);
-
-		FName AssignedColony;
-		FString Error;
-		if (!Colony->PlaceBuilding(
-			Planet, CellIndex, Site->GetPersistentId(), *Definition,
-			AssignedColony, Error))
-		{
-			UE_LOG(LogTemp, Warning, TEXT("Showcase placement failed for %s: %s"),
-				*DefinitionId.ToString(), *Error);
-			Site->Destroy();
-			return false;
-		}
-		ColonyId = AssignedColony;
-		Build->RegisterBuilding(Site);
-		++BuildingCount;
-		return true;
-	};
-
-	// One mixed-use district containing every requested building.
-	const TArray<TArray<FName>> DistrictTypes = {
-		{ TEXT("CommandCenter"), TEXT("RadarStation"), TEXT("Mine"),
-		  TEXT("TransportLauncher"), TEXT("ProductionZone"), TEXT("Hangar"),
-		  TEXT("ResearchLab"), TEXT("LaunchPad") }
-	};
-	for (int32 Index = 0; Index < Cells.Num() && Index < DistrictTypes.Num(); ++Index)
-	{
-		const int32 CellIndex = Cells[Index];
-		const TArray<FName>& BuildingIds = DistrictTypes[Index];
-		for (int32 Slot = 0; Slot < BuildingIds.Num(); ++Slot)
-		{
-			SpawnBuilding(BuildingIds[Slot], CellIndex, Slot, BuildingIds.Num());
-		}
-		if (BuildingCount == 0)
-		{
-			CosmShowMessage(TEXT("Could not place the Command Center"), FColor::Orange);
-			return;
-		}
-	}
-
-	// Seed stock so production, storage and transport are immediately visible.
-	for (int32 CellIndex : Cells)
-	{
-		if (FCosmTileState* Tile = Colony->GetTileState(Planet, CellIndex))
-		{
-			Tile->Inventory.FindOrAdd(TEXT("Power")) += 600.0;
-			Tile->Inventory.FindOrAdd(TEXT("Water")) += 200.0;
-			Tile->Inventory.FindOrAdd(TEXT("Metal")) += 300.0;
-			Tile->Inventory.FindOrAdd(TEXT("Concrete")) += 200.0;
-			Tile->Inventory.FindOrAdd(TEXT("Research")) += 50.0;
-			Tile->Inventory.FindOrAdd(TEXT("Parts")) += 50.0;
-		}
-	}
-	SeedColonyStarterCrew(*Colony, *Planet, ColonyId);
-
-	const FString Message = FString::Printf(
-		TEXT("Showcase: 1 mixed-use district, %d buildings  |  launch or EVA nearby to inspect"),
-		BuildingCount);
-	UE_LOG(LogTemp, Display, TEXT("CosmShowcase: %s"), *Message);
-	CosmShowMessage(Message, FColor::Green);
-
-	// Keep the current flight/surface view so the real building meshes are
-	// visible during launch or EVA; Q opens the colony map on demand.
-	if (ColonyViewPawn)
-	{
-		ColonyViewPawn->SetViewDirection(BlockOriginDir);
-		ColonyViewPawn->SetViewDistance(180000.0);
-		ColonyViewPawn->SetStatus(Message);
-	}
+	DevCommands->CosmColonyShowcase();
 }
 
 ACosmPlanetActor* ACosmPlayerController::GetColonyCommandPlanet() const
@@ -11807,7 +9816,8 @@ void ACosmPlayerController::OnPossessNearestVessel()
 	{
 		// Already flying: V is the KSP-style camera cycle
 		// Auto -> Free -> Orbital -> Chase -> Auto.
-		CycleCameraViewMode();
+		CameraRig->CycleCameraViewMode();
+		ApplyCameraInputMode();
 		return;
 	}
 
@@ -12540,7 +10550,7 @@ void ACosmPlayerController::CosmHomeOrbit()
 	Vessel->SetActorRotation(
 		FRotationMatrix::MakeFromXZ(Prograde, Dir).Rotator());
 	Time->SetWarpIndex(0);
-	bCameraAnchorValid = false;
+	CameraRig->ResetAnchor();
 	if (bMapMode)
 	{
 		CloseMapMode();
@@ -12973,42 +10983,17 @@ void ACosmPlayerController::CosmFlyer()
 
 void ACosmPlayerController::CosmTravel1km()
 {
-	if (!bSurfaceWorld)
-	{
-		return;
-	}
-	if (APawn* CurrentPawn = GetPawn())
-	{
-		const FRotator YawRot(0.0, GetControlRotation().Yaw, 0.0);
-		const FVector Forward = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
-		CurrentPawn->SetActorLocation(CurrentPawn->GetActorLocation() + Forward * 100000.0);
-	}
+	DevCommands->CosmTravel1km();
 }
 
 void ACosmPlayerController::CosmTravel10km()
 {
-	if (!bSurfaceWorld)
-	{
-		return;
-	}
-	if (APawn* CurrentPawn = GetPawn())
-	{
-		const FRotator YawRot(0.0, GetControlRotation().Yaw, 0.0);
-		const FVector Forward = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
-		CurrentPawn->SetActorLocation(CurrentPawn->GetActorLocation() + Forward * 1000000.0);
-	}
+	DevCommands->CosmTravel10km();
 }
 
 void ACosmPlayerController::CosmFlyerHigh()
 {
-	if (!bSurfaceWorld)
-	{
-		return;
-	}
-	if (APawn* CurrentPawn = GetPawn())
-	{
-		CurrentPawn->SetActorLocation(CurrentPawn->GetActorLocation() + FVector(0.0, 0.0, 300000.0));
-	}
+	DevCommands->CosmFlyerHigh();
 }
 
 void ACosmPlayerController::CosmFlyerAlt(float AltitudeKm)

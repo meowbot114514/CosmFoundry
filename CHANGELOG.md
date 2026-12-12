@@ -30,6 +30,10 @@
 - 新增可复用的游戏行为基线、原版 schema 1/2 存档样本和两级 VAB 配方样本。UE 构建工作流加入无渲染玩法回归，随构建保留玩法日志和自动化报告。[回归场景](Tests/Stage0Baseline.md) · [CI 工作流](.github/workflows/ue-build.yml)
 - 新增 Win64 成品包验收脚本。脚本从独立用户目录运行游戏，覆盖渲染地图、连续飞行、后台转移、独立地表续飞和 Mod 跨进程读档，并可对照两个成品包采集帧时间与地形缓存加载数据。[成品包验收脚本](Scripts/Test/RunPackagedChecks.ps1)
 
+#### 姿态控制
+
+- SAS 改为力矩管线：目标姿态 → 误差四元数 → 速率指令 → 力矩 → 角速度 → 姿态。新增 `CosmAttitude` 纯函数模块与 5 项测试；P1 暂用合成权限（100 rad/s²）保持原有 35°/s 手感，`bTorqueAttitude` 可回退运动学路径。关掉 SAS 后不再残留角速度。[整箭力矩操控](Docs/Modules/05_PhysicsSimulation/ATTITUDE_CONTROL.md)
+
 ### Changed
 
 #### 模块依赖与模拟更新

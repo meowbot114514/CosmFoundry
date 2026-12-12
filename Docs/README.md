@@ -13,6 +13,7 @@
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)
 - [存档与飞船配方格式](SAVE_AND_CRAFT_FORMATS.md)
+- [世界尺度与数值设计](WorldScale.md)
 
 ## 一级模块
 

@@ -97,8 +97,9 @@ DeltaVProgradeMps / DeltaVNormalMps / DeltaVRadialMps
 3. 生成出发节点、捕获节点、圆轨节点。
 4. 有限点火执行；不调用 `SetUniverseTime`，不直接写最终轨道。
 
-## 6. 气动/热/结构
+## 6. 气动/热/结构/姿态
 
+- 姿态由力矩驱动（摆角/CMG/RCS/气动），SAS 只产出目标姿态；方案见 [整箭力矩操控](ATTITUDE_CONTROL.md)。
 - `CosmVesselAero::Solve`：零件气动盒、遮挡、攻角、升力/阻力、压心、接头载荷。
 - 再入热：`HeatFluxWm2` / `HeatTempK` 随动压/速度上升；超过阈值警告/失效。
 - 结构：`bStructuralFailure`、`LastStructuralWarningTime`；接头强度近似。

@@ -29,6 +29,12 @@
 | SIM-T16 | 气动跨音速/激波 | P2 | TODO | 无 | 跨音速阻力峰合理 |
 | SIM-T17 | 自动转移闭环修正 | P1 | TODO | SIM-T08 | 到达误差收敛；不 teleport |
 | SIM-T18 | 碰撞/接触回归 | P1 | TODO | 02 PQS | 高速/斜坡着陆不穿地/不弹飞 |
+| SIM-T19 | 整箭力矩操控 P0：抽出姿态纯函数 + 单测 | P0 | DONE | 无 | `CosmAttitude.h/.cpp` + 5 项测试；现有手感不变 |
+| SIM-T20 | 整箭力矩操控 P1：合成力矩走完整管线 | P0 | DONE | SIM-T19 | `StepAttitudeControl`；行为等价；SAS 关后无残留角速度 |
+| SIM-T21 | 整箭力矩操控 P2：摆角/CMG/RCS 真实权限 | P1 | TODO | SIM-T20 | R1–R3 参考箭可转向；无权限不转 |
+| SIM-T22 | 整箭力矩操控 P3：调参/基线重录 | P2 | TODO | SIM-T21 | 手工飞完 M0–M4 |
+
+方案见 [整箭力矩操控](ATTITUDE_CONTROL.md)。
 
 ## 3. 节点/自动转移约束
 

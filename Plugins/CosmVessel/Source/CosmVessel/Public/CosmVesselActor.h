@@ -43,6 +43,16 @@ struct FCosmMassDistribution
 	void Add(double AddedMassKg, const FVector& AddedCenterM, const FVector& AddedInertiaKgM2);
 };
 
+/** One cadence of attitude guidance: where SAS wants the stack, and how fast it may rotate. */
+struct FCosmVesselAttitudeDemand
+{
+	FRotator DesiredRot = FRotator::ZeroRotator;
+	FQuat DesiredQuat = FQuat::Identity;
+	double MaxRateRadPerSec = 0.0;
+	/** Node/port alignment: Desired was built from the attitude at this step. */
+	bool bRelativeAlignment = false;
+};
+
 class UStaticMeshComponent;
 class UCameraComponent;
 class USpringArmComponent;
@@ -283,6 +293,12 @@ public:
 	 *  9 anti-node, 10 target, 11 anti-target. */
 	void SetSasMode(int32 Mode);
 
+	/** P1 attitude pipeline: rotate through torque + rate integration instead of
+	 *  writing the actor rotation. The authority is synthetic until gimbal/CMG/RCS
+	 *  limits land, so handling stays identical to the kinematic slew. */
+	void SetTorqueAttitudeEnabled(bool bEnabled) { bTorqueAttitude = bEnabled; }
+	bool IsTorqueAttitudeEnabled() const { return bTorqueAttitude; }
+
 	/** Active maneuver-node burn direction, in the same parent-relative
 	 *  inertial frame as UniVelMps. Cleared when the node is deleted. */
 	void SetSasNodeTarget(const FVector& Direction, bool bHasTarget);
@@ -427,6 +443,10 @@ protected:
 	void SetFirstPersonCamera(bool bEnabled);
 	void UpdateCameraStructureCenter();
 	void ApplySas(double DeltaSeconds);
+	/** Build this step's target attitude. False = no SAS demand (off, landed, pilot). */
+	bool BuildAttitudeDemand(double DeltaSeconds, FCosmVesselAttitudeDemand& OutDemand);
+	/** P1 torque path: turn the SAS demand into control torque for this substep. */
+	void StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm);
 	void LeaveRailsNow();
 	void AdvanceRails();
 	void IntegrateManualFlight(double DeltaSeconds);
@@ -455,6 +475,8 @@ protected:
 	bool bAutoWarpRails = false;
 	bool bRemoteControlActive = false;
 	ECosmVesselSasMode SasMode = ECosmVesselSasMode::Off;
+	/** Route attitude through the torque pipeline (see StepAttitudeControl). */
+	bool bTorqueAttitude = true;
 	FRotator SasHoldRotation = FRotator::ZeroRotator;
 	FVector SasNodeDirection = FVector::ZeroVector;
 	bool bSasNodeTargetValid = false;

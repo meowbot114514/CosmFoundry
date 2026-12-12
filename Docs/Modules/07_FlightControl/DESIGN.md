@@ -49,7 +49,7 @@ Normal / AntiNormal / Node / AntiNode / Target / AntiTarget
 - `Node/AntiNode`：当前节点燃烧方向。
 - `Target/AntiTarget`：导航目标方向。
 
-`ApplySas` 每帧计算目标旋转并施加角速度/姿态修正；模式切换由 `ToggleSas` / `CycleSasMode` / `SetSasMode`。
+`ApplySas` 每帧计算目标旋转。当前实现直接写旋转（`SetActorRotation`/`RInterpConstantTo`，35°/s），与质量、惯量、RCS 无关；改成力矩驱动（目标姿态 → PD → 摆角/CMG/RCS → 刚体积分）的方案见 [整箭力矩操控](../05_PhysicsSimulation/ATTITUDE_CONTROL.md)。模式切换由 `ToggleSas` / `CycleSasMode` / `SetSasMode`。
 
 ## 3. 相机
 

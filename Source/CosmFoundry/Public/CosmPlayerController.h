@@ -18,6 +18,9 @@ class ACosmVabPawn;
 class UCosmVabSubsystem;
 class UCosmTimeSubsystem;
 class UCosmColonySubsystem;
+class UCosmCameraRigComponent;
+class UCosmDevCommands;
+class UCosmInputRouterComponent;
 class ACosmColonyViewPawn;
 class SCosmArchWindow;
 class SCosmColonyScreen;
@@ -37,15 +40,6 @@ class FReply;
  * / possesses ACosm3DMapPawn, shows the OS cursor, and routes mouse drag /
  * wheel / click to the map. Closing restores the previous pawn and view.
  */
-/** KSP-style camera modes for the possessed vessel. */
-enum class ECosmCameraViewMode : uint8
-{
-	Auto,
-	Free,
-	Orbital,
-	Chase
-};
-
 UCLASS()
 class COSMFOUNDRY_API ACosmPlayerController : public APlayerController
 {
@@ -418,17 +412,11 @@ public:
 	void CosmSwarmDebug();
 	UFUNCTION(Exec)
 	void CosmSwarmSwitchTest();
-	FTimerHandle SwarmSwitchTestTimer;
-	int32 SwarmSwitchTestStep = 0;
-	void RunSwarmSwitchTestStep();
 	UFUNCTION(Exec)
 	void CosmSwarmFocus(FName Id);
 	void FocusSwarmVessel(FName Id);
 	UFUNCTION(Exec)
 	void CosmSwarmWarpTest();
-	FTimerHandle SwarmWarpTestTimer;
-	int32 SwarmWarpTestStep = 0;
-	void RunSwarmWarpTestStep();
 
 	UFUNCTION(Exec)
 	void CosmArchTab(int32 Index);
@@ -562,7 +550,6 @@ protected:
 	void ReleaseFlightWarpForSwitch();
 	FCosmVesselFlightState& GetFlightState();
 	const FCosmVesselFlightState& GetFlightState() const;
-	void RegisterDefaultMappings();
 
 	void OnTimeWarpUp();
 	void OnTimeWarpDown();
@@ -640,7 +627,6 @@ protected:
 	void OnToggleArchWindow();
 	void ApplyArchInputMode();
 	bool IsArchWindowPointerOver() const;
-	void WriteArchitectureDump() const;
 	TSharedPtr<SCosmArchWindow> ArchWindow;
 	double LastArchInputModeSec = -1.0;
 	bool bArchInputModeActive = false;
@@ -760,10 +746,7 @@ protected:
 
 	/** Update shared-world terrain and ground contact for the controlled vessel. */
 	void UpdateSeamlessSurfaceMap(float DeltaSeconds);
-	void RefreshCameraMode(const class AVessel& Vessel, const struct FCosmBodyInfo& Info, double AltitudeM);
 	void ApplyCameraInputMode();
-	void CycleCameraViewMode();
-	void UpdateAnchoredCamera(float DeltaSeconds);
 
 	bool bEnableSeamlessSurfacePatch = true;
 
@@ -784,7 +767,6 @@ protected:
 	void IssueEntryHandoff();
 
 	/** Draw the known ground site + its global cube-sphere tile from orbit. */
-	void DrawSurfaceSiteMarker();
 
 	bool bEntryHandoffArmed = false;
 	bool bEntryHandoffIssued = false;
@@ -849,7 +831,6 @@ protected:
 	/** QA: hold the vessel at this altitude above terrain (km); 0 = off. */
 	float CosmHoldAltitudeKm = 0.0f;
 	/** QA: start the anchored camera looking almost straight down. */
-	bool bCosmLookDown = false;
 	double LastTouchdownLogTime = -1000.0;
 	FVector SeamlessTouchdownDir = FVector(0.0, 0.0, 1.0);
 	double SeamlessTouchdownRadiusM = 0.0;
@@ -940,10 +921,6 @@ protected:
 	double DemoLastObjectiveTime = -100.0;
 	FTimerHandle DemoSetupTimer;
 	bool SetupDemoBase();
-	FTimerHandle DemoExperienceTimer;
-	int32 DemoExperienceStep = 0;
-	int32 DemoExperienceFailures = 0;
-	void RunDemoExperienceStep();
 
 	/** Temporary on-screen console opener. */
 	void CreateDevConsoleOverlay();
@@ -980,17 +957,14 @@ protected:
 	 *  restores right-drag. */
 	bool bUseLeftMouseLook = true;
 
-	/** Camera state machine: Auto / surface-free / north-up orbital / chase. */
-	ECosmCameraViewMode RequestedCameraMode = ECosmCameraViewMode::Auto;
-	ECosmCameraViewMode EffectiveCameraMode = ECosmCameraViewMode::Auto;
-	double CameraYawDeg = 0.0;
-	double CameraPitchDeg = -15.0;
-	bool bCameraAnchorValid = false;
-	bool bEvaCameraMode = false;   // captured free/orbital input (no cursor/panel)
-	bool bLastClosedOrbit = false;
-	bool bLastLowCamera = false;
-
-
 private:
-	static bool bDefaultMappingsRegistered;
+	friend class UCosmDevCommands;
+	friend class UCosmInputRouterComponent;
+
+	UPROPERTY()
+	TObjectPtr<UCosmCameraRigComponent> CameraRig;
+	UPROPERTY()
+	TObjectPtr<UCosmDevCommands> DevCommands;
+	UPROPERTY()
+	TObjectPtr<UCosmInputRouterComponent> InputRouter;
 };
