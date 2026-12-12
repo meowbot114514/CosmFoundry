@@ -750,7 +750,7 @@ void ACosmSurfaceRocket::TriggerLaunchHandoff()
 		TEXT("CosmLaunch: handing off %s at %.1f km datum (t=%.3f s), stage=%d fuel=%.1f kg, v=%s m/s"),
 		*Snapshot.BodyName.ToString(), Snapshot.DatumAltitudeM / 1000.0,
 		Snapshot.EpochSec, Snapshot.Stage, Snapshot.FuelKg, *Snapshot.BodyVelocityMps.ToString());
-	UGameplayStatics::OpenLevel(this, FName(CosmSurface::TransitionLevel));
+	UGameplayStatics::OpenLevel(this, FName(CosmSurface::TransitionLevel), true, TEXT("CosmReturningFlight"));
 }
 
 void ACosmSurfaceRocket::SetTestAltitude(double AltitudeM)

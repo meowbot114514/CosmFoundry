@@ -2,6 +2,7 @@
 #include "CosmEncounterWindow.h"
 
 #include "CosmArchTrace.h"
+#include "CosmCommandAuthority.h"
 #include "CosmKepler.h"
 #include "CosmLambert.h"
 #include "CosmOrbitSubsystem.h"
@@ -195,6 +196,17 @@ namespace
 		if (State.AutoTransferPhase != 2 || !State.ActiveTransferPlan.bValid)
 		{
 			return 100000.0;
+		}
+		// A parent return starts inside the target's SOI. Limit the outward
+		// crossing of the moon instead of holding the whole coast at 1x.
+		if (State.ActiveTransferPlan.bTargetIsCenter)
+		{
+			FCosmBodyInfo Moon;
+			FVector R, V;
+			if (Vessel->GetVelocityReferenceBody() != State.ActiveTransferPlan.OriginBody
+				|| !Orbit->GetBodyInfo(State.ActiveTransferPlan.OriginBody, Moon)
+				|| !Vessel->GetBodyRelativeState(Moon.Handle, R, V)) { return 1.0; }
+			return FMath::Clamp((Moon.SOIRadiusM - R.Size()) / FMath::Max(1.0, V.Size()), 1.0, 1000.0);
 		}
 		FCosmBodyInfo Target;
 		FVector PositionM, VelocityMps;
@@ -496,7 +508,8 @@ namespace
 			Elements.MeanAnomalyAtEpoch,
 			Elements.EpochTimeSec,
 			Now, ToPe, RPe / 1000.0);
-		const double SafeR = Moon.SurfaceRadiusM + 5000.0;
+		const bool bParentReturn = State.bAutoTransferActive && State.ActiveTransferPlan.bTargetIsCenter;
+		const double SafeR = Moon.SurfaceRadiusM + 5000.0 + (bParentReturn ? Moon.AtmosphereTopM : 0.0);
 		if (RPe < SafeR)
 		{
 			OutMessage = FString::Printf(
@@ -524,7 +537,9 @@ namespace
 		const double CaptureApR = FMath::Min(
 			FMath::Max(RPe * 4.0, RPe + 50000.0),
 			FMath::Max(RPe + 1000.0, Moon.SOIRadiusM * 0.85));
-		const double CaptureA = 0.5 * (RPe + CaptureApR);
+		// Returning ships are already on bound parent ellipses. Circularize
+		// directly instead of first raising their apoapsis back to the moon.
+		const double CaptureA = bParentReturn ? RPe : 0.5 * (RPe + CaptureApR);
 		const double VPe = FMath::Sqrt(
 			Moon.GM * (2.0 / RPe - 1.0 / CaptureA));
 		const FVector Dv = Prograde * VPe - BaseState.VelMps;
@@ -585,7 +600,9 @@ namespace
 		const double PeNowM = Elements.SemiMajorAxisM
 			* (1.0 - Elements.Eccentricity);
 		const double SafeRM = Moon.SurfaceRadiusM + FMath::Max(Moon.SafeWarpAltitudeM, 5000.0);
-		if (!FMath::IsFinite(PeNowM) || PeNowM >= SafeRM)
+		const bool bCorrectReturn = State.ActiveTransferPlan.bTargetIsCenter
+			&& FMath::Abs(PeNowM - CosmTransferPlanner::ParkingRadiusForBody(Moon)) > 25000.0;
+		if (!FMath::IsFinite(PeNowM) || (!bCorrectReturn && PeNowM >= SafeRM))
 		{
 			return false;
 		}
@@ -622,6 +639,7 @@ namespace
 			+ 2.0 * Moon.GM * (1.0 / TargetPeM - 1.0 / RadiusM))
 			/ (FMath::Square(RadiusM / TargetPeM) - 1.0);
 		const double DeltaV = FMath::Sqrt(TangentialSpeedSquared) - FVector::DotProduct(V, That);
+		if (FMath::Abs(DeltaV) < 0.5) { return false; }
 
 		State.ActiveManeuverNode = FCosmManeuverNode();
 		State.bNodeBaseOverride = false;
@@ -1445,8 +1463,10 @@ namespace
 			State.ActiveManeuverNode.BasePosRelM.Size(), 1.0);
 		const double VHyp = FMath::Sqrt(
 			VInf.SizeSquared() + 2.0 * Origin.GM / R);
-		FVector VDesired = VInfDir * VHyp;
-		if (Plan.bOptimizedWindow && !CosmEncounterWindow::EscapeVelocity(
+		// Parent returns are targeted at the actual sphere boundary. Subtracting
+		// the moon's velocity gives the planned injection, not the asymptote.
+		FVector VDesired = Plan.bTargetIsCenter ? VInf : VInfDir * VHyp;
+		if (!Plan.bTargetIsCenter && Plan.bOptimizedWindow && !CosmEncounterWindow::EscapeVelocity(
 			{State.ActiveManeuverNode.BasePosRelM, State.ActiveManeuverNode.BaseVelRelM}, Origin.GM, VInf,
 			Origin.SurfaceRadiusM + Origin.AtmosphereTopM + 5000.0, VDesired))
 		{
@@ -2027,16 +2047,15 @@ namespace
 			{
 				if (Soi == State.ActiveTransferPlan.CenterBody)
 				{
-					if (!State.bAutoCenterNodeDone)
-					{
-						FCosmBodyInfo Center;
-						if (Orbit->GetBodyInfo(
-							State.ActiveTransferPlan.CenterBody, Center))
-						{
-							State.bAutoCenterNodeDone = true;
-							BeginCapture(Center);
-						}
-					}
+					if (Vessel->GetVelocityReferenceBody() != Soi) { return; }
+					if (!TryRaiseCapturePeriapsis(PlanTarget)) { BeginCapture(PlanTarget); }
+					return;
+				}
+				if (Now > State.ActiveTransferPlan.ArrivalTimeSec)
+				{
+					DisableAutoTransfer();
+					State.AutoTransferStatus = TEXT("Escape burn missed the return window");
+					ShowMessage(State.AutoTransferStatus, FColor::Orange);
 					return;
 				}
 				EngageCoastWarp();
@@ -2559,6 +2578,11 @@ namespace
 
 void UCosmFlightControlSubsystem::StartAutoTransfer(AVessel& Vessel, FCosmBodyHandle Target, ECosmFlightCommandSource Source)
 {
+	if (Source == ECosmFlightCommandSource::Pilot && !CosmCommandAuthority::CanCommand(Vessel))
+	{
+		if (!ReadState(&Vessel).bAutoTransferActive) { EditState(&Vessel).AutoTransferStatus = TEXT("No command link"); }
+		return;
+	}
 	if (ReadState(&Vessel).HasGuidanceTask()) { EditState(&Vessel).AutoTransferStatus = TEXT("Stop the active guidance before starting a transfer"); return; }
 	if (Source == ECosmFlightCommandSource::Pilot && ReadState(&Vessel).HasRunningScript()) { CancelMissionScript(Vessel); }
 	FCosmAutomaticTransfer Transfer(*this, Vessel, EditState(&Vessel), WarpVessel.Get() == &Vessel);
@@ -2594,6 +2618,10 @@ void UCosmFlightControlSubsystem::UpdateTransfers(bool bAdvance)
 	for (auto& Entry : States)
 	{
 		AVessel* Vessel = Entry.Key.Get();
+		if (Vessel && Entry.Value.Ascent && Entry.Value.Ascent->IsRunning())
+		{
+			Cap = FMath::Min(Cap, 4.0);
+		}
 		if (Vessel && Entry.Value.Rendezvous && Entry.Value.Rendezvous->IsRunning() && !Entry.Value.bNodeBurnActive)
 		{
 			const auto& Task = *Entry.Value.Rendezvous;

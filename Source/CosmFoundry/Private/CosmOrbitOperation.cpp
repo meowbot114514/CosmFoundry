@@ -1,5 +1,6 @@
 #include "CosmOrbitOperation.h"
 
+#include "CosmCommandAuthority.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmKepler.h"
 #include "CosmOrbitSubsystem.h"
@@ -84,6 +85,11 @@ namespace
 bool UCosmFlightControlSubsystem::QueueOrbitOperation(AVessel& Vessel, ECosmOrbitOperation Operation, double Target, FString& Result,
 	ECosmFlightCommandSource Source)
 {
+	if (Source == ECosmFlightCommandSource::Pilot && !CosmCommandAuthority::CanCommand(Vessel))
+	{
+		Result = TEXT("No command link");
+		return false;
+	}
 	const FCosmVesselFlightState& Current = ReadState(&Vessel);
 	if (Current.HasGuidanceTask() || Current.bNodeBurnActive || Current.bAutoTransferActive || Current.CompletedBurn || Current.bWarpToTargetActive
 		|| (Source != ECosmFlightCommandSource::Script && Current.HasRunningScript()))
