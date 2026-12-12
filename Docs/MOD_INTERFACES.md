@@ -46,7 +46,7 @@
 | `building` 建筑 | 建筑 ID、占地、坡度（度）、间距（米）、施工时间（s）、成本和每秒产耗。 | 建造界面列出已启用的建筑，`CosmColony` 应用放置、施工与产耗规则。 | [`UBuildingDefinition`](../Plugins/CosmColony/Source/CosmColony/Public/CosmColonyTypes.h) |
 | 资产引用 | 稳定的引用 ID，由内容目录交给资产解析。 | 样包复用已有的资产引用。自定义网格和材质随独立的 Cook 与资产发布契约接入。 | `UPartDefinition`、`UBuildingDefinition` 的现有表现字段 |
 
-零件定义通过 `base_part` 复用已有网格、连接与能力，允许覆盖 `display_name`、`dry_mass_kg`、`max_thrust_n`、`isp_s` 和 `fuel_capacity_kg`。内置 ID 接受 `cosmfoundry.base:` 前缀和旧 `PartId`。建筑定义使用 `footprint_m`、`max_slope_deg`、`min_spacing_m`、`build_time_s` 和按资源名称索引的 `build_cost`、`production_per_s`、`consumption_per_s`。星系与配方使用现有的 JSON 结构。
+零件定义通过 `base_part` 复用已有网格、连接与能力，允许覆盖 `display_name`、`dry_mass_kg`、`max_thrust_n`、`isp_s` 和 `fuel_capacity_kg`。`dry_mass_kg` 写入零件的物理配置（`Physics.DryMassKg`），外观（`Visual`：网格、材质、渲染尺寸、枢轴）沿用基础零件；其余物理/外观字段由内容包后续 schema 扩展。内置 ID 接受 `cosmfoundry.base:` 前缀和旧 `PartId`。建筑定义使用 `footprint_m`、`max_slope_deg`、`min_spacing_m`、`build_time_s` 和按资源名称索引的 `build_cost`、`production_per_s`、`consumption_per_s`。星系与配方使用现有的 JSON 结构。
 
 本地发动机样包及配方见 [样包目录](../Tests/Fixtures/Mods/example.flightpack)。
 

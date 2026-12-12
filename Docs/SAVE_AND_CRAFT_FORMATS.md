@@ -123,6 +123,15 @@ CosmSaveList
 -CosmSaveAfter=<seconds>
 ```
 
+### 零件定义快照
+
+`Vessels[].Parts[].StockGeneratedDefinition` 保存程序生成零件的 JSON 快照（`FJsonObjectConverter`，写入时跳过 `transient` 字段）。
+
+- 当前快照写 `Visual`、`Physics` 与 `bConfigMigrated`；飞行数据只从 `Physics` 读取，外观只从 `Visual` 读取。
+- schema ≤ 6 的快照只有 flat 字段 `dryMassKg`、`meshScaleM`、`shape`、`tint`、`wingAreaM2`、`liftCoefficient`。读档以不跳过 transient 的方式导入这些兼容字段，再调用 `MigrateLegacyConfig()` 写入 `Visual`/`Physics`。
+- 已迁移的快照（`bConfigMigrated = true`）不会二次迁移；字段缺失即视为旧快照。
+- VAB craft JSON 不变：仍只存 `part_id`、`loc_m`/`rot_deg`/`scale_m` 与分级，零件数值由目录或基础零件解析。
+
 ## 3. 生成缓存不是存档
 
 以下文件可由 seed/参数重建，不属于用户存档：
