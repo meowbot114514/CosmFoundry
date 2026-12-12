@@ -32,6 +32,19 @@ struct FCosmLandingSite
 	UPROPERTY(BlueprintReadWrite, Category = "Landing")
 	FVector Direction = FVector(0.0, 0.0, 1.0);
 
+	/**
+	 * Star direction in the planet's unrotated local frame at landing time.
+	 * Space and surface lighting both derive from this, so the sky matches the
+	 * orbit view instead of using a hard-coded sun angle.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Landing|Lighting")
+	FVector SunDirectionLocal = FVector(1.0, 0.0, 0.0);
+
+	/** Same star direction in universe space; the surface map projects it
+	 *  onto its own tangent basis so the azimuth is not degenerate. */
+	UPROPERTY(BlueprintReadWrite, Category = "Landing|Lighting")
+	FVector SunDirectionWorld = FVector(1.0, 0.0, 0.0);
+
 	UPROPERTY(BlueprintReadWrite, Category = "Landing")
 	int32 Seed = 0;
 

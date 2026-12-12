@@ -46,6 +46,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "CosmLocalMapActor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -58,6 +59,13 @@
 #include "Misc/Paths.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
+#include "UnrealClient.h"
+#include "CosmosLightingRig.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "EngineUtils.h"
+#include "CosmLocalMapActor.h"
 #include "Math/RandomStream.h"
 #include "Serialization/JsonSerializer.h"
 #include "Slate/SceneViewport.h"
@@ -1406,6 +1414,56 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Pressed, 1.0f));
 		return true;
 	});
+	Scenario->AddStep(TEXT("logging the surface lighting state"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld* World = Controller.GetWorld();
+		FString Info = FString::Printf(TEXT("SurfaceLight world=%s"), *World->GetMapName());
+		if (APawn* Pawn = Controller.GetPawn())
+		{
+			Info += FString::Printf(TEXT(" pawn=%s pawnPos=%s"), *Pawn->GetName(),
+				*Pawn->GetActorLocation().ToString());
+		}
+		for (TActorIterator<ACosmLocalMapActor> MapIt(World); MapIt; ++MapIt)
+		{
+			FVector BoundsOrigin;
+			FVector BoundsExtent;
+			MapIt->GetActorBounds(false, BoundsOrigin, BoundsExtent);
+			Info += FString::Printf(TEXT(" mapPos=%s boundsOrigin=%s boundsExtent=%s"),
+				*MapIt->GetActorLocation().ToString(),
+				*BoundsOrigin.ToString(), *BoundsExtent.ToString());
+		}
+		int32 RigCount = 0;
+		if (APlayerCameraManager* Camera = Controller.PlayerCameraManager)
+		{
+			Info += FString::Printf(TEXT(" camPos=%s camRot=%s"),
+				*Camera->GetCameraLocation().ToString(), *Camera->GetCameraRotation().ToString());
+		}
+		for (TActorIterator<ACosmosLightingRig> It(World); It; ++It)
+		{
+			++RigCount;
+			Info += FString::Printf(TEXT(" rigPos=%s"), *It->GetActorLocation().ToString());
+			if (UDirectionalLightComponent* Sun = It->GetSunLight())
+			{
+				Info += FString::Printf(TEXT(" sunI=%.1f sunRot=%s sunColor=%s"),
+					Sun->Intensity, *Sun->GetComponentRotation().ToString(),
+					*Sun->GetLightColor().ToString());
+			}
+			if (USkyLightComponent* Sky = It->GetSkyLight())
+			{
+				Info += FString::Printf(TEXT(" skyI=%.2f"), Sky->Intensity);
+			}
+			Info += FString::Printf(TEXT(" atmo=%d"), It->IsAtmosphereVisible() ? 1 : 0);
+		}
+		Info += FString::Printf(TEXT(" rigs=%d"), RigCount);
+		AddInfo(Info);
+		return true;
+	});
+	Scenario->AddStep(TEXT("capturing the surface EVA reference"), [this](ACosmPlayerController& Controller)
+	{
+		(void)Controller;
+		FScreenshotRequest::RequestScreenshot(FString(TEXT("SurfaceEva")), false, false);
+		return true;
+	});
 	Scenario->AddStep(TEXT("jump input raises the exterior character"), [this, Exterior](ACosmPlayerController& Controller)
 	{
 		UWorld& World = *Controller.GetWorld();
@@ -1434,6 +1492,13 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		TestNotNull(TEXT("A second EVA spawns a new exterior character"), Cast<ACosmEvaCharacter>(Controller.GetPawn()));
 		InvokeAction(*this, Controller, TEXT("ReturnToSurveyPawn"));
 		TestTrue(TEXT("Repeated EVA still boards the original vessel"), Controller.GetPawn() == Lander->Get());
+		return true;
+	});
+	Scenario->AddStep(TEXT("capturing the surface lighting reference"), [this](ACosmPlayerController& Controller)
+	{
+		(void)Controller;
+		// Render-only evidence for W04/W05; headless runs simply skip the capture.
+		FScreenshotRequest::RequestScreenshot(FString(TEXT("SurfaceLanding")), false, false);
 		return true;
 	});
 	AddCommand(Scenario);

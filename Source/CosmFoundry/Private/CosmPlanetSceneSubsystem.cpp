@@ -8,7 +8,13 @@
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "CosmBodyRotation.h"
 #include "Engine/World.h"
+
+static TAutoConsoleVariable<int32> CVarPlanetRotation(
+	TEXT("cosm.PlanetRotation"), 0,
+	TEXT("Rotate planet actors with their spin/tilt. Off until moon orbital elements are defined relative to the planet equator."),
+	ECVF_Default);
 
 void UCosmPlanetSceneSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -57,6 +63,16 @@ bool UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(
 		&& Planet->SampleSurface(Body, Info.UniverseTimeSec, PointUniM - Info.UniPosM, OutSample);
 }
 
+FQuat UCosmPlanetSceneSubsystem::GetEffectiveRotation(const UPlanetDefinition& Definition, double UniverseTimeSec)
+{
+	if (CVarPlanetRotation.GetValueOnGameThread() == 0)
+	{
+		return FQuat::Identity;
+	}
+	return FCosmBodyRotation::Evaluate(
+		Definition.RotationPeriodSec, Definition.AxialTiltDeg, UniverseTimeSec);
+}
+
 void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 {
 	UWorld* World = GetWorld();
@@ -73,6 +89,16 @@ void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 			if (Orbit->GetBodyPosition(FCosmBodyHandle{Entry.Key}, Position))
 			{
 				Planet->SetUniversePosMeters(Position);
+			}
+			FCosmBodyInfo Info;
+			if (const UPlanetDefinition* Def = Planet->GetPlanetDefinition())
+			{
+				FQuat AppliedRotation = FQuat::Identity;
+				if (Orbit->GetBodyInfo(FCosmBodyHandle{Entry.Key}, Info))
+				{
+					AppliedRotation = GetEffectiveRotation(*Def, Info.UniverseTimeSec);
+				}
+				Planet->SetUniverseRotation(AppliedRotation);
 			}
 		}
 	}

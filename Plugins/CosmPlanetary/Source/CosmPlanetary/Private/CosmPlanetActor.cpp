@@ -296,6 +296,20 @@ void ACosmPlanetActor::SetUniversePosMeters(const FVector& InUniM)
 	UpdateVisualState();
 }
 
+void ACosmPlanetActor::SetUniverseRotation(const FQuat& Rotation)
+{
+	// Rotate the actor (not just SceneRoot): VAB site selection and colony
+	// placement read GetActorQuat() to map between world and planet-local
+	// directions, so the body's spin must be visible there. Lighting is owned
+	// by ACosmosLightingRig and no longer attached to this actor.
+	SetActorRotation(Rotation.GetNormalized());
+}
+
+FQuat ACosmPlanetActor::GetUniverseRotation() const
+{
+	return GetActorRotation().Quaternion();
+}
+
 void ACosmPlanetActor::UpdateVisualState()
 {
 	const double RadiusM = GetRadiusMeters();

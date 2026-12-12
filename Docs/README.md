@@ -15,6 +15,9 @@
 - [版本管理](VERSIONING.md)
 - [存档与飞船配方格式](SAVE_AND_CRAFT_FORMATS.md)
 - [世界尺度与数值设计](WorldScale.md)
+- [真实尺度方案（提案）](WorldScale_Real.md)
+- [星球光照系统诊断](Lighting_System.md)
+- [待完成事项总览（两方统一）](PENDING_WORK.md)
 
 ## 测试版玩法
 

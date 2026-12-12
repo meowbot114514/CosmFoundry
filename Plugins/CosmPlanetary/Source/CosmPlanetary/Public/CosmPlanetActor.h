@@ -91,6 +91,16 @@ public:
 	/** Applies a centre from the scene's ephemeris binding. */
 	void SetUniversePosMeters(const FVector& InUniM);
 
+	/**
+	 * Body spin/tilt. Rotates the whole actor so GetActorQuat() stays the
+	 * world<->planet-local mapping used by the VAB and colony placement.
+	 * Lighting does not hang off this actor (ACosmosLightingRig owns it).
+	 */
+	void SetUniverseRotation(const FQuat& Rotation);
+
+	/** Current visual spin (identity until the scene subsystem syncs). */
+	FQuat GetUniverseRotation() const;
+
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusMeters() const;
 

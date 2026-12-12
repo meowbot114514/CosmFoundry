@@ -1579,4 +1579,156 @@ bool FCosmVabReleaseOrderTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmWarpTimeAccountingTest, "CosmFoundry.Warp.HighRateTimeAccounting",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmWarpTimeAccountingTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	struct FCase { double Rate; float Dt; int32 Frames; double Expected; };
+	const FCase Cases[] = {
+		{1000.0, 1.0f / 60.0f, 600, 10000.0},
+		{10000.0, 1.0f / 60.0f, 600, 100000.0},
+		{100000.0, 1.0f / 30.0f, 300, 1000000.0},
+	};
+
+	for (const FCase& Case : Cases)
+	{
+		UCosmTimeSubsystem* Time = NewObject<UCosmTimeSubsystem>(GetTransientPackage());
+		if (!TestNotNull(TEXT("Time subsystem"), Time))
+		{
+			return true;
+		}
+		Time->SetWarpRate(Case.Rate);
+		double Total = 0.0;
+		for (int32 Frame = 0; Frame < Case.Frames; ++Frame)
+		{
+			Total += Time->AdvanceAndGetDelta(Case.Dt);
+		}
+		TestTrue(*FString::Printf(TEXT("Rate %.0f advances %.0f s (got %.3f)"),
+			Case.Rate, Case.Expected, Total),
+			FMath::IsNearlyEqual(Total, Case.Expected, Case.Expected * 1.0e-4));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmWarpBacklogCancelTest, "CosmFoundry.Warp.BacklogCancelledOnSlowdown",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmWarpBacklogCancelTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UCosmTimeSubsystem* Time = NewObject<UCosmTimeSubsystem>(GetTransientPackage());
+	if (!TestNotNull(TEXT("Time subsystem"), Time))
+	{
+		return true;
+	}
+
+	// One 0.1 s frame at 100000x requests 10000 s; the frame hands 8000 to the
+	// simulation and carries 2000 s.
+	Time->SetWarpRate(100000.0);
+	const double First = Time->AdvanceAndGetDelta(0.1f);
+	TestEqual(TEXT("Frame budget caps the advance"), First, 8000.0, 1.0e-6);
+	TestTrue(TEXT("Remainder is carried"), Time->GetPendingUniverseSec() > 1000.0);
+
+	// Dropping the rate (flight safety cap) must cancel the old backlog; the
+	// next frame advances only the new rate's worth.
+	Time->SetFlightWarpRateCap(1.0);
+	const double Second = Time->AdvanceAndGetDelta(1.0f / 60.0f);
+	TestTrue(TEXT("Slowdown frame advances about one 60 FPS step"), Second <= 0.02 + 1.0e-9);
+	TestEqual(TEXT("Backlog cleared"), Time->GetPendingUniverseSec(), 0.0, 1.0e-9);
+	TestTrue(TEXT("Cancellation is recorded"), Time->GetCancelledUniverseSec() > 1000.0);
+
+	// Re-writing the same rate must not throw away a fresh backlog. Restore the
+	// flight cap first: the slowdown above left it at 1x, so the old version of
+	// this block compared two zero backlogs and proved nothing.
+	Time->SetFlightWarpRateCap(100000.0);
+	Time->SetWarpRate(100000.0);
+	Time->AdvanceAndGetDelta(0.1f);
+	const double Pending = Time->GetPendingUniverseSec();
+	TestTrue(TEXT("Fresh backlog exists before the same-rate write"), Pending > 1000.0);
+	const double CancelledBefore = Time->GetCancelledUniverseSec();
+	Time->SetWarpRate(100000.0);
+	TestEqual(TEXT("Same-rate write keeps the backlog"), Time->GetPendingUniverseSec(), Pending, 1.0e-6);
+	TestEqual(TEXT("Same-rate write does not add to the cancelled total"),
+		Time->GetCancelledUniverseSec(), CancelledBefore, 1.0e-6);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmWarpEventTruncationTest, "CosmFoundry.Warp.EventTruncation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmWarpEventTruncationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UCosmTimeSubsystem* Time = NewObject<UCosmTimeSubsystem>(GetTransientPackage());
+	if (!TestNotNull(TEXT("Time subsystem"), Time))
+	{
+		return true;
+	}
+	Time->SetWarpRate(1000.0);
+	// The clock may not step past the registered ignition even though the
+	// frame requested a full 1000 s.
+	const uint64 EventHandle = Time->RegisterEvent(500.0);
+	const double First = Time->AdvanceAndGetDelta(1.0f);
+	TestEqual(TEXT("Step stops exactly at the event"), First, 500.0, 1.0e-6);
+	TestEqual(TEXT("Universe time sits on the event"), Time->GetUniverseTime(), 500.0, 1.0e-6);
+
+	// The tail is carried, not dropped: after the owner clears the event the
+	// clock resumes at full rate.
+	Time->UnregisterEvent(EventHandle);
+	Time->AdvanceAndGetDelta(1.0f);
+	TestEqual(TEXT("Clock resumes after the event"), Time->GetUniverseTime(), 2000.0, 1.0e-6);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmWarpMultiVesselEventsTest, "CosmFoundry.Warp.MultiVesselEvents",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmWarpMultiVesselEventsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UCosmTimeSubsystem* Time = NewObject<UCosmTimeSubsystem>(GetTransientPackage());
+	if (!TestNotNull(TEXT("Time subsystem"), Time))
+	{
+		return true;
+	}
+	Time->SetWarpRate(1000.0);
+
+	// Registered out of order; the clock stops at the earliest each time.
+	const uint64 A = Time->RegisterEvent(500.0);
+	const uint64 B = Time->RegisterEvent(1200.0);
+	const uint64 C = Time->RegisterEvent(3000.0);
+	Time->AdvanceAndGetDelta(1.0f);
+	TestEqual(TEXT("First stop is the earliest event"), Time->GetUniverseTime(), 500.0, 1.0e-6);
+
+	Time->UnregisterEvent(A);
+	Time->AdvanceAndGetDelta(1.0f);
+	TestEqual(TEXT("Cancelling A leaves B as the next stop"), Time->GetUniverseTime(), 1200.0, 1.0e-6);
+
+	Time->UnregisterEvent(B);
+	Time->AdvanceAndGetDelta(1.0f);
+	TestEqual(TEXT("Cancelling B leaves C"), Time->GetUniverseTime(), 3000.0, 1.0e-6);
+
+	// Same-time events: both are per-owner registrations and coexist.
+	UCosmTimeSubsystem* Time2 = NewObject<UCosmTimeSubsystem>(GetTransientPackage());
+	Time2->SetWarpRate(1000.0);
+	Time2->RegisterEvent(500.0);
+	Time2->RegisterEvent(500.0);
+	Time2->AdvanceAndGetDelta(1.0f);
+	TestEqual(TEXT("Two events at the same instant stop the clock once"), Time2->GetUniverseTime(), 500.0, 1.0e-6);
+
+	// Rescheduling moves only that owner's event.
+	UCosmTimeSubsystem* Time3 = NewObject<UCosmTimeSubsystem>(GetTransientPackage());
+	Time3->SetWarpRate(1000.0);
+	const uint64 Move = Time3->RegisterEvent(3000.0);
+	Time3->UpdateEvent(Move, 200.0);
+	Time3->AdvanceAndGetDelta(1.0f);
+	TestEqual(TEXT("Updated event replaces the original time"), Time3->GetUniverseTime(), 200.0, 1.0e-6);
+	Time3->ClearAllEvents();
+	Time3->AdvanceAndGetDelta(1.0f);
+	// The 800 s carried from the truncated frame is spent first, then the new 1000 s.\n	TestEqual(TEXT("Cleared events no longer truncate"), Time3->GetUniverseTime(), 2000.0, 1.0e-6);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -8,6 +8,12 @@
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
 #include "CosmVesselAssembler.h"
+#include "CosmVesselSimulationSubsystem.h"
+#include "CosmVesselPartCatalog.h"
+#include "CosmVesselTypes.h"
+#include "CosmSun.h"
+#include "CosmKepler.h"
+#include "HAL/IConsoleManager.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -1129,6 +1135,257 @@ bool FCosmPerfColonyTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 	AddCommand(new FCosmPerfColonyCommand(*this));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmPerfSolarFleetTest, "CosmFoundry.Performance.SolarFleet",
+	ScenarioWorldFlags)
+bool FCosmPerfSolarFleetTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UWorld* World = FindPerfGameWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmVesselSimulationSubsystem* Sim = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	FCosmBodyInfo Home;
+	if (!Orbit || !Sim || !Time || !FindHomeBody(Orbit, Home))
+	{
+		AddInfo(TEXT("SolarFleet: no game world"));
+		return true;
+	}
+
+	auto* Definition = NewObject<UVesselDefinition>();
+	for (FName Id : {FName(TEXT("battery_s")), FName(TEXT("probe_octo")), FName(TEXT("solar_s"))})
+	{
+		auto& Mount = Definition->Parts.AddDefaulted_GetRef();
+		Mount.Part = CosmPartCatalog::CreatePart(Definition, Id);
+		Mount.Stage = Id == TEXT("battery_s") ? 0 : 1;
+	}
+
+	FOrbitalElements Elements;
+	Elements.SemiMajorAxisM = Home.SurfaceRadiusM + 300000.0;
+	Elements.Eccentricity = 0.0;
+	Elements.InclinationDeg = 10.0;
+	Elements.EpochTimeSec = Time->GetUniverseTime();
+
+	IConsoleVariable* CacheCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.SolarEphemerisCache"));
+	auto RunFleet = [&](int32 Count, double& OutMs, int64& OutQueries, int64& OutHits, double& OutCharge)
+	{
+		Sim->ClearStressRecords();
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			Sim->AddRecord(Definition, Elements, Home.Handle, {}, true, false);
+		}
+		Sim->UpdateOrbits(Elements.EpochTimeSec, true);
+		Orbit->ResetEphemerisQueryCounters();
+		const double StartSec = FPlatformTime::Seconds();
+		Sim->UpdateOrbits(Elements.EpochTimeSec + 600.0, true);
+		OutMs = (FPlatformTime::Seconds() - StartSec) * 1000.0;
+		OutQueries = Orbit->GetEphemerisQueryCount();
+		OutHits = Orbit->GetEphemerisCacheHitCount();
+		OutCharge = 0.0;
+		for (const FCosmVesselRecord& Record : Sim->GetRecords())
+		{
+			OutCharge += Record.ElectricalBus.ChargeEC;
+		}
+	};
+
+	for (int32 Count : {100, 1000})
+	{
+		CacheCVar->Set(1, ECVF_SetByGameSetting);
+		double OnMs = 0.0, OnCharge = 0.0;
+		int64 OnQueries = 0, OnHits = 0;
+		RunFleet(Count, OnMs, OnQueries, OnHits, OnCharge);
+
+		CacheCVar->Set(0, ECVF_SetByGameSetting);
+		double OffMs = 0.0, OffCharge = 0.0;
+		int64 OffQueries = 0, OffHits = 0;
+		RunFleet(Count, OffMs, OffQueries, OffHits, OffCharge);
+		CacheCVar->Set(1, ECVF_SetByGameSetting);
+
+		AddInfo(FString::Printf(
+			TEXT("SolarFleet %d: cache on %.2f ms (queries %lld, hits %lld, charge %.1f) | off %.2f ms (queries %lld, hits %lld, charge %.1f)"),
+			Count, OnMs, static_cast<long long>(OnQueries), static_cast<long long>(OnHits), OnCharge,
+			OffMs, static_cast<long long>(OffQueries), static_cast<long long>(OffHits), OffCharge));
+		TestEqual(FString::Printf(TEXT("Fleet %d charge is identical with and without the cache"), Count),
+			OnCharge, OffCharge, FMath::Max(1.0, OnCharge * 1.0e-6));
+		TestTrue(FString::Printf(TEXT("Fleet %d cache serves hits"), Count), OnHits > 0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBackgroundSolarOrbitTest, "CosmFoundry.Vessel.BackgroundSolarOrbit",
+	ScenarioWorldFlags)
+bool FCosmBackgroundSolarOrbitTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UWorld* World = FindPerfGameWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmVesselSimulationSubsystem* Sim = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	FCosmBodyInfo Home;
+	if (!Orbit || !Sim || !Time || !FindHomeBody(Orbit, Home))
+	{
+		AddInfo(TEXT("BackgroundSolarOrbit: no game world"));
+		return true;
+	}
+
+	auto* Definition = NewObject<UVesselDefinition>();
+	for (FName Id : {FName(TEXT("battery_s")), FName(TEXT("probe_octo")), FName(TEXT("solar_s"))})
+	{
+		auto& Mount = Definition->Parts.AddDefaulted_GetRef();
+		Mount.Part = CosmPartCatalog::CreatePart(Definition, Id);
+		Mount.Stage = Id == TEXT("battery_s") ? 0 : 1;
+	}
+
+	const double RadiusM = Home.SurfaceRadiusM + 300000.0;
+	const double PeriodSec = 2.0 * UE_DOUBLE_PI * FMath::Sqrt(
+		RadiusM * RadiusM * RadiusM / Home.GM);
+	FOrbitalElements Elements;
+	Elements.SemiMajorAxisM = RadiusM;
+	Elements.Eccentricity = 0.0;
+	Elements.InclinationDeg = 10.0;
+	Elements.EpochTimeSec = Time->GetUniverseTime();
+
+	Sim->ClearStressRecords();
+	const FName Id = Sim->AddRecord(Definition, Elements, Home.Handle, {}, true, false);
+	FCosmVesselRecord* Record = Sim->FindRecord(Id);
+	if (!Record)
+	{
+		AddInfo(TEXT("BackgroundSolarOrbit: record missing"));
+		return true;
+	}
+	// Fixture from the fix list: 10 EC/s, no load, plenty of battery space.
+	Record->ElectricalBus.CapacityEC = 1.0e6;
+	Record->ElectricalBus.ChargeEC = 0.0;
+	Record->ElectricalBus.SolarECPerSec = 10.0;
+	Record->ElectricalBus.StandbyECPerSec = 0.0;
+
+	// One full lap in a single backend update: the tangent sampler would keep
+	// the ship in sunlight and report ~30000 EC.
+	Sim->UpdateOrbits(Elements.EpochTimeSec, true);
+	Sim->UpdateOrbits(Elements.EpochTimeSec + PeriodSec, true);
+	const double Charge = Record->ElectricalBus.ChargeEC;
+
+	// Independent 0.1 s reference using the same ephemeris and eclipse model.
+	double LitSec = 0.0;
+	constexpr double Dt = 0.1;
+	for (double T = Elements.EpochTimeSec; T < Elements.EpochTimeSec + PeriodSec; T += Dt)
+	{
+		FCosmBodyInfo HomeAt;
+		FCosmBodyInfo StarAt;
+		CosmKepler::FOrbitalState State;
+		if (!Orbit->GetBodyInfoAtTime(Home.Handle, T, HomeAt)
+			|| !Orbit->GetBodyInfoAtTime(Orbit->GetRootBodyHandle(), T, StarAt)
+			|| !CosmKepler::SolveState(Elements, Home.GM, T, State))
+		{
+			continue;
+		}
+		const FVector Ship = HomeAt.UniPosM + State.PosM;
+		const double Visibility = 1.0 - CosmSun::EclipseFraction(
+			Ship, StarAt.UniPosM, HomeAt.UniPosM, Home.SurfaceRadiusM);
+		LitSec += Visibility * Dt;
+	}
+	const double Expected = 10.0 * LitSec;
+
+	AddInfo(FString::Printf(TEXT("BackgroundSolarOrbit: charge %.1f, reference %.1f, period %.0f s"),
+		Charge, Expected, PeriodSec));
+	TestTrue(TEXT("Backend record actually settled"), Charge > 0.0);
+	TestTrue(TEXT("Eclipse is accounted (not the tangent 30000 EC)"), Charge < 0.9 * 10.0 * PeriodSec);
+	TestEqual(TEXT("Backend matches the orbit-sampled reference"), Charge, Expected,
+		FMath::Max(1.0, Expected * 0.01));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSolarCacheMixedTest, "CosmFoundry.Vessel.SolarCacheMixed",
+	ScenarioWorldFlags)
+bool FCosmSolarCacheMixedTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UWorld* World = FindPerfGameWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmVesselSimulationSubsystem* Sim = World
+		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	FCosmBodyInfo Home;
+	if (!Orbit || !Sim || !Time || !FindHomeBody(Orbit, Home))
+	{
+		return true;
+	}
+
+	auto* Definition = NewObject<UVesselDefinition>();
+	for (FName Id : {FName(TEXT("battery_s")), FName(TEXT("probe_octo")), FName(TEXT("solar_s"))})
+	{
+		auto& Mount = Definition->Parts.AddDefaulted_GetRef();
+		Mount.Part = CosmPartCatalog::CreatePart(Definition, Id);
+		Mount.Stage = Id == TEXT("battery_s") ? 0 : 1;
+	}
+
+	const double BaseRadiusM = Home.SurfaceRadiusM + 400000.0;
+	const double EpochSec = Time->GetUniverseTime();
+	IConsoleVariable* CacheCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.SolarEphemerisCache"));
+
+	auto RunMixed = [&](bool bCache, TArray<double>& OutCharges)
+	{
+		CacheCVar->Set(bCache ? 1 : 0, ECVF_SetByGameSetting);
+		Sim->ClearStressRecords();
+		TArray<FName> Ids;
+		constexpr int32 Count = 100;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			FOrbitalElements Elements;
+			Elements.SemiMajorAxisM = BaseRadiusM + Index * 5000.0;
+			Elements.Eccentricity = 0.0;
+			Elements.InclinationDeg = 5.0 + Index * 0.2;
+			Elements.MeanAnomalyAtEpoch = 2.0 * UE_DOUBLE_PI * Index / Count;
+			Elements.EpochTimeSec = EpochSec;
+			Ids.Add(Sim->AddRecord(Definition, Elements, Home.Handle, {}, true, false));
+		}
+		for (const FName& Id : Ids)
+		{
+			if (FCosmVesselRecord* Record = Sim->FindRecord(Id))
+			{
+				Record->ElectricalBus.CapacityEC = 1.0e6;
+				Record->ElectricalBus.ChargeEC = 0.0;
+				Record->ElectricalBus.SolarECPerSec = 10.0;
+				Record->ElectricalBus.StandbyECPerSec = 0.0;
+			}
+		}
+		Sim->UpdateOrbits(EpochSec, true);
+		Sim->UpdateOrbits(EpochSec + 600.0, true);
+		OutCharges.Reset();
+		for (const FName& Id : Ids)
+		{
+			const FCosmVesselRecord* Record = Sim->FindRecord(Id);
+			OutCharges.Add(Record ? Record->ElectricalBus.ChargeEC : 0.0);
+		}
+	};
+
+	TArray<double> WithCache;
+	TArray<double> WithoutCache;
+	RunMixed(true, WithCache);
+	RunMixed(false, WithoutCache);
+	CacheCVar->Set(1, ECVF_SetByGameSetting);
+
+	TestEqual(TEXT("Mixed fleet keeps its record count"), WithCache.Num(), WithoutCache.Num());
+	int32 Mismatches = 0;
+	double Total = 0.0;
+	for (int32 Index = 0; Index < FMath::Min(WithCache.Num(), WithoutCache.Num()); ++Index)
+	{
+		if (!FMath::IsNearlyEqual(WithCache[Index], WithoutCache[Index], 1.0e-6))
+		{
+			++Mismatches;
+		}
+		Total += WithCache[Index];
+	}
+	AddInfo(FString::Printf(TEXT("SolarCacheMixed: %d ships, total %.1f EC, mismatches %d"),
+		WithCache.Num(), Total, Mismatches));
+	TestEqual(TEXT("Every mixed-orbit ship matches the uncached result"), Mismatches, 0);
 	return true;
 }
 

@@ -47,6 +47,18 @@ public:
 	/** Sample at the caller's state epoch without changing the published snapshot. */
 	bool GetBodyInfoAtTime(const FCosmBodyHandle& Handle, double UniverseTimeSec, FCosmBodyInfo& OutInfo) const;
 
+	/**
+	 * Bracket a fleet-wide settlement pass. Repeated (body, epoch-quantized)
+	 * samples are served from a frame-local cache, so a swarm that shares
+	 * sample times does not re-solve the same Kepler problem per ship.
+	 */
+	void BeginEphemerisCache();
+	void EndEphemerisCache();
+	/** Total GetBodyInfoAtTime lookups (misses + hits) since the last reset. */
+	int64 GetEphemerisQueryCount() const { return EphemerisQueries; }
+	int64 GetEphemerisCacheHitCount() const { return EphemerisCacheHits; }
+	void ResetEphemerisQueryCounters() const { EphemerisQueries = 0; EphemerisCacheHits = 0; }
+
 	FCosmEphemerisUpdated& OnEphemerisUpdated() { return EphemerisUpdated; }
 
 	/** Snapshot of all registered bodies (map view / UI). */
@@ -98,6 +110,10 @@ private:
 	void FeedFrameAnchor();
 
 	TMap<int32, FCosmBodyRecord> Bodies;
+	mutable TMap<uint64, FCosmBodyInfo> EphemerisCache;
+	mutable int64 EphemerisQueries = 0;
+	mutable int64 EphemerisCacheHits = 0;
+	mutable bool bEphemerisCacheActive = false;
 	FCosmEphemerisUpdated EphemerisUpdated;
 
 	FCosmBodyHandle RootHandle;

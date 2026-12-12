@@ -12,6 +12,8 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DirectionalLight.h"
+#include "CosmosLightingRig.h"
+#include "CosmosLightingSubsystem.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Light.h"
@@ -749,47 +751,21 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 	}
 
 	const FVector SunDir = PlanetUniPosM.GetSafeNormal();
-	const FRotator SunRot = FRotationMatrix::MakeFromX(SunDir).Rotator();
-	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(
-		ADirectionalLight::StaticClass(),
-		FTransform(SunRot, FVector::ZeroVector, FVector::OneVector)))
+	if (ACosmosLightingRig* Rig = World->SpawnActor<ACosmosLightingRig>(
+		ACosmosLightingRig::StaticClass(), FTransform::Identity))
 	{
-		Sun->Tags.Add(TEXT("CosmOwned"));
-		if (ULightComponent* LightComp = Sun->GetLightComponent())
+		Rig->Tags.Add(TEXT("CosmOwned"));
+		Rig->InitializeRig(SunDir, SunColor, StarIntensity);
+		Rig->SetActorLocation(Origin->ToWorldCm(PlanetUniPosM));
+		if (PlanetDef && PlanetDef->Atmosphere.bHasAtmosphere)
 		{
-			LightComp->SetMobility(EComponentMobility::Movable);
-			LightComp->SetIntensity(StarIntensity);
-			LightComp->SetLightColor(SunColor);
-			if (UDirectionalLightComponent* DirComp = Cast<UDirectionalLightComponent>(LightComp))
-			{
-				DirComp->SetAtmosphereSunLight(true);
-				DirComp->SetAtmosphereSunLightIndex(0);
-				// The renderer warns when two directional lights compete for
-				// forward shading/translucency. The star is the authoritative
-				// key light; the night fill is deferred-only.
-				DirComp->SetForwardShadingPriority(1);
-			}
+			Rig->ConfigurePlanetAtmosphere(
+				PlanetDef->RadiusMeters / 1000.0,
+				(PlanetDef->RadiusMeters + FMath::Max(PlanetDef->Atmosphere.TopAltitudeMeters, 10000.0)) / 1000.0);
 		}
-	}
-
-	// Night-side fill: KSP keeps the dark side readable instead of pure black.
-	// A shadowless, low-intensity directional light opposite the sun gives the
-	// terrain a cool ambient without flattening the day side.
-	const FRotator FillRot = FRotationMatrix::MakeFromX(-SunDir).Rotator();
-	if (ADirectionalLight* Fill = World->SpawnActor<ADirectionalLight>(
-		ADirectionalLight::StaticClass(),
-		FTransform(FillRot, FVector::ZeroVector, FVector::OneVector)))
-	{
-		Fill->Tags.Add(TEXT("CosmOwned"));
-		if (UDirectionalLightComponent* FillComp =
-			Cast<UDirectionalLightComponent>(Fill->GetLightComponent()))
+		if (UCosmosLightingSubsystem* Lighting = World->GetSubsystem<UCosmosLightingSubsystem>())
 		{
-			FillComp->SetMobility(EComponentMobility::Movable);
-			FillComp->SetIntensity(0.35f);
-			FillComp->SetLightColor(FLinearColor(0.55f, 0.68f, 1.0f));
-			FillComp->SetCastShadows(false);
-			FillComp->SetAtmosphereSunLight(false);
-			FillComp->SetForwardShadingPriority(0);
+			Lighting->SetEnabled(true);
 		}
 	}
 
@@ -958,48 +934,14 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 		}
 	}
 
-	// ---------------- atmosphere for the home world ----------------
+	// ---------------- atmosphere + sky light live in the lighting rig ----------------
 	if (HomePlanetActor && PlanetDef && PlanetDef->Atmosphere.bHasAtmosphere)
 	{
-		if (ASkyAtmosphere* Sky = World->SpawnActor<ASkyAtmosphere>())
-		{
-			Sky->Tags.Add(TEXT("CosmOwned"));
-			if (USkyAtmosphereComponent* Atmosphere = Sky->GetComponent())
-			{
-				Atmosphere->SetMobility(EComponentMobility::Movable);
-			}
-			Sky->AttachToActor(HomePlanetActor, FAttachmentTransformRules::KeepRelativeTransform);
-			Sky->SetActorRelativeLocation(FVector::ZeroVector);
-			Sky->SetActorRelativeRotation(FRotator::ZeroRotator);
+		// ACosmosLightingRig owns the atmosphere (PlanetCenterAtComponentTransform)
+		// and the real-time sky light; see the rig spawn above.
+	}
 
-			if (USkyAtmosphereComponent* Atmosphere = Sky->GetComponent())
-			{
-				Atmosphere->TransformMode = ESkyAtmosphereTransformMode::PlanetCenterAtComponentTransform;
-				Atmosphere->SetBottomRadius(static_cast<float>(PlanetDef->RadiusMeters / 1000.0));
-				Atmosphere->SetAtmosphereHeight(
-					static_cast<float>(FMath::Max(PlanetDef->Atmosphere.TopAltitudeMeters, 10000.0) / 1000.0));
-				Atmosphere->SetGroundAlbedo(FColor(45, 65, 85));
-			}
-		}
-
-		if (ASkyLight* SkyLight = World->SpawnActor<ASkyLight>())
-		{
-			SkyLight->Tags.Add(TEXT("CosmOwned"));
-			if (USkyLightComponent* SkylightComp = SkyLight->GetLightComponent())
-			{
-				SkylightComp->SetMobility(EComponentMobility::Movable);
-			}
-			SkyLight->AttachToActor(HomePlanetActor, FAttachmentTransformRules::KeepRelativeTransform);
-			SkyLight->SetActorRelativeLocation(DayDir * ((PlanetDef->RadiusMeters + 30000.0) * 100.0));
-			SkyLight->SetActorRelativeRotation(FRotationMatrix::MakeFromZ(DayDir).Rotator());
-
-			if (USkyLightComponent* SkyLightComp = SkyLight->GetLightComponent())
-			{
-				SkyLightComp->bRealTimeCapture = true;
-				SkyLightComp->SetIntensity(0.5f);
-				SkyLightComp->RecaptureSky();
-			}
-		}
+	// The atmosphere and sky light live in ACosmosLightingRig (see the rig spawn above).
 
 		// Stable exposure/contrast for the compact system: keep the engine's
 		// auto exposure and bias it slightly down.
@@ -1031,7 +973,6 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 			Settings.bOverride_ColorSaturation = true;
 			Settings.ColorSaturation = FVector4(1.15f, 1.15f, 1.15f, 1.0f);
 		}
-	}
 
 	// Other atmosphere-bearing planets get their own sky shell. Keeping one
 	// atmosphere per planet (rather than reusing the home world's component)
@@ -1051,6 +992,11 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 		}
 		ACosmPlanetActor* PlanetActor = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), *Handle);
 		if (!PlanetActor)
+		{
+			continue;
+		}
+		// The home world's atmosphere belongs to ACosmosLightingRig.
+		if (PlanetActor == HomePlanetActor)
 		{
 			continue;
 		}
@@ -1342,32 +1288,37 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 	// ---------------- local sky / sun / exposure ----------------
 	const bool bHasAtmosphere = Site.AtmosphereTopM > 0.0;
 
-	const FTransform SunTransform(
-		FRotator(-48.0, 35.0, 0.0), FVector::ZeroVector, FVector::OneVector);
-	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(
-		ADirectionalLight::StaticClass(), SunTransform, SpawnParams))
+	// Shared with the orbit lighting: the landing record carries the star
+	// direction in universe space; the local map projects it onto its own
+	// tangent basis (X/Y the ground plane, Z up), which keeps the azimuth well
+	// defined even when the site normal is +X.
+	FVector SunDirectionTile = Site.SunDirectionWorld.GetSafeNormal();
+	if (LocalMap && !SunDirectionTile.IsNearlyZero())
 	{
-		Sun->Tags.Add(TEXT("CosmOwned"));
-		if (ULightComponent* LightComp = Sun->GetLightComponent())
-		{
-			LightComp->SetMobility(EComponentMobility::Movable);
-			// The surface map is a local patch and the fixed exposure needs
-			// more key light than the space world to keep the daytime forest
-			// readable.
-			const float StarScale = Session
-				? FMath::Clamp(Session->StarLightIntensity / 6.0f, 0.6f, 1.6f)
-				: 1.0f;
-			LightComp->SetIntensity(12.0f * StarScale);
-			LightComp->SetLightColor(Session
-				? FMath::Lerp(FLinearColor::White, Session->StarLightColor, 0.40f)
-				: FLinearColor(1.0f, 0.96f, 0.88f));
-			if (UDirectionalLightComponent* DirComp = Cast<UDirectionalLightComponent>(LightComp))
-			{
-				DirComp->SetAtmosphereSunLight(true);
-				DirComp->SetAtmosphereSunLightIndex(0);
-				DirComp->SetForwardShadingPriority(1);
-			}
-		}
+		SunDirectionTile = LocalMap->ToTileVector(SunDirectionTile).GetSafeNormal();
+	}
+	if (SunDirectionTile.IsNearlyZero())
+	{
+		SunDirectionTile = FVector(0.0, 0.0, 1.0);
+	}
+	// Directional lights take the light travel direction; flip the whole
+	// vector once here instead of converting through elevation/azimuth (which
+	// only flips the vertical component).
+	const FVector SunLightDirection = -SunDirectionTile.GetSafeNormal();
+
+	const float SurfaceStarScale = Session
+		? FMath::Clamp(Session->StarLightIntensity / 6.0f, 0.6f, 1.6f)
+		: 1.0f;
+	if (ACosmosLightingRig* SurfaceRig = World->SpawnActor<ACosmosLightingRig>(
+		ACosmosLightingRig::StaticClass(), FTransform::Identity, SpawnParams))
+	{
+		SurfaceRig->Tags.Add(TEXT("CosmOwned"));
+		SurfaceRig->InitializeRig(
+			SunLightDirection,
+			Session ? FMath::Lerp(FLinearColor::White, Session->StarLightColor, 0.40f)
+				: FLinearColor(1.0f, 0.96f, 0.88f),
+			12.0f * SurfaceStarScale);
+		SurfaceRig->SetSkyIntensity(bHasAtmosphere ? 1.2f : 0.25f);
 	}
 
 	if (bHasAtmosphere)
@@ -1393,21 +1344,6 @@ void ACosmFoundryGameMode::SetupSurfaceWorld()
 					static_cast<float>(LocalTopM / 1000.0));
 				Atmosphere->SetGroundAlbedo(FColor(72, 92, 62));
 			}
-		}
-	}
-
-	const FTransform SkyLightTransform(
-		FRotator::ZeroRotator, FVector(0.0, 0.0, 500.0), FVector::OneVector);
-	if (ASkyLight* SkyLight = World->SpawnActor<ASkyLight>(
-		ASkyLight::StaticClass(), SkyLightTransform, SpawnParams))
-	{
-		SkyLight->Tags.Add(TEXT("CosmOwned"));
-		if (USkyLightComponent* SkyLightComp = SkyLight->GetLightComponent())
-		{
-			SkyLightComp->SetMobility(EComponentMobility::Movable);
-			SkyLightComp->bRealTimeCapture = true;
-			SkyLightComp->SetIntensity(bHasAtmosphere ? 1.2f : 0.25f);
-			SkyLightComp->RecaptureSky();
 		}
 	}
 

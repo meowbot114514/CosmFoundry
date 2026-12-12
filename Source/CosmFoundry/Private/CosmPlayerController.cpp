@@ -82,6 +82,7 @@
 #include "CosmOrbitalTypes.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "CosmBodyRotation.h"
 #include "CosmPlanetGeography.h"
 #include "CosmPlanetShellComponent.h"
 #include "CosmPlanetTypes.h"
@@ -9697,6 +9698,28 @@ bool ACosmPlayerController::MakeLandingSiteForDirection(
 	Site.SurfaceGravity = Definition->SurfaceGravity;
 	Site.AtmosphereTopM = Definition->Atmosphere.TopAltitudeMeters;
 	Site.Direction = Dir;
+	if (UWorld* SiteWorld = GetWorld())
+	{
+		if (UCosmOrbitSubsystem* SiteOrbit = SiteWorld->GetSubsystem<UCosmOrbitSubsystem>())
+		{
+			const UPlanetDefinition* SiteDef = PlanetActor ? PlanetActor->GetPlanetDefinition() : nullptr;
+			const FCosmBodyHandle SiteBody = PlanetActor
+				? SiteOrbit->FindSOIBody(PlanetActor->GetUniversePosMeters()) : FCosmBodyHandle();
+			FCosmBodyInfo SiteBodyInfo;
+			FCosmBodyInfo SiteStarInfo;
+			if (SiteDef && SiteBody.IsValid()
+				&& SiteOrbit->GetBodyInfo(SiteBody, SiteBodyInfo)
+				&& SiteOrbit->GetBodyInfo(SiteOrbit->GetRootBodyHandle(), SiteStarInfo))
+			{
+				const FVector SiteToStar =
+					(SiteStarInfo.UniPosM - SiteBodyInfo.UniPosM).GetSafeNormal();
+				Site.SunDirectionWorld = SiteToStar;
+				const FQuat SiteRotation =
+					UCosmPlanetSceneSubsystem::GetEffectiveRotation(*SiteDef, SiteBodyInfo.UniverseTimeSec);
+				Site.SunDirectionLocal = SiteRotation.Inverse().RotateVector(SiteToStar);
+			}
+		}
+	}
 	Site.Seed = Seed;
 	Site.BiomeName = Biome ? Biome->BiomeId.ToString() : FString(TEXT("grassland"));
 	Site.TempC = TempC;

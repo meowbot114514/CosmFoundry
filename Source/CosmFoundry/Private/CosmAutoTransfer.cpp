@@ -67,7 +67,7 @@ namespace
 		bool BuildTransferRoute(FCosmBodyHandle Target, TArray<FCosmTransferRouteStep>& Out) const;
 		bool BuildRouteLegPlan(const FCosmTransferRouteStep& Step, FCosmTransferPlan& Out) const;
 		FString GetRouteSummary() const { return DescribeRoute(State.ActiveRoute, State.ActiveRouteStep); }
-		bool RebuildManeuverNode(double TimeSec);
+		bool RebuildManeuverNode(double TimeSec, bool bAllowScheduled = false);
 		void ExecuteAutoNode();
 		void RequestWarp(int32 Index) const;
 		void ShowMessage(const FString& Message, const FColor& Color) const;
@@ -96,7 +96,7 @@ namespace
 		return true;
 	}
 
-	bool FCosmAutomaticTransfer::RebuildManeuverNode(double TimeSec)
+	bool FCosmAutomaticTransfer::RebuildManeuverNode(double TimeSec, bool bAllowScheduled)
 	{
 		FOrbitalElements Elements;
 		FCosmBodyHandle Parent;
@@ -110,8 +110,9 @@ namespace
 			State.ActiveManeuverNode.bValid = false;
 			return false;
 		}
+		const bool bScheduled = bAllowScheduled || State.ActiveTransferPlan.bOptimizedWindow;
 		return BuildManeuverNode(*Orbit, State.ActiveManeuverNode, Elements, Parent, Time->GetUniverseTime(), TimeSec,
-			State.ActiveTransferPlan.bOptimizedWindow ? CosmTransferPlanner::ENodeTimeRange::ScheduledEvent : CosmTransferPlanner::ENodeTimeRange::MapArc);
+			bScheduled ? CosmTransferPlanner::ENodeTimeRange::ScheduledEvent : CosmTransferPlanner::ENodeTimeRange::MapArc);
 	}
 
 	void FCosmAutomaticTransfer::RequestWarp(int32 Index) const
@@ -733,7 +734,20 @@ namespace
 		const double HohmannT = UE_DOUBLE_PI * FMath::Sqrt(
 			ScanAT * ScanAT * ScanAT / Mu);
 
-		constexpr int32 DepSteps = 10;
+		// A target whose period is many parking revolutions long (e.g. a moon at
+		// 1.8 d versus a 90 min orbit) needs a departure scan over its phase, not
+		// over one parking revolution. Short-period targets keep the legacy scan
+		// so their behaviour does not change.
+		const double TargetPeriod = TargetElements.SemiMajorAxisM > 0.0
+			? 2.0 * UE_DOUBLE_PI * FMath::Sqrt(
+				TargetElements.SemiMajorAxisM * TargetElements.SemiMajorAxisM
+				* TargetElements.SemiMajorAxisM / Mu)
+			: VesselPeriod * 8.0;
+		const bool bLongPhaseTarget = TargetPeriod > VesselPeriod * 15.0;
+		const double DepSpan = bLongPhaseTarget
+			? FMath::Clamp(FMath::Max(VesselPeriod, TargetPeriod * 0.5), VesselPeriod, 3.0 * 86400.0)
+			: VesselPeriod;
+		const int32 DepSteps = bLongPhaseTarget ? 24 : 10;
 		constexpr int32 TofSteps = 14;
 		double BestScore = 1.0e30;
 		double BestDep = 0.0;
@@ -746,7 +760,7 @@ namespace
 		for (int32 DepIndex = 0; DepIndex <= DepSteps; ++DepIndex)
 		{
 			const double Dep = Now + 60.0
-				+ (VesselPeriod - 60.0)
+				+ (DepSpan - 60.0)
 					* static_cast<double>(DepIndex) / DepSteps;
 			CosmKepler::FOrbitalState VDep;
 			if (!CosmKepler::SolveState(VesselElements, Mu, Dep, VDep))
@@ -898,7 +912,7 @@ namespace
 
 		State.bNodeBaseOverride = false;
 		State.ActiveManeuverNode = FCosmManeuverNode();
-		if (!RebuildManeuverNode(BestDep))
+		if (!RebuildManeuverNode(BestDep, bLongPhaseTarget))
 		{
 			OutMessage = TEXT("Local Lambert node not representable");
 			return false;
@@ -910,7 +924,7 @@ namespace
 			FVector::DotProduct(DvVec, State.ActiveManeuverNode.Normal);
 		State.ActiveManeuverNode.RadialMps =
 			FVector::DotProduct(DvVec, State.ActiveManeuverNode.Radial);
-		if (!RebuildManeuverNode(BestDep))
+		if (!RebuildManeuverNode(BestDep, bLongPhaseTarget))
 		{
 			OutMessage = TEXT("Local Lambert node is not representable");
 			return false;

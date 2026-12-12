@@ -509,6 +509,8 @@ protected:
 	const FDockedHull* FindGuestJoint() const;
 	FCosmElectricalBus ElectricalBus;
 	double LastElectricalEpochSec = -1.0;
+	FVector LastElectricalPosM = FVector::ZeroVector;
+	bool bHasElectricalPos = false;
 	double PoweredRcsSec = 0.0;
 	void AdvanceElectricalBus(double UniverseTimeSec);
 	void ResetHullSystems();

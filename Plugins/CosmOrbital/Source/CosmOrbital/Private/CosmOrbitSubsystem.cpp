@@ -281,6 +281,32 @@ bool UCosmOrbitSubsystem::GetBodyInfo(const FCosmBodyHandle& Handle, FCosmBodyIn
 	return true;
 }
 
+static TAutoConsoleVariable<int32> CVarSolarEphemerisCache(
+	TEXT("cosm.SolarEphemerisCache"), 1,
+	TEXT("Frame-local ephemeris cache shared by the fleet solar settlement."),
+	ECVF_Default);
+
+static uint64 MakeEphemerisKey(const FCosmBodyHandle& Handle, double UniverseTimeSec)
+{
+	// Exact time bits: a coarse bucket would reuse another instant's ephemeris
+	// and can flip a sample inside the penumbra.
+	uint64 TimeBits = 0;
+	FMemory::Memcpy(&TimeBits, &UniverseTimeSec, sizeof(TimeBits));
+	return (static_cast<uint64>(static_cast<uint32>(Handle.Handle)) << 32) ^ TimeBits;
+}
+
+void UCosmOrbitSubsystem::BeginEphemerisCache()
+{
+	EphemerisCache.Reset();
+	bEphemerisCacheActive = true;
+}
+
+void UCosmOrbitSubsystem::EndEphemerisCache()
+{
+	bEphemerisCacheActive = false;
+	EphemerisCache.Reset();
+}
+
 bool UCosmOrbitSubsystem::GetBodyInfoAtTime(
 	const FCosmBodyHandle& Handle, double UniverseTimeSec, FCosmBodyInfo& OutInfo) const
 {
@@ -288,6 +314,21 @@ bool UCosmOrbitSubsystem::GetBodyInfoAtTime(
 	{
 		CosmPerf::AddCounter(GetOrbitPerfMetrics().EphemerisQueryCount);
 	}
+	++EphemerisQueries;
+
+	const bool bUseCache = bEphemerisCacheActive
+		&& CVarSolarEphemerisCache.GetValueOnGameThread() != 0;
+	if (bUseCache)
+	{
+		const uint64 Key = MakeEphemerisKey(Handle, UniverseTimeSec);
+		if (const FCosmBodyInfo* Cached = EphemerisCache.Find(Key))
+		{
+			++EphemerisCacheHits;
+			OutInfo = *Cached;
+			return true;
+		}
+	}
+
 	const FCosmBodyRecord* Record = FindRecord(Handle);
 	if (!Record)
 	{
@@ -298,6 +339,10 @@ bool UCosmOrbitSubsystem::GetBodyInfoAtTime(
 	{
 		ResolveBodyState(*Record, UniverseTimeSec, OutInfo.UniPosM, OutInfo.UniVelMps);
 		OutInfo.UniverseTimeSec = UniverseTimeSec;
+	}
+	if (bUseCache)
+	{
+		EphemerisCache.Add(MakeEphemerisKey(Handle, UniverseTimeSec), OutInfo);
 	}
 	return true;
 }
