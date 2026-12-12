@@ -26,6 +26,7 @@
 #include "CosmTimeSubsystem.h"
 #include "CosmosEventBus.h"
 #include "CosmVesselAssembler.h"
+#include "CosmVesselDynamics.h"
 #include "Performance/CosmPerf.h"
 
 namespace
@@ -1645,12 +1646,9 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	}
 
 	// Propulsion and translation advance over the same capped simulation slice.
-	constexpr double MaxSubstepSeconds = 1.0 / 120.0;
-	constexpr int32 MaxSubsteps = 16;
 	const bool bUseGroundContact = bGroundContactValid && GroundContactBody == ManualBody;
-	const double SimSeconds = bUseGroundContact
-		? FMath::Min(DeltaSeconds, MaxSubstepSeconds * MaxSubsteps)
-		: FMath::Min(DeltaSeconds, 0.5);
+	const FCosmVesselIntegrationSlice Slice = FCosmVesselDynamics::MakeManualSlice(DeltaSeconds, bUseGroundContact);
+	const double SimSeconds = Slice.DurationSec;
 	const double MassKg = GetWetMassKg();
 	const FVector StepCenterLocalM = CenterOfMassLocalM;
 	const FVector StepInertiaLocalKgM2 = InertiaDiagonalLocalKgM2;
@@ -1747,11 +1745,9 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// "bounce-correct" loop at rest.
 	constexpr double SpringK = 60.0;
 	constexpr double SpringC = 15.5;
-	const int32 Substeps = FMath::Clamp(
-		FMath::CeilToInt32(static_cast<float>(SimSeconds / MaxSubstepSeconds)),
-		1, MaxSubsteps);
+	const int32 Substeps = Slice.TranslationSubsteps;
 	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualSubsteps, Substeps);
-	const double SubDelta = SimSeconds / static_cast<double>(Substeps);
+	const double SubDelta = Slice.GetTranslationSubstepSec();
 	auto ObserveContact = [&](const FVector& Normal, const FVector& IncomingMps)
 	{
 		if (!bTouchingTerrain)
@@ -1786,8 +1782,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			}
 		}
 
-		RelVelMps += StepAccel * SubDelta;
-		RelPosM += RelVelMps * SubDelta;
+		FCosmVesselDynamics::AdvanceTranslation(RelPosM, RelVelMps, StepAccel, SubDelta);
 
 		if (bUseGroundContact)
 		{
@@ -1878,17 +1873,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// kinematic path is selected.
 	StepAttitudeControl(SimSeconds, TorqueLocalNm);
 
-	ManualAngularVelocityLocalRad += (TorqueLocalNm / StepInertiaLocalKgM2) * SimSeconds;
-	if (bApplyAeroDamping)
+	const TOptional<FQuat> DeltaRotation = FCosmVesselDynamics::AdvanceRotation(
+		ManualAngularVelocityLocalRad, TorqueLocalNm, StepInertiaLocalKgM2, bApplyAeroDamping, SimSeconds);
+	if (DeltaRotation.IsSet())
 	{
-		ManualAngularVelocityLocalRad *= FMath::Exp(-1.4 * SimSeconds);
-	}
-	ManualAngularVelocityLocalRad = ManualAngularVelocityLocalRad.GetClampedToMaxSize(1.8);
-	const double AngularSpeedRad = ManualAngularVelocityLocalRad.Size();
-	if (AngularSpeedRad > UE_DOUBLE_SMALL_NUMBER)
-	{
-		AddActorLocalRotation(FQuat(
-			ManualAngularVelocityLocalRad / AngularSpeedRad, AngularSpeedRad * SimSeconds));
+		AddActorLocalRotation(DeltaRotation.GetValue());
 	}
 
 	if (Origin)
