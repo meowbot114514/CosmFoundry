@@ -12,6 +12,8 @@
 #include "Materials/MaterialInterface.h"
 
 #include "CosmLocalMapActor.h"
+#include "CosmSessionSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "CosmPlanetVisual.h"
 #include "CosmVesselAssembler.h"
 
@@ -198,6 +200,7 @@ FCosmSurveyFlight ACosmSurfaceFlyer::CaptureFlight(const ACosmLocalMapActor& Map
 
 void ACosmSurfaceFlyer::RestoreFlight(const FCosmSurveyFlight& Flight, ACosmLocalMapActor& Map)
 {
+	AttachToActor(&Map, FAttachmentTransformRules::KeepWorldTransform);
 	const FVector& P = Flight.TilePositionM;
 	SetActorLocation(Map.LocalToWorldCm(P.X, P.Y, P.Z));
 	const FQuat Rotation = Map.GetActorQuat() * Flight.TileAttitude;
@@ -224,7 +227,8 @@ FVector ACosmSurfaceFlyer::AdvanceCruise(const ACosmLocalMapActor& Map, const FV
 	const FVector Motion = Next - LocalM;
 	if (!Motion.IsNearlyZero())
 	{
-		GetController()->SetControlRotation(Map.GetActorQuat().RotateVector(Motion).Rotation());
+		GetController()->SetControlRotation(
+			FRotationMatrix::MakeFromXZ(Map.GetActorQuat().RotateVector(Motion), Map.GetActorUpVector()).Rotator());
 	}
 	return Next;
 }
@@ -281,7 +285,26 @@ void ACosmSurfaceFlyer::Tick(float DeltaSeconds)
 	}
 
 	if (!Move.IsNearlyZero(0.02)) { CancelCruise(); }
-	const FVector LocalM = Map->WorldCmToLocal(GetActorLocation());
+	FVector LocalM = Map->WorldCmToLocal(GetActorLocation());
+	// Re-centre before the aircraft can reach the tangent horizon. The
+	// saved survey origin must move with the frame, including after a rebase.
+	if (auto* Session = GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>())
+	{
+		const double Radius = Session->Landing.PlanetRadiusM;
+		if (Radius > 0.0 && LocalM.SizeSquared2D() > FMath::Square(Radius * 0.01))
+		{
+			const FVector PreviousCm = GetActorLocation();
+			const FVector Relative = FVector(LocalM.X, LocalM.Y, Radius + LocalM.Z);
+			auto Site = Session->Landing;
+			Site.Direction = Map->GetRootComponent()->GetRelativeRotation().RotateVector(Relative).GetSafeNormal();
+			if (Map->BindSite(Site))
+			{
+				Session->Landing = Site;
+				SetActorLocation(PreviousCm);
+				LocalM = Map->WorldCmToLocal(PreviousCm);
+			}
+		}
+	}
 	FVector NewLocal;
 	if (Cruise)
 	{
@@ -307,10 +330,8 @@ void ACosmSurfaceFlyer::Tick(float DeltaSeconds)
 		GEngine->AddOnScreenDebugMessage(
 			2, 0.0f, FColor(200, 220, 255),
 			FString::Printf(
-				TEXT("AIRCRAFT  %s [%s]  %s  AGL %.0f m  track %.0f deg  ground %.1f m/s  LOD %s high %.0f m / low %.1f km  chunks %d"),
-				*Map->GetPlanetName(), *Map->GetBiomeName(), Cruise ? TEXT("HOLD") : TEXT("MANUAL"), AGL, TrackDeg, GroundSpeedMps,
-				*Map->GetObserverModeName(), Map->GetHighDetailRadiusM(),
-				Map->GetLowDetailRadiusM() / 1000.0, Map->GetHighChunkCount()));
+				TEXT("AIRCRAFT  %s [%s]  %s  AGL %.0f m  track %.0f deg  ground %.1f m/s  PQS"),
+				*Map->GetPlanetName(), *Map->GetBiomeName(), Cruise ? TEXT("HOLD") : TEXT("MANUAL"), AGL, TrackDeg, GroundSpeedMps));
 
 		GEngine->AddOnScreenDebugMessage(
 			3, 0.0f, FColor(210, 200, 150),

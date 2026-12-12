@@ -3,7 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Components/InstancedStaticMeshComponent.h"
-#include "CosmSurfaceRocket.h"
+#include "CosmVesselActor.h"
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
 
@@ -18,7 +18,7 @@ bool FCosmSurfaceRocketBatchStageTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	ON_SCOPE_EXIT { World->DestroyWorld(false); };
-	ACosmSurfaceRocket* Rocket = World->SpawnActor<ACosmSurfaceRocket>();
+	AVessel* Rocket = World->SpawnActor<AVessel>();
 	if (!TestNotNull(TEXT("Surface rocket"), Rocket))
 	{
 		return false;
@@ -35,9 +35,9 @@ bool FCosmSurfaceRocketBatchStageTest::RunTest(const FString& Parameters)
 		Part.RelTransform.SetLocation(FVector(Index * 100, 0, Part.Stage * 300));
 	}
 	Rocket->ApplyCraftDefinition(Design);
-	Rocket->RestoreStageFuelState({500.0, 321.0});
+	Rocket->RestoreStageFuelState(0, {500.0, 321.0});
 	TInlineComponentArray<UInstancedStaticMeshComponent*> Before(Rocket);
-	Rocket->StageRocket();
+	Rocket->StageVessel();
 	TestEqual(TEXT("Upper stage remains active"), Rocket->GetCurrentStage(), 1);
 	TestEqual(TEXT("Upper propellant preserved"), Rocket->GetFuelKg(), 321.0);
 	TestEqual(TEXT("Upper part count"), Rocket->GetStats().PartCount, PartCount / 2);

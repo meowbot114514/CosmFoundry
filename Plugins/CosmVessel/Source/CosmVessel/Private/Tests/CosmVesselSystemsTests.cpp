@@ -88,4 +88,127 @@ bool FCosmStationTopologyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmVesselPartialSunTest, "CosmFoundry.Vessel.PartialSunGeneration",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmVesselPartialSunTest::RunTest(const FString& Parameters)
+{
+	auto* Design = NewObject<UVesselDefinition>();
+	for (FName Id : {FName(TEXT("battery_s")), FName(TEXT("probe_octo")), FName(TEXT("solar_s"))})
+	{
+		auto& Mount = Design->Parts.AddDefaulted_GetRef();
+		Mount.Part = CosmPartCatalog::CreatePart(Design, Id);
+		Mount.Stage = Id == TEXT("battery_s") ? 0 : 1;
+	}
+
+	FCosmElectricalBus Bus;
+	Bus.Configure(*Design, 0, 0.0);
+	Bus.Advance(10.0, 0.75, false, 0.0);
+	TestEqual(TEXT("75% visibility scales generation"), Bus.GenerationECPerSec, Bus.SolarECPerSec * 0.75, 1.e-9);
+	TestEqual(TEXT("Ten seconds at 75% visibility adds 75% of the solar charge"),
+		Bus.ChargeEC, Bus.SolarECPerSec * 0.75 * 10.0 - Bus.StandbyECPerSec * 10.0, 1.e-6);
+
+	// Fully shadowed and fully lit are the two ends of the same rule.
+	Bus.Advance(10.0, 0.0, false, 0.0);
+	TestEqual(TEXT("No visibility generates nothing"), Bus.GenerationECPerSec, 0.0, 1.e-12);
+	Bus.Advance(10.0, 1.0, false, 0.0);
+	TestEqual(TEXT("Full visibility generates the rated amount"), Bus.GenerationECPerSec, Bus.SolarECPerSec, 1.e-9);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmVesselSolarIntervalTest, "CosmFoundry.Vessel.SolarIntervalSegmentation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmVesselSolarIntervalTest::RunTest(const FString& Parameters)
+{
+	auto* Design = NewObject<UVesselDefinition>();
+	for (FName Id : {FName(TEXT("battery_s")), FName(TEXT("probe_octo")), FName(TEXT("solar_s"))})
+	{
+		auto& Mount = Design->Parts.AddDefaulted_GetRef();
+		Mount.Part = CosmPartCatalog::CreatePart(Design, Id);
+		Mount.Stage = Id == TEXT("battery_s") ? 0 : 1;
+	}
+
+	FCosmElectricalBus Bus;
+	Bus.Configure(*Design, 0, 0.0);
+	const double Start = Bus.ChargeEC;
+
+	// 300 s: 90 lit, 120 in full shadow, 90 lit. A single endpoint sample
+	// would settle the whole interval as lit; the segmented loop must not.
+	// Keep it below the battery capacity so the comparison is not clamped.
+	for (int32 Slice = 0; Slice < 30; ++Slice)
+	{
+		const double Visibility = (Slice >= 9 && Slice < 21) ? 0.0 : 1.0;
+		Bus.Advance(10.0, Visibility, false, 0.0);
+	}
+	const double Expected = Start
+		+ Bus.SolarECPerSec * 180.0
+		- Bus.StandbyECPerSec * 300.0;
+	TestEqual(TEXT("Shadowed 120 s is excluded from generation"), Bus.ChargeEC, Expected, 1.0e-6);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmVesselSolarOrbitTest, "CosmFoundry.Vessel.SolarOrbitSettlement",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmVesselSolarOrbitTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	// Synthetic scenario from the fix list: planet at the origin (R = 2.0e6 m),
+	// star on +X at 1e11 m, ship on a 2.1e6 m circle with a 3000 s period.
+	constexpr double OrbitRadiusM = 2.1e6;
+	constexpr double PeriodSec = 3000.0;
+	constexpr double Omega = 2.0 * UE_DOUBLE_PI / PeriodSec;
+
+	auto ShipAt = [](double MidSec) -> FVector
+	{
+		return FVector(OrbitRadiusM * FMath::Cos(Omega * MidSec),
+			OrbitRadiusM * FMath::Sin(Omega * MidSec), 0.0);
+	};
+	auto OccludersAt = [](double, const FVector&, FVector& OutStarUniM,
+		TArray<CosmSun::FCosmSunOccluder>& OutOccluders) -> bool
+	{
+		OutStarUniM = FVector(1.0e11, 0.0, 0.0);
+		OutOccluders.Add({FVector::ZeroVector, 2.0e6});
+		return true;
+	};
+
+	FCosmElectricalBus Bus;
+	Bus.CapacityEC = 1.0e6;
+	Bus.ChargeEC = 0.0;
+	Bus.SolarECPerSec = 10.0;
+	Bus.StandbyECPerSec = 0.0;
+	CosmSolarSettlement::SettleSampled(Bus, 0.0, PeriodSec, false, 0.0, ShipAt, OccludersAt);
+
+	// The ship starts and ends in sunlight; sampling only the endpoints gives
+	// the full 30000 EC and misses the eclipse in between.
+	TestTrue(TEXT("Orbit settlement reports less than full generation"), Bus.ChargeEC < 29000.0);
+	TestEqual(TEXT("Orbit settlement matches the 10 s reference"), Bus.ChargeEC, 19634.45, 196.0);
+
+	FCosmElectricalBus Fixed;
+	Fixed.CapacityEC = 1.0e6;
+	Fixed.ChargeEC = 0.0;
+	Fixed.SolarECPerSec = 10.0;
+	Fixed.StandbyECPerSec = 0.0;
+	auto FixedAt = [](double) -> FVector { return FVector(OrbitRadiusM, 0.0, 0.0); };
+	CosmSolarSettlement::SettleSampled(Fixed, 0.0, PeriodSec, false, 0.0, FixedAt, OccludersAt);
+	TestEqual(TEXT("A fixed sunlit position generates the full amount"), Fixed.ChargeEC, 30000.0, 30.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmVesselLinearSamplerTest, "CosmFoundry.Vessel.LinearIntervalSampler",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmVesselLinearSamplerTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	// Constant-velocity fixture: x goes 0 -> 10 m over 1 s; the midpoint must
+	// be 5 m, and samples outside the interval clamp to the endpoints.
+	const auto Sampler = CosmSolarSettlement::MakeLinearIntervalSampler(
+		FVector(0.0, 0.0, 0.0), FVector(10.0, 0.0, 0.0), 100.0, 101.0);
+	TestTrue(TEXT("Midpoint is 5 m"), Sampler(100.5).Equals(FVector(5.0, 0.0, 0.0), 1.e-9));
+	TestTrue(TEXT("Start clamps to the start"), Sampler(100.0).Equals(FVector(0.0, 0.0, 0.0), 1.e-9));
+	TestTrue(TEXT("End clamps to the end"), Sampler(101.0).Equals(FVector(10.0, 0.0, 0.0), 1.e-9));
+	TestTrue(TEXT("Outside the interval clamps"), Sampler(200.0).Equals(FVector(10.0, 0.0, 0.0), 1.e-9));
+	return true;
+}
+
 #endif

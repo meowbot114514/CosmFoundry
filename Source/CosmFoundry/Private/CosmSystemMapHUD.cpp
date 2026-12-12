@@ -238,7 +238,7 @@ void ACosmSystemMapHUD::DrawNightSky()
 {
 	ACosmPlayerController* PC =
 		Cast<ACosmPlayerController>(GetOwningPlayerController());
-	if (!PC || PC->IsMapMode() || PC->IsSurfaceWorld())
+	if (!PC || PC->IsMapMode() || PC->IsSurveying())
 	{
 		return;
 	}

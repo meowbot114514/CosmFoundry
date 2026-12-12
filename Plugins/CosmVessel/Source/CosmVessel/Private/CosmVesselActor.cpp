@@ -1458,74 +1458,107 @@ void AVessel::AdvanceRails()
 		return;
 	}
 
-	const double EpochSec = Time->GetUniverseTime();
-	FCosmBodyInfo ParentInfo;
-	if (!Orbit->GetBodyInfoAtTime(RailsParent, EpochSec, ParentInfo) || ParentInfo.GM <= 0.0)
-	{
-		return;
-	}
+	const double TargetEpochSec = Time->GetUniverseTime();
+	const double StartEpochSec = LastStateUniverseTimeSec >= 0.0
+		? FMath::Min(LastStateUniverseTimeSec, TargetEpochSec) : TargetEpochSec;
 
-	CosmKepler::FOrbitalState State;
-	if (!CosmKepler::SolveState(RailsElements, ParentInfo.GM, EpochSec, State))
+	auto AdvanceTo = [&](double EpochSec) -> bool
 	{
-		return;
-	}
-
-	UniPosM = ParentInfo.UniPosM + State.PosM;
-	UniVelMps = State.VelMps;
-	LastStateUniverseTimeSec = EpochSec;
-	SetActorLocation(Origin->ToWorldCm(UniPosM));
-
-	// Patched-conic SOI transition: leaving a planet's sphere of influence
-	// re-roots the conic at the parent star; entering a moon/planet re-roots at
-	// that body. Velocities are converted through absolute space so the
-	// trajectory is continuous across the handoff.
-	const FCosmBodyHandle NewParent = Orbit->FindSOIBodyAtTime(UniPosM, EpochSec);
-	if (NewParent.IsValid() && NewParent != RailsParent)
-	{
-		FCosmBodyInfo NewInfo;
-		if (Orbit->GetBodyInfoAtTime(NewParent, EpochSec, NewInfo) && NewInfo.GM > 0.0)
+		FCosmBodyInfo ParentInfo;
+		if (!Orbit->GetBodyInfoAtTime(RailsParent, EpochSec, ParentInfo) || ParentInfo.GM <= 0.0)
 		{
-			const FVector AbsVelMps = ParentInfo.UniVelMps + State.VelMps;
-			const FVector NewRelPosM = UniPosM - NewInfo.UniPosM;
-			const FVector NewRelVelMps = AbsVelMps - NewInfo.UniVelMps;
-			FOrbitalElements NewElements;
-			if (CosmKepler::StateToElements(
-				NewRelPosM, NewRelVelMps, NewInfo.GM,
-				EpochSec, NewElements))
+			return false;
+		}
+		CosmKepler::FOrbitalState State;
+		if (!CosmKepler::SolveState(RailsElements, ParentInfo.GM, EpochSec, State))
+		{
+			return false;
+		}
+		UniPosM = ParentInfo.UniPosM + State.PosM;
+		UniVelMps = State.VelMps;
+
+		// Patched-conic SOI transition: leaving a planet's sphere of influence
+		// re-roots the conic at the parent star; entering a moon/planet re-roots at
+		// that body. Velocities are converted through absolute space so the
+		// trajectory is continuous across the handoff.
+		const FCosmBodyHandle NewParent = Orbit->FindSOIBodyAtTime(UniPosM, EpochSec);
+		if (NewParent.IsValid() && NewParent != RailsParent)
+		{
+			FCosmBodyInfo NewInfo;
+			if (Orbit->GetBodyInfoAtTime(NewParent, EpochSec, NewInfo) && NewInfo.GM > 0.0)
 			{
-				UE_LOG(LogTemp, Display,
-					TEXT("CosmVessel: SOI transition %s -> %s at %.0f km, v %.0f m/s"),
-					*ParentInfo.Name.ToString(), *NewInfo.Name.ToString(),
-					NewRelPosM.Size() / 1000.0, NewRelVelMps.Size());
-				RailsParent = NewParent;
-				RailsElements = NewElements;
-				SoiBody = NewParent;
-				UniVelMps = NewRelVelMps;
-			}
-			else
-			{
-				// Hyperbolic relative to the new SOI: rails cannot represent it,
-				// so drop to the double-precision manual integrator.
-				UE_LOG(LogTemp, Display,
-					TEXT("CosmVessel: SOI transition %s -> %s is unbound; switching to manual"),
-					*ParentInfo.Name.ToString(), *NewInfo.Name.ToString());
-				SoiBody = NewParent;
-				UniVelMps = NewRelVelMps;
-				bOnRails = false;
-				if (BodyMesh)
+				const FVector AbsVelMps = ParentInfo.UniVelMps + State.VelMps;
+				const FVector NewRelPosM = UniPosM - NewInfo.UniPosM;
+				const FVector NewRelVelMps = AbsVelMps - NewInfo.UniVelMps;
+				FOrbitalElements NewElements;
+				if (CosmKepler::StateToElements(
+					NewRelPosM, NewRelVelMps, NewInfo.GM,
+					EpochSec, NewElements))
 				{
-					BodyMesh->SetSimulatePhysics(false);
+					UE_LOG(LogTemp, Display,
+						TEXT("CosmVessel: SOI transition %s -> %s at %.0f km, v %.0f m/s"),
+						*ParentInfo.Name.ToString(), *NewInfo.Name.ToString(),
+						NewRelPosM.Size() / 1000.0, NewRelVelMps.Size());
+					RailsParent = NewParent;
+					RailsElements = NewElements;
+					SoiBody = NewParent;
+					UniVelMps = NewRelVelMps;
 				}
-				SetActorEnableCollision(false);
-				SyncManualFrameFromUniverse();
+				else
+				{
+					// Hyperbolic relative to the new SOI: rails cannot represent it,
+					// so drop to the double-precision manual integrator.
+					UE_LOG(LogTemp, Display,
+						TEXT("CosmVessel: SOI transition %s -> %s is unbound; switching to manual"),
+						*ParentInfo.Name.ToString(), *NewInfo.Name.ToString());
+					SoiBody = NewParent;
+					UniVelMps = NewRelVelMps;
+					bOnRails = false;
+					if (BodyMesh)
+					{
+						BodyMesh->SetSimulatePhysics(false);
+					}
+					SetActorEnableCollision(false);
+					SyncManualFrameFromUniverse();
+				}
+			}
+		}
+		return true;
+	};
+
+	// A single frame under high warp can span many hours. Advancing the conic in
+	// one step would evaluate it far across a patched-conic boundary and can
+	// diverge near-parabolic elements; substep by a bounded slice instead.
+	constexpr double MaxRailStepSec = 60.0;
+	const double TotalDeltaSec = TargetEpochSec - StartEpochSec;
+	if (TotalDeltaSec <= MaxRailStepSec)
+	{
+		if (!AdvanceTo(TargetEpochSec))
+		{
+			return;
+		}
+	}
+	else
+	{
+		const int32 Steps = FMath::Clamp(
+			FMath::CeilToInt(TotalDeltaSec / MaxRailStepSec), 1, 4096);
+		for (int32 Step = 1; Step <= Steps; ++Step)
+		{
+			if (!AdvanceTo(StartEpochSec + TotalDeltaSec * Step / Steps))
+			{
+				return;
 			}
 		}
 	}
+
+	LastStateUniverseTimeSec = TargetEpochSec;
+	SetActorLocation(Origin->ToWorldCm(UniPosM));
+
 }
 
 void AVessel::SyncManualFrameFromUniverse()
 {
+
 	ManualRelPosM = UniPosM;
 	ManualRelVelMps = UniVelMps;
 	const FCosmBodyHandle OldBody = SoiBody.IsValid() ? SoiBody : ManualBody;
@@ -1557,6 +1590,7 @@ void AVessel::SyncManualFrameFromUniverse()
 	}
 	UniVelMps = ManualRelVelMps;
 	SoiBody = ManualBody;
+
 }
 
 FVector AVessel::SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumAltitudeM, const FVector& AirVelocityMps,
@@ -1843,6 +1877,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	ManualRelPosM = RelPosM;
 	ManualRelVelMps = RelVelMps;
 	UniVelMps = RelVelMps;
+
 	LastStateUniverseTimeSec += SimSeconds;
 	FCosmBodyInfo EndBody;
 	if (Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, EndBody))

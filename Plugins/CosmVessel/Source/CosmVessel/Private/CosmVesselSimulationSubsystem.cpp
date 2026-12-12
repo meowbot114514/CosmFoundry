@@ -1,5 +1,6 @@
 #include "CosmVesselSimulationSubsystem.h"
 
+#include "CosmSun.h"
 #include "CosmKepler.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
@@ -241,6 +242,7 @@ void UCosmVesselSimulationSubsystem::UpdateOrbits(
 	}
 
 	const FCosmBodyInfo* Star = CachedBodies.Find(Orbit->GetRootBodyHandle().Handle);
+	Orbit->BeginEphemerisCache();
 	for (FCosmVesselRecord& Record : Records)
 	{
 		if (AVessel* Actor = Record.ActiveActor.Get())
@@ -251,20 +253,33 @@ void UCosmVesselSimulationSubsystem::UpdateOrbits(
 		}
 		if (const FCosmBodyInfo* Body = CachedBodies.Find(Record.Body.Handle))
 		{
-			const double ElapsedSec = FMath::Max(0.0, UniverseTimeSec - Record.EpochSec);
+			const double StartEpochSec = Record.EpochSec;
+			const double ElapsedSec = FMath::Max(0.0, UniverseTimeSec - StartEpochSec);
+			const FVector StartPosM = Record.PositionM;
+			const FOrbitalElements StartElements = Record.Elements;
+			const FCosmBodyHandle StartBody = Record.Body;
 			if (!SolveRecord(Record, *Body, UniverseTimeSec) || !Record.ElectricalBus.IsInstalled()
 				|| Record.RuntimeState.Systems.bImpactDamage) { continue; }
-			const bool bSunlit = Star && Record.ElectricalBus.SolarECPerSec > 0.0
-				&& !BodyInfos.ContainsByPredicate([&](const FCosmBodyInfo& Blocker)
+			// Sample the coast conic, not a straight tangent: a long step on a
+			// tangent leaves the orbit and can miss the planet's shadow entirely.
+			CosmSolarSettlement::Settle(Record.ElectricalBus,
+				StartEpochSec, ElapsedSec, Record.RuntimeState.SasMode != 0, 0.0, *Orbit,
+				[&Orbit, StartElements, StartBody, StartPosM](double MidSec) -> FVector
 				{
-					return Blocker.Handle != Star->Handle &&
-						CosmVesselSystems::OccludesStar(Record.PositionM, Star->UniPosM, Blocker.UniPosM, Blocker.SurfaceRadiusM);
+					FCosmBodyInfo ParentInfo;
+					CosmKepler::FOrbitalState State;
+					if (Orbit->GetBodyInfoAtTime(StartBody, MidSec, ParentInfo)
+						&& CosmKepler::SolveState(StartElements, ParentInfo.GM, MidSec, State))
+					{
+						return ParentInfo.UniPosM + State.PosM;
+					}
+					return StartPosM;
 				});
-			Record.ElectricalBus.Advance(ElapsedSec, bSunlit, Record.RuntimeState.SasMode != 0, 0.0);
 			Record.RuntimeState.Systems.ChargeEC = Record.ElectricalBus.ChargeEC;
 			Record.RuntimeState.Systems.bPowerUnavailable = !Record.ElectricalBus.IsPowered();
 		}
 	}
+	Orbit->EndEphemerisCache();
 }
 
 bool UCosmVesselSimulationSubsystem::SolveRecord(

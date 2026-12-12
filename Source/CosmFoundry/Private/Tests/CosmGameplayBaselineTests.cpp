@@ -33,7 +33,6 @@
 #include "CosmSessionSubsystem.h"
 #include "CosmSignalSubsystem.h"
 #include "CosmSurfaceFlyer.h"
-#include "CosmSurfaceRocket.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVabSubsystem.h"
 #include "CosmVesselActor.h"
@@ -58,6 +57,11 @@
 #include "Misc/Paths.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
+#include "UnrealClient.h"
+#include "CosmosLightingRig.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Math/RandomStream.h"
 #include "Serialization/JsonSerializer.h"
 #include "Slate/SceneViewport.h"
@@ -1331,7 +1335,7 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 			return false;
 		}
 		if (!TestTrue(TEXT("The landed vessel stays in the space world"), Lander->IsValid()
-			&& Controller.GetPawn() == Lander->Get() && !Controller.IsSurfaceWorld()))
+			&& Controller.GetPawn() == Lander->Get() && Lander->Get()->GetWorld() == Controller.GetWorld()))
 		{
 			return true;
 		}
@@ -1398,11 +1402,64 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		FCosmSurfaceSample Surface;
 		const ACosmPlanetActor* Planet = Exterior->Get()->GetSurfacePlanet();
 		if (TestTrue(TEXT("The planet provides ground at the character's position"),
-			Planet && Planet->SampleSurface(Home.Handle, Home.UniverseTimeSec, RelM, Surface)))
+			Planet && CosmFlightSurface::SampleFloor(*Planet, Home.Handle, Home.UniverseTimeSec, RelM, Surface)))
 		{
 			const double ClearanceM = RelM.Size() - Surface.DatumRadiusM - Surface.GetSurfaceHeightM();
 			TestTrue(TEXT("The character walks at standing height above PQS"), FMath::IsNearlyEqual(ClearanceM, 0.9, 0.05));
 		}
+		return true;
+	});
+	Scenario->AddStep(TEXT("waiting for rendered PQS and sky capture"), [Frames = 0](ACosmPlayerController&) mutable
+	{
+		return !FApp::CanEverRender() || ++Frames >= 90;
+	});
+	Scenario->AddStep(TEXT("logging the surface lighting state"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld* World = Controller.GetWorld();
+		FString Info = FString::Printf(TEXT("SurfaceLight world=%s"), *World->GetMapName());
+		if (APawn* Pawn = Controller.GetPawn())
+		{
+			Info += FString::Printf(TEXT(" pawn=%s pawnPos=%s"), *Pawn->GetName(),
+				*Pawn->GetActorLocation().ToString());
+		}
+		for (TActorIterator<ACosmLocalMapActor> MapIt(World); MapIt; ++MapIt)
+		{
+			FVector BoundsOrigin;
+			FVector BoundsExtent;
+			MapIt->GetActorBounds(false, BoundsOrigin, BoundsExtent);
+			Info += FString::Printf(TEXT(" mapPos=%s boundsOrigin=%s boundsExtent=%s"),
+				*MapIt->GetActorLocation().ToString(),
+				*BoundsOrigin.ToString(), *BoundsExtent.ToString());
+		}
+		int32 RigCount = 0;
+		if (APlayerCameraManager* Camera = Controller.PlayerCameraManager)
+		{
+			Info += FString::Printf(TEXT(" camPos=%s camRot=%s"),
+				*Camera->GetCameraLocation().ToString(), *Camera->GetCameraRotation().ToString());
+		}
+		for (TActorIterator<ACosmosLightingRig> It(World); It; ++It)
+		{
+			++RigCount;
+			Info += FString::Printf(TEXT(" rigPos=%s"), *It->GetActorLocation().ToString());
+			if (UDirectionalLightComponent* Sun = It->GetSunLight())
+			{
+				Info += FString::Printf(TEXT(" sunI=%.1f sunRot=%s sunColor=%s"),
+					Sun->Intensity, *Sun->GetComponentRotation().ToString(),
+					*Sun->GetLightColor().ToString());
+			}
+			if (USkyLightComponent* Sky = It->GetSkyLight())
+			{
+				Info += FString::Printf(TEXT(" skyI=%.2f"), Sky->Intensity);
+			}
+			Info += FString::Printf(TEXT(" atmo=%d"), It->IsAtmosphereVisible() ? 1 : 0);
+		}
+		Info += FString::Printf(TEXT(" rigs=%d"), RigCount);
+		AddInfo(Info);
+		return true;
+	});
+	Scenario->AddStep(TEXT("capturing the surface EVA reference"), [this](ACosmPlayerController& Controller)
+	{
+		if (FApp::CanEverRender()) { FScreenshotRequest::RequestScreenshot(FString(TEXT("SurfaceEva")), false, false); }
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Pressed, 1.0f));
 		return true;
 	});
@@ -1414,6 +1471,11 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 			&& UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, Exterior->Get()->GetActorLocation(), Surface)))
 		{
 			return true;
+		}
+		const FVector PositionM = Surface.BodyRelativeM;
+		if (auto* Planet = Exterior->Get()->GetSurfacePlanet())
+		{
+			CosmFlightSurface::SampleFloor(*Planet, Surface.Body, Surface.UniverseTimeSec, PositionM, Surface);
 		}
 		const double ClearanceM = Surface.BodyRelativeM.Size() - Surface.DatumRadiusM - Surface.GetSurfaceHeightM();
 		if (ClearanceM < 1.1)
@@ -1434,6 +1496,13 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		TestNotNull(TEXT("A second EVA spawns a new exterior character"), Cast<ACosmEvaCharacter>(Controller.GetPawn()));
 		InvokeAction(*this, Controller, TEXT("ReturnToSurveyPawn"));
 		TestTrue(TEXT("Repeated EVA still boards the original vessel"), Controller.GetPawn() == Lander->Get());
+		return true;
+	});
+	Scenario->AddStep(TEXT("capturing the surface lighting reference"), [Frames = 0](ACosmPlayerController&) mutable
+	{
+		if (!FApp::CanEverRender()) { return true; }
+		if (++Frames < 30) { return false; }
+		FScreenshotRequest::RequestScreenshot(FString(TEXT("SurfaceLanding")), false, false);
 		return true;
 	});
 	AddCommand(Scenario);
@@ -1849,10 +1918,11 @@ bool FCosmBaselineSoiContinuity::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBaselineCrossWorldFlight, "CosmFoundry.Baseline.CrossWorldFlight", GameplayFlags)
 bool FCosmBaselineCrossWorldFlight::RunTest(const FString& Parameters)
 {
-	const TSharedRef<TWeakObjectPtr<UWorld>> SurfaceWorld = MakeShared<TWeakObjectPtr<UWorld>>();
+	const auto InitialWorld = MakeShared<TWeakObjectPtr<UWorld>>();
+	const auto Original = MakeShared<TWeakObjectPtr<AVessel>>();
 	const TSharedRef<FGuid> VesselId = MakeShared<FGuid>();
 	FGameplayScenario* Scenario = new FGameplayScenario(*this);
-	Scenario->AddStep(TEXT("requesting a body-relative entry into the separate surface world"), [this, VesselId](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("entering PQS with the original vessel"), [this, VesselId, InitialWorld, Original](ACosmPlayerController& Controller)
 	{
 		UWorld& World = *Controller.GetWorld();
 		World.GetSubsystem<UCosmTimeSubsystem>()->SetUniverseTime(42.0);
@@ -1870,80 +1940,35 @@ bool FCosmBaselineCrossWorldFlight::RunTest(const FString& Parameters)
 		Vessel->RestoreStageFuelState(1, {0.0, 121.0});
 		Vessel->SetBodyRelativeState(Home.Handle, Up * (Home.SurfaceRadiusM + 25000.0), East * 45.0 - Up * 20.0);
 		Vessel->SetActorRotation(FRotationMatrix::MakeFromXZ(East, (Up + FVector::UpVector * 0.12).GetSafeNormal()).ToQuat());
+		*Original = Vessel;
+		*InitialWorld = &World;
+		const FQuat Before = Vessel->GetActorQuat();
 		Controller.CosmEntry();
+		TestTrue(TEXT("Entry preserves attitude"), Vessel->GetActorQuat().Equals(Before, 1.e-6));
+		FVector P, V;
+		TestTrue(TEXT("Entry preserves velocity"), Vessel->GetBodyRelativeState(Home.Handle, P,V) && V.Equals(East * 45.0 - Up * 20.0, 0.01));
+		TestTrue(TEXT("Entry preserves altitude"), FMath::Abs(P.Size() - Home.SurfaceRadiusM - 25000.) < 0.1);
 		return true;
 	});
-	Scenario->AddStep(TEXT("checking the entry rocket's restored pose, velocity and fuel"), [this, SurfaceWorld, VesselId](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("checking uninterrupted PQS flight"), [this, Original, InitialWorld](ACosmPlayerController& Controller)
 	{
-		if (!Controller.IsSurfaceWorld())
-		{
-			return false;
-		}
-		ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(Controller.GetPawn());
-		TActorIterator<ACosmLocalMapActor> Maps(Controller.GetWorld());
-		if (!Rocket || !Maps)
-		{
-			return false;
-		}
-		*SurfaceWorld = Controller.GetWorld();
-		const UCosmSessionSubsystem* Session = Controller.GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>();
-		const FCosmFlightHandoff& Snapshot = Session->FlightHandoff;
-		const ACosmLocalMapActor* Map = *Maps;
-		const FVector BodyPosition = Map->ToBodyPositionM(Rocket->GetTilePositionM());
-		const FVector BodyVelocity = Map->ToBodyVector(Rocket->GetTileVelocityMps());
-		const FQuat TileAttitude = Map->GetActorQuat().Inverse() * Rocket->GetActorQuat();
-		TestTrue(TEXT("Entry consumed the Foundry-1 snapshot at its epoch"),
-			Snapshot.Mode == ECosmHandoffMode::None && Snapshot.BodyName == HomeBodyName && Rocket->IsEntrySpawn());
-		TestEqual(TEXT("Entry snapshot epoch"), Snapshot.EpochSec, 42.0, 0.001);
-		TestTrue(TEXT("Entry retains the vessel instance ID"), VesselId->IsValid() && Rocket->GetPersistentId() == *VesselId);
-		TestTrue(TEXT("Entry position survives the change to a local tile"), BodyPosition.Equals(Snapshot.BodyPositionM, 3.0));
-		TestTrue(TEXT("Entry preserves lateral and vertical velocity"), BodyVelocity.Equals(Snapshot.BodyVelocityMps, 1.0));
-		TestTrue(TEXT("Entry preserves the rocket's attitude"),
-			Map->ToBodyVector(TileAttitude.GetAxisX()).Equals(Snapshot.BodyAttitude.GetAxisX(), 0.001)
-			&& Map->ToBodyVector(TileAttitude.GetAxisZ()).Equals(Snapshot.BodyAttitude.GetAxisZ(), 0.001));
-		TestEqual(TEXT("Entry preserves the current stage"), Rocket->GetCurrentStage(), 1);
-		TestEqual(TEXT("Entry preserves remaining fuel"), Rocket->GetFuelKg(), 121.0, 0.001);
+		if (!TestTrue(TEXT("No map travel or replacement pawn"), Original->IsValid() &&
+			Controller.GetWorld() == InitialWorld->Get() && Controller.GetPawn() == Original->Get())) { return true; }
+		TestFalse(TEXT("No local terrain actor"), static_cast<bool>(TActorIterator<ACosmLocalMapActor>(Controller.GetWorld())));
+		Controller.CosmRocketAlt(100.0f);
 		return true;
 	});
-	Scenario->AddStep(TEXT("letting the entry rocket touch down, then exercising the 100 km launch handoff"), [this](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("checking the same vessel after ascent"), [this, VesselId, Original, InitialWorld](ACosmPlayerController& Controller)
 	{
-		ACosmSurfaceRocket* Rocket = CastChecked<ACosmSurfaceRocket>(Controller.GetPawn());
-		if (Rocket->IsEntrySpawn() || !Rocket->IsOnPad())
-		{
-			return false;
-		}
-		InvokeAction(*this, Controller, TEXT("BoardRocket"));
-		TestTrue(TEXT("The isolated flight scenario cannot switch to the old tile EVA pawn"), Controller.GetPawn() == Rocket);
-		TestFalse(TEXT("The isolated flight scenario has no EVA pawn"), static_cast<bool>(TActorIterator<ACosmEvaCharacter>(Controller.GetWorld())));
-		Rocket->SetTestAltitude(100000.0);
-		return true;
-	});
-	Scenario->AddStep(TEXT("checking the inherited vessel in the reloaded space world"), [this, SurfaceWorld, VesselId](ACosmPlayerController& Controller)
-	{
-		if (Controller.IsSurfaceWorld() || Controller.GetWorld() == SurfaceWorld->Get())
-		{
-			return false;
-		}
-		AVessel* Vessel = Cast<AVessel>(Controller.GetPawn());
-		if (!Vessel)
-		{
-			return false;
-		}
-		const FCosmFlightHandoff& Snapshot = Controller.GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>()->FlightHandoff;
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!TestTrue(TEXT("Ascent keeps the same actor, id and world"), Ship && Ship == Original->Get()
+			&& Ship->GetPersistentId() == *VesselId && Controller.GetWorld() == InitialWorld->Get())) { return true; }
+		TestEqual(TEXT("Stage retained"), Ship->GetCurrentStage(), 1);
+		TestEqual(TEXT("Fuel retained"), Ship->GetFuelKg(), 121.0, 0.001);
 		FCosmBodyInfo Home;
-		FVector Position, Velocity;
-		if (GetHomeBody(*this, *Controller.GetWorld(), Home)
-			&& TestTrue(TEXT("Space restores the launch vessel in the home body's frame"), Vessel->GetBodyRelativeState(Home.Handle, Position, Velocity)))
-		{
-			TestTrue(TEXT("Space consumed the launch handoff from the same body"),
-				Snapshot.Mode == ECosmHandoffMode::None && Snapshot.BodyName == Home.Name);
-			TestTrue(TEXT("Space restores the same vessel instance ID"), Vessel->GetPersistentId() == *VesselId);
-			TestTrue(TEXT("Launch position agrees with the snapshot plus one tick of motion"), Position.Equals(Snapshot.BodyPositionM, 60.0));
-			TestTrue(TEXT("Launch retains the local rocket's velocity"), Velocity.Equals(Snapshot.BodyVelocityMps, 1.0));
-			TestTrue(TEXT("Launch retains the local rocket's attitude"), Vessel->GetActorQuat().Equals(Snapshot.BodyAttitude, 0.001));
-			TestEqual(TEXT("Launch restores the stage"), Vessel->GetCurrentStage(), 1);
-			TestEqual(TEXT("Launch restores the fuel"), Vessel->GetFuelKg(), 121.0, 0.001);
-		}
+		FVector P, V;
+		TestTrue(TEXT("Cleared the surface"), GetHomeBody(*this, *Controller.GetWorld(), Home)
+			&& Ship->GetBodyRelativeState(Home.Handle, P, V) && P.Size() - Home.SurfaceRadiusM > 95000.);
 		return true;
 	});
 	AddCommand(Scenario);
@@ -2232,6 +2257,59 @@ bool FCosmModSaveMissingPackage::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmLegacySurfaceImport, "CosmFoundry.Baseline.LegacySurfaceImport", GameplayFlags)
+bool FCosmLegacySurfaceImport::RunTest(const FString&)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("converting the old surface slot without map travel"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld* World = Controller.GetWorld();
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		const FString Slot = TEXT("qa-pqs-legacy-") + FGuid::NewGuid().ToString();
+		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+		FString Error;
+		if (!TestTrue(TEXT("Capture source parts"), Saves->SaveSlot(Slot, Error))) { AddError(Error); return true; }
+		auto* Save = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		FCosmBodyInfo Home;
+		if (!TestTrue(TEXT("Fixture has a ship"), Save && Save->Vessels.Num() > 0) || !GetHomeBody(*this,*World,Home)) { return true; }
+		const FCosmVesselSave Ship = Save->Vessels[0];
+		auto& State = Save->SurfaceRocket;
+		State.PersistentId = Ship.PersistentId;
+		State.Parts = Ship.Parts;
+		State.Stage = Ship.CurrentStage;
+		State.StageFuelKg = Ship.StageFuelKg;
+		State.bControlled = true;
+		State.bOnPad = true;
+		Save->Vessels.Reset();
+		Save->Session.bSurfaceMode = true;
+		Save->Session.Landing.bValid = true;
+		Save->Session.Landing.Direction = FVector::ForwardVector;
+		Save->Session.Landing.PlanetName = Home.Name.ToString();
+		Save->Session.FlightHandoff.BodyName = FName(TEXT("Missing-1"));
+		const auto* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+		const double Epoch = Time->GetUniverseTime();
+		const APawn* Pawn = Controller.GetPawn();
+		if (!TestTrue(TEXT("Write invalid body fixture"), UGameplayStatics::SaveGameToSlot(Save, Slot, 0))) { return true; }
+		TestFalse(TEXT("Reject unknown planet"), Saves->LoadSlot(Slot, Error));
+		TestTrue(TEXT("Rejected save leaves clock and ship untouched"), Epoch == Time->GetUniverseTime() && Pawn == Controller.GetPawn());
+		Save->Session.FlightHandoff.BodyName = Home.Name;
+		if (!TestTrue(TEXT("Write valid legacy fixture"), UGameplayStatics::SaveGameToSlot(Save, Slot, 0))
+			|| !TestTrue(TEXT("Import legacy rocket"), Saves->LoadSlot(Slot, Error))) { AddError(Error); return true; }
+		AVessel* Loaded = Cast<AVessel>(Controller.GetPawn());
+		if (!TestTrue(TEXT("PQS vessel retains identity"), Loaded && Loaded->GetPersistentId() == Ship.PersistentId)) { return true; }
+		TestTrue(TEXT("Ground support restored"), Loaded->HasGroundContact() && Loaded->IsLandedSleeping());
+		TestTrue(TEXT("Fuel retained"), Loaded->GetStageFuelKgArray() == Ship.StageFuelKg);
+		TestTrue(TEXT("No map travel"), Controller.GetWorld() == World && !World->IsInSeamlessTravel());
+		if (!TestTrue(TEXT("Save converted vessel"), Saves->SaveSlot(Slot, Error))) { AddError(Error); return true; }
+		auto* Converted = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		TestTrue(TEXT("Re-save uses shared fleet"), Converted && !Converted->Session.bSurfaceMode &&
+			Converted->Vessels.Num() == 1 && Converted->Vessels[0].PersistentId == Ship.PersistentId);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSaveSurfaceFlight, "CosmFoundry.Persistence.SaveSurfaceFlight", GameplayFlags)
 bool FCosmSaveSurfaceFlight::RunTest(const FString& Parameters)
 {
@@ -2241,99 +2319,27 @@ bool FCosmSaveSurfaceFlight::RunTest(const FString& Parameters)
 		return false;
 	}
 	FGameplayScenario* Scenario = new FGameplayScenario(*this, false);
-	Scenario->AddStep(TEXT("boarding and launching the independent surface rocket"), [this](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("saving the shared PQS vessel"), [this, Slot](ACosmPlayerController& Controller)
 	{
-		if (!TestTrue(TEXT("The first process starts with -CosmSurface"), Controller.IsSurfaceWorld()))
-		{
-			return true;
-		}
-		Controller.CosmRocket();
-		if (Cast<ACosmSurfaceRocket>(Controller.GetPawn()))
-		{
-			Controller.CosmLaunch();
-			return true;
-		}
-		return false;
-	});
-	Scenario->AddStep(TEXT("liftoff before applying a pitch input"), [](ACosmPlayerController& Controller)
-	{
-		const ACosmSurfaceRocket* Rocket = CastChecked<ACosmSurfaceRocket>(Controller.GetPawn());
-		if (Rocket->GetAGLM() < 8.0)
-		{
-			return false;
-		}
-		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Up, IE_Pressed, 1.0f));
+		auto* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!Ship) { return false; }
+		TestTrue(TEXT("PQS start is supported"), Ship->HasGroundContact());
+		Controller.CosmLaunch();
 		return true;
 	});
-	Scenario->AddStep(TEXT("a small pitch change before releasing the input"), [this](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("saving after powered liftoff"), [this, Slot](ACosmPlayerController& Controller)
 	{
-		const ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(Controller.GetPawn());
-		if (!TestTrue(TEXT("Pitch input moves the surface rocket before it climbs past 1 km"), Rocket && Rocket->GetAGLM() < 1000.0))
-		{
-			return true;
-		}
-		FCosmSurfaceRocketState Live;
-		Rocket->CaptureSaveState(Live);
-		if (Live.ThrustPitchDeg < 6.0)
-		{
-			return false;
-		}
-		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Up, IE_Released, 0.0f));
-		return true;
-	});
-	Scenario->AddStep(TEXT("saving under thrust after real liftoff"), [this, Slot](ACosmPlayerController& Controller)
-	{
-		ACosmSurfaceRocket* Rocket = CastChecked<ACosmSurfaceRocket>(Controller.GetPawn());
-		if (Rocket->GetAGLM() < 40.0)
-		{
-			return false;
-		}
-		Controller.CosmSaveSlot(Slot);
-		const UCosmSaveGame* DiskSave = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
-		if (TestNotNull(TEXT("The gameplay save entry writes the slot"), DiskSave))
-		{
-			const FCosmSurfaceRocketState& Saved = DiskSave->SurfaceRocket;
-			TestTrue(TEXT("The airborne rocket's identity and control are saved"),
-				Saved.PersistentId == Rocket->GetPersistentId() && Saved.bControlled && !Saved.bOnPad);
-			TestTrue(TEXT("The flight snapshot records powered climb and steering in the saved tile"),
-				Saved.VelocityMps.Z > 1.0 && Saved.ThrustPitchDeg > 1.0 && Saved.Throttle > 0.9);
-			TestTrue(TEXT("The in-flight save contains the design and the exact remaining stage fuel"),
-				!Saved.Parts.IsEmpty() && Saved.StageFuelKg == Rocket->GetStageFuelKgArray());
-		}
-		return true;
-	});
-	Scenario->AddStep(TEXT("rejecting surface saves that reference a missing planet"), [this, Slot](ACosmPlayerController& Controller)
-	{
-		UWorld* World = Controller.GetWorld();
-		UCosmSaveSubsystem* Save = World->GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
-		const UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
-		APawn* Rocket = Controller.GetPawn();
-		const double EpochSec = Time->GetUniverseTime();
-		UCosmSaveGame* Invalid = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
-		if (!TestNotNull(TEXT("Read the valid flight snapshot before corrupting a copy"), Invalid))
-		{
-			return true;
-		}
-
-		const FString InvalidSlot = TEXT("InvalidSurfacePlanet-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
-		ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(InvalidSlot, 0); };
-		const FString SavedPlanetName = Invalid->Session.Landing.PlanetName;
-		for (const bool bHasMissingBodyId : { false, true })
-		{
-			Invalid->Session.Landing.PlanetName = bHasMissingBodyId ? SavedPlanetName : TEXT("Missing-1");
-			Invalid->Session.FlightHandoff.BodyName = bHasMissingBodyId ? FName(TEXT("Missing-1")) : NAME_None;
-			if (!TestTrue(TEXT("Write a separate slot with an unknown landing reference"),
-				UGameplayStatics::SaveGameToSlot(Invalid, InvalidSlot, 0)))
-			{
-				return true;
-			}
-			FString Error;
-			TestFalse(TEXT("An unresolved landing reference does not queue travel"), Save->LoadSlot(InvalidSlot, Error));
-			TestTrue(TEXT("The error identifies the missing planet"), Error.Contains(TEXT("Missing-1")));
-			TestNull(TEXT("No new surface state is pending"), Save->GetPendingSurfaceState());
-			TestEqual(TEXT("A rejected surface save preserves the universe epoch"), Time->GetUniverseTime(), EpochSec);
-			TestTrue(TEXT("The current surface rocket stays possessed"), Controller.GetPawn() == Rocket);
-		}
+		auto* Ship = Cast<AVessel>(Controller.GetPawn());
+		FVector P, V;
+		if (!Ship || !Ship->GetBodyRelativeState(Ship->GetVelocityReferenceBody(), P, V) ||
+			P.Size() - Ship->GetGroundContactRadiusM() - Ship->GetGroundContactClearanceM() < 40.0) { return false; }
+		TestTrue(TEXT("Vehicle climbed under thrust"), (V | P.GetSafeNormal()) > 1.0 && Ship->GetThrottle() > 0.9);
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		FString Error;
+		if (!TestTrue(TEXT("Save airborne vessel"), Saves->SaveSlot(Slot, Error))) { AddError(Error); return true; }
+		const auto* Saved = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		TestTrue(TEXT("Shared fleet owns surface craft"), Saved && !Saved->Session.bSurfaceMode &&
+			Saved->Vessels.Num() && Saved->Vessels[0].PersistentId == Ship->GetPersistentId());
 		return true;
 	});
 	AddCommand(Scenario);
@@ -2353,50 +2359,47 @@ bool FCosmResumeSurfaceFlight::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const FCosmSurfaceRocketState Expected = DiskSave->SurfaceRocket;
-	const double SavedTime = DiskSave->Header.UniverseTimeSec;
-	const double GravityMps2 = DiskSave->Session.Landing.SurfaceGravity;
+	if (!TestTrue(TEXT("Shared flight record"), !DiskSave->Vessels.IsEmpty())) { return false; }
+	const FCosmVesselSave Expected = DiskSave->Vessels[0];
 	FGameplayScenario* Scenario = new FGameplayScenario(*this, false);
-	Scenario->AddStep(TEXT("the startup loader to enter the saved site and possess its rocket"), [this, Expected, SavedTime, GravityMps2](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("resuming the shared flight"), [this, Expected, Slot](ACosmPlayerController& Controller)
 	{
-		ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(Controller.GetPawn());
-		if (!Controller.IsSurfaceWorld() || !Rocket)
+		auto* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!Ship || Ship->GetPersistentId() != Expected.PersistentId) { return false; }
+		TestTrue(TEXT("Restored climb continues under thrust"), Ship->GetThrottle() > 0.9);
+		if (!TestTrue(TEXT("Flight has active stage data"), Expected.StageFuelKg.IsValidIndex(Expected.CurrentStage))) { return true; }
+		const double InitialKg = Expected.StageFuelKg[Expected.CurrentStage];
+		const auto& Stats = Ship->GetStats();
+		const int32 Stage = Expected.CurrentStage;
+		if (!TestTrue(TEXT("Restored propulsion"), Stats.StageThrustN.IsValidIndex(Stage)
+			&& Stats.StageIspSec.IsValidIndex(Stage) && Stats.StageIspSec[Stage] > 0.0)) { return true; }
+		const double FlowKgSec = Stats.StageThrustN[Stage] / (9.80665 * Stats.StageIspSec[Stage]);
+		const double Elapsed = FMath::Max(0.0, Ship->GetStateUniverseTimeSec() - Expected.StateTimeSec);
+		const double BurnedKg = InitialKg - Ship->GetCurrentStageFuelKg();
+		AddInfo(FString::Printf(TEXT("PQS restart: initial %.4f kg, burn %.4f kg in %.5f s at %.4f kg/s"),
+			InitialKg, BurnedKg, Elapsed, FlowKgSec));
+		TestTrue(TEXT("Climb consumes only the simulated propellant"), BurnedKg >= 0.0
+			&& FMath::Abs(BurnedKg - FlowKgSec * Elapsed) <= FlowKgSec / 60.0 + 0.001);
+		TestEqual(TEXT("Stage retained"), Ship->GetCurrentStage(), Expected.CurrentStage);
+		FVector P, V;
+		TestTrue(TEXT("Recovered position in body frame"), Ship->GetBodyRelativeState(Ship->GetVelocityReferenceBody(), P, V)
+			&& P.Equals(Expected.BodyPositionM, 10.0));
+		// Startup may already be several ticks into the burn. Verify the exact
+		// persisted state separately, before the next physics tick can consume it.
+		FString Error;
+		if (!Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>()->LoadSlot(Slot, Error))
 		{
-			return false;
+			AddError(Error);
+			return true;
 		}
-		FCosmSurfaceRocketState Restored;
-		Rocket->CaptureSaveState(Restored);
-		TestTrue(TEXT("The new process resumes the same airborne rocket and stage"),
-			Restored.PersistentId == Expected.PersistentId && Restored.Stage == Expected.Stage && !Restored.bOnPad);
-		TestEqual(TEXT("The saved steering angle survives restart"), Restored.ThrustPitchDeg, Expected.ThrustPitchDeg, 0.01);
-		TestEqual(TEXT("The throttle stays applied after restart"), Restored.Throttle, Expected.Throttle, 0.01);
-		if (TestTrue(TEXT("The restored stage has a fuel record"), Restored.StageFuelKg.IsValidIndex(Restored.Stage)
-			&& Expected.StageFuelKg.IsValidIndex(Expected.Stage)))
-		{
-			const double Elapsed = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime() - SavedTime;
-			const FCosmVesselStats& Stats = Rocket->GetStats();
-			const double ThrustN = Stats.MaxThrustN * Expected.Throttle;
-			const double FlowKgSec = ThrustN / (Stats.IspSec * 9.80665);
-			const double BurnedKg = Expected.StageFuelKg[Expected.Stage] - Restored.StageFuelKg[Restored.Stage];
-			TestTrue(TEXT("Restart retains the saved fuel apart from the first few simulation ticks"),
-				Elapsed >= 0.0 && Elapsed < 1.0 && FMath::IsNearlyEqual(BurnedKg, FlowKgSec * Elapsed, FlowKgSec * 0.06));
-			const FVector ThrustAxis = (Expected.EntryAttitude * FRotator(Expected.ThrustPitchDeg, 0.0, Expected.ThrustYawDeg).Quaternion()).GetAxisZ();
-			const double AverageMassKg = FMath::Max(1.0, Stats.DryMassKg + Rocket->GetFuelKg() + BurnedKg * 0.5);
-			const FVector Acceleration = ThrustAxis * (ThrustN / AverageMassKg) - FVector::UpVector * GravityMps2;
-			const FVector PredictedVelocity = Expected.VelocityMps + Acceleration * Elapsed;
-			const FVector PredictedPosition = Expected.PositionM + (Expected.VelocityMps + PredictedVelocity) * (0.5 * Elapsed);
-			TestTrue(TEXT("Position and velocity follow the saved trajectory after live ticks"),
-				Restored.PositionM.Equals(PredictedPosition, 0.5 + PredictedVelocity.Size() * 0.06)
-				&& Restored.VelocityMps.Equals(PredictedVelocity, 0.5 + Acceleration.Size() * 0.06));
-		}
+		const auto* Snapshot = Cast<AVessel>(Controller.GetPawn());
+		TestTrue(TEXT("Exact stage fuel at the saved epoch"), Snapshot && Snapshot->GetStageFuelKgArray() == Expected.StageFuelKg);
+		TestTrue(TEXT("Exact saved pose and velocity"), Snapshot && Snapshot->GetActorQuat().Equals(Expected.Rotation.Quaternion(), 1.e-5)
+			&& Snapshot->GetBodyRelativeState(Snapshot->GetVelocityReferenceBody(), P, V)
+			&& P.Equals(Expected.BodyPositionM, 0.01) && V.Equals(Expected.BodyVelocityMps, 0.01));
 		return true;
-	});
-	Scenario->AddStep(TEXT("the restored rocket to keep climbing and consuming propellant"), [Expected](ACosmPlayerController& Controller)
-	{
-		const ACosmSurfaceRocket* Rocket = CastChecked<ACosmSurfaceRocket>(Controller.GetPawn());
-		return Rocket->GetTilePositionM().Z > Expected.PositionM.Z + 15.0
-			&& Rocket->GetCurrentStageFuelKg() < Expected.StageFuelKg[Expected.Stage] - 1.0;
-	});
+	}, 60.0);
+
 	AddCommand(Scenario);
 	return true;
 }

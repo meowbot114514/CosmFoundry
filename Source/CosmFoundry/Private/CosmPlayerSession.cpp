@@ -35,7 +35,7 @@ void ACosmPlayerController::RestoreBaseView(AVessel* ParkedVessel, int32 Stage)
 	if (GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>()->IsEnabled())
 	{
 		CosmCheats::bInfiniteFuel = false;
-		bEnableSeamlessSurfacePatch = true;
+
 	}
 }
 

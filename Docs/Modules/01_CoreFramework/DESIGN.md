@@ -111,19 +111,9 @@ Blueprint：绑定 `OnAnyEvent`，按 `Event.EventName` 过滤。
 
 当前缺口：频道名没有注册表/版本；建议后续增加 `CosmEventChannels.h` 常量和 schema 文档。
 
-## 5. 会话与场景交接
+## 5. 共享行星场景
 
-`ACosmFoundryGameMode` 根据 `UCosmSessionSubsystem::bSurfaceMode` 启动太空层或独立地表层。`FCosmLandingSite` 是两层之间唯一共享的地形/气候记录。
-
-Handoff 记录包括：
-
-- `ECosmHandoffMode`：`None` / `LaunchToSpace` / `EntryToSurface`。
-- `HandoffDirection` / `HandoffAltitudeM`。
-- `HandoffFuelKg` / `HandoffStageFuelKg` / `HandoffStage`。
-- `HandoffLocalPositionM` / `HandoffLocalVelocityMps` / 姿态轴。
-- `VabConfig`。
-
-这些字段是临时内存交接，不是存档格式。
+`ACosmFoundryGameMode` 在同一场景创建行星、飞船和光照。近地飞行、降落、出舱、测绘与升空均不调用关卡切换。新游戏和读档仍沿用会话启动流程。`FCosmLandingSite` 保存行星局部方向和地理信息。旧版交接字段仅用于兼容读档。
 
 ### 5.1 持久化
 

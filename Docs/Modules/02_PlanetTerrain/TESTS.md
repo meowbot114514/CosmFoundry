@@ -272,7 +272,7 @@ flat white + wireframe 对照：去掉 skirt 后，原来的亮色斜墙消失�
 | PLAN-M01 | 纯 PQS 降落 | `-game -windowed -CosmPqsOnly`，从 100 km 降到地面 | 无 tile 接管；无块状裂缝；无整体抖动 |
 | PLAN-M02 | 低空巡航 | 离地 1–10 km 水平飞行 | LOD 切换不闪烁；边界无暗缝 |
 | PLAN-M03 | 地表着陆 | 着陆到山坡/海岸 | 船体不穿地；接触弹簧稳定；相机不穿山 |
-| PLAN-M04 | 旧 tile 对比 | `-CosmTileSurface` | 旧路径仍可运行，用于对比 |
+| PLAN-M04 | 共享地表 | `CosmFoundry.Baseline.CrossWorldFlight` | 进入大气和离开地表时世界、飞船实例与 ID 均不变 |
 | PLAN-M05 | 立方体面边界 | 飞到面边界（如赤道/经线切换） | 无可见裂缝/高度跳变 |
 | PLAN-M06 | 海洋 | 海岸/海面低空 | 海面平整；水下地形不穿出 |
 | PLAN-M07 | 长时间悬停 | 在阈值高度悬停 60 s | 不出现 split/merge 闪烁 |

@@ -74,7 +74,7 @@
 - `SCosmNavBall`：Slate 姿态球。
 - `ACosm3DMapPawn`：缩放 1e-5 的 3D 系统地图。
 - `ACosmSystemMapHUD`：2D 轨道/信息覆盖。
-- `ACosmSurfaceRocket` / `ACosmSurfaceFlyer`：独立地表飞行。`ACosmEvaCharacter`：共享世界 EVA。
+- `AVessel`、`ACosmSurfaceFlyer`、`ACosmEvaCharacter` 在同一世界分别承担航天飞行、测绘和 EVA。
 - 默认 PQS-only 后，近地飞行/着陆由 PQS 高度场接触。
 
 ## 7. 变更记录

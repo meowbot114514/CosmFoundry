@@ -147,7 +147,7 @@ void UCosmDevCommands::CosmReentryTest(float AltitudeKm)
 	const double VCirc = FMath::Sqrt(Info.GM / R);
 	const FVector Vel = Tangent * (0.90 * VCirc) - Dir * 35.0;
 	Vessel->SetUniverseState(Pos, Vel);
-	Controller.bEntryHandoffArmed = true;
+
 	CosmShowMessage(
 		FString::Printf(TEXT("Reentry test at %.0f km: speed %.0f m/s (%.0f%% circular)"),
 			AltitudeKm, Vel.Size(), 90.0),
@@ -157,14 +157,14 @@ void UCosmDevCommands::CosmReentryTest(float AltitudeKm)
 void UCosmDevCommands::CosmTravel1km()
 {
 	const ACosmPlayerController& Controller = GetController();
-	if (!Controller.IsSurfaceWorld())
+	if (!Controller.IsSurveying())
 	{
 		return;
 	}
 	if (APawn* CurrentPawn = Controller.GetPawn())
 	{
-		const FRotator YawRot(0.0, Controller.GetControlRotation().Yaw, 0.0);
-		const FVector Forward = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
+		const FVector Up = CurrentPawn->GetAttachParentActor() ? CurrentPawn->GetAttachParentActor()->GetActorUpVector() : CurrentPawn->GetActorUpVector();
+		const FVector Forward = FVector::VectorPlaneProject(Controller.GetControlRotation().Vector(), Up).GetSafeNormal();
 		CurrentPawn->SetActorLocation(CurrentPawn->GetActorLocation() + Forward * 100000.0);
 	}
 }
@@ -172,14 +172,14 @@ void UCosmDevCommands::CosmTravel1km()
 void UCosmDevCommands::CosmTravel10km()
 {
 	const ACosmPlayerController& Controller = GetController();
-	if (!Controller.IsSurfaceWorld())
+	if (!Controller.IsSurveying())
 	{
 		return;
 	}
 	if (APawn* CurrentPawn = Controller.GetPawn())
 	{
-		const FRotator YawRot(0.0, Controller.GetControlRotation().Yaw, 0.0);
-		const FVector Forward = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
+		const FVector Up = CurrentPawn->GetAttachParentActor() ? CurrentPawn->GetAttachParentActor()->GetActorUpVector() : CurrentPawn->GetActorUpVector();
+		const FVector Forward = FVector::VectorPlaneProject(Controller.GetControlRotation().Vector(), Up).GetSafeNormal();
 		CurrentPawn->SetActorLocation(CurrentPawn->GetActorLocation() + Forward * 1000000.0);
 	}
 }
@@ -187,13 +187,13 @@ void UCosmDevCommands::CosmTravel10km()
 void UCosmDevCommands::CosmFlyerHigh()
 {
 	const ACosmPlayerController& Controller = GetController();
-	if (!Controller.IsSurfaceWorld())
+	if (!Controller.IsSurveying())
 	{
 		return;
 	}
 	if (APawn* CurrentPawn = Controller.GetPawn())
 	{
-		CurrentPawn->SetActorLocation(CurrentPawn->GetActorLocation() + FVector(0.0, 0.0, 300000.0));
+		CurrentPawn->SetActorLocation(CurrentPawn->GetActorLocation() + (CurrentPawn->GetAttachParentActor() ? CurrentPawn->GetAttachParentActor()->GetActorUpVector() : CurrentPawn->GetActorUpVector()) * 300000.0);
 	}
 }
 

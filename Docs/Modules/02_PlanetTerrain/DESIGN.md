@@ -252,25 +252,11 @@ GroundContactClearanceM = -LowestPartZ + 0.5 m
 只用于比较碰撞网格与高度场。不要让命中点直接驱动接触半径：贴地
 时命中会在不同 chunk/缝之间跳变，弹簧会把飞船弹起。
 
-## 6. 当前 PQS-only 路径
+## 6. 共享世界地表
 
-`ACosmPlayerController`：
+远景球壳和近景 PQS 负责显示。角色、飞船、测绘飞机以及 VAB 均查询同一颗行星的高度。飞船将采样结果与船体最低点间隙传给手动积分器，碰撞网格换级不重设船体位置。
 
-```cpp
-bUseLocalTileSurface = FParse::Param(CommandLine, TEXT("CosmTileSurface"));
-```
-
-默认 false：
-
-```text
-shell（远景/兜底）
-  → PQS（近地，直到地面）
-  → AVessel 高度场弹簧接触
-```
-
-- `-CosmTileSurface` 恢复旧的 local tile 接管。
-- `-CosmPqsOnly` 仍被接受，但已是默认行为。
-- 共享世界 EVA 使用 `ACosmPlanetActor::SampleSurface` 计算步行和相机离地高度，PQS 围绕出舱角色继续流式更新。
+`ACosmLocalMapActor` 只提供测绘坐标系。它没有网格和碰撞，附着于行星，沿当地东、北、天方向把米转换成世界厘米。旧模式启动参数不再切换地形。详见 [共享地表迁移](../../Refactor/SHARED_PQS_WORLD.md)。
 
 ## 7. 故障模式与现状
 
@@ -307,7 +293,7 @@ CollisionMatchesVisual
 
 1. `-game -windowed -CosmPqsOnly` 从 100 km 降到地面，观察接缝/抖动。
 2. 着陆后绕地形行走/低空飞行，观察 LOD 切换。
-3. `-CosmTileSurface` 对比旧 tile 路径。
+3. `CosmFoundry.Baseline.CrossWorldFlight` 验证同世界飞行。
 4. 日志：
 
 ```text

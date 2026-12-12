@@ -77,7 +77,7 @@ bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmMane
 	}
 	COSM_ARCH_SCOPE_CAT(TEXT("StartNodeBurnNode"), TEXT("Node"));
 	const UCosmOrbitSubsystem* Orbit = GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
-	const UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+	UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
 	FCosmBodyHandle CurrentParent;
 	FOrbitalElements CurrentElements;
 	if (Vessel.GetOrbitElements(CurrentElements, CurrentParent) && CurrentParent.IsValid() && Node.ParentBody.IsValid())
@@ -131,6 +131,13 @@ bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmMane
 	}
 	State.NodeBurnIgnitionTime = Node.NodeTimeSec - LeadSec;
 	State.bNodeBurnWaiting = State.NodeBurnIgnitionTime - Time->GetUniverseTime() > 0.8;
+	// The universe clock must not step across ignition in one warp frame.
+	// Register per vessel: several ships may own simultaneous events.
+	if (State.NextEventHandle != 0)
+	{
+		Time->UnregisterEvent(State.NextEventHandle);
+	}
+	State.NextEventHandle = Time->RegisterEvent(State.NodeBurnIgnitionTime);
 	Vessel.CutThrottle();
 	Vessel.SetAutomationCommand({});
 	Vessel.SetSasMode(8);
@@ -156,6 +163,14 @@ void UCosmFlightControlSubsystem::CancelNodeBurn(AVessel* Vessel, bool bCutThrot
 
 void UCosmFlightControlSubsystem::ResetBurn(AVessel& Vessel, FCosmVesselFlightState& State, bool bCutThrottle)
 {
+	if (UCosmTimeSubsystem* Time = GetWorld() ? GetWorld()->GetSubsystem<UCosmTimeSubsystem>() : nullptr)
+	{
+		if (State.NextEventHandle != 0)
+		{
+			Time->UnregisterEvent(State.NextEventHandle);
+			State.NextEventHandle = 0;
+		}
+	}
 	Vessel.SetAutomationCommand({});
 	if (bCutThrottle)
 	{
@@ -183,6 +198,11 @@ void UCosmFlightControlSubsystem::AdvanceFlight(const FCosmSimulationStep& Step)
 		AVessel* Vessel = It.Key().Get();
 		if (!Vessel)
 		{
+			// A vessel can disappear while another vehicle is controlled.
+			if (It.Value().NextEventHandle != 0)
+			{
+				GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->UnregisterEvent(It.Value().NextEventHandle);
+			}
 			It.RemoveCurrent();
 		}
 		else

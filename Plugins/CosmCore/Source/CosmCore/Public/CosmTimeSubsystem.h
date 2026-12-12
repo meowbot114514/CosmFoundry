@@ -75,6 +75,27 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Cosm")
 	double GetWarpRateCap() const { return FMath::Min(WarpRateCap, FlightWarpRateCap); }
 
+	/** Universe seconds requested but not yet stepped (carried to later frames). */
+	UFUNCTION(BlueprintPure, Category = "Cosm")
+	double GetPendingUniverseSec() const { return PendingUniverseSec; }
+
+	/** Universe seconds dropped because the effective warp rate decreased. */
+	UFUNCTION(BlueprintPure, Category = "Cosm")
+	double GetCancelledUniverseSec() const { return CancelledUniverseSec; }
+
+	/**
+	 * Per-owner physical events (ignition, SOI crossing, contact). The clock
+	 * truncates the step at the earliest pending event and never consumes past
+	 * it; each owner updates or removes only its own handle.
+	 */
+	using FCosmEventHandle = uint64;
+	FCosmEventHandle RegisterEvent(double UniverseTimeSec);
+	void UpdateEvent(FCosmEventHandle Handle, double UniverseTimeSec);
+	void UnregisterEvent(FCosmEventHandle Handle);
+	void ClearAllEvents();
+	/** Earliest registered event strictly after UniverseTimeSec, or -1. */
+	double GetNextEventTime(double UniverseTimeSec) const;
+
 	UFUNCTION(BlueprintCallable, Category = "Cosm")
 	void WarpUp();
 
@@ -121,6 +142,15 @@ private:
 	double CustomWarpRate = 1.0;
 	double WarpRateCap = 100000.0;
 	double FlightWarpRateCap = 100000.0;
+
+	/** Universe seconds requested by the warp but not yet stepped (carried
+	 *  across frames so a slow frame does not lose simulated time). */
+	double PendingUniverseSec = 0.0;
+	/** Backlog cancelled because the effective rate dropped. */
+	double CancelledUniverseSec = 0.0;
+	double LastEffectiveRate = 1.0;
+	TMap<FCosmEventHandle, double> ScheduledEvents;
+	FCosmEventHandle NextEventHandle = 1;
 
 	static TArray<double> WarpRates;
 };

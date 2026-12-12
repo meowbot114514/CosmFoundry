@@ -11,12 +11,12 @@ bool FCosmSessionEntryTest::RunTest(const FString&)
 {
 	using namespace CosmSessionStart;
 	const TCHAR* Demo = TEXT("-CosmDemoBase -CosmStartBody=Foundry-1");
-	TestTrue(TEXT("Load skips both base and orbit timers"), Resolve(false, true, false, false, Demo) == EMode::Resume);
-	TestTrue(TEXT("Fresh demo uses base"), Resolve(false, false, false, false, Demo) == EMode::Base);
-	TestTrue(TEXT("Standalone career"), Resolve(false, false, false, false, TEXT("-CosmCareer")) == EMode::Career);
-	TestTrue(TEXT("Menu overrides process"), Resolve(false, false, true, false, TEXT("-CosmCareer")) == EMode::Base);
-	TestTrue(TEXT("Surface handoff wins"), Resolve(true, false, true, true, Demo) == EMode::Surface);
-	TestTrue(TEXT("QA orbit remains available"), Resolve(false, false, false, false, TEXT("-CosmStartBody=Ember")) == EMode::FreeFlight);
+	TestTrue(TEXT("Load skips both base and orbit timers"), Resolve(true, false, false, Demo) == EMode::Resume);
+	TestTrue(TEXT("Fresh demo uses base"), Resolve(false, false, false, Demo) == EMode::Base);
+	TestTrue(TEXT("Standalone career"), Resolve(false, false, false, TEXT("-CosmCareer")) == EMode::Career);
+	TestTrue(TEXT("Menu overrides process"), Resolve(false, true, false, TEXT("-CosmCareer")) == EMode::Base);
+	TestTrue(TEXT("Loading takes priority over PQS start"), Resolve(true, false, false, TEXT("-CosmSurface")) == EMode::Resume);
+	TestTrue(TEXT("QA orbit remains available"), Resolve(false, false, false, TEXT("-CosmStartBody=Ember")) == EMode::FreeFlight);
 	return true;
 }
 

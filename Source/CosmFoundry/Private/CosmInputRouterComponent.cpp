@@ -222,7 +222,7 @@ bool UCosmInputRouterComponent::IsSlateTextInputFocused()
 void UCosmInputRouterComponent::ApplyCameraInputMode(const UCosmCameraRigComponent& CameraRig) const
 {
 	ACosmPlayerController& Controller = *CastChecked<ACosmPlayerController>(GetOwner());
-	if (Controller.IsSurfaceWorld() || Controller.IsMapMode())
+	if (Controller.IsSurveying() || Controller.IsMapMode())
 	{
 		return;
 	}

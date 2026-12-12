@@ -12,7 +12,7 @@
 #include "CosmVabScreen.h"
 #include "CosmVabGraph.h"
 #include "CosmPlayerController.h"
-#include "CosmLocalMapActor.h"
+
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmSessionSubsystem.h"
@@ -305,57 +305,6 @@ bool UCosmVabSubsystem::EnterVab(ACosmPlayerController* InPC)
 	FRotator HangarRot = Vessel->GetActorRotation();
 	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
 
-	// The separate surface world uses a high-precision local tile. The same
-	// local map is also spawned in the shared space world for seamless EVA;
-	// use it whenever the vessel is standing on/near that tile, not only in
-	// the dedicated surface level.
-	LocalMap = nullptr;
-	bLocalMapMode = false;
-	for (TActorIterator<ACosmLocalMapActor> It(World); It; ++It)
-	{
-		ACosmLocalMapActor* Map = *It;
-		if (!Map)
-		{
-			continue;
-		}
-		const FVector2D L = Map->GetLandingPointLocalM();
-		const FVector MapGroundWorld = Map->LocalToWorldCm(
-			L.X, L.Y, Map->GetGroundZLocal(L.X, L.Y));
-		if (PC->IsSurfaceWorld()
-			|| FVector::Dist(MapGroundWorld, Vessel->GetActorLocation())
-				< 50000.0)
-		{
-			LocalMap = Map;
-			break;
-		}
-	}
-	if (LocalMap)
-	{
-		bLocalMapMode = true;
-		const FVector2D Landing2D = LocalMap->GetLandingPointLocalM();
-		const double GroundZ = LocalMap->GetGroundZLocal(
-			Landing2D.X, Landing2D.Y);
-		HangarWorld = LocalMap->LocalToWorldCm(
-			Landing2D.X, Landing2D.Y, GroundZ + 0.02);
-		Up = LocalMap->GetActorUpVector().GetSafeNormal();
-		if (Up.IsNearlyZero())
-		{
-			Up = FVector::UpVector;
-		}
-		FVector East = LocalMap->GetLandingEast().GetSafeNormal();
-		if (East.IsNearlyZero())
-		{
-			East = FVector::CrossProduct(
-				FVector::RightVector, Up).GetSafeNormal();
-		}
-		HangarRot = FRotationMatrix::MakeFromXZ(East, Up).Rotator();
-		LocalMapPrevFocus = LocalMap->GetStreamingFocus();
-		bLocalMapTickWasEnabled = LocalMap->IsActorTickEnabled();
-		UE_LOG(LogTemp, Display,
-			TEXT("CosmVab: surface local map groundZ=%.2fm world=%s"),
-			GroundZ, *HangarWorld.ToCompactString());
-	}
-	else
 	{
 		LocateHomeBody();
 		if (!ComputeSiteTransform(SelectedSite, HangarWorld, HangarRot, Up))
@@ -410,14 +359,6 @@ bool UCosmVabSubsystem::EnterVab(ACosmPlayerController* InPC)
 	VabPawn->FocusOn(
 		Hangar->GetCraftWorldLocation() + Up * 1300.0, 3500.0f);
 
-	if (bLocalMapMode && LocalMap)
-	{
-		// Freeze the local tile once the bay is placed. Its chunks are
-		// already built around the landing point; stopping the streaming
-		// tick removes the remaining frame-to-frame ground regeneration.
-		LocalMap->SetStreamingFocus(Hangar);
-		LocalMap->SetActorTickEnabled(false);
-	}
 
 	Vessel->SetActorHiddenInGame(true);
 	// Keep the source ticking while hidden so a landed/orbiting vessel keeps
@@ -564,13 +505,6 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 	SelectedIndex = INDEX_NONE;
 	HoveredIndex = INDEX_NONE;
 	PendingPartId = NAME_None;
-	if (LocalMap)
-	{
-		LocalMap->SetStreamingFocus(LocalMapPrevFocus.Get());
-		LocalMap->SetActorTickEnabled(bLocalMapTickWasEnabled);
-		LocalMap = nullptr;
-	}
-	bLocalMapMode = false;
 	SourceVessel = nullptr;
 	LaunchVessel = nullptr;
 	PC = nullptr;
@@ -840,77 +774,21 @@ bool UCosmVabSubsystem::ComputeSiteTransformFromDir(
 		// Use the mapped point's own ground height. The building sits flush
 		// at that point; the deep foundation reaches down over the rest of
 		// the footprint instead of lifting the whole bay to the highest bump.
-		GroundHeightM = Planet->GetHeightAtDirMeters(LocalDir);
+		FCosmSurfaceSample Ground;
+		const FVector RelativeM = Planet->GetActorQuat().RotateVector(LocalDir) * Info.SurfaceRadiusM;
+		if (!Planet->SampleSurface(HomeBodyHandle, Info.UniverseTimeSec, RelativeM, Ground)) { return false; }
+		GroundHeightM = Ground.GetSurfaceHeightM();
 		WorldUp = Planet->GetActorQuat()
 			.RotateVector(LocalDir).GetSafeNormal();
 	}
-	// Fixed pads sit at sea level if the mapped coordinate lands in water.
-	GroundHeightM = FMath::Max(GroundHeightM, 0.0);
-
 	const FVector PlanetUp = WorldUp;
 	const FVector SurfaceUniM = Info.UniPosM + PlanetUp
 		* (Info.SurfaceRadiusM + GroundHeightM);
 	FVector FinalWorldPos = Origin->ToWorldCm(SurfaceUniM);
 	FVector FinalUp = PlanetUp;
 
-	// Prefer the actual rendered/collision surface at the mapped point. The
-	// PQS tile is the authority; the geography sampler is only the fallback
-	// when the near tile has no query collision.
-	if (World)
-	{
-		const FVector TraceStart = Origin->ToWorldCm(
-			SurfaceUniM + PlanetUp * 20000.0);
-		const FVector TraceEnd = Origin->ToWorldCm(
-			SurfaceUniM - PlanetUp * 20000.0);
-		FHitResult Hit;
-		FCollisionQueryParams Params(TEXT("CosmVabGround"), false);
-		if (Hangar)
-		{
-			Params.AddIgnoredActor(Hangar.Get());
-		}
-		if (SourceVessel)
-		{
-			Params.AddIgnoredActor(SourceVessel.Get());
-		}
-		if (World->LineTraceSingleByChannel(
-			Hit, TraceStart, TraceEnd, ECC_WorldStatic, Params)
-			&& Hit.bBlockingHit)
-		{
-			FinalWorldPos = Hit.ImpactPoint;
-			FVector Normal = Hit.ImpactNormal.GetSafeNormal();
-			// A 400 m bay should not follow every local bump. Clamp the
-			// slope alignment to 2 degrees, which removes the visible step
-			// on gentle terrain without tilting the building dramatically.
-			const double Dot = FMath::Clamp(
-				FVector::DotProduct(PlanetUp, Normal), -1.0, 1.0);
-			const double Angle = FMath::Acos(Dot);
-			const double MaxAngle = FMath::DegreesToRadians(2.0);
-			if (Angle > MaxAngle && Angle > 1.0e-4)
-			{
-				const FVector Axis = FVector::CrossProduct(
-					PlanetUp, Normal).GetSafeNormal();
-				if (!Axis.IsNearlyZero())
-				{
-					Normal = PlanetUp.RotateAngleAxis(
-						FMath::RadiansToDegrees(MaxAngle), Axis);
-				}
-			}
-			FinalUp = Normal.GetSafeNormal();
-			UE_LOG(LogTemp, Display,
-				TEXT("CosmVab: ground trace hit=%s normal=%s tileZ=%.1fm"),
-				*Hit.ImpactPoint.ToCompactString(),
-				*Hit.ImpactNormal.ToCompactString(),
-				(Origin->ToUniverseM(Hit.ImpactPoint)
-					- Info.UniPosM).Size() - Info.SurfaceRadiusM);
-		}
-		else
-		{
-			UE_LOG(LogTemp, Display,
-				TEXT("CosmVab: ground trace missed; using geography height %.1fm"),
-				GroundHeightM);
-		}
-	}
-
+	// A streaming mesh can change LOD during assembly. Use the same PQS datum
+	// as the launch pad even when a different collision mesh is under the ray.
 	OutWorldPos = FinalWorldPos;
 	OutWorldUp = FinalUp;
 
@@ -1394,7 +1272,7 @@ void UCosmVabSubsystem::AnchorHangarToBody(ACosmVabHangar* InHangar)
 		? BodyActor->GetActorQuat() : FQuat::Identity;
 	InHangar->SetBodyAnchor(
 		Body,
-		PosUniM - Info.UniPosM,
+		BodyQuat.UnrotateVector(PosUniM - Info.UniPosM),
 		BodyQuat.Inverse() * InHangar->GetActorQuat());
 }
 
@@ -4132,23 +4010,6 @@ void UCosmVabSubsystem::ToggleFreeCamera()
 	VabPawn->SetFreeCamera(!VabPawn->IsFreeCamera());
 	const bool bFree = VabPawn->IsFreeCamera();
 
-	// In the local-tile world, the normal VAB freezes streaming so the pad
-	// never regenerates under the camera. Free-camera inspection needs the
-	// tile around the camera, so unfreeze and follow the pawn only while the
-	// diagnostic mode is active.
-	if (LocalMap)
-	{
-		if (bFree)
-		{
-			LocalMap->SetActorTickEnabled(true);
-			LocalMap->SetStreamingFocus(VabPawn);
-		}
-		else
-		{
-			LocalMap->SetStreamingFocus(Hangar);
-			LocalMap->SetActorTickEnabled(false);
-		}
-	}
 
 	// The VAB raises exposure a little for the interior. Outside, that same
 	// boost blows out the day-side terrain, so drop it while the free camera

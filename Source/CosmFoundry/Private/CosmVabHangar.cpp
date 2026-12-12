@@ -68,12 +68,12 @@ void ACosmVabHangar::Tick(float DeltaSeconds)
 		FCosmBodyInfo Info;
 		if (Orbit && Origin && Orbit->GetBodyInfo(AnchorBody, Info))
 		{
-			const FVector UniPosM = Info.UniPosM + AnchorBodyRelPosM;
+
 			const AActor* BodyActor = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), AnchorBody);
 			const FQuat BodyQuat = BodyActor
 				? BodyActor->GetActorQuat() : FQuat::Identity;
 			SetActorLocationAndRotation(
-				Origin->ToWorldCm(UniPosM),
+				Origin->ToWorldCm(Info.UniPosM + BodyQuat.RotateVector(AnchorBodyRelPosM)),
 				(BodyQuat * AnchorBodyRelRot).Rotator(),
 				false, nullptr, ETeleportType::TeleportPhysics);
 		}
@@ -569,6 +569,20 @@ FVector ACosmVabHangar::GetCraftWorldLocation() const
 FRotator ACosmVabHangar::GetHangarRotation() const
 {
 	return GetActorRotation();
+}
+
+bool ACosmVabHangar::PadRadiusAt(FCosmBodyHandle Body, const FQuat& BodyRotation, const FVector& RadialUnit, double& OutRadiusM) const
+{
+	if (!bHasBodyAnchor || Body != AnchorBody || IsHidden()) { return false; }
+	const FVector Ray = BodyRotation.UnrotateVector(RadialUnit);
+	const FVector Normal = AnchorBodyRelRot.GetAxisZ();
+	const double Denom = Ray | Normal;
+	if (Denom < 0.99) { return false; }
+	const FVector Deck = AnchorBodyRelPosM + AnchorBodyRelRot.RotateVector(FVector(280.0, 0.0, 1.0));
+	const double RadiusM = (Deck | Normal) / Denom;
+	if (FVector::DistSquared(Deck, Ray * RadiusM) > FMath::Square(30.0)) { return false; }
+	OutRadiusM = RadiusM;
+	return true;
 }
 
 void ACosmVabHangar::GetLaunchPadWorld(

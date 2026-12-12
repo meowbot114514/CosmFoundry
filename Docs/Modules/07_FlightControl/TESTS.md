@@ -21,7 +21,7 @@
 | FLT-A10 | `CosmFoundry.Performance.ManualScale` | 1/10/50 艘 manual 船：tick、积分、substeps、SAS、全局 rails/manual 计数 | PASS |
 | FLT-A11 | `CosmFoundry.Flight.RestoreNodeBurn` / `BackgroundTransferAfterSwitch` | 在待点火和燃烧中往返存档，拒绝失效天体引用。另一艘船受控时读回并实飞至月球捕获 | PASS |
 | FLT-A12 | `CosmFoundry.Flight.RecorderRoundTrip` / `CosmFoundry.Rendered.FlightInstruments` | 双船记录隔离、原历元续录、CSV 逐行读回。在游戏面板启停录制，切换高度字段并核对读数和本机配置，再编辑、运行、停止脚本 | PASS |
-| FLT-A13 | `CosmFoundry.Flight.SurveyCruiseHold` | 从轨道进入独立地表，实测飞机地速、航向与离地高度，存读档后按键接管 | PASS |
+| FLT-A13 | `CosmFoundry.Flight.SurveyCruiseHold` | 在共享世界切换测绘飞机，实测地速、航向与离地高度，原地恢复存档后按键接管 | 自动化 |
 | FLT-A14 | `CosmFoundry.Flight.PlannedOrbitOperations` | 检查五种轨道操作、队尾预测和参数校验，再执行有限点火并测量 260 km 目标远点 | PASS |
 | FLT-A15 | `CosmFoundry.Flight.ScriptResume` | 所有步骤通过解析后才执行，分级后的等待、录制和下一步在读档后继续 | PASS |
 | FLT-A16 | `CosmFoundry.Vessel.RcsBalance` / `CosmFoundry.Flight.RcsTranslation` | 偏心/旋转喷口、湿质心迁移和分级。无主发动机探测器喷射中读档后实测轨道面外速度和耗油量 | PASS |

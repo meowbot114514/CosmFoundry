@@ -6,6 +6,30 @@
 #include "CosmNoise.h"
 #include "CosmPlanetTypes.generated.h"
 
+class UTexture2D;
+
+/** Surface material parameters reserved for the PQS blend material. */
+USTRUCT(BlueprintType)
+struct FCosmTerrainSurfaceParams
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
+	float Roughness = 0.85f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
+	float Metallic = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
+	float NormalStrength = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
+	float DetailTiling = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
+	int32 Seed = 0;
+};
+
 /** Atmosphere description. Rendering (raymarched scattering) is P3; parameters live here from day one. */
 USTRUCT(BlueprintType)
 struct FCosmAtmosphereParams
@@ -419,6 +443,37 @@ public:
 	 *  (Grass, Rock, Snow, Water) for texture blending. */
 	UPROPERTY(EditAnywhere, Category = "Render")
 	TSoftObjectPtr<UMaterialInterface> WeightMaterial;
+
+	/**
+	 * Reserved PQS surface parameters. The stock build still renders with the
+	 * vertex-color debug material, which ignores them; the blended terrain
+	 * material reads them through FCosmTerrainSurfaceParams.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render|Surface")
+	double TerrainRoughness = 0.85;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render|Surface")
+	double TerrainMetallic = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render|Surface")
+	double TerrainNormalStrength = 1.0;
+
+	UPROPERTY(EditAnywhere, Category = "Render|Surface")
+	TSoftObjectPtr<UTexture2D> TerrainNormalTexture;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render|Surface")
+	double TerrainDetailTiling = 1.0;
+
+	FCosmTerrainSurfaceParams GetTerrainSurfaceParams() const
+	{
+		FCosmTerrainSurfaceParams Params;
+		Params.Roughness = static_cast<float>(TerrainRoughness);
+		Params.Metallic = static_cast<float>(TerrainMetallic);
+		Params.NormalStrength = static_cast<float>(TerrainNormalStrength);
+		Params.DetailTiling = static_cast<float>(TerrainDetailTiling);
+		Params.Seed = Shape ? static_cast<int32>(Shape->BaseSeed) : 0;
+		return Params;
+	}
 
 	/** SOI radius override (m). 0 = auto (KSP-style: a * (m/mstar)^0.4 is computed by CosmOrbital). */
 	UPROPERTY(EditAnywhere, Category = "Orbit")

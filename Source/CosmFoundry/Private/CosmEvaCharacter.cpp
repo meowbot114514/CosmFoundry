@@ -1,4 +1,6 @@
 #include "CosmEvaCharacter.h"
+#include "CosmFlightSurface.h"
+#include "CosmVesselActor.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -177,7 +179,7 @@ void ACosmEvaCharacter::UpdateWalking(float DeltaSeconds)
 	for (int32 Attempt = 0; Attempt < 2; ++Attempt)
 	{
 		const FVector GroundRelM = SurfaceUp * GroundRadiusM + OffsetM;
-		if (!Planet->SampleSurface(SurfaceBody, EpochSec, GroundRelM, Surface)) { return; }
+		if (!CosmFlightSurface::SampleFloor(*Planet, SurfaceBody, EpochSec, GroundRelM, Surface)) { return; }
 		const double FloorM = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
 		const FVector Up = Surface.GetRadialUp();
 		FVector EndM = Up * (FloorM + CapsuleHalfHeightM + VerticalOffsetM);
@@ -281,7 +283,7 @@ FVector ACosmEvaCharacter::ResolveCameraPositionWorldCm(
 		+ Side * (CameraSideM * 100.0) + SurfaceUp * (CameraHeightM * 100.0);
 	const FVector CameraRelM = Origin->ToUniverseM(CameraWorldCm) - Body.UniPosM;
 	FCosmSurfaceSample CameraSurface;
-	if (Planet && Planet->SampleSurface(SurfaceBody, Body.UniverseTimeSec, CameraRelM, CameraSurface))
+	if (Planet && CosmFlightSurface::SampleFloor(*Planet, SurfaceBody, Body.UniverseTimeSec, CameraRelM, CameraSurface))
 	{
 		const double CameraMinRadiusM = CameraSurface.DatumRadiusM + CameraSurface.GetSurfaceHeightM() + 0.45;
 		if (CameraRelM.SizeSquared() < FMath::Square(CameraMinRadiusM))

@@ -1,9 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmSun.h"
 #include "CosmVesselSystems.generated.h"
 
 class UVesselDefinition;
+class UCosmOrbitSubsystem;
 
 /** Stored once per hull. A -1 charge marks a legacy save with no electrical state. */
 USTRUCT()
@@ -46,8 +48,51 @@ struct COSMVESSEL_API FCosmElectricalBus
 	}
 	double FillFraction() const { return CapacityEC > 0.0 ? ChargeEC / CapacityEC : 1.0; }
 	void Configure(const UVesselDefinition& Definition, int32 FirstStage, double Fill);
-	void Advance(double ElapsedSec, bool bSunlit, bool bSas, double RcsPulseSec);
+	/** SunVisibility is the 0..1 fraction of the star disc that is visible. */
+	void Advance(double ElapsedSec, double SunVisibility, bool bSas, double RcsPulseSec);
 };
+
+namespace CosmSolarSettlement
+{
+	/**
+	 * Settles the electrical bus across [StartEpochSec, StartEpochSec + TotalSec]
+	 * in <=10 s slices, sampling the sun visibility (all occluders except the
+	 * star) at each slice midpoint. One long interval must not be settled with a
+	 * single sample: a coast can pass through a full eclipse and back.
+	 */
+	COSMVESSEL_API void Settle(FCosmElectricalBus& Bus, const FVector& ShipUniM,
+		double StartEpochSec, double TotalSec, bool bSas, double RcsPulseSec,
+		const UCosmOrbitSubsystem& Orbit);
+
+	/** Per-slice ship position (universe metres at MidSec). */
+	using FShipPositionSampler = TFunction<FVector(double MidSec)>;
+
+	/** Per-slice star + occluder snapshot. Returns false when the star is unknown. */
+	using FOccluderSampler = TFunction<bool(double MidSec, const FVector& ShipUniM,
+		FVector& OutStarUniM, TArray<CosmSun::FCosmSunOccluder>& OutOccluders)>;
+
+	/**
+	 * Core settlement loop with caller-provided samplers. The orbit-aware
+	 * overloads build these from UCosmOrbitSubsystem; tests can feed analytic
+	 * trajectories without a world.
+	 */
+	/** Straight-line sample inside an already-simulated interval [Start, End]. */
+	COSMVESSEL_API FShipPositionSampler MakeLinearIntervalSampler(
+		const FVector& StartPosM, const FVector& EndPosM, double StartSec, double EndSec);
+
+	COSMVESSEL_API void SettleSampled(FCosmElectricalBus& Bus,
+		double StartEpochSec, double TotalSec, bool bSas, double RcsPulseSec,
+		const FShipPositionSampler& ShipAtSec, const FOccluderSampler& OccludersAtSec);
+
+	/**
+	 * Same settlement, but the ship position is re-evaluated for every slice.
+	 * A fixed start/end position misses an eclipse that happens mid-interval
+	 * while both endpoints are in sunlight.
+	 */
+	COSMVESSEL_API void Settle(FCosmElectricalBus& Bus,
+		double StartEpochSec, double TotalSec, bool bSas, double RcsPulseSec,
+		const UCosmOrbitSubsystem& Orbit, const FShipPositionSampler& ShipAtSec);
+}
 
 namespace CosmVesselSystems
 {

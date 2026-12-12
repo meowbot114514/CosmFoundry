@@ -23,6 +23,7 @@
 #include "SCosmLandingControls.h"
 #include "SCosmRendezvousControls.h"
 #include "CosmFlightSurface.h"
+#include "CosmosLightingRig.h"
 #include "SCosmOrbitOperations.h"
 #include "SCosmSurveyCruise.h"
 #include "CosmTransferPlanner.h"
@@ -82,6 +83,7 @@
 #include "CosmOrbitalTypes.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "CosmBodyRotation.h"
 #include "CosmPlanetGeography.h"
 #include "CosmPlanetShellComponent.h"
 #include "CosmPlanetTypes.h"
@@ -92,7 +94,7 @@
 #include "CosmVesselPartCatalog.h"
 #include "CosmVesselTypes.h"
 #include "CosmSurfaceFlyer.h"
-#include "CosmSurfaceRocket.h"
+
 #include "CosmSurfaceRules.h"
 #include "CosmSurveyPawn.h"
 #include "CosmSystemMapHUD.h"
@@ -257,13 +259,6 @@ void ACosmPlayerController::BeginPlay()
 	bUseLeftMouseLook = !FParse::Param(
 		FCommandLine::Get(), TEXT("CosmRmbLook"));
 	UCosmInputRouterComponent::RegisterDefaultMappings();
-	bEntryHandoffArmed = false;
-	bEntryHandoffIssued = false;
-	bPendingBoardRocket = false;
-	// Single-world near-orbit surface detail is on by default; -CosmNoSeamless
-	// keeps the older 100 km level-load path available for debugging.
-	bEnableSeamlessSurfacePatch = !FParse::Param(
-		FCommandLine::Get(), TEXT("CosmNoSeamless"));
 
 	UWorld* World = GetWorld();
 	if (World)
@@ -272,7 +267,6 @@ void ACosmPlayerController::BeginPlay()
 		{
 			if (UCosmSessionSubsystem* Session = GameInstance->GetSubsystem<UCosmSessionSubsystem>())
 			{
-				bSurfaceWorld = Session->bSurfaceMode;
 				if (Session->bHasVabConfig)
 				{
 					VabConfig = Session->VabConfig;
@@ -280,13 +274,6 @@ void ACosmPlayerController::BeginPlay()
 			}
 		}
 	}
-
-	// Seamless surface is PQS-only for now: shell (far) + PQS (near, down to
-	// the ground). The old local-tile takeover is a legacy fallback behind
-	// -CosmTileSurface. -CosmPqsOnly is kept as an accepted no-op for older
-	// shortcuts and is the default behavior.
-	bUseLocalTileSurface = FParse::Param(
-		FCommandLine::Get(), TEXT("CosmTileSurface"));
 
 	bLandingProbeEnabled = FParse::Param(
 		FCommandLine::Get(), TEXT("CosmLandingLog"));
@@ -298,12 +285,11 @@ void ACosmPlayerController::BeginPlay()
 	FString StartupLoadSlot;
 	UCosmSaveSubsystem* StartupSave = GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
 	const bool bLoading = World && StartupSave && StartupSave->ConsumeStartupLoad(StartupLoadSlot);
-	const bool bResuming = bLoading || (World && World->URL.HasOption(TEXT("CosmReturningFlight")));
-	const auto Start = CosmSessionStart::Resolve(bSurfaceWorld, bResuming,
+	const bool bResuming = bLoading;
+	const auto Start = CosmSessionStart::Resolve(bResuming,
 		World && UCosmPlayMenuSubsystem::IsNewBaseSession(*World),
 		World && World->URL.HasOption(TEXT("CosmCareer")), FCommandLine::Get());
 	bStartingCareer = Start == CosmSessionStart::EMode::Career;
-	bEnableSeamlessSurfacePatch |= bStartingCareer;
 	bDemoBaseMode = bStartingCareer || Start == CosmSessionStart::EMode::Base;
 	if (bDemoBaseMode)
 	{
@@ -319,7 +305,9 @@ void ACosmPlayerController::BeginPlay()
 			FTimerDelegate::CreateWeakLambda(
 				this, [this, StartupLoadSlot]()
 				{
-					CosmLoadSlot(StartupLoadSlot);
+					// PrepareForWorldRestore clears this timer and releases its captures.
+					const FString Slot = StartupLoadSlot;
+					CosmLoadSlot(Slot);
 				}),
 			5.0f, false);
 	}
@@ -410,10 +398,6 @@ void ACosmPlayerController::BeginPlay()
 		PlayerCameraManager->ViewPitchMax = 70.0f;
 	}
 
-	if (bSurfaceWorld)
-	{
-		CreateVirtualLaunchButton();
-	}
 	if (bVabConfigDirty)
 	{
 		RebuildVabPreview();
@@ -500,7 +484,7 @@ void ACosmPlayerController::BeginPlay()
 	// control rotation. Initialise it explicitly at spawn: if Effective stays
 	// Auto, the anchored camera never runs, so
 	// RMB yaw/pitch is written into state that nothing renders.
-	if (!bSurfaceWorld)
+	if (!IsSurveying())
 	{
 		CameraRig->InitializeSpaceView(bLookDown);
 		ApplyCameraInputMode();
@@ -510,8 +494,8 @@ void ACosmPlayerController::BeginPlay()
 	{
 		GEngine->AddOnScreenDebugMessage(
 			-1, 7.0f, FColor::Cyan,
-			bSurfaceWorld
-				? TEXT("SURFACE (separate local map world)  [F] return to orbit")
+			IsSurveying()
+				? TEXT("PQS survey  [R] return to vessel")
 				: TEXT("SPACE near orbit  [L] land  [E] surface/EVA  [M] map  [V] vessel  [1] moon  [2] capture  [3] return  [6] transfer"));
 	}
 
@@ -594,7 +578,7 @@ void ACosmPlayerController::Tick(float DeltaTime)
 		return;
 	}
 
-	if (bPendingDropLanding && !bSurfaceWorld && !bMapMode)
+	if (bPendingDropLanding && !IsSurveying() && !bMapMode)
 	{
 		UWorld* World = GetWorld();
 		if (World && World->GetTimeSeconds() >= PendingDropLandingTime)
@@ -739,7 +723,7 @@ void ACosmPlayerController::Tick(float DeltaTime)
 			* LookSensitivity * (bInvertLookY ? 1.0 : -1.0);
 		// The anchored camera only exists for a possessed space vessel. The
 		// survey pawn and all surface pawns use the controller rotation.
-		const bool bAnchoredVessel = CameraRig->UsesAnchoredCamera() && !bSurfaceWorld
+		const bool bAnchoredVessel = CameraRig->UsesAnchoredCamera() && !IsSurveying()
 			&& Cast<AVessel>(GetPawn()) != nullptr;
 		if (bEvaMode)
 		{
@@ -772,36 +756,8 @@ void ACosmPlayerController::Tick(float DeltaTime)
 		ApplyVirtualInputs();
 	}
 
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
-		if (bPendingBoardRocket)
-		{
-			if (UWorld* World = GetWorld())
-			{
-				for (TActorIterator<ACosmSurfaceRocket> It(World); It; ++It)
-				{
-					if (ACosmSurfaceRocket* Rocket = *It)
-					{
-						Possess(Rocket);
-						Rocket->NotifyPossessed();
-						bPendingBoardRocket = false;
-						break;
-					}
-				}
-			}
-		}
-		if (!bVirtualLaunchCreated)
-		{
-			CreateVirtualLaunchButton();
-		}
-		if (bPendingVirtualLaunch)
-		{
-			if (ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn()))
-			{
-				Rocket->SetThrottleFull();
-				bPendingVirtualLaunch = false;
-			}
-		}
 		// Safety net if the look-button release was swallowed by an input-mode
 		// switch.
 		const FKey LookKey = bUseLeftMouseLook
@@ -829,25 +785,24 @@ void ACosmPlayerController::Tick(float DeltaTime)
 	{
 		UpdateMapDrag();
 	}
-	else if (!bSurfaceWorld && !bEvaMode)
+	else if (!IsSurveying() && !bEvaMode)
 	{
 		UpdateBuildAim();
 	}
 	GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->SetWarpVessel(
-		bSurfaceWorld || bEvaMode || bVabMode ? nullptr : GetFlightVessel());
+		IsSurveying() || bEvaMode || bVabMode ? nullptr : GetFlightVessel());
 
 	if (bEvaMode)
 	{
 		UpdateEva();
 	}
-	else if (!bSurfaceWorld)
+	else if (!IsSurveying())
 	{
-		UpdateSeamlessSurfaceMap(DeltaTime);
+		UpdatePqsContact(DeltaTime);
 		if (AVessel* Vessel = Cast<AVessel>(GetPawn()); Vessel && !bMapMode)
 		{
 			CameraRig->UpdateAnchoredCamera(*Vessel);
 		}
-		UpdateAtmosphericEntry(DeltaTime);
 		if (const AVessel* Vessel = Cast<AVessel>(GetPawn()); Vessel && !bMapMode)
 		{
 			CameraRig->DrawSurfaceSiteMarker(*Vessel);
@@ -857,9 +812,22 @@ void ACosmPlayerController::Tick(float DeltaTime)
 		UpdateMissionFlow(DeltaTime);
 		UpdateTransferRoute(DeltaTime);
 	}
-	if (!bSurfaceWorld)
+	UpdatePlanetLODArbiter();
+	if (!bMapMode && !bVabMode && GetPawn())
 	{
-		UpdatePlanetLODArbiter();
+		auto* Orbit = GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+		auto* Origin = GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
+		if (Orbit && Origin)
+		{
+			const FVector Eye = Origin->ToUniverseM(GetPawn()->GetActorLocation());
+			const auto Body = Orbit->FindSOIBody(Eye);
+			FCosmBodyInfo Info;
+			if (Orbit->GetBodyInfo(Body, Info) && Info.bHasSurface)
+			{
+				UpdateAtmosphereForAltitude(FVector::Dist(Eye, Info.UniPosM) - Info.SurfaceRadiusM,
+					UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Body));
+			}
+		}
 	}
 
 	if (GEngine)
@@ -887,7 +855,7 @@ void ACosmPlayerController::Tick(float DeltaTime)
 				GEngine->AddOnScreenDebugMessage(12, 0.0f, FColor(160, 235, 190), Suit->GetStatus());
 			}
 		}
-		else if (!bSurfaceWorld)
+		else if (!IsSurveying())
 		{
 			GEngine->AddOnScreenDebugMessage(
 				12, 0.0f, FColor(140, 205, 255), GetSoiTargetSummary());
@@ -934,15 +902,10 @@ void ACosmPlayerController::Tick(float DeltaTime)
 	RefreshFlightHudVisibility();
 }
 
-void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
+void ACosmPlayerController::UpdatePqsContact(float DeltaSeconds)
 {
 	(void)DeltaSeconds;
 	if (bEvaMode)
-	{
-		return;
-	}
-	bPqsEntryActive = false;
-	if (!bEnableSeamlessSurfacePatch)
 	{
 		return;
 	}
@@ -953,43 +916,21 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 		return;
 	}
 
-	auto DestroyPatch = [this]()
+	auto ResetSurfaceContact = [this]()
 	{
 		bSeamlessLanded = false;
-		bLocalTileActive = false;
 		ContactFeedbackShip.Reset();
-		if (ACosmLocalMapActor* Map = SeamlessSurfaceMap.Get())
-		{
-			Map->Destroy();
-		}
-		SeamlessSurfaceMap.Reset();
-		if (ACosmPlanetActor* Planet = SeamlessSurfacePlanet.Get())
-		{
-			if (Planet->FarShell)
-			{
-				Planet->FarShell->SetVisibility(true, true);
-			}
-			// Re-enable the middle PQS layer now that the high-detail tile is gone.
-			Planet->SetNearTerrainSuppressed(false);
-		}
-		SeamlessSurfacePlanet.Reset();
 	};
 
-	if (bSurfaceWorld || bMapMode)
+	if (IsSurveying() || bMapMode)
 	{
 		return;
-	}
-
-	// Drop any legacy flight tile before running PQS-only vessel logic.
-	if (!bUseLocalTileSurface && SeamlessSurfaceMap.IsValid())
-	{
-		DestroyPatch();
 	}
 
 	AVessel* Vessel = Cast<AVessel>(GetPawn());
 	if (!Vessel)
 	{
-		DestroyPatch();
+		ResetSurfaceContact();
 		return;
 	}
 
@@ -1005,24 +946,16 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 	FCosmBodyInfo Info;
 	if (!Orbit->GetBodyInfo(Soi, Info) || !Info.bHasSurface)
 	{
-		DestroyPatch();
+		ResetSurfaceContact();
 		return;
 	}
 	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Soi);
 	if (!Planet)
 	{
-		DestroyPatch();
+		ResetSurfaceContact();
 		return;
 	}
 
-	// A local tile from the previous planet must never be reused just because
-	// its tile name happens to match (or because the assisted transfer left it
-	// alive). Otherwise the old patch keeps the new planet's PQS suppressed and
-	// the target can render as an empty/black sphere during re-entry.
-	if (SeamlessSurfaceMap.IsValid() && SeamlessSurfacePlanet.Get() != Planet)
-	{
-		DestroyPatch();
-	}
 
 	// Use the vessel's authoritative body-relative state. `UniPosM - current
 	// body center` mixes a previous-tick absolute position with a body center
@@ -1039,26 +972,18 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 	}
 	const double AltitudeM = DistanceM - Info.SurfaceRadiusM;
 	const FVector RadialDir = RelPosM / DistanceM;
-	// Fallback clearance: sea-level altitude. The PQS/local-tile branches below
+	// Fallback clearance: sea-level altitude. The PQS samples below
 	// replace it with the true height above ground.
 	Vessel->SetCameraGroundClearanceM(AltitudeM);
 	Origin->SetSurfaceClearanceM(AltitudeM);
 
-	if (!bSurfaceWorld && !bMapMode && CameraRig->RefreshCameraMode(*Vessel, Info, AltitudeM))
+	if (!IsSurveying() && !bMapMode && CameraRig->RefreshCameraMode(*Vessel, Info, AltitudeM))
 	{
 		ApplyCameraInputMode();
 	}
-	UpdateAtmosphereForAltitude(AltitudeM, Planet);
 
-	// The default space-world surface is now a single continuous PQS down to
-	// the ground; the baked shell is only the far/streaming fallback. This
-	// removes the 160 km (shell->PQS) and 8 km (PQS->local tile) visual pops.
-	const double PqsMaxAltitudeM = FMath::Max(
-		Planet->GetRadiusMeters() * 5.0, 250000.0);
-	bPqsEntryActive = bEnableSeamlessSurfacePatch && !Planet->IsFarShellOnly()
-		&& AltitudeM < PqsMaxAltitudeM;
-	// PQS remains the physical surface until the tile has finished prewarming.
-	if (!bUseLocalTileSurface || !bLocalTileActive)
+
+	// Gameplay height always comes from PQS, independent of render LOD.
 	{
 		const UPlanetDefinition* PqsDef = Planet->GetPlanetDefinition();
 		FCosmSurfaceSample Surface;
@@ -1174,7 +1099,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 			if (CamDist > 1.0)
 			{
 				const FVector CamDir = CamRel / CamDist;
-				double CamHeight = Planet->GetHeightAtDirMeters(CamDir);
+				double CamHeight = Planet->GetHeightAtDirMeters(Planet->GetActorQuat().UnrotateVector(CamDir));
 				const FVector CamRef = FMath::Abs(CamDir.Z) > 0.9
 					? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
 				const FVector CamT1 = FVector::CrossProduct(CamDir, CamRef).GetSafeNormal();
@@ -1187,7 +1112,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 						+ CamT1 * (FMath::Cos(Angle) * CamRingStepRad)
 						+ CamT2 * (FMath::Sin(Angle) * CamRingStepRad)).GetSafeNormal();
 					CamHeight = FMath::Max(
-						CamHeight, Planet->GetHeightAtDirMeters(Dir));
+						CamHeight, Planet->GetHeightAtDirMeters(Planet->GetActorQuat().UnrotateVector(Dir)));
 				}
 				if (PqsDef && PqsDef->bHasOcean)
 				{
@@ -1269,268 +1194,7 @@ void ACosmPlayerController::UpdateSeamlessSurfaceMap(float DeltaSeconds)
 				Planet->Terrain ? Planet->Terrain->GetBuiltChunkCount() : -1,
 				Planet->Terrain ? Planet->Terrain->GetVisibleChunkCount() : -1);
 		}
-		if (!bUseLocalTileSurface) { return; }
 	}
-
-	// Local high-detail tile. It is spawned hidden at the planet's
-	// PqsTileFadeStart, streams its rings and high chunks while PQS is still
-	// rendering, then takes over at PqsTileFadeEnd when the 3x3 ring under the
-	// vessel is built. Values are per-planet so other worlds can tune the fade.
-	const FCosmLayerTransitionSettings& TileTrans =
-		Planet->GetPlanetDefinition()->LayerTransitions;
-	const double SpawnAltitudeM = FMath::Max(TileTrans.PqsTileFadeStartM, 1000.0);
-	const double ActivateAltitudeM = FMath::Clamp(
-		TileTrans.PqsTileFadeEndM, 500.0, SpawnAltitudeM);
-	const double DespawnAltitudeM = SpawnAltitudeM + 6000.0;
-
-	if (AltitudeM > DespawnAltitudeM)
-	{
-		DestroyPatch();
-		return;
-	}
-	if (AltitudeM > SpawnAltitudeM && !SeamlessSurfaceMap.IsValid())
-	{
-		return;
-	}
-
-	const FVector WorldCm = Origin->ToWorldCm(UniPosM);
-	if (ACosmLocalMapActor* Map = SeamlessSurfaceMap.Get())
-	{
-		// The planet itself is on rails and the origin frame is planet-fixed;
-		// the local map actor is a normal world actor, so its anchor must follow
-		// the current universe->world mapping every frame (otherwise a 5 s
-		// orbital coast drags the tile ~50 km out from under the vessel).
-		const FVector MapUp = Map->GetFrameCenterDirection();
-		const FVector AnchorUniM = Info.UniPosM
-			+ MapUp * (Info.SurfaceRadiusM + Map->GetLocalBaseElevationM());
-		Map->SetActorLocation(Origin->ToWorldCm(AnchorUniM));
-
-		const FVector LocalM = Map->WorldCmToLocal(WorldCm);
-
-		// Hidden prewarm is complete and we are at the handoff altitude: show
-		// the already-built tile and suppress PQS in the same frame.
-		if (!bLocalTileActive
-			&& AltitudeM <= ActivateAltitudeM
-			&& Map->IsHighDetailReady(FVector2D(LocalM.X, LocalM.Y), 1))
-		{
-			bLocalTileActive = true;
-			Map->SetSurfaceVisible(true);
-			Planet->SetNearTerrainSuppressed(true);
-			if (Planet->FarShell)
-			{
-				Planet->FarShell->SetVisibility(false, true);
-			}
-			UE_LOG(LogTemp, Display,
-				TEXT("CosmSeamless: handoff PQS -> local tile %s at %.2f km, local=(%.0f,%.0f), high chunks=%d"),
-				*Map->GetTileName(), AltitudeM / 1000.0,
-				LocalM.X, LocalM.Y, Map->GetHighChunkCount());
-		}
-		if (!bLocalTileActive) { return; }
-
-		// The camera follows the visible mesh. Flight contact stays in the
-		// body-relative integrator, even with a small craft or a hard impact.
-		auto ClampCameraToLocalGround = [&]()
-		{
-			if (Vessel->Camera)
-			{
-				const FVector CamWorld = Vessel->Camera->GetComponentLocation();
-				const FVector CamLocal = Map->WorldCmToLocal(CamWorld);
-				double CamGround = Map->GetGroundZLocal(CamLocal.X, CamLocal.Y);
-				constexpr double CamFootprintM = 18.0;
-				for (int32 Ring = 0; Ring < 8; ++Ring)
-				{
-					const double Angle = (2.0 * UE_DOUBLE_PI * Ring) / 8.0;
-					CamGround = FMath::Max(CamGround, Map->GetGroundZLocal(
-						CamLocal.X + FMath::Cos(Angle) * CamFootprintM,
-						CamLocal.Y + FMath::Sin(Angle) * CamFootprintM));
-				}
-				const double DropM = Map->GetCurvatureDropM(CamLocal.X, CamLocal.Y);
-				const double ClampRadiusM = Info.SurfaceRadiusM
-					+ Map->GetLocalBaseElevationM() + CamGround + DropM + 2.0;
-				Vessel->SetCameraWorldClamp(
-					Origin->ToWorldCm(Info.UniPosM), ClampRadiusM * 100.0);
-			}
-		};
-
-		if (bSeamlessLanded && Vessel->GetThrottle() > 0.05)
-		{
-			// Lift off vertically even if the player tilted the stack on the
-			// ground; otherwise thrust becomes a fast ground slide.
-			Vessel->AlignToLaunchPad(RadialDir, Vessel->GetActorForwardVector());
-			bSeamlessLanded = false;
-			Vessel->SetLandedSleep(false);
-		}
-		const FCosmQuadId CurrentTile = CosmSurfaceTiles::FindQuadForDir(
-			RadialDir, CosmSurfaceTiles::DefaultLevel);
-		const FString CurrentTileName = CosmSurfaceTiles::QuadName(CurrentTile);
-		// Retile only near the ground and only after the vessel is clearly
-		// outside the current 49 km tile (max in-tile radius is ~34.6 km).
-		// A simple >24 km test caused an A/B/A retile loop exactly on the
-		// tile boundary.
-		if (!bSeamlessLanded && AltitudeM < 30000.0
-			&& LocalM.Size2D() > 36000.0
-			&& Map->GetTileName() != CurrentTileName)
-		{
-			// The local patch is a tangent slice of one 49 km tile. When the
-			// vessel crosses a tile boundary, re-anchor on the new tile so the
-			// curvature and hydrology patch stay under it.
-			UE_LOG(LogTemp, Display,
-				TEXT("CosmSeamless: retile %s -> %s at local=(%.0f,%.0f) alt=%.1f km"),
-				*Map->GetTileName(), *CurrentTileName,
-				LocalM.X, LocalM.Y, AltitudeM / 1000.0);
-			DestroyPatch();
-		}
-		else
-		{
-		const double GroundM = Map->GetGroundZLocal(LocalM.X, LocalM.Y);
-		const double RootClearanceM = Vessel->GetGroundContactClearanceM();
-
-		const UPlanetDefinition* Def = Planet->GetPlanetDefinition();
-		// GroundM is a local tangent-plane Z. At 15-20 km from the tile center
-		// the sphere falls ~60-100 m below that plane, so comparing the radial
-		// distance against (Surface + LocalBase + GroundM) put the vessel tens
-		// of metres inside the hillside. Add the curvature drop to recover the
-		// true radial ground radius.
-		const double CurvatureDropM = Map->GetCurvatureDropM(LocalM.X, LocalM.Y);
-		const double LocalGroundRadiusM = Info.SurfaceRadiusM
-			+ Map->GetLocalBaseElevationM() + GroundM + CurvatureDropM;
-		const double GroundRadiusM = LocalGroundRadiusM;
-		const double AltitudeAboveGroundM = DistanceM - GroundRadiusM;
-		Vessel->SetCameraGroundClearanceM(
-			FMath::Max(AltitudeAboveGroundM, 0.0));
-
-		// Same body-relative contact solver as the PQS path. The local tile
-		// supplies the current ground radius; AVessel's spring/damper (fixed
-		// substeps + static friction) owns the rest state. No per-frame world
-		// teleport and no landed sleep.
-		Vessel->SetGroundContact(Soi, GroundRadiusM, RootClearanceM);
-
-		UpdateSurfaceContact(*Vessel, *Planet, RadialDir);
-		if (!Vessel->GetLastTerrainContactMps() && AltitudeAboveGroundM < RootClearanceM - 1.0
-			&& (RadialDir | RelVelMps) < -1.0 && Vessel->GetThrottle() <= 0.05)
-		{
-			Vessel->SetBodyRelativeState(Soi, RadialDir * (GroundRadiusM + RootClearanceM), RelVelMps);
-		}
-		else if (AltitudeAboveGroundM > RootClearanceM + 35.0)
-		{
-			bSeamlessLanded = false;
-			Vessel->SetLandedSleep(false);
-		}
-
-		ClampCameraToLocalGround();
-
-		if (bSeamlessLanded && GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(
-				29, 0.0f, FColor(120, 255, 160),
-				FString::Printf(
-					TEXT("TOUCHDOWN  %s  tile %s  press E/Enter for surface/EVA"),
-					Def ? *Def->DisplayName.ToString() : TEXT("?"),
-					*Map->GetTileName()));
-		}
-
-		// Hide the coarse whole-planet shell only once the local tile has
-		// actually replaced PQS. While the tile is still hidden for prewarm,
-		// the PQS/far-shell view must stay intact.
-		if (bLocalTileActive && Planet->FarShell)
-		{
-			Planet->FarShell->SetVisibility(false, true);
-		}
-
-		// Keep the whole-planet shell hidden/visible state stable while the
-		// detailed tile overlays it.
-		Map->SetObserverMode(ECosmSurfaceObserverMode::Vessel);
-		Map->SetStreamingFocus(Vessel);
-
-		const double Now = World->GetTimeSeconds();
-		if (Now - SeamlessMapLogTime > 5.0)
-		{
-			SeamlessMapLogTime = Now;
-			const double SunDot = FVector::DotProduct(
-				RadialDir, -Info.UniPosM.GetSafeNormal());
-
-			// Cross-LOD consistency probe: sample the exact subpoint through
-			// the PQS sampler and through the local patch. Heights are converted
-			// to "above sea" by adding the local curvature drop.
-			const UPlanetDefinition* ProbeDef = Planet->GetPlanetDefinition();
-			const double PqsHeightM = Planet->GetHeightAtDirMeters(RadialDir);
-			const double ProbeSeaLevelM = ProbeDef
-				? ProbeDef->SeaLevelMeters : 0.0;
-			const bool bPqsWater = ProbeDef && ProbeDef->bHasOcean
-				&& PqsHeightM < ProbeSeaLevelM;
-			// Both sides must be in the same above-sea frame: the local tile
-			// stores elevation above sea level, while the sampler returns the
-			// raw radius-relative height.
-			const double PqsAboveSeaM = PqsHeightM - ProbeSeaLevelM;
-			const double LocalGroundZ = Map->GetGroundZLocal(LocalM.X, LocalM.Y);
-			const double LocalElevM = LocalGroundZ
-				+ Map->GetCurvatureDropM(LocalM.X, LocalM.Y);
-			const bool bLocalWater =
-				Map->GetWaterSurfaceZLocal(LocalM.X, LocalM.Y)
-				> Map->GetSurfaceHeightLocal(LocalM.X, LocalM.Y) + 0.5;
-			UE_LOG(LogTemp, Display,
-				TEXT("CosmSeamless: alt=%.2f km tile=%s local=(%.0f,%.0f,%.0f) ground=%.0f water=%.0f speed=%.0f sun=%.2f mode=%s | pqsH=%.1f pqsWater=%d localElev=%.1f localWater=%d base=%.0f dH=%.1f"),
-				AltitudeM / 1000.0, *Map->GetTileName(),
-				LocalM.X, LocalM.Y, LocalM.Z,
-				GroundM, Map->GetWaterLevelM(),
-				Vessel->GetUniverseVelMps().Size(), SunDot,
-				*Map->GetObserverModeName(),
-				PqsHeightM, bPqsWater ? 1 : 0,
-				LocalElevM, bLocalWater ? 1 : 0,
-				Map->GetLocalBaseElevationM(),
-				LocalElevM - PqsAboveSeaM);
-		}
-		return;
-		}
-	}
-
-	// Build the large tile at the current sub-point. The tile center (not the
-	// vessel sub-point) is the map anchor, so ground and orbit share a tile.
-	FCosmLandingSite Site;
-	const FVector LandingDir = RelPosM / DistanceM;
-	if (!MakeLandingSiteForDirection(Planet, LandingDir, Site))
-	{
-		return;
-	}
-
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride =
-		ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	ACosmLocalMapActor* Map = World->SpawnActor<ACosmLocalMapActor>(
-		ACosmLocalMapActor::StaticClass(), FTransform::Identity, SpawnParams);
-	if (!Map)
-	{
-		return;
-	}
-
-	Map->SetPlanetDefinition(Planet->GetPlanetDefinition());
-	Map->SetTerrainSampler(Planet->GetSampler());
-	Map->BuildMap(Site, FVector::ZeroVector, true, true);
-	Map->SetObserverMode(ECosmSurfaceObserverMode::Vessel);
-	Map->SetStreamingFocus(Vessel);
-	// Prewarm hidden: PQS remains the visible surface until the 8 km handoff
-	// gate confirms that the ring + 3x3 high chunks around the vessel exist.
-	Map->SetSurfaceVisible(false);
-	bLocalTileActive = false;
-
-	const FVector Up = Map->GetFrameCenterDirection();
-	const FVector East = Map->GetLandingEast();
-	const double LocalBaseM = Map->GetLocalBaseElevationM();
-	const FVector PlanetWorldCm = Origin->ToWorldCm(Info.UniPosM);
-	const FVector AnchorWorldCm = PlanetWorldCm
-		+ Up * ((Info.SurfaceRadiusM + LocalBaseM) * 100.0);
-
-	Map->SetActorLocation(AnchorWorldCm);
-	Map->SetActorRotation(FRotationMatrix::MakeFromXZ(East, Up).Rotator());
-
-	SeamlessSurfaceMap = Map;
-	SeamlessSurfacePlanet = Planet;
-	SeamlessMapLogTime = World->GetTimeSeconds() - 5.0;
-
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmSeamless: prewarming hidden tile %s at %.1f km alt, size=%.1f km localBase=%.0f m"),
-		*Map->GetTileName(), AltitudeM / 1000.0,
-		Site.TileSizeM / 1000.0, LocalBaseM);
 }
 
 void ACosmPlayerController::ApplyCameraInputMode()
@@ -1618,20 +1282,9 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 	Albedo.A = 1.0f;
 
 	bool bUpdatedAtmosphere = false;
-	for (TActorIterator<ASkyAtmosphere> It(World); It; ++It)
+	for (TActorIterator<ACosmosLightingRig> It(World); It; ++It)
 	{
-		if (!It->ActorHasTag(TEXT("CosmOwned")))
-		{
-			continue;
-		}
-		// Each planet owns its atmosphere. Only reshape the shell of the
-		// planet we are actually near; otherwise approaching Ceria would
-		// repaint Foundry-1's atmosphere with Ceria's parameters.
-		if (It->GetAttachParentActor() != Planet)
-		{
-			continue;
-		}
-		if (USkyAtmosphereComponent* Atmo = It->GetComponent())
+		if (USkyAtmosphereComponent* Atmo = It->GetAtmosphere())
 		{
 			Atmo->SetRayleighScatteringScale(
 				static_cast<float>(RayleighScale));
@@ -1657,37 +1310,8 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 				static_cast<float>(Blend(0.92, 0.66, 0.42)),
 				static_cast<float>(Blend(0.92, 0.78, 0.62)),
 				1.0f));
+			It->SetSkyIntensity(static_cast<float>(Blend(0.35, 0.16, 0.01)));
 			bUpdatedAtmosphere = true;
-		}
-	}
-
-	// Ground gets a warm, bright sky bounce; orbit gets a dark, crisp
-	// starfield with only the atmospheric limb left visible.
-	for (TActorIterator<ASkyLight> It(World); It; ++It)
-	{
-		if (!It->ActorHasTag(TEXT("CosmOwned")))
-		{
-			continue;
-		}
-		// The captured skylight belongs to the home world's atmosphere.
-		if (It->GetAttachParentActor() != Planet)
-		{
-			continue;
-		}
-		if (USkyLightComponent* Sky = It->GetLightComponent())
-		{
-			Sky->SetIntensity(static_cast<float>(
-				Blend(0.35, 0.16, 0.01)));
-			// Recapturing a real-time sky every frame double-buffers the ambient
-			// cubemap and reads as a whole-terrain brightness flicker. The
-			// movable SkyAtmosphere already updates capture continuously; only
-			// nudge legacy static captures when the altitude regime changes.
-			if (!Sky->bRealTimeCapture
-				&& FMath::Abs(H - LastSkyRecaptureHeight) > 0.15)
-			{
-				LastSkyRecaptureHeight = H;
-				Sky->RecaptureSky();
-			}
 		}
 	}
 
@@ -1765,94 +1389,16 @@ void ACosmPlayerController::AimAnchoredCameraAt(const FVector& TargetWorld)
 	}
 }
 
-void ACosmPlayerController::UpdateAtmosphericEntry(float DeltaSeconds)
+void ACosmPlayerController::BeginPqsEntry()
 {
-	(void)DeltaSeconds;
-	if (bSurfaceWorld || bMapMode || bEvaMode)
-	{
-		return;
-	}
-
-	AVessel* Vessel = Cast<AVessel>(GetPawn());
-	if (!Vessel)
-	{
-		bEntryHandoffArmed = false;
-		return;
-	}
-
-	UWorld* World = GetWorld();
-	UCosmOrbitSubsystem* Orbit = World
-		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	if (!Orbit)
-	{
-		return;
-	}
-
-	const FVector UniPosM = Vessel->GetUniversePosMeters();
-	const FCosmBodyHandle Soi = Orbit->FindSOIBody(UniPosM);
-	FCosmBodyInfo Info;
-	if (!Orbit->GetBodyInfo(Soi, Info) || !Info.bHasSurface)
-	{
-		return;
-	}
-	const double DistanceM = FVector::Dist(UniPosM, Info.UniPosM);
-	const double AltitudeM = DistanceM - Info.SurfaceRadiusM;
-	const double ArmingAltitudeM =
-		(bEnableSeamlessSurfacePatch && SeamlessSurfaceMap.IsValid())
-			? 80000.0 : 120000.0;
-	const FVector RadialDir = DistanceM > 1.0
-		? (UniPosM - Info.UniPosM) / DistanceM : FVector(0.0, 0.0, 1.0);
-	const double RadialSpeedMps = FVector::DotProduct(
-		Vessel->GetUniverseVelMps(), RadialDir);
-	if (AltitudeM > ArmingAltitudeM)
-	{
-		bEntryHandoffArmed = true;
-	}
-	else if (!bEntryHandoffArmed && RadialSpeedMps < -5.0)
-	{
-		// A vessel that is already below the arming altitude but clearly
-		// descending (for example after a dev drop or a suborbital lob) is
-		// entering too; do not require it to have climbed above 120 km first.
-		bEntryHandoffArmed = true;
-	}
-	if (!bEntryHandoffArmed || bEntryHandoffIssued)
-	{
-		return;
-	}
-	// Single-world descent: while the detailed tile OR the home-world PQS is
-	// active, keep the vessel in the space world all the way to the ground.
-	// The 0-20 km segment is handled by the terrain clamp below, so there is no
-	// mid-air level swap.
-	if (bEnableSeamlessSurfacePatch
-		&& (SeamlessSurfaceMap.IsValid() || bPqsEntryActive))
-	{
-		return;
-	}
-	// Fallback for sessions where the detailed tile could not be spawned.
-	const double EntryThresholdM = 20000.0;
-	if (AltitudeM > EntryThresholdM)
-	{
-		return;
-	}
-	IssueEntryHandoff();
-}
-
-
-void ACosmPlayerController::IssueEntryHandoff()
-{
-	// The legacy surface level carries a single craft and cannot preserve the colony or fleet.
-	if (bEntryHandoffIssued || IsCareerFlight())
-	{
-		return;
-	}
-
+	if (IsCareerFlight() || bMapMode || bEvaMode || bVabMode) { return; }
 	AVessel* Vessel = Cast<AVessel>(GetPawn());
 	UWorld* World = GetWorld();
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 	if (!Vessel || !Orbit)
 	{
-		CosmShowMessage(TEXT("Entry handoff needs a possessed vessel in space"), FColor::Orange);
+		CosmShowMessage(TEXT("PQS entry needs a controlled vessel"), FColor::Orange);
 		return;
 	}
 
@@ -1871,7 +1417,7 @@ void ACosmPlayerController::IssueEntryHandoff()
 	if (DistanceM < 1.0 || AltitudeM <= 0.0 || AltitudeM > 100000.0)
 	{
 		CosmShowMessage(
-			FString::Printf(TEXT("Entry handoff requires 0-100 km altitude (current %.1f km)"),
+			FString::Printf(TEXT("PQS entry requires 0-100 km altitude (current %.1f km)"),
 				AltitudeM / 1000.0),
 			FColor::Orange);
 		return;
@@ -1894,32 +1440,10 @@ void ACosmPlayerController::IssueEntryHandoff()
 		return;
 	}
 
-	FCosmFlightHandoff Snapshot;
-	Snapshot.Mode = ECosmHandoffMode::EntryToSurface;
-	Snapshot.Frame = ECosmHandoffFrame::BodyCentredInertial;
-	Snapshot.VesselId = Vessel->GetPersistentId();
-	Snapshot.BodyName = Info.Name;
-	Snapshot.EpochSec = EpochSec;
-	Snapshot.Direction = Dir;
-	Snapshot.AltitudeM = AltitudeM;
-	Snapshot.DatumAltitudeM = AltitudeM;
-	Snapshot.BodyPositionM = RelPosM;
-	Snapshot.BodyVelocityMps = BodyRelVelocity;
-	Snapshot.BodyAttitude = Vessel->GetActorQuat();
-	Snapshot.VerticalSpeedMps = BodyRelVelocity | Dir;
-	Snapshot.FuelKg = Vessel->GetFuelKg();
-	Snapshot.bHasStageFuel = true;
-	Snapshot.StageFuelKg = Vessel->GetStageFuelKgArray();
-	Snapshot.Stage = Vessel->GetCurrentStage();
-	Session->BeginFlightHandoff(Snapshot, Site, Vessel->GetVesselDefinition());
-	bEntryHandoffIssued = true;
-
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmEntry: handing off %s at %.1f km datum (t=%.3f s), stage=%d fuel=%.1f kg, v=%s m/s"),
-		*Snapshot.BodyName.ToString(), Snapshot.DatumAltitudeM / 1000.0,
-		Snapshot.EpochSec, Snapshot.Stage, Snapshot.FuelKg, *Snapshot.BodyVelocityMps.ToString());
-
-	UGameplayStatics::OpenLevel(this, FName(CosmSurface::TransitionLevel));
+	Session->Landing = Site;
+	if (Vessel->IsOnRails()) { Vessel->ToggleManual(); }
+	UpdatePqsContact(0.0f);
+	CosmShowMessage(TEXT("PQS entry: manual flight. L for assisted landing."), FColor::Green);
 }
 
 bool ACosmPlayerController::IsSlateTextInputFocused() const
@@ -2047,59 +1571,31 @@ void ACosmPlayerController::OnSurfaceLookReleased()
 
 void ACosmPlayerController::OnBoardRocket()
 {
-	COSM_ARCH_SCOPE_CAT(TEXT("OnBoardRocket"), TEXT("Surface"));
-	if (bMapMode)
+	if (bMapMode || bEvaMode || bVabMode) { return; }
+	if (AVessel* Ship = SurveyShip.Get())
 	{
-		// R is also MapRefit in the orbit map; do not also emit the boarding
-		// warning on every map refit.
-		return;
-	}
-	if (!bSurfaceWorld)
-	{
-		CosmShowMessage(TEXT("Rocket boarding is only available on the surface"), FColor::Orange);
-		return;
-	}
-
-	if (Cast<ACosmSurfaceRocket>(GetPawn()))
-	{
-		return;
-	}
-
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-	ACosmSurfaceRocket* Best = nullptr;
-	double BestDistSq = TNumericLimits<double>::Max();
-	const FVector MyLocation = GetPawn() ? GetPawn()->GetActorLocation() : FVector::ZeroVector;
-	for (TActorIterator<ACosmSurfaceRocket> It(World); It; ++It)
-	{
-		ACosmSurfaceRocket* Candidate = *It;
-		if (!Candidate)
+		APawn* Aircraft = GetPawn();
+		Possess(Ship);
+		GetWorld()->GetSubsystem<UCosmOriginSubsystem>()->SetFocusActor(Ship);
+		if (IsValid(Aircraft) && Aircraft->IsA<ACosmSurfaceFlyer>())
 		{
-			continue;
+			ACosmLocalMapActor* Frame = Cast<ACosmLocalMapActor>(Aircraft->GetAttachParentActor());
+			Aircraft->Destroy();
+			if (Frame) { Frame->Destroy(); }
 		}
-		const double DistSq = FVector::DistSquared(
-			Candidate->GetActorLocation(), MyLocation);
-		if (DistSq < BestDistSq)
+		SurveyShip.Reset();
+		CameraRig->InitializeSpaceView(false);
+	}
+	else if (IsSurveying())
+	{
+		// The original ship may have been destroyed while surveying.
+		for (TActorIterator<AVessel> It(GetWorld()); It; ++It)
 		{
-			BestDistSq = DistSq;
-			Best = Candidate;
+			SurveyShip = It->GetDockControlVessel();
+			if (SurveyShip.IsValid()) { OnBoardRocket(); return; }
 		}
 	}
-	if (Best)
-	{
-		Possess(Best);
-		Best->NotifyPossessed();
-	}
-	else
-	{
-		// The command may run before the surface setup has spawned the pad
-		// rocket; retry from Tick instead of failing the board request.
-		bPendingBoardRocket = true;
-		CosmShowMessage(TEXT("Waiting for the surface rocket..."), FColor::Orange);
-	}
+	else if (!Cast<AVessel>(GetPawn())) { OnPossessNearestVessel(); }
 }
 
 void ACosmPlayerController::CosmRocket()
@@ -2110,30 +1606,32 @@ void ACosmPlayerController::CosmRocket()
 
 void ACosmPlayerController::CosmLaunch()
 {
-	COSM_ARCH_SCOPE_CAT(TEXT("CosmLaunch"), TEXT("Debug"));
-	ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn());
-	if (!Rocket)
+	if (IsSurveying()) { OnBoardRocket(); return; }
+	if (!CanIssueFlightCommand()) { return; }
+	if (AVessel* Ship = Cast<AVessel>(GetPawn()))
 	{
-		CosmShowMessage(TEXT("Board the surface rocket first (R / CosmRocket)"), FColor::Orange);
-		return;
+		if (Ship->IsOnRails()) { Ship->ToggleManual(); }
+		Ship->SetLandedSleep(false);
+		Ship->SetPilotThrottle(1.0);
 	}
-	Rocket->SetThrottleFull();
-	CosmShowMessage(TEXT("Full throttle"), FColor::Green);
 }
 
 void ACosmPlayerController::CosmRocketAlt(float AltitudeKm)
 {
-	ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn());
-	if (!Rocket)
-	{
-		CosmShowMessage(TEXT("Board the surface rocket first (R / CosmRocket)"), FColor::Orange);
-		return;
-	}
-	Rocket->SetTestAltitude(
-		FMath::Clamp(static_cast<double>(AltitudeKm), 0.0, 100.0) * 1000.0);
-	CosmShowMessage(
-		FString::Printf(TEXT("Surface rocket set to %.1f km AGL"), AltitudeKm),
-		FColor::Green);
+	if (!AllowSandboxTools() || !FMath::IsFinite(AltitudeKm)) { return; }
+	AVessel* Ship = Cast<AVessel>(GetPawn());
+	if (!Ship) { return; }
+	const FCosmBodyHandle Body = Ship->GetVelocityReferenceBody();
+	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Body);
+	FVector P, V;
+	FCosmSurfaceSample Sample;
+	if (!Planet || !Ship->GetBodyRelativeState(Body, P, V)
+		|| !CosmFlightSurface::SampleContact(*Planet, Body, Ship->GetStateUniverseTimeSec(), P, Sample)) { return; }
+	if (Ship->IsOnRails()) { Ship->ToggleManual(); }
+	Ship->ClearGroundContact();
+	Ship->SetLandedSleep(false);
+	const double Radius = Sample.DatumRadiusM + Sample.GetSurfaceHeightM() + Ship->GetGroundContactClearanceM();
+	Ship->SetBodyRelativeState(Body, P.GetSafeNormal() * (Radius + FMath::Clamp(AltitudeKm, 0.f, 100.f) * 1000.), V);
 }
 
 void ACosmPlayerController::CosmInfiniteFuel()
@@ -2156,7 +1654,7 @@ void ACosmPlayerController::CosmEntry()
 {
 	if (!AllowSandboxTools()) { return; }
 	COSM_ARCH_SCOPE_CAT(TEXT("CosmEntry"), TEXT("Debug"));
-	IssueEntryHandoff();
+	BeginPqsEntry();
 }
 
 void ACosmPlayerController::RebuildVabPreview()
@@ -2196,12 +1694,7 @@ void ACosmPlayerController::ApplyVabToControlledCraft()
 		Session->bHasVabConfig = true;
 	}
 
-	if (ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn()))
-	{
-		Rocket->ApplyVabConfig(VabConfig);
-		CosmShowMessage(TEXT("VAB design applied to the launch vehicle"), FColor::Green);
-	}
-	else if (AVessel* Vessel = Cast<AVessel>(GetPawn()))
+	if (AVessel* Vessel = Cast<AVessel>(GetPawn()))
 	{
 		Vessel->ApplyVabConfig(VabConfig);
 		CosmShowMessage(TEXT("VAB design applied to the vessel"), FColor::Green);
@@ -3097,7 +2590,7 @@ void ACosmPlayerController::StartAutoTransferTo(const FCosmBodyHandle& Target)
 {
 	if (!CanIssueFlightCommand()) { return; }
 	AVessel* Vessel = GetFlightVessel();
-	if (bSurfaceWorld || bEvaMode || bVabMode || !Vessel)
+	if (IsSurveying() || bEvaMode || bVabMode || !Vessel)
 	{
 		CosmShowMessage(TEXT("Auto transfer needs a space vessel"), FColor::Orange);
 		return;
@@ -3119,7 +2612,7 @@ void ACosmPlayerController::MissionMoonTransfer()
 {
 	if (!CanIssueFlightCommand()) { return; }
 	COSM_ARCH_SCOPE_CAT(TEXT("MissionMoonTransfer"), TEXT("Mission"));
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
 		CosmShowMessage(
 			TEXT("Launch from the pad first: [1] is the space-flight lunar transfer"),
@@ -3374,7 +2867,7 @@ void ACosmPlayerController::MissionCaptureCurrent()
 {
 	if (!CanIssueFlightCommand()) { return; }
 	COSM_ARCH_SCOPE_CAT(TEXT("MissionCaptureCurrent"), TEXT("Mission"));
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
 		CosmShowMessage(TEXT("Capture is a space-flight operation"), FColor::Orange);
 		return;
@@ -3453,7 +2946,7 @@ void ACosmPlayerController::MissionReturnHome()
 	if (!CanIssueFlightCommand()) { return; }
 	COSM_ARCH_SCOPE_CAT(TEXT("MissionReturnHome"), TEXT("Mission"));
 	AVessel* Ship = GetFlightVessel();
-	if (bSurfaceWorld || !Ship)
+	if (IsSurveying() || !Ship)
 	{
 		CosmShowMessage(TEXT("Select a vessel in Dustmoon orbit to return"), FColor::Orange);
 		return;
@@ -3480,7 +2973,7 @@ void ACosmPlayerController::MissionReturnHome()
 void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 {
 	(void)DeltaSeconds;
-	if (bSurfaceWorld || GetFlightState().MoonMissionPhase == 0)
+	if (IsSurveying() || GetFlightState().MoonMissionPhase == 0)
 	{
 		return;
 	}
@@ -5130,7 +4623,7 @@ void ACosmPlayerController::ExecuteDevConsoleCommand()
 
 void ACosmPlayerController::CreateVirtualLaunchButton()
 {
-	if (bVirtualLaunchCreated || !bSurfaceWorld)
+	if (bVirtualLaunchCreated || !IsSurveying())
 	{
 		return;
 	}
@@ -5244,22 +4737,6 @@ void ACosmPlayerController::ApplyVirtualInputs()
 		Flyer->SetVirtualInputs(
 			VirtualMoveInput.X, VirtualMoveInput.Y, VirtualVerticalInput);
 	}
-	else if (ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(CurrentPawn))
-	{
-		// The panel axis and the physical W/S keys share one throttle path.
-		// Without the key polling, staging a burned-out first stage left the
-		// next stage at zero throttle even though the HUD advertised W.
-		float RocketThrottle = VirtualThrottleAxis;
-		if (FMath::IsNearlyZero(RocketThrottle))
-		{
-			if (IsInputKeyDown(EKeys::W)) RocketThrottle = 1.0f;
-			else if (IsInputKeyDown(EKeys::S)) RocketThrottle = -1.0f;
-		}
-		Rocket->SetVirtualThrottleAxis(RocketThrottle);
-		Rocket->SetVirtualAttitude(
-			FMath::IsNearlyZero(VirtualAttitudeInput.X) ? MapVesselRollAxis : VirtualAttitudeInput.X,
-			FMath::IsNearlyZero(VirtualAttitudeInput.Y) ? MapVesselPitchAxis : VirtualAttitudeInput.Y);
-	}
 }
 
 void ACosmPlayerController::CreateVirtualControlPanel()
@@ -5322,7 +4799,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 			.ButtonColorAndOpacity(FLinearColor(0.04f, 0.30f, 0.12f, 0.96f))
 			.Visibility(TAttribute<EVisibility>::CreateLambda([this]()
 			{
-				return bSurfaceWorld ? EVisibility::Visible : EVisibility::Collapsed;
+				return IsSurveying() ? EVisibility::Visible : EVisibility::Collapsed;
 			}))
 			.OnClicked(FOnClicked::CreateLambda([Action]()
 			{
@@ -5391,12 +4868,8 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 	TSharedRef<STextBlock> ContextText = SNew(STextBlock)
 		.Text(TAttribute<FText>::CreateLambda([this]()
 		{
-			FString Mode = bSurfaceWorld ? TEXT("SURFACE") : TEXT("SPACE");
-			if (Cast<ACosmSurfaceRocket>(GetPawn()))
-			{
-				Mode += TEXT(" / ROCKET");
-			}
-			else if (Cast<AVessel>(GetPawn()))
+			FString Mode = IsSurveying() ? TEXT("SURFACE") : TEXT("SPACE");
+			if (Cast<AVessel>(GetPawn()))
 			{
 				Mode += TEXT(" / VESSEL");
 			}
@@ -5439,7 +4912,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 		.Aircraft_Lambda([this]() { return Cast<ACosmSurfaceFlyer>(GetPawn()); })];
 	Content->AddSlot().AutoHeight()[SNew(SCosmMissionScript)
 		.IsEnabled_Lambda([this]() { return CanIssueFlightCommand(); })
-		.Visibility_Lambda([this]() { return !bSurfaceWorld && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Visibility_Lambda([this]() { return !IsSurveying() && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
 		.Vessel_Lambda([this]() { return GetFlightVessel(); })];
 	Content->AddSlot().AutoHeight()[SNew(SCosmRcsControls)
 		.IsEnabled_Lambda([this]() { return CanIssueFlightCommand(); })
@@ -5450,10 +4923,10 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 		})
 		.Vessel_Lambda([this]() { return Cast<AVessel>(GetPawn()); })];
 	Content->AddSlot().AutoHeight()[SNew(SCosmLandingControls)
-		.Visibility_Lambda([this]() { return !bSurfaceWorld && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Visibility_Lambda([this]() { return !IsSurveying() && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
 		.Vessel_Lambda([this]() { return GetFlightVessel(); })];
 	Content->AddSlot().AutoHeight()[SNew(SCosmRendezvousControls)
-		.Visibility_Lambda([this]() { return !bSurfaceWorld && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Visibility_Lambda([this]() { return !IsSurveying() && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
 		.Vessel_Lambda([this]() { return GetFlightVessel(); })
 		.Target_Lambda([this]() { return GetNavigationVesselTarget(); })];
 
@@ -5467,25 +4940,19 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 		MakeButton(TEXT("CUT"), [this]()
 		{
 			VirtualThrottleAxis = 0.0f;
-			if (ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn()))
-			{
-				Rocket->CutThrottle();
-			}
-			else if (AVessel* Vessel = Cast<AVessel>(GetPawn()))
+			if (Cast<AVessel>(GetPawn()))
 			{
 				OnMapVesselCutThrottle();
 			}
 		}),
-		MakeButton(TEXT("RETRO"), [this]()
+		MakeButton(TEXT("FLYER"), [this]()
 		{
-			if (ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn()))
-			{
-				Rocket->SetThrottleFull();
-			}
+			if (IsSurveying()) { OnBoardRocket(); }
+			else { CosmFlyer(); }
 		}),
-		MakeButton(TEXT("AIRCRAFT/EVA"), [this]()
+		MakeButton(TEXT("EVA / BOARD"), [this]()
 		{
-			if (bSurfaceWorld)
+			if (IsSurveying())
 			{
 				OnPossessNearestVessel();
 			}
@@ -5498,7 +4965,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 	AddRow({
 		MakeButton(TEXT("ORB/LAND"), [this]()
 		{
-			if (bSurfaceWorld)
+			if (IsSurveying())
 			{
 				OnReturnToSpace();
 			}
@@ -5665,7 +5132,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 		MakeButton(TEXT("RETURN [3]"), [this]() { MissionReturnHome(); }),
 		MakeButton(TEXT("LAND/ORBIT"), [this]()
 		{
-			if (bSurfaceWorld) { OnReturnToSpace(); }
+			if (IsSurveying()) { OnReturnToSpace(); }
 			else { OnLandOnSurface(); }
 		})
 	});
@@ -5678,7 +5145,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 	AddSection(TEXT("MANEUVER NODE"));
 	Content->AddSlot().AutoHeight()[SNew(SCosmOrbitOperations)
 		.IsEnabled_Lambda([this]() { return CanIssueFlightCommand(); })
-		.Visibility_Lambda([this]() { return !bSurfaceWorld && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Visibility_Lambda([this]() { return !IsSurveying() && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
 		.Vessel_Lambda([this]() { return GetFlightVessel(); })];
 	Content->AddSlot()
 		.AutoHeight()
@@ -5785,11 +5252,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 		MakeButton(TEXT("CUT"), [this]()
 		{
 			VirtualThrottleAxis = 0.0f;
-			if (ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn()))
-			{
-				Rocket->CutThrottle();
-			}
-			else if (AVessel* Vessel = Cast<AVessel>(GetPawn()))
+			if (Cast<AVessel>(GetPawn()))
 			{
 				OnMapVesselCutThrottle();
 			}
@@ -5801,10 +5264,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 		MakeButton(TEXT("FULL"), [this]()
 		{
 			VirtualThrottleAxis = 0.0f;
-			if (ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn()))
-			{
-				Rocket->SetThrottleFull();
-			}
+			CosmLaunch();
 		})
 	});
 	AddRow({
@@ -6295,7 +5755,7 @@ void ACosmPlayerController::RefreshFlightHudVisibility()
 		return;
 	}
 	AVessel* V = bMapMode ? GetMapVessel() : Cast<AVessel>(GetPawn());
-	const bool bShowFlight = V && !bMapMode && !bSurfaceWorld && !bEvaMode;
+	const bool bShowFlight = V && !bMapMode && !IsSurveying() && !bEvaMode;
 	if (NavBallBox.IsValid())
 	{
 		NavBallBox->SetVisibility(
@@ -6307,7 +5767,7 @@ void ACosmPlayerController::RefreshFlightHudVisibility()
 			bShowFlight ? EVisibility::Visible : EVisibility::Collapsed);
 	}
 	const bool bShowNode = GetFlightState().ActiveManeuverNode.bValid
-		&& (bMapMode || (V && !bSurfaceWorld && !bEvaMode));
+		&& (bMapMode || (V && !IsSurveying() && !bEvaMode));
 	if (NodePanelBox.IsValid())
 	{
 		NodePanelBox->SetVisibility(
@@ -6591,59 +6051,18 @@ void ACosmPlayerController::RemoveVirtualControlPanel()
 
 FReply ACosmPlayerController::OnVirtualLaunchClicked()
 {
-	if (!bSurfaceWorld)
-	{
-		return FReply::Handled();
-	}
-
-	ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn());
-	if (!Rocket)
-	{
-		OnBoardRocket();
-		Rocket = Cast<ACosmSurfaceRocket>(GetPawn());
-		if (!Rocket)
-		{
-			bPendingVirtualLaunch = true;
-			return FReply::Handled();
-		}
-	}
-
-	if (Rocket->IsEntrySpawn() || Rocket->IsOnPad())
-	{
-		Rocket->SetThrottleFull();
-	}
-	else
-	{
-		Rocket->StageRocket();
-	}
+	CosmLaunch();
 	return FReply::Handled();
 }
 
 FText ACosmPlayerController::GetVirtualLaunchLabel() const
 {
-	if (!bSurfaceWorld)
-	{
-		return FText::GetEmpty();
-	}
-	const ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn());
-	if (!Rocket)
-	{
-		return FText::FromString(TEXT("LAUNCH ROCKET"));
-	}
-	if (Rocket->IsEntrySpawn())
-	{
-		return FText::FromString(TEXT("RETRO BURN"));
-	}
-	if (Rocket->IsOnPad())
-	{
-		return FText::FromString(TEXT("LAUNCH"));
-	}
-	return FText::FromString(TEXT("STAGE"));
+	return FText::FromString(IsSurveying() ? TEXT("RETURN TO VESSEL") : TEXT("FULL THROTTLE"));
 }
 
 bool ACosmPlayerController::ShouldShowVirtualLaunchButton() const
 {
-	return bSurfaceWorld && !bMapMode && GetPawn() != nullptr;
+	return IsSurveying() && SurveyShip.IsValid();
 }
 
 void ACosmPlayerController::UpdateMapDrag()
@@ -6794,11 +6213,6 @@ void ACosmPlayerController::OnMapVesselStage()
 	// Surface rockets have their own stage model; Space is documented as the
 	// stage key in both worlds, so route it here instead of relying on the
 	// pawn input component (which the GameAndUI input mode can skip).
-	if (ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn()))
-	{
-		Rocket->StageRocket();
-		return;
-	}
 	if (!CanIssueFlightCommand()) { return; }
 	AVessel* Vessel = GetMapVessel();
 	if (!Vessel)
@@ -7255,7 +6669,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 	UWorld* World = GetWorld();
 	UCosmTimeSubsystem* Time = World
 		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	if (!Time || bSurfaceWorld)
+	if (!Time || IsSurveying())
 	{
 		return;
 	}
@@ -7585,7 +6999,7 @@ void ACosmPlayerController::CosmWarpNode()
 
 void ACosmPlayerController::UpdateBuildAim()
 {
-	if (bMapMode || bSurfaceWorld || bColonyScreenOpen)
+	if (bMapMode || IsSurveying() || bColonyScreenOpen)
 	{
 		return;
 	}
@@ -7621,7 +7035,7 @@ void ACosmPlayerController::OnTimeWarpUp()
 		CosmShowMessage(TEXT("Board the vessel before increasing time warp"), FColor::Orange);
 		return;
 	}
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
 		if (GEngine)
 		{
@@ -7643,7 +7057,7 @@ void ACosmPlayerController::OnTimeWarpUp()
 void ACosmPlayerController::OnTimeWarpDown()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("OnTimeWarpDown"), TEXT("Input"));
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
 		if (GEngine)
 		{
@@ -7831,9 +7245,9 @@ void ACosmPlayerController::OnDebugDropLanding()
 	if (Session && Session->Landing.bValid
 		&& Info.Name.ToString() == Session->Landing.PlanetName)
 	{
-		Dir = Session->Landing.Direction.GetSafeNormal();
+		Dir = Planet->GetActorQuat().RotateVector(Session->Landing.Direction).GetSafeNormal();
 	}
-	double TerrainH = Planet->GetHeightAtDirMeters(Dir);
+	double TerrainH = Planet->GetHeightAtDirMeters(Planet->GetActorQuat().UnrotateVector(Dir));
 	if (Def->bHasOcean)
 	{
 		TerrainH = FMath::Max(TerrainH, Def->SeaLevelMeters);
@@ -7841,8 +7255,6 @@ void ACosmPlayerController::OnDebugDropLanding()
 	Vessel->SetUniverseState(
 		Info.UniPosM + Dir * (Info.SurfaceRadiusM + TerrainH + 20000.0),
 		FVector::ZeroVector);
-	bEntryHandoffArmed = true;
-	bEntryHandoffIssued = false;
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmDebug: drop above landing site dir=(%.3f,%.3f,%.3f) terrain=%.0f m"),
 		Dir.X, Dir.Y, Dir.Z, TerrainH);
@@ -7925,7 +7337,7 @@ void ACosmPlayerController::EnterVab()
 		ExitVab(false);
 		return;
 	}
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
 		CosmShowMessage(TEXT("VAB is only available from space flight"), FColor::Orange);
 		return;
@@ -8435,7 +7847,7 @@ void ACosmPlayerController::OnToggleBuildMode()
 		ExitVab(false);
 		return;
 	}
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
 		if (GEngine)
 		{
@@ -8494,7 +7906,7 @@ void ACosmPlayerController::CosmColonyInfo()
 {
 	UWorld* World = GetWorld();
 	UCosmColonySubsystem* Colony = World ? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
-	if (!Colony || bMapMode || bSurfaceWorld)
+	if (!Colony || bMapMode || IsSurveying())
 	{
 		return;
 	}
@@ -8546,7 +7958,7 @@ void ACosmPlayerController::CosmColonyClaim()
 {
 	UWorld* World = GetWorld();
 	UCosmColonySubsystem* Colony = World ? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
-	if (!Colony || bMapMode || bSurfaceWorld)
+	if (!Colony || bMapMode || IsSurveying())
 	{
 		return;
 	}
@@ -9122,7 +8534,7 @@ void ACosmPlayerController::CloseColonyScreen()
 	bColonyMouseDown = false;
 	bColonyDragging = false;
 
-	if (!bMapMode && !bSurfaceWorld)
+	if (!bMapMode && !IsSurveying())
 	{
 		ApplyCameraInputMode();
 	}
@@ -9432,7 +8844,7 @@ void ACosmPlayerController::OnConfirmPlacement()
 		return;
 	}
 
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
 		return;
 	}
@@ -9466,7 +8878,7 @@ void ACosmPlayerController::OnCancelPlacement()
 		CloseMapVesselMenu();
 		return;
 	}
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
 		return;
 	}
@@ -9501,37 +8913,7 @@ void ACosmPlayerController::OnPossessNearestVessel()
 		return;
 	}
 
-	if (bSurfaceWorld)
-	{
-		ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn());
-		if (!Rocket)
-		{
-			OnBoardRocket();
-			return;
-		}
-
-		ACosmSurfaceFlyer* Flyer = nullptr;
-		for (TActorIterator<ACosmSurfaceFlyer> It(World); It; ++It)
-		{
-			Flyer = *It;
-			break;
-		}
-		const FVector SpawnWorldCm = Rocket->GetActorLocation() + FVector(0.0, 0.0, 3000.0);
-		if (!Flyer)
-		{
-			FActorSpawnParameters Params;
-			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			Flyer = World->SpawnActor<ACosmSurfaceFlyer>(
-				ACosmSurfaceFlyer::StaticClass(), FTransform(SpawnWorldCm), Params);
-		}
-		if (Flyer)
-		{
-			Flyer->SetActorLocation(SpawnWorldCm);
-			Possess(Flyer);
-			SetControlRotation(FRotator(-10.0, GetControlRotation().Yaw, 0.0));
-		}
-		return;
-	}
+	if (IsSurveying()) { OnBoardRocket(); return; }
 
 	if (GetPawn() && GetPawn()->IsA<AVessel>())
 	{
@@ -9603,7 +8985,7 @@ void ACosmPlayerController::OnReturnToSurveyPawn()
 		ExitEvaInWorld();
 		return;
 	}
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
 		OnReturnToSpace();
 		return;
@@ -9648,7 +9030,7 @@ bool ACosmPlayerController::MakeLandingSiteForDirection(
 		return false;
 	}
 
-	const FVector Dir = LandingDir.GetSafeNormal();
+	const FVector Dir = PlanetActor->GetActorQuat().UnrotateVector(LandingDir).GetSafeNormal();
 	if (Dir.IsNearlyZero())
 	{
 		return false;
@@ -9697,6 +9079,28 @@ bool ACosmPlayerController::MakeLandingSiteForDirection(
 	Site.SurfaceGravity = Definition->SurfaceGravity;
 	Site.AtmosphereTopM = Definition->Atmosphere.TopAltitudeMeters;
 	Site.Direction = Dir;
+	if (UWorld* SiteWorld = GetWorld())
+	{
+		if (UCosmOrbitSubsystem* SiteOrbit = SiteWorld->GetSubsystem<UCosmOrbitSubsystem>())
+		{
+			const UPlanetDefinition* SiteDef = PlanetActor ? PlanetActor->GetPlanetDefinition() : nullptr;
+			const FCosmBodyHandle SiteBody = PlanetActor
+				? SiteOrbit->FindSOIBody(PlanetActor->GetUniversePosMeters()) : FCosmBodyHandle();
+			FCosmBodyInfo SiteBodyInfo;
+			FCosmBodyInfo SiteStarInfo;
+			if (SiteDef && SiteBody.IsValid()
+				&& SiteOrbit->GetBodyInfo(SiteBody, SiteBodyInfo)
+				&& SiteOrbit->GetBodyInfo(SiteOrbit->GetRootBodyHandle(), SiteStarInfo))
+			{
+				const FVector SiteToStar =
+					(SiteStarInfo.UniPosM - SiteBodyInfo.UniPosM).GetSafeNormal();
+				Site.SunDirectionWorld = SiteToStar;
+				const FQuat SiteRotation =
+					UCosmPlanetSceneSubsystem::GetEffectiveRotation(*SiteDef, SiteBodyInfo.UniverseTimeSec);
+				Site.SunDirectionLocal = SiteRotation.Inverse().RotateVector(SiteToStar);
+			}
+		}
+	}
 	Site.Seed = Seed;
 	Site.BiomeName = Biome ? Biome->BiomeId.ToString() : FString(TEXT("grassland"));
 	Site.TempC = TempC;
@@ -9741,7 +9145,7 @@ void ACosmPlayerController::OnLandOnSurface()
 	{
 		return;
 	}
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
 		if (GEngine)
 		{
@@ -9888,7 +9292,7 @@ void ACosmPlayerController::OnLandOnSurface()
 
 void ACosmPlayerController::OnReturnToSpace()
 {
-	if (!bSurfaceWorld)
+	if (!IsSurveying())
 	{
 		return;
 	}
@@ -10049,11 +9453,6 @@ void ACosmPlayerController::MissionCircularize()
 void ACosmPlayerController::MissionFullThrottle()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("MissionFullThrottle"), TEXT("Mission"));
-	if (ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn()))
-	{
-		Rocket->SetThrottleFull();
-		return;
-	}
 	if (!CanIssueFlightCommand()) { return; }
 	AVessel* Vessel = bMapMode ? GetMapVessel() : Cast<AVessel>(GetPawn());
 	if (!Vessel)
@@ -10345,9 +9744,7 @@ void ACosmPlayerController::CosmLoadSlot(const FString& SlotName)
 	FString Error;
 	if (Save->LoadSlot(SlotName, Error))
 	{
-		const FString Message = Save->GetPendingSurfaceState()
-			? FString::Printf(TEXT("Opening saved surface for '%s'"), *SlotName)
-			: FString::Printf(TEXT("Loaded '%s'"), *SlotName);
+		const FString Message = FString::Printf(TEXT("Loaded '%s'"), *SlotName);
 		CosmShowMessage(Message, FColor::Green);
 		UE_LOG(LogTemp, Display, TEXT("CosmSave: %s"), *Message);
 	}
@@ -10593,20 +9990,48 @@ void ACosmPlayerController::CosmDrop(float AltitudeKm)
 	}
 }
 
+bool ACosmPlayerController::IsSurveying() const
+{
+	return Cast<ACosmSurfaceFlyer>(GetPawn()) != nullptr;
+}
+
 void ACosmPlayerController::CosmFlyer()
 {
-	COSM_ARCH_SCOPE_CAT(TEXT("CosmFlyer"), TEXT("Debug"));
-	if (!bSurfaceWorld)
+	if (IsSurveying() || bMapMode || bEvaMode || bVabMode || bColonyScreenOpen || !AllowSandboxTools()) { return; }
+	AVessel* Ship = Cast<AVessel>(GetPawn());
+	if (!Ship) { return; }
+	const FCosmBodyHandle Body = Ship->GetVelocityReferenceBody();
+	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Body);
+	FVector P, V;
+	FCosmLandingSite Site;
+	if (Planet && Ship->GetBodyRelativeState(Body, P, V)
+		&& MakeLandingSiteForDirection(Planet, P.GetSafeNormal(), Site))
 	{
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(-1, 2.5f, FColor::Orange,
-				TEXT("CosmFlyer is only available in the surface world"));
-		}
-		return;
+		if (BeginSurvey(*Ship, Site, nullptr)) { return; }
 	}
+	CosmShowMessage(TEXT("No surveyable PQS surface on this body"), FColor::Orange);
+}
 
-	OnPossessNearestVessel();
+bool ACosmPlayerController::BeginSurvey(AVessel& Ship, const FCosmLandingSite& Site, const FCosmSurveyFlight* Saved)
+{
+	UWorld* World = GetWorld();
+	ACosmLocalMapActor* Frame = nullptr;
+	for (TActorIterator<ACosmLocalMapActor> It(World); It; ++It) { Frame = *It; break; }
+	if (!Frame) { Frame = World->SpawnActor<ACosmLocalMapActor>(); }
+	if (!Frame) { return false; }
+	if (!Frame->BindSite(Site)) { Frame->Destroy(); return false; }
+	ACosmSurfaceFlyer* Aircraft = Cast<ACosmSurfaceFlyer>(GetPawn());
+	if (!Aircraft) { Aircraft = World->SpawnActor<ACosmSurfaceFlyer>(); }
+	if (!Aircraft) { Frame->Destroy(); return false; }
+	SurveyShip = &Ship;
+	GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>()->Landing = Site;
+	ReleaseFlightWarpForSwitch();
+	Possess(Aircraft);
+	FCosmSurveyFlight Initial;
+	Initial.TilePositionM = FVector(0, 0, Frame->GetGroundZLocal(0, 0) + 100.0);
+	Aircraft->RestoreFlight(Saved ? *Saved : Initial, *Frame);
+	World->GetSubsystem<UCosmOriginSubsystem>()->SetFocusActor(Aircraft);
+	return true;
 }
 
 void ACosmPlayerController::CosmTravel1km()
@@ -10626,11 +10051,6 @@ void ACosmPlayerController::CosmFlyerHigh()
 
 void ACosmPlayerController::CosmFlyerAlt(float AltitudeKm)
 {
-	if (!bSurfaceWorld)
-	{
-		CosmShowMessage(TEXT("CosmFlyerAlt is only available in the surface world"), FColor::Orange);
-		return;
-	}
 	ACosmSurfaceFlyer* Flyer = Cast<ACosmSurfaceFlyer>(GetPawn());
 	if (!Flyer)
 	{
@@ -10668,32 +10088,7 @@ void ACosmPlayerController::CosmFlyerAlt(float AltitudeKm)
 
 void ACosmPlayerController::ReturnToSpace()
 {
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	UGameInstance* GameInstance = World->GetGameInstance();
-	UCosmSessionSubsystem* Session = GameInstance
-		? GameInstance->GetSubsystem<UCosmSessionSubsystem>() : nullptr;
-	if (!Session)
-	{
-		return;
-	}
-
-	// Keep the landing record: the space world restores the observer in near
-	// orbit above that site. The surface world is discarded.
-	Session->bSurfaceMode = false;
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(
-			-1, 3.0f, FColor::Green,
-			TEXT("Returning to near orbit above the landing site"));
-	}
-
-	UGameplayStatics::OpenLevel(this, FName(CosmSurface::TransitionLevel), true, TEXT("CosmReturningFlight"));
+	OnBoardRocket();
 }
 
 void ACosmPlayerController::OnToggleOrbitMap()
@@ -10703,7 +10098,7 @@ void ACosmPlayerController::OnToggleOrbitMap()
 	{
 		return;
 	}
-	if (bSurfaceWorld)
+	if (IsSurveying())
 	{
 		if (GEngine)
 		{
@@ -10736,7 +10131,7 @@ void ACosmPlayerController::OpenMapMode()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("OpenMapMode"), TEXT("Map"));
 	UWorld* World = GetWorld();
-	if (!World || bMapMode || bSurfaceWorld)
+	if (!World || bMapMode || IsSurveying())
 	{
 		return;
 	}
@@ -10956,10 +10351,6 @@ void ACosmPlayerController::OnMapZoom(float Value)
 	if (AVessel* Vessel = Cast<AVessel>(GetPawn()))
 	{
 		Vessel->AddCameraZoom(Value);
-	}
-	else if (ACosmSurfaceRocket* Rocket = Cast<ACosmSurfaceRocket>(GetPawn()))
-	{
-		Rocket->AddCameraZoom(Value);
 	}
 }
 

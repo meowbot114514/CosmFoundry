@@ -1,0 +1,327 @@
+# CosmFoundry 开发交接 · 2026-12-13
+
+**接手先看这里。** 当前可运行版本在本地集成工作树。共享 PQS 迁移已完成，下一步建议先修复星历缓存键冲突和测试误报，再开始部件模型与物理解耦。控制器大规模重构和 Runner 排障此前已暂缓。
+
+本文件包含接手步骤、验收证据、建议路线、跨模块清单、80 个未关闭任务编号和 31 个待新增零件 ID。文末清单取自 [同日开发总表](DEVELOPMENT_BACKLOG_2026-12-13.md)，保留原始任务状态，方便对照代码复核。
+
+## 接手工作区
+
+| 项目 | 核对结果 |
+|---|---|
+| 当前工作树 | `C:\Users\meowb\.codex\worktrees\pr5-current-dev\CosmFoundry` |
+| 集成分支 | `integrate/pr5-current-dev`，HEAD `fcf7284e187519830f5c3d912d611b2803b62829` |
+| 本地记录的 origin/main | `5330ec0f359abeea0becc533a24ec572e49f1758`，含 PR #5。本次未刷新远端 |
+| PQS 迁移前快照 | `local-snapshot/pqs-19fc1fd`，仅用于比较迁移前后的差异 |
+| 并行开发目录 | `E:\uep\CosmFoundry`，分支 `refactor/pc-phase1-commands-input`。该目录有自己的未提交工作 |
+| 引擎与目标 | `E:\UE\UE_5.8`，CosmFoundryEditor / Win64 / Development |
+
+**当前提交不足以还原演示版本。** 写交接文档前，集成工作树有 74 个已修改文件、2 个删除和 30 个未跟踪文件。新增源文件、截图和设计说明都可能尚未纳入 Git。交接到另一台机器前应一起转移这些内容。不要直接用旧目录覆盖集成目录。
+
+在 PowerShell 中先核对位置。若跨盘工作树触发 Git 所有权提示，可以只对该工作树使用下方命令级配置。
+
+```powershell
+$repo = 'C:\Users\meowb\.codex\worktrees\pr5-current-dev\CosmFoundry'
+Set-Location -LiteralPath $repo
+$safe = 'safe.directory=' + $repo.Replace('\','/')
+git -c $safe status --short --branch --untracked-files=all
+git -c $safe log -1 --oneline
+git -c $safe worktree list
+git -c $safe diff --stat local-snapshot/pqs-19fc1fd
+```
+
+最后一条命令只比较 Git 能看到的路径，新增文件以 status 为准。先读 [仓库约定](../AGENTS.md)、[共享地表迁移](Refactor/SHARED_PQS_WORLD.md) 和 [架构总览](ARCHITECTURE.md)。较早的 [待完成事项](PENDING_WORK.md) 与四轮排查记录可用于追溯，部分勾选和旧场景说明已经过期。
+
+## 已经能工作的功能
+
+| 领域 | 已实现 | 接手时注意 |
+|---|---|---|
+| 单一世界 | 同一 AVessel 完成发射、飞行、再入与着陆。EVA 和测绘切换控制权。独立 SurfaceRocket 已移除 | 保留局部切平面作测绘坐标。不要恢复关卡交接。CrossWorldFlight 是保留的测试名，断言要求世界和飞船不变 |
+| 地形与光照 | 飞船、角色、机库、测绘使用同一行星高度数据。已有发射台解析支撑面、球形大气、日食与太阳方向 | 自转默认关闭。当前截图只覆盖特定地表场景，见 [EVA](Verification/PQS_SurfaceEva.png) 与 [登船后](Verification/PQS_SurfaceLanding.png) |
+| 飞船 | 已提取动力学 Phase 1A、力矩式姿态控制基础、分级、供电、局部损伤、多端口对接与资源调拨 | 当前使用对角惯量。共享世界 Phase 1–8 完成不等于部件物理全部完成 |
+| 时钟与星群 | 降速取消积压、多船事件句柄、失效飞船注销、轨道分段采样、手动区间插值和星历缓存 | 缓存键仍可冲突。已有性能数据只代表指定测试场景 |
+| 玩法 | 生涯、科学数据传输、前哨、运输、发射领料、轨道和地表 EVA 已有实现 | 旧地表档通过导入转换到共享舰队，原有局部地貌不再生成。当前世界存档为 schema 6 |
+| 地图与输入 | 恒定线宽、选中高亮、活动链路强度渐变、标点优先拾取。开发命令、输入及相机已部分拆分 | 活动链路和全部候选边含义不同。地图筛选与模式切换仍有改进空间 |
+
+## 建议的第一批提交
+
+1. **S0a　星历缓存正确性。** 在同一缓存生命周期按下文两组天体与时刻交错查询，交换查询顺序。先保留失败结果，再用完整复合键替换 [缓存声明](../Plugins/CosmOrbital/Source/CosmOrbital/Public/CosmOrbitSubsystem.h) 与读写逻辑。核对天体句柄、采样时刻、位置、速度及混合舰队电量。
+2. **S0b　自动化可信度。** 检查 SolarFleet、BackgroundSolarOrbit 和 SolarCacheMixed 的前置条件、样本数、退出码和日志。构造缺失环境或记录的负例，验证不会被计为成功。
+3. **S0c　交付基线。** 分清已有本地改动、新增文件与本轮修复。重跑下方检查，保留场景名、分支、提交、实际通过数、失败日志和截图。发布前单独验收 Win64 包。
+4. **S1　部件模型解耦。** 从 [部件定义](../Plugins/CosmVessel/Source/CosmVessel/Public/CosmVesselTypes.h)、[装配器](../Plugins/CosmVessel/Source/CosmVessel/Private/CosmVesselAssembler.cpp) 和 [动力学](../Plugins/CosmVessel/Source/CosmVessel/Private/CosmVesselDynamics.cpp) 开始。选一套对称和一套偏心装配，锁定物理结果，再替换外观。视觉配置管理网格、材质与枢轴修正，物理配置管理质量、局部质心、惯量及碰撞代理，安装点与喷口使用稳定的部件坐标。旧配方应可加载。替换外观后质量、惯量、连接点和接地间隙都应保持一致。
+
+## 后续路线
+
+以下为建议顺序。阶段号用于本交接，不替代各专题计划中的原编号。
+
+| 阶段 | 建议交付 | 完成判据 |
+|---|---|---|
+| S0 | 正确性、测试和版本整理 | 复现用例转绿，干净检出能够构建 |
+| S1 | 模型与物理解耦 | 换模型不改变飞行及接触 |
+| S2 | 物理 Phase 1B 完整惯量 | 对称、偏心与对接装配结果正确 |
+| S3 | Gimbal、CMG、RCS | 执行机构受电力、燃料与力矩上限约束 |
+| S4 | 连接、载荷、分离 | 断裂与分离后状态守恒 |
+| S5 | 正式模型与目录扩容 | 先交付 W1 的 21 件，W2、W3 随消费系统验收 |
+| S6 | 伞、腿、隔热与回收 | 载人舱完成可复现的再入和软着陆 |
+| S7 | 通用资源容器 | 分离、转移、读档和时间加速守恒 |
+| S8 | 尺度、自转与轨道 | 候选参数通过捕获与旧档迁移测试后再启用 |
+| S9 | PQS 材质与性能 | 多高度、多天体检查画面及帧耗 |
+| S10 | 生涯与殖民扩展 | 完整生产和运输流程可存读档续玩 |
+| S11 | 地图、通信与卫星群 | 分档核对拾取、路由、精度和 P95 |
+| S12 | 控制器和技术债 | 模式、输入、界面、飞控状态归属清晰 |
+| S13 | Agent 评测 | 可重置、可评分、可回放 |
+
+## 验证与演示
+
+以下为上一轮本机记录。日志位于 Saved，其他检出可能没有。渲染复测与完整套件存在重复场景，分组报告。
+
+| 项目 | 既有结果 | 日志 |
+|---|---|---|
+| Win64 Development Editor | 构建成功 | `Saved/pqs-last.log` |
+| 编辑器 | 125/125 | `Saved/Logs/Tests-20261213-031452.log` |
+| Baseline / Flight | 28/28、22/22 | `Saved/Logs/GameplayTests-20261213-031353.log` |
+| 最后一次渲染复测 | 4/4 | `Saved/Logs/RenderedGameplayTests-20261213-032101.log` |
+| 跨进程保存与恢复 | 各 1/1 | `Saved/PQSSave.log`、`Saved/PQSResume.log` |
+
+完整套件通过后又调整了控制面板、启动读档定时器和燃料断言，最终构建仅定向复测。此前没有重新制作成品包。存档验收应区分恢复瞬间的逐级燃料和后续发动机消耗。
+
+在仓库根目录按 [构建说明](BUILD_AND_TEST.md) 执行。每步确认退出码和实际发现数，专项目录没有结果时先排查筛选条件。
+
+```powershell
+$ue = 'E:\UE\UE_5.8'
+.\Scripts\Build\Build.cmd -EngineRoot $ue
+.\Scripts\Test\RunTests.cmd -EngineRoot $ue
+.\Scripts\Test\RunTests.cmd -EngineRoot $ue -Game -TestFilter 'CosmFoundry.Baseline+CosmFoundry.Flight'
+.\Scripts\Test\RunTests.cmd -EngineRoot $ue -Game -TestFilter 'CosmFoundry.Vessel.BackgroundSolarOrbit+CosmFoundry.Vessel.SolarCacheMixed+CosmFoundry.Performance.SolarFleet'
+.\Scripts\Test\RunTests.cmd -EngineRoot $ue -RenderedGame -TestFilter 'CosmFoundry.Baseline.CrossWorldFlight+CosmFoundry.Baseline.LandingAndEva+CosmFoundry.Baseline.LegacySurfaceImport+CosmFoundry.Flight.SurveyCruiseHold'
+$slot = 'PQSQA_' + [guid]::NewGuid().ToString('N')
+.\Scripts\Test\RunTests.cmd -EngineRoot $ue -Game -Surface -RoundTripSlot $slot -TestFilter CosmFoundry.Persistence.SaveSurfaceFlight
+if ($LASTEXITCODE -eq 0) {
+    .\Scripts\Test\RunTests.cmd -EngineRoot $ue -Game -LoadSlot $slot -TestFilter CosmFoundry.Persistence.ResumeSurfaceFlight
+}
+.\Scripts\CI\Test-ModuleDocs.ps1
+.\Scripts\Test\TestPackagedTestInventory.ps1
+git -c $safe diff --check
+```
+
+如果其他开发目录正在运行且构建提示 Live Coding 占用，之前在独立集成目录用下方命令成功构建。保留其他会话，不关闭用户的游戏。
+
+```powershell
+& "$ue\Engine\Build\BatchFiles\Build.bat" CosmFoundryEditor Win64 Development (Join-Path $repo 'CosmFoundry.uproject') -DisableLiveCoding -NoHotReloadFromIDE -WaitMutex
+```
+
+使用当前工作树演示地表出生时运行下方命令。按 E 出舱，W/S 调油门，X 切断油门，M 打开星图。沙盒控制台可用 `CosmFlyer` 测绘、`CosmRocket` 返回原船。更多入口见 [玩法基线](../Tests/Stage0Baseline.md)。
+
+```powershell
+& "$ue\Engine\Binaries\Win64\UnrealEditor.exe" (Join-Path $repo 'CosmFoundry.uproject') -game -windowed -ResX=1600 -ResY=900 -CosmSurface
+```
+
+---
+
+## 工作清单阅读方法
+
+下方四节保留同日总表的任务编号及零件 ID。原任务状态与当前判断分别列出。每次交接记录已做的修改、测试证据和剩余问题，避免把已完成的功能重复排期。
+
+## 一、合入前优先处理
+
+| 建议 | 范围 | 工作与验收 |
+|---|---|---|
+| P0 | 星历缓存键 | [现有实现](../Plugins/CosmOrbital/Source/CosmOrbital/Private/CosmOrbitSubsystem.cpp#L289) 将天体编号左移 32 位后与时间位异或，直接作为唯一键。天体 2 在 2097152 s 与天体 7 在 2097162 s 同为 0x4140000200000000。改为比较两个字段的复合键。两种查询顺序及开关缓存均须返回正确天体与时刻。 |
+| P0 | 回归结果可信度 | [性能测试](../Source/CosmFoundry/Private/Tests/CosmPerformanceScenarios.cpp) 缺少世界或记录时可能仅写 AddInfo 并正常返回。必需夹具缺失时应报错，允许跳过的场景单独记录。核对实际样本数和测试名。 |
+| P0 | 版本整理 | 当前工作树有大量本地修改及未跟踪源文件。对照旧目录 E:/uep/CosmFoundry，保留并行修改，核对新增、删除、依赖及测试证据后分批提交。从干净检出验证 Unity 和非 Unity 编译。 |
+| P1 | 最终构建 | [共享世界记录](Refactor/SHARED_PQS_WORLD.md) 显示编辑器 125、基线 28、飞行 22 项通过后仍有小改。最后一版仅定向复测。完整复跑、打包 Win64、全新安装启动、旧档迁移及重启验收。 |
+| P1 | CI | 核实自托管 Runner、VBox 历史锁冲突和 hardening、云环境及 GitHub Actions 队列。此前已暂缓 Runner，本次未在线复查。 |
+
+## 二、跨模块研发清单
+
+### 1. 飞船物理、正式模型与装配
+
+依据 [物理计划](Refactor/ROCKET_PART_PHYSICS_PLAN.md)、[姿态控制](Modules/05_PhysicsSimulation/ATTITUDE_CONTROL.md) 和 [零件目录](Modules/03_PartSystem/ROSTER.md)。
+
+- [ ] **模型可替换性**。视觉网格、缩放、枢轴、材质与质量、碰撞代理、局部质心、惯量、安装点分开。用同一部件切换简模和正式模型，核对质量、惯量、挂点、喷口、接地间隙及旧配方。
+- [ ] **物理 Phase 1B**。完整 3×3 惯量、逆惯量、局部轴旋转、平行轴合成与近奇异保护。燃料变化、分级、断裂、对接时刷新。对称船保持旧基线，偏心装配验证耦合角响应。
+- [ ] **状态连续性**。旧关卡交接已退出正常玩法。改测手动与轨道、前后台、读档、对接和分离边界的角速度、姿态、控制目标、油门、RCS、部件及连接状态。
+- [ ] **真实姿态控制**。摆角范围及速率、控制力矩、CMG 和 RCS 纯力矩分配。摇杆按角速度控制，显示轴向权限和饱和度。断电、无燃料和零权限下检查 SAS，联调自动上升与机动对准。
+- [ ] **接触和结构**。已有发射台支撑及局部断裂。补逐点夹持释放、接触平滑、部件连接图、多关节边、支撑杆、轴向与剪切及弯扭载荷，统一子树切离和损伤。
+- [ ] **分离与推进**。按挂点确定径向分离方向。逐喷口记录位置、方向、推力和比冲，围绕对接后的湿质心分配。验证对称力矩抵消、守恒、高质量比和近地碎片接触。
+- [ ] **回收与热**。整流罩动作级、伞具分段展开及阻力、着陆腿多点缓冲、隔热和烧蚀、部件耐温及发动机过热。保存逐件展开和损坏状态。
+- [ ] **VAB**。统一装配与 HUD 的分级质量、推重比、速度增量和燃料。联动对称组、数值输入、框选、多选、子装配与蓝图，回归三级参考箭建造至两次分离。
+- [ ] **内容工具链**。明确 DataAsset 和内容包的来源关系，推进零件 schema v2、配方迁移、模块生命周期、分类筛选及单位检查。新增 ID 见第四节。
+
+### 2. 共享世界、地形与光照
+
+- [ ] 验证陡坡、海岸、高速撞击、发射台边缘、离船后留在地面的非受控飞船、浮动原点、地形流送和多船基地同场。
+- [ ] 固定位置巡测 Foundry-1、Dustmoon、Ceria、Vesper 的裂缝、暗面网格、海陆颜色与跨面接缝。改善裙边、法线切线、水位和低 LOD 海岸。当前 EVA 样例已恢复可见。
+- [ ] 材质字段已经预留。接入动态材质实例、法线、权重、资源缺失回退和近景、球壳、海洋切换。测量碰撞生成耗时、内存、四叉树和异步任务取消。
+- [ ] 自转默认关闭。统一星体固连与惯性坐标，复核停泊船、步行角色、建筑朝向、测绘航向、初始发射速度、大气相对速度、地面站和地图标记。
+- [ ] 验证昼夜、极区、跨 SOI 首帧及不同大气天体。用真实旧档补测空中火箭、巡航飞机、Mod 天体和机库。长距离测绘重定位后读档，核实标记、地块和实际位置一致。
+- [ ] 清理已失效的旧模式查询、调试开关及旧文档，保留旧档必需的序列化字段。无需重新引入独立地表世界。
+
+### 3. 时间、星系尺度与轨道
+
+依据 [尺度说明](WorldScale.md)、[真实尺度提案](WorldScale_Real.md) 和 [历史排查](PENDING_WORK.md)。
+
+- [ ] 在候选 B 星系复现长等待后手动转解析轨道的速度跳变，核对状态历元、母体位移与速度。默认星系通过不能证明候选参数通过。
+- [ ] 确定卫星轨道以惯性面还是行星赤道为基准。处理开启自转后的捕获偏差、点火偏轴和中途修正。复跑发射至 Dustmoon 捕获。
+- [ ] 确认是否采用 B 参数，再调整恒星引力、卫星距离与半径、行星参数和 SOI。制定旧档保护策略，重录月球任务说明和断言。SOI 间距测试已有实现。
+- [ ] 多船点火句柄与失效飞船注销已接入。补真实多船并发、读档重建、同刻事件、取消改期、低帧率长积压、跨 SOI 的日食积分与采样失败回退。
+- [ ] 对混合轨道、不同电量和起始时刻反复测量逐船误差、断电时刻、P95 和整帧开销。以前 1000 船推进 600 宇宙秒的 17.03 ms 为一次舰队更新耗时。
+
+### 4. 资源、殖民地和生涯
+
+- [ ] 资源类型、密度、容器容量、流率和供给优先级。迁移主推进剂、RCS 专用推进剂、电网、分级隔离、调拨、存档和 HUD。保留现有 EC 和分级燃料行为。
+- [ ] 地面补给、船站交换、资源转换和 ISRU。验证预留失败、部分到货、重试与资源守恒。
+- [ ] [生涯](Career.md) 已有观测、数据回传、建站、货运和发射领料。补首次发射至下一次本地制造发射的整局验收，分别在科研回传、载人、货运、领料阶段重载。
+- [ ] [殖民系统](COLONY_ARCHITECTURE.md) 接入太阳能、风、水潜力对实际产率的影响。长期按 [发展计划](COLONY_PROGRESSION_PLAN.md) 推进人口成熟、住房维生、自动客运、岗位匹配、跨天体补给、深空研究与轨道建造。
+
+### 5. 地图、信号、EVA 与控制器
+
+- [ ] 地图类别、轨道组与信号筛选。当前显示活动链路和余量渐变，候选边可做独立诊断视图。区分遮挡、距离不足与稀疏图漏连。
+- [ ] 复测 [历史星群问题](SWARM_OPEN_ISSUES.md) 中的密集拾取、重复高亮、首次建图停顿与相机。切船与地图往返已有回归。量化 100、1000、10000 艘的帧耗、近场代理分档与低端画质。
+- [ ] 共享带宽争用、传输队列、优先级、地面站和已知中继持久化。回归断联、断电、恢复及任务自主执行。
+- [ ] [EVA](EVA_Design.md) 已有轨道和地表出舱。可选扩展包括跨船登舱、舱内行走、太空服消耗、再入与舱外存档。当前读档恢复原船控制。
+- [ ] [控制器拆分](Refactor/PLAYER_CONTROLLER_SPLIT_PLAN.md) 已拆部分命令、输入和相机。剩余地图、模式管理、UI 与通知、共享地表交互、飞控业务及调试接口。主文件实测 11070 行，头文件仍有 94 个 Exec。按此前决定暂缓大规模技术债重构。
+- [ ] 可配置键位、手柄、控制权仲裁、外部自动驾驶接口、文本输入焦点、DPI、本地化和相机查询优化。
+
+### 6. 长期独立方向
+
+- 评测插件尚未建立。按 AGT 任务定义环境、动作与观测、评分、回放和 Python 桥，再评估并行、课程和排行榜。
+- 多体引力、激波、体素洞穴、侵蚀沉积、GPU 细分属于可选方向，分别评估成本。
+
+## 三、九个模块的原始待办索引
+
+共 80 条未关闭标签，其中 TODO 74 条、DOING 6 条。原优先级缺失时用 —。右栏标出已落地的部分及建议处理方式。
+
+### [01_CoreFramework](Modules/01_CoreFramework/TASKS.md) · 4 条
+
+| 编号 | 原任务 | 状态 | 原优先级 | 复核说明 |
+|---|---|---|---|---|
+| CORE-T09 | 存档版本迁移框架 | DOING | P1 | 已支持 schema 6 和旧档，补通用迁移链。 |
+| CORE-T10 | 场景状态机（太空/地表/VAB/地图） | TODO | P2 | 世界已统一，改为控制模式管理。 |
+| CORE-T11 | 事件频道常量与 schema | TODO | P2 | — |
+| CORE-T12 | Origin/Time 自动化回归 | TODO | P0 | 已有时间与原点相关用例，核对旧验收条件再关闭。 |
+
+### [02_PlanetTerrain](Modules/02_PlanetTerrain/TASKS.md) · 16 条
+
+| 编号 | 原任务 | 状态 | 原优先级 | 复核说明 |
+|---|---|---|---|---|
+| PLAN-T33 | 海面/陆地颜色块排查 | TODO | P0 | — |
+| PLAN-T36 | 水面/陆地低 LOD 颜色改进 | TODO | P1 | — |
+| PLAN-T43 | 低空裂缝/flange 收尾 | DOING | P0 | — |
+| PLAN-T15 | PQS 水面/海洋统一 | TODO | — | — |
+| PLAN-T16 | 实际飞行接缝回归 | DOING | — | — |
+| PLAN-T28 | 近地 PQS 网格/暗面视觉排查 | TODO | — | 单个 EVA 截图已恢复，其他地点仍待验收。 |
+| PLAN-T18 | 跨面 UV/材质接缝 | TODO | — | — |
+| PLAN-T19 | 自适应 skirt 深度 | TODO | — | — |
+| PLAN-T20 | 碰撞性能测量 | TODO | — | — |
+| PLAN-T21 | 四叉树遍历成本 | TODO | — | — |
+| PLAN-T22 | 异步构建取消/超时 | TODO | — | — |
+| PLAN-T23 | 法线切线基连续化 | TODO | — | — |
+| PLAN-T24 | 体素/洞穴后端 | TODO | — | — |
+| PLAN-T25 | RVT/权重材质 | TODO | — | — |
+| PLAN-T26 | 侵蚀/沉积 | TODO | — | — |
+| PLAN-T27 | GPU 驱动细分 | TODO | — | — |
+
+### [03_PartSystem](Modules/03_PartSystem/TASKS.md) · 9 条
+
+| 编号 | 原任务 | 状态 | 原优先级 | 复核说明 |
+|---|---|---|---|---|
+| PART-T08 | 定义 `UCosmPartModule` 接口 | DOING | P1 | — |
+| PART-T10 | 目录迁移到 DataAsset | TODO | P1 | — |
+| PART-T11 | 零件 schema/迁移 | TODO | P1 | — |
+| PART-T12 | 电池/太阳能消费者（RCS 已由 `CosmRcs` 接入） | TODO | P1 | EC 供电已实现，仅核对容器化和剩余消费者。 |
+| PART-T13 | 零件目录 UI 增强 | TODO | P2 | — |
+| PART-T18 | 内容 schema v2（分类/尺寸/旗帜全字段） | TODO | P0 | — |
+| PART-T19 | W1 结构闭环 21 件 | TODO | P0 | — |
+| PART-T20 | 径向分离方向 | TODO | P0 | — |
+| PART-T21 | W2 回收链 8 件 + 伞/腿/隔热消费方 | TODO | P1 | — |
+
+### [04_AssemblySystem](Modules/04_AssemblySystem/TASKS.md) · 6 条
+
+| 编号 | 原任务 | 状态 | 原优先级 | 复核说明 |
+|---|---|---|---|---|
+| ASM-T10 | 显式分离拓扑 | DOING | P1 | 已有分级、独立子船和对接，剩径向连接及图结构。 |
+| ASM-T11 | 物理接头/结构失效 | TODO | P1 | 已有局部断裂，补多关节载荷。 |
+| ASM-T12 | 子装配/蓝图 | TODO | P2 | — |
+| ASM-T13 | craft schema 迁移框架 | TODO | P1 | — |
+| ASM-T14 | 对称组编辑 | TODO | P1 | — |
+| ASM-T16 | 统计与飞行一致性 | TODO | P0 | — |
+
+### [05_PhysicsSimulation](Modules/05_PhysicsSimulation/TASKS.md) · 9 条
+
+| 编号 | 原任务 | 状态 | 原优先级 | 复核说明 |
+|---|---|---|---|---|
+| SIM-T12 | n-body 可选求解器 | TODO | P2 | — |
+| SIM-T13 | 固定步长/可重放 manual | TODO | P2 | 已有固定子步，缺确定性回放验收。 |
+| SIM-T14 | 分离/对接约束 | TODO | P1 | 已有多端口对接，补物理约束与守恒。 |
+| SIM-T15 | 热模型分层/烧蚀 | TODO | P2 | — |
+| SIM-T16 | 气动跨音速/激波 | TODO | P2 | — |
+| SIM-T17 | 自动转移闭环修正 | TODO | P1 | 默认星系已通过，重点检查长窗口。 |
+| SIM-T18 | 碰撞/接触回归 | TODO | P1 | 已有着陆回归，补极端地形和多体接触。 |
+| SIM-T21 | 整箭力矩操控 P2：摆角/CMG/RCS 真实权限 | TODO | P1 | — |
+| SIM-T22 | 整箭力矩操控 P3：调参/基线重录 | TODO | P2 | — |
+
+### [06_ResourceSystem](Modules/06_ResourceSystem/TASKS.md) · 9 条
+
+| 编号 | 原任务 | 状态 | 原优先级 | 复核说明 |
+|---|---|---|---|---|
+| RES-T07 | `FCosmResourceType` + 注册表 | TODO | P0 | — |
+| RES-T08 | `FCosmResourceContainer` | TODO | P0 | — |
+| RES-T09 | 飞船容器化（替代裸 `StageFuelKg`） | TODO | P0 | — |
+| RES-T10 | 电力容器/太阳能/消耗 | TODO | P1 | 已有电网，剩统一容器和接口。 |
+| RES-T11 | RCS 资源/姿态 | TODO | P1 | 已有推进、平移和消耗，补专用资源与姿态分配。 |
+| RES-T13 | 资源存档 | TODO | P1 | — |
+| RES-T14 | 资源 UI | DOING | P1 | — |
+| RES-T15 | ISRU/转换 | TODO | P2 | — |
+| RES-T16 | 飞船↔殖民地传输 | TODO | P2 | 区分现有飞船间调拨及殖民地货运。 |
+
+### [07_FlightControl](Modules/07_FlightControl/TASKS.md) · 7 条
+
+| 编号 | 原任务 | 状态 | 原优先级 | 复核说明 |
+|---|---|---|---|---|
+| FLT-T10 | 拆分 `ACosmPlayerController` | TODO | P1 | Phase 1 已完成，按共享世界调整后续范围。 |
+| FLT-T11 | Enhanced Input 迁移 | TODO | P1 | — |
+| FLT-T12 | 控制权仲裁 | TODO | P1 | 复用已有信号与驾驶权限。 |
+| FLT-T13 | 自动驾驶 API | TODO | P1 | — |
+| FLT-T14 | SAS 自动化测试 | TODO | P0 | 已有姿态测试，补整船执行机构验收。 |
+| FLT-T15 | 地图状态恢复测试 | TODO | P1 | 已有 SwarmMapRoundTrip 等，核对后关闭。 |
+| FLT-T17 | 相机 PQS 采样优化 | TODO | P2 | — |
+
+### [08_AgentEvaluation](Modules/08_AgentEvaluation/TASKS.md) · 18 条
+
+| 编号 | 原任务 | 状态 | 原优先级 | 复核说明 |
+|---|---|---|---|---|
+| AGT-T03 | 创建 `Plugins/CosmAgent` | TODO | — | — |
+| AGT-T04 | `FCosmObservation` schema | TODO | — | — |
+| AGT-T05 | `FCosmAction` schema | TODO | — | — |
+| AGT-T06 | `UCosmAgentEnv::Reset/Step` | TODO | — | — |
+| AGT-T07 | Headless runner | TODO | — | — |
+| AGT-T08 | 固定步长 | TODO | — | — |
+| AGT-T09 | `orbit_insertion` 任务 | TODO | — | — |
+| AGT-T10 | `land_site` 任务 | TODO | — | — |
+| AGT-T11 | `transfer_to_moon` 任务 | TODO | — | — |
+| AGT-T12 | 任务注册表 | TODO | — | — |
+| AGT-T13 | 评分系统 | TODO | — | — |
+| AGT-T14 | 回放记录/重放 | TODO | — | — |
+| AGT-T15 | Python 桥 | TODO | — | — |
+| AGT-T16 | 观测/动作兼容层 | TODO | — | — |
+| AGT-T17 | 多环境并行 | TODO | — | — |
+| AGT-T18 | 课程/难度分级 | TODO | — | — |
+| AGT-T19 | 可视化回放 | TODO | — | — |
+| AGT-T20 | 排行榜/服务 | TODO | — | — |
+
+### [09_SignalSystem](Modules/09_SignalSystem/TASKS.md) · 2 条
+
+| 编号 | 原任务 | 状态 | 原优先级 | 复核说明 |
+|---|---|---|---|---|
+| SIG-T13 | 链路调度/带宽争用 | TODO | — | — |
+| SIG-T14 | 存档 | TODO | — | — |
+
+## 四、零件增量明细
+
+按内置目录与目标清单比对，48 件基础件，计划增加 31 件，目标 79 件。统计不包括玩家 Mod。
+
+- W1 结构和动力，21 件。`probe_mini`、`pod_mk3`、`tank_tiny`、`tank_m_short`、`tank_m_long`、`tank_l_short`、`engine_mite`、`engine_vac_m`、`engine_heavy`、`engine_vac_xl`、`nose_cone_s`、`nose_cone_xl`、`adapter_s`、`adapter_l`、`decoupler_tiny`、`decoupler_xl`、`fairing_xl`、`radial_decoupler`、`fin_large`、`docking_l`、`rcs_thruster_l`。
+
+- W2 回收和防热，8 件。`heat_shield_s`、`heat_shield_m`、`heat_shield_xl`、`parachute_s`、`parachute_l`、`parachute_xl`、`landing_leg_m`、`landing_leg_xl`。
+
+- W3 电源，2 件。`battery_l`、`solar_l`。

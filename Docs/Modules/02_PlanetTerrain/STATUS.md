@@ -27,9 +27,9 @@
 
 ## 1. 本次完成
 
-- **PQS-only 默认**：`bUseLocalTileSurface` 默认 false；shell + PQS 负责从轨道到地面；`-CosmTileSurface` 仅回滚。
+- 飞行、着陆、EVA 和测绘共用 PQS。远景由球壳显示，接触采样不依赖网格 LOD。
 - 共享世界的 EVA 以 PQS 提供地面与相机高度，流式观察焦点随玩家角色切换。
-- 独立地表场景的局部地形处理飞行交接与兼容存档，步行角色从共享世界创建。
+- 飞行和步行角色始终处于同一世界。旧地表存档进入统一舰队恢复流程。
 - **LOD 滞回修复**：`PrevSplitNodes` 保存上一帧分裂集合，`SplitHysteresis` 真正生效。
 - **显示叶集合**：`DisplayLeaves` 区分“期望叶”和“实际显示叶”，邻居查询不再 fan 到未显示的同级块。
 - **邻居拓扑重建**：`MaybeRebuildNeighborEdges` 在邻居变粗/跨面变化时按预算异步重建；重建复用视觉组件并同步碰撞。
@@ -51,7 +51,7 @@
 EVA ：ACosmEvaCharacter 通过 ACosmPlanetActor::SampleSurface 采样高度
 ```
 
-local tile 用于独立地表世界与 `-CosmTileSurface` 的飞行路径。
+旧地块世界与 `-CosmTileSurface` 切换已移除。测绘时保留无渲染、无碰撞的局部坐标系。
 
 ## 3. 实机多星球测试记录（2026-12-01）
 

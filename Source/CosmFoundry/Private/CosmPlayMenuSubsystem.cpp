@@ -71,7 +71,7 @@ void UCosmPlayMenuSubsystem::AttachPlayer(ACosmPlayerController& Controller, UIn
 	ScheduleAutosave();
 
 	// GameMode finishes spawning and possessing the initial pawn after BeginPlay.
-	if (bFirstVisit && !Controller.IsSurfaceWorld() && !IsNewBaseSession(*Controller.GetWorld())
+	if (bFirstVisit && !Controller.IsSurveying() && !IsNewBaseSession(*Controller.GetWorld())
 		&& CosmPlayMenu::ShouldShowTitle(Args))
 	{
 		StartupTimer = Controller.GetWorldTimerManager().SetTimerForNextTick(this, &UCosmPlayMenuSubsystem::OpenTitle);
@@ -200,7 +200,7 @@ bool UCosmPlayMenuSubsystem::CanSave() const
 {
 	const ACosmPlayerController* PC = Player.Get();
 	return PC && !bOnTitle && !PC->IsVabMode() && !PC->IsColonyScreenOpen() && !PC->IsMapMode()
-		&& (PC->IsSurfaceWorld() || Cast<AVessel>(PC->GetPawn()) != nullptr);
+		&& (PC->IsSurveying() || Cast<AVessel>(PC->GetPawn()) != nullptr);
 }
 
 bool UCosmPlayMenuSubsystem::Save(const FString& Slot, FString& Error)

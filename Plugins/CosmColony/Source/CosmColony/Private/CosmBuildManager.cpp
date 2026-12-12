@@ -8,6 +8,7 @@
 #include "CosmColonySubsystem.h"
 #include "CosmConstructionSite.h"
 #include "CosmOriginSubsystem.h"
+#include "CosmPlanetActor.h"
 #include "CosmosEventBus.h"
 #include "Performance/CosmPerf.h"
 #include "Stats/Stats.h"
@@ -405,8 +406,13 @@ void UCosmBuildManager::UpdateGhostPlacement(const FHitResult& Hit, const FCosmS
 	}
 
 	Ghost->SetActorHiddenInGame(false);
-	Ghost->SetActorLocation(Hit.ImpactPoint + Hit.ImpactNormal * 50.0);
-	Ghost->SetSurfaceAnchor(Surface.Body, Surface.BodyRelativeM + Hit.ImpactNormal * 0.5);
+	// The hit chooses a direction only. Anchor height must survive collision LOD swaps.
+	const FVector ProjectedM = Surface.Body.IsValid()
+		? Surface.GetRadialUp() * (Surface.DatumRadiusM + Surface.GetSurfaceHeightM())
+		: Surface.BodyRelativeM;
+	const FVector OffsetM = Hit.ImpactNormal * 0.5;
+	Ghost->SetActorLocation(Hit.ImpactPoint + (ProjectedM - Surface.BodyRelativeM + OffsetM) * 100.0);
+	Ghost->SetSurfaceAnchor(Surface.Body, ProjectedM + OffsetM);
 
 	// The hit normal and sample radial direction share the same axes.
 	bool bValid = true;
@@ -437,13 +443,16 @@ void UCosmBuildManager::UpdateGhostPlacement(const FHitResult& Hit, const FCosmS
 		? Colony->FindPlanet(Surface.Body) : nullptr;
 	if (bValid && Colony && Planet)
 	{
-		const int32 CellIndex = Colony->FindTileAtDir(Planet, Surface.BodyRelativeM);
+		FCosmSurfaceSample LocalSurface = Surface;
+		LocalSurface.BodyRelativeM = Planet->GetActorQuat().UnrotateVector(ProjectedM);
+		Ghost->SetSurfaceAnchor(Surface.Body, Planet->GetActorQuat().UnrotateVector(ProjectedM + OffsetM));
+		const int32 CellIndex = Colony->FindTileAtDir(Planet, LocalSurface.BodyRelativeM);
 		FCosmTileAttributes Attributes;
 		FString Error;
 		if (CellIndex == INDEX_NONE
 			|| !Colony->GetTileAttributes(Planet, CellIndex, Attributes)
 			|| !Colony->IsFootprintInsideDistrict(
-				Planet, Surface, ActiveDef->FootprintM, CellIndex)
+				Planet, LocalSurface, ActiveDef->FootprintM, CellIndex)
 			|| !Colony->ValidateBuildingPlacement(
 				Planet, CellIndex, *ActiveDef, Error))
 		{

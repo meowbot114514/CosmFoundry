@@ -245,6 +245,7 @@ public:
 	int32 GetCurrentStage() const { return CurrentStage; }
 	void StageVessel() { InputStage(); }
 	void CutThrottle();
+	void SetPilotThrottle(double Value) { Throttle = FMath::Clamp(Value, 0.0, 1.0); }
 	void ToggleManual();
 	void SetVirtualThrottleAxis(float Value);
 	void SetVirtualAttitude(float Roll, float Pitch, float Yaw);
@@ -509,6 +510,8 @@ protected:
 	const FDockedHull* FindGuestJoint() const;
 	FCosmElectricalBus ElectricalBus;
 	double LastElectricalEpochSec = -1.0;
+	FVector LastElectricalPosM = FVector::ZeroVector;
+	bool bHasElectricalPos = false;
 	double PoweredRcsSec = 0.0;
 	void AdvanceElectricalBus(double UniverseTimeSec);
 	void ResetHullSystems();

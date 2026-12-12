@@ -56,7 +56,7 @@
 | `OrbitalEva` | 在 Foundry-1 的 200 km 圆轨道关闭推力，按 `E` 保持驾驶，按 `Enter` 出舱，在舱口旁按 `F` 登船。 | 时间倍率回到 1×，角色随船滑行。返舱恢复原船控制权和原点焦点，销毁舱外角色。 |
 | `ColonyPlacement` | 给建造管理器传入固定位置，分别提供陡坡与平地的命中法线。建筑定义含 0.5 秒施工、每秒产 2 电力及耗 0.25 水。 | 拒绝陡坡放置，平地放置一个建筑。建成后两个速率与定义一致，建筑在星历推进后仍对齐原天体上的锚点。 |
 | `ColonyContentP3` | 在 Foundry-1 用控制台 `CosmColonyDemo 2` 建站，按 `M` 打开系统地图确认殖民地环与摘要；点击天体菜单 `OPEN COLONY VIEW` 返回该星球视图；推进时间等待相邻荒野被自动勘测；再飞到 Dustmoon 重复建站。 | 地图标签显示 `COLONY nD / nC`、勘测数和路线数；菜单能关闭地图并打开目标星球视图；新勘测地块为青色、不改变归属；两颗星球分别使用 earthlike/airless 规则集，流程无需改代码。 |
-| `ColonyAnywhere` | 在轨道/飞行、独立地表、VAB 和系统地图中分别按 `Q` 打开殖民地视图；确认默认进入主基地近景；按住 look 键旋转、滚轮缩放；按 `Q` 返回 tile 视角；轻点另一个已归属区块（只选中）；点击 `AIM AT COLONY` 进入该区块近景；点击 `BACK TO TILES`；在左侧 `PLANETS` 列表连续切换主星→月球→主星，再按 `Q` 关闭；切换 LMB/RMB look。 | 每个入口都能打开；初始相机位于主基地区块地表上方约 1.6 km，围绕建筑群中心且可自由 yaw/pitch/缩放，相机 up 使用区块局部地表法线（地平线水平）；区块近景隐藏六边形 tile 线，`Q`/`BACK TO TILES` 返回整星球视角并恢复；轻点区块只选中、不移动相机；`AIM AT COLONY` 进入该区块近景；`BACK TO TILES` 退出且不会被重新拉回区块；多次切换天体后主星建筑、区块和相机不再错位/抖动；全星球网格无拖影；LMB/RMB 选项在飞行控制、机库和殖民地面板都可用；列表切换后相机与右侧面板更新。 |
+| `ColonyAnywhere` | 在轨道/飞行、共享地表、VAB 和系统地图中分别按 `Q` 打开殖民地视图；确认默认进入主基地近景；按住 look 键旋转、滚轮缩放；按 `Q` 返回 tile 视角；轻点另一个已归属区块（只选中）；点击 `AIM AT COLONY` 进入该区块近景；点击 `BACK TO TILES`；在左侧 `PLANETS` 列表连续切换主星→月球→主星，再按 `Q` 关闭；切换 LMB/RMB look。 | 每个入口都能打开；初始相机位于主基地区块地表上方约 1.6 km，围绕建筑群中心且可自由 yaw/pitch/缩放，相机 up 使用区块局部地表法线（地平线水平）；区块近景隐藏六边形 tile 线，`Q`/`BACK TO TILES` 返回整星球视角并恢复；轻点区块只选中、不移动相机；`AIM AT COLONY` 进入该区块近景；`BACK TO TILES` 退出且不会被重新拉回区块；多次切换天体后主星建筑、区块和相机不再错位/抖动；全星球网格无拖影；LMB/RMB 选项在飞行控制、机库和殖民地面板都可用；列表切换后相机与右侧面板更新。 |
 | `ColonyBuildPlacement` | 运行 `CosmSignalRadarDemo` 建立带库存的雷达区块，按 `Q` 进入近景；在右侧 `BUILD · DISTRICT` 选择 `CMD`；移动鼠标查看 ghost；点击区块内地面；再选择 `SOLAR` 放置；`Esc` 取消。 | 11 个 stock building 按钮只在区块近景可用；ghost 只出现在聚焦区块；有效位置点击后日志出现 `CosmColonyBuild: placed ...`，库存扣减，建筑出现在场景/地图/殖民地建筑列表；无效坡度/面积/间距/库存显示原因；`Esc` 取消后 ghost 消失；tile overview 点击只选中，不出现 ghost。 |
 | `ColonyEconomy` | 用 `CosmColonyDemo 2` 建站并生成 QA 库存（Water/Metal/Concrete），依次放置 `Solar`、`WaterExtractor`、`MetalMine`，等待后台结算；再在殖民地视图设计一条跨荒野路线。 | HUD 显示库存、缺料与在途量；Solar 产出 Power，WaterExtractor 消耗 Power/产出 Water，MetalMine 扣减矿床；库存不为负；路线面板显示容量/延迟，货物到达前在途、到达后进入目标区块库存。 |
 | `ColonyShowcase` | 在 VAB 选好发射场后按 `F7`，或发射/落地 EVA 后按 `F7`；保持当前视角观察地表建筑；再按 `Q` 查看区块。 | 日志显示 1 mixed-use district / 8 buildings；当前火箭/发射场/EVA 周围出现指挥中心、雷达站、矿机、运输仓发射器、生产区、机库、研究所、发射场 8 座实体建筑，均贴地摆放；发射/EVA 视角能直接看到建筑位置；按 `Q` 可查看同一区块的建筑标记与多建筑名称。 |
@@ -64,12 +64,13 @@
 | `EphemerisAndRebase` | 在宇宙历元读取原版星系，将焦点船分别移到原点两侧，触发两次 UE 世界原点重定位。 | 校验 7 个天体的父子关系、母星球的历元状态及场景位置。重定位前后同一点的宇宙坐标和离基准半径的高度允许 0.02 m 舍入差。 |
 | `LegacyCraft` | 把固定的 schema 1 两级飞船配方复制到临时槽，通过 VAB 载入后再次保存。 | 原样写出零件 ID、挂载关系、分级、对称配置与变换，旋转允许 0.0001° 的序列化误差。 |
 | `SoiContinuity` | 将飞船置于 Dustmoon 的 SOI 边缘外 15 m，关油门，在 1× 时间下自然进入月球参考系。 | 以恒星惯性系比较相邻步。位置与线性外推相差小于 0.6 m，绝对速度每步变化小于 0.15 m/s。用例等到飞船实际重锚到月球。 |
-| `CrossWorldFlight` | 置飞船于 Foundry-1 的 25 km 基准高度并赋予水平速度，执行 `CosmEntry`。等待地表火箭落地，再用高度夹具触发正常的 100 km 升空交接。 | 两次实际换世界。核对飞船 GUID、天体参考系、位置、速度、姿态、第 1 级和 121 kg 燃料。 |
+| `CrossWorldFlight` | 置飞船于 Foundry-1 的 25 km 基准高度，执行 `CosmEntry` 后使用高度夹具升至 100 km。 | 测试名保持兼容。核对同一世界、同一 Actor、GUID、位置、速度、姿态、第 1 级和 121 kg 燃料。 |
 | `Schema3WorldRestore` | 以原版生成零件的飞船与已完工建筑保存世界，改变当前状态，再读回正常档和引用无效零件的存档。 | 正常读档恢复时钟、飞船、燃料、建筑及 GUID。无效存档保留当前世界与磁盘文件。 |
 | `AutoTransferToDustmoon` | 使用原版启动时的 Foundry-1 停泊轨道和 `CosmAutoTransfer`，运行完整转移。 | 通过实际有限点火和捕获进入 Dustmoon 的束缚轨道，近月点在表面上方，远月点在 SOI 内。 |
 | `BackgroundTransferAfterSwitch` | 原船离轨点火期间，用 `CosmNextVessel` 接管另一艘停泊船，保存并读回。 | 原船在无人操控的情况下消耗燃料并完成 Dustmoon 捕获。第二艘船保持占有、停泊轨道和燃料。 |
 | `PadToDustmoon` | 从 VAB 发射原版三级火箭，使用 SAS、油门和正常分级飞出大气，再由实际达到的停泊轨道启动自动转移。 | 从发射台到捕获使用同一艘飞船。逐步核对上升的位置和速度连续性，以及分级、耗油、入轨和最终的 Dustmoon 束缚轨道。 |
-| `SaveSurfaceFlight` / `ResumeSurfaceFlight` | 首个进程启动独立地表火箭、改变俯仰并在持续给油时存档。第二个进程从普通启动路径用 `-CosmLoadSlot` 读档。 | 加载原着陆点和同一枚火箭，核对控制、分级、俯仰、油门、燃料及首批模拟步的位姿与速度。火箭继续爬升并耗油。 |
+| `LegacySurfaceImport` | 从共享飞船构造旧地表格式，先指定无效天体，再恢复有效天体。 | 无效输入保留时钟和控制权。正确导入后保留装配、身份与燃料，重新保存只写共享舰队。 |
+| `SaveSurfaceFlight` / `ResumeSurfaceFlight` | 首个进程用 `-CosmSurface` 在 PQS 上出生并点火，离地 40 m 后保存。第二个进程通过 `-CosmLoadSlot` 读档。 | 同一 GUID、级数、推力状态和天体相对位置，燃料考虑读档后已经消耗的物理步。 |
 
 世界存档样本位于 [`Fixtures/Stage0`](Fixtures/Stage0)。两份样本都由 `v0.2.0` 的 `UCosmSaveGame` 结构和 UE 序列化器生成。schema 1 样本使用单船兼容字段，schema 2 样本使用多船字段。测试读取固定字节，使用独立槽名并在读回后清理测试槽。格式背景见 [存档与飞船配方](../Docs/SAVE_AND_CRAFT_FORMATS.md)。
 

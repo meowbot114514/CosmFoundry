@@ -100,6 +100,7 @@ void UCosmTimeSubsystem::SetWarpRateCap(double NewCap)
 void UCosmTimeSubsystem::SetUniverseTime(double NewTimeSec)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SetUniverseTime"), TEXT("Time"));
+	PendingUniverseSec = 0.0;
 	LastStep = {NewTimeSec, NewTimeSec, 0.0f, GetEffectiveWarpRate()};
 	CosmPerf::SetUniverseTime(NewTimeSec);
 	if (CosmPerf::IsCapturing())
@@ -150,15 +151,29 @@ void UCosmTimeSubsystem::WarpDown()
 void UCosmTimeSubsystem::SetWarpIndex(int32 NewIndex)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SetWarpIndex"), TEXT("Time"));
+	const double OldRate = GetRequestedWarpRate();
 	bUseCustomRate = false;
 	WarpIndex = NewIndex;
 	ClampWarpIndex();
+	// Only a real rate change invalidates the backlog; repeated writes of the
+	// same preset (the controller does this every frame) must not drop time.
+	if (!FMath::IsNearlyEqual(OldRate, GetRequestedWarpRate()))
+	{
+		CancelledUniverseSec += PendingUniverseSec;
+		PendingUniverseSec = 0.0;
+	}
 }
 
 void UCosmTimeSubsystem::SetWarpRate(double NewRate)
 {
+	const double OldRate = GetRequestedWarpRate();
 	bUseCustomRate = true;
 	CustomWarpRate = FMath::Clamp(NewRate, 0.1, 100000.0);
+	if (!FMath::IsNearlyEqual(OldRate, GetRequestedWarpRate()))
+	{
+		CancelledUniverseSec += PendingUniverseSec;
+		PendingUniverseSec = 0.0;
+	}
 }
 
 void UCosmTimeSubsystem::AddUniverseTime(double Seconds)
@@ -197,8 +212,30 @@ double UCosmTimeSubsystem::AdvanceAndGetDelta(float RealDeltaTime)
 	const double PerfStartSec = bCapture ? FPlatformTime::Seconds() : 0.0;
 
 	const double Rate = GetEffectiveWarpRate();
-	const double UniDelta = static_cast<double>(RealDeltaTime) * Rate;
+	// A rate drop (WarpDown, flight cap, safety slowdown) must cancel the
+	// backlog accumulated at the old rate; otherwise the clock would keep
+	// rushing for seconds after the player dropped to 1x.
+	if (Rate + 1.0e-9 < LastEffectiveRate)
+	{
+		CancelledUniverseSec += PendingUniverseSec;
+		PendingUniverseSec = 0.0;
+	}
+	LastEffectiveRate = Rate;
+	// High warp at low frame rate asks for far more universe time than one
+	// frame should hand to the simulation. Carry the remainder instead of
+	// dropping it; the budget covers 20 FPS at 100000x (5000 s/frame).
+	constexpr double MaxUniverseStepSec = 8000.0;
+	PendingUniverseSec += static_cast<double>(RealDeltaTime) * Rate;
+	double UniDelta = FMath::Min(PendingUniverseSec, MaxUniverseStepSec);
 	const double Start = GetUniverseTime();
+	// Never step past the earliest pending event: ignition, SOI crossing or
+	// contact. The tail stays pending until the owners handle their events.
+	const double NextEventSec = GetNextEventTime(Start);
+	if (NextEventSec > Start && NextEventSec < Start + UniDelta)
+	{
+		UniDelta = NextEventSec - Start;
+	}
+	PendingUniverseSec = FMath::Max(0.0, PendingUniverseSec - UniDelta);
 	LastStep = {Start, Start + UniDelta, RealDeltaTime, Rate};
 	StepAdvanced.Broadcast(LastStep);
 
@@ -231,4 +268,42 @@ void UCosmTimeSubsystem::Tick(float DeltaTime)
 TStatId UCosmTimeSubsystem::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UCosmTimeSubsystem, STATGROUP_Tickables);
+}
+
+UCosmTimeSubsystem::FCosmEventHandle UCosmTimeSubsystem::RegisterEvent(double UniverseTimeSec)
+{
+	const FCosmEventHandle Handle = NextEventHandle++;
+	ScheduledEvents.Add(Handle, UniverseTimeSec);
+	return Handle;
+}
+
+void UCosmTimeSubsystem::UpdateEvent(FCosmEventHandle Handle, double UniverseTimeSec)
+{
+	if (ScheduledEvents.Contains(Handle))
+	{
+		ScheduledEvents[Handle] = UniverseTimeSec;
+	}
+}
+
+void UCosmTimeSubsystem::UnregisterEvent(FCosmEventHandle Handle)
+{
+	ScheduledEvents.Remove(Handle);
+}
+
+void UCosmTimeSubsystem::ClearAllEvents()
+{
+	ScheduledEvents.Reset();
+}
+
+double UCosmTimeSubsystem::GetNextEventTime(double UniverseTimeSec) const
+{
+	double BestSec = -1.0;
+	for (const TPair<FCosmEventHandle, double>& Entry : ScheduledEvents)
+	{
+		if (Entry.Value > UniverseTimeSec && (BestSec < 0.0 || Entry.Value < BestSec))
+		{
+			BestSec = Entry.Value;
+		}
+	}
+	return BestSec;
 }

@@ -8,7 +8,13 @@
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "CosmBodyRotation.h"
 #include "Engine/World.h"
+
+static TAutoConsoleVariable<int32> CVarPlanetRotation(
+	TEXT("cosm.PlanetRotation"), 0,
+	TEXT("Rotate planet actors with their spin/tilt. Off until moon orbital elements are defined relative to the planet equator."),
+	ECVF_Default);
 
 void UCosmPlanetSceneSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -57,6 +63,16 @@ bool UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(
 		&& Planet->SampleSurface(Body, Info.UniverseTimeSec, PointUniM - Info.UniPosM, OutSample);
 }
 
+FQuat UCosmPlanetSceneSubsystem::GetEffectiveRotation(const UPlanetDefinition& Definition, double UniverseTimeSec)
+{
+	if (CVarPlanetRotation.GetValueOnGameThread() == 0)
+	{
+		return FQuat::Identity;
+	}
+	return FCosmBodyRotation::Evaluate(
+		Definition.RotationPeriodSec, Definition.AxialTiltDeg, UniverseTimeSec);
+}
+
 void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 {
 	UWorld* World = GetWorld();
@@ -73,6 +89,16 @@ void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 			if (Orbit->GetBodyPosition(FCosmBodyHandle{Entry.Key}, Position))
 			{
 				Planet->SetUniversePosMeters(Position);
+			}
+			FCosmBodyInfo Info;
+			if (const UPlanetDefinition* Def = Planet->GetPlanetDefinition())
+			{
+				FQuat AppliedRotation = FQuat::Identity;
+				if (Orbit->GetBodyInfo(FCosmBodyHandle{Entry.Key}, Info))
+				{
+					AppliedRotation = GetEffectiveRotation(*Def, Info.UniverseTimeSec);
+				}
+				Planet->SetUniverseRotation(AppliedRotation);
 			}
 		}
 	}
@@ -94,7 +120,9 @@ void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 		FVector BodyCentre;
 		if (IsValid(Site) && Orbit->GetBodyPosition(Site->GetAnchorBody(), BodyCentre))
 		{
-			Site->SetActorLocation(Origin->ToWorldCm(BodyCentre + Site->GetAnchorPositionM()));
+			const ACosmPlanetActor* Planet = FindPlanet(World, Site->GetAnchorBody());
+			const FQuat Frame = Planet ? Planet->GetActorQuat() : FQuat::Identity;
+			Site->SetActorLocation(Origin->ToWorldCm(BodyCentre + Frame.RotateVector(Site->GetAnchorPositionM())));
 		}
 	}
 }
@@ -195,10 +223,10 @@ void UCosmPlanetSceneSubsystem::ProjectDelegatedBuildings()
 					+ TangentFrame.GetUnitAxis(EAxis::Y) * FMath::Sin(AngleRad));
 				const FVector CandidateDir = (CenterDir * Info.SurfaceRadiusM + TangentOffsetM).GetSafeNormal();
 				FCosmSurfaceSample Sample;
-				if (Planet->SampleSurface(BodyHandle, Info.UniverseTimeSec, CandidateDir * Info.SurfaceRadiusM, Sample))
+				if (Planet->SampleSurface(BodyHandle, Info.UniverseTimeSec, Planet->GetActorQuat().RotateVector(CandidateDir) * Info.SurfaceRadiusM, Sample))
 				{
 					// Sampling reports the terrain height and preserves the query position.
-					Sample.BodyRelativeM = CandidateDir * (Sample.DatumRadiusM + Sample.TerrainHeightM);
+					Sample.BodyRelativeM = CandidateDir * (Sample.DatumRadiusM + Sample.GetSurfaceHeightM());
 				}
 				else
 				{
@@ -214,8 +242,8 @@ void UCosmPlanetSceneSubsystem::ProjectDelegatedBuildings()
 				Site->RestoreProgress(BuildingId, Def->BuildTimeSec);
 				Site->SetTile(TileId, Attributes);
 				Site->SetSurfaceAnchor(BodyHandle, Sample.BodyRelativeM);
-				Site->SetActorLocationAndRotation(Origin->ToWorldCm(Info.UniPosM + Sample.BodyRelativeM),
-					FRotationMatrix::MakeFromZ(Sample.GetRadialUp()).Rotator());
+				Site->SetActorLocationAndRotation(Origin->ToWorldCm(Info.UniPosM + Planet->GetActorQuat().RotateVector(Sample.BodyRelativeM)),
+					FRotationMatrix::MakeFromZ(Planet->GetActorQuat().RotateVector(Sample.GetRadialUp())).Rotator());
 				Site->Tags.Add(TEXT("CosmColonyBuilding"));
 				Build->RegisterBuilding(Site);
 				ExistingIds.Add(BuildingId);

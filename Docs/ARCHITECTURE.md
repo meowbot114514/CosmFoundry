@@ -68,8 +68,8 @@ UPlanetDefinition
 - 全球图先生成，球壳读取全球图，PQS 共享同一套 seed/高度函数。
 - PQS 默认 `CollisionGridRes=0`：视觉与碰撞使用同一 `GridRes`、同一邻居 fanning；碰撞是独立组件但几何统一。
 - 球壳/PQS 交接使用覆盖率去抖（0.35 s 进入、0.50 s 丢失宽限），避免流式单帧空洞来回切换造成地表亮度闪烁；实时 `SkyLight` 不再每帧 `RecaptureSky`，银河环境光在 0.32–0.78 空间可见度间平滑过渡。
-- 近地 local tile 暂时退出飞行/着陆主路径；`-CosmTileSurface` 可恢复旧路径。
-- `ACosmLocalMapActor` 提供 EVA、基地及独立地表层所需的局部地表，并负责飞行快照与切平面坐标之间的变换。
+- 飞行、着陆、建造与步行共用同一套行星地形。旧地块切换参数失效。
+- `ACosmLocalMapActor` 只维护测绘坐标变换，不生成地形、碰撞或光照。
 - 烘焙缓存：`Content/CosmPlanetAssets/*.cosmplanet`、`*.cosmhydro`；默认不入库，可用 `-CosmRebakePlanets` 重建。
 
 详见 [02 · Planet & Terrain](Modules/02_PlanetTerrain/DESIGN.md)。
@@ -77,11 +77,9 @@ UPlanetDefinition
 ## 5. 世界与会话
 
 - 只有一张空地图 `/Engine/Maps/Entry`。
-- `ACosmFoundryGameMode` 按 `UCosmSessionSubsystem::bSurfaceMode` 启动太空层或独立地表层。
-- 主着陆路径：太空世界内 seamless local tile + EVA。
-- 独立地表层仍用于 100 km 地面火箭发射/再入交接。
-- `UCosmSessionSubsystem` 交接稳定天体名、飞船 GUID、历元、天体相对位姿和速度、分级、燃料及装配数据。
-- `UCosmSaveSubsystem` 负责文件持久化，先检查包版本与实体引用，再恢复世界。独立地表读档会加载存档中的着陆点并恢复飞行中的火箭。世界存档写入 schema 4，支持读取 schema 1、2 和 3。参见 [存档与配方格式](SAVE_AND_CRAFT_FORMATS.md)。
+- `ACosmFoundryGameMode` 统一初始化行星、星历与光照。火箭沿用同一个 `AVessel`，再入和升空不更换世界。
+- 出舱和测绘在同一世界切换控制权，原飞船仍属于舰队。详见 [共享 PQS 地表迁移](Refactor/SHARED_PQS_WORLD.md)。
+- `UCosmSaveSubsystem` 恢复世界前验证内容包与实体引用。旧地表存档在内存中转换后使用共享舰队恢复逻辑。参见 [存档与配方格式](SAVE_AND_CRAFT_FORMATS.md)。
 
 ## 6. UI 与调试
 

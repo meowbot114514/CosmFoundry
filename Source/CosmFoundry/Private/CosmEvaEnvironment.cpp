@@ -1,4 +1,5 @@
 #include "CosmEvaCharacter.h"
+#include "CosmFlightSurface.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -85,7 +86,7 @@ void ACosmEvaCharacter::GatherBarriers(const FCosmBodyInfo& Body)
 	{
 		if (It->IsHidden() || It->State == EConstructionState::Ghost || It->GetAnchorBody() != Body.Handle) { continue; }
 		CosmEva::FBarrier Box;
-		if (CosmEva::ReadMesh(It->MeshComp, It->GetAnchorPositionM(), Box)) { Barriers.Add(Box); }
+		if (CosmEva::ReadMesh(It->MeshComp, GetSurfacePlanet() ? GetSurfacePlanet()->GetActorQuat().RotateVector(It->GetAnchorPositionM()) : It->GetAnchorPositionM(), Box)) { Barriers.Add(Box); }
 	}
 	const auto* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
 	for (TActorIterator<ACosmVabHangar> It(World); It; ++It)
@@ -147,8 +148,8 @@ bool ACosmEvaCharacter::InitializeAtHatch(AVessel& Ship, const FCosmBodyInfo& Bo
 		if (Planet)
 		{
 			FCosmSurfaceSample HatchFloor, SpawnFloor;
-			if (!Planet->SampleSurface(SurfaceBody, EpochSec, HatchM, HatchFloor)
-				|| !Planet->SampleSurface(SurfaceBody, EpochSec, SpawnM, SpawnFloor)) { continue; }
+			if (!CosmFlightSurface::SampleFloor(*Planet, SurfaceBody, EpochSec, HatchM, HatchFloor)
+				|| !CosmFlightSurface::SampleFloor(*Planet, SurfaceBody, EpochSec, SpawnM, SpawnFloor)) { continue; }
 			GroundRadiusM = SpawnFloor.DatumRadiusM + SpawnFloor.GetSurfaceHeightM();
 			SurfaceUp = SpawnFloor.GetRadialUp();
 			SpawnM = SurfaceUp * (GroundRadiusM + CapsuleHalfHeightM);

@@ -8,7 +8,7 @@
 #include "CosmOrbitOperation.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmSurfaceFlyer.h"
-#include "CosmSurfaceRocket.h"
+
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselAssembler.h"
 #include "CosmVesselPartCatalog.h"
@@ -228,7 +228,7 @@ bool FCosmSurveyCruiseHold::RunTest(const FString& Parameters)
 	});
 	Scenario->AddStep(TEXT("taking control of the survey aircraft"), [this, Track](ACosmPlayerController& Controller)
 	{
-		if (!Controller.IsSurfaceWorld() || !Cast<ACosmSurfaceRocket>(Controller.GetPawn())) { return false; }
+		if (!Cast<AVessel>(Controller.GetPawn())) { return false; }
 		Controller.CosmFlyer();
 		auto* Aircraft = Cast<ACosmSurfaceFlyer>(Controller.GetPawn());
 		if (!TestNotNull(TEXT("Surface aircraft command boards the aircraft"), Aircraft)) { return true; }
@@ -263,16 +263,16 @@ bool FCosmSurveyCruiseHold::RunTest(const FString& Parameters)
 		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
 		FString Error;
 		if (!TestTrue(TEXT("Save aircraft in flight"), Saves->SaveSlot(Slot, Error))
-			|| !TestTrue(TEXT("Load the surface world again"), Saves->LoadSlot(Slot, Error))) { AddError(Error); }
+			|| !TestTrue(TEXT("Restore survey in place"), Saves->LoadSlot(Slot, Error))) { AddError(Error); }
 		return true;
 	});
-	Scenario->AddStep(TEXT("resuming the same cruise in the new surface world"), [this, Track](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("resuming the same cruise in the same planetary scene"), [this, Track](ACosmPlayerController& Controller)
 	{
 		auto* Aircraft = Cast<ACosmSurfaceFlyer>(Controller.GetPawn());
 		TActorIterator<ACosmLocalMapActor> Maps(Controller.GetWorld());
-		if (!Aircraft || !Maps || Controller.GetWorld() == Track->InitialWorld.Get()) { return false; }
+		if (!Aircraft || !Maps || Controller.GetWorld() != Track->InitialWorld.Get()) { return false; }
 		const FCosmSurveyFlight Resumed = Aircraft->CaptureFlight(**Maps);
-		if (!TestTrue(TEXT("New world resumes survey hold"), Resumed.Cruise.IsSet())) { return true; }
+		if (!TestTrue(TEXT("Shared world resumes survey hold"), Resumed.Cruise.IsSet())) { return true; }
 		TestEqual(TEXT("Cruise target restored"), Resumed.Cruise->ClearanceM, 85.0);
 		TestTrue(TEXT("Resumes at the saved tile position"), Resumed.TilePositionM.Equals(Track->Saved.TilePositionM, 3.0));
 		TestEqual(TEXT("Resumes at achieved cruise speed"), Resumed.GroundSpeedMps, 20.0, 0.01);
@@ -285,6 +285,9 @@ bool FCosmSurveyCruiseHold::RunTest(const FString& Parameters)
 		if (Aircraft->GetCruise()) { return false; }
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
 		TestTrue(TEXT("Manual takeover retains aircraft control"), Aircraft->IsPlayerControlled());
+		AVessel* OriginalShip = Controller.GetSurveyShip();
+		Controller.CosmRocket();
+		TestTrue(TEXT("Returning from survey keeps the source vessel"), OriginalShip && Controller.GetPawn() == OriginalShip);
 		return true;
 	});
 	AddCommand(Scenario);

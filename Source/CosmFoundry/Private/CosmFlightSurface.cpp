@@ -2,6 +2,8 @@
 
 #include "CosmOrbitSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "CosmVabHangar.h"
+#include "EngineUtils.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmVesselActor.h"
 #include "Engine/World.h"
@@ -28,10 +30,28 @@ bool CosmFlightSurface::CanRecover(const AVessel& Ship)
 	return IsSoftContact((Ship.GetUniversePosMeters() - Body.UniPosM).GetSafeNormal(), *Incoming);
 }
 
-bool CosmFlightSurface::SampleContact(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec,
+bool CosmFlightSurface::SampleFloor(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec,
 	const FVector& RelativeM, FCosmSurfaceSample& Out)
 {
 	if (!Planet.SampleSurface(Body, EpochSec, RelativeM, Out)) { return false; }
+	if (RelativeM.Size() - Out.DatumRadiusM < 5000.0 && Planet.GetWorld())
+	{
+		for (TActorIterator<ACosmVabHangar> It(Planet.GetWorld()); It; ++It)
+		{
+			double DeckRadiusM;
+			if (It->PadRadiusAt(Body, Planet.GetActorQuat(), Out.GetRadialUp(), DeckRadiusM))
+			{
+				Out.TerrainHeightM = FMath::Max(Out.TerrainHeightM, DeckRadiusM - Out.DatumRadiusM);
+			}
+		}
+	}
+	return true;
+}
+
+bool CosmFlightSurface::SampleContact(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec,
+	const FVector& RelativeM, FCosmSurfaceSample& Out)
+{
+	if (!SampleFloor(Planet, Body, EpochSec, RelativeM, Out)) { return false; }
 	if (RelativeM.Size() - Out.DatumRadiusM < 5000.0)
 	{
 		const FVector Up = Out.GetRadialUp();
@@ -42,7 +62,7 @@ bool CosmFlightSurface::SampleContact(const ACosmPlanetActor& Planet, FCosmBodyH
 		{
 			const double Angle = UE_DOUBLE_TWO_PI * I / 8.0;
 			const FVector Direction = (Up + (T1 * FMath::Cos(Angle) + T2 * FMath::Sin(Angle)) * 0.00006).GetSafeNormal();
-			Out.TerrainHeightM = FMath::Max(Out.TerrainHeightM, Planet.GetHeightAtDirMeters(Direction));
+			Out.TerrainHeightM = FMath::Max(Out.TerrainHeightM, Planet.GetHeightAtDirMeters(Planet.GetActorQuat().UnrotateVector(Direction)));
 		}
 	}
 	return true;

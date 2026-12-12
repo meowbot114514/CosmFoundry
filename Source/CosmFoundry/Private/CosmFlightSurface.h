@@ -12,6 +12,9 @@ namespace CosmFlightSurface
 	/** A settled ship with a safe first contact, or a vehicle parked on a pad. */
 	bool CanRecover(const AVessel& Ship);
 
+	/** PQS plus analytic walkable decks. Body-relative inertial metres. */
+	bool SampleFloor(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec, const FVector& RelativeM, FCosmSurfaceSample& Out);
+
 	/** Applies the same near-ground footprint and ocean level as the flight contact solver. */
 	bool SampleContact(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec, const FVector& RelativeM, FCosmSurfaceSample& Out);
 

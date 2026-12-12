@@ -17,7 +17,7 @@
 | PLAN-T08 | 显示叶集合驱动邻居查询 | P0 | DONE | `DisplayLeaves` |
 | PLAN-T09 | 邻居拓扑变化重建 | P0 | DONE | `MaybeRebuildNeighborEdges` |
 | PLAN-T10 | 精确碰撞孪生 | P0 | DONE | `CosmBuildChunkCollisionMesh`、`CollisionGridRes=0` |
-| PLAN-T11 | 近地飞行默认 PQS-only | P0 | DONE | `bUseLocalTileSurface=false`，`-CosmTileSurface` 回滚 |
+| PLAN-T11 | 近地飞行统一使用 PQS | P0 | DONE | 飞船、EVA、测绘和建造共用行星采样 |
 | PLAN-T12 | 6 项接缝/碰撞自动化测试 | P0 | DONE | `CosmFoundry.Planetary.*` |
 | PLAN-T13 | 跨立方体面 fanning | P0 | DONE | `bAllowCrossFace=true` + `CubeFaceSeamCoarseFine` 测试 |
 | PLAN-T14 | fallback 祖先碰撞覆盖 | P0 | DONE | `MaybeBuildCollision` + `CollisionMaxDistanceM` |

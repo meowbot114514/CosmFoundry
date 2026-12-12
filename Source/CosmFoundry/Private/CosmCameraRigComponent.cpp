@@ -298,9 +298,9 @@ void UCosmCameraRigComponent::DrawSurfaceSiteMarker(const AVessel& Vessel) const
 	const double SiteHeightM = FMath::Max(
 		Planet->GetHeightAtDirMeters(SiteDir), Definition->SeaLevelMeters);
 	const FVector SiteUniM = Info.UniPosM
-		+ SiteDir * (Info.SurfaceRadiusM + SiteHeightM);
+		+ Planet->GetActorQuat().RotateVector(SiteDir) * (Info.SurfaceRadiusM + SiteHeightM);
 	const FVector SiteWorldCm = Origin->ToWorldCm(SiteUniM);
-	const FVector Up = SiteDir;
+	const FVector Up = Planet->GetActorQuat().RotateVector(SiteDir);
 	const double MarkerRadiusCm = FMath::Max(
 		Site.TileSizeM > 0.0 ? Site.TileSizeM * 0.05 : 5000.0, 2000.0) * 100.0;
 
@@ -342,7 +342,7 @@ void UCosmCameraRigComponent::DrawSurfaceSiteMarker(const AVessel& Vessel) const
 			const double Height = FMath::Max(
 				Planet->GetHeightAtDirMeters(Dir), Definition->SeaLevelMeters);
 			return Origin->ToWorldCm(
-				Info.UniPosM + Dir * (Info.SurfaceRadiusM + Height));
+				Info.UniPosM + Planet->GetActorQuat().RotateVector(Dir) * (Info.SurfaceRadiusM + Height));
 		};
 		const FVector C00 = CornerWorld(U0, V0);
 		const FVector C10 = CornerWorld(U1, V0);

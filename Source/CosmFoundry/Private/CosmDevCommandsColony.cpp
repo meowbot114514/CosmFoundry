@@ -51,7 +51,7 @@ void UCosmDevCommands::CosmColonyDemo(int32 Radius)
 	const ACosmPlayerController& Controller = GetController();
 	UWorld* World = GetWorld();
 	UCosmColonySubsystem* Colony = World ? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
-	if (!Colony || Controller.IsMapMode() || Controller.IsSurfaceWorld())
+	if (!Colony || Controller.IsMapMode() || Controller.IsSurveying())
 	{
 		return;
 	}

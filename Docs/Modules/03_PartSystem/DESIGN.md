@@ -89,7 +89,7 @@ JointStrengthN
 - `AVessel` 的引擎/燃料/分级逻辑。
 - `CosmVesselAero` 的气动。
 - `UCosmVabSubsystem` 的挂点/阶段验证。
-- `ACosmSurfaceRocket` / `ACosmSurfaceFlyer` 的地表载具。
+- `AVessel` 的近地飞行与 `ACosmSurfaceFlyer` 的测绘装配。
 
 目标接口：
 

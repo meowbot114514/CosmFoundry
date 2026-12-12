@@ -13,7 +13,7 @@
 - `UCosmosEventBusSubsystem`：C++ 按频道订阅/退订、Blueprint `OnAnyEvent`。
 - `CosmArchTrace` + F10 运行时架构窗口：操作树、调用图、反射结构、dump。
 - `UCosmSessionSubsystem`：着陆记录、时间、handoff 飞行状态、燃料/级数、VAB 配置。
-- `ACosmFoundryGameMode`：按 `bSurfaceMode` 启动太空/地表层。
+- `ACosmFoundryGameMode`：统一创建星系，`-CosmSurface` 仅选择共享世界中的地表出生点。
 - **全局存档/读档**：`UCosmSaveGame` + `UCosmSaveSubsystem`，保存时间、全部天体根数、**全部独立飞行器**（位置/速度/级数/燃料/零件表/DecouplerLinks）、VAB、landing/handoff；临时 slot + replace；未知 format/schema 拒绝。
 - **存档入口**：`CosmQuickSave` / `CosmQuickLoad` / `CosmSaveSlot` / `CosmLoadSlot` / `CosmSaveList`，启动 `-CosmLoadSlot=`，QA `-CosmSaveAfter=`。
 - **玩家菜单**：[开局与续玩](../../PLAY_MENU.md) 通过 `UCosmPlayMenuSubsystem` 使用存档接口，支持开局、手动与自动存档、发射台重试、暂停和游戏设置。新局由 `UCosmSessionSubsystem::ResetForNewGame` 清除上一局跨场景记录。
@@ -51,7 +51,7 @@
 ## 4. 已知风险
 
 1. **殖民地/任务未入档**：schema 2 保存飞船/天体/session，殖民地与任务状态仍为空。
-2. **场景双层模型**：太空世界内 EVA 与独立地表层并存，会话状态可能分叉。
+2. **兼容性**：旧地表存档需要将原切平面位姿转换到行星参考系。
 3. **时间跳变遗留**：旧调试命令仍可写 `SetUniverseTime`；自动转移主路径已清理。
 4. **事件频道无 schema**：拼写错误只能靠运行时发现。
 5. **Origin 飞行验收**：自动化覆盖同帧映射、SOI 锚点变化和重复重定位。真实飞行跨 SOI 仍需端到端检查。

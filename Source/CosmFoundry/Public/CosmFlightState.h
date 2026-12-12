@@ -42,6 +42,8 @@ struct FCosmVesselFlightState
 	}
 	UPROPERTY() bool bWarpToTransferWindow = false;
 	UPROPERTY() double WarpTargetSec = 0.0;
+	/** Handle of this vessel's registered ignition event (0 = none). */
+	uint64 NextEventHandle = 0;
 	UPROPERTY() int32 WarpIndexBeforeTarget = 0;
 
 	/** True while the vessel is coasting as an analytic point mass in deep space. */

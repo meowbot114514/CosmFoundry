@@ -39,7 +39,7 @@
 | PLAN-09 | 顶点使用块中心相对的 float 厘米，中心用 double 米 | P0 | 近地局部坐标 < 数 km；无世界坐标大数抖动 |
 | PLAN-10 | 物理碰撞体与视觉网格形状统一 | P0 | 默认 `CollisionGridRes=0`，同一 `GridRes`、同一邻居 fanning；`CollisionMatchesVisual` 通过 |
 | PLAN-11 | 视觉与物理使用独立组件，可独立流式/开关 | P0 | 视觉 `NoCollision`；碰撞组件隐藏、`BlockAll`；视觉 LOD 切换不直接改物理 |
-| PLAN-12 | 近地飞行主路径使用纯 PQS，tile 层不再接管 | P0 | 默认 `bUseLocalTileSurface=false`；`-CosmTileSurface` 仅作回滚 |
+| PLAN-12 | 近地飞行统一使用 PQS | P0 | 不切换关卡或创建第二套地形 |
 | PLAN-13 | 地表水/海洋在 PQS 上可见且不产生块状网格 | P1 | 海洋球或统一海平面；PQS 水下地形不露出水面 |
 | PLAN-14 | 碰撞 LOD 与视觉 LOD 在切换时保持一致 | P1 | 视觉块显示/隐藏时碰撞同步；近焦点 fallback 祖先也生成碰撞 |
 | PLAN-15 | 高度采样/网格生成可并行且确定性 | P0 | 纯函数、无全局可变状态；相同输入相同输出 |
@@ -72,7 +72,7 @@ shell（远景/流式兜底）
 ```
 
 - 近地 tile 不再参与飞行/着陆主路径。
-- `-CosmTileSurface` 可恢复旧路径，仅用于对比/回滚。
+- 旧的 `-CosmTileSurface` 与 `-CosmNoSeamless` 参数不再开启额外地形或触发关卡切换。
 - 共享世界 EVA 步行与相机使用 PQS 高度，完整角色碰撞属于后续工作。
 
 ## 6. 依赖与边界

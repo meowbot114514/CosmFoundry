@@ -13,7 +13,7 @@ struct FCosmMapVesselMarker;
 class ACosmSurveyPawn;
 class ACosmPlanetActor;
 class ACosmLocalMapActor;
-class ACosmSurfaceRocket;
+struct FCosmSurveyFlight;
 class AVessel;
 class ACosmVabPawn;
 class UCosmVabSubsystem;
@@ -57,7 +57,10 @@ public:
 	bool IsMapMode() const { return bMapMode; }
 	/** Take control of the selected vessel and return from the system map to flight. */
 	void SwitchToVesselFromMap(AVessel* Vessel);
-	bool IsSurfaceWorld() const { return bSurfaceWorld; }
+	bool IsSurfaceWorld() const { return false; } // Older callers can still query the retired mode.
+	bool IsSurveying() const;
+	bool BeginSurvey(AVessel& Ship, const FCosmLandingSite& Site, const FCosmSurveyFlight* Saved);
+	AVessel* GetSurveyShip() const { return SurveyShip.Get(); }
 	bool IsColonyScreenOpen() const { return bColonyScreenOpen; }
 	/** Vessel the current EVA departed from, if it is still in the world. */
 	AVessel* GetEvaVessel() const;
@@ -209,7 +212,7 @@ public:
 	UFUNCTION(Exec)
 	void CosmDrop(float AltitudeKm);
 
-	/** Dev: board/exits the nearest surface rocket. */
+	/** Return to the vessel after a survey. */
 	UFUNCTION(Exec)
 	void CosmRocket();
 
@@ -221,11 +224,11 @@ public:
 	UFUNCTION(Exec)
 	void CosmRocketAlt(float AltitudeKm);
 
-	/** Dev: force the atmosphere-entry handoff from the possessed space vessel. */
+	/** Enter manual PQS flight without level travel. */
 	UFUNCTION(Exec)
 	void CosmEntry();
 
-	/** Surface-only: toggle EVA <-> atmospheric survey aircraft (LOD test). */
+	/** Start a survey above the controlled vessel. */
 	UFUNCTION(Exec)
 	void CosmFlyer();
 
@@ -709,7 +712,7 @@ protected:
 	void UpdateEva();
 	void UpdateEvaControlRotation();
 
-	/** Surface layer: discard the local map world and restore near orbit. */
+	/** Return control to the survey source vessel. */
 	void OnReturnToSpace();
 	void ReturnToSpace();
 
@@ -752,16 +755,15 @@ protected:
 		FCosmLandingSite& OutSite) const;
 
 	/** Update shared-world terrain and ground contact for the controlled vessel. */
-	void UpdateSeamlessSurfaceMap(float DeltaSeconds);
+	void UpdatePqsContact(float DeltaSeconds);
 	void UpdateSurfaceContact(AVessel& Ship, ACosmPlanetActor& Planet, const FVector& RadialUp);
 	void ApplyCameraInputMode();
 
-	bool bEnableSeamlessSurfacePatch = true;
 
-	/** Board the rocket in the isolated surface-flight scenario. */
+	/** Return from the survey aircraft to the original shared vessel. */
 	void OnBoardRocket();
 
-	/** Surface world: hold LMB to capture the mouse and rotate the spring-arm camera. */
+	/** Survey aircraft: hold LMB to capture the mouse and rotate the spring-arm camera. */
 	void OnSurfaceLookPressed();
 	void OnSurfaceLookReleased();
 	bool bSurfaceLookActive = false;
@@ -770,15 +772,8 @@ protected:
 	void OnTurnInput(float Value);
 	void OnLookUpInput(float Value);
 
-	/** 100 km space->surface handoff (armed after climbing above 120 km). */
-	void UpdateAtmosphericEntry(float DeltaSeconds);
-	void IssueEntryHandoff();
-
-	/** Draw the known ground site + its global cube-sphere tile from orbit. */
-
-	bool bEntryHandoffArmed = false;
-	bool bEntryHandoffIssued = false;
-	bool bPendingBoardRocket = false;
+	void BeginPqsEntry();
+	TWeakObjectPtr<AVessel> SurveyShip;
 
 	/** Two-step L guard: do not silently land on a body that is not the
 	 *  active route/navigation target. */
@@ -811,7 +806,6 @@ protected:
 	void ApplyVirtualInputs();
 
 	bool bVirtualLaunchCreated = false;
-	bool bPendingVirtualLaunch = false;
 	TSharedPtr<SWidget> VirtualLaunchWidget;
 
 	bool bVirtualControlPanelCreated = false;
@@ -826,14 +820,8 @@ protected:
 	float VirtualThrottleAxis = 0.0f;
 	float VirtualVerticalInput = 0.0f;
 
-	TWeakObjectPtr<ACosmLocalMapActor> SeamlessSurfaceMap;
-	TWeakObjectPtr<ACosmPlanetActor> SeamlessSurfacePlanet;
 	double SeamlessMapLogTime = -1000.0;
 	bool bSeamlessLanded = false;
-	/** The prewarmed local tile has replaced PQS visuals. False while the tile
-	 *  streams hidden above the handoff altitude. */
-	bool bLocalTileActive = false;
-	bool bPqsEntryActive = false;
 	bool bPendingDropLanding = false;
 	double PendingDropLandingTime = 0.0;
 	/** QA: hold the vessel at this altitude above terrain (km); 0 = off. */
@@ -905,7 +893,6 @@ protected:
 	bool bMapMode = false;
 	int32 MapWarpIndexBeforeOpen = 0;
 	bool bMapMouseDragging = false;
-	bool bSurfaceWorld = false;
 	/** Dedicated VAB editor owns the camera, input and Slate screen. */
 	bool bVabMode = false;
 	bool bVabSavedExposure = false;
@@ -951,14 +938,10 @@ protected:
 	void OnDemoReturnToBase();
 	void ShowDemoObjective(bool bForce);
 
-	/** Near-ground surface uses the high-detail local tile by default;
-	 *  -CosmPqsOnly forces the pure PQS path. */
-	bool bUseLocalTileSurface = true;
-
 	FTimerHandle PlanetTourTimer;
 	int32 PlanetTourStage = 0;
 
-	/** PQS/shell/tile atmosphere and exposure are tuned by altitude. */
+	/** PQS/shell atmosphere and exposure are tuned by altitude. */
 	void UpdateAtmosphereForAltitude(double AltitudeM, ACosmPlanetActor* Planet);
 	double LastAtmosphereUpdateTime = -1000.0;
 	double LastAtmosphereAltitudeM = -1.0e9;

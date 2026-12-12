@@ -4,6 +4,8 @@
 
 ## 入门
 
+- [开发交接与完整待办（2026-12-13）](DEVELOPMENT_HANDOFF_2026-12-13.md)
+
 - [项目 README](../README.md)
 - [项目模块树](Modules/README.md)
 - [架构总览](ARCHITECTURE.md)
@@ -14,7 +16,11 @@
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)
 - [存档与飞船配方格式](SAVE_AND_CRAFT_FORMATS.md)
+- [共享 PQS 地表迁移](Refactor/SHARED_PQS_WORLD.md)
 - [世界尺度与数值设计](WorldScale.md)
+- [真实尺度方案（提案）](WorldScale_Real.md)
+- [星球光照系统诊断](Lighting_System.md)
+- [待完成事项总览（两方统一）](PENDING_WORK.md)
 
 ## 测试版玩法
 

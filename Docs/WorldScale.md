@@ -4,6 +4,8 @@
 > 日期：2026-12-12
 > 关联：[物理设计](Modules/05_PhysicsSimulation/DESIGN.md) · [零件清单](Modules/03_PartSystem/ROSTER.md) · `Config/CosmSystem.json`
 > 结论先行：**半径比例是符合的（几乎是照地月抄的），密度、光照、轨道紧凑度不符合物理。** 这是"保手感"的必然结果，但需要一份明确的数值契约，否则新天体只会继续漂。
+>
+> 后续：按"真实月距 + 宜居带"重算的方案见 [真实尺度方案](WorldScale_Real.md)；本文的紧凑方案（A）作为备选保留。
 
 ## 1. 现状数值
 

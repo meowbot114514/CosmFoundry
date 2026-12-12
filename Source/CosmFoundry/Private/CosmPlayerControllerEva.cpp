@@ -38,7 +38,7 @@ void ACosmPlayerController::OnEnterSurfaceEva()
 
 void ACosmPlayerController::OnRequestEva()
 {
-	if (bVabMode || bSurfaceWorld || bEvaMode || bMapMode || bColonyScreenOpen || IsSlateTextInputFocused())
+	if (bVabMode || IsSurveying() || bEvaMode || bMapMode || bColonyScreenOpen || IsSlateTextInputFocused())
 	{
 		return;
 	}
@@ -144,15 +144,6 @@ bool ACosmPlayerController::EnterEvaAtSite(
 	if (!Origin || !SpawnEvaAtHatch(Vessel, Info, &Planet)) { return false; }
 	Vessel.SetLandedSleep(true);
 	Origin->SetSurfaceClearanceM(0.0);
-	if (ACosmLocalMapActor* Map = SeamlessSurfaceMap.Get())
-	{
-		Map->SetSurfaceVisible(false);
-		if (ACosmPlanetActor* TilePlanet = SeamlessSurfacePlanet.Get())
-		{
-			TilePlanet->SetNearTerrainSuppressed(false);
-		}
-		bLocalTileActive = false;
-	}
 	Planet.SetNearTerrainSuppressed(false);
 	if (Planet.Terrain)
 	{

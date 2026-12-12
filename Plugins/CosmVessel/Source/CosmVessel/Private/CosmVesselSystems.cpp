@@ -1,4 +1,5 @@
 #include "CosmVesselSystems.h"
+#include "CosmSun.h"
 
 #include "CosmOrbitSubsystem.h"
 #include "CosmTimeSubsystem.h"
@@ -35,10 +36,10 @@ void FCosmElectricalBus::Configure(const UVesselDefinition& Definition, int32 Fi
 	ChargeEC = CapacityEC * FMath::Clamp(Fill, 0.0, 1.0);
 }
 
-void FCosmElectricalBus::Advance(double ElapsedSec, bool bSunlit, bool bSas, double RcsPulseSec)
+void FCosmElectricalBus::Advance(double ElapsedSec, double SunVisibility, bool bSas, double RcsPulseSec)
 {
 	if (!FMath::IsFinite(ElapsedSec) || ElapsedSec < 0.0 || !IsInstalled()) { return; }
-	GenerationECPerSec = bSunlit ? SolarECPerSec : 0.0;
+	GenerationECPerSec = SolarECPerSec * FMath::Clamp(SunVisibility, 0.0, 1.0);
 	DrawECPerSec = StandbyECPerSec + (bSas ? 0.002 : 0.0);
 	if (ElapsedSec > 0.0 && RcsPulseSec > 0.0)
 	{
@@ -49,12 +50,9 @@ void FCosmElectricalBus::Advance(double ElapsedSec, bool bSunlit, bool bSas, dou
 
 bool CosmVesselSystems::OccludesStar(const FVector& ShipM, const FVector& StarM, const FVector& CentreM, double RadiusM)
 {
-	const FVector Beam = StarM - ShipM;
-	const double LengthSquared = Beam.SizeSquared();
-	if (RadiusM <= 0.0 || LengthSquared <= UE_DOUBLE_SMALL_NUMBER) { return false; }
-	const FVector ToCentre = CentreM - ShipM;
-	const double Along = (ToCentre | Beam) / LengthSquared;
-	return Along > 0.0 && Along < 1.0 && (ToCentre - Along * Beam).SizeSquared() < RadiusM * RadiusM;
+	// One eclipse model for the electrical bus and the render lighting:
+	// CosmSun::EclipseFraction is the shared implementation (CosmCore).
+	return CosmSun::EclipseFraction(ShipM, StarM, CentreM, RadiusM) > 0.5;
 }
 
 double CosmVesselSystems::Transfer(double& From, double& To, double Capacity, double Requested)
@@ -125,25 +123,44 @@ void AVessel::AdvanceElectricalBus(double UniverseTimeSec)
 	const double PulseSec = PoweredRcsSec;
 	PoweredRcsSec = 0.0;
 	if (!ElectricalBus.IsInstalled() || HasImpactDamage()) { return; }
-	const double ElapsedSec = LastElectricalEpochSec < 0.0 ? 0.0 : FMath::Max(0.0, UniverseTimeSec - LastElectricalEpochSec);
+	const double StartEpochSec = LastElectricalEpochSec;
+	const double ElapsedSec = StartEpochSec < 0.0 ? 0.0 : FMath::Max(0.0, UniverseTimeSec - StartEpochSec);
 	LastElectricalEpochSec = UniverseTimeSec;
-	bool bSunlit = false;
-	if (ElectricalBus.SolarECPerSec > 0.0)
+	const auto& Orbit = *GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+	const double StartSec = StartEpochSec < 0.0 ? UniverseTimeSec : StartEpochSec;
+
+	// Re-evaluate the ship position per slice: a coast can pass through an
+	// eclipse while both endpoints are lit.
+	CosmSolarSettlement::FShipPositionSampler ShipAt;
+	FOrbitalElements RailElements;
+	FCosmBodyHandle RailParent;
+	if (IsOnRails() && GetOrbitElements(RailElements, RailParent))
 	{
-		const auto& Orbit = *GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
-		const auto Star = Orbit.GetRootBodyHandle();
-		FVector StarM;
-		if (Orbit.GetBodyPosition(Star, StarM))
+		ShipAt = [&Orbit, RailElements, RailParent](double MidSec) -> FVector
 		{
-			TArray<FCosmBodyInfo> Bodies;
-			Orbit.GetAllBodies(Bodies);
-			bSunlit = !Bodies.ContainsByPredicate([&](const FCosmBodyInfo& Body)
+			FCosmBodyInfo ParentInfo;
+			CosmKepler::FOrbitalState State;
+			if (Orbit.GetBodyInfoAtTime(RailParent, MidSec, ParentInfo)
+				&& CosmKepler::SolveState(RailElements, ParentInfo.GM, MidSec, State))
 			{
-				return Body.Handle != Star && CosmVesselSystems::OccludesStar(UniPosM, StarM, Body.UniPosM, Body.SurfaceRadiusM);
-			});
-		}
+				return ParentInfo.UniPosM + State.PosM;
+			}
+			return FVector::ZeroVector;
+		};
 	}
-	ElectricalBus.Advance(ElapsedSec, bSunlit, IsSasEnabled(), PulseSec);
+	else
+	{
+		// Manual flight already integrated this interval; interpolate between
+		// the previous settled position and the current one instead of
+		// extrapolating the current position forward again.
+		const FVector StartPos = bHasElectricalPos ? LastElectricalPosM : UniPosM;
+		ShipAt = CosmSolarSettlement::MakeLinearIntervalSampler(
+			StartPos, UniPosM, StartSec, StartSec + ElapsedSec);
+	}
+	CosmSolarSettlement::Settle(ElectricalBus, StartSec, ElapsedSec,
+		IsSasEnabled(), PulseSec, Orbit, ShipAt);
+	LastElectricalPosM = UniPosM;
+	bHasElectricalPos = true;
 	if (!HasElectricalPower()) { StopRcs(); }
 }
 
@@ -175,4 +192,84 @@ double AVessel::TransferChargeTo(AVessel& Destination, double RequestedEC)
 	if (GetDockControlVessel() != Destination.GetDockControlVessel() || HasImpactDamage() || Destination.HasImpactDamage()) { return 0.0; }
 	return CosmVesselSystems::Transfer(ElectricalBus.ChargeEC, Destination.ElectricalBus.ChargeEC,
 		Destination.ElectricalBus.CapacityEC, RequestedEC);
+}
+
+void CosmSolarSettlement::Settle(FCosmElectricalBus& Bus, const FVector& ShipUniM,
+	double StartEpochSec, double TotalSec, bool bSas, double RcsPulseSec,
+	const UCosmOrbitSubsystem& Orbit)
+{
+	Settle(Bus, StartEpochSec, TotalSec, bSas, RcsPulseSec, Orbit,
+		[&ShipUniM](double) { return ShipUniM; });
+}
+
+void CosmSolarSettlement::Settle(FCosmElectricalBus& Bus,
+	double StartEpochSec, double TotalSec, bool bSas, double RcsPulseSec,
+	const UCosmOrbitSubsystem& Orbit, const FShipPositionSampler& ShipAtSec)
+{
+	const FCosmBodyHandle Star = Orbit.GetRootBodyHandle();
+	TArray<FCosmBodyInfo> AllBodies;
+	Orbit.GetAllBodies(AllBodies);
+	const FOccluderSampler OccludersAt =
+		[&Orbit, Star, AllBodies](double MidSec, const FVector& ShipUniM,
+			FVector& OutStarUniM, TArray<CosmSun::FCosmSunOccluder>& OutOccluders) -> bool
+	{
+		FCosmBodyInfo StarInfo;
+		if (!Star.IsValid() || !Orbit.GetBodyInfoAtTime(Star, MidSec, StarInfo))
+		{
+			return false;
+		}
+		OutStarUniM = StarInfo.UniPosM;
+		for (const FCosmBodyInfo& Body : AllBodies)
+		{
+			FCosmBodyInfo Info;
+			if (Body.Handle != Star
+				&& Orbit.GetBodyInfoAtTime(Body.Handle, MidSec, Info)
+				&& Info.SurfaceRadiusM > 0.0)
+			{
+				CosmSun::FCosmSunOccluder& Occluder = OutOccluders.AddDefaulted_GetRef();
+				Occluder.CentreUniM = Info.UniPosM;
+				Occluder.RadiusM = Info.SurfaceRadiusM;
+			}
+		}
+		return true;
+	};
+	SettleSampled(Bus, StartEpochSec, TotalSec, bSas, RcsPulseSec, ShipAtSec, OccludersAt);
+}
+
+void CosmSolarSettlement::SettleSampled(FCosmElectricalBus& Bus,
+	double StartEpochSec, double TotalSec, bool bSas, double RcsPulseSec,
+	const FShipPositionSampler& ShipAtSec, const FOccluderSampler& OccludersAtSec)
+{
+	if (!FMath::IsFinite(TotalSec) || TotalSec <= 0.0)
+	{
+		Bus.Advance(FMath::Max(TotalSec, 0.0), 0.0, bSas, RcsPulseSec);
+		return;
+	}
+	constexpr double SliceSec = 10.0;
+	const int32 Slices = FMath::Clamp(FMath::CeilToInt(TotalSec / SliceSec), 1, 4096);
+	const double Slice = TotalSec / Slices;
+	for (int32 Index = 0; Index < Slices; ++Index)
+	{
+		const double MidSec = StartEpochSec + (Index + 0.5) * Slice;
+		const FVector ShipUniM = ShipAtSec(MidSec);
+		double Visibility = 1.0;
+		FVector StarUniM;
+		TArray<CosmSun::FCosmSunOccluder> Occluders;
+		if (OccludersAtSec(MidSec, ShipUniM, StarUniM, Occluders))
+		{
+			Visibility = CosmSun::SunVisibility(ShipUniM, StarUniM, Occluders);
+		}
+		Bus.Advance(Slice, Visibility, bSas, Index == 0 ? RcsPulseSec : 0.0);
+	}
+}
+CosmSolarSettlement::FShipPositionSampler CosmSolarSettlement::MakeLinearIntervalSampler(
+	const FVector& StartPosM, const FVector& EndPosM, double StartSec, double EndSec)
+{
+	const double SpanSec = EndSec - StartSec;
+	return [StartPosM, EndPosM, StartSec, SpanSec](double MidSec) -> FVector
+	{
+		const double Alpha = SpanSec > 1.0e-6
+			? FMath::Clamp((MidSec - StartSec) / SpanSec, 0.0, 1.0) : 1.0;
+		return StartPosM + (EndPosM - StartPosM) * Alpha;
+	};
 }

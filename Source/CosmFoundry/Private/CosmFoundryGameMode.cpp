@@ -12,6 +12,8 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DirectionalLight.h"
+#include "CosmosLightingRig.h"
+#include "CosmosLightingSubsystem.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Light.h"
@@ -34,7 +36,7 @@
 #include "CosmBodyVisualActor.h"
 #include "CosmGlobalSurfaceMap.h"
 #include "CosmKepler.h"
-#include "CosmLocalMapActor.h"
+#include "CosmFlightSurface.h"
 #include "CosmNoise.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
@@ -49,7 +51,7 @@
 #include "CosmSessionSubsystem.h"
 #include "CosmSpaceSky.h"
 #include "CosmSurfaceFlyer.h"
-#include "CosmSurfaceRocket.h"
+
 #include "CosmSurveyPawn.h"
 #include "CosmSystemLoader.h"
 #include "CosmSystemMapHUD.h"
@@ -123,49 +125,6 @@ namespace
 		return Planet;
 	}
 
-	FCosmLandingSite MakeDefaultLandingSite()
-	{
-		FCosmLandingSite Site;
-		Site.bValid = true;
-		Site.PlanetName = TEXT("Foundry-1");
-		Site.PlanetRadiusM = 2000000.0;
-		Site.SurfaceGravity = 9.81;
-		Site.AtmosphereTopM = 140000.0;
-		Site.Direction = FVector(-0.843, 0.347, 0.411).GetSafeNormal();
-		Site.Seed = 1030001400;
-		Site.BiomeName = TEXT("grassland");
-		Site.TempC = 7.5;
-		Site.Moisture = 0.35;
-		Site.PlanetSeed = 912731;
-		Site.TectonicPlateCount = 26;
-		Site.ContinentalPlateFraction = 0.36;
-		Site.PlanetSeaLevelM = 0.0;
-		Site.PlanetBaseTemperatureC = 23.0;
-		Site.bPlanetHasOcean = true;
-		Site.PlanetOceanFraction = 0.74;
-		Site.PlanetOceanColor = FLinearColor(0.0045f, 0.0843f, 0.2158f, 1.0f);
-		Site.LandingElevationM = 637.0;
-
-		const FCosmQuadId Tile = CosmSurfaceTiles::FindQuadForDir(
-			Site.Direction, CosmSurfaceTiles::DefaultLevel);
-		FVector TileUp;
-		FVector TileEast;
-		FVector TileNorth;
-		CosmSurfaceTiles::QuadFrame(Tile, TileUp, TileEast, TileNorth);
-		const FVector2D TileOffsetM = CosmSurfaceTiles::QuadLocalOffsetMeters(
-			Tile, Site.Direction, Site.PlanetRadiusM);
-		Site.TileFace = Tile.Face;
-		Site.TileLevel = Tile.Level;
-		Site.TileX = static_cast<int32>(Tile.X);
-		Site.TileY = static_cast<int32>(Tile.Y);
-		Site.TileCenterDirection = TileUp;
-		Site.TileSizeM = CosmSurfaceTiles::QuadArcMeters(Tile, Site.PlanetRadiusM);
-		Site.TileName = CosmSurfaceTiles::QuadName(Tile);
-		Site.TileLocalX = TileOffsetM.X;
-		Site.TileLocalY = TileOffsetM.Y;
-		return Site;
-	}
-
 	/** Approximate blackbody chromaticity (Tanner Helland fit, sRGB). */
 	FLinearColor BlackbodyLinear(float Kelvin)
 	{
@@ -212,31 +171,8 @@ void ACosmFoundryGameMode::InitGame(const FString& MapName, const FString& Optio
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 
-	bSurfaceWorld = false;
-
-	UCosmSessionSubsystem* Session = GetSessionSubsystem();
-	if (Session)
-	{
-		if (UCosmSaveSubsystem* Save = GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>())
-		{
-			Save->BindPendingSurfaceSession();
-		}
-		// Dev switch for smoke tests: boot straight into a default surface site.
-		if (CosmSessionStart::ShouldOpenTestSurface(UCosmPlayMenuSubsystem::IsNewBaseSession(*GetWorld()),
-			Session->Landing.bValid, FCommandLine::Get()))
-		{
-			Session->Landing = MakeDefaultLandingSite();
-			Session->bSurfaceMode = true;
-		}
-		bSurfaceWorld = Session->bSurfaceMode;
-	}
-
-	DefaultPawnClass = bSurfaceWorld
-		? ACosmSurfaceFlyer::StaticClass()
-		: ACosmSurveyPawn::StaticClass();
-
-	UE_LOG(LogTemp, Display, TEXT("CosmSession: starting %s world"),
-		bSurfaceWorld ? TEXT("SURFACE") : TEXT("SPACE"));
+	DefaultPawnClass = ACosmSurveyPawn::StaticClass();
+	if (UCosmSessionSubsystem* Session = GetSessionSubsystem()) { Session->bSurfaceMode = false; }
 }
 
 void ACosmFoundryGameMode::BeginPlay()
@@ -250,20 +186,38 @@ void ACosmFoundryGameMode::BeginPlay()
 		GEngine->bSuppressMapWarnings = true;
 	}
 
-	if (bSurfaceWorld)
-	{
-		SetupSurfaceWorld();
-	}
-	else
-	{
-		SetupSpaceWorld();
-	}
+	SetupSpaceWorld();
 
 	if (UWorld* World = GetWorld())
 	{
 		if (APlayerController* PC = World->GetFirstPlayerController())
 		{
 			PlacePlayerPawn(PC);
+			FString StartupSlot;
+			if (DemoVessel && HomePlanetActor && CosmSessionStart::ShouldOpenTestSurface(
+					UCosmPlayMenuSubsystem::IsNewBaseSession(*World), false, FCommandLine::Get())
+				&& !FParse::Param(FCommandLine::Get(), TEXT("CosmDemoBase"))
+				&& !FParse::Value(FCommandLine::Get(), TEXT("CosmLoadSlot="), StartupSlot)
+				&& !FParse::Param(FCommandLine::Get(), TEXT("CosmCareer")))
+			{
+				const FVector Up = FVector(-0.843, 0.347, 0.411).GetSafeNormal();
+				FCosmSurfaceSample Ground;
+				if (CosmFlightSurface::SampleContact(*HomePlanetActor, PlanetHandle, DemoVessel->GetStateUniverseTimeSec(),
+					Up * PlanetDef->RadiusMeters, Ground))
+				{
+					if (DemoVessel->IsOnRails()) { DemoVessel->ToggleManual(); }
+					const double R = Ground.DatumRadiusM + Ground.GetSurfaceHeightM();
+					const double Offset = DemoVessel->GetGroundContactClearanceM();
+					DemoVessel->SetBodyRelativeState(PlanetHandle, Up * (R + Offset), FVector::ZeroVector);
+					DemoVessel->SetActorRotation(FRotationMatrix::MakeFromZ(Up).ToQuat());
+					DemoVessel->SetGroundContact(PlanetHandle, R, Offset);
+					DemoVessel->SetLandedSleep(true);
+					PC->Possess(DemoVessel);
+					auto* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+					Origin->SetFocusActor(DemoVessel);
+					Origin->InitializeOriginAt(DemoVessel->GetUniversePosMeters());
+				}
+			}
 		}
 	}
 }
@@ -749,47 +703,21 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 	}
 
 	const FVector SunDir = PlanetUniPosM.GetSafeNormal();
-	const FRotator SunRot = FRotationMatrix::MakeFromX(SunDir).Rotator();
-	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(
-		ADirectionalLight::StaticClass(),
-		FTransform(SunRot, FVector::ZeroVector, FVector::OneVector)))
+	if (ACosmosLightingRig* Rig = World->SpawnActor<ACosmosLightingRig>(
+		ACosmosLightingRig::StaticClass(), FTransform::Identity))
 	{
-		Sun->Tags.Add(TEXT("CosmOwned"));
-		if (ULightComponent* LightComp = Sun->GetLightComponent())
+		Rig->Tags.Add(TEXT("CosmOwned"));
+		Rig->InitializeRig(SunDir, SunColor, StarIntensity);
+		Rig->SetActorLocation(Origin->ToWorldCm(PlanetUniPosM));
+		if (PlanetDef && PlanetDef->Atmosphere.bHasAtmosphere)
 		{
-			LightComp->SetMobility(EComponentMobility::Movable);
-			LightComp->SetIntensity(StarIntensity);
-			LightComp->SetLightColor(SunColor);
-			if (UDirectionalLightComponent* DirComp = Cast<UDirectionalLightComponent>(LightComp))
-			{
-				DirComp->SetAtmosphereSunLight(true);
-				DirComp->SetAtmosphereSunLightIndex(0);
-				// The renderer warns when two directional lights compete for
-				// forward shading/translucency. The star is the authoritative
-				// key light; the night fill is deferred-only.
-				DirComp->SetForwardShadingPriority(1);
-			}
+			Rig->ConfigurePlanetAtmosphere(
+				PlanetDef->RadiusMeters / 1000.0,
+				(PlanetDef->RadiusMeters + FMath::Max(PlanetDef->Atmosphere.TopAltitudeMeters, 10000.0)) / 1000.0);
 		}
-	}
-
-	// Night-side fill: KSP keeps the dark side readable instead of pure black.
-	// A shadowless, low-intensity directional light opposite the sun gives the
-	// terrain a cool ambient without flattening the day side.
-	const FRotator FillRot = FRotationMatrix::MakeFromX(-SunDir).Rotator();
-	if (ADirectionalLight* Fill = World->SpawnActor<ADirectionalLight>(
-		ADirectionalLight::StaticClass(),
-		FTransform(FillRot, FVector::ZeroVector, FVector::OneVector)))
-	{
-		Fill->Tags.Add(TEXT("CosmOwned"));
-		if (UDirectionalLightComponent* FillComp =
-			Cast<UDirectionalLightComponent>(Fill->GetLightComponent()))
+		if (UCosmosLightingSubsystem* Lighting = World->GetSubsystem<UCosmosLightingSubsystem>())
 		{
-			FillComp->SetMobility(EComponentMobility::Movable);
-			FillComp->SetIntensity(0.35f);
-			FillComp->SetLightColor(FLinearColor(0.55f, 0.68f, 1.0f));
-			FillComp->SetCastShadows(false);
-			FillComp->SetAtmosphereSunLight(false);
-			FillComp->SetForwardShadingPriority(0);
+			Lighting->SetEnabled(true);
 		}
 	}
 
@@ -865,76 +793,6 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 		DemoVessel->AttachSignalTestAntenna();
 	}
 
-	// Restore the handoff in its original body's frame, then give that vessel to the player.
-	if (Session && Session->FlightHandoff.Mode == ECosmHandoffMode::LaunchToSpace)
-	{
-		const FCosmFlightHandoff& Snapshot = Session->FlightHandoff;
-		const FCosmBodyHandle Body = Snapshot.BodyName.IsNone()
-			? PlanetHandle : Handles.FindRef(Snapshot.BodyName);
-		FCosmBodyInfo Info;
-		if (!Orbit->GetBodyInfoAtTime(Body, Snapshot.EpochSec, Info) || !Info.bHasSurface || Info.GM <= 0.0)
-		{
-			UE_LOG(LogTemp, Error, TEXT("CosmLaunch: handoff body '%s' is unavailable"), *Snapshot.BodyName.ToString());
-		}
-		else
-		{
-			FVector Position = Snapshot.BodyPositionM;
-			FVector Velocity = Snapshot.BodyVelocityMps;
-			FQuat Attitude = Snapshot.BodyAttitude;
-			if (!Snapshot.HasBodyState())
-			{
-				// Old saves supplied only direction, altitude and fuel for assisted orbit insertion.
-				const FVector Direction = Snapshot.Direction.GetSafeNormal();
-				const double RadiusM = Info.SurfaceRadiusM + FMath::Max(Snapshot.AltitudeM, 160000.0);
-				const FVector Reference = FMath::Abs(Direction.Z) > 0.9 ? FVector::ForwardVector : FVector::UpVector;
-				const FVector East = FVector::CrossProduct(Reference, Direction).GetSafeNormal();
-				Position = Direction * RadiusM;
-				Velocity = East * FMath::Sqrt(Info.GM / RadiusM);
-				Attitude = FRotationMatrix::MakeFromZ(Velocity.GetSafeNormal()).ToQuat();
-			}
-			LaunchVessel = World->SpawnActor<AVessel>(AVessel::StaticClass(),
-				FTransform(Attitude, Origin->ToWorldCm(Info.UniPosM + Position)));
-			if (LaunchVessel)
-			{
-				LaunchVessel->Tags.Add(TEXT("CosmOwned"));
-				if (Snapshot.VesselId.IsValid())
-				{
-					LaunchVessel->RestorePersistentId(Snapshot.VesselId);
-				}
-				if (Session->HandoffCraft)
-				{
-					LaunchVessel->ApplyCraftDefinition(Session->HandoffCraft);
-				}
-				else if (Session->bHasVabConfig)
-				{
-					LaunchVessel->ApplyVabConfig(Session->VabConfig);
-				}
-				if (Snapshot.HasBodyState())
-				{
-					LaunchVessel->SetBodyRelativeState(Body, Position, Velocity);
-				}
-				else
-				{
-					LaunchVessel->ForceRailsStateAround(Body, Info.UniPosM + Position, Velocity);
-				}
-				LaunchVessel->SetActorRotation(Attitude);
-				if (Snapshot.bHasStageFuel)
-				{
-					LaunchVessel->RestoreStageFuelState(Snapshot.Stage, Snapshot.StageFuelKg);
-				}
-				else
-				{
-					LaunchVessel->RestoreFlightState(Snapshot.Stage, Snapshot.FuelKg);
-				}
-				LaunchHandoffBody = Body;
-				Session->FlightHandoff.Mode = ECosmHandoffMode::None;
-				UE_LOG(LogTemp, Display, TEXT("CosmLaunch: restored %s at %.1f km datum, stage=%d fuel=%.1f kg"),
-					*Info.Name.ToString(), (Position.Size() - Info.SurfaceRadiusM) / 1000.0,
-					LaunchVessel->GetCurrentStage(), LaunchVessel->GetFuelKg());
-			}
-		}
-	}
-
 	// ---------------- visible stars / special bodies ----------------
 	for (const FCosmSystemBodyDef& Body : Bodies)
 	{
@@ -957,49 +815,6 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 				Body.ParentName.IsNone());
 		}
 	}
-
-	// ---------------- atmosphere for the home world ----------------
-	if (HomePlanetActor && PlanetDef && PlanetDef->Atmosphere.bHasAtmosphere)
-	{
-		if (ASkyAtmosphere* Sky = World->SpawnActor<ASkyAtmosphere>())
-		{
-			Sky->Tags.Add(TEXT("CosmOwned"));
-			if (USkyAtmosphereComponent* Atmosphere = Sky->GetComponent())
-			{
-				Atmosphere->SetMobility(EComponentMobility::Movable);
-			}
-			Sky->AttachToActor(HomePlanetActor, FAttachmentTransformRules::KeepRelativeTransform);
-			Sky->SetActorRelativeLocation(FVector::ZeroVector);
-			Sky->SetActorRelativeRotation(FRotator::ZeroRotator);
-
-			if (USkyAtmosphereComponent* Atmosphere = Sky->GetComponent())
-			{
-				Atmosphere->TransformMode = ESkyAtmosphereTransformMode::PlanetCenterAtComponentTransform;
-				Atmosphere->SetBottomRadius(static_cast<float>(PlanetDef->RadiusMeters / 1000.0));
-				Atmosphere->SetAtmosphereHeight(
-					static_cast<float>(FMath::Max(PlanetDef->Atmosphere.TopAltitudeMeters, 10000.0) / 1000.0));
-				Atmosphere->SetGroundAlbedo(FColor(45, 65, 85));
-			}
-		}
-
-		if (ASkyLight* SkyLight = World->SpawnActor<ASkyLight>())
-		{
-			SkyLight->Tags.Add(TEXT("CosmOwned"));
-			if (USkyLightComponent* SkylightComp = SkyLight->GetLightComponent())
-			{
-				SkylightComp->SetMobility(EComponentMobility::Movable);
-			}
-			SkyLight->AttachToActor(HomePlanetActor, FAttachmentTransformRules::KeepRelativeTransform);
-			SkyLight->SetActorRelativeLocation(DayDir * ((PlanetDef->RadiusMeters + 30000.0) * 100.0));
-			SkyLight->SetActorRelativeRotation(FRotationMatrix::MakeFromZ(DayDir).Rotator());
-
-			if (USkyLightComponent* SkyLightComp = SkyLight->GetLightComponent())
-			{
-				SkyLightComp->bRealTimeCapture = true;
-				SkyLightComp->SetIntensity(0.5f);
-				SkyLightComp->RecaptureSky();
-			}
-		}
 
 		// Stable exposure/contrast for the compact system: keep the engine's
 		// auto exposure and bias it slightly down.
@@ -1031,447 +846,9 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 			Settings.bOverride_ColorSaturation = true;
 			Settings.ColorSaturation = FVector4(1.15f, 1.15f, 1.15f, 1.0f);
 		}
-	}
 
-	// Other atmosphere-bearing planets get their own sky shell. Keeping one
-	// atmosphere per planet (rather than reusing the home world's component)
-	// gives every terminator a planet-specific limb and keeps the far shell,
-	// PQS and EVA layers under the same scattering model.
-	for (const FCosmSystemBodyDef& Body : Bodies)
-	{
-		if (!Body.PlanetDefinition
-			|| !Body.PlanetDefinition->Atmosphere.bHasAtmosphere)
-		{
-			continue;
-		}
-		const FCosmBodyHandle* Handle = Handles.Find(Body.Name);
-		if (!Handle || !Handle->IsValid())
-		{
-			continue;
-		}
-		ACosmPlanetActor* PlanetActor = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), *Handle);
-		if (!PlanetActor)
-		{
-			continue;
-		}
-
-		TArray<AActor*> ExistingChildren;
-		PlanetActor->GetAttachedActors(ExistingChildren);
-		bool bAlreadyHasAtmosphere = false;
-		for (AActor* Child : ExistingChildren)
-		{
-			if (Child && Child->IsA<ASkyAtmosphere>())
-			{
-				bAlreadyHasAtmosphere = true;
-				break;
-			}
-		}
-		if (bAlreadyHasAtmosphere)
-		{
-			continue;
-		}
-
-		ASkyAtmosphere* Sky = World->SpawnActor<ASkyAtmosphere>();
-		if (!Sky)
-		{
-			continue;
-		}
-		Sky->Tags.Add(TEXT("CosmOwned"));
-		Sky->AttachToActor(PlanetActor, FAttachmentTransformRules::KeepRelativeTransform);
-		Sky->SetActorRelativeLocation(FVector::ZeroVector);
-		Sky->SetActorRelativeRotation(FRotator::ZeroRotator);
-		USkyAtmosphereComponent* Atmosphere = Sky->GetComponent();
-		if (!Atmosphere)
-		{
-			continue;
-		}
-		Atmosphere->SetMobility(EComponentMobility::Movable);
-		Atmosphere->TransformMode =
-			ESkyAtmosphereTransformMode::PlanetCenterAtComponentTransform;
-		Atmosphere->SetBottomRadius(
-			static_cast<float>(Body.PlanetDefinition->RadiusMeters / 1000.0));
-		Atmosphere->SetAtmosphereHeight(static_cast<float>(
-			FMath::Max(Body.PlanetDefinition->Atmosphere.TopAltitudeMeters, 10000.0)
-			/ 1000.0));
-
-		const FLinearColor Tint = Body.PlanetDefinition->Atmosphere.TintColor;
-		const FLinearColor Blue(0.055f, 0.16f, 0.42f, 1.0f);
-		Atmosphere->SetRayleighScatteringScale(0.16f);
-		Atmosphere->SetRayleighScattering(FMath::Lerp(Blue, Tint, 0.25f));
-		Atmosphere->SetMieScatteringScale(0.010f);
-		Atmosphere->SetMieScattering(
-			FMath::Lerp(Blue * 0.10f, Tint * 0.55f, 0.30f));
-		Atmosphere->SetMieAbsorptionScale(0.004f);
-		Atmosphere->SetMieAnisotropy(0.68f);
-		Atmosphere->SetMultiScatteringFactor(1.05f);
-		Atmosphere->SetSkyLuminanceFactor(
-			FLinearColor(0.92f, 0.94f, 0.97f, 1.0f));
-		Atmosphere->SetGroundAlbedo(FColor(45, 65, 85));
-	}
-
+	// A single atmosphere follows the camera SOI, including surface and EVA.
 	World->SetMapNeedsLightingFullyRebuilt(0, 0);
-}
-
-UPlanetDefinition* ACosmFoundryGameMode::LoadSurfacePlanet(UObject& DefinitionOwner, FName SystemId, FName BodyName,
-	const FCosmLandingSite& Site, FString& OutError) const
-{
-	FString SystemPath = FPaths::Combine(FPaths::ProjectConfigDir(), SystemDefinitionFile);
-	if (!SystemId.IsNone() && SystemId != UCosmContentCatalog::StockSystemId)
-	{
-		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
-		const FString* Registered = Content ? Content->ResolveSystem(SystemId) : nullptr;
-		if (!Registered)
-		{
-			OutError = FString::Printf(TEXT("Surface world requires system '%s'"), *SystemId.ToString());
-			return nullptr;
-		}
-		SystemPath = *Registered;
-	}
-
-	TArray<FCosmSystemBodyDef> Bodies;
-	TArray<TObjectPtr<UPlanetDefinition>> Definitions;
-	FName HomeBody;
-	if (!CosmSystemLoader::LoadSystem(&DefinitionOwner, SystemPath, Bodies, HomeBody, Definitions, OutError))
-	{
-		return nullptr;
-	}
-
-	for (const FCosmSystemBodyDef& Body : Bodies)
-	{
-		if (Body.PlanetDefinition && (BodyName.IsNone() || Body.Name == BodyName)
-			&& (Body.Name == FName(*Site.PlanetName) || Body.PlanetDefinition->DisplayName.ToString() == Site.PlanetName))
-		{
-			return Body.PlanetDefinition;
-		}
-	}
-	OutError = FString::Printf(TEXT("Landing planet '%s' does not match a surface body (saved body '%s')"),
-		*Site.PlanetName, *BodyName.ToString());
-	return nullptr;
-}
-
-void ACosmFoundryGameMode::SetupSurfaceWorld()
-{
-	COSM_ARCH_SCOPE_CAT(TEXT("SetupSurfaceWorld"), TEXT("World"));
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	if (AWorldSettings* WorldSettings = World->GetWorldSettings())
-	{
-		WorldSettings->bEnableWorldOriginRebasing = false;
-	}
-
-	StripForeignLevelActors();
-
-	UCosmSessionSubsystem* Session = GetSessionSubsystem();
-	UCosmSaveSubsystem* Save = GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
-	const FCosmSurfaceRocketState* SurfaceRestore = Save ? Save->GetPendingSurfaceState() : nullptr;
-	FCosmLandingSite Site;
-	if (Session && Session->Landing.bValid)
-	{
-		Site = Session->Landing;
-	}
-	else
-	{
-		Site = MakeDefaultLandingSite();
-		if (Session)
-		{
-			Session->Landing = Site;
-		}
-	}
-
-	const UPlanetDefinition* SurfacePlanetDef = PlanetDef.Get();
-	if (SurfaceRestore)
-	{
-		SurfacePlanetDef = Save->GetPendingSurfacePlanet();
-	}
-	else if (!Site.PlanetName.IsEmpty())
-	{
-		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
-		const FName SystemId = Content ? Content->GetActiveSystemId() : NAME_None;
-		const FName BodyName = Session && Session->FlightHandoff.Mode == ECosmHandoffMode::EntryToSurface
-			? Session->FlightHandoff.BodyName : NAME_None;
-		FString SurfaceLoadError;
-		if (const UPlanetDefinition* Definition = LoadSurfacePlanet(*this, SystemId, BodyName, Site, SurfaceLoadError))
-		{
-			SurfacePlanetDef = Definition;
-		}
-		else
-		{
-			UE_LOG(LogTemp, Warning,
-				TEXT("CosmSurface: planet definition load failed: %s"),
-				*SurfaceLoadError);
-		}
-	}
-
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-
-	LocalMap = World->SpawnActor<ACosmLocalMapActor>(
-		ACosmLocalMapActor::StaticClass(), FTransform::Identity, SpawnParams);
-	if (LocalMap)
-	{
-		LocalMap->Tags.Add(TEXT("CosmOwned"));
-		LocalMap->SetPlanetDefinition(SurfacePlanetDef);
-		LocalMap->BuildMap(Site);
-	}
-	else
-	{
-		UE_LOG(LogTemp, Error, TEXT("CosmSurface: failed to spawn local map"));
-	}
-
-	// ---------------- launch pad + surface rocket ----------------
-	if (LocalMap)
-	{
-		const bool bEntry = Session
-			&& Session->FlightHandoff.Mode == ECosmHandoffMode::EntryToSurface;
-
-		FVector2D PadLocal = LocalMap->GetLandingPointLocalM() + FVector2D(40.0, 40.0);
-		if (SurfaceRestore)
-		{
-			PadLocal = SurfaceRestore->PadLocalM;
-		}
-		else if (bEntry)
-		{
-			PadLocal = LocalMap->GetLandingPointLocalM();
-		}
-		else
-		{
-			FCosmLocalTile PadTile;
-			if (!LocalMap->GetTileAtLocal(PadLocal.X, PadLocal.Y, PadTile) ||
-				PadTile.bWater)
-			{
-				PadLocal = LocalMap->GetLandingPointLocalM() + FVector2D(10.0, 10.0);
-			}
-		}
-
-		const double PadGroundM = LocalMap->GetGroundZLocal(
-			PadLocal.X, PadLocal.Y);
-		if (AStaticMeshActor* Pad = World->SpawnActor<AStaticMeshActor>(
-			AStaticMeshActor::StaticClass(),
-			FTransform(
-				FRotator::ZeroRotator,
-				LocalMap->LocalToWorldCm(PadLocal.X, PadLocal.Y, PadGroundM + 0.25),
-				FVector::OneVector),
-			SpawnParams))
-		{
-			Pad->Tags.Add(TEXT("CosmOwned"));
-			if (UStaticMeshComponent* PadMesh = Pad->GetStaticMeshComponent())
-			{
-				PadMesh->SetMobility(EComponentMobility::Movable);
-				PadMesh->SetStaticMesh(LoadObject<UStaticMesh>(
-					nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
-				PadMesh->SetWorldScale3D(FVector(20.0, 20.0, 0.5));
-				PadMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				PadMesh->SetGenerateOverlapEvents(false);
-				PadMesh->SetCastShadow(false);
-			}
-		}
-
-		SurfaceRocket = World->SpawnActor<ACosmSurfaceRocket>(
-			ACosmSurfaceRocket::StaticClass(), FTransform::Identity, SpawnParams);
-		if (SurfaceRocket)
-		{
-			SurfaceRocket->Tags.Add(TEXT("CosmOwned"));
-			if (bEntry && Session->HandoffCraft)
-			{
-				SurfaceRocket->ApplyCraftDefinition(Session->HandoffCraft);
-			}
-			else if (!SurfaceRestore && Session && Session->bHasVabConfig)
-			{
-				SurfaceRocket->ApplyVabConfig(Session->VabConfig);
-			}
-			if (SurfaceRestore)
-			{
-				RestoredSurfaceRocketControl = SurfaceRestore->bControlled;
-				RestoredSurveyFlight = Save->FinishSurfaceRestore(*LocalMap, *SurfaceRocket);
-			}
-			else if (bEntry)
-			{
-				const FCosmFlightHandoff& Snapshot = Session->FlightHandoff;
-				if (Snapshot.VesselId.IsValid())
-				{
-					SurfaceRocket->RestorePersistentId(Snapshot.VesselId);
-				}
-				const bool bBodyState = Snapshot.HasBodyState();
-				const FVector Position = bBodyState ? LocalMap->ToTilePositionM(Snapshot.BodyPositionM)
-					: FVector(PadLocal.X, PadLocal.Y, Snapshot.AltitudeM);
-				const FVector Velocity = bBodyState ? LocalMap->ToTileVector(Snapshot.BodyVelocityMps)
-					: FVector(0.0, 0.0, Snapshot.VerticalSpeedMps);
-				const FQuat Attitude = bBodyState ? FRotationMatrix::MakeFromXZ(
-					LocalMap->ToTileVector(Snapshot.BodyAttitude.GetAxisX()),
-					LocalMap->ToTileVector(Snapshot.BodyAttitude.GetAxisZ())).ToQuat() : FQuat::Identity;
-
-				SurfaceRocket->InitializeEntry(LocalMap, PadLocal, Position, Velocity, Attitude,
-					!bBodyState, Snapshot.Stage, Snapshot.FuelKg,
-					Snapshot.bHasStageFuel ? Snapshot.StageFuelKg : TArray<double>());
-				Session->FlightHandoff.Mode = ECosmHandoffMode::None;
-				UE_LOG(LogTemp, Display, TEXT("CosmEntry: restored entry vehicle for %s, stage=%d fuel=%.1f kg, local v=%s m/s"),
-					*Snapshot.BodyName.ToString(), SurfaceRocket->GetCurrentStage(), SurfaceRocket->GetFuelKg(),
-					*Velocity.ToString());
-			}
-			else
-			{
-				SurfaceRocket->InitializeOnPad(LocalMap, PadLocal);
-
-				// Dev hook: `-CosmRocketAlt=100` places the pad rocket at 100 km
-				// and lets the normal launch handoff run without a 2-minute climb.
-				float TestAltitudeKm = 0.0f;
-				if (FParse::Value(
-					FCommandLine::Get(), TEXT("CosmRocketAlt="), TestAltitudeKm) &&
-					TestAltitudeKm > 0.0f)
-				{
-					SurfaceRocket->SetTestAltitude(TestAltitudeKm * 1000.0);
-					UE_LOG(LogTemp, Display,
-						TEXT("CosmLaunch: test altitude %.1f km on the pad rocket"),
-						TestAltitudeKm);
-				}
-				else if (FParse::Param(
-					FCommandLine::Get(), TEXT("CosmAutoLaunch")))
-				{
-					SurfaceRocket->SetThrottleFull();
-					UE_LOG(LogTemp, Display,
-						TEXT("CosmLaunch: auto-launch full throttle"));
-				}
-			}
-		}
-	}
-
-	// ---------------- local sky / sun / exposure ----------------
-	const bool bHasAtmosphere = Site.AtmosphereTopM > 0.0;
-
-	const FTransform SunTransform(
-		FRotator(-48.0, 35.0, 0.0), FVector::ZeroVector, FVector::OneVector);
-	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(
-		ADirectionalLight::StaticClass(), SunTransform, SpawnParams))
-	{
-		Sun->Tags.Add(TEXT("CosmOwned"));
-		if (ULightComponent* LightComp = Sun->GetLightComponent())
-		{
-			LightComp->SetMobility(EComponentMobility::Movable);
-			// The surface map is a local patch and the fixed exposure needs
-			// more key light than the space world to keep the daytime forest
-			// readable.
-			const float StarScale = Session
-				? FMath::Clamp(Session->StarLightIntensity / 6.0f, 0.6f, 1.6f)
-				: 1.0f;
-			LightComp->SetIntensity(12.0f * StarScale);
-			LightComp->SetLightColor(Session
-				? FMath::Lerp(FLinearColor::White, Session->StarLightColor, 0.40f)
-				: FLinearColor(1.0f, 0.96f, 0.88f));
-			if (UDirectionalLightComponent* DirComp = Cast<UDirectionalLightComponent>(LightComp))
-			{
-				DirComp->SetAtmosphereSunLight(true);
-				DirComp->SetAtmosphereSunLightIndex(0);
-				DirComp->SetForwardShadingPriority(1);
-			}
-		}
-	}
-
-	if (bHasAtmosphere)
-	{
-		// Match the space atmosphere: same planet top altitude and curvature,
-		// so the skyline does not change when switching display layers.
-		const double LocalTopM = FMath::Max(Site.AtmosphereTopM, 60000.0);
-		const FTransform SkyTransform(
-			FRotator::ZeroRotator,
-			FVector(0.0, 0.0, LocalTopM * 100.0),
-			FVector::OneVector);
-		if (ASkyAtmosphere* Sky = World->SpawnActor<ASkyAtmosphere>(
-			ASkyAtmosphere::StaticClass(), SkyTransform, SpawnParams))
-		{
-			Sky->Tags.Add(TEXT("CosmOwned"));
-			if (USkyAtmosphereComponent* Atmosphere = Sky->GetComponent())
-			{
-				Atmosphere->SetMobility(EComponentMobility::Movable);
-				Atmosphere->TransformMode = ESkyAtmosphereTransformMode::PlanetTopAtComponentTransform;
-				Atmosphere->SetBottomRadius(
-					static_cast<float>(FMath::Max(Site.PlanetRadiusM / 1000.0, 1.0)));
-				Atmosphere->SetAtmosphereHeight(
-					static_cast<float>(LocalTopM / 1000.0));
-				Atmosphere->SetGroundAlbedo(FColor(72, 92, 62));
-			}
-		}
-	}
-
-	const FTransform SkyLightTransform(
-		FRotator::ZeroRotator, FVector(0.0, 0.0, 500.0), FVector::OneVector);
-	if (ASkyLight* SkyLight = World->SpawnActor<ASkyLight>(
-		ASkyLight::StaticClass(), SkyLightTransform, SpawnParams))
-	{
-		SkyLight->Tags.Add(TEXT("CosmOwned"));
-		if (USkyLightComponent* SkyLightComp = SkyLight->GetLightComponent())
-		{
-			SkyLightComp->SetMobility(EComponentMobility::Movable);
-			SkyLightComp->bRealTimeCapture = true;
-			SkyLightComp->SetIntensity(bHasAtmosphere ? 1.2f : 0.25f);
-			SkyLightComp->RecaptureSky();
-		}
-	}
-
-	if (bHasAtmosphere)
-	{
-		// Gentle distance fog hides the far edge of the streamed low-LOD patch
-		// and gives the seamless tile world a much deeper horizon. Airless
-		// worlds skip it entirely: no haze, no fake atmosphere.
-		if (AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(
-			AExponentialHeightFog::StaticClass(), FTransform::Identity, SpawnParams))
-		{
-			Fog->Tags.Add(TEXT("CosmOwned"));
-			if (UExponentialHeightFogComponent* FogComp = Fog->GetComponent())
-			{
-				FogComp->SetMobility(EComponentMobility::Movable);
-				// Thin enough to keep the foreground readable; the far LOD edge
-				// still fades into haze.
-				FogComp->SetFogDensity(0.0025f);
-				FogComp->SetFogHeightFalloff(0.08f);
-				FogComp->SetFogMaxOpacity(0.75f);
-				FogComp->SetStartDistance(200000.0f);   // 2 km
-				FogComp->SetFogInscatteringColor(
-					FLinearColor(0.42f, 0.58f, 0.82f, 1.0f));
-			}
-		}
-	}
-
-	if (APostProcessVolume* PostProcess = World->SpawnActor<APostProcessVolume>(
-		APostProcessVolume::StaticClass(), FTransform::Identity, SpawnParams))
-	{
-		PostProcess->Tags.Add(TEXT("CosmOwned"));
-		PostProcess->bUnbound = true;
-		PostProcess->BlendWeight = 1.0f;
-		PostProcess->Priority = 1.0f;
-
-		FPostProcessSettings& Settings = PostProcess->Settings;
-		Settings.bOverride_AutoExposureBias = true;
-		Settings.AutoExposureBias = -1.6f;
-
-		// Fixed exposure in the local surface world as well. The local sky is
-		// rebuilt between day and night, so adaptation would pump constantly.
-		Settings.bOverride_AutoExposureMinBrightness = true;
-		Settings.bOverride_AutoExposureMaxBrightness = true;
-		Settings.AutoExposureMinBrightness = 0.5f;
-		Settings.AutoExposureMaxBrightness = 0.5f;
-
-		Settings.bOverride_BloomIntensity = true;
-		Settings.BloomIntensity = 0.15f;
-
-		Settings.bOverride_ColorContrast = true;
-		Settings.ColorContrast = FVector4(1.08f, 1.08f, 1.08f, 1.0f);
-
-		Settings.bOverride_ColorSaturation = true;
-		Settings.ColorSaturation = FVector4(1.10f, 1.10f, 1.10f, 1.0f);
-	}
-
-	World->SetMapNeedsLightingFullyRebuilt(0, 0);
-
-	UE_LOG(LogTemp, Display,
-		TEXT("CosmSurface: separate surface world ready - map '%s', biome '%s', lodTris=%d highChunks=%d"),
-		*Site.PlanetName, *Site.BiomeName,
-		LocalMap ? LocalMap->GetLowTriangleCount() : 0,
-		LocalMap ? LocalMap->GetHighChunkCount() : 0);
-
 }
 
 void ACosmFoundryGameMode::PostLogin(APlayerController* NewPlayer)
@@ -1513,73 +890,6 @@ void ACosmFoundryGameMode::PlacePlayerPawn(APlayerController* NewPlayer)
 		NewPlayer->Possess(Pawn);
 	}
 
-	if (bSurfaceWorld)
-	{
-		if (SurfaceRocket && RestoredSurfaceRocketControl.Get(SurfaceRocket->IsEntrySpawn()))
-		{
-			if (NewPlayer->GetPawn() != SurfaceRocket)
-			{
-				NewPlayer->Possess(SurfaceRocket);
-			}
-			if (LocalMap)
-			{
-				LocalMap->SetStreamingFocus(SurfaceRocket);
-			}
-			SurfaceRocket->NotifyPossessed();
-			return;
-		}
-		if (LocalMap)
-		{
-			if (ACosmSurfaceFlyer* Aircraft = Cast<ACosmSurfaceFlyer>(Pawn); Aircraft && RestoredSurveyFlight)
-			{
-				Aircraft->RestoreFlight(*RestoredSurveyFlight, *LocalMap);
-				LocalMap->SetStreamingFocus(Aircraft);
-				RestoredSurveyFlight.Reset();
-				return;
-			}
-			const FVector2D Site = LocalMap->GetLandingPointLocalM();
-			const double GroundM = LocalMap->GetGroundZLocal(Site.X, Site.Y);
-			Pawn->SetActorLocation(LocalMap->LocalToWorldCm(Site.X, Site.Y, GroundM + 30.0));
-			LocalMap->SetStreamingFocus(Pawn);
-			NewPlayer->SetControlRotation(FRotator(-10.0, 0.0, 0.0));
-		}
-		return;
-	}
-
-	if (LaunchVessel)
-	{
-		if (NewPlayer->GetPawn() != LaunchVessel)
-		{
-			NewPlayer->Possess(LaunchVessel);
-		}
-		if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
-		{
-			Origin->SetFocusActor(LaunchVessel);
-		}
-		FVector Position = LaunchVessel->GetUniversePosMeters() - PlanetUniPosM;
-		FVector ViewForward = LaunchVessel->GetUniverseVelMps();
-		LaunchVessel->GetBodyRelativeState(LaunchHandoffBody, Position, ViewForward);
-		const FVector ViewUp = Position.GetSafeNormal();
-
-		// Third-person trail view along the insertion direction. The old code
-		// looked straight down at the planet, which left the camera stuck in an
-		// "orbit view" all the way through launch and re-entry.
-		if (!ViewUp.IsNearlyZero())
-		{
-			FVector Forward = ViewForward.GetSafeNormal();
-			Forward = (Forward - ViewUp * FVector::DotProduct(Forward, ViewUp))
-				.GetSafeNormal();
-			if (Forward.IsNearlyZero())
-			{
-				const FVector Ref = FMath::Abs(ViewUp.Z) > 0.9
-					? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
-				Forward = FVector::CrossProduct(Ref, ViewUp).GetSafeNormal();
-			}
-			NewPlayer->SetControlRotation(
-				FRotator(-15.0, Forward.Rotation().Yaw, 0.0));
-		}
-		return;
-	}
 
 	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
 	if (!Origin)

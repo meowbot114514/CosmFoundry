@@ -1,5 +1,7 @@
 # 火箭操控与部件物理重构方案
 
+> 2026-12-13 更新　[共享 PQS 地表迁移](SHARED_PQS_WORLD.md) 已移除独立地表火箭。下文对 `ACosmSurfaceRocket` 的现状分析保留作历史对照。后续刚体重构以 `AVessel` 为唯一飞船入口。
+
 > 状态：**Phase 1A 已验收，Phase 1B 待执行**
 > 基线：`main` @ `356609c`（2026-12-12）
 > 目标：把地表火箭与太空飞船统一到一套 6DOF 刚体装配动力学；补齐部件关节、级间分离、RCS 喷口位置、接触和交接状态。
@@ -825,7 +827,7 @@ struct FCosmVesselTransitionState
 
 ### Phase 3：地表统一 + 发射台约束
 
-- [ ] 删除 `ACosmSurfaceRocket` 独立积分。
+- [x] 删除 `ACosmSurfaceRocket` 独立积分。
 - [ ] 改为 `AVessel + LaunchPadFrame` 或 dynamics + surface mode。
 - [ ] 地表 6DOF、RCS、SAS、气动。
 - [ ] 发射台夹持/释放：独立 constraint edge、逐夹持点解除。
@@ -881,7 +883,7 @@ struct FCosmVesselTransitionState
 
 ### Phase 6：清理
 
-- [ ] 删除 `ACosmSurfaceRocket` 旧状态。
+- [x] 删除 `ACosmSurfaceRocket` 旧状态。保留存档导入字段。
 - [ ] 删除重复 `Stats` 聚合路径。
 - [ ] 把 `AVessel` 物理/表现/调试拆开。
 - [ ] 更新文档/测试/STATUS。

@@ -71,7 +71,7 @@ public:
 	void ExitVab(bool bApplyCraft);
 	bool IsInVab() const { return bInVab; }
 	AVessel* GetEditingVessel() const { return SourceVessel.Get(); }
-	bool IsLocalMapMode() const { return bLocalMapMode; }
+	bool IsLocalMapMode() const { return false; }
 
 	void BuildDefaultCraft();
 	void NewEmptyCraft();
@@ -228,15 +228,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<ACosmVabPawn> VabPawn;
 
-	UPROPERTY()
-	TObjectPtr<ACosmLocalMapActor> LocalMap;
-
-	TWeakObjectPtr<AActor> LocalMapPrevFocus;
 	TWeakObjectPtr<ADirectionalLight> StarLight;
 	TWeakObjectPtr<ADirectionalLight> StarFillLight;
 	double LastStarLightingTime = -1.0;
-	bool bLocalMapMode = false;
-	bool bLocalMapTickWasEnabled = false;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UPartDefinition>> Catalog;

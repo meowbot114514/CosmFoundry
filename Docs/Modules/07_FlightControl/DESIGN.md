@@ -135,9 +135,9 @@ Auto / SurfaceFree / OrbitalNorthUp / Chase
 
 ## 6. 地表载具/EVA
 
-- `ACosmSurfaceRocket`：地面发射/再入交接；使用 local tile 或 PQS 高度。
+- `AVessel` 使用同一状态完成地面发射、轨道飞行、再入和着陆。
 - `ACosmSurfaceFlyer`：大气飞机。
-- 独立地表的测绘飞机在 `SURVEY CRUISE` 中接受航向、离地高度和水平地速。航向以着陆区切平面的北向为 0°，顺时针增加。巡航沿现有运动入口逐帧转弯、加速、调节高度，并采样下方实际地形。面板的 `MANUAL`、移动输入和离开驾驶位都可解除巡航。控制台入口为 `CosmSurveyHold <航向度> <离地米> <地速米每秒>` 和 `CosmSurveyManual`。飞机使用项目现有的运动学模型。
+- 共享世界的测绘飞机在 `SURVEY CRUISE` 中接受航向、离地高度和水平地速。航向以着陆区切平面的北向为 0°，顺时针增加。巡航沿现有运动入口逐帧转弯、加速、调节高度，并采样下方实际地形。面板的 `MANUAL`、移动输入和离开驾驶位都可解除巡航。控制台入口为 `CosmSurveyHold <航向度> <离地米> <地速米每秒>` 和 `CosmSurveyManual`。飞机使用项目现有的运动学模型。
 - `ACosmEvaCharacter` 负责共享世界的 PQS 步行，控制器将键盘和面板移动输入都交给当前舱外角色。
 - `L` 辅助着陆后出舱，正常接地后按 `E` 出舱。在共享世界 EVA 中按 `F` 或 `V` 登回原船。
 - 舱外表示和控制交接见 [共享世界地表 EVA](../../EVA_Design.md)。

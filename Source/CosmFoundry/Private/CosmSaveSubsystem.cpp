@@ -16,7 +16,9 @@
 #include "CosmSessionSubsystem.h"
 #include "CosmPlayerController.h"
 #include "CosmSurfaceFlyer.h"
-#include "CosmSurfaceRocket.h"
+#include "CosmLocalMapActor.h"
+#include "CosmTerrainQuad.h"
+#include "CosmFlightSurface.h"
 #include "CosmSurfaceRules.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
@@ -291,13 +293,13 @@ bool UCosmSaveSubsystem::ConsumeStartupLoad(FString& OutSlotName)
 	return true;
 }
 
-bool UCosmSaveSubsystem::QueueSurfaceRestore(UCosmSaveGame& Save, FString& OutError)
+bool UCosmSaveSubsystem::ImportLegacySurface(UCosmSaveGame& Save, FString& OutError)
 {
 	UWorld* World = GetWorld();
 	const UCosmContentCatalog* Content = GetGameInstance()->GetSubsystem<UCosmContentCatalog>();
-	if (!World || !Content || PendingSurfaceSave)
+	if (!World || !Content)
 	{
-		OutError = TEXT("The saved surface world cannot start a new travel");
+		OutError = TEXT("Planetary scene is not ready");
 		return false;
 	}
 	if (!Content->ValidatePackages(Save.Header.RequiredPackages, OutError))
@@ -325,75 +327,71 @@ bool UCosmSaveSubsystem::QueueSurfaceRestore(UCosmSaveGame& Save, FString& OutEr
 		OutError = TEXT("Invalid surface rocket or landing site in save");
 		return false;
 	}
-	const ACosmFoundryGameMode* Mode = World->GetAuthGameMode<ACosmFoundryGameMode>();
-	if (!Mode)
+	FCosmBodyHandle Handle;
+	FCosmBodyInfo Frame;
+	auto* Planet = ACosmLocalMapActor::ResolveSite(World, Site, Handle, Save.Session.FlightHandoff.BodyName);
+	if (!Planet || !World->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Handle, Frame)
+		|| Site.TileLevel < 0 || Site.TileLevel > 30)
 	{
-		OutError = TEXT("The current world cannot resolve a saved landing site");
+		OutError = TEXT("Invalid PQS body or legacy landing direction");
 		return false;
 	}
-	UPlanetDefinition* SurfacePlanet = Mode->LoadSurfacePlanet(*this, Save.Header.SystemId,
-		Save.Session.FlightHandoff.BodyName, Site, OutError);
-	if (!SurfacePlanet)
+	const auto* SurfacePlanet = Planet->GetPlanetDefinition();
+	if (!SurfacePlanet) { OutError = TEXT("Missing planet definition"); return false; }
+	const auto* Body = &Frame;
+	// Reconstruct the old tangent frame once, then use the standard fleet transaction.
+	FVector Up = Site.Direction.GetSafeNormal();
+	FVector East = FVector::CrossProduct(FMath::Abs(Up.Z) < 0.999 ? FVector::UpVector : FVector::RightVector, Up).GetSafeNormal();
+	FVector North = FVector::CrossProduct(Up, East);
+	if (Site.TileLevel > 0 && Site.TileSizeM > 0)
 	{
-		return false;
+		if (Site.TileFace < 0 || Site.TileFace >= 6 || Site.TileX < 0 || Site.TileY < 0 ||
+			Site.TileX >= (1 << Site.TileLevel) || Site.TileY >= (1 << Site.TileLevel))
+		{
+			OutError = TEXT("Invalid legacy tile coordinates");
+			return false;
+		}
+		CosmSurfaceTiles::QuadFrame(FCosmQuadId(Site.TileFace, Site.TileLevel, Site.TileX, Site.TileY), Up, East, North);
 	}
-	UVesselDefinition* Craft = nullptr;
-	if (!RestoreParts(State.Parts, *this, *Content, nullptr, Craft, OutError))
+	const FQuat Basis = FRotationMatrix::MakeFromXZ(East, Up).ToQuat();
+	double BaseM = TNumericLimits<double>::Max();
+	for (int32 X = -8; X <= 8; ++X)
 	{
-		return false;
+		for (int32 Y = -8; Y <= 8; ++Y)
+		{
+			const FVector Dir = (Up * Body->SurfaceRadiusM + (East * X + North * Y) * 3200.0).GetSafeNormal();
+			BaseM = FMath::Min(BaseM, Planet->GetHeightAtDirMeters(Dir) - SurfacePlanet->SeaLevelMeters);
+		}
 	}
-
-	PendingSurfaceSave = &Save;
-	PendingSurfaceCraft = Craft;
-	PendingSurfacePlanet = SurfacePlanet;
-	UGameplayStatics::OpenLevel(World, FName(CosmSurface::TransitionLevel));
-	return true;
-}
-
-void UCosmSaveSubsystem::BindPendingSurfaceSession()
-{
-	if (!PendingSurfaceSave)
+	const FVector Anchor = Up * (Body->SurfaceRadiusM + BaseM);
+	FCosmVesselSave Ship;
+	Ship.PersistentId = State.PersistentId;
+	Ship.VesselName = TEXT("SurfaceRocket");
+	Ship.FrameBodyName = Body->Name;
+	Ship.bControlled = true;
+	Ship.StateTimeSec = Save.Header.UniverseTimeSec;
+	Ship.BodyPositionM = Anchor + Basis.RotateVector(State.PositionM);
+	Ship.BodyVelocityMps = Basis.RotateVector(State.VelocityMps);
+	const FQuat Steering = FRotator(State.ThrustPitchDeg, 0.0, State.ThrustYawDeg).Quaternion();
+	Ship.Rotation = (Basis * State.EntryAttitude * Steering).Rotator();
+	Ship.CurrentStage = State.Stage;
+	Ship.StageFuelKg = State.StageFuelKg;
+	Ship.bHasStageFuelState = true;
+	Ship.bLandedSleep = State.bOnPad;
+	Ship.Parts = State.Parts;
+	Save.Vessels.Add(MoveTemp(Ship));
+	if (Save.SurveyFlight)
 	{
-		return;
+		auto& Survey = Save.SurveyFlight.GetValue();
+		const FVector NewUp = Site.Direction.GetSafeNormal();
+		const FVector NewEast = FVector::CrossProduct(FMath::Abs(NewUp.Z) < 0.999 ? FVector::UpVector : FVector::RightVector, NewUp).GetSafeNormal();
+		const FQuat NewBasis = FRotationMatrix::MakeFromXZ(NewEast, NewUp).ToQuat();
+		Survey.TilePositionM = NewBasis.UnrotateVector(Anchor + Basis.RotateVector(Survey.TilePositionM) - NewUp * Body->SurfaceRadiusM);
+		Survey.TileAttitude = NewBasis.Inverse() * Basis * Survey.TileAttitude;
 	}
-	UGameInstance* Instance = GetGameInstance();
-	UCosmSessionSubsystem* Session = Instance->GetSubsystem<UCosmSessionSubsystem>();
-	const FCosmSessionSave& Saved = PendingSurfaceSave->Session;
-	Session->bSurfaceMode = true;
-	Session->Landing = Saved.Landing;
-	Session->SpaceTimeSec = Saved.SpaceTimeSec;
-	Session->StarLightColor = Saved.StarLightColor;
-	Session->StarLightIntensity = Saved.StarLightIntensity;
-	Session->StarTemperatureK = Saved.StarTemperatureK;
-	Session->FlightHandoff = Saved.FlightHandoff;
-	Session->FlightHandoff.Mode = ECosmHandoffMode::None;
-	Session->HandoffCraft = nullptr;
-	Session->bHasVabConfig = PendingSurfaceSave->Player.bHasVabConfig;
-	Session->VabConfig = PendingSurfaceSave->Player.VabConfig;
-	Instance->GetSubsystem<UCosmContentCatalog>()->SetActiveSystemId(PendingSurfaceSave->Header.SystemId);
-}
-
-const FCosmSurfaceRocketState* UCosmSaveSubsystem::GetPendingSurfaceState() const
-{
-	return PendingSurfaceSave ? &PendingSurfaceSave->SurfaceRocket : nullptr;
-}
-
-TOptional<FCosmSurveyFlight> UCosmSaveSubsystem::FinishSurfaceRestore(ACosmLocalMapActor& Map, ACosmSurfaceRocket& Rocket)
-{
-	if (!PendingSurfaceSave || !PendingSurfaceCraft)
-	{
-		return {};
-	}
-	Rocket.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->SetUniverseTime(PendingSurfaceSave->Header.UniverseTimeSec);
-	Rocket.RestoreSaveState(Map, *PendingSurfaceCraft, PendingSurfaceSave->SurfaceRocket);
-	GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>()->Restore(PendingSurfaceSave->Career);
-	UE_LOG(LogTemp, Display, TEXT("CosmSave: resumed surface rocket %s at %.1f m AGL"),
-		*Rocket.GetPersistentId().ToString(), Rocket.GetAGLM());
-	TOptional<FCosmSurveyFlight> SurveyFlight = PendingSurfaceSave->SurveyFlight;
-	PendingSurfaceSave = nullptr;
-	PendingSurfaceCraft = nullptr;
-	PendingSurfacePlanet = nullptr;
-	return SurveyFlight;
+	Save.Session.bSurfaceMode = false;
+	Save.Session.FlightHandoff.Mode = ECosmHandoffMode::None;
+	return ApplySave(Save, OutError);
 }
 
 AVessel* UCosmSaveSubsystem::FindSaveVessel() const
@@ -418,6 +416,7 @@ AVessel* UCosmSaveSubsystem::FindSaveVessel() const
 		}
 		if (const ACosmPlayerController* CosmPC = Cast<ACosmPlayerController>(PC))
 		{
+			if (AVessel* Survey = CosmPC->GetSurveyShip()) { return Survey; }
 			if (AVessel* EvaVessel = CosmPC->GetEvaVessel())
 			{
 				return EvaVessel;
@@ -554,7 +553,7 @@ bool UCosmSaveSubsystem::BuildSave(
 	if (Session)
 	{
 		FCosmSessionSave& S = Save->Session;
-		S.bSurfaceMode = Session->bSurfaceMode;
+		S.bSurfaceMode = false;
 		S.SpaceTimeSec = Session->SpaceTimeSec;
 		S.StarLightColor = Session->StarLightColor;
 		S.StarLightIntensity = Session->StarLightIntensity;
@@ -587,26 +586,13 @@ bool UCosmSaveSubsystem::BuildSave(
 			Save->Player.VabConfig = Session->VabConfig;
 		}
 	}
-	if (Save->Session.bSurfaceMode)
+	if (APlayerController* Pilot = World->GetFirstPlayerController())
 	{
-		const ACosmFoundryGameMode* Mode = World->GetAuthGameMode<ACosmFoundryGameMode>();
-		const ACosmSurfaceRocket* Rocket = Mode ? Mode->GetSurfaceRocket() : nullptr;
-		if (!Rocket || !Rocket->GetCraftDefinition())
+		if (const auto* Aircraft = Cast<ACosmSurfaceFlyer>(Pilot->GetPawn()))
 		{
-			OutError = TEXT("The surface rocket is unavailable to save");
-			return false;
-		}
-		Rocket->CaptureSaveState(Save->SurfaceRocket);
-		const APlayerController* Pilot = World->GetFirstPlayerController();
-		if (const ACosmSurfaceFlyer* Aircraft = Pilot ? Cast<ACosmSurfaceFlyer>(Pilot->GetPawn()) : nullptr)
-		{
-			if (!Mode->GetLocalMap()) { OutError = TEXT("Missing survey aircraft reference tile"); return false; }
-			Save->SurveyFlight = Aircraft->CaptureFlight(*Mode->GetLocalMap());
-		}
-		if (!CaptureParts(Rocket->GetCraftDefinition(), *Content, Save->SurfaceRocket.Parts,
-			Save->Header.RequiredPackages, OutError))
-		{
-			return false;
+			const auto* Frame = Cast<ACosmLocalMapActor>(Aircraft->GetAttachParentActor());
+			if (!Frame) { OutError = TEXT("Missing PQS survey frame"); return false; }
+			Save->SurveyFlight = Aircraft->CaptureFlight(*Frame);
 		}
 	}
 
@@ -740,6 +726,13 @@ bool UCosmSaveSubsystem::ApplySave(
 		SeenBodies.Add(Body.Name);
 	}
 
+	FCosmBodyHandle SurveyBody;
+	if (Save.SurveyFlight && (!Save.SurveyFlight->IsValid() || Save.Vessels.IsEmpty()
+		|| !ACosmLocalMapActor::ResolveSite(World, Save.Session.Landing, SurveyBody)))
+	{
+		OutError = TEXT("Invalid survey flight or unavailable PQS body");
+		return false;
+	}
 	const FCosmSessionSave& SavedSession = Save.Session;
 	FCosmFlightHandoff Handoff = SavedSession.FlightHandoff;
 	if (Save.Header.Schema < 3)
@@ -1052,6 +1045,7 @@ bool UCosmSaveSubsystem::ApplySave(
 	AVessel* Controlled = nullptr;
 	TMap<FGuid, AVessel*> RestoredVessels;
 	UCosmFlightControlSubsystem* Flight = World->GetSubsystem<UCosmFlightControlSubsystem>();
+	if (auto* Pilot = Cast<ACosmPlayerController>(PlayerController); Pilot && Pilot->IsSurveying()) { Pilot->CosmRocket(); }
 	Flight->ResetProgramsForLoad();
 	for (AVessel* Old : OldVessels) { Old->UndockAll(); }
 	for (const FVesselRestore& Entry : Fleet)
@@ -1063,6 +1057,23 @@ bool UCosmSaveSubsystem::ApplySave(
 		FCosmBodyInfo Frame;
 		Orbit->GetBodyInfo(Entry.Frame, Frame);
 		ApplyVesselSaveState(*Entry.Actor, *Entry.Record, Frame);
+		if (Save.SurfaceRocket.PersistentId.IsValid() && Save.SurfaceRocket.PersistentId == Entry.Record->PersistentId)
+		{
+			Entry.Actor->SetPilotThrottle(Save.SurfaceRocket.Throttle);
+			if (Save.SurfaceRocket.bOnPad)
+			{
+				FCosmSurfaceSample Sample;
+				if (ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, Entry.Frame);
+					Planet && CosmFlightSurface::SampleContact(*Planet, Entry.Frame, Entry.Record->StateTimeSec, Entry.Record->BodyPositionM, Sample))
+				{
+					const double Radius = Frame.SurfaceRadiusM + Sample.GetSurfaceHeightM();
+					const double Offset = Entry.Actor->GetGroundContactClearanceM();
+					Entry.Actor->SetBodyRelativeState(Entry.Frame, Entry.Record->BodyPositionM.GetSafeNormal() * (Radius + Offset), FVector::ZeroVector);
+					Entry.Actor->SetGroundContact(Entry.Frame, Radius, Offset);
+					Entry.Actor->SetLandedSleep(true);
+				}
+			}
+		}
 		RestoredVessels.Add(Entry.Actor->GetPersistentId(), Entry.Actor);
 		Entry.Actor->SetActorHiddenInGame(false);
 		Entry.Actor->SetActorTickEnabled(true);
@@ -1207,6 +1218,13 @@ bool UCosmSaveSubsystem::ApplySave(
 	}
 	Orbit->UpdatePositionsNow();
 	World->GetSubsystem<UCosmVabSubsystem>()->RestoreSiteDirection(Save.LaunchSiteDir);
+	if (Save.SurveyFlight && Controlled)
+	{
+		if (auto* Pilot = Cast<ACosmPlayerController>(PlayerController))
+		{
+			Pilot->BeginSurvey(*Controlled, Save.Session.Landing, &Save.SurveyFlight.GetValue());
+		}
+	}
 	return true;
 }
 
@@ -1240,13 +1258,7 @@ bool UCosmSaveSubsystem::LoadSlot(
 		return false;
 	}
 	const bool bRestoreSurface = Save->Header.Schema >= 4 && Save->Session.bSurfaceMode;
-	if (!bRestoreSurface && GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>()->bSurfaceMode)
-	{
-		OutError = TEXT("Return to space before loading an orbital save.");
-		LastError = OutError;
-		return false;
-	}
-	if (!(bRestoreSurface ? QueueSurfaceRestore(*Save, OutError) : ApplySave(*Save, OutError)))
+	if (!(bRestoreSurface ? ImportLegacySurface(*Save, OutError) : ApplySave(*Save, OutError)))
 	{
 		LastError = OutError;
 		return false;
