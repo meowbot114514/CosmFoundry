@@ -74,6 +74,55 @@ namespace
 		return false;
 	}
 
+	/**
+	 * Shared prerequisites of the fleet solar tests. A missing world, subsystem
+	 * or home body is a hard error: silently reporting success used to hide
+	 * broken automation (handoff 2026-12-13, S0b).
+	 */
+	struct FSolarFixture
+	{
+		UWorld* World = nullptr;
+		UCosmOrbitSubsystem* Orbit = nullptr;
+		UCosmVesselSimulationSubsystem* Sim = nullptr;
+		UCosmTimeSubsystem* Time = nullptr;
+		FCosmBodyInfo Home;
+	};
+
+	bool ResolveSolarFixture(UWorld* World, FSolarFixture& OutFixture, FString& OutError)
+	{
+		OutFixture = FSolarFixture();
+		if (!World)
+		{
+			OutError = TEXT("requires a running game world; run this test with -Game");
+			return false;
+		}
+		OutFixture.World = World;
+		OutFixture.Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+		OutFixture.Sim = World->GetSubsystem<UCosmVesselSimulationSubsystem>();
+		OutFixture.Time = World->GetSubsystem<UCosmTimeSubsystem>();
+		if (!OutFixture.Orbit)
+		{
+			OutError = TEXT("found no UCosmOrbitSubsystem on the game world");
+			return false;
+		}
+		if (!OutFixture.Sim)
+		{
+			OutError = TEXT("found no UCosmVesselSimulationSubsystem on the game world");
+			return false;
+		}
+		if (!OutFixture.Time)
+		{
+			OutError = TEXT("found no UCosmTimeSubsystem on the game world");
+			return false;
+		}
+		if (!FindHomeBody(OutFixture.Orbit, OutFixture.Home))
+		{
+			OutError = TEXT("found no Foundry-1 body in the orbit registry");
+			return false;
+		}
+		return true;
+	}
+
 	double ParseDoubleParam(const TCHAR* Key, double DefaultValue)
 	{
 		double Value = DefaultValue;
@@ -677,6 +726,34 @@ namespace
 	};
 }
 
+/**
+ * Negative case for the shared solar fixture (handoff 2026-12-13, S0b).
+ * A missing game world must be rejected with an explanatory error; the fleet
+ * tests above fail loudly instead of reporting a silent pass.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSolarFixtureGuardTest,
+	"CosmFoundry.Vessel.SolarFixtureGuard",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSolarFixtureGuardTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	FSolarFixture Fixture;
+	FString Error;
+	const bool bAccepted = ResolveSolarFixture(nullptr, Fixture, Error);
+	TestFalse(TEXT("A null world is not an acceptable solar fixture"), bAccepted);
+	TestFalse(TEXT("The rejection explains itself"), Error.IsEmpty());
+	TestTrue(TEXT("The rejection names the missing game world"),
+		Error.Contains(TEXT("game world")));
+	TestTrue(TEXT("The rejected fixture stays empty"),
+		Fixture.World == nullptr && Fixture.Orbit == nullptr
+		&& Fixture.Sim == nullptr && Fixture.Time == nullptr);
+	AddInfo(FString::Printf(TEXT("SolarFixtureGuard: rejection reason '%s'"), *Error));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmPerfTimeWarpTest,
 	"CosmFoundry.Performance.TimeWarpSweep",
@@ -1144,17 +1221,17 @@ bool FCosmPerfSolarFleetTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 
-	UWorld* World = FindPerfGameWorld();
-	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	UCosmVesselSimulationSubsystem* Sim = World
-		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
-	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	FCosmBodyInfo Home;
-	if (!Orbit || !Sim || !Time || !FindHomeBody(Orbit, Home))
+	FSolarFixture Fixture;
+	FString FixtureError;
+	if (!ResolveSolarFixture(FindPerfGameWorld(), Fixture, FixtureError))
 	{
-		AddInfo(TEXT("SolarFleet: no game world"));
-		return true;
+		AddError(FString::Printf(TEXT("SolarFleet %s"), *FixtureError));
+		return false;
 	}
+	UCosmOrbitSubsystem* Orbit = Fixture.Orbit;
+	UCosmVesselSimulationSubsystem* Sim = Fixture.Sim;
+	UCosmTimeSubsystem* Time = Fixture.Time;
+	const FCosmBodyInfo& Home = Fixture.Home;
 
 	auto* Definition = NewObject<UVesselDefinition>();
 	for (FName Id : {FName(TEXT("battery_s")), FName(TEXT("probe_octo")), FName(TEXT("solar_s"))})
@@ -1171,6 +1248,11 @@ bool FCosmPerfSolarFleetTest::RunTest(const FString& Parameters)
 	Elements.EpochTimeSec = Time->GetUniverseTime();
 
 	IConsoleVariable* CacheCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.SolarEphemerisCache"));
+	if (!CacheCVar)
+	{
+		AddError(TEXT("SolarFleet: cosm.SolarEphemerisCache is not registered"));
+		return false;
+	}
 	auto RunFleet = [&](int32 Count, double& OutMs, int64& OutQueries, int64& OutHits, double& OutCharge)
 	{
 		Sim->ClearStressRecords();
@@ -1212,6 +1294,14 @@ bool FCosmPerfSolarFleetTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("Fleet %d charge is identical with and without the cache"), Count),
 			OnCharge, OffCharge, FMath::Max(1.0, OnCharge * 1.0e-6));
 		TestTrue(FString::Printf(TEXT("Fleet %d cache serves hits"), Count), OnHits > 0);
+		TestTrue(FString::Printf(TEXT("Fleet %d actually settles every ship (%lld queries, %.1f EC)"),
+			Count, static_cast<long long>(OnQueries), OnCharge), OnQueries >= Count && OnCharge > 0.0);
+		TestTrue(FString::Printf(TEXT("Fleet %d without the cache still queries every ship"), Count),
+			OffQueries >= Count);
+		TestEqual(FString::Printf(TEXT("Fleet %d records no cache hits when the cache is off"), Count),
+			OffHits, static_cast<int64>(0));
+		TestTrue(FString::Printf(TEXT("Fleet %d reports a measured duration"), Count),
+			OnMs > 0.0 && OffMs > 0.0);
 	}
 	return true;
 }
@@ -1222,17 +1312,17 @@ bool FCosmBackgroundSolarOrbitTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 
-	UWorld* World = FindPerfGameWorld();
-	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	UCosmVesselSimulationSubsystem* Sim = World
-		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
-	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	FCosmBodyInfo Home;
-	if (!Orbit || !Sim || !Time || !FindHomeBody(Orbit, Home))
+	FSolarFixture Fixture;
+	FString FixtureError;
+	if (!ResolveSolarFixture(FindPerfGameWorld(), Fixture, FixtureError))
 	{
-		AddInfo(TEXT("BackgroundSolarOrbit: no game world"));
-		return true;
+		AddError(FString::Printf(TEXT("BackgroundSolarOrbit %s"), *FixtureError));
+		return false;
 	}
+	UCosmOrbitSubsystem* Orbit = Fixture.Orbit;
+	UCosmVesselSimulationSubsystem* Sim = Fixture.Sim;
+	UCosmTimeSubsystem* Time = Fixture.Time;
+	const FCosmBodyInfo& Home = Fixture.Home;
 
 	auto* Definition = NewObject<UVesselDefinition>();
 	for (FName Id : {FName(TEXT("battery_s")), FName(TEXT("probe_octo")), FName(TEXT("solar_s"))})
@@ -1256,8 +1346,8 @@ bool FCosmBackgroundSolarOrbitTest::RunTest(const FString& Parameters)
 	FCosmVesselRecord* Record = Sim->FindRecord(Id);
 	if (!Record)
 	{
-		AddInfo(TEXT("BackgroundSolarOrbit: record missing"));
-		return true;
+		AddError(TEXT("BackgroundSolarOrbit: the added stress record is missing from the simulation"));
+		return false;
 	}
 	// Fixture from the fix list: 10 EC/s, no load, plenty of battery space.
 	Record->ElectricalBus.CapacityEC = 1.0e6;
@@ -1273,6 +1363,8 @@ bool FCosmBackgroundSolarOrbitTest::RunTest(const FString& Parameters)
 
 	// Independent 0.1 s reference using the same ephemeris and eclipse model.
 	double LitSec = 0.0;
+	int32 RefSamples = 0;
+	int32 RefFailures = 0;
 	constexpr double Dt = 0.1;
 	for (double T = Elements.EpochTimeSec; T < Elements.EpochTimeSec + PeriodSec; T += Dt)
 	{
@@ -1283,8 +1375,10 @@ bool FCosmBackgroundSolarOrbitTest::RunTest(const FString& Parameters)
 			|| !Orbit->GetBodyInfoAtTime(Orbit->GetRootBodyHandle(), T, StarAt)
 			|| !CosmKepler::SolveState(Elements, Home.GM, T, State))
 		{
+			++RefFailures;
 			continue;
 		}
+		++RefSamples;
 		const FVector Ship = HomeAt.UniPosM + State.PosM;
 		const double Visibility = 1.0 - CosmSun::EclipseFraction(
 			Ship, StarAt.UniPosM, HomeAt.UniPosM, Home.SurfaceRadiusM);
@@ -1292,9 +1386,14 @@ bool FCosmBackgroundSolarOrbitTest::RunTest(const FString& Parameters)
 	}
 	const double Expected = 10.0 * LitSec;
 
-	AddInfo(FString::Printf(TEXT("BackgroundSolarOrbit: charge %.1f, reference %.1f, period %.0f s"),
-		Charge, Expected, PeriodSec));
+	AddInfo(FString::Printf(TEXT("BackgroundSolarOrbit: charge %.1f, reference %.1f, period %.0f s, samples %d, failures %d"),
+		Charge, Expected, PeriodSec, RefSamples, RefFailures));
 	TestTrue(TEXT("Backend record actually settled"), Charge > 0.0);
+	TestTrue(TEXT("Orbit period is a positive duration"), PeriodSec > 0.0);
+	TestEqual(TEXT("Reference sampler resolves every step"), RefFailures, 0);
+	TestTrue(TEXT("Reference sampler produced samples"), RefSamples > 0);
+	TestTrue(TEXT("Reference lap keeps the ship outside the star for part of the orbit"),
+		LitSec > 0.0 && LitSec < PeriodSec);
 	TestTrue(TEXT("Eclipse is accounted (not the tangent 30000 EC)"), Charge < 0.9 * 10.0 * PeriodSec);
 	TestEqual(TEXT("Backend matches the orbit-sampled reference"), Charge, Expected,
 		FMath::Max(1.0, Expected * 0.01));
@@ -1307,16 +1406,17 @@ bool FCosmSolarCacheMixedTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
 
-	UWorld* World = FindPerfGameWorld();
-	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
-	UCosmVesselSimulationSubsystem* Sim = World
-		? World->GetSubsystem<UCosmVesselSimulationSubsystem>() : nullptr;
-	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
-	FCosmBodyInfo Home;
-	if (!Orbit || !Sim || !Time || !FindHomeBody(Orbit, Home))
+	FSolarFixture Fixture;
+	FString FixtureError;
+	if (!ResolveSolarFixture(FindPerfGameWorld(), Fixture, FixtureError))
 	{
-		return true;
+		AddError(FString::Printf(TEXT("SolarCacheMixed %s"), *FixtureError));
+		return false;
 	}
+	UCosmOrbitSubsystem* Orbit = Fixture.Orbit;
+	UCosmVesselSimulationSubsystem* Sim = Fixture.Sim;
+	UCosmTimeSubsystem* Time = Fixture.Time;
+	const FCosmBodyInfo& Home = Fixture.Home;
 
 	auto* Definition = NewObject<UVesselDefinition>();
 	for (FName Id : {FName(TEXT("battery_s")), FName(TEXT("probe_octo")), FName(TEXT("solar_s"))})
@@ -1329,8 +1429,20 @@ bool FCosmSolarCacheMixedTest::RunTest(const FString& Parameters)
 	const double BaseRadiusM = Home.SurfaceRadiusM + 400000.0;
 	const double EpochSec = Time->GetUniverseTime();
 	IConsoleVariable* CacheCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.SolarEphemerisCache"));
+	if (!CacheCVar)
+	{
+		AddError(TEXT("SolarCacheMixed: cosm.SolarEphemerisCache is not registered"));
+		return false;
+	}
 
-	auto RunMixed = [&](bool bCache, TArray<double>& OutCharges)
+	struct FLeaseEvidence
+	{
+		int64 Queries = 0;
+		int64 Hits = 0;
+		int32 Records = 0;
+	};
+
+	auto RunMixed = [&](bool bCache, TArray<double>& OutCharges, FLeaseEvidence& OutEvidence)
 	{
 		CacheCVar->Set(bCache ? 1 : 0, ECVF_SetByGameSetting);
 		Sim->ClearStressRecords();
@@ -1356,8 +1468,12 @@ bool FCosmSolarCacheMixedTest::RunTest(const FString& Parameters)
 				Record->ElectricalBus.StandbyECPerSec = 0.0;
 			}
 		}
+		Orbit->ResetEphemerisQueryCounters();
 		Sim->UpdateOrbits(EpochSec, true);
 		Sim->UpdateOrbits(EpochSec + 600.0, true);
+		OutEvidence.Queries = Orbit->GetEphemerisQueryCount();
+		OutEvidence.Hits = Orbit->GetEphemerisCacheHitCount();
+		OutEvidence.Records = Ids.Num();
 		OutCharges.Reset();
 		for (const FName& Id : Ids)
 		{
@@ -1368,8 +1484,10 @@ bool FCosmSolarCacheMixedTest::RunTest(const FString& Parameters)
 
 	TArray<double> WithCache;
 	TArray<double> WithoutCache;
-	RunMixed(true, WithCache);
-	RunMixed(false, WithoutCache);
+	FLeaseEvidence WithEvidence;
+	FLeaseEvidence WithoutEvidence;
+	RunMixed(true, WithCache, WithEvidence);
+	RunMixed(false, WithoutCache, WithoutEvidence);
 	CacheCVar->Set(1, ECVF_SetByGameSetting);
 
 	TestEqual(TEXT("Mixed fleet keeps its record count"), WithCache.Num(), WithoutCache.Num());
@@ -1383,9 +1501,18 @@ bool FCosmSolarCacheMixedTest::RunTest(const FString& Parameters)
 		}
 		Total += WithCache[Index];
 	}
-	AddInfo(FString::Printf(TEXT("SolarCacheMixed: %d ships, total %.1f EC, mismatches %d"),
-		WithCache.Num(), Total, Mismatches));
+	AddInfo(FString::Printf(
+		TEXT("SolarCacheMixed: %d ships, total %.1f EC, mismatches %d | cache on %lld queries/%lld hits, off %lld queries/%lld hits"),
+		WithCache.Num(), Total, Mismatches,
+		static_cast<long long>(WithEvidence.Queries), static_cast<long long>(WithEvidence.Hits),
+		static_cast<long long>(WithoutEvidence.Queries), static_cast<long long>(WithoutEvidence.Hits)));
 	TestEqual(TEXT("Every mixed-orbit ship matches the uncached result"), Mismatches, 0);
+	TestEqual(TEXT("Cache run keeps every ship record"), WithEvidence.Records, 100);
+	TestTrue(TEXT("Cache run actually samples the ephemeris"), WithEvidence.Queries > 0);
+	TestTrue(TEXT("Cache run is served from the cache"), WithEvidence.Hits > 0);
+	TestTrue(TEXT("Uncached run still samples the ephemeris"), WithoutEvidence.Queries > 0);
+	TestEqual(TEXT("Uncached run records no cache hits"), WithoutEvidence.Hits, static_cast<int64>(0));
+	TestTrue(TEXT("Mixed fleet is actually charged"), Total > 0.0);
 	return true;
 }
 
