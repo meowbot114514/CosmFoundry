@@ -110,13 +110,24 @@ Write-Host ""
 & $EditorCmd @testArgs 2>&1 | Tee-Object -FilePath $ConsoleLogPath
 $exitCode = $LASTEXITCODE
 
-if (-not (Test-Path $LogPath) -and (Test-Path $ConsoleLogPath)) {
-    Copy-Item $ConsoleLogPath $LogPath -Force
+# A startup failure can leave neither file, even when the process returns 0.
+# Preserve the console fallback for runs that printed a complete report there.
+$engineLog = Get-Item -LiteralPath $LogPath -ErrorAction SilentlyContinue
+if (-not $engineLog -or $engineLog.Length -eq 0) {
+    Write-Host "Unreal Editor produced no UE log (exit code $exitCode). Expected $LogPath" -ForegroundColor Yellow
+    $consoleLog = Get-Item -LiteralPath $ConsoleLogPath -ErrorAction SilentlyContinue
+    if (-not $consoleLog -or $consoleLog.Length -eq 0) {
+        Write-Host "TESTS FAILED: no automation output. Console: $ConsoleLogPath" -ForegroundColor Red
+        if ($exitCode -ne 0) { exit $exitCode }
+        exit 1
+    }
+    Write-Host "Checking console output at $ConsoleLogPath"
+    Copy-Item -LiteralPath $ConsoleLogPath -Destination $LogPath -Force
 }
 
-$failures = Select-String -Path $LogPath -Pattern "Result=\{Fail\}|LogAutomationController: Error|TEST COMPLETE\. EXIT CODE: [1-9]" -ErrorAction SilentlyContinue
-$success = Select-String -Path $LogPath -Pattern "TEST COMPLETE\. EXIT CODE: 0" -ErrorAction SilentlyContinue
-$passedTests = (Select-String -Path $LogPath -Pattern "Test Completed\. Result=\{Success\}" -ErrorAction SilentlyContinue | Measure-Object).Count
+$failures = Select-String -LiteralPath $LogPath -Pattern "Result=\{Fail\}|LogAutomationController: Error|TEST COMPLETE\. EXIT CODE: [1-9]"
+$success = Select-String -LiteralPath $LogPath -Pattern "TEST COMPLETE\. EXIT CODE: 0"
+$passedTests = (Select-String -LiteralPath $LogPath -Pattern "Test Completed\. Result=\{Success\}" | Measure-Object).Count
 
 if ($exitCode -ne 0 -or $failures -or -not $success -or $passedTests -eq 0) {
     Write-Host ""

@@ -55,3 +55,9 @@
 1. 无渲染 world 已覆盖同帧映射和重复重定位，时间锁定仍需自动化测试。
 2. 存档已有 DTO/写盘回归；仍缺“真实世界保存→重启→读档”的自动化（当前为手工 CORE-M06）。
 3. 事件总线没有频道拼写校验测试。
+
+## 5. 开局与暂停
+
+- `CosmFoundry.Menu.Startup` 区分普通开局与命令行、自动化入口。
+- `CosmFoundry.Menu.SaveRotation` 验证继续游戏的排序和自动存档轮换。
+- `CosmFoundry.Baseline.PlayMenu` 通过真实的暂停状态、临时存档、失败与成功读档检查界面和控制权。手工步骤见[开局与续玩](../../PLAY_MENU.md)。

@@ -4,6 +4,27 @@
 #include "CosmOriginSubsystem.h"
 #include "Engine/World.h"
 
+bool CosmDocking::ValidateTopology(const TArray<FCosmDockingJoint>& Joints, FString& Error)
+{
+	Error.Reset();
+	TSet<FGuid> Guests;
+	TMap<FGuid, TSet<int32>> Occupied;
+	for (const auto& Link : Joints)
+	{
+		const auto* Ports = Occupied.Find(Link.HostId);
+		if (!Link.HostId.IsValid() || !Link.GuestId.IsValid() || Link.HostId == Link.GuestId
+			|| Link.HostPort < 0 || Link.GuestPort < 0 || Guests.Contains(Link.HostId) || Guests.Contains(Link.GuestId)
+			|| Occupied.Contains(Link.GuestId) || (Ports && Ports->Contains(Link.HostPort)))
+		{
+			Error = TEXT("Docking requires unique station ports and a single host per guest");
+			return false;
+		}
+		Occupied.FindOrAdd(Link.HostId).Add(Link.HostPort);
+		Guests.Add(Link.GuestId);
+	}
+	return true;
+}
+
 bool CosmDocking::ReadPort(const UVesselDefinition* Design, int32 FirstStage, int32 PartIndex, FCosmDockingPort& Out)
 {
 	if (!Design || !Design->Parts.IsValidIndex(PartIndex)) { return false; }
@@ -59,25 +80,70 @@ void AVessel::GetDockingPorts(TArray<FCosmDockingPort>& Out) const
 	for (int32 I = 0; I < VesselDefinition->Parts.Num(); ++I)
 	{
 		FCosmDockingPort Port;
-		if (CosmDocking::ReadPort(VesselDefinition, CurrentStage, I, Port)) { Out.Add(Port); }
+		if (CosmDocking::ReadPort(VesselDefinition, CurrentStage, I, Port) && !IsPortOccupied(I)) { Out.Add(Port); }
 	}
+}
+
+const AVessel::FDockedHull* AVessel::FindGuestJoint() const
+{
+	const AVessel* Host = DockHost.Get();
+	return Host ? Host->DockedHulls.FindByPredicate([this](const FDockedHull& Hull)
+	{
+		return Hull.Joint.GuestId == PersistentId;
+	}) : nullptr;
+}
+
+bool AVessel::IsPortOccupied(int32 PartIndex) const
+{
+	if (const FDockedHull* AsGuest = FindGuestJoint()) { return AsGuest->Joint.GuestPort == PartIndex; }
+	return DockedHulls.ContainsByPredicate([PartIndex](const FDockedHull& Hull) { return Hull.Joint.HostPort == PartIndex; });
+}
+
+AVessel* AVessel::GetDockGuest(int32 HostPort) const
+{
+	const FDockedHull* Hull = DockedHulls.FindByPredicate([HostPort](const FDockedHull& Entry) { return Entry.Joint.HostPort == HostPort; });
+	return Hull ? Hull->Guest.Get() : nullptr;
+}
+
+TOptional<FCosmDockingJoint> AVessel::GetDockingJoint() const
+{
+	if (DockedHulls.IsEmpty()) { return {}; }
+	return DockedHulls.Last().Joint;
+}
+
+TArray<FCosmDockingJoint> AVessel::GetDockingJoints() const
+{
+	TArray<FCosmDockingJoint> Joints;
+	Joints.Reserve(DockedHulls.Num());
+	for (const FDockedHull& Hull : DockedHulls)
+	{
+		if (Hull.Guest.IsValid()) { Joints.Add(Hull.Joint); }
+	}
+	return Joints;
 }
 
 double AVessel::GetWetMassKg() const
 {
-	const AVessel* Guest = DockGuest.Get();
-	return FMath::Max(1.0, DryMassKg + FuelKg + (Guest ? Guest->DryMassKg + Guest->FuelKg : 0.0));
+	double TotalKg = DryMassKg + FuelKg;
+	for (const FDockedHull& Hull : DockedHulls)
+	{
+		if (const auto* Guest = Hull.Guest.Get()) { TotalKg += Guest->DryMassKg + Guest->FuelKg; }
+	}
+	return FMath::Max(1.0, TotalKg);
 }
 
 void AVessel::IncludeDockedMass(FCosmMassDistribution& Wet) const
 {
-	const AVessel* Guest = DockGuest.Get();
-	if (!Guest || !DockingJoint) { return; }
-	const FQuat& Q = DockingJoint->GuestRotationLocal;
-	const FVector X = Q.GetAxisX(), Y = Q.GetAxisY(), Z = Q.GetAxisZ();
-	const FVector I = Guest->InertiaDiagonalLocalKgM2;
-	Wet.Add(Guest->GetWetMassKg(), DockingJoint->GuestOffsetLocalM + Q.RotateVector(Guest->CenterOfMassLocalM),
-		X * X * I.X + Y * Y * I.Y + Z * Z * I.Z);
+	for (const FDockedHull& Hull : DockedHulls)
+	{
+		const AVessel* Guest = Hull.Guest.Get();
+		if (!Guest) { continue; }
+		const FQuat& Q = Hull.Joint.GuestRotationLocal;
+		const FVector X = Q.GetAxisX(), Y = Q.GetAxisY(), Z = Q.GetAxisZ();
+		const FVector I = Guest->InertiaDiagonalLocalKgM2;
+		Wet.Add(Guest->GetWetMassKg(), Hull.Joint.GuestOffsetLocalM + Q.RotateVector(Guest->CenterOfMassLocalM),
+			X * X * I.X + Y * Y * I.Y + Z * Z * I.Z);
+	}
 }
 
 bool AVessel::TryDock(AVessel& Guest, int32 HostPort, int32 GuestPort, FString& Error)
@@ -85,10 +151,11 @@ bool AVessel::TryDock(AVessel& Guest, int32 HostPort, int32 GuestPort, FString& 
 	const FCosmBodyHandle Frame = GetVelocityReferenceBody();
 	FVector P, V, GuestP, GuestV;
 	const double Epoch = GetStateUniverseTimeSec();
-	if (&Guest == this || IsDocked() || Guest.IsDocked() || Guest.GetVelocityReferenceBody() != Frame
+	if (&Guest == this || DockHost.IsValid() || IsPortOccupied(HostPort) || Guest.IsDocked() || HasImpactDamage()
+		|| Guest.HasImpactDamage() || Guest.GetVelocityReferenceBody() != Frame
 		|| !GetBodyRelativeState(Frame, P, V) || !Guest.SampleFlightState(Frame, Epoch, GuestP, GuestV))
 	{
-		Error = TEXT("Two free vessels in the same reference frame are required");
+		Error = TEXT("A free host port and an unattached, intact target in the same reference frame are required");
 		return false;
 	}
 	FCosmDockingJoint Joint;
@@ -112,16 +179,18 @@ bool AVessel::TryDock(AVessel& Guest, int32 HostPort, int32 GuestPort, FString& 
 	const double Fraction = Guest.GetWetMassKg() / (GetWetMassKg() + Guest.GetWetMassKg());
 	if (!RestoreDockingJoint(Guest, Joint)) { Error = TEXT("Docking connection unavailable"); return false; }
 	SetBodyRelativeState(Frame, P, V + (GuestV - V) * Fraction);
-	Guest.FollowDockHost();
+	for (const FDockedHull& Hull : DockedHulls) { if (AVessel* Attached = Hull.Guest.Get()) { Attached->FollowDockHost(); } }
 	return true;
 }
 
 bool AVessel::RestoreDockingJoint(AVessel& Guest, const FCosmDockingJoint& Joint)
 {
-	if (&Guest == this || IsDocked() || Guest.IsDocked() || Joint.HostId != GetPersistentId() || Joint.GuestId != Guest.GetPersistentId()
+	if (&Guest == this || DockHost.IsValid() || IsPortOccupied(Joint.HostPort) || Guest.IsDocked()
+		|| Joint.HostId != GetPersistentId() || Joint.GuestId != Guest.GetPersistentId()
 		|| !CosmDocking::ValidJoint(Joint, VesselDefinition, CurrentStage, Guest.VesselDefinition, Guest.CurrentStage)) { return false; }
-	DockingJoint = Joint;
-	DockGuest = &Guest;
+	FDockedHull& Hull = DockedHulls.AddDefaulted_GetRef();
+	Hull.Joint = Joint;
+	Hull.Guest = &Guest;
 	Guest.DockHost = this;
 	Guest.CutThrottle();
 	Guest.StopRcs();
@@ -135,8 +204,9 @@ bool AVessel::RestoreDockingJoint(AVessel& Guest, const FCosmDockingJoint& Joint
 void AVessel::FollowDockHost()
 {
 	const AVessel* Host = DockHost.Get();
-	if (!Host || !Host->DockingJoint) { return; }
-	const auto& Joint = *Host->DockingJoint;
+	const FDockedHull* Hull = FindGuestJoint();
+	if (!Host || !Hull) { return; }
+	const auto& Joint = Hull->Joint;
 	const FQuat Q = Host->GetActorQuat();
 	const FVector Offset = Q.RotateVector(Joint.GuestOffsetLocalM);
 	ManualBody = SoiBody = Host->GetVelocityReferenceBody();
@@ -155,40 +225,51 @@ void AVessel::FollowDockHost()
 
 bool AVessel::Undock(bool bPushApart)
 {
-	if (DockHost.IsValid()) { return DockHost->Undock(bPushApart); }
-	AVessel* Guest = DockGuest.Get();
-	if (!DockingJoint) { return false; }
+	if (const FDockedHull* Hull = FindGuestJoint()) { return DockHost->UndockPort(Hull->Joint.HostPort, bPushApart); }
+	return !DockedHulls.IsEmpty() && UndockPort(DockedHulls.Last().Joint.HostPort, bPushApart);
+}
+
+void AVessel::UndockAll()
+{
+	if (DockHost.IsValid()) { Undock(false); }
+	while (!DockedHulls.IsEmpty() && Undock(false)) {}
+}
+
+bool AVessel::UndockPort(int32 HostPort, bool bPushApart)
+{
+	const int32 Index = DockedHulls.IndexOfByPredicate([HostPort](const FDockedHull& Entry) { return Entry.Joint.HostPort == HostPort; });
+	if (Index == INDEX_NONE) { return false; }
+	AVessel* Guest = DockedHulls[Index].Guest.Get();
 	if (!Guest)
 	{
-		DockGuest.Reset();
-		DockingJoint.Reset();
+		DockedHulls.RemoveAt(Index);
 		UpdatePhysicsMass();
 		return true;
 	}
 	Guest->FollowDockHost();
 	const FCosmBodyHandle Frame = GetVelocityReferenceBody();
 	FVector P, V;
-	if (!GetBodyRelativeState(Frame, P, V)) { return false; }
+	if (bPushApart && !GetBodyRelativeState(Frame, P, V)) { return false; }
 	const FVector GuestP = Guest->ManualRelPosM, GuestV = Guest->ManualRelVelMps;
 	FCosmDockingPort Port;
-	const bool bHasPort = CosmDocking::ReadPort(VesselDefinition, CurrentStage, DockingJoint->HostPort, Port);
+	const bool bHasPort = CosmDocking::ReadPort(VesselDefinition, CurrentStage, HostPort, Port);
 	const double MassFraction = Guest->GetWetMassKg() / GetWetMassKg();
 	Guest->RemoveTickPrerequisiteActor(this);
 	Guest->DockHost.Reset();
-	DockGuest.Reset();
-	DockingJoint.Reset();
+	DockedHulls.RemoveAt(Index);
 	UpdatePhysicsMass();
 	if (bPushApart)
 	{
 		const FVector Impulse = (bHasPort ? GetActorQuat().RotateVector(Port.NormalLocal) : (GuestP - P).GetSafeNormal()) * 0.5;
 		SetBodyRelativeState(Frame, P, V - Impulse * MassFraction);
 		Guest->SetBodyRelativeState(Frame, GuestP, GuestV + Impulse * (1.0 - MassFraction));
+		for (const FDockedHull& Hull : DockedHulls) { if (AVessel* Attached = Hull.Guest.Get()) { Attached->FollowDockHost(); } }
 	}
 	return true;
 }
 
 void AVessel::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (IsDocked() && Reason == EEndPlayReason::Destroyed) { Undock(false); }
+	if (IsDocked() && Reason == EEndPlayReason::Destroyed) { UndockAll(); }
 	Super::EndPlay(Reason);
 }

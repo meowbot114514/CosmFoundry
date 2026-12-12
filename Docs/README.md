@@ -14,6 +14,16 @@
 - [版本管理](VERSIONING.md)
 - [存档与飞船配方格式](SAVE_AND_CRAFT_FORMATS.md)
 
+## 测试版玩法
+
+- [会话启动、世界归属及读档](BETA_GAMEPLAY.md)
+- [主菜单、暂停和发射重试](PLAY_MENU.md)
+- [Foundry-1 进度任务](Career.md)
+- [上升、返航、动力下降与接地判定](FlightOperations.md)
+- [供电、受损、对接组和资源调拨](VESSEL_SYSTEMS.md)
+- [遥控权限与科研回传](Modules/09_SignalSystem/CAREER.md)
+- [地表与轨道 EVA](EVA_Design.md)
+
 ## 一级模块
 
 每个模块固定包含需求、技术设计、开发任务、测试用例、当前进度五份文档。

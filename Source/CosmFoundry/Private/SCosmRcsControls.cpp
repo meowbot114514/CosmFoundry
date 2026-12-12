@@ -19,6 +19,11 @@ void SCosmRcsControls::Construct(const FArguments& Args)
 			.Text(FText::FromString(Label)).OnClicked_Lambda([this, Axis]()
 			{
 				AVessel* Ship = Vessel.Get(nullptr);
+				if (Ship && !Ship->HasElectricalPower())
+				{
+					Message = FText::FromString(TEXT("RCS unavailable. Check hull and electrical power."));
+					return FReply::Handled();
+				}
 				if (Ship && Ship->GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(Ship).OwnsFlightControls())
 				{
 					Message = FText::FromString(TEXT("Stop automatic control to command an RCS pulse"));

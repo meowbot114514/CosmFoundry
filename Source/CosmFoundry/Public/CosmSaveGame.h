@@ -11,6 +11,8 @@
 #include "CosmDocking.h"
 #include "CosmFlightLog.h"
 #include "CosmSurveyFlight.h"
+#include "CosmCareerState.h"
+#include "CosmVesselSystems.h"
 #include "CosmSaveGame.generated.h"
 
 /**
@@ -140,6 +142,8 @@ USTRUCT(BlueprintType)
 struct FCosmVesselSave
 {
 	GENERATED_BODY()
+
+	UPROPERTY() FCosmVesselSystemsState Systems;
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	FString VesselName;
@@ -337,6 +341,12 @@ public:
 	TArray<FCosmFlightCheckpoint> FlightPrograms;
 	UPROPERTY() TArray<FCosmDockingJoint> DockingJoints;
 
+	/** Schema 6. Older sandbox saves have no career or parked launch-site vessel. */
+	UPROPERTY() FCosmCareerState Career;
+	UPROPERTY() FGuid BaseVesselId;
+	UPROPERTY() FVector LaunchSiteDir = FVector::ZeroVector;
+	UPROPERTY() int32 BaseStage = 0;
+
 	UPROPERTY()
 	TArray<FCosmFlightLog> FlightLogs;
 
@@ -359,6 +369,8 @@ public:
 
 	/** Returns false for a missing/foreign format or schema > current. */
 	static bool ValidateHeader(const FCosmSaveHeader& InHeader, FString& OutError);
+	/** Resolve live references before overwriting a slot or replacing actors. */
+	bool ValidateBaseAndCrew(FString& OutError) const;
 
-	static constexpr int32 CurrentSchema = 5;
+	static constexpr int32 CurrentSchema = 6;
 };

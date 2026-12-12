@@ -2,6 +2,38 @@
 
 #include "Misc/App.h"
 
+bool UCosmSaveGame::ValidateBaseAndCrew(FString& OutError) const
+{
+	if (Header.Schema < 6) { return true; }
+	TSet<FGuid> Fleet;
+	for (const auto& Ship : Vessels) { Fleet.Add(Ship.PersistentId); }
+	if ((BaseVesselId.IsValid() && !Fleet.Contains(BaseVesselId))
+		|| (!LaunchSiteDir.IsZero() && !LaunchSiteDir.IsNormalized())
+		|| BaseStage < 0 || BaseStage > 4)
+	{
+		OutError = TEXT("Invalid base vessel or launch site in save");
+		return false;
+	}
+	if (!Career.bEnabled) { return true; }
+	if (!BaseVesselId.IsValid() || Career.BaseShip != BaseVesselId
+		|| !LaunchSiteDir.Equals(Career.HangarDir, 1.e-5)
+		|| (Career.FlightId.IsValid() && (!Fleet.Contains(Career.FlightId) || Career.FlightId == BaseVesselId)))
+	{
+		OutError = TEXT("Career base or active flight is missing from the saved fleet");
+		return false;
+	}
+	// Delivered observations remain valid after recovery. Only the live roster needs a ship.
+	for (const auto& Assignment : Career.FlightCrew)
+	{
+		if (!Fleet.Contains(Assignment.Key) || Assignment.Key == BaseVesselId)
+		{
+			OutError = TEXT("Crew assigned to an unknown vessel");
+			return false;
+		}
+	}
+	return true;
+}
+
 bool UCosmSaveGame::ValidateHeader(
 	const FCosmSaveHeader& InHeader, FString& OutError)
 {

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "CosmCommandAuthority.h"
 #include "CosmManeuverNode.h"
 #include "CosmTransferPlan.h"
 #include "CosmVesselTypes.h"
@@ -133,7 +134,11 @@ public:
 	void AimAnchoredCameraAt(const FVector& TargetWorld);
 	FString GetDemoObjective() const;
 	int32 GetDemoStage() const { return DemoStage; }
+	FGuid GetBaseVesselId() const;
+	void RestoreBaseView(AVessel* ParkedVessel, int32 Stage);
 	bool IsDemoBaseMode() const { return bDemoBaseMode; }
+	bool IsStartingCareer() const { return bStartingCareer; }
+	bool IsCareerFlight() const;
 	/** Called by the VAB subsystem after LAUNCH spawns the new vessel. */
 	void OnDemoVabLaunched(AVessel* NewVessel);
 
@@ -609,7 +614,6 @@ protected:
 	void HandleMapClickAtCursor();
 	void OnDebugHyperbola();
 	void OnDebugTransfer();
-	void OnDebugTimeScale();
 	void OnDebugTransferWarp();
 	void OnDebugTransferExecute();
 	void OnDebugReentry();
@@ -681,7 +685,7 @@ protected:
 
 	/** Guided continuous burn: warp/align to the node, then auto or manual
 	 *  throttle until the planned dV is consumed. */
-	void StartNodeBurn(bool bAutoThrottle);
+	void StartNodeBurn(bool bAutoThrottle, ECosmFlightCommandSource Source = ECosmFlightCommandSource::Pilot);
 	/** Shared finite-burn path for manual and automatic nodes. Never writes
 	 *  the vessel state or jumps the universe time to the node; only the
 	 *  normal warp + throttle executor is used. */
@@ -689,7 +693,8 @@ protected:
 		const FCosmManeuverNode& Node,
 		bool bAutoThrottle,
 		bool bForceAutoWarp,
-		const TArray<FCosmManeuverNode>& FollowUpStages);
+		const TArray<FCosmManeuverNode>& FollowUpStages,
+		ECosmFlightCommandSource Source = ECosmFlightCommandSource::Pilot);
 	void StopNodeBurn(bool bCutThrottle);
 	void UpdateNodeBurn();
 	bool GetNodeBurnTiming(double& OutBurnSec, double& OutLeadSec) const;
@@ -700,6 +705,8 @@ protected:
 	/** Assisted landing and EVA in the current world. */
 	void OnLandOnSurface();
 	void OnEnterSurfaceEva();
+	void OnRequestEva();
+	bool SpawnEvaAtHatch(AVessel& Ship, const struct FCosmBodyInfo& Body, ACosmPlanetActor* Planet);
 
 	/** Shared-world EVA: spawn/possess the on-foot character in the current
 	 *  space world instead of loading the legacy surface level. */
@@ -760,6 +767,7 @@ protected:
 
 	/** Update shared-world terrain and ground contact for the controlled vessel. */
 	void UpdateSeamlessSurfaceMap(float DeltaSeconds);
+	void UpdateSurfaceContact(AVessel& Ship, ACosmPlanetActor& Planet, const FVector& RadialUp);
 	void RefreshCameraMode(const class AVessel& Vessel, const struct FCosmBodyInfo& Info, double AltitudeM);
 	void ApplyCameraInputMode();
 	void CycleCameraViewMode();
@@ -850,9 +858,7 @@ protected:
 	float CosmHoldAltitudeKm = 0.0f;
 	/** QA: start the anchored camera looking almost straight down. */
 	bool bCosmLookDown = false;
-	double LastTouchdownLogTime = -1000.0;
-	FVector SeamlessTouchdownDir = FVector(0.0, 0.0, 1.0);
-	double SeamlessTouchdownRadiusM = 0.0;
+	TWeakObjectPtr<AVessel> ContactFeedbackShip;
 
 	/** Landing/origin probe: log the body-relative state and the origin
 	 *  mapping for a few seconds around touchdown. Enabled by -CosmLandingLog. */
@@ -939,6 +945,13 @@ protected:
 	TWeakObjectPtr<AActor> DemoOverviewCamera;
 	double DemoLastObjectiveTime = -100.0;
 	FTimerHandle DemoSetupTimer;
+	FTimerHandle StartupOrbitTimer;
+	FTimerHandle StartupLoadTimer;
+	bool bStartingCareer = false;
+	TSharedPtr<SWidget> CareerPanel;
+	void AttachCareerPanel();
+	bool CanIssueFlightCommand() const;
+	bool AllowSandboxTools() const;
 	bool SetupDemoBase();
 	FTimerHandle DemoExperienceTimer;
 	int32 DemoExperienceStep = 0;

@@ -14,7 +14,16 @@ namespace
 		return S.ActiveManeuverNode.bValid || !S.ManeuverNodeChain.IsEmpty() || S.bNodeBurnActive
 			|| S.CompletedBurn.IsSet() || S.bAutoTransferActive || S.ActiveTransferPlan.bValid
 			|| S.bWarpToTargetActive || S.bMissionMoonEnroute || S.bMissionReturnEnroute || S.MoonMissionPhase != 0
-			|| S.Mission.IsSet() || S.Landing.IsSet() || S.Rendezvous.IsSet();
+			|| S.Mission.IsSet() || S.Landing.IsSet() || S.Ascent.IsSet() || S.Rendezvous.IsSet();
+	}
+
+	// Manual flight retains actuator state and angular momentum between ticks.
+	// Held keys and virtual axes are transient inputs, outside the checkpoint.
+	bool HasPersistentSteering(const FCosmVesselSteeringState& Steering)
+	{
+		return Steering.Throttle != 0.0 || Steering.SasMode != uint8(ECosmVesselSasMode::Off)
+			|| !Steering.ManualAngularVelocityLocalRad.IsZero()
+			|| Steering.RcsRemainingSec > 0.0 || !Steering.bBalanceRcs;
 	}
 
 	bool VisitBodyReferences(FCosmVesselFlightState& S, TFunctionRef<bool(FCosmBodyHandle&)> Visit)
@@ -33,6 +42,7 @@ namespace
 		}
 		FCosmTransferPlan& Plan = S.ActiveTransferPlan;
 		if (S.Landing && !Visit(S.Landing->Body)) { return false; }
+		if (S.Ascent && !Visit(S.Ascent->Body)) { return false; }
 		if (S.Rendezvous && !Visit(S.Rendezvous->Body)) { return false; }
 		return Visit(Plan.OriginBody) && Visit(Plan.CenterBody) && Visit(Plan.TargetBody)
 			&& Visit(S.AutoTransferTarget) && Visit(S.RouteEscapeBody) && Visit(S.NodeBaseOverrideParent)
@@ -62,6 +72,13 @@ namespace
 
 	bool ValidProgram(const FCosmVesselFlightState& S)
 	{
+		if (S.Ascent && (!S.Ascent->Body.IsValid() || !FMath::IsFinite(S.Ascent->StartTimeSec)
+			|| !FMath::IsFinite(S.Ascent->PadRadiusM) || S.Ascent->PadRadiusM < 1.0
+			|| S.Ascent->PlaneNormal.ContainsNaN() || !S.Ascent->PlaneNormal.IsNormalized()
+			|| S.Ascent->Phase > ECosmAscentPhase::Cancelled
+			|| (S.Ascent->IsRunning() && (S.bAutoTransferActive || S.bNodeBurnActive || S.HasRunningScript()
+				|| S.bMissionMoonEnroute || S.bMissionReturnEnroute || S.bWarpToTargetActive || S.ActiveManeuverNode.bValid
+				|| (S.Landing && S.Landing->IsRunning()) || (S.Rendezvous && S.Rendezvous->IsRunning()))))) { return false; }
 		if (S.Rendezvous && (!S.Rendezvous->Body.IsValid() || !S.Rendezvous->TargetId.IsValid() || !FMath::IsFinite(S.Rendezvous->ArrivalSec)
 			|| S.Rendezvous->Phase > ECosmRendezvousPhase::Cancelled || (S.Rendezvous->bDock && (S.Rendezvous->Port < 0 || S.Rendezvous->TargetPort < 0))
 			|| (S.Rendezvous->IsRunning() && (S.bAutoTransferActive || S.HasRunningScript() || (S.Landing && S.Landing->IsRunning()))))) { return false; }
@@ -158,7 +175,7 @@ bool FCosmFlightCheckpoint::Resolve(const TMap<FName, FCosmBodyHandle>& Bodies, 
 	{
 		return false;
 	}
-	if ((!HasProgram(Out) && Steering.RcsRemainingSec <= 0.0) || !ValidProgram(Out) || Steering.SasMode > uint8(ECosmVesselSasMode::AntiTarget)
+	if ((!HasProgram(Out) && !HasPersistentSteering(Steering)) || !ValidProgram(Out) || Steering.SasMode > uint8(ECosmVesselSasMode::AntiTarget)
 		|| !FMath::IsFinite(Steering.RcsRemainingSec) || Steering.RcsRemainingSec < 0.0
 		|| Steering.RcsTranslation.ContainsNaN() || Steering.RcsTranslation.SizeSquared() > 1.000001
 		|| !FMath::IsFinite(Steering.Throttle) || Steering.Throttle < 0.0 || Steering.Throttle > 1.0
@@ -191,10 +208,11 @@ bool UCosmFlightControlSubsystem::ShouldRetainActor(AVessel& Vessel) const
 bool UCosmFlightControlSubsystem::CaptureProgram(AVessel& Vessel, TArray<FCosmFlightCheckpoint>& Programs, FString& Error) const
 {
 	const FCosmVesselFlightState& State = ReadState(&Vessel);
-	if (!HasProgram(State) && Vessel.GetRcsRemainingSec() <= 0.0) { return true; }
+	const FCosmVesselSteeringState Steering = Vessel.CaptureSteeringState();
+	if (!HasProgram(State) && !HasPersistentSteering(Steering)) { return true; }
 	FCosmFlightCheckpoint Checkpoint;
 	Checkpoint.VesselId = Vessel.GetPersistentId();
-	Checkpoint.Steering = Vessel.CaptureSteeringState();
+	Checkpoint.Steering = Steering;
 	if (!Checkpoint.Capture(State, *GetWorld()->GetSubsystem<UCosmOrbitSubsystem>(), Error)) { return false; }
 	Programs.Add(MoveTemp(Checkpoint));
 	return true;

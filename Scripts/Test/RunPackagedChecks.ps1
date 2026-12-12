@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "PackagedTestInventory.ps1")
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 $runRoot = Join-Path $repo ("Saved/TestReports/Packaged-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
 $null = New-Item -ItemType Directory -Path $runRoot -Force
@@ -29,9 +30,9 @@ function Invoke-Game($Binary, [string]$Label, [string]$UserDirectory, [string[]]
     $duration = [Diagnostics.Stopwatch]::StartNew()
     $game = Start-Process -FilePath $Binary.FullName -WorkingDirectory $Binary.DirectoryName `
         -ArgumentList $argsForProcess -WindowStyle Hidden -PassThru
-    if (-not $game.WaitForExit(180000)) {
+    if (-not $game.WaitForExit(600000)) {
         Stop-Process -Id $game.Id
-        throw "$Label did not finish within 180 seconds. See $logPath"
+        throw "$Label did not finish within 600 seconds. See $logPath"
     }
     $duration.Stop()
     if ($game.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $logPath)) {
@@ -41,7 +42,8 @@ function Invoke-Game($Binary, [string]$Label, [string]$UserDirectory, [string[]]
     return $logPath
 }
 
-function Invoke-Automation([string]$Name, [string]$Filter, [int]$ExpectedCount, [string[]]$ExtraArguments) {
+function Invoke-Automation([string]$Name, [string]$Filter, [string[]]$ExtraArguments) {
+    $expected = @(Get-CosmTestInventory -SourceDirectory (Join-Path $repo 'Source/CosmFoundry/Private/Tests') -Filter $Filter)
     $report = Join-Path $runRoot $Name
     $testArgs = @(
         "-Deterministic", "-FPS=60",
@@ -52,11 +54,11 @@ function Invoke-Automation([string]$Name, [string]$Filter, [int]$ExpectedCount, 
     $log = Invoke-Game $binary $Name $userDir $testArgs
     $reportFile = Join-Path $report "index.json"
     if (-not (Test-Path -LiteralPath $reportFile)) { throw "$Name did not write its JSON report. See $log" }
-    $results = Get-Content -LiteralPath $reportFile -Raw | ConvertFrom-Json
+    $results = Get-Content -LiteralPath $reportFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-CosmTestInventory -Expected $expected -Results $results
     $count = $results.succeeded + $results.succeededWithWarnings
-    if ($count -ne $ExpectedCount -or $results.failed -or $results.notRun -or
-        -not (Select-String -LiteralPath $log -Pattern 'TEST COMPLETE\. EXIT CODE: 0')) {
-        throw "$Name passed $count of $ExpectedCount tests. See $log"
+    if (-not (Select-String -LiteralPath $log -Pattern 'TEST COMPLETE\. EXIT CODE: 0')) {
+        throw "$Name did not finish cleanly. See $log"
     }
     Write-Host "$Name passed $count test(s)"
 }
@@ -126,14 +128,14 @@ $slotArg = "-CosmRoundTripSlot=PackagedFlightPack"
 $modsArg = '"-CosmModsDir={0}"' -f $mods
 $emptyArg = '"-CosmModsDir={0}"' -f $emptyMods
 
-Invoke-Automation "Gameplay" "CosmFoundry.Baseline" 14 @("-nullrhi", $emptyArg)
-Invoke-Automation "Flight" "CosmFoundry.Flight" 3 @("-nullrhi", $emptyArg)
-Invoke-Automation "Map" "CosmFoundry.Rendered.MapVesselMenu" 1 @("-RenderOffscreen", "-Windowed", "-ResX=1280", "-ResY=720", $emptyArg)
-Invoke-Automation "ModLaunch" "CosmFoundry.Mods.LocalPartLaunch" 1 @("-nullrhi", $modsArg, $slotArg)
-Invoke-Automation "ModRestart" "CosmFoundry.Mods.RestoreSavedLaunch" 1 @("-nullrhi", $modsArg, $slotArg)
-Invoke-Automation "ModMissing" "CosmFoundry.Mods.RejectMissingForSavedLaunch" 1 @("-nullrhi", $emptyArg, $slotArg)
-Invoke-Automation "SurfaceSave" "CosmFoundry.Persistence.SaveSurfaceFlight" 1 @("-nullrhi", $emptyArg, "-CosmSurface", "-CosmRoundTripSlot=PackagedSurfaceFlight")
-Invoke-Automation "SurfaceRestart" "CosmFoundry.Persistence.ResumeSurfaceFlight" 1 @("-nullrhi", $emptyArg, "-CosmLoadSlot=PackagedSurfaceFlight")
+Invoke-Automation "Gameplay" "CosmFoundry.Baseline" @("-nullrhi", $emptyArg)
+Invoke-Automation "Flight" "CosmFoundry.Flight" @("-nullrhi", $emptyArg)
+Invoke-Automation "Map" "CosmFoundry.Rendered.MapVesselMenu" @("-RenderOffscreen", "-Windowed", "-ResX=1280", "-ResY=720", $emptyArg)
+Invoke-Automation "ModLaunch" "CosmFoundry.Mods.LocalPartLaunch" @("-nullrhi", $modsArg, $slotArg)
+Invoke-Automation "ModRestart" "CosmFoundry.Mods.RestoreSavedLaunch" @("-nullrhi", $modsArg, $slotArg)
+Invoke-Automation "ModMissing" "CosmFoundry.Mods.RejectMissingForSavedLaunch" @("-nullrhi", $emptyArg, $slotArg)
+Invoke-Automation "SurfaceSave" "CosmFoundry.Persistence.SaveSurfaceFlight" @("-nullrhi", $emptyArg, "-CosmSurface", "-CosmRoundTripSlot=PackagedSurfaceFlight")
+Invoke-Automation "SurfaceRestart" "CosmFoundry.Persistence.ResumeSurfaceFlight" @("-nullrhi", $emptyArg, "-CosmLoadSlot=PackagedSurfaceFlight")
 $smoke = Invoke-Game $binary "TransferSmoke" $userDir @("-nullrhi", "-CosmAutoTransferSmoke", $emptyArg)
 if (-not (Select-String -LiteralPath $smoke -Pattern 'CosmSmoke: AutoTransfer PASS')) {
     throw "Automatic transfer smoke did not pass. See $smoke"

@@ -13,6 +13,10 @@
 | SIG-A07 | `CosmFoundry.Signal.AntennaCatalog` | 4 种天线部件的频段/中继/距离 | PASS |
 | SIG-A08 | `CosmFoundry.Baseline.SwarmMapRoundTrip` | 生成 10,000 条记录，统计连通终端，开图检查 10,000 个质点和 180 帧内的位置更新，核对升降级状态、近场实体上限、代理实例与清理后的路由 | PASS（2026-12-10，Win64 游戏世界及离屏渲染） |
 | SIG-A09 | `CosmFoundry.Signal.DistanceSweep` | 同一 X 波段终端在 1 Mm…500 Mm 距离扫描：路径损耗/接收功率/SNR/余量单调下降，数据率不增，100 Mm 连通、150 Mm 断链，并验证 `FindRouteToGround` | PASS（2026-12-11） |
+| SIG-A10 | `CosmFoundry.Signal.TransferResume` | 断链续传、读档、重叠时间窗和延迟送达 | 新增 |
+| SIG-A11 | `CosmFoundry.Signal.TransferPathChange` | 先发后至的分段、零速率、整步跨越传输和传播时间 | 新增 |
+| SIG-A12 | `CosmFoundry.Signal.RemoteControl` | UHF 基站、单向遥测、中继掉电与恢复、无转发设备 | 新增 |
+| SIG-A13 | `CosmFoundry.Baseline.SignalCommandAuthority` | 实体无人船地面覆盖、无电、背面遮挡、断链中继续运行已上传脚本、拒绝新任务、沙盒恢复 | 新增 |
 
 ### SIG-A03/04/05 细节
 
@@ -60,7 +64,7 @@
 
 ## 3. 缺口
 
-1. 没有自动化覆盖 `UCosmSignalSubsystem` 的世界收集；目前以纯函数测试为主。
+1. 天体在高倍率下跨过整个遮挡区间时，仍按模拟步的几何快照评估可见性。
 2. 没有天线姿态/指向误差、太阳噪声、雨衰。
 3. 没有链路调度和带宽争用。
 4. 地面站/中继状态未入存档。

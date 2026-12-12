@@ -28,6 +28,8 @@ struct FCosmDockingJoint
 
 namespace CosmDocking
 {
+	/** Validate a forest of single-level stations with one joint per physical port. */
+	COSMVESSEL_API bool ValidateTopology(const TArray<FCosmDockingJoint>& Joints, FString& Error);
 	COSMVESSEL_API bool ReadPort(const UVesselDefinition* Design, int32 FirstStage, int32 PartIndex, FCosmDockingPort& Out);
 	COSMVESSEL_API bool ValidJoint(const FCosmDockingJoint& Joint, const UVesselDefinition* Host, int32 HostStage,
 		const UVesselDefinition* Guest, int32 GuestStage);

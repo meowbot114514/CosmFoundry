@@ -1,17 +1,19 @@
 #pragma once
 
 #include "CosmTypes.h"
+#include "CosmEvaMotion.h"
 #include "GameFramework/Pawn.h"
 #include "CosmEvaCharacter.generated.h"
 
 class ACosmPlanetActor;
+class AVessel;
 class UCapsuleComponent;
 class UCameraComponent;
 class UPointLightComponent;
 class UStaticMeshComponent;
 struct FCosmBodyInfo;
 
-/** A temporary on-foot representation on a shared-world planet surface. */
+/** Shared-world exterior pawn. The ship remains in its original flight or landed state. */
 UCLASS()
 class ACosmEvaCharacter : public APawn
 {
@@ -23,20 +25,30 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	void SetMoveInput(const FVector2D& Input);
+	void SetPackInput(double Vertical, bool bBrake);
 	void RequestJump();
 	void ScaleMoveSpeed(double Factor);
 
-	/** Spawn point in metres from Body's centre, in the system's inertial axes. */
-	bool InitializeSurface(ACosmPlanetActor& Planet, const FCosmBodyInfo& Body, const FVector& SpawnRelM);
+	/** A null planet selects orbital flight. Body and Ship must refer to the same epoch. */
+	bool InitializeAtHatch(AVessel& Ship, const FCosmBodyInfo& Body, ACosmPlanetActor* Planet);
+	FVector GetInitialCameraLook(const FCosmBodyInfo& Body, const AVessel& Ship) const;
+	bool IsInSpace() const { return bOrbital; }
+	bool CanBoardShip() const;
+	FString GetStatus() const;
 	ACosmPlanetActor* GetSurfacePlanet() const;
 	const FVector& GetSurfaceUp() const { return SurfaceUp; }
 	const FVector& GetSurfaceForward() const { return SurfaceForward; }
 
 private:
+	void UpdateOrbital();
+	void GatherBarriers(const FCosmBodyInfo& Body);
+	bool SampleHatch(CosmEva::FMotion& Hatch) const;
+	bool IsHatchReachable(const CosmEva::FMotion& Hatch) const;
+	void UpdateCamera(const FCosmBodyInfo& Body, const FVector& HeadRelM);
 	void UpdateWalking(float DeltaSeconds);
 	FVector GetWalkDirection() const;
 	void AdvanceJump(double DeltaSeconds, double GravityMps2);
-	FVector GetCameraPositionWorldCm(const FVector& HeadWorldCm, const FVector& Up) const;
+	FVector ResolveCameraPositionWorldCm(const FCosmBodyInfo& Body, const FVector& HeadRelM, const FVector& Look) const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<UCapsuleComponent> Capsule;
@@ -63,6 +75,14 @@ private:
 	double CapsuleHalfHeightM = 0.9;
 
 	TWeakObjectPtr<ACosmPlanetActor> SurfacePlanet;
+	TWeakObjectPtr<AVessel> DepartedShip;
+	FVector HatchLocalM = FVector::ZeroVector;
+	TArray<CosmEva::FBarrier> Barriers;
+	CosmEva::FMotion Motion;
+	double EpochSec = 0.0;
+	bool bOrbital = false;
+	double PackVertical = 0.0;
+	bool bBrakeRequested = false;
 	FCosmBodyHandle SurfaceBody;
 	// Unit vectors in the body's inertial axes, independent of the UE origin.
 	FVector SurfaceUp = FVector::UpVector;

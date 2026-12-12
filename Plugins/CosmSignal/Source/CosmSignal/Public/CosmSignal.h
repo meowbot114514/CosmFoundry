@@ -62,6 +62,11 @@ namespace CosmSignal
 		FName SourceId, const TArray<FCosmSignalTerminal>& Terminals,
 		const TArray<FCosmSignalBody>& Bodies, int32 MaxHops = 8);
 
+	/** Verify the return direction of a telemetry path before accepting remote commands. */
+	COSMSIGNAL_API bool HasCommandChannel(
+		const FCosmSignalRoute& Route, const TArray<FCosmSignalTerminal>& Terminals,
+		const TArray<FCosmSignalBody>& Bodies);
+
 	/**
 	 * Batch route variant: builds the N x N link matrix once and routes every
 	 * source index.  Used by the swarm stress path so 96 sources do not each

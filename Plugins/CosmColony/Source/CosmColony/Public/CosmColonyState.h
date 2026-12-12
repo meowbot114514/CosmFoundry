@@ -104,6 +104,10 @@ struct FCosmFreightLane
 	UPROPERTY()
 	bool bVerifiedManualDelivery = false;
 
+	/** Running total of automatically shipped cargo actually unloaded, in resource units. */
+	UPROPERTY()
+	double AutomaticDeliveryUnits = 0.0;
+
 	UPROPERTY()
 	ECosmBlockReason LastBlockReason = ECosmBlockReason::None;
 };
@@ -163,6 +167,10 @@ struct FCosmTileState
 
 	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
 	TMap<FName, double> Inventory;
+
+	/** Cumulative output by resource, excludes imports and initial stock. */
+	UPROPERTY()
+	TMap<FName, double> ProducedUnits;
 
 	/** Remaining reserve per resource; absent = untouched deposit. */
 	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")

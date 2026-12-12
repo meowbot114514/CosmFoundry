@@ -1,6 +1,8 @@
 #include "SCosmFlightInstruments.h"
 
+#include "CosmCommandAuthority.h"
 #include "CosmFlightRecorderSubsystem.h"
+#include "CosmSignalSubsystem.h"
 #include "CosmVesselActor.h"
 #include "Engine/World.h"
 #include "Misc/ConfigCacheIni.h"
@@ -54,6 +56,11 @@ void SCosmFlightInstruments::Construct(const FArguments& Args)
 	{
 		if (UCosmFlightRecorderSubsystem* Rec = Recorder())
 		{
+			if (!CosmCommandAuthority::CanCommand(*Vessel.Get()))
+			{
+				Message = FText::FromString(TEXT("No command link"));
+				return;
+			}
 			const FCosmFlightLog* Log = CurrentLog();
 			const bool bOk = Rec->SetRecording(*Vessel.Get(), !Log || !Log->bRecording);
 			Message = bOk ? FText::GetEmpty() : FText::FromString(TEXT("Waiting for vessel state"));
@@ -81,7 +88,7 @@ void SCosmFlightInstruments::Construct(const FArguments& Args)
 		.BodyContent()[SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Controls]
 			+ SVerticalBox::Slot().AutoHeight()[SAssignNew(FieldList, SBox).Visibility(EVisibility::Collapsed)[FieldMenu()]]
-			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text_Lambda([this]() { return Readout; })]
+			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]() { return Readout; })]
 			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]() { return Message; })]]];
 }
 
@@ -149,6 +156,14 @@ void SCosmFlightInstruments::Refresh()
 	if (Fields & (1 << Throttle)) { Text += FString::Printf(TEXT("\nThrottle   %.0f%%"), 100.0 * S.Throttle); }
 	if (Fields & (1 << Twr)) { Text += FString::Printf(TEXT("\nAvailable TWR   %.2f"), S.AvailableTwr); }
 	if (Fields & (1 << DynamicPressure)) { Text += FString::Printf(TEXT("\nDynamic pressure   %.2f kPa"), S.DynamicPressurePa / 1000.0); }
+	if (!bHistory)
+	{
+		const auto* Signal = Ship->GetWorld()->GetSubsystem<UCosmSignalSubsystem>();
+		if (Signal && Signal->IsCareerMode())
+		{
+			Text += FString::Printf(TEXT("\nRadio   %s"), *Signal->DescribeConnection(*Ship));
+		}
+	}
 	Readout = FText::FromString(Text);
 }
 

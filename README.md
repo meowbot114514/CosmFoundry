@@ -14,22 +14,28 @@
 
 ## 当前状态
 
-`main` 是源码开发基线。当前代码包含共享世界地表 EVA、manual 飞行、飞行助手、殖民地六边区块、机库拖放装配、深空信号、全星系卫星网络，以及 **CosmPerf 性能监测/场景/基线比较器**。Windows v0.2.0 发布包对应更早的源码版本。
+当前源码的单机测试版从主菜单进入沙盒、Foundry-1 进度模式或已有存档。首次游玩可在暂停菜单打开飞行指南。下方 Windows v0.2.0 下载对应早期版本。
 
 | 项目 | 状态 |
 |---|---|
 | 引擎 | Unreal Engine 5.8 / MSVC 14.44 / Windows 10–11 |
 | 世界 | `/Engine/Maps/Entry` 共用入口，运行时进入太空或独立地表场景。模拟使用双精度宇宙坐标。 |
 | 飞行 | rails 解析推进轨道。manual 使用双精度积分，按在船部件和剩余燃料计算湿质心，支持偏置推力引起的船体转动。 |
-| EVA | 共享世界地表出舱、步行、跳跃和登船已实现。太空自由飞行和舱内移动处于设计阶段。 |
-| 殖民地 | 六边区块、归属/勘测/路线、库存与生产、3D tile/区块近景、AIM、11 种 stock building 摆放、schema 5 存档。 |
+| EVA | 地表步行、跳跃、障碍碰撞，轨道喷气背包飞行和舱门登船。 |
+| 殖民地 | 六边区块、勘测、人口岗位、建站、手动发货、自动货运和本地生产。 |
 | 深空信号 | FSPL/热噪声/大气/等离子/球体遮挡、Dijkstra 中继、雷达站、地图信号线、卫星网络压力测试。 |
-| 存档 | 世界存档写入 schema 5，兼容读取 schema 1–4。独立地表火箭支持飞行中保存与重启续飞。 |
-| 自动化 | 2026-12-11：`CosmFoundryEditor` 构建通过；编辑器 **83/83**、玩法基线 **22/22**、飞行回归 **18/18**、性能场景 **26/26**。覆盖飞行助手、RCS/对接、殖民地、VAB、地图、信号、卫星样式和性能回归。 |
+| 存档 | 世界格式 6，兼容读取 1–5。保留进度、船员、通信、基地、能源、损伤、对接和飞控任务。 |
+| 自动化 | 编辑器、玩法基线、飞行和成品包分别验收。运行方法见 [构建与测试](Docs/BUILD_AND_TEST.md)。 |
 | 性能监测 | `CosmPerf` 三档模式（Off/Counters/Trace）；Time/Origin/Orbital/Vessel/PQS/Colony 埋点；11 个场景、26 个运行点（PERF-002 含 10,000 条记录）；同机基线 + 阈值比较器；CI `Performance Smoke` run `48301322485` 通过。详见 [交接文档](Docs/Performance/HANDOFF.md)。 |
-| 初始 Demo | `BASE → VAB → LAUNCH → Y 基地视角` 可运行；`CosmDemoExperience` 可自动跑雷达殖民地→区块建造→地图/SAS→120 卫星网络→清理。 |
+| 新游戏 | 沙盒从赤道基地自由建造。进度模式从大气观测开始，经轨道勘测、载人建站和货运，用本地制造的零件再次发射。 |
 | Release | **v0.2.0**：首个 Windows 可运行包（Development 配置，保留开发版 HUD） |
 | 模块文档 | 9 个一级模块 × 5 份文档，CI 校验通过 |
+## 首次游玩
+
+启动 `LaunchGame.cmd`，选择进度模式。按 `B` 进入机库，检查默认科研火箭并发射。保持供电，飞越 10 km 并回传观测数据。在任务面板使用研究点解锁轨道勘测。失联时可等待链路恢复，或安全着陆后回收资料。按 `Esc` 可重试最近的发射。
+
+- [主菜单、暂停与存档](Docs/PLAY_MENU.md) · [Foundry-1 任务与资源](Docs/Career.md)
+- [飞行助手、返航和接地判定](Docs/FlightOperations.md) · [电力、受损和对接调拨](Docs/VESSEL_SYSTEMS.md) · [通信与遥控](Docs/Modules/09_SignalSystem/CAREER.md)
 
 ### 近期完成
 
@@ -38,7 +44,7 @@
 - 世界飞控按船推进有限点火和自动转移。回归覆盖从 VAB 发射台起飞、进入 Foundry-1 停泊轨道，再到 Dustmoon 捕获，也验证了换船后原船继续执行转移。
 - 本地内容包支持零件、飞船配方、星系和建筑。世界恢复按稳定 ID 和包版本解析引用。
 - 飞行助手：按 `0` 打开面板，可把圆化、远近点和倾角排成机动节点队列；行星际转移搜索出发窗口，`6` 预览、`7` 执行。着陆面板可预测落点/接地速度并执行定点软着陆。地图选中另一艘船后可自动交会，进入 2 km 后由 RCS 对准兼容端口并自动对接。新增地表测绘巡航、任务脚本、可选仪表和按船飞行记录。
-- 殖民地区块 P1/P2/P3：测地六边形网格、只读区块属性、建站与相邻扩张、自由放置校验、路线连通、独立 3D 殖民地视图（`Q`）和 schema 5 存档落地；地图、着陆点和殖民地共用同一套区块 ID。P2 增加区块库存、建筑生产/消耗/存储、矿床扣减、施工成本、缺料停机、相邻/路线容量与延迟输送；P3 增加 Mod 规则集注册、按星球规则集/跨度、系统地图殖民地标记、宇宙时间驱动的后台勘测和跨场景殖民地快照。
+- 殖民地区块 P1/P2/P3：测地六边形网格、只读区块属性、建站与相邻扩张、自由放置校验、路线连通、独立 3D 殖民地视图（`Q`）和区块持久化；地图、着陆点和殖民地共用同一套区块 ID。P2 增加区块库存、建筑生产/消耗/存储、矿床扣减、施工成本、缺料停机、相邻/路线容量与延迟输送；P3 增加 Mod 规则集注册、按星球规则集/跨度、系统地图殖民地标记、宇宙时间驱动的后台勘测和跨场景殖民地快照。
 - 深空信号插件 `CosmSignal`：链路预算、遮挡、中继路由、地面站/雷达、地图信号线、S/OPT 天线，以及 `CosmSignalSatelliteStress` 全星系卫星压力测试。
 - 性能监测系统：`CosmPerf` 统一采集/导出，覆盖 Time、Origin、Orbital、Vessel、PQS、Colony；11 个场景/26 个运行点通过，含 PERF-002 的 10,000 条轨道记录、100000× warp cap、Dustmoon 自动转移、10/50/200 次 origin rebase；同机基线与阈值比较器已接入。详见 [性能交接文档](Docs/Performance/HANDOFF.md) 和 [性能测试计划](Tests/PerformancePlan.md)。
 - `CosmDemoExperience` 自动 Demo：雷达殖民地 → 区块 CMD/Solar 建造 → 地图/SAS → 120 卫星网络 → 清理，连续两次 `failures=0`；完整流程见 [Demo 流程](Docs/DEMO_FLOW.md)。
@@ -143,11 +149,11 @@ UPlanetDefinition
 - 海洋球、海岸颜色、气候/生物群系；
 - 太空场景近地飞行、着陆和地表 EVA 默认共用 PQS。独立地表场景使用局部地形进行兼容飞行与存档恢复。
 
-### 地表 EVA
+### 地表与轨道 EVA
 
 飞船着陆后，按 `E` 或 `Enter` 在同一个世界生成舱外角色。使用 `WASD` 步行、空格跳跃。按 `F` 或 `V` 登船时，先把控制权和浮动原点焦点交回原船，再回收舱外角色。
 
-出舱和登船的控制交接可复用于未来的太空 EVA 和舱内角色。太空方案包含舱门速度继承，以及按相对距离和速度判定登船。EVA 期间保存时，读档会恢复原船控制。[EVA 设计与验证](Docs/EVA_Design.md)
+轨道出舱继承舱门速度。使用喷气背包靠近原船舱门并降低相对速度后登船。EVA 期间保存时，读档恢复原船控制。详见 [EVA 设计与验证](Docs/EVA_Design.md)。
 
 ### 飞船与 VAB
 
@@ -202,7 +208,7 @@ UPlanetDefinition
 
 ### 存档
 
-世界存档写入 schema 4，兼容 schema 1–3。VAB JSON 配方继续使用 schema 1。
+世界存档写入 schema 6，兼容 schema 1–5。VAB JSON 配方继续使用 schema 1。
 
 - 太空存档记录宇宙时间、星系、内容包版本、天体轨道以及飞船和建筑。飞船状态包含实例 GUID、参考天体、历元、位姿、速度、分级、燃料和装配。
 - 独立地表存档可恢复同一枚火箭的切平面位姿、速度、姿态、油门、分级、燃料和控制权。
@@ -294,21 +300,22 @@ Equator Base（日面赤道陆地）
 .\LaunchGame.cmd
 ```
 
-场景菜单包括轨道、PQS、固定 LOD、多星球巡测、再入、着陆探针和初始 Demo。
+默认打开游戏主菜单，启用声音和有限燃料。开发场景选择器使用 `-Scenario menu`，包括轨道、PQS、固定 LOD、多星球巡测、再入、着陆探针和初始 Demo。
 
-源码更新后用 `LaunchGame.cmd -Scenario normal -BuildFirst` 构建并启动当前代码。
+源码更新后用 `LaunchGame.cmd -Scenario title -BuildFirst` 构建并启动当前代码。
 
 也可以直接指定：
 
 ```powershell
 .\LaunchGame.cmd -Scenario demo
 .\LaunchGame.cmd -Scenario normal
+.\LaunchGame.cmd -Scenario career
 .\LaunchGame.cmd -Scenario pqs
 .\LaunchGame.cmd -Scenario tour
 .\LaunchGame.cmd -Scenario reentry
 ```
 
-等价手工启动：
+直接启动开发演示的等价命令如下。
 
 ```powershell
 & (Join-Path $env:UE_5_8_ROOT 'Engine\Binaries\Win64\UnrealEditor.exe') `
@@ -322,21 +329,25 @@ Equator Base（日面赤道陆地）
 
 | 按键 | 功能 |
 |---|---|
+| `Esc` | 暂停、设置、存档、重试最近一次发射、查看飞行指南 |
+| `F6` / `Shift+F6` | 快速保存 / 确认读取快速存档 |
+| `←` / `→` | 手动飞行偏航 |
+| `3` | 从卫星停泊轨道规划并执行有限点火返航 |
 | `F10` | 运行时架构调试器 |
 | `M` | 3D 系统地图 |
 | `B` | 打开/关闭 VAB 机库（需在飞船内） |
 | `CONSOLE` 按钮 / `Backspace` | 右下 `CONTROLS` 旁临时按钮或快捷键打开内置命令面板；输入命令回车执行，`CLOSE` 关闭 |
 | `Q` | 任何时候打开殖民地 3D 视图（默认主基地近景）；区块近景时按 `Q` 返回整星球 tile 视角，tile 视角再按 `Q` 关闭 |
-| `F7` | 在当前火箭/发射场/EVA 附近生成 1 个混合功能区块、8 座功能建筑，直接摆在星球地表 |
+| `F7` | 沙盒中在当前火箭/发射场/EVA 附近生成 1 个混合功能区块、8 座功能建筑，直接摆在星球地表 |
 | `LOOK L / LOOK R` | 切换鼠标观察键；飞行控制面板、机库顶栏、殖民地面板都有该选项 |
 | 点击殖民地区块 | 只选中区块并显示属性，不自动移动相机；点击 `AIM AT COLONY` 后才进入区块近景 |
 | `BACK TO TILES` / `R` | 从区块近景回到整星球 tile 视角并恢复六边形网格 |
 | `AIM AT COLONY` | 把相机移动到选中区块的建筑中心近景 |
 | `V` | 接管飞船 / 切换飞船相机或地表载具 / 从 EVA 登船 |
-| `L` | 近表面辅助着陆并进入地表 EVA |
-| `E` / `Enter` | 着陆后出舱 |
+| `L` | 请求动力着陆，目标为当前星下点 |
+| `E` / `Enter` | 安全着陆后或符合条件的在轨飞行中出舱 |
 | `F` | 共享世界 EVA 时登回原船 |
-| `Y` | Demo：把视角切回赤道基地 |
+| `Y` | 切回基地，原船继续飞行 |
 | `Z` | rails / manual |
 | `T` | SAS 开关 / 循环；系统地图中同样对 `PreMapPawn` 生效 |
 | `Space` | 飞船分级 / EVA 跳跃 |
@@ -357,6 +368,7 @@ Equator Base（日面赤道陆地）
 
 | 参数 | 作用 |
 |---|---|
+| `-CosmCareer` | 直达 Foundry-1 进度模式 |
 | `-CosmDemoBase` | 启动初始 Demo（日面赤道基地） |
 | `-CosmInfiniteFuel` | 调试：燃料每 tick 补满 |
 | `-CosmStartBody=Vesper -CosmStartAlt=80` | 单天体快速 QA 探针 |
@@ -501,14 +513,14 @@ CosmFoundry/
 ## 已知限制
 
 1. `ACosmPlayerController` 仍偏大，后续按 Input/Camera、Map、Transfer、NodeBurn、Surface、VAB 拆分。
-2. 地表 EVA 使用行星高度采样。船体和基地障碍物碰撞、舱门交互、太空自由飞行和舱内移动待实现。
-3. 殖民地库存/生产/输送/停机已落地，但统一资源容器、飞船 EC 与任务系统仍是骨架。
+2. EVA 使用保守的障碍包络，舱内移动待实现。
+3. 首条进度任务在 Foundry-1 进行。对接组允许一艘主船连接多艘从船，端口独占。
 4. 已覆盖发射台至 Dustmoon 捕获。跨行星转移窗口与多级机动节点仍需扩大验证范围。
 5. 低空 PQS 抖动、割裂、地平线裁剪及大气显示衔接仍需专项验证。
 6. 统一环境光照、机库 gizmo 后续能力、完整 4K 性能及全流程大气再入仍待完善或验证。
 7. 轨道采用 patched conics 单 SOI 二体模型。
 8. Steam Workshop 的发布、订阅和下载待接入。
-9. manual 以整船积分为主体。逐件独立运动、接头约束和局部断裂待接入。
+9. manual 以整船积分为主体。单船记录一次局部结构失效，对接状态保留端口。
 10. 性能 CI 目前只跑 4 个 Perf API 测试 + `PERF-003`；完整 25 个场景点仍需 nightly/手动执行。
 11. VBox 内的 `CosmFoundry-UE58` runner 因 VirtualBox hardening 启动失败，当前 CI 使用同机临时 self-hosted runner；VM runner 修复后再恢复。
 12. packaged 600 帧 baseline（`PERF-001`）本轮未重跑；`PERF-000` 是 WorldSmoke，不能替代。

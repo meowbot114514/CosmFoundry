@@ -319,6 +319,10 @@ namespace CosmSignal
 		const TArray<FCosmSignalBody>& Bodies)
 	{
 		FCosmSignalLink Best;
+		if (!A.bPowered || !B.bPowered)
+		{
+			return Best;
+		}
 		Best.bValid = false;
 		FCosmSignalLink Blocked;
 		Blocked.bOccluded = false;
@@ -571,6 +575,40 @@ namespace CosmSignal
 				: FMath::Min(Route.DataRateBps, Link.DataRateBps);
 		}
 		return Route;
+	}
+
+	bool HasCommandChannel(
+		const FCosmSignalRoute& Route, const TArray<FCosmSignalTerminal>& Terminals,
+		const TArray<FCosmSignalBody>& Bodies)
+	{
+		if (!Route.bConnected || Route.Path.Num() < 2)
+		{
+			return false;
+		}
+		const auto FindTerminal = [&Terminals](FName Id)
+		{
+			return Terminals.FindByPredicate([Id](const FCosmSignalTerminal& Terminal)
+			{
+				return Terminal.Id == Id;
+			});
+		};
+		const FCosmSignalTerminal* From = FindTerminal(Route.Path.Last());
+		if (!From || !From->bGroundStation)
+		{
+			return false;
+		}
+		// Radio budgets are directional. A valid science downlink by itself
+		// does not imply the same spacecraft can receive a command.
+		for (int32 Index = Route.Path.Num() - 2; Index >= 0; --Index)
+		{
+			const FCosmSignalTerminal* To = FindTerminal(Route.Path[Index]);
+			if (!To || (Index > 0 && !To->CanRelay()) || !EvaluateLink(*From, *To, Bodies).bValid)
+			{
+				return false;
+			}
+			From = To;
+		}
+		return true;
 	}
 
 	void FindRoutesToGround(

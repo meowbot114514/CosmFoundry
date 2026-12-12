@@ -6,6 +6,7 @@
 class AActor;
 class USceneComponent;
 class UStaticMeshComponent;
+class UStaticMesh;
 
 /**
  * Runtime vessel assembly helpers.
@@ -18,6 +19,8 @@ class UStaticMeshComponent;
  */
 namespace CosmVesselAssembler
 {
+	/** Use the same custom mesh or stock primitive for an independently detached part. */
+	UStaticMesh* GetPartMesh(const UPartDefinition& Part);
 	/** Two-stage launch vehicle (booster + upper stage + command pod). */
 	COSMVESSEL_API UVesselDefinition* CreateDemoRocket(UObject* Outer);
 

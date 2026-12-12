@@ -174,6 +174,9 @@ public:
 	 * on an ocean tile. Cached after the first resolve.
 	 */
 	bool PlaceSunlitEquatorBase();
+	/** Unit vector in the home planet's local frame. Zero denotes an unset site. */
+	FVector CaptureSiteDirection() const;
+	void RestoreSiteDirection(const FVector& Direction);
 	bool GetBasePadWorld(
 		FVector& OutLoc, FVector& OutUp, FVector& OutForward) const;
 	bool HasHangar() const { return Hangar != nullptr; }
@@ -345,6 +348,7 @@ private:
 		const FVector& LocalDir, FVector& OutWorldPos,
 		FRotator& OutRot, FVector& OutWorldUp) const;
 	bool PlaceBaseHangarAtSelectedSite();
+	void ClearSiteHangars();
 	bool FindSunlitEquatorSite(
 		double& OutLatDeg, double& OutLonDeg, FString& OutLog) const;
 	void RebuildPreview();

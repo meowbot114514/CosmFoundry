@@ -171,6 +171,9 @@ class COSMFOUNDRY_API UCosmSessionSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	/** Forget the previous launch, landing and craft when a new world is selected. */
+	void ResetForNewGame();
+
 	/** True while the separate surface world is running. */
 	UPROPERTY(BlueprintReadWrite, Category = "Session")
 	bool bSurfaceMode = false;

@@ -42,6 +42,8 @@
 #include "CosmPlanetActor.h"
 #include "CosmPlanetTypes.h"
 #include "CosmPlayerController.h"
+#include "CosmPlayMenuSubsystem.h"
+#include "CosmSessionStart.h"
 #include "CosmSaveGame.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmSessionSubsystem.h"
@@ -220,7 +222,8 @@ void ACosmFoundryGameMode::InitGame(const FString& MapName, const FString& Optio
 			Save->BindPendingSurfaceSession();
 		}
 		// Dev switch for smoke tests: boot straight into a default surface site.
-		if (!Session->Landing.bValid && FParse::Param(FCommandLine::Get(), TEXT("CosmSurface")))
+		if (CosmSessionStart::ShouldOpenTestSurface(UCosmPlayMenuSubsystem::IsNewBaseSession(*GetWorld()),
+			Session->Landing.bValid, FCommandLine::Get()))
 		{
 			Session->Landing = MakeDefaultLandingSite();
 			Session->bSurfaceMode = true;

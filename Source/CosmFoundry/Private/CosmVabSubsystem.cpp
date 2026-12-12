@@ -1,4 +1,5 @@
 #include "CosmVabSubsystem.h"
+#include "CosmCareerSubsystem.h"
 
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmContentCatalog.h"
@@ -287,12 +288,16 @@ bool UCosmVabSubsystem::EnterVab(ACosmPlayerController* InPC)
 
 	PC = InPC;
 	SourceVessel = Vessel;
-	LoadCatalog();
-	// A shed kept after a previous rollout is replaced by the new one.
-	for (TActorIterator<ACosmVabHangar> It(World); It; ++It)
+	if (const auto* Career = InPC->GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>();
+		Career && Career->IsEnabled())
 	{
-		It->Destroy();
+		LocalDirToLatLon(Career->GetState().HangarDir, CustomSiteLatDeg, CustomSiteLonDeg);
+		bUseCustomSite = true;
+		SelectedSite = NumVabSites;
+		bEnforceColonyLaunchParts = Career->RequiresParts();
 	}
+	LoadCatalog();
+	ClearSiteHangars();
 	BuildDefaultCraft();
 
 	FVector Up = FVector::UpVector;
@@ -966,6 +971,12 @@ FString UCosmVabSubsystem::GetSelectedSiteText() const
 
 void UCosmVabSubsystem::SetLaunchSite(int32 Index)
 {
+	if (GetWorld() && GetWorld()->GetGameInstance()
+		&& GetWorld()->GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>()->IsEnabled())
+	{
+		Notify(TEXT("The flight program launches from the home district."), true);
+		return;
+	}
 	if (Index < 0 || Index >= NumVabSites)
 	{
 		return;
@@ -1054,6 +1065,33 @@ bool UCosmVabSubsystem::PlaceBaseHangar(const FString& SiteName)
 		LocateHomeBody();
 	}
 	return PlaceBaseHangarAtSelectedSite();
+}
+
+FVector UCosmVabSubsystem::CaptureSiteDirection() const
+{
+	FVector Direction;
+	return GetSelectedSiteLocalDir(Direction) ? Direction : FVector::ZeroVector;
+}
+
+void UCosmVabSubsystem::ClearSiteHangars()
+{
+	// A shed retained after rollout is body-anchored and no longer held by Hangar.
+	for (TActorIterator<ACosmVabHangar> It(GetWorld()); It; ++It)
+	{
+		It->Destroy();
+	}
+	Hangar = nullptr;
+}
+
+void UCosmVabSubsystem::RestoreSiteDirection(const FVector& Direction)
+{
+	ClearSiteHangars();
+	bEnforceColonyLaunchParts = false;
+	bUseCustomSite = Direction.IsNormalized();
+	SelectedSite = bUseCustomSite ? NumVabSites : 0;
+	if (!bUseCustomSite) { return; }
+	LocalDirToLatLon(Direction, CustomSiteLatDeg, CustomSiteLonDeg);
+	PlaceSunlitEquatorBase();
 }
 
 bool UCosmVabSubsystem::PlaceSunlitEquatorBase()
@@ -1192,6 +1230,9 @@ bool UCosmVabSubsystem::FindSunlitEquatorSite(
 		double Score = TNumericLimits<double>::Max();
 	};
 	FCandidate Best;
+	auto* Districts = World->GetSubsystem<UCosmColonySubsystem>();
+	const auto* Controller = Cast<ACosmPlayerController>(World->GetFirstPlayerController());
+	const bool bCareerStart = Controller && Controller->IsStartingCareer();
 	const double MaxLonOffsetDeg = 75.0;
 	auto ScanPass = [&](double MaxHeightAboveSeaM)
 	{
@@ -1225,6 +1266,14 @@ bool UCosmVabSubsystem::FindSunlitEquatorSite(
 						+ HeightAboveSeaM * 0.01;
 					if (Score < Best.Score)
 					{
+						// A sunny point may be a tiny island inside a non-buildable ocean tile.
+						FCosmTileAttributes District;
+						if (bCareerStart && (!Districts || !Districts->GetTileAttributesAtDir(Planet, Dir, District)
+							|| District.Terrain == ECosmTileTerrain::Ocean
+							|| District.AreaM2 * District.BuildableFraction * 0.6 < 1200.0))
+						{
+							continue;
+						}
 						Best.Dir = Dir;
 						Best.HeightM = HeightM;
 						Best.Score = Score;
@@ -1381,6 +1430,38 @@ void UCosmVabSubsystem::BuildDefaultCraft()
 		CosmVesselAssembler::CreateCatalogRocket(this, Config))
 	{
 		RebuildFromDefinition(*Def, true);
+		if (auto* Instance = GetWorld()->GetGameInstance();
+			Instance && Instance->GetSubsystem<UCosmCareerSubsystem>()->IsEnabled())
+		{
+			const int32 Pod = Parts.IndexOfByPredicate([](const FCosmVabPart& P)
+			{
+				return P.Part && P.Part->CrewCapacity > 0;
+			});
+			if (Pod != INDEX_NONE)
+			{
+				// Balance the 25 kg radio with two batteries and the thermometer.
+				// Explicit radial links keep all instruments on the pod during staging.
+				auto Mount = [this, Pod](FName Id, const FVector& OffsetCm)
+				{
+					UPartDefinition* Part = CreateCatalogPart(Id);
+					if (!Part) { return; }
+					auto& Mounted = Parts.AddDefaulted_GetRef();
+					Mounted.Part = Part;
+					Mounted.PartId = Id;
+					Mounted.Stage = Parts[Pod].Stage;
+					Mounted.Parent = Pod;
+					Mounted.ParentAttach = ECosmVabAttach::Radial;
+					Mounted.Transform = FTransform(FQuat::Identity,
+						Parts[Pod].Transform.GetLocation() + OffsetCm, Part->MeshScaleM);
+				};
+				Mount(TEXT("antenna_omni"), FVector(96, 0, 0));
+				Mount(TEXT("battery_s"), FVector(-96, 0, 21));
+				Mount(TEXT("battery_s"), FVector(-96, 0, -21));
+				Mount(TEXT("thermo"), FVector(-96, 0, 0));
+				Mount(TEXT("solar_s"), FVector(0, -108, 0));
+				Mount(TEXT("solar_s"), FVector(0, 108, 0));
+			}
+		}
 		CraftName = Config.CraftName;
 		UndoStack.Reset();
 		RedoStack.Reset();
@@ -3913,7 +3994,11 @@ void UCosmVabSubsystem::FinishLaunch()
 	UCosmColonySubsystem* LaunchColony = nullptr;
 	FName BodyName;
 	FGuid LaunchRequestId;
-	if (bEnforceColonyLaunchParts)
+	UCosmCareerSubsystem* Career = World->GetGameInstance()
+		? World->GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>() : nullptr;
+	const bool bProgram = Career && Career->IsEnabled();
+	FCosmCareerLaunch Manifest;
+	if (bProgram || bEnforceColonyLaunchParts)
 	{
 		LaunchColony = World->GetSubsystem<UCosmColonySubsystem>();
 		ACosmPlanetActor* Planet = nullptr;
@@ -3928,8 +4013,20 @@ void UCosmVabSubsystem::FinishLaunch()
 		BodyName = LaunchColony->GetBodyName(Planet);
 		LaunchRequestId = FGuid::NewGuid();
 		const double RequiredParts = ComputeLaunchPartsCost();
+		if (bProgram)
+		{
+			if (!Career->PrepareLaunch(*Definition, PadTileId, RequiredParts, Manifest, ReserveError))
+			{
+				Notify(ReserveError, true);
+				return;
+			}
+		}
+		else
+		{
+			Manifest.Supplies.Add(TEXT("Parts"), RequiredParts);
+		}
 		if (!LaunchColony->ReserveStock(Planet, PadTileId.CellIndex, LaunchRequestId,
-			TEXT("VabLaunch"), { { TEXT("Parts"), RequiredParts } }, ReserveError))
+			TEXT("VabLaunch"), Manifest.Supplies, ReserveError))
 		{
 			Notify(ReserveError, true);
 			return;
@@ -3954,7 +4051,7 @@ void UCosmVabSubsystem::FinishLaunch()
 	if (LaunchColony)
 	{
 		FString CommitError;
-		if (!IsValid(NewVessel) || !LaunchColony->CommitReservation(BodyName, LaunchRequestId, CommitError))
+		if (!IsValid(NewVessel) || !LaunchColony->CommitReservation(BodyName, LaunchRequestId, CommitError, Manifest.Crew))
 		{
 			LaunchColony->ReleaseReservation(BodyName, LaunchRequestId);
 			if (IsValid(NewVessel))
@@ -3984,6 +4081,7 @@ void UCosmVabSubsystem::FinishLaunch()
 		FRotationMatrix::MakeFromXZ(PadForward, PadUp).Rotator());
 	NewVessel->SetGroundContact(Info.Handle, RelPosM.Size(), 0.0);
 	NewVessel->SetLandedSleep(true);
+	if (bProgram) { Career->RecordLaunch(*NewVessel, Manifest); }
 	NewVessel->SetCameraWorldClamp(
 		Origin->ToWorldCm(Info.UniPosM),
 		(Info.SurfaceRadiusM + 5.0) * 100.0);

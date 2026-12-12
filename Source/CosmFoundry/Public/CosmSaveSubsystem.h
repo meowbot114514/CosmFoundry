@@ -45,6 +45,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Cosm|Save")
 	TArray<FString> ListSlots() const;
 
+	FDateTime GetSlotModifiedUtc(const FString& SlotName) const;
+
 	UFUNCTION(BlueprintPure, Category = "Cosm|Save")
 	bool DoesSlotExist(const FString& SlotName) const;
 

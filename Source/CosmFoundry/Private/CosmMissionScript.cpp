@@ -1,6 +1,7 @@
 #include "CosmMissionScript.h"
 
 #include "CosmCheats.h"
+#include "CosmCommandAuthority.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmFlightRecorderSubsystem.h"
 #include "CosmOrbitOperation.h"
@@ -132,6 +133,7 @@ FString FCosmMissionScript::Describe() const
 
 bool UCosmFlightControlSubsystem::StartMissionScript(AVessel& Vessel, const FString& Text, FString& Error)
 {
+	if (!CosmCommandAuthority::CanCommand(Vessel)) { Error = TEXT("No command link"); return false; }
 	const FCosmVesselFlightState& S = ReadState(&Vessel);
 	if (S.HasRunningScript() || S.HasGuidanceTask() || S.bNodeBurnActive || S.bAutoTransferActive || S.bWarpToTargetActive ||
 		S.ActiveManeuverNode.bValid || S.CompletedBurn || S.bMissionMoonEnroute || S.bMissionReturnEnroute)
