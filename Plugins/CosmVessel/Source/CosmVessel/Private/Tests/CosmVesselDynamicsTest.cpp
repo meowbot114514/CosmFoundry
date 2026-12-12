@@ -40,15 +40,15 @@ bool FCosmManualDynamicsParityTest::RunTest(const FString& Parameters)
 	const double StepDurationsSec[] = {1.0 / 120.0, 1.0 / 240.0, 1.0 / 240.0};
 	for (int32 Frame = 0; Frame < 600; ++Frame)
 	{
-		for (const double StepSec : StepDurationsSec)
+		for (const double SliceDurationSec : StepDurationsSec)
 		{
-			const FCosmVesselIntegrationSlice Slice = FCosmVesselDynamics::MakeManualSlice(StepSec, false);
+			const FCosmVesselIntegrationSlice Slice = FCosmVesselDynamics::MakeManualSlice(SliceDurationSec, false);
 			FCosmVesselDynamics::AdvanceTranslation(PositionM, VelocityMps, AccelerationMps2, Slice.GetTranslationSubstepSec());
 			const TOptional<FQuat> LocalRotation = FCosmVesselDynamics::AdvanceRotation(
 				AngularVelocityRadPerSec, TorqueNm, InertiaDiagonalKgM2, false, Slice.DurationSec);
 			Attitude = Attitude * LocalRotation.Get(FQuat::Identity);
-			ElapsedSec += StepSec;
-			SumSquaredSubstepsSec2 += StepSec * StepSec;
+			ElapsedSec += SliceDurationSec;
+			SumSquaredSubstepsSec2 += SliceDurationSec * SliceDurationSec;
 		}
 		const double EulerDisplacementFactorSec2 = 0.5 * (FMath::Square(ElapsedSec) + SumSquaredSubstepsSec2);
 		const FVector ExpectedPositionM = InitialPositionM + InitialVelocityMps * ElapsedSec
