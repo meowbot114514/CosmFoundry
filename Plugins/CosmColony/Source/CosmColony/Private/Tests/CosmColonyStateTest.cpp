@@ -105,6 +105,110 @@ namespace
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmExpeditionSettlement,
+	"CosmFoundry.Career.SettlementAndFreight",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmExpeditionSettlement::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("World"), World)) { return false; }
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	UPlanetDefinition* Definition = nullptr;
+	auto* Planet = SpawnTestPlanet(*World, Definition);
+	auto* Colonies = World->GetSubsystem<UCosmColonySubsystem>();
+	if (!TestNotNull(TEXT("Colony planet"), Planet) || !TestNotNull(TEXT("Subsystem"), Colonies))
+	{
+		return false;
+	}
+	const FName BodyName = Colonies->GetBodyName(Planet);
+	const auto* Grid = Colonies->GetGrid(Planet);
+	if (!TestNotNull(TEXT("District grid"), Grid)) { return false; }
+	const FCosmTileId Home{ Grid->GetFrequency(), 0 };
+	const FCosmTileId Mine{ Grid->GetFrequency(), FindNonAdjacentRouteEnd(*Grid, 0, Grid->GetNeighbor(0, 0)) };
+	auto Prefab = [World](FName Id) { return UCosmBuildManager::CreateStockBuilding(World, Id); };
+	const TArray<const UBuildingDefinition*> BaseKit{ Prefab(TEXT("Habitat")), Prefab(TEXT("Solar")),
+		Prefab(TEXT("WaterExtractor")), Prefab(TEXT("ProductionZone")), Prefab(TEXT("ResearchLab")) };
+	const TArray<const UBuildingDefinition*> OutpostKit{ Prefab(TEXT("Habitat")), Prefab(TEXT("Solar")),
+		Prefab(TEXT("Mine")), Prefab(TEXT("TransportLauncher")) };
+	FName Base, Outpost;
+	FString Error;
+	TestFalse(TEXT("Reject an oversized crew before founding"), Colonies->DeployDistrict(
+		Planet, Home, BaseKit, 17, Base, Error));
+	TestEqual(TEXT("No partial settlement remains"), Colonies->GetBodySummary(BodyName).ColonyCount, 0);
+	TestTrue(TEXT("Publishing orbital data reveals without claiming"),
+		Colonies->RecordOrbitalSurvey(Planet, Mine) && Colonies->RecordOrbitalSurvey(Planet, Mine)
+		&& Colonies->GetBodySummary(BodyName).SurveyedCount == 1
+		&& Colonies->GetTileState(Planet, Mine.CellIndex)->ColonyId.IsNone());
+	const FGuid Rollout = FGuid::NewGuid();
+	if (!TestTrue(TEXT("Build the home base"), Colonies->DeployDistrict(Planet, Home, BaseKit, 16, Base, Error))
+		|| !TestTrue(TEXT("Reserve rollout stock"), Colonies->ReserveStock(Planet, Home.CellIndex, Rollout,
+			TEXT("VabLaunch"), { { TEXT("Water"), 47.0 } }, Error))
+		|| !TestFalse(TEXT("Prevent overbooking"), Colonies->CommitReservation(BodyName, Rollout, Error, 17))
+		|| !TestEqual(TEXT("Failed boarding keeps propellant"), Colonies->GetTileState(Planet, Home.CellIndex)
+			->Inventory.FindRef(TEXT("Water")), 100.0)
+		|| !TestTrue(TEXT("Board one worker"), Colonies->CommitReservation(BodyName, Rollout, Error, 1))
+		|| !TestTrue(TEXT("Retry same rollout"), Colonies->CommitReservation(BodyName, Rollout, Error, 1)))
+	{
+		AddError(Error);
+		return false;
+	}
+	auto* CommandCenter = Prefab(TEXT("CommandCenter"));
+	if (!TestNotNull(TEXT("Command center prefab"), CommandCenter)) { return false; }
+	const FCosmTileId Adjacent{ Grid->GetFrequency(), Grid->GetNeighbor(0, 0) };
+	Colonies->SetExpeditionSite(BodyName, Adjacent);
+	TestFalse(TEXT("Cannot expand into an adjacent reserved site"),
+		Colonies->ClaimTile(Planet, Adjacent.CellIndex, Base, Error));
+	Colonies->SetExpeditionSite(BodyName, Mine);
+	TestTrue(TEXT("Changing the reservation frees the previous district"),
+		Colonies->ValidateBuildingPlacement(Planet, Adjacent.CellIndex, *CommandCenter, Error));
+	FName Other;
+	TestFalse(TEXT("A failed mission deployment does not release its site"),
+		Colonies->DeployDistrict(Planet, Mine, OutpostKit, 17, Other, Error));
+	TestFalse(TEXT("Free command centers cannot occupy the survey target"),
+		Colonies->SubmitBuildingPlacement(Planet, Mine.CellIndex, FGuid::NewGuid(), *CommandCenter, Other, Error));
+	TestFalse(TEXT("Direct colony founding also respects the reservation"),
+		Colonies->FoundColony(Planet, Mine.CellIndex, FGuid::NewGuid(), Other, Error));
+	if (!TestTrue(TEXT("A crewed expedition can settle its reserved site"),
+		Colonies->DeployDistrict(Planet, Mine, OutpostKit, 1, Outpost, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	Colonies->SetExpeditionSite(NAME_None, {});
+	TestEqual(TEXT("Single propellant debit"), Colonies->GetTileState(Planet, Home.CellIndex)
+		->Inventory.FindRef(TEXT("Water")), 53.0);
+	FName Duplicate;
+	TestFalse(TEXT("The same district cannot be deployed twice"), Colonies->DeployDistrict(
+		Planet, Mine, OutpostKit, 1, Duplicate, Error));
+	TestEqual(TEXT("Population is conserved"), Colonies->FindColony(Planet, Base)->Population.ResidentPop
+		+ Colonies->FindColony(Planet, Outpost)->Population.ResidentPop, 16);
+	Colonies->GetTileState(Planet, Mine.CellIndex)->DepositRemaining.Add(TEXT("Metal"), 500.0);
+	Colonies->SimulateEconomy(100.0);
+	TestTrue(TEXT("Staffed lab can unlock both projects"), Colonies->GetTileAvailableStock(BodyName, Home, TEXT("Research")) >= 60.0);
+	TestEqual(TEXT("No local metal means no parts"), Colonies->GetTileAvailableStock(BodyName, Home, TEXT("Parts")), 0.0);
+	FGuid Lane, Batch;
+	ECosmBlockReason Reason;
+	if (!TestTrue(TEXT("One miner can fund freight"), Colonies->CreateFreightLane(Planet,
+			Mine, Home, TEXT("Metal"), 20.0, 10.0, 20.0, 0.0, Lane, Error)
+		&& Colonies->DispatchFreightBatch(BodyName, Lane, true, Batch, Reason, Error)))
+	{
+		AddError(Error);
+		return false;
+	}
+	Colonies->SimulateEconomy(10.0);
+	TestEqual(TEXT("Manual cargo is excluded from automatic delivery"), Colonies->FindBodyState(BodyName)->FreightLanes[0].AutomaticDeliveryUnits, 0.0);
+	TestTrue(TEXT("Completed manual delivery unlocks auto"), Colonies->SetFreightLaneAuto(BodyName, Lane, true, Error));
+	const FCosmColonySnapshot Snapshot = Colonies->CaptureSnapshot();
+	Colonies->RestoreSnapshot(Snapshot);
+	Colonies->SimulateEconomy(50.0);
+	TestTrue(TEXT("Automatic deliveries resume after reload"), Colonies->FindBodyState(BodyName)->FreightLanes[0].AutomaticDeliveryUnits >= 20.0);
+	TestTrue(TEXT("Factory output survives the save boundary"),
+		Colonies->GetTileState(Planet, Home.CellIndex)->ProducedUnits.FindRef(TEXT("Parts")) >= 40.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmColonyFoundAndClaimTest,
 	"CosmFoundry.Colony.FoundAndClaim",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
