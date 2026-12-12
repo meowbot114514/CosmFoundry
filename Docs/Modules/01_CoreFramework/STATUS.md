@@ -16,6 +16,7 @@
 - `ACosmFoundryGameMode`：按 `bSurfaceMode` 启动太空/地表层。
 - **全局存档/读档**：`UCosmSaveGame` + `UCosmSaveSubsystem`，保存时间、全部天体根数、**全部独立飞行器**（位置/速度/级数/燃料/零件表/DecouplerLinks）、VAB、landing/handoff；临时 slot + replace；未知 format/schema 拒绝。
 - **存档入口**：`CosmQuickSave` / `CosmQuickLoad` / `CosmSaveSlot` / `CosmLoadSlot` / `CosmSaveList`，启动 `-CosmLoadSlot=`，QA `-CosmSaveAfter=`。
+- **玩家菜单**：[开局与续玩](../../PLAY_MENU.md) 通过 `UCosmPlayMenuSubsystem` 使用存档接口，支持开局、手动与自动存档、发射台重试、暂停和游戏设置。新局由 `UCosmSessionSubsystem::ResetForNewGame` 清除上一局跨场景记录。
 - **SaveRoundTrip** 自动化测试：写盘、读回、关键字段、多船零件表与 schema 拒绝。
 - 系统地图绘制所有 `AVessel`。点击飞船标记可打开 `SWITCH TO VESSEL / SET AS TARGET / CANCEL` 菜单。后台卫星第一击选中，第二击提升并打开同一菜单。设为目标后显示红色目标框，可用于 SAS Target。切换控制后退出地图。控制台 QA 可使用 `CosmNextVessel`。
 - **按星球 warp 区间**：`UPlanetDefinition` / `FCosmBodyInfo` 增加 `MaxSettledGroundWarpRate`、`MaxAtmosphereWarpRate`、`MaxSpaceWarpRate`、`SafeWarpAltitudeM`；`CosmWarpPolicy` 纯函数决定地面/大气/太空 cap。地面停稳可到 1000x，脱离大气层后安全高度以上可到 1000x，SOI 为恒星时仍可 100,000x。
