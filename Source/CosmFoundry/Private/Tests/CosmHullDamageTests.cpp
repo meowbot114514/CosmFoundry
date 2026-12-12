@@ -23,7 +23,7 @@ bool FCosmLocalFractureTest::RunTest(const FString& Parameters)
 		{
 			auto& Mount = Design->Parts.AddDefaulted_GetRef();
 			Mount.Part = CosmPartCatalog::CreatePart(Design, Id);
-			Mount.RelTransform = FTransform(FQuat::Identity, FVector(0, 0, 200 * Design->Parts.Num()), Mount.Part->MeshScaleM);
+			Mount.RelTransform = FTransform(FQuat::Identity, FVector(0, 0, 200 * Design->Parts.Num()), Mount.Part->Physics.SizeM);
 		}
 		Ship.ApplyCraftDefinition(Design);
 		Ship.RestoreStageFuelState(0, {450.0});

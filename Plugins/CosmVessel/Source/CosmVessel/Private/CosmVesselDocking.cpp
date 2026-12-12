@@ -32,7 +32,7 @@ bool CosmDocking::ReadPort(const UVesselDefinition* Design, int32 FirstStage, in
 	const UPartDefinition* Part = Mount.Part;
 	if (!Part || Mount.Stage < FirstStage || Part->DockingSize.IsNone() || !Part->DockingNormal.IsNormalized()) { return false; }
 	const FQuat Q = Mount.RelTransform.GetRotation();
-	const FVector Stretch = Mount.RelTransform.GetScale3D() / Part->MeshScaleM.GetAbs().ComponentMax(FVector(0.001));
+	const FVector Stretch = Mount.RelTransform.GetScale3D() / Part->GetVisualScaleM().GetAbs().ComponentMax(FVector(0.001));
 	Out = {PartIndex, Part->DockingSize, Mount.RelTransform.GetLocation() / 100.0 + Q.RotateVector(Part->DockingOffsetM * Stretch),
 		Q.RotateVector(Part->DockingNormal)};
 	return true;

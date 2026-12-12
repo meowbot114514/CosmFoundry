@@ -157,12 +157,16 @@ namespace
 			{
 				Part = NewObject<UPartDefinition>(OutDefinition);
 				if (SavedPart.PartId.ToString().Contains(TEXT(":"))
-					|| !FJsonObjectConverter::JsonObjectStringToUStruct(SavedPart.StockGeneratedDefinition, Part, 0, CPF_Transient)
+					|| !FJsonObjectConverter::JsonObjectStringToUStruct(SavedPart.StockGeneratedDefinition, Part, 0, 0)
 					|| Part->PartId != SavedPart.PartId)
 				{
 					OutError = FString::Printf(TEXT("Invalid embedded stock definition '%s'"), *SavedPart.PartId.ToString());
 					return false;
 				}
+				// Schema <= 6 snapshots only carry the flat (transient) fields, so the
+				// import above deliberately does not skip transient properties. Lift
+				// them into the visual/physics split before any consumer reads the part.
+				Part->MigrateLegacyConfig();
 			}
 			else if (!Part)
 			{

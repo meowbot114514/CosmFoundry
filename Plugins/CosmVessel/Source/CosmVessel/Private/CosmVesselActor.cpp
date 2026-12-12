@@ -485,14 +485,16 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		FCosmAeroPart Aero;
 		Aero.RelPosM = Instance.RelTransform.GetLocation() / 100.0;
 		Aero.DimsM = FVector(
-			FMath::Max(Part->MeshScaleM.X, 0.05),
-			FMath::Max(Part->MeshScaleM.Y, 0.05),
-			FMath::Max(Part->MeshScaleM.Z, 0.05));
-		Aero.DryMassKg = Part->DryMassKg;
-		Aero.WingAreaM2 = Part->WingAreaM2;
-		Aero.LiftCoeff = Part->LiftCoefficient;
+			FMath::Max(Part->Physics.SizeM.X, 0.05),
+			FMath::Max(Part->Physics.SizeM.Y, 0.05),
+			FMath::Max(Part->Physics.SizeM.Z, 0.05));
+		Aero.DryMassKg = Part->Physics.DryMassKg;
+		Aero.WingAreaM2 = Part->Physics.WingAreaM2;
+		Aero.LiftCoeff = Part->Physics.LiftCoefficient;
 		Aero.Stage = Instance.Stage;
-		const double BottomM = Aero.RelPosM.Z - Aero.DimsM.Z * 0.5;
+		// Contact uses the physics collision proxy, not the rendered mesh: a
+		// visual swap must not move the ground contact plane.
+		const double BottomM = Aero.RelPosM.Z - Part->Physics.GetProxyExtentM().Z;
 		if (BottomM < LowestZ)
 		{
 			LowestZ = BottomM;
@@ -505,7 +507,7 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		Aero.AxialAreaM2 = UE_DOUBLE_PI * 0.25 * DX * DY;
 		Aero.SideAreaXM2 = DY * DZ;
 		Aero.SideAreaYM2 = DX * DZ;
-		switch (Part->Shape)
+		switch (Part->Physics.AeroShape)
 		{
 		case ECosmPartShape::Cone:
 			Aero.AxialCd = 0.25;
@@ -529,7 +531,7 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 			Aero.SideCd = 0.35;
 			break;
 		}
-		Aero.JointStrengthN = 1.5e6 + 2.5e5 * Part->DryMassKg;
+		Aero.JointStrengthN = 1.5e6 + 2.5e5 * Part->Physics.DryMassKg;
 		if (Part->Category == EPartCategory::Engine)
 		{
 			Aero.JointStrengthN *= 1.2;
@@ -537,8 +539,10 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		AeroParts.Add(Aero);
 	}
 
-	// Clearance is measured from the flight root to the lowest active part.
-	GroundContactClearanceM = FMath::Max(-LowestZ + 0.5, 0.5);
+	// Clearance is measured from the flight root to the lowest active part and is
+	// driven by the physics collision proxy, so a visual swap cannot move it.
+	GroundContactClearanceM = CosmVesselAssembler::ComputeGroundContactClearanceM(
+		*VesselDefinition, CurrentStage);
 
 	DragCube = CosmVesselAero::BuildDragCube(AeroParts);
 
@@ -691,9 +695,10 @@ const TArray<FCosmPartMassState>& AVessel::GetPartMassStates() const
 				{
 					FCosmPartMassState& State = PartMassStates.AddDefaulted_GetRef();
 					State.DefinitionIndex = Index;
-					State.CenterLocalM = Instance.RelTransform.GetLocation() / 100.0;
+					State.CenterLocalM = Instance.RelTransform.GetLocation() / 100.0
+						+ Instance.RelTransform.GetRotation().RotateVector(Part->Physics.CenterOfMassM);
 					State.FuelKg = GetStageFillFraction(Instance.Stage) * FMath::Max(Part->Tank.CapacityKg, 0.0);
-					State.MassKg = FMath::Max(Part->DryMassKg, 0.0) + State.FuelKg;
+					State.MassKg = FMath::Max(Part->Physics.DryMassKg, 0.0) + State.FuelKg;
 				}
 			}
 		}
@@ -715,23 +720,31 @@ void AVessel::BuildMassDistributions()
 			continue;
 		}
 		const FTransform& Transform = Instance.RelTransform;
-		const FVector CenterM = Transform.GetLocation() / 100.0;
-		const FVector Dims = Transform.GetScale3D();
-		const FVector D2 = Dims * Dims;
+		const FVector MountM = Transform.GetLocation() / 100.0;
+		const FVector CenterM = MountM
+			+ Transform.GetRotation().RotateVector(Part->Physics.CenterOfMassM);
 		const FVector X = Transform.GetUnitAxis(EAxis::X);
 		const FVector Y = Transform.GetUnitAxis(EAxis::Y);
 		const FVector Z = Transform.GetUnitAxis(EAxis::Z);
-		const FVector InertiaPerKg = ((X * X) * (D2.Y + D2.Z)
-			+ (Y * Y) * (D2.X + D2.Z) + (Z * Z) * (D2.X + D2.Y)) / 12.0;
-		DryMassDistribution.Add(Part->DryMassKg, CenterM, InertiaPerKg * Part->DryMassKg);
+		// Part-local diagonal inertia from the physics configuration, mapped onto
+		// the vessel axes. The parallel-axis term is added by FCosmMassDistribution.
+		const FVector PartInertiaKgM2 = Part->Physics.GetInertiaDiagKgM2();
+		const FVector InertiaDiagKgM2 = (X * X) * PartInertiaKgM2.X
+			+ (Y * Y) * PartInertiaKgM2.Y + (Z * Z) * PartInertiaKgM2.Z;
+		const double PartMassKg = FMath::Max(Part->Physics.DryMassKg, 0.0);
+		DryMassDistribution.Add(PartMassKg, CenterM, InertiaDiagKgM2);
 		if (StageFuelDistributions.IsValidIndex(Instance.Stage))
 		{
 			const double Capacity = Part->Tank.CapacityKg;
+			// Fuel is distributed like the tank's dry mass; share its inertia.
+			const FVector InertiaPerKg = PartMassKg > 0.0
+				? InertiaDiagKgM2 / PartMassKg : FVector::ZeroVector;
 			StageFuelDistributions[Instance.Stage].Add(Capacity, CenterM, InertiaPerKg * Capacity);
 		}
 		if (Instance.Stage == CurrentStage)
 		{
-			ThrustFirstMomentNm += CenterM * FMath::Max(Part->Engine.MaxThrustN, 0.0);
+			// Thrust acts at the part mount, not at its centre of mass.
+			ThrustFirstMomentNm += MountM * FMath::Max(Part->Engine.MaxThrustN, 0.0);
 		}
 	}
 	StageThrustCenterLocalM = MaxThrustN > 0.0 ? ThrustFirstMomentNm / MaxThrustN : FVector::ZeroVector;

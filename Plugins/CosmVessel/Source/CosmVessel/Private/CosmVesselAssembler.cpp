@@ -61,14 +61,17 @@ namespace
 		Part->PartId = Id;
 		Part->DisplayName = FText::FromName(Id);
 		Part->Category = Category;
-		Part->Shape = Shape;
-		Part->DryMassKg = DryMassKg;
-		Part->MeshScaleM = Scale;
+		Part->Physics.AeroShape = Shape;
+		Part->Physics.DryMassKg = DryMassKg;
+		Part->Physics.SizeM = Scale;
+		Part->Visual.Shape = Shape;
+		Part->Visual.MeshScaleM = Scale;
+		Part->bConfigMigrated = true;
 		Part->Engine.MaxThrustN = ThrustN;
 		Part->Engine.IspSec = IspSec;
 		Part->Tank.CapacityKg = FuelKg;
-		Part->WingAreaM2 = WingAreaM2;
-		Part->LiftCoefficient = LiftCoefficient;
+		Part->Physics.WingAreaM2 = WingAreaM2;
+		Part->Physics.LiftCoefficient = LiftCoefficient;
 		Part->bIsCommand = Category == EPartCategory::Command;
 
 		FCosmVesselPartInstance& Instance = Definition->Parts.AddDefaulted_GetRef();
@@ -175,7 +178,7 @@ UVesselDefinition* CosmVesselAssembler::CreateSignalSatellite(
 		FCosmVesselPartInstance Instance;
 		Instance.Part = Part;
 		Instance.Stage = 0;
-		Instance.RelTransform = FTransform(Rotation, LocationM * 100.0, Part->MeshScaleM);
+		Instance.RelTransform = FTransform(Rotation, LocationM * 100.0, Part->GetVisualScaleM());
 		Definition->Parts.Add(Instance);
 	};
 
@@ -418,7 +421,7 @@ UVesselDefinition* CosmVesselAssembler::CreateCatalogRocket(
 		Instance.Part = Part;
 		Instance.Stage = Stage;
 		Instance.RelTransform = FTransform(
-			Rotation, PositionM * 100.0, Part->MeshScaleM);
+			Rotation, PositionM * 100.0, Part->GetVisualScaleM());
 	};
 
 	double FinRadiusM = 1.55;
@@ -511,7 +514,7 @@ FCosmVesselStats CosmVesselAssembler::ComputeStats(
 		}
 		MaxStageNumber = FMath::Max(MaxStageNumber, Instance.Stage);
 		FStageAcc& Stage = Stages.FindOrAdd(Instance.Stage);
-		Stage.DryMassKg += Part->DryMassKg;
+		Stage.DryMassKg += Part->Physics.DryMassKg;
 		if (Part->Tank.CapacityKg > 0.0)
 		{
 			Stage.FuelKg += Part->Tank.CapacityKg;
@@ -567,11 +570,11 @@ FCosmVesselStats CosmVesselAssembler::ComputeStats(
 		if (Instance.Part && Instance.Stage >= MinStage)
 		{
 			Stats.PartCount++;
-			if (Instance.Part->WingAreaM2 > 0.0)
+			if (Instance.Part->Physics.WingAreaM2 > 0.0)
 			{
-				Stats.WingAreaM2 += Instance.Part->WingAreaM2;
+				Stats.WingAreaM2 += Instance.Part->Physics.WingAreaM2;
 				Stats.LiftCoefficient +=
-					Instance.Part->WingAreaM2 * Instance.Part->LiftCoefficient;
+					Instance.Part->Physics.WingAreaM2 * Instance.Part->Physics.LiftCoefficient;
 			}
 		}
 	}
@@ -611,6 +614,31 @@ FCosmVesselStats CosmVesselAssembler::ComputeStats(
 
 	Stats.StageCount = ActiveKeys.Num();
 	return Stats;
+}
+
+double CosmVesselAssembler::ComputeLowestPartBottomM(
+	const UVesselDefinition& Definition, int32 MinStage)
+{
+	double LowestZ = TNumericLimits<double>::Max();
+	for (const FCosmVesselPartInstance& Instance : Definition.Parts)
+	{
+		const UPartDefinition* Part = Instance.Part;
+		if (!Part || Instance.Stage < MinStage)
+		{
+			continue;
+		}
+		// Contact uses the physics collision proxy, never the rendered mesh.
+		const double BottomM = Instance.RelTransform.GetLocation().Z / 100.0
+			- Part->Physics.GetProxyExtentM().Z;
+		LowestZ = FMath::Min(LowestZ, BottomM);
+	}
+	return LowestZ == TNumericLimits<double>::Max() ? 0.0 : LowestZ;
+}
+
+double CosmVesselAssembler::ComputeGroundContactClearanceM(
+	const UVesselDefinition& Definition, int32 MinStage)
+{
+	return FMath::Max(-ComputeLowestPartBottomM(Definition, MinStage) + 0.5, 0.5);
 }
 
 TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(
@@ -759,7 +787,7 @@ void CosmVesselAssembler::RemoveReleasedVisuals(int32 MinStage,
 
 UStaticMesh* CosmVesselAssembler::GetPartMesh(const UPartDefinition& Part)
 {
-	if (UStaticMesh* Mesh = Part.Mesh.LoadSynchronous()) { return Mesh; }
+	if (UStaticMesh* Mesh = Part.Visual.Mesh.LoadSynchronous()) { return Mesh; }
 	return LoadShapeMesh(Part.Shape);
 }
 
@@ -791,6 +819,7 @@ void CosmVesselAssembler::BuildPartVisuals(
 	struct FBatch
 	{
 		UStaticMesh* Mesh = nullptr;
+		UMaterialInterface* Material = nullptr;
 		FLinearColor Tint;
 		int32 Stage = 0;
 		TArray<FTransform> Transforms;
@@ -800,7 +829,7 @@ void CosmVesselAssembler::BuildPartVisuals(
 	TMap<ECosmPartShape, UStaticMesh*> ShapeMeshes;
 	TMap<FLinearColor, UMaterialInstanceDynamic*> Tints;
 	auto PrepareComponent = [&](UStaticMeshComponent& Component, UStaticMesh* Mesh,
-		const FLinearColor& Tint, int32 Stage)
+		const FLinearColor& Tint, int32 Stage, UMaterialInterface* MaterialOverride)
 	{
 		Component.SetMobility(EComponentMobility::Movable);
 		Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -809,7 +838,11 @@ void CosmVesselAssembler::BuildPartVisuals(
 		Component.SetCastShadow(true);
 		Component.SetStaticMesh(Mesh);
 		Component.SetupAttachment(AttachRoot);
-		if (UMaterialInterface* Material = BaseMaterial.Get())
+		if (MaterialOverride)
+		{
+			Component.SetMaterial(0, MaterialOverride);
+		}
+		else if (UMaterialInterface* Material = BaseMaterial.Get())
 		{
 			UMaterialInstanceDynamic*& Dynamic = Tints.FindOrAdd(Tint);
 			if (!Dynamic)
@@ -834,13 +867,13 @@ void CosmVesselAssembler::BuildPartVisuals(
 			continue;
 		}
 
-		UStaticMesh* Mesh = Part->Mesh.LoadSynchronous();
+		UStaticMesh* Mesh = Part->Visual.Mesh.LoadSynchronous();
 		if (!Mesh)
 		{
-			UStaticMesh*& Primitive = ShapeMeshes.FindOrAdd(Part->Shape);
+			UStaticMesh*& Primitive = ShapeMeshes.FindOrAdd(Part->Visual.Shape);
 			if (!Primitive)
 			{
-				Primitive = LoadShapeMesh(Part->Shape);
+				Primitive = LoadShapeMesh(Part->Visual.Shape);
 			}
 			Mesh = Primitive;
 		}
@@ -848,25 +881,35 @@ void CosmVesselAssembler::BuildPartVisuals(
 		{
 			continue;
 		}
+		UMaterialInterface* MaterialOverride = Part->Visual.Material.LoadSynchronous();
+		// Pivot correction moves only the rendered mesh inside the part frame.
+		FTransform VisualTransform = Instance.RelTransform;
+		const FVector PivotCm = Part->GetVisualPivotCm();
+		if (!PivotCm.IsNearlyZero())
+		{
+			VisualTransform.AddToTranslation(
+				Instance.RelTransform.GetRotation().RotateVector(PivotCm));
+		}
 		if (!bBatch)
 		{
 			UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(Owner);
-			PrepareComponent(*Component, Mesh, Part->Tint, Instance.Stage);
-			Component->SetRelativeTransform(Instance.RelTransform);
+			PrepareComponent(*Component, Mesh, Part->Visual.Tint, Instance.Stage, MaterialOverride);
+			Component->SetRelativeTransform(VisualTransform);
 			Component->RegisterComponent();
 			continue;
 		}
 
-		const auto Key = MakeTuple(Instance.Stage, Mesh, Part->Tint);
+		const auto Key = MakeTuple(Instance.Stage, Mesh, Part->Visual.Tint);
 		int32& BatchIndex = LastBatchByAppearance.FindOrAdd(Key, INDEX_NONE);
 		if (BatchIndex == INDEX_NONE || Batches[BatchIndex].Transforms.Num() == MaxBatchSize)
 		{
 			BatchIndex = Batches.AddDefaulted();
 			Batches[BatchIndex].Mesh = Mesh;
-			Batches[BatchIndex].Tint = Part->Tint;
+			Batches[BatchIndex].Tint = Part->Visual.Tint;
+			Batches[BatchIndex].Material = MaterialOverride;
 			Batches[BatchIndex].Stage = Instance.Stage;
 		}
-		Batches[BatchIndex].Transforms.Add(Instance.RelTransform);
+		Batches[BatchIndex].Transforms.Add(VisualTransform);
 	}
 	for (FBatch& Batch : Batches)
 	{
@@ -881,7 +924,7 @@ void CosmVesselAssembler::BuildPartVisuals(
 			Transform.AddToTranslation(-CenterCm);
 		}
 		UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(Owner);
-		PrepareComponent(*Component, Batch.Mesh, Batch.Tint, Batch.Stage);
+		PrepareComponent(*Component, Batch.Mesh, Batch.Tint, Batch.Stage, Batch.Material);
 		Component->SetRelativeLocation(CenterCm);
 		Component->AddInstances(Batch.Transforms, false, false, false);
 		Component->RegisterComponent();

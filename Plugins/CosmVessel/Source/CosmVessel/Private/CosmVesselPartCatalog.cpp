@@ -300,14 +300,18 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		Part->PartId = PartId;
 		Part->DisplayName = FText::FromString(Seed.Name);
 		Part->Category = Seed.Category;
-		Part->Shape = Seed.Shape;
-		Part->DryMassKg = Seed.DryMassKg;
-		Part->MeshScaleM = Seed.DimsM;
+		Part->Physics.AeroShape = Seed.Shape;
+		Part->Physics.DryMassKg = Seed.DryMassKg;
+		Part->Physics.SizeM = Seed.DimsM;
+		Part->Physics.CenterOfMassM = FVector::ZeroVector;
+		Part->Visual.Shape = Seed.Shape;
+		Part->Visual.MeshScaleM = Seed.DimsM;
+		Part->bConfigMigrated = true;
 		Part->Engine.MaxThrustN = Seed.ThrustN;
 		Part->Engine.IspSec = Seed.IspSec;
 		Part->Tank.CapacityKg = Seed.FuelKg;
-		Part->WingAreaM2 = Seed.WingAreaM2;
-		Part->LiftCoefficient = Seed.LiftCoeff;
+		Part->Physics.WingAreaM2 = Seed.WingAreaM2;
+		Part->Physics.LiftCoefficient = Seed.LiftCoeff;
 		Part->bIsCommand = Seed.Category == EPartCategory::Command;
 		Part->CrewCapacity = Seed.Crew;
 		Part->BatteryEC = Seed.Battery;
@@ -359,7 +363,7 @@ FString CosmPartCatalog::Describe(const UPartDefinition& Part)
 {
 	FString Text = FString::Printf(TEXT("%-16s cat=%d m=%.0fkg"),
 		*Part.PartId.ToString(), static_cast<int32>(Part.Category),
-		Part.DryMassKg);
+		Part.Physics.DryMassKg);
 	if (Part.Tank.CapacityKg > 0.0)
 	{
 		Text += FString::Printf(TEXT(" fuel=%.0fkg"), Part.Tank.CapacityKg);

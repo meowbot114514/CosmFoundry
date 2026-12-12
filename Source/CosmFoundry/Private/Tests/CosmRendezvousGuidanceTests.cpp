@@ -26,7 +26,7 @@ bool FCosmModFlightHardware::RunTest(const FString& Parameters)
 		auto* Craft = NewObject<UVesselDefinition>(&Ship);
 		auto& Mount = Craft->Parts.AddDefaulted_GetRef();
 		Mount.Part = Part;
-		Mount.RelTransform = FTransform(FQuat(FVector::UpVector, UE_DOUBLE_HALF_PI), FVector(0, 200, 0), Part->MeshScaleM);
+		Mount.RelTransform = FTransform(FQuat(FVector::UpVector, UE_DOUBLE_HALF_PI), FVector(0, 200, 0), Part->Physics.SizeM);
 		TArray<FCosmRcsJet> Jets;
 		CosmRcs::BuildJets(*Craft, 0, Jets);
 		FCosmDockingPort Port;
@@ -51,7 +51,7 @@ namespace
 		{
 			auto& Mount = Craft->Parts.AddDefaulted_GetRef();
 			Mount.Part = CosmPartCatalog::CreatePart(Craft, Id);
-			Mount.RelTransform = FTransform(FQuat::Identity, PositionM * 100.0, Mount.Part->MeshScaleM);
+			Mount.RelTransform = FTransform(FQuat::Identity, PositionM * 100.0, Mount.Part->Physics.SizeM);
 		};
 		Add(PortSize, FVector(0, 0, 1.4));
 		if (bEngine) { Add(TEXT("tank_s_short"), FVector(0, 0, -1.2)); Add(TEXT("engine_spark"), FVector(0, 0, -2.0)); }
@@ -202,7 +202,7 @@ bool FCosmStationAssembly::RunTest(const FString& Parameters)
 		{
 			auto& Mount = Station->Parts.AddDefaulted_GetRef();
 			Mount.Part = CosmPartCatalog::CreatePart(Station, TEXT("docking_s"));
-			Mount.RelTransform = FTransform(Side > 0.0 ? FQuat::Identity : Flip, FVector(0, 0, Side * 400.0), Mount.Part->MeshScaleM);
+			Mount.RelTransform = FTransform(Side > 0.0 ? FQuat::Identity : Flip, FVector(0, 0, Side * 400.0), Mount.Part->Physics.SizeM);
 		}
 		Host.ApplyCraftDefinition(Station);
 		Host.SetBodyRelativeState(Home.Handle, P, V);

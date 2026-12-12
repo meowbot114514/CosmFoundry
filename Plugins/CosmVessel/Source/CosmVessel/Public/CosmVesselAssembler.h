@@ -46,6 +46,19 @@ namespace CosmVesselAssembler
 		const UVesselDefinition& Definition,
 		int32 MinStage);
 
+	/**
+	 * Lowest point of the active stack below the flight root (meters).
+	 * Uses the physics collision proxy, so a visual swap cannot move it.
+	 */
+	COSMVESSEL_API double ComputeLowestPartBottomM(
+		const UVesselDefinition& Definition,
+		int32 MinStage);
+
+	/** Ground contact clearance from the flight root (meters, >= 0.5). */
+	COSMVESSEL_API double ComputeGroundContactClearanceM(
+		const UVesselDefinition& Definition,
+		int32 MinStage);
+
 	/** Build decoupler links from a craft definition, sorted by decoupler
 	 *  stage. ChildPartIndices point into Definition.Parts. */
 	COSMVESSEL_API TArray<FCosmDecouplerLink> BuildDecouplerLinks(

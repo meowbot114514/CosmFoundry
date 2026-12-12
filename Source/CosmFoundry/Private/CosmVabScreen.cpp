@@ -256,9 +256,9 @@ TSharedRef<SWidget> SCosmVabScreen::MakePartRow(UPartDefinition* Part)
 		.ToolTipText(FText::FromString(FString::Printf(
 			TEXT("%s\n%s\nDry %.2f t  Fuel %.0f kg  Thrust %.0f kN  Isp %.0f s\nSize %.2f x %.2f x %.2f m"),
 			*Part->DisplayName.ToString(), *Part->PartId.ToString(),
-			Part->DryMassKg / 1000.0, Part->Tank.CapacityKg,
+			Part->Physics.DryMassKg / 1000.0, Part->Tank.CapacityKg,
 			Part->Engine.MaxThrustN / 1000.0, Part->Engine.IspSec,
-			Part->MeshScaleM.X, Part->MeshScaleM.Y, Part->MeshScaleM.Z)))
+			Part->Physics.SizeM.X, Part->Physics.SizeM.Y, Part->Physics.SizeM.Z)))
 		[
 			SNew(STextBlock)
 			.Text(TAttribute<FText>::CreateLambda([this, Part]()

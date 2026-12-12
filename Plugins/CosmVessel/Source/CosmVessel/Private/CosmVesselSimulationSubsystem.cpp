@@ -456,12 +456,12 @@ void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
 		CheckedDefinitions.Add(Record.Definition);
 		for (const FCosmVesselPartInstance& Instance : Record.Definition->Parts)
 		{
-			if (Instance.Part && !Instance.Part->Mesh.IsNull())
+			if (Instance.Part && !Instance.Part->Visual.Mesh.IsNull())
 			{
-				ProxyMesh = Instance.Part->Mesh.LoadSynchronous();
+				ProxyMesh = Instance.Part->Visual.Mesh.LoadSynchronous();
 				if (ProxyMesh)
 				{
-					ProxyScale = Instance.Part->MeshScaleM;
+					ProxyScale = Instance.Part->GetVisualScaleM();
 					break;
 				}
 			}

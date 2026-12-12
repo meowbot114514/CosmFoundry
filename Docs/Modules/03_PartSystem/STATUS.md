@@ -1,12 +1,15 @@
 # 03 · Part System — 当前进度
 
-> 更新于 2026-12-10
+> 更新于 2026-12-13
 > 成熟度：Alpha  
 > 完成度：60%
 
 ## 1. 已完成
 
 - `UPartDefinition` 覆盖身份、质量、视觉、挂点、引擎、油箱、气动、实用、电源、科学、成本。
+- 外观与物理已拆分为 `FCosmPartVisualSpec Visual` 与 `FCosmPartPhysicsSpec Physics`：网格、材质、枢轴修正、渲染尺寸只影响画面；质量、尺寸、局部质心、对角惯量、碰撞代理与气动形状决定飞行和接地。换外观后质量、惯量、挂点与离地间隙保持不变。
+- 旧档兼容：schema ≤ 6 的零件快照仍以 flat 字段（`dryMassKg`/`meshScaleM`/`shape`/`tint`/`wingAreaM2`/`liftCoefficient`）保存，读档按 transient 字段导入后由 `MigrateLegacyConfig()` 迁移到新配置；新快照写 `Visual`/`Physics` 与 `bConfigMigrated`，不会再次迁移。
+- 接地间隙改由物理碰撞代理计算（`CosmVesselAssembler::ComputeGroundContactClearanceM`），不再取决于渲染网格。
 - `FCosmAttachNode` 顶/底/径向挂点数据。
 - `CosmVesselPartCatalog` 代码目录，48 个零件 ID，含油箱/引擎/指令舱/机翼/分离器/整流罩/降落伞/电池/太阳能/RCS/天线等。
 - `FCosmAntennaSpec` 天线频段/功率/增益/带宽/中继/距离；4 种信号部件。
@@ -34,7 +37,7 @@
 | 项 | 结果 |
 |---|---|
 | 构建 | 通过 |
-| 本模块自动化 | 8 项 `Part.*` + SaveRoundTrip；全局编辑器 62/62、玩法基线 17/17 |
+| 本模块自动化 | `CosmFoundry.Vessel.PartModelDecoupling`、`PartLegacyMigration`、`PartSnapshotMigration`；全局编辑器 129/129、Baseline+Flight 50/50 |
 | 手工 | VAB 放置/发射/分级可用；气动/机翼可用 |
 
 ## 4. 已知风险

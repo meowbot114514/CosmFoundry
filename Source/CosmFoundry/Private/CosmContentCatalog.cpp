@@ -354,7 +354,7 @@ bool UCosmContentCatalog::RegisterPackage(const FPackage& Package, FString& OutE
 				Part->PartId = Entry.Id;
 				FString Label;
 				Part->DisplayName = FText::FromString(Json->TryGetStringField(TEXT("display_name"), Label) ? Label : Entry.Id.ToString());
-				bValid = ReadOptionalNumber(*Json, TEXT("dry_mass_kg"), 0.001, 1.0e9, Part->DryMassKg)
+				bValid = ReadOptionalNumber(*Json, TEXT("dry_mass_kg"), 0.001, 1.0e9, Part->Physics.DryMassKg)
 					&& ReadOptionalNumber(*Json, TEXT("max_thrust_n"), 0.0, 1.0e10, Part->Engine.MaxThrustN)
 					&& ReadOptionalNumber(*Json, TEXT("isp_s"), 1.0, 1.0e6, Part->Engine.IspSec)
 					&& ReadOptionalNumber(*Json, TEXT("fuel_capacity_kg"), 0.0, 1.0e9, Part->Tank.CapacityKg)

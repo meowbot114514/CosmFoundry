@@ -38,7 +38,9 @@ bool FCosmVabLargeCraftPreviewTest::RunTest(const FString& Parameters)
 	}
 	UPartDefinition* Tank = NewObject<UPartDefinition>(Vab);
 	Tank->PartId = TEXT("tank_s_long");
-	Tank->MeshScaleM = FVector(1.25, 1.25, 3.6);
+	Tank->Physics.SizeM = FVector(1.25, 1.25, 3.6);
+	Tank->Visual.MeshScaleM = Tank->Physics.SizeM;
+	Tank->bConfigMigrated = true;
 
 	// The last (top) part is the root. Every parent is after its child in
 	// the serialized array, which used to require retracing the whole stack.
@@ -48,7 +50,7 @@ bool FCosmVabLargeCraftPreviewTest::RunTest(const FString& Parameters)
 		FCosmVabPart& Part = Vab->Parts.AddDefaulted_GetRef();
 		Part.Part = Tank;
 		Part.PartId = Tank->PartId;
-		Part.Transform = FTransform(FQuat::Identity, FVector(0.0, 0.0, I * 360.0), Tank->MeshScaleM);
+		Part.Transform = FTransform(FQuat::Identity, FVector(0.0, 0.0, I * 360.0), Tank->GetVisualScaleM());
 		Part.Parent = I + 1 < Count ? I + 1 : INDEX_NONE;
 		Part.ParentAttach = ECosmVabAttach::Bottom;
 	}

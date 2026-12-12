@@ -12,7 +12,7 @@ void UCosmPartModule::Initialize(
 	State.PartId = Definition->PartId;
 	State.Stage = InStage;
 	State.bActive = true;
-	State.DryMassKg = Definition->DryMassKg;
+	State.DryMassKg = Definition->Physics.DryMassKg;
 	State.FuelCapacityKg = Definition->Tank.CapacityKg;
 	State.MaxThrustN = Definition->Engine.MaxThrustN;
 	State.IspSec = Definition->Engine.IspSec;
@@ -43,7 +43,7 @@ namespace CosmPartModules
 			State.PartId = Part->PartId;
 			State.Stage = Instance.Stage;
 			State.bActive = true;
-			State.DryMassKg = Part->DryMassKg;
+			State.DryMassKg = Part->Physics.DryMassKg;
 			State.FuelCapacityKg = Part->Tank.CapacityKg;
 			State.MaxThrustN = Part->Engine.MaxThrustN;
 			State.IspSec = Part->Engine.IspSec;

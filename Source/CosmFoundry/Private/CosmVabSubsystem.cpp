@@ -1330,7 +1330,7 @@ void UCosmVabSubsystem::BuildDefaultCraft()
 					Mounted.Parent = Pod;
 					Mounted.ParentAttach = ECosmVabAttach::Radial;
 					Mounted.Transform = FTransform(FQuat::Identity,
-						Parts[Pod].Transform.GetLocation() + OffsetCm, Part->MeshScaleM);
+						Parts[Pod].Transform.GetLocation() + OffsetCm, Part->Physics.SizeM);
 				};
 				Mount(TEXT("antenna_omni"), FVector(96, 0, 0));
 				Mount(TEXT("battery_s"), FVector(-96, 0, 21));
@@ -1395,7 +1395,7 @@ void UCosmVabSubsystem::RebuildFromDefinition(
 		double MinZ = TNumericLimits<double>::Max();
 		for (const FCosmVabPart& P : Parts)
 		{
-			const double HalfZ = P.Part ? P.Part->MeshScaleM.Z * 50.0 : 0.0;
+			const double HalfZ = P.Part ? P.Part->Physics.SizeM.Z * 50.0 : 0.0;
 			MinZ = FMath::Min(MinZ, P.Transform.GetLocation().Z - HalfZ);
 		}
 		if (MinZ < TNumericLimits<double>::Max())
@@ -1465,7 +1465,7 @@ FString UCosmVabSubsystem::GetPartLine(const UPartDefinition* Part) const
 	}
 	else
 	{
-		Extra = FString::Printf(TEXT("%.1f t"), Part->DryMassKg / 1000.0);
+		Extra = FString::Printf(TEXT("%.1f t"), Part->Physics.DryMassKg / 1000.0);
 	}
 	return FString::Printf(TEXT("%s  |  %s"),
 		*Part->DisplayName.ToString(), *Extra);
@@ -1525,13 +1525,13 @@ FTransform UCosmVabSubsystem::MakeAttachTransform(
 {
 	const FCosmVabPart& Parent = Parts[ParentIndex];
 	const FTransform& PT = Parent.Transform;
-	const double ParentHalfZ = Parent.Part ? Parent.Part->MeshScaleM.Z * 50.0 : 0.0;
-	const double ChildHalfZ = Child.MeshScaleM.Z * 50.0;
+	const double ParentHalfZ = Parent.Part ? Parent.Part->Physics.SizeM.Z * 50.0 : 0.0;
+	const double ChildHalfZ = Child.Physics.SizeM.Z * 50.0;
 	const double ParentRadius = Parent.Part
-		? FMath::Max(Parent.Part->MeshScaleM.X, Parent.Part->MeshScaleM.Y) * 50.0
+		? FMath::Max(Parent.Part->Physics.SizeM.X, Parent.Part->Physics.SizeM.Y) * 50.0
 		: 0.0;
 	const double ChildRadius =
-		FMath::Max(Child.MeshScaleM.X, Child.MeshScaleM.Y) * 50.0;
+		FMath::Max(Child.Physics.SizeM.X, Child.Physics.SizeM.Y) * 50.0;
 
 	const FVector Up = PT.TransformVectorNoScale(FVector(0.0, 0.0, 1.0));
 	FVector Loc = PT.GetLocation();
@@ -1562,7 +1562,7 @@ FTransform UCosmVabSubsystem::MakeAttachTransform(
 	}
 	}
 
-	return FTransform(Rot, Loc, Child.MeshScaleM);
+	return FTransform(Rot, Loc, Child.GetVisualScaleM());
 }
 
 bool UCosmVabSubsystem::IsNodeOccupied(int32 ParentIndex, ECosmVabAttach Side) const
@@ -1613,8 +1613,8 @@ void UCosmVabSubsystem::AttachPending(ECosmVabAttach Side)
 	{
 		const FTransform T(
 			FRotator::ZeroRotator,
-			FVector(0.0, 0.0, Child->MeshScaleM.Z * 50.0),
-			Child->MeshScaleM);
+			FVector(0.0, 0.0, Child->Physics.SizeM.Z * 50.0),
+			Child->GetVisualScaleM());
 		AddPart(Child, T, ActiveStage, INDEX_NONE,
 			ECosmVabAttach::Root, INDEX_NONE, 0, 1);
 		SelectedIndex = Parts.Num() - 1;
@@ -1920,10 +1920,10 @@ void UCosmVabSubsystem::BeginCatalogDrag()
 		*PressPartId.ToString());
 
 	USceneComponent* CraftRoot = Hangar->GetCraftRoot();
-	UStaticMesh* Mesh = DragPart->Mesh.LoadSynchronous();
+	UStaticMesh* Mesh = DragPart->Visual.Mesh.LoadSynchronous();
 	if (!Mesh)
 	{
-		Mesh = LoadVabShape(DragPart->Shape);
+		Mesh = LoadVabShape(DragPart->Visual.Shape);
 	}
 	if (!CraftRoot || !Mesh)
 	{
@@ -2505,7 +2505,7 @@ bool UCosmVabSubsystem::ComputeDropTarget(
 		}
 	}
 	FVector Local = RootTransform.InverseTransformPosition(DropWorld);
-	Local.Z = Child->MeshScaleM.Z * 50.0;
+	Local.Z = Child->Physics.SizeM.Z * 50.0;
 	Local.X = FMath::Clamp(Local.X, -15000.0, 15000.0);
 	Local.Y = FMath::Clamp(Local.Y, -12000.0, 12000.0);
 	if (FMath::Abs(Local.X) < 80.0) { Local.X = 0.0; }
@@ -2514,7 +2514,7 @@ bool UCosmVabSubsystem::ComputeDropTarget(
 	OutTarget.bAttach = false;
 	OutTarget.FreeLocalLocation = Local;
 	OutTarget.Transform = FTransform(
-		FRotator::ZeroRotator, Local, Child->MeshScaleM);
+		FRotator::ZeroRotator, Local, Child->GetVisualScaleM());
 	OutTarget.Stage = ActiveStage;
 	return true;
 }
@@ -2700,7 +2700,7 @@ bool UCosmVabSubsystem::PlacePartFree(
 		return false;
 	}
 	AddPart(Child,
-		FTransform(FRotator::ZeroRotator, CraftLocalLocation, Child->MeshScaleM),
+		FTransform(FRotator::ZeroRotator, CraftLocalLocation, Child->GetVisualScaleM()),
 		ActiveStage, INDEX_NONE, ECosmVabAttach::Root, INDEX_NONE, 0, 1);
 	SelectedIndex = Parts.Num() - 1;
 	return true;
@@ -3053,15 +3053,15 @@ void UCosmVabSubsystem::RebuildPreview()
 		UStaticMesh** Resolved = ResolvedMeshes.Find(P.Part);
 		if (!Resolved)
 		{
-			UStaticMesh* Mesh = P.Part->Mesh.LoadSynchronous();
-			Resolved = &ResolvedMeshes.Add(P.Part, Mesh ? Mesh : LoadVabShape(P.Part->Shape));
+			UStaticMesh* Mesh = P.Part->Visual.Mesh.LoadSynchronous();
+			Resolved = &ResolvedMeshes.Add(P.Part, Mesh ? Mesh : LoadVabShape(P.Part->Visual.Shape));
 		}
 		if (!*Resolved)
 		{
 			continue;
 		}
 
-		const FLinearColor Color = PartConnected[PartIndex] ? P.Part->Tint : FLinearColor(0.95f, 0.13f, 0.07f);
+		const FLinearColor Color = PartConnected[PartIndex] ? P.Part->Visual.Tint : FLinearColor(0.95f, 0.13f, 0.07f);
 		const FBatchKey Key(*Resolved, Color);
 		int32* BatchIndex = Current.Find(Key);
 		if (!BatchIndex)
@@ -3429,7 +3429,7 @@ FString UCosmVabSubsystem::GetSelectedText() const
 		P.Part->Tank.CapacityKg,
 		P.Part->Engine.MaxThrustN / 1000.0,
 		P.Part->Engine.IspSec,
-		P.Part->MeshScaleM.X, P.Part->MeshScaleM.Y, P.Part->MeshScaleM.Z,
+		P.Part->Physics.SizeM.X, P.Part->Physics.SizeM.Y, P.Part->Physics.SizeM.Z,
 		P.Stage, *SymText, *ParentText, *LinkText);
 }
 
@@ -3651,7 +3651,7 @@ bool UCosmVabSubsystem::LoadCraftFile(const FString& Path, bool bUseSavedName)
 
 		FVector LocM = FVector::ZeroVector;
 		FRotator Rot = FRotator::ZeroRotator;
-		FVector Scale = Part->MeshScaleM;
+		FVector Scale = Part->GetVisualScaleM();
 		const TArray<TSharedPtr<FJsonValue>>* LocArray = nullptr;
 		if (O->TryGetArrayField(TEXT("loc_m"), LocArray) && LocArray
 			&& LocArray->Num() >= 3)
@@ -4066,7 +4066,7 @@ FVector UCosmVabSubsystem::GetPartNodeLocal(int32 Index, bool bTop) const
 		return FVector::ZeroVector;
 	}
 	const FCosmVabPart& Part = Parts[Index];
-	const double HalfZ = Part.Part ? Part.Part->MeshScaleM.Z * 50.0 : 0.0;
+	const double HalfZ = Part.Part ? Part.Part->Physics.SizeM.Z * 50.0 : 0.0;
 	const FVector Axis = Part.Transform.GetRotation().RotateVector(
 		FVector(0.0, 0.0, bTop ? HalfZ : -HalfZ));
 	return Part.Transform.GetLocation() + Axis;
@@ -4079,8 +4079,8 @@ double UCosmVabSubsystem::GetPartRadiusCm(int32 Index) const
 		return 0.0;
 	}
 	return FMath::Max(
-		Parts[Index].Part->MeshScaleM.X,
-		Parts[Index].Part->MeshScaleM.Y) * 50.0;
+		Parts[Index].Part->Physics.SizeM.X,
+		Parts[Index].Part->Physics.SizeM.Y) * 50.0;
 }
 
 double UCosmVabSubsystem::GetGizmoAxisLengthCm() const
@@ -4774,9 +4774,9 @@ void UCosmVabSubsystem::DrawVabDebug()
 	{
 		return;
 	}
-	const double HalfZ = P.Part->MeshScaleM.Z * 50.0;
+	const double HalfZ = P.Part->Physics.SizeM.Z * 50.0;
 	const double Radius =
-		FMath::Max(P.Part->MeshScaleM.X, P.Part->MeshScaleM.Y) * 50.0;
+		FMath::Max(P.Part->Physics.SizeM.X, P.Part->Physics.SizeM.Y) * 50.0;
 	const FVector Center = P.Transform.GetLocation();
 	const FVector Up = P.Transform.TransformVectorNoScale(FVector(0, 0, 1));
 	const FTransform CraftToWorld = Hangar->GetCraftRoot()->GetComponentTransform();

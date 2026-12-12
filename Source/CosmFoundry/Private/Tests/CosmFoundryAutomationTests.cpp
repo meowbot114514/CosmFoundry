@@ -1466,7 +1466,9 @@ namespace
 			GetTransientPackage());
 		Definition->PartId = Id;
 		Definition->DisplayName = FText::FromName(Id);
-		Definition->MeshScaleM = ScaleM;
+		Definition->Physics.SizeM = ScaleM;
+		Definition->Visual.MeshScaleM = ScaleM;
+		Definition->bConfigMigrated = true;
 
 		FCosmVabPart Part;
 		Part.PartId = Id;

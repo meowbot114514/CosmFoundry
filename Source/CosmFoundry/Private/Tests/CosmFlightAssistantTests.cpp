@@ -315,7 +315,7 @@ bool FCosmInterplanetaryWindow::RunTest(const FString& Parameters)
 		{
 			auto& Instance = Craft->Parts.AddDefaulted_GetRef();
 			Instance.Part = CosmPartCatalog::CreatePart(Craft, Id);
-			Instance.RelTransform = FTransform(FQuat::Identity, PosM * 100.0, Instance.Part->MeshScaleM);
+			Instance.RelTransform = FTransform(FQuat::Identity, PosM * 100.0, Instance.Part->Physics.SizeM);
 		};
 		Mount(TEXT("probe_octo"), FVector(0, 0, 2.1));
 		Mount(TEXT("tank_s_long"), FVector::ZeroVector);

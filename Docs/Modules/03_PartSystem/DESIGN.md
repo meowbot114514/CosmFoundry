@@ -11,11 +11,15 @@
 ```text
 UPartDefinition (UPrimaryDataAsset)
   ├── Identity: PartId, DisplayName, Category
-  ├── Mass/Visual: DryMassKg, Mesh, MeshScaleM, Shape, Tint
-  ├── Attach: AttachNodes[]
+  ├── Visual: Mesh, Material, Shape, MeshScaleM, PivotOffsetM, Tint
+  │           （只影响渲染，换模型不改飞行或接触）
+  ├── Physics: DryMassKg, SizeM, CenterOfMassM, InertiaDiagKgM2,
+  │            CollisionProxy, CollisionProxyExtentM, AeroShape,
+  │            DragCoefficient, WingAreaM2, LiftCoefficient
+  │           （质量、质心、惯量、碰撞代理与气动，决定飞行）
+  ├── Attach: AttachNodes[]  （部件局部坐标，与外观无关）
   ├── Engine: MaxThrustN, IspSec, Propellant
   ├── Tank: CapacityKg, Propellant
-  ├── Aero: DragCoefficient, WingAreaM2, LiftCoefficient
   ├── Utility: CrewCapacity, CrashToleranceMps, MaxTemperatureK
   ├── Power: BatteryEC, SolarECPerSec, RcsThrustN
   ├── Flags: bIsCommand, bParachute, bDecoupler, bStrut,

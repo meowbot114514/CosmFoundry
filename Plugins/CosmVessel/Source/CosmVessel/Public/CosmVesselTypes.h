@@ -4,6 +4,9 @@
 #include "Engine/DataAsset.h"
 #include "CosmVesselTypes.generated.h"
 
+class UMaterialInterface;
+class UStaticMesh;
+
 /**
  * Data-driven part system. Parts are assets; vessels are recipes of parts.
  * The v1 demo vessel is a single hardcoded body (AVessel); the assembly
@@ -32,6 +35,118 @@ enum class ECosmPartShape : uint8
 	Cube,
 	Sphere,
 	Wing
+};
+
+/** Collision proxy primitive owned by the physics configuration. */
+UENUM(BlueprintType)
+enum class ECosmCollisionProxy : uint8
+{
+	Box,
+	Sphere,
+	Capsule,
+	None
+};
+
+/**
+ * Visual-only part configuration: mesh, material, primitive fallback, rendered
+ * scale and pivot correction.
+ *
+ * Swapping this block must not change flight or contact: mass, inertia, attach
+ * points and the collision proxy live in FCosmPartPhysicsSpec.
+ */
+USTRUCT(BlueprintType)
+struct FCosmPartVisualSpec
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Part|Visual")
+	TSoftObjectPtr<UStaticMesh> Mesh;
+
+	/** Optional material override; empty keeps the shared shape material. */
+	UPROPERTY(EditAnywhere, Category = "Part|Visual")
+	TSoftObjectPtr<UMaterialInterface> Material;
+
+	/** Primitive placeholder used when Mesh is unset. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Visual")
+	ECosmPartShape Shape = ECosmPartShape::Cylinder;
+
+	/** Rendered size in meters (meshes are authored at a 1 m cube). Zero = Physics.SizeM. */
+	UPROPERTY(EditAnywhere, Category = "Part|Visual")
+	FVector MeshScaleM = FVector::ZeroVector;
+
+	/** Shifts the rendered mesh inside the part frame, e.g. to correct a pivot (meters). */
+	UPROPERTY(EditAnywhere, Category = "Part|Visual")
+	FVector PivotOffsetM = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Visual")
+	FLinearColor Tint = FLinearColor(0.65f, 0.66f, 0.68f, 1.0f);
+};
+
+/**
+ * Physics/aero configuration: mass, size, centre of mass, inertia and the
+ * collision proxy. These values define flight and contact behaviour and stay
+ * identical when the visual model changes.
+ */
+USTRUCT(BlueprintType)
+struct FCosmPartPhysicsSpec
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	double DryMassKg = 100.0;
+
+	/** Physics dimensions in meters: X/Y diameter or width, Z length. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	FVector SizeM = FVector(1.0, 1.0, 1.0);
+
+	/** Centre of mass in the part frame (meters). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	FVector CenterOfMassM = FVector::ZeroVector;
+
+	/** Diagonal inertia about the centre of mass (kg*m^2). Zero = derive from mass and SizeM. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	FVector InertiaDiagKgM2 = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	ECosmCollisionProxy CollisionProxy = ECosmCollisionProxy::Box;
+
+	/** Half-extent of the collision proxy (meters). Zero = SizeM * 0.5. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	FVector CollisionProxyExtentM = FVector::ZeroVector;
+
+	/** Selects the drag-cube coefficients; independent from the visual shape. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	ECosmPartShape AeroShape = ECosmPartShape::Cylinder;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	double DragCoefficient = 0.3;
+
+	/** Exposed wing area for atmospheric lift (m^2). 0 = non-lifting part. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	double WingAreaM2 = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	double LiftCoefficient = 1.0;
+
+	/** Collision proxy half-extent; defaults to half the physics size. */
+	FVector GetProxyExtentM() const
+	{
+		return CollisionProxyExtentM.IsNearlyZero() ? SizeM * 0.5 : CollisionProxyExtentM;
+	}
+
+	/** Inertia diagonal about the centre of mass; a solid box when unset. */
+	FVector GetInertiaDiagKgM2() const
+	{
+		if (!InertiaDiagKgM2.IsNearlyZero())
+		{
+			return InertiaDiagKgM2;
+		}
+		const double M = FMath::Max(DryMassKg, 0.0);
+		return FVector(
+			M * (SizeM.Y * SizeM.Y + SizeM.Z * SizeM.Z) / 12.0,
+			M * (SizeM.X * SizeM.X + SizeM.Z * SizeM.Z) / 12.0,
+			M * (SizeM.X * SizeM.X + SizeM.Y * SizeM.Y) / 12.0);
+	}
 };
 
 USTRUCT(BlueprintType)
@@ -147,32 +262,63 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
 	EPartCategory Category = EPartCategory::Structure;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	/** Rendered appearance only; never read by the physics or aero solvers. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Visual")
+	FCosmPartVisualSpec Visual;
+
+	/** Mass, size, centre of mass, inertia and the collision proxy. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	FCosmPartPhysicsSpec Physics;
+
+	/**
+	 * True once Visual/Physics are authored or loaded from a current save.
+	 * Schema <= 6 saves embed the flat legacy fields below; RestoreParts calls
+	 * MigrateLegacyConfig() so those snapshots still rebuild correctly.
+	 */
+	UPROPERTY()
+	bool bConfigMigrated = false;
+
+	// ---- Legacy flat configuration (schema <= 6 save snapshots only) ----
+	// Transient: never written to new saves, still readable from old ones.
+	UPROPERTY(Transient)
 	double DryMassKg = 100.0;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
-	double DragCoefficient = 0.3;
-
-	UPROPERTY(EditAnywhere, Category = "Part")
-	TSoftObjectPtr<UStaticMesh> Mesh;
-
-	/** Mesh is authored at 1 m cube scale; this scales it (meters). */
-	UPROPERTY(EditAnywhere, Category = "Part")
+	UPROPERTY(Transient)
 	FVector MeshScaleM = FVector(1.0, 1.0, 1.0);
 
-	/** Placeholder shape used when no Mesh is assigned. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Visual")
+	UPROPERTY(Transient)
 	ECosmPartShape Shape = ECosmPartShape::Cylinder;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Visual")
+	UPROPERTY(Transient)
 	FLinearColor Tint = FLinearColor(0.65f, 0.66f, 0.68f, 1.0f);
 
-	/** Exposed wing area for atmospheric lift (m^2). 0 = non-lifting part. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aero")
+	UPROPERTY(Transient)
+	TSoftObjectPtr<UStaticMesh> Mesh;
+
+	UPROPERTY(Transient)
 	double WingAreaM2 = 0.0;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aero")
+	UPROPERTY(Transient)
 	double LiftCoefficient = 1.0;
+
+	/** Copy legacy flat fields into Visual/Physics for an old save snapshot. */
+	void MigrateLegacyConfig()
+	{
+		if (bConfigMigrated)
+		{
+			return;
+		}
+		Physics.DryMassKg = DryMassKg;
+		Physics.SizeM = MeshScaleM;
+		Physics.AeroShape = Shape;
+		Physics.WingAreaM2 = WingAreaM2;
+		Physics.LiftCoefficient = LiftCoefficient;
+		Visual.Shape = Shape;
+		Visual.MeshScaleM = MeshScaleM;
+		Visual.Mesh = Mesh;
+		Visual.Tint = Tint;
+		bConfigMigrated = true;
+	}
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
 	FCosmEngineSpec Engine;
@@ -251,6 +397,15 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach")
 	TArray<FCosmAttachNode> AttachNodes;
+
+	/** Rendered scale; falls back to the physics size when unset. */
+	FVector GetVisualScaleM() const
+	{
+		return Visual.MeshScaleM.IsNearlyZero() ? Physics.SizeM : Visual.MeshScaleM;
+	}
+
+	/** Visual pivot correction in centimetres (component space). */
+	FVector GetVisualPivotCm() const { return Visual.PivotOffsetM * 100.0; }
 
 	bool HasEngine() const { return Engine.MaxThrustN > 0.0; }
 	bool HasTank() const { return Tank.CapacityKg > 0.0; }

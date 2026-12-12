@@ -214,7 +214,7 @@ namespace CosmVabGraph
 		{
 			if (Part.Part)
 			{
-				MaxExtentCm = FMath::Max(MaxExtentCm, 50.0 * Part.Part->MeshScaleM.GetAbsMax());
+				MaxExtentCm = FMath::Max(MaxExtentCm, 50.0 * Part.Part->Physics.SizeM.GetAbsMax());
 			}
 		}
 		CellSizeCm = FMath::Max(1.0, 2.0 * MaxExtentCm + FMath::Max(0.0, ToleranceCm));
@@ -241,7 +241,7 @@ namespace CosmVabGraph
 
 	FVector GetNodeLocal(const FCosmVabPart& Part, bool bTop)
 	{
-		const double HalfZ = Part.Part ? Part.Part->MeshScaleM.Z * 50.0 : 0.0;
+		const double HalfZ = Part.Part ? Part.Part->Physics.SizeM.Z * 50.0 : 0.0;
 		const FVector Axis = Part.Transform.GetRotation().RotateVector(
 			FVector(0.0, 0.0, bTop ? HalfZ : -HalfZ));
 		return Part.Transform.GetLocation() + Axis;
@@ -253,7 +253,7 @@ namespace CosmVabGraph
 		{
 			return 0.0;
 		}
-		return FMath::Max(Part.Part->MeshScaleM.X, Part.Part->MeshScaleM.Y) * 50.0;
+		return FMath::Max(Part.Part->Physics.SizeM.X, Part.Part->Physics.SizeM.Y) * 50.0;
 	}
 
 	bool PartsTouch(
@@ -290,8 +290,8 @@ namespace CosmVabGraph
 		}
 
 		// Overlapping stack sections (nose cones sunk into a pod, adapter rings).
-		const double HalfZA = A.Part->MeshScaleM.Z * 50.0;
-		const double HalfZB = B.Part->MeshScaleM.Z * 50.0;
+		const double HalfZA = A.Part->Physics.SizeM.Z * 50.0;
+		const double HalfZB = B.Part->Physics.SizeM.Z * 50.0;
 		const double VerticalGap =
 			FMath::Abs(CenterA.Z - CenterB.Z) - (HalfZA + HalfZB);
 		const double HorizontalGap =
