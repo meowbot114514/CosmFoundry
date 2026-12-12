@@ -31,6 +31,7 @@ public:
 
 	/** A null planet selects orbital flight. Body and Ship must refer to the same epoch. */
 	bool InitializeAtHatch(AVessel& Ship, const FCosmBodyInfo& Body, ACosmPlanetActor* Planet);
+	FVector GetInitialCameraLook(const FCosmBodyInfo& Body, const AVessel& Ship) const;
 	bool IsInSpace() const { return bOrbital; }
 	bool CanBoardShip() const;
 	FString GetStatus() const;
@@ -47,7 +48,7 @@ private:
 	void UpdateWalking(float DeltaSeconds);
 	FVector GetWalkDirection() const;
 	void AdvanceJump(double DeltaSeconds, double GravityMps2);
-	FVector GetCameraPositionWorldCm(const FVector& HeadWorldCm, const FVector& Up) const;
+	FVector ResolveCameraPositionWorldCm(const FCosmBodyInfo& Body, const FVector& HeadRelM, const FVector& Look) const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Character")
 	TObjectPtr<UCapsuleComponent> Capsule;

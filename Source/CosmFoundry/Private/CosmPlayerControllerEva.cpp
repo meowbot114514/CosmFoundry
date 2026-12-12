@@ -126,7 +126,7 @@ bool ACosmPlayerController::SpawnEvaAtHatch(AVessel& Ship, const FCosmBodyInfo& 
 	const FVector& ViewUp = Suit->GetSurfaceUp();
 	const FVector& ViewForward = Suit->GetSurfaceForward();
 	const FVector ViewRight = FVector::CrossProduct(ViewUp, ViewForward);
-	const FVector ToHull = (Ship.GetStructureCenterWorldCm() - Suit->GetActorLocation()).GetSafeNormal();
+	const FVector ToHull = Suit->GetInitialCameraLook(Body, Ship);
 	EvaViewYawDeg = FMath::RadiansToDegrees(FMath::Atan2(ToHull | ViewRight, ToHull | ViewForward));
 	EvaViewPitchDeg = FMath::Clamp(FMath::RadiansToDegrees(FMath::Asin(ToHull | ViewUp)), -80.0, 70.0);
 	UpdateEvaControlRotation();

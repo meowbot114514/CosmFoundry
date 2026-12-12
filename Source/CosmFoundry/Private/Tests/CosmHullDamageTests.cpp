@@ -59,4 +59,52 @@ bool FCosmLocalFractureTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBackgroundGroundContactRestoreTest,
+	"CosmFoundry.Baseline.BackgroundGroundContactRestore", GameplayFlags)
+bool FCosmBackgroundGroundContactRestoreTest::RunTest(const FString& Parameters)
+{
+	auto* Scenario = new FGameplayScenario(*this);
+	const auto ShipId = MakeShared<FGuid>();
+	Scenario->AddStep(TEXT("saving and restoring a contacted background vessel"), [this, ShipId](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home)) { return true; }
+		auto* Ship = World.SpawnActor<AVessel>();
+		if (!TestNotNull(TEXT("Background vessel"), Ship)) { return true; }
+		*ShipId = Ship->GetPersistentId();
+		const double GroundRadiusM = Home.SurfaceRadiusM + 2000.0;
+		const double ClearanceM = Ship->GetGroundContactClearanceM();
+		Ship->SetBodyRelativeState(Home.Handle, FVector(0.0, 0.0, GroundRadiusM + ClearanceM - 0.2), FVector::ZeroVector);
+		Ship->SetGroundContact(Home.Handle, GroundRadiusM, ClearanceM);
+		auto State = Ship->CaptureSystemsState();
+		State.TerrainContactMps = FVector(0.0, 0.0, -1.0);
+		Ship->RestoreSystemsState(State);
+
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		const FString Slot = TEXT("qa-contact-") + FGuid::NewGuid().ToString();
+		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+		FString Error;
+		if (!Saves->SaveSlot(Slot, Error) || !Saves->LoadSlot(Slot, Error)) { AddError(Error); }
+		return true;
+	});
+	Scenario->AddStep(TEXT("checking contact on a later tick without a pilot"), [this, ShipId](ACosmPlayerController& Controller)
+	{
+		for (TActorIterator<AVessel> It(Controller.GetWorld()); It; ++It)
+		{
+			if (It->GetPersistentId() != *ShipId) { continue; }
+			const auto State = It->CaptureSystemsState();
+			TestTrue(TEXT("The unpossessed vessel still uses the saved contact plane"),
+				Controller.GetPawn() != *It && !It->IsLandedSleeping() && State.GroundContactRadiusM.IsSet());
+			TestTrue(TEXT("First contact survives a manual tick"), State.TerrainContactMps.IsSet()
+				&& State.TerrainContactMps.GetValue().Equals(FVector(0.0, 0.0, -1.0)));
+			return true;
+		}
+		AddError(TEXT("Background vessel missing after load"));
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 #endif

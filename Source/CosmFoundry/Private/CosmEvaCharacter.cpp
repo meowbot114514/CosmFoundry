@@ -126,12 +126,23 @@ void ACosmEvaCharacter::AdvanceJump(double DeltaSeconds, double GravityMps2)
 	}
 }
 
-FVector ACosmEvaCharacter::GetCameraPositionWorldCm(const FVector& HeadWorldCm, const FVector& Up) const
+FVector ACosmEvaCharacter::GetInitialCameraLook(const FCosmBodyInfo& Body, const AVessel& Ship) const
 {
-	const FVector Look = GetControlRotation().Vector();
-	const FVector Side = FVector::CrossProduct(Up, Look).GetSafeNormal();
-	return HeadWorldCm - Look * (CameraDistanceM * 100.0)
-		+ Side * (CameraSideM * 100.0) + Up * (CameraHeightM * 100.0);
+	FVector ShipRelM, ShipVelocityMps;
+	if (!Ship.GetBodyRelativeState(Body.Handle, ShipRelM, ShipVelocityMps)) { return SurfaceForward; }
+	const auto* Origin = GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
+	const FVector HullOffsetCm = Ship.GetStructureCenterWorldCm() - Ship.GetActorLocation();
+	// The ship actor may already be drawn at a different ephemeris tick.
+	const FVector TargetWorldCm = Origin->ToWorldCm(Body.UniPosM + ShipRelM) + HullOffsetCm;
+	const FVector HeadRelM = Motion.PositionM + SurfaceUp * (EyeHeightM - CapsuleHalfHeightM);
+	FVector Look = (TargetWorldCm - GetActorLocation()).GetSafeNormal();
+	// The shoulder camera moves with its aim. Refine from the resulting position,
+	// including surface clearance and obstacle clipping near the hatch.
+	for (int32 Pass = 0; Pass < 6; ++Pass)
+	{
+		Look = (TargetWorldCm - ResolveCameraPositionWorldCm(Body, HeadRelM, Look)).GetSafeNormal();
+	}
+	return Look;
 }
 
 void ACosmEvaCharacter::SetPackInput(double Vertical, bool bBrake)
@@ -259,12 +270,15 @@ void ACosmEvaCharacter::UpdateOrbital()
 	UpdateCamera(Body, Motion.PositionM + SurfaceUp * (EyeHeightM - CapsuleHalfHeightM));
 }
 
-void ACosmEvaCharacter::UpdateCamera(const FCosmBodyInfo& Body, const FVector& HeadRelM)
+FVector ACosmEvaCharacter::ResolveCameraPositionWorldCm(
+	const FCosmBodyInfo& Body, const FVector& HeadRelM, const FVector& Look) const
 {
 	const auto* Origin = GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
 	const ACosmPlanetActor* Planet = GetSurfacePlanet();
 	const FVector HeadWorldCm = Origin->ToWorldCm(Body.UniPosM + HeadRelM);
-	FVector CameraWorldCm = GetCameraPositionWorldCm(HeadWorldCm, SurfaceUp);
+	const FVector Side = FVector::CrossProduct(SurfaceUp, Look).GetSafeNormal();
+	FVector CameraWorldCm = HeadWorldCm - Look * (CameraDistanceM * 100.0)
+		+ Side * (CameraSideM * 100.0) + SurfaceUp * (CameraHeightM * 100.0);
 	const FVector CameraRelM = Origin->ToUniverseM(CameraWorldCm) - Body.UniPosM;
 	FCosmSurfaceSample CameraSurface;
 	if (Planet && Planet->SampleSurface(SurfaceBody, Body.UniverseTimeSec, CameraRelM, CameraSurface))
@@ -277,6 +291,12 @@ void ACosmEvaCharacter::UpdateCamera(const FCosmBodyInfo& Body, const FVector& H
 	}
 	const FVector DesiredM = Origin->ToUniverseM(CameraWorldCm) - Body.UniPosM;
 	const auto Hit = CosmEva::Sweep(Barriers, HeadRelM, DesiredM, SurfaceUp, 0.12, 0.12);
-	Camera->SetWorldLocationAndRotation(FMath::Lerp(HeadWorldCm, CameraWorldCm, Hit.Fraction),
-		FRotationMatrix::MakeFromXZ(GetControlRotation().Vector(), SurfaceUp).Rotator());
+	return FMath::Lerp(HeadWorldCm, CameraWorldCm, Hit.Fraction);
+}
+
+void ACosmEvaCharacter::UpdateCamera(const FCosmBodyInfo& Body, const FVector& HeadRelM)
+{
+	const FVector Look = GetControlRotation().Vector();
+	Camera->SetWorldLocationAndRotation(ResolveCameraPositionWorldCm(Body, HeadRelM, Look),
+		FRotationMatrix::MakeFromXZ(Look, SurfaceUp).Rotator());
 }
