@@ -22,6 +22,7 @@ struct COSMVESSEL_API FCosmVesselSystemsState
 	UPROPERTY() TOptional<FVector> TerrainContactMps;
 	UPROPERTY() TOptional<double> GroundContactRadiusM;
 	UPROPERTY() double GroundContactOffsetM = 0.0;
+	UPROPERTY() bool bHasLaunchPadSupport = false;
 
 	bool IsValid() const;
 };

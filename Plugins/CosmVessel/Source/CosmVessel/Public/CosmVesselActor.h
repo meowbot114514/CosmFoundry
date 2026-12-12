@@ -401,12 +401,31 @@ public:
 	void SetGroundContact(FCosmBodyHandle Body, double GroundRadiusM, double ContactOffsetM)
 	{
 		if (bGroundContactValid && GroundContactBody != Body) { ClearGroundContact(); }
+		if (bHasLaunchPadSupport)
+		{
+			// Keep the authored pad plane until the hull clears both supports.
+			const double ReleaseRadiusM = FMath::Max(GroundContactRadiusM + 0.25, GroundRadiusM + ContactOffsetM);
+			if (ManualRelPosM.SizeSquared() < FMath::Square(ReleaseRadiusM)) { return; }
+			bHasLaunchPadSupport = false;
+		}
 		GroundContactBody = Body;
 		GroundContactRadiusM = GroundRadiusM;
 		GroundContactOffsetM = ContactOffsetM;
 		bGroundContactValid = true;
 	}
-	void ClearGroundContact() { bGroundContactValid = false; bTouchingTerrain = false; LastTerrainContactMps.Reset(); }
+	void SetLaunchPadContact(FCosmBodyHandle Body, double PadRootRadiusM)
+	{
+		ClearGroundContact();
+		SetGroundContact(Body, PadRootRadiusM, 0.0);
+		bHasLaunchPadSupport = true;
+	}
+	void ClearGroundContact()
+	{
+		bGroundContactValid = false;
+		bHasLaunchPadSupport = false;
+		bTouchingTerrain = false;
+		LastTerrainContactMps.Reset();
+	}
 
 	/** Freeze the manual integrator while resting on the ground (wake on throttle). */
 	void SetLandedSleep(bool bSleep) { bLandedSleep = bSleep; }
@@ -531,6 +550,7 @@ protected:
 	FVector CameraClampCenterWorldCm = FVector::ZeroVector;
 	double CameraClampMinRadiusCm = 0.0;
 	bool bGroundContactValid = false;
+	bool bHasLaunchPadSupport = false;
 	bool bTouchingTerrain = false;
 	FCosmVesselAutomationCommand AutomationCommand;
 	FCosmBodyHandle GroundContactBody;

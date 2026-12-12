@@ -9591,7 +9591,7 @@ bool ACosmPlayerController::SetupDemoBase()
 	Vessel->SetActorLocation(SourceLoc);
 	Vessel->SetActorRotation(
 		FRotationMatrix::MakeFromXZ(LookDir, PadUp).Rotator());
-	Vessel->SetGroundContact(Body, RelPosM.Size(), 0.0);
+	Vessel->SetLaunchPadContact(Body, RelPosM.Size());
 	Vessel->SetLandedSleep(true);
 	Vessel->SetCameraWorldClamp(
 		Origin->ToWorldCm(Info.UniPosM),

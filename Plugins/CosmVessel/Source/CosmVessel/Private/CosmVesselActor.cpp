@@ -1139,7 +1139,7 @@ bool AVessel::IsRestingOnGround(const FCosmBodyInfo& Info) const
 	}
 	const double HeightAboveContactM =
 		FVector::Dist(UniPosM, Info.UniPosM)
-		- GroundContactRadiusM - GroundContactClearanceM;
+		- GroundContactRadiusM - GroundContactOffsetM;
 	return FMath::Abs(HeightAboveContactM) < 5.0;
 }
 
