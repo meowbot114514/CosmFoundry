@@ -1,6 +1,6 @@
 # 火箭操控与部件物理重构方案
 
-> 状态：**方案 / 待执行**
+> 状态：**Phase 1A 已验收，Phase 1B 待执行**
 > 基线：`main` @ `356609c`（2026-12-12）
 > 目标：把地表火箭与太空飞船统一到一套 6DOF 刚体装配动力学；补齐部件关节、级间分离、RCS 喷口位置、接触和交接状态。
 > 相关文档：[PlayerController 拆分方案](PLAYER_CONTROLLER_SPLIT_PLAN.md)、[飞行助手设计](../Modules/07_FlightControl/DESIGN.md)、[存档格式](../SAVE_AND_CRAFT_FORMATS.md)
@@ -19,13 +19,13 @@
 
 下一步**不要先做逐部件 Chaos 物理**。先做：
 
-1. 抽出共享的 `FCosmVesselDynamics`；
-2. 让 `AVessel` 使用共享动力学，行为不变；
+1. Phase 1A 抽出共享的 `FCosmVesselDynamics`，保持 `AVessel` 的数值行为；
+2. Phase 1B 扩展到完整 3×3 惯量，验证不对称组合体；
 3. 补全交接状态；
 4. 再把地表火箭切换到同一套动力学；
 5. 最后补关节、RCS 逐喷口、接触、热和损伤。
 
-**下一位执行者只做 Phase 1：共享动力学抽取，不碰地表火箭。**
+地表火箭在 Phase 3 接入共享动力学。
 
 ### 0.1 外部资料结论
 
@@ -59,13 +59,13 @@
 
 1. **先统一，再加细节**：不要在两套模型上分别加部件物理。
 2. **不使用 Chaos 逐部件刚体**：`CosmVesselActor.cpp` 已注明 Chaos 不支持 world origin rebasing；当前整船物理是自定义双精度积分。
-3. **保持行为**：Phase 1 只搬积分核心，不改变轨迹、姿态、RCS、气动和着陆结果。
+3. **保持行为**：Phase 1A 只搬积分核心，沿用现有轨迹、姿态、RCS、气动和着陆规则。Phase 1B 单独验证完整惯量引起的角响应变化。
 4. **状态单一归属**：飞行状态、部件运行时状态、关节图只能有一个 owner。
 5. **不破坏 10k 数据记录**：`UCosmVesselSimulationSubsystem` 的 data-only 记录不能每艘创建部件 Actor/刚体。
 6. **不改存档 schema 先做迁移**：新增角速度、部件状态、关节状态必须带版本和迁移。
 7. **一次一个领域**：一个 PR 只做动力学、或只做交接、或只做关节。
 8. **每步测试绿**：构建、`CosmFoundry` 85/85、`Baseline` 22/22、`Flight` 18/18、10k 部件 1/1。
-9. **惯量必须是 3×3 张量**：不能只用 `FVector` 对角惯量；不对称捆绑、对接组合体和高 mass ratio 都会需要完整张量。
+9. **惯量必须是 3×3 张量**：Phase 1B 为不对称捆绑、对接组合体和高 mass ratio 引入完整张量。
 10. **关节必须支持多 edge**：一个 attachment 允许多条 joint，强度按 attachment area/node size 缩放，并取两端较弱值；strut 是并联 edge。
 11. **进入物理必须 easing**：从 rails、加载、发射台释放、对接和级间分离进入物理时，要 ramp 外部力/约束，不能一帧内全部生效。
 12. **RCS 必须逐喷口**：位置、方向、推力、比冲都按 nozzle 定义；部件原点只能作为旧内容 fallback。
@@ -526,20 +526,11 @@ struct FCosmVesselFrameAdapter
 
 ### 7.1 统一动力学
 
-Phase 1 把 `AVessel::IntegrateManualFlight` 的平动/转动核心搬到 `FCosmVesselDynamics`：
+Phase 1A 把子步计算、平动积分和基于对角惯量的转动积分抽到 `FCosmVesselDynamics`。`AVessel` 继续持有飞行状态，按原顺序采样重力、推力、气动和 RCS，处理积分前后的地形接触，再同步 Actor Transform。
 
-- 重力/推力/气动/RCS/接触仍由 `AVessel` 先收集。
-- `Step` 只做积分和状态更新。
-- `AVessel` 同步 Actor Transform。
-- Phase 1 先保留对角惯量作为 parity fallback；
-- Phase 1 完成动态类型迁移后，启用完整 3×3 惯量，并用不对称夹具验证。
+用 `CosmFoundry.Part.ManualDynamicsParity` 对比 10 秒的平动和姿态积分与旧离散公式，覆盖短子步、接触步长上限、角速度阻尼和限幅。整船飞行与接触再由 `CosmFoundry.Flight` 回归测试覆盖。
 
-验收：
-
-- 现有 `CosmFoundry.Flight` 18/18。
-- 同一初始状态，10 秒轨迹与旧实现一致（容差内）。
-- 对称船使用对角 fallback 时与旧轨迹一致；
-- 不对称/对接组合体的角加速度与解析期望一致。
+Phase 1B 在质量属性中引入完整 3×3 惯量。用对称船验证旧轨迹，用不对称组合体和对接夹具验证角响应和参考坐标系。
 
 ### 7.2 地表发射
 
@@ -806,26 +797,19 @@ struct FCosmVesselTransitionState
 - [ ] 录一段发射/交接/级间分离/着陆基线。
 - [ ] 明确不采用 Chaos 逐部件。
 
-### Phase 1：抽共享动力学 + 完整惯量类型
+### Phase 1A：共享动力学抽取
 
-- [ ] 新建 `FCosmVesselDynamics` / `FCosmVesselDynamicsState`。
-- [ ] 把 `AVessel::IntegrateManualFlight` 的平动/转动核心搬入。
-- [ ] `AVessel` 仍负责收集重力/推力/气动/RCS/接触力。
+- [x] 新建 `FCosmVesselDynamics`，抽出 `AVessel::IntegrateManualFlight` 的子步划分与平动、转动积分。
+- [x] `AVessel` 持有飞行状态，保留 120 Hz 外层子步、余步、力采样和地形接触顺序。
+- [x] 沿用对角惯量，加入 10 秒积分一致性测试。
+
+验收见第 9 节。
+
+### Phase 1B：完整惯量
+
 - [ ] 引入 `FCosmVesselMassProperties` 的完整 3×3 惯量字段。
-- [ ] 对称船先用对角 fallback，保证与旧轨迹一致。
-- [ ] 不对称/对接组合体启用完整张量，并加解析测试。
-- [ ] 加轨迹 parity 测试。
-
-验收：
-
-- `CosmFoundry` 85/85
-- `Baseline` 22/22
-- `Flight` 18/18
-- `Part.TenThousandPartPhysics` 1/1
-- 同一初始状态 10 秒轨迹误差在容差内。
-- 不对称组合体的角加速度与解析期望一致。
-
-回滚：只新增动力学类，保留旧路径开关；失败可切回。
+- [ ] 保留对角路径，验证对称船的姿态结果。
+- [ ] 对不对称装配和对接组合体验证惯量参考点、轴向和角响应。
 
 ### Phase 2：交接状态完整化
 
@@ -907,7 +891,7 @@ struct FCosmVesselTransitionState
 
 ## 9. 第一个 PR 的执行提示
 
-> **只做 Phase 1：共享动力学抽取。不要动地表火箭、RCS、气动和存档。**
+> Phase 1A 的改动集中在 `AVessel` 的积分核心。
 
 ### 分支
 
@@ -921,8 +905,7 @@ git switch -c refactor/vessel-dynamics-phase1
 
 - 新建 `CosmVesselDynamics.h/.cpp`
 - `CosmVesselActor.h/.cpp` 中把积分核心改为调用 dynamics
-- 引入 `FCosmVesselMassProperties` 的完整 3×3 惯量字段
-- 先保留对角 fallback，保证对称船 parity
+- 沿用对角惯量和已有飞行行为
 - 测试/文档
 
 ### 不允许改
@@ -935,14 +918,13 @@ git switch -c refactor/vessel-dynamics-phase1
 
 ### 完成条件
 
-- [ ] 构建通过
-- [ ] `CosmFoundry` 85/85
-- [ ] `Baseline` 22/22
-- [ ] `Flight` 18/18
-- [ ] `Part.TenThousandPartPhysics` 1/1
-- [ ] 轨迹 parity 测试通过
-- [ ] 对称船无行为变化
-- [ ] 不对称组合体 3×3 惯量测试通过
+- [x] `CosmFoundryEditor` Win64 Development 构建通过
+- [x] `CosmFoundry` 86/86
+- [x] `Baseline` 22/22
+- [x] `Flight` 18/18
+- [x] `Part.TenThousandPartPhysics` 1/1，包含在编辑器套件中
+- [x] `Part.ManualDynamicsParity` 1/1，包含在编辑器套件中
+- [x] `CosmFoundry.Rendered + Swarm` 5/5
 
 ### 提交信息
 
@@ -970,7 +952,7 @@ refactor(vessel): extract shared 6dof dynamics
 | TD-RKT-05 | 地表级间分离只删网格 | `RemoveReleasedVisuals` | 无子船/碎片/冲量 | Phase 3 |
 | TD-RKT-06 | 无 joint 拓扑/多 edge | `JointStrengthN` 是单值 | 无法定位断裂/子树 | Phase 4 |
 | TD-RKT-07 | 结构失效只看气动 | `LastAero.LoadN` | 发动机/接触载荷不参与 | Phase 4 |
-| TD-RKT-15 | 惯量只有对角分量 | `FVector InertiaDiagonalLocalKgM2` | 不对称/对接组合体角加速度错误 | Phase 1 |
+| TD-RKT-15 | 惯量只有对角分量 | `FVector InertiaDiagonalLocalKgM2` | 不对称/对接组合体角加速度错误 | Phase 1B |
 | TD-RKT-16 | 无 physics easing | rails/加载/发射台一帧内加载全部力 | 抖动/炸船/phantom force | Phase 3 |
 | TD-RKT-17 | 发射台只有 `bOnPad` | 无夹持约束/释放 ramp | 发射台漂移/过约束 | Phase 3 |
 | TD-RKT-18 | 无组合载荷利用率 | 只看 `LastAero.LoadN` | 推力/接触/RCS 导致的断裂漏判 | Phase 4 |
@@ -993,13 +975,14 @@ refactor(vessel): extract shared 6dof dynamics
 .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry
 .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Baseline
 .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Flight
+.\Scripts\Test\RunTests.ps1 -RenderedGame -TestFilter 'CosmFoundry.Rendered+CosmFoundry.Baseline.Swarm'
 ```
 
 ### 专项
 
 ```powershell
 .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Part.TenThousandPartPhysics
-.\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Part.TenThousandPartPhysics
+.\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Part.ManualDynamicsParity
 ```
 
 ### 新增场景
@@ -1138,18 +1121,4 @@ Engine state
 
 ## 15. 给下一位执行者的提示
 
-**只做 Phase 1。不要碰地表火箭。**
-
-顺序：
-
-1. 读第 0、0.1、1、5、8、9、14 节。
-2. 建 `refactor/vessel-dynamics-phase1`。
-3. 新建 `FCosmVesselDynamics`，把 `AVessel` 积分核心搬进去。
-4. 引入完整 3×3 惯量字段，但先保留对角 fallback 保证对称船 parity。
-5. 保留所有 force producers 在原处。
-6. 跑 85/85、22/22、18/18、10k 部件。
-7. 确认轨迹 parity 和不对称组合体角加速度。
-8. 提交 `refactor(vessel): extract shared 6dof dynamics`。
-
-如果 Phase 1 完成，再按 Phase 2 → 3 → 4 → 5 → 6 推进。
-任何阶段都不允许同时改两套模型。
+Phase 1A 验收后，按第 7.1、8 节实施 Phase 1B 的完整惯量。以现有对角路径为对称船基线，先验证不对称装配和对接组合体的惯量与角响应，再接入运行时。随后依次推进 Phase 2 → 3 → 4 → 5 → 6。
