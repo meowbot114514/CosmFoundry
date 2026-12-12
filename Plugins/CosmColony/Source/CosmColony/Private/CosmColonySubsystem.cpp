@@ -536,6 +536,7 @@ bool UCosmColonySubsystem::FoundColony(
 
 	FCosmBodyColonyState& Body = GetOrCreateBodyState(BodyName);
 	const FCosmTileId TileId{ Grid->GetFrequency(), CellIndex };
+	if (!CanSettleDistrict(BodyName, TileId, OutError)) { return false; }
 	if (const FCosmTileState* Existing = Body.Tiles.Find(TileId))
 	{
 		if (!Existing->ColonyId.IsNone())
@@ -593,6 +594,7 @@ bool UCosmColonySubsystem::ClaimTile(
 	}
 
 	const FCosmTileId TileId{ Grid->GetFrequency(), CellIndex };
+	if (!CanSettleDistrict(Body->BodyName, TileId, OutError)) { return false; }
 	if (const FCosmTileState* Existing = Body->Tiles.Find(TileId))
 	{
 		if (!Existing->ColonyId.IsNone())
@@ -1096,6 +1098,7 @@ bool UCosmColonySubsystem::ValidateBuildingPlacement(
 		return false;
 	}
 
+	if (!CanSettleDistrict(GetBodyName(Planet), Attributes.Id, OutError)) { return false; }
 	const FCosmTileState* Tile = GetTileState(Planet, CellIndex);
 	const bool bClaimed = Tile && !Tile->ColonyId.IsNone();
 	if (!bClaimed && !Definition.bFoundsColony)
@@ -1620,7 +1623,7 @@ bool UCosmColonySubsystem::ReserveStock(
 }
 
 bool UCosmColonySubsystem::CommitReservation(
-	FName BodyName, const FGuid& RequestId, FString& OutError)
+	FName BodyName, const FGuid& RequestId, FString& OutError, int32 DepartingCrew)
 {
 	OutError.Reset();
 	FCosmBodyColonyState* Body = FindBodyState(BodyName);
@@ -1641,6 +1644,18 @@ bool UCosmColonySubsystem::CommitReservation(
 		return false;
 	}
 
+	if (DepartingCrew != 0)
+	{
+		FCosmColony* Colony = FindColonyById(Body, Tile->ColonyId);
+		if (!Colony || DepartingCrew < 0 || Colony->Population.EmployablePop < DepartingCrew
+			|| Colony->Population.ResidentPop < DepartingCrew)
+		{
+			OutError = TEXT("Not enough residents available to board");
+			return false;
+		}
+		Colony->Population.ResidentPop -= DepartingCrew;
+		Colony->Population.EmployablePop -= DepartingCrew;
+	}
 	Entry->State = ECosmReservationState::Committed;
 	for (const TPair<FName, double>& Amount : Entry->Amounts)
 	{
@@ -1854,6 +1869,13 @@ void UCosmColonySubsystem::ProcessFreightArrivals(
 
 		const double Delivered = FMath::Min(Room, Batch.Amount);
 		Destination->Inventory.FindOrAdd(Batch.ResourceId) += Delivered;
+		if (!Batch.bManual)
+		{
+			if (FCosmFreightLane* Lane = FindFreightLane(&Body, Batch.LaneId))
+			{
+				Lane->AutomaticDeliveryUnits += Delivered;
+			}
+		}
 		Batch.Amount -= Delivered;
 		if (Batch.Amount > StockDust)
 		{
@@ -2119,6 +2141,7 @@ void UCosmColonySubsystem::RunProduction(
 			double& Stock = Tile->Inventory.FindOrAdd(Output.Key);
 			const double Previous = Stock;
 			Stock += Output.Value;
+			Tile->ProducedUnits.FindOrAdd(Output.Key) += Stock - Previous;
 			Runtime.LastOutputPerSec.Add(Output.Key, (Stock - Previous) / DeltaSec);
 			if (double* Remaining = Tile->DepositRemaining.Find(Output.Key))
 			{
@@ -3332,6 +3355,7 @@ void UCosmColonySubsystem::MarkNetworkDirty(FName BodyName)
 void UCosmColonySubsystem::RestoreBodyStates(
 	const TArray<FCosmBodyColonyState>& InStates)
 {
+	SetExpeditionSite(NAME_None, {});
 	Bodies.Reset();
 	BuildingRuntimes.Reset();
 	BuildingDefinitions.Reset();
@@ -3360,6 +3384,7 @@ void UCosmColonySubsystem::RestoreBodyStates(
 
 void UCosmColonySubsystem::ClearColonyState()
 {
+	SetExpeditionSite(NAME_None, {});
 	if (!Bodies.IsEmpty() || !BuildingRuntimes.IsEmpty() || !BuildingDefinitions.IsEmpty())
 	{
 		++StateRevision;

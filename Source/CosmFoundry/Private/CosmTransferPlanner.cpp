@@ -756,6 +756,14 @@ namespace CosmTransferPlanner
 			return true;
 		}
 		if (!BuildEscapePlan(Orbit, Vessel, Step, OutPlan)) { return false; }
+		if (Step.Kind == ECosmTransferLegKind::ParentReturn && Vessel.GetVelocityReferenceBody() == Step.OriginBody)
+		{
+			if (!OptimizeParentReturn(Orbit, Vessel, OutPlan))
+			{
+				OutPlan.bValid = false;
+				return false;
+			}
+		}
 		if (Step.Kind == ECosmTransferLegKind::Sibling && !OutPlan.bTargetIsCenter)
 		{
 			OptimizeSiblingWindow(Orbit, Vessel, OutPlan);

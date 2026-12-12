@@ -1,6 +1,9 @@
 #include "CosmVabScreen.h"
 
 #include "CosmVabSubsystem.h"
+#include "CosmCareerSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "CosmVabTypes.h"
 #include "CosmVabGraph.h"
 #include "CosmPlayerController.h"
@@ -26,6 +29,14 @@
 
 namespace
 {
+	const UCosmCareerSubsystem* FlightProgram(const UCosmVabSubsystem* Vab)
+	{
+		auto* World = Vab ? Vab->GetWorld() : nullptr;
+		auto* Instance = World ? World->GetGameInstance() : nullptr;
+		const auto* Program = Instance ? Instance->GetSubsystem<UCosmCareerSubsystem>() : nullptr;
+		return Program && Program->IsEnabled() ? Program : nullptr;
+	}
+
 	const FLinearColor PanelBg(0.018f, 0.045f, 0.080f, 0.94f);
 	const FLinearColor PanelBorder(0.10f, 0.28f, 0.45f, 0.85f);
 	const FLinearColor TextMain(0.82f, 0.91f, 1.0f, 1.0f);
@@ -1000,6 +1011,10 @@ TSharedRef<SWidget> SCosmVabScreen::BuildTopBar()
 					SNew(STextBlock)
 					.Text(TAttribute<FText>::CreateLambda([this]()
 					{
+						if (const auto* Program = FlightProgram(Vab); Program && !Program->RequiresParts())
+						{
+							return FText::FromString(FString::Printf(TEXT("PROGRAM KITS: %d"), Program->GetState().Kits));
+						}
 						if (!Vab || !Vab->IsEnforceColonyLaunchPartsEnabled())
 						{
 							return FText::FromString(TEXT("PARTS: FREE"));
@@ -1027,6 +1042,7 @@ TSharedRef<SWidget> SCosmVabScreen::BuildTopBar()
 				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
 				[
 					SNew(SButton)
+					.Visibility_Lambda([this]() { return FlightProgram(Vab) ? EVisibility::Collapsed : EVisibility::Visible; })
 					.ButtonColorAndOpacity(FSlateColor(FLinearColor(0.08f, 0.22f, 0.34f, 1.0f)))
 					.ContentPadding(FMargin(6.0f, 5.0f))
 					.OnClicked_Lambda([this]()

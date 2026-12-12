@@ -84,6 +84,13 @@ v0.2.0 暂时使用 Development 配置以保留开发版参数 HUD 与材质/光
 # 指定过滤
 .\Scripts\Test\RunTests.ps1 -TestFilter "CosmFoundry.Orbital"
 
+# 玩法基线及飞行场景必须在游戏上下文运行
+.\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Baseline
+.\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Flight
+
+# 校验成品包测试清单的匹配和失败处理，无需启动引擎
+.\Scripts\Test\TestPackagedTestInventory.ps1
+
 # 先构建再测试
 .\Scripts\Test\RunTests.ps1 -BuildFirst
 

@@ -34,9 +34,14 @@ void UCosmSignalSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-TArray<FCosmAntennaSpec> UCosmSignalSubsystem::MakeDefaultGroundAntennas()
+TArray<FCosmAntennaSpec> UCosmSignalSubsystem::MakeDefaultGroundAntennas(bool bIncludeUhf)
 {
 	TArray<FCosmAntennaSpec> Antennas;
+	if (bIncludeUhf)
+	{
+		Antennas.Add(CosmSignal::MakeAntenna(
+			TEXT("UHF"), 437.0e6, 100.0, 18.0, 18.0, 1.0e5, 3.0, true, 1.0e7));
+	}
 	Antennas.Add(CosmSignal::MakeAntenna(
 		TEXT("X"), 8.4e9, 1000.0, 60.0, 60.0, 5.0e6, 3.0, true, 5.0e9));
 	Antennas.Add(CosmSignal::MakeAntenna(
@@ -60,6 +65,7 @@ void UCosmSignalSubsystem::RegisterGroundStation(
 	GroundStationBodies.Add(FCosmBodyHandle());
 	GroundStationLocalOffsets.Add(FVector::ZeroVector);
 	bAutoStationsInitialized = true;
+	InvalidateRouteCache();
 	Recalculate();
 }
 
@@ -88,6 +94,7 @@ void UCosmSignalSubsystem::RegisterGroundStationOnBody(
 	GroundStationBodies.Add(Body);
 	GroundStationLocalOffsets.Add(BodyLocalOffsetM);
 	bAutoStationsInitialized = true;
+	InvalidateRouteCache();
 	Recalculate();
 }
 
@@ -97,7 +104,20 @@ void UCosmSignalSubsystem::ClearGroundStations()
 	GroundStationBodies.Reset();
 	GroundStationLocalOffsets.Reset();
 	bAutoStationsInitialized = false;
-	Statuses.Reset();
+	Terminals.Reset();
+	RoutedTerminals.Reset();
+	InvalidateRouteCache();
+}
+
+void UCosmSignalSubsystem::SetCareerMode(bool bEnable)
+{
+	if (bCareerMode == bEnable)
+	{
+		return;
+	}
+	bCareerMode = bEnable;
+	bAutoGroundStations = !bCareerMode;
+	ClearGroundStations();
 }
 
 void UCosmSignalSubsystem::AddAutoGroundStations()
@@ -159,6 +179,7 @@ void UCosmSignalSubsystem::CollectVessels(
 		FCosmSignalTerminal Terminal;
 		Terminal.Id = Vessel->GetFName();
 		Terminal.PositionM = Vessel->GetUniversePosMeters();
+		Terminal.bPowered = !bCareerMode || Vessel->HasElectricalPower();
 		const UVesselDefinition* Definition = Vessel->GetVesselDefinition();
 		if (Definition)
 		{
@@ -173,7 +194,7 @@ void UCosmSignalSubsystem::CollectVessels(
 				Terminal.bRelay |= Instance.Part->Antenna.bCanRelay;
 			}
 		}
-		if (Terminal.Antennas.IsEmpty() && Vessel->HasSignalTestAntenna())
+		if (!bCareerMode && Terminal.Antennas.IsEmpty() && Vessel->HasSignalTestAntenna())
 		{
 			Terminal.Antennas.Add(Vessel->GetSignalTestAntennaSpec());
 			Terminal.bRelay = true;
@@ -192,6 +213,8 @@ void UCosmSignalSubsystem::CollectVessels(
 			FCosmSignalTerminal Terminal;
 			Terminal.Id = Record.Id;
 			Terminal.PositionM = Record.PositionM;
+			Terminal.bPowered = !bCareerMode || (!Record.RuntimeState.Systems.bImpactDamage
+				&& !Record.RuntimeState.Systems.bPowerUnavailable);
 			Terminal.Antennas = Record.Antennas;
 			for (const FCosmAntennaSpec& Antenna : Record.Antennas)
 			{
@@ -311,7 +334,7 @@ static TArray<FCosmSignalStatus> BuildSparseStatuses(
 		Status.TerminalId = VesselTerminal.Id;
 		if (!VesselTerminal.HasAnyAntenna())
 		{
-			Status.Summary = TEXT("NO ANTENNA");
+			Status.Summary = VesselTerminal.bPowered ? TEXT("NO ANTENNA") : TEXT("NO POWER");
 			continue;
 		}
 		FCosmSignalLink BestLink;
@@ -361,7 +384,7 @@ static TArray<FCosmSignalStatus> BuildSparseStatuses(
 	};
 	for (int32 Index = 0; Index < Terminals.Num(); ++Index)
 	{
-		if (Connected[Index])
+		if (Connected[Index] && Terminals[Index].CanRelay())
 		{
 			AddRelay(Index, Terminals[Index].PositionM);
 		}
@@ -476,7 +499,10 @@ static TArray<FCosmSignalStatus> BuildSparseStatuses(
 			*Terminals[BestRelay].Id.ToString(), Status.Hops,
 			Status.Route.MinMarginDb);
 		Connected[TerminalIndex] = true;
-		AddRelay(TerminalIndex, Position);
+		if (Terminals[TerminalIndex].CanRelay())
+		{
+			AddRelay(TerminalIndex, Position);
+		}
 	}
 	return Statuses;
 }
@@ -565,32 +591,6 @@ void UCosmSignalSubsystem::Recalculate()
 	constexpr int32 MaxSampledVessels = 96;
 	if (VesselCount > MaxSampledVessels)
 	{
-		if (SparseFuture.IsValid())
-		{
-			if (!SparseFuture.IsReady())
-			{
-				return;
-			}
-			Statuses = SparseFuture.Get();
-			SparseFuture = TFuture<TArray<FCosmSignalStatus>>();
-			LastSparseBuildRealSec = FPlatformTime::Seconds();
-			LastSparseTerminalCount = Terminals.Num();
-			int32 AsyncConnected = 0;
-			for (const FCosmSignalStatus& Status : Statuses)
-			{
-				AsyncConnected += Status.bConnected ? 1 : 0;
-			}
-			UE_LOG(LogTemp, Display,
-				TEXT("CosmSignal: sparse async ready connected=%d/%d"),
-				AsyncConnected, VesselCount);
-			return;
-		}
-		if (LastSparseTerminalCount == Terminals.Num()
-			&& LastSparseBuildRealSec >= 0.0
-			&& FPlatformTime::Seconds() - LastSparseBuildRealSec < 1.0)
-		{
-			return;
-		}
 		RoutedTerminals.Reset();
 		RoutedTerminals.Append(GroundStations);
 		const int32 Step = FMath::Max(1, VesselCount / MaxSampledVessels);
@@ -629,220 +629,15 @@ void UCosmSignalSubsystem::Recalculate()
 		return;
 	}
 
+	// The sparse branch always returns. Only the small graph needs an
+	// all-pairs link matrix, and every collected endpoint participates.
 	Statuses.Reset();
-	RoutedTerminals.Reset();
-	RoutedTerminals.Append(GroundStations);
-	if (VesselCount <= MaxSampledVessels)
-	{
-		for (int32 Index = GroundCount; Index < Terminals.Num(); ++Index)
-		{
-			RoutedTerminals.Add(Terminals[Index]);
-		}
-	}
-	else
-	{
-		LastSparseBuildRealSec = FPlatformTime::Seconds();
-		LastSparseTerminalCount = Terminals.Num();
-		const int32 Step = FMath::Max(1, VesselCount / MaxSampledVessels);
-		for (int32 Index = 0; Index < VesselCount; Index += Step)
-		{
-			RoutedTerminals.Add(Terminals[GroundCount + Index]);
-		}
-	}
+	RoutedTerminals = Terminals;
 	TArray<int32> RouteSources;
+	RouteSources.Reserve(VesselCount);
 	for (int32 Index = GroundCount; Index < RoutedTerminals.Num(); ++Index)
 	{
 		RouteSources.Add(Index);
-	}
-	if (VesselCount > MaxSampledVessels)
-	{
-		// Swarm path: direct ground matching, then a sparse relay pass over
-		// already connected nodes.  Complexity is O(vessels * ground + KNN
-		// candidates), never the full N^2 matrix.
-		Statuses.Reset();
-		Statuses.SetNum(VesselCount);
-		TArray<bool> Connected;
-		Connected.Init(false, Terminals.Num());
-		for (int32 GroundIndex = 0; GroundIndex < GroundCount; ++GroundIndex)
-		{
-			Connected[GroundIndex] = true;
-		}
-		int32 SparseConnected = 0;
-		for (int32 VesselIndex = 0; VesselIndex < VesselCount; ++VesselIndex)
-		{
-			const int32 TerminalIndex = GroundCount + VesselIndex;
-			const FCosmSignalTerminal& VesselTerminal = Terminals[TerminalIndex];
-			FCosmSignalStatus& Status = Statuses[VesselIndex];
-			Status.TerminalId = VesselTerminal.Id;
-			if (!VesselTerminal.HasAnyAntenna())
-			{
-				Status.Summary = TEXT("NO ANTENNA");
-				continue;
-			}
-			FCosmSignalLink BestLink;
-			FName BestGround;
-			int32 BestGroundIndex = INDEX_NONE;
-			for (int32 GroundIndex = 0; GroundIndex < GroundCount; ++GroundIndex)
-			{
-				const FCosmSignalLink Link = CosmSignal::EvaluateLink(
-					VesselTerminal, Terminals[GroundIndex], Bodies);
-				if (Link.bValid && (!BestLink.bValid
-					|| Link.MarginDb > BestLink.MarginDb))
-				{
-					BestLink = Link;
-					BestGround = Terminals[GroundIndex].Id;
-					BestGroundIndex = GroundIndex;
-				}
-			}
-			if (BestGroundIndex != INDEX_NONE)
-			{
-				Status.bConnected = true;
-				Status.Hops = 1;
-				Status.Route.bConnected = true;
-				Status.Route.MinMarginDb = BestLink.MarginDb;
-				Status.Route.Path.Add(VesselTerminal.Id);
-				Status.Route.Path.Add(BestGround);
-				Status.Route.Links.Add(BestLink);
-				Status.Route.DataRateBps = BestLink.DataRateBps;
-				Status.Route.TotalLatencySec = BestLink.LatencySec;
-				Status.Summary = FString::Printf(
-					TEXT("%s > %s  |  1 hop(s)  |  min margin %.1f dB"),
-					*VesselTerminal.Id.ToString(), *BestGround.ToString(),
-					BestLink.MarginDb);
-				Connected[TerminalIndex] = true;
-				++SparseConnected;
-			}
-			else
-			{
-				Status.Summary = TEXT("NO SIGNAL  |  direct ground link");
-			}
-		}
-
-		constexpr double RelayCellM = 2.0e7;
-		TMap<FIntVector, TArray<int32>> RelayGrid;
-		auto CellOf = [RelayCellM](const FVector& Position)
-		{
-			return FIntVector(
-				FMath::FloorToInt(Position.X / RelayCellM),
-				FMath::FloorToInt(Position.Y / RelayCellM),
-				FMath::FloorToInt(Position.Z / RelayCellM));
-		};
-		auto AddRelay = [&RelayGrid, &CellOf](int32 Index, const FVector& Position)
-		{
-			RelayGrid.FindOrAdd(CellOf(Position)).Add(Index);
-		};
-		for (int32 Index = 0; Index < Terminals.Num(); ++Index)
-		{
-			if (Connected[Index])
-			{
-				AddRelay(Index, Terminals[Index].PositionM);
-			}
-		}
-		int32 RelayConnected = 0;
-		for (int32 VesselIndex = 0; VesselIndex < VesselCount; ++VesselIndex)
-		{
-			const int32 TerminalIndex = GroundCount + VesselIndex;
-			if (Connected[TerminalIndex]
-				|| !Terminals[TerminalIndex].HasAnyAntenna())
-			{
-				continue;
-			}
-			TArray<int32> Candidates;
-			for (int32 Radius = 1; Radius <= 5 && Candidates.Num() < 16; ++Radius)
-			{
-				const FIntVector Center = CellOf(Terminals[TerminalIndex].PositionM);
-				for (int32 dx = -Radius; dx <= Radius; ++dx)
-				{
-					for (int32 dy = -Radius; dy <= Radius; ++dy)
-					{
-						for (int32 dz = -Radius; dz <= Radius; ++dz)
-						{
-							if (const TArray<int32>* Cell = RelayGrid.Find(
-								Center + FIntVector(dx, dy, dz)))
-							{
-								Candidates.Append(*Cell);
-							}
-						}
-					}
-				}
-			}
-			if (Candidates.IsEmpty())
-			{
-				continue;
-			}
-			Candidates.Sort([this, TerminalIndex](int32 A, int32 B)
-			{
-				return FVector::DistSquared(
-					Terminals[TerminalIndex].PositionM, Terminals[A].PositionM)
-					< FVector::DistSquared(
-						Terminals[TerminalIndex].PositionM, Terminals[B].PositionM);
-			});
-			const int32 MaxCandidates = FMath::Min(Candidates.Num(), 96);
-			FCosmSignalLink BestLink;
-			int32 BestRelay = INDEX_NONE;
-			for (int32 CandidateIndex = 0; CandidateIndex < MaxCandidates; ++CandidateIndex)
-			{
-				const int32 RelayIndex = Candidates[CandidateIndex];
-				if (!Connected[RelayIndex] || RelayIndex == TerminalIndex)
-				{
-					continue;
-				}
-				const FCosmSignalLink Link = CosmSignal::EvaluateLink(
-					Terminals[TerminalIndex], Terminals[RelayIndex], Bodies);
-				if (Link.bValid && (!BestLink.bValid
-					|| Link.MarginDb > BestLink.MarginDb))
-				{
-					BestLink = Link;
-					BestRelay = RelayIndex;
-				}
-			}
-			if (BestRelay == INDEX_NONE)
-			{
-				continue;
-			}
-			FCosmSignalStatus& Status = Statuses[VesselIndex];
-			const int32 RelayVesselIndex = BestRelay - GroundCount;
-			const FCosmSignalStatus* RelayStatus =
-				RelayVesselIndex >= 0 ? &Statuses[RelayVesselIndex] : nullptr;
-			Status.bConnected = true;
-			Status.Hops = 1 + (RelayStatus ? RelayStatus->Hops : 0);
-			Status.Route.bConnected = true;
-			Status.Route.MinMarginDb = BestLink.MarginDb;
-			Status.Route.Path.Add(Terminals[TerminalIndex].Id);
-			if (RelayStatus && RelayStatus->bConnected)
-			{
-				Status.Route.Path.Append(RelayStatus->Route.Path);
-				Status.Route.Links.Add(BestLink);
-				Status.Route.Links.Append(RelayStatus->Route.Links);
-				Status.Route.MinMarginDb = FMath::Min(
-					Status.Route.MinMarginDb, RelayStatus->Route.MinMarginDb);
-				Status.Route.DataRateBps = FMath::Min(
-					BestLink.DataRateBps, RelayStatus->Route.DataRateBps);
-				Status.Route.TotalLatencySec =
-					BestLink.LatencySec + RelayStatus->Route.TotalLatencySec;
-			}
-			else
-			{
-				Status.Route.Path.Add(Terminals[BestRelay].Id);
-				Status.Route.Links.Add(BestLink);
-				Status.Route.DataRateBps = BestLink.DataRateBps;
-				Status.Route.TotalLatencySec = BestLink.LatencySec;
-			}
-			Status.Summary = FString::Printf(
-				TEXT("%s > relay %s  |  %d hop(s)  |  min margin %.1f dB"),
-				*Terminals[TerminalIndex].Id.ToString(),
-				*Terminals[BestRelay].Id.ToString(), Status.Hops,
-				Status.Route.MinMarginDb);
-			Connected[TerminalIndex] = true;
-			AddRelay(TerminalIndex, Terminals[TerminalIndex].PositionM);
-			++RelayConnected;
-			++SparseConnected;
-		}
-		UE_LOG(LogTemp, Display,
-			TEXT("CosmSignal: sparse grounded=%d direct=%d relay=%d terminals=%d"),
-			SparseConnected, SparseConnected - RelayConnected,
-			RelayConnected, Terminals.Num());
-		return;
 	}
 	TArray<FCosmSignalRoute> Routes;
 	CosmSignal::FindRoutesToGround(
@@ -855,7 +650,7 @@ void UCosmSignalSubsystem::Recalculate()
 		Status.TerminalId = VesselTerminal.Id;
 		if (!VesselTerminal.HasAnyAntenna())
 		{
-			Status.Summary = TEXT("NO ANTENNA");
+			Status.Summary = VesselTerminal.bPowered ? TEXT("NO ANTENNA") : TEXT("NO POWER");
 			Statuses.Add(MoveTemp(Status));
 			continue;
 		}
@@ -891,12 +686,6 @@ void UCosmSignalSubsystem::Recalculate()
 		}
 		Statuses.Add(MoveTemp(Status));
 	}
-	if (VesselCount > MaxSampledVessels)
-	{
-		UE_LOG(LogTemp, Display,
-			TEXT("CosmSignal: routed sample=%d/%d terminals=%d"),
-			RoutedTerminals.Num() - GroundCount, VesselCount, Terminals.Num());
-	}
 }
 
 void UCosmSignalSubsystem::Tick(float DeltaTime)
@@ -917,16 +706,48 @@ void UCosmSignalSubsystem::Tick(float DeltaTime)
 	}
 }
 
+const FCosmSignalStatus* UCosmSignalSubsystem::FindVesselStatus(FName VesselId) const
+{
+	return Statuses.FindByPredicate([VesselId](const FCosmSignalStatus& Status)
+	{
+		return Status.TerminalId == VesselId;
+	});
+}
+
 FCosmSignalStatus UCosmSignalSubsystem::GetVesselStatus(FName VesselId) const
 {
-	for (const FCosmSignalStatus& Status : Statuses)
+	const FCosmSignalStatus* Status = FindVesselStatus(VesselId);
+	return Status ? *Status : FCosmSignalStatus();
+}
+
+bool UCosmSignalSubsystem::CanCommand(const AVessel& Vessel, bool bHasCrew) const
+{
+	if (!bCareerMode || bHasCrew)
 	{
-		if (Status.TerminalId == VesselId)
-		{
-			return Status;
-		}
+		return true;
 	}
-	return FCosmSignalStatus();
+	const FCosmSignalStatus* Status = FindVesselStatus(Vessel.GetFName());
+	return Vessel.HasElectricalPower() && Status && Status->bConnected
+		&& CosmSignal::HasCommandChannel(Status->Route, Terminals, LastBodies);
+}
+
+FString UCosmSignalSubsystem::DescribeConnection(const AVessel& Vessel) const
+{
+	if (bCareerMode && !Vessel.HasElectricalPower())
+	{
+		return TEXT("NO POWER");
+	}
+	const FCosmSignalStatus* Status = FindVesselStatus(Vessel.GetFName());
+	if (!Status)
+	{
+		return TEXT("ACQUIRING SIGNAL");
+	}
+	if (bCareerMode && Status->bConnected
+		&& !CosmSignal::HasCommandChannel(Status->Route, Terminals, LastBodies))
+	{
+		return TEXT("TELEMETRY ONLY  |  no command uplink");
+	}
+	return Status->Summary;
 }
 
 FString UCosmSignalSubsystem::GetStatusText() const

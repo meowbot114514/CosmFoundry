@@ -6,6 +6,28 @@
 #include "CosmVesselActor.h"
 #include "Engine/World.h"
 
+bool CosmFlightSurface::IsSoftContact(const FVector& RadialUp, const FVector& IncomingRelMps)
+{
+	constexpr double SoftContactMps = 1.5;
+	if (RadialUp.ContainsNaN() || !RadialUp.IsNormalized() || IncomingRelMps.ContainsNaN()) { return false; }
+	const double Vertical = RadialUp | IncomingRelMps;
+	return FMath::Abs(Vertical) <= SoftContactMps
+		&& (IncomingRelMps - Vertical * RadialUp).SizeSquared() <= FMath::Square(SoftContactMps);
+}
+
+bool CosmFlightSurface::CanRecover(const AVessel& Ship)
+{
+	const UWorld* World = Ship.GetWorld();
+	const auto* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	FCosmBodyInfo Body;
+	if (!Orbit || Ship.HasImpactDamage() || Ship.IsOnRails()
+		|| !Orbit->GetBodyInfoAtTime(Ship.GetVelocityReferenceBody(), Ship.GetStateUniverseTimeSec(), Body)
+		|| !Ship.IsRestingOnGround(Body)) { return false; }
+	const auto& Incoming = Ship.GetLastTerrainContactMps();
+	if (!Incoming) { return Ship.IsLandedSleeping(); }
+	return IsSoftContact((Ship.GetUniversePosMeters() - Body.UniPosM).GetSafeNormal(), *Incoming);
+}
+
 bool CosmFlightSurface::SampleContact(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec,
 	const FVector& RelativeM, FCosmSurfaceSample& Out)
 {

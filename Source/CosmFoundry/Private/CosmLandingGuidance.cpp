@@ -1,22 +1,79 @@
 #include "CosmFlightControlSubsystem.h"
 
+#include "CosmCareerSubsystem.h"
+#include "CosmCommandAuthority.h"
 #include "CosmFlightSurface.h"
+#include "CosmOrbitOperation.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmPlanetActor.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 
 namespace
 {
 	constexpr double LandingRadiusM = 15.0;
-	constexpr double SoftContactMps = 1.5;
 
 	double AvailableAcceleration(const AVessel& Ship)
 	{
 		return Ship.GetCurrentStageFuelKg() > 0.0 ? Ship.MaxThrustN / Ship.GetWetMassKg() : 0.0;
 	}
+}
+
+bool UCosmFlightControlSubsystem::StartDeorbit(AVessel& Ship, FString& Result)
+{
+	if (!CosmCommandAuthority::CanCommand(Ship)) { Result = TEXT("No command link"); return false; }
+	FCosmBodyHandle Parent;
+	FOrbitalElements Orbit;
+	FCosmBodyInfo Body;
+	if (Ship.IsDocked() || Ship.HasImpactDamage() || !Ship.GetOrbitElements(Orbit, Parent)
+		|| !GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Parent, Body)
+		|| Body.AtmosphereTopM <= 0.0 || Orbit.SemiMajorAxisM <= 0.0
+		|| Orbit.SemiMajorAxisM * (1.0 - Orbit.Eccentricity) <= Body.SurfaceRadiusM + Body.AtmosphereTopM)
+	{
+		Result = TEXT("Deorbit requires an intact, undocked ship in a bound orbit above the atmosphere");
+		return false;
+	}
+	auto& State = EditState(&Ship);
+	if (State.OwnsFlightControls() || State.ActiveManeuverNode.bValid || Ship.GetCurrentStageFuelKg() <= 0.0)
+	{
+		Result = TEXT("Clear the flight plan and select a fuelled stage");
+		return false;
+	}
+	const double EntryPeriapsisM = 0.35 * Body.AtmosphereTopM;
+	if (!QueueOrbitOperation(Ship, ECosmOrbitOperation::SetPeriapsis, EntryPeriapsisM, Result)) { return false; }
+	double BurnSec = 0.0;
+	if (!BeginNodeBurn(Ship, State.ActiveManeuverNode, true, true, {}, BurnSec, Result))
+	{
+		State.ActiveManeuverNode = {};
+		return false;
+	}
+	RefreshWarpCap();
+	Result = FString::Printf(TEXT("Deorbit burn %.1f s to Pe %.1f km. Monitor heating and arm landing during descent."),
+		BurnSec, EntryPeriapsisM / 1000.0);
+	return true;
+}
+
+bool UCosmFlightControlSubsystem::RecoverFlight(AVessel& Ship, FString& Result)
+{
+	auto* Career = GetWorld()->GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>();
+	if (!Career || !Career->IsEnabled()) { Result = TEXT("Crew and sample recovery requires a career"); return false; }
+	FCosmBodyInfo Body;
+	if (!GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Ship.GetVelocityReferenceBody(), Body)
+		|| Body.Name != TEXT("Foundry-1") || !CosmFlightSurface::CanRecover(Ship) || ReadState(&Ship).OwnsFlightControls())
+	{
+		Result = TEXT("Recovery requires a safe landing on Foundry-1 with flight guidance stopped");
+		return false;
+	}
+	if (!Career->RecoverFlight(Ship))
+	{
+		Result = TEXT("No recoverable crew or samples, or no room at the base");
+		return false;
+	}
+	Result = TEXT("Recovery complete. The ship remains at the landing site.");
+	return true;
 }
 
 void UCosmFlightControlSubsystem::FinishLanding(AVessel& Ship, FCosmLandingTask& Task, ECosmLandingPhase Phase, const TCHAR* Reason)
@@ -41,7 +98,7 @@ void UCosmFlightControlSubsystem::OnLandingContact(AVessel& Ship, FCosmBodyHandl
 	Task.ContactVelocityMps = IncomingRelMps;
 	const double Vertical = Up | IncomingRelMps;
 	const double Horizontal = (IncomingRelMps - Up * Vertical).Size();
-	const bool bSoft = Task.MissDistanceM <= LandingRadiusM && Horizontal <= SoftContactMps && FMath::Abs(Vertical) <= SoftContactMps;
+	const bool bSoft = Task.MissDistanceM <= LandingRadiusM && CosmFlightSurface::IsSoftContact(Up, IncomingRelMps) && !Ship.HasImpactDamage();
 	FCosmBodyInfo Info;
 	GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Body, Info);
 	UE_LOG(LogTemp, Display, TEXT("CosmLanding: %s on %s miss=%.2f m vertical=%.2f m/s horizontal=%.2f m/s"),
@@ -52,6 +109,8 @@ void UCosmFlightControlSubsystem::OnLandingContact(AVessel& Ship, FCosmBodyHandl
 
 bool UCosmFlightControlSubsystem::StartLanding(AVessel& Ship, const FVector& TargetDirection, FString& Error)
 {
+	if (!CosmCommandAuthority::CanCommand(Ship)) { Error = TEXT("No command link"); return false; }
+	if (Ship.HasImpactDamage() || Ship.IsDocked()) { Error = TEXT("Select an intact, undocked vessel"); return false; }
 	const auto& State = ReadState(&Ship);
 	if (State.HasGuidanceTask() || State.HasRunningScript() || State.bNodeBurnActive || State.bAutoTransferActive
 		|| State.bWarpToTargetActive || State.ActiveManeuverNode.bValid || State.bMissionMoonEnroute || State.bMissionReturnEnroute)
@@ -106,6 +165,7 @@ bool UCosmFlightControlSubsystem::StartLanding(AVessel& Ship, const FVector& Tar
 	}
 	Ship.CutThrottle();
 	Ship.StopRcs();
+	EditState(&Ship).Ascent.Reset();
 	auto& Stored = EditState(&Ship).Landing;
 	Stored = MoveTemp(Task);
 	Ship.OnTerrainContact.AddUObject(this, &ThisClass::OnLandingContact);

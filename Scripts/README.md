@@ -7,7 +7,7 @@
 | `Build\Build.ps1` / `.cmd` | 编译 `CosmFoundryEditor` 或其他 target |
 | `Build\Package.ps1` / `.cmd` | BuildCookRun 打包 Win64 |
 | `Test\RunTests.ps1` / `.cmd` | 运行 UE Automation 测试 |
-| `Test\RunGame.ps1` / `.cmd` | 快速启动游戏（菜单/场景，自动选择最新构建） |
+| `Test\RunGame.ps1` / `.cmd` | 默认启动游戏主菜单。`-Scenario career` 直接进入进度模式，`-Scenario menu` 打开原有开发场景选择器。两种玩家入口使用游戏声音和有限燃料。 |
 | `Test\RunAutoTransferSmoke.ps1` / `.cmd` | 自动转移启动路径无渲染 smoke |
 | `CI\Test-ModuleDocs.ps1` | 校验 8 个一级模块各有 5 份文档 |
 | `CI\BuildAndTest.ps1` / `.cmd` | 模块文档检查 + 构建 + 测试流水线入口 |

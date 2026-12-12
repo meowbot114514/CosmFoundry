@@ -283,6 +283,7 @@ FCosmVesselRuntimeState AVessel::CaptureRuntimeState() const
 	static_cast<FCosmVesselSteeringState&>(State) = CaptureSteeringState();
 	State.CurrentStage = CurrentStage;
 	State.StageFuelKg = StageFuelKg;
+	State.Systems = CaptureSystemsState();
 	State.bLandedSleep = bLandedSleep;
 	State.bStrutsEnabled = bStrutsEnabled;
 	State.bStructuralFailure = bStructuralFailure;
@@ -315,6 +316,7 @@ void AVessel::ApplyRuntimeState(const FCosmVesselRuntimeState& State)
 	}
 	RestoreStageFuelState(State.CurrentStage, State.StageFuelKg);
 	RestoreSteeringState(State);
+	RestoreSystemsState(State.Systems);
 	bLandedSleep = State.bLandedSleep;
 	bStrutsEnabled = State.bStrutsEnabled;
 	bStructuralFailure = State.bStructuralFailure;
@@ -355,6 +357,7 @@ void AVessel::ApplyVabConfig(const FCosmVabConfig& Config)
 	{
 		return;
 	}
+	ResetHullSystems();
 	VesselDefinition = Definition;
 	bStrutsEnabled = Config.StrutCount > 0;
 	// A design applied from the VAB is a fresh, fully fuelled stack. Without
@@ -385,7 +388,7 @@ void AVessel::ApplyCraftDefinition(UVesselDefinition* InDefinition)
 	{
 		return;
 	}
-	if (IsDocked()) { Undock(false); }
+	ResetHullSystems();
 	VesselDefinition = InDefinition;
 	StopRcs();
 	LastRcsOutput = {};
@@ -463,7 +466,9 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 	PartFlexVelCm.Init(FVector::ZeroVector, PartBaseRelCm.Num());
 	AeroParts.Reset();
 	LastAero = FCosmAeroResult();
-	bStructuralFailure = false;
+	ElectricalBus.Configure(*VesselDefinition, CurrentStage, ElectricalBus.FillFraction());
+	double LowestZ = TNumericLimits<double>::Max();
+	CrashToleranceMps = 8.0;
 
 	// Build one drag cube per active part. Dims come from the authoring
 	// scale (X/Y = diameter or width, Z = length); the mesh is a primitive
@@ -485,6 +490,12 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		Aero.WingAreaM2 = Part->WingAreaM2;
 		Aero.LiftCoeff = Part->LiftCoefficient;
 		Aero.Stage = Instance.Stage;
+		const double BottomM = Aero.RelPosM.Z - Aero.DimsM.Z * 0.5;
+		if (BottomM < LowestZ)
+		{
+			LowestZ = BottomM;
+			CrashToleranceMps = FMath::Max(0.0, Part->CrashToleranceMps);
+		}
 
 		const double DX = Aero.DimsM.X;
 		const double DY = Aero.DimsM.Y;
@@ -525,11 +536,6 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 	}
 
 	// Clearance is measured from the flight root to the lowest active part.
-	double LowestZ = 0.0;
-	for (const FCosmAeroPart& Part : AeroParts)
-	{
-		LowestZ = FMath::Min(LowestZ, Part.RelPosM.Z - Part.DimsM.Z * 0.5);
-	}
 	GroundContactClearanceM = FMath::Max(-LowestZ + 0.5, 0.5);
 
 	DragCube = CosmVesselAero::BuildDragCube(AeroParts);
@@ -829,6 +835,7 @@ void AVessel::InitializeInUniverse(
 	LastStateUniverseTimeSec = InStateTimeSec >= 0.0
 		? InStateTimeSec
 		: (Time ? Time->GetUniverseTime() : 0.0);
+	LastElectricalEpochSec = LastStateUniverseTimeSec;
 	SyncManualFrameFromUniverse();
 
 	if (World)
@@ -866,7 +873,6 @@ void AVessel::SetDeepSpacePointMass(bool bEnabled)
 void AVessel::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	if (DockHost.IsValid()) { FollowDockHost(); return; }
 	FCosmPerfDurationScope PerfTick(GetVesselPerfMetrics().TickMs);
 	CosmPerf::AddCounter(GetVesselPerfMetrics().TickCount);
 
@@ -880,6 +886,13 @@ void AVessel::Tick(float DeltaTime)
 	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
 	if (!Origin || !Orbit || !Time)
 	{
+		return;
+	}
+
+	if (DockHost.IsValid())
+	{
+		FollowDockHost();
+		AdvanceElectricalBus(Time->GetUniverseTime());
 		return;
 	}
 
@@ -910,6 +923,7 @@ void AVessel::Tick(float DeltaTime)
 		Throttle + (ThrottleRate + AuxiliaryThrottle)
 			* static_cast<double>(DeltaTime) * 0.8,
 		0.0, 1.0);
+	if (HasImpactDamage()) { CutThrottle(); StopRcs(); }
 
 	// Universe state is authoritative; the actor transform is only a view of it.
 	// (Rails write UniPosM in AdvanceRails, manual flight writes it in the
@@ -1007,6 +1021,8 @@ void AVessel::Tick(float DeltaTime)
 			ApplySas(FMath::Min(PhysicsDelta, 0.1));
 		}
 	}
+
+	AdvanceElectricalBus(Time->GetUniverseTime());
 
 	// Weld-spring visual flex is only visible on the controlled ship; skip it
 	// for background vessels to keep multi-vessel saves cheap.
@@ -1123,7 +1139,7 @@ bool AVessel::IsRestingOnGround(const FCosmBodyInfo& Info) const
 	}
 	const double HeightAboveContactM =
 		FVector::Dist(UniPosM, Info.UniPosM)
-		- GroundContactRadiusM - GroundContactClearanceM;
+		- GroundContactRadiusM - GroundContactOffsetM;
 	return FMath::Abs(HeightAboveContactM) < 5.0;
 }
 
@@ -1180,7 +1196,7 @@ void AVessel::UpdateModes(double AltM, double AtmTopM)
 				bOnRails = true;
 				bAutoWarpRails = bWarpRailRequested;
 				bLandedSleep = false;
-				bGroundContactValid = false;
+				ClearGroundContact();
 				// Coasting on rails: cut the engine so returning to manual
 				// never resumes a stored high throttle unexpectedly.
 				Throttle = 0.0;
@@ -1713,45 +1729,10 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		HeatTempK += (HeatFluxWm2 * 0.0006
 			- 0.018 * (HeatTempK - 300.0)) * SimSeconds;
 		HeatTempK = FMath::Clamp(HeatTempK, 300.0, 3000.0);
-		if (!bStructuralFailure && HeatTempK > 1500.0)
+		const bool bOverloaded = LastAero.MinJointStrengthN > 0.0 && LastAero.LoadN > LastAero.MinJointStrengthN;
+		if (!bStructuralFailure && (HeatTempK > 1500.0 || bOverloaded))
 		{
-			bStructuralFailure = true;
-			Throttle = 0.0;
-			if (GEngine)
-			{
-				GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Orange,
-					FString::Printf(
-						TEXT("HULL OVERHEAT: %.0f K at q=%.0f Pa - structure lost"),
-						HeatTempK, LastAero.DynamicPressurePa));
-			}
-			if (Stats.StageFuelCapacityKg.IsValidIndex(CurrentStage + 1))
-			{
-				InputStage();
-			}
-		}
-
-		if (!bStructuralFailure
-			&& LastAero.MinJointStrengthN > 0.0
-			&& LastAero.LoadN > LastAero.MinJointStrengthN)
-		{
-			bStructuralFailure = true;
-			Throttle = 0.0;
-			ThrottleRate = 0.0;
-			if (GEngine)
-			{
-				GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red,
-					FString::Printf(
-						TEXT("STRUCTURAL FAILURE: %s joint exceeded %.0f kN (load %.0f kN)"),
-						CurrentStage > 0 ? TEXT("upper") : TEXT("booster"),
-						LastAero.MinJointStrengthN / 1000.0,
-						LastAero.LoadN / 1000.0));
-			}
-			// Crude KSP-style separation: shed the current stage. The
-			// next rebuild gives the surviving stack fresh aero parts.
-			if (Stats.StageFuelCapacityKg.IsValidIndex(CurrentStage + 1))
-			{
-				InputStage();
-			}
+			ResolveStructuralFailure(HeatTempK > 1500.0);
 		}
 	}
 
@@ -1772,6 +1753,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		if (!bTouchingTerrain)
 		{
 			bTouchingTerrain = true;
+			LastTerrainContactMps = IncomingMps;
+			ApplyContactDamage(IncomingMps);
 			OnTerrainContact.Broadcast(*this, ManualBody, Normal * GroundContactRadiusM, IncomingMps);
 		}
 	};
@@ -1850,7 +1833,12 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				}
 			}
 		}
-		bTouchingTerrain = Penetration > 0.0;
+		// Preserve the first impact through substep chatter around the contact plane.
+		if (!bUseGroundContact || Penetration < -0.25)
+		{
+			bTouchingTerrain = false;
+			LastTerrainContactMps.Reset();
+		}
 	}
 
 	ManualRelPosM = RelPosM;
@@ -1864,7 +1852,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	}
 
 	// Arcade attitude control: local roll (A/D) tilts the thrust vector
-	// sideways, pitch (arrows) tilts it fore/aft, yaw (Q/E) turns the stack.
+	// sideways, pitch (Up/Down) tilts it fore/aft, yaw (Left/Right) turns the stack.
 	if (PitchInput != 0.0f || YawInput != 0.0f || RollInput != 0.0f ||
 		VirtualPitchInput != 0.0f || VirtualYawInput != 0.0f || VirtualRollInput != 0.0f)
 	{
@@ -2349,7 +2337,7 @@ void AVessel::InputToggleManual()
 
 void AVessel::InputStage()
 {
-	if (IsDocked()) { return; }
+	if (IsDocked() || HasImpactDamage()) { return; }
 	CosmPerf::AddCounter(GetVesselPerfMetrics().StageEventCount);
 	UWorld* World = GetWorld();
 	UCosmOriginSubsystem* Origin = World ? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
@@ -2400,6 +2388,7 @@ void AVessel::InputStage()
 		}
 		Child->StageFuelKg[0] = FMath::Clamp(GetCurrentStageFuelKg(), 0.0, Child->FuelCapacityKg);
 		Child->FuelKg = Child->StageFuelKg[0];
+		Child->ElectricalBus.ChargeEC = Child->ElectricalBus.CapacityEC * ElectricalBus.FillFraction();
 		Child->UpdatePhysicsMass();
 	}
 	else
@@ -2504,7 +2493,7 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 
 	GEngine->AddOnScreenDebugMessage(
 		8, 0.0f, FColor(180, 195, 215),
-		TEXT("[W/S] throttle  [X] cut  [A/D] tilt  [arrows] pitch  [Q/E] yaw  [Hold LMB/RMB] look  [Z] manual/rails  [Space] stage  [T] SAS  [Shift+T] mode"));
+		TEXT("[W/S] throttle  [X] cut  [A/D] tilt  [Up/Down] pitch  [Left/Right] yaw  [Hold LMB/RMB] look  [Z] manual/rails  [Space] stage  [T] SAS  [Shift+T] mode"));
 
 	GEngine->AddOnScreenDebugMessage(
 		9, 0.0f,
@@ -2515,6 +2504,13 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 				? TEXT("  [T to enable]") : TEXT("")));
 
 	const int32 TotalStages = FMath::Max(Stats.StageFuelCapacityKg.Num(), 1);
+	if (ElectricalBus.IsInstalled() || bStructuralFailure)
+	{
+		const TCHAR* Hull = HasImpactDamage() ? TEXT("IMPACT | DISABLED") : (bStructuralFailure ? TEXT("DAMAGED") : TEXT("OK"));
+		GEngine->AddOnScreenDebugMessage(410, 0.0f, HasElectricalPower() && !bStructuralFailure ? FColor::Cyan : FColor::Orange,
+			FString::Printf(TEXT("HULL %s   EC %.2f / %.2f   Solar +%.3f   Load -%.3f EC/s   Docked %d"),
+				Hull, GetChargeEC(), GetChargeCapacityEC(), ElectricalBus.GenerationECPerSec, ElectricalBus.DrawECPerSec, DockedHulls.Num()));
+	}
 
 	const double CurrentMassKg = GetWetMassKg();
 	const double CurrentTWR = MaxThrustN / (CurrentMassKg * 9.80665);
@@ -2527,7 +2523,7 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 		FString::Printf(
 			TEXT("DESIGN  stage %d/%d  mass %.0f kg  fuel %s  thrust %.0f kN  TWR %.2f  dV %.0f m/s  COM (%.2f, %.2f, %.2f) m"),
 			CurrentStage + 1, TotalStages,
-			DryMassKg + FuelKg, *FuelText,
+			CurrentMassKg, *FuelText,
 			MaxThrustN / 1000.0, CurrentTWR, Stats.DeltaVMps,
 			CenterOfMassLocalM.X, CenterOfMassLocalM.Y, CenterOfMassLocalM.Z));
 
@@ -2838,7 +2834,7 @@ bool AVessel::SetCircularOrbit(double AltitudeM, FString& OutMessage)
 	UniPosM = Info.UniPosM + NewRelPosM;
 	UniVelMps = NewVelMps;
 	bLandedSleep = false;
-	bGroundContactValid = false;
+	ClearGroundContact();
 	bAutoWarpRails = false;
 
 	if (Origin)
@@ -2907,7 +2903,7 @@ bool AVessel::ForceRailsState(const FVector& InUniPosM, const FVector& InUniVelM
 	// Otherwise UpdateModes can pop back to manual and the model dives to the
 	// old pad while the analytic orbit is already valid.
 	bLandedSleep = false;
-	bGroundContactValid = false;
+	ClearGroundContact();
 	bManualControlOverride = false;
 	Throttle = 0.0;
 	ThrottleRate = 0.0;
@@ -2964,7 +2960,7 @@ bool AVessel::ForceRailsStateAround(
 	ManualRelVelMps = InRelVelMps;
 	bOnRails = true;
 	bLandedSleep = false;
-	bGroundContactValid = false;
+	ClearGroundContact();
 	Throttle = 0.0;
 	ThrottleRate = 0.0;
 	VirtualThrottleAxis = 0.0f;
@@ -3071,7 +3067,7 @@ void AVessel::SetBodyRelativeState(
 	bOnRails = false;
 	bAutoWarpRails = false;
 	bLandedSleep = false;
-	bGroundContactValid = false;
+	ClearGroundContact();
 	SetActorLocation(Origin->ToWorldCm(UniPosM));
 }
 
@@ -3082,7 +3078,7 @@ void AVessel::SetUniverseState(const FVector& NewUniPosM, const FVector& NewVelM
 	// controller re-enables sleep only after a real touchdown.
 	bLandedSleep = false;
 	bAutoWarpRails = false;
-	bGroundContactValid = false;
+	ClearGroundContact();
 	if (bOnRails)
 	{
 		LeaveRailsNow();

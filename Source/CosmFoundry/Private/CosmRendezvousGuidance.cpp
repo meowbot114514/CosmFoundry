@@ -1,5 +1,6 @@
 #include "CosmFlightControlSubsystem.h"
 
+#include "CosmCommandAuthority.h"
 #include "CosmEncounterWindow.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmTimeSubsystem.h"
@@ -47,10 +48,15 @@ namespace
 
 bool UCosmFlightControlSubsystem::StartRendezvous(AVessel& Ship, AVessel* Target, bool bDock, FString& Error)
 {
-	const auto& Current = ReadState(&Ship);
-	if (!IsValid(Target) || Target == &Ship || Ship.IsDocked() || Target->IsDocked())
+	if (!CosmCommandAuthority::CanCommand(Ship))
 	{
-		Error = TEXT("Select another free vessel as the map target");
+		Error = TEXT("No command link");
+		return false;
+	}
+	const auto& Current = ReadState(&Ship);
+	if (!IsValid(Target) || Target == &Ship || Ship.GetDockHost() || Target->IsDocked() || Ship.HasImpactDamage() || Target->HasImpactDamage())
+	{
+		Error = TEXT("Use an intact host ship and select an unattached target vessel");
 		return false;
 	}
 	if (bDock && (Target->IsPlayerControlled() || ReadState(Target).OwnsFlightControls()))
@@ -158,7 +164,8 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 	auto& Task = *State.Rendezvous;
 	auto Fail = [&](const FString& Why) { FinishRendezvous(Ship, State, ECosmRendezvousPhase::Failed, Why); };
 	AVessel* Target = Task.Target.Get();
-	if (!Target || Target->IsDocked() || Ship.GetVelocityReferenceBody() != Task.Body || Target->GetVelocityReferenceBody() != Task.Body)
+	if (!Target || Target->IsDocked() || Ship.GetDockHost() || Ship.HasImpactDamage() || Target->HasImpactDamage()
+		|| (Task.bDock && Ship.IsPortOccupied(Task.Port)) || Ship.GetVelocityReferenceBody() != Task.Body || Target->GetVelocityReferenceBody() != Task.Body)
 	{
 		Fail(TEXT("Target lost or no longer in the same orbital frame"));
 		return;

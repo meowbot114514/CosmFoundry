@@ -111,6 +111,19 @@ namespace
 	}
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmContactEnvelope, "CosmFoundry.Landing.ContactEnvelope",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmContactEnvelope::RunTest(const FString& Parameters)
+{
+	const FVector Up = FVector::ForwardVector;
+	using CosmFlightSurface::IsSoftContact;
+	TestTrue(TEXT("Vertical and horizontal limits are independent"), IsSoftContact(Up, FVector(-1.5, 0, 1.5)));
+	TestFalse(TEXT("Fast radial descent fails"), IsSoftContact(Up, FVector(-115, 0, 0)));
+	TestFalse(TEXT("Horizontal speed uses both tangent axes"), IsSoftContact(Up, FVector(-1.0, 1.2, 1.2)));
+	TestFalse(TEXT("An invalid normal cannot pass"), IsSoftContact(FVector::ZeroVector, FVector::ZeroVector));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAirLanding, "CosmFoundry.Flight.Landing.Atmosphere", GameplayFlags)
 bool FCosmAirLanding::RunTest(const FString& Parameters) { AddLandingScenario(*this, HomeBodyName); return true; }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMoonLanding, "CosmFoundry.Flight.Landing.Vacuum", GameplayFlags)
@@ -126,8 +139,13 @@ bool FCosmHardLanding::RunTest(const FString& Parameters)
 		if (!SetUpDescent(*this, Controller, HomeBodyName, 7.0, 0.0, FVector(0, 0, -85.0), *Data)) { return true; }
 		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
 		ObserveGearContact(Ship, Data);
-		FString Error;
-		if (!Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->StartLanding(Ship, Data->Site, Error)) { AddError(Error); }
+		const FVector InitialPosition = Ship.GetUniversePosMeters();
+		Controller.SetNavigationTarget(Data->Body.Handle);
+		if (!InvokeAction(*this, Controller, TEXT("LandOnSurface"))) { return true; }
+		const auto& Landing = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Ship).Landing;
+		TestTrue(TEXT("L arms guidance over the present body"), Landing && Landing->IsRunning() && Landing->Body == Data->Body.Handle);
+		TestTrue(TEXT("L leaves the physical ship in flight"), InitialPosition.Equals(Ship.GetUniversePosMeters(), 1.e-5)
+			&& Controller.GetPawn() == &Ship && !CosmFlightSurface::CanRecover(Ship));
 		return true;
 	});
 	Scenario->AddStep(TEXT("measuring physical impact before the terrain solver arrests the ship"), [this, Data](ACosmPlayerController& Controller)
@@ -139,6 +157,9 @@ bool FCosmHardLanding::RunTest(const FString& Parameters)
 		TestTrue(TEXT("A hard impact retains its incoming speed"), Data->ImpactVelocityMps && Data->ImpactVelocityMps->Z < -40.0
 			&& Task->ContactVelocityMps.Equals(*Data->ImpactVelocityMps, 1.e-8));
 		TestEqual(TEXT("Failed landing releases engine control"), Ship.GetThrottle(), 0.0);
+		TestTrue(TEXT("Destructive contact damages the hull"), Ship.HasImpactDamage());
+		TestFalse(TEXT("Damaged hull loses electrical power"), Ship.HasElectricalPower());
+		TestFalse(TEXT("Automatic crash cannot be recovered"), CosmFlightSurface::CanRecover(Ship));
 		return true;
 	});
 	AddCommand(Scenario);
@@ -196,6 +217,7 @@ bool FCosmCoastForecast::RunTest(const FString& Parameters)
 	{
 		if (!SetUpDescent(*this, Controller, HomeBodyName, 530.0, 0.0, FVector(44, 0, -55), *Data)) { return true; }
 		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		ObserveGearContact(Ship, Data);
 		FString Error;
 		if (!TestTrue(TEXT("Predict a terrain contact"), CosmFlightSurface::PredictCoast(Ship, Data->Forecast, Error))) { AddError(Error); return true; }
 		TestTrue(TEXT("Forecast starts ahead of the present state"), Data->Forecast.EpochSec > Ship.GetStateUniverseTimeSec() + 2.0);
@@ -206,7 +228,11 @@ bool FCosmCoastForecast::RunTest(const FString& Parameters)
 		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
 		FVector P, V;
 		Ship.GetBodyRelativeState(Data->Body.Handle, P, V);
-		if (V.SizeSquared() > 4.0) { return false; }
+		if (!Data->ImpactVelocityMps) { return false; }
+		const auto& Arrival = Ship.GetLastTerrainContactMps();
+		TestTrue(TEXT("Manual contact retains pre-damping velocity"), Arrival && Arrival->Equals(*Data->ImpactVelocityMps, 1.e-8));
+		TestTrue(TEXT("Uncontrolled descent causes damage"), Ship.HasImpactDamage());
+		TestFalse(TEXT("Stopping after a crash cannot create a safe landing"), CosmFlightSurface::CanRecover(Ship));
 		TestEqual(TEXT("Observed and predicted contact epoch"), Ship.GetStateUniverseTimeSec(), Data->Forecast.EpochSec, 0.7);
 		TestTrue(FString::Printf(TEXT("Observed and forecast contact points within 12 m (%.2f m)"), FVector::Dist(P, Data->Forecast.RelativeM)),
 			FVector::Dist(P, Data->Forecast.RelativeM) < 12.0);

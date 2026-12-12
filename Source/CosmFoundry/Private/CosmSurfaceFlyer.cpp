@@ -321,6 +321,6 @@ void ACosmSurfaceFlyer::Tick(float DeltaSeconds)
 
 		GEngine->AddOnScreenDebugMessage(
 			1, 0.0f, FColor(180, 195, 215),
-			TEXT("[WASD] fly   [Q/E] down/up   [Hold LMB/RMB] look   [= / -] speed   [V/R] board rocket   [F] return to orbit"));
+			TEXT("[WASD] fly   [Ctrl/Space] down/up   [Hold LMB/RMB] look   [= / -] speed   [V/R] board rocket   [F] return to orbit"));
 	}
 }

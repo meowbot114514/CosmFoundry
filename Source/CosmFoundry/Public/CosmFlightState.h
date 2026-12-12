@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CosmAscentTask.h"
 #include "CosmManeuverNode.h"
 #include "CosmMissionScript.h"
 #include "CosmLandingTask.h"
@@ -29,8 +30,12 @@ struct FCosmVesselFlightState
 	UPROPERTY() TOptional<FCosmMissionScript> Mission;
 	bool HasRunningScript() const { return Mission && Mission->IsRunning(); }
 	UPROPERTY() TOptional<FCosmLandingTask> Landing;
+	UPROPERTY() TOptional<FCosmAscentTask> Ascent;
 	UPROPERTY() TOptional<FCosmRendezvousTask> Rendezvous;
-	bool HasGuidanceTask() const { return (Landing && Landing->IsRunning()) || (Rendezvous && Rendezvous->IsRunning()); }
+	bool HasGuidanceTask() const
+	{
+		return (Landing && Landing->IsRunning()) || (Rendezvous && Rendezvous->IsRunning()) || (Ascent && Ascent->IsRunning());
+	}
 	bool OwnsFlightControls() const
 	{
 		return HasGuidanceTask() || HasRunningScript() || bNodeBurnActive || bAutoTransferActive || bMissionMoonEnroute || bMissionReturnEnroute;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CosmCommandAuthority.h"
 #include "CosmFlightState.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "CosmFlightControlSubsystem.generated.h"
@@ -9,7 +10,6 @@ struct FCosmSimulationStep;
 struct FCosmBodyInfo;
 struct FCosmFlightCheckpoint;
 enum class ECosmOrbitOperation : uint8;
-enum class ECosmFlightCommandSource : uint8 { Pilot, Transfer, Script, Rendezvous };
 struct FCosmVesselSteeringState;
 
 UCLASS()
@@ -37,6 +37,10 @@ public:
 		ECosmFlightCommandSource Source = ECosmFlightCommandSource::Pilot);
 	bool StartMissionScript(AVessel& Vessel, const FString& Text, FString& Error);
 	void CancelMissionScript(AVessel& Vessel);
+	bool StartAscent(AVessel& Ship, FString& Error);
+	void CancelAscent(AVessel& Ship);
+	bool StartDeorbit(AVessel& Ship, FString& Result);
+	bool RecoverFlight(AVessel& Ship, FString& Result);
 	/** Target is a planet-local unit direction in the vessel's current SOI. */
 	bool StartLanding(AVessel& Vessel, const FVector& TargetDirection, FString& Error);
 	void CancelLanding(AVessel& Vessel);
@@ -57,6 +61,8 @@ private:
 	bool ShouldRetainActor(AVessel& Vessel) const;
 	void AdvanceFlight(const FCosmSimulationStep& Step);
 	void AdvanceMission(AVessel& Vessel, FCosmVesselFlightState& State, double NowSec);
+	void AdvanceAscent(AVessel& Ship, FCosmAscentTask& Task, double NowSec);
+	void FinishAscent(AVessel& Ship, FCosmAscentTask& Task, ECosmAscentPhase Phase, const TCHAR* Reason);
 	void AdvanceLanding(AVessel& Vessel, FCosmLandingTask& Task, double NowSec);
 	void OnLandingContact(AVessel& Vessel, FCosmBodyHandle Body, const FVector& SiteRelM, const FVector& IncomingRelMps);
 	void FinishLanding(AVessel& Vessel, FCosmLandingTask& Task, ECosmLandingPhase Phase, const TCHAR* Reason);

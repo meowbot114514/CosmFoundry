@@ -1,7 +1,10 @@
 #include "CosmPlayerController.h"
 
 #include "CosmArchTrace.h"
+#include "CosmCareerSubsystem.h"
 #include "CosmEvaCharacter.h"
+#include "CosmFlightControlSubsystem.h"
+#include "CosmFlightSurface.h"
 #include "CosmLocalMapActor.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
@@ -15,11 +18,27 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 
+namespace
+{
+	void ShowEvaWarning(const TCHAR* Message)
+	{
+		if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, 3.0f, FColor::Orange, Message); }
+	}
+}
+
 void ACosmPlayerController::OnEnterSurfaceEva()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("OnEnterSurfaceEva"), TEXT("Surface"));
 	// E is also a vessel axis. Only handle it when a landed craft can egress.
-	if (bVabMode || bSurfaceWorld || bEvaMode || bMapMode || !bSeamlessLanded)
+	if (const AVessel* Ship = Cast<AVessel>(GetPawn()); Ship && CosmFlightSurface::CanRecover(*Ship))
+	{
+		OnRequestEva();
+	}
+}
+
+void ACosmPlayerController::OnRequestEva()
+{
+	if (bVabMode || bSurfaceWorld || bEvaMode || bMapMode || bColonyScreenOpen || IsSlateTextInputFocused())
 	{
 		return;
 	}
@@ -32,11 +51,46 @@ void ACosmPlayerController::OnEnterSurfaceEva()
 		return;
 	}
 
-	const FCosmBodyHandle Soi = Orbit->FindSOIBodyAtTime(
-		Vessel->GetUniversePosMeters(), Vessel->GetStateUniverseTimeSec());
-	FCosmBodyInfo Info;
-	if (!Orbit->GetBodyInfo(Soi, Info) || !Info.bHasSurface)
+	const auto* Career = World->GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>();
+	if (Career && Career->IsEnabled() && !Career->HasCrew(*Vessel))
 	{
+		ShowEvaWarning(TEXT("EVA requires a crew member"));
+		return;
+	}
+	const auto* Flight = World->GetSubsystem<UCosmFlightControlSubsystem>();
+	if (Vessel->HasImpactDamage() || Vessel->GetThrottle() > 0.01 || Vessel->GetRcsRemainingSec() > 0.0
+		|| (Flight && Flight->ReadState(Vessel).OwnsFlightControls()))
+	{
+		ShowEvaWarning(TEXT("EVA requires an intact vessel with engines, RCS and flight programs stopped"));
+		return;
+	}
+	const FCosmBodyHandle Soi = Vessel->GetVelocityReferenceBody();
+	FCosmBodyInfo Info;
+	if (!Orbit->GetBodyInfoAtTime(Soi, Vessel->GetStateUniverseTimeSec(), Info))
+	{
+		return;
+	}
+
+	if (!CosmFlightSurface::CanRecover(*Vessel))
+	{
+		FOrbitalElements Elements;
+		FCosmBodyHandle Parent;
+		const double MinimumRadiusM = Info.SurfaceRadiusM + FMath::Max(Info.AtmosphereTopM + 1000.0, 10000.0);
+		if (!Vessel->GetOrbitElements(Elements, Parent) || Parent != Soi || Elements.Eccentricity >= 1.0
+			|| Elements.SemiMajorAxisM * (1.0 - Elements.Eccentricity) < MinimumRadiusM)
+		{
+			ShowEvaWarning(TEXT("Land or reach a stable orbit above the atmosphere before EVA"));
+			return;
+		}
+		if (Vessel->IsDeepSpacePointMass() || World->GetSubsystem<UCosmTimeSubsystem>()->GetEffectiveWarpRate() > 1.0)
+		{
+			ShowEvaWarning(TEXT("Return to 1x before orbital EVA"));
+			return;
+		}
+		if (!SpawnEvaAtHatch(*Vessel, Info, nullptr))
+		{
+			ShowEvaWarning(TEXT("No clear orbital hatch available"));
+		}
 		return;
 	}
 	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, Soi);
@@ -56,6 +110,29 @@ void ACosmPlayerController::OnEnterSurfaceEva()
 	}
 }
 
+bool ACosmPlayerController::SpawnEvaAtHatch(AVessel& Ship, const FCosmBodyInfo& Body, ACosmPlanetActor* Planet)
+{
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	auto* Suit = GetWorld()->SpawnActor<ACosmEvaCharacter>(ACosmEvaCharacter::StaticClass(),
+		FTransform(Ship.GetActorLocation()), Params);
+	if (!Suit) { return false; }
+	if (!Suit->InitializeAtHatch(Ship, Body, Planet) || !BeginEva(Ship, Ship, *Suit))
+	{
+		Suit->Destroy();
+		return false;
+	}
+
+	const FVector& ViewUp = Suit->GetSurfaceUp();
+	const FVector& ViewForward = Suit->GetSurfaceForward();
+	const FVector ViewRight = FVector::CrossProduct(ViewUp, ViewForward);
+	const FVector ToHull = Suit->GetInitialCameraLook(Body, Ship);
+	EvaViewYawDeg = FMath::RadiansToDegrees(FMath::Atan2(ToHull | ViewRight, ToHull | ViewForward));
+	EvaViewPitchDeg = FMath::Clamp(FMath::RadiansToDegrees(FMath::Asin(ToHull | ViewUp)), -80.0, 70.0);
+	UpdateEvaControlRotation();
+	return true;
+}
+
 bool ACosmPlayerController::EnterEvaAtSite(
 	const FCosmLandingSite& Site,
 	ACosmPlanetActor& Planet,
@@ -63,35 +140,8 @@ bool ACosmPlayerController::EnterEvaAtSite(
 	AVessel& Vessel)
 {
 	UWorld* World = GetWorld();
-	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
-	FVector VesselRelM;
-	FVector VesselRelVelMps;
-	if (!Origin || !Vessel.GetBodyRelativeState(Info.Handle, VesselRelM, VesselRelVelMps))
-	{
-		return false;
-	}
-
-	// Until there is a hatch transform, place the character beside the hull.
-	const FVector Up = VesselRelM.GetSafeNormal();
-	const FVector Reference = FMath::Abs(Up.Z) < 0.99 ? FVector::UpVector : FVector::RightVector;
-	const FVector East = FVector::CrossProduct(Reference, Up).GetSafeNormal();
-	const FVector North = FVector::CrossProduct(Up, East);
-	const FVector SpawnRelM = VesselRelM + East * 12.0 + North * 8.0;
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	ACosmEvaCharacter* SurfacePawn = World->SpawnActor<ACosmEvaCharacter>(
-		ACosmEvaCharacter::StaticClass(),
-		FTransform(Origin->ToWorldCm(Info.UniPosM + SpawnRelM)), Params);
-	if (!SurfacePawn)
-	{
-		return false;
-	}
-	if (!SurfacePawn->InitializeSurface(Planet, Info, SpawnRelM) || !BeginEva(Vessel, Vessel, *SurfacePawn))
-	{
-		SurfacePawn->Destroy();
-		return false;
-	}
-
+	auto* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+	if (!Origin || !SpawnEvaAtHatch(Vessel, Info, &Planet)) { return false; }
 	Vessel.SetLandedSleep(true);
 	Origin->SetSurfaceClearanceM(0.0);
 	if (ACosmLocalMapActor* Map = SeamlessSurfaceMap.Get())
@@ -110,14 +160,6 @@ bool ACosmPlayerController::EnterEvaAtSite(
 	}
 	PlanetArbiterNextTime = 0.0;
 	UpdatePlanetLODArbiter();
-
-	const FVector& ViewUp = SurfacePawn->GetSurfaceUp();
-	const FVector& ViewForward = SurfacePawn->GetSurfaceForward();
-	const FVector ViewRight = FVector::CrossProduct(ViewUp, ViewForward);
-	const FVector ToHull = (Vessel.GetStructureCenterWorldCm() - SurfacePawn->GetActorLocation()).GetSafeNormal();
-	EvaViewYawDeg = FMath::RadiansToDegrees(FMath::Atan2(ToHull | ViewRight, ToHull | ViewForward));
-	EvaViewPitchDeg = FMath::Clamp(FMath::RadiansToDegrees(FMath::Asin(ToHull | ViewUp)), -80.0, 70.0);
-	UpdateEvaControlRotation();
 
 	if (UGameInstance* GameInstance = World->GetGameInstance())
 	{
@@ -157,6 +199,9 @@ bool ACosmPlayerController::BeginEva(AVessel& Vessel, APawn& InteriorPawn, APawn
 	EvaVessel = &Vessel;
 	EvaPawn = &ExteriorPawn;
 	bEvaMode = true;
+	Vessel.SetVirtualThrottleAxis(0.0f);
+	Vessel.SetVirtualAttitude(0.0f, 0.0f, 0.0f);
+	ClearVirtualInputs();
 	if (UCosmOriginSubsystem* Origin = GetWorld()->GetSubsystem<UCosmOriginSubsystem>())
 	{
 		Origin->SetFocusActor(&ExteriorPawn);
@@ -171,6 +216,14 @@ bool ACosmPlayerController::BeginEva(AVessel& Vessel, APawn& InteriorPawn, APawn
 void ACosmPlayerController::ExitEvaInWorld()
 {
 	AVessel* Vessel = GetEvaVessel();
+	const auto* Suit = Cast<ACosmEvaCharacter>(EvaPawn.Get());
+	if (Vessel && Suit && !Suit->CanBoardShip())
+	{
+		ShowEvaWarning(Suit->IsInSpace()
+			? TEXT("Approach the hatch within 2.5 m and match speed below 1.5 m/s [X]")
+			: TEXT("Approach the hatch within 2.5 m with a clear path"));
+		return;
+	}
 	if (!Vessel || !CompleteEva(Vessel))
 	{
 		if (GEngine)

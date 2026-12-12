@@ -1,6 +1,9 @@
 #include "CosmColonyScreen.h"
 
 #include "CosmColonySubsystem.h"
+#include "CosmCareerSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "CosmColonyViewPawn.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOrbitalTypes.h"
@@ -30,6 +33,14 @@ namespace
 	const FLinearColor ColonyTextDim(0.55f, 0.70f, 0.84f, 1.0f);
 	const FLinearColor ColonyAccentCyan(0.20f, 0.86f, 1.0f, 1.0f);
 	const FLinearColor ColonyAccentOrange(1.0f, 0.60f, 0.22f, 1.0f);
+
+	const FCosmCareerState* GetProgramForDistrict(const ACosmColonyViewPawn* View)
+	{
+		const auto* Instance = View ? View->GetGameInstance() : nullptr;
+		const auto* Program = Instance ? Instance->GetSubsystem<UCosmCareerSubsystem>() : nullptr;
+		return Program && Program->IsEnabled() && View->GetColony() && View->GetPlanet()
+			&& View->GetColony()->GetBodyName(View->GetPlanet()) == TEXT("Foundry-1") ? &Program->GetState() : nullptr;
+	}
 
 	FString TerrainLabel(ECosmTileTerrain Terrain)
 	{
@@ -236,6 +247,31 @@ void SCosmColonyScreen::Construct(const FArguments& InArgs)
 					.AutoHeight()
 					[
 						PlanetList.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SButton)
+						.Visibility_Lambda([this]()
+						{
+							const auto* State = GetProgramForDistrict(GetViewPawn());
+							return State && State->Survey.Received() ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+						.OnClicked_Lambda([this]()
+						{
+							auto* View = GetViewPawn();
+							const auto* State = GetProgramForDistrict(View);
+							if (State && State->Survey.Received())
+							{
+								View->SetSelectedTile(State->Survey.District);
+								View->SetViewDirection(State->Survey.SiteDir);
+								const FRotator Site = State->Survey.SiteDir.Rotation();
+								View->SetStatus(FString::Printf(TEXT("Survey H%d   %.4f N   %.4f E"),
+									State->Survey.District.CellIndex, Site.Pitch, Site.Yaw));
+								RefreshPanel();
+							}
+							return FReply::Handled();
+						})
+						[ ButtonLabel(TEXT("LOCATE SURVEY SITE")) ]
 					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()
@@ -701,6 +737,12 @@ void SCosmColonyScreen::RefreshDashboardText(UCosmColonySubsystem& Colony, const
 		CachedView.BuildingCount, CachedView.StarvedBuildings, CachedView.TotalInTransitUnits);
 	if (!CachedView.SelectedColonyId.IsNone())
 	{
+		int32 InTransit = CachedView.Population.InTransitPop;
+		if (const auto* Program = GetProgramForDistrict(GetViewPawn());
+			Program && CachedView.SelectedColonyId == Program->HomeColony)
+		{
+			for (const auto& Crew : Program->FlightCrew) { InTransit += Crew.Value; }
+		}
 		ColonyDesc += FString::Printf(
 			TEXT("\n%s\nDesignation: %s\n")
 			TEXT("Population %d res / %d emp / %d in transit   Housing %d\n")
@@ -710,7 +752,7 @@ void SCosmColonyScreen::RefreshDashboardText(UCosmColonySubsystem& Colony, const
 			*StaticEnum<ECosmColonyDesignation>()->GetDisplayNameTextByValue(
 				static_cast<int64>(CachedView.Designation)).ToString(),
 			CachedView.Population.ResidentPop, CachedView.Population.EmployablePop,
-			CachedView.Population.InTransitPop, CachedView.HousingCapacity,
+			InTransit, CachedView.HousingCapacity,
 			CachedView.AssignedWorkers, CachedView.TotalJobSlots, CachedView.FreeWorkers,
 			BuildState, JobsState, FreightState);
 		if (!CachedView.NextDelegatedBuildId.IsNone() || CachedView.NextBuildBlockReason != ECosmBlockReason::None)
@@ -738,7 +780,13 @@ void SCosmColonyScreen::RefreshDashboardText(UCosmColonySubsystem& Colony, const
 			Attributes.TempC, Attributes.Moisture,
 			Attributes.BuildableFraction, Attributes.Habitability,
 			Attributes.MeanHeightM, Attributes.ReliefM);
-		if (Attributes.Deposits.IsEmpty())
+		const auto* Instance = Planet.GetWorld()->GetGameInstance();
+		const auto* Program = Instance ? Instance->GetSubsystem<UCosmCareerSubsystem>() : nullptr;
+		if (Program && !Program->IsSurveyed(CachedView.BodyName, Attributes.Id))
+		{
+			TileDesc += TEXT("\nDeposits: orbital survey required");
+		}
+		else if (Attributes.Deposits.IsEmpty())
 		{
 			TileDesc += TEXT("\nDeposits: none");
 		}

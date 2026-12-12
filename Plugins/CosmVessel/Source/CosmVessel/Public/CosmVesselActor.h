@@ -179,10 +179,29 @@ public:
 	bool HasRcs() const { return !RcsJets.IsEmpty(); }
 	double GetRcsRemainingSec() const { return RcsRemainingSec; }
 	const FCosmRcsSolution& GetLastRcsOutput() const { return LastRcsOutput; }
-	/** Total accelerated mass, including a passive docked craft. */
+	/** Total accelerated mass, including all passive docked craft. */
 	double GetWetMassKg() const;
+	bool HasElectricalPower() const { return !HasImpactDamage() && ElectricalBus.IsPowered(); }
+	double GetChargeEC() const { return ElectricalBus.ChargeEC; }
+	double GetChargeCapacityEC() const { return ElectricalBus.CapacityEC; }
+	const FCosmElectricalBus& GetElectricalBus() const { return ElectricalBus; }
+	FCosmVesselSystemsState CaptureSystemsState() const;
+	void RestoreSystemsState(const FCosmVesselSystemsState& State);
+	/** Move between attached stages of one hull or members of one docked assembly. */
+	double TransferFuelTo(AVessel& Destination, int32 SourceStage, int32 DestinationStage, double RequestedKg);
+	double TransferChargeTo(AVessel& Destination, double RequestedEC);
+	/** Incoming velocity relative to the terrain body's centre, in inertial m/s. */
+	const TOptional<FVector>& GetLastTerrainContactMps() const { return LastTerrainContactMps; }
+	double GetCrashToleranceMps() const { return CrashToleranceMps; }
+	bool HasImpactDamage() const { return bImpactDamage; }
+	double GetImpactSpeedMps() const { return ImpactSpeedMps; }
+
+	/** Enumerate only unattached ports. */
 	void GetDockingPorts(TArray<FCosmDockingPort>& Out) const;
-	bool IsDocked() const { return DockHost.IsValid() || DockGuest.IsValid(); }
+	bool IsDocked() const { return DockHost.IsValid() || !DockedHulls.IsEmpty(); }
+	bool IsPortOccupied(int32 PartIndex) const;
+	AVessel* GetDockGuest(int32 HostPort) const;
+	TArray<FCosmDockingJoint> GetDockingJoints() const;
 	AVessel* GetDockHost() const { return DockHost.Get(); }
 	/** Vessel that accepts player control for this hull. */
 	AVessel* GetDockControlVessel()
@@ -190,10 +209,12 @@ public:
 		AVessel* Host = GetDockHost();
 		return Host ? Host : this;
 	}
-	const TOptional<FCosmDockingJoint>& GetDockingJoint() const { return DockingJoint; }
+	TOptional<FCosmDockingJoint> GetDockingJoint() const;
 	bool TryDock(AVessel& Guest, int32 HostPort, int32 GuestPort, FString& Error);
 	bool RestoreDockingJoint(AVessel& Guest, const FCosmDockingJoint& Joint);
 	bool Undock(bool bPushApart = true);
+	bool UndockPort(int32 HostPort, bool bPushApart = true);
+	void UndockAll();
 	/** Available translation acceleration in inertial axes from fueled jets at the current attitude, m/s². */
 	double GetRcsAuthority(const FVector& Direction) const;
 	/** Request a timed pulse in vessel-local axes (+Z along the stack), magnitude 0..1. */
@@ -379,13 +400,32 @@ public:
 	/** Terrain contact spring for the manual double-precision flight. */
 	void SetGroundContact(FCosmBodyHandle Body, double GroundRadiusM, double ContactOffsetM)
 	{
-		if (!bGroundContactValid || GroundContactBody != Body) { bTouchingTerrain = false; }
+		if (bGroundContactValid && GroundContactBody != Body) { ClearGroundContact(); }
+		if (bHasLaunchPadSupport)
+		{
+			// Keep the authored pad plane until the hull clears both supports.
+			const double ReleaseRadiusM = FMath::Max(GroundContactRadiusM + 0.25, GroundRadiusM + ContactOffsetM);
+			if (ManualRelPosM.SizeSquared() < FMath::Square(ReleaseRadiusM)) { return; }
+			bHasLaunchPadSupport = false;
+		}
 		GroundContactBody = Body;
 		GroundContactRadiusM = GroundRadiusM;
 		GroundContactOffsetM = ContactOffsetM;
 		bGroundContactValid = true;
 	}
-	void ClearGroundContact() { bGroundContactValid = false; }
+	void SetLaunchPadContact(FCosmBodyHandle Body, double PadRootRadiusM)
+	{
+		ClearGroundContact();
+		SetGroundContact(Body, PadRootRadiusM, 0.0);
+		bHasLaunchPadSupport = true;
+	}
+	void ClearGroundContact()
+	{
+		bGroundContactValid = false;
+		bHasLaunchPadSupport = false;
+		bTouchingTerrain = false;
+		LastTerrainContactMps.Reset();
+	}
 
 	/** Freeze the manual integrator while resting on the ground (wake on throttle). */
 	void SetLandedSleep(bool bSleep) { bLandedSleep = bSleep; }
@@ -439,8 +479,25 @@ protected:
 	void UpdatePhysicsMass();
 	void IncludeDockedMass(FCosmMassDistribution& Wet) const;
 	void FollowDockHost();
-	TWeakObjectPtr<AVessel> DockHost, DockGuest;
-	TOptional<FCosmDockingJoint> DockingJoint;
+	struct FDockedHull
+	{
+		FCosmDockingJoint Joint;
+		TWeakObjectPtr<AVessel> Guest;
+	};
+	TWeakObjectPtr<AVessel> DockHost;
+	TArray<FDockedHull> DockedHulls;
+	const FDockedHull* FindGuestJoint() const;
+	FCosmElectricalBus ElectricalBus;
+	double LastElectricalEpochSec = -1.0;
+	double PoweredRcsSec = 0.0;
+	void AdvanceElectricalBus(double UniverseTimeSec);
+	void ResetHullSystems();
+	void ApplyContactDamage(const FVector& IncomingMps);
+	void ResolveStructuralFailure(bool bOverheated);
+	TOptional<FVector> LastTerrainContactMps;
+	double CrashToleranceMps = 8.0;
+	bool bImpactDamage = false;
+	double ImpactSpeedMps = 0.0;
 	void UpdateDebugHud(double AltM, const FCosmBodyInfo& Info);
 
 	bool bOnRails = false;
@@ -493,6 +550,7 @@ protected:
 	FVector CameraClampCenterWorldCm = FVector::ZeroVector;
 	double CameraClampMinRadiusCm = 0.0;
 	bool bGroundContactValid = false;
+	bool bHasLaunchPadSupport = false;
 	bool bTouchingTerrain = false;
 	FCosmVesselAutomationCommand AutomationCommand;
 	FCosmBodyHandle GroundContactBody;
