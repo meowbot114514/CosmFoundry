@@ -40,6 +40,13 @@ public:
 	void SetAutoGroundStations(bool bEnable) { bAutoGroundStations = bEnable; }
 	bool IsAutoGroundStations() const { return bAutoGroundStations; }
 
+	/** Select explicit stations and hardware-dependent links for the progression scenario. */
+	void SetCareerMode(bool bEnable);
+	bool IsCareerMode() const { return bCareerMode; }
+	/** Gate only newly issued controls. Uploaded programs run on the vessel. */
+	bool CanCommand(const AVessel& Vessel, bool bHasCrew) const;
+	FString DescribeConnection(const AVessel& Vessel) const;
+
 	/** Force a recalculation; call after spawning/landing a vessel. */
 	void Recalculate();
 	/** Update cached terminal positions without rebuilding routes. */
@@ -71,7 +78,7 @@ public:
 	FString GetStatusText() const;
 
 	/** Default multi-band DSN antenna set used by auto ground stations. */
-	static TArray<FCosmAntennaSpec> MakeDefaultGroundAntennas();
+	static TArray<FCosmAntennaSpec> MakeDefaultGroundAntennas(bool bIncludeUhf = false);
 
 private:
 	UPROPERTY()
@@ -93,7 +100,9 @@ private:
 	float RefreshIntervalSec = 0.0f;
 	bool bAutoGroundStations = true;
 	bool bAutoStationsInitialized = false;
+	bool bCareerMode = false;
 
+	const FCosmSignalStatus* FindVesselStatus(FName VesselId) const;
 	void AddAutoGroundStations();
 	void CollectVessels(TArray<FCosmSignalTerminal>& OutTerminals) const;
 	void UpdateGroundStationPositions();
