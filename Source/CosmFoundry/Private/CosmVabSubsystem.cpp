@@ -4079,7 +4079,7 @@ void UCosmVabSubsystem::FinishLaunch()
 	NewVessel->SetActorLocation(PadLoc);
 	NewVessel->SetActorRotation(
 		FRotationMatrix::MakeFromXZ(PadForward, PadUp).Rotator());
-	NewVessel->SetGroundContact(Info.Handle, RelPosM.Size(), 0.0);
+	NewVessel->SetLaunchPadContact(Info.Handle, RelPosM.Size());
 	NewVessel->SetLandedSleep(true);
 	if (bProgram) { Career->RecordLaunch(*NewVessel, Manifest); }
 	NewVessel->SetCameraWorldClamp(

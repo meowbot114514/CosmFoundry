@@ -85,6 +85,7 @@ FCosmVesselSystemsState AVessel::CaptureSystemsState() const
 	{
 		State.GroundContactRadiusM = GroundContactRadiusM;
 		State.GroundContactOffsetM = GroundContactOffsetM;
+		State.bHasLaunchPadSupport = bHasLaunchPadSupport;
 	}
 	return State;
 }
@@ -103,7 +104,8 @@ void AVessel::RestoreSystemsState(const FCosmVesselSystemsState& State)
 	ImpactSpeedMps = State.ImpactSpeedMps;
 	if (!bOnRails && ManualBody.IsValid() && State.GroundContactRadiusM)
 	{
-		SetGroundContact(ManualBody, *State.GroundContactRadiusM, State.GroundContactOffsetM);
+		if (State.bHasLaunchPadSupport) { SetLaunchPadContact(ManualBody, *State.GroundContactRadiusM); }
+		else { SetGroundContact(ManualBody, *State.GroundContactRadiusM, State.GroundContactOffsetM); }
 	}
 	LastTerrainContactMps = State.TerrainContactMps;
 	bTouchingTerrain = LastTerrainContactMps.IsSet();
