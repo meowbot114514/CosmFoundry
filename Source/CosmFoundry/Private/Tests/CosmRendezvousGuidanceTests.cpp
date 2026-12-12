@@ -183,6 +183,76 @@ bool FCosmDockingFlight::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmStationAssembly, "CosmFoundry.Flight.VesselApproach.StationAssembly", GameplayFlags)
+bool FCosmStationAssembly::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("connecting two independent modules and transferring supplies"), [this](ACosmPlayerController& Controller)
+	{
+		auto& Host = *CastChecked<AVessel>(Controller.GetPawn());
+		UWorld& World = *Host.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home)) { return true; }
+		const FVector P(Home.SurfaceRadiusM + 210000.0, 0, 0);
+		const FVector V(0, FMath::Sqrt(Home.GM / P.X), 0);
+		const FQuat Flip(FVector::ForwardVector, UE_DOUBLE_PI);
+		auto* Station = CosmVesselAssembler::CreateSignalSatellite(&Host);
+		const int32 Top = Station->Parts.Num();
+		for (double Side : {1.0, -1.0})
+		{
+			auto& Mount = Station->Parts.AddDefaulted_GetRef();
+			Mount.Part = CosmPartCatalog::CreatePart(Station, TEXT("docking_s"));
+			Mount.RelTransform = FTransform(Side > 0.0 ? FQuat::Identity : Flip, FVector(0, 0, Side * 400.0), Mount.Part->MeshScaleM);
+		}
+		Host.ApplyCraftDefinition(Station);
+		Host.SetBodyRelativeState(Home.Handle, P, V);
+		Host.SetActorRotation(FQuat::Identity);
+		Host.RestoreStageFuelState(0, {100.0});
+		auto Systems = Host.CaptureSystemsState();
+		Systems.ChargeEC = 0.0;
+		Host.RestoreSystemsState(Systems);
+		TestFalse(TEXT("An empty battery cannot supply the RCS jets"), Host.RequestRcsPulse(FVector::RightVector, 1.0, true));
+		FString Error;
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			auto* Guest = World.SpawnActor<AVessel>();
+			if (!TestNotNull(TEXT("Docking module"), Guest)) { return true; }
+			EquipServiceCraft(*Guest, TEXT("docking_s"), false);
+			Guest->SetActorRotation(Index == 0 ? Flip : FQuat::Identity);
+			Guest->SetBodyRelativeState(Home.Handle, P + FVector(0, 0, Index == 0 ? 5.7 : -5.7), V);
+			TestEqual(TEXT("Separate hulls cannot exchange supplies"), Guest->TransferFuelTo(Host, 0, 0, 20.0), 0.0);
+			const int32 Port = Guest->GetVesselDefinition()->Parts.Num() - 1;
+			if (!TestTrue(TEXT("A free port accepts a module"), Host.TryDock(*Guest, Top + Index, Port, Error))) { AddError(Error); return true; }
+		}
+		auto* Donor = Host.GetDockGuest(Top);
+		if (!TestNotNull(TEXT("First port retains its module"), Donor)) { return true; }
+		TArray<FCosmDockingPort> Free;
+		Host.GetDockingPorts(Free);
+		TestTrue(TEXT("Both occupied ports are hidden from guidance"), Free.IsEmpty());
+		const double MassKg = Host.GetWetMassKg();
+		TestEqual(TEXT("Transfer limited to the receiving tank space"), Donor->TransferFuelTo(Host, 0, 0, 450.0), 400.0, 0.001);
+		TestEqual(TEXT("Station mass conserved"), Host.GetWetMassKg(), MassKg, 0.001);
+		TestEqual(TEXT("Transfer charge over the hard connection"), Donor->TransferChargeTo(Host, 15.0), 15.0);
+		TestTrue(TEXT("Receiver powered"), Host.HasElectricalPower());
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		const FString Slot = TEXT("qa-station-") + FGuid::NewGuid().ToString();
+		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+		if (!TestTrue(TEXT("Save station"), Saves->SaveSlot(Slot, Error))
+			|| !TestTrue(TEXT("Restore station"), Saves->LoadSlot(Slot, Error))) { AddError(Error); return true; }
+		auto& Restored = *CastChecked<AVessel>(Controller.GetPawn());
+		TestEqual(TEXT("Both physical connections survived"), Restored.GetDockingJoints().Num(), 2);
+		TestEqual(TEXT("Charge survived"), Restored.GetChargeEC(), 15.0, 0.001);
+		TestEqual(TEXT("All wet mass survived"), Restored.GetWetMassKg(), MassKg, 0.001);
+		TestTrue(TEXT("Release a specific port"), Restored.UndockPort(Top));
+		TestTrue(TEXT("Other module remains attached"), !Restored.GetDockGuest(Top) && Restored.GetDockGuest(Top + 1));
+		Restored.UndockAll();
+		TestFalse(TEXT("No connections remain"), Restored.IsDocked());
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmLostDockTarget, "CosmFoundry.Flight.VesselApproach.TargetLost", GameplayFlags)
 bool FCosmLostDockTarget::RunTest(const FString& Parameters)
 {
