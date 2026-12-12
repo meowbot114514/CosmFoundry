@@ -41,6 +41,16 @@ namespace CosmGameplayTest
 		explicit FGameplayScenario(FAutomationTestBase& InTest, bool bOpenFreshSpace = true)
 			: Test(InTest), bRequestedTravel(!bOpenFreshSpace), bStarted(!bOpenFreshSpace) {}
 
+		~FGameplayScenario() override
+		{
+			if (Cleanup) { Cleanup(); }
+		}
+
+		void SetCleanup(TFunction<void()> InCleanup)
+		{
+			Cleanup = MoveTemp(InCleanup);
+		}
+
 		void AddStep(const TCHAR* Description, TFunction<bool(ACosmPlayerController&)> Run, double TimeoutSec = StepTimeoutSec)
 		{
 			Steps.Add({Description, MoveTemp(Run), TimeoutSec});
@@ -109,6 +119,7 @@ namespace CosmGameplayTest
 
 		FAutomationTestBase& Test;
 		TArray<FStep> Steps;
+		TFunction<void()> Cleanup;
 		TWeakObjectPtr<UWorld> PreviousWorld;
 		int32 StepIndex = 0;
 		double Deadline = 0.0;
