@@ -113,6 +113,7 @@ FName UCosmVesselSimulationSubsystem::AddRecord(
 	FCosmVesselRecord& Record = Records.AddDefaulted_GetRef();
 	Record.Id = FName(*FString::Printf(TEXT("SAT_%06d"), NextId++));
 	Record.Definition = Definition;
+	if (Definition) { Record.ElectricalBus.Configure(*Definition, 0, 1.0); }
 	Record.Elements = Elements;
 	Record.Body = Body;
 	Record.EpochSec = Elements.EpochTimeSec;
@@ -239,6 +240,7 @@ void UCosmVesselSimulationSubsystem::UpdateOrbits(
 		CachedBodies.Add(Info.Handle.Handle, Info);
 	}
 
+	const FCosmBodyInfo* Star = CachedBodies.Find(Orbit->GetRootBodyHandle().Handle);
 	for (FCosmVesselRecord& Record : Records)
 	{
 		if (AVessel* Actor = Record.ActiveActor.Get())
@@ -249,7 +251,18 @@ void UCosmVesselSimulationSubsystem::UpdateOrbits(
 		}
 		if (const FCosmBodyInfo* Body = CachedBodies.Find(Record.Body.Handle))
 		{
-			SolveRecord(Record, *Body, UniverseTimeSec);
+			const double ElapsedSec = FMath::Max(0.0, UniverseTimeSec - Record.EpochSec);
+			if (!SolveRecord(Record, *Body, UniverseTimeSec) || !Record.ElectricalBus.IsInstalled()
+				|| Record.RuntimeState.Systems.bImpactDamage) { continue; }
+			const bool bSunlit = Star && Record.ElectricalBus.SolarECPerSec > 0.0
+				&& !BodyInfos.ContainsByPredicate([&](const FCosmBodyInfo& Blocker)
+				{
+					return Blocker.Handle != Star->Handle &&
+						CosmVesselSystems::OccludesStar(Record.PositionM, Star->UniPosM, Blocker.UniPosM, Blocker.SurfaceRadiusM);
+				});
+			Record.ElectricalBus.Advance(ElapsedSec, bSunlit, Record.RuntimeState.SasMode != 0, 0.0);
+			Record.RuntimeState.Systems.ChargeEC = Record.ElectricalBus.ChargeEC;
+			Record.RuntimeState.Systems.bPowerUnavailable = !Record.ElectricalBus.IsPowered();
 		}
 	}
 }
@@ -558,6 +571,10 @@ AVessel* UCosmVesselSimulationSubsystem::ActivateRecord(FCosmVesselRecord& Recor
 	{
 		Vessel->ApplyRuntimeState(Record.RuntimeState);
 	}
+	else
+	{
+		Vessel->RestoreSystemsState(Record.RuntimeState.Systems);
+	}
 	Record.ActiveActor = Vessel;
 	++OrbitRevision;
 	return Vessel;
@@ -573,6 +590,20 @@ void UCosmVesselSimulationSubsystem::DeactivateRecord(FCosmVesselRecord& Record)
 	Record.PositionM = Vessel->GetUniversePosMeters();
 	Record.VelocityMps = Vessel->GetUniverseVelMps();
 	Record.RuntimeState = Vessel->CaptureRuntimeState();
+	const bool bRebuildAntennas = Record.Definition != Vessel->VesselDefinition || Record.RuntimeState.CurrentStage > 0;
+	Record.Definition = Vessel->VesselDefinition;
+	Record.ElectricalBus = Vessel->GetElectricalBus();
+	if (bRebuildAntennas && Record.Definition)
+	{
+		Record.Antennas.Reset();
+		for (const auto& Mount : Record.Definition->Parts)
+		{
+			if (Mount.Stage >= Record.RuntimeState.CurrentStage && Mount.Part && Mount.Part->HasAntenna())
+			{
+				Record.Antennas.Add(Mount.Part->Antenna);
+			}
+		}
+	}
 	UWorld* World = GetWorld();
 	UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;

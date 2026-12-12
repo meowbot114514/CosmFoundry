@@ -2,6 +2,7 @@
 
 #include "CosmArchTrace.h"
 #include "CosmCheats.h"
+#include "CosmCommandAuthority.h"
 #include "CosmKepler.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmTimeSubsystem.h"
@@ -58,6 +59,12 @@ bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmMane
 	bool bAutoThrottle, bool bAutoWarp, const TArray<FCosmManeuverNode>& FollowUpStages,
 	double& OutBurnSec, FString& OutError, ECosmFlightCommandSource Source)
 {
+	if (Source == ECosmFlightCommandSource::Pilot && !CosmCommandAuthority::CanCommand(Vessel))
+	{
+		OutError = TEXT("No command link");
+		return false;
+	}
+	if (Vessel.HasImpactDamage()) { OutError = TEXT("Hull disabled by impact"); return false; }
 	if (ReadState(&Vessel).HasGuidanceTask() && Source != ECosmFlightCommandSource::Rendezvous)
 	{
 		OutError = TEXT("Stop the active guidance before executing a node");
@@ -182,6 +189,7 @@ void UCosmFlightControlSubsystem::AdvanceFlight(const FCosmSimulationStep& Step)
 		{
 			if (It.Value().bNodeBurnActive) { AdvanceBurn(*Vessel, It.Value(), Step.EndUniverseTimeSec); }
 			if (It.Value().HasRunningScript()) { AdvanceMission(*Vessel, It.Value(), Step.EndUniverseTimeSec); }
+			if (It.Value().Ascent && It.Value().Ascent->IsRunning()) { AdvanceAscent(*Vessel, *It.Value().Ascent, Step.EndUniverseTimeSec); }
 			if (It.Value().Landing && It.Value().Landing->IsRunning()) { AdvanceLanding(*Vessel, *It.Value().Landing, Step.EndUniverseTimeSec); }
 			if (It.Value().Rendezvous && It.Value().Rendezvous->IsRunning()) { AdvanceRendezvous(*Vessel, It.Value()); }
 		}
@@ -191,12 +199,20 @@ void UCosmFlightControlSubsystem::AdvanceFlight(const FCosmSimulationStep& Step)
 
 void UCosmFlightControlSubsystem::TakeOverGuidance(AVessel& Ship)
 {
+	CancelAscent(Ship);
 	CancelLanding(Ship);
 	CancelRendezvous(Ship);
 }
 
 void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlightState& State, double NowSec)
 {
+	if (Vessel.HasImpactDamage())
+	{
+		ResetBurn(Vessel, State, true);
+		State.CompletedBurn = FCosmNodeBurnOutcome{};
+		State.CompletedBurn->Error = TEXT("Burn interrupted by impact");
+		return;
+	}
 	if (State.bNodeBurnWaiting)
 	{
 		if (NowSec < State.NodeBurnIgnitionTime - 0.1)

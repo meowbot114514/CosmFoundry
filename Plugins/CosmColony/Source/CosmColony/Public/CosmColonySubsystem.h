@@ -97,6 +97,10 @@ public:
 
 	FCosmTileState* GetTileState(const ACosmPlanetActor* Planet, int32 CellIndex);
 	const FCosmColony* FindColony(const ACosmPlanetActor* Planet, FName ColonyId) const;
+	/** Publish a received orbital survey on the colony map without claiming land. */
+	bool RecordOrbitalSurvey(const ACosmPlanetActor* Planet, const FCosmTileId& Site);
+	/** The mission owns this temporary hold. Passing an invalid site clears it. */
+	void SetExpeditionSite(FName BodyName, const FCosmTileId& Site);
 
 	/** First building on an unclaimed district; the building becomes the core. */
 	bool FoundColony(
@@ -113,6 +117,11 @@ public:
 		int32 CellIndex,
 		FName ColonyId,
 		FString& OutError);
+
+	/** A pre-funded landing kit creates one independent, staffed district. */
+	bool DeployDistrict(const ACosmPlanetActor* Planet, const FCosmTileId& Site,
+		const TArray<const UBuildingDefinition*>& Kit, int32 Residents,
+		FName& OutColonyId, FString& OutError);
 
 	// ---- governance / workforce ------------------------------------------
 
@@ -228,7 +237,8 @@ public:
 		FName Purpose,
 		const TMap<FName, double>& Amounts,
 		FString& OutError);
-	bool CommitReservation(FName BodyName, const FGuid& RequestId, FString& OutError);
+	/** Settle stock and any workers departing from the same colony atomically. Retrying is idempotent. */
+	bool CommitReservation(FName BodyName, const FGuid& RequestId, FString& OutError, int32 DepartingCrew = 0);
 	bool ReleaseReservation(FName BodyName, const FGuid& RequestId);
 
 	bool CanAffordBuilding(
@@ -304,6 +314,10 @@ public:
 	static constexpr int32 MaxCachedAttributesPerPlanet = 16384;
 
 private:
+	FName ExpeditionBody;
+	FCosmTileId ExpeditionSite;
+	bool CanSettleDistrict(FName BodyName, const FCosmTileId& Site, FString& OutError) const;
+
 	struct FCachedPlanetTiles
 	{
 		TMap<int32, FCosmTileAttributes> Attributes;

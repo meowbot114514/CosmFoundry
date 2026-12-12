@@ -1,6 +1,7 @@
 #include "CosmSaveSubsystem.h"
 
 #include "CosmContentCatalog.h"
+#include "CosmCareerSubsystem.h"
 #include "CosmBuildManager.h"
 #include "CosmColonySubsystem.h"
 #include "CosmConstructionSite.h"
@@ -19,6 +20,7 @@
 #include "CosmSurfaceRules.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
+#include "CosmVabSubsystem.h"
 #include "CosmVesselAssembler.h"
 #include "CosmVesselTypes.h"
 
@@ -112,6 +114,7 @@ namespace
 		OutSave.bHasStageFuelState = true;
 		OutSave.StageFuelKg = Vessel.GetStageFuelKgArray();
 		OutSave.PartStates = Vessel.GetPartStates();
+		OutSave.Systems = Vessel.CaptureSystemsState();
 		OutSave.DecouplerLinks = Vessel.GetDecouplerLinks();
 		OutSave.StateTimeSec = Vessel.GetStateUniverseTimeSec();
 		const FCosmBodyHandle Body = Vessel.GetVelocityReferenceBody();
@@ -199,11 +202,15 @@ namespace
 		}
 		Vessel.CutThrottle();
 		Vessel.StopRcs();
+		// Reused actors must have the same defaults as a fresh spawn before checkpoints apply.
+		Vessel.SetVirtualAttitude(0.0f, 0.0f, 0.0f);
+		Vessel.RestoreSteeringState({});
 		Vessel.SetActorRotation(Save.Rotation);
 		if (Save.bHasStageFuelState)
 		{
 			Vessel.RestoreStageFuelState(Save.CurrentStage, Save.StageFuelKg);
 		}
+		Vessel.RestoreSystemsState(Save.Systems);
 		Vessel.SetLandedSleep(Save.bLandedSleep);
 	}
 }
@@ -255,6 +262,11 @@ TArray<FString> UCosmSaveSubsystem::ListSlots() const
 	}
 	Result.Sort();
 	return Result;
+}
+
+FDateTime UCosmSaveSubsystem::GetSlotModifiedUtc(const FString& SlotName) const
+{
+	return IFileManager::Get().GetTimeStamp(*SlotFilePath(SlotName));
 }
 
 bool UCosmSaveSubsystem::DeleteSlot(const FString& SlotName)
@@ -374,6 +386,7 @@ TOptional<FCosmSurveyFlight> UCosmSaveSubsystem::FinishSurfaceRestore(ACosmLocal
 	}
 	Rocket.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->SetUniverseTime(PendingSurfaceSave->Header.UniverseTimeSec);
 	Rocket.RestoreSaveState(Map, *PendingSurfaceCraft, PendingSurfaceSave->SurfaceRocket);
+	GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>()->Restore(PendingSurfaceSave->Career);
 	UE_LOG(LogTemp, Display, TEXT("CosmSave: resumed surface rocket %s at %.1f m AGL"),
 		*Rocket.GetPersistentId().ToString(), Rocket.GetAGLM());
 	TOptional<FCosmSurveyFlight> SurveyFlight = PendingSurfaceSave->SurveyFlight;
@@ -449,6 +462,20 @@ bool UCosmSaveSubsystem::BuildSave(
 	Save->Header.CreatedAtUtc = FDateTime::UtcNow().ToIso8601();
 	Save->Header.UniverseTimeSec = Time->GetUniverseTime();
 	Save->Header.SystemId = Content->GetActiveSystemId();
+	Save->Career = GameInstance->GetSubsystem<UCosmCareerSubsystem>()->GetState();
+	if (!UCosmCareerSubsystem::Validate(Save->Career, OutError))
+	{
+		return false;
+	}
+	if (const auto* Pilot = Cast<ACosmPlayerController>(World->GetFirstPlayerController()))
+	{
+		Save->BaseVesselId = Pilot->GetBaseVesselId();
+		Save->BaseStage = Pilot->GetDemoStage();
+		if (Save->BaseVesselId.IsValid())
+		{
+			Save->LaunchSiteDir = World->GetSubsystem<UCosmVabSubsystem>()->CaptureSiteDirection();
+		}
+	}
 	Content->CollectPackagesFor(Save->Header.SystemId, Save->Header.RequiredPackages);
 
 	TArray<FCosmBodyInfo> Infos;
@@ -494,7 +521,7 @@ bool UCosmSaveSubsystem::BuildSave(
 	{
 		FCosmVesselSave VesselSave;
 		CaptureVesselSave(*Vessel, *Orbit, VesselSave, Vessel == ControlledVessel);
-		if (Vessel->IsDocked() && Vessel->GetDockingJoint()) { Save->DockingJoints.Add(*Vessel->GetDockingJoint()); }
+		Save->DockingJoints.Append(Vessel->GetDockingJoints());
 		if (!Flight->CaptureProgram(*Vessel, Save->FlightPrograms, OutError))
 		{
 			return false;
@@ -620,6 +647,7 @@ bool UCosmSaveSubsystem::BuildSave(
 		}
 	}
 
+	if (!Save->ValidateBaseAndCrew(OutError)) { return false; }
 	OutSave = Save;
 	return true;
 }
@@ -756,7 +784,7 @@ bool UCosmSaveSubsystem::ApplySave(
 	const UVesselDefinition* LegacyDemo = nullptr;
 	for (const FCosmVesselSave& Saved : Save.Vessels)
 	{
-		if (Saved.UniPosM.ContainsNaN() || Saved.UniVelMps.ContainsNaN()
+		if (!Saved.Systems.IsValid() || Saved.UniPosM.ContainsNaN() || Saved.UniVelMps.ContainsNaN()
 			|| Saved.BodyPositionM.ContainsNaN() || Saved.BodyVelocityMps.ContainsNaN()
 			|| Saved.Rotation.ContainsNaN() || Saved.CurrentStage < 0 || !FMath::IsFinite(Saved.StateTimeSec)
 			|| !Algo::AllOf(Saved.StageFuelKg, [](double Fuel) { return FMath::IsFinite(Fuel) && Fuel >= 0.0; }))
@@ -836,11 +864,15 @@ bool UCosmSaveSubsystem::ApplySave(
 	for (const auto& Entry : Fleet) { ById.Add(Entry.Record->PersistentId, &Entry); }
 	TSet<FGuid> Coupled;
 	TMap<FGuid, FGuid> HostsByGuest;
+	if (!CosmDocking::ValidateTopology(Save.DockingJoints, OutError))
+	{
+		return false;
+	}
 	for (const auto& Link : Save.DockingJoints)
 	{
 		const auto* Host = ById.FindRef(Link.HostId);
 		const auto* Guest = ById.FindRef(Link.GuestId);
-		if (!Host || !Guest || Host->Frame != Guest->Frame || Coupled.Contains(Link.HostId) || Coupled.Contains(Link.GuestId)
+		if (!Host || !Guest || Host->Frame != Guest->Frame
 			|| !CosmDocking::ValidJoint(Link, Host->Definition, Host->Record->CurrentStage, Guest->Definition, Guest->Record->CurrentStage))
 		{
 			OutError = TEXT("Missing vessel, incompatible port or invalid pose in a docking connection");
@@ -867,9 +899,14 @@ bool UCosmSaveSubsystem::ApplySave(
 		{
 			const auto* Ship = ById.FindRef(Saved.VesselId);
 			const auto* Target = ById.FindRef(Task->TargetId);
+			const bool bOccupied = Task->bDock && Save.DockingJoints.ContainsByPredicate(
+				[&](const FCosmDockingJoint& Joint)
+				{
+					return Joint.HostId == Saved.VesselId && Joint.HostPort == Task->Port;
+				});
 			FCosmDockingPort A, B;
 			if (!Target || !Ship || Target == Ship || Target->Frame != Task->Body || Ship->Frame != Task->Body || Coupled.Contains(Task->TargetId)
-				|| Coupled.Contains(Saved.VesselId) || (Task->bDock && (!CosmDocking::ReadPort(Ship->Definition, Ship->Record->CurrentStage, Task->Port, A)
+				|| HostsByGuest.Contains(Saved.VesselId) || bOccupied || (Task->bDock && (!CosmDocking::ReadPort(Ship->Definition, Ship->Record->CurrentStage, Task->Port, A)
 					|| !CosmDocking::ReadPort(Target->Definition, Target->Record->CurrentStage, Task->TargetPort, B) || A.Size != B.Size)))
 			{
 				OutError = TEXT("Unresolvable rendezvous vessel or docking port");
@@ -1016,7 +1053,7 @@ bool UCosmSaveSubsystem::ApplySave(
 	TMap<FGuid, AVessel*> RestoredVessels;
 	UCosmFlightControlSubsystem* Flight = World->GetSubsystem<UCosmFlightControlSubsystem>();
 	Flight->ResetProgramsForLoad();
-	for (AVessel* Old : OldVessels) { if (Old->IsDocked()) { Old->Undock(false); } }
+	for (AVessel* Old : OldVessels) { Old->UndockAll(); }
 	for (const FVesselRestore& Entry : Fleet)
 	{
 		if (Entry.Definition)
@@ -1163,7 +1200,13 @@ bool UCosmSaveSubsystem::ApplySave(
 			Colony->RegisterBuilding(*Entry.Actor, Colony->GetBodyName(Planet));
 		}
 	}
+	GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>()->Restore(Save.Career);
+	if (auto* Pilot = Cast<ACosmPlayerController>(PlayerController))
+	{
+		Pilot->RestoreBaseView(RestoredVessels.FindRef(Save.BaseVesselId), Save.BaseStage);
+	}
 	Orbit->UpdatePositionsNow();
+	World->GetSubsystem<UCosmVabSubsystem>()->RestoreSiteDirection(Save.LaunchSiteDir);
 	return true;
 }
 
@@ -1189,12 +1232,20 @@ bool UCosmSaveSubsystem::LoadSlot(
 		LastError = OutError;
 		return false;
 	}
-	if (!UCosmSaveGame::ValidateHeader(Save->Header, OutError))
+	if (!UCosmSaveGame::ValidateHeader(Save->Header, OutError)
+		|| !UCosmCareerSubsystem::Validate(Save->Career, OutError)
+		|| !Save->ValidateBaseAndCrew(OutError))
 	{
 		LastError = OutError;
 		return false;
 	}
 	const bool bRestoreSurface = Save->Header.Schema >= 4 && Save->Session.bSurfaceMode;
+	if (!bRestoreSurface && GetGameInstance()->GetSubsystem<UCosmSessionSubsystem>()->bSurfaceMode)
+	{
+		OutError = TEXT("Return to space before loading an orbital save.");
+		LastError = OutError;
+		return false;
+	}
 	if (!(bRestoreSurface ? QueueSurfaceRestore(*Save, OutError) : ApplySave(*Save, OutError)))
 	{
 		LastError = OutError;

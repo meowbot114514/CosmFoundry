@@ -17,6 +17,7 @@
 
 void UCosmDevCommands::CosmSignalSatelliteStress(int32 Count)
 {
+	if (!GetController().AllowSandboxTools()) { return; }
 	ACosmPlayerController& Controller = GetController();
 	UWorld* World = GetWorld();
 	UCosmSignalSubsystem* Signal = World

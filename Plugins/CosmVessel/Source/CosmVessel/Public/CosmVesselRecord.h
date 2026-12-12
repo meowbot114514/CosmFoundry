@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "CosmOrbitalTypes.h"
 #include "CosmVesselTypes.h"
+#include "CosmVesselSystems.h"
 #include "CosmVesselRecord.generated.h"
 
 class AVessel;
@@ -50,6 +51,8 @@ USTRUCT(BlueprintType)
 struct COSMVESSEL_API FCosmVesselRuntimeState : public FCosmVesselSteeringState
 {
 	GENERATED_BODY()
+
+	UPROPERTY() FCosmVesselSystemsState Systems;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Vessel|State")
 	int32 CurrentStage = 0;
@@ -119,6 +122,9 @@ struct COSMVESSEL_API FCosmVesselRecord
 
 	UPROPERTY(BlueprintReadOnly, Category = "Vessel|Record")
 	FCosmVesselRuntimeState RuntimeState;
+
+	/** Aggregate of installed parts, cached to avoid rewalking the recipe during orbit batches. */
+	FCosmElectricalBus ElectricalBus;
 
 	/** AVessel presentation proxy; valid only for promoted near-field records. */
 	TWeakObjectPtr<AVessel> ActiveActor;

@@ -757,6 +757,12 @@ void CosmVesselAssembler::RemoveReleasedVisuals(int32 MinStage,
 	Stages.SetNum(Kept, EAllowShrinking::No);
 }
 
+UStaticMesh* CosmVesselAssembler::GetPartMesh(const UPartDefinition& Part)
+{
+	if (UStaticMesh* Mesh = Part.Mesh.LoadSynchronous()) { return Mesh; }
+	return LoadShapeMesh(Part.Shape);
+}
+
 void CosmVesselAssembler::BuildPartVisuals(
 	AActor* Owner,
 	USceneComponent* AttachRoot,

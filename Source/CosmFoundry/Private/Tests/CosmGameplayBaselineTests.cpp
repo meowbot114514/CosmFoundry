@@ -15,8 +15,10 @@
 #include "CosmContentCatalog.h"
 #include "CosmConstructionSite.h"
 #include "CosmEvaCharacter.h"
+#include "CosmFlightCheckpoint.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmFlightRecorderSubsystem.h"
+#include "CosmFlightSurface.h"
 #include "CosmKepler.h"
 #include "CosmHexGrid.h"
 #include "CosmLocalMapActor.h"
@@ -455,6 +457,7 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		FCosmBodyHandle Body;
 		double PadRadiusM = 0.0;
 		double FuelKg = 0.0;
+		double SavedThrottle = 0.0;
 	};
 	const TSharedRef<FLaunchState> Launch = MakeShared<FLaunchState>();
 	FGameplayScenario* Scenario = new FGameplayScenario(*this);
@@ -509,8 +512,33 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
+		Vessel->SetSasMode(int32(ECosmVesselSasMode::Stability));
+		const FCosmVesselSteeringState Before = Vessel->CaptureSteeringState();
+		Launch->SavedThrottle = Before.Throttle;
+		TestTrue(TEXT("Manual ascent is under power"), Before.Throttle > 0.0);
+		UCosmSaveSubsystem* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		const FString Slot = TEXT("CosmManualFlight_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
+		FString Error;
+		const bool bSaved = Saves->SaveSlot(Slot, Error);
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
 		Vessel->CutThrottle();
+		Vessel->SetSasMode(int32(ECosmVesselSasMode::Off));
+		if (!bSaved || !Saves->LoadSlot(Slot, Error)) { AddError(Error); return true; }
+		const auto After = CastChecked<AVessel>(Controller.GetPawn())->CaptureSteeringState();
+		TestEqual(TEXT("Manual throttle survives reload"), After.Throttle, Before.Throttle, 1.e-6);
+		TestTrue(TEXT("Manual attitude hold survives reload"), After.SasMode == Before.SasMode
+			&& After.SasHoldRotation.Equals(Before.SasHoldRotation, 1.e-5));
+		TestTrue(TEXT("Angular velocity survives reload"),
+			After.ManualAngularVelocityLocalRad.Equals(Before.ManualAngularVelocityLocalRad, 1.e-6));
+		return true;
+	});
+	Scenario->AddStep(TEXT("staging after resuming a manual ascent"), [this, Launch](ACosmPlayerController& Controller)
+	{
+		AVessel* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		TestEqual(TEXT("Released throttle key stays released"), Vessel->GetThrottle(), Launch->SavedThrottle, 1.e-6);
+		Vessel->CutThrottle();
+		Vessel->SetSasMode(int32(ECosmVesselSasMode::Off));
 		const double UpperStageFuelKg = Vessel->GetStageFuelKgArray().IsValidIndex(1) ? Vessel->GetStageFuelKgArray()[1] : 0.0;
 		Controller.CosmStage();
 		TestEqual(TEXT("The launched craft can separate its first stage"), Vessel->GetCurrentStage(), 1);
@@ -1283,7 +1311,13 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		*Lander = Vessel;
 		Controller.CosmWarp(0);
 		Vessel->CutThrottle();
-		Vessel->SetBodyRelativeState(Home.Handle, PadRelM + PadUp * (Vessel->GetGroundContactClearanceM() + 15.0), -PadUp * 3.0);
+		const auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+		FCosmSurfaceSample Contact;
+		if (!TestTrue(TEXT("Resolve the physical pad footprint"), Planet && CosmFlightSurface::SampleContact(
+			*Planet, Home.Handle, Vessel->GetStateUniverseTimeSec(), PadRelM, Contact))) { return true; }
+		// The EVA sequence needs a safe touchdown. High-energy impacts are covered by HardContact and CoastForecast.
+		const double RadiusM = Contact.DatumRadiusM + Contact.GetSurfaceHeightM() + Vessel->GetGroundContactClearanceM();
+		Vessel->SetBodyRelativeState(Home.Handle, PadRelM.GetSafeNormal() * (RadiusM + 0.04), -PadUp * 0.15);
 		Vessel->AlignToLaunchPad(PadUp, PadForward);
 		Vessel->AddCameraZoom(30.0f);
 		return true;
@@ -1302,6 +1336,7 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 			return true;
 		}
 		TestEqual(TEXT("Landing site is on the home planet"), Session->Landing.PlanetName, HomeBodyName.ToString());
+		TestTrue(TEXT("Ship is safe to board"), CosmFlightSurface::CanRecover(*Lander->Get()));
 		TestFalse(TEXT("The lander's own first-person camera hides its hull"), HasVisibleHull(*Lander->Get()));
 		ACosmEvaCharacter* OtherCharacter = World.SpawnActor<ACosmEvaCharacter>();
 		*Companion = World.SpawnActor<AVessel>(Lander->Get()->GetActorLocation() + Lander->Get()->GetActorRightVector() * 3000.0,
@@ -2589,6 +2624,7 @@ bool FCosmPadToDustmoon::RunTest(const FString& Parameters)
 		double NextReportSec = 0.0;
 		double FuelOnPadKg = 0.0;
 		double FuelInOrbitKg = 0.0;
+		int32 LastStage = 0;
 		bool bLiftedOff = false;
 	};
 	const TSharedRef<FFlight> Flight = MakeShared<FFlight>();
@@ -2645,8 +2681,9 @@ bool FCosmPadToDustmoon::RunTest(const FString& Parameters)
 		}
 		Flight->PadRadiusM = Flight->LastPositionM.Size();
 		Flight->LastTimeSec = NowSec;
-		Vessel->SetSasMode(static_cast<int32>(ECosmVesselSasMode::Node));
-		Vessel->SetAutomationCommand({Flight->LastPositionM.GetSafeNormal(), 1.0f});
+		auto* Control = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		FString Error;
+		if (!Control->StartAscent(*Vessel, Error)) { AddError(Error); }
 		return true;
 	});
 	Scenario->AddStep(TEXT("flying, staging and inserting the original craft under its own power"), [this, Flight](ACosmPlayerController& Controller)
@@ -2685,6 +2722,19 @@ bool FCosmPadToDustmoon::RunTest(const FString& Parameters)
 		{
 			Flight->bLiftedOff = true;
 			TestTrue(TEXT("Liftoff expended first-stage fuel"), Vessel->GetTotalActiveFuelKg() < Flight->FuelOnPadKg);
+			auto* Control = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+			TArray<FCosmFlightCheckpoint> Saved;
+			FString Error;
+			if (!Control->CaptureProgram(*Vessel, Saved, Error)) { AddError(Error); return true; }
+			if (!TestEqual(TEXT("One active ascent program"), Saved.Num(), 1)) { return true; }
+			TMap<FName, FCosmBodyHandle> Bodies;
+			Bodies.Add(Flight->Home.Name, Flight->Home.Handle);
+			FCosmVesselFlightState Restored;
+			if (!Saved[0].Resolve(Bodies, Restored, Error)) { AddError(Error); return true; }
+			TestTrue(TEXT("Ascent checkpoint restores its launch body, pad and plane"),
+				Restored.Ascent && Restored.Ascent->IsRunning() && Restored.Ascent->Body == Flight->Home.Handle
+				&& FMath::IsNearlyEqual(Restored.Ascent->PadRadiusM, Flight->PadRadiusM, 0.001)
+				&& Restored.Ascent->PlaneNormal.Equals(Flight->MoonOrbitNormal, 1.e-6));
 			Controller.CosmWarp(3);
 		}
 		if (Flight->bLiftedOff && !TestTrue(TEXT("The craft remains above the launch pad"), RiseM > 0.0))
@@ -2692,24 +2742,17 @@ bool FCosmPadToDustmoon::RunTest(const FString& Parameters)
 			return true;
 		}
 		const int32 Stage = Vessel->GetCurrentStage();
-		if (Vessel->GetCurrentStageFuelKg() < 1.0)
+		if (Stage != Flight->LastStage)
 		{
-			if (!TestTrue(TEXT("The craft has another stage before reaching orbit"), Stage < 2))
-			{
-				return true;
-			}
-			Controller.CosmStage();
-			TestEqual(TEXT("Normal staging ignites a fresh upper stage"), Vessel->GetCurrentStage(), Stage + 1);
+			TestEqual(TEXT("Automatic staging ignites the next stage exactly once"), Stage, Flight->LastStage + 1);
 			TestTrue(TEXT("The upper stage has its original fuel"), Vessel->GetCurrentStageFuelKg() > 0.0);
-			return false;
+			Flight->LastStage = Stage;
 		}
 
 		const FVector Up = PositionM / RadiusM;
 		const FVector Tangent = FVector::CrossProduct(Flight->MoonOrbitNormal, Up).GetSafeNormal();
-		const FVector CrossTrack = FVector::CrossProduct(Up, Tangent);
 		const double RadialSpeedMps = FVector::DotProduct(VelocityMps, Up);
 		const double TangentialSpeedMps = FVector::DotProduct(VelocityMps, Tangent);
-		const double CrossTrackSpeedMps = FVector::DotProduct(VelocityMps, CrossTrack);
 		FCosmBodyHandle Parent;
 		FOrbitalElements Elements;
 		const bool bBound = Vessel->GetOrbitElements(Elements, Parent) && Parent == Flight->Home.Handle
@@ -2723,58 +2766,22 @@ bool FCosmPadToDustmoon::RunTest(const FString& Parameters)
 				NowSec, Stage, AltitudeM / 1000.0, RadialSpeedMps, TangentialSpeedMps, PeriapsisAltitudeM / 1000.0,
 				Vessel->GetCurrentStageFuelKg());
 		}
-		if (Stage > 0 && bBound && Elements.Eccentricity < 0.06
-			&& PeriapsisAltitudeM > Flight->Home.AtmosphereTopM + 25000.0)
-		{
-			Vessel->SetAutomationCommand({});
-			Vessel->CutThrottle();
-			if (Stage == 1)
-			{
-				Controller.CosmStage();
-				TestEqual(TEXT("The transfer starts with the separated upper stage"), Vessel->GetCurrentStage(), 2);
-			}
-			Controller.CosmWarp(0);
-			if (!Vessel->IsOnRails())
-			{
-				Vessel->ToggleManual();
-			}
-			TestTrue(TEXT("Normal rails insertion accepts the orbit produced by the ascent"), Vessel->IsOnRails());
-			TestTrue(TEXT("The craft lifted off and consumed fuel to achieve orbit"),
-				Flight->bLiftedOff && Vessel->GetTotalActiveFuelKg() < Flight->FuelOnPadKg);
-			Flight->FuelInOrbitKg = Vessel->GetTotalActiveFuelKg();
-			AddInfo(FString::Printf(TEXT("VAB ascent achieved %.1f km periapsis at T=%.1f s with %.0f kg remaining"),
-				PeriapsisAltitudeM / 1000.0, NowSec, Flight->FuelInOrbitKg));
-			return true;
-		}
-		if (Stage == 0)
-		{
-			// Start vertically and turn only after clearing the pad. The dense
-			// part of the atmosphere is crossed before pitching toward orbit.
-			const double TiltRad = FMath::DegreesToRadians(52.0 * FMath::Clamp((RiseM - 1500.0) / 42000.0, 0.0, 1.0));
-			Vessel->SetAutomationCommand({Up * FMath::Cos(TiltRad) + Tangent * FMath::Sin(TiltRad), 1.0f});
-		}
-		else
-		{
-			const double ParkingAltitudeM = Flight->Home.AtmosphereTopM + 105000.0;
-			const double CircularSpeedMps = FMath::Sqrt(Flight->Home.GM / RadiusM);
-			const double AvailableAccel = Vessel->MaxThrustN / (Vessel->DryMassKg + Vessel->GetFuelKg());
-			// Account for gravity and the outward acceleration of curved flight,
-			// then use altitude and climb rate to settle into the parking orbit.
-			constexpr double AltitudeResponse = 0.012;
-			const double TangentialTargetMps = FMath::Sqrt(FMath::Max(0.0,
-				FMath::Square(CircularSpeedMps) - FMath::Square(CrossTrackSpeedMps)));
-			const double RadialAccel = (FMath::Square(TangentialTargetMps) - FMath::Square(TangentialSpeedMps)) / RadiusM
-				+ FMath::Square(AltitudeResponse) * (ParkingAltitudeM - AltitudeM) - 2.0 * AltitudeResponse * RadialSpeedMps;
-			const double TangentAccel = FMath::Clamp((TangentialTargetMps - TangentialSpeedMps) / 12.0,
-				-AvailableAccel, AvailableAccel);
-			const double CrossAccel = FMath::Clamp(-FVector::DotProduct(PositionM, Flight->MoonOrbitNormal) * 0.00005
-				- CrossTrackSpeedMps * 0.016, -2.5, 2.5);
-			const FVector RequestedAccel = RadialAccel * Up + TangentAccel * Tangent + CrossAccel * CrossTrack;
-			const double Throttle = FMath::Clamp(RequestedAccel.Size() / AvailableAccel, 0.0, 1.0);
-			Vessel->SetAutomationCommand({RequestedAccel.GetSafeNormal(),
-				static_cast<float>(FMath::Clamp(4.0 * (Throttle - Vessel->GetThrottle()), -1.0, 1.0))});
-		}
-		return false;
+		const auto& Task = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(Vessel).Ascent;
+		if (!TestTrue(TEXT("Ascent task remains available"), Task.IsSet())) { return true; }
+		if (Task->IsRunning()) { return false; }
+		TestTrue(FString::Printf(TEXT("Ascent outcome: %s"), *Task->Reason), Task->Phase == ECosmAscentPhase::Orbit);
+		TestTrue(TEXT("Low eccentricity and safe periapsis"), bBound && Elements.Eccentricity < 0.06
+			&& PeriapsisAltitudeM > Flight->Home.AtmosphereTopM + 25000.0);
+		// The pilot chooses when to drop a still-fuelled insertion stage.
+		if (Stage == 1) { Controller.CosmStage(); }
+		TestEqual(TEXT("The transfer starts with the separated upper stage"), Vessel->GetCurrentStage(), 2);
+		TestTrue(TEXT("Normal rails insertion accepts the orbit produced by the ascent"), Vessel->IsOnRails());
+		TestTrue(TEXT("The craft lifted off and consumed fuel to achieve orbit"),
+			Flight->bLiftedOff && Vessel->GetTotalActiveFuelKg() < Flight->FuelOnPadKg);
+		Flight->FuelInOrbitKg = Vessel->GetTotalActiveFuelKg();
+		AddInfo(FString::Printf(TEXT("VAB ascent achieved %.1f km periapsis at T=%.1f s with %.0f kg remaining"),
+			PeriapsisAltitudeM / 1000.0, NowSec, Flight->FuelInOrbitKg));
+		return true;
 	}, 150.0); // Ascent traverses the atmosphere at the game's effective warp rate.
 	Scenario->AddStep(TEXT("requesting Dustmoon transfer from the orbit actually flown"), [this, Flight](ACosmPlayerController& Controller)
 	{

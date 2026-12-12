@@ -33,7 +33,7 @@ void UCosmInputRouterComponent::RegisterDefaultMappings()
 	// Survey flight / surface walk.
 	AddAxis("MoveForward", EKeys::W, 1.f);   AddAxis("MoveForward", EKeys::S, -1.f);
 	AddAxis("MoveRight", EKeys::D, 1.f);    AddAxis("MoveRight", EKeys::A, -1.f);
-	AddAxis("MoveUp", EKeys::E, 1.f);       AddAxis("MoveUp", EKeys::Q, -1.f);
+	AddAxis("MoveUp", EKeys::SpaceBar, 1.f); AddAxis("MoveUp", EKeys::LeftControl, -1.f);
 	AddAxis("Turn", EKeys::MouseX, 1.f);
 	AddAxis("LookUp", EKeys::MouseY, -1.f);
 
@@ -41,7 +41,7 @@ void UCosmInputRouterComponent::RegisterDefaultMappings()
 	AddAxis("VesselThrottle", EKeys::W, 1.f);  AddAxis("VesselThrottle", EKeys::S, -1.f);
 	AddAxis("VesselRoll", EKeys::A, 1.f);      AddAxis("VesselRoll", EKeys::D, -1.f);
 	AddAxis("VesselPitch", EKeys::Up, 1.f);    AddAxis("VesselPitch", EKeys::Down, -1.f);
-	AddAxis("VesselYaw", EKeys::Q, -1.f);      AddAxis("VesselYaw", EKeys::E, 1.f);
+	AddAxis("VesselYaw", EKeys::Left, -1.f);   AddAxis("VesselYaw", EKeys::Right, 1.f);
 
 	// System map.
 	AddAxis("MapZoom", EKeys::MouseWheelAxis, 1.f);
@@ -61,7 +61,7 @@ void UCosmInputRouterComponent::RegisterDefaultMappings()
 	AddAction("ReturnToSurveyPawn", EKeys::F);
 	AddAction("LandOnSurface", EKeys::L);
 	AddAction("EnterSurfaceEva", EKeys::E);
-	AddAction("EnterSurfaceEva", EKeys::Enter);
+	AddAction("RequestEva", EKeys::Enter);
 
 	AddAction("BoardRocket", EKeys::R);
 	AddAction("ToggleOrbitMap", EKeys::M);
@@ -69,7 +69,6 @@ void UCosmInputRouterComponent::RegisterDefaultMappings()
 	AddAction("MapRefit", EKeys::R);
 	AddAction("DebugHyperbola", EKeys::H);
 	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugTransfer"), EKeys::T, false, true));
-	AddAction("DebugTimeScale", EKeys::Y);
 	AddAction("DebugTransferWarp", EKeys::G);
 	AddAction("DebugTransferExecute", EKeys::J);
 	AddAction("DebugReentry", EKeys::N);
@@ -142,6 +141,7 @@ void UCosmInputRouterComponent::BindActions(UInputComponent& Input) const
 	Input.BindAction(TEXT("ReturnToSurveyPawn"), IE_Pressed, Controller, &ACosmPlayerController::OnReturnToSurveyPawn);
 	Input.BindAction(TEXT("LandOnSurface"), IE_Pressed, Controller, &ACosmPlayerController::OnLandOnSurface);
 	Input.BindAction(TEXT("EnterSurfaceEva"), IE_Pressed, Controller, &ACosmPlayerController::OnEnterSurfaceEva);
+	Input.BindAction(TEXT("RequestEva"), IE_Pressed, Controller, &ACosmPlayerController::OnRequestEva);
 
 	Input.BindAction(TEXT("BoardRocket"), IE_Pressed, Controller, &ACosmPlayerController::OnBoardRocket);
 	Input.BindAction(TEXT("SurfaceLook"), IE_Pressed, Controller, &ACosmPlayerController::OnSurfaceLookPressed);
@@ -151,7 +151,6 @@ void UCosmInputRouterComponent::BindActions(UInputComponent& Input) const
 	Input.BindAction(TEXT("MapRefit"), IE_Pressed, Controller, &ACosmPlayerController::OnMapRefit);
 	Input.BindAction(TEXT("DebugHyperbola"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugHyperbola);
 	Input.BindAction(TEXT("DebugTransfer"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugTransfer);
-	Input.BindAction(TEXT("DebugTimeScale"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugTimeScale);
 	Input.BindAction(TEXT("DebugTransferWarp"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugTransferWarp);
 	Input.BindAction(TEXT("DebugTransferExecute"), IE_Pressed, Controller, &ACosmPlayerController::OnDebugTransferExecute);
 	// Shift+N is handled inside OnDebugReentry; a separate Shift+N action

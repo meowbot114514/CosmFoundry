@@ -8,6 +8,7 @@
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
 #include "CosmPlanetVisual.h"
+#include "CosmTimeSubsystem.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 
@@ -74,7 +75,8 @@ void ACosmEvaCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (IsPlayerControlled())
 	{
-		UpdateWalking(DeltaSeconds);
+		if (bOrbital) { UpdateOrbital(); }
+		else { UpdateWalking(DeltaSeconds); }
 	}
 }
 
@@ -85,7 +87,7 @@ void ACosmEvaCharacter::SetMoveInput(const FVector2D& Input)
 
 void ACosmEvaCharacter::RequestJump()
 {
-	if (bGrounded)
+	if (!bOrbital && bGrounded)
 	{
 		VerticalVelocityMps = JumpSpeedMps;
 		bGrounded = false;
@@ -132,26 +134,10 @@ FVector ACosmEvaCharacter::GetCameraPositionWorldCm(const FVector& HeadWorldCm, 
 		+ Side * (CameraSideM * 100.0) + Up * (CameraHeightM * 100.0);
 }
 
-bool ACosmEvaCharacter::InitializeSurface(
-	ACosmPlanetActor& Planet, const FCosmBodyInfo& Body, const FVector& SpawnRelM)
+void ACosmEvaCharacter::SetPackInput(double Vertical, bool bBrake)
 {
-	const UCosmOriginSubsystem* Origin = GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
-	FCosmSurfaceSample Surface;
-	if (!Origin || !Planet.SampleSurface(Body.Handle, Body.UniverseTimeSec, SpawnRelM, Surface))
-	{
-		return false;
-	}
-
-	SurfacePlanet = &Planet;
-	SurfaceBody = Body.Handle;
-	SurfaceUp = Surface.GetRadialUp();
-	const FVector Reference = FMath::Abs(SurfaceUp.Z) < 0.99 ? FVector::UpVector : FVector::RightVector;
-	SurfaceForward = FVector::CrossProduct(Reference, SurfaceUp).GetSafeNormal();
-	GroundRadiusM = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
-	SetActorLocationAndRotation(
-		Origin->ToWorldCm(Body.UniPosM + SurfaceUp * (GroundRadiusM + CapsuleHalfHeightM)),
-		FRotationMatrix::MakeFromXZ(SurfaceForward, SurfaceUp).Rotator());
-	return true;
+	PackVertical = FMath::Clamp(Vertical, -1.0, 1.0);
+	bBrakeRequested = bBrake;
 }
 
 ACosmPlanetActor* ACosmEvaCharacter::GetSurfacePlanet() const
@@ -170,30 +156,118 @@ void ACosmEvaCharacter::UpdateWalking(float DeltaSeconds)
 		return;
 	}
 
+	EpochSec = Body.UniverseTimeSec;
+	GatherBarriers(Body);
 	const FVector Walk = GetWalkDirection();
-	const FVector GroundRelM = SurfaceUp * GroundRadiusM + Walk * (MoveSpeedMps * DeltaSeconds);
+	const double RadiusM = Capsule->GetUnscaledCapsuleRadius() * 0.01;
+	AdvanceJump(DeltaSeconds, Body.GM / FMath::Square(GroundRadiusM));
+	FVector OffsetM = Walk * (MoveSpeedMps * DeltaSeconds);
 	FCosmSurfaceSample Surface;
-	if (!Planet->SampleSurface(SurfaceBody, Body.UniverseTimeSec, GroundRelM, Surface))
+	for (int32 Attempt = 0; Attempt < 2; ++Attempt)
 	{
-		return;
+		const FVector GroundRelM = SurfaceUp * GroundRadiusM + OffsetM;
+		if (!Planet->SampleSurface(SurfaceBody, EpochSec, GroundRelM, Surface)) { return; }
+		const double FloorM = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
+		const FVector Up = Surface.GetRadialUp();
+		FVector EndM = Up * (FloorM + CapsuleHalfHeightM + VerticalOffsetM);
+		const auto Hit = CosmEva::Sweep(Barriers, Motion.PositionM, EndM, SurfaceUp, RadiusM, CapsuleHalfHeightM);
+		const double Support = Hit.Normal | Up;
+		if (Support > 0.7 && VerticalVelocityMps <= 0.0)
+		{
+			// Keep lateral motion when landing on a low solid part. On walking
+			// off its edge the ordinary jump integrator resumes the descent.
+			const FVector ContactM = FMath::Lerp(Motion.PositionM, EndM, Hit.Fraction);
+			EndM += Up * ((((ContactM - EndM) | Hit.Normal) + 0.001) / Support);
+			if (!CosmEva::IsClear(Barriers, EndM, Up, RadiusM, CapsuleHalfHeightM)) { break; }
+			VerticalOffsetM = FMath::Max(0.0, EndM.Size() - FloorM - CapsuleHalfHeightM);
+			VerticalVelocityMps = 0.0;
+			bGrounded = true;
+		}
+		if (Hit.Fraction >= 1.0 || (Support > 0.7 && bGrounded))
+		{
+			Motion.PositionM = EndM;
+			SurfaceUp = Surface.GetRadialUp();
+			GroundRadiusM = FloorM;
+			break;
+		}
+		// Re-sample terrain along the slide instead of projecting the old ground height.
+		const FVector Side = FVector::VectorPlaneProject(Hit.Normal, SurfaceUp).GetSafeNormal();
+		if (!Side.IsNearlyZero()) { OffsetM = FVector::VectorPlaneProject(OffsetM, Side); }
+		if ((Hit.Normal | SurfaceUp) < -0.5 && VerticalVelocityMps > 0.0)
+		{
+			VerticalOffsetM = FMath::Max(0.0, Motion.PositionM.Size() - GroundRadiusM - CapsuleHalfHeightM);
+			VerticalVelocityMps = 0.0;
+		}
 	}
 
-	SurfaceUp = Surface.GetRadialUp();
 	SurfaceForward = FVector::VectorPlaneProject(SurfaceForward, SurfaceUp).GetSafeNormal();
-	GroundRadiusM = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
-	AdvanceJump(DeltaSeconds, Body.GM / FMath::Square(GroundRadiusM));
-	const FVector GroundUniM = Body.UniPosM + SurfaceUp * GroundRadiusM;
 	const FVector Facing = Walk.IsNearlyZero() ? GetActorForwardVector() : Walk;
 	SetActorLocationAndRotation(
-		Origin->ToWorldCm(GroundUniM + SurfaceUp * (CapsuleHalfHeightM + VerticalOffsetM)),
+		Origin->ToWorldCm(Body.UniPosM + Motion.PositionM),
 		FRotationMatrix::MakeFromZX(SurfaceUp, Facing).Rotator());
 	Origin->SetSurfaceClearanceM(VerticalOffsetM);
+	UpdateCamera(Body, Motion.PositionM + SurfaceUp * (EyeHeightM - CapsuleHalfHeightM));
+}
 
-	const FVector HeadWorldCm = Origin->ToWorldCm(GroundUniM + SurfaceUp * (EyeHeightM + VerticalOffsetM));
+void ACosmEvaCharacter::UpdateOrbital()
+{
+	const auto* Clock = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+	const auto* Orbit = GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
+	auto* Origin = GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
+	FCosmBodyInfo Body;
+	if (!Clock || !Origin || !Orbit || !Orbit->GetBodyInfoAtTime(SurfaceBody, Clock->GetUniverseTime(), Body)) { return; }
+
+	const double Dt = Body.UniverseTimeSec - EpochSec;
+	if (Dt > 0.0)
+	{
+		const FVector Forward = GetControlRotation().Vector();
+		const FVector Right = (SurfaceUp ^ Forward).GetSafeNormal();
+		constexpr double PackAccelerationMps2 = 2.0;
+		FVector Thrust = (Forward * MoveInput.X + Right * MoveInput.Y + SurfaceUp * PackVertical)
+			.GetClampedToMaxSize(1.0) * PackAccelerationMps2;
+		CosmEva::FMotion Hatch;
+		if (bBrakeRequested && SampleHatch(Hatch))
+		{
+			Thrust = ((Hatch.VelocityMps - Motion.VelocityMps) / Dt).GetClampedToMaxSize(PackAccelerationMps2);
+		}
+		const FVector StartM = Motion.PositionM;
+		Motion.Advance(Dt, Body.GM, Thrust);
+		EpochSec = Body.UniverseTimeSec;
+		GatherBarriers(Body);
+		const auto Hit = CosmEva::Sweep(Barriers, StartM, Motion.PositionM, SurfaceUp,
+			Capsule->GetUnscaledCapsuleRadius() * 0.01, CapsuleHalfHeightM, Dt);
+		if (Hit.Fraction < 1.0)
+		{
+			// Carry the suit along with the hull for the remainder of the step.
+			Motion.PositionM = FMath::Lerp(StartM + Hit.ObstacleMps * Dt, Motion.PositionM, Hit.Fraction) + Hit.Normal * 0.001;
+			const double InwardMps = (Motion.VelocityMps - Hit.ObstacleMps) | Hit.Normal;
+			Motion.VelocityMps -= Hit.Normal * FMath::Min(0.0, InwardMps);
+		}
+		const FCosmBodyHandle Next = Orbit->FindSOIBodyAtTime(Body.UniPosM + Motion.PositionM, EpochSec);
+		FCosmBodyInfo NextBody;
+		if (Next != SurfaceBody && Orbit->GetBodyInfoAtTime(Next, EpochSec, NextBody))
+		{
+			Motion.ChangeParent(Body, NextBody);
+			SurfaceBody = Next;
+			Body = NextBody;
+			GatherBarriers(Body);
+		}
+	}
+	SetActorLocationAndRotation(Origin->ToWorldCm(Body.UniPosM + Motion.PositionM),
+		FRotationMatrix::MakeFromZX(SurfaceUp, GetControlRotation().Vector()).Rotator());
+	Origin->SetSurfaceClearanceM(FMath::Max(0.0, Motion.PositionM.Size() - Body.SurfaceRadiusM));
+	UpdateCamera(Body, Motion.PositionM + SurfaceUp * (EyeHeightM - CapsuleHalfHeightM));
+}
+
+void ACosmEvaCharacter::UpdateCamera(const FCosmBodyInfo& Body, const FVector& HeadRelM)
+{
+	const auto* Origin = GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
+	const ACosmPlanetActor* Planet = GetSurfacePlanet();
+	const FVector HeadWorldCm = Origin->ToWorldCm(Body.UniPosM + HeadRelM);
 	FVector CameraWorldCm = GetCameraPositionWorldCm(HeadWorldCm, SurfaceUp);
 	const FVector CameraRelM = Origin->ToUniverseM(CameraWorldCm) - Body.UniPosM;
 	FCosmSurfaceSample CameraSurface;
-	if (Planet->SampleSurface(SurfaceBody, Body.UniverseTimeSec, CameraRelM, CameraSurface))
+	if (Planet && Planet->SampleSurface(SurfaceBody, Body.UniverseTimeSec, CameraRelM, CameraSurface))
 	{
 		const double CameraMinRadiusM = CameraSurface.DatumRadiusM + CameraSurface.GetSurfaceHeightM() + 0.45;
 		if (CameraRelM.SizeSquared() < FMath::Square(CameraMinRadiusM))
@@ -201,6 +275,8 @@ void ACosmEvaCharacter::UpdateWalking(float DeltaSeconds)
 			CameraWorldCm = Origin->ToWorldCm(Body.UniPosM + CameraSurface.GetRadialUp() * CameraMinRadiusM);
 		}
 	}
-	Camera->SetWorldLocationAndRotation(CameraWorldCm,
+	const FVector DesiredM = Origin->ToUniverseM(CameraWorldCm) - Body.UniPosM;
+	const auto Hit = CosmEva::Sweep(Barriers, HeadRelM, DesiredM, SurfaceUp, 0.12, 0.12);
+	Camera->SetWorldLocationAndRotation(FMath::Lerp(HeadWorldCm, CameraWorldCm, Hit.Fraction),
 		FRotationMatrix::MakeFromXZ(GetControlRotation().Vector(), SurfaceUp).Rotator());
 }

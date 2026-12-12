@@ -2,7 +2,7 @@
 
 > 自动化测试无法覆盖的输入、视觉、LOD、长流程。每次里程碑至少跑一次相关项。
 >
-> 快速启动：双击 `LaunchGame.cmd` 或桌面 `CosmFoundry Test`，选择场景；也可 `.\LaunchGame.cmd -Scenario fixed`。
+> 快速启动：双击 `LaunchGame.cmd` 进入玩家主菜单，使用 `.\LaunchGame.cmd -Scenario menu` 选择开发场景，或用 `.\LaunchGame.cmd -Scenario fixed` 直接进入固定地形场景。
 
 ## 运行时架构调试器
 

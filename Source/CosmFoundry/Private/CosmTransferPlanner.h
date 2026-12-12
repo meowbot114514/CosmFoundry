@@ -40,4 +40,6 @@ namespace CosmTransferPlanner
 	bool BuildLegPlan(const UCosmOrbitSubsystem& Orbit, const AVessel& Vessel, const FCosmTransferRouteStep& Step,
 		FCosmTransferPlan& OutPlan);
 	bool OptimizeSiblingWindow(const UCosmOrbitSubsystem& Orbit, const AVessel& Vessel, FCosmTransferPlan& InOut);
+	/** Search departure phase on the actual parking orbit and propagate to the moon's SOI boundary. */
+	bool OptimizeParentReturn(const UCosmOrbitSubsystem& Orbit, const AVessel& Vessel, FCosmTransferPlan& InOut);
 }

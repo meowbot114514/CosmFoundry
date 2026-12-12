@@ -47,6 +47,7 @@ namespace
 
 void UCosmDevCommands::CosmColonyDemo(int32 Radius)
 {
+	if (!GetController().AllowSandboxTools()) { return; }
 	const ACosmPlayerController& Controller = GetController();
 	UWorld* World = GetWorld();
 	UCosmColonySubsystem* Colony = World ? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
@@ -147,6 +148,7 @@ void UCosmDevCommands::CosmColonyDemo(int32 Radius)
 
 void UCosmDevCommands::CosmColonyShowcase()
 {
+	if (!GetController().AllowSandboxTools()) { return; }
 	const ACosmPlayerController& Controller = GetController();
 	UWorld* World = GetWorld();
 	UCosmColonySubsystem* Colony = World ? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
@@ -509,6 +511,7 @@ void UCosmDevCommands::CosmColonyShowcase()
 
 void UCosmDevCommands::CosmSignalRadarDemo()
 {
+	if (!GetController().AllowSandboxTools()) { return; }
 	const ACosmPlayerController& Controller = GetController();
 	UWorld* World = GetWorld();
 	UCosmSignalSubsystem* Signal = World

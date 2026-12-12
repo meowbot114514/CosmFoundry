@@ -54,8 +54,16 @@ struct FCosmSignalTerminal
 	UPROPERTY(BlueprintReadOnly, Category = "Signal")
 	bool bRelay = false;
 
+	/** Preserve the map endpoint and diagnostics when its radio loses power. */
+	UPROPERTY(BlueprintReadOnly, Category = "Signal")
+	bool bPowered = true;
+
 	bool CanRelay() const
 	{
+		if (!bPowered)
+		{
+			return false;
+		}
 		if (bRelay)
 		{
 			return true;
@@ -72,6 +80,10 @@ struct FCosmSignalTerminal
 
 	bool HasAnyAntenna() const
 	{
+		if (!bPowered)
+		{
+			return false;
+		}
 		for (const FCosmAntennaSpec& Antenna : Antennas)
 		{
 			if (Antenna.IsValidAntenna())

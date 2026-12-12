@@ -13,6 +13,11 @@ public:
 	void Construct(const FArguments& Args);
 
 private:
+	TSharedRef<SWidget> BuildTransferPanel();
+	AVessel* SelectedGuest() const;
+	AVessel* VesselForCommand();
+	FReply Transfer(bool bReceive, bool bFuel);
+	FGuid GuestId;
 	TAttribute<AVessel*> Vessel, Target;
 	FGuid MessageOwner;
 	FString Message;

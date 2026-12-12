@@ -115,6 +115,7 @@ void UCosmDevCommands::CosmArchDump()
 
 void UCosmDevCommands::CosmReentryTest(float AltitudeKm)
 {
+	if (!GetController().AllowSandboxTools()) { return; }
 	ACosmPlayerController& Controller = GetController();
 	COSM_ARCH_SCOPE_CAT(TEXT("CosmReentryTest"), TEXT("Debug"));
 	UWorld* World = GetWorld();
@@ -198,6 +199,7 @@ void UCosmDevCommands::CosmFlyerHigh()
 
 void UCosmDevCommands::CosmDemoExperience()
 {
+	if (!GetController().AllowSandboxTools()) { return; }
 	UWorld* World = GetWorld();
 	if (!World)
 	{
