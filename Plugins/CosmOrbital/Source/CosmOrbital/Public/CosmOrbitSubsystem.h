@@ -12,6 +12,30 @@ DECLARE_MULTICAST_DELEGATE(FCosmEphemerisUpdated);
 struct FCosmSimulationStep;
 
 /**
+ * Composite key for the frame-local ephemeris cache.
+ *
+ * Both fields take part in equality and hashing. The previous packed uint64
+ * key XORed the body id into the exact time bits, so distinct samples could
+ * collide: (body 2, 2097152 s) and (body 7, 2097162 s) both hashed to
+ * 0x4140000200000000 and a hit could return another body's state.
+ */
+struct FCosmEphemerisKey
+{
+	int32 BodyId = 0;
+	uint64 TimeBits = 0;
+
+	bool operator==(const FCosmEphemerisKey& Other) const
+	{
+		return BodyId == Other.BodyId && TimeBits == Other.TimeBits;
+	}
+};
+
+FORCEINLINE uint32 GetTypeHash(const FCosmEphemerisKey& Key)
+{
+	return HashCombine(::GetTypeHash(Key.BodyId), ::GetTypeHash(Key.TimeBits));
+}
+
+/**
  * Registry + solver for all celestial bodies (SOI / patched conics).
  *
  * - Bodies are ON RAILS: their positions are analytic functions of universe
@@ -110,7 +134,7 @@ private:
 	void FeedFrameAnchor();
 
 	TMap<int32, FCosmBodyRecord> Bodies;
-	mutable TMap<uint64, FCosmBodyInfo> EphemerisCache;
+	mutable TMap<FCosmEphemerisKey, FCosmBodyInfo> EphemerisCache;
 	mutable int64 EphemerisQueries = 0;
 	mutable int64 EphemerisCacheHits = 0;
 	mutable bool bEphemerisCacheActive = false;

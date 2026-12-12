@@ -286,13 +286,14 @@ static TAutoConsoleVariable<int32> CVarSolarEphemerisCache(
 	TEXT("Frame-local ephemeris cache shared by the fleet solar settlement."),
 	ECVF_Default);
 
-static uint64 MakeEphemerisKey(const FCosmBodyHandle& Handle, double UniverseTimeSec)
+static FCosmEphemerisKey MakeEphemerisKey(const FCosmBodyHandle& Handle, double UniverseTimeSec)
 {
+	FCosmEphemerisKey Key;
+	Key.BodyId = Handle.Handle;
 	// Exact time bits: a coarse bucket would reuse another instant's ephemeris
 	// and can flip a sample inside the penumbra.
-	uint64 TimeBits = 0;
-	FMemory::Memcpy(&TimeBits, &UniverseTimeSec, sizeof(TimeBits));
-	return (static_cast<uint64>(static_cast<uint32>(Handle.Handle)) << 32) ^ TimeBits;
+	FMemory::Memcpy(&Key.TimeBits, &UniverseTimeSec, sizeof(Key.TimeBits));
+	return Key;
 }
 
 void UCosmOrbitSubsystem::BeginEphemerisCache()
@@ -320,7 +321,7 @@ bool UCosmOrbitSubsystem::GetBodyInfoAtTime(
 		&& CVarSolarEphemerisCache.GetValueOnGameThread() != 0;
 	if (bUseCache)
 	{
-		const uint64 Key = MakeEphemerisKey(Handle, UniverseTimeSec);
+		const FCosmEphemerisKey Key = MakeEphemerisKey(Handle, UniverseTimeSec);
 		if (const FCosmBodyInfo* Cached = EphemerisCache.Find(Key))
 		{
 			++EphemerisCacheHits;
