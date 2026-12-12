@@ -10,16 +10,22 @@ bool FCosmVesselSystemsState::IsValid() const
 	return FMath::IsFinite(ChargeEC) && (ChargeEC == -1.0 || ChargeEC >= 0.0)
 		&& FMath::IsFinite(HullTemperatureK) && HullTemperatureK >= 0.0 && HullTemperatureK <= 3000.0
 		&& FMath::IsFinite(ImpactSpeedMps) && ImpactSpeedMps >= 0.0
+		&& (!GroundContactRadiusM || (FMath::IsFinite(*GroundContactRadiusM) && *GroundContactRadiusM > 0.0))
+		&& FMath::IsFinite(GroundContactOffsetM)
 		&& (!TerrainContactMps || !TerrainContactMps->ContainsNaN());
 }
 
 void FCosmElectricalBus::Configure(const UVesselDefinition& Definition, int32 FirstStage, double Fill)
 {
+	const bool bPreviouslyRequiredPower = bRequiresPower;
 	*this = {};
+	bRequiresPower = bPreviouslyRequiredPower;
 	for (const auto& Mount : Definition.Parts)
 	{
 		const UPartDefinition* Part = Mount.Part;
-		if (!Part || Mount.Stage < FirstStage) { continue; }
+		if (!Part) { continue; }
+		bRequiresPower |= Part->BatteryEC > 0.0 || Part->SolarECPerSec > 0.0;
+		if (Mount.Stage < FirstStage) { continue; }
 		CapacityEC += FMath::Max(0.0, Part->BatteryEC);
 		SolarECPerSec += FMath::Max(0.0, Part->SolarECPerSec);
 		if (Part->bIsCommand) { StandbyECPerSec += 0.004; }
@@ -68,12 +74,18 @@ FCosmVesselSystemsState AVessel::CaptureSystemsState() const
 {
 	FCosmVesselSystemsState State;
 	State.ChargeEC = ElectricalBus.ChargeEC;
+	State.bRequiresElectricalPower = ElectricalBus.bRequiresPower;
 	State.bPowerUnavailable = !HasElectricalPower();
 	State.bImpactDamage = bImpactDamage;
 	State.bStructureLost = bStructuralFailure;
 	State.HullTemperatureK = HeatTempK;
 	State.ImpactSpeedMps = ImpactSpeedMps;
 	State.TerrainContactMps = LastTerrainContactMps;
+	if (bGroundContactValid && GroundContactBody == ManualBody)
+	{
+		State.GroundContactRadiusM = GroundContactRadiusM;
+		State.GroundContactOffsetM = GroundContactOffsetM;
+	}
 	return State;
 }
 
@@ -81,6 +93,7 @@ void AVessel::RestoreSystemsState(const FCosmVesselSystemsState& State)
 {
 	if (!State.IsValid()) { return; }
 	ElectricalBus.ChargeEC = State.ChargeEC < 0.0 ? ElectricalBus.CapacityEC : FMath::Min(State.ChargeEC, ElectricalBus.CapacityEC);
+	ElectricalBus.bRequiresPower |= State.bRequiresElectricalPower;
 	const auto* Time = GetWorld() ? GetWorld()->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
 	LastElectricalEpochSec = Time ? Time->GetUniverseTime() : -1.0;
 	PoweredRcsSec = 0.0;
@@ -88,6 +101,10 @@ void AVessel::RestoreSystemsState(const FCosmVesselSystemsState& State)
 	bStructuralFailure = State.bStructureLost || bImpactDamage;
 	HeatTempK = State.HullTemperatureK;
 	ImpactSpeedMps = State.ImpactSpeedMps;
+	if (!bOnRails && ManualBody.IsValid() && State.GroundContactRadiusM)
+	{
+		SetGroundContact(ManualBody, *State.GroundContactRadiusM, State.GroundContactOffsetM);
+	}
 	LastTerrainContactMps = State.TerrainContactMps;
 	bTouchingTerrain = LastTerrainContactMps.IsSet();
 	if (bImpactDamage) { CutThrottle(); StopRcs(); }

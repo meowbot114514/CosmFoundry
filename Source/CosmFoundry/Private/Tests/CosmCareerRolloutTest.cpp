@@ -15,6 +15,15 @@ bool FCosmCareerRolloutTest::RunTest(const FString& Parameters)
 {
 	using namespace CosmGameplayTest;
 	auto* Scenario = new FGameplayScenario(*this);
+	const auto AscentShip = MakeShared<TWeakObjectPtr<AVessel>>();
+	Scenario->SetCleanup([]()
+	{
+		UWorld* World = FindGameWorld();
+		if (auto* Game = World ? World->GetGameInstance() : nullptr)
+		{
+			Game->GetSubsystem<UCosmCareerSubsystem>()->Restore({});
+		}
+	});
 	Scenario->AddStep(TEXT("opening the same career map as the title screen"), [](ACosmPlayerController& Controller)
 	{
 		UGameplayStatics::OpenLevel(&Controller, TEXT("/Engine/Maps/Entry"), true, TEXT("CosmCareer"));
@@ -51,16 +60,24 @@ bool FCosmCareerRolloutTest::RunTest(const FString& Parameters)
 		if (!World->GetSubsystem<UCosmFlightControlSubsystem>()->StartAscent(*Ship, Error)) { AddError(Error); }
 		return true;
 	});
-	Scenario->AddStep(TEXT("handing the view back to base during powered ascent"), [this](ACosmPlayerController& Controller)
+	Scenario->AddStep(TEXT("requesting the base view during powered ascent"), [this, AscentShip](ACosmPlayerController& Controller)
 	{
 		const auto& State = Controller.GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>()->GetState();
 		if (!State.bLiftedOff) { return false; }
 		auto* Ship = Cast<AVessel>(Controller.GetPawn());
 		if (!TestNotNull(TEXT("Active ship"), Ship)) { return true; }
+		*AscentShip = Ship;
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Y, IE_Pressed, 1.0f));
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Y, IE_Released, 0.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("waiting for the base view while the launched ship flies"), [this, AscentShip](ACosmPlayerController& Controller)
+	{
+		const auto& State = Controller.GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>()->GetState();
 		const auto* Base = Cast<AVessel>(Controller.GetPawn());
-		TestTrue(TEXT("View returned to the parked vessel"), Base && Base->GetPersistentId() == State.BaseShip);
+		if (!Base || Base->GetPersistentId() != State.BaseShip) { return false; }
+		AVessel* Ship = AscentShip->Get();
+		if (!TestNotNull(TEXT("Launched ship remains in the world"), Ship)) { return true; }
 		TestTrue(TEXT("Flight still under power"), !Ship->IsOnRails() && Ship->GetThrottle() > 0.0
 			&& Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(Ship).HasGuidanceTask());
 		return true;
@@ -79,7 +96,6 @@ bool FCosmCareerRolloutTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Receipt unlocks orbital survey"), State.Stage == ECosmCareerStage::Survey);
 		TestEqual(TEXT("Exactly one research cost"),
 			Before - Colony->GetTileAvailableStock(HomeBodyName, State.Home, TEXT("Research")), 20.0, 0.0001);
-		Program->Restore({});
 		return true;
 	}, 120.0);
 	AddCommand(Scenario);

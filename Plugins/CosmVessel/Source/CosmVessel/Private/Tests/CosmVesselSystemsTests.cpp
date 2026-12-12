@@ -34,6 +34,8 @@ bool FCosmVesselElectricalTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Sunlight recharges up to capacity"), Bus.ChargeEC, 100.0);
 	Bus.Advance(-5.0, false, false, 0.0);
 	TestEqual(TEXT("A backwards clock never discharges"), Bus.ChargeEC, 100.0);
+	Bus.Configure(*Design, 2, Bus.FillFraction());
+	TestFalse(TEXT("Dropping the last power source leaves the electrical bus unpowered"), Bus.IsPowered());
 	const FVector Ship(10.0, 20.0, 0.0), Star(110.0, 20.0, 0.0);
 	TestTrue(TEXT("Body blocks incoming light"), CosmVesselSystems::OccludesStar(Ship, Star, FVector(30, 21, 0), 2.0));
 	TestFalse(TEXT("Body behind the star"), CosmVesselSystems::OccludesStar(Ship, Star, FVector(130, 20, 0), 2.0));
@@ -41,6 +43,9 @@ bool FCosmVesselElectricalTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Clear line of sight"), CosmVesselSystems::OccludesStar(Ship, Star, FVector(50, 30, 0), 2.0));
 	FCosmVesselSystemsState Snapshot;
 	TestTrue(TEXT("Legacy defaults restore"), Snapshot.IsValid());
+	Snapshot.GroundContactRadiusM = -1.0;
+	TestFalse(TEXT("Invalid terrain contact radius rejected"), Snapshot.IsValid());
+	Snapshot.GroundContactRadiusM.Reset();
 	Snapshot.ChargeEC = -0.5;
 	TestFalse(TEXT("Malformed charge rejected"), Snapshot.IsValid());
 	return true;
