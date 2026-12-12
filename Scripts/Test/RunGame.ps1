@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet(
+        "title",
+        "career",
         "menu",
         "demo",
         "normal",
@@ -27,7 +29,7 @@ param(
         "smoke",
         "custom"
     )]
-    [string]$Scenario = "menu",
+    [string]$Scenario = "title",
     [string]$ProjectFile,
     [string]$EngineRoot = $env:UE_5_8_ROOT,
     [int]$Width = 1600,
@@ -120,6 +122,8 @@ function Test-StaleGameModule {
 function Get-ScenarioArgs {
     param([string]$Name)
     switch ($Name) {
+        "title"    { return @() }
+        "career"   { return @("-CosmCareer") }
         "demo"     { return @("-CosmDemoBase", "-CosmStartBody=Foundry-1", "-CosmStartAlt=120") }
         "normal"   { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=120") }
         "pqs"      { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=80") }
@@ -208,11 +212,15 @@ function Start-Game {
         "-ResX=$Width",
         "-ResY=$Height",
         "-nosplash",
-        "-NoSound",
         "-abslog=$logPath"
     )
-    if (-not $NoInfiniteFuel) {
-        $gameArgs += "-CosmInfiniteFuel"
+    # Retain the existing developer profiles, including the original demo.
+    # Playable entry points use the normal audio device and fuel simulation.
+    if ($Name -notin @("title", "career")) {
+        $gameArgs += "-NoSound"
+        if (-not $NoInfiniteFuel) {
+            $gameArgs += "-CosmInfiniteFuel"
+        }
     }
     $gameArgs += $scenarioArgs
     $gameArgs += $ExtraArgs
@@ -276,6 +284,8 @@ while ($true) {
     Write-Host " 21) Hold 8 km AGL, no shell - Foundry-1"
     Write-Host " 22) Hold 22 km AGL, no shell - Foundry-1"
     Write-Host " 23) Initial demo - Equator Base -> VAB -> launch"
+    Write-Host " 24) Title screen - game audio and finite fuel"
+    Write-Host " 25) Career - game audio and finite fuel"
     Write-Host "  0) Exit"
     $choice = Read-Host "Select"
     switch ($choice) {
@@ -302,6 +312,8 @@ while ($true) {
         "21" { Start-Game "hold8"; exit 0 }
         "22" { Start-Game "hold22"; exit 0 }
         "23" { Start-Game "demo"; exit 0 }
+        "24" { Start-Game "title"; exit 0 }
+        "25" { Start-Game "career"; exit 0 }
         "0" { exit 0 }
         default { Write-Host "Unknown choice: $choice" -ForegroundColor Yellow }
     }
