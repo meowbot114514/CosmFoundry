@@ -30,7 +30,7 @@
 | PART-T14 | 零件测试集 | P0 | DONE | 无 | 3 项 Part 测试 + SaveRoundTrip；总计 17 项通过 |
 | PART-T18 | 内容 schema v2（分类/尺寸/旗帜全字段） | P0 | TODO | PART-T17 | 数据包可新增任意零件；不改 C++ |
 | PART-T19 | W1 结构闭环 21 件 | P0 | TODO | PART-T18 | 69 件；四台参考箭可搭可飞 |
-| PART-T20 | 径向分离方向 | P0 | TODO | PART-T19 | 径向分离冲量沿径向 |
+| PART-T20 | 径向分离方向 | P0 | DONE | PART-T19 | 径向分离冲量沿径向（2026-12-13：按挂点偏移求向外方向，>1 cm 视为径向；见 S4a 验证记录） |
 | PART-T21 | W2 回收链 8 件 + 伞/腿/隔热消费方 | P1 | TODO | PART-T19 | 乘员舱再入→开伞→落地全程通过 |
 
 ## 3. PartModule 拆分

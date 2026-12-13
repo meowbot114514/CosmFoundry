@@ -14,6 +14,18 @@ namespace
 {
 	constexpr double G0 = 9.80665;
 
+	/**
+	 * A radially mounted decoupler pushes its hardware away from the stack
+	 * axis; a stack decoupler keeps the historical along-axis (-Z) push.
+	 */
+	FVector SeparationImpulseFor(const FVector& OffsetM)
+	{
+		const FVector Radial(OffsetM.X, OffsetM.Y, 0.0);
+		return Radial.SizeSquared() > FMath::Square(0.01)
+			? Radial.GetSafeNormal() * 1.5
+			: FVector(0.0, 0.0, -1.5);
+	}
+
 	UStaticMesh* LoadShapeMesh(ECosmPartShape Shape)
 	{
 		const TCHAR* Path = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
@@ -661,6 +673,7 @@ TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(
 		// stage's hardware leaves with it; lower stages were already released by
 		// earlier staging and must not be cloned again into this child.
 		Link.ParentStage = Instance.Stage + 1;
+		Link.SeparationImpulseMps = SeparationImpulseFor(Instance.RelTransform.GetLocation() / 100.0);
 		ReleasePartsByStage.FindOrAdd(Instance.Stage);
 	}
 	if (Links.IsEmpty())
@@ -713,6 +726,11 @@ bool CosmVesselAssembler::FindStageDecouplerLink(
 	}
 	OutLink.DecouplerStage = Stage;
 	OutLink.ParentStage = Stage + 1;
+	if (OutLink.DecouplerPartIndex != INDEX_NONE)
+	{
+		OutLink.SeparationImpulseMps = SeparationImpulseFor(
+			Definition.Parts[OutLink.DecouplerPartIndex].RelTransform.GetLocation() / 100.0);
+	}
 	return OutLink.DecouplerPartIndex != INDEX_NONE;
 }
 

@@ -232,6 +232,7 @@ public:
 	const FCosmActuatorAuthority& GetActuatorAuthority() const { return LastActuatorAuthority; }
 	FVector GetLastAttitudeTorqueLocalNm() const { return LastAttitudeTorqueLocalNm; }
 	FVector GetWheelMomentumNms() const { return WheelMomentumNms; }
+	FVector GetAngularVelocityLocalRad() const { return ManualAngularVelocityLocalRad; }
 	/** Request a timed pulse in vessel-local axes (+Z along the stack), magnitude 0..1. */
 	bool RequestRcsPulse(const FVector& LocalTranslation, double DurationSec, bool bBalance);
 	void StopRcs() { RcsRemainingSec = 0.0; RcsTranslation = FVector::ZeroVector; }
