@@ -31,6 +31,12 @@
 
 namespace
 {
+	/** 0 = legacy synthetic SAS assist; 1 = strict gimbal/RCS/wheel authority. */
+	static TAutoConsoleVariable<int32> CVarActuatorAuthority(
+		TEXT("cosm.ActuatorAuthority"), 0,
+		TEXT("Use gimbal/RCS/reaction-wheel authority for SAS instead of the synthetic assist."),
+		ECVF_Default);
+
 	struct FVesselPerfMetrics
 	{
 		CosmPerf::FCosmPerfMetricHandle TickMs = CosmPerf::RegisterMetric(
@@ -653,6 +659,7 @@ void AVessel::ApplyStats()
 	FuelKg = GetTotalActiveFuelKg();
 	BuildMassDistributions();
 	UpdatePhysicsMass();
+	RebuildActuatorCache();
 }
 
 void FCosmMassDistribution::Add(double AddedMassKg, const FVector& AddedCenterM, const FCosmInertiaTensor& AddedInertiaKgM2)
@@ -780,6 +787,53 @@ void AVessel::UpdatePhysicsMass()
 		BodyMesh->SetMassOverrideInKg(NAME_None, MassKg, true);
 		LastMassUpdateKg = MassKg;
 	}
+}
+
+void AVessel::RebuildActuatorCache()
+{
+	CachedGimbalRangeRad = 0.0;
+	CachedWheelTorqueNm = 0.0;
+	CachedWheelMomentumNms = 0.0;
+	if (!VesselDefinition)
+	{
+		return;
+	}
+	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+	{
+		const UPartDefinition* Part = Instance.Part;
+		if (!Part || Instance.Stage < CurrentStage)
+		{
+			continue;
+		}
+		if (Part->Engine.MaxThrustN > 0.0 && Part->Engine.GimbalRangeDeg > 0.0)
+		{
+			CachedGimbalRangeRad = FMath::Max(CachedGimbalRangeRad,
+				FMath::DegreesToRadians(Part->Engine.GimbalRangeDeg));
+		}
+		if (Part->ReactionWheelTorqueNm > 0.0)
+		{
+			CachedWheelTorqueNm += Part->ReactionWheelTorqueNm;
+			CachedWheelMomentumNms += FMath::Max(Part->ReactionWheelMomentumNms, 0.0);
+		}
+	}
+	WheelMomentumNms = WheelMomentumNms.GetClampedToMaxSize(CachedWheelMomentumNms);
+}
+
+FCosmActuatorAuthority AVessel::BuildActuatorAuthority() const
+{
+	FCosmActuatorInputs Inputs;
+	Inputs.ThrustN = LastAppliedThrustN;
+	Inputs.ThrustArmM = StageThrustCenterLocalM - CenterOfMassLocalM;
+	Inputs.GimbalRangeRad = CachedGimbalRangeRad;
+	Inputs.Jets = RcsJets;
+	Inputs.CenterOfMassM = CenterOfMassLocalM;
+	Inputs.StageFuelKg = StageFuelKg;
+	Inputs.CurrentStage = CurrentStage;
+	Inputs.WheelTorqueNm = CachedWheelTorqueNm;
+	Inputs.WheelMomentumCapacityNms = CachedWheelMomentumNms;
+	Inputs.WheelMomentumNms = WheelMomentumNms;
+	Inputs.bPowered = HasElectricalPower();
+	return CosmActuators::ComputeAuthority(Inputs);
 }
 
 void AVessel::AttachSignalTestAntenna()
@@ -1723,6 +1777,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		const double BurnKg = CosmCheats::bInfiniteFuel
 			? RequestedBurnKg : FMath::Min(RequestedBurnKg, CurrentStageFuel);
 		ThrustN = RequestedThrustN * (BurnKg / RequestedBurnKg);
+		LastAppliedThrustN = ThrustN;
 		// Engines share the existing +Z flight axis. The weighted point
 		// captures the torque of their individual mounting positions.
 		EngineAccelMps2 = GetActorUpVector() * (ThrustN / MassKg);
@@ -2399,13 +2454,26 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 	const FVector RateCmd = CosmAttitude::RateCommand(
 		Error, Demand.MaxRateRadPerSec, DeltaSeconds);
 
+	LastActuatorAuthority = BuildActuatorAuthority();
 	CosmAttitude::FCosmControlAuthority Authority;
-	Authority.MaxTorqueNm =
-		InertiaDiagonalLocalKgM2 * CosmVesselSyntheticAngularAccelRadPerSec2;
-
-	InOutTorqueNm += CosmAttitude::TorqueCommand(
+	const bool bStrictActuators = CVarActuatorAuthority.GetValueOnGameThread() != 0;
+	// Legacy assist keeps the historical handling (and therefore the recorded
+	// flight baselines). Strict mode derives every axis from installed
+	// actuators, so power, propellant and torque limits are enforced.
+	Authority.MaxTorqueNm = bStrictActuators
+		? LastActuatorAuthority.MaxTorqueNm
+		: InertiaDiagonalLocalKgM2 * CosmVesselSyntheticAngularAccelRadPerSec2;
+	const FVector RequestedTorque = CosmAttitude::TorqueCommand(
 		RateCmd, ManualAngularVelocityLocalRad,
 		InertiaDiagonalLocalKgM2, Authority, 1.0 / DeltaSeconds);
+	FVector WheelTorque = FVector::ZeroVector;
+	const FVector AppliedTorque = bStrictActuators
+		? CosmActuators::ClampTorque(LastActuatorAuthority, RequestedTorque, WheelTorque)
+		: RequestedTorque;
+	InOutTorqueNm += AppliedTorque;
+	LastAttitudeTorqueLocalNm = AppliedTorque;
+	WheelMomentumNms = CosmActuators::IntegrateWheelMomentum(
+		WheelMomentumNms, WheelTorque, CachedWheelMomentumNms, DeltaSeconds);
 }
 
 void AVessel::InputToggleManual()
@@ -2627,13 +2695,27 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 		8, 0.0f, FColor(180, 195, 215),
 		TEXT("[W/S] throttle  [X] cut  [A/D] tilt  [Up/Down] pitch  [Left/Right] yaw  [Hold LMB/RMB] look  [Z] manual/rails  [Space] stage  [T] SAS  [Shift+T] mode"));
 
+	FString SasLine = FString::Printf(TEXT("SAS  %s%s"), *GetSasModeName(),
+		SasMode == ECosmVesselSasMode::Off
+			? TEXT("  [T to enable]") : TEXT(""));
+	if (SasMode != ECosmVesselSasMode::Off && LastActuatorAuthority.MaxTorqueNm.GetAbsMax() > 0.0)
+	{
+		const FVector& Sat = LastActuatorAuthority.WheelSaturation01;
+		SasLine += FString::Printf(
+			TEXT("   AUTH %.0f/%.0f/%.0f Nm  (G %.0f  R %.0f  W %.0f)  RW sat %.0f%%"),
+			LastActuatorAuthority.MaxTorqueNm.X,
+			LastActuatorAuthority.MaxTorqueNm.Y,
+			LastActuatorAuthority.MaxTorqueNm.Z,
+			LastActuatorAuthority.GimbalTorqueNm.GetAbsMax(),
+			LastActuatorAuthority.RcsTorqueNm.GetAbsMax(),
+			LastActuatorAuthority.WheelTorqueNm.GetAbsMax(),
+			100.0 * FMath::Max3(Sat.X, Sat.Y, Sat.Z));
+	}
 	GEngine->AddOnScreenDebugMessage(
 		9, 0.0f,
 		SasMode == ECosmVesselSasMode::Off
 			? FColor(150, 160, 175) : FColor(110, 225, 255),
-		FString::Printf(TEXT("SAS  %s%s"), *GetSasModeName(),
-			SasMode == ECosmVesselSasMode::Off
-				? TEXT("  [T to enable]") : TEXT("")));
+		SasLine);
 
 	const int32 TotalStages = FMath::Max(Stats.StageFuelCapacityKg.Num(), 1);
 	if (ElectricalBus.IsInstalled() || bStructuralFailure)

@@ -333,6 +333,21 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		Part->Cost = Seed.Cost;
 		Part->CrashToleranceMps = Seed.bLeg ? 15.0 : 8.0;
 		Part->MaxTemperatureK = Seed.bParachute ? 900.0 : 1200.0;
+		// Actuators: stock engines gimbal their thrust vector, command parts
+		// carry a three-axis reaction wheel sized by dry mass.
+		if (Seed.Category == EPartCategory::Engine)
+		{
+			const bool bVacuum = PartId.ToString().Contains(TEXT("vac"));
+			Part->Engine.GimbalRangeDeg = bVacuum ? 3.0 : 5.0;
+			Part->Engine.GimbalRateDegPerSec = bVacuum ? 5.0 : 8.0;
+		}
+		else if (Seed.Category == EPartCategory::Command)
+		{
+			const double WheelScale = FMath::Clamp(Seed.DryMassKg / 900.0, 0.4, 4.0);
+			Part->ReactionWheelTorqueNm = 5000.0 * WheelScale;
+			Part->ReactionWheelMomentumNms = 500.0 * WheelScale;
+			Part->ReactionWheelECPerSec = 0.002 * WheelScale;
+		}
 		ConfigureAntenna(Part, PartId);
 
 		const double HalfZ = Seed.DimsM.Z * 0.5;

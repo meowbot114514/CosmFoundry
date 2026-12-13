@@ -190,6 +190,14 @@ struct FCosmEngineSpec
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
 	FName Propellant = TEXT("LFO");
+
+	/** Thrust-vector gimbal range in degrees. 0 = fixed engine. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
+	double GimbalRangeDeg = 0.0;
+
+	/** Maximum gimbal slew rate in degrees per second. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
+	double GimbalRateDegPerSec = 0.0;
 };
 
 USTRUCT(BlueprintType)
@@ -397,6 +405,18 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
 	bool bSolar = false;
+
+	/** Reaction-wheel torque about each control axis (N*m). 0 = no wheel. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	double ReactionWheelTorqueNm = 0.0;
+
+	/** Reaction-wheel stored-momentum capacity (N*m*s); saturation removes authority. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	double ReactionWheelMomentumNms = 0.0;
+
+	/** Electrical draw at full wheel torque (EC/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
+	double ReactionWheelECPerSec = 0.0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Science")
 	double ScienceValue = 0.0;

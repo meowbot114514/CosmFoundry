@@ -7,6 +7,7 @@
 ## 1. 已完成
 
 - `UPartDefinition` 覆盖身份、质量、视觉、挂点、引擎、油箱、气动、实用、电源、科学、成本。
+- 执行机构数据：发动机 `GimbalRangeDeg`/`GimbalRateDegPerSec`，指令舱 `ReactionWheelTorqueNm`/`ReactionWheelMomentumNms`/`ReactionWheelECPerSec`；目录已给出大气 5°、真空 3° 摆角与按干质量缩放的三角反作用轮。权限计算与门槛见 [S3 验证记录](../Verification/S3_ACTUATORS_2026-12-13.md)。
 - 外观与物理已拆分为 `FCosmPartVisualSpec Visual` 与 `FCosmPartPhysicsSpec Physics`：网格、材质、枢轴修正、渲染尺寸只影响画面；质量、尺寸、局部质心、对角惯量、碰撞代理与气动形状决定飞行和接地。换外观后质量、惯量、挂点与离地间隙保持不变。
 - 旧档兼容：schema ≤ 6 的零件快照仍以 flat 字段（`dryMassKg`/`meshScaleM`/`shape`/`tint`/`wingAreaM2`/`liftCoefficient`）保存，读档按 transient 字段导入后由 `MigrateLegacyConfig()` 迁移到新配置；新快照写 `Visual`/`Physics` 与 `bConfigMigrated`，不会再次迁移。
 - 接地间隙改由物理碰撞代理计算（`CosmVesselAssembler::ComputeGroundContactClearanceM`），不再取决于渲染网格。

@@ -281,7 +281,9 @@ UPROPERTY() FVector RateCommandLocalRad = FVector::ZeroVector;  // HUD/遥测
 |---|---|---|---|
 | P0 ✅ | 抽出 `CosmAttitude` 纯函数（误差/轴角/PD/限幅）+ 单测；`ApplySas` 改为"产出目标姿态"但仍 `SetActorRotation` | 无 | 现有 62+17 项测试全绿；转向时序逐帧一致 |
 | P1 ✅ | 加 `FCosmControlAuthority` + 合成力矩，SAS 改走完整分配+积分，保留 `bTorqueAttitude` 回退 | 无（数值等价） | 基线测试通过；新增"关 SAS 后不再自转" |
-| P2 | 真实权限：摆角/CMG/RCS + 零件字段 + 纯力矩分配；摇杆改速率指令；移除 `AddActorLocalRotation` | 手感变化（见 §6.3） | R1 起飞、R2 节点对准、R3 滑行转向、地面不自旋 |
+| P2（部分 ✅） | 真实权限：摆角/CMG/RCS 权限模型、零件字段与严格模式开关；摇杆仍走运动学 | 严格模式下手感变化；默认保持合成助力 | `CosmFoundry.Vessel.ActuatorAuthority`；严格模式需基线重录后才能默认 |
+
+P2 进度（2026-12-13）：`CosmActuators` 已给出摆角/RCS/反作用轮的逐轴上限、电力与推进剂门槛、轮动量饱和与逐轴钳制；`StepAttitudeControl` 每次计算权限并在 HUD 显示 `AUTH`/`RW sat`。严格路径由 `cosm.ActuatorAuthority=1` 启用；默认仍为合成助力，因为实测默认收紧电力门槛会让 `Flight.InterplanetaryWindow` 与 `Flight.PadToDustmoon` 超时（指令舱初始 EC 为 0），且真实摆角权限比现行手感低约六个数量级，必须与基线重录、RCS 内容扩容一起切换。详见 [S3 验证记录](../../Verification/S3_ACTUATORS_2026-12-13.md)。
 | P3 | 调参（kθ/kω/ω_max、CMG 数值）、HUD 权限条、遥测字段、重录基线 | 最终手感 | 手工飞完 M0–M4；`Tests/Stage0Baseline.md` 复跑 |
 
 P1 的"合成力矩"是关键：它把管线换掉但输出和现在完全一致，任何回归都能确定是管线问题而不是调参问题。
@@ -300,7 +302,8 @@ CosmFoundry.Attitude.InertiaScaling      // 惯量 ×2，角加速度 ×0.5
 ### 10.2 执行器
 
 ```text
-CosmFoundry.Attitude.GimbalScalesWithThrottle  // 油门 0 → 摆角力矩 0
+CosmFoundry.Vessel.ActuatorAuthority      // 摆角/RCS/轮上限、电力与燃料门槛、动量饱和、逐轴钳制
+CosmFoundry.Attitude.GimbalScalesWithThrottle  // 油门 0 → 摆角力矩 0（并入 ActuatorAuthority）
 CosmFoundry.Attitude.RollNeedsCmgOrRcs         // 单芯级发动机滚转权限为 0，残差非零
 CosmFoundry.Attitude.RcsTorqueZeroForce        // 纯力矩分配 ΣF < 1% 推力
 CosmFoundry.Attitude.ZeroAuthorityNoRotation   // 无权限时不转（不是慢转）

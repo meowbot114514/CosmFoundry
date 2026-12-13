@@ -11,6 +11,7 @@
 #include "CosmVesselTypes.h"
 #include "CosmVesselRecord.h"
 #include "CosmInertia.h"
+#include "CosmActuators.h"
 #include "CosmPartModule.h"
 #include "CosmVesselActor.generated.h"
 
@@ -228,6 +229,9 @@ public:
 	void UndockAll();
 	/** Available translation acceleration in inertial axes from fueled jets at the current attitude, m/s². */
 	double GetRcsAuthority(const FVector& Direction) const;
+	const FCosmActuatorAuthority& GetActuatorAuthority() const { return LastActuatorAuthority; }
+	FVector GetLastAttitudeTorqueLocalNm() const { return LastAttitudeTorqueLocalNm; }
+	FVector GetWheelMomentumNms() const { return WheelMomentumNms; }
 	/** Request a timed pulse in vessel-local axes (+Z along the stack), magnitude 0..1. */
 	bool RequestRcsPulse(const FVector& LocalTranslation, double DurationSec, bool bBalance);
 	void StopRcs() { RcsRemainingSec = 0.0; RcsTranslation = FVector::ZeroVector; }
@@ -598,6 +602,14 @@ protected:
 	FCosmInertiaTensor InertiaTensorLocalKgM2;
 	FCosmInertiaTensor InverseInertiaTensorLocalKgM2;
 	FVector InertiaDiagonalLocalKgM2 = FVector(1.0);
+	/** Actuator cache rebuilt on every assembly/stage change. */
+	FCosmActuatorAuthority LastActuatorAuthority;
+	FVector WheelMomentumNms = FVector::ZeroVector;
+	FVector LastAttitudeTorqueLocalNm = FVector::ZeroVector;
+	double CachedGimbalRangeRad = 0.0;
+	double CachedWheelTorqueNm = 0.0;
+	double CachedWheelMomentumNms = 0.0;
+	double LastAppliedThrustN = 0.0;
 	FVector StageThrustCenterLocalM = FVector::ZeroVector;
 	FVector ThrustTorqueLocalNm = FVector::ZeroVector;
 	FVector EngineDeltaVMps = FVector::ZeroVector;
@@ -607,6 +619,10 @@ protected:
 	bool bBalanceRcs = true;
 	FCosmRcsSolution LastRcsOutput;
 	void IntegrateRcs(double SimSec, const FVector& WetCenterM, double MassKg, FVector& AccelMps2, FVector& TorqueLocalNm);
+	/** Rebuild the cached gimbal/wheel capability after an assembly or stage change. */
+	void RebuildActuatorCache();
+	/** Authority the installed actuators can produce right now (power/fuel gated). */
+	FCosmActuatorAuthority BuildActuatorAuthority() const;
 	FVector ManualAngularVelocityLocalRad = FVector::ZeroVector;
 
 	FVector ManualRelPosM = FVector::ZeroVector;
