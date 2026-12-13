@@ -21,9 +21,9 @@ void FCosmVesselDynamics::AdvanceTranslation(
 
 TOptional<FQuat> FCosmVesselDynamics::AdvanceRotation(
 	FVector& AngularVelocityLocalRadPerSec, const FVector& TorqueLocalNm,
-	const FVector& InertiaDiagonalLocalKgM2, bool bApplyAeroDamping, double DtSec)
+	const FCosmInertiaTensor& InverseInertiaLocalKgM2, bool bApplyAeroDamping, double DtSec)
 {
-	AngularVelocityLocalRadPerSec += (TorqueLocalNm / InertiaDiagonalLocalKgM2) * DtSec;
+	AngularVelocityLocalRadPerSec += InverseInertiaLocalKgM2.Multiply(TorqueLocalNm) * DtSec;
 	if (bApplyAeroDamping)
 	{
 		AngularVelocityLocalRadPerSec *= FMath::Exp(-1.4 * DtSec);
@@ -35,4 +35,15 @@ TOptional<FQuat> FCosmVesselDynamics::AdvanceRotation(
 		return FQuat(AngularVelocityLocalRadPerSec / AngularSpeedRadPerSec, AngularSpeedRadPerSec * DtSec);
 	}
 	return {};
+}
+
+TOptional<FQuat> FCosmVesselDynamics::AdvanceRotation(
+	FVector& AngularVelocityLocalRadPerSec, const FVector& TorqueLocalNm,
+	const FVector& InertiaDiagonalLocalKgM2, bool bApplyAeroDamping, double DtSec)
+{
+	const FVector Safe = InertiaDiagonalLocalKgM2.ComponentMax(FVector(UE_DOUBLE_SMALL_NUMBER));
+	const FCosmInertiaTensor Inverse = FCosmInertiaTensor::FromDiagonal(
+		FVector(1.0 / Safe.X, 1.0 / Safe.Y, 1.0 / Safe.Z));
+	return AdvanceRotation(
+		AngularVelocityLocalRadPerSec, TorqueLocalNm, Inverse, bApplyAeroDamping, DtSec);
 }

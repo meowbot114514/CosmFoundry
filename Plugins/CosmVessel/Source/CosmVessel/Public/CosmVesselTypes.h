@@ -137,15 +137,24 @@ struct FCosmPartPhysicsSpec
 	/** Inertia diagonal about the centre of mass; a solid box when unset. */
 	FVector GetInertiaDiagKgM2() const
 	{
-		if (!InertiaDiagKgM2.IsNearlyZero())
+		return GetInertiaPerKgM2() * FMath::Max(DryMassKg, 0.0);
+	}
+
+	/**
+	 * Inertia per kilogram about the centre of mass; the solid-box value from
+	 * SizeM when the authored tensor is unset. Used for fuel, which shares the
+	 * tank's shape but not its dry mass.
+	 */
+	FVector GetInertiaPerKgM2() const
+	{
+		if (!InertiaDiagKgM2.IsNearlyZero() && DryMassKg > 0.0)
 		{
-			return InertiaDiagKgM2;
+			return InertiaDiagKgM2 / DryMassKg;
 		}
-		const double M = FMath::Max(DryMassKg, 0.0);
 		return FVector(
-			M * (SizeM.Y * SizeM.Y + SizeM.Z * SizeM.Z) / 12.0,
-			M * (SizeM.X * SizeM.X + SizeM.Z * SizeM.Z) / 12.0,
-			M * (SizeM.X * SizeM.X + SizeM.Y * SizeM.Y) / 12.0);
+			(SizeM.Y * SizeM.Y + SizeM.Z * SizeM.Z) / 12.0,
+			(SizeM.X * SizeM.X + SizeM.Z * SizeM.Z) / 12.0,
+			(SizeM.X * SizeM.X + SizeM.Y * SizeM.Y) / 12.0);
 	}
 };
 

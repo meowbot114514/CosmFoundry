@@ -82,10 +82,10 @@ bool FCosmTenThousandPartPhysicsTest::RunTest(const FString& Parameters)
 		FCosmAeroPart& Part = Parts[Index];
 		Part.RelPosM = FVector(Index % 10 * 3.0, Index / 10 % 10 * 3.0, Index / 100);
 		Part.AxialAreaM2 = Part.SideAreaXM2 = Part.SideAreaYM2 = 1.0;
-		Dry.Add(2.0, Part.RelPosM, FVector(2.0 / 6.0));
+		Dry.Add(2.0, Part.RelPosM, FCosmInertiaTensor::FromDiagonal(FVector(2.0 / 6.0)));
 		if (Index % 2 == 0)
 		{
-			Tank.Add(4.0, Part.RelPosM, FVector(4.0 / 6.0));
+			Tank.Add(4.0, Part.RelPosM, FCosmInertiaTensor::FromDiagonal(FVector(4.0 / 6.0)));
 		}
 	}
 	const double Start = FPlatformTime::Seconds();
@@ -100,7 +100,7 @@ bool FCosmTenThousandPartPhysicsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("All radial faces contribute"), FMath::IsNearlyEqual(Cube.SideX.AreaCd, 4000.0));
 
 	FCosmMassDistribution Wet = Dry;
-	Wet.Add(Tank.MassKg * 0.25, Tank.CenterM, Tank.InertiaKgM2 * 0.25);
+	Wet.Add(Tank.MassKg * 0.25, Tank.CenterM, Tank.InertiaKgM2.Scaled(0.25));
 	FVector ExpectedCenter = FVector::ZeroVector;
 	for (int32 Index = 0; Index < Parts.Num(); ++Index)
 	{
@@ -116,7 +116,7 @@ bool FCosmTenThousandPartPhysicsTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("Wet mass includes one quarter of the fuel"), Wet.MassKg, 25000.0);
 	TestTrue(TEXT("Wet centre agrees with the individual parts"), Wet.CenterM.Equals(ExpectedCenter, 1.0e-8));
-	TestTrue(TEXT("Wet inertia agrees with the individual parts"), Wet.InertiaKgM2.Equals(ExpectedInertia, 1.0e-5));
+	TestTrue(TEXT("Wet inertia agrees with the individual parts"), Wet.InertiaKgM2.GetDiagonal().Equals(ExpectedInertia, 1.0e-5));
 	return true;
 }
 

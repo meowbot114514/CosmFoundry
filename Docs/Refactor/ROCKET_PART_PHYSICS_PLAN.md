@@ -2,7 +2,7 @@
 
 > 2026-12-13 更新　[共享 PQS 地表迁移](SHARED_PQS_WORLD.md) 已移除独立地表火箭。下文对 `ACosmSurfaceRocket` 的现状分析保留作历史对照。后续刚体重构以 `AVessel` 为唯一飞船入口。
 
-> 状态：**Phase 1A 已验收，Phase 1B 待执行**
+> 状态：**Phase 1A 已验收，Phase 1B 已实现（2026-12-13）**
 > 基线：`main` @ `356609c`（2026-12-12）
 > 目标：把地表火箭与太空飞船统一到一套 6DOF 刚体装配动力学；补齐部件关节、级间分离、RCS 喷口位置、接触和交接状态。
 > 相关文档：[PlayerController 拆分方案](PLAYER_CONTROLLER_SPLIT_PLAN.md)、[飞行助手设计](../Modules/07_FlightControl/DESIGN.md)、[存档格式](../SAVE_AND_CRAFT_FORMATS.md)
@@ -809,9 +809,13 @@ struct FCosmVesselTransitionState
 
 ### Phase 1B：完整惯量
 
-- [ ] 引入 `FCosmVesselMassProperties` 的完整 3×3 惯量字段。
-- [ ] 保留对角路径，验证对称船的姿态结果。
+- [x] 引入 `FCosmVesselMassProperties` 的完整 3×3 惯量字段。
+      → 实际落在 `FCosmInertiaTensor`（`CosmInertia.h`）与 `AVessel::InertiaTensorLocalKgM2` / `InverseInertiaTensorLocalKgM2`。
+- [x] 保留对角路径，验证对称船的姿态结果。
+      → `InertiaDiagonalLocalKgM2` 为张量对角视图；`CosmFoundry.Vessel.InertiaTensor` 断言对称堆叠张量与旧对角数值一致，且张量/对角两条 `AdvanceRotation` 入口结果相同。Baseline+Flight 50/50 未变。
 - [ ] 对不对称装配和对接组合体验证惯量参考点、轴向和角响应。
+      → 偏心装配已验证（XZ 惯性积 2250 kg·m²，绕 Z 力矩产生 X 角速度）；对接组合体已改为按关节旋转合成访客张量，逐项夹具仍待补。
+- [x] 近奇异保护：`FCosmInertiaTensor::Inverse` 用 Jacobi 特征分解并把特征值下限夹到 1e-3，针状装配的角加速度有界。
 
 ### Phase 2：交接状态完整化
 

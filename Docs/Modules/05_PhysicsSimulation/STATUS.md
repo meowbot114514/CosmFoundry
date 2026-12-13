@@ -15,7 +15,7 @@
 - 机动节点/节点链、有限点火、自动转移（Lambert/相位窗/捕获/圆轨）。
 - 自动转移 smoke：Dustmoon，出发节点，`PASS`。
 - 气动阻力/升力/压心、再入热、结构载荷近似、PQS 地面接触弹簧。
-- 当前装配的轴向上、下两面和 X、Y 侧面分别保存总阻力面积系数与位置矩。手动飞行可直接由四组系数计算瞬时阻力和压心。燃料变化按级合并湿质心和惯量，分级后用剩余结构重建。数值对照见[万件部件回归](../03_PartSystem/TESTS.md)。
+- 当前装配的轴向上、下两面和 X、Y 侧面分别保存总阻力面积系数与位置矩。手动飞行可直接由四组系数计算瞬时阻力和压心。燃料变化按级合并湿质心和完整 3×3 惯量张量，分级或对接后用剩余结构重建；积分使用张量逆。数值对照见[万件部件回归](../03_PartSystem/TESTS.md)。
 - 落地抖动定位：`-CosmLandingLog` 记录触地前后 body-relative/相机/origin 状态；30 FPS 下落地后 `vessel step=0.0000 cm`、相机步进 < 0.05 cm。
 - 行星 Actor 在 `FeedFrameAnchor`、frame drag 和 rebase 之后更新。PQS 视觉和碰撞层同步继承本帧变换。近地 10 km 内抑制 rebase，远处用本次位移量累加原点。
 - 状态时间戳：`UniPosM`/`UniVelMps` 记录所属 universe time，rails 根数用该时间戳打 epoch；离开 rails 前先 `AdvanceRails` 到当前时刻，manual 积分用 universe time delta。分离子船继承母船状态时间，避免切模式/生成子级时相对位置跳一帧。

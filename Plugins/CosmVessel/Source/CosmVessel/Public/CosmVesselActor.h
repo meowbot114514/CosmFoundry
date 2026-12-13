@@ -10,6 +10,7 @@
 #include "CosmDocking.h"
 #include "CosmVesselTypes.h"
 #include "CosmVesselRecord.h"
+#include "CosmInertia.h"
 #include "CosmPartModule.h"
 #include "CosmVesselActor.generated.h"
 
@@ -38,9 +39,9 @@ struct FCosmMassDistribution
 {
 	double MassKg = 0.0;
 	FVector CenterM = FVector::ZeroVector;
-	FVector InertiaKgM2 = FVector::ZeroVector;
+	FCosmInertiaTensor InertiaKgM2;
 
-	void Add(double AddedMassKg, const FVector& AddedCenterM, const FVector& AddedInertiaKgM2);
+	void Add(double AddedMassKg, const FVector& AddedCenterM, const FCosmInertiaTensor& AddedInertiaKgM2);
 };
 
 /** One cadence of attitude guidance: where SAS wants the stack, and how fast it may rotate. */
@@ -593,6 +594,9 @@ protected:
 	TArray<FCosmMassDistribution> StageFuelDistributions;
 	mutable TArray<FCosmPartMassState> PartMassStates;
 	mutable bool bPartMassStatesDirty = true;
+	/** Full tensor and its filtered inverse; the diagonal below is a view. */
+	FCosmInertiaTensor InertiaTensorLocalKgM2;
+	FCosmInertiaTensor InverseInertiaTensorLocalKgM2;
 	FVector InertiaDiagonalLocalKgM2 = FVector(1.0);
 	FVector StageThrustCenterLocalM = FVector::ZeroVector;
 	FVector ThrustTorqueLocalNm = FVector::ZeroVector;

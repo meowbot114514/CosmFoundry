@@ -655,21 +655,22 @@ void AVessel::ApplyStats()
 	UpdatePhysicsMass();
 }
 
-void FCosmMassDistribution::Add(double AddedMassKg, const FVector& AddedCenterM, const FVector& AddedInertiaKgM2)
+void FCosmMassDistribution::Add(double AddedMassKg, const FVector& AddedCenterM, const FCosmInertiaTensor& AddedInertiaKgM2)
 {
 	if (AddedMassKg <= 0.0)
 	{
 		return;
 	}
 	const double CombinedMassKg = MassKg + AddedMassKg;
-	const double AddedFraction = AddedMassKg / CombinedMassKg;
 	const FVector D = AddedCenterM - CenterM;
-	// Parallel-axis theorem about the new centre. Combining centred moments
-	// avoids subtracting two large origin moments for an offset craft.
-	const FVector D2 = D * D;
-	const FVector ParallelAxis(D2.Y + D2.Z, D2.X + D2.Z, D2.X + D2.Y);
-	InertiaKgM2 += AddedInertiaKgM2 + ParallelAxis * (MassKg * AddedFraction);
-	CenterM += D * AddedFraction;
+	// Parallel-axis theorem about the new centre. For two rigid bodies the
+	// reduced mass is m1*m2/(m1+m2), which keeps a light child from pretending
+	// to carry the whole parent's offset.
+	const double ReducedMassKg = MassKg > 0.0
+		? MassKg * AddedMassKg / CombinedMassKg : 0.0;
+	InertiaKgM2.Add(AddedInertiaKgM2);
+	InertiaKgM2.AddParallelAxis(ReducedMassKg, D);
+	CenterM += D * (AddedMassKg / CombinedMassKg);
 	MassKg = CombinedMassKg;
 }
 
@@ -723,23 +724,22 @@ void AVessel::BuildMassDistributions()
 		const FVector MountM = Transform.GetLocation() / 100.0;
 		const FVector CenterM = MountM
 			+ Transform.GetRotation().RotateVector(Part->Physics.CenterOfMassM);
-		const FVector X = Transform.GetUnitAxis(EAxis::X);
-		const FVector Y = Transform.GetUnitAxis(EAxis::Y);
-		const FVector Z = Transform.GetUnitAxis(EAxis::Z);
-		// Part-local diagonal inertia from the physics configuration, mapped onto
-		// the vessel axes. The parallel-axis term is added by FCosmMassDistribution.
+		// Part-local diagonal inertia from the physics configuration, rotated
+		// into the vessel frame. Off-axis installs therefore contribute
+		// products of inertia instead of being flattened to a diagonal.
 		const FVector PartInertiaKgM2 = Part->Physics.GetInertiaDiagKgM2();
-		const FVector InertiaDiagKgM2 = (X * X) * PartInertiaKgM2.X
-			+ (Y * Y) * PartInertiaKgM2.Y + (Z * Z) * PartInertiaKgM2.Z;
+		const FCosmInertiaTensor PartTensor = FCosmInertiaTensor::FromDiagonal(PartInertiaKgM2)
+			.RotatedBy(Transform.GetRotation());
 		const double PartMassKg = FMath::Max(Part->Physics.DryMassKg, 0.0);
-		DryMassDistribution.Add(PartMassKg, CenterM, InertiaDiagKgM2);
+		DryMassDistribution.Add(PartMassKg, CenterM, PartTensor);
 		if (StageFuelDistributions.IsValidIndex(Instance.Stage))
 		{
 			const double Capacity = Part->Tank.CapacityKg;
-			// Fuel is distributed like the tank's dry mass; share its inertia.
-			const FVector InertiaPerKg = PartMassKg > 0.0
-				? InertiaDiagKgM2 / PartMassKg : FVector::ZeroVector;
-			StageFuelDistributions[Instance.Stage].Add(Capacity, CenterM, InertiaPerKg * Capacity);
+			// Fuel shares the tank's shape: per-kg inertia from the physics
+			// configuration, so a zero-dry-mass tank still stores fuel inertia.
+			const FCosmInertiaTensor FuelTensor = FCosmInertiaTensor::FromDiagonal(
+				Part->Physics.GetInertiaPerKgM2() * Capacity).RotatedBy(Transform.GetRotation());
+			StageFuelDistributions[Instance.Stage].Add(Capacity, CenterM, FuelTensor);
 		}
 		if (Instance.Stage == CurrentStage)
 		{
@@ -759,11 +759,15 @@ void AVessel::UpdatePhysicsMass()
 	{
 		const FCosmMassDistribution& Fuel = StageFuelDistributions[Stage];
 		const double Fill = GetStageFillFraction(Stage);
-		Wet.Add(Fuel.MassKg * Fill, Fuel.CenterM, Fuel.InertiaKgM2 * Fill);
+		Wet.Add(Fuel.MassKg * Fill, Fuel.CenterM, Fuel.InertiaKgM2.Scaled(Fill));
 	}
 	IncludeDockedMass(Wet);
 	CenterOfMassLocalM = Wet.CenterM;
-	InertiaDiagonalLocalKgM2 = Wet.InertiaKgM2.ComponentMax(FVector(1.0));
+	InertiaTensorLocalKgM2 = Wet.InertiaKgM2;
+	// Filtered inverse: needle-thin or empty assemblies get a bounded response
+	// instead of an infinite angular acceleration.
+	InverseInertiaTensorLocalKgM2 = InertiaTensorLocalKgM2.Inverse();
+	InertiaDiagonalLocalKgM2 = InertiaTensorLocalKgM2.GetDiagonal().ComponentMax(FVector(1.0));
 	bPartMassStatesDirty = true;
 
 	if (!BodyMesh)
@@ -1698,7 +1702,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	const double SimSeconds = Slice.DurationSec;
 	const double MassKg = GetWetMassKg();
 	const FVector StepCenterLocalM = CenterOfMassLocalM;
-	const FVector StepInertiaLocalKgM2 = InertiaDiagonalLocalKgM2;
+	const FCosmInertiaTensor StepInverseInertiaLocal = InverseInertiaTensorLocalKgM2;
 	FVector RelPosM = ManualRelPosM;
 	FVector RelVelMps = ManualRelVelMps;
 	FVector AccelMps2 = FVector::ZeroVector;
@@ -1922,7 +1926,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	StepAttitudeControl(SimSeconds, TorqueLocalNm);
 
 	const TOptional<FQuat> DeltaRotation = FCosmVesselDynamics::AdvanceRotation(
-		ManualAngularVelocityLocalRad, TorqueLocalNm, StepInertiaLocalKgM2, bApplyAeroDamping, SimSeconds);
+		ManualAngularVelocityLocalRad, TorqueLocalNm, StepInverseInertiaLocal, bApplyAeroDamping, SimSeconds);
 	if (DeltaRotation.IsSet())
 	{
 		AddActorLocalRotation(DeltaRotation.GetValue());

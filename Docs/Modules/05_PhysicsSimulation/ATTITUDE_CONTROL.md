@@ -27,7 +27,7 @@
 | B 直接旋转（摇杆） | `IntegrateManualFlight` 1868–1882 `AddActorLocalRotation`（俯仰 20°/s、偏航 15°/s、滚转 30°/s） | 同样绕过物理 | 满舵时 RCS/摆角没有意义 |
 | C 力矩积分 | `ThrustTorqueLocalNm`（1660）、`IntegrateRcs`（1691）、气动压心（1702–1705）→ `ω += τ/I·dt`（1884） | 真实、但被 A/B 覆盖 | SAS 开着时 C 的 `ω` 还在累积，关掉 SAS 船会自己转 |
 
-`InertiaDiagonalLocalKgM2` 已经按零件包围盒 + 平行轴定理算好（`BuildMassDistributions` 697、`FCosmMassDistribution::Add` 646），刚体积分只差"谁来给力矩"。
+`InertiaTensorLocalKgM2` / `InverseInertiaTensorLocalKgM2` 已按零件张量、安装旋转与平行轴合成算好（`BuildMassDistributions`、`FCosmMassDistribution::Add`、`CosmInertia`）。`InertiaDiagonalLocalKgM2` 只是张量的对角视图，留给控制器增益和 HUD。刚体积分已经使用逆张量，只差"谁来给力矩"。
 
 > 可直接复现的现象：真空中开 SAS 保持姿态 60 s，然后把 SAS 关掉，船会带着这 60 s 里累积的 `ω` 转起来——因为 `ApplySas` 从不清零、也不驱动 `ω`。
 
@@ -66,7 +66,8 @@
 ```text
 q     当前姿态（世界系，actor rotation）
 ω     体轴系角速度 rad/s（已有 ManualAngularVelocityLocalRad）
-I     体轴系对角惯量 kg·m²（已有 InertiaDiagonalLocalKgM2）
+I     体轴系完整 3×3 张量（InertiaTensorLocalKgM2）；I⁻¹ 已滤波（InverseInertiaTensorLocalKgM2）
+I_d   对角视图（InertiaDiagonalLocalKgM2，供控制器/HUD 与旧接口使用）
 ```
 
 ### 4.2 积分（每个 1/120 s 子步）

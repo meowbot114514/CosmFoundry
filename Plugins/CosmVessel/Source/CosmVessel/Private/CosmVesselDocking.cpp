@@ -139,10 +139,11 @@ void AVessel::IncludeDockedMass(FCosmMassDistribution& Wet) const
 		const AVessel* Guest = Hull.Guest.Get();
 		if (!Guest) { continue; }
 		const FQuat& Q = Hull.Joint.GuestRotationLocal;
-		const FVector X = Q.GetAxisX(), Y = Q.GetAxisY(), Z = Q.GetAxisZ();
-		const FVector I = Guest->InertiaDiagonalLocalKgM2;
+		// The guest's full tensor reaches the host frame through the joint
+		// rotation; the offset below adds the parallel-axis term.
+		const FCosmInertiaTensor GuestTensor = Guest->InertiaTensorLocalKgM2.RotatedBy(Q);
 		Wet.Add(Guest->GetWetMassKg(), Hull.Joint.GuestOffsetLocalM + Q.RotateVector(Guest->CenterOfMassLocalM),
-			X * X * I.X + Y * Y * I.Y + Z * Z * I.Z);
+			GuestTensor);
 	}
 }
 
