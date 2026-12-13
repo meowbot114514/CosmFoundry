@@ -151,6 +151,7 @@ bool FCosmSeparationConservationTest::RunTest(const FString& Parameters)
 	const FVector VelocityBefore = Parent->GetUniverseVelMps();
 	const FVector AngularBefore = Parent->GetAngularVelocityLocalRad();
 	const FQuat RotationBefore = Parent->GetActorQuat();
+	const FCosmInertiaTensor InertiaBefore = Parent->GetInertiaTensorLocalKgM2();
 	AddInfo(FString::Printf(TEXT("Before staging: %.1f kg, %.1f kg fuel, %d parts"),
 		MassBefore, FuelBefore, PartsBefore));
 	TestTrue(TEXT("Fixture starts with two stages"), PartsBefore == 5);
@@ -181,19 +182,57 @@ bool FCosmSeparationConservationTest::RunTest(const FString& Parameters)
 		Parent->Stats.PartCount + Child->Stats.PartCount, PartsBefore);
 	TestEqual(TEXT("The released stage arrives intact"), Child->Stats.PartCount, 3);
 	TestTrue(TEXT("The child inherits the release attitude"), Child->GetActorQuat().Equals(RotationBefore, 1.0e-9));
-	TestTrue(TEXT("The child inherits the release angular velocity"),
-		Child->GetAngularVelocityLocalRad().Equals(AngularBefore, 1.0e-9));
+	// The child starts from the parent rate plus the separation torque about
+	// its own centre of mass; the angular-momentum check below pins the pair.
 
 	// A radial decoupler leaves along the mount offset, rotated by the craft.
 	const FVector ExpectedImpulse = RotationBefore.RotateVector(FVector(1.5, 0.0, 0.0));
 	const FVector ChildDelta = Child->GetUniverseVelMps() - VelocityBefore;
-	AddInfo(FString::Printf(TEXT("Child delta v: (%.3f, %.3f, %.3f), expected (%.3f, %.3f, %.3f)"),
-		ChildDelta.X, ChildDelta.Y, ChildDelta.Z,
-		ExpectedImpulse.X, ExpectedImpulse.Y, ExpectedImpulse.Z));
+	const FVector ParentDelta = Parent->GetUniverseVelMps() - VelocityBefore;
+	const double ParentMassKg = Parent->GetWetMassKg();
+	const double ChildMassKg = Child->GetWetMassKg();
+	AddInfo(FString::Printf(TEXT("Child delta v: (%.3f, %.3f, %.3f), parent delta v: (%.3f, %.3f, %.3f)"),
+		ChildDelta.X, ChildDelta.Y, ChildDelta.Z, ParentDelta.X, ParentDelta.Y, ParentDelta.Z));
 	TestTrue(TEXT("The child leaves along the radial decoupler direction"),
 		ChildDelta.Equals(ExpectedImpulse, 1.0e-6));
-	TestTrue(TEXT("The parent keeps its velocity in this release model"),
-		Parent->GetUniverseVelMps().Equals(VelocityBefore, 1.0e-9));
+
+	// The authored impulse is the child's relative gain; the parent recoils.
+	const FVector ExpectedParentDelta = -ExpectedImpulse * (ChildMassKg / ParentMassKg);
+	TestTrue(TEXT("The parent recoils with the equal and opposite momentum"),
+		ParentDelta.Equals(ExpectedParentDelta, 1.0e-6));
+	const FVector MomentumBefore = VelocityBefore * (ParentMassKg + ChildMassKg);
+	const FVector MomentumAfter = Parent->GetUniverseVelMps() * ParentMassKg
+		+ Child->GetUniverseVelMps() * ChildMassKg;
+	AddInfo(FString::Printf(TEXT("Linear momentum before (%.2f, %.2f, %.2f), after (%.2f, %.2f, %.2f)"),
+		MomentumBefore.X, MomentumBefore.Y, MomentumBefore.Z,
+		MomentumAfter.X, MomentumAfter.Y, MomentumAfter.Z));
+	TestTrue(TEXT("Total linear momentum is conserved"),
+		MomentumAfter.Equals(MomentumBefore, 1.0e-6));
+
+	// Angular momentum about the separated system centre of mass: body spin
+	// plus the orbital term of each centre. A point impulse at the decoupler
+	// must leave the total unchanged.
+	auto LocalVelocity = [&RotationBefore](const AVessel& Vessel)
+	{
+		return RotationBefore.UnrotateVector(Vessel.GetUniverseVelMps());
+	};
+	const FVector ParentCoM = Parent->CenterOfMassLocalM;
+	const FVector ChildCoM = Child->CenterOfMassLocalM;
+	const FVector SystemCoM = (ParentCoM * ParentMassKg + ChildCoM * ChildMassKg)
+		/ (ParentMassKg + ChildMassKg);
+	auto AngularMomentum = [&LocalVelocity, &SystemCoM](const AVessel& Vessel, const FVector& CoM, double MassKg)
+	{
+		return Vessel.GetInertiaTensorLocalKgM2().Multiply(Vessel.GetAngularVelocityLocalRad())
+			+ FVector::CrossProduct(CoM - SystemCoM, LocalVelocity(Vessel) * MassKg);
+	};
+	const FVector AngularAfter = AngularMomentum(*Parent, ParentCoM, ParentMassKg)
+		+ AngularMomentum(*Child, ChildCoM, ChildMassKg);
+	const FVector AngularMomentumBefore = InertiaBefore.Multiply(AngularBefore);
+	AddInfo(FString::Printf(TEXT("Angular momentum before (%.3f, %.3f, %.3f), after (%.4f, %.4f, %.4f)"),
+		AngularMomentumBefore.X, AngularMomentumBefore.Y, AngularMomentumBefore.Z,
+		AngularAfter.X, AngularAfter.Y, AngularAfter.Z));
+	TestTrue(TEXT("Total angular momentum about the system centre is conserved"),
+		AngularAfter.Equals(AngularMomentumBefore, 1.0e-3));
 	return true;
 }
 

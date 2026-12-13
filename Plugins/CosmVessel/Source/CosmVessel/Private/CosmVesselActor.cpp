@@ -2535,6 +2535,24 @@ void AVessel::InputToggleManual()
 	}
 }
 
+void AVessel::AddBodyRelativeVelocity(const FVector& DeltaRelMps)
+{
+	if (DeltaRelMps.IsNearlyZero())
+	{
+		return;
+	}
+	UniVelMps += DeltaRelMps;
+	ManualRelVelMps += DeltaRelMps;
+	if (bOnRails)
+	{
+		// Rebuild the conic so rails motion continues with the new velocity.
+		if (!ForceRailsState(UniPosM, UniVelMps))
+		{
+			SetUniverseState(UniPosM, UniVelMps);
+		}
+	}
+}
+
 void AVessel::InputStage()
 {
 	if (IsDocked() || HasImpactDamage()) { return; }
@@ -2556,6 +2574,9 @@ void AVessel::InputStage()
 	}
 
 	FCosmDecouplerLink ActiveLink;
+	AVessel* ReleasedChild = nullptr;
+	FVector SeparationImpulseLocal = FVector::ZeroVector;
+	FVector DecouplerLocalM = FVector::ZeroVector;
 	if (CosmVesselAssembler::FindStageDecouplerLink(*VesselDefinition, CurrentStage, ActiveLink))
 	{
 		const FTransform SpawnTransform = GetActorTransform();
@@ -2590,6 +2611,9 @@ void AVessel::InputStage()
 		Child->FuelKg = Child->StageFuelKg[0];
 		Child->ElectricalBus.ChargeEC = Child->ElectricalBus.CapacityEC * ElectricalBus.FillFraction();
 		Child->UpdatePhysicsMass();
+		ReleasedChild = Child;
+		SeparationImpulseLocal = ActiveLink.SeparationImpulseMps;
+		DecouplerLocalM = VesselDefinition->Parts[ActiveLink.DecouplerPartIndex].RelTransform.GetLocation() / 100.0;
 	}
 	else
 	{
@@ -2639,6 +2663,29 @@ void AVessel::InputStage()
 
 	CurrentStage++;
 	BuildModularAssembly(true);
+
+	// Momentum-conserving separation: the authored impulse is the child's
+	// relative velocity gain, so the parent receives the equal and opposite
+	// momentum (and the matching angular impulse about its own centre of mass).
+	if (ReleasedChild && !SeparationImpulseLocal.IsNearlyZero())
+	{
+		const double ParentMassKg = GetWetMassKg();
+		const double ChildMassKg = ReleasedChild->GetWetMassKg();
+		if (ParentMassKg > 0.0 && ChildMassKg > 0.0)
+		{
+			const FVector ImpulseWorld = GetActorQuat().RotateVector(SeparationImpulseLocal);
+			AddBodyRelativeVelocity(-ImpulseWorld * (ChildMassKg / ParentMassKg));
+			const FVector ImpulseMomentumLocal = SeparationImpulseLocal * ChildMassKg;
+			const FVector ParentArmM = DecouplerLocalM - CenterOfMassLocalM;
+			ManualAngularVelocityLocalRad += InverseInertiaTensorLocalKgM2.Multiply(
+				FVector::CrossProduct(ParentArmM, -ImpulseMomentumLocal));
+			const FVector ChildArmM = DecouplerLocalM - ReleasedChild->CenterOfMassLocalM;
+			ReleasedChild->ManualAngularVelocityLocalRad +=
+				ReleasedChild->GetInverseInertiaTensorLocalKgM2().Multiply(
+					FVector::CrossProduct(ChildArmM, ImpulseMomentumLocal));
+		}
+	}
+
 	StageFlashUntil = World->GetTimeSeconds() + 0.55;
 
 	if (GEngine)

@@ -233,6 +233,10 @@ public:
 	FVector GetLastAttitudeTorqueLocalNm() const { return LastAttitudeTorqueLocalNm; }
 	FVector GetWheelMomentumNms() const { return WheelMomentumNms; }
 	FVector GetAngularVelocityLocalRad() const { return ManualAngularVelocityLocalRad; }
+	const FCosmInertiaTensor& GetInertiaTensorLocalKgM2() const { return InertiaTensorLocalKgM2; }
+	const FCosmInertiaTensor& GetInverseInertiaTensorLocalKgM2() const { return InverseInertiaTensorLocalKgM2; }
+	/** Body-relative velocity used by saves, handoff and separation recoil. */
+	void AddBodyRelativeVelocity(const FVector& DeltaRelMps);
 	/** Request a timed pulse in vessel-local axes (+Z along the stack), magnitude 0..1. */
 	bool RequestRcsPulse(const FVector& LocalTranslation, double DurationSec, bool bBalance);
 	void StopRcs() { RcsRemainingSec = 0.0; RcsTranslation = FVector::ZeroVector; }

@@ -5,6 +5,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "CosmDebris.h"
 #include "CosmVesselActor.h"
+#include "CosmVesselAssembler.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Misc/ScopeExit.h"
@@ -57,8 +58,13 @@ bool FCosmLargeVesselReleaseTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Original active parts"), Parent->Stats.PartCount, StageSize * 4);
 	TestTrue(TEXT("Repeated parts share visual batches"), Parent->PartMeshes.Num() < 100);
 	const UCosmPartModule* PayloadModule = Parent->GetPartModules()[3];
-	const FVector ChildVelocity = InitialVelocity +
-		Parent->GetActorTransform().TransformVectorNoScale(FVector(0, 0, -1.5));
+	// Each release recoils the parent, so the expected child velocity is built
+	// from the parent state at that moment, not from the initial state.
+	auto ExpectedChildVelocity = [Parent]()
+	{
+		return Parent->GetUniverseVelMps()
+			+ Parent->GetActorTransform().TransformVectorNoScale(FVector(0.0, 0.0, -1.5));
+	};
 	AddExpectedMessage(TEXT("SpawnActor failed because we are in the process of tearing down the world"),
 		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
 	for (int32 Stage = 0; Stage < 3; ++Stage)
@@ -84,6 +90,10 @@ bool FCosmLargeVesselReleaseTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Spawn failure keeps the fuel"), Parent->GetFuelKg(), FuelBefore);
 			TestFalse(TEXT("Partial debris release rolled back"), !!TActorIterator<ACosmDebris>(World));
 		}
+		FCosmDecouplerLink StageLink;
+		const bool bCoupledRelease = CosmVesselAssembler::FindStageDecouplerLink(
+			*Parent->GetVesselDefinition(), Stage, StageLink);
+		const FVector ChildVelocity = ExpectedChildVelocity();
 		const double Before = FPlatformTime::Seconds();
 		Parent->StageVessel();
 		AddInfo(FString::Printf(TEXT("10k craft release %d: %.2f ms"), Stage,
@@ -95,6 +105,7 @@ bool FCosmLargeVesselReleaseTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Parent remaining propellant"), Parent->GetFuelKg(), ExpectedFuel[Stage]);
 		int32 Children = 0;
 		double ChildFuel = 0;
+		bool bMatchedReleaseVelocity = false;
 		for (TActorIterator<AVessel> It(World); It; ++It)
 		{
 			if (*It == Parent)
@@ -104,8 +115,7 @@ bool FCosmLargeVesselReleaseTest::RunTest(const FString& Parameters)
 			++Children;
 			ChildFuel += It->GetFuelKg();
 			TestEqual(TEXT("Each child contains just one released stage"), It->Stats.PartCount, StageSize);
-			TestTrue(TEXT("Child velocity includes the local separation impulse"),
-				It->GetUniverseVelMps().Equals(ChildVelocity, 1.e-6));
+			bMatchedReleaseVelocity |= It->GetUniverseVelMps().Equals(ChildVelocity, 1.e-6);
 			const double ExpectedZ = It->GetFuelKg() == 123.0 ? 0.0 : 600.0;
 			bool bOwnStageOnly = true;
 			for (const FCosmVesselPartInstance& Part : It->GetVesselDefinition()->Parts)
@@ -113,6 +123,10 @@ bool FCosmLargeVesselReleaseTest::RunTest(const FString& Parameters)
 				bOwnStageOnly &= Part.Stage == 0 && Part.RelTransform.GetLocation().Z == ExpectedZ;
 			}
 			TestTrue(TEXT("No previous or future hardware appears in the child"), bOwnStageOnly);
+		}
+		if (bCoupledRelease)
+		{
+			TestTrue(TEXT("A child leaves with the local separation impulse"), bMatchedReleaseVelocity);
 		}
 		TestEqual(TEXT("One child per coupled release"), Children, Stage == 2 ? 2 : 1);
 		TestEqual(TEXT("Children inherit the exact released fuel"), ChildFuel, Stage == 2 ? 444.0 : 123.0);
