@@ -22,6 +22,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "CosmKepler.h"
 #include "CosmRecovery.h"
+#include "CosmBodyFrame.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmTimeSubsystem.h"
@@ -32,6 +33,12 @@
 
 namespace
 {
+	/** 0 = a resting vessel keeps zero velocity; 1 = it rides the spinning surface. */
+	static TAutoConsoleVariable<int32> CVarSurfaceCorotation(
+		TEXT("cosm.SurfaceCorotation"), 0,
+		TEXT("Landed vessels inherit the planet surface velocity (omega x r) when rotation is on."),
+		ECVF_Default);
+
 	/** 0 = legacy synthetic SAS assist; 1 = strict gimbal/RCS/wheel authority. */
 	static TAutoConsoleVariable<int32> CVarActuatorAuthority(
 		TEXT("cosm.ActuatorAuthority"), 0,
@@ -1788,8 +1795,18 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				UniPosM = RestInfo.UniPosM + ManualRelPosM;
 				SetActorLocation(Origin->ToWorldCm(UniPosM));
 			}
-			UniVelMps = FVector::ZeroVector;
-			ManualRelVelMps = FVector::ZeroVector;
+			// A resting vessel rides the surface when the planet really spins.
+			// A static planet keeps the historical zero velocity, so the flag
+			// stays reversible without touching recorded baselines.
+			FVector RestVelocityMps = FVector::ZeroVector;
+			if (RestInfo.SurfaceRadiusM > 0.0 && CVarSurfaceCorotation.GetValueOnGameThread() != 0
+				&& BodyAngularVelocity.SizeSquared() > 0.0)
+			{
+				RestVelocityMps = FCosmBodyFrame::SurfaceVelocityMps(
+					UniPosM, RestInfo.UniPosM, BodyAngularVelocity);
+			}
+			UniVelMps = RestVelocityMps;
+			ManualRelVelMps = RestVelocityMps;
 			ManualAngularVelocityLocalRad = FVector::ZeroVector;
 			return;
 		}

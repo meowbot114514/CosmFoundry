@@ -244,6 +244,10 @@ public:
 	double GetHeatShieldCoverage() const { return HeatShieldCoverage; }
 	const FCosmInertiaTensor& GetInertiaTensorLocalKgM2() const { return InertiaTensorLocalKgM2; }
 	const FCosmInertiaTensor& GetInverseInertiaTensorLocalKgM2() const { return InverseInertiaTensorLocalKgM2; }
+	/** Planet spin pushed by the world layer; zero for a static body. */
+	void SetBodyAngularVelocityRadPerSec(const FVector& OmegaRadPerSec) { BodyAngularVelocity = OmegaRadPerSec; }
+	FVector GetBodyAngularVelocityRadPerSec() const { return BodyAngularVelocity; }
+
 	/** Body-relative velocity used by saves, handoff and separation recoil. */
 	void AddBodyRelativeVelocity(const FVector& DeltaRelMps);
 	/** Request a timed pulse in vessel-local axes (+Z along the stack), magnitude 0..1. */
@@ -645,6 +649,8 @@ protected:
 	/** Authority the installed actuators can produce right now (power/fuel gated). */
 	FCosmActuatorAuthority BuildActuatorAuthority() const;
 	FVector ManualAngularVelocityLocalRad = FVector::ZeroVector;
+	/** Angular velocity of the reference body (universe axes), pushed by the world. */
+	FVector BodyAngularVelocity = FVector::ZeroVector;
 
 	FVector ManualRelPosM = FVector::ZeroVector;
 	FVector ManualRelVelMps = FVector::ZeroVector;

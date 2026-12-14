@@ -12,7 +12,8 @@ public class CosmVessel : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"CosmCore",
-			"CosmOrbital"
+			"CosmOrbital",
+			"CosmPlanetary"
 		});
 	}
 }

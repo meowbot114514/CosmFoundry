@@ -27,6 +27,15 @@ public:
 	 * agree and switching the CVar back to 0 restores the base pose.
 	 */
 	static FQuat GetEffectiveRotation(const UPlanetDefinition& Definition, double UniverseTimeSec);
+
+	/**
+	 * Angular velocity actually applied to a body this frame (rad/s, universe
+	 * axes). Zero when cosm.PlanetRotation is off or the body is static, so a
+	 * landed vessel can ride the surface only when the planet really spins.
+	 */
+	static FVector GetEffectiveAngularVelocity(const UWorld* World, FCosmBodyHandle Body);
+	/** Push each body's spin onto the vessels riding it (no-op while rotation is off). */
+	void PushBodySpinToVessels();
 	/** Force the scene's planet/building transforms onto the current ephemeris. */
 	void SyncNow() { SyncPlanetPositions(); }
 

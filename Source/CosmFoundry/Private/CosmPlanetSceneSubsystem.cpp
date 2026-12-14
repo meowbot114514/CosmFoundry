@@ -1,4 +1,7 @@
 #include "CosmPlanetSceneSubsystem.h"
+#include "CosmBodyFrame.h"
+#include "CosmVesselActor.h"
+#include "EngineUtils.h"
 
 #include "CosmBuildManager.h"
 #include "CosmColonySubsystem.h"
@@ -21,6 +24,7 @@ void UCosmPlanetSceneSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	UCosmOrbitSubsystem* Orbit = Collection.InitializeDependency<UCosmOrbitSubsystem>();
 	Orbit->OnEphemerisUpdated().AddUObject(this, &UCosmPlanetSceneSubsystem::SyncPlanetPositions);
+	Orbit->OnEphemerisUpdated().AddUObject(this, &UCosmPlanetSceneSubsystem::PushBodySpinToVessels);
 }
 
 void UCosmPlanetSceneSubsystem::Deinitialize()
@@ -61,6 +65,43 @@ bool UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(
 	FCosmBodyInfo Info;
 	return Planet && Orbit->GetBodyInfo(Body, Info)
 		&& Planet->SampleSurface(Body, Info.UniverseTimeSec, PointUniM - Info.UniPosM, OutSample);
+}
+
+void UCosmPlanetSceneSubsystem::PushBodySpinToVessels()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	// Only promoted actors are visited; swarm records stay data-only. The spin
+	// is pushed even when rotation is off (as zero) so toggling the CVar back
+	// cannot leave a landed vessel riding a stale angular velocity.
+	for (TActorIterator<AVessel> It(World); It; ++It)
+	{
+		if (AVessel* Vessel = *It)
+		{
+			const FCosmBodyHandle Body = Vessel->GetVelocityReferenceBody();
+			Vessel->SetBodyAngularVelocityRadPerSec(
+				GetEffectiveAngularVelocity(World, Body));
+		}
+	}
+}
+
+FVector UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(const UWorld* World, FCosmBodyHandle Body)
+{
+	if (!World || CVarPlanetRotation.GetValueOnGameThread() == 0)
+	{
+		return FVector::ZeroVector;
+	}
+	const ACosmPlanetActor* Planet = FindPlanet(World, Body);
+	const UPlanetDefinition* Definition = Planet ? Planet->GetPlanetDefinition() : nullptr;
+	if (!Definition)
+	{
+		return FVector::ZeroVector;
+	}
+	return FCosmBodyFrame::AngularVelocityRadPerSec(
+		Definition->RotationPeriodSec, Definition->AxialTiltDeg);
 }
 
 FQuat UCosmPlanetSceneSubsystem::GetEffectiveRotation(const UPlanetDefinition& Definition, double UniverseTimeSec)
