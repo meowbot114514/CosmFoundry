@@ -1,7 +1,7 @@
 # 03 · Part System — 完整火箭零件清单（Roster v1）
 
-> 状态：设计提案，未实现
-> 日期：2026-12-12
+> 状态：W1 已实现（21 件），W2/W3 待实现
+> 日期：2026-12-12（2026-12-14 更新 W1 落地状态）
 > 关联：[需求](REQUIREMENTS.md) · [技术设计](DESIGN.md) · [开发任务](TASKS.md) · [当前进度](STATUS.md)
 > 关键代码：`Plugins/CosmVessel/.../CosmVesselPartCatalog.cpp`、`CosmVesselTypes.h`、`Source/CosmFoundry/Private/CosmContentCatalog.cpp`、`CosmVabSubsystem.cpp`
 
@@ -16,6 +16,8 @@
 - 恢复链（伞、腿、隔热大底）在飞行逻辑里没有消费方，加了也是纯装饰。
 
 本文给出一个**可落地、可验收、以现有 48 件为基础**的完整清单：新增 31 件，总数 79 件；同时把"零件存在"和"零件生效"分开管理，避免再出现"字段有、玩法无"的假完成。
+
+> **2026-12-14 进度：W1 的 21 件已全部进入 `CosmPartCatalog`（目录 48 → 69 件），并由 `CosmFoundry.Part.W1Catalog` 覆盖 ID、类别、能力与一整套 3.75 m 参考箭的统计聚合。W2（8 件回收/防热）与 W3（2 件电源）仍待实现；它们依赖伞/腿/隔热的消费方，按计划放到 S6。**
 
 ### 1.1 "完整可用"的判定
 

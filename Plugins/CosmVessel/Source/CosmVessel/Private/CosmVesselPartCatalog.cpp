@@ -190,6 +190,82 @@ namespace
 			{ TEXT("materials"), TEXT("Materials Bay"), EPartCategory::Science,
 				ECosmPartShape::Cube, 200.0, FVector(1.0, 1.0, 0.8),
 				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 25.0 },
+
+			// ---------------- W1 structure closure (ROSTER 4.2, 21 parts) ----------------
+			// Command: micro probe and the 3.75 m crew pod.
+			{ TEXT("probe_mini"), TEXT("Micro Probe Core"), EPartCategory::Command,
+				ECosmPartShape::Cube, 80.0, FVector(0.625, 0.625, 0.35),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 60.0, 0.0, 0.0, 0.0,
+				false, false, false, false, 600 },
+			{ TEXT("pod_mk3"), TEXT("Mk3 Command Pod"), EPartCategory::Command,
+				ECosmPartShape::Cone, 5200.0, FVector(3.75, 3.75, 1.5),
+				0.0, 0.0, 300.0, 0.0, 0.0, 4, 300.0, 0.0, 0.0, 0.0,
+				false, false, false, false, 12000 },
+			// Fuel tanks: S 0.625, M short/long, XL short.
+			{ TEXT("tank_tiny"), TEXT("FL-T100 Tank"), EPartCategory::FuelTank,
+				ECosmPartShape::Cylinder, 30.0, FVector(0.625, 0.625, 1.2), 380.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 200 },
+			{ TEXT("tank_m_short"), TEXT("M-3 Tank"), EPartCategory::FuelTank,
+				ECosmPartShape::Cylinder, 430.0, FVector(2.5, 2.5, 3.0), 5500.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 1200 },
+			{ TEXT("tank_m_long"), TEXT("M-9 Tank"), EPartCategory::FuelTank,
+				ECosmPartShape::Cylinder, 1200.0, FVector(2.5, 2.5, 9.0), 16500.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 3000 },
+			{ TEXT("tank_l_short"), TEXT("L-4 Tank"), EPartCategory::FuelTank,
+				ECosmPartShape::Cylinder, 1100.0, FVector(3.75, 3.75, 4.5), 16000.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 2600 },
+			// Engines: small S, vacuum M, heavy XL, vacuum XL.
+			{ TEXT("engine_mite"), TEXT("Mite Engine"), EPartCategory::Engine,
+				ECosmPartShape::Cone, 40.0, FVector(0.625, 0.625, 0.6),
+				0.0, 12000.0, 300.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0,
+				false, false, false, false, 500 },
+			{ TEXT("engine_vac_m"), TEXT("Vesta Vacuum Engine"), EPartCategory::Engine,
+				ECosmPartShape::Cone, 1800.0, FVector(2.5, 2.5, 3.0),
+				0.0, 800000.0, 345.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0,
+				false, false, false, false, 4500 },
+			{ TEXT("engine_heavy"), TEXT("Anvil Engine"), EPartCategory::Engine,
+				ECosmPartShape::Cone, 9000.0, FVector(3.75, 3.75, 4.0),
+				0.0, 3000000.0, 315.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0,
+				false, false, false, false, 15000 },
+			{ TEXT("engine_vac_xl"), TEXT("Void Vacuum Engine"), EPartCategory::Engine,
+				ECosmPartShape::Cone, 4200.0, FVector(3.75, 3.75, 3.6),
+				0.0, 1800000.0, 350.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0,
+				false, false, false, false, 9000 },
+			// Structure: nose cones, adapters, decouplers, fairing, radial decoupler, heavy fin.
+			{ TEXT("nose_cone_s"), TEXT("Small Nose Cone"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 40.0, FVector(0.625, 0.625, 1.6), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 200 },
+			{ TEXT("nose_cone_xl"), TEXT("Extra-Large Nose Cone"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 700.0, FVector(3.75, 3.75, 6.0), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 1800 },
+			{ TEXT("adapter_s"), TEXT("0.625 to 1.25 Adapter"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 60.0, FVector(1.25, 1.25, 1.4), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 300 },
+			{ TEXT("adapter_l"), TEXT("3.75 to 2.5 Adapter"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 450.0, FVector(3.75, 3.75, 1.6), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 1200 },
+			{ TEXT("decoupler_tiny"), TEXT("TD-06 Decoupler"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 30.0, FVector(0.625, 0.625, 0.4), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, true, false, false, 300 },
+			{ TEXT("decoupler_xl"), TEXT("TD-37 Decoupler"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 450.0, FVector(3.75, 3.75, 1.0), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, true, false, false, 1600 },
+			{ TEXT("fairing_xl"), TEXT("3.75 m Payload Fairing"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 800.0, FVector(3.75, 3.75, 5.0), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 2400, true },
+			{ TEXT("radial_decoupler"), TEXT("Radial Decoupler"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 60.0, FVector(0.4, 0.4, 1.2), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, true, false, false, 500 },
+			{ TEXT("fin_large"), TEXT("Heavy Fin"), EPartCategory::Wing,
+				ECosmPartShape::Wing, 200.0, FVector(0.25, 3.2, 4.0), 0.0, 0.0, 300.0,
+				8.0, 0.25, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 600 },
+			// Utility: large docking port and the XL RCS block.
+			{ TEXT("docking_l"), TEXT("Clamp-O-Tron Sr."), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 150.0, FVector(2.5, 2.5, 0.5), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 900 },
+			{ TEXT("rcs_thruster_l"), TEXT("RCS Block XL"), EPartCategory::Utility,
+				ECosmPartShape::Cube, 40.0, FVector(0.4, 0.4, 0.4), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 2000.0, 0.0, false, false, false, false, 700 },
 		};
 		return Data;
 	}
@@ -317,7 +393,7 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		Part->BatteryEC = Seed.Battery;
 		Part->SolarECPerSec = Seed.Solar;
 		Part->RcsThrustN = Seed.Rcs;
-		if (PartId == TEXT("docking_s") || PartId == TEXT("docking_m"))
+		if (PartId.ToString().StartsWith(TEXT("docking_")))
 		{
 			Part->DockingSize = PartId;
 			Part->DockingOffsetM = FVector::UpVector * (Seed.DimsM.Z * 0.5);

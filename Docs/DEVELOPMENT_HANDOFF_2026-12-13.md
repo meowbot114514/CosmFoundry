@@ -15,6 +15,8 @@
 > **2026-12-13 追加：S4a 完成（径向分离 + 分离守恒证据）。** 径向分离器按挂点偏移（>1 cm）给出向外 1.5 m/s 冲量，轴向分离器保持 -Z；`BuildDecouplerLinks` 与 `FindStageDecouplerLink` 共用同一判定。新增分离夹具：部件数、湿质量、推进剂、姿态与角速度在 parent+child 两侧守恒（5 → 2+3 件、1470 → 700+770 kg、800 → 200+600 kg）。已知近似：母船不接收反向冲量（线性动量不守恒），列为 S4b，原因是需统一 rails/manual 速度存储并重录基线。编辑器 133/133、Baseline+Flight 50/50、渲染 4/4、存读档与太阳复测通过，见 [S4a 验证记录](Verification/S4A_SEPARATION_2026-12-13.md)。
 >
 > **2026-12-13 追加：S4b 完成（等量反向动量 + 角冲量）。** `InputStage` 在重建母船后按 `m_child/m_parent` 施加反冲，并按分离器挂点对母船/子船各自质心施加角冲量；`AddBodyRelativeVelocity` 同时更新手动帧与 rails 圆锥曲线（rails 失败才退出 rails）。线性动量逐分量守恒（176400/44100/29400），系统角动量保持为 0，子船相对速度仍为挂点方向的 1.5 m/s；万件分级夹具改为按释放瞬间母船速度断言并只校验耦合释放。编辑器 133/133、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 均通过，见 [S4b 验证记录](Verification/S4B_SEPARATION_MOMENTUM_2026-12-13.md)。S4 余下：断裂子树与逐关节拓扑、载荷/整流罩独立释放、rails 分级夹具。
+>
+> **2026-12-14 追加：S5a 完成（W1 21 件进入目录）。** 目录 48 → 69 件：微探针、Mk3 舱、S/M/XL 油箱与发动机、鼻锥/适配器、大小分离器、整流罩、径向分离器、重型尾翼、大对接口、XL RCS；发动机自动带摆角、指令舱带反作用轮、`docking_l` 自动获得端口规格。新增 `CosmFoundry.Part.W1Catalog`（21 个 ID + 能力 + 3.75 m 参考箭统计：18750 kg 干重、51250 kg 湿重、TWR 5.97、Δv 4767 m/s）。编辑器 134/134、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S5a 验证记录](Verification/S5A_W1_CATALOG_2026-12-14.md)。ROSTER §4.3 的存量件调参与四台参考箭实飞仍待补（PART-T19 保持 DOING）；下一步为 S6 回收链（W2 8 件 + 伞/腿/隔热消费方）。
 
 ## 接手工作区
 
