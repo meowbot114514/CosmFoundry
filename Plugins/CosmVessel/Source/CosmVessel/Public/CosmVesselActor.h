@@ -12,6 +12,7 @@
 #include "CosmVesselRecord.h"
 #include "CosmInertia.h"
 #include "CosmActuators.h"
+#include "CosmResources.h"
 #include "CosmPartModule.h"
 #include "CosmVesselActor.generated.h"
 
@@ -197,6 +198,8 @@ public:
 	double GetChargeEC() const { return ElectricalBus.ChargeEC; }
 	double GetChargeCapacityEC() const { return ElectricalBus.CapacityEC; }
 	const FCosmElectricalBus& GetElectricalBus() const { return ElectricalBus; }
+	/** Snapshot of the active fuel stages plus the electrical bus as containers. */
+	void GetResourceContainers(TArray<FCosmResourceContainer>& Out) const;
 	FCosmVesselSystemsState CaptureSystemsState() const;
 	void RestoreSystemsState(const FCosmVesselSystemsState& State);
 	/** Move between attached stages of one hull or members of one docked assembly. */

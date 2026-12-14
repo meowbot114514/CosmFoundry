@@ -1,4 +1,5 @@
 #include "CosmVesselSystems.h"
+#include "CosmResources.h"
 #include "CosmSun.h"
 
 #include "CosmOrbitSubsystem.h"
@@ -62,10 +63,31 @@ double CosmVesselSystems::Transfer(double& From, double& To, double Capacity, do
 	{
 		return 0.0;
 	}
-	const double Moved = FMath::Min3(From, Capacity - To, Requested);
-	From -= Moved;
-	To += Moved;
+	// The clamp-and-move math lives in the shared resource container so fuel and
+	// charge transfers cannot drift from the container implementation.
+	double NewFrom = From;
+	double NewTo = To;
+	const double Moved = CosmResources::TransferAmount(From, To, Capacity, Requested, NewFrom, NewTo);
+	From = NewFrom;
+	To = NewTo;
 	return Moved;
+}
+
+void AVessel::GetResourceContainers(TArray<FCosmResourceContainer>& Out) const
+{
+	Out.Reset();
+	for (int32 Stage = CurrentStage; Stage < StageFuelKg.Num(); ++Stage)
+	{
+		const double Capacity = Stats.StageFuelCapacityKg.IsValidIndex(Stage)
+			? Stats.StageFuelCapacityKg[Stage] : 0.0;
+		Out.Add(CosmResources::MakeContainer(CosmResources::LFO(), Capacity,
+			StageFuelKg.IsValidIndex(Stage) ? StageFuelKg[Stage] : 0.0));
+	}
+	if (ElectricalBus.IsInstalled())
+	{
+		Out.Add(CosmResources::MakeContainer(CosmResources::EC(),
+			ElectricalBus.CapacityEC, ElectricalBus.ChargeEC));
+	}
 }
 
 FCosmVesselSystemsState AVessel::CaptureSystemsState() const

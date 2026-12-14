@@ -1,12 +1,13 @@
 # 06 · Resource System — 当前进度
 
-> 更新：2026-12-10
+> 更新：2026-12-14
 > 成熟度：Skeleton  
-> 完成度：80%
+> 完成度：85%
 
 ## 1. 已完成
 
 - 分级推进剂 `StageFuelKg` / `FuelKg`。
+- 通用资源基础层（S7a）：`FCosmResourceType` 注册表（LFO/MONO/EC）、`FCosmResourceContainer` 容量/守恒/转移、`AVessel::GetResourceContainers` 快照；对接燃料与电量调拨统一走 `CosmResources::TransferAmount`，与旧公式逐例一致。
 - RCS 喷口从所属级的推进剂池扣除实际喷射所需质量，空箱停止供料。无主发动机探测器在脉冲途中存读档后继续消耗剩余脉冲的推进剂。
 - 引擎质量流率 `Thrust / (Isp * g0) * dt`。
 - 燃料质量计入总质量、燃烧后质量下降。

@@ -19,8 +19,8 @@
 
 | ID | 任务 | 优先级 | 状态 | 依赖 | 验收 |
 |---|---|---|---|---|---|
-| RES-T07 | `FCosmResourceType` + 注册表 | P0 | TODO | 无 | 资源 ID/单位/密度统一 |
-| RES-T08 | `FCosmResourceContainer` | P0 | TODO | RES-T07 | 容量/流率/优先级；不变量测试 |
+| RES-T07 | `FCosmResourceType` + 注册表 | P0 | DONE | 无 | 资源 ID/单位/密度统一（S7a：`CosmResources`，内置 LFO/MONO/EC） |
+| RES-T08 | `FCosmResourceContainer` | P0 | DOING | RES-T07 | 容量与守恒不变量已测（S7a）；流率/优先级待补 |
 | RES-T09 | 飞船容器化（替代裸 `StageFuelKg`） | P0 | TODO | RES-T08 | 分级/分离/加注正确 |
 | RES-T10 | 电力容器/太阳能/消耗 | P1 | TODO | RES-T08 | EC 充放电；HUD |
 | RES-T11 | RCS 资源/姿态 | P1 | TODO | RES-T10 | RCS 推力/消耗 |

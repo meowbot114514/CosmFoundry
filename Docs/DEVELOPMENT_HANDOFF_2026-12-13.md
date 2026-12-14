@@ -21,6 +21,8 @@
 > **2026-12-14 追加：S6a 完成（W2 8 件 + 回收消费方）。** 目录 69 → 77 件：3 件隔热大底（2200 K）、3 顶伞（250/3500/6000 m²）、2 条着陆腿（18/22 m/s）。新增 `CosmRecovery` 纯函数模块，接入自动开伞（<2500 m、下降 >5 m/s、动压 <40 kPa）、伞阻力叠加、腿接触弹簧/阻尼缩放、隔热热流折减与 2200 K 过热阈值；`Vessel.RecoveryMath` / `Part.W2Recovery` / `Vessel.RecoveryCache` 覆盖。编辑器 137/137、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S6a 验证记录](Verification/S6A_RECOVERY_2026-12-14.md)。边界：现有伞仍 50 m²（§4.3 调参留待载人舱全程再入验收）、无引导伞/主伞分段与烧蚀、开伞状态未存档、手动开伞键未绑定；W3 2 件电源未做。
 >
 > **2026-12-14 追加：S6b 完成（W3 电源 + 开伞存档 + 手动键）。** 目录 77 → **79 件**（ROSTER 目标数量达成）：`battery_l` 2000 EC、`solar_l` 6 EC/s，`Part.W3Power` 验证总线容量 2100 EC、半满 1050 EC 与日照回充。开伞状态进入 `FCosmVesselSystemsState`，存档往返后仍在开伞；恢复时要求仍有伞面积。新增 `DeployChutes` 动作绑定 F6（P 保留给调试节点），控制器转发到受控/地图船，HUD 提示更新。编辑器 138/138、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S6b 验证记录](Verification/S6B_POWER_CHUTE_STATE_2026-12-14.md)。剩余：ROSTER §4.3 存量件调参与基线重录、W1 四台参考箭实飞、PART-T18 DataAsset/schema v2；下一步可进 S7 通用资源容器。
+>
+> **2026-12-14 追加：S7a 完成（资源容器基础层）。** 新增 `CosmResources`：`FCosmResourceType` 注册表（内置 LFO/MONO/EC）、`FCosmResourceContainer`（容量/转移/守恒）、`TransferAmount` 与 `MakeContainer`。对接燃料/电量调拨统一走容器数学（与旧公式 9 组用例逐项一致），`AVessel::GetResourceContainers` 生成“每级 LFO + 电总线 EC”的统一快照。存储仍是 `StageFuelKg`/电总线，全容器化留待 S7b。编辑器 140/140、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S7a 验证记录](Verification/S7A_RESOURCES_2026-12-14.md)。S7b 待做：容器数组替换 `StageFuelKg`、MONO 消费、流率/优先级、资源 HUD 与守恒断言。
 
 ## 接手工作区
 
