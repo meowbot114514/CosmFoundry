@@ -3,11 +3,19 @@
 #include "CosmArchTrace.h"
 #include "Performance/CosmPerf.h"
 
+#include "CosmBodyFrame.h"
+#include "CosmBodyRotation.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmTimeSubsystem.h"
 
 namespace
 {
+	/** 0 = elements are inertial; 1 = they are authored in the parent equator frame. */
+	static TAutoConsoleVariable<int32> CVarEquatorFrame(
+		TEXT("cosm.EquatorFrame"), 0,
+		TEXT("Rotate parent-relative elements by the parent spin (equator-frame authoring)."),
+		ECVF_Default);
+
 	struct FOrbitPerfMetrics
 	{
 		CosmPerf::FCosmPerfMetricHandle BodyCount = CosmPerf::RegisterMetric(
@@ -117,6 +125,22 @@ void UCosmOrbitSubsystem::ResolveBodyState(
 		OutVelMps = ParentVelMps;
 		return;
 	}
+	if (CVarEquatorFrame.GetValueOnGameThread() != 0
+		&& Parent->Info.RotationPeriodSec >= 1.0)
+	{
+		// Elements are authored in the parent's equator frame when the option
+		// is on: rotate the parent-relative state into the inertial frame and
+		// add the rotation's velocity contribution.
+		const FQuat Spin = FCosmBodyRotation::Evaluate(
+			Parent->Info.RotationPeriodSec, Parent->Info.AxialTiltDeg, UniverseTimeSec);
+		const FVector Omega = FCosmBodyFrame::AngularVelocityRadPerSec(
+			Parent->Info.RotationPeriodSec, Parent->Info.AxialTiltDeg);
+		const FVector RotatedPosM = Spin.RotateVector(State.PosM);
+		OutPosM = ParentPosM + RotatedPosM;
+		OutVelMps = ParentVelMps + Spin.RotateVector(State.VelMps)
+			+ FVector::CrossProduct(Omega, RotatedPosM);
+		return;
+	}
 	OutPosM = ParentPosM + State.PosM;
 	OutVelMps = ParentVelMps + State.VelMps;
 }
@@ -206,6 +230,8 @@ FCosmBodyHandle UCosmOrbitSubsystem::RegisterBody(const FCosmBodySpec& Spec)
 	Info.MaxAtmosphereWarpRate = Spec.MaxAtmosphereWarpRate;
 	Info.MaxSpaceWarpRate = Spec.MaxSpaceWarpRate;
 	Info.SafeWarpAltitudeM = Spec.SafeWarpAltitudeM;
+	Info.RotationPeriodSec = Spec.RotationPeriodSec;
+	Info.AxialTiltDeg = Spec.AxialTiltDeg;
 	if (Info.bHasSurface && Info.SafeWarpAltitudeM <= 0.0)
 	{
 		Info.SafeWarpAltitudeM = Info.AtmosphereTopM > 0.0 ? Info.AtmosphereTopM + 10000.0 : 50000.0;

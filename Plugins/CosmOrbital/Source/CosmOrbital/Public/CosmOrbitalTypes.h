@@ -109,6 +109,14 @@ struct FCosmBodySpec
 	/** Visual radius (m) for bodies rendered as spheres from space (stars). 0 = none. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
 	double VisualRadiusM = 0.0;
+
+	/** Sidereal rotation period (s). 0 = does not spin. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	double RotationPeriodSec = 0.0;
+
+	/** Axial tilt (deg) about local +X, matching FCosmBodyRotation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	double AxialTiltDeg = 0.0;
 };
 
 /** Read-only snapshot for UI / queries. */
@@ -182,4 +190,12 @@ struct FCosmBodyInfo
 	/** Visual radius (m) for star billboards/spheres; 0 = not rendered as a disk. */
 	UPROPERTY(BlueprintReadOnly, Category = "Body")
 	double VisualRadiusM = 0.0;
+
+	/** Sidereal rotation period (s); 0 = static. */
+	UPROPERTY(BlueprintReadOnly, Category = "Body")
+	double RotationPeriodSec = 0.0;
+
+	/** Axial tilt (deg) about local +X. */
+	UPROPERTY(BlueprintReadOnly, Category = "Body")
+	double AxialTiltDeg = 0.0;
 };

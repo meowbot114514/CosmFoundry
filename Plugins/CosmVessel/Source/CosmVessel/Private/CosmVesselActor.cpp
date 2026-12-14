@@ -1903,10 +1903,17 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	FVector TorqueLocalNm = ThrustTorqueLocalNm;
 	IntegrateRcs(SimSeconds, StepCenterLocalM, MassKg, AccelMps2, TorqueLocalNm);
 	bool bApplyAeroDamping = false;
-	// Aerodynamic forces. The atmosphere co-rotates with the body in this
-	// compact model, so the manual frame's relative velocity is the airspeed.
+	// Aerodynamic forces, evaluated against the air the vessel is moving through.
 	const double AltM = RelPosM.Size() - Info.SurfaceRadiusM;
-	AccelMps2 += SampleAeroAcceleration(Info, AltM, RelVelMps, MassKg, ThrustN, &LastAero);
+	// Air co-rotates with the surface: aero sees velocity relative to the
+	// atmosphere, not to the inertial frame. Zero when the planet is static.
+	FVector AirRelativeVelMps = RelVelMps;
+	if (CVarSurfaceCorotation.GetValueOnGameThread() != 0 && BodyAngularVelocity.SizeSquared() > 0.0)
+	{
+		AirRelativeVelMps -= FCosmBodyFrame::SurfaceVelocityMps(
+			UniPosM, Info.UniPosM, BodyAngularVelocity);
+	}
+	AccelMps2 += SampleAeroAcceleration(Info, AltM, AirRelativeVelMps, MassKg, ThrustN, &LastAero);
 	if (LastAero.DensityKgM3 > 0.0)
 	{
 		// Aero torque around the center of mass. The attitude input/SAS
