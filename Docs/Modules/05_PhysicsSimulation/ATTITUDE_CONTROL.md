@@ -283,7 +283,7 @@ UPROPERTY() FVector RateCommandLocalRad = FVector::ZeroVector;  // HUD/遥测
 | P1 ✅ | 加 `FCosmControlAuthority` + 合成力矩，SAS 改走完整分配+积分，保留 `bTorqueAttitude` 回退 | 无（数值等价） | 基线测试通过；新增"关 SAS 后不再自转" |
 | P2（部分 ✅） | 真实权限：摆角/CMG/RCS 权限模型、零件字段与严格模式开关；摇杆仍走运动学 | 严格模式下手感变化；默认保持合成助力 | `CosmFoundry.Vessel.ActuatorAuthority`；严格模式需基线重录后才能默认 |
 
-P2 进度（2026-12-13）：`CosmActuators` 已给出摆角/RCS/反作用轮的逐轴上限、电力与推进剂门槛、轮动量饱和与逐轴钳制；`StepAttitudeControl` 每次计算权限并在 HUD 显示 `AUTH`/`RW sat`。严格路径由 `cosm.ActuatorAuthority=1` 启用；默认仍为合成助力，因为实测默认收紧电力门槛会让 `Flight.InterplanetaryWindow` 与 `Flight.PadToDustmoon` 超时（指令舱初始 EC 为 0），且真实摆角权限比现行手感低约六个数量级，必须与基线重录、RCS 内容扩容一起切换。详见 [S3 验证记录](../../Verification/S3_ACTUATORS_2026-12-13.md)。
+P2 进度（2026-12-15）：`CosmActuators` 给出摆角/RCS/反作用轮的逐轴上限、电力与推进剂门槛、轮动量饱和与逐轴钳制；`StepAttitudeControl` 每次计算权限并在 HUD 显示 `AUTH`/`RW sat`。严格路径由 `cosm.ActuatorAuthority=1` 启用，`cosm.ActuatorAssist`（默认 60）放大可用力矩但保留全部资源门槛。默认仍为合成助力：把默认翻成严格后，着陆制导判“燃料不足”，且把助力放大到 1e5 仍同样失败——说明瓶颈在严格路径的力矩施加与制导耦合，不是权限大小，需要先重做着陆段的姿态/推力分配并重录基线。指令舱初始电量为 0 的问题已在同期修掉。详见 [S3 验证记录](../../Verification/S3_ACTUATORS_2026-12-13.md) 与 [S3b 状态](../../Verification/S3B_STRICT_STATUS_2026-12-15.md)。
 | P3 | 调参（kθ/kω/ω_max、CMG 数值）、HUD 权限条、遥测字段、重录基线 | 最终手感 | 手工飞完 M0–M4；`Tests/Stage0Baseline.md` 复跑 |
 
 P1 的"合成力矩"是关键：它把管线换掉但输出和现在完全一致，任何回归都能确定是管线问题而不是调参问题。

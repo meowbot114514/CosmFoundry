@@ -33,6 +33,16 @@
 
 namespace
 {
+	/**
+	 * Gameplay assist on actuator authority. Real gimbal/RCS torque is far below
+	 * the arcade handling the game shipped with; this factor keeps the strict
+	 * path (power, propellant, momentum limits all still enforced) flyable.
+	 */
+	static TAutoConsoleVariable<int32> CVarActuatorAssist(
+		TEXT("cosm.ActuatorAssist"), 60,
+		TEXT("Multiplier on available actuator torque when ActuatorAuthority is strict."),
+		ECVF_Default);
+
 	/** 0 = a resting vessel keeps zero velocity; 1 = it rides the spinning surface. */
 	static TAutoConsoleVariable<int32> CVarSurfaceCorotation(
 		TEXT("cosm.SurfaceCorotation"), 0,
@@ -482,7 +492,11 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 	PartFlexVelCm.Init(FVector::ZeroVector, PartBaseRelCm.Num());
 	AeroParts.Reset();
 	LastAero = FCosmAeroResult();
-	ElectricalBus.Configure(*VesselDefinition, CurrentStage, ElectricalBus.FillFraction());
+	// A brand-new hull starts with a full battery; later assemblies (staging,
+	// docking, fracture) keep the current fill fraction. Without this a freshly
+	// spawned pod had 0 EC, which gated SAS and every actuator behind charge.
+	const double BusFill = ElectricalBus.IsInstalled() ? ElectricalBus.FillFraction() : 1.0;
+	ElectricalBus.Configure(*VesselDefinition, CurrentStage, BusFill);
 	double LowestZ = TNumericLimits<double>::Max();
 	CrashToleranceMps = 8.0;
 
@@ -2566,7 +2580,7 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 	// flight baselines). Strict mode derives every axis from installed
 	// actuators, so power, propellant and torque limits are enforced.
 	Authority.MaxTorqueNm = bStrictActuators
-		? LastActuatorAuthority.MaxTorqueNm
+		? LastActuatorAuthority.MaxTorqueNm * static_cast<double>(CVarActuatorAssist.GetValueOnGameThread())
 		: InertiaDiagonalLocalKgM2 * CosmVesselSyntheticAngularAccelRadPerSec2;
 	const FVector RequestedTorque = CosmAttitude::TorqueCommand(
 		RateCmd, ManualAngularVelocityLocalRad,
