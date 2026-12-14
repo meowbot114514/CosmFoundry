@@ -492,7 +492,9 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Launching closes VAB"), Vab->IsInVab());
 		TestEqual(TEXT("Launched part count equals the editor's craft"), Vessel->GetPartStates().Num(), PartCount);
 		TestEqual(TEXT("Fresh vessel starts on stage zero"), Vessel->GetCurrentStage(), 0);
-		TestEqual(TEXT("Default full rocket uses the wet assembly centre"), Vessel->CenterOfMassLocalM.Z, 10.495849, 1.0e-5);
+		// Re-recorded 2026-12-15 after the ROSTER 4.3 retune (the nose cone is
+		// now 1.25 m / 100 kg instead of 1.5 m / 120 kg).
+		TestEqual(TEXT("Default full rocket uses the wet assembly centre"), Vessel->CenterOfMassLocalM.Z, 10.490220, 1.0e-5);
 		TestTrue(TEXT("Fresh vessel starts parked on the pad"), Vessel->IsLandedSleeping());
 		FVector Position;
 		FVector Velocity;
@@ -546,8 +548,9 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		const double UpperStageFuelKg = Vessel->GetStageFuelKgArray().IsValidIndex(1) ? Vessel->GetStageFuelKgArray()[1] : 0.0;
 		Controller.CosmStage();
 		TestEqual(TEXT("The launched craft can separate its first stage"), Vessel->GetCurrentStage(), 1);
+		// Re-recorded with the same 2026-12-15 ROSTER 4.3 retune as above.
 		TestEqual(TEXT("Staging computes a new wet centre for the surviving stack"),
-			Vessel->CenterOfMassLocalM.Z, 18.213983, 1.0e-5);
+			Vessel->CenterOfMassLocalM.Z, 18.204303, 1.0e-5);
 		TestTrue(TEXT("Separation retains the upper stage propellant"), UpperStageFuelKg > 0.0
 			&& Vessel->GetStageFuelKgArray().IsValidIndex(1)
 			&& FMath::IsNearlyEqual(Vessel->GetStageFuelKgArray()[1], UpperStageFuelKg));

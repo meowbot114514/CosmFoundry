@@ -236,6 +236,10 @@ public:
 	FVector GetLastAttitudeTorqueLocalNm() const { return LastAttitudeTorqueLocalNm; }
 	FVector GetWheelMomentumNms() const { return WheelMomentumNms; }
 	FVector GetAngularVelocityLocalRad() const { return ManualAngularVelocityLocalRad; }
+	/** Jettison the payload fairing as one event, independent of staging. */
+	bool JettisonFairings();
+	bool HasFairing() const;
+
 	/** Recovery: open the canopies when the vessel still has them. */
 	bool DeployParachutes();
 	bool AreParachutesDeployed() const { return bParachutesDeployed; }

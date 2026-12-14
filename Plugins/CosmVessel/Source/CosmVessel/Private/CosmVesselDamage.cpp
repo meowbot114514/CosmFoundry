@@ -81,3 +81,83 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 	}
 	if (GEngine && IsPlayerControlled()) { GEngine->AddOnScreenDebugMessage(-1, 6.0f, FColor::Red, Report); }
 }
+
+bool AVessel::HasFairing() const
+{
+	if (!VesselDefinition) { return false; }
+	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+	{
+		if (Instance.Part && Instance.Part->bFairing && Instance.Stage >= CurrentStage) { return true; }
+	}
+	return false;
+}
+
+bool AVessel::JettisonFairings()
+{
+	if (!VesselDefinition || IsDocked() || HasImpactDamage()) { return false; }
+	UWorld* World = GetWorld();
+	if (!World) { return false; }
+	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	// Frame velocity is a nicety: without it the shroud still leaves with the
+	// vessel's own body-relative velocity (tests and bare worlds have no bodies).
+	FCosmBodyInfo Frame;
+	const bool bHaveFrame = Orbit
+		&& Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, Frame);
+
+	TArray<int32> FairingIndices;
+	for (int32 Index = 0; Index < VesselDefinition->Parts.Num(); ++Index)
+	{
+		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[Index];
+		if (Instance.Part && Instance.Part->bFairing && Instance.Stage >= CurrentStage)
+		{
+			FairingIndices.Add(Index);
+		}
+	}
+	if (FairingIndices.IsEmpty()) { return false; }
+
+	// Spawn every shroud as debris before touching the definition, so a failed
+	// spawn leaves the vessel intact and the event can be retried.
+	TArray<ACosmDebris*> Spawned;
+	for (const int32 Index : FairingIndices)
+	{
+		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[Index];
+		UStaticMesh* Mesh = CosmVesselAssembler::GetPartMesh(*Instance.Part);
+		if (!Mesh) { continue; }
+		const FTransform Transform = Instance.RelTransform * GetActorTransform();
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ACosmDebris* Debris = World->SpawnActor<ACosmDebris>(ACosmDebris::StaticClass(), Transform, Params);
+		if (!Debris)
+		{
+			for (ACosmDebris* Already : Spawned) { if (Already) { Already->Destroy(); } }
+			return false;
+		}
+		// The two halves leave sideways, never along the stack axis.
+		const FVector OffsetM = GetActorQuat().RotateVector(Instance.RelTransform.GetLocation() / 100.0);
+		const FVector Radial = FVector(OffsetM.X, OffsetM.Y, 0.0).GetSafeNormal();
+		const FVector SideDir = Radial.IsNearlyZero() ? GetActorRightVector() : Radial;
+		const FVector SeparationMps = SideDir * 4.0
+			+ FVector::CrossProduct(GetActorQuat().RotateVector(ManualAngularVelocityLocalRad), OffsetM);
+		const double MassKg = FMath::Max(Instance.Part->Physics.DryMassKg, 0.1);
+		Debris->InitDebris(ManualBody, Transform, UniPosM + OffsetM,
+			(bHaveFrame ? Frame.UniVelMps : FVector::ZeroVector) + ManualRelVelMps + SeparationMps, Mesh, nullptr,
+			Transform.GetScale3D(), MassKg);
+		Spawned.Add(Debris);
+	}
+	if (Spawned.IsEmpty()) { return false; }
+
+	UVesselDefinition* Survivor = NewObject<UVesselDefinition>(this);
+	Survivor->Parts = VesselDefinition->Parts;
+	for (int32 Index = FairingIndices.Num() - 1; Index >= 0; --Index)
+	{
+		Survivor->Parts.RemoveAt(FairingIndices[Index]);
+	}
+	VesselDefinition = Survivor;
+	BuildModularAssembly();
+	if (GEngine && IsPlayerControlled())
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 4.0f, FColor::Cyan,
+			FString::Printf(TEXT("FAIRING JETTISONED  %d shroud(s) released"), Spawned.Num()));
+	}
+	return true;
+}

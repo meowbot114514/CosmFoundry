@@ -90,6 +90,7 @@ void UCosmInputRouterComponent::RegisterDefaultMappings()
 	AddAction("Jump", EKeys::SpaceBar);
 	// F6 keeps the canopy key off P, which stays the debug node binding.
 	AddAction("DeployChutes", EKeys::F6);
+	AddAction("JettisonFairing", EKeys::F9);
 
 	// Shift+T / Ctrl+T are distinguished inside the T handler. Shift+N is
 	// handled by OnDebugReentry; no second action is bound to either key.
@@ -182,6 +183,7 @@ void UCosmInputRouterComponent::BindActions(UInputComponent& Input) const
 	Input.BindAction(TEXT("VesselCutThrottle"), IE_Pressed, Controller, &ACosmPlayerController::OnMapVesselCutThrottle);
 	Input.BindAction(TEXT("Jump"), IE_Pressed, Controller, &ACosmPlayerController::OnMapVesselStage);
 	Input.BindAction(TEXT("DeployChutes"), IE_Pressed, Controller, &ACosmPlayerController::OnDeployChutes);
+	Input.BindAction(TEXT("JettisonFairing"), IE_Pressed, Controller, &ACosmPlayerController::OnJettisonFairing);
 	Input.BindAction(TEXT("ToggleManualPhysics"), IE_Pressed, Controller, &ACosmPlayerController::OnMapVesselToggleManual);
 	// One binding owns T. Shift is inspected in the handler: a separate
 	// Shift+T action fired together with plain T and toggled SAS off while

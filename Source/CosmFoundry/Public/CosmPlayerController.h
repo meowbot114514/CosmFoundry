@@ -572,6 +572,8 @@ protected:
 	void OnMapVesselStage();
 	/** Open the canopies on the controlled or map vessel. */
 	void OnDeployChutes();
+	/** Drop the payload fairing without staging. */
+	void OnJettisonFairing();
 	void OnMapVesselToggleManual();
 	void OnMapVesselToggleSas();
 	void OnMapVesselCycleSas();

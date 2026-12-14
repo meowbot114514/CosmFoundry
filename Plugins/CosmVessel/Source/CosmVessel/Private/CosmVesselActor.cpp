@@ -2845,7 +2845,7 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 
 	GEngine->AddOnScreenDebugMessage(
 		8, 0.0f, FColor(180, 195, 215),
-		TEXT("[W/S] throttle  [X] cut  [A/D] tilt  [Up/Down] pitch  [Left/Right] yaw  [Hold LMB/RMB] look  [Z] manual/rails  [Space] stage  [T] SAS  [Shift+T] mode  [F6] chutes"));
+		TEXT("[W/S] throttle  [X] cut  [A/D] tilt  [Up/Down] pitch  [Left/Right] yaw  [Hold LMB/RMB] look  [Z] manual/rails  [Space] stage  [T] SAS  [Shift+T] mode  [F6] chutes  [F9] fairing"));
 
 	FString SasLine = FString::Printf(TEXT("SAS  %s%s"), *GetSasModeName(),
 		SasMode == ECosmVesselSasMode::Off
