@@ -84,4 +84,12 @@ namespace CosmResources
 
 	/** Make a container with the resource's default unit and a capacity. */
 	COSMVESSEL_API FCosmResourceContainer MakeContainer(FName TypeId, double Capacity, double Amount = 0.0);
+
+	/** Total amount (and capacity) of one resource across a container list. */
+	COSMVESSEL_API void SumAmount(
+		TConstArrayView<FCosmResourceContainer> Containers, FName TypeId,
+		double& OutAmount, double& OutCapacity);
+
+	/** True when every container is finite, non-negative and within capacity. */
+	COSMVESSEL_API bool AreConsistent(TConstArrayView<FCosmResourceContainer> Containers);
 }

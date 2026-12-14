@@ -2854,6 +2854,32 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 				Hull, GetChargeEC(), GetChargeCapacityEC(), ElectricalBus.GenerationECPerSec, ElectricalBus.DrawECPerSec, DockedHulls.Num()));
 	}
 
+	// Resource snapshot: one compact line for every active stage pool plus the
+	// bus, so fuel, charge and canopy state are readable without opening panels.
+	{
+		TArray<FCosmResourceContainer> Containers;
+		GetResourceContainers(Containers);
+		FString ResourceLine;
+		for (const FCosmResourceContainer& Container : Containers)
+		{
+			ResourceLine += FString::Printf(TEXT("%s %.0f/%.0f (%.0f%%)  "),
+				Container.TypeId == CosmResources::EC() ? TEXT("EC") : TEXT("LFO"),
+				Container.Amount, Container.Capacity, Container.GetFraction() * 100.0);
+		}
+		if (ParachuteAreaM2 > 0.0)
+		{
+			ResourceLine += FString::Printf(TEXT("CHUTE %.0f m2%s  legs %d  shield %.0f%%"),
+				ParachuteAreaM2, bParachutesDeployed ? TEXT(" OPEN") : TEXT(""),
+				ActiveLegCount, HeatShieldCoverage * 100.0);
+		}
+		if (!ResourceLine.IsEmpty())
+		{
+			GEngine->AddOnScreenDebugMessage(411, 0.0f,
+				CosmResources::AreConsistent(Containers) ? FColor(150, 215, 185) : FColor::Red,
+				FString::Printf(TEXT("RESOURCES  %s"), *ResourceLine.TrimEnd()));
+		}
+	}
+
 	const double CurrentMassKg = GetWetMassKg();
 	const double CurrentTWR = MaxThrustN / (CurrentMassKg * 9.80665);
 	const FString FuelText = CosmCheats::bInfiniteFuel

@@ -142,3 +142,35 @@ FCosmResourceContainer CosmResources::MakeContainer(FName TypeId, double Capacit
 	Container.Amount = FMath::Clamp(Amount, 0.0, Container.Capacity);
 	return Container;
 }
+
+void CosmResources::SumAmount(
+	TConstArrayView<FCosmResourceContainer> Containers, FName TypeId,
+	double& OutAmount, double& OutCapacity)
+{
+	OutAmount = 0.0;
+	OutCapacity = 0.0;
+	for (const FCosmResourceContainer& Container : Containers)
+	{
+		if (Container.TypeId != TypeId || !FMath::IsFinite(Container.Amount) || !FMath::IsFinite(Container.Capacity))
+		{
+			continue;
+		}
+		OutAmount += Container.Amount;
+		OutCapacity += Container.Capacity;
+	}
+}
+
+bool CosmResources::AreConsistent(TConstArrayView<FCosmResourceContainer> Containers)
+{
+	for (const FCosmResourceContainer& Container : Containers)
+	{
+		const bool bFinite = FMath::IsFinite(Container.Amount) && FMath::IsFinite(Container.Capacity);
+		const bool bInRange = Container.Amount >= 0.0 && Container.Capacity >= 0.0
+			&& Container.Amount <= Container.Capacity + 1.0e-6;
+		if (!bFinite || !bInRange || !Container.IsValid())
+		{
+			return false;
+		}
+	}
+	return true;
+}

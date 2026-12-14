@@ -23,6 +23,8 @@
 > **2026-12-14 追加：S6b 完成（W3 电源 + 开伞存档 + 手动键）。** 目录 77 → **79 件**（ROSTER 目标数量达成）：`battery_l` 2000 EC、`solar_l` 6 EC/s，`Part.W3Power` 验证总线容量 2100 EC、半满 1050 EC 与日照回充。开伞状态进入 `FCosmVesselSystemsState`，存档往返后仍在开伞；恢复时要求仍有伞面积。新增 `DeployChutes` 动作绑定 F6（P 保留给调试节点），控制器转发到受控/地图船，HUD 提示更新。编辑器 138/138、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S6b 验证记录](Verification/S6B_POWER_CHUTE_STATE_2026-12-14.md)。剩余：ROSTER §4.3 存量件调参与基线重录、W1 四台参考箭实飞、PART-T18 DataAsset/schema v2；下一步可进 S7 通用资源容器。
 >
 > **2026-12-14 追加：S7a 完成（资源容器基础层）。** 新增 `CosmResources`：`FCosmResourceType` 注册表（内置 LFO/MONO/EC）、`FCosmResourceContainer`（容量/转移/守恒）、`TransferAmount` 与 `MakeContainer`。对接燃料/电量调拨统一走容器数学（与旧公式 9 组用例逐项一致），`AVessel::GetResourceContainers` 生成“每级 LFO + 电总线 EC”的统一快照。存储仍是 `StageFuelKg`/电总线，全容器化留待 S7b。编辑器 140/140、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S7a 验证记录](Verification/S7A_RESOURCES_2026-12-14.md)。S7b 待做：容器数组替换 `StageFuelKg`、MONO 消费、流率/优先级、资源 HUD 与守恒断言。
+>
+> **2026-12-14 追加：S7b 完成（资源守恒 + 飞船资源行）。** 新增 `CosmResources::SumAmount` / `AreConsistent`；调试 HUD 增加 `RESOURCES` 行，逐级显示 LFO、EC、伞/腿/隔热状态，容器不一致时标红。`CosmFoundry.Vessel.ResourceConservation` 覆盖分离（5200 kg / 450 EC 不变）、跨船调拨拒绝不丢料、容器与旧字段一致、600 s 时间加速只扣待机电量、阶段恢复保持燃料与电量。编辑器 141/141、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S7b 验证记录](Verification/S7B_RESOURCE_CONSERVATION_2026-12-14.md)。仍未做：用容器数组替换 `StageFuelKg`（高风险，需与存量基线一起验收）、MONO 与 RCS 专用推进剂、专用资源面板。
 
 ## 接手工作区
 
