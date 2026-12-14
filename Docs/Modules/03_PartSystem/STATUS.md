@@ -2,7 +2,7 @@
 
 > 更新于 2026-12-14
 > 成熟度：Alpha  
-> 完成度：68%
+> 完成度：75%
 
 ## 1. 已完成
 
@@ -12,7 +12,7 @@
 - 旧档兼容：schema ≤ 6 的零件快照仍以 flat 字段（`dryMassKg`/`meshScaleM`/`shape`/`tint`/`wingAreaM2`/`liftCoefficient`）保存，读档按 transient 字段导入后由 `MigrateLegacyConfig()` 迁移到新配置；新快照写 `Visual`/`Physics` 与 `bConfigMigrated`，不会再次迁移。
 - 接地间隙改由物理碰撞代理计算（`CosmVesselAssembler::ComputeGroundContactClearanceM`），不再取决于渲染网格。
 - `FCosmAttachNode` 顶/底/径向挂点数据。
-- `CosmVesselPartCatalog` 代码目录，**69 个零件 ID**：48 个基础件 + W1 的 21 件（微探针、Mk3 舱、S/M/XL 油箱与发动机、鼻锥/适配器/大小分离器/整流罩/径向分离器/重型尾翼、大对接口、XL RCS）。W1 清单见 [ROSTER 4.2](ROSTER.md)，验收见 `CosmFoundry.Part.W1Catalog`。
+- `CosmVesselPartCatalog` 代码目录，**77 个零件 ID**：48 个基础件 + W1 的 21 件（微探针、Mk3 舱、S/M/XL 油箱与发动机、鼻锥/适配器/大小分离器/整流罩/径向分离器/重型尾翼、大对接口、XL RCS）。W1 清单见 [ROSTER 4.2](ROSTER.md)，验收见 `CosmFoundry.Part.W1Catalog`。
 - `FCosmAntennaSpec` 天线频段/功率/增益/带宽/中继/距离；4 种信号部件。
 - `bFairing` 独立标记；整流罩与降落伞作为释放事件进入 VAB 释放序列。
 - `FCosmVesselPartInstance` 零件实例（定义 + 变换 + stage）。

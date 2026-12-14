@@ -28,6 +28,9 @@ namespace
 		bool bLeg = false;
 		int32 Cost = 0;
 		bool bFairing = false;
+		double ParachuteAreaM2 = 0.0;
+		double CrashToleranceMps = 8.0;
+		bool bHeatShield = false;
 	};
 
 	const TArray<FPartSeed>& Seeds()
@@ -266,6 +269,40 @@ namespace
 			{ TEXT("rcs_thruster_l"), TEXT("RCS Block XL"), EPartCategory::Utility,
 				ECosmPartShape::Cube, 40.0, FVector(0.4, 0.4, 0.4), 0.0, 0.0, 300.0,
 				0.0, 0.0, 0, 0.0, 0.0, 2000.0, 0.0, false, false, false, false, 700 },
+
+			// ---------------- W2 recovery chain (ROSTER 4.2, 8 parts) ----------------
+			// Heat shields: cut stagnation heat and survive a hot entry.
+			{ TEXT("heat_shield_s"), TEXT("1.25 m Heat Shield"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 280.0, FVector(1.25, 1.25, 0.4), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 900,
+				false, 0.0, 8.0, true },
+			{ TEXT("heat_shield_m"), TEXT("2.5 m Heat Shield"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 1000.0, FVector(2.5, 2.5, 0.5), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 1600,
+				false, 0.0, 8.0, true },
+			{ TEXT("heat_shield_xl"), TEXT("3.75 m Heat Shield"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 2200.0, FVector(3.75, 3.75, 0.6), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 2800,
+				false, 0.0, 8.0, true },
+			// Parachutes: rated canopy area drives the drag term.
+			{ TEXT("parachute_s"), TEXT("Mk10 Parachute"), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 60.0, FVector(0.625, 0.625, 0.6), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, true, false, false, false, 400, false, 250.0 },
+			{ TEXT("parachute_l"), TEXT("Mk25-XL Chute"), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 300.0, FVector(2.5, 2.5, 1.6), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, true, false, false, false, 900, false, 3500.0 },
+			{ TEXT("parachute_xl"), TEXT("Mk40 Heavy Chute"), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 600.0, FVector(3.75, 3.75, 2.0), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, true, false, false, false, 1500, false, 6000.0 },
+			// Landing legs: taller tolerance plus a softer contact spring.
+			{ TEXT("landing_leg_m"), TEXT("LT-2 Landing Leg"), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 250.0, FVector(0.4, 0.4, 2.0), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, true, 600,
+				false, 0.0, 18.0 },
+			{ TEXT("landing_leg_xl"), TEXT("LT-3 Heavy Leg"), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 500.0, FVector(0.5, 0.5, 2.8), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, true, 1100,
+				false, 0.0, 22.0 },
 		};
 		return Data;
 	}
@@ -400,15 +437,18 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		}
 		Part->ScienceValue = Seed.Science;
 		Part->bParachute = Seed.bParachute;
-		Part->ParachuteDragAreaM2 = Seed.bParachute ? 50.0 : 0.0;
+		Part->ParachuteDragAreaM2 = Seed.bParachute
+			? (Seed.ParachuteAreaM2 > 0.0 ? Seed.ParachuteAreaM2 : 50.0) : 0.0;
+		Part->bHeatShield = Seed.bHeatShield;
 		Part->bDecoupler = Seed.bDecoupler;
 		Part->bFairing = Seed.bFairing;
 		Part->bStrut = Seed.bStrut;
 		Part->bLandingLeg = Seed.bLeg;
 		Part->bSolar = Seed.Solar > 0.0;
 		Part->Cost = Seed.Cost;
-		Part->CrashToleranceMps = Seed.bLeg ? 15.0 : 8.0;
-		Part->MaxTemperatureK = Seed.bParachute ? 900.0 : 1200.0;
+		Part->CrashToleranceMps = Seed.bLeg
+			? FMath::Max(Seed.CrashToleranceMps, 15.0) : Seed.CrashToleranceMps;
+		Part->MaxTemperatureK = Seed.bHeatShield ? 2200.0 : (Seed.bParachute ? 900.0 : 1200.0);
 		// Actuators: stock engines gimbal their thrust vector, command parts
 		// carry a three-axis reaction wheel sized by dry mass.
 		if (Seed.Category == EPartCategory::Engine)

@@ -1,0 +1,202 @@
+// Recovery consumers (handoff 2026-12-13, S6a).
+//
+// Parachutes, landing legs and heat shields used to be catalog flags with no
+// reader. This test pins the pure recovery math and that a vessel actually
+// caches the canopy area, leg count and shield coverage from its active parts.
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+
+#include "CosmRecovery.h"
+#include "CosmVesselActor.h"
+#include "CosmVesselPartCatalog.h"
+#include "CosmVesselTypes.h"
+#include "Engine/World.h"
+#include "Misc/ScopeExit.h"
+
+namespace
+{
+	constexpr EAutomationTestFlags RecoveryTestFlags =
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmRecoveryMathTest,
+	"CosmFoundry.Vessel.RecoveryMath",
+	RecoveryTestFlags)
+
+bool FCosmRecoveryMathTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	TestTrue(TEXT("A low fast descent opens the chute"),
+		CosmRecovery::ShouldDeployParachutes(1000.0, -20.0, 10000.0));
+	TestFalse(TEXT("A high descent keeps the chute packed"),
+		CosmRecovery::ShouldDeployParachutes(5000.0, -20.0, 500.0));
+	TestFalse(TEXT("Climbing never opens the chute"),
+		CosmRecovery::ShouldDeployParachutes(1000.0, 20.0, 10000.0));
+	TestFalse(TEXT("Excessive dynamic pressure tears the canopy"),
+		CosmRecovery::ShouldDeployParachutes(1000.0, -20.0, 60000.0));
+
+	const double DragN = CosmRecovery::ChuteDragN(1.225, 50.0, 250.0);
+	AddInfo(FString::Printf(TEXT("Chute drag at 50 m/s, 250 m2: %.1f N"), DragN));
+	TestTrue(TEXT("Chute drag matches 0.5 rho v^2 A Cd"),
+		FMath::IsNearlyEqual(DragN, 0.5 * 1.225 * 2500.0 * 250.0 * 1.2, 1.0e-6));
+	TestTrue(TEXT("A stationary canopy makes no force"),
+		FMath::IsNearlyZero(CosmRecovery::ChuteDragN(1.225, 0.0, 250.0)));
+
+	TestTrue(TEXT("A bare hull keeps the full heat load"), FMath::IsNearlyEqual(CosmRecovery::HeatFluxScale(0.0), 1.0));
+	TestTrue(TEXT("A full shield removes 65 percent of the heat"),
+		FMath::IsNearlyEqual(CosmRecovery::HeatFluxScale(1.0), 0.35));
+	TestTrue(TEXT("Coverage clamps above one"), FMath::IsNearlyEqual(CosmRecovery::HeatFluxScale(2.0), 0.35));
+
+	TestTrue(TEXT("Gear softens the spring and stiffens the damper"),
+		FMath::IsNearlyEqual(CosmRecovery::LegSpringScale(true), 0.45)
+		&& FMath::IsNearlyEqual(CosmRecovery::LegDampingScale(true), 1.35));
+	TestTrue(TEXT("A hull without gear keeps the stock contact"),
+		FMath::IsNearlyEqual(CosmRecovery::LegSpringScale(false), 1.0)
+		&& FMath::IsNearlyEqual(CosmRecovery::LegDampingScale(false), 1.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmRecoveryCatalogTest,
+	"CosmFoundry.Part.W2Recovery",
+	RecoveryTestFlags)
+
+bool FCosmRecoveryCatalogTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UObject* Outer = GetTransientPackage();
+	struct FChuteExpect { const TCHAR* Id; double AreaM2; };
+	const FChuteExpect Chutes[] = {
+		{TEXT("parachute_s"), 250.0},
+		{TEXT("parachute_l"), 3500.0},
+		{TEXT("parachute_xl"), 6000.0}
+	};
+	for (const FChuteExpect& Expected : Chutes)
+	{
+		const UPartDefinition* Chute = CosmPartCatalog::CreatePart(Outer, FName(Expected.Id));
+		TestTrue(*FString::Printf(TEXT("%s is a rated canopy"), Expected.Id),
+			Chute && Chute->bParachute
+			&& FMath::IsNearlyEqual(Chute->ParachuteDragAreaM2, Expected.AreaM2));
+	}
+
+	struct FLegExpect { const TCHAR* Id; double ToleranceMps; };
+	const FLegExpect Legs[] = {
+		{TEXT("landing_leg_m"), 18.0},
+		{TEXT("landing_leg_xl"), 22.0}
+	};
+	for (const FLegExpect& Expected : Legs)
+	{
+		const UPartDefinition* Leg = CosmPartCatalog::CreatePart(Outer, FName(Expected.Id));
+		TestTrue(*FString::Printf(TEXT("%s carries a landing tolerance"), Expected.Id),
+			Leg && Leg->bLandingLeg
+			&& FMath::IsNearlyEqual(Leg->CrashToleranceMps, Expected.ToleranceMps));
+	}
+
+	struct FShieldExpect { const TCHAR* Id; double DiameterM; };
+	const FShieldExpect Shields[] = {
+		{TEXT("heat_shield_s"), 1.25},
+		{TEXT("heat_shield_m"), 2.5},
+		{TEXT("heat_shield_xl"), 3.75}
+	};
+	for (const FShieldExpect& Expected : Shields)
+	{
+		const UPartDefinition* Shield = CosmPartCatalog::CreatePart(Outer, FName(Expected.Id));
+		TestTrue(*FString::Printf(TEXT("%s is a 2200 K shield"), Expected.Id),
+			Shield && Shield->bHeatShield
+			&& FMath::IsNearlyEqual(Shield->MaxTemperatureK, 2200.0)
+			&& FMath::IsNearlyEqual(Shield->Physics.SizeM.X, Expected.DiameterM));
+		TestFalse(*FString::Printf(TEXT("%s does not pretend to be a chute"), Expected.Id),
+			Shield && Shield->bParachute);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmRecoveryVesselTest,
+	"CosmFoundry.Vessel.RecoveryCache",
+	RecoveryTestFlags)
+
+bool FCosmRecoveryVesselTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	AVessel* Vessel = World->SpawnActor<AVessel>();
+	if (!TestNotNull(TEXT("Recovery vessel"), Vessel))
+	{
+		return false;
+	}
+	UVesselDefinition* Craft = NewObject<UVesselDefinition>(Vessel);
+	auto Add = [Craft](const TCHAR* Id, int32 Stage, const FVector& OffsetM)
+	{
+		UPartDefinition* Part = CosmPartCatalog::CreatePart(Craft, FName(Id));
+		if (!Part)
+		{
+			return false;
+		}
+		FCosmVesselPartInstance& Instance = Craft->Parts.AddDefaulted_GetRef();
+		Instance.Part = Part;
+		Instance.Stage = Stage;
+		Instance.RelTransform = FTransform(FQuat::Identity, OffsetM * 100.0, Part->GetVisualScaleM());
+		return true;
+	};
+	bool bBuilt = Add(TEXT("tank_m_short"), 0, FVector(0.0, 0.0, 0.0));
+	bBuilt &= Add(TEXT("engine_terrier"), 0, FVector(0.0, 0.0, -1.6));
+	bBuilt &= Add(TEXT("heat_shield_m"), 0, FVector(0.0, 0.0, -2.4));
+	bBuilt &= Add(TEXT("landing_leg_m"), 0, FVector(1.2, 0.0, -2.2));
+	bBuilt &= Add(TEXT("parachute_s"), 1, FVector(0.0, 0.0, 2.0));
+	bBuilt &= Add(TEXT("pod_mk1"), 1, FVector(0.0, 0.0, 3.2));
+	if (!TestTrue(TEXT("The recovery fixture builds"), bBuilt))
+	{
+		return false;
+	}
+	Vessel->ApplyCraftDefinition(Craft);
+
+	AddInfo(FString::Printf(TEXT("Recovery cache: chute %.0f m2, legs %d, shield coverage %.2f"),
+		Vessel->GetParachuteAreaM2(), Vessel->GetActiveLegCount(), Vessel->GetHeatShieldCoverage()));
+	TestTrue(TEXT("The canopy area comes from the installed chute"),
+		FMath::IsNearlyEqual(Vessel->GetParachuteAreaM2(), 250.0));
+	TestEqual(TEXT("The leg count comes from the installed gear"), Vessel->GetActiveLegCount(), 1);
+	TestTrue(TEXT("The heat shield covers the stack cross-section"),
+		Vessel->GetHeatShieldCoverage() > 0.9);
+	TestFalse(TEXT("Chutes start packed"), Vessel->AreParachutesDeployed());
+	TestTrue(TEXT("Deploying opens the packed canopy"), Vessel->DeployParachutes());
+	TestTrue(TEXT("The canopy stays deployed"), Vessel->AreParachutesDeployed());
+	TestFalse(TEXT("A second deploy is a no-op"), Vessel->DeployParachutes());
+
+	// A craft without a canopy has no recovery authority at all.
+	AVessel* Bare = World->SpawnActor<AVessel>();
+	if (!TestNotNull(TEXT("Bare recovery vessel"), Bare))
+	{
+		return false;
+	}
+	UVesselDefinition* BareCraft = NewObject<UVesselDefinition>(Bare);
+	UPartDefinition* BarePart = CosmPartCatalog::CreatePart(BareCraft, TEXT("pod_mk1"));
+	if (!TestNotNull(TEXT("Bare craft part"), BarePart))
+	{
+		return false;
+	}
+	FCosmVesselPartInstance& BareInstance = BareCraft->Parts.AddDefaulted_GetRef();
+	BareInstance.Part = BarePart;
+	BareInstance.Stage = 0;
+	BareInstance.RelTransform = FTransform(FQuat::Identity, FVector::ZeroVector, BarePart->GetVisualScaleM());
+	Bare->ApplyCraftDefinition(BareCraft);
+	TestTrue(TEXT("A craft without a canopy has no chute area"), FMath::IsNearlyZero(Bare->GetParachuteAreaM2()));
+	TestFalse(TEXT("A craft without a canopy cannot deploy"), Bare->DeployParachutes());
+	TestEqual(TEXT("A plain pod has no landing gear"), Bare->GetActiveLegCount(), 0);
+	TestTrue(TEXT("A plain pod has no shield coverage"), FMath::IsNearlyZero(Bare->GetHeatShieldCoverage()));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

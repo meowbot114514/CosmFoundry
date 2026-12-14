@@ -387,6 +387,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aero")
 	bool bParachute = false;
 
+	/** Ablative heat shield: cuts stagnation heat and survives a hot reentry. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aero")
+	bool bHeatShield = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aero")
 	double ParachuteDragAreaM2 = 0.0;
 

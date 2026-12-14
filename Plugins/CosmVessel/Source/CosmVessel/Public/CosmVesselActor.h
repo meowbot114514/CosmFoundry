@@ -233,6 +233,12 @@ public:
 	FVector GetLastAttitudeTorqueLocalNm() const { return LastAttitudeTorqueLocalNm; }
 	FVector GetWheelMomentumNms() const { return WheelMomentumNms; }
 	FVector GetAngularVelocityLocalRad() const { return ManualAngularVelocityLocalRad; }
+	/** Recovery: open the canopies when the vessel still has them. */
+	bool DeployParachutes();
+	bool AreParachutesDeployed() const { return bParachutesDeployed; }
+	double GetParachuteAreaM2() const { return ParachuteAreaM2; }
+	int32 GetActiveLegCount() const { return ActiveLegCount; }
+	double GetHeatShieldCoverage() const { return HeatShieldCoverage; }
 	const FCosmInertiaTensor& GetInertiaTensorLocalKgM2() const { return InertiaTensorLocalKgM2; }
 	const FCosmInertiaTensor& GetInverseInertiaTensorLocalKgM2() const { return InverseInertiaTensorLocalKgM2; }
 	/** Body-relative velocity used by saves, handoff and separation recoil. */
@@ -615,6 +621,11 @@ protected:
 	double CachedWheelTorqueNm = 0.0;
 	double CachedWheelMomentumNms = 0.0;
 	double LastAppliedThrustN = 0.0;
+	double ParachuteAreaM2 = 0.0;
+	int32 ActiveLegCount = 0;
+	double HeatShieldCoverage = 0.0;
+	double HullMaxTemperatureK = 1500.0;
+	bool bParachutesDeployed = false;
 	FVector StageThrustCenterLocalM = FVector::ZeroVector;
 	FVector ThrustTorqueLocalNm = FVector::ZeroVector;
 	FVector EngineDeltaVMps = FVector::ZeroVector;
@@ -626,6 +637,8 @@ protected:
 	void IntegrateRcs(double SimSec, const FVector& WetCenterM, double MassKg, FVector& AccelMps2, FVector& TorqueLocalNm);
 	/** Rebuild the cached gimbal/wheel capability after an assembly or stage change. */
 	void RebuildActuatorCache();
+	/** Rebuild the recovery cache (chute area, legs, shield coverage) after assembly changes. */
+	void RebuildRecoveryCache();
 	/** Authority the installed actuators can produce right now (power/fuel gated). */
 	FCosmActuatorAuthority BuildActuatorAuthority() const;
 	FVector ManualAngularVelocityLocalRad = FVector::ZeroVector;

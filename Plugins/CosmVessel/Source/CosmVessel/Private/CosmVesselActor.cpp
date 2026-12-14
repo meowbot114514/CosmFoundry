@@ -21,6 +21,7 @@
 #include "CosmDebris.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "CosmKepler.h"
+#include "CosmRecovery.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmTimeSubsystem.h"
@@ -660,6 +661,7 @@ void AVessel::ApplyStats()
 	BuildMassDistributions();
 	UpdatePhysicsMass();
 	RebuildActuatorCache();
+	RebuildRecoveryCache();
 }
 
 void FCosmMassDistribution::Add(double AddedMassKg, const FVector& AddedCenterM, const FCosmInertiaTensor& AddedInertiaKgM2)
@@ -817,6 +819,63 @@ void AVessel::RebuildActuatorCache()
 		}
 	}
 	WheelMomentumNms = WheelMomentumNms.GetClampedToMaxSize(CachedWheelMomentumNms);
+}
+
+bool AVessel::DeployParachutes()
+{
+	if (bParachutesDeployed || ParachuteAreaM2 <= 0.0)
+	{
+		return false;
+	}
+	bParachutesDeployed = true;
+	if (GEngine && IsPlayerControlled())
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 4.0f, FColor::Cyan,
+			FString::Printf(TEXT("CHUTES DEPLOYED  %.0f m2 canopy"), ParachuteAreaM2));
+	}
+	return true;
+}
+
+void AVessel::RebuildRecoveryCache()
+{
+	ParachuteAreaM2 = 0.0;
+	ActiveLegCount = 0;
+	HeatShieldCoverage = 0.0;
+	HullMaxTemperatureK = 1500.0;
+	double ShieldAreaM2 = 0.0;
+	double MaxCrossSectionM2 = 0.0;
+	if (VesselDefinition)
+	{
+		for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+		{
+			const UPartDefinition* Part = Instance.Part;
+			if (!Part || Instance.Stage < CurrentStage)
+			{
+				continue;
+			}
+			if (Part->bParachute)
+			{
+				ParachuteAreaM2 += FMath::Max(Part->ParachuteDragAreaM2, 0.0);
+			}
+			if (Part->bLandingLeg)
+			{
+				++ActiveLegCount;
+			}
+			const double SectionM2 = UE_DOUBLE_PI * 0.25 * Part->Physics.SizeM.X * Part->Physics.SizeM.Y;
+			MaxCrossSectionM2 = FMath::Max(MaxCrossSectionM2, SectionM2);
+			if (Part->bHeatShield)
+			{
+				ShieldAreaM2 += FMath::Max(SectionM2, 0.0);
+				HullMaxTemperatureK = FMath::Max(HullMaxTemperatureK, Part->MaxTemperatureK);
+			}
+		}
+	}
+	HeatShieldCoverage = MaxCrossSectionM2 > 0.0
+		? FMath::Clamp(ShieldAreaM2 / MaxCrossSectionM2, 0.0, 1.0) : 0.0;
+	if (ParachuteAreaM2 <= 0.0)
+	{
+		bParachutesDeployed = false;
+	}
 }
 
 FCosmActuatorAuthority AVessel::BuildActuatorAuthority() const
@@ -1676,7 +1735,20 @@ FVector AVessel::SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumA
 	const FCosmAeroResult Aero = CosmVesselAero::Solve(DragCube, Attitude.UnrotateVector(AirVelocityMps), FVector::UpVector,
 		Rho, 340.0, Stats.WingAreaM2, Stats.WingAreaM2 > 0.0 ? Stats.LiftCoefficient / Stats.WingAreaM2 : 0.0, ThrustN, bStrutsEnabled);
 	if (Result) { *Result = Aero; }
-	const FVector Force = Aero.DragDirLocal * Aero.DragN + Aero.LiftDirLocal * Aero.LiftN;
+	FVector Force = Aero.DragDirLocal * Aero.DragN + Aero.LiftDirLocal * Aero.LiftN;
+	const double ChuteAreaM2 = bParachutesDeployed ? ParachuteAreaM2 : 0.0;
+	if (ChuteAreaM2 > 0.0)
+	{
+		const double ChuteN = CosmRecovery::ChuteDragN(Rho, AirVelocityMps.Size(), ChuteAreaM2);
+		const FVector ChuteDir = -Attitude.UnrotateVector(AirVelocityMps).GetSafeNormal();
+		Force += ChuteDir * ChuteN;
+		if (Result)
+		{
+			Result->DragN += ChuteN;
+			Result->DragForceLocalN += ChuteDir * ChuteN;
+			Result->LoadN += ChuteN;
+		}
+	}
 	// Preserve the manual integrator's 12 g aerodynamic acceleration limit.
 	return (Attitude.RotateVector(Force) / FMath::Max(MassKg, 1.0)).GetClampedToMaxSize(12.0 * 9.80665);
 }
@@ -1829,18 +1901,24 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		TorqueLocalNm += FVector::CrossProduct(Lever, ForceLocal);
 		bApplyAeroDamping = true;
 
-		// Sutton-Graves-style stagnation heat flux, simplified. The
-		// threshold is a gameplay damage limit, not a real TPS model.
+		if (!bParachutesDeployed && CosmRecovery::ShouldDeployParachutes(AltM,
+			FVector::DotProduct(RelVelMps, RelPosM.GetSafeNormal()), LastAero.DynamicPressurePa))
+		{
+			DeployParachutes();
+		}
+
+		// Sutton-Graves-style stagnation heat flux, simplified. The threshold
+		// is a gameplay damage limit; heat shields cut the flux and raise it.
 		const double Speed = RelVelMps.Size();
-		HeatFluxWm2 = 1.83e-4 * FMath::Sqrt(
-			LastAero.DensityKgM3 / 0.5) * Speed * Speed * Speed;
+		HeatFluxWm2 = CosmRecovery::HeatFluxScale(HeatShieldCoverage) * 1.83e-4
+			* FMath::Sqrt(LastAero.DensityKgM3 / 0.5) * Speed * Speed * Speed;
 		HeatTempK += (HeatFluxWm2 * 0.0006
 			- 0.018 * (HeatTempK - 300.0)) * SimSeconds;
 		HeatTempK = FMath::Clamp(HeatTempK, 300.0, 3000.0);
 		const bool bOverloaded = LastAero.MinJointStrengthN > 0.0 && LastAero.LoadN > LastAero.MinJointStrengthN;
-		if (!bStructuralFailure && (HeatTempK > 1500.0 || bOverloaded))
+		if (!bStructuralFailure && (HeatTempK > HullMaxTemperatureK || bOverloaded))
 		{
-			ResolveStructuralFailure(HeatTempK > 1500.0);
+			ResolveStructuralFailure(HeatTempK > HullMaxTemperatureK);
 		}
 	}
 
@@ -1851,6 +1929,9 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// "bounce-correct" loop at rest.
 	constexpr double SpringK = 60.0;
 	constexpr double SpringC = 15.5;
+	// Landing gear spreads the impact over a longer, softer stroke.
+	const double ContactSpringK = SpringK * CosmRecovery::LegSpringScale(ActiveLegCount > 0);
+	const double ContactSpringC = SpringC * CosmRecovery::LegDampingScale(ActiveLegCount > 0);
 	const int32 Substeps = Slice.TranslationSubsteps;
 	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualSubsteps, Substeps);
 	const double SubDelta = Slice.GetTranslationSubstepSec();
@@ -1882,8 +1963,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				{
 					ObserveContact(Up, RelVelMps);
 					const double RadialVel = FVector::DotProduct(RelVelMps, Up);
-					StepAccel += Up * (SpringK * FMath::Min(Penetration, 5.0)
-						- SpringC * RadialVel);
+					StepAccel += Up * (ContactSpringK * FMath::Min(Penetration, 5.0)
+						- ContactSpringC * RadialVel);
 				}
 			}
 		}
