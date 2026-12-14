@@ -1,4 +1,5 @@
 #include "CosmSaveSubsystem.h"
+#include "CosmWorldScale.h"
 
 #include "CosmContentCatalog.h"
 #include "CosmCareerSubsystem.h"
@@ -465,6 +466,7 @@ bool UCosmSaveSubsystem::BuildSave(
 	Save->Header.CreatedAtUtc = FDateTime::UtcNow().ToIso8601();
 	Save->Header.UniverseTimeSec = Time->GetUniverseTime();
 	Save->Header.SystemId = Content->GetActiveSystemId();
+	Save->Header.ScaleProfile = CosmWorldScale::GetActiveProfile().Id;
 	Save->Career = GameInstance->GetSubsystem<UCosmCareerSubsystem>()->GetState();
 	if (!UCosmCareerSubsystem::Validate(Save->Career, OutError))
 	{
@@ -1258,6 +1260,19 @@ bool UCosmSaveSubsystem::LoadSlot(
 		|| !UCosmCareerSubsystem::Validate(Save->Career, OutError)
 		|| !Save->ValidateBaseAndCrew(OutError))
 	{
+		LastError = OutError;
+		return false;
+	}
+	// Refuse a save from another world-scale profile: its body distances, SOI
+	// and transfer windows do not match this world.
+	const FString SavedProfile = Save->Header.ScaleProfile.IsEmpty()
+		? CosmWorldScale::GetProfileA().Id : Save->Header.ScaleProfile;
+	const FCosmWorldScaleProfile& ActiveProfile = CosmWorldScale::GetActiveProfile();
+	if (!SavedProfile.Equals(ActiveProfile.Id, ESearchCase::IgnoreCase))
+	{
+		OutError = FString::Printf(
+			TEXT("Save '%s' was authored with world scale '%s' but this build runs '%s'"),
+			*CleanSlot, *SavedProfile, *ActiveProfile.Id);
 		LastError = OutError;
 		return false;
 	}

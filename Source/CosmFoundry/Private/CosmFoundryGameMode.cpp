@@ -1,4 +1,5 @@
 #include "CosmFoundryGameMode.h"
+#include "CosmWorldScale.h"
 
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmContentCatalog.h"
@@ -476,6 +477,11 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 				Spec.MaxSpaceWarpRate = Definition->MaxSpaceWarpRate;
 				Spec.SafeWarpAltitudeM = Definition->SafeWarpAltitudeM;
 			}
+			// Named world-scale profile (A/B): saves record which one produced
+			// them, so a mismatched load is refused instead of silently moving
+			// every body.
+			CosmWorldScale::ApplyToBody(!Spec.Parent.IsValid(), Spec.GM,
+				Spec.Elements.SemiMajorAxisM, Spec.SOIRadiusOverrideM);
 			const FCosmBodyHandle BodyHandle = Orbit->RegisterBody(Spec);
 
 			if (Body.PlanetDefinition)

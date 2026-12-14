@@ -39,6 +39,14 @@ struct FCosmSaveHeader
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	FString CreatedAtUtc;
 
+	/**
+	 * World-scale profile that produced this save ("A" for older saves).
+	 * Loading into a different profile is refused: body distances, SOI and
+	 * transfer windows would all change under the saved state.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FString ScaleProfile = TEXT("A");
+
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	double UniverseTimeSec = 0.0;
 
