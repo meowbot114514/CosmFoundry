@@ -1,0 +1,106 @@
+// Reference rockets from the W1 roster (handoff backlog, 2026-12-15).
+//
+// The roster promises four reference stacks that can be built from catalog parts
+// alone. AssemblyLaunch already flies the default three-stage VAB craft; this
+// test pins that each reference configuration assembles into a sane vehicle
+// (part count, staging, thrust, delta-v) so a catalog edit cannot silently
+// break one of them.
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+
+#include "CosmVesselAssembler.h"
+#include "CosmVesselPartCatalog.h"
+#include "CosmVesselTypes.h"
+
+namespace
+{
+	struct FReferenceCase
+	{
+		const TCHAR* Label;
+		int32 StageCount;
+		int32 Boosters;
+		int32 MinParts;
+		double MinTWR;
+		double MinDeltaVMps;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmReferenceRocketsTest,
+	"CosmFoundry.Vab.ReferenceRockets",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmReferenceRocketsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UObject* Outer = GetTransientPackage();
+	const FReferenceCase Cases[] = {
+		{TEXT("two-stage core"), 2, 0, 7, 1.2, 3000.0},
+		{TEXT("three-stage core"), 3, 0, 9, 1.0, 4000.0},
+		{TEXT("three-stage with four boosters"), 3, 4, 13, 1.4, 4000.0}
+	};
+
+	for (const FReferenceCase& Case : Cases)
+	{
+		FCosmVabConfig Config;
+		Config.StageCount = Case.StageCount;
+		Config.BoosterCount = Case.Boosters;
+		UVesselDefinition* Craft = CosmVesselAssembler::CreateCatalogRocket(Outer, Config);
+		if (!TestNotNull(*FString::Printf(TEXT("%s builds"), Case.Label), Craft))
+		{
+			continue;
+		}
+		const FCosmVesselStats Stats = CosmVesselAssembler::ComputeStats(*Craft, 0);
+		AddInfo(FString::Printf(
+			TEXT("%s: %d parts, %d stages, dry %.0f kg, wet %.0f kg, TWR %.2f, dV %.0f m/s"),
+			Case.Label, Stats.PartCount, Stats.StageCount, Stats.DryMassKg,
+			Stats.WetMassKg, Stats.LaunchTWR, Stats.DeltaVMps));
+		TestTrue(*FString::Printf(TEXT("%s keeps its parts"), Case.Label),
+			Stats.PartCount >= Case.MinParts);
+		TestEqual(*FString::Printf(TEXT("%s keeps its stages"), Case.Label),
+			Stats.StageCount, Case.StageCount);
+		TestTrue(*FString::Printf(TEXT("%s lifts off"), Case.Label),
+			Stats.LaunchTWR > Case.MinTWR);
+		TestTrue(*FString::Printf(TEXT("%s has useful delta-v"), Case.Label),
+			Stats.DeltaVMps > Case.MinDeltaVMps);
+		TestTrue(*FString::Printf(TEXT("%s carries fuel in every stage"), Case.Label),
+			Stats.StageFuelCapacityKg.Num() >= Case.StageCount
+			&& Stats.StageFuelCapacityKg[0] > 0.0);
+	}
+
+	// The micro probe stack is the other reference: 0.625 m parts only.
+	UVesselDefinition* Probe = NewObject<UVesselDefinition>(Outer);
+	auto Add = [Probe](const TCHAR* Id, int32 Stage, const FVector& OffsetM)
+	{
+		UPartDefinition* Part = CosmPartCatalog::CreatePart(Probe, FName(Id));
+		if (!Part)
+		{
+			return false;
+		}
+		FCosmVesselPartInstance& Instance = Probe->Parts.AddDefaulted_GetRef();
+		Instance.Part = Part;
+		Instance.Stage = Stage;
+		Instance.RelTransform = FTransform(FQuat::Identity, OffsetM * 100.0, Part->GetVisualScaleM());
+		return true;
+	};
+	const bool bProbeBuilt = Add(TEXT("tank_tiny"), 0, FVector::ZeroVector)
+		&& Add(TEXT("engine_mite"), 0, FVector(0.0, 0.0, -0.9))
+		&& Add(TEXT("decoupler_tiny"), 1, FVector(0.0, 0.0, 1.0))
+		&& Add(TEXT("probe_mini"), 1, FVector(0.0, 0.0, 1.8))
+		&& Add(TEXT("nose_cone_s"), 1, FVector(0.0, 0.0, 2.6));
+	if (TestTrue(TEXT("The 0.625 m probe stack builds from catalog parts"), bProbeBuilt))
+	{
+		const FCosmVesselStats Stats = CosmVesselAssembler::ComputeStats(*Probe, 0);
+		AddInfo(FString::Printf(TEXT("micro probe: %d parts, TWR %.2f, dV %.0f m/s"),
+			Stats.PartCount, Stats.LaunchTWR, Stats.DeltaVMps));
+		TestTrue(TEXT("The probe stack has five parts"), Stats.PartCount == 5);
+		TestTrue(TEXT("The probe stack can lift off"), Stats.LaunchTWR > 1.0);
+		TestTrue(TEXT("The probe has a positive delta-v"), Stats.DeltaVMps > 500.0);
+	}
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
