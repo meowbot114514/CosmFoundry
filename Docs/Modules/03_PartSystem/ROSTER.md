@@ -1,6 +1,6 @@
 # 03 · Part System — 完整火箭零件清单（Roster v1）
 
-> 状态：W1（21 件）与 W2（8 件）已实现，W3（2 件）待实现
+> 状态：W1（21）、W2（8）、W3（2）全部实现，目录 79 件；§4.3 存量件调参待做
 > 日期：2026-12-12（2026-12-14 更新 W1 落地状态）
 > 关联：[需求](REQUIREMENTS.md) · [技术设计](DESIGN.md) · [开发任务](TASKS.md) · [当前进度](STATUS.md)
 > 关键代码：`Plugins/CosmVessel/.../CosmVesselPartCatalog.cpp`、`CosmVesselTypes.h`、`Source/CosmFoundry/Private/CosmContentCatalog.cpp`、`CosmVabSubsystem.cpp`
@@ -17,7 +17,7 @@
 
 本文给出一个**可落地、可验收、以现有 48 件为基础**的完整清单：新增 31 件，总数 79 件；同时把"零件存在"和"零件生效"分开管理，避免再出现"字段有、玩法无"的假完成。
 
-> **2026-12-14 进度：W1（21 件）与 W2（8 件）已进入 `CosmPartCatalog`（目录 48 → 77 件）。** W1 由 `CosmFoundry.Part.W1Catalog` 覆盖 ID、类别、能力与 3.75 m 参考箭统计；W2 由 `CosmFoundry.Part.W2Recovery` 覆盖伞面积/腿抗撞/隔热温度，并由 `Vessel.RecoveryMath`、`Vessel.RecoveryCache` 验证自动开伞、腿弹簧与隔热热流折减。W3 的 2 件电源仍待实现；§4.3 的存量件调参（现有伞面积 50→120/1 200/1 800 等）留到载人舱全程再入验收时一起做。
+> **2026-12-14 进度：W1（21）、W2（8）、W3（2）已全部进入 `CosmPartCatalog`（目录 48 → 79 件）。** W1 由 `CosmFoundry.Part.W1Catalog` 覆盖 ID、类别、能力与 3.75 m 参考箭统计；W2 由 `CosmFoundry.Part.W2Recovery` 覆盖伞面积/腿抗撞/隔热温度，并由 `Vessel.RecoveryMath`、`Vessel.RecoveryCache` 验证自动开伞、腿弹簧与隔热热流折减。W3 的 2 件电源仍待实现；§4.3 的存量件调参（现有伞面积 50→120/1 200/1 800 等）留到载人舱全程再入验收时一起做。
 
 ### 1.1 "完整可用"的判定
 

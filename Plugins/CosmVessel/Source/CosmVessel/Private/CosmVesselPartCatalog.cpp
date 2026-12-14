@@ -303,6 +303,14 @@ namespace
 				ECosmPartShape::Cylinder, 500.0, FVector(0.5, 0.5, 2.8), 0.0, 0.0, 300.0,
 				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, true, 1100,
 				false, 0.0, 22.0 },
+
+			// ---------------- W3 power (ROSTER 4.2, 2 parts) ----------------
+			{ TEXT("battery_l"), TEXT("Z-2000 Battery"), EPartCategory::Utility,
+				ECosmPartShape::Cube, 40.0, FVector(0.8, 0.8, 0.5), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 2000.0, 0.0, 0.0, 0.0, false, false, false, false, 800 },
+			{ TEXT("solar_l"), TEXT("OX-4 Solar Array"), EPartCategory::Utility,
+				ECosmPartShape::Cube, 120.0, FVector(1.2, 1.2, 0.1), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 6.0, 0.0, 0.0, false, false, false, false, 1200 },
 		};
 		return Data;
 	}

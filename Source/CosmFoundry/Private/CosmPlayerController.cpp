@@ -6225,6 +6225,20 @@ void ACosmPlayerController::OnMapVesselStage()
 	}
 }
 
+void ACosmPlayerController::OnDeployChutes()
+{
+	if (!CanIssueFlightCommand()) { return; }
+	AVessel* Vessel = GetMapVessel();
+	if (!Vessel)
+	{
+		Vessel = Cast<AVessel>(GetPawn());
+	}
+	if (Vessel)
+	{
+		Vessel->DeployParachutes();
+	}
+}
+
 void ACosmPlayerController::OnMapVesselToggleManual()
 {
 	if (!CanIssueFlightCommand()) { return; }

@@ -19,6 +19,8 @@
 > **2026-12-14 追加：S5a 完成（W1 21 件进入目录）。** 目录 48 → 69 件：微探针、Mk3 舱、S/M/XL 油箱与发动机、鼻锥/适配器、大小分离器、整流罩、径向分离器、重型尾翼、大对接口、XL RCS；发动机自动带摆角、指令舱带反作用轮、`docking_l` 自动获得端口规格。新增 `CosmFoundry.Part.W1Catalog`（21 个 ID + 能力 + 3.75 m 参考箭统计：18750 kg 干重、51250 kg 湿重、TWR 5.97、Δv 4767 m/s）。编辑器 134/134、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S5a 验证记录](Verification/S5A_W1_CATALOG_2026-12-14.md)。ROSTER §4.3 的存量件调参与四台参考箭实飞仍待补（PART-T19 保持 DOING）；下一步为 S6 回收链（W2 8 件 + 伞/腿/隔热消费方）。
 >
 > **2026-12-14 追加：S6a 完成（W2 8 件 + 回收消费方）。** 目录 69 → 77 件：3 件隔热大底（2200 K）、3 顶伞（250/3500/6000 m²）、2 条着陆腿（18/22 m/s）。新增 `CosmRecovery` 纯函数模块，接入自动开伞（<2500 m、下降 >5 m/s、动压 <40 kPa）、伞阻力叠加、腿接触弹簧/阻尼缩放、隔热热流折减与 2200 K 过热阈值；`Vessel.RecoveryMath` / `Part.W2Recovery` / `Vessel.RecoveryCache` 覆盖。编辑器 137/137、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S6a 验证记录](Verification/S6A_RECOVERY_2026-12-14.md)。边界：现有伞仍 50 m²（§4.3 调参留待载人舱全程再入验收）、无引导伞/主伞分段与烧蚀、开伞状态未存档、手动开伞键未绑定；W3 2 件电源未做。
+>
+> **2026-12-14 追加：S6b 完成（W3 电源 + 开伞存档 + 手动键）。** 目录 77 → **79 件**（ROSTER 目标数量达成）：`battery_l` 2000 EC、`solar_l` 6 EC/s，`Part.W3Power` 验证总线容量 2100 EC、半满 1050 EC 与日照回充。开伞状态进入 `FCosmVesselSystemsState`，存档往返后仍在开伞；恢复时要求仍有伞面积。新增 `DeployChutes` 动作绑定 F6（P 保留给调试节点），控制器转发到受控/地图船，HUD 提示更新。编辑器 138/138、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S6b 验证记录](Verification/S6B_POWER_CHUTE_STATE_2026-12-14.md)。剩余：ROSTER §4.3 存量件调参与基线重录、W1 四台参考箭实飞、PART-T18 DataAsset/schema v2；下一步可进 S7 通用资源容器。
 
 ## 接手工作区
 

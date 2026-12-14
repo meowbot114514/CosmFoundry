@@ -175,6 +175,18 @@ bool FCosmRecoveryVesselTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The canopy stays deployed"), Vessel->AreParachutesDeployed());
 	TestFalse(TEXT("A second deploy is a no-op"), Vessel->DeployParachutes());
 
+	// Deployment survives a save/load through the systems state.
+	const FCosmVesselSystemsState SavedState = Vessel->CaptureSystemsState();
+	TestTrue(TEXT("The systems state records the deployed canopy"), SavedState.bParachutesDeployed);
+	AVessel* Restored = World->SpawnActor<AVessel>();
+	if (!TestNotNull(TEXT("Restored vessel"), Restored))
+	{
+		return false;
+	}
+	Restored->ApplyCraftDefinition(Craft);
+	Restored->RestoreSystemsState(SavedState);
+	TestTrue(TEXT("Restoring the systems state reopens the canopy"), Restored->AreParachutesDeployed());
+
 	// A craft without a canopy has no recovery authority at all.
 	AVessel* Bare = World->SpawnActor<AVessel>();
 	if (!TestNotNull(TEXT("Bare recovery vessel"), Bare))

@@ -25,6 +25,8 @@ struct COSMVESSEL_API FCosmVesselSystemsState
 	UPROPERTY() TOptional<double> GroundContactRadiusM;
 	UPROPERTY() double GroundContactOffsetM = 0.0;
 	UPROPERTY() bool bHasLaunchPadSupport = false;
+	/** Canopy state survives save/load so a deployed chute stays deployed. */
+	UPROPERTY() bool bParachutesDeployed = false;
 
 	bool IsValid() const;
 };

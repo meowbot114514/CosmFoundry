@@ -570,6 +570,8 @@ protected:
 	void OnMapVesselRollAxis(float Value);
 	void OnMapVesselCutThrottle();
 	void OnMapVesselStage();
+	/** Open the canopies on the controlled or map vessel. */
+	void OnDeployChutes();
 	void OnMapVesselToggleManual();
 	void OnMapVesselToggleSas();
 	void OnMapVesselCycleSas();

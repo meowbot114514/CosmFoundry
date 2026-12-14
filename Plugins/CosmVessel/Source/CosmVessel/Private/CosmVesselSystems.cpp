@@ -79,6 +79,7 @@ FCosmVesselSystemsState AVessel::CaptureSystemsState() const
 	State.HullTemperatureK = HeatTempK;
 	State.ImpactSpeedMps = ImpactSpeedMps;
 	State.TerrainContactMps = LastTerrainContactMps;
+	State.bParachutesDeployed = bParachutesDeployed;
 	if (bGroundContactValid && GroundContactBody == ManualBody)
 	{
 		State.GroundContactRadiusM = GroundContactRadiusM;
@@ -107,6 +108,7 @@ void AVessel::RestoreSystemsState(const FCosmVesselSystemsState& State)
 	}
 	LastTerrainContactMps = State.TerrainContactMps;
 	bTouchingTerrain = LastTerrainContactMps.IsSet();
+	bParachutesDeployed = State.bParachutesDeployed && ParachuteAreaM2 > 0.0;
 	if (bImpactDamage) { CutThrottle(); StopRcs(); }
 }
 
