@@ -1276,8 +1276,14 @@ bool FCosmBaselineColonyPlacement::RunTest(const FString& Parameters)
 		{
 			const ACosmConstructionSite* Site = Build->GetPlacedBuildings()[0];
 			const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+			const ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+			// The anchor is body-fixed, so the body's own pose carries it into the
+			// universe: the planet's spin is part of the expected position.
+			const FVector AnchorUniM = Home.UniPosM + (Planet
+				? Planet->GetActorQuat().RotateVector(Site->GetAnchorPositionM())
+				: Site->GetAnchorPositionM());
 			TestTrue(TEXT("The active site follows its body in the same ephemeris and origin"),
-				(Origin->ToUniverseM(Site->GetActorLocation()) - Home.UniPosM).Equals(Site->GetAnchorPositionM(), 0.02));
+				(Origin->ToUniverseM(Site->GetActorLocation()) - AnchorUniM).Size() <= 0.02);
 		}
 		return true;
 	});

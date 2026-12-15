@@ -50,6 +50,8 @@ public:
 	/** Construction advances by elapsed real simulation seconds. */
 	void AdvanceConstruction(double RealDeltaSec);
 	void SetSurfaceAnchor(FCosmBodyHandle Body, const FVector& PositionM);
+	/** Place the actor from its body-fixed anchor using the body's current pose. */
+	void SyncToAnchor();
 	void RestoreProgress(const FGuid& Id, double ProgressSec);
 
 	void SetTile(const FCosmTileId& InTileId, const FCosmTileAttributes& InAttributes);
@@ -59,6 +61,9 @@ public:
 	const FGuid& GetPersistentId() const { return PersistentId; }
 	FCosmBodyHandle GetAnchorBody() const { return AnchorBody; }
 	const FVector& GetAnchorPositionM() const { return AnchorPositionM; }
+
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void BeginPlay() override;
 
 protected:
 	double BuildProgressSec = 0.0;

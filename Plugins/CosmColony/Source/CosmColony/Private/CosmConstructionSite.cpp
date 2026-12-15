@@ -1,13 +1,58 @@
 #include "CosmConstructionSite.h"
 
 #include "Components/StaticMeshComponent.h"
+#include "CosmColonySubsystem.h"
+#include "CosmPlanetActor.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 
 ACosmConstructionSite::ACosmConstructionSite()
 {
 	MeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	SetRootComponent(MeshComp);
 	MeshComp->SetMobility(EComponentMobility::Movable);
+	// A building is anchored to a body, not to world space: it has to be moved
+	// whenever the body under it moves or turns.
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostPhysics;
+}
+
+void ACosmConstructionSite::BeginPlay()
+{
+	Super::BeginPlay();
+	SyncToAnchor();
+}
+
+void ACosmConstructionSite::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	SyncToAnchor();
+}
+
+void ACosmConstructionSite::SyncToAnchor()
+{
+	if (!AnchorBody.IsValid())
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const UCosmColonySubsystem* Colony = World->GetSubsystem<UCosmColonySubsystem>();
+	const ACosmPlanetActor* Planet = Colony ? Colony->FindPlanet(AnchorBody) : nullptr;
+	if (!Planet)
+	{
+		return;
+	}
+	// The anchor is body-fixed and the planet actor already carries the body's
+	// position and spin, so its transform is the whole conversion.
+	const FVector WorldCm = Planet->GetActorTransform().TransformPosition(AnchorPositionM * 100.0);
+	if (!GetActorLocation().Equals(WorldCm, 0.1))
+	{
+		SetActorLocation(WorldCm, false, nullptr, ETeleportType::TeleportPhysics);
+	}
 }
 
 void ACosmConstructionSite::InitFromDefinition(UBuildingDefinition* InDef, bool bAsGhost)
