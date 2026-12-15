@@ -86,6 +86,20 @@ bool FCosmRecoveryMathTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A stowed canopy has no area"),
 		FMath::IsNearlyEqual(CosmRecovery::ChuteAreaM2(ECosmChutePhase::Stowed, 250.0, 10.0), 0.0));
 
+	// Snapping open pulls harder than the settled canopy: the shock peaks
+	// halfway through inflation and is gone once the canopy is full.
+	TestTrue(TEXT("No shock before inflation starts"),
+		FMath::IsNearlyEqual(CosmRecovery::ChuteOpeningFactor(0.0), 1.0));
+	TestTrue(TEXT("The shock peaks mid-inflation"),
+		FMath::IsNearlyEqual(CosmRecovery::ChuteOpeningFactor(0.5 * CosmRecovery::ChuteInflationSec),
+			1.0 + CosmRecovery::ChuteOpeningPeakFraction, 1.0e-9));
+	TestTrue(TEXT("The shock is gone once the canopy is full"),
+		FMath::IsNearlyEqual(CosmRecovery::ChuteOpeningFactor(CosmRecovery::ChuteInflationSec), 1.0));
+	TestTrue(TEXT("The shock decays symmetrically around the peak"),
+		FMath::IsNearlyEqual(
+			CosmRecovery::ChuteOpeningFactor(0.25 * CosmRecovery::ChuteInflationSec),
+			CosmRecovery::ChuteOpeningFactor(0.75 * CosmRecovery::ChuteInflationSec), 1.0e-9));
+
 	// Ablation only starts above the flux threshold, then scales with it.
 	TestTrue(TEXT("A cold shield does not ablate"),
 		CosmRecovery::AblationFractionPerSec(1.0e6) == 0.0);

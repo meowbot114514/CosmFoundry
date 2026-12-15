@@ -1903,7 +1903,8 @@ FVector AVessel::SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumA
 	const double ChuteAreaM2 = GetEffectiveParachuteAreaM2();
 	if (ChuteAreaM2 > 0.0)
 	{
-		const double ChuteN = CosmRecovery::ChuteDragN(Rho, AirVelocityMps.Size(), ChuteAreaM2);
+		const double ChuteN = CosmRecovery::ChuteDragN(Rho, AirVelocityMps.Size(), ChuteAreaM2)
+			* CosmRecovery::ChuteOpeningFactor(ChutePhaseSec);
 		const FVector ChuteDir = -Attitude.UnrotateVector(AirVelocityMps).GetSafeNormal();
 		Force += ChuteDir * ChuteN;
 		if (Result)

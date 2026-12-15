@@ -52,6 +52,16 @@ namespace CosmRecovery
 	COSMVESSEL_API double ChuteAreaM2(
 		ECosmChutePhase Phase, double RatedAreaM2, double SecondsInPhase);
 
+	/**
+	 * Multiplier on the steady canopy force while it inflates. A canopy that
+	 * snaps open at speed pulls harder than the settled one behind it, which is
+	 * what tears mounts off; the hump peaks mid-inflation and returns to 1.
+	 */
+	COSMVESSEL_API double ChuteOpeningFactor(double SecondsInPhase);
+
+	/** Peak extra load during inflation, as a fraction of the steady force. */
+	constexpr double ChuteOpeningPeakFraction = 0.8;
+
 	/** Drag force of the canopy (N). Cd is folded in; area is the rated canopy area. */
 	COSMVESSEL_API double ChuteDragN(double DensityKgM3, double SpeedMps, double AreaM2);
 

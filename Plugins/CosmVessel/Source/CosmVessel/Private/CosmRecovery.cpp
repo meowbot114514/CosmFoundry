@@ -76,8 +76,20 @@ double CosmRecovery::ChuteAreaM2(
 	return DrogueM2 + (RatedAreaM2 - DrogueM2) * Ramp;
 }
 
-double CosmRecovery::ChuteDragN(double DensityKgM3, double SpeedMps, double AreaM2)
+double CosmRecovery::ChuteOpeningFactor(double SecondsInPhase)
 {
+	if (SecondsInPhase <= 0.0 || SecondsInPhase >= ChuteInflationSec)
+	{
+		// Nothing extra before the canopy starts filling or after it is full.
+		return 1.0;
+	}
+	// A hump that peaks halfway through inflation and returns to the steady
+	// force once the canopy is open: 4u(1-u) is 0 at both ends and 1 at u=0.5.
+	const double U = FMath::Clamp(SecondsInPhase / ChuteInflationSec, 0.0, 1.0);
+	return 1.0 + ChuteOpeningPeakFraction * (4.0 * U * (1.0 - U));
+}
+
+double CosmRecovery::ChuteDragN(double DensityKgM3, double SpeedMps, double AreaM2){
 	if (!FMath::IsFinite(DensityKgM3) || !FMath::IsFinite(SpeedMps) || !FMath::IsFinite(AreaM2)
 		|| DensityKgM3 <= 0.0 || SpeedMps <= 0.0 || AreaM2 <= 0.0)
 	{
