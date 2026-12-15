@@ -241,7 +241,12 @@ void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask
 		const FVector Command = Lift * Up - Horizontal.GetSafeNormal() * Brake;
 		const FVector Direction = Command.GetSafeNormal();
 		const double Alignment = Ship.GetActorUpVector() | Direction;
-		Ship.SetAutomationCommand({Direction, 0.0f, Alignment > 0.94 ? Command.Size() / Accel : 0.0, FVector::UpVector});
+		// Same lesson as the terminal descent: a binary "aligned enough or cut the
+		// engine" gate turns a slow slew into extra orbital velocity that the
+		// later burn has to pay for. Scale the penalty instead of zeroing thrust.
+		const double EffectiveAlign = FMath::Max(Alignment, 0.6);
+		const double BrakeThrottle = FMath::Clamp(Command.Size() / (Accel * EffectiveAlign), 0.0, 1.0);
+		Ship.SetAutomationCommand({Direction, 0.0f, BrakeThrottle, FVector::UpVector});
 		return;
 	}
 	// Keep enough height to brake and translate before committing to the final descent.
@@ -267,7 +272,13 @@ void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask
 	const FVector Command = Up * VerticalLift + Side;
 	const FVector Direction = Command.GetSafeNormal(UE_SMALL_NUMBER, Up);
 	const double NoseUp = Ship.GetActorUpVector() | Up;
-	const double Throttle = NoseUp > 0.25 ? FMath::Clamp(VerticalLift / (Accel * NoseUp), 0.0, 1.0) : 0.0;
+	// Thrust must not be cut just because the stack is still slewing. The old
+	// "NoseUp > 0.25 else 0" gate let a slow-tracking vessel free-fall during the
+	// attitude transient and then spend the whole tank on the recovery burn.
+	// Keep delivering the demanded vertical component with a bounded penalty for
+	// misalignment instead of dropping to zero throttle.
+	const double EffectiveAlignment = FMath::Max(NoseUp, 0.35);
+	const double Throttle = FMath::Clamp(VerticalLift / (Accel * EffectiveAlignment), 0.0, 1.0);
 	Ship.SetSasNodeTarget(Direction, true);
 	Ship.SetAutomationCommand({Direction, 0.0f, Throttle, FVector::UpVector});
 }
