@@ -41,7 +41,7 @@ Motion.PositionM = Delta.RotateVector(Motion.PositionM);
 
 ## 4. 第 4 项：幽灵体/确认（未完成，已定性）
 
-`Baseline.ColonyEndToEndWiring` 在自转下仍失败于 “Confirm a manual Solar placement”。
+`Baseline.ColonyEndToEndWiring` 在自转下仍失败于 “Confirm a manual Solar placement”（已把测试的合成命中改成按当前姿态从体固连采样重建，仍未通过，说明校验链里还有别的世界坐标，需要单独排查）。
 读代码后可以确定**产品路径已经正确**：幽灵体走 `SetSurfaceAnchor` + S8e 的每帧重投影，
 校验用的是 `Planet->GetActorQuat().UnrotateVector(...)` 得到的体固连位置。
 
@@ -61,6 +61,17 @@ district 之外 → 校验判无效 → 确认失败。
   属于独立的一轮工作，不能顺手做。
 
 `Flight.PadToDustmoon` 在自转下失败，根因就在第二条。
+
+## 5.1 第 2 项尝试过的做法与回退
+
+曾试过“自转天体上只要静止就立即休眠”，想在常速下也拿到体固连锚点。
+结果 `PadToDustmoon` 的“起飞无位置/速度跳变”断言失败：休眠态报的是 `ω × r`，
+唤醒瞬间积分器拿到的初值与上一采样点差出上百 m/s，测试的连续性上限（`150·dt + 5`）容不下。
+
+这不是测试太严，而是说明**常速共转不能靠“让静止船休眠”绕过**：
+一旦休眠，状态表示就从“积分解”换成“锚点解”，两者在切换点必然有一步不连续。
+正确做法是把常速接触解算整体放进旋转系（或让接触模型直接以地表相对速度为零为静止条件），
+那是影响全部基线的独立一轮。该改动已回退，默认行为不变。
 
 ## 6. 结论与后续
 

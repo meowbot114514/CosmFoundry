@@ -2693,10 +2693,21 @@ bool FCosmPadToDustmoon::RunTest(const FString& Parameters)
 			return false;
 		}
 		AVessel* Vessel = Flight->Vessel.Get();
-		if (!TestTrue(TEXT("The original craft has settled on its pad"), Vessel && Controller.GetPawn() == Vessel
-			&& Vessel->HasGroundContact()
-			&& Vessel->GetBodyRelativeState(Flight->Home.Handle, Flight->LastPositionM, Flight->LastVelocityMps)
-			&& Flight->LastVelocityMps.Size() < 1.0))
+		// Settled means stationary over the ground. On a co-rotating body the
+		// body-relative velocity is omega x r, which is not motion.
+		bool bSettled = Vessel && Controller.GetPawn() == Vessel && Vessel->HasGroundContact()
+			&& Vessel->GetBodyRelativeState(Flight->Home.Handle, Flight->LastPositionM, Flight->LastVelocityMps);
+		if (bSettled)
+		{
+			FVector SettledVelMps = Flight->LastVelocityMps;
+			const FVector SpinRad = Vessel->GetBodyAngularVelocityRadPerSec();
+			if (SpinRad.SizeSquared() > 0.0)
+			{
+				SettledVelMps -= FVector::CrossProduct(SpinRad, Flight->LastPositionM);
+			}
+			bSettled = SettledVelMps.Size() < 1.0;
+		}
+		if (!TestTrue(TEXT("The original craft has settled on its pad"), bSettled))
 		{
 			return true;
 		}
@@ -3455,6 +3466,11 @@ bool FCosmBaselineColonyEndToEndWiring::RunTest(const FString& Parameters)
 		{
 			return true;
 		}
+		// Keep the sample body-fixed: the ground turns, so the world-space point
+		// captured here is only valid for this instant.
+		const FQuat LandSampleSpin = Planet->GetActorQuat();
+		const FVector LandFixedRelM = LandSampleSpin.UnrotateVector(Surface.BodyRelativeM);
+		const FVector LandFixedNormal = LandSampleSpin.UnrotateVector(LandNormal);
 
 		const UBuildingDefinition* Habitat = Content->ResolveBuilding(TEXT("Habitat"));
 		const UBuildingDefinition* Mine = Content->ResolveBuilding(TEXT("MetalMine"));
@@ -3508,6 +3524,16 @@ bool FCosmBaselineColonyEndToEndWiring::RunTest(const FString& Parameters)
 
 		FHitResult Hit;
 		Hit.bBlockingHit = true;
+		// The hit was sampled earlier in this step; a spinning body has moved the
+		// ground since. Re-derive the world point from the body-fixed sample so
+		// the placement lands on the same terrain it was validated against.
+		{
+			const FQuat SpinNow = Planet->GetActorQuat();
+			LandWorldCm = Origin->ToWorldCm(Home.UniPosM + SpinNow.RotateVector(LandFixedRelM));
+			LandNormal = SpinNow.RotateVector(LandFixedNormal);
+			// The surface sample has to describe the same ground the hit is on.
+			UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, LandWorldCm, Surface);
+		}
 		Hit.ImpactPoint = LandWorldCm;
 		Hit.ImpactNormal = LandNormal;
 		Build->BeginPlaceMode(Solar);
