@@ -640,8 +640,28 @@ void AVessel::RebuildPartModules()
 	}
 }
 
-TArray<FCosmPartState> AVessel::GetPartStates() const
+void AVessel::GetPartMassKg(TArray<double>& OutMassKg) const
 {
+	OutMassKg.Reset();
+	if (!VesselDefinition)
+	{
+		return;
+	}
+	OutMassKg.Reserve(VesselDefinition->Parts.Num());
+	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+	{
+		double Mass = 0.0;
+		if (Instance.Part)
+		{
+			const double Fuel = Instance.Part->Tank.CapacityKg > 0.0
+				? GetStageFillFraction(Instance.Stage) * Instance.Part->Tank.CapacityKg : 0.0;
+			Mass = FMath::Max(Instance.Part->Physics.DryMassKg, 0.0) + FMath::Max(Fuel, 0.0);
+		}
+		OutMassKg.Add(Mass);
+	}
+}
+
+TArray<FCosmPartState> AVessel::GetPartStates() const{
 	TArray<FCosmPartState> States;
 	States.Reserve(PartModules.Num());
 	for (const TObjectPtr<UCosmPartModule>& Module : PartModules)
@@ -704,6 +724,9 @@ void AVessel::ApplyStats()
 	UpdatePhysicsMass();
 	RebuildActuatorCache();
 	RebuildRecoveryCache();
+	// Contact topology follows every assembly change, so fracture and any other
+	// subtree cut work from the parts that are actually bolted together.
+	StructureGraph = CosmStructure::BuildGraph(*VesselDefinition);
 }
 
 void FCosmMassDistribution::Add(double AddedMassKg, const FVector& AddedCenterM, const FCosmInertiaTensor& AddedInertiaKgM2)

@@ -14,6 +14,7 @@
 #include "CosmActuators.h"
 #include "CosmResources.h"
 #include "CosmPartModule.h"
+#include "CosmStructure.h"
 #include "CosmVesselActor.generated.h"
 
 struct FCosmVesselAutomationCommand
@@ -233,6 +234,10 @@ public:
 	/** Available translation acceleration in inertial axes from fueled jets at the current attitude, m/s². */
 	double GetRcsAuthority(const FVector& Direction) const;
 	const FCosmActuatorAuthority& GetActuatorAuthority() const { return LastActuatorAuthority; }
+	/** Structural topology of the current assembly, rebuilt on every assembly change. */
+	const CosmStructure::FCosmGraph& GetStructureGraph() const { return StructureGraph; }
+	/** Dry + fuelled mass of every part, indexed like the vessel definition. */
+	void GetPartMassKg(TArray<double>& OutMassKg) const;
 	FVector GetLastAttitudeTorqueLocalNm() const { return LastAttitudeTorqueLocalNm; }
 	FVector GetWheelMomentumNms() const { return WheelMomentumNms; }
 	FVector GetAngularVelocityLocalRad() const { return ManualAngularVelocityLocalRad; }
@@ -626,6 +631,8 @@ protected:
 	FVector InertiaDiagonalLocalKgM2 = FVector(1.0);
 	/** Actuator cache rebuilt on every assembly/stage change. */
 	FCosmActuatorAuthority LastActuatorAuthority;
+	/** Contact topology rebuilt with the assembly; the authority for subtree cuts. */
+	CosmStructure::FCosmGraph StructureGraph;
 	FVector WheelMomentumNms = FVector::ZeroVector;
 	FVector LastAttitudeTorqueLocalNm = FVector::ZeroVector;
 	double CachedGimbalRangeRad = 0.0;

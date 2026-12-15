@@ -12,6 +12,7 @@
 
 #include "CosmVesselAssembler.h"
 #include "CosmVesselPartCatalog.h"
+#include "CosmStructure.h"
 #include "CosmVesselTypes.h"
 
 namespace
@@ -69,6 +70,16 @@ bool FCosmReferenceRocketsTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("%s carries fuel in every stage"), Case.Label),
 			Stats.StageFuelCapacityKg.Num() >= Case.StageCount
 			&& Stats.StageFuelCapacityKg[0] > 0.0);
+		// Structural topology: one bolted stack whose root carries everything. A
+		// catalog edit that leaves a part floating would break subtree release.
+		const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(*Craft);
+		AddInfo(FString::Printf(TEXT("%s: %d joints, %d root(s)"),
+			Case.Label, Graph.Joints.Num(), Graph.Roots.Num()));
+		TestTrue(*FString::Printf(TEXT("%s is one connected structure"), Case.Label),
+			Graph.IsForest() && Graph.Roots.Num() == 1);
+		TArray<int32> Covered;
+		TestEqual(*FString::Printf(TEXT("%s hangs every part off the root"), Case.Label),
+			Graph.Roots.IsEmpty() ? 0 : Graph.Subtree(Graph.Roots[0], Covered), Stats.PartCount);
 	}
 
 	// The micro probe stack is the other reference: 0.625 m parts only.

@@ -1,0 +1,176 @@
+// Structural topology regression (handoff 2026-12-13, S4).
+//
+// The vessel definition stores transforms only. This suite pins the inferred
+// contact graph that fracture, joint loads and any future subtree release rely
+// on: one root per connected stack, every part reachable, and a subtree cut that
+// takes exactly the branch above a failed joint.
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+
+#include "CosmStructure.h"
+#include "CosmVesselAssembler.h"
+#include "CosmVesselTypes.h"
+
+namespace
+{
+	constexpr EAutomationTestFlags StructureTestFlags =
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+
+	struct FStackPart
+	{
+		FName Id;
+		double ZCm = 0.0;
+		double SizeZM = 2.0;
+		double RadiusM = 1.0;
+		double DryMassKg = 100.0;
+		bool bCommand = false;
+	};
+
+	UPartDefinition* MakePart(UObject* Outer, const FStackPart& Spec)
+	{
+		UPartDefinition* Part = NewObject<UPartDefinition>(Outer);
+		Part->PartId = Spec.Id;
+		Part->DisplayName = FText::FromName(Spec.Id);
+		Part->Physics.DryMassKg = Spec.DryMassKg;
+		Part->Physics.SizeM = FVector(Spec.RadiusM * 2.0, Spec.RadiusM * 2.0, Spec.SizeZM);
+		Part->Visual.Shape = ECosmPartShape::Cylinder;
+		Part->Visual.MeshScaleM = Part->Physics.SizeM;
+		Part->bIsCommand = Spec.bCommand;
+		return Part;
+	}
+
+	void AddStackPart(UVesselDefinition& Definition, UObject* Outer, const FStackPart& Spec, int32 Stage)
+	{
+		FCosmVesselPartInstance& Instance = Definition.Parts.AddDefaulted_GetRef();
+		Instance.Part = MakePart(Outer, Spec);
+		Instance.Stage = Stage;
+		Instance.RelTransform = FTransform(FQuat::Identity, FVector(0.0, 0.0, Spec.ZCm), FVector::OneVector);
+	}
+
+	/**
+	 * Three parts bolted end to end: pod on top, tank in the middle, engine at
+	 * the bottom. Each cap meets the next exactly, which is what welding looks
+	 * like to the contact search.
+	 */
+	UVesselDefinition* MakeStack(UObject* Outer)
+	{
+		UVesselDefinition* Definition = NewObject<UVesselDefinition>(Outer);
+		AddStackPart(*Definition, Outer, { TEXT("pod"), 200.0, 2.0, 1.0, 900.0, true }, 1);
+		AddStackPart(*Definition, Outer, { TEXT("tank"), 0.0, 2.0, 1.2, 400.0, false }, 1);
+		AddStackPart(*Definition, Outer, { TEXT("engine"), -150.0, 1.0, 0.7, 200.0, false }, 1);
+		return Definition;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmStructureGraphTest,
+	"CosmFoundry.Vessel.StructureGraph",
+	StructureTestFlags)
+
+bool FCosmStructureGraphTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UVesselDefinition* Definition = MakeStack(GetTransientPackage());
+	const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(*Definition);
+
+	TestEqual(TEXT("One node per part"), Graph.NumParts(), 3);
+	TestTrue(TEXT("Graph is a forest"), Graph.IsForest());
+	TestEqual(TEXT("A bolted stack has one root"), Graph.Roots.Num(), 1);
+	TestEqual(TEXT("Root is the command part"), Graph.Roots[0], 0);
+	TestEqual(TEXT("Two joints for three parts"), Graph.Joints.Num(), 2);
+	TestEqual(TEXT("Tank hangs off the pod"), Graph.ParentOf[1], 0);
+	TestEqual(TEXT("Engine hangs off the tank"), Graph.ParentOf[2], 1);
+
+	TArray<int32> Subtree;
+	TestEqual(TEXT("Whole stack is below the pod"), Graph.Subtree(0, Subtree), 3);
+	TestEqual(TEXT("Subtree of the tank holds two parts"), Graph.Subtree(1, Subtree), 2);
+	TestEqual(TEXT("Subtree is emitted root first"), Subtree[0], 1);
+	TestEqual(TEXT("Engine is the only leaf"), Graph.Subtree(2, Subtree), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmStructureDisconnectedTest,
+	"CosmFoundry.Vessel.StructureDisconnected",
+	StructureTestFlags)
+
+bool FCosmStructureDisconnectedTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UObject* Outer = GetTransientPackage();
+	UVesselDefinition* Definition = NewObject<UVesselDefinition>(Outer);
+	AddStackPart(*Definition, Outer, { TEXT("pod"), 200.0, 2.0, 1.0, 900.0, true }, 1);
+	AddStackPart(*Definition, Outer, { TEXT("tank"), 0.0, 2.0, 1.2, 400.0, false }, 1);
+	// A separate piece floating 50 m away: still part of the definition, but not
+	// bolted to anything, so it becomes its own tree instead of a bogus child.
+	AddStackPart(*Definition, Outer, { TEXT("floating"), 5000.0, 1.0, 0.5, 50.0, false }, 0);
+
+	const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(*Definition);
+	TestEqual(TEXT("Two disconnected pieces give two roots"), Graph.Roots.Num(), 2);
+	TestEqual(TEXT("The floating part has no parent"), Graph.ParentOf[2], INDEX_NONE);
+	TestTrue(TEXT("Disconnected parts are still a forest"), Graph.IsForest());
+
+	TArray<int32> Subtree;
+	TestEqual(TEXT("The stack is unaffected"), Graph.Subtree(0, Subtree), 2);
+	TestEqual(TEXT("The floating part is its own subtree"), Graph.Subtree(2, Subtree), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmStructureDemoRocketTest,
+	"CosmFoundry.Vessel.StructureDemoRocket",
+	StructureTestFlags)
+
+bool FCosmStructureDemoRocketTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UVesselDefinition* Definition = CosmVesselAssembler::CreateDemoRocket(GetTransientPackage());
+	if (!TestNotNull(TEXT("The demo rocket builds"), Definition))
+	{
+		return true;
+	}
+	const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(*Definition);
+	AddInfo(FString::Printf(TEXT("demo rocket: %d parts, %d roots, %d joints"),
+		Graph.NumParts(), Graph.Roots.Num(), Graph.Joints.Num()));
+	TArray<int32> Subtree;
+	for (const int32 Root : Graph.Roots)
+	{
+		AddInfo(FString::Printf(TEXT("root %d (%s) carries %d part(s)"),
+			Root, *Definition->Parts[Root].Part->PartId.ToString(), Graph.Subtree(Root, Subtree)));
+	}
+	TestTrue(TEXT("The demo rocket is a forest"), Graph.IsForest());
+	TestEqual(TEXT("Every part is a node"), Graph.NumParts(), Definition->Parts.Num());
+	TestEqual(TEXT("The demo rocket is one bolted stack"), Graph.Roots.Num(), 1);
+	Subtree.Reset();
+	TestEqual(TEXT("The root carries every part"), Graph.Subtree(Graph.Roots[0], Subtree), Definition->Parts.Num());
+	TestEqual(TEXT("A part count of n gives n-1 joints"), Graph.Joints.Num(), Definition->Parts.Num() - 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmStructureJointLoadTest,
+	"CosmFoundry.Vessel.StructureJointLoad",
+	StructureTestFlags)
+
+bool FCosmStructureJointLoadTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UVesselDefinition* Definition = MakeStack(GetTransientPackage());
+	const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(*Definition);
+	const TArray<double> Masses = { 900.0, 400.0, 200.0 };
+
+	TestTrue(TEXT("Subtree mass of the whole stack"),
+		FMath::IsNearlyEqual(CosmStructure::SubtreeMassKg(Graph, Masses, 0), 1500.0, 1.0e-6));
+	TestTrue(TEXT("Subtree mass of the tank branch"),
+		FMath::IsNearlyEqual(CosmStructure::SubtreeMassKg(Graph, Masses, 1), 600.0, 1.0e-6));
+	// The joint above the tank carries the tank plus its engine at 10 m/s^2.
+	TestTrue(TEXT("Joint load is subtree mass times acceleration"),
+		FMath::IsNearlyEqual(CosmStructure::JointLoadN(Graph, Masses, 1, 10.0), 6000.0, 1.0e-6));
+	TestTrue(TEXT("A root carries no joint load"),
+		FMath::IsNearlyEqual(CosmStructure::JointLoadN(Graph, Masses, 0, 10.0), 0.0, 1.0e-9));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

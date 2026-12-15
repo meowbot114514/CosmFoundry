@@ -56,26 +56,70 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 		const auto Lost = VesselDefinition->Parts[LostIndex];
 		const auto& Orbit = *GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
 		FCosmBodyInfo Frame;
-		UStaticMesh* Mesh = CosmVesselAssembler::GetPartMesh(*Lost.Part);
-		if (Mesh && Orbit.GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, Frame))
+		// The failed joint carries the whole branch above it. Cutting only the
+		// part the joint was measured on would leave its children floating with
+		// no connection, so take the subtree and let it go as one piece of debris
+		// per part.
+		TArray<int32> LostIndices;
+		if (StructureGraph.IsValid() && StructureGraph.HasPart(LostIndex)
+			&& StructureGraph.ParentOf[LostIndex] != INDEX_NONE)
 		{
-			const FTransform Transform = Lost.RelTransform * GetActorTransform();
-			FActorSpawnParameters Params;
-			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			if (auto* Debris = GetWorld()->SpawnActor<ACosmDebris>(ACosmDebris::StaticClass(), Transform, Params))
+			StructureGraph.Subtree(LostIndex, LostIndices);
+		}
+		else
+		{
+			LostIndices.Add(LostIndex);
+		}
+		if (Orbit.GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, Frame))
+		{
+			double LostMassKg = 0.0;
+			TArray<int32> Spawned;
+			for (const int32 Index : LostIndices)
 			{
-				const FVector OffsetM = GetActorQuat().RotateVector(Lost.RelTransform.GetLocation() / 100.0);
-				const FVector OffsetVelocityMps = FVector::CrossProduct(GetActorQuat().RotateVector(ManualAngularVelocityLocalRad), OffsetM);
-				const double LostMass = Lost.Part->DryMassKg + GetStageFillFraction(Lost.Stage) * Lost.Part->Tank.CapacityKg;
-				Debris->InitDebris(ManualBody, Transform, UniPosM + OffsetM, Frame.UniVelMps + ManualRelVelMps + OffsetVelocityMps,
-					Mesh, nullptr, Transform.GetScale3D(), LostMass);
+				if (!VesselDefinition->Parts.IsValidIndex(Index))
+				{
+					continue;
+				}
+				const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[Index];
+				UStaticMesh* Mesh = Instance.Part ? CosmVesselAssembler::GetPartMesh(*Instance.Part) : nullptr;
+				if (!Mesh)
+				{
+					continue;
+				}
+				const FTransform Transform = Instance.RelTransform * GetActorTransform();
+				FActorSpawnParameters Params;
+				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				ACosmDebris* Debris = GetWorld()->SpawnActor<ACosmDebris>(
+					ACosmDebris::StaticClass(), Transform, Params);
+				if (!Debris)
+				{
+					continue;
+				}
+				const FVector OffsetM = GetActorQuat().RotateVector(Instance.RelTransform.GetLocation() / 100.0);
+				const FVector OffsetVelocityMps = FVector::CrossProduct(
+					GetActorQuat().RotateVector(ManualAngularVelocityLocalRad), OffsetM);
+				const double PartMassKg = Instance.Part->DryMassKg
+					+ GetStageFillFraction(Instance.Stage) * Instance.Part->Tank.CapacityKg;
+				Debris->InitDebris(ManualBody, Transform, UniPosM + OffsetM,
+					Frame.UniVelMps + ManualRelVelMps + OffsetVelocityMps,
+					Mesh, nullptr, Transform.GetScale3D(), PartMassKg);
+				LostMassKg += PartMassKg;
+				Spawned.Add(Index);
+			}
+			if (!Spawned.IsEmpty())
+			{
 				UVesselDefinition* Survivor = NewObject<UVesselDefinition>(this);
 				Survivor->Parts = VesselDefinition->Parts;
-				Survivor->Parts.RemoveAt(LostIndex);
+				Spawned.Sort([](int32 A, int32 B) { return A > B; });
+				for (const int32 Index : Spawned)
+				{
+					Survivor->Parts.RemoveAt(Index);
+				}
 				VesselDefinition = Survivor;
 				// ApplyStats retains the pre-fracture fuel fraction of each stage.
 				BuildModularAssembly();
-				Report += FString::Printf(TEXT(" | Lost %s, %.1f kg"), *Lost.Part->PartId.ToString(), LostMass);
+				Report += FString::Printf(TEXT(" | Lost %s and %d attached part(s), %.1f kg"),
+					*Lost.Part->PartId.ToString(), FMath::Max(Spawned.Num() - 1, 0), LostMassKg);
 			}
 		}
 	}
