@@ -15,6 +15,7 @@
 #include "CosmResources.h"
 #include "CosmPartModule.h"
 #include "CosmRecovery.h"
+#include "CosmSurfaceAttachment.h"
 #include "CosmStructure.h"
 #include "CosmVesselActor.generated.h"
 
@@ -626,6 +627,14 @@ protected:
 	double GroundContactRadiusM = 0.0;
 	double GroundContactOffsetM = 0.0;
 	bool bLandedSleep = false;
+	/**
+	 * Body-fixed anchor while a parked vessel rides a spinning body. Set when the
+	 * vessel falls asleep, cleared on wake; the anchor, not the actor, is the
+	 * authoritative state in that mode.
+	 */
+	TOptional<FCosmSurfaceAttachment> SurfaceAttachment;
+	/** True when the current rest state is driven by SurfaceAttachment. */
+	bool IsSurfaceAttached() const { return SurfaceAttachment.IsSet(); }
 	bool bNearClipAdjusted = false;
 	/** Local-space centre of the current active (not jettisoned) parts. */
 	FVector CameraStructureCenterCm = FVector::ZeroVector;

@@ -1432,8 +1432,21 @@ void AVessel::Tick(float DeltaTime)
 
 bool AVessel::IsRestingOnGround(const FCosmBodyInfo& Info) const
 {
-	if (!Info.bHasSurface || Throttle > 0.05
-		|| UniVelMps.SizeSquared() >= 4.0)
+	if (!Info.bHasSurface || Throttle > 0.05)
+	{
+		return false;
+	}
+	// "Stationary" means stationary relative to the surface. UniVelMps is already
+	// body-relative here; on a spinning body a parked vessel still carries the
+	// spin term, so remove it before testing the speed. BodyAngularVelocity is
+	// the effective spin (zero while the rotation switch is off), not the body's
+	// catalog period, so the default path keeps its historical test.
+	FVector SurfaceVelMps = UniVelMps;
+	if (BodyAngularVelocity.SizeSquared() > 0.0)
+	{
+		SurfaceVelMps -= FVector::CrossProduct(BodyAngularVelocity, UniPosM - Info.UniPosM);
+	}
+	if (SurfaceVelMps.SizeSquared() >= 4.0)
 	{
 		return false;
 	}
@@ -1931,6 +1944,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 {
 	FCosmPerfDurationScope PerfScope(GetVesselPerfMetrics().ManualIntegrationMs);
 	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualIntegrationCount);
+	// Any wake path clears the flag; a stale anchor must not outlive it.
+	if (!bLandedSleep)
+	{
+		SurfaceAttachment.Reset();
+	}
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -1959,6 +1977,35 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			LastStateUniverseTimeSec += FMath::Max(DeltaSeconds, 0.0);
 			if (Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, RestInfo) && Origin)
 			{
+				// A spinning body cannot be described by a fixed universe-axis
+				// offset: the ground would slide out from under the vessel. The
+				// anchor is body-fixed and the whole state is re-evaluated from
+				// the current universe time, so no integration error can build up.
+				if (BodyAngularVelocity.SizeSquared() > 0.0)
+				{
+					if (!SurfaceAttachment.IsSet())
+					{
+						CosmAttachment::FCosmInertialState Current;
+						Current.RelPosM = UniPosM - RestInfo.UniPosM;
+						Current.Attitude = GetActorQuat();
+						SurfaceAttachment = CosmAttachment::Capture(ManualBody, Current,
+							RestInfo.RotationPeriodSec, RestInfo.AxialTiltDeg,
+							LastStateUniverseTimeSec, FVector::ZeroVector);
+					}
+					const CosmAttachment::FCosmInertialState Attached =
+						CosmAttachment::Evaluate(*SurfaceAttachment,
+							RestInfo.RotationPeriodSec, RestInfo.AxialTiltDeg,
+							LastStateUniverseTimeSec);
+					UniPosM = RestInfo.UniPosM + Attached.RelPosM;
+					// UniVelMps is body-relative everywhere else in this actor.
+					UniVelMps = Attached.RelVelMps;
+					ManualRelPosM = Attached.RelPosM;
+					ManualRelVelMps = Attached.RelVelMps;
+					SetActorLocation(Origin->ToWorldCm(UniPosM));
+					SetActorRotation(Attached.Attitude);
+					ManualAngularVelocityLocalRad = FVector::ZeroVector;
+					return;
+				}
 				UniPosM = RestInfo.UniPosM + ManualRelPosM;
 				SetActorLocation(Origin->ToWorldCm(UniPosM));
 			}
