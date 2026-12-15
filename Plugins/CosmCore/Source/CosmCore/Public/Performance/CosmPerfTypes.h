@@ -84,6 +84,7 @@ struct FCosmPerfSample
 	float RenderThreadMs = -1.0f;
 	float GpuFrameMs = -1.0f;
 	float MemoryMb = -1.0f;
+	float PeakMemoryMb = -1.0f;
 };
 
 /** A discrete event (SOI handoff, mode transition, rebase, ...). */

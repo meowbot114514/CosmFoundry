@@ -1,4 +1,5 @@
 #include "CosmVesselSystems.h"
+#include "Performance/CosmLive.h"
 #include "CosmResources.h"
 #include "CosmSun.h"
 
@@ -264,6 +265,7 @@ void CosmSolarSettlement::SettleSampled(FCosmElectricalBus& Bus,
 	double StartEpochSec, double TotalSec, bool bSas, double RcsPulseSec,
 	const FShipPositionSampler& ShipAtSec, const FOccluderSampler& OccludersAtSec)
 {
+	COSM_LIVE(Solar);
 	if (!FMath::IsFinite(TotalSec) || TotalSec <= 0.0)
 	{
 		Bus.Advance(FMath::Max(TotalSec, 0.0), 0.0, bSas, RcsPulseSec);

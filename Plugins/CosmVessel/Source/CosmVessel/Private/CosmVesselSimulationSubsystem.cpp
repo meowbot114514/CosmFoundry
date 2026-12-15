@@ -1,4 +1,5 @@
 #include "CosmVesselSimulationSubsystem.h"
+#include "Performance/CosmLive.h"
 
 #include "CosmSun.h"
 #include "CosmKepler.h"
@@ -214,6 +215,7 @@ bool UCosmVesselSimulationSubsystem::DemoteVessel(AVessel* Vessel)
 void UCosmVesselSimulationSubsystem::UpdateOrbits(
 	double UniverseTimeSec, bool bForce)
 {
+	COSM_LIVE(Fleet);
 	if (!bForce && LastOrbitUpdateSec >= 0.0 && UniverseTimeSec >= LastOrbitUpdateSec
 		&& UniverseTimeSec - LastOrbitUpdateSec < OrbitUpdateIntervalSec)
 	{

@@ -1,4 +1,5 @@
 #include "CosmVesselActor.h"
+#include "Performance/CosmLive.h"
 
 #include "CosmArchTrace.h"
 #include "CosmAttitude.h"
@@ -1025,6 +1026,7 @@ void AVessel::SetDeepSpacePointMass(bool bEnabled)
 
 void AVessel::Tick(float DeltaTime)
 {
+	COSM_LIVE(Vessel);
 	Super::Tick(DeltaTime);
 	FCosmPerfDurationScope PerfTick(GetVesselPerfMetrics().TickMs);
 	CosmPerf::AddCounter(GetVesselPerfMetrics().TickCount);

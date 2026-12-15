@@ -1,4 +1,5 @@
 #include "CosmBuildManager.h"
+#include "Performance/CosmLive.h"
 
 #include "CosmArchTrace.h"
 
@@ -67,6 +68,7 @@ void UCosmBuildManager::Deinitialize()
 
 void UCosmBuildManager::Tick(float DeltaTime)
 {
+	COSM_LIVE(Colony);
 	Super::Tick(DeltaTime);
 	FCosmPerfDurationScope PerfScope(GetColonyPerfMetrics().TickMs);
 	CosmPerf::AddCounter(GetColonyPerfMetrics().TickCount);
