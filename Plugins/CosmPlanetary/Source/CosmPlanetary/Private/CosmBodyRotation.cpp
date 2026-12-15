@@ -21,9 +21,17 @@ FQuat FCosmBodyRotation::Spin(double RotationPeriodSec, double UniverseTimeSec)
 	return FQuat(FVector::UpVector, Turns * 2.0 * UE_DOUBLE_PI);
 }
 
+FQuat FCosmBodyRotation::Tilt(double AxialTiltDeg)
+{
+	if (!FMath::IsFinite(AxialTiltDeg) || AxialTiltDeg == 0.0)
+	{
+		return FQuat::Identity;
+	}
+	return FQuat(FVector::ForwardVector, FMath::DegreesToRadians(AxialTiltDeg)).GetNormalized();
+}
+
 FQuat FCosmBodyRotation::Evaluate(double RotationPeriodSec, double AxialTiltDeg,
 	double UniverseTimeSec)
 {
-	const FQuat Tilt(FVector::ForwardVector, FMath::DegreesToRadians(AxialTiltDeg));
-	return (Tilt * Spin(RotationPeriodSec, UniverseTimeSec)).GetNormalized();
+	return (Tilt(AxialTiltDeg) * Spin(RotationPeriodSec, UniverseTimeSec)).GetNormalized();
 }

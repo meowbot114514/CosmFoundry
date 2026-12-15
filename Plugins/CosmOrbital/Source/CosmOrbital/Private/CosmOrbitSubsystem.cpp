@@ -11,10 +11,15 @@
 
 namespace
 {
-	/** 0 = elements are inertial; 1 = they are authored in the parent equator frame. */
+	/**
+	 * 0 = elements are inertial; 1 = they are authored in the parent's equator
+	 * frame. The equator frame is the body's constant axial tilt, not its spin
+	 * phase: orbits stay inertial and the surface's own motion is handled by the
+	 * corotation switches.
+	 */
 	static TAutoConsoleVariable<int32> CVarEquatorFrame(
 		TEXT("cosm.EquatorFrame"), 0,
-		TEXT("Rotate parent-relative elements by the parent spin (equator-frame authoring)."),
+		TEXT("Author parent-relative elements in the parent equator plane (constant axial tilt, no spin phase)."),
 		ECVF_Default);
 
 	struct FOrbitPerfMetrics
@@ -126,21 +131,22 @@ void UCosmOrbitSubsystem::ResolveBodyState(
 		OutVelMps = ParentVelMps;
 		return;
 	}
-	if (CVarEquatorFrame.GetValueOnGameThread() != 0
-		&& Parent->Info.RotationPeriodSec >= 1.0)
+	if (CVarEquatorFrame.GetValueOnGameThread() != 0)
 	{
-		// Elements are authored in the parent's equator frame when the option
-		// is on: rotate the parent-relative state into the inertial frame and
-		// add the rotation's velocity contribution.
-		const FQuat Spin = FCosmBodyRotation::Evaluate(
-			Parent->Info.RotationPeriodSec, Parent->Info.AxialTiltDeg, UniverseTimeSec);
-		const FVector Omega = FCosmBodyFrame::AngularVelocityRadPerSec(
-			Parent->Info.RotationPeriodSec, Parent->Info.AxialTiltDeg);
-		const FVector RotatedPosM = Spin.RotateVector(State.PosM);
-		OutPosM = ParentPosM + RotatedPosM;
-		OutVelMps = ParentVelMps + Spin.RotateVector(State.VelMps)
-			+ FVector::CrossProduct(Omega, RotatedPosM);
-		return;
+		// The equator frame is a *constant* tilt of the reference plane: elements
+		// are measured from the body's equatorial plane, not from its current
+		// spin phase. Orbits therefore stay inertial, and neither a daily phase
+		// nor a surface velocity leaks into the state. The body's spin only
+		// matters at the surface (sites, air, landing), where the corotation
+		// switch owns it.
+		const FQuat Tilt = FCosmBodyRotation::Tilt(Parent->Info.AxialTiltDeg);
+		if (!Tilt.Equals(FQuat::Identity))
+		{
+			const FVector RotatedPosM = Tilt.RotateVector(State.PosM);
+			OutPosM = ParentPosM + RotatedPosM;
+			OutVelMps = ParentVelMps + Tilt.RotateVector(State.VelMps);
+			return;
+		}
 	}
 	OutPosM = ParentPosM + State.PosM;
 	OutVelMps = ParentVelMps + State.VelMps;
