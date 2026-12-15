@@ -34,6 +34,9 @@
 | Baseline + Flight | 50/50 | `Saved/Logs/GameplayTests-20261215-182921.log` |
 | 渲染复测 4 场景 | 4/4 | `Saved/Logs/RenderedGameplayTests-20261215-183456.log` |
 | 严格模式对照 | 仍燃料耗尽 | `GameplayTests-20261215-182546` 系列 |
+| 地表保存 / 恢复 | 1/1、1/1 | `GameplayTests-20261215-183904.log`、`-183926.log` |
+
+> 期间有一次恢复运行以退出码 1 结束，但日志里 `Result={Success}` 且报告已导出、缺少 `TEST COMPLETE`——与 2026-12-13 记录过的收尾竞态一致；同一命令复跑通过（`183904/183926`）。
 
 ## 5. 下一步
 
