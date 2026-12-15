@@ -104,8 +104,23 @@ double CosmRecovery::HeatFluxScale(double ShieldCoverage01)
 	return 1.0 - MaxShieldHeatReduction * Coverage;
 }
 
-double CosmRecovery::AblationFractionPerSec(double HeatFluxWm2)
+double CosmRecovery::LegContactAccelMps2(
+	double PenetrationM, double ClosingSpeedMps, double StrokeM,
+	double StiffnessPerLeg, double DampingPerLeg)
 {
+	if (PenetrationM <= 0.0 || StrokeM <= 0.0)
+	{
+		return 0.0;
+	}
+	// Bottoming out stops the spring; the damper still acts on the remaining
+	// closing speed so a hard landing does not bounce off the strut.
+	const double Compression = FMath::Min(PenetrationM, StrokeM);
+	const double Accel = StiffnessPerLeg * Compression
+		- DampingPerLeg * FMath::Max(ClosingSpeedMps, 0.0);
+	return FMath::Max(Accel, 0.0);
+}
+
+double CosmRecovery::AblationFractionPerSec(double HeatFluxWm2){
 	if (!FMath::IsFinite(HeatFluxWm2) || HeatFluxWm2 <= AblationThresholdWm2)
 	{
 		return 0.0;

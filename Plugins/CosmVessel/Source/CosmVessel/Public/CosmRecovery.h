@@ -82,4 +82,16 @@ namespace CosmRecovery
 	/** Contact spring / damper multipliers when landing gear carries the impact. */
 	COSMVESSEL_API double LegSpringScale(bool bHasLegs);
 	COSMVESSEL_API double LegDampingScale(bool bHasLegs);
+
+	/** Usable leg stroke before the strut bottoms out, metres. */
+	constexpr double LegStrokeM = 0.6;
+
+	/**
+	 * Spring/damper acceleration for one leg. Compression past the stroke stops
+	 * adding force (the strut has bottomed out) and the result never pulls the
+	 * hull down, so a leg can only push.
+	 */
+	COSMVESSEL_API double LegContactAccelMps2(
+		double PenetrationM, double ClosingSpeedMps, double StrokeM,
+		double StiffnessPerLeg, double DampingPerLeg);
 }

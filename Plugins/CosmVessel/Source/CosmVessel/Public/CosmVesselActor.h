@@ -260,6 +260,8 @@ public:
 	bool AreParachutesDeployed() const { return ChutePhase != CosmRecovery::ECosmChutePhase::Stowed; }
 	double GetParachuteAreaM2() const { return ParachuteAreaM2; }
 	int32 GetActiveLegCount() const { return ActiveLegCount; }
+	/** Leg tip positions in vessel space; empty when the hull has no gear. */
+	const TArray<FVector>& GetLegTipsLocalM() const { return LegTipLocalM; }
 	double GetHeatShieldCoverage() const { return HeatShieldCoverage; }
 	const FCosmInertiaTensor& GetInertiaTensorLocalKgM2() const { return InertiaTensorLocalKgM2; }
 	const FCosmInertiaTensor& GetInverseInertiaTensorLocalKgM2() const { return InverseInertiaTensorLocalKgM2; }
@@ -653,6 +655,8 @@ protected:
 	double ActuatorTraceAccumSec = 0.0;
 	double ParachuteAreaM2 = 0.0;
 	int32 ActiveLegCount = 0;
+	/** Tip of every installed leg in vessel space, for multi-point contact. */
+	TArray<FVector> LegTipLocalM;
 	double HeatShieldCoverage = 0.0;
 	/** Dry mass of the installed shield; ablation consumes it. */
 	double HeatShieldMassKg = 0.0;

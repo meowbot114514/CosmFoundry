@@ -100,6 +100,22 @@ bool FCosmRecoveryMathTest::RunTest(const FString& Parameters)
 			CosmRecovery::ChuteOpeningFactor(0.25 * CosmRecovery::ChuteInflationSec),
 			CosmRecovery::ChuteOpeningFactor(0.75 * CosmRecovery::ChuteInflationSec), 1.0e-9));
 
+	// One leg is a spring with a stroke: no force until it compresses, more
+	// force as it does, a hard stop at the stroke, and never a pull.
+	TestTrue(TEXT("An uncompressed leg carries nothing"),
+		CosmRecovery::LegContactAccelMps2(0.0, 0.0, CosmRecovery::LegStrokeM, 60.0, 15.0) == 0.0);
+	TestTrue(TEXT("Compression produces a push"),
+		CosmRecovery::LegContactAccelMps2(0.1, 0.0, CosmRecovery::LegStrokeM, 60.0, 15.0) > 0.0);
+	TestTrue(TEXT("A closing speed damps the push"),
+		CosmRecovery::LegContactAccelMps2(0.1, 2.0, CosmRecovery::LegStrokeM, 60.0, 15.0)
+		< CosmRecovery::LegContactAccelMps2(0.1, 0.0, CosmRecovery::LegStrokeM, 60.0, 15.0));
+	TestTrue(TEXT("The strut bottoms out at its stroke"),
+		FMath::IsNearlyEqual(
+			CosmRecovery::LegContactAccelMps2(CosmRecovery::LegStrokeM, 0.0, CosmRecovery::LegStrokeM, 60.0, 15.0),
+			CosmRecovery::LegContactAccelMps2(CosmRecovery::LegStrokeM * 3.0, 0.0, CosmRecovery::LegStrokeM, 60.0, 15.0)));
+	TestTrue(TEXT("A leg never pulls the hull down"),
+		CosmRecovery::LegContactAccelMps2(0.1, 100.0, CosmRecovery::LegStrokeM, 60.0, 15.0) == 0.0);
+
 	// Ablation only starts above the flux threshold, then scales with it.
 	TestTrue(TEXT("A cold shield does not ablate"),
 		CosmRecovery::AblationFractionPerSec(1.0e6) == 0.0);
@@ -220,6 +236,7 @@ bool FCosmRecoveryVesselTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The canopy area comes from the installed chute"),
 		FMath::IsNearlyEqual(Vessel->GetParachuteAreaM2(), 250.0));
 	TestEqual(TEXT("The leg count comes from the installed gear"), Vessel->GetActiveLegCount(), 1);
+	TestEqual(TEXT("Each leg contributes a contact point"), Vessel->GetLegTipsLocalM().Num(), 1);
 	TestTrue(TEXT("The heat shield covers the stack cross-section"),
 		Vessel->GetHeatShieldCoverage() > 0.9);
 	TestFalse(TEXT("Chutes start packed"), Vessel->AreParachutesDeployed());

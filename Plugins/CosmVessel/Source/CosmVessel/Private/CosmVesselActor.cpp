@@ -977,6 +977,7 @@ void AVessel::RebuildRecoveryCache()
 {
 	ParachuteAreaM2 = 0.0;
 	ActiveLegCount = 0;
+	LegTipLocalM.Reset();
 	HeatShieldCoverage = 0.0;
 	HullMaxTemperatureK = 1500.0;
 	double ShieldAreaM2 = 0.0;
@@ -998,6 +999,14 @@ void AVessel::RebuildRecoveryCache()
 			if (Part->bLandingLeg)
 			{
 				++ActiveLegCount;
+				// The tip is half a leg below the mount, plus the usable stroke.
+				if (LegTipLocalM.Num() < 8)
+				{
+					const FVector TipLocal = Instance.RelTransform.GetLocation()
+						+ Instance.RelTransform.GetRotation().RotateVector(
+							FVector(0.0, 0.0, -(Part->Physics.SizeM.Z * 50.0 + CosmRecovery::LegStrokeM * 100.0)));
+					LegTipLocalM.Add(TipLocal * 0.01);
+				}
 			}
 			const double SectionM2 = UE_DOUBLE_PI * 0.25 * Part->Physics.SizeM.X * Part->Physics.SizeM.Y;
 			MaxCrossSectionM2 = FMath::Max(MaxCrossSectionM2, SectionM2);
@@ -2131,10 +2140,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		}
 	};
 
+	FVector ContactTorqueImpulse = FVector::ZeroVector;
 	for (int32 Step = 0; Step < Substeps; ++Step)
 	{
 		FVector StepAccel = AccelMps2;
-		double Penetration = 0.0;
+		FVector ContactTorqueLocal = FVector::ZeroVector;		double Penetration = 0.0;
 		FVector Up = FVector::ZeroVector;
 		if (bUseGroundContact)
 		{
@@ -2204,6 +2214,42 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				}
 			}
 		}
+		// Multi-point gear: every leg is its own spring, so a landing on a slope
+		// compresses the downhill legs first and the resulting couple tips the
+		// hull instead of letting it sink flat through the terrain.
+		if (bUseGroundContact && LegTipLocalM.Num() > 0)
+		{
+			const FQuat BodyQuat = GetActorQuat();
+			const double RestDist = GroundContactRadiusM + GroundContactOffsetM;
+			const double PerLeg = 1.0 / static_cast<double>(LegTipLocalM.Num());
+			const double LegK = ContactSpringK * PerLeg;
+			const double LegC = ContactSpringC * PerLeg;
+			for (const FVector& TipLocal : LegTipLocalM)
+			{
+				const FVector Offset = BodyQuat.RotateVector(TipLocal);
+				const FVector TipRelM = RelPosM + Offset;
+				const double TipDist = TipRelM.Size();
+				if (TipDist <= 1.0)
+				{
+					continue;
+				}
+				const FVector TipUp = TipRelM / TipDist;
+				const double TipPenetration = RestDist - TipDist;
+				if (TipPenetration <= 0.0)
+				{
+					continue;
+				}
+				ObserveContact(TipUp, RelVelMps);
+				const double Closing = -FVector::DotProduct(RelVelMps, TipUp);
+				const double LegAccel = CosmRecovery::LegContactAccelMps2(
+					TipPenetration, Closing, CosmRecovery::LegStrokeM, LegK, LegC);
+				StepAccel += TipUp * LegAccel;
+				const FVector LocalUp = BodyQuat.UnrotateVector(TipUp);
+				ContactTorqueLocal += FVector::CrossProduct(
+					TipLocal, LocalUp * (LegAccel * MassKg));
+			}
+			ContactTorqueImpulse += ContactTorqueLocal * SubDelta;
+		}
 		// Preserve the first impact through substep chatter around the contact plane.
 		if (!bUseGroundContact || Penetration < -0.25)
 		{
@@ -2215,6 +2261,12 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	ManualRelPosM = RelPosM;
 	ManualRelVelMps = RelVelMps;
 	UniVelMps = RelVelMps;
+	// Leg contact torque, applied as an angular impulse so the hull tips toward
+	// the compressed legs instead of going through the rotation pass twice.
+	if (!ContactTorqueImpulse.IsNearlyZero())
+	{
+		ManualAngularVelocityLocalRad += InverseInertiaTensorLocalKgM2.Multiply(ContactTorqueImpulse);
+	}
 
 	LastStateUniverseTimeSec += SimSeconds;
 	FCosmBodyInfo EndBody;
