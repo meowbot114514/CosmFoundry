@@ -12,9 +12,45 @@
  */
 namespace CosmRecovery
 {
+	/** Canopy stages: a drogue slows the hull before the main opens. */
+	enum class ECosmChutePhase : uint8
+	{
+		Stowed = 0,
+		Drogue = 1,
+		Main = 2
+	};
+
+	/** Drogue canopy size as a fraction of the rated main area. */
+	constexpr double DrogueAreaFraction = 0.18;
+	/** Below this altitude above ground the drogue may open, metres. */
+	constexpr double DrogueDeployAltitudeM = 3000.0;
+	/** Below this altitude above ground the main may open, metres. */
+	constexpr double MainDeployAltitudeM = 900.0;
+	/** A canopy needs this long to inflate; area ramps over it, seconds. */
+	constexpr double ChuteInflationSec = 1.5;
+	/** The main waits this long after the drogue before it may open. */
+	constexpr double DrogueSettleSec = 0.8;
+	/** Above this dynamic pressure a canopy is torn away. */
+	constexpr double MaxChuteDynamicPressurePa = 40000.0;
+
 	/** Open a chute when descending low enough and not yet at destructive q. */
 	COSMVESSEL_API bool ShouldDeployParachutes(
 		double AltitudeAglM, double VerticalSpeedMps, double DynamicPressurePa);
+
+	/**
+	 * The phase the canopy should be in now. Returns Current when nothing
+	 * changes, so the caller can compare against its stored phase.
+	 */
+	COSMVESSEL_API ECosmChutePhase NextChutePhase(
+		ECosmChutePhase Current, double AltitudeAglM, double VerticalSpeedMps,
+		double DynamicPressurePa, double SecondsInPhase);
+
+	/**
+	 * Effective canopy area including inflation. The drogue stays out when the
+	 * main opens, so the two add up instead of the area jumping.
+	 */
+	COSMVESSEL_API double ChuteAreaM2(
+		ECosmChutePhase Phase, double RatedAreaM2, double SecondsInPhase);
 
 	/** Drag force of the canopy (N). Cd is folded in; area is the rated canopy area. */
 	COSMVESSEL_API double ChuteDragN(double DensityKgM3, double SpeedMps, double AreaM2);

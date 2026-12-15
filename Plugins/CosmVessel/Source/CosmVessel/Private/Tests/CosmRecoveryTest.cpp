@@ -57,6 +57,34 @@ bool FCosmRecoveryMathTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A hull without gear keeps the stock contact"),
 		FMath::IsNearlyEqual(CosmRecovery::LegSpringScale(false), 1.0)
 		&& FMath::IsNearlyEqual(CosmRecovery::LegDampingScale(false), 1.0));
+
+	// Two-stage canopy: the drogue opens high and slow, the main waits for both
+	// a lower altitude and the drogue to settle.
+	using CosmRecovery::ECosmChutePhase;
+	TestTrue(TEXT("High descent arms the drogue"),
+		CosmRecovery::NextChutePhase(ECosmChutePhase::Stowed, 2500.0, -60.0, 5000.0, 0.0)
+		== ECosmChutePhase::Drogue);
+	TestTrue(TEXT("A drogue that just opened holds the main off"),
+		CosmRecovery::NextChutePhase(ECosmChutePhase::Drogue, 600.0, -40.0, 5000.0, 0.3)
+		== ECosmChutePhase::Drogue);
+	TestTrue(TEXT("The main follows once the drogue settled and the hull is low"),
+		CosmRecovery::NextChutePhase(ECosmChutePhase::Drogue, 600.0, -40.0, 5000.0, 1.0)
+		== ECosmChutePhase::Main);
+	TestTrue(TEXT("The main does not open above its gate"),
+		CosmRecovery::NextChutePhase(ECosmChutePhase::Drogue, 1800.0, -40.0, 5000.0, 5.0)
+		== ECosmChutePhase::Drogue);
+	TestTrue(TEXT("Destructive pressure keeps the canopy packed"),
+		CosmRecovery::NextChutePhase(ECosmChutePhase::Stowed, 1000.0, -60.0, 60000.0, 0.0)
+		== ECosmChutePhase::Stowed);
+	TestTrue(TEXT("The drogue holds 18 percent of the rated area"),
+		FMath::IsNearlyEqual(CosmRecovery::ChuteAreaM2(ECosmChutePhase::Drogue, 250.0, 10.0), 45.0, 1.0e-6));
+	TestTrue(TEXT("Inflation ramps the canopy in"),
+		CosmRecovery::ChuteAreaM2(ECosmChutePhase::Drogue, 250.0, 0.0) < 1.0e-6
+		&& CosmRecovery::ChuteAreaM2(ECosmChutePhase::Drogue, 250.0, 0.75) < 45.0);
+	TestTrue(TEXT("The main adds to the drogue instead of replacing it"),
+		FMath::IsNearlyEqual(CosmRecovery::ChuteAreaM2(ECosmChutePhase::Main, 250.0, 10.0), 250.0, 1.0e-6));
+	TestTrue(TEXT("A stowed canopy has no area"),
+		FMath::IsNearlyEqual(CosmRecovery::ChuteAreaM2(ECosmChutePhase::Stowed, 250.0, 10.0), 0.0));
 	return true;
 }
 
@@ -171,9 +199,15 @@ bool FCosmRecoveryVesselTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The heat shield covers the stack cross-section"),
 		Vessel->GetHeatShieldCoverage() > 0.9);
 	TestFalse(TEXT("Chutes start packed"), Vessel->AreParachutesDeployed());
-	TestTrue(TEXT("Deploying opens the packed canopy"), Vessel->DeployParachutes());
-	TestTrue(TEXT("The canopy stays deployed"), Vessel->AreParachutesDeployed());
-	TestFalse(TEXT("A second deploy is a no-op"), Vessel->DeployParachutes());
+	TestTrue(TEXT("The first pull opens the drogue"), Vessel->DeployParachutes());
+	TestTrue(TEXT("The drogue counts as a deployed canopy"), Vessel->AreParachutesDeployed());
+	TestTrue(TEXT("The drogue is a fraction of the rated area"),
+		Vessel->GetChutePhase() == CosmRecovery::ECosmChutePhase::Drogue
+		&& Vessel->GetEffectiveParachuteAreaM2() <= 250.0 * CosmRecovery::DrogueAreaFraction + 1.0e-6);
+	TestTrue(TEXT("The second pull opens the main"), Vessel->DeployParachutes());
+	TestTrue(TEXT("The main reaches the rated area"),
+		Vessel->GetChutePhase() == CosmRecovery::ECosmChutePhase::Main);
+	TestFalse(TEXT("A third deploy is a no-op"), Vessel->DeployParachutes());
 
 	// Deployment survives a save/load through the systems state.
 	const FCosmVesselSystemsState SavedState = Vessel->CaptureSystemsState();

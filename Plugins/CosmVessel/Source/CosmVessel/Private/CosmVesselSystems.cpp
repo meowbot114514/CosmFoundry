@@ -102,7 +102,8 @@ FCosmVesselSystemsState AVessel::CaptureSystemsState() const
 	State.HullTemperatureK = HeatTempK;
 	State.ImpactSpeedMps = ImpactSpeedMps;
 	State.TerrainContactMps = LastTerrainContactMps;
-	State.bParachutesDeployed = bParachutesDeployed;
+	State.bParachutesDeployed = AreParachutesDeployed();
+	State.ChutePhase = static_cast<int32>(ChutePhase);
 	if (bGroundContactValid && GroundContactBody == ManualBody)
 	{
 		State.GroundContactRadiusM = GroundContactRadiusM;
@@ -131,7 +132,18 @@ void AVessel::RestoreSystemsState(const FCosmVesselSystemsState& State)
 	}
 	LastTerrainContactMps = State.TerrainContactMps;
 	bTouchingTerrain = LastTerrainContactMps.IsSet();
-	bParachutesDeployed = State.bParachutesDeployed && ParachuteAreaM2 > 0.0;
+	// Old saves only recorded "a canopy is out"; treat that as a fully open main
+	// so a restored hull keeps the drag it had.
+	if (State.ChutePhase > 0)
+	{
+		ChutePhase = static_cast<CosmRecovery::ECosmChutePhase>(FMath::Clamp(State.ChutePhase, 0, 2));
+	}
+	else
+	{
+		ChutePhase = State.bParachutesDeployed && ParachuteAreaM2 > 0.0
+			? CosmRecovery::ECosmChutePhase::Main : CosmRecovery::ECosmChutePhase::Stowed;
+	}
+	ChutePhaseSec = AreParachutesDeployed() ? CosmRecovery::ChuteInflationSec : 0.0;
 	if (bImpactDamage) { CutThrottle(); StopRcs(); }
 }
 

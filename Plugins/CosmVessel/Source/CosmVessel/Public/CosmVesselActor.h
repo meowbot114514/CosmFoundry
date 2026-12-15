@@ -14,6 +14,7 @@
 #include "CosmActuators.h"
 #include "CosmResources.h"
 #include "CosmPartModule.h"
+#include "CosmRecovery.h"
 #include "CosmStructure.h"
 #include "CosmVesselActor.generated.h"
 
@@ -247,7 +248,13 @@ public:
 
 	/** Recovery: open the canopies when the vessel still has them. */
 	bool DeployParachutes();
-	bool AreParachutesDeployed() const { return bParachutesDeployed; }
+	/** Run the canopy state machine: drogue first, main once the hull settles. */
+	void AdvanceChuteDeployment(
+		double AltitudeAglM, double VerticalSpeedMps, double DynamicPressurePa, double DeltaSeconds);
+	CosmRecovery::ECosmChutePhase GetChutePhase() const { return ChutePhase; }
+	/** Canopy area after inflation, including the drogue under the main. */
+	double GetEffectiveParachuteAreaM2() const;
+	bool AreParachutesDeployed() const { return ChutePhase != CosmRecovery::ECosmChutePhase::Stowed; }
 	double GetParachuteAreaM2() const { return ParachuteAreaM2; }
 	int32 GetActiveLegCount() const { return ActiveLegCount; }
 	double GetHeatShieldCoverage() const { return HeatShieldCoverage; }
@@ -645,7 +652,10 @@ protected:
 	int32 ActiveLegCount = 0;
 	double HeatShieldCoverage = 0.0;
 	double HullMaxTemperatureK = 1500.0;
-	bool bParachutesDeployed = false;
+	/** Canopy stage; Stowed until a drogue opens, Main once the main is out. */
+	CosmRecovery::ECosmChutePhase ChutePhase = CosmRecovery::ECosmChutePhase::Stowed;
+	/** Seconds spent in the current canopy phase; drives inflation. */
+	double ChutePhaseSec = 0.0;
 	FVector StageThrustCenterLocalM = FVector::ZeroVector;
 	FVector ThrustTorqueLocalNm = FVector::ZeroVector;
 	FVector EngineDeltaVMps = FVector::ZeroVector;

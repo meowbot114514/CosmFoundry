@@ -920,17 +920,55 @@ void AVessel::RebuildActuatorCache()
 
 bool AVessel::DeployParachutes()
 {
-	if (bParachutesDeployed || ParachuteAreaM2 <= 0.0)
+	if (ChutePhase == CosmRecovery::ECosmChutePhase::Main || ParachuteAreaM2 <= 0.0)
 	{
 		return false;
 	}
-	bParachutesDeployed = true;
+	// Each pull opens the next canopy: the drogue first, the main on the second
+	// press. Automatic deployment runs the same state machine from altitude.
+	const CosmRecovery::ECosmChutePhase Next =
+		ChutePhase == CosmRecovery::ECosmChutePhase::Stowed
+			? CosmRecovery::ECosmChutePhase::Drogue
+			: CosmRecovery::ECosmChutePhase::Main;
+	ChutePhase = Next;
+	ChutePhaseSec = 0.0;
 	if (GEngine && IsPlayerControlled())
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 4.0f, FColor::Cyan,
-			FString::Printf(TEXT("CHUTES DEPLOYED  %.0f m2 canopy"), ParachuteAreaM2));
+			Next == CosmRecovery::ECosmChutePhase::Drogue
+				? FString::Printf(TEXT("DROGUE DEPLOYED  %.0f m2"),
+					ParachuteAreaM2 * CosmRecovery::DrogueAreaFraction)
+				: FString::Printf(TEXT("MAIN CHUTE DEPLOYED  %.0f m2"), ParachuteAreaM2));
 	}
 	return true;
+}
+
+void AVessel::AdvanceChuteDeployment(
+	double AltitudeAglM, double VerticalSpeedMps, double DynamicPressurePa, double DeltaSeconds)
+{
+	if (ParachuteAreaM2 <= 0.0 || DeltaSeconds <= 0.0)
+	{
+		return;
+	}
+	ChutePhaseSec += DeltaSeconds;
+	const CosmRecovery::ECosmChutePhase Next = CosmRecovery::NextChutePhase(
+		ChutePhase, AltitudeAglM, VerticalSpeedMps, DynamicPressurePa, ChutePhaseSec);
+	if (Next != ChutePhase)
+	{
+		ChutePhase = Next;
+		ChutePhaseSec = 0.0;
+		if (GEngine && IsPlayerControlled())
+		{
+			GEngine->AddOnScreenDebugMessage(-1, 4.0f, FColor::Cyan,
+				Next == CosmRecovery::ECosmChutePhase::Drogue
+					? TEXT("CHUTE: drogue out") : TEXT("CHUTE: main out"));
+		}
+	}
+}
+
+double AVessel::GetEffectiveParachuteAreaM2() const
+{
+	return CosmRecovery::ChuteAreaM2(ChutePhase, ParachuteAreaM2, ChutePhaseSec);
 }
 
 void AVessel::RebuildRecoveryCache()
@@ -971,7 +1009,8 @@ void AVessel::RebuildRecoveryCache()
 		? FMath::Clamp(ShieldAreaM2 / MaxCrossSectionM2, 0.0, 1.0) : 0.0;
 	if (ParachuteAreaM2 <= 0.0)
 	{
-		bParachutesDeployed = false;
+		ChutePhase = CosmRecovery::ECosmChutePhase::Stowed;
+		ChutePhaseSec = 0.0;
 	}
 }
 
@@ -1834,7 +1873,7 @@ FVector AVessel::SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumA
 		Rho, 340.0, Stats.WingAreaM2, Stats.WingAreaM2 > 0.0 ? Stats.LiftCoefficient / Stats.WingAreaM2 : 0.0, ThrustN, bStrutsEnabled);
 	if (Result) { *Result = Aero; }
 	FVector Force = Aero.DragDirLocal * Aero.DragN + Aero.LiftDirLocal * Aero.LiftN;
-	const double ChuteAreaM2 = bParachutesDeployed ? ParachuteAreaM2 : 0.0;
+	const double ChuteAreaM2 = GetEffectiveParachuteAreaM2();
 	if (ChuteAreaM2 > 0.0)
 	{
 		const double ChuteN = CosmRecovery::ChuteDragN(Rho, AirVelocityMps.Size(), ChuteAreaM2);
@@ -2016,11 +2055,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		TorqueLocalNm += FVector::CrossProduct(Lever, ForceLocal);
 		bApplyAeroDamping = true;
 
-		if (!bParachutesDeployed && CosmRecovery::ShouldDeployParachutes(AltM,
-			FVector::DotProduct(RelVelMps, RelPosM.GetSafeNormal()), LastAero.DynamicPressurePa))
-		{
-			DeployParachutes();
-		}
+		// The canopy state machine runs every step: the drogue opens first, the
+		// main follows once the hull has settled below its altitude gate.
+		AdvanceChuteDeployment(AltM,
+			FVector::DotProduct(RelVelMps, RelPosM.GetSafeNormal()),
+			LastAero.DynamicPressurePa, SimSeconds);
 
 		// Sutton-Graves-style stagnation heat flux, simplified. The threshold
 		// is a gameplay damage limit; heat shields cut the flux and raise it.
@@ -3082,8 +3121,10 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 		}
 		if (ParachuteAreaM2 > 0.0)
 		{
+			const TCHAR* Canopy = ChutePhase == CosmRecovery::ECosmChutePhase::Main ? TEXT(" MAIN")
+				: (ChutePhase == CosmRecovery::ECosmChutePhase::Drogue ? TEXT(" DROGUE") : TEXT(""));
 			ResourceLine += FString::Printf(TEXT("CHUTE %.0f m2%s  legs %d  shield %.0f%%"),
-				ParachuteAreaM2, bParachutesDeployed ? TEXT(" OPEN") : TEXT(""),
+				GetEffectiveParachuteAreaM2(), Canopy,
 				ActiveLegCount, HeatShieldCoverage * 100.0);
 		}
 		if (!ResourceLine.IsEmpty())

@@ -9,9 +9,13 @@ namespace
 	/** Chutes open below this altitude above ground level. */
 	constexpr double MaxDeployAltitudeM = 2500.0;
 	/** Above this dynamic pressure the canopy would be torn away. */
-	constexpr double MaxDeployDynamicPressurePa = 40000.0;
+	constexpr double MaxDeployDynamicPressurePa = CosmRecovery::MaxChuteDynamicPressurePa;
 	/** A shield covering the whole cross-section removes part of the heat. */
 	constexpr double MaxShieldHeatReduction = 0.65;
+	/** Drogue still needs a real descent to be worth opening. */
+	constexpr double MinDrogueDescentMps = 5.0;
+	/** The main opens on a softer descent; the drogue already slowed the hull. */
+	constexpr double MinMainDescentMps = 3.0;
 }
 
 bool CosmRecovery::ShouldDeployParachutes(
@@ -21,6 +25,55 @@ bool CosmRecovery::ShouldDeployParachutes(
 		&& AltitudeAglM > 0.0
 		&& AltitudeAglM < MaxDeployAltitudeM
 		&& DynamicPressurePa < MaxDeployDynamicPressurePa;
+}
+
+CosmRecovery::ECosmChutePhase CosmRecovery::NextChutePhase(
+	ECosmChutePhase Current, double AltitudeAglM, double VerticalSpeedMps,
+	double DynamicPressurePa, double SecondsInPhase)
+{
+	if (AltitudeAglM <= 0.0 || DynamicPressurePa > MaxDeployDynamicPressurePa)
+	{
+		return Current;
+	}
+	if (Current == ECosmChutePhase::Stowed)
+	{
+		if (VerticalSpeedMps < -MinDrogueDescentMps && AltitudeAglM <= DrogueDeployAltitudeM)
+		{
+			return ECosmChutePhase::Drogue;
+		}
+		return Current;
+	}
+	if (Current == ECosmChutePhase::Drogue)
+	{
+		// The main may not chase the drogue: the hull has to settle first or the
+		// two openings stack into one shock.
+		if (SecondsInPhase >= DrogueSettleSec
+			&& VerticalSpeedMps < -MinMainDescentMps
+			&& AltitudeAglM <= MainDeployAltitudeM)
+		{
+			return ECosmChutePhase::Main;
+		}
+		return Current;
+	}
+	return Current;
+}
+
+double CosmRecovery::ChuteAreaM2(
+	ECosmChutePhase Phase, double RatedAreaM2, double SecondsInPhase)
+{
+	if (Phase == ECosmChutePhase::Stowed || RatedAreaM2 <= 0.0)
+	{
+		return 0.0;
+	}
+	const double Ramp = FMath::Clamp(
+		FMath::Max(SecondsInPhase, 0.0) / ChuteInflationSec, 0.0, 1.0);
+	const double DrogueM2 = RatedAreaM2 * DrogueAreaFraction;
+	if (Phase == ECosmChutePhase::Drogue)
+	{
+		return DrogueM2 * Ramp;
+	}
+	// The drogue stays out under the main, so the area grows instead of jumping.
+	return DrogueM2 + (RatedAreaM2 - DrogueM2) * Ramp;
 }
 
 double CosmRecovery::ChuteDragN(double DensityKgM3, double SpeedMps, double AreaM2)

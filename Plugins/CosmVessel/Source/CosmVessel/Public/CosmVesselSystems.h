@@ -27,6 +27,8 @@ struct COSMVESSEL_API FCosmVesselSystemsState
 	UPROPERTY() bool bHasLaunchPadSupport = false;
 	/** Canopy state survives save/load so a deployed chute stays deployed. */
 	UPROPERTY() bool bParachutesDeployed = false;
+	/** 0 stowed, 1 drogue, 2 main. Old saves leave this at 0. */
+	UPROPERTY() int32 ChutePhase = 0;
 
 	bool IsValid() const;
 };
