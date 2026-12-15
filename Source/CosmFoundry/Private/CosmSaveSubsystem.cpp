@@ -1,4 +1,5 @@
 #include "CosmSaveSubsystem.h"
+#include "Performance/CosmLive.h"
 #include "CosmWorldScale.h"
 
 #include "CosmContentCatalog.h"
@@ -647,6 +648,7 @@ bool UCosmSaveSubsystem::BuildSave(
 bool UCosmSaveSubsystem::SaveSlot(
 	const FString& SlotName, FString& OutError)
 {
+	COSM_LIVE(Save);
 	OutError.Reset();
 	LastError.Reset();
 	UCosmSaveGame* Save = nullptr;
@@ -1237,6 +1239,7 @@ bool UCosmSaveSubsystem::ApplySave(
 bool UCosmSaveSubsystem::LoadSlot(
 	const FString& SlotName, FString& OutError)
 {
+	COSM_LIVE(Load);
 	OutError.Reset();
 	LastError.Reset();
 	const FString CleanSlot = SanitizeSlotName(SlotName);
