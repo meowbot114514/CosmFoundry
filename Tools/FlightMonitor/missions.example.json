@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "missions": [
+    {
+      "id": "flight",
+      "title": "Flight check",
+      "steps": [
+        {
+          "label": "Climb above 2 km (datum)",
+          "all": [
+            {
+              "metric": "altitude_m",
+              "op": ">=",
+              "value": 2000
+            }
+          ]
+        },
+        {
+          "label": "Open system map",
+          "all": [
+            {
+              "metric": "map",
+              "op": "==",
+              "value": 1
+            }
+          ],
+          "timeout": 600
+        }
+      ]
+    },
+    {
+      "id": "link",
+      "title": "Communications",
+      "steps": [
+        {
+          "label": "Keep a link for 5 seconds",
+          "hold": 5,
+          "all": [
+            {
+              "metric": "links",
+              "op": ">=",
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "build",
+      "title": "Base expansion",
+      "steps": [
+        {
+          "label": "Place a building",
+          "all": [
+            {
+              "event": "Cosm.Colony.BuildingPlaced"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orbit",
+      "title": "Orbit operations",
+      "requires": "flight",
+      "steps": [
+        {
+          "label": "Change mode or reach 120 km",
+          "any": [
+            {
+              "event": "Cosm.Vessel.ModeChanged"
+            },
+            {
+              "metric": "altitude_m",
+              "op": ">=",
+              "value": 120000
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

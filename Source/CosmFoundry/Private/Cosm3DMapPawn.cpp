@@ -1,4 +1,5 @@
 #include "Cosm3DMapPawn.h"
+#include "Performance/CosmLive.h"
 
 #include "CosmArchTrace.h"
 
@@ -553,6 +554,7 @@ void ACosm3DMapPawn::SetWorldVisualsHidden(bool bHideVisuals)
 
 void ACosm3DMapPawn::Tick(float DeltaSeconds)
 {
+	COSM_LIVE(Map);
 	Super::Tick(DeltaSeconds);
 
 	// Three frames of life: enough that the HUD debug-text list survives a

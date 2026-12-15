@@ -1,4 +1,5 @@
 #include "CosmSignalSubsystem.h"
+#include "Performance/CosmLive.h"
 #include "CosmVesselSimulationSubsystem.h"
 
 #include "CosmSignal.h"
@@ -690,6 +691,7 @@ void UCosmSignalSubsystem::Recalculate()
 
 void UCosmSignalSubsystem::Tick(float DeltaTime)
 {
+	COSM_LIVE(Signal);
 	Super::Tick(DeltaTime);
 	if (RefreshIntervalSec <= 0.0f)
 	{

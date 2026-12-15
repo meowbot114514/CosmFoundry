@@ -1,4 +1,5 @@
 #include "CosmCareerSubsystem.h"
+#include "Performance/CosmLive.h"
 
 #include "CosmColonySubsystem.h"
 #include "CosmContentCatalog.h"
@@ -66,6 +67,7 @@ namespace CosmCareerMission
 
 void UCosmCareerSubsystem::Tick(float DeltaTime)
 {
+	COSM_LIVE(Career);
 	using Stage = ECosmCareerStage;
 	UWorld* World = GetWorld();
 	if (!World || !World->HasBegunPlay() || !State.bEnabled) { return; }

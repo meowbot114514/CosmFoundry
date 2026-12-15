@@ -1,6 +1,8 @@
 #include "CosmInputRouterComponent.h"
 
 #include "Components/InputComponent.h"
+#include "CosmMonitorSubsystem.h"
+#include "Engine/World.h"
 #include "CosmCameraRigComponent.h"
 #include "CosmPlayerController.h"
 #include "Engine/Engine.h"
@@ -194,6 +196,10 @@ void UCosmInputRouterComponent::BindActions(UInputComponent& Input) const
 	Input.BindAction(TEXT("MissionReturn"), IE_Pressed, Controller, &ACosmPlayerController::MissionReturnHome);
 	Input.BindAction(TEXT("AutoTransfer"), IE_Pressed, Controller, &ACosmPlayerController::CosmAutoTransfer);
 	Input.BindAction(TEXT("ToggleControlPanel"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleControlPanel);
+	if (auto* Monitor = Controller->GetWorld()->GetSubsystem<UCosmMonitorSubsystem>())
+	{
+		Input.BindKey(EKeys::F4, IE_Pressed, Monitor, &UCosmMonitorSubsystem::Toggle);
+	}
 	Input.BindAction(TEXT("ToggleArchWindow"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleArchWindow);
 	Input.BindAction(TEXT("ToggleColonyScreen"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleColonyScreen);
 	Input.BindAction(TEXT("ToggleDevConsole"), IE_Pressed, Controller, &ACosmPlayerController::ToggleDevConsole);

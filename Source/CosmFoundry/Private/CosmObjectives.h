@@ -1,0 +1,46 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+// A world-local objective observes telemetry. It never runs console commands.
+namespace CosmObjectives
+{
+	enum class EStatus : uint8 { Ready, Running, Complete, Failed, Cancelled };
+	struct FCondition
+	{
+		FString Key, Op;
+		double Target = 0;
+		bool bEvent = false;
+	};
+	struct FStep
+	{
+		FString Label;
+		TArray<FCondition> Conditions;
+		bool bAny = false;
+		double Hold = 0, Timeout = 0;
+	};
+	struct FTask
+	{
+		FString Id, Title, RequiresId, Reason;
+		TArray<FStep> Steps;
+		EStatus Status = EStatus::Ready;
+		int32 Index = 0;
+		double Since = 0, HeldSince = -1, Progress = 0;
+		TMap<FString, int32> Events;
+		FString StateName() const;
+		FString Detail() const;
+	};
+	struct FRuntime
+	{
+		TArray<FTask> Tasks;
+		TArray<FString> History;
+		double LastTime = -1;
+		bool Load(const FString& Json, FString& Error);
+		bool Start(int32 I, double Now);
+		void Cancel(int32 I);
+		void Event(const FString& Key);
+		void Tick(double Now, const TMap<FString,double>& Metrics);
+		void Note(const FString& Line);
+	};
+	FString Examples();
+}

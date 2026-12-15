@@ -187,6 +187,10 @@ namespace
 				AddRow(Sample, TEXT("cosm.engine.frame.gpu_frame_ms"),
 					Sample.GpuFrameMs, TEXT("ms"), TEXT("Engine.Frame"));
 			}
+			if (Sample.PeakMemoryMb >= 0.0f)
+			{
+				AddRow(Sample, TEXT("cosm.engine.memory.peak_mb"), Sample.PeakMemoryMb, TEXT("mb"), TEXT("Engine.Memory"));
+			}
 			if (Sample.MemoryMb >= 0.0f)
 			{
 				AddRow(Sample, TEXT("cosm.engine.memory.current_mb"),

@@ -1,4 +1,5 @@
 #include "CosmTerrainLODComponent.h"
+#include "Performance/CosmLive.h"
 
 #include "Async/Async.h"
 #include "Engine/World.h"
@@ -1407,7 +1408,9 @@ void UCosmTerrainLODComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 }
 
 void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
-{	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+{
+	COSM_LIVE(Terrain);
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().TickMs);
 	CosmPerf::AddCounter(GetPqsPerfMetrics().TickCount);
 

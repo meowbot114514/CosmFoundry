@@ -13,7 +13,7 @@
 
 ## 0. 一句话交接
 
-性能采集、11 个性能场景、runner、同机基线比较器和模块文档索引已经完成并验证；当前剩余工作主要是 **VBox runner 修复、CI 覆盖扩展、packaged baseline 重跑、少量扩展场景和 GPU/线程指标**。
+性能采集、11 个性能场景、runner、同机基线比较器和模块文档索引已经完成并验证；当前剩余工作主要是 **VBox runner 修复、CI 覆盖扩展、packaged baseline 重跑、少量扩展场景**。
 
 ---
 
@@ -361,12 +361,9 @@ PERF-000 + PERF-002-n1 + PERF-003 + PERF-007-dynamic + PERF-009-n10
 - 125699 帧、dropped=0。
 - 尚未验证跨 `OpenLevel` 的长会话、Run 上下文连续性、内存峰值趋势。
 
-#### 4.8 GPU / 线程 / 峰值内存
+#### 4.8 GPU / 线程 / 峰值内存（2026-12-15 更新）
 
-- `game_thread_ms`、`render_thread_ms`、`gpu_frame_ms` 仍 unavailable。
-- 不伪造 GPU frame time。
-- 内存只有 current，没有正式 peak memory。
-- 需要 RHI/RenderCore 侧来源确认，或在报告中明确标记 unavailable。
+已接入 GT、RT、RHI GPU 帧时间和进程峰值物理内存。不可用的读数仍留空。游戏内 F4 与独立程序的启动、回放和任务运行说明见[飞行监测](FLIGHT_MONITOR.md)。
 
 ### P2 — 后续增强
 

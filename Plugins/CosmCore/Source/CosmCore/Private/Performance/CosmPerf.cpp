@@ -1,4 +1,5 @@
 #include "Performance/CosmPerf.h"
+#include "Performance/CosmLive.h"
 
 #include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
@@ -552,18 +553,8 @@ namespace
 			Sample.WallTimeSeconds = FPlatformTime::Seconds();
 			Sample.UniverseTimeSeconds = CosmPerf::GetUniverseTime();
 			Sample.FrameTimeMs = DeltaTime * 1000.0f;
-			Sample.GameThreadMs = -1.0f;
-			Sample.RenderThreadMs = -1.0f;
-			Sample.GpuFrameMs = -1.0f;
-
 			static int32 MemorySampleCounter = 0;
-			if ((MemorySampleCounter++ % 30) == 0)
-			{
-				const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
-				Sample.MemoryMb = static_cast<float>(
-					Stats.UsedPhysical / (1024.0 * 1024.0));
-			}
-
+			CosmLive::SampleEngine(Sample, MemorySampleCounter++ % 30 == 0);
 			CosmPerf::CaptureFrameSample(Sample);
 
 			static const CosmPerf::FCosmPerfMetricHandle FrameTime =
@@ -573,6 +564,22 @@ namespace
 					TEXT("ms"),
 					TEXT("Engine.Frame"));
 			CosmPerf::RecordDuration(FrameTime, Sample.FrameTimeMs);
+
+			static const auto GameTime = CosmPerf::RegisterMetric(TEXT("cosm.engine.frame.game_thread_ms"),
+				ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Engine.Frame"));
+			static const auto RenderTime = CosmPerf::RegisterMetric(TEXT("cosm.engine.frame.render_thread_ms"),
+				ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Engine.Frame"));
+			static const auto GpuTime = CosmPerf::RegisterMetric(TEXT("cosm.engine.frame.gpu_frame_ms"),
+				ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Engine.Frame"));
+			if (Sample.GameThreadMs >= 0) { CosmPerf::RecordDuration(GameTime, Sample.GameThreadMs); }
+			if (Sample.RenderThreadMs >= 0) { CosmPerf::RecordDuration(RenderTime, Sample.RenderThreadMs); }
+			if (Sample.GpuFrameMs >= 0) { CosmPerf::RecordDuration(GpuTime, Sample.GpuFrameMs); }
+			if (Sample.PeakMemoryMb >= 0)
+			{
+				static const auto Peak = CosmPerf::RegisterMetric(TEXT("cosm.engine.memory.peak_mb"),
+					ECosmPerfMetricType::Gauge, TEXT("mb"), TEXT("Engine.Memory"));
+				CosmPerf::SetGauge(Peak, Sample.PeakMemoryMb);
+			}
 
 			if (Sample.MemoryMb >= 0.0f)
 			{
@@ -990,6 +997,7 @@ namespace CosmPerf
 		}
 		if (S.FrameSamples.Num() < MaxFrameSamples)
 		{
+			S.Metadata.bGpuFrameTimeAvailable |= Sample.GpuFrameMs >= 0.0f;
 			S.FrameSamples.Add(Sample);
 		}
 		else

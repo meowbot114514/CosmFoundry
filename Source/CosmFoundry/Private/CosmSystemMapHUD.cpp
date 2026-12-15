@@ -1,4 +1,5 @@
 #include "CosmSystemMapHUD.h"
+#include "Performance/CosmLive.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Canvas.h"
@@ -93,6 +94,7 @@ void ACosmSystemMapHUD::SetMapVisible(bool bInVisible)
 
 void ACosmSystemMapHUD::DrawHUD()
 {
+	COSM_LIVE(Hud);
 	if (bVabHidden)
 	{
 		return;

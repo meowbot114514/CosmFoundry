@@ -1,4 +1,5 @@
 #include "CosmOrbitSubsystem.h"
+#include "Performance/CosmLive.h"
 
 #include "CosmArchTrace.h"
 #include "Performance/CosmPerf.h"
@@ -191,6 +192,7 @@ void UCosmOrbitSubsystem::FeedFrameAnchor()
 
 void UCosmOrbitSubsystem::AdvanceEphemeris(const FCosmSimulationStep& Step)
 {
+	COSM_LIVE(Orbit);
 	FCosmPerfDurationScope PerfScope(GetOrbitPerfMetrics().EphemerisUpdateMs);
 	if (CosmPerf::IsCapturing())
 	{

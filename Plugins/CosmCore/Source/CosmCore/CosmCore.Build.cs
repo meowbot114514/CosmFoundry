@@ -17,7 +17,7 @@ public class CosmCore : ModuleRules
 		{
 			// Performance report export (JSON/CSV) is an implementation detail;
 			// the public Perf API does not expose Json types.
-			"Json"
+			"Json", "RHI", "RenderCore"
 		});
 	}
 }
