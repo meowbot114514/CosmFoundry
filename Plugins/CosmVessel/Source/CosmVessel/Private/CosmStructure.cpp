@@ -7,6 +7,8 @@ namespace
 	constexpr double CosmStructureStageInterfaceCm = 300.0;
 	/** Above this part count inference is skipped; see BuildGraph. */
 	constexpr int32 CosmStructureMaxInferredParts = 512;
+	/** Parts this close to the interface plane count as being on the dropped side. */
+	constexpr double CosmStructureSideToleranceCm = 10.0;
 	/** Bound on stage-interface welds so a pathological hull cannot loop. */
 	constexpr int32 CosmStructureMaxInterfaceMerges = 64;
 
@@ -280,6 +282,10 @@ namespace CosmStructure
 			Joint.ParentIndex = Parent;
 			Joint.ChildIndex = Child;
 			Joint.LocalPointCm = (PartCenterCm(Parts[Parent]) + PartCenterCm(Parts[Child])) * 0.5;
+			// A strut braces the stack rather than hanging off it; release logic
+			// treats that edge differently from a rigid mount.
+			Joint.bStrut = (Parts[Parent].Part && Parts[Parent].Part->bStrut)
+				|| (Parts[Child].Part && Parts[Child].Part->bStrut);
 		}
 		return Graph;
 	}
@@ -389,5 +395,159 @@ namespace CosmStructure
 			return 0.0;
 		}
 		return SubtreeMassKg(Graph, PartMassKg, PartIndex) * FMath::Abs(AccelMps2);
+	}
+
+	FVector JointAxis(
+		const FCosmGraph& Graph, TConstArrayView<FCosmVesselPartInstance> Parts,
+		int32 PartIndex)	{
+		if (!Graph.HasPart(PartIndex) || !Parts.IsValidIndex(PartIndex))
+		{
+			return FVector::UpVector;
+		}
+		const int32 Parent = Graph.ParentOf[PartIndex];
+		if (!Parts.IsValidIndex(Parent))
+		{
+			return FVector::UpVector;
+		}
+		const FVector Axis = (PartCenterCm(Parts[Parent]) - PartCenterCm(Parts[PartIndex])).GetSafeNormal();
+		return Axis.IsNearlyZero() ? FVector::UpVector : Axis;
+	}
+
+	FCosmJointLoad ComputeJointLoad(
+		const FCosmGraph& Graph, TConstArrayView<FCosmVesselPartInstance> Parts,
+		TConstArrayView<double> PartMassKg, int32 PartIndex,
+		const FCosmLoadState& State, double CharacteristicArmCm)
+	{
+		FCosmJointLoad Load;
+		if (!Graph.HasPart(PartIndex) || Graph.ParentOf[PartIndex] == INDEX_NONE
+			|| !Parts.IsValidIndex(PartIndex))
+		{
+			return Load;
+		}
+		TArray<int32> Indices;
+		Graph.Subtree(PartIndex, Indices);
+
+		// Branch mass, centre of mass and the spread of that mass about it.
+		double MassKg = 0.0;
+		FVector MomentCm = FVector::ZeroVector;
+		for (const int32 Index : Indices)
+		{
+			if (!Parts.IsValidIndex(Index) || !PartMassKg.IsValidIndex(Index))
+			{
+				continue;
+			}
+			const double PartMass = FMath::Max(PartMassKg[Index], 0.0);
+			MassKg += PartMass;
+			MomentCm += PartCenterCm(Parts[Index]) * PartMass;
+		}
+		if (MassKg <= 0.0)
+		{
+			return Load;
+		}
+		const FVector CenterCm = MomentCm / MassKg;
+		double RadiusSquaredSum = 0.0;
+		for (const int32 Index : Indices)
+		{
+			if (!Parts.IsValidIndex(Index) || !PartMassKg.IsValidIndex(Index))
+			{
+				continue;
+			}
+			const double PartMass = FMath::Max(PartMassKg[Index], 0.0);
+			RadiusSquaredSum += PartMass * FVector::DistSquared(PartCenterCm(Parts[Index]), CenterCm);
+		}
+		const double GyrationRadiusSquaredM2 = RadiusSquaredSum / MassKg * 1.0e-4;
+
+		// Joint centre: the middle of the two part centres, same as the graph.
+		const FVector ChildCenterCm = PartCenterCm(Parts[PartIndex]);
+		const int32 Parent = Graph.ParentOf[PartIndex];
+		const FVector ParentCenterCm = Parts.IsValidIndex(Parent)
+			? PartCenterCm(Parts[Parent]) : ChildCenterCm;
+		const FVector JointCm = (ChildCenterCm + ParentCenterCm) * 0.5;
+
+		const FVector OffsetM = (CenterCm - JointCm) * 0.01;
+		const FVector Omega = State.AngularVelocityLocalRad;
+		const FVector Alpha = State.AngularAccelLocalRadPerSec2;
+		// Inertial acceleration of the branch centre of mass about the joint.
+		const FVector Accel = State.LinearAccelLocalMps2
+			+ FVector::CrossProduct(Omega, FVector::CrossProduct(Omega, OffsetM))
+			+ FVector::CrossProduct(Alpha, OffsetM);
+		const FVector ForceN = Accel * MassKg;
+
+		const FVector Axis = JointAxis(Graph, Parts, PartIndex);
+		Load.AxialN = FMath::Abs(FVector::DotProduct(ForceN, Axis));
+		Load.ShearN = (ForceN - Axis * FVector::DotProduct(ForceN, Axis)).Size();
+		// Offset moment plus the branch's own resistance to angular acceleration.
+		const FVector OffsetMomentNm = FVector::CrossProduct(OffsetM, ForceN);
+		const double InertiaTermNm = MassKg * GyrationRadiusSquaredM2 * Alpha.Size();
+		Load.MomentNm = OffsetMomentNm.Size() + InertiaTermNm;
+		const double ArmM = FMath::Max(CharacteristicArmCm, 1.0) * 0.01;
+		Load.EquivalentN = FMath::Sqrt(Load.AxialN * Load.AxialN + Load.ShearN * Load.ShearN)
+			+ Load.MomentNm / ArmM;
+		return Load;
+	}
+
+	int32 DecouplerReleaseSet(
+		const FCosmGraph& Graph, TConstArrayView<FCosmVesselPartInstance> Parts,
+		int32 DecouplerIndex, int32 Stage, TArray<int32>& OutIndices)
+	{
+		OutIndices.Reset();
+		if (!Graph.HasPart(DecouplerIndex) || !Parts.IsValidIndex(DecouplerIndex)
+			|| !Parts[DecouplerIndex].Part)
+		{
+			return 0;
+		}
+		const int32 Parent = Graph.ParentOf[DecouplerIndex];
+		if (Parent == INDEX_NONE || !Parts.IsValidIndex(Parent) || !Parts[Parent].Part)
+		{
+			return 0;
+		}
+		// A decoupler is the thin interface between two stacks: it is neither the
+		// parent nor the head of its own branch, it is a leaf bolted to the
+		// surviving side. What it drops is the hardware on the far side of that
+		// interface, so the dropped side is the side most of its own stage sits
+		// on. If the stage is centred on the interface the split is meaningless
+		// and the caller's stage list is used unchanged.
+		const FVector Center = Parts[DecouplerIndex].RelTransform.GetLocation();
+		FVector StageCentroid = FVector::ZeroVector;
+		int32 StageParts = 0;
+		for (int32 Index = 0; Index < Parts.Num(); ++Index)
+		{
+			if (Parts[Index].Part && Parts[Index].Stage == Stage)
+			{
+				StageCentroid += Parts[Index].RelTransform.GetLocation();
+				++StageParts;
+			}
+		}
+		if (StageParts == 0)
+		{
+			return 0;
+		}
+		StageCentroid /= static_cast<double>(StageParts);
+		const FVector Side = StageCentroid - Center;
+		if (Side.SizeSquared() <= FMath::Square(CosmStructureSideToleranceCm))
+		{
+			return 0;
+		}
+		const FVector SideDir = Side.GetSafeNormal();
+		for (int32 Index = 0; Index < Parts.Num(); ++Index)
+		{
+			if (!Parts[Index].Part || (Parts[Index].Stage != Stage && Index != DecouplerIndex))
+			{
+				continue;
+			}
+			if (Index == DecouplerIndex)
+			{
+				OutIndices.Add(Index);
+				continue;
+			}
+			const double Offset = FVector::DotProduct(
+				Parts[Index].RelTransform.GetLocation() - Center, SideDir);
+			if (Offset >= -CosmStructureSideToleranceCm)
+			{
+				OutIndices.Add(Index);
+			}
+		}
+		OutIndices.Sort();
+		return OutIndices.Num();
 	}
 }

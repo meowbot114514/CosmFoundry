@@ -173,4 +173,114 @@ bool FCosmStructureJointLoadTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmStructureJointMomentTest,
+	"CosmFoundry.Vessel.StructureJointMoment",
+	StructureTestFlags)
+
+bool FCosmStructureJointMomentTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UVesselDefinition* Definition = MakeStack(GetTransientPackage());
+	const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(*Definition);
+	const TArray<double> Masses = { 900.0, 400.0, 200.0 };
+	// The tank joint carries the tank and its engine: 600 kg at 10 m/s^2.
+	const int32 TankIndex = 1;
+
+	CosmStructure::FCosmLoadState State;
+	State.LinearAccelLocalMps2 = FVector(0.0, 0.0, 10.0);
+	CosmStructure::FCosmJointLoad Load = CosmStructure::ComputeJointLoad(
+		Graph, Definition->Parts, Masses, TankIndex, State);
+	TestTrue(TEXT("Thrust along the stack loads the joint axially"),
+		FMath::IsNearlyEqual(Load.AxialN, 6000.0, 1.0));
+	TestTrue(TEXT("A purely axial push leaves no shear"),
+		FMath::IsNearlyEqual(Load.ShearN, 0.0, 1.0));
+	TestTrue(TEXT("A purely axial push leaves no bending"),
+		FMath::IsNearlyEqual(Load.MomentNm, 0.0, 1.0));
+
+	State.LinearAccelLocalMps2 = FVector(10.0, 0.0, 0.0);
+	Load = CosmStructure::ComputeJointLoad(Graph, Definition->Parts, Masses, TankIndex, State);
+	TestTrue(TEXT("Lateral acceleration shows up as shear"),
+		FMath::IsNearlyEqual(Load.ShearN, 6000.0, 1.0));
+	TestTrue(TEXT("Lateral acceleration leaves no axial load"),
+		FMath::IsNearlyEqual(Load.AxialN, 0.0, 1.0));
+	// The branch centre of mass sits 1.5 m below the joint, so the same force
+	// also bends it: 6000 N x 1.5 m.
+	TestTrue(TEXT("An offset branch bends the joint"),
+		FMath::IsNearlyEqual(Load.MomentNm, 9000.0, 50.0));
+	TestTrue(TEXT("The equivalent force includes the bending term"),
+		Load.EquivalentN > Load.ShearN);
+
+	// A vessel turning about its own axis loads the joints through inertia.
+	CosmStructure::FCosmLoadState Spin;
+	Spin.AngularAccelLocalRadPerSec2 = FVector(2.0, 0.0, 0.0);
+	Load = CosmStructure::ComputeJointLoad(Graph, Definition->Parts, Masses, TankIndex, Spin);
+	TestTrue(TEXT("Angular acceleration alone still loads the joint"), Load.MomentNm > 0.0);
+
+	TestTrue(TEXT("The root carries no joint load"),
+		FMath::IsNearlyEqual(CosmStructure::ComputeJointLoad(
+			Graph, Definition->Parts, Masses, 0, Spin).EquivalentN, 0.0, 1.0e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmStructureStrutTest,
+	"CosmFoundry.Vessel.StructureStrut",
+	StructureTestFlags)
+
+bool FCosmStructureStrutTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UObject* Outer = GetTransientPackage();
+	UVesselDefinition* Definition = NewObject<UVesselDefinition>(Outer);
+	AddStackPart(*Definition, Outer, { TEXT("pod"), 200.0, 2.0, 1.0, 900.0, true }, 1);
+	AddStackPart(*Definition, Outer, { TEXT("tank"), 0.0, 2.0, 1.2, 400.0, false }, 1);
+	UPartDefinition* Strut = MakePart(Outer, { TEXT("strut"), 0.0, 1.2, 1.2, 20.0, false });
+	Strut->bStrut = true;
+	FCosmVesselPartInstance& Mount = Definition->Parts.AddDefaulted_GetRef();
+	Mount.Part = Strut;
+	Mount.Stage = 1;
+	Mount.RelTransform = FTransform(FQuat::Identity, FVector(120.0, 0.0, 100.0), FVector::OneVector);
+
+	const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(*Definition);
+	const int32 StrutJoints = Graph.Joints.FilterByPredicate(
+		[](const CosmStructure::FCosmJoint& Candidate) { return Candidate.bStrut; }).Num();
+	TestEqual(TEXT("The strut edge is marked, and only it"), StrutJoints, 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmStructureReleaseSetTest,
+	"CosmFoundry.Vessel.StructureReleaseSet",
+	StructureTestFlags)
+
+bool FCosmStructureReleaseSetTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UObject* Outer = GetTransientPackage();
+	UVesselDefinition* Definition = NewObject<UVesselDefinition>(Outer);
+	// A decoupler ring between two tanks, plus one stage-0 part that is actually
+	// mounted on the surviving stack above the interface.
+	AddStackPart(*Definition, Outer, { TEXT("tank_low"), -300.0, 2.0, 1.2, 400.0, false }, 0);
+	AddStackPart(*Definition, Outer, { TEXT("tank_mid"), -100.0, 2.0, 1.2, 400.0, false }, 0);
+	AddStackPart(*Definition, Outer, { TEXT("decoupler"), 0.0, 1.0, 1.2, 40.0, false }, 0);
+	Definition->Parts.Last().Part->bDecoupler = true;
+	AddStackPart(*Definition, Outer, { TEXT("stray_monitor"), 200.0, 1.0, 0.4, 20.0, false }, 0);
+
+	const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(*Definition);
+	TArray<int32> Released;
+	const int32 Count = CosmStructure::DecouplerReleaseSet(Graph, Definition->Parts, 2, 0, Released);
+	TestEqual(TEXT("The dropped side holds the two tanks and the ring"), Count, 3);
+	TestFalse(TEXT("A stage part mounted above the interface stays behind"),
+		Released.Contains(3));
+	TestTrue(TEXT("Everything below the interface leaves"), Released.Contains(0) && Released.Contains(1));
+
+	// A decoupler sitting in the middle of its own stage cannot split it, so the
+	// caller's stage list has to be used instead of a guessed side.
+	Released.Reset();
+	TestEqual(TEXT("An ambiguous interface reports nothing"),
+		CosmStructure::DecouplerReleaseSet(Graph, Definition->Parts, 2, 1, Released), 0);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

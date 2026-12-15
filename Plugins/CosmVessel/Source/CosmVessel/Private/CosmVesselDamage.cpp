@@ -32,8 +32,25 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 	// Command modules stay with the player. Do not modify a shared catalog definition.
 	int32 LostIndex = INDEX_NONE;
 	double LowestLimit = TNumericLimits<double>::Max();
+	// Loads the failed joint carried, for the report.
+	CosmStructure::FCosmJointLoad LostLoad;
+	double LostAppliedN = 0.0;
 	if (!IsDocked() && VesselDefinition && AeroParts.Num() > 1)
 	{
+		// Structural load is not just aero pressure: thrust through the stack and
+		// the vessel's own rotation both push on the joints. Build the motion
+		// state once and let every joint read it.
+		CosmStructure::FCosmLoadState LoadState;
+		const double MassKg = FMath::Max(GetWetMassKg(), 1.0);
+		LoadState.LinearAccelLocalMps2 = FVector(0.0, 0.0, Throttle * MaxThrustN / MassKg);
+		LoadState.AngularVelocityLocalRad = ManualAngularVelocityLocalRad;
+		LoadState.AngularAccelLocalRadPerSec2 = FVector(
+			LastAttitudeTorqueLocalNm.X / FMath::Max(InertiaDiagonalLocalKgM2.X, 1.0),
+			LastAttitudeTorqueLocalNm.Y / FMath::Max(InertiaDiagonalLocalKgM2.Y, 1.0),
+			LastAttitudeTorqueLocalNm.Z / FMath::Max(InertiaDiagonalLocalKgM2.Z, 1.0));
+		TArray<double> PartMassKg;
+		GetPartMassKg(PartMassKg);
+
 		int32 Active = 0;
 		for (int32 I = 0; I < VesselDefinition->Parts.Num(); ++I)
 		{
@@ -41,16 +58,36 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 			if (!Mount.Part || Mount.Stage < CurrentStage) { continue; }
 			const auto& Aero = AeroParts[Active++];
 			if (Mount.Part->bIsCommand) { continue; }
-			const double Limit = bOverheated ? Mount.Part->MaxTemperatureK : Aero.JointStrengthN * (bStrutsEnabled ? 2.6 : 1.0);
-			if (Limit < LowestLimit && Limit < (bOverheated ? HeatTempK : LastAero.LoadN))
+			if (bOverheated)
+			{
+				const double Limit = Mount.Part->MaxTemperatureK;
+				if (Limit < LowestLimit && Limit < HeatTempK)
+				{
+					LowestLimit = Limit;
+					LostIndex = I;
+				}
+				continue;
+			}
+			const double Limit = Aero.JointStrengthN * (bStrutsEnabled ? 2.6 : 1.0);
+			const CosmStructure::FCosmJointLoad JointLoad = CosmStructure::ComputeJointLoad(
+				StructureGraph, VesselDefinition->Parts, PartMassKg, I, LoadState);
+			const double AppliedN = FMath::Max(LastAero.LoadN, JointLoad.EquivalentN);
+			if (Limit < LowestLimit && Limit < AppliedN)
 			{
 				LowestLimit = Limit;
 				LostIndex = I;
+				LostLoad = JointLoad;
+				LostAppliedN = AppliedN;
 			}
 		}
 	}
 
 	FString Report = bOverheated ? TEXT("HULL OVERHEAT") : TEXT("JOINT OVERLOAD");
+	if (!bOverheated && LostIndex != INDEX_NONE)
+	{
+		Report += FString::Printf(TEXT(" | %.0f N axial, %.0f N shear, %.0f Nm (applied %.0f N)"),
+			LostLoad.AxialN, LostLoad.ShearN, LostLoad.MomentNm, LostAppliedN);
+	}
 	if (LostIndex != INDEX_NONE)
 	{
 		const auto Lost = VesselDefinition->Parts[LostIndex];

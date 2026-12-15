@@ -80,6 +80,23 @@ bool FCosmReferenceRocketsTest::RunTest(const FString& Parameters)
 		TArray<int32> Covered;
 		TestEqual(*FString::Printf(TEXT("%s hangs every part off the root"), Case.Label),
 			Graph.Roots.IsEmpty() ? 0 : Graph.Subtree(Graph.Roots[0], Covered), Stats.PartCount);
+		// Staging still releases exactly the stage's hardware: the topology-aware
+		// release set must agree with the plain stage grouping on catalog stacks,
+		// otherwise this change would silently alter staging.
+		const TArray<FCosmDecouplerLink> Links = CosmVesselAssembler::BuildDecouplerLinks(*Craft);
+		for (const FCosmDecouplerLink& Link : Links)
+		{
+			TArray<int32> StageParts;
+			for (int32 Index = 0; Index < Craft->Parts.Num(); ++Index)
+			{
+				if (Craft->Parts[Index].Part && Craft->Parts[Index].Stage == Link.DecouplerStage)
+				{
+					StageParts.Add(Index);
+				}
+			}
+			TestEqual(*FString::Printf(TEXT("%s stage %d releases the same set as before"),
+				Case.Label, Link.DecouplerStage), Link.ChildPartIndices, StageParts);
+		}
 	}
 
 	// The micro probe stack is the other reference: 0.625 m parts only.

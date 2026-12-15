@@ -1,5 +1,6 @@
-#include "CosmVesselAssembler.h"
+﻿#include "CosmVesselAssembler.h"
 
+#include "CosmStructure.h"
 #include "CosmVesselPartCatalog.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -705,9 +706,17 @@ TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(
 			Indices->Add(Index);
 		}
 	}
+	const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(Definition);
 	for (FCosmDecouplerLink& Link : Links)
 	{
-		Link.ChildPartIndices = ReleasePartsByStage.FindChecked(Link.DecouplerStage);
+		// Release what is actually bolted to this decoupler at the same stage,
+		// not every part that happens to share its stage number. A stage-N part
+		// mounted on the surviving stack must stay behind.
+		TArray<int32> Component;
+		const int32 Count = CosmStructure::DecouplerReleaseSet(
+			Graph, Definition.Parts, Link.DecouplerPartIndex, Link.DecouplerStage, Component);
+		Link.ChildPartIndices = Count > 0
+			? Component : ReleasePartsByStage.FindChecked(Link.DecouplerStage);
 	}
 	Links.Sort([](const FCosmDecouplerLink& A, const FCosmDecouplerLink& B)
 	{
@@ -747,6 +756,15 @@ bool CosmVesselAssembler::FindStageDecouplerLink(
 	{
 		OutLink.SeparationImpulseMps = SeparationImpulseFor(
 			Definition.Parts[OutLink.DecouplerPartIndex].RelTransform.GetLocation() / 100.0);
+		// Keep the release set to the parts actually joined to this decoupler;
+		// the plain stage list stays as the fallback when topology is unusable.
+		TArray<int32> Component;
+		if (CosmStructure::DecouplerReleaseSet(
+			CosmStructure::BuildGraph(Definition), Definition.Parts,
+			OutLink.DecouplerPartIndex, Stage, Component) > 0)
+		{
+			OutLink.ChildPartIndices = Component;
+		}
 	}
 	return OutLink.DecouplerPartIndex != INDEX_NONE;
 }

@@ -22,6 +22,32 @@ namespace CosmStructure
 		int32 ChildIndex = INDEX_NONE;
 		/** Joint position in the vessel's local frame (cm). */
 		FVector LocalPointCm = FVector::ZeroVector;
+		/** True when the child is a strut: it braces the stack instead of hanging. */
+		bool bStrut = false;
+	};
+
+	/** Everything the joint load needs to know about the current motion. */
+	struct FCosmLoadState
+	{
+		/** Linear acceleration in the vessel's local frame, m/s^2. */
+		FVector LinearAccelLocalMps2 = FVector::ZeroVector;
+		/** Angular acceleration in the vessel's local frame, rad/s^2. */
+		FVector AngularAccelLocalRadPerSec2 = FVector::ZeroVector;
+		/** Body rate in the vessel's local frame, rad/s. */
+		FVector AngularVelocityLocalRad = FVector::ZeroVector;
+	};
+
+	/** Load carried by one joint, split the way a bracket actually fails. */
+	struct FCosmJointLoad
+	{
+		/** Along the line between the two part centres. */
+		double AxialN = 0.0;
+		/** Across that line. */
+		double ShearN = 0.0;
+		/** Bending about the joint. */
+		double MomentNm = 0.0;
+		/** Axial + shear + moment converted to an equivalent force. */
+		double EquivalentN = 0.0;
 	};
 
 	struct COSMVESSEL_API FCosmGraph
@@ -76,6 +102,36 @@ namespace CosmStructure
 	COSMVESSEL_API double JointLoadN(
 		const FCosmGraph& Graph, TConstArrayView<double> PartMassKg,
 		int32 PartIndex, double AccelMps2);
+
+	/**
+	 * Dynamic load at the joint above PartIndex: the branch's inertial force
+	 * split into axial and shear components plus the bending moment its centre
+	 * of mass offset and angular acceleration produce.
+	 *
+	 * CharacteristicArmCm converts the moment into an equivalent force so one
+	 * number can be compared against a bracket rating.
+	 */
+	COSMVESSEL_API FCosmJointLoad ComputeJointLoad(
+		const FCosmGraph& Graph, TConstArrayView<FCosmVesselPartInstance> Parts,
+		TConstArrayView<double> PartMassKg, int32 PartIndex,
+		const FCosmLoadState& State, double CharacteristicArmCm = 100.0);
+
+	/** Axis from the child centre towards the parent centre, unit length. */
+	COSMVESSEL_API FVector JointAxis(
+		const FCosmGraph& Graph, TConstArrayView<FCosmVesselPartInstance> Parts,
+		int32 PartIndex);
+
+	/**
+	 * The parts a stage decoupler actually jettisons: the decoupler plus
+	 * everything hanging below it at its own stage. A stage-N part mounted on
+	 * the surviving stack is therefore left behind, and a stage-N part bolted
+	 * under the decoupler leaves with it even if its stage number differs.
+	 *
+	 * Falls back to the caller's stage list when the graph is unusable.
+	 */
+	COSMVESSEL_API int32 DecouplerReleaseSet(
+		const FCosmGraph& Graph, TConstArrayView<FCosmVesselPartInstance> Parts,
+		int32 DecouplerIndex, int32 Stage, TArray<int32>& OutIndices);
 
 	/** Half-length along the part's local Z, in centimetres. */
 	COSMVESSEL_API double PartHalfLengthCm(const FCosmVesselPartInstance& Instance);
