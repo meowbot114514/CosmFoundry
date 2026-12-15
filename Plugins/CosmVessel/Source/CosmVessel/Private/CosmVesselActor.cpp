@@ -56,6 +56,15 @@ namespace
 		TEXT("Use gimbal/RCS/reaction-wheel authority for SAS instead of the synthetic assist."),
 		ECVF_Default);
 
+	/**
+	 * Audit trail for the strict actuator path. Splits a failed slew into its
+	 * three causes: no demand, no authority, or authority the vessel ignores.
+	 */
+	static TAutoConsoleVariable<int32> CVarActuatorTrace(
+		TEXT("cosm.ActuatorTrace"), 0,
+		TEXT("Log per-second torque demand, authority and achieved tilt while SAS runs."),
+		ECVF_Default);
+
 	struct FVesselPerfMetrics
 	{
 		CosmPerf::FCosmPerfMetricHandle TickMs = CosmPerf::RegisterMetric(
@@ -839,6 +848,22 @@ void AVessel::RebuildActuatorCache()
 			CachedWheelTorqueNm += Part->ReactionWheelTorqueNm;
 			CachedWheelMomentumNms += FMath::Max(Part->ReactionWheelMomentumNms, 0.0);
 		}
+		if (CVarActuatorTrace.GetValueOnGameThread() != 0)
+		{
+			UE_LOG(LogTemp, Warning,
+				TEXT("CosmActuatorCache: part %s stage=%d/%d thrust=%.0f gimbalDeg=%.2f wheelNm=%.0f wheelCap=%.0f jetDirs=%d"),
+				*Part->GetName(), Instance.Stage, CurrentStage, Part->Engine.MaxThrustN,
+				Part->Engine.GimbalRangeDeg, Part->ReactionWheelTorqueNm,
+				Part->ReactionWheelMomentumNms, Part->RcsJetDirections.Num());
+		}
+	}
+	if (CVarActuatorTrace.GetValueOnGameThread() != 0)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("CosmActuatorCache: %s parts=%d gimbalDeg=%.2f wheelNm=%.0f wheelCap=%.0f"),
+			*GetName(), VesselDefinition->Parts.Num(),
+			FMath::RadiansToDegrees(CachedGimbalRangeRad), CachedWheelTorqueNm,
+			CachedWheelMomentumNms);
 	}
 	WheelMomentumNms = WheelMomentumNms.GetClampedToMaxSize(CachedWheelMomentumNms);
 }
@@ -2606,6 +2631,31 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 		: RequestedTorque;
 	InOutTorqueNm += AppliedTorque;
 	LastAttitudeTorqueLocalNm = AppliedTorque;
+	// Audit line: "req" is what the controller asked for after the authority gate,
+	// "cap" is the gate itself, "tilt" is what the hull actually achieved. A zero
+	// cap with a non-zero error means the vessel cannot rotate at all, which no
+	// amount of guidance tuning can fix.
+	if (CVarActuatorTrace.GetValueOnGameThread() != 0)
+	{
+		ActuatorTraceAccumSec += DeltaSeconds;
+		if (ActuatorTraceAccumSec >= 1.0)
+		{
+			ActuatorTraceAccumSec = 0.0;
+			const double TiltDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
+				static_cast<double>(GetActorUpVector() | FVector::UpVector), -1.0, 1.0)));
+			UE_LOG(LogTemp, Warning,
+				TEXT("CosmActuatorTrace: %s strict=%d req=%.0f applied=%.0f cap=%.0f gimbal=%.0f rcs=%.0f wheel=%.0f inThrust=%.0f inGimbalDeg=%.2f inJets=%d inArm=%.2f inWheelCap=%.0f err=%.2f tilt=%.2f rate=%.3f inertia=%.0f thr=%.2f fuel=%.0f pow=%d"),
+				*GetName(), bStrictActuators ? 1 : 0,
+				RequestedTorque.GetAbsMax(), AppliedTorque.GetAbsMax(),
+				Assisted.MaxTorqueNm.GetAbsMax(), Assisted.GimbalTorqueNm.GetAbsMax(),
+				Assisted.RcsTorqueNm.GetAbsMax(), Assisted.WheelTorqueNm.GetAbsMax(),
+				LastAppliedThrustN, FMath::RadiansToDegrees(CachedGimbalRangeRad), RcsJets.Num(),
+				(StageThrustCenterLocalM - CenterOfMassLocalM).GetAbsMax(), CachedWheelMomentumNms,
+				FMath::RadiansToDegrees(Error.GetAngle()), TiltDeg,
+				FMath::RadiansToDegrees(RateCmd.Size()), InertiaDiagonalLocalKgM2.GetAbsMax(),
+				Throttle, GetCurrentStageFuelKg(), HasElectricalPower() ? 1 : 0);
+		}
+	}
 	WheelMomentumNms = CosmActuators::IntegrateWheelMomentum(
 		WheelMomentumNms, WheelTorque, CachedWheelMomentumNms, DeltaSeconds);
 }

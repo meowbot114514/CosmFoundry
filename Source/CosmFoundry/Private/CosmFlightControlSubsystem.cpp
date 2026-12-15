@@ -145,6 +145,9 @@ bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmMane
 	{
 		Vessel.ToggleManual();
 	}
+	UE_LOG(LogTemp, Warning, TEXT("CosmBurnArm: %s waiting=%d rails=%d ignition=%.1f now=%.1f"),
+		*Vessel.GetName(), State.bNodeBurnWaiting ? 1 : 0, Vessel.IsOnRails() ? 1 : 0,
+		State.NodeBurnIgnitionTime, Time->GetUniverseTime());
 	return true;
 }
 
@@ -255,6 +258,19 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 		const double Alignment = FVector::DotProduct(Vessel.GetActorUpVector(), State.NodeBurnDirection);
 		if (Alignment < FMath::Cos(FMath::DegreesToRadians(5.0)))
 		{
+			// A stalled alignment is otherwise silent until the scenario times out.
+			static double LastAlignLogSec = -100.0;
+			const double Wall = GetWorld()->GetRealTimeSeconds();
+			if (Wall - LastAlignLogSec >= 0.5)
+			{
+				LastAlignLogSec = Wall;
+				UE_LOG(LogTemp, Warning,
+					TEXT("CosmBurnAlign: %s align=%.4f need=%.4f rails=%d sas=%d thr=%.2f pow=%d ec=%.1f cap=%.0f"),
+					*Vessel.GetName(), Alignment, FMath::Cos(FMath::DegreesToRadians(5.0)),
+					Vessel.IsOnRails() ? 1 : 0, Vessel.GetSasMode(), Vessel.GetThrottle(),
+					Vessel.HasElectricalPower() ? 1 : 0, Vessel.GetChargeEC(),
+					Vessel.GetActuatorAuthority().MaxTorqueNm.GetAbsMax());
+			}
 			if (State.bNodeBurnAuto && Vessel.GetThrottle() > 0.02)
 			{
 				Vessel.CutThrottle();

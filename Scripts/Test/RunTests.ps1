@@ -9,7 +9,8 @@ param(
     [string]$ModsDir,
     [string]$RoundTripSlot,
     [switch]$Surface,
-    [string]$LoadSlot
+    [string]$LoadSlot,
+    [string]$Cvar
 )
 
 $ErrorActionPreference = "Stop"
@@ -68,7 +69,7 @@ $ConsoleLogPath = Join-Path $LogDir "$RunName-$Stamp.console.log"
 
 $testArgs = @(
     $ProjectFile,
-    "-ExecCmds=Automation RunTests $TestFilter; Quit",
+    "-ExecCmds=$(if ($Cvar) { "$Cvar, " })Automation RunTests $TestFilter; Quit",
     "-unattended",
     "-nop4",
     "-NoSound",

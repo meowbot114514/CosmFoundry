@@ -6020,6 +6020,22 @@ void ACosmPlayerController::UpdateNodeBurn()
 	}
 
 	UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+	// A stalled node-burn warp used to be silent: the gate below has four
+	// conditions and only "not on rails" leaves no trace in the log.
+	if (Time && Flight.bNodeBurnWaiting)
+	{
+		static double LastDiagWallSec = -100.0;
+		const double Wall = GetWorld()->GetRealTimeSeconds();
+		if (Wall - LastDiagWallSec >= 1.0)
+		{
+			LastDiagWallSec = Wall;
+			UE_LOG(LogTemp, Warning,
+				TEXT("CosmNodeWarp: force=%d auto=%d warpActive=%d rails=%d now=%.1f ignition=%.1f"),
+				Flight.bNodeBurnForceWarp ? 1 : 0, bNodeAutoWarp ? 1 : 0,
+				Flight.bWarpToTargetActive ? 1 : 0, Vessel->IsOnRails() ? 1 : 0,
+				Time->GetUniverseTime(), Flight.NodeBurnIgnitionTime);
+		}
+	}
 	if (Time && Flight.bNodeBurnWaiting && (Flight.bNodeBurnForceWarp || bNodeAutoWarp)
 		&& !Flight.bWarpToTargetActive && Time->GetUniverseTime() < Flight.NodeBurnIgnitionTime - 0.8
 		&& Vessel->IsOnRails())

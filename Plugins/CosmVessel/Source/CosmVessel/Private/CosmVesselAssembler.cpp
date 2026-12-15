@@ -85,6 +85,23 @@ namespace
 		Part->Physics.WingAreaM2 = WingAreaM2;
 		Part->Physics.LiftCoefficient = LiftCoefficient;
 		Part->bIsCommand = Category == EPartCategory::Command;
+		// Actuators mirror the stock catalog so this hull behaves like a
+		// VAB-built craft under strict authority: engines gimbal their thrust
+		// vector and the command pod carries a three-axis reaction wheel. The
+		// legacy synthetic path ignores both, so recorded flight handling is
+		// unchanged.
+		if (Category == EPartCategory::Engine)
+		{
+			Part->Engine.GimbalRangeDeg = 5.0;
+			Part->Engine.GimbalRateDegPerSec = 8.0;
+		}
+		else if (Category == EPartCategory::Command)
+		{
+			const double WheelScale = FMath::Clamp(DryMassKg / 900.0, 0.4, 4.0);
+			Part->ReactionWheelTorqueNm = 5000.0 * WheelScale;
+			Part->ReactionWheelMomentumNms = 500.0 * WheelScale;
+			Part->ReactionWheelECPerSec = 0.002 * WheelScale;
+		}
 
 		FCosmVesselPartInstance& Instance = Definition->Parts.AddDefaulted_GetRef();
 		Instance.Part = Part;

@@ -117,6 +117,10 @@ namespace
 
 	void FCosmAutomaticTransfer::RequestWarp(int32 Index) const
 	{
+		if (Index != 0)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("CosmWarpReq: owns=%d index=%d"), bOwnsWarp ? 1 : 0, Index);
+		}
 		if (bOwnsWarp)
 		{
 			Time->SetWarpIndex(Index);

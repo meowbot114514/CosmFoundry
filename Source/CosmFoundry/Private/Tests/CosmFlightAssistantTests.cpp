@@ -322,6 +322,15 @@ bool FCosmInterplanetaryWindow::RunTest(const FString& Parameters)
 		Mount(TEXT("tank_s_long"), FVector(0, 0, -3.6));
 		Mount(TEXT("engine_terrier"), FVector(0.65, 0, -6.0));
 		Mount(TEXT("engine_terrier"), FVector(-0.65, 0, -6.0));
+		// A Ceria transfer coasts for about 2.4 days before the departure burn.
+		// Under strict actuator authority the reaction wheel needs the bus alive,
+		// and a bare probe core carries only 100 EC against a 0.004 EC/s standby
+		// draw, so this craft carries the solar array and battery a real
+		// interplanetary probe would. Without them the bus dies in coast and the
+		// node burn can never align, which is correct behaviour rather than a
+		// flight-control fault.
+		Mount(TEXT("solar_l"), FVector(1.0, 0, 2.0));
+		Mount(TEXT("battery_l"), FVector(-1.0, 0, 2.0));
 		Ship.ApplyCraftDefinition(Craft);
 		FCosmTransferPlan Preview;
 		for (int32 I = 0; I < Bodies.Num(); ++I)

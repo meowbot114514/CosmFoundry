@@ -632,6 +632,8 @@ protected:
 	double CachedWheelTorqueNm = 0.0;
 	double CachedWheelMomentumNms = 0.0;
 	double LastAppliedThrustN = 0.0;
+	/** Accumulates simulated time between cosm.ActuatorTrace lines. */
+	double ActuatorTraceAccumSec = 0.0;
 	double ParachuteAreaM2 = 0.0;
 	int32 ActiveLegCount = 0;
 	double HeatShieldCoverage = 0.0;
