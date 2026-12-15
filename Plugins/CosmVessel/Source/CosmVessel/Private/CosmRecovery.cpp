@@ -92,8 +92,16 @@ double CosmRecovery::HeatFluxScale(double ShieldCoverage01)
 	return 1.0 - MaxShieldHeatReduction * Coverage;
 }
 
-double CosmRecovery::LegSpringScale(bool bHasLegs)
+double CosmRecovery::AblationFractionPerSec(double HeatFluxWm2)
 {
+	if (!FMath::IsFinite(HeatFluxWm2) || HeatFluxWm2 <= AblationThresholdWm2)
+	{
+		return 0.0;
+	}
+	return (HeatFluxWm2 - AblationThresholdWm2) * AblationGainPerWm2;
+}
+
+double CosmRecovery::LegSpringScale(bool bHasLegs){
 	// Gear spreads the impact over a longer stroke, so the spring is softer.
 	return bHasLegs ? 0.45 : 1.0;
 }

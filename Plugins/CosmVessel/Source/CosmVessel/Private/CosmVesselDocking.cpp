@@ -124,10 +124,11 @@ TArray<FCosmDockingJoint> AVessel::GetDockingJoints() const
 
 double AVessel::GetWetMassKg() const
 {
-	double TotalKg = DryMassKg + FuelKg;
+	// Ablated shield material is gone: it no longer pushes back on the hull.
+	double TotalKg = FMath::Max(DryMassKg - AblatedMassKg, 0.0) + FuelKg;
 	for (const FDockedHull& Hull : DockedHulls)
 	{
-		if (const auto* Guest = Hull.Guest.Get()) { TotalKg += Guest->DryMassKg + Guest->FuelKg; }
+		if (const auto* Guest = Hull.Guest.Get()) { TotalKg += Guest->GetWetMassKg(); }
 	}
 	return FMath::Max(1.0, TotalKg);
 }

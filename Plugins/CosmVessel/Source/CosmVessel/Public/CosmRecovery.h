@@ -58,6 +58,17 @@ namespace CosmRecovery
 	/** Stagnation-heat multiplier for a shielded hull (1 = bare, lower = shielded). */
 	COSMVESSEL_API double HeatFluxScale(double ShieldCoverage01);
 
+	/** Flux below which a shield only chars without losing material, W/m^2. */
+	constexpr double AblationThresholdWm2 = 2.0e6;
+	/** Fraction of the shield consumed per second, per unit flux above threshold. */
+	constexpr double AblationGainPerWm2 = 1.0e-4 / 1.0e6;
+
+	/**
+	 * Fraction of the remaining shield consumed per second by ablation at this
+	 * stagnation flux. Zero below the threshold, so a gentle entry only chars.
+	 */
+	COSMVESSEL_API double AblationFractionPerSec(double HeatFluxWm2);
+
 	/** Contact spring / damper multipliers when landing gear carries the impact. */
 	COSMVESSEL_API double LegSpringScale(bool bHasLegs);
 	COSMVESSEL_API double LegDampingScale(bool bHasLegs);

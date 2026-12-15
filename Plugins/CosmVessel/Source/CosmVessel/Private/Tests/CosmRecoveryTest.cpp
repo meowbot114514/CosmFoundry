@@ -85,6 +85,16 @@ bool FCosmRecoveryMathTest::RunTest(const FString& Parameters)
 		FMath::IsNearlyEqual(CosmRecovery::ChuteAreaM2(ECosmChutePhase::Main, 250.0, 10.0), 250.0, 1.0e-6));
 	TestTrue(TEXT("A stowed canopy has no area"),
 		FMath::IsNearlyEqual(CosmRecovery::ChuteAreaM2(ECosmChutePhase::Stowed, 250.0, 10.0), 0.0));
+
+	// Ablation only starts above the flux threshold, then scales with it.
+	TestTrue(TEXT("A cold shield does not ablate"),
+		CosmRecovery::AblationFractionPerSec(1.0e6) == 0.0);
+	TestTrue(TEXT("Flux above the threshold erodes the shield"),
+		CosmRecovery::AblationFractionPerSec(3.0e6) > 0.0);
+	TestTrue(TEXT("Twice the excess flux burns twice as fast"),
+		FMath::IsNearlyEqual(
+			CosmRecovery::AblationFractionPerSec(6.0e6),
+			2.0 * CosmRecovery::AblationFractionPerSec(4.0e6), 1.0e-12));
 	return true;
 }
 
@@ -209,6 +219,19 @@ bool FCosmRecoveryVesselTest::RunTest(const FString& Parameters)
 		Vessel->GetChutePhase() == CosmRecovery::ECosmChutePhase::Main);
 	TestFalse(TEXT("A third deploy is a no-op"), Vessel->DeployParachutes());
 
+	// A hot entry burns shield material away; a cold one does not.
+	const double CoverageBefore = Vessel->GetHeatShieldCoverage();
+	const double MassBefore = Vessel->GetWetMassKg();
+	Vessel->ApplyAblation(5.0e7, 2.0);
+	TestTrue(TEXT("Ablation eats shield coverage"),
+		Vessel->GetHeatShieldCoverage() < CoverageBefore);
+	TestTrue(TEXT("Ablated material leaves the vessel"),
+		Vessel->GetAblatedMassKg() > 0.0 && Vessel->GetWetMassKg() < MassBefore);
+	const double CoverageAfterPulse = Vessel->GetHeatShieldCoverage();
+	Vessel->ApplyAblation(1.0e6, 10.0);
+	TestTrue(TEXT("A shield below the flux threshold stops ablating"),
+		FMath::IsNearlyEqual(Vessel->GetHeatShieldCoverage(), CoverageAfterPulse, 1.0e-12));
+
 	// Deployment survives a save/load through the systems state.
 	const FCosmVesselSystemsState SavedState = Vessel->CaptureSystemsState();
 	TestTrue(TEXT("The systems state records the deployed canopy"), SavedState.bParachutesDeployed);
@@ -220,6 +243,9 @@ bool FCosmRecoveryVesselTest::RunTest(const FString& Parameters)
 	Restored->ApplyCraftDefinition(Craft);
 	Restored->RestoreSystemsState(SavedState);
 	TestTrue(TEXT("Restoring the systems state reopens the canopy"), Restored->AreParachutesDeployed());
+	TestTrue(TEXT("Restoring keeps the ablated shield mass"), Restored->GetAblatedMassKg() > 0.0);
+	TestTrue(TEXT("Restored coverage reflects the burned shield"),
+		Restored->GetHeatShieldCoverage() < CoverageBefore);
 
 	// A craft without a canopy has no recovery authority at all.
 	AVessel* Bare = World->SpawnActor<AVessel>();

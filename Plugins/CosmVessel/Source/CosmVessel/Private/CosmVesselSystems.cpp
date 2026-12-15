@@ -104,6 +104,7 @@ FCosmVesselSystemsState AVessel::CaptureSystemsState() const
 	State.TerrainContactMps = LastTerrainContactMps;
 	State.bParachutesDeployed = AreParachutesDeployed();
 	State.ChutePhase = static_cast<int32>(ChutePhase);
+	State.AblatedMassKg = AblatedMassKg;
 	if (bGroundContactValid && GroundContactBody == ManualBody)
 	{
 		State.GroundContactRadiusM = GroundContactRadiusM;
@@ -144,6 +145,13 @@ void AVessel::RestoreSystemsState(const FCosmVesselSystemsState& State)
 			? CosmRecovery::ECosmChutePhase::Main : CosmRecovery::ECosmChutePhase::Stowed;
 	}
 	ChutePhaseSec = AreParachutesDeployed() ? CosmRecovery::ChuteInflationSec : 0.0;
+	// Restoring a hull that already burned some shield: the loss is stored as
+	// mass, and the coverage it implies is recomputed from the shield's share.
+	AblatedMassKg = FMath::Max(State.AblatedMassKg, 0.0);
+	if (HeatShieldMassKg > 0.0 && AblatedMassKg > 0.0)
+	{
+		HeatShieldCoverage *= FMath::Clamp(1.0 - AblatedMassKg / HeatShieldMassKg, 0.0, 1.0);
+	}
 	if (bImpactDamage) { CutThrottle(); StopRcs(); }
 }
 

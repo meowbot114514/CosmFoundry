@@ -252,6 +252,9 @@ public:
 	void AdvanceChuteDeployment(
 		double AltitudeAglM, double VerticalSpeedMps, double DynamicPressurePa, double DeltaSeconds);
 	CosmRecovery::ECosmChutePhase GetChutePhase() const { return ChutePhase; }
+	/** Burn shield material at this stagnation flux for a step. */
+	void ApplyAblation(double FluxWm2, double DeltaSeconds);
+	double GetAblatedMassKg() const { return AblatedMassKg; }
 	/** Canopy area after inflation, including the drogue under the main. */
 	double GetEffectiveParachuteAreaM2() const;
 	bool AreParachutesDeployed() const { return ChutePhase != CosmRecovery::ECosmChutePhase::Stowed; }
@@ -651,6 +654,10 @@ protected:
 	double ParachuteAreaM2 = 0.0;
 	int32 ActiveLegCount = 0;
 	double HeatShieldCoverage = 0.0;
+	/** Dry mass of the installed shield; ablation consumes it. */
+	double HeatShieldMassKg = 0.0;
+	/** Mass burned off the shield so far, subtracted from the wet mass. */
+	double AblatedMassKg = 0.0;
 	double HullMaxTemperatureK = 1500.0;
 	/** Canopy stage; Stowed until a drogue opens, Main once the main is out. */
 	CosmRecovery::ECosmChutePhase ChutePhase = CosmRecovery::ECosmChutePhase::Stowed;

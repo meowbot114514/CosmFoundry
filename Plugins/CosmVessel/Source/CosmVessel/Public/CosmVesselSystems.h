@@ -29,6 +29,8 @@ struct COSMVESSEL_API FCosmVesselSystemsState
 	UPROPERTY() bool bParachutesDeployed = false;
 	/** 0 stowed, 1 drogue, 2 main. Old saves leave this at 0. */
 	UPROPERTY() int32 ChutePhase = 0;
+	/** Shield mass burned away by ablation, kg. */
+	UPROPERTY() double AblatedMassKg = 0.0;
 
 	bool IsValid() const;
 };

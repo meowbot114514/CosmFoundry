@@ -437,6 +437,8 @@ void AVessel::ApplyCraftDefinition(UVesselDefinition* InDefinition)
 	}
 	ResetHullSystems();
 	VesselDefinition = InDefinition;
+	// A fresh hull has not burned any shield yet.
+	AblatedMassKg = 0.0;
 	StopRcs();
 	LastRcsOutput = {};
 	bStrutsEnabled = false;
@@ -979,6 +981,7 @@ void AVessel::RebuildRecoveryCache()
 	HullMaxTemperatureK = 1500.0;
 	double ShieldAreaM2 = 0.0;
 	double MaxCrossSectionM2 = 0.0;
+	HeatShieldMassKg = 0.0;
 	if (VesselDefinition)
 	{
 		for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
@@ -1002,6 +1005,7 @@ void AVessel::RebuildRecoveryCache()
 			{
 				ShieldAreaM2 += FMath::Max(SectionM2, 0.0);
 				HullMaxTemperatureK = FMath::Max(HullMaxTemperatureK, Part->MaxTemperatureK);
+				HeatShieldMassKg += FMath::Max(Part->Physics.DryMassKg, 0.0);
 			}
 		}
 	}
@@ -1012,6 +1016,29 @@ void AVessel::RebuildRecoveryCache()
 		ChutePhase = CosmRecovery::ECosmChutePhase::Stowed;
 		ChutePhaseSec = 0.0;
 	}
+}
+
+void AVessel::ApplyAblation(double FluxWm2, double DeltaSeconds)
+{
+	if (HeatShieldCoverage <= 0.0 || HeatShieldMassKg <= 0.0 || DeltaSeconds <= 0.0
+		|| !FMath::IsFinite(FluxWm2))
+	{
+		return;
+	}
+	const double FractionPerSec = CosmRecovery::AblationFractionPerSec(FluxWm2);
+	if (FractionPerSec <= 0.0)
+	{
+		return;
+	}
+	// The shield erodes from its own mass: coverage falls by the fraction of the
+	// shield that burned away, and the lost mass leaves the vessel with it.
+	const double Fraction = FMath::Clamp(FractionPerSec * DeltaSeconds, 0.0, 1.0);
+	const double LostKg = HeatShieldMassKg * Fraction;
+	HeatShieldMassKg = FMath::Max(HeatShieldMassKg - LostKg, 0.0);
+	HeatShieldCoverage = FMath::Max(
+		HeatShieldCoverage - HeatShieldCoverage * Fraction, 0.0);
+	AblatedMassKg += LostKg;
+	UpdatePhysicsMass();
 }
 
 FCosmActuatorAuthority AVessel::BuildActuatorAuthority() const
@@ -2066,6 +2093,9 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		const double Speed = RelVelMps.Size();
 		HeatFluxWm2 = CosmRecovery::HeatFluxScale(HeatShieldCoverage) * 1.83e-4
 			* FMath::Sqrt(LastAero.DensityKgM3 / 0.5) * Speed * Speed * Speed;
+		// The shield only pays for itself by burning: flux above the ablation
+		// threshold eats its mass and its coverage together.
+		ApplyAblation(HeatFluxWm2, SimSeconds);
 		HeatTempK += (HeatFluxWm2 * 0.0006
 			- 0.018 * (HeatTempK - 300.0)) * SimSeconds;
 		HeatTempK = FMath::Clamp(HeatTempK, 300.0, 3000.0);
