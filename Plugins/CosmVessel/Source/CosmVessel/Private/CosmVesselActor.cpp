@@ -2576,18 +2576,31 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 	LastActuatorAuthority = BuildActuatorAuthority();
 	CosmAttitude::FCosmControlAuthority Authority;
 	const bool bStrictActuators = CVarActuatorAuthority.GetValueOnGameThread() != 0;
+	// The assist must scale the authority ONCE and be used by both stages of the
+	// pipeline. Scaling only the first clamp left ClampTorque capping the result
+	// back to the raw actuator torque, so any assist factor behaved like 1x.
+	FCosmActuatorAuthority Assisted = LastActuatorAuthority;
+	if (bStrictActuators)
+	{
+		const double Assist = FMath::Max(0.0,
+			static_cast<double>(CVarActuatorAssist.GetValueOnGameThread()));
+		Assisted.GimbalTorqueNm *= Assist;
+		Assisted.RcsTorqueNm *= Assist;
+		Assisted.WheelTorqueNm *= Assist;
+		Assisted.MaxTorqueNm *= Assist;
+	}
 	// Legacy assist keeps the historical handling (and therefore the recorded
 	// flight baselines). Strict mode derives every axis from installed
 	// actuators, so power, propellant and torque limits are enforced.
 	Authority.MaxTorqueNm = bStrictActuators
-		? LastActuatorAuthority.MaxTorqueNm * static_cast<double>(CVarActuatorAssist.GetValueOnGameThread())
+		? Assisted.MaxTorqueNm
 		: InertiaDiagonalLocalKgM2 * CosmVesselSyntheticAngularAccelRadPerSec2;
 	const FVector RequestedTorque = CosmAttitude::TorqueCommand(
 		RateCmd, ManualAngularVelocityLocalRad,
 		InertiaDiagonalLocalKgM2, Authority, 1.0 / DeltaSeconds);
 	FVector WheelTorque = FVector::ZeroVector;
 	const FVector AppliedTorque = bStrictActuators
-		? CosmActuators::ClampTorque(LastActuatorAuthority, RequestedTorque, WheelTorque)
+		? CosmActuators::ClampTorque(Assisted, RequestedTorque, WheelTorque)
 		: RequestedTorque;
 	InOutTorqueNm += AppliedTorque;
 	LastAttitudeTorqueLocalNm = AppliedTorque;

@@ -1,8 +1,28 @@
-# CosmFoundry 开发交接 · 2026-12-13
+# CosmFoundry 开发交接 · 更新至 2026-12-15
 
-**接手先看这里。** 当前可运行版本在本地集成工作树。共享 PQS 迁移已完成，下一步建议先修复星历缓存键冲突和测试误报，再开始部件模型与物理解耦。控制器大规模重构和 Runner 排障此前已暂缓。
+**当前入口**　[进度、审查发现和验收步骤](Verification/PROGRESS_2026-12-15.md) · [九个模块](Modules/README.md)
 
-本文件包含接手步骤、验收证据、建议路线、跨模块清单、80 个未关闭任务编号和 31 个待新增零件 ID。文末清单取自 [同日开发总表](DEVELOPMENT_BACKLOG_2026-12-13.md)，保留原始任务状态，方便对照代码复核。
+工作树 `C:\Users\meowb\.codex\worktrees\pr5-current-dev\CosmFoundry`，分支 `s0/correctness-20261213-042954`，审查版本 `291de16`。交接快照 `5383729` 已包含此前未提交的 PQS 工作。后续 20 个提交已在本地保存，GitHub main 为 `5330ec0`。
+
+## 当前优先级
+
+| 顺序 | 下一项工作 | 验收方式 |
+|---|---|---|
+| P1 · S3b | 修正执行机构助力二次限幅（**已修**）；下一步做着陆段姿态/推力解耦 | 已证实二次限幅使倍率失效；修复后着陆仍失败，诊断为下降段燃料耗尽（0 kg / 960 kN / 7 290 kg）。见 [审查响应](Verification/REVIEW_RESPONSE_2026-12-15.md) |
+| P1 · S8b | 补自转周期和倾角注册（**已完成**）；仍待明确赤道惯性与固连坐标 | 注册已验证（7 天体 5 自转、主星 86400 s）；星系开关对照与卫星捕获待做 |
+| P2 · S8c / S2 | 明确 B 档缩放范围，检查完整惯量与姿态控制 | 分层验证天体参数，偏心装配与对接后实测姿态响应 |
+| P2 · S4–S7 | 连接图、断裂载荷、分段开伞、烧蚀、正式模型、容器化 | 四台参考箭实飞，逐船验证资源与分离守恒 |
+| 发布前 | Win64 成品包、干净安装、CI 与 Git 元数据 | 保存实际构建、运行和重启证据 |
+
+星历缓存键与太阳测试误报已修复。视觉与物理定义拆分、完整惯量、径向分离及动量守恒已实现。W1–W3 共 31 件已入目录，现有 79 件。已支持 F6 开伞、F9 抛整流罩、资源快照和新船满电。旧部件调参与解析轨道分级测试已完成。
+
+最新已有日志为编辑器 **149/149**、默认玩法与飞行 **50/50**、渲染复测 **4/4**。严格模式、自转和 B 档仍为实验配置。九个模块有 **77 条未关闭标签**（66 TODO、11 DOING）。原表中的 PART-T12、PART-T20、RES-T07 已关闭。
+
+---
+
+## 历史资料 · 2026-12-13
+
+下文保留交接时的版本、命令、任务编号与后续分阶段记录。旧分支、80 条待办、31 件待新增和早期测试数字仅作历史对照，执行顺序以上方复核为准。
 
 > **2026-12-13 追加：S0 已完成。** 星历缓存键改为复合键并保留旧键失败对照；三个太阳测试在夹具缺失时改为报错，新增 `SolarFixtureGuard` 负例。编辑器 126/126、Baseline+Flight 50/50、渲染 4/4、地表存读档各 1/1，工作分支 `s0/correctness-20261213-042954`。命令、日志名与回退方式见 [S0 验证记录](Verification/S0_CORRECTNESS_2026-12-13.md)。下一步进入 S1 部件模型与物理解耦。
 >
@@ -25,24 +45,17 @@
 > **2026-12-14 追加：S7a 完成（资源容器基础层）。** 新增 `CosmResources`：`FCosmResourceType` 注册表（内置 LFO/MONO/EC）、`FCosmResourceContainer`（容量/转移/守恒）、`TransferAmount` 与 `MakeContainer`。对接燃料/电量调拨统一走容器数学（与旧公式 9 组用例逐项一致），`AVessel::GetResourceContainers` 生成“每级 LFO + 电总线 EC”的统一快照。存储仍是 `StageFuelKg`/电总线，全容器化留待 S7b。编辑器 140/140、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S7a 验证记录](Verification/S7A_RESOURCES_2026-12-14.md)。S7b 待做：容器数组替换 `StageFuelKg`、MONO 消费、流率/优先级、资源 HUD 与守恒断言。
 >
 > **2026-12-14 追加：S7b 完成（资源守恒 + 飞船资源行）。** 新增 `CosmResources::SumAmount` / `AreConsistent`；调试 HUD 增加 `RESOURCES` 行，逐级显示 LFO、EC、伞/腿/隔热状态，容器不一致时标红。`CosmFoundry.Vessel.ResourceConservation` 覆盖分离（5200 kg / 450 EC 不变）、跨船调拨拒绝不丢料、容器与旧字段一致、600 s 时间加速只扣待机电量、阶段恢复保持燃料与电量。编辑器 141/141、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S7b 验证记录](Verification/S7B_RESOURCE_CONSERVATION_2026-12-14.md)。仍未做：用容器数组替换 `StageFuelKg`（高风险，需与存量基线一起验收）、MONO 与 RCS 专用推进剂、专用资源面板。
-> **2026-12-14 追加：S8a 完成（自转与固连坐标系）。** 新增 `FCosmBodyFrame`（角速度、`ω × r` 表面速度、固连↔惯性互转、圈数），行星场景子系统在星历更新时把参考天体自转推给已提升飞船；`cosm.SurfaceCorotation=1` 时停泊船以 `ω × r` 随地表同转。自转仍默认关闭（`cosm.PlanetRotation=0`），基线不变。同时修掉一个隐蔽 bug：`FVector::IsNearlyZero()` 默认容差 1e-4 会把 7.3e-5 rad/s 的行星自转判成零。编辑器 142/142、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S8a 验证记录](Verification/S8A_BODY_FRAME_2026-12-14.md)。S8b 待做：起飞继承与大气共转、卫星根数定义面切换与旧档迁移、候选 B 参数捕获复测。> **2026-12-15 追加：S8b 完成（赤道面轨道 + 大气共转）。** `FCosmBodySpec/Info` 增加 `RotationPeriodSec`/`AxialTiltDeg`；`cosm.EquatorFrame=1` 时把母体相对根数按母体自旋转到惯性系并补 `ω × r` 速度项，默认 0 保持惯性面语义。`cosm.SurfaceCorotation=1` 时气动来流改为相对大气速度（`RelVel − ω × r`），起飞自然继承地表速度。新增 `Orbital.EquatorFrameMath`；编辑器 143/143、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S8b 验证记录](Verification/S8B_EQUATOR_FRAME_2026-12-15.md)。两项开关默认关闭，旧档与已录基线不变；开启赤道面需要一次旧档迁移与基线重录。另新增总览页 [开发进度总览](Verification/PROGRESS_2026-12-15.md)。> **2026-12-15 追加：S8c 完成（连续性与尺度档案）。** ① `Orbital.TransitionContinuity`：72 组随机根数 × 3 个步长（60/48 196/250 000 s）验证“重建圆锥曲线”不注入速度跳变（最大位置误差 0.000 m、相对速度误差 1.14e-12），现场若再复现可排除轨道数学。② `CosmWorldScale` A/B 档案（B = 恒星 GM ×2、卫星距离 ×3、SOI ×1.5），`-CosmScale=B` 启用；存档头新增 `ScaleProfile`，跨档案读档直接拒绝，旧档默认 A。③ `Planetary.FrameConsistency` 验证行星姿态四元数与 `ω × r` 一致、固连点跨 3 天不变。编辑器 146/146、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S8c 验证记录](Verification/S8C_CONTINUITY_SCALE_2026-12-15.md)。B 参数仍是候选值，未做捕获/转移标定与 A→B 迁移工具；地图/建筑/地面站尚未统一到固连帧。> **2026-12-15 追加：积压清理（存量件调参 + 整流罩释放 + rails 分级）。** ① ROSTER §4.3 落实：鼻锥 1.25 m/100 kg、三款尾翼改 `Wing` 分类、`tank_mono` 改名 Service Tank、三顶存量伞 50 → 120/1 200/1 800 m²（3.5 t 舱终速 ≈7.6 m/s）、着陆舱抗撞 12 m/s、六款油箱补 `Cost`；参考箭湿质心随之位移 5 mm，`Baseline.AssemblyLaunch` 两处期望已重录（10.490220 / 18.204303）。② 新增 `JettisonFairings()`：整流罩可单独抛放（侧向 4 m/s + `ω × r`、失败回滚），F9 触发，HUD 提示更新。③ 新增 `Part.RailsStaging`：rails 状态下分级，父子质量守恒、子船 2 件、速度无 NaN。编辑器 148/148、Baseline+Flight 50/50、太阳+rails 5/5、存读档、渲染与 Mod 全部通过，见 [积压清理记录](Verification/BACKLOG_CLEANUP_2026-12-15.md)。仍未清：S3b、S7c 容器化、PART-T18、断裂拓扑、W1 参考箭实飞、成品包验收。> **2026-12-15 追加：S3b 进展（满电修复 + 助力系数，默认值未翻）。** 修掉一个新船 bug：装配时电总线容量尚为 0，导致 `ChargeEC = 0`，新下线指令舱没电、SAS 与执行机构被电力门槛挡死；现在新船满电、后续分级/对接继承当前比例。新增 `cosm.ActuatorAssist`（默认 60）放大严格模式可用力矩但保留电力/推进剂/动量门槛。**默认仍为 0**：翻成严格后着陆制导报“燃料不足”，把助力放大到 1e5 仍同样失败，说明瓶颈是严格路径的力矩施加与制导耦合，需先重做着陆段姿态/推力分配。编辑器 148/148、Baseline+Flight 50/50 保持通过，见 [S3b 状态记录](Verification/S3B_STRICT_STATUS_2026-12-15.md)。
+> **2026-12-14 追加：S8a 完成（自转与固连坐标系）。** 新增 `FCosmBodyFrame`（角速度、`ω × r` 表面速度、固连↔惯性互转、圈数），行星场景子系统在星历更新时把参考天体自转推给已提升飞船；`cosm.SurfaceCorotation=1` 时停泊船以 `ω × r` 随地表同转。自转仍默认关闭（`cosm.PlanetRotation=0`），基线不变。同时修掉一个隐蔽 bug：`FVector::IsNearlyZero()` 默认容差 1e-4 会把 7.3e-5 rad/s 的行星自转判成零。编辑器 142/142、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S8a 验证记录](Verification/S8A_BODY_FRAME_2026-12-14.md)。S8b 待做：起飞继承与大气共转、卫星根数定义面切换与旧档迁移、候选 B 参数捕获复测。
+> **2026-12-15 追加：S8b 完成（赤道面轨道 + 大气共转）。** `FCosmBodySpec/Info` 增加 `RotationPeriodSec`/`AxialTiltDeg`；`cosm.EquatorFrame=1` 时把母体相对根数按母体自旋转到惯性系并补 `ω × r` 速度项，默认 0 保持惯性面语义。`cosm.SurfaceCorotation=1` 时气动来流改为相对大气速度（`RelVel − ω × r`），起飞自然继承地表速度。新增 `Orbital.EquatorFrameMath`；编辑器 143/143、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S8b 验证记录](Verification/S8B_EQUATOR_FRAME_2026-12-15.md)。两项开关默认关闭，旧档与已录基线不变；开启赤道面需要一次旧档迁移与基线重录。另新增总览页 [开发进度总览](Verification/PROGRESS_2026-12-15.md)。
+> **2026-12-15 追加：S8c 完成（连续性与尺度档案）。** ① `Orbital.TransitionContinuity`：72 组随机根数 × 3 个步长（60/48 196/250 000 s）验证“重建圆锥曲线”不注入速度跳变（最大位置误差 0.000 m、相对速度误差 1.14e-12），现场若再复现可排除轨道数学。② `CosmWorldScale` A/B 档案（B = 恒星 GM ×2、卫星距离 ×3、SOI ×1.5），`-CosmScale=B` 启用；存档头新增 `ScaleProfile`，跨档案读档直接拒绝，旧档默认 A。③ `Planetary.FrameConsistency` 验证行星姿态四元数与 `ω × r` 一致、固连点跨 3 天不变。编辑器 146/146、Baseline+Flight 50/50、太阳、存读档、渲染与 Mod 全部通过，见 [S8c 验证记录](Verification/S8C_CONTINUITY_SCALE_2026-12-15.md)。B 参数仍是候选值，未做捕获/转移标定与 A→B 迁移工具；地图/建筑/地面站尚未统一到固连帧。
+> **2026-12-15 追加：积压清理（存量件调参 + 整流罩释放 + rails 分级）。** ① ROSTER §4.3 落实：鼻锥 1.25 m/100 kg、三款尾翼改 `Wing` 分类、`tank_mono` 改名 Service Tank、三顶存量伞 50 → 120/1 200/1 800 m²（3.5 t 舱终速 ≈7.6 m/s）、着陆舱抗撞 12 m/s、六款油箱补 `Cost`；参考箭湿质心随之位移 5 mm，`Baseline.AssemblyLaunch` 两处期望已重录（10.490220 / 18.204303）。② 新增 `JettisonFairings()`：整流罩可单独抛放（侧向 4 m/s + `ω × r`、失败回滚），F9 触发，HUD 提示更新。③ 新增 `Part.RailsStaging`：rails 状态下分级，父子质量守恒、子船 2 件、速度无 NaN。编辑器 148/148、Baseline+Flight 50/50、太阳+rails 5/5、存读档、渲染与 Mod 全部通过，见 [积压清理记录](Verification/BACKLOG_CLEANUP_2026-12-15.md)。仍未清：S3b、S7c 容器化、PART-T18、断裂拓扑、W1 参考箭实飞、成品包验收。
+> **2026-12-15 追加：S3b 进展（满电修复 + 助力系数，默认值未翻）。** 修掉一个新船 bug：装配时电总线容量尚为 0，导致 `ChargeEC = 0`，新下线指令舱没电、SAS 与执行机构被电力门槛挡死；现在新船满电、后续分级/对接继承当前比例。新增 `cosm.ActuatorAssist`（默认 60）放大严格模式可用力矩但保留电力/推进剂/动量门槛。**默认仍为 0**：翻成严格后着陆制导报“燃料不足”，把助力放大到 1e5 仍同样失败，说明瓶颈是严格路径的力矩施加与制导耦合，需先重做着陆段姿态/推力分配。编辑器 148/148、Baseline+Flight 50/50 保持通过，见 [S3b 状态记录](Verification/S3B_STRICT_STATUS_2026-12-15.md)。
 
 
 
 
 
-## 接手工作区
-
-| 项目 | 核对结果 |
-|---|---|
-| 当前工作树 | `C:\Users\meowb\.codex\worktrees\pr5-current-dev\CosmFoundry` |
-| 集成分支 | `integrate/pr5-current-dev`，HEAD `fcf7284e187519830f5c3d912d611b2803b62829` |
-| 本地记录的 origin/main | `5330ec0f359abeea0becc533a24ec572e49f1758`，含 PR #5。本次未刷新远端 |
-| PQS 迁移前快照 | `local-snapshot/pqs-19fc1fd`，仅用于比较迁移前后的差异 |
-| 并行开发目录 | `E:\uep\CosmFoundry`，分支 `refactor/pc-phase1-commands-input`。该目录有自己的未提交工作 |
-| 引擎与目标 | `E:\UE\UE_5.8`，CosmFoundryEditor / Win64 / Development |
-
-**当前提交不足以还原演示版本。** 写交接文档前，集成工作树有 74 个已修改文件、2 个删除和 30 个未跟踪文件。新增源文件、截图和设计说明都可能尚未纳入 Git。交接到另一台机器前应一起转移这些内容。不要直接用旧目录覆盖集成目录。
+## 工作区核对命令
 
 在 PowerShell 中先核对位置。若跨盘工作树触发 Git 所有权提示，可以只对该工作树使用下方命令级配置。
 
@@ -69,14 +82,7 @@ git -c $safe diff --stat local-snapshot/pqs-19fc1fd
 | 玩法 | 生涯、科学数据传输、前哨、运输、发射领料、轨道和地表 EVA 已有实现 | 旧地表档通过导入转换到共享舰队，原有局部地貌不再生成。当前世界存档为 schema 6 |
 | 地图与输入 | 恒定线宽、选中高亮、活动链路强度渐变、标点优先拾取。开发命令、输入及相机已部分拆分 | 活动链路和全部候选边含义不同。地图筛选与模式切换仍有改进空间 |
 
-## 建议的第一批提交
-
-1. **S0a　星历缓存正确性。** 在同一缓存生命周期按下文两组天体与时刻交错查询，交换查询顺序。先保留失败结果，再用完整复合键替换 [缓存声明](../Plugins/CosmOrbital/Source/CosmOrbital/Public/CosmOrbitSubsystem.h) 与读写逻辑。核对天体句柄、采样时刻、位置、速度及混合舰队电量。
-2. **S0b　自动化可信度。** 检查 SolarFleet、BackgroundSolarOrbit 和 SolarCacheMixed 的前置条件、样本数、退出码和日志。构造缺失环境或记录的负例，验证不会被计为成功。
-3. **S0c　交付基线。** 分清已有本地改动、新增文件与本轮修复。重跑下方检查，保留场景名、分支、提交、实际通过数、失败日志和截图。发布前单独验收 Win64 包。
-4. **S1　部件模型解耦。** 从 [部件定义](../Plugins/CosmVessel/Source/CosmVessel/Public/CosmVesselTypes.h)、[装配器](../Plugins/CosmVessel/Source/CosmVessel/Private/CosmVesselAssembler.cpp) 和 [动力学](../Plugins/CosmVessel/Source/CosmVessel/Private/CosmVesselDynamics.cpp) 开始。选一套对称和一套偏心装配，锁定物理结果，再替换外观。视觉配置管理网格、材质与枢轴修正，物理配置管理质量、局部质心、惯量及碰撞代理，安装点与喷口使用稳定的部件坐标。旧配方应可加载。替换外观后质量、惯量、连接点和接地间隙都应保持一致。
-
-## 后续路线
+## 原始路线（历史）
 
 以下为建议顺序。阶段号用于本交接，不替代各专题计划中的原编号。
 

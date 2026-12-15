@@ -220,7 +220,16 @@ void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask
 	Ship.SetGroundContact(Task.Body, GroundRadius, Ship.GetGroundContactClearanceM());
 	const double Accel = AvailableAcceleration(Ship);
 	const double Gravity = Body.GM / P.SizeSquared();
-	if (Accel <= Gravity) { FinishLanding(Ship, Task, ECosmLandingPhase::Failed, TEXT("Insufficient fueled thrust for landing")); return; }
+	if (Accel <= Gravity)
+	{
+		// Diagnostic: distinguish "out of propellant" from "TWR below 1" so a
+		// failed landing says which one it was.
+		UE_LOG(LogTemp, Warning,
+			TEXT("CosmLanding: insufficient thrust - stage fuel %.1f kg, thrust %.0f N, mass %.0f kg, accel %.2f vs gravity %.2f m/s^2"),
+			Ship.GetCurrentStageFuelKg(), Ship.MaxThrustN, Ship.GetWetMassKg(), Accel, Gravity);
+		FinishLanding(Ship, Task, ECosmLandingPhase::Failed, TEXT("Insufficient fueled thrust for landing"));
+		return;
+	}
 	if (Ship.GetSasMode() != ECosmVesselSasMode::Node) { Ship.SetSasMode(int32(ECosmVesselSasMode::Node)); }
 	if (Task.bBrakingFromOrbit && Horizontal.SizeSquared() <= FMath::Square(12.0)) { Task.bBrakingFromOrbit = false; }
 	if (Task.bBrakingFromOrbit && Height > 250.0)

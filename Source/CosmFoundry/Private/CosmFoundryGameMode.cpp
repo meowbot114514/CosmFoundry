@@ -476,6 +476,10 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 				Spec.MaxAtmosphereWarpRate = Definition->MaxAtmosphereWarpRate;
 				Spec.MaxSpaceWarpRate = Definition->MaxSpaceWarpRate;
 				Spec.SafeWarpAltitudeM = Definition->SafeWarpAltitudeM;
+				// Rotation must reach the orbit registry: the equator-frame
+				// option and surface co-rotation both read it from FCosmBodyInfo.
+				Spec.RotationPeriodSec = Definition->RotationPeriodSec;
+				Spec.AxialTiltDeg = Definition->AxialTiltDeg;
 			}
 			// Named world-scale profile (A/B): saves record which one produced
 			// them, so a mismatched load is refused instead of silently moving
