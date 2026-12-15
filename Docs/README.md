@@ -54,6 +54,7 @@
 
 ## 性能测试
 
+- [飞行监测、独立窗口与任务定义](Performance/FLIGHT_MONITOR.md)
 - [性能交接文档](Performance/HANDOFF.md)
 - [性能系统设计](Performance/SYSTEM_DESIGN.md)
 - [Phase 0 审计](Performance/CODE_AUDIT.md)
