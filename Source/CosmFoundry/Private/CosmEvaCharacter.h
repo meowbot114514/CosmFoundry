@@ -92,4 +92,7 @@ private:
 	double VerticalOffsetM = 0.0;
 	double VerticalVelocityMps = 0.0;
 	bool bGrounded = true;
+	/** Planet actor rotation at the previous walking step, for the spin delta. */
+	FQuat SurfaceQuat = FQuat::Identity;
+	bool bHasSurfaceQuat = false;
 };

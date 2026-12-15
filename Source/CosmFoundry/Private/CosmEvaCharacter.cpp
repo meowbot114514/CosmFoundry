@@ -170,6 +170,23 @@ void ACosmEvaCharacter::UpdateWalking(float DeltaSeconds)
 	}
 
 	EpochSec = Body.UniverseTimeSec;
+	// The ground under the character turns with the body. Carry the body-relative
+	// position (and the surface basis) by the body's rotation since the previous
+	// step, so walking on a spinning planet stays put instead of sliding west.
+	// With the planet-rotation switch off the actor quaternion never changes and
+	// the delta is the identity.
+	{
+		const FQuat SpinNow = Planet->GetActorQuat();
+		if (bHasSurfaceQuat)
+		{
+			const FQuat Delta = SpinNow * SurfaceQuat.Inverse();
+			Motion.PositionM = Delta.RotateVector(Motion.PositionM);
+			SurfaceUp = Delta.RotateVector(SurfaceUp);
+			SurfaceForward = Delta.RotateVector(SurfaceForward);
+		}
+		SurfaceQuat = SpinNow;
+		bHasSurfaceQuat = true;
+	}
 	GatherBarriers(Body);
 	const FVector Walk = GetWalkDirection();
 	const double RadiusM = Capsule->GetUnscaledCapsuleRadius() * 0.01;

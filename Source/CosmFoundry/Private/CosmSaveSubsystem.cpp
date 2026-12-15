@@ -115,6 +115,11 @@ namespace
 		OutSave.Rotation = Vessel.GetActorRotation();
 		OutSave.bOnRails = Vessel.IsOnRails();
 		OutSave.bLandedSleep = Vessel.IsLandedSleeping();
+		if (const FCosmSurfaceAttachment* Anchor = Vessel.GetSurfaceAttachment())
+		{
+			OutSave.bHasSurfaceAttachment = true;
+			OutSave.SurfaceAttachment = *Anchor;
+		}
 		OutSave.CurrentStage = Vessel.GetCurrentStage();
 		OutSave.bHasStageFuelState = true;
 		OutSave.StageFuelKg = Vessel.GetStageFuelKgArray();
@@ -221,6 +226,10 @@ namespace
 		}
 		Vessel.RestoreSystemsState(Save.Systems);
 		Vessel.SetLandedSleep(Save.bLandedSleep);
+		if (Save.bHasSurfaceAttachment)
+		{
+			Vessel.RestoreSurfaceAttachment(Save.SurfaceAttachment);
+		}
 	}
 }
 

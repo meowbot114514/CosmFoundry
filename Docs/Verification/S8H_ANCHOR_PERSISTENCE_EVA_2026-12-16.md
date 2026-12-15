@@ -1,0 +1,77 @@
+# S8h 锚点入档与 EVA 随转 · 2026-12-16
+
+按 5 → 3 → 4 → 2 的顺序推进 S8f 的收尾清单。
+
+## 1. 第 5 项：锚点入档（完成）
+
+`FCosmVesselSave` 新增两个可选字段（schema 6 追加，旧档默认 `false`）：
+
+```cpp
+UPROPERTY() bool bHasSurfaceAttachment = false;
+UPROPERTY() FCosmSurfaceAttachment SurfaceAttachment;
+```
+
+保存写 `Vessel.GetSurfaceAttachment()`，读档在 `SetLandedSleep` 之后调
+`RestoreSurfaceAttachment`。顺序很关键：先恢复休眠再恢复锚点，否则休眠分支会按当前
+惯性状态就地重捕获，长时滑行后与地面错位。旧档没有锚点字段时退回“就地捕获”，
+与改动前一致。
+
+## 2. 第 3 项：EVA 角色随天体转（完成）
+
+EVA 的行走状态 `Motion.PositionM` 是**宇宙轴**的天体相对位置，此前每帧只按天体平移
+写回 Actor，天体自转时角色会在地面上“往西滑”。
+
+现在每步开始先按行星 actor 的旋转增量把位置与地表基（`SurfaceUp`/`SurfaceForward`）一起转：
+
+```cpp
+const FQuat Delta = SpinNow * SurfaceQuat.Inverse();
+Motion.PositionM = Delta.RotateVector(Motion.PositionM);
+```
+
+用 actor 四元数而不是配置里的自转周期，所以 `cosm.PlanetRotation` 关闭时增量为单位阵，
+默认路径逐位不变。
+
+## 3. 验证
+
+| 检查 | 结果 | 日志 |
+|---|---|---|
+| 编辑器全量 | **160/160** | `Tests-20261216-040439.log` |
+| Baseline + Flight | **50/50** | `GameplayTests-20261216-040515.log` |
+| 存档 → 恢复（含锚点字段） | 1/1 + 1/1 | `GameplayTests-20261216-041028.log`、`-041047.log` |
+
+## 4. 第 4 项：幽灵体/确认（未完成，已定性）
+
+`Baseline.ColonyEndToEndWiring` 在自转下仍失败于 “Confirm a manual Solar placement”。
+读代码后可以确定**产品路径已经正确**：幽灵体走 `SetSurfaceAnchor` + S8e 的每帧重投影，
+校验用的是 `Planet->GetActorQuat().UnrotateVector(...)` 得到的体固连位置。
+
+失败点在**测试构造的合成命中**：它把夹具时刻的 `LandWorldCm` / `LandNormal` 存下来，
+之后直接塞进 `FHitResult`。天体转过之后那个世界点已经不在同一块地形上，落点落在
+district 之外 → 校验判无效 → 确认失败。
+
+因此第 4 项要么把测试改成按当前姿态重算命中点，要么给建造管理器加一个“按体固连坐标
+直接放置”的入口。前者是测试维护，后者是接口扩展，需要单独一轮。
+
+## 5. 第 2 项：发射继承 `ω × r`（部分）
+
+- **休眠唤醒路径已经继承**：休眠期间 `UniVelMps = ω × r`，油门唤醒后积分器直接以它为初值，
+  起飞不会丢自转速度；
+- **常速（≤4×）停在地面/发射台时不会共转**：手动接触模型的静止状态是相对惯性系的，
+  要让常速停放也共转，等于把整个接触与物理解算换到旋转系——这会改变所有已录基线，
+  属于独立的一轮工作，不能顺手做。
+
+`Flight.PadToDustmoon` 在自转下失败，根因就在第二条。
+
+## 6. 结论与后续
+
+S8f 清单：1 ✓（S8g）、3 ✓（本轮）、5 ✓（本轮）、4 已定性待测试改造、2 部分。
+
+翻 `cosm.PlanetRotation` 默认值之前还差的：
+1. 第 4 项的放置入口或测试改造；
+2. 第 2 项的常速共转（影响全部基线，需要一次完整的重录）；
+3. `LandingAndEva` 的触地超时——它和着陆制动预算同源。
+
+## 7. 回退点
+
+标签 `s8h-anchor-persist-eva-20261216`。存档字段是追加的可选字段，旧档不受影响；
+EVA 的自转增量在自转关闭时为单位阵。

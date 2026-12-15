@@ -13,6 +13,7 @@
 #include "CosmSurveyFlight.h"
 #include "CosmCareerState.h"
 #include "CosmVesselSystems.h"
+#include "CosmSurfaceAttachment.h"
 #include "CosmSaveGame.generated.h"
 
 /**
@@ -189,6 +190,17 @@ struct FCosmVesselSave
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	bool bLandedSleep = false;
+
+	/**
+	 * Optional in schema 6. A parked vessel on a spinning body is stored as a
+	 * body-fixed anchor, so loading does not have to re-derive it from an
+	 * inertial position that has already drifted away from the ground.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	bool bHasSurfaceAttachment = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FCosmSurfaceAttachment SurfaceAttachment;
 
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	int32 CurrentStage = 0;

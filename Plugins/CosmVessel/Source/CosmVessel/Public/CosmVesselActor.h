@@ -491,6 +491,14 @@ public:
 
 	/** Freeze the manual integrator while resting on the ground (wake on throttle). */
 	void SetLandedSleep(bool bSleep) { bLandedSleep = bSleep; }
+	/** Body-fixed anchor while parked; null when the vessel is not attached. */
+	const FCosmSurfaceAttachment* GetSurfaceAttachment() const
+	{
+		return SurfaceAttachment.IsSet() ? &SurfaceAttachment.GetValue() : nullptr;
+	}
+	bool IsSurfaceAttached() const { return SurfaceAttachment.IsSet(); }
+	/** Re-seat a saved anchor so a restored park keeps its ground point. */
+	void RestoreSurfaceAttachment(const FCosmSurfaceAttachment& Anchor) { SurfaceAttachment = Anchor; }
 	bool IsLandedSleeping() const { return bLandedSleep; }
 
 	/** Map view remote control: possession changes must not cancel manual
@@ -633,8 +641,6 @@ protected:
 	 * authoritative state in that mode.
 	 */
 	TOptional<FCosmSurfaceAttachment> SurfaceAttachment;
-	/** True when the current rest state is driven by SurfaceAttachment. */
-	bool IsSurfaceAttached() const { return SurfaceAttachment.IsSet(); }
 	bool bNearClipAdjusted = false;
 	/** Local-space centre of the current active (not jettisoned) parts. */
 	FVector CameraStructureCenterCm = FVector::ZeroVector;
