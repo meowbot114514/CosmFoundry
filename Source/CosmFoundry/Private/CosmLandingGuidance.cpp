@@ -2,6 +2,7 @@
 
 #include "CosmCareerSubsystem.h"
 #include "CosmCommandAuthority.h"
+#include "HAL/IConsoleManager.h"
 #include "CosmFlightSurface.h"
 #include "CosmOrbitOperation.h"
 #include "CosmOrbitSubsystem.h"
@@ -14,6 +15,12 @@
 
 namespace
 {
+	/** Per-second descent telemetry, off by default (cosm.LandingTrace=1). */
+	static TAutoConsoleVariable<int32> CVarLandingTrace(
+		TEXT("cosm.LandingTrace"), 0,
+		TEXT("Log fuel/height/alignment once per simulated second while a landing runs."),
+		ECVF_Default);
+
 	constexpr double LandingRadiusM = 15.0;
 
 	double AvailableAcceleration(const AVessel& Ship)
@@ -229,6 +236,21 @@ void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask
 			Ship.GetCurrentStageFuelKg(), Ship.MaxThrustN, Ship.GetWetMassKg(), Accel, Gravity);
 		FinishLanding(Ship, Task, ECosmLandingPhase::Failed, TEXT("Insufficient fueled thrust for landing"));
 		return;
+	}
+	if (CVarLandingTrace.GetValueOnGameThread() != 0)
+	{
+		// One line per simulated second: enough to see which phase eats the tank
+		// without flooding the log of a multi-minute descent.
+		static double NextTraceSec = 0.0;
+		if (NowSec >= NextTraceSec)
+		{
+			NextTraceSec = NowSec + 1.0;
+			UE_LOG(LogTemp, Warning,
+				TEXT("CosmLandingTrace: phase=%d h=%.0f dist=%.0f v=%.1f fuel=%.0f align=%.2f thr=%.2f brake=%d"),
+				static_cast<int32>(Task.Phase), Height, Distance, Vertical,
+				Ship.GetCurrentStageFuelKg(), Ship.GetActorUpVector() | Up,
+				Ship.GetThrottle(), Task.bBrakingFromOrbit ? 1 : 0);
+		}
 	}
 	if (Ship.GetSasMode() != ECosmVesselSasMode::Node) { Ship.SetSasMode(int32(ECosmVesselSasMode::Node)); }
 	if (Task.bBrakingFromOrbit && Horizontal.SizeSquared() <= FMath::Square(12.0)) { Task.bBrakingFromOrbit = false; }
