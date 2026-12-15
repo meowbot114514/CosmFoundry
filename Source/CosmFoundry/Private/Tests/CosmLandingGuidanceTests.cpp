@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CosmGameplayScenario.h"
+#include "CosmBodyRotation.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmFlightSurface.h"
 #include "CosmPlanetActor.h"
@@ -18,6 +19,8 @@ namespace
 		FCosmBodyInfo Body;
 		FVector Site;
 		double InitialFuel = 0.0;
+		/** Universe epoch the site direction was captured at. */
+		double SiteEpochSec = 0.0;
 		CosmFlightSurface::FCoastContact Forecast;
 		TOptional<FVector> ImpactVelocityMps;
 	};
@@ -52,6 +55,7 @@ namespace
 		Ship.SetBodyRelativeState(Body->Handle, Up * (Radius + HeightM + Ship.GetGroundContactClearanceM()), InitialVelocity);
 		Ship.AlignToLaunchPad(Up, FVector::ForwardVector);
 		Ship.SetSasMode(int32(ECosmVesselSasMode::Stability));
+		State.SiteEpochSec = Ship.GetStateUniverseTimeSec();
 		State.InitialFuel = Ship.GetFuelKg();
 		return true;
 	}
@@ -85,7 +89,10 @@ namespace
 			AVessel& Restored = *CastChecked<AVessel>(Controller.GetPawn());
 			ObserveGearContact(Restored, Data);
 			const auto& Task = Flight->ReadState(&Restored).Landing;
-			Test.TestTrue(TEXT("Guidance and site resume on the restored ship"), Task && Task->IsRunning() && Task->TargetDirection.Equals(Data->Site, 1.e-9));
+			// The live direction follows the body; the body-fixed one must survive
+			// the round trip exactly, which is what the site was captured as.
+			Test.TestTrue(TEXT("Guidance and site resume on the restored ship"), Task && Task->IsRunning()
+				&& Task->BodyFixedTargetDirection.Equals(Data->Site, 1.e-9));
 			return true;
 		});
 		Scenario->AddStep(TEXT("measuring contact speed and site error"), [&Test, Data](ACosmPlayerController& Controller)
@@ -97,7 +104,18 @@ namespace
 				Task->Phase == ECosmLandingPhase::Landed);
 			FVector P, V;
 			Ship.GetBodyRelativeState(Data->Body.Handle, P, V);
-			Test.TestTrue(TEXT("Physical vessel within 15 m of chosen site"), (P.GetSafeNormal() - Data->Site).Size() * Data->Body.SurfaceRadiusM <= 15.0);
+			// The site was captured in universe axes; on a spinning body that
+			// terrain has since moved, so compare against where it is now.
+			FVector SiteNow = Data->Site;
+			if (Ship.GetBodyAngularVelocityRadPerSec().SizeSquared() > 0.0)
+			{
+				const FQuat Now = FCosmBodyRotation::Evaluate(Data->Body.RotationPeriodSec,
+					Data->Body.AxialTiltDeg, Ship.GetStateUniverseTimeSec());
+				const FQuat Then = FCosmBodyRotation::Evaluate(Data->Body.RotationPeriodSec,
+					Data->Body.AxialTiltDeg, Data->SiteEpochSec);
+				SiteNow = Now.RotateVector(Then.Inverse().RotateVector(Data->Site));
+			}
+			Test.TestTrue(TEXT("Physical vessel within 15 m of chosen site"), (P.GetSafeNormal() - SiteNow).Size() * Data->Body.SurfaceRadiusM <= 15.0);
 			const double Vertical = Task->ContactVelocityMps | P.GetSafeNormal();
 			Test.TestTrue(TEXT("Gear contact under 1.5 m/s in both axes"), FMath::Abs(Vertical) <= 1.5
 				&& (Task->ContactVelocityMps - P.GetSafeNormal() * Vertical).Size() <= 1.5);

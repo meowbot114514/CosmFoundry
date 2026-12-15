@@ -12,6 +12,12 @@ struct FCosmLandingTask
 	GENERATED_BODY()
 	UPROPERTY() FCosmBodyHandle Body;
 	UPROPERTY() FVector TargetDirection = FVector::ZeroVector;
+	/**
+	 * The same site expressed in the body-fixed frame. A site on a spinning body
+	 * moves through space, so the fixed direction above is re-derived from this
+	 * one every step; with the body static the two are identical.
+	 */
+	UPROPERTY() FVector BodyFixedTargetDirection = FVector::ZeroVector;
 	UPROPERTY() double ApproachTimeSec = 0.0;
 	UPROPERTY() ECosmLandingPhase Phase = ECosmLandingPhase::Approach;
 	UPROPERTY() bool bBrakingFromOrbit = false;

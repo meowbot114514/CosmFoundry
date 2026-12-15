@@ -7,6 +7,7 @@
 #include "CosmOrbitOperation.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "CosmBodyRotation.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
@@ -102,10 +103,18 @@ void UCosmFlightControlSubsystem::OnLandingContact(AVessel& Ship, FCosmBodyHandl
 	const FVector Up = SiteRelM.GetSafeNormal();
 	const double Arc = FMath::Atan2(FVector::CrossProduct(Up, Task.TargetDirection).Size(), Up | Task.TargetDirection);
 	Task.MissDistanceM = SiteRelM.Size() * Arc;
+	// Touchdown is judged against the surface: a co-rotating ground is not a
+	// horizontal impact even though the inertial velocity is large. The stored
+	// contact velocity stays the raw reported one so callers can compare it with
+	// the terrain integrator's own number.
+	const FVector OmegaRad = Ship.GetBodyAngularVelocityRadPerSec();
+	const FVector ContactIncoming = OmegaRad.SizeSquared() > 0.0
+		? IncomingRelMps - FVector::CrossProduct(OmegaRad, SiteRelM)
+		: IncomingRelMps;
 	Task.ContactVelocityMps = IncomingRelMps;
-	const double Vertical = Up | IncomingRelMps;
-	const double Horizontal = (IncomingRelMps - Up * Vertical).Size();
-	const bool bSoft = Task.MissDistanceM <= LandingRadiusM && CosmFlightSurface::IsSoftContact(Up, IncomingRelMps) && !Ship.HasImpactDamage();
+	const double Vertical = Up | ContactIncoming;
+	const double Horizontal = (ContactIncoming - Up * Vertical).Size();
+	const bool bSoft = Task.MissDistanceM <= LandingRadiusM && CosmFlightSurface::IsSoftContact(Up, ContactIncoming) && !Ship.HasImpactDamage();
 	FCosmBodyInfo Info;
 	GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Body, Info);
 	UE_LOG(LogTemp, Display, TEXT("CosmLanding: %s on %s miss=%.2f m vertical=%.2f m/s horizontal=%.2f m/s"),
@@ -128,6 +137,7 @@ bool UCosmFlightControlSubsystem::StartLanding(AVessel& Ship, const FVector& Tar
 	FCosmLandingTask Task;
 	Task.Body = Ship.GetVelocityReferenceBody();
 	Task.TargetDirection = TargetDirection;
+	Task.BodyFixedTargetDirection = TargetDirection;
 	auto* Orbit = GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
 	const auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Task.Body);
 	FCosmBodyInfo Body;
@@ -143,6 +153,15 @@ bool UCosmFlightControlSubsystem::StartLanding(AVessel& Ship, const FVector& Tar
 	if (Accel <= Gravity * 1.05) { Error = TEXT("Current fueled stage needs a surface TWR above 1.05"); return false; }
 	if (Ship.IsRestingOnGround(Body)) { Error = TEXT("Vessel is already on the ground"); return false; }
 	const double Epoch = Ship.GetStateUniverseTimeSec();
+	// The caller hands over a direction in universe axes; store it body-fixed so
+	// the guidance can follow the terrain as the body turns. The capture epoch
+	// matters: rotating by the current quaternion alone would rotate twice.
+	if (Ship.GetBodyAngularVelocityRadPerSec().SizeSquared() > 0.0)
+	{
+		Task.BodyFixedTargetDirection = FCosmBodyRotation::Evaluate(
+			Body.RotationPeriodSec, Body.AxialTiltDeg, Epoch).Inverse()
+			.RotateVector(TargetDirection);
+	}
 	FCosmSurfaceSample Site;
 	if (!CosmFlightSurface::SampleContact(*Planet, Task.Body, Epoch, TargetDirection * Body.SurfaceRadiusM, Site))
 	{
@@ -218,12 +237,29 @@ void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask
 		return;
 	}
 	const FVector Up = P.GetSafeNormal();
+	// A site on a spinning body moves: re-derive the live direction from the
+	// body-fixed one before anything compares the ship against it.
+	const FVector OmegaRad = Ship.GetBodyAngularVelocityRadPerSec();
+	if (OmegaRad.SizeSquared() > 0.0)
+	{
+		Task.TargetDirection = FCosmBodyRotation::Evaluate(
+			Body.RotationPeriodSec, Body.AxialTiltDeg, Epoch)
+			.RotateVector(Task.BodyFixedTargetDirection);
+	}
 	const double GroundRadius = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
 	const double Height = P.Size() - GroundRadius - Ship.GetGroundContactClearanceM();
 	const double Arc = FMath::Atan2(FVector::CrossProduct(Up, Task.TargetDirection).Size(), Up | Task.TargetDirection);
 	const double Distance = GroundRadius * Arc;
-	const double Vertical = Up | V;
-	const FVector Horizontal = V - Vertical * Up;
+	// Land relative to the ground, not relative to the universe. On a spinning
+	// body the ground itself moves at omega x r, so a vessel that zeroes its
+	// body-relative velocity still arrives at the surface sideways. The control
+	// law therefore works on the surface-relative velocity; the effective spin is
+	// the vessel's, which is zero while the planet-rotation switch is off.
+	const FVector SpinRad = Ship.GetBodyAngularVelocityRadPerSec();
+	const FVector SurfaceV = SpinRad.SizeSquared() > 0.0
+		? V - FVector::CrossProduct(SpinRad, P) : V;
+	const double Vertical = Up | SurfaceV;
+	const FVector Horizontal = SurfaceV - Vertical * Up;
 	Ship.SetGroundContact(Task.Body, GroundRadius, Ship.GetGroundContactClearanceM());
 	const double Accel = AvailableAcceleration(Ship);
 	const double Gravity = Body.GM / P.SizeSquared();

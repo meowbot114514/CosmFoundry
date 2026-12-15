@@ -333,9 +333,17 @@ void ACosmPlanetActor::UpdateVisualState()
 		PlanetDefinition ? PlanetDefinition->LayerTransitions
 			: FCosmLayerTransitionSettings();
 	const double PqsPreheatStartM = Trans.GetPqsPreheatAltitudeM();
-	const double AltitudeM = DistanceM - RadiusM;
-	const bool bAbovePqsRange = AltitudeM > PqsPreheatStartM;
-	const bool bPqsAllowed = Terrain && PlanetDefinition && !bFarShellOnly && !bNearTerrainSuppressed
+	// The distance above is measured in world space, and a freshly created world
+	// (headless tests, a level that has not rebased yet) can put the focus actor
+	// next to the planet actor while the body is millions of metres across. That
+	// is not an altitude: the focus is simply not placed yet. Treat it as
+	// unknown instead of reporting a negative altitude and letting the PQS
+	// decisions believe the ship is underground.
+	const bool bFocusPlaced = DistanceM <= TNumericLimits<double>::Max() * 0.5
+		&& DistanceM > RadiusM * 0.5;
+	const double AltitudeM = bFocusPlaced ? DistanceM - RadiusM : 0.0;
+	const bool bAbovePqsRange = bFocusPlaced && AltitudeM > PqsPreheatStartM;
+	const bool bPqsAllowed = bFocusPlaced && Terrain && PlanetDefinition && !bFarShellOnly && !bNearTerrainSuppressed
 		&& bArbiterDetailAllowed && !bAbovePqsRange
 		&& AltitudeM < NearTerrainMaxAltitudeM;
 	const bool bHasPqsCoverage = bPqsAllowed && Terrain->HasCompleteVisibleCoverage();
@@ -400,10 +408,16 @@ void ACosmPlanetActor::UpdateVisualState()
 		if (Now - LastVisualLogTime > 5.0 || bPqsOnly != bWasPqsOnly || bPqsAllowed != bWasPqsStreaming)
 		{
 			LastVisualLogTime = Now;
+			// An unplaced focus has no meaningful distance or altitude; say so
+			// rather than printing a negative altitude that looks like a bug.
+			const FString DistText = bFocusPlaced
+				? FString::Printf(TEXT("%.0f"), DistanceM) : FString(TEXT("--"));
+			const FString AltText = bFocusPlaced
+				? FString::Printf(TEXT("%.0f"), AltitudeM) : FString(TEXT("--"));
 			UE_LOG(LogTemp, Warning,
-				TEXT("CosmVis %s dist=%.0f alt=%.0f shellOnly=%d pqs=%d chunks=%d vis=%d shell=%d suppressed=%d nearSuppressed=%d arbiter=%d above=%d pqsStart=%.0f coverage=%d holes=%d"),
+				TEXT("CosmVis %s dist=%s alt=%s shellOnly=%d pqs=%d chunks=%d vis=%d shell=%d suppressed=%d nearSuppressed=%d arbiter=%d above=%d pqsStart=%.0f coverage=%d holes=%d"),
 				PlanetDefinition ? *PlanetDefinition->DisplayName.ToString() : TEXT("?"),
-				DistanceM, AltitudeM, bFarShellOnly ? 1 : 0,
+				*DistText, *AltText, bFarShellOnly ? 1 : 0,
 				bPqsAllowed ? 1 : 0,
 				Terrain ? Terrain->GetBuiltChunkCount() : -1,
 				Terrain ? Terrain->GetVisibleChunkCount() : -1,
