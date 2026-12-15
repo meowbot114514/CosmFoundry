@@ -3,6 +3,7 @@
   "missions": [
     {
       "id": "flight",
+      "reward_research": 5,
       "title": "Flight check",
       "steps": [
         {
@@ -30,6 +31,7 @@
     },
     {
       "id": "link",
+      "reward_research": 2,
       "title": "Communications",
       "steps": [
         {
@@ -47,6 +49,7 @@
     },
     {
       "id": "build",
+      "reward_research": 3,
       "title": "Base expansion",
       "steps": [
         {
@@ -61,6 +64,7 @@
     },
     {
       "id": "orbit",
+      "reward_research": 10,
       "title": "Orbit operations",
       "requires": "flight",
       "steps": [

@@ -1,20 +1,50 @@
 #pragma once
 
 #include "Subsystems/WorldSubsystem.h"
+#include "Subsystems/GameInstanceSubsystem.h"
 #include "Async/Future.h"
 #include "CosmTypes.h"
 #include "CosmObjectives.h"
 #include "Performance/CosmLive.h"
 #include "CosmMonitorSubsystem.generated.h"
 
+// Real wall time between consecutive world ticks, independent of simulation warp.
+struct FCosmFrameWindow
+{
+	double BudgetMs = 1000.0 / 60, HitchMs = 50, WorstMs = 0;
+	uint64 WorstFrame = 0;
+	int32 Count = 0, Over = 0, Hitches = 0;
+
+	void Add(double Ms, uint64 Frame)
+	{
+		++Count;
+		if (Ms > BudgetMs) { ++Over; }
+		if (Ms >= HitchMs) { ++Hitches; }
+		if (Ms > WorstMs) { WorstMs = Ms; WorstFrame = Frame; }
+	}
+};
+
 struct FCosmMonitorSample
 {
 	double Ms = 0, Gt = -1, Rt = -1, Gpu = -1, P95 = 0, P99 = 0, Low = 0;
 	double Ram = -1, Peak = -1, Epoch = 0;
+	FCosmFrameWindow Window;
+	uint64 TotalHitches = 0;
+	double WorstModules[CosmLive::Count] = {};
 	double Modules[CosmLive::Count] = {};
-	TMap<FString,double> Metrics;
+	TMap<FString,double> Metrics, GpuPasses;
+	FString Diagnosis;
 	FString Career, Vessel;
 };
+
+UCLASS()
+class UCosmObjectiveTravel : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	TArray<FCosmObjectiveProgress> Pending;
+};
+
 
 UCLASS()
 class UCosmMonitorSubsystem : public UTickableWorldSubsystem
@@ -26,15 +56,22 @@ public:
 	virtual void Deinitialize() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual TStatId GetStatId() const override;
+	virtual void OnWorldEndPlay(UWorld& InWorld) override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	void RestoreObjectives(const TArray<FCosmObjectiveProgress>& Saved, double Now);
 	void Toggle();
 	void Record();
 	void Reload();
+	void Objects(bool Enable);
+	void ScanObjects();
+	int32 NewObjects = 0, Survivors = 0;
+	bool bObjects = false;
 	void Run(int32 Index);
 	UFUNCTION() void Observe(const FCosmosEvent& Event);
 
 	FCosmMonitorSample View;
 	CosmObjectives::FRuntime Runtime;
-	TArray<double> History;
+	TArray<FCosmFrameWindow> History;
 	FString Message;
 	FString CaptureId;
 	int32 Selected = 0;
@@ -42,13 +79,28 @@ public:
 	bool IsRecording() const;
 private:
 	void Publish();
+	void Collected() { ++GcEpoch; }
+	uint64 WriteTrace = 0;
+	double NextScan = 0;
+	int32 GcEpoch = 0;
+	TSet<TWeakObjectPtr<UObject>> Baseline;
+	TMap<TWeakObjectPtr<UObject>,int32> FirstSeen;
+	TArray<FString> ObjectRows;
+	void Diagnose(double Wall);
+	TArray<TPair<double,double>> MemoryHistory;
 	void SetLive(bool bActive);
 	TSharedPtr<SWidget> Panel;
 	TArray<double> Frames;
 	double LastWall = 0, NextPublish = 0, NextProbe = 0;
+	void ResetWindow();
+	FCosmFrameWindow Pending;
+	double PriorTick[CosmLive::Count] = {};
+	double WorstModules[CosmLive::Count] = {};
 	double Previous[CosmLive::Count] = {};
 	int32 BucketFrames = 0;
-	bool bLive = false, bRemote = false, bInitial = true, bStream = false;
+	double NextGpu = 0;
+	bool bGpuRequested = false, bBenchmark = false;
+	bool bRestored = false, bLive = false, bRemote = false, bInitial = true, bStream = false;
 	FString Directory;
 	TFuture<bool> Write;
 };

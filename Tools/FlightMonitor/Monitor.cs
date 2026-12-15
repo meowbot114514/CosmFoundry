@@ -17,11 +17,12 @@ namespace CosmFoundry
         readonly List<Row> samples = new List<Row>();
         readonly ComboBox sources = new ComboBox();
         readonly TrackBar seek = new TrackBar();
-        readonly Timer timer = new Timer { Interval=250 };
-        readonly Button pause, open, save;
+        readonly Timer timer = new Timer { Interval=125 };
+        readonly Button pause, open, save, earlier, later;
         DateTime pulse, last;
         string source="", notice="";
-        bool offline, frozen, online;
+        bool offline, frozen, online, diagnostics;
+        int passOffset;
         int offset;
         const int Limit=2400;
         readonly string screenshot, pid;
@@ -69,9 +70,24 @@ namespace CosmFoundry
             sources.Anchor=AnchorStyles.Top|AnchorStyles.Right;
             sources.SelectionChangeCommitted+=delegate { source=""; Poll(); };
             Controls.Add(sources);
+            diagnostics=args.Contains("--diagnostics");
+            var toggle=Action(diagnostics?"查看任务":"性能诊断",604,delegate(object sender,EventArgs e) {
+                diagnostics=!diagnostics;
+                ((Button)sender).Text=diagnostics?"查看任务":"性能诊断";
+                passOffset=0;
+                Invalidate();
+            });
+            toggle.BackColor=C(0x1a4750);
             pause=Action("冻结",330,delegate { frozen=!frozen; UpdateControls(); });
             save=Action("保存历史",224,Save);
             open=Action("打开回放",118,Open);
+            earlier=Action("上个卡顿",224,delegate { Jump(-1); });
+            later=Action("下个卡顿",118,delegate { Jump(1); });
+            foreach(var b in new[]{earlier,later}) {
+                b.Height=25;
+                b.Top=ClientSize.Height-72;
+                b.Anchor=AnchorStyles.Bottom|AnchorStyles.Right;
+            }
             seek.SetBounds(18,ClientSize.Height-41,ClientSize.Width-36,32);
             seek.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
             seek.TickStyle=TickStyle.None;
@@ -79,10 +95,18 @@ namespace CosmFoundry
             Controls.Add(seek);
             MouseWheel+=delegate(object sender,MouseEventArgs e) {
                 if(samples.Count==0) return;
+                if(diagnostics) {
+                    passOffset=Math.Max(0,passOffset-Math.Sign(e.Delta));
+                    Invalidate();
+                    return;
+                }
                 int n=Items(Current,"tasks").Length;
                 offset=Math.Min(Math.Max(0,n-VisibleRows),Math.Max(0,offset-Math.Sign(e.Delta)));
                 Invalidate();
             };
+            Enum.TryParse(Arg(args,"--view"),true,out mode);
+            if(!Enum.IsDefined(typeof(Mode),mode)) mode=Mode.Frame;
+            module=Arg(args,"--module") ?? module;
             string file=Arg(args,"--file");
             if(file!=null) LoadFile(file);
             UpdateControls();
@@ -95,6 +119,7 @@ namespace CosmFoundry
                         DrawToBitmap(bmp,new Rectangle(0,0,Width,Height));
                         bmp.Save(screenshot,System.Drawing.Imaging.ImageFormat.Png);
                     }
+                    WriteFile(Path.ChangeExtension(screenshot,"csv"));
                     if(!offline) WriteFile(Path.ChangeExtension(screenshot,"jsonl"));
                     Close();
                 } else if((DateTime.UtcNow-start).TotalSeconds>60) { Environment.ExitCode=2; Close(); }
@@ -123,11 +148,12 @@ namespace CosmFoundry
             seek.Maximum=Math.Max(0,samples.Count-1);
             seek.Enabled=offline || frozen;
             if(!seek.Enabled) seek.Value=seek.Maximum;
+            earlier.Visible=later.Visible=save.Enabled && Current.ContainsKey("hitches");
             Invalidate();
         }
         void ClearData()
         {
-            offset=0; samples.Clear(); last=DateTime.MinValue; seek.Value=0;
+            offset=0; rows.Clear(); samples.Clear(); last=DateTime.MinValue; seek.Value=0;
         }
         Row Parse(string s)
         {
@@ -149,17 +175,49 @@ namespace CosmFoundry
         }
         void Open(object sender,EventArgs e)
         {
-            if(offline) { offline=false; source=""; ClearData(); Poll(); return; }
+            if(offline) { offline=false; source=""; notice=""; ClearData(); Poll(); UpdateControls(); return; }
             using(var dlg=new OpenFileDialog {Filter="监测历史|*.jsonl;*.json"})
                 if(dlg.ShowDialog(this)==DialogResult.OK) LoadFile(dlg.FileName);
         }
+        static Row GpuPasses(Row r)
+        {
+            object data;
+            return r.TryGetValue("gpu_passes",out data) ? data as Row : null;
+        }
         void WriteFile(string path)
         {
-            File.WriteAllLines(path,samples.Select(r=>json.Serialize(r)));
+            if(!String.Equals(Path.GetExtension(path),".csv",StringComparison.OrdinalIgnoreCase)) {
+                File.WriteAllLines(path,samples.Select(r=>json.Serialize(r)));
+                return;
+            }
+            // Export only known numeric fields. User-supplied task text stays in JSONL.
+            string[] fields=("pid frame ut ms p95 p99 gt rt gpu ram peak budget_ms hitch_ms worst_ms worst_frame "+
+                "intervals over_budget hitches total_hitches altitude_m speed_mps fuel_kg charge_ec links fleet actors rails_actors terminals max_hops research_credit chunks queued pending failed_builds queue_ms worker_ms workers gt_wait rt_wait rhi_ms growth ram_rate").Split(' ');
+            string[] modules="Vessel Fleet Orbit PQS Colony Signal Map Solar HUD Career Save Load Objectives".Split(' ');
+            var passes=samples.Select(GpuPasses).Where(v=>v!=null).SelectMany(v=>v.Keys)
+                .Distinct(StringComparer.Ordinal).Take(512).OrderBy(k=>k,StringComparer.Ordinal).ToArray();
+            using(var writer=new StreamWriter(path,false,System.Text.Encoding.UTF8)) {
+                writer.WriteLine(String.Join(",",fields.Concat(modules.Select(k=>"avg_"+k+"_ms")).Concat(modules.Select(k=>"worst_"+k+"_ms"))
+                    .Concat(passes.Select(k=>"\"gpu_"+k.Replace("\"","\"\"").Replace("\r"," ").Replace("\n"," ")+"_ms\""))));
+                foreach(var r in samples) {
+                    var avg=Areas(r,false);
+                    var worst=Areas(r,true);
+                    var gpu=GpuPasses(r);
+                    writer.WriteLine(String.Join(",",fields.Select(k=>CsvValue(r,k))
+                        .Concat(modules.Select(k=>CsvValue(avg,k))).Concat(modules.Select(k=>CsvValue(worst,k)))
+                        .Concat(passes.Select(k=>CsvValue(gpu,k)))));
+                }
+            }
+        }
+        static string CsvValue(Row r,string key)
+        {
+            if(r==null || !r.ContainsKey(key)) return "";
+            double value=Num(r,key);
+            return value<0 && key!="altitude_m" && key!="ram_rate" ? "" : value.ToString("R",System.Globalization.CultureInfo.InvariantCulture);
         }
         void Save(object sender,EventArgs e)
         {
-            using(var dlg=new SaveFileDialog {Filter="监测历史|*.jsonl",FileName="Cosm-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".jsonl"})
+            using(var dlg=new SaveFileDialog {Filter="监测历史|*.jsonl|性能指标表|*.csv",FileName="Cosm-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".jsonl"})
                 if(dlg.ShowDialog(this)==DialogResult.OK) {
                     try { WriteFile(dlg.FileName); notice="已保存 "+Path.GetFileName(dlg.FileName); }
                     catch(Exception ex) { notice=ex.Message; }
@@ -169,6 +227,10 @@ namespace CosmFoundry
         void Poll()
         {
             if(offline) return;
+            bool connected=online;
+            DateTime before=last;
+            string priorNotice=notice;
+            int sourceCount=sources.Items.Count;
             var now=DateTime.UtcNow;
             try {
                 if(now>=pulse) {
@@ -201,11 +263,16 @@ namespace CosmFoundry
                 }
                 last=file.LastWriteTimeUtc;
                 r["sample_utc"]=last.ToString("o");
+                if(samples.Count>0 && Num(Current,"total_hitches")>=0 &&
+                    Num(r,"total_hitches")-Num(Current,"total_hitches")>Num(r,"hitches"))
+                    notice="部分卡顿发生在未接收的采样周期";
                 samples.Add(r);
                 if(samples.Count>Limit) samples.RemoveAt(0);
                 if(notice.StartsWith("读取失败")) notice="";
             } catch(Exception e) { online=false; notice="读取失败  "+e.Message; }
-            finally { UpdateControls(); }
+            finally {
+                if(connected!=online || before!=last || priorNotice!=notice || sourceCount!=sources.Items.Count) UpdateControls();
+            }
         }
     }
 }

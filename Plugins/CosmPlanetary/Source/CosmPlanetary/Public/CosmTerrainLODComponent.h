@@ -22,10 +22,12 @@ struct FCosmChunkBuildResult
 	bool bRebuild = false;
 	/** Worker-side mesh generation time, recorded on upload. */
 	double BuildMs = 0.0;
+	double QueueMs = 0.0;
 };
 
 struct FCosmPendingChunkBuild
 {
+	uint64 TraceId = 0;
 	TFuture<TSharedPtr<FCosmChunkBuildResult>> Future;
 };
 
@@ -201,6 +203,10 @@ public:
 	double HorizonCullMinAltitudeM = 30000.0;
 
 	UFUNCTION(BlueprintPure, Category = "LOD")
+	int32 GetQueuedBuildCount() const { return BuildQueue.Num(); }
+	int32 GetPendingBuildCount() const { return PendingBuilds.Num(); }
+	double GetLastWorkerMs() const { return LastWorkerMs; }
+	double GetLastQueueMs() const { return LastQueueMs; }
 	int32 GetBuiltChunkCount() const { return Chunks.Num(); }
 
 	int32 GetFailedChunkCount() const { return FailedChunkBuilds; }
@@ -316,6 +322,8 @@ private:
 	 */
 	TMap<uint64, FCosmQuadId> DisplayLeaves;
 
+	double LastWorkerMs = -1;
+	double LastQueueMs = -1;
 	TArray<FCosmQuadId> BuildQueue;
 	TSet<uint64> QueuedSet;
 	TMap<uint64, TSharedPtr<FCosmPendingChunkBuild>> PendingBuilds;

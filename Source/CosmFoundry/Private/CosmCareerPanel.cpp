@@ -21,8 +21,8 @@ namespace CosmProgramPanel
 		const auto& State = Program.GetState();
 		const auto* Colony = Program.GetWorld()->GetSubsystem<UCosmColonySubsystem>();
 		if (!Colony) { return {}; }
-		return FString::Printf(TEXT("Kits %d    Research %.0f    Water %.0f    Parts %.0f"),
-			State.Kits, Colony->GetTileAvailableStock(BaseBody, State.Home, TEXT("Research")),
+		return FString::Printf(TEXT("Kits %d    Research %.0f (+%.0f)    Water %.0f    Parts %.0f"),
+			State.Kits, Colony->GetTileAvailableStock(BaseBody, State.Home, TEXT("Research")), State.MissionCredit,
 			Colony->GetTileAvailableStock(BaseBody, State.Home, TEXT("Water")),
 			Colony->GetTileAvailableStock(BaseBody, State.Home, TEXT("Parts")));
 	}

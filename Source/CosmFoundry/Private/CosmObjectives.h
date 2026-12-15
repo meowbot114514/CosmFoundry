@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmCareerState.h"
 
 // A world-local objective observes telemetry. It never runs console commands.
 namespace CosmObjectives
@@ -24,7 +25,9 @@ namespace CosmObjectives
 		FString Id, Title, RequiresId, Reason;
 		TArray<FStep> Steps;
 		EStatus Status = EStatus::Ready;
-		int32 Index = 0;
+		int32 Index = 0, Reward = 0;
+		uint32 Definition = 0;
+		double ElapsedOffset = 0, HeldOffset = 0;
 		double Since = 0, HeldSince = -1, Progress = 0;
 		TMap<FString, int32> Events;
 		FString StateName() const;
@@ -40,6 +43,8 @@ namespace CosmObjectives
 		void Cancel(int32 I);
 		void Event(const FString& Key);
 		void Tick(double Now, const TMap<FString,double>& Metrics);
+		TArray<FCosmObjectiveProgress> Snapshot(double Now) const;
+		void Resume(const TArray<FCosmObjectiveProgress>& Saved, double Now);
 		void Note(const FString& Line);
 	};
 	FString Examples();

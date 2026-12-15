@@ -103,14 +103,15 @@ foreach ($summaryPath in $resolvedSummaries) {
     $scenarioId = [string]$currentData.scenario_id
     $baselineScenario = Get-JsonValue $baselineData.scenarios $scenarioId
     if (-not $baselineScenario) {
-        $warningCount++
+        $missingStatus = "WARNING"
+        if ($currentData.result -eq "FAIL") { $failCount++; $missingStatus="FAIL" } else { $warningCount++ }
         $comparison.Add([PSCustomObject]@{
             Scenario = $scenarioId
             Metric = "(scenario)"
             Base = $null
             Current = $null
             DeltaPercent = $null
-            Status = "WARNING"
+            Status = $missingStatus
             Detail = "No baseline for this scenario."
         })
         continue
@@ -141,19 +142,20 @@ foreach ($summaryPath in $resolvedSummaries) {
         })
     }
 
-    $baseMachine = $baselineData.machine
-    if ($baseMachine -and $baseMachine.cpu_name -and $currentData.cpu_name -and
-        $baseMachine.cpu_name -ne $currentData.cpu_name) {
+    $baseMachine = if ($baselineScenario.machine) { $baselineScenario.machine } else { $baselineData.machine }
+    $mismatch = @()
+    foreach ($key in @("cpu_name","gpu_name","platform","rhi","engine_version","build_configuration","resolution_x","resolution_y")) {
+        if ($baseMachine.$key -and $baseMachine.$key -ne $currentData.$key) { $mismatch += $key }
+    }
+    if ($baselineScenario.clock_mode -and $baselineScenario.clock_mode -ne $currentData.clock_mode) { $mismatch += "clock_mode" }
+    if ($mismatch.Count) {
         $machineMismatch = $true
         $warningCount++
         $comparison.Add([PSCustomObject]@{
             Scenario = $scenarioId
-            Metric = "(machine)"
-            Base = $baseMachine.cpu_name
-            Current = $currentData.cpu_name
-            DeltaPercent = $null
+            Metric = "(environment)"
             Status = "WARNING"
-            Detail = "Baseline was captured on a different CPU."
+            Detail = "Incompatible environment, skipped timings: $($mismatch -join ', ')"
         })
     }
 
@@ -170,6 +172,7 @@ foreach ($summaryPath in $resolvedSummaries) {
         })
     }
 
+    if ($mismatch.Count) { continue }
     $baseMetrics = $baselineScenario.metrics
     if (-not $baseMetrics) { continue }
     foreach ($baseMetricProp in $baseMetrics.PSObject.Properties) {
@@ -264,10 +267,10 @@ foreach ($summaryPath in $resolvedSummaries) {
 }
 
 if ($comparison.Count -eq 0) {
-    Write-Host "No comparable metrics found." -ForegroundColor Yellow
+    throw "No comparable metrics found."
 }
 
-$comparison | Format-Table -AutoSize
+$comparison | Format-Table -AutoSize | Out-Host
 
 $outputPath = $Output
 if (-not $outputPath) {

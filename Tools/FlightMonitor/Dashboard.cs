@@ -50,63 +50,182 @@ namespace CosmFoundry
                     TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding);
         }
         int VisibleRows { get { return Math.Min(8,(ClientSize.Height-437)/60); } }
+        enum Mode { Frame, Stall, Memory, Module }
+        Mode mode;
+        string module="Vessel";
+        readonly Dictionary<Rectangle,string> rows=new Dictionary<Rectangle,string>();
+        readonly string[] tabs={"帧耗时","卡顿","内存","模块"};
+        static Row Areas(Row r,bool worst)
+        {
+            object o;
+            return r.TryGetValue(worst?"worst_areas":"areas",out o) ? o as Row : null;
+        }
+        double Metric(Row r,string key)
+        {
+            if(key!="avg_area" && key!="slow_area") return Num(r,key);
+            var areas=Areas(r,key=="slow_area");
+            return areas==null ? -1 : Num(areas,module);
+        }
+        void Jump(int direction)
+        {
+            int i=seek.Value;
+            if(direction<0 && !offline && !frozen) i++;
+            for(i+=direction;i>=0 && i<samples.Count;i+=direction) {
+                if(Num(samples[i],"hitches")<1) continue;
+                frozen=!offline;
+                mode=Mode.Stall;
+                seek.Value=i;
+                notice="";
+                UpdateControls();
+                return;
+            }
+            notice="该方向没有其他卡顿采样";
+            Invalidate();
+        }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if(samples.Count==0 || e.Button!=MouseButtons.Left) return;
+            if(e.Y>=161 && e.Y<=193 && e.X>=32 && e.X<240) {
+                mode=(Mode)((e.X-32)/52);
+                Invalidate();
+                return;
+            }
+            foreach(var row in rows) if(row.Key.Contains(e.Location)) {
+                module=row.Value;
+                mode=Mode.Module;
+                Invalidate();
+                return;
+            }
+        }
         void Plot(Graphics g,int x,int y,int w)
         {
             Box(g,Card,x,y,w,232);
-            Label(g,"帧耗时    /    ms",x+18,y+13,160,Ink,15,true);
-            int end=seek.Value, first=Math.Max(0,end-119);
-            double top=20;
-            string[] names={"总帧","游戏","渲染","GPU"};
-            for(int k=0;k<4;k++) {
-                Label(g,names[k]+"  "+Val(Current,Series[k]),x+w-368+k*88,y+15,86,Colors[k],12,true);
-                for(int i=first;i<=end;i++) top=Math.Max(top,Num(samples[i],Series[k]));
+            for(int i=0;i<4;i++) {
+                int a=x+14+i*52;
+                Label(g,tabs[i],a,y+12,50,i==(int)mode?Mint:Muted,13,true);
+                if(i==(int)mode) Box(g,Mint,a,y+35,40,2);
             }
-            top=Math.Ceiling(top/5)*5;
-            int left=x+52,right=x+w-18,bottom=y+194;
+            int end=seek.Value, first=Math.Max(0,end-119);
+            string[] keys=Series, names={"均值","游戏","渲染","GPU"};
+            string unit="ms";
+            switch(mode) {
+                case Mode.Stall:
+                    keys=new[]{"worst_ms","budget_ms","hitch_ms"};
+                    names=new[]{"最慢","预算","阈值"};
+                    break;
+                case Mode.Memory:
+                    keys=new[]{"ram","peak"}; names=new[]{"当前驻留","进程峰值"}; unit="MiB";
+                    break;
+                case Mode.Module:
+                    keys=new[]{"avg_area","slow_area"}; names=new[]{module+" 均值","最慢帧内"}; break;
+            }
+            double top=0, low=double.MaxValue;
+            int slot=(w-248)/keys.Length;
+            for(int k=0;k<keys.Length;k++) {
+                double value=Metric(Current,keys[k]);
+                Label(g,names[k]+" "+(value<0?"—":value.ToString(mode==Mode.Module?"0.000":"0.#")),
+                    x+235+k*slot,y+13,slot-2,Colors[k],12,true);
+                for(int i=first;i<=end;i++) {
+                    double v=Metric(samples[i],keys[k]);
+                    if(v>=0) { top=Math.Max(top,v); low=Math.Min(low,v); }
+                }
+            }
+            if(mode==Mode.Memory && low<=top) { low=Math.Max(0,Math.Floor(low)-1); top=Math.Ceiling(top)+1; }
+            else { low=0; top=Math.Max(mode==Mode.Module?.01:1,top*1.08); }
+            int left=x+60,right=x+w-18,bottom=y+183;
             for(int i=0;i<=4;i++) {
-                int dy=bottom-35*i;
-                Label(g,(top*i/4).ToString("0.#"),x+14,dy-9,38,Muted,11);
+                int dy=bottom-32*i;
+                Label(g,(low+(top-low)*i/4).ToString(top<1?"0.000":top>100?"0":"0.#"),x+12,dy-9,47,Muted,11);
                 Box(g,Line,left,dy,right-left,1);
             }
+            Label(g,unit,x+12,y+30,48,Muted,11);
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            for(int k=3;k>=0;k--) {
+            for(int k=keys.Length-1;k>=0;k--) {
                 PointF? prev=null;
                 using(var pen=new Pen(Colors[k],k==0?2f:1.4f))
                 for(int i=first;i<=end;i++) {
-                    double v=Num(samples[i],Series[k]);
+                    double v=Metric(samples[i],keys[k]);
                     if(v<0) { prev=null; continue; }
-                    PointF p=new PointF(right-(right-left)*(end-i)/(float)Math.Max(1,end-first),bottom-(float)(140*v/top));
+                    PointF p=new PointF(right-(right-left)*(end-i)/(float)Math.Max(1,end-first),bottom-(float)(128*(v-low)/(top-low)));
                     if(prev.HasValue) g.DrawLine(pen,prev.Value,p);
                     if(i==end) g.DrawEllipse(pen,p.X-2,p.Y-2,4,4);
+                    if(k==0 && Num(samples[i],"hitches")>0) Box(g,Pink,(int)p.X-2,bottom+4,5,5);
                     prev=p;
                 }
             }
-            Label(g,"最近 "+(end-first+1)+" 次采样     ·     每秒约 4 次",left,bottom+9,w-60,Muted,12);
+            Row r=Current;
+            string caption=Num(r,"intervals")>0
+                ? "最慢 #"+Str(r,"worst_frame")+"   "+Val(r,"worst_ms")+" ms     超预算 "+Str(r,"over_budget")+"/"+Str(r,"intervals")+
+                  "     卡顿 "+Str(r,"hitches")+" 次   /   累计 "+Str(r,"total_hitches")+" 次"
+                : "当前采样没有逐帧统计";
+            Label(g,caption,x+16,y+199,w-24,Num(r,"hitches")>0?Pink:Muted,12);
         }
         void Breakdown(Graphics g,int x,int y,int w,int h)
         {
             Box(g,Card,x,y,w,h);
-            Label(g,"游戏线程   /   模块耗时",x+18,y+13,240,Ink,15,true);
+            rows.Clear();
+            bool slow=mode==Mode.Stall && Areas(Current,true)!=null;
+            Label(g,slow?"最慢帧   /   点击模块查看趋势":"周期均值   /   点击模块查看趋势",x+18,y+13,w-170,Ink,15,true);
             Label(g,"ms / 帧    含子调用",x+w-146,y+15,140,Muted,12);
-            var areas=(Row)Current["areas"];
+            var areas=Areas(Current,slow);
             var keys=areas.Keys.Take(14).ToArray();
             double peak=Math.Max(.01,keys.Select(k=>Num(areas,k)).DefaultIfEmpty(0).Max());
             int col=(w-20)/2;
             for(int i=0;i<keys.Length;i++) {
                 int a=x+17+i/7*col,b=y+50+(i%7)*Math.Min(39,(h-48)/7);
                 double n=Num(areas,keys[i]);
-                Label(g,keys[i],a,b,82,Ink);
+                rows[new Rectangle(a,b-2,col-4,23)]=keys[i];
+                Label(g,keys[i],a,b,82,mode==Mode.Module && keys[i]==module ? Mint:Ink);
                 Box(g,Line,a+84,b+7,col-158,6);
                 Box(g,n>=peak?Amber:Blue,a+84,b+7,(int)((col-158)*Math.Max(0,n)/peak),6);
                 Label(g,Val(areas,keys[i],"0.000"),a+col-64,b,60,Muted,12);
             }
+        }
+        void Diagnostics(Graphics g,int x,int y,int w,int h)
+        {
+            Row r=Current;
+            Box(g,Card,x,y,w,h);
+            string diagnosis=Str(r,"diagnosis");
+            Label(g,"诊断    /    "+diagnosis,x+16,y+13,w-28,diagnosis=="No alert"?Mint:Amber,15,true);
+            string rate=r.ContainsKey("ram_rate")?Num(r,"ram_rate").ToString("+0.0;-0.0;0.0")+" MiB/min":"—";
+            string[] lines={
+                "线程等待    GT "+Val(r,"gt_wait")+"   RT "+Val(r,"rt_wait")+"    RHI 耗时 "+Val(r,"rhi_ms")+" ms",
+                "任务图线程 "+Val(r,"workers","0")+"      内存趋势 "+rate,
+                "PQS    缓存 "+Val(r,"chunks","0")+"    排队 "+Val(r,"queued","0")+"    在途 "+Val(r,"pending","0")+"    失败 "+Val(r,"failed_builds","0"),
+                "地形任务    等待 "+Val(r,"queue_ms","0.00")+"    构建 "+Val(r,"worker_ms","0.00")+" ms",
+                "飞行器    实体 "+Val(r,"actors","0")+"    托管实体 "+Val(r,"rails_actors","0")+"    记录 "+Val(r,"fleet","0"),
+                "通信    在线 "+Val(r,"links","0")+" / "+Val(r,"terminals","0")+"     最大跳数 "+Val(r,"max_hops","0")
+            };
+            for(int i=0;i<lines.Length;i++)
+                Label(g,lines[i],x+16,y+47+i*24,w-25,i==1 && Num(r,"growth")==1?Pink:Ink,13);
+            Box(g,Line,x+16,y+201,w-32,1);
+            Row passes=GpuPasses(r);
+            Label(g,"GPU    /    忙碌时间均值  ·  ms",x+16,y+215,w-22,Blue,14,true);
+            if(passes==null || passes.Count==0) {
+                Label(g,"暂无阶段计时。可在游戏控制台执行 stat gpu",x+16,y+250,w-26,Muted,13);
+                return;
+            }
+            int count=Math.Max(1,(h-253)/24);
+            passOffset=Math.Min(passOffset,Math.Max(0,passes.Count-count));
+            var keys=passes.Keys.OrderByDescending(k=>Num(passes,k)).ToArray();
+            double max=Math.Max(0.01,Num(passes,keys[0]));
+            int b=y+249;
+            foreach(var key in keys.Skip(passOffset).Take(count)) {
+                Label(g,key,x+16,b,w-214,Ink,12);
+                Box(g,Line,x+w-186,b+7,104,5);
+                Box(g,Mint,x+w-186,b+7,(int)(104*Math.Max(0,Num(passes,key))/max),5);
+                Label(g,Val(passes,key,"0.000"),x+w-72,b,64,Muted,12);
+                b+=24;
+            }
+            Label(g,(passOffset+1)+" – "+Math.Min(keys.Length,passOffset+count)+" / "+keys.Length,x+w-112,y+214,102,Muted,12);
         }
         void Missions(Graphics g,int x,int y,int w,int h)
         {
             Box(g,Card,x,y,w,h);
             object[] tasks=Items(Current,"tasks"), events=Items(Current,"events");
             Label(g,"任务进度    /    "+tasks.Length,x+18,y+13,176,Ink,15,true);
-            Label(g,tasks.Length>VisibleRows ? "滚轮浏览  "+(offset+1)+" – "+Math.Min(tasks.Length,offset+VisibleRows) : Str(Current,"career"),
+            Label(g,tasks.Length>VisibleRows ? "滚轮浏览  "+(offset+1)+" – "+Math.Min(tasks.Length,offset+VisibleRows) : Str(Current,"career")+(Current.ContainsKey("research_credit")?"   +"+Val(Current,"research_credit","0"):""),
                 x+w-161,y+15,148,Muted,12);
             int b=y+49;
             offset=Math.Min(offset,Math.Max(0,tasks.Length-VisibleRows));
@@ -117,7 +236,8 @@ namespace CosmFoundry
                 Label(g,Str(t,"title"),x+18,b,w-168,Ink,14,true);
                 Label(g,status,x+w-141,b,90,col,12,true);
                 Label(g,p.ToString("0%"),x+w-53,b,50,col,12);
-                Label(g,Str(t,"step"),x+18,b+21,w-36,Muted,12);
+                Label(g,Str(t,"step"),x+18,b+21,w-116,Muted,12);
+                if(Num(t,"reward_research")>0) Label(g,"科研 +"+Val(t,"reward_research","0"),x+w-91,b+21,86,Muted,12);
                 Box(g,Line,x+18,b+43,w-36,3);
                 Box(g,col,x+18,b+43,(int)((w-36)*p),3);
                 b+=60;
@@ -165,9 +285,10 @@ namespace CosmFoundry
             Label(g,Str(r,"craft")+"    /    "+Val(r,"fleet","0")+" 条记录    "+Val(r,"links","0")+" 终端在线",x+18,168,rw-28,Mint,14,true);
             Label(g,"高度   "+Val(r,"altitude_m")+" m       速度   "+Val(r,"speed_mps")+" m/s",x+18,198,rw-28,Ink);
             Label(g,"燃料   "+Val(r,"fuel_kg")+" kg       电量   "+Val(r,"charge_ec")+" EC",x+18,224,rw-28,Muted);
-            Missions(g,x,270,rw,h-346);
+            if(diagnostics) Diagnostics(g,x,270,rw,h-346);
+            else Missions(g,x,270,rw,h-346);
             Label(g,"PID "+Str(r,"pid")+"     /     帧 "+Str(r,"frame")+"     /     采样 "+(seek.Value+1)+" / "+samples.Count+
-                (Str(r,"recording")=="True"?"     ● 游戏录制中":"")+"      "+notice,19,h-66,w-38,Muted,12);
+                (Str(r,"recording")=="True"?"     ● 游戏录制中":"")+"      "+notice,19,h-66,w-246,Muted,12);
         }
     }
 }

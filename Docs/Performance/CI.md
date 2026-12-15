@@ -2,7 +2,15 @@
 
 > 交接上下文、未完成项与复现命令见 [HANDOFF.md](HANDOFF.md)。
 
-## Latest run
+## P9 工作流
+
+推送到 main 或性能分支并命中路径过滤时，运行 smoke 三场景。定时任务运行 all，手动运行可选 smoke、all 或 PERF 编号。桌面测试、比较器测试、监测与性能 API 测试也在工作流内。多个性能作业串行执行。
+
+要启用跨运行门禁，手动传入已批准的工作流 run ID 到 baseline，或给仓库变量 PERF_BASELINE_RUN 设置该 ID。工作流从该次运行下载 performance-baseline 制品。留空时只做绝对断言并告警。需要在制品过期前更新引用。候选结果独立上传，工作流不会自动批准自己的结果。若夜间要比较完整矩阵，应选择同机 all 运行的制品。
+
+实际本地命令与基线规则见 [Runner 说明](../../Scripts/Test/Performance/README.md)。以下云端记录属于旧版本。
+
+## Historical run
 
 | 项 | 值 |
 |---|---|
@@ -63,8 +71,7 @@ host, so the workflow deliberately uses `shell: powershell`.
 ## Known gaps
 
 1. The packaged 600-frame baseline is still external (`RunPackagedChecks.ps1`).
-2. CI currently runs one scenario (`PERF-003`) plus API tests; it does not run
-   the full 25-point matrix.
+2. The updated smoke and nightly jobs still need a hosted workflow run on the UE runner.
 3. Threshold calibration is local, not multi-machine.
 4. The VM runner needs the VirtualBox hardening issue fixed before it can be
    used again.

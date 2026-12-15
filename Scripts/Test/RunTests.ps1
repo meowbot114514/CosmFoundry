@@ -89,6 +89,7 @@ if ($RenderedGame) {
 if ($ModsDir) {
     $testArgs += "-CosmModsDir=$((Resolve-Path -LiteralPath $ModsDir).Path)"
 }
+if ($TestFilter -match "CosmFoundry\.(Monitor|Persistence)") { $testArgs += "-CosmStockMissions" }
 if ($RoundTripSlot) {
     $testArgs += "-CosmRoundTripSlot=$RoundTripSlot"
 }

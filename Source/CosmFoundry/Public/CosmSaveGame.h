@@ -351,6 +351,7 @@ public:
 
 	/** Schema 6. Older sandbox saves have no career or parked launch-site vessel. */
 	UPROPERTY() FCosmCareerState Career;
+	UPROPERTY() TArray<FCosmObjectiveProgress> Objectives;
 	UPROPERTY() FGuid BaseVesselId;
 	UPROPERTY() FVector LaunchSiteDir = FVector::ZeroVector;
 	UPROPERTY() int32 BaseStage = 0;

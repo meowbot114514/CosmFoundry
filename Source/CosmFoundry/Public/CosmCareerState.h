@@ -38,6 +38,21 @@ struct FCosmCareerObservation
 };
 
 USTRUCT()
+struct FCosmObjectiveProgress
+{
+	GENERATED_BODY()
+	UPROPERTY() FString Id;
+	UPROPERTY() uint32 Definition = 0;
+	UPROPERTY() uint8 Status = 0;
+	UPROPERTY() int32 Step = 0;
+	UPROPERTY() double Elapsed = 0;
+	UPROPERTY() double Held = -1;
+	UPROPERTY() double Progress = 0;
+	UPROPERTY() FString Reason;
+	UPROPERTY() TMap<FString,int32> Events;
+};
+
+USTRUCT()
 struct FCosmCareerState
 {
 	GENERATED_BODY()
@@ -51,6 +66,8 @@ struct FCosmCareerState
 	UPROPERTY() FGuid BaseShip;
 	UPROPERTY() FGuid FlightId;
 	UPROPERTY() bool bLiftedOff = false;
+	UPROPERTY() double MissionCredit = 0;
+	UPROPERTY() TSet<FString> PaidMissions;
 	UPROPERTY() int32 Kits = 4;
 	UPROPERTY() TMap<FGuid, int32> FlightCrew;
 	UPROPERTY() FCosmCareerObservation Atmosphere;

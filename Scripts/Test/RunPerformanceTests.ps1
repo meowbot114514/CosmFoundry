@@ -8,6 +8,8 @@ param(
     [switch]$NoNullRHI,
     [string]$Baseline,
     [string]$Thresholds,
+    [string]$CandidateBaseline,
+    [switch]$FailOnWarning,
     [switch]$NoCompare
 )
 
@@ -57,7 +59,12 @@ if ($BuildFirst) {
 
 $scenarioDir = Join-Path $RepoRoot "Scripts\Test\Performance\Scenarios"
 $allScenarios = Get-ChildItem -LiteralPath $scenarioDir -Filter "*.json" | Sort-Object Name
-if ($Scenario -eq "all") {
+$matrix = @()
+if ($Scenario -eq "smoke") {
+    $matrix = @("PERF-002-n100", "PERF-003", "PERF-007-dynamic")
+    $selected = @($allScenarios | Where-Object { $matrix -contains $_.BaseName -or ($matrix -like "$($_.BaseName)-*") })
+}
+elseif ($Scenario -eq "all") {
     $selected = $allScenarios
 }
 else {
@@ -75,6 +82,9 @@ if (-not $selected -or $selected.Count -eq 0) {
     throw "No performance scenario matched '$Scenario'. Available: $((Get-ChildItem $scenarioDir -Filter *.json).BaseName -join ', ')"
 }
 
+if ($Baseline -and $CandidateBaseline -and [IO.Path]::GetFullPath($Baseline) -eq [IO.Path]::GetFullPath($CandidateBaseline)) {
+    throw "Candidate must not overwrite the comparison baseline"
+}
 $gitCommit = ""
 $gitBranch = ""
 try {
@@ -128,6 +138,7 @@ foreach ($file in $selected) {
         } else {
             [string]$config.scenario_id
         }
+        if ($matrix.Count -and $scenarioId -notin $matrix) { continue }
         $measure = if ($variant.measure_seconds) {
             [double]$variant.measure_seconds
         } elseif ($config.measure_seconds) {
@@ -158,6 +169,7 @@ foreach ($file in $selected) {
                 "-ExecCmds=Automation RunTests $($config.test); Quit",
                 "-TestExit=Automation Test Queue Empty",
                 "-ReportExportPath=$automationReport",
+                "-CosmIsolatedPerf",
                 "-CosmPerfScenario=$scenarioId",
                 "-CosmPerfMeasureSeconds=$measureText",
                 "-CosmPerfSeed=$seed",
@@ -173,7 +185,7 @@ foreach ($file in $selected) {
                 $editorArgs += @("-Deterministic", "-FPS=$frameCap")
             }
             foreach ($extra in $variantArgs) {
-                if ($extra) { $editorArgs += $extra }
+                if ($extra -and !($NoNullRHI -and $extra -eq "-nullrhi")) { $editorArgs += $extra }
             }
 
             Write-Host ""
@@ -250,7 +262,20 @@ Write-Host ""
 Write-Host "Performance runner summary: $csvPath"
 $results | Format-Table -AutoSize
 
+if (!$results.Count -or ($matrix.Count -and @($matrix | Where-Object { $_ -notin $results.Scenario }).Count)) {
+    throw "Incomplete performance matrix: $Scenario"
+}
+if ($CandidateBaseline -and !$failed) {
+    $argsForBaseline = @{
+        Output = $CandidateBaseline
+        SummaryPaths = $summaryPaths
+        Runs = [Math]::Max(1,$Iterations)
+        Thresholds = $Thresholds
+    }
+    & (Join-Path $ScriptDir "NewPerformanceBaseline.ps1") @argsForBaseline
+}
 if ($Baseline -and -not $NoCompare) {
+    if (!$summaryPaths.Count) { throw "No fresh results to compare" }
     $compareScript = Join-Path $ScriptDir "ComparePerformance.ps1"
     if (-not (Test-Path -LiteralPath $compareScript)) {
         throw "Baseline requested but ComparePerformance.ps1 is missing."
@@ -258,9 +283,19 @@ if ($Baseline -and -not $NoCompare) {
     $compareArgs = @{
         Baseline = $Baseline
         SummaryPaths = $summaryPaths
+        FailOnWarning = $FailOnWarning
     }
     if ($Thresholds) { $compareArgs.Thresholds = $Thresholds }
     $compareResult = & $compareScript @compareArgs
+    if ($env:GITHUB_STEP_SUMMARY) {
+        "### Performance comparison" | Out-File $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+        "Failures $($compareResult.FailCount) / warnings $($compareResult.WarningCount)" | Out-File $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+        $report = Get-Content -LiteralPath $compareResult.Output -Raw | ConvertFrom-Json
+        foreach ($row in @($report.results | Where-Object Status -ne 'PASS' | Select-Object -First 30)) {
+            "- $($row.Status) $($row.Scenario) $($row.Metric) $($row.DeltaPercent)% $($row.Detail)" | Out-File $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+        }
+    }
+    if ($compareResult.WarningCount -gt 0) { Write-Warning "Performance warnings: $($compareResult.WarningCount)" }
     if ($compareResult -and $compareResult.Passed -eq $false) {
         $failed = $true
     }

@@ -5,6 +5,20 @@
 // Game-thread inclusive time. Independent of the bounded benchmark recorder.
 namespace CosmLive
 {
+	// Tickets contain no UObject references. A late worker cannot mutate a reused slot.
+	struct FJob
+	{
+		uint64 Id = 0;
+		uint32 World = 0, Thread = 0;
+		FString Name, State;
+		double Enqueued = 0, Started = 0, Finished = 0, Consumed = 0;
+	};
+	COSMCORE_API uint64 Submit(uint32 World, FString Name);
+	COSMCORE_API void StartJob(uint64 Id);
+	COSMCORE_API void FinishJob(uint64 Id);
+	COSMCORE_API void Consume(uint64 Id, const TCHAR* State);
+	COSMCORE_API TArray<FJob> Jobs(uint32 World, int32 Limit = 32);
+
 	enum EArea : uint8 { Vessel, Fleet, Orbit, Terrain, Colony, Signal, Map, Solar, Hud, Career, Save, Load, Objectives, Count };
 	COSMCORE_API const TCHAR* Label(EArea Area);
 	COSMCORE_API void SampleEngine(FCosmPerfSample& Sample, bool bMemory);

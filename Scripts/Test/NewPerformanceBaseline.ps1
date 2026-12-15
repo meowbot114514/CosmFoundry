@@ -3,7 +3,8 @@ param(
     [string]$ReportsRoot,
     [Parameter(Mandatory = $true)]
     [string]$Output,
-    [int]$Runs = 3,
+    [string[]]$SummaryPaths,
+    [ValidateRange(1,1000)][int]$Runs = 3,
     [string]$Scenario = "all",
     [string]$Thresholds
 )
@@ -35,6 +36,8 @@ if ($Thresholds -and (Test-Path -LiteralPath $Thresholds)) {
     $thresholdData = Get-Content -LiteralPath $Thresholds -Raw | ConvertFrom-Json
 }
 
+$selection = @{}
+foreach ($item in $SummaryPaths) { $selection[(Resolve-Path -LiteralPath $item).Path] = $true }
 $scenarioDirs = Get-ChildItem -LiteralPath $ReportsRoot -Directory | Where-Object {
     $_.Name -ne "Automation" -and $_.Name -ne "Comparison"
 }
@@ -45,19 +48,35 @@ if (-not $scenarioDirs) {
     throw "No scenario report directories found under $ReportsRoot."
 }
 
+function Get-RunMedian($Values) {
+    $sorted = @($Values | Sort-Object)
+    $mid = [int][Math]::Floor($sorted.Count / 2)
+    if ($sorted.Count % 2) { return $sorted[$mid] }
+    return ($sorted[$mid-1] + $sorted[$mid]) / 2.0
+}
 $scenarios = [ordered]@{}
 $firstMetadata = $null
 
 foreach ($dir in $scenarioDirs) {
     $runDirs = Get-ChildItem -LiteralPath $dir.FullName -Directory |
-        Where-Object { Test-Path (Join-Path $_.FullName "Summary.json") } |
+        Where-Object {
+            $path = Join-Path $_.FullName "Summary.json"
+            (Test-Path -LiteralPath $path) -and (!$selection.Count -or $selection.ContainsKey($path))
+        } |
         Sort-Object LastWriteTime -Descending |
         Select-Object -First $Runs
     if (-not $runDirs) { continue }
 
     $summaries = @()
     foreach ($runDir in $runDirs) {
-        $summaries += Get-Content -LiteralPath (Join-Path $runDir.FullName "Summary.json") -Raw | ConvertFrom-Json
+        $run = Get-Content -LiteralPath (Join-Path $runDir.FullName "Summary.json") -Raw | ConvertFrom-Json
+        if ($run.result -ne "PASS" -or $run.dropped_samples -gt 0 -or $run.scenario_id -ne $dir.Name -or !$run.metrics) {
+            throw "Unusable baseline input: $($runDir.FullName)"
+        }
+        foreach ($key in @("cpu_name","gpu_name","platform","rhi","engine_version","build_configuration","resolution_x","resolution_y","clock_mode","git_commit")) {
+            if ($summaries.Count -and $summaries[0].$key -ne $run.$key) { throw "Mixed $key for $($dir.Name)" }
+        }
+        $summaries += $run
     }
     if ($summaries.Count -eq 0) { continue }
     if (-not $firstMetadata) { $firstMetadata = $summaries[0] }
@@ -94,9 +113,9 @@ foreach ($dir in $scenarioDirs) {
             $categories += [string]$metric.category
         }
         if ($p95s.Count -eq 0) { continue }
-        $medianP95 = ($p95s | Sort-Object)[[Math]::Floor($p95s.Count / 2)]
-        $medianMean = ($means | Sort-Object)[[Math]::Floor($means.Count / 2)]
-        $medianLast = ($lasts | Sort-Object)[[Math]::Floor($lasts.Count / 2)]
+        $medianP95 = Get-RunMedian $p95s
+        $medianMean = Get-RunMedian $means
+        $medianLast = Get-RunMedian $lasts
         $metrics[$metricName] = [ordered]@{
             direction = $direction
             unit = if ($units.Count) { $units[0] } else { "" }
@@ -110,6 +129,7 @@ foreach ($dir in $scenarioDirs) {
     }
 
     $scenarios[$dir.Name] = [ordered]@{
+        machine = ($summaries[0] | Select-Object cpu_name,gpu_name,platform,rhi,engine_version,build_configuration,resolution_x,resolution_y)
         result = [string]$summaries[0].result
         runs = $summaries.Count
         clock_mode = [string]$summaries[0].clock_mode
@@ -117,6 +137,7 @@ foreach ($dir in $scenarioDirs) {
     }
 }
 
+if (!$scenarios.Count) { throw "No valid scenarios to baseline" }
 $machine = [ordered]@{
     cpu_name = if ($firstMetadata) { [string]$firstMetadata.cpu_name } else { "" }
     platform = if ($firstMetadata) { [string]$firstMetadata.platform } else { "" }
@@ -142,4 +163,4 @@ if ($outputDir) { New-Item -ItemType Directory -Force -Path $outputDir | Out-Nul
 $baseline | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $Output -Encoding UTF8
 Write-Host "Baseline written: $Output" -ForegroundColor Green
 Write-Host ("Scenarios: {0}; metrics in first scenario: {1}" -f $scenarios.Count,
-    $(if ($scenarios.Count -gt 0) { $scenarios.Values[0].metrics.Count } else { 0 }))
+    $(if ($scenarios.Count -gt 0) { $scenarios[0].metrics.Count } else { 0 }))

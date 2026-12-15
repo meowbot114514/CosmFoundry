@@ -779,7 +779,9 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 		}
 
 		TSharedPtr<FCosmChunkBuildResult> Result = It.Value()->Future.Get();
+		const uint64 TraceId = It.Value()->TraceId;
 		It.RemoveCurrent();
+		const TCHAR* Outcome = TEXT("Failed");
 		if (Result.IsValid() && Result->bSuccess)
 		{
 			const bool bAlreadyBuilt =
@@ -789,9 +791,12 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 			if (Result->bRebuild || !bAlreadyBuilt)
 			{
 				UploadChunk(*Result);
+				Outcome = TEXT("Uploaded");
 				++Uploaded;
 			}
+			else { Outcome = TEXT("Skipped"); }
 		}
+		CosmLive::Consume(TraceId,Outcome);
 	}
 
 	// 2) Start new worker builds. This is intentionally separate from the
@@ -864,19 +869,23 @@ void UCosmTerrainLODComponent::StartChunkBuild(
 	const bool bAddSkirts = !bNoSkirts;
 
 	CosmPerf::AddCounter(GetPqsPerfMetrics().ChunkBuildCount);
+	if (CosmLive::Enabled()) { Pending->TraceId = CosmLive::Submit(GetWorld()->GetUniqueID(),FString::Printf(TEXT("PQS L%d"),Quad.Level)); }
 	Async(EAsyncExecution::ThreadPool,
-		[Result, Promise, Sampler, Definition, Resolution,
+		[TraceId = Pending->TraceId, Result, Promise, Sampler, Definition, Resolution, Enqueued = FPlatformTime::Seconds(),
 			bTwoSidedMaterial, Neighbors, bAddSkirts]()
 		{
 			// Use the planet center as the mesh build origin. The result stays
 			// body-relative even if the planet moves before the upload.
+			CosmLive::StartJob(TraceId);
 			const double BuildStartSec = FPlatformTime::Seconds();
+			Result->QueueMs = (BuildStartSec-Enqueued)*1000.;
 			Result->bSuccess = CosmBuildChunkMesh(
 				*Sampler, *Definition, FVector::ZeroVector, Result->Quad, Resolution,
 				Result->MeshData, Result->CenterRelM, Result->CenterHeightM,
 				bTwoSidedMaterial, Neighbors, /*bFanEdges=*/true,
 				bAddSkirts);
 			Result->BuildMs = (FPlatformTime::Seconds() - BuildStartSec) * 1000.0;
+			CosmLive::FinishJob(TraceId);
 			Promise->SetValue(Result);
 		});
 }
@@ -928,6 +937,8 @@ UProceduralMeshComponent* UCosmTerrainLODComponent::AcquireChunkMesh()
 void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 {
 	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().ChunkUploadMs);
+	LastQueueMs = Result.QueueMs;
+	LastWorkerMs = Result.BuildMs;
 	CosmPerf::RecordDuration(GetPqsPerfMetrics().ChunkBuildMs, Result.BuildMs);
 	ACosmPlanetActor* Planet = PlanetActor.Get();
 	if (!Planet)
@@ -1401,6 +1412,7 @@ void UCosmTerrainLODComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		if (Pair.Value.IsValid() && Pair.Value->Future.IsValid())
 		{
 			Pair.Value->Future.Wait();
+			CosmLive::Consume(Pair.Value->TraceId,TEXT("Discarded"));
 		}
 	}
 	PendingBuilds.Empty();

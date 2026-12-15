@@ -30,6 +30,7 @@
 #include "CosmPlayerController.h"
 #include "CosmSaveGame.h"
 #include "CosmSaveSubsystem.h"
+#include "CosmMonitorSubsystem.h"
 #include "CosmSessionSubsystem.h"
 #include "CosmSignalSubsystem.h"
 #include "CosmSurfaceFlyer.h"
@@ -2339,8 +2340,14 @@ bool FCosmSaveSurfaceFlight::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Vehicle climbed under thrust"), (V | P.GetSafeNormal()) > 1.0 && Ship->GetThrottle() > 0.9);
 		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
 		FString Error;
+		auto* Monitor = Controller.GetWorld()->GetSubsystem<UCosmMonitorSubsystem>();
+		if (!Monitor->Runtime.Tasks.IsEmpty() && Monitor->Runtime.Tasks[0].Status!=CosmObjectives::EStatus::Running)
+		{
+			Monitor->Run(0);
+		}
 		if (!TestTrue(TEXT("Save airborne vessel"), Saves->SaveSlot(Slot, Error))) { AddError(Error); return true; }
 		const auto* Saved = Cast<UCosmSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+		TestTrue(TEXT("Running objective included in slot"), Saved && !Saved->Objectives.IsEmpty());
 		TestTrue(TEXT("Shared fleet owns surface craft"), Saved && !Saved->Session.bSurfaceMode &&
 			Saved->Vessels.Num() && Saved->Vessels[0].PersistentId == Ship->GetPersistentId());
 		return true;
@@ -2369,6 +2376,8 @@ bool FCosmResumeSurfaceFlight::RunTest(const FString& Parameters)
 	{
 		auto* Ship = Cast<AVessel>(Controller.GetPawn());
 		if (!Ship || Ship->GetPersistentId() != Expected.PersistentId) { return false; }
+		const auto& Tasks = Controller.GetWorld()->GetSubsystem<UCosmMonitorSubsystem>()->Runtime.Tasks;
+		TestTrue(TEXT("Mission resumed in a new process"),!Tasks.IsEmpty() && Tasks[0].Status!=CosmObjectives::EStatus::Ready);
 		TestTrue(TEXT("Restored climb continues under thrust"), Ship->GetThrottle() > 0.9);
 		if (!TestTrue(TEXT("Flight has active stage data"), Expected.StageFuelKg.IsValidIndex(Expected.CurrentStage))) { return true; }
 		const double InitialKg = Expected.StageFuelKg[Expected.CurrentStage];

@@ -55,6 +55,7 @@ public:
 	{
 		// An in-flight solve owns copies of the old terminals. Discard its result
 		// when a stress network is replaced, even if the new count is identical.
+		DiscardTrace();
 		SparseFuture = TFuture<TArray<FCosmSignalStatus>>();
 		Statuses.Reset();
 		LastSparseBuildRealSec = -1.0;
@@ -93,6 +94,8 @@ private:
 	/** Sparse 10k routing is cached; endpoint positions still sync each frame. */
 	double LastSparseBuildRealSec = -1.0;
 	int32 LastSparseTerminalCount = -1;
+	void DiscardTrace();
+	uint64 SparseTrace = 0;
 	TFuture<TArray<FCosmSignalStatus>> SparseFuture;
 	TArray<FCosmSignalStatus> Statuses;
 	TArray<FCosmSignalBody> LastBodies;

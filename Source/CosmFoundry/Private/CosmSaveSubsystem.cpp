@@ -4,6 +4,7 @@
 
 #include "CosmContentCatalog.h"
 #include "CosmCareerSubsystem.h"
+#include "CosmMonitorSubsystem.h"
 #include "CosmBuildManager.h"
 #include "CosmColonySubsystem.h"
 #include "CosmConstructionSite.h"
@@ -468,6 +469,7 @@ bool UCosmSaveSubsystem::BuildSave(
 	Save->Header.UniverseTimeSec = Time->GetUniverseTime();
 	Save->Header.SystemId = Content->GetActiveSystemId();
 	Save->Header.ScaleProfile = CosmWorldScale::GetActiveProfile().Id;
+	Save->Objectives = World->GetSubsystem<UCosmMonitorSubsystem>()->Runtime.Snapshot(Save->Header.UniverseTimeSec);
 	Save->Career = GameInstance->GetSubsystem<UCosmCareerSubsystem>()->GetState();
 	if (!UCosmCareerSubsystem::Validate(Save->Career, OutError))
 	{
@@ -1233,6 +1235,7 @@ bool UCosmSaveSubsystem::ApplySave(
 			Pilot->BeginSurvey(*Controlled, Save.Session.Landing, &Save.SurveyFlight.GetValue());
 		}
 	}
+	World->GetSubsystem<UCosmMonitorSubsystem>()->RestoreObjectives(Save.Objectives,Save.Header.UniverseTimeSec);
 	return true;
 }
 

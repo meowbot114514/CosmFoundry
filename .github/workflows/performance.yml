@@ -3,30 +3,43 @@ name: Performance Smoke
 on:
   push:
     branches:
+      - main
       - feature/performance-observability
     paths:
       - ".github/workflows/performance.yml"
       - "Scripts/Test/**"
-      - "Source/CosmFoundry/Private/Tests/CosmPerformance*"
-      - "Plugins/CosmCore/Source/CosmCore/**/Performance/**"
+      - "Source/CosmFoundry/**"
+      - "Plugins/**/Source/**"
+      - "Tools/FlightMonitor/**"
   workflow_dispatch:
     inputs:
       scenario:
-        description: "Scenario id or 'all'"
+        description: "Scenario id, smoke or all"
         required: false
-        default: "PERF-003"
+        default: "smoke"
       baseline:
-        description: "Optional baseline JSON for comparison"
+        description: "Approved workflow run ID containing a candidate baseline"
         required: false
         default: ""
   schedule:
     # Nightly at 03:17 UTC (11:17 Asia/Shanghai).
     - cron: "17 3 * * *"
 
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: performance-self-hosted
+  cancel-in-progress: false
+
 jobs:
   performance-smoke:
     runs-on: [ self-hosted, Windows, ue5 ]
-    timeout-minutes: 60
+    timeout-minutes: 150
+    env:
+      BASELINE_RUN: ${{ inputs.baseline || vars.PERF_BASELINE_RUN }}
+      PERF_SCENARIO: ${{ inputs.scenario || (github.event_name == 'schedule' && 'all') || 'smoke' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -56,19 +69,57 @@ jobs:
         shell: powershell
         run: .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Performance
 
+      - name: Verify monitoring and comparison
+        shell: powershell
+        run: |
+          .\Tools\FlightMonitor\Test.ps1
+          .\Scripts\Test\TestPerformanceGate.ps1
+          .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Monitor
+
+      - name: Verify mission travel and live sampling
+        shell: powershell
+        run: .\Scripts\Test\RunTests.ps1 -Game -TestFilter CosmFoundry.Monitor
+
+      - name: Save active mission
+        shell: powershell
+        run: .\Scripts\Test\RunTests.ps1 -Game -Surface -RoundTripSlot "Monitor$env:GITHUB_RUN_ID" -TestFilter CosmFoundry.Persistence.SaveSurfaceFlight
+
+      - name: Resume mission in a fresh process
+        shell: powershell
+        run: .\Scripts\Test\RunTests.ps1 -Game -LoadSlot "Monitor$env:GITHUB_RUN_ID" -TestFilter CosmFoundry.Persistence.ResumeSurfaceFlight
+
+      - name: Fetch approved baseline
+        if: env.BASELINE_RUN != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: performance-baseline
+          run-id: ${{ env.BASELINE_RUN }}
+          github-token: ${{ github.token }}
+          path: Saved/Approved
+
       - name: Performance scenarios
         shell: powershell
         run: |
-          $scenario = "${{ github.event.inputs.scenario }}"
-          if (-not $scenario) { $scenario = "PERF-003" }
-          $baseline = "${{ github.event.inputs.baseline }}"
-          if ($baseline) {
-            & .\Scripts\Test\RunPerformanceTests.ps1 -Scenario $scenario -Baseline $baseline -Thresholds ".\Scripts\Test\Performance\Thresholds.json"
+          if ($env:PERF_SCENARIO -notmatch '^(all|smoke|PERF-[0-9]{3})$') { throw "Unknown scenario" }
+          $options = @{
+            Scenario = $env:PERF_SCENARIO
+            Thresholds = ".\Scripts\Test\Performance\Thresholds.json"
+            CandidateBaseline = ".\Saved\Candidate\baseline.json"
           }
-          else {
-            & .\Scripts\Test\RunPerformanceTests.ps1 -Scenario $scenario
+          if ($env:BASELINE_RUN) {
+            $options.Baseline = ".\Saved\Approved\baseline.json"
+          } else {
+            Write-Host "::warning::No approved baseline configured. Running absolute checks only."
           }
+          & .\Scripts\Test\RunPerformanceTests.ps1 @options
           exit $LASTEXITCODE
+
+      - name: Publish candidate for explicit approval
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-baseline
+          path: Saved/Candidate/baseline.json
+          if-no-files-found: error
 
       - name: Upload reports and logs
         if: always()
@@ -77,5 +128,7 @@ jobs:
           name: performance-reports
           path: |
             Saved/Logs/Perf-*.log
+            Saved/Logs/GameplayTests-*.log
+            Saved/Logs/Tests-*.log
             Saved/TestReports/Performance/
           if-no-files-found: ignore

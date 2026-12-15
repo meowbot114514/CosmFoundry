@@ -508,6 +508,12 @@ static TArray<FCosmSignalStatus> BuildSparseStatuses(
 	return Statuses;
 }
 
+void UCosmSignalSubsystem::DiscardTrace()
+{
+	CosmLive::Consume(SparseTrace,TEXT("Discarded"));
+	SparseTrace = 0;
+}
+
 void UCosmSignalSubsystem::WaitForSparseRoutes()
 {
 	if (!SparseFuture.IsValid())
@@ -518,6 +524,8 @@ void UCosmSignalSubsystem::WaitForSparseRoutes()
 	if (SparseFuture.IsReady())
 	{
 		Statuses = SparseFuture.Get();
+		CosmLive::Consume(SparseTrace,TEXT("Applied"));
+		SparseTrace = 0;
 		SparseFuture = TFuture<TArray<FCosmSignalStatus>>();
 	}
 }
@@ -539,6 +547,8 @@ void UCosmSignalSubsystem::Recalculate()
 			return;
 		}
 		Statuses = SparseFuture.Get();
+		CosmLive::Consume(SparseTrace,TEXT("Applied"));
+		SparseTrace = 0;
 		SparseFuture = TFuture<TArray<FCosmSignalStatus>>();
 		LastSparseBuildRealSec = FPlatformTime::Seconds();
 		int32 AsyncConnected = 0;
@@ -618,11 +628,15 @@ void UCosmSignalSubsystem::Recalculate()
 		}
 		TArray<FCosmSignalTerminal> TermsCopy = Terminals;
 		TArray<FCosmSignalBody> BodiesCopy = Bodies;
+		SparseTrace = CosmLive::Submit(GetWorld()->GetUniqueID(),TEXT("Signal"));
 		SparseFuture = Async(EAsyncExecution::ThreadPool,
-			[Terms = MoveTemp(TermsCopy), Bodies = MoveTemp(BodiesCopy),
+			[TraceId = SparseTrace, Terms = MoveTemp(TermsCopy), Bodies = MoveTemp(BodiesCopy),
 			GroundCount]() mutable
 			{
-				return BuildSparseStatuses(Terms, Bodies, GroundCount);
+				CosmLive::StartJob(TraceId);
+				auto Routes = BuildSparseStatuses(Terms, Bodies, GroundCount);
+				CosmLive::FinishJob(TraceId);
+				return Routes;
 			});
 		UE_LOG(LogTemp, Display,
 			TEXT("CosmSignal: sparse async build started vessels=%d"),

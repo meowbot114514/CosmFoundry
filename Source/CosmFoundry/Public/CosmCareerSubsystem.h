@@ -34,6 +34,7 @@ public:
 	bool BeginCareer(AVessel& BaseVessel);
 	static bool Validate(const FCosmCareerState& Candidate, FString& OutError);
 	void Restore(const FCosmCareerState& Saved);
+	bool AwardMission(const FString& Id, int32 Credit);
 	bool IsEnabled() const { return State.bEnabled; }
 	const FCosmCareerState& GetState() const { return State; }
 	bool HasCrew(const AVessel& Ship) const;

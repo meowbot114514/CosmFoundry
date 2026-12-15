@@ -2,6 +2,10 @@
 #include "Performance/CosmLive.h"
 
 #include "CoreGlobals.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "UnrealClient.h"
+#include "DynamicRHI.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMisc.h"
@@ -333,6 +337,21 @@ namespace
 		if (Metadata.Rhi.IsEmpty())
 		{
 			Metadata.Rhi = FApp::GetGraphicsRHI();
+		}
+		if (GUsingNullRHI)
+		{
+			Metadata.Rhi = TEXT("NullRHI");
+		}
+		else if (GDynamicRHI)
+		{
+			if (Metadata.GpuName.IsEmpty()) { Metadata.GpuName = FPlatformMisc::GetPrimaryGPUBrand(); }
+			if (IsInGameThread() && GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport
+				&& Metadata.ResolutionX==0 && Metadata.ResolutionY==0)
+			{
+				const FIntPoint Size = GEngine->GameViewport->Viewport->GetSizeXY();
+				Metadata.ResolutionX = Size.X;
+				Metadata.ResolutionY = Size.Y;
+			}
 		}
 		if (Metadata.GitCommit.IsEmpty())
 		{

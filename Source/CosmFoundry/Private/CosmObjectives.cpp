@@ -1,5 +1,6 @@
 #include "CosmObjectives.h"
 #include "Dom/JsonObject.h"
+#include "Misc/Crc.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -8,14 +9,14 @@ namespace CosmObjectives
 	FString Examples()
 	{
 		return TEXT(R"JSON({"version":1,"missions":[
-			{"id":"flight","title":"Flight check","steps":[
+			{"id":"flight","reward_research":5,"title":"Flight check","steps":[
 				{"label":"Climb above 2 km (datum)","all":[{"metric":"altitude_m","op":">=","value":2000}]},
 				{"label":"Open system map","all":[{"metric":"map","op":"==","value":1}],"timeout":600}]},
-			{"id":"link","title":"Communications","steps":[
+			{"id":"link","reward_research":2,"title":"Communications","steps":[
 				{"label":"Keep a link for 5 seconds","hold":5,"all":[{"metric":"links","op":">=","value":1}]}]},
-			{"id":"build","title":"Base expansion","steps":[
+			{"id":"build","reward_research":3,"title":"Base expansion","steps":[
 				{"label":"Place a building","all":[{"event":"Cosm.Colony.BuildingPlaced"}]}]},
-			{"id":"orbit","title":"Orbit operations","requires":"flight","steps":[
+			{"id":"orbit","reward_research":10,"title":"Orbit operations","requires":"flight","steps":[
 				{"label":"Change mode or reach 120 km","any":[{"event":"Cosm.Vessel.ModeChanged"},{"metric":"altitude_m","op":">=","value":120000}]}]}
 		]})JSON");
 	}
@@ -79,6 +80,12 @@ namespace CosmObjectives
 				Error = Task.Id + TEXT(": requires must name an earlier mission");
 				return false;
 			}
+			double Reward = 0;
+			if (!ReadTime(*O,TEXT("reward_research"),Reward) || Reward>1000 || Reward!=FMath::FloorToDouble(Reward)) { return false; }
+			Task.Reward = int32(Reward);
+			FString Definition;
+			FJsonSerializer::Serialize(O->ToSharedRef(),TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Definition));
+			Task.Definition = FCrc::StrCrc32(*Definition);
 			Ids.Add(Task.Id);
 			for (const auto& Entry : *Steps)
 			{
@@ -120,6 +127,55 @@ namespace CosmObjectives
 		return true;
 	}
 
+	TArray<FCosmObjectiveProgress> FRuntime::Snapshot(double Now) const
+	{
+		TArray<FCosmObjectiveProgress> Saved;
+		for (const auto& T : Tasks)
+		{
+			if (T.Status == EStatus::Ready) { continue; }
+			auto& P = Saved.AddDefaulted_GetRef();
+			P.Id = T.Id; P.Definition = T.Definition; P.Status = uint8(T.Status); P.Step = T.Index;
+			P.Elapsed = FMath::Max(0.,Now - T.Since + T.ElapsedOffset);
+			P.Held = T.HeldSince < 0 ? -1 : FMath::Max(0.,Now - T.HeldSince + T.HeldOffset);
+			P.Progress = T.Progress; P.Reason = T.Reason; P.Events = T.Events;
+		}
+		return Saved;
+	}
+
+	void FRuntime::Resume(const TArray<FCosmObjectiveProgress>& Saved, double Now)
+	{
+		LastTime = Now;
+		History.Reset();
+		for (auto& T : Tasks)
+		{
+			T.Status = EStatus::Ready; T.Index = 0; T.Progress = 0;
+			T.Since = Now; T.HeldSince = -1; T.ElapsedOffset = T.HeldOffset = 0;
+			T.Events.Reset(); T.Reason.Reset();
+			if (Saved.Num()>64) { continue; }
+			const auto* P = Saved.FindByPredicate([&](const auto& V){ return V.Id==T.Id; });
+			if (!P) { continue; }
+			if (P->Definition!=T.Definition || !P->Status || P->Status>uint8(EStatus::Cancelled)
+				|| (P->Status==uint8(EStatus::Complete) ? P->Step!=T.Steps.Num() : !T.Steps.IsValidIndex(P->Step))
+				|| !FMath::IsFinite(P->Elapsed) || P->Elapsed<0 || !FMath::IsFinite(P->Held) || P->Held>P->Elapsed
+				|| !FMath::IsFinite(P->Progress) || P->Progress<0 || P->Progress>1 || P->Events.Num()>16 || P->Reason.Len()>160)
+			{
+				Note(T.Id + TEXT(" / incompatible progress reset"));
+				continue;
+			}
+			T.Status = EStatus(P->Status); T.Index = P->Step; T.Progress = P->Progress;
+			T.ElapsedOffset = P->Elapsed; T.Reason = P->Reason;
+			if (P->Held>=0) { T.HeldSince = Now; T.HeldOffset = P->Held; }
+			if (T.Status == EStatus::Running)
+			{
+				for (const auto& Rule : T.Steps[T.Index].Conditions)
+				{
+					if (Rule.bEvent) { T.Events.Add(Rule.Key,FMath::Clamp(P->Events.FindRef(Rule.Key),0,1000000)); }
+				}
+			}
+			Note(T.Id + TEXT(" / restored ") + T.StateName());
+		}
+	}
+
 	void FRuntime::Note(const FString& S)
 	{
 		if (History.Num() >= 64) { History.RemoveAt(0); }
@@ -140,6 +196,7 @@ namespace CosmObjectives
 		}
 		T.Status = EStatus::Running;
 		T.Index = 0; T.Progress = 0; T.Since = Now; T.HeldSince = -1;
+		T.ElapsedOffset = T.HeldOffset = 0;
 		T.Reason.Reset(); T.Events.Reset();
 		Note(T.Id + TEXT(" / started"));
 		return true;
@@ -162,7 +219,8 @@ namespace CosmObjectives
 			if (T.Status != EStatus::Running) { continue; }
 			if (T.Steps[T.Index].Conditions.ContainsByPredicate([&](const FCondition& C){ return C.bEvent && C.Key == Key; }))
 			{
-				++T.Events.FindOrAdd(Key);
+				auto& Count = T.Events.FindOrAdd(Key);
+				Count = FMath::Min(Count+1,1000000);
 				Note(T.Id + TEXT(" / ") + Key);
 			}
 		}
@@ -174,7 +232,7 @@ namespace CosmObjectives
 		{
 			if (T.Status != EStatus::Running) { continue; }
 			const FStep& S = T.Steps[T.Index];
-			const double Elapsed = Now - T.Since;
+			const double Elapsed = Now - T.Since + T.ElapsedOffset;
 			if (Now < LastTime || Elapsed < 0 || (S.Timeout > 0 && Elapsed > S.Timeout))
 			{
 				T.Status = EStatus::Failed;
@@ -193,13 +251,14 @@ namespace CosmObjectives
 				if (C.Op == TEXT(">=") ? X >= C.Target : C.Op == TEXT("<=") ? X <= C.Target : FMath::IsNearlyEqual(X,C.Target,1.e-6)) { ++Hits; }
 			}
 			const bool bMet = S.bAny ? Hits > 0 : Hits == S.Conditions.Num();
-			if (!bMet) { T.HeldSince = -1; }
+			if (!bMet) { T.HeldSince = -1; T.HeldOffset = 0; }
 			else if (T.HeldSince < 0) { T.HeldSince = Now; }
 			const double Fraction = !bMet ? double(Hits)/S.Conditions.Num() :
-				S.Hold > 0 ? FMath::Min(1.,(Now-T.HeldSince)/S.Hold) : 1.;
+				S.Hold > 0 ? FMath::Min(1.,(Now-T.HeldSince+T.HeldOffset)/S.Hold) : 1.;
 			T.Progress = (T.Index + Fraction) / T.Steps.Num();
 			if (bMet && Fraction >= 1.)
 			{
+				T.ElapsedOffset = T.HeldOffset = 0;
 				++T.Index;
 				T.Events.Reset(); T.Since = Now; T.HeldSince = -1;
 				if (T.Index == T.Steps.Num()) { T.Status = EStatus::Complete; }

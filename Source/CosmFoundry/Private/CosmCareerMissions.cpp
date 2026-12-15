@@ -348,11 +348,14 @@ void UCosmCareerSubsystem::UpdateFreight(UCosmColonySubsystem& Colony)
 
 bool UCosmCareerSubsystem::SpendResearch(double Cost, FString& Error)
 {
+	const double Credit = FMath::Min(State.MissionCredit, Cost);
+	Cost -= Credit;
+	if (Cost == 0) { State.MissionCredit -= Credit; return true; }
 	auto* Colony = GetWorld()->GetSubsystem<UCosmColonySubsystem>();
 	const FGuid Id = FGuid::NewGuid();
 	if (!Colony->ReserveStock(Colony->FindPlanet(HomeBody), State.Home.CellIndex, Id,
 		TEXT("Research"), { { TEXT("Research"), Cost } }, Error)) { return false; }
-	if (Colony->CommitReservation(CosmCareerMission::Foundry, Id, Error)) { return true; }
+	if (Colony->CommitReservation(CosmCareerMission::Foundry, Id, Error)) { State.MissionCredit -= Credit; return true; }
 	Colony->ReleaseReservation(CosmCareerMission::Foundry, Id);
 	return false;
 }

@@ -67,9 +67,28 @@ TStatId UCosmCareerSubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UCosmCareerSubsystem, STATGROUP_Tickables);
 }
 
+bool UCosmCareerSubsystem::AwardMission(const FString& Id, int32 Credit)
+{
+	if (!State.bEnabled || Credit <= 0 || Credit > 1000 || Id.IsEmpty() || Id.Len() > 96
+		|| State.PaidMissions.Contains(Id) || State.PaidMissions.Num() >= 4096) { return false; }
+	State.PaidMissions.Add(Id);
+	State.MissionCredit += Credit;
+	return true;
+}
+
 bool UCosmCareerSubsystem::Validate(const FCosmCareerState& Candidate, FString& OutError)
 {
 	using EStage = ECosmCareerStage;
+	if (!FMath::IsFinite(Candidate.MissionCredit) || Candidate.MissionCredit < 0
+		|| Candidate.PaidMissions.Num() > 4096 || Candidate.MissionCredit > 1000.0 * Candidate.PaidMissions.Num())
+	{
+		OutError = TEXT("Invalid mission credit ledger");
+		return false;
+	}
+	for (const FString& Id : Candidate.PaidMissions)
+	{
+		if (Id.IsEmpty() || Id.Len() > 96) { OutError = TEXT("Invalid paid mission id"); return false; }
+	}
 	if (!Candidate.bEnabled) { return true; }
 	const EStage Stage = Candidate.Stage;
 	if (Stage > EStage::Complete || !Candidate.Home.IsValid() || Candidate.HomeColony.IsNone()
