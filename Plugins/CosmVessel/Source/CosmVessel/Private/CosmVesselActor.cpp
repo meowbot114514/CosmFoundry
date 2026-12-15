@@ -3009,6 +3009,56 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 			? FColor(150, 160, 175) : FColor(110, 225, 255),
 		SasLine);
 
+	// Worst joint load against its bracket rating, so an overload shows up
+	// before the hull breaks instead of only in the post-mortem line.
+	if (VesselDefinition && AeroParts.Num() > 0 && StructureGraph.IsValid()
+		&& StructureGraph.NumParts() <= 128 && StructureGraph.Joints.Num() > 0)
+	{
+		TArray<double> PartMassKg;
+		GetPartMassKg(PartMassKg);
+		CosmStructure::FCosmLoadState LoadState;
+		const double MassKg = FMath::Max(GetWetMassKg(), 1.0);
+		LoadState.LinearAccelLocalMps2 = FVector(0.0, 0.0, Throttle * MaxThrustN / MassKg);
+		LoadState.AngularVelocityLocalRad = ManualAngularVelocityLocalRad;
+		LoadState.AngularAccelLocalRadPerSec2 = FVector(
+			LastAttitudeTorqueLocalNm.X / FMath::Max(InertiaDiagonalLocalKgM2.X, 1.0),
+			LastAttitudeTorqueLocalNm.Y / FMath::Max(InertiaDiagonalLocalKgM2.Y, 1.0),
+			LastAttitudeTorqueLocalNm.Z / FMath::Max(InertiaDiagonalLocalKgM2.Z, 1.0));
+		double WorstRatio = 0.0;
+		double WorstLoadN = 0.0;
+		double WorstCapN = 0.0;
+		FName WorstPart = NAME_None;
+		int32 Active = 0;
+		for (int32 Index = 0; Index < VesselDefinition->Parts.Num(); ++Index)
+		{
+			const FCosmVesselPartInstance& Mount = VesselDefinition->Parts[Index];
+			if (!Mount.Part || Mount.Stage < CurrentStage) { continue; }
+			if (!AeroParts.IsValidIndex(Active)) { break; }
+			const FCosmAeroPart& Aero = AeroParts[Active++];
+			const double CapacityN = FMath::Max(
+				Aero.JointStrengthN * (bStrutsEnabled ? 2.6 : 1.0), 1.0);
+			const CosmStructure::FCosmJointLoad Load = CosmStructure::ComputeJointLoad(
+				StructureGraph, VesselDefinition->Parts, PartMassKg, Index, LoadState);
+			const double AppliedN = FMath::Max(LastAero.LoadN, Load.EquivalentN);
+			const double Ratio = AppliedN / CapacityN;
+			if (Ratio > WorstRatio)
+			{
+				WorstRatio = Ratio;
+				WorstLoadN = AppliedN;
+				WorstCapN = CapacityN;
+				WorstPart = Mount.Part->PartId;
+			}
+		}
+		if (WorstPart != NAME_None)
+		{
+			GEngine->AddOnScreenDebugMessage(411, 0.0f,
+				WorstRatio >= 0.8 ? FColor(255, 190, 90) : FColor(170, 200, 220),
+				FString::Printf(TEXT("JOINTS  %.1f / %.1f kN  (%.0f%%)  weakest %s"),
+					WorstLoadN / 1000.0, WorstCapN / 1000.0,
+					100.0 * WorstRatio, *WorstPart.ToString()));
+		}
+	}
+
 	const int32 TotalStages = FMath::Max(Stats.StageFuelCapacityKg.Num(), 1);
 	if (ElectricalBus.IsInstalled() || bStructuralFailure)
 	{
