@@ -27,7 +27,7 @@
 
 - 恒星与行星参考系均支持点火后切回轨道滑行。双端转移窗口包含两端推进代价和近心点约束。两船对接和分离由飞船模块执行，实飞覆盖见[飞控验收](../07_FlightControl/TESTS.md)。
 - **整箭力矩操控 P0/P1**：`CosmAttitude` 纯函数（误差四元数/轴角/速率指令/力矩/积分）+ 5 项测试；SAS 目标姿态经控制器转成力矩，在 1/120 s 子步内与刚体一起积分。P1 用合成权限（100 rad/s²）保持原 35°/s 手感，`bTorqueAttitude` 可回退运动学路径；关 SAS 后不再残留角速度。[方案与状态](ATTITUDE_CONTROL.md)
-- **执行机构权限 P2（部分）**：`CosmActuators` 给出摆角/RCS/反作用轮逐轴上限、电力与推进剂门槛、轮动量饱和；发动机与指令舱已带摆角/轮数据，HUD 显示 `AUTH`/`RW sat`。`cosm.ActuatorAuthority=1` 启用严格权限，默认仍为合成助力；切换默认需与飞行基线重录一起做（[S3 验证记录](../Verification/S3_ACTUATORS_2026-12-13.md)）。
+- **执行机构权限 P2（完成）**：`CosmActuators` 给出摆角/RCS/反作用轮逐轴上限、电力与推进剂门槛、轮动量饱和；发动机与指令舱带摆角/轮数据，HUD 显示 `AUTH`/`RW sat`。反作用轮按船体惯量定级（6 rad/s²、1 rad/s），角速度指令限制在轮可保持值的一半。`cosm.ActuatorAuthority` **默认 1（严格权限）**，`0` 是旧合成助力的回退开关；编辑器 150/150、玩法 50/50、渲染 4/4（[S3c 验证记录](../Verification/S3C_ACTUATOR_ROOT_CAUSE_2026-12-15.md)）。
 
 ## 2. 进行中
 

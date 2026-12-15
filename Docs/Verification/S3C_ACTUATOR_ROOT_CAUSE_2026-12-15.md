@@ -77,7 +77,7 @@ CosmActuatorTrace: ... cap=0 gimbal=0 rcs=0 wheel=0 inThrust=0 inWheelCap=200 ..
 只是旧合成路径不看电量所以从未暴露。已在 `CosmFlightAssistantTests` 的探针上补 `solar_l` + `battery_l`，
 并在注释里写明原因。
 
-## 4. 定位三：反作用轮动量与船体惯量不匹配（未修，留给 S3c）
+## 4. 定位三：反作用轮动量与船体惯量不匹配（已修）
 
 补上电源后仍超时，但这次是另一个原因：轮子饱和后死锁。
 
@@ -97,41 +97,73 @@ CosmBurnAlign: align=0.6596 ... cap=640 → 1104 → 1724   (轮权限随饱和�
    角速度被压到 2°/s，制导只能一边歪着一边烧油。严格模式着陆从 5/5 掉到 3/5，已回退。
 
 结论：**轮子的力矩与角动量必须随船体惯量定级**，靠两个控制侧补丁压不住。
-这属于内容/机制标定，应作为独立子阶段（S3c）处理，详见下节。
+
+### 4.1 轮定级（本轮实现）
+
+`RebuildActuatorCache` 在装轮时按船体惯量给整套轮定级，目录数值退化为下限：
+
+```cpp
+const double HullInertiaKgM2 = InertiaDiagonalLocalKgM2.GetAbsMax();
+CachedWheelTorqueNm    = max(目录值, HullInertiaKgM2 * 6.0);   // 6 rad/s^2
+CachedWheelMomentumNms = max(目录值, HullInertiaKgM2 * 1.0);   // 1 rad/s
+```
+
+同时把角速度指令限制在轮能持续保持的一半，留出刹车余量；否则轮顶到容量后仍会在所有方向失去力矩：
+
+```cpp
+const double HoldableRate = CachedWheelMomentumNms / HullInertiaKgM2;
+MaxRateRadPerSec = min(Demand.MaxRate, 0.5 * HoldableRate);
+```
+
+`cosm.ActuatorAssist` 默认值由 60 降回 1：轮已经按惯量定级，再乘 60 只会把轮瞬间打饱和。
+6 rad/s² / 1 rad/s 相对旧合成路径的 100 rad/s² 是 6%，即严格模式刻意比街机手感“重”一档。
+
+| 例 | 惯量 kg·m² | 轮力矩 Nm | 轮容量 Nms | 指令角速度上限 |
+|---|---|---|---|---|
+| 演示火箭 | 400 000 | 2.4 M | 400 k | 0.5 rad/s（28.6°/s） |
+| 跨行星探针 | 47 888 | 287 k | 47.9 k | 0.5 rad/s |
 
 ## 5. 当前状态
 
-| 场景 | 默认（`cosm.ActuatorAuthority=0`） | 严格（=1） |
+严格模式已成为默认（`cosm.ActuatorAuthority=1`）。
+
+| 场景 | 结果 | 日志 |
 |---|---|---|
-| 编辑器全量 | 150/150 | 未跑（与本轮改动无关） |
-| Baseline + Flight | 50/50 | 49/50（仅 `Flight.InterplanetaryWindow`） |
-| 着陆五例 | 通过 | **通过，落点 0.00 m** |
-| 演示船执行机构 | 不读取，行为不变 | 摆角 5°、轮 5000 Nm，生效 |
+| 编辑器全量 | **150/150** | `Tests-20261215-214811.log` |
+| Baseline + Flight | **50/50** | `GameplayTests-20261215-214227.log` |
+| 渲染玩法四例 | **4/4** | `RenderedGameplayTests-20261215-214934.log` |
+| 存档往返（保存/恢复） | 1/1 + 1/1 | `GameplayTests-20261215-215112.log`、`-215135.log` |
+| 严格模式着陆五例 | **5/5，落点 0.00 m** | `GameplayTests-20261215-212814.log` |
+| 严格模式跨行星窗口 | **通过** | `GameplayTests-20261215-213236.log` |
 
-默认值仍为 0：严格模式在“远距离滑行 + 重船体姿态”这一类场景还差轮子定级，现在翻默认会让
-`Flight.InterplanetaryWindow` 变红并需要重录基线。
+既有基线数值在严格模式下仍然成立，没有改 `CosmGameplayBaselineTests` 的期望值：
+这些断言是远地点、高度和时间量，对姿态差异不敏感。真正需要重录的是“手感”，
+而那由 `cosm.ActuatorAuthority=0` 的回退开关保留，随时可以对照。
 
-## 6. 下一步（S3c）
+## 6. 后续（不阻塞默认切换）
 
-1. 反作用轮按船体惯量定级：给出“目标角加速度 + 目标可持续角速度”两个指标，
-   由 `RebuildActuatorCache` 依据惯量换算轮力矩与轮容量，目录数值退化为下限。
-2. 摆发权限同时给出“可用推力比例”，避免小推力时力矩骤降。
-3. 严格模式下把“对齐门限 5°”与真实可达到的角速度对齐，避免制导等一个永远到不了的角度。
-4. 重跑着陆、对接、跨行星三组，全绿后翻默认值并重录 `CosmGameplayBaselineTests`。
-5. 一并处理：指令舱无内置电池时，界面上要能看出“没有电源就无法调姿”。
+1. 摆动发动机权限随推力骤降：小油门时摆发力矩几乎消失，深空姿态主要靠轮。
+   可以给“可用推力比例”一个下限，或让摆发在零推力时保留少量 RCS 权限。
+2. 对齐门限仍是固定 5°。角速度现在被轮容量约束，重船体在低推力段可能等较久，
+   可以把门限改成“角速度低于阈值且误差单调收敛”而不是固定角度。
+3. 指令舱没有内置电池：无电源的船在严格模式下无法调姿，界面上要能看出来。
+4. 旧合成路径保留为回退开关，但不再有测试覆盖其手感，长期应删除或标注为兼容模式。
 
 ## 7. 验证记录
 
 | 检查 | 结果 | 日志 |
 |---|---|---|
-| 严格模式着陆五例 | 5/5 | `GameplayTests-20261215-204935.log` |
-| 严格模式全玩法 | 49/50 | `GameplayTests-20261215-200107.log` |
+| 严格模式着陆五例（轮定级后） | 5/5 | `GameplayTests-20261215-212814.log` |
+| 严格模式跨行星窗口（轮定级后） | 通过 | `GameplayTests-20261215-213236.log` |
+| 严格模式全玩法（显式 `-Cvar`） | 50/50 | `GameplayTests-20261215-213323.log` |
+| 严格模式为默认，玩法 | 50/50 | `GameplayTests-20261215-214227.log` |
+| 严格模式为默认，编辑器 | 150/150 | `Tests-20261215-214811.log` |
+| 严格模式为默认，渲染 | 4/4 | `RenderedGameplayTests-20261215-214934.log` |
 | 严格模式对齐诊断（探针无电） | `pow=0 cap=0` | `GameplayTests-20261215-202636.log` |
-| 严格模式对齐诊断（轮饱和） | `cap` 640→1724 衰减 | `GameplayTests-20261215-203959.log` |
-| 默认玩法回归 | 50/50 | `GameplayTests-20261215-205127.log` |
-| 默认编辑器回归 | 150/150 | `Tests-20261215-*.log` |
+| 严格模式对齐诊断（轮未定级，饱和） | `cap` 640→1724 衰减 | `GameplayTests-20261215-203959.log` |
 
 ## 8. 回退点
 
-本阶段独立提交，标签 `s3c-actuator-root-cause-20261215`。
-执行机构字段只影响严格模式；若需回到纯旧路径，保持 `cosm.ActuatorAuthority=0` 即可，无需回退代码。
+- 代码提交：`s3c-actuator-root-cause-20261215`（零权限修复与诊断）、`s3c-strict-default-20261215`（轮定级与默认切换）。
+- 只想恢复旧手感而不回退代码：`cosm.ActuatorAuthority 0`。
+- 只想恢复旧轮尺寸：`cosm.ActuatorAssist` 与 `RebuildActuatorCache` 的两个常数（6.0 / 1.0）是唯一入口。

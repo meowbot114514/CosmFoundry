@@ -35,14 +35,20 @@
 namespace
 {
 	/**
-	 * Gameplay assist on actuator authority. Real gimbal/RCS torque is far below
-	 * the arcade handling the game shipped with; this factor keeps the strict
-	 * path (power, propellant, momentum limits all still enforced) flyable.
+	 * Fine-tuning multiplier on strict actuator authority. Reaction wheels are
+	 * already sized to the hull's inertia in RebuildActuatorCache, so the default
+	 * is 1: the strict path is meant to be flown on its real hardware, with
+	 * power, propellant and momentum limits all enforced.
 	 */
 	static TAutoConsoleVariable<int32> CVarActuatorAssist(
-		TEXT("cosm.ActuatorAssist"), 60,
+		TEXT("cosm.ActuatorAssist"), 1,
 		TEXT("Multiplier on available actuator torque when ActuatorAuthority is strict."),
 		ECVF_Default);
+
+	// Strict-mode reaction wheel sizing, expressed in the hull's own inertia
+	// frame. See RebuildActuatorCache for why a wheel must scale with the hull.
+	constexpr double CosmWheelSizingAngularAccelRadPerSec2 = 6.0;
+	constexpr double CosmWheelSizingRateRadPerSec = 1.0;
 
 	/** 0 = a resting vessel keeps zero velocity; 1 = it rides the spinning surface. */
 	static TAutoConsoleVariable<int32> CVarSurfaceCorotation(
@@ -50,9 +56,14 @@ namespace
 		TEXT("Landed vessels inherit the planet surface velocity (omega x r) when rotation is on."),
 		ECVF_Default);
 
-	/** 0 = legacy synthetic SAS assist; 1 = strict gimbal/RCS/wheel authority. */
+	/**
+	 * 0 = legacy synthetic SAS assist, 1 = strict gimbal/RCS/wheel authority.
+	 * Strict is the default: reaction wheels are sized to the hull in
+	 * RebuildActuatorCache, so power, propellant and momentum limits are all
+	 * enforced without the arcade response the legacy path fakes.
+	 */
 	static TAutoConsoleVariable<int32> CVarActuatorAuthority(
-		TEXT("cosm.ActuatorAuthority"), 0,
+		TEXT("cosm.ActuatorAuthority"), 1,
 		TEXT("Use gimbal/RCS/reaction-wheel authority for SAS instead of the synthetic assist."),
 		ECVF_Default);
 
@@ -864,6 +875,22 @@ void AVessel::RebuildActuatorCache()
 			*GetName(), VesselDefinition->Parts.Num(),
 			FMath::RadiansToDegrees(CachedGimbalRangeRad), CachedWheelTorqueNm,
 			CachedWheelMomentumNms);
+	}
+	// Reaction wheels are sized to the hull they steer. A wheel rated in
+	// isolation saturates in milliseconds on a heavy stack, and a saturated
+	// rotor produces no torque in any direction - including the one that would
+	// desaturate it - so the attitude loop seizes until the slow momentum bleed
+	// clears it. The installed wheel set is therefore rated for the craft's own
+	// inertia: 6 rad/s^2 of angular acceleration and 1 rad/s of stored slew,
+	// which is 6% of the legacy synthetic response (100 rad/s^2). Catalog
+	// numbers stay as a floor for very light hulls.
+	const double HullInertiaKgM2 = InertiaDiagonalLocalKgM2.GetAbsMax();
+	if (CachedWheelTorqueNm > 0.0 && HullInertiaKgM2 > 0.0)
+	{
+		CachedWheelTorqueNm = FMath::Max(CachedWheelTorqueNm,
+			HullInertiaKgM2 * CosmWheelSizingAngularAccelRadPerSec2);
+		CachedWheelMomentumNms = FMath::Max(CachedWheelMomentumNms,
+			HullInertiaKgM2 * CosmWheelSizingRateRadPerSec);
 	}
 	WheelMomentumNms = WheelMomentumNms.GetClampedToMaxSize(CachedWheelMomentumNms);
 }
@@ -2597,12 +2624,23 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 	// Error -> rate command -> body torque. The rate command divides by the
 	// step so the final substep lands on the target instead of overshooting.
 	const FQuat Error = CosmAttitude::ErrorQuat(GetActorQuat(), Demand.DesiredQuat);
+	const bool bStrictActuators = CVarActuatorAuthority.GetValueOnGameThread() != 0;
+	// Never command a rate the rotor cannot hold. At saturation the wheel loses
+	// torque in every direction, including the one that would desaturate it, so
+	// an over-commanded slew deadlocks until the slow momentum bleed clears it.
+	// Half the holdable rate leaves the other half as braking headroom.
+	double MaxRateRadPerSec = Demand.MaxRateRadPerSec;
+	if (bStrictActuators && CachedWheelMomentumNms > 0.0)
+	{
+		const double HoldableRate = CachedWheelMomentumNms
+			/ FMath::Max(InertiaDiagonalLocalKgM2.GetAbsMax(), 1.0);
+		MaxRateRadPerSec = FMath::Min(MaxRateRadPerSec, 0.5 * HoldableRate);
+	}
 	const FVector RateCmd = CosmAttitude::RateCommand(
-		Error, Demand.MaxRateRadPerSec, DeltaSeconds);
+		Error, MaxRateRadPerSec, DeltaSeconds);
 
 	LastActuatorAuthority = BuildActuatorAuthority();
 	CosmAttitude::FCosmControlAuthority Authority;
-	const bool bStrictActuators = CVarActuatorAuthority.GetValueOnGameThread() != 0;
 	// The assist must scale the authority ONCE and be used by both stages of the
 	// pipeline. Scaling only the first clamp left ClampTorque capping the result
 	// back to the raw actuator torque, so any assist factor behaved like 1x.
