@@ -45,4 +45,11 @@ private:
 
 	TMap<int32, TWeakObjectPtr<ACosmPlanetActor>> Planets;
 	uint64 LastProjectedColonyRevision = MAX_uint64;
+	/**
+	 * Vessels spawned after the last ephemeris update would otherwise keep a zero
+	 * spin until the next one, and a vessel that thinks its body is static never
+	 * co-rotates, never sleeps on a body-fixed anchor and reports every contact as
+	 * an impact. A short timer keeps the push current for every vessel.
+	 */
+	FTimerHandle SpinTimer;
 };

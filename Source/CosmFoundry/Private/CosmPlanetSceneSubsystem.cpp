@@ -13,6 +13,7 @@
 #include "CosmPlanetActor.h"
 #include "CosmBodyRotation.h"
 #include "Engine/World.h"
+#include "TimerManager.h"
 
 static TAutoConsoleVariable<int32> CVarPlanetRotation(
 	TEXT("cosm.PlanetRotation"), 0,
@@ -25,12 +26,18 @@ void UCosmPlanetSceneSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	UCosmOrbitSubsystem* Orbit = Collection.InitializeDependency<UCosmOrbitSubsystem>();
 	Orbit->OnEphemerisUpdated().AddUObject(this, &UCosmPlanetSceneSubsystem::SyncPlanetPositions);
 	Orbit->OnEphemerisUpdated().AddUObject(this, &UCosmPlanetSceneSubsystem::PushBodySpinToVessels);
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(SpinTimer, this,
+			&UCosmPlanetSceneSubsystem::PushBodySpinToVessels, 0.5f, true);
+	}
 }
 
 void UCosmPlanetSceneSubsystem::Deinitialize()
 {
 	if (UCosmOrbitSubsystem* Orbit = GetWorld()->GetSubsystem<UCosmOrbitSubsystem>())
 	{
+		GetWorld()->GetTimerManager().ClearTimer(SpinTimer);
 		Orbit->OnEphemerisUpdated().RemoveAll(this);
 	}
 	Planets.Reset();
@@ -81,7 +88,18 @@ void UCosmPlanetSceneSubsystem::PushBodySpinToVessels()
 	{
 		if (AVessel* Vessel = *It)
 		{
-			const FCosmBodyHandle Body = Vessel->GetVelocityReferenceBody();
+			FCosmBodyHandle Body = Vessel->GetVelocityReferenceBody();
+			// A freshly assembled craft can be created before its SOI reference is
+			// resolved, and then it never learns that its body spins: it will not
+			// co-rotate, will not sleep on a body-fixed anchor and reports every
+			// contact as an impact. Fall back to a direct SOI lookup.
+			if (const UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>())
+			{
+				if (!FindPlanet(World, Body))
+				{
+					Body = Orbit->FindSOIBodyAtTime(Vessel->GetUniversePosMeters(), Vessel->GetStateUniverseTimeSec());
+				}
+			}
 			Vessel->SetBodyAngularVelocityRadPerSec(
 				GetEffectiveAngularVelocity(World, Body));
 		}
