@@ -2693,6 +2693,7 @@ bool FCosmPadToDustmoon::RunTest(const FString& Parameters)
 			return false;
 		}
 		AVessel* Vessel = Flight->Vessel.Get();
+
 		// Settled means stationary over the ground. On a co-rotating body the
 		// body-relative velocity is omega x r, which is not motion.
 		bool bSettled = Vessel && Controller.GetPawn() == Vessel && Vessel->HasGroundContact()
@@ -2741,6 +2742,11 @@ bool FCosmPadToDustmoon::RunTest(const FString& Parameters)
 		{
 			AddInfo(FString::Printf(TEXT("Ascent sample at T=%.3f s: dt %.3f s, travel %.1f m, velocity change %.1f m/s"),
 				NowSec, DeltaSec, TravelM, FVector::Dist(VelocityMps, Flight->LastVelocityMps)));
+			AddInfo(FString::Printf(TEXT("  from (%.1f, %.1f, %.1f) v (%.1f, %.1f, %.1f) to (%.1f, %.1f, %.1f) v (%.1f, %.1f, %.1f), attached=%d"),
+				Flight->LastPositionM.X, Flight->LastPositionM.Y, Flight->LastPositionM.Z,
+				Flight->LastVelocityMps.X, Flight->LastVelocityMps.Y, Flight->LastVelocityMps.Z,
+				PositionM.X, PositionM.Y, PositionM.Z, VelocityMps.X, VelocityMps.Y, VelocityMps.Z,
+				Vessel->IsSurfaceAttached() ? 1 : 0));
 			return true;
 		}
 		Flight->LastPositionM = PositionM;

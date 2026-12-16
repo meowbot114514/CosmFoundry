@@ -121,6 +121,27 @@ RelVelMps = SurfaceVelMps + Up * RadialVel + Tangential;
 
 修后 `Baseline.AssemblyLaunch` 在自转下通过。
 
+## 5.5 自转下的损伤判定（2026-12-16 续）
+
+接触事件里的 `ApplyContactDamage` 原本把**天体相对速度**当撞击速度。自转天体上
+停放的飞船本来就带 `ω × r`（约 100–145 m/s），于是**一触地就被判成撞击损坏**——
+这解释了为什么着陆类用例在自转下大面积失败：不是落不准，是落地即判坠毁。
+
+现在损伤判定用相对地面的速度（`Incoming - ω × r`），而 `LastTerrainContactMps`
+仍存原始值，保证“接触记录 == 地形事件”的比对不变。修后 `Flight.Landing.FromParkingOrbit`
+在自转下通过。
+
+## 5.6 当前自转开启的剩余失败（2026-12-16 收尾）
+
+| 用例 | 具体原因 |
+|---|---|
+| `Baseline.AssemblyLaunch` | 停在发射台上的飞船沉到地面以下（`agl=-5.4 m`），油门不上升；休眠判定与垫面接触半径不一致 |
+| `Baseline.LandingAndEva` | 触地超时（同一垫面/着陆场景） |
+| `Flight.Landing.CoastForecast` | 预测落点与实测落点差 46 m，超出 12 m 容差；弹道预测未考虑自转下的地形位移 |
+| `Flight.PadToDustmoon` | 已入轨，但前往 Dustmoon 的转移超时 |
+
+其余 46 条在自转+共转下通过，其中包括着陆三例、殖民地两例、`HardContact`。
+
 ## 6. 结论与后续
 
 S8f 清单：1 ✓（S8g）、3 ✓（本轮）、5 ✓（本轮）、4 已定性待测试改造、2 部分。

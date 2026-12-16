@@ -90,9 +90,16 @@ namespace
 			ObserveGearContact(Restored, Data);
 			const auto& Task = Flight->ReadState(&Restored).Landing;
 			// The live direction follows the body; the body-fixed one must survive
-			// the round trip exactly, which is what the site was captured as.
+			// the round trip exactly. It is the capture-epoch site, so convert the
+			// test's universe-axis site the same way before comparing.
+			FVector ExpectedFixed = Data->Site;
+			if (Restored.GetBodyAngularVelocityRadPerSec().SizeSquared() > 0.0)
+			{
+				ExpectedFixed = FCosmBodyRotation::Evaluate(Data->Body.RotationPeriodSec,
+					Data->Body.AxialTiltDeg, Data->SiteEpochSec).Inverse().RotateVector(Data->Site);
+			}
 			Test.TestTrue(TEXT("Guidance and site resume on the restored ship"), Task && Task->IsRunning()
-				&& Task->BodyFixedTargetDirection.Equals(Data->Site, 1.e-9));
+				&& Task->BodyFixedTargetDirection.Equals(ExpectedFixed, 1.e-9));
 			return true;
 		});
 		Scenario->AddStep(TEXT("measuring contact speed and site error"), [&Test, Data](ACosmPlayerController& Controller)
@@ -116,9 +123,17 @@ namespace
 				SiteNow = Now.RotateVector(Then.Inverse().RotateVector(Data->Site));
 			}
 			Test.TestTrue(TEXT("Physical vessel within 15 m of chosen site"), (P.GetSafeNormal() - SiteNow).Size() * Data->Body.SurfaceRadiusM <= 15.0);
-			const double Vertical = Task->ContactVelocityMps | P.GetSafeNormal();
+			// Contact is judged against the ground: the stored velocity is raw, so
+			// remove the surface's own motion before checking the axes.
+			FVector ContactRel = Task->ContactVelocityMps;
+			const FVector SpinRad = Ship.GetBodyAngularVelocityRadPerSec();
+			if (SpinRad.SizeSquared() > 0.0)
+			{
+				ContactRel -= FVector::CrossProduct(SpinRad, P);
+			}
+			const double Vertical = ContactRel | P.GetSafeNormal();
 			Test.TestTrue(TEXT("Gear contact under 1.5 m/s in both axes"), FMath::Abs(Vertical) <= 1.5
-				&& (Task->ContactVelocityMps - P.GetSafeNormal() * Vertical).Size() <= 1.5);
+				&& (ContactRel - P.GetSafeNormal() * Vertical).Size() <= 1.5);
 			Test.TestTrue(TEXT("Reported incoming velocity comes from the terrain integrator"),
 				Data->ImpactVelocityMps && Task->ContactVelocityMps.Equals(*Data->ImpactVelocityMps, 1.e-8));
 			Test.TestTrue(TEXT("Actual descent consumed propellant"), Ship.GetFuelKg() < Data->InitialFuel);
@@ -249,11 +264,24 @@ bool FCosmCoastForecast::RunTest(const FString& Parameters)
 		if (!Data->ImpactVelocityMps) { return false; }
 		const auto& Arrival = Ship.GetLastTerrainContactMps();
 		TestTrue(TEXT("Manual contact retains pre-damping velocity"), Arrival && Arrival->Equals(*Data->ImpactVelocityMps, 1.e-8));
+
 		TestTrue(TEXT("Uncontrolled descent causes damage"), Ship.HasImpactDamage());
 		TestFalse(TEXT("Stopping after a crash cannot create a safe landing"), CosmFlightSurface::CanRecover(Ship));
 		TestEqual(TEXT("Observed and predicted contact epoch"), Ship.GetStateUniverseTimeSec(), Data->Forecast.EpochSec, 0.7);
-		TestTrue(FString::Printf(TEXT("Observed and forecast contact points within 12 m (%.2f m)"), FVector::Dist(P, Data->Forecast.RelativeM)),
-			FVector::Dist(P, Data->Forecast.RelativeM) < 12.0);
+		// Compare the same ground point: both positions rotate with the body, so
+		// bring each one back to body-fixed before measuring the distance.
+		FVector ObservedFixed = P;
+		FVector ForecastFixed = Data->Forecast.RelativeM;
+		const FVector SpinRad = Ship.GetBodyAngularVelocityRadPerSec();
+		if (SpinRad.SizeSquared() > 0.0)
+		{
+			ObservedFixed = FCosmBodyRotation::Evaluate(Data->Body.RotationPeriodSec,
+				Data->Body.AxialTiltDeg, Ship.GetStateUniverseTimeSec()).Inverse().RotateVector(P);
+			ForecastFixed = FCosmBodyRotation::Evaluate(Data->Body.RotationPeriodSec,
+				Data->Body.AxialTiltDeg, Data->Forecast.EpochSec).Inverse().RotateVector(Data->Forecast.RelativeM);
+		}
+		TestTrue(FString::Printf(TEXT("Observed and forecast contact points within 12 m (%.2f m)"), FVector::Dist(ObservedFixed, ForecastFixed)),
+			FVector::Dist(ObservedFixed, ForecastFixed) < 12.0);
 		return true;
 	});
 	AddCommand(Scenario);

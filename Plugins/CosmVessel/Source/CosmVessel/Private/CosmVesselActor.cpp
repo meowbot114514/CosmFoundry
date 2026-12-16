@@ -2066,6 +2066,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	const FCosmInertiaTensor StepInverseInertiaLocal = InverseInertiaTensorLocalKgM2;
 	FVector RelPosM = ManualRelPosM;
 	FVector RelVelMps = ManualRelVelMps;
+	const FVector PrevRelPosM = RelPosM;
 	FVector AccelMps2 = FVector::ZeroVector;
 	const double RadiusSquaredM = RelPosM.SizeSquared();
 	if (RadiusSquaredM >= 1.0)
@@ -2185,8 +2186,16 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		if (!bTouchingTerrain)
 		{
 			bTouchingTerrain = true;
+			// Impact is measured against the ground. A vessel riding a spinning
+			// body already moves at omega x r in the body-relative frame, and
+			// judging that as an impact destroyed any craft parked on a rotating
+			// planet the moment it touched down. The recorded contact velocity
+			// stays the raw value the event carries, so callers comparing the two
+			// still match; only the damage test uses the surface-relative speed.
+			const FVector SurfaceVelMps = BodyAngularVelocity.SizeSquared() > 0.0
+				? FVector::CrossProduct(BodyAngularVelocity, RelPosM) : FVector::ZeroVector;
 			LastTerrainContactMps = IncomingMps;
-			ApplyContactDamage(IncomingMps);
+			ApplyContactDamage(IncomingMps - SurfaceVelMps);
 			OnTerrainContact.Broadcast(*this, ManualBody, Normal * GroundContactRadiusM, IncomingMps);
 		}
 	};
@@ -2321,6 +2330,17 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	ManualRelPosM = RelPosM;
 	ManualRelVelMps = RelVelMps;
 	UniVelMps = RelVelMps;
+	// A body-relative step this large in one frame is a state discontinuity, not
+	// physics: report the inputs that caused it instead of letting a test see it
+	// as an unexplained teleport.
+	if (SimSeconds < 0.1 && FVector::Dist(RelPosM, PrevRelPosM) > 10.0)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("CosmManualJump: %s d=%.1f m from (%.0f,%.0f,%.0f) to (%.0f,%.0f,%.0f) dt=%.4f sleep=%d pad=%d contact=%d"),
+			*GetName(), FVector::Dist(RelPosM, PrevRelPosM),
+			PrevRelPosM.X, PrevRelPosM.Y, PrevRelPosM.Z, RelPosM.X, RelPosM.Y, RelPosM.Z,
+			SimSeconds, bLandedSleep ? 1 : 0, bHasLaunchPadSupport ? 1 : 0, bGroundContactValid ? 1 : 0);
+	}
 	// Leg contact torque, applied as an angular impulse so the hull tips toward
 	// the compressed legs instead of going through the rotation pass twice.
 	if (!ContactTorqueImpulse.IsNearlyZero())
