@@ -141,6 +141,7 @@ namespace
 		FString Error;
 		if (!Control.BeginNodeBurn(*Vessel, State.ActiveManeuverNode, true, true, {}, BurnSec, Error, ECosmFlightCommandSource::Transfer))
 		{
+			UE_LOG(LogTemp, Warning, TEXT("CosmAutoDiag: node burn refused: %s"), *Error);
 			DisableAutoTransfer();
 			State.AutoTransferStatus = Error;
 			ShowMessage(Error, FColor::Orange);
@@ -169,6 +170,7 @@ namespace
 				Vessel->SetSasNodeTarget(FVector::ZeroVector, false);
 				if (!Error.IsEmpty())
 				{
+					UE_LOG(LogTemp, Warning, TEXT("CosmAutoDiag: burn finished with error: %s"), *Error);
 					DisableAutoTransfer();
 					State.AutoTransferStatus = Error;
 					ShowMessage(Error, FColor::Orange);
