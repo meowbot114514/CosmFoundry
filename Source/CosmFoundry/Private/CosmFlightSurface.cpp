@@ -25,7 +25,7 @@ bool CosmFlightSurface::CanRecover(const AVessel& Ship)
 	if (!Orbit || Ship.HasImpactDamage() || Ship.IsOnRails()
 		|| !Orbit->GetBodyInfoAtTime(Ship.GetVelocityReferenceBody(), Ship.GetStateUniverseTimeSec(), Body)
 		|| !Ship.IsRestingOnGround(Body)) { return false; }
-	const auto& Incoming = Ship.GetLastTerrainContactMps();
+	const auto& Incoming = Ship.GetLastSurfaceContactMps();
 	if (!Incoming) { return Ship.IsLandedSleeping(); }
 	return IsSoftContact((Ship.GetUniversePosMeters() - Body.UniPosM).GetSafeNormal(), *Incoming);
 }

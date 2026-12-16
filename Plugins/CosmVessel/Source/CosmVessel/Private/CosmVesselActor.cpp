@@ -2250,6 +2250,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			const FVector SurfaceVelMps = BodyAngularVelocity.SizeSquared() > 0.0
 				? FVector::CrossProduct(BodyAngularVelocity, ContactRelM) : FVector::ZeroVector;
 			LastTerrainContactMps = IncomingMps;
+			LastSurfaceContactMps = IncomingMps - SurfaceVelMps;
 			ApplyContactDamage(IncomingMps - SurfaceVelMps);
 			OnTerrainContact.Broadcast(*this, ManualBody, Normal * GroundContactRadiusM, IncomingMps);
 		}
@@ -2379,6 +2380,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		{
 			bTouchingTerrain = false;
 			LastTerrainContactMps.Reset();
+		LastSurfaceContactMps.Reset();
 		}
 	}
 

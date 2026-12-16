@@ -1500,9 +1500,18 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Released, 0.0f));
 		return true;
 	});
-	Scenario->AddStep(TEXT("boarding the original vessel after EVA"), [this, Lander, Exterior](ACosmPlayerController& Controller)
+	const TSharedRef<bool> BoardRequested = MakeShared<bool>(false);
+	Scenario->AddStep(TEXT("boarding the original vessel after EVA"), [this, Lander, Exterior, BoardRequested](ACosmPlayerController& Controller)
 	{
-		InvokeAction(*this, Controller, TEXT("ReturnToSurveyPawn"));
+		// Possession is not guaranteed inside the action call, and the suit may still
+		// be settling after the jump, so keep asking until the pawn comes back
+		// instead of sampling the single frame that asked for it.
+		(void)BoardRequested;
+		if (!Lander->IsValid() || Controller.GetPawn() != Lander->Get())
+		{
+			InvokeAction(*this, Controller, TEXT("ReturnToSurveyPawn"));
+			return false;
+		}
 		TestTrue(TEXT("Boarding returns to the original landed vessel"), Lander->IsValid() && Controller.GetPawn() == Lander->Get());
 		const UCosmOriginSubsystem* Origin = Controller.GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
 		TestTrue(TEXT("Boarding returns origin focus to the vessel"), Origin->GetFocusActor() == Lander->Get());

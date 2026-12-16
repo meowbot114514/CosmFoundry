@@ -210,6 +210,12 @@ public:
 	double TransferChargeTo(AVessel& Destination, double RequestedEC);
 	/** Incoming velocity relative to the terrain body's centre, in inertial m/s. */
 	const TOptional<FVector>& GetLastTerrainContactMps() const { return LastTerrainContactMps; }
+	/**
+	 * The same contact measured against the ground rather than the body: a hull
+	 * parked on a spinning planet carries omega x r in the body frame, and judging
+	 * that as an impact made every landing on such a body read as a crash.
+	 */
+	const TOptional<FVector>& GetLastSurfaceContactMps() const { return LastSurfaceContactMps; }
 	double GetCrashToleranceMps() const { return CrashToleranceMps; }
 	bool HasImpactDamage() const { return bImpactDamage; }
 	double GetImpactSpeedMps() const { return ImpactSpeedMps; }
@@ -571,6 +577,7 @@ protected:
 	void ApplyContactDamage(const FVector& IncomingMps);
 	void ResolveStructuralFailure(bool bOverheated);
 	TOptional<FVector> LastTerrainContactMps;
+	TOptional<FVector> LastSurfaceContactMps;
 	double CrashToleranceMps = 8.0;
 	bool bImpactDamage = false;
 	double ImpactSpeedMps = 0.0;
