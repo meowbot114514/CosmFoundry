@@ -271,6 +271,7 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 	M.Add(TEXT("eva"),PC->GetEvaVessel()!=nullptr);
 	M.Add(TEXT("warp"),Clock->GetEffectiveWarpRate());
 	FString Craft = TEXT("Observer");
+	FString Soi = TEXT("-");
 	AVessel* Ship = Cast<AVessel>(PC->GetPawn());
 	if (!Ship) { Ship = PC->GetEvaVessel(); }
 	if (Ship)
@@ -287,8 +288,31 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 		FVector P,V;
 		if (World->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Body,Info) && Ship->GetBodyRelativeState(Body,P,V))
 		{
+			Soi = Info.Name.ToString();
 			M.Add(TEXT("altitude_m"), P.Size()-Info.SurfaceRadiusM);
 			M.Add(TEXT("speed_mps"), V.Size());
+			// Surface-relative speed is what the ground actually sees; the
+			// body-relative one carries omega x r on a rotating planet.
+			const FVector Spin = Ship->GetBodyAngularVelocityRadPerSec();
+			const FVector SurfaceVel = Spin.SizeSquared() > 0.0
+				? FVector::CrossProduct(Spin, P) : FVector::ZeroVector;
+			M.Add(TEXT("surface_speed_mps"), (V - SurfaceVel).Size());
+			M.Add(TEXT("body_rotation_s"), Info.RotationPeriodSec);
+			M.Add(TEXT("body_tilt_deg"), Info.AxialTiltDeg);
+			M.Add(TEXT("soi_radius_m"), Info.SOIRadiusM);
+			M.Add(TEXT("soi_parent"), Info.ParentHandle.Handle);
+			FOrbitalElements Elements;
+			FCosmBodyHandle Parent;
+			if (Ship->GetOrbitElements(Elements, Parent) && Elements.SemiMajorAxisM > 0.0)
+			{
+				M.Add(TEXT("orbit_apo_m"), Elements.SemiMajorAxisM * (1.0 + Elements.Eccentricity));
+				M.Add(TEXT("orbit_peri_m"), Elements.SemiMajorAxisM * (1.0 - Elements.Eccentricity));
+				M.Add(TEXT("orbit_e"), Elements.Eccentricity);
+				M.Add(TEXT("orbit_period_s"), 2.0 * UE_DOUBLE_PI * FMath::Sqrt(
+					FMath::Pow(Elements.SemiMajorAxisM, 3.0) / FMath::Max(Info.GM, 1.0)));
+			}
+			M.Add(TEXT("docked"), Ship->IsDocked());
+			M.Add(TEXT("impact_damage"), Ship->HasImpactDamage());
 		}
 	}
 	FString Career = TEXT("Sandbox");
@@ -333,7 +357,7 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 	if (Program && Program->IsEnabled()) { M.Add(TEXT("research_credit"),Program->GetState().MissionCredit); }
 	if (!bRefresh) { return; }
 	NextPublish = Wall+0.25;
-	View.Epoch = Now; View.Metrics = MoveTemp(M); View.Career = Career; View.Vessel = Craft;
+	View.Epoch = Now; View.Metrics = MoveTemp(M); View.Career = Career; View.Vessel = Craft; View.Soi = Soi;
 	double Current[CosmLive::Count];
 	CosmLive::ReadTotals(Current);
 	for (int32 I=0; I<CosmLive::Count; ++I)
@@ -538,6 +562,7 @@ void UCosmMonitorSubsystem::Publish()
 	Data->SetNumberField(TEXT("peak"),View.Peak);
 	Data->SetStringField(TEXT("craft"),View.Vessel);
 	Data->SetStringField(TEXT("career"),View.Career);
+	Data->SetStringField(TEXT("soi"),View.Soi);
 	Data->SetBoolField(TEXT("recording"),IsRecording());
 	for (auto& It : View.Metrics) { Data->SetNumberField(It.Key,It.Value); }
 	auto Worst = MakeShared<FJsonObject>();

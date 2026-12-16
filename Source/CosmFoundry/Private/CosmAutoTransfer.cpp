@@ -679,7 +679,40 @@ namespace
 		}
 
 		const double RadiusM = R.Size();
-		const double TargetPeM = FMath::Min(CosmTransferPlanner::ParkingRadiusForBody(Moon), RadiusM - 1000.0);
+		double TargetPeM = FMath::Min(CosmTransferPlanner::ParkingRadiusForBody(Moon), RadiusM - 1000.0);
+		// Raising the periapsis also raises the apoapsis. On a moon whose SOI is
+		// only a few radii wide, chasing the parking radius can therefore throw the
+		// far side of the orbit out of the SOI. Lower the target until the resulting
+		// apoapsis fits, and accept a lower periapsis rather than leaving the SOI.
+		const double ApLimitM = 0.85 * Moon.SOIRadiusM;
+		const double RadialSpeedPre = FVector::DotProduct(V, Rhat);
+		auto ApoapsisForTarget = [&](double PeCandM)
+		{
+			if (PeCandM <= 0.0 || PeCandM >= RadiusM) { return TNumericLimits<double>::Max(); }
+			const double TanSq = (FMath::Square(RadialSpeedPre)
+				+ 2.0 * Moon.GM * (1.0 / PeCandM - 1.0 / RadiusM))
+				/ (FMath::Square(RadiusM / PeCandM) - 1.0);
+			if (TanSq <= 0.0) { return TNumericLimits<double>::Max(); }
+			const double SpeedSq = FMath::Square(RadialSpeedPre) + TanSq;
+			const double Energy = 0.5 * SpeedSq - Moon.GM / RadiusM;
+			if (Energy >= 0.0) { return TNumericLimits<double>::Max(); }
+			const double SemiMajor = -Moon.GM / (2.0 * Energy);
+			return 2.0 * SemiMajor - PeCandM;
+		};
+		if (ApLimitM > 0.0 && ApoapsisForTarget(TargetPeM) > ApLimitM)
+		{
+			double Low = SafeRM;
+			double High = TargetPeM;
+			for (int32 Step = 0; Step < 20; ++Step)
+			{
+				const double Mid = 0.5 * (Low + High);
+				if (ApoapsisForTarget(Mid) > ApLimitM) { High = Mid; } else { Low = Mid; }
+			}
+			TargetPeM = Low;
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmAuto: capture raise limited to Pe %.0f km so Ap stays inside %.0f km (SOI)"),
+				(TargetPeM - Moon.SurfaceRadiusM) / 1000.0, ApLimitM / 1000.0);
+		}
 		if (TargetPeM < SafeRM)
 		{
 			return false;

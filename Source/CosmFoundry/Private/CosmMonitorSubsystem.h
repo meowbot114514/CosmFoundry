@@ -35,6 +35,8 @@ struct FCosmMonitorSample
 	TMap<FString,double> Metrics, GpuPasses;
 	FString Diagnosis;
 	FString Career, Vessel;
+	/** Reference body (SOI) the craft is in, for the panel and the telemetry JSON. */
+	FString Soi;
 };
 
 UCLASS()
