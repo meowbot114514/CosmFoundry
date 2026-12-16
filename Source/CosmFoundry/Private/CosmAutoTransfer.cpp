@@ -184,6 +184,35 @@ namespace
 		State.bAutoTransferBurn = true;
 		const int32 WaitingWarp = State.ActiveTransferPlan.bOptimizedWindow ? UCosmTimeSubsystem::GetWarpRates().Num() - 1
 			: UCosmFlightControlSubsystem::MaxNodeWarpIndex;
+		// Jump to the window instead of warping to it. A cruise of millions of
+		// seconds takes minutes of wall clock even at the top warp rate, which is
+		// what pinned the interplanetary tests at their timeout; the clock is the
+		// authoritative state and everything on rails is analytic, so moving it is
+		// the same operation the ephemeris already does every frame - just further.
+		if (State.bNodeBurnWaiting && Vessel->IsOnRails())
+		{
+			const double NowSec = Time->GetUniverseTime();
+			const double WaitSec = State.NodeBurnIgnitionTime - NowSec;
+			const double MaxRate = UCosmTimeSubsystem::GetWarpRates().Num() > 0
+				? UCosmTimeSubsystem::GetWarpRates().Last() : 1.0;
+			if (WaitSec > 120.0 && WaitSec / FMath::Max(MaxRate, 1.0) > 8.0)
+			{
+				const double LeadSec = FMath::Clamp(WaitSec * 0.02, 30.0, 600.0);
+				const double TargetSec = State.NodeBurnIgnitionTime - LeadSec;
+				Time->SetUniverseTime(TargetSec);
+				// Phase timers are universe-time deltas; rebase them or the
+				// "burn did not start" guard fires the moment the clock moves.
+				State.AutoTransferPhaseStartSec = TargetSec;
+				if (State.AutoSoiEntrySec >= 0.0) { State.AutoSoiEntrySec = TargetSec; }
+				State.AutoManualRetrySec = -1.0;
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAuto: jumped %.0f s to the burn window (%s, %.0f s lead, %.1f s wall at max warp)"),
+					TargetSec - NowSec, *Vessel->GetName(), LeadSec,
+					WaitSec / FMath::Max(MaxRate, 1.0));
+				ShowMessage(FString::Printf(TEXT("AUTO TRANSFER: jumped %.0f s to the window"),
+					TargetSec - NowSec), FColor(120, 235, 180));
+			}
+		}
 		RequestWarp(State.bNodeBurnWaiting && Vessel->IsOnRails() ? WaitingWarp : 0);
 		UE_LOG(LogTemp, Display, TEXT("CosmAuto: armed %s at T=%.1f s (%.1f s burn)"),
 			*Vessel->GetName(), State.NodeBurnIgnitionTime, BurnSec);
