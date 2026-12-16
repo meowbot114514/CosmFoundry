@@ -167,7 +167,14 @@ void UCosmOriginSubsystem::TickAfterOrbit(float DeltaTime)
 	// A rebase here shifts every actor and the render scene in one frame; at
 	// contact the player is staring at nearby geometry and any actor/mapping
 	// mismatch is a visible jolt. LWC keeps 50 km coordinates precise enough.
-	if (SurfaceClearanceM < 10000.0)
+	// Skip routine rebases near the ground, but never let the correction build up
+	// without bound: suppressing it while the focus travels far means catching up
+	// with a single multi-thousand-kilometre shift, which moves every actor at
+	// once and reads as a fixed-frequency flicker. Past a runaway bound, rebase
+	// anyway - the shift is then at most that bound, not the whole drift.
+	const double FocusMagnitudeCm = Focus ? Focus->GetActorLocation().Size() : 0.0;
+	constexpr double RunawayRebaseCm = 2.0e7; // 200 km
+	if (SurfaceClearanceM < 10000.0 && FocusMagnitudeCm < RunawayRebaseCm)
 	{
 		return;
 	}
