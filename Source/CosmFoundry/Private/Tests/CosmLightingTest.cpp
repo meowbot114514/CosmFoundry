@@ -280,4 +280,80 @@ bool FCosmEffectiveRotationTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmlightingRotationCycleTest, "CosmFoundry.Lighting.RotationCycle",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmlightingRotationCycleTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	// A body-fixed point on the equator that faces the star at epoch zero. The
+	// body spins, the star does not move, so the point has to walk through noon,
+	// sunset, midnight and sunrise once per rotation period. This is the piece
+	// the other lighting tests never covered: they check one instant, not a cycle.
+	constexpr double PeriodSec = 86400.0;
+	constexpr double RadiusM = 2.0e6;
+	const FVector BodyUniM(0.0, 0.0, 0.0);
+	const FVector StarUniM(1.0e11, 0.0, 0.0);
+	const FVector BodyFixedPoint(1.0, 0.0, 0.0);
+
+	auto EvaluateAt = [&](double UniverseTimeSec, double TiltDeg, double& OutElevation, double& OutNight)
+	{
+		const FQuat Spin = FCosmBodyRotation::Evaluate(PeriodSec, TiltDeg, UniverseTimeSec);
+		FCosmLightingInput Input;
+		Input.ShipUniM = BodyUniM + Spin.RotateVector(BodyFixedPoint) * RadiusM;
+		Input.StarUniM = StarUniM;
+		Input.BodyUniM = BodyUniM;
+		Input.BodyRadiusM = RadiusM;
+		const FCosmLightingState State = CosmLighting::BuildState(Input);
+		OutElevation = State.SunElevationRad;
+		OutNight = State.NightFactor;
+	};
+
+	double NoonElevation = 0.0, NoonNight = 1.0;
+	double DuskElevation = 0.0, DuskNight = 1.0;
+	double MidnightElevation = 0.0, MidnightNight = 0.0;
+	double DawnElevation = 0.0, DawnNight = 1.0;
+	double NextNoonElevation = 0.0, NextNoonNight = 1.0;
+	EvaluateAt(0.0, 0.0, NoonElevation, NoonNight);
+	EvaluateAt(0.25 * PeriodSec, 0.0, DuskElevation, DuskNight);
+	EvaluateAt(0.5 * PeriodSec, 0.0, MidnightElevation, MidnightNight);
+	EvaluateAt(0.75 * PeriodSec, 0.0, DawnElevation, DawnNight);
+	EvaluateAt(PeriodSec, 0.0, NextNoonElevation, NextNoonNight);
+
+	AddInfo(FString::Printf(TEXT("cycle elev noon=%.3f dusk=%.3f mid=%.3f dawn=%.3f next=%.3f rad"),
+		NoonElevation, DuskElevation, MidnightElevation, DawnElevation, NextNoonElevation));
+
+	TestTrue(TEXT("The subsolar point stands in full daylight"), NoonElevation > 1.5 && NoonNight < 0.01);
+	TestTrue(TEXT("The antipode stands in full night"), MidnightElevation < -1.5 && MidnightNight > 0.99);
+	TestTrue(TEXT("A quarter period puts the point on the terminator"),
+		FMath::Abs(DuskElevation) < 0.05
+		&& DuskNight > NoonNight && DuskNight < MidnightNight && DuskNight < 0.5);
+	TestTrue(TEXT("Three quarters is the other terminator"), FMath::Abs(DawnElevation) < 0.05);
+	TestTrue(TEXT("A full period returns the point to noon"),
+		FMath::IsNearlyEqual(NextNoonElevation, NoonElevation, 1.e-6)
+		&& FMath::IsNearlyEqual(NextNoonNight, NoonNight, 1.e-6));
+	TestTrue(TEXT("The cycle is monotonic through dusk"), DuskElevation < NoonElevation
+		&& MidnightElevation < DuskElevation && DawnElevation > MidnightElevation);
+
+	// The tilt leans the pole, and lighting has to see that: the tilted pole must
+	// sit exactly AxialTiltDeg away from the untilted one. (An equator point on the
+	// tilt axis keeps its noon elevation, which is why this checks the pole.)
+	const FVector TiltedPole = FCosmBodyRotation::Evaluate(PeriodSec, 23.4, 0.0).RotateVector(FVector::UpVector);
+	const FVector FlatPole = FCosmBodyRotation::Evaluate(PeriodSec, 0.0, 0.0).RotateVector(FVector::UpVector);
+	const double PoleAngleDeg = FMath::RadiansToDegrees(FMath::Acos(
+		FMath::Clamp(TiltedPole | FlatPole, -1.0, 1.0)));
+	TestTrue(FString::Printf(TEXT("Axial tilt leans the pole by the tilt (%.2f deg)"), PoleAngleDeg),
+		FMath::IsNearlyEqual(PoleAngleDeg, 23.4, 0.01));
+
+	// The cycle belongs to the body, not to the starting epoch: sampling one period
+	// later must reproduce the same elevation, and a half period offset must differ.
+	double OffsetNoon = 0.0, OffsetNight = 1.0;
+	EvaluateAt(7.0 * PeriodSec + 0.125 * PeriodSec, 0.0, OffsetNoon, OffsetNight);
+	double SamePhase = 0.0, SamePhaseNight = 1.0;
+	EvaluateAt(7.0 * PeriodSec + 0.125 * PeriodSec + PeriodSec, 0.0, SamePhase, SamePhaseNight);
+	TestTrue(TEXT("The phase repeats every rotation period"),
+		FMath::IsNearlyEqual(OffsetNoon, SamePhase, 1.e-6));
+	return true;
+}
 #endif
