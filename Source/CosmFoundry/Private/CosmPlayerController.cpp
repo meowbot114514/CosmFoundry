@@ -6609,17 +6609,48 @@ double ACosmPlayerController::ComputeSafetyWarpCap(const AVessel& Vessel) const
 	const double AltM = DistM - SoiInfo.SurfaceRadiusM;
 	// Touchdown normally disables the landed-sleep pin so the contact spring
 	// owns the rest state. Treat a craft sitting on its contact plane with
-	// near-zero body-relative speed as settled too.
+	// near-zero speed as settled too - measured against the ground, because a
+	// parked hull on a spinning body still carries omega x r in the body frame
+	// and would otherwise never count as settled, capping warp at the atmosphere
+	// rate and making the surface impossible to fast-forward.
 	const double HeightAboveContactM = Vessel.HasGroundContact()
 		? DistM - Vessel.GetGroundContactRadiusM()
 			- Vessel.GetGroundContactClearanceM()
 		: 1.0e9;
+	const FVector SurfaceVelMps = Vessel.GetBodyAngularVelocityRadPerSec().SizeSquared() > 0.0
+		? FVector::CrossProduct(Vessel.GetBodyAngularVelocityRadPerSec(), PosM - SoiInfo.UniPosM)
+		: FVector::ZeroVector;
+	const double SurfaceSpeedSquared = (VelMps - SurfaceVelMps).SizeSquared();
 	const bool bSettled = SoiInfo.bHasSurface
-		&& VelMps.SizeSquared() < 4.0
+		&& SurfaceSpeedSquared < 4.0
 		&& Vessel.GetThrottle() <= 0.05
 		&& (Vessel.IsLandedSleeping()
 			|| (Vessel.HasGroundContact()
 				&& FMath::Abs(HeightAboveContactM) < 5.0));
+
+	// Surface state, once a second while the player is near the ground. Four
+	// different reports (flicker, shattered terrain, no warp, damage on lift-off)
+	// all come down to whether the hull agrees with the ground it is standing on,
+	// so print the quantities that decide it.
+	if (AltM < 5000.0)
+	{
+		static double LastSurfaceDiagSec = -1.0;
+		const double NowDiagSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		if (NowDiagSec - LastSurfaceDiagSec >= 1.0)
+		{
+			LastSurfaceDiagSec = NowDiagSec;
+			UE_LOG(LogTemp, Warning,
+				TEXT("CosmSurfaceDiag: alt=%.1f agl=%.1f height=%.1f contactR=%.1f clearance=%.1f grounded=%d landed=%d settled=%d warp=%.0fx omega=%.2e surfV=%.1f status=%s"),
+				AltM, DistM - SoiInfo.SurfaceRadiusM - (SoiInfo.bHasSurface ? 0.0 : 0.0),
+				HeightAboveContactM, Vessel.GetGroundContactRadiusM(), Vessel.GetGroundContactClearanceM(),
+				Vessel.HasGroundContact() ? 1 : 0, Vessel.IsLandedSleeping() ? 1 : 0, bSettled ? 1 : 0,
+				GetWorld() && GetWorld()->GetSubsystem<UCosmTimeSubsystem>()
+					? GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetEffectiveWarpRate() : 1.0,
+				Vessel.GetBodyAngularVelocityRadPerSec().Size(),
+				FMath::Sqrt(FMath::Max(SurfaceSpeedSquared, 0.0)),
+				Vessel.HasImpactDamage() ? TEXT("DAMAGED") : TEXT("ok"));
+		}
+	}
 
 	FCosmVesselWarpState State;
 	State.bSettledOnGround = bSettled;
