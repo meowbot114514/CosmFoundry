@@ -2062,6 +2062,13 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	}
 
 	// Propulsion and translation advance over the same capped simulation slice.
+	// A launch pad is a fixed structure; on a spinning body the hull rides away
+	// from the spot the pad radius was sampled at, so the pin ends up metres below
+	// the ground. Hand the contact back to the terrain in that case.
+	if (bHasLaunchPadSupport && BodyAngularVelocity.SizeSquared() > 0.0)
+	{
+		bHasLaunchPadSupport = false;
+	}
 	const bool bUseGroundContact = bGroundContactValid && GroundContactBody == ManualBody;
 	const FCosmVesselIntegrationSlice Slice = FCosmVesselDynamics::MakeManualSlice(DeltaSeconds, bUseGroundContact);
 	const double SimSeconds = Slice.DurationSec;

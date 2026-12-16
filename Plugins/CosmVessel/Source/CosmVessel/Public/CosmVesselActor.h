@@ -641,6 +641,8 @@ protected:
 	 * authoritative state in that mode.
 	 */
 	TOptional<FCosmSurfaceAttachment> SurfaceAttachment;
+	/** Last epoch the ground contact radius was re-sampled on a spinning body. */
+	double LastContactRadiusSampleSec = -1.0;
 	bool bNearClipAdjusted = false;
 	/** Local-space centre of the current active (not jettisoned) parts. */
 	FVector CameraStructureCenterCm = FVector::ZeroVector;
