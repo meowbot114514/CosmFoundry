@@ -1969,7 +1969,10 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		// throttle value ramps up: while asleep the integrator never runs, so the
 		// axis would otherwise be sampled forever without moving the throttle.
 		const bool bThrottleHeld = FMath::Abs(VirtualThrottleAxis) > 0.05f;
-		if (Throttle > 0.05 || RcsRemainingSec > 0.0 || bThrottleHeld)
+		// Any throttle at all means the hull must be simulating: a craft woken by a
+		// single key tap only reaches a few hundredths before the axis is released,
+		// and a 0.05 threshold would leave it asleep with the engine commanded.
+		if (Throttle > 0.0 || RcsRemainingSec > 0.0 || bThrottleHeld)
 		{
 			bLandedSleep = false;
 		}

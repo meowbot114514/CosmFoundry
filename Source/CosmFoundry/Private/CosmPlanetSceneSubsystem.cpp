@@ -170,8 +170,13 @@ void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 		}
 	}
 
-	UCosmColonySubsystem* Colony = World ? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;
-	if (Colony && Colony->GetStateRevision() != LastProjectedColonyRevision)
+	// The scene sync runs in every world that advances an ephemeris, which is the
+	// one place guaranteed to be reached in a test world too. Pushing here is what
+	// makes a vessel learn that its body spins; the world-scoped timer is only a
+	// fallback for worlds that never sync.
+	PushBodySpinToVessels();
+
+	UCosmColonySubsystem* Colony = World ? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;	if (Colony && Colony->GetStateRevision() != LastProjectedColonyRevision)
 	{
 		ProjectDelegatedBuildings();
 	}
