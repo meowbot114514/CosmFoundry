@@ -54,7 +54,7 @@ namespace
 
 	/** 0 = a resting vessel keeps zero velocity; 1 = it rides the spinning surface. */
 	static TAutoConsoleVariable<int32> CVarSurfaceCorotation(
-		TEXT("cosm.SurfaceCorotation"), 0,
+		TEXT("cosm.SurfaceCorotation"), 1,
 		TEXT("Landed vessels inherit the planet surface velocity (omega x r) when rotation is on."),
 		ECVF_Default);
 

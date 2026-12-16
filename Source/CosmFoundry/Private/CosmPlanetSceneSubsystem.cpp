@@ -16,8 +16,8 @@
 #include "TimerManager.h"
 
 static TAutoConsoleVariable<int32> CVarPlanetRotation(
-	TEXT("cosm.PlanetRotation"), 0,
-	TEXT("Rotate planet actors with their spin/tilt. Off until moon orbital elements are defined relative to the planet equator."),
+	TEXT("cosm.PlanetRotation"), 1,
+	TEXT("Rotate planet actors with their spin/tilt. Moon orbital elements are defined relative to the planet equator, so this is on by default; set 0 to freeze rotation."),
 	ECVF_Default);
 
 void UCosmPlanetSceneSubsystem::Initialize(FSubsystemCollectionBase& Collection)
