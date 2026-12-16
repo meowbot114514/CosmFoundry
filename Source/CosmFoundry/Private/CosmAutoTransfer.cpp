@@ -137,10 +137,42 @@ namespace
 		}
 	}
 
+	namespace
+	{
+		/**
+		* Total remaining delta-v of the stack, treating what is left as one stage.
+		* The planner prices a transfer in metres per second but never asked whether
+		* the ship could pay; this is the other half of that comparison.
+		*/
+		double AvailableDeltaVMps(const AVessel& Vessel)
+		{
+			const double FuelKg = Vessel.GetTotalActiveFuelKg();
+			const double WetKg = Vessel.GetWetMassKg();
+			const double DryKg = WetKg - FuelKg;
+			const double IspSec = Vessel.IspSec > 1.0 ? Vessel.IspSec : 300.0;
+			if (FuelKg <= 0.0 || DryKg <= 1.0)
+			{
+				return 0.0;
+			}
+			return IspSec * 9.80665 * FMath::Loge(WetKg / DryKg);
+		}
+	}
+
 	void FCosmAutomaticTransfer::ExecuteAutoNode()
 	{
 		double BurnSec = 0.0;
 		FString Error;
+		const double NodeDvMps = State.ActiveManeuverNode.DeltaVMps.Size();
+		const double AvailableMps = AvailableDeltaVMps(*Vessel);
+		if (AvailableMps > 0.0 && NodeDvMps > AvailableMps)
+		{
+			State.AutoTransferStatus = FString::Printf(
+				TEXT("BURN EXCEEDS PROPELLANT: %.0f m/s needed, %.0f m/s left"), NodeDvMps, AvailableMps);
+			UE_LOG(LogTemp, Warning, TEXT("CosmAutoDiag: %s"), *State.AutoTransferStatus);
+			ShowMessage(State.AutoTransferStatus, FColor::Orange);
+			DisableAutoTransfer();
+			return;
+		}
 		if (!Control.BeginNodeBurn(*Vessel, State.ActiveManeuverNode, true, true, {}, BurnSec, Error, ECosmFlightCommandSource::Transfer))
 		{
 			UE_LOG(LogTemp, Warning, TEXT("CosmAutoDiag: node burn refused: %s"), *Error);
@@ -1264,9 +1296,10 @@ namespace
 				// line so the choice between them can be made from data instead of
 				// whichever one happens to run last.
 				UE_LOG(LogTemp, Display,
-					TEXT("CosmAuto: transfer candidates planner(dv=%.0f cap=%.0f dep=+%.0f) lambert(dv=%.0f cap=%.0f dep=+%.0f ok=%d)"),
+					TEXT("CosmAuto: transfer candidates planner(dv=%.0f cap=%.0f dep=+%.0f) lambert(dv=%.0f cap=%.0f dep=+%.0f ok=%d) avail=%.0f"),
 					Plan.DepartureDeltaVMps, Plan.CaptureDeltaVMps, Plan.DepartureTimeSec - Now,
-					LambertDvMps, LambertCaptureMps, LocalDepSec - Now, bLambertReady ? 1 : 0);
+					LambertDvMps, LambertCaptureMps, LocalDepSec - Now, bLambertReady ? 1 : 0,
+					AvailableDeltaVMps(*Vessel));
 				if (bLambertReady)
 				{
 					bLocalNodeReady = true;
