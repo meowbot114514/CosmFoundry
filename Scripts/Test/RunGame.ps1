@@ -26,6 +26,7 @@ param(
         "flatcolorground",
         "flatcolorland",
         "wireframe",
+        "daynight",
         "smoke",
         "custom"
     )]
@@ -36,6 +37,9 @@ param(
     [int]$Height = 900,
     [int]$FixedLevel = 5,
     [switch]$NoInfiniteFuel,
+    # A/B the rotation default without editing code: 0 freezes planets, 1 is the
+    # shipped behaviour. Both cvars move together so the pair stays consistent.
+    [ValidateSet("0", "1")][string]$PlanetRotation,
     [switch]$BuildFirst,
     [switch]$Wait,
     [switch]$DryRun,
@@ -45,6 +49,15 @@ param(
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = (Resolve-Path (Join-Path $ScriptDir "..\..")).Path
+
+# Built once at script scope: $PSBoundParameters inside Start-Game only describes
+# that function, so the switch has to be resolved here.
+$RotationArgs = @()
+if ($PSBoundParameters.ContainsKey("PlanetRotation")) {
+    # ExecCmds runs before the first world tick, so the first frame already has the
+    # requested rotation state.
+    $RotationArgs += "-ExecCmds=cosm.PlanetRotation $PlanetRotation, cosm.SurfaceCorotation $PlanetRotation"
+}
 
 function Resolve-Engine {
     param([string]$Requested)
@@ -146,6 +159,9 @@ function Get-ScenarioArgs {
         "flatcolorground" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         "flatcolorland" { return @("-CosmUnlitTerrain", "-CosmFlatColor", "-CosmNoOcean", "-CosmNoShell", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         "wireframe" { return @("-CosmWireframe", "-CosmNoOcean", "-CosmNoShell", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
+        # Ground-level start for the day/night visual check: stand on the equator,
+        # raise warp, and watch the terminator cross. Rotation is on by default.
+        "daynight"  { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         default    { return @() }
     }
 }
@@ -222,6 +238,7 @@ function Start-Game {
             $gameArgs += "-CosmInfiniteFuel"
         }
     }
+    $gameArgs += $RotationArgs
     $gameArgs += $scenarioArgs
     $gameArgs += $ExtraArgs
 
