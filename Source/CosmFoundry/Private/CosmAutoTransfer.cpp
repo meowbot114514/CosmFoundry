@@ -813,7 +813,9 @@ namespace
 			}
 			for (int32 TofIndex = 0; TofIndex <= TofSteps; ++TofIndex)
 			{
-				const double Tof = HohmannT * (0.55 + 1.35
+				// A wider flight-time range: a low-energy transfer can be much slower
+				// than the Hohmann estimate, and the cheap arrivals live out there.
+				const double Tof = HohmannT * (0.40 + 2.60
 					* static_cast<double>(TofIndex) / TofSteps);
 				const double Arr = Dep + Tof;
 				CosmKepler::FOrbitalState TArr;
