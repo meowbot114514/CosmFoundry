@@ -578,6 +578,17 @@ namespace
 		const double CaptureApR = FMath::Min(
 			FMath::Max(RPe * 4.0, RPe + 50000.0),
 			FMath::Max(RPe + 1000.0, Moon.SOIRadiusM * 0.85));
+		// Measure the arrival against the planned target: the SOI clamp above can
+		// only fail when the actual periapsis is already outside it, and that is an
+		// arrival-aim question, not a capture-burn question.
+		const double PlannedPeM = CosmTransferPlanner::ParkingRadiusForBody(Moon);
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmAutoDiag: capture aim planned=%.0f km actual=%.0f km diff=%.0f km soi=%.0f km apClamp=%.0f km"),
+			(PlannedPeM - Moon.SurfaceRadiusM) / 1000.0,
+			(RPe - Moon.SurfaceRadiusM) / 1000.0,
+			(RPe - PlannedPeM) / 1000.0,
+			Moon.SOIRadiusM / 1000.0,
+			(CaptureApR - Moon.SurfaceRadiusM) / 1000.0);
 		// Returning ships are already on bound parent ellipses. Circularize
 		// directly instead of first raising their apoapsis back to the moon.
 		const double CaptureA = bParentReturn ? RPe : 0.5 * (RPe + CaptureApR);
