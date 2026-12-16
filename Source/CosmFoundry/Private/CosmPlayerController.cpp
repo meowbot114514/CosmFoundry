@@ -254,10 +254,12 @@ void ACosmPlayerController::BeginPlay()
 		GEngine->bEnableOnScreenDebugMessages = true;
 		GEngine->bEnableOnScreenDebugMessagesDisplay = true;
 	}
-	// Left-drag look is the default now. `-CosmRmbLook` restores right-drag;
-	// `-CosmLmbLook` is accepted as an explicit no-op for older shortcuts.
-	bUseLeftMouseLook = !FParse::Param(
-		FCommandLine::Get(), TEXT("CosmRmbLook"));
+	// Left mouse belongs to the interface: menus, HUD buttons, placement confirm
+	// and colony dragging all click with it. Dragging the view is right-drag by
+	// default, which is what the rest of the genre does; -CosmLmbLook opts back
+	// into the old binding and [ / ] toggles it at runtime.
+	bUseLeftMouseLook = FParse::Param(
+		FCommandLine::Get(), TEXT("CosmLmbLook"));
 	UCosmInputRouterComponent::RegisterDefaultMappings();
 
 	UWorld* World = GetWorld();
@@ -1478,6 +1480,12 @@ void ACosmPlayerController::OnSurfaceLookPressed()
 {
 	if (bVabMode || bMapMode || bSurfaceLookActive || bVirtualControlPanelOpen
 		|| IsArchWindowPointerOver())
+	{
+		return;
+	}
+	// A modal window or an open Slate menu owns the mouse: starting a drag here
+	// would hide the cursor under the click.
+	if (FSlateApplication::Get().GetActiveModalWindow().IsValid())
 	{
 		return;
 	}

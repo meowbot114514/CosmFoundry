@@ -52,6 +52,7 @@ echo    -BuildFirst            build before launching
 echo    -DryRun                print the command line only
 echo    -Width ^<px^> -Height ^<px^>   window size (default 1600x900)
 echo    -ExtraArgs "-Foo -Bar" extra args passed to the game
+echo                           e.g. -ExtraArgs "-CosmLmbLook" for left-drag look
 echo.
 echo  Full scenario list: Scripts\Test\RunGame.ps1 (ValidateSet at the top).
 echo.
