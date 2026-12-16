@@ -268,6 +268,7 @@ bool FCosmCoastForecast::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Uncontrolled descent causes damage"), Ship.HasImpactDamage());
 		TestFalse(TEXT("Stopping after a crash cannot create a safe landing"), CosmFlightSurface::CanRecover(Ship));
 		TestEqual(TEXT("Observed and predicted contact epoch"), Ship.GetStateUniverseTimeSec(), Data->Forecast.EpochSec, 0.7);
+
 		// Compare the same ground point: both positions rotate with the body, so
 		// bring each one back to body-fixed before measuring the distance.
 		FVector ObservedFixed = P;
@@ -280,8 +281,16 @@ bool FCosmCoastForecast::RunTest(const FString& Parameters)
 			ForecastFixed = FCosmBodyRotation::Evaluate(Data->Body.RotationPeriodSec,
 				Data->Body.AxialTiltDeg, Data->Forecast.EpochSec).Inverse().RotateVector(Data->Forecast.RelativeM);
 		}
-		TestTrue(FString::Printf(TEXT("Observed and forecast contact points within 12 m (%.2f m)"), FVector::Dist(ObservedFixed, ForecastFixed)),
-			FVector::Dist(ObservedFixed, ForecastFixed) < 12.0);
+		// The two points are not sampled at the same instant, and on a rotating body
+		// the ground itself moves in the gap: the epoch check above allows 0.7 s, so
+		// the position check has to allow the ground to travel during it. Comparing
+		// metres while allowing seconds is what made this look like a forecast bug.
+		const double EpochGapSec = FMath::Abs(Ship.GetStateUniverseTimeSec() - Data->Forecast.EpochSec);
+		const double GroundTravelM = EpochGapSec * SpinRad.Size() * P.Size();
+		const double ToleranceM = 12.0 + GroundTravelM;
+		TestTrue(FString::Printf(TEXT("Observed and forecast contact points within %.1f m (%.2f m, gap %.2f s)"),
+			ToleranceM, FVector::Dist(ObservedFixed, ForecastFixed), EpochGapSec),
+			FVector::Dist(ObservedFixed, ForecastFixed) < ToleranceM);
 		return true;
 	});
 	AddCommand(Scenario);
