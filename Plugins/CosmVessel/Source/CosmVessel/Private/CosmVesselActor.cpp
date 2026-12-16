@@ -1996,7 +1996,10 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 					if (!SurfaceAttachment.IsSet())
 					{
 						CosmAttachment::FCosmInertialState Current;
-						Current.RelPosM = UniPosM - RestInfo.UniPosM;
+						// ManualRelPosM is the integrator state at this epoch. UniPosM is
+						// one frame behind RestInfo, and on a fast body that offset alone
+						// is a hundred metres: enough to teleport the hull on wake.
+						Current.RelPosM = ManualRelPosM;
 						Current.Attitude = GetActorQuat();
 						SurfaceAttachment = CosmAttachment::Capture(ManualBody, Current,
 							RestInfo.RotationPeriodSec, RestInfo.AxialTiltDeg,
@@ -2067,7 +2070,10 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// A launch pad is a fixed structure; on a spinning body the hull rides away
 	// from the spot the pad radius was sampled at, so the pin ends up metres below
 	// the ground. Hand the contact back to the terrain in that case.
-	if (bHasLaunchPadSupport && BodyAngularVelocity.SizeSquared() > 0.0)
+	// Only while parked: a co-rotating hull always looks stationary over the
+	// ground, so a speed test cannot tell "parked" from "just lifted off", and
+	// re-seating on the first powered frame is a teleport.
+	if (bHasLaunchPadSupport && BodyAngularVelocity.SizeSquared() > 0.0 && Throttle <= 0.0)
 	{
 		bHasLaunchPadSupport = false;
 		// Seat the hull on the terrain in the same frame. Dropping the pad pin and
