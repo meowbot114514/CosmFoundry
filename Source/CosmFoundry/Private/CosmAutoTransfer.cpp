@@ -604,9 +604,12 @@ namespace
 		// Insert into a transfer ellipse first; the arrival circularization node is
 		// created by phase 3/5 after this capture. A direct periapsis
 		// circularization skipped the orbit-change process entirely.
+		// The impulse solution and the finite burn differ: with a high arrival VInf
+		// the executed capture ends wider than designed, so the target keeps a
+		// margin below the SOI instead of sitting right on it.
 		const double CaptureApR = FMath::Min(
 			FMath::Max(RPe * 4.0, RPe + 50000.0),
-			FMath::Max(RPe + 1000.0, Moon.SOIRadiusM * 0.85));
+			FMath::Max(RPe + 1000.0, Moon.SOIRadiusM * 0.70));
 		// Measure the arrival against the planned target: the SOI clamp above can
 		// only fail when the actual periapsis is already outside it, and that is an
 		// arrival-aim question, not a capture-burn question.
@@ -623,7 +626,65 @@ namespace
 		const double CaptureA = bParentReturn ? RPe : 0.5 * (RPe + CaptureApR);
 		const double VPe = FMath::Sqrt(
 			Moon.GM * (2.0 / RPe - 1.0 / CaptureA));
-		const FVector Dv = Prograde * VPe - BaseState.VelMps;
+		FVector Dv = Prograde * VPe - BaseState.VelMps;
+		// The impulse answer assumes the whole delta-v lands at one instant. The real
+		// burn spans seconds of orbital motion, and at a high arrival VInf the executed
+		// capture ends wider than designed - wide enough to leave a small moon SOI.
+		// Integrate the actual burn (gravity plus a constant inertial thrust vector)
+		// and scale the delta-v until the executed apoapsis matches the design.
+		if (!bParentReturn && Vessel->MaxThrustN > 0.0 && Dv.Size() > 0.5)
+		{
+			const double AccelMps2 = Vessel->MaxThrustN / FMath::Max(Vessel->GetWetMassKg(), 1.0);
+			auto GravityAt = [&](const FVector& P) { return -P * (Moon.GM / FMath::Pow(FMath::Max(P.Size(), 1.0), 3.0)); };
+			auto RunBurn = [&](const FVector& DvVec, double& OutApM) -> bool
+			{
+				OutApM = 0.0;
+				const double BurnSec = DvVec.Size() / FMath::Max(AccelMps2, 0.01);
+				if (BurnSec <= 0.0 || BurnSec > 600.0) { return false; }
+				const FVector ThrustAccel = DvVec / BurnSec;
+				constexpr int32 Steps = 24;
+				const double H = BurnSec / Steps;
+				FVector Pos = BaseState.PosM;
+				FVector Vel = BaseState.VelMps;
+				auto Integrate = [&](double Dt, const FVector& Extra)
+				{
+					auto Deriv = [&](const FVector& P, const FVector& V, FVector& OutDV, FVector& OutDP)
+					{
+						OutDP = V;
+						OutDV = GravityAt(P) + Extra;
+					};
+					FVector K1P, K1V, K2P, K2V, K3P, K3V, K4P, K4V;
+					Deriv(Pos, Vel, K1V, K1P);
+					Deriv(Pos + K1P * (Dt * 0.5), Vel + K1V * (Dt * 0.5), K2V, K2P);
+					Deriv(Pos + K2P * (Dt * 0.5), Vel + K2V * (Dt * 0.5), K3V, K3P);
+					Deriv(Pos + K3P * Dt, Vel + K3V * Dt, K4V, K4P);
+					Pos += (K1P + K2P * 2.0 + K3P * 2.0 + K4P) * (Dt / 6.0);
+					Vel += (K1V + K2V * 2.0 + K3V * 2.0 + K4V) * (Dt / 6.0);
+				};
+				for (int32 I = 0; I < Steps; ++I) { Integrate(-H, FVector::ZeroVector); }
+				for (int32 I = 0; I < Steps; ++I) { Integrate(H, ThrustAccel); }
+				FOrbitalElements Post;
+				if (!CosmKepler::StateToElements(Pos, Vel, Moon.GM, NodeTime, Post)) { return false; }
+				OutApM = Post.Eccentricity >= 1.0
+					? TNumericLimits<double>::Max()
+					: Post.SemiMajorAxisM * (1.0 + Post.Eccentricity);
+				return true;
+			};
+			double ExecutedApM = 0.0;
+			if (RunBurn(Dv, ExecutedApM) && ExecutedApM > CaptureApR * 1.01)
+			{
+				const double DesignedMps = Dv.Size();
+				for (int32 Pass = 0; Pass < 4 && ExecutedApM > CaptureApR * 1.005; ++Pass)
+				{
+					const double Ratio = FMath::Clamp(ExecutedApM / CaptureApR, 1.0, 6.0);
+					Dv *= 1.0 + 0.30 * (Ratio - 1.0);
+					if (!RunBurn(Dv, ExecutedApM)) { break; }
+				}
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmMission: capture finite-burn trim dv %.0f -> %.0f m/s, executed Ap %.0f km (design %.0f km)"),
+					DesignedMps, Dv.Size(), ExecutedApM / 1000.0, CaptureApR / 1000.0);
+			}
+		}
 		UE_LOG(LogTemp, Display,
 			TEXT("CosmMission: capture ellipse Pe=%.0f km Ap=%.0f km dv=%.0f"),
 			(RPe - Moon.SurfaceRadiusM) / 1000.0,
