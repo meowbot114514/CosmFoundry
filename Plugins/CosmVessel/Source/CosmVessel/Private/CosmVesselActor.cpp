@@ -2066,6 +2066,26 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		Info = NewInfo;
 	}
 
+	// A hull co-rotating over uneven ground keeps a contact plane sampled where it
+	// started: after a few kilometres of rotation the terrain underneath can be
+	// hundreds of metres higher or lower, and the clamp then holds the craft that
+	// far under the surface (or floating). Re-sample the ground as it travels.
+	if (bGroundContactValid && BodyAngularVelocity.SizeSquared() > 0.0
+		&& LastStateUniverseTimeSec - LastContactRadiusSampleSec > 0.25)
+	{
+		LastContactRadiusSampleSec = LastStateUniverseTimeSec;
+		const FString SampleBodyName = Info.Name.ToString();
+		for (TActorIterator<ACosmPlanetActor> It(GetWorld()); It; ++It)
+		{
+			FCosmSurfaceSample Fresh;
+			if (It->GetPlanetDefinition() && It->GetPlanetDefinition()->DisplayName.ToString() == SampleBodyName
+				&& It->SampleSurface(ManualBody, LastStateUniverseTimeSec, ManualRelPosM, Fresh))
+			{
+				GroundContactRadiusM = Fresh.DatumRadiusM + Fresh.GetSurfaceHeightM();
+				break;
+			}
+		}
+	}
 	// Propulsion and translation advance over the same capped simulation slice.
 	// A launch pad is a fixed structure; on a spinning body the hull rides away
 	// from the spot the pad radius was sampled at, so the pin ends up metres below

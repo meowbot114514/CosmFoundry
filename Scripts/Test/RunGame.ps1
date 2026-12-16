@@ -161,7 +161,10 @@ function Get-ScenarioArgs {
         "wireframe" { return @("-CosmWireframe", "-CosmNoOcean", "-CosmNoShell", "-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         # Ground-level start for the day/night visual check: stand on the equator,
         # raise warp, and watch the terminator cross. Rotation is on by default.
-        "daynight"  { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
+        # No start-orbit override: the session places the hull on the terrain.
+        # -CosmStartAlt puts the craft in a datum-relative orbit, which on a body
+        # with 5 km mountains can spawn it inside one.
+        "daynight"  { return @() }
         default    { return @() }
     }
 }
