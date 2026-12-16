@@ -84,6 +84,8 @@ private:
 	void Collected() { ++GcEpoch; }
 	uint64 WriteTrace = 0;
 	double NextScan = 0;
+	/** Wall clock of the last memory trend line. */
+	double LastMemDiagWall = 0;
 	int32 GcEpoch = 0;
 	TSet<TWeakObjectPtr<UObject>> Baseline;
 	TMap<TWeakObjectPtr<UObject>,int32> FirstSeen;

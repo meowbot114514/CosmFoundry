@@ -377,6 +377,31 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 		View.Gt = Engine.GameThreadMs; View.Rt = Engine.RenderThreadMs; View.Gpu = Engine.GpuFrameMs;
 	}
 	View.Ram = Engine.MemoryMb; View.Peak = Engine.PeakMemoryMb;
+	// Memory trend, once a minute: RAM alone cannot say what grew, so log the
+	// counts that actually allocate - terrain chunks, fleet records, promoted
+	// vessel actors and live objects. A long warp run can then be bisected from
+	// the log instead of from a profiler session.
+	if (Wall - LastMemDiagWall > 60.0)
+	{
+		LastMemDiagWall = Wall;
+		int32 Chunks = -1;
+		for (TActorIterator<ACosmPlanetActor> It(World); It; ++It)
+		{
+			if (const UCosmTerrainLODComponent* LOD = It->GetTerrainLOD())
+			{
+				Chunks = LOD->GetBuiltChunkCount();
+				break;
+			}
+		}
+		int32 Fleet = 0;
+		if (auto* Sim = World->GetSubsystem<UCosmVesselSimulationSubsystem>()) { Fleet = Sim->GetRecords().Num(); }
+		int32 Vessels = 0;
+		for (TActorIterator<AVessel> It(World); It; ++It) { ++Vessels; }
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmMemDiag: ram=%.0f MB peak=%.0f MB chunks=%d fleet=%d vessels=%d objects=%d"),
+			View.Ram, View.Peak, Chunks, Fleet, Vessels,
+			GUObjectArray.GetObjectArrayNum());
+	}
 	if (Frames.Num())
 	{
 		TArray<double> Sorted = Frames;

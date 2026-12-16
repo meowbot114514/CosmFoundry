@@ -67,6 +67,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	UPlanetDefinition* GetPlanetDefinition() const { return PlanetDefinition; }
 
+	/** Terrain quadtree component, for diagnostics and tests. */
+	UCosmTerrainLODComponent* GetTerrainLOD() const { return Terrain; }
+
 	/** Terrain sampling interface; the seam where a voxel backend can plug in later. */
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	UCosmTerrainSampler* GetSampler() const { return Sampler; }
