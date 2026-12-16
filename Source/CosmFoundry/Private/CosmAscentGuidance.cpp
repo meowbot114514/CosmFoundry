@@ -105,6 +105,14 @@ void UCosmFlightControlSubsystem::AdvanceAscent(AVessel& Ship, FCosmAscentTask& 
 		|| !GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Task.Body, Body)
 		|| !Ship.GetBodyRelativeState(Task.Body, P, V) || P.SizeSquared() < 1.0)
 	{
+		// One line saying which guard fired: a frame change, a rail state and a
+		// damaged hull all end the ascent, and they need different fixes.
+		UE_LOG(LogTemp, Warning,
+			TEXT("CosmAscentDiag: %s body=%d/%d rails=%d damage=%d docked=%d info=%d state=%d radius=%.0f"),
+			*Ship.GetName(), Task.Body.Handle, Ship.GetVelocityReferenceBody().Handle,
+			Ship.IsOnRails() ? 1 : 0, Ship.HasImpactDamage() ? 1 : 0, Ship.IsDocked() ? 1 : 0,
+			GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Task.Body, Body) ? 1 : 0,
+			Ship.GetBodyRelativeState(Task.Body, P, V) ? 1 : 0, P.Size());
 		FinishAscent(Ship, Task, ECosmAscentPhase::Failed, TEXT("Lost active ascent vessel or reference frame"));
 		return;
 	}

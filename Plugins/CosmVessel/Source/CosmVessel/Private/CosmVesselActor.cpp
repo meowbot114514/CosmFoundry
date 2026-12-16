@@ -1964,7 +1964,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	ThrustTorqueLocalNm = FVector::ZeroVector;
 	if (bLandedSleep)
 	{
-		if (Throttle > 0.05 || RcsRemainingSec > 0.0)
+		// A player holding the throttle axis has to wake the hull even before the
+		// throttle value ramps up: while asleep the integrator never runs, so the
+		// axis would otherwise be sampled forever without moving the throttle.
+		const bool bThrottleHeld = FMath::Abs(VirtualThrottleAxis) > 0.05f;
+		if (Throttle > 0.05 || RcsRemainingSec > 0.0 || bThrottleHeld)
 		{
 			bLandedSleep = false;
 		}
