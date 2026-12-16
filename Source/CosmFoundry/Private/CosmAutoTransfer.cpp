@@ -50,6 +50,8 @@ namespace
 			double& OutDepSec,
 			double& OutArrSec,
 			double& OutPeM,
+			double& OutDepartureDvMps,
+			double& OutCaptureDvMps,
 			FString& OutMessage);
 		void DisableAutoTransfer();
 		void StartAutoTransferTo(const FCosmBodyHandle& Target);
@@ -690,12 +692,16 @@ namespace
 		double& OutDepSec,
 		double& OutArrSec,
 		double& OutPeM,
+		double& OutDepartureDvMps,
+		double& OutCaptureDvMps,
 		FString& OutMessage)
 	{
 		COSM_ARCH_SCOPE_CAT(TEXT("DesignLocalLambertNode"), TEXT("Lambert"));
 		OutDepSec = 0.0;
 		OutArrSec = 0.0;
 		OutPeM = 0.0;
+		OutDepartureDvMps = 0.0;
+		OutCaptureDvMps = 0.0;
 		if (Center.GM <= 0.0 || Target.GM <= 0.0)
 		{
 			OutMessage = TEXT("Local Lambert frames unavailable");
@@ -893,7 +899,11 @@ namespace
 					{
 						continue;
 					}
-					const double Score = Dv + 0.35 * VInf;
+					// The capture burn has to remove the arrival relative speed, so it
+					// costs about VInf - not a third of it. Weighting it down made the
+					// solver prefer fast arrivals that save departure delta-v and then
+					// arrive too fast to capture.
+					const double Score = Dv + VInf;
 					if (Score < BestScore)
 					{
 						BestScore = Score;
@@ -955,6 +965,10 @@ namespace
 		OutDepSec = BestDep;
 		OutArrSec = BestArr;
 		OutPeM = TargetPeM;
+		// The capture cost is reported as the arrival relative speed: a capture
+		// burn has to remove it, so it is the honest lower bound for that leg.
+		OutDepartureDvMps = BestDv;
+		OutCaptureDvMps = BestVInf;
 		CosmTransferPlanner::FCosmMissionConic Conic;
 		if (CosmKepler::SolveState(
 				State.ActiveManeuverNode.ResultElements, Mu, BestArr, ResultArr)
@@ -1240,9 +1254,20 @@ namespace
 				FString LambertMsg;
 				double LocalDepSec = Plan.DepartureTimeSec;
 				double LocalArrSec = Plan.ArrivalTimeSec;
-				if (DesignLocalLambertNode(
+				double LambertDvMps = 0.0;
+				double LambertCaptureMps = 0.0;
+				const bool bLambertReady = DesignLocalLambertNode(
 					LocalCenter, TargetInfo,
-					LocalDepSec, LocalArrSec, DesignedPeM, LambertMsg))
+					LocalDepSec, LocalArrSec, DesignedPeM,
+					LambertDvMps, LambertCaptureMps, LambertMsg);
+				// Both solvers describe the same trip; report them on the same cost
+				// line so the choice between them can be made from data instead of
+				// whichever one happens to run last.
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAuto: transfer candidates planner(dv=%.0f cap=%.0f dep=+%.0f) lambert(dv=%.0f cap=%.0f dep=+%.0f ok=%d)"),
+					Plan.DepartureDeltaVMps, Plan.CaptureDeltaVMps, Plan.DepartureTimeSec - Now,
+					LambertDvMps, LambertCaptureMps, LocalDepSec - Now, bLambertReady ? 1 : 0);
+				if (bLambertReady)
 				{
 					bLocalNodeReady = true;
 					Plan.DepartureTimeSec = LocalDepSec;
@@ -2304,7 +2329,11 @@ namespace
 									continue;
 								}
 							}
-							const double Score = Dv + 0.35 * VInf;
+							// The capture burn has to remove the arrival relative speed, so it
+					// costs about VInf - not a third of it. Weighting it down made the
+					// solver prefer fast arrivals that save departure delta-v and then
+					// arrive too fast to capture.
+					const double Score = Dv + VInf;
 							if (Score < BestScore)
 							{
 								BestScore = Score;
