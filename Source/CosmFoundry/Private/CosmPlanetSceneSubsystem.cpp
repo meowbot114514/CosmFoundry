@@ -103,13 +103,6 @@ void UCosmPlanetSceneSubsystem::PushBodySpinToVessels()
 			const FVector Spin = GetEffectiveAngularVelocity(World, Body);
 
 			Vessel->SetBodyAngularVelocityRadPerSec(Spin);
-			// A hull that fell asleep while its body looked static is pinned by a
-			// stale rest state. Once the spin appears, wake it so the integrator
-			// re-seats it on the moving ground instead of leaving it buried.
-			if (Spin.SizeSquared() > 0.0 && Vessel->IsLandedSleeping() && !Vessel->IsSurfaceAttached())
-			{
-				Vessel->SetLandedSleep(false);
-			}
 		}
 	}
 }

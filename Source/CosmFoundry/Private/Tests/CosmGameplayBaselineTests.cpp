@@ -526,9 +526,7 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		const FCosmVesselSteeringState Before = Vessel->CaptureSteeringState();
 		Launch->SavedThrottle = Before.Throttle;
 		TestTrue(TEXT("Manual ascent is under power"), Before.Throttle > 0.0);
-		AddInfo(FString::Printf(TEXT("Ascent power: thr=%.4f damage=%d sleep=%d fuel=%.0f/%.0f"),
-			Before.Throttle, Vessel->HasImpactDamage() ? 1 : 0,
-			Vessel->IsLandedSleeping() ? 1 : 0, Vessel->GetFuelKg(), Launch->FuelKg));
+
 		UCosmSaveSubsystem* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
 		const FString Slot = TEXT("CosmManualFlight_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };

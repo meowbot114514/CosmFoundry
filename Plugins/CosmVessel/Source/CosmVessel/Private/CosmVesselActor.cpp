@@ -1260,7 +1260,7 @@ void AVessel::Tick(float DeltaTime)
 	if (!bOnRails && (bPlayerControlled || bRemoteControlActive)
 		&& Time->GetEffectiveWarpRate() > 4.01)
 	{
-		if (IsRestingOnGround(Info) && !bHasLaunchPadSupport)
+		if (IsRestingOnGround(Info))
 		{
 			// Freeze the manual integrator while the planet is advanced under
 			// the craft; throttle in IntegrateManualFlight wakes it. A craft on
@@ -2091,6 +2091,18 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			}
 		}
 	}
+	// A hull placed at rest on a spinning body is, in the body frame, skimming
+	// over the ground at omega x r: the first contact would read that as a
+	// hundred-metre-per-second impact. Give a stationary hull the surface
+	// velocity so it starts out co-rotating instead.
+	if (bGroundContactValid && BodyAngularVelocity.SizeSquared() > 0.0 && ManualRelVelMps.SizeSquared() < 1.0)
+	{
+		const FVector SurfaceVelMps = FVector::CrossProduct(BodyAngularVelocity, ManualRelPosM);
+		if ((ManualRelVelMps - SurfaceVelMps).SizeSquared() > 0.25)
+		{
+			ManualRelVelMps = SurfaceVelMps;
+		}
+	}
 	const bool bUseGroundContact = bGroundContactValid && GroundContactBody == ManualBody;
 	const FCosmVesselIntegrationSlice Slice = FCosmVesselDynamics::MakeManualSlice(DeltaSeconds, bUseGroundContact);
 	const double SimSeconds = Slice.DurationSec;
@@ -2225,8 +2237,12 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			// planet the moment it touched down. The recorded contact velocity
 			// stays the raw value the event carries, so callers comparing the two
 			// still match; only the damage test uses the surface-relative speed.
+			// Use the published body-relative position: the integrator-local copy can
+			// still be zero on the first contact frame, and then the spin term is
+			// missed and the whole co-rotation looks like an impact.
+			const FVector ContactRelM = UniPosM - Info.UniPosM;
 			const FVector SurfaceVelMps = BodyAngularVelocity.SizeSquared() > 0.0
-				? FVector::CrossProduct(BodyAngularVelocity, RelPosM) : FVector::ZeroVector;
+				? FVector::CrossProduct(BodyAngularVelocity, ContactRelM) : FVector::ZeroVector;
 			LastTerrainContactMps = IncomingMps;
 			ApplyContactDamage(IncomingMps - SurfaceVelMps);
 			OnTerrainContact.Broadcast(*this, ManualBody, Normal * GroundContactRadiusM, IncomingMps);
