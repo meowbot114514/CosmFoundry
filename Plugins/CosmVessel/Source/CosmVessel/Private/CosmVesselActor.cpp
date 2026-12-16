@@ -1984,7 +1984,19 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			// The planet moves on rails; carrying ManualRelPosM with its center
 			// keeps the vessel on the surface without controller teleports.
 			FCosmBodyInfo RestInfo;
-			LastStateUniverseTimeSec += FMath::Max(DeltaSeconds, 0.0);
+			// Advance on the universe clock, not on wall time. At 100x the world
+			// advances a hundred seconds per second; adding DeltaSeconds left the
+			// anchor epoch behind by the warp factor, so the parked craft drifted
+			// backwards along the orbit and only caught up once warp dropped.
+			if (const UCosmTimeSubsystem* Clock = GetWorld()
+				? GetWorld()->GetSubsystem<UCosmTimeSubsystem>() : nullptr)
+			{
+				LastStateUniverseTimeSec = Clock->GetUniverseTime();
+			}
+			else
+			{
+				LastStateUniverseTimeSec += FMath::Max(DeltaSeconds, 0.0);
+			}
 			if (Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, RestInfo) && Origin)
 			{
 				// A spinning body cannot be described by a fixed universe-axis
@@ -2223,7 +2235,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 
 		// Sutton-Graves-style stagnation heat flux, simplified. The threshold
 		// is a gameplay damage limit; heat shields cut the flux and raise it.
-		const double Speed = RelVelMps.Size();
+		// Use the air-relative speed: on a rotating body the body-relative value
+		// carries omega x r, and since flux goes with the cube that alone inflated
+		// heating by (1 + omega*r / v)^3 - about five times at launch speed, which
+		// cooked hulls that were flying perfectly normal ascents.
+		const double Speed = AirRelativeVelMps.Size();
 		HeatFluxWm2 = CosmRecovery::HeatFluxScale(HeatShieldCoverage) * 1.83e-4
 			* FMath::Sqrt(LastAero.DensityKgM3 / 0.5) * Speed * Speed * Speed;
 		// The shield only pays for itself by burning: flux above the ablation
