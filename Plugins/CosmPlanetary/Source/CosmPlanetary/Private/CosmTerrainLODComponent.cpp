@@ -1323,9 +1323,40 @@ void UCosmTerrainLODComponent::SweepHiddenChunks()
 	}
 }
 
-void UCosmTerrainLODComponent::EvictStaleChunks()
+void UCosmTerrainLODComponent::ReleaseHiddenChunks()
 {
-	if (Chunks.Num() <= MaxCachedChunks)
+	// Drop every chunk that is not on screen: used when the near terrain is
+	// switched off entirely (orbit / shell-only), where keeping the cache costs
+	// memory for geometry that will not be drawn again any time soon.
+	for (auto It = Chunks.CreateIterator(); It; ++It)
+	{
+		FCosmChunkEntry& Entry = It.Value();
+		if (Entry.bVisible)
+		{
+			continue;
+		}
+		ReleaseChunkMesh(Entry);
+		if (Entry.CollisionMesh)
+		{
+			if (AActor* Owner = GetOwner())
+			{
+				Owner->RemoveInstanceComponent(Entry.CollisionMesh);
+			}
+			Entry.CollisionMesh->DestroyComponent();
+		}
+		It.RemoveCurrent();
+		CosmPerf::AddCounter(GetPqsPerfMetrics().EvictCount);
+	}
+}
+
+void UCosmTerrainLODComponent::EvictStaleChunks(int32 KeepAtMost)
+{
+	// Low-water mark: trimming to exactly the ceiling leaves the cache pinned there
+	// forever, one allocation away from another eviction pass.
+	const int32 Target = KeepAtMost >= 0
+		? KeepAtMost
+		: FMath::RoundToInt32(MaxCachedChunks * 0.8);
+	if (Chunks.Num() <= Target)
 	{
 		return;
 	}
@@ -1348,7 +1379,7 @@ void UCosmTerrainLODComponent::EvictStaleChunks()
 	Candidates.Sort([](const FEvictCandidate& A, const FEvictCandidate& B) { return A.LastAccess < B.LastAccess; });
 
 	AActor* Owner = GetOwner();
-	int32 Excess = Chunks.Num() - MaxCachedChunks;
+	int32 Excess = Chunks.Num() - Target;
 	for (const FEvictCandidate& Candidate : Candidates)
 	{
 		if (Excess <= 0)
@@ -1384,6 +1415,9 @@ void UCosmTerrainLODComponent::SetSuppressed(bool bInSuppressed)
 	if (bSuppressed)
 	{
 		DisplayLeaves.Reset();
+		// Switching the near terrain off (orbit / shell-only) is the moment to give
+		// the surface geometry back instead of holding it until the cap is hit.
+		ReleaseHiddenChunks();
 		for (TPair<int64, FCosmChunkEntry>& Pair : Chunks)
 		{
 			FCosmChunkEntry& Entry = Pair.Value;
@@ -1448,7 +1482,9 @@ void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		}
 	}
 
-	if ((FrameCounter & 255u) == 0)
+	// Check often: at high warp the view crosses the surface fast, and trimming
+	// only four times a second lets the cache overshoot between passes.
+	if ((FrameCounter & 63u) == 0)
 	{
 		EvictStaleChunks();
 	}

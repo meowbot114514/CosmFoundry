@@ -186,7 +186,11 @@ public:
 	double CollisionMaxDistanceM = 50000.0;
 
 	UPROPERTY(EditAnywhere, Category = "LOD")
-	int32 MaxCachedChunks = 5000;
+	/**	 * Hard ceiling on cached chunks. Each entry owns a static mesh and a collision
+	 * mesh, so this is a memory budget in disguise: 5000 let a ground session sit
+	 * at thousands of chunks with only a few hundred visible and never evict.
+	 */
+	int32 MaxCachedChunks = 1200;
 
 	/** In-flight worker-thread mesh builds (separate from upload budget). */
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "1", ClampMax = "16"))
@@ -289,7 +293,9 @@ private:
 		const FCosmChunkNeighborLevels& Current,
 		uint8 QuadLevel);
 	void SweepHiddenChunks();
-	void EvictStaleChunks();
+	void EvictStaleChunks(int32 KeepAtMost = -1);
+	/** Release every chunk that is not visible right now. */
+	void ReleaseHiddenChunks();
 	bool IsChunkBuilt(const FCosmQuadId& Quad) const;
 	bool ShouldSplitQuad(
 		const FCosmQuadId& Quad,
