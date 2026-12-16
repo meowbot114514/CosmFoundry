@@ -1,4 +1,6 @@
 #include "CosmVesselActor.h"
+#include "CosmPlanetActor.h"
+#include "EngineUtils.h"
 #include "Performance/CosmLive.h"
 
 #include "CosmArchTrace.h"
@@ -2068,6 +2070,26 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	if (bHasLaunchPadSupport && BodyAngularVelocity.SizeSquared() > 0.0)
 	{
 		bHasLaunchPadSupport = false;
+		// Seat the hull on the terrain in the same frame. Dropping the pad pin and
+		// letting it fall the few metres onto the ground sets off the impact test,
+		// which cuts the throttle before the launch can even begin.
+		const FString SeatBodyName = Info.Name.ToString();
+		for (TActorIterator<ACosmPlanetActor> It(GetWorld()); It; ++It)
+		{
+			FCosmSurfaceSample Fresh;
+			if (It->GetPlanetDefinition() && It->GetPlanetDefinition()->DisplayName.ToString() == SeatBodyName
+				&& It->SampleSurface(ManualBody, LastStateUniverseTimeSec, ManualRelPosM, Fresh))
+			{
+				const double FreshRadiusM = Fresh.DatumRadiusM + Fresh.GetSurfaceHeightM();
+				const FVector Dir = ManualRelPosM.GetSafeNormal();
+				if (!Dir.IsNearlyZero())
+				{
+					ManualRelPosM = Dir * (FreshRadiusM + GroundContactOffsetM);
+				}
+				GroundContactRadiusM = FreshRadiusM;
+				break;
+			}
+		}
 	}
 	const bool bUseGroundContact = bGroundContactValid && GroundContactBody == ManualBody;
 	const FCosmVesselIntegrationSlice Slice = FCosmVesselDynamics::MakeManualSlice(DeltaSeconds, bUseGroundContact);

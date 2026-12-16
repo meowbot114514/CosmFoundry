@@ -507,6 +507,9 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		}
 		Launch->FuelKg = Vessel->GetFuelKg();
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
+		// Hold the throttle axis explicitly: a simulated key press is a one-shot
+		// event, and a hull that is asleep when it arrives never sees the axis.
+		Vessel->SetVirtualThrottleAxis(1.0f);
 		return true;
 	});
 	Scenario->AddStep(TEXT("the launched craft to burn fuel and rise above its pad"), [this, Launch](ACosmPlayerController& Controller)
@@ -523,12 +526,16 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		const FCosmVesselSteeringState Before = Vessel->CaptureSteeringState();
 		Launch->SavedThrottle = Before.Throttle;
 		TestTrue(TEXT("Manual ascent is under power"), Before.Throttle > 0.0);
+		AddInfo(FString::Printf(TEXT("Ascent power: thr=%.4f damage=%d sleep=%d fuel=%.0f/%.0f"),
+			Before.Throttle, Vessel->HasImpactDamage() ? 1 : 0,
+			Vessel->IsLandedSleeping() ? 1 : 0, Vessel->GetFuelKg(), Launch->FuelKg));
 		UCosmSaveSubsystem* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
 		const FString Slot = TEXT("CosmManualFlight_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
 		FString Error;
 		const bool bSaved = Saves->SaveSlot(Slot, Error);
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+		Vessel->SetVirtualThrottleAxis(0.0f);
 		Vessel->CutThrottle();
 		Vessel->SetSasMode(int32(ECosmVesselSasMode::Off));
 		if (!bSaved || !Saves->LoadSlot(Slot, Error)) { AddError(Error); return true; }
