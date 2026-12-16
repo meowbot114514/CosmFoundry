@@ -73,6 +73,41 @@ district 之外 → 校验判无效 → 确认失败。
 正确做法是把常速接触解算整体放进旋转系（或让接触模型直接以地表相对速度为零为静止条件），
 那是影响全部基线的独立一轮。该改动已回退，默认行为不变。
 
+## 5.2 第 4 项：已修复（2026-12-16 续）
+
+给幽灵体校验加了逐条诊断后，拒绝原因直接打了出来：
+
+```text
+Colony ghost rejected: cell=34245 cellOk=1 footprintOk=1 defOk=0 dir=(...) District is not part of a colony
+```
+
+`cellOk` 与 `footprintOk` 都通过，说明坐标没算错，是**殖民地登记的格子不对**：
+测试用 `GetTileIdAtDir(Planet, Surface.BodyRelativeM, ...)` 把宇宙轴方向传给了
+**行星本地**的六边形网格，自转时算出的格子和随后放置用的格子不是同一个。
+
+同一处还有第二个混用：`(ToUniverseM(actor) - Home.UniPos).Equals(AnchorM)` 把
+体固连锚点和宇宙位置直接比较。
+
+两处都改成显式换算后 `Baseline.ColonyEndToEndWiring` 在自转下**通过**。
+顺带保留了新的诊断日志——它把一个“看起来像内容问题”的失败变成了一行可读的原因。
+
+## 5.3 第 2 项：接触摩擦已按地表速度（2026-12-16 续）
+
+静止判据与摩擦目标都改成“相对地面”：
+
+```cpp
+const FVector SurfaceVelMps = ω × RelPosM;              // 生效自转，关闭时为 0
+FVector Tangential = (RelVelMps - SurfaceVelMps) - Up * RadialVel;
+RelVelMps = SurfaceVelMps + Up * RadialVel + Tangential;
+```
+
+于是停在地面的飞船会自然地随地面共转，起飞时把 `ω × r` 带进积分，不需要额外的休眠技巧。
+自转关闭时 `SurfaceVelMps == 0`，与旧实现逐位等价（默认 50/50 已验证）。
+
+但自转开启时**上升段用例反而失败**：飞船现在以 145 m/s 的东向速度起飞，
+而上升制导仍按惯性系瞄准轨道，把这部分速度当成误差抵消掉了。
+这是制导语义问题（着陆已在 S8g 修过，上升还没做），不是坐标系问题。
+
 ## 6. 结论与后续
 
 S8f 清单：1 ✓（S8g）、3 ✓（本轮）、5 ✓（本轮）、4 已定性待测试改造、2 部分。

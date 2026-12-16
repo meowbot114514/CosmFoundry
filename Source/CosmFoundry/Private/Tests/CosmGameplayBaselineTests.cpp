@@ -3462,7 +3462,9 @@ bool FCosmBaselineColonyEndToEndWiring::RunTest(const FString& Parameters)
 		if (!TestTrue(TEXT("Find a dry land point"), FindLandPoint(*this, World, Home, LandWorldCm, LandNormal))
 			|| !TestTrue(TEXT("Resolve the construction site on the home body"),
 				UCosmPlanetSceneSubsystem::SampleSurfaceAtWorldPoint(World, LandWorldCm, Surface)
-				&& Surface.Body == Home.Handle && Colony->GetTileIdAtDir(Planet, Surface.BodyRelativeM, HomeTile)))
+					&& Surface.Body == Home.Handle
+					// The colony grid is planet-local; the sample is universe-relative.
+					&& Colony->GetTileIdAtDir(Planet, Planet->GetActorQuat().UnrotateVector(Surface.BodyRelativeM), HomeTile)))
 		{
 			return true;
 		}
@@ -3577,8 +3579,11 @@ bool FCosmBaselineColonyEndToEndWiring::RunTest(const FString& Parameters)
 					&& Projected.GetTileId() == HomeTile);
 				TestTrue(TEXT("The anchor lies on the sampled terrain"), FMath::IsNearlyEqual(AnchorM.Size(),
 					Planet->GetRadiusMeters() + Planet->GetHeightAtDirMeters(AnchorM.GetSafeNormal()), 0.02));
+				// The anchor is body-fixed; the body's pose carries it into the
+				// universe, so the planet's spin belongs in the expected value.
+				const FVector AnchorUniM = Home.UniPosM + Planet->GetActorQuat().RotateVector(AnchorM);
 				TestTrue(TEXT("The actor transform matches the body-relative anchor"),
-					(Origin->ToUniverseM(Projected.GetActorLocation()) - Home.UniPosM).Equals(AnchorM, 0.02));
+					(Origin->ToUniverseM(Projected.GetActorLocation()) - AnchorUniM).Size() <= 0.02);
 			}
 		}
 		PlanetScene->SyncNow();

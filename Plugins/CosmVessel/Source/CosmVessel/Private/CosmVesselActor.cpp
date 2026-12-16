@@ -2225,7 +2225,16 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				{
 					ObserveContact(Up, RelVelMps);
 					const double RadialVel = FVector::DotProduct(RelVelMps, Up);
-					FVector Tangential = RelVelMps - Up * RadialVel;
+					// Friction acts against motion over the *ground*, and the ground
+					// itself moves at omega x r. Zeroing the universe-frame tangent
+					// would leave a parked vessel stationary in space while the
+					// surface slides out from under it, so the target is the surface
+					// velocity. With the rotation switch off this is exactly zero and
+					// the block reduces to the historical behaviour.
+					const FVector SurfaceVelMps = BodyAngularVelocity.SizeSquared() > 0.0
+						? FVector::CrossProduct(BodyAngularVelocity, RelPosM)
+						: FVector::ZeroVector;
+					FVector Tangential = (RelVelMps - SurfaceVelMps) - Up * RadialVel;
 					Tangential *= FMath::Exp(-6.0 * SubDelta);
 
 					// Coulomb-style static friction: without it a resting stack
@@ -2246,7 +2255,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 						Tangential -= Tangential
 							* (MaxFrictionDeltaV / TangentialSpeed);
 					}
-					RelVelMps = Up * RadialVel + Tangential;
+					RelVelMps = SurfaceVelMps + Up * RadialVel + Tangential;
 
 					// Never let a high-speed impact tunnel through the surface.
 					if (Penetration > 1.0)

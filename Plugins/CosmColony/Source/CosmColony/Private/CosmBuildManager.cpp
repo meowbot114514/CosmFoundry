@@ -451,13 +451,21 @@ void UCosmBuildManager::UpdateGhostPlacement(const FHitResult& Hit, const FCosmS
 		const int32 CellIndex = Colony->FindTileAtDir(Planet, LocalSurface.BodyRelativeM);
 		FCosmTileAttributes Attributes;
 		FString Error;
-		if (CellIndex == INDEX_NONE
-			|| !Colony->GetTileAttributes(Planet, CellIndex, Attributes)
-			|| !Colony->IsFootprintInsideDistrict(
-				Planet, LocalSurface, ActiveDef->FootprintM, CellIndex)
-			|| !Colony->ValidateBuildingPlacement(
-				Planet, CellIndex, *ActiveDef, Error))
+		// Keep the four rules separate: a rejection has to say which one failed,
+		// otherwise a coordinate-frame mistake looks like a content problem.
+		const bool bCellOk = CellIndex != INDEX_NONE
+			&& Colony->GetTileAttributes(Planet, CellIndex, Attributes);
+		const bool bFootprintOk = bCellOk
+			&& Colony->IsFootprintInsideDistrict(Planet, LocalSurface, ActiveDef->FootprintM, CellIndex);
+		const bool bDefOk = bFootprintOk
+			&& Colony->ValidateBuildingPlacement(Planet, CellIndex, *ActiveDef, Error);
+		if (!bCellOk || !bFootprintOk || !bDefOk)
 		{
+			UE_LOG(LogTemp, Warning,
+				TEXT("Colony ghost rejected: cell=%d cellOk=%d footprintOk=%d defOk=%d dir=(%.4f,%.4f,%.4f) %s"),
+				CellIndex, bCellOk ? 1 : 0, bFootprintOk ? 1 : 0, bDefOk ? 1 : 0,
+				LocalSurface.BodyRelativeM.X, LocalSurface.BodyRelativeM.Y, LocalSurface.BodyRelativeM.Z,
+				*Error);
 			bValid = false;
 		}
 		else
