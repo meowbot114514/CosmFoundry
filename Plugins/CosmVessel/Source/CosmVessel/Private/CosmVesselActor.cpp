@@ -1229,23 +1229,6 @@ void AVessel::Tick(float DeltaTime)
 			* static_cast<double>(DeltaTime) * 0.8,
 		0.0, 1.0);
 	if (HasImpactDamage()) { CutThrottle(); StopRcs(); }
-	// Diagnostic: a throttle command that never becomes throttle (sleeping hull,
-	// cut throttle, staged-out engine) looks like "the key does nothing".
-	if (bLandedSleep && (ThrottleRate != 0.0 || FMath::Abs(VirtualThrottleAxis) > 0.01f) && Throttle < 0.05)
-	{
-		const double NowDiag = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-		static double LastThrottleDiagSec = -100.0;
-		if (NowDiag - LastThrottleDiagSec >= 1.0)
-		{
-			LastThrottleDiagSec = NowDiag;
-			UE_LOG(LogTemp, Warning,
-				TEXT("CosmThrottleDiag: %s thr=%.4f rate=%.2f axis=%.2f tgt=%d sleep=%d attached=%d damage=%d fuel=%.0f pad=%d contact=%d"),
-				*GetName(), Throttle, ThrottleRate, VirtualThrottleAxis, AutomationCommand.ThrottleTarget.IsSet() ? 1 : 0, bLandedSleep ? 1 : 0,
-				IsSurfaceAttached() ? 1 : 0, HasImpactDamage() ? 1 : 0, GetCurrentStageFuelKg(),
-				bHasLaunchPadSupport ? 1 : 0, bGroundContactValid ? 1 : 0);
-		}
-	}
-
 	// Universe state is authoritative; the actor transform is only a view of it.
 	// (Rails write UniPosM in AdvanceRails, manual flight writes it in the
 	// integrator. Never read it back from the UE origin-shifted transform.)
