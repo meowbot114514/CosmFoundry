@@ -256,7 +256,6 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 			CosmPerf::RecordDuration(WallMetric, Ms);
 			if (Ms >= Pending.HitchMs) { CosmPerf::AddCounter(HitchMetric, 1); }
 		}
-		if (Frames.Num()>300) { Frames.RemoveAt(0,1,EAllowShrinking::No); }
 	}
 	CosmLive::ReadTotals(PriorTick);
 	LastWall = Wall;
@@ -470,15 +469,17 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 			View.Ram, View.Peak, Chunks, Fleet, Vessels,
 			GUObjectArray.GetObjectArrayNum());
 	}
-	if (Frames.Num())
+	if (Frames.Count > 0)
 	{
-		TArray<double> Sorted = Frames;
+		TArray<double> Sorted;
+		Frames.CopyTo(Sorted);
 		Sorted.Sort();
 		View.P95 = Sorted[FMath::CeilToInt(0.95*Sorted.Num())-1];
 		View.P99 = Sorted[FMath::CeilToInt(0.99*Sorted.Num())-1];
 		double Sum = 0;
-		for (int32 I=Frames.Num()-1; I>=FMath::Max(0,Frames.Num()-60); --I) { Sum+=Frames[I]; }
-		View.Ms = Sum/FMath::Min(60,Frames.Num());
+		const int32 Recent = FMath::Min(60, Frames.Count);
+		for (int32 I = 0; I < Recent; ++I) { Sum += Frames.Latest(I); }
+		View.Ms = Sum / Recent;
 		View.Low = 1000./View.P99;
 		History.Add(View.Window);
 		if (History.Num()>120) { History.RemoveAt(0); }
@@ -625,6 +626,15 @@ void UCosmMonitorSubsystem::Diagnose(double Wall)
 void UCosmMonitorSubsystem::Publish()
 {
 	if (Write.IsValid() && !Write.IsReady()) { return; }
+	// Nothing new to say: at rest the epoch does not advance, so the four-a-second
+	// rewrite was pure disk churn. Keep a slow heartbeat so a viewer still sees a
+	// live file while the simulation is paused.
+	if (View.Epoch == LastWrittenEpoch && FPlatformTime::Seconds() - LastWriteWall < 5.0)
+	{
+		return;
+	}
+	LastWrittenEpoch = View.Epoch;
+	LastWriteWall = FPlatformTime::Seconds();
 	if (Write.IsValid())
 	{
 		const bool Ok = Write.Get();
@@ -722,6 +732,15 @@ void UCosmMonitorSubsystem::Publish()
 	// previous write is in flight also bounds disk churn to what the disk can
 	// actually retire instead of queueing four writes a second regardless.
 	if (Write.IsValid() && !Write.IsReady()) { return; }
+	// Nothing new to say: at rest the epoch does not advance, so the four-a-second
+	// rewrite was pure disk churn. Keep a slow heartbeat so a viewer still sees a
+	// live file while the simulation is paused.
+	if (View.Epoch == LastWrittenEpoch && FPlatformTime::Seconds() - LastWriteWall < 5.0)
+	{
+		return;
+	}
+	LastWrittenEpoch = View.Epoch;
+	LastWriteWall = FPlatformTime::Seconds();
 	WriteTrace = CosmLive::Submit(GetWorld()->GetUniqueID(),TEXT("Telemetry"));
 	Write = Async(EAsyncExecution::ThreadPool,[TraceId = WriteTrace,Dest,Json=MoveTemp(Json)]()
 	{

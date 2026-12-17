@@ -99,7 +99,10 @@ public:
 		Label(16,364,FString::Printf(TEXT("UT %.1f    x%.1f    %s   /   %s"),V.Epoch,V.Metrics.FindRef(TEXT("warp")),*V.Vessel.Left(15),*V.Career.Left(16)),Teal);
 			// SOI plus the surface-relative numbers: altitude alone cannot say
 			// whether a craft is parked on a spinning body or skimming over it.
-			Label(16,382,FString::Printf(TEXT("SOI %s   alt %.1f km   vsurf %.1f m/s   apo %.0f / peri %.0f km"),*V.Soi,V.Metrics.FindRef(TEXT("altitude_m"))/1000.0,V.Metrics.FindRef(TEXT("surface_speed_mps")),V.Metrics.FindRef(TEXT("orbit_apo_m"))/1000.0,V.Metrics.FindRef(TEXT("orbit_peri_m"))/1000.0),Teal);
+			// Frame labels matter: the orbital numbers are body-centred inertial, the surface
+			// number subtracts the rotation, and mixing them up reads as nonsense on a
+			// spinning planet.
+			Label(16,382,FString::Printf(TEXT("SOI %s   alt %.1f km   轨道速度 %.1f m/s   地表速度 %.1f m/s   apo/peri %.0f/%.0f km"),*V.Soi,V.Metrics.FindRef(TEXT("altitude_m"))/1000.0,V.Metrics.FindRef(TEXT("speed_mps")),V.Metrics.FindRef(TEXT("surface_speed_mps")),V.Metrics.FindRef(TEXT("orbit_apo_m"))/1000.0,V.Metrics.FindRef(TEXT("orbit_peri_m"))/1000.0),Teal);
 		if (M->Runtime.Tasks.IsValidIndex(M->Selected))
 		{
 			const auto& T=M->Runtime.Tasks[M->Selected];

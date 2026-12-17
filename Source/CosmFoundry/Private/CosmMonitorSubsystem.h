@@ -94,8 +94,38 @@ private:
 	TArray<TPair<double,double>> MemoryHistory;
 	void SetLive(bool bActive);
 	TSharedPtr<SWidget> Panel;
-	TArray<double> Frames;
+	/**
+	 * Fixed-capacity frame-time ring. The old array shifted 300 doubles every
+	 * frame to stay bounded, which is pure memmove for a value nothing reads
+	 * out of order.
+	 */
+	struct FCosmFrameRing
+	{
+		static constexpr int32 Capacity = 300;
+		double Values[Capacity] = {};
+		int32 Head = 0;
+		int32 Count = 0;
+
+		void Reset() { Head = 0; Count = 0; }
+		void Add(double Ms)
+		{
+			if (Count < Capacity) { Values[(Head + Count) % Capacity] = Ms; ++Count; }
+			else { Values[Head] = Ms; Head = (Head + 1) % Capacity; }
+		}
+		double At(int32 Index) const { return Values[(Head + Index) % Capacity]; }
+		/** Offset 0 is the newest frame. */
+		double Latest(int32 Back) const { return At(Count - 1 - Back); }
+		void CopyTo(TArray<double>& Out) const
+		{
+			Out.Reset(Count);
+			for (int32 I = 0; I < Count; ++I) { Out.Add(At(I)); }
+		}
+	};
+	FCosmFrameRing Frames;
 	double LastWall = 0, NextPublish = 0, NextProbe = 0;
+	/** Last state actually written, so an idle monitor stops rewriting the file. */
+	double LastWrittenEpoch = -1.0;
+	double LastWriteWall = 0.0;
 	void ResetWindow();
 	FCosmFrameWindow Pending;
 	double PriorTick[CosmLive::Count] = {};
