@@ -701,7 +701,9 @@ namespace
 		// the stage dry, delivers less than requested and leaves a wide orbit that
 		// silently exits the SOI. Refuse it instead, so the transfer reports a budget
 		// problem rather than an unexplained orbit.
-		const double AvailableForCapture = AvailableDeltaVMps(*Vessel);
+		// Keep a margin: the ideal delta-v assumes no steering or gravity loss, and a
+		// burn that only just fits ends short of its target instead of failing loudly.
+		const double AvailableForCapture = AvailableDeltaVMps(*Vessel) * 0.90;
 		if (AvailableForCapture > 0.0 && Dv.Size() > AvailableForCapture)
 		{
 			OutMessage = FString::Printf(
