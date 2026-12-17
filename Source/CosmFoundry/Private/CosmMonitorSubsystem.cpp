@@ -338,6 +338,25 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 		if (World->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Body,Info) && Ship->GetBodyRelativeState(Body,P,V))
 		{
 			Soi = Info.Name.ToString();
+			// The conic parent is only re-rooted when the craft is put on rails, so
+			// while it flies off rails (which is also when warp is capped at 4x) the
+			// name above can lag behind the body that actually contains it. Report the
+			// geometric SOI as well, so "inside Ceria but showing Foundry-1" is
+			// visible instead of being inferred.
+			if (UCosmOrbitSubsystem* GeoOrbit = World->GetSubsystem<UCosmOrbitSubsystem>())
+			{
+				const FCosmBodyHandle GeoBody = GeoOrbit->FindSOIBody(Ship->GetUniversePosMeters());
+				FCosmBodyInfo GeoInfo;
+				if (GeoOrbit->GetBodyInfo(GeoBody, GeoInfo))
+				{
+					M.Add(TEXT("soi_geometric"), GeoInfo.Name == Info.Name ? 1 : 0);
+					if (GeoInfo.Name != Info.Name)
+					{
+						Soi = FString::Printf(TEXT("%s (conic %s)"),
+							*GeoInfo.Name.ToString(), *Info.Name.ToString());
+					}
+				}
+			}
 			M.Add(TEXT("altitude_m"), P.Size()-Info.SurfaceRadiusM);
 			M.Add(TEXT("speed_mps"), V.Size());
 			// Surface-relative speed is what the ground actually sees; the
