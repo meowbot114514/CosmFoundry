@@ -281,12 +281,15 @@ namespace CosmFoundry
             Plot(g,18,155,width);
             Breakdown(g,18,399,width,h-475);
             int x=30+width,rw=w-x-18;
-            Box(g,Card,x,155,rw,103);
+            Box(g,Card,x,155,rw,130);
             Label(g,Str(r,"craft")+"    /    "+Val(r,"fleet","0")+" 条记录    "+Val(r,"links","0")+" 终端在线",x+18,168,rw-28,Mint,14,true);
-            Label(g,"高度   "+Val(r,"altitude_m")+" m       速度   "+Val(r,"speed_mps")+" m/s",x+18,198,rw-28,Ink);
-            Label(g,"燃料   "+Val(r,"fuel_kg")+" kg       电量   "+Val(r,"charge_ec")+" EC",x+18,224,rw-28,Muted);
-            if(diagnostics) Diagnostics(g,x,270,rw,h-346);
-            else Missions(g,x,270,rw,h-346);
+            // Current body (SOI) first: altitude and speed mean nothing without it.
+            Label(g,"当前 SOI   "+Str(r,"soi")+"        SOI 半径   "+Val(r,"soi_radius_m","0.0e0")+" m       自转   "+Val(r,"body_rotation_s","0")+" s",x+18,196,rw-28,Ink,13,true);
+            Label(g,"高度   "+Val(r,"altitude_m","0")+" m       速度   "+Val(r,"speed_mps","0")+" m/s       地表速度   "+Val(r,"surface_speed_mps","0")+" m/s",x+18,220,rw-28,Ink,12);
+            Label(g,"远点   "+Val(r,"orbit_apo_m","0")+" m       近点   "+Val(r,"orbit_peri_m","0")+" m       偏心率   "+Val(r,"orbit_e","0.###"),x+18,242,rw-28,Muted,12);
+            Label(g,"燃料   "+Val(r,"fuel_kg")+" kg       电量   "+Val(r,"charge_ec")+" EC       对接   "+Str(r,"docked")+"       损伤   "+Str(r,"impact_damage"),x+18,264,rw-28,Muted);
+            if(diagnostics) Diagnostics(g,x,292,rw,h-368);
+            else Missions(g,x,292,rw,h-368);
             Label(g,"PID "+Str(r,"pid")+"     /     帧 "+Str(r,"frame")+"     /     采样 "+(seek.Value+1)+" / "+samples.Count+
                 (Str(r,"recording")=="True"?"     ● 游戏录制中":"")+"      "+notice,19,h-66,w-246,Muted,12);
         }
