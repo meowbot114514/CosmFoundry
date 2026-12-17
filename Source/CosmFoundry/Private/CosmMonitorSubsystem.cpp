@@ -112,6 +112,7 @@ void UCosmMonitorSubsystem::SetLive(bool bActive)
 	bLive = bActive;
 	if (bLive)
 	{
+		UE_LOG(LogTemp, Display, TEXT("CosmMonitor: live pid=%u"), FPlatformProcess::GetCurrentProcessId());
 		CosmLive::Attach();
 		CosmLive::ReadTotals(Previous);
 		FMemory::Memcpy(PriorTick, Previous, sizeof(Previous));
@@ -208,12 +209,20 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 	{
 		bInitial = false;
 		if (FParse::Param(FCommandLine::Get(),TEXT("CosmMonitorObjects"))) { Objects(true); }
-		if (FParse::Param(FCommandLine::Get(),TEXT("CosmMonitor"))) { Toggle(); }
+		if (FParse::Param(FCommandLine::Get(),TEXT("CosmMonitor"))) { bWantPanel = true; }
 		if (FParse::Param(FCommandLine::Get(),TEXT("CosmMonitorRecord"))) { Record(); }
 		if (!bRestored && FParse::Param(FCommandLine::Get(),TEXT("CosmMissions")))
 		{
 			for (int32 I=0; I<Runtime.Tasks.Num(); ++I) { if (Runtime.Tasks[I].RequiresId.IsEmpty()) { Run(I); } }
 		}
+	}
+	// The panel needs a viewport, which does not exist on the first tick; a one-shot
+	// toggle at startup therefore failed silently and the -CosmMonitor switch did
+	// nothing. Keep trying until it takes.
+	if (bWantPanel && !Panel.IsValid())
+	{
+		Toggle();
+		if (Panel.IsValid()) { bWantPanel = false; }
 	}
 	if (bGpuRequested && Wall >= NextGpu && World->GetFirstPlayerController())
 	{
@@ -265,9 +274,25 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 	COSM_LIVE(Objectives);
 	auto* Clock = World->GetSubsystem<UCosmTimeSubsystem>();
 	auto* PC = Cast<ACosmPlayerController>(World->GetFirstPlayerController());
-	if (!Clock || !PC) { return; }
-	const double Now = Clock->GetUniverseTime();
+	// A missing clock or controller is not a reason to publish nothing: a title
+	// screen, a loading world or a menu has neither, and returning here left the
+	// monitor looking disconnected (no file, no epoch) exactly when a viewer
+	// starts up. Everything below the guard is optional.
+	const double Now = Clock ? Clock->GetUniverseTime() : 0.0;
 	TMap<FString,double> M;
+	if (!PC || !Clock)
+	{
+		M.Add(TEXT("warp"), 0.0);
+		M.Add(TEXT("no_controller"), 1.0);
+		View.Epoch = Now;
+		View.Metrics = MoveTemp(M);
+		View.Career = TEXT("Sandbox");
+		View.Vessel = TEXT("Observer");
+		View.Soi = TEXT("-");
+		NextPublish = Wall + 0.25;
+		Publish();
+		return;
+	}
 	M.Add(TEXT("map"),PC->IsMapMode());
 	M.Add(TEXT("eva"),PC->GetEvaVessel()!=nullptr);
 	M.Add(TEXT("warp"),Clock->GetEffectiveWarpRate());
@@ -486,7 +511,9 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 	}
 	if (bObjects && Wall>=NextScan) { ScanObjects(); }
 	Diagnose(Wall);
-	if (bRemote || bStream) { Publish(); }
+	// Publish whenever live, not only when a viewer pulses: otherwise a viewer that
+	// starts after the game never sees a file appear, and a fresh game looks dead.
+	if (bLive) { Publish(); }
 }
 
 void UCosmMonitorSubsystem::Objects(bool Enable)
@@ -748,8 +775,15 @@ void UCosmMonitorSubsystem::Publish()
 		auto& Files = IFileManager::Get();
 		Files.MakeDirectory(*FPaths::GetPath(Dest),true);
 		const FString Temp = Dest+TEXT(".tmp");
-		const bool Ok = FFileHelper::SaveStringToFile(Json,*Temp,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-			&& Files.Move(*Dest,*Temp,true,false,false,true);
+		const bool Saved = FFileHelper::SaveStringToFile(Json,*Temp,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		const bool Moved = Saved && Files.Move(*Dest,*Temp,true,false,false,true);
+		const bool Ok = Saved && Moved;
+		static TAtomic<int32> Reported{0};
+		if (Reported++ == 0)
+		{
+			UE_LOG(LogTemp, Display, TEXT("CosmMonitor: first telemetry write saved=%d moved=%d dest=%s"),
+				Saved ? 1 : 0, Moved ? 1 : 0, *Dest);
+		}
 		CosmLive::FinishJob(TraceId);
 		return Ok;
 	});

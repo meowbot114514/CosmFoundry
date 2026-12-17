@@ -134,6 +134,8 @@ private:
 	int32 BucketFrames = 0;
 	double NextGpu = 0;
 	bool bGpuRequested = false, bBenchmark = false;
+	/** A command-line request to open the panel, retried until the viewport exists. */
+	bool bWantPanel = false;
 	bool bRestored = false, bLive = false, bRemote = false, bInitial = true, bStream = false;
 	FString Directory;
 	TFuture<bool> Write;
