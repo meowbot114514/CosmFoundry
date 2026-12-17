@@ -2271,59 +2271,13 @@ namespace
 					}
 					if (bCanJump)
 					{
-						// Jump to the SOI entry, not to the planned arrival epoch. The plan
-						// says where the transfer should arrive, but the moment the craft
-						// actually enters the target sphere of influence can be much
-						// earlier; jumping past it leaves the vessel on a heliocentric
-						// conic that never meets the body again, and the transfer then sits
-						// in its coast phase forever.
-						double EntrySec = State.ActiveTransferPlan.ArrivalTimeSec;
-						FOrbitalElements CruiseElements;
-						FCosmBodyHandle CruiseParent;
-						FCosmBodyInfo TargetInfoSoi;
-						if (State.ActiveTransferPlan.CenterGM > 0.0
-							&& Vessel->GetOrbitElements(CruiseElements, CruiseParent)
-							&& Orbit->GetBodyInfo(State.ActiveTransferPlan.TargetBody, TargetInfoSoi))
-						{
-							const double ScanEndSec = State.ActiveTransferPlan.ArrivalTimeSec
-								+ FMath::Max(3600.0, 0.1 * FMath::Max(0.0, State.ActiveTransferPlan.ArrivalTimeSec - Now));
-							auto InsideSoi = [&](double SampleSec) -> bool
-							{
-								CosmKepler::FOrbitalState ShipState;
-								FCosmBodyInfo TargetState;
-								if (!CosmKepler::SolveState(CruiseElements, State.ActiveTransferPlan.CenterGM, SampleSec, ShipState)
-									|| !Orbit->GetBodyInfoAtTime(State.ActiveTransferPlan.TargetBody, SampleSec, TargetState))
-								{
-									return false;
-								}
-								return FVector::Dist(ShipState.PosM, TargetState.UniPosM) <= TargetState.SOIRadiusM;
-							};
-							constexpr int32 ScanSteps = 96;
-							for (int32 Step = 1; Step <= ScanSteps; ++Step)
-							{
-								const double SampleSec = Now + (ScanEndSec - Now) * Step / ScanSteps;
-								if (!InsideSoi(SampleSec))
-								{
-									continue;
-								}
-								double OutsideSec = Now;
-								double InsideSec = SampleSec;
-								for (int32 Refine = 0; Refine < 12; ++Refine)
-								{
-									const double MidSec = 0.5 * (OutsideSec + InsideSec);
-									if (InsideSoi(MidSec)) { InsideSec = MidSec; } else { OutsideSec = MidSec; }
-								}
-								EntrySec = InsideSec;
-								break;
-							}
-						}
-						const double ToArrivalSec = EntrySec - Now;
+						const double ToArrivalSec = State.ActiveTransferPlan.ArrivalTimeSec - Now;
 						const double MaxRate = UCosmTimeSubsystem::GetWarpRates().Num() > 0
 							? UCosmTimeSubsystem::GetWarpRates().Last() : 1.0;
 						if (ToArrivalSec > 600.0 && ToArrivalSec / FMath::Max(MaxRate, 1.0) > 8.0)
 						{
 							const double LeadSec = FMath::Clamp(ToArrivalSec * 0.02, 60.0, 3600.0);
-							const double TargetSec = EntrySec - LeadSec;
+							const double TargetSec = State.ActiveTransferPlan.ArrivalTimeSec - LeadSec;
 							Time->SetUniverseTime(TargetSec);
 							State.AutoTransferPhaseStartSec = TargetSec;
 							if (State.AutoSoiEntrySec >= 0.0) { State.AutoSoiEntrySec = TargetSec; }
