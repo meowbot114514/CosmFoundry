@@ -1153,10 +1153,18 @@ namespace
 		OutDepSec = BestDep;
 		OutArrSec = BestArr;
 		OutPeM = TargetPeM;
-		// The capture cost is reported as the arrival relative speed: a capture
-		// burn has to remove it, so it is the honest lower bound for that leg.
 		OutDepartureDvMps = BestDv;
-		OutCaptureDvMps = BestVInf;
+		// Capture cost is not the arrival relative speed: the burn happens deep in
+		// the moon gravity well, so the Oberth effect makes it much cheaper. Use the
+		// circularisation burn at the target periapsis instead, or the trip budget
+		// gate rejects windows the ship could actually fly.
+		{
+			const double CaptureRpM = FMath::Max(TargetPeM, 1.0);
+			const double VCirc = FMath::Sqrt(FMath::Max(Target.GM, 0.0) / CaptureRpM);
+			const double VArrival = FMath::Sqrt(FMath::Max(0.0,
+				BestVInf * BestVInf + 2.0 * FMath::Max(Target.GM, 0.0) / CaptureRpM));
+			OutCaptureDvMps = FMath::Max(0.0, VArrival - VCirc);
+		}
 		CosmTransferPlanner::FCosmMissionConic Conic;
 		if (CosmKepler::SolveState(
 				State.ActiveManeuverNode.ResultElements, Mu, BestArr, ResultArr)
@@ -1401,6 +1409,30 @@ namespace
 			return false;
 		}
 		Plan.RouteSummary = GetRouteSummary();
+		// Whole-trip budget gate. Per-burn checks come too late: by the time the
+		// capture is armed the departure has already spent the propellant that the
+		// capture needed, and the failure shows up as an unexplained wide orbit.
+		// Refuse the window here instead, while nothing has been burned.
+		{
+			const bool bLocalLeg = Plan.bLocalMoonTransfer;
+			const double TripCostMps = Plan.DepartureDeltaVMps + Plan.CaptureDeltaVMps;
+			const double AvailableMps = AvailableDeltaVMps(*Vessel);
+			const double BudgetMps = AvailableMps * 0.95;
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmAutoDiag: trip budget departure=%.0f capture=%.0f total=%.0f available=%.0f fits=%d"),
+				Plan.DepartureDeltaVMps, Plan.CaptureDeltaVMps, TripCostMps, AvailableMps,
+				(TripCostMps <= BudgetMps) ? 1 : 0);
+			if (!bLocalLeg && AvailableMps > 0.0 && TripCostMps > BudgetMps)
+			{
+				State.AutoTransferStatus = FString::Printf(
+					TEXT("Window needs %.0f m/s, ship has %.0f - waiting for a cheaper one"),
+					TripCostMps, AvailableMps);
+				UE_LOG(LogTemp, Warning, TEXT("CosmAuto: %s"), *State.AutoTransferStatus);
+				ShowMessage(State.AutoTransferStatus, FColor::Orange);
+				DisableAutoTransfer();
+				return false;
+			}
+		}
 		State.ActiveTransferPlan = Plan;
 		State.bAutoCenterNodeDone = false;
 		State.AutoDiagLastSoi = 0;
@@ -1456,7 +1488,31 @@ namespace
 					Plan.DepartureDeltaVMps, Plan.CaptureDeltaVMps, Plan.DepartureTimeSec - Now,
 					LambertDvMps, LambertCaptureMps, LocalDepSec - Now, bLambertReady ? 1 : 0,
 					AvailableDeltaVMps(*Vessel));
-				if (bLambertReady)
+				// The trip gate at leg start can only see the planner numbers, which for
+				// a local moon leg are not the ones actually flown: the Lambert design
+				// overrides them below. Decide here, where both costs exist, and only
+				// fly a solution the ship can pay for.
+				const double AvailableNowMps = AvailableDeltaVMps(*Vessel);
+				const double PlannerCostMps = Plan.DepartureDeltaVMps + Plan.CaptureDeltaVMps;
+				const double LambertCostMps = LambertDvMps + LambertCaptureMps;
+				const bool bPlannerFits = AvailableNowMps <= 0.0 || PlannerCostMps <= AvailableNowMps * 0.95;
+				const bool bLambertFits = bLambertReady
+					&& (AvailableNowMps <= 0.0 || LambertCostMps <= AvailableNowMps * 0.95);
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAutoDiag: local trip budget planner=%.0f(%d) lambert=%.0f(%d) available=%.0f"),
+					PlannerCostMps, bPlannerFits ? 1 : 0, LambertCostMps, bLambertFits ? 1 : 0,
+					AvailableNowMps);
+				if (!bPlannerFits && !bLambertFits)
+				{
+					State.AutoTransferStatus = FString::Printf(
+						TEXT("Window needs %.0f m/s, ship has %.0f - waiting for a cheaper one"),
+						FMath::Min(PlannerCostMps, LambertCostMps), AvailableNowMps);
+					UE_LOG(LogTemp, Warning, TEXT("CosmAuto: %s"), *State.AutoTransferStatus);
+					ShowMessage(State.AutoTransferStatus, FColor::Orange);
+					DisableAutoTransfer();
+					return false;
+				}
+				if (bLambertFits)
 				{
 					bLocalNodeReady = true;
 					Plan.DepartureTimeSec = LocalDepSec;
