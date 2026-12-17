@@ -1,4 +1,6 @@
 #include "CosmMonitorSubsystem.h"
+#include "CosmEvaCharacter.h"
+#include "CosmOriginSubsystem.h"
 #include "CosmCareerSubsystem.h"
 #include "CosmTerrainLODComponent.h"
 #include "CosmPlanetActor.h"
@@ -274,6 +276,53 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 	FString Soi = TEXT("-");
 	AVessel* Ship = Cast<AVessel>(PC->GetPawn());
 	if (!Ship) { Ship = PC->GetEvaVessel(); }
+	// On foot there is no vessel to take a reference body from, so read the body
+	// the astronaut is standing on. Without this the SOI field is blank for most
+	// of a surface session, which is exactly when it is most useful.
+	if (!Ship)
+	{
+		if (const ACosmEvaCharacter* Walker = Cast<ACosmEvaCharacter>(PC->GetPawn()))
+		{
+			if (const ACosmPlanetActor* Planet = Walker->GetSurfacePlanet())
+			{
+				if (UCosmOrbitSubsystem* WalkOrbit = World->GetSubsystem<UCosmOrbitSubsystem>())
+				{
+					FCosmBodyInfo WalkInfo;
+					if (WalkOrbit->GetBodyInfo(
+						WalkOrbit->FindSOIBody(Planet->GetUniversePosMeters()), WalkInfo))
+					{
+						Soi = WalkInfo.Name.ToString();
+						M.Add(TEXT("on_foot"), 1);
+						M.Add(TEXT("soi_radius_m"), WalkInfo.SOIRadiusM);
+						M.Add(TEXT("body_rotation_s"), WalkInfo.RotationPeriodSec);
+					}
+				}
+			}
+		}
+	}
+	// Any other pawn (map view, anchored camera, spectator) still has a position, and
+	// the body it is closest to inside their SOIs is what the panel should name.
+	if (Soi == TEXT("-"))
+	{
+		if (UCosmOrbitSubsystem* EyeballOrbit = World->GetSubsystem<UCosmOrbitSubsystem>())
+		{
+			if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
+			{
+				const AActor* Focus = Origin->GetFocusActor();
+				const FVector EyeWorldCm = Focus
+					? Focus->GetActorLocation()
+					: (PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : FVector::ZeroVector);
+				FCosmBodyInfo EyeInfo;
+				if (EyeballOrbit->GetBodyInfo(
+					EyeballOrbit->FindSOIBody(Origin->ToUniverseM(EyeWorldCm)), EyeInfo))
+				{
+					Soi = EyeInfo.Name.ToString();
+					M.Add(TEXT("soi_radius_m"), EyeInfo.SOIRadiusM);
+					M.Add(TEXT("body_rotation_s"), EyeInfo.RotationPeriodSec);
+				}
+			}
+		}
+	}
 	if (Ship)
 	{
 		Craft = Ship->GetName();
