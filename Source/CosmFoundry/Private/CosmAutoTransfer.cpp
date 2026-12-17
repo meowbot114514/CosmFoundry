@@ -2741,9 +2741,18 @@ namespace
 								continue;
 							}
 							FOrbitalElements Transfer;
-							if (CosmKepler::StateToElements(
+							// A candidate must be a bound transfer arc. Without this,
+							// an escape conic (e >= 1, negative semi-major axis) fell
+							// through the check and produced a craft leaving the system
+							// at tens of metres per second, hundreds of millions of
+							// kilometres out, with no way to arrive.
+							if (!CosmKepler::StateToElements(
 								VDep.PosM, L1, CenterInfo.GM, Dep, Transfer)
-								&& Transfer.SemiMajorAxisM > 0.0)
+								|| Transfer.SemiMajorAxisM <= 0.0
+								|| Transfer.Eccentricity >= 1.0)
+							{
+								continue;
+							}
 							{
 								const double Pe = Transfer.SemiMajorAxisM
 									* (1.0 - Transfer.Eccentricity);
