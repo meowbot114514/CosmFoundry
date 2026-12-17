@@ -224,11 +224,27 @@ namespace
 
 	void FCosmAutomaticTransfer::Advance()
 	{
+		{
+			// Phase heartbeat: a transfer that stops making progress leaves the
+			// orbit at whatever the last burn produced, so say which phase it sits in.
+			static double LastPhaseBeat = -1.0e9;
+			const double BeatNow = Time->GetUniverseTime();
+			if (State.bAutoTransferActive && BeatNow - LastPhaseBeat > 30.0)
+			{
+				LastPhaseBeat = BeatNow;
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAutoDiag: heartbeat phase=%d step=%d/%d nodeValid=%d burnActive=%d waiting=%d warpIdx=%d t=%.0f"),
+					State.AutoTransferPhase, State.ActiveRouteStep, State.ActiveRoute.Num(),
+					State.ActiveManeuverNode.bValid ? 1 : 0, State.bNodeBurnActive ? 1 : 0,
+					State.bNodeBurnWaiting ? 1 : 0, Time->GetWarpRateIndex(), BeatNow);
+			}
+		}
 		if (State.bAutoTransferBurn)
 		{
 			if (State.CompletedBurn)
 			{
 				const FString Error = MoveTemp(State.CompletedBurn->Error);
+				const double DeliveredMps = State.CompletedBurn->ProgressMps;
 				State.CompletedBurn.Reset();
 				State.bAutoTransferBurn = false;
 				State.ActiveManeuverNode = FCosmManeuverNode{};
@@ -238,6 +254,39 @@ namespace
 				if (!Error.IsEmpty())
 				{
 					UE_LOG(LogTemp, Warning, TEXT("CosmAutoDiag: burn finished with error: %s"), *Error);
+					// A stage that runs dry mid-burn stops a transfer that the ship can
+					// still finish: the next stage is full. Stage over and re-arm the
+					// shortfall in the same direction instead of giving up.
+					const double RemainingMps = State.NodeBurnTargetDv - DeliveredMps;
+					const FVector Direction = State.NodeBurnDirection;
+					if (RemainingMps > 5.0 && !Direction.IsNearlyZero()
+						&& AvailableDeltaVMps(*Vessel) > RemainingMps * 1.2
+						&& Vessel->GetCurrentStage() < Vessel->GetStats().StageThrustN.Num() - 1)
+					{
+						Vessel->StageVessel();
+						State.NodeBurnTargetDv = 0.0;
+						State.ActiveManeuverNode = FCosmManeuverNode();
+						const double ResumeTime = Time->GetUniverseTime() + 20.0;
+						if (RebuildManeuverNode(ResumeTime))
+						{
+							const FVector Dv = Direction * RemainingMps;
+							State.ActiveManeuverNode.ProgradeMps =
+								FVector::DotProduct(Dv, State.ActiveManeuverNode.Prograde);
+							State.ActiveManeuverNode.NormalMps =
+								FVector::DotProduct(Dv, State.ActiveManeuverNode.Normal);
+							State.ActiveManeuverNode.RadialMps =
+								FVector::DotProduct(Dv, State.ActiveManeuverNode.Radial);
+							if (RebuildManeuverNode(ResumeTime))
+							{
+								State.AutoTransferStatus = FString::Printf(
+									TEXT("STAGED FOR %.0f m/s REMAINING"), RemainingMps);
+								UE_LOG(LogTemp, Display,
+									TEXT("CosmAuto: staged over to finish %.0f m/s of the burn"), RemainingMps);
+								ExecuteAutoNode();
+								return;
+							}
+						}
+					}
 					DisableAutoTransfer();
 					State.AutoTransferStatus = Error;
 					ShowMessage(Error, FColor::Orange);
@@ -1201,6 +1250,11 @@ namespace
 
 	void FCosmAutomaticTransfer::DisableAutoTransfer()
 	{
+		// Why a transfer stopped is the only thing a failing leg does not say by
+		// itself: the orbit is left as whatever the last burn produced.
+		UE_LOG(LogTemp, Display, TEXT("CosmAutoDiag: transfer stopped status=%s phase=%d step=%d/%d fuel=%.0f"),
+			*State.AutoTransferStatus, State.AutoTransferPhase, State.ActiveRouteStep,
+			State.ActiveRoute.Num(), Vessel->GetTotalActiveFuelKg());
 		if (State.bNodeBurnActive)
 		{
 			Control.CancelNodeBurn(Vessel, true);
