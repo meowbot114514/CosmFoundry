@@ -716,6 +716,12 @@ void UCosmMonitorSubsystem::Publish()
 	FString Json;
 	FJsonSerializer::Serialize(Data,TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Json));
 	const FString Dest = Directory / FString::Printf(TEXT("live-%u.json"),Pid);
+	// One write at a time. Two publishes can otherwise overlap on the same
+	// Dest.tmp and one Move can land on a file the other is still writing, so a
+	// viewer occasionally reads a torn sample. Skipping the publish while the
+	// previous write is in flight also bounds disk churn to what the disk can
+	// actually retire instead of queueing four writes a second regardless.
+	if (Write.IsValid() && !Write.IsReady()) { return; }
 	WriteTrace = CosmLive::Submit(GetWorld()->GetUniqueID(),TEXT("Telemetry"));
 	Write = Async(EAsyncExecution::ThreadPool,[TraceId = WriteTrace,Dest,Json=MoveTemp(Json)]()
 	{
