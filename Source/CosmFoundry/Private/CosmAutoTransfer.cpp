@@ -123,7 +123,11 @@ namespace
 		{
 			UE_LOG(LogTemp, Warning, TEXT("CosmWarpReq: owns=%d index=%d"), bOwnsWarp ? 1 : 0, Index);
 		}
-		if (bOwnsWarp)
+		// Ownership is granted by the player controller and is not held while an
+		// automatic transfer runs, which used to leave the transfer waiting for its
+		// own node at 1x: the clock barely advanced and every long leg timed out.
+		// A burn this transfer armed itself is its own job, so it may warp for it.
+		if (bOwnsWarp || (Index != 0 && State.bNodeBurnWaiting))
 		{
 			Time->SetWarpIndex(Index);
 		}
@@ -704,6 +708,10 @@ namespace
 		// Keep a margin: the ideal delta-v assumes no steering or gravity loss, and a
 		// burn that only just fits ends short of its target instead of failing loudly.
 		const double AvailableForCapture = AvailableDeltaVMps(*Vessel) * 0.90;
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmAutoDiag: capture guard need=%.0f available=%.0f margin=0.90 fuel=%.0f wet=%.0f parentReturn=%d"),
+			Dv.Size(), AvailableForCapture, Vessel->GetTotalActiveFuelKg(),
+			Vessel->GetWetMassKg(), bParentReturn ? 1 : 0);
 		if (AvailableForCapture > 0.0 && Dv.Size() > AvailableForCapture)
 		{
 			OutMessage = FString::Printf(
@@ -2270,6 +2278,17 @@ namespace
 
 		if (State.AutoTransferPhase == 1)
 		{
+			{
+				static double LastPhaseDiag = -1.0e9;
+				if (Now - LastPhaseDiag > 30.0)
+				{
+					LastPhaseDiag = Now;
+					UE_LOG(LogTemp, Display,
+						TEXT("CosmAutoDiag: phase=1 nodeValid=%d nodeActive=%d waiting=%d soiEntry=%.0f now=%.0f"),
+						State.ActiveManeuverNode.bValid ? 1 : 0, State.bNodeBurnActive ? 1 : 0,
+						State.bNodeBurnWaiting ? 1 : 0, State.AutoSoiEntrySec, Now);
+				}
+			}
 			if (State.bNodeBurnActive)
 			{
 				return;
