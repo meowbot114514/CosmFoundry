@@ -2093,6 +2093,24 @@ namespace
 	void FCosmAutomaticTransfer::AdvanceAutoLeg()
 	{
 		COSM_ARCH_SCOPE_CAT(TEXT("AdvanceAutoLeg"), TEXT("AutoTransfer"));
+		// The last record of what the leg actually achieved: the final orbit of the
+		// leg is what the arrival assertions see, so log it before moving on.
+		{
+			FOrbitalElements LegElements;
+			FCosmBodyHandle LegParent;
+			FCosmBodyInfo LegSoi;
+			if (Vessel->GetOrbitElements(LegElements, LegParent)
+				&& Orbit->GetBodyInfo(LegParent, LegSoi)
+				&& LegElements.SemiMajorAxisM > 0.0 && LegElements.Eccentricity < 1.0)
+			{
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAutoDiag: leg done step=%d/%d soi=%s pe=%.1f km ap=%.1f km e=%.3f soiRadius=%.0f km"),
+					State.ActiveRouteStep + 1, State.ActiveRoute.Num(), *LegSoi.Name.ToString(),
+					(LegElements.SemiMajorAxisM * (1.0 - LegElements.Eccentricity) - LegSoi.SurfaceRadiusM) / 1000.0,
+					(LegElements.SemiMajorAxisM * (1.0 + LegElements.Eccentricity) - LegSoi.SurfaceRadiusM) / 1000.0,
+					LegElements.Eccentricity, LegSoi.SOIRadiusM / 1000.0);
+			}
+		}
 		++State.ActiveRouteStep;
 		State.bAutoCenterNodeDone = false;
 		State.AutoDiagLastSoi = 0;
@@ -2228,7 +2246,10 @@ namespace
 					&& Orbit->GetRootBodyHandle().IsValid()
 					&& RailParent == Orbit->GetRootBodyHandle();
 				const int32 DesiredIndex = bHeliocentric ? 8 : 6;
-				if (bOwnsWarp && Time->GetWarpRateIndex() < DesiredIndex)
+				// The same ownership rule as the burn wait: an automatic leg warps
+				// for its own cruise, otherwise the whole leg advances at 1x and the
+				// end game (SOI entry, capture, circularise) never finishes in time.
+				if ((bOwnsWarp || State.bAutoTransferActive) && Time->GetWarpRateIndex() < DesiredIndex)
 				{
 					RequestWarp(DesiredIndex);
 					UE_LOG(LogTemp, Display,
@@ -2828,6 +2849,13 @@ namespace
 				const double ApAltKm = (CapturedElements.SemiMajorAxisM
 					* (1.0 + CapturedElements.Eccentricity)
 					- CapturedSoi.SurfaceRadiusM) / 1000.0;
+				// Segment the arrival: this is the orbit right after the capture burn,
+				// before the raise and circularise steps run. Comparing it with the
+				// final orbit says which step adds the excess.
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAutoDiag: post-capture soi=%s pe=%.1f km ap=%.1f km e=%.3f soiRadius=%.0f km"),
+					*CapturedSoi.Name.ToString(), PeAltKm, ApAltKm,
+					CapturedElements.Eccentricity, CapturedSoi.SOIRadiusM / 1000.0);
 				bNeedsCircularize =
 					CapturedElements.Eccentricity >= 0.02
 					|| FMath::Abs(ApAltKm - PeAltKm) > 50.0;
