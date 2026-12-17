@@ -1274,6 +1274,7 @@ namespace
 		State.bAutoCenterNodeDone = false;
 		State.bAutoCaptureNodeCreated = false;
 		State.AutoCaptureRaiseCount = 0;
+		State.AutoMccAttempts = 0;
 		State.bAutoCircularizeForArrival = false;
 		State.bRouteLegEnroute = false;
 		State.bRouteEscapeHold = false;
@@ -1430,6 +1431,7 @@ namespace
 		State.bAutoCenterNodeDone = false;
 		State.bAutoCaptureNodeCreated = false;
 		State.AutoCaptureRaiseCount = 0;
+		State.AutoMccAttempts = 0;
 		State.bAutoCircularizeForArrival = false;
 		State.AutoTransferStatus = FString::Printf(
 			TEXT("ROUTE %s"), *GetRouteSummary());
@@ -1502,6 +1504,7 @@ namespace
 		State.AutoDiagLastSoi = 0;
 		State.bAutoCaptureNodeCreated = false;
 		State.AutoCaptureRaiseCount = 0;
+		State.AutoMccAttempts = 0;
 		State.bAutoCircularizeForArrival = false;
 		State.AutoSoiEntrySec = -1.0;
 		State.AutoManualRetrySec = -1.0;
@@ -2170,6 +2173,7 @@ namespace
 		State.AutoDiagLastSoi = 0;
 		State.bAutoCaptureNodeCreated = false;
 		State.AutoCaptureRaiseCount = 0;
+		State.AutoMccAttempts = 0;
 		State.bAutoCircularizeForArrival = false;
 		State.AutoSoiEntrySec = -1.0;
 		State.AutoManualRetrySec = -1.0;
@@ -2259,7 +2263,12 @@ namespace
 					const bool bCanJump = State.bAutoTransferActive
 						&& !State.bNodeBurnActive && !State.bNodeBurnWaiting
 						&& State.ActiveTransferPlan.bValid
-						&& State.ActiveTransferPlan.ArrivalTimeSec > 0.0;
+						&& State.ActiveTransferPlan.ArrivalTimeSec > 0.0
+						// Only an on-rails craft may be jumped over. Off rails the
+						// physics step would receive the whole jump as one DeltaTime,
+						// which integrates to a nonsense state - a craft flung hundreds
+						// of millions of kilometres out with almost no speed.
+						&& Vessel->IsOnRails();
 					static double LastCoastDiagSec = -1.0e9;
 					if (!bCanJump && Now - LastCoastDiagSec > 30.0)
 					{
@@ -2269,7 +2278,34 @@ namespace
 							bOwnsWarp ? 1 : 0, State.ActiveTransferPlan.bValid ? 1 : 0,
 							State.ActiveTransferPlan.ArrivalTimeSec, Now);
 					}
-					if (bCanJump)
+					// Jumping along an escape conic is meaningless: the craft is leaving
+					// the system, not travelling to the target, and every second of the
+					// jump just takes it further away. Only bound arcs may be jumped.
+					bool bBoundCruise = true;
+					{
+						FOrbitalElements JumpElements;
+						FCosmBodyHandle JumpParent;
+						if (State.ActiveTransferPlan.CenterGM > 0.0
+							&& Vessel->GetOrbitElements(JumpElements, JumpParent)
+							&& JumpParent == State.ActiveTransferPlan.CenterBody)
+						{
+							bBoundCruise = JumpElements.Eccentricity < 1.0;
+							if (!bBoundCruise)
+							{
+								static double LastEscapeLog = -1.0e9;
+								if (Now - LastEscapeLog > 120.0)
+								{
+									LastEscapeLog = Now;
+									UE_LOG(LogTemp, Warning,
+										TEXT("CosmAuto: cruise conic is not bound (e=%.3f) - the departure overshot the system and the transfer cannot arrive"),
+										JumpElements.Eccentricity);
+									ShowMessage(TEXT("AUTO TRANSFER: departure overshot - craft is escaping"), FColor::Orange);
+								}
+								State.AutoTransferStatus = TEXT("ESCAPE CONIC - TRANSFER CANNOT ARRIVE");
+							}
+						}
+					}
+					if (bCanJump && bBoundCruise)
 					{
 						const double ToArrivalSec = State.ActiveTransferPlan.ArrivalTimeSec - Now;
 						const double MaxRate = UCosmTimeSubsystem::GetWarpRates().Num() > 0
@@ -2277,7 +2313,10 @@ namespace
 						if (ToArrivalSec > 600.0 && ToArrivalSec / FMath::Max(MaxRate, 1.0) > 8.0)
 						{
 							const double LeadSec = FMath::Clamp(ToArrivalSec * 0.02, 60.0, 3600.0);
-							const double TargetSec = State.ActiveTransferPlan.ArrivalTimeSec - LeadSec;
+							// Never overshoot the arrival: a jump longer than the leg
+							// would put the craft past the encounter with nothing to do.
+							const double JumpCeilSec = State.ActiveTransferPlan.ArrivalTimeSec - LeadSec;
+							const double TargetSec = FMath::Min(JumpCeilSec, Now + FMath::Max(0.0, ToArrivalSec - LeadSec));
 							Time->SetUniverseTime(TargetSec);
 							State.AutoTransferPhaseStartSec = TargetSec;
 							if (State.AutoSoiEntrySec >= 0.0) { State.AutoSoiEntrySec = TargetSec; }
@@ -2855,6 +2894,64 @@ namespace
 					FColor(120, 235, 180));
 				ExecuteAutoNode();
 				return;
+			}
+
+			// Sibling leg, centre burn already flown: check that this coast still
+			// reaches the target SOI. The plan is a two-body conic and the flown
+			// state is not exactly the planned one, so at scale the craft can sail
+			// past the encounter by millions of seconds with no way back. Re-design
+			// the centre burn from where the craft actually is, a bounded number of
+			// times, instead of coasting forever.
+			if (State.bAutoCenterNodeDone
+				&& !State.ActiveTransferPlan.bLocalMoonTransfer
+				&& !State.ActiveTransferPlan.bTargetIsCenter
+				&& State.AutoMccAttempts < 4
+				&& Soi == State.ActiveTransferPlan.CenterBody)
+			{
+				FOrbitalElements CruiseElements;
+				FOrbitalElements TargetElements;
+				FCosmBodyHandle CruiseParent;
+				FCosmBodyInfo CenterInfo;
+				if (Orbit->GetBodyInfo(State.ActiveTransferPlan.CenterBody, CenterInfo)
+					&& Orbit->GetBodyElements(PlanTarget.Handle, TargetElements)
+					&& Vessel->GetOrbitElements(CruiseElements, CruiseParent)
+					&& CruiseParent == State.ActiveTransferPlan.CenterBody
+					&& CenterInfo.GM > 0.0)
+				{
+					const double ScanEnd = FMath::Max(
+						State.ActiveTransferPlan.ArrivalTimeSec, Now + 3600.0) + 3600.0;
+					double ClosestM = TNumericLimits<double>::Max();
+					double ClosestSec = Now;
+					constexpr int32 Steps = 64;
+					for (int32 Step = 0; Step <= Steps; ++Step)
+					{
+						const double SampleSec = Now + (ScanEnd - Now) * Step / Steps;
+						CosmKepler::FOrbitalState ShipAt;
+						CosmKepler::FOrbitalState TargetAt;
+						if (!CosmKepler::SolveState(CruiseElements, CenterInfo.GM, SampleSec, ShipAt)
+							|| !CosmKepler::SolveState(TargetElements, CenterInfo.GM, SampleSec, TargetAt))
+						{
+							continue;
+						}
+						const double DistM = FVector::Dist(ShipAt.PosM, TargetAt.PosM);
+						if (DistM < ClosestM) { ClosestM = DistM; ClosestSec = SampleSec; }
+					}
+					const double SoiM = FMath::Max(PlanTarget.SOIRadiusM, PlanTarget.SurfaceRadiusM * 2.0);
+					if (ClosestM > 0.5 * SoiM)
+					{
+						++State.AutoMccAttempts;
+						State.bAutoCenterNodeDone = false;
+						State.AutoTransferPhase = 2;
+						UE_LOG(LogTemp, Warning,
+							TEXT("CosmAuto: coast misses %s by %.0f km (SOI %.0f km) - re-designing the centre burn (%d/4)"),
+							*PlanTarget.Name.ToString(), ClosestM / 1000.0, SoiM / 1000.0,
+							State.AutoMccAttempts);
+						ShowMessage(FString::Printf(
+							TEXT("AUTO MCC: coast misses %s by %.0f km - correcting"),
+							*PlanTarget.Name.ToString(), ClosestM / 1000.0), FColor(255, 200, 120));
+						return;
+					}
+				}
 			}
 
 			if (Soi == State.ActiveTransferPlan.TargetBody)

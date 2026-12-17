@@ -81,6 +81,8 @@ struct FCosmVesselFlightState
 	UPROPERTY() bool bAutoCenterNodeDone = false;
 	UPROPERTY() bool bAutoCaptureNodeCreated = false;
 	UPROPERTY() int32 AutoCaptureRaiseCount = 0;
+	/** Centre-burn re-designs taken because the coast missed the target SOI. */
+	UPROPERTY() int32 AutoMccAttempts = 0;
 	UPROPERTY() bool bAutoLegIsEscape = false;
 	UPROPERTY() FString AutoTransferStatus;
 	UPROPERTY() int32 AutoEccFixAttempts = 0;
