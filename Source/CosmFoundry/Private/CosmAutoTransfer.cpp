@@ -2165,6 +2165,49 @@ namespace
 			}
 			if (Vessel->IsOnRails())
 			{
+				// Cruise is analytic, so a long leg is a clock move rather than a
+				// wait: warping millions of seconds costs minutes of wall clock even
+				// at the top rate. Jump to shortly before the planned arrival and let
+				// the ordinary SOI-entry and capture logic finish the leg.
+				{
+					// Ownership of the warp rate is granted by the player controller and
+					// is not held during the transfer's own cruise; the jump is the
+					// transfer doing its job, so it needs the leg to be active and not
+					// mid-burn rather than warp ownership.
+					const bool bCanJump = State.bAutoTransferActive
+						&& !State.bNodeBurnActive && !State.bNodeBurnWaiting
+						&& State.ActiveTransferPlan.bValid
+						&& State.ActiveTransferPlan.ArrivalTimeSec > 0.0;
+					static double LastCoastDiagSec = -1.0e9;
+					if (!bCanJump && Now - LastCoastDiagSec > 30.0)
+					{
+						LastCoastDiagSec = Now;
+						UE_LOG(LogTemp, Display,
+							TEXT("CosmAutoDiag: coast no-jump ownsWarp=%d planValid=%d arrival=%.1f now=%.1f"),
+							bOwnsWarp ? 1 : 0, State.ActiveTransferPlan.bValid ? 1 : 0,
+							State.ActiveTransferPlan.ArrivalTimeSec, Now);
+					}
+					if (bCanJump)
+					{
+						const double ToArrivalSec = State.ActiveTransferPlan.ArrivalTimeSec - Now;
+						const double MaxRate = UCosmTimeSubsystem::GetWarpRates().Num() > 0
+							? UCosmTimeSubsystem::GetWarpRates().Last() : 1.0;
+						if (ToArrivalSec > 600.0 && ToArrivalSec / FMath::Max(MaxRate, 1.0) > 8.0)
+						{
+							const double LeadSec = FMath::Clamp(ToArrivalSec * 0.02, 60.0, 3600.0);
+							const double TargetSec = State.ActiveTransferPlan.ArrivalTimeSec - LeadSec;
+							Time->SetUniverseTime(TargetSec);
+							State.AutoTransferPhaseStartSec = TargetSec;
+							if (State.AutoSoiEntrySec >= 0.0) { State.AutoSoiEntrySec = TargetSec; }
+							State.AutoManualRetrySec = -1.0;
+							UE_LOG(LogTemp, Display,
+								TEXT("CosmAuto: jumped %.0f s to the arrival (lead %.0f s, %.1f s wall at max warp)"),
+								TargetSec - Now, LeadSec, ToArrivalSec / FMath::Max(MaxRate, 1.0));
+							ShowMessage(FString::Printf(TEXT("AUTO TRANSFER: jumped %.0f s to the arrival"),
+								TargetSec - Now), FColor(120, 235, 180));
+						}
+					}
+				}
 				// Deep space is defined as coasting on a heliocentric conic. The
 				// requested rate may go to x100000 there; the per-frame safety cap
 				// still throttles it near a body or a target SOI.
