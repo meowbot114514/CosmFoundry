@@ -301,6 +301,14 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 	}
 	if (!State.bNodeBurnIgnitionSet)
 	{
+		// Ignition snapshot: the capture model predicts the burn from nominal thrust
+		// and mass, so record what the ship actually has when the flame lights.
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmBurnDiag: ignition targetDv=%.0f direction=(%.3f,%.3f,%.3f) thrust=%.0f mass=%.0f stage=%d fuel=%.0f t=%.1f"),
+			State.NodeBurnTargetDv, State.NodeBurnDirection.X, State.NodeBurnDirection.Y,
+			State.NodeBurnDirection.Z, Vessel.MaxThrustN, Vessel.GetWetMassKg(),
+			Vessel.GetCurrentStage(), Vessel.GetCurrentStageFuelKg(),
+			Vessel.GetStateUniverseTimeSec());
 		State.NodeBurnStartVel = Velocity;
 		if (State.NodeBurnEngineBaselineMps) { State.NodeBurnEngineBaselineMps = Vessel.GetEngineDeltaVMps(); }
 		State.bNodeBurnIgnitionSet = true;
@@ -317,6 +325,11 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 	const bool bFlameout = !CosmCheats::bInfiniteFuel && Vessel.GetVesselDefinition() && Vessel.GetCurrentStageFuelKg() <= 0.0;
 	if (bDelivered || bFlameout)
 	{
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmBurnDiag: complete progress=%.1f total=%.1f delivered=%d elapsed=%.1f t=%.1f"),
+			Progress, Total, bDelivered ? 1 : 0,
+			Vessel.GetStateUniverseTimeSec() - State.NodeBurnIgnitionTime,
+			Vessel.GetStateUniverseTimeSec());
 		State.CompletedBurn = FCosmNodeBurnOutcome{MoveTemp(State.NodeBurnFollowUpStages), Progress, State.NodeBurnTargetDv, Total,
 			bDelivered ? FString() : FString(TEXT("Stage propellant depleted before the requested delta-v"))};
 		ResetBurn(Vessel, State, true);

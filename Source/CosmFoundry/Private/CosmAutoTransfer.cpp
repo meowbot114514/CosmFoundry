@@ -697,6 +697,19 @@ namespace
 			(RPe - Moon.SurfaceRadiusM) / 1000.0,
 			(CaptureApR - Moon.SurfaceRadiusM) / 1000.0,
 			Dv.Size());
+		// A capture the ship cannot pay for does not fail loudly today: the burn runs
+		// the stage dry, delivers less than requested and leaves a wide orbit that
+		// silently exits the SOI. Refuse it instead, so the transfer reports a budget
+		// problem rather than an unexplained orbit.
+		const double AvailableForCapture = AvailableDeltaVMps(*Vessel);
+		if (AvailableForCapture > 0.0 && Dv.Size() > AvailableForCapture)
+		{
+			OutMessage = FString::Printf(
+				TEXT("Capture needs %.0f m/s but only %.0f m/s remain - wait for a cheaper window"),
+				Dv.Size(), AvailableForCapture);
+			UE_LOG(LogTemp, Warning, TEXT("CosmAuto: %s"), *OutMessage);
+			return false;
+		}
 
 		State.ActiveManeuverNode = FCosmManeuverNode();
 		if (!RebuildManeuverNode(NodeTime))
