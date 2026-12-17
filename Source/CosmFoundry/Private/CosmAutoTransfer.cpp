@@ -671,7 +671,14 @@ namespace
 				return true;
 			};
 			double ExecutedApM = 0.0;
-			if (RunBurn(Dv, ExecutedApM) && ExecutedApM > CaptureApR * 1.01)
+			const bool bPredicted = RunBurn(Dv, ExecutedApM);
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmAutoDiag: capture prediction designAp=%.0f km predictedAp=%.0f km dv=%.0f m/s"),
+				(CaptureApR - Moon.SurfaceRadiusM) / 1000.0,
+				(bPredicted && ExecutedApM < TNumericLimits<double>::Max() / 2.0)
+					? (ExecutedApM - Moon.SurfaceRadiusM) / 1000.0 : -1.0,
+				Dv.Size());
+			if (bPredicted && ExecutedApM > CaptureApR * 1.01)
 			{
 				const double DesignedMps = Dv.Size();
 				for (int32 Pass = 0; Pass < 4 && ExecutedApM > CaptureApR * 1.005; ++Pass)
