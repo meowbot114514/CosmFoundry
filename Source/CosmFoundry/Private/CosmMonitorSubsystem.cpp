@@ -652,7 +652,32 @@ void UCosmMonitorSubsystem::Diagnose(double Wall)
 
 void UCosmMonitorSubsystem::Publish()
 {
-	if (Write.IsValid() && !Write.IsReady()) { return; }
+	{
+		static int64 EntryCount = 0;
+		++EntryCount;
+		if (EntryCount == 1 || (EntryCount % 120) == 0)
+		{
+			UE_LOG(LogTemp, Display, TEXT("CosmMonitor: publish #%lld epoch=%.1f writeValid=%d ready=%d"),
+				EntryCount, View.Epoch, Write.IsValid() ? 1 : 0,
+				(Write.IsValid() && Write.IsReady()) ? 1 : 0);
+		}
+	}
+	// A write must never wedge the pipeline. If one has been in flight for more
+	// than a couple of seconds (a stalled IO thread during world load, for example)
+	// abandon it and take the next sample, rather than returning here forever and
+	// leaving the viewer with no file at all.
+	if (Write.IsValid() && !Write.IsReady())
+	{
+		if (WriteStartWall > 0.0 && FPlatformTime::Seconds() - WriteStartWall > 2.0)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("CosmMonitor: abandoning a stalled telemetry write"));
+			Write.Reset();
+		}
+		else
+		{
+			return;
+		}
+	}
 	// Nothing new to say: at rest the epoch does not advance, so the four-a-second
 	// rewrite was pure disk churn. Keep a slow heartbeat so a viewer still sees a
 	// live file while the simulation is paused.
@@ -753,21 +778,12 @@ void UCosmMonitorSubsystem::Publish()
 	FString Json;
 	FJsonSerializer::Serialize(Data,TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Json));
 	const FString Dest = Directory / FString::Printf(TEXT("live-%u.json"),Pid);
-	// One write at a time. Two publishes can otherwise overlap on the same
-	// Dest.tmp and one Move can land on a file the other is still writing, so a
-	// viewer occasionally reads a torn sample. Skipping the publish while the
-	// previous write is in flight also bounds disk churn to what the disk can
-	// actually retire instead of queueing four writes a second regardless.
-	if (Write.IsValid() && !Write.IsReady()) { return; }
-	// Nothing new to say: at rest the epoch does not advance, so the four-a-second
-	// rewrite was pure disk churn. Keep a slow heartbeat so a viewer still sees a
-	// live file while the simulation is paused.
-	if (View.Epoch == LastWrittenEpoch && FPlatformTime::Seconds() - LastWriteWall < 5.0)
+	static int64 DispatchCount = 0;
+	if (++DispatchCount == 1 || (DispatchCount % 120) == 0)
 	{
-		return;
+		UE_LOG(LogTemp, Display, TEXT("CosmMonitor: dispatch #%lld to %s"), DispatchCount, *Dest);
 	}
-	LastWrittenEpoch = View.Epoch;
-	LastWriteWall = FPlatformTime::Seconds();
+	WriteStartWall = FPlatformTime::Seconds();
 	WriteTrace = CosmLive::Submit(GetWorld()->GetUniqueID(),TEXT("Telemetry"));
 	Write = Async(EAsyncExecution::ThreadPool,[TraceId = WriteTrace,Dest,Json=MoveTemp(Json)]()
 	{

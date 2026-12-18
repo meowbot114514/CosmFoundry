@@ -139,4 +139,6 @@ private:
 	bool bRestored = false, bLive = false, bRemote = false, bInitial = true, bStream = false;
 	FString Directory;
 	TFuture<bool> Write;
+	/** When the in-flight telemetry write started, so a stalled one can be abandoned. */
+	double WriteStartWall = 0.0;
 };
