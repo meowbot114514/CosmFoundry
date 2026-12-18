@@ -160,7 +160,11 @@ public:
 	double SplitHysteresis = 1.8;
 
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "1", ClampMax = "16"))
-	int32 ChunksBuiltPerFrame = 6;
+	// Uploading a mesh section is milliseconds of game thread. Six per frame showed
+	// up as a PQS spike above ten milliseconds whenever streaming caught up, and the
+	// section swap on that same frame is the visible flicker; two keeps the frame
+	// inside budget and lets the fringe fill in a few frames later.
+	int32 ChunksBuiltPerFrame = 2;
 
 	/** Build at most this many (coarse) collision twins per frame. */
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "0", ClampMax = "8"))

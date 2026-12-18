@@ -432,8 +432,13 @@ void ACosmPlanetActor::UpdateVisualState()
 					{
 						if (const AActor* LogFocus = LogOrigin->GetFocusActor())
 						{
-							const FVector Dir = (LogOrigin->ToUniverseM(LogFocus->GetActorLocation())
-								- GetUniversePosMeters()).GetSafeNormal();
+							// GetHeightMeters expects a body-fixed direction. Feeding it the
+							// un-rotated world direction sampled a different longitude, which
+							// is why the reported gap moved with the body spin instead of
+							// with the ground under the craft.
+							const FVector Dir = GetActorQuat().UnrotateVector(
+								(LogOrigin->ToUniverseM(LogFocus->GetActorLocation())
+									- GetUniversePosMeters()).GetSafeNormal());
 							if (!Dir.IsNearlyZero())
 							{
 								SampleRadiusM = PlanetDefinition->RadiusMeters + GetSampler()->GetHeightMeters(Dir);
