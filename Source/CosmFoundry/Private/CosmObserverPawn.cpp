@@ -71,7 +71,25 @@ void ACosmObserverPawn::Tick(float DeltaSeconds)
 	const FVector Local = AnchorDir * AnchorRadiusM;
 	const FVector UniM = Info.UniPosM + BodyQuat.RotateVector(Local);
 	SetActorLocation(Origin->ToWorldCm(UniM), false, nullptr, ETeleportType::TeleportPhysics);
-	SetActorRotation((BodyQuat * AnchorOrientation).Rotator(), ETeleportType::TeleportPhysics);
+
+	// The camera stays fixed on the planet but the view is steerable: accumulate the
+	// mouse delta into an offset relative to the anchor, so looking around works and
+	// the view still turns with the body instead of being snapped back every frame.
+	if (AController* LookController = GetController())
+	{
+		const FRotator Control = LookController->GetControlRotation();
+		if (bHaveLastControl)
+		{
+			LookOffset.Yaw += FRotator::NormalizeAxis(Control.Yaw - LastControlRotation.Yaw);
+			LookOffset.Pitch = FMath::Clamp(
+				LookOffset.Pitch + FRotator::NormalizeAxis(Control.Pitch - LastControlRotation.Pitch),
+				-80.0f, 80.0f);
+		}
+		LastControlRotation = Control;
+		bHaveLastControl = true;
+	}
+	const FQuat LookQuat = FRotator(LookOffset.Pitch, LookOffset.Yaw, 0.0f).Quaternion();
+	SetActorRotation((BodyQuat * AnchorOrientation * LookQuat).Rotator(), ETeleportType::TeleportPhysics);
 }
 
 namespace

@@ -43,5 +43,9 @@ protected:
 	FVector AnchorDir = FVector::ForwardVector;
 	double AnchorRadiusM = 0.0;
 	FQuat AnchorOrientation = FQuat::Identity;
+	/** Player look, relative to the anchored orientation, so the view rides the planet. */
+	FRotator LookOffset = FRotator::ZeroRotator;
+	FRotator LastControlRotation = FRotator::ZeroRotator;
+	bool bHaveLastControl = false;
 	TWeakObjectPtr<APawn> ReturnPawn;
 };
