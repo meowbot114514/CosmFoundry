@@ -6661,7 +6661,13 @@ double ACosmPlayerController::ComputeSafetyWarpCap(const AVessel& Vessel) const
 	State.AltitudeM = AltM;
 
 	FCosmVesselWarpLimits Limits;
-	Limits.MaxSettledGroundRate = SoiInfo.MaxSettledGroundWarpRate;
+	// A vessel watching the ground may not outrun the terrain: at the configured
+	// settled-ground rate (1000x) the surface sweeps past at 145 km/s and the
+	// quadtree cannot keep up, which is the fragmentation and shimmer. Colony
+	// views are a different focus and keep their own (unrestricted) rate.
+	Limits.MaxSettledGroundRate = FMath::Min(
+		SoiInfo.MaxSettledGroundWarpRate,
+		FMath::Max(SoiInfo.MaxAtmosphereWarpRate, 1.0));
 	Limits.MaxAtmosphereRate = SoiInfo.MaxAtmosphereWarpRate;
 	Limits.MaxSpaceRate = SoiInfo.MaxSpaceWarpRate;
 	Limits.SafeAltitudeM = SoiInfo.SafeWarpAltitudeM;
