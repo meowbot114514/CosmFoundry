@@ -2954,8 +2954,11 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 			/ FMath::Max(InertiaDiagonalLocalKgM2.GetAbsMax(), 1.0);
 		MaxRateRadPerSec = FMath::Min(MaxRateRadPerSec, 0.5 * HoldableRate);
 	}
+	// Bandwidth below the torque gain, so the slew settles instead of ringing. The
+	// ratio is the damping of the closed loop: zeta = 0.5*sqrt(K/k).
+	constexpr double SasSlewBandwidthRatio = 0.45;
 	const FVector RateCmd = CosmAttitude::RateCommand(
-		Error, MaxRateRadPerSec, DeltaSeconds);
+		Error, MaxRateRadPerSec, SasSlewBandwidthRatio / FMath::Max(DeltaSeconds, UE_DOUBLE_SMALL_NUMBER));
 
 	LastActuatorAuthority = BuildActuatorAuthority();
 	CosmAttitude::FCosmControlAuthority Authority;

@@ -43,7 +43,7 @@ void CosmAttitude::ToAxisAngle(const FQuat& Error, FVector& OutAxis, double& Out
 	OutAxis = FVector(Q.X, Q.Y, Q.Z) / SinHalf;
 }
 
-FVector CosmAttitude::RateCommand(const FQuat& Error, double MaxRateRadPerSec, double StepSec)
+FVector CosmAttitude::RateCommand(const FQuat& Error, double MaxRateRadPerSec, double AngleToRateGainPerSec)
 {
 	FVector Axis;
 	double AngleRad = 0.0;
@@ -53,10 +53,9 @@ FVector CosmAttitude::RateCommand(const FQuat& Error, double MaxRateRadPerSec, d
 		return FVector::ZeroVector;
 	}
 	double Rate = MaxRateRadPerSec;
-	if (StepSec > UE_DOUBLE_SMALL_NUMBER)
+	if (AngleToRateGainPerSec > UE_DOUBLE_SMALL_NUMBER)
 	{
-		// Never ask for more than the remaining angle in one step.
-		Rate = FMath::Min(Rate, AngleRad / StepSec);
+		Rate = FMath::Min(Rate, AngleRad * AngleToRateGainPerSec);
 	}
 	return Axis * Rate;
 }

@@ -35,7 +35,14 @@ namespace CosmAttitude
 	 * Dividing by the step makes the last substep land exactly on the target
 	 * instead of overshooting, which matches the legacy constant-rate slew.
 	 */
-	COSMVESSEL_API FVector RateCommand(const FQuat& Error, double MaxRateRadPerSec, double StepSec);
+	/**
+ * Angle error to rate command. The third argument is the closed-loop bandwidth,
+ * not the step length: passing 1/dt makes the rate loop chase a target that moves
+ * as fast as the torque loop can correct, which is a marginally damped double
+ * integrator and slews with several rings. A bandwidth below the torque gain
+ * gives the usual second-order response, damping ratio about 0.5*sqrt(K/k).
+ */
+COSMVESSEL_API FVector RateCommand(const FQuat& Error, double MaxRateRadPerSec, double AngleToRateGainPerSec);
 
 	/**
 	 * Inertia-scaled rate-error torque, clamped per axis by Authority.

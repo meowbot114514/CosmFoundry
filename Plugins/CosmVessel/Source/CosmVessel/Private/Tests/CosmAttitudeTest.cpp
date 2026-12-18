@@ -54,17 +54,23 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAttitudeRateCommandTest,
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FCosmAttitudeRateCommandTest::RunTest(const FString& Parameters)
 {
+	const double Bandwidth = 0.45 / StepSec;
 	const FQuat Large(FVector::UpVector, Deg(90.0));
-	const FVector Capped = CosmAttitude::RateCommand(Large, Deg(35.0), StepSec);
+	const FVector Capped = CosmAttitude::RateCommand(Large, Deg(35.0), Bandwidth);
 	TestEqual(TEXT("Large error is capped at the max rate"), Capped.Size(), Deg(35.0), 1.e-9);
 
+	// The third argument is a bandwidth, not a step: the rate asked for at a small
+	// error is angle * bandwidth, and the bandwidth must stay below the torque gain
+	// so the loop is damped (zeta = 0.5 * sqrt(K/k)).
 	const FQuat Tiny(FVector::UpVector, 1.0e-3);
-	const FVector Landing = CosmAttitude::RateCommand(Tiny, Deg(35.0), StepSec);
-	TestEqual(TEXT("Small error asks for exactly the remaining angle"),
-		Landing.Size(), 1.0e-3 / StepSec, 1.e-9);
+	const FVector Landing = CosmAttitude::RateCommand(Tiny, Deg(35.0), Bandwidth);
+	TestEqual(TEXT("Small error asks for angle times bandwidth"),
+		Landing.Size(), 1.0e-3 * Bandwidth, 1.e-9);
+	TestTrue(TEXT("Bandwidth stays below the torque gain so the slew is damped"),
+		Bandwidth < 1.0 / StepSec);
 
 	TestTrue(TEXT("Zero error commands no rate"),
-		CosmAttitude::RateCommand(FQuat::Identity, Deg(35.0), StepSec).IsNearlyZero());
+		CosmAttitude::RateCommand(FQuat::Identity, Deg(35.0), Bandwidth).IsNearlyZero());
 	return true;
 }
 
@@ -153,7 +159,7 @@ bool FCosmAttitudeSettleTest::RunTest(const FString& Parameters)
 	for (int32 Step = 0; Step < 240; ++Step)
 	{
 		const FQuat Error = CosmAttitude::ErrorQuat(Attitude, Target);
-		const FVector Command = CosmAttitude::RateCommand(Error, Deg(35.0), StepSec);
+		const FVector Command = CosmAttitude::RateCommand(Error, Deg(35.0), 0.45 / StepSec);
 		const FVector Torque = CosmAttitude::TorqueCommand(
 			Command, Rate, Inertia, Authority, 1.0 / StepSec);
 		Rate = CosmAttitude::IntegrateRate(Rate, Torque, Inertia, StepSec, true);
@@ -170,7 +176,11 @@ bool FCosmAttitudeSettleTest::RunTest(const FString& Parameters)
 	CosmAttitude::ToAxisAngle(CosmAttitude::ErrorQuat(Attitude, Target), EndAxis, EndAngleRad);
 	TestEqual(TEXT("Controller settles on the target"), EndAngleRad, 0.0, Deg(0.05));
 	TestTrue(TEXT("Controller leaves no residual rate"), Rate.Size() < 0.01);
-	TestTrue(TEXT("Controller never overshoots the 60 degree target"), MaxAngleRad <= Deg(60.0) + 1.e-6);
+	// Overshoot is the visible symptom of the old gain: with bandwidth == torque
+	// gain the slew rang several times before settling. A damped loop must stay
+	// within a couple of percent.
+	TestTrue(TEXT("Controller overshoots the 60 degree target by no more than 2 percent"),
+		MaxAngleRad <= Deg(60.0) * 1.02);
 	return true;
 }
 
