@@ -299,11 +299,16 @@ void ACosmPlanetActor::SetUniversePosMeters(const FVector& InUniM)
 
 void ACosmPlanetActor::SetUniverseRotation(const FQuat& Rotation)
 {
-	// Rotate the actor (not just SceneRoot): VAB site selection and colony
-	// placement read GetActorQuat() to map between world and planet-local
-	// directions, so the body's spin must be visible there. Lighting is owned
-	// by ACosmosLightingRig and no longer attached to this actor.
-	SetActorRotation(Rotation.GetNormalized());
+	// MoveComponent compares rotators at 1e-4 degrees. At 2000 km radius
+	// this can hold the surface still for 3.5 m, then jump an entire frame.
+	// The planet root is unparented. Publish even sub-tolerance rotations to
+	// the world transform and all its children before anyone samples the frame.
+	const FRotator Target = Rotation.GetNormalized().Rotator();
+	if (!SceneRoot->GetRelativeRotation().Equals(Target, 1.e-10))
+	{
+		SceneRoot->SetRelativeRotationExact(Target, false, nullptr, ETeleportType::TeleportPhysics);
+		SceneRoot->UpdateComponentToWorld(EUpdateTransformFlags::None, ETeleportType::TeleportPhysics);
+	}
 }
 
 FQuat ACosmPlanetActor::GetUniverseRotation() const

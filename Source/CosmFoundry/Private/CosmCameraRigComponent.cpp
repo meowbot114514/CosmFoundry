@@ -31,13 +31,15 @@ namespace
 		const UWorld* World = Vessel.GetWorld();
 		const UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 		FCosmBodyInfo Info;
-		if (!Orbit || !Orbit->GetBodyInfo(Orbit->FindSOIBody(Vessel.GetUniversePosMeters()), Info)
+		if (!Orbit || !Orbit->GetBodyInfo(Vessel.GetVelocityReferenceBody(), Info)
 			|| !Info.bHasSurface)
 		{
 			return false;
 		}
 
-		const FVector Rel = Vessel.GetUniversePosMeters() - Info.UniPosM;
+		// The controller can run before the pawn catches up to this frame's ephemeris.
+		FVector Rel, Velocity;
+		if (!Vessel.GetBodyRelativeState(Info.Handle, Rel, Velocity)) { return false; }
 		const double Dist = Rel.Size();
 		if (Dist < 1.0)
 		{
@@ -92,11 +94,12 @@ bool UCosmCameraRigComponent::RefreshCameraMode(
 		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
 	if (Time && Info.GM > 0.0 && Info.bHasSurface)
 	{
-		const FVector RelPos = Vessel.GetUniversePosMeters() - Info.UniPosM;
+		FVector RelPos, RelVelocity;
+		if (!Vessel.GetBodyRelativeState(Info.Handle, RelPos, RelVelocity)) { return false; }
 		FOrbitalElements Elements;
 		if (CosmKepler::StateToElements(
-			RelPos, Vessel.GetUniverseVelMps(), Info.GM,
-			Time->GetUniverseTime(), Elements)
+			RelPos, RelVelocity, Info.GM,
+			Vessel.GetStateUniverseTimeSec(), Elements)
 			&& Elements.Eccentricity < 1.0
 			&& Elements.SemiMajorAxisM > 0.0)
 		{

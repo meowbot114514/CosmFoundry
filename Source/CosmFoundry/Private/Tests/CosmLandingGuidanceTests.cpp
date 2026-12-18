@@ -13,6 +13,8 @@
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmTimeSubsystem.h"
+#include "CosmVabSubsystem.h"
+#include "CosmOriginSubsystem.h"
 #include "Misc/ScopeExit.h"
 
 using namespace CosmGameplayTest;
@@ -196,6 +198,12 @@ bool FCosmRotatingTerrain::RunTest(const FString& Parameters)
 			auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(Controller.GetWorld(), Data->Body.Handle);
 			if (!Planet || !Planet->GetTerrainLOD() || !Planet->GetTerrainLOD()->HasCompleteVisibleCoverage()) { return false; }
 			const auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+			const double Epoch = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime();
+			if (FMath::Abs(Ship.GetStateUniverseTimeSec() - Epoch) > 1.e-6)
+			{
+				this->AddError(FString::Printf(TEXT("Vessel trails rotating surface by %.6f s"), Epoch - Ship.GetStateUniverseTimeSec()));
+				return true;
+			}
 			// Check every frame while the patch set streams, including reused meshes.
 			TInlineComponentArray<UProceduralMeshComponent*> Meshes(Planet);
 			for (const auto* Mesh : Meshes)
@@ -216,6 +224,76 @@ bool FCosmRotatingTerrain::RunTest(const FString& Parameters)
 			return true;
 		}, 60.0);
 	}
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmPadStability, "CosmFoundry.Flight.Landing.PadStability", GameplayFlags)
+bool FCosmPadStability::RunTest(const FString& Parameters)
+{
+	struct FPadSamples
+	{
+		double StartSec = 0.0;
+		FVector FirstCm = FVector::ZeroVector;
+		double MaxDriftCm = 0.0;
+		double MaxStepCm = 0.0;
+		FVector PreviousCm = FVector::ZeroVector;
+		int32 Frames = 0;
+		int32 Contacts = 0;
+	};
+	auto Samples = MakeShared<FPadSamples>();
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("settling on the rotating equatorial launch pad"), [this, Samples](ACosmPlayerController& Controller)
+	{
+		auto& World = *Controller.GetWorld();
+		auto* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		if (!Vab->HasHangar() && !Vab->PlaceSunlitEquatorBase()) { return false; }
+		FCosmBodyInfo Home;
+		FVector Pad, Up, Forward;
+		if (!GetHomeBody(*this, World, Home) || !TestTrue(TEXT("Pad exists"), Vab->GetBasePadWorld(Pad, Up, Forward))) { return true; }
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const FVector Rel = World.GetSubsystem<UCosmOriginSubsystem>()->ToUniverseM(Pad) - Home.UniPosM;
+		const auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+		FCosmSurfaceSample Contact;
+		if (!TestTrue(TEXT("Pad surface"), Planet && CosmFlightSurface::SampleContact(
+			*Planet, Home.Handle, Home.UniverseTimeSec, Rel, Contact))) { return true; }
+		const FVector Position = Rel.GetSafeNormal() * (Contact.DatumRadiusM + Contact.GetSurfaceHeightM()
+			+ Ship.GetGroundContactClearanceM() + 0.04);
+		Ship.CutThrottle();
+		Ship.SetBodyRelativeState(Home.Handle, Position,
+			FVector::CrossProduct(UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(&World, Home.Handle), Position) - Up * 0.15);
+		Ship.AlignToLaunchPad(Up, Forward);
+		Ship.OnTerrainContact.AddLambda([Samples](AVessel&, FCosmBodyHandle, const FVector&, const FVector&) { ++Samples->Contacts; });
+		Samples->StartSec = Ship.GetStateUniverseTimeSec();
+		return true;
+	});
+	Scenario->AddStep(TEXT("measuring settled motion relative to the pad"), [this, Samples](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const double Elapsed = Ship.GetStateUniverseTimeSec() - Samples->StartSec;
+		if (Elapsed < 2.0) { return false; }
+		FVector Pad, Up, Forward;
+		if (!Controller.GetWorld()->GetSubsystem<UCosmVabSubsystem>()->GetBasePadWorld(Pad, Up, Forward)) { return false; }
+		const FVector Offset = FRotationMatrix::MakeFromXZ(Forward, Up).InverseTransformVector(Ship.GetActorLocation() - Pad);
+		if (Samples->Frames++ == 0)
+		{
+			Samples->FirstCm = Offset;
+			TestTrue(TEXT("The hull is still over the deck"), FVector2D(Offset.X, Offset.Y).Size() < 100.0);
+		}
+		else { Samples->MaxStepCm = FMath::Max(Samples->MaxStepCm, FVector::Dist(Offset, Samples->PreviousCm)); }
+		Samples->PreviousCm = Offset;
+		Samples->MaxDriftCm = FMath::Max(Samples->MaxDriftCm, FVector::Dist(Offset, Samples->FirstCm));
+		if (Elapsed < 6.0) { return false; }
+		AddInfo(FString::Printf(TEXT("Pad stability: %d samples, %.4f cm maximum drift, %d contacts"),
+			Samples->Frames, Samples->MaxDriftCm, Samples->Contacts));
+		AddInfo(FString::Printf(TEXT("Peak frame step %.5f cm, total displacement (cm) %s"), Samples->MaxStepCm,
+			*(Offset - Samples->FirstCm).ToString()));
+		TestTrue(TEXT("Settled hull stays within one centimetre of its pad position"), Samples->MaxDriftCm < 1.0 && Samples->Frames > 20);
+		TestTrue(TEXT("Sub-centimetre frame motion"), Samples->MaxStepCm < 0.1);
+		TestEqual(TEXT("One continuous contact"), Samples->Contacts, 1);
+		TestTrue(TEXT("Soft landing remains recoverable"), CosmFlightSurface::CanRecover(Ship));
+		return true;
+	}, 60.0);
 	AddCommand(Scenario);
 	return true;
 }

@@ -7,6 +7,7 @@
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "CosmPlanetSceneSubsystem.h"
 #include "CosmVabHangar.h"
 #include "CosmVesselActor.h"
 #include "Engine/StaticMesh.h"
@@ -118,6 +119,13 @@ bool ACosmEvaCharacter::InitializeAtHatch(AVessel& Ship, const FCosmBodyInfo& Bo
 	EpochSec = Body.UniverseTimeSec;
 	bOrbital = !Planet;
 	SurfacePlanet = Planet;
+	// The newly possessed suit starts at the hatch epoch, which can precede
+	// the first walking tick. Carry that first spin interval as well.
+	bHasSurfaceQuat = Planet && Planet->GetPlanetDefinition();
+	if (bHasSurfaceQuat)
+	{
+		SurfaceQuat = UCosmPlanetSceneSubsystem::GetEffectiveRotation(*Planet->GetPlanetDefinition(), EpochSec);
+	}
 	DepartedShip = &Ship;
 	GatherBarriers(Body);
 

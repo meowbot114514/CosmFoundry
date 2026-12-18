@@ -72,10 +72,17 @@ void ACosmVabHangar::Tick(float DeltaSeconds)
 			const AActor* BodyActor = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), AnchorBody);
 			const FQuat BodyQuat = BodyActor
 				? BodyActor->GetActorQuat() : FQuat::Identity;
+			const FRotator Orientation = (BodyQuat * AnchorBodyRelRot).Rotator();
 			SetActorLocationAndRotation(
 				Origin->ToWorldCm(Info.UniPosM + BodyQuat.RotateVector(AnchorBodyRelPosM)),
-				(BodyQuat * AnchorBodyRelRot).Rotator(),
-				false, nullptr, ETeleportType::TeleportPhysics);
+				Orientation, false, nullptr, ETeleportType::TeleportPhysics);
+			// The pad is 280 m from the root. Keep even tiny spin increments in
+			// the transform queried by the flight camera and deck contact code.
+			if (!Root->GetRelativeRotation().Equals(Orientation, 1.e-10))
+			{
+				Root->SetRelativeRotationExact(Orientation, false, nullptr, ETeleportType::TeleportPhysics);
+				Root->UpdateComponentToWorld(EUpdateTransformFlags::None, ETeleportType::TeleportPhysics);
+			}
 		}
 	}
 }

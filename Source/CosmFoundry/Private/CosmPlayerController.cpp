@@ -989,7 +989,15 @@ void ACosmPlayerController::UpdatePqsContact(float DeltaSeconds)
 	{
 		const UPlanetDefinition* PqsDef = Planet->GetPlanetDefinition();
 		FCosmSurfaceSample Surface;
-		if (!CosmFlightSurface::SampleContact(*Planet, Soi, Vessel->GetStateUniverseTimeSec(), RelPosM, Surface))
+		// Before the pawn ticks, its position can still belong to the previous
+		// epoch. Sample the same body-fixed footprint on the current scene.
+		FVector SamplePositionM = RelPosM;
+		if (PqsDef && Vessel->GetStateUniverseTimeSec() >= 0.0)
+		{
+			const FQuat AtVessel = UCosmPlanetSceneSubsystem::GetEffectiveRotation(*PqsDef, Vessel->GetStateUniverseTimeSec());
+			SamplePositionM = Planet->GetActorQuat().RotateVector(AtVessel.UnrotateVector(RelPosM));
+		}
+		if (!CosmFlightSurface::SampleContact(*Planet, Soi, Info.UniverseTimeSec, SamplePositionM, Surface))
 		{
 			return;
 		}

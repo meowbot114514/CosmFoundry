@@ -1232,7 +1232,7 @@ bool UCosmVabSubsystem::PlaceBaseHangarAtSelectedSite()
 					? BodyActor->GetActorQuat() : FQuat::Identity;
 				Base->SetBodyAnchor(
 					Body,
-					PosUniM - Info.UniPosM,
+					BodyQuat.UnrotateVector(PosUniM - Info.UniPosM),
 					BodyQuat.Inverse() * Rot.Quaternion());
 			}
 		}

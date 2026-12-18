@@ -155,23 +155,11 @@ int32 SCosmNavBall::OnPaint(
 	}
 
 	FVector BodyUp = FVector::UpVector;
-	if (UWorld* World = Vessel->GetWorld())
+	FVector RelativeM, VelocityMps;
+	if (Vessel->GetBodyRelativeState(Vessel->GetVelocityReferenceBody(), RelativeM, VelocityMps)
+		&& RelativeM.Normalize())
 	{
-		if (UCosmOrbitSubsystem* Orbit =
-			World->GetSubsystem<UCosmOrbitSubsystem>())
-		{
-			FCosmBodyInfo Info;
-			if (Orbit->GetBodyInfo(Orbit->FindSOIBody(
-				Vessel->GetUniversePosMeters()), Info))
-			{
-				const FVector Radial = (Vessel->GetUniversePosMeters()
-					- Info.UniPosM).GetSafeNormal();
-				if (!Radial.IsNearlyZero())
-				{
-					BodyUp = Radial;
-				}
-			}
-		}
+		BodyUp = RelativeM;
 	}
 
 	// Horizon and pitch ladder.

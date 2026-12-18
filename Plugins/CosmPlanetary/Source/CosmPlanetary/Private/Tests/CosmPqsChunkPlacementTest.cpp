@@ -114,6 +114,16 @@ bool FCosmPqsChunkPlacementTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	CheckPlacement();
+	// At high FPS the angular increment is smaller than the engine's usual
+	// rotator tolerance, but moves a vertex by tens of centimetres.
+	for (int32 Frame = 1; Frame <= 24; ++Frame)
+	{
+		const FQuat Spin(FVector::UpVector, 1.1 + Frame * 7.27e-5 / 240.0);
+		Planet->SetUniverseRotation(Spin);
+		const FVector Expected = Planet->GetActorLocation() + Spin.RotateVector(North.Mesh->GetRelativeLocation());
+		TestTrue(TEXT("A 240 Hz spin step moves the patch to its absolute target"),
+			North.Mesh->GetComponentLocation().Equals(Expected, 0.1));
+	}
 	return true;
 }
 

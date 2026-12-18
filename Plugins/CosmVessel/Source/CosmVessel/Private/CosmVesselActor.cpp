@@ -1984,6 +1984,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			// The planet moves on rails; carrying ManualRelPosM with its center
 			// keeps the vessel on the surface without controller teleports.
 			FCosmBodyInfo RestInfo;
+			const double PoseEpochSec = LastStateUniverseTimeSec;
 			// Advance on the universe clock, not on wall time. At 100x the world
 			// advances a hundred seconds per second; adding DeltaSeconds left the
 			// anchor epoch behind by the warp factor, so the parked craft drifted
@@ -2008,14 +2009,13 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 					if (!SurfaceAttachment.IsSet())
 					{
 						CosmAttachment::FCosmInertialState Current;
-						// ManualRelPosM is the integrator state at this epoch. UniPosM is
-						// one frame behind RestInfo, and on a fast body that offset alone
-						// is a hundred metres: enough to teleport the hull on wake.
+						// Capture at the pose epoch, then evaluate at the new clock time.
+						// Otherwise the first sleeping tick loses one full spin increment.
 						Current.RelPosM = ManualRelPosM;
 						Current.Attitude = GetActorQuat();
 						SurfaceAttachment = CosmAttachment::Capture(ManualBody, Current,
 							RestInfo.RotationPeriodSec, RestInfo.AxialTiltDeg,
-							LastStateUniverseTimeSec, FVector::ZeroVector);
+							PoseEpochSec >= 0.0 ? PoseEpochSec : LastStateUniverseTimeSec, FVector::ZeroVector);
 					}
 					const CosmAttachment::FCosmInertialState Attached =
 						CosmAttachment::Evaluate(*SurfaceAttachment,
@@ -2078,12 +2078,14 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		Info = NewInfo;
 	}
 
-	// A hull co-rotating over uneven ground keeps a contact plane sampled where it
-	// started: after a few kilometres of rotation the terrain underneath can be
-	// hundreds of metres higher or lower, and the clamp then holds the craft that
-	// far under the surface (or floating). Re-sample the ground as it travels.
-	if (bGroundContactValid && BodyAngularVelocity.SizeSquared() > 0.0
-		&& LastStateUniverseTimeSec - LastContactRadiusSampleSec > 0.25)
+	// The controller samples the full footprint including the deck every frame.
+	// Background ships alone need the periodic bare-terrain fallback. Never replace
+	// an authored pad plane, which co-rotates until SetGroundContact sees liftoff.
+	if (bGroundContactValid && !bHasLaunchPadSupport && !IsPlayerControlled()
+		&& BodyAngularVelocity.SizeSquared() > 0.0
+		&& LastStateUniverseTimeSec - LastContactRadiusSampleSec > 0.25
+		&& (!bTouchingTerrain || (ManualRelVelMps - FVector::CrossProduct(
+			BodyAngularVelocity, ManualRelPosM)).SizeSquared() > 0.25))
 	{
 		LastContactRadiusSampleSec = LastStateUniverseTimeSec;
 		const FString SampleBodyName = Info.Name.ToString();
@@ -2094,37 +2096,6 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				&& It->SampleSurface(ManualBody, LastStateUniverseTimeSec, ManualRelPosM, Fresh))
 			{
 				GroundContactRadiusM = Fresh.DatumRadiusM + Fresh.GetSurfaceHeightM();
-				break;
-			}
-		}
-	}
-	// Propulsion and translation advance over the same capped simulation slice.
-	// A launch pad is a fixed structure; on a spinning body the hull rides away
-	// from the spot the pad radius was sampled at, so the pin ends up metres below
-	// the ground. Hand the contact back to the terrain in that case.
-	// Only while parked: a co-rotating hull always looks stationary over the
-	// ground, so a speed test cannot tell "parked" from "just lifted off", and
-	// re-seating on the first powered frame is a teleport.
-	if (bHasLaunchPadSupport && BodyAngularVelocity.SizeSquared() > 0.0 && Throttle <= 0.0)
-	{
-		bHasLaunchPadSupport = false;
-		// Seat the hull on the terrain in the same frame. Dropping the pad pin and
-		// letting it fall the few metres onto the ground sets off the impact test,
-		// which cuts the throttle before the launch can even begin.
-		const FString SeatBodyName = Info.Name.ToString();
-		for (TActorIterator<ACosmPlanetActor> It(GetWorld()); It; ++It)
-		{
-			FCosmSurfaceSample Fresh;
-			if (It->GetPlanetDefinition() && It->GetPlanetDefinition()->DisplayName.ToString() == SeatBodyName
-				&& It->SampleSurface(ManualBody, LastStateUniverseTimeSec, ManualRelPosM, Fresh))
-			{
-				const double FreshRadiusM = Fresh.DatumRadiusM + Fresh.GetSurfaceHeightM();
-				const FVector Dir = ManualRelPosM.GetSafeNormal();
-				if (!Dir.IsNearlyZero())
-				{
-					ManualRelPosM = Dir * (FreshRadiusM + GroundContactOffsetM);
-				}
-				GroundContactRadiusM = FreshRadiusM;
 				break;
 			}
 		}

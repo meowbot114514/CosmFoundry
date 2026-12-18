@@ -484,6 +484,8 @@ public:
 			if (ManualRelPosM.SizeSquared() < FMath::Square(ReleaseRadiusM)) { return; }
 			bHasLaunchPadSupport = false;
 		}
+		// A supplied plane (including one restored from a save) is already fresh.
+		LastContactRadiusSampleSec = LastStateUniverseTimeSec;
 		GroundContactBody = Body;
 		GroundContactRadiusM = GroundRadiusM;
 		GroundContactOffsetM = ContactOffsetM;

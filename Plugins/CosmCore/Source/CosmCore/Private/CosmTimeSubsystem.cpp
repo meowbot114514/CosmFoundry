@@ -4,6 +4,7 @@
 #include "Performance/CosmPerf.h"
 
 #include "Stats/Stats.h"
+#include "Engine/World.h"
 
 namespace
 {
@@ -72,6 +73,19 @@ const TArray<double>& UCosmTimeSubsystem::GetWarpRates()
 void UCosmTimeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	// Tickable world subsystems normally run after actor physics. Advancing there
+	// puts the rotating terrain one frame ahead of its vessels and landing pads.
+	if (GetWorld()->IsGameWorld())
+	{
+		FWorldDelegates::OnWorldPreActorTick.AddWeakLambda(this,
+			[this](UWorld* World, ELevelTick TickType, float DeltaSeconds)
+			{
+				if (World == GetWorld() && TickType != LEVELTICK_TimeOnly && World->HasBegunPlay())
+				{
+					AdvanceAndGetDelta(DeltaSeconds);
+				}
+			});
+	}
 	LastStep = FCosmSimulationStep{};
 	WarpIndex = 0;
 	bWarpLocked = false;
@@ -113,6 +127,7 @@ void UCosmTimeSubsystem::SetUniverseTime(double NewTimeSec)
 
 void UCosmTimeSubsystem::Deinitialize()
 {
+	FWorldDelegates::OnWorldPreActorTick.RemoveAll(this);
 	StepAdvanced.Clear();
 	Super::Deinitialize();
 }
@@ -262,7 +277,7 @@ double UCosmTimeSubsystem::AdvanceAndGetDelta(float RealDeltaTime)
 
 void UCosmTimeSubsystem::Tick(float DeltaTime)
 {
-	AdvanceAndGetDelta(DeltaTime);
+	if (!GetWorld()->IsGameWorld()) { AdvanceAndGetDelta(DeltaTime); }
 }
 
 TStatId UCosmTimeSubsystem::GetStatId() const

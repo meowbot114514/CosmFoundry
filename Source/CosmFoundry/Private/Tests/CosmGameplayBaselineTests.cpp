@@ -1392,7 +1392,10 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 			const FVector ToHull = (Lander->Get()->GetStructureCenterWorldCm() - ViewWorldCm).GetSafeNormal();
 			TestTrue(TEXT("The initial EVA camera faces the ship"), (ViewRotation.Vector() | ToHull) > 0.90);
 			const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
-			*StartRelM = Origin->ToUniverseM(Exterior->Get()->GetActorLocation()) - Home.UniPosM;
+			const auto* SurfacePlanet = Exterior->Get()->GetSurfacePlanet();
+			if (!TestNotNull(TEXT("Walking reference body"), SurfacePlanet)) { return true; }
+			*StartRelM = SurfacePlanet->GetActorQuat().UnrotateVector(
+				Origin->ToUniverseM(Exterior->Get()->GetActorLocation()) - Home.UniPosM);
 		}
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
 		return true;
@@ -1409,7 +1412,10 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		}
 		const UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
 		const FVector RelM = Origin->ToUniverseM(Exterior->Get()->GetActorLocation()) - Home.UniPosM;
-		if (FVector::VectorPlaneProject(RelM - *StartRelM, StartRelM->GetSafeNormal()).Size() < 1.0)
+		const auto* SurfacePlanet = Exterior->Get()->GetSurfacePlanet();
+		if (!TestNotNull(TEXT("Current walking reference body"), SurfacePlanet)) { return true; }
+		const FVector FixedM = SurfacePlanet->GetActorQuat().UnrotateVector(RelM);
+		if (FVector::VectorPlaneProject(FixedM - *StartRelM, StartRelM->GetSafeNormal()).Size() < 1.0)
 		{
 			return false;
 		}
@@ -1506,7 +1512,11 @@ bool FCosmBaselineLandingAndEva::RunTest(const FString& Parameters)
 		// Possession is not guaranteed inside the action call, and the suit may still
 		// be settling after the jump, so keep asking until the pawn comes back
 		// instead of sampling the single frame that asked for it.
-		(void)BoardRequested;
+		if (!*BoardRequested && Exterior->IsValid())
+		{
+			*BoardRequested = true;
+			AddInfo(Exterior->Get()->GetStatus());
+		}
 		if (!Lander->IsValid() || Controller.GetPawn() != Lander->Get())
 		{
 			InvokeAction(*this, Controller, TEXT("ReturnToSurveyPawn"));
