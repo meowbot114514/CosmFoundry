@@ -164,7 +164,11 @@ function Get-ScenarioArgs {
         # No start-orbit override: the session places the hull on the terrain.
         # -CosmStartAlt puts the craft in a datum-relative orbit, which on a body
         # with 5 km mountains can spawn it inside one.
-        "daynight"  { return @() }
+        # The session does not place a hull on its own: without a start override the
+        # world stays in the 400 km observer state and nothing is possessed, so the
+        # scenario never reached the surface it is named for. Start 2 km up, which
+        # is the same probe the other ground scenarios use.
+        "daynight"  { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=2") }
         default    { return @() }
     }
 }
