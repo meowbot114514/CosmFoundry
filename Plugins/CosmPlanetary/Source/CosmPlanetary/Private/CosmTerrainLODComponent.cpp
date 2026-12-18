@@ -998,8 +998,13 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 
 	// Pooled chunks must inherit the same rotation as newly attached chunks.
 	MeshComp->SetRelativeLocationAndRotation(CenterRelCm, FQuat::Identity);
+	// Double buffer the section. A rebuild writes the inactive section and only then
+	// clears the one that was on screen, so the render thread never sees a chunk with
+	// no drawable section - the one-frame hole that reads as flicker while streaming.
+	const int32 PreviousSection = Existing ? Existing->ActiveSection : 0;
+	const int32 WriteSection = Existing ? (1 - PreviousSection) : 0;
 	MeshComp->CreateMeshSection_LinearColor(
-		0, Result.MeshData.Vertices, Result.MeshData.Triangles,
+		WriteSection, Result.MeshData.Vertices, Result.MeshData.Triangles,
 		Result.MeshData.Normals, Result.MeshData.UVs, VertexColors,
 		TArray<FProcMeshTangent>(), false);
 
@@ -1010,7 +1015,7 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 			: CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition()));
 	if (SurfaceMaterial)
 	{
-		MeshComp->SetMaterial(0, SurfaceMaterial);
+		MeshComp->SetMaterial(WriteSection, SurfaceMaterial);
 	}
 
 	FBox ExpectedBounds(ForceInit);
@@ -1037,6 +1042,11 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	Entry.Neighbors = Result.Neighbors;
 	Entry.bBuilt = true;
 	Entry.bHasSection = bHasSection;
+	Entry.ActiveSection = WriteSection;
+	if (Existing && PreviousSection != WriteSection)
+	{
+		MeshComp->ClearMeshSection(PreviousSection);
+	}
 	Entry.bBoundsMismatch = bBoundsMismatch;
 	if (!bReplacing)
 	{

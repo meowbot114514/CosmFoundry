@@ -71,6 +71,8 @@ struct FCosmChunkEntry
 	bool bBuilt = false;
 	bool bVisible = false;
 	bool bHasSection = false;
+	/** Section index that currently holds the live geometry (see the upload swap). */
+	int32 ActiveSection = 0;
 	bool bBoundsMismatch = false;
 	bool bCollisionBuilt = false;
 	uint64 LastAccessFrame = 0;
@@ -220,6 +222,12 @@ public:
 	int32 GetBuiltChunkCount() const { return Chunks.Num(); }
 
 	int32 GetFailedChunkCount() const { return FailedChunkBuilds; }
+	/** Section index holding this chunk's live geometry, or -1 when unknown. */
+	int32 GetChunkActiveSection(uint64 Key) const
+	{
+		const FCosmChunkEntry* Entry = Chunks.Find(static_cast<int64>(Key));
+		return Entry ? Entry->ActiveSection : -1;
+	}
 	int32 GetMeshUpdatesThisFrame() const { return MeshUpdatesThisFrame; }
 	int32 GetTotalVertexCount() const { return TotalVertices; }
 	int32 GetTotalTriangleCount() const { return TotalTriangles; }

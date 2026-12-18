@@ -89,8 +89,12 @@ bool FCosmPqsChunkPlacementTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Visual and collision centers coincide"),
 			NorthCenterRelCm.Equals(North.CollisionMesh->GetRelativeLocation(), ToleranceCm));
 
-		const FProcMeshSection& EastSection = *East.Mesh->GetProcMeshSection(0);
-		const FProcMeshSection& NorthSection = *North.Mesh->GetProcMeshSection(0);
+		// Rebuilt chunks keep their geometry in the section they last wrote, so read the
+		// active one instead of assuming index zero.
+		const int32 EastIdx = FMath::Max(0, Terrain.GetChunkActiveSection(EastEdge.Key()));
+		const int32 NorthIdx = FMath::Max(0, Terrain.GetChunkActiveSection(NorthEdge.Key()));
+		const FProcMeshSection& EastSection = *East.Mesh->GetProcMeshSection(EastIdx);
+		const FProcMeshSection& NorthSection = *North.Mesh->GetProcMeshSection(NorthIdx);
 		TestTrue(TEXT("Collision inherits the rotating surface"),
 			North.CollisionMesh->GetComponentQuat().Equals(Planet->GetActorQuat(), 1.e-7));
 		double MaxSeamErrorCm = 0.0;
