@@ -163,31 +163,37 @@ void UCosmOriginSubsystem::TickAfterOrbit(float DeltaTime)
 		return;
 	}
 
-	// Never move the world origin while the camera is close to the ground.
-	// A rebase here shifts every actor and the render scene in one frame; at
-	// contact the player is staring at nearby geometry and any actor/mapping
-	// mismatch is a visible jolt. LWC keeps 50 km coordinates precise enough.
-	// Skip routine rebases near the ground, but never let the correction build up
-	// without bound: suppressing it while the focus travels far means catching up
-	// with a single multi-thousand-kilometre shift, which moves every actor at
-	// once and reads as a fixed-frequency flicker. Past a runaway bound, rebase
-	// anyway - the shift is then at most that bound, not the whole drift.
+	// Near the ground the world origin is still moved, just with a tighter
+	// threshold. Leaving it fixed there was meant to avoid a jolt at contact, but it
+	// let world coordinates grow into the kilometres, where float32 vertex and actor
+	// positions no longer agree between neighbouring terrain chunks - the cracks and
+	// the shimmer seen at low altitude, absent from orbit where the origin is rebased
+	// routinely. A shift of a few kilometres moves every actor together, so it is
+	// seamless, and it keeps coordinates small enough to draw the ground cleanly.
+	// cosm.Origin.NearGroundThresholdM 0 restores the old behaviour.
+	static TAutoConsoleVariable<float> CVarNearGroundThresholdM(
+		TEXT("cosm.Origin.NearGroundThresholdM"), 3000.0f,
+		TEXT("Rebase threshold in metres while below 10 km clearance; 0 keeps the origin fixed near the ground."),
+		ECVF_Default);
+	const double NearGroundThresholdM = CVarNearGroundThresholdM.GetValueOnGameThread();
 	const double FocusMagnitudeCm = Focus ? Focus->GetActorLocation().Size() : 0.0;
 	constexpr double RunawayRebaseCm = 2.0e7; // 200 km
-	if (SurfaceClearanceM < 10000.0 && FocusMagnitudeCm < RunawayRebaseCm)
+	if (SurfaceClearanceM < 10000.0 && NearGroundThresholdM <= 0.0
+		&& FocusMagnitudeCm < RunawayRebaseCm)
 	{
 		return;
 	}
-
 	if (!Focus || !World)
 	{
 		return;
 	}
 
 	const FVector FocusWorldCm = Focus->GetActorLocation();
-	if (FMath::Abs(FocusWorldCm.X) < RebaseThresholdMeters * 100.0 &&
-		FMath::Abs(FocusWorldCm.Y) < RebaseThresholdMeters * 100.0 &&
-		FMath::Abs(FocusWorldCm.Z) < RebaseThresholdMeters * 100.0)
+	const double ThresholdM = (SurfaceClearanceM < 10000.0 && NearGroundThresholdM > 0.0)
+		? NearGroundThresholdM : RebaseThresholdMeters;
+	if (FMath::Abs(FocusWorldCm.X) < ThresholdM * 100.0 &&
+		FMath::Abs(FocusWorldCm.Y) < ThresholdM * 100.0 &&
+		FMath::Abs(FocusWorldCm.Z) < ThresholdM * 100.0)
 	{
 		return;
 	}
