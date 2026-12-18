@@ -209,6 +209,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LOD")
 	int32 GetQueuedBuildCount() const { return BuildQueue.Num(); }
 	int32 GetPendingBuildCount() const { return PendingBuilds.Num(); }
+	/** Leaves the current walk wants drawn, whether or not their mesh exists yet. */
+	int32 GetDisplayLeafCount() const { return DisplayLeaves.Num(); }
 	double GetLastWorkerMs() const { return LastWorkerMs; }
 	double GetLastQueueMs() const { return LastQueueMs; }
 	int32 GetBuiltChunkCount() const { return Chunks.Num(); }

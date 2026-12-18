@@ -116,10 +116,18 @@ void UCosmOriginSubsystem::TickAfterOrbit(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	// --- 1. frame drag: compensate the SOI body's on-rails motion ---
+	// Live switch: a frame drag moves the origin outside ApplyRebase, so anything
+	// placed earlier in the same frame is a frame behind. Setting this to 0 is the
+	// quickest way to tell whether a shimmer comes from the drag or from terrain.
+	static TAutoConsoleVariable<float> CVarFrameDrag(
+		TEXT("cosm.Origin.FrameDrag"), 1.0f,
+		TEXT("1 keeps the world origin tracking the SOI body (default), 0 disables the per-frame drag."),
+		ECVF_Default);
+	const bool bDragAllowedByCvar = CVarFrameDrag.GetValueOnGameThread() > 0.5f;
 	const bool bCapture = CosmPerf::IsCapturing();
 	const double DragStartSec = bCapture ? FPlatformTime::Seconds() : 0.0;
 	LastFrameDragM = 0.0;
-	if (bFrameBodyValid && bFrameDragEnabled)
+	if (bFrameBodyValid && bFrameDragEnabled && bDragAllowedByCvar)
 	{
 		const FVector DragDelta = FrameBodyUniM - LastFrameBodyUniM;
 		LastFrameDragM = DragDelta.Size();

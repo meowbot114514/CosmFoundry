@@ -415,12 +415,14 @@ void ACosmPlanetActor::UpdateVisualState()
 			const FString AltText = bFocusPlaced
 				? FString::Printf(TEXT("%.0f"), AltitudeM) : FString(TEXT("--"));
 			UE_LOG(LogTemp, Warning,
-				TEXT("CosmVis %s dist=%s alt=%s shellOnly=%d pqs=%d chunks=%d vis=%d shell=%d suppressed=%d nearSuppressed=%d arbiter=%d above=%d pqsStart=%.0f coverage=%d holes=%d"),
+				TEXT("CosmVis %s dist=%s alt=%s shellOnly=%d pqs=%d chunks=%d vis=%d desired=%d building=%d shell=%d suppressed=%d nearSuppressed=%d arbiter=%d above=%d pqsStart=%.0f coverage=%d holes=%d"),
 				PlanetDefinition ? *PlanetDefinition->DisplayName.ToString() : TEXT("?"),
 				*DistText, *AltText, bFarShellOnly ? 1 : 0,
 				bPqsAllowed ? 1 : 0,
 				Terrain ? Terrain->GetBuiltChunkCount() : -1,
 				Terrain ? Terrain->GetVisibleChunkCount() : -1,
+				Terrain ? Terrain->GetDisplayLeafCount() : -1,
+				Terrain ? Terrain->GetPendingBuildCount() : -1,
 				FarShell ? (FarShell->IsVisible() ? 1 : 0) : -1,
 				Terrain ? (Terrain->IsSuppressed() ? 1 : 0) : -1,
 				bNearTerrainSuppressed ? 1 : 0,
