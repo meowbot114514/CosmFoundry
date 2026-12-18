@@ -1351,11 +1351,20 @@ void UCosmTerrainLODComponent::ReleaseHiddenChunks()
 
 void UCosmTerrainLODComponent::EvictStaleChunks(int32 KeepAtMost)
 {
-	// Low-water mark: trimming to exactly the ceiling leaves the cache pinned there
-	// forever, one allocation away from another eviction pass.
+	// Low-water mark that also respects what is on screen. A fixed fraction of the
+	// ceiling ignored the visible set: at low altitude hundreds of chunks are
+	// visible, so the margin between the low-water mark and the visible count
+	// collapsed and chunks were released moments after they were needed again,
+	// which reads as the terrain breaking apart under the craft.
+	int32 VisibleChunks = 0;
+	for (const TPair<int64, FCosmChunkEntry>& Pair : Chunks)
+	{
+		if (Pair.Value.bVisible) { ++VisibleChunks; }
+	}
+	constexpr int32 KeepVisibleMargin = 400;
 	const int32 Target = KeepAtMost >= 0
 		? KeepAtMost
-		: FMath::RoundToInt32(MaxCachedChunks * 0.8);
+		: FMath::Max(FMath::RoundToInt32(MaxCachedChunks * 0.8), VisibleChunks + KeepVisibleMargin);
 	if (Chunks.Num() <= Target)
 	{
 		return;
@@ -1371,7 +1380,12 @@ void UCosmTerrainLODComponent::EvictStaleChunks(int32 KeepAtMost)
 	Candidates.Reserve(Chunks.Num());
 	for (const TPair<int64, FCosmChunkEntry>& Pair : Chunks)
 	{
-		if (!Pair.Value.bVisible)
+		// Grace period: a chunk that was visible within the last two seconds is
+		// about to be needed again on a moving craft, so dropping it now only buys
+		// a rebuild and a visible hole.
+		constexpr uint64 EvictGraceFrames = 120;
+		if (!Pair.Value.bVisible
+			&& FrameCounter > Pair.Value.LastAccessFrame + EvictGraceFrames)
 		{
 			Candidates.Add({ Pair.Key, Pair.Value.LastAccessFrame });
 		}
