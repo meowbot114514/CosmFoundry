@@ -765,7 +765,12 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 		return;
 	}
 
-	// 1) Upload completed worker results on the game thread.
+	// 1) Upload completed worker results on the game thread. Uploading a mesh
+	// section is milliseconds of game-thread work, and six of them in one frame is a
+	// visible hitch whenever the streaming catches up, so bound the pass by time as
+	// well as by count and let the rest spill into the next frames.
+	const double UploadStartSec = FPlatformTime::Seconds();
+	constexpr double UploadBudgetSec = 0.0025;
 	int32 Uploaded = 0;
 	for (auto It = PendingBuilds.CreateIterator(); It; ++It)
 	{
@@ -773,7 +778,8 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 		{
 			continue;
 		}
-		if (Uploaded >= Budget)
+		if (Uploaded >= Budget
+			|| (Uploaded > 0 && FPlatformTime::Seconds() - UploadStartSec > UploadBudgetSec))
 		{
 			break;
 		}
@@ -1362,7 +1368,11 @@ void UCosmTerrainLODComponent::EvictStaleChunks(int32 KeepAtMost)
 	{
 		if (Pair.Value.bVisible) { ++VisibleChunks; }
 	}
-	constexpr int32 KeepVisibleMargin = 400;
+	// Keep twice what is on screen. A fixed margin smaller than the visible set put
+	// the eviction line inside the working set: chunks were released and rebuilt
+	// every pass, which is both a game-thread spike (each rebuild uploads a mesh
+	// section) and a one-frame hole where the old section was already gone.
+	const int32 KeepVisibleMargin = FMath::Max(VisibleChunks, 400);
 	const int32 Target = KeepAtMost >= 0
 		? KeepAtMost
 		: FMath::Max(FMath::RoundToInt32(MaxCachedChunks * 0.8), VisibleChunks + KeepVisibleMargin);

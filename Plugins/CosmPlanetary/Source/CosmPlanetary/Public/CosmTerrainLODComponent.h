@@ -190,7 +190,7 @@ public:
 	 * mesh, so this is a memory budget in disguise: 5000 let a ground session sit
 	 * at thousands of chunks with only a few hundred visible and never evict.
 	 */
-	int32 MaxCachedChunks = 1200;
+	int32 MaxCachedChunks = 3000;
 
 	/** In-flight worker-thread mesh builds (separate from upload budget). */
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "1", ClampMax = "16"))
