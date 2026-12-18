@@ -419,8 +419,31 @@ void ACosmPlanetActor::UpdateVisualState()
 				? FString::Printf(TEXT("%.0f"), DistanceM) : FString(TEXT("--"));
 			const FString AltText = bFocusPlaced
 				? FString::Printf(TEXT("%.0f"), AltitudeM) : FString(TEXT("--"));
+			// Physics ground radius under the focus (what contact uses) next to the
+			// focus radius (what the camera follows). A gap between them that moves is
+			// the visual surface disagreeing with the collision surface.
+			const double FocusRadiusM = bFocusPlaced ? DistanceM : 0.0;
+			double SampleRadiusM = 0.0;
+			if (bFocusPlaced && PlanetDefinition && GetSampler())
+			{
+				if (const UWorld* LogWorld = GetWorld())
+				{
+					if (const UCosmOriginSubsystem* LogOrigin = LogWorld->GetSubsystem<UCosmOriginSubsystem>())
+					{
+						if (const AActor* LogFocus = LogOrigin->GetFocusActor())
+						{
+							const FVector Dir = (LogOrigin->ToUniverseM(LogFocus->GetActorLocation())
+								- GetUniversePosMeters()).GetSafeNormal();
+							if (!Dir.IsNearlyZero())
+							{
+								SampleRadiusM = PlanetDefinition->RadiusMeters + GetSampler()->GetHeightMeters(Dir);
+							}
+						}
+					}
+				}
+			}
 			UE_LOG(LogTemp, Warning,
-				TEXT("CosmVis %s dist=%s alt=%s shellOnly=%d pqs=%d chunks=%d vis=%d desired=%d building=%d shell=%d suppressed=%d nearSuppressed=%d arbiter=%d above=%d pqsStart=%.0f coverage=%d holes=%d"),
+				TEXT("CosmVis %s dist=%s alt=%s shellOnly=%d pqs=%d chunks=%d vis=%d desired=%d building=%d updates=%d sampleR=%.1f focusR=%.1f shell=%d suppressed=%d nearSuppressed=%d arbiter=%d above=%d pqsStart=%.0f coverage=%d holes=%d"),
 				PlanetDefinition ? *PlanetDefinition->DisplayName.ToString() : TEXT("?"),
 				*DistText, *AltText, bFarShellOnly ? 1 : 0,
 				bPqsAllowed ? 1 : 0,
@@ -428,6 +451,8 @@ void ACosmPlanetActor::UpdateVisualState()
 				Terrain ? Terrain->GetVisibleChunkCount() : -1,
 				Terrain ? Terrain->GetDisplayLeafCount() : -1,
 				Terrain ? Terrain->GetPendingBuildCount() : -1,
+				Terrain ? Terrain->GetMeshUpdatesThisFrame() : -1,
+				SampleRadiusM, FocusRadiusM,
 				FarShell ? (FarShell->IsVisible() ? 1 : 0) : -1,
 				Terrain ? (Terrain->IsSuppressed() ? 1 : 0) : -1,
 				bNearTerrainSuppressed ? 1 : 0,
