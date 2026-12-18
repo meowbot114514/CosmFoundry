@@ -296,10 +296,10 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 
 	const FVector PlanetUniM = Planet->GetUniversePosMeters();
 
-	// The two transforms share the current world origin. Their difference
-	// gives the body-relative focus used by the quadtree and collision range.
-	CurrentFocusRelM =
-		(Focus->GetActorLocation() - Planet->GetActorLocation()) / 100.0;
+	// Quad directions, cached centers and collision ranges all use body-fixed axes.
+	// Keep the translation anchor for distance calculations, undo the planet spin once.
+	CurrentFocusRelM = Planet->GetActorQuat().UnrotateVector(
+		Focus->GetActorLocation() - Planet->GetActorLocation()) / 100.0;
 	const FVector FocusUniM = PlanetUniM + CurrentFocusRelM;
 	const double PlanetRadiusM = Planet->GetPlanetDefinition()->RadiusMeters;
 	const double CamAltM = FMath::Max(CurrentFocusRelM.Size() - PlanetRadiusM, 100.0);
@@ -925,7 +925,7 @@ UProceduralMeshComponent* UCosmTerrainLODComponent::AcquireChunkMesh()
 		MeshComp->SetCastShadow(false);
 		GetOwner()->AddInstanceComponent(MeshComp);
 		MeshComp->AttachToComponent(
-			Planet->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
+			Planet->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
 		MeshComp->RegisterComponent();
 	}
 
@@ -990,7 +990,8 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	const TArray<FLinearColor>& VertexColors = bFlatColor
 		? DebugColors : Result.MeshData.Colors;
 
-	MeshComp->SetRelativeLocation(CenterRelCm);
+	// Pooled chunks must inherit the same rotation as newly attached chunks.
+	MeshComp->SetRelativeLocationAndRotation(CenterRelCm, FQuat::Identity);
 	MeshComp->CreateMeshSection_LinearColor(
 		0, Result.MeshData.Vertices, Result.MeshData.Triangles,
 		Result.MeshData.Normals, Result.MeshData.UVs, VertexColors,
@@ -1159,12 +1160,12 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 
 		GetOwner()->AddInstanceComponent(Collision);
 		Collision->AttachToComponent(
-			Planet->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
+			Planet->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
 		Collision->RegisterComponent();
 		Entry.CollisionMesh = Collision;
 	}
 
-	Collision->SetRelativeLocation(CenterRelCm);
+	Collision->SetRelativeLocationAndRotation(CenterRelCm, FQuat::Identity);
 	// Replacing section 0 also replaces the cooked collision body. This keeps
 	// physics and visuals on the same edge topology after a neighbour rebuild.
 	Collision->CreateMeshSection_LinearColor(

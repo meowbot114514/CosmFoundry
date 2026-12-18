@@ -122,6 +122,7 @@ void AVessel::RestoreSystemsState(const FCosmVesselSystemsState& State)
 	const auto* Time = GetWorld() ? GetWorld()->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
 	LastElectricalEpochSec = Time ? Time->GetUniverseTime() : -1.0;
 	PoweredRcsSec = 0.0;
+	PendingImpactFeedback.Reset();
 	bImpactDamage = State.bImpactDamage;
 	bStructuralFailure = State.bStructureLost || bImpactDamage;
 	HeatTempK = State.HullTemperatureK;

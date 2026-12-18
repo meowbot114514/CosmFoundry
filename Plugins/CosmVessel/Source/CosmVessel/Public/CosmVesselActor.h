@@ -217,6 +217,14 @@ public:
 	 */
 	const TOptional<FVector>& GetLastSurfaceContactMps() const { return LastSurfaceContactMps; }
 	double GetCrashToleranceMps() const { return CrashToleranceMps; }
+	/** The first destructive surface-relative velocity, consumed once for player feedback. */
+	bool TakeImpactFeedback(FVector& OutVelocityMps)
+	{
+		if (!PendingImpactFeedback.IsSet()) { return false; }
+		OutVelocityMps = PendingImpactFeedback.GetValue();
+		PendingImpactFeedback.Reset();
+		return true;
+	}
 	bool HasImpactDamage() const { return bImpactDamage; }
 	double GetImpactSpeedMps() const { return ImpactSpeedMps; }
 
@@ -575,10 +583,11 @@ protected:
 	void AdvanceElectricalBus(double UniverseTimeSec);
 	void ResetHullSystems();
 	void ApplyContactDamage(const FVector& IncomingMps);
-	void ResolveStructuralFailure(bool bOverheated);
+	void ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAccelLocalMps2 = FVector::ZeroVector);
 	TOptional<FVector> LastTerrainContactMps;
 	TOptional<FVector> LastSurfaceContactMps;
 	double CrashToleranceMps = 8.0;
+	TOptional<FVector> PendingImpactFeedback;
 	bool bImpactDamage = false;
 	double ImpactSpeedMps = 0.0;
 	void UpdateDebugHud(double AltM, const FCosmBodyInfo& Info);

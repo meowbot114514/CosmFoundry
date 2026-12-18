@@ -4,6 +4,11 @@
 #include "CosmBodyRotation.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmFlightSurface.h"
+#include "CosmDebris.h"
+#include "CosmTerrainLODComponent.h"
+#include "EngineUtils.h"
+#include "UnrealClient.h"
+#include "ProceduralMeshComponent.h"
 #include "CosmPlanetActor.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmSaveSubsystem.h"
@@ -19,6 +24,8 @@ namespace
 		FCosmBodyInfo Body;
 		FVector Site;
 		double InitialFuel = 0.0;
+		int32 InitialParts = 0;
+		double InitialMassKg = 0.0;
 		/** Universe epoch the site direction was captured at. */
 		double SiteEpochSec = 0.0;
 		CosmFlightSurface::FCoastContact Forecast;
@@ -57,6 +64,8 @@ namespace
 		Ship.SetSasMode(int32(ECosmVesselSasMode::Stability));
 		State.SiteEpochSec = Ship.GetStateUniverseTimeSec();
 		State.InitialFuel = Ship.GetFuelKg();
+		State.InitialParts = Ship.GetStructureGraph().NumParts();
+		State.InitialMassKg = Ship.GetWetMassKg();
 		return true;
 	}
 
@@ -162,6 +171,55 @@ bool FCosmAirLanding::RunTest(const FString& Parameters) { AddLandingScenario(*t
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMoonLanding, "CosmFoundry.Flight.Landing.Vacuum", GameplayFlags)
 bool FCosmMoonLanding::RunTest(const FString& Parameters) { AddLandingScenario(*this, TEXT("Dustmoon")); return true; }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRotatingTerrain, "CosmFoundry.Rendered.RotatingTerrain", GameplayFlags)
+bool FCosmRotatingTerrain::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender()) { return true; }
+	auto Data = MakeShared<FLandingScenarioState>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("descending over rotating terrain"), [this, Data](ACosmPlayerController& Controller)
+	{
+		if (!SetUpDescent(*this, Controller, HomeBodyName, 12300.0, 0.0, FVector(0, 0, -20), *Data)) { return true; }
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		// The root star is at the origin. Keep the test on the illuminated hemisphere.
+		const FVector Up = -Data->Body.UniPosM.GetSafeNormal();
+		const FVector Position = Up * (Data->Body.SurfaceRadiusM + 12300.0);
+		Ship.SetBodyRelativeState(Data->Body.Handle, Position,
+			FVector::CrossProduct(Ship.GetBodyAngularVelocityRadPerSec(), Position) - Up * 20.0);
+		Ship.AlignToLaunchPad(Up, FVector::UpVector);
+		return true;
+	});
+	for (int32 Sample = 1; Sample <= 2; ++Sample)
+	{
+		Scenario->AddStep(TEXT("checking PQS coverage and rotating visual axes"), [this, Data, Sample](ACosmPlayerController& Controller)
+		{
+			auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(Controller.GetWorld(), Data->Body.Handle);
+			if (!Planet || !Planet->GetTerrainLOD() || !Planet->GetTerrainLOD()->HasCompleteVisibleCoverage()) { return false; }
+			const auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+			// Check every frame while the patch set streams, including reused meshes.
+			TInlineComponentArray<UProceduralMeshComponent*> Meshes(Planet);
+			for (const auto* Mesh : Meshes)
+			{
+				if (!Mesh->IsVisible() || Mesh->GetAttachParent() != Planet->GetRootComponent()) { continue; }
+				const FVector ExpectedCm = Planet->GetActorTransform().TransformPosition(Mesh->GetRelativeLocation());
+				if (!Mesh->GetComponentQuat().Equals(Planet->GetActorQuat(), 1.e-7)
+					|| !Mesh->GetComponentLocation().Equals(ExpectedCm, 0.1))
+				{
+					this->AddError(FString::Printf(TEXT("Terrain moved outside the planet frame: %s"), *Mesh->GetName()));
+					return true;
+				}
+			}
+			if (Ship.GetStateUniverseTimeSec() - Data->SiteEpochSec < Sample * 3.0) { return false; }
+			TestTrue(TEXT("Ground patches are visible"), Planet->GetTerrainLOD()->GetVisibleChunkCount() > 0);
+			TestEqual(TEXT("No visible empty terrain mesh"), Planet->GetTerrainLOD()->GetVisibleWithoutSectionCount(), 0);
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("RotatingTerrain%d"), Sample), false, false);
+			return true;
+		}, 60.0);
+	}
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmHardLanding, "CosmFoundry.Flight.Landing.HardContact", GameplayFlags)
 bool FCosmHardLanding::RunTest(const FString& Parameters)
 {
@@ -191,6 +249,10 @@ bool FCosmHardLanding::RunTest(const FString& Parameters)
 			&& Task->ContactVelocityMps.Equals(*Data->ImpactVelocityMps, 1.e-8));
 		TestEqual(TEXT("Failed landing releases engine control"), Ship.GetThrottle(), 0.0);
 		TestTrue(TEXT("Destructive contact damages the hull"), Ship.HasImpactDamage());
+		TestTrue(TEXT("Impact severs an attached branch and retains a hull"),
+			Ship.GetStructureGraph().NumParts() > 0 && Ship.GetStructureGraph().NumParts() < Data->InitialParts);
+		TestTrue(TEXT("Detached hardware exists in the world"), static_cast<bool>(TActorIterator<ACosmDebris>(Controller.GetWorld())));
+		TestTrue(TEXT("Separated mass leaves the survivor"), Ship.GetWetMassKg() < Data->InitialMassKg);
 		TestFalse(TEXT("Damaged hull loses electrical power"), Ship.HasElectricalPower());
 		TestFalse(TEXT("Automatic crash cannot be recovered"), CosmFlightSurface::CanRecover(Ship));
 		return true;

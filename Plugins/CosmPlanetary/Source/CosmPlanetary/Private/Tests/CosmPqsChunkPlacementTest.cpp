@@ -58,6 +58,7 @@ bool FCosmPqsChunkPlacementTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		Planet->SetUniversePosMeters(UploadPlanetUniM);
+		Planet->SetUniverseRotation(FQuat(FVector::UpVector, bRebuild ? 1.1 : (Quad.Face == EastEdge.Face ? 0.3 : 0.8)));
 		(*Pending)->Future.Wait();
 		const int32 UpdatesBeforeUpload = Terrain.MeshUpdatesTotal;
 		Terrain.ProcessBuildQueue(1);
@@ -90,6 +91,8 @@ bool FCosmPqsChunkPlacementTest::RunTest(const FString& Parameters)
 
 		const FProcMeshSection& EastSection = *East.Mesh->GetProcMeshSection(0);
 		const FProcMeshSection& NorthSection = *North.Mesh->GetProcMeshSection(0);
+		TestTrue(TEXT("Collision inherits the rotating surface"),
+			North.CollisionMesh->GetComponentQuat().Equals(Planet->GetActorQuat(), 1.e-7));
 		double MaxSeamErrorCm = 0.0;
 		for (int32 I = 0; I <= GridRes; ++I)
 		{
@@ -98,7 +101,8 @@ bool FCosmPqsChunkPlacementTest::RunTest(const FString& Parameters)
 			const FVector NorthVertexRelCm = NorthCenterRelCm
 				+ NorthSection.ProcVertexBuffer[GridRes * (GridRes + 1) + I].Position;
 			MaxSeamErrorCm = FMath::Max(MaxSeamErrorCm,
-				FVector::Dist(EastVertexRelCm, NorthVertexRelCm));
+				FVector::Dist(East.Mesh->GetComponentTransform().TransformPosition(EastVertexRelCm - EastCenterRelCm),
+					North.Mesh->GetComponentTransform().TransformPosition(NorthVertexRelCm - NorthCenterRelCm)));
 		}
 		TestTrue(FString::Printf(TEXT("Cross-face seam error %.3f cm < %.1f cm"),
 			MaxSeamErrorCm, ToleranceCm), MaxSeamErrorCm < ToleranceCm);

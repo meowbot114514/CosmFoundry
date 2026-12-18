@@ -11,7 +11,15 @@ void ACosmPlayerController::UpdateSurfaceContact(AVessel& Ship, ACosmPlanetActor
 {
 	// The physical substep owns position, velocity and impact damage. Rendering
 	// a new surface or switching ships must never turn a crash into a landing.
-	const auto& Incoming = Ship.GetLastSurfaceContactMps();
+	TOptional<FVector> Incoming = Ship.GetLastSurfaceContactMps();
+	if (Ship.HasImpactDamage())
+	{
+		bSeamlessLanded = false;
+		FVector FirstImpact;
+		if (!Ship.TakeImpactFeedback(FirstImpact)) { return; }
+		Incoming = FirstImpact;
+		ContactFeedbackShip.Reset();
+	}
 	if (!Incoming && !Ship.IsLandedSleeping())
 	{
 		bSeamlessLanded = false;

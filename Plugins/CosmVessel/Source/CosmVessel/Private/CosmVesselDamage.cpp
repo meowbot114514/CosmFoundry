@@ -6,12 +6,14 @@
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 
 void AVessel::ApplyContactDamage(const FVector& IncomingMps)
 {
 	const double SpeedMps = IncomingMps.Size();
 	if (bImpactDamage || SpeedMps <= CrashToleranceMps) { return; }
 	ImpactSpeedMps = SpeedMps;
+	PendingImpactFeedback = IncomingMps;
 	bImpactDamage = true;
 	bStructuralFailure = true;
 	CutThrottle();
@@ -24,7 +26,7 @@ void AVessel::ApplyContactDamage(const FVector& IncomingMps)
 	}
 }
 
-void AVessel::ResolveStructuralFailure(bool bOverheated)
+void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAccelLocalMps2)
 {
 	CutThrottle();
 	bStructuralFailure = true;
@@ -32,6 +34,8 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 	// Command modules stay with the player. Do not modify a shared catalog definition.
 	int32 LostIndex = INDEX_NONE;
 	double LowestLimit = TNumericLimits<double>::Max();
+	const bool bImpact = !ImpactAccelLocalMps2.IsNearlyZero();
+	double WorstRatio = 1.0;
 	// Loads the failed joint carried, for the report.
 	CosmStructure::FCosmJointLoad LostLoad;
 	double LostAppliedN = 0.0;
@@ -42,7 +46,7 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 		// state once and let every joint read it.
 		CosmStructure::FCosmLoadState LoadState;
 		const double MassKg = FMath::Max(GetWetMassKg(), 1.0);
-		LoadState.LinearAccelLocalMps2 = FVector(0.0, 0.0, Throttle * MaxThrustN / MassKg);
+		LoadState.LinearAccelLocalMps2 = bImpact ? ImpactAccelLocalMps2 : FVector(0.0, 0.0, Throttle * MaxThrustN / MassKg);
 		LoadState.AngularVelocityLocalRad = ManualAngularVelocityLocalRad;
 		LoadState.AngularAccelLocalRadPerSec2 = FVector(
 			LastAttitudeTorqueLocalNm.X / FMath::Max(InertiaDiagonalLocalKgM2.X, 1.0),
@@ -50,14 +54,21 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 			LastAttitudeTorqueLocalNm.Z / FMath::Max(InertiaDiagonalLocalKgM2.Z, 1.0));
 		TArray<double> PartMassKg;
 		GetPartMassKg(PartMassKg);
+		for (int32 I = 0; I < PartMassKg.Num(); ++I)
+		{
+			if (VesselDefinition->Parts[I].Stage < CurrentStage) { PartMassKg[I] = 0.0; }
+		}
 
 		int32 Active = 0;
 		for (int32 I = 0; I < VesselDefinition->Parts.Num(); ++I)
 		{
 			const auto& Mount = VesselDefinition->Parts[I];
 			if (!Mount.Part || Mount.Stage < CurrentStage) { continue; }
+			if (!AeroParts.IsValidIndex(Active)) { break; }
 			const auto& Aero = AeroParts[Active++];
 			if (Mount.Part->bIsCommand) { continue; }
+			if (bImpact && (!StructureGraph.HasPart(I) || StructureGraph.ParentOf[I] == INDEX_NONE
+				|| VesselDefinition->Parts[StructureGraph.ParentOf[I]].Stage < CurrentStage)) { continue; }
 			if (bOverheated)
 			{
 				const double Limit = Mount.Part->MaxTemperatureK;
@@ -71,9 +82,21 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 			const double Limit = Aero.JointStrengthN * (bStrutsEnabled ? 2.6 : 1.0);
 			const CosmStructure::FCosmJointLoad JointLoad = CosmStructure::ComputeJointLoad(
 				StructureGraph, VesselDefinition->Parts, PartMassKg, I, LoadState);
-			const double AppliedN = FMath::Max(LastAero.LoadN, JointLoad.EquivalentN);
-			if (Limit < LowestLimit && Limit < AppliedN)
+			const double AppliedN = bImpact ? JointLoad.EquivalentN : FMath::Max(LastAero.LoadN, JointLoad.EquivalentN);
+			const double Ratio = AppliedN / FMath::Max(1.0, Limit);
+			if (bImpact ? Ratio > WorstRatio : (Limit < LowestLimit && Limit < AppliedN))
 			{
+				if (bImpact)
+				{
+					TArray<int32> Branch;
+					StructureGraph.Subtree(I, Branch);
+					if (Branch.ContainsByPredicate([this](int32 Index)
+					{
+						const auto& Node = VesselDefinition->Parts[Index];
+						return Node.Part && Node.Part->bIsCommand;
+					})) { continue; }
+					WorstRatio = Ratio;
+				}
 				LowestLimit = Limit;
 				LostIndex = I;
 				LostLoad = JointLoad;
@@ -82,7 +105,8 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 		}
 	}
 
-	FString Report = bOverheated ? TEXT("HULL OVERHEAT") : TEXT("JOINT OVERLOAD");
+	if (bImpact && LostIndex == INDEX_NONE) { return; }
+	FString Report = bImpact ? TEXT("IMPACT FRACTURE") : bOverheated ? TEXT("HULL OVERHEAT") : TEXT("JOINT OVERLOAD");
 	if (!bOverheated && LostIndex != INDEX_NONE)
 	{
 		Report += FString::Printf(TEXT(" | %.0f N axial, %.0f N shear, %.0f Nm (applied %.0f N)"),
@@ -107,10 +131,12 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 		{
 			LostIndices.Add(LostIndex);
 		}
+		LostIndices.RemoveAll([this](int32 Index) { return VesselDefinition->Parts[Index].Stage < CurrentStage; });
 		if (Orbit.GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, Frame))
 		{
 			double LostMassKg = 0.0;
 			TArray<int32> Spawned;
+			TArray<ACosmDebris*> Fragments;
 			for (const int32 Index : LostIndices)
 			{
 				if (!VesselDefinition->Parts.IsValidIndex(Index))
@@ -123,7 +149,9 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 				{
 					continue;
 				}
-				const FTransform Transform = Instance.RelTransform * GetActorTransform();
+				FTransform Visual = Instance.RelTransform;
+				Visual.AddToTranslation(Visual.GetRotation().RotateVector(Instance.Part->GetVisualPivotCm()));
+				const FTransform Transform = Visual * GetActorTransform();
 				FActorSpawnParameters Params;
 				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 				ACosmDebris* Debris = GetWorld()->SpawnActor<ACosmDebris>(
@@ -132,16 +160,23 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 				{
 					continue;
 				}
-				const FVector OffsetM = GetActorQuat().RotateVector(Instance.RelTransform.GetLocation() / 100.0);
+				Fragments.Add(Debris);
+				const FVector OffsetM = GetActorQuat().RotateVector(Visual.GetLocation() / 100.0);
 				const FVector OffsetVelocityMps = FVector::CrossProduct(
 					GetActorQuat().RotateVector(ManualAngularVelocityLocalRad), OffsetM);
-				const double PartMassKg = Instance.Part->DryMassKg
+				const double PartMassKg = Instance.Part->Physics.DryMassKg
 					+ GetStageFillFraction(Instance.Stage) * Instance.Part->Tank.CapacityKg;
 				Debris->InitDebris(ManualBody, Transform, UniPosM + OffsetM,
 					Frame.UniVelMps + ManualRelVelMps + OffsetVelocityMps,
-					Mesh, nullptr, Transform.GetScale3D(), PartMassKg);
+					Mesh, Instance.Part->Visual.Material.LoadSynchronous(), Transform.GetScale3D(), PartMassKg);
 				LostMassKg += PartMassKg;
 				Spawned.Add(Index);
+			}
+			// A partial detach would leave children connected through a missing parent.
+			if (Spawned.Num() != LostIndices.Num())
+			{
+				for (ACosmDebris* Fragment : Fragments) { Fragment->Destroy(); }
+				return;
 			}
 			if (!Spawned.IsEmpty())
 			{
@@ -160,6 +195,7 @@ void AVessel::ResolveStructuralFailure(bool bOverheated)
 			}
 		}
 	}
+	if (bImpact) { UE_LOG(LogTemp, Display, TEXT("CosmFracture: %s %s"), *GetName(), *Report); }
 	if (GEngine && IsPlayerControlled()) { GEngine->AddOnScreenDebugMessage(-1, 6.0f, FColor::Red, Report); }
 }
 

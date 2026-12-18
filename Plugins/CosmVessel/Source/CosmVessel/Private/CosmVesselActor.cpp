@@ -2268,6 +2268,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	const int32 Substeps = Slice.TranslationSubsteps;
 	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualSubsteps, Substeps);
 	const double SubDelta = Slice.GetTranslationSubstepSec();
+	FVector ImpactAccelLocalMps2 = FVector::ZeroVector;
 	auto ObserveContact = [&](const FVector& Normal, const FVector& IncomingMps)
 	{
 		if (!bTouchingTerrain)
@@ -2287,7 +2288,19 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				? FVector::CrossProduct(BodyAngularVelocity, ContactRelM) : FVector::ZeroVector;
 			LastTerrainContactMps = IncomingMps;
 			LastSurfaceContactMps = IncomingMps - SurfaceVelMps;
-			ApplyContactDamage(IncomingMps - SurfaceVelMps);
+			if (!HasImpactDamage())
+			{
+				const FVector Relative = IncomingMps - SurfaceVelMps;
+				ApplyContactDamage(Relative);
+				if (HasImpactDamage())
+				{
+					// Equivalent deceleration from energy beyond the hull tolerance over
+					// an assumed crush distance. Independent of frame and substep length.
+					constexpr double CrushDistanceM = 0.25;
+					const double Decel = (Relative.SizeSquared() - FMath::Square(CrashToleranceMps)) / (2.0 * CrushDistanceM);
+					ImpactAccelLocalMps2 = GetActorQuat().UnrotateVector(-Relative.GetSafeNormal()) * Decel;
+				}
+			}
 			OnTerrainContact.Broadcast(*this, ManualBody, Normal * GroundContactRadiusM, IncomingMps);
 		}
 	};
@@ -2296,7 +2309,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	for (int32 Step = 0; Step < Substeps; ++Step)
 	{
 		FVector StepAccel = AccelMps2;
-		FVector ContactTorqueLocal = FVector::ZeroVector;		double Penetration = 0.0;
+		FVector ContactTorqueLocal = FVector::ZeroVector;
+		double Penetration = 0.0;
 		FVector Up = FVector::ZeroVector;
 		if (bUseGroundContact)
 		{
@@ -2416,7 +2430,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		{
 			bTouchingTerrain = false;
 			LastTerrainContactMps.Reset();
-		LastSurfaceContactMps.Reset();
+			LastSurfaceContactMps.Reset();
 		}
 	}
 
@@ -2446,6 +2460,12 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	if (Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, EndBody))
 	{
 		UniPosM = EndBody.UniPosM + RelPosM;
+	}
+
+	// Rebuilding the assembly invalidates the leg arrays used by the contact loop.
+	if (!ImpactAccelLocalMps2.IsNearlyZero())
+	{
+		ResolveStructuralFailure(false, ImpactAccelLocalMps2);
 	}
 
 	// Arcade attitude control: local roll (A/D) tilts the thrust vector
