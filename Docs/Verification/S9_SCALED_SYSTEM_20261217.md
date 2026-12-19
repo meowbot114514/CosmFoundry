@@ -72,3 +72,42 @@ a budget appropriate to the scale.
   inputs.
 - `CosmMemDiag` reports RAM, peak, built terrain chunks, fleet records, live
   vessels and live UObjects once a minute.
+## Update 2026-12-19: what the 183-day scale needs
+
+The 183 scale was applied again (all four planet orbits, star SOI, Ember's retrograde
+spin corrected to 12 h) and measures **50 of 51** gameplay tests. Only
+`InterplanetaryWindow` fails, and it is a transfer-flow problem, not a scale problem:
+
+```
+heartbeat phase=2 nodeValid=1 nodeValidTime... waiting=0 warpToTarget=0 autoBurn=0 warpIdx=0
+CosmAutoDiag: coast node valid=1 nodeTime=37775903 now=37775843 waiting=0 warpToTarget=0 autoBurn=0 stale=-60
+```
+
+The maneuver node is re-armed **every frame** at exactly `Now + 60`: `nodeTime` and
+`now` advance together while `stale` stays at -60, so the ignition never falls due and
+the coast sits at 1x forever.
+
+Ruled out this round:
+
+- `StartAutoLeg` re-entry: instrumented, it is called **once** per leg (`StartAutoLeg call #1`).
+- The speculative sibling mid-course block: removed entirely, failure unchanged.
+- A stale node whose time has passed: the watchdog for that never fired, because the
+  node time is always in the future.
+
+Still open: which site rebuilds the node at `Now + 60` each frame. The remaining
+suspects are the sibling centre-branch in `UpdateAutoTransfer` (`DepOffsets[0] = 60`,
+`BestDep = Now + 60`) and the capture-arm path (`TryRaiseCapturePeriapsis` /
+`BeginCapture`, `NodeTime = Now + 30`). Next instrument: log a counter per
+`RebuildManeuverNode` call site, or dump a stack trace the first time the armed node
+time equals `Now + 60`.
+
+Numbers for the scaled system (all solar days now within 0.3 percent of the spin):
+
+| Body | Orbit | Spin | Rotations/orbit | Solar day |
+|---|---|---|---|---|
+| Foundry-1 | 6.1925e9 m (183.0 d) | 86,400 s | 183.0 | 86,875 s (24.1 h) |
+| Ember | 3.468e9 m (76.7 d) | 43,200 s | 153.4 | 43,483 s (12.1 h) |
+| Ceria | 1.1147e10 m (442.0 d) | 72,000 s | 530.4 | 72,136 s (20.1 h) |
+| Cinder | 1.610e10 m (767.2 d) | no surface | - | - |
+
+Config and baseline are reverted to the shipped scale while that one test is open.
