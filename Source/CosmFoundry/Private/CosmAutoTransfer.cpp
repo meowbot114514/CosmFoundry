@@ -100,6 +100,19 @@ namespace
 
 	bool FCosmAutomaticTransfer::RebuildManeuverNode(double TimeSec, bool bAllowScheduled)
 	{
+		{
+			// One-shot trap for the transfer that re-arms its node at Now + 60 every
+			// frame: dump who is rebuilding it the first time it lands there.
+			static bool bDumped = false;
+			if (!bDumped && FMath::IsNearlyEqual(TimeSec - Time->GetUniverseTime(), 60.0, 1.0))
+			{
+				bDumped = true;
+				UE_LOG(LogTemp, Warning,
+					TEXT("CosmAutoDiag: node rebuilt at Now+%.0f - dumping the caller stack"),
+					TimeSec - Time->GetUniverseTime());
+				FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+			}
+		}
 		FOrbitalElements Elements;
 		FCosmBodyHandle Parent;
 		if (State.bNodeBaseOverride && State.NodeBaseOverrideParent.IsValid())
@@ -2532,8 +2545,13 @@ namespace
 
 			// Sibling transfer: after leaving the origin SOI, build a real
 			// star-centred transfer node to the destination, then coast again.
+			// Never rebuild the centre node while one is already armed: the branch picks
+			// the earliest departure candidate (Now + 60) and re-arming it every frame
+			// keeps the ignition permanently sixty seconds away, so the coast sits at 1x
+			// and the transfer never leaves.
 			if (Soi == State.ActiveTransferPlan.CenterBody
-				&& !State.bAutoCenterNodeDone)
+				&& !State.bAutoCenterNodeDone
+				&& !State.ActiveManeuverNode.bValid)
 			{
 				UE_LOG(LogTemp, Display,
 					TEXT("CosmAuto: centre branch enter soi=%d centre=%d target=%d"),
