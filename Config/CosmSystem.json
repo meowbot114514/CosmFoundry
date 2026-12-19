@@ -6,7 +6,7 @@
       "name": "Foundry",
       "mapColor": [255, 190, 40],
       "gm": 3.75e16,
-      "soiRadius": 1.0e10,
+      "soiRadius":  4.0e10,
       "visualRadius": 12000000.0,
       "temperatureK": 4500.0,
       "luminosity": 1.0
@@ -16,7 +16,7 @@
       "parent": "Foundry",
       "mapColor": [255, 120, 40],
       "orbit": {
-        "semiMajorAxis": 1.4e8,
+        "semiMajorAxis":  3.468e9,
         "eccentricity": 0.05,
         "inclinationDeg": 0.4,
         "ascendingNodeDeg": 15.0,
@@ -30,7 +30,7 @@
         "colonizable": true,
         "radius": 900000.0,
         "gravity": 7.5,
-        "rotationPeriod": 216000.0,
+        "rotationPeriod":  43200.0,
         "axialTilt": 4.0,
         "baseTemperature": 95.0,
         "atmosphereTop": 0.0,
@@ -56,7 +56,7 @@
       "parent": "Foundry",
       "mapColor": [80, 170, 255],
       "orbit": {
-        "semiMajorAxis": 2.5e8,
+        "semiMajorAxis":  6.1925e9,
         "eccentricity": 0.01,
         "inclinationDeg": 0.05,
         "ascendingNodeDeg": 0.0,
@@ -203,7 +203,7 @@
       "parent": "Foundry",
       "mapColor": [160, 210, 255],
       "orbit": {
-        "semiMajorAxis": 4.5e8,
+        "semiMajorAxis":  1.1147e10,
         "eccentricity": 0.03,
         "inclinationDeg": 1.2,
         "ascendingNodeDeg": 70.0,
@@ -287,7 +287,7 @@
       "gm": 5.0e7,
       "soiRadius": 150000.0,
       "orbit": {
-        "semiMajorAxis": 6.5e8,
+        "semiMajorAxis":  1.610e10,
         "eccentricity": 0.68,
         "inclinationDeg": 24.0,
         "ascendingNodeDeg": 35.0,

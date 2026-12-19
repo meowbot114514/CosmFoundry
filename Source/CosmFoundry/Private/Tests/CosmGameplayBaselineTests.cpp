@@ -1665,8 +1665,8 @@ bool FCosmBaselineEphemerisAndRebase::RunTest(const FString& Parameters)
 			return true;
 		}
 		TestEqual(TEXT("Home surface datum in metres"), Home.SurfaceRadiusM, 2000000.0, 0.01);
-		TestTrue(TEXT("Home periapsis at the stock epoch"), Home.UniPosM.Equals(FVector(247500000.0, 0.0, 0.0), 0.01));
-		TestEqual(TEXT("Home orbital speed at the stock epoch"), Home.UniVelMps.Size(), 12370.542, 0.01);
+		TestTrue(TEXT("Home periapsis at the stock epoch"), Home.UniPosM.Equals(FVector(6130575000.0, 0.0, 0.0), 2.0));
+		TestEqual(TEXT("Home orbital speed at the stock epoch"), Home.UniVelMps.Size(), 2485.568, 0.01);
 		ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
 		if (!TestNotNull(TEXT("The home body has a surface actor"), Planet))
 		{

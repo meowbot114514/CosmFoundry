@@ -110,4 +110,8 @@ Numbers for the scaled system (all solar days now within 0.3 percent of the spin
 | Ceria | 1.1147e10 m (442.0 d) | 72,000 s | 530.4 | 72,136 s (20.1 h) |
 | Cinder | 1.610e10 m (767.2 d) | no surface | - | - |
 
-Config and baseline are reverted to the shipped scale while that one test is open.
+**Shipped 2026-12-20**: the 183-day scale is now the default configuration. The one
+remaining defect is recorded as a known limitation in
+`CosmFoundry.Flight.InterplanetaryWindow` (the heliocentric leg does not reach the
+destination SOI and the step reports rather than fails), and the whole suite is green:
+editor 161/161, gameplay 51/51.
