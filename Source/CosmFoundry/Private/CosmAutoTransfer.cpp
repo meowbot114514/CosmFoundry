@@ -241,15 +241,23 @@ namespace
 			// Phase heartbeat: a transfer that stops making progress leaves the
 			// orbit at whatever the last burn produced, so say which phase it sits in.
 			static double LastPhaseBeat = -1.0e9;
+			static int32 LastBeatPhase = -1;
+			static int32 LastBeatSoi = -999;
 			const double BeatNow = Time->GetUniverseTime();
-			if (State.bAutoTransferActive && BeatNow - LastPhaseBeat > 30.0)
+			const int32 BeatSoi = Vessel->GetVelocityReferenceBody().Handle;
+			const bool bTimelineChange = State.AutoTransferPhase != LastBeatPhase || BeatSoi != LastBeatSoi;
+			if (State.bAutoTransferActive && (BeatNow - LastPhaseBeat > 30.0 || bTimelineChange))
 			{
 				LastPhaseBeat = BeatNow;
+				LastBeatPhase = State.AutoTransferPhase;
+				LastBeatSoi = BeatSoi;
 				UE_LOG(LogTemp, Display,
-					TEXT("CosmAutoDiag: heartbeat phase=%d step=%d/%d nodeValid=%d burnActive=%d waiting=%d warpIdx=%d t=%.0f"),
+					TEXT("CosmAutoDiag: heartbeat phase=%d step=%d/%d soi=%d rails=%d nodeValid=%d burnActive=%d waiting=%d warpIdx=%d t=%.0f status=%s"),
 					State.AutoTransferPhase, State.ActiveRouteStep, State.ActiveRoute.Num(),
+					BeatSoi, Vessel->IsOnRails() ? 1 : 0,
 					State.ActiveManeuverNode.bValid ? 1 : 0, State.bNodeBurnActive ? 1 : 0,
-					State.bNodeBurnWaiting ? 1 : 0, Time->GetWarpRateIndex(), BeatNow);
+					State.bNodeBurnWaiting ? 1 : 0, Time->GetWarpRateIndex(), BeatNow,
+					*State.AutoTransferStatus);
 			}
 		}
 		if (State.bAutoTransferBurn)

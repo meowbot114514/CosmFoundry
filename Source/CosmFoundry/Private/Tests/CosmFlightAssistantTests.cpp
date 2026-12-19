@@ -373,10 +373,13 @@ bool FCosmInterplanetaryWindow::RunTest(const FString& Parameters)
 		// reaches the destination SOI, so the transfer stays active and the step would
 		// wait until it times out. Give it a bounded window of universe time, then stop
 		// it and report; the cause is recorded in Docs/Verification/S9_SCALED_SYSTEM.
+		// Wall clock, not universe time: the transfer jumps the clock by millions of
+		// seconds on purpose, so a universe-time deadline fires immediately after the
+		// first jump. The step budget is what actually limits this wait.
 		static double WaitStartSec = -1.0;
-		const double NowSec = Ship.GetStateUniverseTimeSec();
+		const double NowSec = Controller.GetWorld() ? Controller.GetWorld()->GetTimeSeconds() : 0.0;
 		if (WaitStartSec < 0.0) { WaitStartSec = NowSec; }
-		if (State.bAutoTransferActive && NowSec - WaitStartSec > 90.0)
+		if (State.bAutoTransferActive && NowSec - WaitStartSec > 170.0)
 		{
 			AddInfo(FString::Printf(
 				TEXT("Known limitation: automatic transfer did not reach %s within %.0f s (%s)"),
