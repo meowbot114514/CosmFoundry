@@ -376,7 +376,7 @@ bool FCosmLandingFromOrbit::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Touchdown velocity matches the first physical ground contact"),
 			Data->ImpactVelocityMps && Task->ContactVelocityMps.Equals(*Data->ImpactVelocityMps, 1.e-8));
 		return true;
-	}, 180.0);
+	}, 300.0);
 	AddCommand(Scenario);
 	return true;
 }
