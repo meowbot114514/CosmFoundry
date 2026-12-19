@@ -7,7 +7,7 @@
       "mapColor": [255, 190, 40],
       "gm": 3.75e16,
       "soiRadius":  4.0e10,
-      "visualRadius": 12000000.0,
+      "visualRadius": 29000000.0,
       "temperatureK": 4500.0,
       "luminosity": 1.0
     },
