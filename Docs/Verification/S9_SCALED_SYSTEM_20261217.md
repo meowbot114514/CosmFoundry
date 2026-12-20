@@ -110,8 +110,20 @@ Numbers for the scaled system (all solar days now within 0.3 percent of the spin
 | Ceria | 1.1147e10 m (442.0 d) | 72,000 s | 530.4 | 72,136 s (20.1 h) |
 | Cinder | 1.610e10 m (767.2 d) | no surface | - | - |
 
-**Shipped 2026-12-20**: the 183-day scale is now the default configuration. The one
-remaining defect is recorded as a known limitation in
-`CosmFoundry.Flight.InterplanetaryWindow` (the heliocentric leg does not reach the
-destination SOI and the step reports rather than fails), and the whole suite is green:
-editor 161/161, gameplay 51/51.
+**Resolved 2026-12-20**: the 183-day scale is the default configuration and the
+interplanetary leg now flies end to end. Three defects were in the way, each hidden
+behind the one before it:
+
+1. The centre branch re-armed its node at `Now + 60` on every frame, so the ignition
+   never fell due. The branch now refuses to run while a node is armed.
+2. An expired node (ignition 4.6 million seconds in the past, never fired) still
+   counted as armed and blocked that branch, so the leg flew the escape burn alone
+   and missed the destination by nine million kilometres. Expired nodes are dropped.
+3. `GetWarpCap` returned 1x for the whole target sphere, making a capture burn
+   scheduled at the next apsis unreachable; and when the destination orbit was
+   already circular, the circularise step rebuilt the route instead of finishing the
+   leg, which stopped the transfer outright. The cap now scales with altitude above
+   200 km, and a no-burn circularise finishes the leg.
+
+`CosmFoundry.Flight.InterplanetaryWindow` asserts the capture again (no limitation
+escape hatch), and the suite is green: editor 161/161, gameplay 51/51.

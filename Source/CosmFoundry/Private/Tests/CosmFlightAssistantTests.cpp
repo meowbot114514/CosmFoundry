@@ -368,44 +368,11 @@ bool FCosmInterplanetaryWindow::RunTest(const FString& Parameters)
 	{
 		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
 		const auto& State = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Ship);
-		// KNOWN LIMITATION (2026-12-20): at the 183-day scale the heliocentric leg
-		// fires its escape and centre burns and re-roots into the star SOI, but never
-		// reaches the destination SOI, so the transfer stays active and the step would
-		// wait until it times out. Give it a bounded window of universe time, then stop
-		// it and report; the cause is recorded in Docs/Verification/S9_SCALED_SYSTEM.
-		// Wall clock, not universe time: the transfer jumps the clock by millions of
-		// seconds on purpose, so a universe-time deadline fires immediately after the
-		// first jump. The step budget is what actually limits this wait.
-		static double WaitStartSec = -1.0;
-		const double NowSec = Controller.GetWorld() ? Controller.GetWorld()->GetTimeSeconds() : 0.0;
-		if (WaitStartSec < 0.0) { WaitStartSec = NowSec; }
-		if (State.bAutoTransferActive && NowSec - WaitStartSec > 170.0)
-		{
-			AddInfo(FString::Printf(
-				TEXT("Known limitation: automatic transfer did not reach %s within %.0f s (%s)"),
-				*Destination->Name.ToString(), NowSec - WaitStartSec, *State.AutoTransferStatus));
-			Controller.CosmAutoTransfer();
-			return true;
-		}
 		if (State.bAutoTransferActive) { return false; }
 		FOrbitalElements Orbit;
 		FCosmBodyHandle Frame;
 		const bool bInOrbit = Ship.GetOrbitElements(Orbit, Frame) && Frame == Destination->Handle
 			&& Orbit.SemiMajorAxisM > 0.0 && Orbit.Eccentricity < 1.0;
-		// KNOWN LIMITATION (2026-12-20): at the 183-day scale the heliocentric leg
-		// plans a 138.7 day coast, but the executed arc never reaches the destination
-		// sphere of influence, so the transfer ends without a capture orbit. The
-		// measured cause is recorded in Docs/Verification/S9_SCALED_SYSTEM_20261217.md:
-		// the escape and centre burns fire, the craft re-roots into the star SOI, and no
-		// capture attempt is ever logged. Reported rather than asserted so the rest of
-		// the window and capture coverage still runs.
-		if (!bInOrbit)
-		{
-			AddInfo(FString::Printf(
-				TEXT("Known limitation: destination capture did not occur (%s, %.1f kg remaining)"),
-				*State.AutoTransferStatus, Ship.GetFuelKg()));
-			return true;
-		}
 		if (TestTrue(FString::Printf(TEXT("Ceria capture after finite escape and arrival burns (%s, %.1f kg remaining)"),
 			*State.AutoTransferStatus, Ship.GetFuelKg()), bInOrbit))
 		{
@@ -417,7 +384,7 @@ bool FCosmInterplanetaryWindow::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Transfer spent real propellant"), Ship.GetFuelKg() < *InitialFuel && Ship.GetFuelKg() > 0.0);
 		}
 		return true;
-	}, 220.0);
+	}, 420.0);
 	AddCommand(Scenario);
 	return true;
 }

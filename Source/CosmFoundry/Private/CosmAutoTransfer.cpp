@@ -1284,6 +1284,17 @@ namespace
 		UE_LOG(LogTemp, Display, TEXT("CosmAutoDiag: transfer stopped status=%s phase=%d step=%d/%d fuel=%.0f"),
 			*State.AutoTransferStatus, State.AutoTransferPhase, State.ActiveRouteStep,
 			State.ActiveRoute.Num(), Vessel->GetTotalActiveFuelKg());
+		{
+			// One-shot trap for the transfer that stops while circularising at the
+			// destination: dump who decided to stop.
+			static bool bDumpedPhase5Stop = false;
+			if (!bDumpedPhase5Stop && State.AutoTransferPhase == 5)
+			{
+				bDumpedPhase5Stop = true;
+				UE_LOG(LogTemp, Warning, TEXT("CosmAutoDiag: transfer stopped in phase 5 - dumping the caller stack"));
+				FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+			}
+		}
 		if (State.bNodeBurnActive)
 		{
 			Control.CancelNodeBurn(Vessel, true);
@@ -2039,7 +2050,11 @@ namespace
 		const FVector Dv = Prograde * VCirc - ApsisState.VelMps;
 		if (Dv.Size() < 0.5)
 		{
-			return BuildAndStartAutoRoute();
+			// Already circular: nothing to burn. Rebuilding the route from here used to
+			// stop the transfer outright ("no route from the current orbit", because the
+			// craft is already at the destination), so finish the leg instead.
+			AdvanceAutoLeg();
+			return true;
 		}
 
 		State.ActiveManeuverNode = FCosmManeuverNode();
