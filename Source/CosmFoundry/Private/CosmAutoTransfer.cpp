@@ -2326,6 +2326,53 @@ namespace
 							}
 						}
 					}
+					{
+						// Coast aim diagnostic: real conic versus the design, and the closest
+						// approach over the remaining leg. Tells apart "the flown arc is
+						// wrong" from "the arc is right and the SOI handoff is missed".
+						static double LastAimDiagSec = -1.0e9;
+						if (Now - LastAimDiagSec > 5.0)
+						{
+							LastAimDiagSec = Now;
+							FOrbitalElements AimElements;
+							FCosmBodyHandle AimParent;
+							FCosmBodyInfo AimParentInfo;
+							FCosmBodyInfo AimTarget;
+							if (Vessel->GetOrbitElements(AimElements, AimParent)
+								&& Orbit->GetBodyInfo(AimParent, AimParentInfo)
+								&& Orbit->GetBodyInfo(State.ActiveTransferPlan.TargetBody, AimTarget)
+								&& AimParentInfo.GM > 0.0)
+							{
+								const double RemainingAimSec = FMath::Max(0.0, State.ActiveTransferPlan.ArrivalTimeSec - Now);
+								auto DistanceAt = [&](double SampleSec) -> double
+								{
+									CosmKepler::FOrbitalState ShipAt;
+									FCosmBodyInfo TargetAt;
+									if (!CosmKepler::SolveState(AimElements, AimParentInfo.GM, SampleSec, ShipAt)
+										|| !Orbit->GetBodyInfoAtTime(State.ActiveTransferPlan.TargetBody, SampleSec, TargetAt))
+									{
+										return -1.0;
+									}
+									return FVector::Dist(ShipAt.PosM, TargetAt.UniPosM);
+								};
+								double MinDistM = TNumericLimits<double>::Max();
+								constexpr int32 AimSteps = 96;
+								for (int32 Step = 0; Step <= AimSteps; ++Step)
+								{
+									const double SampleSec = Now + 2.0 * RemainingAimSec * Step / AimSteps;
+									const double DistM = DistanceAt(SampleSec);
+									if (DistM >= 0.0) { MinDistM = FMath::Min(MinDistM, DistM); }
+								}
+								UE_LOG(LogTemp, Display,
+									TEXT("CosmAutoDiag: coast aim epochDelta=%.1f s nowDist=%.0f km arrivalDist=%.0f km minDist=%.0f km soi=%.0f km parent=%s"),
+									Vessel->GetStateUniverseTimeSec() - Now, DistanceAt(Now) / 1000.0,
+									DistanceAt(State.ActiveTransferPlan.ArrivalTimeSec) / 1000.0,
+									MinDistM / 1000.0,
+									FMath::Max(AimTarget.SOIRadiusM, AimTarget.SurfaceRadiusM * 2.0) / 1000.0,
+									*AimParentInfo.Name.ToString());
+							}
+						}
+					}
 					if (bCanJump && bBoundCruise)
 					{
 						const double ToArrivalSec = State.ActiveTransferPlan.ArrivalTimeSec - Now;
