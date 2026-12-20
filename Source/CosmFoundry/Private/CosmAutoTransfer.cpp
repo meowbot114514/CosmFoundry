@@ -363,7 +363,15 @@ namespace
 		const double SoiM = FMath::Max(Target.SOIRadiusM, Target.SurfaceRadiusM * 2.0);
 		if (DistanceM <= SoiM)
 		{
-			return 1.0;
+			// Inside the target sphere the hazard is the surface, not the boundary.
+			// Pinning the whole SOI to 1x made a capture burn scheduled at the next
+			// apsis unreachable - the clock crawled for hours of universe time.
+			const double AltitudeM = DistanceM - Target.SurfaceRadiusM;
+			if (AltitudeM < 200000.0)
+			{
+				return 1.0;
+			}
+			return FMath::Clamp(AltitudeM / 1000.0, 1.0, 1000.0);
 		}
 		const double ClosingMps = -FVector::DotProduct(VelocityMps, PositionM.GetSafeNormal());
 		return FMath::Max(4.0, 20.0 * (DistanceM - SoiM) / FMath::Max(1.0, ClosingMps));
