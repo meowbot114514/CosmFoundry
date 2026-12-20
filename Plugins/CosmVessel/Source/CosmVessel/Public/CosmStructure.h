@@ -93,6 +93,51 @@ namespace CosmStructure
 		FVector CenterOfMassLocalM = FVector::ZeroVector;
 	};
 
+	/** Load carried across one joint, split the way a bracket fails. */
+	struct FCosmSectionLoad
+	{
+		/** Part on the child side of this joint. */
+		int32 ChildPartIndex = INDEX_NONE;
+		/** Positive is tension along the joint axis. */
+		double AxialN = 0.0;
+		double ShearN = 0.0;
+		double BendingNm = 0.0;
+		double TorsionNm = 0.0;
+		/** Magnitudes of the full joint force and moment, for a first comparison. */
+		double ForceMagnitudeN = 0.0;
+		double MomentMagnitudeNm = 0.0;
+	};
+
+	/**
+	 * Bottom-up load aggregation over a tree.
+	 *
+	 * For the subtree below a joint, the joint must supply everything that subtree
+	 * needs beyond the forces already acting on it: sum(m * a - F_ext). A tree is
+	 * required - a closed loop cannot be solved this way and must be reported as
+	 * unsolved rather than charged to every brace.
+	 *
+	 * All inputs are in the solver frame: metres, newtons, m/s^2.
+	 */
+	struct FCosmSectionLoadInput
+	{
+		TConstArrayView<double> MassKg;
+		TConstArrayView<FVector> CenterLocalM;
+		TConstArrayView<FVector> ExternalForceN;
+		TConstArrayView<FVector> ExternalTorqueNm;
+		/** INDEX_NONE marks a root. */
+		TConstArrayView<int32> ParentIndex;
+		/** Joint point where this part meets its parent, per part. */
+		TConstArrayView<FVector> JointPointLocalM;
+		/** Joint axis per part, unit length; axial and torsion act along it. */
+		TConstArrayView<FVector> JointAxisLocal;
+		/** Solver-frame acceleration each part experiences (gravity included). */
+		TConstArrayView<FVector> AccelerationMps2;
+	};
+
+	/** Fills one load per joint (one per non-root part). Pure, for tests. */
+	COSMVESSEL_API void ComputeSectionLoads(
+		const FCosmSectionLoadInput& Input, TArray<FCosmSectionLoad>& OutLoads);
+
 	/** Net force and moment of a set of part records about a point, newtons and N*m. */
 	struct FCosmPartLoadSum
 	{

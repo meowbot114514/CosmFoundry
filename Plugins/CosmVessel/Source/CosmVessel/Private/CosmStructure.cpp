@@ -46,6 +46,82 @@ namespace
 
 namespace CosmStructure
 {
+	void ComputeSectionLoads(const FCosmSectionLoadInput& Input, TArray<FCosmSectionLoad>& OutLoads)
+	{
+		OutLoads.Reset();
+		const int32 Num = Input.MassKg.Num();
+		if (Num <= 0 || Input.ParentIndex.Num() != Num || Input.CenterLocalM.Num() != Num
+			|| Input.ExternalForceN.Num() != Num || Input.AccelerationMps2.Num() != Num)
+		{
+			return;
+		}
+		// Children first, then each part adds itself to its parent's subtree. Roots carry
+		// no joint, so only non-root parts produce a section load.
+		TArray<int32> Order;
+		Order.Reserve(Num);
+		TArray<int32> Depth;
+		Depth.Init(0, Num);
+		for (int32 I = 0; I < Num; ++I)
+		{
+			int32 Walk = I;
+			int32 Guard = 0;
+			while (Walk >= 0 && Walk < Num && Input.ParentIndex[Walk] >= 0)
+			{
+				Walk = Input.ParentIndex[Walk];
+				if (++Guard > Num) { Depth[I] = -1; break; }
+			}
+			if (Depth[I] >= 0) { Depth[I] = Guard; Order.Add(I); }
+		}
+		Order.Sort([&Depth](int32 A, int32 B) { return Depth[A] > Depth[B]; });
+
+		TArray<double> SubMass;
+		TArray<FVector> SubForce;
+		TArray<FVector> SubMomentAtOwnCenter;
+		SubMass.Init(0.0, Num);
+		SubForce.Init(FVector::ZeroVector, Num);
+		SubMomentAtOwnCenter.Init(FVector::ZeroVector, Num);
+
+		for (const int32 Part : Order)
+		{
+			// What this part needs beyond the forces already acting on it.
+			const FVector Demand =
+				Input.MassKg[Part] * Input.AccelerationMps2[Part] - Input.ExternalForceN[Part];
+			SubMass[Part] += Input.MassKg[Part];
+			SubForce[Part] += Demand;
+			if (Input.ExternalTorqueNm.IsValidIndex(Part))
+			{
+				SubMomentAtOwnCenter[Part] += Input.ExternalTorqueNm[Part];
+			}
+
+			const int32 Parent = Input.ParentIndex[Part];
+			if (Parent >= 0 && Parent < Num)
+			{
+				// The joint at this part carries its whole subtree, taken about the joint.
+				FCosmSectionLoad Load;
+				Load.ChildPartIndex = Part;
+				const FVector Joint = Input.JointPointLocalM.IsValidIndex(Part)
+					? Input.JointPointLocalM[Part] : Input.CenterLocalM[Part];
+				const FVector Axis = Input.JointAxisLocal.IsValidIndex(Part)
+					? Input.JointAxisLocal[Part].GetSafeNormal() : FVector::UpVector;
+				const FVector Moment = SubMomentAtOwnCenter[Part]
+					+ FVector::CrossProduct(Input.CenterLocalM[Part] - Joint, SubForce[Part]);
+				Load.AxialN = FVector::DotProduct(SubForce[Part], Axis);
+				Load.ShearN = (SubForce[Part] - Axis * Load.AxialN).Size();
+				Load.TorsionNm = FVector::DotProduct(Moment, Axis);
+				Load.BendingNm = (Moment - Axis * Load.TorsionNm).Size();
+				Load.ForceMagnitudeN = SubForce[Part].Size();
+				Load.MomentMagnitudeNm = Moment.Size();
+				OutLoads.Add(Load);
+
+				SubMass[Parent] += SubMass[Part];
+				SubForce[Parent] += SubForce[Part];
+				SubMomentAtOwnCenter[Parent] += SubMomentAtOwnCenter[Part]
+					+ FVector::CrossProduct(Input.CenterLocalM[Part] - Input.CenterLocalM[Parent],
+						SubForce[Part]);
+			}
+		}
+	}
+
 	FCosmPartLoadSum SumPartForces(
 		TConstArrayView<FCosmPartForceRecord> Records, const FVector& AboutLocalM)
 	{

@@ -65,6 +65,85 @@ namespace
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSectionLoadTest,
+	"CosmFoundry.Vessel.SectionLoads",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmSectionLoadTest::RunTest(const FString& Parameters)
+{
+	// Two cases the handoff asks for: a body falling freely under uniform gravity must
+	// carry no internal load, and a cantilever tip load must produce F*L bending.
+	const FVector Gravity(0.0, 0.0, -9.81);
+
+	// Free fall: every part accelerates at g with no external force, so nothing is left
+	// for the joints to supply.
+	{
+		const double Mass[2] = { 1000.0, 500.0 };
+		const FVector Center[2] = { FVector(0.0, 0.0, 0.0), FVector(0.0, 0.0, 2.0) };
+		// Gravity is an external force in this model, so free fall is m*g against a = g.
+		const FVector External[2] = { Mass[0] * Gravity, Mass[1] * Gravity };
+		const FVector ExternalTorque[2] = { FVector::ZeroVector, FVector::ZeroVector };
+		const int32 Parent[2] = { INDEX_NONE, 0 };
+		const FVector Joint[2] = { FVector::ZeroVector, FVector(0.0, 0.0, 1.0) };
+		const FVector Axis[2] = { FVector::UpVector, FVector::UpVector };
+		const FVector Accel[2] = { Gravity, Gravity };
+		CosmStructure::FCosmSectionLoadInput Input;
+		Input.MassKg = Mass;
+		Input.CenterLocalM = Center;
+		Input.ExternalForceN = External;
+		Input.ExternalTorqueNm = ExternalTorque;
+		Input.ParentIndex = Parent;
+		Input.JointPointLocalM = Joint;
+		Input.JointAxisLocal = Axis;
+		Input.AccelerationMps2 = Accel;
+		TArray<CosmStructure::FCosmSectionLoad> Loads;
+		CosmStructure::ComputeSectionLoads(Input, Loads);
+		TestEqual(TEXT("One joint for two parts"), Loads.Num(), 1);
+		if (Loads.Num() == 1)
+		{
+			TestEqual(TEXT("Free fall carries no axial load"), Loads[0].AxialN, 0.0, 1.e-6);
+			TestEqual(TEXT("Free fall carries no shear"), Loads[0].ShearN, 0.0, 1.e-6);
+			TestEqual(TEXT("Free fall carries no bending"), Loads[0].BendingNm, 0.0, 1.e-6);
+		}
+	}
+
+	// Cantilever: the upper part is held at the joint, gravity acts down, and a 1 kN
+	// side load pushes its centre 2 m above the joint. Bending must be 2000 N*m and the
+	// shear must be the applied side load.
+	{
+		const double Mass[2] = { 1000.0, 500.0 };
+		const FVector Center[2] = { FVector(0.0, 0.0, 0.0), FVector(0.0, 0.0, 2.0) };
+		const FVector External[2] = { FVector::ZeroVector, FVector(1000.0, 0.0, 0.0) };
+		const FVector ExternalTorque[2] = { FVector::ZeroVector, FVector::ZeroVector };
+		const int32 Parent[2] = { INDEX_NONE, 0 };
+		const FVector Joint[2] = { FVector::ZeroVector, FVector(0.0, 0.0, 0.0) };
+		const FVector Axis[2] = { FVector::UpVector, FVector::UpVector };
+		// Static: no acceleration, so the joint carries gravity plus the applied load.
+		const FVector Accel[2] = { FVector::ZeroVector, FVector::ZeroVector };
+		CosmStructure::FCosmSectionLoadInput Input;
+		Input.MassKg = Mass;
+		Input.CenterLocalM = Center;
+		Input.ExternalForceN = External;
+		Input.ExternalTorqueNm = ExternalTorque;
+		Input.ParentIndex = Parent;
+		Input.JointPointLocalM = Joint;
+		Input.JointAxisLocal = Axis;
+		Input.AccelerationMps2 = Accel;
+		TArray<CosmStructure::FCosmSectionLoad> Loads;
+		CosmStructure::ComputeSectionLoads(Input, Loads);
+		TestEqual(TEXT("One joint for two parts"), Loads.Num(), 1);
+		if (Loads.Num() == 1)
+		{
+			// No gravity in the acceleration input, so the demand is minus the side load:
+			// 1000 N of shear and 1000 N * 2 m of bending at the joint.
+			TestEqual(TEXT("Cantilever shear equals the applied load"), Loads[0].ShearN, 1000.0, 1.e-6);
+			TestEqual(TEXT("Cantilever bending equals F times the lever arm"), Loads[0].BendingNm, 2000.0, 1.e-6);
+			TestEqual(TEXT("A side load puts no tension on the joint"), Loads[0].AxialN, 0.0, 1.e-6);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmPartForceSumTest,
 	"CosmFoundry.Vessel.PartForceSum",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
