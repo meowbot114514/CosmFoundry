@@ -46,6 +46,20 @@ namespace
 
 namespace CosmStructure
 {
+	FCosmPartLoadSum SumPartForces(
+		TConstArrayView<FCosmPartForceRecord> Records, const FVector& AboutLocalM)
+	{
+		FCosmPartLoadSum Sum;
+		for (const FCosmPartForceRecord& Record : Records)
+		{
+			Sum.ForceN += Record.ForceLocalN;
+			Sum.TorqueNm += FVector::CrossProduct(Record.PointLocalM - AboutLocalM, Record.ForceLocalN)
+				+ Record.TorqueLocalNm;
+			Sum.MassKg += Record.MassKg;
+		}
+		return Sum;
+	}
+
 	FCosmAppliedStepLoads CaptureAppliedStepLoads(
 		double ThrustN, const FVector& TorqueLocalNm, double MassKg, double EpochSec)
 	{

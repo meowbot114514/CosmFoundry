@@ -277,6 +277,8 @@ public:
 	int32 GetActiveLegCount() const { return ActiveLegCount; }
 	/** Leg tip positions in vessel space; empty when the hull has no gear. */
 	const TArray<FVector>& GetLegTipsLocalM() const { return LegTipLocalM; }
+	/** Forces the last integration step applied, per part and source. */
+	const TArray<CosmStructure::FCosmPartForceRecord>& GetStepForceRecords() const { return StepForceRecords; }
 	double GetHeatShieldCoverage() const { return HeatShieldCoverage; }
 	const FCosmInertiaTensor& GetInertiaTensorLocalKgM2() const { return InertiaTensorLocalKgM2; }
 	const FCosmInertiaTensor& GetInverseInertiaTensorLocalKgM2() const { return InverseInertiaTensorLocalKgM2; }
@@ -688,6 +690,14 @@ protected:
 	double LastAppliedThrustN = 0.0;
 	/** Loads applied in the last integration step, before any failure handling. */
 	CosmStructure::FCosmAppliedStepLoads LastAppliedStepLoads;
+	/**
+	 * Every force this step applied, one record per part and source, in solver
+	 * metres and newtons. Rebuilt each step; the structural pass reads it instead of
+	 * re-deriving loads from aggregate state.
+	 */
+	TArray<CosmStructure::FCosmPartForceRecord> StepForceRecords;
+	/** Part index that owns each leg tip, parallel to LegTipLocalM. */
+	TArray<int32> LegTipPartIndex;
 	/** Accumulates simulated time between cosm.ActuatorTrace lines. */
 	double ActuatorTraceAccumSec = 0.0;
 	double ParachuteAreaM2 = 0.0;

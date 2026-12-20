@@ -65,6 +65,48 @@ namespace
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPartForceSumTest,
+	"CosmFoundry.Vessel.PartForceSum",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmPartForceSumTest::RunTest(const FString& Parameters)
+{
+	// Symmetric thrust about the centre must produce no moment, and an engine mounted
+	// off-centre must produce exactly F times its lever arm. This is the arithmetic the
+	// structural pass will lean on, so it is tested on its own.
+	TArray<CosmStructure::FCosmPartForceRecord> Records;
+	CosmStructure::FCosmPartForceRecord Left;
+	Left.PartIndex = 0;
+	Left.Source = CosmStructure::ECosmLoadSource::Engine;
+	Left.PointLocalM = FVector(-2.0, 0.0, 0.0);
+	Left.ForceLocalN = FVector(0.0, 0.0, 40000.0);
+	Left.MassKg = 1000.0;
+	CosmStructure::FCosmPartForceRecord Right = Left;
+	Right.PartIndex = 1;
+	Right.PointLocalM = FVector(2.0, 0.0, 0.0);
+	Records.Add(Left);
+	Records.Add(Right);
+
+	const CosmStructure::FCosmPartLoadSum Balanced =
+		CosmStructure::SumPartForces(Records, FVector::ZeroVector);
+	TestEqual(TEXT("Symmetric thrust adds up"), Balanced.ForceN.Z, 80000.0, 1.e-6);
+	TestEqual(TEXT("Symmetric thrust leaves no moment"), Balanced.TorqueNm.Size(), 0.0, 1.e-6);
+
+	// One engine only: moment about the origin is r x F, here 2 m along X with 40 kN up.
+	const CosmStructure::FCosmPartLoadSum Single =
+		CosmStructure::SumPartForces(MakeArrayView(&Right, 1), FVector::ZeroVector);
+	TestEqual(TEXT("Off-centre thrust keeps its lever arm"), Single.TorqueNm.Y, -80000.0, 1.e-6);
+
+	// A pure couple contributes no force.
+	CosmStructure::FCosmPartForceRecord Wheel;
+	Wheel.TorqueLocalNm = FVector(0.0, 0.0, 500.0);
+	const CosmStructure::FCosmPartLoadSum Coupled =
+		CosmStructure::SumPartForces(MakeArrayView(&Wheel, 1), FVector::ZeroVector);
+	TestEqual(TEXT("A pure couple adds no force"), Coupled.ForceN.Size(), 0.0, 1.e-9);
+	TestEqual(TEXT("A pure couple carries through"), Coupled.TorqueNm.Z, 500.0, 1.e-9);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmAppliedLoadsSnapshotTest,
 	"CosmFoundry.Vessel.AppliedLoadsSnapshot",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

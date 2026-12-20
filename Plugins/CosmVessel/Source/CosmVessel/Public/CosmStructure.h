@@ -64,6 +64,47 @@ namespace CosmStructure
 		}
 	};
 
+	/** Where a force came from, so a joint load can be explained, not just printed. */
+	enum class ECosmLoadSource : uint8
+	{
+		Engine,
+		Rcs,
+		Aero,
+		Gear,
+		Contact
+	};
+
+	/**
+	 * One force acting on one part during one integration step. Metres and newtons,
+	 * in the solver frame: the render boundary is the only place that converts.
+	 */
+	struct FCosmPartForceRecord
+	{
+		int32 PartIndex = INDEX_NONE;
+		FGuid InstanceId;
+		ECosmLoadSource Source = ECosmLoadSource::Engine;
+		/** Where the force acts, metres from the solver origin. */
+		FVector PointLocalM = FVector::ZeroVector;
+		FVector ForceLocalN = FVector::ZeroVector;
+		/** Pure couple with no lever arm (reaction wheel, gimbal offset). */
+		FVector TorqueLocalNm = FVector::ZeroVector;
+		/** This part share of the wet mass, so a load can be compared with its own inertia. */
+		double MassKg = 0.0;
+		FVector CenterOfMassLocalM = FVector::ZeroVector;
+	};
+
+	/** Net force and moment of a set of part records about a point, newtons and N*m. */
+	struct FCosmPartLoadSum
+	{
+		FVector ForceN = FVector::ZeroVector;
+		FVector TorqueNm = FVector::ZeroVector;
+		double MassKg = 0.0;
+	};
+
+	/** Sum part forces about a point. Pure: the structural pass and the tests share it. */
+	COSMVESSEL_API FCosmPartLoadSum SumPartForces(
+		TConstArrayView<FCosmPartForceRecord> Records, const FVector& AboutLocalM);
+
 	/** Capture the applied loads of one integration step (pure, for tests). */
 	COSMVESSEL_API FCosmAppliedStepLoads CaptureAppliedStepLoads(
 		double ThrustN, const FVector& TorqueLocalNm, double MassKg, double EpochSec);

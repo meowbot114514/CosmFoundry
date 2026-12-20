@@ -988,6 +988,7 @@ void AVessel::RebuildRecoveryCache()
 	ParachuteAreaM2 = 0.0;
 	ActiveLegCount = 0;
 	LegTipLocalM.Reset();
+	LegTipPartIndex.Reset();
 	BellyClearanceM = 0.0;
 	HeatShieldCoverage = 0.0;
 	HullMaxTemperatureK = 1500.0;
@@ -1013,6 +1014,7 @@ void AVessel::RebuildRecoveryCache()
 				const FVector Tip = Instance.RelTransform.GetLocation() * 0.01
 					- Instance.RelTransform.GetRotation().GetAxisZ() * (Part->Physics.GetProxyExtentM().Z + CosmRecovery::LegStrokeM);
 				LegTipLocalM.Add(Tip);
+				LegTipPartIndex.Add(&Instance - VesselDefinition->Parts.GetData());
 			}
 			else
 			{
@@ -2143,6 +2145,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		AccelMps2 = -RelPosM * (Info.GM / (RadiusSquaredM * FMath::Sqrt(RadiusSquaredM)));
 	}
 
+	StepForceRecords.Reset();
 	const double CurrentStageFuel = GetCurrentStageFuelKg();
 	double ThrustN = 0.0;
 	FVector EngineAccelMps2 = FVector::ZeroVector;
@@ -2157,6 +2160,28 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		LastAppliedThrustN = ThrustN;
 		LastAppliedStepLoads = CosmStructure::CaptureAppliedStepLoads(
 			ThrustN, ThrustTorqueLocalNm, MassKg, LastStateUniverseTimeSec);
+		// Record the thrust against the parts that produced it, at their own mounts:
+		// the structural pass needs to know which joint carried what.
+		if (VesselDefinition && MaxThrustN > 0.0)
+		{
+			for (int32 PartIndex = 0; PartIndex < VesselDefinition->Parts.Num(); ++PartIndex)
+			{
+				const FCosmVesselPartInstance& EngineInstance = VesselDefinition->Parts[PartIndex];
+				const UPartDefinition* EnginePart = EngineInstance.Part;
+				if (!EnginePart || EngineInstance.Stage != CurrentStage) { continue; }
+				const double PartThrustN = FMath::Max(EnginePart->Engine.MaxThrustN, 0.0);
+				if (PartThrustN <= 0.0) { continue; }
+				CosmStructure::FCosmPartForceRecord Record;
+				Record.PartIndex = PartIndex;
+				Record.InstanceId = EngineInstance.Links.InstanceId;
+				Record.Source = CosmStructure::ECosmLoadSource::Engine;
+				Record.PointLocalM = (EngineInstance.RelTransform.GetLocation() * 0.01) - StepCenterLocalM;
+				Record.ForceLocalN = FVector::UpVector * (ThrustN * (PartThrustN / MaxThrustN));
+				Record.MassKg = GetWetMassKg();
+				Record.CenterOfMassLocalM = FVector::ZeroVector;
+				StepForceRecords.Add(Record);
+			}
+		}
 		// Engines share the existing +Z flight axis. The weighted point
 		// captures the torque of their individual mounting positions.
 		EngineAccelMps2 = GetActorUpVector() * (ThrustN / MassKg);
