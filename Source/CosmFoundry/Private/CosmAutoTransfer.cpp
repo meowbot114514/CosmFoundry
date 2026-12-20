@@ -2787,6 +2787,24 @@ namespace
 									continue;
 								}
 							}
+							// Feasibility, not preference: propagate the candidate to its
+							// arrival epoch and require it to actually pass within the
+							// target sphere of influence. Scoring the cheapest arc
+							// regardless of where it ends was what let a transfer fly for
+							// 490 days and miss Ceria entirely.
+							{
+								CosmKepler::FOrbitalState CandidateArr;
+								if (!CosmKepler::SolveState(
+									Transfer, CenterInfo.GM, Arr, CandidateArr))
+								{
+									continue;
+								}
+								const double MissM = FVector::Dist(CandidateArr.PosM, TArr.PosM);
+								if (MissM > 0.5 * TargetSoiM)
+								{
+									continue;
+								}
+							}
 							// The capture burn has to remove the arrival relative speed, so it
 					// costs about VInf - not a third of it. Weighting it down made the
 					// solver prefer fast arrivals that save departure delta-v and then
