@@ -2155,6 +2155,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			? RequestedBurnKg : FMath::Min(RequestedBurnKg, CurrentStageFuel);
 		ThrustN = RequestedThrustN * (BurnKg / RequestedBurnKg);
 		LastAppliedThrustN = ThrustN;
+		LastAppliedStepLoads = CosmStructure::CaptureAppliedStepLoads(
+			ThrustN, ThrustTorqueLocalNm, MassKg, LastStateUniverseTimeSec);
 		// Engines share the existing +Z flight axis. The weighted point
 		// captures the torque of their individual mounting positions.
 		EngineAccelMps2 = GetActorUpVector() * (ThrustN / MassKg);

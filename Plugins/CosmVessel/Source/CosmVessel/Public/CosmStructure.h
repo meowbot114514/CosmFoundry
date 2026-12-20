@@ -44,6 +44,30 @@ namespace CosmStructure
 		FVector AngularVelocityLocalRad = FVector::ZeroVector;
 	};
 
+	/**
+	 * The thrust and torque a step actually applied, captured before any failure
+	 * handling runs. Failure processing cuts the throttle, so anything that reads
+	 * `Throttle * MaxThrustN` afterwards reports a load the craft never produced.
+	 */
+	struct FCosmAppliedStepLoads
+	{
+		double ThrustN = 0.0;
+		FVector TorqueLocalNm = FVector::ZeroVector;
+		double MassKg = 1.0;
+		double EpochSec = -1.0;
+		bool bValid = false;
+
+		/** Local-frame linear acceleration this thrust produced. */
+		FVector AccelLocalMps2() const
+		{
+			return FVector(0.0, 0.0, ThrustN / FMath::Max(MassKg, 1.0));
+		}
+	};
+
+	/** Capture the applied loads of one integration step (pure, for tests). */
+	COSMVESSEL_API FCosmAppliedStepLoads CaptureAppliedStepLoads(
+		double ThrustN, const FVector& TorqueLocalNm, double MassKg, double EpochSec);
+
 	/** Load carried by one joint, split the way a bracket actually fails. */
 	struct FCosmJointLoad
 	{

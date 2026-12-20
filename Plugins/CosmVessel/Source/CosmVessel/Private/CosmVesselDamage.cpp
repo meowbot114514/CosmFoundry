@@ -46,7 +46,12 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 		// state once and let every joint read it.
 		CosmStructure::FCosmLoadState LoadState;
 		const double MassKg = FMath::Max(GetWetMassKg(), 1.0);
-		LoadState.LinearAccelLocalMps2 = bImpact ? ImpactAccelLocalMps2 : FVector(0.0, 0.0, Throttle * MaxThrustN / MassKg);
+		// The thrust that was actually applied this step, not the throttle as it reads
+		// now: CutThrottle above has already zeroed it, so recomputing from Throttle
+		// reported a load the craft never produced (and hid the failure cause).
+		LoadState.LinearAccelLocalMps2 = bImpact
+			? ImpactAccelLocalMps2
+			: FVector(0.0, 0.0, LastAppliedThrustN / MassKg);
 		LoadState.AngularVelocityLocalRad = ManualAngularVelocityLocalRad;
 		LoadState.AngularAccelLocalRadPerSec2 = FVector(
 			LastAttitudeTorqueLocalNm.X / FMath::Max(InertiaDiagonalLocalKgM2.X, 1.0),

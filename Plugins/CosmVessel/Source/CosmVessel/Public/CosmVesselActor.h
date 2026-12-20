@@ -686,6 +686,8 @@ protected:
 	double CachedWheelTorqueNm = 0.0;
 	double CachedWheelMomentumNms = 0.0;
 	double LastAppliedThrustN = 0.0;
+	/** Loads applied in the last integration step, before any failure handling. */
+	CosmStructure::FCosmAppliedStepLoads LastAppliedStepLoads;
 	/** Accumulates simulated time between cosm.ActuatorTrace lines. */
 	double ActuatorTraceAccumSec = 0.0;
 	double ParachuteAreaM2 = 0.0;

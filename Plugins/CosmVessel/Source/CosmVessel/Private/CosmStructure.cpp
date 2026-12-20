@@ -46,6 +46,18 @@ namespace
 
 namespace CosmStructure
 {
+	FCosmAppliedStepLoads CaptureAppliedStepLoads(
+		double ThrustN, const FVector& TorqueLocalNm, double MassKg, double EpochSec)
+	{
+		FCosmAppliedStepLoads Loads;
+		Loads.ThrustN = FMath::Max(ThrustN, 0.0);
+		Loads.TorqueLocalNm = TorqueLocalNm;
+		Loads.MassKg = FMath::Max(MassKg, 1.0);
+		Loads.EpochSec = EpochSec;
+		Loads.bValid = true;
+		return Loads;
+	}
+
 	double PartHalfLengthCm(const FCosmVesselPartInstance& Instance)
 	{
 		return Instance.Part ? FMath::Max(Instance.Part->Physics.SizeM.Z, 0.0) * 50.0 : 0.0;

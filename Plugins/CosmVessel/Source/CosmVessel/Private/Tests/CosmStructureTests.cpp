@@ -64,6 +64,40 @@ namespace
 	}
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmAppliedLoadsSnapshotTest,
+	"CosmFoundry.Vessel.AppliedLoadsSnapshot",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmAppliedLoadsSnapshotTest::RunTest(const FString& Parameters)
+{
+	// Failure handling cuts the throttle before it reads the load, so the load has to
+	// come from the step that produced it. This models that sequence: capture at sixty
+	// percent, cut the throttle, then compare against a recomputation from it.
+	constexpr double MaxThrustN = 160000.0;
+	constexpr double MassKg = 9320.0;
+	const double AppliedN = MaxThrustN * 0.6;
+	const CosmStructure::FCosmAppliedStepLoads Snapshot =
+		CosmStructure::CaptureAppliedStepLoads(AppliedN, FVector(0.0, 0.0, 1200.0), MassKg, 42.0);
+
+	const double ThrottleAfterCut = 0.0;
+	const double RecomputedAccel = MaxThrustN * ThrottleAfterCut / MassKg;
+	const double SnapshotAccel = Snapshot.AccelLocalMps2().Z;
+	const double ExpectedAccel = AppliedN / MassKg;
+
+	TestTrue(TEXT("Snapshot keeps the thrust the step applied"),
+		Snapshot.bValid && Snapshot.ThrustN == AppliedN);
+	TestEqual(TEXT("Acceleration matches the applied thrust"), SnapshotAccel, ExpectedAccel, 1.e-9);
+	TestNotEqual(TEXT("Recomputing from the cut throttle would report nothing"),
+		RecomputedAccel, SnapshotAccel);
+	TestEqual(TEXT("Torque is carried through"), Snapshot.TorqueLocalNm.Z, 1200.0, 1.e-9);
+
+	// A step with no thrust must not invent a load, and mass is clamped away from zero.
+	const CosmStructure::FCosmAppliedStepLoads Idle =
+		CosmStructure::CaptureAppliedStepLoads(0.0, FVector::ZeroVector, 0.0, 43.0);
+	TestEqual(TEXT("No thrust means no acceleration"), Idle.AccelLocalMps2().Size(), 0.0, 1.e-12);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmExplicitLinksTest, "CosmFoundry.Vessel.StructureExplicitLinks", StructureTestFlags)
 bool FCosmExplicitLinksTest::RunTest(const FString& Parameters)
 {
