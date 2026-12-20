@@ -472,6 +472,14 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		return;
 	}
 
+	// Templates may be shared by multiple vessels. Only migrate a private copy.
+	if (!CosmStructure::HasLinks(*VesselDefinition))
+	{
+		UVesselDefinition* Runtime = NewObject<UVesselDefinition>(this);
+		Runtime->Parts = VesselDefinition->Parts;
+		CosmStructure::MaterializeLegacy(*Runtime);
+		VesselDefinition = Runtime;
+	}
 	if (bStageReleased)
 	{
 		// Reset flex to the authored rest positions before refreshing the spring
@@ -637,7 +645,7 @@ void AVessel::RebuildPartModules()
 			continue;
 		}
 		if (UCosmPartModule* Module = CosmPartModules::CreateForPart(
-			this, Instance.Part, Instance.Stage))
+			this, Instance.Part, Instance.Stage, Instance.Links.InstanceId))
 		{
 			PartModules.Add(Module);
 		}
@@ -730,7 +738,7 @@ void AVessel::ApplyStats()
 	RebuildRecoveryCache();
 	// Contact topology follows every assembly change, so fracture and any other
 	// subtree cut work from the parts that are actually bolted together.
-	StructureGraph = CosmStructure::BuildGraph(*VesselDefinition);
+	StructureGraph = CosmStructure::BuildGraph(*VesselDefinition, 5.0, CurrentStage);
 }
 
 void FCosmMassDistribution::Add(double AddedMassKg, const FVector& AddedCenterM, const FCosmInertiaTensor& AddedInertiaKgM2)
@@ -980,6 +988,7 @@ void AVessel::RebuildRecoveryCache()
 	ParachuteAreaM2 = 0.0;
 	ActiveLegCount = 0;
 	LegTipLocalM.Reset();
+	BellyClearanceM = 0.0;
 	HeatShieldCoverage = 0.0;
 	HullMaxTemperatureK = 1500.0;
 	double ShieldAreaM2 = 0.0;
@@ -1001,14 +1010,15 @@ void AVessel::RebuildRecoveryCache()
 			if (Part->bLandingLeg)
 			{
 				++ActiveLegCount;
-				// The tip is half a leg below the mount, plus the usable stroke.
-				if (LegTipLocalM.Num() < 8)
-				{
-					const FVector TipLocal = Instance.RelTransform.GetLocation()
-						+ Instance.RelTransform.GetRotation().RotateVector(
-							FVector(0.0, 0.0, -(Part->Physics.SizeM.Z * 50.0 + CosmRecovery::LegStrokeM * 100.0)));
-					LegTipLocalM.Add(TipLocal * 0.01);
-				}
+				const FVector Tip = Instance.RelTransform.GetLocation() * 0.01
+					- Instance.RelTransform.GetRotation().GetAxisZ() * (Part->Physics.GetProxyExtentM().Z + CosmRecovery::LegStrokeM);
+				LegTipLocalM.Add(Tip);
+			}
+			else
+			{
+				const FVector Axis = Instance.RelTransform.GetRotation().UnrotateVector(FVector::UpVector);
+				const double HalfHeight = Axis.GetAbs() | Part->Physics.GetProxyExtentM();
+				BellyClearanceM = FMath::Max(BellyClearanceM, HalfHeight - Instance.RelTransform.GetLocation().Z * 0.01);
 			}
 			const double SectionM2 = UE_DOUBLE_PI * 0.25 * Part->Physics.SizeM.X * Part->Physics.SizeM.Y;
 			MaxCrossSectionM2 = FMath::Max(MaxCrossSectionM2, SectionM2);
@@ -2121,6 +2131,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	FVector RelPosM = ManualRelPosM;
 	FVector RelVelMps = ManualRelVelMps;
 	const FVector PrevRelPosM = RelPosM;
+	const FVector PrevVelocityMps = RelVelMps;
+	const bool bWasTouching = bTouchingTerrain;
+	const bool bWasDamaged = bImpactDamage;
+	const bool bWasBroken = bStructuralFailure;
+	const int32 PreviousParts = StructureGraph.NumParts();
 	FVector AccelMps2 = FVector::ZeroVector;
 	const double RadiusSquaredM = RelPosM.SizeSquared();
 	if (RadiusSquaredM >= 1.0)
@@ -2233,35 +2248,27 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// "bounce-correct" loop at rest.
 	constexpr double SpringK = 60.0;
 	constexpr double SpringC = 15.5;
-	// Landing gear spreads the impact over a longer, softer stroke.
-	const double ContactSpringK = SpringK * CosmRecovery::LegSpringScale(ActiveLegCount > 0);
-	const double ContactSpringC = SpringC * CosmRecovery::LegDampingScale(ActiveLegCount > 0);
+	// The pad support is an authored flight-root plane. Free feet are measured
+	// against the actual ground; the belly only contributes after it touches.
+	const bool bGear = bUseGroundContact && !bHasLaunchPadSupport && !LegTipLocalM.IsEmpty();
+	const double RestDist = GroundContactRadiusM + (bGear ? BellyClearanceM : GroundContactOffsetM);
+	const FQuat Attitude = GetActorQuat();
 	const int32 Substeps = Slice.TranslationSubsteps;
 	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualSubsteps, Substeps);
 	const double SubDelta = Slice.GetTranslationSubstepSec();
 	FVector ImpactAccelLocalMps2 = FVector::ZeroVector;
-	auto ObserveContact = [&](const FVector& Normal, const FVector& IncomingMps)
+	auto ObserveContact = [&](const FVector& Normal, const FVector& IncomingMps, const FVector& SurfaceRelative)
 	{
 		if (!bTouchingTerrain)
 		{
 			bTouchingTerrain = true;
-			// Impact is measured against the ground. A vessel riding a spinning
-			// body already moves at omega x r in the body-relative frame, and
-			// judging that as an impact destroyed any craft parked on a rotating
-			// planet the moment it touched down. The recorded contact velocity
-			// stays the raw value the event carries, so callers comparing the two
-			// still match; only the damage test uses the surface-relative speed.
-			// Use the published body-relative position: the integrator-local copy can
-			// still be zero on the first contact frame, and then the spin term is
-			// missed and the whole co-rotation looks like an impact.
-			const FVector ContactRelM = UniPosM - Info.UniPosM;
-			const FVector SurfaceVelMps = BodyAngularVelocity.SizeSquared() > 0.0
-				? FVector::CrossProduct(BodyAngularVelocity, ContactRelM) : FVector::ZeroVector;
+			// Keep the existing body-frame event contract. Damage uses the
+			// velocity of the contact point relative to the rotating surface.
 			LastTerrainContactMps = IncomingMps;
-			LastSurfaceContactMps = IncomingMps - SurfaceVelMps;
+			LastSurfaceContactMps = SurfaceRelative;
 			if (!HasImpactDamage())
 			{
-				const FVector Relative = IncomingMps - SurfaceVelMps;
+				const FVector Relative = SurfaceRelative;
 				ApplyContactDamage(Relative);
 				if (HasImpactDamage())
 				{
@@ -2277,10 +2284,12 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	};
 
 	FVector ContactTorqueImpulse = FVector::ZeroVector;
+	double NormalImpulseNs = 0.0;
+	int32 LoadedLegs = 0;
 	for (int32 Step = 0; Step < Substeps; ++Step)
 	{
 		FVector StepAccel = AccelMps2;
-		FVector ContactTorqueLocal = FVector::ZeroVector;
+		double FootDepth = -TNumericLimits<double>::Max();
 		double Penetration = 0.0;
 		FVector Up = FVector::ZeroVector;
 		if (bUseGroundContact)
@@ -2289,14 +2298,31 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			if (Dist > 1.0)
 			{
 				Up = RelPosM / Dist;
-				const double RestDist = GroundContactRadiusM + GroundContactOffsetM;
 				Penetration = RestDist - Dist;
+				const FVector OverGround = RelVelMps - FVector::CrossProduct(BodyAngularVelocity, RelPosM);
+				if (bGear)
+				{
+					const FVector LocalUp = Attitude.UnrotateVector(Up);
+					const auto Gear = CosmRecovery::SolveGear(LegTipLocalM, StepCenterLocalM, LocalUp,
+						Dist - GroundContactRadiusM, Attitude.UnrotateVector(OverGround),
+						ManualAngularVelocityLocalRad - Attitude.UnrotateVector(BodyAngularVelocity), MassKg, SubDelta);
+					FootDepth = Gear.DeepestM;
+					LoadedLegs = FMath::Max(LoadedLegs, Gear.Contacts);
+					if (Gear.Contacts > 0)
+					{
+						ObserveContact(Up, RelVelMps, Attitude.RotateVector(Gear.IncomingMps));
+						StepAccel += Attitude.RotateVector(Gear.ForceN) / MassKg;
+						ContactTorqueImpulse += Gear.TorqueNm * SubDelta;
+						NormalImpulseNs += (Gear.ForceN | LocalUp) * SubDelta;
+					}
+				}
 				if (Penetration > 0.0)
 				{
-					ObserveContact(Up, RelVelMps);
-					const double RadialVel = FVector::DotProduct(RelVelMps, Up);
-					StepAccel += Up * (ContactSpringK * FMath::Min(Penetration, 5.0)
-						- ContactSpringC * RadialVel);
+					ObserveContact(Up, RelVelMps, OverGround);
+					const double Reaction = FMath::Max(0.0, SpringK * FMath::Min(Penetration, 5.0)
+						- SpringC * (OverGround | Up));
+					StepAccel += Up * Reaction;
+					NormalImpulseNs += MassKg * Reaction * SubDelta;
 				}
 			}
 		}
@@ -2309,11 +2335,10 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			if (Dist > 1.0)
 			{
 				Up = RelPosM / Dist;
-				const double RestDist = GroundContactRadiusM + GroundContactOffsetM;
 				Penetration = RestDist - Dist;
 				if (Penetration > 0.0)
 				{
-					ObserveContact(Up, RelVelMps);
+					ObserveContact(Up, RelVelMps, RelVelMps - FVector::CrossProduct(BodyAngularVelocity, RelPosM));
 					const double RadialVel = FVector::DotProduct(RelVelMps, Up);
 					// Friction acts against motion over the *ground*, and the ground
 					// itself moves at omega x r. Zeroing the universe-frame tangent
@@ -2360,44 +2385,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				}
 			}
 		}
-		// Multi-point gear: every leg is its own spring, so a landing on a slope
-		// compresses the downhill legs first and the resulting couple tips the
-		// hull instead of letting it sink flat through the terrain.
-		if (bUseGroundContact && LegTipLocalM.Num() > 0)
-		{
-			const FQuat BodyQuat = GetActorQuat();
-			const double RestDist = GroundContactRadiusM + GroundContactOffsetM;
-			const double PerLeg = 1.0 / static_cast<double>(LegTipLocalM.Num());
-			const double LegK = ContactSpringK * PerLeg;
-			const double LegC = ContactSpringC * PerLeg;
-			for (const FVector& TipLocal : LegTipLocalM)
-			{
-				const FVector Offset = BodyQuat.RotateVector(TipLocal);
-				const FVector TipRelM = RelPosM + Offset;
-				const double TipDist = TipRelM.Size();
-				if (TipDist <= 1.0)
-				{
-					continue;
-				}
-				const FVector TipUp = TipRelM / TipDist;
-				const double TipPenetration = RestDist - TipDist;
-				if (TipPenetration <= 0.0)
-				{
-					continue;
-				}
-				ObserveContact(TipUp, RelVelMps);
-				const double Closing = -FVector::DotProduct(RelVelMps, TipUp);
-				const double LegAccel = CosmRecovery::LegContactAccelMps2(
-					TipPenetration, Closing, CosmRecovery::LegStrokeM, LegK, LegC);
-				StepAccel += TipUp * LegAccel;
-				const FVector LocalUp = BodyQuat.UnrotateVector(TipUp);
-				ContactTorqueLocal += FVector::CrossProduct(
-					TipLocal, LocalUp * (LegAccel * MassKg));
-			}
-			ContactTorqueImpulse += ContactTorqueLocal * SubDelta;
-		}
 		// Preserve the first impact through substep chatter around the contact plane.
-		if (!bUseGroundContact || Penetration < -0.25)
+		if (!bUseGroundContact || FMath::Max(Penetration, FootDepth) < -0.25)
 		{
 			bTouchingTerrain = false;
 			LastTerrainContactMps.Reset();
@@ -2437,6 +2426,48 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	if (!ImpactAccelLocalMps2.IsNearlyZero())
 	{
 		ResolveStructuralFailure(false, ImpactAccelLocalMps2);
+	}
+
+	// Opt-in diagnostics: retain two seconds at ~20 Hz and include the exact
+	// event substep even when the next periodic sample is not due yet.
+	static const bool bImpactTrace = FParse::Param(FCommandLine::Get(), TEXT("CosmImpactTrace"));
+	if (bImpactTrace && SimSeconds > 0.0)
+	{
+		const double Now = LastStateUniverseTimeSec;
+		const bool bEvent = (!bWasTouching && bTouchingTerrain) || (!bWasDamaged && bImpactDamage)
+			|| (!bWasBroken && bStructuralFailure) || PreviousParts != StructureGraph.NumParts();
+		if (Now < LastImpactSampleSec)
+		{
+			ImpactHistory.Reset();
+			ImpactTraceEndSec = LastImpactSampleSec = -1.0;
+		}
+		if (bEvent || Now - LastImpactSampleSec >= 0.05)
+		{
+			LastImpactSampleSec = Now;
+			while (!ImpactHistory.IsEmpty() && ImpactHistory[0].Time < Now - 2.0)
+			{
+				ImpactHistory.RemoveAt(0, 1, EAllowShrinking::No);
+			}
+			if (bEvent)
+			{
+				for (const auto& Row : ImpactHistory)
+				{
+					UE_LOG(LogTemp, Display, TEXT("CosmImpact %s pre %s"), *GetName(), *Row.Text);
+				}
+				ImpactHistory.Reset();
+				ImpactTraceEndSec = Now + 2.0;
+			}
+			FString Line = FString::Printf(TEXT("ut=%.6f parts=%d->%d joints=%d kg=%.3f->%.3f fuelKg=%.3f thrustN=%.2f aeroN=%.2f legs=%d contact=%d normalNs=%.4f torqueImpulseNms=%s velocityMps=%s accelMps2=%s impact=%d"),
+				Now, PreviousParts, StructureGraph.NumParts(), StructureGraph.Joints.Num(), MassKg, GetWetMassKg(),
+				GetFuelKg(), ThrustN, LastAero.LoadN, LoadedLegs, bTouchingTerrain ? 1 : 0, NormalImpulseNs,
+				*ContactTorqueImpulse.ToString(), *RelVelMps.ToString(), *((RelVelMps - PrevVelocityMps) / SimSeconds).ToString(),
+				bImpactDamage ? 1 : 0);
+			if (Now <= ImpactTraceEndSec)
+			{
+				UE_LOG(LogTemp, Display, TEXT("CosmImpact %s %s %s"), *GetName(), bEvent ? TEXT("event") : TEXT("post"), *Line);
+			}
+			else { ImpactHistory.Add(FImpactSample{Now, MoveTemp(Line)}); }
+		}
 	}
 
 	// Arcade attitude control: local roll (A/D) tilts the thrust vector

@@ -102,6 +102,7 @@ public:
 
 	// ---- selection / editing ------------------------------------------
 	void SetSelectedIndex(int32 Index);
+	bool ToggleSelectedBrace(int32 TargetIndex);
 	int32 GetSelectedIndex() const { return SelectedIndex; }
 	int32 GetSelectedStage() const;
 	void SelectStage(int32 Stage);

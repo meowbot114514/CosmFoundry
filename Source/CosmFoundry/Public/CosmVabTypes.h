@@ -116,6 +116,9 @@ struct FCosmVabPart
 	 */
 	UPROPERTY()
 	int32 ActionStage = INDEX_NONE;
+
+	UPROPERTY()
+	FCosmPartLinks Links;
 };
 
 /** One row in the drag-reorderable release sequence. */

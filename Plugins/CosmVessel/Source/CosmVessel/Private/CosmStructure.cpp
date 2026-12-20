@@ -290,10 +290,170 @@ namespace CosmStructure
 		return Graph;
 	}
 
-	FCosmGraph BuildGraph(const UVesselDefinition& Definition, double ToleranceCm)
+	FCosmGraph BuildGraph(const UVesselDefinition& Definition, double ToleranceCm, int32 MinStage)
 	{
-		return BuildGraph(
-			TConstArrayView<FCosmVesselPartInstance>(Definition.Parts), ToleranceCm);
+		const auto& Parts = Definition.Parts;
+		if (!HasLinks(Definition))
+		{
+			return BuildGraph(TConstArrayView<FCosmVesselPartInstance>(Parts), ToleranceCm);
+		}
+		FCosmGraph Graph;
+		if (!ValidateLinks(Definition)) { return Graph; }
+
+		TMap<FGuid, int32> Indices;
+		Graph.ParentOf.Init(INDEX_NONE, Parts.Num());
+		Graph.ChildrenOf.SetNum(Parts.Num());
+		for (int32 I = 0; I < Parts.Num(); ++I)
+		{
+			if (Parts[I].Stage >= MinStage) { Indices.Add(Parts[I].Links.InstanceId, I); }
+		}
+		auto AddEdge = [&](int32 Parent, int32 Child, bool bBrace)
+		{
+			auto& Joint = Graph.Joints.AddDefaulted_GetRef();
+			Joint.ParentIndex = Parent;
+			Joint.ChildIndex = Child;
+			Joint.LocalPointCm = (PartCenterCm(Parts[Parent]) + PartCenterCm(Parts[Child])) * 0.5;
+			Joint.bBrace = bBrace;
+			Joint.bStrut = bBrace || (Parts[Parent].Part && Parts[Parent].Part->bStrut)
+				|| (Parts[Child].Part && Parts[Child].Part->bStrut);
+		};
+		for (int32 I = 0; I < Parts.Num(); ++I)
+		{
+			if (Parts[I].Stage < MinStage) { continue; }
+			const auto& Links = Parts[I].Links;
+			if (const int32* Parent = Indices.Find(Links.ParentId))
+			{
+				Graph.ParentOf[I] = *Parent;
+				Graph.ChildrenOf[*Parent].Add(I);
+				AddEdge(*Parent, I, false);
+			}
+			else { Graph.Roots.Add(I); }
+			for (FGuid Other : Links.Braces)
+			{
+				if (const int32* Target = Indices.Find(Other)) { AddEdge(*Target, I, true); }
+			}
+		}
+		return Graph;
+	}
+
+	bool HasLinks(const UVesselDefinition& Definition)
+	{
+		return Definition.Parts.ContainsByPredicate([](const FCosmVesselPartInstance& Part)
+		{
+			return Part.Links.InstanceId.IsValid() || Part.Links.ParentId.IsValid() || !Part.Links.Braces.IsEmpty();
+		});
+	}
+
+	bool ValidateLinks(const UVesselDefinition& Definition)
+	{
+		if (!HasLinks(Definition)) { return true; }
+		const auto& Parts = Definition.Parts;
+		TMap<FGuid, int32> Index;
+		for (int32 I = 0; I < Parts.Num(); ++I)
+		{
+			const auto& L = Parts[I].Links;
+			if (!L.InstanceId.IsValid() || Index.Contains(L.InstanceId) || L.ParentAttach > 3) { return false; }
+			Index.Add(L.InstanceId, I);
+		}
+		TSet<uint64> Braces;
+		TArray<uint8> Marks;
+		Marks.Init(0, Parts.Num());
+		for (int32 I = 0; I < Parts.Num(); ++I)
+		{
+			for (FGuid Other : Parts[I].Links.Braces)
+			{
+				const int32* J = Index.Find(Other);
+				if (!J || I == *J) { return false; }
+				const uint64 Key = (uint64(FMath::Min(I,*J)) << 32) | uint32(FMath::Max(I,*J));
+				if (Braces.Contains(Key)) { return false; }
+				Braces.Add(Key);
+			}
+			int32 Node = I;
+			while (Node != INDEX_NONE && Marks[Node] == 0)
+			{
+				Marks[Node] = 1;
+				const FGuid Parent = Parts[Node].Links.ParentId;
+				if (Parent.IsValid() && !Index.Contains(Parent)) { return false; }
+				Node = Parent.IsValid() ? Index.FindChecked(Parent) : INDEX_NONE;
+			}
+			if (Node != INDEX_NONE && Marks[Node] == 1) { return false; }
+			Node = I;
+			while (Node != INDEX_NONE && Marks[Node] == 1)
+			{
+				Marks[Node] = 2;
+				const FGuid Parent = Parts[Node].Links.ParentId;
+				Node = Parent.IsValid() ? Index.FindChecked(Parent) : INDEX_NONE;
+			}
+		}
+		return true;
+	}
+
+	void MaterializeLegacy(UVesselDefinition& Definition)
+	{
+		if (HasLinks(Definition)) { return; }
+		const FCosmGraph Graph = BuildGraph(Definition);
+		for (auto& Part : Definition.Parts) { Part.Links.InstanceId = FGuid::NewGuid(); }
+		for (const auto& Joint : Graph.Joints)
+		{
+			Definition.Parts[Joint.ChildIndex].Links.ParentId = Definition.Parts[Joint.ParentIndex].Links.InstanceId;
+		}
+	}
+
+	void PruneLinks(UVesselDefinition& Definition)
+	{
+		TSet<FGuid> Kept;
+		for (const auto& P : Definition.Parts) { Kept.Add(P.Links.InstanceId); }
+		for (auto& P : Definition.Parts)
+		{
+			if (!Kept.Contains(P.Links.ParentId))
+			{
+				P.Links.ParentId.Invalidate();
+				P.Links.ParentAttach = 0;
+			}
+			P.Links.Braces.RemoveAll([&](FGuid Id) { return !Kept.Contains(Id); });
+		}
+	}
+
+	bool RerouteAfterCut(UVesselDefinition& Definition, int32 Child, int32 MinStage)
+	{
+		const FCosmGraph Graph = BuildGraph(Definition, 5.0, MinStage);
+		if (!HasLinks(Definition) || !Graph.HasPart(Child) || Graph.ParentOf[Child] == INDEX_NONE) { return false; }
+		auto& Parts = Definition.Parts;
+		// Find the active branch and its original root. An unrelated island
+		// cannot support a failed mount merely because it has a brace to it.
+		TArray<int32> Branch;
+		Graph.Subtree(Child, Branch);
+		TSet<int32> Inside;
+		Inside.Append(Branch);
+		for (const auto& Edge : Graph.Joints)
+		{
+			if (!Edge.bBrace || Inside.Contains(Edge.ChildIndex) == Inside.Contains(Edge.ParentIndex)) { continue; }
+			const int32 Inner = Inside.Contains(Edge.ChildIndex) ? Edge.ChildIndex : Edge.ParentIndex;
+			const int32 Outer = Inner == Edge.ChildIndex ? Edge.ParentIndex : Edge.ChildIndex;
+			auto ActiveRoot = [&](int32 Node) -> int32
+			{
+				while (Node != INDEX_NONE && Parts[Node].Stage >= MinStage)
+				{
+					if (Graph.ParentOf[Node] == INDEX_NONE) { return Node; }
+					Node = Graph.ParentOf[Node];
+				}
+				return INDEX_NONE;
+			};
+			const int32 Root = ActiveRoot(Inner);
+			if (Root == INDEX_NONE || ActiveRoot(Outer) != Root) { continue; }
+			Parts[Edge.ChildIndex].Links.Braces.Remove(Parts[Edge.ParentIndex].Links.InstanceId);
+			// Reverse only the path from the surviving support to the failed edge.
+			int32 Parent = Outer;
+			for (int32 Node = Inner; ; Node = Graph.ParentOf[Node])
+			{
+				Parts[Node].Links.ParentId = Parts[Parent].Links.InstanceId;
+				Parts[Node].Links.ParentAttach = 3;
+				if (Node == Child) { break; }
+				Parent = Node;
+			}
+			return true;
+		}
+		return false;
 	}
 
 	int32 FCosmGraph::Subtree(int32 PartIndex, TArray<int32>& OutIndices) const

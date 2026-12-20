@@ -4,6 +4,8 @@
 
 ## 入门
 
+- [最新开发交接（2026-12-20，S12 分部件物理）](DEVELOPMENT_HANDOFF_2026-12-20.md)
+
 - [开发进度与合入前审查（2026-12-15）](Verification/PROGRESS_2026-12-15.md)
 - [开发交接（更新至 2026-12-15）](DEVELOPMENT_HANDOFF_2026-12-13.md)
 - [开发待办与历史任务编号](DEVELOPMENT_BACKLOG_2026-12-13.md)

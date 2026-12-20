@@ -45,6 +45,8 @@ bool FCosmLocalFractureTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("No stage fired"), Ship.GetCurrentStage(), 0);
 		TestEqual(TEXT("Surviving tank retained the exact remaining fuel"), Ship.GetFuelKg(), 450.0, 0.001);
 		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		if (Design->Parts.Num() != 2) { return true; }
+		const auto Before = Design->Parts[1].Links;
 		const FString Slot = TEXT("qa-fracture-") + FGuid::NewGuid().ToString();
 		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
 		FString Error;
@@ -53,6 +55,12 @@ bool FCosmLocalFractureTest::RunTest(const FString& Parameters)
 		const auto& Restored = *CastChecked<AVessel>(Controller.GetPawn());
 		TestTrue(TEXT("Persist structural damage and remaining assembly"), Restored.bStructuralFailure
 			&& Restored.GetVesselDefinition()->Parts.Num() == 2 && Restored.HeatTempK > 1500.0);
+		if (Restored.GetVesselDefinition()->Parts.Num() == 2)
+		{
+			const auto& After = Restored.GetVesselDefinition()->Parts[1].Links;
+			TestTrue(TEXT("Save preserves surviving identity and mount"), Before.InstanceId.IsValid()
+				&& Before.InstanceId == After.InstanceId && Before.ParentId == After.ParentId);
+		}
 		return true;
 	}, 10.0);
 	AddCommand(Scenario);

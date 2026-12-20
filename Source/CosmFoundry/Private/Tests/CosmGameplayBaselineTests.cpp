@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/App.h"
 #include "CosmGameplayScenario.h"
+#include "CosmPartModule.h"
 
 #include "Camera/CameraTypes.h"
 #include "Components/InputComponent.h"
@@ -1841,6 +1842,15 @@ bool FCosmBaselineLegacyCraft::RunTest(const FString& Parameters)
 		{
 			const auto& ExpectedParts = Expected->GetArrayField(TEXT("parts"));
 			const auto& ActualParts = Actual->GetArrayField(TEXT("parts"));
+			TSet<FGuid> InstanceIds;
+			for (const auto& Item : ActualParts)
+			{
+				FGuid Id;
+				TestTrue(TEXT("Legacy craft receives unique persistent identities"),
+					FGuid::Parse(Item->AsObject()->GetStringField(TEXT("instance_id")), Id)
+					&& Id.IsValid() && !InstanceIds.Contains(Id));
+				InstanceIds.Add(Id);
+			}
 			if (TestEqual(TEXT("Craft part list survives the round trip"), ActualParts.Num(), ExpectedParts.Num()))
 			{
 				for (int32 Index = 0; Index < ExpectedParts.Num(); ++Index)
@@ -1873,6 +1883,56 @@ bool FCosmBaselineLegacyCraft::RunTest(const FString& Parameters)
 				}
 			}
 		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmBraceRoundTrip, "CosmFoundry.Baseline.VabBraceRoundTrip", GameplayFlags)
+bool FCosmBraceRoundTrip::RunTest(const FString& Parameters)
+{
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("attaching and reloading a VAB strut"), [this](ACosmPlayerController& Controller)
+	{
+		auto* Vab = Controller.GetWorld()->GetSubsystem<UCosmVabSubsystem>();
+		if (!TestTrue(TEXT("Open VAB"), Vab->EnterVab(&Controller))) { return true; }
+		const FString Name = TEXT("Brace_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const FString Path = FPaths::ProjectSavedDir() / TEXT("Crafts") / (Name + TEXT(".json"));
+		FString Json;
+		if (!TestTrue(TEXT("Read stack"), FFileHelper::LoadFileToString(Json, *(FPaths::ProjectDir() / TEXT("Tests/Fixtures/Stage0/CraftSchema1.json"))))) { return true; }
+		Json.ReplaceInline(TEXT("engine_reliant"), TEXT("strut"));
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
+		if (!TestTrue(TEXT("Write isolated stack"), FFileHelper::SaveStringToFile(Json, *Path))) { return true; }
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*Path); };
+		Vab->SetCraftName(Name);
+		Vab->LoadCraft();
+		Vab->SetSelectedIndex(5);
+		TestFalse(TEXT("Cannot brace a part to itself"), Vab->ToggleSelectedBrace(5));
+		if (!TestTrue(TEXT("Brace spans the stack"), Vab->ToggleSelectedBrace(0))) { return true; }
+		Vab->Undo();
+		Vab->Redo();
+		Vab->SetCraftName(Name);
+		Vab->SaveCraft();
+		TSharedPtr<FJsonObject> Saved;
+		if (!TestTrue(TEXT("Read saved stack"), FFileHelper::LoadFileToString(Json, *Path)
+			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Saved))) { return true; }
+		const auto& Items = Saved->GetArrayField(TEXT("parts"));
+		if (!TestEqual(TEXT("All mounts saved"), Items.Num(), 6)) { return true; }
+		const FString StrutId = Items[5]->AsObject()->GetStringField(TEXT("instance_id"));
+		const auto& Supports = Items[5]->AsObject()->GetArrayField(TEXT("braces"));
+		if (!TestEqual(TEXT("One extra support"), Supports.Num(), 1)) { return true; }
+		TestEqual(TEXT("Targets pod identity"), Supports[0]->AsString(), Items[0]->AsObject()->GetStringField(TEXT("instance_id")));
+		Vab->NewEmptyCraft();
+		Vab->SetCraftName(Name);
+		Vab->LoadCraft();
+		Vab->ExitVab(true);
+		auto* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!TestNotNull(TEXT("Fly edited vessel"), Ship)) { return true; }
+		TestTrue(TEXT("Runtime topology includes brace"), Ship->GetStructureGraph().Joints.ContainsByPredicate(
+			[](const CosmStructure::FCosmJoint& Edge) { return Edge.bBrace && Edge.ChildIndex == 5 && Edge.ParentIndex == 0; }));
+		TestTrue(TEXT("Flight module retains strut identity"), Ship->GetPartStates().ContainsByPredicate(
+			[&](const FCosmPartState& State) { return State.InstanceId.ToString() == StrutId; }));
 		return true;
 	});
 	AddCommand(Scenario);

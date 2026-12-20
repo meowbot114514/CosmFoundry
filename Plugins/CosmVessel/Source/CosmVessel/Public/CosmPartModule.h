@@ -15,6 +15,9 @@ struct FCosmPartState
 	FName PartId;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Part")
+	FGuid InstanceId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Part")
 	int32 Stage = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Part")
@@ -54,7 +57,7 @@ class COSMVESSEL_API UCosmPartModule : public UObject
 	GENERATED_BODY()
 
 public:
-	void Initialize(UPartDefinition* InDefinition, int32 InStage);
+	void Initialize(UPartDefinition* InDefinition, int32 InStage, FGuid InstanceId = FGuid());
 
 	const FCosmPartState& GetState() const { return State; }
 	const UPartDefinition* GetDefinition() const { return Definition; }
@@ -96,5 +99,5 @@ namespace CosmPartModules
 	COSMVESSEL_API UCosmPartModule* CreateForPart(
 		UObject* Outer,
 		UPartDefinition* Definition,
-		int32 Stage);
+		int32 Stage, FGuid InstanceId = FGuid());
 }

@@ -83,12 +83,27 @@ namespace CosmRecovery
 	COSMVESSEL_API double LegSpringScale(bool bHasLegs);
 	COSMVESSEL_API double LegDampingScale(bool bHasLegs);
 
+	/** Sum of foot reactions in the vessel axes. Positions use the flight root. */
+	struct FGearReaction
+	{
+		FVector ForceN = FVector::ZeroVector;
+		FVector TorqueNm = FVector::ZeroVector;
+		FVector IncomingMps = FVector::ZeroVector;
+		double DeepestM = -TNumericLimits<double>::Max();
+		int32 Contacts = 0;
+	};
+
+	/** Feet against a common local tangent plane. Positive closing speed compresses a leg. */
+	COSMVESSEL_API FGearReaction SolveGear(TConstArrayView<FVector> TipsM, const FVector& CenterM,
+		const FVector& Up, double RootHeightM, const FVector& VelocityOverGroundMps,
+		const FVector& RelativeSpinRad, double MassKg, double Dt);
+
 	/** Usable leg stroke before the strut bottoms out, metres. */
 	constexpr double LegStrokeM = 0.6;
 
 	/**
-	 * Spring/damper acceleration for one leg. Compression past the stroke stops
-	 * adding force (the strut has bottomed out) and the result never pulls the
+	 * Spring/damper acceleration for one leg. Beyond the stroke the stop is
+	 * stiffer. Rebound unloads the suspension and the result never pulls the
 	 * hull down, so a leg can only push.
 	 */
 	COSMVESSEL_API double LegContactAccelMps2(

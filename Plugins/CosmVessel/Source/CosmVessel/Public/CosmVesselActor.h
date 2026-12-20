@@ -692,6 +692,15 @@ protected:
 	int32 ActiveLegCount = 0;
 	/** Tip of every installed leg in vessel space, for multi-point contact. */
 	TArray<FVector> LegTipLocalM;
+	double BellyClearanceM = 0.0;
+	struct FImpactSample
+	{
+		double Time;
+		FString Text;
+	};
+	TArray<FImpactSample> ImpactHistory;
+	double ImpactTraceEndSec = -1.0;
+	double LastImpactSampleSec = -1.0;
 	double HeatShieldCoverage = 0.0;
 	/** Dry mass of the installed shield; ablation consumes it. */
 	double HeatShieldMassKg = 0.0;

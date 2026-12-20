@@ -445,6 +445,27 @@ public:
 	bool HasAntenna() const { return Antenna.IsValidAntenna(); }
 };
 
+/** Persistent endpoints, scoped to an assembly. An invalid instance means a legacy recipe. */
+USTRUCT()
+struct COSMVESSEL_API FCosmPartLinks
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid InstanceId;
+
+	UPROPERTY()
+	FGuid ParentId;
+
+	/** Mount on the parent: root, top, bottom or radial. */
+	UPROPERTY()
+	uint8 ParentAttach = 0;
+
+	/** Extra undirected supports. Store each endpoint pair on one side only. */
+	UPROPERTY()
+	TArray<FGuid> Braces;
+};
+
 /** One placed part in a vessel recipe. */
 USTRUCT(BlueprintType)
 struct FCosmVesselPartInstance
@@ -460,6 +481,9 @@ struct FCosmVesselPartInstance
 	/** 0 = first stage to be jettisoned; higher numbers stay longer. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
 	int32 Stage = 0;
+
+	UPROPERTY()
+	FCosmPartLinks Links;
 };
 
 /**

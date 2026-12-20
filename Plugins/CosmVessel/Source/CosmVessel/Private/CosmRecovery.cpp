@@ -112,12 +112,42 @@ double CosmRecovery::LegContactAccelMps2(
 	{
 		return 0.0;
 	}
-	// Bottoming out stops the spring; the damper still acts on the remaining
-	// closing speed so a hard landing does not bounce off the strut.
+	// A positive closing speed increases the reaction. During rebound the
+	// damper unloads the foot, but the ground cannot pull the leg down.
 	const double Compression = FMath::Min(PenetrationM, StrokeM);
-	const double Accel = StiffnessPerLeg * Compression
-		- DampingPerLeg * FMath::Max(ClosingSpeedMps, 0.0);
+	const double Overtravel = PenetrationM - Compression;
+	const double Accel = StiffnessPerLeg * (Compression + 10.0 * Overtravel)
+		+ DampingPerLeg * ClosingSpeedMps;
 	return FMath::Max(Accel, 0.0);
+}
+
+CosmRecovery::FGearReaction CosmRecovery::SolveGear(TConstArrayView<FVector> TipsM,
+	const FVector& CenterM, const FVector& Up, double RootHeightM, const FVector& VelocityOverGroundMps,
+	const FVector& RelativeSpinRad, double MassKg, double Dt)
+{
+	FGearReaction Result;
+	if (TipsM.IsEmpty() || Dt <= 0.0 || MassKg <= 0.0) { return Result; }
+	const double Share = 1.0 / TipsM.Num();
+	for (const FVector& Tip : TipsM)
+	{
+		const double Depth = -RootHeightM - (Tip | Up);
+		Result.DeepestM = FMath::Max(Result.DeepestM, Depth);
+		if (Depth <= 0.0) { continue; }
+		const FVector Arm = Tip - CenterM;
+		const FVector Velocity = VelocityOverGroundMps + FVector::CrossProduct(RelativeSpinRad, Arm);
+		const double Closing = -(Velocity | Up);
+		if (Result.Contacts++ == 0 || Closing > -(Result.IncomingMps | Up)) { Result.IncomingMps = Velocity; }
+		const double NormalN = MassKg * LegContactAccelMps2(Depth, Closing, LegStrokeM,
+			60.0 * LegSpringScale(true) * Share, 15.5 * LegDampingScale(true) * Share);
+		// Dissipative tangential reaction, capped by both Coulomb friction and
+		// this leg's share of the impulse needed to stop sliding in one step.
+		const FVector Slip = Velocity + Closing * Up;
+		const FVector FrictionN = (-Slip * (MassKg * Share * FMath::Min(6.0, 1.0 / Dt))).GetClampedToMaxSize(0.8 * NormalN);
+		const FVector Force = Up * NormalN + FrictionN;
+		Result.ForceN += Force;
+		Result.TorqueNm += FVector::CrossProduct(Arm, Force);
+	}
+	return Result;
 }
 
 double CosmRecovery::AblationFractionPerSec(double HeatFluxWm2){

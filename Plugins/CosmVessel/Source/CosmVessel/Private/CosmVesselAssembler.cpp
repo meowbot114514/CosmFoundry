@@ -1,4 +1,4 @@
-﻿#include "CosmVesselAssembler.h"
+#include "CosmVesselAssembler.h"
 
 #include "CosmStructure.h"
 #include "CosmVesselPartCatalog.h"
@@ -812,6 +812,7 @@ UVesselDefinition* CosmVesselAssembler::BuildSubVesselDefinition(
 		Instance.Stage = FMath::Max(Instance.Stage - OutMinStage, 0);
 		Child->Parts.Add(Instance);
 	}
+	CosmStructure::PruneLinks(*Child);
 	return Child->Parts.Num() > 0 ? Child : nullptr;
 }
 

@@ -106,15 +106,54 @@ bool FCosmRecoveryMathTest::RunTest(const FString& Parameters)
 		CosmRecovery::LegContactAccelMps2(0.0, 0.0, CosmRecovery::LegStrokeM, 60.0, 15.0) == 0.0);
 	TestTrue(TEXT("Compression produces a push"),
 		CosmRecovery::LegContactAccelMps2(0.1, 0.0, CosmRecovery::LegStrokeM, 60.0, 15.0) > 0.0);
-	TestTrue(TEXT("A closing speed damps the push"),
+	TestTrue(TEXT("Compression damping opposes inward motion"),
 		CosmRecovery::LegContactAccelMps2(0.1, 2.0, CosmRecovery::LegStrokeM, 60.0, 15.0)
-		< CosmRecovery::LegContactAccelMps2(0.1, 0.0, CosmRecovery::LegStrokeM, 60.0, 15.0));
-	TestTrue(TEXT("The strut bottoms out at its stroke"),
-		FMath::IsNearlyEqual(
-			CosmRecovery::LegContactAccelMps2(CosmRecovery::LegStrokeM, 0.0, CosmRecovery::LegStrokeM, 60.0, 15.0),
-			CosmRecovery::LegContactAccelMps2(CosmRecovery::LegStrokeM * 3.0, 0.0, CosmRecovery::LegStrokeM, 60.0, 15.0)));
+		> CosmRecovery::LegContactAccelMps2(0.1, 0.0, CosmRecovery::LegStrokeM, 60.0, 15.0));
+	TestTrue(TEXT("The stop stiffens after the stroke"),
+		CosmRecovery::LegContactAccelMps2(0.7, 0, 0.6, 60, 15)
+		> CosmRecovery::LegContactAccelMps2(0.6, 0, 0.6, 60, 15) + 6.0);
+	const TArray<FVector> Feet = {{1,1,-2},{1,-1,-2},{-1,1,-2},{-1,-1,-2}};
+	auto Solve = [&](FVector Up, double Height, FVector Velocity, FVector Spin)
+	{
+		return CosmRecovery::SolveGear(Feet, FVector(0,0,1), Up, Height, Velocity, Spin, 1000.0, 1.0/120.0);
+	};
+	const auto Flat = Solve(FVector::UpVector, 1.8, FVector::ZeroVector, FVector::ZeroVector);
+	TestEqual(TEXT("Four legs in contact"), Flat.Contacts, 4);
+	TestTrue(TEXT("Symmetric support balances torque"), Flat.TorqueNm.IsNearlyZero());
+	TestEqual(TEXT("Spring force uses only the actual compression"), Flat.ForceN.Z, 5400.0, 1.e-6);
+	const auto Slope = Solve(FVector(0.2,0.2,1).GetSafeNormal(), 2.0, FVector::ZeroVector, FVector::ZeroVector);
+	TestEqual(TEXT("Only the downhill corner touches"), Slope.Contacts, 1);
+	TestTrue(TEXT("Offset reaction uses mass-centred lever"),
+		Slope.TorqueNm.Equals(FVector::CrossProduct(FVector(-1,-1,-3), Slope.ForceN), 1.e-6));
+	const auto Spin = Solve(FVector::UpVector, 1.8, FVector::ZeroVector, FVector(0,0.2,0));
+	TestTrue(TEXT("Rotation is damped"), Spin.TorqueNm.Y < 0);
+	const auto Sliding = Solve(FVector::UpVector, 1.8, FVector(30,0,0), FVector::ZeroVector);
+	TestEqual(TEXT("Sliding reaction capped by normal force"), Sliding.ForceN.X, -0.8 * Sliding.ForceN.Z, 1.e-5);
+	TestTrue(TEXT("Airborne feet do not react"), Solve(FVector::UpVector, 2.1, FVector(0,0,-1), FVector::ZeroVector).ForceN.IsZero());
 	TestTrue(TEXT("A leg never pulls the hull down"),
-		CosmRecovery::LegContactAccelMps2(0.1, 100.0, CosmRecovery::LegStrokeM, 60.0, 15.0) == 0.0);
+		CosmRecovery::LegContactAccelMps2(0.1, -100.0, CosmRecovery::LegStrokeM, 60.0, 15.0) == 0.0);
+
+	// Integrate the same drop at two solver rates and compare the impulse
+	// and suspension travel, not just the final supported weight.
+	auto Drop = [&Feet](int32 Hz)
+	{
+		const double Dt = 1.0 / Hz;
+		double Height = 2.0, Speed = -1.0, PeakM = 0.0, ImpulseNs = 0.0;
+		for (int32 Step = 0; Step < 4 * Hz; ++Step)
+		{
+			const auto Reaction = CosmRecovery::SolveGear(Feet, FVector::ZeroVector, FVector::UpVector,
+				Height, FVector(0,0,Speed), FVector::ZeroVector, 1000.0, Dt);
+			ImpulseNs += Reaction.ForceN.Z * Dt;
+			Speed += (Reaction.ForceN.Z / 1000.0 - 9.81) * Dt;
+			Height += Speed * Dt;
+			PeakM = FMath::Max(PeakM, 2.0 - Height);
+		}
+		return FVector2D(PeakM, ImpulseNs);
+	};
+	const FVector2D Coarse = Drop(120), Fine = Drop(240);
+	TestTrue(TEXT("Peak compression converges"), Fine.X > 0 && FMath::Abs(Coarse.X - Fine.X) < 0.02 * Fine.X);
+	TestTrue(TEXT("Normal impulse converges"), FMath::Abs(Coarse.Y - Fine.Y) < 0.02 * Fine.Y);
+	TestEqual(TEXT("Normal impulse balances weight plus initial descent momentum"), Fine.Y, 40240.0, 5.0);
 
 	// Ablation only starts above the flux threshold, then scales with it.
 	TestTrue(TEXT("A cold shield does not ablate"),

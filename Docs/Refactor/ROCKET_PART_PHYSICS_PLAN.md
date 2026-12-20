@@ -1,5 +1,7 @@
 # 火箭操控与部件物理重构方案
 
+> 当前分部件刚体、接触、载荷与断裂设计见 [S12 实施方案](PART_RIGID_BODY_S12.md)。
+
 > 2026-12-13 更新　[共享 PQS 地表迁移](SHARED_PQS_WORLD.md) 已移除独立地表火箭。下文对 `ACosmSurfaceRocket` 的现状分析保留作历史对照。后续刚体重构以 `AVessel` 为唯一飞船入口。
 
 > 状态：**Phase 1A 已验收，Phase 1B 已实现（2026-12-13）**

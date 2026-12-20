@@ -64,6 +64,50 @@ namespace
 	}
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmExplicitLinksTest, "CosmFoundry.Vessel.StructureExplicitLinks", StructureTestFlags)
+bool FCosmExplicitLinksTest::RunTest(const FString& Parameters)
+{
+	auto* Craft = MakeStack(GetTransientPackage());
+	auto& Parts = Craft->Parts;
+	CosmStructure::MaterializeLegacy(*Craft);
+	const FGuid Pod = Parts[0].Links.InstanceId;
+	const FGuid Tank = Parts[1].Links.InstanceId;
+	const FGuid End = Parts[2].Links.InstanceId;
+	TestTrue(TEXT("Migrated identity"), Pod.IsValid() && Tank.IsValid() && End.IsValid());
+	Parts[2].Part = Parts[1].Part;
+	Parts[2].RelTransform.SetLocation(FVector(200000,0,0));
+	CosmStructure::MaterializeLegacy(*Craft);
+	TestTrue(TEXT("Repeated types have distinct stable instances"), End != Tank && Parts[2].Links.InstanceId == End);
+	TestEqual(TEXT("Changing the visual placement cannot drop a mount"), CosmStructure::BuildGraph(*Craft).ParentOf[2], 1);
+	Parts[0].Links.Braces.Add(End);
+	Parts[2].Stage = 0;
+	TestEqual(TEXT("Released stage leaves no active joint or support"), CosmStructure::BuildGraph(*Craft, 5.0, 1).Joints.Num(), 1);
+	Parts[2].Stage = 1;
+	TestEqual(TEXT("Redundant brace recorded"), CosmStructure::BuildGraph(*Craft).Joints.Num(), 3);
+	TestTrue(TEXT("Brace retains branch after primary failure"), CosmStructure::RerouteAfterCut(*Craft, 1, 0));
+	const auto Rewired = CosmStructure::BuildGraph(*Craft);
+	TestEqual(TEXT("Former brace is now load bearing"), Rewired.ParentOf[2], 0);
+	TestEqual(TEXT("Branch remains intact"), Rewired.ParentOf[1], 2);
+	TestFalse(TEXT("No second alternate support"), CosmStructure::RerouteAfterCut(*Craft, 2, 0));
+	int32 MinStage = INDEX_NONE;
+	auto* Child = CosmVesselAssembler::BuildSubVesselDefinition(*Craft, {2,1}, Craft, MinStage);
+	if (!TestNotNull(TEXT("Child definition"), Child)) { return false; }
+	TestTrue(TEXT("Child drops outside links and retains identities"), !Child->Parts[0].Links.ParentId.IsValid()
+		&& Child->Parts[1].Links.ParentId == End && Child->Parts[1].Links.InstanceId == Tank);
+	Parts[2].Links.ParentId.Invalidate();
+	Parts[2].RelTransform = Parts[0].RelTransform;
+	TestEqual(TEXT("Nearby broken parts stay detached"), CosmStructure::BuildGraph(*Craft).Roots.Num(), 2);
+	Parts[2].Links.ParentId = Tank;
+	TestFalse(TEXT("Parent cycle rejected"), CosmStructure::ValidateLinks(*Craft));
+	Parts[2].Links.ParentId = Pod;
+	Parts[2].Links.Braces.Add(FGuid::NewGuid());
+	TestFalse(TEXT("Missing brace endpoint rejected"), CosmStructure::ValidateLinks(*Craft));
+	Parts[2].Links.Braces.Reset();
+	Parts[2].Links.InstanceId = Tank;
+	TestFalse(TEXT("Duplicate identity rejected"), CosmStructure::ValidateLinks(*Craft));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmStructureGraphTest,
 	"CosmFoundry.Vessel.StructureGraph",

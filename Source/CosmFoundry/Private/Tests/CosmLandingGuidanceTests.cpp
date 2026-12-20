@@ -2,6 +2,8 @@
 
 #include "CosmGameplayScenario.h"
 #include "CosmBodyRotation.h"
+#include "CosmVesselPartCatalog.h"
+#include "CosmRecovery.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmFlightSurface.h"
 #include "CosmDebris.h"
@@ -224,6 +226,51 @@ bool FCosmRotatingTerrain::RunTest(const FString& Parameters)
 			return true;
 		}, 60.0);
 	}
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmFourLegSupport, "CosmFoundry.Flight.Landing.FourLegSupport", GameplayFlags)
+bool FCosmFourLegSupport::RunTest(const FString& Parameters)
+{
+	auto Data = MakeShared<FLandingScenarioState>();
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("dropping a four-legged pod above the surface"), [this, Data](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		auto* Craft = NewObject<UVesselDefinition>(&Ship);
+		for (int32 I = 0; I < 5; ++I)
+		{
+			auto& Mount = Craft->Parts.AddDefaulted_GetRef();
+			Mount.Part = CosmPartCatalog::CreatePart(Craft, I == 0 ? FName(TEXT("lander_can")) : FName(TEXT("landing_leg")));
+			if (!TestNotNull(TEXT("Stock part"), Mount.Part.Get())) { return true; }
+			const FVector Offset = I == 0 ? FVector::ZeroVector :
+				FVector(I & 1 ? 99 : -99, I <= 2 ? 99 : -99, -100);
+			Mount.RelTransform = FTransform(FQuat::Identity, Offset, Mount.Part->GetVisualScaleM());
+		}
+		Ship.ApplyCraftDefinition(Craft);
+		TestEqual(TEXT("All four mounts connect to the command pod"), Ship.GetStructureGraph().Joints.Num(), 4);
+		if (!SetUpDescent(*this, Controller, HomeBodyName, 0.13, 0, FVector::ZeroVector, *Data)) { return true; }
+		ObserveGearContact(Ship, Data);
+		return true;
+	});
+	Scenario->AddStep(TEXT("measuring suspension equilibrium without belly support"), [this, Data](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (Ship.GetStateUniverseTimeSec() - Data->SiteEpochSec < 6.0) { return false; }
+		FVector Position, Velocity;
+		if (!TestTrue(TEXT("Four feet remain attached"), Ship.GetLegTipsLocalM().Num() == 4)
+			|| !TestTrue(TEXT("Read settled state"), Ship.GetBodyRelativeState(Data->Body.Handle, Position, Velocity))) { return true; }
+		const double RootHeight = Position.Size() - Ship.GetGroundContactRadiusM();
+		const double Compression = -Ship.GetLegTipsLocalM()[0].Z - RootHeight;
+		const double Expected = Data->Body.GM / Position.SizeSquared() / (60.0 * CosmRecovery::LegSpringScale(true));
+		AddInfo(FString::Printf(TEXT("Gear compression %.4f m, expected %.4f m, root above ground %.4f m"), Compression, Expected, RootHeight));
+		TestTrue(TEXT("First contact registered without destruction"), Data->ImpactVelocityMps.IsSet() && !Ship.HasImpactDamage());
+		TestEqual(TEXT("Leg spring force balances weight"), Compression, Expected, 0.025);
+		TestTrue(TEXT("Root stays above the belly"), RootHeight > 1.1);
+		TestTrue(TEXT("Vertical oscillation settles"), FMath::Abs(Velocity | Position.GetSafeNormal()) < 0.02);
+		return true;
+	});
 	AddCommand(Scenario);
 	return true;
 }

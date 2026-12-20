@@ -142,6 +142,9 @@ struct FCosmVesselPartSave
 	/** Stock procedural definitions have no package ID and carry their authored data. */
 	UPROPERTY()
 	FString StockGeneratedDefinition;
+
+	UPROPERTY()
+	FCosmPartLinks Links;
 };
 
 /** One independent vessel in the universe. Absolute universe state is

@@ -115,6 +115,19 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 	if (LostIndex != INDEX_NONE)
 	{
 		const auto Lost = VesselDefinition->Parts[LostIndex];
+		if (!bOverheated && StructureGraph.Joints.ContainsByPredicate(
+			[](const CosmStructure::FCosmJoint& Joint) { return Joint.bBrace; }))
+		{
+			auto* Supported = NewObject<UVesselDefinition>(this);
+			Supported->Parts = VesselDefinition->Parts;
+			if (CosmStructure::RerouteAfterCut(*Supported, LostIndex, CurrentStage))
+			{
+				VesselDefinition = Supported;
+				StructureGraph = CosmStructure::BuildGraph(*Supported, 5.0, CurrentStage);
+				UE_LOG(LogTemp, Display, TEXT("CosmFracture: mount failed, branch retained by brace"));
+				return;
+			}
+		}
 		const auto& Orbit = *GetWorld()->GetSubsystem<UCosmOrbitSubsystem>();
 		FCosmBodyInfo Frame;
 		// The failed joint carries the whole branch above it. Cutting only the
@@ -187,6 +200,7 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 				{
 					Survivor->Parts.RemoveAt(Index);
 				}
+				CosmStructure::PruneLinks(*Survivor);
 				VesselDefinition = Survivor;
 				// ApplyStats retains the pre-fracture fuel fraction of each stage.
 				BuildModularAssembly();
@@ -269,6 +283,7 @@ bool AVessel::JettisonFairings()
 	{
 		Survivor->Parts.RemoveAt(FairingIndices[Index]);
 	}
+	CosmStructure::PruneLinks(*Survivor);
 	VesselDefinition = Survivor;
 	BuildModularAssembly();
 	if (GEngine && IsPlayerControlled())

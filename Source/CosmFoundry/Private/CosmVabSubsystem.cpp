@@ -11,6 +11,8 @@
 #include "CosmVabPawn.h"
 #include "CosmVabScreen.h"
 #include "CosmVabGraph.h"
+#include "CosmStructure.h"
+#include "HAL/IConsoleManager.h"
 #include "CosmPlayerController.h"
 
 #include "CosmOriginSubsystem.h"
@@ -1324,6 +1326,7 @@ void UCosmVabSubsystem::BuildDefaultCraft()
 					UPartDefinition* Part = CreateCatalogPart(Id);
 					if (!Part) { return; }
 					auto& Mounted = Parts.AddDefaulted_GetRef();
+					Mounted.Links.InstanceId = FGuid::NewGuid();
 					Mounted.Part = Part;
 					Mounted.PartId = Id;
 					Mounted.Stage = Parts[Pod].Stage;
@@ -1372,6 +1375,8 @@ void UCosmVabSubsystem::RebuildFromDefinition(
 			continue;
 		}
 		FCosmVabPart& P = Parts.AddDefaulted_GetRef();
+		P.Links = Inst.Links;
+		if (!P.Links.InstanceId.IsValid()) { P.Links.InstanceId = FGuid::NewGuid(); }
 		P.PartId = Inst.Part->PartId;
 		P.Part = Inst.Part;
 		P.Transform = Inst.RelTransform;
@@ -1382,9 +1387,20 @@ void UCosmVabSubsystem::RebuildFromDefinition(
 		P.ActionStage = INDEX_NONE;
 	}
 
-	// Catalog and legacy definitions only carry transforms. Reconstruct the
-	// contact tree once so deleting/moving a stack behaves like a built craft.
-	CosmVabGraph::InferParentLinks(Parts);
+	if (CosmStructure::HasLinks(Definition))
+	{
+		TMap<FGuid, int32> Indices;
+		for (int32 I = 0; I < Parts.Num(); ++I) { Indices.Add(Parts[I].Links.InstanceId, I); }
+		for (auto& P : Parts)
+		{
+			if (const int32* Parent = Indices.Find(P.Links.ParentId))
+			{
+				P.Parent = *Parent;
+				P.ParentAttach = static_cast<ECosmVabAttach>(P.Links.ParentAttach);
+			}
+		}
+	}
+	else { CosmVabGraph::InferParentLinks(Parts); }
 	CosmVabGraph::NormalizeReleaseOrders(Parts);
 
 	if (bSitOnPad && Parts.Num() > 0)
@@ -1581,6 +1597,7 @@ void UCosmVabSubsystem::AddPart(
 		return;
 	}
 	FCosmVabPart& P = Parts.AddDefaulted_GetRef();
+	P.Links.InstanceId = FGuid::NewGuid();
 	P.PartId = Part->PartId;
 	P.Part = Part;
 	P.Transform = Transform;
@@ -1722,9 +1739,53 @@ void UCosmVabSubsystem::DeleteSelected()
 			? Remap[P.Parent] : INDEX_NONE;
 	}
 	Parts = MoveTemp(Kept);
+	TSet<FGuid> Present;
+	for (const auto& P : Parts) { Present.Add(P.Links.InstanceId); }
+	for (auto& P : Parts) { P.Links.Braces.RemoveAll([&](FGuid Id) { return !Present.Contains(Id); }); }
 	SelectedIndex = INDEX_NONE;
 	RefreshCraft();
 }
+
+bool UCosmVabSubsystem::ToggleSelectedBrace(int32 TargetIndex)
+{
+	if (!bInVab || !Parts.IsValidIndex(SelectedIndex) || !Parts.IsValidIndex(TargetIndex)
+		|| SelectedIndex == TargetIndex || !Parts[SelectedIndex].Part || !Parts[SelectedIndex].Part->bStrut)
+	{
+		Notify(TEXT("Select a strut and specify another part index."), true);
+		return false;
+	}
+	auto& Source = Parts[SelectedIndex];
+	auto& Target = Parts[TargetIndex];
+	const bool bRemove = Source.Links.Braces.Contains(Target.Links.InstanceId)
+		|| Target.Links.Braces.Contains(Source.Links.InstanceId);
+	if (!bRemove && (!Source.Links.Braces.IsEmpty() || Source.Parent == TargetIndex
+		|| !PartConnected[SelectedIndex] || !PartConnected[TargetIndex]))
+	{
+		Notify(TEXT("Use a free strut on the connected craft and a different target."), true);
+		return false;
+	}
+	PushUndo();
+	if (bRemove)
+	{
+		Source.Links.Braces.Remove(Target.Links.InstanceId);
+		Target.Links.Braces.Remove(Source.Links.InstanceId);
+	}
+	else { Source.Links.Braces.Add(Target.Links.InstanceId); }
+	RefreshCraft();
+	Notify(bRemove ? TEXT("Brace removed") : TEXT("Brace attached"));
+	return true;
+}
+
+static FAutoConsoleCommandWithWorldAndArgs GCosmVabBrace(
+	TEXT("CosmVabBrace"), TEXT("Toggle the selected strut's second endpoint by zero-based VAB part index."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		int32 Index = INDEX_NONE;
+		if (World && Args.Num() == 1 && LexTryParseString(Index, *Args[0]))
+		{
+			if (auto* Vab = World->GetSubsystem<UCosmVabSubsystem>()) { Vab->ToggleSelectedBrace(Index); }
+		}
+	}));
 
 void UCosmVabSubsystem::DuplicateSelected()
 {
@@ -1734,6 +1795,8 @@ void UCosmVabSubsystem::DuplicateSelected()
 	}
 	PushUndo();
 	FCosmVabPart Copy = Parts[SelectedIndex];
+	Copy.Links = {};
+	Copy.Links.InstanceId = FGuid::NewGuid();
 	Copy.Transform.AddToTranslation(FVector(200.0, 0.0, 0.0));
 	Parts.Add(Copy);
 	SelectedIndex = Parts.Num() - 1;
@@ -3355,7 +3418,11 @@ UVesselDefinition* UCosmVabSubsystem::BuildDefinition(UObject* Outer) const
 		Inst.Part = *StockPart ? *StockPart : P.Part.Get();
 		Inst.Stage = P.Stage;
 		Inst.RelTransform = P.Transform;
+		Inst.Links = P.Links;
+		Inst.Links.ParentId = Parts.IsValidIndex(P.Parent) ? Parts[P.Parent].Links.InstanceId : FGuid();
+		Inst.Links.ParentAttach = static_cast<uint8>(P.ParentAttach);
 	}
+	CosmStructure::PruneLinks(*Def);
 	return Def;
 }
 
@@ -3416,14 +3483,24 @@ FString UCosmVabSubsystem::GetSelectedText() const
 	FString LinkText = bConnected
 		? TEXT("CONNECTED")
 		: TEXT("DETACHED - not counted");
+	if (P.Part->bStrut)
+	{
+		const int32 Target = Parts.IndexOfByPredicate([&P](const FCosmVabPart& Candidate)
+		{
+			return P.Links.Braces.Contains(Candidate.Links.InstanceId)
+				|| Candidate.Links.Braces.Contains(P.Links.InstanceId);
+		});
+		LinkText += Target == INDEX_NONE ? TEXT("   CosmVabBrace <index>")
+			: FString::Printf(TEXT("   brace to #%d"), Target);
+	}
 	if (CosmVabGraph::IsReleaseEvent(P))
 	{
 		LinkText += FString::Printf(TEXT("   release %d (action stage %d)"),
 			P.ReleaseOrder, P.ActionStage);
 	}
 	return FString::Printf(
-		TEXT("%s\n%s\n%.2f t dry   %.0f kg fuel\n%.0f kN   Isp %.0f s\n%.2f x %.2f x %.2f m\nstage %d   sym %s   parent %s\n%s"),
-		*P.Part->DisplayName.ToString(),
+		TEXT("#%d %s\n%s\n%.2f t dry   %.0f kg fuel\n%.0f kN   Isp %.0f s\n%.2f x %.2f x %.2f m\nstage %d   sym %s   parent %s\n%s"),
+		SelectedIndex, *P.Part->DisplayName.ToString(),
 		*CategoryName(P.Part->Category),
 		P.Part->DryMassKg / 1000.0,
 		P.Part->Tank.CapacityKg,
@@ -3519,6 +3596,10 @@ void UCosmVabSubsystem::SaveCraft()
 		}
 		TSharedPtr<FJsonObject> O = MakeShared<FJsonObject>();
 		O->SetStringField(TEXT("part_id"), P.PartId.ToString());
+		O->SetStringField(TEXT("instance_id"), P.Links.InstanceId.ToString());
+		TArray<TSharedPtr<FJsonValue>> Supports;
+		for (const FGuid Id : P.Links.Braces) { Supports.Add(MakeShared<FJsonValueString>(Id.ToString())); }
+		O->SetArrayField(TEXT("braces"), Supports);
 		O->SetNumberField(TEXT("stage"), P.Stage);
 		O->SetNumberField(TEXT("parent"), P.Parent);
 		O->SetNumberField(TEXT("attach"), static_cast<int32>(P.ParentAttach));
@@ -3681,6 +3762,24 @@ bool UCosmVabSubsystem::LoadCraftFile(const FString& Path, bool bUseSavedName)
 		}
 
 		FCosmVabPart& P = Loaded.AddDefaulted_GetRef();
+		if (O->HasField(TEXT("instance_id")))
+		{
+			FString Id;
+			if (!O->TryGetStringField(TEXT("instance_id"), Id) || !FGuid::Parse(Id, P.Links.InstanceId)
+				|| !P.Links.InstanceId.IsValid()) { return false; }
+		}
+		if (O->HasField(TEXT("braces")))
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Supports = nullptr;
+			if (!O->TryGetArrayField(TEXT("braces"), Supports)) { return false; }
+			for (const auto& SupportValue : *Supports)
+			{
+				FString Id;
+				FGuid TargetId;
+				if (!SupportValue->TryGetString(Id) || !FGuid::Parse(Id, TargetId)) { return false; }
+				P.Links.Braces.Add(TargetId);
+			}
+		}
 		P.PartId = Part->PartId;
 		P.Part = Part;
 		P.Transform = FTransform(Rot, LocM * 100.0, Scale);
@@ -3716,6 +3815,26 @@ bool UCosmVabSubsystem::LoadCraftFile(const FString& Path, bool bUseSavedName)
 		return false;
 	}
 
+	const bool bLegacy = !Loaded.ContainsByPredicate([](const FCosmVabPart& P)
+	{
+		return P.Links.InstanceId.IsValid() || !P.Links.Braces.IsEmpty();
+	});
+	if (bLegacy)
+	{
+		for (auto& P : Loaded) { P.Links.InstanceId = FGuid::NewGuid(); }
+	}
+	else
+	{
+		auto* Check = NewObject<UVesselDefinition>(this);
+		for (const auto& P : Loaded)
+		{
+			auto& Links = Check->Parts.AddDefaulted_GetRef().Links;
+			Links = P.Links;
+			Links.ParentId = Loaded.IsValidIndex(P.Parent) ? Loaded[P.Parent].Links.InstanceId : FGuid();
+			Links.ParentAttach = static_cast<uint8>(P.ParentAttach);
+		}
+		if (!CosmStructure::ValidateLinks(*Check)) { Notify(TEXT("Invalid part identities or braces."), true); return false; }
+	}
 	PushUndo();
 	Parts = MoveTemp(Loaded);
 	bool bHasParentLink = false;
@@ -3723,7 +3842,7 @@ bool UCosmVabSubsystem::LoadCraftFile(const FString& Path, bool bUseSavedName)
 	{
 		bHasParentLink |= Part.Parent != INDEX_NONE;
 	}
-	if (!bHasParentLink)
+	if (bLegacy && !bHasParentLink)
 	{
 		CosmVabGraph::InferParentLinks(Parts);
 	}

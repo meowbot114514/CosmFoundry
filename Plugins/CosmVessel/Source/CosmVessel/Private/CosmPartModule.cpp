@@ -1,7 +1,7 @@
 #include "CosmPartModule.h"
 
 void UCosmPartModule::Initialize(
-	UPartDefinition* InDefinition, int32 InStage)
+	UPartDefinition* InDefinition, int32 InStage, FGuid InstanceId)
 {
 	Definition = InDefinition;
 	State = FCosmPartState();
@@ -10,6 +10,7 @@ void UCosmPartModule::Initialize(
 		return;
 	}
 	State.PartId = Definition->PartId;
+	State.InstanceId = InstanceId;
 	State.Stage = InStage;
 	State.bActive = true;
 	State.DryMassKg = Definition->Physics.DryMassKg;
@@ -41,6 +42,7 @@ namespace CosmPartModules
 			}
 			FCosmPartState State;
 			State.PartId = Part->PartId;
+			State.InstanceId = Instance.Links.InstanceId;
 			State.Stage = Instance.Stage;
 			State.bActive = true;
 			State.DryMassKg = Part->Physics.DryMassKg;
@@ -56,7 +58,7 @@ namespace CosmPartModules
 	}
 
 	UCosmPartModule* CreateForPart(
-		UObject* Outer, UPartDefinition* Definition, int32 Stage)
+		UObject* Outer, UPartDefinition* Definition, int32 Stage, FGuid InstanceId)
 	{
 		if (!Definition)
 		{
@@ -77,7 +79,7 @@ namespace CosmPartModules
 		}
 		if (Module)
 		{
-			Module->Initialize(Definition, Stage);
+			Module->Initialize(Definition, Stage, InstanceId);
 		}
 		return Module;
 	}

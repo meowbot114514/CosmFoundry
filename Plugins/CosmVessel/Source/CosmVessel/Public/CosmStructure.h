@@ -8,13 +8,19 @@
  * Structural topology of an assembled vessel: which part hangs off which, the
  * joints between them, and the loads those joints carry.
  *
- * The runtime definition stores transforms only, so the graph is inferred from
- * contact geometry once per assembly. It is the single source of truth for
- * subtree cuts: staging keeps its stage grouping, while fracture and fairing
- * release detach whole branches instead of a single part.
+ * Explicit links take precedence. Geometry is used only to migrate legacy assemblies.
+ * ParentOf describes the primary forest. Joints also includes redundant braces.
  */
 namespace CosmStructure
 {
+	/** Reject mixed/duplicate identities, cycles and dangling endpoints. */
+	COSMVESSEL_API bool ValidateLinks(const UVesselDefinition& Definition);
+	COSMVESSEL_API bool HasLinks(const UVesselDefinition& Definition);
+	COSMVESSEL_API void MaterializeLegacy(UVesselDefinition& Definition);
+	COSMVESSEL_API void PruneLinks(UVesselDefinition& Definition);
+	/** Cut a primary link. Promote an alternate brace if the branch stays connected. */
+	COSMVESSEL_API bool RerouteAfterCut(UVesselDefinition& Definition, int32 Child, int32 MinStage);
+
 	/** One rigid joint between a parent part and the child hanging off it. */
 	struct FCosmJoint
 	{
@@ -24,6 +30,7 @@ namespace CosmStructure
 		FVector LocalPointCm = FVector::ZeroVector;
 		/** True when the child is a strut: it braces the stack instead of hanging. */
 		bool bStrut = false;
+		bool bBrace = false;
 	};
 
 	/** Everything the joint load needs to know about the current motion. */
@@ -89,7 +96,7 @@ namespace CosmStructure
 		TConstArrayView<FCosmVesselPartInstance> Parts, double ToleranceCm = 5.0);
 
 	COSMVESSEL_API FCosmGraph BuildGraph(
-		const UVesselDefinition& Definition, double ToleranceCm = 5.0);
+		const UVesselDefinition& Definition, double ToleranceCm = 5.0, int32 MinStage = 0);
 
 	/** Sum of PartMassKg over the subtree rooted at PartIndex. */
 	COSMVESSEL_API double SubtreeMassKg(

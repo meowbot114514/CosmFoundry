@@ -1,4 +1,5 @@
 #include "CosmSaveSubsystem.h"
+#include "CosmStructure.h"
 #include "Performance/CosmLive.h"
 #include "CosmWorldScale.h"
 
@@ -80,6 +81,7 @@ namespace
 				continue;
 			}
 			FCosmVesselPartSave Part;
+			Part.Links = Instance.Links;
 			Part.PartId = Instance.Part->PartId;
 			Part.Stage = Instance.Stage;
 			Part.RelTransform = Instance.RelTransform;
@@ -189,6 +191,12 @@ namespace
 			Instance.Part = Part;
 			Instance.Stage = SavedPart.Stage;
 			Instance.RelTransform = SavedPart.RelTransform;
+			Instance.Links = SavedPart.Links;
+		}
+		if (OutDefinition && !CosmStructure::ValidateLinks(*OutDefinition))
+		{
+			OutError = TEXT("Invalid vessel attachment graph in save");
+			return false;
 		}
 		return true;
 	}
