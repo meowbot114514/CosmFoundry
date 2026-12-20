@@ -279,6 +279,13 @@ public:
 	const TArray<FVector>& GetLegTipsLocalM() const { return LegTipLocalM; }
 	/** Forces the last integration step applied, per part and source. */
 	const TArray<CosmStructure::FCosmPartForceRecord>& GetStepForceRecords() const { return StepForceRecords; }
+
+	/**
+	 * Shadow run of the new joint-load aggregation beside the existing one. Logs a
+	 * side-by-side table; never feeds back into the integrator or the failure test,
+	 * so it can be compared on a live flight without changing it.
+	 */
+	void DumpShadowSectionLoads(const TCHAR* Context) const;
 	double GetHeatShieldCoverage() const { return HeatShieldCoverage; }
 	const FCosmInertiaTensor& GetInertiaTensorLocalKgM2() const { return InertiaTensorLocalKgM2; }
 	const FCosmInertiaTensor& GetInverseInertiaTensorLocalKgM2() const { return InverseInertiaTensorLocalKgM2; }

@@ -26,6 +26,111 @@ void AVessel::ApplyContactDamage(const FVector& IncomingMps)
 	}
 }
 
+void AVessel::DumpShadowSectionLoads(const TCHAR* Context) const
+{
+	if (!VesselDefinition || StepForceRecords.IsEmpty())
+	{
+		return;
+	}
+	const int32 Num = VesselDefinition->Parts.Num();
+	if (Num <= 0 || PartBaseRelCm.Num() != Num)
+	{
+		return;
+	}
+
+	// Inputs for the new aggregation: per-part mass and centre, the forces the step
+	// actually applied plus weight, the tree from the structure graph.
+	TArray<double> MassKg;
+	GetPartMassKg(MassKg);
+	if (MassKg.Num() != Num) { return; }
+
+	const FVector GravityLocal = GetActorRotation().UnrotateVector(FVector(0.0, 0.0, -9.80665));
+	TArray<FVector> Center;
+	TArray<FVector> External;
+	TArray<FVector> ExternalTorque;
+	TArray<int32> Parent;
+	TArray<FVector> Joint;
+	TArray<FVector> Axis;
+	TArray<FVector> Accel;
+	Center.SetNum(Num);
+	External.SetNum(Num);
+	ExternalTorque.SetNum(Num);
+	Parent.SetNum(Num);
+	Joint.SetNum(Num);
+	Axis.SetNum(Num);
+	Accel.SetNum(Num);
+	for (int32 I = 0; I < Num; ++I)
+	{
+		Center[I] = PartBaseRelCm[I] * 0.01;
+		External[I] = FVector::ZeroVector;
+		ExternalTorque[I] = FVector::ZeroVector;
+		Parent[I] = StructureGraph.ParentOf.IsValidIndex(I) ? StructureGraph.ParentOf[I] : INDEX_NONE;
+		Joint[I] = Center[I];
+		Axis[I] = FVector::UpVector;
+		// Static comparison: the point is to check the arithmetic against the old model,
+		// not to chase motion, so the inertial term is left out here.
+		Accel[I] = FVector::ZeroVector;
+	}
+	for (const CosmStructure::FCosmPartForceRecord& Record : StepForceRecords)
+	{
+		if (!External.IsValidIndex(Record.PartIndex)) { continue; }
+		External[Record.PartIndex] += Record.ForceLocalN;
+		ExternalTorque[Record.PartIndex] += Record.TorqueLocalNm;
+	}
+	for (int32 I = 0; I < Num; ++I)
+	{
+		External[I] += FVector(0.0, 0.0, -9.80665 * MassKg[I]);
+		if (Parent[I] >= 0 && Parent[I] < Num)
+		{
+			Axis[I] = (Center[Parent[I]] - Center[I]).GetSafeNormal();
+			if (Axis[I].IsNearlyZero()) { Axis[I] = FVector::UpVector; }
+			Joint[I] = 0.5 * (Center[I] + Center[Parent[I]]);
+		}
+	}
+
+	CosmStructure::FCosmSectionLoadInput Input;
+	Input.MassKg = MassKg;
+	Input.CenterLocalM = Center;
+	Input.ExternalForceN = External;
+	Input.ExternalTorqueNm = ExternalTorque;
+	Input.ParentIndex = Parent;
+	Input.JointPointLocalM = Joint;
+	Input.JointAxisLocal = Axis;
+	Input.AccelerationMps2 = Accel;
+	TArray<CosmStructure::FCosmSectionLoad> NewLoads;
+	CosmStructure::ComputeSectionLoads(Input, NewLoads);
+
+	// The old model, unchanged, for the same joints.
+	CosmStructure::FCosmLoadState LegacyState;
+	LegacyState.LinearAccelLocalMps2 = FVector(
+		0.0, 0.0, LastAppliedThrustN / FMath::Max(GetWetMassKg(), 1.0));
+	LegacyState.AngularVelocityLocalRad = ManualAngularVelocityLocalRad;
+	LegacyState.AngularAccelLocalRadPerSec2 = FVector(
+		LastAttitudeTorqueLocalNm.X / FMath::Max(InertiaDiagonalLocalKgM2.X, 1.0),
+		LastAttitudeTorqueLocalNm.Y / FMath::Max(InertiaDiagonalLocalKgM2.Y, 1.0),
+		LastAttitudeTorqueLocalNm.Z / FMath::Max(InertiaDiagonalLocalKgM2.Z, 1.0));
+
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmShadowLoads %s parts=%d records=%d joints=%d"),
+		Context ? Context : TEXT("-"), Num, StepForceRecords.Num(), NewLoads.Num());
+	for (const CosmStructure::FCosmSectionLoad& Load : NewLoads)
+	{
+		if (!VesselDefinition->Parts.IsValidIndex(Load.ChildPartIndex)) { continue; }
+		const CosmStructure::FCosmJointLoad Legacy = CosmStructure::ComputeJointLoad(
+			StructureGraph, VesselDefinition->Parts, MassKg, Load.ChildPartIndex, LegacyState);
+		const double LegacyMagnitudeN = FMath::Sqrt(
+			Legacy.AxialN * Legacy.AxialN + Legacy.ShearN * Legacy.ShearN);
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmShadowLoads joint=%d part=%s new(axial=%.0f shear=%.0f bend=%.0f torsion=%.0f) legacy(axial=%.0f shear=%.0f) ratio=%.2f"),
+			Load.ChildPartIndex,
+			*VesselDefinition->Parts[Load.ChildPartIndex].Links.InstanceId.ToString(),
+			Load.AxialN, Load.ShearN, Load.BendingNm, Load.TorsionNm,
+			Legacy.AxialN, Legacy.ShearN,
+			NewLoads.Num() > 0 && LegacyMagnitudeN > 1.0
+				? FMath::Sqrt(Load.AxialN * Load.AxialN + Load.ShearN * Load.ShearN) / LegacyMagnitudeN
+				: 0.0);
+	}
+}
 void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAccelLocalMps2)
 {
 	CutThrottle();
@@ -39,6 +144,9 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 	// Loads the failed joint carried, for the report.
 	CosmStructure::FCosmJointLoad LostLoad;
 	double LostAppliedN = 0.0;
+	// Shadow comparison: the new tree aggregation beside the legacy estimate, printed
+	// for the failure that is about to happen. Log only - nothing below reads it.
+	DumpShadowSectionLoads(TEXT("failure"));
 	if (!IsDocked() && VesselDefinition && AeroParts.Num() > 1)
 	{
 		// Structural load is not just aero pressure: thrust through the stack and
