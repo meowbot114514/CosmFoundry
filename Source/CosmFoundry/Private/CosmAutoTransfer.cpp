@@ -2635,6 +2635,8 @@ namespace
 				double BestVInf = 0.0;
 				FVector BestV1 = FVector::ZeroVector;
 				bool bFound = false;
+				int32 CandMiss = 0;
+				double BestMissM = 1.0e30;
 				for (const double Offset : DepOffsets)
 				{
 					const double Dep = Now + Offset;
@@ -2800,8 +2802,10 @@ namespace
 									continue;
 								}
 								const double MissM = FVector::Dist(CandidateArr.PosM, TArr.PosM);
+								BestMissM = FMath::Min(BestMissM, MissM);
 								if (MissM > 0.5 * TargetSoiM)
 								{
+									++CandMiss;
 									continue;
 								}
 							}
@@ -2823,6 +2827,9 @@ namespace
 						}
 					}
 				}
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAutoDiag: centre candidates rejected-for-miss=%d bestMiss=%.0f km soi=%.0f km found=%d"),
+					CandMiss, BestMissM / 1000.0, TargetSoiM / 1000.0, bFound ? 1 : 0);
 				if (!bFound)
 				{
 					State.AutoTransferStatus = TEXT("WAITING FOR CENTRE WINDOW");
