@@ -1194,6 +1194,21 @@ void AVessel::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	FCosmPerfDurationScope PerfTick(GetVesselPerfMetrics().TickMs);
 	CosmPerf::AddCounter(GetVesselPerfMetrics().TickCount);
+	// After a fracture, follow the surviving hull for a while: the reported symptom is
+	// that it stops behaving like a body, and one snapshot cannot show that.
+	const double TraceNowSec = GetWorld() ? GetWorld()->GetTimeSeconds() : -1.0;
+	if (SurvivorTraceUntilSec > 0.0 && TraceNowSec >= SurvivorTraceNextSec)
+	{
+		if (TraceNowSec > SurvivorTraceUntilSec)
+		{
+			SurvivorTraceUntilSec = -1.0;
+		}
+		else
+		{
+			SurvivorTraceNextSec = TraceNowSec + 1.0;
+			DumpSurvivorState(TEXT("trace"));
+		}
+	}
 
 	UWorld* World = GetWorld();
 	if (!World)

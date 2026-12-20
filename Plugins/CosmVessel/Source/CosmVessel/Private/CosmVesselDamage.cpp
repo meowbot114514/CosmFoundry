@@ -26,6 +26,39 @@ void AVessel::ApplyContactDamage(const FVector& IncomingMps)
 	}
 }
 
+void AVessel::DumpSurvivorState(const TCHAR* Context) const
+{
+	int32 PartCount = VesselDefinition ? VesselDefinition->Parts.Num() : 0;
+	int32 ActiveParts = 0;
+	double ActiveDryKg = 0.0;
+	if (VesselDefinition)
+	{
+		for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+		{
+			if (!Instance.Part || Instance.Stage < CurrentStage) { continue; }
+			++ActiveParts;
+			ActiveDryKg += Instance.Part->Physics.DryMassKg;
+		}
+	}
+	TArray<double> PartMassKg;
+	GetPartMassKg(PartMassKg);
+	double SumPartKg = 0.0;
+	for (const double Kg : PartMassKg) { SumPartKg += Kg; }
+
+	const double GravityMps2 = 9.80665;
+	const FVector AccelLocal = FVector(0.0, 0.0, LastAppliedThrustN / FMath::Max(GetWetMassKg(), 1.0));
+
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmSurvivor %s parts=%d(active %d) joints=%d graphParts=%d mass wet=%.1f sumParts=%.1f dry=%.1f thrust=%.0f aero=%d legs=%d fuel=%.1f stage=%d rails=%d manual=%d sleep=%d landed=%d vel=%.1f accelLocal=(%.2f,%.2f,%.2f) g=%.2f"),
+		Context ? Context : TEXT("-"),
+		PartCount, ActiveParts,
+		StructureGraph.Joints.Num(), StructureGraph.NumParts(),
+		GetWetMassKg(), SumPartKg, ActiveDryKg, MaxThrustN,
+		AeroParts.Num(), LegTipLocalM.Num(), GetTotalActiveFuelKg(), CurrentStage,
+		IsOnRails() ? 1 : 0, IsManualControlOverride() ? 1 : 0,
+		bLandedSleep ? 1 : 0, 0,
+		ManualRelVelMps.Size(), AccelLocal.X, AccelLocal.Y, AccelLocal.Z, GravityMps2);
+}
 void AVessel::DumpShadowSectionLoads(const TCHAR* Context) const
 {
 	if (!VesselDefinition || StepForceRecords.IsEmpty())
@@ -317,6 +350,9 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 				VesselDefinition = Survivor;
 				// ApplyStats retains the pre-fracture fuel fraction of each stage.
 				BuildModularAssembly();
+				DumpSurvivorState(TEXT("post-fracture"));
+				SurvivorTraceUntilSec = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + 20.0;
+				SurvivorTraceNextSec = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + 1.0;
 				Report += FString::Printf(TEXT(" | Lost %s and %d attached part(s), %.1f kg"),
 					*Lost.Part->PartId.ToString(), FMath::Max(Spawned.Num() - 1, 0), LostMassKg);
 			}

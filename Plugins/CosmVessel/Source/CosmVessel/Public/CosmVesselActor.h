@@ -286,6 +286,16 @@ public:
 	 * so it can be compared on a live flight without changing it.
 	 */
 	void DumpShadowSectionLoads(const TCHAR* Context) const;
+
+	/**
+	 * What the surviving body actually is after a fracture: mass, parts, joints, aero
+	 * surface, thrust, control source and motion state. This is the record the damaged
+	 * hull behaviour has been missing.
+	 */
+	void DumpSurvivorState(const TCHAR* Context) const;
+	/** Log the surviving hull once a second for a while after a fracture. */
+	double SurvivorTraceUntilSec = -1.0;
+	double SurvivorTraceNextSec = 0.0;
 	double GetHeatShieldCoverage() const { return HeatShieldCoverage; }
 	const FCosmInertiaTensor& GetInertiaTensorLocalKgM2() const { return InertiaTensorLocalKgM2; }
 	const FCosmInertiaTensor& GetInverseInertiaTensorLocalKgM2() const { return InverseInertiaTensorLocalKgM2; }
