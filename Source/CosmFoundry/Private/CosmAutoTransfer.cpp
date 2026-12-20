@@ -2598,6 +2598,37 @@ namespace
 				return;
 			}
 
+			// A node whose ignition time is long past and which is not running can never
+			// fire again, but it keeps the centre branch skipped. Drop it so the branch
+			// can design a fresh burn at a valid epoch - this is the node the diagnostic
+			// below caught sitting 4.6 million seconds in the past.
+			if (!State.bNodeBurnActive && !State.bNodeBurnWaiting && !State.bAutoTransferBurn
+				&& State.ActiveManeuverNode.bValid
+				&& State.ActiveManeuverNode.NodeTimeSec < Now - 60.0)
+			{
+				UE_LOG(LogTemp, Warning,
+					TEXT("CosmAuto: dropping an expired node (%.0f s past, dV=%.0f m/s) so the leg can re-arm"),
+					Now - State.ActiveManeuverNode.NodeTimeSec,
+					State.ActiveManeuverNode.DeltaVMps.Size());
+				State.ActiveManeuverNode = FCosmManeuverNode();
+			}
+			// Why the centre branch does not run: an armed node keeps it skipped, and
+			// this line says which node that is and where it points.
+			if (Soi == State.ActiveTransferPlan.CenterBody && !State.bAutoCenterNodeDone
+				&& State.ActiveManeuverNode.bValid)
+			{
+				static double LastSkipLogSec = -1.0e9;
+				if (Now - LastSkipLogSec > 5.0)
+				{
+					LastSkipLogSec = Now;
+					UE_LOG(LogTemp, Display,
+						TEXT("CosmAutoDiag: centre branch skipped by armed node parent=%d dV=%.2f nodeT=%.0f now=%.0f waiting=%d"),
+						State.ActiveManeuverNode.ParentBody.Handle,
+						State.ActiveManeuverNode.DeltaVMps.Size(),
+						State.ActiveManeuverNode.NodeTimeSec, Now,
+						State.bNodeBurnWaiting ? 1 : 0);
+				}
+			}
 			// Sibling transfer: after leaving the origin SOI, build a real
 			// star-centred transfer node to the destination, then coast again.
 			// Never rebuild the centre node while one is already armed: the branch picks
