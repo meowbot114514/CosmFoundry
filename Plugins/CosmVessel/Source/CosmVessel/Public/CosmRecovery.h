@@ -84,6 +84,21 @@ namespace CosmRecovery
 	COSMVESSEL_API double LegDampingScale(bool bHasLegs);
 
 	/** Sum of foot reactions in the vessel axes. Positions use the flight root. */
+	/** One foot, whether or not it touched, so a load can be traced to a part. */
+	struct FGearFootContact
+	{
+		int32 FootIndex = INDEX_NONE;
+		bool bContact = false;
+		/** Compression along the leg axis, metres (negative while the foot is clear). */
+		double CompressionM = 0.0;
+		/** Closing speed into the ground, m/s; positive compresses. */
+		double ClosingMps = 0.0;
+		/** Contact point in the solver frame, metres. */
+		FVector PointM = FVector::ZeroVector;
+		/** Reaction on the hull at this foot, newtons. */
+		FVector ForceN = FVector::ZeroVector;
+	};
+
 	struct FGearReaction
 	{
 		FVector ForceN = FVector::ZeroVector;
@@ -91,6 +106,8 @@ namespace CosmRecovery
 		FVector IncomingMps = FVector::ZeroVector;
 		double DeepestM = -TNumericLimits<double>::Max();
 		int32 Contacts = 0;
+		/** Per-foot detail, same order as the tips passed in. Aggregate sums are unchanged. */
+		TArray<FGearFootContact> Feet;
 	};
 
 	/** Feet against a common local tangent plane. Positive closing speed compresses a leg. */

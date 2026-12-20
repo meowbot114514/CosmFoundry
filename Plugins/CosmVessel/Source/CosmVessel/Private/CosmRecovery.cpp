@@ -128,14 +128,22 @@ CosmRecovery::FGearReaction CosmRecovery::SolveGear(TConstArrayView<FVector> Tip
 	FGearReaction Result;
 	if (TipsM.IsEmpty() || Dt <= 0.0 || MassKg <= 0.0) { return Result; }
 	const double Share = 1.0 / TipsM.Num();
-	for (const FVector& Tip : TipsM)
+	Result.Feet.Reserve(TipsM.Num());
+	for (int32 FootIndex = 0; FootIndex < TipsM.Num(); ++FootIndex)
 	{
+		const FVector& Tip = TipsM[FootIndex];
+		FGearFootContact Foot;
+		Foot.FootIndex = FootIndex;
+		Foot.PointM = Tip;
 		const double Depth = -RootHeightM - (Tip | Up);
+		Foot.CompressionM = Depth;
 		Result.DeepestM = FMath::Max(Result.DeepestM, Depth);
-		if (Depth <= 0.0) { continue; }
+		if (Depth <= 0.0) { Result.Feet.Add(Foot); continue; }
 		const FVector Arm = Tip - CenterM;
 		const FVector Velocity = VelocityOverGroundMps + FVector::CrossProduct(RelativeSpinRad, Arm);
 		const double Closing = -(Velocity | Up);
+		Foot.bContact = true;
+		Foot.ClosingMps = Closing;
 		if (Result.Contacts++ == 0 || Closing > -(Result.IncomingMps | Up)) { Result.IncomingMps = Velocity; }
 		const double NormalN = MassKg * LegContactAccelMps2(Depth, Closing, LegStrokeM,
 			60.0 * LegSpringScale(true) * Share, 15.5 * LegDampingScale(true) * Share);
@@ -144,6 +152,8 @@ CosmRecovery::FGearReaction CosmRecovery::SolveGear(TConstArrayView<FVector> Tip
 		const FVector Slip = Velocity + Closing * Up;
 		const FVector FrictionN = (-Slip * (MassKg * Share * FMath::Min(6.0, 1.0 / Dt))).GetClampedToMaxSize(0.8 * NormalN);
 		const FVector Force = Up * NormalN + FrictionN;
+		Foot.ForceN = Force;
+		Result.Feet.Add(Foot);
 		Result.ForceN += Force;
 		Result.TorqueNm += FVector::CrossProduct(Arm, Force);
 	}

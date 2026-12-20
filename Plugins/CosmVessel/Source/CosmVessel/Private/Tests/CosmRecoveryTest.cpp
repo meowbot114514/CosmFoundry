@@ -22,6 +22,43 @@ namespace
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmGearPerFootTest,
+	"CosmFoundry.Vessel.GearPerFootLoads",
+	RecoveryTestFlags)
+
+bool FCosmGearPerFootTest::RunTest(const FString& Parameters)
+{
+	// Four symmetric feet on one plane must each carry a quarter of the load and
+	// report their own contact point, so a load can be traced back to a part.
+	const FVector Up(0.0, 0.0, 1.0);
+	TArray<FVector> Tips;
+	Tips.Add(FVector(1.0, 1.0, -0.2));
+	Tips.Add(FVector(1.0, -1.0, -0.2));
+	Tips.Add(FVector(-1.0, 1.0, -0.2));
+	Tips.Add(FVector(-1.0, -1.0, -0.2));
+	const CosmRecovery::FGearReaction Reaction = CosmRecovery::SolveGear(
+		Tips, FVector::ZeroVector, Up, 0.0, FVector(0.0, 0.0, -2.0),
+		FVector::ZeroVector, 4000.0, 1.0 / 120.0);
+
+	TestEqual(TEXT("One entry per foot"), Reaction.Feet.Num(), Tips.Num());
+	TestEqual(TEXT("All four feet contact"), Reaction.Contacts, 4);
+	double SumZ = 0.0;
+	for (const CosmRecovery::FGearFootContact& Foot : Reaction.Feet)
+	{
+		TestTrue(TEXT("Every foot reports contact"), Foot.bContact);
+		TestTrue(TEXT("Every foot carries load"), Foot.ForceN.Z > 0.0);
+		SumZ += Foot.ForceN.Z;
+	}
+	TestEqual(TEXT("Per-foot forces add up to the aggregate"), SumZ, Reaction.ForceN.Z, 1.e-6);
+	const double ExpectedShare = Reaction.ForceN.Z / 4.0;
+	for (const CosmRecovery::FGearFootContact& Foot : Reaction.Feet)
+	{
+		TestEqual(TEXT("Symmetric feet share the load equally"), Foot.ForceN.Z, ExpectedShare, 1.e-6);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmRecoveryMathTest,
 	"CosmFoundry.Vessel.RecoveryMath",
 	RecoveryTestFlags)
