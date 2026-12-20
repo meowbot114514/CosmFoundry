@@ -2987,6 +2987,13 @@ namespace
 				State.AutoTransferStatus = FString::Printf(
 					TEXT("CENTRE BURN dV %.0f m/s"),
 					State.ActiveManeuverNode.DeltaVMps.Size());
+				// Did the heliocentric burn actually get armed, and in whose frame?
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAutoDiag: centre burn armed dV=%.0f parent=%d (origin=%d centre=%d targetPe=%.0f km dep=+%.0f tof=%.0f)"),
+					State.ActiveManeuverNode.DeltaVMps.Size(),
+					State.ActiveManeuverNode.ParentBody.Handle,
+					State.ActiveTransferPlan.OriginBody.Handle, State.ActiveTransferPlan.CenterBody.Handle,
+					(PeM - PlanTarget.SurfaceRadiusM) / 1000.0, BestDep - Now, BestArr - BestDep);
 				UE_LOG(LogTemp, Display,
 					TEXT("CosmAuto: centre node dV=%.0f vinf=%.0f Pe=%.0f km dep=+%.0f tof=%.0f"),
 					State.ActiveManeuverNode.DeltaVMps.Size(), BestVInf,
