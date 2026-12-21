@@ -306,6 +306,17 @@ public:
 	 * hull behaviour has been missing.
 	 */
 	void DumpSurvivorState(const TCHAR* Context) const;
+	/** Per-actor milestone trackers; shared statics would interleave between vessels. */
+	struct FCosmTraceState
+	{
+		int32 Stage = -999;
+		int32 Rails = -1;
+		int32 Body = -999999;
+		int32 ThrottleOn = -1;
+		int32 Fault = -1;
+		double LastProfileSec = -1.0e9;
+	};
+	FCosmTraceState TraceState;
 	/** Log the surviving hull once a second for a while after a fracture. */
 	double SurvivorTraceUntilSec = -1.0;
 	double SurvivorTraceNextSec = 0.0;

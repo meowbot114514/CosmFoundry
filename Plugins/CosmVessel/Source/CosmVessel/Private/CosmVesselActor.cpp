@@ -2522,11 +2522,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	{
 		// Milestones: one line per state change, so two builds can be compared by the
 		// sequence of things that happened instead of by a line-by-line profile diff.
-		static int32 LastStage = -999;
-		static int32 LastRails = -1;
-		static int32 LastBody = -999999;
-		static int32 LastThrottleOn = -1;
-		static int32 LastFault = -1;
+		int32& LastStage = TraceState.Stage;
+		int32& LastRails = TraceState.Rails;
+		int32& LastBody = TraceState.Body;
+		int32& LastThrottleOn = TraceState.ThrottleOn;
+		int32& LastFault = TraceState.Fault;
 		const int32 ThrottleOn = Throttle > 0.01 ? 1 : 0;
 		const int32 Fault = bStructuralFailure ? 1 : 0;
 		if (CVarProfileTrace.GetValueOnGameThread() != 0
@@ -2547,7 +2547,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		}
 	}
 	{
-		static double LastProfileTraceSec = -1.0e9;
+		double& LastProfileTraceSec = TraceState.LastProfileSec;
 		if (CVarProfileTrace.GetValueOnGameThread() != 0
 			&& LastStateUniverseTimeSec - LastProfileTraceSec >= 2.0)
 		{
