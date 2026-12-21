@@ -221,6 +221,47 @@ namespace CosmFoundry
             }
             Label(g,(passOffset+1)+" – "+Math.Min(keys.Length,passOffset+count)+" / "+keys.Length,x+w-112,y+214,102,Muted,12);
         }
+        int fleetOffset=0;
+        void Fleet(Graphics g,int x,int y,int w,int h)
+        {
+            Row r=Current;
+            Box(g,Card,x,y,w,h);
+            var entities=Items(r,"entities");
+            Label(g,"舰队   飞行器 "+Val(r,"vessels","0")+"   碎块 "+Val(r,"debris","0")+
+                "   最近实体 "+Val(r,"nearest_entity_m","0")+" m",x+16,y+10,w-28,Amber,13,true);
+            if(entities.Length==0) {
+                Label(g,"暂无其他实体",x+16,y+40,w-26,Muted,12);
+                return;
+            }
+            Label(g,"名称",x+16,y+34,110,Muted,11);
+            Label(g,"类型",x+130,y+34,48,Muted,11);
+            Label(g,"SOI",x+182,y+34,78,Muted,11);
+            Label(g,"距离 km",x+264,y+34,72,Muted,11);
+            Label(g,"速度 m/s",x+340,y+34,72,Muted,11);
+            Label(g,"质量 kg",x+416,y+34,76,Muted,11);
+            int rows=(h-52)/22;
+            fleetOffset=Math.Max(0,Math.Min(fleetOffset,Math.Max(0,entities.Length-rows)));
+            int b=y+52;
+            foreach(var item in entities.Skip(fleetOffset).Take(Math.Max(1,rows))) {
+                var e=item as Row;
+                if(e==null) continue;
+                bool debris=Str(e,"kind")=="debris";
+                Label(g,Str(e,"id").Length>14?Str(e,"id").Substring(0,14):Str(e,"id"),x+16,b,110,debris?Amber:Ink,11);
+                Label(g,debris?"碎块":"飞船",x+130,b,48,debris?Amber:Ink,11);
+                Label(g,Str(e,"soi").Length>9?Str(e,"soi").Substring(0,9):Str(e,"soi"),x+182,b,78,Muted,11);
+                Label(g,Val(e,"distance_m","0")=="" ? "" : (Num(e,"distance_m")/1000.0).ToString("0.0"),x+264,b,72,Ink,11);
+                Label(g,Num(e,"speed_mps").ToString("0.0"),x+340,b,72,Ink,11);
+                Label(g,Num(e,"mass_kg").ToString("0"),x+416,b,76,Muted,11);
+                b+=22;
+            }
+            Label(g,(fleetOffset+1)+" - "+Math.Min(entities.Length,fleetOffset+rows)+" / "+entities.Length,x+16,y+h-20,140,Muted,10);
+        }
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            fleetOffset=Math.Max(0,fleetOffset-(e.Delta>0?1:-1)*2);
+            Invalidate();
+        }
         void Missions(Graphics g,int x,int y,int w,int h)
         {
             Box(g,Card,x,y,w,h);
@@ -280,7 +321,7 @@ namespace CosmFoundry
             }
             int width=(w-48)*60/100;
             Plot(g,18,155,width);
-            Breakdown(g,18,399,width,h-475);
+            Breakdown(g,18,399,width,Math.Max(110,h-475-190));
             int x=30+width,rw=w-x-18;
             Box(g,Card,x,155,rw,130);
             Label(g,Str(r,"craft")+"    /    "+Val(r,"fleet","0")+" 条记录    "+Val(r,"links","0")+" 终端在线",x+18,168,rw-28,Mint,14,true);
@@ -289,6 +330,7 @@ namespace CosmFoundry
             Label(g,"高度   "+Val(r,"altitude_m","0")+" m       轨道速度 "+Val(r,"speed_mps","0")+" m/s       地表速度 "+Val(r,"surface_speed_mps","0")+" m/s",x+18,220,rw-28,Ink,12);
             Label(g,"远点   "+Val(r,"orbit_apo_m","0")+" m       近点   "+Val(r,"orbit_peri_m","0")+" m       偏心率   "+Val(r,"orbit_e","0.###"),x+18,242,rw-28,Muted,12);
             Label(g,"燃料   "+Val(r,"fuel_kg")+" kg       电量   "+Val(r,"charge_ec")+" EC       对接   "+Str(r,"docked")+"       损伤   "+Str(r,"impact_damage"),x+18,264,rw-28,Muted);
+            Fleet(g,18,Math.Max(520,h-190),width,170);
             if(diagnostics) Diagnostics(g,x,292,rw,h-368);
             else Missions(g,x,292,rw,h-368);
             Label(g,"PID "+Str(r,"pid")+"     /     帧 "+Str(r,"frame")+"     /     采样 "+(seek.Value+1)+" / "+samples.Count+
