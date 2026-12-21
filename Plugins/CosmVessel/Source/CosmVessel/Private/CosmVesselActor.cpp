@@ -1,10 +1,17 @@
 #include "CosmVesselActor.h"
+#include "HAL/IConsoleManager.h"
 #include "CosmPlanetActor.h"
 #include "EngineUtils.h"
 #include "Performance/CosmLive.h"
 
 #include "CosmArchTrace.h"
 #include "CosmAttitude.h"
+// A hull that breaks apart from aerodynamic heating is opt-in until the thermal model
+// is rebuilt: the current one cooks an ordinary ascent with no shield fitted.
+static TAutoConsoleVariable<int32> CVarHeatDamage(
+	TEXT("cosm.Vessel.HeatDamage"), 0,
+	TEXT("1 = aerodynamic heating can destroy the hull. 0 keeps heating and ablation for telemetry only."),
+	ECVF_Default);
 
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraTypes.h"
@@ -2521,7 +2528,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	}
 	else if (bAeroFailure)
 	{
-		ResolveStructuralFailure(HeatTempK > HullMaxTemperatureK);
+		ResolveStructuralFailure(CVarHeatDamage.GetValueOnGameThread() != 0 && HeatTempK > HullMaxTemperatureK);
 	}
 
 	// Opt-in diagnostics: retain two seconds at ~20 Hz and include the exact
