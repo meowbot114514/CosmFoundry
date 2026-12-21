@@ -201,6 +201,12 @@ void AVessel::DumpShadowSectionLoads(const TCHAR* Context) const
 }
 void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAccelLocalMps2)
 {
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmFractureTrigger %s overheated=%d temp=%.0f limit=%.0f shield=%.2f flux=%.0f impactAccel=%.2f speed=%.2f throttle=%.2f thrust=%.0f mass=%.1f stage=%d parts=%d"),
+		*GetName(), bOverheated ? 1 : 0, HeatTempK, HullMaxTemperatureK, HeatShieldCoverage,
+		HeatFluxWm2, ImpactAccelLocalMps2.Size(), ManualRelVelMps.Size(),
+		Throttle, LastAppliedThrustN, GetWetMassKg(), CurrentStage,
+		VesselDefinition ? VesselDefinition->Parts.Num() : 0);
 	CutThrottle();
 	bStructuralFailure = true;
 	// A damaged docking assembly must retain its part indices until the ports release.
