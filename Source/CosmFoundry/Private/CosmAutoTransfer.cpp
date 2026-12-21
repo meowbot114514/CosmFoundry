@@ -199,6 +199,22 @@ namespace
 			return;
 		}
 		State.bAutoTransferBurn = true;
+		// A node whose ignition is still ahead must be in the waiting state, or the warp
+		// cap pins the clock at 1x and the ignition can never fall due - which is exactly
+		// how a lunar capture node sat at "T-0.2 h" for two hundred seconds.
+		if (!State.bNodeBurnWaiting)
+		{
+			const double IgnitionAhead = State.ActiveManeuverNode.NodeTimeSec
+				- Time->GetUniverseTime();
+			if (IgnitionAhead > 1.0)
+			{
+				State.NodeBurnIgnitionTime = State.ActiveManeuverNode.NodeTimeSec;
+				State.bNodeBurnWaiting = true;
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAutoDiag: node ignition was not scheduled (%.1f s ahead) - scheduling it now"),
+					IgnitionAhead);
+			}
+		}
 		const int32 WaitingWarp = State.ActiveTransferPlan.bOptimizedWindow ? UCosmTimeSubsystem::GetWarpRates().Num() - 1
 			: UCosmFlightControlSubsystem::MaxNodeWarpIndex;
 		// Jump to the window instead of warping to it. A cruise of millions of
@@ -816,6 +832,10 @@ namespace
 			OutMessage = TEXT("Lunar capture node is not representable");
 			return false;
 		}
+		// The rebuild places the node but does not stamp its epoch, and everything that
+		// schedules the ignition reads NodeTimeSec: without this the burn reads as due at
+		// epoch zero, never waits, and the warp cap holds the clock at 1x forever.
+		State.ActiveManeuverNode.NodeTimeSec = NodeTime;
 
 		OutMessage = FString::Printf(
 			TEXT("LUNAR CAPTURE NODE: T-%s  retro %.0f m/s  at %.0f km"),
