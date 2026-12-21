@@ -24,6 +24,12 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
+	/** Read-only state, for the monitor and tests. */
+	FVector GetUniversePosM() const { return UniPosM; }
+	FVector GetUniverseVelMps() const { return UniVelMps; }
+	double GetMassKg() const { return MassKg; }
+	FCosmBodyHandle GetBodyHandle() const { return BodyHandle; }
+
 	void InitDebris(
 		const FCosmBodyHandle& InBody,
 		const FTransform& WorldTransform,

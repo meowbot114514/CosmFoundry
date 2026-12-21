@@ -24,6 +24,23 @@ struct FCosmFrameWindow
 	}
 };
 
+/** One vessel or debris piece in the fleet roster. */
+struct FCosmEntitySample
+{
+	FString Id;
+	/** "vessel" or "debris". */
+	FString Kind;
+	FString Soi;
+	double AltitudeM = 0.0;
+	double SpeedMps = 0.0;
+	double MassKg = 0.0;
+	int32 Parts = 0;
+	/** Distance to the controlled craft, metres; -1 when there is none. */
+	double DistanceM = -1.0;
+	/** Bit 0 rails, bit 1 manual, bit 2 asleep. */
+	int32 State = 0;
+};
+
 struct FCosmMonitorSample
 {
 	double Ms = 0, Gt = -1, Rt = -1, Gpu = -1, P95 = 0, P99 = 0, Low = 0;
@@ -37,6 +54,10 @@ struct FCosmMonitorSample
 	FString Career, Vessel;
 	/** Reference body (SOI) the craft is in, for the panel and the telemetry JSON. */
 	FString Soi;
+	/** Every vessel and debris piece, nearest first, capped; the fleet view. */
+	TArray<FCosmEntitySample> Entities;
+	int32 VesselCount = 0;
+	int32 DebrisCount = 0;
 };
 
 UCLASS()

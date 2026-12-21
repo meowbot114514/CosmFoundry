@@ -102,7 +102,8 @@ public:
 			// Frame labels matter: the orbital numbers are body-centred inertial, the surface
 			// number subtracts the rotation, and mixing them up reads as nonsense on a
 			// spinning planet.
-			Label(16,382,FString::Printf(TEXT("SOI %s   alt %.1f km   轨道速度 %.1f m/s   地表速度 %.1f m/s   apo/peri %.0f/%.0f km"),*V.Soi,V.Metrics.FindRef(TEXT("altitude_m"))/1000.0,V.Metrics.FindRef(TEXT("speed_mps")),V.Metrics.FindRef(TEXT("surface_speed_mps")),V.Metrics.FindRef(TEXT("orbit_apo_m"))/1000.0,V.Metrics.FindRef(TEXT("orbit_peri_m"))/1000.0),Teal);
+			Label(16,382,FString::Printf(TEXT("SOI %s   alt %.1f km   orbital %.1f m/s   surface %.1f m/s   apo/peri %.0f/%.0f km"),*V.Soi,V.Metrics.FindRef(TEXT("altitude_m"))/1000.0,V.Metrics.FindRef(TEXT("speed_mps")),V.Metrics.FindRef(TEXT("surface_speed_mps")),V.Metrics.FindRef(TEXT("orbit_apo_m"))/1000.0,V.Metrics.FindRef(TEXT("orbit_peri_m"))/1000.0),Teal);
+			Label(16,385,FString::Printf(TEXT("FLEET %d vessels / %d debris   nearest %s @ %.1f km, %.0f m/s"),V.VesselCount,V.DebrisCount,V.Entities.Num()>0?*V.Entities[0].Id.Left(12):TEXT("-"),V.Entities.Num()>0?V.Entities[0].DistanceM/1000.0:-1.0,V.Entities.Num()>0?V.Entities[0].SpeedMps:0.0),Amber,9);
 		if (M->Runtime.Tasks.IsValidIndex(M->Selected))
 		{
 			const auto& T=M->Runtime.Tasks[M->Selected];

@@ -195,6 +195,7 @@ namespace CosmFoundry
                 "PQS    缓存 "+Val(r,"chunks","0")+"    排队 "+Val(r,"queued","0")+"    在途 "+Val(r,"pending","0")+"    失败 "+Val(r,"failed_builds","0"),
                 "地形任务    等待 "+Val(r,"queue_ms","0.00")+"    构建 "+Val(r,"worker_ms","0.00")+" ms",
                 "飞行器    实体 "+Val(r,"actors","0")+"    托管实体 "+Val(r,"rails_actors","0")+"    记录 "+Val(r,"fleet","0"),
+                "FLEET    飞行器 "+Val(r,"vessels","0")+"    碎块 "+Val(r,"debris","0")+"    最近实体 "+Val(r,"nearest_entity_m","0")+" m",
                 "通信    在线 "+Val(r,"links","0")+" / "+Val(r,"terminals","0")+"     最大跳数 "+Val(r,"max_hops","0")
             };
             for(int i=0;i<lines.Length;i++)

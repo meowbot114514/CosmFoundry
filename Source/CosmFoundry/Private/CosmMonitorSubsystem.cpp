@@ -1,4 +1,5 @@
 #include "CosmMonitorSubsystem.h"
+#include "CosmDebris.h"
 #include "CosmEvaCharacter.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmCareerSubsystem.h"
@@ -407,7 +408,75 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 			M.Add(TEXT("impact_damage"), Ship->HasImpactDamage());
 		}
 	}
-	FString Career = TEXT("Sandbox");
+	// Fleet roster: every vessel and debris piece, so several craft and the pieces of a
+	// fractured one can be watched at once instead of only the controlled hull.
+	{
+		const FVector PlayerPosM = Ship ? Ship->GetUniversePosMeters() : FVector::ZeroVector;
+		const bool bHavePlayer = Ship != nullptr;
+		UCosmOrbitSubsystem* RosterOrbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+		TArray<FCosmEntitySample> Entities;
+		for (TActorIterator<AVessel> It(World); It; ++It)
+		{
+			AVessel* Other = *It;
+			if (!Other || Other->IsActorBeingDestroyed()) { continue; }
+			FCosmEntitySample Entity;
+			Entity.Id = Other->GetName();
+			Entity.Kind = TEXT("vessel");
+			Entity.MassKg = Other->GetWetMassKg();
+			Entity.Parts = Other->GetVesselDefinition() ? Other->GetVesselDefinition()->Parts.Num() : 0;
+			Entity.State = (Other->IsOnRails() ? 1 : 0)
+				| (Other->IsManualControlOverride() ? 2 : 0);
+			const FVector PosM = Other->GetUniversePosMeters();
+			Entity.SpeedMps = Other->GetUniverseVelMps().Size();
+			FCosmBodyInfo EntityInfo;
+			const FCosmBodyHandle EntityBody = RosterOrbit ? RosterOrbit->FindSOIBody(PosM) : FCosmBodyHandle();
+			if (RosterOrbit && RosterOrbit->GetBodyInfo(EntityBody, EntityInfo))
+			{
+				Entity.Soi = EntityInfo.Name.ToString();
+				Entity.AltitudeM = PosM.Size() - EntityInfo.SurfaceRadiusM;
+			}
+			Entity.DistanceM = bHavePlayer ? FVector::Dist(PosM, PlayerPosM) : -1.0;
+			Entities.Add(MoveTemp(Entity));
+		}
+		for (TActorIterator<ACosmDebris> It(World); It; ++It)
+		{
+			ACosmDebris* Piece = *It;
+			if (!Piece || Piece->IsActorBeingDestroyed()) { continue; }
+			FCosmEntitySample Entity;
+			Entity.Id = Piece->GetName();
+			Entity.Kind = TEXT("debris");
+			Entity.MassKg = Piece->GetMassKg();
+			Entity.Parts = 1;
+			const FVector PosM = Piece->GetUniversePosM();
+			Entity.SpeedMps = Piece->GetUniverseVelMps().Size();
+			FCosmBodyInfo EntityInfo;
+			const FCosmBodyHandle EntityBody = RosterOrbit ? RosterOrbit->FindSOIBody(PosM) : FCosmBodyHandle();
+			if (RosterOrbit && RosterOrbit->GetBodyInfo(EntityBody, EntityInfo))
+			{
+				Entity.Soi = EntityInfo.Name.ToString();
+				Entity.AltitudeM = PosM.Size() - EntityInfo.SurfaceRadiusM;
+			}
+			Entity.DistanceM = bHavePlayer ? FVector::Dist(PosM, PlayerPosM) : -1.0;
+			Entities.Add(MoveTemp(Entity));
+		}
+		Entities.Sort([](const FCosmEntitySample& A, const FCosmEntitySample& B)
+		{
+			return A.DistanceM < B.DistanceM;
+		});
+		constexpr int32 MaxEntities = 64;
+		if (Entities.Num() > MaxEntities) { Entities.SetNum(MaxEntities); }
+		for (const FCosmEntitySample& Entity : Entities)
+		{
+			if (Entity.Kind == TEXT("vessel")) { ++View.VesselCount; } else { ++View.DebrisCount; }
+		}
+		M.Add(TEXT("vessels"), View.VesselCount);
+		M.Add(TEXT("debris"), View.DebrisCount);
+		if (!Entities.IsEmpty() && Entities[0].DistanceM >= 0.0)
+		{
+			M.Add(TEXT("nearest_entity_m"), Entities[0].DistanceM);
+		}
+		View.Entities = MoveTemp(Entities);
+	}	FString Career = TEXT("Sandbox");
 	if (auto* C = World->GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>(); C && C->IsEnabled())
 	{
 		Career = StaticEnum<ECosmCareerStage>()->GetNameStringByValue(int64(C->GetState().Stage));
@@ -718,6 +787,30 @@ void UCosmMonitorSubsystem::Publish()
 	Data->SetStringField(TEXT("craft"),View.Vessel);
 	Data->SetStringField(TEXT("career"),View.Career);
 	Data->SetStringField(TEXT("soi"),View.Soi);
+	Data->SetNumberField(TEXT("vessels"),View.VesselCount);
+	Data->SetNumberField(TEXT("debris"),View.DebrisCount);
+	{
+		// Fleet roster: every craft and piece, nearest first, so several can be watched
+		// at once and a fracture can be followed piece by piece.
+		auto Fleet = MakeShared<FJsonObject>();
+		TArray<TSharedPtr<FJsonValue>> Rows;
+		for (const FCosmEntitySample& Entity : View.Entities)
+		{
+			auto Row = MakeShared<FJsonObject>();
+			Row->SetStringField(TEXT("id"),Entity.Id);
+			Row->SetStringField(TEXT("kind"),Entity.Kind);
+			Row->SetStringField(TEXT("soi"),Entity.Soi);
+			Row->SetNumberField(TEXT("altitude_m"),Entity.AltitudeM);
+			Row->SetNumberField(TEXT("speed_mps"),Entity.SpeedMps);
+			Row->SetNumberField(TEXT("mass_kg"),Entity.MassKg);
+			Row->SetNumberField(TEXT("parts"),Entity.Parts);
+			Row->SetNumberField(TEXT("distance_m"),Entity.DistanceM);
+			Row->SetNumberField(TEXT("state"),Entity.State);
+			Rows.Add(MakeShared<FJsonValueObject>(Row));
+		}
+		Data->SetArrayField(TEXT("entities"),Rows);
+		(void)Fleet;
+	}
 	Data->SetBoolField(TEXT("recording"),IsRecording());
 	for (auto& It : View.Metrics) { Data->SetNumberField(It.Key,It.Value); }
 	auto Worst = MakeShared<FJsonObject>();
