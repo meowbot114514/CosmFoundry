@@ -65,6 +65,59 @@ namespace
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSurvivorCapsTest,
+	"CosmFoundry.Vessel.SurvivorCapabilities",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmSurvivorCapsTest::RunTest(const FString& Parameters)
+{
+	// What is left after a crash decides what the hull can do. A pod with no engine can
+	// still be flown, a stack with no command module cannot, and released stages do not
+	// count towards either.
+	auto MakePart = [](bool bCommand, double ThrustN, double RcsN) {
+		UPartDefinition* Part = NewObject<UPartDefinition>(GetTransientPackage());
+		Part->bIsCommand = bCommand;
+		Part->Engine.MaxThrustN = ThrustN;
+		Part->RcsThrustN = RcsN;
+		return Part;
+	};
+	auto MakeInstance = [](UPartDefinition* Part, int32 Stage) {
+		FCosmVesselPartInstance Instance;
+		Instance.Part = Part;
+		Instance.Stage = Stage;
+		return Instance;
+	};
+
+	TArray<FCosmVesselPartInstance> PodOnly;
+	PodOnly.Add(MakeInstance(MakePart(true, 0.0, 0.0), 0));
+	const CosmStructure::FCosmSurvivorCapabilities Pod =
+		CosmStructure::EvaluateSurvivorCapabilities(PodOnly, 0);
+	TestTrue(TEXT("A pod alone can still be flown"), Pod.CanFly());
+	TestFalse(TEXT("A pod alone cannot steer without RCS or thrust"), Pod.CanSteer());
+
+	TArray<FCosmVesselPartInstance> PodWithRcs;
+	PodWithRcs.Add(MakeInstance(MakePart(true, 0.0, 500.0), 0));
+	const CosmStructure::FCosmSurvivorCapabilities PodRcs =
+		CosmStructure::EvaluateSurvivorCapabilities(PodWithRcs, 0);
+	TestTrue(TEXT("RCS gives the pod control"), PodRcs.CanSteer());
+
+	TArray<FCosmVesselPartInstance> NoCommand;
+	NoCommand.Add(MakeInstance(MakePart(false, 160000.0, 500.0), 0));
+	const CosmStructure::FCosmSurvivorCapabilities Headless =
+		CosmStructure::EvaluateSurvivorCapabilities(NoCommand, 0);
+	TestFalse(TEXT("No command module means no control"), Headless.CanFly());
+	TestTrue(TEXT("But the engine is still counted"), Headless.EngineParts == 1);
+
+	// A released stage is gone: its engine must not count.
+	TArray<FCosmVesselPartInstance> WithReleasedStage;
+	WithReleasedStage.Add(MakeInstance(MakePart(true, 0.0, 0.0), 1));
+	WithReleasedStage.Add(MakeInstance(MakePart(false, 160000.0, 0.0), 0));
+	const CosmStructure::FCosmSurvivorCapabilities Cut =
+		CosmStructure::EvaluateSurvivorCapabilities(WithReleasedStage, 1);
+	TestFalse(TEXT("A released engine no longer counts"), Cut.bHasThrust);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmSectionLoadTest,
 	"CosmFoundry.Vessel.SectionLoads",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

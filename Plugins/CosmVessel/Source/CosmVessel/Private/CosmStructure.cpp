@@ -122,6 +122,27 @@ namespace CosmStructure
 		}
 	}
 
+	FCosmSurvivorCapabilities EvaluateSurvivorCapabilities(
+		TConstArrayView<FCosmVesselPartInstance> Parts, int32 CurrentStage)
+	{
+		FCosmSurvivorCapabilities Caps;
+		for (const FCosmVesselPartInstance& Instance : Parts)
+		{
+			const UPartDefinition* Part = Instance.Part;
+			if (!Part || Instance.Stage < CurrentStage) { continue; }
+			if (Part->bIsCommand) { ++Caps.CommandParts; }
+			if (Part->Engine.MaxThrustN > 0.0) { ++Caps.EngineParts; }
+			if (Part->Tank.CapacityKg > 0.0) { ++Caps.TankParts; }
+			if (Part->RcsThrustN > 0.0) { ++Caps.RcsParts; }
+			if (Part->BatteryEC > 0.0 || Part->SolarECPerSec > 0.0) { ++Caps.BatteryParts; }
+		}
+		Caps.bHasCommand = Caps.CommandParts > 0;
+		Caps.bHasThrust = Caps.EngineParts > 0;
+		Caps.bHasFuel = Caps.TankParts > 0;
+		Caps.bHasPower = Caps.BatteryParts > 0;
+		Caps.bHasRcs = Caps.RcsParts > 0;
+		return Caps;
+	}
 	FCosmPartLoadSum SumPartForces(
 		TConstArrayView<FCosmPartForceRecord> Records, const FVector& AboutLocalM)
 	{

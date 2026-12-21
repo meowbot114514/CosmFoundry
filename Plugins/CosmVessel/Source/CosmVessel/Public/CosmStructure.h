@@ -150,6 +150,32 @@ namespace CosmStructure
 	COSMVESSEL_API FCosmPartLoadSum SumPartForces(
 		TConstArrayView<FCosmPartForceRecord> Records, const FVector& AboutLocalM);
 
+	/** What a surviving hull can still do, part by part. */
+	struct FCosmSurvivorCapabilities
+	{
+		int32 CommandParts = 0;
+		int32 EngineParts = 0;
+		int32 TankParts = 0;
+		int32 RcsParts = 0;
+		int32 BatteryParts = 0;
+		bool bHasCommand = false;
+		bool bHasThrust = false;
+		bool bHasFuel = false;
+		bool bHasPower = false;
+		bool bHasRcs = false;
+		/** A hull can be flown when something still commands it. */
+		bool CanFly() const { return bHasCommand; }
+		/** Attitude control needs either RCS or a gimballing engine. */
+		bool CanSteer() const { return bHasCommand && (bHasRcs || bHasThrust); }
+	};
+
+	/**
+	 * Walk the surviving parts and decide what the hull can still do. Only parts at or
+	 * above the current stage count: a stage that has been released is gone.
+	 */
+	COSMVESSEL_API FCosmSurvivorCapabilities EvaluateSurvivorCapabilities(
+		TConstArrayView<FCosmVesselPartInstance> Parts, int32 CurrentStage);
+
 	/** Capture the applied loads of one integration step (pure, for tests). */
 	COSMVESSEL_API FCosmAppliedStepLoads CaptureAppliedStepLoads(
 		double ThrustN, const FVector& TorqueLocalNm, double MassKg, double EpochSec);

@@ -16,9 +16,22 @@ void AVessel::ApplyContactDamage(const FVector& IncomingMps)
 	PendingImpactFeedback = IncomingMps;
 	bImpactDamage = true;
 	bStructuralFailure = true;
+	// A crash does not erase the hull: the parts that survived decide what it can still
+	// do. Thrust and RCS are cut either way (they are what just failed), but a hull with
+	// a command module keeps its automation instead of being switched off wholesale.
+	const CosmStructure::FCosmSurvivorCapabilities Caps = VesselDefinition
+		? CosmStructure::EvaluateSurvivorCapabilities(VesselDefinition->Parts, CurrentStage)
+		: CosmStructure::FCosmSurvivorCapabilities();
 	CutThrottle();
 	StopRcs();
-	SetAutomationCommand({});
+	if (!Caps.CanFly())
+	{
+		SetAutomationCommand({});
+	}
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmImpact: hull disabled command=%d engine=%d rcs=%d power=%d automationCleared=%d"),
+		Caps.CommandParts, Caps.EngineParts, Caps.RcsParts, Caps.BatteryParts,
+		Caps.CanFly() ? 0 : 1);
 	if (GEngine && IsPlayerControlled())
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 8.0f, FColor::Red,
@@ -48,6 +61,13 @@ void AVessel::DumpSurvivorState(const TCHAR* Context) const
 	const double GravityMps2 = 9.80665;
 	const FVector AccelLocal = FVector(0.0, 0.0, LastAppliedThrustN / FMath::Max(GetWetMassKg(), 1.0));
 
+	const CosmStructure::FCosmSurvivorCapabilities Caps = VesselDefinition
+		? CosmStructure::EvaluateSurvivorCapabilities(VesselDefinition->Parts, CurrentStage)
+		: CosmStructure::FCosmSurvivorCapabilities();
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmSurvivorCaps %s command=%d engine=%d tank=%d rcs=%d power=%d canFly=%d canSteer=%d"),
+		Context ? Context : TEXT("-"), Caps.CommandParts, Caps.EngineParts, Caps.TankParts,
+		Caps.RcsParts, Caps.BatteryParts, Caps.CanFly() ? 1 : 0, Caps.CanSteer() ? 1 : 0);
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmSurvivor %s parts=%d(active %d) joints=%d graphParts=%d mass wet=%.1f sumParts=%.1f dry=%.1f thrust=%.0f aero=%d legs=%d fuel=%.1f stage=%d rails=%d manual=%d sleep=%d landed=%d vel=%.1f accelLocal=(%.2f,%.2f,%.2f) g=%.2f"),
 		Context ? Context : TEXT("-"),
