@@ -77,6 +77,12 @@ bool FCosmDamagedRestart::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmLocalFractureTest, "CosmFoundry.Flight.LocalFracture", GameplayFlags)
 bool FCosmLocalFractureTest::RunTest(const FString& Parameters)
 {
+	// This test is about heat breaking a hull, so it turns heat damage on for its own
+	// run: the default is off until the thermal model is rebuilt.
+	static IConsoleVariable* HeatCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.Vessel.HeatDamage"));
+	static int32 PreviousHeat = 0;
+	PreviousHeat = HeatCvar ? HeatCvar->GetInt() : 0;
+	if (HeatCvar) { HeatCvar->Set(1, ECVF_SetByCode); }
 	auto* Scenario = new FGameplayScenario(*this);
 	Scenario->AddStep(TEXT("starting a hot atmospheric descent with partially filled tanks"), [this](ACosmPlayerController& Controller)
 	{
@@ -126,9 +132,12 @@ bool FCosmLocalFractureTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Save preserves surviving identity and mount"), Before.InstanceId.IsValid()
 				&& Before.InstanceId == After.InstanceId && Before.ParentId == After.ParentId);
 		}
+		if (HeatCvar) { HeatCvar->Set(PreviousHeat, ECVF_SetByCode); }
 		return true;
 	}, 10.0);
 	AddCommand(Scenario);
+	// The scenario framework runs the steps after this returns, so the switch is restored
+	// from the last step instead of here.
 	return true;
 }
 
