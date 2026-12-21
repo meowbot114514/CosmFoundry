@@ -131,6 +131,18 @@ bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmMane
 	}
 	State.NodeBurnIgnitionTime = Node.NodeTimeSec - LeadSec;
 	State.bNodeBurnWaiting = State.NodeBurnIgnitionTime - Time->GetUniverseTime() > 0.8;
+	{
+		static double LastSchedLogSec = -1.0e9;
+		const double NowSec = Time->GetUniverseTime();
+		if (NowSec - LastSchedLogSec > 3.0)
+		{
+			LastSchedLogSec = NowSec;
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmBurnSched %s nodeT=%.1f lead=%.1f ignition=%.1f now=%.1f ahead=%.1f waiting=%d"),
+				*Vessel.GetName(), Node.NodeTimeSec, LeadSec, State.NodeBurnIgnitionTime, NowSec,
+				State.NodeBurnIgnitionTime - NowSec, State.bNodeBurnWaiting ? 1 : 0);
+		}
+	}
 	// The universe clock must not step across ignition in one warp frame.
 	// Register per vessel: several ships may own simultaneous events.
 	if (State.NextEventHandle != 0)
