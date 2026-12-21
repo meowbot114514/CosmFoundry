@@ -2520,6 +2520,33 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	}
 
 	{
+		// Milestones: one line per state change, so two builds can be compared by the
+		// sequence of things that happened instead of by a line-by-line profile diff.
+		static int32 LastStage = -999;
+		static int32 LastRails = -1;
+		static int32 LastBody = -999999;
+		static int32 LastThrottleOn = -1;
+		static int32 LastFault = -1;
+		const int32 ThrottleOn = Throttle > 0.01 ? 1 : 0;
+		const int32 Fault = bStructuralFailure ? 1 : 0;
+		if (CVarProfileTrace.GetValueOnGameThread() != 0
+			&& (CurrentStage != LastStage || (bOnRails ? 1 : 0) != LastRails
+				|| ManualBody.Handle != LastBody || ThrottleOn != LastThrottleOn || Fault != LastFault))
+		{
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmMilestone %s t=%.1f stage=%d->%d rails=%d->%d body=%d->%d throttle=%d->%d fault=%d->%d r=%.1f km v=%.1f q=%.0f mass=%.0f"),
+				*GetName(), LastStateUniverseTimeSec, LastStage, CurrentStage,
+				LastRails, bOnRails ? 1 : 0, LastBody, ManualBody.Handle,
+				LastThrottleOn, ThrottleOn, LastFault, Fault,
+				RelPosM.Size() / 1000.0, RelVelMps.Size(), LastAero.DynamicPressurePa, GetWetMassKg());
+			LastStage = CurrentStage;
+			LastRails = bOnRails ? 1 : 0;
+			LastBody = ManualBody.Handle;
+			LastThrottleOn = ThrottleOn;
+			LastFault = Fault;
+		}
+	}
+	{
 		static double LastProfileTraceSec = -1.0e9;
 		if (CVarProfileTrace.GetValueOnGameThread() != 0
 			&& LastStateUniverseTimeSec - LastProfileTraceSec >= 2.0)
