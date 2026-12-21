@@ -41,6 +41,8 @@ struct COSMVESSEL_API FCosmElectricalBus
 	double CapacityEC = 0.0;
 	double ChargeEC = 0.0;
 	double SolarECPerSec = 0.0;
+	/** Engine-driven generation at the current throttle, EC/s. */
+	double GeneratorECPerSec = 0.0;
 	double StandbyECPerSec = 0.0;
 	double GenerationECPerSec = 0.0;
 	double DrawECPerSec = 0.0;
@@ -55,7 +57,7 @@ struct COSMVESSEL_API FCosmElectricalBus
 	double FillFraction() const { return CapacityEC > 0.0 ? ChargeEC / CapacityEC : 1.0; }
 	void Configure(const UVesselDefinition& Definition, int32 FirstStage, double Fill);
 	/** SunVisibility is the 0..1 fraction of the star disc that is visible. */
-	void Advance(double ElapsedSec, double SunVisibility, bool bSas, double RcsPulseSec);
+	void Advance(double ElapsedSec, double SunVisibility, bool bSas, double RcsPulseSec, double Throttle = 0.0);
 };
 
 namespace CosmSolarSettlement

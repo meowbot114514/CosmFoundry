@@ -188,6 +188,15 @@ struct FCosmEngineSpec
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
 	double IspSec = 300.0;
 
+	/**
+	 * Charge the engine produces while it is running, EC/s at full throttle. Real
+	 * launchers drive avionics from an engine alternator or a fuel cell, so a stage
+	 * that is thrusting is not draining its battery. Zero means the engine has no
+	 * generator, which keeps existing parts unchanged.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
+	double GeneratorECPerSec = 0.0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
 	FName Propellant = TEXT("LFO");
 

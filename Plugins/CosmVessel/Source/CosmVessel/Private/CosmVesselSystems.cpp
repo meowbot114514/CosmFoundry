@@ -31,6 +31,9 @@ void FCosmElectricalBus::Configure(const UVesselDefinition& Definition, int32 Fi
 		if (Mount.Stage < FirstStage) { continue; }
 		CapacityEC += FMath::Max(0.0, Part->BatteryEC);
 		SolarECPerSec += FMath::Max(0.0, Part->SolarECPerSec);
+		// An engine that is running drives its own alternator; the scale by throttle
+		// happens in Advance, so a coasting stage still relies on its battery.
+		GeneratorECPerSec += FMath::Max(0.0, Part->Engine.GeneratorECPerSec);
 		if (Part->bIsCommand) { StandbyECPerSec += 0.004; }
 		// Standby electronics scale with transmitter rating. The signal module owns link state.
 		if (Part->HasAntenna()) { StandbyECPerSec += 0.00005 * Part->Antenna.TxPowerW; }
@@ -38,10 +41,11 @@ void FCosmElectricalBus::Configure(const UVesselDefinition& Definition, int32 Fi
 	ChargeEC = CapacityEC * FMath::Clamp(Fill, 0.0, 1.0);
 }
 
-void FCosmElectricalBus::Advance(double ElapsedSec, double SunVisibility, bool bSas, double RcsPulseSec)
+void FCosmElectricalBus::Advance(double ElapsedSec, double SunVisibility, bool bSas, double RcsPulseSec, double Throttle)
 {
 	if (!FMath::IsFinite(ElapsedSec) || ElapsedSec < 0.0 || !IsInstalled()) { return; }
-	GenerationECPerSec = SolarECPerSec * FMath::Clamp(SunVisibility, 0.0, 1.0);
+	GenerationECPerSec = SolarECPerSec * FMath::Clamp(SunVisibility, 0.0, 1.0)
+		+ GeneratorECPerSec * FMath::Clamp(Throttle, 0.0, 1.0);
 	DrawECPerSec = StandbyECPerSec + (bSas ? 0.002 : 0.0);
 	if (ElapsedSec > 0.0 && RcsPulseSec > 0.0)
 	{

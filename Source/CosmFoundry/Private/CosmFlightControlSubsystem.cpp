@@ -287,6 +287,20 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 			{
 				Vessel.CutThrottle();
 			}
+			// Waiting forever for an alignment the hull cannot make is worse than saying
+			// so: with no power there is no wheel authority and no RCS valve, so the node
+			// will never come due. Fail the burn instead of stalling the transfer.
+			if (!Vessel.HasElectricalPower()
+				&& Vessel.GetActuatorAuthority().MaxTorqueNm.GetAbsMax() <= 0.0)
+			{
+				ResetBurn(Vessel, State, true);
+				State.CompletedBurn = FCosmNodeBurnOutcome{};
+				State.CompletedBurn->Error = FString::Printf(
+					TEXT("No attitude authority: out of power, %.0f deg off the burn direction"),
+					FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Alignment, -1.0, 1.0))));
+				UE_LOG(LogTemp, Warning, TEXT("CosmBurnAbort: %s"), *State.CompletedBurn->Error);
+				return;
+			}
 			return;
 		}
 		State.bNodeBurnAligning = false;
