@@ -430,6 +430,10 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		Part->bConfigMigrated = true;
 		Part->Engine.MaxThrustN = Seed.ThrustN;
 		Part->Engine.IspSec = Seed.IspSec;
+		// A running engine drives an alternator, so a stage that is thrusting pays for its
+		// own avionics. Rated by thrust class: a small engine tops up, a heavy one charges.
+		Part->Engine.GeneratorECPerSec = Seed.ThrustN > 0.0
+			? FMath::Clamp(Seed.ThrustN / 400000.0, 0.2, 4.0) : 0.0;
 		Part->Tank.CapacityKg = Seed.FuelKg;
 		Part->Physics.WingAreaM2 = Seed.WingAreaM2;
 		Part->Physics.LiftCoefficient = Seed.LiftCoeff;
