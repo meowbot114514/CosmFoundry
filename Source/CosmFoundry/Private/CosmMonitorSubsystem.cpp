@@ -463,12 +463,18 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 		{
 			return A.DistanceM < B.DistanceM;
 		});
-		constexpr int32 MaxEntities = 64;
-		if (Entities.Num() > MaxEntities) { Entities.SetNum(MaxEntities); }
+		// Count before capping so the totals describe the world, not the roster page.
+		int32 FleetVessels = 0;
+		int32 FleetDebris = 0;
 		for (const FCosmEntitySample& Entity : Entities)
 		{
-			if (Entity.Kind == TEXT("vessel")) { ++View.VesselCount; } else { ++View.DebrisCount; }
+			if (Entity.Kind == TEXT("vessel")) { ++FleetVessels; } else { ++FleetDebris; }
 		}
+		constexpr int32 MaxEntities = 64;
+		if (Entities.Num() > MaxEntities) { Entities.SetNum(MaxEntities); }
+		// Assigned, not accumulated: the sample struct persists between frames.
+		View.VesselCount = FleetVessels;
+		View.DebrisCount = FleetDebris;
 		M.Add(TEXT("vessels"), View.VesselCount);
 		M.Add(TEXT("debris"), View.DebrisCount);
 		if (!Entities.IsEmpty() && Entities[0].DistanceM >= 0.0)
