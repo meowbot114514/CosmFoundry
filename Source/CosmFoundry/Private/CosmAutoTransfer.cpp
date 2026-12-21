@@ -808,11 +808,36 @@ namespace
 			Vessel->GetWetMassKg(), bParentReturn ? 1 : 0);
 		if (AvailableForCapture > 0.0 && Dv.Size() > AvailableForCapture)
 		{
-			OutMessage = FString::Printf(
-				TEXT("Capture needs %.0f m/s but only %.0f m/s remain - wait for a cheaper window"),
-				Dv.Size(), AvailableForCapture);
-			UE_LOG(LogTemp, Warning, TEXT("CosmAuto: %s"), *OutMessage);
-			return false;
+			// A tight circular capture may be unaffordable when a loose one is not. Burn
+			// whatever brings the arrival conic below escape: a bound, very eccentric
+			// orbit is a capture, and the periapsis raiser can tighten it later with fuel
+			// the mission actually has.
+			const FVector VelDir = BaseState.VelMps.GetSafeNormal();
+			const double ApsisSpeed = BaseState.VelMps.Size();
+			// Aim at the loosest orbit that stays inside the moon sphere: just under escape
+			// leaves an apoapsis far outside it, which reads as "never arrived".
+			const double ApsisRM = FMath::Max(BaseState.PosM.Size(), 1.0);
+			const double SoiTargetM = FMath::Max(Moon.SOIRadiusM * 0.85, ApsisRM * 1.5);
+			const double TargetA = 0.5 * (ApsisRM + SoiTargetM);
+			const double TargetSpeed = FMath::Sqrt(
+				Moon.GM * (2.0 / ApsisRM - 1.0 / TargetA));
+			const double MinimumBurn = FMath::Max(ApsisSpeed - TargetSpeed, 0.0);
+			if (MinimumBurn > 0.0 && MinimumBurn <= AvailableForCapture && !VelDir.IsNearlyZero())
+			{
+				Dv = VelDir * (TargetSpeed - ApsisSpeed);
+				UE_LOG(LogTemp, Warning,
+					TEXT("CosmAuto: circular capture needs %.0f m/s, only %.0f available - capturing bound and eccentric for %.0f m/s"),
+					FMath::Sqrt(FMath::Square(ApsisSpeed) - FMath::Square(TargetSpeed)), AvailableForCapture,
+					Dv.Size());
+			}
+			else
+			{
+				OutMessage = FString::Printf(
+					TEXT("Capture needs %.0f m/s but only %.0f m/s remain - wait for a cheaper window"),
+					Dv.Size(), AvailableForCapture);
+				UE_LOG(LogTemp, Warning, TEXT("CosmAuto: %s"), *OutMessage);
+				return false;
+			}
 		}
 
 		State.ActiveManeuverNode = FCosmManeuverNode();
