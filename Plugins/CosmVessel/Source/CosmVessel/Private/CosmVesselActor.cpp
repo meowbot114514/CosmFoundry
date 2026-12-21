@@ -8,6 +8,13 @@
 #include "CosmAttitude.h"
 // A hull that breaks apart from aerodynamic heating is opt-in until the thermal model
 // is rebuilt: the current one cooks an ordinary ascent with no shield fitted.
+// Trajectory trace for comparing flight profiles between builds: one line every two
+// seconds with the numbers that decide heating, loads and guidance.
+static TAutoConsoleVariable<int32> CVarProfileTrace(
+	TEXT("cosm.Vessel.ProfileTrace"), 0,
+	TEXT("1 = log altitude, speed, dynamic pressure and thrust every two seconds of flight."),
+	ECVF_Default);
+
 static TAutoConsoleVariable<int32> CVarHeatDamage(
 	TEXT("cosm.Vessel.HeatDamage"), 0,
 	TEXT("1 = aerodynamic heating can destroy the hull. 0 keeps heating and ablation for telemetry only."),
@@ -2512,6 +2519,19 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		ManualAngularVelocityLocalRad += InverseInertiaTensorLocalKgM2.Multiply(ContactTorqueImpulse);
 	}
 
+	{
+		static double LastProfileTraceSec = -1.0e9;
+		if (CVarProfileTrace.GetValueOnGameThread() != 0
+			&& LastStateUniverseTimeSec - LastProfileTraceSec >= 2.0)
+		{
+			LastProfileTraceSec = LastStateUniverseTimeSec;
+			UE_LOG(LogTemp, Display,
+				TEXT("CosmProfile %s t=%.0f r=%.1f km v=%.1f q=%.0f ma=%.2f thr=%.2f thrust=%.0f mass=%.0f stage=%d rails=%d"),
+				*GetName(), LastStateUniverseTimeSec, RelPosM.Size() / 1000.0, RelVelMps.Size(),
+				LastAero.DynamicPressurePa, LastAero.Mach, Throttle, LastAppliedThrustN,
+				GetWetMassKg(), CurrentStage, bOnRails ? 1 : 0);
+		}
+	}
 	LastStateUniverseTimeSec += SimSeconds;
 	FCosmBodyInfo EndBody;
 	if (Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, EndBody))
