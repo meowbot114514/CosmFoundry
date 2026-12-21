@@ -122,6 +122,20 @@ namespace CosmStructure
 		}
 	}
 
+	FCosmConservationError CompareConservation(
+		const FCosmMomentumSum& Before, const FCosmMomentumSum& After,
+		double MassTolerance, double MomentumTolerance)
+	{
+		FCosmConservationError Error;
+		const double MassRef = FMath::Max(Before.MassKg, 1.0);
+		Error.MassFraction = FMath::Abs(After.MassKg - Before.MassKg) / MassRef;
+		Error.bMassOk = Error.MassFraction <= MassTolerance;
+
+		const double MomentumRef = FMath::Max(Before.MomentumKgmps.Size(), 1.0);
+		Error.MomentumFraction = (After.MomentumKgmps - Before.MomentumKgmps).Size() / MomentumRef;
+		Error.bMomentumOk = Error.MomentumFraction <= MomentumTolerance;
+		return Error;
+	}
 	FCosmSurvivorCapabilities EvaluateSurvivorCapabilities(
 		TConstArrayView<FCosmVesselPartInstance> Parts, int32 CurrentStage)
 	{

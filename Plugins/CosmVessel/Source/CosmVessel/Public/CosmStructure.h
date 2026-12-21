@@ -150,6 +150,36 @@ namespace CosmStructure
 	COSMVESSEL_API FCosmPartLoadSum SumPartForces(
 		TConstArrayView<FCosmPartForceRecord> Records, const FVector& AboutLocalM);
 
+	/** Mass and linear momentum of a set of pieces, for a conservation check. */
+	struct FCosmMomentumSum
+	{
+		double MassKg = 0.0;
+		FVector MomentumKgmps = FVector::ZeroVector;
+
+		void AddPiece(double InMassKg, const FVector& VelocityMps)
+		{
+			MassKg += InMassKg;
+			MomentumKgmps += InMassKg * VelocityMps;
+		}
+	};
+
+	/** Relative errors between two sums, as fractions of the reference. */
+	struct FCosmConservationError
+	{
+		double MassFraction = 0.0;
+		double MomentumFraction = 0.0;
+		bool bMassOk = true;
+		bool bMomentumOk = true;
+	};
+
+	/**
+	 * Compare two momentum sums. The tolerance is a fraction of the reference magnitude,
+	 * so a light hull and a heavy one are judged the same way.
+	 */
+	COSMVESSEL_API FCosmConservationError CompareConservation(
+		const FCosmMomentumSum& Before, const FCosmMomentumSum& After,
+		double MassTolerance = 1.e-3, double MomentumTolerance = 1.e-2);
+
 	/** What a surviving hull can still do, part by part. */
 	struct FCosmSurvivorCapabilities
 	{

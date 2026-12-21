@@ -316,6 +316,11 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 			double LostMassKg = 0.0;
 			TArray<int32> Spawned;
 			TArray<ACosmDebris*> Fragments;
+			// Conservation audit: what the hull had before the cut against the survivor
+			// plus every fragment it threw off.
+			CosmStructure::FCosmMomentumSum MassBefore;
+			MassBefore.AddPiece(GetWetMassKg(), Frame.UniVelMps + ManualRelVelMps);
+			CosmStructure::FCosmMomentumSum MassAfter;
 			for (const int32 Index : LostIndices)
 			{
 				if (!VesselDefinition->Parts.IsValidIndex(Index))
@@ -349,6 +354,8 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 					Frame.UniVelMps + ManualRelVelMps + OffsetVelocityMps,
 					Mesh, Instance.Part->Visual.Material.LoadSynchronous(), Transform.GetScale3D(), PartMassKg);
 				LostMassKg += PartMassKg;
+				MassAfter.AddPiece(PartMassKg,
+					Frame.UniVelMps + ManualRelVelMps + OffsetVelocityMps);
 				Spawned.Add(Index);
 			}
 			// A partial detach would leave children connected through a missing parent.
@@ -370,6 +377,23 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 				VesselDefinition = Survivor;
 				// ApplyStats retains the pre-fracture fuel fraction of each stage.
 				BuildModularAssembly();
+				MassAfter.AddPiece(GetWetMassKg(), Frame.UniVelMps + ManualRelVelMps);
+				{
+					const CosmStructure::FCosmConservationError Error =
+						CosmStructure::CompareConservation(MassBefore, MassAfter);
+					UE_LOG(LogTemp, Display,
+						TEXT("CosmFractureConservation before=%.1f kg after=%.1f kg massErr=%.6f momentumErr=%.6f ok=%d"),
+						MassBefore.MassKg, MassAfter.MassKg,
+						Error.MassFraction, Error.MomentumFraction,
+						(Error.bMassOk && Error.bMomentumOk) ? 1 : 0);
+					if (!Error.bMassOk)
+					{
+						UE_LOG(LogTemp, Warning,
+							TEXT("CosmFractureConservation LOST MASS: %.1f kg of %.1f kg (%.3f%%)"),
+							MassBefore.MassKg - MassAfter.MassKg, MassBefore.MassKg,
+							100.0 * Error.MassFraction);
+					}
+				}
 				DumpSurvivorState(TEXT("post-fracture"));
 				SurvivorTraceUntilSec = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + 20.0;
 				SurvivorTraceNextSec = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + 1.0;

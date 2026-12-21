@@ -65,6 +65,42 @@ namespace
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmConservationTest,
+	"CosmFoundry.Vessel.FractureConservation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmConservationTest::RunTest(const FString& Parameters)
+{
+	// Splitting a hull must keep its mass and momentum: the survivor plus every piece
+	// has to add up to what was there before the cut.
+	CosmStructure::FCosmMomentumSum Before;
+	Before.AddPiece(1000.0, FVector(0.0, 0.0, 100.0));
+	Before.AddPiece(500.0, FVector(0.0, 0.0, 100.0));
+
+	CosmStructure::FCosmMomentumSum Same;
+	Same.AddPiece(1200.0, FVector(0.0, 0.0, 100.0));
+	Same.AddPiece(300.0, FVector(0.0, 0.0, 100.0));
+	const CosmStructure::FCosmConservationError Exact =
+		CosmStructure::CompareConservation(Before, Same);
+	TestTrue(TEXT("Same pieces keep the mass"), Exact.bMassOk);
+	TestTrue(TEXT("Same pieces keep the momentum"), Exact.bMomentumOk);
+	TestEqual(TEXT("Mass error is zero"), Exact.MassFraction, 0.0, 1.e-9);
+
+	CosmStructure::FCosmMomentumSum Missing;
+	Missing.AddPiece(1200.0, FVector(0.0, 0.0, 100.0));
+	const CosmStructure::FCosmConservationError Dropped =
+		CosmStructure::CompareConservation(Before, Missing);
+	TestFalse(TEXT("A missing piece is caught"), Dropped.bMassOk);
+
+	CosmStructure::FCosmMomentumSum Slower;
+	Slower.AddPiece(1500.0, FVector(0.0, 0.0, 50.0));
+	const CosmStructure::FCosmConservationError Changed =
+		CosmStructure::CompareConservation(Before, Slower);
+	TestTrue(TEXT("Mass still adds up"), Changed.bMassOk);
+	TestFalse(TEXT("A velocity change is caught"), Changed.bMomentumOk);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmSurvivorCapsTest,
 	"CosmFoundry.Vessel.SurvivorCapabilities",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
