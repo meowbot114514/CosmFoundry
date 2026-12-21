@@ -1310,9 +1310,10 @@ void UCosmVabSubsystem::BuildDefaultCraft()
 		CosmVesselAssembler::CreateCatalogRocket(this, Config))
 	{
 		RebuildFromDefinition(*Def, true);
-		if (auto* Instance = GetWorld()->GetGameInstance();
-			Instance && Instance->GetSubsystem<UCosmCareerSubsystem>()->IsEnabled())
 		{
+			// The radio, batteries and solar panels belong to the vehicle, not the game
+			// mode: leaving them out of a sandbox build gave the stock craft 50 EC and no
+			// generation at all.
 			const int32 Pod = Parts.IndexOfByPredicate([](const FCosmVabPart& P)
 			{
 				return P.Part && P.Part->CrewCapacity > 0;

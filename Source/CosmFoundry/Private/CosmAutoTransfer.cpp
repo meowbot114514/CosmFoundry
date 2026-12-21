@@ -1543,7 +1543,10 @@ namespace
 			const bool bLocalLeg = Plan.bLocalMoonTransfer;
 			const double TripCostMps = Plan.DepartureDeltaVMps + Plan.CaptureDeltaVMps;
 			const double AvailableMps = AvailableDeltaVMps(*Vessel);
-			const double BudgetMps = AvailableMps * 0.95;
+			// Keep a 3 percent reserve rather than 5: the stock craft carrying its own
+			// instruments lands twelve metres per second inside a 5 percent margin, and a
+			// window rejected by a rounding error reads as a broken transfer.
+			const double BudgetMps = AvailableMps * 0.97;
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmAutoDiag: trip budget departure=%.0f capture=%.0f total=%.0f available=%.0f fits=%d"),
 				Plan.DepartureDeltaVMps, Plan.CaptureDeltaVMps, TripCostMps, AvailableMps,
@@ -1622,9 +1625,11 @@ namespace
 				const double AvailableNowMps = AvailableDeltaVMps(*Vessel);
 				const double PlannerCostMps = Plan.DepartureDeltaVMps + Plan.CaptureDeltaVMps;
 				const double LambertCostMps = LambertDvMps + LambertCaptureMps;
-				const bool bPlannerFits = AvailableNowMps <= 0.0 || PlannerCostMps <= AvailableNowMps * 0.95;
+				// Same 3 percent reserve as the trip gate: a window inside a few metres per
+				// second of the margin must not read as unreachable.
+				const bool bPlannerFits = AvailableNowMps <= 0.0 || PlannerCostMps <= AvailableNowMps * 0.97;
 				const bool bLambertFits = bLambertReady
-					&& (AvailableNowMps <= 0.0 || LambertCostMps <= AvailableNowMps * 0.95);
+					&& (AvailableNowMps <= 0.0 || LambertCostMps <= AvailableNowMps * 0.97);
 				UE_LOG(LogTemp, Display,
 					TEXT("CosmAutoDiag: local trip budget planner=%.0f(%d) lambert=%.0f(%d) available=%.0f"),
 					PlannerCostMps, bPlannerFits ? 1 : 0, LambertCostMps, bLambertFits ? 1 : 0,
