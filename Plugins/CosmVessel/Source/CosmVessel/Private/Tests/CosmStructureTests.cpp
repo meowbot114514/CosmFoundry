@@ -159,6 +159,27 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FCosmSectionLoadTest::RunTest(const FString& Parameters)
 {
+	{
+		const double Mass[] = { 1.0, 3.0 };
+		const int32 Parents[] = { INDEX_NONE, 0 };
+		const FVector Centers[] = { FVector::ZeroVector, FVector(1,0,0) };
+		const FVector Gravity(1.2, -0.4, -2.3);
+		const FVector Acc[] = { Gravity, Gravity };
+		const FVector Force[] = { Gravity, Gravity * 3.0 };
+		const FVector Couple[] = { FVector::ZeroVector, FVector(0,0,15) };
+		CosmStructure::FCosmSectionLoadInput Input;
+		Input.MassKg = Mass;
+		Input.ParentIndex = Parents;
+		Input.CenterLocalM = Centers;
+		Input.AccelerationMps2 = Acc;
+		Input.ExternalForceN = Force;
+		Input.ExternalTorqueNm = Couple;
+		TArray<CosmStructure::FCosmSectionLoad> Loads;
+		CosmStructure::ComputeSectionLoads(Input, Loads);
+		if (!TestEqual(TEXT("One free-falling section"), Loads.Num(), 1)) { return false; }
+		TestEqual(TEXT("Uniform gravity creates no internal force"), Loads[0].ForceMagnitudeN, 0.0, 1.e-8);
+		TestEqual(TEXT("Reaction opposes applied couple"), Loads[0].TorsionNm, -15.0, 1.e-8);
+	}
 	// Two cases the handoff asks for: a body falling freely under uniform gravity must
 	// carry no internal load, and a cantilever tip load must produce F*L bending.
 	const FVector Gravity(0.0, 0.0, -9.81);

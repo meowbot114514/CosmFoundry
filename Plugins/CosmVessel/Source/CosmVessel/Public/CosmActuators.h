@@ -54,6 +54,9 @@ struct FCosmActuatorAuthority
 
 namespace CosmActuators
 {
+	/** Stored momentum restricts spin-up, never braking in the opposite direction. */
+	COSMVESSEL_API void AllowWheelBraking(FCosmActuatorAuthority& Authority, const FVector& Momentum,
+		const FVector& RequestedDirection, double RatedTorqueNm);
 	COSMVESSEL_API FCosmActuatorAuthority ComputeAuthority(const FCosmActuatorInputs& Inputs);
 
 	/**

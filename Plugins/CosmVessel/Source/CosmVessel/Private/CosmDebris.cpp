@@ -38,7 +38,7 @@ void ACosmDebris::InitDebris(
 	BodyHandle = InBody;
 	UniPosM = InUniPosM;
 	UniVelMps = InUniVelMps;
-	MassKg = FMath::Max(InMassKg, 1.0);
+	MassKg = FMath::Max(InMassKg, 0.0);
 
 	SetActorLocationAndRotation(
 		WorldTransform.GetLocation(),
@@ -72,16 +72,9 @@ void ACosmDebris::InitDebris(
 		}
 	}
 
-	// A small lateral kick makes a separated stage visibly peel away.
-	const FVector Kick = FVector(
-		FMath::FRandRange(-3.0, 3.0),
-		FMath::FRandRange(-3.0, 3.0),
-		FMath::FRandRange(-1.0, 4.0));
-	UniVelMps += Kick;
-	AngularVelDeg = FVector(
-		FMath::FRandRange(-12.0, 12.0),
-		FMath::FRandRange(-12.0, 12.0),
-		FMath::FRandRange(-18.0, 18.0));
+	// A physical piece inherits its supplied velocity. Ejection impulses
+	// belong to the separator, where the opposite impulse is also applied.
+	SpinWorldRad = FVector::ZeroVector;
 }
 
 void ACosmDebris::Tick(float DeltaSeconds)
@@ -121,7 +114,7 @@ void ACosmDebris::Tick(float DeltaSeconds)
 			const double Speed = AirVelocityMps.Size();
 			// Approximate a tumbling 3 m^2 part at Cd 1.
 			const double DragDecel = 0.5 * Rho * Speed * Speed
-				* 3.0 * 1.0 / MassKg;
+				* 3.0 * 1.0 / FMath::Max(1.0, MassKg);
 			Accel -= AirVelocityMps.GetSafeNormal() * DragDecel;
 		}
 		UniVelMps += Accel * DeltaSeconds;
@@ -148,8 +141,9 @@ void ACosmDebris::Tick(float DeltaSeconds)
 	}
 
 	SetActorLocation(Origin->ToWorldCm(UniPosM));
-	AddActorLocalRotation(
-		FRotator(AngularVelDeg.Y * DeltaSeconds,
-			AngularVelDeg.Z * DeltaSeconds,
-			AngularVelDeg.X * DeltaSeconds));
+	const double Rate = SpinWorldRad.Size();
+	if (Rate > UE_DOUBLE_SMALL_NUMBER)
+	{
+		AddActorWorldRotation(FQuat(SpinWorldRad / Rate, Rate * DeltaSeconds));
+	}
 }

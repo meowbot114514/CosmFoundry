@@ -90,7 +90,7 @@ namespace CosmStructure
 			SubForce[Part] += Demand;
 			if (Input.ExternalTorqueNm.IsValidIndex(Part))
 			{
-				SubMomentAtOwnCenter[Part] += Input.ExternalTorqueNm[Part];
+				SubMomentAtOwnCenter[Part] -= Input.ExternalTorqueNm[Part];
 			}
 
 			const int32 Parent = Input.ParentIndex[Part];

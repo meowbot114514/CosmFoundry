@@ -214,8 +214,7 @@ void UCosmSignalSubsystem::CollectVessels(
 			FCosmSignalTerminal Terminal;
 			Terminal.Id = Record.Id;
 			Terminal.PositionM = Record.PositionM;
-			Terminal.bPowered = !bCareerMode || (!Record.RuntimeState.Systems.bImpactDamage
-				&& !Record.RuntimeState.Systems.bPowerUnavailable);
+			Terminal.bPowered = !bCareerMode || !Record.RuntimeState.Systems.bPowerUnavailable;
 			Terminal.Antennas = Record.Antennas;
 			for (const FCosmAntennaSpec& Antenna : Record.Antennas)
 			{

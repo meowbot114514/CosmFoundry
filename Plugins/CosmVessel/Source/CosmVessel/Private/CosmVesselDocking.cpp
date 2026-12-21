@@ -153,8 +153,8 @@ bool AVessel::TryDock(AVessel& Guest, int32 HostPort, int32 GuestPort, FString& 
 	const FCosmBodyHandle Frame = GetVelocityReferenceBody();
 	FVector P, V, GuestP, GuestV;
 	const double Epoch = GetStateUniverseTimeSec();
-	if (&Guest == this || DockHost.IsValid() || IsPortOccupied(HostPort) || Guest.IsDocked() || HasImpactDamage()
-		|| Guest.HasImpactDamage() || Guest.GetVelocityReferenceBody() != Frame
+	if (&Guest == this || DockHost.IsValid() || IsPortOccupied(HostPort) || Guest.IsDocked() || !CanOperateAfterDamage()
+		|| !Guest.CanOperateAfterDamage() || Guest.GetVelocityReferenceBody() != Frame
 		|| !GetBodyRelativeState(Frame, P, V) || !Guest.SampleFlightState(Frame, Epoch, GuestP, GuestV))
 	{
 		Error = TEXT("A free host port and an unattached, intact target in the same reference frame are required");

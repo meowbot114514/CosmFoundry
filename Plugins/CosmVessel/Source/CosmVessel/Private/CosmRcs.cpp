@@ -17,7 +17,7 @@ void CosmRcs::BuildJets(const UVesselDefinition& Design, int32 FirstAttachedStag
 			const FVector Unit = Axis.GetSafeNormal();
 			if (Unit.IsNearlyZero() || Unit.ContainsNaN()) { continue; }
 			Out.Add({Mount.RelTransform.GetTranslation() / 100.0, Mount.RelTransform.GetRotation().RotateVector(Unit) * Part->RcsThrustN,
-				Mount.Stage, Part->RcsThrustN / (FMath::Max(1.0, Part->RcsIspSec) * 9.80665)});
+				Mount.Stage, Part->RcsThrustN / (FMath::Max(1.0, Part->RcsIspSec) * 9.80665), int32(&Mount - Design.Parts.GetData())});
 		}
 	}
 }
@@ -70,6 +70,11 @@ FCosmRcsSolution CosmRcs::Allocate(TConstArrayView<FCosmRcsJet> Jets, const FVec
 		}
 	}
 	Out.FuelKgPerSec.SetNumZeroed(StageFuelKg.Num());
-	for (const FColumn& C : Columns) { Out.FuelKgPerSec[C.Jet->Stage] += C.Fraction * C.Jet->FuelKgPerSec; }
+	Out.JetFractions.SetNumZeroed(Jets.Num());
+	for (const FColumn& C : Columns)
+	{
+		Out.FuelKgPerSec[C.Jet->Stage] += C.Fraction * C.Jet->FuelKgPerSec;
+		Out.JetFractions[int32(C.Jet - Jets.GetData())] = C.Fraction;
+	}
 	return Out;
 }

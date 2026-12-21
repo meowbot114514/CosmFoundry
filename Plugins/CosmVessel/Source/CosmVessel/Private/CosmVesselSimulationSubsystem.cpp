@@ -260,8 +260,7 @@ void UCosmVesselSimulationSubsystem::UpdateOrbits(
 			const FVector StartPosM = Record.PositionM;
 			const FOrbitalElements StartElements = Record.Elements;
 			const FCosmBodyHandle StartBody = Record.Body;
-			if (!SolveRecord(Record, *Body, UniverseTimeSec) || !Record.ElectricalBus.IsInstalled()
-				|| Record.RuntimeState.Systems.bImpactDamage) { continue; }
+			if (!SolveRecord(Record, *Body, UniverseTimeSec) || !Record.ElectricalBus.IsInstalled()) { continue; }
 			// Sample the coast conic, not a straight tangent: a long step on a
 			// tangent leaves the orbit and can miss the planet's shadow entirely.
 			CosmSolarSettlement::Settle(Record.ElectricalBus,

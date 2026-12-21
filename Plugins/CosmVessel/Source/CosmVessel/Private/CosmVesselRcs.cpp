@@ -7,7 +7,7 @@
 bool AVessel::RequestRcsPulse(const FVector& LocalTranslation, double DurationSec, bool bBalance)
 {
 	if (LocalTranslation.ContainsNaN() || !FMath::IsFinite(DurationSec) || DurationSec <= 0.0
-		|| !HasRcs() || !HasElectricalPower() || DockHost.IsValid()) { return false; }
+		|| !CanOperateAfterDamage() || !HasRcs() || !HasElectricalPower() || DockHost.IsValid()) { return false; }
 	const FVector Command = LocalTranslation.GetClampedToMaxSize(1.0);
 	if (Command.IsNearlyZero()) { StopRcs(); return true; }
 	const FCosmRcsSolution Available = CosmRcs::Allocate(RcsJets, CenterOfMassLocalM, Command, StageFuelKg, bBalance);
@@ -52,6 +52,12 @@ void AVessel::IntegrateRcs(double SimSec, const FVector& WetCenterM, double Mass
 	}
 	PoweredRcsSec += PoweredSec;
 	const double Fraction = PoweredSec / SimSec;
+	for (int32 I = 0; I < LastRcsOutput.JetFractions.Num(); ++I)
+	{
+		const auto& Jet = RcsJets[I];
+		RecordStepForce(Jet.PartIndex, CosmStructure::ECosmLoadSource::Rcs, Jet.PositionM,
+			Jet.ForceN * (Fraction * LastRcsOutput.JetFractions[I]));
+	}
 	AccelMps2 += GetActorQuat().RotateVector(LastRcsOutput.ForceLocalN) * (Fraction / MassKg);
 	TorqueLocalNm += LastRcsOutput.TorqueLocalNm * Fraction;
 }

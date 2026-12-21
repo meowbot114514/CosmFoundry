@@ -28,6 +28,8 @@ public:
 	FVector GetUniversePosM() const { return UniPosM; }
 	FVector GetUniverseVelMps() const { return UniVelMps; }
 	double GetMassKg() const { return MassKg; }
+	FVector GetSpinRad() const { return SpinWorldRad; }
+	void SetSpinRad(const FVector& Spin) { SpinWorldRad = Spin; }
 	FCosmBodyHandle GetBodyHandle() const { return BodyHandle; }
 
 	void InitDebris(
@@ -48,7 +50,7 @@ private:
 	FCosmBodyHandle BodyHandle;
 	FVector UniPosM = FVector::ZeroVector;
 	FVector UniVelMps = FVector::ZeroVector;
-	FVector AngularVelDeg = FVector::ZeroVector;
+	FVector SpinWorldRad = FVector::ZeroVector;
 	double MassKg = 100.0;
 	double Age = 0.0;
 	double SurfaceAge = 0.0;

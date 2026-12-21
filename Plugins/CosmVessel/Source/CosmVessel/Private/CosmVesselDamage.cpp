@@ -11,7 +11,8 @@
 void AVessel::ApplyContactDamage(const FVector& IncomingMps)
 {
 	const double SpeedMps = IncomingMps.Size();
-	if (bImpactDamage || SpeedMps <= CrashToleranceMps) { return; }
+	if (SpeedMps <= CrashToleranceMps) { return; }
+	LastSplitError.Reset();
 	ImpactSpeedMps = SpeedMps;
 	PendingImpactFeedback = IncomingMps;
 	bImpactDamage = true;
@@ -24,18 +25,18 @@ void AVessel::ApplyContactDamage(const FVector& IncomingMps)
 		: CosmStructure::FCosmSurvivorCapabilities();
 	CutThrottle();
 	StopRcs();
-	if (!Caps.CanFly())
+	if (!CanOperateAfterDamage())
 	{
 		SetAutomationCommand({});
 	}
 	UE_LOG(LogTemp, Display,
-		TEXT("CosmImpact: hull disabled command=%d engine=%d rcs=%d power=%d automationCleared=%d"),
+		TEXT("CosmImpact: before fracture command=%d engine=%d rcs=%d power=%d automationCleared=%d"),
 		Caps.CommandParts, Caps.EngineParts, Caps.RcsParts, Caps.BatteryParts,
-		Caps.CanFly() ? 0 : 1);
+		CanOperateAfterDamage() ? 0 : 1);
 	if (GEngine && IsPlayerControlled())
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 8.0f, FColor::Red,
-			FString::Printf(TEXT("IMPACT %.1f m/s exceeded %.1f m/s | Hull disabled"), SpeedMps, CrashToleranceMps));
+			FString::Printf(TEXT("IMPACT %.1f m/s exceeded %.1f m/s | Inspect surviving systems"), SpeedMps, CrashToleranceMps));
 	}
 }
 
@@ -67,7 +68,7 @@ void AVessel::DumpSurvivorState(const TCHAR* Context) const
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmSurvivorCaps %s command=%d engine=%d tank=%d rcs=%d power=%d canFly=%d canSteer=%d"),
 		Context ? Context : TEXT("-"), Caps.CommandParts, Caps.EngineParts, Caps.TankParts,
-		Caps.RcsParts, Caps.BatteryParts, Caps.CanFly() ? 1 : 0, Caps.CanSteer() ? 1 : 0);
+		Caps.RcsParts, Caps.BatteryParts, CanOperateAfterDamage() ? 1 : 0, CanSteerAfterDamage() ? 1 : 0);
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmSurvivor %s parts=%d(active %d) joints=%d graphParts=%d mass wet=%.1f sumParts=%.1f dry=%.1f thrust=%.0f aero=%d legs=%d fuel=%.1f stage=%d rails=%d manual=%d sleep=%d landed=%d vel=%.1f accelLocal=(%.2f,%.2f,%.2f) g=%.2f"),
 		Context ? Context : TEXT("-"),
@@ -86,7 +87,7 @@ void AVessel::DumpShadowSectionLoads(const TCHAR* Context) const
 		return;
 	}
 	const int32 Num = VesselDefinition->Parts.Num();
-	if (Num <= 0 || PartBaseRelCm.Num() != Num)
+	if (Num <= 0 || !StructureGraph.IsValid())
 	{
 		return;
 	}
@@ -97,7 +98,7 @@ void AVessel::DumpShadowSectionLoads(const TCHAR* Context) const
 	GetPartMassKg(MassKg);
 	if (MassKg.Num() != Num) { return; }
 
-	const FVector GravityLocal = GetActorRotation().UnrotateVector(FVector(0.0, 0.0, -9.80665));
+	const FVector GravityLocal = StepGravityLocal;
 	TArray<FVector> Center;
 	TArray<FVector> External;
 	TArray<FVector> ExternalTorque;
@@ -114,25 +115,39 @@ void AVessel::DumpShadowSectionLoads(const TCHAR* Context) const
 	Accel.SetNum(Num);
 	for (int32 I = 0; I < Num; ++I)
 	{
-		Center[I] = PartBaseRelCm[I] * 0.01;
+		const auto& Mount = VesselDefinition->Parts[I];
+		Center[I] = Mount.RelTransform.GetLocation() * 0.01;
+		if (Mount.Part) { Center[I] += Mount.RelTransform.GetRotation().RotateVector(Mount.Part->Physics.CenterOfMassM); }
+		if (Mount.Stage < CurrentStage) { MassKg[I] = 0.0; }
 		External[I] = FVector::ZeroVector;
 		ExternalTorque[I] = FVector::ZeroVector;
 		Parent[I] = StructureGraph.ParentOf.IsValidIndex(I) ? StructureGraph.ParentOf[I] : INDEX_NONE;
 		Joint[I] = Center[I];
 		Axis[I] = FVector::UpVector;
-		// Static comparison: the point is to check the arithmetic against the old model,
-		// not to chase motion, so the inertial term is left out here.
-		Accel[I] = FVector::ZeroVector;
+		const FVector Arm = Center[I] - StepOriginLocal;
+		Accel[I] = StepAccelerationLocal + FVector::CrossProduct(StepAlphaLocal, Arm)
+			+ FVector::CrossProduct(StepOmegaLocal, FVector::CrossProduct(StepOmegaLocal, Arm));
 	}
 	for (const CosmStructure::FCosmPartForceRecord& Record : StepForceRecords)
 	{
 		if (!External.IsValidIndex(Record.PartIndex)) { continue; }
 		External[Record.PartIndex] += Record.ForceLocalN;
-		ExternalTorque[Record.PartIndex] += Record.TorqueLocalNm;
+		ExternalTorque[Record.PartIndex] += Record.TorqueLocalNm
+			+ FVector::CrossProduct(Record.PointLocalM - Center[Record.PartIndex], Record.ForceLocalN);
 	}
 	for (int32 I = 0; I < Num; ++I)
 	{
-		External[I] += FVector(0.0, 0.0, -9.80665 * MassKg[I]);
+		External[I] += GravityLocal * MassKg[I];
+		const auto& Instance = VesselDefinition->Parts[I];
+		if (Instance.Part && Instance.Stage >= CurrentStage)
+		{
+			const auto& Physics = Instance.Part->Physics;
+			const double FuelMass = FMath::Max(0.0, MassKg[I] - Physics.DryMassKg);
+			const auto Tensor = FCosmInertiaTensor::FromDiagonal(Physics.GetInertiaDiagKgM2()
+				+ Physics.GetInertiaPerKgM2() * FuelMass).RotatedBy(Instance.RelTransform.GetRotation());
+			ExternalTorque[I] -= Tensor.Multiply(StepAlphaLocal)
+				+ FVector::CrossProduct(StepOmegaLocal, Tensor.Multiply(StepOmegaLocal));
+		}
 		if (Parent[I] >= 0 && Parent[I] < Num)
 		{
 			Axis[I] = (Center[Parent[I]] - Center[I]).GetSafeNormal();
@@ -319,7 +334,16 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 			// Conservation audit: what the hull had before the cut against the survivor
 			// plus every fragment it threw off.
 			CosmStructure::FCosmMomentumSum MassBefore;
-			MassBefore.AddPiece(GetWetMassKg(), Frame.UniVelMps + ManualRelVelMps);
+			// Audit in a translating, non-rotating frame centred on the original
+			// wet COM. Orbital speed must not dilute the error denominator.
+			const FQuat Attitude = GetActorQuat();
+			const FVector OriginalCenter = CenterOfMassLocalM;
+			const FVector ReferenceV = Frame.UniVelMps + ManualRelVelMps;
+			const FVector Spin = ManualAngularVelocityLocalRad;
+			const FVector AngularBefore = InertiaTensorLocalKgM2.Multiply(Spin);
+			FVector AngularAfter = FVector::ZeroVector;
+			double MomentumScale = 0.0;
+			MassBefore.AddPiece(GetWetMassKg(), FVector::ZeroVector);
 			CosmStructure::FCosmMomentumSum MassAfter;
 			for (const int32 Index : LostIndices)
 			{
@@ -345,17 +369,24 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 					continue;
 				}
 				Fragments.Add(Debris);
-				const FVector OffsetM = GetActorQuat().RotateVector(Visual.GetLocation() / 100.0);
-				const FVector OffsetVelocityMps = FVector::CrossProduct(
-					GetActorQuat().RotateVector(ManualAngularVelocityLocalRad), OffsetM);
-				const double PartMassKg = Instance.Part->Physics.DryMassKg
-					+ GetStageFillFraction(Instance.Stage) * Instance.Part->Tank.CapacityKg;
-				Debris->InitDebris(ManualBody, Transform, UniPosM + OffsetM,
-					Frame.UniVelMps + ManualRelVelMps + OffsetVelocityMps,
-					Mesh, Instance.Part->Visual.Material.LoadSynchronous(), Transform.GetScale3D(), PartMassKg);
-				LostMassKg += PartMassKg;
-				MassAfter.AddPiece(PartMassKg,
-					Frame.UniVelMps + ManualRelVelMps + OffsetVelocityMps);
+				const FQuat Mount = Instance.RelTransform.GetRotation();
+				const auto& Physics = Instance.Part->Physics;
+				const FVector PartCenter = Instance.RelTransform.GetLocation() * 0.01 + Mount.RotateVector(Physics.CenterOfMassM);
+				const FVector Arm = PartCenter - OriginalCenter;
+				const double Fuel = GetStageFillFraction(Instance.Stage) * Instance.Part->Tank.CapacityKg;
+				const double PartMassKg = Physics.DryMassKg + Fuel;
+				const FVector PartV = ReferenceV + Attitude.RotateVector(FVector::CrossProduct(Spin, Arm));
+				Debris->InitDebris(ManualBody, Transform, UniPosM + Attitude.RotateVector(PartCenter),
+					PartV, Mesh, Instance.Part->Visual.Material.LoadSynchronous(), Transform.GetScale3D(), PartMassKg);
+				Debris->SetSpinRad(Attitude.RotateVector(Spin));
+				LostMassKg += Debris->GetMassKg();
+				const FVector ActualV = Attitude.UnrotateVector(Debris->GetUniverseVelMps() - ReferenceV);
+				MassAfter.AddPiece(Debris->GetMassKg(), ActualV);
+				MomentumScale += Debris->GetMassKg() * ActualV.Size();
+				const auto Tensor = FCosmInertiaTensor::FromDiagonal(Physics.GetInertiaDiagKgM2()
+					+ Physics.GetInertiaPerKgM2() * Fuel).RotatedBy(Mount);
+				AngularAfter += Tensor.Multiply(Attitude.UnrotateVector(Debris->GetSpinRad()))
+					+ FVector::CrossProduct(Arm, Debris->GetMassKg() * ActualV);
 				Spawned.Add(Index);
 			}
 			// A partial detach would leave children connected through a missing parent.
@@ -377,23 +408,21 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 				VesselDefinition = Survivor;
 				// ApplyStats retains the pre-fracture fuel fraction of each stage.
 				BuildModularAssembly();
-				MassAfter.AddPiece(GetWetMassKg(), Frame.UniVelMps + ManualRelVelMps);
-				{
-					const CosmStructure::FCosmConservationError Error =
-						CosmStructure::CompareConservation(MassBefore, MassAfter);
-					UE_LOG(LogTemp, Display,
-						TEXT("CosmFractureConservation before=%.1f kg after=%.1f kg massErr=%.6f momentumErr=%.6f ok=%d"),
-						MassBefore.MassKg, MassAfter.MassKg,
-						Error.MassFraction, Error.MomentumFraction,
-						(Error.bMassOk && Error.bMomentumOk) ? 1 : 0);
-					if (!Error.bMassOk)
-					{
-						UE_LOG(LogTemp, Warning,
-							TEXT("CosmFractureConservation LOST MASS: %.1f kg of %.1f kg (%.3f%%)"),
-							MassBefore.MassKg - MassAfter.MassKg, MassBefore.MassKg,
-							100.0 * Error.MassFraction);
-					}
-				}
+				const FVector SurvivorArm = CenterOfMassLocalM - OriginalCenter;
+				const FVector DeltaV = FVector::CrossProduct(Spin, SurvivorArm);
+				ManualRelVelMps += Attitude.RotateVector(DeltaV);
+				UniVelMps = ManualRelVelMps;
+				MassAfter.AddPiece(GetWetMassKg(), DeltaV);
+				MomentumScale += GetWetMassKg() * DeltaV.Size();
+				AngularAfter += InertiaTensorLocalKgM2.Multiply(ManualAngularVelocityLocalRad)
+					+ FVector::CrossProduct(SurvivorArm, GetWetMassKg() * DeltaV);
+				const double MassError = FMath::Abs(MassBefore.MassKg - MassAfter.MassKg) / FMath::Max(1.0, MassBefore.MassKg);
+				const double LinearError = MassAfter.MomentumKgmps.Size() / FMath::Max(1.0, MomentumScale);
+				const double AngularError = (AngularBefore - AngularAfter).Size() / FMath::Max(1.0, AngularBefore.Size());
+				LastSplitError = FMath::Max3(MassError, LinearError, AngularError);
+				UE_LOG(LogTemp, Display, TEXT("CosmFractureConservation before=%.3f kg after=%.3f kg massErr=%.9g momentumErr=%.9g angularErr=%.9g ok=%d"),
+					MassBefore.MassKg, MassAfter.MassKg, MassError, LinearError, AngularError,
+					LastSplitError.GetValue() <= 1.e-8 ? 1 : 0);
 				DumpSurvivorState(TEXT("post-fracture"));
 				SurvivorTraceUntilSec = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + 20.0;
 				SurvivorTraceNextSec = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + 1.0;
@@ -418,7 +447,7 @@ bool AVessel::HasFairing() const
 
 bool AVessel::JettisonFairings()
 {
-	if (!VesselDefinition || IsDocked() || HasImpactDamage()) { return false; }
+	if (!VesselDefinition || IsDocked() || !CanOperateAfterDamage()) { return false; }
 	UWorld* World = GetWorld();
 	if (!World) { return false; }
 	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();

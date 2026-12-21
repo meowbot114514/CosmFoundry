@@ -123,6 +123,7 @@ void AVessel::RestoreSystemsState(const FCosmVesselSystemsState& State)
 	LastElectricalEpochSec = Time ? Time->GetUniverseTime() : -1.0;
 	PoweredRcsSec = 0.0;
 	PendingImpactFeedback.Reset();
+	LastSplitError.Reset();
 	bImpactDamage = State.bImpactDamage;
 	bStructuralFailure = State.bStructureLost || bImpactDamage;
 	HeatTempK = State.HullTemperatureK;
@@ -153,7 +154,7 @@ void AVessel::RestoreSystemsState(const FCosmVesselSystemsState& State)
 	{
 		HeatShieldCoverage *= FMath::Clamp(1.0 - AblatedMassKg / HeatShieldMassKg, 0.0, 1.0);
 	}
-	if (bImpactDamage) { CutThrottle(); StopRcs(); }
+	if (!CanOperateAfterDamage()) { CutThrottle(); StopRcs(); SetAutomationCommand({}); }
 }
 
 void AVessel::ResetHullSystems()
@@ -168,7 +169,7 @@ void AVessel::AdvanceElectricalBus(double UniverseTimeSec)
 {
 	const double PulseSec = PoweredRcsSec;
 	PoweredRcsSec = 0.0;
-	if (!ElectricalBus.IsInstalled() || HasImpactDamage()) { return; }
+	if (!ElectricalBus.IsInstalled()) { return; }
 	const double StartEpochSec = LastElectricalEpochSec;
 	const double ElapsedSec = StartEpochSec < 0.0 ? 0.0 : FMath::Max(0.0, UniverseTimeSec - StartEpochSec);
 	LastElectricalEpochSec = UniverseTimeSec;
@@ -212,7 +213,7 @@ void AVessel::AdvanceElectricalBus(double UniverseTimeSec)
 
 double AVessel::TransferFuelTo(AVessel& Destination, int32 SourceStage, int32 DestinationStage, double RequestedKg)
 {
-	if (GetDockControlVessel() != Destination.GetDockControlVessel() || HasImpactDamage() || Destination.HasImpactDamage()
+	if (GetDockControlVessel() != Destination.GetDockControlVessel()
 		|| SourceStage < CurrentStage || DestinationStage < Destination.CurrentStage
 		|| !StageFuelKg.IsValidIndex(SourceStage) || !Destination.StageFuelKg.IsValidIndex(DestinationStage)
 		|| !Destination.Stats.StageFuelCapacityKg.IsValidIndex(DestinationStage))
@@ -235,7 +236,7 @@ double AVessel::TransferFuelTo(AVessel& Destination, int32 SourceStage, int32 De
 
 double AVessel::TransferChargeTo(AVessel& Destination, double RequestedEC)
 {
-	if (GetDockControlVessel() != Destination.GetDockControlVessel() || HasImpactDamage() || Destination.HasImpactDamage()) { return 0.0; }
+	if (GetDockControlVessel() != Destination.GetDockControlVessel()) { return 0.0; }
 	return CosmVesselSystems::Transfer(ElectricalBus.ChargeEC, Destination.ElectricalBus.ChargeEC,
 		Destination.ElectricalBus.CapacityEC, RequestedEC);
 }

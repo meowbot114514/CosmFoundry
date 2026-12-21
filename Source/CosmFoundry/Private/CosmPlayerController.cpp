@@ -2977,7 +2977,7 @@ void ACosmPlayerController::MissionReturnHome()
 	}
 	auto* Control = GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
 	const auto& Program = Control->ReadState(Ship);
-	if (Program.OwnsFlightControls() || Program.ActiveManeuverNode.bValid || Ship->IsDocked() || Ship->HasImpactDamage())
+	if (Program.OwnsFlightControls() || Program.ActiveManeuverNode.bValid || Ship->IsDocked() || !Ship->CanOperateAfterDamage())
 	{
 		CosmShowMessage(TEXT("Return needs a free flight plan and an intact, undocked ship"), FColor::Orange);
 		return;

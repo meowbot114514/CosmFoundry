@@ -4,6 +4,8 @@
 
 ## 入门
 
+- [S12 动态载荷与断裂交接（2026-12-21）](DEVELOPMENT_HANDOFF_2026-12-21.md)
+
 - [最新开发交接（2026-12-20，S12 分部件物理）](DEVELOPMENT_HANDOFF_2026-12-20.md)
 
 - [开发进度与合入前审查（2026-12-15）](Verification/PROGRESS_2026-12-15.md)

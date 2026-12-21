@@ -106,6 +106,13 @@ bool FCosmActuatorAuthorityTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A saturated axis provides no torque"), Near(Saturated.WheelTorqueNm.X, 0.0));
 	TestTrue(TEXT("Unsaturated axes keep their authority"),
 		Near(Saturated.WheelTorqueNm.Y, 5000.0) && Near(Saturated.WheelTorqueNm.Z, 5000.0));
+	auto Braking = Saturated;
+	CosmActuators::AllowWheelBraking(Braking, Wheel.WheelMomentumNms, FVector(1,0,0), Wheel.WheelTorqueNm);
+	TestTrue(TEXT("Full wheel cannot add more momentum"), Near(Braking.WheelTorqueNm.X, 0.0));
+	CosmActuators::AllowWheelBraking(Braking, Wheel.WheelMomentumNms, FVector(-1,0,0), Wheel.WheelTorqueNm);
+	TestTrue(TEXT("Full wheel can brake"), Near(Braking.WheelTorqueNm.X, 5000.0));
+	const FVector Mixed = CosmActuators::IntegrateWheelMomentum(FVector(100,0,0), FVector(0,10,0), 100, 0.1);
+	TestTrue(TEXT("An active Y wheel cannot prevent idle X unloading"), Mixed.X < 100.0 && Near(Mixed.Y, 1.0));
 	Wheel.WheelMomentumNms = FVector::ZeroVector;
 	Wheel.bPowered = false;
 	TestTrue(TEXT("An unpowered wheel provides no torque"),

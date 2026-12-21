@@ -267,6 +267,15 @@ bool FCosmFourLegSupport::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("Gear compression %.4f m, expected %.4f m, root above ground %.4f m"), Compression, Expected, RootHeight));
 		TestTrue(TEXT("First contact registered without destruction"), Data->ImpactVelocityMps.IsSet() && !Ship.HasImpactDamage());
 		TestEqual(TEXT("Leg spring force balances weight"), Compression, Expected, 0.025);
+		TSet<FGuid> LoadedFeet;
+		for (const auto& Record : Ship.GetStepForceRecords())
+		{
+			if (Record.Source == CosmStructure::ECosmLoadSource::Gear && Record.InstanceId.IsValid())
+			{
+				LoadedFeet.Add(Record.InstanceId);
+			}
+		}
+		TestEqual(TEXT("All four feet report distinct loads"), LoadedFeet.Num(), 4);
 		TestTrue(TEXT("Root stays above the belly"), RootHeight > 1.1);
 		TestTrue(TEXT("Vertical oscillation settles"), FMath::Abs(Velocity | Position.GetSafeNormal()) < 0.02);
 		return true;
@@ -345,6 +354,35 @@ bool FCosmPadStability::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRepeatImpact, "CosmFoundry.Flight.Landing.RepeatImpact", GameplayFlags)
+bool FCosmRepeatImpact::RunTest(const FString& Parameters)
+{
+	auto Data = MakeShared<FLandingScenarioState>();
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("restoring an airborne hull with previous impact history"), [this, Data](ACosmPlayerController& Controller)
+	{
+		if (!SetUpDescent(*this, Controller, HomeBodyName, 7.0, 0.0, FVector(0,0,-85), *Data)) { return true; }
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		auto State = Ship.CaptureSystemsState();
+		State.bImpactDamage = true;
+		State.ImpactSpeedMps = 10.0;
+		Ship.RestoreSystemsState(State);
+		ObserveGearContact(Ship, Data);
+		return true;
+	});
+	Scenario->AddStep(TEXT("the next independent contact can fracture again"), [this, Data](ACosmPlayerController& Controller)
+	{
+		if (!Data->ImpactVelocityMps.IsSet()) { return false; }
+		const auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		TestTrue(TEXT("New impact registered"), Ship.GetImpactSpeedMps() > 40.0);
+		TestTrue(TEXT("History does not shield new joints"), Ship.GetStructureGraph().NumParts() < Data->InitialParts);
+		TestTrue(TEXT("Repeated fracture conservative"), Ship.GetLastSplitError().IsSet() && Ship.GetLastSplitError().GetValue() <= 1.e-8);
+		return true;
+	}, 10.0);
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmHardLanding, "CosmFoundry.Flight.Landing.HardContact", GameplayFlags)
 bool FCosmHardLanding::RunTest(const FString& Parameters)
 {
@@ -378,7 +416,13 @@ bool FCosmHardLanding::RunTest(const FString& Parameters)
 			Ship.GetStructureGraph().NumParts() > 0 && Ship.GetStructureGraph().NumParts() < Data->InitialParts);
 		TestTrue(TEXT("Detached hardware exists in the world"), static_cast<bool>(TActorIterator<ACosmDebris>(Controller.GetWorld())));
 		TestTrue(TEXT("Separated mass leaves the survivor"), Ship.GetWetMassKg() < Data->InitialMassKg);
-		TestFalse(TEXT("Damaged hull loses electrical power"), Ship.HasElectricalPower());
+		// This procedural stack carries no electrical bus. Its pod survives
+		// but every engine separated, so it can command and cannot thrust.
+		TestTrue(TEXT("Surviving command remains available"), Ship.CanOperateAfterDamage());
+		TestFalse(TEXT("Detached engines no longer supply thrust"), Ship.GetStats().StageThrustN.ContainsByPredicate(
+			[](double N) { return N > 0.0; }));
+		TestTrue(TEXT("Actual fragments conserve mass and both momenta"),
+			Ship.GetLastSplitError().IsSet() && Ship.GetLastSplitError().GetValue() <= 1.e-8);
 		TestFalse(TEXT("Automatic crash cannot be recovered"), CosmFlightSurface::CanRecover(Ship));
 		return true;
 	});

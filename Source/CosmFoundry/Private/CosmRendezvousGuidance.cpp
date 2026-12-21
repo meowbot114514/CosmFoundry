@@ -54,7 +54,7 @@ bool UCosmFlightControlSubsystem::StartRendezvous(AVessel& Ship, AVessel* Target
 		return false;
 	}
 	const auto& Current = ReadState(&Ship);
-	if (!IsValid(Target) || Target == &Ship || Ship.GetDockHost() || Target->IsDocked() || Ship.HasImpactDamage() || Target->HasImpactDamage())
+	if (!IsValid(Target) || Target == &Ship || Ship.GetDockHost() || Target->IsDocked() || !Ship.CanOperateAfterDamage() || !Target->CanOperateAfterDamage())
 	{
 		Error = TEXT("Use an intact host ship and select an unattached target vessel");
 		return false;
@@ -164,7 +164,7 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 	auto& Task = *State.Rendezvous;
 	auto Fail = [&](const FString& Why) { FinishRendezvous(Ship, State, ECosmRendezvousPhase::Failed, Why); };
 	AVessel* Target = Task.Target.Get();
-	if (!Target || Target->IsDocked() || Ship.GetDockHost() || Ship.HasImpactDamage() || Target->HasImpactDamage()
+	if (!Target || Target->IsDocked() || Ship.GetDockHost() || !Ship.CanOperateAfterDamage() || !Target->CanOperateAfterDamage()
 		|| (Task.bDock && Ship.IsPortOccupied(Task.Port)) || Ship.GetVelocityReferenceBody() != Task.Body || Target->GetVelocityReferenceBody() != Task.Body)
 	{
 		Fail(TEXT("Target lost or no longer in the same orbital frame"));

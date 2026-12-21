@@ -9,6 +9,71 @@
 
 using namespace CosmGameplayTest;
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmDamagedRestart, "CosmFoundry.Flight.DamagedRestart", GameplayFlags)
+bool FCosmDamagedRestart::RunTest(const FString& Parameters)
+{
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("restoring impact history on a powered stack"), [this](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, *Controller.GetWorld(), Home)) { return true; }
+		Ship.SetBodyRelativeState(Home.Handle, FVector(0,0,Home.SurfaceRadiusM + 30000), FVector(0,0,-10));
+		auto State = Ship.CaptureSystemsState();
+		State.bImpactDamage = true;
+		Ship.RestoreSystemsState(State);
+		TestTrue(TEXT("Surviving command and bus permit restart"), Ship.CanOperateAfterDamage() && Ship.HasElectricalPower());
+		Ship.SetPilotThrottle(0.35);
+		return true;
+	});
+	Scenario->AddStep(TEXT("checking actual engine loads after a tick"), [this](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (Ship.GetAppliedStepLoads().ThrustN <= 0) { return false; }
+		FVector Total = FVector::ZeroVector;
+		for (const auto& Record : Ship.GetStepForceRecords())
+		{
+			if (Record.Source != CosmStructure::ECosmLoadSource::Engine) { continue; }
+			TestTrue(TEXT("Engine mass belongs to one mount"), Record.MassKg > 0 && Record.MassKg < Ship.GetWetMassKg());
+			Total += Record.ForceLocalN;
+		}
+		TestEqual(TEXT("Per-engine total"), Total.Z, Ship.GetAppliedStepLoads().ThrustN, 0.01);
+		Ship.CutThrottle();
+		return true;
+	}, 5.0);
+	Scenario->AddStep(TEXT("checking shutdown and a headless stack"), [this](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		TestEqual(TEXT("No stale thrust"), Ship.GetAppliedStepLoads().ThrustN, 0.0);
+		auto* Craft = NewObject<UVesselDefinition>(&Ship);
+		for (FName Id : {FName(TEXT("tank_s_short")), FName(TEXT("engine_spark"))})
+		{
+			Craft->Parts.AddDefaulted_GetRef().Part = CosmPartCatalog::CreatePart(Craft, Id);
+		}
+		Ship.ApplyCraftDefinition(Craft);
+		auto State = Ship.CaptureSystemsState();
+		State.bImpactDamage = true;
+		Ship.RestoreSystemsState(State);
+		Ship.SetPilotThrottle(1.0);
+		TestFalse(TEXT("No command module"), Ship.CanOperateAfterDamage());
+		TestEqual(TEXT("Cannot restart a headless stack"), Ship.GetThrottle(), 0.0);
+		auto* Powered = NewObject<UVesselDefinition>(&Ship);
+		Powered->Parts.AddDefaulted_GetRef().Part = CosmPartCatalog::CreatePart(Powered, TEXT("probe_octo"));
+		Ship.ApplyCraftDefinition(Powered);
+		State = Ship.CaptureSystemsState();
+		State.bImpactDamage = true;
+		State.ChargeEC = 0.0;
+		Ship.RestoreSystemsState(State);
+		TestFalse(TEXT("Empty battery cannot control the damaged probe"), Ship.CanOperateAfterDamage());
+		State.ChargeEC = 1.0;
+		Ship.RestoreSystemsState(State);
+		TestTrue(TEXT("Restoring EC restores command without erasing damage"), Ship.CanOperateAfterDamage() && Ship.HasImpactDamage());
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmLocalFractureTest, "CosmFoundry.Flight.LocalFracture", GameplayFlags)
 bool FCosmLocalFractureTest::RunTest(const FString& Parameters)
 {

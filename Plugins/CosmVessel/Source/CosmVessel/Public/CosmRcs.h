@@ -11,6 +11,7 @@ struct FCosmRcsJet
 	FVector ForceN = FVector::ZeroVector;
 	int32 Stage = 0;
 	double FuelKgPerSec = 0.0;
+	int32 PartIndex = INDEX_NONE;
 };
 
 struct FCosmRcsSolution
@@ -18,6 +19,7 @@ struct FCosmRcsSolution
 	FVector ForceLocalN = FVector::ZeroVector;
 	FVector TorqueLocalNm = FVector::ZeroVector;
 	TArray<double, TInlineAllocator<8>> FuelKgPerSec;
+	TArray<double, TInlineAllocator<16>> JetFractions;
 };
 
 namespace CosmRcs

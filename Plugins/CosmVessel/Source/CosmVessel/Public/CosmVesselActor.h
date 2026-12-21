@@ -197,7 +197,12 @@ public:
 	const FCosmRcsSolution& GetLastRcsOutput() const { return LastRcsOutput; }
 	/** Total accelerated mass, including all passive docked craft. */
 	double GetWetMassKg() const;
-	bool HasElectricalPower() const { return !HasImpactDamage() && ElectricalBus.IsPowered(); }
+	bool HasElectricalPower() const { return ElectricalBus.IsPowered(); }
+	/** Impact is history. Live authority depends on the surviving command and power paths. */
+	bool CanOperateAfterDamage() const
+	{
+		return !(bImpactDamage || bStructuralFailure) || (bHasCommandPart && HasElectricalPower());
+	}
 	double GetChargeEC() const { return ElectricalBus.ChargeEC; }
 	double GetChargeCapacityEC() const { return ElectricalBus.CapacityEC; }
 	const FCosmElectricalBus& GetElectricalBus() const { return ElectricalBus; }
@@ -224,6 +229,13 @@ public:
 		OutVelocityMps = PendingImpactFeedback.GetValue();
 		PendingImpactFeedback.Reset();
 		return true;
+	}
+	const TOptional<double>& GetLastSplitError() const { return LastSplitError; }
+	bool CanSteerAfterDamage() const
+	{
+		return !(bImpactDamage || bStructuralFailure) || (CanOperateAfterDamage()
+			&& (CachedWheelTorqueNm > 0.0 || (HasRcs() && GetFuelKg() > 0.0)
+				|| (CachedGimbalRangeRad > 0.0 && LastAppliedThrustN > 0.0)));
 	}
 	bool HasImpactDamage() const { return bImpactDamage; }
 	double GetImpactSpeedMps() const { return ImpactSpeedMps; }
@@ -278,6 +290,7 @@ public:
 	/** Leg tip positions in vessel space; empty when the hull has no gear. */
 	const TArray<FVector>& GetLegTipsLocalM() const { return LegTipLocalM; }
 	/** Forces the last integration step applied, per part and source. */
+	const CosmStructure::FCosmAppliedStepLoads& GetAppliedStepLoads() const { return LastAppliedStepLoads; }
 	const TArray<CosmStructure::FCosmPartForceRecord>& GetStepForceRecords() const { return StepForceRecords; }
 
 	/**
@@ -323,7 +336,7 @@ public:
 	int32 GetCurrentStage() const { return CurrentStage; }
 	void StageVessel() { InputStage(); }
 	void CutThrottle();
-	void SetPilotThrottle(double Value) { Throttle = FMath::Clamp(Value, 0.0, 1.0); }
+	void SetPilotThrottle(double Value) { Throttle = CanOperateAfterDamage() ? FMath::Clamp(Value, 0.0, 1.0) : 0.0; }
 	void ToggleManual();
 	void SetVirtualThrottleAxis(float Value);
 	void SetVirtualAttitude(float Roll, float Pitch, float Yaw);
@@ -610,6 +623,8 @@ protected:
 	double CrashToleranceMps = 8.0;
 	TOptional<FVector> PendingImpactFeedback;
 	bool bImpactDamage = false;
+	bool bHasCommandPart = false;
+	TOptional<double> LastSplitError;
 	double ImpactSpeedMps = 0.0;
 	void UpdateDebugHud(double AltM, const FCosmBodyInfo& Info);
 
@@ -713,6 +728,12 @@ protected:
 	 * re-deriving loads from aggregate state.
 	 */
 	TArray<CosmStructure::FCosmPartForceRecord> StepForceRecords;
+	void RecordStepForce(int32 Index, CosmStructure::ECosmLoadSource Source, FVector PointM, FVector ForceN);
+	FVector StepGravityLocal = FVector::ZeroVector;
+	FVector StepAccelerationLocal = FVector::ZeroVector;
+	FVector StepAlphaLocal = FVector::ZeroVector;
+	FVector StepOmegaLocal = FVector::ZeroVector;
+	FVector StepOriginLocal = FVector::ZeroVector;
 	/** Part index that owns each leg tip, parallel to LegTipLocalM. */
 	TArray<int32> LegTipPartIndex;
 	/** Accumulates simulated time between cosm.ActuatorTrace lines. */

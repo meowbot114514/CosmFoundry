@@ -72,6 +72,20 @@ FCosmActuatorAuthority CosmActuators::ComputeAuthority(const FCosmActuatorInputs
 	return Out;
 }
 
+void CosmActuators::AllowWheelBraking(FCosmActuatorAuthority& Authority, const FVector& Momentum,
+	const FVector& RequestedDirection, double RatedTorqueNm)
+{
+	if (!Authority.bPowered || RatedTorqueNm <= 0.0) { return; }
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		if (Momentum[Axis] * RequestedDirection[Axis] < 0.0)
+		{
+			Authority.MaxTorqueNm[Axis] += RatedTorqueNm - Authority.WheelTorqueNm[Axis];
+			Authority.WheelTorqueNm[Axis] = RatedTorqueNm;
+		}
+	}
+}
+
 FVector CosmActuators::ClampTorque(
 	const FCosmActuatorAuthority& Authority, const FVector& RequestedNm,
 	FVector& OutWheelTorqueNm)
@@ -91,9 +105,12 @@ FVector CosmActuators::IntegrateWheelMomentum(
 	FVector Momentum = MomentumNms + WheelTorqueNm * DtSec;
 	// Idle wheels bleed momentum slowly (magnetic desaturation / drag); the
 	// exact desaturation mechanism is a content decision for later.
-	if (WheelTorqueNm.GetAbsMax() <= 1.0e-6)
+	for (int32 Axis = 0; Axis < 3; ++Axis)
 	{
-		Momentum *= FMath::Exp(-0.1 * DtSec);
+		if (FMath::Abs(WheelTorqueNm[Axis]) <= 1.0e-6)
+		{
+			Momentum[Axis] *= FMath::Exp(-0.1 * DtSec);
+		}
 	}
 	return FVector(
 		FMath::Clamp(Momentum.X, -CapacityNms, CapacityNms),

@@ -148,7 +148,7 @@ TSharedRef<SWidget> SCosmRendezvousControls::BuildTransferPanel()
 			const auto& Bus = Ship->GetElectricalBus();
 			FString Summary = FString::Printf(TEXT("Active stage %.1f kg | %.1f / %.1f EC\nSolar +%.3f   Load -%.3f EC/s"),
 				Ship->GetCurrentStageFuelKg(), Bus.ChargeEC, Bus.CapacityEC, Bus.GenerationECPerSec, Bus.DrawECPerSec);
-			if (Ship->HasImpactDamage()) { Summary += TEXT("\nHull disabled by impact"); }
+			if (!Ship->CanOperateAfterDamage()) { Summary += TEXT("\nCommand or power unavailable"); }
 			else if (!Ship->HasElectricalPower()) { Summary += TEXT("\nNo power. Restore sunlight or transfer charge."); }
 			if (const auto* Guest = SelectedGuest())
 			{

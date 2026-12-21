@@ -64,7 +64,7 @@ bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmMane
 		OutError = TEXT("No command link");
 		return false;
 	}
-	if (Vessel.HasImpactDamage()) { OutError = TEXT("Hull disabled by impact"); return false; }
+	if (!Vessel.CanOperateAfterDamage()) { OutError = TEXT("Command or power unavailable"); return false; }
 	if (ReadState(&Vessel).HasGuidanceTask() && Source != ECosmFlightCommandSource::Rendezvous)
 	{
 		OutError = TEXT("Stop the active guidance before executing a node");
@@ -229,11 +229,11 @@ void UCosmFlightControlSubsystem::TakeOverGuidance(AVessel& Ship)
 
 void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlightState& State, double NowSec)
 {
-	if (Vessel.HasImpactDamage())
+	if (!Vessel.CanOperateAfterDamage())
 	{
 		ResetBurn(Vessel, State, true);
 		State.CompletedBurn = FCosmNodeBurnOutcome{};
-		State.CompletedBurn->Error = TEXT("Burn interrupted by impact");
+		State.CompletedBurn->Error = TEXT("Burn lost command or power");
 		return;
 	}
 	if (State.bNodeBurnWaiting)

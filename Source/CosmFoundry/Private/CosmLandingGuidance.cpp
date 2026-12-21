@@ -36,7 +36,7 @@ bool UCosmFlightControlSubsystem::StartDeorbit(AVessel& Ship, FString& Result)
 	FCosmBodyHandle Parent;
 	FOrbitalElements Orbit;
 	FCosmBodyInfo Body;
-	if (Ship.IsDocked() || Ship.HasImpactDamage() || !Ship.GetOrbitElements(Orbit, Parent)
+	if (Ship.IsDocked() || !Ship.CanOperateAfterDamage() || !Ship.GetOrbitElements(Orbit, Parent)
 		|| !GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Parent, Body)
 		|| Body.AtmosphereTopM <= 0.0 || Orbit.SemiMajorAxisM <= 0.0
 		|| Orbit.SemiMajorAxisM * (1.0 - Orbit.Eccentricity) <= Body.SurfaceRadiusM + Body.AtmosphereTopM)
@@ -126,7 +126,7 @@ void UCosmFlightControlSubsystem::OnLandingContact(AVessel& Ship, FCosmBodyHandl
 bool UCosmFlightControlSubsystem::StartLanding(AVessel& Ship, const FVector& TargetDirection, FString& Error)
 {
 	if (!CosmCommandAuthority::CanCommand(Ship)) { Error = TEXT("No command link"); return false; }
-	if (Ship.HasImpactDamage() || Ship.IsDocked()) { Error = TEXT("Select an intact, undocked vessel"); return false; }
+	if (!Ship.CanOperateAfterDamage() || Ship.IsDocked()) { Error = TEXT("Select a controllable, undocked vessel"); return false; }
 	const auto& State = ReadState(&Ship);
 	if (State.HasGuidanceTask() || State.HasRunningScript() || State.bNodeBurnActive || State.bAutoTransferActive
 		|| State.bWarpToTargetActive || State.ActiveManeuverNode.bValid || State.bMissionMoonEnroute || State.bMissionReturnEnroute)
