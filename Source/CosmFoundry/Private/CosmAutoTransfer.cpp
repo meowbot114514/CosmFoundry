@@ -801,7 +801,11 @@ namespace
 		// problem rather than an unexplained orbit.
 		// Keep a margin: the ideal delta-v assumes no steering or gravity loss, and a
 		// burn that only just fits ends short of its target instead of failing loudly.
-		const double AvailableForCapture = AvailableDeltaVMps(*Vessel) * 0.90;
+		// The old 0.90 discount made the guard approve captures the ship could not pay
+		// for: the burn ran the stage dry, delivered less than designed, and left a
+		// hyperbolic arrival that read as "never captured". Keep a small reserve and let
+		// the affordable-capture path handle the rest.
+		const double AvailableForCapture = AvailableDeltaVMps(*Vessel) * 0.98;
 		UE_LOG(LogTemp, Display,
 			TEXT("CosmAutoDiag: capture guard need=%.0f available=%.0f margin=0.90 fuel=%.0f wet=%.0f parentReturn=%d"),
 			Dv.Size(), AvailableForCapture, Vessel->GetTotalActiveFuelKg(),
