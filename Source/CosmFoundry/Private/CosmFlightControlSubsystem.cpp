@@ -277,10 +277,13 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 			{
 				LastAlignLogSec = Wall;
 				UE_LOG(LogTemp, Warning,
-					TEXT("CosmBurnAlign: %s align=%.4f need=%.4f rails=%d sas=%d thr=%.2f pow=%d ec=%.1f cap=%.0f"),
+					TEXT("CosmBurnAlign: %s align=%.4f need=%.4f rails=%d sas=%d thr=%.2f pow=%d ec=%.1f/%.0f solar=%.2f gen=%.2f stage=%d parts=%d tq=%.0f"),
 					*Vessel.GetName(), Alignment, FMath::Cos(FMath::DegreesToRadians(5.0)),
 					Vessel.IsOnRails() ? 1 : 0, Vessel.GetSasMode(), Vessel.GetThrottle(),
 					Vessel.HasElectricalPower() ? 1 : 0, Vessel.GetChargeEC(),
+					Vessel.GetElectricalBus().CapacityEC, Vessel.GetElectricalBus().SolarECPerSec,
+					Vessel.GetElectricalBus().GeneratorECPerSec, Vessel.GetCurrentStage(),
+					Vessel.GetVesselDefinition() ? Vessel.GetVesselDefinition()->Parts.Num() : 0,
 					Vessel.GetActuatorAuthority().MaxTorqueNm.GetAbsMax());
 			}
 			if (State.bNodeBurnAuto && Vessel.GetThrottle() > 0.02)
