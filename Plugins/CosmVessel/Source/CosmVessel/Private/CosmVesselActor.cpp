@@ -2022,6 +2022,7 @@ void AVessel::RecordVesselForce(CosmStructure::ECosmLoadSource Source, FVector P
 
 void AVessel::SetMaxJointUtilizationGauge(double Value) const
 {
+	LastJointUtilization = Value;
 	CosmPerf::SetGauge(GetVesselPerfMetrics().MaxJointUtilization, Value);
 }
 

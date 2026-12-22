@@ -21,6 +21,20 @@ struct FCosmMapVesselMarker
 	FName RecordId;
 };
 
+/** Screen-space geometry of the KSP-style six-handle maneuver gizmo. */
+struct FCosmManeuverHandleScreen
+{
+	bool bValid = false;
+	FVector NodeWorldCm = FVector::ZeroVector;
+	FVector HandleWorldCm[6] = {};
+	FVector2D Center = FVector2D::ZeroVector;
+	FVector2D Handle[6] = {};
+	/** Normalized screen direction pointing outward from the node along each handle. */
+	FVector2D AxisDir[6] = {};
+	double MpsPerPixel = 0.0;
+	double HandleLengthM = 0.0;
+};
+
 /**
  * Interactive 3D orbital map (M).
  *
@@ -99,6 +113,13 @@ public:
 		double& OutNodeTimeSec,
 		bool& bOutAppendStage);
 
+	/** KSP-style node gizmo: screen projection + per-pixel sensitivity of the selected node's six handles. */
+	bool GetManeuverHandleScreen(APlayerController* PC, FCosmManeuverHandleScreen& Out) const;
+	bool HitTestManeuverHandleAtScreen(APlayerController* PC, int32& OutHandleIndex,
+		FVector2D& OutHandleScreen, FVector2D& OutAxisScreenDir, double& OutMpsPerPixel) const;
+	void SetHoveredManeuverHandle(int32 HandleIndex) { HoveredManeuverHandle = HandleIndex; }
+	int32 GetHoveredManeuverHandle() const { return HoveredManeuverHandle; }
+
 	FCosmBodyHandle GetFocusHandle() const { return FocusHandle; }
 	APawn* GetReturnPawn() const { return ReturnPawn.Get(); }
 
@@ -151,6 +172,7 @@ protected:
 	void DrawTransferCandidates();
 	void DrawTransferPlan();
 	void DrawManeuverNode();
+	void DrawVizOverlays();
 
 	/** Solid, true-scale body spheres (occlude orbit lines like real geometry). */
 	void UpdateBodySpheres();
@@ -238,4 +260,5 @@ protected:
 	double SystemRadiusCm = 1.0e6;
 	bool bMapActive = false;
 	bool bShowSignalLinks = true;
+	int32 HoveredManeuverHandle = -1;
 };

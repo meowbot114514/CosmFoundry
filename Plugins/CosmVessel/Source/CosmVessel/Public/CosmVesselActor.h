@@ -443,6 +443,14 @@ public:
 	bool IsSasEnabled() const { return SasMode != ECosmVesselSasMode::Off; }
 	ECosmVesselSasMode GetSasMode() const { return SasMode; }
 	FString GetSasModeName() const;
+	/** Latest applied automation command (guidance direction + absolute throttle target). */
+	const FCosmVesselAutomationCommand& GetAutomationCommand() const { return AutomationCommand; }
+	/** Actual thrust applied on the last physics step (N). */
+	double GetLastAppliedThrustN() const { return LastAppliedThrustN; }
+	/** Hull temperature limit (K) for the thermal gauge. */
+	double GetHullMaxTemperatureK() const { return HullMaxTemperatureK; }
+	/** Latest ledger-backed structural utilization (0..1; 1 = joint limit). */
+	double GetLastJointUtilization() const { return LastJointUtilization; }
 	/** Dev/console hook: 0 off, 1 stability, 2 prograde, 3 retrograde,
 	 *  4 radial out, 5 radial in, 6 normal, 7 anti-normal, 8 node,
 	 *  9 anti-node, 10 target, 11 anti-target. */
@@ -783,6 +791,8 @@ protected:
 		TArray<CosmStructure::FCosmEdgeLoad>* OutEdgeLoads = nullptr) const;
 	/** Record the structural utilization gauge (implemented beside the perf handles). */
 	void SetMaxJointUtilizationGauge(double Value) const;
+	/** Mirrors the perf gauge so the visualization snapshot can read it cheaply. */
+	mutable double LastJointUtilization = 0.0;
 	FVector StepGravityLocal = FVector::ZeroVector;
 	FVector StepAccelerationLocal = FVector::ZeroVector;
 	FVector StepAlphaLocal = FVector::ZeroVector;
