@@ -19,9 +19,11 @@ namespace CosmFoundry
         readonly TrackBar seek = new TrackBar();
         readonly Timer timer = new Timer { Interval=125 };
         readonly Button pause, open, save, earlier, later;
+        Button diagButton, telemetryButton;
         DateTime pulse, last;
         string source="", notice="";
-        bool offline, frozen, online, diagnostics;
+        bool offline, frozen, online;
+        int side;
         int passOffset;
         int offset;
         const int Limit=2400;
@@ -70,14 +72,16 @@ namespace CosmFoundry
             sources.Anchor=AnchorStyles.Top|AnchorStyles.Right;
             sources.SelectionChangeCommitted+=delegate { source=""; Poll(); };
             Controls.Add(sources);
-            diagnostics=args.Contains("--diagnostics");
-            var toggle=Action(diagnostics?"查看任务":"性能诊断",604,delegate(object sender,EventArgs e) {
-                diagnostics=!diagnostics;
-                ((Button)sender).Text=diagnostics?"查看任务":"性能诊断";
-                passOffset=0;
-                Invalidate();
+            diagButton=Action(side==1?"查看任务":"性能诊断",604,delegate(object sender,EventArgs e) {
+                side=side==1?0:1;
+                UpdateSideButtons();
             });
-            toggle.BackColor=C(0x1a4750);
+            diagButton.BackColor=C(0x1a4750);
+            telemetryButton=Action(side==2?"查看任务":"飞行遥测",708,delegate(object sender,EventArgs e) {
+                side=side==2?0:2;
+                UpdateSideButtons();
+            });
+            telemetryButton.BackColor=C(0x1a4750);
             pause=Action("冻结",330,delegate { frozen=!frozen; UpdateControls(); });
             save=Action("保存历史",224,Save);
             open=Action("打开回放",118,Open);
@@ -95,15 +99,18 @@ namespace CosmFoundry
             Controls.Add(seek);
             MouseWheel+=delegate(object sender,MouseEventArgs e) {
                 if(samples.Count==0) return;
-                if(diagnostics) {
+                if(side==1) {
                     passOffset=Math.Max(0,passOffset-Math.Sign(e.Delta));
                     Invalidate();
                     return;
                 }
+                if(side==2) return;
                 int n=Items(Current,"tasks").Length;
                 offset=Math.Min(Math.Max(0,n-VisibleRows),Math.Max(0,offset-Math.Sign(e.Delta)));
                 Invalidate();
             };
+            side=args.Contains("--diagnostics")?1:args.Contains("--telemetry")?2:0;
+            UpdateSideButtons();
             Enum.TryParse(Arg(args,"--view"),true,out mode);
             if(!Enum.IsDefined(typeof(Mode),mode)) mode=Mode.Frame;
             module=Arg(args,"--module") ?? module;
@@ -126,6 +133,13 @@ namespace CosmFoundry
             };
             timer.Start();
             FormClosed+=delegate { timer.Dispose(); };
+        }
+        void UpdateSideButtons()
+        {
+            diagButton.Text=side==1?"查看任务":"性能诊断";
+            telemetryButton.Text=side==2?"查看任务":"飞行遥测";
+            passOffset=0;
+            Invalidate();
         }
         Button Action(string title,int right,EventHandler click)
         {
@@ -192,7 +206,9 @@ namespace CosmFoundry
             }
             // Export only known numeric fields. User-supplied task text stays in JSONL.
             string[] fields=("pid frame ut ms p95 p99 gt rt gpu ram peak budget_ms hitch_ms worst_ms worst_frame "+
-                "intervals over_budget hitches total_hitches altitude_m speed_mps fuel_kg charge_ec links fleet actors rails_actors terminals max_hops research_credit chunks queued pending failed_builds queue_ms worker_ms workers gt_wait rt_wait rhi_ms growth ram_rate").Split(' ');
+                "intervals over_budget hitches total_hitches altitude_m speed_mps fuel_kg charge_ec links fleet actors rails_actors terminals max_hops research_credit chunks queued pending failed_builds queue_ms worker_ms workers gt_wait rt_wait rhi_ms growth ram_rate "+
+                "charge_capacity_ec net_ec_per_s heat_k heat_limit_k max_joint_utilization total_dv_mps current_stage_dv_mps attitude_error_deg "+
+                "viz_panels_open viz_hub_open viz_snapshot_ms viz_paint_ms auto_export telemetry_samples telemetry_events telemetry_rotations telemetry_ring_samples telemetry_ring_events").Split(' ');
             string[] modules="Vessel Fleet Orbit PQS Colony Signal Map Solar HUD Career Save Load Objectives".Split(' ');
             var passes=samples.Select(GpuPasses).Where(v=>v!=null).SelectMany(v=>v.Keys)
                 .Distinct(StringComparer.Ordinal).Take(512).OrderBy(k=>k,StringComparer.Ordinal).ToArray();

@@ -12,8 +12,18 @@
 - 左右箭头选择任务，RUN 启动或重试，CANCEL 取消。任务可以并行。关闭面板后，运行中的任务继续求值。
 - FREEZE 冻结性能数值和图表，任务继续推进。RELOAD TASKS 重新加载定义，成功会重置所有任务，失败保留已有状态。
 - RECORD 开始性能录制，STOP + SAVE 输出 `Saved/TestReports/Performance/Live/<run_id>/Metrics.csv` 和 `Summary.json`。如果其他基准测试正在录制，不会抢占。沿用性能框架的采样上限，帧记录最多 200000 条，长录制应检查丢弃计数。
-- UE 控制台支持 `CosmMonitor record`、`CosmMonitor reload`、`CosmMonitor run flight`、`CosmMonitor cancel flight`。
+- FLUSH EXPORT 立即把独立遥测导出的缓冲写入 `Saved/Telemetry/Flights/`（样本 CSV、事件 CSV 与 summary JSON）；VIZ HUB 与 F2 相同，切换六窗口可视化 Hub（S14）。
+- UE 控制台支持 `CosmMonitor record`、`CosmMonitor reload`、`CosmMonitor flush`、`CosmMonitor hub`、`CosmMonitor run flight`、`CosmMonitor cancel flight`。
 - `-CosmMonitorRecord` 自动录制，`-CosmMissions` 启动所有无前置任务，`-CosmStream` 在没有桌面窗口时也推送。
+
+### S14 飞行遥测 / 可视化区
+
+F4 面板（500×700）在帧耗时、模块条、SOI/轨道读数之后新增：
+
+- **FLEET ROSTER**：最近 3 个实体的名称、SOI、高度（体相对）、速度（体相对）、距离与状态（RAILS/MAN/LIVE）。
+- **FLIGHT TELEMETRY / VISUALIZATION**：当前任务与阶段、下一事件、自动驾驶程序/阶段/控制权/姿态误差、EC 与净功率、热与隔热覆盖、接头利用率、总/当前级 Δv、报警（最多 2 条）、可视化窗口数与名称、HUB 开关、快照/绘制耗时、独立遥测导出状态（文件名、已导出样本/事件行数、轮转次数、遥测环样本/事件数）。
+- **RECENT FLIGHT EVENTS**：遥测事件环中最新 3 条飞行事件（历元、类型、船只、详情）。
+- 底部新增 `FLUSH EXPORT`（调用 `UCosmTelemetrySubsystem::FlushExports`）与 `VIZ HUB`（切换 F2 Hub）按钮。
 
 ## 指标与回放
 
@@ -24,6 +34,20 @@
 桌面端最近 120 个采样点显示为曲线，内存保存最近 2400 点。冻结后拖动底部时间轴检查历史，继续后重新接收。冻结期间桌面端不追加样本。保存历史产生 JSONL，打开回放或传 `--file "D:\captures\flight.jsonl"` 离线浏览。回放最大 64 MiB、2400 条。进程切换会清空未保存历史。任务过多时用滚轮浏览。
 
 每个游戏进程约 4 Hz 异步替换 `Saved/Telemetry/live-<pid>.json`，只保留最新快照。桌面端忽略超过 4 秒的文件。退出查看器约 5 秒后游戏停止为此心跳推送。无网络端口。做基准时关闭查看器以避免额外采样成本。
+
+`live-<pid>.json` 在原有字段之后追加 S14 字段（旧查看器/回放忽略未知键）：
+
+- 任务与自驾：`telemetry_valid`、`task_kind`、`task_phase`、`next_event`、`nav_target`、`autopilot_program`、`autopilot_phase`、`autopilot_owns`、`autopilot_has_attitude`、`autopilot_attitude_error_deg`、`autopilot_cmd_throttle`、`autopilot_actual_throttle`。
+- 资源与载荷：`charge_ec`、`charge_capacity_ec`、`net_ec_per_s`、`heat_k`、`heat_limit_k`、`heat_shield_coverage`、`max_joint_utilization`、`total_dv_mps`、`current_stage_dv_mps`。
+- 可视化与导出：`viz_panels_open`、`viz_hub_open`、`viz_panels`（空格分隔的短名）、`viz_snapshot_ms`、`viz_paint_ms`、`telemetry_export_on`、`telemetry_export_file`、`telemetry_samples`、`telemetry_events`、`telemetry_rotations`、`telemetry_ring_samples`、`telemetry_ring_events`。
+- 结构：`alarms: [{severity,text}]`、`recent_events: [{epoch,kind,vessel,detail,warning}]`（最新 3 条）。
+- 同时写入 `Metrics`（可用于任务条件与 CSV）：`charge_cap_ec`、`net_ec_per_s`、`heat_k`、`heat_limit_k`、`joint_utilization`、`total_dv_mps`、`current_stage_dv_mps`、`attitude_error_deg`（有姿态目标时）、`viz_panels_open`、`viz_hub_open`、`viz_snapshot_ms`、`viz_paint_ms`、`auto_export`、`telemetry_samples`、`telemetry_events`、`telemetry_rotations`、`telemetry_ring_samples`、`telemetry_ring_events`。
+
+桌面端（`Tools/FlightMonitor`）同步更新：
+
+- 顶部指标卡改为 6 张，新增“任务”卡（`task_kind` / `task_phase`）。
+- 顶栏新增“飞行遥测”按钮（或启动参数 `--telemetry`），右侧面板切换为飞行遥测视图：任务与下一事件、自动驾驶控制权/姿态误差/命令与实际油门、电量/热/隔热/接头利用率/Δv、报警、可视化窗口与 HUB/快照/绘制耗时、自动导出文件与行数、最近飞行事件；`性能诊断`/`查看任务`/`飞行遥测` 三视图互斥返回任务列表。
+- “保存历史”CSV 追加新数值列（`charge_capacity_ec`、`net_ec_per_s`、`heat_k`、`heat_limit_k`、`max_joint_utilization`、`total_dv_mps`、`current_stage_dv_mps`、`attitude_error_deg`、`viz_panels_open`、`viz_hub_open`、`viz_snapshot_ms`、`viz_paint_ms`、`auto_export`、`telemetry_samples`、`telemetry_events`、`telemetry_rotations`、`telemetry_ring_samples`、`telemetry_ring_events`）。
 
 ## 定位卡顿
 
@@ -79,6 +103,6 @@ F4 柱图每根柱子显示约 250 ms 采样周期中的最长实时间隔。青
 ## 验证入口
 
 - 编辑器 `CosmFoundry.Monitor.Persistence` 验证进度与奖励账本序列化。游戏 `CosmFoundry.Monitor.TravelReward` 验证跨关卡续跑、事件结算和重试不重复发奖。跨进程测试先用 `-Game -Surface -RoundTripSlot <名称>` 运行 `CosmFoundry.Persistence.SaveSurfaceFlight`，再用 `-Game -LoadSlot <同名>` 运行 `CosmFoundry.Persistence.ResumeSurfaceFlight`。
-- 编辑器自动化 `CosmFoundry.Monitor.Rules` 检查定义校验、依赖、并行、持续条件、事件、取消、超时。
-- 游戏自动化 `CosmFoundry.Monitor.Live` 验证世界事件、实际采样和报告，RenderedGame 模式还会生成 `Saved/Screenshots/WindowsEditor/FlightMonitor.png`。
-- [Test.ps1](../../Tools/FlightMonitor/Test.ps1) 使用隔离目录验证桌面端心跳、过期、无效快照恢复及 JSONL 回放。
+- 编辑器自动化 `CosmFoundry.Monitor.Rules` 检查定义校验、依赖、并行、持续条件、事件、取消、超时；`CosmFoundry.Monitor.Fields` 检查 S14 监测样本默认值（任务/自驾/导出/可视化/报警/事件）。
+- 游戏自动化 `CosmFoundry.Monitor.Live` 验证世界事件、实际采样、报告和 S14 按钮/字段/实时 JSON，RenderedGame 模式还会生成 `Saved/Screenshots/WindowsEditor/FlightMonitor.png`；`CosmFoundry.Monitor.Telemetry` 在有飞行器的世界验证监测面板镜像任务脚本、可视化窗口/Hub、资源载荷、导出刷盘、最近飞行事件与 live JSON 字段。
+- [Test.ps1](../../Tools/FlightMonitor/Test.ps1) 使用隔离目录验证桌面端心跳、过期、无效快照恢复、JSONL 回放、遥测视图快照（`--telemetry`）及新指标 CSV 导出。

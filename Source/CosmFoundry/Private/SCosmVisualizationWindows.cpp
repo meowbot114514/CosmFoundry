@@ -21,21 +21,21 @@
 
 namespace
 {
-	const FLinearColor WindowBg(0.010f, 0.018f, 0.032f, 0.975f);
-	const FLinearColor PanelBg(0.014f, 0.028f, 0.048f, 0.98f);
-	const FLinearColor PanelBgAlt(0.020f, 0.040f, 0.066f, 0.97f);
-	const FLinearColor PanelBorder(0.10f, 0.34f, 0.56f, 0.95f);
-	const FLinearColor SoftBorder(0.12f, 0.22f, 0.34f, 0.75f);
-	const FLinearColor TextMain(0.86f, 0.93f, 1.0f, 1.0f);
-	const FLinearColor TextDim(0.56f, 0.69f, 0.83f, 1.0f);
-	const FLinearColor TextFaint(0.36f, 0.47f, 0.60f, 1.0f);
-	const FLinearColor AccentCyan(0.24f, 0.82f, 1.0f, 1.0f);
-	const FLinearColor AccentGreen(0.36f, 1.0f, 0.62f, 1.0f);
-	const FLinearColor AccentYellow(1.0f, 0.84f, 0.34f, 1.0f);
-	const FLinearColor AccentOrange(1.0f, 0.62f, 0.24f, 1.0f);
-	const FLinearColor AccentRed(1.0f, 0.36f, 0.34f, 1.0f);
-	const FLinearColor AccentPurple(0.80f, 0.62f, 1.0f, 1.0f);
-	const FLinearColor TrackColor(0.028f, 0.057f, 0.094f, 1.0f);
+	const FLinearColor VizBg(0.010f, 0.018f, 0.032f, 0.975f);
+	const FLinearColor VizPanelBg(0.014f, 0.028f, 0.048f, 0.98f);
+	const FLinearColor VizPanelBgAlt(0.020f, 0.040f, 0.066f, 0.97f);
+	const FLinearColor VizPanelBorder(0.10f, 0.34f, 0.56f, 0.95f);
+	const FLinearColor VizSoftBorder(0.12f, 0.22f, 0.34f, 0.75f);
+	const FLinearColor VizTextMain(0.86f, 0.93f, 1.0f, 1.0f);
+	const FLinearColor VizTextDim(0.56f, 0.69f, 0.83f, 1.0f);
+	const FLinearColor VizTextFaint(0.36f, 0.47f, 0.60f, 1.0f);
+	const FLinearColor VizAccentCyan(0.24f, 0.82f, 1.0f, 1.0f);
+	const FLinearColor VizAccentGreen(0.36f, 1.0f, 0.62f, 1.0f);
+	const FLinearColor VizAccentYellow(1.0f, 0.84f, 0.34f, 1.0f);
+	const FLinearColor VizAccentOrange(1.0f, 0.62f, 0.24f, 1.0f);
+	const FLinearColor VizAccentRed(1.0f, 0.36f, 0.34f, 1.0f);
+	const FLinearColor VizAccentPurple(0.80f, 0.62f, 1.0f, 1.0f);
+	const FLinearColor VizTrackColor(0.028f, 0.057f, 0.094f, 1.0f);
 
 	enum EVizAction : int32
 	{
@@ -106,13 +106,13 @@ namespace
 	{
 		switch (Panel)
 		{
-		case ECosmVizPanel::Vessel: return AccentCyan;
+		case ECosmVizPanel::Vessel: return VizAccentCyan;
 		case ECosmVizPanel::Orbit: return FLinearColor(0.42f, 0.78f, 1.0f);
-		case ECosmVizPanel::Maneuver: return AccentPurple;
-		case ECosmVizPanel::Nav: return AccentGreen;
-		case ECosmVizPanel::Rendezvous: return AccentYellow;
-		case ECosmVizPanel::Autopilot: return AccentOrange;
-		default: return AccentCyan;
+		case ECosmVizPanel::Maneuver: return VizAccentPurple;
+		case ECosmVizPanel::Nav: return VizAccentGreen;
+		case ECosmVizPanel::Rendezvous: return VizAccentYellow;
+		case ECosmVizPanel::Autopilot: return VizAccentOrange;
+		default: return VizAccentCyan;
 		}
 	}
 
@@ -207,7 +207,7 @@ struct FCosmVizPaint
 		FSlateDrawElement::MakeLines(Out, Layer++, Geo.ToPaintGeometry(), Pts, ESlateDrawEffect::None, Color, true, Thickness);
 	}
 
-	void Bar(float X, float Y, float Wd, float Ht, float Fraction, const FLinearColor& Fill, const FLinearColor& Track = TrackColor)
+	void Bar(float X, float Y, float Wd, float Ht, float Fraction, const FLinearColor& Fill, const FLinearColor& Track = VizTrackColor)
 	{
 		Box(X, Y, Wd, Ht, Track);
 		const float Clamped = FMath::Clamp(Fraction, 0.0f, 1.0f);
@@ -237,13 +237,13 @@ struct FCosmVizPaint
 		const FLinearColor& Accent, SCosmVizPanelWidget::EHit Type, int32 Value = 0, bool bEnabled = true)
 	{
 		const bool bHover = bEnabled && Hover(X, Y, Wd, Ht);
-		const FLinearColor Border = bActive ? Accent : SoftBorder;
+		const FLinearColor Border = bActive ? Accent : VizSoftBorder;
 		const FLinearColor Fill = bActive
 			? FLinearColor(Accent.R * 0.20f + 0.015f, Accent.G * 0.20f + 0.020f, Accent.B * 0.20f + 0.035f, 0.98f)
 			: (bHover ? FLinearColor(0.055f, 0.100f, 0.155f, 0.98f) : FLinearColor(0.024f, 0.042f, 0.070f, 0.95f));
 		Box(X, Y, Wd, Ht, Fill);
 		Frame(X, Y, Wd, Ht, Border, 1.0f);
-		TextCenter(X, Y + (Ht - 12.0f) * 0.5f - 1.0f, Wd, Label, bEnabled ? (bActive ? Accent : TextMain) : TextFaint, 8, bActive);
+		TextCenter(X, Y + (Ht - 12.0f) * 0.5f - 1.0f, Wd, Label, bEnabled ? (bActive ? Accent : VizTextMain) : VizTextFaint, 8, bActive);
 		if (bEnabled)
 		{
 			AddHit(X, Y, Wd, Ht, Type, Value);
@@ -253,8 +253,8 @@ struct FCosmVizPaint
 	void Sparkline(float X, float Y, float Wd, float Ht, const TArray<FVector2D>& Points, float MinX, float MaxX,
 		float ForcedMinY, float ForcedMaxY, const FLinearColor& Color, const TCHAR* Label, bool bForceY = false)
 	{
-		Box(X, Y, Wd, Ht, TrackColor);
-		Frame(X, Y, Wd, Ht, SoftBorder * 0.8f, 1.0f);
+		Box(X, Y, Wd, Ht, VizTrackColor);
+		Frame(X, Y, Wd, Ht, VizSoftBorder * 0.8f, 1.0f);
 		float MinY = ForcedMinY;
 		float MaxY = ForcedMaxY;
 		if (!bForceY && !Points.IsEmpty())
@@ -280,7 +280,7 @@ struct FCosmVizPaint
 			Screen.Add(FVector2d(Px, Py));
 		}
 		Polyline(Screen, Color, 1.3f);
-		TextAt(X + 4.0f, Y + 1.0f, Label, TextDim, 7, false, Wd - 8.0f);
+		TextAt(X + 4.0f, Y + 1.0f, Label, VizTextDim, 7, false, Wd - 8.0f);
 	}
 };
 
@@ -317,8 +317,8 @@ int32 SCosmVisualizationHub::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 	const FVector2D Size = G.GetLocalSize();
 	FCosmVizPaint P{ Out, G, FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")), LayerId, static_cast<float>(Size.X), static_cast<float>(Size.Y) };
 	P.Box(0.0f, 0.0f, P.W, P.H, FLinearColor(0.010f, 0.020f, 0.036f, 0.96f));
-	P.Frame(0.0f, 0.0f, P.W, P.H, PanelBorder, 1.0f);
-	P.TextAt(10.0f, 10.0f, TEXT("VISUALIZATION"), AccentCyan, 10, true, 104.0f);
+	P.Frame(0.0f, 0.0f, P.W, P.H, VizPanelBorder, 1.0f);
+	P.TextAt(10.0f, 10.0f, TEXT("VISUALIZATION"), VizAccentCyan, 10, true, 104.0f);
 	float X = 112.0f;
 	for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)
 	{
@@ -330,8 +330,8 @@ int32 SCosmVisualizationHub::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 		const FLinearColor Accent = PanelAccent(Panel);
 		P.Box(X, 6.0f, Bw, 26.0f, bOpen ? FLinearColor(Accent.R * 0.22f + 0.02f, Accent.G * 0.22f + 0.02f, Accent.B * 0.22f + 0.03f, 0.98f)
 			: (bHover ? FLinearColor(0.06f, 0.11f, 0.17f, 0.98f) : FLinearColor(0.025f, 0.045f, 0.075f, 0.95f)));
-		P.Frame(X, 6.0f, Bw, 26.0f, bOpen ? Accent : SoftBorder, 1.0f);
-		P.TextCenter(X, 12.0f, Bw, Label, bOpen ? Accent : TextMain, 8, bOpen);
+		P.Frame(X, 6.0f, Bw, 26.0f, bOpen ? Accent : VizSoftBorder, 1.0f);
+		P.TextCenter(X, 12.0f, Bw, Label, bOpen ? Accent : VizTextMain, 8, bOpen);
 		HitRects.Add(FBox2D(FVector2D(X, 6.0f), FVector2D(X + Bw, 32.0f)));
 		X += Bw + 4.0f;
 	}
@@ -340,14 +340,14 @@ int32 SCosmVisualizationHub::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 		const float Bx = P.W - Wd - 6.0f;
 		const bool bHover = P.Hover(Bx, 6.0f, Wd, 26.0f);
 		P.Box(Bx, 6.0f, Wd, 26.0f, bHover ? FLinearColor(0.08f, 0.13f, 0.19f, 0.98f) : FLinearColor(0.025f, 0.045f, 0.075f, 0.95f));
-		P.Frame(Bx, 6.0f, Wd, 26.0f, SoftBorder, 1.0f);
+		P.Frame(Bx, 6.0f, Wd, 26.0f, VizSoftBorder, 1.0f);
 		P.TextCenter(Bx, 12.0f, Wd, Label, Color, 8, false);
 		HitRects.Add(FBox2D(FVector2D(Bx, 6.0f), FVector2D(Bx + Wd, 32.0f)));
 	};
 	// The hub uses the last two/three hit rects for ALL / CLOSE / X.
-	AddSmall(TEXT("X"), 24.0f, AccentRed);
-	AddSmall(TEXT("CLOSE ALL"), 66.0f, AccentOrange);
-	AddSmall(TEXT("ALL"), 36.0f, AccentGreen);
+	AddSmall(TEXT("X"), 24.0f, VizAccentRed);
+	AddSmall(TEXT("CLOSE ALL"), 66.0f, VizAccentOrange);
+	AddSmall(TEXT("ALL"), 36.0f, VizAccentGreen);
 	return P.Layer;
 }
 
@@ -743,11 +743,11 @@ int32 SCosmVizPanelWidget::OnPaint(const FPaintArgs&, const FGeometry& G, const 
 	P.Widget = this;
 
 	// Window background and border.
-	P.Box(0.0f, 0.0f, P.W, P.H, WindowBg);
-	P.Frame(0.0f, 0.0f, P.W, P.H, PanelBorder, 1.0f);
+	P.Box(0.0f, 0.0f, P.W, P.H, VizBg);
+	P.Frame(0.0f, 0.0f, P.W, P.H, VizPanelBorder, 1.0f);
 	if (!PC || !Telemetry)
 	{
-		P.TextAt(14.0f, 40.0f, TEXT("NO CONTROLLER"), TextDim, 10);
+		P.TextAt(14.0f, 40.0f, TEXT("NO CONTROLLER"), VizTextDim, 10);
 		return P.Layer;
 	}
 	const FCosmVisualizationSnapshot& Live = Telemetry->GetSnapshot(*PC);
@@ -780,7 +780,7 @@ void SCosmVizPanelWidget::PaintTitleBar(FCosmVizPaint& P, const FCosmVisualizati
 	P.TextAt(10.0f, 7.0f, CosmVizPanelName(PanelKind), Accent, 10, true, P.W - 240.0f);
 	if (S.Vessel.bValid)
 	{
-		P.TextRight(P.W - 134.0f, 8.0f, S.Vessel.Name, TextDim, 8, false, 104.0f);
+		P.TextRight(P.W - 134.0f, 8.0f, S.Vessel.Name, VizTextDim, 8, false, 104.0f);
 	}
 	// Title drag region: exclude the three right-hand buttons.
 	P.AddHit(6.0f, 3.0f, P.W - 124.0f, 24.0f, EHit::Title);
@@ -788,13 +788,13 @@ void SCosmVizPanelWidget::PaintTitleBar(FCosmVizPaint& P, const FCosmVisualizati
 	{
 		const bool bHover = P.Hover(X, 4.0f, Wd, 22.0f);
 		P.Box(X, 4.0f, Wd, 22.0f, bHover ? FLinearColor(0.10f, 0.17f, 0.25f, 0.98f) : FLinearColor(0.040f, 0.070f, 0.110f, 0.95f));
-		P.Frame(X, 4.0f, Wd, 22.0f, SoftBorder, 1.0f);
+		P.Frame(X, 4.0f, Wd, 22.0f, VizSoftBorder, 1.0f);
 		P.TextCenter(X, 9.0f, Wd, Label, Color, 8, true);
 		P.AddHit(X, 4.0f, Wd, 22.0f, Type);
 	};
-	TitleButton(P.W - 128.0f, 44.0f, bHeld ? TEXT("HOLD") : TEXT("LIVE"), bHeld ? AccentYellow : AccentGreen, EHit::Hold);
-	TitleButton(P.W - 80.0f, 22.0f, bCollapsed ? TEXT("+") : TEXT("-"), TextDim, EHit::Collapse);
-	TitleButton(P.W - 54.0f, 22.0f, TEXT("X"), AccentRed, EHit::Close);
+	TitleButton(P.W - 128.0f, 44.0f, bHeld ? TEXT("HOLD") : TEXT("LIVE"), bHeld ? VizAccentYellow : VizAccentGreen, EHit::Hold);
+	TitleButton(P.W - 80.0f, 22.0f, bCollapsed ? TEXT("+") : TEXT("-"), VizTextDim, EHit::Collapse);
+	TitleButton(P.W - 54.0f, 22.0f, TEXT("X"), VizAccentRed, EHit::Close);
 }
 
 void SCosmVizPanelWidget::PaintOverlayChips(FCosmVizPaint& P, float X, float Y, const TArray<ECosmMapOverlay>& Overlays) const
@@ -808,7 +808,7 @@ void SCosmVizPanelWidget::PaintOverlayChips(FCosmVizPaint& P, float X, float Y, 
 		const float Cw = 14.0f + Label.Len() * 6.0f;
 		if (Cx + Cw > P.W - 8.0f) { break; }
 		const bool bOn = PC->GetMapOverlayFlag(Overlay);
-		P.Chip(Cx, Y, Cw, 18.0f, Label, bOn, bOn ? AccentCyan : TextDim, EHit::Overlay, static_cast<int32>(Overlay));
+		P.Chip(Cx, Y, Cw, 18.0f, Label, bOn, bOn ? VizAccentCyan : VizTextDim, EHit::Overlay, static_cast<int32>(Overlay));
 		Cx += Cw + 4.0f;
 	}
 }
@@ -821,41 +821,41 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 	float Y = 36.0f;
 	if (!V.bValid)
 	{
-		P.TextAt(14.0f, Y, TEXT("NO FLIGHT VESSEL"), TextDim, 11, true);
-		P.TextAt(14.0f, Y + 22.0f, TEXT("Board a vessel or open the map with a vessel selected."), TextDim, 8);
+		P.TextAt(14.0f, Y, TEXT("NO FLIGHT VESSEL"), VizTextDim, 11, true);
+		P.TextAt(14.0f, Y + 22.0f, TEXT("Board a vessel or open the map with a vessel selected."), VizTextDim, 8);
 		return;
 	}
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("%s   [%s]   SOI: %s"), *V.Name, *V.ModeLabel, *V.SoiName), TextMain, 11, true, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("%s   [%s]   SOI: %s"), *V.Name, *V.ModeLabel, *V.SoiName), VizTextMain, 11, true, P.W - 24.0f);
 	Y += 18.0f;
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("UT %.0f s   WARP %s   SAS %s"), V.EpochSec, *V.WarpText, *V.SasLabel), TextDim, 8, false, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("UT %.0f s   WARP %s   SAS %s"), V.EpochSec, *V.WarpText, *V.SasLabel), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 14.0f;
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("SIGNAL %s   %d crew   %d parts"), *V.SignalText, V.CrewCount, V.PartCount), TextDim, 8, false, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("SIGNAL %s   %d crew   %d parts"), *V.SignalText, V.CrewCount, V.PartCount), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 20.0f;
 
 	// Resource bars.
 	auto ResourceRow = [&](const TCHAR* Label, float Fraction, const FLinearColor& Color, const FString& Value)
 	{
-		P.TextAt(12.0f, Y - 1.0f, Label, TextDim, 8, false, 66.0f);
+		P.TextAt(12.0f, Y - 1.0f, Label, VizTextDim, 8, false, 66.0f);
 		P.Bar(78.0f, Y + 2.0f, P.W - 214.0f, 8.0f, Fraction, Color);
-		P.TextRight(P.W - 12.0f, Y - 1.0f, Value, TextMain, 8, false, 132.0f);
+		P.TextRight(P.W - 12.0f, Y - 1.0f, Value, VizTextMain, 8, false, 132.0f);
 		Y += 18.0f;
 	};
-	const FLinearColor PowerColor = V.NetPowerECPerSec < -1.0e-6 ? (V.ChargeEC <= 0.0 ? AccentRed : AccentYellow) : AccentGreen;
-	ResourceRow(TEXT("THROTTLE"), static_cast<float>(V.Throttle), AccentCyan, FString::Printf(TEXT("%.0f%%  %.0f kN"), 100.0 * V.Throttle, V.ThrustN / 1000.0));
+	const FLinearColor PowerColor = V.NetPowerECPerSec < -1.0e-6 ? (V.ChargeEC <= 0.0 ? VizAccentRed : VizAccentYellow) : VizAccentGreen;
+	ResourceRow(TEXT("THROTTLE"), static_cast<float>(V.Throttle), VizAccentCyan, FString::Printf(TEXT("%.0f%%  %.0f kN"), 100.0 * V.Throttle, V.ThrustN / 1000.0));
 	ResourceRow(TEXT("CHARGE"), BarFraction(V.ChargeEC, V.ChargeCapacityEC), PowerColor,
 		FString::Printf(TEXT("%.0f/%.0f EC  %+.1f/s"), V.ChargeEC, V.ChargeCapacityEC, V.NetPowerECPerSec));
 	const float HeatFrac = BarFraction(V.HeatTempK, V.HeatLimitK);
-	ResourceRow(TEXT("HEAT"), HeatFrac, HeatFrac > 0.95f ? AccentRed : (HeatFrac > 0.75f ? AccentYellow : FLinearColor(1.0f, 0.55f, 0.30f)),
+	ResourceRow(TEXT("HEAT"), HeatFrac, HeatFrac > 0.95f ? VizAccentRed : (HeatFrac > 0.75f ? VizAccentYellow : FLinearColor(1.0f, 0.55f, 0.30f)),
 		FString::Printf(TEXT("%.0f/%.0f K  %.0f W/m2"), V.HeatTempK, V.HeatLimitK, V.HeatFluxWm2));
 	const float JointFrac = static_cast<float>(FMath::Clamp(V.MaxJointUtilization, 0.0, 1.2));
-	ResourceRow(TEXT("JOINT LOAD"), JointFrac, V.MaxJointUtilization > 0.8 ? AccentRed : (V.MaxJointUtilization > 0.35 ? AccentYellow : AccentGreen),
+	ResourceRow(TEXT("JOINT LOAD"), JointFrac, V.MaxJointUtilization > 0.8 ? VizAccentRed : (V.MaxJointUtilization > 0.35 ? VizAccentYellow : VizAccentGreen),
 		FString::Printf(TEXT("%.2f  max %.0f kN"), V.MaxJointUtilization, V.WorstLoadN / 1000.0));
 	Y += 4.0f;
 
 	// Primary flight values: 2 columns x 6 rows.
-	auto Cell = [&P](float X, float Cy, const TCHAR* Label, const FString& Value, const FLinearColor& Color = TextMain)
+	auto Cell = [&P](float X, float Cy, const TCHAR* Label, const FString& Value, const FLinearColor& Color = VizTextMain)
 	{
-		P.TextAt(X, Cy, Label, TextFaint, 7, false, 240.0f);
+		P.TextAt(X, Cy, Label, VizTextFaint, 7, false, 240.0f);
 		P.TextAt(X, Cy + 10.0f, Value, Color, 11, true, 240.0f);
 	};
 	const float ColL = 12.0f;
@@ -863,20 +863,20 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 	const float RowH = 31.0f;
 	struct FValueCell { const TCHAR* Label; FString Value; FLinearColor Color; };
 	const FValueCell LeftCells[] = {
-		{ TEXT("ALTITUDE"), FString::Printf(TEXT("%.2f km"), V.AltitudeM / 1000.0), TextMain },
-		{ TEXT("ORBITAL SPEED"), FString::Printf(TEXT("%.0f m/s"), V.OrbitalSpeedMps), TextMain },
-		{ TEXT("VERTICAL / HORIZ"), FString::Printf(TEXT("%+.0f / %.0f m/s"), V.VerticalSpeedMps, V.HorizontalSpeedMps), TextMain },
-		{ TEXT("DYNAMIC PRESSURE"), FString::Printf(TEXT("%.2f kPa   M %.2f"), V.DynamicPressurePa / 1000.0, V.MachNumber), V.DynamicPressurePa > 42000.0 ? AccentRed : TextMain },
-		{ TEXT("THRUST / ACCEL"), FString::Printf(TEXT("%.0f kN   %.2f g"), V.ThrustN / 1000.0, V.GForce), TextMain },
-		{ TEXT("MASS (DRY)"), FString::Printf(TEXT("%.0f kg (%.0f)"), V.MassKg, V.DryMassKg), TextMain },
+		{ TEXT("ALTITUDE"), FString::Printf(TEXT("%.2f km"), V.AltitudeM / 1000.0), VizTextMain },
+		{ TEXT("ORBITAL SPEED"), FString::Printf(TEXT("%.0f m/s"), V.OrbitalSpeedMps), VizTextMain },
+		{ TEXT("VERTICAL / HORIZ"), FString::Printf(TEXT("%+.0f / %.0f m/s"), V.VerticalSpeedMps, V.HorizontalSpeedMps), VizTextMain },
+		{ TEXT("DYNAMIC PRESSURE"), FString::Printf(TEXT("%.2f kPa   M %.2f"), V.DynamicPressurePa / 1000.0, V.MachNumber), V.DynamicPressurePa > 42000.0 ? VizAccentRed : VizTextMain },
+		{ TEXT("THRUST / ACCEL"), FString::Printf(TEXT("%.0f kN   %.2f g"), V.ThrustN / 1000.0, V.GForce), VizTextMain },
+		{ TEXT("MASS (DRY)"), FString::Printf(TEXT("%.0f kg (%.0f)"), V.MassKg, V.DryMassKg), VizTextMain },
 	};
 	const FValueCell RightCells[] = {
-		{ TEXT("TRANSFER REMAINING"), FString::Printf(TEXT("%.0f m/s"), V.TotalDeltaVMps), AccentCyan },
-		{ TEXT("STAGE dV"), FString::Printf(TEXT("%.0f m/s  (stage %d/%d)"), V.CurrentStageDeltaVMps, V.CurrentStage, V.StageCount), AccentCyan },
-		{ TEXT("FUEL ACTIVE"), FString::Printf(TEXT("%.0f kg"), V.FuelKg), TextMain },
-		{ TEXT("TWR (LOCAL)"), FString::Printf(TEXT("%.2f"), V.TWR), V.TWR > 1.0 ? AccentGreen : AccentYellow },
-		{ TEXT("ISP / MASS FLOW"), FString::Printf(TEXT("%.0f s    %.2f kg/s"), V.IspSec, V.MassFlowKgSec), TextMain },
-		{ TEXT("SURFACE SPEED"), FString::Printf(TEXT("%.0f m/s"), V.SurfaceSpeedMps), TextMain },
+		{ TEXT("TRANSFER REMAINING"), FString::Printf(TEXT("%.0f m/s"), V.TotalDeltaVMps), VizAccentCyan },
+		{ TEXT("STAGE dV"), FString::Printf(TEXT("%.0f m/s  (stage %d/%d)"), V.CurrentStageDeltaVMps, V.CurrentStage, V.StageCount), VizAccentCyan },
+		{ TEXT("FUEL ACTIVE"), FString::Printf(TEXT("%.0f kg"), V.FuelKg), VizTextMain },
+		{ TEXT("TWR (LOCAL)"), FString::Printf(TEXT("%.2f"), V.TWR), V.TWR > 1.0 ? VizAccentGreen : VizAccentYellow },
+		{ TEXT("ISP / MASS FLOW"), FString::Printf(TEXT("%.0f s    %.2f kg/s"), V.IspSec, V.MassFlowKgSec), VizTextMain },
+		{ TEXT("SURFACE SPEED"), FString::Printf(TEXT("%.0f m/s"), V.SurfaceSpeedMps), VizTextMain },
 	};
 	for (int32 I = 0; I < 6; ++I)
 	{
@@ -887,9 +887,9 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 	Y += 4.0f;
 
 	// Stage stack.
-	P.Line(12.0f, Y, P.W - 12.0f, Y, SoftBorder);
+	P.Line(12.0f, Y, P.W - 12.0f, Y, VizSoftBorder);
 	Y += 5.0f;
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("STAGES   total dV %.0f m/s"), V.TotalDeltaVMps), AccentCyan, 9, true);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("STAGES   total dV %.0f m/s"), V.TotalDeltaVMps), VizAccentCyan, 9, true);
 	Y += 15.0f;
 	for (const FCosmVizStageRow& Row : V.Stages)
 	{
@@ -899,12 +899,12 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 		{
 			P.Box(8.0f, Y - 1.0f, P.W - 16.0f, 19.0f, FLinearColor(0.03f, 0.085f, 0.125f, 0.9f));
 		}
-		P.TextAt(12.0f, Y, FString::Printf(TEXT("S%d%s"), Row.Stage, Row.bCurrent ? TEXT("*") : TEXT(" ")), Row.bCurrent ? AccentCyan : TextDim, 8, Row.bCurrent, 36.0f);
-		P.TextAt(46.0f, Y, FString::Printf(TEXT("fuel %.0f/%.0f"), Row.FuelKg, Row.CapacityKg), TextMain, 8, false, 142.0f);
-		P.TextAt(186.0f, Y, FString::Printf(TEXT("T %.0f kN  x%d"), Row.ThrustN / 1000.0, Row.Engines), TextDim, 8, false, 108.0f);
-		P.TextAt(294.0f, Y, FString::Printf(TEXT("Isp %.0f"), Row.IspSec), TextDim, 8, false, 66.0f);
-		P.TextRight(P.W - 12.0f, Y, FString::Printf(TEXT("dV %.0f m/s"), Row.DeltaVMps), Row.bCurrent ? AccentCyan : TextMain, 8, Row.bCurrent, 110.0f);
-		P.Bar(46.0f, Y + 12.0f, 230.0f, 3.0f, FuelFrac, FuelFrac < 0.05f ? AccentRed : AccentGreen);
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("S%d%s"), Row.Stage, Row.bCurrent ? TEXT("*") : TEXT(" ")), Row.bCurrent ? VizAccentCyan : VizTextDim, 8, Row.bCurrent, 36.0f);
+		P.TextAt(46.0f, Y, FString::Printf(TEXT("fuel %.0f/%.0f"), Row.FuelKg, Row.CapacityKg), VizTextMain, 8, false, 142.0f);
+		P.TextAt(186.0f, Y, FString::Printf(TEXT("T %.0f kN  x%d"), Row.ThrustN / 1000.0, Row.Engines), VizTextDim, 8, false, 108.0f);
+		P.TextAt(294.0f, Y, FString::Printf(TEXT("Isp %.0f"), Row.IspSec), VizTextDim, 8, false, 66.0f);
+		P.TextRight(P.W - 12.0f, Y, FString::Printf(TEXT("dV %.0f m/s"), Row.DeltaVMps), Row.bCurrent ? VizAccentCyan : VizTextMain, 8, Row.bCurrent, 110.0f);
+		P.Bar(46.0f, Y + 12.0f, 230.0f, 3.0f, FuelFrac, FuelFrac < 0.05f ? VizAccentRed : VizAccentGreen);
 		Y += 20.0f;
 	}
 	Y = FMath::Max(Y + 4.0f, 532.0f);
@@ -913,8 +913,8 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 	float MinX = -120.0f;
 	if (!S.Series.AltitudeM.IsEmpty()) { MinX = FMath::Min(MinX, static_cast<float>(S.Series.AltitudeM[0].X)); }
 	const float HalfW = (P.W - 32.0f) * 0.5f;
-	P.Sparkline(12.0f, Y, HalfW, 42.0f, S.Series.AltitudeM, MinX, 0.0f, 0.0f, 1.0f, AccentCyan, TEXT("ALTITUDE  [m]"));
-	P.Sparkline(20.0f + HalfW, Y, HalfW, 42.0f, S.Series.SpeedMps, MinX, 0.0f, 0.0f, 1.0f, AccentGreen, TEXT("ORBITAL SPEED  [m/s]"));
+	P.Sparkline(12.0f, Y, HalfW, 42.0f, S.Series.AltitudeM, MinX, 0.0f, 0.0f, 1.0f, VizAccentCyan, TEXT("ALTITUDE  [m]"));
+	P.Sparkline(20.0f + HalfW, Y, HalfW, 42.0f, S.Series.SpeedMps, MinX, 0.0f, 0.0f, 1.0f, VizAccentGreen, TEXT("ORBITAL SPEED  [m/s]"));
 	Y += 46.0f;
 
 	// Alarms / export footer.
@@ -922,13 +922,13 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 	for (const FCosmVizAlarm& Alarm : V.Alarms)
 	{
 		if (AlarmRow >= 2 || Y > P.H - 34.0f) { break; }
-		const FLinearColor Color = Alarm.Severity >= 2 ? AccentRed : (Alarm.Severity == 1 ? AccentYellow : TextDim);
+		const FLinearColor Color = Alarm.Severity >= 2 ? VizAccentRed : (Alarm.Severity == 1 ? VizAccentYellow : VizTextDim);
 		P.Box(12.0f, Y + 1.0f, 4.0f, 11.0f, Color);
 		P.TextAt(22.0f, Y, Alarm.Text, Color, 8, true, P.W - 36.0f);
 		Y += 16.0f;
 		++AlarmRow;
 	}
-	P.TextAt(12.0f, P.H - 20.0f, FString::Printf(TEXT("%s   %d samples"), *V.ExportText, S.TelemetrySampleCount), TextFaint, 7, false, P.W - 24.0f);
+	P.TextAt(12.0f, P.H - 20.0f, FString::Printf(TEXT("%s   %d samples"), *V.ExportText, S.TelemetrySampleCount), VizTextFaint, 7, false, P.W - 24.0f);
 }
 
 // --------------------------------------------------------------------------- ORBIT
@@ -938,26 +938,26 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 	const FCosmVizOrbit& O = S.Orbit;
 	if (!O.bValid)
 	{
-		P.TextAt(14.0f, 40.0f, TEXT("NO ORBIT DATA"), TextDim, 11, true);
+		P.TextAt(14.0f, 40.0f, TEXT("NO ORBIT DATA"), VizTextDim, 11, true);
 		return;
 	}
 	float Y = 36.0f;
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("%s ORBIT   [%s]   e %.3f   i %.1f deg"), *O.BodyName, O.bBound ? TEXT("BOUND") : TEXT("HYPERBOLIC"), O.E, O.IncDeg), TextMain, 10, true, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("%s ORBIT   [%s]   e %.3f   i %.1f deg"), *O.BodyName, O.bBound ? TEXT("BOUND") : TEXT("HYPERBOLIC"), O.E, O.IncDeg), VizTextMain, 10, true, P.W - 24.0f);
 	Y += 16.0f;
 	if (O.bBound)
 	{
-		P.TextAt(12.0f, Y, FString::Printf(TEXT("a %.0f km   Ap %.0f km   Pe %.0f km   P %s"), O.A / 1000.0, O.ApAltM / 1000.0, O.PeAltM / 1000.0, *VizDurationShort(O.PeriodSec)), TextDim, 8, false, P.W - 24.0f);
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("a %.0f km   Ap %.0f km   Pe %.0f km   P %s"), O.A / 1000.0, O.ApAltM / 1000.0, O.PeAltM / 1000.0, *VizDurationShort(O.PeriodSec)), VizTextDim, 8, false, P.W - 24.0f);
 	}
 	else
 	{
-		P.TextAt(12.0f, Y, FString::Printf(TEXT("a %.0f km   e %.3f   Pe %.0f km"), O.A / 1000.0, O.E, O.PeAltM / 1000.0), TextDim, 8, false, P.W - 24.0f);
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("a %.0f km   e %.3f   Pe %.0f km"), O.A / 1000.0, O.E, O.PeAltM / 1000.0), VizTextDim, 8, false, P.W - 24.0f);
 	}
 	Y += 14.0f;
 	P.TextAt(12.0f, Y, FString::Printf(TEXT("RAAN %.1f  ARG %.1f  NU %.1f  V %.0f m/s  Vc %.0f  esc dV %+.0f m/s"),
-		O.RaanDeg, O.ArgPeDeg, FMath::RadiansToDegrees(O.NuRad), O.SpeedMps, O.CircularSpeedMps, O.EscapeDeltaVMps), TextDim, 8, false, P.W - 24.0f);
+		O.RaanDeg, O.ArgPeDeg, FMath::RadiansToDegrees(O.NuRad), O.SpeedMps, O.CircularSpeedMps, O.EscapeDeltaVMps), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 14.0f;
 	P.TextAt(12.0f, Y, FString::Printf(TEXT("T-AP %s   T-PE %s   alt %.1f km   mode %s"),
-		O.bBound ? *VizTMinus(O.TimeToApSec) : TEXT("--"), *VizTMinus(O.TimeToPeSec), (O.RadiusM - O.SurfaceRadiusM) / 1000.0, *O.ModeText), TextDim, 8, false, P.W - 24.0f);
+		O.bBound ? *VizTMinus(O.TimeToApSec) : TEXT("--"), *VizTMinus(O.TimeToPeSec), (O.RadiusM - O.SurfaceRadiusM) / 1000.0, *O.ModeText), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 18.0f;
 
 	// 2D orbit plot (left).
@@ -965,8 +965,8 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 	const float PlotY = Y;
 	const float PlotW = 332.0f;
 	const float PlotH = 300.0f;
-	P.Box(PlotX, PlotY, PlotW, PlotH, TrackColor);
-	P.Frame(PlotX, PlotY, PlotW, PlotH, SoftBorder, 1.0f);
+	P.Box(PlotX, PlotY, PlotW, PlotH, VizTrackColor);
+	P.Frame(PlotX, PlotY, PlotW, PlotH, VizSoftBorder, 1.0f);
 	const float Cx = PlotX + PlotW * 0.5f;
 	const float Cy = PlotY + PlotH * 0.5f;
 	double MaxR = FMath::Max(O.SurfaceRadiusM + O.AtmoTopM, 1.0);
@@ -1032,8 +1032,8 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 	}
 	DrawTrail(O.TrackPointsRelM, FLinearColor(0.55f, 0.62f, 0.72f, 0.75f), 1.0f);
 	DrawOrbit(O.TargetPointsRelM, FLinearColor(0.85f, 0.42f, 0.35f, 0.85f), 1.3f);
-	DrawOrbit(O.CurrentPointsRelM, AccentCyan, 2.0f);
-	DrawOrbit(O.ResultPointsRelM, AccentYellow, 1.8f);
+	DrawOrbit(O.CurrentPointsRelM, VizAccentCyan, 2.0f);
+	DrawOrbit(O.ResultPointsRelM, VizAccentYellow, 1.8f);
 	// Ap / Pe markers along the periapsis axis.
 	if (O.bBound && O.A > 0.0)
 	{
@@ -1041,10 +1041,10 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 		const FVector ApPos = -O.PlaneP * (O.A * (1.0 + O.E));
 		const FVector2d PeS = ToScreen(PePos);
 		const FVector2d ApS = ToScreen(ApPos);
-		P.Box(static_cast<float>(PeS.X) - 3.0f, static_cast<float>(PeS.Y) - 3.0f, 6.0f, 6.0f, AccentGreen);
-		P.Box(static_cast<float>(ApS.X) - 3.0f, static_cast<float>(ApS.Y) - 3.0f, 6.0f, 6.0f, AccentOrange);
-		P.TextAt(static_cast<float>(PeS.X) + 5.0f, static_cast<float>(PeS.Y) - 5.0f, TEXT("Pe"), AccentGreen, 7, true, 30.0f);
-		P.TextAt(static_cast<float>(ApS.X) + 5.0f, static_cast<float>(ApS.Y) - 5.0f, TEXT("Ap"), AccentOrange, 7, true, 30.0f);
+		P.Box(static_cast<float>(PeS.X) - 3.0f, static_cast<float>(PeS.Y) - 3.0f, 6.0f, 6.0f, VizAccentGreen);
+		P.Box(static_cast<float>(ApS.X) - 3.0f, static_cast<float>(ApS.Y) - 3.0f, 6.0f, 6.0f, VizAccentOrange);
+		P.TextAt(static_cast<float>(PeS.X) + 5.0f, static_cast<float>(PeS.Y) - 5.0f, TEXT("Pe"), VizAccentGreen, 7, true, 30.0f);
+		P.TextAt(static_cast<float>(ApS.X) + 5.0f, static_cast<float>(ApS.Y) - 5.0f, TEXT("Ap"), VizAccentOrange, 7, true, 30.0f);
 	}
 	// Vessel, node, target markers.
 	{
@@ -1052,25 +1052,25 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 		const FVector VPos = (O.PlaneP * FMath::Cos(O.NuRad) + O.PlaneQ * FMath::Sin(O.NuRad)) * O.RadiusM;
 		const FVector2d VScreen = ToScreen(VPos);
 		P.Box(static_cast<float>(VScreen.X) - 3.5f, static_cast<float>(VScreen.Y) - 3.5f, 7.0f, 7.0f, FLinearColor::White);
-		P.Frame(static_cast<float>(VScreen.X) - 5.0f, static_cast<float>(VScreen.Y) - 5.0f, 10.0f, 10.0f, AccentCyan, 1.0f);
+		P.Frame(static_cast<float>(VScreen.X) - 5.0f, static_cast<float>(VScreen.Y) - 5.0f, 10.0f, 10.0f, VizAccentCyan, 1.0f);
 		if (O.bHasNodePos)
 		{
 			const FVector2d NS = ToScreen(O.NodePosRelM);
-			P.Box(static_cast<float>(NS.X) - 4.0f, static_cast<float>(NS.Y) - 4.0f, 8.0f, 8.0f, AccentPurple);
-			P.TextAt(static_cast<float>(NS.X) + 6.0f, static_cast<float>(NS.Y) - 5.0f, TEXT("NODE"), AccentPurple, 7, true, 40.0f);
+			P.Box(static_cast<float>(NS.X) - 4.0f, static_cast<float>(NS.Y) - 4.0f, 8.0f, 8.0f, VizAccentPurple);
+			P.TextAt(static_cast<float>(NS.X) + 6.0f, static_cast<float>(NS.Y) - 5.0f, TEXT("NODE"), VizAccentPurple, 7, true, 40.0f);
 		}
 		if (O.bHasTarget)
 		{
 			const FVector2d TS = ToScreen(O.TargetRelM);
-			P.Box(static_cast<float>(TS.X) - 4.0f, static_cast<float>(TS.Y) - 4.0f, 8.0f, 8.0f, AccentRed);
+			P.Box(static_cast<float>(TS.X) - 4.0f, static_cast<float>(TS.Y) - 4.0f, 8.0f, 8.0f, VizAccentRed);
 		}
 	}
-	P.TextAt(PlotX + 6.0f, PlotY + PlotH - 14.0f, FString::Printf(TEXT("PLOT R %.0f km"), MaxR / 1000.0), TextFaint, 7, false, 180.0f);
+	P.TextAt(PlotX + 6.0f, PlotY + PlotH - 14.0f, FString::Printf(TEXT("PLOT R %.0f km"), MaxR / 1000.0), VizTextFaint, 7, false, 180.0f);
 
 	// Right column: altitude profile, ground track.
 	const float ColX = PlotX + PlotW + 12.0f;
 	const float ColW = P.W - ColX - 12.0f;
-	P.TextAt(ColX, PlotY, TEXT("ALTITUDE PROFILE  [s vs m]"), TextDim, 8, true, ColW);
+	P.TextAt(ColX, PlotY, TEXT("ALTITUDE PROFILE  [s vs m]"), VizTextDim, 8, true, ColW);
 	float MinT = -120.0f, MaxT = 60.0f;
 	if (!S.Series.AltitudeM.IsEmpty())
 	{
@@ -1079,7 +1079,7 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 	}
 	const float ProfY = PlotY + 16.0f;
 	const float ProfH = 126.0f;
-	P.Sparkline(ColX, ProfY, ColW, ProfH, S.Series.AltitudeM, MinT, MaxT, 0.0f, 1.0f, AccentCyan, TEXT("ALT"), false);
+	P.Sparkline(ColX, ProfY, ColW, ProfH, S.Series.AltitudeM, MinT, MaxT, 0.0f, 1.0f, VizAccentCyan, TEXT("ALT"), false);
 	// Atmosphere / safe-warp lines projected into the profile.
 	{
 		float MaxAlt = 1.0f;
@@ -1098,12 +1098,12 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 	// Ground track plot.
 	const float GtY = ProfY + ProfH + 12.0f;
 	const float GtH = 130.0f;
-	P.TextAt(ColX, GtY, TEXT("GROUND TRACK  [lat vs lon]"), TextDim, 8, true, ColW);
-	P.Box(ColX, GtY + 16.0f, ColW, GtH, TrackColor);
-	P.Frame(ColX, GtY + 16.0f, ColW, GtH, SoftBorder, 1.0f);
+	P.TextAt(ColX, GtY, TEXT("GROUND TRACK  [lat vs lon]"), VizTextDim, 8, true, ColW);
+	P.Box(ColX, GtY + 16.0f, ColW, GtH, VizTrackColor);
+	P.Frame(ColX, GtY + 16.0f, ColW, GtH, VizSoftBorder, 1.0f);
 	const float Gx = ColX + 2.0f, Gy = GtY + 18.0f, Gw = ColW - 4.0f, Gh = GtH - 4.0f;
-	P.Box(Gx, Gy + Gh * 0.5f, Gw, 1.0f, SoftBorder * 0.7f);
-	P.Box(Gx + Gw * 0.5f, Gy, 1.0f, Gh, SoftBorder * 0.7f);
+	P.Box(Gx, Gy + Gh * 0.5f, Gw, 1.0f, VizSoftBorder * 0.7f);
+	P.Box(Gx + Gw * 0.5f, Gy, 1.0f, Gh, VizSoftBorder * 0.7f);
 	if (O.GroundLatLon.Num() > 1)
 	{
 		TArray<FVector2d> PastPts, FutPts;
@@ -1115,9 +1115,9 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 			(I <= O.GroundNowIndex ? PastPts : FutPts).Add(FVector2d(Px, Py));
 		}
 		P.Polyline(PastPts, FLinearColor(0.75f, 0.80f, 0.90f, 0.8f), 1.2f);
-		P.Polyline(FutPts, AccentGreen, 1.5f);
+		P.Polyline(FutPts, VizAccentGreen, 1.5f);
 	}
-	P.TextAt(Gx + 4.0f, Gy + Gh - 11.0f, FString::Printf(TEXT("LAT %+.1f  LON %+.1f"), O.CurrentLatDeg, O.CurrentLonDeg), TextDim, 7, false, Gw - 8.0f);
+	P.TextAt(Gx + 4.0f, Gy + Gh - 11.0f, FString::Printf(TEXT("LAT %+.1f  LON %+.1f"), O.CurrentLatDeg, O.CurrentLonDeg), VizTextDim, 7, false, Gw - 8.0f);
 
 	// Overlay chips + upcoming schedule.
 	const float ChipsY = PlotY + PlotH + 8.0f;
@@ -1125,24 +1125,24 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 		ECosmMapOverlay::TransferArcs, ECosmMapOverlay::Trail, ECosmMapOverlay::GroundTrack, ECosmMapOverlay::SoiRings,
 		ECosmMapOverlay::TargetVectors, ECosmMapOverlay::DockPorts });
 	float SY = ChipsY + 24.0f;
-	P.TextAt(12.0f, SY, TEXT("UPCOMING"), AccentCyan, 8, true, 100.0f);
+	P.TextAt(12.0f, SY, TEXT("UPCOMING"), VizAccentCyan, 8, true, 100.0f);
 	SY += 14.0f;
 	int32 Shown = 0;
 	for (const FCosmVizEvent& Ev : O.Schedule)
 	{
 		if (Shown >= 6 || SY > P.H - 20.0f) { break; }
 		const double Dt = Ev.EpochSec - S.Vessel.EpochSec;
-		P.TextAt(12.0f, SY, VizTMinus(Dt), AccentYellow, 8, true, 78.0f);
-		P.TextAt(96.0f, SY, Ev.Kind, TextDim, 8, false, 92.0f);
-		P.TextAt(192.0f, SY, Ev.Text, TextMain, 8, false, P.W - 204.0f);
+		P.TextAt(12.0f, SY, VizTMinus(Dt), VizAccentYellow, 8, true, 78.0f);
+		P.TextAt(96.0f, SY, Ev.Kind, VizTextDim, 8, false, 92.0f);
+		P.TextAt(192.0f, SY, Ev.Text, VizTextMain, 8, false, P.W - 204.0f);
 		SY += 16.0f;
 		++Shown;
 	}
 	if (Shown == 0)
 	{
-		P.TextAt(12.0f, SY, TEXT("No upcoming orbital events"), TextFaint, 8);
+		P.TextAt(12.0f, SY, TEXT("No upcoming orbital events"), VizTextFaint, 8);
 	}
-	P.TextAt(P.W - 200.0f, P.H - 18.0f, FString::Printf(TEXT("%s  %d samples"), *S.TelemetryExportText, S.TelemetrySampleCount), TextFaint, 7, false, 188.0f);
+	P.TextAt(P.W - 200.0f, P.H - 18.0f, FString::Printf(TEXT("%s  %d samples"), *S.TelemetryExportText, S.TelemetrySampleCount), VizTextFaint, 7, false, 188.0f);
 }
 
 // --------------------------------------------------------------------------- MANEUVER
@@ -1154,20 +1154,20 @@ void SCosmVizPanelWidget::PaintManeuver(FCosmVizPaint& P, const FCosmVisualizati
 	float Y = 36.0f;
 	if (!M.bHasNode)
 	{
-		P.TextAt(14.0f, Y, TEXT("NO MANEUVER NODE"), TextDim, 11, true);
+		P.TextAt(14.0f, Y, TEXT("NO MANEUVER NODE"), VizTextDim, 11, true);
 		Y += 22.0f;
-		P.TextAt(14.0f, Y, TEXT("Map (M): click the orbit or preview to place a node."), TextDim, 8, false, P.W - 24.0f);
+		P.TextAt(14.0f, Y, TEXT("Map (M): click the orbit or preview to place a node."), VizTextDim, 8, false, P.W - 24.0f);
 		Y += 15.0f;
-		P.TextAt(14.0f, Y, TEXT("Drag the PRO / NRM / RAD handles on the node to tune dV."), TextDim, 8, false, P.W - 24.0f);
+		P.TextAt(14.0f, Y, TEXT("Drag the PRO / NRM / RAD handles on the node to tune dV."), VizTextDim, 8, false, P.W - 24.0f);
 		Y += 15.0f;
-		P.TextAt(14.0f, Y, TEXT("Handle sensitivity follows map zoom; Shift x0.1, Ctrl x0.01."), TextDim, 8, false, P.W - 24.0f);
+		P.TextAt(14.0f, Y, TEXT("Handle sensitivity follows map zoom; Shift x0.1, Ctrl x0.01."), VizTextDim, 8, false, P.W - 24.0f);
 		Y += 22.0f;
 	}
 	else
 	{
 		// Node chain.
 		P.TextAt(12.0f, Y, FString::Printf(TEXT("NODES  %d   step %.1f m/s  %s"), M.Nodes.Num(),
-			PC ? PC->GetManeuverStepMps() : 50.0, TEXT("(Shift x0.1  Ctrl x0.01)")), AccentPurple, 9, true, P.W - 24.0f);
+			PC ? PC->GetManeuverStepMps() : 50.0, TEXT("(Shift x0.1  Ctrl x0.01)")), VizAccentPurple, 9, true, P.W - 24.0f);
 		Y += 16.0f;
 		for (int32 I = 0; I < M.Nodes.Num() && I < 4; ++I)
 		{
@@ -1178,72 +1178,72 @@ void SCosmVizPanelWidget::PaintManeuver(FCosmVizPaint& P, const FCosmVisualizati
 			{
 				P.Box(8.0f, Y - 1.0f, P.W - 16.0f, 18.0f, FLinearColor(0.05f, 0.06f, 0.15f, 0.95f));
 			}
-			P.TextAt(12.0f, Y, FString::Printf(TEXT("#%d%s"), I + 1, bSelected ? TEXT("*") : TEXT(" ")), bSelected ? AccentCyan : TextDim, 8, bSelected, 34.0f);
+			P.TextAt(12.0f, Y, FString::Printf(TEXT("#%d%s"), I + 1, bSelected ? TEXT("*") : TEXT(" ")), bSelected ? VizAccentCyan : VizTextDim, 8, bSelected, 34.0f);
 			P.TextAt(48.0f, Y, FString::Printf(TEXT("%s  dV %.1f  (P %.1f N %.1f R %.1f)"), *VizTMinus(Dt),
-				Node.DeltaVMps.Size(), Node.ProgradeMps, Node.NormalMps, Node.RadialMps), TextMain, 8, false, P.W - 64.0f);
+				Node.DeltaVMps.Size(), Node.ProgradeMps, Node.NormalMps, Node.RadialMps), VizTextMain, 8, false, P.W - 64.0f);
 			Y += 20.0f;
 		}
 		Y += 2.0f;
-		P.Line(12.0f, Y, P.W - 12.0f, Y, SoftBorder);
+		P.Line(12.0f, Y, P.W - 12.0f, Y, VizSoftBorder);
 		Y += 6.0f;
 		P.TextAt(12.0f, Y, FString::Printf(TEXT("SELECTED #%d   dV %.1f m/s   P %+.1f   N %+.1f   R %+.1f"),
-			M.SelectedStage + 1, M.SelectedTotalDvMps, M.SelectedProgradeMps, M.SelectedNormalMps, M.SelectedRadialMps), TextMain, 10, true, P.W - 24.0f);
+			M.SelectedStage + 1, M.SelectedTotalDvMps, M.SelectedProgradeMps, M.SelectedNormalMps, M.SelectedRadialMps), VizTextMain, 10, true, P.W - 24.0f);
 		Y += 18.0f;
 		P.TextAt(12.0f, Y, FString::Printf(TEXT("burn %.1f s   lead %.1f s   ignition %s   %s"),
-			M.BurnSec, M.BurnLeadSec, *VizTMinus(M.BurnCountdownSec), *M.SelectedStatus), TextDim, 8, false, P.W - 24.0f);
+			M.BurnSec, M.BurnLeadSec, *VizTMinus(M.BurnCountdownSec), *M.SelectedStatus), VizTextDim, 8, false, P.W - 24.0f);
 		Y += 15.0f;
 		if (M.bResultBound)
 		{
 			P.TextAt(12.0f, Y, FString::Printf(TEXT("RESULT ORBIT   Ap %.0f km   Pe %.0f km   e %.3f   i %.1f deg   P %s"),
 				M.ResultApAltM / 1000.0, M.ResultPeAltM / 1000.0, M.ResultEcc, M.ResultIncDeg, *VizDurationShort(M.ResultPeriodSec)),
-				AccentYellow, 8, false, P.W - 24.0f);
+				VizAccentYellow, 8, false, P.W - 24.0f);
 		}
 		else
 		{
-			P.TextAt(12.0f, Y, TEXT("RESULT ORBIT   UNBOUND / ESCAPE"), AccentOrange, 8, true, P.W - 24.0f);
+			P.TextAt(12.0f, Y, TEXT("RESULT ORBIT   UNBOUND / ESCAPE"), VizAccentOrange, 8, true, P.W - 24.0f);
 		}
 		Y += 16.0f;
 		P.TextAt(12.0f, Y, FString::Printf(TEXT("AVAILABLE dV %.0f m/s (stage %.0f)   budget used %.0f%%"),
 			M.AvailableDvMps, M.CurrentStageDvMps,
-			M.AvailableDvMps > 0.0 ? 100.0 * M.SelectedTotalDvMps / M.AvailableDvMps : 0.0), TextDim, 8, false, P.W - 24.0f);
+			M.AvailableDvMps > 0.0 ? 100.0 * M.SelectedTotalDvMps / M.AvailableDvMps : 0.0), VizTextDim, 8, false, P.W - 24.0f);
 		Y += 11.0f;
 		P.Bar(12.0f, Y, P.W - 24.0f, 5.0f, BarFraction(M.SelectedTotalDvMps, M.AvailableDvMps),
-			M.SelectedTotalDvMps > M.AvailableDvMps ? AccentRed : AccentGreen);
+			M.SelectedTotalDvMps > M.AvailableDvMps ? VizAccentRed : VizAccentGreen);
 		Y += 14.0f;
 
 		// Burn execution.
 		if (M.bBurnActive || M.bBurnWaiting || M.bBurnAligning)
 		{
 			const TCHAR* State = M.bBurnActive ? TEXT("BURNING") : (M.bBurnWaiting ? TEXT("ARMED / WAITING") : TEXT("ALIGNING"));
-			const FLinearColor StateColor = M.bBurnActive ? AccentOrange : AccentYellow;
+			const FLinearColor StateColor = M.bBurnActive ? VizAccentOrange : VizAccentYellow;
 			P.Box(8.0f, Y - 2.0f, P.W - 16.0f, 62.0f, FLinearColor(0.04f, 0.035f, 0.015f, 0.9f));
 			P.TextAt(12.0f, Y, FString::Printf(TEXT("%s   target %.1f m/s   delivered %.1f m/s   %s"),
 				State, M.BurnTargetDvMps, M.BurnProgressMps, *VizTMinus(M.BurnCountdownSec)), StateColor, 8, true, P.W - 24.0f);
 			Y += 15.0f;
-			P.Bar(12.0f, Y, P.W - 24.0f, 9.0f, BarFraction(M.BurnProgressMps, M.BurnTargetDvMps), AccentOrange);
+			P.Bar(12.0f, Y, P.W - 24.0f, 9.0f, BarFraction(M.BurnProgressMps, M.BurnTargetDvMps), VizAccentOrange);
 			Y += 14.0f;
 			P.TextAt(12.0f, Y, FString::Printf(TEXT("throttle cmd %s  actual %.0f%%   attitude err %.1f deg   ETA %s   auto=%d"),
 				M.CommandThrottle >= 0.0 ? *FString::Printf(TEXT("%.0f%%"), 100.0 * M.CommandThrottle) : TEXT("manual"),
 				100.0 * M.ActualThrottle, M.bHasAttitudeError ? M.AttitudeErrorDeg : -1.0,
-				*VizDurationShort(M.BurnRemainingSec), M.bBurnAuto ? 1 : 0), TextDim, 8, false, P.W - 24.0f);
+				*VizDurationShort(M.BurnRemainingSec), M.bBurnAuto ? 1 : 0), VizTextDim, 8, false, P.W - 24.0f);
 			Y += 18.0f;
 		}
 	}
 	// Transfer candidate / active plan summary.
 	if (M.bHasCandidate)
 	{
-		P.Box(8.0f, Y, P.W - 16.0f, 46.0f, PanelBgAlt);
-		P.TextAt(14.0f, Y + 3.0f, M.CandidateTitle, AccentCyan, 8, true, P.W - 28.0f);
-		P.TextAt(14.0f, Y + 15.0f, M.CandidateSummary, TextMain, 8, false, P.W - 28.0f);
-		P.TextAt(14.0f, Y + 27.0f, M.CandidateDetail, TextDim, 8, false, P.W - 28.0f);
+		P.Box(8.0f, Y, P.W - 16.0f, 46.0f, VizPanelBgAlt);
+		P.TextAt(14.0f, Y + 3.0f, M.CandidateTitle, VizAccentCyan, 8, true, P.W - 28.0f);
+		P.TextAt(14.0f, Y + 15.0f, M.CandidateSummary, VizTextMain, 8, false, P.W - 28.0f);
+		P.TextAt(14.0f, Y + 27.0f, M.CandidateDetail, VizTextDim, 8, false, P.W - 28.0f);
 		Y += 52.0f;
 	}
 	if (M.bHasTransferPlan)
 	{
-		P.TextAt(12.0f, Y, M.TransferPlanText, AccentGreen, 8, false, P.W - 24.0f);
+		P.TextAt(12.0f, Y, M.TransferPlanText, VizAccentGreen, 8, false, P.W - 24.0f);
 		Y += 16.0f;
 	}
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("WARP %s   %s"), M.bWarpToTargetActive ? TEXT("TO NODE") : TEXT("idle"), *S.Vessel.WarpText), TextFaint, 7, false, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("WARP %s   %s"), M.bWarpToTargetActive ? TEXT("TO NODE") : TEXT("idle"), *S.Vessel.WarpText), VizTextFaint, 7, false, P.W - 24.0f);
 
 	// Footer actions.
 	const float Row1 = P.H - 62.0f;
@@ -1254,21 +1254,21 @@ void SCosmVizPanelWidget::PaintManeuver(FCosmVizPaint& P, const FCosmVisualizati
 		P.Chip(Bx, Row1, Wd, 22.0f, Label, false, Accent, EHit::Action, Act, bEnabled);
 		Bx += Wd + 4.0f;
 	};
-	Action(TEXT("NODE+"), 48.0f, ActNodePlus, AccentPurple);
-	Action(TEXT("STAGE-"), 50.0f, ActStagePrev, TextDim, M.bHasNode);
-	Action(TEXT("STAGE+"), 50.0f, ActStageNext, TextDim, M.bHasNode);
-	Action(TEXT("WARP"), 44.0f, ActWarpNode, AccentCyan, M.bHasNode);
-	Action(TEXT("AUTO BURN"), 68.0f, ActAutoBurn, AccentOrange, M.bHasNode);
-	Action(TEXT("MAN BURN"), 64.0f, ActManualBurn, AccentYellow, M.bHasNode);
-	Action(TEXT("STOP"), 40.0f, ActStopBurn, AccentRed, M.bBurnActive || M.bBurnWaiting || M.bBurnAligning);
-	Action(TEXT("CLEAR"), 46.0f, ActClearNode, AccentRed, M.bHasNode);
+	Action(TEXT("NODE+"), 48.0f, ActNodePlus, VizAccentPurple);
+	Action(TEXT("STAGE-"), 50.0f, ActStagePrev, VizTextDim, M.bHasNode);
+	Action(TEXT("STAGE+"), 50.0f, ActStageNext, VizTextDim, M.bHasNode);
+	Action(TEXT("WARP"), 44.0f, ActWarpNode, VizAccentCyan, M.bHasNode);
+	Action(TEXT("AUTO BURN"), 68.0f, ActAutoBurn, VizAccentOrange, M.bHasNode);
+	Action(TEXT("MAN BURN"), 64.0f, ActManualBurn, VizAccentYellow, M.bHasNode);
+	Action(TEXT("STOP"), 40.0f, ActStopBurn, VizAccentRed, M.bBurnActive || M.bBurnWaiting || M.bBurnAligning);
+	Action(TEXT("CLEAR"), 46.0f, ActClearNode, VizAccentRed, M.bHasNode);
 	Bx = 10.0f;
 	const FString StepLabel = FString::Printf(TEXT("STEP %.1f m/s"), PC ? PC->GetManeuverStepMps() : 50.0);
-	P.Chip(Bx, Row2, 112.0f, 22.0f, StepLabel, false, AccentYellow, EHit::Action, ActCycleStep);
+	P.Chip(Bx, Row2, 112.0f, 22.0f, StepLabel, false, VizAccentYellow, EHit::Action, ActCycleStep);
 	Bx += 116.0f;
-	P.Chip(Bx, Row2, 112.0f, 22.0f, TEXT("OPEN PLANNER F3"), false, AccentCyan, EHit::Action, ActOpenPlanner);
+	P.Chip(Bx, Row2, 112.0f, 22.0f, TEXT("OPEN PLANNER F3"), false, VizAccentCyan, EHit::Action, ActOpenPlanner);
 	Bx += 116.0f;
-	P.Chip(Bx, Row2, 54.0f, 22.0f, TEXT("MAP"), false, AccentCyan, EHit::Action, ActOpenMap);
+	P.Chip(Bx, Row2, 54.0f, 22.0f, TEXT("MAP"), false, VizAccentCyan, EHit::Action, ActOpenMap);
 }
 
 // --------------------------------------------------------------------------- NAV
@@ -1277,15 +1277,15 @@ void SCosmVizPanelWidget::PaintNav(FCosmVizPaint& P, const FCosmVisualizationSna
 {
 	const FCosmVizNav& N = S.Nav;
 	float Y = 36.0f;
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("TASK  %s   [%s]"), *N.TaskKind, *N.PhaseText), AccentGreen, 11, true, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("TASK  %s   [%s]"), *N.TaskKind, *N.PhaseText), VizAccentGreen, 11, true, P.W - 24.0f);
 	Y += 18.0f;
 	if (N.NextEventSec > 0.0)
 	{
-		P.TextAt(12.0f, Y, FString::Printf(TEXT("NEXT  %s   (%s)"), *N.NextEventText, *VizTMinus(N.NextEventSec - N.NowSec)), AccentYellow, 9, true, P.W - 24.0f);
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("NEXT  %s   (%s)"), *N.NextEventText, *VizTMinus(N.NextEventSec - N.NowSec)), VizAccentYellow, 9, true, P.W - 24.0f);
 	}
 	else
 	{
-		P.TextAt(12.0f, Y, TEXT("NEXT  no scheduled event"), TextDim, 8, false, P.W - 24.0f);
+		P.TextAt(12.0f, Y, TEXT("NEXT  no scheduled event"), VizTextDim, 8, false, P.W - 24.0f);
 	}
 	Y += 20.0f;
 
@@ -1301,11 +1301,11 @@ void SCosmVizPanelWidget::PaintNav(FCosmVizPaint& P, const FCosmVisualizationSna
 			const FCosmVizPhaseStep& Step = N.Steps[I];
 			const float X = 12.0f + I * (StepW + Gap);
 			FLinearColor Fill = FLinearColor(0.025f, 0.045f, 0.070f, 0.95f);
-			FLinearColor Border = SoftBorder;
-			FLinearColor Text = TextDim;
-			if (Step.State == 1) { Fill = FLinearColor(0.03f, 0.11f, 0.09f, 0.95f); Border = AccentGreen; Text = AccentGreen; }
+			FLinearColor Border = VizSoftBorder;
+			FLinearColor Text = VizTextDim;
+			if (Step.State == 1) { Fill = FLinearColor(0.03f, 0.11f, 0.09f, 0.95f); Border = VizAccentGreen; Text = VizAccentGreen; }
 			else if (Step.State == 2) { Fill = FLinearColor(0.03f, 0.08f, 0.05f, 0.95f); Border = FLinearColor(0.25f, 0.55f, 0.36f); Text = FLinearColor(0.55f, 0.85f, 0.65f); }
-			else if (Step.State == 3) { Border = AccentRed; Text = AccentRed; }
+			else if (Step.State == 3) { Border = VizAccentRed; Text = VizAccentRed; }
 			P.Box(X, Y, StepW, 26.0f, Fill);
 			P.Frame(X, Y, StepW, 26.0f, Border, 1.0f);
 			P.TextCenter(X, Y + 7.0f, StepW, Step.Label, Text, 7, Step.State == 1);
@@ -1323,11 +1323,11 @@ void SCosmVizPanelWidget::PaintNav(FCosmVizPaint& P, const FCosmVisualizationSna
 			Line1 = Detail.Left(Split);
 			Line2 = Detail.Mid(Split + (Detail.Mid(Split, 5) == TEXT("  |  ") ? 5 : 1));
 		}
-		P.TextAt(12.0f, Y, Line1, TextMain, 8, false, P.W - 24.0f);
+		P.TextAt(12.0f, Y, Line1, VizTextMain, 8, false, P.W - 24.0f);
 		Y += 14.0f;
 		if (!Line2.IsEmpty())
 		{
-			P.TextAt(12.0f, Y, Line2, TextMain, 8, false, P.W - 24.0f);
+			P.TextAt(12.0f, Y, Line2, VizTextMain, 8, false, P.W - 24.0f);
 			Y += 14.0f;
 		}
 	}
@@ -1335,32 +1335,32 @@ void SCosmVizPanelWidget::PaintNav(FCosmVizPaint& P, const FCosmVisualizationSna
 
 	// Recent / upcoming events columns.
 	const float ColW = (P.W - 36.0f) * 0.5f;
-	P.TextAt(12.0f, Y, TEXT("RECENT EVENTS"), AccentCyan, 8, true, ColW);
-	P.TextAt(24.0f + ColW, Y, TEXT("UPCOMING EVENTS"), AccentYellow, 8, true, ColW);
+	P.TextAt(12.0f, Y, TEXT("RECENT EVENTS"), VizAccentCyan, 8, true, ColW);
+	P.TextAt(24.0f + ColW, Y, TEXT("UPCOMING EVENTS"), VizAccentYellow, 8, true, ColW);
 	Y += 15.0f;
 	const int32 RecentStart = FMath::Max(0, N.Recent.Num() - 8);
 	for (int32 I = RecentStart; I < N.Recent.Num(); ++I)
 	{
 		const FCosmVizEvent& Ev = N.Recent[I];
 		const float Ey = Y + (I - RecentStart) * 16.0f;
-		P.TextAt(12.0f, Ey, FString::Printf(TEXT("%s  %s"), *VizDurationShort(FMath::Max(0.0, N.NowSec - Ev.EpochSec)), *Ev.Kind), Ev.bWarning ? AccentYellow : TextDim, 7, false, 100.0f);
-		P.TextAt(112.0f, Ey, Ev.Text, Ev.bWarning ? AccentYellow : TextMain, 7, false, ColW - 100.0f);
+		P.TextAt(12.0f, Ey, FString::Printf(TEXT("%s  %s"), *VizDurationShort(FMath::Max(0.0, N.NowSec - Ev.EpochSec)), *Ev.Kind), Ev.bWarning ? VizAccentYellow : VizTextDim, 7, false, 100.0f);
+		P.TextAt(112.0f, Ey, Ev.Text, Ev.bWarning ? VizAccentYellow : VizTextMain, 7, false, ColW - 100.0f);
 	}
 	for (int32 I = 0; I < N.Upcoming.Num() && I < 6; ++I)
 	{
 		const FCosmVizEvent& Ev = N.Upcoming[I];
 		const float Ey = Y + I * 16.0f;
-		P.TextAt(24.0f + ColW, Ey, VizTMinus(Ev.EpochSec - N.NowSec), AccentYellow, 7, true, 70.0f);
-		P.TextAt(24.0f + ColW + 72.0f, Ey, Ev.Kind, TextDim, 7, false, 88.0f);
-		P.TextAt(24.0f + ColW + 162.0f, Ey, Ev.Text, TextMain, 7, false, ColW - 162.0f);
+		P.TextAt(24.0f + ColW, Ey, VizTMinus(Ev.EpochSec - N.NowSec), VizAccentYellow, 7, true, 70.0f);
+		P.TextAt(24.0f + ColW + 72.0f, Ey, Ev.Kind, VizTextDim, 7, false, 88.0f);
+		P.TextAt(24.0f + ColW + 162.0f, Ey, Ev.Text, VizTextMain, 7, false, ColW - 162.0f);
 	}
-	if (N.Recent.IsEmpty()) { P.TextAt(12.0f, Y, TEXT("no events yet"), TextFaint, 7, false, ColW); }
-	if (N.Upcoming.IsEmpty()) { P.TextAt(24.0f + ColW, Y, TEXT("none"), TextFaint, 7, false, ColW); }
+	if (N.Recent.IsEmpty()) { P.TextAt(12.0f, Y, TEXT("no events yet"), VizTextFaint, 7, false, ColW); }
+	if (N.Upcoming.IsEmpty()) { P.TextAt(24.0f + ColW, Y, TEXT("none"), VizTextFaint, 7, false, ColW); }
 	Y += 8 * 16.0f + 6.0f;
 
 	// Timeline strip.
-	P.Box(12.0f, Y, P.W - 24.0f, 34.0f, TrackColor);
-	P.Frame(12.0f, Y, P.W - 24.0f, 34.0f, SoftBorder, 1.0f);
+	P.Box(12.0f, Y, P.W - 24.0f, 34.0f, VizTrackColor);
+	P.Frame(12.0f, Y, P.W - 24.0f, 34.0f, VizSoftBorder, 1.0f);
 	{
 		const double Span = FMath::Max(N.TimelineEndSec - N.TimelineStartSec, 0.001);
 		auto TimeX = [&](double Epoch)
@@ -1368,38 +1368,38 @@ void SCosmVizPanelWidget::PaintNav(FCosmVizPaint& P, const FCosmVisualizationSna
 			return 16.0f + static_cast<float>(FMath::Clamp((Epoch - N.TimelineStartSec) / Span, 0.0, 1.0)) * (P.W - 32.0f);
 		};
 		const float MidY = Y + 17.0f;
-		P.Box(16.0f, MidY, P.W - 32.0f, 1.0f, SoftBorder);
+		P.Box(16.0f, MidY, P.W - 32.0f, 1.0f, VizSoftBorder);
 		for (const FCosmVizEvent& Ev : N.Timeline)
 		{
 			const float Ex = TimeX(Ev.EpochSec);
-			const FLinearColor Color = Ev.bFuture ? AccentCyan : (Ev.bWarning ? AccentYellow : TextDim);
+			const FLinearColor Color = Ev.bFuture ? VizAccentCyan : (Ev.bWarning ? VizAccentYellow : VizTextDim);
 			P.Box(Ex - 2.0f, MidY - (Ev.bFuture ? 7.0f : 4.0f), 4.0f, Ev.bFuture ? 14.0f : 8.0f, Color);
 		}
 		const float NowX = TimeX(N.NowSec);
-		P.Box(NowX - 1.0f, Y + 2.0f, 2.0f, 30.0f, AccentGreen);
-		P.TextAt(14.0f, Y + 2.0f, TEXT("PAST"), TextFaint, 7, false, 40.0f);
-		P.TextRight(P.W - 14.0f, Y + 2.0f, TEXT("FUTURE"), TextFaint, 7, false, 44.0f);
+		P.Box(NowX - 1.0f, Y + 2.0f, 2.0f, 30.0f, VizAccentGreen);
+		P.TextAt(14.0f, Y + 2.0f, TEXT("PAST"), VizTextFaint, 7, false, 40.0f);
+		P.TextRight(P.W - 14.0f, Y + 2.0f, TEXT("FUTURE"), VizTextFaint, 7, false, 44.0f);
 	}
 	Y += 42.0f;
 
 	// Navigation info block.
-	P.Line(12.0f, Y, P.W - 12.0f, Y, SoftBorder);
+	P.Line(12.0f, Y, P.W - 12.0f, Y, VizSoftBorder);
 	Y += 5.0f;
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("NAV TARGET  %s"), *N.NavTargetText), TextMain, 8, false, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("NAV TARGET  %s"), *N.NavTargetText), VizTextMain, 8, false, P.W - 24.0f);
 	Y += 14.0f;
 	if (N.bHasPhaseAngle)
 	{
 		P.TextAt(12.0f, Y, FString::Printf(TEXT("PHASE ANGLE  %.1f deg   required %.1f deg   error %+.1f deg"),
-			N.PhaseAngleDeg, N.RequiredPhaseDeg, N.PhaseAngleDeg - N.RequiredPhaseDeg), AccentCyan, 8, false, P.W - 24.0f);
+			N.PhaseAngleDeg, N.RequiredPhaseDeg, N.PhaseAngleDeg - N.RequiredPhaseDeg), VizAccentCyan, 8, false, P.W - 24.0f);
 		Y += 14.0f;
 	}
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("SIGNAL  %s"), *N.SignalText), TextDim, 8, false, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("SIGNAL  %s"), *N.SignalText), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 14.0f;
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("WARP  %s"), *N.WarpText), TextDim, 8, false, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("WARP  %s"), *N.WarpText), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 14.0f;
 	if (!N.RouteText.IsEmpty())
 	{
-		P.TextAt(12.0f, Y, FString::Printf(TEXT("ROUTE  %s"), *N.RouteText), TextDim, 8, false, P.W - 24.0f);
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("ROUTE  %s"), *N.RouteText), VizTextDim, 8, false, P.W - 24.0f);
 		Y += 14.0f;
 	}
 	if (!N.AutoStatus.IsEmpty())
@@ -1411,14 +1411,14 @@ void SCosmVizPanelWidget::PaintNav(FCosmVizPaint& P, const FCosmVisualizationSna
 			FString Line = Rest;
 			if (Rest.FindChar(TEXT('\n'), Split)) { Line = Rest.Left(Split); Rest = Rest.Mid(Split + 1); }
 			else { Rest.Reset(); }
-			P.TextAt(12.0f, Y, Line, TextFaint, 7, false, P.W - 24.0f);
+			P.TextAt(12.0f, Y, Line, VizTextFaint, 7, false, P.W - 24.0f);
 			Y += 12.0f;
 		}
 	}
 	float Bx = 10.0f;
-	P.Chip(Bx, P.H - 30.0f, 74.0f, 22.0f, TEXT("OPEN MAP"), false, AccentCyan, EHit::Action, ActOpenMap);
+	P.Chip(Bx, P.H - 30.0f, 74.0f, 22.0f, TEXT("OPEN MAP"), false, VizAccentCyan, EHit::Action, ActOpenMap);
 	Bx += 78.0f;
-	P.Chip(Bx, P.H - 30.0f, 112.0f, 22.0f, TEXT("OPEN PLANNER F3"), false, AccentCyan, EHit::Action, ActOpenPlanner);
+	P.Chip(Bx, P.H - 30.0f, 112.0f, 22.0f, TEXT("OPEN PLANNER F3"), false, VizAccentCyan, EHit::Action, ActOpenPlanner);
 }
 
 // --------------------------------------------------------------------------- RENDEZVOUS
@@ -1430,24 +1430,24 @@ void SCosmVizPanelWidget::PaintRendezvous(FCosmVizPaint& P, const FCosmVisualiza
 	float Y = 36.0f;
 	if (!R.bHasTarget)
 	{
-		P.TextAt(14.0f, Y, TEXT("NO VESSEL TARGET"), TextDim, 11, true);
+		P.TextAt(14.0f, Y, TEXT("NO VESSEL TARGET"), VizTextDim, 11, true);
 		Y += 22.0f;
-		P.TextAt(14.0f, Y, TEXT("Click a nearby vessel below or select one in the map (M)."), TextDim, 8, false, P.W - 24.0f);
+		P.TextAt(14.0f, Y, TEXT("Click a nearby vessel below or select one in the map (M)."), VizTextDim, 8, false, P.W - 24.0f);
 		Y += 22.0f;
-		P.TextAt(14.0f, Y, TEXT("NEARBY VESSELS"), AccentYellow, 8, true, P.W - 24.0f);
+		P.TextAt(14.0f, Y, TEXT("NEARBY VESSELS"), VizAccentYellow, 8, true, P.W - 24.0f);
 		Y += 16.0f;
 		if (R.Options.IsEmpty())
 		{
-			P.TextAt(14.0f, Y, TEXT("No other vessel in this SOI"), TextFaint, 8);
+			P.TextAt(14.0f, Y, TEXT("No other vessel in this SOI"), VizTextFaint, 8);
 		}
 		for (const FCosmVizRendezvous::FTargetOption& Opt : R.Options)
 		{
 			const bool bHover = P.Hover(12.0f, Y, P.W - 24.0f, 24.0f);
 			P.Box(12.0f, Y, P.W - 24.0f, 24.0f, bHover ? FLinearColor(0.06f, 0.11f, 0.17f, 0.98f) : FLinearColor(0.022f, 0.040f, 0.066f, 0.95f));
-			P.Frame(12.0f, Y, P.W - 24.0f, 24.0f, SoftBorder, 1.0f);
-			P.TextAt(20.0f, Y + 5.0f, Opt.Name, TextMain, 9, true, 190.0f);
-			P.TextAt(220.0f, Y + 6.0f, FormatDistance(Opt.DistanceM), AccentYellow, 8, false, 120.0f);
-			P.TextRight(P.W - 20.0f, Y + 6.0f, Opt.State, TextDim, 8, false, 110.0f);
+			P.Frame(12.0f, Y, P.W - 24.0f, 24.0f, VizSoftBorder, 1.0f);
+			P.TextAt(20.0f, Y + 5.0f, Opt.Name, VizTextMain, 9, true, 190.0f);
+			P.TextAt(220.0f, Y + 6.0f, FormatDistance(Opt.DistanceM), VizAccentYellow, 8, false, 120.0f);
+			P.TextRight(P.W - 20.0f, Y + 6.0f, Opt.State, VizTextDim, 8, false, 110.0f);
 			P.AddHit(12.0f, Y, P.W - 24.0f, 24.0f, EHit::TargetOption, 0, Opt.Vessel);
 			Y += 28.0f;
 		}
@@ -1456,25 +1456,25 @@ void SCosmVizPanelWidget::PaintRendezvous(FCosmVizPaint& P, const FCosmVisualiza
 	}
 
 	P.TextAt(12.0f, Y, FString::Printf(TEXT("TARGET  %s   RANGE %s   CLOSING %+.1f m/s   REL V %.1f m/s"),
-		*R.TargetName, *FormatDistance(R.RangeM), R.ClosingRateMps, R.RelSpeedMps), AccentYellow, 10, true, P.W - 24.0f);
+		*R.TargetName, *FormatDistance(R.RangeM), R.ClosingRateMps, R.RelSpeedMps), VizAccentYellow, 10, true, P.W - 24.0f);
 	Y += 17.0f;
 	P.TextAt(12.0f, Y, FString::Printf(TEXT("LVLH   along %+.0f m   radial %+.0f m   cross %+.0f m   phase %.1f deg"),
-		R.RelPosLvlhM.X, R.RelPosLvlhM.Y, R.RelPosLvlhM.Z, R.PhaseDeg), TextDim, 8, false, P.W - 24.0f);
+		R.RelPosLvlhM.X, R.RelPosLvlhM.Y, R.RelPosLvlhM.Z, R.PhaseDeg), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 14.0f;
 	if (R.bHasTca)
 	{
-		P.TextAt(12.0f, Y, FString::Printf(TEXT("TCA   %s   MISS %s"), *VizTMinus(R.TcaSec), *FormatDistance(R.TcaMinRangeM)), AccentCyan, 8, false, P.W - 24.0f);
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("TCA   %s   MISS %s"), *VizTMinus(R.TcaSec), *FormatDistance(R.TcaMinRangeM)), VizAccentCyan, 8, false, P.W - 24.0f);
 	}
 	else
 	{
-		P.TextAt(12.0f, Y, TEXT("TCA   unavailable (target orbit not bound)"), TextFaint, 8, false, P.W - 24.0f);
+		P.TextAt(12.0f, Y, TEXT("TCA   unavailable (target orbit not bound)"), VizTextFaint, 8, false, P.W - 24.0f);
 	}
 	Y += 18.0f;
 
 	// LVLH relative motion plot.
 	const float PlotX = 12.0f, PlotY = Y, PlotW = 300.0f, PlotH = 226.0f;
-	P.Box(PlotX, PlotY, PlotW, PlotH, TrackColor);
-	P.Frame(PlotX, PlotY, PlotW, PlotH, SoftBorder, 1.0f);
+	P.Box(PlotX, PlotY, PlotW, PlotH, VizTrackColor);
+	P.Frame(PlotX, PlotY, PlotW, PlotH, VizSoftBorder, 1.0f);
 	{
 		// Auto-scale to the relative track (square aspect, metres).
 		double MaxRange = FMath::Max(R.RangeM * 1.2, 10.0);
@@ -1486,8 +1486,8 @@ void SCosmVizPanelWidget::PaintRendezvous(FCosmVizPaint& P, const FCosmVisualiza
 		const float Cx = PlotX + PlotW * 0.5f;
 		const float Cy = PlotY + PlotH * 0.5f;
 		const float Scale = FMath::Min(PlotW, PlotH) * 0.47f / static_cast<float>(MaxRange);
-		P.Box(PlotX + 2.0f, Cy, PlotW - 4.0f, 1.0f, SoftBorder * 0.7f);
-		P.Box(Cx, PlotY + 2.0f, 1.0f, PlotH - 4.0f, SoftBorder * 0.7f);
+		P.Box(PlotX + 2.0f, Cy, PlotW - 4.0f, 1.0f, VizSoftBorder * 0.7f);
+		P.Box(Cx, PlotY + 2.0f, 1.0f, PlotH - 4.0f, VizSoftBorder * 0.7f);
 		// Range rings at 1/3 and 2/3 of the plot radius.
 		for (const float Frac : { 0.33f, 0.66f })
 		{
@@ -1501,8 +1501,8 @@ void SCosmVizPanelWidget::PaintRendezvous(FCosmVizPaint& P, const FCosmVisualiza
 			P.Polyline(Ring, FLinearColor(0.14f, 0.24f, 0.36f, 0.7f), 1.0f);
 		}
 		// Target at origin, along-track +X (right), radial +Y (up).
-		P.Box(Cx - 4.0f, Cy - 4.0f, 8.0f, 8.0f, AccentRed);
-		P.TextAt(Cx + 7.0f, Cy - 6.0f, TEXT("TARGET"), AccentRed, 7, true, 46.0f);
+		P.Box(Cx - 4.0f, Cy - 4.0f, 8.0f, 8.0f, VizAccentRed);
+		P.TextAt(Cx + 7.0f, Cy - 6.0f, TEXT("TARGET"), VizAccentRed, 7, true, 46.0f);
 		TArray<FVector2d> PastPts, FutPts;
 		for (int32 I = 0; I < R.RelTrack.Num(); ++I)
 		{
@@ -1511,12 +1511,12 @@ void SCosmVizPanelWidget::PaintRendezvous(FCosmVizPaint& P, const FCosmVisualiza
 			(I <= R.NowIndex ? PastPts : FutPts).Add(Sc);
 			if (I == R.NowIndex)
 			{
-				P.Box(static_cast<float>(Sc.X) - 3.0f, static_cast<float>(Sc.Y) - 3.0f, 6.0f, 6.0f, AccentYellow);
+				P.Box(static_cast<float>(Sc.X) - 3.0f, static_cast<float>(Sc.Y) - 3.0f, 6.0f, 6.0f, VizAccentYellow);
 			}
 		}
 		P.Polyline(PastPts, FLinearColor(0.70f, 0.76f, 0.85f, 0.8f), 1.2f);
-		P.Polyline(FutPts, AccentCyan, 1.6f);
-		P.TextAt(PlotX + 6.0f, PlotY + 4.0f, FString::Printf(TEXT("LVLH  ±%.1f km  (X along, Y radial)"), MaxRange / 1000.0), TextFaint, 7, false, 230.0f);
+		P.Polyline(FutPts, VizAccentCyan, 1.6f);
+		P.TextAt(PlotX + 6.0f, PlotY + 4.0f, FString::Printf(TEXT("LVLH  ±%.1f km  (X along, Y radial)"), MaxRange / 1000.0), VizTextFaint, 7, false, 230.0f);
 	}
 
 	// Docking reticle + metrics on the right.
@@ -1524,13 +1524,13 @@ void SCosmVizPanelWidget::PaintRendezvous(FCosmVizPaint& P, const FCosmVisualiza
 	const float Dw = P.W - Dx - 12.0f;
 	if (R.bHasPortPair)
 	{
-		P.TextAt(Dx, PlotY, FString::Printf(TEXT("DOCKING   %s  ->  %s"), *R.ShipPortText, *R.TargetPortText), AccentYellow, 8, true, Dw);
+		P.TextAt(Dx, PlotY, FString::Printf(TEXT("DOCKING   %s  ->  %s"), *R.ShipPortText, *R.TargetPortText), VizAccentYellow, 8, true, Dw);
 		const float RetY = PlotY + 16.0f;
 		const float RetH = 112.0f;
 		const float Cx = Dx + Dw * 0.5f;
 		const float Cy = RetY + RetH * 0.5f;
-		P.Box(Dx, RetY, Dw, RetH, TrackColor);
-		P.Frame(Dx, RetY, Dw, RetH, SoftBorder, 1.0f);
+		P.Box(Dx, RetY, Dw, RetH, VizTrackColor);
+		P.Frame(Dx, RetY, Dw, RetH, VizSoftBorder, 1.0f);
 		// Tolerance ring (5 deg / 0.4 m style target window) + outer 2 m box.
 		TArray<FVector2d> Ring;
 		const float TolR = 16.0f;
@@ -1539,42 +1539,42 @@ void SCosmVizPanelWidget::PaintRendezvous(FCosmVizPaint& P, const FCosmVisualiza
 			const double A = 2.0 * UE_DOUBLE_PI * I / 32;
 			Ring.Add(FVector2d(Cx + FMath::Cos(A) * TolR, Cy - FMath::Sin(A) * TolR));
 		}
-		P.Polyline(Ring, R.bRangeOk && R.bAlignOk ? AccentGreen : AccentYellow, 1.2f);
-		P.Line(Cx - 30.0f, Cy, Cx + 30.0f, Cy, SoftBorder, 1.0f);
-		P.Line(Cx, Cy - 30.0f, Cx, Cy + 30.0f, SoftBorder, 1.0f);
+		P.Polyline(Ring, R.bRangeOk && R.bAlignOk ? VizAccentGreen : VizAccentYellow, 1.2f);
+		P.Line(Cx - 30.0f, Cy, Cx + 30.0f, Cy, VizSoftBorder, 1.0f);
+		P.Line(Cx, Cy - 30.0f, Cx, Cy + 30.0f, VizSoftBorder, 1.0f);
 		// Ship port position: 1 m maps to 24 px (clamped).
 		const float Px = Cx + FMath::Clamp(static_cast<float>(R.LateralXM) * 24.0f, -50.0f, 50.0f);
 		const float Py = Cy - FMath::Clamp(static_cast<float>(R.LateralYM) * 24.0f, -50.0f, 50.0f);
-		P.Box(Px - 4.0f, Py - 4.0f, 8.0f, 8.0f, R.bRangeOk ? AccentGreen : AccentCyan);
+		P.Box(Px - 4.0f, Py - 4.0f, 8.0f, 8.0f, R.bRangeOk ? VizAccentGreen : VizAccentCyan);
 		// Roll pointer.
 		const double RollRad = FMath::DegreesToRadians(R.RollErrorDeg);
-		P.Line(Px, Py, Px + static_cast<float>(FMath::Cos(RollRad)) * 18.0f, Py - static_cast<float>(FMath::Sin(RollRad)) * 18.0f, AccentYellow, 1.2f);
-		P.TextAt(Dx + 4.0f, RetY + 2.0f, FString::Printf(TEXT("AXIAL %.2f m  LATERAL %.2f m"), R.AxialGapM, R.LateralOffsetM), TextDim, 7, false, Dw - 8.0f);
+		P.Line(Px, Py, Px + static_cast<float>(FMath::Cos(RollRad)) * 18.0f, Py - static_cast<float>(FMath::Sin(RollRad)) * 18.0f, VizAccentYellow, 1.2f);
+		P.TextAt(Dx + 4.0f, RetY + 2.0f, FString::Printf(TEXT("AXIAL %.2f m  LATERAL %.2f m"), R.AxialGapM, R.LateralOffsetM), VizTextDim, 7, false, Dw - 8.0f);
 		float Dy = RetY + RetH + 4.0f;
-		P.TextAt(Dx, Dy, FString::Printf(TEXT("CLOSING %.2f m/s   ANGLE %.1f deg   ROLL %.1f deg"), R.ClosingSpeedMps, R.AngleErrorDeg, R.RollErrorDeg), TextMain, 8, false, Dw);
+		P.TextAt(Dx, Dy, FString::Printf(TEXT("CLOSING %.2f m/s   ANGLE %.1f deg   ROLL %.1f deg"), R.ClosingSpeedMps, R.AngleErrorDeg, R.RollErrorDeg), VizTextMain, 8, false, Dw);
 		Dy += 14.0f;
-		P.TextAt(Dx, Dy, FString::Printf(TEXT("RCS %s   rem %.1f s   authority %.2f m/s2"), R.bHasRcs ? TEXT("READY") : TEXT("NONE"), R.RcsRemainingSec, R.RcsAuthority), R.bHasRcs ? TextMain : AccentRed, 8, false, Dw);
+		P.TextAt(Dx, Dy, FString::Printf(TEXT("RCS %s   rem %.1f s   authority %.2f m/s2"), R.bHasRcs ? TEXT("READY") : TEXT("NONE"), R.RcsRemainingSec, R.RcsAuthority), R.bHasRcs ? VizTextMain : VizAccentRed, 8, false, Dw);
 	}
 	else
 	{
-		P.TextAt(Dx, PlotY, TEXT("DOCKING"), AccentYellow, 8, true, Dw);
-		P.TextAt(Dx, PlotY + 16.0f, TEXT("No compatible docking ports"), TextDim, 8, false, Dw);
-		P.TextAt(Dx, PlotY + 32.0f, FString::Printf(TEXT("RCS %s  rem %.1f s"), R.bHasRcs ? TEXT("READY") : TEXT("NONE"), R.RcsRemainingSec), TextDim, 8, false, Dw);
+		P.TextAt(Dx, PlotY, TEXT("DOCKING"), VizAccentYellow, 8, true, Dw);
+		P.TextAt(Dx, PlotY + 16.0f, TEXT("No compatible docking ports"), VizTextDim, 8, false, Dw);
+		P.TextAt(Dx, PlotY + 32.0f, FString::Printf(TEXT("RCS %s  rem %.1f s"), R.bHasRcs ? TEXT("READY") : TEXT("NONE"), R.RcsRemainingSec), VizTextDim, 8, false, Dw);
 	}
 
 	// Latch checklist.
 	float Cy2 = PlotY + PlotH + 12.0f;
-	P.TextAt(12.0f, Cy2, TEXT("LATCH CHECKLIST"), AccentYellow, 8, true, 160.0f);
+	P.TextAt(12.0f, Cy2, TEXT("LATCH CHECKLIST"), VizAccentYellow, 8, true, 160.0f);
 	Cy2 += 15.0f;
 	if (R.bHasPortPair)
 	{
 		auto CheckRow = [&](const TCHAR* Label, bool bOk, const FString& Value)
 		{
-			const FLinearColor Color = bOk ? AccentGreen : AccentOrange;
+			const FLinearColor Color = bOk ? VizAccentGreen : VizAccentOrange;
 			P.Box(12.0f, Cy2 + 1.0f, 34.0f, 13.0f, bOk ? FLinearColor(0.03f, 0.12f, 0.07f, 0.95f) : FLinearColor(0.14f, 0.08f, 0.02f, 0.95f));
 			P.Frame(12.0f, Cy2 + 1.0f, 34.0f, 13.0f, Color, 1.0f);
 			P.TextCenter(12.0f, Cy2 + 2.0f, 34.0f, bOk ? TEXT("OK") : TEXT("NO"), Color, 7, true);
-			P.TextAt(52.0f, Cy2, Label, TextMain, 8, false, 170.0f);
+			P.TextAt(52.0f, Cy2, Label, VizTextMain, 8, false, 170.0f);
 			P.TextAt(226.0f, Cy2, Value, Color, 8, false, P.W - 240.0f);
 			Cy2 += 17.0f;
 		};
@@ -1587,11 +1587,11 @@ void SCosmVizPanelWidget::PaintRendezvous(FCosmVizPaint& P, const FCosmVisualiza
 	}
 	else
 	{
-		P.TextAt(12.0f, Cy2, TEXT("No matching port pair between the two vessels."), TextFaint, 8, false, P.W - 24.0f);
+		P.TextAt(12.0f, Cy2, TEXT("No matching port pair between the two vessels."), VizTextFaint, 8, false, P.W - 24.0f);
 	}
 	PaintOverlayChips(P, 12.0f, P.H - 50.0f, { ECosmMapOverlay::TargetVectors, ECosmMapOverlay::DockPorts,
 		ECosmMapOverlay::VesselOrbits, ECosmMapOverlay::Trail, ECosmMapOverlay::SoiRings });
-	P.TextAt(12.0f, P.H - 24.0f, TEXT("Right-click / target selection in map; docking requires RCS and matching ports."), TextFaint, 7, false, P.W - 24.0f);
+	P.TextAt(12.0f, P.H - 24.0f, TEXT("Right-click / target selection in map; docking requires RCS and matching ports."), VizTextFaint, 7, false, P.W - 24.0f);
 }
 
 // --------------------------------------------------------------------------- AUTOPILOT
@@ -1601,12 +1601,12 @@ void SCosmVizPanelWidget::PaintAutopilot(FCosmVizPaint& P, const FCosmVisualizat
 	const FCosmVizAutopilot& A = S.Autopilot;
 	const FCosmVizVessel& V = S.Vessel;
 	float Y = 36.0f;
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("PROGRAM  %s   [%s]"), *A.ProgramName, A.bOwnsControls ? TEXT("ONBOARD") : TEXT("MANUAL")), A.bOwnsControls ? AccentOrange : AccentCyan, 11, true, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("PROGRAM  %s   [%s]"), *A.ProgramName, A.bOwnsControls ? TEXT("ONBOARD") : TEXT("MANUAL")), A.bOwnsControls ? VizAccentOrange : VizAccentCyan, 11, true, P.W - 24.0f);
 	Y += 18.0f;
 	P.TextAt(12.0f, Y, FString::Printf(TEXT("PHASE  %s   ELAPSED %s   NEXT %s"), *A.PhaseText, *VizDurationShort(A.ElapsedSec),
-		A.NextEventSec > 0.0 ? *A.NextEventText : TEXT("--")), TextMain, 9, true, P.W - 24.0f);
+		A.NextEventSec > 0.0 ? *A.NextEventText : TEXT("--")), VizTextMain, 9, true, P.W - 24.0f);
 	Y += 17.0f;
-	P.TextAt(12.0f, Y, A.ProgramDetail, TextDim, 8, false, P.W - 24.0f);
+	P.TextAt(12.0f, Y, A.ProgramDetail, VizTextDim, 8, false, P.W - 24.0f);
 	Y += 16.0f;
 	// Ownership chips.
 	{
@@ -1615,8 +1615,8 @@ void SCosmVizPanelWidget::PaintAutopilot(FCosmVizPaint& P, const FCosmVisualizat
 		{
 			const float Bw = 10.0f + FString(Label).Len() * 6.0f;
 			P.Box(Bx, Y, Bw, 15.0f, bOn ? FLinearColor(0.08f, 0.16f, 0.10f, 0.95f) : FLinearColor(0.022f, 0.040f, 0.060f, 0.95f));
-			P.Frame(Bx, Y, Bw, 15.0f, bOn ? AccentGreen : SoftBorder, 1.0f);
-			P.TextCenter(Bx, Y + 2.0f, Bw, Label, bOn ? AccentGreen : TextFaint, 7, bOn);
+			P.Frame(Bx, Y, Bw, 15.0f, bOn ? VizAccentGreen : VizSoftBorder, 1.0f);
+			P.TextCenter(Bx, Y + 2.0f, Bw, Label, bOn ? VizAccentGreen : VizTextFaint, 7, bOn);
 			Bx += Bw + 4.0f;
 		};
 		Badge(TEXT("GUIDANCE"), A.bGuidanceTask);
@@ -1627,55 +1627,55 @@ void SCosmVizPanelWidget::PaintAutopilot(FCosmVizPaint& P, const FCosmVisualizat
 		Y += 21.0f;
 	}
 	// Command card.
-	P.Box(10.0f, Y, P.W - 20.0f, 58.0f, PanelBgAlt);
+	P.Box(10.0f, Y, P.W - 20.0f, 58.0f, VizPanelBgAlt);
 	P.TextAt(16.0f, Y + 4.0f, FString::Printf(TEXT("CMD THROTTLE %s   ACTUAL %.0f%%   SAS %s"),
 		A.CommandThrottle >= 0.0 ? *FString::Printf(TEXT("%.0f%%"), 100.0 * A.CommandThrottle) : TEXT("manual"),
-		100.0 * A.ActualThrottle, *V.SasLabel), TextMain, 8, false, P.W - 32.0f);
+		100.0 * A.ActualThrottle, *V.SasLabel), VizTextMain, 8, false, P.W - 32.0f);
 	P.TextAt(16.0f, Y + 18.0f, FString::Printf(TEXT("ATTITUDE ERROR %.1f deg   NEXT %s"),
-		A.bHasAttitude ? A.AttitudeErrorDeg : -1.0, A.NextEventSec > 0.0 ? *VizTMinus(A.NextEventSec - S.Vessel.EpochSec) : TEXT("--")), TextDim, 8, false, P.W - 32.0f);
+		A.bHasAttitude ? A.AttitudeErrorDeg : -1.0, A.NextEventSec > 0.0 ? *VizTMinus(A.NextEventSec - S.Vessel.EpochSec) : TEXT("--")), VizTextDim, 8, false, P.W - 32.0f);
 	P.TextAt(16.0f, Y + 32.0f, FString::Printf(TEXT("Q %.1f / %.0f kPa   ACCEL %.2f / %.1f g (max %.1f kPa / %.2f g)"),
 		A.DynamicPressurePa / 1000.0, A.MaxQLimitPa / 1000.0, A.AccelMps2 / 9.80665, A.MaxGLimit,
-		A.ObservedMaxQPa / 1000.0, A.ObservedMaxG), TextDim, 8, false, P.W - 32.0f);
+		A.ObservedMaxQPa / 1000.0, A.ObservedMaxG), VizTextDim, 8, false, P.W - 32.0f);
 	Y += 64.0f;
 
 	// Envelope bars.
-	P.Bar(140.0f, Y + 3.0f, P.W - 154.0f, 7.0f, BarFraction(A.DynamicPressurePa, A.MaxQLimitPa), AccentCyan);
-	P.TextAt(12.0f, Y, TEXT("Q / MaxQ"), TextDim, 8, false, 124.0f);
+	P.Bar(140.0f, Y + 3.0f, P.W - 154.0f, 7.0f, BarFraction(A.DynamicPressurePa, A.MaxQLimitPa), VizAccentCyan);
+	P.TextAt(12.0f, Y, TEXT("Q / MaxQ"), VizTextDim, 8, false, 124.0f);
 	Y += 16.0f;
-	P.Bar(140.0f, Y + 3.0f, P.W - 154.0f, 7.0f, BarFraction(A.AccelMps2 / 9.80665, A.MaxGLimit), AccentOrange);
-	P.TextAt(12.0f, Y, TEXT("ACCEL / 4g"), TextDim, 8, false, 124.0f);
+	P.Bar(140.0f, Y + 3.0f, P.W - 154.0f, 7.0f, BarFraction(A.AccelMps2 / 9.80665, A.MaxGLimit), VizAccentOrange);
+	P.TextAt(12.0f, Y, TEXT("ACCEL / 4g"), VizTextDim, 8, false, 124.0f);
 	Y += 18.0f;
 
 	// Actuator authority.
-	P.Line(12.0f, Y, P.W - 12.0f, Y, SoftBorder);
+	P.Line(12.0f, Y, P.W - 12.0f, Y, VizSoftBorder);
 	Y += 5.0f;
-	P.TextAt(12.0f, Y, TEXT("ACTUATOR AUTHORITY"), AccentCyan, 8, true, 200.0f);
+	P.TextAt(12.0f, Y, TEXT("ACTUATOR AUTHORITY"), VizAccentCyan, 8, true, 200.0f);
 	Y += 15.0f;
 	{
 		const double MaxTq = FMath::Max(A.MaxTorqueNm, 1.0);
 		auto TqRow = [&](const TCHAR* Label, double Value)
 		{
-			P.TextAt(12.0f, Y, Label, TextDim, 8, false, 60.0f);
-			P.Bar(70.0f, Y + 3.0f, 170.0f, 6.0f, static_cast<float>(FMath::Clamp(Value / MaxTq, 0.0, 1.0)), AccentCyan);
-			P.TextAt(248.0f, Y, FString::Printf(TEXT("%.0f Nm"), Value), TextMain, 8, false, 90.0f);
+			P.TextAt(12.0f, Y, Label, VizTextDim, 8, false, 60.0f);
+			P.Bar(70.0f, Y + 3.0f, 170.0f, 6.0f, static_cast<float>(FMath::Clamp(Value / MaxTq, 0.0, 1.0)), VizAccentCyan);
+			P.TextAt(248.0f, Y, FString::Printf(TEXT("%.0f Nm"), Value), VizTextMain, 8, false, 90.0f);
 			Y += 15.0f;
 		};
 		TqRow(TEXT("GIMBAL"), A.GimbalTorqueNm);
 		TqRow(TEXT("RCS"), A.RcsTorqueNm);
 		TqRow(TEXT("WHEEL"), A.WheelTorqueNm);
-		P.TextAt(350.0f, Y - 45.0f, FString::Printf(TEXT("MAX %.0f Nm"), A.MaxTorqueNm), TextDim, 8, false, 160.0f);
-		P.TextAt(350.0f, Y - 30.0f, FString::Printf(TEXT("WHEEL SAT %.0f%%"), 100.0 * A.WheelSaturation), A.WheelSaturation > 0.8 ? AccentRed : TextDim, 8, false, 160.0f);
-		P.TextAt(350.0f, Y - 15.0f, FString::Printf(TEXT("NODE BURN %s"), A.bNodeBurnActive ? *FString::Printf(TEXT("%.0f%%"), 100.0 * A.NodeBurnProgress01) : TEXT("off")), TextDim, 8, false, 160.0f);
+		P.TextAt(350.0f, Y - 45.0f, FString::Printf(TEXT("MAX %.0f Nm"), A.MaxTorqueNm), VizTextDim, 8, false, 160.0f);
+		P.TextAt(350.0f, Y - 30.0f, FString::Printf(TEXT("WHEEL SAT %.0f%%"), 100.0 * A.WheelSaturation), A.WheelSaturation > 0.8 ? VizAccentRed : VizTextDim, 8, false, 160.0f);
+		P.TextAt(350.0f, Y - 15.0f, FString::Printf(TEXT("NODE BURN %s"), A.bNodeBurnActive ? *FString::Printf(TEXT("%.0f%%"), 100.0 * A.NodeBurnProgress01) : TEXT("off")), VizTextDim, 8, false, 160.0f);
 	}
 
 	// Interlocks.
-	P.TextAt(12.0f, Y, TEXT("INTERLOCKS"), AccentCyan, 8, true, 120.0f);
+	P.TextAt(12.0f, Y, TEXT("INTERLOCKS"), VizAccentCyan, 8, true, 120.0f);
 	Y += 15.0f;
 	{
 		float Bx = 12.0f;
 		for (const TPair<FString, bool>& Check : A.Checks)
 		{
-			const FLinearColor Color = Check.Value ? AccentGreen : AccentRed;
+			const FLinearColor Color = Check.Value ? VizAccentGreen : VizAccentRed;
 			const float Bw = 22.0f + Check.Key.Len() * 5.6f;
 			P.Box(Bx, Y, Bw, 17.0f, Check.Value ? FLinearColor(0.03f, 0.10f, 0.06f, 0.95f) : FLinearColor(0.13f, 0.04f, 0.04f, 0.95f));
 			P.Frame(Bx, Y, Bw, 17.0f, Color, 1.0f);
@@ -1687,31 +1687,31 @@ void SCosmVizPanelWidget::PaintAutopilot(FCosmVizPaint& P, const FCosmVisualizat
 	}
 	if (!A.CommandReason.IsEmpty())
 	{
-		P.TextAt(12.0f, Y, A.CommandReason, AccentRed, 8, true, P.W - 24.0f);
+		P.TextAt(12.0f, Y, A.CommandReason, VizAccentRed, 8, true, P.W - 24.0f);
 		Y += 14.0f;
 	}
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("WARP  %s"), *A.WarpText), TextDim, 8, false, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("WARP  %s"), *A.WarpText), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 13.0f;
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("SIGNAL  %s"), *A.SignalText), TextDim, 8, false, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("SIGNAL  %s"), *A.SignalText), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 17.0f;
 
 	// Event log.
-	P.Line(12.0f, Y, P.W - 12.0f, Y, SoftBorder);
+	P.Line(12.0f, Y, P.W - 12.0f, Y, VizSoftBorder);
 	Y += 5.0f;
-	P.TextAt(12.0f, Y, TEXT("EVENT LOG"), AccentCyan, 8, true, 120.0f);
+	P.TextAt(12.0f, Y, TEXT("EVENT LOG"), VizAccentCyan, 8, true, 120.0f);
 	Y += 14.0f;
 	int32 Rows = 0;
 	for (int32 I = FMath::Max(0, A.Recent.Num() - 8); I < A.Recent.Num() && Y < P.H - 46.0f; ++I)
 	{
 		const FCosmVizEvent& Ev = A.Recent[I];
 		P.TextAt(12.0f, Y, FString::Printf(TEXT("%s  %s   %s"), *VizTMinus(FMath::Max(0.0, S.Vessel.EpochSec - Ev.EpochSec)), *Ev.Kind, *Ev.Text),
-			Ev.bWarning ? AccentYellow : TextDim, 7, false, P.W - 24.0f);
+			Ev.bWarning ? VizAccentYellow : VizTextDim, 7, false, P.W - 24.0f);
 		Y += 13.0f;
 		++Rows;
 	}
 	if (Rows == 0)
 	{
-		P.TextAt(12.0f, Y, TEXT("No autopilot events yet"), TextFaint, 7, false, P.W - 24.0f);
+		P.TextAt(12.0f, Y, TEXT("No autopilot events yet"), VizTextFaint, 7, false, P.W - 24.0f);
 	}
 
 	// Safe actions footer.
@@ -1721,10 +1721,10 @@ void SCosmVizPanelWidget::PaintAutopilot(FCosmVizPaint& P, const FCosmVisualizat
 		P.Chip(Bx, P.H - 34.0f, Wd, 24.0f, Label, false, Accent, EHit::Action, Act, bEnabled);
 		Bx += Wd + 4.0f;
 	};
-	Action(TEXT("TAKE OVER"), 78.0f, ActTakeOver, AccentCyan, A.bGuidanceTask || A.bNodeBurn || A.bScript || A.bAutoTransfer);
-	Action(TEXT("CANCEL AUTOPILOT"), 120.0f, ActCancelAutopilot, AccentRed, A.bOwnsControls);
-	Action(TEXT("STOP BURN"), 76.0f, ActStopBurn, AccentOrange, A.bNodeBurn);
-	P.TextAt(300.0f, P.H - 28.0f, TEXT("safe actions - onboard limits stay active"), TextFaint, 7, false, P.W - 312.0f);
+	Action(TEXT("TAKE OVER"), 78.0f, ActTakeOver, VizAccentCyan, A.bGuidanceTask || A.bNodeBurn || A.bScript || A.bAutoTransfer);
+	Action(TEXT("CANCEL AUTOPILOT"), 120.0f, ActCancelAutopilot, VizAccentRed, A.bOwnsControls);
+	Action(TEXT("STOP BURN"), 76.0f, ActStopBurn, VizAccentOrange, A.bNodeBurn);
+	P.TextAt(300.0f, P.H - 28.0f, TEXT("safe actions - onboard limits stay active"), VizTextFaint, 7, false, P.W - 312.0f);
 }
 
 void SCosmVizPanelWidget::SetCollapsedFromHost(bool bInCollapsed)

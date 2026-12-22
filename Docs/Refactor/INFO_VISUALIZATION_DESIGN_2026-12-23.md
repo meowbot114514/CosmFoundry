@@ -142,3 +142,14 @@
 - 对接“上锁检查”是可视化提示；真正对接仍由 `TryDock` 复核。`ClosingSpeedMps` 用端口相对速度幅值（含角速度贡献），与 `TryDock` 判据一致。
 - 2D 轨道图把结果/目标轨道投影到当前轨道平面基上显示；跨平面变化以投影呈现，精确要素仍以文本为准。
 - 界面文案英文（与现有 UI 一致）；设计与验证文档中文。
+
+---
+
+## 8. 监测器整合（S15，2026-12-23）
+
+S14 的可视化/遥测状态接入两处监测界面，共用同一份 `live-<pid>.json`：
+
+- **数据层**：`FCosmMonitorSample` 新增 `TaskKind/TaskPhase/NextEvent/NavTarget`、`AutopilotProgram/Phase/Owns/AttitudeError/Throttle`、`Alarms`、`RecentEvents`（最新 3 条 `FCosmMonitorEvent`）、`VizPanelsOpen/bVizHubOpen/VizPanelsText/VizSnapshotMs/VizPaintMs`、`bTelemetryExportOn/ExportFile/ExportedSamples/ExportedEvents/TelemetryRotations/TelemetryRingSamples/TelemetryRingEvents`、`ChargeEC/ChargeCapacityEC/NetPowerECPerSec/HeatTempK/HeatLimitK/HeatShieldCoverage/MaxJointUtilization/TotalDeltaVMps/CurrentStageDeltaVMps`。`Tick()` 4 Hz 刷新时由 `FillTelemetryView` 从 `UCosmTelemetrySubsystem::GetSnapshot` 与控制器/遥测 getter 填充，并写入 `Metrics`（`charge_cap_ec/net_ec_per_s/heat_k/heat_limit_k/joint_utilization/total_dv_mps/current_stage_dv_mps/attitude_error_deg/viz_panels_open/viz_hub_open/viz_snapshot_ms/viz_paint_ms/auto_export/telemetry_samples/telemetry_events/telemetry_rotations/telemetry_ring_samples/telemetry_ring_events`）；无控制器/时钟分支调用 `ResetTelemetryFields` 保持默认安全值。
+- **`Publish()`**：`live-<pid>.json` 追加 S14 字段与 `alarms` / `recent_events` 数组（保留全部旧字段）。舰队实体的高度/速度改为体相对（减去 `FCosmBodyInfo` 的 `UniPosM/UniVelMps`），修复原宇宙坐标导致的异常数值。
+- **游戏内 F4 面板**（`SCosmMonitor.h`，500×700）：新增 `FLEET ROSTER nearest 3`、`FLIGHT TELEMETRY / VISUALIZATION`（任务/下一事件/自驾/资源/报警/VIZ/EXPORT 两行）、`RECENT FLIGHT EVENTS`（3 行），底部新增 `FLUSH EXPORT`（`FlushTelemetryExport` → `FlushExports`）与 `VIZ HUB`（`ToggleVisualizationHub`）按钮，新增控制台 `CosmMonitor flush|hub`。文本用 Slate 字体测量自动省略号裁切。
+- **独立桌面程序**（`Tools/FlightMonitor`）：顶部卡片增至 6 张（新增“任务”）；`Dashboard.Telemetry` 新视图显示任务、下一事件、自动驾驶、电量/热/载荷/Δv、报警、可视化、导出、最近飞行事件；顶栏“飞行遥测”按钮（`--telemetry`）与任务/诊断三视图互斥；CSV 追加新数值列。
