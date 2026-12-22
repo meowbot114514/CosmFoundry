@@ -140,6 +140,9 @@ Codex 合并验收（2026-12-12）：
 - [ ] D3 Phase 3：`ACosmSurfaceRocket` 接入共享动力学 + 发射台夹持。
 - [ ] D4 Phase 4：部件图、多 edge 关节、局部断裂。
 - [ ] D5 Phase 5：RCS 逐喷口、接触、部件热。
+  - [x] RCS 逐喷口、接触力：S12.1/S12.3 已落地（逐脚接触、逐喷口施力、逐部件力记录）。
+  - [x] 部件热**设计**：见 [AEROTHERMAL_MODEL_S13](Refactor/AEROTHERMAL_MODEL_S13.md)；热损伤暂关闭。
+  - [ ] 部件热**实现**：逐部件热状态 + 辐射平衡 + 逐件失效判据，通过 S13 六条验收后恢复损伤。
 - [ ] D6 Phase 6：清理旧积分/调试路径。
 - [ ] D7 太空 EVA 与舱内移动（EVA 设计文档）。
 
