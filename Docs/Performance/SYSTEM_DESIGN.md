@@ -185,6 +185,16 @@ cosm.vessel.mode_rails_event           event    event
 cosm.vessel.mode_manual_event          event    event
 ```
 
+力学核心（S12 P0）在每个手动积分步上报当步权威力账本的规模与合计，供 `ManualScale` 等性能场景和飞行监测核对：
+
+```text
+cosm.physics.ledger_rows         gauge rows
+cosm.physics.ledger_force_n      gauge N
+cosm.physics.ledger_torque_nm    gauge N*m
+cosm.physics.contact_impulse_ns  gauge Ns
+cosm.physics.contact_legs        gauge count
+```
+
 `UCosmVesselSimulationSubsystem` 提供数据型 swarm 与全局计数：
 
 ```text

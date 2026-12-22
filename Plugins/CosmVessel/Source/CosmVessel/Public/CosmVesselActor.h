@@ -291,7 +291,9 @@ public:
 	const TArray<FVector>& GetLegTipsLocalM() const { return LegTipLocalM; }
 	/** Forces the last integration step applied, per part and source. */
 	const CosmStructure::FCosmAppliedStepLoads& GetAppliedStepLoads() const { return LastAppliedStepLoads; }
-	const TArray<CosmStructure::FCosmPartForceRecord>& GetStepForceRecords() const { return StepForceRecords; }
+	/** The step's authoritative force ledger, in vessel-local metres and newtons. */
+	const CosmStructure::FCosmForceLedger& GetForceLedger() const { return ForceLedger; }
+	const TArray<CosmStructure::FCosmPartForceRecord>& GetStepForceRecords() const { return ForceLedger.Rows; }
 
 	/**
 	 * Shadow run of the new joint-load aggregation beside the existing one. Logs a
@@ -734,12 +736,15 @@ protected:
 	/** Loads applied in the last integration step, before any failure handling. */
 	CosmStructure::FCosmAppliedStepLoads LastAppliedStepLoads;
 	/**
-	 * Every force this step applied, one record per part and source, in solver
-	 * metres and newtons. Rebuilt each step; the structural pass reads it instead of
-	 * re-deriving loads from aggregate state.
+	 * Every force this step applied, in the vessel-local solver frame (metres,
+	 * newtons, N*m). Rebuilt each step; linear and angular integration and the
+	 * structural pass read the same ledger instead of re-deriving loads.
 	 */
-	TArray<CosmStructure::FCosmPartForceRecord> StepForceRecords;
-	void RecordStepForce(int32 Index, CosmStructure::ECosmLoadSource Source, FVector PointM, FVector ForceN);
+	CosmStructure::FCosmForceLedger ForceLedger;
+	void RecordStepForce(int32 Index, CosmStructure::ECosmLoadSource Source, FVector PointM, FVector ForceN,
+		double MassFlowKgPerSec = 0.0);
+	void RecordVesselForce(CosmStructure::ECosmLoadSource Source, FVector PointM, FVector ForceN,
+		FVector TorqueNm = FVector::ZeroVector);
 	FVector StepGravityLocal = FVector::ZeroVector;
 	FVector StepAccelerationLocal = FVector::ZeroVector;
 	FVector StepAlphaLocal = FVector::ZeroVector;
@@ -780,7 +785,7 @@ protected:
 	double RcsRemainingSec = 0.0;
 	bool bBalanceRcs = true;
 	FCosmRcsSolution LastRcsOutput;
-	void IntegrateRcs(double SimSec, const FVector& WetCenterM, double MassKg, FVector& AccelMps2, FVector& TorqueLocalNm);
+	void IntegrateRcs(double SimSec, const FVector& WetCenterM);
 	/** Rebuild the cached gimbal/wheel capability after an assembly or stage change. */
 	void RebuildActuatorCache();
 	/** Rebuild the recovery cache (chute area, legs, shield coverage) after assembly changes. */

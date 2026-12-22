@@ -171,6 +171,30 @@ namespace CosmStructure
 		return Sum;
 	}
 
+	FCosmPartForceRecord& FCosmForceLedger::Add(
+		int32 PartIndex, const FGuid& InstanceId, ECosmLoadSource Source,
+		const FVector& PointLocalM, const FVector& ForceLocalN,
+		const FVector& TorqueLocalNm, double MassKg, const FVector& CenterOfMassLocalM,
+		double MassFlowKgPerSec)
+	{
+		FCosmPartForceRecord& Record = Rows.AddDefaulted_GetRef();
+		Record.PartIndex = PartIndex;
+		Record.InstanceId = InstanceId;
+		Record.Source = Source;
+		Record.PointLocalM = PointLocalM;
+		Record.ForceLocalN = ForceLocalN;
+		Record.TorqueLocalNm = TorqueLocalNm;
+		Record.MassKg = MassKg;
+		Record.CenterOfMassLocalM = CenterOfMassLocalM;
+		Record.MassFlowKgPerSec = MassFlowKgPerSec;
+		return Record;
+	}
+
+	FCosmPartLoadSum FCosmForceLedger::SumAbout(const FVector& AboutLocalM) const
+	{
+		return SumPartForces(Rows, AboutLocalM);
+	}
+
 	FCosmAppliedStepLoads CaptureAppliedStepLoads(
 		double ThrustN, const FVector& TorqueLocalNm, double MassKg, double EpochSec)
 	{

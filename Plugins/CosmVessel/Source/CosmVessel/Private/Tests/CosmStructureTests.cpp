@@ -296,6 +296,53 @@ bool FCosmPartForceSumTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmForceLedgerTest,
+	"CosmFoundry.Vessel.ForceLedger",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmForceLedgerTest::RunTest(const FString& Parameters)
+{
+	using CosmStructure::ECosmLoadSource;
+	CosmStructure::FCosmForceLedger Ledger;
+	const FGuid LeftId = FGuid::NewGuid();
+	const FGuid RightId = FGuid::NewGuid();
+	const FVector CenterOfMass(0.0, 0.0, 0.5);
+	// Two engines above the centre of mass, symmetric left/right: forces add,
+	// moments cancel. Their shared point is 0.5 m below the centre of mass.
+	Ledger.Add(0, LeftId, ECosmLoadSource::Engine, FVector(-2.0, 0.0, 0.0),
+		FVector(0.0, 0.0, 40000.0), FVector::ZeroVector, 1000.0, FVector(-2.0, 0.0, 0.5), 12.5);
+	Ledger.Add(1, RightId, ECosmLoadSource::Engine, FVector(2.0, 0.0, 0.0),
+		FVector(0.0, 0.0, 40000.0), FVector::ZeroVector, 1000.0, FVector(2.0, 0.0, 0.5));
+	// Hull-level gravity and a pure control couple carry no part mass.
+	Ledger.Add(INDEX_NONE, FGuid(), ECosmLoadSource::Gravity, CenterOfMass,
+		FVector(0.0, 0.0, -9810.0), FVector::ZeroVector, 0.0, CenterOfMass);
+	Ledger.Add(INDEX_NONE, FGuid(), ECosmLoadSource::Control, CenterOfMass,
+		FVector::ZeroVector, FVector(0.0, 120.0, 0.0), 0.0, CenterOfMass);
+
+	TestEqual(TEXT("Ledger keeps every row"), Ledger.Rows.Num(), 4);
+	const CosmStructure::FCosmPartLoadSum Sum = Ledger.SumAbout(CenterOfMass);
+	TestEqual(TEXT("Symmetric thrust and gravity add linearly"), Sum.ForceN.Z, 70190.0, 1.0e-9);
+	TestEqual(TEXT("Symmetric thrust adds no horizontal force"), Sum.ForceN.X, 0.0, 1.0e-9);
+	TestEqual(TEXT("Symmetric thrust about the centre of mass has no moment"), Sum.TorqueNm.Size(), 120.0, 1.0e-9);
+	TestTrue(TEXT("Pure couple carries through unchanged"),
+		Sum.TorqueNm.Equals(FVector(0.0, 120.0, 0.0), 1.0e-9));
+
+	// An eccentric single engine has a 0.5 m arm to the centre of mass.
+	Ledger.Rows.RemoveAt(1);
+	const CosmStructure::FCosmPartLoadSum Eccentric = Ledger.SumAbout(CenterOfMass);
+	// r = (-2, 0, -0.5), F = (0, 0, 40000) -> r x F = (0, 80000, 0).
+	TestTrue(TEXT("Eccentric thrust produces r cross F plus the control couple"),
+		Eccentric.TorqueNm.Equals(FVector(0.0, 80120.0, 0.0), 1.0e-9));
+	TestEqual(TEXT("Part rows keep their instance identity"), Ledger.Rows[0].InstanceId, LeftId);
+	TestEqual(TEXT("Propellant flow stays on the part that produced it"), Ledger.Rows[0].MassFlowKgPerSec, 12.5, 1.0e-12);
+	TestEqual(TEXT("Hull rows carry no part index"), Ledger.Rows[1].PartIndex, INDEX_NONE);
+	TestEqual(TEXT("Hull rows do not inflate part mass"), Eccentric.MassKg, 1000.0, 1.0e-9);
+
+	Ledger.Reset();
+	TestTrue(TEXT("Reset empties the ledger"), Ledger.Rows.IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmAppliedLoadsSnapshotTest,
 	"CosmFoundry.Vessel.AppliedLoadsSnapshot",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

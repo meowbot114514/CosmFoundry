@@ -82,7 +82,7 @@ void AVessel::DumpSurvivorState(const TCHAR* Context) const
 }
 void AVessel::DumpShadowSectionLoads(const TCHAR* Context) const
 {
-	if (!VesselDefinition || StepForceRecords.IsEmpty())
+	if (!VesselDefinition || ForceLedger.Rows.IsEmpty())
 	{
 		return;
 	}
@@ -128,7 +128,7 @@ void AVessel::DumpShadowSectionLoads(const TCHAR* Context) const
 		Accel[I] = StepAccelerationLocal + FVector::CrossProduct(StepAlphaLocal, Arm)
 			+ FVector::CrossProduct(StepOmegaLocal, FVector::CrossProduct(StepOmegaLocal, Arm));
 	}
-	for (const CosmStructure::FCosmPartForceRecord& Record : StepForceRecords)
+	for (const CosmStructure::FCosmPartForceRecord& Record : ForceLedger.Rows)
 	{
 		if (!External.IsValidIndex(Record.PartIndex)) { continue; }
 		External[Record.PartIndex] += Record.ForceLocalN;
@@ -180,7 +180,7 @@ void AVessel::DumpShadowSectionLoads(const TCHAR* Context) const
 
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmShadowLoads %s parts=%d records=%d joints=%d"),
-		Context ? Context : TEXT("-"), Num, StepForceRecords.Num(), NewLoads.Num());
+		Context ? Context : TEXT("-"), Num, ForceLedger.Rows.Num(), NewLoads.Num());
 	for (const CosmStructure::FCosmSectionLoad& Load : NewLoads)
 	{
 		if (!VesselDefinition->Parts.IsValidIndex(Load.ChildPartIndex)) { continue; }

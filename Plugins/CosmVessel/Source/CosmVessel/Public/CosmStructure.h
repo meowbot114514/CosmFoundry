@@ -71,7 +71,11 @@ namespace CosmStructure
 		Rcs,
 		Aero,
 		Gear,
-		Contact
+		Contact,
+		/** Uniform body gravity, booked at the centre of mass. */
+		Gravity,
+		/** Attitude-control torque from wheels, gimbals or RCS. */
+		Control
 	};
 
 	/**
@@ -91,6 +95,8 @@ namespace CosmStructure
 		/** This part share of the wet mass, so a load can be compared with its own inertia. */
 		double MassKg = 0.0;
 		FVector CenterOfMassLocalM = FVector::ZeroVector;
+		/** Propellant mass flow leaving this part, kg/s (positive out). Zero for non-flow rows. */
+		double MassFlowKgPerSec = 0.0;
 	};
 
 	/** Load carried across one joint, split the way a bracket fails. */
@@ -149,6 +155,33 @@ namespace CosmStructure
 	/** Sum part forces about a point. Pure: the structural pass and the tests share it. */
 	COSMVESSEL_API FCosmPartLoadSum SumPartForces(
 		TConstArrayView<FCosmPartForceRecord> Records, const FVector& AboutLocalM);
+
+	/**
+	 * One integration step's authoritative force ledger.
+	 *
+	 * Every force generator appends its rows here in the vessel-local solver
+	 * frame (metres, newtons, N*m). Linear and angular acceleration are derived
+	 * from SumAbout(center of mass), so the applied motion and the structural /
+	 * thermal consumers read the same numbers. Rows may describe a single part
+	 * (PartIndex >= 0) or the whole hull (PartIndex = INDEX_NONE, e.g. gravity or
+	 * attitude control); pure couples carry a zero force and a non-zero torque.
+	 */
+	struct FCosmForceLedger
+	{
+		TArray<FCosmPartForceRecord> Rows;
+
+		void Reset() { Rows.Reset(); }
+
+		COSMVESSEL_API FCosmPartForceRecord& Add(
+			int32 PartIndex, const FGuid& InstanceId, ECosmLoadSource Source,
+			const FVector& PointLocalM, const FVector& ForceLocalN,
+			const FVector& TorqueLocalNm = FVector::ZeroVector,
+			double MassKg = 0.0,
+			const FVector& CenterOfMassLocalM = FVector::ZeroVector,
+			double MassFlowKgPerSec = 0.0);
+
+		COSMVESSEL_API FCosmPartLoadSum SumAbout(const FVector& AboutLocalM) const;
+	};
 
 	/** Mass and linear momentum of a set of pieces, for a conservation check. */
 	struct FCosmMomentumSum

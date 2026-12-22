@@ -21,8 +21,25 @@ struct COSMVESSEL_API FCosmVesselDynamics
 	static void AdvanceTranslation(
 		FVector& PositionRelM, FVector& VelocityRelMps, const FVector& AccelerationRelMps2, double DtSec);
 
-	/** Advance local angular velocity with the full tensor (Phase 1B).
-	 *  Off-axis torque therefore excites the coupled axes. */
+	/**
+	 * Advance local angular velocity with the full tensor and the gyroscopic term.
+	 *
+	 * Solves the rigid-body Euler equation I dw/dt + w x (I w) = tau in the body
+	 * frame with RK4, and integrates the attitude increment over the same step.
+	 * Without the gyroscopic term a torque-free asymmetric body drifts off its
+	 * inertial angular momentum; RK4 keeps that conserved to machine precision.
+	 * Aero damping and the angular-speed cap are applied at the end, as before.
+	 */
+	static TOptional<FQuat> AdvanceRotation(
+		FVector& AngularVelocityLocalRadPerSec, const FVector& TorqueLocalNm,
+		const FCosmInertiaTensor& InertiaLocalKgM2,
+		const FCosmInertiaTensor& InverseInertiaLocalKgM2,
+		bool bApplyAeroDamping, double DtSec);
+
+	/**
+	 * Legacy torque-only step: w += I^-1 tau dt, without the gyroscopic term.
+	 * Kept for recorded parity tests and callers that only have the inverse.
+	 */
 	static TOptional<FQuat> AdvanceRotation(
 		FVector& AngularVelocityLocalRadPerSec, const FVector& TorqueLocalNm,
 		const FCosmInertiaTensor& InverseInertiaLocalKgM2, bool bApplyAeroDamping, double DtSec);

@@ -529,6 +529,14 @@ namespace
 				FindScenarioMetric(Report, TEXT("cosm.vessel.manual_substeps"));
 			Test.TestTrue(TEXT("ManualScale records manual substeps"),
 				Substeps && Substeps->Count > 0);
+			const FCosmPerfMetricSummary* LedgerRows =
+				FindScenarioMetric(Report, TEXT("cosm.physics.ledger_rows"));
+			Test.TestTrue(TEXT("ManualScale reports the physics force ledger"),
+				LedgerRows && LedgerRows->Last >= 1.0);
+			const FCosmPerfMetricSummary* LedgerForce =
+				FindScenarioMetric(Report, TEXT("cosm.physics.ledger_force_n"));
+			Test.TestTrue(TEXT("ManualScale reports non-zero ledger force"),
+				LedgerForce && LedgerForce->Last > 0.0);
 
 			ExportScenarioReport(Test, Report, TEXT("ManualScale"));
 			Cleanup();

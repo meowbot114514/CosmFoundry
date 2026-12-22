@@ -115,6 +115,21 @@ namespace
 		CosmPerf::FCosmPerfMetricHandle ManualSubsteps = CosmPerf::RegisterMetric(
 			TEXT("cosm.vessel.manual_substeps"),
 			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel"));
+		CosmPerf::FCosmPerfMetricHandle LedgerRows = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.ledger_rows"),
+			ECosmPerfMetricType::Gauge, TEXT("rows"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle LedgerForceN = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.ledger_force_n"),
+			ECosmPerfMetricType::Gauge, TEXT("N"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle LedgerTorqueNm = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.ledger_torque_nm"),
+			ECosmPerfMetricType::Gauge, TEXT("N*m"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle ContactImpulseNs = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.contact_impulse_ns"),
+			ECosmPerfMetricType::Gauge, TEXT("Ns"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle LoadedLegs = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.contact_legs"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Physics"));
 		CosmPerf::FCosmPerfMetricHandle SasUpdateMs = CosmPerf::RegisterMetric(
 			TEXT("cosm.vessel.sas_update_ms"),
 			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Vessel"));
@@ -1986,20 +2001,24 @@ FVector AVessel::SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumA
 	return (Attitude.RotateVector(Force) / FMath::Max(MassKg, 1.0)).GetClampedToMaxSize(12.0 * 9.80665);
 }
 
-void AVessel::RecordStepForce(int32 Index, CosmStructure::ECosmLoadSource Source, FVector PointM, FVector ForceN)
+void AVessel::RecordStepForce(int32 Index, CosmStructure::ECosmLoadSource Source, FVector PointM, FVector ForceN,
+	double MassFlowKgPerSec)
 {
 	if (!VesselDefinition || !VesselDefinition->Parts.IsValidIndex(Index) || ForceN.IsNearlyZero()) { return; }
 	const auto& Mount = VesselDefinition->Parts[Index];
 	if (!Mount.Part || Mount.Stage < CurrentStage) { return; }
-	auto& Record = StepForceRecords.AddDefaulted_GetRef();
-	Record.PartIndex = Index;
-	Record.InstanceId = Mount.Links.InstanceId;
-	Record.Source = Source;
-	Record.PointLocalM = PointM;
-	Record.ForceLocalN = ForceN;
-	Record.MassKg = Mount.Part->Physics.DryMassKg + Mount.Part->Tank.CapacityKg * GetStageFillFraction(Mount.Stage);
-	Record.CenterOfMassLocalM = Mount.RelTransform.GetLocation() * 0.01
-		+ Mount.RelTransform.GetRotation().RotateVector(Mount.Part->Physics.CenterOfMassM);
+	ForceLedger.Add(Index, Mount.Links.InstanceId, Source, PointM, ForceN, FVector::ZeroVector,
+		Mount.Part->Physics.DryMassKg + Mount.Part->Tank.CapacityKg * GetStageFillFraction(Mount.Stage),
+		Mount.RelTransform.GetLocation() * 0.01
+			+ Mount.RelTransform.GetRotation().RotateVector(Mount.Part->Physics.CenterOfMassM),
+		MassFlowKgPerSec);
+}
+
+void AVessel::RecordVesselForce(CosmStructure::ECosmLoadSource Source, FVector PointM, FVector ForceN, FVector TorqueNm)
+{
+	if (ForceN.IsNearlyZero() && TorqueNm.IsNearlyZero()) { return; }
+	// Hull-level rows carry no single part's mass; 0 keeps the ledger mass sum meaningful.
+	ForceLedger.Add(INDEX_NONE, FGuid(), Source, PointM, ForceN, TorqueNm, 0.0, CenterOfMassLocalM);
 }
 
 void AVessel::IntegrateManualFlight(double DeltaSeconds)
@@ -2026,7 +2045,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	ThrustTorqueLocalNm = FVector::ZeroVector;
 	LastAppliedThrustN = 0.0;
 	LastAppliedStepLoads = {};
-	StepForceRecords.Reset();
+	ForceLedger.Reset();
 	if (bLandedSleep)
 	{
 		// A player holding the throttle axis has to wake the hull even before the
@@ -2179,6 +2198,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	const double SimSeconds = Slice.DurationSec;
 	const double MassKg = GetWetMassKg();
 	const FVector StepCenterLocalM = CenterOfMassLocalM;
+	const FCosmInertiaTensor StepInertiaLocal = InertiaTensorLocalKgM2;
 	const FCosmInertiaTensor StepInverseInertiaLocal = InverseInertiaTensorLocalKgM2;
 	FVector RelPosM = ManualRelPosM;
 	FVector RelVelMps = ManualRelVelMps;
@@ -2188,19 +2208,23 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	const bool bWasDamaged = bImpactDamage;
 	const bool bWasBroken = bStructuralFailure;
 	const int32 PreviousParts = StructureGraph.NumParts();
-	FVector AccelMps2 = FVector::ZeroVector;
+	FVector GravityAccelMps2 = FVector::ZeroVector;
 	const double RadiusSquaredM = RelPosM.SizeSquared();
 	if (RadiusSquaredM >= 1.0)
 	{
-		AccelMps2 = -RelPosM * (Info.GM / (RadiusSquaredM * FMath::Sqrt(RadiusSquaredM)));
+		GravityAccelMps2 = -RelPosM * (Info.GM / (RadiusSquaredM * FMath::Sqrt(RadiusSquaredM)));
 	}
 
-	StepGravityLocal = GetActorQuat().UnrotateVector(AccelMps2);
+	StepGravityLocal = GetActorQuat().UnrotateVector(GravityAccelMps2);
 	StepOriginLocal = StepCenterLocalM;
 	StepOmegaLocal = ManualAngularVelocityLocalRad;
+	// The ledger is the single authority for the step: linear and angular
+	// integration below read its totals instead of accumulating parallel copies.
+	RecordVesselForce(CosmStructure::ECosmLoadSource::Gravity, StepCenterLocalM, StepGravityLocal * MassKg);
 	const double CurrentStageFuel = GetCurrentStageFuelKg();
 	double ThrustN = 0.0;
 	FVector EngineAccelMps2 = FVector::ZeroVector;
+	const int32 EngineRowStart = ForceLedger.Rows.Num();
 	if (SimSeconds > 0.0 && Throttle > 0.0 && MaxThrustN > 0.0 && CurrentStageFuel > 0.0)
 	{
 		const double RequestedThrustN = MaxThrustN * Throttle;
@@ -2213,6 +2237,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		// the structural pass needs to know which joint carried what.
 		if (VesselDefinition && MaxThrustN > 0.0)
 		{
+			const double EngineFlowKgPerSec = CosmCheats::bInfiniteFuel
+				? 0.0 : BurnKg / FMath::Max(SimSeconds, UE_DOUBLE_SMALL_NUMBER);
 			for (int32 PartIndex = 0; PartIndex < VesselDefinition->Parts.Num(); ++PartIndex)
 			{
 				const FCosmVesselPartInstance& EngineInstance = VesselDefinition->Parts[PartIndex];
@@ -2221,7 +2247,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				const double PartThrustN = FMath::Max(EnginePart->Engine.MaxThrustN, 0.0);
 				if (PartThrustN <= 0.0) { continue; }
 				RecordStepForce(PartIndex, CosmStructure::ECosmLoadSource::Engine,
-					EngineInstance.RelTransform.GetLocation() * 0.01, FVector::UpVector * (ThrustN * PartThrustN / MaxThrustN));
+					EngineInstance.RelTransform.GetLocation() * 0.01, FVector::UpVector * (ThrustN * PartThrustN / MaxThrustN),
+					EngineFlowKgPerSec * PartThrustN / MaxThrustN);
 			}
 		}
 		// Engines share the existing +Z flight axis. The weighted point
@@ -2256,11 +2283,20 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	}
 	LastAppliedThrustN = ThrustN;
 	LastAppliedStepLoads = CosmStructure::CaptureAppliedStepLoads(ThrustN, ThrustTorqueLocalNm, MassKg, LastStateUniverseTimeSec);
-	AccelMps2 += EngineAccelMps2;
-	EngineDeltaVMps += EngineAccelMps2 * SimSeconds;
+	if (SimSeconds > 0.0 && !EngineAccelMps2.IsNearlyZero())
+	{
+		// A hull without authored engine parts still needs its thrust in the ledger;
+		// book the resultant at the thrust first moment so the moment is preserved.
+		if (ForceLedger.Rows.Num() == EngineRowStart)
+		{
+			RecordVesselForce(CosmStructure::ECosmLoadSource::Engine,
+				VesselDefinition ? StageThrustCenterLocalM : StepCenterLocalM,
+				GetActorQuat().UnrotateVector(EngineAccelMps2) * MassKg);
+		}
+		EngineDeltaVMps += EngineAccelMps2 * SimSeconds;
+	}
 
-	FVector TorqueLocalNm = ThrustTorqueLocalNm;
-	IntegrateRcs(SimSeconds, StepCenterLocalM, MassKg, AccelMps2, TorqueLocalNm);
+	IntegrateRcs(SimSeconds, StepCenterLocalM);
 	bool bApplyAeroDamping = false;
 	bool bAeroFailure = false;
 	// Aerodynamic forces, evaluated against the air the vessel is moving through.
@@ -2274,9 +2310,9 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			UniPosM, Info.UniPosM, BodyAngularVelocity);
 	}
 	const FVector AeroAccel = SampleAeroAcceleration(Info, AltM, AirRelativeVelMps, MassKg, ThrustN, &LastAero);
-	AccelMps2 += AeroAccel;
-	// Distribute the applied (including acceleration cap) resultant by each
-	// exposed drag face. This is a diagnostic allocation, not another force.
+	// Book the applied resultant (including the acceleration cap) per exposed
+	// drag face; the ledger's sum is the force and moment the rigid body gets.
+	const int32 AeroRowStart = ForceLedger.Rows.Num();
 	if (VesselDefinition && !AeroAccel.IsNearlyZero())
 	{
 		const FVector LocalForce = GetActorQuat().UnrotateVector(AeroAccel) * MassKg;
@@ -2299,15 +2335,17 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			RecordStepForce(I, CosmStructure::ECosmLoadSource::Aero, P.RelPosM, LocalForce * (Area(P) / Total));
 		}
 	}
+	if (!AeroAccel.IsNearlyZero() && ForceLedger.Rows.Num() == AeroRowStart)
+	{
+		// No authored parts to split the resultant across: book it at the centre
+		// of pressure so the pitching moment about the centre of mass survives.
+		RecordVesselForce(CosmStructure::ECosmLoadSource::Aero, LastAero.CenterOfPressureLocalM,
+			GetActorQuat().UnrotateVector(AeroAccel) * MassKg);
+	}
 	if (LastAero.DensityKgM3 > 0.0)
 	{
-		// Aero torque around the center of mass. The attitude input/SAS
-		// still owns the ship; this term gives weathervaning and tumble
-		// when SAS is off.
-		const FVector ForceLocal =
-			LastAero.DragForceLocalN + LastAero.LiftForceLocalN;
-		const FVector Lever = LastAero.CenterOfPressureLocalM - StepCenterLocalM;
-		TorqueLocalNm += FVector::CrossProduct(Lever, ForceLocal);
+		// The aero pitching moment now comes from the ledger rows above; this
+		// term only enables the existing angular-rate damping.
 		bApplyAeroDamping = true;
 
 		// The canopy state machine runs every step: the drogue opens first, the
@@ -2353,6 +2391,10 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	const int32 Substeps = Slice.TranslationSubsteps;
 	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualSubsteps, Substeps);
 	const double SubDelta = Slice.GetTranslationSubstepSec();
+	// Linear acceleration comes from the ledger; each substep adds only its
+	// own contact rows, which are accumulated into the same ledger.
+	const CosmStructure::FCosmPartLoadSum BaseLoads = ForceLedger.SumAbout(StepCenterLocalM);
+	const FVector BaseAccelMps2 = Attitude.RotateVector(BaseLoads.ForceN / FMath::Max(MassKg, 1.0));
 	FVector ImpactAccelLocalMps2 = FVector::ZeroVector;
 	auto ObserveContact = [&](const FVector& Normal, const FVector& IncomingMps, const FVector& SurfaceRelative)
 	{
@@ -2384,7 +2426,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	int32 LoadedLegs = 0;
 	for (int32 Step = 0; Step < Substeps; ++Step)
 	{
-		FVector StepAccel = AccelMps2;
+		FVector StepAccel = BaseAccelMps2;
 		double FootDepth = -TNumericLimits<double>::Max();
 		double Penetration = 0.0;
 		FVector Up = FVector::ZeroVector;
@@ -2427,6 +2469,10 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 						- SpringC * (OverGround | Up));
 					StepAccel += Up * Reaction;
 					NormalImpulseNs += MassKg * Reaction * SubDelta;
+					// Belly contact acts through the origin today; booking it at
+					// the centre of mass preserves the existing zero moment.
+					RecordVesselForce(CosmStructure::ECosmLoadSource::Contact, StepCenterLocalM,
+						Attitude.UnrotateVector(Up) * (MassKg * Reaction * (SubDelta / SimSeconds)));
 				}
 			}
 		}
@@ -2512,13 +2558,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			PrevRelPosM.X, PrevRelPosM.Y, PrevRelPosM.Z, RelPosM.X, RelPosM.Y, RelPosM.Z,
 			SimSeconds, bLandedSleep ? 1 : 0, bHasLaunchPadSupport ? 1 : 0, bGroundContactValid ? 1 : 0);
 	}
-	// Leg contact torque, applied as an angular impulse so the hull tips toward
-	// the compressed legs instead of going through the rotation pass twice.
-	if (!ContactTorqueImpulse.IsNearlyZero())
-	{
-		ManualAngularVelocityLocalRad += InverseInertiaTensorLocalKgM2.Multiply(ContactTorqueImpulse);
-	}
-
+	// Leg contact torque stays in the ledger (gear rows at their foot points); the
+	// rigid-body rotation below receives the whole step's torque from one place.
 	{
 		// Milestones: one line per state change, so two builds can be compared by the
 		// sequence of things that happened instead of by a line-by-line profile diff.
@@ -2567,7 +2608,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	}
 
 	StepAccelerationLocal = Attitude.UnrotateVector((RelVelMps - PrevVelocityMps) / FMath::Max(SimSeconds, UE_DOUBLE_SMALL_NUMBER));
-	StepAlphaLocal = StepInverseInertiaLocal.Multiply(TorqueLocalNm + ContactTorqueImpulse / FMath::Max(SimSeconds, UE_DOUBLE_SMALL_NUMBER));
+	StepAlphaLocal = StepInverseInertiaLocal.Multiply(ForceLedger.SumAbout(StepCenterLocalM).TorqueNm);
 	// Rebuilding the assembly invalidates the leg arrays used by the contact loop.
 	if (!ImpactAccelLocalMps2.IsNearlyZero())
 	{
@@ -2640,11 +2681,24 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 
 	// SAS demand becomes torque here, so guidance and the rigid body share one
 	// integration pass (see CosmAttitude). No-op when SAS is off or the legacy
-	// kinematic path is selected.
-	if (CanSteerAfterDamage()) { StepAttitudeControl(SimSeconds, TorqueLocalNm); }
-
+	// kinematic path is selected. The control torque is booked as a pure couple
+	// in the ledger, which also includes every engine, RCS, aero, gear and
+	// contact force this step produced.
+	FVector ControlTorqueNm = FVector::ZeroVector;
+	if (CanSteerAfterDamage()) { StepAttitudeControl(SimSeconds, ControlTorqueNm); }
+	if (!ControlTorqueNm.IsNearlyZero())
+	{
+		RecordVesselForce(CosmStructure::ECosmLoadSource::Control, StepCenterLocalM, FVector::ZeroVector, ControlTorqueNm);
+	}
+	const CosmStructure::FCosmPartLoadSum StepTotals = ForceLedger.SumAbout(StepCenterLocalM);
+	CosmPerf::SetGauge(GetVesselPerfMetrics().LedgerRows, ForceLedger.Rows.Num());
+	CosmPerf::SetGauge(GetVesselPerfMetrics().LedgerForceN, StepTotals.ForceN.Size());
+	CosmPerf::SetGauge(GetVesselPerfMetrics().LedgerTorqueNm, StepTotals.TorqueNm.Size());
+	CosmPerf::SetGauge(GetVesselPerfMetrics().ContactImpulseNs, NormalImpulseNs);
+	CosmPerf::SetGauge(GetVesselPerfMetrics().LoadedLegs, LoadedLegs);
 	const TOptional<FQuat> DeltaRotation = FCosmVesselDynamics::AdvanceRotation(
-		ManualAngularVelocityLocalRad, TorqueLocalNm, StepInverseInertiaLocal, bApplyAeroDamping, SimSeconds);
+		ManualAngularVelocityLocalRad, StepTotals.TorqueNm, StepInertiaLocal, StepInverseInertiaLocal,
+		bApplyAeroDamping, SimSeconds);
 	if (DeltaRotation.IsSet())
 	{
 		AddActorLocalRotation(DeltaRotation.GetValue());
