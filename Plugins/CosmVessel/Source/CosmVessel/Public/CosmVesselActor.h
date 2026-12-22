@@ -233,6 +233,8 @@ public:
 	const TOptional<double>& GetLastSplitError() const { return LastSplitError; }
 	/** Number of joints that failed in the most recent fracture (1 for a thermal part loss). */
 	int32 GetLastFractureJointCount() const { return LastFractureJointCount; }
+	/** Number of multi-part detached components spawned as independent vessels by the last fracture. */
+	int32 GetLastDetachedVesselCount() const { return LastDetachedVesselCount; }
 	bool CanSteerAfterDamage() const
 	{
 		return !(bImpactDamage || bStructuralFailure) || (CanOperateAfterDamage()
@@ -311,13 +313,16 @@ public:
 	 */
 	void BuildJointCapacityByChild(TArray<CosmStructure::FCosmJointCapacity>& OutCapacityByChild) const;
 	/**
-	 * Evaluate ledger (or impact) section loads for every primary joint. Returns
-	 * false when the hull has no structure to judge; otherwise fills every load
-	 * above Limit into OutFailedChildParts and the worst utilization overall.
+	 * Evaluate ledger (or impact) section loads for every joint, including brace
+	 * edges when the assembly has redundant supports. Returns false when the hull
+	 * has no structure to judge; otherwise fills every edge above Limit into
+	 * OutFailedEdgeIndices (indexes into StructureGraph.Joints) and the worst
+	 * utilization overall.
 	 */
 	bool FindOverloadedJoints(bool bImpact, const FVector& ImpactAccelLocalMps2, double Limit,
-		TArray<CosmStructure::FCosmSectionLoad>& OutLoads, TArray<int32>& OutFailedChildParts,
-		double& OutMaxUtilization) const;
+		TArray<CosmStructure::FCosmSectionLoad>& OutLoads,
+		TArray<CosmStructure::FCosmEdgeLoad>& OutEdgeLoads,
+		TArray<int32>& OutFailedEdgeIndices, double& OutMaxUtilization) const;
 
 	/**
 	 * Compare the authoritative section loads against the legacy estimate and
@@ -664,6 +669,8 @@ protected:
 	TOptional<double> LastSplitError;
 	/** Failed primary joints in the last fracture, for diagnostics and regression tests. */
 	int32 LastFractureJointCount = 0;
+	/** Detached multi-part components converted to independent vessels in the last fracture. */
+	int32 LastDetachedVesselCount = 0;
 	double ImpactSpeedMps = 0.0;
 	void UpdateDebugHud(double AltM, const FCosmBodyInfo& Info);
 
@@ -772,7 +779,8 @@ protected:
 	void RecordVesselForce(CosmStructure::ECosmLoadSource Source, FVector PointM, FVector ForceN,
 		FVector TorqueNm = FVector::ZeroVector);
 	void ComputeSectionLoadsInternal(bool bImpact, const FVector& ImpactAccelLocalMps2,
-		TArray<CosmStructure::FCosmSectionLoad>& OutLoads) const;
+		TArray<CosmStructure::FCosmSectionLoad>& OutLoads,
+		TArray<CosmStructure::FCosmEdgeLoad>* OutEdgeLoads = nullptr) const;
 	/** Record the structural utilization gauge (implemented beside the perf handles). */
 	void SetMaxJointUtilizationGauge(double Value) const;
 	FVector StepGravityLocal = FVector::ZeroVector;

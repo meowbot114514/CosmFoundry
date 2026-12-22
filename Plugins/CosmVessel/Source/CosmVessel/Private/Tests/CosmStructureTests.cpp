@@ -418,6 +418,77 @@ bool FCosmJointUtilizationTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmVesselBraceLoadSharingTest,
+	"CosmFoundry.Vessel.BraceLoadSharing",
+	StructureTestFlags)
+bool FCosmVesselBraceLoadSharingTest::RunTest(const FString& Parameters)
+{
+	UVesselDefinition* Definition = MakeStack(GetTransientPackage());
+	CosmStructure::MaterializeLegacy(*Definition);
+	// Add a brace from the pod to the engine, spanning both primary joints.
+	Definition->Parts[2].Links.Braces.Add(Definition->Parts[0].Links.InstanceId);
+	const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(*Definition, 5.0, 0);
+	TestEqual(TEXT("Two primary joints plus one brace edge"), Graph.Joints.Num(), 3);
+	TestTrue(TEXT("Explicit edges carry the lower endpoint rating"),
+		Graph.Joints[0].StrengthN > 0.0 && Graph.Joints[1].StrengthN > 0.0);
+
+	const double Mass[] = { 900.0, 400.0, 200.0 };
+	const FVector Centers[] = { FVector(0, 0, 2.0), FVector(0, 0, 0.0), FVector(0, 0, -1.5) };
+	TArray<FVector> CentersArray;
+	CentersArray.Append(Centers, 3);
+	TArray<FVector> Joints;
+	TArray<FVector> Axes;
+	for (int32 I = 0; I < 3; ++I)
+	{
+		Joints.Add(0.5 * (Centers[I] + (Graph.ParentOf[I] != INDEX_NONE ? Centers[Graph.ParentOf[I]] : Centers[I])));
+		Axes.Add(FVector::UpVector);
+	}
+	TArray<double> MassArray; MassArray.Append(Mass, 3);
+	TArray<FVector> ZeroForces; ZeroForces.Init(FVector::ZeroVector, 3);
+	TArray<FVector> Acceleration; Acceleration.Init(FVector(0, 0, 10.0), 3);
+	CosmStructure::FCosmSectionLoadInput Input;
+	Input.MassKg = MassArray;
+	Input.CenterLocalM = CentersArray;
+	Input.ExternalForceN = ZeroForces;
+	Input.ExternalTorqueNm = ZeroForces;
+	Input.ParentIndex = Graph.ParentOf;
+	Input.JointPointLocalM = Joints;
+	Input.JointAxisLocal = Axes;
+	Input.AccelerationMps2 = Acceleration;
+
+	TArray<CosmStructure::FCosmSectionLoad> TreeLoads;
+	CosmStructure::ComputeSectionLoads(Input, TreeLoads);
+	const CosmStructure::FCosmSectionLoad* TreeRoot = TreeLoads.FindByPredicate(
+		[](const CosmStructure::FCosmSectionLoad& L) { return L.ChildPartIndex == 1; });
+	if (!TestNotNull(TEXT("Tree passes the tank joint load to the root"), TreeRoot)) { return true; }
+	const double TreeRootAxial = TreeRoot->AxialN;
+	TestTrue(TEXT("Tree root joint carries the whole tank and engine demand"),
+		FMath::IsNearlyEqual(TreeRootAxial, 6000.0, 1.0));
+
+	TArray<CosmStructure::FCosmEdgeLoad> Edges;
+	CosmStructure::ComputeSectionLoadsWithBraces(Input, Graph, Edges);
+	TestEqual(TEXT("Every graph edge reports a load"), Edges.Num(), 3);
+	const CosmStructure::FCosmEdgeLoad* Brace = Edges.FindByPredicate(
+		[](const CosmStructure::FCosmEdgeLoad& E) { return E.bBrace; });
+	const CosmStructure::FCosmEdgeLoad* PodTank = Edges.FindByPredicate(
+		[](const CosmStructure::FCosmEdgeLoad& E) { return !E.bBrace && E.ChildPartIndex == 1; });
+	const CosmStructure::FCosmEdgeLoad* TankEngine = Edges.FindByPredicate(
+		[](const CosmStructure::FCosmEdgeLoad& E) { return !E.bBrace && E.ChildPartIndex == 2; });
+	if (!TestNotNull(TEXT("Brace edge present"), Brace) || !TestNotNull(TEXT("Pod-tank edge present"), PodTank)
+		|| !TestNotNull(TEXT("Tank-engine edge present"), TankEngine)) { return true; }
+	AddInfo(FString::Printf(TEXT("Brace sharing: tree root %.1f N, shared root %.1f N, brace %.1f N, engine joint %.1f N"),
+		TreeRootAxial, PodTank->Load.AxialN, Brace->Load.AxialN, TankEngine->Load.AxialN));
+	TestTrue(TEXT("Brace carries a share of the load"), Brace->Load.AxialN > 100.0);
+	TestTrue(TEXT("Primary root joint load drops when the brace shares it"),
+		PodTank->Load.AxialN > 0.0 && PodTank->Load.AxialN < TreeRootAxial - 100.0);
+	TestTrue(TEXT("Primary root joint plus brace equals the cut demand"),
+		FMath::IsNearlyEqual(PodTank->Load.AxialN + Brace->Load.AxialN, TreeRootAxial, 5.0));
+	TestTrue(TEXT("Engine joint plus brace carries the engine demand"),
+		FMath::IsNearlyEqual(TankEngine->Load.AxialN + Brace->Load.AxialN, 2000.0, 5.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmAppliedLoadsSnapshotTest,
 	"CosmFoundry.Vessel.AppliedLoadsSnapshot",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

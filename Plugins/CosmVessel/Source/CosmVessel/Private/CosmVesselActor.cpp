@@ -2618,12 +2618,13 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	if (!bStructuralFailure && SimSeconds > 0.0 && VesselDefinition && StructureGraph.Joints.Num() > 0)
 	{
 		TArray<CosmStructure::FCosmSectionLoad> Loads;
-		TArray<int32> FailedChildParts;
+		TArray<CosmStructure::FCosmEdgeLoad> EdgeLoads;
+		TArray<int32> FailedEdges;
 		double MaxUtilization = 0.0;
-		if (FindOverloadedJoints(false, FVector::ZeroVector, 1.0, Loads, FailedChildParts, MaxUtilization))
+		if (FindOverloadedJoints(false, FVector::ZeroVector, 1.0, Loads, EdgeLoads, FailedEdges, MaxUtilization))
 		{
 			SetMaxJointUtilizationGauge(MaxUtilization);
-			bLedgerOverload = !FailedChildParts.IsEmpty();
+			bLedgerOverload = !FailedEdges.IsEmpty();
 		}
 	}
 	// Rebuilding the assembly invalidates the leg arrays used by the contact loop.

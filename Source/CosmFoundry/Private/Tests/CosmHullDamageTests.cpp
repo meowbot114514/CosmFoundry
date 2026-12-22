@@ -228,9 +228,10 @@ bool FCosmStructuralLoadsTest::RunTest(const FString& Parameters)
 			MaxForceN, MaxMomentNm, WeightN));
 		TestTrue(TEXT("Free fall leaves no internal force"), MaxForceN < 0.005 * WeightN);
 		TestTrue(TEXT("Free fall leaves no internal moment"), MaxMomentNm < 0.01 * WeightN * 10.0);
+		TArray<CosmStructure::FCosmEdgeLoad> EdgeLoads;
 		TArray<int32> Failed;
 		double MaxUtil = 0.0;
-		Ship.FindOverloadedJoints(false, FVector::ZeroVector, 1.0, Loads, Failed, MaxUtil);
+		Ship.FindOverloadedJoints(false, FVector::ZeroVector, 1.0, Loads, EdgeLoads, Failed, MaxUtil);
 		TestTrue(TEXT("Free-fall joints stay far below their ratings"), Failed.IsEmpty() && MaxUtil < 0.01);
 
 		// Now light the current stage: the same ledger must report large joint loads.
@@ -242,10 +243,11 @@ bool FCosmStructuralLoadsTest::RunTest(const FString& Parameters)
 		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
 		if (Ship.GetAppliedStepLoads().ThrustN <= 0.0) { return false; }
 		TArray<CosmStructure::FCosmSectionLoad> Loads;
+		TArray<CosmStructure::FCosmEdgeLoad> EdgeLoads;
 		TArray<int32> Failed;
 		double MaxUtil = 0.0;
 		if (!TestTrue(TEXT("Powered section loads available"),
-			Ship.FindOverloadedJoints(false, FVector::ZeroVector, 1.0, Loads, Failed, MaxUtil))) { return true; }
+			Ship.FindOverloadedJoints(false, FVector::ZeroVector, 1.0, Loads, EdgeLoads, Failed, MaxUtil))) { return true; }
 		int32 GravityRows = 0, EngineRows = 0;
 		for (const CosmStructure::FCosmPartForceRecord& Row : Ship.GetStepForceRecords())
 		{

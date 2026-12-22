@@ -414,7 +414,15 @@ bool FCosmHardLanding::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Destructive contact damages the hull"), Ship.HasImpactDamage());
 		TestTrue(TEXT("Impact severs an attached branch and retains a hull"),
 			Ship.GetStructureGraph().NumParts() > 0 && Ship.GetStructureGraph().NumParts() < Data->InitialParts);
-		TestTrue(TEXT("Detached hardware exists in the world"), static_cast<bool>(TActorIterator<ACosmDebris>(Controller.GetWorld())));
+		AVessel* DetachedVessel = nullptr;
+		for (TActorIterator<AVessel> It(Controller.GetWorld()); It; ++It)
+		{
+			if (It->GetPersistentId() != Ship.GetPersistentId()) { DetachedVessel = *It; break; }
+		}
+		TestTrue(TEXT("A multi-part detached component becomes an independent vessel"),
+			DetachedVessel && Ship.GetLastDetachedVesselCount() == 1 && DetachedVessel->GetStructureGraph().NumParts() > 0);
+		TestTrue(TEXT("The detached vessel carries mass away from the survivor"),
+			DetachedVessel && DetachedVessel->GetWetMassKg() > 0.0);
 		TestTrue(TEXT("Separated mass leaves the survivor"), Ship.GetWetMassKg() < Data->InitialMassKg);
 		// This procedural stack carries no electrical bus. Its pod survives
 		// but every engine separated, so it can command and cannot thrust.
@@ -427,6 +435,81 @@ bool FCosmHardLanding::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Automatic crash cannot be recovered"), CosmFlightSurface::CanRecover(Ship));
 		return true;
 	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmFractureFleetRoundTrip, "CosmFoundry.Flight.FractureFleetRoundTrip", GameplayFlags)
+bool FCosmFractureFleetRoundTrip::RunTest(const FString& Parameters)
+{
+	// A hard impact that detaches a whole stage leaves two physical vessels; both
+	// must survive a save/load cycle with their topology and mass intact.
+	struct FSavedFleet
+	{
+		FGuid ParentId;
+		FGuid ChildId;
+		FString Slot;
+		int32 ParentParts = 0;
+		int32 ChildParts = 0;
+		double ParentMass = 0.0;
+		double ChildMass = 0.0;
+	};
+	auto Data = MakeShared<FLandingScenarioState>();
+	auto Saved = MakeShared<FSavedFleet>();
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("starting a hard landing that will split the stack"), [this, Data](ACosmPlayerController& Controller)
+	{
+		if (!SetUpDescent(*this, Controller, HomeBodyName, 7.0, 0.0, FVector(0, 0, -85.0), *Data)) { return true; }
+		ObserveGearContact(*CastChecked<AVessel>(Controller.GetPawn()), Data);
+		return true;
+	});
+	Scenario->AddStep(TEXT("saving the fractured fleet with an independent detached vessel"), [this, Saved](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (!Ship.bStructuralFailure || Ship.GetLastDetachedVesselCount() < 1) { return false; }
+		AVessel* Child = nullptr;
+		for (TActorIterator<AVessel> It(Controller.GetWorld()); It; ++It)
+		{
+			if (It->GetPersistentId() != Ship.GetPersistentId()) { Child = *It; break; }
+		}
+		if (!TestNotNull(TEXT("Detached vessel exists after impact"), Child)) { return true; }
+		Saved->ParentId = Ship.GetPersistentId();
+		Saved->ChildId = Child->GetPersistentId();
+		Saved->ParentParts = Ship.GetStructureGraph().NumParts();
+		Saved->ChildParts = Child->GetStructureGraph().NumParts();
+		Saved->ParentMass = Ship.GetWetMassKg();
+		Saved->ChildMass = Child->GetWetMassKg();
+		Saved->Slot = TEXT("qa-fleet-fracture-") + FGuid::NewGuid().ToString();
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		FString Error;
+		if (!TestTrue(TEXT("Save the fractured fleet"), Saves->SaveSlot(Saved->Slot, Error))) { AddError(Error); return true; }
+		if (!TestTrue(TEXT("Load the fractured fleet"), Saves->LoadSlot(Saved->Slot, Error))) { AddError(Error); return true; }
+		return true;
+	}, 10.0);
+	Scenario->AddStep(TEXT("checking that parent and detached vessel both restore"), [this, Saved](ACosmPlayerController& Controller)
+	{
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		ON_SCOPE_EXIT { if (Saves && !Saved->Slot.IsEmpty()) { Saves->DeleteSlot(Saved->Slot); } };
+		AVessel* Parent = nullptr;
+		AVessel* Child = nullptr;
+		int32 VesselCount = 0;
+		for (TActorIterator<AVessel> It(Controller.GetWorld()); It; ++It)
+		{
+			++VesselCount;
+			if (It->GetPersistentId() == Saved->ParentId) { Parent = *It; }
+			else if (It->GetPersistentId() == Saved->ChildId) { Child = *It; }
+		}
+		AddInfo(FString::Printf(TEXT("Restored fleet: %d vessel(s), parent=%d parts/%.1f kg, child=%d parts/%.1f kg"),
+			VesselCount, Parent ? Parent->GetStructureGraph().NumParts() : -1, Parent ? Parent->GetWetMassKg() : 0.0,
+			Child ? Child->GetStructureGraph().NumParts() : -1, Child ? Child->GetWetMassKg() : 0.0));
+		TestTrue(TEXT("The parent hull restores with its surviving topology"),
+			Parent && Parent->GetStructureGraph().NumParts() == Saved->ParentParts);
+		TestTrue(TEXT("The detached vessel restores with its own topology"),
+			Child && Child->GetStructureGraph().NumParts() == Saved->ChildParts && Child->GetStructureGraph().NumParts() > 0);
+		if (Parent) { TestEqual(TEXT("Parent mass is preserved"), Parent->GetWetMassKg(), Saved->ParentMass, 1.0); }
+		if (Child) { TestEqual(TEXT("Detached vessel mass is preserved"), Child->GetWetMassKg(), Saved->ChildMass, 1.0); }
+		return true;
+	}, 10.0);
 	AddCommand(Scenario);
 	return true;
 }

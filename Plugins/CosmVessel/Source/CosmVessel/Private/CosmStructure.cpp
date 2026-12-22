@@ -122,6 +122,207 @@ namespace CosmStructure
 		}
 	}
 
+	namespace
+	{
+		bool SolveDenseLinearSystem(TArray<double>& A, TArray<double>& B, int32 N, TArray<double>& OutX)
+		{
+			if (N <= 0 || A.Num() < N * N || B.Num() < N)
+			{
+				return false;
+			}
+			for (int32 Col = 0; Col < N; ++Col)
+			{
+				int32 Pivot = Col;
+				double MaxAbs = FMath::Abs(A[Col * N + Col]);
+				for (int32 Row = Col + 1; Row < N; ++Row)
+				{
+					const double Value = FMath::Abs(A[Row * N + Col]);
+					if (Value > MaxAbs)
+					{
+						MaxAbs = Value;
+						Pivot = Row;
+					}
+				}
+				if (!FMath::IsFinite(MaxAbs) || MaxAbs <= 1.e-18)
+				{
+					return false;
+				}
+				if (Pivot != Col)
+				{
+					for (int32 C = Col; C < N; ++C)
+					{
+						Swap(A[Col * N + C], A[Pivot * N + C]);
+					}
+					Swap(B[Col], B[Pivot]);
+				}
+				const double Diag = A[Col * N + Col];
+				for (int32 Row = Col + 1; Row < N; ++Row)
+				{
+					const double Entry = A[Row * N + Col];
+					if (Entry == 0.0) { continue; }
+					const double Factor = Entry / Diag;
+					A[Row * N + Col] = 0.0;
+					for (int32 C = Col + 1; C < N; ++C)
+					{
+						A[Row * N + C] -= Factor * A[Col * N + C];
+					}
+					B[Row] -= Factor * B[Col];
+				}
+			}
+			OutX.SetNumZeroed(N);
+			for (int32 Row = N - 1; Row >= 0; --Row)
+			{
+				double Sum = B[Row];
+				for (int32 C = Row + 1; C < N; ++C)
+				{
+					Sum -= A[Row * N + C] * OutX[C];
+				}
+				OutX[Row] = Sum / A[Row * N + Row];
+			}
+			return true;
+		}
+	}
+
+	void ComputeSectionLoadsWithBraces(
+		const FCosmSectionLoadInput& Input, const FCosmGraph& Graph,
+		TArray<FCosmEdgeLoad>& OutEdgeLoads)
+	{
+		OutEdgeLoads.Reset();
+		const int32 Num = Input.MassKg.Num();
+		if (Num <= 0 || Graph.NumParts() != Num || Input.CenterLocalM.Num() != Num
+			|| Input.ExternalForceN.Num() != Num || Input.AccelerationMps2.Num() != Num
+			|| Input.ParentIndex.Num() != Num || Graph.Joints.IsEmpty())
+		{
+			return;
+		}
+		// Roots are fixed gauges: internal loads depend on relative displacements.
+		TArray<int32> DofMap;
+		DofMap.Init(INDEX_NONE, Num);
+		int32 DofCount = 0;
+		for (int32 I = 0; I < Num; ++I)
+		{
+			if (Input.ParentIndex[I] != INDEX_NONE && Input.ParentIndex[I] >= 0 && Input.ParentIndex[I] < Num)
+			{
+				DofMap[I] = DofCount;
+				DofCount += 6;
+			}
+		}
+		if (DofCount == 0)
+		{
+			return;
+		}
+
+		TArray<double> Stiffness;
+		Stiffness.SetNumZeroed(DofCount * DofCount);
+		TArray<double> Rhs;
+		Rhs.SetNumZeroed(DofCount);
+		for (int32 I = 0; I < Num; ++I)
+		{
+			const int32 Base = DofMap[I];
+			if (Base == INDEX_NONE) { continue; }
+			const FVector Demand = Input.MassKg[I] * Input.AccelerationMps2[I] - Input.ExternalForceN[I];
+			const FVector Moment = Input.ExternalTorqueNm.IsValidIndex(I)
+				? -Input.ExternalTorqueNm[I] : FVector::ZeroVector;
+			Rhs[Base + 0] = Demand.X;
+			Rhs[Base + 1] = Demand.Y;
+			Rhs[Base + 2] = Demand.Z;
+			Rhs[Base + 3] = Moment.X;
+			Rhs[Base + 4] = Moment.Y;
+			Rhs[Base + 5] = Moment.Z;
+		}
+
+		struct FEdgeStiffness
+		{
+			double TranslationNPerM = 0.0;
+			double RotationNmPerRad = 0.0;
+		};
+		TArray<FEdgeStiffness> EdgeStiffness;
+		EdgeStiffness.SetNum(Graph.Joints.Num());
+		auto AddSpring = [&](int32 NodeA, int32 NodeB, double Kt, double Kr)
+		{
+			const int32 A = DofMap.IsValidIndex(NodeA) ? DofMap[NodeA] : INDEX_NONE;
+			const int32 B = DofMap.IsValidIndex(NodeB) ? DofMap[NodeB] : INDEX_NONE;
+			const double Diag[6] = { Kt, Kt, Kt, Kr, Kr, Kr };
+			for (int32 C = 0; C < 6; ++C)
+			{
+				if (A != INDEX_NONE)
+				{
+					Stiffness[(A + C) * DofCount + (A + C)] += Diag[C];
+				}
+				if (B != INDEX_NONE)
+				{
+					Stiffness[(B + C) * DofCount + (B + C)] += Diag[C];
+				}
+				if (A != INDEX_NONE && B != INDEX_NONE)
+				{
+					Stiffness[(A + C) * DofCount + (B + C)] -= Diag[C];
+					Stiffness[(B + C) * DofCount + (A + C)] -= Diag[C];
+				}
+			}
+		};
+		for (int32 JointIndex = 0; JointIndex < Graph.Joints.Num(); ++JointIndex)
+		{
+			const FCosmJoint& Joint = Graph.Joints[JointIndex];
+			const int32 P = Joint.ParentIndex;
+			const int32 C = Joint.ChildIndex;
+			if (P < 0 || P >= Num || C < 0 || C >= Num || P == C) { continue; }
+			const double LengthM = FMath::Max(FVector::Dist(Input.CenterLocalM[P], Input.CenterLocalM[C]), 0.25);
+			const double StrengthN = Joint.StrengthN > 0.0 ? Joint.StrengthN : 1.0e6;
+			// Translational stiffness N/m; rotational stiffness N*m/rad with a 1 m arm.
+			const double Kt = StrengthN / LengthM;
+			const double Kr = StrengthN;
+			EdgeStiffness[JointIndex] = { Kt, Kr };
+			AddSpring(P, C, Kt, Kr);
+		}
+
+		TArray<double> Displacement;
+		if (!SolveDenseLinearSystem(Stiffness, Rhs, DofCount, Displacement))
+		{
+			return;
+		}
+		for (int32 JointIndex = 0; JointIndex < Graph.Joints.Num(); ++JointIndex)
+		{
+			const FCosmJoint& Joint = Graph.Joints[JointIndex];
+			const int32 P = Joint.ParentIndex;
+			const int32 C = Joint.ChildIndex;
+			if (P < 0 || P >= Num || C < 0 || C >= Num || P == C) { continue; }
+			const FEdgeStiffness& K = EdgeStiffness[JointIndex];
+			double Delta[6];
+			for (int32 Component = 0; Component < 6; ++Component)
+			{
+				const int32 ChildDof = DofMap[C] != INDEX_NONE ? DofMap[C] + Component : INDEX_NONE;
+				const int32 ParentDof = DofMap[P] != INDEX_NONE ? DofMap[P] + Component : INDEX_NONE;
+				const double UC = ChildDof != INDEX_NONE ? Displacement[ChildDof] : 0.0;
+				const double UP = ParentDof != INDEX_NONE ? Displacement[ParentDof] : 0.0;
+				Delta[Component] = UC - UP;
+			}
+			const FVector ForceN(Delta[0] * K.TranslationNPerM, Delta[1] * K.TranslationNPerM,
+				Delta[2] * K.TranslationNPerM);
+			const FVector MomentNm(Delta[3] * K.RotationNmPerRad, Delta[4] * K.RotationNmPerRad,
+				Delta[5] * K.RotationNmPerRad);
+			const FVector& CenterP = Input.CenterLocalM[P];
+			const FVector& CenterC = Input.CenterLocalM[C];
+			const FVector JointPoint = 0.5 * (CenterP + CenterC);
+			FVector Axis = (CenterP - CenterC).GetSafeNormal();
+			if (Axis.IsNearlyZero()) { Axis = FVector::UpVector; }
+			const FVector MomentAtJoint = MomentNm + FVector::CrossProduct(CenterC - JointPoint, ForceN);
+
+			FCosmEdgeLoad Edge;
+			Edge.JointIndex = JointIndex;
+			Edge.ParentPartIndex = P;
+			Edge.ChildPartIndex = C;
+			Edge.bBrace = Joint.bBrace;
+			Edge.Load.ChildPartIndex = C;
+			Edge.Load.AxialN = FVector::DotProduct(ForceN, Axis);
+			Edge.Load.ShearN = (ForceN - Axis * Edge.Load.AxialN).Size();
+			Edge.Load.TorsionNm = FVector::DotProduct(MomentAtJoint, Axis);
+			Edge.Load.BendingNm = (MomentAtJoint - Axis * Edge.Load.TorsionNm).Size();
+			Edge.Load.ForceMagnitudeN = ForceN.Size();
+			Edge.Load.MomentMagnitudeNm = MomentAtJoint.Size();
+			OutEdgeLoads.Add(Edge);
+		}
+	}
+
 	FCosmConservationError CompareConservation(
 		const FCosmMomentumSum& Before, const FCosmMomentumSum& After,
 		double MassTolerance, double MomentumTolerance)
@@ -511,6 +712,8 @@ namespace CosmStructure
 			// treats that edge differently from a rigid mount.
 			Joint.bStrut = (Parts[Parent].Part && Parts[Parent].Part->bStrut)
 				|| (Parts[Child].Part && Parts[Child].Part->bStrut);
+			// A weld is only as strong as its weaker endpoint.
+			Joint.StrengthN = FMath::Min(PartJointStrengthN(Parts[Parent]), PartJointStrengthN(Parts[Child]));
 		}
 		return Graph;
 	}
@@ -541,6 +744,8 @@ namespace CosmStructure
 			Joint.bBrace = bBrace;
 			Joint.bStrut = bBrace || (Parts[Parent].Part && Parts[Parent].Part->bStrut)
 				|| (Parts[Child].Part && Parts[Child].Part->bStrut);
+			// A weld is only as strong as its weaker endpoint.
+			Joint.StrengthN = FMath::Min(PartJointStrengthN(Parts[Parent]), PartJointStrengthN(Parts[Child]));
 		};
 		for (int32 I = 0; I < Parts.Num(); ++I)
 		{

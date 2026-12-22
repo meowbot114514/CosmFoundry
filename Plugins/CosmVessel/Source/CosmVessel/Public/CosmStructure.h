@@ -31,6 +31,8 @@ namespace CosmStructure
 		/** True when the child is a strut: it braces the stack instead of hanging. */
 		bool bStrut = false;
 		bool bBrace = false;
+		/** Rated equivalent force of this edge (child part's strength; braces included). */
+		double StrengthN = 0.0;
 	};
 
 	/** Everything the joint load needs to know about the current motion. */
@@ -191,8 +193,39 @@ namespace CosmStructure
 	};
 
 	/** Fills one load per joint (one per non-root part). Pure, for tests. */
+	/** One edge's share of the structural load, including redundant braces. */
+	struct FCosmEdgeLoad
+	{
+		/** Index into FCosmGraph::Joints. */
+		int32 JointIndex = INDEX_NONE;
+		int32 ParentPartIndex = INDEX_NONE;
+		int32 ChildPartIndex = INDEX_NONE;
+		bool bBrace = false;
+		FCosmSectionLoad Load;
+	};
+
+	/**
+	 * Compatibility tree aggregation that ignores redundant edges. Prefer
+	 * ComputeSectionLoadsWithBraces when the graph contains braces or loops.
+	 */
 	COSMVESSEL_API void ComputeSectionLoads(
 		const FCosmSectionLoadInput& Input, TArray<FCosmSectionLoad>& OutLoads);
+
+	/**
+	 * Statically indeterminate joint loads for trees plus redundant braces.
+	 *
+	 * Every graph edge (primary and brace) is a 6-DOF spring with translational
+	 * stiffness StrengthN / length and rotational stiffness StrengthN * arm.
+	 * Roots are fixed gauges; the assembled stiffness system is solved for the
+	 * nodal displacements that balance each part's inertia demand. Loads on
+	 * every edge are then read from the springs, so parallel paths share load in
+	 * proportion to their rated stiffness instead of being assigned to the tree
+	 * alone. Intended for small/medium braced assemblies; callers may fall back
+	 * to the tree pass above very large part counts.
+	 */
+	COSMVESSEL_API void ComputeSectionLoadsWithBraces(
+		const FCosmSectionLoadInput& Input, const FCosmGraph& Graph,
+		TArray<FCosmEdgeLoad>& OutEdgeLoads);
 
 	/** Net force and moment of a set of part records about a point, newtons and N*m. */
 	struct FCosmPartLoadSum
