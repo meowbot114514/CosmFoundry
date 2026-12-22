@@ -130,6 +130,9 @@ namespace
 		CosmPerf::FCosmPerfMetricHandle LoadedLegs = CosmPerf::RegisterMetric(
 			TEXT("cosm.physics.contact_legs"),
 			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle MaxJointUtilization = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.max_joint_utilization"),
+			ECosmPerfMetricType::Gauge, TEXT("ratio"), TEXT("Physics"));
 		CosmPerf::FCosmPerfMetricHandle SasUpdateMs = CosmPerf::RegisterMetric(
 			TEXT("cosm.vessel.sas_update_ms"),
 			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Vessel"));
@@ -621,11 +624,7 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 			Aero.SideCd = 0.35;
 			break;
 		}
-		Aero.JointStrengthN = 1.5e6 + 2.5e5 * Part->Physics.DryMassKg;
-		if (Part->Category == EPartCategory::Engine)
-		{
-			Aero.JointStrengthN *= 1.2;
-		}
+		Aero.JointStrengthN = CosmStructure::PartJointStrengthN(Instance);
 		AeroParts.Add(Aero);
 	}
 
@@ -2021,6 +2020,11 @@ void AVessel::RecordVesselForce(CosmStructure::ECosmLoadSource Source, FVector P
 	ForceLedger.Add(INDEX_NONE, FGuid(), Source, PointM, ForceN, TorqueNm, 0.0, CenterOfMassLocalM);
 }
 
+void AVessel::SetMaxJointUtilizationGauge(double Value) const
+{
+	CosmPerf::SetGauge(GetVesselPerfMetrics().MaxJointUtilization, Value);
+}
+
 void AVessel::IntegrateManualFlight(double DeltaSeconds)
 {
 	FCosmPerfDurationScope PerfScope(GetVesselPerfMetrics().ManualIntegrationMs);
@@ -2298,7 +2302,6 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 
 	IntegrateRcs(SimSeconds, StepCenterLocalM);
 	bool bApplyAeroDamping = false;
-	bool bAeroFailure = false;
 	// Aerodynamic forces, evaluated against the air the vessel is moving through.
 	const double AltM = RelPosM.Size() - Info.SurfaceRadiusM;
 	// Air co-rotates with the surface: aero sees velocity relative to the
@@ -2369,11 +2372,6 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		HeatTempK += (HeatFluxWm2 * 0.0006
 			- 0.018 * (HeatTempK - 300.0)) * SimSeconds;
 		HeatTempK = FMath::Clamp(HeatTempK, 300.0, 3000.0);
-		const bool bOverloaded = LastAero.MinJointStrengthN > 0.0 && LastAero.LoadN > LastAero.MinJointStrengthN;
-		if (!bStructuralFailure && (HeatTempK > HullMaxTemperatureK || bOverloaded))
-		{
-			bAeroFailure = true;
-		}
 	}
 
 	// Terrain contact physics (double-precision spring/damper + friction) with
@@ -2608,15 +2606,38 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	}
 
 	StepAccelerationLocal = Attitude.UnrotateVector((RelVelMps - PrevVelocityMps) / FMath::Max(SimSeconds, UE_DOUBLE_SMALL_NUMBER));
-	StepAlphaLocal = StepInverseInertiaLocal.Multiply(ForceLedger.SumAbout(StepCenterLocalM).TorqueNm);
+	{
+		// Rigid-body angular acceleration for the same step: I^-1 (tau - omega x I omega).
+		const FVector StepTorqueLocal = ForceLedger.SumAbout(StepCenterLocalM).TorqueNm;
+		StepAlphaLocal = StepInverseInertiaLocal.Multiply(StepTorqueLocal
+			- FVector::CrossProduct(StepOmegaLocal, StepInertiaLocal.Multiply(StepOmegaLocal)));
+	}
+	// Structural utilization is judged from the ledger-backed section loads on
+	// every step (not from the old aggregate aero load estimate).
+	bool bLedgerOverload = false;
+	if (!bStructuralFailure && SimSeconds > 0.0 && VesselDefinition && StructureGraph.Joints.Num() > 0)
+	{
+		TArray<CosmStructure::FCosmSectionLoad> Loads;
+		TArray<int32> FailedChildParts;
+		double MaxUtilization = 0.0;
+		if (FindOverloadedJoints(false, FVector::ZeroVector, 1.0, Loads, FailedChildParts, MaxUtilization))
+		{
+			SetMaxJointUtilizationGauge(MaxUtilization);
+			bLedgerOverload = !FailedChildParts.IsEmpty();
+		}
+	}
 	// Rebuilding the assembly invalidates the leg arrays used by the contact loop.
 	if (!ImpactAccelLocalMps2.IsNearlyZero())
 	{
 		ResolveStructuralFailure(false, ImpactAccelLocalMps2);
 	}
-	else if (bAeroFailure)
+	else if (!bStructuralFailure && CVarHeatDamage.GetValueOnGameThread() != 0 && HeatTempK > HullMaxTemperatureK)
 	{
-		ResolveStructuralFailure(CVarHeatDamage.GetValueOnGameThread() != 0 && HeatTempK > HullMaxTemperatureK);
+		ResolveStructuralFailure(true);
+	}
+	else if (!bStructuralFailure && bLedgerOverload)
+	{
+		ResolveStructuralFailure(false);
 	}
 
 	// Opt-in diagnostics: retain two seconds at ~20 Hz and include the exact

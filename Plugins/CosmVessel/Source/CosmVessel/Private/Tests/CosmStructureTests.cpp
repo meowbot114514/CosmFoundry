@@ -343,6 +343,81 @@ bool FCosmForceLedgerTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmJointUtilizationTest,
+	"CosmFoundry.Vessel.JointUtilization",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmJointUtilizationTest::RunTest(const FString& Parameters)
+{
+	// Each mode is judged against its own rating; the worst mode is the joint
+	// utilization. Bending and torsion share the equivalent force times the arm.
+	const CosmStructure::FCosmJointCapacity Capacity = CosmStructure::JointCapacityN(1.0e6, 1.0);
+	TestEqual(TEXT("Axial rating is the equivalent force"), Capacity.AxialN, 1.0e6, 1.0e-9);
+	TestEqual(TEXT("Bending rating is force times arm"), Capacity.BendingNm, 1.0e6, 1.0e-9);
+	TestEqual(TEXT("Torsion rating shares the same arm"), Capacity.TorsionNm, 1.0e6, 1.0e-9);
+
+	CosmStructure::FCosmSectionLoad Load;
+	Load.ChildPartIndex = 1;
+	Load.AxialN = 0.5e6;
+	Load.ShearN = -1.5e6;
+	Load.BendingNm = 2.0e6;
+	Load.TorsionNm = 0.25e6;
+	const CosmStructure::FCosmJointUtilization Mixed = CosmStructure::EvaluateJointUtilization(Load, Capacity);
+	AddInfo(FString::Printf(TEXT("Joint utilization: axial %.2f shear %.2f bending %.2f torsion %.2f max %.2f"),
+		Mixed.Axial, Mixed.Shear, Mixed.Bending, Mixed.Torsion, Mixed.Max));
+	TestEqual(TEXT("Axial utilization"), Mixed.Axial, 0.5, 1.0e-9);
+	TestEqual(TEXT("Shear uses its magnitude"), Mixed.Shear, 1.5, 1.0e-9);
+	TestEqual(TEXT("Bending utilization"), Mixed.Bending, 2.0, 1.0e-9);
+	TestEqual(TEXT("Torsion uses its magnitude"), Mixed.Torsion, 0.25, 1.0e-9);
+	TestEqual(TEXT("The worst mode governs, not their sum"), Mixed.Max, 2.0, 1.0e-9);
+	TestTrue(TEXT("A joint above rating reports overloaded"), Mixed.IsOverloaded());
+
+	CosmStructure::FCosmSectionLoad Slack;
+	Slack.AxialN = 1.0e6;
+	Slack.ShearN = 1.0e6;
+	Slack.BendingNm = 1.0e6;
+	Slack.TorsionNm = 1.0e6;
+	const CosmStructure::FCosmJointUtilization AtLimit = CosmStructure::EvaluateJointUtilization(Slack, Capacity);
+	TestTrue(TEXT("Exactly at every rating is overloaded"), AtLimit.IsOverloaded());
+	TestFalse(TEXT("Below every rating is not overloaded"),
+		CosmStructure::EvaluateJointUtilization(CosmStructure::FCosmSectionLoad(), Capacity).IsOverloaded());
+
+	// Unrated joints do not divide by zero and never fail by themselves.
+	const CosmStructure::FCosmJointUtilization Unrated =
+		CosmStructure::EvaluateJointUtilization(Load, CosmStructure::FCosmJointCapacity());
+	TestEqual(TEXT("An unrated joint reports zero utilization"), Unrated.Max, 0.0);
+
+	// Root joints carry no load: FindFailedPrimaryJoints ignores stray entries.
+	UVesselDefinition* Definition = MakeStack(GetTransientPackage());
+	const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(*Definition);
+	TArray<CosmStructure::FCosmSectionLoad> Loads;
+	for (int32 Child = 0; Child < 3; ++Child)
+	{
+		CosmStructure::FCosmSectionLoad Entry;
+		Entry.ChildPartIndex = Child;
+		Entry.AxialN = Child == 2 ? 2.0e6 : 0.2e6;
+		Loads.Add(Entry);
+	}
+	TArray<CosmStructure::FCosmJointCapacity> CapacityByChild;
+	CapacityByChild.Init(CosmStructure::JointCapacityN(1.0e6), 3);
+	TArray<int32> Failed;
+	CosmStructure::FindFailedPrimaryJoints(Loads, Graph, CapacityByChild, 1.0, Failed);
+	TestEqual(TEXT("Only the overloaded non-root joint fails"), Failed.Num(), 1);
+	if (Failed.Num() == 1)
+	{
+		TestEqual(TEXT("The failing joint is the loaded engine mount"), Failed[0], 2);
+	}
+	// Two overloaded siblings fail together so a single cut cannot hide one.
+	Loads[1].AxialN = 1.5e6;
+	CosmStructure::FindFailedPrimaryJoints(Loads, Graph, CapacityByChild, 1.0, Failed);
+	TestEqual(TEXT("Simultaneous joint failures are all reported"), Failed.Num(), 2);
+	if (Failed.Num() == 2)
+	{
+		TestTrue(TEXT("Failed children are sorted by index"), Failed[0] == 1 && Failed[1] == 2);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmAppliedLoadsSnapshotTest,
 	"CosmFoundry.Vessel.AppliedLoadsSnapshot",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

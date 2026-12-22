@@ -423,6 +423,7 @@ bool FCosmHardLanding::RunTest(const FString& Parameters)
 			[](double N) { return N > 0.0; }));
 		TestTrue(TEXT("Actual fragments conserve mass and both momenta"),
 			Ship.GetLastSplitError().IsSet() && Ship.GetLastSplitError().GetValue() <= 1.e-8);
+		TestTrue(TEXT("The impact failed several joints at once"), Ship.GetLastFractureJointCount() >= 2);
 		TestFalse(TEXT("Automatic crash cannot be recovered"), CosmFlightSurface::CanRecover(Ship));
 		return true;
 	});

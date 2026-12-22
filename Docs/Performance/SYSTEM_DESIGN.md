@@ -193,6 +193,7 @@ cosm.physics.ledger_force_n      gauge N
 cosm.physics.ledger_torque_nm    gauge N*m
 cosm.physics.contact_impulse_ns  gauge Ns
 cosm.physics.contact_legs        gauge count
+cosm.physics.max_joint_utilization gauge ratio
 ```
 
 `UCosmVesselSimulationSubsystem` 提供数据型 swarm 与全局计数：

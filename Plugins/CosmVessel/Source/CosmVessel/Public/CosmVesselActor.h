@@ -231,6 +231,8 @@ public:
 		return true;
 	}
 	const TOptional<double>& GetLastSplitError() const { return LastSplitError; }
+	/** Number of joints that failed in the most recent fracture (1 for a thermal part loss). */
+	int32 GetLastFractureJointCount() const { return LastFractureJointCount; }
 	bool CanSteerAfterDamage() const
 	{
 		return !(bImpactDamage || bStructuralFailure) || (CanOperateAfterDamage()
@@ -296,9 +298,31 @@ public:
 	const TArray<CosmStructure::FCosmPartForceRecord>& GetStepForceRecords() const { return ForceLedger.Rows; }
 
 	/**
-	 * Shadow run of the new joint-load aggregation beside the existing one. Logs a
-	 * side-by-side table; never feeds back into the integrator or the failure test,
-	 * so it can be compared on a live flight without changing it.
+	 * Authoritative joint loads for the current step, built from the force
+	 * ledger plus per-part gravity and rotational inertia demand.
+	 */
+	bool ComputeLedgerSectionLoads(TArray<CosmStructure::FCosmSectionLoad>& OutLoads) const;
+	/** Joint loads for the crush deceleration field of a surface impact. */
+	void ComputeImpactSectionLoads(const FVector& ImpactAccelLocalMps2,
+		TArray<CosmStructure::FCosmSectionLoad>& OutLoads) const;
+	/**
+	 * Build one capacity per part index (the rating of the joint above it).
+	 * Inactive parts keep zero capacity and are ignored by the fracture check.
+	 */
+	void BuildJointCapacityByChild(TArray<CosmStructure::FCosmJointCapacity>& OutCapacityByChild) const;
+	/**
+	 * Evaluate ledger (or impact) section loads for every primary joint. Returns
+	 * false when the hull has no structure to judge; otherwise fills every load
+	 * above Limit into OutFailedChildParts and the worst utilization overall.
+	 */
+	bool FindOverloadedJoints(bool bImpact, const FVector& ImpactAccelLocalMps2, double Limit,
+		TArray<CosmStructure::FCosmSectionLoad>& OutLoads, TArray<int32>& OutFailedChildParts,
+		double& OutMaxUtilization) const;
+
+	/**
+	 * Compare the authoritative section loads against the legacy estimate and
+	 * log both tables. Read-only diagnostics; fracture no longer depends on the
+	 * legacy path.
 	 */
 	void DumpShadowSectionLoads(const TCHAR* Context) const;
 
@@ -638,6 +662,8 @@ protected:
 	bool bImpactDamage = false;
 	bool bHasCommandPart = false;
 	TOptional<double> LastSplitError;
+	/** Failed primary joints in the last fracture, for diagnostics and regression tests. */
+	int32 LastFractureJointCount = 0;
 	double ImpactSpeedMps = 0.0;
 	void UpdateDebugHud(double AltM, const FCosmBodyInfo& Info);
 
@@ -745,6 +771,10 @@ protected:
 		double MassFlowKgPerSec = 0.0);
 	void RecordVesselForce(CosmStructure::ECosmLoadSource Source, FVector PointM, FVector ForceN,
 		FVector TorqueNm = FVector::ZeroVector);
+	void ComputeSectionLoadsInternal(bool bImpact, const FVector& ImpactAccelLocalMps2,
+		TArray<CosmStructure::FCosmSectionLoad>& OutLoads) const;
+	/** Record the structural utilization gauge (implemented beside the perf handles). */
+	void SetMaxJointUtilizationGauge(double Value) const;
 	FVector StepGravityLocal = FVector::ZeroVector;
 	FVector StepAccelerationLocal = FVector::ZeroVector;
 	FVector StepAlphaLocal = FVector::ZeroVector;

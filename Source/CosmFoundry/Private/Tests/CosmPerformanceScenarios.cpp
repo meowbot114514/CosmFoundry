@@ -537,6 +537,10 @@ namespace
 				FindScenarioMetric(Report, TEXT("cosm.physics.ledger_force_n"));
 			Test.TestTrue(TEXT("ManualScale reports non-zero ledger force"),
 				LedgerForce && LedgerForce->Last > 0.0);
+			const FCosmPerfMetricSummary* MaxJointUtil =
+				FindScenarioMetric(Report, TEXT("cosm.physics.max_joint_utilization"));
+			Test.TestTrue(TEXT("ManualScale reports structural utilization"),
+				MaxJointUtil && MaxJointUtil->Count > 0);
 
 			ExportScenarioReport(Test, Report, TEXT("ManualScale"));
 			Cleanup();

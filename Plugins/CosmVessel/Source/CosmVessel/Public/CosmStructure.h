@@ -99,6 +99,8 @@ namespace CosmStructure
 		double MassFlowKgPerSec = 0.0;
 	};
 
+	struct FCosmGraph;
+
 	/** Load carried across one joint, split the way a bracket fails. */
 	struct FCosmSectionLoad
 	{
@@ -113,6 +115,54 @@ namespace CosmStructure
 		double ForceMagnitudeN = 0.0;
 		double MomentMagnitudeNm = 0.0;
 	};
+
+	/** Rated strength of one joint, one value per failure mode. */
+	struct FCosmJointCapacity
+	{
+		double AxialN = 0.0;
+		double ShearN = 0.0;
+		double BendingNm = 0.0;
+		double TorsionNm = 0.0;
+	};
+
+	/** Per-mode utilization of one joint; Max is what the fracture test compares. */
+	struct FCosmJointUtilization
+	{
+		FCosmSectionLoad Load;
+		FCosmJointCapacity Capacity;
+		double Axial = 0.0;
+		double Shear = 0.0;
+		double Bending = 0.0;
+		double Torsion = 0.0;
+		double Max = 0.0;
+
+		bool IsOverloaded(double Limit = 1.0) const { return Max >= Limit; }
+	};
+
+	/**
+	 * Weld rating derived from the child part, shared by the aero cache and the
+	 * fracture check. Engine mounts carry 20 percent more.
+	 */
+	COSMVESSEL_API double PartJointStrengthN(const FCosmVesselPartInstance& Instance);
+
+	/** Build a joint capacity from one equivalent force and a bending arm (metres). */
+	COSMVESSEL_API FCosmJointCapacity JointCapacityN(double StrengthN, double MomentArmM = 1.0);
+
+	/**
+	 * Per-mode utilization = |mode load| / capacity; the largest mode wins. A
+	 * non-positive capacity means unrated and contributes zero utilization.
+	 */
+	COSMVESSEL_API FCosmJointUtilization EvaluateJointUtilization(
+		const FCosmSectionLoad& Load, const FCosmJointCapacity& Capacity);
+
+	/**
+	 * Find every primary joint whose utilization reaches Limit. One entry per
+	 * failed child part, ascending, so simultaneous failures can be cut together.
+	 */
+	COSMVESSEL_API void FindFailedPrimaryJoints(
+		TConstArrayView<FCosmSectionLoad> Loads, const FCosmGraph& Graph,
+		TConstArrayView<FCosmJointCapacity> CapacityByChild, double Limit,
+		TArray<int32>& OutFailedChildParts);
 
 	/**
 	 * Bottom-up load aggregation over a tree.

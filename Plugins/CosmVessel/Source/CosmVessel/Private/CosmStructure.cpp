@@ -207,6 +207,70 @@ namespace CosmStructure
 		return Loads;
 	}
 
+	COSMVESSEL_API FCosmJointCapacity JointCapacityN(double StrengthN, double MomentArmM)
+	{
+		FCosmJointCapacity Capacity;
+		const double Strength = FMath::Max(StrengthN, 0.0);
+		Capacity.AxialN = Strength;
+		Capacity.ShearN = Strength;
+		Capacity.BendingNm = Strength * FMath::Max(MomentArmM, 0.0);
+		Capacity.TorsionNm = Strength * FMath::Max(MomentArmM, 0.0);
+		return Capacity;
+	}
+
+	double PartJointStrengthN(const FCosmVesselPartInstance& Instance)
+	{
+		if (!Instance.Part)
+		{
+			return 0.0;
+		}
+		double Strength = 1.5e6 + 2.5e5 * FMath::Max(Instance.Part->Physics.DryMassKg, 0.0);
+		if (Instance.Part->Category == EPartCategory::Engine)
+		{
+			Strength *= 1.2;
+		}
+		return Strength;
+	}
+
+	FCosmJointUtilization EvaluateJointUtilization(
+		const FCosmSectionLoad& Load, const FCosmJointCapacity& Capacity)
+	{
+		FCosmJointUtilization Result;
+		Result.Load = Load;
+		Result.Capacity = Capacity;
+		if (Capacity.AxialN > 0.0) { Result.Axial = FMath::Abs(Load.AxialN) / Capacity.AxialN; }
+		if (Capacity.ShearN > 0.0) { Result.Shear = FMath::Abs(Load.ShearN) / Capacity.ShearN; }
+		if (Capacity.BendingNm > 0.0) { Result.Bending = FMath::Abs(Load.BendingNm) / Capacity.BendingNm; }
+		if (Capacity.TorsionNm > 0.0) { Result.Torsion = FMath::Abs(Load.TorsionNm) / Capacity.TorsionNm; }
+		Result.Max = FMath::Max(FMath::Max(Result.Axial, Result.Shear),
+			FMath::Max(Result.Bending, Result.Torsion));
+		return Result;
+	}
+
+	void FindFailedPrimaryJoints(
+		TConstArrayView<FCosmSectionLoad> Loads, const FCosmGraph& Graph,
+		TConstArrayView<FCosmJointCapacity> CapacityByChild, double Limit,
+		TArray<int32>& OutFailedChildParts)
+	{
+		OutFailedChildParts.Reset();
+		for (const FCosmSectionLoad& Load : Loads)
+		{
+			const int32 Child = Load.ChildPartIndex;
+			if (!Graph.HasPart(Child) || Graph.ParentOf[Child] == INDEX_NONE
+				|| !CapacityByChild.IsValidIndex(Child))
+			{
+				continue;
+			}
+			const FCosmJointUtilization Utilization =
+				EvaluateJointUtilization(Load, CapacityByChild[Child]);
+			if (Utilization.Max >= Limit)
+			{
+				OutFailedChildParts.AddUnique(Child);
+			}
+		}
+		OutFailedChildParts.Sort();
+	}
+
 	double PartHalfLengthCm(const FCosmVesselPartInstance& Instance)
 	{
 		return Instance.Part ? FMath::Max(Instance.Part->Physics.SizeM.Z, 0.0) * 50.0 : 0.0;

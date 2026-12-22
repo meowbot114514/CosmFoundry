@@ -45,30 +45,41 @@ void ACosmDebris::InitDebris(
 		WorldTransform.GetRotation());
 	if (MeshComp)
 	{
-		MeshComp->SetStaticMesh(InMesh);
-		if (InMaterial)
+		if (InMesh)
 		{
-			MeshComp->SetMaterial(0, InMaterial);
-		}
-		MeshComp->SetWorldScale3D(InWorldScale);
-		MeshComp->ClearInstances();
-		if (SourceInstances)
-		{
-			TArray<FTransform> Transforms;
-			Transforms.Reserve(SourceInstances->GetInstanceCount());
-			for (int32 Index = 0; Index < SourceInstances->GetInstanceCount(); ++Index)
+			MeshComp->SetStaticMesh(InMesh);
+			if (InMaterial)
 			{
-				FTransform Local;
-				if (SourceInstances->GetInstanceTransform(Index, Local))
-				{
-					Transforms.Add(Local);
-				}
+				MeshComp->SetMaterial(0, InMaterial);
 			}
-			MeshComp->AddInstances(Transforms, false, false, false);
+			MeshComp->SetWorldScale3D(InWorldScale);
+			MeshComp->ClearInstances();
+			if (SourceInstances)
+			{
+				TArray<FTransform> Transforms;
+				Transforms.Reserve(SourceInstances->GetInstanceCount());
+				for (int32 Index = 0; Index < SourceInstances->GetInstanceCount(); ++Index)
+				{
+					FTransform Local;
+					if (SourceInstances->GetInstanceTransform(Index, Local))
+					{
+						Transforms.Add(Local);
+					}
+				}
+				MeshComp->AddInstances(Transforms, false, false, false);
+			}
+			else
+			{
+				MeshComp->AddInstance(FTransform::Identity);
+			}
+			MeshComp->SetVisibility(true);
 		}
 		else
 		{
-			MeshComp->AddInstance(FTransform::Identity);
+			// A physical fragment without a mesh still exists and coasts; there is
+			// simply nothing to draw for it.
+			MeshComp->ClearInstances();
+			MeshComp->SetVisibility(false);
 		}
 	}
 
