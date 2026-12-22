@@ -39,9 +39,9 @@ bool FCosmReferenceRocketsTest::RunTest(const FString& Parameters)
 
 	UObject* Outer = GetTransientPackage();
 	const FReferenceCase Cases[] = {
-		{TEXT("two-stage core"), 2, 0, 7, 1.2, 3000.0},
-		{TEXT("three-stage core"), 3, 0, 9, 1.0, 4000.0},
-		{TEXT("three-stage with four boosters"), 3, 4, 13, 1.4, 4000.0}
+		{TEXT("two-stage core"), 2, 0, 12, 1.4, 6600.0},
+		{TEXT("three-stage core"), 3, 0, 15, 1.4, 9500.0},
+		{TEXT("three-stage with four boosters"), 3, 4, 19, 2.5, 9800.0}
 	};
 
 	for (const FReferenceCase& Case : Cases)
@@ -54,22 +54,47 @@ bool FCosmReferenceRocketsTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
+		// The VAB knobs (stages, tank scale, engine count, boosters, payload)
+		// all go through the same catalog recipe: the default path must not be
+		// a special case.
+		const FCosmVesselStats LegacyPathStats = CosmVesselAssembler::ComputeStats(
+			*CosmVesselAssembler::CreateConfiguredRocket(Outer, Config), 0);
 		const FCosmVesselStats Stats = CosmVesselAssembler::ComputeStats(*Craft, 0);
 		AddInfo(FString::Printf(
 			TEXT("%s: %d parts, %d stages, dry %.0f kg, wet %.0f kg, TWR %.2f, dV %.0f m/s"),
 			Case.Label, Stats.PartCount, Stats.StageCount, Stats.DryMassKg,
 			Stats.WetMassKg, Stats.LaunchTWR, Stats.DeltaVMps));
+		TestTrue(*FString::Printf(TEXT("%s configured path matches the catalog build"), Case.Label),
+			LegacyPathStats.PartCount == Stats.PartCount
+			&& FMath::IsNearlyEqual(LegacyPathStats.WetMassKg, Stats.WetMassKg, 0.0001)
+			&& FMath::IsNearlyEqual(LegacyPathStats.DeltaVMps, Stats.DeltaVMps, 0.0001));
 		TestTrue(*FString::Printf(TEXT("%s keeps its parts"), Case.Label),
 			Stats.PartCount >= Case.MinParts);
 		TestEqual(*FString::Printf(TEXT("%s keeps its stages"), Case.Label),
 			Stats.StageCount, Case.StageCount);
 		TestTrue(*FString::Printf(TEXT("%s lifts off"), Case.Label),
 			Stats.LaunchTWR > Case.MinTWR);
-		TestTrue(*FString::Printf(TEXT("%s has useful delta-v"), Case.Label),
+		TestTrue(*FString::Printf(TEXT("%s covers the ascent budget"), Case.Label),
 			Stats.DeltaVMps > Case.MinDeltaVMps);
 		TestTrue(*FString::Printf(TEXT("%s carries fuel in every stage"), Case.Label),
 			Stats.StageFuelCapacityKg.Num() >= Case.StageCount
 			&& Stats.StageFuelCapacityKg[0] > 0.0);
+		// Every upper stage must light with thrust above its own weight, the
+		// failure that made the old 2.5 m upper stage (TWR 0.67) unusable.
+		double StageIgnitionMassKg = Stats.WetMassKg;
+		for (int32 Stage = 0; Stage < Stats.StageCount; ++Stage)
+		{
+			const double ThrustN = Stats.StageThrustN.IsValidIndex(Stage) ? Stats.StageThrustN[Stage] : 0.0;
+			const double StageTwr = StageIgnitionMassKg > 0.0
+				? ThrustN / (StageIgnitionMassKg * 9.80665) : 0.0;
+			if (Stage > 0)
+			{
+				TestTrue(*FString::Printf(TEXT("%s stage %d ignites above one g (TWR %.2f)"),
+					Case.Label, Stage, StageTwr), StageTwr > 1.3);
+			}
+			StageIgnitionMassKg -= Stats.StageFuelCapacityKg.IsValidIndex(Stage) ? Stats.StageFuelCapacityKg[Stage] : 0.0;
+			StageIgnitionMassKg -= Stats.StageDryMassKg.IsValidIndex(Stage) ? Stats.StageDryMassKg[Stage] : 0.0;
+		}
 		// Structural topology: one bolted stack whose root carries everything. A
 		// catalog edit that leaves a part floating would break subtree release.
 		const CosmStructure::FCosmGraph Graph = CosmStructure::BuildGraph(*Craft);
@@ -99,6 +124,20 @@ bool FCosmReferenceRocketsTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	// Payload mass comes off the top of the same stack: the 3-stage still has
+	// comfortable orbital and deep-space margin with a 2 t satellite.
+	{
+		FCosmVabConfig PayloadConfig;
+		PayloadConfig.StageCount = 3;
+		PayloadConfig.PayloadMassKg = 2000.0;
+		const FCosmVesselStats PayloadStats = CosmVesselAssembler::ComputeStats(
+			*CosmVesselAssembler::CreateCatalogRocket(Outer, PayloadConfig), 0);
+		AddInfo(FString::Printf(TEXT("three-stage + 2 t payload: wet %.0f kg, TWR %.2f, dV %.0f m/s"),
+			PayloadStats.WetMassKg, PayloadStats.LaunchTWR, PayloadStats.DeltaVMps));
+		TestTrue(TEXT("three-stage with a 2 t payload still covers the orbital budget"),
+			PayloadStats.LaunchTWR > 1.4 && PayloadStats.DeltaVMps > 9500.0);
+	}
+
 	// The micro probe stack is the other reference: 0.625 m parts only.
 	UVesselDefinition* Probe = NewObject<UVesselDefinition>(Outer);
 	auto Add = [Probe](const TCHAR* Id, int32 Stage, const FVector& OffsetM)
@@ -125,8 +164,8 @@ bool FCosmReferenceRocketsTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("micro probe: %d parts, TWR %.2f, dV %.0f m/s"),
 			Stats.PartCount, Stats.LaunchTWR, Stats.DeltaVMps));
 		TestTrue(TEXT("The probe stack has five parts"), Stats.PartCount == 5);
-		TestTrue(TEXT("The probe stack can lift off"), Stats.LaunchTWR > 1.0);
-		TestTrue(TEXT("The probe has a positive delta-v"), Stats.DeltaVMps > 500.0);
+		TestTrue(TEXT("The probe stack can lift off"), Stats.LaunchTWR > 2.0);
+		TestTrue(TEXT("The probe reaches the sounding budget"), Stats.DeltaVMps > 2500.0);
 	}
 	return true;
 }

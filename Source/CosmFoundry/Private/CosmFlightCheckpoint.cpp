@@ -76,6 +76,11 @@ namespace
 			|| !FMath::IsFinite(S.Ascent->PadRadiusM) || S.Ascent->PadRadiusM < 1.0
 			|| S.Ascent->PlaneNormal.ContainsNaN() || !S.Ascent->PlaneNormal.IsNormalized()
 			|| S.Ascent->Phase > ECosmAscentPhase::Cancelled
+			|| S.Ascent->Mode > ECosmAscentGuidanceMode::Circularize
+			|| !FMath::IsFinite(S.Ascent->ModeStartTimeSec) || !FMath::IsFinite(S.Ascent->TargetAltitudeM)
+			|| S.Ascent->TargetAltitudeM < 0.0
+			|| !FMath::IsFinite(S.Ascent->MaxDynamicPressurePa) || !FMath::IsFinite(S.Ascent->MaxAccelerationG)
+			|| !FMath::IsFinite(S.Ascent->LastThrottle) || !FMath::IsFinite(S.Ascent->LastTelemetryTimeSec)
 			|| (S.Ascent->IsRunning() && (S.bAutoTransferActive || S.bNodeBurnActive || S.HasRunningScript()
 				|| S.bMissionMoonEnroute || S.bMissionReturnEnroute || S.bWarpToTargetActive || S.ActiveManeuverNode.bValid
 				|| (S.Landing && S.Landing->IsRunning()) || (S.Rendezvous && S.Rendezvous->IsRunning()))))) { return false; }
@@ -102,6 +107,7 @@ namespace
 		}
 		if (S.bNodeBurnActive && (!FMath::IsFinite(S.NodeBurnTargetDv) || S.NodeBurnTargetDv <= 0.0
 			|| !FMath::IsFinite(S.NodeBurnIgnitionTime) || S.NodeBurnStartVel.ContainsNaN()
+			|| !FMath::IsFinite(S.NodeBurnFeatherProgressMps) || !FMath::IsFinite(S.NodeBurnFeatherLastSec)
 			|| (S.NodeBurnEngineBaselineMps && S.NodeBurnEngineBaselineMps->ContainsNaN())
 			|| S.NodeBurnDirection.ContainsNaN() || !S.NodeBurnDirection.IsNormalized()))
 		{

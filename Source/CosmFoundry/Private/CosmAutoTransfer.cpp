@@ -590,8 +590,13 @@ namespace
 			TEXT("CosmMission: lunar node search base Pe=%.0f km miss=%.0f km score=%.0f"),
 			BestPe / 1000.0, BestMiss / 1000.0, BestScore);
 
+		// Fine steps at the end: at an interplanetary arrival the target's
+		// gravity focuses the trajectory, so 0.5 m/s of departure delta-v can
+		// move the flyby periapsis by >100 km. Stopping at 0.5 m/s left the
+		// hill-climb stuck ~30 km from the requested periapsis.
 		const double StepSchedule[] = {
-			200.0, 100.0, 50.0, 25.0, 10.0, 5.0, 2.0, 1.0, 0.5 };
+			200.0, 100.0, 50.0, 25.0, 10.0, 5.0, 2.0, 1.0, 0.5,
+			0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001 };
 		for (const double Step : StepSchedule)
 		{
 			for (int32 Pass = 0; Pass < 24; ++Pass)

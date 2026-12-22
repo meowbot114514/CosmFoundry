@@ -50,8 +50,11 @@ bool FCosmCareerRolloutTest::RunTest(const FString& Parameters)
 		if (!TestNotNull(TEXT("Rollout possesses the new stack"), Ship)) { return true; }
 		TestEqual(TEXT("Program follows the actual rollout"), State.FlightId, Ship->GetPersistentId());
 		TestEqual(TEXT("Hardware kit settled once"), State.Kits, 3);
+		// 2026-12-23: real-scale tanks carry 124,034 kg on the stock three-stage
+		// rocket; at 1 Water per 2 t of propellant the rollout charges 62.017
+		// (was 47.0 with the old 47 t propellant load).
 		TestEqual(TEXT("Water is charged by tank capacity"),
-			WaterBefore - Colony->GetTileAvailableStock(HomeBodyName, State.Home, TEXT("Water")), 47.0, 0.01);
+			WaterBefore - Colony->GetTileAvailableStock(HomeBodyName, State.Home, TEXT("Water")), 62.017, 0.01);
 		TestTrue(TEXT("One pilot boarded"), Program->HasCrew(*Ship) && State.FlightCrew.FindRef(State.FlightId) == 1);
 		const auto* Base = Colony->FindColony(Planet, State.HomeColony);
 		TestTrue(TEXT("Base debited one resident"), Base && Base->Population.ResidentPop == 15);

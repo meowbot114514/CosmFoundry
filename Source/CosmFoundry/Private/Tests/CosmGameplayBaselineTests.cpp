@@ -494,10 +494,11 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Launching closes VAB"), Vab->IsInVab());
 		TestEqual(TEXT("Launched part count equals the editor's craft"), Vessel->GetPartStates().Num(), PartCount);
 		TestEqual(TEXT("Fresh vessel starts on stage zero"), Vessel->GetCurrentStage(), 0);
-		// Re-recorded 2026-12-22: the stock craft now mounts its radio, batteries and
-		// solar panels in every game mode, not only in career, so the wet centre moved up
-		// by 36 mm. Previous recording 2026-12-15 was 10.490220 after the ROSTER 4.3 retune.
-		TestEqual(TEXT("Default full rocket uses the wet assembly centre"), Vessel->CenterOfMassLocalM.Z, 10.526382, 1.0e-5);
+		// Re-recorded 2026-12-23 for the real-scale catalog: the stock three-stage
+		// stack is now 143.2 t wet (L-9/Mainsail -> M-6/Kestrel -> FL-T800/Terrier),
+		// moving the wet assembly centre to 10.157567 m. Previous recordings:
+		// 10.526382 (stock instruments in every mode) and 10.490220 (ROSTER 4.3).
+		TestEqual(TEXT("Default full rocket uses the wet assembly centre"), Vessel->CenterOfMassLocalM.Z, 10.157567, 1.0e-5);
 		TestTrue(TEXT("Fresh vessel starts parked on the pad"), Vessel->IsLandedSleeping());
 		FVector Position;
 		FVector Velocity;
@@ -556,10 +557,10 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		const double UpperStageFuelKg = Vessel->GetStageFuelKgArray().IsValidIndex(1) ? Vessel->GetStageFuelKgArray()[1] : 0.0;
 		Controller.CosmStage();
 		TestEqual(TEXT("The launched craft can separate its first stage"), Vessel->GetCurrentStage(), 1);
-		// Re-recorded 2026-12-22 with the stock instruments mounted in every mode
-		// (was 18.204303 before the radio, batteries and panels joined the vehicle).
+		// Re-recorded 2026-12-23 with the real-scale three-stage stack (was 18.204303
+		// before the stock instruments and 18.257347 after them joined the vehicle).
 		TestEqual(TEXT("Staging computes a new wet centre for the surviving stack"),
-			Vessel->CenterOfMassLocalM.Z, 18.257347, 1.0e-5);
+			Vessel->CenterOfMassLocalM.Z, 17.188802, 1.0e-5);
 		TestTrue(TEXT("Separation retains the upper stage propellant"), UpperStageFuelKg > 0.0
 			&& Vessel->GetStageFuelKgArray().IsValidIndex(1)
 			&& FMath::IsNearlyEqual(Vessel->GetStageFuelKgArray()[1], UpperStageFuelKg));
@@ -1753,20 +1754,22 @@ bool FCosmBaselinePartMassAndThrust::RunTest(const FString& Parameters)
 		}
 
 		TestEqual(TEXT("Three attached parts have mass state"), Vessel->GetPartMassStates().Num(), 3);
+		// Re-measured 2026-12-23 for the real-scale catalog: FL-T200 carries
+		// 170 kg dry + 2054 kg propellant and the Terrier delivers 130 kN.
 		TestTrue(TEXT("The full tank carries its wet mass"),
 			Vessel->GetPartMassStates().ContainsByPredicate([](const FCosmPartMassState& Part)
 			{
-				return Part.DefinitionIndex == 1 && Part.FuelKg == 1800.0 && Part.MassKg == 1950.0;
+				return Part.DefinitionIndex == 1 && Part.FuelKg == 2054.0 && Part.MassKg == 2224.0;
 			}));
 		TestTrue(TEXT("Full-fuel centre follows the three-part mass distribution"),
-			Vessel->CenterOfMassLocalM.Equals(FVector(0.044554, 0.0, 2.918812), 1.0e-5));
+			Vessel->CenterOfMassLocalM.Equals(FVector(0.045126, 0.0, 2.871540), 1.0e-5));
 
 		Vessel->RestoreStageFuelState(0, {900.0});
 		TestTrue(TEXT("Restoring half fuel moves the centre toward the dry parts"),
-			Vessel->CenterOfMassLocalM.Equals(FVector(0.063380, 0.0, 3.095775), 1.0e-5));
+			Vessel->CenterOfMassLocalM.Equals(FVector(0.069124, 0.0, 3.069124), 1.0e-5));
 		Vessel->RestoreStageFuelState(0, {0.0});
 		TestTrue(TEXT("Empty fuel state uses the dry distribution"),
-			Vessel->CenterOfMassLocalM.Equals(FVector(0.109756, 0.0, 3.531707), 1.0e-5));
+			Vessel->CenterOfMassLocalM.Equals(FVector(0.118110, 0.0, 3.472441), 1.0e-5));
 
 		Vessel->RefillAllStageFuel();
 		const double OrbitRadiusM = Home.SurfaceRadiusM + FMath::Max(300000.0, Home.AtmosphereTopM + 50000.0);
@@ -1790,10 +1793,10 @@ bool FCosmBaselinePartMassAndThrust::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The test vessel is still in manual flight"), !Vessel->IsOnRails());
 		const FCosmPartMassState* Tank = Vessel->GetPartMassStates().FindByPredicate(
 			[](const FCosmPartMassState& Part) { return Part.DefinitionIndex == 1; });
-		TestTrue(TEXT("Only the attached tank supplies fuel"), Tank && Vessel->GetFuelKg() < 1800.0
+		TestTrue(TEXT("Only the attached tank supplies fuel"), Tank && Vessel->GetFuelKg() < 2054.0
 			&& FMath::IsNearlyEqual(Tank->FuelKg, Vessel->GetFuelKg()));
 		TestEqual(TEXT("The offset engine produces the expected lateral moment"),
-			Vessel->GetThrustTorqueLocalNm().Y / Vessel->GetThrottle(), -56435.64, 20.0);
+			Vessel->GetThrustTorqueLocalNm().Y / Vessel->GetThrottle(), -91633.57, 20.0);
 		TestTrue(TEXT("The thrust rotates the craft toward negative X"), Vessel->GetActorUpVector().X < -0.001);
 		Vessel->SetRemoteControlActive(false);
 		Vessel->CutThrottle();

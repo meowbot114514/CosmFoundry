@@ -132,6 +132,10 @@ struct FCosmVesselFlightState
 	UPROPERTY() double NodeBurnIgnitionTime = 0.0;
 	UPROPERTY() FVector NodeBurnDirection = FVector::ZeroVector;
 	UPROPERTY() FVector NodeBurnStartVel = FVector::ZeroVector;
+	/** Auto-burn final-frame throttle feathering: progress seen last frame and its epoch. */
+	UPROPERTY() double NodeBurnFeatherProgressMps = 0.0;
+	UPROPERTY() double NodeBurnFeatherLastSec = 0.0;
+	UPROPERTY() bool bNodeBurnFeatherReady = false;
 	/** Player maneuvers measure thrust-delivered delta-v. Legacy patched-conic transfers use inertial velocity change. */
 	UPROPERTY() TOptional<FVector> NodeBurnEngineBaselineMps;
 	/** Stages after the next burn; restored when the finite burn completes. */

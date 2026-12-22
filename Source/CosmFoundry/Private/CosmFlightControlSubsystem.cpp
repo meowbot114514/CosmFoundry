@@ -124,6 +124,9 @@ bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmMane
 	State.bNodeBurnManualNotified = false;
 	State.NodeBurnTargetDv = DeltaV;
 	State.NodeBurnDirection = Node.DeltaVMps.GetSafeNormal();
+	State.NodeBurnFeatherProgressMps = 0.0;
+	State.NodeBurnFeatherLastSec = 0.0;
+	State.bNodeBurnFeatherReady = false;
 	State.NodeBurnEngineBaselineMps.Reset();
 	if (Source != ECosmFlightCommandSource::Transfer || State.ActiveTransferPlan.bOptimizedWindow)
 	{
@@ -202,6 +205,9 @@ void UCosmFlightControlSubsystem::ResetBurn(AVessel& Vessel, FCosmVesselFlightSt
 	State.bNodeBurnAligning = false;
 	State.bNodeBurnIgnitionSet = false;
 	State.bNodeBurnManualNotified = false;
+	State.NodeBurnFeatherProgressMps = 0.0;
+	State.NodeBurnFeatherLastSec = 0.0;
+	State.bNodeBurnFeatherReady = false;
 	State.bManualThrottleHintPending = false;
 	State.NodeBurnFollowUpStages.Reset();
 }
@@ -343,12 +349,42 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 		State.bNodeBurnIgnitionSet = true;
 		COSM_ARCH_EVENT(TEXT("NodeBurn/Ignition"), TEXT("Node"));
 	}
-	Vessel.SetAutomationCommand({State.NodeBurnDirection, State.bNodeBurnAuto ? 1.0f : 0.0f});
-
 	const bool bMeasureThrust = State.NodeBurnEngineBaselineMps.IsSet();
 	const FVector DeltaV = bMeasureThrust ? Vessel.GetEngineDeltaVMps() - *State.NodeBurnEngineBaselineMps : Velocity - State.NodeBurnStartVel;
 	const double Progress = FVector::DotProduct(DeltaV, State.NodeBurnDirection);
 	const double Total = DeltaV.Size();
+	// Auto burns: feather the final frames so the cut-off lands on the target
+	// instead of overshooting by a whole warp frame of thrust. At 4x warp and
+	// 70 m/s^2 a frame delivers ~5 m/s, which is enough to throw a multi-month
+	// coast off target (the legacy two-body executor has no mid-course solver).
+	// The previous frame's gain predicts this frame's gain; scaling throttle by
+	// remaining/gain lands the delivered delta-v within a fraction of a m/s.
+	bool bFeatherCutoff = false;
+	double FeatherThrottle = 1.0;
+	if (State.bNodeBurnAuto && bMeasureThrust)
+	{
+		if (State.bNodeBurnFeatherReady && NowSec > State.NodeBurnFeatherLastSec)
+		{
+			const double FrameGain = FMath::Max(0.0, Progress - State.NodeBurnFeatherProgressMps);
+			const double Remaining = State.NodeBurnTargetDv - Progress;
+			if (FrameGain > 0.0 && Remaining > 0.0 && Remaining <= FrameGain * 1.25)
+			{
+				bFeatherCutoff = true;
+				FeatherThrottle = FMath::Clamp(Remaining / FrameGain, 0.02, 1.0);
+			}
+		}
+		State.NodeBurnFeatherProgressMps = Progress;
+		State.NodeBurnFeatherLastSec = NowSec;
+		State.bNodeBurnFeatherReady = true;
+	}
+	if (bFeatherCutoff)
+	{
+		Vessel.SetAutomationCommand({State.NodeBurnDirection, 0.0f, FeatherThrottle, FVector::ZeroVector});
+	}
+	else
+	{
+		Vessel.SetAutomationCommand({State.NodeBurnDirection, State.bNodeBurnAuto ? 1.0f : 0.0f});
+	}
 	const double ToleranceMps = bMeasureThrust ? FMath::Min(0.2, 0.005 * State.NodeBurnTargetDv) : 0.5;
 	const bool bDelivered = Progress >= State.NodeBurnTargetDv - ToleranceMps || (!bMeasureThrust && Total >= State.NodeBurnTargetDv);
 	const bool bFlameout = !CosmCheats::bInfiniteFuel && Vessel.GetVesselDefinition() && Vessel.GetCurrentStageFuelKg() <= 0.0;
