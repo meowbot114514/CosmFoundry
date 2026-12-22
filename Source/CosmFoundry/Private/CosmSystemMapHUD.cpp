@@ -136,6 +136,7 @@ void ACosmSystemMapHUD::DrawHUD()
 	DrawVesselMarkers(*MapPawn, *PC);
 	DrawInfoPanel();
 	DrawTimeBadge();
+	DrawTransferPlannerLegend();
 	if (MapPawn->AreSignalLinksVisible())
 	{
 		DrawSignalMarginLegend();
@@ -706,6 +707,21 @@ void ACosmSystemMapHUD::DrawSignalMarginLegend()
 	DrawTextShadowed(TEXT("0"), X, Y + 22.0f, TextColor, 0.70f, false);
 	DrawTextShadowed(TEXT("10"), X + Width * 0.5f - 6.0f, Y + 22.0f, TextColor, 0.70f, false);
 	DrawTextShadowed(TEXT("20+"), X + Width - 17.0f, Y + 22.0f, TextColor, 0.70f, false);
+}
+
+void ACosmSystemMapHUD::DrawTransferPlannerLegend()
+{
+	const ACosmPlayerController* PC =
+		Cast<ACosmPlayerController>(GetOwningPlayerController());
+	if (!PC || !PC->HasTransferPlannerPreview())
+	{
+		return;
+	}
+	const FString Legend = FString::Printf(
+		TEXT("PLANNER  %s  |  %d arcs  |  green selected   cyan pin A   amber pin B   white hover   yellow arrival ghost"),
+		*PC->GetTransferPlannerTargetName(), PC->GetTransferCandidates().Num());
+	DrawTextShadowed(Legend, 22.0f, ScreenH - 30.0f,
+		FLinearColor(0.62f, 0.84f, 1.0f, 0.92f), 0.68f, false);
 }
 
 void ACosmSystemMapHUD::RefreshBodies()

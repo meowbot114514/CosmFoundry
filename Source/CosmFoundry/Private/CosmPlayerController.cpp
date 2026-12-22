@@ -26,6 +26,7 @@
 #include "CosmosLightingRig.h"
 #include "SCosmOrbitOperations.h"
 #include "SCosmSurveyCruise.h"
+#include "SCosmTransferPlanner.h"
 #include "CosmTransferPlanner.h"
 
 #include "Camera/CameraActor.h"
@@ -668,7 +669,8 @@ void ACosmPlayerController::Tick(float DeltaTime)
 			? GetWorld()->GetSubsystem<UCosmBuildManager>() : nullptr;
 		const bool bPlacementActive = Build && Build->IsPlacing();
 		const bool bCanLook = !bPlacementActive && !bVirtualControlPanelOpen
-			&& !bColonyScreenOpen && !IsArchWindowPointerOver();
+			&& !bColonyScreenOpen && !IsArchWindowPointerOver()
+			&& !IsTransferPlannerPointerOver();
 		if (bCanLook && bLookDown && !bSurfaceLookActive)
 		{
 			OnSurfaceLookPressed();
@@ -814,6 +816,7 @@ void ACosmPlayerController::Tick(float DeltaTime)
 		UpdateMissionFlow(DeltaTime);
 		UpdateTransferRoute(DeltaTime);
 	}
+	TickTransferPlanner(DeltaTime);
 	UpdatePlanetLODArbiter();
 	if (!bMapMode && !bVabMode && GetPawn())
 	{
@@ -1487,7 +1490,7 @@ void ACosmPlayerController::OnLookUpInput(float Value)
 void ACosmPlayerController::OnSurfaceLookPressed()
 {
 	if (bVabMode || bMapMode || bSurfaceLookActive || bVirtualControlPanelOpen
-		|| IsArchWindowPointerOver())
+		|| IsArchWindowPointerOver() || IsTransferPlannerPointerOver())
 	{
 		return;
 	}
@@ -2569,6 +2572,67 @@ void ACosmPlayerController::CosmAutoTransfer()
 			FColor::Orange);
 		return;
 	}
+	// [7] is the one-click execution path. When the planner holds candidates
+	// for the navigation target, fly the selected candidate (the recommended
+	// one is selected by default), falling back to the recommendation if the
+	// highlighted row is preview-only or over budget.
+	const FCosmTransferCandidate* PlannerPick = nullptr;
+	if (TransferPlannerTarget == NavigationTarget && TransferPlannerLastRefreshSec > -999.0)
+	{
+		// Refresh at the current epoch: a long coast since the window was last
+		// open would make a cached candidate's departure time stale.
+		RefreshTransferCandidates();
+		const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
+		if (Selected && Selected->bExecutable && Selected->IsFeasible())
+		{
+			PlannerPick = Selected;
+		}
+		else
+		{
+			PlannerPick = TransferCandidates.FindByPredicate([](const FCosmTransferCandidate& Candidate)
+			{
+				return Candidate.bRecommended && Candidate.bExecutable && Candidate.IsFeasible();
+			});
+		}
+	}
+	if (PlannerPick)
+	{
+		AVessel* Vessel = GetFlightVessel();
+		if (IsSurveying() || bEvaMode || bVabMode || !Vessel)
+		{
+			CosmShowMessage(TEXT("Auto transfer needs a space vessel"), FColor::Orange);
+			return;
+		}
+		if (GetFlightState().bNodeBurnActive)
+		{
+			CosmShowMessage(TEXT("AUTO TRANSFER: a maneuver burn is already active"), FColor::Orange);
+			return;
+		}
+		const FCosmTransferCandidate Candidate = *PlannerPick;
+		UCosmFlightControlSubsystem* Flight = GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		NavigationVesselTarget.Reset();
+		Flight->SetWarpVessel(Vessel);
+		Flight->StartAutoTransferCandidate(*Vessel, NavigationTarget, Candidate);
+		const FCosmVesselFlightState& After = Flight->ReadState(Vessel);
+		if (After.bAutoTransferActive && After.AutoTransferTarget == NavigationTarget)
+		{
+			if (bMapMode && After.bAutoTransferBurn)
+			{
+				CloseMapMode();
+			}
+			CosmShowMessage(
+				FString::Printf(TEXT("AUTO TRANSFER: planner window T+%s -> %s"),
+					*CosmTransferPlanner::FormatDuration(FMath::Max(0.0, Candidate.TimeToWindowSec)),
+					*GetTransferPlannerTargetName()),
+				FColor(120, 235, 180));
+			return;
+		}
+		if (!After.AutoTransferStatus.IsEmpty())
+		{
+			CosmShowMessage(FString::Printf(TEXT("AUTO TRANSFER: %s"), *After.AutoTransferStatus), FColor::Orange);
+			return;
+		}
+	}
 	StartAutoTransferTo(NavigationTarget);
 }
 
@@ -2622,6 +2686,777 @@ void ACosmPlayerController::StartAutoTransferTo(const FCosmBodyHandle& Target)
 			CloseMapMode();
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Transfer planner window
+// ---------------------------------------------------------------------------
+
+void ACosmPlayerController::CreateTransferPlannerWindow()
+{
+	if (TransferPlannerWindow.IsValid() || !GEngine || !GEngine->GameViewport)
+	{
+		return;
+	}
+	SAssignNew(TransferPlannerWindow, SCosmTransferPlanner)
+		.Controller(this);
+	GEngine->GameViewport->AddViewportWidgetContent(TransferPlannerWindow.ToSharedRef(), 250);
+	UE_LOG(LogTemp, Display, TEXT("CosmPlanner: window created"));
+}
+
+void ACosmPlayerController::RemoveTransferPlannerWindow()
+{
+	if (!TransferPlannerWindow.IsValid())
+	{
+		return;
+	}
+	if (GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(TransferPlannerWindow.ToSharedRef());
+	}
+	TransferPlannerWindow.Reset();
+}
+
+bool ACosmPlayerController::IsTransferPlannerOpen() const
+{
+	return TransferPlannerWindow.IsValid() && TransferPlannerWindow->IsShown();
+}
+
+bool ACosmPlayerController::IsTransferPlannerPointerOver() const
+{
+	return IsTransferPlannerOpen() && TransferPlannerWindow->IsCursorOverPanel();
+}
+
+bool ACosmPlayerController::HasTransferPlannerPreview() const
+{
+	return IsTransferPlannerOpen() && !TransferCandidates.IsEmpty();
+}
+
+void ACosmPlayerController::OpenTransferPlanner(const FCosmBodyHandle& Target)
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("OpenTransferPlanner"), TEXT("Planner"));
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	if (bVabMode)
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: close the VAB editor first"), FColor::Orange);
+		return;
+	}
+	if (!GEngine || !GEngine->GameViewport)
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER unavailable (no game viewport)"), FColor::Orange);
+		return;
+	}
+	AVessel* Vessel = GetFlightVessel();
+	if (IsSurveying() || bEvaMode || !Vessel)
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER needs a space vessel"), FColor::Orange);
+		return;
+	}
+	FCosmBodyHandle EffectiveTarget = Target;
+	if (!EffectiveTarget.IsValid())
+	{
+		EffectiveTarget = NavigationTarget.IsValid() ? NavigationTarget : GetActiveNavigationTarget();
+	}
+	if (!EffectiveTarget.IsValid())
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: select a target body first (M -> body -> PLAN TRANSFER)"), FColor::Orange);
+		return;
+	}
+	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	FCosmBodyInfo TargetInfo;
+	if (!Orbit || !Orbit->GetBodyInfo(EffectiveTarget, TargetInfo))
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: target body is unavailable"), FColor::Orange);
+		return;
+	}
+	if (EffectiveTarget != TransferPlannerTarget)
+	{
+		TransferPlannerTarget = EffectiveTarget;
+		TransferPlannerSelectedKey.Reset();
+		TransferPlannerHoveredKey.Reset();
+		TransferPinnedKeys.Reset();
+		TransferPlannerError.Reset();
+		TransferCandidates.Reset();
+		TransferPlannerLastRefreshSec = -1000.0;
+	}
+	if (!IsAutoTransferActive())
+	{
+		// Keep the navigation target and [7] aligned with the planner without
+		// cancelling an automatic transfer that is already running.
+		NavigationVesselTarget.Reset();
+		NavigationTarget = EffectiveTarget;
+	}
+	CreateTransferPlannerWindow();
+	if (!TransferPlannerWindow.IsValid())
+	{
+		return;
+	}
+	TransferPlannerWindow->Show();
+	ReplanTransfer();
+	bShowMouseCursor = true;
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmPlanner: opened target=%s(%d) vessel=%s candidates=%d"),
+		*TargetInfo.Name.ToString(), EffectiveTarget.Handle, *Vessel->GetName(), TransferCandidates.Num());
+}
+
+void ACosmPlayerController::CloseTransferPlanner()
+{
+	if (TransferPlannerWindow.IsValid())
+	{
+		TransferPlannerWindow->Hide();
+	}
+	if (!TransferPlannerHoveredKey.IsEmpty())
+	{
+		SetHoveredTransferCandidate(FString());
+	}
+	UE_LOG(LogTemp, Display, TEXT("CosmPlanner: closed"));
+}
+
+void ACosmPlayerController::ToggleTransferPlanner()
+{
+	if (IsTransferPlannerOpen())
+	{
+		CloseTransferPlanner();
+		return;
+	}
+	FCosmBodyHandle Target = NavigationTarget;
+	if (!Target.IsValid())
+	{
+		Target = GetActiveNavigationTarget();
+	}
+	if (!Target.IsValid())
+	{
+		Target = TransferPlannerTarget;
+	}
+	if (!Target.IsValid())
+	{
+		CosmShowMessage(
+			TEXT("TRANSFER PLANNER: select a target body first (M -> body -> PLAN TRANSFER, or [6] cycles targets)"),
+			FColor::Orange);
+		return;
+	}
+	OpenTransferPlanner(Target);
+}
+
+void ACosmPlayerController::CosmPlanner(const FString& BodyName)
+{
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	if (!Orbit)
+	{
+		return;
+	}
+	if (BodyName.IsEmpty())
+	{
+		ToggleTransferPlanner();
+		return;
+	}
+	TArray<FCosmBodyInfo> Bodies;
+	Orbit->GetAllBodies(Bodies);
+	const FCosmBodyInfo* Found = Bodies.FindByPredicate([&BodyName](const FCosmBodyInfo& Body)
+	{
+		return Body.Name.ToString().Equals(BodyName, ESearchCase::IgnoreCase);
+	});
+	if (!Found)
+	{
+		CosmShowMessage(FString::Printf(TEXT("TRANSFER PLANNER: unknown body '%s'"), *BodyName), FColor::Orange);
+		return;
+	}
+	OpenTransferPlanner(Found->Handle);
+}
+
+void ACosmPlayerController::OnToggleTransferPlanner()
+{
+	ToggleTransferPlanner();
+}
+
+void ACosmPlayerController::ReplanTransfer()
+{
+	TransferPlannerLastRefreshSec = -1000.0;
+	RefreshTransferCandidates();
+}
+
+void ACosmPlayerController::SetTransferPlannerTarget(const FCosmBodyHandle& Target)
+{
+	if (!Target.IsValid())
+	{
+		return;
+	}
+	if (Target != TransferPlannerTarget)
+	{
+		TransferPlannerTarget = Target;
+		TransferPlannerSelectedKey.Reset();
+		TransferPlannerHoveredKey.Reset();
+		TransferPinnedKeys.Reset();
+		TransferPlannerError.Reset();
+		TransferCandidates.Reset();
+	}
+	if (!IsAutoTransferActive())
+	{
+		NavigationVesselTarget.Reset();
+		NavigationTarget = Target;
+	}
+	ReplanTransfer();
+}
+
+void ACosmPlayerController::SetTransferSearchOptions(const FCosmTransferSearchOptions& Options)
+{
+	TransferSearchOptions = Options;
+	TransferSearchOptions.WindowCount = FMath::Clamp(TransferSearchOptions.WindowCount, 1, 6);
+	TransferSearchOptions.TofSamples = FMath::Clamp(TransferSearchOptions.TofSamples, 2, 10);
+	TransferSearchOptions.MaxCandidates = FMath::Clamp(TransferSearchOptions.MaxCandidates, 2, 32);
+	TransferSearchOptions.TofMinFactor = FMath::Clamp(TransferSearchOptions.TofMinFactor, 0.25, 1.5);
+	TransferSearchOptions.TofMaxFactor = FMath::Clamp(
+		TransferSearchOptions.TofMaxFactor, TransferSearchOptions.TofMinFactor + 0.1, 3.0);
+	TransferSearchOptions.BudgetReserveFraction = FMath::Clamp(TransferSearchOptions.BudgetReserveFraction, 0.0, 0.2);
+	ReplanTransfer();
+}
+
+FString ACosmPlayerController::MatchTransferCandidateKey(
+	const TArray<FCosmTransferCandidate>& OldCandidates,
+	const TArray<FCosmTransferCandidate>& NewCandidates,
+	const FString& OldKey) const
+{
+	const FCosmTransferCandidate* Old = OldCandidates.FindByPredicate(
+		[&OldKey](const FCosmTransferCandidate& C) { return C.Key == OldKey; });
+	if (!Old)
+	{
+		return FString();
+	}
+	const FCosmTransferCandidate* Best = nullptr;
+	double BestDelta = TNumericLimits<double>::Max();
+	for (const FCosmTransferCandidate& Candidate : NewCandidates)
+	{
+		if (Candidate.Source != Old->Source || Candidate.Kind != Old->Kind
+			|| Candidate.CaptureModeLabel != Old->CaptureModeLabel
+			|| Candidate.Route.Num() != Old->Route.Num())
+		{
+			continue;
+		}
+		if (!Candidate.Route.IsEmpty() && !Old->Route.IsEmpty()
+			&& Candidate.Route.Last().TargetBody != Old->Route.Last().TargetBody)
+		{
+			continue;
+		}
+		const double Delta = FMath::Abs(Candidate.DepartureTimeSec - Old->DepartureTimeSec);
+		const double Tolerance = FMath::Max(900.0, FMath::Min(6.0 * 3600.0, Old->TransferDurationSec * 0.5 + 1800.0));
+		if (Delta <= Tolerance && Delta < BestDelta)
+		{
+			Best = &Candidate;
+			BestDelta = Delta;
+		}
+	}
+	return Best ? Best->Key : FString();
+}
+
+void ACosmPlayerController::ReconcileTransferSelection(
+	const TArray<FCosmTransferCandidate>& OldCandidates,
+	const TArray<FCosmTransferCandidate>& NewCandidates)
+{
+	auto HasKey = [&NewCandidates](const FString& Key)
+	{
+		return !Key.IsEmpty() && NewCandidates.ContainsByPredicate(
+			[&Key](const FCosmTransferCandidate& C) { return C.Key == Key; });
+	};
+	if (!TransferPlannerSelectedKey.IsEmpty() && !HasKey(TransferPlannerSelectedKey))
+	{
+		// Live replan: keep the user's choice by source, capture mode, kind and
+		// nearest departure time when the exact key drifted.
+		TransferPlannerSelectedKey = MatchTransferCandidateKey(
+			OldCandidates, NewCandidates, TransferPlannerSelectedKey);
+	}
+	if (TransferPlannerSelectedKey.IsEmpty() || !HasKey(TransferPlannerSelectedKey))
+	{
+		const FCosmTransferCandidate* Recommended = NewCandidates.FindByPredicate(
+			[](const FCosmTransferCandidate& C) { return C.bRecommended; });
+		const FCosmTransferCandidate* Pick = Recommended ? Recommended : &NewCandidates[0];
+		TransferPlannerSelectedKey = Pick->Key;
+	}
+	if (!TransferPlannerHoveredKey.IsEmpty() && !HasKey(TransferPlannerHoveredKey))
+	{
+		TransferPlannerHoveredKey.Reset();
+	}
+	TArray<FString> NewPins;
+	for (const FString& OldPin : TransferPinnedKeys)
+	{
+		FString Mapped = HasKey(OldPin)
+			? OldPin
+			: MatchTransferCandidateKey(OldCandidates, NewCandidates, OldPin);
+		if (!Mapped.IsEmpty() && HasKey(Mapped) && !NewPins.Contains(Mapped))
+		{
+			NewPins.Add(Mapped);
+		}
+	}
+	TransferPinnedKeys = MoveTemp(NewPins);
+}
+
+void ACosmPlayerController::RefreshTransferCandidates()
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("RefreshTransferCandidates"), TEXT("Planner"));
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	TransferPlannerLastRefreshSec = World->GetTimeSeconds();
+	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	AVessel* Vessel = GetFlightVessel();
+	auto RecordFailure = [this](const FString& Message)
+	{
+		TransferCandidates.Reset();
+		TransferPlannerSelectedKey.Reset();
+		TransferPlannerHoveredKey.Reset();
+		TransferPlannerError = Message;
+		TransferPlannerLastPlanMs = 0.0;
+		++TransferPlannerRevision;
+	};
+	if (!Orbit || !Vessel)
+	{
+		RecordFailure(TEXT("No controllable vessel"));
+		return;
+	}
+	if (!TransferPlannerTarget.IsValid())
+	{
+		RecordFailure(TEXT("No target body selected"));
+		return;
+	}
+	TArray<FCosmTransferCandidate> OldCandidates = TransferCandidates;
+	TArray<FCosmTransferCandidate> NewCandidates;
+	FString Error;
+	const double StartSec = FPlatformTime::Seconds();
+	bTransferPlannerRefreshing = true;
+	const bool bOk = CosmTransferPlanner::GenerateTransferCandidates(
+		*Orbit, *Vessel, TransferPlannerTarget, TransferSearchOptions, NewCandidates, &Error);
+	bTransferPlannerRefreshing = false;
+	TransferPlannerLastPlanMs = (FPlatformTime::Seconds() - StartSec) * 1000.0;
+	++TransferPlannerRevision;
+	if (!bOk)
+	{
+		TransferCandidates.Reset();
+		TransferPlannerSelectedKey.Reset();
+		TransferPlannerHoveredKey.Reset();
+		TransferPlannerError = Error.IsEmpty() ? FString(TEXT("No valid transfer candidates")) : Error;
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmPlanner: solve failed target=%d in %.1f ms error=%s"),
+			TransferPlannerTarget.Handle, TransferPlannerLastPlanMs, *TransferPlannerError);
+		return;
+	}
+	TransferPlannerError.Reset();
+	ReconcileTransferSelection(OldCandidates, NewCandidates);
+	TransferCandidates = MoveTemp(NewCandidates);
+	SyncTransferPlannerSelection();
+	UE_LOG(LogTemp, Verbose,
+		TEXT("CosmPlanner: solved target=%d candidates=%d selected=%s in %.1f ms"),
+		TransferPlannerTarget.Handle, TransferCandidates.Num(), *TransferPlannerSelectedKey,
+		TransferPlannerLastPlanMs);
+}
+
+void ACosmPlayerController::TickTransferPlanner(float DeltaSeconds)
+{
+	(void)DeltaSeconds;
+	if (!IsTransferPlannerOpen())
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const double RealNow = World->GetTimeSeconds();
+	if (TransferPlannerLastRefreshSec < 0.0)
+	{
+		ReplanTransfer();
+		return;
+	}
+	if (RealNow - TransferPlannerLastRefreshSec >= 0.75)
+	{
+		RefreshTransferCandidates();
+	}
+}
+
+const FCosmTransferCandidate* ACosmPlayerController::FindTransferCandidate(const FString& Key) const
+{
+	if (Key.IsEmpty())
+	{
+		return nullptr;
+	}
+	return TransferCandidates.FindByPredicate(
+		[&Key](const FCosmTransferCandidate& Candidate) { return Candidate.Key == Key; });
+}
+
+const FCosmTransferCandidate* ACosmPlayerController::GetSelectedTransferCandidate() const
+{
+	return FindTransferCandidate(TransferPlannerSelectedKey);
+}
+
+bool ACosmPlayerController::SelectTransferCandidate(const FString& Key)
+{
+	if (!FindTransferCandidate(Key))
+	{
+		return false;
+	}
+	if (TransferPlannerSelectedKey != Key)
+	{
+		TransferPlannerSelectedKey = Key;
+		++TransferPlannerRevision;
+		SyncTransferPlannerSelection();
+	}
+	return true;
+}
+
+void ACosmPlayerController::SetHoveredTransferCandidate(const FString& Key)
+{
+	const FString Effective = FindTransferCandidate(Key) ? Key : FString();
+	if (TransferPlannerHoveredKey != Effective)
+	{
+		TransferPlannerHoveredKey = Effective;
+	}
+}
+
+bool ACosmPlayerController::TogglePinTransferCandidate(const FString& Key)
+{
+	if (!FindTransferCandidate(Key))
+	{
+		return false;
+	}
+	const int32 Existing = TransferPinnedKeys.IndexOfByKey(Key);
+	if (Existing != INDEX_NONE)
+	{
+		TransferPinnedKeys.RemoveAt(Existing);
+		++TransferPlannerRevision;
+		return true;
+	}
+	if (TransferPinnedKeys.Num() >= 2)
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: unpin one of the two pinned arcs first"), FColor(255, 200, 120));
+		return false;
+	}
+	TransferPinnedKeys.Add(Key);
+	++TransferPlannerRevision;
+	return true;
+}
+
+bool ACosmPlayerController::IsTransferCandidatePinned(const FString& Key) const
+{
+	return !Key.IsEmpty() && TransferPinnedKeys.Contains(Key);
+}
+
+int32 ACosmPlayerController::GetTransferCandidatePinIndex(const FString& Key) const
+{
+	if (Key.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+	const int32 Index = TransferPinnedKeys.IndexOfByKey(Key);
+	return Index >= 0 && Index < 2 ? Index : INDEX_NONE;
+}
+
+void ACosmPlayerController::SyncTransferPlannerSelection()
+{
+	UWorld* World = GetWorld();
+	AVessel* Vessel = GetFlightVessel();
+	if (!World || !Vessel)
+	{
+		return;
+	}
+	const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
+	if (!Selected || Selected->LegPlans.IsEmpty() || !Selected->LegPlans[0].bValid)
+	{
+		return;
+	}
+	FCosmVesselFlightState& State = GetFlightState();
+	if (State.bAutoTransferActive || State.bNodeBurnActive)
+	{
+		return;
+	}
+	// Keep the single-plan consumers (map, HUD, [G] window warp, target
+	// landing guard) aligned with the planner selection while the multi-arc
+	// preview reads the candidate list directly.
+	State.ActiveTransferPlan = Selected->LegPlans[0];
+	State.ActiveRoute = Selected->Route;
+	State.ActiveRouteStep = 0;
+	State.bRouteLegEnroute = false;
+	State.bRouteEscapeHold = false;
+	State.RouteLegArrivalTimeSec = 0.0;
+}
+
+bool ACosmPlayerController::StartSelectedTransferCandidate()
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("StartSelectedTransferCandidate"), TEXT("Planner"));
+	if (!CanIssueFlightCommand())
+	{
+		return false;
+	}
+	if (IsAutoTransferActive())
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: an automatic transfer is already running - abort it first"), FColor::Orange);
+		return false;
+	}
+	if (UWorld* World = GetWorld())
+	{
+		if (TransferPlannerTarget.IsValid()
+			&& World->GetTimeSeconds() - TransferPlannerLastRefreshSec > 0.25)
+		{
+			// Re-solve right before arming so the selected departure epoch is not
+			// stale after an idle stretch or a long coast.
+			RefreshTransferCandidates();
+		}
+	}
+	const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
+	if (!Selected)
+	{
+		CosmShowMessage(TransferPlannerError.IsEmpty()
+			? FString(TEXT("TRANSFER PLANNER: select a candidate first"))
+			: FString::Printf(TEXT("TRANSFER PLANNER: %s"), *TransferPlannerError), FColor::Orange);
+		return false;
+	}
+	if (!Selected->bExecutable)
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: this capture variant is preview-only and not executable yet"), FColor::Orange);
+		return false;
+	}
+	if (!Selected->IsFeasible())
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: this candidate exceeds the available delta-v budget"), FColor::Orange);
+		return false;
+	}
+	AVessel* Vessel = GetFlightVessel();
+	if (IsSurveying() || bEvaMode || bVabMode || !Vessel)
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: no controllable space vessel"), FColor::Orange);
+		return false;
+	}
+	if (GetFlightState().bNodeBurnActive)
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: a maneuver burn is already active"), FColor::Orange);
+		return false;
+	}
+	// Copy the candidate: the live refresh can reallocate the array.
+	const FCosmTransferCandidate Candidate = *Selected;
+	const FCosmBodyHandle Target = Candidate.Route.IsEmpty()
+		? TransferPlannerTarget : Candidate.Route.Last().TargetBody;
+	UCosmFlightControlSubsystem* Flight = GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+	if (!Flight)
+	{
+		return false;
+	}
+	NavigationVesselTarget.Reset();
+	NavigationTarget = Target;
+	Flight->SetWarpVessel(Vessel);
+	Flight->StartAutoTransferCandidate(*Vessel, Target, Candidate);
+	const FCosmVesselFlightState& After = Flight->ReadState(Vessel);
+	const bool bStarted = After.bAutoTransferActive;
+	if (bStarted)
+	{
+		CosmShowMessage(
+			FString::Printf(TEXT("AUTO TRANSFER: flying planner window  T+%s  %s  %.2f km/s"),
+				*CosmTransferPlanner::FormatDuration(FMath::Max(0.0, Candidate.TimeToWindowSec)),
+				*Candidate.CaptureModeLabel, Candidate.TotalDeltaVMps / 1000.0),
+			FColor(120, 235, 180));
+		if (bMapMode && After.bAutoTransferBurn)
+		{
+			CloseMapMode();
+		}
+	}
+	else if (!After.AutoTransferStatus.IsEmpty())
+	{
+		CosmShowMessage(FString::Printf(TEXT("AUTO TRANSFER: %s"), *After.AutoTransferStatus), FColor::Orange);
+	}
+	return bStarted;
+}
+
+void ACosmPlayerController::WarpToSelectedTransferWindow()
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("WarpToSelectedTransferWindow"), TEXT("Planner"));
+	if (!CanIssueFlightCommand())
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	AVessel* Vessel = GetFlightVessel();
+	const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
+	if (!Time || !Vessel || !Selected || Selected->LegPlans.IsEmpty() || !Selected->LegPlans[0].bValid)
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: select an executable candidate first"), FColor::Orange);
+		return;
+	}
+	if (IsAutoTransferActive() || GetFlightState().bNodeBurnActive)
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: a flight task already controls the ship - abort it first"), FColor::Orange);
+		return;
+	}
+	if (!Vessel->IsOnRails())
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: window warp needs a stable rail orbit"), FColor::Orange);
+		return;
+	}
+	const double DepartureSec = Selected->LegPlans[0].DepartureTimeSec;
+	const double RemainingSec = DepartureSec - Time->GetUniverseTime();
+	if (RemainingSec <= 1.0)
+	{
+		CosmShowMessage(TEXT("TRANSFER PLANNER: this window has already opened - replan or start now"), FColor::Orange);
+		return;
+	}
+	SyncTransferPlannerSelection();
+	BeginTargetWarp(*Time, *Vessel, DepartureSec, true);
+	CosmShowMessage(
+		FString::Printf(TEXT("WARPING TO TRANSFER WINDOW  T-%s  (%s)"),
+			*CosmTransferPlanner::FormatDuration(RemainingSec), *Selected->CaptureModeLabel),
+		FColor(210, 160, 255));
+}
+
+FString ACosmPlayerController::GetTransferPlannerTargetName() const
+{
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	FCosmBodyInfo Info;
+	if (Orbit && TransferPlannerTarget.IsValid() && Orbit->GetBodyInfo(TransferPlannerTarget, Info))
+	{
+		return Info.Name.ToString();
+	}
+	if (!TransferCandidates.IsEmpty() && !TransferCandidates[0].LegPlans.IsEmpty())
+	{
+		return TransferCandidates[0].LegPlans[0].TargetName;
+	}
+	return FString(TEXT("none"));
+}
+
+FString ACosmPlayerController::GetTransferPlannerRouteSummary() const
+{
+	if (const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate())
+	{
+		return Selected->RouteSummary;
+	}
+	if (!TransferCandidates.IsEmpty())
+	{
+		return TransferCandidates[0].RouteSummary;
+	}
+	return FString();
+}
+
+FString ACosmPlayerController::GetTransferPlannerVesselSummary() const
+{
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	const AVessel* Vessel = GetFlightVessel();
+	if (!Orbit || !Vessel)
+	{
+		return FString(TEXT("No controllable vessel"));
+	}
+	const double Now = Time ? Time->GetUniverseTime() : Vessel->GetStateUniverseTimeSec();
+	const FCosmBodyHandle SoiHandle = Orbit->FindSOIBodyAtTime(Vessel->GetUniversePosMeters(), Now);
+	FCosmBodyInfo Soi;
+	FString SoiName = TEXT("?");
+	if (Orbit->GetBodyInfo(SoiHandle, Soi))
+	{
+		SoiName = Soi.Name.ToString();
+	}
+	FString OrbitText = TEXT("no parking orbit");
+	FOrbitalElements Elements;
+	FCosmBodyHandle Parent;
+	if (Vessel->GetOrbitElements(Elements, Parent) && Elements.SemiMajorAxisM > 0.0
+		&& Elements.Eccentricity < 1.0 && Soi.SurfaceRadiusM > 0.0)
+	{
+		const double PeKm = (Elements.SemiMajorAxisM * (1.0 - Elements.Eccentricity) - Soi.SurfaceRadiusM) / 1000.0;
+		const double ApKm = (Elements.SemiMajorAxisM * (1.0 + Elements.Eccentricity) - Soi.SurfaceRadiusM) / 1000.0;
+		OrbitText = FString::Printf(TEXT("orbit %.0f x %.0f km e %.3f"), PeKm, ApKm, Elements.Eccentricity);
+	}
+	const double FuelKg = Vessel->GetTotalActiveFuelKg();
+	const double WetKg = Vessel->GetWetMassKg();
+	const double DryKg = WetKg - FuelKg;
+	const double IspSec = Vessel->IspSec > 1.0 ? Vessel->IspSec : 300.0;
+	const double AvailableDv = (FuelKg > 0.0 && DryKg > 1.0)
+		? IspSec * 9.80665 * FMath::Loge(WetKg / DryKg) : 0.0;
+	return FString::Printf(TEXT("%s  |  SOI %s  |  %s  |  dV %.2f km/s"),
+		*Vessel->GetName(), *SoiName, *OrbitText, AvailableDv / 1000.0);
+}
+
+FString ACosmPlayerController::GetTransferPlannerTrackDetail() const
+{
+	const FCosmVesselFlightState& State = GetFlightState();
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	const FCosmBodyHandle TargetHandle = State.bAutoTransferActive ? State.AutoTransferTarget : TransferPlannerTarget;
+	FCosmBodyInfo TargetInfo;
+	FString TargetName = TEXT("none");
+	if (Orbit && TargetHandle.IsValid() && Orbit->GetBodyInfo(TargetHandle, TargetInfo))
+	{
+		TargetName = TargetInfo.Name.ToString();
+	}
+	TArray<FString> Lines;
+	if (!State.bAutoTransferActive)
+	{
+		Lines.Add(FString::Printf(TEXT("No active automatic transfer.  Target: %s"), *TargetName));
+		Lines.Add(TEXT("Select an executable candidate on the PLAN tab and press START TRANSFER, or press [7] to fly the recommendation."));
+		if (const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate())
+		{
+			Lines.Add(FString::Printf(TEXT("Selection: %s"), *Selected->Summary));
+		}
+		return FString::Join(Lines, TEXT("\n"));
+	}
+	const double Now = Time ? Time->GetUniverseTime() : 0.0;
+	Lines.Add(FString::Printf(TEXT("Target: %s   |   phase %d   |   leg %d/%d   |   %s"),
+		*TargetName, State.AutoTransferPhase, State.ActiveRouteStep + 1,
+		FMath::Max(1, State.ActiveRoute.Num()), *GetRouteSummary()));
+	const FString NodeText = State.ActiveManeuverNode.bValid
+		? FString::Printf(TEXT("dV %.0f m/s at T+%s"), State.ActiveManeuverNode.DeltaVMps.Size(),
+			*CosmTransferPlanner::FormatDuration(FMath::Max(0.0, State.ActiveManeuverNode.NodeTimeSec - Now)))
+		: FString(TEXT("none"));
+	Lines.Add(FString::Printf(TEXT("Burn: %s   |   warp-to-target: %s   |   node: %s"),
+		State.bNodeBurnActive ? TEXT("ACTIVE") : (State.bNodeBurnWaiting ? TEXT("ARMED / WAITING") : TEXT("off")),
+		State.bWarpToTargetActive ? TEXT("engaged") : TEXT("off"), *NodeText));
+	if (State.ActiveTransferPlan.bValid)
+	{
+		Lines.Add(FString::Printf(TEXT("Window: departs T+%s   |   arrives T+%s   |   flight %s   |   plan dV %.2f km/s"),
+			*CosmTransferPlanner::FormatDuration(FMath::Max(0.0, State.ActiveTransferPlan.DepartureTimeSec - Now)),
+			*CosmTransferPlanner::FormatDuration(FMath::Max(0.0, State.ActiveTransferPlan.ArrivalTimeSec - Now)),
+			*CosmTransferPlanner::FormatDuration(State.ActiveTransferPlan.TransferDurationSec),
+			State.ActiveTransferPlan.DeltaVMps / 1000.0));
+	}
+	Lines.Add(State.AutoSelectedCandidateKey.IsEmpty()
+		? FString(TEXT("Window source: automatic scan (no planner candidate selected at start)"))
+		: FString::Printf(TEXT("Window source: planner selection [%s]"), *State.AutoSelectedCandidateKey));
+	if (State.bNodeBurnWaiting && State.NodeBurnIgnitionTime > Now)
+	{
+		Lines.Add(FString::Printf(TEXT("Next ignition: T-%s"),
+			*CosmTransferPlanner::FormatDuration(State.NodeBurnIgnitionTime - Now)));
+	}
+	if (State.bAutoUseSelectedCandidate)
+	{
+		Lines.Add(TEXT("First leg is locked to the selected planner window; later legs are re-planned automatically on arrival."));
+	}
+	return FString::Join(Lines, TEXT("\n"));
+}
+
+float ACosmPlayerController::GetTransferPlannerTrackProgress() const
+{
+	const FCosmVesselFlightState& State = GetFlightState();
+	if (!State.bAutoTransferActive || !State.ActiveTransferPlan.bValid)
+	{
+		return 0.0f;
+	}
+	const UWorld* World = GetWorld();
+	const UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	const double Now = Time ? Time->GetUniverseTime() : 0.0;
+	const double Departure = State.ActiveTransferPlan.DepartureTimeSec;
+	const double Arrival = State.ActiveTransferPlan.ArrivalTimeSec;
+	if (Arrival <= Departure)
+	{
+		return 0.0f;
+	}
+	if (Now <= Departure)
+	{
+		return 0.015f;
+	}
+	return static_cast<float>(FMath::Clamp((Now - Departure) / (Arrival - Departure), 0.0, 1.0));
 }
 
 void ACosmPlayerController::MissionMoonTransfer()
@@ -4420,6 +5255,8 @@ void ACosmPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	CloseColonyScreen();
 	RemoveFlightHud();
 	RemoveArchWindow();
+	CloseTransferPlanner();
+	RemoveTransferPlannerWindow();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -5151,6 +5988,10 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 			if (IsSurveying()) { OnReturnToSpace(); }
 			else { OnLandOnSurface(); }
 		})
+	});
+	AddRow({
+		MakeButton(TEXT("PLANNER [F3]"), [this]() { ToggleTransferPlanner(); }),
+		MakeButton(TEXT("AUTO [7]"), [this]() { CosmAutoTransfer(); })
 	});
 	AddRow({
 		MakeButton(TEXT("LAUNCH PAD"), [this]() { OnVirtualLaunchClicked(); }),
@@ -6104,7 +6945,8 @@ void ACosmPlayerController::UpdateMapDrag()
 		return;
 	}
 	if (bVirtualControlPanelOpen
-		|| MapBodyMenu.IsValid() || MapVesselMenu.IsValid())
+		|| MapBodyMenu.IsValid() || MapVesselMenu.IsValid()
+		|| IsTransferPlannerPointerOver())
 	{
 		bMapMouseDragging = false;
 		bMapClickPending = false;
@@ -8742,7 +9584,8 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("HandleMapClickAtCursor"), TEXT("Map"));
 	if (!bMapMode || !MapPawn
-		|| MapBodyMenu.IsValid() || MapVesselMenu.IsValid())
+		|| MapBodyMenu.IsValid() || MapVesselMenu.IsValid()
+		|| IsTransferPlannerPointerOver())
 	{
 		return;
 	}
@@ -8903,7 +9746,7 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 
 void ACosmPlayerController::OnConfirmPlacement()
 {
-	if (IsArchWindowPointerOver() || bColonyScreenOpen)
+	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || bColonyScreenOpen)
 	{
 		return;
 	}
@@ -8955,7 +9798,7 @@ void ACosmPlayerController::OnConfirmPlacement()
 
 void ACosmPlayerController::OnCancelPlacement()
 {
-	if (IsArchWindowPointerOver())
+	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver())
 	{
 		return;
 	}
@@ -10419,7 +11262,7 @@ void ACosmPlayerController::OnMapZoom(float Value)
 		ColonyViewPawn->ZoomBy(Value);
 		return;
 	}
-	if (IsArchWindowPointerOver())
+	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver())
 	{
 		return;
 	}
@@ -10929,13 +11772,10 @@ void ACosmPlayerController::OpenMapBodyMenu(
 				.Padding(FMargin(0.0f, 2.0f))
 				[
 					SNew(SButton)
-					.OnClicked_Lambda([this, Body, BodyName]()
+					.OnClicked_Lambda([this, Body]()
 					{
 						SetNavigationTarget(Body);
-						PlanTransferToBody(Body);
-						CosmShowMessage(
-							FString::Printf(TEXT("Transfer route planned to %s"), *BodyName),
-							FColor(130, 245, 170));
+						OpenTransferPlanner(Body);
 						CloseMapBodyMenu();
 						return FReply::Handled();
 					})
@@ -11036,6 +11876,10 @@ void ACosmPlayerController::SetNavigationTarget(const FCosmBodyHandle& Handle)
 	}
 	NavigationVesselTarget.Reset();
 	NavigationTarget = Handle;
+	if (IsTransferPlannerOpen() && Handle.IsValid() && Handle != TransferPlannerTarget)
+	{
+		SetTransferPlannerTarget(Handle);
+	}
 }
 
 bool ACosmPlayerController::IsAutoTransferActive() const

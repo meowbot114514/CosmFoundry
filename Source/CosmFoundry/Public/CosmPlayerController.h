@@ -5,6 +5,7 @@
 #include "CosmCommandAuthority.h"
 #include "CosmManeuverNode.h"
 #include "CosmTransferPlan.h"
+#include "CosmTransferCandidates.h"
 #include "CosmVesselTypes.h"
 #include "CosmPlayerController.generated.h"
 
@@ -25,6 +26,7 @@ class UCosmInputRouterComponent;
 class ACosmColonyViewPawn;
 class SCosmArchWindow;
 class SCosmColonyScreen;
+class SCosmTransferPlanner;
 class SEditableTextBox;
 class STextBlock;
 class SWidget;
@@ -476,6 +478,10 @@ public:
 	UFUNCTION(Exec)
 	void CosmAddNextNode();
 
+	/** Dev/QA: open the transfer planner for a named body (e.g. CosmPlanner Dustmoon). */
+	UFUNCTION(Exec)
+	void CosmPlanner(const FString& BodyName);
+
 	void StartAutoTransferTo(const FCosmBodyHandle& Target);
 	void DisableAutoTransfer();
 	bool IsAutoTransferActive() const;
@@ -551,6 +557,48 @@ public:
 	FString GetVabSummary() const;
 	FString GetTransferSummary() const;
 	FString GetManeuverSummary() const;
+
+	// ---- transfer planner window (F3 / map body PLAN TRANSFER) ----
+	void OpenTransferPlanner(const FCosmBodyHandle& Target);
+	void CloseTransferPlanner();
+	void ToggleTransferPlanner();
+	void OnToggleTransferPlanner();
+	bool IsTransferPlannerOpen() const;
+	bool IsTransferPlannerPointerOver() const;
+	/** True while the window is open and candidate arcs should be drawn on the map. */
+	bool HasTransferPlannerPreview() const;
+	void ReplanTransfer();
+	void SetTransferPlannerTarget(const FCosmBodyHandle& Target);
+	const TArray<FCosmTransferCandidate>& GetTransferCandidates() const { return TransferCandidates; }
+	const FCosmTransferSearchOptions& GetTransferSearchOptions() const { return TransferSearchOptions; }
+	void SetTransferSearchOptions(const FCosmTransferSearchOptions& Options);
+	const FCosmBodyHandle& GetTransferPlannerTarget() const { return TransferPlannerTarget; }
+	FString GetTransferPlannerSelectedKey() const { return TransferPlannerSelectedKey; }
+	FString GetTransferPlannerHoveredKey() const { return TransferPlannerHoveredKey; }
+	const TArray<FString>& GetTransferPinnedKeys() const { return TransferPinnedKeys; }
+	FString GetTransferPlannerError() const { return TransferPlannerError; }
+	double GetTransferPlannerLastPlanMs() const { return TransferPlannerLastPlanMs; }
+	double GetTransferPlannerLastRefreshSec() const { return TransferPlannerLastRefreshSec; }
+	uint64 GetTransferPlannerRevision() const { return TransferPlannerRevision; }
+	bool IsTransferPlannerRefreshing() const { return bTransferPlannerRefreshing; }
+	const FCosmTransferCandidate* GetSelectedTransferCandidate() const;
+	const FCosmTransferCandidate* FindTransferCandidate(const FString& Key) const;
+	bool SelectTransferCandidate(const FString& Key);
+	void SetHoveredTransferCandidate(const FString& Key);
+	bool TogglePinTransferCandidate(const FString& Key);
+	bool IsTransferCandidatePinned(const FString& Key) const;
+	/** -1 when not pinned, 0 for pin A, 1 for pin B. */
+	int32 GetTransferCandidatePinIndex(const FString& Key) const;
+	bool StartSelectedTransferCandidate();
+	void WarpToSelectedTransferWindow();
+	/** Header summary: vessel, SOI, parking orbit, available delta-v. */
+	FString GetTransferPlannerVesselSummary() const;
+	FString GetTransferPlannerTargetName() const;
+	FString GetTransferPlannerRouteSummary() const;
+	/** TRACK page details for the active automatic transfer. */
+	FString GetTransferPlannerTrackDetail() const;
+	/** 0..1 progress between departure and arrival of the active transfer. */
+	float GetTransferPlannerTrackProgress() const;
 
 protected:
 	AVessel* GetFlightVessel() const;
@@ -641,6 +689,32 @@ protected:
 	TSharedPtr<SCosmArchWindow> ArchWindow;
 	double LastArchInputModeSec = -1.0;
 	bool bArchInputModeActive = false;
+
+	// ---- transfer planner window state ----
+	void CreateTransferPlannerWindow();
+	void RemoveTransferPlannerWindow();
+	void RefreshTransferCandidates();
+	void TickTransferPlanner(float DeltaSeconds);
+	void ReconcileTransferSelection(
+		const TArray<FCosmTransferCandidate>& OldCandidates,
+		const TArray<FCosmTransferCandidate>& NewCandidates);
+	FString MatchTransferCandidateKey(
+		const TArray<FCosmTransferCandidate>& OldCandidates,
+		const TArray<FCosmTransferCandidate>& NewCandidates,
+		const FString& OldKey) const;
+	void SyncTransferPlannerSelection();
+	TSharedPtr<SCosmTransferPlanner> TransferPlannerWindow;
+	TArray<FCosmTransferCandidate> TransferCandidates;
+	FCosmTransferSearchOptions TransferSearchOptions;
+	FCosmBodyHandle TransferPlannerTarget;
+	FString TransferPlannerSelectedKey;
+	FString TransferPlannerHoveredKey;
+	TArray<FString> TransferPinnedKeys;
+	FString TransferPlannerError;
+	double TransferPlannerLastRefreshSec = -1000.0;
+	double TransferPlannerLastPlanMs = 0.0;
+	uint64 TransferPlannerRevision = 0;
+	bool bTransferPlannerRefreshing = false;
 
 	// ---- transfer planner ----
 	void PlanNextTransfer(int32 Direction);

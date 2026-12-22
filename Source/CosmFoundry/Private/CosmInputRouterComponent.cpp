@@ -107,6 +107,10 @@ void UCosmInputRouterComponent::RegisterDefaultMappings()
 	AddAction("MissionReturn", EKeys::Three);
 	AddAction("ToggleControlPanel", EKeys::Zero);
 	AddAction("ToggleArchWindow", EKeys::F10);
+	// Transfer planner window: plain F3 plus the Ctrl chord, mirroring F10.
+	AddAction("ToggleTransferPlanner", EKeys::F3);
+	Settings->AddActionMapping(FInputActionKeyMapping(
+		TEXT("ToggleTransferPlanner"), EKeys::F3, false, true));
 	AddAction("ToggleColonyScreen", EKeys::Q);
 	AddAction("ToggleDevConsole", EKeys::BackSpace);
 	AddAction("ToggleColonyOverview", EKeys::R);
@@ -201,6 +205,7 @@ void UCosmInputRouterComponent::BindActions(UInputComponent& Input) const
 		Input.BindKey(EKeys::F4, IE_Pressed, Monitor, &UCosmMonitorSubsystem::Toggle);
 	}
 	Input.BindAction(TEXT("ToggleArchWindow"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleArchWindow);
+	Input.BindAction(TEXT("ToggleTransferPlanner"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleTransferPlanner);
 	Input.BindAction(TEXT("ToggleColonyScreen"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleColonyScreen);
 	Input.BindAction(TEXT("ToggleDevConsole"), IE_Pressed, Controller, &ACosmPlayerController::ToggleDevConsole);
 	Input.BindAction(TEXT("ToggleColonyOverview"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleColonyOverview);

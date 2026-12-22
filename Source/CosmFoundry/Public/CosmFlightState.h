@@ -88,6 +88,15 @@ struct FCosmVesselFlightState
 	UPROPERTY() int32 AutoEccFixAttempts = 0;
 	/** True when the next circularization is the arrival insertion, not a pre-leg fix. */
 	UPROPERTY() bool bAutoCircularizeForArrival = false;
+	/**
+	 * Planner-selected first leg. When set, the automatic executor flies the
+	 * selected departure/arrival window on leg 0 instead of running its own
+	 * free scan. Later legs are still re-planned when the leg is reached.
+	 */
+	UPROPERTY() bool bAutoUseSelectedCandidate = false;
+	UPROPERTY() FString AutoSelectedCandidateKey;
+	UPROPERTY() FCosmTransferPlan AutoSelectedFirstLegPlan;
+	UPROPERTY() bool bAutoSelectedLongWay = false;
 
 	UPROPERTY() TArray<FCosmTransferRouteStep> ActiveRoute;
 	UPROPERTY() int32 ActiveRouteStep = 0;

@@ -148,6 +148,7 @@ protected:
 	void DrawVesselOrbits();
 	void DrawSwarmOrbits();
 	void DrawSignalLinks();
+	void DrawTransferCandidates();
 	void DrawTransferPlan();
 	void DrawManeuverNode();
 

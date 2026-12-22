@@ -1435,6 +1435,7 @@ void ACosm3DMapPawn::DrawMap()
 		return;
 	}
 
+	DrawTransferCandidates();
 	DrawTransferPlan();
 	DrawManeuverNode();
 	DrawBodies();
@@ -1443,9 +1444,238 @@ void ACosm3DMapPawn::DrawMap()
 	DrawVesselOrbits();
 }
 
+void ACosm3DMapPawn::DrawTransferCandidates()
+{
+	ACosmPlayerController* PC = Cast<ACosmPlayerController>(GetController());
+	UWorld* World = GetWorld();
+	if (!PC || !World || !PC->HasTransferPlannerPreview())
+	{
+		return;
+	}
+	const TArray<FCosmTransferCandidate>& Candidates = PC->GetTransferCandidates();
+	const FString SelectedKey = PC->GetTransferPlannerSelectedKey();
+	const FString HoveredKey = PC->GetTransferPlannerHoveredKey();
+	const TArray<FString>& Pinned = PC->GetTransferPinnedKeys();
+	const double ToMapCm = MapScale * 100.0;
+	const int32 Segments = FMath::Clamp(OrbitSegments, 64, 160);
+	const int32 MaxDraw = FMath::Min(Candidates.Num(), 16);
+	auto PinIndexOf = [&Pinned](const FString& Key) -> int32
+	{
+		for (int32 Index = 0; Index < Pinned.Num() && Index < 2; ++Index)
+		{
+			if (Pinned[Index] == Key) { return Index; }
+		}
+		return -1;
+	};
+
+	int32 DrawnCount = 0;
+	const FCosmTransferCandidate* SelectedCandidate = nullptr;
+	const FCosmTransferCandidate* HoveredCandidate = nullptr;
+	FVector SelectedDepPos = FVector::ZeroVector;
+	FVector SelectedArrPos = FVector::ZeroVector;
+
+	for (int32 Index = 0; Index < MaxDraw; ++Index)
+	{
+		const FCosmTransferCandidate& Candidate = Candidates[Index];
+		if (Candidate.LegPlans.IsEmpty() || !Candidate.LegPlans[0].bValid)
+		{
+			continue;
+		}
+		const FCosmTransferPlan& Plan = Candidate.LegPlans[0];
+		const FCosmBodyInfo* Center = FindBody(Plan.CenterBody);
+		if (!Center)
+		{
+			continue;
+		}
+		const bool bSelected = Candidate.Key == SelectedKey;
+		const bool bHovered = !bSelected && Candidate.Key == HoveredKey;
+		const int32 PinIndex = PinIndexOf(Candidate.Key);
+		FColor Color;
+		float Width = 1.0f;
+		if (bSelected)
+		{
+			Color = FColor(120, 255, 170);
+			Width = 3.0f;
+		}
+		else if (bHovered)
+		{
+			Color = FColor(246, 250, 255);
+			Width = 2.2f;
+		}
+		else if (PinIndex == 0)
+		{
+			Color = FColor(90, 215, 255);
+			Width = 1.8f;
+		}
+		else if (PinIndex == 1)
+		{
+			Color = FColor(255, 190, 75);
+			Width = 1.8f;
+		}
+		else if (!Candidate.bExecutable)
+		{
+			Color = FColor(150, 112, 78);
+			Width = 0.9f;
+		}
+		else if (Candidate.Feasibility == ECosmTransferFeasibility::Insufficient)
+		{
+			Color = FColor(140, 82, 82);
+			Width = 0.9f;
+		}
+		else
+		{
+			Color = FColor(78, 118, 158);
+			Width = 0.9f;
+		}
+		FColor LineColor = Color;
+		if (!bSelected && !bHovered && PinIndex == INDEX_NONE)
+		{
+			// Background candidates fade so the selected and pinned arcs read clearly.
+			LineColor = FColor(Color.R / 2 + 16, Color.G / 2 + 20, Color.B / 2 + 26);
+		}
+
+		const double P = FMath::Max(Plan.TransferParameterM, 1.0);
+		const double E = FMath::Clamp(Plan.TransferEccentricity, 0.0, 0.999);
+		const FVector CenterMap = BodyMapPos(*Center);
+		FVector DepPoint = CenterMap + Plan.DepartureRelM * ToMapCm;
+		FVector ArrPoint = CenterMap + Plan.ArrivalRelM * ToMapCm;
+		FVector Prev = FVector::ZeroVector;
+		bool bHavePrev = false;
+		for (int32 Seg = 0; Seg <= Segments; ++Seg)
+		{
+			const double Nu = FMath::Lerp(
+				Plan.StartTrueAnomalyRad, Plan.EndTrueAnomalyRad,
+				static_cast<double>(Seg) / Segments);
+			const double Radius = P / (1.0 + E * FMath::Cos(Nu));
+			if (!FMath::IsFinite(Radius) || Radius <= 0.0)
+			{
+				continue;
+			}
+			const FVector Point = CenterMap
+				+ (Plan.PlaneP * FMath::Cos(Nu) + Plan.PlaneQ * FMath::Sin(Nu)) * (Radius * ToMapCm);
+			if (Seg == 0)
+			{
+				DepPoint = Point;
+			}
+			ArrPoint = Point;
+			if (bHavePrev)
+			{
+				DrawMapLine(World, Prev, Point, LineColor, Width);
+			}
+			Prev = Point;
+			bHavePrev = true;
+		}
+		++DrawnCount;
+
+		const FVector GhostPos = CenterMap + Plan.ArrivalRelM * ToMapCm;
+		const float MarkerSize = bSelected ? GetMapPointSize() * 1.3f
+			: (bHovered ? GetMapPointSize() * 1.05f : GetMapPointSize() * 0.7f);
+		DrawDebugPoint(World, DepPoint, MarkerSize, Color, false, MapDrawLifeTime, GMapDepth);
+		if (bSelected)
+		{
+			SelectedCandidate = &Candidate;
+			SelectedDepPos = DepPoint;
+			SelectedArrPos = GhostPos;
+			DrawDebugPoint(World, ArrPoint, MarkerSize, FColor(255, 210, 40), false, MapDrawLifeTime, GMapDepth);
+			DrawDebugString(World, DepPoint + FVector(0.0, 0.0, 320.0),
+				FString::Printf(TEXT("DEPART %s  T+%s"), *Plan.OriginName,
+					*FormatDurationShort(Candidate.TimeToWindowSec)),
+				nullptr, Color, MapDrawLifeTime, true, 0.9f);
+		}
+		else if (PinIndex >= 0)
+		{
+			DrawDebugString(World, DepPoint + FVector(0.0, 0.0, 300.0),
+				PinIndex == 0 ? TEXT("PIN A") : TEXT("PIN B"),
+				nullptr, Color, MapDrawLifeTime, true, 0.75f);
+		}
+		else if (bHovered)
+		{
+			HoveredCandidate = &Candidate;
+			DrawDebugString(World, DepPoint + FVector(0.0, 0.0, 300.0),
+				FString::Printf(TEXT("PREVIEW  %s  %.2f km/s"),
+					*Candidate.CaptureModeLabel, Candidate.TotalDeltaVMps / 1000.0),
+				nullptr, Color, MapDrawLifeTime, true, 0.75f);
+		}
+	}
+
+	if (SelectedCandidate)
+	{
+		const FCosmTransferCandidate& Candidate = *SelectedCandidate;
+		const FCosmTransferPlan& Plan = Candidate.LegPlans[0];
+		const FCosmBodyInfo* ArrivalBody = FindBody(Plan.TargetBody);
+		const double GhostRadiusCm = ArrivalBody
+			? FMath::Max(GetMapBodyRadiusCm(*ArrivalBody) * 1.2, 2000.0)
+			: 6000.0;
+		const FColor GhostColor(255, 210, 40);
+		DrawDebugSphere(World, SelectedArrPos, static_cast<float>(GhostRadiusCm), 16,
+			GhostColor, false, MapDrawLifeTime, GMapDepth, 1.4f);
+		DrawDebugPoint(World, SelectedArrPos, GetMapPointSize() * 1.6f, GhostColor,
+			false, MapDrawLifeTime, GMapDepth);
+		DrawDebugString(World, SelectedArrPos + FVector(0.0, 0.0, 540.0),
+			FString::Printf(TEXT("ARRIVAL GHOST  %s at T+%s"), *Plan.TargetName,
+				*FormatDurationShort(Candidate.TimeToWindowSec + Candidate.TransferDurationSec)),
+			nullptr, GhostColor, MapDrawLifeTime, true, 0.84f);
+
+		// Target SOI boundary at the arrival epoch, drawn in the ecliptic plane.
+		const double SoiMapCm = Candidate.TargetSOIRadiusM * ToMapCm;
+		if (SoiMapCm > GhostRadiusCm * 0.5 && SoiMapCm < MaxDistanceCm * 0.5)
+		{
+			const FColor SoiColor(255, 196, 84);
+			const int32 RingSegments = 48;
+			FVector PrevRing = FVector::ZeroVector;
+			for (int32 RingIndex = 0; RingIndex <= RingSegments; ++RingIndex)
+			{
+				const double Angle = 2.0 * UE_DOUBLE_PI * RingIndex / RingSegments;
+				const FVector Point = SelectedArrPos
+					+ FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0) * SoiMapCm;
+				if (RingIndex > 0)
+				{
+					DrawMapLine(World, PrevRing, Point, SoiColor, 1.0f, true);
+				}
+				PrevRing = Point;
+			}
+			DrawDebugString(World, SelectedArrPos + FVector(SoiMapCm, 0.0, 300.0), TEXT("TARGET SOI"),
+				nullptr, SoiColor, MapDrawLifeTime, true, 0.62f);
+		}
+
+		// Capture marker near the end of the arc.
+		const FVector CapturePos = FMath::Lerp(SelectedDepPos, SelectedArrPos, 0.94);
+		DrawDebugSphere(World, CapturePos, GetMapPointSize() * 1.4f, 8,
+			FColor(255, 140, 60), false, MapDrawLifeTime, GMapDepth, 1.0f);
+		DrawDebugString(World, CapturePos + FVector(0.0, 0.0, 260.0), TEXT("CAPTURE"),
+			nullptr, FColor(255, 150, 70), MapDrawLifeTime, true, 0.68f);
+
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(31, 0.0f, FColor(140, 255, 170),
+				FString::Printf(
+					TEXT("TRANSFER PREVIEW  %s  |  %s  |  %s  |  T+%s  TOF %s  |  dV %.2f km/s  (%d arcs)"),
+					*Plan.TargetName, *Candidate.CaptureModeLabel,
+					Candidate.bExecutable ? TEXT("executable") : TEXT("preview-only"),
+					*FormatDurationShort(Candidate.TimeToWindowSec),
+					*FormatDurationShort(Candidate.TransferDurationSec),
+					Candidate.TotalDeltaVMps / 1000.0, DrawnCount));
+		}
+	}
+	else if (HoveredCandidate && GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(31, 0.0f, FColor(210, 235, 255),
+			FString::Printf(TEXT("TRANSFER PREVIEW  %s  |  %s  |  T+%s  |  dV %.2f km/s  (%d arcs)"),
+				*HoveredCandidate->LegPlans[0].TargetName, *HoveredCandidate->CaptureModeLabel,
+				*FormatDurationShort(HoveredCandidate->TimeToWindowSec),
+				HoveredCandidate->TotalDeltaVMps / 1000.0, DrawnCount));
+	}
+}
+
 void ACosm3DMapPawn::DrawTransferPlan()
 {
 	ACosmPlayerController* PC = Cast<ACosmPlayerController>(GetController());
+	if (PC && PC->HasTransferPlannerPreview())
+	{
+		// The planner draws every candidate arc (selected highlighted) with
+		// its own departure, SOI and arrival ghost markers.
+		return;
+	}
 	FCosmTransferPlan Plan;
 	if (!PC || !PC->GetActiveTransferPlan(Plan) || !Plan.bValid)
 	{

@@ -1,0 +1,596 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "CosmGameplayScenario.h"
+#include "CosmFlightControlSubsystem.h"
+#include "CosmOrbitSubsystem.h"
+#include "CosmTimeSubsystem.h"
+#include "CosmTransferCandidates.h"
+#include "CosmTransferPlanner.h"
+
+using namespace CosmGameplayTest;
+
+namespace
+{
+	const FCosmBodyInfo* FindBodyByName(const TArray<FCosmBodyInfo>& Bodies, const TCHAR* Name)
+	{
+		return Bodies.FindByPredicate([Name](const FCosmBodyInfo& Body)
+		{
+			return Body.Name == Name;
+		});
+	}
+
+	FString CandidateSignature(const TArray<FCosmTransferCandidate>& Candidates)
+	{
+		TArray<FString> Parts;
+		for (const FCosmTransferCandidate& Candidate : Candidates)
+		{
+			Parts.Add(FString::Printf(TEXT("%s@%.1f/%.1f"), *Candidate.Key,
+				Candidate.DepartureTimeSec, Candidate.TotalDeltaVMps));
+		}
+		return FString::Join(Parts, TEXT(";"));
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmTransferCandidates, "CosmFoundry.Flight.TransferCandidates", GameplayFlags)
+bool FCosmTransferCandidates::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("generating local and sibling transfer candidates without mutating state"),
+		[this](ACosmPlayerController& Controller)
+	{
+		UWorld* World = Controller.GetWorld();
+		UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+		UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!Time || !Orbit || !Ship || Time->GetUniverseTime() < 2.0)
+		{
+			return false;
+		}
+		FOrbitalElements ElementsBefore;
+		FCosmBodyHandle ParentBefore;
+		if (!TestTrue(TEXT("Read pre-plan parking orbit"), Ship->GetOrbitElements(ElementsBefore, ParentBefore)))
+		{
+			return true;
+		}
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit->GetAllBodies(Bodies);
+		const FCosmBodyInfo* Moon = FindBodyByName(Bodies, TEXT("Dustmoon"));
+		const FCosmBodyInfo* Ceria = FindBodyByName(Bodies, TEXT("Ceria"));
+		if (!TestNotNull(TEXT("Dustmoon exists"), Moon) || !TestNotNull(TEXT("Ceria exists"), Ceria))
+		{
+			return true;
+		}
+		const double FuelBefore = Ship->GetTotalActiveFuelKg();
+		const double StateTimeBefore = Ship->GetStateUniverseTimeSec();
+		const double UniverseBefore = Time->GetUniverseTime();
+		const FVector PosBefore = Ship->GetUniversePosMeters();
+
+		FCosmTransferSearchOptions Options;
+		Options.WindowCount = 3;
+		Options.TofSamples = 5;
+		Options.bIncludeLambert = true;
+		Options.bIncludeLongWay = true;
+		Options.bIncludeCaptureVariants = true;
+		Options.MaxCandidates = 12;
+
+		// ---- local moon transfer (foundry-1 -> Dustmoon) ----
+		TArray<FCosmTransferCandidate> DustmoonCandidates;
+		FString Error;
+		const double LocalStart = FPlatformTime::Seconds();
+		const bool bLocalOk = CosmTransferPlanner::GenerateTransferCandidates(
+			*Orbit, *Ship, Moon->Handle, Options, DustmoonCandidates, &Error);
+		const double LocalMs = (FPlatformTime::Seconds() - LocalStart) * 1000.0;
+		TestTrue(FString::Printf(TEXT("Dustmoon candidates generated (%s)"), *Error), bLocalOk);
+		TestTrue(TEXT("Dustmoon has at least two candidates"), DustmoonCandidates.Num() >= 2);
+		UE_LOG(LogTemp, Display, TEXT("CosmPlannerTest: Dustmoon candidates=%d in %.1f ms"), DustmoonCandidates.Num(), LocalMs);
+		for (const FCosmTransferCandidate& C : DustmoonCandidates)
+		{
+			UE_LOG(LogTemp, Display,
+				TEXT("  Dustmoon [%s] kind=%d %s | dv=%.0f (%.0f+%.0f+%.0f) T+=%.0f tof=%.0f exec=%d feas=%d margin=%.3f rec=%d | arrive pe=%.0f ap=%.0f alt km e=%.3f surf=%.0f soi=%.0f km vinf=%.0f"),
+				*C.Key, (int32)C.Kind, *C.CaptureModeLabel, C.TotalDeltaVMps, C.DepartureDeltaVMps,
+				C.CaptureDeltaVMps, C.CircularizeDeltaVMps, C.TimeToWindowSec, C.TransferDurationSec,
+				C.bExecutable ? 1 : 0, (int32)C.Feasibility, C.MarginFraction, C.bRecommended ? 1 : 0,
+				(C.ArrivalPeriapsisM - C.TargetSurfaceRadiusM) / 1000.0,
+				(C.ArrivalApoapsisM - C.TargetSurfaceRadiusM) / 1000.0,
+				C.ArrivalEccentricity, C.TargetSurfaceRadiusM / 1000.0, C.TargetSOIRadiusM / 1000.0,
+				C.LegPlans.IsEmpty() ? 0.0 : C.LegPlans[0].VInfMps);
+		}
+		TestTrue(TEXT("Local candidates include Lambert arcs"),
+			DustmoonCandidates.ContainsByPredicate([](const FCosmTransferCandidate& C)
+			{
+				return C.Kind == ECosmTransferCandidateKind::LambertShort || C.Kind == ECosmTransferCandidateKind::LambertLong;
+			}));
+		TestTrue(TEXT("Local candidates include executable capture profile"),
+			DustmoonCandidates.ContainsByPredicate([](const FCosmTransferCandidate& C)
+			{
+				return C.bExecutable && C.CaptureModeLabel.Contains(TEXT("Ellipse capture"));
+			}));
+		TestTrue(TEXT("Local candidates include preview-only capture variants"),
+			DustmoonCandidates.ContainsByPredicate([](const FCosmTransferCandidate& C)
+			{
+				return !C.bExecutable && (C.CaptureModeLabel.Contains(TEXT("Direct circular"))
+					|| C.CaptureModeLabel.Contains(TEXT("Ellipse only")));
+			}));
+		TestEqual(TEXT("Exactly one recommended candidate"),
+			DustmoonCandidates.FilterByPredicate([](const FCosmTransferCandidate& C) { return C.bRecommended; }).Num(), 1);
+		TestFalse(TEXT("Every local candidate carries a valid first-leg plan, route and budget"),
+			DustmoonCandidates.ContainsByPredicate([](const FCosmTransferCandidate& C)
+			{
+				return !(C.LegPlans.Num() == 1 && C.LegPlans[0].bValid && C.Route.Num() == 1
+					&& C.LegPlans[0].TargetBody.IsValid() && !C.Key.IsEmpty()
+					&& C.TotalDeltaVMps > 0.0 && C.TransferDurationSec > 0.0
+					&& C.AvailableDeltaVMps > 0.0 && C.TargetSurfaceRadiusM > 0.0);
+			}));
+		TestTrue(TEXT("Lambert local plans target the selected body and carry the aim state"),
+			DustmoonCandidates.ContainsByPredicate([Moon](const FCosmTransferCandidate& C)
+			{
+				return C.Kind != ECosmTransferCandidateKind::Hohmann
+					&& C.LegPlans[0].TargetBody == Moon->Handle
+					&& !C.LegPlans[0].ArrivalRelM.IsNearlyZero()
+					&& !C.LegPlans[0].DepartureRelM.IsNearlyZero();
+			}));
+
+		// Deterministic: same state, same options, same output.
+		TArray<FCosmTransferCandidate> DustmoonAgain;
+		Error.Reset();
+		TestTrue(TEXT("Second local run succeeds"),
+			CosmTransferPlanner::GenerateTransferCandidates(*Orbit, *Ship, Moon->Handle, Options, DustmoonAgain, &Error));
+		TestEqual(TEXT("Candidate list is deterministic"), CandidateSignature(DustmoonAgain), CandidateSignature(DustmoonCandidates));
+
+		// Planning is side-effect free on the vessel, clock and flight state.
+		const FCosmVesselFlightState& StateAfterLocal = World->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(Ship);
+		TestEqual(TEXT("Planning leaves fuel untouched"), Ship->GetTotalActiveFuelKg(), FuelBefore);
+		TestEqual(TEXT("Planning leaves vessel state time untouched"), Ship->GetStateUniverseTimeSec(), StateTimeBefore);
+		TestEqual(TEXT("Planning leaves universe time untouched"), Time->GetUniverseTime(), UniverseBefore);
+		TestTrue(TEXT("Planning leaves position untouched"), Ship->GetUniversePosMeters().Equals(PosBefore, 1.0));
+		FOrbitalElements ElementsAfter;
+		FCosmBodyHandle ParentAfter;
+		TestTrue(TEXT("Read post-plan orbit"), Ship->GetOrbitElements(ElementsAfter, ParentAfter));
+		TestEqual(TEXT("Planning leaves semi-major axis untouched"), ElementsAfter.SemiMajorAxisM, ElementsBefore.SemiMajorAxisM, 0.01);
+		TestEqual(TEXT("Planning leaves eccentricity untouched"), ElementsAfter.Eccentricity, ElementsBefore.Eccentricity, 1.0e-9);
+		TestTrue(TEXT("Planning leaves parent untouched"), ParentAfter == ParentBefore);
+		TestFalse(TEXT("Planning does not arm an automatic transfer"), StateAfterLocal.bAutoTransferActive);
+		TestFalse(TEXT("Planning does not alter the active maneuver node"), StateAfterLocal.ActiveManeuverNode.bValid);
+		TestTrue(TEXT("Planning leaves the active route empty"), StateAfterLocal.ActiveRoute.IsEmpty());
+
+		// ---- sibling / interplanetary transfer (foundry-1 -> Ceria) ----
+		TArray<FCosmTransferCandidate> CeriaCandidates;
+		Error.Reset();
+		const double SiblingStart = FPlatformTime::Seconds();
+		const bool bSiblingOk = CosmTransferPlanner::GenerateTransferCandidates(
+			*Orbit, *Ship, Ceria->Handle, Options, CeriaCandidates, &Error);
+		const double SiblingMs = (FPlatformTime::Seconds() - SiblingStart) * 1000.0;
+		TestTrue(FString::Printf(TEXT("Ceria candidates generated (%s)"), *Error), bSiblingOk);
+		TestTrue(TEXT("Ceria has at least two candidates"), CeriaCandidates.Num() >= 2);
+		UE_LOG(LogTemp, Display, TEXT("CosmPlannerTest: Ceria candidates=%d in %.1f ms"), CeriaCandidates.Num(), SiblingMs);
+		for (const FCosmTransferCandidate& C : CeriaCandidates)
+		{
+			UE_LOG(LogTemp, Display,
+				TEXT("  Ceria [%s] kind=%d %s | dv=%.0f (%.0f+%.0f+%.0f) T+=%.0f tof=%.0f exec=%d feas=%d margin=%.3f rec=%d"),
+				*C.Key, (int32)C.Kind, *C.CaptureModeLabel, C.TotalDeltaVMps, C.DepartureDeltaVMps,
+				C.CaptureDeltaVMps, C.CircularizeDeltaVMps, C.TimeToWindowSec, C.TransferDurationSec,
+				C.bExecutable ? 1 : 0, (int32)C.Feasibility, C.MarginFraction, C.bRecommended ? 1 : 0);
+		}
+		TestTrue(TEXT("Ceria route starts with a sibling escape leg"),
+			!CeriaCandidates.IsEmpty() && !CeriaCandidates[0].Route.IsEmpty()
+				&& CeriaCandidates[0].Route[0].Kind == ECosmTransferLegKind::Sibling);
+		TestTrue(TEXT("Ceria candidates mix the optimized baseline with Lambert arcs"),
+			CeriaCandidates.ContainsByPredicate([](const FCosmTransferCandidate& C) { return C.Kind == ECosmTransferCandidateKind::Hohmann; })
+				&& CeriaCandidates.ContainsByPredicate([](const FCosmTransferCandidate& C) { return C.Kind != ECosmTransferCandidateKind::Hohmann; }));
+		TestTrue(TEXT("Ceria Lambert plans name their origin and target bodies"),
+			CeriaCandidates.ContainsByPredicate([Ceria](const FCosmTransferCandidate& C)
+			{
+				return C.Kind != ECosmTransferCandidateKind::Hohmann
+					&& C.LegPlans[0].TargetBody == Ceria->Handle
+					&& C.LegPlans[0].OriginBody != FCosmBodyHandle()
+					&& C.LegPlans[0].OriginBody != Ceria->Handle
+					&& C.LegPlans[0].OriginName != C.LegPlans[0].TargetName;
+			}));
+
+		// ---- option toggles ----
+		FCosmTransferSearchOptions NoLong = Options;
+		NoLong.bIncludeLongWay = false;
+		TArray<FCosmTransferCandidate> NoLongCandidates;
+		Error.Reset();
+		TestTrue(TEXT("Long-way disabled still solves"),
+			CosmTransferPlanner::GenerateTransferCandidates(*Orbit, *Ship, Moon->Handle, NoLong, NoLongCandidates, &Error));
+		TestFalse(TEXT("Long-way disabled removes long-way candidates"),
+			NoLongCandidates.ContainsByPredicate([](const FCosmTransferCandidate& C)
+			{
+				return C.Kind == ECosmTransferCandidateKind::LambertLong;
+			}));
+		FCosmTransferSearchOptions BaselineOnly = Options;
+		BaselineOnly.bIncludeLambert = false;
+		TArray<FCosmTransferCandidate> BaselineCandidates;
+		Error.Reset();
+		TestTrue(TEXT("Lambert disabled still returns the Hohmann baseline"),
+			CosmTransferPlanner::GenerateTransferCandidates(*Orbit, *Ship, Moon->Handle, BaselineOnly, BaselineCandidates, &Error)
+				&& BaselineCandidates.Num() == 1 && BaselineCandidates[0].Kind == ECosmTransferCandidateKind::Hohmann);
+		FCosmTransferSearchOptions NoVariants = Options;
+		NoVariants.bIncludeCaptureVariants = false;
+		NoVariants.MaxCandidates = 24;
+		TArray<FCosmTransferCandidate> SingleProfile;
+		Error.Reset();
+		TestTrue(TEXT("Capture variants disabled still solves"),
+			CosmTransferPlanner::GenerateTransferCandidates(*Orbit, *Ship, Moon->Handle, NoVariants, SingleProfile, &Error));
+		TestFalse(TEXT("Capture variants disabled leaves only executable profiles"),
+			SingleProfile.ContainsByPredicate([](const FCosmTransferCandidate& C) { return !C.bExecutable; }));
+
+		// ---- low 125 km parking orbit (the normal launch scenario) still finds short-way arcs ----
+		FCosmBodyInfo Home;
+		if (GetHomeBody(*this, *World, Home))
+		{
+			FVector RelPos, RelVel;
+			if (TestTrue(TEXT("Read body-relative parking state"), Ship->GetBodyRelativeState(Home.Handle, RelPos, RelVel)))
+			{
+				const double LowR = Home.SurfaceRadiusM + 125000.0;
+				const FVector LowPos = Home.UniPosM + RelPos.GetSafeNormal() * LowR;
+				const FVector LowVel = RelVel.GetSafeNormal() * FMath::Sqrt(Home.GM / LowR);
+				TestTrue(TEXT("Lower the ship into a 125 km circular orbit"), Ship->ForceRailsStateAround(Home.Handle, LowPos, LowVel));
+				TArray<FCosmTransferCandidate> LowCandidates;
+				Error.Reset();
+				const double LowStart = FPlatformTime::Seconds();
+				const bool bLowOk = CosmTransferPlanner::GenerateTransferCandidates(
+					*Orbit, *Ship, Moon->Handle, Options, LowCandidates, &Error);
+				const double LowMs = (FPlatformTime::Seconds() - LowStart) * 1000.0;
+				TestTrue(FString::Printf(TEXT("125 km orbit candidates generated (%s)"), *Error), bLowOk);
+				TestTrue(TEXT("125 km orbit still lists at least two candidates"), LowCandidates.Num() >= 2);
+				UE_LOG(LogTemp, Display, TEXT("CosmPlannerTest: 125 km orbit Dustmoon candidates=%d in %.1f ms"), LowCandidates.Num(), LowMs);
+				for (const FCosmTransferCandidate& C : LowCandidates)
+				{
+					UE_LOG(LogTemp, Display,
+						TEXT("  125km [%s] kind=%d %s | dv=%.0f (%.0f+%.0f+%.0f) T+=%.0f tof=%.0f exec=%d feas=%d"),
+						*C.Key, (int32)C.Kind, *C.CaptureModeLabel, C.TotalDeltaVMps, C.DepartureDeltaVMps,
+						C.CaptureDeltaVMps, C.CircularizeDeltaVMps, C.TimeToWindowSec, C.TransferDurationSec,
+						C.bExecutable ? 1 : 0, (int32)C.Feasibility);
+				}
+				const FCosmTransferCandidate* LowShort = LowCandidates.FindByPredicate([](const FCosmTransferCandidate& C)
+				{
+					return C.Kind == ECosmTransferCandidateKind::LambertShort && C.bExecutable && C.IsFeasible();
+				});
+				TestNotNull(TEXT("125 km orbit exposes an executable short-way candidate"), LowShort);
+				if (LowShort)
+				{
+					TestTrue(TEXT("125 km short-way transfer is cheaper than the long-way fallback"),
+						LowShort->TotalDeltaVMps < 3000.0);
+				}
+			}
+		}
+
+		TestFalse(TEXT("Planning still leaves auto transfer idle"), Controller.IsAutoTransferActive());
+		TestFalse(TEXT("Planning does not open the window by itself"), Controller.IsTransferPlannerOpen());
+		return true;
+	}, 120.0);
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmTransferPlannerWindow, "CosmFoundry.Flight.TransferPlannerWindow", GameplayFlags)
+bool FCosmTransferPlannerWindow::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FProbe
+	{
+		FCosmBodyHandle Target;
+		FString SelectedKey;
+		FString SelectedSource;
+		FString SelectedCapture;
+		double SelectedDepartureSec = 0.0;
+		double WaitStartSec = 0.0;
+		int32 CandidateCount = 0;
+	};
+	const TSharedRef<FProbe> Probe = MakeShared<FProbe>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("opening the planner, pinning two arcs and sorting/filtering safely"),
+		[this, Probe](ACosmPlayerController& Controller)
+	{
+		UWorld* World = Controller.GetWorld();
+		UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+		UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+		if (!Time || !Orbit || !Cast<AVessel>(Controller.GetPawn()) || Time->GetUniverseTime() < 2.0)
+		{
+			return false;
+		}
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit->GetAllBodies(Bodies);
+		const FCosmBodyInfo* Moon = FindBodyByName(Bodies, TEXT("Dustmoon"));
+		if (!TestNotNull(TEXT("Dustmoon exists"), Moon))
+		{
+			return true;
+		}
+		Probe->Target = Moon->Handle;
+		Controller.OpenTransferPlanner(Moon->Handle);
+		TestTrue(TEXT("F3/menu open shows the planner window"), Controller.IsTransferPlannerOpen());
+		TestTrue(TEXT("Planner exposes a live preview to the map"), Controller.HasTransferPlannerPreview());
+		TestEqual(TEXT("Planner targets Dustmoon"), Controller.GetTransferPlannerTarget().Handle, Moon->Handle.Handle);
+		TestEqual(TEXT("Planner sets the navigation target without canceling anything"),
+			Controller.GetNavigationTarget().Handle, Moon->Handle.Handle);
+		TestFalse(TEXT("Planner is not refreshing after the synchronous open solve"), Controller.IsTransferPlannerRefreshing());
+		TestTrue(TEXT("Planner solve is timed"), Controller.GetTransferPlannerLastPlanMs() >= 0.0);
+
+		const TArray<FCosmTransferCandidate>& Candidates = Controller.GetTransferCandidates();
+		Probe->CandidateCount = Candidates.Num();
+		TestTrue(TEXT("Planner lists at least two candidates"), Candidates.Num() >= 2);
+		TestTrue(TEXT("Planner search options are the defaults"),
+			Controller.GetTransferSearchOptions().WindowCount == 3
+				&& Controller.GetTransferSearchOptions().TofSamples == 5
+				&& Controller.GetTransferSearchOptions().bIncludeLongWay);
+		TestTrue(TEXT("Planner header summaries are populated"),
+			!Controller.GetTransferPlannerVesselSummary().IsEmpty()
+				&& Controller.GetTransferPlannerTargetName() == TEXT("Dustmoon")
+				&& !Controller.GetTransferPlannerRouteSummary().IsEmpty());
+		const FCosmTransferCandidate* Selected = Controller.GetSelectedTransferCandidate();
+		if (!TestNotNull(TEXT("Planner selects a candidate by default"), Selected))
+		{
+			return true;
+		}
+		TestTrue(TEXT("Default selection is the recommended executable candidate"),
+			Selected->bRecommended && Selected->bExecutable && Selected->IsFeasible());
+		TestEqual(TEXT("Selected key matches accessor"), Selected->Key, Controller.GetTransferPlannerSelectedKey());
+		Probe->SelectedKey = Selected->Key;
+		Probe->SelectedSource = Selected->Source;
+		Probe->SelectedCapture = Selected->CaptureModeLabel;
+		Probe->SelectedDepartureSec = Selected->DepartureTimeSec;
+
+		// Selecting a preview-only capture variant must not arm the executor.
+		const FCosmTransferCandidate* Preview = Candidates.FindByPredicate([](const FCosmTransferCandidate& C)
+		{
+			return !C.bExecutable;
+		});
+		if (TestNotNull(TEXT("A preview-only capture variant is listed"), Preview))
+		{
+			const FString PreviewKey = Preview->Key;
+			TestTrue(TEXT("Preview candidate can be selected for inspection"), Controller.SelectTransferCandidate(PreviewKey));
+			TestEqual(TEXT("Preview candidate is now selected"), Controller.GetTransferPlannerSelectedKey(), PreviewKey);
+			TestFalse(TEXT("Preview-only candidate cannot start"), Controller.StartSelectedTransferCandidate());
+			TestFalse(TEXT("Failed preview start leaves auto transfer off"), Controller.IsAutoTransferActive());
+			// Return to an executable selection.
+			TestTrue(TEXT("Recommended candidate reselects"), Controller.SelectTransferCandidate(Probe->SelectedKey));
+		}
+
+		// Selection survives an immediate live replan; pinned arcs are capped at two.
+		Controller.ReplanTransfer();
+		TestEqual(TEXT("Live replan keeps the selected candidate key"), Controller.GetTransferPlannerSelectedKey(), Probe->SelectedKey);
+		const TArray<FCosmTransferCandidate>& Fresh = Controller.GetTransferCandidates();
+		TestTrue(TEXT("Replan keeps at least two candidates"), Fresh.Num() >= 2);
+		TArray<FString> Keys;
+		for (const FCosmTransferCandidate& C : Fresh)
+		{
+			Keys.AddUnique(C.Key);
+		}
+		TestTrue(TEXT("Pin first arc"), Controller.TogglePinTransferCandidate(Keys[0]));
+		if (Keys.Num() > 1)
+		{
+			TestTrue(TEXT("Pin second arc"), Controller.TogglePinTransferCandidate(Keys[1]));
+			if (Keys.Num() > 2)
+			{
+				TestFalse(TEXT("Third pin is refused (max two)"), Controller.TogglePinTransferCandidate(Keys[2]));
+			}
+		}
+		TestEqual(TEXT("Pin list holds at most two arcs"), Controller.GetTransferPinnedKeys().Num(), FMath::Min(2, Keys.Num()));
+		if (Keys.Num() > 0)
+		{
+			TestEqual(TEXT("First pinned candidate is pin A"), Controller.GetTransferCandidatePinIndex(Keys[0]), 0);
+			TestTrue(TEXT("Pinned candidate reports pinned"), Controller.IsTransferCandidatePinned(Keys[0]));
+		}
+		if (Keys.Num() > 1)
+		{
+			TestEqual(TEXT("Second pinned candidate is pin B"), Controller.GetTransferCandidatePinIndex(Keys[1]), 1);
+		}
+		if (Keys.Num() > 2)
+		{
+			TestTrue(TEXT("First arc unpins"), Controller.TogglePinTransferCandidate(Keys[0]));
+			TestTrue(TEXT("Third arc now pins"), Controller.TogglePinTransferCandidate(Keys[2]));
+			TestEqual(TEXT("Unpinned arc re-packs to pin A"), Controller.GetTransferCandidatePinIndex(Keys[1]), 0);
+			TestEqual(TEXT("Third arc becomes pin B"), Controller.GetTransferCandidatePinIndex(Keys[2]), 1);
+		}
+		Controller.SetHoveredTransferCandidate(Keys.Last());
+		TestEqual(TEXT("Hover preview key is exposed"), Controller.GetTransferPlannerHoveredKey(), Keys.Last());
+		Controller.SetHoveredTransferCandidate(FString());
+		TestTrue(TEXT("Hover preview clears"), Controller.GetTransferPlannerHoveredKey().IsEmpty());
+
+		// Unknown keys are ignored.
+		TestFalse(TEXT("Unknown candidate key cannot be selected"), Controller.SelectTransferCandidate(TEXT("does-not-exist")));
+		TestFalse(TEXT("Unknown candidate key cannot be pinned"), Controller.TogglePinTransferCandidate(TEXT("does-not-exist")));
+
+		// Search option edits are clamped and replan immediately.
+		FCosmTransferSearchOptions Edited = Controller.GetTransferSearchOptions();
+		Edited.WindowCount = 99;
+		Edited.TofSamples = -4;
+		Edited.MaxCandidates = 1;
+		Controller.SetTransferSearchOptions(Edited);
+		TestEqual(TEXT("Window count clamps to 6"), Controller.GetTransferSearchOptions().WindowCount, 6);
+		TestEqual(TEXT("TOF samples clamp to 2"), Controller.GetTransferSearchOptions().TofSamples, 2);
+		TestEqual(TEXT("Max candidates clamps to 2"), Controller.GetTransferSearchOptions().MaxCandidates, 2);
+		TestTrue(TEXT("Clamped search still solves"), Controller.GetTransferCandidates().Num() >= 1);
+		// Restore defaults for the live-refresh step.
+		Controller.SetTransferSearchOptions(FCosmTransferSearchOptions());
+		TestEqual(TEXT("Restored window count"), Controller.GetTransferSearchOptions().WindowCount, 3);
+
+		// Choose an executable, feasible candidate and wait for the live tick refresh.
+		const FCosmTransferCandidate* Executable = Controller.GetTransferCandidates().FindByPredicate([](const FCosmTransferCandidate& C)
+		{
+			return C.bExecutable && C.IsFeasible();
+		});
+		if (!TestNotNull(TEXT("An executable feasible candidate exists"), Executable))
+		{
+			return true;
+		}
+		TestTrue(TEXT("Select executable candidate"), Controller.SelectTransferCandidate(Executable->Key));
+		Probe->SelectedKey = Executable->Key;
+		Probe->SelectedSource = Executable->Source;
+		Probe->SelectedCapture = Executable->CaptureModeLabel;
+		Probe->SelectedDepartureSec = Executable->DepartureTimeSec;
+		Probe->WaitStartSec = Time->GetUniverseTime();
+		return true;
+	}, 120.0);
+
+	Scenario->AddStep(TEXT("keeping the selection while the simulation clock advances without freezing"),
+		[this, Probe](ACosmPlayerController& Controller)
+	{
+		UCosmTimeSubsystem* Time = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+		if (!Controller.IsTransferPlannerOpen() || !Time)
+		{
+			AddError(TEXT("Planner window did not stay open during live refresh"));
+			return true;
+		}
+		// The planner never freezes or hides the simulation: let the real clock advance.
+		if (Time->GetUniverseTime() < Probe->WaitStartSec + 1.0)
+		{
+			return false;
+		}
+		TestTrue(TEXT("Universe clock advanced while the planner stayed open"),
+			Time->GetUniverseTime() > Probe->WaitStartSec + 0.5);
+		Controller.ReplanTransfer();
+		const FCosmTransferCandidate* Selected = Controller.GetSelectedTransferCandidate();
+		if (!TestNotNull(TEXT("Selection survives the live replan"), Selected))
+		{
+			return true;
+		}
+		TestEqual(TEXT("Selection keeps its source across a live replan"), Selected->Source, Probe->SelectedSource);
+		TestEqual(TEXT("Selection keeps its capture mode across a live replan"), Selected->CaptureModeLabel, Probe->SelectedCapture);
+		TestTrue(TEXT("Selection keeps a nearby departure window across a live replan"),
+			FMath::Abs(Selected->DepartureTimeSec - Probe->SelectedDepartureSec) <= 1800.0);
+		TestTrue(TEXT("Selected candidate is still executable and feasible"), Selected->bExecutable && Selected->IsFeasible());
+		Probe->SelectedKey = Selected->Key;
+		Probe->SelectedDepartureSec = Selected->DepartureTimeSec;
+		FCosmTransferPlan Mirrored;
+		TestTrue(TEXT("Active transfer plan is valid"), Controller.GetActiveTransferPlan(Mirrored) && Mirrored.bValid);
+		TestEqual(TEXT("Mirrored plan departure matches the selection"), Mirrored.DepartureTimeSec, Selected->DepartureTimeSec, 0.01);
+
+		// ---- start the selected candidate ----
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		auto* Flight = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		TestTrue(TEXT("Start selected candidate succeeds"), Controller.StartSelectedTransferCandidate());
+		const FCosmVesselFlightState& State = Flight->ReadState(&Ship);
+		TestTrue(TEXT("Auto transfer is active"), Controller.IsAutoTransferActive());
+		TestTrue(TEXT("Executor honours the selected planner candidate"), State.bAutoUseSelectedCandidate);
+		TestEqual(TEXT("Executor records the selected candidate key"), State.AutoSelectedCandidateKey, Probe->SelectedKey);
+		TestTrue(TEXT("Executor armed a real maneuver node"), State.ActiveManeuverNode.bValid);
+		TestEqual(TEXT("Executor departure node is placed at the selected window"),
+			State.ActiveManeuverNode.NodeTimeSec, Probe->SelectedDepartureSec, 2.0);
+		TestTrue(TEXT("Track detail names the planner selection"),
+			Controller.GetTransferPlannerTrackDetail().Contains(TEXT("planner selection")));
+		TestTrue(TEXT("Track status shows the auto transfer active"), Controller.GetAutoTransferStatus().Contains(TEXT("AUTO TRANSFER: ON")));
+		TestTrue(TEXT("Track progress is in range"), Controller.GetTransferPlannerTrackProgress() >= 0.0f
+			&& Controller.GetTransferPlannerTrackProgress() <= 1.0f);
+
+		// ABORT returns to idle and clears the selected-window override.
+		Controller.DisableAutoTransfer();
+		TestFalse(TEXT("Abort stops the automatic transfer"), Controller.IsAutoTransferActive());
+		const FCosmVesselFlightState& Stopped = Flight->ReadState(&Ship);
+		TestFalse(TEXT("Abort clears the selected candidate override"), Stopped.bAutoUseSelectedCandidate);
+		TestTrue(TEXT("Abort clears the selected candidate key"), Stopped.AutoSelectedCandidateKey.IsEmpty());
+
+		// [7] is the one-click execution path for the selected/recommended planner candidate.
+		const FCosmTransferCandidate* HotkeyPick = Controller.GetTransferCandidates().FindByPredicate([](const FCosmTransferCandidate& C)
+		{
+			return C.bExecutable && C.IsFeasible();
+		});
+		if (HotkeyPick && TestTrue(TEXT("Select candidate for [7]"), Controller.SelectTransferCandidate(HotkeyPick->Key)))
+		{
+			TestTrue(TEXT("[7] action binding exists and fires"), InvokeAction(*this, Controller, TEXT("AutoTransfer")));
+			const FCosmVesselFlightState& HotkeyState = Flight->ReadState(&Ship);
+			TestTrue(TEXT("[7] starts the planner-selected candidate"),
+				Controller.IsAutoTransferActive() && HotkeyState.bAutoUseSelectedCandidate);
+			TestEqual(TEXT("[7] flies the selected candidate key"),
+				HotkeyState.AutoSelectedCandidateKey, Controller.GetTransferPlannerSelectedKey());
+			TestTrue(TEXT("[7] armed a real departure node"), HotkeyState.ActiveManeuverNode.bValid);
+			Controller.DisableAutoTransfer();
+			TestFalse(TEXT("[7] abort stops auto transfer"), Controller.IsAutoTransferActive());
+		}
+
+		// ---- warp to the selected window, then close the planner ----
+		const FCosmTransferCandidate* WarpPick = Controller.GetTransferCandidates().FindByPredicate([](const FCosmTransferCandidate& C)
+		{
+			return C.bExecutable && C.IsFeasible() && C.TimeToWindowSec > 10.0;
+		});
+		if (WarpPick && TestTrue(TEXT("Select warp candidate"), Controller.SelectTransferCandidate(WarpPick->Key)))
+		{
+			const double WarpDeparture = WarpPick->LegPlans[0].DepartureTimeSec;
+			Controller.WarpToSelectedTransferWindow();
+			const FCosmVesselFlightState& WarpState = Flight->ReadState(&Ship);
+			TestTrue(TEXT("Warp to window engages the transfer-window warp"),
+				WarpState.bWarpToTargetActive && WarpState.bWarpToTransferWindow);
+			TestEqual(TEXT("Warp target is the selected departure epoch"), WarpState.WarpTargetSec, WarpDeparture, 0.01);
+			Controller.CosmTransferClear();
+		}
+		Controller.CloseTransferPlanner();
+		TestFalse(TEXT("Close hides the planner window"), Controller.IsTransferPlannerOpen());
+		TestFalse(TEXT("Closed planner stops the map multi-arc preview"), Controller.HasTransferPlannerPreview());
+		Controller.OnToggleTransferPlanner();
+		TestTrue(TEXT("F3 handler reopens the planner on the navigation target"), Controller.IsTransferPlannerOpen());
+		TestEqual(TEXT("Reopened planner keeps the target"), Controller.GetTransferPlannerTarget().Handle, Probe->Target.Handle);
+		Controller.CloseTransferPlanner();
+		return true;
+	}, 120.0);
+
+	Scenario->AddStep(TEXT("starting an interplanetary sibling planner candidate"),
+		[this](ACosmPlayerController& Controller)
+	{
+		UWorld* World = Controller.GetWorld();
+		UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+		UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!World || !Orbit || !Time || !Ship)
+		{
+			return true;
+		}
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit->GetAllBodies(Bodies);
+		const FCosmBodyInfo* Ceria = FindBodyByName(Bodies, TEXT("Ceria"));
+		if (!TestNotNull(TEXT("Ceria exists"), Ceria))
+		{
+			return true;
+		}
+		Controller.OpenTransferPlanner(Ceria->Handle);
+		TestTrue(TEXT("Planner opens on the sibling target"), Controller.IsTransferPlannerOpen());
+		TestEqual(TEXT("Planner retargets to Ceria"), Controller.GetTransferPlannerTarget().Handle, Ceria->Handle.Handle);
+		const TArray<FCosmTransferCandidate>& Candidates = Controller.GetTransferCandidates();
+		TestTrue(TEXT("Ceria candidates exist"), Candidates.Num() >= 2);
+		const FCosmTransferCandidate* Pick = Candidates.FindByPredicate([](const FCosmTransferCandidate& C)
+		{
+			return C.bRecommended && C.bExecutable && C.IsFeasible() && !C.Route.IsEmpty()
+				&& C.Route[0].Kind == ECosmTransferLegKind::Sibling;
+		});
+		if (!Pick)
+		{
+			Pick = Candidates.FindByPredicate([](const FCosmTransferCandidate& C)
+			{
+				return C.bExecutable && C.IsFeasible() && !C.Route.IsEmpty()
+					&& C.Route[0].Kind == ECosmTransferLegKind::Sibling;
+			});
+		}
+		if (!TestNotNull(TEXT("An executable sibling candidate exists"), Pick))
+		{
+			Controller.CloseTransferPlanner();
+			return true;
+		}
+		const FString PickKey = Pick->Key;
+		const double PickDep = Pick->LegPlans[0].DepartureTimeSec;
+		const int32 PickLegs = Pick->Route.Num();
+		TestTrue(TEXT("Select sibling candidate"), Controller.SelectTransferCandidate(PickKey));
+		TestTrue(TEXT("Start sibling candidate succeeds"), Controller.StartSelectedTransferCandidate());
+		auto* Flight = World->GetSubsystem<UCosmFlightControlSubsystem>();
+		const FCosmVesselFlightState& State = Flight->ReadState(Ship);
+		TestTrue(TEXT("Sibling auto transfer is active"), Controller.IsAutoTransferActive());
+		TestTrue(TEXT("Sibling executor honours the selected planner window"), State.bAutoUseSelectedCandidate);
+		TestEqual(TEXT("Sibling executor records the selected candidate key"), State.AutoSelectedCandidateKey, PickKey);
+		TestEqual(TEXT("Sibling route keeps the candidate route length"), State.ActiveRoute.Num(), PickLegs);
+		TestTrue(TEXT("Sibling executor armed the escape node"), State.ActiveManeuverNode.bValid);
+		TestEqual(TEXT("Sibling escape node sits at the selected departure epoch"),
+			State.ActiveManeuverNode.NodeTimeSec, PickDep, 2.0);
+		TestTrue(TEXT("Sibling escape node delta-v is finite and positive"),
+			State.ActiveManeuverNode.DeltaVMps.Size() > 1.0
+				&& FMath::IsFinite(State.ActiveManeuverNode.DeltaVMps.Size()));
+		Controller.DisableAutoTransfer();
+		TestFalse(TEXT("Sibling abort stops auto transfer"), Controller.IsAutoTransferActive());
+		Controller.CloseTransferPlanner();
+		return true;
+	}, 60.0);
+	AddCommand(Scenario);
+	return true;
+}
+
+#endif

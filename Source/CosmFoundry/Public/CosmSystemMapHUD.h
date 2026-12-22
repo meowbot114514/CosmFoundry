@@ -57,6 +57,7 @@ protected:
 	void RefreshBodies();
 	void DrawInfoPanel();
 	void DrawTimeBadge();
+	void DrawTransferPlannerLegend();
 	void DrawNightSky();
 	void DrawBodyOrbits2D();
 	void DrawColonyMarkers2D();

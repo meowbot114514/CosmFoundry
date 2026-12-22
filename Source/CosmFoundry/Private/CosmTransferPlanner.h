@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CosmTransferPlan.h"
+#include "CosmTransferCandidates.h"
 
 class AVessel;
 class UCosmOrbitSubsystem;
@@ -42,4 +43,15 @@ namespace CosmTransferPlanner
 	bool OptimizeSiblingWindow(const UCosmOrbitSubsystem& Orbit, const AVessel& Vessel, FCosmTransferPlan& InOut);
 	/** Search departure phase on the actual parking orbit and propagate to the moon's SOI boundary. */
 	bool OptimizeParentReturn(const UCosmOrbitSubsystem& Orbit, const AVessel& Vessel, FCosmTransferPlan& InOut);
+
+	/**
+	 * Generate selectable transfer solutions for the window without mutating the
+	 * vessel, clock, route state or maneuver nodes. Each candidate holds a
+	 * first-leg plan estimated at the current epoch; subsequent legs are
+	 * re-planned when reached during execution.
+	 */
+	bool GenerateTransferCandidates(
+		const UCosmOrbitSubsystem& Orbit, const AVessel& Vessel, FCosmBodyHandle TargetHandle,
+		const FCosmTransferSearchOptions& Options, TArray<FCosmTransferCandidate>& OutCandidates,
+		FString* OutError = nullptr);
 }

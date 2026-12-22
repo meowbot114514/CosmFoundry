@@ -7,6 +7,7 @@
 #include "CosmLambert.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmTimeSubsystem.h"
+#include "CosmTransferCandidates.h"
 #include "CosmTransferPlanner.h"
 #include "CosmVesselActor.h"
 #include "Engine/Engine.h"
@@ -53,8 +54,19 @@ namespace
 			double& OutDepartureDvMps,
 			double& OutCaptureDvMps,
 			FString& OutMessage);
+		/** Fly an exact departure/arrival window selected in the transfer planner. */
+		bool DesignLocalLambertNodeAtWindow(
+			const FCosmBodyInfo& Center,
+			const FCosmBodyInfo& Target,
+			double& OutDepSec,
+			double& OutArrSec,
+			double& OutPeM,
+			double& OutDepartureDvMps,
+			double& OutCaptureDvMps,
+			bool bLongWay,
+			FString& OutMessage);
 		void DisableAutoTransfer();
-		void StartAutoTransferTo(const FCosmBodyHandle& Target);
+		void StartAutoTransferTo(const FCosmBodyHandle& Target, const FCosmTransferCandidate* Candidate = nullptr);
 		bool StartAutoLeg();
 		bool CreateEscapeNode(
 			const FCosmTransferPlan& Plan,
@@ -1326,6 +1338,257 @@ namespace
 		return true;
 	}
 
+	bool FCosmAutomaticTransfer::DesignLocalLambertNodeAtWindow(
+		const FCosmBodyInfo& Center,
+		const FCosmBodyInfo& Target,
+		double& OutDepSec,
+		double& OutArrSec,
+		double& OutPeM,
+		double& OutDepartureDvMps,
+		double& OutCaptureDvMps,
+		bool bLongWay,
+		FString& OutMessage)
+	{
+		OutPeM = 0.0;
+		OutDepartureDvMps = 0.0;
+		OutCaptureDvMps = 0.0;
+		if (Center.GM <= 0.0 || Target.GM <= 0.0)
+		{
+			OutMessage = TEXT("Local Lambert frames unavailable");
+			return false;
+		}
+		FOrbitalElements VesselElements;
+		FOrbitalElements TargetElements;
+		FCosmBodyHandle VesselParent;
+		if (!Vessel->GetOrbitElements(VesselElements, VesselParent)
+			|| VesselParent != Center.Handle
+			|| VesselElements.SemiMajorAxisM <= 0.0
+			|| VesselElements.Eccentricity >= 1.0
+			|| !Orbit->GetBodyElements(Target.Handle, TargetElements))
+		{
+			OutMessage = TEXT("No local parking orbit");
+			return false;
+		}
+		const double Now = Time->GetUniverseTime();
+		const double Mu = Center.GM;
+		const double TargetPeM = CosmTransferPlanner::ParkingRadiusForBody(Target);
+		const double TargetSoiM = FMath::Max(Target.SOIRadiusM, Target.SurfaceRadiusM * 2.0);
+		const double AimMaxM = TargetSoiM * 0.95;
+		const double MinSafeM = Center.SurfaceRadiusM
+			+ FMath::Max(5000.0, Center.AtmosphereTopM + 5000.0);
+		const double VesselPeriod = 2.0 * UE_DOUBLE_PI * FMath::Sqrt(
+			FMath::Pow(VesselElements.SemiMajorAxisM, 3.0) / Mu);
+
+		const double Dep = FMath::Max(OutDepSec, Now);
+		const double Arr = OutArrSec;
+		const double Tof = Arr - Dep;
+		if (!FMath::IsFinite(Dep) || !FMath::IsFinite(Arr) || Tof <= 1.0)
+		{
+			OutMessage = TEXT("Selected window has no duration");
+			return false;
+		}
+		if (OutDepSec < Now - 5.0)
+		{
+			OutMessage = TEXT("Selected departure window has already passed");
+			return false;
+		}
+		CosmKepler::FOrbitalState VDep;
+		CosmKepler::FOrbitalState TArr;
+		if (!CosmKepler::SolveState(VesselElements, Mu, Dep, VDep)
+			|| !CosmKepler::SolveState(TargetElements, Mu, Arr, TArr))
+		{
+			OutMessage = TEXT("Selected window state unavailable");
+			return false;
+		}
+		const FVector N = FVector::CrossProduct(
+			TArr.PosM, TArr.VelMps).GetSafeNormal();
+		if (N.IsNearlyZero())
+		{
+			OutMessage = TEXT("Selected window target frame unavailable");
+			return false;
+		}
+		const FVector U1 = VDep.PosM.GetSafeNormal();
+		const FVector U2 = TArr.PosM.GetSafeNormal();
+		const FVector CrossU = FVector::CrossProduct(U1, U2);
+		double Dnu = FMath::Atan2(
+			CrossU.Size(),
+			FMath::Clamp(FVector::DotProduct(U1, U2), -1.0, 1.0));
+		if (FVector::DotProduct(CrossU, N) < 0.0)
+		{
+			Dnu = 2.0 * UE_DOUBLE_PI - Dnu;
+		}
+		if (Dnu <= 0.0)
+		{
+			Dnu += 2.0 * UE_DOUBLE_PI;
+		}
+		const double Angle = bLongWay ? (2.0 * UE_DOUBLE_PI - Dnu) : Dnu;
+		if (Angle <= 1.0e-6 || Angle >= 2.0 * UE_DOUBLE_PI - 1.0e-6)
+		{
+			OutMessage = TEXT("Selected window transfer angle is degenerate");
+			return false;
+		}
+		FVector Aim = TArr.PosM;
+		FVector L1;
+		FVector L2;
+		if (!CosmLambert::LambertVelocities(
+			VDep.PosM, Aim, Tof, Mu, Angle, L1, L2))
+		{
+			OutMessage = TEXT("Selected window has no Lambert solution");
+			return false;
+		}
+		bool bAimOk = true;
+		for (int32 Pass = 0; Pass < 8; ++Pass)
+		{
+			const FVector VRel = L2 - TArr.VelMps;
+			const double VRelMag = VRel.Size();
+			if (VRelMag < 1.0)
+			{
+				bAimOk = false;
+				break;
+			}
+			const double ImpactM = TargetPeM * FMath::Sqrt(
+				1.0 + 2.0 * Target.GM / (TargetPeM * VRelMag * VRelMag));
+			const double AimM = FMath::Min(ImpactM, AimMaxM);
+			FVector Side = FVector::CrossProduct(
+				VRel.GetSafeNormal(), N).GetSafeNormal();
+			if (Side.IsNearlyZero())
+			{
+				Side = FVector::CrossProduct(VRel, TArr.PosM).GetSafeNormal();
+			}
+			if (Side.IsNearlyZero())
+			{
+				bAimOk = false;
+				break;
+			}
+			Aim = TArr.PosM + Side * AimM;
+			const FVector U2A = Aim.GetSafeNormal();
+			const FVector CrossA = FVector::CrossProduct(U1, U2A);
+			double AngleA = FMath::Atan2(
+				CrossA.Size(),
+				FMath::Clamp(FVector::DotProduct(U1, U2A), -1.0, 1.0));
+			if (FVector::DotProduct(CrossA, N) < 0.0)
+			{
+				AngleA = 2.0 * UE_DOUBLE_PI - AngleA;
+			}
+			if (AngleA <= 0.0)
+			{
+				AngleA += 2.0 * UE_DOUBLE_PI;
+			}
+			if (bLongWay)
+			{
+				AngleA = 2.0 * UE_DOUBLE_PI - AngleA;
+			}
+			if (!CosmLambert::LambertVelocities(
+				VDep.PosM, Aim, Tof, Mu, AngleA, L1, L2))
+			{
+				bAimOk = false;
+				break;
+			}
+		}
+		if (!bAimOk)
+		{
+			OutMessage = TEXT("Selected window aim refinement failed");
+			return false;
+		}
+		const double Dv = (L1 - VDep.VelMps).Size();
+		const double VInf = (L2 - TArr.VelMps).Size();
+		if (!FMath::IsFinite(Dv) || !FMath::IsFinite(VInf))
+		{
+			OutMessage = TEXT("Selected window impulse is not finite");
+			return false;
+		}
+		FOrbitalElements Post;
+		if (!CosmKepler::StateToElements(VDep.PosM, L1, Mu, Dep, Post)
+			|| Post.SemiMajorAxisM <= 0.0 || Post.Eccentricity >= 1.0)
+		{
+			OutMessage = TEXT("Selected window is not a bound transfer");
+			return false;
+		}
+		const double PostPeM = Post.SemiMajorAxisM * (1.0 - Post.Eccentricity);
+		if (Center.SurfaceRadiusM > 0.0 && PostPeM < MinSafeM)
+		{
+			OutMessage = TEXT("Selected window periapsis is below the safe altitude");
+			return false;
+		}
+		const double PostApM = Post.SemiMajorAxisM * (1.0 + Post.Eccentricity);
+		if (Center.SOIRadiusM > 0.0 && PostApM > Center.SOIRadiusM * 0.85)
+		{
+			OutMessage = TEXT("Selected window would leave the origin SOI");
+			return false;
+		}
+		CosmKepler::FOrbitalState CandidateArr;
+		double MissM = 1.0e30;
+		if (CosmKepler::SolveState(Post, Mu, Arr, CandidateArr))
+		{
+			MissM = FVector::Dist(CandidateArr.PosM, TArr.PosM);
+		}
+		if (!FMath::IsFinite(MissM) || MissM > TargetSoiM * 0.95)
+		{
+			OutMessage = TEXT("Selected window does not enter the target SOI");
+			return false;
+		}
+		State.bNodeBaseOverride = false;
+		State.ActiveManeuverNode = FCosmManeuverNode();
+		const bool bAllowScheduled = Dep - Now > VesselPeriod;
+		if (!RebuildManeuverNode(Dep, bAllowScheduled))
+		{
+			OutMessage = TEXT("Selected departure node not representable");
+			return false;
+		}
+		const FVector DvVec = L1 - State.ActiveManeuverNode.BaseVelRelM;
+		State.ActiveManeuverNode.ProgradeMps =
+			FVector::DotProduct(DvVec, State.ActiveManeuverNode.Prograde);
+		State.ActiveManeuverNode.NormalMps =
+			FVector::DotProduct(DvVec, State.ActiveManeuverNode.Normal);
+		State.ActiveManeuverNode.RadialMps =
+			FVector::DotProduct(DvVec, State.ActiveManeuverNode.Radial);
+		if (!RebuildManeuverNode(Dep, bAllowScheduled)
+			|| !State.ActiveManeuverNode.bResultBound
+			|| State.ActiveManeuverNode.ResultElements.SemiMajorAxisM <= 0.0
+			|| State.ActiveManeuverNode.ResultElements.Eccentricity >= 1.0)
+		{
+			OutMessage = TEXT("Selected departure node is not a bound transfer");
+			return false;
+		}
+		if (State.ActiveManeuverNode.ParentBody != Center.Handle)
+		{
+			OutMessage = TEXT("Selected departure node is in the wrong SOI");
+			return false;
+		}
+		OutDepSec = Dep;
+		OutArrSec = Arr;
+		OutDepartureDvMps = Dv;
+		OutPeM = TargetPeM;
+		CosmTransferPlanner::FCosmMissionConic Conic;
+		CosmKepler::FOrbitalState ResultArr;
+		if (CosmKepler::SolveState(State.ActiveManeuverNode.ResultElements, Mu, Arr, ResultArr)
+			&& CosmTransferPlanner::EvaluateMissionConic(
+				ResultArr.PosM - TArr.PosM,
+				ResultArr.VelMps - TArr.VelMps,
+				Target.GM, Conic))
+		{
+			OutPeM = Conic.PeriapsisM;
+		}
+		// Capture happens at the periapsis the bolted node actually reaches, so
+		// price it there rather than at the requested parking radius. This keeps
+		// the planner estimate, the executor log and the arrival ellipse aligned.
+		const double CaptureRpM = FMath::Max(OutPeM, 1.0);
+		const double VCirc = FMath::Sqrt(FMath::Max(Target.GM, 0.0) / CaptureRpM);
+		const double VArrival = FMath::Sqrt(FMath::Max(0.0,
+			VInf * VInf + 2.0 * FMath::Max(Target.GM, 0.0) / CaptureRpM));
+		OutCaptureDvMps = FMath::Max(0.0, VArrival - VCirc);
+		OutMessage = FString::Printf(
+			TEXT("LOCAL LAMBERT WINDOW: %s  dV %.0f m/s  Pe %.0f km  %s"),
+			*Target.Name.ToString(), Dv,
+			(OutPeM - Target.SurfaceRadiusM) / 1000.0,
+			bLongWay ? TEXT("long-way") : TEXT("short-way"));
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmAuto: selected local lambert window dV=%.0f vinf=%.0f miss=%.0f km Pe=%.0f km dep=+%.0f tof=%.0f long=%d"),
+			Dv, VInf, MissM / 1000.0, (OutPeM - Target.SurfaceRadiusM) / 1000.0,
+			Dep - Now, Arr - Dep, bLongWay ? 1 : 0);
+		return true;
+	}
+
 	void FCosmAutomaticTransfer::DisableAutoTransfer()
 	{
 		// Why a transfer stopped is the only thing a failing leg does not say by
@@ -1367,10 +1630,14 @@ namespace
 		State.bAutoCircularizeForArrival = false;
 		State.bRouteLegEnroute = false;
 		State.bRouteEscapeHold = false;
+		State.bAutoUseSelectedCandidate = false;
+		State.AutoSelectedCandidateKey.Reset();
+		State.AutoSelectedFirstLegPlan = FCosmTransferPlan();
+		State.bAutoSelectedLongWay = false;
 		ShowMessage(TEXT("AUTO TRANSFER: OFF"), FColor(180, 200, 230));
 	}
 
-	void FCosmAutomaticTransfer::StartAutoTransferTo(const FCosmBodyHandle& Target)
+	void FCosmAutomaticTransfer::StartAutoTransferTo(const FCosmBodyHandle& Target, const FCosmTransferCandidate* Candidate)
 	{
 		COSM_ARCH_SCOPE_CAT(TEXT("StartAutoTransferTo"), TEXT("AutoTransfer"));
 		if (!Target.IsValid())
@@ -1492,6 +1759,34 @@ namespace
 			return;
 		}
 
+		bool bUseCandidate = false;
+		if (Candidate)
+		{
+			bool bRouteMatches = Candidate->Route.Num() == Route.Num();
+			for (int32 I = 0; bRouteMatches && I < Route.Num(); ++I)
+			{
+				bRouteMatches = Candidate->Route[I].Kind == Route[I].Kind
+					&& Candidate->Route[I].CenterBody == Route[I].CenterBody
+					&& Candidate->Route[I].OriginBody == Route[I].OriginBody
+					&& Candidate->Route[I].TargetBody == Route[I].TargetBody;
+			}
+			if (!Candidate->bExecutable || !Candidate->IsFeasible()
+				|| Candidate->LegPlans.IsEmpty() || !Candidate->LegPlans[0].bValid)
+			{
+				ShowMessage(TEXT("AUTO TRANSFER: selected candidate is preview-only or over budget"),
+					FColor::Orange);
+				return;
+			}
+			if (!bRouteMatches
+				|| Candidate->LegPlans[0].DepartureTimeSec <= Time->GetUniverseTime() - 5.0)
+			{
+				ShowMessage(TEXT("AUTO TRANSFER: selected window has expired or the route changed - replan"),
+					FColor::Orange);
+				return;
+			}
+			bUseCandidate = true;
+		}
+
 		// The generic target route supersedes the fixed lunar mission and any
 		// assisted leg that was already running.
 		State.MoonMissionPhase = 0;
@@ -1522,6 +1817,11 @@ namespace
 		State.AutoCaptureRaiseCount = 0;
 		State.AutoMccAttempts = 0;
 		State.bAutoCircularizeForArrival = false;
+		State.bAutoUseSelectedCandidate = bUseCandidate;
+		State.AutoSelectedCandidateKey = bUseCandidate ? Candidate->Key : FString();
+		State.AutoSelectedFirstLegPlan = bUseCandidate ? Candidate->LegPlans[0] : FCosmTransferPlan();
+		State.bAutoSelectedLongWay = bUseCandidate
+			&& Candidate->Kind == ECosmTransferCandidateKind::LambertLong;
 		State.AutoTransferStatus = FString::Printf(
 			TEXT("ROUTE %s"), *GetRouteSummary());
 		ShowMessage(
@@ -1549,8 +1849,36 @@ namespace
 		}
 
 		FCosmTransferPlan Plan;
-		if (!BuildRouteLegPlan(State.ActiveRoute[State.ActiveRouteStep], Plan)
-			|| !Plan.bValid)
+		bool bUseSelectedPlan = false;
+		if (State.bAutoUseSelectedCandidate && State.ActiveRouteStep == 0
+			&& State.AutoSelectedFirstLegPlan.bValid)
+		{
+			const FCosmTransferRouteStep& Step = State.ActiveRoute[State.ActiveRouteStep];
+			const FCosmTransferPlan& Selected = State.AutoSelectedFirstLegPlan;
+			if (Selected.TargetBody == Step.TargetBody
+				&& Selected.CenterBody == Step.CenterBody
+				&& Selected.OriginBody == Step.OriginBody
+				&& Selected.DepartureTimeSec > Time->GetUniverseTime() - 5.0)
+			{
+				Plan = Selected;
+				bUseSelectedPlan = true;
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAuto: flying planner-selected window key=%s dep=+%.0f tof=%.0f"),
+					*State.AutoSelectedCandidateKey, Plan.DepartureTimeSec - Time->GetUniverseTime(),
+					Plan.ArrivalTimeSec - Plan.DepartureTimeSec);
+			}
+			else
+			{
+				State.AutoTransferStatus = TEXT("Selected window expired or route changed - replan");
+				UE_LOG(LogTemp, Warning, TEXT("CosmAuto: %s"), *State.AutoTransferStatus);
+				ShowMessage(State.AutoTransferStatus, FColor::Orange);
+				DisableAutoTransfer();
+				return false;
+			}
+		}
+		if (!bUseSelectedPlan
+			&& (!BuildRouteLegPlan(State.ActiveRoute[State.ActiveRouteStep], Plan)
+				|| !Plan.bValid))
 		{
 			UE_LOG(LogTemp, Warning,
 				TEXT("CosmAuto: leg plan failed step=%d/%d kind=%d label=%s"),
@@ -1635,10 +1963,16 @@ namespace
 				double LocalArrSec = Plan.ArrivalTimeSec;
 				double LambertDvMps = 0.0;
 				double LambertCaptureMps = 0.0;
-				const bool bLambertReady = DesignLocalLambertNode(
-					LocalCenter, TargetInfo,
-					LocalDepSec, LocalArrSec, DesignedPeM,
-					LambertDvMps, LambertCaptureMps, LambertMsg);
+				const bool bFlySelectedWindow = bUseSelectedPlan && State.bAutoUseSelectedCandidate;
+				const bool bLambertReady = bFlySelectedWindow
+					? DesignLocalLambertNodeAtWindow(
+						LocalCenter, TargetInfo,
+						LocalDepSec, LocalArrSec, DesignedPeM,
+						LambertDvMps, LambertCaptureMps, State.bAutoSelectedLongWay, LambertMsg)
+					: DesignLocalLambertNode(
+						LocalCenter, TargetInfo,
+						LocalDepSec, LocalArrSec, DesignedPeM,
+						LambertDvMps, LambertCaptureMps, LambertMsg);
 				// Both solvers describe the same trip; report them on the same cost
 				// line so the choice between them can be made from data instead of
 				// whichever one happens to run last.
@@ -1663,6 +1997,15 @@ namespace
 					TEXT("CosmAutoDiag: local trip budget planner=%.0f(%d) lambert=%.0f(%d) available=%.0f"),
 					PlannerCostMps, bPlannerFits ? 1 : 0, LambertCostMps, bLambertFits ? 1 : 0,
 					AvailableNowMps);
+				if (bFlySelectedWindow && !bLambertReady)
+				{
+					State.AutoTransferStatus = FString::Printf(
+						TEXT("Selected window can no longer be flown: %s"), *LambertMsg);
+					UE_LOG(LogTemp, Warning, TEXT("CosmAuto: %s"), *State.AutoTransferStatus);
+					ShowMessage(State.AutoTransferStatus, FColor::Orange);
+					DisableAutoTransfer();
+					return false;
+				}
 				if (!bPlannerFits && !bLambertFits)
 				{
 					State.AutoTransferStatus = FString::Printf(
@@ -1679,6 +2022,10 @@ namespace
 					Plan.DepartureTimeSec = LocalDepSec;
 					Plan.ArrivalTimeSec = LocalArrSec;
 					Plan.TransferDurationSec = LocalArrSec - LocalDepSec;
+					Plan.TimeToWindowSec = FMath::Max(0.0, LocalDepSec - Now);
+					Plan.DepartureDeltaVMps = LambertDvMps;
+					Plan.CaptureDeltaVMps = LambertCaptureMps;
+					Plan.DeltaVMps = LambertDvMps + LambertCaptureMps;
 					State.ActiveTransferPlan = Plan;
 					UE_LOG(LogTemp, Display,
 						TEXT("CosmAuto: %s"), *LambertMsg);
@@ -1792,6 +2139,7 @@ namespace
 		FString EscapeMessage;
 		if (!CreateEscapeNode(Plan, EscapeMessage))
 		{
+			UE_LOG(LogTemp, Warning, TEXT("CosmAuto: escape node failed: %s"), *EscapeMessage);
 			ShowMessage(EscapeMessage, FColor::Orange);
 			DisableAutoTransfer();
 			return false;
@@ -2285,6 +2633,10 @@ namespace
 			}
 			State.bAutoTransferActive = false;
 			State.AutoTransferPhase = 0;
+			State.bAutoUseSelectedCandidate = false;
+			State.AutoSelectedCandidateKey.Reset();
+			State.AutoSelectedFirstLegPlan = FCosmTransferPlan();
+			State.bAutoSelectedLongWay = false;
 			RequestWarp(0);
 			COSM_ARCH_EVENT(TEXT("AutoTransfer/Complete"), TEXT("AutoTransfer"));
 			State.AutoTransferStatus = FString::Printf(
@@ -3346,6 +3698,24 @@ void UCosmFlightControlSubsystem::StartAutoTransfer(AVessel& Vessel, FCosmBodyHa
 	if (Source == ECosmFlightCommandSource::Pilot && ReadState(&Vessel).HasRunningScript()) { CancelMissionScript(Vessel); }
 	FCosmAutomaticTransfer Transfer(*this, Vessel, EditState(&Vessel), WarpVessel.Get() == &Vessel);
 	Transfer.StartAutoTransferTo(Target);
+	if (UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>())
+	{
+		Time->SetFlightWarpRateCap(FMath::Min(Time->GetWarpRateCap(), Transfer.GetWarpCap()));
+	}
+}
+
+void UCosmFlightControlSubsystem::StartAutoTransferCandidate(AVessel& Vessel, FCosmBodyHandle Target,
+	const FCosmTransferCandidate& Candidate, ECosmFlightCommandSource Source)
+{
+	if (Source == ECosmFlightCommandSource::Pilot && !CosmCommandAuthority::CanCommand(Vessel))
+	{
+		if (!ReadState(&Vessel).bAutoTransferActive) { EditState(&Vessel).AutoTransferStatus = TEXT("No command link"); }
+		return;
+	}
+	if (ReadState(&Vessel).HasGuidanceTask()) { EditState(&Vessel).AutoTransferStatus = TEXT("Stop the active guidance before starting a transfer"); return; }
+	if (Source == ECosmFlightCommandSource::Pilot && ReadState(&Vessel).HasRunningScript()) { CancelMissionScript(Vessel); }
+	FCosmAutomaticTransfer Transfer(*this, Vessel, EditState(&Vessel), WarpVessel.Get() == &Vessel);
+	Transfer.StartAutoTransferTo(Target, &Candidate);
 	if (UCosmTimeSubsystem* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>())
 	{
 		Time->SetFlightWarpRateCap(FMath::Min(Time->GetWarpRateCap(), Transfer.GetWarpCap()));

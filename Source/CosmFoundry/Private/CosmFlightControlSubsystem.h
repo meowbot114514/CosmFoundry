@@ -9,6 +9,7 @@ class AVessel;
 struct FCosmSimulationStep;
 struct FCosmBodyInfo;
 struct FCosmFlightCheckpoint;
+struct FCosmTransferCandidate;
 enum class ECosmOrbitOperation : uint8;
 struct FCosmVesselSteeringState;
 
@@ -52,6 +53,9 @@ public:
 	void ResetProgramsForLoad();
 	void RefreshWarpCap() { UpdateTransfers(false); }
 	void StartAutoTransfer(AVessel& Vessel, FCosmBodyHandle Target, ECosmFlightCommandSource Source = ECosmFlightCommandSource::Pilot);
+	/** Start the automatic transfer using an explicit planner-selected first leg. */
+	void StartAutoTransferCandidate(AVessel& Vessel, FCosmBodyHandle Target, const FCosmTransferCandidate& Candidate,
+		ECosmFlightCommandSource Source = ECosmFlightCommandSource::Pilot);
 	void CancelAutoTransfer(AVessel& Vessel);
 	bool DesignLunarDepartureNode(AVessel& Vessel, const FCosmTransferPlan& Plan,
 		const FCosmBodyInfo& Moon, double TargetPeM, double& OutPeM);
