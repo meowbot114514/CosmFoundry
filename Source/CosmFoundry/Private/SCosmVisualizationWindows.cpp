@@ -860,7 +860,7 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 	};
 	const float ColL = 12.0f;
 	const float ColR = P.W * 0.5f + 4.0f;
-	const float RowH = 31.0f;
+	const float CellRowH = 31.0f;
 	struct FValueCell { const TCHAR* Label; FString Value; FLinearColor Color; };
 	const FValueCell LeftCells[] = {
 		{ TEXT("ALTITUDE"), FString::Printf(TEXT("%.2f km"), V.AltitudeM / 1000.0), VizTextMain },
@@ -882,7 +882,7 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 	{
 		Cell(ColL, Y, LeftCells[I].Label, LeftCells[I].Value, LeftCells[I].Color);
 		Cell(ColR, Y, RightCells[I].Label, RightCells[I].Value, RightCells[I].Color);
-		Y += RowH;
+		Y += CellRowH;
 	}
 	Y += 4.0f;
 

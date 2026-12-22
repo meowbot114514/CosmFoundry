@@ -42,13 +42,13 @@ public:
 		else if (P.Y >= BottomY && P.Y <= BottomY + BottomH)
 		{
 			if (P.X < 122) { M->Record(); }
-			else if (P.X < 210)
+			else if (P.X < 206)
 			{
 				if (!M->bFrozen) { Frozen = M->View; Plot = M->History; }
 				M->bFrozen = !M->bFrozen;
 			}
-			else if (P.X < 316) { M->Reload(); }
-			else if (P.X < 414) { M->FlushTelemetryExport(); }
+			else if (P.X < 310) { M->Reload(); }
+			else if (P.X < 420) { M->FlushTelemetryExport(); }
 			else if (P.X < 486) { M->ToggleVisualizationHub(); }
 		}
 		else if (P.Y >= MissionY && P.Y < MissionY + MissionH && M->Runtime.Tasks.Num())
@@ -150,7 +150,7 @@ public:
 			*V.Vessel.Left(15), *V.Career.Left(16)), Teal, 10, false);
 		// SOI plus the surface-relative numbers: altitude alone cannot say
 		// whether a craft is parked on a spinning body or skimming over it.
-		Label(16, 334, FString::Printf(TEXT("SOI %s   alt %.1f km   orbital %.1f m/s   surface %.1f m/s   apo/peri %.0f/%.0f km"),
+		Label(16, 334, FString::Printf(TEXT("SOI %s   alt %.1f km   orb %.1f m/s   surf %.1f m/s   Ap/Pe %.0f/%.0f km"),
 			*V.Soi, V.Metrics.FindRef(TEXT("altitude_m")) / 1000.0, V.Metrics.FindRef(TEXT("speed_mps")),
 			V.Metrics.FindRef(TEXT("surface_speed_mps")), V.Metrics.FindRef(TEXT("orbit_apo_m")) / 1000.0,
 			V.Metrics.FindRef(TEXT("orbit_peri_m")) / 1000.0), Teal, 9, false);
@@ -160,23 +160,23 @@ public:
 			V.Entities.Num() > 0 ? V.Entities[0].SpeedMps : 0.0), Amber, 9, false);
 
 		// ---- fleet roster (nearest 3) ----
-		Label(16, 366, TEXT("FLEET ROSTER   nearest 3"), Amber, 9, true, 200.0f);
-		Label(220, 366, TEXT("SOI"), Dim, 8, false, 66.0f);
-		Label(292, 366, TEXT("ALT km"), Dim, 8, false, 58.0f);
-		Label(352, 366, TEXT("SPEED"), Dim, 8, false, 54.0f);
-		Label(410, 366, TEXT("DIST km"), Dim, 8, false, 48.0f);
-		Label(460, 366, TEXT("STATE"), Dim, 8, false, 32.0f);
+		Label(16, 366, TEXT("FLEET ROSTER   nearest 3"), Amber, 9, true, 176.0f);
+		Label(192, 366, TEXT("SOI"), Dim, 8, false, 82.0f);
+		Label(278, 366, TEXT("ALT km"), Dim, 8, false, 56.0f);
+		Label(338, 366, TEXT("SPEED"), Dim, 8, false, 56.0f);
+		Label(398, 366, TEXT("DIST km"), Dim, 8, false, 48.0f);
+		Label(450, 366, TEXT("STATE"), Dim, 8, false, 40.0f);
 		for (int32 I = 0; I < 3 && I < V.Entities.Num(); ++I)
 		{
 			const FCosmEntitySample& E = V.Entities[I];
 			const float Y = 380 + I * 14;
 			const bool bDebris = E.Kind == TEXT("debris");
-			Label(16, Y, E.Id.Left(18), bDebris ? Amber : White, 9, false, 200.0f);
-			Label(220, Y, E.Soi.Left(8), Dim, 9, false, 66.0f);
-			Label(292, Y, FString::Printf(TEXT("%.0f"), E.AltitudeM / 1000.0), White, 9, false, 54.0f);
-			Label(352, Y, FString::Printf(TEXT("%.0f"), E.SpeedMps), White, 9, false, 52.0f);
-			Label(410, Y, E.DistanceM >= 0 ? FString::Printf(TEXT("%.1f"), E.DistanceM / 1000.0) : FString(TEXT("-")), White, 9, false, 46.0f);
-			Label(460, Y, (E.State & 1) ? TEXT("RAILS") : (E.State & 2) ? TEXT("MAN") : TEXT("LIVE"), Dim, 8, false, 32.0f);
+			Label(16, Y, E.Id.Left(24), bDebris ? Amber : White, 9, false, 176.0f);
+			Label(192, Y, E.Soi.Left(12), Dim, 9, false, 82.0f);
+			Label(278, Y, FString::Printf(TEXT("%.0f"), E.AltitudeM / 1000.0), White, 9, false, 56.0f);
+			Label(338, Y, FString::Printf(TEXT("%.0f"), E.SpeedMps), White, 9, false, 56.0f);
+			Label(398, Y, E.DistanceM >= 0 ? FString::Printf(TEXT("%.1f"), E.DistanceM / 1000.0) : FString(TEXT("-")), White, 9, false, 48.0f);
+			Label(450, Y, (E.State & 1) ? TEXT("RAILS") : (E.State & 2) ? TEXT("MAN") : TEXT("LIVE"), Dim, 8, false, 40.0f);
 		}
 
 		// ---- S14 flight telemetry / visualization ----
@@ -267,10 +267,10 @@ public:
 
 		// ---- bottom actions: existing runner + S14 export / visualization ----
 		Button(16, BottomY, 104, BottomH, M->IsRecording() ? TEXT("STOP + SAVE") : TEXT("RECORD"), Amber);
-		Button(126, BottomY, 82, BottomH, M->bFrozen ? TEXT("RESUME") : TEXT("FREEZE"), White);
-		Button(214, BottomY, 100, BottomH, TEXT("RELOAD TASKS"), White);
-		Button(320, BottomY, 92, BottomH, TEXT("FLUSH EXPORT"), Teal);
-		Button(418, BottomY, 66, BottomH, TEXT("VIZ HUB"), Blue);
+		Button(126, BottomY, 78, BottomH, M->bFrozen ? TEXT("RESUME") : TEXT("FREEZE"), White);
+		Button(210, BottomY, 98, BottomH, TEXT("RELOAD TASKS"), White);
+		Button(314, BottomY, 104, BottomH, TEXT("FLUSH EXPORT"), Teal);
+		Button(424, BottomY, 60, BottomH, TEXT("VIZ HUB"), Blue);
 		return Layer;
 	}
 

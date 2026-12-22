@@ -69,3 +69,24 @@
 - 游戏内 F4 面板截图（`FlightMonitor.png`，RenderedGame）：500×700 面板在 1280×720 右侧完整显示，各区域无重叠；FLEET ROSTER 显示体相对高度 200 km / 速度 6449 m/s（修复后）。
 - ManualScale（`PERF-004-20261222-202707-001`，PASS，NullRHI，5 s）：`manual_integration_count` 129,459；`manual_integration_ms` median 0.0163 ms / max 1.351 ms；`ledger_rows` median 1 / max 13；`max_joint_utilization` max **0.021024**（与 S14 轮次一致；监测器改动不涉及手动物理路径）。
 - 冒烟：`CosmSmoke: AutoTransfer PASS target=Dustmoon phase=1 status=AUTO TRANSFER: ON -> Dustmoon  leg 1/1  DEPARTURE node dV 1483 m/s  Pe 220 km`。
+
+## 4. 布局微调复验（最终代码）
+
+在上述验证后按实机重启画面又做了三处小修改：
+
+- `SCosmMonitor.h`：底部按钮宽度重排（`FREEZE 78`、`RELOAD TASKS 98`、`FLUSH EXPORT 104`、`VIZ HUB 60`）及对应点击阈值，修复实测中 `FLUSH EXPORT` 被省略为 `FLUSH EXPO...`；SOI 行缩写为 `orb/surf/Ap/Pe` 以完整显示；FLEET ROSTER 列宽重排（名称 176 / SOI 82 / 高度 56 / 速度 56 / 距离 48 / 状态 40），修复 `Foundry-1` 被省略。
+- `SCosmVisualizationWindows.cpp`：局部变量 `RowH` 改名 `CellRowH`，避免 unity 编译块与 `SCosmTransferPlanner.cpp` 的匿名命名空间 `RowH` 冲突（纯重命名）。
+
+| 检查项 | 结果 | 日志 |
+|---|---|---|
+| 编辑器构建（最终） | BUILD SUCCEEDED | `Saved\Logs\Build-CosmFoundryEditor-Development-20261223-043358.log` |
+| 编辑器全量测试（复验） | **176/176 PASS** | `Saved\Logs\Tests-20261223-043623.log` |
+| 监测玩法测试（复验） | **3/3 PASS** | `Saved\Logs\GameplayTests-20261223-043706.log` |
+| 监测渲染测试（复验） | **1/1 PASS** | `Saved\Logs\RenderedGameplayTests-20261223-043749.log` |
+| 可视化窗口玩法测试（复验） | **1/1 PASS** | `Saved\Logs\GameplayTests-20261223-043820.log` |
+
+`CosmFoundry.Baseline+CosmFoundry.Flight`（63/63）、ManualScale（1/1）与自动转移冒烟在 041541 构建上通过；上述改动仅涉及监测面板文案/列宽与一个局部变量重命名，不触及模拟逻辑。
+
+### 实机重启展示
+
+已用最终构建重启监测系统：旧桌面查看器进程被替换为新版 `CosmFlightMonitor.exe --telemetry`，游戏以 `-Scenario normal -ExtraArgs -CosmMonitor` 启动（PID 随本次会话生成），查看器自动连接并切换到实时飞行遥测视图（实时连接、任务 `RAILS`、下一事件 `APOAPSIS`、电量/热/Δv、自动导出文件与最近飞行事件）。实机截图：`Saved\Screenshots\MonitorRestartDesktop.png`、`Saved\Screenshots\MonitorRestartGame.png`；实时遥测视图快照：`Saved\Screenshots\MonitorViewerLive.png`。
