@@ -15,6 +15,10 @@
 #include "ProceduralMeshComponent.h"
 #include "Misc/Crc.h"
 
+static TAutoConsoleVariable<int32> CVarSurfaceShellMode(
+	TEXT("cosm.SurfaceShellMode"), 2,
+	TEXT("High resolution shell at world creation: 0 original cube, 1 near cube, 2 near adaptive hex where available."));
+
 static TAutoConsoleVariable<int32> CVarPlanetRotation(
 	TEXT("cosm.PlanetRotation"), 1,
 	TEXT("Rotate planet actors with their spin/tilt. Moon orbital elements are defined relative to the planet equator, so this is on by default; set 0 to freeze rotation."),
@@ -146,12 +150,12 @@ void ACosmPlanetActor::InitWithDefinition(UPlanetDefinition* InDef)
 				*PlanetName);
 		}
 
-		// Hex cells are great for map data but only 64x64 on the home world,
-		// which reads as flat polygons from a 400 km orbit. Build a second,
-		// smooth cube-sphere map for the exterior shell at close orbit range.
-		// The hex map remains authoritative for cell names and gameplay.
+		// Reuse the adaptive shoreline mesh when the colony grid is dense enough.
+		// Keep the cube path for coarse grids and comparison captures.
+		const int32 ShellMode = CVarSurfaceShellMode.GetValueOnGameThread();
+		const bool bDetailedHex = SurfaceMap->HasHexMesh() && SurfaceMap->GetHexFrequency() >= 64;
 		UCosmGlobalSurfaceMap* ShellMap = SurfaceMap;
-		if (bMapReady && FarShell->FaceResolution >= 256)
+		if (bMapReady && FarShell->FaceResolution >= 256 && (ShellMode < 2 || !bDetailedHex))
 		{
 			SmoothSurfaceMap = NewObject<UCosmGlobalSurfaceMap>(this);
 			if (SmoothSurfaceMap->Build(this, FarShell->FaceResolution))
@@ -162,6 +166,12 @@ void ACosmPlanetActor::InitWithDefinition(UPlanetDefinition* InDef)
 			{
 				SmoothSurfaceMap = nullptr;
 			}
+		}
+		// At 110 km a 30 km inset visibly shrinks every landmark. Keep the
+		// deeper backdrop only for coarse meshes lacking detailed relief.
+		if (ShellMode > 0 && FarShell->FaceResolution >= 256 && (ShellMap == SmoothSurfaceMap.Get() || bDetailedHex))
+		{
+			FarShell->ShellInsetMeters = FMath::Min(FarShell->ShellInsetMeters, 1500.0);
 		}
 		FarShell->BuildShell(this, ShellMap);
 	}

@@ -6,6 +6,7 @@
 #include "Camera/CameraComponent.h"
 #include "CosmPlanetShellComponent.h"
 #include "CosmGlobalSurfaceMap.h"
+#include "Performance/CosmLive.h"
 #include "HAL/IConsoleManager.h"
 #include "CosmVesselPartCatalog.h"
 #include "CosmRecovery.h"
@@ -262,6 +263,25 @@ bool FCosmSurfaceHandoff::RunTest(const FString& Parameters)
 	{
 		if (!SetUpDescent(*this, PC, HomeBodyName, 12300, 0, FVector::ZeroVector, *Data)) { return true; }
 		auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+		const auto* Section = Planet->FarShell ? Planet->FarShell->GetProcMeshSection(0) : nullptr;
+		if (!TestTrue(TEXT("Rendered shell geometry available"), Section && Section->ProcIndexBuffer.Num() >= 3)) { return true; }
+		// Sample the mesh that the renderer actually uses, including its inset.
+		const auto& IndicesOnScreen = Section->ProcIndexBuffer;
+		const auto& Verts = Section->ProcVertexBuffer;
+		double MinGap = TNumericLimits<double>::Max();
+		int32 SampleCount = 0;
+		for (int32 I = 0; I + 2 < IndicesOnScreen.Num(); I += 3 * 31)
+		{
+			const FVector Center = (Verts[IndicesOnScreen[I]].Position + Verts[IndicesOnScreen[I + 1]].Position
+				+ Verts[IndicesOnScreen[I + 2]].Position) / 300.0;
+			const auto& Def = *Planet->GetPlanetDefinition();
+			const double H = Planet->GetHeightAtDirMeters(Center.GetSafeNormal());
+			const double Floor = Def.bHasOcean ? FMath::Max(H, Def.SeaLevelMeters) : H;
+			MinGap = FMath::Min(MinGap, Planet->GetRadiusMeters() + Floor - Center.Size());
+			++SampleCount;
+		}
+		AddInfo(FString::Printf(TEXT("G3 shell triangles=%d samples=%d minGapM=%.3f"), IndicesOnScreen.Num()/3, SampleCount, MinGap));
+		TestTrue(TEXT("Shell stays below sampled terrain"), MinGap > 0);
 		const auto* Map = Planet->GetSurfaceMap();
 		if (Map && Map->HasHexMesh())
 		{
@@ -293,9 +313,35 @@ bool FCosmSurfaceHandoff::RunTest(const FString& Parameters)
 		return true;
 	});
 	int32 Index = 0;
-	for (int32 Km : {111, 110, 109, 100, 95, 94, 95, 100, 109, 110, 111})
+	for (int32 Km : {111, 110, 109, 100, 95, 94, 95, 100, 109, 110, 111, 111, 109, 94, 109, 111})
 	{
 		++Index;
+		if (Index == 12)
+		{
+			Scenario->AddStep(TEXT("find illuminated high-latitude snow transition"), [this, Data](ACosmPlayerController& PC)
+			{
+				auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+				const auto& Def = *Planet->GetPlanetDefinition();
+				const FVector Sun = Planet->GetActorQuat().UnrotateVector(-Data->Body.UniPosM.GetSafeNormal());
+				double Best = -1;
+				double Snow = 0;
+				for (int32 I = 0; I < 24000; ++I)
+				{
+					const double Z = (0.82 + 0.17 * I / 24000.0) * (I % 2 ? 1 : -1);
+					const double R = FMath::Sqrt(1.0 - Z * Z);
+					const FVector D(R * FMath::Cos(I * 2.4), R * FMath::Sin(I * 2.4), Z);
+					if ((Sun | D) < 0.22) { continue; }
+					const double H = Planet->GetHeightAtDirMeters(D) - Def.SeaLevelMeters;
+					const auto Shade = CosmPlanetVisual::ResolveSurfaceColor(Def, D, H, 0, Planet->GetGeography());
+					if (Shade.bWater || Shade.SnowWeight <= 0 || Shade.SnowWeight >= 1) { continue; }
+					const double Score = (Sun | D) - FMath::Abs(Shade.SnowWeight - 0.5);
+					if (Score > Best) { Best = Score; Data->Site = D; Snow = Shade.SnowWeight; }
+				}
+				TestTrue(TEXT("High-latitude snow transition exists"), Best > -1);
+				AddInfo(FString::Printf(TEXT("G3 snow latitude=%.3f weight=%.3f"), FMath::RadiansToDegrees(FMath::Asin(Data->Site.Z)), Snow));
+				return true;
+			});
+		}
 		Scenario->AddStep(TEXT("move observation altitude"), [Data, Km](ACosmPlayerController& PC)
 		{
 			auto* Viewer = CastChecked<ACosmObserverPawn>(PC.GetPawn());
@@ -309,10 +355,30 @@ bool FCosmSurfaceHandoff::RunTest(const FString& Parameters)
 			Data->SiteEpochSec = PC.GetWorld()->GetRealTimeSeconds();
 			return true;
 		});
-		Scenario->AddStep(TEXT("capture shell and PQS state"), [this, Data, Km, Index](ACosmPlayerController& PC)
+		auto Times = MakeShared<TArray<float>>();
+		Scenario->AddStep(TEXT("capture shell and PQS state"), [this, Data, Km, Index, Times](ACosmPlayerController& PC)
 		{
-			if (PC.GetWorld()->GetRealTimeSeconds() - Data->SiteEpochSec < 1.2) { return false; }
+			const double Elapsed = PC.GetWorld()->GetRealTimeSeconds() - Data->SiteEpochSec;
+			if (Elapsed < 1.2) { return false; }
+			FCosmPerfSample Engine;
+			CosmLive::SampleEngine(Engine, false);
+			if (Engine.GpuFrameMs > 0) { Times->Add(Engine.GpuFrameMs); }
+			if (Times->Num() < 90 && Elapsed < 4.0) { return false; }
+			if (!Times->IsEmpty())
+			{
+				Times->Sort();
+				AddInfo(FString::Printf(TEXT("G3 GPU frame=%02d km=%d samples=%d p50=%.3f p95=%.3f ms"),
+					Index, Km, Times->Num(), (*Times)[Times->Num()/2], (*Times)[FMath::CeilToInt(Times->Num()*0.95)-1]));
+			}
+			else { AddWarning(TEXT("GPU timings unavailable")); }
 			auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+			if (Index == 1 || Index == 12)
+			{
+				const auto& Def = *Planet->GetPlanetDefinition();
+				const double H = Planet->GetHeightAtDirMeters(Data->Site);
+				const double Floor = Def.bHasOcean ? FMath::Max(H, Def.SeaLevelMeters) : H;
+				AddInfo(FString::Printf(TEXT("G3 site=%02d heightM=%.3f"), Index, Floor));
+			}
 			const auto* Terrain = Planet->GetTerrainLOD();
 			const bool Shell = Planet->FarShell && Planet->FarShell->IsVisible();
 			AddInfo(FString::Printf(TEXT("Handoff %d km shell=%d suppressed=%d visible=%d"), Km, Shell,
