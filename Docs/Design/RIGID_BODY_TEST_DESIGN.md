@@ -1,7 +1,7 @@
 # 刚体物理测试与 Rigid Body Lab 设计（2026-12-23）
 
-> 状态：T0 设计已完成（`fce28fc`）；T1 纯核心补洞已实现并验证（2026-12-24）；T2–T4 待实施。S24–S27 实现与既有回归已完成并推送至 `05e7651`。
-> 关联：[刚体物理方案](../Refactor/RIGID_BODY_PHYSICS_PLAN_2026-12-23.md) · [耦合审计](../Refactor/RIGID_BODY_COUPLING_AUDIT_2026-12-23.md) · [S24 验证](../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md) · [S25 验证](../Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md) · [S26 验证](../Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md) · [S27 验证](../Verification/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE_2026-12-23.md) · [T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md)
+> 状态：T0 设计已完成（`fce28fc`）；T1 纯核心补洞与 T2 玩法集成测试已实现并验证（2026-12-24）；T3–T4 待实施。S24–S27 实现与既有回归已完成并推送至 `05e7651`。
+> 关联：[刚体物理方案](../Refactor/RIGID_BODY_PHYSICS_PLAN_2026-12-23.md) · [耦合审计](../Refactor/RIGID_BODY_COUPLING_AUDIT_2026-12-23.md) · [S24 验证](../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md) · [S25 验证](../Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md) · [S26 验证](../Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md) · [S27 验证](../Verification/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE_2026-12-23.md) · [T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) · [T2 验证](../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md)
 
 ## 1. 目标与边界
 
@@ -93,8 +93,8 @@
 | ID | 测试名（拟定） | 层级/文件 | 场景与判据 | 状态 |
 |---|---|---|---|---|
 | RB-T08 | `CosmFoundry.Vessel.FixedStepInterpolation` | L0 `CosmRigidBodyTest.cpp` | 在纯核心新增 `InterpolatePose(Prev,Curr,Alpha)`（位置 lerp + `FQuat::Slerp` 最短弧，含 `Alpha=0/0.5/1`、反向旋转 `>180°`、非归一四元数下限幅）并断言与解析中点一致；alpha 钳制 `[0,1]` | PASS（T1） |
-| RB-T09 | `CosmFoundry.Flight.FixedStepRenderPose` | L2 `CosmS27FlightTests.cpp` 或新 `CosmRigidBodyGameplayTests.cpp` | 真实 `AVessel` 在高空手动：连续 10 个 1/60 s 帧后 `GetStateUniversePosMeters` 走 20 个固定步；`PrevManualRelPos/Current` 与 `ActorLocation` 在 alpha 0/0.5/0.99 时符合插值；改帧率 30/60/144/240 FPS 轨迹一致（容差 `1e-5` m / `1e-5` rad） | 新增 |
-| RB-T10 | `CosmFoundry.Flight.LaunchPadCoRotation` | L2 `CosmS27FlightTests.cpp` | 在自转天体发射台（`cosm.PlanetRotation` 开/关）上静止 4 s + 1 次 origin rebase；接地平面/台面点相对船体速度为零，漂移 `<1 cm`，无重复支撑；对照 `PadStability`/G2 `GearSurface` | 新增 |
+| RB-T09 | `CosmFoundry.Flight.FixedStepRenderPose` | L2 `CosmS27FlightTests.cpp` 或新 `CosmRigidBodyGameplayTests.cpp` | 真实 `AVessel` 在高空手动：连续 10 个 1/60 s 帧后 `GetStateUniversePosMeters` 走 20 个固定步；`PrevManualRelPos/Current` 与 `ActorLocation` 在 alpha 0/0.5/0.99 时符合插值；改帧率 30/60/144/240 FPS 轨迹一致（容差 `1e-5` m / `1e-5` rad） | PASS（T2，`CosmRigidBodyGameplayTests.cpp`） |
+| RB-T10 | `CosmFoundry.Flight.LaunchPadCoRotation` | L2 `CosmS27FlightTests.cpp` | 在自转天体发射台（`cosm.PlanetRotation` 开/关）上静止 4 s + 1 次 origin rebase；接地平面/台面点相对船体速度为零，漂移 `<1 cm`，无重复支撑；对照 `PadStability`/G2 `GearSurface` | PASS（T2，`CosmLandingGuidanceTests.cpp`） |
 | RB-T11 | `CosmFoundry.Vessel.FixedStepRollback` | L4 脚本 + `RunTests` -Cvar | `cosm.RigidBody.FixedStep 0` 跑 `FixedStepClock`/`RigidBodyState` 的核心不适用路径与 `Landing.PadStability+FourLegSupport`；记录旧路径行为与 `FixedStep=1` 差异，只保证基线通过 | 新增（回滚矩阵） |
 
 ### 4.2 S25 接触与约束（新增补充，L0/L1）
@@ -121,10 +121,10 @@
 
 | ID | 测试名（拟定） | 层级/文件 | 场景与判据 | 状态 |
 |---|---|---|---|---|
-| RB-D09 | `CosmFoundry.Flight.DamageSustainedWindow` | L2 `CosmHullDamageTests.cpp` | 定制小型堆叠（或通过公开 `RestoreSystemsState` 种子损伤 + 持续超载姿态）：短时高载脉冲（单步 `< InstantBreak`）不立即断裂且 `GetJointDamage` 增加 `<1`；持续超载超过时间窗后 `bStructuralFailure` 且断裂守恒；`cosm.RigidBody.DamageWindow 0` 同场景立即断裂；无 NaN/负损伤 | 新增 |
-| RB-D10 | `CosmFoundry.Flight.RCSImpulsePoint` | L2 `CosmS27FlightTests.cpp` | 真实 `AVessel`（非零 COM/偏置部件）RCS 短喷/脉冲后：`Δv_com = J_total/m`、`Δω_local = I⁻¹ Σ r_i×J_i`，与 `ForceLedger`/`RcsOutput` 对应；关闭 RCS 后自由滑行/转动 L/E 保持；小冲量不被阈值吞掉（回归 S25 紧阈值） | 新增 |
-| RB-D11 | `CosmFoundry.Flight.DamagePersistenceOldSave` | L2 `CosmS27FlightTests.cpp` | 已有 `DamagePersistence` 扩展：对同一槽写入旧式空数组/缺字段（通过 `FCosmVesselSystemsState` 默认值路径）断言清空 tracker、不拒绝读档；损坏数组（NaN/越界）在保存校验与读档路径被拒绝；`FCosmFlightCheckpoint` 旧字段兼容 | 补充 |
-| RB-D12 | `CosmFoundry.Flight.RailsRebase183` | L2 `CosmS27FlightTests.cpp` | 组合 `RailsHandoff100` + `Baseline.EphemerisAndRebase`：在 100 次切换后执行真实 origin rebase，再 183 天 rails 滑行；检查 `GetUniversePosMeters` 与 `Origin->ToUniverseM(ActorLocation)` 一致（`<2 cm`）、质量/速度连续、no NaN、无结构损伤 | 新增 |
+| RB-D09 | `CosmFoundry.Flight.DamageSustainedWindow` | L2 `CosmHullDamageTests.cpp` | 定制小型堆叠（或通过公开 `RestoreSystemsState` 种子损伤 + 持续超载姿态）：短时高载脉冲（单步 `< InstantBreak`）不立即断裂且 `GetJointDamage` 增加 `<1`；持续超载超过时间窗后 `bStructuralFailure` 且断裂守恒；`cosm.RigidBody.DamageWindow 0` 同场景立即断裂；无 NaN/负损伤 | PASS（T2） |
+| RB-D10 | `CosmFoundry.Flight.RCSImpulsePoint` | L2 `CosmS27FlightTests.cpp` | 真实 `AVessel`（非零 COM/偏置部件）RCS 短喷/脉冲后：`Δv_com = J_total/m`、`Δω_local = I⁻¹ Σ r_i×J_i`，与 `ForceLedger`/`RcsOutput` 对应；关闭 RCS 后自由滑行/转动 L/E 保持；小冲量不被阈值吞掉（回归 S25 紧阈值） | PASS（T2，含非零 COM legacy 自由飞行校正） |
+| RB-D11 | `CosmFoundry.Flight.DamagePersistenceOldSave` | L2 `CosmS27FlightTests.cpp` | 已有 `DamagePersistence` 扩展：对同一槽写入旧式空数组/缺字段（通过 `FCosmVesselSystemsState` 默认值路径）断言清空 tracker、不拒绝读档；损坏数组（NaN/越界）在保存校验与读档路径被拒绝；`FCosmFlightCheckpoint` 旧字段兼容 | PASS（T2） |
+| RB-D12 | `CosmFoundry.Flight.RailsRebase183` | L2 `CosmS27FlightTests.cpp` | 组合 `RailsHandoff100` + `Baseline.EphemerisAndRebase`：在 100 次切换后执行真实 origin rebase，再 183 天 rails 滑行；检查 `GetUniversePosMeters` 与 `Origin->ToUniverseM(ActorLocation)` 一致（`<2 cm`）、质量/速度连续、no NaN、无结构损伤 | PASS（T2） |
 | RB-D13 | `CosmFoundry.Vessel.DamageModeRollback` | L4 脚本/回滚矩阵 | `cosm.RigidBody.DamageWindow 1/0` 跑 `HardContact/RepeatImpact/LocalFracture/BraceRetainsBranch/FractureFleetRoundTrip/StructuralLoads` 记录 PASS 与差异；`0` 时不得残留损伤/缓存串扰 | 扩展回滚矩阵 |
 
 ### 4.5 L4 性能与后台规模（新增补充）
@@ -208,7 +208,7 @@
 |---|---|---|---|
 | T0（本轮） | 设计文档、覆盖盘点、缺口、容差与 Lab 规格 | 本文档 + `Docs/README.md` 链接 | 文档评审通过 |
 | T1（已完成，2026-12-24） | RB-T08 插值纯函数、RB-C08/C09/C10、RB-M15..M20 | `CosmRigidBody.h/.cpp`（仅新增插值函数）、`CosmMultibody.h/.cpp`（仅新增接触反力账本字段与统计）、`CosmContactSolverTest.cpp`、`CosmMultibodyTest.cpp`、`CosmRigidBodyTest.cpp` | L0 全测通过；Editor 223/223 全量通过；Baseline+Flight 68/68、RenderedGame 3/3、ManualScale 1/1、smoke/Monitor PASS；见 [T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) |
-| T2（Actor/玩法集成） | RB-T09/T10、RB-D09..D12 | `CosmS27FlightTests.cpp`/`CosmHullDamageTests.cpp`/`CosmLandingGuidanceTests.cpp` 新增场景；必要时新增只读 `AVessel` getter（只增不改） | `Baseline+Flight` 全量通过；smoke/Monitor；三条回滚线验证 |
+| T2（已完成，2026-12-24） | RB-T09/T10、RB-D09..D12 | `CosmRigidBodyGameplayTests.cpp`、`CosmS27FlightTests.cpp`/`CosmHullDamageTests.cpp`/`CosmLandingGuidanceTests.cpp` 新增场景；`AVessel` 只读渲染状态 getter 与 legacy 非零 COM 自由飞行动量一致性校正（API 只增不改） | Baseline+Flight 74/74 全量通过；Editor 223/223、RenderedGame 3/3、ManualScale 1/1、smoke/Monitor PASS；三条回滚线 `FixedStep=0` 2/2、`Solver=0` 2/2、`DamageWindow=0` 4/4；见 [T2 验证](../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md) |
 | T3（Rigid Body Lab） | `ACosmRigidBodyLab` 场景/站点/HUD/开关、`CosmFoundry.Rendered.RigidBodyLab`、`RunRigidBodyLab.ps1`、截图 | `Source/CosmFoundry/Private/Lab/CosmRigidBodyLab.*`、测试文件、脚本、后续验证文档与截图 | 渲染测试 PASS；手动 Lab 检查清单通过；`ManualScale` 无回归 |
 | T4（性能/回滚矩阵） | RB-P02 后台 Swarm 无求解断言；统一回滚脚本/矩阵；更新 `TESTS.md`/`STATUS.md` 与性能报告 | 新性能命令/报告 CSV、回滚脚本、验证文档 | 20/100/500 纯核心 + ManualScale + 10k 后台指标；全部既有回归/回滚 PASS |
 

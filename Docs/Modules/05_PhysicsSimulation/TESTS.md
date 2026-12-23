@@ -22,6 +22,7 @@
 | SIM-A14 | `CosmFoundry.Orbital.InvalidEllipseOutline` | 至少需要三段，拒绝无效半长轴、负偏心率、非闭合轨道和非有限几何参数 | PASS（2026-12-10，Win64 Editor） |
 | SIM-A15 | `CosmFoundry.Orbital.EncounterWindow` | 比较固定机会与优化后的双端速度增量，独立传播交点，拒绝穿越排除半径的轨道。停泊轨道逃逸还检查渐近速度与能量 | PASS（2026-12-10，Win64 Editor） |
 | SIM-A16 | 刚体纯核心补洞（T1：`CosmFoundry.Vessel.FixedStepInterpolation`、`CosmFoundry.Contact.*`、`CosmFoundry.Multibody.*` 新增 10 项） | 固定步位姿插值、旋转表面接触/缓存重置/能量审计、球形铰/悬臂/反力账本/簇接触/休眠岛/断裂续步；详见 [T1 验证](../../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) | PASS（2026-12-24，编辑器 223/223） |
+| SIM-A17 | 刚体玩法集成（T2：`CosmFoundry.Flight.FixedStepRenderPose/LaunchPadCoRotation/DamageSustainedWindow/RCSImpulsePoint/DamagePersistenceOldSave/RailsRebase183` 新增 6 项） | 真实 `AVessel` 固定步渲染外推与帧率无关、旋转发射台共转/rebase、损伤时间窗、RCS 点冲量、旧档/坏档校验、100 次交接+rebase+183 天滑行；含 legacy 非零 COM 自由飞行速度校正；详见 [T2 验证](../../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md) | PASS（2026-12-24，Baseline+Flight 74/74、编辑器 223/223、三条回滚线） |
 
 用 `.\Scripts\Test\RunTests.cmd -TestFilter CosmFoundry.Orbital` 复跑轨道数值。飞行求解使用的分块质量、惯量、阻力和压心另有逐件对照与万件场景。[部件系统自动化](../03_PartSystem/TESTS.md)
 

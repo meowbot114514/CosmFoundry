@@ -1,10 +1,15 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CosmGameplayScenario.h"
+#include "CosmDamage.h"
 #include "CosmDebris.h"
+#include "CosmOrbitSubsystem.h"
 #include "CosmSaveSubsystem.h"
+#include "CosmStructure.h"
+#include "CosmTimeSubsystem.h"
 #include "CosmVesselPartCatalog.h"
 #include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
 
 using namespace CosmGameplayTest;
@@ -378,6 +383,191 @@ bool FCosmBraceRetainsTest::RunTest(const FString& Parameters)
 			Design->Parts[0].Links.Braces.IsEmpty() && Design->Parts[2].Links.Braces.IsEmpty());
 		return true;
 	}, 10.0);
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmDamageSustainedWindowTest, "CosmFoundry.Flight.DamageSustainedWindow", GameplayFlags)
+bool FCosmDamageSustainedWindowTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("comparing short overload pulse, sustained overload and DamageWindow rollback"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home)) { return true; }
+		UCosmTimeSubsystem* Time = World.GetSubsystem<UCosmTimeSubsystem>();
+		if (!TestNotNull(TEXT("Time subsystem"), Time)) { return true; }
+		IConsoleVariable* DamageWindowCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.RigidBody.DamageWindow"));
+		const int32 PreviousDamageWindow = DamageWindowCvar ? DamageWindowCvar->GetInt() : 1;
+		ON_SCOPE_EXIT
+		{
+			if (DamageWindowCvar) { DamageWindowCvar->Set(PreviousDamageWindow, ECVF_SetByCode); }
+		};
+
+		const double StartSec = 2000.0;
+		const double FixedDt = 1.0 / 120.0;
+		const double RadiusM = Home.SurfaceRadiusM + FMath::Max(300000.0, Home.AtmosphereTopM + 100000.0);
+		double TargetThrustN = 0.0;
+		double MinJointStrengthN = 0.0;
+		auto MakeHullDesign = [&]() -> UVesselDefinition*
+		{
+			auto* Design = NewObject<UVesselDefinition>(&Ship);
+			for (const FName Id : { FName(TEXT("probe_octo")), FName(TEXT("tank_s_short")), FName(TEXT("engine_spark")) })
+			{
+				auto& Mount = Design->Parts.AddDefaulted_GetRef();
+				Mount.Part = CosmPartCatalog::CreatePart(Design, Id);
+				Mount.RelTransform = FTransform(FQuat::Identity,
+					FVector(0.0, 0.0, 200.0 * Design->Parts.Num()), Mount.Part->Physics.SizeM);
+			}
+			MinJointStrengthN = TNumericLimits<double>::Max();
+			for (const FCosmVesselPartInstance& Mount : Design->Parts)
+			{
+				MinJointStrengthN = FMath::Min(MinJointStrengthN, CosmStructure::PartJointStrengthN(Mount));
+			}
+			TargetThrustN = MinJointStrengthN * 1.30;
+			for (FCosmVesselPartInstance& Mount : Design->Parts)
+			{
+				if (Mount.Part && Mount.Part->Engine.MaxThrustN > 0.0)
+				{
+					Mount.Part->Engine.MaxThrustN = TargetThrustN;
+					Mount.Part->Engine.IspSec = 1.0e7;
+				}
+			}
+			return Design;
+		};
+		auto ResetPhase = [&]()
+		{
+			Time->SetUniverseTime(StartSec);
+			Ship.ApplyCraftDefinition(MakeHullDesign());
+			Ship.SetActorRotation(FQuat::Identity);
+			Ship.CutThrottle();
+			Ship.StopRcs();
+			Ship.SetSasMode(0);
+			Ship.SetAutomationCommand({});
+			auto Steering = Ship.CaptureSteeringState();
+			Steering.Throttle = 0.0;
+			Steering.SasMode = 0;
+			Steering.ManualAngularVelocityLocalRad = FVector::ZeroVector;
+			Steering.GuidanceDirection = FVector::ZeroVector;
+			Steering.GuidanceThrottleAxis = 0.0f;
+			Steering.GuidanceThrottleTarget.Reset();
+			Steering.GuidanceAlignmentAxis = FVector::ZeroVector;
+			Steering.EngineDeltaVMps = FVector::ZeroVector;
+			Steering.RcsTranslation = FVector::ZeroVector;
+			Steering.RcsRemainingSec = 0.0;
+			Ship.RestoreSteeringState(Steering);
+			Ship.SetBodyRelativeState(Home.Handle, FVector(0.0, 0.0, RadiusM), FVector::ZeroVector);
+		};
+		auto AdvanceOneStep = [&]()
+		{
+			Time->SetUniverseTime(Time->GetUniverseTime() + FixedDt);
+			Ship.Tick(static_cast<float>(FixedDt));
+		};
+		auto DamageArraysFinite = [&]()
+		{
+			const TArray<double> Damage = Ship.CaptureJointDamageArray();
+			const TArray<double> Envelope = Ship.CaptureJointDamageEnvelopeArray();
+			bool bFinite = Damage.Num() == Envelope.Num();
+			for (const double Value : Damage)
+			{
+				bFinite = bFinite && FMath::IsFinite(Value) && Value >= 0.0 && Value <= 1.0;
+			}
+			for (const double Value : Envelope)
+			{
+				bFinite = bFinite && FMath::IsFinite(Value) && Value >= 0.0;
+			}
+			return bFinite;
+		};
+
+		// 1) One-step high-load pulse below InstantBreak: damage accrues but no fracture.
+		ResetPhase();
+		const int32 JointCount = Ship.GetStructureGraph().Joints.Num();
+		if (!TestEqual(TEXT("Three-part stack has two structural joints"), JointCount, 2)) { return true; }
+		Ship.SetPilotThrottle(1.0);
+		AdvanceOneStep();
+		Ship.CutThrottle();
+		const CosmDamage::FCosmDamageStepResult PulseStep = Ship.GetLastJointDamageStep();
+		const double PulseMaxDamage = PulseStep.MaxDamage;
+		const double PulseMaxUtil = PulseStep.MaxUtilization;
+		const double PulseThrust = Ship.GetLastAppliedThrustN();
+		bool bPulseDamageFinite = DamageArraysFinite();
+		AddInfo(FString::Printf(TEXT("RBTest:Flight:RB-D09 pulse thrust=%.0f N util=%.4f maxDamage=%.5f envMax=%.4f damaged=%d failed=%d struct=%d finite=%d"),
+			PulseThrust, PulseMaxUtil, PulseMaxDamage, PulseStep.MaxEnvelope, Ship.GetDamagedJointCount(),
+			PulseStep.FailedJointCount, Ship.bStructuralFailure ? 1 : 0, bPulseDamageFinite ? 1 : 0));
+		TestTrue(TEXT("Engine produces the target overload thrust"), PulseThrust > MinJointStrengthN);
+		TestTrue(TEXT("Single-step pulse stays below InstantBreak utilization"), PulseMaxUtil > 1.0 && PulseMaxUtil < 2.0);
+		TestTrue(TEXT("Single-step pulse raises damage without failing the joint"),
+			PulseMaxDamage > 0.0 && PulseMaxDamage < 0.25 && Ship.GetDamagedJointCount() >= 1);
+		TestTrue(TEXT("Single-step pulse does not fracture the hull"),
+			!Ship.bStructuralFailure && PulseStep.NewlyFailedJoints.IsEmpty() && PulseStep.FailedJointCount == 0);
+		TestTrue(TEXT("Pulse damage values stay finite and non-negative"), bPulseDamageFinite);
+		const TArray<double> DamageAfterPulse = Ship.CaptureJointDamageArray();
+		for (int32 CoastStep = 0; CoastStep < 60; ++CoastStep)
+		{
+			AdvanceOneStep();
+		}
+		const TArray<double> DamageAfterCoast = Ship.CaptureJointDamageArray();
+		bool bDamageMonotonic = DamageAfterCoast.Num() == DamageAfterPulse.Num();
+		double MaxDamageAfterCoast = 0.0;
+		for (int32 Index = 0; Index < DamageAfterPulse.Num() && Index < DamageAfterCoast.Num(); ++Index)
+		{
+			bDamageMonotonic = bDamageMonotonic && DamageAfterCoast[Index] + 1.0e-12 >= DamageAfterPulse[Index];
+			MaxDamageAfterCoast = FMath::Max(MaxDamageAfterCoast, DamageAfterCoast[Index]);
+		}
+		AddInfo(FString::Printf(TEXT("RBTest:Flight:RB-D09 coast struct=%d maxDamage=%.5f monotonic=%d damaged=%d"),
+			Ship.bStructuralFailure ? 1 : 0, MaxDamageAfterCoast, bDamageMonotonic ? 1 : 0, Ship.GetDamagedJointCount()));
+		TestTrue(TEXT("Unloaded pulse damage does not heal or fracture"),
+			!Ship.bStructuralFailure && bDamageMonotonic && MaxDamageAfterCoast < 1.0);
+
+		// 2) Sustained overload crosses the time window and fractures the hull.
+		ResetPhase();
+		Ship.SetPilotThrottle(1.0);
+		int32 FailureStep = -1;
+		for (int32 StepIndex = 1; StepIndex <= 240; ++StepIndex)
+		{
+			AdvanceOneStep();
+			if (Ship.bStructuralFailure)
+			{
+				FailureStep = StepIndex;
+				break;
+			}
+		}
+		Ship.CutThrottle();
+		const CosmDamage::FCosmDamageStepResult SustainedStep = Ship.GetLastJointDamageStep();
+		const bool bSplitErrorOk = Ship.GetLastSplitError().IsSet() && Ship.GetLastSplitError().GetValue() <= 1.0e-8;
+		const bool bSustainedDamageFinite = DamageArraysFinite();
+		const FVector SustainedPos = Ship.GetUniversePosMeters();
+		const FVector SustainedVel = Ship.GetUniverseVelMps();
+		AddInfo(FString::Printf(TEXT("RBTest:Flight:RB-D09 sustained failStep=%d util=%.4f maxDamage=%.4f failedJoints=%d detached=%d splitErr=%d damageFinite=%d finite=%d"),
+			FailureStep, SustainedStep.MaxUtilization, SustainedStep.MaxDamage, SustainedStep.FailedJointCount,
+			Ship.GetLastDetachedVesselCount(), bSplitErrorOk ? 1 : 0, bSustainedDamageFinite ? 1 : 0,
+			(!SustainedPos.ContainsNaN() && !SustainedVel.ContainsNaN()) ? 1 : 0));
+		TestTrue(TEXT("Sustained overload fractures the hull after more than one step"),
+			FailureStep > 1 && FailureStep <= 240);
+		TestTrue(TEXT("Sustained fracture conserves mass/momentum (<=1e-8)"), bSplitErrorOk);
+		TestTrue(TEXT("Sustained fracture reports failed joints"),
+			SustainedStep.FailedJointCount > 0 || Ship.GetLastFractureJointCount() > 0 || Ship.GetLastDetachedVesselCount() > 0);
+		TestTrue(TEXT("Sustained fracture state stays finite and damage valid"),
+			bSustainedDamageFinite && !SustainedPos.ContainsNaN() && !SustainedVel.ContainsNaN());
+
+		// 3) DamageWindow=0 rollback: the same first overloaded step fractures immediately.
+		if (DamageWindowCvar) { DamageWindowCvar->Set(0, ECVF_SetByCode); }
+		ResetPhase();
+		Ship.SetPilotThrottle(1.0);
+		AdvanceOneStep();
+		Ship.CutThrottle();
+		const bool bLegacySplitOk = Ship.GetLastSplitError().IsSet() && Ship.GetLastSplitError().GetValue() <= 1.0e-8;
+		AddInfo(FString::Printf(TEXT("RBTest:Flight:RB-D09 rollback fail=%d splitErr=%d finite=%d"),
+			Ship.bStructuralFailure ? 1 : 0, bLegacySplitOk ? 1 : 0, DamageArraysFinite() ? 1 : 0));
+		TestTrue(TEXT("DamageWindow=0 fractures immediately on the first overloaded step"), Ship.bStructuralFailure);
+		TestTrue(TEXT("DamageWindow=0 fracture conserves mass/momentum (<=1e-8)"), bLegacySplitOk);
+		TestTrue(TEXT("DamageWindow=0 fracture leaves finite non-negative damage"), DamageArraysFinite());
+		if (DamageWindowCvar) { DamageWindowCvar->Set(PreviousDamageWindow, ECVF_SetByCode); }
+		return true;
+	}, 30.0);
 	AddCommand(Scenario);
 	return true;
 }

@@ -3230,6 +3230,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		// Use the mass-property snapshot the step started with for the rotational
 		// update; fuel burn inside the step may already have refreshed the live
 		// mass/COM cache, which applies from the next step.
+		const FQuat AttitudeBeforeRotation = ManualBodyState.Attitude;
+		const FVector OmegaBeforeRotation = ManualBodyState.AngularVelocityLocalRadPerSec;
 		const FVector LatestCenterLocalM = ManualBodyState.CenterOfMassLocalM;
 		const FCosmInertiaTensor LatestInertiaLocal = ManualBodyState.InertiaLocalKgM2;
 		const FCosmInertiaTensor LatestInverseInertiaLocal = ManualBodyState.InverseInertiaLocalKgM2;
@@ -3237,6 +3239,19 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		ManualBodyState.InertiaLocalKgM2 = StepInertiaLocal;
 		ManualBodyState.InverseInertiaLocalKgM2 = StepInverseInertiaLocal;
 		ManualBodyState.AdvanceRotation(StepTotals.TorqueNm, bApplyAeroDamping, SimSeconds);
+		if (!StepCenterLocalM.IsNearlyZero())
+		{
+			// LinearVelocityMps is the reference-origin velocity. Translation
+			// added the COM force impulse, so remove the change of the w x c
+			// offset velocity caused by this step's angular impulse; otherwise
+			// an offset COM behind an RCS/thrust torque would gain spurious
+			// extra COM velocity (momentum theorem: dv_com = J/m).
+			const FVector OffsetVelocityBefore = AttitudeBeforeRotation.RotateVector(
+				FVector::CrossProduct(OmegaBeforeRotation, StepCenterLocalM));
+			const FVector OffsetVelocityAfter = ManualBodyState.Attitude.RotateVector(
+				FVector::CrossProduct(ManualBodyState.AngularVelocityLocalRadPerSec, StepCenterLocalM));
+			RelVelMps += OffsetVelocityBefore - OffsetVelocityAfter;
+		}
 		ManualBodyState.CenterOfMassLocalM = LatestCenterLocalM;
 		ManualBodyState.InertiaLocalKgM2 = LatestInertiaLocal;
 		ManualBodyState.InverseInertiaLocalKgM2 = LatestInverseInertiaLocal;

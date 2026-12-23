@@ -384,6 +384,12 @@ public:
 	FQuat GetPhysicsAttitude() const;
 	/** Nose (+Z body-local) direction from GetPhysicsAttitude(). */
 	FVector GetPhysicsUpVector() const;
+	/** Read-only fixed-step render interpolation state (for analytics/tests). */
+	double GetManualRenderAlpha() const { return ManualRenderAlpha; }
+	FVector GetManualPreviousRelPosM() const { return PrevManualRelPosM; }
+	FQuat GetManualPreviousAttitude() const { return PrevManualAttitude; }
+	FVector GetManualRelPosM() const { return ManualBodyState.PositionM; }
+	FQuat GetManualAttitude() const { return ManualBodyState.Attitude; }
 
 	/** Body-relative velocity used by saves, handoff and separation recoil. */
 	void AddBodyRelativeVelocity(const FVector& DeltaRelMps);

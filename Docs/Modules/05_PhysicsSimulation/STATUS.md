@@ -41,6 +41,7 @@
 | 构建 | 通过 |
 | 轨道自动化 | 7/7 PASS，含转移窗口、停泊逃逸及轨道轮廓 |
 | 刚体纯核心（T1） | 新增 10 项 PASS；编辑器 223/223、Baseline+Flight 68/68、RenderedGame 3/3、ManualScale 1/1、smoke/Monitor PASS（[T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md)） |
+| 刚体玩法集成（T2） | 新增 6 项 PASS（真实 `AVessel` 固定步渲染/发射台共转/损伤时间窗/RCS 点冲量/旧档与坏档/交接+rebase+183 天滑行）；编辑器 223/223、Baseline+Flight 74/74、RenderedGame 3/3、ManualScale 1/1、三条回滚线 PASS（[T2 验证](../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md)） |
 | Warp policy 自动化 | 4/4 PASS（地面/大气/太空/再入保护） |
 | 自动转移 smoke | PASS（Dustmoon，phase 1） |
 | 手工再入/着陆 | 可用；未做完整回归 |

@@ -1118,4 +1118,285 @@ bool FCosmCoastForecast::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmLaunchPadCoRotationTest, "CosmFoundry.Flight.LaunchPadCoRotation", GameplayFlags)
+bool FCosmLaunchPadCoRotationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FPadPhase
+	{
+		bool bRotationOn = true;
+		TSharedPtr<int32> Contacts = MakeShared<int32>(0);
+		double StartSec = 0.0;
+		int32 Frames = 0;
+		bool bHaveFirst = false;
+		FVector FirstOffsetCm = FVector::ZeroVector;
+		FVector PrevOffsetCm = FVector::ZeroVector;
+		double MaxDriftCm = 0.0;
+		double MaxStepCm = 0.0;
+		int32 RebaseBefore = 0;
+		bool bTriggered = false;
+		bool bRebaseSeen = false;
+		double TriggerElapsed = 0.0;
+		double RebaseSeenElapsed = 0.0;
+		int32 RebaseSeenCount = 0;
+		double RebaseSeenStateSec = 0.0;
+		double MaxSurfaceRelMps = 0.0;
+		int32 MaxSupportRows = 0;
+	};
+	auto OnData = MakeShared<FPadPhase>();
+	OnData->bRotationOn = true;
+	auto OffData = MakeShared<FPadPhase>();
+	OffData->bRotationOn = false;
+	auto OffWaitFrames = MakeShared<int32>(-1);
+
+	IConsoleVariable* RotationCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.PlanetRotation"));
+	IConsoleVariable* ThresholdCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.Origin.NearGroundThresholdM"));
+	const int32 PreviousRotation = RotationCvar ? RotationCvar->GetInt() : 1;
+	const float PreviousThreshold = ThresholdCvar ? ThresholdCvar->GetFloat() : 3000.0f;
+
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->SetCleanup([RotationCvar, ThresholdCvar, PreviousRotation, PreviousThreshold]()
+	{
+		if (RotationCvar) { RotationCvar->Set(PreviousRotation, ECVF_SetByCode); }
+		if (ThresholdCvar) { ThresholdCvar->Set(PreviousThreshold, ECVF_SetByCode); }
+	});
+
+	auto SetupPhase = [this](const TSharedRef<FPadPhase>& Data, ACosmPlayerController& Controller) -> bool
+	{
+		UWorld* WorldPtr = Controller.GetWorld();
+		if (!WorldPtr) { return false; }
+		UWorld& World = *WorldPtr;
+		auto* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		if (!Vab || (!Vab->HasHangar() && !Vab->PlaceSunlitEquatorBase())) { return false; }
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home)) { return true; }
+		FVector Pad, Up, Forward;
+		if (!Vab->GetBasePadWorld(Pad, Up, Forward)) { return false; }
+		const auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+		UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		if (!Planet || !Origin) { return false; }
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const FVector Rel = Origin->ToUniverseM(Pad) - Home.UniPosM;
+		FCosmSurfaceSample Contact;
+		if (!CosmFlightSurface::SampleContact(*Planet, Home.Handle, Home.UniverseTimeSec, Rel, Contact))
+		{
+			return false;
+		}
+		const FVector Position = Rel.GetSafeNormal() * (Contact.DatumRadiusM + Contact.GetSurfaceHeightM()
+			+ Ship.GetGroundContactClearanceM() + 0.04);
+		const FVector Spin = UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(&World, Home.Handle);
+		Ship.CutThrottle();
+		Ship.StopRcs();
+		Ship.SetSasMode(0);
+		Ship.SetAutomationCommand({});
+		auto Steering = Ship.CaptureSteeringState();
+		Steering.Throttle = 0.0;
+		Steering.SasMode = 0;
+		Steering.ManualAngularVelocityLocalRad = FVector::ZeroVector;
+		Steering.GuidanceDirection = FVector::ZeroVector;
+		Steering.GuidanceThrottleAxis = 0.0f;
+		Steering.GuidanceThrottleTarget.Reset();
+		Steering.GuidanceAlignmentAxis = FVector::ZeroVector;
+		Steering.RcsTranslation = FVector::ZeroVector;
+		Steering.RcsRemainingSec = 0.0;
+		Ship.RestoreSteeringState(Steering);
+		Ship.SetLandedSleep(false);
+		Ship.SetBodyRelativeState(Home.Handle, Position, FVector::CrossProduct(Spin, Position) - Up * 0.15);
+		Ship.AlignToLaunchPad(Up, Forward);
+		AddInfo(FString::Printf(TEXT("RBTest:Flight:RB-T10 setup rotation=%d struct=%d impact=%d damaged=%d"),
+			Data->bRotationOn ? 1 : 0, Ship.bStructuralFailure ? 1 : 0,
+			Ship.HasImpactDamage() ? 1 : 0, Ship.GetDamagedJointCount()));
+		Data->Contacts = MakeShared<int32>(0);
+		TSharedPtr<int32> ContactCounter = Data->Contacts;
+		Ship.OnTerrainContact.AddLambda([ContactCounter](AVessel&, FCosmBodyHandle, const FVector&, const FVector&)
+		{
+			++(*ContactCounter);
+		});
+		Data->StartSec = Ship.GetStateUniverseTimeSec();
+		Data->Frames = 0;
+		Data->bHaveFirst = false;
+		Data->MaxDriftCm = 0.0;
+		Data->MaxStepCm = 0.0;
+		Data->bTriggered = false;
+		Data->bRebaseSeen = false;
+		Data->MaxSurfaceRelMps = 0.0;
+		Data->MaxSupportRows = 0;
+		return true;
+	};
+
+	auto ProcessPhase = [this](const TSharedRef<FPadPhase>& Data, ACosmPlayerController& Controller) -> bool
+	{
+		UWorld* WorldPtr = Controller.GetWorld();
+		if (!WorldPtr) { return false; }
+		UWorld& World = *WorldPtr;
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		auto* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		if (!Vab || !Origin) { return false; }
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home)) { return true; }
+		FVector Pad, Up, Forward;
+		if (!Vab->GetBasePadWorld(Pad, Up, Forward)) { return false; }
+		const double Elapsed = Ship.GetStateUniverseTimeSec() - Data->StartSec;
+		if (Elapsed >= 2.0)
+		{
+			const FVector OffsetCm = FRotationMatrix::MakeFromXZ(Forward, Up).InverseTransformVector(Ship.GetActorLocation() - Pad);
+			if (!Data->bHaveFirst)
+			{
+				Data->FirstOffsetCm = OffsetCm;
+				Data->PrevOffsetCm = OffsetCm;
+				Data->bHaveFirst = true;
+			}
+			else
+			{
+				Data->MaxStepCm = FMath::Max(Data->MaxStepCm, FVector::Dist(OffsetCm, Data->PrevOffsetCm));
+				Data->PrevOffsetCm = OffsetCm;
+			}
+			Data->MaxDriftCm = FMath::Max(Data->MaxDriftCm, FVector::Dist(OffsetCm, Data->FirstOffsetCm));
+			++Data->Frames;
+
+			FVector RelPosM, RelVelMps;
+			if (Ship.GetBodyRelativeState(Home.Handle, RelPosM, RelVelMps))
+			{
+				const FVector Spin = UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(&World, Home.Handle);
+				const FVector SurfaceVel = FVector::CrossProduct(Spin, RelPosM);
+				Data->MaxSurfaceRelMps = FMath::Max(Data->MaxSurfaceRelMps, (RelVelMps - SurfaceVel).Size());
+			}
+			int32 SupportRows = 0;
+			for (const CosmStructure::FCosmPartForceRecord& Row : Ship.GetStepForceRecords())
+			{
+				if ((Row.Source == CosmStructure::ECosmLoadSource::Contact || Row.Source == CosmStructure::ECosmLoadSource::Gear)
+					&& Row.ForceLocalN.SizeSquared() > 1.0e-12)
+				{
+					++SupportRows;
+				}
+			}
+			Data->MaxSupportRows = FMath::Max(Data->MaxSupportRows, SupportRows);
+		}
+
+		if (Elapsed < 4.0) { return false; }
+		if (!Data->bTriggered)
+		{
+			Data->RebaseBefore = Origin->GetRebaseCount();
+			Origin->SetFocusActor(&Ship);
+			Origin->SetRebaseEnabled(true);
+			// Offset the universe mapping so the settled focus is 80 km from the
+			// world origin; the next ticks perform one real ApplyRebase.
+			Origin->InitializeOriginAt(Origin->GetUniverseOriginM() - FVector(80000.0, 0.0, 0.0));
+			Data->bTriggered = true;
+			Data->TriggerElapsed = Elapsed;
+			return false;
+		}
+		const int32 RebaseNow = Origin->GetRebaseCount();
+		if (!Data->bRebaseSeen)
+		{
+			if (RebaseNow > Data->RebaseBefore)
+			{
+				Data->bRebaseSeen = true;
+				Data->RebaseSeenElapsed = Elapsed;
+				Data->RebaseSeenCount = RebaseNow;
+				Data->RebaseSeenStateSec = Ship.GetStateUniverseTimeSec();
+			}
+			else if (Elapsed - Data->TriggerElapsed > 2.0)
+			{
+				AddError(TEXT("Pad origin rebase did not trigger within 2 s"));
+				return true;
+			}
+			else
+			{
+				return false;
+			}
+		}
+		if (Elapsed < Data->RebaseSeenElapsed + 0.5) { return false; }
+
+		FCosmBodyInfo RestCheck;
+		auto* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		const bool bRestBody = Orbit && Orbit->GetBodyInfoAtTime(Ship.GetVelocityReferenceBody(),
+			Ship.GetStateUniverseTimeSec(), RestCheck);
+		const bool bResting = bRestBody && Ship.IsRestingOnGround(RestCheck);
+		const TOptional<FVector> LastSurface = Ship.GetLastSurfaceContactMps();
+		AddInfo(FString::Printf(TEXT("RBTest:Flight:RB-T10 rotation=%d frames=%d drift=%.4f cm maxStep=%.4f cm rebase=%d->%d contacts=%d supportRows=%d surfaceRel=%.5f m/s resting=%d impact=%d struct=%d lastSurface=%d"),
+			Data->bRotationOn ? 1 : 0, Data->Frames, Data->MaxDriftCm, Data->MaxStepCm,
+			Data->RebaseBefore, Origin->GetRebaseCount(), *Data->Contacts, Data->MaxSupportRows, Data->MaxSurfaceRelMps,
+			bResting ? 1 : 0, Ship.HasImpactDamage() ? 1 : 0, Ship.bStructuralFailure ? 1 : 0,
+			LastSurface.IsSet() ? 1 : 0));
+		TestEqual(TEXT("Pad rebase increments the origin counter exactly once"),
+			Origin->GetRebaseCount(), Data->RebaseBefore + 1);
+		TestTrue(TEXT("Settled hull stays within one centimetre of its pad position"), Data->MaxDriftCm < 1.0);
+		TestTrue(TEXT("One continuous contact with the pad"), *Data->Contacts == 1);
+		TestTrue(TEXT("Pad-surface relative velocity settles near zero"), Data->MaxSurfaceRelMps < 0.05);
+		TestTrue(TEXT("No duplicate contact/gear support rows"), Data->MaxSupportRows <= 1);
+		TestTrue(TEXT("Settled hull remains recoverable without structural failure"),
+			CosmFlightSurface::CanRecover(Ship) && !Ship.bStructuralFailure);
+		return true;
+	};
+
+	Scenario->AddStep(TEXT("settling on the rotating launch pad"), [this, RotationCvar, ThresholdCvar, SetupPhase, OnData](ACosmPlayerController& Controller)
+	{
+		if (RotationCvar) { RotationCvar->Set(1, ECVF_SetByCode); }
+		if (ThresholdCvar) { ThresholdCvar->Set(1000.0f, ECVF_SetByCode); }
+		return SetupPhase(OnData, Controller);
+	});
+	Scenario->AddStep(TEXT("four seconds, one origin rebase and velocity audit with planet rotation on"),
+		[ProcessPhase, OnData](ACosmPlayerController& Controller)
+	{
+		return ProcessPhase(OnData, Controller);
+	});
+	Scenario->AddStep(TEXT("switching planet rotation off and waiting for scene refresh"),
+		[this, RotationCvar, OffWaitFrames, SetupPhase, OffData](ACosmPlayerController& Controller)
+	{
+		if (*OffWaitFrames < 0)
+		{
+			// Park the hull clear of the surface before switching spin off so
+			// the old co-rotating inertial velocity cannot turn into a crash
+			// during the scene refresh frames; the next phase re-seats it.
+			UWorld* WorldPtr = Controller.GetWorld();
+			auto* Ship = Cast<AVessel>(Controller.GetPawn());
+			FCosmBodyInfo Home;
+			if (WorldPtr && Ship && GetHomeBody(*this, *WorldPtr, Home))
+			{
+				FVector RelPos, RelVel;
+				if (Ship->GetBodyRelativeState(Home.Handle, RelPos, RelVel))
+				{
+					auto Steering = Ship->CaptureSteeringState();
+					Steering.Throttle = 0.0;
+					Steering.SasMode = 0;
+					Steering.ManualAngularVelocityLocalRad = FVector::ZeroVector;
+					Steering.GuidanceDirection = FVector::ZeroVector;
+					Steering.GuidanceThrottleAxis = 0.0f;
+					Steering.GuidanceThrottleTarget.Reset();
+					Steering.GuidanceAlignmentAxis = FVector::ZeroVector;
+					Steering.RcsTranslation = FVector::ZeroVector;
+					Steering.RcsRemainingSec = 0.0;
+					Ship->RestoreSteeringState(Steering);
+					Ship->SetLandedSleep(false);
+					// Park well above the atmosphere so the inertial velocity reset
+					// cannot drive aero loads during the spin-off refresh frames.
+					const FVector ParkPos = RelPos.GetSafeNormal()
+						* (Home.SurfaceRadiusM + Home.AtmosphereTopM + 100000.0);
+					Ship->SetBodyRelativeState(Home.Handle, ParkPos, FVector::ZeroVector);
+					AddInfo(FString::Printf(TEXT("RBTest:Flight:RB-T10 transitionPark struct=%d impact=%d damaged=%d"),
+						Ship->bStructuralFailure ? 1 : 0, Ship->HasImpactDamage() ? 1 : 0,
+						Ship->GetDamagedJointCount()));
+				}
+			}
+			if (RotationCvar) { RotationCvar->Set(0, ECVF_SetByCode); }
+			*OffWaitFrames = 5;
+		}
+		if (*OffWaitFrames > 0)
+		{
+			--(*OffWaitFrames);
+			return false;
+		}
+		return SetupPhase(OffData, Controller);
+	});
+	Scenario->AddStep(TEXT("four seconds, one origin rebase and velocity audit with planet rotation off"),
+		[ProcessPhase, OffData](ACosmPlayerController& Controller)
+	{
+		return ProcessPhase(OffData, Controller);
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 #endif
