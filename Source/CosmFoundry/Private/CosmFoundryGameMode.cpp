@@ -5,6 +5,7 @@
 #include "CosmContentCatalog.h"
 
 #include "CosmArchTrace.h"
+#include "Lab/CosmRigidBodyLab.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -219,6 +220,12 @@ void ACosmFoundryGameMode::BeginPlay()
 					Origin->InitializeOriginAt(DemoVessel->GetUniversePosMeters());
 				}
 			}
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("CosmRigidBodyLab")))
+		{
+			FString Station;
+			FParse::Value(FCommandLine::Get(), TEXT("CosmRigidBodyLabStation="), Station);
+			ACosmRigidBodyLab::FindOrSpawn(World, Station);
 		}
 	}
 }

@@ -1,7 +1,7 @@
 # 刚体物理测试与 Rigid Body Lab 设计（2026-12-23）
 
-> 状态：T0 设计已完成（`fce28fc`）；T1 纯核心补洞与 T2 玩法集成测试已实现并验证（2026-12-24）；T3–T4 待实施。S24–S27 实现与既有回归已完成并推送至 `05e7651`。
-> 关联：[刚体物理方案](../Refactor/RIGID_BODY_PHYSICS_PLAN_2026-12-23.md) · [耦合审计](../Refactor/RIGID_BODY_COUPLING_AUDIT_2026-12-23.md) · [S24 验证](../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md) · [S25 验证](../Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md) · [S26 验证](../Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md) · [S27 验证](../Verification/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE_2026-12-23.md) · [T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) · [T2 验证](../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md)
+> 状态：T0 设计已完成（`fce28fc`）；T1 纯核心补洞、T2 玩法集成测试与 T3 Rigid Body Lab 已实现并验证（2026-12-24）；T4 待实施。S24–S27 实现与既有回归已完成并推送至 `05e7651`。
+> 关联：[刚体物理方案](../Refactor/RIGID_BODY_PHYSICS_PLAN_2026-12-23.md) · [耦合审计](../Refactor/RIGID_BODY_COUPLING_AUDIT_2026-12-23.md) · [S24 验证](../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md) · [S25 验证](../Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md) · [S26 验证](../Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md) · [S27 验证](../Verification/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE_2026-12-23.md) · [T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) · [T2 验证](../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md) · [T3 验证](../Verification/T3_RIGID_BODY_LAB_2026-12-24.md)
 
 ## 1. 目标与边界
 
@@ -209,7 +209,7 @@
 | T0（本轮） | 设计文档、覆盖盘点、缺口、容差与 Lab 规格 | 本文档 + `Docs/README.md` 链接 | 文档评审通过 |
 | T1（已完成，2026-12-24） | RB-T08 插值纯函数、RB-C08/C09/C10、RB-M15..M20 | `CosmRigidBody.h/.cpp`（仅新增插值函数）、`CosmMultibody.h/.cpp`（仅新增接触反力账本字段与统计）、`CosmContactSolverTest.cpp`、`CosmMultibodyTest.cpp`、`CosmRigidBodyTest.cpp` | L0 全测通过；Editor 223/223 全量通过；Baseline+Flight 68/68、RenderedGame 3/3、ManualScale 1/1、smoke/Monitor PASS；见 [T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) |
 | T2（已完成，2026-12-24） | RB-T09/T10、RB-D09..D12 | `CosmRigidBodyGameplayTests.cpp`、`CosmS27FlightTests.cpp`/`CosmHullDamageTests.cpp`/`CosmLandingGuidanceTests.cpp` 新增场景；`AVessel` 只读渲染状态 getter 与 legacy 非零 COM 自由飞行动量一致性校正（API 只增不改） | Baseline+Flight 74/74 全量通过；Editor 223/223、RenderedGame 3/3、ManualScale 1/1、smoke/Monitor PASS；三条回滚线 `FixedStep=0` 2/2、`Solver=0` 2/2、`DamageWindow=0` 4/4；见 [T2 验证](../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md) |
-| T3（Rigid Body Lab） | `ACosmRigidBodyLab` 场景/站点/HUD/开关、`CosmFoundry.Rendered.RigidBodyLab`、`RunRigidBodyLab.ps1`、截图 | `Source/CosmFoundry/Private/Lab/CosmRigidBodyLab.*`、测试文件、脚本、后续验证文档与截图 | 渲染测试 PASS；手动 Lab 检查清单通过；`ManualScale` 无回归 |
+| T3（已完成，2026-12-24） | `ACosmRigidBodyLab` 九站点/固定相机/HUD/开关、`CosmFoundry.Rendered.RigidBodyLab`、`RunRigidBodyLab.ps1`、截图 | `Source/CosmFoundry/Private/Lab/CosmRigidBodyLab.*`、`CosmRigidBodyLabTests.cpp`、`RunRigidBodyLab.ps1`、验证文档与截图样例 | Lab 九站点 9/9 PASS、9 张截图落盘；`RunRigidBodyLab.ps1` 核心 77/77 + 渲染 1/1；Editor 223/223、Baseline+Flight 74/74、RenderedGame 4/4、ManualScale 1/1、smoke/Monitor PASS；见 [T3 验证](../Verification/T3_RIGID_BODY_LAB_2026-12-24.md) |
 | T4（性能/回滚矩阵） | RB-P02 后台 Swarm 无求解断言；统一回滚脚本/矩阵；更新 `TESTS.md`/`STATUS.md` 与性能报告 | 新性能命令/报告 CSV、回滚脚本、验证文档 | 20/100/500 纯核心 + ManualScale + 10k 后台指标；全部既有回归/回滚 PASS |
 
 **每阶段提交要求**：代码、测试、`Docs/Verification/` 新验证记录、对应模块 `STATUS/TESTS` 更新；推送全部活跃分支并更新 `main`（与 S24–S27 流程一致）。
