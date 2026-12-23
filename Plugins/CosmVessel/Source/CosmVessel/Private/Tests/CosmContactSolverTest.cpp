@@ -12,7 +12,7 @@
 
 namespace
 {
-	FCosmVesselRigidBodyState MakeSphereBody(double MassKg, double RadiusM, const FVector& PositionM, const FVector& VelocityMps = FVector::ZeroVector)
+	FCosmVesselRigidBodyState MakeContactTestSphereBody(double MassKg, double RadiusM, const FVector& PositionM, const FVector& VelocityMps = FVector::ZeroVector)
 	{
 		FCosmVesselRigidBodyState Body;
 		Body.MassKg = MassKg;
@@ -25,7 +25,7 @@ namespace
 		return Body;
 	}
 
-	FCosmVesselRigidBodyState MakeBoxBody(double MassKg, const FVector& HalfExtentM, const FVector& PositionM, const FQuat& Attitude = FQuat::Identity)
+	FCosmVesselRigidBodyState MakeContactTestBoxBody(double MassKg, const FVector& HalfExtentM, const FVector& PositionM, const FQuat& Attitude = FQuat::Identity)
 	{
 		FCosmVesselRigidBodyState Body;
 		Body.MassKg = MassKg;
@@ -165,7 +165,7 @@ bool FCosmContactRestitutionTest::RunTest(const FString& Parameters)
 
 		FCosmContactMaterial LocalMaterial = Material;
 		LocalMaterial.Restitution = Restitution;
-		FCosmVesselRigidBodyState Body = MakeSphereBody(MassKg, RadiusM, FVector(0.0, 0.0, RadiusM - 0.01), FVector(0.0, 0.0, IncomingMps));
+		FCosmVesselRigidBodyState Body = MakeContactTestSphereBody(MassKg, RadiusM, FVector(0.0, 0.0, RadiusM - 0.01), FVector(0.0, 0.0, IncomingMps));
 		TArray<FCosmVesselRigidBodyState*> Bodies{ &Body };
 		TArray<FCosmContactManifold> Manifolds;
 		Manifolds.Add(CosmContact::MakeSpherePlaneManifold(0, Body.PositionM, Body.Attitude, RadiusM, Plane, LocalMaterial));
@@ -213,7 +213,7 @@ bool FCosmContactInclineFrictionTest::RunTest(const FString& Parameters)
 		const FVector Normal = FVector(FMath::Sin(AngleRad), 0.0, FMath::Cos(AngleRad));
 		const FVector Downhill = FVector(FMath::Cos(AngleRad), 0.0, -FMath::Sin(AngleRad));
 		const FQuat Attitude(FVector::RightVector, AngleRad);
-		FCosmVesselRigidBodyState Body = MakeBoxBody(MassKg, HalfExtent, Normal * HalfExtent.Z, Attitude);
+		FCosmVesselRigidBodyState Body = MakeContactTestBoxBody(MassKg, HalfExtent, Normal * HalfExtent.Z, Attitude);
 		const FVector InitialCenter = Body.GetCenterOfMassPositionM();
 
 		FCosmContactMaterial Material;
@@ -280,8 +280,8 @@ bool FCosmContactSphereStackTest::RunTest(const FString& Parameters)
 	const FCosmContactMaterial Material = HardMaterial(0.8, 0.0);
 	const FCosmPlane Plane{FVector::UpVector, 0.0};
 
-	FCosmVesselRigidBodyState Bottom = MakeSphereBody(4.0, RadiusM, FVector(0.0, 0.0, RadiusM));
-	FCosmVesselRigidBodyState Top = MakeSphereBody(1.0, RadiusM, FVector(0.0, 0.0, 3.0 * RadiusM));
+	FCosmVesselRigidBodyState Bottom = MakeContactTestSphereBody(4.0, RadiusM, FVector(0.0, 0.0, RadiusM));
+	FCosmVesselRigidBodyState Top = MakeContactTestSphereBody(1.0, RadiusM, FVector(0.0, 0.0, 3.0 * RadiusM));
 	TArray<FCosmVesselRigidBodyState*> Bodies{ &Bottom, &Top };
 
 	FCosmConstraintSolver Solver;
@@ -445,7 +445,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSampledFootTest, "CosmFoundry.Contact.Samp
 bool FCosmSampledFootTest::RunTest(const FString& Parameters)
 {
 	const FVector Drift(0, 100, 0);
-	auto Body = MakeSphereBody(1000, 1, FVector::ZeroVector, Drift);
+	auto Body = MakeContactTestSphereBody(1000, 1, FVector::ZeroVector, Drift);
 	FCosmContactManifold Feet;
 	Feet.BodyA = 0;
 	Feet.Material.StiffnessNPerM = 30000;
@@ -496,7 +496,7 @@ bool FCosmContactSoftEquilibriumNgsTest::RunTest(const FString& Parameters)
 
 	// Soft single-DOF equilibrium: implicit spring/damper settles at delta = mg/k.
 	{
-		FCosmVesselRigidBodyState Body = MakeSphereBody(MassKg, 0.1, FVector::ZeroVector);
+		FCosmVesselRigidBodyState Body = MakeContactTestSphereBody(MassKg, 0.1, FVector::ZeroVector);
 		// Use a point anchor at the reference origin so the expected penetration
 		// is directly g / (k/m), independent of the sphere radius.
 		Body.CenterOfMassLocalM = FVector::ZeroVector;
@@ -545,7 +545,7 @@ bool FCosmContactSoftEquilibriumNgsTest::RunTest(const FString& Parameters)
 	// physical velocity (split-impulse style).
 	{
 		const double InitialPenetration = 0.05;
-		FCosmVesselRigidBodyState Body = MakeSphereBody(MassKg, 0.1, FVector(0.0, 0.0, -InitialPenetration));
+		FCosmVesselRigidBodyState Body = MakeContactTestSphereBody(MassKg, 0.1, FVector(0.0, 0.0, -InitialPenetration));
 		Body.CenterOfMassLocalM = FVector::ZeroVector;
 		FCosmContactManifold Contact;
 		Contact.BodyA = 0;
@@ -588,8 +588,8 @@ bool FCosmContactSoftEquilibriumNgsTest::RunTest(const FString& Parameters)
 	// offset anchors close relative anchor velocity under linear rows and close
 	// relative angular velocity under angular rows.
 	{
-		FCosmVesselRigidBodyState A = MakeSphereBody(2.0, 0.5, FVector(-1.0, 0.0, 0.0), FVector(0.0, 2.0, 0.0));
-		FCosmVesselRigidBodyState B = MakeSphereBody(1.0, 0.5, FVector(1.0, 0.0, 0.0), FVector(0.0, -1.0, 0.0));
+		FCosmVesselRigidBodyState A = MakeContactTestSphereBody(2.0, 0.5, FVector(-1.0, 0.0, 0.0), FVector(0.0, 2.0, 0.0));
+		FCosmVesselRigidBodyState B = MakeContactTestSphereBody(1.0, 0.5, FVector(1.0, 0.0, 0.0), FVector(0.0, -1.0, 0.0));
 		TArray<FCosmVesselRigidBodyState*> Bodies{ &A, &B };
 		TArray<FCosmConstraintRow> Rows;
 		CosmAddFixedJointRows(Rows, 0, 1, FVector(1.0, 0.0, 0.0), FVector(-1.0, 0.0, 0.0));
@@ -614,8 +614,8 @@ bool FCosmContactSoftEquilibriumNgsTest::RunTest(const FString& Parameters)
 			StepResult.MaxResidualMps < 1.0e-6);
 		TestTrue(TEXT("Fixed-joint rows keep post-step anchor drift small"), RelLinear.Size() < 0.05);
 
-		A = MakeSphereBody(2.0, 0.5, FVector::ZeroVector);
-		B = MakeSphereBody(1.0, 0.5, FVector::ZeroVector);
+		A = MakeContactTestSphereBody(2.0, 0.5, FVector::ZeroVector);
+		B = MakeContactTestSphereBody(1.0, 0.5, FVector::ZeroVector);
 		A.AngularVelocityLocalRadPerSec = FVector(0.0, 0.0, 0.5);
 		B.AngularVelocityLocalRadPerSec = FVector(0.0, 0.0, -0.5);
 		Bodies = { &A, &B };

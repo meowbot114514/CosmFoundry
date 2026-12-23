@@ -19,7 +19,7 @@
 namespace
 {
 	constexpr uint32 HexFormatVersion = 6;
-	constexpr uint32 SurfaceShadingVersion = 3;
+	constexpr uint32 SurfaceShadingVersion = 4;
 
 	FString SanitizeAssetName(const FString& Name)
 	{
@@ -371,21 +371,31 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 
 	// Bracket the shoreline in body axes. Always start from water so that
 	// neighbours traversing the same edge in reverse pick identical samples.
+	// Cache only within a cell to bound memory. Key and value are both wet-first.
+	TMap<FIntPoint, FIntPoint> CoastSamples;
 	auto CoastEdge = [&](int32 A, int32 B)
 	{
 		const bool bWetA = HexWeights[A].A != 0;
-		FVector Wet = HexMeshDirs[bWetA ? A : B];
-		FVector Dry = HexMeshDirs[bWetA ? B : A];
-		int32 WetIndex = bWetA ? A : B;
-		int32 DryIndex = bWetA ? B : A;
-		for (int32 I = 0; I < 3; ++I)
+		const FIntPoint Key = bWetA ? FIntPoint(A, B) : FIntPoint(B, A);
+		if (const FIntPoint* Cached = CoastSamples.Find(Key))
 		{
-			const FVector Mid = (Wet + Dry).GetSafeNormal();
-			if (Sampler.GetHeightMeters(Mid) < SeaLevel) { Wet = Mid; WetIndex = INDEX_NONE; }
-			else { Dry = Mid; DryIndex = INDEX_NONE; }
+			return bWetA ? *Cached : FIntPoint(Cached->Y, Cached->X);
 		}
-		if (WetIndex == INDEX_NONE) { WetIndex = AddDetailVertex(Wet); }
-		if (DryIndex == INDEX_NONE) { DryIndex = AddDetailVertex(Dry); }
+		// Keep copies: adding vertices can reallocate HexMeshDirs.
+		const FVector Wet = HexMeshDirs[Key.X];
+		const FVector Dry = HexMeshDirs[Key.Y];
+		auto At = [&](int32 K) { return FMath::Lerp(Wet, Dry, K / 8.0).GetSafeNormal(); };
+		int32 Lo = 0, Hi = 8;
+		while (Hi - Lo > 1)
+		{
+			const int32 Mid = (Lo + Hi) / 2;
+			if (Sampler.GetHeightMeters(At(Mid)) < SeaLevel) { Lo = Mid; }
+			else { Hi = Mid; }
+		}
+		// Avoid slivers at endpoints. Only central crossings need two new vertices.
+		const int32 WetIndex = Hi <= 3 ? Key.X : AddDetailVertex(At(Lo));
+		const int32 DryIndex = Lo >= 5 ? Key.Y : AddDetailVertex(At(Hi));
+		CoastSamples.Add(Key, FIntPoint(WetIndex, DryIndex));
 		return bWetA ? FIntPoint(WetIndex, DryIndex) : FIntPoint(DryIndex, WetIndex);
 	};
 	auto AddDetailTriangle = [&](int32 A, int32 B, int32 C)
@@ -407,6 +417,7 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 
 	for (const FCosmHexCell& Cell : HexCells)
 	{
+		CoastSamples.Reset();
 		const int32 CornerCount = Cell.Corners.Num();
 		if (CornerCount < 3)
 		{
@@ -439,7 +450,7 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 			{
 				for (int32 K = 0; K < Subdiv; ++K)
 				{
-					const int32 V = AddDetailVertex(FMath::Lerp(Cell.Corners[I], Cell.Corners[(I+1) % CornerCount], double(K) / Subdiv));
+					const int32 V = AddDetailVertex(FMath::Lerp(Cell.Corners[I], Cell.Corners[(I + 1) % CornerCount], double(K) / Subdiv));
 					if (V > First) { EmitTriangle(CenterVertex, V - 1, V); }
 				}
 			}
