@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmFlightContracts.h"
 #include "CosmTransferPlan.h"
 
 /** How a candidate trajectory was produced. */
@@ -96,9 +97,35 @@ struct FCosmTransferCandidate
 	double Score = 0.0;
 	double PlanMS = 0.0;
 
+	// ---- flight contract binding (Phase 0/2) ----
+	/** Common-contract plan id; matches Key so selections survive live refreshes. */
+	FString PlanId;
+	/** Monotonic planner solve version; increases every refresh. */
+	uint32 PlanVersion = 1;
+	/** Flight state version the candidate was computed from. */
+	uint64 SourceStateVersion = 0;
+	/** Marked when the source state changed, the last solve failed, or the user must replan. */
+	bool bStale = false;
+
 	bool IsFeasible() const
 	{
 		return Feasibility == ECosmTransferFeasibility::Ready
 			|| Feasibility == ECosmTransferFeasibility::Tight;
 	}
 };
+
+namespace CosmTransferCandidates
+{
+	/**
+	 * A candidate is stale when marked so (failed refresh) or when the vessel's
+	 * flight-state version no longer matches the version it was computed from.
+	 */
+	inline bool IsStale(const FCosmTransferCandidate& Candidate, uint64 CurrentStateVersion)
+	{
+		if (Candidate.bStale)
+		{
+			return true;
+		}
+		return Candidate.SourceStateVersion != 0 && CurrentStateVersion != Candidate.SourceStateVersion;
+	}
+}

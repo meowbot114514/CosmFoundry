@@ -584,6 +584,10 @@ public:
 	double GetTransferPlannerLastRefreshSec() const { return TransferPlannerLastRefreshSec; }
 	uint64 GetTransferPlannerRevision() const { return TransferPlannerRevision; }
 	bool IsTransferPlannerRefreshing() const { return bTransferPlannerRefreshing; }
+	/** True when at least one candidate is bound to an old state version or the last solve failed. */
+	bool HasStaleTransferCandidates() const;
+	/** Plan version of the latest successful solve (0 = none yet). */
+	uint32 GetTransferPlannerPlanVersion() const { return TransferPlannerPlanVersion; }
 	const FCosmTransferCandidate* GetSelectedTransferCandidate() const;
 	const FCosmTransferCandidate* FindTransferCandidate(const FString& Key) const;
 	bool SelectTransferCandidate(const FString& Key);
@@ -755,6 +759,8 @@ protected:
 	void CreateTransferPlannerWindow();
 	void RemoveTransferPlannerWindow();
 	void RefreshTransferCandidates();
+	/** Re-evaluate candidate staleness against the current flight-state version without re-solving. */
+	bool UpdateTransferCandidateValidity();
 	void TickTransferPlanner(float DeltaSeconds);
 	void ReconcileTransferSelection(
 		const TArray<FCosmTransferCandidate>& OldCandidates,
@@ -775,6 +781,7 @@ protected:
 	double TransferPlannerLastRefreshSec = -1000.0;
 	double TransferPlannerLastPlanMs = 0.0;
 	uint64 TransferPlannerRevision = 0;
+	uint32 TransferPlannerPlanVersion = 0;
 	bool bTransferPlannerRefreshing = false;
 
 	// ---- information visualization windows (six independent panels + F2 hub) ----

@@ -185,6 +185,28 @@ bool FCosmTransferCandidates::RunTest(const FString& Parameters)
 					&& C.TotalDeltaVMps > 0.0 && C.TransferDurationSec > 0.0
 					&& C.AvailableDeltaVMps > 0.0 && C.TargetSurfaceRadiusM > 0.0);
 			}));
+		TestFalse(TEXT("Every candidate carries a plan id/version and starts fresh"),
+			DustmoonCandidates.ContainsByPredicate([](const FCosmTransferCandidate& C)
+			{
+				return C.PlanId != C.Key || C.PlanVersion < 1 || C.bStale;
+			}));
+		{
+			TArray<FCosmTransferCandidate> Versioned;
+			Error.Reset();
+			TestTrue(TEXT("Versioned generation succeeds"),
+				CosmTransferPlanner::GenerateTransferCandidates(*Orbit, *Ship, Moon->Handle, Options, Versioned, &Error, 77, 9));
+			TestFalse(TEXT("Generated candidates bind the requested state version and plan version"),
+				Versioned.ContainsByPredicate([](const FCosmTransferCandidate& C)
+				{
+					return C.SourceStateVersion != 77 || C.PlanVersion != 9 || C.PlanId != C.Key || C.bStale;
+				}));
+			FCosmTransferCandidate Probe = Versioned.IsEmpty() ? FCosmTransferCandidate() : Versioned[0];
+			Probe.SourceStateVersion = 7;
+			TestFalse(TEXT("Candidate is fresh for its source state version"), CosmTransferCandidates::IsStale(Probe, 7));
+			TestTrue(TEXT("Candidate turns stale after the state version changes"), CosmTransferCandidates::IsStale(Probe, 8));
+			Probe.bStale = true;
+			TestTrue(TEXT("Explicitly stale candidate stays stale"), CosmTransferCandidates::IsStale(Probe, 7));
+		}
 		TestTrue(TEXT("Lambert local plans target the selected body and carry the aim state"),
 			DustmoonCandidates.ContainsByPredicate([Moon](const FCosmTransferCandidate& C)
 			{
@@ -395,6 +417,16 @@ bool FCosmTransferPlannerWindow::RunTest(const FString& Parameters)
 			Selected->bRecommended && Selected->bExecutable && Selected->IsFeasible()
 				&& Selected->CaptureMode != ECosmTransferCaptureMode::EllipseOnly);
 		TestEqual(TEXT("Selected key matches accessor"), Selected->Key, Controller.GetTransferPlannerSelectedKey());
+		{
+			auto* FlightProbe = World->GetSubsystem<UCosmFlightControlSubsystem>();
+			AVessel* ShipProbe = Cast<AVessel>(Controller.GetPawn());
+			TestTrue(TEXT("Planner candidates bind the current flight state version"),
+				FlightProbe && ShipProbe && Selected->SourceStateVersion == FlightProbe->GetStateVersionFor(ShipProbe)
+					&& Selected->SourceStateVersion != 0);
+			TestTrue(TEXT("Planner candidates carry a plan version and id"),
+				Selected->PlanId == Selected->Key && Selected->PlanVersion == Controller.GetTransferPlannerPlanVersion()
+					&& Selected->PlanVersion > 0 && !Selected->bStale);
+		}
 		Probe->SelectedKey = Selected->Key;
 		Probe->SelectedSource = Selected->Source;
 		Probe->SelectedCapture = Selected->CaptureModeLabel;
@@ -566,6 +598,8 @@ bool FCosmTransferPlannerWindow::RunTest(const FString& Parameters)
 		// ---- start the selected candidate ----
 		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
 		auto* Flight = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		const uint64 PreStartStateVersion = Selected->SourceStateVersion;
+		const uint32 PreStartPlanVersion = Selected->PlanVersion;
 		TestTrue(TEXT("Start selected candidate succeeds"), Controller.StartSelectedTransferCandidate());
 		const FCosmVesselFlightState& State = Flight->ReadState(&Ship);
 		TestTrue(TEXT("Auto transfer is active"), Controller.IsAutoTransferActive());
@@ -583,12 +617,30 @@ bool FCosmTransferPlannerWindow::RunTest(const FString& Parameters)
 			&& Controller.GetTransferPlannerTrackProgress() <= 1.0f);
 
 		// ABORT returns to idle and clears the selected-window override.
+		TestTrue(TEXT("Starting a transfer bumps the flight state version"),
+			Flight->GetStateVersionFor(&Ship) > PreStartStateVersion);
+		TestTrue(TEXT("Pre-start candidates are stale once execution changed the state"),
+			Controller.HasStaleTransferCandidates());
 		Controller.DisableAutoTransfer();
 		TestFalse(TEXT("Abort stops the automatic transfer"), Controller.IsAutoTransferActive());
 		const FCosmVesselFlightState& Stopped = Flight->ReadState(&Ship);
 		TestFalse(TEXT("Abort clears the selected candidate override"), Stopped.bAutoUseSelectedCandidate);
 		TestTrue(TEXT("Abort clears the selected candidate key"), Stopped.AutoSelectedCandidateKey.IsEmpty());
 		TestEqual(TEXT("Abort clears the selected capture profile"), Stopped.AutoSelectedCaptureMode, uint8(0));
+		TestTrue(TEXT("Abort leaves the previous plan stale until replan"), Controller.HasStaleTransferCandidates());
+		Controller.ReplanTransfer();
+		TestFalse(TEXT("Replan clears stale candidates"), Controller.HasStaleTransferCandidates());
+		if (const FCosmTransferCandidate* Refreshed = Controller.GetSelectedTransferCandidate())
+		{
+			TestEqual(TEXT("Fresh plan is bound to the current state version"),
+				Refreshed->SourceStateVersion, Flight->GetStateVersionFor(&Ship));
+			TestTrue(TEXT("Replan advances the plan version"), Refreshed->PlanVersion > PreStartPlanVersion);
+			TestFalse(TEXT("Fresh plan is not marked stale"), Refreshed->bStale);
+		}
+		else
+		{
+			AddError(TEXT("Replan lost the selected candidate"));
+		}
 
 		// Capture variants start and forward their capture profile to the executor.
 		auto StartCaptureProfile = [&](ECosmTransferCaptureMode Mode, const TCHAR* Label) -> bool

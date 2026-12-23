@@ -3013,12 +3013,28 @@ void ACosmPlayerController::RefreshTransferCandidates()
 	}
 	TransferPlannerLastRefreshSec = World->GetTimeSeconds();
 	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	UCosmFlightControlSubsystem* Flight = World->GetSubsystem<UCosmFlightControlSubsystem>();
 	AVessel* Vessel = GetFlightVessel();
-	auto RecordFailure = [this](const FString& Message)
+	auto MarkExistingStale = [this]()
 	{
-		TransferCandidates.Reset();
-		TransferPlannerSelectedKey.Reset();
-		TransferPlannerHoveredKey.Reset();
+		for (FCosmTransferCandidate& Candidate : TransferCandidates)
+		{
+			Candidate.bStale = true;
+		}
+	};
+	auto RecordFailure = [this, &MarkExistingStale](const FString& Message)
+	{
+		// Prediction/planning failure keeps the last valid candidate list visible
+		// but marks it stale: it can still be inspected, never started.
+		if (!TransferCandidates.IsEmpty())
+		{
+			MarkExistingStale();
+		}
+		else
+		{
+			TransferPlannerSelectedKey.Reset();
+			TransferPlannerHoveredKey.Reset();
+		}
 		TransferPlannerError = Message;
 		TransferPlannerLastPlanMs = 0.0;
 		++TransferPlannerRevision;
@@ -3037,31 +3053,90 @@ void ACosmPlayerController::RefreshTransferCandidates()
 	TArray<FCosmTransferCandidate> NewCandidates;
 	FString Error;
 	const double StartSec = FPlatformTime::Seconds();
+	const uint64 SourceStateVersion = Flight ? Flight->GetStateVersionFor(Vessel) : 0;
+	const uint32 NextPlanVersion = FMath::Max(1u, TransferPlannerPlanVersion + 1u);
 	bTransferPlannerRefreshing = true;
 	const bool bOk = CosmTransferPlanner::GenerateTransferCandidates(
-		*Orbit, *Vessel, TransferPlannerTarget, TransferSearchOptions, NewCandidates, &Error);
+		*Orbit, *Vessel, TransferPlannerTarget, TransferSearchOptions, NewCandidates, &Error,
+		SourceStateVersion, NextPlanVersion);
 	bTransferPlannerRefreshing = false;
 	TransferPlannerLastPlanMs = (FPlatformTime::Seconds() - StartSec) * 1000.0;
 	++TransferPlannerRevision;
 	if (!bOk)
 	{
-		TransferCandidates.Reset();
-		TransferPlannerSelectedKey.Reset();
-		TransferPlannerHoveredKey.Reset();
-		TransferPlannerError = Error.IsEmpty() ? FString(TEXT("No valid transfer candidates")) : Error;
+		const FString Message = Error.IsEmpty() ? FString(TEXT("No valid transfer candidates")) : Error;
+		if (!TransferCandidates.IsEmpty())
+		{
+			MarkExistingStale();
+		}
+		else
+		{
+			TransferPlannerSelectedKey.Reset();
+			TransferPlannerHoveredKey.Reset();
+		}
+		TransferPlannerError = Message;
 		UE_LOG(LogTemp, Display,
-			TEXT("CosmPlanner: solve failed target=%d in %.1f ms error=%s"),
-			TransferPlannerTarget.Handle, TransferPlannerLastPlanMs, *TransferPlannerError);
+			TEXT("CosmPlanner: solve failed target=%d kept=%d stale=1 in %.1f ms error=%s"),
+			TransferPlannerTarget.Handle, TransferCandidates.Num(), TransferPlannerLastPlanMs, *TransferPlannerError);
 		return;
 	}
 	TransferPlannerError.Reset();
 	ReconcileTransferSelection(OldCandidates, NewCandidates);
 	TransferCandidates = MoveTemp(NewCandidates);
+	TransferPlannerPlanVersion = NextPlanVersion;
 	SyncTransferPlannerSelection();
 	UE_LOG(LogTemp, Verbose,
-		TEXT("CosmPlanner: solved target=%d candidates=%d selected=%s in %.1f ms"),
+		TEXT("CosmPlanner: solved target=%d candidates=%d selected=%s plan=%u state=%llu in %.1f ms"),
 		TransferPlannerTarget.Handle, TransferCandidates.Num(), *TransferPlannerSelectedKey,
+		TransferPlannerPlanVersion, static_cast<unsigned long long>(SourceStateVersion),
 		TransferPlannerLastPlanMs);
+}
+
+bool ACosmPlayerController::HasStaleTransferCandidates() const
+{
+	UWorld* World = GetWorld();
+	AVessel* Vessel = GetFlightVessel();
+	const UCosmFlightControlSubsystem* Flight = World ? World->GetSubsystem<UCosmFlightControlSubsystem>() : nullptr;
+	const uint64 CurrentStateVersion = (Flight && Vessel) ? Flight->GetStateVersionFor(Vessel) : 0;
+	for (const FCosmTransferCandidate& Candidate : TransferCandidates)
+	{
+		if (CosmTransferCandidates::IsStale(Candidate, CurrentStateVersion))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool ACosmPlayerController::UpdateTransferCandidateValidity()
+{
+	if (TransferCandidates.IsEmpty())
+	{
+		return false;
+	}
+	UWorld* World = GetWorld();
+	AVessel* Vessel = GetFlightVessel();
+	if (!World || !Vessel)
+	{
+		return false;
+	}
+	const UCosmFlightControlSubsystem* Flight = World->GetSubsystem<UCosmFlightControlSubsystem>();
+	const uint64 CurrentStateVersion = Flight ? Flight->GetStateVersionFor(Vessel) : 0;
+	bool bChanged = false;
+	for (FCosmTransferCandidate& Candidate : TransferCandidates)
+	{
+		const bool bStale = CosmTransferCandidates::IsStale(Candidate, CurrentStateVersion);
+		if (Candidate.bStale != bStale)
+		{
+			Candidate.bStale = bStale;
+			bChanged = true;
+		}
+	}
+	if (bChanged)
+	{
+		++TransferPlannerRevision;
+	}
+	return bChanged;
 }
 
 void ACosmPlayerController::TickTransferPlanner(float DeltaSeconds)
@@ -3076,6 +3151,7 @@ void ACosmPlayerController::TickTransferPlanner(float DeltaSeconds)
 	{
 		return;
 	}
+	UpdateTransferCandidateValidity();
 	const double RealNow = World->GetTimeSeconds();
 	if (TransferPlannerLastRefreshSec < 0.0)
 	{
@@ -3174,7 +3250,7 @@ void ACosmPlayerController::SyncTransferPlannerSelection()
 		return;
 	}
 	const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
-	if (!Selected || Selected->LegPlans.IsEmpty() || !Selected->LegPlans[0].bValid)
+	if (!Selected || Selected->bStale || Selected->LegPlans.IsEmpty() || !Selected->LegPlans[0].bValid)
 	{
 		return;
 	}
@@ -3206,15 +3282,15 @@ bool ACosmPlayerController::StartSelectedTransferCandidate()
 		CosmShowMessage(TEXT("TRANSFER PLANNER: an automatic transfer is already running - abort it first"), FColor::Orange);
 		return false;
 	}
-	if (UWorld* World = GetWorld())
+	UpdateTransferCandidateValidity();
+	UWorld* World = GetWorld();
+	if (World && (HasStaleTransferCandidates()
+		|| (TransferPlannerTarget.IsValid() && World->GetTimeSeconds() - TransferPlannerLastRefreshSec > 0.25)))
 	{
-		if (TransferPlannerTarget.IsValid()
-			&& World->GetTimeSeconds() - TransferPlannerLastRefreshSec > 0.25)
-		{
-			// Re-solve right before arming so the selected departure epoch is not
-			// stale after an idle stretch or a long coast.
-			RefreshTransferCandidates();
-		}
+		// Re-solve right before arming: either the flight state version moved on
+		// or the selected departure epoch may be stale after an idle stretch.
+		RefreshTransferCandidates();
+		UpdateTransferCandidateValidity();
 	}
 	const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
 	if (!Selected)
@@ -3222,6 +3298,13 @@ bool ACosmPlayerController::StartSelectedTransferCandidate()
 		CosmShowMessage(TransferPlannerError.IsEmpty()
 			? FString(TEXT("TRANSFER PLANNER: select a candidate first"))
 			: FString::Printf(TEXT("TRANSFER PLANNER: %s"), *TransferPlannerError), FColor::Orange);
+		return false;
+	}
+	if (Selected->bStale)
+	{
+		CosmShowMessage(TransferPlannerError.IsEmpty()
+			? FString(TEXT("TRANSFER PLANNER: candidate is stale - press REPLAN"))
+			: FString::Printf(TEXT("TRANSFER PLANNER: %s - press REPLAN"), *TransferPlannerError), FColor::Orange);
 		return false;
 	}
 	if (!Selected->bExecutable)
@@ -3289,10 +3372,18 @@ void ACosmPlayerController::WarpToSelectedTransferWindow()
 	UWorld* World = GetWorld();
 	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
 	AVessel* Vessel = GetFlightVessel();
-	const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
-	if (!Time || !Vessel || !Selected || Selected->LegPlans.IsEmpty() || !Selected->LegPlans[0].bValid)
+	UpdateTransferCandidateValidity();
+	if (World && HasStaleTransferCandidates())
 	{
-		CosmShowMessage(TEXT("TRANSFER PLANNER: select an executable candidate first"), FColor::Orange);
+		RefreshTransferCandidates();
+		UpdateTransferCandidateValidity();
+	}
+	const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
+	if (!Time || !Vessel || !Selected || Selected->bStale || Selected->LegPlans.IsEmpty() || !Selected->LegPlans[0].bValid)
+	{
+		CosmShowMessage(HasStaleTransferCandidates()
+			? FString(TEXT("TRANSFER PLANNER: candidate is stale - press REPLAN"))
+			: FString(TEXT("TRANSFER PLANNER: select an executable candidate first")), FColor::Orange);
 		return;
 	}
 	if (IsAutoTransferActive() || GetFlightState().bNodeBurnActive)

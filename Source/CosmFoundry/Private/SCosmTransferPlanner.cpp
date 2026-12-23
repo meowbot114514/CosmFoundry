@@ -181,6 +181,11 @@ namespace
 
 	FString StatusText(const FCosmTransferCandidate& Candidate, FLinearColor& OutColor)
 	{
+		if (Candidate.bStale)
+		{
+			OutColor = FLinearColor(0.82f, 0.62f, 0.62f, 1.0f);
+			return TEXT("STALE");
+		}
 		if (!Candidate.bExecutable)
 		{
 			OutColor = AccentOrange;
@@ -211,6 +216,7 @@ namespace
 		TArray<FString> Parts;
 		if (PinIndex == 0) { Parts.Add(TEXT("PIN A")); }
 		else if (PinIndex == 1) { Parts.Add(TEXT("PIN B")); }
+		if (Candidate.bStale) { Parts.Add(TEXT("STALE")); }
 		if (Candidate.bRecommended) { Parts.Add(TEXT("REC")); }
 		if (Candidate.Tags.Contains(TEXT("FASTEST"))) { Parts.Add(TEXT("FAST")); }
 		if (Candidate.CaptureMode == ECosmTransferCaptureMode::DirectCircular) { Parts.Add(TEXT("DIRECT")); }
@@ -229,6 +235,7 @@ namespace
 	{
 		if (PinIndex == 0) { return PinAColor; }
 		if (PinIndex == 1) { return PinBColor; }
+		if (Candidate.bStale) { return FLinearColor(0.82f, 0.62f, 0.62f, 1.0f); }
 		if (Candidate.bRecommended) { return AccentGreen; }
 		if (Candidate.Feasibility == ECosmTransferFeasibility::Insufficient) { return AccentRed; }
 		if (!Candidate.bExecutable) { return AccentOrange; }
@@ -593,8 +600,9 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 	const FString VesselSummary = PC->GetTransferPlannerVesselSummary();
 	LabelLeft(13.0, 26.0, InnerW - 200.0, 15.0,
 		FString::Printf(TEXT("TARGET  %s   |   %s"), *TargetName, *VesselSummary), 9, false, TextDim);
-	const FString PlanTiming = FString::Printf(TEXT("LIVE 0.8 s   |   solved in %.1f ms   |   %d candidates"),
-		PC->GetTransferPlannerLastPlanMs(), PC->GetTransferCandidates().Num());
+	const FString PlanTiming = FString::Printf(TEXT("LIVE 0.8 s   |   %.1f ms   |   plan v%u   |   %d candidates%s"),
+		PC->GetTransferPlannerLastPlanMs(), PC->GetTransferPlannerPlanVersion(), PC->GetTransferCandidates().Num(),
+		PC->HasStaleTransferCandidates() ? TEXT("   |   STALE - REPLAN") : TEXT(""));
 	Button(PanelW - 192.0, 8.0, 86.0, 22.0, TEXT("REPLAN"), true, AccentCyan, EHitType::Replan);
 	Button(PanelW - 98.0, 8.0, 32.0, 22.0, TEXT("X"), true, AccentRed, EHitType::Close);
 
@@ -806,7 +814,11 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 				[&Candidate](const FCosmTransferCandidate& C) { return C.Key == Candidate.Key; });
 
 			FLinearColor RowColor = (Slot % 2 == 0) ? RowBgA : RowBgB;
-			if (!Candidate.bExecutable)
+			if (Candidate.bStale)
+			{
+				RowColor = FMath::Lerp(RowColor, FLinearColor(0.12f, 0.085f, 0.085f, 0.95f), 0.70f);
+			}
+			else if (!Candidate.bExecutable)
 			{
 				RowColor = FMath::Lerp(RowColor, RowPreview, 0.55f);
 			}
@@ -1004,6 +1016,10 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 
 			// Notes / warnings.
 			TArray<FString> Notes;
+			if (C.bStale)
+			{
+				Notes.Add(TEXT("! STALE PLAN: source state changed or the last solve failed - press REPLAN before starting."));
+			}
 			if (!C.bExecutable)
 			{
 				Notes.Add(TEXT("PREVIEW ONLY: the automatic executor cannot fly this arrival profile."));
@@ -1043,8 +1059,8 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 		}
 
 		// ---- footer ----
-		const bool bCanStart = Selected && Selected->bExecutable && Selected->IsFeasible() && !bAutoActive;
-		const bool bCanWarp = Selected && !bAutoActive && Selected->LegPlans.Num() > 0 && Selected->LegPlans[0].bValid;
+		const bool bCanStart = Selected && !Selected->bStale && Selected->bExecutable && Selected->IsFeasible() && !bAutoActive;
+		const bool bCanWarp = Selected && !Selected->bStale && !bAutoActive && Selected->LegPlans.Num() > 0 && Selected->LegPlans[0].bValid;
 		Button(PadX, FooterY, 172.0, FooterH, TEXT("START TRANSFER  [7]"), bCanStart, AccentGreen, EHitType::Start);
 		Button(186.0, FooterY, 132.0, FooterH, TEXT("WARP TO WINDOW"), bCanWarp, AccentCyan, EHitType::Warp);
 		Button(322.0, FooterY, 108.0, FooterH, TEXT("ABORT AUTO"), bAutoActive, AccentRed, EHitType::Abort);

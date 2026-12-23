@@ -537,7 +537,7 @@ namespace CosmTransferPlanner
 	bool GenerateTransferCandidates(
 		const UCosmOrbitSubsystem& Orbit, const AVessel& Vessel, FCosmBodyHandle TargetHandle,
 		const FCosmTransferSearchOptions& Options, TArray<FCosmTransferCandidate>& OutCandidates,
-		FString* OutError)
+		FString* OutError, uint64 SourceStateVersion, uint32 PlanVersion)
 	{
 		COSM_ARCH_SCOPE_CAT(TEXT("GenerateTransferCandidates"), TEXT("Planner"));
 		OutCandidates.Reset();
@@ -1173,6 +1173,13 @@ namespace CosmTransferPlanner
 			return Fail(TEXT("No valid transfer candidates in the current search range"));
 		}
 		FinalizeCandidates(OutCandidates, Options, AvailableDv, Now);
+		for (FCosmTransferCandidate& Candidate : OutCandidates)
+		{
+			Candidate.PlanId = Candidate.Key;
+			Candidate.PlanVersion = FMath::Max(PlanVersion, 1u);
+			Candidate.SourceStateVersion = SourceStateVersion;
+			Candidate.bStale = false;
+		}
 		UE_LOG(LogTemp, Display,
 			TEXT("CosmTransferCandidates: target=%s route=%d candidates=%d best=%.0f m/s available=%.0f"),
 			*Target.Name.ToString(), Route.Num(), OutCandidates.Num(),

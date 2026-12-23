@@ -28,8 +28,8 @@ struct FCosmVesselFlightState
 	GENERATED_BODY()
 
 	UPROPERTY() bool bWarpToTargetActive = false;
-	/** Monotonic version of the planned/guided flight state; planners bind candidates and reports to it. */
-	uint64 StateVersion = 0;
+	/** Monotonic version of the planned/guided flight state (>= 1); planners bind candidates and reports to it. */
+	uint64 StateVersion = 1;
 	void BumpStateVersion() { ++StateVersion; if (StateVersion == 0) { StateVersion = 1; } }
 	/** Unified task state machine for the active planning/execution task (goal specification section 8). */
 	FCosmTaskStateMachine TaskMachine;
