@@ -15,12 +15,12 @@
 namespace
 {
 	const FLinearColor WindowBg(0.010f, 0.018f, 0.032f, 0.985f);
-	const FLinearColor PanelBg(0.014f, 0.028f, 0.048f, 0.98f);
+	const FLinearColor PlanPanelBg(0.014f, 0.028f, 0.048f, 0.98f);
 	const FLinearColor PanelBgAlt(0.020f, 0.040f, 0.066f, 0.97f);
-	const FLinearColor PanelBorder(0.10f, 0.30f, 0.52f, 0.92f);
+	const FLinearColor PlanPanelBorder(0.10f, 0.30f, 0.52f, 0.92f);
 	const FLinearColor SoftBorder(0.12f, 0.22f, 0.34f, 0.75f);
-	const FLinearColor TextMain(0.86f, 0.93f, 1.0f, 1.0f);
-	const FLinearColor TextDim(0.56f, 0.69f, 0.83f, 1.0f);
+	const FLinearColor PlanTextMain(0.86f, 0.93f, 1.0f, 1.0f);
+	const FLinearColor PlanTextDim(0.56f, 0.69f, 0.83f, 1.0f);
 	const FLinearColor TextFaint(0.36f, 0.47f, 0.60f, 1.0f);
 	const FLinearColor AccentCyan(0.24f, 0.82f, 1.0f, 1.0f);
 	const FLinearColor AccentGreen(0.36f, 1.0f, 0.62f, 1.0f);
@@ -172,10 +172,10 @@ namespace
 	{
 		switch (Kind)
 		{
-		case ECosmTransferCandidateKind::Hohmann: return TextDim;
+		case ECosmTransferCandidateKind::Hohmann: return PlanTextDim;
 		case ECosmTransferCandidateKind::LambertShort: return AccentCyan;
 		case ECosmTransferCandidateKind::LambertLong: return AccentPurple;
-		default: return TextDim;
+		default: return PlanTextDim;
 		}
 	}
 
@@ -240,7 +240,7 @@ namespace
 		if (Candidate.Feasibility == ECosmTransferFeasibility::Insufficient) { return AccentRed; }
 		if (!Candidate.bExecutable) { return AccentOrange; }
 		if (Candidate.Feasibility == ECosmTransferFeasibility::Tight) { return AccentYellow; }
-		return TextDim;
+		return PlanTextDim;
 	}
 
 	FString ArrivalOrbitText(const FCosmTransferCandidate& Candidate)
@@ -539,7 +539,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			Fill(X + 1.0, Y + 1.0, W - 2.0, 1.0, FLinearColor(PlanAccent.R, PlanAccent.G, PlanAccent.B, 0.50f));
 		}
 		const int32 ButtonFont = H <= 22.0 ? 9 : 10;
-		LabelCenter(X, Y + (H - 14.0) * 0.5, W, 15.0, Text, ButtonFont, true, bEnabled ? TextMain : TextFaint);
+		LabelCenter(X, Y + (H - 14.0) * 0.5, W, 15.0, Text, ButtonFont, true, bEnabled ? PlanTextMain : TextFaint);
 		if (Type != EHitType::None)
 		{
 			AddHit(X, Y, W, H, Type, Key);
@@ -561,24 +561,24 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 		{
 			LabelCenter(X + 5.0, Y + 4.0, 11.0, 12.0, TEXT("x"), 8, true, FLinearColor(0.02f, 0.05f, 0.08f, 1.0f));
 		}
-		LabelLeft(X + 21.0, Y + 3.5, W - 25.0, 14.0, Text, 9, true, bOn ? TextMain : TextDim);
+		LabelLeft(X + 21.0, Y + 3.5, W - 25.0, 14.0, Text, 9, true, bOn ? PlanTextMain : PlanTextDim);
 		AddHit(X, Y, W, H, Type);
 	};
 	auto Spinner = [&](double X, double Y, const FString& Name, int32 Value, EHitType MinusType, EHitType PlusType, int32 LabelW)
 	{
-		LabelLeft(X, Y + 3.5, LabelW, 14.0, Name, 9, true, TextDim);
+		LabelLeft(X, Y + 3.5, LabelW, 14.0, Name, 9, true, PlanTextDim);
 		const double MinusX = X + LabelW + 2.0;
 		Button(MinusX, Y + 1.0, 19.0, OptionRowH - 2.0, TEXT("-"), true, AccentCyan, MinusType);
-		LabelCenter(MinusX + 20.0, Y + 3.5, 22.0, 14.0, FString::Printf(TEXT("%d"), Value), 10, true, TextMain);
+		LabelCenter(MinusX + 20.0, Y + 3.5, 22.0, 14.0, FString::Printf(TEXT("%d"), Value), 10, true, PlanTextMain);
 		Button(MinusX + 43.0, Y + 1.0, 19.0, OptionRowH - 2.0, TEXT("+"), true, AccentCyan, PlusType);
 	};
 	auto SpinnerText = [&](double X, double Y, const FString& Name, const FString& ValueText,
 		EHitType MinusType, EHitType PlusType, double LabelW, double ValueW)
 	{
-		LabelLeft(X, Y + 3.5, LabelW, 14.0, Name, 9, true, TextDim);
+		LabelLeft(X, Y + 3.5, LabelW, 14.0, Name, 9, true, PlanTextDim);
 		const double MinusX = X + LabelW + 2.0;
 		Button(MinusX, Y + 1.0, 19.0, OptionRowH - 2.0, TEXT("-"), true, AccentCyan, MinusType);
-		LabelCenter(MinusX + 20.0, Y + 3.5, ValueW, 14.0, ValueText, 9, true, TextMain);
+		LabelCenter(MinusX + 20.0, Y + 3.5, ValueW, 14.0, ValueText, 9, true, PlanTextMain);
 		Button(MinusX + 20.0 + ValueW + 1.0, Y + 1.0, 19.0, OptionRowH - 2.0, TEXT("+"), true, AccentCyan, PlusType);
 	};
 
@@ -588,7 +588,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 	Fill(1.0, 1.0, PanelW - 2.0, 2.0, FLinearColor(0.16f, 0.55f, 0.82f, 0.85f));
 
 	// ---- header ----
-	LabelLeft(13.0, 5.0, 260.0, 19.0, TEXT("TRANSFER PLANNER"), 15, true, TextMain);
+	LabelLeft(13.0, 5.0, 260.0, 19.0, TEXT("TRANSFER PLANNER"), 15, true, PlanTextMain);
 	const bool bAutoActive = PC->IsAutoTransferActive();
 	if (bAutoActive)
 	{
@@ -599,7 +599,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 	const FString TargetName = PC->GetTransferPlannerTargetName();
 	const FString VesselSummary = PC->GetTransferPlannerVesselSummary();
 	LabelLeft(13.0, 26.0, InnerW - 200.0, 15.0,
-		FString::Printf(TEXT("TARGET  %s   |   %s"), *TargetName, *VesselSummary), 9, false, TextDim);
+		FString::Printf(TEXT("TARGET  %s   |   %s"), *TargetName, *VesselSummary), 9, false, PlanTextDim);
 	const FString PlanTiming = FString::Printf(TEXT("LIVE 0.8 s   |   %.1f ms   |   plan v%u   |   %d candidates%s"),
 		PC->GetTransferPlannerLastPlanMs(), PC->GetTransferPlannerPlanVersion(), PC->GetTransferCandidates().Num(),
 		PC->HasStaleTransferCandidates() ? TEXT("   |   STALE - REPLAN") : TEXT(""));
@@ -618,7 +618,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			Fill(X, TabBarY, 1.0, TabBarH, SoftBorder);
 			Fill(X + W - 1.0, TabBarY, 1.0, TabBarH, SoftBorder);
 		}
-		LabelCenter(X, TabBarY + 3.5, W, 15.0, Text, 10, true, bActive ? TextMain : TextDim);
+		LabelCenter(X, TabBarY + 3.5, W, 15.0, Text, 10, true, bActive ? PlanTextMain : PlanTextDim);
 		AddHit(X, TabBarY, W, TabBarH, Type);
 	};
 	Tab(PadX, 92.0, TEXT("PLAN"), EPage::Plan, EHitType::TabPlan, AccentGreen);
@@ -647,7 +647,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 		const FString RouteSummary = PC->GetTransferPlannerRouteSummary();
 		LabelLeft(PadX + 2.0, InfoRowY + 2.0, 636.0, 16.0,
 			RouteSummary.IsEmpty() ? FString(TEXT("No patched-conic route")) : RouteSummary,
-			9, false, TextDim);
+			9, false, PlanTextDim);
 		Button(650.0, InfoRowY, 112.0, 20.0,
 			FString::Printf(TEXT("SORT: %s"), SortNames[FMath::Clamp(SortMode, 0, 4)]), true, AccentCyan, EHitType::SortCycle);
 		Button(768.0, InfoRowY, 112.0, 20.0,
@@ -769,7 +769,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 		LabelCenter(ColPinX, HeadTextY, ColPinW, 13.0, TEXT("PIN"), 8, true, TextFaint);
 
 		// Rows background.
-		Fill(PadX, RowsTop, InnerW, RowsHeight, PanelBg);
+		Fill(PadX, RowsTop, InnerW, RowsHeight, PlanPanelBg);
 		ListRect = FBox2D(FVector2D(PadX, RowsTop), FVector2D(PadX + InnerW, RowsTop + RowsHeight));
 
 		if (VisibleKeys.IsEmpty())
@@ -777,10 +777,10 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			const FString Error = PC->GetTransferPlannerError();
 			LabelCenter(PadX, RowsTop + 92.0, InnerW, 18.0,
 				Error.IsEmpty() ? TEXT("No candidates match this filter.") : TEXT("NO VALID CANDIDATES"),
-				10, true, Error.IsEmpty() ? TextDim : AccentOrange);
+				10, true, Error.IsEmpty() ? PlanTextDim : AccentOrange);
 			if (!Error.IsEmpty())
 			{
-				LabelCenter(PadX + 60.0, RowsTop + 114.0, InnerW - 120.0, 16.0, Error, 9, false, TextDim);
+				LabelCenter(PadX + 60.0, RowsTop + 114.0, InnerW - 120.0, 16.0, Error, 9, false, PlanTextDim);
 				LabelCenter(PadX + 60.0, RowsTop + 134.0, InnerW - 120.0, 16.0,
 					TEXT("Set the navigation target with the map body menu or press REPLAN after circularizing."),
 					8, false, TextFaint);
@@ -848,11 +848,11 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 
 			const double TextY = RowY + 4.0;
 			const double TextH = 15.0;
-			const FLinearColor MainColor = bSelected ? TextMain : (Candidate.bExecutable ? TextMain : FLinearColor(0.82f, 0.76f, 0.70f, 1.0f));
-			const FLinearColor DimColor = bSelected ? TextMain : TextDim;
+			const FLinearColor MainColor = bSelected ? PlanTextMain : (Candidate.bExecutable ? PlanTextMain : FLinearColor(0.82f, 0.76f, 0.70f, 1.0f));
+			const FLinearColor DimColor = bSelected ? PlanTextMain : PlanTextDim;
 
 			LabelLeft(ColRankX, TextY, ColRankW, TextH,
-				FString::Printf(TEXT("%02d"), FMath::Max(0, AllIndex) + 1), 9, true, bSelected ? AccentGreen : TextDim);
+				FString::Printf(TEXT("%02d"), FMath::Max(0, AllIndex) + 1), 9, true, bSelected ? AccentGreen : PlanTextDim);
 			LabelLeft(ColTagsX, TextY, ColTagsW, TextH, RowTags(Candidate, PinIndex), 9, true,
 				RowTagColor(Candidate, PinIndex));
 			LabelLeft(ColTypeX, TextY, ColTypeW, TextH, KindText(Candidate.Kind), 9, false, KindColor(Candidate.Kind));
@@ -891,7 +891,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 				PinIndex == 0 ? PinAColor : (PinIndex == 1 ? PinBColor : SoftBorder), 1.0);
 			LabelCenter(PinBoxX, PinBoxY + 1.5, PinBoxW, 13.0,
 				PinIndex == 0 ? TEXT("A") : (PinIndex == 1 ? TEXT("B") : TEXT("+")),
-				9, true, PinIndex == 0 ? PinAColor : (PinIndex == 1 ? PinBColor : TextDim));
+				9, true, PinIndex == 0 ? PinAColor : (PinIndex == 1 ? PinBColor : PlanTextDim));
 
 			AddHit(PadX + 1.0, RowY, InnerW - 2.0, RowH - 1.0, EHitType::Row, Candidate.Key);
 			AddHit(ColPinX, RowY, ColPinW, RowH - 1.0, EHitType::Pin, Candidate.Key);
@@ -917,7 +917,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 		{
 			LabelCenter(PadX, DetailsTop + 58.0, InnerW, 18.0,
 				Candidates.IsEmpty() ? TEXT("No candidate to inspect.") : TEXT("Select a candidate row to inspect its timeline and budget."),
-				9, false, TextDim);
+				9, false, PlanTextDim);
 		}
 		else
 		{
@@ -929,7 +929,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			LabelLeft(16.0, DetailsTop + 3.0, 610.0, 17.0,
 				FString::Printf(TEXT("#%02d  %s  |  %s  |  %s"),
 					FMath::Max(0, AllIndex) + 1, *KindText(C.Kind), *C.CaptureModeLabel, *Status),
-				11, true, TextMain);
+				11, true, PlanTextMain);
 			if (!C.Tags.IsEmpty())
 			{
 				LabelRight(620.0, DetailsTop + 5.0, 266.0, 14.0, FString::Join(C.Tags, TEXT("  ")), 8, true, AccentGreen);
@@ -939,7 +939,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 				FString::Printf(TEXT("%s   |   %d leg(s)   |   %s"),
 					*C.RouteSummary, C.Route.Num(),
 					C.Route.Num() > 1 ? TEXT("later legs replan on arrival") : TEXT("single leg")),
-				9, false, TextDim);
+				9, false, PlanTextDim);
 
 			// Budget bar against available delta-v, with the 3% reserve tick.
 			const double BarX = 16.0;
@@ -959,18 +959,18 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			LabelLeft(BarX + BarW + 10.0, BarY - 2.0, InnerW - BarW - 30.0, 15.0,
 				FString::Printf(TEXT("DV  %.2f / %.2f km/s   margin %+.1f%%   reserve 3%%   (%d burns)"),
 					C.TotalDeltaVMps / 1000.0, Available / 1000.0, C.MarginFraction * 100.0, C.BurnCount),
-				9, true, TextMain);
+				9, true, PlanTextMain);
 
 			LabelLeft(16.0, DetailsTop + 52.0, InnerW - 12.0, 15.0,
 				FString::Printf(TEXT("DEPART %.2f  +  CAPTURE %.2f  +  CIRCULARIZE %.2f  =  %.2f km/s     SOURCE  %s"),
 					C.DepartureDeltaVMps / 1000.0, C.CaptureDeltaVMps / 1000.0,
 					C.CircularizeDeltaVMps / 1000.0, C.TotalDeltaVMps / 1000.0, *C.Source),
-				9, false, TextMain);
+				9, false, PlanTextMain);
 			LabelLeft(16.0, DetailsTop + 68.0, InnerW - 12.0, 15.0,
 				FString::Printf(TEXT("ARRIVAL ORBIT  %s   e %.3f   (target SOI %.0f km)     CAPTURE  %s"),
 					*ArrivalOrbitText(C), C.ArrivalEccentricity, C.TargetSOIRadiusM / 1000.0,
 					*C.CaptureModeLabel),
-				9, false, TextDim);
+				9, false, PlanTextDim);
 
 			// Timeline strip.
 			const FString WaitText = C.TimeToWindowSec <= 1.0
@@ -982,7 +982,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			LabelRight(490.0, DetailsTop + 85.0, InnerW - 484.0, 15.0,
 				FString::Printf(TEXT("ARRIVE  T+%s   |   total %.2f km/s"),
 					*FormatCompactDuration(C.TimeToWindowSec + C.TransferDurationSec), C.TotalDeltaVMps / 1000.0),
-				9, false, TextDim);
+				9, false, PlanTextDim);
 			const double LineX = 22.0;
 			const double LineY = DetailsTop + 106.0;
 			const double LineW = InnerW - 24.0;
@@ -1002,16 +1002,16 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			{
 				Marker(1.0, AccentCyan, 6.0);
 			}
-			LabelLeft(LineX, LineY + 5.0, 160.0, 13.0, TEXT("departure"), 8, false, TextDim);
+			LabelLeft(LineX, LineY + 5.0, 160.0, 13.0, TEXT("departure"), 8, false, PlanTextDim);
 			LabelCenter(LineX + LineW * ArrFrac - 60.0, LineY + 5.0, 120.0, 13.0,
-				TEXT("target SOI / capture"), 8, false, TextDim);
+				TEXT("target SOI / capture"), 8, false, PlanTextDim);
 			if (bHasCirc)
 			{
-				LabelRight(LineX + LineW - 178.0, LineY + 5.0, 178.0, 13.0, TEXT("ellipse capture -> circularize"), 8, false, TextDim);
+				LabelRight(LineX + LineW - 178.0, LineY + 5.0, 178.0, 13.0, TEXT("ellipse capture -> circularize"), 8, false, PlanTextDim);
 			}
 			else
 			{
-				LabelRight(LineX + LineW - 178.0, LineY + 5.0, 178.0, 13.0, TEXT("preview arrival profile"), 8, false, TextDim);
+				LabelRight(LineX + LineW - 178.0, LineY + 5.0, 178.0, 13.0, TEXT("preview arrival profile"), 8, false, PlanTextDim);
 			}
 
 			// Notes / warnings.
@@ -1053,7 +1053,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 				if (!Note.IsEmpty())
 				{
 					LabelLeft(16.0, DetailsTop + 125.0 + NoteIndex * 15.0, InnerW - 12.0, 14.0, Note, 9, false,
-						Note.StartsWith(TEXT("!")) || Note.StartsWith(TEXT("PREVIEW")) ? AccentOrange : TextDim);
+						Note.StartsWith(TEXT("!")) || Note.StartsWith(TEXT("PREVIEW")) ? AccentOrange : PlanTextDim);
 				}
 			}
 		}
@@ -1077,32 +1077,32 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 		// Status block.
 		Fill(PadX, 80.0, InnerW, 194.0, PanelBgAlt);
 		Stroke(PadX, 80.0, InnerW, 194.0, SoftBorder, 1.0);
-		LabelLeft(16.0, 85.0, 240.0, 17.0, TEXT("AUTO TRANSFER STATUS"), 11, true, TextMain);
+		LabelLeft(16.0, 85.0, 240.0, 17.0, TEXT("AUTO TRANSFER STATUS"), 11, true, PlanTextMain);
 		const bool bActive = PC->IsAutoTransferActive();
 		Fill(PanelW - 140.0, 85.0, 124.0, 19.0,
 			bActive ? FLinearColor(0.06f, 0.22f, 0.13f, 0.96f) : FLinearColor(0.05f, 0.07f, 0.10f, 0.96f));
 		Stroke(PanelW - 140.0, 85.0, 124.0, 19.0, bActive ? AccentGreen : SoftBorder, 1.0);
 		LabelCenter(PanelW - 140.0, 87.5, 124.0, 15.0, bActive ? TEXT("ACTIVE") : TEXT("IDLE"), 9, true,
-			bActive ? AccentGreen : TextDim);
+			bActive ? AccentGreen : PlanTextDim);
 
 		const FString AutoStatus = PC->GetAutoTransferStatus();
-		LabelLeft(16.0, 108.0, InnerW - 12.0, 18.0, AutoStatus, 12, true, bActive ? AccentGreen : TextMain);
+		LabelLeft(16.0, 108.0, InnerW - 12.0, 18.0, AutoStatus, 12, true, bActive ? AccentGreen : PlanTextMain);
 		const FString Detail = PC->GetTransferPlannerTrackDetail();
 		TArray<FString> DetailLines;
 		Detail.ParseIntoArrayLines(DetailLines, true);
 		for (int32 LineIndex = 0; LineIndex < DetailLines.Num() && LineIndex < 7; ++LineIndex)
 		{
 			LabelLeft(16.0, 133.0 + LineIndex * 18.0, InnerW - 12.0, 16.0, DetailLines[LineIndex], 9, false,
-				LineIndex == 0 ? TextMain : TextDim);
+				LineIndex == 0 ? PlanTextMain : PlanTextDim);
 		}
 
 		// Progress block.
 		Fill(PadX, 282.0, InnerW, 106.0, PanelBgAlt);
 		Stroke(PadX, 282.0, InnerW, 106.0, SoftBorder, 1.0);
-		LabelLeft(16.0, 287.0, 260.0, 16.0, TEXT("MISSION PROGRESS"), 10, true, TextMain);
+		LabelLeft(16.0, 287.0, 260.0, 16.0, TEXT("MISSION PROGRESS"), 10, true, PlanTextMain);
 		const double Progress = FMath::Clamp(static_cast<double>(PC->GetTransferPlannerTrackProgress()), 0.0, 1.0);
 		LabelRight(PanelW - 320.0, 287.0, 304.0, 16.0,
-			FString::Printf(TEXT("%.0f%% of departure-to-arrival timeline"), Progress * 100.0), 9, false, TextDim);
+			FString::Printf(TEXT("%.0f%% of departure-to-arrival timeline"), Progress * 100.0), 9, false, PlanTextDim);
 		const double PBarX = 16.0;
 		const double PBarY = 314.0;
 		const double PBarW = InnerW - 12.0;
@@ -1114,11 +1114,11 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 				Progress > 0.99 ? AccentYellow : FLinearColor(0.24f, 0.78f, 0.56f, 0.96f));
 		}
 		Stroke(PBarX, PBarY, PBarW, PBarH, SoftBorder, 1.0);
-		LabelLeft(PBarX, PBarY + 18.0, 200.0, 14.0, TEXT("DEPARTURE"), 8, true, TextDim);
+		LabelLeft(PBarX, PBarY + 18.0, 200.0, 14.0, TEXT("DEPARTURE"), 8, true, PlanTextDim);
 		LabelCenter(PBarX, PBarY + 18.0, PBarW, 14.0,
 			bActive ? (Progress > 0.99 ? TEXT("ARRIVAL WINDOW") : TEXT("COAST / BURN")) : TEXT("NO ACTIVE TRANSFER"),
 			8, true, bActive ? AccentGreen : TextFaint);
-		LabelRight(PBarX + PBarW - 200.0, PBarY + 18.0, 200.0, 14.0, TEXT("ARRIVAL + CAPTURE"), 8, true, TextDim);
+		LabelRight(PBarX + PBarW - 200.0, PBarY + 18.0, 200.0, 14.0, TEXT("ARRIVAL + CAPTURE"), 8, true, PlanTextDim);
 		if (bActive && Selected && PC->GetTransferPlannerSelectedKey() == Selected->Key)
 		{
 			LabelLeft(16.0, 359.0, InnerW - 12.0, 15.0,
@@ -1127,21 +1127,21 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 		else if (bActive)
 		{
 			LabelLeft(16.0, 359.0, InnerW - 12.0, 15.0,
-				TEXT("Automatic transfer was started from the default planner or [7] without a pinned selection."), 9, false, TextDim);
+				TEXT("Automatic transfer was started from the default planner or [7] without a pinned selection."), 9, false, PlanTextDim);
 		}
 		else
 		{
 			LabelLeft(16.0, 359.0, InnerW - 12.0, 15.0,
-				TEXT("Open the PLAN tab, select an executable candidate, and press START TRANSFER (or [7] for the recommendation)."), 9, false, TextDim);
+				TEXT("Open the PLAN tab, select an executable candidate, and press START TRANSFER (or [7] for the recommendation)."), 9, false, PlanTextDim);
 		}
 
 		// Selected candidate block.
 		Fill(PadX, 396.0, InnerW, 174.0, PanelBgAlt);
 		Stroke(PadX, 396.0, InnerW, 174.0, SoftBorder, 1.0);
-		LabelLeft(16.0, 401.0, 300.0, 16.0, TEXT("SELECTED CANDIDATE"), 10, true, TextMain);
+		LabelLeft(16.0, 401.0, 300.0, 16.0, TEXT("SELECTED CANDIDATE"), 10, true, PlanTextMain);
 		if (!Selected)
 		{
-			LabelCenter(PadX, 468.0, InnerW, 18.0, TEXT("No candidate selected on the PLAN tab."), 10, false, TextDim);
+			LabelCenter(PadX, 468.0, InnerW, 18.0, TEXT("No candidate selected on the PLAN tab."), 10, false, PlanTextDim);
 		}
 		else
 		{
@@ -1150,21 +1150,21 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			const FString Status = StatusText(C, StatusColor);
 			LabelLeft(16.0, 421.0, 610.0, 17.0,
 				FString::Printf(TEXT("%s  |  %s  |  %s"), *KindText(C.Kind), *C.CaptureModeLabel, *Status),
-				11, true, TextMain);
+				11, true, PlanTextMain);
 			LabelRight(620.0, 423.0, 266.0, 14.0, RowTags(C, PC->GetTransferCandidatePinIndex(C.Key)), 8, true,
 				RowTagColor(C, PC->GetTransferCandidatePinIndex(C.Key)));
-			LabelLeft(16.0, 440.0, InnerW - 12.0, 15.0, C.RouteSummary, 9, false, TextDim);
+			LabelLeft(16.0, 440.0, InnerW - 12.0, 15.0, C.RouteSummary, 9, false, PlanTextDim);
 			LabelLeft(16.0, 457.0, InnerW - 12.0, 15.0,
 				FString::Printf(TEXT("DV  %.2f = depart %.2f + capture %.2f + circularize %.2f km/s   |   margin %+.1f%%   |   %d burns"),
 					C.TotalDeltaVMps / 1000.0, C.DepartureDeltaVMps / 1000.0,
 					C.CaptureDeltaVMps / 1000.0, C.CircularizeDeltaVMps / 1000.0,
 					C.MarginFraction * 100.0, C.BurnCount),
-				9, false, TextMain);
+				9, false, PlanTextMain);
 			LabelLeft(16.0, 474.0, InnerW - 12.0, 15.0,
 				FString::Printf(TEXT("DEPARTURE  T+%s   |   TOF  %s   |   ARRIVAL  %s   |   target SOI %.0f km"),
 					*FormatCompactDuration(C.TimeToWindowSec), *FormatCompactDuration(C.TransferDurationSec),
 					*ArrivalOrbitText(C), C.TargetSOIRadiusM / 1000.0),
-				9, false, TextDim);
+				9, false, PlanTextDim);
 			const FString KeyLine = FString::Printf(TEXT("SOURCE  %s   |   KEY  %s"), *C.Source, *C.Key);
 			LabelLeft(16.0, 492.0, InnerW - 12.0, 14.0, KeyLine, 8, false, TextFaint);
 			const FString Note = !C.bExecutable

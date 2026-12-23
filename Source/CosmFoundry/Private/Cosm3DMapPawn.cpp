@@ -2201,10 +2201,6 @@ void ACosm3DMapPawn::DrawVizOverlays()
 		return;
 	}
 	const FCosmMapOverlayFlags Flags = PC->GetMapOverlayFlags();
-	if (!Flags.bTrail && !Flags.bGroundTrack && !Flags.bSoiRings && !Flags.bTargetVectors && !Flags.bDockPorts)
-	{
-		return;
-	}
 	AVessel* Ship = PC->GetVizVessel();
 	if (!Ship)
 	{
@@ -2218,6 +2214,22 @@ void ACosm3DMapPawn::DrawVizOverlays()
 	const FCosmVisualizationSnapshot& Snap = Telemetry->GetSnapshot(*PC);
 	const double ToMapCm = MapScale * 100.0;
 	const FVector ParentMap = BodyMapPos(*Parent);
+
+	// Time cursor marker is always shown when the cursor is parked off "now"
+	// (independent of the optional overlay layers below).
+	if (Snap.Orbit.bHasCursorPos)
+	{
+		const FVector CursorMap = ParentMap + Snap.Orbit.CursorPosRelM * ToMapCm;
+		DrawDebugSphere(World, CursorMap, GetMapPointSize() * 1.4f, 12, FColor(255, 224, 96), false, MapDrawLifeTime, GMapDepth, GetMapLineThickness());
+		DrawDebugString(World, CursorMap + FVector(0.0, 0.0, 280.0),
+			FString::Printf(TEXT("TIME CURSOR T%+.1fs  ALT %s"), Snap.CursorRelSec,
+				*CosmDisplayUnits::FormatLength(Snap.Series.CursorAltitudeM, Snap.DisplayUnits, 1)),
+			nullptr, FColor(255, 232, 140), MapDrawLifeTime, true, 0.72f);
+	}
+	if (!Flags.bTrail && !Flags.bGroundTrack && !Flags.bSoiRings && !Flags.bTargetVectors && !Flags.bDockPorts)
+	{
+		return;
+	}
 
 	if (Flags.bTrail && Snap.Orbit.TrackPointsRelM.Num() > 1)
 	{

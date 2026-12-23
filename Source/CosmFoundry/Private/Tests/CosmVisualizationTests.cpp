@@ -69,6 +69,20 @@ bool FCosmVizMathTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Ring holds its fixed capacity"), Ring.Num(), static_cast<int32>(FCosmVizSampleRing::Capacity));
 	TestEqual(TEXT("Oldest retained sample is the eighth"), Ring.At(0).EpochSec, 7.0);
 	TestEqual(TEXT("Newest sample is last"), Ring.Latest().EpochSec, static_cast<double>(FCosmVizSampleRing::Capacity + 6));
+
+	// Display units only change presentation; internal SI values never change.
+	TestTrue(TEXT("Metric lengths convert metres to km"),
+		FMath::IsNearlyEqual(CosmDisplayUnits::LengthValue(150000.0, ECosmDisplayUnitSystem::MetricKm), 150.0, 1.0e-9));
+	TestTrue(TEXT("SI base keeps metres"),
+		FMath::IsNearlyEqual(CosmDisplayUnits::LengthValue(150000.0, ECosmDisplayUnitSystem::SiBase), 150000.0, 1.0e-9));
+	TestEqual(TEXT("Metric length formatting"), CosmDisplayUnits::FormatLength(150000.0, ECosmDisplayUnitSystem::MetricKm, 1), FString(TEXT("150.0 km")));
+	TestEqual(TEXT("SI length formatting"), CosmDisplayUnits::FormatLength(150000.0, ECosmDisplayUnitSystem::SiBase, 1), FString(TEXT("150000.0 m")));
+	TestEqual(TEXT("Speeds use m/s in both systems"),
+		CosmDisplayUnits::FormatSpeed(4223.0, ECosmDisplayUnitSystem::MetricKm, 0), FString(TEXT("4223 m/s")));
+	TestEqual(TEXT("Speeds match in SI mode"),
+		CosmDisplayUnits::FormatSpeed(4223.0, ECosmDisplayUnitSystem::SiBase, 0), FString(TEXT("4223 m/s")));
+	TestEqual(TEXT("Non-finite lengths render a placeholder"), CosmDisplayUnits::FormatLength(FMath::Sqrt(-1.0), ECosmDisplayUnitSystem::MetricKm, 1), FString(TEXT("--")));
+	TestEqual(TEXT("Unit system labels are stable"), FString(CosmDisplayUnits::SystemLabel(ECosmDisplayUnitSystem::SiBase)), FString(TEXT("SI m")));
 	return true;
 }
 
@@ -333,6 +347,40 @@ bool FCosmVizWindowsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Interlock checklist is populated"), Snap.Autopilot.Checks.Num() >= 4);
 		TestTrue(TEXT("Overlay flags are copied into the snapshot"),
 			Snap.Overlays.bTrail && Snap.Overlays.bGroundTrack);
+		TestTrue(TEXT("Snapshot carries contract validity, model and state version"),
+			Snap.Validity == ECosmDataValidity::Valid && Snap.ModelVersion == CosmFlightContracts::ModelVersion()
+				&& Snap.SourceStateVersion == Control->GetStateVersionFor(Ship) && Snap.SourceStateVersion >= 1
+				&& Snap.DataAgeSec >= 0.0 && FMath::IsFinite(Snap.DataAgeSec));
+		TestTrue(TEXT("Snapshot captures the display unit preference"), Snap.DisplayUnits == Controller.GetDisplayUnitSystem());
+
+		// Display units are presentation-only and persist through the controller.
+		Controller.SetDisplayUnitSystem(ECosmDisplayUnitSystem::SiBase);
+		const FCosmVisualizationSnapshot SiSnap = Telemetry->BuildSnapshot(Controller);
+		TestTrue(TEXT("SI display preference is captured in the snapshot"),
+			SiSnap.DisplayUnits == ECosmDisplayUnitSystem::SiBase && SiSnap.Vessel.AltitudeM == Snap.Vessel.AltitudeM);
+		Controller.SetDisplayUnitSystem(ECosmDisplayUnitSystem::MetricKm);
+		TestTrue(TEXT("Display units restore to metric"), Controller.GetDisplayUnitSystem() == ECosmDisplayUnitSystem::MetricKm);
+
+		// Time cursor linkage: past from telemetry/prediction, future from orbit prediction.
+		Controller.SetVizCursorRelSec(-1.0);
+		const FCosmVisualizationSnapshot PastCursor = Telemetry->BuildSnapshot(Controller);
+		TestTrue(TEXT("Past time cursor resolves a finite position and readout"),
+			FMath::IsNearlyEqual(PastCursor.CursorRelSec, -1.0, 1.0e-6) && PastCursor.Series.bHasCursor && PastCursor.Orbit.bHasCursorPos
+				&& PastCursor.Series.CursorSpeedMps > 0.0 && PastCursor.Orbit.CursorPosRelM.Size() > 1.0e5);
+		Controller.SetVizCursorRelSec(30.0);
+		const FCosmVisualizationSnapshot FutureCursor = Telemetry->BuildSnapshot(Controller);
+		TestTrue(TEXT("Future time cursor resolves from the orbit prediction"),
+			FMath::IsNearlyEqual(FutureCursor.CursorRelSec, 30.0, 1.0e-6) && FutureCursor.Series.bHasCursor
+				&& FutureCursor.Orbit.bHasCursorPos && FutureCursor.Series.CursorAltitudeM > 0.0
+				&& FutureCursor.Series.CursorSpeedMps > 0.0);
+		TestTrue(TEXT("Past and future cursor markers are distinct"), !PastCursor.Orbit.CursorPosRelM.Equals(FutureCursor.Orbit.CursorPosRelM, 1.0));
+		Controller.SetVizCursorRelSec(10000.0);
+		TestEqual(TEXT("Time cursor clamps to +300 s"), Controller.GetVizCursorRelSec(), 300.0);
+		Controller.SetVizCursorRelSec(-10000.0);
+		TestEqual(TEXT("Time cursor clamps to -300 s"), Controller.GetVizCursorRelSec(), -300.0);
+		Controller.SetVizCursorRelSec(0.0);
+		const FCosmVisualizationSnapshot NowCursor = Telemetry->BuildSnapshot(Controller);
+		TestFalse(TEXT("Cursor at now draws no off-now marker"), NowCursor.Series.bHasCursor || NowCursor.Orbit.bHasCursorPos);
 
 		// Independent automatic disk export (does not use the opt-in flight recorder).
 		Telemetry->FlushExports();

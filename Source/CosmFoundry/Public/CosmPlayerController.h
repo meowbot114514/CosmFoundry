@@ -615,6 +615,14 @@ public:
 	void SetMapOverlayFlag(ECosmMapOverlay Overlay, bool bEnabled);
 	void ToggleMapOverlay(ECosmMapOverlay Overlay);
 
+	/** Display unit preference (internal data never changes units). */
+	ECosmDisplayUnitSystem GetDisplayUnitSystem() const { return DisplayUnitSystem; }
+	void SetDisplayUnitSystem(ECosmDisplayUnitSystem Units);
+	void ToggleDisplayUnitSystem();
+	/** Time cursor offset from now in seconds; clamped to [-300, +300]. */
+	void SetVizCursorRelSec(double RelSec);
+	double GetVizCursorRelSec() const { return VizCursorRelSec; }
+
 	void OpenVisualizationPanel(ECosmVizPanel Panel);
 	void CloseVisualizationPanel(ECosmVizPanel Panel);
 	void ToggleVisualizationPanel(ECosmVizPanel Panel);
@@ -802,6 +810,8 @@ protected:
 	FVector2D VizPanelPositions[static_cast<int32>(ECosmVizPanel::Count)];
 	bool bVizPanelCollapsed[static_cast<int32>(ECosmVizPanel::Count)] = {};
 	FCosmMapOverlayFlags MapOverlayFlags;
+	ECosmDisplayUnitSystem DisplayUnitSystem = ECosmDisplayUnitSystem::MetricKm;
+	double VizCursorRelSec = 0.0;
 
 	// ---- maneuver node fine tuning + map handle drag ----
 	int32 ManeuverStepIndex = 0;

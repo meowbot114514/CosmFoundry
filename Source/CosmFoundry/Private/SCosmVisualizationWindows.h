@@ -134,6 +134,7 @@ private:
 	void HandleHit(const FHitRegion& Hit);
 	void HandleAction(int32 ActionCode);
 	void UpdateHover(const FVector2D& LocalPoint);
+	void UpdateTimeCursorFromLocal(float LocalX);
 public:
 	void SetCollapsedFromHost(bool bInCollapsed);
 private:
@@ -161,4 +162,10 @@ private:
 	mutable bool bMouseInside = false;
 	bool bDraggingWindow = false;
 	FVector2D DragOffset = FVector2D::ZeroVector;
+	// Time-cursor drag region inside the ORBIT panel's altitude profile.
+	mutable bool bTimeProfileValid = false;
+	mutable FBox2D TimeProfileRect = FBox2D(FVector2D::ZeroVector, FVector2D::ZeroVector);
+	mutable float TimeProfileMinT = -120.0f;
+	mutable float TimeProfileMaxT = 60.0f;
+	bool bDraggingTimeCursor = false;
 };

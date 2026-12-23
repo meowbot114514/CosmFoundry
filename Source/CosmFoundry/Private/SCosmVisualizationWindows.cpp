@@ -51,7 +51,8 @@ namespace
 		ActOpenMap,
 		ActTakeOver,
 		ActCancelAutopilot,
-		ActCycleStep
+		ActCycleStep,
+		ActToggleUnits
 	};
 
 	FVector2D MeasureVizText(const FString& Text, const FSlateFontInfo& Font)
@@ -662,6 +663,7 @@ void SCosmVizPanelWidget::HandleAction(int32 ActionCode)
 	case ActTakeOver: PC->VizTakeOverGuidance(); break;
 	case ActCancelAutopilot: PC->VizCancelAutopilot(); break;
 	case ActCycleStep: PC->CycleManeuverStep(); break;
+	case ActToggleUnits: PC->ToggleDisplayUnitSystem(); break;
 	default: break;
 	}
 }
@@ -694,6 +696,12 @@ FReply SCosmVizPanelWidget::OnMouseButtonDown(const FGeometry& G, const FPointer
 		HandleHit(Hits[I]);
 		return FReply::Handled();
 	}
+	if (PanelKind == ECosmVizPanel::Orbit && bTimeProfileValid && TimeProfileRect.IsInside(Local))
+	{
+		bDraggingTimeCursor = true;
+		UpdateTimeCursorFromLocal(static_cast<float>(Local.X));
+		return FReply::Handled().CaptureMouse(SharedThis(this));
+	}
 	if (Local.Y <= 28.0f)
 	{
 		bDraggingWindow = true;
@@ -702,6 +710,18 @@ FReply SCosmVizPanelWidget::OnMouseButtonDown(const FGeometry& G, const FPointer
 		return FReply::Handled().CaptureMouse(SharedThis(this));
 	}
 	return FReply::Handled();
+}
+
+void SCosmVizPanelWidget::UpdateTimeCursorFromLocal(float LocalX)
+{
+	ACosmPlayerController* PC = Controller.Get();
+	if (!PC || !bTimeProfileValid || TimeProfileRect.GetSize().X <= 1.0f)
+	{
+		return;
+	}
+	const float Fraction = FMath::Clamp((LocalX - static_cast<float>(TimeProfileRect.Min.X))
+		/ static_cast<float>(TimeProfileRect.GetSize().X), 0.0f, 1.0f);
+	PC->SetVizCursorRelSec(TimeProfileMinT + Fraction * (TimeProfileMaxT - TimeProfileMinT));
 }
 
 FReply SCosmVizPanelWidget::OnMouseMove(const FGeometry& G, const FPointerEvent& MouseEvent)
@@ -715,12 +735,22 @@ FReply SCosmVizPanelWidget::OnMouseMove(const FGeometry& G, const FPointerEvent&
 		Host->SetPanelPosition(FVector2D(FMath::Clamp(NewPos.X, -200.0f, 6000.0f), FMath::Clamp(NewPos.Y, 0.0f, 4000.0f)));
 		return FReply::Handled();
 	}
+	if (bDraggingTimeCursor)
+	{
+		UpdateTimeCursorFromLocal(static_cast<float>(Local.X));
+		return FReply::Handled();
+	}
 	UpdateHover(Local);
 	return FReply::Unhandled();
 }
 
 FReply SCosmVizPanelWidget::OnMouseButtonUp(const FGeometry&, const FPointerEvent& MouseEvent)
 {
+	if (bDraggingTimeCursor)
+	{
+		bDraggingTimeCursor = false;
+		return FReply::Handled().ReleaseMouseCapture();
+	}
 	if (bDraggingWindow)
 	{
 		bDraggingWindow = false;
@@ -803,6 +833,34 @@ void SCosmVizPanelWidget::PaintTitleBar(FCosmVizPaint& P, const FCosmVisualizati
 	{
 		P.TextRight(P.W - 134.0f, 8.0f, S.Vessel.Name, VizTextDim, 8, false, 104.0f);
 	}
+	// Data freshness/validity badge: text + colour, never colour alone.
+	{
+		FLinearColor ValidityColor = VizTextDim;
+		FString ValidityText = TEXT("NO DATA");
+		switch (S.Validity)
+		{
+		case ECosmDataValidity::Valid:
+			ValidityColor = VizAccentGreen;
+			ValidityText = FString::Printf(TEXT("VALID %.1fs"), S.DataAgeSec);
+			break;
+		case ECosmDataValidity::Estimated:
+			ValidityColor = VizAccentCyan;
+			ValidityText = FString::Printf(TEXT("EST %.1fs"), S.DataAgeSec);
+			break;
+		case ECosmDataValidity::Stale:
+			ValidityColor = VizAccentYellow;
+			ValidityText = TEXT("STALE");
+			break;
+		case ECosmDataValidity::Invalid:
+			ValidityColor = VizAccentRed;
+			ValidityText = TEXT("INVALID");
+			break;
+		default:
+			ValidityText = TEXT("NO DATA");
+			break;
+		}
+		P.TextRight(P.W - 242.0f, 9.0f, ValidityText, ValidityColor, 7, true, 104.0f);
+	}
 	// Title drag region: exclude the three right-hand buttons.
 	P.AddHit(6.0f, 3.0f, P.W - 124.0f, 24.0f, EHit::Title);
 	auto TitleButton = [&](float X, float Wd, const FString& Label, const FLinearColor& Color, EHit Type)
@@ -848,7 +906,10 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 	}
 	P.TextAt(12.0f, Y, FString::Printf(TEXT("%s   [%s]   SOI: %s"), *V.Name, *V.ModeLabel, *V.SoiName), VizTextMain, 11, true, P.W - 24.0f);
 	Y += 18.0f;
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("UT %.0f s   WARP %s   SAS %s"), V.EpochSec, *V.WarpText, *V.SasLabel), VizTextDim, 8, false, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("UT %.0f s  WARP %s  SAS %s  |  STATE v%llu  DATA %s %.1fs"),
+		V.EpochSec, *V.WarpText, *V.SasLabel, static_cast<unsigned long long>(S.SourceStateVersion),
+		CosmFlightContracts::ValidityName(S.Validity), S.DataAgeSec),
+		VizTextDim, 8, false, P.W - 24.0f);
 	Y += 14.0f;
 	P.TextAt(12.0f, Y, FString::Printf(TEXT("SIGNAL %s   %d crew   %d parts"), *V.SignalText, V.CrewCount, V.PartCount), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 20.0f;
@@ -883,8 +944,9 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 	const float ColR = P.W * 0.5f + 4.0f;
 	const float CellRowH = 31.0f;
 	struct FValueCell { const TCHAR* Label; FString Value; FLinearColor Color; };
+	const ECosmDisplayUnitSystem DisplayUnits = S.DisplayUnits;
 	const FValueCell LeftCells[] = {
-		{ TEXT("ALTITUDE"), FString::Printf(TEXT("%.2f km"), V.AltitudeM / 1000.0), VizTextMain },
+		{ TEXT("ALTITUDE"), CosmDisplayUnits::FormatLength(V.AltitudeM, DisplayUnits, DisplayUnits == ECosmDisplayUnitSystem::SiBase ? 0 : 2), VizTextMain },
 		{ TEXT("ORBITAL SPEED"), FString::Printf(TEXT("%.0f m/s"), V.OrbitalSpeedMps), VizTextMain },
 		{ TEXT("VERTICAL / HORIZ"), FString::Printf(TEXT("%+.0f / %.0f m/s"), V.VerticalSpeedMps, V.HorizontalSpeedMps), VizTextMain },
 		{ TEXT("DYNAMIC PRESSURE"), FString::Printf(TEXT("%.2f kPa   M %.2f"), V.DynamicPressurePa / 1000.0, V.MachNumber), V.DynamicPressurePa > 42000.0 ? VizAccentRed : VizTextMain },
@@ -934,7 +996,8 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 	float MinX = -120.0f;
 	if (!S.Series.AltitudeM.IsEmpty()) { MinX = FMath::Min(MinX, static_cast<float>(S.Series.AltitudeM[0].X)); }
 	const float HalfW = (P.W - 32.0f) * 0.5f;
-	P.Sparkline(12.0f, Y, HalfW, 42.0f, S.Series.AltitudeM, MinX, 0.0f, 0.0f, 1.0f, VizAccentCyan, TEXT("ALTITUDE  [m]"));
+	const FString AltProfileLabel = FString::Printf(TEXT("ALTITUDE  [%s]"), CosmDisplayUnits::LengthUnit(DisplayUnits));
+	P.Sparkline(12.0f, Y, HalfW, 42.0f, S.Series.AltitudeM, MinX, 0.0f, 0.0f, 1.0f, VizAccentCyan, *AltProfileLabel);
 	P.Sparkline(20.0f + HalfW, Y, HalfW, 42.0f, S.Series.SpeedMps, MinX, 0.0f, 0.0f, 1.0f, VizAccentGreen, TEXT("ORBITAL SPEED  [m/s]"));
 	Y += 46.0f;
 
@@ -949,7 +1012,9 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 		Y += 16.0f;
 		++AlarmRow;
 	}
-	P.TextAt(12.0f, P.H - 20.0f, FString::Printf(TEXT("%s   %d samples"), *V.ExportText, S.TelemetrySampleCount), VizTextFaint, 7, false, P.W - 24.0f);
+	const FString UnitsChipLabel = FString::Printf(TEXT("UNITS: %s"), CosmDisplayUnits::SystemLabel(DisplayUnits));
+	P.Chip(P.W - 104.0f, P.H - 23.0f, 92.0f, 18.0f, UnitsChipLabel, true, VizAccentCyan, EHit::Action, ActToggleUnits);
+	P.TextAt(12.0f, P.H - 20.0f, FString::Printf(TEXT("%s   %d samples"), *V.ExportText, S.TelemetrySampleCount), VizTextFaint, 7, false, P.W - 128.0f);
 }
 
 // --------------------------------------------------------------------------- ORBIT
@@ -957,28 +1022,34 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationSnapshot& S) const
 {
 	const FCosmVizOrbit& O = S.Orbit;
+	bTimeProfileValid = false;
 	if (!O.bValid)
 	{
 		P.TextAt(14.0f, 40.0f, TEXT("NO ORBIT DATA"), VizTextDim, 11, true);
 		return;
 	}
+	const ECosmDisplayUnitSystem OrbitUnits = S.DisplayUnits;
+	auto OrbitLength = [OrbitUnits](double Meters, int32 Decimals = 0)
+	{
+		return CosmDisplayUnits::FormatLength(Meters, OrbitUnits, Decimals);
+	};
 	float Y = 36.0f;
 	P.TextAt(12.0f, Y, FString::Printf(TEXT("%s ORBIT   [%s]   e %.3f   i %.1f deg"), *O.BodyName, O.bBound ? TEXT("BOUND") : TEXT("HYPERBOLIC"), O.E, O.IncDeg), VizTextMain, 10, true, P.W - 24.0f);
 	Y += 16.0f;
 	if (O.bBound)
 	{
-		P.TextAt(12.0f, Y, FString::Printf(TEXT("a %.0f km   Ap %.0f km   Pe %.0f km   P %s"), O.A / 1000.0, O.ApAltM / 1000.0, O.PeAltM / 1000.0, *VizDurationShort(O.PeriodSec)), VizTextDim, 8, false, P.W - 24.0f);
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("a %s   Ap %s   Pe %s   P %s"), *OrbitLength(O.A), *OrbitLength(O.ApAltM), *OrbitLength(O.PeAltM), *VizDurationShort(O.PeriodSec)), VizTextDim, 8, false, P.W - 24.0f);
 	}
 	else
 	{
-		P.TextAt(12.0f, Y, FString::Printf(TEXT("a %.0f km   e %.3f   Pe %.0f km"), O.A / 1000.0, O.E, O.PeAltM / 1000.0), VizTextDim, 8, false, P.W - 24.0f);
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("a %s   e %.3f   Pe %s"), *OrbitLength(O.A), O.E, *OrbitLength(O.PeAltM)), VizTextDim, 8, false, P.W - 24.0f);
 	}
 	Y += 14.0f;
 	P.TextAt(12.0f, Y, FString::Printf(TEXT("RAAN %.1f  ARG %.1f  NU %.1f  V %.0f m/s  Vc %.0f  esc dV %+.0f m/s"),
 		O.RaanDeg, O.ArgPeDeg, FMath::RadiansToDegrees(O.NuRad), O.SpeedMps, O.CircularSpeedMps, O.EscapeDeltaVMps), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 14.0f;
-	P.TextAt(12.0f, Y, FString::Printf(TEXT("T-AP %s   T-PE %s   alt %.1f km   mode %s"),
-		O.bBound ? *VizTMinus(O.TimeToApSec) : TEXT("--"), *VizTMinus(O.TimeToPeSec), (O.RadiusM - O.SurfaceRadiusM) / 1000.0, *O.ModeText), VizTextDim, 8, false, P.W - 24.0f);
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("T-AP %s   T-PE %s   alt %s   mode %s"),
+		O.bBound ? *VizTMinus(O.TimeToApSec) : TEXT("--"), *VizTMinus(O.TimeToPeSec), *OrbitLength(O.RadiusM - O.SurfaceRadiusM, 1), *O.ModeText), VizTextDim, 8, false, P.W - 24.0f);
 	Y += 18.0f;
 
 	// 2D orbit plot (left).
@@ -1085,13 +1156,20 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 			const FVector2d TS = ToScreen(O.TargetRelM);
 			P.Box(static_cast<float>(TS.X) - 4.0f, static_cast<float>(TS.Y) - 4.0f, 8.0f, 8.0f, VizAccentRed);
 		}
+		if (O.bHasCursorPos)
+		{
+			const FVector2d CS = ToScreen(O.CursorPosRelM);
+			P.Box(static_cast<float>(CS.X) - 4.0f, static_cast<float>(CS.Y) - 4.0f, 8.0f, 8.0f, VizAccentYellow);
+			P.Frame(static_cast<float>(CS.X) - 6.0f, static_cast<float>(CS.Y) - 6.0f, 12.0f, 12.0f, FLinearColor::White, 1.0f);
+			P.TextAt(static_cast<float>(CS.X) + 8.0f, static_cast<float>(CS.Y) + 2.0f, TEXT("CURSOR"), VizAccentYellow, 7, true, 48.0f);
+		}
 	}
-	P.TextAt(PlotX + 6.0f, PlotY + PlotH - 14.0f, FString::Printf(TEXT("PLOT R %.0f km"), MaxR / 1000.0), VizTextFaint, 7, false, 180.0f);
+	P.TextAt(PlotX + 6.0f, PlotY + PlotH - 14.0f, FString::Printf(TEXT("PLOT R %s"), *OrbitLength(MaxR)), VizTextFaint, 7, false, 180.0f);
 
 	// Right column: altitude profile, ground track.
 	const float ColX = PlotX + PlotW + 12.0f;
 	const float ColW = P.W - ColX - 12.0f;
-	P.TextAt(ColX, PlotY, TEXT("ALTITUDE PROFILE  [s vs m]"), VizTextDim, 8, true, ColW);
+	P.TextAt(ColX, PlotY, FString::Printf(TEXT("ALTITUDE PROFILE  [s vs %s]   drag = time cursor"), CosmDisplayUnits::LengthUnit(OrbitUnits)), VizTextDim, 8, true, ColW);
 	float MinT = -120.0f, MaxT = 60.0f;
 	if (!S.Series.AltitudeM.IsEmpty())
 	{
@@ -1100,7 +1178,23 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 	}
 	const float ProfY = PlotY + 16.0f;
 	const float ProfH = 126.0f;
+	bTimeProfileValid = true;
+	TimeProfileRect = FBox2D(FVector2D(ColX, ProfY), FVector2D(ColX + ColW, ProfY + ProfH));
+	TimeProfileMinT = MinT;
+	TimeProfileMaxT = MaxT;
 	P.Sparkline(ColX, ProfY, ColW, ProfH, S.Series.AltitudeM, MinT, MaxT, 0.0f, 1.0f, VizAccentCyan, TEXT("ALT"), false);
+	if (S.Series.bHasCursor)
+	{
+		const float CursorSpan = FMath::Max(MaxT - MinT, 0.001f);
+		const float CursorFrac = FMath::Clamp((static_cast<float>(S.Series.CursorRelSec) - MinT) / CursorSpan, 0.0f, 1.0f);
+		const float CursorX = ColX + 1.5f + CursorFrac * (ColW - 3.0f);
+		P.Box(CursorX - 0.5f, ProfY + 1.0f, 1.0f, ProfH - 2.0f, VizAccentYellow);
+		P.Box(CursorX - 3.0f, ProfY + 8.0f, 6.0f, 6.0f, VizAccentYellow);
+		const FString CursorText = FString::Printf(TEXT("T%+.1fs  ALT %s  V %s"), S.Series.CursorRelSec,
+			*CosmDisplayUnits::FormatLength(S.Series.CursorAltitudeM, OrbitUnits, OrbitUnits == ECosmDisplayUnitSystem::SiBase ? 0 : 1),
+			*CosmDisplayUnits::FormatSpeed(S.Series.CursorSpeedMps, OrbitUnits, 0));
+		P.TextAt(ColX + 4.0f, ProfY + 12.0f, CursorText, VizAccentYellow, 7, true, ColW - 8.0f);
+	}
 	// Atmosphere / safe-warp lines projected into the profile.
 	{
 		float MaxAlt = 1.0f;

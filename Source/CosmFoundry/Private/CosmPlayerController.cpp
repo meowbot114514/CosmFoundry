@@ -12224,6 +12224,11 @@ void ACosmPlayerController::LoadVisualizationSettings()
 	}
 	GConfig->GetInt(VizSettingsSection, TEXT("ManeuverStep"), ManeuverStepIndex, GGameUserSettingsIni);
 	ManeuverStepIndex = FMath::Clamp(ManeuverStepIndex, 0, static_cast<int32>(UE_ARRAY_COUNT(VizManeuverSteps)) - 1);
+	int32 DisplayUnitsIndex = static_cast<int32>(DisplayUnitSystem);
+	GConfig->GetInt(VizSettingsSection, TEXT("DisplayUnits"), DisplayUnitsIndex, GGameUserSettingsIni);
+	DisplayUnitSystem = DisplayUnitsIndex == static_cast<int32>(ECosmDisplayUnitSystem::SiBase)
+		? ECosmDisplayUnitSystem::SiBase : ECosmDisplayUnitSystem::MetricKm;
+	VizCursorRelSec = 0.0;
 }
 
 void ACosmPlayerController::SaveVisualizationSettings() const
@@ -12240,6 +12245,7 @@ void ACosmPlayerController::SaveVisualizationSettings() const
 		GConfig->SetBool(VizSettingsSection, *FString::Printf(TEXT("Overlay_%d"), I), CosmMapOverlayGet(MapOverlayFlags, Overlay), GGameUserSettingsIni);
 	}
 	GConfig->SetInt(VizSettingsSection, TEXT("ManeuverStep"), ManeuverStepIndex, GGameUserSettingsIni);
+	GConfig->SetInt(VizSettingsSection, TEXT("DisplayUnits"), static_cast<int32>(DisplayUnitSystem), GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
@@ -12539,6 +12545,41 @@ void ACosmPlayerController::SetMapOverlayFlag(ECosmMapOverlay Overlay, bool bEna
 void ACosmPlayerController::ToggleMapOverlay(ECosmMapOverlay Overlay)
 {
 	SetMapOverlayFlag(Overlay, !CosmMapOverlayGet(MapOverlayFlags, Overlay));
+}
+
+void ACosmPlayerController::SetDisplayUnitSystem(ECosmDisplayUnitSystem Units)
+{
+	if (DisplayUnitSystem == Units)
+	{
+		return;
+	}
+	DisplayUnitSystem = Units == ECosmDisplayUnitSystem::SiBase
+		? ECosmDisplayUnitSystem::SiBase : ECosmDisplayUnitSystem::MetricKm;
+	SaveVisualizationSettings();
+	if (UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(this))
+	{
+		Telemetry->InvalidateSnapshot();
+	}
+}
+
+void ACosmPlayerController::ToggleDisplayUnitSystem()
+{
+	SetDisplayUnitSystem(DisplayUnitSystem == ECosmDisplayUnitSystem::SiBase
+		? ECosmDisplayUnitSystem::MetricKm : ECosmDisplayUnitSystem::SiBase);
+}
+
+void ACosmPlayerController::SetVizCursorRelSec(double RelSec)
+{
+	const double Clamped = FMath::IsFinite(RelSec) ? FMath::Clamp(RelSec, -300.0, 300.0) : 0.0;
+	if (FMath::IsNearlyEqual(VizCursorRelSec, Clamped, 1.0e-4))
+	{
+		return;
+	}
+	VizCursorRelSec = Clamped;
+	if (UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(this))
+	{
+		Telemetry->InvalidateSnapshot();
+	}
 }
 
 double ACosmPlayerController::GetManeuverFineModifierScale() const

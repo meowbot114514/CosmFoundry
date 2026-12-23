@@ -46,6 +46,52 @@ inline const TCHAR* CosmVizPanelShortName(ECosmVizPanel Panel)
 	}
 }
 
+/** Display unit preference. Internal data always stays in SI units (m, m/s, kg). */
+enum class ECosmDisplayUnitSystem : uint8
+{
+	/** Kilometres for lengths, m/s for speeds (default UI convention). */
+	MetricKm = 0,
+	/** Raw SI base units: metres for lengths, m/s for speeds. */
+	SiBase = 1
+};
+
+namespace CosmDisplayUnits
+{
+	inline double LengthValue(double Meters, ECosmDisplayUnitSystem Units)
+	{
+		return Units == ECosmDisplayUnitSystem::SiBase ? Meters : Meters / 1000.0;
+	}
+	inline const TCHAR* LengthUnit(ECosmDisplayUnitSystem Units)
+	{
+		return Units == ECosmDisplayUnitSystem::SiBase ? TEXT("m") : TEXT("km");
+	}
+	inline const TCHAR* SystemLabel(ECosmDisplayUnitSystem Units)
+	{
+		return Units == ECosmDisplayUnitSystem::SiBase ? TEXT("SI m") : TEXT("KM");
+	}
+	/** Format a length for display; invalid/NaN values render as "--". */
+	inline FString FormatLength(double Meters, ECosmDisplayUnitSystem Units, int32 Decimals = 1)
+	{
+		if (!FMath::IsFinite(Meters))
+		{
+			return FString(TEXT("--"));
+		}
+		const int32 SafeDecimals = FMath::Clamp(Decimals, 0, 6);
+		return FString::Printf(TEXT("%.*f %s"), SafeDecimals, LengthValue(Meters, Units), LengthUnit(Units));
+	}
+	/** Speeds use m/s in both systems; kept here so UI code has one formatting entry. */
+	inline FString FormatSpeed(double Mps, ECosmDisplayUnitSystem Units, int32 Decimals = 0)
+	{
+		(void)Units;
+		if (!FMath::IsFinite(Mps))
+		{
+			return FString(TEXT("--"));
+		}
+		const int32 SafeDecimals = FMath::Clamp(Decimals, 0, 6);
+		return FString::Printf(TEXT("%.*f m/s"), SafeDecimals, Mps);
+	}
+} // namespace CosmDisplayUnits
+
 /** Named indices into FCosmMapOverlayFlags for toggles and persistence. */
 enum class ECosmMapOverlay : uint8
 {
@@ -301,6 +347,9 @@ struct FCosmVizOrbit
 	FVector NodePosRelM = FVector::ZeroVector;
 	bool bHasTarget = false;
 	FVector TargetRelM = FVector::ZeroVector;
+	/** Time-cursor position in the parent body inertial frame (BodyInertial, body-relative metres). */
+	bool bHasCursorPos = false;
+	FVector CursorPosRelM = FVector::ZeroVector;
 	/** Past + future ground track: X = latitude deg, Y = longitude deg. */
 	TArray<FVector2D> GroundLatLon;
 	int32 GroundNowIndex = 0;
@@ -324,6 +373,11 @@ struct FCosmVizSeries
 	TArray<FVector2D> Throttle01;
 	TArray<FVector2D> DynamicPressurePa;
 	TArray<FVector2D> AccelMps2;
+	/** Time-cursor readout at Snapshot.CursorRelSec (ring sample for past, Kepler prediction for future). */
+	bool bHasCursor = false;
+	double CursorRelSec = 0.0;
+	double CursorAltitudeM = 0.0;
+	double CursorSpeedMps = 0.0;
 };
 
 struct FCosmVizVessel
@@ -558,6 +612,10 @@ struct FCosmVisualizationSnapshot
 	FString ModelVersion;
 	ECosmDataValidity Validity = ECosmDataValidity::Missing;
 	double DataAgeSec = 0.0;
+	/** Shared time cursor offset from now in seconds (negative past, positive future). */
+	double CursorRelSec = 0.0;
+	/** Display unit preference captured with the snapshot (internal values stay SI). */
+	ECosmDisplayUnitSystem DisplayUnits = ECosmDisplayUnitSystem::MetricKm;
 	FCosmVizVessel Vessel;
 	FCosmVizOrbit Orbit;
 	FCosmVizSeries Series;

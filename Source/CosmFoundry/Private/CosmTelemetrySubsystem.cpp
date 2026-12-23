@@ -709,6 +709,8 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 	FCosmVisualizationSnapshot Out;
 	Out.BuildWallSec = WallStart;
 	Out.Overlays = Controller.GetMapOverlayFlags();
+	Out.DisplayUnits = Controller.GetDisplayUnitSystem();
+	Out.CursorRelSec = Controller.GetVizCursorRelSec();
 	Out.TelemetryExportText = bAutoExport
 		? FString::Printf(TEXT("AUTO-EXPORT %s"), *FPaths::GetCleanFilename(SamplePath))
 		: FString(TEXT("EXPORT OFF"));
@@ -1099,6 +1101,59 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 				{
 					const double Alt = St.PosM.Size() - Body.SurfaceRadiusM;
 					Out.Series.AltitudeM.Add(FVector2D(Dt, Alt));
+				}
+			}
+		}
+
+		// Time cursor readout + marker: past samples come from the telemetry ring,
+		// future (or ring-missed) positions from the current orbit prediction.
+		{
+			const double CursorRel = Out.CursorRelSec;
+			Out.Series.CursorRelSec = CursorRel;
+			if (FMath::Abs(CursorRel) > 1.0e-3)
+			{
+				const double TargetEpoch = Now + CursorRel;
+				bool bHaveCursor = false;
+				FVector CursorPos = FVector::ZeroVector;
+				double CursorSpeed = 0.0;
+				double CursorAlt = 0.0;
+				if (CursorRel <= 0.0 && RingState && !RingState->Ring.IsEmpty())
+				{
+					const FCosmTelemetrySample* Best = nullptr;
+					double BestDt = 1.0e18;
+					for (int32 Index = 0; Index < RingState->Ring.Num(); ++Index)
+					{
+						const FCosmTelemetrySample& Sample = RingState->Ring.At(Index);
+						if (Sample.Body.Handle != Frame.Handle) { continue; }
+						const double Dt = FMath::Abs(Sample.EpochSec - TargetEpoch);
+						if (Dt < BestDt) { BestDt = Dt; Best = &Sample; }
+					}
+					if (Best && BestDt <= 2.0)
+					{
+						bHaveCursor = true;
+						CursorPos = Best->PositionRelM;
+						CursorSpeed = Best->OrbitalSpeedMps;
+						CursorAlt = Best->AltitudeM;
+					}
+				}
+				if (!bHaveCursor && bElements)
+				{
+					CosmKepler::FOrbitalState St;
+					if (CosmKepler::SolveState(Elements, GM, TargetEpoch, St))
+					{
+						bHaveCursor = true;
+						CursorPos = St.PosM;
+						CursorSpeed = St.VelMps.Size();
+						CursorAlt = St.PosM.Size() - Body.SurfaceRadiusM;
+					}
+				}
+				if (bHaveCursor)
+				{
+					Ob.bHasCursorPos = true;
+					Ob.CursorPosRelM = CursorPos;
+					Out.Series.bHasCursor = true;
+					Out.Series.CursorAltitudeM = CursorAlt;
+					Out.Series.CursorSpeedMps = CursorSpeed;
 				}
 			}
 		}
