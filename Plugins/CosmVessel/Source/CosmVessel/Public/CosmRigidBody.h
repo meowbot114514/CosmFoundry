@@ -87,3 +87,18 @@ struct COSMVESSEL_API FCosmVesselRigidBodyState
 	 */
 	void ApplyImpulseAtPointLocal(const FVector& ImpulseLocalNs, const FVector& PointLocalM);
 };
+
+/** Rigid pose used by render interpolation and pose tests. */
+struct COSMVESSEL_API FCosmVesselPose
+{
+	FVector PositionM = FVector::ZeroVector;
+	FQuat Attitude = FQuat::Identity;
+};
+
+/**
+ * Interpolate between two fixed-step poses: position lerp and shortest-arc
+ * quaternion slerp. Alpha is clamped to [0,1]; non-finite alpha selects the
+ * previous pose; non-normalized rotations are normalized before slerp.
+ */
+COSMVESSEL_API FCosmVesselPose CosmInterpolatePose(
+	const FCosmVesselPose& Previous, const FCosmVesselPose& Current, double Alpha);

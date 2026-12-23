@@ -116,3 +116,41 @@ void FCosmVesselRigidBodyState::ApplyImpulseAtPointLocal(const FVector& ImpulseL
 	AngularVelocityLocalRadPerSec += DeltaOmegaLocal;
 	LinearVelocityMps += Attitude.RotateVector(DeltaVRefLocal);
 }
+
+namespace
+{
+	FVector SafeInterpolationVector(const FVector& Value, const FVector& Fallback)
+	{
+		return FMath::IsFinite(Value.X) && FMath::IsFinite(Value.Y) && FMath::IsFinite(Value.Z)
+			? Value : Fallback;
+	}
+
+	FQuat SafeInterpolationQuaternion(const FQuat& Value)
+	{
+		if (!FMath::IsFinite(Value.W) || !FMath::IsFinite(Value.X)
+			|| !FMath::IsFinite(Value.Y) || !FMath::IsFinite(Value.Z))
+		{
+			return FQuat::Identity;
+		}
+		const double SizeSq = Value.SizeSquared();
+		if (SizeSq <= 1.0e-24 || !FMath::IsFinite(SizeSq))
+		{
+			return FQuat::Identity;
+		}
+		return Value.GetNormalized();
+	}
+}
+
+FCosmVesselPose CosmInterpolatePose(
+	const FCosmVesselPose& Previous, const FCosmVesselPose& Current, double Alpha)
+{
+	FCosmVesselPose Out;
+	const double T = FMath::IsFinite(Alpha) ? FMath::Clamp(Alpha, 0.0, 1.0) : 0.0;
+	const FVector PrevPosition = SafeInterpolationVector(Previous.PositionM, FVector::ZeroVector);
+	const FVector CurrPosition = SafeInterpolationVector(Current.PositionM, PrevPosition);
+	Out.PositionM = PrevPosition + (CurrPosition - PrevPosition) * T;
+	const FQuat PrevRotation = SafeInterpolationQuaternion(Previous.Attitude);
+	const FQuat CurrRotation = SafeInterpolationQuaternion(Current.Attitude);
+	Out.Attitude = FQuat::Slerp(PrevRotation, CurrRotation, T).GetNormalized();
+	return Out;
+}

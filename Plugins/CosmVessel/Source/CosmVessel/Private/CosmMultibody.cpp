@@ -1434,6 +1434,31 @@ void FCosmMultibodySystem::ExecuteStep(
 	}
 
 	// 6. Solve one fixed step with the S25 sequential-impulse solver.
+	// Capture remapped contact points before the solver moves the clusters so
+	// the contact force ledger uses the impulse application point.
+	TArray<int32> WorkingPointOffsets;
+	WorkingPointOffsets.SetNum(WorkingManifolds.Num());
+	TArray<FVector> WorkingPointWorlds;
+	for (int32 M = 0; M < WorkingManifolds.Num(); ++M)
+	{
+		WorkingPointOffsets[M] = WorkingPointWorlds.Num();
+		const FCosmContactManifold& Manifold = WorkingManifolds[M];
+		for (const FCosmContactPoint& Point : Manifold.Points)
+		{
+			FVector PointWorld = FVector::ZeroVector;
+			if (WorkingStates.IsValidIndex(Manifold.BodyA))
+			{
+				const FCosmVesselRigidBodyState& StateA = WorkingStates[Manifold.BodyA];
+				PointWorld = StateA.PositionM + StateA.Attitude.RotateVector(Point.PointLocalM);
+			}
+			else if (Manifold.BodyB != INDEX_NONE && WorkingStates.IsValidIndex(Manifold.BodyB))
+			{
+				const FCosmVesselRigidBodyState& StateB = WorkingStates[Manifold.BodyB];
+				PointWorld = StateB.PositionM + StateB.Attitude.RotateVector(Point.PointLocalBM);
+			}
+			WorkingPointWorlds.Add(PointWorld);
+		}
+	}
 	FCosmConstraintSolver Solver;
 	Solver.SetOptions(Options.Solver);
 	TArray<bool> DampingFlags;
@@ -1445,6 +1470,52 @@ void FCosmMultibodySystem::ExecuteStep(
 	const double SubstepSec = StepSec / static_cast<double>(Substeps);
 	Result.Substeps = ContactResult.Substeps > 0 ? ContactResult.Substeps : Substeps;
 	Result.MaxResidualMps = ContactResult.MaxResidualMps;
+	Result.ActiveContactPoints = ContactResult.ActiveContactPoints;
+	// distributed to merged clusters at the remapped contact point.
+	TArray<FVector> ClusterContactForce;
+	TArray<FVector> ClusterContactTorque;
+	ClusterContactForce.Init(FVector::ZeroVector, Clusters.Num());
+	ClusterContactTorque.Init(FVector::ZeroVector, Clusters.Num());
+	if (StepSec > 0.0)
+	{
+		for (const FCosmContactPointResult& PointResult : ContactResult.PointResults)
+		{
+			if (!WorkingManifolds.IsValidIndex(PointResult.ManifoldIndex)
+				|| !WorkingPointOffsets.IsValidIndex(PointResult.ManifoldIndex))
+			{
+				continue;
+			}
+			const int32 FlatPoint = WorkingPointOffsets[PointResult.ManifoldIndex] + PointResult.PointIndex;
+			if (!WorkingPointWorlds.IsValidIndex(FlatPoint))
+			{
+				continue;
+			}
+			const FVector ImpulseOnAWorld = PointResult.TotalNormalImpulseWorldNs
+				+ PointResult.TotalTangentImpulseWorldNs;
+			if (ImpulseOnAWorld.SizeSquared() <= 1.0e-24)
+			{
+				continue;
+			}
+			const FCosmContactManifold& Manifold = WorkingManifolds[PointResult.ManifoldIndex];
+			if (!WorkingStates.IsValidIndex(Manifold.BodyA))
+			{
+				continue;
+			}
+			const int32 ClusterA = Manifold.BodyA;
+			const int32 ClusterB = Manifold.BodyB;
+			const FVector ForceOnAWorld = ImpulseOnAWorld / StepSec;
+			const FVector PointWorld = WorkingPointWorlds[FlatPoint];
+			const FVector ComA = WorkingStates[ClusterA].GetCenterOfMassPositionM();
+			ClusterContactForce[ClusterA] += ForceOnAWorld;
+			ClusterContactTorque[ClusterA] += FVector::CrossProduct(PointWorld - ComA, ForceOnAWorld);
+			if (ClusterB != INDEX_NONE && WorkingStates.IsValidIndex(ClusterB) && ClusterB != ClusterA)
+			{
+				const FVector ComB = WorkingStates[ClusterB].GetCenterOfMassPositionM();
+				ClusterContactForce[ClusterB] -= ForceOnAWorld;
+				ClusterContactTorque[ClusterB] += FVector::CrossProduct(PointWorld - ComB, -ForceOnAWorld);
+			}
+		}
+	}
 	Result.ActiveContactPoints = ContactResult.ActiveContactPoints;
 	Result.ActiveJointRows = Rows.Num();
 	Result.RigidClusterCount = Clusters.Num();
@@ -1553,13 +1624,18 @@ void FCosmMultibodySystem::ExecuteStep(
 			Result.BodyForces[Member].JointTorqueWorldNm =
 				ClusterJointTorque[C] * Share
 				+ FVector::CrossProduct(ClusterCom - BodyCom, ShareForce);
+			const FVector ContactShareForce = ClusterContactForce[C] * Share;
+			Result.BodyForces[Member].ContactForceWorldN = ContactShareForce;
+			Result.BodyForces[Member].ContactTorqueWorldNm =
+				ClusterContactTorque[C] * Share
+				+ FVector::CrossProduct(ClusterCom - BodyCom, ContactShareForce);
 		}
 	}
 	for (int32 I = 0; I < BodyCount; ++I)
 	{
 		FCosmBodyForces& Forces = Result.BodyForces[I];
-		Forces.TotalForceWorldN = Forces.ExternalForceWorldN + Forces.JointForceWorldN;
-		Forces.TotalTorqueWorldNm = Forces.ExternalTorqueWorldNm + Forces.JointTorqueWorldNm;
+		Forces.TotalForceWorldN = Forces.ExternalForceWorldN + Forces.JointForceWorldN + Forces.ContactForceWorldN;
+		Forces.TotalTorqueWorldNm = Forces.ExternalTorqueWorldNm + Forces.JointTorqueWorldNm + Forces.ContactTorqueWorldNm;
 	}
 
 	// 9. Sleep bookkeeping at the end of the step.

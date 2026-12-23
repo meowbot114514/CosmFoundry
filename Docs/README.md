@@ -28,6 +28,7 @@
 - [S27 损伤时间窗、断裂重构、托管交接与持久化设计（2026-12-23）](Design/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE.md)
 - [S27 损伤时间窗、断裂重构、托管交接与持久化验证（2026-12-23）](Verification/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE_2026-12-23.md)
 - [刚体物理测试与 Rigid Body Lab 设计（2026-12-23）](Design/RIGID_BODY_TEST_DESIGN.md)
+- [T1 纯核心刚体测试补洞验证（2026-12-24）](Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)

@@ -1334,4 +1334,700 @@ bool FCosmMultibodyScalePerfTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// S27 T1: spherical joint, flexible cantilever, reaction ledger, cluster
+// contact remap, sleep/wake with contacts, repeated fracture split.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMultibodySphericalJointTest, "CosmFoundry.Multibody.SphericalJoint", MultibodyTestFlags)
+bool FCosmMultibodySphericalJointTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmMultibodySystem System;
+	System.AddBody(MakeSphereBody(5.0, 0.5, FVector::ZeroVector, FVector(1.0, 0.0, 0.0)));
+	System.AddBody(MakeSphereBody(5.0, 0.5, FVector::ZeroVector));
+	System.Bodies[0].AngularVelocityLocalRadPerSec = FVector(0.3, 0.4, 0.5);
+	System.AddSphericalJoint(0, 1, FVector::ZeroVector, FVector::ZeroVector);
+	System.Options.bEnableSleeping = false;
+	System.Options.Solver.SubstepsPerStep = 2;
+	System.Options.Solver.VelocityIterations = 16;
+	const double Dt = 1.0 / 120.0;
+	const FVector AngularMomentumBefore = CosmMultibody::BodyAngularMomentumAboutOrigin(System.Bodies[0])
+		+ CosmMultibody::BodyAngularMomentumAboutOrigin(System.Bodies[1]);
+	const FVector LinearMomentumBefore = 5.0 * System.Bodies[0].GetCenterOfMassVelocityMps()
+		+ 5.0 * System.Bodies[1].GetCenterOfMassVelocityMps();
+	TArray<FVector> ZeroLoads = ZeroVectors(2);
+	TArray<FCosmContactManifold> NoManifolds;
+	const FCosmMultibodyStepResult First = System.Step(Dt, ZeroLoads, ZeroLoads, NoManifolds);
+	const FVector RelLinear = System.Bodies[0].LinearVelocityMps - System.Bodies[1].LinearVelocityMps;
+	const FVector RelOmega = System.Bodies[0].AngularVelocityLocalRadPerSec
+		- System.Bodies[1].AngularVelocityLocalRadPerSec;
+	const FVector AngularMomentumAfterFirst = CosmMultibody::BodyAngularMomentumAboutOrigin(System.Bodies[0])
+		+ CosmMultibody::BodyAngularMomentumAboutOrigin(System.Bodies[1]);
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M15 joint relLinear=%.3e relOmega=(%.3f,%.3f,%.3f) dL=%.3e residual=%.3e"),
+		RelLinear.Size(), RelOmega.X, RelOmega.Y, RelOmega.Z,
+		(AngularMomentumAfterFirst - AngularMomentumBefore).Size(), First.MaxResidualMps));
+	TestTrue(TEXT("Spherical linear rows close the anchor relative velocity"), RelLinear.Size() < 1.0e-6);
+	TestTrue(TEXT("Spherical joint keeps the free relative rotation"),
+		(RelOmega - FVector(0.3, 0.4, 0.5)).Size() < 1.0e-6);
+	TestTrue(TEXT("Spherical joint keeps the second body at rest in rotation"),
+		System.Bodies[1].AngularVelocityLocalRadPerSec.Size() < 1.0e-6);
+	TestTrue(TEXT("Spherical joint leaves no angular residual"), First.MaxResidualMps < 1.0e-6);
+	TestTrue(TEXT("Spherical joint shares the common linear velocity"),
+		System.Bodies[0].LinearVelocityMps.Equals(FVector(0.5, 0.0, 0.0), 1.0e-6)
+		&& System.Bodies[1].LinearVelocityMps.Equals(FVector(0.5, 0.0, 0.0), 1.0e-6));
+	TestTrue(TEXT("Spherical joint conserves angular momentum about the origin"),
+		(AngularMomentumAfterFirst - AngularMomentumBefore).Size() < 1.0e-8);
+	const FVector LinearMomentumAfterFirst = 5.0 * System.Bodies[0].LinearVelocityMps
+		+ 5.0 * System.Bodies[1].LinearVelocityMps;
+	TestTrue(TEXT("Spherical joint conserves total linear momentum"),
+		(LinearMomentumAfterFirst - LinearMomentumBefore).Size() < 1.0e-8);
+
+	// 0.5 s of free rotation: B stays still while A rotates by |omega|*t, and
+	// both bodies keep coincident anchors.
+	for (int32 StepIndex = 1; StepIndex < 60; ++StepIndex)
+	{
+		System.Step(Dt, ZeroLoads, ZeroLoads, NoManifolds);
+	}
+	const double ExpectedAngle = FMath::Sqrt(0.3 * 0.3 + 0.4 * 0.4 + 0.5 * 0.5) * 0.5;
+	const double ActualAngle = System.Bodies[0].Attitude.AngularDistance(FQuat::Identity);
+	const FVector AngularMomentumAfter = CosmMultibody::BodyAngularMomentumAboutOrigin(System.Bodies[0])
+		+ CosmMultibody::BodyAngularMomentumAboutOrigin(System.Bodies[1]);
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M15 freeRotation angle=%.5f expected=%.5f anchorErr=%.3e dL=%.3e"),
+		ActualAngle, ExpectedAngle, (System.Bodies[0].PositionM - System.Bodies[1].PositionM).Size(),
+		(AngularMomentumAfter - AngularMomentumBefore).Size()));
+	TestTrue(TEXT("Spherical joint free rotation follows |omega|*t"),
+		FMath::Abs(ActualAngle - ExpectedAngle) < 0.01);
+	TestTrue(TEXT("Spherical joint anchors stay coincident while rotating"),
+		(System.Bodies[0].PositionM - System.Bodies[1].PositionM).Size() < 1.0e-6);
+	TestTrue(TEXT("Spherical joint preserves angular velocity while free"),
+		System.Bodies[0].AngularVelocityLocalRadPerSec.Equals(FVector(0.3, 0.4, 0.5), 1.0e-6));
+	TestTrue(TEXT("Spherical joint preserves angular momentum while rotating"),
+		(AngularMomentumAfter - AngularMomentumBefore).Size() < 1.0e-8);
+
+	// Contrast: a locked weld shares one angular velocity and removes the
+	// relative spin that the spherical joint keeps free.
+	FCosmMultibodySystem WeldSystem;
+	WeldSystem.AddBody(MakeSphereBody(5.0, 0.5, FVector::ZeroVector, FVector(1.0, 0.0, 0.0)));
+	WeldSystem.AddBody(MakeSphereBody(5.0, 0.5, FVector::ZeroVector));
+	WeldSystem.Bodies[0].AngularVelocityLocalRadPerSec = FVector(0.3, 0.4, 0.5);
+	WeldSystem.AddWeldJoint(0, 1, FVector::ZeroVector, FVector::ZeroVector);
+	WeldSystem.Options.bEnableSleeping = false;
+	WeldSystem.Options.Solver.SubstepsPerStep = 2;
+	WeldSystem.Options.Solver.VelocityIterations = 16;
+	WeldSystem.Step(Dt, ZeroLoads, ZeroLoads, NoManifolds);
+	const FVector WeldRelOmega = WeldSystem.Bodies[0].AngularVelocityLocalRadPerSec
+		- WeldSystem.Bodies[1].AngularVelocityLocalRadPerSec;
+	TestTrue(TEXT("Locked weld removes relative rotation (contrast with spherical joint)"),
+		WeldRelOmega.Size() < 1.0e-6 && RelOmega.Size() > 0.5);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMultibodyCantileverTest, "CosmFoundry.Multibody.Cantilever", MultibodyTestFlags)
+bool FCosmMultibodyCantileverTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const double LengthM = 2.0;
+	const double MassKg = 400.0;
+	const double ForceN = 100.0;
+	const double Kt = 1.0e5;
+	const double Kth = 1.0e4;
+	const double Dt = 1.0 / 120.0;
+	const double Zeta = 1.2;
+	const double Izz = MassKg * LengthM * LengthM / 12.0;
+	// Effective mass/inertia at the anchor include the COM offset (L/2).
+	const double EffectiveMass = 1.0 / (1.0 / MassKg + (0.5 * LengthM) * (0.5 * LengthM) / Izz);
+	const double Ct = 2.0 * Zeta * FMath::Sqrt(Kt * EffectiveMass);
+	const double Cth = 2.0 * Zeta * FMath::Sqrt(Kth * Izz);
+
+	FCosmMultibodySystem System;
+	FCosmVesselRigidBodyState Root = MakeSphereBody(1.0e12, 1.0, FVector::ZeroVector);
+	Root.InertiaLocalKgM2 = FCosmInertiaTensor::FromDiagonal(FVector(1.0e12, 1.0e12, 1.0e12));
+	Root.InverseInertiaLocalKgM2 = Root.InertiaLocalKgM2.Inverse();
+	System.AddBody(Root);
+	FCosmVesselRigidBodyState Beam = MakeSphereBody(MassKg, 0.3, FVector::ZeroVector);
+	Beam.CenterOfMassLocalM = FVector(0.5 * LengthM, 0.0, 0.0);
+	Beam.InertiaLocalKgM2 = FCosmInertiaTensor::FromDiagonal(FVector(0.2, Izz, Izz));
+	Beam.InverseInertiaLocalKgM2 = Beam.InertiaLocalKgM2.Inverse();
+	System.AddBody(Beam);
+	System.AddFlexibleWeldJoint(0, 1, FVector::ZeroVector, FVector::ZeroVector, Kt, Ct, Kth, Cth);
+	System.Options.bEnableSleeping = false;
+	System.Options.Solver.SubstepsPerStep = 16;
+	System.Options.Solver.VelocityIterations = 30;
+
+	TArray<FVector> Accel = ZeroVectors(2);
+	Accel[1] = FVector(0.0, ForceN / MassKg, 0.0);
+	TArray<FVector> Torque = ZeroVectors(2);
+	// Equivalent force F at the free tip: COM acceleration F/m and couple
+	// r_tip(COM->tip) x F = (L/2) F about Z.
+	Torque[1] = FVector(0.0, 0.0, 0.5 * LengthM * ForceN);
+	TArray<FCosmContactManifold> NoManifolds;
+	FCosmMultibodyStepResult LoadedResult;
+	for (int32 StepIndex = 0; StepIndex < 600; ++StepIndex)
+	{
+		LoadedResult = System.Step(Dt, Accel, Torque, NoManifolds);
+	}
+	const FCosmVesselRigidBodyState& LoadedBeam = System.Bodies[1];
+	const FVector LoadedTipWorld = LoadedBeam.PositionM
+		+ LoadedBeam.Attitude.RotateVector(FVector(LengthM, 0.0, 0.0));
+	const double ExpectedAnchorY = ForceN / Kt;
+	const double ExpectedTheta = ForceN * LengthM / Kth;
+	const double ExpectedTipY = ExpectedAnchorY + FMath::Sin(ExpectedTheta) * LengthM;
+	const double LoadedAngle = FMath::Abs(LoadedBeam.Attitude.GetAngle() <= UE_PI
+		? LoadedBeam.Attitude.GetAngle() : 2.0 * UE_PI - LoadedBeam.Attitude.GetAngle());
+	const FVector RootReaction = LoadedResult.JointReactions[0].ForceOnAWorldN;
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M16 anchor=(%.6f,%.6f,%.6f) expectedY=%.6f theta=%.6f expected=%.6f tipY=%.6f expected=%.6f reaction=(%.3f,%.3f,%.3f) vel=%.3e omega=%.3e residual=%.3e"),
+		LoadedBeam.PositionM.X, LoadedBeam.PositionM.Y, LoadedBeam.PositionM.Z, ExpectedAnchorY,
+		LoadedAngle, ExpectedTheta, LoadedTipWorld.Y, ExpectedTipY,
+		RootReaction.X, RootReaction.Y, RootReaction.Z,
+		LoadedBeam.GetCenterOfMassVelocityMps().Size(),
+		LoadedBeam.AngularVelocityLocalRadPerSec.Size(), LoadedResult.MaxResidualMps));
+	TestTrue(TEXT("Cantilever anchor deflection matches F/kt"), FMath::Abs(LoadedBeam.PositionM.Y - ExpectedAnchorY) < ExpectedAnchorY * 0.02);
+	TestTrue(TEXT("Cantilever rotation matches F L/ktheta"), FMath::Abs(LoadedAngle - ExpectedTheta) < ExpectedTheta * 0.02);
+	TestTrue(TEXT("Cantilever tip deflection matches F/kt + L*sin(F L/ktheta)"),
+		FMath::Abs(LoadedTipWorld.Y - ExpectedTipY) < ExpectedTipY * 0.02);
+	TestTrue(TEXT("Cantilever root reaction carries the applied tip force"),
+		LoadedResult.JointReactions[0].bActive
+		&& FMath::Abs(RootReaction.Y - ForceN) < ForceN * 0.05
+		&& FMath::Sqrt(RootReaction.X * RootReaction.X + RootReaction.Z * RootReaction.Z) < ForceN * 0.02);
+	TestTrue(TEXT("Cantilever settles to static equilibrium"),
+		LoadedBeam.GetCenterOfMassVelocityMps().Size() < 1.0e-3
+		&& LoadedBeam.AngularVelocityLocalRadPerSec.Size() < 1.0e-3);
+	TestTrue(TEXT("Cantilever root remains fixed"), System.Bodies[0].PositionM.Size() < 1.0e-6);
+	TestTrue(TEXT("Cantilever static residual is small"), LoadedResult.MaxResidualMps < 1.0e-5);
+
+	// Unload and observe damped rebound: mechanical energy must not grow and
+	// must decay well below the loaded static energy within 120 steps.
+	auto MechanicalEnergy = [&]()
+	{
+		const FCosmVesselRigidBodyState& Current = System.Bodies[1];
+		const FVector ComVelocity = Current.GetCenterOfMassVelocityMps();
+		const FVector Omega = Current.AngularVelocityLocalRadPerSec;
+		const double Angle = Current.Attitude.AngularDistance(FQuat::Identity);
+		const double SpringEnergy = 0.5 * Kt * Current.PositionM.SizeSquared()
+			+ 0.5 * Kth * Angle * Angle;
+		const double KineticEnergy = 0.5 * MassKg * ComVelocity.SizeSquared()
+			+ 0.5 * FVector::DotProduct(Omega, Current.InertiaLocalKgM2.Multiply(Omega));
+		return SpringEnergy + KineticEnergy;
+	};
+	const double LoadedEnergy = MechanicalEnergy();
+	double PreviousEnergy = LoadedEnergy;
+	bool bEnergyMonotonic = true;
+	TArray<FVector> ZeroLoads = ZeroVectors(2);
+	for (int32 StepIndex = 0; StepIndex < 120; ++StepIndex)
+	{
+		System.Step(Dt, ZeroLoads, ZeroLoads, NoManifolds);
+		const double Energy = MechanicalEnergy();
+		bEnergyMonotonic = bEnergyMonotonic && Energy <= PreviousEnergy * (1.0 + 1.0e-6) + 1.0e-9;
+		PreviousEnergy = Energy;
+	}
+	const double UnloadedEnergy = MechanicalEnergy();
+	const double UnloadedAngle = System.Bodies[1].Attitude.AngularDistance(FQuat::Identity);
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M16 unload energy=%.6f -> %.6f ratio=%.5f monotonic=%d anchor=%.6f angle=%.6f"),
+		LoadedEnergy, UnloadedEnergy, UnloadedEnergy / FMath::Max(LoadedEnergy, 1.0e-12),
+		bEnergyMonotonic ? 1 : 0, System.Bodies[1].PositionM.Size(), UnloadedAngle));
+	TestTrue(TEXT("Cantilever unloaded rebound does not add mechanical energy"), bEnergyMonotonic);
+	TestTrue(TEXT("Cantilever unloaded energy decays below 5% of loaded state"),
+		LoadedEnergy > 0.0 && UnloadedEnergy < LoadedEnergy * 0.05);
+	TestTrue(TEXT("Cantilever unloaded deflection relaxes"),
+		System.Bodies[1].PositionM.Size() < ExpectedAnchorY * 0.2
+		&& UnloadedAngle < ExpectedTheta * 0.2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMultibodyReactionLedgerTest, "CosmFoundry.Multibody.ReactionLedger", MultibodyTestFlags)
+bool FCosmMultibodyReactionLedgerTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmMultibodySystem System;
+	System.AddBody(MakeSphereBody(10.0, 0.4, FVector(0.0, 0.0, 0.0)));
+	System.AddBody(MakeSphereBody(15.0, 0.4, FVector(1.2, 0.0, 0.0)));
+	System.AddBody(MakeSphereBody(20.0, 0.4, FVector(2.2, 0.6, 0.0)));
+	System.AddFlexibleWeldJoint(0, 1, FVector(0.6, 0.0, 0.0), FVector(-0.6, 0.0, 0.0), 4000.0, 200.0, 800.0, 40.0);
+	System.AddFlexibleWeldJoint(1, 2, FVector(0.5, 0.3, 0.0), FVector(-0.5, -0.3, 0.0), 3000.0, 150.0, 600.0, 30.0);
+	System.Options.bEnableSleeping = false;
+	System.Options.Solver.SubstepsPerStep = 2;
+	System.Options.Solver.VelocityIterations = 24;
+	const double Dt = 1.0 / 120.0;
+	TArray<FVector> Accel = ZeroVectors(3);
+	TArray<FVector> Torque = ZeroVectors(3);
+	Accel[0] = FVector(0.2, -0.1, 0.0);
+	Accel[1] = FVector(0.0, 0.3, 0.1);
+	Accel[2] = FVector(-0.1, 0.0, 0.2);
+	Torque[0] = FVector(0.0, 0.0, 0.4);
+	Torque[1] = FVector(0.2, 0.0, -0.1);
+	Torque[2] = FVector(0.0, 0.15, 0.0);
+	FVector LinearBefore = FVector::ZeroVector;
+	FVector AngularBefore = FVector::ZeroVector;
+	FVector ExternalForceSum = FVector::ZeroVector;
+	FVector ExternalTorqueAboutOrigin = FVector::ZeroVector;
+	for (int32 Index = 0; Index < System.Bodies.Num(); ++Index)
+	{
+		const FCosmVesselRigidBodyState& Body = System.Bodies[Index];
+		LinearBefore += Body.MassKg * Body.GetCenterOfMassVelocityMps();
+		AngularBefore += CosmMultibody::BodyAngularMomentumAboutOrigin(Body);
+		const FVector Force = Body.MassKg * Accel[Index];
+		ExternalForceSum += Force;
+		ExternalTorqueAboutOrigin += Body.Attitude.RotateVector(Torque[Index])
+			+ FVector::CrossProduct(Body.GetCenterOfMassPositionM(), Force);
+	}
+	TArray<FCosmContactManifold> NoManifolds;
+	const FCosmMultibodyStepResult Result = System.Step(Dt, Accel, Torque, NoManifolds);
+	FVector JointForceSum = FVector::ZeroVector;
+	FVector TotalForceSum = FVector::ZeroVector;
+	FVector ExternalLedgerSum = FVector::ZeroVector;
+	FVector ExternalTorqueSum = FVector::ZeroVector;
+	FVector JointWrenchAboutOrigin = FVector::ZeroVector;
+	double JointScale = 0.0;
+	for (int32 Index = 0; Index < System.Bodies.Num(); ++Index)
+	{
+		const FCosmBodyForces& Forces = Result.BodyForces[Index];
+		JointForceSum += Forces.JointForceWorldN;
+		TotalForceSum += Forces.TotalForceWorldN;
+		ExternalLedgerSum += Forces.ExternalForceWorldN;
+		ExternalTorqueSum += Forces.ExternalTorqueWorldNm;
+		JointScale += Forces.JointForceWorldN.Size() + Forces.JointTorqueWorldNm.Size();
+		const FVector Com = System.Bodies[Index].GetCenterOfMassPositionM();
+		JointWrenchAboutOrigin += Forces.JointTorqueWorldNm + FVector::CrossProduct(Com, Forces.JointForceWorldN);
+		if (Index == 0)
+		{
+			TestTrue(TEXT("Reaction force transforms into body A local axes"),
+				(Result.JointReactions[0].ForceOnALocalN
+					- System.Bodies[0].Attitude.UnrotateVector(Result.JointReactions[0].ForceOnAWorldN)).Size() < 1.0e-9);
+			TestTrue(TEXT("Reaction torque transforms into body A local axes"),
+				(Result.JointReactions[0].TorqueOnALocalNm
+					- System.Bodies[0].Attitude.UnrotateVector(Result.JointReactions[0].TorqueOnAWorldNm)).Size() < 1.0e-9);
+		}
+	}
+	const FVector MomentumDelta = (Result.TotalLinearMomentumKgmps - LinearBefore) / Dt;
+	const FVector AngularDelta = (Result.TotalAngularMomentumKgm2ps - AngularBefore) / Dt;
+	const FVector BodyAngularSum = [&System]()
+	{
+		FVector Sum = FVector::ZeroVector;
+		for (const FCosmVesselRigidBodyState& Body : System.Bodies)
+		{
+			Sum += CosmMultibody::BodyAngularMomentumAboutOrigin(Body);
+		}
+		return Sum;
+	}();
+	const double ForceScale = FMath::Max(1.0, ExternalForceSum.Size());
+	const double TorqueScale = FMath::Max(1.0, ExternalTorqueAboutOrigin.Size());
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M17 jointSum=%.3e dP/dtErr=%.3e extErr=%.3e dL/dtErr=%.3e wrench=%.3e scale=%.2f torqueScale=%.2f"),
+		JointForceSum.Size(), (MomentumDelta - ExternalForceSum).Size(),
+		(ExternalLedgerSum - ExternalForceSum).Size(),
+		(AngularDelta - ExternalTorqueAboutOrigin).Size(),
+		JointWrenchAboutOrigin.Size(), FMath::Max(1.0, JointScale), TorqueScale));
+	TestTrue(TEXT("All joints report active reactions"),
+		Result.JointReactions[0].bActive && Result.JointReactions[1].bActive);
+	TestTrue(TEXT("Joint force reactions cancel across bodies"),
+		JointForceSum.Size() <= 1.0e-9 * FMath::Max(1.0, JointScale));
+	TestTrue(TEXT("External force ledger matches m*a inputs"),
+		(ExternalLedgerSum - ExternalForceSum).Size() < 1.0e-9 * ForceScale);
+	TestTrue(TEXT("Body total forces equal external force (internal joint forces cancel)"),
+		TotalForceSum.Equals(ExternalForceSum, 1.0e-6 * ForceScale));
+	TestTrue(TEXT("Momentum change over the step matches the external force"),
+		(MomentumDelta - ExternalForceSum).Size() < 1.0e-6 * ForceScale);
+	TestTrue(TEXT("Step angular momentum equals the sum of body angular momenta"),
+		(Result.TotalAngularMomentumKgm2ps - BodyAngularSum).Size() < 1.0e-9 * FMath::Max(1.0, BodyAngularSum.Size()));
+	TestTrue(TEXT("Angular momentum change matches external torque about the origin"),
+		(AngularDelta - ExternalTorqueAboutOrigin).Size() < 1.0e-6 * TorqueScale);
+	TestTrue(TEXT("Joint wrench about the origin cancels (coincident anchors)"),
+		JointWrenchAboutOrigin.Size() <= 1.0e-4 * FMath::Max(1.0, JointScale));
+	TestTrue(TEXT("External torque ledger includes per-body pure couples"),
+		ExternalTorqueSum.Size() > 0.0);
+
+	// Rigid cluster member share: the welded pair receives one flexible joint
+	// reaction and BodyForces must split force and wrench by mass share.
+	{
+		FCosmMultibodySystem ShareSystem;
+		ShareSystem.AddBody(MakeSphereBody(10.0, 0.4, FVector(0.0, 0.0, 0.0)));
+		ShareSystem.AddBody(MakeSphereBody(30.0, 0.4, FVector(1.0, 0.0, 0.0)));
+		ShareSystem.AddBody(MakeSphereBody(20.0, 0.4, FVector(2.0, 0.0, 0.0)));
+		ShareSystem.Bodies[0].AngularVelocityLocalRadPerSec = FVector(0.1, 0.0, 0.2);
+		ShareSystem.Bodies[2].AngularVelocityLocalRadPerSec = FVector(0.0, -0.1, 0.1);
+		ShareSystem.AddWeldJoint(0, 1, FVector(1.0, 0.0, 0.0), FVector(0.0, 0.0, 0.0));
+		ShareSystem.AddFlexibleWeldJoint(1, 2, FVector(0.5, 0.0, 0.0), FVector(-0.5, 0.0, 0.0),
+			2000.0, 100.0, 500.0, 20.0);
+		ShareSystem.Options.bEnableSleeping = false;
+		ShareSystem.Options.Solver.SubstepsPerStep = 2;
+		ShareSystem.Options.Solver.VelocityIterations = 16;
+		TArray<FVector> ShareAccel = ZeroVectors(3);
+		TArray<FVector> ShareTorque = ZeroVectors(3);
+		ShareAccel[0] = FVector(0.3, -0.1, 0.0);
+		ShareAccel[1] = FVector(0.2, 0.1, 0.0);
+		ShareAccel[2] = FVector(-0.1, 0.2, 0.1);
+		ShareTorque[0] = FVector(0.0, 0.0, 0.3);
+		ShareTorque[1] = FVector(0.1, 0.0, 0.0);
+		ShareTorque[2] = FVector(0.0, 0.2, 0.0);
+		const FCosmMultibodyStepResult ShareStep = ShareSystem.Step(Dt, ShareAccel, ShareTorque, NoManifolds);
+		const FCosmJointReaction& FlexReaction = ShareStep.JointReactions[1];
+		const FCosmBodyForces& Member0 = ShareStep.BodyForces[0];
+		const FCosmBodyForces& Member1 = ShareStep.BodyForces[1];
+		const FVector MemberForceSum = Member0.JointForceWorldN + Member1.JointForceWorldN;
+		const FVector MemberWrench = Member0.JointTorqueWorldNm
+			+ FVector::CrossProduct(ShareSystem.Bodies[0].GetCenterOfMassPositionM(), Member0.JointForceWorldN)
+			+ Member1.JointTorqueWorldNm
+			+ FVector::CrossProduct(ShareSystem.Bodies[1].GetCenterOfMassPositionM(), Member1.JointForceWorldN);
+		const FVector ReactionWrench = FlexReaction.TorqueOnAWorldNm
+			+ FVector::CrossProduct(FlexReaction.PointWorldM, FlexReaction.ForceOnAWorldN);
+		const double ShareTorqueScale = FMath::Max(1.0, ReactionWrench.Size());
+		AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M17 clusterShare members=%d forceErr=%.3e share0Err=%.3e wrenchErr=%.3e inactiveInternal=%d"),
+			ShareStep.RigidClusterCount, (MemberForceSum - FlexReaction.ForceOnAWorldN).Size(),
+			(Member0.JointForceWorldN - FlexReaction.ForceOnAWorldN * 0.25).Size(),
+			(MemberWrench - ReactionWrench).Size(), ShareStep.JointReactions[0].bActive ? 0 : 1));
+		TestEqual(TEXT("Welded pair merges into one rigid cluster"), ShareStep.RigidClusterCount, 2);
+		TestTrue(TEXT("Internal weld of a cluster does not emit joint rows"), !ShareStep.JointReactions[0].bActive);
+		TestTrue(TEXT("Flexible joint reaction is active on the cluster interface"), FlexReaction.bActive);
+		TestTrue(TEXT("Cluster member forces sum to the cluster joint force"),
+			(MemberForceSum - FlexReaction.ForceOnAWorldN).Size() < 1.0e-9 * FMath::Max(1.0, FlexReaction.ForceOnAWorldN.Size()));
+		TestTrue(TEXT("Cluster member force splits by mass share"),
+			(Member0.JointForceWorldN - FlexReaction.ForceOnAWorldN * 0.25).Size() < 1.0e-9 * FMath::Max(1.0, FlexReaction.ForceOnAWorldN.Size())
+			&& (Member1.JointForceWorldN - FlexReaction.ForceOnAWorldN * 0.75).Size() < 1.0e-9 * FMath::Max(1.0, FlexReaction.ForceOnAWorldN.Size()));
+		TestTrue(TEXT("Cluster member wrenches sum to the reaction wrench about the origin"),
+			(MemberWrench - ReactionWrench).Size() < 1.0e-9 * ShareTorqueScale);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMultibodyClusterContactTest, "CosmFoundry.Multibody.ClusterContact", MultibodyTestFlags)
+bool FCosmMultibodyClusterContactTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	// Two welded two-body clusters approaching each other along X. Contact is
+	// authored on non-representative original bodies 1 and 2 (rotated frames,
+	// offset COMs) so the manifold must be remapped into the merged COM frames.
+	FCosmMultibodySystem System;
+	FCosmVesselRigidBodyState Body0 = MakeSphereBody(10.0, 0.5, FVector(-1.5, 1.2, 0.5), FVector(1.0, 0.0, 0.0), FQuat(FVector::UpVector, 0.2));
+	Body0.CenterOfMassLocalM = FVector(0.0, 0.15, 0.0);
+	FCosmVesselRigidBodyState Body1 = MakeSphereBody(10.0, 0.5, FVector(-0.5, 1.0, 0.5), FVector(1.0, -0.05, 0.0), FQuat(FVector::UpVector, 0.5));
+	Body1.CenterOfMassLocalM = FVector(0.0, 0.2, 0.0);
+	Body1.AngularVelocityLocalRadPerSec = FVector(0.0, 0.0, 0.3);
+	FCosmVesselRigidBodyState Body2 = MakeSphereBody(10.0, 0.5, FVector(0.5, 1.0, 0.5), FVector(-0.6, 0.08, 0.0), FQuat(FVector::UpVector, -0.4));
+	Body2.CenterOfMassLocalM = FVector(0.1, -0.15, 0.0);
+	Body2.AngularVelocityLocalRadPerSec = FVector(0.0, 0.0, -0.2);
+	FCosmVesselRigidBodyState Body3 = MakeSphereBody(10.0, 0.5, FVector(1.5, 0.9, 0.5), FVector(-0.6, -0.02, 0.0), FQuat(FVector::UpVector, 0.3));
+	Body3.CenterOfMassLocalM = FVector(0.0, 0.1, 0.0);
+	Body3.AngularVelocityLocalRadPerSec = FVector(0.0, 0.0, 0.1);
+	System.AddBody(Body0);
+	System.AddBody(Body1);
+	System.AddBody(Body2);
+	System.AddBody(Body3);
+	// Weld anchors coincide at the reference origins of bodies 1 and 2.
+	System.AddWeldJoint(0, 1, Body0.Attitude.UnrotateVector(FVector(-0.5, 1.0, 0.5) - Body0.PositionM), FVector::ZeroVector);
+	System.AddWeldJoint(2, 3, FVector::ZeroVector, Body3.Attitude.UnrotateVector(FVector(0.5, 1.0, 0.5) - Body3.PositionM));
+	System.Options.bEnableSleeping = false;
+	System.Options.Solver.SubstepsPerStep = 2;
+	System.Options.Solver.VelocityIterations = 16;
+	// Pure velocity-level contact: NGS position correction is audited separately.
+	System.Options.Solver.PositionIterations = 0;
+
+	FCosmContactMaterial Material;
+	Material.FrictionStatic = 0.0;
+	Material.FrictionDynamic = 0.0;
+	Material.Restitution = 0.0;
+	const FCosmContactManifold Contact = CosmContact::MakeSphereSphereManifold(
+		1, System.Bodies[1].PositionM, System.Bodies[1].Attitude, 0.5,
+		2, System.Bodies[2].PositionM, System.Bodies[2].Attitude, 0.5, Material, 5);
+	if (!TestEqual(TEXT("Sphere-sphere contact yields one manifold point"), Contact.Points.Num(), 1)) { return true; }
+	TArray<FCosmContactManifold> Manifolds{ Contact };
+	const TArray<FVector> ZeroLoads = ZeroVectors(4);
+	FVector LinearBefore = FVector::ZeroVector;
+	FVector AngularBefore = FVector::ZeroVector;
+	double EnergyBefore = 0.0;
+	for (const FCosmVesselRigidBodyState& Body : System.Bodies)
+	{
+		LinearBefore += Body.MassKg * Body.GetCenterOfMassVelocityMps();
+		AngularBefore += CosmMultibody::BodyAngularMomentumAboutOrigin(Body);
+		EnergyBefore += CosmMultibody::BodyKineticEnergyJ(Body);
+	}
+	const FCosmMultibodyStepResult Result = System.Step(1.0 / 120.0, ZeroLoads, ZeroLoads, Manifolds);
+	const FVector LinearError = Result.TotalLinearMomentumKgmps - LinearBefore;
+	const FVector AngularError = Result.TotalAngularMomentumKgm2ps - AngularBefore;
+	const double LinearScale = FMath::Max(1.0, LinearBefore.Size());
+	const double AngularScale = FMath::Max(1.0, AngularBefore.Size());
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M18 clusters=%d activeContactPoints=%d dP=%.3e dL=%.3e KE=%.4f->%.4f finiteSeparation=%.3f"),
+		Result.RigidClusterCount, Result.ActiveContactPoints, LinearError.Size(), AngularError.Size(),
+		EnergyBefore, Result.TotalKineticEnergyJ,
+		(System.Bodies[2].PositionM - System.Bodies[1].PositionM).Size()));
+	TestEqual(TEXT("Two welded pairs solve as two rigid clusters"), Result.RigidClusterCount, 2);
+	TestTrue(TEXT("Cluster contact is detected and solved"), Result.ActiveContactPoints >= 1);
+	TestTrue(TEXT("Remapped cluster contact conserves linear momentum"),
+		LinearError.Size() < 1.0e-6 * LinearScale);
+	TestTrue(TEXT("Remapped cluster contact conserves angular momentum about the origin"),
+		AngularError.Size() < 1.0e-4 * AngularScale);
+	TestTrue(TEXT("Inelastic cluster contact does not add kinetic energy"),
+		Result.TotalKineticEnergyJ <= EnergyBefore * (1.0 + 1.0e-9) + 1.0e-12
+		&& Result.TotalKineticEnergyJ < EnergyBefore);
+	TestTrue(TEXT("Contact dissipates energy when the clusters collide"), EnergyBefore > 1.0e-3);
+	TestTrue(TEXT("Cluster users remain finite"),
+		Result.TotalKineticEnergyJ >= 0.0 && FMath::IsFinite(Result.TotalKineticEnergyJ));
+	bool bFinite = true;
+	for (const FCosmVesselRigidBodyState& Body : System.Bodies)
+	{
+		bFinite = bFinite && !Body.PositionM.ContainsNaN() && !Body.LinearVelocityMps.ContainsNaN()
+			&& !Body.Attitude.ContainsNaN() && !Body.AngularVelocityLocalRadPerSec.ContainsNaN();
+	}
+	TestTrue(TEXT("Cluster contact leaves all members finite"), bFinite);
+	FVector ContactForceSum = FVector::ZeroVector;
+	FVector ContactWrenchAboutOrigin = FVector::ZeroVector;
+	double ContactForceScale = 0.0;
+	double ContactWrenchScale = 0.0;
+	for (int32 Index = 0; Index < System.Bodies.Num(); ++Index)
+	{
+		const FCosmBodyForces& Forces = Result.BodyForces[Index];
+		ContactForceSum += Forces.ContactForceWorldN;
+		ContactForceScale += Forces.ContactForceWorldN.Size();
+		const FVector Wrench = Forces.ContactTorqueWorldNm
+			+ FVector::CrossProduct(System.Bodies[Index].GetCenterOfMassPositionM(), Forces.ContactForceWorldN);
+		ContactWrenchAboutOrigin += Wrench;
+		ContactWrenchScale += Wrench.Size();
+	}
+	const FCosmBodyForces& PairA0 = Result.BodyForces[0];
+	const FCosmBodyForces& PairA1 = Result.BodyForces[1];
+	const FCosmBodyForces& PairB0 = Result.BodyForces[2];
+	const FCosmBodyForces& PairB1 = Result.BodyForces[3];
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M18 contactLedger forceScale=%.2f forceSum=%.3e wrenchSum=%.3e wrenchScale=%.3f splitErr=%.3e"),
+		ContactForceScale, ContactForceSum.Size(), ContactWrenchAboutOrigin.Size(), ContactWrenchScale,
+		(PairA0.ContactForceWorldN - PairA1.ContactForceWorldN).Size()
+			+ (PairB0.ContactForceWorldN - PairB1.ContactForceWorldN).Size()));
+	TestTrue(TEXT("Cluster contact reaction appears in BodyForces for every member"),
+		ContactForceScale > 100.0
+		&& PairA0.ContactForceWorldN.Size() > 1.0 && PairA1.ContactForceWorldN.Size() > 1.0
+		&& PairB0.ContactForceWorldN.Size() > 1.0 && PairB1.ContactForceWorldN.Size() > 1.0);
+	TestTrue(TEXT("Cluster contact forces cancel between the two clusters"),
+		ContactForceSum.Size() < 1.0e-6 * ContactForceScale);
+	TestTrue(TEXT("Cluster contact wrench cancels about the origin"),
+		ContactWrenchScale > 1.0
+		&& ContactWrenchAboutOrigin.Size() < 1.0e-6 * FMath::Max(1.0, ContactWrenchScale));
+	TestTrue(TEXT("Equal-mass cluster members split contact force equally"),
+		(PairA0.ContactForceWorldN - PairA1.ContactForceWorldN).Size() < 1.0e-6 * ContactForceScale
+		&& (PairB0.ContactForceWorldN - PairB1.ContactForceWorldN).Size() < 1.0e-6 * ContactForceScale);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMultibodySleepIslandContactTest, "CosmFoundry.Multibody.SleepIslandContact", MultibodyTestFlags)
+bool FCosmMultibodySleepIslandContactTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const double Dt = 1.0 / 120.0;
+	TArray<FVector> ZeroLoads = ZeroVectors(3);
+	TArray<FCosmContactManifold> NoManifolds;
+	FCosmMultibodySystem System;
+	System.AddBody(MakeSphereBody(10.0, 0.5, FVector(-0.5, 0.0, 0.0)));
+	System.AddBody(MakeSphereBody(10.0, 0.5, FVector(0.5, 0.0, 0.0)));
+	System.AddBody(MakeSphereBody(10.0, 0.5, FVector(3.0, 0.0, 0.0), FVector(2.0, 0.0, 0.0)));
+	System.AddFlexibleWeldJoint(0, 1, FVector(0.5, 0.0, 0.0), FVector(-0.5, 0.0, 0.0), 1.0e4, 1.0e3, 1.0e3, 100.0);
+	System.Options.bEnableSleeping = true;
+	System.Options.SleepDelaySec = 0.1;
+	System.Options.Solver.SubstepsPerStep = 2;
+	System.Options.Solver.VelocityIterations = 8;
+	FCosmMultibodyStepResult Result;
+	for (int32 StepIndex = 0; StepIndex < 15; ++StepIndex)
+	{
+		Result = System.Step(Dt, ZeroLoads, ZeroLoads, NoManifolds);
+	}
+	TestTrue(TEXT("Resting flexible island falls asleep while the fast body stays awake"),
+		System.BodySleeping[0] && System.BodySleeping[1] && !System.BodySleeping[2]);
+	TestEqual(TEXT("Only the resting island counts as sleeping bodies"), Result.SleepingBodyCount, 2);
+
+	// Move the awake body into overlap with body 0 and solve one contact step.
+	System.Bodies[2].PositionM = FVector(0.45, 0.0, 0.0);
+	FCosmContactMaterial Material;
+	Material.FrictionStatic = 0.0;
+	Material.FrictionDynamic = 0.0;
+	Material.Restitution = 0.0;
+	FCosmContactManifold Contact = CosmContact::MakeSphereSphereManifold(
+		2, System.Bodies[2].PositionM, FQuat::Identity, 0.5,
+		0, System.Bodies[0].PositionM, FQuat::Identity, 0.5, Material, 11);
+	TArray<FCosmContactManifold> Manifolds{ Contact };
+	const FVector Body0Before = System.Bodies[0].PositionM;
+	Result = System.Step(Dt, ZeroLoads, ZeroLoads, Manifolds);
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M19 wake sleeping=%d body0_x=%.5f v0=(%.4f,%.4f,%.4f)"),
+		Result.SleepingBodyCount, System.Bodies[0].PositionM.X,
+		System.Bodies[0].LinearVelocityMps.X, System.Bodies[0].LinearVelocityMps.Y,
+		System.Bodies[0].LinearVelocityMps.Z));
+	TestEqual(TEXT("Awake body contact wakes the sleeping island"), Result.SleepingBodyCount, 0);
+	TestTrue(TEXT("Woken island actually responds to the contact"),
+		!System.Bodies[0].PositionM.Equals(Body0Before, 1.0e-9)
+		|| System.Bodies[0].LinearVelocityMps.Size() > 1.0e-4);
+	TestTrue(TEXT("Awake island stays finite"),
+		!System.Bodies[0].PositionM.ContainsNaN() && !System.Bodies[2].LinearVelocityMps.ContainsNaN());
+
+	// Stop touching the island and let it settle; it must re-enter sleep after
+	// SleepDelaySec while the fast body keeps the scene awake.
+	for (int32 StepIndex = 0; StepIndex < 25; ++StepIndex)
+	{
+		Result = System.Step(Dt, ZeroLoads, ZeroLoads, NoManifolds);
+	}
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M19 resleep sleeping=%d islandAsleep=%d determinismPending=1"),
+		Result.SleepingBodyCount, (System.BodySleeping[0] && System.BodySleeping[1]) ? 1 : 0));
+	TestTrue(TEXT("Woken island falls back asleep after SleepDelaySec"),
+		System.BodySleeping[0] && System.BodySleeping[1] && !System.BodySleeping[2]);
+	TestEqual(TEXT("Re-sleeping island reports two sleeping bodies"), Result.SleepingBodyCount, 2);
+
+	// Static plane contact alone must not wake a sleeping body.
+	FCosmMultibodySystem PlaneSystem;
+	PlaneSystem.AddBody(MakeSphereBody(10.0, 0.5, FVector(0.0, 0.0, 0.5)));
+	PlaneSystem.Options.bEnableSleeping = true;
+	PlaneSystem.Options.SleepDelaySec = 0.1;
+	PlaneSystem.Options.Solver.SubstepsPerStep = 2;
+	TArray<FVector> PlaneLoads = ZeroVectors(1);
+	TArray<FCosmContactManifold> NoPlaneManifolds;
+	for (int32 StepIndex = 0; StepIndex < 15; ++StepIndex)
+	{
+		Result = PlaneSystem.Step(Dt, PlaneLoads, PlaneLoads, NoPlaneManifolds);
+	}
+	TestTrue(TEXT("Single resting body sleeps"), PlaneSystem.BodySleeping[0]);
+	const FVector FrozenPos = PlaneSystem.Bodies[0].PositionM;
+	FCosmContactManifold PlaneContact = CosmContact::MakeSpherePlaneManifold(
+		0, PlaneSystem.Bodies[0].PositionM, FQuat::Identity, 0.5,
+		FCosmPlane{ FVector::UpVector, 0.0 }, Material, 13);
+	TArray<FCosmContactManifold> PlaneManifolds{ PlaneContact };
+	Result = PlaneSystem.Step(Dt, PlaneLoads, PlaneLoads, PlaneManifolds);
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M19 staticPlane sleeping=%d frozen=%d"),
+		Result.SleepingBodyCount, PlaneSystem.Bodies[0].PositionM.Equals(FrozenPos, 1.0e-12) ? 1 : 0));
+	TestEqual(TEXT("Static plane contact does not wake a sleeping body"), Result.SleepingBodyCount, 1);
+	TestTrue(TEXT("Sleeping body stays frozen under static-plane contact"),
+		PlaneSystem.Bodies[0].PositionM.Equals(FrozenPos, 1.0e-12)
+		&& PlaneSystem.Bodies[0].LinearVelocityMps.Size() < 1.0e-12);
+
+	// Two independent wake/re-sleep runs must produce identical trajectories.
+	auto RunWakeResleepScenario = [&]()
+	{
+		FCosmMultibodySystem Twin;
+		Twin.AddBody(MakeSphereBody(10.0, 0.5, FVector(-0.5, 0.0, 0.0)));
+		Twin.AddBody(MakeSphereBody(10.0, 0.5, FVector(0.5, 0.0, 0.0)));
+		Twin.AddBody(MakeSphereBody(10.0, 0.5, FVector(3.0, 0.0, 0.0), FVector(2.0, 0.0, 0.0)));
+		Twin.AddFlexibleWeldJoint(0, 1, FVector(0.5, 0.0, 0.0), FVector(-0.5, 0.0, 0.0),
+			1.0e4, 1.0e3, 1.0e3, 100.0);
+		Twin.Options.bEnableSleeping = true;
+		Twin.Options.SleepDelaySec = 0.1;
+		Twin.Options.Solver.SubstepsPerStep = 2;
+		Twin.Options.Solver.VelocityIterations = 8;
+		TArray<FVector> TwinLoads = ZeroVectors(3);
+		TArray<FCosmContactManifold> None;
+		for (int32 StepIndex = 0; StepIndex < 15; ++StepIndex)
+		{
+			Twin.Step(Dt, TwinLoads, TwinLoads, None);
+		}
+		Twin.Bodies[2].PositionM = FVector(0.45, 0.0, 0.0);
+		FCosmContactMaterial TwinMaterial;
+		TwinMaterial.FrictionStatic = 0.0;
+		TwinMaterial.FrictionDynamic = 0.0;
+		TwinMaterial.Restitution = 0.0;
+		TArray<FCosmContactManifold> WakeManifolds{ CosmContact::MakeSphereSphereManifold(
+			2, Twin.Bodies[2].PositionM, FQuat::Identity, 0.5,
+			0, Twin.Bodies[0].PositionM, FQuat::Identity, 0.5, TwinMaterial, 11) };
+		Twin.Step(Dt, TwinLoads, TwinLoads, WakeManifolds);
+		for (int32 StepIndex = 0; StepIndex < 25; ++StepIndex)
+		{
+			Twin.Step(Dt, TwinLoads, TwinLoads, None);
+		}
+		return Twin.Bodies;
+	};
+	const TArray<FCosmVesselRigidBodyState> RunA = RunWakeResleepScenario();
+	const TArray<FCosmVesselRigidBodyState> RunB = RunWakeResleepScenario();
+	double MaxStateDiff = 0.0;
+	bool bSameCount = RunA.Num() == RunB.Num();
+	if (bSameCount)
+	{
+		for (int32 Index = 0; Index < RunA.Num(); ++Index)
+		{
+			MaxStateDiff = FMath::Max(MaxStateDiff, (RunA[Index].PositionM - RunB[Index].PositionM).Size());
+			MaxStateDiff = FMath::Max(MaxStateDiff, (RunA[Index].LinearVelocityMps - RunB[Index].LinearVelocityMps).Size());
+			MaxStateDiff = FMath::Max(MaxStateDiff, (RunA[Index].AngularVelocityLocalRadPerSec - RunB[Index].AngularVelocityLocalRadPerSec).Size());
+			MaxStateDiff = FMath::Max(MaxStateDiff, RunA[Index].Attitude.AngularDistance(RunB[Index].Attitude));
+		}
+	}
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M19 determinism maxDiff=%.3e"), MaxStateDiff));
+	TestTrue(TEXT("Wake/re-sleep trajectories are deterministic across independent runs"),
+		bSameCount && MaxStateDiff < 1.0e-12);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMultibodyBreakSplitContinueTest, "CosmFoundry.Multibody.BreakSplitContinue", MultibodyTestFlags)
+bool FCosmMultibodyBreakSplitContinueTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto MakeChain = []()
+	{
+		FCosmMultibodySystem System;
+		System.AddBody(MakeSphereBody(10.0, 0.3, FVector(0.0, 0.0, 0.0), FVector(0.0, 0.5, 0.0)));
+		System.AddBody(MakeSphereBody(20.0, 0.3, FVector(1.0, 0.0, 0.0), FVector(0.2, -0.3, 0.0)));
+		System.AddBody(MakeSphereBody(15.0, 0.3, FVector(2.0, 0.2, 0.0), FVector(-0.2, 0.1, 0.0)));
+		System.AddBody(MakeSphereBody(12.0, 0.3, FVector(3.0, 0.0, 0.0), FVector(0.1, 0.2, 0.0)));
+		System.AddFlexibleWeldJoint(0, 1, FVector(0.5, 0.0, 0.0), FVector(-0.5, 0.0, 0.0), 3000.0, 150.0, 600.0, 30.0);
+		System.AddFlexibleWeldJoint(1, 2, FVector(0.5, 0.1, 0.0), FVector(-0.5, -0.1, 0.0), 3000.0, 150.0, 600.0, 30.0);
+		System.AddFlexibleWeldJoint(2, 3, FVector(0.5, 0.0, 0.0), FVector(-0.5, 0.0, 0.0), 3000.0, 150.0, 600.0, 30.0);
+		System.Options.bEnableSleeping = false;
+		System.Options.Solver.SubstepsPerStep = 2;
+		System.Options.Solver.VelocityIterations = 8;
+		return System;
+	};
+
+	FCosmMultibodySystem System = MakeChain();
+	const FCosmMultibodySplitResult First = System.BreakJointsAndSplit({ 1 }, true);
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M20 first components=%d jointsLeft=%d err=(%.3e,%.3e,%.3e)"),
+		First.Components.Num(), System.Joints.Num(), First.MassError, First.LinearMomentumError, First.AngularMomentumError));
+	TestEqual(TEXT("First split produces two chain components"), First.Components.Num(), 2);
+	TestEqual(TEXT("First split removes exactly one joint"), System.Joints.Num(), 2);
+	TestTrue(TEXT("First split conserves mass/momenta"), First.bConserved);
+
+	auto MomentumOf = [](const FCosmMultibodySystem& Target)
+	{
+		FVector Momentum = FVector::ZeroVector;
+		for (const FCosmVesselRigidBodyState& Body : Target.Bodies)
+		{
+			Momentum += Body.MassKg * Body.GetCenterOfMassVelocityMps();
+		}
+		return Momentum;
+	};
+	TArray<FVector> ZeroLoads = ZeroVectors(4);
+	TArray<FCosmContactManifold> NoManifolds;
+	const FVector MomentumAfterFirstBreak = MomentumOf(System);
+	const FCosmMultibodyStepResult StepAfterFirst = System.Step(1.0 / 120.0, ZeroLoads, ZeroLoads, NoManifolds);
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M20 firstStep activeRows=%d dP=%.3e finite=%d"),
+		StepAfterFirst.ActiveJointRows, (MomentumOf(System) - MomentumAfterFirstBreak).Size(),
+		FMath::IsFinite(StepAfterFirst.TotalKineticEnergyJ) ? 1 : 0));
+	TestEqual(TEXT("Only the two remaining joints emit rows after the first split"),
+		StepAfterFirst.ActiveJointRows, 12);
+	TestTrue(TEXT("Step after first split stays finite"),
+		FMath::IsFinite(StepAfterFirst.TotalKineticEnergyJ)
+		&& !System.Bodies[0].PositionM.ContainsNaN() && !System.Bodies[3].PositionM.ContainsNaN());
+	TestTrue(TEXT("Free motion after first split conserves linear momentum"),
+		(MomentumOf(System) - MomentumAfterFirstBreak).Size() < 1.0e-6 * FMath::Max(1.0, MomentumAfterFirstBreak.Size()));
+
+	const FCosmMultibodySplitResult Second = System.BreakJointsAndSplit({ 0 }, true);
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M20 second components=%d jointsLeft=%d err=(%.3e,%.3e,%.3e)"),
+		Second.Components.Num(), System.Joints.Num(), Second.MassError, Second.LinearMomentumError, Second.AngularMomentumError));
+	TestEqual(TEXT("Second split produces three components"), Second.Components.Num(), 3);
+	TestEqual(TEXT("Second split leaves one joint"), System.Joints.Num(), 1);
+	TestTrue(TEXT("Second split conserves mass/momenta"), Second.bConserved);
+	const FVector MomentumAfterSecondBreak = MomentumOf(System);
+	const FCosmMultibodyStepResult StepAfterSecond = System.Step(1.0 / 120.0, ZeroLoads, ZeroLoads, NoManifolds);
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M20 secondStep activeRows=%d dP=%.3e finite=%d"),
+		StepAfterSecond.ActiveJointRows, (MomentumOf(System) - MomentumAfterSecondBreak).Size(),
+		FMath::IsFinite(StepAfterSecond.TotalKineticEnergyJ) ? 1 : 0));
+	TestEqual(TEXT("Only the one remaining joint emits rows after the second split"),
+		StepAfterSecond.ActiveJointRows, 6);
+	TestTrue(TEXT("Step after second split stays finite and conserves momentum"),
+		FMath::IsFinite(StepAfterSecond.TotalKineticEnergyJ)
+		&& (MomentumOf(System) - MomentumAfterSecondBreak).Size() < 1.0e-6 * FMath::Max(1.0, MomentumAfterSecondBreak.Size()));
+
+	// bRemoveJoints=false reports the split but keeps the joint table intact;
+	// the following step therefore still solves all three joints.
+	FCosmMultibodySystem Keep = MakeChain();
+	const FCosmMultibodySplitResult Dry = Keep.BreakJointsAndSplit({ 1 }, false);
+	const FCosmMultibodyStepResult DryStep = Keep.Step(1.0 / 120.0, ZeroLoads, ZeroLoads, NoManifolds);
+	AddInfo(FString::Printf(TEXT("RBTest:Multibody:RB-M20 dry components=%d jointsKept=%d activeRows=%d conserved=%d"),
+		Dry.Components.Num(), Keep.Joints.Num(), DryStep.ActiveJointRows, Dry.bConserved ? 1 : 0));
+	TestEqual(TEXT("Dry split reports two components"), Dry.Components.Num(), 2);
+	TestEqual(TEXT("Dry split keeps all joints"), Keep.Joints.Num(), 3);
+	TestTrue(TEXT("Dry split still conserves mass/momenta"), Dry.bConserved);
+	TestEqual(TEXT("Kept joint table still solves all three joints"),
+		DryStep.ActiveJointRows, 18);
+	TestTrue(TEXT("Dry split preserves the joint table on the next step"),
+		Keep.Joints.Num() == 3 && FMath::IsFinite(DryStep.TotalKineticEnergyJ));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

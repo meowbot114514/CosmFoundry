@@ -21,6 +21,7 @@
 | SIM-A13 | `CosmFoundry.Orbital.EllipseOutline` | 在三个朝向角都非零的逆行轨道上，分别取偏心率 0 和 0.91，校验近远拱点和闭合。32 个顶点分别与对应时刻的 `SolveState` 位置比较，误差小于 0.002 m | PASS（2026-12-10，Win64 Editor） |
 | SIM-A14 | `CosmFoundry.Orbital.InvalidEllipseOutline` | 至少需要三段，拒绝无效半长轴、负偏心率、非闭合轨道和非有限几何参数 | PASS（2026-12-10，Win64 Editor） |
 | SIM-A15 | `CosmFoundry.Orbital.EncounterWindow` | 比较固定机会与优化后的双端速度增量，独立传播交点，拒绝穿越排除半径的轨道。停泊轨道逃逸还检查渐近速度与能量 | PASS（2026-12-10，Win64 Editor） |
+| SIM-A16 | 刚体纯核心补洞（T1：`CosmFoundry.Vessel.FixedStepInterpolation`、`CosmFoundry.Contact.*`、`CosmFoundry.Multibody.*` 新增 10 项） | 固定步位姿插值、旋转表面接触/缓存重置/能量审计、球形铰/悬臂/反力账本/簇接触/休眠岛/断裂续步；详见 [T1 验证](../../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) | PASS（2026-12-24，编辑器 223/223） |
 
 用 `.\Scripts\Test\RunTests.cmd -TestFilter CosmFoundry.Orbital` 复跑轨道数值。飞行求解使用的分块质量、惯量、阻力和压心另有逐件对照与万件场景。[部件系统自动化](../03_PartSystem/TESTS.md)
 

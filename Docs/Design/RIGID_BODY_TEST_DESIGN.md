@@ -1,7 +1,7 @@
 # 刚体物理测试与 Rigid Body Lab 设计（2026-12-23）
 
-> 状态：设计稿（待实施；S24–S27 实现与既有回归已完成并推送至 `05e7651`）
-> 关联：[刚体物理方案](../Refactor/RIGID_BODY_PHYSICS_PLAN_2026-12-23.md) · [耦合审计](../Refactor/RIGID_BODY_COUPLING_AUDIT_2026-12-23.md) · [S24 验证](../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md) · [S25 验证](../Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md) · [S26 验证](../Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md) · [S27 验证](../Verification/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE_2026-12-23.md)
+> 状态：T0 设计已完成（`fce28fc`）；T1 纯核心补洞已实现并验证（2026-12-24）；T2–T4 待实施。S24–S27 实现与既有回归已完成并推送至 `05e7651`。
+> 关联：[刚体物理方案](../Refactor/RIGID_BODY_PHYSICS_PLAN_2026-12-23.md) · [耦合审计](../Refactor/RIGID_BODY_COUPLING_AUDIT_2026-12-23.md) · [S24 验证](../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md) · [S25 验证](../Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md) · [S26 验证](../Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md) · [S27 验证](../Verification/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE_2026-12-23.md) · [T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md)
 
 ## 1. 目标与边界
 
@@ -92,7 +92,7 @@
 
 | ID | 测试名（拟定） | 层级/文件 | 场景与判据 | 状态 |
 |---|---|---|---|---|
-| RB-T08 | `CosmFoundry.Vessel.FixedStepInterpolation` | L0 `CosmRigidBodyTest.cpp` | 在纯核心新增 `InterpolatePose(Prev,Curr,Alpha)`（位置 lerp + `FQuat::Slerp` 最短弧，含 `Alpha=0/0.5/1`、反向旋转 `>180°`、非归一四元数下限幅）并断言与解析中点一致；alpha 钳制 `[0,1]` | 新增 |
+| RB-T08 | `CosmFoundry.Vessel.FixedStepInterpolation` | L0 `CosmRigidBodyTest.cpp` | 在纯核心新增 `InterpolatePose(Prev,Curr,Alpha)`（位置 lerp + `FQuat::Slerp` 最短弧，含 `Alpha=0/0.5/1`、反向旋转 `>180°`、非归一四元数下限幅）并断言与解析中点一致；alpha 钳制 `[0,1]` | PASS（T1） |
 | RB-T09 | `CosmFoundry.Flight.FixedStepRenderPose` | L2 `CosmS27FlightTests.cpp` 或新 `CosmRigidBodyGameplayTests.cpp` | 真实 `AVessel` 在高空手动：连续 10 个 1/60 s 帧后 `GetStateUniversePosMeters` 走 20 个固定步；`PrevManualRelPos/Current` 与 `ActorLocation` 在 alpha 0/0.5/0.99 时符合插值；改帧率 30/60/144/240 FPS 轨迹一致（容差 `1e-5` m / `1e-5` rad） | 新增 |
 | RB-T10 | `CosmFoundry.Flight.LaunchPadCoRotation` | L2 `CosmS27FlightTests.cpp` | 在自转天体发射台（`cosm.PlanetRotation` 开/关）上静止 4 s + 1 次 origin rebase；接地平面/台面点相对船体速度为零，漂移 `<1 cm`，无重复支撑；对照 `PadStability`/G2 `GearSurface` | 新增 |
 | RB-T11 | `CosmFoundry.Vessel.FixedStepRollback` | L4 脚本 + `RunTests` -Cvar | `cosm.RigidBody.FixedStep 0` 跑 `FixedStepClock`/`RigidBodyState` 的核心不适用路径与 `Landing.PadStability+FourLegSupport`；记录旧路径行为与 `FixedStep=1` 差异，只保证基线通过 | 新增（回滚矩阵） |
@@ -101,21 +101,21 @@
 
 | ID | 测试名（拟定） | 层级/文件 | 场景与判据 | 状态 |
 |---|---|---|---|---|
-| RB-C08 | `CosmFoundry.Contact.RotatingSurface` | L0 `CosmContactSolverTest.cpp` | 静态平面带 `StaticSurfaceAngularVelocity=ω_s`；物块以相对地面速度释放：切向摩擦目标速度为 `ω_s × p`，静止块在表面速度坐标系下不滑移；摩擦冲量满足 `|λ_t| ≤ μλ_n`，接触点速度/能量耗散符合解析 | 新增 |
-| RB-C09 | `CosmFoundry.Contact.CacheReset` | L0 同上 | 手动设置 warm-start 缓存，改变 `FeatureId`/清空缓存后重新求解同一流形，结果与冷启动一致；`Cache->Reset()` 后无残留冲量；拓扑变更（S26 多体）不串用旧缓存 | 新增 |
-| RB-C10 | `CosmFoundry.Contact.EnergyAudit` | L0 同上 | `e=0` 接触与软阻尼接触：总机械能（KE+重力势能）单调不增（容差 `1e-9` 相对）；`e=0.5` 反弹能量不高于入射动能 | 补充断言/新增 |
+| RB-C08 | `CosmFoundry.Contact.RotatingSurface` | L0 `CosmContactSolverTest.cpp` | 静态平面带 `StaticSurfaceAngularVelocity=ω_s`；物块以相对地面速度释放：切向摩擦目标速度为 `ω_s × p`，静止块在表面速度坐标系下不滑移；摩擦冲量满足 `|λ_t| ≤ μλ_n`，接触点速度/能量耗散符合解析 | PASS（T1） |
+| RB-C09 | `CosmFoundry.Contact.CacheReset` | L0 同上 | 手动设置 warm-start 缓存，改变 `FeatureId`/清空缓存后重新求解同一流形，结果与冷启动一致；`Cache->Reset()` 后无残留冲量；拓扑变更（S26 多体）不串用旧缓存 | PASS（T1） |
+| RB-C10 | `CosmFoundry.Contact.EnergyAudit` | L0 同上 | `e=0` 接触与软阻尼接触：总机械能（KE+重力势能）单调不增（容差 `1e-9` 相对）；`e=0.5` 反弹能量不高于入射动能 | PASS（T1） |
 | RB-C11 | `CosmFoundry.Flight.PerFootSlopeSupport` | L2 `CosmLandingGuidanceTests.cpp` | 已有 G2 `SlopeSupport`/`GearSurface`/`SampledFoot` 组合在 `cosm.RigidBody.Solver=1/0` 下复跑；检查逐脚法向/摩擦/共转与载荷账本顺序，记录回滚差异 | 回归组合 |
 
 ### 4.3 S26 多体/柔性/闭环（新增补充，L0/L1）
 
 | ID | 测试名（拟定） | 层级/文件 | 场景与判据 | 状态 |
 |---|---|---|---|---|
-| RB-M15 | `CosmFoundry.Multibody.SphericalJoint` | L0 `CosmMultibodyTest.cpp` | 双球（或盒）在原点用 `AddSphericalJoint` 连接；给相对转速 `ω_A=(0.3,0.4,0.5)`、`ω_B=0` 与线速度；断言锚点重合（`<1e-6`）、相对 COM 速度闭合、相对 `ω` 保持（模长/方向在惯性系守恒，总 L 守恒 `1e-8`）、`MaxResidual<1e-6`，且与"锁死刚接"有可观察区别 | 新增 |
-| RB-M16 | `CosmFoundry.Multibody.Cantilever` | L0 `CosmMultibodyTest.cpp` | 根体大质量固定 + 软关节 `FlexibleWeld`（`kt, ct, kθ, cθ`），子体参考原点在关节、COM 在 `(L/2,0,0)`、端点 `(L,0,0)` 施加恒定法向力 `F`；过阻尼静平衡后端点位移 `y = -F/kt - F L²/kθ`（相对误差 `<2%`，含重力抵消/关闭重力），相对转角 `θ = -F L/kθ`；根反力 `F`；随后卸载 120 步观察回弹阻尼衰减、能量不增 | 新增 |
-| RB-M17 | `CosmFoundry.Multibody.ReactionLedger` | L0 `CosmMultibodyTest.cpp` | 3 体柔性链/闭环受非均匀外力 + 扭矩：每关节 `ForceOnA + ForceOnB == 0`（A/B 反力等大反向）、`TorqueOnA` 与 `B` 反对称；全系统 `Σ BodyForces.TotalForce = ΔP/Δt`、`Σ TotalTorque` 关于 COM 与 `ΔL/Δt` 一致（无接触时 `≤1e-6` 相对）；簇内成员分配之和等于簇合力/力矩 | 新增 |
-| RB-M18 | `CosmFoundry.Multibody.ClusterContact` | L0 `CosmMultibodyTest.cpp` | 两个 Weld 两体簇，用 `MakeSphereSphereManifold` 挂在原始刚体 B 上（非代表体、带旋转/偏移COM）；步内合并后接触流形重映射到簇本地锚点，碰撞前后总线动量/角动量守恒，接触反力出现在簇合力与 `BodyForces` 中；无穿透爆炸/NaN | 新增 |
-| RB-M19 | `CosmFoundry.Multibody.SleepIslandContact` | L0 同上 | 休眠岛被清醒体通过接触流形唤醒（含静止平面不唤醒）；唤醒后 constraint/warm-start 缓存无陈旧残留；再次 `SleepDelaySec` 后重新休眠，两次轨迹确定性一致 | 补充/新增 |
-| RB-M20 | `CosmFoundry.Multibody.BreakSplitContinue` | L0 同上 | 已有 `BreakJointsAndSplit` 后继续 `Step` 若干步：分裂分量继续各自自由运动，分块内部不再出现被移除关节行；再次断裂（第二次 `BreakJointsAndSplit`）仍守恒；`bRemoveJoints=false` 保持关节表但按失效边分组 | 补充 |
+| RB-M15 | `CosmFoundry.Multibody.SphericalJoint` | L0 `CosmMultibodyTest.cpp` | 双球（或盒）在原点用 `AddSphericalJoint` 连接；给相对转速 `ω_A=(0.3,0.4,0.5)`、`ω_B=0` 与线速度；断言锚点重合（`<1e-6`）、相对 COM 速度闭合、相对 `ω` 保持（模长/方向在惯性系守恒，总 L 守恒 `1e-8`）、`MaxResidual<1e-6`，且与"锁死刚接"有可观察区别 | PASS（T1） |
+| RB-M16 | `CosmFoundry.Multibody.Cantilever` | L0 `CosmMultibodyTest.cpp` | 根体大质量固定 + 软关节 `FlexibleWeld`（`kt, ct, kθ, cθ`），子体参考原点在关节、COM 在 `(L/2,0,0)`、端点 `(L,0,0)` 施加恒定法向力 `F`；过阻尼静平衡后端点位移 `y = -F/kt - F L²/kθ`（相对误差 `<2%`，含重力抵消/关闭重力），相对转角 `θ = -F L/kθ`；根反力 `F`；随后卸载 120 步观察回弹阻尼衰减、能量不增 | PASS（T1） |
+| RB-M17 | `CosmFoundry.Multibody.ReactionLedger` | L0 `CosmMultibodyTest.cpp` | 3 体柔性链/闭环受非均匀外力 + 扭矩：每关节 `ForceOnA + ForceOnB == 0`（A/B 反力等大反向）、`TorqueOnA` 与 `B` 反对称；全系统 `Σ BodyForces.TotalForce = ΔP/Δt`、`Σ TotalTorque` 关于 COM 与 `ΔL/Δt` 一致（无接触时 `≤1e-6` 相对）；簇内成员分配之和等于簇合力/力矩 | PASS（T1） |
+| RB-M18 | `CosmFoundry.Multibody.ClusterContact` | L0 `CosmMultibodyTest.cpp` | 两个 Weld 两体簇，用 `MakeSphereSphereManifold` 挂在原始刚体 B 上（非代表体、带旋转/偏移COM）；步内合并后接触流形重映射到簇本地锚点，碰撞前后总线动量/角动量守恒，接触反力出现在簇合力与 `BodyForces` 中；无穿透爆炸/NaN | PASS（T1，含接触反力账本） |
+| RB-M19 | `CosmFoundry.Multibody.SleepIslandContact` | L0 同上 | 休眠岛被清醒体通过接触流形唤醒（含静止平面不唤醒）；唤醒后 constraint/warm-start 缓存无陈旧残留；再次 `SleepDelaySec` 后重新休眠，两次轨迹确定性一致 | PASS（T1） |
+| RB-M20 | `CosmFoundry.Multibody.BreakSplitContinue` | L0 同上 | 已有 `BreakJointsAndSplit` 后继续 `Step` 若干步：分裂分量继续各自自由运动，分块内部不再出现被移除关节行；再次断裂（第二次 `BreakJointsAndSplit`）仍守恒；`bRemoveJoints=false` 保持关节表但按失效边分组 | PASS（T1） |
 
 ### 4.4 S27 损伤/断裂/交接/持久化（新增补充，L0/L2）
 
@@ -207,7 +207,7 @@
 | 阶段 | 内容 | 交付物 | 验收 |
 |---|---|---|---|
 | T0（本轮） | 设计文档、覆盖盘点、缺口、容差与 Lab 规格 | 本文档 + `Docs/README.md` 链接 | 文档评审通过 |
-| T1（纯核心补洞） | RB-T08 插值纯函数、RB-C08/C09/C10、RB-M15..M20 | `CosmRigidBody.h/.cpp`（仅新增插值函数）、`CosmContactSolverTest.cpp`、`CosmMultibodyTest.cpp`、`CosmDamageTest.cpp` 增补 | L0 全测通过；Editor 全量通过；无默认玩法回归 |
+| T1（已完成，2026-12-24） | RB-T08 插值纯函数、RB-C08/C09/C10、RB-M15..M20 | `CosmRigidBody.h/.cpp`（仅新增插值函数）、`CosmMultibody.h/.cpp`（仅新增接触反力账本字段与统计）、`CosmContactSolverTest.cpp`、`CosmMultibodyTest.cpp`、`CosmRigidBodyTest.cpp` | L0 全测通过；Editor 223/223 全量通过；Baseline+Flight 68/68、RenderedGame 3/3、ManualScale 1/1、smoke/Monitor PASS；见 [T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) |
 | T2（Actor/玩法集成） | RB-T09/T10、RB-D09..D12 | `CosmS27FlightTests.cpp`/`CosmHullDamageTests.cpp`/`CosmLandingGuidanceTests.cpp` 新增场景；必要时新增只读 `AVessel` getter（只增不改） | `Baseline+Flight` 全量通过；smoke/Monitor；三条回滚线验证 |
 | T3（Rigid Body Lab） | `ACosmRigidBodyLab` 场景/站点/HUD/开关、`CosmFoundry.Rendered.RigidBodyLab`、`RunRigidBodyLab.ps1`、截图 | `Source/CosmFoundry/Private/Lab/CosmRigidBodyLab.*`、测试文件、脚本、后续验证文档与截图 | 渲染测试 PASS；手动 Lab 检查清单通过；`ManualScale` 无回归 |
 | T4（性能/回滚矩阵） | RB-P02 后台 Swarm 无求解断言；统一回滚脚本/矩阵；更新 `TESTS.md`/`STATUS.md` 与性能报告 | 新性能命令/报告 CSV、回滚脚本、验证文档 | 20/100/500 纯核心 + ManualScale + 10k 后台指标；全部既有回归/回滚 PASS |

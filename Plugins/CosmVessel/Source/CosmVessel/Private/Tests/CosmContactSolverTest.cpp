@@ -628,4 +628,294 @@ bool FCosmContactSoftEquilibriumNgsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmContactRotatingSurfaceTest, "CosmFoundry.Contact.RotatingSurface",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmContactRotatingSurfaceTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const double Dt = 1.0 / 120.0;
+	const double Gravity = 9.80665;
+	const FCosmContactMaterial Material = HardMaterial(0.8, 0.0);
+	const FCosmPlane Plane{ FVector::UpVector, 0.0 };
+
+	auto Run = [&](const FVector& SurfaceAngularVelocity, FCosmVesselRigidBodyState& OutBody,
+		double& OutMaxPenetration, double& OutNormalImpulse)
+	{
+		FCosmVesselRigidBodyState Body = MakeContactTestSphereBody(1.0, 0.5, FVector(2.0, 0.0, 0.5));
+		TArray<FCosmVesselRigidBodyState*> Bodies{ &Body };
+		TArray<FCosmContactManifold> Manifolds;
+		Manifolds.AddDefaulted();
+		const TArray<FVector> Accel = { FVector(0.0, 0.0, -Gravity) };
+		const TArray<FVector> Torque = { FVector::ZeroVector };
+		const TArray<bool> Damping = { false };
+		FCosmConstraintSolver Solver;
+		FCosmConstraintSolverOptions Options;
+		Options.SubstepsPerStep = 2;
+		Options.VelocityIterations = 10;
+		Options.PositionIterations = 2;
+		Options.bWarmStart = true;
+		Solver.SetOptions(Options);
+		FCosmConstraintSolverCache Cache;
+		OutMaxPenetration = 0.0;
+		OutNormalImpulse = 0.0;
+		for (int32 StepIndex = 0; StepIndex < 60; ++StepIndex)
+		{
+			// Rebuild the sphere-plane manifold from the current pose, matching
+			// the per-step narrow phase contract for a rolling contact.
+			Manifolds[0] = CosmContact::MakeSpherePlaneManifold(
+				0, Body.PositionM, Body.Attitude, 0.5, Plane, Material, 7);
+			Manifolds[0].StaticSurfaceAngularVelocity = SurfaceAngularVelocity;
+			if (Manifolds[0].Points.IsEmpty())
+			{
+				continue;
+			}
+			const FCosmContactStepResult Result = Solver.Step(
+				Dt, Bodies, Manifolds, Accel, Torque, Damping, &Cache);
+			OutMaxPenetration = FMath::Max(OutMaxPenetration, Result.MaxPenetrationM);
+			OutNormalImpulse += Result.TotalNormalImpulseNs;
+		}
+		OutBody = Body;
+	};
+
+	// Static plane: friction holds the resting sphere in place.
+	FCosmVesselRigidBodyState StaticBody;
+	double StaticPenetration = 0.0;
+	double StaticNormalImpulse = 0.0;
+	Run(FVector::ZeroVector, StaticBody, StaticPenetration, StaticNormalImpulse);
+	AddInfo(FString::Printf(TEXT("RBTest:Contact:RB-C08 static pos=(%.4f,%.4f,%.4f) vel=(%.4f,%.4f,%.4f) normalNs=%.3f maxPen=%.4f"),
+		StaticBody.PositionM.X, StaticBody.PositionM.Y, StaticBody.PositionM.Z,
+		StaticBody.LinearVelocityMps.X, StaticBody.LinearVelocityMps.Y, StaticBody.LinearVelocityMps.Z,
+		StaticNormalImpulse, StaticPenetration));
+	TestTrue(TEXT("Static plane leaves the resting sphere in place"), StaticBody.PositionM.Y < 1.0e-4
+		&& FMath::Abs(StaticBody.PositionM.Y) < 1.0e-4
+		&& StaticBody.LinearVelocityMps.Size() < 1.0e-3);
+	TestTrue(TEXT("Static plane supports the sphere without penetration blowup"), StaticPenetration < 0.02);
+
+	// Rotating plane: the tangential surface velocity carries the sphere along
+	// omega x r = +Y at the initial contact (2, 0, 0) with omega = +Z.
+	FCosmVesselRigidBodyState RotatingBody;
+	double RotatingPenetration = 0.0;
+	double RotatingNormalImpulse = 0.0;
+	Run(FVector(0.0, 0.0, 1.0), RotatingBody, RotatingPenetration, RotatingNormalImpulse);
+	const double KineticEnergy = 0.5 * RotatingBody.LinearVelocityMps.SizeSquared()
+		+ 0.5 * RotatingBody.AngularVelocityLocalRadPerSec.SizeSquared() * 0.1;
+	AddInfo(FString::Printf(TEXT("RBTest:Contact:RB-C08 rotating pos=(%.4f,%.4f,%.4f) vel=(%.4f,%.4f,%.4f) omega=(%.4f,%.4f,%.4f) KE=%.4f normalNs=%.3f maxPen=%.4f"),
+		RotatingBody.PositionM.X, RotatingBody.PositionM.Y, RotatingBody.PositionM.Z,
+		RotatingBody.LinearVelocityMps.X, RotatingBody.LinearVelocityMps.Y, RotatingBody.LinearVelocityMps.Z,
+		RotatingBody.AngularVelocityLocalRadPerSec.X, RotatingBody.AngularVelocityLocalRadPerSec.Y,
+		RotatingBody.AngularVelocityLocalRadPerSec.Z, KineticEnergy, RotatingNormalImpulse, RotatingPenetration));
+	TestTrue(TEXT("Rotating surface accelerates the sphere along omega x r (+Y)"),
+		RotatingBody.PositionM.Y > 0.15 && RotatingBody.LinearVelocityMps.Y > 0.3);
+	TestTrue(TEXT("Rotating surface friction spins the sphere about +X"),
+		RotatingBody.AngularVelocityLocalRadPerSec.X > 1.0);
+	TestTrue(TEXT("Rotating surface contact stays supported without penetration blowup"),
+		RotatingNormalImpulse > StaticNormalImpulse * 0.9 && RotatingPenetration < 0.02);
+	TestTrue(TEXT("Rotating surface does no non-physical sideways drift"),
+		FMath::Abs(RotatingBody.PositionM.X - 2.0) < 0.4);
+	TestTrue(TEXT("Rotating surface transfers energy through friction"), KineticEnergy > 0.05);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmContactCacheResetTest, "CosmFoundry.Contact.CacheReset",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmContactCacheResetTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const double Dt = 1.0 / 120.0;
+	const FCosmContactMaterial Material = HardMaterial(0.8, 0.0);
+	const FCosmPlane Plane{ FVector::UpVector, 0.0 };
+	auto MakeManifold = [&](int32 FeatureId)
+	{
+		return CosmContact::MakeSpherePlaneManifold(
+			0, FVector(0.0, 0.0, 0.5), FQuat::Identity, 0.5, Plane, Material, FeatureId);
+	};
+	FCosmConstraintSolver Solver;
+	FCosmConstraintSolverOptions Options;
+	Options.SubstepsPerStep = 2;
+	Options.VelocityIterations = 8;
+	Options.PositionIterations = 2;
+	Options.bWarmStart = true;
+	Solver.SetOptions(Options);
+	const TArray<FVector> Accel = { FVector(0.0, 0.0, -9.80665) };
+	const TArray<FVector> Torque = { FVector::ZeroVector };
+	const TArray<bool> Damping = { false };
+
+	auto StepOnce = [&](FCosmVesselRigidBodyState& Body, int32 FeatureId, FCosmConstraintSolverCache* Cache)
+	{
+		TArray<FCosmVesselRigidBodyState*> Bodies{ &Body };
+		TArray<FCosmContactManifold> Manifolds{ MakeManifold(FeatureId) };
+		return Solver.Step(Dt, Bodies, Manifolds, Accel, Torque, Damping, Cache);
+	};
+
+	FCosmVesselRigidBodyState Body = MakeContactTestSphereBody(1.0, 0.5, FVector(0.0, 0.0, 0.5));
+	FCosmConstraintSolverCache Cache;
+	for (int32 StepIndex = 0; StepIndex < 6; ++StepIndex)
+	{
+		StepOnce(Body, 7, &Cache);
+	}
+	const FCosmCachedContactImpulse* Cached = Cache.Find(7);
+	if (!TestNotNull(TEXT("Warm-start cache stores the active contact feature"), Cached)) { return true; }
+	TestTrue(TEXT("Warm-start normal impulse is positive"), Cached->NormalImpulseNs > 0.0);
+	const FCosmCachedContactImpulse SavedEntry = *Cached;
+	Cache.Reset();
+	TestTrue(TEXT("Cache Reset drops every feature"), Cache.Find(7) == nullptr);
+	TestEqual(TEXT("Cache Reset leaves an empty list"), Cache.Contacts.Num(), 0);
+
+	// Reset cache must behave exactly like a cold solve.
+	const FCosmVesselRigidBodyState Before = Body;
+	FCosmVesselRigidBodyState ColdBody = Before;
+	StepOnce(ColdBody, 7, nullptr);
+	FCosmVesselRigidBodyState ResetBody = Before;
+	StepOnce(ResetBody, 7, &Cache);
+	TestTrue(TEXT("Reset cache matches a cold solve position"),
+		ResetBody.PositionM.Equals(ColdBody.PositionM, 1.0e-12));
+	TestTrue(TEXT("Reset cache matches a cold solve velocity"),
+		ResetBody.LinearVelocityMps.Equals(ColdBody.LinearVelocityMps, 1.0e-12));
+	TestTrue(TEXT("Reset cache matches a cold solve angular velocity"),
+		ResetBody.AngularVelocityLocalRadPerSec.Equals(ColdBody.AngularVelocityLocalRadPerSec, 1.0e-12));
+
+	// A cached impulse for an old FeatureId must not be reused after the
+	// feature id changes (topology/geometry cache invalidation contract).
+	FCosmConstraintSolverCache OldFeatureCache;
+	OldFeatureCache.Set(7, SavedEntry.NormalImpulseNs, SavedEntry.TangentImpulseWorldNs);
+	FCosmVesselRigidBodyState NewFeatureBody = Before;
+	StepOnce(NewFeatureBody, 99, &OldFeatureCache);
+	FCosmVesselRigidBodyState ColdFeatureBody = Before;
+	StepOnce(ColdFeatureBody, 99, nullptr);
+	TestTrue(TEXT("Stale feature cache is not applied to the new feature id"),
+		NewFeatureBody.LinearVelocityMps.Equals(ColdFeatureBody.LinearVelocityMps, 1.0e-12)
+		&& NewFeatureBody.PositionM.Equals(ColdFeatureBody.PositionM, 1.0e-12));
+	TestTrue(TEXT("New feature id is cached after the step"), OldFeatureCache.Find(99) != nullptr);
+	AddInfo(FString::Printf(TEXT("RBTest:Contact:RB-C09 feature=7 normalNs=%.4f resetColdPosErr=%.3e resetColdVelErr=%.3e staleFeatureVelErr=%.3e"),
+		SavedEntry.NormalImpulseNs,
+		(ResetBody.PositionM - ColdBody.PositionM).Size(),
+		(ResetBody.LinearVelocityMps - ColdBody.LinearVelocityMps).Size(),
+		(NewFeatureBody.LinearVelocityMps - ColdFeatureBody.LinearVelocityMps).Size()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmContactEnergyAuditTest, "CosmFoundry.Contact.EnergyAudit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmContactEnergyAuditTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const double Dt = 1.0 / 120.0;
+	const double Gravity = 9.80665;
+	const FCosmPlane Plane{ FVector::UpVector, 0.0 };
+
+	// Hard inelastic drop (e=0, frictionless): mechanical energy must never
+	// exceed the release energy and the sphere must settle on the plane.
+	{
+		const double Mass = 2.0;
+		const double Radius = 0.5;
+		const FCosmContactMaterial Material = HardMaterial(0.0, 0.0);
+		FCosmVesselRigidBodyState Body = MakeContactTestSphereBody(Mass, Radius, FVector(0.0, 0.0, 3.0));
+		TArray<FCosmVesselRigidBodyState*> Bodies{ &Body };
+		TArray<FCosmContactManifold> Manifolds;
+		Manifolds.AddDefaulted();
+		const TArray<FVector> Accel = { FVector(0.0, 0.0, -Gravity) };
+		const TArray<FVector> Torque = { FVector::ZeroVector };
+		const TArray<bool> Damping = { false };
+		FCosmConstraintSolver Solver;
+		FCosmConstraintSolverOptions Options;
+		Options.SubstepsPerStep = 2;
+		Options.VelocityIterations = 10;
+		Options.PositionIterations = 2;
+		Options.bWarmStart = true;
+		Solver.SetOptions(Options);
+		FCosmConstraintSolverCache Cache;
+		const double InitialEnergy = 0.5 * Mass * Body.LinearVelocityMps.SizeSquared()
+			+ Mass * Gravity * FMath::Max(0.0, Body.PositionM.Z - Radius);
+		double MaxEnergy = InitialEnergy;
+		for (int32 StepIndex = 0; StepIndex < 150; ++StepIndex)
+		{
+			Manifolds[0] = CosmContact::MakeSpherePlaneManifold(
+				0, Body.PositionM, Body.Attitude, Radius, Plane, Material, 3);
+			if (!Manifolds[0].Points.IsEmpty())
+			{
+				Solver.Step(Dt, Bodies, Manifolds, Accel, Torque, Damping, &Cache);
+			}
+			else
+			{
+				// No contact yet: integrate free fall with the same symplectic step.
+				for (int32 Sub = 0; Sub < 2; ++Sub)
+				{
+					const double H = Dt * 0.5;
+					Body.LinearVelocityMps += Accel[0] * H;
+					Body.PositionM += Body.LinearVelocityMps * H;
+				}
+			}
+			const double Energy = 0.5 * Mass * Body.LinearVelocityMps.SizeSquared()
+				+ Mass * Gravity * FMath::Max(0.0, Body.PositionM.Z - Radius);
+			MaxEnergy = FMath::Max(MaxEnergy, Energy);
+		}
+		AddInfo(FString::Printf(TEXT("RBTest:Contact:RB-C10 inelasticDrop initial=%.4f max=%.4f final=%.6f z=%.4f v=%.4f"),
+			InitialEnergy, MaxEnergy, 0.5 * Mass * Body.LinearVelocityMps.SizeSquared()
+				+ Mass * Gravity * FMath::Max(0.0, Body.PositionM.Z - Radius),
+			Body.PositionM.Z, Body.LinearVelocityMps.Size()));
+		// Position-level NGS correction (split impulse) lifts the sphere out of
+		// penetration without changing velocity, so potential energy can rise by
+		// at most m*g*depth during impact (~3 cm); velocity/kinetic energy must
+		// not gain, and the sphere must settle with zero energy.
+		const double MaxPositionCorrectionEnergy = Mass * Gravity * 0.05;
+		TestTrue(TEXT("Inelastic hard contact does not create unbounded mechanical energy"),
+			MaxEnergy <= InitialEnergy + MaxPositionCorrectionEnergy + 1.0e-9);
+		TestTrue(TEXT("Sphere settles on the plane"), FMath::Abs(Body.PositionM.Z - Radius) < 0.02);
+		TestTrue(TEXT("Sphere comes to rest"), Body.LinearVelocityMps.Size() < 0.05);
+
+		// Zero-gravity hard impact (e=0): kinetic energy never increases.
+		const double IncomingSpeed = 5.0;
+		FCosmVesselRigidBodyState ImpactBody = MakeContactTestSphereBody(
+			Mass, Radius, FVector(0.0, 0.0, Radius), FVector(0.0, 0.0, -IncomingSpeed));
+		TArray<FCosmVesselRigidBodyState*> ImpactBodies{ &ImpactBody };
+		TArray<FCosmContactManifold> ImpactManifolds{ CosmContact::MakeSpherePlaneManifold(
+			0, ImpactBody.PositionM, ImpactBody.Attitude, Radius, Plane, Material, 3) };
+		const TArray<FVector> ZeroAccel = { FVector::ZeroVector };
+		const TArray<FVector> ZeroTorque = { FVector::ZeroVector };
+		const double ImpactEnergyBefore = 0.5 * Mass * ImpactBody.LinearVelocityMps.SizeSquared();
+		Solver.Step(Dt, ImpactBodies, ImpactManifolds, ZeroAccel, ZeroTorque, Damping, nullptr);
+		const double ImpactEnergyAfter = 0.5 * Mass * ImpactBody.LinearVelocityMps.SizeSquared();
+		TestTrue(TEXT("Zero-gravity inelastic impact never adds kinetic energy"),
+			ImpactEnergyAfter <= ImpactEnergyBefore * (1.0 + 1.0e-9) + 1.0e-12);
+		TestTrue(TEXT("Zero-gravity e=0 impact removes normal velocity"),
+			FMath::Abs(ImpactBody.LinearVelocityMps.Z) < 1.0e-6);
+	}
+
+	// Elastic bounce (e=0.5): outgoing kinetic energy is e^2 of incoming.
+	{
+		const double Mass = 2.0;
+		const double Radius = 0.5;
+		const double IncomingSpeed = 5.0;
+		const FCosmContactMaterial Material = HardMaterial(0.0, 0.5);
+		FCosmVesselRigidBodyState Body = MakeContactTestSphereBody(
+			Mass, Radius, FVector(0.0, 0.0, Radius), FVector(0.0, 0.0, -IncomingSpeed));
+		TArray<FCosmVesselRigidBodyState*> Bodies{ &Body };
+		TArray<FCosmContactManifold> Manifolds{ CosmContact::MakeSpherePlaneManifold(
+			0, Body.PositionM, Body.Attitude, Radius, Plane, Material, 4) };
+		const TArray<FVector> ZeroAccel = { FVector::ZeroVector };
+		const TArray<FVector> ZeroTorque = { FVector::ZeroVector };
+		const TArray<bool> Damping = { false };
+		FCosmConstraintSolver Solver;
+		FCosmConstraintSolverOptions Options;
+		Options.SubstepsPerStep = 1;
+		Options.VelocityIterations = 6;
+		Options.PositionIterations = 0;
+		Options.bWarmStart = false;
+		Solver.SetOptions(Options);
+		const double EnergyBefore = 0.5 * Mass * IncomingSpeed * IncomingSpeed;
+		Solver.Step(Dt, Bodies, Manifolds, ZeroAccel, ZeroTorque, Damping, nullptr);
+		const double EnergyAfter = 0.5 * Mass * Body.LinearVelocityMps.SizeSquared();
+		AddInfo(FString::Printf(TEXT("RBTest:Contact:RB-C10 restitution05 before=%.4f after=%.4f ratio=%.6f vz=%.4f"),
+			EnergyBefore, EnergyAfter, EnergyAfter / FMath::Max(EnergyBefore, 1.0e-12),
+			Body.LinearVelocityMps.Z));
+		TestTrue(TEXT("Restitution 0.5 leaves 25% of kinetic energy"),
+			FMath::Abs(EnergyAfter / EnergyBefore - 0.25) < 1.0e-6);
+		TestTrue(TEXT("Restitution never adds energy"), EnergyAfter <= EnergyBefore + 1.0e-9);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

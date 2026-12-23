@@ -66,6 +66,7 @@
 - 2026-12-23 S25 接触求解器接入后 `PERF-004-20261223-085552-001`（ManualScale 为轨道场景，接触计数 0）：`manual_integration_ms` mean 0.0076 / median 0.0082 / p95 0.0118 / max 1.377 ms，p95 相对 S24 基线再降 4.8%。
 - 2026-12-23 S26 多体核心落地后 `PERF-004-20261223-111953-001`（默认单刚体路径未改动，轨道场景接触/多体行计数 0）：`manual_integration_ms` mean 0.0083 / median 0.0098 / p95 0.0130 / max 1.047 ms；测量时宿主机背景负载约 75%，相对 S25 约 +10%（绝对增量约 1 µs/积分），已记录在 [S26 验证](../../Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md)。
 - 2026-12-23 S27 损伤时间窗接入后 `PERF-004-20261223-152553-001`（默认单刚体路径，轨道场景接触/多体行计数 0）：`manual_integration_ms` mean 0.008132 / median 0.008401 / p95 0.011802 / p99 0.025801 / max 1.529500 ms；p95 与 S25 持平，均值绝对增量约 0.55 µs/积分。20/100/500 部件纯核心性能场景 p99 为 0.049/0.301/1.778 ms（预算 0.5/2.0/8.0 ms），详见 [S27 验证](../../Verification/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE_2026-12-23.md)。
+- 2026-12-24 T1 纯核心测试补洞（默认玩法路径未改动，轨道场景接触/多体行计数仍 0）：`PERF-004-20261223-162856-001` `manual_integration_ms` mean 0.008895 / median 0.010200 / p95 0.013500 / p99 0.026401 / max 1.118198 ms，ManualScale 1/1 PASS；编辑器 223/223、Baseline+Flight 68/68、RenderedGame 3/3、smoke/Monitor PASS；见 [T1 验证](../../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md)。
 
 ## 4. 已知风险
 

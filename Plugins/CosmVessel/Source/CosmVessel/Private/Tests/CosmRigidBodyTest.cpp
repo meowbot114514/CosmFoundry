@@ -226,6 +226,71 @@ bool FCosmVesselFixedStepFrameRateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmVesselFixedStepInterpolationTest, "CosmFoundry.Vessel.FixedStepInterpolation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmVesselFixedStepInterpolationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmVesselPose Previous;
+	Previous.PositionM = FVector(10.0, 0.0, -2.0);
+	Previous.Attitude = FQuat(FVector::UpVector, 0.2);
+	FCosmVesselPose Current;
+	Current.PositionM = FVector(14.0, 8.0, -2.0);
+	Current.Attitude = FQuat(FVector::UpVector, 1.0);
+
+	const FCosmVesselPose AtStart = CosmInterpolatePose(Previous, Current, 0.0);
+	const FCosmVesselPose AtEnd = CosmInterpolatePose(Previous, Current, 1.0);
+	const FCosmVesselPose AtHalf = CosmInterpolatePose(Previous, Current, 0.5);
+	TestTrue(TEXT("Alpha 0 returns the previous position"), AtStart.PositionM.Equals(Previous.PositionM, 1.0e-12));
+	TestTrue(TEXT("Alpha 1 returns the current position"), AtEnd.PositionM.Equals(Current.PositionM, 1.0e-12));
+	TestTrue(TEXT("Position lerps to the midpoint"),
+		AtHalf.PositionM.Equals(FVector(12.0, 4.0, -2.0), 1.0e-12));
+	TestTrue(TEXT("Alpha 0 returns the previous rotation"),
+		AtStart.Attitude.AngularDistance(Previous.Attitude.GetNormalized()) < 1.0e-9);
+	TestTrue(TEXT("Alpha 1 returns the current rotation"),
+		AtEnd.Attitude.AngularDistance(Current.Attitude.GetNormalized()) < 1.0e-9);
+	TestTrue(TEXT("Alpha 0.5 slerps to the half-angle rotation"),
+		AtHalf.Attitude.AngularDistance(FQuat(FVector::UpVector, 0.6)) < 1.0e-9);
+
+	// Slerp takes the shortest path across a rotation larger than 180 degrees.
+	FCosmVesselPose LongA;
+	FCosmVesselPose LongB;
+	LongA.Attitude = FQuat(FVector::UpVector, 0.0);
+	LongB.Attitude = FQuat(FVector::UpVector, 1.5 * UE_DOUBLE_PI);
+	const FCosmVesselPose LongHalf = CosmInterpolatePose(LongA, LongB, 0.5);
+	const FQuat ExpectedShortHalf(FVector::UpVector, -0.25 * UE_DOUBLE_PI);
+	TestTrue(TEXT("Slerp follows the shortest arc for >180 degree rotations"),
+		LongHalf.Attitude.AngularDistance(ExpectedShortHalf) < 1.0e-9);
+	TestTrue(TEXT("Interpolated quaternion stays normalized"), FMath::IsNearlyEqual(LongHalf.Attitude.Size(), 1.0, 1.0e-9));
+
+	// Non-normalized input rotations are normalized; out-of-range alpha clamps;
+	// non-finite alpha selects the previous pose; non-finite positions are safe.
+	FCosmVesselPose UnnormalizedPrevious;
+	FCosmVesselPose UnnormalizedCurrent;
+	UnnormalizedPrevious.Attitude = FQuat(0.0, 0.0, 0.0, 2.0);
+	UnnormalizedCurrent.Attitude = FQuat(0.0, 0.0, 0.0, 4.0);
+	const FCosmVesselPose UnnormalizedMid = CosmInterpolatePose(UnnormalizedPrevious, UnnormalizedCurrent, 0.5);
+	TestTrue(TEXT("Non-normalized input rotations are normalized"),
+		FMath::IsNearlyEqual(UnnormalizedMid.Attitude.Size(), 1.0, 1.0e-9));
+	TestTrue(TEXT("Out-of-range alpha clamps low"),
+		CosmInterpolatePose(Previous, Current, -3.0).PositionM.Equals(Previous.PositionM, 1.0e-12));
+	TestTrue(TEXT("Out-of-range alpha clamps high"),
+		CosmInterpolatePose(Previous, Current, 3.0).PositionM.Equals(Current.PositionM, 1.0e-12));
+	const FCosmVesselPose NaNAccum = CosmInterpolatePose(Previous, Current, FMath::Sqrt(-1.0));
+	TestTrue(TEXT("Non-finite alpha falls back to the previous pose"),
+		NaNAccum.PositionM.Equals(Previous.PositionM, 1.0e-12));
+	FCosmVesselPose Fut = Previous;
+	Fut.PositionM = FVector(FMath::Sqrt(-1.0), FMath::Sqrt(-1.0), FMath::Sqrt(-1.0));
+	const FCosmVesselPose Sanitized = CosmInterpolatePose(Fut, Current, 0.5);
+	TestTrue(TEXT("Non-finite position is sanitized to zero"), Sanitized.PositionM.Equals(FVector(7.0, 4.0, -1.0), 1.0e-12));
+	AddInfo(FString::Printf(TEXT("RBTest:Vessel:RB-T08 midPos=(%.3f,%.3f,%.3f) midAngle=%.6f longHalfErr=%.3e alphaClampErr=%.3e"),
+		AtHalf.PositionM.X, AtHalf.PositionM.Y, AtHalf.PositionM.Z, AtHalf.Attitude.GetAngle(),
+		LongHalf.Attitude.AngularDistance(ExpectedShortHalf),
+		CosmInterpolatePose(Previous, Current, -3.0).PositionM.Equals(Previous.PositionM, 1.0e-12) ? 0.0 : 1.0));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmVesselRigidBodyLegacyParityTest, "CosmFoundry.Vessel.RigidBodyLegacyParity",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

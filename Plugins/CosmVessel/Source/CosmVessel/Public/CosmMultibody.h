@@ -218,6 +218,9 @@ struct COSMVESSEL_API FCosmBodyForces
 	FVector ExternalTorqueWorldNm = FVector::ZeroVector;
 	FVector JointForceWorldN = FVector::ZeroVector;
 	FVector JointTorqueWorldNm = FVector::ZeroVector;
+	/** Contact reaction from the step's solved manifolds (world axes, about body COM). */
+	FVector ContactForceWorldN = FVector::ZeroVector;
+	FVector ContactTorqueWorldNm = FVector::ZeroVector;
 	FVector TotalForceWorldN = FVector::ZeroVector;
 	FVector TotalTorqueWorldNm = FVector::ZeroVector;
 };
