@@ -10,6 +10,7 @@
 - Phase 1 可视化收尾（S20）：`UNITS: KM|SI m` 显示偏好持久化（内部仍 SI）；六窗口标题栏有效性/数据年龄徽标；`ORBIT` 高度剖面可拖拽时间游标（过去取遥测环、未来取轨道预测，±300 s）并同步 2D `CURSOR` 与 3D `TIME CURSOR` 标记。见 [S20 验证](../../Verification/S20_PHASE1_UNITS_VALIDITY_CURSOR_2026-12-23.md)。
 - 自动上升性能分析（Phase 3，S21）：`FCosmAscentTask` 增加理想推力/重力/阻力/转向损失积分、MaxQ/MaxG/MaxAoA/qα 峰值与时间、1 Hz 高度/速度剖面、模式更新日志与最终轨道误差；新增第七个窗口 `ASCENT PERFORMANCE`（损失分解、约束峰值表、Flown/Current projection/Target 剖面图与规划日志）。见 [S21 验证](../../Verification/S21_ASCENT_PERFORMANCE_2026-12-23.md)。
 - Phase 6（S22）：`CosmDispersion.h` Monte Carlo 二体离散预测与统计门槛；`FCosmVesselFlightState::ExecutionReport` 记录节点燃烧/自动转移计划-实际偏差与事件日志（`delta_v_mps`、`burn_delta_v_mps`、`arrival_pe/ap/e`）；`FCosmVizNav::Explanation` 输出 WHY/PLAN/CONSTRAINTS/NEXT/ABORT IF；`ORBIT` 面板显示不确定性摘要与包络 sparkline；事件 CSV 追加 `mass_kg/fuel_kg`。见 [S22 验证](../../Verification/S22_PHASE6_UNCERTAINTY_EXECUTION_EXPLANATION_2026-12-23.md)。
+- Phase 7（S23）：`CosmPorkchop.h/.cpp` 兄弟体出发×TOF Lambert 网格（唯一 TOTAL dV 指标、模型假设、取消/超时/失败）；PLAN 窗口新增 `PORKCHOP` 页签（热图/图例/点击选格/最优格/RECOMPUTE/EXPORT JSON）；`ExportPlanningReport`/`CosmExportPlan` 导出规划 JSON 到 `Saved/Telemetry/Plans`；可视化命名布局预设（保存/加载/删除，`CosmVizPresetSave|Load`）。见 [S23 验证](../../Verification/S23_PHASE7_PORKCHOP_EXPORT_PRESETS_2026-12-23.md)。
 
 - 油门/姿态/分级/切断输入。
 - 舱内程序音效随实际推力、分级、首次接地变化。分级提示显示当前级及全船推进剂，菜单音量或 `cosm.FlightSound 0` 可静音。

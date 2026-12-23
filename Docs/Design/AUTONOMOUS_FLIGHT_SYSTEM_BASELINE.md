@@ -35,16 +35,16 @@
 
 ## 3. Phase 0–7 现状与差距
 
-| 阶段 | 已有基础（证据） | 主要差距（后续开发入口） |
+| 阶段 | 状态与证据 | 本轮后的剩余边界 |
 |---|---|---|
-| Phase 0 领域模型与数据契约 | `CosmTelemetry.h` 快照/事件结构；`CosmTransferCandidates.h` 候选、搜索选项与捕获模式；`CosmFlightState.h` 自动转移状态；[CONVENTIONS.md](../CONVENTIONS.md) §3 坐标/单位规则 | 缺跨模块统一的 `FlightStateSnapshot` / `PlanningRequest` / `PlanCandidate` / `PredictionResult` / `ExecutionReport` 数据契约、字段单位/参考系/时间戳/有效性规范、模型与状态版本号；建议作为下一阶段起点先落文档与纯数据类型。 |
-| Phase 1 飞行状态与基础可视化 | S14（遥测环、六窗口、3D 叠加、自动导出）、S15（F4 面板、桌面 Monitor、`--telemetry`）、S16（全 UI 命中/置顶审计） | 单位切换与数据新鲜度/过期标签的统一规范；时间游标与 3D 轨迹/全窗口联动；按状态版本丢弃过期结果。 |
-| Phase 2 轨道机动规划与预览 | S12（候选规划器、PLAN 窗口、地图多弧、Pin/过滤/排序、选中候选执行）；S17（三种可执行捕获模式、TOF/RESERVE/TGT ALT 搜索选项） | 计划版本/状态绑定（当前靠 0.75 s 重算与 Key 映射保持选中）；修改目标后旧计划的“过期”标记；候选编辑/删除与通用多脉冲序列；直接圆化/仅椭圆模式整段真实飞行的端到端回归。 |
-| Phase 3 自动上升与飞行性能分析 | S13（MechJeb 风格上升状态机、MaxQ 42 kPa / 4 g 节流、真实尺度部件；`CosmFoundry.Flight.AscentPlanner`） | 目标规格 §5.3/§5.9：Pad / Current / Flown 轨迹对比图、重力/气动/转向损失分解、规划更新记录、约束峰值时刻表与超限暂停/中止。 |
-| Phase 4 交会与对接 | `CosmRendezvousGuidance`、双船交会/端口对接/读档回归（`CosmFoundry.Flight.VesselApproach.*`）、S14 `RENDEZVOUS & DOCKING` 面板（LVLH、TCA、端口对准、六项上锁检查） | 相对参考系需在数据契约中显式标识；远距相位规划、自动交会/对接状态机接入统一任务模型；安全走廊/禁入区与人工接管。 |
-| Phase 5 再入与着陆 | `CosmLandingGuidance`、`CosmFoundry.Flight.Landing.*`、`Deorbit` / `ParentReturn`、再入热状态与硬着陆判定 | 气动热/动压/过载峰值与阈值表；着陆模式分类与多条件完成确认；预测落点/误差/模型版本统一进入快照与遥测。 |
-| Phase 6 不确定性、解释与记录 | 自动 CSV/JSON 导出、飞行记录器、`FCosmVizAutopilot` 控制权/事件日志、Monitor 任务卡 | 协方差/蒙特卡洛包络、落点分布、计划-实际回放比较、任务决策解释（为何选此方案/下一步/中止条件）。 |
-| Phase 7 高级优化与可配置界面 | 当前有六窗口固定布局、桌面监测器、多候选规划器 | Porkchop Plot、多目标优化、异步任务取消/超时/过期丢弃、用户自定义参数组合与导出接口。 |
+| Phase 0 领域模型与数据契约 | **已实施（S18）**：`CosmFlightContracts.h` 提供 5 个数据对象、参数/坐标系字典、`FCosmTaskStateMachine`、版本关联校验；`StateVersion`/`TaskMachine` 接入自动转移/节点燃烧/上升/遥测；[FLIGHT_DATA_CONTRACTS.md](FLIGHT_DATA_CONTRACTS.md) | 着陆/交会/脚本旧任务结构尚未迁入统一状态机；参数/模型版本目前为全局 `cosmfoundry.flight.v1`，未按求解器细分。 |
+| Phase 1 飞行状态与基础可视化 | **已实施（S14–S16、S20）**：遥测环与自动导出、F4/桌面 Monitor、S16 命中/置顶；[S20](../Verification/S20_PHASE1_UNITS_VALIDITY_CURSOR_2026-12-23.md) 增加 `UNITS: KM|SI m` 偏好持久化、标题栏有效性/数据年龄徽标、时间游标（过去取环、未来取轨道预测，±300 s，2D 读数 + 3D 标记）；可视化窗口现为七个（新增 `ASCENT PERFORMANCE`） | 显示单位偏好仅接入 VESSEL/ORBIT 面板；时间游标范围 ±300 s 且不持久化；F4/桌面 Monitor/规划器仍为既有 km/m/s。 |
+| Phase 2 轨道机动规划与预览 | **已实施（S12、S17、S19）**：多候选规划、PLAN/TRACK、地图多弧、三种可执行捕获模式、搜索选项；[S19](../Verification/S19_PLAN_VERSIONING_STALE_2026-12-23.md) 为候选绑定 `PlanId/PlanVersion/SourceStateVersion`，状态版本变化/中止后旧候选 `STALE` 并禁用启动/跃迁，求解失败保留旧候选并标记过期 | 尚无通用多脉冲序列编辑与候选删除 UI（当前靠改参数/重算与节点面板）；从出发到到达的整段真实飞行（含直接圆化/仅椭圆）仍主要依赖 S17 构件测试与既有自动转移回归，缺少专门的两种新捕获模式全程自动化。 |
+| Phase 3 自动上升与飞行性能分析 | **已实施（S13、S21）**：MechJeb 风格上升状态机、MaxQ/4 g 节流；[S21](../Verification/S21_ASCENT_PERFORMANCE_2026-12-23.md) 增加理想/重力/阻力/转向损失、MaxQ/MaxG/MaxAoA/qα 峰值与时刻、1 Hz 高度/速度剖面、模式更新日志、最终轨道误差与第七窗口 `ASCENT PERFORMANCE` | Pad baseline 为目标轨道参考线而非完整 3-DOF 弹道，Current solution 为密切轨道弹道外推；AoA/qα 仅监控不中止；未实现高级 3-DOF 上升轨迹优化器。 |
+| Phase 4 交会与对接 | 暂缓（等待相应系统完善）：已有 `CosmRendezvousGuidance`、双船交会/对接回归、S14 `RENDEZVOUS & DOCKING` 面板（LVLH、TCA、端口对准、六项上锁检查） | 相对参考系入契约、远距相位规划/自动交会对接状态机接入统一任务模型、安全走廊与人工接管。 |
+| Phase 5 再入与着陆 | 暂缓（等待相应系统完善）：已有 `CosmLandingGuidance`、着陆/离轨回归、再入热状态与硬着陆判定 | 气动热/动压/过载峰值与阈值表；着陆模式分类与多条件完成确认；落点预测/误差/模型版本统一进入快照与遥测。 |
+| Phase 6 不确定性、解释与记录 | **已实施（S22）**：`CosmDispersion.h` 二体 Monte Carlo（样本数/置信度/种子/方法/假设、RMS σ、分位包络）；`ExecutionReport` 记录节点/自动转移的计划-实际偏差（`delta_v_mps`、`burn_delta_v_mps`、`arrival_pe/ap/e`）与事件；`Nav.Explanation` 输出 WHY/PLAN/CONSTRAINTS/NEXT/ABORT IF；事件 CSV 带 `mass_kg/fuel_kg`；ORBIT 面板显示不确定性摘要与包络 sparkline；[S22](../Verification/S22_PHASE6_UNCERTAINTY_EXECUTION_EXPLANATION_2026-12-23.md) | 预测仅二体 Kepler + 初始高斯扰动，无推力/阻力/第三体/协方差；未做落点分布；执行报告不持久化；无内置回放 UI（依赖遥测 CSV 离线重建）。 |
+| Phase 7 高级优化与可配置界面 | **已实施（S23）**：`CosmPorkchop` 兄弟体出发×TOF Lambert 网格（唯一 TOTAL dV 指标、模型假设、取消/超时/失败）、PLAN 窗口 `PORKCHOP` 页签与点选单元格/最优格、`ExportPlanningReport`/`CosmExportPlan` JSON 导出、可视化命名布局预设（保存/加载/删除）；[S23](../Verification/S23_PHASE7_PORKCHOP_EXPORT_PRESETS_2026-12-23.md) | Porkchop 为同步求解（支持超时/取消谓词，无后台线程/逐帧续算）且无 UI 的 Span/采样控件；未实现高级上升优化器与任意字段仪表盘编辑器；用户参数组合通过搜索选项/Porkchop 选项/参数字典+导出支持。 |
 
 ## 4. 后续开发的工程约定（来自 AGENTS.md / CONVENTIONS.md）
 
@@ -72,12 +72,15 @@
 - **性能**：规划/预测不得阻塞物理更新；UI 查询走缓存快照（15 Hz）；大数据/蒙特卡洛异步执行并支持取消与按状态版本丢弃过期结果。
 - **回滚**：每个阶段拆成独立提交，新增功能默认不改变旧入口与旧数值；若回归可单独回退对应提交而不影响此前验收通过的 S12–S17 功能。
 
-## 6. 建议的近期实施顺序（待确认）
+## 6. 后续实施顺序（当前状态）
 
-1. **Phase 0 数据契约设计文档 + 纯类型/版本字段试点**：先在文档中定义 `FlightStateSnapshot` / `PlanningRequest` / `PlanCandidate` / `PredictionResult` / `ExecutionReport` 的项目内映射与字段字典，再接入规划器→执行器→遥测的版本关联；优先不改运行行为，只增加可选字段与测试。
-2. **Phase 2 收尾**：把候选 Key 映射升级为显式状态版本与“计划过期”状态；补齐直接圆化/仅椭圆模式的整段自动转移端到端回归（含有限燃烧残余偏心兜底）。
-3. **Phase 3 性能分析**：上升损失分解、Pad/Current/Flown 轨迹对比、约束峰值与事件表。
-4. 之后按 Phase 1 可视化细化 → Phase 4/5 统一任务模型 → Phase 6 → Phase 7 推进。
+1. ~~Phase 0 数据契约~~ **完成（S18）**：统一数据契约、参数字典、任务状态机与版本关联。
+2. ~~Phase 1 可视化收尾~~ **完成（S20）**：单位偏好、有效性徽标、时间游标；可视化窗口扩展为七个。
+3. ~~Phase 2 收尾~~ **完成（S19，部分）**：候选状态/计划版本绑定与过期计划；整段新捕获模式实飞回归与候选删除 UI 留待后续。
+4. ~~Phase 3 上升性能分析~~ **完成（S21，部分）**：损失分解、约束峰值时刻、剖面/模式日志与 `ASCENT PERFORMANCE` 面板；3-DOF 上升优化器留待后续。
+5. ~~Phase 6 不确定性/执行报告/解释~~ **完成（S22，部分）**：二体 Monte Carlo、执行偏差报告、决策解释、事件资源关联；协方差/落点分布/内置回放 UI 留待后续。
+6. ~~Phase 7 Porkchop/导出/布局预设~~ **完成（S23，部分）**：Porkchop 网格与页签、规划 JSON 导出、命名布局预设；后台线程求解、高级上升优化器、自定义仪表盘编辑器留待后续。
+7. Phase 4/5 保持等待相应系统开发完善后按 [S17 规划器](../Verification/S17_TRANSFER_PLANNER_CAPTURE_MODES_2026-12-23.md) 与目标规格 §5.4–§5.7 推进。
 
 ## 7. 本次文档纳入的验证记录
 
@@ -97,5 +100,7 @@
 - [S20 Phase 1 收尾：显示单位、数据新鲜度与时间游标](../Verification/S20_PHASE1_UNITS_VALIDITY_CURSOR_2026-12-23.md)
 - [S21 自动上升性能分析（Phase 3）](../Verification/S21_ASCENT_PERFORMANCE_2026-12-23.md)
 - [S22 不确定性、执行偏差与任务解释（Phase 6）](../Verification/S22_PHASE6_UNCERTAINTY_EXECUTION_EXPLANATION_2026-12-23.md)
+- [S23 Porkchop Plot、规划导出与可配置窗口（Phase 7）](../Verification/S23_PHASE7_PORKCHOP_EXPORT_PRESETS_2026-12-23.md)
+- [Phase 0–3、6–7 总验收记录（S18–S23）](../Verification/S23_FINAL_ACCEPTANCE_2026-12-23.md)
 - [07 · Flight & Control 当前进度](../Modules/07_FlightControl/STATUS.md)
 - [游戏行为基线](../../Tests/Stage0Baseline.md)

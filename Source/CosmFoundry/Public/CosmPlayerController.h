@@ -4,6 +4,7 @@
 #include "GameFramework/PlayerController.h"
 #include "CosmCommandAuthority.h"
 #include "CosmManeuverNode.h"
+#include "CosmPorkchop.h"
 #include "CosmTransferPlan.h"
 #include "CosmTransferCandidates.h"
 #include "CosmTelemetry.h"
@@ -485,6 +486,11 @@ public:
 	UFUNCTION(Exec)
 	void CosmPlanner(const FString& BodyName);
 
+	/** Dev/QA/export: write current plan/options/candidates/porkchop/execution/uncertainty JSON to Saved/Telemetry/Plans. */
+	UFUNCTION(Exec)
+	void CosmExportPlan();
+	bool ExportPlanningReport(FString& OutPath) const;
+
 	void StartAutoTransferTo(const FCosmBodyHandle& Target);
 	void DisableAutoTransfer();
 	bool IsAutoTransferActive() const;
@@ -607,6 +613,14 @@ public:
 	/** 0..1 progress between departure and arrival of the active transfer. */
 	float GetTransferPlannerTrackProgress() const;
 
+	// ---- porkchop plot (Phase 7) ----
+	const CosmPorkchop::FGrid& GetPorkchopGrid() const { return PorkchopGrid; }
+	const CosmPorkchop::FOptions& GetPorkchopOptions() const { return PorkchopOptions; }
+	void SetPorkchopOptions(const CosmPorkchop::FOptions& Options);
+	/** Compute (synchronously, with timeout/cancel support in the grid module) the departure x TOF grid. */
+	void ComputePorkchop();
+	bool IsPorkchopComputed() const { return bPorkchopComputed; }
+
 	// ---- information visualization: F2 hub + six independent panels ----
 	/** The vessel the windows visualize (flight pawn, or the map's return vessel). */
 	AVessel* GetVizVessel() const { return GetFlightVessel(); }
@@ -622,6 +636,16 @@ public:
 	/** Time cursor offset from now in seconds; clamped to [-300, +300]. */
 	void SetVizCursorRelSec(double RelSec);
 	double GetVizCursorRelSec() const { return VizCursorRelSec; }
+
+	// Configurable info windows: named visualization presets (window layout, overlays, units).
+	UFUNCTION(Exec)
+	void CosmVizPresetSave(const FString& Name);
+	UFUNCTION(Exec)
+	void CosmVizPresetLoad(const FString& Name);
+	bool SaveVisualizationPreset(const FString& Name, FString* OutError = nullptr);
+	bool LoadVisualizationPreset(const FString& Name, FString* OutError = nullptr);
+	bool DeleteVisualizationPreset(const FString& Name);
+	TArray<FString> ListVisualizationPresets() const;
 
 	void OpenVisualizationPanel(ECosmVizPanel Panel);
 	void CloseVisualizationPanel(ECosmVizPanel Panel);
@@ -791,6 +815,10 @@ protected:
 	uint64 TransferPlannerRevision = 0;
 	uint32 TransferPlannerPlanVersion = 0;
 	bool bTransferPlannerRefreshing = false;
+	CosmPorkchop::FGrid PorkchopGrid;
+	CosmPorkchop::FOptions PorkchopOptions;
+	bool bPorkchopComputed = false;
+	bool bPorkchopCancelRequested = false;
 
 	// ---- information visualization windows (six independent panels + F2 hub) ----
 	void CreateVisualizationHub();

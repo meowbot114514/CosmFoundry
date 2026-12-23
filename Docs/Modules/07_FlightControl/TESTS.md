@@ -36,6 +36,8 @@
 | FLT-A24 | `CosmFoundry.Flight.AscentPlanner` | 上升规划/分级/MaxQ-4g 包线；损失分解（理想推力/重力/阻力/转向）、约束峰值及时间、1 Hz 飞行剖面、模式更新日志、最终轨道误差与 `FCosmVizAscent` 快照；新增第七窗口 `ASCENT PERFORMANCE` | PASS（2026-12-23，`CosmAscentPerf: ideal=5672 gravity=1049 drag=89 steering=352`） |
 | FLT-A25 | `CosmFoundry.Viz.Dispersion` | Monte Carlo 二体离散预测：样本数/置信度/种子/模型假设、RMS σ 与分位包络、确定性、零扰动、无效输入 | PASS（2026-12-23） |
 | FLT-A26 | `TransferPlannerWindow` / `TransferCaptureProfiles` / `VisualizationWindows` / `AscentPlanner` | 执行报告（`auto-transfer[...]`/`node-burn`、START/NODE/BURN/COMPLETE/ABORTED、delta_v 与 arrival_pe/ap/e 偏差、`ActualStateVersion`）；`Nav.Explanation`（WHY/PLAN/CONSTRAINTS/NEXT/ABORT IF）；事件 CSV `mass_kg/fuel_kg`；快照 `Uncertainty` 与 `ORBIT` 包络 sparkline | PASS（2026-12-23） |
+| FLT-A27 | `CosmFoundry.Flight.PorkchopPlot` | Porkchop 兄弟体网格（10×6、唯一 TOTAL dV 指标与模型假设、最优格、逐格指标一致性）、确定性、取消/超时/失败、控制器选项钳制与缓存、规划 JSON 导出（schema/candidates/uncertainty/execution/porkchop/explanation） | PASS（2026-12-23） |
+| FLT-A28 | `CosmFoundry.Flight.VisualizationWindows`（布局预设） | 命名可视化预设保存/恢复/删除（七窗口位置/折叠、8 overlay、显示单位）、未知/空名拒绝 | PASS（2026-12-23） |
 
 2026-12-10 在 Win64 Development Editor 构建上复跑。编辑器 81/81，游戏行为与飞行 40/40，离屏渲染 5/5，自定义部件 2/2。独立进程保存与重启续飞各 1/1，Dustmoon 转移冒烟测试通过。命令和各场景的初始条件见[游戏行为基线](../../../Tests/Stage0Baseline.md)。
 

@@ -202,6 +202,32 @@ bool FCosmVizWindowsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Remaining panels stay open"), Controller.GetOpenVisualizationPanelCount(),
 			static_cast<int32>(ECosmVizPanel::Count) - 1);
 		Controller.CloseAllVisualizationPanels();
+
+		// Named layout presets (configurable info windows): save / restore / delete.
+		Controller.SetVisualizationPanelPosition(ECosmVizPanel::Vessel, FVector2D(44.0, 130.0));
+		Controller.SetVisualizationPanelCollapsed(ECosmVizPanel::Orbit, true);
+		Controller.SetMapOverlayFlag(ECosmMapOverlay::Trail, true);
+		Controller.SetDisplayUnitSystem(ECosmDisplayUnitSystem::SiBase);
+		TestTrue(TEXT("Layout preset saves"), Controller.SaveVisualizationPreset(TEXT("test_layout")));
+		TestTrue(TEXT("Saved preset is listed"), Controller.ListVisualizationPresets().Contains(TEXT("test_layout")));
+		Controller.SetVisualizationPanelPosition(ECosmVizPanel::Vessel, FVector2D(111.0, 222.0));
+		Controller.SetVisualizationPanelCollapsed(ECosmVizPanel::Orbit, false);
+		Controller.SetMapOverlayFlag(ECosmMapOverlay::Trail, false);
+		Controller.SetDisplayUnitSystem(ECosmDisplayUnitSystem::MetricKm);
+		TestTrue(TEXT("Layout preset loads"), Controller.LoadVisualizationPreset(TEXT("test_layout")));
+		TestEqual(TEXT("Preset restores panel X"), Controller.GetVisualizationPanelPosition(ECosmVizPanel::Vessel).X, 44.0, 0.001);
+		TestEqual(TEXT("Preset restores panel Y"), Controller.GetVisualizationPanelPosition(ECosmVizPanel::Vessel).Y, 130.0, 0.001);
+		TestTrue(TEXT("Preset restores collapse state"), Controller.IsVisualizationPanelCollapsed(ECosmVizPanel::Orbit));
+		TestTrue(TEXT("Preset restores overlay flags"), Controller.GetMapOverlayFlag(ECosmMapOverlay::Trail));
+		TestTrue(TEXT("Preset restores the unit preference"), Controller.GetDisplayUnitSystem() == ECosmDisplayUnitSystem::SiBase);
+		TestFalse(TEXT("Unknown preset is rejected"), Controller.LoadVisualizationPreset(TEXT("missing_preset")));
+		TestFalse(TEXT("Empty preset name is rejected"), Controller.SaveVisualizationPreset(TEXT(""), nullptr));
+		TestTrue(TEXT("Preset deletes"), Controller.DeleteVisualizationPreset(TEXT("test_layout")));
+		TestFalse(TEXT("Deleted preset is no longer listed"), Controller.ListVisualizationPresets().Contains(TEXT("test_layout")));
+		Controller.SetVisualizationPanelCollapsed(ECosmVizPanel::Orbit, false);
+		Controller.SetMapOverlayFlag(ECosmMapOverlay::Trail, true);
+		Controller.SetDisplayUnitSystem(ECosmDisplayUnitSystem::MetricKm);
+		Controller.SetVisualizationPanelPosition(ECosmVizPanel::Vessel, FVector2D(44.0, 130.0));
 		TestEqual(TEXT("Close all closes every panel"), Controller.GetOpenVisualizationPanelCount(), 0);
 		Controller.ToggleVisualizationHub();
 		TestFalse(TEXT("The hub itself closes"), Controller.IsVisualizationHubOpen());

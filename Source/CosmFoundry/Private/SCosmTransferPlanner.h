@@ -51,7 +51,8 @@ private:
 	enum class EPage : uint8
 	{
 		Plan = 0,
-		Track = 1
+		Track = 1,
+		Porkchop = 2
 	};
 	enum class EHitType : uint8
 	{
@@ -60,6 +61,10 @@ private:
 		Replan,
 		TabPlan,
 		TabTrack,
+		TabPorkchop,
+		PorkchopCell,
+		PorkchopRecompute,
+		ExportPlan,
 		Start,
 		Warp,
 		Abort,
@@ -111,6 +116,8 @@ private:
 	FVector2D LastMouseLocal = FVector2D(-1.0, -1.0);
 	bool bMouseInside = false;
 	FString LastHoveredRowKey;
+	mutable int32 PorkchopSelectedDep = -1;
+	mutable int32 PorkchopSelectedTof = -1;
 };
 
 /**

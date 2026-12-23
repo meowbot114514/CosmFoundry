@@ -323,6 +323,37 @@ void SCosmTransferPlannerPanel::HandleHit(const FHitRegion& Hit)
 	case EHitType::TabTrack:
 		ActivePage = EPage::Track;
 		break;
+	case EHitType::TabPorkchop:
+		ActivePage = EPage::Porkchop;
+		if (!PC->IsPorkchopComputed())
+		{
+			PorkchopSelectedDep = -1;
+			PorkchopSelectedTof = -1;
+			PC->ComputePorkchop();
+		}
+		bOptionsChanged = false;
+		break;
+	case EHitType::PorkchopCell:
+	{
+		FString DepText, TofText;
+		if (Hit.Key.Split(TEXT("|"), &DepText, &TofText))
+		{
+			PorkchopSelectedDep = FCString::Atoi(*DepText);
+			PorkchopSelectedTof = FCString::Atoi(*TofText);
+		}
+		bOptionsChanged = false;
+		break;
+	}
+	case EHitType::PorkchopRecompute:
+		PorkchopSelectedDep = -1;
+		PorkchopSelectedTof = -1;
+		PC->ComputePorkchop();
+		bOptionsChanged = false;
+		break;
+	case EHitType::ExportPlan:
+		PC->CosmExportPlan();
+		bOptionsChanged = false;
+		break;
 	case EHitType::BackToPlan:
 		ActivePage = EPage::Plan;
 		break;
@@ -623,6 +654,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 	};
 	Tab(PadX, 92.0, TEXT("PLAN"), EPage::Plan, EHitType::TabPlan, AccentGreen);
 	Tab(PadX + 92.0, 92.0, TEXT("TRACK"), EPage::Track, EHitType::TabTrack, AccentPurple);
+	Tab(PadX + 184.0, 112.0, TEXT("PORKCHOP"), EPage::Porkchop, EHitType::TabPorkchop, AccentOrange);
 	if (!PC->GetTransferPlannerError().IsEmpty())
 	{
 		LabelRight(PanelW - 330.0, TabBarY + 4.0, 320.0, 15.0,
@@ -1072,7 +1104,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 	// =====================================================================
 	// TRACK page
 	// =====================================================================
-	else
+	else if (ActivePage == EPage::Track)
 	{
 		// Status block.
 		Fill(PadX, 80.0, InnerW, 194.0, PanelBgAlt);
@@ -1193,6 +1225,152 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 		Button(438.0, FooterY, 76.0, FooterH, TEXT("REPLAN"), true, AccentCyan, EHitType::Replan);
 		LabelRight(524.0, FooterY + 7.0, 366.0, 14.0,
 			TEXT("[7] start recommended  |  live telemetry from auto transfer  |  [F3] close"),
+			8, false, TextFaint);
+	}
+	// =====================================================================
+	// PORKCHOP page
+	// =====================================================================
+	else
+	{
+		const CosmPorkchop::FGrid& PorkGrid = PC->GetPorkchopGrid();
+		const FString PorkObjective = PorkGrid.ObjectiveLabel.IsEmpty()
+			? CosmPorkchop::DefaultObjectiveLabel() : PorkGrid.ObjectiveLabel;
+		LabelLeft(PadX + 2.0, InfoRowY, InnerW - 4.0, 16.0,
+			FString::Printf(TEXT("PORKCHOP  %s  ->  %s   |   METRIC: %s"),
+				*PC->GetTransferPlannerVesselSummary().Left(34), *PC->GetTransferPlannerTargetName(), *PorkObjective),
+			9, true, PlanTextMain);
+		const double PorkChartX = 12.0;
+		const double PorkChartY = 104.0;
+		const double PorkChartW = InnerW - 96.0;
+		const double PorkChartH = 380.0;
+		Fill(PorkChartX, PorkChartY, PorkChartW, PorkChartH, FLinearColor(0.018f, 0.032f, 0.052f, 0.98f));
+		Stroke(PorkChartX, PorkChartY, PorkChartW, PorkChartH, SoftBorder, 1.0);
+		if (PorkGrid.bValid)
+		{
+			LabelLeft(PadX + 2.0, InfoRowY + 19.0, InnerW - 4.0, 15.0,
+				FString::Printf(TEXT("BEST %.0f m/s @ dep T+%.1f d  TOF %.1f d   |   %dx%d grid, %d valid cells, %.1f ms%s"),
+					PorkGrid.BestTotalDeltaVMps, (PorkGrid.BestDepartureSec - PorkGrid.NowSec) / 86400.0,
+					PorkGrid.BestTofSec / 86400.0, PorkGrid.DepartureSamples, PorkGrid.TofSamples,
+					PorkGrid.ValidCells, PorkGrid.ComputeMs, PorkGrid.bCancelled ? TEXT("   [PARTIAL - CANCELLED/TIMEOUT]") : TEXT("")),
+				9, true, PorkGrid.bCancelled ? AccentYellow : AccentGreen);
+			double MinTotal = TNumericLimits<double>::Max();
+			double MaxTotal = -TNumericLimits<double>::Max();
+			for (const CosmPorkchop::FCell& C : PorkGrid.Cells)
+			{
+				if (C.bValid)
+				{
+					MinTotal = FMath::Min(MinTotal, C.TotalDeltaVMps);
+					MaxTotal = FMath::Max(MaxTotal, C.TotalDeltaVMps);
+				}
+			}
+			const double TotalSpan = FMath::Max(MaxTotal - MinTotal, 1.0);
+			const double CellW = PorkChartW / FMath::Max(PorkGrid.DepartureSamples, 1);
+			const double CellH = PorkChartH / FMath::Max(PorkGrid.TofSamples, 1);
+			auto CellColor = [](double Ratio)
+			{
+				const FLinearColor Blue(0.10f, 0.30f, 0.86f, 1.0f);
+				const FLinearColor Teal(0.14f, 0.74f, 0.62f, 1.0f);
+				const FLinearColor Yellow(0.96f, 0.82f, 0.26f, 1.0f);
+				const FLinearColor Red(0.94f, 0.30f, 0.24f, 1.0f);
+				const double R = FMath::Clamp(Ratio, 0.0, 1.0);
+				if (R < 0.33) { return FMath::Lerp(Blue, Teal, static_cast<float>(R / 0.33)); }
+				if (R < 0.66) { return FMath::Lerp(Teal, Yellow, static_cast<float>((R - 0.33) / 0.33)); }
+				return FMath::Lerp(Yellow, Red, static_cast<float>((R - 0.66) / 0.34));
+			};
+			int32 DetailDep = (PorkchopSelectedDep >= 0 && PorkchopSelectedDep < PorkGrid.DepartureSamples) ? PorkchopSelectedDep : PorkGrid.BestDepIndex;
+			int32 DetailTof = (PorkchopSelectedTof >= 0 && PorkchopSelectedTof < PorkGrid.TofSamples) ? PorkchopSelectedTof : PorkGrid.BestTofIndex;
+			for (int32 DepIndex = 0; DepIndex < PorkGrid.DepartureSamples; ++DepIndex)
+			{
+				for (int32 TofIndex = 0; TofIndex < PorkGrid.TofSamples; ++TofIndex)
+				{
+					const CosmPorkchop::FCell* C = PorkGrid.CellAt(DepIndex, TofIndex);
+					const double Cx = PorkChartX + DepIndex * CellW;
+					const double Cy = PorkChartY + PorkChartH - (TofIndex + 1) * CellH;
+					if (C && C->bValid)
+					{
+						const double Ratio = (C->TotalDeltaVMps - MinTotal) / TotalSpan;
+						Fill(Cx + 0.5, Cy + 0.5, FMath::Max(CellW - 1.0, 1.0), FMath::Max(CellH - 1.0, 1.0), CellColor(Ratio));
+					}
+					else
+					{
+						Fill(Cx + 0.5, Cy + 0.5, FMath::Max(CellW - 1.0, 1.0), FMath::Max(CellH - 1.0, 1.0), FLinearColor(0.035f, 0.045f, 0.060f, 0.95f));
+					}
+					if (DepIndex == DetailDep && TofIndex == DetailTof)
+					{
+						Stroke(Cx + 1.0, Cy + 1.0, CellW - 2.0, CellH - 2.0, FLinearColor::White, 1.5);
+					}
+					AddHit(Cx, Cy, CellW, CellH, EHitType::PorkchopCell, FString::Printf(TEXT("%d|%d"), DepIndex, TofIndex));
+				}
+			}
+			// Legend bar.
+			const double LegendX = PorkChartX + PorkChartW + 14.0;
+			Fill(LegendX, PorkChartY + 26.0, 16.0, 180.0, FLinearColor(0.03f, 0.04f, 0.06f, 0.98f));
+			for (int32 Band = 0; Band < 12; ++Band)
+			{
+				const double Ratio = 1.0 - (Band + 0.5) / 12.0;
+				Fill(LegendX, PorkChartY + 26.0 + Band * 15.0, 16.0, 15.0, CellColor(Ratio));
+			}
+			Stroke(LegendX, PorkChartY + 26.0, 16.0, 180.0, SoftBorder, 1.0);
+			LabelLeft(LegendX - 8.0, PorkChartY + 8.0, 78.0, 14.0, TEXT("TOTAL dV"), 8, true, PlanTextDim);
+			LabelLeft(LegendX + 22.0, PorkChartY + 24.0, 60.0, 13.0, FString::Printf(TEXT("%.0f"), MaxTotal), 8, true, PlanTextMain);
+			LabelLeft(LegendX + 22.0, PorkChartY + 190.0, 60.0, 13.0, FString::Printf(TEXT("%.0f"), MinTotal), 8, true, PlanTextMain);
+			LabelLeft(LegendX - 4.0, PorkChartY + 214.0, 76.0, 13.0, TEXT("m/s"), 8, false, PlanTextDim);
+			LabelLeft(LegendX - 4.0, PorkChartY + 236.0, 80.0, 13.0, TEXT("X: depart"), 7, false, TextFaint);
+			LabelLeft(LegendX - 4.0, PorkChartY + 250.0, 80.0, 13.0, TEXT("Y: TOF up"), 7, false, TextFaint);
+			// Axis labels.
+			LabelLeft(PorkChartX + 4.0, PorkChartY + PorkChartH + 8.0, 260.0, 14.0,
+				FString::Printf(TEXT("DEPART  T+%.0f d  ->  T+%.0f d"), (PorkGrid.DepartureStartSec - PorkGrid.NowSec) / 86400.0,
+					(PorkGrid.DepartureEndSec - PorkGrid.NowSec) / 86400.0), 8, false, PlanTextDim);
+			LabelRight(PorkChartX + PorkChartW - 4.0, PorkChartY + PorkChartH + 8.0, 220.0, 14.0,
+				FString::Printf(TEXT("TOF  %.0f d  ->  %.0f d"), PorkGrid.TofStartSec / 86400.0, PorkGrid.TofEndSec / 86400.0),
+				8, false, PlanTextDim);
+			if (const CosmPorkchop::FCell* Detail = PorkGrid.CellAt(DetailDep, DetailTof))
+			{
+				const double DetailY = PorkChartY + PorkChartH + 28.0;
+				Fill(PadX, DetailY, InnerW, 74.0, PanelBgAlt);
+				Stroke(PadX, DetailY, InnerW, 74.0, SoftBorder, 1.0);
+				if (Detail->bValid)
+				{
+					LabelLeft(16.0, DetailY + 5.0, InnerW - 12.0, 16.0,
+						FString::Printf(TEXT("%s CELL  dep %d  tof %d   |   depart T+%.2f d   TOF %.2f d   arrive T+%.2f d"),
+							(DetailDep == PorkGrid.BestDepIndex && DetailTof == PorkGrid.BestTofIndex) ? TEXT("BEST") : TEXT("SELECTED"),
+							DetailDep, DetailTof, (Detail->DepartureSec - PorkGrid.NowSec) / 86400.0,
+							Detail->TofSec / 86400.0, (Detail->ArrivalSec - PorkGrid.NowSec) / 86400.0),
+						10, true, PlanTextMain);
+					LabelLeft(16.0, DetailY + 25.0, InnerW - 12.0, 15.0,
+						FString::Printf(TEXT("DEPART dV %.0f m/s (v_inf %.0f)   +   ARRIVE dV %.0f m/s (v_inf %.0f)   =   TOTAL %.0f m/s"),
+							Detail->DepartureDeltaVMps, Detail->DepartureVInfMps, Detail->ArrivalDeltaVMps,
+							Detail->ArrivalVInfMps, Detail->TotalDeltaVMps), 9, false, PlanTextMain);
+					LabelLeft(16.0, DetailY + 43.0, InnerW - 12.0, 15.0, PorkGrid.ModelAssumption, 8, false, TextFaint);
+					LabelLeft(16.0, DetailY + 57.0, InnerW - 12.0, 15.0,
+						TEXT("Click any cell to inspect its departure/arrival window; the white frame marks the selected or best cell."),
+						8, false, TextFaint);
+				}
+				else
+				{
+					LabelLeft(16.0, DetailY + 24.0, InnerW - 12.0, 16.0,
+						TEXT("Selected cell has no valid Lambert solution (impact/escape constraint)."), 9, false, AccentOrange);
+				}
+			}
+		}
+		else
+		{
+			LabelCenter(PadX, PorkChartY + 150.0, PorkChartW, 20.0,
+				PorkGrid.Error.IsEmpty() ? FString(TEXT("PORKCHOPGRID: no grid computed")) : PorkGrid.Error,
+				11, true, AccentOrange);
+			LabelCenter(PadX, PorkChartY + 176.0, PorkChartW, 18.0,
+				TEXT("PORKCHOPGRID requires a sibling target (same parent body) and a bound origin parking orbit."),
+				9, false, PlanTextDim);
+			if (!PorkGrid.ModelAssumption.IsEmpty())
+			{
+				LabelCenter(PadX, PorkChartY + 200.0, PorkChartW, 18.0, PorkGrid.ModelAssumption, 8, false, TextFaint);
+			}
+		}
+		Button(PadX, FooterY, 132.0, FooterH, TEXT("RECOMPUTE"), true, AccentOrange, EHitType::PorkchopRecompute);
+		Button(152.0, FooterY, 120.0, FooterH, TEXT("BACK TO PLAN"), true, AccentGreen, EHitType::BackToPlan);
+		Button(282.0, FooterY, 116.0, FooterH, TEXT("EXPORT JSON"), true, AccentCyan, EHitType::ExportPlan);
+		LabelRight(410.0, FooterY + 7.0, 480.0, 14.0,
+			FString::Printf(TEXT("timeout %.0f ms, cancellable | export -> Saved/Telemetry/Plans | [F3] close"), PC->GetPorkchopOptions().MaxComputeMs),
 			8, false, TextFaint);
 	}
 
