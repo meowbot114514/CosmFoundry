@@ -620,9 +620,17 @@ public:
 	bool IsVisualizationOpen() const { return GetOpenVisualizationPanelCount() > 0; }
 	/** True while the cursor is over any visualization window (blocks map/camera clicks). */
 	bool IsVisualizationPointerOver() const;
+	/** Clicks on the window body raise it above the other visualization windows. */
+	void RaiseVisualizationPanel(ECosmVizPanel Panel);
+	/** True while the cursor is over the F4 flight-monitor panel (blocks map/camera clicks). */
+	bool IsMonitorPointerOver() const;
 	void ToggleVisualizationHub();
 	void OnToggleVisualizationHub();
 	bool IsVisualizationHubOpen() const;
+	/** The F2 hub widget (used by hit-testing regression tests). */
+	TSharedPtr<SWidget> GetVisualizationHubWidget() const;
+	/** A visualization window's hit-testable panel content (used by hit-testing regression tests). */
+	TSharedPtr<SWidget> GetVisualizationPanelContentWidget(ECosmVizPanel Panel) const;
 
 	FVector2D GetVisualizationPanelPosition(ECosmVizPanel Panel) const;
 	void SetVisualizationPanelPosition(ECosmVizPanel Panel, const FVector2D& Position);
@@ -777,10 +785,13 @@ protected:
 	void RemoveVisualizationWindows();
 	void LoadVisualizationSettings();
 	void SaveVisualizationSettings() const;
+	void ApplyVisualizationWindowZOrders();
 	void UpdateManeuverHandleHover();
 	TSharedPtr<SCosmVisualizationHub> VizHub;
 	TSharedPtr<SWidget> VizHubRoot;
 	TSharedPtr<SCosmVizWindow> VizWindows[static_cast<int32>(ECosmVizPanel::Count)];
+	/** Back-to-front order of the six windows; the last entry owns Z 246 (hub is 247). */
+	TArray<int32> VizZOrder;
 	FVector2D VizPanelPositions[static_cast<int32>(ECosmVizPanel::Count)];
 	bool bVizPanelCollapsed[static_cast<int32>(ECosmVizPanel::Count)] = {};
 	FCosmMapOverlayFlags MapOverlayFlags;

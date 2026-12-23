@@ -79,7 +79,7 @@
 
 ### F2 Hub
 
-`SCosmVisualizationHub`（728×38，顶部居中 Z=238，`SelfHitTestInvisible` 容器）：`VISUALIZATION` 标签 + 六个彩色面板开关（高亮=已打开）+ `ALL` / `CLOSE ALL` / `X`。控制面板 `VISUALIZATION [F2]` 提供同样的六窗口按钮、`VIZ HUB [F2]`、`STEP`、`CLOSE ALL`。
+`SCosmVisualizationHub`（728×38，顶部居中 Z=290，`SelfHitTestInvisible` 容器）：`VISUALIZATION` 标签 + 六个彩色面板开关（高亮=已打开）+ `ALL` / `CLOSE ALL` / `X`。控制面板 `VISUALIZATION [F2]` 提供同样的六窗口按钮、`VIZ HUB [F2]`、`STEP`、`CLOSE ALL`。
 
 `IsVisualizationPointerOver()` 汇总 Hub 与全部窗口的指针命中，并接入：相机拖动/左键观察、地图拖拽与点击、地图缩放、放置确认/取消，避免点窗口时误触地图/相机。
 
@@ -153,3 +153,9 @@ S14 的可视化/遥测状态接入两处监测界面，共用同一份 `live-<p
 - **`Publish()`**：`live-<pid>.json` 追加 S14 字段与 `alarms` / `recent_events` 数组（保留全部旧字段）。舰队实体的高度/速度改为体相对（减去 `FCosmBodyInfo` 的 `UniPosM/UniVelMps`），修复原宇宙坐标导致的异常数值。
 - **游戏内 F4 面板**（`SCosmMonitor.h`，500×700）：新增 `FLEET ROSTER nearest 3`、`FLIGHT TELEMETRY / VISUALIZATION`（任务/下一事件/自驾/资源/报警/VIZ/EXPORT 两行）、`RECENT FLIGHT EVENTS`（3 行），底部新增 `FLUSH EXPORT`（`FlushTelemetryExport` → `FlushExports`）与 `VIZ HUB`（`ToggleVisualizationHub`）按钮，新增控制台 `CosmMonitor flush|hub`。文本用 Slate 字体测量自动省略号裁切。
 - **独立桌面程序**（`Tools/FlightMonitor`）：顶部卡片增至 6 张（新增“任务”）；`Dashboard.Telemetry` 新视图显示任务、下一事件、自动驾驶、电量/热/载荷/Δv、报警、可视化、导出、最近飞行事件；顶栏“飞行遥测”按钮（`--telemetry`）与任务/诊断三视图互斥；CSV 追加新数值列。
+
+## 9. UI 命中与优先级修复（S16，2026-12-23）
+
+- 修复“打开一个可视化窗口后其它窗口/Hub 无法点击”的 Slate 命中拦截：六个窗口、转移规划器、架构调试器、虚拟发射按钮、地图选择/菜单的全屏宿主由 `Visible` 改为 `SelfHitTestInvisible`，仅各自面板叶控件参与命中；详见 `Docs/Verification/S16_UI_AVAILABILITY_2026-12-23.md`。
+- F2 Hub 升至 Z=290（窗口 241–246、规划器 250、F4 监测器 280 之上），默认窗口级联 Y 从 92 改到 132（避开 Hub 条带）；Hub 右侧 `X / CLOSE ALL / ALL` 从右向左重排修复重叠；窗口支持点击置顶（`VizZOrder` 重新挂载 241–246）。
+- F4 监测器/架构窗口/可视化窗口指针保护补齐到相机、地图、放置、缩放与殖民地视图；`CosmFoundry.Flight.VisualizationWindows` 增加 Slate 命中回归断言（RenderedGame 执行）。

@@ -82,9 +82,13 @@ bool FCosmVizMathTest::RunTest(const FString& Parameters)
 #include "CosmVesselActor.h"
 #include "CosmVesselPartCatalog.h"
 #include "CosmVesselTypes.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
+#include "Widgets/SWindow.h"
 
 using namespace CosmGameplayTest;
 
@@ -185,6 +189,83 @@ bool FCosmVizWindowsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Close all closes every panel"), Controller.GetOpenVisualizationPanelCount(), 0);
 		Controller.ToggleVisualizationHub();
 		TestFalse(TEXT("The hub itself closes"), Controller.IsVisualizationHubOpen());
+		return true;
+	}, 60.0);
+
+	Scenario->AddStep(TEXT("window priority, hub Z-order and click-through hit testing"),
+		[this, StartWall=0.0, SettleFrames=0](ACosmPlayerController& Controller) mutable
+	{
+		Controller.OpenVisualizationPanel(ECosmVizPanel::Vessel);
+		Controller.OpenVisualizationPanel(ECosmVizPanel::Orbit);
+		Controller.OpenVisualizationPanel(ECosmVizPanel::Autopilot);
+		if (!Controller.IsVisualizationHubOpen()) { Controller.ToggleVisualizationHub(); }
+		Controller.SetVisualizationPanelPosition(ECosmVizPanel::Vessel, FVector2D(20.0, 140.0));
+		Controller.SetVisualizationPanelPosition(ECosmVizPanel::Orbit, FVector2D(20.0, 140.0));
+		Controller.SetVisualizationPanelPosition(ECosmVizPanel::Autopilot, FVector2D(360.0, 140.0));
+		Controller.RaiseVisualizationPanel(ECosmVizPanel::Vessel);
+		TestEqual(TEXT("Raising keeps the three windows open"), Controller.GetOpenVisualizationPanelCount(), 3);
+		// Let Slate repaint/re-order the viewport overlay hit-test grid after the Z-order change.
+		if (SettleFrames < 4) { ++SettleFrames; return false; }
+		auto CleanupPanels = [&Controller]()
+		{
+			Controller.CloseAllVisualizationPanels();
+			if (Controller.IsVisualizationHubOpen()) { Controller.ToggleVisualizationHub(); }
+		};
+		if (!FSlateApplication::IsInitialized() || !GEngine || !GEngine->GameViewport)
+		{
+			AddInfo(TEXT("Slate hit test skipped: no Slate viewport"));
+			CleanupPanels();
+			return true;
+		}
+		const TSharedPtr<SWidget> HubWidget = Controller.GetVisualizationHubWidget();
+		const TSharedPtr<SWidget> AutoWidget = Controller.GetVisualizationPanelContentWidget(ECosmVizPanel::Autopilot);
+		const TSharedPtr<SWidget> VesselWidget = Controller.GetVisualizationPanelContentWidget(ECosmVizPanel::Vessel);
+		if (!HubWidget.IsValid() || !AutoWidget.IsValid() || !VesselWidget.IsValid())
+		{
+			TestTrue(TEXT("Hub and visualization panel widgets exist"), false);
+			CleanupPanels();
+			return true;
+		}
+		const FGeometry& HubGeo = HubWidget->GetCachedGeometry();
+		const FGeometry& AutoGeo = AutoWidget->GetCachedGeometry();
+		if (HubGeo.GetAbsoluteSize().X < 10.0f || AutoGeo.GetAbsoluteSize().X < 10.0f)
+		{
+			if (StartWall == 0.0) { StartWall = FPlatformTime::Seconds(); }
+			if (FPlatformTime::Seconds() - StartWall < 5.0) { return false; }
+			AddInfo(TEXT("Slate hit test skipped: window geometry not laid out"));
+			CleanupPanels();
+			return true;
+		}
+		const TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow();
+		if (!Window.IsValid())
+		{
+			AddInfo(TEXT("Slate hit test skipped: no viewport window"));
+			CleanupPanels();
+			return true;
+		}
+		const TArray<TSharedRef<SWindow>> Windows = { Window.ToSharedRef() };
+		// Autopilot sits at (360,140) and Vessel at (20,140): the right side of the
+		// lower-Z Autopilot panel is not covered by the raised Vessel window and
+		// must still be the hit target (the old full-viewport Visible host blocked it).
+		auto DeepestWidget = [](const FWidgetPath& Path) -> const SWidget*
+		{
+			return Path.Widgets.Num() > 0 ? &Path.Widgets.Last().Widget.Get() : nullptr;
+		};
+		const FVector2D AutoScreen = AutoGeo.LocalToAbsolute(FVector2D(AutoGeo.GetLocalSize().X - 90.0f, 120.0f));
+		const FWidgetPath AutoPath = FSlateApplication::Get().LocateWindowUnderMouse(AutoScreen, Windows, true, 0);
+		TestTrue(TEXT("Lower visualization window receives clicks outside the raised window"),
+			DeepestWidget(AutoPath) == AutoWidget.Get());
+		// Overlap x=360..540 belongs to both windows; the raised Vessel must win there.
+		const FVector2D OverlapScreen = AutoGeo.LocalToAbsolute(FVector2D(90.0f, 160.0f));
+		const FWidgetPath OverlapPath = FSlateApplication::Get().LocateWindowUnderMouse(OverlapScreen, Windows, true, 0);
+		TestTrue(TEXT("Raised window sits above the overlapping lower window"),
+			DeepestWidget(OverlapPath) == VesselWidget.Get());
+		// The F2 hub strip stays clickable above every open window.
+		const FVector2D HubScreen = HubGeo.LocalToAbsolute(FVector2D(188.0f, 19.0f)); // ORBIT toggle
+		const FWidgetPath HubPath = FSlateApplication::Get().LocateWindowUnderMouse(HubScreen, Windows, true, 0);
+		TestTrue(TEXT("F2 hub is the hit target over its ORBIT button"),
+			DeepestWidget(HubPath) == HubWidget.Get());
+		CleanupPanels();
 		return true;
 	}, 60.0);
 

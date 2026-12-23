@@ -3,6 +3,7 @@
 #include "CosmCameraRigComponent.h"
 #include "CosmDevCommands.h"
 #include "CosmInputRouterComponent.h"
+#include "CosmMonitorSubsystem.h"
 #include "CosmPlayerDebugMessage.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmPlayMenuSubsystem.h"
@@ -674,7 +675,8 @@ void ACosmPlayerController::Tick(float DeltaTime)
 		const bool bPlacementActive = Build && Build->IsPlacing();
 		const bool bCanLook = !bPlacementActive && !bVirtualControlPanelOpen
 			&& !bColonyScreenOpen && !IsArchWindowPointerOver()
-			&& !IsTransferPlannerPointerOver() && !IsVisualizationPointerOver();
+			&& !IsTransferPlannerPointerOver() && !IsVisualizationPointerOver()
+			&& !IsMonitorPointerOver();
 		if (bCanLook && bLookDown && !bSurfaceLookActive)
 		{
 			OnSurfaceLookPressed();
@@ -1495,7 +1497,8 @@ void ACosmPlayerController::OnLookUpInput(float Value)
 void ACosmPlayerController::OnSurfaceLookPressed()
 {
 	if (bVabMode || bMapMode || bSurfaceLookActive || bVirtualControlPanelOpen
-		|| IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver())
+		|| IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsMonitorPointerOver())
 	{
 		return;
 	}
@@ -5497,8 +5500,10 @@ void ACosmPlayerController::CreateVirtualLaunchButton()
 		.Padding(FMargin(0.0f, 0.0f, 44.0f, 44.0f))
 		.Visibility(TAttribute<EVisibility>::CreateLambda([this]()
 		{
+			// Hide the full-screen host from hit-testing so only the launch button
+			// captures clicks; otherwise surveying/walking would lose mouse input.
 			return ShouldShowVirtualLaunchButton()
-				? EVisibility::Visible : EVisibility::Collapsed;
+				? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 		}));
 
 	TSharedRef<SButton> Button = SNew(SButton)
@@ -6989,7 +6994,8 @@ void ACosmPlayerController::UpdateMapDrag()
 	}
 	if (bVirtualControlPanelOpen
 		|| MapBodyMenu.IsValid() || MapVesselMenu.IsValid()
-		|| IsTransferPlannerPointerOver() || IsVisualizationPointerOver())
+		|| IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsArchWindowPointerOver() || IsMonitorPointerOver())
 	{
 		bMapMouseDragging = false;
 		bMapClickPending = false;
@@ -9536,6 +9542,15 @@ void ACosmPlayerController::TickColonyView()
 	{
 		return;
 	}
+	// F2 hub / visualization windows / planner / arch / monitor sit above or
+	// beside the colony view; never orbit or select the planet through them.
+	if (IsVisualizationPointerOver() || IsTransferPlannerPointerOver()
+		|| IsArchWindowPointerOver() || IsMonitorPointerOver())
+	{
+		bColonyMouseDown = false;
+		bColonyDragging = false;
+		return;
+	}
 	int32 ViewX = 0;
 	int32 ViewY = 0;
 	GetViewportSize(ViewX, ViewY);
@@ -9628,7 +9643,8 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 	COSM_ARCH_SCOPE_CAT(TEXT("HandleMapClickAtCursor"), TEXT("Map"));
 	if (!bMapMode || !MapPawn
 		|| MapBodyMenu.IsValid() || MapVesselMenu.IsValid()
-		|| IsTransferPlannerPointerOver() || IsVisualizationPointerOver())
+		|| IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsArchWindowPointerOver() || IsMonitorPointerOver())
 	{
 		return;
 	}
@@ -9789,7 +9805,8 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 
 void ACosmPlayerController::OnConfirmPlacement()
 {
-	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver() || bColonyScreenOpen)
+	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsMonitorPointerOver() || bColonyScreenOpen)
 	{
 		return;
 	}
@@ -9860,7 +9877,8 @@ void ACosmPlayerController::OnConfirmPlacement()
 
 void ACosmPlayerController::OnCancelPlacement()
 {
-	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver())
+	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsMonitorPointerOver())
 	{
 		return;
 	}
@@ -11324,7 +11342,8 @@ void ACosmPlayerController::OnMapZoom(float Value)
 		ColonyViewPawn->ZoomBy(Value);
 		return;
 	}
-	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver())
+	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsMonitorPointerOver())
 	{
 		return;
 	}
@@ -11410,6 +11429,7 @@ void ACosmPlayerController::OpenMapVesselPicker(
 	const double MenuX = FMath::Clamp(ScreenPos.X + 16.0, 8.0, FMath::Max(8.0, ViewportSize.X - Width - 24.0));
 	const double MenuY = FMath::Clamp(ScreenPos.Y + 16.0, 8.0, FMath::Max(8.0, ViewportSize.Y - ListHeight - 90.0));
 	TSharedRef<SConstraintCanvas> Canvas = SNew(SConstraintCanvas);
+	Canvas->SetVisibility(EVisibility::SelfHitTestInvisible);
 	Canvas->AddSlot().Anchors(FAnchors(0.0f)).Offset(FMargin(MenuX, MenuY, 0, 0)).AutoSize(true)
 	[
 		SNew(SBorder).Padding(12.0f).BorderBackgroundColor(FLinearColor(0.025f, 0.045f, 0.08f, 0.96f))
@@ -11483,6 +11503,7 @@ void ACosmPlayerController::OpenMapVesselMenu(
 		ScreenPos.Y + 16.0, 8.0, ViewportSize.Y - 190.0);
 
 	TSharedRef<SConstraintCanvas> Canvas = SNew(SConstraintCanvas);
+	Canvas->SetVisibility(EVisibility::SelfHitTestInvisible);
 	Canvas->AddSlot()
 		.Anchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f))
 		.Offset(FMargin(MenuX, MenuY, 0.0f, 0.0f))
@@ -11736,6 +11757,7 @@ void ACosmPlayerController::OpenMapBodyMenu(
 	const double MenuY = FMath::Clamp(ScreenPos.Y + 16.0, 8.0, ViewportSize.Y - 230.0);
 
 	TSharedRef<SConstraintCanvas> Canvas = SNew(SConstraintCanvas);
+	Canvas->SetVisibility(EVisibility::SelfHitTestInvisible);
 	Canvas->AddSlot()
 		.Anchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f))
 		.Offset(FMargin(MenuX, MenuY, 0.0f, 0.0f))
@@ -12084,10 +12106,13 @@ namespace
 
 void ACosmPlayerController::LoadVisualizationSettings()
 {
+	VizZOrder.Reset();
 	for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)
 	{
-		// Cascade default so every panel is reachable at 1280x720.
-		VizPanelPositions[I] = FVector2D(24.0 + I * 34.0, 92.0 + I * 26.0);
+		VizZOrder.Add(I);
+		// Cascade default below the F2 hub strip (y=84..122) so the first window
+		// does not cover the hub on 1280-wide viewports.
+		VizPanelPositions[I] = FVector2D(24.0 + I * 34.0, 132.0 + I * 26.0);
 		bVizPanelCollapsed[I] = false;
 		GConfig->GetDouble(VizSettingsSection, *FString::Printf(TEXT("PanelX_%d"), I), VizPanelPositions[I].X, GGameUserSettingsIni);
 		GConfig->GetDouble(VizSettingsSection, *FString::Printf(TEXT("PanelY_%d"), I), VizPanelPositions[I].Y, GGameUserSettingsIni);
@@ -12140,7 +12165,11 @@ void ACosmPlayerController::CreateVisualizationHub()
 		[
 			SAssignNew(VizHub, SCosmVisualizationHub).Controller(this)
 		];
-	GEngine->GameViewport->AddViewportWidgetContent(VizHubRoot.ToSharedRef(), 238);
+	// The hub is the launcher for the six windows (Z 241..246), the planner (250)
+	// and the F4 monitor (280): keep it above all of them (but below the dev
+	// console 600 and the modal play menu 10000) so its buttons are always
+	// clickable even when a window overlaps the hub strip.
+	GEngine->GameViewport->AddViewportWidgetContent(VizHubRoot.ToSharedRef(), 290);
 	VizHub->Hide();
 }
 
@@ -12166,7 +12195,13 @@ void ACosmPlayerController::CreateVisualizationWindow(ECosmVizPanel Panel)
 		return;
 	}
 	SAssignNew(VizWindows[Index], SCosmVizWindow).Controller(this).Panel(Panel);
-	GEngine->GameViewport->AddViewportWidgetContent(VizWindows[Index].ToSharedRef(), 241 + Index);
+	if (VizZOrder.Num() == 0)
+	{
+		for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I) { VizZOrder.Add(I); }
+	}
+	if (!VizZOrder.Contains(Index)) { VizZOrder.Add(Index); }
+	const int32 Slot = FMath::Clamp(VizZOrder.IndexOfByKey(Index), 0, VizZOrder.Num() - 1);
+	GEngine->GameViewport->AddViewportWidgetContent(VizWindows[Index].ToSharedRef(), 241 + Slot);
 }
 
 void ACosmPlayerController::RemoveVisualizationWindow(ECosmVizPanel Panel)
@@ -12269,6 +12304,68 @@ bool ACosmPlayerController::IsVisualizationPointerOver() const
 		}
 	}
 	return false;
+}
+
+void ACosmPlayerController::ApplyVisualizationWindowZOrders()
+{
+	if (!GEngine || !GEngine->GameViewport)
+	{
+		return;
+	}
+	for (int32 Slot = 0; Slot < VizZOrder.Num(); ++Slot)
+	{
+		const int32 Index = VizZOrder[Slot];
+		if (Index < 0 || Index >= static_cast<int32>(ECosmVizPanel::Count) || !VizWindows[Index].IsValid())
+		{
+			continue;
+		}
+		// Re-adding is how the viewport overlay promotes an existing widget; the
+		// array keeps all six unique inside 241..246, below the hub (247).
+		GEngine->GameViewport->RemoveViewportWidgetContent(VizWindows[Index].ToSharedRef());
+		GEngine->GameViewport->AddViewportWidgetContent(VizWindows[Index].ToSharedRef(), 241 + Slot);
+	}
+}
+
+void ACosmPlayerController::RaiseVisualizationPanel(ECosmVizPanel Panel)
+{
+	const int32 Index = static_cast<int32>(Panel);
+	if (Index < 0 || Index >= static_cast<int32>(ECosmVizPanel::Count) || !IsVisualizationPanelOpen(Panel))
+	{
+		return;
+	}
+	if (VizZOrder.Num() == 0)
+	{
+		for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I) { VizZOrder.Add(I); }
+	}
+	if (VizZOrder.Last() == Index)
+	{
+		return;
+	}
+	VizZOrder.Remove(Index);
+	VizZOrder.Add(Index);
+	ApplyVisualizationWindowZOrders();
+}
+
+TSharedPtr<SWidget> ACosmPlayerController::GetVisualizationHubWidget() const
+{
+	return VizHub;
+}
+
+TSharedPtr<SWidget> ACosmPlayerController::GetVisualizationPanelContentWidget(ECosmVizPanel Panel) const
+{
+	const int32 Index = static_cast<int32>(Panel);
+	if (Index < 0 || Index >= static_cast<int32>(ECosmVizPanel::Count) || !VizWindows[Index].IsValid())
+	{
+		return nullptr;
+	}
+	return VizWindows[Index]->GetPanelWidget();
+}
+
+bool ACosmPlayerController::IsMonitorPointerOver() const
+{
+	const UWorld* World = GetWorld();
+	const UCosmMonitorSubsystem* Monitor = World ? World->GetSubsystem<UCosmMonitorSubsystem>() : nullptr;
+	return Monitor && Monitor->IsCursorOverPanel();
 }
 
 void ACosmPlayerController::ToggleVisualizationHub()
@@ -12487,6 +12584,7 @@ void ACosmPlayerController::UpdateManeuverHandleHover()
 	FVector2D AxisDir = FVector2D::ZeroVector;
 	double MpsPerPixel = 0.0;
 	if (IsVisualizationPointerOver() || bVirtualControlPanelOpen || MapBodyMenu.IsValid() || MapVesselMenu.IsValid()
+		|| IsArchWindowPointerOver() || IsMonitorPointerOver()
 		|| !MapPawn->HitTestManeuverHandleAtScreen(this, HandleIndex, HandleScreen, AxisDir, MpsPerPixel))
 	{
 		HandleIndex = -1;

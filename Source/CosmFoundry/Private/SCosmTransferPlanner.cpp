@@ -1225,7 +1225,10 @@ void SCosmTransferPlanner::Tick(
 
 void SCosmTransferPlanner::Show()
 {
-	SetVisibility(EVisibility::Visible);
+	// The planner host fills the viewport; keep it hit-test invisible so clicks
+	// outside the 900x620 panel still reach the F2 hub, visualization windows
+	// and the map. Only SCosmTransferPlannerPanel consumes mouse input.
+	SetVisibility(EVisibility::SelfHitTestInvisible);
 }
 
 void SCosmTransferPlanner::Hide()

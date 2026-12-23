@@ -69,6 +69,8 @@ public:
 	bool IsCollapsedWindow() const { return bCollapsed; }
 	void CloseFromWidget();
 	ECosmVizPanel GetPanelKind() const { return PanelKind; }
+	/** Hit-testable panel leaf (arranged at PanelPos with PanelSize, or 30 px when collapsed). */
+	TSharedPtr<SWidget> GetPanelWidget() const;
 
 private:
 	friend class SCosmVizPanelWidget;

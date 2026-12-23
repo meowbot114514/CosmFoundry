@@ -335,16 +335,22 @@ int32 SCosmVisualizationHub::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 		HitRects.Add(FBox2D(FVector2D(X, 6.0f), FVector2D(X + Bw, 32.0f)));
 		X += Bw + 4.0f;
 	}
+	// Right-hand actions are laid out right-to-left: X (far right), CLOSE ALL, ALL.
+	// Previously each AddSmall anchored at P.W - Wd - 6, so the three rects (and
+	// their paintings) overlapped on top of each other and only ALL stayed hit.
+	float SmallX = P.W - 6.0f;
 	auto AddSmall = [&](const TCHAR* Label, float Wd, const FLinearColor& Color)
 	{
-		const float Bx = P.W - Wd - 6.0f;
+		SmallX -= Wd;
+		const float Bx = SmallX;
 		const bool bHover = P.Hover(Bx, 6.0f, Wd, 26.0f);
 		P.Box(Bx, 6.0f, Wd, 26.0f, bHover ? FLinearColor(0.08f, 0.13f, 0.19f, 0.98f) : FLinearColor(0.025f, 0.045f, 0.075f, 0.95f));
 		P.Frame(Bx, 6.0f, Wd, 26.0f, VizSoftBorder, 1.0f);
 		P.TextCenter(Bx, 12.0f, Wd, Label, Color, 8, false);
 		HitRects.Add(FBox2D(FVector2D(Bx, 6.0f), FVector2D(Bx + Wd, 32.0f)));
+		SmallX -= 4.0f;
 	};
-	// The hub uses the last two/three hit rects for ALL / CLOSE / X.
+	// The hub uses the last three hit rects for X / CLOSE ALL / ALL.
 	AddSmall(TEXT("X"), 24.0f, VizAccentRed);
 	AddSmall(TEXT("CLOSE ALL"), 66.0f, VizAccentOrange);
 	AddSmall(TEXT("ALL"), 36.0f, VizAccentGreen);
@@ -483,7 +489,11 @@ void SCosmVizWindow::Tick(const FGeometry&, double, float)
 
 void SCosmVizWindow::Show()
 {
-	SetVisibility(EVisibility::Visible);
+	// The window widget fills the viewport. Keep the host hit-test invisible so
+	// clicks outside the drawn panel fall through to the F2 hub, the other
+	// visualization windows and the world; only SCosmVizPanelWidget (arranged at
+	// the panel rect) is hit-testable.
+	SetVisibility(EVisibility::SelfHitTestInvisible);
 }
 
 void SCosmVizWindow::Hide()
@@ -509,6 +519,11 @@ bool SCosmVizWindow::IsCursorOverPanel() const
 	}
 	const FGeometry& Geometry = Panel->GetCachedGeometry();
 	return Geometry.GetAbsoluteSize().X > 0.0f && Geometry.IsUnderLocation(FSlateApplication::Get().GetCursorPos());
+}
+
+TSharedPtr<SWidget> SCosmVizWindow::GetPanelWidget() const
+{
+	return Panel;
 }
 
 void SCosmVizWindow::SetPanelPosition(const FVector2D& Pos)
@@ -656,6 +671,12 @@ FReply SCosmVizPanelWidget::OnMouseButtonDown(const FGeometry& G, const FPointer
 	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 	{
 		return FReply::Unhandled();
+	}
+	// Click-to-raise: interacting with a window brings it above the other five
+	// (still below the F2 hub) so overlapping windows are reachable.
+	if (ACosmPlayerController* PC = Controller.Get())
+	{
+		PC->RaiseVisualizationPanel(PanelKind);
 	}
 	const FVector2D Local = G.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 	MouseLocal = Local;

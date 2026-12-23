@@ -130,6 +130,8 @@ public:
 	void FlushTelemetryExport();
 	/** Toggle the F2 visualization hub (same action as the monitor's VIZ HUB button). */
 	void ToggleVisualizationHub();
+	/** True while the cursor is over the visible F4 monitor panel (not its full-screen host). */
+	bool IsCursorOverPanel() const;
 	void Objects(bool Enable);
 	void ScanObjects();
 	int32 NewObjects = 0, Survivors = 0;
@@ -163,6 +165,8 @@ private:
 	TArray<TPair<double,double>> MemoryHistory;
 	void SetLive(bool bActive);
 	TSharedPtr<SWidget> Panel;
+	/** The 500x700 SCosmMonitor leaf; the host SBox is full-screen and self-hit-invisible. */
+	TSharedPtr<SWidget> MonitorContent;
 	/**
 	 * Fixed-capacity frame-time ring. The old array shifted 300 doubles every
 	 * frame to stay bounded, which is pure memmove for a value nothing reads

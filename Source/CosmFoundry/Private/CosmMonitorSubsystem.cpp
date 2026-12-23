@@ -359,14 +359,28 @@ void UCosmMonitorSubsystem::Toggle()
 	{
 		if (Viewport) { Viewport->RemoveViewportWidgetContent(Panel.ToSharedRef()); }
 		Panel.Reset();
+		MonitorContent.Reset();
 		bFrozen = false;
 		return;
 	}
 	if (!Viewport) { return; }
+	const TSharedRef<SCosmMonitor> MonitorWidget = SNew(SCosmMonitor).Monitor(this);
+	MonitorContent = MonitorWidget;
 	Panel = SNew(SBox).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(FMargin(0,0,16,0))
-		.Visibility(EVisibility::SelfHitTestInvisible)[SNew(SCosmMonitor).Monitor(this)];
+		.Visibility(EVisibility::SelfHitTestInvisible)[ MonitorWidget ];
 	Viewport->AddViewportWidgetContent(Panel.ToSharedRef(), 280);
 	SetLive(true);
+}
+
+bool UCosmMonitorSubsystem::IsCursorOverPanel() const
+{
+	if (!MonitorContent.IsValid() || !FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+	const FGeometry& Geometry = MonitorContent->GetCachedGeometry();
+	return Geometry.GetAbsoluteSize().X > 0.0f
+		&& Geometry.IsUnderLocation(FSlateApplication::Get().GetCursorPos());
 }
 
 void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
