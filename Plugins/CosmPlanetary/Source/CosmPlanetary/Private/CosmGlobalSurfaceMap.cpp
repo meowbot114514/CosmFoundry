@@ -19,7 +19,7 @@
 namespace
 {
 	constexpr uint32 HexFormatVersion = 6;
-	constexpr uint32 SurfaceShadingVersion = 4;
+	constexpr uint32 SurfaceShadingVersion = 5;
 
 	FString SanitizeAssetName(const FString& Name)
 	{
@@ -406,8 +406,15 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 		if (WA == WB && WB == WC) { EmitTriangle(A, B, C); return; }
 		if (WA == WB) { Swap(A, C); }
 		else if (WA == WC) { Swap(A, B); }
-		const FIntPoint AB = CoastEdge(A, B);
-		const FIntPoint AC = CoastEdge(A, C);
+		FIntPoint AB = CoastEdge(A, B);
+		FIntPoint AC = CoastEdge(A, C);
+		// If only AB starts at the apex, the usual diagonal would run
+		// along AC and leave a collinear triangle after cache quantization.
+		if (AB.X == A && AC.X != A)
+		{
+			Swap(B, C);
+			Swap(AB, AC);
+		}
 		EmitTriangle(A, AB.X, AC.X);
 		EmitTriangle(AB.X, AB.Y, AC.Y);
 		EmitTriangle(AB.X, AC.Y, AC.X);

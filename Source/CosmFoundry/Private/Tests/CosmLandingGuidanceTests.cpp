@@ -5,6 +5,7 @@
 #include "CosmObserverPawn.h"
 #include "Camera/CameraComponent.h"
 #include "CosmPlanetShellComponent.h"
+#include "CosmGlobalSurfaceMap.h"
 #include "HAL/IConsoleManager.h"
 #include "CosmVesselPartCatalog.h"
 #include "CosmRecovery.h"
@@ -261,6 +262,23 @@ bool FCosmSurfaceHandoff::RunTest(const FString& Parameters)
 	{
 		if (!SetUpDescent(*this, PC, HomeBodyName, 12300, 0, FVector::ZeroVector, *Data)) { return true; }
 		auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+		const auto* Map = Planet->GetSurfaceMap();
+		if (Map && Map->HasHexMesh())
+		{
+			// The cache stores float directions. Check the actual serialized precision
+			// even on a first run, when the live mesh still uses double directions.
+			const auto& Dirs = Map->GetHexMeshDirs();
+			const auto& Indices = Map->GetHexMeshTriangles();
+			int32 Invalid = 0;
+			for (int32 I = 0; I + 2 < Indices.Num(); I += 3)
+			{
+				const FVector A = FVector(FVector3f(Dirs[Indices[I]]));
+				const FVector B = FVector(FVector3f(Dirs[Indices[I + 1]]));
+				const FVector C = FVector(FVector3f(Dirs[Indices[I + 2]]));
+				if ((FVector::CrossProduct(B - A, C - A) | A) <= 0.0) { ++Invalid; }
+			}
+			TestEqual(TEXT("No degenerate or inverted shell triangles after caching"), Invalid, 0);
+		}
 		const FVector Sun = Planet->GetActorQuat().UnrotateVector(-Data->Body.UniPosM.GetSafeNormal());
 		Data->Site = Sun;
 		double Best = TNumericLimits<double>::Max();
