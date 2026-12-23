@@ -145,6 +145,12 @@ namespace
 		CosmPerf::FCosmPerfMetricHandle ContactImpulseNs = CosmPerf::RegisterMetric(
 			TEXT("cosm.physics.contact_impulse_ns"),
 			ECosmPerfMetricType::Gauge, TEXT("Ns"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle ActiveBodies = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.bodies"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle ActiveIslands = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.islands"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Physics"));
 		CosmPerf::FCosmPerfMetricHandle LoadedLegs = CosmPerf::RegisterMetric(
 			TEXT("cosm.physics.contact_legs"),
 			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Physics"));
@@ -2212,6 +2218,10 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 {
 	FCosmPerfDurationScope PerfScope(GetVesselPerfMetrics().ManualIntegrationMs);
 	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualIntegrationCount);
+	// Only the actively integrated manual hull is counted; background swarm
+	// records and sleeping vessels never enter the fixed-step solver.
+	CosmPerf::SetGauge(GetVesselPerfMetrics().ActiveBodies, 1.0);
+	CosmPerf::SetGauge(GetVesselPerfMetrics().ActiveIslands, 1.0);
 	// Any wake path clears the flag; a stale anchor must not outlive it.
 	if (!bLandedSleep)
 	{

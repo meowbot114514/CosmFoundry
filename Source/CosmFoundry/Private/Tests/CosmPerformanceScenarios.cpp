@@ -16,6 +16,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -1527,5 +1528,276 @@ bool FCosmSolarCacheMixedTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Mixed fleet is actually charged"), Total > 0.0);
 	return true;
 }
+
+	/**
+	 * PERF-014 / RB-P02: one real manual AVessel with and without 10k background
+	 * swarm records. Only active manual hulls count as physics bodies/islands;
+	 * background records must not create solver rows/contacts, and manual
+	 * integration p95 must stay within +5% of the no-swarm baseline.
+	 */
+	struct FBackgroundSwarmMetrics
+	{
+		double ManualMeanMs = 0.0;
+		double ManualP95Ms = 0.0;
+		double ManualP99Ms = 0.0;
+		int64 ManualSamples = 0;
+		double BodiesLast = 0.0;
+		double IslandsLast = 0.0;
+		double ContactsLast = 0.0;
+		double ConstraintRowsLast = 0.0;
+		double SolverIterationsLast = 0.0;
+	};
+
+	FBackgroundSwarmMetrics SnapshotBackgroundSwarmMetrics(const FCosmPerfRunReport& Report)
+	{
+		FBackgroundSwarmMetrics Out;
+		if (const FCosmPerfMetricSummary* M = FindScenarioMetric(Report, TEXT("cosm.vessel.manual_integration_ms")))
+		{
+			Out.ManualMeanMs = M->Mean;
+			Out.ManualP95Ms = M->P95;
+			Out.ManualP99Ms = M->P99;
+			Out.ManualSamples = M->Count;
+		}
+		if (const FCosmPerfMetricSummary* M = FindScenarioMetric(Report, TEXT("cosm.physics.bodies"))) { Out.BodiesLast = M->Last; }
+		if (const FCosmPerfMetricSummary* M = FindScenarioMetric(Report, TEXT("cosm.physics.islands"))) { Out.IslandsLast = M->Last; }
+		if (const FCosmPerfMetricSummary* M = FindScenarioMetric(Report, TEXT("cosm.physics.contacts"))) { Out.ContactsLast = M->Last; }
+		if (const FCosmPerfMetricSummary* M = FindScenarioMetric(Report, TEXT("cosm.physics.constraint_rows"))) { Out.ConstraintRowsLast = M->Last; }
+		if (const FCosmPerfMetricSummary* M = FindScenarioMetric(Report, TEXT("cosm.physics.solver_iterations"))) { Out.SolverIterationsLast = M->Last; }
+		return Out;
+	}
+
+	class FCosmPerfBackgroundSwarmCommand final : public IAutomationLatentCommand
+	{
+	public:
+		explicit FCosmPerfBackgroundSwarmCommand(FAutomationTestBase& InTest)
+			: Test(InTest)
+		{
+			MeasureSeconds = FMath::Clamp(ParseDoubleParam(TEXT("CosmPerfMeasureSeconds="), 4.0), 1.0, 10.0);
+			SwarmCount = FMath::Clamp(ParseIntParam(TEXT("CosmPerfSwarmCount="), 10000), 100, 20000);
+		}
+
+		virtual bool Update() override
+		{
+			if (Test.HasAnyErrors())
+			{
+				Cleanup();
+				return true;
+			}
+			const double Now = FPlatformTime::Seconds();
+			if (Deadline == 0.0) { Deadline = Now + 120.0; }
+			UWorld* World = FindPerfGameWorld();
+			ACosmPlayerController* Controller = World
+				? Cast<ACosmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			if (!World || !Controller)
+			{
+				if (Now > Deadline)
+				{
+					Test.AddError(TEXT("BackgroundSwarmNoSolve: timed out waiting for game world/controller"));
+					return true;
+				}
+				return false;
+			}
+			if (Now > Deadline)
+			{
+				Test.AddError(TEXT("BackgroundSwarmNoSolve: timed out"));
+				Cleanup();
+				return true;
+			}
+
+			if (Phase == 0)
+			{
+				if (!Cast<AVessel>(Controller->GetPawn())) { Controller->CosmPossessVessel(); }
+				if (!Test.TestTrue(TEXT("BackgroundSwarmNoSolve possesses a vessel"), Cast<AVessel>(Controller->GetPawn()) != nullptr))
+				{
+					Cleanup();
+					return true;
+				}
+				UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+				FCosmBodyInfo Home;
+				if (!Test.TestTrue(TEXT("BackgroundSwarmNoSolve finds Foundry-1"), FindHomeBody(Orbit, Home)))
+				{
+					Cleanup();
+					return true;
+				}
+				UVesselDefinition* Definition = CosmVesselAssembler::CreateDemoRocket(Controller);
+				if (!Test.TestTrue(TEXT("BackgroundSwarmNoSolve creates a vessel definition"), Definition != nullptr))
+				{
+					Cleanup();
+					return true;
+				}
+				const double RadiusM = Home.SurfaceRadiusM + 20000.0;
+				const double SpeedMps = FMath::Sqrt(Home.GM / RadiusM);
+				AVessel* Vessel = World->SpawnActorDeferred<AVessel>(
+					AVessel::StaticClass(), FTransform::Identity, Controller, nullptr,
+					ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+				if (!Test.TestTrue(TEXT("BackgroundSwarmNoSolve spawns the manual vessel"), Vessel != nullptr))
+				{
+					Cleanup();
+					return true;
+				}
+				Vessel->SetVesselDefinition(Definition);
+				Vessel->FinishSpawning(FTransform::Identity);
+				Vessel->Tags.Add(TEXT("CosmPerfSwarmManual"));
+				const FVector PosM = Home.UniPosM + FVector(RadiusM, 0.0, 0.0);
+				const FVector VelMps(0.0, SpeedMps, 0.0);
+				Vessel->InitializeInUniverse(PosM, VelMps);
+				Vessel->ForceRailsStateAround(Home.Handle, PosM, VelMps);
+				Vessel->SetBodyRelativeState(Home.Handle, PosM - Home.UniPosM, VelMps);
+				Vessel->ToggleManual();
+				if (!Test.TestFalse(TEXT("BackgroundSwarmNoSolve manual vessel leaves rails"), Vessel->IsOnRails()))
+				{
+					Cleanup();
+					return true;
+				}
+				Spawned = Vessel;
+
+				FCosmPerfRunMetadata Metadata;
+				Metadata.ScenarioId = TEXT("PERF-014A");
+				Metadata.Mode = ECosmPerfMode::Counters;
+				Metadata.MapOrWorld = World->GetMapName();
+				Metadata.MeasureSeconds = MeasureSeconds;
+				Metadata.Iterations = 1;
+				if (!Test.TestTrue(TEXT("BackgroundSwarmNoSolve starts the baseline run"), CosmPerf::BeginRun(Metadata)))
+				{
+					Cleanup();
+					return true;
+				}
+				StartSec = Now;
+				Phase = 1;
+				return false;
+			}
+
+			if (Phase == 1)
+			{
+				if (Now - StartSec < MeasureSeconds) { return false; }
+				CosmPerf::EndRun();
+				const FCosmPerfRunReport& Report = CosmPerf::GetLastReport();
+				Baseline = SnapshotBackgroundSwarmMetrics(Report);
+				ExportScenarioReport(Test, Report, TEXT("BackgroundSwarmBaseline"));
+				Test.TestTrue(TEXT("Baseline manual integration samples exist"), Baseline.ManualSamples > 0);
+				Test.TestTrue(TEXT("Baseline manual integration p95 is measured"), Baseline.ManualP95Ms > 0.0);
+
+				// Spawn 10k background records after the baseline has been captured.
+				BeforeActors = CountVessels(World);
+				Controller->CosmSignalSatelliteStress(SwarmCount);
+				UCosmVesselSimulationSubsystem* Swarm = World->GetSubsystem<UCosmVesselSimulationSubsystem>();
+				if (!Test.TestNotNull(TEXT("BackgroundSwarmNoSolve finds the swarm subsystem"), Swarm))
+				{
+					Cleanup();
+					return true;
+				}
+				Test.TestEqual(TEXT("BackgroundSwarmNoSolve creates all background records"), Swarm->Num(), SwarmCount);
+				AfterActors = CountVessels(World);
+				Test.TestEqual(TEXT("Background swarm records do not create extra AVessel actors"), AfterActors, BeforeActors);
+				StartSec = Now;
+				Phase = 2;
+				return false;
+			}
+
+			if (Phase == 2)
+			{
+				if (Now - StartSec < 0.25) { return false; }
+				FCosmPerfRunMetadata Metadata;
+				Metadata.ScenarioId = TEXT("PERF-014");
+				Metadata.Mode = ECosmPerfMode::Counters;
+				Metadata.MapOrWorld = World->GetMapName();
+				Metadata.MeasureSeconds = MeasureSeconds;
+				Metadata.Iterations = 1;
+				if (!Test.TestTrue(TEXT("BackgroundSwarmNoSolve starts the swarm run"), CosmPerf::BeginRun(Metadata)))
+				{
+					Cleanup();
+					return true;
+				}
+				StartSec = Now;
+				Phase = 3;
+				return false;
+			}
+
+			if (Phase == 3)
+			{
+				if (Now - StartSec < MeasureSeconds) { return false; }
+				CosmPerf::EndRun();
+				const FCosmPerfRunReport& Report = CosmPerf::GetLastReport();
+				const FBackgroundSwarmMetrics WithSwarm = SnapshotBackgroundSwarmMetrics(Report);
+				ExportScenarioReport(Test, Report, TEXT("BackgroundSwarmNoSolve"));
+				const int32 FinalActors = CountVessels(World);
+				Test.TestTrue(TEXT("Swarm manual integration samples exist"), WithSwarm.ManualSamples > 0);
+				Test.TestTrue(TEXT("10k background records leave the solver contacts at baseline"),
+					WithSwarm.ContactsLast <= Baseline.ContactsLast + 0.01);
+				Test.TestTrue(TEXT("10k background records leave constraint rows at baseline"),
+					WithSwarm.ConstraintRowsLast <= Baseline.ConstraintRowsLast + 0.01);
+				Test.TestTrue(TEXT("10k background records leave solver iterations at baseline"),
+					WithSwarm.SolverIterationsLast <= Baseline.SolverIterationsLast + 0.01);
+				Test.TestTrue(TEXT("Only the active manual hull counts as a physics body"),
+					WithSwarm.BodiesLast > 0.0 && WithSwarm.BodiesLast <= Baseline.BodiesLast + 0.01);
+				Test.TestTrue(TEXT("Only the active manual island counts as a physics island"),
+					WithSwarm.IslandsLast > 0.0 && WithSwarm.IslandsLast <= Baseline.IslandsLast + 0.01);
+				Test.TestTrue(TEXT("Swarm records keep the same AVessel actor count"), FinalActors == AfterActors);
+				const double P95Budget = Baseline.ManualP95Ms * 1.05 + 1.0e-6;
+				Test.AddInfo(FString::Printf(
+					TEXT("PERF-014 BackgroundSwarmNoSolve: records=%d actors=%d->%d baseline(mean=%.5f p95=%.5f p99=%.5f n=%lld bodies=%.0f islands=%.0f contacts=%.0f rows=%.0f iters=%.0f) swarm(mean=%.5f p95=%.5f p99=%.5f n=%lld bodies=%.0f islands=%.0f contacts=%.0f rows=%.0f iters=%.0f) p95Budget=%.5f"),
+					SwarmCount, BeforeActors, FinalActors,
+					Baseline.ManualMeanMs, Baseline.ManualP95Ms, Baseline.ManualP99Ms,
+					static_cast<long long>(Baseline.ManualSamples),
+					Baseline.BodiesLast, Baseline.IslandsLast, Baseline.ContactsLast,
+					Baseline.ConstraintRowsLast, Baseline.SolverIterationsLast,
+					WithSwarm.ManualMeanMs, WithSwarm.ManualP95Ms, WithSwarm.ManualP99Ms,
+					static_cast<long long>(WithSwarm.ManualSamples),
+					WithSwarm.BodiesLast, WithSwarm.IslandsLast, WithSwarm.ContactsLast,
+					WithSwarm.ConstraintRowsLast, WithSwarm.SolverIterationsLast, P95Budget));
+				Test.TestTrue(TEXT("Manual integration p95 stays within +5% of the no-swarm baseline"),
+					WithSwarm.ManualP95Ms <= P95Budget);
+				Cleanup();
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		static int32 CountVessels(UWorld* World)
+		{
+			int32 Count = 0;
+			if (World)
+			{
+				for (TActorIterator<AVessel> It(World); It; ++It) { ++Count; }
+			}
+			return Count;
+		}
+
+		void Cleanup()
+		{
+			if (Spawned.IsValid()) { Spawned->Destroy(); Spawned.Reset(); }
+			if (UWorld* World = FindPerfGameWorld())
+			{
+				if (UCosmVesselSimulationSubsystem* Swarm = World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+				{
+					Swarm->ClearStressRecords();
+				}
+			}
+		}
+
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AVessel> Spawned;
+		FBackgroundSwarmMetrics Baseline;
+		double Deadline = 0.0;
+		double StartSec = 0.0;
+		double MeasureSeconds = 4.0;
+		int32 SwarmCount = 10000;
+		int32 BeforeActors = 0;
+		int32 AfterActors = 0;
+		int32 Phase = 0;
+	};
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCosmPerfBackgroundSwarmNoSolveTest,
+		"CosmFoundry.Performance.BackgroundSwarmNoSolve",
+		ScenarioWorldFlags)
+
+	bool FCosmPerfBackgroundSwarmNoSolveTest::RunTest(const FString& Parameters)
+	{
+		(void)Parameters;
+		AddCommand(new FCosmPerfBackgroundSwarmCommand(*this));
+		return true;
+	}
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -31,6 +31,7 @@
 - [T1 纯核心刚体测试补洞验证（2026-12-24）](Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md)
 - [T2 刚体玩法集成测试验证（2026-12-24）](Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md)
 - [T3 刚体物理实验室（Rigid Body Lab）验证（2026-12-24）](Verification/T3_RIGID_BODY_LAB_2026-12-24.md)
+- [T4 刚体性能断言与统一回滚矩阵验证（2026-12-24）](Verification/T4_RIGID_BODY_PERF_ROLLBACK_2026-12-24.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)

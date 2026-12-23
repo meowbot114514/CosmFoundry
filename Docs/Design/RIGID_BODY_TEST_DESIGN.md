@@ -1,7 +1,7 @@
 # 刚体物理测试与 Rigid Body Lab 设计（2026-12-23）
 
-> 状态：T0 设计已完成（`fce28fc`）；T1 纯核心补洞、T2 玩法集成测试与 T3 Rigid Body Lab 已实现并验证（2026-12-24）；T4 待实施。S24–S27 实现与既有回归已完成并推送至 `05e7651`。
-> 关联：[刚体物理方案](../Refactor/RIGID_BODY_PHYSICS_PLAN_2026-12-23.md) · [耦合审计](../Refactor/RIGID_BODY_COUPLING_AUDIT_2026-12-23.md) · [S24 验证](../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md) · [S25 验证](../Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md) · [S26 验证](../Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md) · [S27 验证](../Verification/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE_2026-12-23.md) · [T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) · [T2 验证](../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md) · [T3 验证](../Verification/T3_RIGID_BODY_LAB_2026-12-24.md)
+> 状态：T0 设计已完成（`fce28fc`）；T1 纯核心补洞、T2 玩法集成测试、T3 Rigid Body Lab 与 T4 性能/回滚矩阵均已实现并验证（2026-12-24）。S24–S27 实现与既有回归已完成并推送至 `05e7651`。
+> 关联：[刚体物理方案](../Refactor/RIGID_BODY_PHYSICS_PLAN_2026-12-23.md) · [耦合审计](../Refactor/RIGID_BODY_COUPLING_AUDIT_2026-12-23.md) · [S24 验证](../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md) · [S25 验证](../Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md) · [S26 验证](../Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md) · [S27 验证](../Verification/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE_2026-12-23.md) · [T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) · [T2 验证](../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md) · [T3 验证](../Verification/T3_RIGID_BODY_LAB_2026-12-24.md) · [T4 验证](../Verification/T4_RIGID_BODY_PERF_ROLLBACK_2026-12-24.md)
 
 ## 1. 目标与边界
 
@@ -125,15 +125,15 @@
 | RB-D10 | `CosmFoundry.Flight.RCSImpulsePoint` | L2 `CosmS27FlightTests.cpp` | 真实 `AVessel`（非零 COM/偏置部件）RCS 短喷/脉冲后：`Δv_com = J_total/m`、`Δω_local = I⁻¹ Σ r_i×J_i`，与 `ForceLedger`/`RcsOutput` 对应；关闭 RCS 后自由滑行/转动 L/E 保持；小冲量不被阈值吞掉（回归 S25 紧阈值） | PASS（T2，含非零 COM legacy 自由飞行校正） |
 | RB-D11 | `CosmFoundry.Flight.DamagePersistenceOldSave` | L2 `CosmS27FlightTests.cpp` | 已有 `DamagePersistence` 扩展：对同一槽写入旧式空数组/缺字段（通过 `FCosmVesselSystemsState` 默认值路径）断言清空 tracker、不拒绝读档；损坏数组（NaN/越界）在保存校验与读档路径被拒绝；`FCosmFlightCheckpoint` 旧字段兼容 | PASS（T2） |
 | RB-D12 | `CosmFoundry.Flight.RailsRebase183` | L2 `CosmS27FlightTests.cpp` | 组合 `RailsHandoff100` + `Baseline.EphemerisAndRebase`：在 100 次切换后执行真实 origin rebase，再 183 天 rails 滑行；检查 `GetUniversePosMeters` 与 `Origin->ToUniverseM(ActorLocation)` 一致（`<2 cm`）、质量/速度连续、no NaN、无结构损伤 | PASS（T2） |
-| RB-D13 | `CosmFoundry.Vessel.DamageModeRollback` | L4 脚本/回滚矩阵 | `cosm.RigidBody.DamageWindow 1/0` 跑 `HardContact/RepeatImpact/LocalFracture/BraceRetainsBranch/FractureFleetRoundTrip/StructuralLoads` 记录 PASS 与差异；`0` 时不得残留损伤/缓存串扰 | 扩展回滚矩阵 |
+| RB-D13 | `CosmFoundry.Vessel.DamageModeRollback` | L4 脚本/回滚矩阵 | `cosm.RigidBody.DamageWindow 1/0` 跑 `HardContact/RepeatImpact/LocalFracture/BraceRetainsBranch/FractureFleetRoundTrip/StructuralLoads` 记录 PASS 与差异；`0` 时不得残留损伤/缓存串扰 | PASS（T4：`RunRigidBodyRollback.ps1` 4/4 行，基线 8/8、`FixedStep=0` 2/2、`Solver=0` 2/2、`DamageWindow=0` 6/6；见 [T4 验证](../Verification/T4_RIGID_BODY_PERF_ROLLBACK_2026-12-24.md)） |
 
 ### 4.5 L4 性能与后台规模（新增补充）
 
 | ID | 测试名（拟定） | 层级/文件 | 场景与判据 | 状态 |
 |---|---|---|---|---|
 | RB-P01 | `CosmFoundry.Multibody.ScalePerformance`（已有） | L0 | 20/100/500 部件纯核心 p99 `≤0.5/2.0/8.0 ms`，CSV 同时输出 mean/p50/p95/p99/max、能量/动量误差 | 已有 |
-| RB-P02 | `CosmFoundry.Performance.BackgroundSwarmNoSolve` | L4 新性能命令或 `CosmPerformanceScenarios.cpp` | 10k 后台记录/休眠船下跑手动受控船，确认 `cosm.physics.bodies/islands/contacts/solver_iterations` 不随后台数增长（只统计活跃岛）；`manual_integration_ms` p95 不劣于基线 `+5%` | 新增 |
-| RB-P03 | 渲染实验室开销 | L3/L4 | `RigidBodyLab` 仅测试场景，记录 60 帧渲染/物理步耗时与 `CosmPerf` 指标；不进入默认 `ManualScale` 场景 | 新增 |
+| RB-P02 | `CosmFoundry.Performance.BackgroundSwarmNoSolve` | L4 新性能命令或 `CosmPerformanceScenarios.cpp` | 10k 后台记录/休眠船下跑手动受控船，确认 `cosm.physics.bodies/islands/contacts/solver_iterations` 不随后台数增长（只统计活跃岛）；`manual_integration_ms` p95 不劣于基线 `+5%` | PASS（T4：PERF-014A/014，10k 记录，p95 0.022702→0.019003 ms ≤ 预算 0.023837 ms；见 [T4 验证](../Verification/T4_RIGID_BODY_PERF_ROLLBACK_2026-12-24.md)） |
+| RB-P03 | 渲染实验室开销 | L3/L4 | `RigidBodyLab` 仅测试场景，记录 60 帧渲染/物理步耗时与 `CosmPerf` 指标；不进入默认 `ManualScale` 场景 | 待后续（Lab 已交付且不进入 `ManualScale`；60 帧 `CosmPerf` 采样未纳入 T4 验收） |
 
 ## 5. Rigid Body Lab 设计
 
@@ -210,7 +210,7 @@
 | T1（已完成，2026-12-24） | RB-T08 插值纯函数、RB-C08/C09/C10、RB-M15..M20 | `CosmRigidBody.h/.cpp`（仅新增插值函数）、`CosmMultibody.h/.cpp`（仅新增接触反力账本字段与统计）、`CosmContactSolverTest.cpp`、`CosmMultibodyTest.cpp`、`CosmRigidBodyTest.cpp` | L0 全测通过；Editor 223/223 全量通过；Baseline+Flight 68/68、RenderedGame 3/3、ManualScale 1/1、smoke/Monitor PASS；见 [T1 验证](../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) |
 | T2（已完成，2026-12-24） | RB-T09/T10、RB-D09..D12 | `CosmRigidBodyGameplayTests.cpp`、`CosmS27FlightTests.cpp`/`CosmHullDamageTests.cpp`/`CosmLandingGuidanceTests.cpp` 新增场景；`AVessel` 只读渲染状态 getter 与 legacy 非零 COM 自由飞行动量一致性校正（API 只增不改） | Baseline+Flight 74/74 全量通过；Editor 223/223、RenderedGame 3/3、ManualScale 1/1、smoke/Monitor PASS；三条回滚线 `FixedStep=0` 2/2、`Solver=0` 2/2、`DamageWindow=0` 4/4；见 [T2 验证](../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md) |
 | T3（已完成，2026-12-24） | `ACosmRigidBodyLab` 九站点/固定相机/HUD/开关、`CosmFoundry.Rendered.RigidBodyLab`、`RunRigidBodyLab.ps1`、截图 | `Source/CosmFoundry/Private/Lab/CosmRigidBodyLab.*`、`CosmRigidBodyLabTests.cpp`、`RunRigidBodyLab.ps1`、验证文档与截图样例 | Lab 九站点 9/9 PASS、9 张截图落盘；`RunRigidBodyLab.ps1` 核心 77/77 + 渲染 1/1；Editor 223/223、Baseline+Flight 74/74、RenderedGame 4/4、ManualScale 1/1、smoke/Monitor PASS；见 [T3 验证](../Verification/T3_RIGID_BODY_LAB_2026-12-24.md) |
-| T4（性能/回滚矩阵） | RB-P02 后台 Swarm 无求解断言；统一回滚脚本/矩阵；更新 `TESTS.md`/`STATUS.md` 与性能报告 | 新性能命令/报告 CSV、回滚脚本、验证文档 | 20/100/500 纯核心 + ManualScale + 10k 后台指标；全部既有回归/回滚 PASS |
+| T4（已完成，2026-12-24） | RB-P02 后台 Swarm 无求解断言；统一回滚脚本/矩阵；更新 `TESTS.md`/`STATUS.md` 与性能报告 | `CosmVesselActor.cpp` 活跃 bodies/islands 指标、`CosmPerformanceScenarios.cpp` `PERF-014A/014`、`RunRigidBodyRollback.ps1`、T4 CSV/验证文档 | RB-P02 1/1 PASS（10k 后台记录、bodies/islands=1、contacts/rows/iters=0、p95 0.022702→0.019003 ≤ 0.023837 ms）；回滚矩阵 4/4 行（8+2+2+6 全 PASS）；最终全量回归 Editor 223/223、Baseline+Flight 74/74、RenderedGame 4/4、ManualScale 1/1、Lab、smoke/Monitor PASS；见 [T4 验证](../Verification/T4_RIGID_BODY_PERF_ROLLBACK_2026-12-24.md) |
 
 **每阶段提交要求**：代码、测试、`Docs/Verification/` 新验证记录、对应模块 `STATUS/TESTS` 更新；推送全部活跃分支并更新 `main`（与 S24–S27 流程一致）。
 
@@ -226,10 +226,10 @@
 
 ## 9. 验收清单（测试设计完成时）
 
-- [ ] 本文档评审通过并可由 `Docs/README.md` 到达。
-- [ ] 缺口 G1–G12 均有明确归属阶段、测试名与量化判据（已在上表对应）。
-- [ ] T1/T2 新增测试可在不改变默认游戏行为的前提下通过 `RunTests.cmd` 运行。
-- [ ] Rigid Body Lab 站点 1–9 的物理量、解析公式、相机/HUD 文案与截图路径确定。
-- [ ] 每项测试给出解析/守恒判据与容差，未知/估算参数均有出处或显式标记。
-- [ ] 回滚矩阵覆盖 `cosm.RigidBody.FixedStep=0`、`Solver=0`、`DamageWindow=0`。
-- [ ] 所有测试输出可定位、可重跑、确定性与性能口径与既有 S24–S27 验证文档一致。
+- [x] 本文档评审通过并可由 `Docs/README.md` 到达。
+- [x] 缺口 G1–G12 均有明确归属阶段、测试名与量化判据（已在上表对应）。
+- [x] T1/T2 新增测试可在不改变默认游戏行为的前提下通过 `RunTests.cmd` 运行。
+- [x] Rigid Body Lab 站点 1–9 的物理量、解析公式、相机/HUD 文案与截图路径确定。
+- [x] 每项测试给出解析/守恒判据与容差，未知/估算参数均有出处或显式标记。
+- [x] 回滚矩阵覆盖 `cosm.RigidBody.FixedStep=0`、`Solver=0`、`DamageWindow=0`。
+- [x] 所有测试输出可定位、可重跑、确定性与性能口径与既有 S24–S27 验证文档一致。

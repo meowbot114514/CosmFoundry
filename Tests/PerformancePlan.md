@@ -63,6 +63,7 @@ Saved/TestReports/Performance/<ScenarioId>/<RunId>/
 | PERF-009 | OriginRebaseStress | P1 | 已实现（矩阵） | 10/50/200 次阈值穿越 + 映射不变量 |
 | PERF-010 | ColonyBuildingScale | P1 | 已实现（smoke） | 雷达殖民地 demo 后测量 build tick/建筑数 |
 | PERF-011 | LongSessionSoak | P1 | 已实现（smoke） | 60 秒世界 soak；跨世界长会话仍待扩展 |
+| PERF-014 | BackgroundSwarmNoSolve | P1 | 已实现（RB-P02，2026-12-24） | 10k 后台星群记录下真实手动 `AVessel` 无新增求解接触/约束行/求解迭代/活跃体；`manual_integration_ms` p95 ≤ 基线 +5%；导出 `PERF-014A/014` CSV/Summary，见 [T4 验证](../Docs/Verification/T4_RIGID_BODY_PERF_ROLLBACK_2026-12-24.md) |
 | PERF-012 | ResourceNetworkStress | P2 | 不做 | 等资源系统 |
 | PERF-013 | ColonyAgentStress | P2 | 不做 | 等 Agent/居民模拟 |
 
@@ -96,6 +97,7 @@ Saved/TestReports/Performance/<ScenarioId>/<RunId>/
 | `RunPerformanceTests.ps1 -Scenario PERF-009` | 10/50/200 次 rebase 全部 PASS |
 | `RunPerformanceTests.ps1 -Scenario PERF-010` | PASS |
 | `RunPerformanceTests.ps1 -Scenario PERF-011` | PASS，60 s，125699 帧 |
+| `CosmFoundry.Performance.BackgroundSwarmNoSolve`（PERF-014A/014） | 1/1 PASS：10,000 后台记录，`manual_integration_ms` p95 0.022702 → 0.019003 ms（预算 0.023837 ms），bodies/islands=1，contacts/rows/iters=0；见 [T4 验证](../Docs/Verification/T4_RIGID_BODY_PERF_ROLLBACK_2026-12-24.md) |
 | `NewPerformanceBaseline.ps1` + `ComparePerformance.ps1` | 3 次基线 + 单次比较 PASS；合成 +50% 回归 FAIL；单次基线会因亚毫秒抖动误报，应使用 `-Runs 3` |
 | `.github/workflows/performance.yml` | **PASS**：run `48301322485`，commit `6ffa0cd`；Build/API/PERF-003/Upload 全部 success |
 | `ColonyPlacement`（单测） | PASS |
