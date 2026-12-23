@@ -77,6 +77,8 @@
 
 ## 设计与内容
 
+- [航天自动规划与飞行可视化系统开发目标（2026-12-23 纳入）](Design/AUTONOMOUS_FLIGHT_PLANNING_AND_VISUALIZATION_GOALS.md)
+- [自动规划与飞行可视化目标：现状对照与实施基线](Design/AUTONOMOUS_FLIGHT_SYSTEM_BASELINE.md)
 - [VAB 设计](VAB_Design.md)
 - [共享世界地表 EVA](EVA_Design.md)
 - [殖民地区块架构](COLONY_ARCHITECTURE.md)
