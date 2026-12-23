@@ -13,6 +13,7 @@
 #include "CosmInertia.h"
 #include "CosmRigidBody.h"
 #include "CosmConstraintSolver.h"
+#include "CosmDamage.h"
 #include "CosmActuators.h"
 #include "CosmResources.h"
 #include "CosmPartModule.h"
@@ -325,6 +326,21 @@ public:
 		TArray<CosmStructure::FCosmSectionLoad>& OutLoads,
 		TArray<CosmStructure::FCosmEdgeLoad>& OutEdgeLoads,
 		TArray<int32>& OutFailedEdgeIndices, double& OutMaxUtilization) const;
+
+	/** S27: per-edge capacity using StrengthN plus optional shear/bending/torsion overrides. */
+	void BuildJointCapacityByEdge(TArray<CosmStructure::FCosmJointCapacity>& OutCapacities) const;
+	/** S27: accumulated damage of one structural edge (0..1); 0 when out of range or disabled. */
+	double GetJointDamage(int32 EdgeIndex) const;
+	double GetJointDamageEnvelope(int32 EdgeIndex) const;
+	bool IsJointDamageFailed(int32 EdgeIndex) const;
+	int32 GetDamagedJointCount() const;
+	const CosmDamage::FCosmDamageStepResult& GetLastJointDamageStep() const { return LastJointDamageStep; }
+	/** Snapshot / restore of the S27 damage tracker (optional save data). */
+	TArray<CosmDamage::FCosmJointDamageState> CaptureJointDamageState() const;
+	bool RestoreJointDamageState(const TArray<CosmDamage::FCosmJointDamageState>& States);
+	TArray<double> CaptureJointDamageArray() const;
+	TArray<double> CaptureJointDamageEnvelopeArray() const;
+	bool RestoreJointDamageArrays(const TArray<double>& Damage, const TArray<double>& Envelope);
 
 	/**
 	 * Compare the authoritative section loads against the legacy estimate and
@@ -683,7 +699,17 @@ protected:
 	void AdvanceElectricalBus(double UniverseTimeSec);
 	void ResetHullSystems();
 	void ApplyContactDamage(const FVector& IncomingMps);
-	void ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAccelLocalMps2 = FVector::ZeroVector);
+	void ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAccelLocalMps2 = FVector::ZeroVector,
+		const TArray<int32>* PrecomputedFailedEdges = nullptr);
+	/** S27 damage tracker: sync size/topology, reset on graph change, run sustained or impulse update. */
+	void EnsureJointDamageTopology();
+	bool UseDamageWindow() const;
+	bool UpdateJointDamage(bool bImpulse, double DtSec, const TArray<CosmStructure::FCosmEdgeLoad>& EdgeLoads,
+		TArray<int32>& OutFailedEdges);
+	CosmDamage::FCosmDamageTracker JointDamageTracker;
+	CosmDamage::FCosmDamageStepResult LastJointDamageStep;
+	TArray<CosmStructure::FCosmJointCapacity> JointDamageCapacities;
+	uint32 JointDamageTopologyHash = 0;
 	TOptional<FVector> LastTerrainContactMps;
 	TOptional<FVector> LastSurfaceContactMps;
 	double CrashToleranceMps = 8.0;

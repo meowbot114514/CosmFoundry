@@ -18,6 +18,16 @@ namespace
 		return V.GetSafeNormal();
 	}
 
+	bool FiniteVector(const FVector& V)
+	{
+		return FMath::IsFinite(V.X) && FMath::IsFinite(V.Y) && FMath::IsFinite(V.Z);
+	}
+
+	bool FiniteQuat(const FQuat& Q)
+	{
+		return FMath::IsFinite(Q.X) && FMath::IsFinite(Q.Y) && FMath::IsFinite(Q.Z) && FMath::IsFinite(Q.W);
+	}
+
 	FQuat NormalizedOrIdentity(const FQuat& Q)
 	{
 		FQuat Out = Q;
@@ -457,6 +467,10 @@ int32 FCosmMultibodySystem::AddBody(const FCosmVesselRigidBodyState& Body)
 	SleepTorqueSnapshot.Add(FVector::ZeroVector);
 	Islands.Reset();
 	BodyIslandIndex.Reset();
+	bHasRailsHandoffSnapshot = false;
+	RailsSnapshotLocalPositions.Reset();
+	RailsSnapshotRelativeAttitudes.Reset();
+	RailsLastHandoffPositions.Reset();
 	return Index;
 }
 
@@ -483,6 +497,10 @@ int32 FCosmMultibodySystem::AddJoint(const FCosmMultibodyJoint& InJoint)
 	}
 	Islands.Reset();
 	BodyIslandIndex.Reset();
+	bHasRailsHandoffSnapshot = false;
+	RailsSnapshotLocalPositions.Reset();
+	RailsSnapshotRelativeAttitudes.Reset();
+	RailsLastHandoffPositions.Reset();
 	return Joints.Add(Joint);
 }
 
@@ -681,8 +699,255 @@ bool FCosmMultibodySystem::ReleaseJointWithImpulse(
 		Joints.RemoveAt(JointIndex);
 		Islands.Reset();
 		BodyIslandIndex.Reset();
+		bHasRailsHandoffSnapshot = false;
+		RailsSnapshotLocalPositions.Reset();
+		RailsSnapshotRelativeAttitudes.Reset();
+		RailsLastHandoffPositions.Reset();
 	}
 	return true;
+}
+
+FCosmMultibodySplitResult FCosmMultibodySystem::BreakJointsAndSplit(
+	const TArray<int32>& JointIndices, bool bRemoveJoints)
+{
+	FCosmMultibodySplitResult Result;
+	const int32 BodyCount = Bodies.Num();
+	if (BodyCount == 0)
+	{
+		Result.bConserved = true;
+		return Result;
+	}
+	TArray<bool> FailedFlags;
+	FailedFlags.Init(false, Joints.Num());
+	for (const int32 JointIndex : JointIndices)
+	{
+		if (Joints.IsValidIndex(JointIndex) && !FailedFlags[JointIndex])
+		{
+			FailedFlags[JointIndex] = true;
+			Result.RemovedJoints.Add(JointIndex);
+		}
+	}
+	Result.RemovedJoints.Sort();
+
+	double MassBefore = 0.0;
+	FVector LinearBefore = FVector::ZeroVector;
+	FVector AngularBefore = FVector::ZeroVector;
+	double LinearScale = 0.0;
+	double AngularScale = 0.0;
+	for (const FCosmVesselRigidBodyState& Body : Bodies)
+	{
+		const double Mass = FMath::Max(Body.MassKg, 0.0);
+		const FVector Com = Body.GetCenterOfMassPositionM();
+		const FVector Velocity = Body.GetCenterOfMassVelocityMps();
+		const FVector Spin = NormalizedOrIdentity(Body.Attitude).RotateVector(
+			Body.InertiaLocalKgM2.Multiply(Body.AngularVelocityLocalRadPerSec));
+		const FVector Orbital = FVector::CrossProduct(Com, Mass * Velocity);
+		MassBefore += Mass;
+		LinearBefore += Mass * Velocity;
+		AngularBefore += Spin + Orbital;
+		LinearScale += Mass * Velocity.Size();
+		AngularScale += Spin.Size() + Orbital.Size();
+	}
+
+	FDsu Dsu;
+	Dsu.Init(BodyCount);
+	for (int32 JointIndex = 0; JointIndex < Joints.Num(); ++JointIndex)
+	{
+		if (FailedFlags.IsValidIndex(JointIndex) && FailedFlags[JointIndex])
+		{
+			continue;
+		}
+		const FCosmMultibodyJoint& Joint = Joints[JointIndex];
+		if (Bodies.IsValidIndex(Joint.BodyA) && Bodies.IsValidIndex(Joint.BodyB))
+		{
+			Dsu.Unite(Joint.BodyA, Joint.BodyB);
+		}
+	}
+
+	TArray<int32> RootToComponent;
+	RootToComponent.Init(INDEX_NONE, BodyCount);
+	for (int32 BodyIndex = 0; BodyIndex < BodyCount; ++BodyIndex)
+	{
+		const int32 Root = Dsu.Find(BodyIndex);
+		int32 ComponentIndex = RootToComponent[Root];
+		if (ComponentIndex == INDEX_NONE)
+		{
+			ComponentIndex = Result.Components.Num();
+			RootToComponent[Root] = ComponentIndex;
+			Result.Components.AddDefaulted();
+		}
+		Result.Components[ComponentIndex].Bodies.Add(BodyIndex);
+	}
+
+	double MassAfter = 0.0;
+	FVector LinearAfter = FVector::ZeroVector;
+	FVector AngularAfter = FVector::ZeroVector;
+	for (FCosmMultibodyComponent& Component : Result.Components)
+	{
+		Component.State = MergeBodiesInternal(Bodies, Component.Bodies, true);
+		const double Mass = FMath::Max(Component.State.MassKg, 0.0);
+		const FVector Velocity = Component.State.LinearVelocityMps;
+		const FVector Com = Component.State.PositionM;
+		const FVector Spin = NormalizedOrIdentity(Component.State.Attitude).RotateVector(
+			Component.State.InertiaLocalKgM2.Multiply(Component.State.AngularVelocityLocalRadPerSec));
+		MassAfter += Mass;
+		LinearAfter += Mass * Velocity;
+		AngularAfter += Spin + FVector::CrossProduct(Com, Mass * Velocity);
+	}
+	Result.MassError = FMath::Abs(MassAfter - MassBefore) / FMath::Max(1.0, MassBefore);
+	Result.LinearMomentumError = (LinearAfter - LinearBefore).Size() / FMath::Max(1.0, LinearScale);
+	Result.AngularMomentumError = (AngularAfter - AngularBefore).Size() / FMath::Max(1.0, AngularScale);
+	Result.bConserved = Result.MassError <= 1.0e-8
+		&& Result.LinearMomentumError <= 1.0e-8
+		&& Result.AngularMomentumError <= 1.0e-8;
+
+	if (bRemoveJoints && !Result.RemovedJoints.IsEmpty())
+	{
+		for (int32 I = Result.RemovedJoints.Num() - 1; I >= 0; --I)
+		{
+			const int32 JointIndex = Result.RemovedJoints[I];
+			if (Joints.IsValidIndex(JointIndex))
+			{
+				Joints.RemoveAt(JointIndex);
+			}
+		}
+	}
+	WakeAll();
+	Islands.Reset();
+	BodyIslandIndex.Reset();
+	bHasRailsHandoffSnapshot = false;
+	RailsSnapshotLocalPositions.Reset();
+	RailsSnapshotRelativeAttitudes.Reset();
+	RailsLastHandoffPositions.Reset();
+	return Result;
+}
+
+FCosmMultibodyHandoffReport FCosmMultibodySystem::PrepareRailsHandoff(
+	double MaxRelativeSpeedMps, double MaxRelativeAngularSpeedRadPerSec)
+{
+	FCosmMultibodyHandoffReport Report;
+	const int32 Count = Bodies.Num();
+	Report.Bodies = Count;
+	if (Count == 0)
+	{
+		Report.bStable = true;
+		Report.Cycles = RailsHandoffCycles;
+		return Report;
+	}
+	TArray<int32> AllBodies;
+	AllBodies.Reserve(Count);
+	for (int32 I = 0; I < Count; ++I)
+	{
+		AllBodies.Add(I);
+	}
+	const FCosmVesselRigidBodyState Common = MergeBodiesInternal(Bodies, AllBodies, true);
+	const FQuat CommonAttitude = NormalizedOrIdentity(Common.Attitude);
+	const FVector CommonComPosition = Common.PositionM;
+	const FVector CommonComVelocity = Common.LinearVelocityMps;
+	const FVector OmegaWorld = CommonAttitude.RotateVector(Common.AngularVelocityLocalRadPerSec);
+
+	TArray<FVector> LocalPositions;
+	TArray<FQuat> RelativeAttitudes;
+	LocalPositions.Reserve(Count);
+	RelativeAttitudes.Reserve(Count);
+	double MaxRelativeSpeed = 0.0;
+	double MaxRelativeAngular = 0.0;
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const FCosmVesselRigidBodyState& Body = Bodies[I];
+		const FVector BodyComPosition = Body.GetCenterOfMassPositionM();
+		const FVector RigidComVelocity = CommonComVelocity
+			+ FVector::CrossProduct(OmegaWorld, BodyComPosition - CommonComPosition);
+		const FVector ComVelocity = Body.GetCenterOfMassVelocityMps();
+		const FVector BodyOmega = NormalizedOrIdentity(Body.Attitude).RotateVector(
+			Body.AngularVelocityLocalRadPerSec);
+		MaxRelativeSpeed = FMath::Max(MaxRelativeSpeed, (ComVelocity - RigidComVelocity).Size());
+		MaxRelativeAngular = FMath::Max(MaxRelativeAngular, (BodyOmega - OmegaWorld).Size());
+		LocalPositions.Add(CommonAttitude.UnrotateVector(Body.PositionM - CommonComPosition));
+		RelativeAttitudes.Add((CommonAttitude.Inverse() * NormalizedOrIdentity(Body.Attitude)).GetNormalized());
+	}
+	Report.MaxRelativeSpeedMps = MaxRelativeSpeed;
+	Report.MaxRelativeAngularSpeedRadPerSec = MaxRelativeAngular;
+	Report.bStable = MaxRelativeSpeed <= MaxRelativeSpeedMps
+		&& MaxRelativeAngular <= MaxRelativeAngularSpeedRadPerSec;
+	RailsSnapshotLocalPositions = MoveTemp(LocalPositions);
+	RailsSnapshotRelativeAttitudes = MoveTemp(RelativeAttitudes);
+	RailsLastHandoffPositions.SetNum(Count);
+	for (int32 I = 0; I < Count; ++I)
+	{
+		RailsLastHandoffPositions[I] = Bodies[I].PositionM;
+	}
+	bHasRailsHandoffSnapshot = true;
+
+	// Snap every body to the common rigid motion (positions stay fixed). The
+	// merged state already carries the system linear/angular momentum, so the
+	// projection conserves both while removing internal relative velocity.
+	for (int32 I = 0; I < Count; ++I)
+	{
+		FCosmVesselRigidBodyState& Body = Bodies[I];
+		const FQuat Attitude = NormalizedOrIdentity(Body.Attitude);
+		const FVector ComArm = Attitude.RotateVector(Body.CenterOfMassLocalM);
+		const FVector ComPosition = Body.PositionM + ComArm;
+		const FVector ComVelocity = CommonComVelocity
+			+ FVector::CrossProduct(OmegaWorld, ComPosition - CommonComPosition);
+		Body.LinearVelocityMps = ComVelocity - FVector::CrossProduct(OmegaWorld, ComArm);
+		Body.AngularVelocityLocalRadPerSec = Attitude.UnrotateVector(OmegaWorld);
+	}
+	WakeAll();
+	Islands.Reset();
+	BodyIslandIndex.Reset();
+	Report.Cycles = RailsHandoffCycles;
+	Report.PositionCorrectionM = 0.0;
+	return Report;
+}
+
+FCosmMultibodyHandoffReport FCosmMultibodySystem::ResumeRailsHandoff(
+	const FVector& CommonComPositionM, const FVector& CommonComVelocityMps,
+	const FQuat& CommonAttitude, const FVector& CommonAngularVelocityLocalRadPerSec)
+{
+	FCosmMultibodyHandoffReport Report;
+	const int32 Count = Bodies.Num();
+	Report.Bodies = Count;
+	if (!bHasRailsHandoffSnapshot || Count == 0
+		|| RailsSnapshotLocalPositions.Num() != Count
+		|| RailsSnapshotRelativeAttitudes.Num() != Count
+		|| !FiniteVector(CommonComPositionM) || !FiniteVector(CommonComVelocityMps)
+		|| !FiniteVector(CommonAngularVelocityLocalRadPerSec) || !FiniteQuat(CommonAttitude))
+	{
+		return Report;
+	}
+	const FQuat NewAttitude = CommonAttitude.GetNormalized();
+	const FVector OmegaWorld = NewAttitude.RotateVector(CommonAngularVelocityLocalRadPerSec);
+	double PositionCorrection = 0.0;
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const FQuat BodyAttitude = (NewAttitude * RailsSnapshotRelativeAttitudes[I]).GetNormalized();
+		const FVector BodyPosition = CommonComPositionM
+			+ NewAttitude.RotateVector(RailsSnapshotLocalPositions[I]);
+		const FVector ReferenceVelocity = CommonComVelocityMps
+			+ FVector::CrossProduct(OmegaWorld, BodyPosition - CommonComPositionM);
+		if (RailsLastHandoffPositions.IsValidIndex(I))
+		{
+			PositionCorrection = FMath::Max(PositionCorrection,
+				(BodyPosition - RailsLastHandoffPositions[I]).Size());
+		}
+		Bodies[I].PositionM = BodyPosition;
+		Bodies[I].Attitude = BodyAttitude;
+		Bodies[I].LinearVelocityMps = ReferenceVelocity;
+		Bodies[I].AngularVelocityLocalRadPerSec = BodyAttitude.UnrotateVector(OmegaWorld);
+		if (RailsLastHandoffPositions.IsValidIndex(I))
+		{
+			RailsLastHandoffPositions[I] = BodyPosition;
+		}
+	}
+	WakeAll();
+	Islands.Reset();
+	BodyIslandIndex.Reset();
+	++RailsHandoffCycles;
+	Report.bStable = true;
+	Report.PositionCorrectionM = PositionCorrection;
+	Report.Cycles = RailsHandoffCycles;
+	return Report;
 }
 
 // ---------------------------------------------------------------------------

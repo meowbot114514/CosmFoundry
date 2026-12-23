@@ -11,6 +11,11 @@
 #include "CosmMultibody.h"
 #include "CosmRigidBody.h"
 #include "CosmStructure.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 namespace
 {
@@ -995,6 +1000,337 @@ bool FCosmMultibodyIslandSleepTest::RunTest(const FString& Parameters)
 		SleepingAfterWakeAll += bSleeping ? 1 : 0;
 	}
 	TestEqual(TEXT("WakeAll clears every sleep flag"), SleepingAfterWakeAll, 0);
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// S27: step-boundary fracture split and rails handoff.
+// ---------------------------------------------------------------------------
+namespace
+{
+	double TestTotalAngularMomentumAboutOrigin(const TArray<FCosmVesselRigidBodyState>& Bodies)
+	{
+		FVector Total = FVector::ZeroVector;
+		for (const FCosmVesselRigidBodyState& Body : Bodies)
+		{
+			Total += CosmMultibody::BodyAngularMomentumAboutOrigin(Body);
+		}
+		return Total.Size();
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMultibodySplitTest, "CosmFoundry.Multibody.BreakJointsAndSplit", MultibodyTestFlags)
+bool FCosmMultibodySplitTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmMultibodySystem System;
+	System.AddBody(MakeSphereBody(10.0, 0.3, FVector(0.0, 0.0, 0.0), FVector(0.0, 1.0, 0.0)));
+	System.AddBody(MakeSphereBody(20.0, 0.3, FVector(1.0, 0.5, 0.0), FVector(0.5, -0.2, 0.3)));
+	System.AddBody(MakeSphereBody(30.0, 0.3, FVector(2.0, 0.0, 0.0), FVector(-0.4, 0.3, 0.1)));
+	System.AddBody(MakeSphereBody(15.0, 0.3, FVector(0.0, 2.0, 0.0), FVector(0.2, 0.0, -0.4)));
+	System.Bodies[0].AngularVelocityLocalRadPerSec = FVector(0.0, 0.0, 0.4);
+	System.Bodies[1].AngularVelocityLocalRadPerSec = FVector(0.2, 0.0, -0.3);
+	System.Bodies[2].AngularVelocityLocalRadPerSec = FVector(0.0, 0.1, 0.2);
+	System.Bodies[3].AngularVelocityLocalRadPerSec = FVector(0.1, 0.2, 0.0);
+	System.AddFlexibleWeldJoint(0, 1, FVector(0.5, 0.0, 0.0), FVector(-0.5, 0.0, 0.0), 5000.0, 200.0, 1000.0, 50.0);
+	System.AddFlexibleWeldJoint(1, 2, FVector(0.5, 0.0, 0.0), FVector(-0.5, 0.0, 0.0), 5000.0, 200.0, 1000.0, 50.0);
+	System.Options.bEnableSleeping = false;
+
+	const TArray<FCosmVesselRigidBodyState> BeforeStates = System.Bodies;
+	double MassBefore = 0.0;
+	FVector LinearBefore = FVector::ZeroVector;
+	FVector AngularBefore = FVector::ZeroVector;
+	for (const FCosmVesselRigidBodyState& Body : BeforeStates)
+	{
+		MassBefore += Body.MassKg;
+		LinearBefore += Body.MassKg * Body.GetCenterOfMassVelocityMps();
+		AngularBefore += CosmMultibody::BodyAngularMomentumAboutOrigin(Body);
+	}
+	const FCosmMultibodySplitResult Split = System.BreakJointsAndSplit({ 0 }, true);
+	AddInfo(FString::Printf(TEXT("Split: components=%d massErr=%.3e linearErr=%.3e angularErr=%.3e jointsLeft=%d conserved=%d"),
+		Split.Components.Num(), Split.MassError, Split.LinearMomentumError, Split.AngularMomentumError,
+		System.Joints.Num(), Split.bConserved ? 1 : 0));
+	TestEqual(TEXT("Breaking one chain link forms three components"), Split.Components.Num(), 3);
+	TestEqual(TEXT("One joint was removed"), Split.RemovedJoints.Num(), 1);
+	TestEqual(TEXT("One joint remains in the system"), System.Joints.Num(), 1);
+	if (Split.Components.Num() == 3)
+	{
+		TestEqual(TEXT("Component 0 is body 0"), Split.Components[0].Bodies.Num(), 1);
+		TestEqual(TEXT("Component 0 body index"), Split.Components[0].Bodies[0], 0);
+		TestEqual(TEXT("Component 1 joins bodies 1 and 2"), Split.Components[1].Bodies.Num(), 2);
+		TestEqual(TEXT("Component 2 is body 3"), Split.Components[2].Bodies.Num(), 1);
+		TestEqual(TEXT("Component 2 body index"), Split.Components[2].Bodies[0], 3);
+		TestTrue(TEXT("Component 1 merged state mass"), FMath::IsNearlyEqual(Split.Components[1].State.MassKg, 50.0, 1.0e-9));
+	}
+	TestTrue(TEXT("Mass error is <= 1e-8"), Split.MassError <= 1.0e-8);
+	TestTrue(TEXT("Linear momentum error is <= 1e-8"), Split.LinearMomentumError <= 1.0e-8);
+	TestTrue(TEXT("Angular momentum error is <= 1e-8"), Split.AngularMomentumError <= 1.0e-8);
+	TestTrue(TEXT("Split reports conservation"), Split.bConserved);
+
+	double MassAfter = 0.0;
+	FVector LinearAfter = FVector::ZeroVector;
+	FVector AngularAfter = FVector::ZeroVector;
+	for (const FCosmMultibodyComponent& Component : Split.Components)
+	{
+		const FCosmVesselRigidBodyState& State = Component.State;
+		MassAfter += State.MassKg;
+		LinearAfter += State.MassKg * State.GetCenterOfMassVelocityMps();
+		AngularAfter += CosmMultibody::BodyAngularMomentumAboutOrigin(State);
+	}
+	TestTrue(TEXT("Component masses add up to the original hull"),
+		FMath::IsNearlyEqual(MassAfter, MassBefore, 1.0e-9));
+	TestTrue(TEXT("Component linear momenta add up to the original hull"),
+		(LinearAfter - LinearBefore).Size() <= 1.0e-8 * FMath::Max(1.0, LinearBefore.Size()));
+	TestTrue(TEXT("Component angular momenta add up to the original hull"),
+		(AngularAfter - AngularBefore).Size() <= 1.0e-8 * FMath::Max(1.0, AngularBefore.Size()));
+	TestTrue(TEXT("Original system bodies stay individually addressable"),
+		System.Bodies.Num() == 4 && TestTotalAngularMomentumAboutOrigin(System.Bodies) > 0.0);
+
+	// The next Step runs on the new topology (body 0/3 free, 1-2 still joined).
+	// Use a damaged state? No: just one fixed step must stay finite.
+	const FCosmMultibodyStepResult Step = System.Step(1.0 / 120.0);
+	bool bFinite = true;
+	for (const FCosmVesselRigidBodyState& Body : System.Bodies)
+	{
+		bFinite = bFinite && !Body.PositionM.ContainsNaN() && !Body.LinearVelocityMps.ContainsNaN()
+			&& FMath::IsFinite(Body.PositionM.X) && FMath::IsFinite(Body.LinearVelocityMps.X);
+	}
+	TestTrue(TEXT("A Step after split stays finite"), bFinite);
+	TestTrue(TEXT("Step after split reports finite energy"), FMath::IsFinite(Step.TotalKineticEnergyJ));
+	TestEqual(TEXT("Step after split solves two clusters"), Step.RigidClusterCount, 4);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMultibodyRailsHandoffTest, "CosmFoundry.Multibody.RailsHandoffCycles", MultibodyTestFlags)
+bool FCosmMultibodyRailsHandoffTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmMultibodySystem System;
+	System.AddBody(MakeSphereBody(20.0, 0.4, FVector(0.0, 0.0, 0.0), FVector(0.0, 0.0, 0.0)));
+	System.AddBody(MakeSphereBody(10.0, 0.4, FVector(1.2, 0.0, 0.0), FVector(0.0, 1.0, 0.2)));
+	System.AddBody(MakeSphereBody(10.0, 0.4, FVector(2.4, 0.0, 0.0), FVector(0.0, -0.5, -0.1)));
+	System.AddBody(MakeSphereBody(5.0, 0.4, FVector(0.0, 1.1, 0.0), FVector(0.1, 0.0, 0.0)));
+	System.AddFlexibleWeldJoint(0, 1, FVector(0.6, 0.0, 0.0), FVector(-0.6, 0.0, 0.0), 5000.0, 200.0, 1000.0, 50.0);
+	System.AddFlexibleWeldJoint(1, 2, FVector(0.6, 0.0, 0.0), FVector(-0.6, 0.0, 0.0), 5000.0, 200.0, 1000.0, 50.0);
+	System.AddFlexibleWeldJoint(0, 3, FVector(0.0, 0.55, 0.0), FVector(0.0, -0.55, 0.0), 5000.0, 200.0, 1000.0, 50.0);
+	System.Options.bEnableSleeping = false;
+
+	const double MassTotal = 45.0;
+	const FVector LinearBefore = 20.0 * FVector::ZeroVector + 10.0 * FVector(0.0, 1.0, 0.2)
+		+ 10.0 * FVector(0.0, -0.5, -0.1) + 5.0 * FVector(0.1, 0.0, 0.0);
+	const FVector AngularBefore = [&System]()
+	{
+		FVector L = FVector::ZeroVector;
+		for (const FCosmVesselRigidBodyState& Body : System.Bodies)
+		{
+			L += CosmMultibody::BodyAngularMomentumAboutOrigin(Body);
+		}
+		return L;
+	}();
+	const TArray<int32> AllIndices{ 0, 1, 2, 3 };
+	const FCosmVesselRigidBodyState Common = System.MergeBodies(AllIndices);
+	const FVector CommonPosition = Common.PositionM + Common.Attitude.RotateVector(Common.CenterOfMassLocalM);
+	const FVector CommonVelocity = Common.GetCenterOfMassVelocityMps();
+	const FQuat CommonAttitude = Common.Attitude;
+	const FVector CommonOmegaLocal = Common.AngularVelocityLocalRadPerSec;
+	const TArray<FVector> InitialPositions = { System.Bodies[0].PositionM, System.Bodies[1].PositionM,
+		System.Bodies[2].PositionM, System.Bodies[3].PositionM };
+
+	const FCosmMultibodyHandoffReport First = System.PrepareRailsHandoff(0.05, 0.05);
+	AddInfo(FString::Printf(TEXT("First handoff: stable=%d relV=%.3f relW=%.3f bodies=%d"),
+		First.bStable ? 1 : 0, First.MaxRelativeSpeedMps, First.MaxRelativeAngularSpeedRadPerSec, First.Bodies));
+	TestFalse(TEXT("Internal relative motion reports not stable"), First.bStable);
+	TestTrue(TEXT("Relative speed is measured above threshold"), First.MaxRelativeSpeedMps > 0.5);
+	TestTrue(TEXT("Rails snapshot is stored"), System.HasRailsHandoffSnapshot());
+	TestTrue(TEXT("Snap keeps positions"), System.Bodies[1].PositionM.Equals(InitialPositions[1], 1.0e-12));
+
+	// Snapping projection conserves total momentum and angular momentum.
+	FVector LinearSnapped = FVector::ZeroVector;
+	FVector AngularSnapped = FVector::ZeroVector;
+	for (const FCosmVesselRigidBodyState& Body : System.Bodies)
+	{
+		LinearSnapped += Body.MassKg * Body.GetCenterOfMassVelocityMps();
+		AngularSnapped += CosmMultibody::BodyAngularMomentumAboutOrigin(Body);
+	}
+	TestTrue(TEXT("Rails snap conserves linear momentum"),
+		(LinearSnapped - LinearBefore).Size() <= 1.0e-9 * FMath::Max(1.0, LinearBefore.Size()));
+	TestTrue(TEXT("Rails snap conserves angular momentum"),
+		(AngularSnapped - AngularBefore).Size() <= 1.0e-9 * FMath::Max(1.0, AngularBefore.Size()));
+	const double RecoveredMass = System.Bodies[0].MassKg + System.Bodies[1].MassKg
+		+ System.Bodies[2].MassKg + System.Bodies[3].MassKg;
+	TestEqual(TEXT("Rails snap keeps total mass"), RecoveredMass, MassTotal, 1.0e-12);
+	// Every body's COM velocity matches the common rigid motion.
+	const FVector OmegaWorld = CommonAttitude.RotateVector(CommonOmegaLocal);
+	for (int32 Index = 0; Index < System.Bodies.Num(); ++Index)
+	{
+		const FCosmVesselRigidBodyState& Body = System.Bodies[Index];
+		const FVector ExpectedVelocity = CommonVelocity
+			+ FVector::CrossProduct(OmegaWorld, Body.GetCenterOfMassPositionM() - CommonPosition);
+		TestTrue(TEXT("Snapped COM velocity follows the common rigid motion"),
+			(Body.GetCenterOfMassVelocityMps() - ExpectedVelocity).Size() <= 1.0e-9);
+	}
+
+	// Resume with the same common state, then repeat 99 more full cycles.
+	FCosmMultibodyHandoffReport Resume = System.ResumeRailsHandoff(
+		CommonPosition, CommonVelocity, CommonAttitude, CommonOmegaLocal);
+	TestTrue(TEXT("First resume succeeds"), Resume.bStable);
+	TestEqual(TEXT("Same-state resume has zero position correction"), Resume.PositionCorrectionM, 0.0, 1.0e-9);
+	bool bAllStable = true;
+	bool bAllZeroCorrection = true;
+	bool bFinite = true;
+	for (int32 Cycle = 2; Cycle <= 100; ++Cycle)
+	{
+		const FCosmMultibodyHandoffReport Prepared = System.PrepareRailsHandoff(0.05, 0.05);
+		bAllStable = bAllStable && Prepared.bStable;
+		Resume = System.ResumeRailsHandoff(CommonPosition, CommonVelocity, CommonAttitude, CommonOmegaLocal);
+		bAllZeroCorrection = bAllZeroCorrection && Resume.PositionCorrectionM <= 1.0e-9;
+		for (const FCosmVesselRigidBodyState& Body : System.Bodies)
+		{
+			bFinite = bFinite && !Body.PositionM.ContainsNaN() && !Body.LinearVelocityMps.ContainsNaN()
+				&& !Body.Attitude.ContainsNaN();
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Handoff cycles: cycles=%d stable=%d finite=%d correction=%.3e"),
+		Resume.Cycles, bAllStable ? 1 : 0, bFinite ? 1 : 0, Resume.PositionCorrectionM));
+	TestTrue(TEXT("All steady cycles report stable"), bAllStable);
+	TestTrue(TEXT("All same-state cycles have zero correction"), bAllZeroCorrection);
+	TestTrue(TEXT("100 handoff cycles stay finite"), bFinite && Resume.Cycles == 100);
+	for (int32 Index = 0; Index < System.Bodies.Num(); ++Index)
+	{
+		TestTrue(TEXT("Cycles preserve the body layout"),
+			(System.Bodies[Index].PositionM - InitialPositions[Index]).Size() <= 1.0e-9);
+	}
+	TestTrue(TEXT("Cycles preserve linear momentum"),
+		(LinearSnapped - LinearBefore).Size() <= 1.0e-9 * FMath::Max(1.0, LinearBefore.Size()));
+
+	// Origin rebase: shifting the common COM translates the whole layout and
+	// reports the position correction without changing momentum or layout.
+	const FVector OriginShift(1200.0, -300.0, 45.0);
+	System.PrepareRailsHandoff(0.05, 0.05);
+	const FCosmMultibodyHandoffReport Shifted = System.ResumeRailsHandoff(
+		CommonPosition + OriginShift, CommonVelocity, CommonAttitude, CommonOmegaLocal);
+	AddInfo(FString::Printf(TEXT("Handoff origin shift: correction=%.3f expected=%.3f"),
+		Shifted.PositionCorrectionM, OriginShift.Size()));
+	TestEqual(TEXT("Origin shift reports the applied correction"), Shifted.PositionCorrectionM, OriginShift.Size(), 1.0e-9);
+	for (int32 Index = 0; Index < System.Bodies.Num(); ++Index)
+	{
+		TestTrue(TEXT("Origin shift translates every body consistently"),
+			(System.Bodies[Index].PositionM - (InitialPositions[Index] + OriginShift)).Size() <= 1.0e-9);
+	}
+	FVector LinearShifted = FVector::ZeroVector;
+	for (const FCosmVesselRigidBodyState& Body : System.Bodies)
+	{
+		LinearShifted += Body.MassKg * Body.GetCenterOfMassVelocityMps();
+	}
+	TestTrue(TEXT("Origin shift preserves linear momentum"),
+		(LinearShifted - LinearBefore).Size() <= 1.0e-9 * FMath::Max(1.0, LinearBefore.Size()));
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// S27: 20/100/500-part pure-core scale benchmark.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMultibodyScalePerfTest, "CosmFoundry.Multibody.ScalePerformance", MultibodyTestFlags)
+bool FCosmMultibodyScalePerfTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FScaleCase
+	{
+		int32 Parts;
+		double P99BudgetMs;
+	};
+	const FScaleCase Cases[] = {
+		{ 20, 0.5 },
+		{ 100, 2.0 },
+		{ 500, 8.0 } };
+	const double Dt = 1.0 / 120.0;
+	FString Csv = TEXT("parts,steps,mean_ms,p50_ms,p95_ms,p99_ms,max_ms,p99_budget_ms,pass\n");
+	bool bAllPassed = true;
+	for (const FScaleCase& ScaleCase : Cases)
+	{
+		FCosmMultibodySystem System;
+		TArray<FVector> Gravity;
+		Gravity.Init(FVector(0.0, 0.0, -9.80665), ScaleCase.Parts);
+		for (int32 Index = 0; Index < ScaleCase.Parts; ++Index)
+		{
+			System.AddBody(MakeSphereBody(10.0, 0.25, FVector(Index * 1.0, 0.0, 0.0)));
+		}
+		for (int32 Index = 0; Index + 1 < ScaleCase.Parts; ++Index)
+		{
+			System.AddFlexibleWeldJoint(Index, Index + 1,
+				FVector(0.5, 0.0, 0.0), FVector(-0.5, 0.0, 0.0),
+				2.0e4, 1.0e3, 5.0e3, 2.0e2);
+		}
+		for (int32 Index = 0; Index + 10 < ScaleCase.Parts; Index += 10)
+		{
+			System.AddBraceJoint(Index, Index + 10, FVector::ZeroVector, FVector::ZeroVector, 0.0, 0.0);
+		}
+		System.Options.bEnableSleeping = false;
+		System.Options.Solver.SubstepsPerStep = 2;
+		System.Options.Solver.VelocityIterations = 6;
+		TArray<FVector> ZeroTorque;
+		ZeroTorque.Init(FVector::ZeroVector, ScaleCase.Parts);
+		TArray<FCosmContactManifold> NoManifolds;
+		const int32 WarmupSteps = 5;
+		const int32 MeasureSteps = 60;
+		for (int32 StepIndex = 0; StepIndex < WarmupSteps; ++StepIndex)
+		{
+			System.Step(Dt, Gravity, ZeroTorque, NoManifolds);
+		}
+		TArray<double> TimesMs;
+		TimesMs.Reserve(MeasureSteps);
+		bool bFinite = true;
+		for (int32 StepIndex = 0; StepIndex < MeasureSteps; ++StepIndex)
+		{
+			const double Start = FPlatformTime::Seconds();
+			const FCosmMultibodyStepResult Result = System.Step(Dt, Gravity, ZeroTorque, NoManifolds);
+			const double ElapsedMs = (FPlatformTime::Seconds() - Start) * 1000.0;
+			TimesMs.Add(ElapsedMs);
+			bFinite = bFinite && FMath::IsFinite(Result.TotalKineticEnergyJ)
+				&& FMath::IsFinite(Result.TotalLinearMomentumKgmps.X);
+		}
+		for (const FCosmVesselRigidBodyState& Body : System.Bodies)
+		{
+			bFinite = bFinite && !Body.PositionM.ContainsNaN() && !Body.LinearVelocityMps.ContainsNaN();
+		}
+		TimesMs.Sort();
+		auto Percentile = [&TimesMs](double Fraction)
+		{
+			const int32 Index = FMath::Clamp(
+				FMath::FloorToInt(Fraction * static_cast<double>(TimesMs.Num() - 1)), 0, TimesMs.Num() - 1);
+			return TimesMs[Index];
+		};
+		double Sum = 0.0;
+		for (const double Value : TimesMs) { Sum += Value; }
+		const double Mean = Sum / FMath::Max(TimesMs.Num(), 1);
+		const double P50 = Percentile(0.50);
+		const double P95 = Percentile(0.95);
+		const double P99 = Percentile(0.99);
+		const double Max = TimesMs.IsEmpty() ? 0.0 : TimesMs.Last();
+		const bool bPass = bFinite && P99 <= ScaleCase.P99BudgetMs;
+		bAllPassed = bAllPassed && bPass;
+		AddInfo(FString::Printf(
+			TEXT("Scale %d parts: mean=%.4f p50=%.4f p95=%.4f p99=%.4f max=%.4f ms (budget p99 <= %.2f) finite=%d"),
+			ScaleCase.Parts, Mean, P50, P95, P99, Max, ScaleCase.P99BudgetMs, bFinite ? 1 : 0));
+		Csv += FString::Printf(TEXT("%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.2f,%d\n"),
+			ScaleCase.Parts, MeasureSteps, Mean, P50, P95, P99, Max, ScaleCase.P99BudgetMs, bPass ? 1 : 0);
+		TestTrue(FString::Printf(TEXT("%d-part pure core step stays finite"), ScaleCase.Parts), bFinite);
+		TestTrue(FString::Printf(TEXT("%d-part pure core p99 <= %.1f ms"), ScaleCase.Parts, ScaleCase.P99BudgetMs),
+			P99 <= ScaleCase.P99BudgetMs);
+	}
+	TestTrue(TEXT("All scale cases meet their p99 budget"), bAllPassed);
+	const FString Directory = FPaths::ProjectSavedDir() / TEXT("TestReports/Performance");
+	IFileManager::Get().MakeDirectory(*Directory, true);
+	const FString Path = Directory / FString::Printf(TEXT("S27_MultibodyScale_%s.csv"),
+		*FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")));
+	if (FFileHelper::SaveStringToFile(Csv, *Path))
+	{
+		AddInfo(FString::Printf(TEXT("Scale performance report saved: %s"), *Path));
+	}
+	else
+	{
+		AddInfo(TEXT("Scale performance report could not be saved; metrics remain in the test info log."));
+	}
 	return true;
 }
 

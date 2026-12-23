@@ -31,6 +31,8 @@ public:
 	static const FCosmVesselFlightState& EmptyState();
 	bool CaptureProgram(AVessel& Vessel, TArray<FCosmFlightCheckpoint>& Programs, FString& Error) const;
 	void RestoreProgram(AVessel& Vessel, FCosmVesselFlightState&& Program, const FCosmVesselSteeringState& Steering);
+	void RestoreProgram(AVessel& Vessel, FCosmVesselFlightState&& Program, const FCosmVesselSteeringState& Steering,
+		const TArray<double>& JointDamage, const TArray<double>& JointDamageEnvelope);
 	static constexpr int32 MaxNodeWarpIndex = 6;
 	static bool GetNodeBurnTiming(const AVessel& Vessel, const FCosmManeuverNode& Node, double& OutBurnSec, double& OutLeadSec);
 	bool BeginNodeBurn(AVessel& Vessel, const FCosmManeuverNode& Node, bool bAutoThrottle, bool bAutoWarp,

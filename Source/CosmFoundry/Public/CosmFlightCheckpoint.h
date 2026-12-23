@@ -17,7 +17,12 @@ struct FCosmFlightCheckpoint
 	UPROPERTY() TArray<FName> BodyNames;
 	UPROPERTY() FCosmVesselFlightState Program;
 	UPROPERTY() FCosmVesselSteeringState Steering;
+	/** S27 optional joint damage arrays per structural edge; empty in older saves. */
+	UPROPERTY() TArray<double> JointDamage;
+	UPROPERTY() TArray<double> JointDamageEnvelope;
 
 	bool Capture(const FCosmVesselFlightState& State, const UCosmOrbitSubsystem& Orbit, FString& Error);
 	bool Resolve(const TMap<FName, FCosmBodyHandle>& Bodies, FCosmVesselFlightState& Out, FString& Error) const;
+	/** Damage in [0,1], envelope finite >=0, equal lengths; empty arrays are valid (old saves). */
+	static bool ValidJointDamage(const TArray<double>& Damage, const TArray<double>& Envelope);
 };

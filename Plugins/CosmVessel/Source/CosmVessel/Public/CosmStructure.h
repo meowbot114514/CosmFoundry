@@ -57,6 +57,10 @@ namespace CosmStructure
 		double DampingNsPerM = 0.0;
 		double AngularStiffnessNmPerRad = 0.0;
 		double AngularDampingNmsPerRad = 0.0;
+		/** S27 optional per-mode capacity overrides; <= 0 derives from StrengthN. */
+		double ShearStrengthN = 0.0;
+		double BendingStrengthNm = 0.0;
+		double TorsionStrengthNm = 0.0;
 	};
 
 	/** Everything the joint load needs to know about the current motion. */
@@ -173,6 +177,14 @@ namespace CosmStructure
 
 	/** Build a joint capacity from one equivalent force and a bending arm (metres). */
 	COSMVESSEL_API FCosmJointCapacity JointCapacityN(double StrengthN, double MomentArmM = 1.0);
+
+	/**
+	 * Capacity of one structural edge: StrengthN (or FallbackStrengthN) gives the
+	 * base four-mode limits; positive Shear/Bending/Torsion overrides replace
+	 * those modes individually.
+	 */
+	COSMVESSEL_API FCosmJointCapacity JointCapacityForEdge(
+		const FCosmJoint& Joint, double MomentArmM = 1.0, double FallbackStrengthN = 0.0);
 
 	/**
 	 * Per-mode utilization = |mode load| / capacity; the largest mode wins. A

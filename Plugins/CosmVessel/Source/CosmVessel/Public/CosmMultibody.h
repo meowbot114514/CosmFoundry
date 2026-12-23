@@ -179,6 +179,38 @@ struct COSMVESSEL_API FCosmJointReaction
 	bool bActive = false;
 };
 
+/** One connected component produced by BreakJointsAndSplit. */
+struct COSMVESSEL_API FCosmMultibodyComponent
+{
+	/** Original body indices ascending. */
+	TArray<int32> Bodies;
+	/** Composite rigid state in a COM-referenced cluster frame. */
+	FCosmVesselRigidBodyState State;
+};
+
+struct COSMVESSEL_API FCosmMultibodySplitResult
+{
+	TArray<FCosmMultibodyComponent> Components;
+	/** Joint indices removed (ascending). */
+	TArray<int32> RemovedJoints;
+	double MassError = 0.0;
+	double LinearMomentumError = 0.0;
+	double AngularMomentumError = 0.0;
+	/** True when all three normalized errors are <= 1e-8. */
+	bool bConserved = false;
+};
+
+struct COSMVESSEL_API FCosmMultibodyHandoffReport
+{
+	bool bStable = false;
+	double MaxRelativeSpeedMps = 0.0;
+	double MaxRelativeAngularSpeedRadPerSec = 0.0;
+	/** Largest body position jump applied by ResumeRailsHandoff, metres. */
+	double PositionCorrectionM = 0.0;
+	int32 Bodies = 0;
+	int32 Cycles = 0;
+};
+
 /** Per-original-body force ledger for one step (world axes). */
 struct COSMVESSEL_API FCosmBodyForces
 {
@@ -285,6 +317,36 @@ public:
 	bool ReleaseJointWithImpulse(int32 JointIndex, const FVector& ImpulseLocalANs, bool bRemoveJoint = true);
 
 	/**
+	 * Step-boundary fracture split (S27): treat JointIndices as failed edges,
+	 * remove them (when bRemoveJoints), split the body graph into connected
+	 * components and merge each component into a COM-referenced rigid state.
+	 * Measures mass / linear momentum / angular momentum about the solver
+	 * origin before and after and reports normalized errors (<= 1e-8 target).
+	 * The original Bodies keep their current individual states; islands and
+	 * sleep state are reset so the next Step starts from the new topology.
+	 */
+	FCosmMultibodySplitResult BreakJointsAndSplit(const TArray<int32>& JointIndices, bool bRemoveJoints = true);
+
+	/**
+	 * Prepare the system for analytic rails hosting: measure internal relative
+	 * motion against the merged rigid state, snapshot the relative layout, and
+	 * snap every body to the common COM velocity / angular velocity while
+	 * keeping positions and attitudes. Returns the stability report.
+	 */
+	FCosmMultibodyHandoffReport PrepareRailsHandoff(
+		double MaxRelativeSpeedMps = 0.05, double MaxRelativeAngularSpeedRadPerSec = 0.05);
+
+	/**
+	 * Rebuild every body from the rails snapshot around a new common COM orbit
+	 * state (zero internal relative motion). Reports the largest position jump
+	 * relative to the layout at PrepareRailsHandoff; never records damage.
+	 */
+	FCosmMultibodyHandoffReport ResumeRailsHandoff(
+		const FVector& CommonComPositionM, const FVector& CommonComVelocityMps,
+		const FQuat& CommonAttitude, const FVector& CommonAngularVelocityLocalRadPerSec);
+	bool HasRailsHandoffSnapshot() const { return bHasRailsHandoffSnapshot; }
+
+	/**
 	 * Advance the system by one fixed step.
 	 * ExternalAccelWorldMps2 / ExternalTorqueLocalNm are per original body
 	 * (missing entries default to zero). Manifolds reference original body
@@ -305,6 +367,12 @@ public:
 private:
 	int32 NextJointId = 0;
 	TArray<int32> BodyIslandIndex;
+
+	bool bHasRailsHandoffSnapshot = false;
+	TArray<FVector> RailsSnapshotLocalPositions;
+	TArray<FQuat> RailsSnapshotRelativeAttitudes;
+	TArray<FVector> RailsLastHandoffPositions;
+	int32 RailsHandoffCycles = 0;
 
 	void ExecuteStep(
 		double StepSec,

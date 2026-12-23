@@ -8,6 +8,206 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 
+namespace
+{
+	/** S27: 1 = damage time window / impulse damage; 0 = legacy per-step instant failure. */
+	TAutoConsoleVariable<int32> CVarRigidBodyDamageWindow(
+		TEXT("cosm.RigidBody.DamageWindow"), 1,
+		TEXT("Use the S27 joint damage time window and impulse damage model (1) or legacy per-step overload failure (0)."),
+		ECVF_Default);
+}
+
+bool AVessel::UseDamageWindow() const
+{
+	return CVarRigidBodyDamageWindow.GetValueOnGameThread() != 0;
+}
+
+void AVessel::EnsureJointDamageTopology()
+{
+	const int32 Count = StructureGraph.IsValid() ? StructureGraph.Joints.Num() : 0;
+	uint32 Hash = 2166136261u;
+	auto Mix = [&Hash](uint32 Value)
+	{
+		Hash ^= Value;
+		Hash *= 16777619u;
+	};
+	for (const CosmStructure::FCosmJoint& Joint : StructureGraph.Joints)
+	{
+		Mix(static_cast<uint32>(Joint.ParentIndex + 1));
+		Mix(static_cast<uint32>(Joint.ChildIndex + 1));
+		Mix(Joint.bBrace ? 1u : 0u);
+		Mix(static_cast<uint32>(Joint.Type));
+	}
+	Mix(bStrutsEnabled ? 1u : 0u);
+	Mix(static_cast<uint32>(CurrentStage + 1));
+	if (Hash != JointDamageTopologyHash || JointDamageTracker.Num() != Count
+		|| JointDamageCapacities.Num() != Count)
+	{
+		JointDamageTopologyHash = Hash;
+		JointDamageTracker.Reset();
+		JointDamageTracker.SetJointCount(Count);
+		LastJointDamageStep = {};
+		BuildJointCapacityByEdge(JointDamageCapacities);
+	}
+}
+
+void AVessel::BuildJointCapacityByEdge(TArray<CosmStructure::FCosmJointCapacity>& OutCapacities) const
+{
+	OutCapacities.Reset();
+	if (!VesselDefinition || !StructureGraph.IsValid())
+	{
+		return;
+	}
+	const int32 Count = StructureGraph.Joints.Num();
+	OutCapacities.SetNum(Count);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const CosmStructure::FCosmJoint& Joint = StructureGraph.Joints[Index];
+		double Fallback = 0.0;
+		if (VesselDefinition->Parts.IsValidIndex(Joint.ChildIndex))
+		{
+			const FCosmVesselPartInstance& Mount = VesselDefinition->Parts[Joint.ChildIndex];
+			if (Mount.Part && Mount.Stage >= CurrentStage)
+			{
+				Fallback = CosmStructure::PartJointStrengthN(Mount);
+			}
+		}
+		CosmStructure::FCosmJoint Scaled = Joint;
+		double BaseStrength = Scaled.StrengthN > 0.0 ? Scaled.StrengthN : Fallback;
+		// VAB strut reinforcement stays a caller-side capacity scale; joint
+		// StrengthN itself is not rewritten.
+		if (bStrutsEnabled)
+		{
+			BaseStrength *= 2.6;
+		}
+		Scaled.StrengthN = BaseStrength;
+		OutCapacities[Index] = CosmStructure::JointCapacityForEdge(Scaled, 1.0, BaseStrength);
+	}
+}
+
+double AVessel::GetJointDamage(int32 EdgeIndex) const
+{
+	return JointDamageTracker.GetDamage(EdgeIndex);
+}
+
+double AVessel::GetJointDamageEnvelope(int32 EdgeIndex) const
+{
+	return JointDamageTracker.GetEnvelope(EdgeIndex);
+}
+
+bool AVessel::IsJointDamageFailed(int32 EdgeIndex) const
+{
+	return JointDamageTracker.IsFailed(EdgeIndex);
+}
+
+int32 AVessel::GetDamagedJointCount() const
+{
+	int32 Count = 0;
+	for (const CosmDamage::FCosmJointDamageState& State : JointDamageTracker.CaptureStates())
+	{
+		if (State.Damage > 0.0)
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+TArray<CosmDamage::FCosmJointDamageState> AVessel::CaptureJointDamageState() const
+{
+	return JointDamageTracker.CaptureStates();
+}
+
+bool AVessel::RestoreJointDamageState(const TArray<CosmDamage::FCosmJointDamageState>& States)
+{
+	EnsureJointDamageTopology();
+	if (!JointDamageTracker.RestoreStates(States))
+	{
+		return false;
+	}
+	LastJointDamageStep = {};
+	return true;
+}
+
+TArray<double> AVessel::CaptureJointDamageArray() const
+{
+	TArray<double> Out;
+	const TArray<CosmDamage::FCosmJointDamageState> States = JointDamageTracker.CaptureStates();
+	Out.Reserve(States.Num());
+	for (const CosmDamage::FCosmJointDamageState& State : States)
+	{
+		Out.Add(State.Damage);
+	}
+	return Out;
+}
+
+TArray<double> AVessel::CaptureJointDamageEnvelopeArray() const
+{
+	TArray<double> Out;
+	const TArray<CosmDamage::FCosmJointDamageState> States = JointDamageTracker.CaptureStates();
+	Out.Reserve(States.Num());
+	for (const CosmDamage::FCosmJointDamageState& State : States)
+	{
+		Out.Add(State.Envelope);
+	}
+	return Out;
+}
+
+bool AVessel::RestoreJointDamageArrays(const TArray<double>& Damage, const TArray<double>& Envelope)
+{
+	EnsureJointDamageTopology();
+	const int32 Count = JointDamageTracker.Num();
+	auto ClearToCount = [this, Count]()
+	{
+		JointDamageTracker.Reset();
+		JointDamageTracker.SetJointCount(Count);
+		LastJointDamageStep = {};
+	};
+	if (Count == 0 || Damage.Num() != Count || Envelope.Num() != Count)
+	{
+		ClearToCount();
+		return false;
+	}
+	TArray<CosmDamage::FCosmJointDamageState> States;
+	States.SetNum(Count);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		CosmDamage::FCosmJointDamageState& State = States[Index];
+		State.Damage = FMath::Clamp(Damage[Index], 0.0, 1.0);
+		State.Envelope = FMath::Max(Envelope[Index], 0.0);
+		State.LastUtilization = State.Envelope;
+		State.bFailed = State.Damage >= 1.0 - 1.0e-12;
+		if (!FMath::IsFinite(Damage[Index]) || !FMath::IsFinite(Envelope[Index])
+			|| Damage[Index] < 0.0 || Damage[Index] > 1.0 || Envelope[Index] < 0.0
+			|| !CosmDamage::FCosmDamageTracker::IsValidState(State))
+		{
+			ClearToCount();
+			return false;
+		}
+	}
+	if (!JointDamageTracker.RestoreStates(States))
+	{
+		ClearToCount();
+		return false;
+	}
+	LastJointDamageStep = {};
+	return true;
+}
+
+bool AVessel::UpdateJointDamage(bool bImpulse, double DtSec, const TArray<CosmStructure::FCosmEdgeLoad>& EdgeLoads,
+	TArray<int32>& OutFailedEdges)
+{
+	OutFailedEdges.Reset();
+	EnsureJointDamageTopology();
+	if (JointDamageCapacities.Num() != StructureGraph.Joints.Num())
+	{
+		BuildJointCapacityByEdge(JointDamageCapacities);
+	}
+	LastJointDamageStep = JointDamageTracker.Update(DtSec, EdgeLoads, JointDamageCapacities, bImpulse);
+	OutFailedEdges = LastJointDamageStep.NewlyFailedJoints;
+	return !OutFailedEdges.IsEmpty();
+}
+
 void AVessel::ApplyContactDamage(const FVector& IncomingMps)
 {
 	const double SpeedMps = IncomingMps.Size();
@@ -352,8 +552,10 @@ bool AVessel::FindOverloadedJoints(bool bImpact, const FVector& ImpactAccelLocal
 			? Joint.StrengthN
 			: (CapacityByChild.IsValidIndex(Edge.ChildPartIndex)
 				? CapacityByChild[Edge.ChildPartIndex].AxialN / FMath::Max(StrutFactor, 1.0e-9) : 0.0);
+		CosmStructure::FCosmJoint ScaledJoint = Joint;
+		ScaledJoint.StrengthN = BaseStrength * StrutFactor;
 		const CosmStructure::FCosmJointCapacity Capacity =
-			CosmStructure::JointCapacityN(BaseStrength * StrutFactor, 1.0);
+			CosmStructure::JointCapacityForEdge(ScaledJoint, 1.0, ScaledJoint.StrengthN);
 		const CosmStructure::FCosmJointUtilization Utilization =
 			CosmStructure::EvaluateJointUtilization(Edge.Load, Capacity);
 		OutMaxUtilization = FMath::Max(OutMaxUtilization, Utilization.Max);
@@ -366,7 +568,8 @@ bool AVessel::FindOverloadedJoints(bool bImpact, const FVector& ImpactAccelLocal
 	return true;
 }
 
-void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAccelLocalMps2)
+void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAccelLocalMps2,
+	const TArray<int32>* PrecomputedFailedEdges)
 {
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmFractureTrigger %s overheated=%d temp=%.0f limit=%.0f shield=%.2f flux=%.0f impactAccel=%.2f speed=%.2f throttle=%.2f thrust=%.0f mass=%.1f stage=%d parts=%d"),
@@ -409,8 +612,28 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 	}
 	else
 	{
-		FindOverloadedJoints(bImpact, ImpactAccelLocalMps2, 1.0, Loads, EdgeLoads, FailedEdgeIndices, MaxUtilization);
+		TArray<int32> LegacyFailedEdges;
+		FindOverloadedJoints(bImpact, ImpactAccelLocalMps2, 1.0, Loads, EdgeLoads, LegacyFailedEdges, MaxUtilization);
 		SetMaxJointUtilizationGauge(MaxUtilization);
+		if (UseDamageWindow())
+		{
+			if (bImpact)
+			{
+				UpdateJointDamage(true, 0.0, EdgeLoads, FailedEdgeIndices);
+			}
+			else if (PrecomputedFailedEdges)
+			{
+				FailedEdgeIndices = *PrecomputedFailedEdges;
+			}
+			else
+			{
+				UpdateJointDamage(false, 1.0 / 120.0, EdgeLoads, FailedEdgeIndices);
+			}
+		}
+		else
+		{
+			FailedEdgeIndices = LegacyFailedEdges;
+		}
 		if (FailedEdgeIndices.IsEmpty())
 		{
 			// A hard contact has already flagged the hull as damaged; with no joint
@@ -482,8 +705,10 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 			const CosmStructure::FCosmEdgeLoad* EdgeLoad = EdgeLoads.FindByPredicate(
 				[EdgeIndex](const CosmStructure::FCosmEdgeLoad& Edge) { return Edge.JointIndex == EdgeIndex; });
 			if (!EdgeLoad) { continue; }
+			CosmStructure::FCosmJoint ScaledJoint = Joint;
+			ScaledJoint.StrengthN = Joint.StrengthN * StrutFactor;
 			const CosmStructure::FCosmJointCapacity Capacity =
-				CosmStructure::JointCapacityN(Joint.StrengthN * StrutFactor, 1.0);
+				CosmStructure::JointCapacityForEdge(ScaledJoint, 1.0, ScaledJoint.StrengthN);
 			const CosmStructure::FCosmJointUtilization Utilization =
 				CosmStructure::EvaluateJointUtilization(EdgeLoad->Load, Capacity);
 			UE_LOG(LogTemp, Display,

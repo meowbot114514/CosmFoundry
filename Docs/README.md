@@ -25,6 +25,8 @@
 - [S25 接触与约束求解器验证（2026-12-23）](Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md)
 - [S26 多刚体、柔性连接与闭环设计（2026-12-23）](Design/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP.md)
 - [S26 多刚体、柔性连接与闭环验证（2026-12-23）](Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md)
+- [S27 损伤时间窗、断裂重构、托管交接与持久化设计（2026-12-23）](Design/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE.md)
+- [S27 损伤时间窗、断裂重构、托管交接与持久化验证（2026-12-23）](Verification/S27_DAMAGE_FRACTURE_HANDOFF_PERSISTENCE_2026-12-23.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)

@@ -1157,7 +1157,7 @@ bool UCosmSaveSubsystem::ApplySave(
 		AVessel* Vessel = RestoredVessels.FindChecked(Saved.VesselId);
 		auto& Program = FlightPrograms.FindChecked(Saved.VesselId);
 		if (Program.Rendezvous) { Program.Rendezvous->Target = RestoredVessels.FindRef(Program.Rendezvous->TargetId); }
-		Flight->RestoreProgram(*Vessel, MoveTemp(Program), Saved.Steering);
+		Flight->RestoreProgram(*Vessel, MoveTemp(Program), Saved.Steering, Saved.JointDamage, Saved.JointDamageEnvelope);
 	}
 	Flight->SetWarpVessel(Controlled);
 	Flight->RefreshWarpCap();

@@ -198,10 +198,34 @@ bool FCosmFlightCheckpoint::Resolve(const TMap<FName, FCosmBodyHandle>& Bodies, 
 		|| (Steering.GuidanceThrottleTarget && (!FMath::IsFinite(*Steering.GuidanceThrottleTarget) || *Steering.GuidanceThrottleTarget < 0.0 || *Steering.GuidanceThrottleTarget > 1.0))
 		|| Steering.GuidanceAlignmentAxis.ContainsNaN() || (!Steering.GuidanceAlignmentAxis.IsNearlyZero() && !Steering.GuidanceAlignmentAxis.IsNormalized())
 		|| Steering.GuidanceDirection.ContainsNaN() || Steering.EngineDeltaVMps.ContainsNaN() || Steering.ManualAngularVelocityLocalRad.ContainsNaN()
-		|| Steering.SasHoldRotation.ContainsNaN() || Steering.SasNodeDirection.ContainsNaN())
+		|| Steering.SasHoldRotation.ContainsNaN() || Steering.SasNodeDirection.ContainsNaN()
+		|| !ValidJointDamage(JointDamage, JointDamageEnvelope))
 	{
 		Error = FString::Printf(TEXT("Invalid flight program for vessel %s"), *VesselId.ToString());
 		return false;
+	}
+	return true;
+}
+
+bool FCosmFlightCheckpoint::ValidJointDamage(const TArray<double>& Damage, const TArray<double>& Envelope)
+{
+	if (Damage.Num() != Envelope.Num())
+	{
+		return false;
+	}
+	for (const double Value : Damage)
+	{
+		if (!FMath::IsFinite(Value) || Value < 0.0 || Value > 1.0)
+		{
+			return false;
+		}
+	}
+	for (const double Value : Envelope)
+	{
+		if (!FMath::IsFinite(Value) || Value < 0.0)
+		{
+			return false;
+		}
 	}
 	return true;
 }
@@ -228,6 +252,8 @@ bool UCosmFlightControlSubsystem::CaptureProgram(AVessel& Vessel, TArray<FCosmFl
 	FCosmFlightCheckpoint Checkpoint;
 	Checkpoint.VesselId = Vessel.GetPersistentId();
 	Checkpoint.Steering = Steering;
+	Checkpoint.JointDamage = Vessel.CaptureJointDamageArray();
+	Checkpoint.JointDamageEnvelope = Vessel.CaptureJointDamageEnvelopeArray();
 	if (!Checkpoint.Capture(State, *GetWorld()->GetSubsystem<UCosmOrbitSubsystem>(), Error)) { return false; }
 	Programs.Add(MoveTemp(Checkpoint));
 	return true;
@@ -251,8 +277,23 @@ void UCosmFlightControlSubsystem::ResetProgramsForLoad()
 void UCosmFlightControlSubsystem::RestoreProgram(AVessel& Vessel, FCosmVesselFlightState&& Program,
 	const FCosmVesselSteeringState& Steering)
 {
+	RestoreProgram(Vessel, MoveTemp(Program), Steering, TArray<double>(), TArray<double>());
+}
+
+void UCosmFlightControlSubsystem::RestoreProgram(AVessel& Vessel, FCosmVesselFlightState&& Program,
+	const FCosmVesselSteeringState& Steering,
+	const TArray<double>& JointDamage, const TArray<double>& JointDamageEnvelope)
+{
 	Vessel.RestoreSteeringState(Steering);
 	Vessel.SetDeepSpacePointMass(Program.bWarpPointMass);
 	if (Program.Landing && Program.Landing->IsRunning()) { Vessel.OnTerrainContact.AddUObject(this, &ThisClass::OnLandingContact); }
 	EditState(&Vessel) = MoveTemp(Program);
+	if (!JointDamage.IsEmpty() || !JointDamageEnvelope.IsEmpty())
+	{
+		if (!Vessel.RestoreJointDamageArrays(JointDamage, JointDamageEnvelope))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("CosmDamage: %s ignored checkpoint joint damage (%d/%d)"),
+				*Vessel.GetName(), JointDamage.Num(), JointDamageEnvelope.Num());
+		}
+	}
 }

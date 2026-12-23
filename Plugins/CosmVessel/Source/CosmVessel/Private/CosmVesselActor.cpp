@@ -806,6 +806,7 @@ void AVessel::ApplyStats()
 	// Contact topology follows every assembly change, so fracture and any other
 	// subtree cut work from the parts that are actually bolted together.
 	StructureGraph = CosmStructure::BuildGraph(*VesselDefinition, 5.0, CurrentStage);
+	EnsureJointDamageTopology();
 	bHasCommandPart = CosmStructure::EvaluateSurvivorCapabilities(VesselDefinition->Parts, CurrentStage).CanFly();
 	if (!CanOperateAfterDamage()) { CutThrottle(); StopRcs(); SetAutomationCommand({}); }
 }
@@ -3100,33 +3101,47 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		StepAlphaLocal = StepInverseInertiaLocal.Multiply(StepTorqueLocal
 			- FVector::CrossProduct(StepOmegaLocal, StepInertiaLocal.Multiply(StepOmegaLocal)));
 	}
-	// Structural utilization is judged from the ledger-backed section loads on
-	// every step (not from the old aggregate aero load estimate).
-	bool bLedgerOverload = false;
-	if (!bStructuralFailure && SimSeconds > 0.0 && VesselDefinition && StructureGraph.Joints.Num() > 0)
-	{
-		TArray<CosmStructure::FCosmSectionLoad> Loads;
-		TArray<CosmStructure::FCosmEdgeLoad> EdgeLoads;
-		TArray<int32> FailedEdges;
-		double MaxUtilization = 0.0;
-		if (FindOverloadedJoints(false, FVector::ZeroVector, 1.0, Loads, EdgeLoads, FailedEdges, MaxUtilization))
-		{
-			SetMaxJointUtilizationGauge(MaxUtilization);
-			bLedgerOverload = !FailedEdges.IsEmpty();
-		}
-	}
 	// Rebuilding the assembly invalidates the leg arrays used by the contact loop.
 	if (!ImpactAccelLocalMps2.IsNearlyZero())
 	{
 		ResolveStructuralFailure(false, ImpactAccelLocalMps2);
 	}
-	else if (!bStructuralFailure && CVarHeatDamage.GetValueOnGameThread() != 0 && HeatTempK > HullMaxTemperatureK)
+	else
 	{
-		ResolveStructuralFailure(true);
-	}
-	else if (!bStructuralFailure && bLedgerOverload)
-	{
-		ResolveStructuralFailure(false);
+		// Structural utilization is judged from the ledger-backed section loads on
+		// every step (not from the old aggregate aero load estimate). S27 feeds
+		// the time-window damage tracker instead of cutting on a single spike.
+		bool bLedgerOverload = false;
+		TArray<int32> DamageFailedEdges;
+		if (!bStructuralFailure && SimSeconds > 0.0 && VesselDefinition && StructureGraph.Joints.Num() > 0)
+		{
+			TArray<CosmStructure::FCosmSectionLoad> Loads;
+			TArray<CosmStructure::FCosmEdgeLoad> EdgeLoads;
+			TArray<int32> LegacyFailedEdges;
+			double MaxUtilization = 0.0;
+			if (FindOverloadedJoints(false, FVector::ZeroVector, 1.0, Loads, EdgeLoads, LegacyFailedEdges, MaxUtilization))
+			{
+				SetMaxJointUtilizationGauge(MaxUtilization);
+				if (UseDamageWindow())
+				{
+					UpdateJointDamage(false, SimSeconds, EdgeLoads, DamageFailedEdges);
+					bLedgerOverload = !DamageFailedEdges.IsEmpty();
+				}
+				else
+				{
+					DamageFailedEdges = LegacyFailedEdges;
+					bLedgerOverload = !DamageFailedEdges.IsEmpty();
+				}
+			}
+		}
+		if (!bStructuralFailure && CVarHeatDamage.GetValueOnGameThread() != 0 && HeatTempK > HullMaxTemperatureK)
+		{
+			ResolveStructuralFailure(true);
+		}
+		else if (!bStructuralFailure && bLedgerOverload)
+		{
+			ResolveStructuralFailure(false, FVector::ZeroVector, &DamageFailedEdges);
+		}
 	}
 
 	// Opt-in diagnostics: retain two seconds at ~20 Hz and include the exact

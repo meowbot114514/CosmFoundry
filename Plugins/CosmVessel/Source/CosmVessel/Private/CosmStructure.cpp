@@ -419,6 +419,18 @@ namespace CosmStructure
 		return Capacity;
 	}
 
+	FCosmJointCapacity JointCapacityForEdge(
+		const FCosmJoint& Joint, double MomentArmM, double FallbackStrengthN)
+	{
+		const double Strength = Joint.StrengthN > 0.0
+			? Joint.StrengthN : FMath::Max(FallbackStrengthN, 0.0);
+		FCosmJointCapacity Capacity = JointCapacityN(Strength, MomentArmM);
+		if (Joint.ShearStrengthN > 0.0) { Capacity.ShearN = Joint.ShearStrengthN; }
+		if (Joint.BendingStrengthNm > 0.0) { Capacity.BendingNm = Joint.BendingStrengthNm; }
+		if (Joint.TorsionStrengthNm > 0.0) { Capacity.TorsionNm = Joint.TorsionStrengthNm; }
+		return Capacity;
+	}
+
 	double PartJointStrengthN(const FCosmVesselPartInstance& Instance)
 	{
 		if (!Instance.Part)

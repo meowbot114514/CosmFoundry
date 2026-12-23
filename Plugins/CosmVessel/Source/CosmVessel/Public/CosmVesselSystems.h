@@ -31,6 +31,10 @@ struct COSMVESSEL_API FCosmVesselSystemsState
 	UPROPERTY() int32 ChutePhase = 0;
 	/** Shield mass burned away by ablation, kg. */
 	UPROPERTY() double AblatedMassKg = 0.0;
+	/** S27 optional joint damage per structural edge (0..1); empty in older saves. */
+	UPROPERTY() TArray<double> JointDamage;
+	/** S27 optional peak-hold utilization envelope per structural edge; empty in older saves. */
+	UPROPERTY() TArray<double> JointDamageEnvelope;
 
 	bool IsValid() const;
 };

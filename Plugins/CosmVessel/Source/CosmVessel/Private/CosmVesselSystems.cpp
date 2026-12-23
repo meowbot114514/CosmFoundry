@@ -15,7 +15,10 @@ bool FCosmVesselSystemsState::IsValid() const
 		&& FMath::IsFinite(ImpactSpeedMps) && ImpactSpeedMps >= 0.0
 		&& (!GroundContactRadiusM || (FMath::IsFinite(*GroundContactRadiusM) && *GroundContactRadiusM > 0.0))
 		&& FMath::IsFinite(GroundContactOffsetM)
-		&& (!TerrainContactMps || !TerrainContactMps->ContainsNaN());
+		&& (!TerrainContactMps || !TerrainContactMps->ContainsNaN())
+		&& JointDamage.Num() == JointDamageEnvelope.Num()
+		&& !JointDamage.ContainsByPredicate([](double Value) { return !FMath::IsFinite(Value) || Value < 0.0 || Value > 1.0; })
+		&& !JointDamageEnvelope.ContainsByPredicate([](double Value) { return !FMath::IsFinite(Value) || Value < 0.0; });
 }
 
 void FCosmElectricalBus::Configure(const UVesselDefinition& Definition, int32 FirstStage, double Fill)
@@ -109,6 +112,8 @@ FCosmVesselSystemsState AVessel::CaptureSystemsState() const
 	State.bParachutesDeployed = AreParachutesDeployed();
 	State.ChutePhase = static_cast<int32>(ChutePhase);
 	State.AblatedMassKg = AblatedMassKg;
+	State.JointDamage = CaptureJointDamageArray();
+	State.JointDamageEnvelope = CaptureJointDamageEnvelopeArray();
 	if (bGroundContactValid && GroundContactBody == ManualBody)
 	{
 		State.GroundContactRadiusM = GroundContactRadiusM;
@@ -158,6 +163,23 @@ void AVessel::RestoreSystemsState(const FCosmVesselSystemsState& State)
 	{
 		HeatShieldCoverage *= FMath::Clamp(1.0 - AblatedMassKg / HeatShieldMassKg, 0.0, 1.0);
 	}
+	// S27 optional joint damage: restore only when the saved arrays match the
+	// current joint topology and pass finiteness/range checks; old saves and
+	// mismatched/corrupt arrays fall back to an undamaged tracker.
+	EnsureJointDamageTopology();
+	if (State.JointDamage.IsEmpty() && State.JointDamageEnvelope.IsEmpty())
+	{
+		const int32 JointCount = JointDamageTracker.Num();
+		JointDamageTracker.Reset();
+		JointDamageTracker.SetJointCount(JointCount);
+		LastJointDamageStep = {};
+	}
+	else if (!RestoreJointDamageArrays(State.JointDamage, State.JointDamageEnvelope))
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("CosmDamage: %s ignored saved joint damage (arrays %d/%d, joints %d)"),
+			*GetName(), State.JointDamage.Num(), State.JointDamageEnvelope.Num(), JointDamageTracker.Num());
+	}
 	if (!CanOperateAfterDamage()) { CutThrottle(); StopRcs(); SetAutomationCommand({}); }
 }
 
@@ -166,6 +188,9 @@ void AVessel::ResetHullSystems()
 	UndockAll();
 	ElectricalBus = {};
 	ClearGroundContact();
+	JointDamageTracker.Reset();
+	JointDamageTopologyHash = 0;
+	LastJointDamageStep = {};
 	RestoreSystemsState({});
 }
 
