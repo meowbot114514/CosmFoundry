@@ -113,6 +113,7 @@ namespace
 		case ECosmVizPanel::Nav: return VizAccentGreen;
 		case ECosmVizPanel::Rendezvous: return VizAccentYellow;
 		case ECosmVizPanel::Autopilot: return VizAccentOrange;
+		case ECosmVizPanel::Ascent: return FLinearColor(0.50f, 0.90f, 0.62f);
 		default: return VizAccentCyan;
 		}
 	}
@@ -436,6 +437,7 @@ FVector2D SCosmVizWindow::PanelSizeFor(ECosmVizPanel InPanel)
 	case ECosmVizPanel::Nav: return FVector2D(620.0f, 600.0f);
 	case ECosmVizPanel::Rendezvous: return FVector2D(620.0f, 620.0f);
 	case ECosmVizPanel::Autopilot: return FVector2D(620.0f, 660.0f);
+	case ECosmVizPanel::Ascent: return FVector2D(640.0f, 620.0f);
 	default: return FVector2D(560.0f, 560.0f);
 	}
 }
@@ -814,6 +816,7 @@ int32 SCosmVizPanelWidget::OnPaint(const FPaintArgs&, const FGeometry& G, const 
 		case ECosmVizPanel::Nav: PaintNav(P, Snap); break;
 		case ECosmVizPanel::Rendezvous: PaintRendezvous(P, Snap); break;
 		case ECosmVizPanel::Autopilot: PaintAutopilot(P, Snap); break;
+		case ECosmVizPanel::Ascent: PaintAscent(P, Snap); break;
 		default: break;
 		}
 	}
@@ -1840,6 +1843,159 @@ void SCosmVizPanelWidget::PaintAutopilot(FCosmVizPaint& P, const FCosmVisualizat
 	Action(TEXT("CANCEL AUTOPILOT"), 120.0f, ActCancelAutopilot, VizAccentRed, A.bOwnsControls);
 	Action(TEXT("STOP BURN"), 76.0f, ActStopBurn, VizAccentOrange, A.bNodeBurn);
 	P.TextAt(300.0f, P.H - 28.0f, TEXT("safe actions - onboard limits stay active"), VizTextFaint, 7, false, P.W - 312.0f);
+}
+
+void SCosmVizPanelWidget::PaintAscent(FCosmVizPaint& P, const FCosmVisualizationSnapshot& S) const
+{
+	const FCosmVizAscent& A = S.Ascent;
+	const ECosmDisplayUnitSystem Units = S.DisplayUnits;
+	float Y = 36.0f;
+	if (!A.bHasData)
+	{
+		P.TextAt(14.0f, Y, TEXT("NO ASCENT DATA"), VizTextDim, 11, true);
+		Y += 22.0f;
+		P.TextAt(14.0f, Y, TEXT("Start an ascent from the flight controls (ASCENT & LANDING) to record a profile."), VizTextDim, 8, false, P.W - 24.0f);
+		return;
+	}
+	const FLinearColor StatusColor = A.bCompleted ? VizAccentGreen
+		: (A.bFailed ? VizAccentRed : (A.bRunning ? VizAccentCyan : VizTextDim));
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("ASCENT  %s  |  %s  |  T+%.1fs  |  target %s"),
+		*A.PhaseLabel, *A.ModeLabel, A.ElapsedSec,
+		*CosmDisplayUnits::FormatLength(A.TargetAltitudeM, Units, Units == ECosmDisplayUnitSystem::SiBase ? 0 : 1)),
+		StatusColor, 10, true, P.W - 24.0f);
+	Y += 16.0f;
+	if (A.bHasFinalOrbit)
+	{
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("ORBIT  Pe %s x Ap %s   e %.4f   target error %+.1f m   (%s)"),
+			*CosmDisplayUnits::FormatLength(A.FinalPeriapsisAltM, Units, 0),
+			*CosmDisplayUnits::FormatLength(A.FinalApoapsisAltM, Units, 0),
+			A.FinalEccentricity, A.OrbitAltitudeErrorM, *A.Reason), VizTextMain, 8, false, P.W - 24.0f);
+	}
+	else
+	{
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("STATUS  %s"), A.Reason.IsEmpty() ? TEXT("running") : *A.Reason), VizTextDim, 8, false, P.W - 24.0f);
+	}
+	Y += 18.0f;
+
+	// Loss decomposition.
+	P.TextAt(12.0f, Y, TEXT("LOSS DECOMPOSITION  [m/s, scalar integrals along the flight path]"), VizAccentCyan, 8, true, P.W - 24.0f);
+	Y += 15.0f;
+	{
+		struct FLossCell { const TCHAR* Label; double Value; FLinearColor Color; };
+		const FLossCell Cells[] = {
+			{ TEXT("IDEAL THRUST dV"), A.IdealDeltaVMps, VizTextMain },
+			{ TEXT("GRAVITY LOSS"), A.GravityLossMps, VizAccentYellow },
+			{ TEXT("DRAG LOSS"), A.DragLossMps, VizAccentOrange },
+			{ TEXT("STEERING LOSS"), A.SteeringLossMps, VizAccentPurple },
+		};
+		const float CellW = (P.W - 24.0f) / 4.0f;
+		for (int32 I = 0; I < 4; ++I)
+		{
+			const float Cx = 12.0f + I * CellW;
+			P.TextAt(Cx, Y, Cells[I].Label, VizTextFaint, 7, false, CellW - 4.0f);
+			P.TextAt(Cx, Y + 12.0f, FString::Printf(TEXT("%.0f"), Cells[I].Value), Cells[I].Color, 12, true, CellW - 4.0f);
+		}
+	}
+	Y += 36.0f;
+
+	// Constraint peaks and times.
+	P.TextAt(12.0f, Y, TEXT("CONSTRAINT PEAKS & TIME"), VizAccentCyan, 8, true, P.W - 24.0f);
+	Y += 15.0f;
+	{
+		auto Row = [&P, &Y](const TCHAR* Label, const FString& Value, double AbsEpochSec, double StartSec, const TCHAR* Verdict, const FLinearColor& VerdictColor)
+		{
+			P.TextAt(12.0f, Y, Label, VizTextDim, 8, false, 118.0f);
+			P.TextAt(132.0f, Y, Value, VizTextMain, 8, true, 100.0f);
+			P.TextAt(238.0f, Y, FString::Printf(TEXT("@ T+%.1f s"), AbsEpochSec > 0.0 ? AbsEpochSec - StartSec : 0.0), VizTextDim, 8, false, 80.0f);
+			P.TextAt(324.0f, Y, Verdict, VerdictColor, 8, true, P.W - 336.0f);
+			Y += 15.0f;
+		};
+		const FLinearColor QColor = A.bMaxQExceeded ? VizAccentRed : VizAccentGreen;
+		const FLinearColor GColor = A.bMaxGExceeded ? VizAccentRed : VizAccentGreen;
+		Row(TEXT("MAX Q"), FString::Printf(TEXT("%.1f / %.1f kPa"), A.MaxDynamicPressurePa / 1000.0, A.MaxQLimitPa / 1000.0),
+			A.MaxDynamicPressureTimeSec, A.StartTimeSec, A.bMaxQExceeded ? TEXT("EXCEEDED") : TEXT("OK"), QColor);
+		Row(TEXT("MAX ACCEL"), FString::Printf(TEXT("%.2f / %.1f g"), A.MaxAccelerationG, A.MaxGLimit),
+			A.MaxAccelerationTimeSec, A.StartTimeSec, A.bMaxGExceeded ? TEXT("EXCEEDED") : TEXT("OK"), GColor);
+		Row(TEXT("MAX AoA"), FString::Printf(TEXT("%.1f deg"), A.MaxAngleOfAttackDeg),
+			A.MaxAngleOfAttackTimeSec, A.StartTimeSec, TEXT("MONITORED"), VizTextDim);
+		Row(TEXT("MAX q*alpha"), FString::Printf(TEXT("%.0f Pa*deg"), A.MaxQAlphaPaDeg),
+			A.MaxQAlphaTimeSec, A.StartTimeSec, TEXT("MONITORED"), VizTextDim);
+	}
+	Y += 4.0f;
+
+	// PSG-style ascent chart: flown track vs current projection vs target (pad reference).
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("ASCENT PROFILE vs T+ s   [FLOWN cyan | CURRENT PROJECTION yellow | PAD/TARGET %s green]"),
+		CosmDisplayUnits::LengthUnit(Units)), VizAccentCyan, 8, true, P.W - 24.0f);
+	Y += 15.0f;
+	const float ChartX = 12.0f;
+	const float ChartY = Y;
+	const float ChartW = P.W - 24.0f;
+	const float ChartH = 148.0f;
+	P.Box(ChartX, ChartY, ChartW, ChartH, VizTrackColor);
+	P.Frame(ChartX, ChartY, ChartW, ChartH, VizSoftBorder * 0.8f, 1.0f);
+	{
+		float MaxT = FMath::Max(static_cast<float>(A.ElapsedSec), 10.0f);
+		float MaxAlt = static_cast<float>(FMath::Max(A.TargetAltitudeM, 1000.0));
+		for (const FVector2D& Pt : A.AltitudeProfile) { MaxT = FMath::Max(MaxT, static_cast<float>(Pt.X)); MaxAlt = FMath::Max(MaxAlt, static_cast<float>(Pt.Y)); }
+		for (const FVector2D& Pt : A.CurrentProjectionAlt) { MaxT = FMath::Max(MaxT, static_cast<float>(Pt.X)); MaxAlt = FMath::Max(MaxAlt, static_cast<float>(Pt.Y)); }
+		MaxT = FMath::Max(MaxT, 1.0f);
+		MaxAlt = FMath::Max(MaxAlt, 1.0f);
+		auto MapPt = [&](const FVector2D& Pt)
+		{
+			return FVector2d(ChartX + 3.0f + FMath::Clamp(static_cast<float>(Pt.X) / MaxT, 0.0f, 1.0f) * (ChartW - 6.0f),
+				ChartY + ChartH - 3.0f - FMath::Clamp(static_cast<float>(Pt.Y) / MaxAlt, 0.0f, 1.0f) * (ChartH - 6.0f));
+		};
+		// Target altitude reference line (Pad/target baseline).
+		const float TargetYPos = ChartY + ChartH - 3.0f - FMath::Clamp(static_cast<float>(A.TargetAltitudeM) / MaxAlt, 0.0f, 1.0f) * (ChartH - 6.0f);
+		P.Line(ChartX + 2.0f, TargetYPos, ChartX + ChartW - 2.0f, TargetYPos, FLinearColor(0.35f, 0.85f, 0.55f, 0.75f), 1.0f);
+		auto DrawSeries = [&](const TArray<FVector2D>& Points, const FLinearColor& Color, float Thickness)
+		{
+			TArray<FVector2d> Screen;
+			Screen.Reserve(Points.Num());
+			for (const FVector2D& Pt : Points) { Screen.Add(MapPt(Pt)); }
+			P.Polyline(Screen, Color, Thickness);
+		};
+		DrawSeries(A.CurrentProjectionAlt, VizAccentYellow, 1.2f);
+		DrawSeries(A.AltitudeProfile, VizAccentCyan, 1.8f);
+		// Mode-change markers (phase boundaries).
+		for (const FCosmVizEvent& Ev : A.ModeEvents)
+		{
+			const float EvT = static_cast<float>(FMath::Max(0.0, Ev.EpochSec - A.StartTimeSec));
+			if (EvT <= 0.0f || EvT > MaxT) { continue; }
+			const float Ex = ChartX + 3.0f + (EvT / MaxT) * (ChartW - 6.0f);
+			P.Line(Ex, ChartY + 2.0f, Ex, ChartY + ChartH - 2.0f, FLinearColor(0.55f, 0.65f, 0.85f, 0.45f), 1.0f);
+			P.TextAt(Ex + 2.0f, ChartY + 3.0f, Ev.Text, VizTextFaint, 7, false, 96.0f);
+		}
+		// Peak constraint markers.
+		auto PeakMarker = [&](double AbsEpoch, const FLinearColor& Color, const TCHAR* Label)
+		{
+			const float EvT = static_cast<float>(AbsEpoch > 0.0 ? AbsEpoch - A.StartTimeSec : 0.0);
+			if (EvT < 0.0f || EvT > MaxT) { return; }
+			const float Ex = ChartX + 3.0f + (EvT / MaxT) * (ChartW - 6.0f);
+			P.Box(Ex - 2.0f, ChartY + ChartH - 4.0f, 4.0f, 4.0f, Color);
+			P.TextAt(Ex + 3.0f, ChartY + ChartH - 12.0f, Label, Color, 7, true, 30.0f);
+		};
+		PeakMarker(A.MaxDynamicPressureTimeSec, VizAccentOrange, TEXT("Q"));
+		PeakMarker(A.MaxAccelerationTimeSec, VizAccentPurple, TEXT("G"));
+		P.TextAt(ChartX + 4.0f, ChartY + 3.0f, FString::Printf(TEXT("ALT max %s   T+%.0f s"),
+			*CosmDisplayUnits::FormatLength(MaxAlt, Units, 0), MaxT), VizTextFaint, 7, false, 220.0f);
+	}
+	Y += ChartH + 8.0f;
+
+	// Mode updates / planning log.
+	P.TextAt(12.0f, Y, TEXT("MODE UPDATES / PLANNING LOG"), VizAccentCyan, 8, true, P.W - 24.0f);
+	Y += 14.0f;
+	const int32 First = FMath::Max(0, A.ModeEvents.Num() - 6);
+	for (int32 I = First; I < A.ModeEvents.Num() && Y < P.H - 26.0f; ++I)
+	{
+		const FCosmVizEvent& Ev = A.ModeEvents[I];
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("T+%.1f s"), FMath::Max(0.0, Ev.EpochSec - A.StartTimeSec)), VizAccentGreen, 8, true, 64.0f);
+		P.TextAt(82.0f, Y, Ev.Text, VizTextDim, 8, false, P.W - 94.0f);
+		Y += 14.0f;
+	}
+	P.TextAt(12.0f, P.H - 18.0f,
+		TEXT("Pad reference: target orbit line + ideal thrust budget; current projection is ballistic, not a powered re-plan."),
+		VizTextFaint, 7, false, P.W - 24.0f);
 }
 
 void SCosmVizPanelWidget::SetCollapsedFromHost(bool bInCollapsed)

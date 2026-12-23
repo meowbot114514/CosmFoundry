@@ -81,6 +81,15 @@ namespace
 			|| S.Ascent->TargetAltitudeM < 0.0
 			|| !FMath::IsFinite(S.Ascent->MaxDynamicPressurePa) || !FMath::IsFinite(S.Ascent->MaxAccelerationG)
 			|| !FMath::IsFinite(S.Ascent->LastThrottle) || !FMath::IsFinite(S.Ascent->LastTelemetryTimeSec)
+			|| !FMath::IsFinite(S.Ascent->MaxDynamicPressureTimeSec) || !FMath::IsFinite(S.Ascent->MaxAccelerationTimeSec)
+			|| !FMath::IsFinite(S.Ascent->MaxAngleOfAttackDeg) || !FMath::IsFinite(S.Ascent->MaxAngleOfAttackTimeSec)
+			|| !FMath::IsFinite(S.Ascent->MaxQAlphaPaDeg) || !FMath::IsFinite(S.Ascent->MaxQAlphaTimeSec)
+			|| !FMath::IsFinite(S.Ascent->IdealDeltaVMps) || !FMath::IsFinite(S.Ascent->GravityLossMps)
+			|| !FMath::IsFinite(S.Ascent->DragLossMps) || !FMath::IsFinite(S.Ascent->SteeringLossMps)
+			|| !FMath::IsFinite(S.Ascent->LastLossTimeSec) || !FMath::IsFinite(S.Ascent->LastProfileSampleSec)
+			|| !FMath::IsFinite(S.Ascent->FinalPeriapsisAltM) || !FMath::IsFinite(S.Ascent->FinalApoapsisAltM)
+			|| !FMath::IsFinite(S.Ascent->FinalEccentricity) || !FMath::IsFinite(S.Ascent->OrbitAltitudeErrorM)
+			|| S.Ascent->AltitudeProfile.Num() > 2048 || S.Ascent->ModeEvents.Num() > 32
 			|| (S.Ascent->IsRunning() && (S.bAutoTransferActive || S.bNodeBurnActive || S.HasRunningScript()
 				|| S.bMissionMoonEnroute || S.bMissionReturnEnroute || S.bWarpToTargetActive || S.ActiveManeuverNode.bValid
 				|| (S.Landing && S.Landing->IsRunning()) || (S.Rendezvous && S.Rendezvous->IsRunning()))))) { return false; }

@@ -15,6 +15,7 @@ enum class ECosmVizPanel : uint8
 	Nav,
 	Rendezvous,
 	Autopilot,
+	Ascent,
 	Count
 };
 
@@ -28,6 +29,7 @@ inline const TCHAR* CosmVizPanelName(ECosmVizPanel Panel)
 	case ECosmVizPanel::Nav: return TEXT("FLIGHT & NAVIGATION");
 	case ECosmVizPanel::Rendezvous: return TEXT("RENDEZVOUS & DOCKING");
 	case ECosmVizPanel::Autopilot: return TEXT("AUTOPILOT");
+	case ECosmVizPanel::Ascent: return TEXT("ASCENT PERFORMANCE");
 	default: return TEXT("VISUALIZATION");
 	}
 }
@@ -42,6 +44,7 @@ inline const TCHAR* CosmVizPanelShortName(ECosmVizPanel Panel)
 	case ECosmVizPanel::Nav: return TEXT("NAV");
 	case ECosmVizPanel::Rendezvous: return TEXT("RENDEZVOUS");
 	case ECosmVizPanel::Autopilot: return TEXT("AUTOPILOT");
+	case ECosmVizPanel::Ascent: return TEXT("ASCENT");
 	default: return TEXT("VIZ");
 	}
 }
@@ -603,6 +606,50 @@ struct FCosmVizAutopilot
 	TArray<TPair<FString, bool>> Checks;
 };
 
+struct FCosmVizAscent
+{
+	bool bHasData = false;
+	bool bRunning = false;
+	bool bCompleted = false;
+	bool bFailed = false;
+	FString ModeLabel;
+	FString PhaseLabel;
+	FString Reason;
+	double TargetAltitudeM = 0.0;
+	double ElapsedSec = 0.0;
+	double StartTimeSec = 0.0;
+	double MaxQLimitPa = 42000.0;
+	double MaxGLimit = 4.0;
+	// Loss decomposition (m/s), integrated along the flight path.
+	double IdealDeltaVMps = 0.0;
+	double GravityLossMps = 0.0;
+	double DragLossMps = 0.0;
+	double SteeringLossMps = 0.0;
+	// Constraint peaks and times (universe seconds).
+	double MaxDynamicPressurePa = 0.0;
+	double MaxDynamicPressureTimeSec = 0.0;
+	double MaxAccelerationG = 0.0;
+	double MaxAccelerationTimeSec = 0.0;
+	double MaxAngleOfAttackDeg = 0.0;
+	double MaxAngleOfAttackTimeSec = 0.0;
+	double MaxQAlphaPaDeg = 0.0;
+	double MaxQAlphaTimeSec = 0.0;
+	bool bMaxQExceeded = false;
+	bool bMaxGExceeded = false;
+	// Final orbit vs target.
+	bool bHasFinalOrbit = false;
+	double FinalPeriapsisAltM = 0.0;
+	double FinalApoapsisAltM = 0.0;
+	double FinalEccentricity = 0.0;
+	double OrbitAltitudeErrorM = 0.0;
+	// X = elapsed seconds since start, Y = altitude m / speed m/s.
+	TArray<FVector2D> AltitudeProfile;
+	TArray<FVector2D> SpeedProfile;
+	/** Flown and current-solution (ballistic orbit projection) profiles use elapsed seconds. */
+	TArray<FVector2D> CurrentProjectionAlt;
+	TArray<FCosmVizEvent> ModeEvents;
+};
+
 struct FCosmVisualizationSnapshot
 {
 	bool bValid = false;
@@ -623,6 +670,7 @@ struct FCosmVisualizationSnapshot
 	FCosmVizNav Nav;
 	FCosmVizRendezvous Rendezvous;
 	FCosmVizAutopilot Autopilot;
+	FCosmVizAscent Ascent;
 	FCosmMapOverlayFlags Overlays;
 	FString TelemetryExportText;
 	int32 TelemetrySampleCount = 0;

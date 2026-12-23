@@ -95,5 +95,6 @@
 - [S18 飞行数据契约与任务状态机（Phase 0）](../Verification/S18_FLIGHT_CONTRACTS_2026-12-23.md)
 - [S19 规划器版本绑定与过期计划（Phase 2）](../Verification/S19_PLAN_VERSIONING_STALE_2026-12-23.md)
 - [S20 Phase 1 收尾：显示单位、数据新鲜度与时间游标](../Verification/S20_PHASE1_UNITS_VALIDITY_CURSOR_2026-12-23.md)
+- [S21 自动上升性能分析（Phase 3）](../Verification/S21_ASCENT_PERFORMANCE_2026-12-23.md)
 - [07 · Flight & Control 当前进度](../Modules/07_FlightControl/STATUS.md)
 - [游戏行为基线](../../Tests/Stage0Baseline.md)

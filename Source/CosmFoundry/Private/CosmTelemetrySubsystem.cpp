@@ -1982,6 +1982,81 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 		}
 	}
 
+	// ---------------------------------------------------------------- ascent performance
+	{
+		FCosmVizAscent& As = Out.Ascent;
+		if (State.Ascent)
+		{
+			const FCosmAscentTask& Task = *State.Ascent;
+			As.bHasData = true;
+			As.bRunning = Task.IsRunning();
+			As.bCompleted = Task.Phase == ECosmAscentPhase::Orbit;
+			As.bFailed = Task.Phase == ECosmAscentPhase::Failed || Task.Phase == ECosmAscentPhase::Cancelled;
+			static const TCHAR* AscentModeNames[] = { TEXT("VERTICAL"), TEXT("GRAVITY TURN"), TEXT("COAST"), TEXT("CIRCULARIZE") };
+			As.ModeLabel = AscentModeNames[FMath::Clamp(static_cast<int32>(Task.Mode), 0, 3)];
+			switch (Task.Phase)
+			{
+			case ECosmAscentPhase::Climb: As.PhaseLabel = TEXT("CLIMB"); break;
+			case ECosmAscentPhase::Insertion: As.PhaseLabel = TEXT("INSERTION"); break;
+			case ECosmAscentPhase::Orbit: As.PhaseLabel = TEXT("ORBIT"); break;
+			case ECosmAscentPhase::Failed: As.PhaseLabel = TEXT("FAILED"); break;
+			case ECosmAscentPhase::Cancelled: As.PhaseLabel = TEXT("CANCELLED"); break;
+			default: As.PhaseLabel = TEXT("?"); break;
+			}
+			As.Reason = Task.Reason;
+			As.TargetAltitudeM = Task.TargetAltitudeM;
+			As.StartTimeSec = Task.StartTimeSec;
+			As.ElapsedSec = FMath::Max(0.0, Now - Task.StartTimeSec);
+			As.MaxQLimitPa = 42000.0;
+			As.MaxGLimit = 4.0;
+			As.IdealDeltaVMps = Task.IdealDeltaVMps;
+			As.GravityLossMps = Task.GravityLossMps;
+			As.DragLossMps = Task.DragLossMps;
+			As.SteeringLossMps = Task.SteeringLossMps;
+			As.MaxDynamicPressurePa = Task.MaxDynamicPressurePa;
+			As.MaxDynamicPressureTimeSec = Task.MaxDynamicPressureTimeSec;
+			As.MaxAccelerationG = Task.MaxAccelerationG;
+			As.MaxAccelerationTimeSec = Task.MaxAccelerationTimeSec;
+			As.MaxAngleOfAttackDeg = Task.MaxAngleOfAttackDeg;
+			As.MaxAngleOfAttackTimeSec = Task.MaxAngleOfAttackTimeSec;
+			As.MaxQAlphaPaDeg = Task.MaxQAlphaPaDeg;
+			As.MaxQAlphaTimeSec = Task.MaxQAlphaTimeSec;
+			As.bMaxQExceeded = Task.MaxDynamicPressurePa > As.MaxQLimitPa;
+			As.bMaxGExceeded = Task.MaxAccelerationG > As.MaxGLimit + 1.0e-6;
+			As.bHasFinalOrbit = Task.bHasFinalOrbit;
+			As.FinalPeriapsisAltM = Task.FinalPeriapsisAltM;
+			As.FinalApoapsisAltM = Task.FinalApoapsisAltM;
+			As.FinalEccentricity = Task.FinalEccentricity;
+			As.OrbitAltitudeErrorM = Task.OrbitAltitudeErrorM;
+			As.AltitudeProfile = Task.AltitudeProfile;
+			As.SpeedProfile = Task.SpeedProfile;
+			for (const FCosmAscentModeChange& Ev : Task.ModeEvents)
+			{
+				FCosmVizEvent Item;
+				Item.EpochSec = Ev.EpochSec;
+				Item.Kind = TEXT("MODE");
+				Item.Text = Ev.Reason;
+				As.ModeEvents.Add(Item);
+			}
+			// Current solution: ballistic projection of the current osculating orbit.
+			// It is labelled as a projection in the UI; a full powered re-plan is not
+			// available in the current 1-D guidance implementation.
+			if (Task.IsRunning() && bElements)
+			{
+				const double Horizon = FMath::Clamp(Out.Orbit.PeriodSec > 0.0 ? Out.Orbit.PeriodSec : 600.0, 60.0, 1800.0);
+				for (int32 I = 0; I <= 24; ++I)
+				{
+					const double Dt = Horizon * I / 24.0;
+					CosmKepler::FOrbitalState St;
+					if (CosmKepler::SolveState(Elements, GM, Now + Dt, St))
+					{
+						As.CurrentProjectionAlt.Add(FVector2D(As.ElapsedSec + Dt, St.PosM.Size() - Body.SurfaceRadiusM));
+					}
+				}
+			}
+		}
+	}
+
 	Out.bValid = true;
 	Out.Validity = ECosmDataValidity::Valid;
 	Out.DataAgeSec = 0.0;

@@ -137,6 +137,16 @@ bool UCosmFlightControlSubsystem::StartAscent(AVessel& Ship, FString& Error)
 	Task.Mode = ECosmAscentGuidanceMode::Vertical;
 	Task.ModeStartTimeSec = Task.StartTimeSec;
 	Task.TargetAltitudeM = DefaultTargetAltitudeM(Body);
+	Task.LastLossTimeSec = Task.StartTimeSec;
+	Task.LastProfileSampleSec = -1.0;
+	Task.LastTelemetryTimeSec = -1.0e9;
+	{
+		FCosmAscentModeChange Event;
+		Event.EpochSec = Task.StartTimeSec;
+		Event.Mode = static_cast<uint8>(ECosmAscentGuidanceMode::Vertical);
+		Event.Reason = TEXT("liftoff");
+		Task.ModeEvents.Add(MoveTemp(Event));
+	}
 	Program.BumpStateVersion();
 	Ship.StopRcs();
 	Ship.SetSasMode(int32(ECosmVesselSasMode::Node));
@@ -154,6 +164,14 @@ void UCosmFlightControlSubsystem::FinishAscent(AVessel& Ship, FCosmAscentTask& T
 {
 	Task.Phase = Phase;
 	Task.Reason = Reason;
+	if (Task.ModeEvents.Num() < 32)
+	{
+		FCosmAscentModeChange Event;
+		Event.EpochSec = Ship.GetStateUniverseTimeSec();
+		Event.Mode = static_cast<uint8>(Task.Mode);
+		Event.Reason = FString(Reason);
+		Task.ModeEvents.Add(MoveTemp(Event));
+	}
 	if (FCosmVesselFlightState* State = States.Find(&Ship)) { State->BumpStateVersion(); }
 	Ship.SetAutomationCommand({});
 	Ship.CutThrottle();
@@ -216,6 +234,17 @@ void UCosmFlightControlSubsystem::AdvanceAscent(AVessel& Ship, FCosmAscentTask& 
 
 	const double TargetAltitudeM = Task.TargetAltitudeM > 0.0 ? Task.TargetAltitudeM : DefaultTargetAltitudeM(Body);
 	Task.TargetAltitudeM = TargetAltitudeM;
+	auto AddModeEvent = [&Task](double EpochSec, ECosmAscentGuidanceMode NewMode, const TCHAR* Why)
+	{
+		if (Task.ModeEvents.Num() < 32)
+		{
+			FCosmAscentModeChange Event;
+			Event.EpochSec = EpochSec;
+			Event.Mode = static_cast<uint8>(NewMode);
+			Event.Reason = Why;
+			Task.ModeEvents.Add(MoveTemp(Event));
+		}
+	};
 
 	// Orbit contract shared with the mission scripts: a low-eccentricity bound
 	// orbit whose periapsis clears the atmosphere and rails-safe band. While
@@ -231,6 +260,11 @@ void UCosmFlightControlSubsystem::AdvanceAscent(AVessel& Ship, FCosmAscentTask& 
 			&& Elements.Eccentricity < CircularizeMaxEccentricity);
 	if (bContractMet && bPlannerTargetMet)
 	{
+		Task.bHasFinalOrbit = true;
+		Task.FinalPeriapsisAltM = PeriapsisAltM;
+		Task.FinalApoapsisAltM = ApoapsisAltM;
+		Task.FinalEccentricity = Elements.Eccentricity;
+		Task.OrbitAltitudeErrorM = PeriapsisAltM - TargetAltitudeM;
 		FinishAscent(Ship, Task, ECosmAscentPhase::Orbit, TEXT("Parking orbit achieved"));
 		Ship.ToggleManual();
 		return;
@@ -325,6 +359,7 @@ void UCosmFlightControlSubsystem::AdvanceAscent(AVessel& Ship, FCosmAscentTask& 
 		{
 			Task.Mode = ECosmAscentGuidanceMode::GravityTurn;
 			Task.ModeStartTimeSec = NowSec;
+			AddModeEvent(NowSec, ECosmAscentGuidanceMode::GravityTurn, TEXT("pitch program"));
 		}
 	}
 	else if (Task.Mode == ECosmAscentGuidanceMode::GravityTurn)
@@ -344,6 +379,7 @@ void UCosmFlightControlSubsystem::AdvanceAscent(AVessel& Ship, FCosmAscentTask& 
 			Task.Mode = ECosmAscentGuidanceMode::Coast;
 			Task.ModeStartTimeSec = NowSec;
 			Task.Phase = ECosmAscentPhase::Insertion;
+			AddModeEvent(NowSec, ECosmAscentGuidanceMode::Coast, TEXT("apoapsis target reached"));
 			CommandDir = Tangent;
 			Throttle = 0.0;
 			UE_LOG(LogTemp, Display,
@@ -380,6 +416,7 @@ void UCosmFlightControlSubsystem::AdvanceAscent(AVessel& Ship, FCosmAscentTask& 
 		{
 			Task.Mode = ECosmAscentGuidanceMode::Circularize;
 			Task.ModeStartTimeSec = NowSec;
+			AddModeEvent(NowSec, ECosmAscentGuidanceMode::Circularize, TEXT("circularization burn"));
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmAscentDiag: %s circularize t=%.1f alt=%.1fkm vr=%.0f vt=%.0f apo=%.1fkm pe=%.1fkm tApo=%.0fs burn=%.0fs mass=%.0fkg stage=%d"),
 				*Ship.GetName(), NowSec - Task.StartTimeSec, AltitudeM / 1000.0, VerticalSpeedMps, TangentSpeedMps,
@@ -414,8 +451,59 @@ void UCosmFlightControlSubsystem::AdvanceAscent(AVessel& Ship, FCosmAscentTask& 
 	}
 
 	Task.LastThrottle = Throttle;
-	Task.MaxDynamicPressurePa = FMath::Max(Task.MaxDynamicPressurePa, DynamicPressurePa);
-	Task.MaxAccelerationG = FMath::Max(Task.MaxAccelerationG, FullAccelMps2 * Throttle / G0);
+	if (DynamicPressurePa >= Task.MaxDynamicPressurePa)
+	{
+		Task.MaxDynamicPressurePa = DynamicPressurePa;
+		Task.MaxDynamicPressureTimeSec = NowSec;
+	}
+	const double CurrentG = FullAccelMps2 * Throttle / G0;
+	if (CurrentG >= Task.MaxAccelerationG)
+	{
+		Task.MaxAccelerationG = CurrentG;
+		Task.MaxAccelerationTimeSec = NowSec;
+	}
+	const double AoADeg = FMath::Abs(Ship.IsOnRails() ? 0.0 : Ship.LastAero.AngleOfAttackDeg);
+	const double QAlpha = DynamicPressurePa * AoADeg;
+	if (AoADeg >= Task.MaxAngleOfAttackDeg)
+	{
+		Task.MaxAngleOfAttackDeg = AoADeg;
+		Task.MaxAngleOfAttackTimeSec = NowSec;
+	}
+	if (QAlpha >= Task.MaxQAlphaPaDeg)
+	{
+		Task.MaxQAlphaPaDeg = QAlpha;
+		Task.MaxQAlphaTimeSec = NowSec;
+	}
+
+	// Scalar loss decomposition along the flight path (definitions on FCosmAscentTask).
+	{
+		const double LossDt = FMath::Clamp(NowSec - Task.LastLossTimeSec, 0.0, 5.0);
+		if (Task.LastLossTimeSec > 0.0 && LossDt > 0.0)
+		{
+			const FVector UpDir = P / RadiusM;
+			const double SpeedMps = V.Size();
+			const double SinFlightPath = SpeedMps > 10.0
+				? FMath::Clamp((V | UpDir) / SpeedMps, -1.0, 1.0) : 1.0;
+			const double ThrustAccel = FullAccelMps2 * FMath::Clamp(Throttle, 0.0, 1.0);
+			const FVector VelocityDir = SpeedMps > 10.0 ? V / SpeedMps : UpDir;
+			const double CosAlpha = FMath::Clamp(CommandDir.GetSafeNormal() | VelocityDir, -1.0, 1.0);
+			const double DragAccel = Ship.IsOnRails() ? 0.0 : FMath::Max(0.0, Ship.LastAero.DragN) / MassKg;
+			Task.IdealDeltaVMps += ThrustAccel * LossDt;
+			Task.GravityLossMps += (GM / (RadiusM * RadiusM)) * SinFlightPath * LossDt;
+			Task.DragLossMps += DragAccel * LossDt;
+			Task.SteeringLossMps += ThrustAccel * (1.0 - CosAlpha) * LossDt;
+		}
+		Task.LastLossTimeSec = NowSec;
+	}
+
+	// Flown ascent profile, sampled once per simulated second (bounded for checkpoints).
+	if ((Task.AltitudeProfile.IsEmpty() || ElapsedSec - Task.LastProfileSampleSec >= 1.0)
+		&& Task.AltitudeProfile.Num() < 2048)
+	{
+		Task.AltitudeProfile.Add(FVector2D(ElapsedSec, AltitudeM));
+		Task.SpeedProfile.Add(FVector2D(ElapsedSec, V.Size()));
+		Task.LastProfileSampleSec = ElapsedSec;
+	}
 
 	// Periodic telemetry line so an ascent can be reconstructed from the log.
 	if (NowSec - Task.LastTelemetryTimeSec >= 10.0)

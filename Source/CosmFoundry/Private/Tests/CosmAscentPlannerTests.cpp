@@ -14,6 +14,9 @@
 #include "CosmFlightControlSubsystem.h"
 #include "CosmKepler.h"
 #include "CosmOrbitSubsystem.h"
+#include "CosmPlayerController.h"
+#include "CosmTelemetry.h"
+#include "CosmTelemetrySubsystem.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVabSubsystem.h"
 
@@ -279,6 +282,53 @@ bool FCosmAscentPlannerTest::RunTest(const FString& Parameters)
 			&& Vessel->GetTotalActiveFuelKg() < Flight->FuelOnPadKg);
 		TestTrue(TEXT("Ascent respected the MaxQ and 4 g load envelope"),
 			Task->MaxDynamicPressurePa < 48000.0 && Task->MaxAccelerationG < 4.10);
+
+		// Phase 3 performance analysis: losses, constraint timestamps, flown profile and planning log.
+		TestEqual(TEXT("Orbit altitude error is final periapsis minus the target altitude"), Task->OrbitAltitudeErrorM,
+			Task->FinalPeriapsisAltM - Task->TargetAltitudeM, 0.01);
+		TestTrue(TEXT("Final orbit snapshot matches the live orbit"),
+			Task->bHasFinalOrbit && FMath::IsNearlyEqual(Task->FinalPeriapsisAltM, PeriapsisAltM, 50.0)
+				&& FMath::IsNearlyEqual(Task->FinalApoapsisAltM, ApoapsisAltM, 50.0)
+				&& FMath::IsNearlyEqual(Task->FinalEccentricity, Elements.Eccentricity, 0.002));
+		TestTrue(TEXT("Loss decomposition accumulated positive thrust/gravity/steering losses"),
+			Task->IdealDeltaVMps > 5000.0 && Task->GravityLossMps > 500.0
+				&& Task->DragLossMps >= 0.0 && Task->SteeringLossMps > 1.0
+				&& FMath::IsFinite(Task->IdealDeltaVMps) && FMath::IsFinite(Task->GravityLossMps)
+				&& FMath::IsFinite(Task->DragLossMps) && FMath::IsFinite(Task->SteeringLossMps));
+		TestTrue(TEXT("Ideal thrust delta-v exceeds gravity losses"),
+			Task->IdealDeltaVMps > Task->GravityLossMps + 1000.0);
+		TestTrue(TEXT("Constraint peaks record timestamps inside the ascent"),
+			Task->MaxDynamicPressureTimeSec >= Task->StartTimeSec && Task->MaxDynamicPressureTimeSec <= NowSec
+				&& Task->MaxAccelerationTimeSec >= Task->StartTimeSec && Task->MaxAccelerationTimeSec <= NowSec
+				&& Task->MaxAngleOfAttackTimeSec >= Task->StartTimeSec && Task->MaxAngleOfAttackTimeSec <= NowSec
+				&& Task->MaxQAlphaTimeSec >= Task->StartTimeSec && Task->MaxQAlphaTimeSec <= NowSec
+				&& Task->MaxAngleOfAttackDeg >= 0.0 && Task->MaxQAlphaPaDeg >= 0.0);
+		TestTrue(TEXT("Flown altitude/speed profile recorded once per simulated second"),
+			Task->AltitudeProfile.Num() >= 10 && Task->AltitudeProfile.Num() == Task->SpeedProfile.Num()
+				&& Task->AltitudeProfile.Num() <= 2048
+				&& Task->AltitudeProfile.Last().Y > 50000.0 && Task->SpeedProfile.Last().Y > 1000.0);
+		TestTrue(TEXT("Guidance mode updates were logged in order"),
+			Task->ModeEvents.Num() >= 4
+				&& Task->ModeEvents[0].EpochSec <= Task->ModeEvents.Last().EpochSec
+				&& Task->ModeEvents[0].Reason == TEXT("liftoff"));
+		if (UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(&Controller))
+		{
+			const FCosmVisualizationSnapshot Snap = Telemetry->BuildSnapshot(Controller);
+			TestTrue(TEXT("Snapshot carries ascent performance data"),
+				Snap.Ascent.bHasData && !Snap.Ascent.bRunning && Snap.Ascent.bCompleted
+					&& Snap.Ascent.bHasFinalOrbit && Snap.Ascent.AltitudeProfile.Num() == Task->AltitudeProfile.Num()
+					&& Snap.Ascent.ModeEvents.Num() == Task->ModeEvents.Num()
+					&& FMath::IsNearlyEqual(Snap.Ascent.IdealDeltaVMps, Task->IdealDeltaVMps, 0.01)
+					&& Snap.Ascent.ModeLabel == TEXT("CIRCULARIZE"));
+		}
+		UE_LOG(LogTemp, Display,
+			TEXT("CosmAscentPerf: ideal=%.0f gravity=%.0f drag=%.0f steering=%.0f maxQ=%.1f@%.1fs maxG=%.2f@%.1fs maxAoA=%.1f@%.1fs qAlpha=%.0f@%.1fs profile=%d modeEvents=%d finalPe=%.1fkm err=%.1fm"),
+			Task->IdealDeltaVMps, Task->GravityLossMps, Task->DragLossMps, Task->SteeringLossMps,
+			Task->MaxDynamicPressurePa / 1000.0, Task->MaxDynamicPressureTimeSec - Task->StartTimeSec,
+			Task->MaxAccelerationG, Task->MaxAccelerationTimeSec - Task->StartTimeSec,
+			Task->MaxAngleOfAttackDeg, Task->MaxAngleOfAttackTimeSec - Task->StartTimeSec,
+			Task->MaxQAlphaPaDeg, Task->MaxQAlphaTimeSec - Task->StartTimeSec,
+			Task->AltitudeProfile.Num(), Task->ModeEvents.Num(), Task->FinalPeriapsisAltM / 1000.0, Task->OrbitAltitudeErrorM);
 		Controller.CosmWarp(0);
 		return true;
 	}, 200.0);

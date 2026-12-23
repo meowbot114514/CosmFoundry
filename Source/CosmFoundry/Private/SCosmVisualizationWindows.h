@@ -146,6 +146,7 @@ private:
 	void PaintNav(FCosmVizPaint& P, const FCosmVisualizationSnapshot& S) const;
 	void PaintRendezvous(FCosmVizPaint& P, const FCosmVisualizationSnapshot& S) const;
 	void PaintAutopilot(FCosmVizPaint& P, const FCosmVisualizationSnapshot& S) const;
+	void PaintAscent(FCosmVizPaint& P, const FCosmVisualizationSnapshot& S) const;
 	void PaintOverlayChips(FCosmVizPaint& P, float X, float Y, const TArray<ECosmMapOverlay>& Overlays) const;
 
 	TWeakObjectPtr<ACosmPlayerController> Controller;

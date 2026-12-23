@@ -176,8 +176,9 @@ bool FCosmVizWindowsTest::RunTest(const FString& Parameters)
 			Controller.OpenVisualizationPanel(Panel);
 			TestTrue(*FString::Printf(TEXT("Panel %s opens"), CosmVizPanelShortName(Panel)), Controller.IsVisualizationPanelOpen(Panel));
 		}
-		TestEqual(TEXT("All six independent panels are open at once"), Controller.GetOpenVisualizationPanelCount(), 6);
-		TestTrue(TEXT("Six panels are reported independently"), Controller.IsVisualizationOpen());
+		TestEqual(TEXT("All independent panels are open at once"), Controller.GetOpenVisualizationPanelCount(),
+			static_cast<int32>(ECosmVizPanel::Count));
+		TestTrue(TEXT("Panels are reported independently"), Controller.IsVisualizationOpen());
 
 		// Positions / collapsed state persist through the controller API.
 		Controller.SetVisualizationPanelPosition(ECosmVizPanel::Vessel, FVector2D(44.0, 130.0));
@@ -198,7 +199,8 @@ bool FCosmVizWindowsTest::RunTest(const FString& Parameters)
 
 		Controller.CloseVisualizationPanel(ECosmVizPanel::Maneuver);
 		TestFalse(TEXT("A closed panel reports closed"), Controller.IsVisualizationPanelOpen(ECosmVizPanel::Maneuver));
-		TestEqual(TEXT("Five panels remain open"), Controller.GetOpenVisualizationPanelCount(), 5);
+		TestEqual(TEXT("Remaining panels stay open"), Controller.GetOpenVisualizationPanelCount(),
+			static_cast<int32>(ECosmVizPanel::Count) - 1);
 		Controller.CloseAllVisualizationPanels();
 		TestEqual(TEXT("Close all closes every panel"), Controller.GetOpenVisualizationPanelCount(), 0);
 		Controller.ToggleVisualizationHub();

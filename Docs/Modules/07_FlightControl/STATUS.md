@@ -8,6 +8,7 @@
 - 统一飞行数据契约与任务状态机（Phase 0，S18）：`CosmFlightContracts.h` 提供 `FlightStateSnapshot`/`PlanningRequest`/`PlanCandidate`/`PredictionResult`/`ExecutionReport`、参数与坐标系字典、`FCosmTaskStateMachine` 与版本关联校验；`FCosmFlightState.StateVersion`、自动转移/节点燃烧/上升递增；遥测样本追加 `state_version`、summary 写入 `contract_schema`/`model_version`。见 [S18 验证](../../Verification/S18_FLIGHT_CONTRACTS_2026-12-23.md)。
 - 规划器版本绑定与过期计划（Phase 2，S19）：`FCosmTransferCandidate` 携带 `PlanId/PlanVersion/SourceStateVersion/bStale`；状态版本变化或中止后旧候选标 `STALE` 并禁用启动/跃迁；求解失败保留旧候选并标记过期；PLAN 窗口顶部显示 `plan vN` 与 `STALE - REPLAN`。见 [S19 验证](../../Verification/S19_PLAN_VERSIONING_STALE_2026-12-23.md)。
 - Phase 1 可视化收尾（S20）：`UNITS: KM|SI m` 显示偏好持久化（内部仍 SI）；六窗口标题栏有效性/数据年龄徽标；`ORBIT` 高度剖面可拖拽时间游标（过去取遥测环、未来取轨道预测，±300 s）并同步 2D `CURSOR` 与 3D `TIME CURSOR` 标记。见 [S20 验证](../../Verification/S20_PHASE1_UNITS_VALIDITY_CURSOR_2026-12-23.md)。
+- 自动上升性能分析（Phase 3，S21）：`FCosmAscentTask` 增加理想推力/重力/阻力/转向损失积分、MaxQ/MaxG/MaxAoA/qα 峰值与时间、1 Hz 高度/速度剖面、模式更新日志与最终轨道误差；新增第七个窗口 `ASCENT PERFORMANCE`（损失分解、约束峰值表、Flown/Current projection/Target 剖面图与规划日志）。见 [S21 验证](../../Verification/S21_ASCENT_PERFORMANCE_2026-12-23.md)。
 
 - 油门/姿态/分级/切断输入。
 - 舱内程序音效随实际推力、分级、首次接地变化。分级提示显示当前级及全船推进剂，菜单音量或 `cosm.FlightSound 0` 可静音。
