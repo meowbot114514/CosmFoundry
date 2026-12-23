@@ -53,7 +53,7 @@ namespace CosmEva
 
 	static FVector Spin(const AVessel& Ship)
 	{
-		return Ship.GetActorQuat().RotateVector(Ship.CaptureSteeringState().ManualAngularVelocityLocalRad);
+		return Ship.GetPhysicsAttitude().RotateVector(Ship.CaptureSteeringState().ManualAngularVelocityLocalRad);
 	}
 }
 
@@ -143,11 +143,11 @@ bool ACosmEvaCharacter::InitializeAtHatch(AVessel& Ship, const FCosmBodyInfo& Bo
 	if (!Bounds.IsValid) { return false; }
 
 	const FVector ShipRelM = Motion.PositionM;
-	const FQuat Orientation = Ship.GetActorQuat();
+	const FQuat Orientation = Ship.GetPhysicsAttitude();
 	const FVector CentreM = Bounds.GetCenter() * 0.01;
 	const FVector ExtentM = Bounds.GetExtent() * 0.01;
 	const double RadiusM = Capsule->GetUnscaledCapsuleRadius() * 0.01;
-	SurfaceUp = bOrbital ? Ship.GetActorUpVector() : ShipRelM.GetSafeNormal();
+	SurfaceUp = bOrbital ? Ship.GetPhysicsUpVector() : ShipRelM.GetSafeNormal();
 	for (const FVector& Side : {FVector::RightVector, -FVector::RightVector, FVector::ForwardVector, -FVector::ForwardVector})
 	{
 		const FVector Out = Orientation.RotateVector(Side);
@@ -193,7 +193,7 @@ bool ACosmEvaCharacter::SampleHatch(CosmEva::FMotion& Hatch) const
 	if (!Ship || Ship->HasImpactDamage() || !Orbit || !Orbit->GetBodyInfoAtTime(SurfaceBody, EpochSec, Body)
 		|| !CosmEva::SampleShip(*Ship, Body, !bOrbital, Hatch)) { return false; }
 
-	const FVector LeverM = Ship->GetActorQuat().RotateVector(HatchLocalM);
+	const FVector LeverM = Ship->GetPhysicsAttitude().RotateVector(HatchLocalM);
 	Hatch.PositionM += LeverM;
 	Hatch.VelocityMps = CosmEva::VelocityAtHatch(Hatch.VelocityMps, CosmEva::Spin(*Ship), LeverM);
 	return true;

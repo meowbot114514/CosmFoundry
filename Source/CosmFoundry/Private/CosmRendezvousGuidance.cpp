@@ -22,7 +22,7 @@ namespace
 		{
 			for (const auto& B : TargetPorts)
 			{
-				const double D = (Separation + Target.GetActorQuat().RotateVector(B.PositionLocalM) - Ship.GetActorQuat().RotateVector(A.PositionLocalM)).SizeSquared();
+				const double D = (Separation + Target.GetPhysicsAttitude().RotateVector(B.PositionLocalM) - Ship.GetPhysicsAttitude().RotateVector(A.PositionLocalM)).SizeSquared();
 				if (A.Size == B.Size && D < Best) { Best = D; Task.Port = A.PartIndex; Task.TargetPort = B.PartIndex; }
 			}
 		}
@@ -229,9 +229,9 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 			Fail(TEXT("A selected docking port is no longer attached"));
 			return;
 		}
-		const FVector Face = Target->GetActorQuat().RotateVector(B.NormalLocal);
-		const FVector PortDelta = Separation + Target->GetActorQuat().RotateVector(B.PositionLocalM) - Ship.GetActorQuat().RotateVector(A.PositionLocalM);
-		const double Alignment = Ship.GetActorQuat().RotateVector(A.NormalLocal) | -Face;
+		const FVector Face = Target->GetPhysicsAttitude().RotateVector(B.NormalLocal);
+		const FVector PortDelta = Separation + Target->GetPhysicsAttitude().RotateVector(B.PositionLocalM) - Ship.GetPhysicsAttitude().RotateVector(A.PositionLocalM);
+		const double Alignment = Ship.GetPhysicsAttitude().RotateVector(A.NormalLocal) | -Face;
 		const double StandOff = FMath::Max(4.0, A.PositionLocalM.Size() + B.PositionLocalM.Size() + 2.0);
 		const FVector Approach = PortDelta + StandOff * Face;
 		if (Task.Phase == ECosmRendezvousPhase::Approach && Approach.Size() < 0.6 && Alignment > 0.998 && RelativeVelocity.Size() < 0.35) { Task.Phase = ECosmRendezvousPhase::Closing; }
@@ -270,7 +270,7 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 		Ship.CutThrottle();
 		if (Delta.IsNearlyZero(0.01)) { return; }
 		if (Thrust > 0.0 && Ship.RequestRcsPulse(
-			Ship.GetActorQuat().UnrotateVector(Dir) * FMath::Min(1.0, Delta.Size() / Thrust), 0.18, true))
+			Ship.GetPhysicsAttitude().UnrotateVector(Dir) * FMath::Min(1.0, Delta.Size() / Thrust), 0.18, true))
 		{
 			return;
 		}
@@ -281,7 +281,7 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 		}
 	}
 	if (MainAccel <= 0.0) { Fail(TEXT("Propellant depleted during relative approach")); return; }
-	const double Alignment = Ship.GetActorUpVector() | Dir;
+	const double Alignment = Ship.GetPhysicsUpVector() | Dir;
 	if (Ship.GetSasMode() != ECosmVesselSasMode::Node) { Ship.SetSasMode(int32(ECosmVesselSasMode::Node)); }
 	Ship.SetAutomationCommand({Dir, 0.0f, Alignment > 0.97 ? FMath::Min(1.0, Delta.Size() / MainAccel) : 0.0});
 }

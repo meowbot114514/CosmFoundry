@@ -1348,7 +1348,7 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 			: (!State.NodeBurnDirection.IsNearlyZero() ? State.NodeBurnDirection : FVector::ZeroVector);
 		if (!DesiredDir.IsNearlyZero())
 		{
-			const FVector Nose = Vessel->GetActorUpVector().GetSafeNormal();
+			const FVector Nose = Vessel->GetPhysicsUpVector().GetSafeNormal();
 			Mn.bHasAttitudeError = true;
 			Mn.AttitudeErrorDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Nose | DesiredDir, -1.0, 1.0)));
 		}
@@ -1826,8 +1826,8 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 				else
 				{
 					// Best matching pair: same size, closest port faces.
-					const FQuat ShipQ = Vessel->GetActorQuat();
-					const FQuat TargetQ = Target->GetActorQuat();
+					const FQuat ShipQ = Vessel->GetPhysicsAttitude();
+					const FQuat TargetQ = Target->GetPhysicsAttitude();
 					double Best = TNumericLimits<double>::Max();
 					for (int32 A = 0; A < ShipPorts.Num(); ++A)
 					{
@@ -1847,8 +1847,8 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 					Rv.bHasPortPair = true;
 					const FCosmDockingPort& ShipPort = ShipPorts[ShipPortIndex];
 					const FCosmDockingPort& TargetPort = TargetPorts[TargetPortIndex];
-					const FQuat ShipQ = Vessel->GetActorQuat();
-					const FQuat TargetQ = Target->GetActorQuat();
+					const FQuat ShipQ = Vessel->GetPhysicsAttitude();
+					const FQuat TargetQ = Target->GetPhysicsAttitude();
 					Rv.ShipPortText = FString::Printf(TEXT("#%d %s"), ShipPortIndex, *ShipPort.Size.ToString());
 					Rv.TargetPortText = FString::Printf(TEXT("#%d %s"), TargetPortIndex, *TargetPort.Size.ToString());
 					const FVector ShipPortOffset = ShipQ.RotateVector(ShipPort.PositionLocalM);
@@ -1965,7 +1965,7 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 		Ap.CommandThrottle = Cmd.ThrottleTarget.IsSet() ? *Cmd.ThrottleTarget : -1.0;
 		if (!Cmd.GuidanceDirection.IsNearlyZero())
 		{
-			const FVector Nose = Vessel->GetActorUpVector().GetSafeNormal();
+			const FVector Nose = Vessel->GetPhysicsUpVector().GetSafeNormal();
 			Ap.bHasAttitude = true;
 			Ap.AttitudeErrorDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
 				Nose | Cmd.GuidanceDirection.GetSafeNormal(), -1.0, 1.0)));

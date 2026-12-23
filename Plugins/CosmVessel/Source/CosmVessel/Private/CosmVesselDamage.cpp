@@ -78,7 +78,7 @@ void AVessel::DumpSurvivorState(const TCHAR* Context) const
 		AeroParts.Num(), LegTipLocalM.Num(), GetTotalActiveFuelKg(), CurrentStage,
 		IsOnRails() ? 1 : 0, IsManualControlOverride() ? 1 : 0,
 		bLandedSleep ? 1 : 0, 0,
-		ManualRelVelMps.Size(), AccelLocal.X, AccelLocal.Y, AccelLocal.Z, GravityMps2);
+		ManualBodyState.LinearVelocityMps.Size(), AccelLocal.X, AccelLocal.Y, AccelLocal.Z, GravityMps2);
 }
 void AVessel::ComputeSectionLoadsInternal(bool bImpact, const FVector& ImpactAccelLocalMps2,
 	TArray<CosmStructure::FCosmSectionLoad>& OutLoads,
@@ -282,7 +282,7 @@ void AVessel::DumpShadowSectionLoads(const TCHAR* Context) const
 	CosmStructure::FCosmLoadState LegacyState;
 	LegacyState.LinearAccelLocalMps2 = FVector(
 		0.0, 0.0, LastAppliedThrustN / FMath::Max(GetWetMassKg(), 1.0));
-	LegacyState.AngularVelocityLocalRad = ManualAngularVelocityLocalRad;
+	LegacyState.AngularVelocityLocalRad = ManualBodyState.AngularVelocityLocalRadPerSec;
 	LegacyState.AngularAccelLocalRadPerSec2 = FVector(
 		LastAttitudeTorqueLocalNm.X / FMath::Max(InertiaDiagonalLocalKgM2.X, 1.0),
 		LastAttitudeTorqueLocalNm.Y / FMath::Max(InertiaDiagonalLocalKgM2.Y, 1.0),
@@ -371,7 +371,7 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmFractureTrigger %s overheated=%d temp=%.0f limit=%.0f shield=%.2f flux=%.0f impactAccel=%.2f speed=%.2f throttle=%.2f thrust=%.0f mass=%.1f stage=%d parts=%d"),
 		*GetName(), bOverheated ? 1 : 0, HeatTempK, HullMaxTemperatureK, HeatShieldCoverage,
-		HeatFluxWm2, ImpactAccelLocalMps2.Size(), ManualRelVelMps.Size(),
+		HeatFluxWm2, ImpactAccelLocalMps2.Size(), ManualBodyState.LinearVelocityMps.Size(),
 		Throttle, LastAppliedThrustN, GetWetMassKg(), CurrentStage,
 		VesselDefinition ? VesselDefinition->Parts.Num() : 0);
 	if (!VesselDefinition || !StructureGraph.IsValid() || IsDocked())
@@ -742,10 +742,10 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 	CosmStructure::FCosmMomentumSum MassBefore;
 	// Audit in a translating, non-rotating frame centred on the original wet COM.
 	// Orbital speed must not dilute the error denominator.
-	const FQuat Attitude = GetActorQuat();
+	const FQuat Attitude = GetPhysicsAttitude();
 	const FVector OriginalCenter = CenterOfMassLocalM;
-	const FVector ReferenceV = Frame.UniVelMps + ManualRelVelMps;
-	const FVector Spin = ManualAngularVelocityLocalRad;
+	const FVector ReferenceV = Frame.UniVelMps + ManualBodyState.LinearVelocityMps;
+	const FVector Spin = ManualBodyState.AngularVelocityLocalRadPerSec;
 	const FVector AngularBefore = InertiaTensorLocalKgM2.Multiply(Spin);
 	FVector AngularAfter = FVector::ZeroVector;
 	double MomentumScale = 0.0;
@@ -766,7 +766,8 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 			UVesselDefinition* ChildDefinition = CosmVesselAssembler::BuildSubVesselDefinition(
 				*VesselDefinition, Group, World, ChildMinStage);
 			if (!ChildDefinition) { CleanupDetached(); return; }
-			const FTransform SpawnTransform = GetActorTransform();
+			FTransform SpawnTransform = GetActorTransform();
+			SpawnTransform.SetRotation(GetPhysicsAttitude());
 			Child = World->SpawnActorDeferred<AVessel>(
 				AVessel::StaticClass(), SpawnTransform, this, nullptr,
 				ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -801,7 +802,7 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 			const FVector ChildArm = Child->CenterOfMassLocalM - OriginalCenter;
 			const FVector ChildRelV = Attitude.RotateVector(FVector::CrossProduct(Spin, ChildArm));
 			Child->InitializeInUniverse(UniPosM, UniVelMps + ChildRelV, LastStateUniverseTimeSec);
-			Child->ManualAngularVelocityLocalRad = Spin;
+			Child->ManualBodyState.AngularVelocityLocalRadPerSec = Spin;
 			DetachedVessels.Add(Child);
 			const double ChildMassKg = Child->GetWetMassKg();
 			const FVector ChildActualV = FVector::CrossProduct(Spin, ChildArm);
@@ -868,11 +869,11 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 	BuildModularAssembly();
 	const FVector SurvivorArm = CenterOfMassLocalM - OriginalCenter;
 	const FVector DeltaV = FVector::CrossProduct(Spin, SurvivorArm);
-	ManualRelVelMps += Attitude.RotateVector(DeltaV);
-	UniVelMps = ManualRelVelMps;
+	ManualBodyState.LinearVelocityMps += Attitude.RotateVector(DeltaV);
+	UniVelMps = ManualBodyState.LinearVelocityMps;
 	MassAfter.AddPiece(GetWetMassKg(), DeltaV);
 	MomentumScale += GetWetMassKg() * DeltaV.Size();
-	AngularAfter += InertiaTensorLocalKgM2.Multiply(ManualAngularVelocityLocalRad)
+	AngularAfter += InertiaTensorLocalKgM2.Multiply(ManualBodyState.AngularVelocityLocalRadPerSec)
 		+ FVector::CrossProduct(SurvivorArm, GetWetMassKg() * DeltaV);
 	const double MassError = FMath::Abs(MassBefore.MassKg - MassAfter.MassKg) / FMath::Max(1.0, MassBefore.MassKg);
 	const double LinearError = MassAfter.MomentumKgmps.Size() / FMath::Max(1.0, MomentumScale);
@@ -934,7 +935,9 @@ bool AVessel::JettisonFairings()
 		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[Index];
 		UStaticMesh* Mesh = CosmVesselAssembler::GetPartMesh(*Instance.Part);
 		if (!Mesh) { continue; }
-		const FTransform Transform = Instance.RelTransform * GetActorTransform();
+		FTransform ParentTransform = GetActorTransform();
+		ParentTransform.SetRotation(GetPhysicsAttitude());
+		const FTransform Transform = Instance.RelTransform * ParentTransform;
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		ACosmDebris* Debris = World->SpawnActor<ACosmDebris>(ACosmDebris::StaticClass(), Transform, Params);
@@ -944,14 +947,14 @@ bool AVessel::JettisonFairings()
 			return false;
 		}
 		// The two halves leave sideways, never along the stack axis.
-		const FVector OffsetM = GetActorQuat().RotateVector(Instance.RelTransform.GetLocation() / 100.0);
+		const FVector OffsetM = GetPhysicsAttitude().RotateVector(Instance.RelTransform.GetLocation() / 100.0);
 		const FVector Radial = FVector(OffsetM.X, OffsetM.Y, 0.0).GetSafeNormal();
 		const FVector SideDir = Radial.IsNearlyZero() ? GetActorRightVector() : Radial;
 		const FVector SeparationMps = SideDir * 4.0
-			+ FVector::CrossProduct(GetActorQuat().RotateVector(ManualAngularVelocityLocalRad), OffsetM);
+			+ FVector::CrossProduct(GetPhysicsAttitude().RotateVector(ManualBodyState.AngularVelocityLocalRadPerSec), OffsetM);
 		const double MassKg = FMath::Max(Instance.Part->Physics.DryMassKg, 0.1);
 		Debris->InitDebris(ManualBody, Transform, UniPosM + OffsetM,
-			(bHaveFrame ? Frame.UniVelMps : FVector::ZeroVector) + ManualRelVelMps + SeparationMps, Mesh, nullptr,
+			(bHaveFrame ? Frame.UniVelMps : FVector::ZeroVector) + ManualBodyState.LinearVelocityMps + SeparationMps, Mesh, nullptr,
 			Transform.GetScale3D(), MassKg);
 		Spawned.Add(Debris);
 	}

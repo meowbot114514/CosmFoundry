@@ -360,7 +360,7 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 	if (State.bNodeBurnAligning)
 	{
 		Vessel.SetAutomationCommand({State.NodeBurnDirection, 0.0f});
-		const double Alignment = FVector::DotProduct(Vessel.GetActorUpVector(), State.NodeBurnDirection);
+		const double Alignment = FVector::DotProduct(Vessel.GetPhysicsUpVector(), State.NodeBurnDirection);
 		if (Alignment < FMath::Cos(FMath::DegreesToRadians(5.0)))
 		{
 			// A stalled alignment is otherwise silent until the scenario times out.

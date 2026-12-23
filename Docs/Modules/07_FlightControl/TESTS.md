@@ -38,6 +38,7 @@
 | FLT-A26 | `TransferPlannerWindow` / `TransferCaptureProfiles` / `VisualizationWindows` / `AscentPlanner` | 执行报告（`auto-transfer[...]`/`node-burn`、START/NODE/BURN/COMPLETE/ABORTED、delta_v 与 arrival_pe/ap/e 偏差、`ActualStateVersion`）；`Nav.Explanation`（WHY/PLAN/CONSTRAINTS/NEXT/ABORT IF）；事件 CSV `mass_kg/fuel_kg`；快照 `Uncertainty` 与 `ORBIT` 包络 sparkline | PASS（2026-12-23） |
 | FLT-A27 | `CosmFoundry.Flight.PorkchopPlot` | Porkchop 兄弟体网格（10×6、唯一 TOTAL dV 指标与模型假设、最优格、逐格指标一致性）、确定性、取消/超时/失败、控制器选项钳制与缓存、规划 JSON 导出（schema/candidates/uncertainty/execution/porkchop/explanation） | PASS（2026-12-23） |
 | FLT-A28 | `CosmFoundry.Flight.VisualizationWindows`（布局预设） | 命名可视化预设保存/恢复/删除（七窗口位置/折叠、8 overlay、显示单位）、未知/空名拒绝 | PASS（2026-12-23） |
+| FLT-A29 | `CosmFoundry.Vessel.FixedStepClock` / `RigidBodyState` / `FixedStepFrameRateIndependence` / `RigidBodyLegacyParity` | 1/120 s 固定步累加与余量 alpha、30/60/144/240 FPS 同模拟时间轨迹一致、半隐式平动/RK4 陀螺转动守恒、局部冲量、与旧 `FCosmVesselDynamics` 一致；S24 全量回归与 ManualScale 性能见 [S24 验证](../../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md) | PASS（2026-12-23，编辑器 184/184、Baseline+Flight 65/65、RenderedGame 3/3、ManualScale 1/1） |
 
 2026-12-10 在 Win64 Development Editor 构建上复跑。编辑器 81/81，游戏行为与飞行 40/40，离屏渲染 5/5，自定义部件 2/2。独立进程保存与重启续飞各 1/1，Dustmoon 转移冒烟测试通过。命令和各场景的初始条件见[游戏行为基线](../../../Tests/Stage0Baseline.md)。
 
