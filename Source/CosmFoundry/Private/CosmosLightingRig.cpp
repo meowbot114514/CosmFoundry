@@ -34,7 +34,7 @@ ACosmosLightingRig::ACosmosLightingRig()
 	SkyLight->SetupAttachment(Root);
 	SkyLight->SetMobility(EComponentMobility::Movable);
 	SkyLight->bRealTimeCapture = true;
-	SkyLight->SetIntensity(BaseSkyIntensity);
+	SkyLight->SetIntensity(BaseSkyIntensity * SkyModulation);
 
 	Atmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Atmosphere"));
 	Atmosphere->SetupAttachment(Root);
@@ -78,7 +78,7 @@ void ACosmosLightingRig::SetSkyIntensity(float InIntensity)
 	BaseSkyIntensity = FMath::Max(InIntensity, 0.0f);
 	if (SkyLight)
 	{
-		SkyLight->SetIntensity(BaseSkyIntensity);
+		SkyLight->SetIntensity(BaseSkyIntensity * SkyModulation);
 	}
 }
 
@@ -114,7 +114,9 @@ void ACosmosLightingRig::Apply(const FCosmLightingState& State)
 		// day/night cycle and an eclipse.
 		const float NightScale = FMath::Lerp(1.0f, 0.25f, FMath::Clamp(State.NightFactor, 0.0, 1.0));
 		const float EclipseScale = FMath::Clamp(1.0 - 0.7 * State.EclipseFraction, 0.0, 1.0);
-		SkyLight->SetIntensity(BaseSkyIntensity * NightScale * EclipseScale);
+		// Altitude updates arrive independently of the lighting clock.
+		SkyModulation = NightScale * EclipseScale;
+		SkyLight->SetIntensity(BaseSkyIntensity * SkyModulation);
 	}
 
 }

@@ -19,7 +19,7 @@
 namespace
 {
 	constexpr uint32 HexFormatVersion = 6;
-	constexpr uint32 SurfaceShadingVersion = 5;
+	constexpr uint32 SurfaceShadingVersion = 6;
 
 	FString SanitizeAssetName(const FString& Name)
 	{

@@ -3,6 +3,8 @@
 #include "CosmGameplayScenario.h"
 #include "CosmBodyRotation.h"
 #include "CosmObserverPawn.h"
+#include "CosmosLightingRig.h"
+#include "Components/SkyLightComponent.h"
 #include "Camera/CameraComponent.h"
 #include "CosmPlanetShellComponent.h"
 #include "CosmGlobalSurfaceMap.h"
@@ -249,6 +251,188 @@ bool FCosmObserverAnchor::RunTest(const FString& Parameters)
 			return true;
 		}, 60.0);
 	}
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSurfaceAudit, "CosmFoundry.Rendered.SurfaceAudit", GameplayFlags)
+bool FCosmSurfaceAudit::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender()) { return true; }
+	auto* Scenario = new FGameplayScenario(*this);
+	for (bool Moon : {false, true})
+	{
+		auto Data = MakeShared<FLandingScenarioState>();
+		Scenario->AddStep(TEXT("select sunlit coastal relief or lunar rim"), [this, Data, Moon](ACosmPlayerController& PC)
+		{
+			const FName Name = Moon ? FName(TEXT("Dustmoon")) : FName(HomeBodyName);
+			if (!SetUpDescent(*this, PC, Name, 3000, 0, FVector::ZeroVector, *Data)) { return true; }
+			auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+			const FVector Sun = Planet->GetActorQuat().UnrotateVector(-Data->Body.UniPosM.GetSafeNormal());
+			const double R = Planet->GetRadiusMeters();
+			const double Sea = Planet->GetPlanetDefinition()->SeaLevelMeters;
+			double Best = -1;
+			for (int32 I = 0; I < 8192; ++I)
+			{
+				const FVector D = FVector(FMath::Cos(I*2.4), FMath::Sin(I*2.4), I/2048.0-2).GetSafeNormal();
+				if ((D | Sun) < 0.4) { continue; }
+				const double H = Planet->GetHeightAtDirMeters(D);
+				if (!Moon && (H < Sea + 30 || H > Sea + 350)) { continue; }
+				FVector X, Y;
+				D.FindBestAxisVectors(X, Y);
+				const double Drop = H - Planet->GetHeightAtDirMeters((D + X * (1000/R)).GetSafeNormal());
+				const double Back = H - Planet->GetHeightAtDirMeters((D - X * (1000/R)).GetSafeNormal());
+				const double Score = Moon ? Drop + Back : Drop;
+				if (Score > Best) { Best = Score; Data->Site = D; }
+			}
+			if (!TestTrue(TEXT("Relief fixture"), Best > 0)) { return true; }
+			IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, PC.GetWorld());
+			auto* Viewer = CastChecked<ACosmObserverPawn>(PC.GetPawn());
+			FVector X, Y;
+			Data->Site.FindBestAxisVectors(X, Y);
+			const double H = Planet->GetHeightAtDirMeters(Data->Site);
+			Viewer->InitializeAt(Data->Body.Handle, Data->Site, R + H + 90,
+				FRotationMatrix::MakeFromZX(Data->Site, X).ToQuat() * FRotator(-28,0,0).Quaternion(), Viewer->GetReturnPawn());
+			Data->SiteEpochSec = PC.GetWorld()->GetRealTimeSeconds();
+			AddInfo(FString::Printf(TEXT("G4 %s fixed=%s height=%.6f relief=%.2f"), *Name.ToString(), *Data->Site.ToString(), H, Best));
+			return true;
+		});
+		Scenario->AddStep(TEXT("compare visual mesh, cooked collision and analytic terrain"), [this, Data](ACosmPlayerController& PC)
+		{
+			const double T = PC.GetWorld()->GetRealTimeSeconds() - Data->SiteEpochSec;
+			if (T < 4) { return false; }
+			auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+			auto* Lod = Planet->GetTerrainLOD();
+			const auto Center = Lod->ProbeSurface(Planet->GetActorQuat().RotateVector(Data->Site));
+			if ((!Center.CollisionM || !Lod->HasCompleteVisibleCoverage()) && T < 14) { return false; }
+			FVector X, Y;
+			Data->Site.FindBestAxisVectors(X, Y);
+			TArray<double> Visual, Collision, Pair;
+			for (int32 I = -3; I <= 3; ++I)
+			{
+				for (int32 J = -3; J <= 3; ++J)
+				{
+					const FVector Dir = (Data->Site + (X * I + Y * J) * (4.0 / Planet->GetRadiusMeters())).GetSafeNormal();
+					const FVector Ray = Planet->GetActorQuat().RotateVector(Dir);
+					const auto Hit = Lod->ProbeSurface(Ray);
+					FCosmSurfaceSample Floor;
+					if (!CosmFlightSurface::SampleFloor(*Planet, Data->Body.Handle,
+						PC.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime(), Ray * Planet->GetRadiusMeters(), Floor)) { continue; }
+					if (Hit.VisualM) { Visual.Add(FMath::Abs(*Hit.VisualM - Floor.GetFloorHeightM())); }
+					if (Hit.CollisionM) { Collision.Add(FMath::Abs(*Hit.CollisionM - Floor.GetFloorHeightM())); }
+					if (Hit.VisualM && Hit.CollisionM) { Pair.Add(FMath::Abs(*Hit.VisualM - *Hit.CollisionM)); }
+				}
+			}
+			// Individual components cook asynchronously. A ready centre is not
+			// sufficient for neighbouring chunks across an LOD boundary.
+			if (Pair.Num() < 49 && T < 14) { return false; }
+			AddInfo(FString::Printf(TEXT("G4 %s footprint ready at %.2f s"), *Data->Body.Name.ToString(), T));
+			auto Report = [&](const TCHAR* Kind, TArray<double>& Values)
+			{
+				Values.Sort();
+				TestEqual(TEXT("Complete 7x7 footprint"), Values.Num(), 49);
+				if (Values.Num()) { AddInfo(FString::Printf(TEXT("G4 %s %s lod=%d n=%d p95=%.6f max=%.6f m"),
+					*Data->Body.Name.ToString(), Kind, Center.VisualLevel, Values.Num(),
+					Values[FMath::CeilToInt(Values.Num()*0.95)-1], Values.Last())); }
+			};
+			Report(TEXT("visual"), Visual);
+			Report(TEXT("collision"), Collision);
+			Report(TEXT("pair"), Pair);
+			if (Pair.Num() == 49)
+			{
+				TestTrue(TEXT("Visual and collision mesh within 5 mm"), Pair.Last() <= 0.005);
+				TestTrue(TEXT("Footprint P95 within 5 cm of analytic ground"), Visual[46] <= 0.05 && Collision[46] <= 0.05);
+			}
+			return true;
+		}, 60.0);
+		auto Frame = MakeShared<int32>(0);
+		Scenario->AddStep(TEXT("record consecutive frames at a fixed anchor"), [Data, Frame](ACosmPlayerController& PC)
+		{
+			if (*Frame < 12)
+			{
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("G4_%s_%02d"), *Data->Body.Name.ToString(), *Frame), false, false);
+				++*Frame;
+				return false;
+			}
+			constexpr double Heights[] = {2200, 30000, 110000, 400000};
+			const int32 View = (*Frame - 12) / 2;
+			if (View < int32(UE_ARRAY_COUNT(Heights)))
+			{
+				if ((*Frame % 2) == 0)
+				{
+					auto* Viewer = CastChecked<ACosmObserverPawn>(PC.GetPawn());
+					auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+					const double Alt = Heights[View];
+					const double Radius = Planet->GetRadiusMeters() + Alt
+						+ (View == 0 ? Planet->GetHeightAtDirMeters(Data->Site) : 0.0);
+					Viewer->InitializeAt(Data->Body.Handle, Data->Site, Radius,
+						FRotationMatrix::MakeFromX(-Data->Site).ToQuat(), Viewer->GetReturnPawn());
+					Data->SiteEpochSec = PC.GetWorld()->GetRealTimeSeconds();
+				}
+				else
+				{
+					if (PC.GetWorld()->GetRealTimeSeconds() - Data->SiteEpochSec < 3) { return false; }
+					FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("G4_%s_%dm"), *Data->Body.Name.ToString(),
+						int32(Heights[View])), false, false);
+				}
+				++*Frame;
+				return false;
+			}
+			IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, PC.GetWorld());
+			return true;
+		});
+	}
+	auto Dusk = MakeShared<FLandingScenarioState>();
+	Scenario->AddStep(TEXT("observe home terminator across atmosphere refreshes"), [this, Dusk](ACosmPlayerController& PC)
+	{
+		if (!SetUpDescent(*this, PC, HomeBodyName, 3000, 0, FVector::ZeroVector, *Dusk)) { return true; }
+		auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Dusk->Body.Handle);
+		const FVector Sun = Planet->GetActorQuat().UnrotateVector(-Dusk->Body.UniPosM.GetSafeNormal());
+		FVector X, Y;
+		Sun.FindBestAxisVectors(X, Y);
+		Dusk->Site = (X - Sun * 0.04).GetSafeNormal();
+		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, PC.GetWorld());
+		auto* Viewer = CastChecked<ACosmObserverPawn>(PC.GetPawn());
+		Viewer->InitializeAt(Dusk->Body.Handle, Dusk->Site, Planet->GetRadiusMeters() + 12000,
+			FRotationMatrix::MakeFromX(-Dusk->Site).ToQuat(), Viewer->GetReturnPawn());
+		Dusk->SiteEpochSec = PC.GetWorld()->GetRealTimeSeconds();
+		return true;
+	});
+	auto SkySamples = MakeShared<TArray<float>>();
+	Scenario->AddStep(TEXT("measure sky stability"), [this, Dusk, SkySamples](ACosmPlayerController& PC)
+	{
+		const double T = PC.GetWorld()->GetRealTimeSeconds() - Dusk->SiteEpochSec;
+		if (T < 2) { return false; }
+		TActorIterator<ACosmosLightingRig> Rig(PC.GetWorld());
+		if (!TestTrue(TEXT("Lighting rig present"), !!Rig)) { return true; }
+		SkySamples->Add(Rig->GetSkyLight()->Intensity);
+		if (T < 5 || SkySamples->Num() < 120) { return false; }
+		float Peak = 0;
+		for (int32 I = 1; I < SkySamples->Num(); ++I)
+		{
+			Peak = FMath::Max(Peak, FMath::Abs((*SkySamples)[I] - (*SkySamples)[I-1]));
+		}
+		AddInfo(FString::Printf(TEXT("G4 twilight frames=%d sky=%.6f maxStep=%.6f"), SkySamples->Num(), SkySamples->Last(), Peak));
+		TestTrue(TEXT("No unmodulated sky flash"), Peak < 0.03f);
+		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, PC.GetWorld());
+		return true;
+	});
+	Scenario->AddStep(TEXT("refresh sky during night and partial eclipse"), [this](ACosmPlayerController& PC)
+	{
+		auto* Rig = PC.GetWorld()->SpawnActor<ACosmosLightingRig>();
+		FCosmLightingState Night;
+		Night.NightFactor = 1;
+		Night.EclipseFraction = 0.5;
+		Rig->Apply(Night);
+		Rig->SetSkyIntensity(0.4f);
+		TestEqual(TEXT("Altitude refresh retains light modulation"), Rig->GetSkyLight()->Intensity, 0.065f, 0.0001f);
+		Night.NightFactor = 0;
+		Night.EclipseFraction = 0;
+		Rig->Apply(Night);
+		TestEqual(TEXT("Daylight restores current altitude intensity"), Rig->GetSkyLight()->Intensity, 0.4f, 0.0001f);
+		Rig->Destroy();
+		return true;
+	});
 	AddCommand(Scenario);
 	return true;
 }

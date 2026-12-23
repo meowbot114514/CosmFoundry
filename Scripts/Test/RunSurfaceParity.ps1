@@ -14,7 +14,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Planetary tests failed' }
 $Extra = @($Extra | Where-Object { $_ -ne '-BuildFirst' })
 & $Runner @Extra -TestFilter CosmFoundry.Planetary.SurfaceEpoch -Cvar 'cosm.PlanetRotation 0'
 if ($LASTEXITCODE -ne 0) { throw 'Static planet query failed' }
-$Cases = 'CosmFoundry.Rendered.ObserverAnchor+CosmFoundry.Rendered.RotatingTerrain+CosmFoundry.Flight.Landing.PadStability+CosmFoundry.Flight.Landing.FourLegSupport+CosmFoundry.Flight.Landing.SlopeSupport+CosmFoundry.Rendered.SurfaceHandoff'
+$Cases = 'CosmFoundry.Rendered.ObserverAnchor+CosmFoundry.Rendered.RotatingTerrain+CosmFoundry.Flight.Landing.PadStability+CosmFoundry.Flight.Landing.FourLegSupport+CosmFoundry.Flight.Landing.SlopeSupport+CosmFoundry.Rendered.SurfaceHandoff+CosmFoundry.Rendered.SurfaceAudit'
 if ($StaticRotation) {
     $Cases = 'CosmFoundry.Rendered.SurfaceHandoff'
     $Extra += @('-Cvar', 'cosm.PlanetRotation 0')
@@ -22,7 +22,7 @@ if ($StaticRotation) {
 & $Runner @Extra -RenderedGame -TestFilter $Cases
 if ($LASTEXITCODE -ne 0) { throw 'Surface gameplay tests failed' }
 $Log = Join-Path $PSScriptRoot '../../Saved/Logs/RenderedGameplayTests-latest.log'
-Select-String -LiteralPath $Log -Pattern 'PQS probe sample=|CosmSurfaceProbe ut=|Observer applied rate|Pad stability:|Gear compression|PQS slope|Handoff [0-9]|G3 GPU|G3 snow|G3 shell|G3 site' |
+Select-String -LiteralPath $Log -Pattern 'PQS probe sample=|CosmSurfaceProbe ut=|Observer applied rate|Pad stability:|Gear compression|PQS slope|Handoff [0-9]|G3 GPU|G3 snow|G3 shell|G3 site|G4 ' |
     ForEach-Object { $_.Line }
 
 # Sample one pixel per 8x8 block. For 111 vs 109 km, project near pixels

@@ -45,6 +45,22 @@ bool FCosmSurfaceChannels::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Coast classification"), W.A, Height < 0 ? 1.f : 0.f);
 		TestTrue(TEXT("Linear cache round trip"), Shade.Color.Equals(Shade.Color.ToFColor(false).ReinterpretAsLinear(), 0.004f));
 	}
+	auto& Profile = Planet->SurfaceProfile;
+	Profile.bEnabled = true;
+	Profile.HeightColors.AddDefaulted();
+	Profile.StyleId = TEXT("earthlike");
+	auto ShadeAt = [&](double Slope)
+	{
+		return CosmPlanetVisual::ResolveSurfaceColor(*Planet, FVector::ForwardVector, 200, Slope);
+	};
+	const auto Flat = ShadeAt(0);
+	const auto Cliff = ShadeAt(0.3);
+	TestTrue(TEXT("Steep rock replaces ground cover"), Cliff.RockWeight > Flat.RockWeight);
+	TestTrue(TEXT("Stable body-fixed tint"), Flat.Color.Equals(ShadeAt(0).Color));
+	Profile.StyleId = TEXT("regolith");
+	const auto Rim = ShadeAt(0.3);
+	TestTrue(TEXT("No vegetation or snow on regolith"), Rim.RockWeight == 1 && Rim.GrassWeight == 0 && Rim.SnowWeight == 0);
+	TestFalse(TEXT("Rim and floor have distinct tones"), Rim.Color.Equals(ShadeAt(0).Color));
 	bool bWeights = true;
 	auto* Base = CosmPlanetVisual::ResolveSurfaceMaterial(Planet, &bWeights);
 	TestFalse(TEXT("No override uses tint"), bWeights);

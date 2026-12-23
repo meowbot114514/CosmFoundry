@@ -1156,6 +1156,7 @@ protected:
 
 	/** PQS/shell atmosphere and exposure are tuned by altitude. */
 	void UpdateAtmosphereForAltitude(double AltitudeM, ACosmPlanetActor* Planet);
+	TWeakObjectPtr<ACosmPlanetActor> LastAtmospherePlanet;
 	double LastAtmosphereUpdateTime = -1000.0;
 	double LastAtmosphereAltitudeM = -1.0e9;
 	double LastSkyRecaptureHeight = -1.0;

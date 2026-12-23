@@ -112,11 +112,9 @@ public:
 
 	// --- streaming tunables (behavior, not style) ---
 
-	/** Max quadtree level. With GridRes=32 this keeps the same ~3 m sample
-	 *  spacing as the old GridRes=16/level16 pair, with 4x fewer chunk
-	 *  components and draw calls. */
+	/** Two extra levels at contact range on large bodies. */
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "4", ClampMax = "24"))
-	int32 MaxLODLevel = 15;
+	int32 MaxLODLevel = 17;
 
 	/** QA/debug: bypass the distance quadtree and build every face down to
 	 *  exactly FixedLODLevel. All visible chunks then have the same LOD, which
@@ -153,9 +151,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LOD")
 	bool bNoSkirts = false;
 
-	/** Grid cells per chunk side. 32 => 1089 verts per chunk. The default is
-	 *  paired with MaxLODLevel=15: same world-space sample density as 16/16,
-	 *  but 4x fewer chunk components and draw calls near the ground. */
+	/** Grid cells per chunk side, shared with collision by default. */
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "4", ClampMax = "64"))
 	int32 GridRes = 32;
 

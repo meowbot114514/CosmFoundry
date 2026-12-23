@@ -61,4 +61,5 @@ private:
 	float BaseSunIntensity = 6.0f;
 	float BaseFillIntensity = 0.35f;
 	float BaseSkyIntensity = 0.5f;
+	float SkyModulation = 1.0f;
 };

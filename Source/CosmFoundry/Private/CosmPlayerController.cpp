@@ -1229,23 +1229,23 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 		return;
 	}
 	const UPlanetDefinition* Def = Planet->GetPlanetDefinition();
-	if (!Def || !Def->Atmosphere.bHasAtmosphere)
-	{
-		return;
-	}
+	if (!Def) { return; }
+	const bool bAir = Def->Atmosphere.bHasAtmosphere;
 
 	// Atmosphere LUT rebuilds are not free; update at ~1 Hz or every 800 m.
 	const double Now = World->GetTimeSeconds();
-	if (Now - LastAtmosphereUpdateTime < 1.0
+	if (LastAtmospherePlanet.Get() == Planet && Now - LastAtmosphereUpdateTime < 1.0
 		&& FMath::Abs(AltitudeM - LastAtmosphereAltitudeM) < 800.0)
 	{
 		return;
 	}
+	LastAtmospherePlanet = Planet;
 	LastAtmosphereUpdateTime = Now;
 	LastAtmosphereAltitudeM = AltitudeM;
 
 	const double AtmoTopM = FMath::Max(Def->Atmosphere.TopAltitudeMeters, 1000.0);
-	const double H = FMath::Clamp(AltitudeM / AtmoTopM, 0.0, 1.0);
+	// Airless bodies must not inherit the previous planet's low-altitude exposure.
+	const double H = bAir ? FMath::Clamp(AltitudeM / AtmoTopM, 0.0, 1.0) : 1.0;
 	auto Smooth = [](double A, double B, double X)
 	{
 		const double T = FMath::Clamp((X - A) / FMath::Max(B - A, 1.0e-6), 0.0, 1.0);
@@ -1302,6 +1302,11 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 	bool bUpdatedAtmosphere = false;
 	for (TActorIterator<ACosmosLightingRig> It(World); It; ++It)
 	{
+		if (!bAir)
+		{
+			It->SetSkyIntensity(0.01f);
+			continue;
+		}
 		if (USkyAtmosphereComponent* Atmo = It->GetAtmosphere())
 		{
 			Atmo->SetRayleighScatteringScale(
@@ -1337,7 +1342,7 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 	// mapping, so dimming the 3D scene does not dim the stars; it only makes
 	// the night terrain read as night instead of a dim daytime scene.
 	double NightBias = 0.0;
-	if (Planet && AltitudeM < AtmoTopM * 2.0)
+	if (bAir && AltitudeM < AtmoTopM * 2.0)
 	{
 		if (UCosmOriginSubsystem* Origin =
 			World->GetSubsystem<UCosmOriginSubsystem>())
@@ -1363,7 +1368,7 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 							FVector::DotProduct(Up, ToStar);
 						const double NightT = FMath::Clamp(
 							(0.05 - SunElev) / 0.20, 0.0, 1.0);
-						NightBias = -2.0 * NightT;
+						NightBias = -2.0 * NightT * (1.0 - Smooth(1.5, 2.0, AltitudeM / AtmoTopM));
 					}
 				}
 			}

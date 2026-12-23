@@ -725,8 +725,12 @@ bool UCosmTerrainLODComponent::ShouldSplitQuad(
 	double ChunkArcM,
 	const FVector& FocusUniM) const
 {
+	// Keep fine refinement local. Small bodies already reach metre samples
+	// at L15. Use the same tree for rendering and cooked collision.
+	if (Quad.Level >= 15 && ChunkArcM <= GridRes * 1.0) { return false; }
+	const double Factor = Quad.Level >= 15 ? FMath::Min<double>(SplitDistanceFactor, 2.1) : SplitDistanceFactor;
 	return CosmShouldSplitQuad(
-		ChunkArcM, SplitDistanceFactor, SplitHysteresis,
+		ChunkArcM, Factor, SplitHysteresis,
 		PrevSplitNodes.Contains(Quad.Key()),
 		FVector::Dist(FocusUniM, ChunkCenterUniM));
 }
@@ -1659,7 +1663,14 @@ FCosmRadialProbe UCosmTerrainLODComponent::ProbeSurface(const FVector& InertialU
 			FHitResult Hit;
 			FCollisionQueryParams Params;
 			Params.bTraceComplex = true;
-			if (Entry.CollisionMesh->LineTraceComponent(Hit, Start, End, Params))
+			// Chaos uses float distances internally. Trace only across this
+			// component's bounding sphere, avoiding million-metre ray roundoff.
+			const auto& Bounds = Entry.CollisionMesh->Bounds;
+			const double Along = (Bounds.Origin - Origin) | InertialUnitDir;
+			const double Margin = Bounds.SphereRadius + 10.0;
+			const FVector TraceStart = Origin + InertialUnitDir * (Along + Margin);
+			const FVector TraceEnd = Origin + InertialUnitDir * (Along - Margin);
+			if (Entry.CollisionMesh->LineTraceComponent(Hit, TraceStart, TraceEnd, Params))
 			{
 				const double Height = FVector::Dist(Hit.ImpactPoint, Origin) * 0.01 - Radius;
 				if (!Result.CollisionM || Height > Result.CollisionM.GetValue()) { Result.CollisionM = Height; }

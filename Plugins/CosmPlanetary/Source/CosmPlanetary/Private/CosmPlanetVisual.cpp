@@ -108,9 +108,8 @@ CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
 		return Result;
 	}
 
-	// New style: terrain color is a pure height ramp. This is used by the
-	// Earth-like profile and can be reused by other planets with their own
-	// height palette without touching geography/biome code.
+	// Profile relief is unchanged. Derive colour from body-fixed coordinates
+	// and slope, never from camera distance, time or chunk-local coordinates.
 	if (Planet.SurfaceProfile.bEnabled
 		&& Planet.SurfaceProfile.HeightColors.Num() > 0)
 	{
@@ -141,12 +140,43 @@ CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
 			}
 		}
 
+		float Rock = FMath::Clamp(float((AltitudeAboveSeaM - 2600.0) / 2600.0), 0.f, 1.f);
+		float Snow = FMath::Clamp(float((AltitudeAboveSeaM - 5800.0) / 1400.0), 0.f, 1.f);
+		const bool Moon = Planet.SurfaceProfile.StyleId == TEXT("regolith");
+		if (Moon || Planet.SurfaceProfile.StyleId == TEXT("earthlike"))
+		{
+			const FVector P = UnitDir * Planet.RadiusMeters;
+			const float Macro = FMath::PerlinNoise3D(P / 3400.0);
+			const float Grain = FMath::PerlinNoise3D(P / 85.0);
+			const float Cliff = FMath::SmoothStep(0.012f, 0.16f, float(Slope));
+			if (Moon)
+			{
+				// Cool basalt on the floor, warmer exposed material on the rim.
+				const float Rim = FMath::SmoothStep(-200.f, 950.f, float(AltitudeAboveSeaM) + 250.f * Macro);
+				const float Exposed = FMath::Max(Rim, Cliff);
+				Color *= FMath::Lerp(FLinearColor(0.79f,0.85f,1.f), FLinearColor(1.24f,1.13f,0.98f), Exposed);
+				Color *= 1.f + 0.22f * Macro + 0.13f * Grain;
+				Rock = 1.f;
+				Snow = 0.f;
+			}
+			else
+			{
+				const float Coast = 1.f - FMath::SmoothStep(12.f, 230.f, float(AltitudeAboveSeaM));
+				const float Wet = 1.f - FMath::SmoothStep(0.f, 24.f, float(AltitudeAboveSeaM));
+				const FLinearColor Sand = FMath::Lerp(Planet.BeachColor, FLinearColor(0.26f,0.19f,0.11f), Wet);
+				Color = FMath::Lerp(Color, Sand, 0.58f * Coast * (1.f - Cliff));
+				const float Talus = FMath::SmoothStep(0.002f, 0.046f, float(Slope)) * (1.f - Cliff);
+				const FLinearColor Stone = FMath::Lerp(FLinearColor(0.29f,0.23f,0.16f), Planet.RockColor, Cliff);
+				const float Exposure = FMath::Clamp(0.46f * Talus + 0.90f * Cliff, 0.f, 1.f);
+				Color = FMath::Lerp(Color, Stone, Exposure);
+				Color *= 1.f + 0.14f * Macro + 0.09f * Grain;
+				Rock = FMath::Max(Rock, Exposure);
+				Snow *= 1.f - 0.8f * Cliff;
+			}
+			Color.A = 1.f;
+		}
 		Result.Color = Color;
 		Result.bWater = false;
-		const float Rock = static_cast<float>(
-			FMath::Clamp((AltitudeAboveSeaM - 2600.0) / 2600.0, 0.0, 1.0));
-		const float Snow = static_cast<float>(
-			FMath::Clamp((AltitudeAboveSeaM - 5800.0) / 1400.0, 0.0, 1.0));
 		Result.RockWeight = Rock * (1.0f - Snow);
 		Result.SnowWeight = Snow;
 		Result.GrassWeight = (1.0f - Rock) * (1.0f - Snow);
@@ -279,6 +309,9 @@ FVector CosmPlanetVisual::TerrainNormal(const UCosmTerrainSampler& Sampler, cons
 double CosmPlanetVisual::ShellSlope(const UPlanetDefinition& Planet, const UCosmTerrainSampler& Sampler,
 	const FVector& Up, bool bWater)
 {
-	if (bWater || (Planet.SurfaceProfile.bEnabled && !Planet.SurfaceProfile.HeightColors.IsEmpty())) { return 0.0; }
+	if (bWater) { return 0.0; }
+	const auto& Profile = Planet.SurfaceProfile;
+	if (Profile.bEnabled && !Profile.HeightColors.IsEmpty()
+		&& Profile.StyleId != TEXT("earthlike") && Profile.StyleId != TEXT("regolith")) { return 0.0; }
 	return 1.0 - (TerrainNormal(Sampler, Up) | Up);
 }
