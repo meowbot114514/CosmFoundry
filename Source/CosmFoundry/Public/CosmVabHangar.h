@@ -42,7 +42,7 @@ public:
 		const FQuat& InBodyRelRot);
 
 	/** Ray from body centre onto the pad deck, in metres, independent of mesh LOD. */
-	bool PadRadiusAt(FCosmBodyHandle Body, const FQuat& BodyRotation, const FVector& RadialUnit, double& OutRadiusM) const;
+	bool PadRadiusAt(FCosmBodyHandle Body, const FQuat& BodyRotation, const FVector& RadialUnit, double& OutRadiusM, FVector* OutNormal = nullptr) const;
 
 	/** 0 = closed, 1 = open. */
 	void SetDoorOpen(float Alpha);

@@ -992,15 +992,9 @@ void ACosmPlayerController::UpdatePqsContact(float DeltaSeconds)
 	{
 		const UPlanetDefinition* PqsDef = Planet->GetPlanetDefinition();
 		FCosmSurfaceSample Surface;
-		// Before the pawn ticks, its position can still belong to the previous
-		// epoch. Sample the same body-fixed footprint on the current scene.
-		FVector SamplePositionM = RelPosM;
-		if (PqsDef && Vessel->GetStateUniverseTimeSec() >= 0.0)
-		{
-			const FQuat AtVessel = UCosmPlanetSceneSubsystem::GetEffectiveRotation(*PqsDef, Vessel->GetStateUniverseTimeSec());
-			SamplePositionM = Planet->GetActorQuat().RotateVector(AtVessel.UnrotateVector(RelPosM));
-		}
-		if (!CosmFlightSurface::SampleContact(*Planet, Soi, Info.UniverseTimeSec, SamplePositionM, Surface))
+		const double QueryEpoch = Vessel->GetStateUniverseTimeSec() >= 0.0
+			? Vessel->GetStateUniverseTimeSec() : Info.UniverseTimeSec;
+		if (!CosmFlightSurface::SampleContact(*Planet, Soi, QueryEpoch, RelPosM, Surface))
 		{
 			return;
 		}
@@ -10588,14 +10582,9 @@ void ACosmPlayerController::CosmOrbitBody(
 	double TerrainHeightM = 0.0;
 	if (ACosmPlanetActor* TargetPlanet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Target.Handle))
 	{
-		TerrainHeightM = TargetPlanet->GetHeightAtDirMeters(Up);
-		if (const UPlanetDefinition* Def = TargetPlanet->GetPlanetDefinition())
-		{
-			if (Def->bHasOcean)
-			{
-				TerrainHeightM = FMath::Max(TerrainHeightM, Def->SeaLevelMeters);
-			}
-		}
+		FCosmSurfaceSample Ground;
+		if (!TargetPlanet->SampleSurface(Target.Handle, Target.UniverseTimeSec, Up * Target.SurfaceRadiusM, Ground)) { return; }
+		TerrainHeightM = Ground.GetNaturalHeightM();
 	}
 	const double RadiusM = Target.SurfaceRadiusM + TerrainHeightM + AltM;
 	// Park on the day side so the visual test has useful lighting. The orbit

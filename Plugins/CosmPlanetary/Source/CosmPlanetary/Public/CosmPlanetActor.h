@@ -111,6 +111,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetHeightAtDirMeters(const FVector& LocalUnitDir) const;
 
+	/** Game thread only. Shared by scene placement and arbitrary-epoch queries. */
+	static bool IsRotationEnabled();
+	static FQuat RotationAt(const UPlanetDefinition& Definition, double EpochSec);
+	bool SampleFixedSurface(FCosmBodyHandle Body, double EpochSec, const FVector& BodyFixedM, FCosmSurfaceSample& Out) const;
+	/** Natural floor normal in inertial axes. Fixed physical stencil, independent of render LOD. */
+	FVector NaturalNormal(const FCosmSurfaceSample& Sample, double SpacingM = 1.0) const;
 	bool SampleSurface(FCosmBodyHandle Body, double UniverseTimeSec, const FVector& BodyRelativeM,
 		FCosmSurfaceSample& OutSample) const;
 

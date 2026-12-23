@@ -3,10 +3,63 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CosmPlanetActor.h"
+#include "CosmBodyRotation.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "ProceduralMeshComponent.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSurfaceEpochTest, "CosmFoundry.Planetary.SurfaceEpoch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSurfaceEpochTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("World"), World)) { return false; }
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	auto* Planet = World->SpawnActor<ACosmPlanetActor>();
+	if (!TestNotNull(TEXT("Planet"), Planet)) { return false; }
+	Planet->FarShell = nullptr;
+	auto* Def = NewObject<UPlanetDefinition>(Planet);
+	Def->RadiusMeters = 2000000.0;
+	Def->RotationPeriodSec = 86400.0;
+	Def->AxialTiltDeg = 12.0;
+	Def->bHasOcean = false;
+	Planet->InitWithDefinition(Def);
+	Planet->SetUniverseRotation(FQuat(FVector::RightVector, 0.73));
+	const auto Pose = Planet->GetActorQuat();
+	const FCosmBodyHandle Body{1};
+	for (const FVector& Dir : {FVector::UpVector, -FVector::UpVector, FVector(1,1,0.2).GetSafeNormal(), FVector::ForwardVector})
+	{
+		for (double Epoch : {0.0, 21600.0, 86400.0, -21600.0})
+		{
+			const FQuat Rotation = Planet->IsRotationEnabled()
+				? FCosmBodyRotation::Evaluate(86400.0, 12.0, Epoch) : FQuat::Identity;
+			const FVector Local = Dir * Def->RadiusMeters;
+			FCosmSurfaceSample Predicted, Fixed;
+			Predicted.DeckHeightM = 999999.0;
+			TestTrue(TEXT("Query at requested epoch"), Planet->SampleSurface(Body, Epoch, Rotation.RotateVector(Local), Predicted));
+			TestTrue(TEXT("Direct body fixed query"), Planet->SampleFixedSurface(Body, Epoch, Local, Fixed));
+			TestTrue(TEXT("Direction recovered independently of actor pose"), Predicted.BodyFixedDir.Equals(Dir, 1.e-9));
+			TestEqual(TEXT("Same terrain as the mesh sampler"), Predicted.TerrainHeightM, Planet->GetHeightAtDirMeters(Dir), 0.001);
+			TestTrue(TEXT("Fixed and inertial APIs agree"), Predicted.BodyRelativeM.Equals(Fixed.BodyRelativeM, 1.e-6));
+			TestFalse(TEXT("No stale platform data"), Predicted.DeckHeightM.IsSet());
+			TestTrue(TEXT("Finite outward surface normal"), (Planet->NaturalNormal(Predicted) | Predicted.GetRadialUp()) > 0);
+			TestTrue(TEXT("Velocity tangent to surface"), FMath::Abs(Predicted.GetSurfaceVelocityMps() | Predicted.GetRadialUp()) < 1.e-6);
+		}
+	}
+	TestTrue(TEXT("Prediction never rotates the rendered planet"), Planet->GetActorQuat().Equals(Pose));
+	FCosmSurfaceSample Water;
+	Water.bHasOcean = true;
+	Water.TerrainHeightM = -100;
+	Water.DeckHeightM = 3.0;
+	Water.ClearanceGuardM = 8.0;
+	TestEqual(TEXT("Sea surface"), Water.GetNaturalHeightM(), 0.0);
+	TestEqual(TEXT("Deck"), Water.GetFloorHeightM(), 3.0);
+	TestEqual(TEXT("Guard"), Water.GetSurfaceHeightM(), 8.0);
+	TestEqual(TEXT("Seabed preserved"), Water.TerrainHeightM, -100.0);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmPqsChunkPlacementTest,

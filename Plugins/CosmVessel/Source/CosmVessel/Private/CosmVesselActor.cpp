@@ -2384,6 +2384,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// The pad support is an authored flight-root plane. Free feet are measured
 	// against the actual ground; the belly only contributes after it touches.
 	const bool bGear = bUseGroundContact && !bHasLaunchPadSupport && !LegTipLocalM.IsEmpty();
+	double GearReachM = 0.0;
+	if (bGear)
+	{
+		for (const FVector& Tip : LegTipLocalM) { GearReachM = FMath::Max(GearReachM, Tip.Size()); }
+	}
 	const double RestDist = GroundContactRadiusM + (bGear ? BellyClearanceM : GroundContactOffsetM);
 	const FQuat Attitude = GetActorQuat();
 	const int32 Substeps = Slice.TranslationSubsteps;
@@ -2394,7 +2399,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	const CosmStructure::FCosmPartLoadSum BaseLoads = ForceLedger.SumAbout(StepCenterLocalM);
 	const FVector BaseAccelMps2 = Attitude.RotateVector(BaseLoads.ForceN / FMath::Max(MassKg, 1.0));
 	FVector ImpactAccelLocalMps2 = FVector::ZeroVector;
-	auto ObserveContact = [&](const FVector& Normal, const FVector& IncomingMps, const FVector& SurfaceRelative)
+	auto ObserveContact = [&](const FVector& ContactPointM, const FVector& IncomingMps, const FVector& SurfaceRelative)
 	{
 		if (!bTouchingTerrain)
 		{
@@ -2415,7 +2420,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				const double Decel = (Relative.SizeSquared() - FMath::Square(CrashToleranceMps)) / (2.0 * CrushDistanceM);
 				ImpactAccelLocalMps2 = GetActorQuat().UnrotateVector(-Relative.GetSafeNormal()) * Decel;
 			}
-			OnTerrainContact.Broadcast(*this, ManualBody, Normal * GroundContactRadiusM, IncomingMps);
+			OnTerrainContact.Broadcast(*this, ManualBody, ContactPointM, IncomingMps);
 		}
 	};
 
@@ -2436,17 +2441,42 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				Up = RelPosM / Dist;
 				Penetration = RestDist - Dist;
 				const FVector OverGround = RelVelMps - FVector::CrossProduct(BodyAngularVelocity, RelPosM);
-				if (bGear)
+				if (bGear && Dist - GroundContactRadiusM < GearReachM + 100.0)
 				{
+					TArray<CosmRecovery::FGearSupport, TInlineAllocator<8>> Supports;
+					TArray<FVector, TInlineAllocator<8>> FloorPoints;
+					if (FootSampler)
+					{
+						const double EpochSec = LastStateUniverseTimeSec + Step * SubDelta;
+						for (const FVector& Tip : LegTipLocalM)
+						{
+							const FVector TipM = RelPosM + Attitude.RotateVector(Tip);
+							FCosmSurfaceSample Floor;
+							FVector Normal;
+							if (!FootSampler(GetWorld(), ManualBody, EpochSec, TipM, Floor, Normal))
+							{
+								// An unavailable sample must not borrow another foot's deck.
+								Supports.Add({FVector::ZeroVector, FVector::ZeroVector, -TNumericLimits<double>::Max()});
+								FloorPoints.Add(FVector::ZeroVector);
+								continue;
+							}
+							const FVector PointM = Floor.GetRadialUp() * (Floor.DatumRadiusM + Floor.GetFloorHeightM());
+							FloorPoints.Add(PointM);
+							Supports.Add({Attitude.UnrotateVector(Normal),
+								Attitude.UnrotateVector(RelVelMps - Floor.GetSurfaceVelocityMps()), (PointM - TipM) | Normal});
+						}
+					}
 					const FVector LocalUp = Attitude.UnrotateVector(Up);
 					const auto Gear = CosmRecovery::SolveGear(LegTipLocalM, StepCenterLocalM, LocalUp,
 						Dist - GroundContactRadiusM, Attitude.UnrotateVector(OverGround),
-						ManualAngularVelocityLocalRad - Attitude.UnrotateVector(BodyAngularVelocity), MassKg, SubDelta);
+						Supports.IsEmpty() ? ManualAngularVelocityLocalRad - Attitude.UnrotateVector(BodyAngularVelocity)
+							: ManualAngularVelocityLocalRad, MassKg, SubDelta, Supports);
 					FootDepth = Gear.DeepestM;
 					LoadedLegs = FMath::Max(LoadedLegs, Gear.Contacts);
 					if (Gear.Contacts > 0)
 					{
-						ObserveContact(Up, RelVelMps, Attitude.RotateVector(Gear.IncomingMps));
+						ObserveContact(FloorPoints.IsEmpty() ? Up * GroundContactRadiusM : FloorPoints[Gear.ImpactFoot],
+							RelVelMps, Attitude.RotateVector(Gear.IncomingMps));
 						for (const auto& Foot : Gear.Feet)
 						{
 							if (Foot.bContact && LegTipPartIndex.IsValidIndex(Foot.FootIndex))
@@ -2457,12 +2487,12 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 						}
 						StepAccel += Attitude.RotateVector(Gear.ForceN) / MassKg;
 						ContactTorqueImpulse += Gear.TorqueNm * SubDelta;
-						NormalImpulseNs += (Gear.ForceN | LocalUp) * SubDelta;
+						NormalImpulseNs += Gear.NormalForceN * SubDelta;
 					}
 				}
 				if (Penetration > 0.0)
 				{
-					ObserveContact(Up, RelVelMps, OverGround);
+					ObserveContact(Up * GroundContactRadiusM, RelVelMps, OverGround);
 					const double Reaction = FMath::Max(0.0, SpringK * FMath::Min(Penetration, 5.0)
 						- SpringC * (OverGround | Up));
 					StepAccel += Up * Reaction;
@@ -2486,7 +2516,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				Penetration = RestDist - Dist;
 				if (Penetration > 0.0)
 				{
-					ObserveContact(Up, RelVelMps, RelVelMps - FVector::CrossProduct(BodyAngularVelocity, RelPosM));
+					ObserveContact(Up * GroundContactRadiusM, RelVelMps, RelVelMps - FVector::CrossProduct(BodyAngularVelocity, RelPosM));
 					const double RadialVel = FVector::DotProduct(RelVelMps, Up);
 					// Friction acts against motion over the *ground*, and the ground
 					// itself moves at omega x r. Zeroing the universe-frame tangent

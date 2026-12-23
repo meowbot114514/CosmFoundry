@@ -578,7 +578,7 @@ FRotator ACosmVabHangar::GetHangarRotation() const
 	return GetActorRotation();
 }
 
-bool ACosmVabHangar::PadRadiusAt(FCosmBodyHandle Body, const FQuat& BodyRotation, const FVector& RadialUnit, double& OutRadiusM) const
+bool ACosmVabHangar::PadRadiusAt(FCosmBodyHandle Body, const FQuat& BodyRotation, const FVector& RadialUnit, double& OutRadiusM, FVector* OutNormal) const
 {
 	if (!bHasBodyAnchor || Body != AnchorBody || IsHidden()) { return false; }
 	const FVector Ray = BodyRotation.UnrotateVector(RadialUnit);
@@ -589,6 +589,7 @@ bool ACosmVabHangar::PadRadiusAt(FCosmBodyHandle Body, const FQuat& BodyRotation
 	const double RadiusM = (Deck | Normal) / Denom;
 	if (FVector::DistSquared(Deck, Ray * RadiusM) > FMath::Square(30.0)) { return false; }
 	OutRadiusM = RadiusM;
+	if (OutNormal) { *OutNormal = BodyRotation.RotateVector(Normal); }
 	return true;
 }
 

@@ -31,19 +31,28 @@ bool CosmFlightSurface::CanRecover(const AVessel& Ship)
 }
 
 bool CosmFlightSurface::SampleFloor(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec,
-	const FVector& RelativeM, FCosmSurfaceSample& Out)
+	const FVector& RelativeM, FCosmSurfaceSample& Out, FVector* OutNormal)
 {
 	if (!Planet.SampleSurface(Body, EpochSec, RelativeM, Out)) { return false; }
-	if (RelativeM.Size() - Out.DatumRadiusM < 5000.0 && Planet.GetWorld())
+	if (Planet.GetWorld())
 	{
 		for (TActorIterator<ACosmVabHangar> It(Planet.GetWorld()); It; ++It)
 		{
 			double DeckRadiusM;
-			if (It->PadRadiusAt(Body, Planet.GetActorQuat(), Out.GetRadialUp(), DeckRadiusM))
+			FVector DeckNormal;
+			if (It->PadRadiusAt(Body, Out.BodyToInertial, Out.GetRadialUp(), DeckRadiusM, &DeckNormal))
 			{
-				Out.TerrainHeightM = FMath::Max(Out.TerrainHeightM, DeckRadiusM - Out.DatumRadiusM);
+				if (!Out.DeckHeightM || DeckRadiusM - Out.DatumRadiusM > *Out.DeckHeightM)
+				{
+					Out.DeckHeightM = DeckRadiusM - Out.DatumRadiusM;
+					if (OutNormal) { *OutNormal = DeckNormal; }
+				}
 			}
 		}
+	}
+	if (OutNormal && (!Out.DeckHeightM || *Out.DeckHeightM < Out.GetNaturalHeightM()))
+	{
+		*OutNormal = Planet.NaturalNormal(Out);
 	}
 	return true;
 }
@@ -51,10 +60,17 @@ bool CosmFlightSurface::SampleFloor(const ACosmPlanetActor& Planet, FCosmBodyHan
 bool CosmFlightSurface::SampleContact(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec,
 	const FVector& RelativeM, FCosmSurfaceSample& Out)
 {
-	if (!SampleFloor(Planet, Body, EpochSec, RelativeM, Out)) { return false; }
+	return SampleFloor(Planet, Body, EpochSec, RelativeM, Out);
+}
+
+static bool SampleRisk(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec,
+	const FVector& RelativeM, FCosmSurfaceSample& Out)
+{
+	if (!CosmFlightSurface::SampleFloor(Planet, Body, EpochSec, RelativeM, Out)) { return false; }
 	if (RelativeM.Size() - Out.DatumRadiusM < 5000.0)
 	{
-		const FVector Up = Out.GetRadialUp();
+		// Build the legacy guard in body axes so the ring turns with the terrain.
+		const FVector Up = Out.BodyFixedDir;
 		const FVector Ref = FMath::Abs(Up.Z) > 0.9 ? FVector::ForwardVector : FVector::UpVector;
 		const FVector T1 = FVector::CrossProduct(Up, Ref).GetSafeNormal();
 		const FVector T2 = FVector::CrossProduct(Up, T1);
@@ -62,7 +78,7 @@ bool CosmFlightSurface::SampleContact(const ACosmPlanetActor& Planet, FCosmBodyH
 		{
 			const double Angle = UE_DOUBLE_TWO_PI * I / 8.0;
 			const FVector Direction = (Up + (T1 * FMath::Cos(Angle) + T2 * FMath::Sin(Angle)) * 0.00006).GetSafeNormal();
-			Out.TerrainHeightM = FMath::Max(Out.TerrainHeightM, Planet.GetHeightAtDirMeters(Planet.GetActorQuat().UnrotateVector(Direction)));
+			Out.ClearanceGuardM = FMath::Max(Out.GetSurfaceHeightM(), Planet.GetHeightAtDirMeters(Direction));
 		}
 	}
 	return true;
@@ -91,7 +107,7 @@ bool CosmFlightSurface::PredictCoast(const AVessel& Ship, FCoastContact& Out, FS
 	auto MeasureClearance = [&](const FVector& P, double Time, double& HeightM)
 	{
 		FCosmSurfaceSample Sample;
-		if (P.ContainsNaN() || !SampleContact(*Planet, Body, Time, P, Sample))
+		if (P.ContainsNaN() || !SampleRisk(*Planet, Body, Time, P, Sample))
 		{
 			Error = TEXT("Terrain unavailable along this coast");
 			return false;

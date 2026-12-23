@@ -48,6 +48,8 @@ void UCosmPlanetShellComponent::BuildShell(
 	Colors.Reserve(6 * FaceVertexCount);
 	Triangles.Reserve(6 * FaceTriCount * 3);
 
+	bool bWeights = false;
+	UMaterialInterface* ShellMaterial = CosmPlanetVisual::ResolveSurfaceMaterial(&Planet, &bWeights);
 	const bool bUseSurfaceMap = SurfaceMap
 		&& SurfaceMap->IsReady()
 		&& SurfaceMap->GetFaceResolution() == N;
@@ -74,17 +76,16 @@ void UCosmPlanetShellComponent::BuildShell(
 			Vertices.Add(Dir * (ShellRadiusM * 100.0));
 			Normals.Add(Dir);
 			UVs.Add(FVector2D::ZeroVector);
-			Colors.Add(HexColors[Index]);
+			Colors.Add(bWeights ? SurfaceMap->GetHexWeights(Index) : HexColors[Index]);
 		}
 		Triangles = HexTris;
 
 		ClearAllMeshSections();
 		CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors,
 			TArray<FProcMeshTangent>(), false);
-		if (UMaterialInterface* Material =
-			CosmPlanetVisual::ResolveSurfaceMaterial(&Planet))
+		if (ShellMaterial)
 		{
-			SetMaterial(0, Material);
+			SetMaterial(0, ShellMaterial);
 		}
 		UE_LOG(LogTemp, Display,
 			TEXT("CosmPlanetShell: built exterior for %s from hex terrain f=%d (cells=%d, verts=%d, tris=%d)"),
@@ -111,7 +112,7 @@ void UCosmPlanetShellComponent::BuildShell(
 				if (bUseSurfaceMap)
 				{
 					RenderHeightM = SurfaceMap->GetHeightMeters(Face, IX, IY);
-					VertexColor = SurfaceMap->GetColor(Face, IX, IY);
+					VertexColor = bWeights ? SurfaceMap->GetGridWeights(Face, IX, IY) : SurfaceMap->GetColor(Face, IX, IY);
 				}
 				else
 				{
@@ -121,9 +122,9 @@ void UCosmPlanetShellComponent::BuildShell(
 					RenderHeightM = bWater ? Planet.SeaLevelMeters : RawHeightM;
 					const CosmPlanetVisual::FCosmSurfaceColor Surface =
 						CosmPlanetVisual::ResolveSurfaceColor(
-							Planet, Dir, RawHeightM - Planet.SeaLevelMeters, 0.0,
+							Planet, Dir, RawHeightM - Planet.SeaLevelMeters, CosmPlanetVisual::ShellSlope(Planet, Sampler, Dir, bWater),
 							InPlanet->GetGeography());
-					VertexColor = Surface.Color;
+					VertexColor = bWeights ? Surface.Weights() : Surface.Color;
 				}
 
 				// Inset: the shell is the complete far-side backdrop behind the
@@ -171,9 +172,9 @@ void UCosmPlanetShellComponent::BuildShell(
 	CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors,
 		TArray<FProcMeshTangent>(), false);
 
-	if (UMaterialInterface* Material = CosmPlanetVisual::ResolveSurfaceMaterial(&Planet))
+	if (ShellMaterial)
 	{
-		SetMaterial(0, Material);
+		SetMaterial(0, ShellMaterial);
 	}
 
 	UE_LOG(LogTemp, Display,

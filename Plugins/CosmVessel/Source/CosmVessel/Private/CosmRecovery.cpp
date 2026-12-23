@@ -122,9 +122,10 @@ double CosmRecovery::LegContactAccelMps2(
 }
 
 CosmRecovery::FGearReaction CosmRecovery::SolveGear(TConstArrayView<FVector> TipsM,
-	const FVector& CenterM, const FVector& Up, double RootHeightM, const FVector& VelocityOverGroundMps,
-	const FVector& RelativeSpinRad, double MassKg, double Dt)
+	const FVector& CenterM, const FVector& PlaneUp, double RootHeightM, const FVector& VelocityOverGroundMps,
+	const FVector& RelativeSpinRad, double MassKg, double Dt, TConstArrayView<FGearSupport> Supports)
 {
+	check(Supports.IsEmpty() || Supports.Num() == TipsM.Num());
 	FGearReaction Result;
 	if (TipsM.IsEmpty() || Dt <= 0.0 || MassKg <= 0.0) { return Result; }
 	const double Share = 1.0 / TipsM.Num();
@@ -135,16 +136,24 @@ CosmRecovery::FGearReaction CosmRecovery::SolveGear(TConstArrayView<FVector> Tip
 		FGearFootContact Foot;
 		Foot.FootIndex = FootIndex;
 		Foot.PointM = Tip;
-		const double Depth = -RootHeightM - (Tip | Up);
+		const FGearSupport* Support = Supports.IsEmpty() ? nullptr : &Supports[FootIndex];
+		const FVector& Up = Support ? Support->Normal : PlaneUp;
+		const double Depth = Support ? Support->DepthM : -RootHeightM - (Tip | Up);
 		Foot.CompressionM = Depth;
 		Result.DeepestM = FMath::Max(Result.DeepestM, Depth);
 		if (Depth <= 0.0) { Result.Feet.Add(Foot); continue; }
 		const FVector Arm = Tip - CenterM;
-		const FVector Velocity = VelocityOverGroundMps + FVector::CrossProduct(RelativeSpinRad, Arm);
+		const FVector Velocity = (Support ? Support->RelativeVelocityMps : VelocityOverGroundMps)
+			+ FVector::CrossProduct(RelativeSpinRad, Arm);
 		const double Closing = -(Velocity | Up);
 		Foot.bContact = true;
 		Foot.ClosingMps = Closing;
-		if (Result.Contacts++ == 0 || Closing > -(Result.IncomingMps | Up)) { Result.IncomingMps = Velocity; }
+		++Result.Contacts;
+		if (Result.ImpactFoot == INDEX_NONE || Closing > Result.Feet[Result.ImpactFoot].ClosingMps)
+		{
+			Result.ImpactFoot = FootIndex;
+			Result.IncomingMps = Velocity;
+		}
 		const double NormalN = MassKg * LegContactAccelMps2(Depth, Closing, LegStrokeM,
 			60.0 * LegSpringScale(true) * Share, 15.5 * LegDampingScale(true) * Share);
 		// Dissipative tangential reaction, capped by both Coulomb friction and
@@ -152,6 +161,7 @@ CosmRecovery::FGearReaction CosmRecovery::SolveGear(TConstArrayView<FVector> Tip
 		const FVector Slip = Velocity + Closing * Up;
 		const FVector FrictionN = (-Slip * (MassKg * Share * FMath::Min(6.0, 1.0 / Dt))).GetClampedToMaxSize(0.8 * NormalN);
 		const FVector Force = Up * NormalN + FrictionN;
+		Result.NormalForceN += NormalN;
 		Foot.ForceN = Force;
 		Result.Feet.Add(Foot);
 		Result.ForceN += Force;

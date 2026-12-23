@@ -99,6 +99,14 @@ namespace CosmRecovery
 		FVector ForceN = FVector::ZeroVector;
 	};
 
+	/** Tip-specific contact geometry in vessel axes. Velocity excludes vessel spin. */
+	struct FGearSupport
+	{
+		FVector Normal = FVector::UpVector;
+		FVector RelativeVelocityMps = FVector::ZeroVector;
+		double DepthM = 0.0;
+	};
+
 	struct FGearReaction
 	{
 		FVector ForceN = FVector::ZeroVector;
@@ -106,14 +114,16 @@ namespace CosmRecovery
 		FVector IncomingMps = FVector::ZeroVector;
 		double DeepestM = -TNumericLimits<double>::Max();
 		int32 Contacts = 0;
+		int32 ImpactFoot = INDEX_NONE;
+		double NormalForceN = 0.0;
 		/** Per-foot detail, same order as the tips passed in. Aggregate sums are unchanged. */
 		TArray<FGearFootContact> Feet;
 	};
 
-	/** Feet against a common local tangent plane. Positive closing speed compresses a leg. */
+	/** One support per tip, or a common tangent plane when Supports is empty. Positive closing speed compresses a leg. */
 	COSMVESSEL_API FGearReaction SolveGear(TConstArrayView<FVector> TipsM, const FVector& CenterM,
 		const FVector& Up, double RootHeightM, const FVector& VelocityOverGroundMps,
-		const FVector& RelativeSpinRad, double MassKg, double Dt);
+		const FVector& RelativeSpinRad, double MassKg, double Dt, TConstArrayView<FGearSupport> Supports = {});
 
 	/** Usable leg stroke before the strut bottoms out, metres. */
 	constexpr double LegStrokeM = 0.6;

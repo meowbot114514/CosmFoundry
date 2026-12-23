@@ -1,4 +1,6 @@
 #include "CosmPlanetActor.h"
+#include "CosmBodyFrame.h"
+#include "CosmBodyRotation.h"
 
 #include "CosmArchTrace.h"
 
@@ -12,6 +14,22 @@
 #include "Components/SceneComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "Misc/Crc.h"
+
+static TAutoConsoleVariable<int32> CVarPlanetRotation(
+	TEXT("cosm.PlanetRotation"), 1,
+	TEXT("Rotate planet actors with their spin/tilt. Moon orbital elements are defined relative to the planet equator, so this is on by default; set 0 to freeze rotation."),
+	ECVF_Default);
+
+bool ACosmPlanetActor::IsRotationEnabled()
+{
+	return CVarPlanetRotation.GetValueOnGameThread() != 0;
+}
+
+FQuat ACosmPlanetActor::RotationAt(const UPlanetDefinition& Definition, double EpochSec)
+{
+	return IsRotationEnabled() ? FCosmBodyRotation::Evaluate(Definition.RotationPeriodSec,
+		Definition.AxialTiltDeg, EpochSec) : FQuat::Identity;
+}
 
 ACosmPlanetActor::ACosmPlanetActor()
 {
@@ -155,7 +173,7 @@ void ACosmPlanetActor::InitWithDefinition(UPlanetDefinition* InDef)
 void ACosmPlanetActor::BuildOceanSphere()
 {
 	if (!OceanSphere || !PlanetDefinition || !PlanetDefinition->bHasOcean
-		|| !PlanetDefinition->SurfaceProfile.bUseOceanSphere)
+		|| !PlanetDefinition->SurfaceProfile.bUseOceanSphere || CosmPlanetVisual::UsesPqsWater(*PlanetDefinition))
 	{
 		return;
 	}
@@ -225,15 +243,14 @@ void ACosmPlanetActor::BuildOceanSphere()
 		}
 	}
 
+	bool bWeights = false;
+	UMaterialInterface* OceanMaterial = CosmPlanetVisual::ResolveSurfaceMaterial(PlanetDefinition, &bWeights);
+	if (bWeights) { Colors.Init(FLinearColor(0, 0, 0, 1), Vertices.Num()); }
 	OceanSphere->ClearAllMeshSections();
 	OceanSphere->CreateMeshSection_LinearColor(
 		0, Vertices, Triangles, Normals, UVs, Colors,
 		TArray<FProcMeshTangent>(), false);
-	if (UMaterialInterface* Material =
-		CosmPlanetVisual::ResolveSurfaceMaterial(PlanetDefinition))
-	{
-		OceanSphere->SetMaterial(0, Material);
-	}
+	if (OceanMaterial) { OceanSphere->SetMaterial(0, OceanMaterial); }
 	OceanSphere->SetVisibility(false, true);
 	UE_LOG(LogTemp, Verbose,
 		TEXT("CosmOceanSphere: %s radius=%.1f km verts=%d color0=(%.3f,%.3f,%.3f) colorMid=(%.3f,%.3f,%.3f)"),
@@ -267,19 +284,53 @@ double ACosmPlanetActor::GetHeightAtDirMeters(const FVector& LocalUnitDir) const
 bool ACosmPlanetActor::SampleSurface(FCosmBodyHandle Body, double UniverseTimeSec,
 	const FVector& BodyRelativeM, FCosmSurfaceSample& OutSample) const
 {
-	if (!PlanetDefinition || BodyRelativeM.SizeSquared() < 1.0)
-	{
-		return false;
-	}
+	if (!PlanetDefinition || !Sampler || !FMath::IsFinite(UniverseTimeSec)
+		|| BodyRelativeM.ContainsNaN() || BodyRelativeM.SizeSquared() < 1.0) { return false; }
+	const FQuat Frame = RotationAt(*PlanetDefinition, UniverseTimeSec);
+	const FVector Fixed = Frame.UnrotateVector(BodyRelativeM.GetSafeNormal());
+	const double Height = GetHeightAtDirMeters(Fixed);
+	if (!FMath::IsFinite(Height)) { return false; }
+	OutSample = {};
 	OutSample.Body = Body;
 	OutSample.UniverseTimeSec = UniverseTimeSec;
 	OutSample.BodyRelativeM = BodyRelativeM;
+	OutSample.BodyToInertial = Frame;
+	OutSample.BodyFixedDir = Fixed;
 	OutSample.DatumRadiusM = GetRadiusMeters();
-	// BodyRelativeM is inertial. Terrain generation uses the planet's local axes.
-	OutSample.TerrainHeightM = GetHeightAtDirMeters(GetActorQuat().UnrotateVector(OutSample.GetRadialUp()));
+	OutSample.TerrainHeightM = Height;
 	OutSample.SeaLevelM = PlanetDefinition->SeaLevelMeters;
 	OutSample.bHasOcean = PlanetDefinition->bHasOcean;
+	if (IsRotationEnabled())
+	{
+		OutSample.AngularVelocityRad = FCosmBodyFrame::AngularVelocityRadPerSec(
+			PlanetDefinition->RotationPeriodSec, PlanetDefinition->AxialTiltDeg);
+	}
 	return true;
+}
+
+bool ACosmPlanetActor::SampleFixedSurface(FCosmBodyHandle Body, double EpochSec,
+	const FVector& BodyFixedM, FCosmSurfaceSample& Out) const
+{
+	if (!PlanetDefinition || !FMath::IsFinite(EpochSec)) { return false; }
+	return SampleSurface(Body, EpochSec, RotationAt(*PlanetDefinition, EpochSec).RotateVector(BodyFixedM), Out);
+}
+
+FVector ACosmPlanetActor::NaturalNormal(const FCosmSurfaceSample& Sample, double SpacingM) const
+{
+	const FVector Up = Sample.BodyFixedDir;
+	if (!Up.IsNormalized() || !FMath::IsFinite(SpacingM) || SpacingM <= 0.0
+		|| (Sample.bHasOcean && Sample.TerrainHeightM <= Sample.SeaLevelM)) { return Sample.GetRadialUp(); }
+	FVector X, Y;
+	Up.FindBestAxisVectors(X, Y);
+	auto Point = [&](const FVector& Axis)
+	{
+		const FVector Dir = (Up + Axis * (SpacingM / Sample.DatumRadiusM)).GetSafeNormal();
+		const double Height = GetHeightAtDirMeters(Dir);
+		return Dir * (Sample.DatumRadiusM + (Sample.bHasOcean ? FMath::Max(Height, Sample.SeaLevelM) : Height));
+	};
+	FVector N = FVector::CrossProduct(Point(X) - Point(-X), Point(Y) - Point(-Y)).GetSafeNormal();
+	if (N.IsNearlyZero()) { return Sample.GetRadialUp(); }
+	return Sample.BodyToInertial.RotateVector((N | Up) < 0.0 ? -N : N);
 }
 
 void ACosmPlanetActor::SetUniversePosMeters(const FVector& InUniM)
@@ -347,7 +398,8 @@ void ACosmPlanetActor::UpdateVisualState()
 	const bool bFocusPlaced = DistanceM <= TNumericLimits<double>::Max() * 0.5
 		&& DistanceM > RadiusM * 0.5;
 	const double AltitudeM = bFocusPlaced ? DistanceM - RadiusM : 0.0;
-	const bool bAbovePqsRange = bFocusPlaced && AltitudeM > PqsPreheatStartM;
+	const bool bWasPqsStreaming = Terrain && !Terrain->IsSuppressed();
+	const bool bAbovePqsRange = bFocusPlaced && Trans.IsAbovePqsRange(AltitudeM, bWasPqsStreaming);
 	const bool bPqsAllowed = bFocusPlaced && Terrain && PlanetDefinition && !bFarShellOnly && !bNearTerrainSuppressed
 		&& bArbiterDetailAllowed && !bAbovePqsRange
 		&& AltitudeM < NearTerrainMaxAltitudeM;
@@ -380,7 +432,6 @@ void ACosmPlanetActor::UpdateVisualState()
 	const bool bCoverageForHandoff = bHasPqsCoverage
 		? (PqsCoverageStableSec >= 0.35 || bWasPqsOnly)
 		: (bWasPqsOnly && PqsCoverageLossSec < 0.50);
-	const bool bWasPqsStreaming = Terrain && !Terrain->IsSuppressed();
 	bPqsOnly = Trans.ShouldUsePqsOnly(
 		AltitudeM, bCoverageForHandoff, bWasPqsOnly);
 	// The inset shell fills gaps while near terrain streams in and remains
@@ -397,7 +448,7 @@ void ACosmPlanetActor::UpdateVisualState()
 	{
 		// The shell already includes water. Wait until PQS covers its visible
 		// land before drawing an ocean sphere above the inset shell.
-		const bool bShowOcean = PlanetDefinition->SurfaceProfile.bUseOceanSphere
+		const bool bShowOcean = !CosmPlanetVisual::UsesPqsWater(*PlanetDefinition) && PlanetDefinition->SurfaceProfile.bUseOceanSphere
 			&& PlanetDefinition->bHasOcean && bPqsAllowed && (bHasPqsCoverage || bNoShell)
 			&& !FParse::Param(FCommandLine::Get(), TEXT("CosmNoOcean"));
 		OceanSphere->SetVisibility(bShowOcean, true);

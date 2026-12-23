@@ -4,9 +4,9 @@ CosmFoundry baked planet assets
 These files are generated once and then loaded at startup instead of rebuilding
 the procedural planet every run.
 
-* `<Planet>_hex<f>.cosmplanet`
+* `<Planet>_hex<f>_v6.cosmplanet`
   Complete orbit-layer planet: coarse geodesic hex cells + subdivided landform
-  mesh (directions, heights, colors, triangle indices). Loaded by
+  mesh (directions, heights, linear colors, RGBA terrain weights, triangle indices). Loaded by
   UCosmGlobalSurfaceMap::BuildHexCached. The ground layer uses the same planet
   seed / plate / sea-level / climate parameters, and the landing tile records
   the shared cube-sphere tile id, so the ground and orbit layers are aligned.

@@ -263,6 +263,10 @@ FVector UCosmTerrainLODComponent::ComputeQuadCenterUniM(const FCosmQuadId& Quad,
 	else
 	{
 		HeightM = Planet->GetSampler()->GetHeightMeters(Dir);
+		if (CosmPlanetVisual::UsesPqsWater(*Planet->GetPlanetDefinition()))
+		{
+			HeightM = FMath::Max(HeightM, Planet->GetPlanetDefinition()->SeaLevelMeters);
+		}
 		if (QuadCenterHeightCache.Num() > 200000)
 		{
 			QuadCenterHeightCache.Reset();
@@ -988,13 +992,19 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 		return;
 	}
 
+	bool bWeights = false;
+	UMaterialInterface* SurfaceMaterial = bWireframe
+		? ResolveWireframeMaterial()
+		: (bUnlitTerrain
+			? CosmPlanetVisual::ResolveUnlitVertexColorMaterial()
+			: CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition(), &bWeights));
 	TArray<FLinearColor> DebugColors;
 	if (bFlatColor)
 	{
 		DebugColors.Init(FLinearColor::White, Result.MeshData.Vertices.Num());
 	}
 	const TArray<FLinearColor>& VertexColors = bFlatColor
-		? DebugColors : Result.MeshData.Colors;
+		? DebugColors : (bWeights ? Result.MeshData.Weights : Result.MeshData.Colors);
 
 	// Pooled chunks must inherit the same rotation as newly attached chunks.
 	MeshComp->SetRelativeLocationAndRotation(CenterRelCm, FQuat::Identity);
@@ -1008,11 +1018,6 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 		Result.MeshData.Normals, Result.MeshData.UVs, VertexColors,
 		TArray<FProcMeshTangent>(), false);
 
-	UMaterialInterface* SurfaceMaterial = bWireframe
-		? ResolveWireframeMaterial()
-		: (bUnlitTerrain
-			? CosmPlanetVisual::ResolveUnlitVertexColorMaterial()
-			: CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition()));
 	if (SurfaceMaterial)
 	{
 		MeshComp->SetMaterial(WriteSection, SurfaceMaterial);
@@ -1566,4 +1571,100 @@ void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			MinVisibleLevel == 255 ? -1 : MinVisibleLevel, MaxVisibleLevel,
 			*LevelSummary);
 	}
+}
+
+namespace
+{
+	// UE 5.8 GetTForSegmentPlaneIntersect returns float. On a planet-sized
+	// segment that quantizes the measured height by several centimetres.
+	bool IntersectPqsTriangle(const FVector& From, const FVector& To, const FVector& A,
+		const FVector& B, const FVector& C, FVector& Point)
+	{
+		const FVector N = FVector::CrossProduct(B - A, C - A);
+		const double Denominator = N | (To - From);
+		if (FMath::Abs(Denominator) < UE_DOUBLE_SMALL_NUMBER) { return false; }
+		const double T = (N | (A - From)) / Denominator;
+		if (T < 0.0 || T > 1.0) { return false; }
+		Point = From + (To - From) * T;
+		FVector Weights;
+		return FMath::ComputeBarycentricTri(Point, A, B, C, Weights) && Weights.GetMin() >= -1.e-8;
+	}
+}
+
+FCosmRadialProbe UCosmTerrainLODComponent::ProbeSurface(const FVector& InertialUnitDir) const
+{
+	check(IsInGameThread());
+	FCosmRadialProbe Result;
+	const auto* Planet = PlanetActor.Get();
+	if (!Planet || !InertialUnitDir.IsNormalized()) { return Result; }
+	const FVector Origin = Planet->GetActorLocation();
+	const double Radius = Planet->GetRadiusMeters();
+	const FVector Start = Origin + InertialUnitDir * (Radius * 200.0);
+	const FVector End = Origin;
+	// The separate water sphere is deliberately collision-free. Measure its actual
+	// triangles rather than assuming that the sea-level radius is drawn exactly.
+	if (Planet->OceanSphere)
+	{
+		const auto* Water = Planet->OceanSphere->GetProcMeshSection(0);
+		if (Water && Water->bSectionVisible)
+		{
+			const FTransform Pose = Planet->OceanSphere->GetComponentTransform();
+			const FVector From = Pose.InverseTransformPosition(Start);
+			const FVector To = Pose.InverseTransformPosition(End);
+			const auto& Points = Water->ProcVertexBuffer;
+			const auto& Triangles = Water->ProcIndexBuffer;
+			for (int32 I = 0; I + 2 < Triangles.Num(); I += 3)
+			{
+				FVector Point;
+				if (IntersectPqsTriangle(From, To, Points[Triangles[I]].Position,
+					Points[Triangles[I+1]].Position, Points[Triangles[I+2]].Position, Point))
+				{
+					Result.OceanM = FVector::Dist(Pose.TransformPosition(Point), Origin) * 0.01 - Radius;
+					break;
+				}
+			}
+		}
+	}
+	for (const auto& Pair : Chunks)
+	{
+		const auto& Entry = Pair.Value;
+		if (!Entry.bVisible || !Entry.Mesh || !Entry.bHasSection) { continue; }
+		const auto* Section = Entry.Mesh->GetProcMeshSection(Entry.ActiveSection);
+		if (!Section || !Section->bSectionVisible || !Entry.Mesh->IsVisible()) { continue; }
+		const FTransform Transform = Entry.Mesh->GetComponentTransform();
+		const FVector A = Transform.InverseTransformPosition(Start);
+		const FVector B = Transform.InverseTransformPosition(End);
+		if (!FMath::LineBoxIntersection(Section->SectionLocalBox.ExpandBy(1.0), A, B, B - A)) { continue; }
+		const auto& Indices = Section->ProcIndexBuffer;
+		const auto& Vertices = Section->ProcVertexBuffer;
+		const uint32 SurfaceCount = (GridRes + 1) * (GridRes + 1);
+		for (int32 I = 0; I + 2 < Indices.Num(); I += 3)
+		{
+			const uint32 X = Indices[I], Y = Indices[I+1], Z = Indices[I+2];
+			if (X >= SurfaceCount || Y >= SurfaceCount || Z >= SurfaceCount) { continue; }
+			FVector Point;
+			if (IntersectPqsTriangle(A, B, Vertices[X].Position, Vertices[Y].Position,
+				Vertices[Z].Position, Point))
+			{
+				const double Height = FVector::Dist(Transform.TransformPosition(Point), Origin) * 0.01 - Radius;
+				if (!Result.VisualM || Height > Result.VisualM.GetValue())
+				{
+					Result.VisualM = Height;
+					Result.VisualLevel = Entry.Quad.Level;
+				}
+			}
+		}
+		if (Entry.bCollisionBuilt && Entry.CollisionMesh && Entry.CollisionMesh->IsQueryCollisionEnabled())
+		{
+			FHitResult Hit;
+			FCollisionQueryParams Params;
+			Params.bTraceComplex = true;
+			if (Entry.CollisionMesh->LineTraceComponent(Hit, Start, End, Params))
+			{
+				const double Height = FVector::Dist(Hit.ImpactPoint, Origin) * 0.01 - Radius;
+				if (!Result.CollisionM || Height > Result.CollisionM.GetValue()) { Result.CollisionM = Height; }
+			}
+		}
+	}
+	return Result;
 }

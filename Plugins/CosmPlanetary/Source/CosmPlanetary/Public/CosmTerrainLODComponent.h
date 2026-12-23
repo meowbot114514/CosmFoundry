@@ -25,6 +25,16 @@ struct FCosmChunkBuildResult
 	double QueueMs = 0.0;
 };
 
+/** Game-thread diagnostic. Unavailable intersections stay unset, never zero-filled. */
+struct FCosmRadialProbe
+{
+	/** Active PQS patch (may be the seabed), independent ocean mesh, and cooked collision. */
+	TOptional<double> VisualM;
+	TOptional<double> OceanM;
+	TOptional<double> CollisionM;
+	int32 VisualLevel = INDEX_NONE;
+};
+
 struct FCosmPendingChunkBuild
 {
 	uint64 TraceId = 0;
@@ -219,6 +229,8 @@ public:
 	int32 GetDisplayLeafCount() const { return DisplayLeaves.Num(); }
 	double GetLastWorkerMs() const { return LastWorkerMs; }
 	double GetLastQueueMs() const { return LastQueueMs; }
+	FCosmRadialProbe ProbeSurface(const FVector& InertialUnitDir) const;
+
 	int32 GetBuiltChunkCount() const { return Chunks.Num(); }
 
 	int32 GetFailedChunkCount() const { return FailedChunkBuilds; }

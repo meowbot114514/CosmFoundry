@@ -354,6 +354,10 @@ public:
 	double GetHeatShieldCoverage() const { return HeatShieldCoverage; }
 	const FCosmInertiaTensor& GetInertiaTensorLocalKgM2() const { return InertiaTensorLocalKgM2; }
 	const FCosmInertiaTensor& GetInverseInertiaTensorLocalKgM2() const { return InverseInertiaTensorLocalKgM2; }
+	/** Gameplay supplies terrain and deck geometry at a body-relative inertial tip (m, universe s). */
+	using FFootSampler = bool (*)(UWorld*, FCosmBodyHandle, double, const FVector&, FCosmSurfaceSample&, FVector&);
+	FFootSampler FootSampler = nullptr;
+
 	/** Planet spin pushed by the world layer; zero for a static body. */
 	void SetBodyAngularVelocityRadPerSec(const FVector& OmegaRadPerSec) { BodyAngularVelocity = OmegaRadPerSec; }
 	FVector GetBodyAngularVelocityRadPerSec() const { return BodyAngularVelocity; }

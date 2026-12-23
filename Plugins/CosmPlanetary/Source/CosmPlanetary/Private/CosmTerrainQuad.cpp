@@ -174,6 +174,8 @@ bool CosmBuildChunkMesh(
 		return false;
 	}
 
+	const auto* NoiseSampler = Cast<UCosmNoiseTerrainSampler>(&Sampler);
+	const auto* Geography = NoiseSampler ? NoiseSampler->Geography.Get() : nullptr;
 	const double R = Sampler.GetDatumRadiusMeters();
 	const double Inv = 1.0 / static_cast<double>(1ULL << Quad.Level);
 	const int32 N = GridRes;
@@ -184,7 +186,9 @@ bool CosmBuildChunkMesh(
 	const double CenterU = (Quad.X + 0.5) / static_cast<double>(1ULL << Quad.Level);
 	const double CenterV = (Quad.Y + 0.5) / static_cast<double>(1ULL << Quad.Level);
 	const FVector CenterDir = CosmQuadDir(Quad.Face, CenterU, CenterV);
-	const double CenterH = Sampler.GetHeightMeters(CenterDir);
+	const bool bFlattenWater = CosmPlanetVisual::UsesPqsWater(Planet);
+	const double RawCenterH = Sampler.GetHeightMeters(CenterDir);
+	const double CenterH = bFlattenWater ? FMath::Max(Planet.SeaLevelMeters, RawCenterH) : RawCenterH;
 	OutCenterUniM = PlanetUniM + CenterDir * (R + CenterH);
 	OutCenterHeightM = CenterH;
 
@@ -225,9 +229,7 @@ bool CosmBuildChunkMesh(
 			const double H = Sampler.GetHeightMeters(Dir);
 
 			// Ocean: flatten everything below sea level into a water surface.
-			// Ocean sphere mode keeps the underlying terrain un-flattened; the
-			// separate smooth sea sphere covers it. Legacy worlds keep the
-			// per-vertex sea-level clamp.
+			// Keep the raw depth for shelf colour even when the drawn vertex is at sea level.
 			//
 			// Classification is intentionally PER VERTEX, not per chunk center.
 			// A chunk-center test would turn a whole chunk into water/land,
@@ -235,8 +237,6 @@ bool CosmBuildChunkMesh(
 			// per-vertex boundary can still look polygonal because the land/
 			// water color is interpolated over chunk-sized triangles.
 			const bool bWater = Planet.bHasOcean && H < Planet.SeaLevelMeters;
-			const bool bFlattenWater = Planet.bHasOcean
-				&& !Planet.SurfaceProfile.bUseOceanSphere;
 			const double RenderH = (bWater && bFlattenWater)
 				? Planet.SeaLevelMeters : H;
 
@@ -524,28 +524,7 @@ bool CosmBuildChunkMesh(
 		FVector VertNormal = OutMesh.Normals[I];
 		if (!bWater && I < SurfaceVertexCount)
 		{
-			// Sample the height field with a fixed world-space step. Neighboring
-			// chunks (including different LODs) then produce identical normals
-			// at shared vertices, instead of per-chunk triangle normals that
-			// shimmer as a square grid when the camera moves.
-			const FVector Up = RadialDir[I];
-			const FVector Ref = FMath::Abs(Up.Z) > 0.9
-				? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
-			const FVector East = FVector::CrossProduct(Ref, Up).GetSafeNormal();
-			const FVector North = FVector::CrossProduct(Up, East).GetSafeNormal();
-			constexpr double StepM = 8.0;
-			const double Ang = StepM / FMath::Max(R, 1.0);
-			auto SampleH = [&Sampler](const FVector& Dir)
-			{
-				return Sampler.GetHeightMeters(Dir.GetSafeNormal());
-			};
-			const double Hx1 = SampleH(Up + East * Ang);
-			const double Hx0 = SampleH(Up - East * Ang);
-			const double Hy1 = SampleH(Up + North * Ang);
-			const double Hy0 = SampleH(Up - North * Ang);
-			VertNormal = (Up
-				- East * ((Hx1 - Hx0) / (2.0 * StepM))
-				- North * ((Hy1 - Hy0) / (2.0 * StepM))).GetSafeNormal();
+			VertNormal = CosmPlanetVisual::TerrainNormal(Sampler, RadialDir[I]);
 		}
 		else
 		{
@@ -566,31 +545,11 @@ bool CosmBuildChunkMesh(
 
 		const double Slope = bWater ? 0.0 : 1.0 - FVector::DotProduct(VertNormal, RadialDir[I]);
 		const CosmPlanetVisual::FCosmSurfaceColor Surface = CosmPlanetVisual::ResolveSurfaceColor(
-			Planet, RadialDir[I], HeightCache[I] - Planet.SeaLevelMeters, Slope);
-
-		FLinearColor FinalColor = Surface.Color;
-		if (bWater && Surface.bWater)
-		{
-			// PQS ocean is one flat water surface. Per-vertex depth/shelf
-			// shading at 16x16 per chunk turns the sea into a visible block
-			// grid, so keep the ocean uniform and only allow bright polar ice
-			// to override it. The local tile still has shelf/coast detail.
-			const bool bIce = Surface.Color.GetLuminance() > 0.45f;
-			FinalColor = bIce ? Surface.Color : Planet.OceanColor;
-		}
+			Planet, RadialDir[I], HeightCache[I] - Planet.SeaLevelMeters, Slope, Geography);
 
 		OutMesh.Normals[I] = VertNormal;
-		OutMesh.Colors[I] = FinalColor;
-		const FLinearColor Weights(
-			Surface.GrassWeight, Surface.RockWeight,
-			Surface.SnowWeight, Surface.WaterWeight);
-		OutMesh.Weights[I] = Weights;
-		if (!Planet.WeightMaterial.IsNull())
-		{
-			// Opt-in weight material: vertex color carries the blend weights
-			// instead of the already-composited tint.
-			OutMesh.Colors[I] = Weights;
-		}
+		OutMesh.Colors[I] = Surface.Color;
+		OutMesh.Weights[I] = Surface.Weights();
 	}
 
 	// Edge-stitch attributes after both endpoints are final. Position/UV already

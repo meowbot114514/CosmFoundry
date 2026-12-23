@@ -2,6 +2,10 @@
 
 #include "CosmGameplayScenario.h"
 #include "CosmBodyRotation.h"
+#include "CosmObserverPawn.h"
+#include "Camera/CameraComponent.h"
+#include "CosmPlanetShellComponent.h"
+#include "HAL/IConsoleManager.h"
 #include "CosmVesselPartCatalog.h"
 #include "CosmRecovery.h"
 #include "CosmFlightControlSubsystem.h"
@@ -12,6 +16,7 @@
 #include "UnrealClient.h"
 #include "ProceduralMeshComponent.h"
 #include "CosmPlanetActor.h"
+#include "CosmPlanetVisual.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmTimeSubsystem.h"
@@ -175,6 +180,141 @@ bool FCosmAirLanding::RunTest(const FString& Parameters) { AddLandingScenario(*t
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMoonLanding, "CosmFoundry.Flight.Landing.Vacuum", GameplayFlags)
 bool FCosmMoonLanding::RunTest(const FString& Parameters) { AddLandingScenario(*this, TEXT("Dustmoon")); return true; }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmObserverAnchor, "CosmFoundry.Rendered.ObserverAnchor", GameplayFlags)
+bool FCosmObserverAnchor::RunTest(const FString& Parameters)
+{
+	auto Data = MakeShared<FLandingScenarioState>();
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("observing the same point over a spinning body"), [this, Data](ACosmPlayerController& PC)
+	{
+		if (!SetUpDescent(*this, PC, HomeBodyName, 12300.0, 0, FVector::ZeroVector, *Data)) { return true; }
+		auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+		Data->Site = Planet->GetActorQuat().UnrotateVector(FVector::UpVector);
+		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, PC.GetWorld());
+		return true;
+	});
+	for (int32 Phase = 0; Phase < 3; ++Phase)
+	{
+		Scenario->AddStep(TEXT("checking observer body coordinates and origin focus"), [this, Data, Phase](ACosmPlayerController& PC)
+		{
+			auto* World = PC.GetWorld();
+			auto* Viewer = Cast<ACosmObserverPawn>(PC.GetPawn());
+			if (!TestNotNull(TEXT("Observer possessed"), Viewer)) { return true; }
+			auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, Data->Body.Handle);
+			auto* Clock = World->GetSubsystem<UCosmTimeSubsystem>();
+			if (Clock->GetUniverseTime() - Data->SiteEpochSec < (Phase == 2 ? 10.0 : 0.5)) { return false; }
+			if (Phase > 0 && FApp::CanEverRender() && !Planet->GetTerrainLOD()->HasCompleteVisibleCoverage()) { return false; }
+			const FVector Rel = (Viewer->GetActorLocation() - Planet->GetActorLocation()) * 0.01;
+			if (Phase > 0 && FApp::CanEverRender())
+			{
+				const auto Probe = Planet->GetTerrainLOD()->ProbeSurface(Rel.GetSafeNormal());
+				TestTrue(TEXT("PQS geometry present at fixed sample"), Probe.VisualM.IsSet());
+				if (CosmPlanetVisual::UsesPqsWater(*Planet->GetPlanetDefinition()))
+				{
+					const double Sea = Planet->GetPlanetDefinition()->SeaLevelMeters;
+					if (Planet->GetHeightAtDirMeters(Data->Site) < Sea - 100.0)
+					{
+						TestTrue(TEXT("Deep-water PQS agrees with sea level to 5 mm"), Probe.VisualM && FMath::Abs(*Probe.VisualM - Sea) < 0.005);
+						if (Probe.CollisionM) { TestEqual(TEXT("Cooked water height"), *Probe.CollisionM, Sea, 0.05); }
+					}
+				}
+				else if (Planet->GetPlanetDefinition()->SurfaceProfile.bUseOceanSphere && Planet->GetPlanetDefinition()->bHasOcean
+					&& !FParse::Param(FCommandLine::Get(), TEXT("CosmNoOcean")))
+				{
+					TestTrue(TEXT("Separate ocean triangle located"), Probe.OceanM.IsSet());
+				}
+			}
+			const FVector Dir = Planet->GetActorQuat().UnrotateVector(Rel.GetSafeNormal());
+			TestTrue(TEXT("Viewer holds body fixed point"), (Dir - Data->Site).Size() * Rel.Size() < 0.01);
+			TestTrue(TEXT("Terrain follows observer"), World->GetSubsystem<UCosmOriginSubsystem>()->GetFocusActor() == Viewer);
+			IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmSurfaceProbe"), *GLog, World);
+			if (Phase == 0)
+			{
+				IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, World);
+				IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver 12 35 150 -30 -15"), *GLog, World);
+				Data->Site = FRotator(12,35,0).Vector();
+			}
+			if (Phase == 1) { Clock->SetWarpRate(100.0); }
+			if (Phase == 2)
+			{
+				AddInfo(FString::Printf(TEXT("Observer applied rate %.2f"), Clock->GetEffectiveWarpRate()));
+				Clock->SetWarpIndex(0);
+				IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, World);
+				TestTrue(TEXT("Focus and possession restored"), Cast<AVessel>(PC.GetPawn()) &&
+					World->GetSubsystem<UCosmOriginSubsystem>()->GetFocusActor() == PC.GetPawn());
+			}
+			Data->SiteEpochSec = Clock->GetUniverseTime();
+			return true;
+		}, 60.0);
+	}
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSurfaceHandoff, "CosmFoundry.Rendered.SurfaceHandoff", GameplayFlags)
+bool FCosmSurfaceHandoff::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender()) { return true; }
+	auto Data = MakeShared<FLandingScenarioState>();
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("anchor fixed exposure over a sunlit coast"), [this, Data](ACosmPlayerController& PC)
+	{
+		if (!SetUpDescent(*this, PC, HomeBodyName, 12300, 0, FVector::ZeroVector, *Data)) { return true; }
+		auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+		const FVector Sun = Planet->GetActorQuat().UnrotateVector(-Data->Body.UniPosM.GetSafeNormal());
+		Data->Site = Sun;
+		double Best = TNumericLimits<double>::Max();
+		for (int32 I = 0; I < 2048; ++I)
+		{
+			const FVector D = FVector(FMath::Cos(2.4 * I), FMath::Sin(2.4 * I), 0.002 * I - 2).GetSafeNormal();
+			if ((D | Sun) < 0.55) { continue; }
+			const double Delta = FMath::Abs(Planet->GetHeightAtDirMeters(D) - Planet->GetPlanetDefinition()->SeaLevelMeters);
+			if (Delta < Best) { Best = Delta; Data->Site = D; }
+		}
+		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, PC.GetWorld());
+		return true;
+	});
+	int32 Index = 0;
+	for (int32 Km : {111, 110, 109, 100, 95, 94, 95, 100, 109, 110, 111})
+	{
+		++Index;
+		Scenario->AddStep(TEXT("move observation altitude"), [Data, Km](ACosmPlayerController& PC)
+		{
+			auto* Viewer = CastChecked<ACosmObserverPawn>(PC.GetPawn());
+			auto& Post = Viewer->FindComponentByClass<UCameraComponent>()->PostProcessSettings;
+			Post.bOverride_AutoExposureMethod = true;
+			Post.AutoExposureMethod = AEM_Manual;
+			Post.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+			Post.AutoExposureApplyPhysicalCameraExposure = false;
+			Viewer->InitializeAt(Data->Body.Handle, Data->Site, Data->Body.SurfaceRadiusM + Km * 1000.,
+				FRotationMatrix::MakeFromX(-Data->Site).ToQuat(), Viewer->GetReturnPawn());
+			Data->SiteEpochSec = PC.GetWorld()->GetRealTimeSeconds();
+			return true;
+		});
+		Scenario->AddStep(TEXT("capture shell and PQS state"), [this, Data, Km, Index](ACosmPlayerController& PC)
+		{
+			if (PC.GetWorld()->GetRealTimeSeconds() - Data->SiteEpochSec < 1.2) { return false; }
+			auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+			const auto* Terrain = Planet->GetTerrainLOD();
+			const bool Shell = Planet->FarShell && Planet->FarShell->IsVisible();
+			AddInfo(FString::Printf(TEXT("Handoff %d km shell=%d suppressed=%d visible=%d"), Km, Shell,
+				Terrain->IsSuppressed(), Terrain->GetVisibleChunkCount()));
+			TestTrue(TEXT("Continuous surface coverage"), Shell || Terrain->HasCompleteVisibleCoverage());
+			if (Km >= 109) { TestTrue(TEXT("Shell protects preheat"), Shell); }
+			TestEqual(TEXT("Preheat range"), Terrain->IsSuppressed(), Km > 110);
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("G3_%02d_%dkm"), Index, Km), false, false);
+			return true;
+		});
+	}
+	Scenario->AddStep(TEXT("return to ship"), [](ACosmPlayerController& PC)
+	{
+		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, PC.GetWorld());
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRotatingTerrain, "CosmFoundry.Rendered.RotatingTerrain", GameplayFlags)
 bool FCosmRotatingTerrain::RunTest(const FString& Parameters)
 {
@@ -220,12 +360,103 @@ bool FCosmRotatingTerrain::RunTest(const FString& Parameters)
 				}
 			}
 			if (Ship.GetStateUniverseTimeSec() - Data->SiteEpochSec < Sample * 3.0) { return false; }
+			const FVector Ray = (Ship.GetActorLocation() - Planet->GetActorLocation()).GetSafeNormal();
+			const auto Probe = Planet->GetTerrainLOD()->ProbeSurface(Ray);
+			if (!Probe.VisualM) { return false; }
+			FCosmSurfaceSample AtRay;
+			if (!TestTrue(TEXT("Analytic ground under visible triangles"),
+				Planet->SampleSurface(Data->Body.Handle, Epoch, Ray * Planet->GetRadiusMeters(), AtRay))) { return true; }
+			AddInfo(FString::Printf(TEXT("PQS probe sample=%d lod=%d deltaM=%.5f collision=%s"), Sample, Probe.VisualLevel,
+				*Probe.VisualM - (CosmPlanetVisual::UsesPqsWater(*Planet->GetPlanetDefinition())
+					? AtRay.GetNaturalHeightM() : AtRay.TerrainHeightM), Probe.CollisionM ? TEXT("ready") : TEXT("NA")));
 			TestTrue(TEXT("Ground patches are visible"), Planet->GetTerrainLOD()->GetVisibleChunkCount() > 0);
 			TestEqual(TEXT("No visible empty terrain mesh"), Planet->GetTerrainLOD()->GetVisibleWithoutSectionCount(), 0);
 			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("RotatingTerrain%d"), Sample), false, false);
 			return true;
 		}, 60.0);
 	}
+	AddCommand(Scenario);
+	return true;
+}
+
+static bool InstallFourLegPod(FAutomationTestBase& Test, AVessel& Ship)
+{
+	auto* Craft = NewObject<UVesselDefinition>(&Ship);
+	for (int32 I = 0; I < 5; ++I)
+	{
+		auto& Mount = Craft->Parts.AddDefaulted_GetRef();
+		Mount.Part = CosmPartCatalog::CreatePart(Craft, I == 0 ? FName(TEXT("lander_can")) : FName(TEXT("landing_leg")));
+		if (!Test.TestNotNull(TEXT("Stock part"), Mount.Part.Get())) { return false; }
+		const FVector Offset = I == 0 ? FVector::ZeroVector :
+			FVector(I & 1 ? 99 : -99, I <= 2 ? 99 : -99, -100);
+		Mount.RelTransform = FTransform(FQuat::Identity, Offset, Mount.Part->GetVisualScaleM());
+	}
+	Ship.ApplyCraftDefinition(Craft);
+	return Ship.GetLegTipsLocalM().Num() == 4;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSlopeSupport, "CosmFoundry.Flight.Landing.SlopeSupport", GameplayFlags)
+bool FCosmSlopeSupport::RunTest(const FString& Parameters)
+{
+	struct FSlopeState
+	{
+		double Epoch = 0.0;
+		bool bFirstLoad = false;
+	};
+	auto State = MakeShared<FSlopeState>();
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("placing four feet above a natural PQS slope"), [this, State](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, *Controller.GetWorld(), Home)
+			|| !TestTrue(TEXT("Four-leg fixture"), InstallFourLegPod(*this, Ship))) { return true; }
+		const auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(Controller.GetWorld(), Home.Handle);
+		if (!TestNotNull(TEXT("Home PQS"), Planet)) { return true; }
+		State->Epoch = Ship.GetStateUniverseTimeSec();
+		// Search in body axes so the site is independent of the current rotation.
+		for (int32 I = 0; I < 1024; ++I)
+		{
+			const FVector Fixed = FVector(FMath::Cos(2.4 * I), FMath::Sin(2.4 * I), 0.002 * I - 1.0).GetSafeNormal();
+			FCosmSurfaceSample Site;
+			if (!Planet->SampleFixedSurface(Home.Handle, State->Epoch, Fixed * Home.SurfaceRadiusM, Site)) { continue; }
+			const FVector Up = Site.GetRadialUp();
+			const FVector Normal = Planet->NaturalNormal(Site);
+			const FVector Gradient = Up * (Up | Normal) - Normal;
+			if (Gradient.Size() < 0.04 || Gradient.Size() > 0.18) { continue; }
+			const FVector Forward = Gradient.GetSafeNormal();
+			const FVector Root = Up * (Site.DatumRadiusM + Site.GetNaturalHeightM() - Ship.GetLegTipsLocalM()[0].Z
+				+ 0.99 * Gradient.Size() / (Normal | Up) + 0.02);
+			Ship.CutThrottle();
+			Ship.SetBodyRelativeState(Home.Handle, Root, Site.AngularVelocityRad ^ Root);
+			Ship.AlignToLaunchPad(Up, Forward);
+			Ship.SetSasMode(int32(ECosmVesselSasMode::Stability));
+			AddInfo(FString::Printf(TEXT("PQS slope %.3f degrees"), FMath::RadiansToDegrees(FMath::Acos(Up | Normal))));
+			return true;
+		}
+		AddError(TEXT("No moderate PQS slope in the fixture"));
+		return true;
+	});
+	Scenario->AddStep(TEXT("observing uphill contact before downhill support"), [this, State](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		bool Uphill = false, Downhill = false;
+		for (const auto& Row : Ship.GetStepForceRecords())
+		{
+			if (Row.Source != CosmStructure::ECosmLoadSource::Gear || Row.ForceLocalN.IsNearlyZero()) { continue; }
+			Uphill |= Row.PointLocalM.X > 0;
+			Downhill |= Row.PointLocalM.X < 0;
+		}
+		if (!State->bFirstLoad && (Uphill || Downhill))
+		{
+			TestTrue(TEXT("Only uphill feet initially loaded"), Uphill && !Downhill);
+			State->bFirstLoad = true;
+		}
+		if (Uphill && Downhill) { return true; }
+		if (Ship.GetStateUniverseTimeSec() - State->Epoch < 2.0) { return false; }
+		AddError(TEXT("Downhill support did not engage"));
+		return true;
+	});
 	AddCommand(Scenario);
 	return true;
 }
@@ -238,17 +469,7 @@ bool FCosmFourLegSupport::RunTest(const FString& Parameters)
 	Scenario->AddStep(TEXT("dropping a four-legged pod above the surface"), [this, Data](ACosmPlayerController& Controller)
 	{
 		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
-		auto* Craft = NewObject<UVesselDefinition>(&Ship);
-		for (int32 I = 0; I < 5; ++I)
-		{
-			auto& Mount = Craft->Parts.AddDefaulted_GetRef();
-			Mount.Part = CosmPartCatalog::CreatePart(Craft, I == 0 ? FName(TEXT("lander_can")) : FName(TEXT("landing_leg")));
-			if (!TestNotNull(TEXT("Stock part"), Mount.Part.Get())) { return true; }
-			const FVector Offset = I == 0 ? FVector::ZeroVector :
-				FVector(I & 1 ? 99 : -99, I <= 2 ? 99 : -99, -100);
-			Mount.RelTransform = FTransform(FQuat::Identity, Offset, Mount.Part->GetVisualScaleM());
-		}
-		Ship.ApplyCraftDefinition(Craft);
+		if (!TestTrue(TEXT("Install four legs"), InstallFourLegPod(*this, Ship))) { return true; }
 		TestEqual(TEXT("All four mounts connect to the command pod"), Ship.GetStructureGraph().Joints.Num(), 4);
 		if (!SetUpDescent(*this, Controller, HomeBodyName, 0.13, 0, FVector::ZeroVector, *Data)) { return true; }
 		ObserveGearContact(Ship, Data);
@@ -313,6 +534,20 @@ bool FCosmPadStability::RunTest(const FString& Parameters)
 		FCosmSurfaceSample Contact;
 		if (!TestTrue(TEXT("Pad surface"), Planet && CosmFlightSurface::SampleContact(
 			*Planet, Home.Handle, Home.UniverseTimeSec, Rel, Contact))) { return true; }
+		FCosmSurfaceSample Inside, Outside;
+		FVector DeckNormal;
+		if (!TestTrue(TEXT("Sample both sides of the 30 m deck edge"),
+			CosmFlightSurface::SampleFloor(*Planet, Home.Handle, Home.UniverseTimeSec, Rel + Forward * 29.0, Inside, &DeckNormal)
+			&& CosmFlightSurface::SampleContact(*Planet, Home.Handle, Home.UniverseTimeSec, Rel + Forward * 31.0, Outside)))
+		{
+			return true;
+		}
+		TestTrue(TEXT("Only the inside foot sees the deck"), Inside.DeckHeightM.IsSet() && !Outside.DeckHeightM.IsSet());
+		TestFalse(TEXT("No clearance guard in physical support"), Outside.ClearanceGuardM.IsSet());
+		if (Inside.GetFloorHeightM() > Inside.GetNaturalHeightM())
+		{
+			TestTrue(TEXT("Deck uses its authored normal"), DeckNormal.Equals(Up, 1e-6));
+		}
 		const FVector Position = Rel.GetSafeNormal() * (Contact.DatumRadiusM + Contact.GetSurfaceHeightM()
 			+ Ship.GetGroundContactClearanceM() + 0.04);
 		Ship.CutThrottle();

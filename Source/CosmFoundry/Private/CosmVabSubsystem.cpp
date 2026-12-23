@@ -777,11 +777,10 @@ bool UCosmVabSubsystem::ComputeSiteTransformFromDir(
 		// at that point; the deep foundation reaches down over the rest of
 		// the footprint instead of lifting the whole bay to the highest bump.
 		FCosmSurfaceSample Ground;
-		const FVector RelativeM = Planet->GetActorQuat().RotateVector(LocalDir) * Info.SurfaceRadiusM;
-		if (!Planet->SampleSurface(HomeBodyHandle, Info.UniverseTimeSec, RelativeM, Ground)) { return false; }
+		const FVector FixedM = LocalDir * Info.SurfaceRadiusM;
+		if (!Planet->SampleFixedSurface(HomeBodyHandle, Info.UniverseTimeSec, FixedM, Ground)) { return false; }
 		GroundHeightM = Ground.GetSurfaceHeightM();
-		WorldUp = Planet->GetActorQuat()
-			.RotateVector(LocalDir).GetSafeNormal();
+		WorldUp = Ground.GetRadialUp();
 	}
 	const FVector PlanetUp = WorldUp;
 	const FVector SurfaceUniM = Info.UniPosM + PlanetUp

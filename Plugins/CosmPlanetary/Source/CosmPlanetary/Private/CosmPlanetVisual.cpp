@@ -1,7 +1,19 @@
 #include "CosmPlanetVisual.h"
+#include "CosmTerrainSampler.h"
 
 #include "CosmPlanetGeography.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+bool CosmPlanetVisual::UsesPqsWater(const UPlanetDefinition& Planet)
+{
+	// Keep the old sphere and exposed seabed available for controlled comparisons.
+	// Immutable for the process lifetime so cached chunks never mix conventions.
+	static const bool bLegacy = FParse::Param(FCommandLine::Get(), TEXT("CosmLegacyOceanSphere"));
+	static const bool bExposeBed = FParse::Param(FCommandLine::Get(), TEXT("CosmNoOcean"));
+	return Planet.bHasOcean && (!Planet.SurfaceProfile.bUseOceanSphere || (!bLegacy && !bExposeBed));
+}
 
 namespace
 {
@@ -135,9 +147,9 @@ CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
 			FMath::Clamp((AltitudeAboveSeaM - 2600.0) / 2600.0, 0.0, 1.0));
 		const float Snow = static_cast<float>(
 			FMath::Clamp((AltitudeAboveSeaM - 5800.0) / 1400.0, 0.0, 1.0));
-		Result.RockWeight = Rock;
+		Result.RockWeight = Rock * (1.0f - Snow);
 		Result.SnowWeight = Snow;
-		Result.GrassWeight = FMath::Clamp(1.0f - Rock - Snow, 0.0f, 1.0f);
+		Result.GrassWeight = (1.0f - Rock) * (1.0f - Snow);
 		return Result;
 	}
 
@@ -190,20 +202,22 @@ CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
 		SnowW = FMath::Clamp(
 			(AltitudeAboveSeaM - Planet.SnowLineMeters) / 1500.0, 0.0, 1.0);
 	}
-	Result.RockWeight = static_cast<float>(RockW);
+	Result.RockWeight = static_cast<float>(RockW * (1.0 - SnowW));
 	Result.SnowWeight = static_cast<float>(SnowW);
 	Result.WaterWeight = 0.0f;
 	Result.GrassWeight = static_cast<float>(
-		FMath::Max(0.0, 1.0 - FMath::Max(RockW, SnowW)));
+		(1.0 - RockW) * (1.0 - SnowW));
 	return Result;
 }
 
-UMaterialInterface* CosmPlanetVisual::ResolveSurfaceMaterial(const UPlanetDefinition* Planet)
+UMaterialInterface* CosmPlanetVisual::ResolveSurfaceMaterial(const UPlanetDefinition* Planet, bool* OutWeights)
 {
+	if (OutWeights) { *OutWeights = false; }
 	if (Planet && !Planet->WeightMaterial.IsNull())
 	{
 		if (UMaterialInterface* WeightMat = Planet->WeightMaterial.LoadSynchronous())
 		{
+			if (OutWeights) { *OutWeights = true; }
 			return WeightMat;
 		}
 	}
@@ -238,4 +252,33 @@ UMaterialInterface* CosmPlanetVisual::ResolveUnlitVertexColorMaterial()
 	}
 
 	return ResolveSurfaceMaterial(nullptr);
+}
+
+FVector CosmPlanetVisual::TerrainNormal(const UCosmTerrainSampler& Sampler, const FVector& Up)
+{
+	const double R = Sampler.GetDatumRadiusMeters();
+	const FVector Ref = FMath::Abs(Up.Z) > 0.9
+		? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
+	const FVector East = FVector::CrossProduct(Ref, Up).GetSafeNormal();
+	const FVector North = FVector::CrossProduct(Up, East).GetSafeNormal();
+	constexpr double StepM = 8.0;
+	const double Ang = StepM / FMath::Max(R, 1.0);
+	auto SampleH = [&Sampler](const FVector& Dir)
+	{
+		return Sampler.GetHeightMeters(Dir.GetSafeNormal());
+	};
+	const double Hx1 = SampleH(Up + East * Ang);
+	const double Hx0 = SampleH(Up - East * Ang);
+	const double Hy1 = SampleH(Up + North * Ang);
+	const double Hy0 = SampleH(Up - North * Ang);
+	return (Up
+		- East * ((Hx1 - Hx0) / (2.0 * StepM))
+		- North * ((Hy1 - Hy0) / (2.0 * StepM))).GetSafeNormal();
+}
+
+double CosmPlanetVisual::ShellSlope(const UPlanetDefinition& Planet, const UCosmTerrainSampler& Sampler,
+	const FVector& Up, bool bWater)
+{
+	if (bWater || (Planet.SurfaceProfile.bEnabled && !Planet.SurfaceProfile.HeightColors.IsEmpty())) { return 0.0; }
+	return 1.0 - (TerrainNormal(Sampler, Up) | Up);
 }

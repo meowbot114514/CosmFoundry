@@ -172,6 +172,12 @@ struct FCosmLayerTransitionSettings
 		return FMath::Max(ShellPqsFadeStartM, 1.0) + FMath::Max(ShellPqsBufferM, 0.0);
 	}
 
+	/** Keep a warmed stream alive through small oscillations at the outer boundary. */
+	bool IsAbovePqsRange(double AltitudeM, bool bStreaming) const
+	{
+		return AltitudeM > GetPqsPreheatAltitudeM() + (bStreaming ? 150.0 : 0.01);
+	}
+
 	bool ShouldUsePqsOnly(double AltitudeM, bool bHasCoverage, bool bWasPqsOnly) const
 	{
 		const double ShellRestoreAltitudeM = FMath::Max(ShellPqsFadeStartM, 1.0);

@@ -43,8 +43,21 @@ struct FCosmSurfaceSample
 	double SeaLevelM = 0.0;
 	bool bHasOcean = false;
 
+	/** Raw terrain is never replaced by water, a deck, or a clearance guard. */
+	FVector BodyFixedDir = FVector::ZeroVector;
+	FQuat BodyToInertial = FQuat::Identity;
+	FVector AngularVelocityRad = FVector::ZeroVector;
+	TOptional<double> DeckHeightM;
+	TOptional<double> ClearanceGuardM;
+
+	double GetNaturalHeightM() const { return bHasOcean ? FMath::Max(TerrainHeightM, SeaLevelM) : TerrainHeightM; }
+	double GetFloorHeightM() const { return DeckHeightM ? FMath::Max(*DeckHeightM, GetNaturalHeightM()) : GetNaturalHeightM(); }
+	FVector GetSurfaceVelocityMps() const
+	{
+		return FVector::CrossProduct(AngularVelocityRad, GetRadialUp() * (DatumRadiusM + GetFloorHeightM()));
+	}
 	FVector GetRadialUp() const { return BodyRelativeM.GetSafeNormal(); }
-	double GetSurfaceHeightM() const { return bHasOcean ? FMath::Max(TerrainHeightM, SeaLevelM) : TerrainHeightM; }
+	double GetSurfaceHeightM() const { return ClearanceGuardM ? FMath::Max(*ClearanceGuardM, GetFloorHeightM()) : GetFloorHeightM(); }
 };
 
 /** Generic event payload published through the event bus. */

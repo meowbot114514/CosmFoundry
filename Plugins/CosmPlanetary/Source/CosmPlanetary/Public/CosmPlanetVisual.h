@@ -4,6 +4,7 @@
 #include "CosmPlanetTypes.h"
 
 class UMaterialInterface;
+class UCosmTerrainSampler;
 class UCosmPlanetGeography;
 
 /**
@@ -17,6 +18,9 @@ class UCosmPlanetGeography;
  */
 namespace CosmPlanetVisual
 {
+	/** Startup policy shared by the game thread, visual mesh and collision builder. */
+	COSMPLANETARY_API bool UsesPqsWater(const UPlanetDefinition& Planet);
+
 	/** Result of the surface shading lookup. */
 	struct FCosmSurfaceColor
 	{
@@ -28,7 +32,14 @@ namespace CosmPlanetVisual
 		float RockWeight = 0.0f;
 		float SnowWeight = 0.0f;
 		float WaterWeight = 0.0f;
+
+		FLinearColor Weights() const { return FLinearColor(GrassWeight, RockWeight, SnowWeight, WaterWeight); }
 	};
+
+	/** Same 8 m finite difference on both meshes, in body-fixed coordinates. */
+	COSMPLANETARY_API FVector TerrainNormal(const UCosmTerrainSampler& Sampler, const FVector& Up);
+	COSMPLANETARY_API double ShellSlope(const UPlanetDefinition& Planet, const UCosmTerrainSampler& Sampler,
+		const FVector& Up, bool bWater);
 
 	/** Biome vertex tint at a surface point (planet-local unit direction). */
 	COSMPLANETARY_API FLinearColor SampleBiomeTint(
@@ -50,7 +61,7 @@ namespace CosmPlanetVisual
 		const UCosmPlanetGeography* Geography = nullptr);
 
 	/** Lit vertex-color material for terrain and planet shells. */
-	COSMPLANETARY_API UMaterialInterface* ResolveSurfaceMaterial(const UPlanetDefinition* Planet);
+	COSMPLANETARY_API UMaterialInterface* ResolveSurfaceMaterial(const UPlanetDefinition* Planet, bool* OutWeights = nullptr);
 
 	/** Unlit vertex-color material for sun spheres / bright map bodies. */
 	COSMPLANETARY_API UMaterialInterface* ResolveUnlitVertexColorMaterial();

@@ -131,6 +131,8 @@ public:
 
 	const TArray<FVector>& GetHexMeshDirs() const { return HexMeshDirs; }
 	const TArray<float>& GetHexMeshHeightsM() const { return HexMeshHeightsM; }
+	FLinearColor GetHexWeights(int32 I) const { return HexWeights[I].ReinterpretAsLinear(); }
+	FLinearColor GetGridWeights(uint8 Face, int32 X, int32 Y) const { return GridWeights[IndexOf(Face, X, Y)].ReinterpretAsLinear(); }
 	const TArray<FLinearColor>& GetHexMeshColors() const { return HexMeshColors; }
 	const TArray<int32>& GetHexMeshTriangles() const { return HexMeshTriangles; }
 
@@ -166,11 +168,13 @@ private:
 	int32 FaceResolution = 0;
 	TArray<float> HeightsM;
 	TArray<FLinearColor> Colors;
+	TArray<FColor> GridWeights;
 	TArray<uint8> WaterFlags;
 	TArray<FCosmHexCell> HexCells;
 	TArray<FVector> HexMeshDirs;
 	TArray<float> HexMeshHeightsM;
 	TArray<FLinearColor> HexMeshColors;
+	TArray<FColor> HexWeights;
 	TArray<int32> HexMeshTriangles;
 	int32 HexFrequency = 0;
 	TArray<FCosmSurfaceLandmark> Landmarks;

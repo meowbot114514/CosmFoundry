@@ -13,9 +13,9 @@ namespace CosmFlightSurface
 	bool CanRecover(const AVessel& Ship);
 
 	/** PQS plus analytic walkable decks. Body-relative inertial metres. */
-	bool SampleFloor(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec, const FVector& RelativeM, FCosmSurfaceSample& Out);
+	bool SampleFloor(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec, const FVector& RelativeM, FCosmSurfaceSample& Out, FVector* OutNormal = nullptr);
 
-	/** Applies the same near-ground footprint and ocean level as the flight contact solver. */
+	/** Physical floor only. The eight-ray clearance guard belongs to coast prediction. */
 	bool SampleContact(const ACosmPlanetActor& Planet, FCosmBodyHandle Body, double EpochSec, const FVector& RelativeM, FCosmSurfaceSample& Out);
 
 	struct FCoastContact

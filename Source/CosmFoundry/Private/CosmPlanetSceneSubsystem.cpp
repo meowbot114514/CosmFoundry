@@ -1,5 +1,6 @@
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmBodyFrame.h"
+#include "CosmFlightSurface.h"
 #include "CosmVesselActor.h"
 #include "EngineUtils.h"
 
@@ -14,11 +15,6 @@
 #include "CosmBodyRotation.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
-
-static TAutoConsoleVariable<int32> CVarPlanetRotation(
-	TEXT("cosm.PlanetRotation"), 1,
-	TEXT("Rotate planet actors with their spin/tilt. Moon orbital elements are defined relative to the planet equator, so this is on by default; set 0 to freeze rotation."),
-	ECVF_Default);
 
 void UCosmPlanetSceneSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -103,13 +99,19 @@ void UCosmPlanetSceneSubsystem::PushBodySpinToVessels()
 			const FVector Spin = GetEffectiveAngularVelocity(World, Body);
 
 			Vessel->SetBodyAngularVelocityRadPerSec(Spin);
+			Vessel->FootSampler = [](UWorld* InWorld, FCosmBodyHandle Handle, double EpochSec,
+				const FVector& TipM, FCosmSurfaceSample& Floor, FVector& Normal)
+			{
+				const auto* PlanetActor = UCosmPlanetSceneSubsystem::FindPlanet(InWorld, Handle);
+				return PlanetActor && CosmFlightSurface::SampleFloor(*PlanetActor, Handle, EpochSec, TipM, Floor, &Normal);
+			};
 		}
 	}
 }
 
 FVector UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(const UWorld* World, FCosmBodyHandle Body)
 {
-	if (!World || CVarPlanetRotation.GetValueOnGameThread() == 0)
+	if (!World || !ACosmPlanetActor::IsRotationEnabled())
 	{
 		return FVector::ZeroVector;
 	}
@@ -125,12 +127,7 @@ FVector UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(const UWorld* Wor
 
 FQuat UCosmPlanetSceneSubsystem::GetEffectiveRotation(const UPlanetDefinition& Definition, double UniverseTimeSec)
 {
-	if (CVarPlanetRotation.GetValueOnGameThread() == 0)
-	{
-		return FQuat::Identity;
-	}
-	return FCosmBodyRotation::Evaluate(
-		Definition.RotationPeriodSec, Definition.AxialTiltDeg, UniverseTimeSec);
+	return ACosmPlanetActor::RotationAt(Definition, UniverseTimeSec);
 }
 
 void UCosmPlanetSceneSubsystem::SyncPlanetPositions()

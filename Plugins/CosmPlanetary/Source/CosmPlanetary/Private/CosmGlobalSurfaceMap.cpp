@@ -18,6 +18,9 @@
 
 namespace
 {
+	constexpr uint32 HexFormatVersion = 6;
+	constexpr uint32 SurfaceShadingVersion = 3;
+
 	FString SanitizeAssetName(const FString& Name)
 	{
 		FString Out;
@@ -33,8 +36,8 @@ namespace
 		const FString& PlanetName, int32 Frequency, bool bForWrite)
 	{
 		const FString FileName = FString::Printf(
-			TEXT("%s_hex%d.cosmplanet"),
-			*SanitizeAssetName(PlanetName), Frequency);
+			TEXT("%s_hex%d_v%u.cosmplanet"),
+			*SanitizeAssetName(PlanetName), Frequency, HexFormatVersion);
 		const FString ContentPath = FPaths::Combine(
 			FPaths::ProjectContentDir(), TEXT("CosmPlanetAssets"), FileName);
 		if (!bForWrite && FPaths::FileExists(ContentPath))
@@ -83,6 +86,19 @@ namespace
 			}
 		}
 
+		ProfileKey += FString::Printf(TEXT("|shade=%u|beach=%f|rock=%f|snow=%f"),
+			SurfaceShadingVersion, Planet.BeachHeightMeters, Planet.RockSlopeThreshold, Planet.SnowLineMeters);
+		for (const FLinearColor& Tint : {Planet.OceanColor, Planet.BeachColor, Planet.RockColor, Planet.SnowColor})
+		{
+			ProfileKey += Tint.ToString();
+		}
+		for (const UBiomeDefinition* Biome : Planet.Biomes)
+		{
+			if (!Biome) { continue; }
+			const auto& Window = Biome->ClimateWindow;
+			ProfileKey += FString::Printf(TEXT("|%s,%f,%f,%f,%f,%f,%f"), *Biome->TerrainTint.ToString(),
+				Window.TempMinC, Window.TempMaxC, Window.MoistureMin, Window.MoistureMax, Window.AltitudeMinM, Window.AltitudeMaxM);
+		}
 		const FString Key = FString::Printf(
 			TEXT("v6|detail=1|%s|R=%.3f|seed=%d|plates=%d|cont=%.5f|sea=%.3f|temp=%.3f|ocean=%d|frac=%.5f|freq=%d%s"),
 			*Planet.DisplayName.ToString(), Planet.RadiusMeters, Seed,
@@ -117,11 +133,13 @@ bool UCosmGlobalSurfaceMap::Build(ACosmPlanetActor* InPlanet, int32 InFaceResolu
 	PlanetActor = InPlanet;
 	HeightsM.Reset();
 	Colors.Reset();
+	GridWeights.Reset();
 	WaterFlags.Reset();
 	HexCells.Reset();
 	HexMeshDirs.Reset();
 	HexMeshHeightsM.Reset();
 	HexMeshColors.Reset();
+	HexWeights.Reset();
 	HexMeshTriangles.Reset();
 	HexFrequency = 0;
 	Landmarks.Reset();
@@ -142,6 +160,7 @@ bool UCosmGlobalSurfaceMap::Build(ACosmPlanetActor* InPlanet, int32 InFaceResolu
 	const int32 Total = 6 * FaceVertexCount;
 	HeightsM.SetNumUninitialized(Total);
 	Colors.SetNumUninitialized(Total);
+	GridWeights.SetNumUninitialized(Total);
 	WaterFlags.SetNumUninitialized(Total);
 
 	const double StartTime = FPlatformTime::Seconds();
@@ -162,10 +181,11 @@ bool UCosmGlobalSurfaceMap::Build(ACosmPlanetActor* InPlanet, int32 InFaceResolu
 		const double RenderHeightM = bWater ? SeaLevel : RawHeightM;
 		const CosmPlanetVisual::FCosmSurfaceColor Surface =
 			CosmPlanetVisual::ResolveSurfaceColor(
-				Planet, Dir, RawHeightM - SeaLevel, 0.0, Geography);
+				Planet, Dir, RawHeightM - SeaLevel, CosmPlanetVisual::ShellSlope(Planet, Sampler, Dir, bWater), Geography);
 
 		HeightsM[Index] = static_cast<float>(RenderHeightM);
 		Colors[Index] = Surface.Color;
+		GridWeights[Index] = Surface.Weights().ToFColor(false);
 		WaterFlags[Index] = bWater ? 1 : 0;
 	});
 
@@ -215,11 +235,13 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 	FaceResolution = 0;
 	HeightsM.Reset();
 	Colors.Reset();
+	GridWeights.Reset();
 	WaterFlags.Reset();
 	HexCells.Reset();
 	HexMeshDirs.Reset();
 	HexMeshHeightsM.Reset();
 	HexMeshColors.Reset();
+	HexWeights.Reset();
 	HexMeshTriangles.Reset();
 	HexFrequency = 0;
 	Landmarks.Reset();
@@ -265,7 +287,7 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 		const double RenderHeightM = bWater ? SeaLevel : RawHeightM;
 		const CosmPlanetVisual::FCosmSurfaceColor Surface =
 			CosmPlanetVisual::ResolveSurfaceColor(
-				Planet, Center, RawHeightM - SeaLevel, 0.0, Geography);
+				Planet, Center, RawHeightM - SeaLevel, CosmPlanetVisual::ShellSlope(Planet, Sampler, Center, bWater), Geography);
 
 		FCosmHexCell Cell;
 		Cell.Name = FString::Printf(TEXT("H%d"), CellIndex);
@@ -303,10 +325,10 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 		return false;
 	}
 
-	// Phase 2: subdivide landform cells into the accurate orbit mesh; ocean
-	// cells use a coarse fan. The shell consumes this finished mesh.
+	// Phase 2: build the orbit mesh with shared fan spokes and refined shorelines.
 	const double DetailStart = FPlatformTime::Seconds();
 	int32 LandDetailCells = 0;
+	int32 DeepCells = 0;
 	HexMeshDirs.Reserve(HexCells.Num() * 32);
 	HexMeshHeightsM.Reserve(HexCells.Num() * 32);
 	HexMeshColors.Reserve(HexCells.Num() * 32);
@@ -320,14 +342,15 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 		const double RenderHeightM = bWater ? SeaLevel : RawHeightM;
 		const CosmPlanetVisual::FCosmSurfaceColor Surface =
 			CosmPlanetVisual::ResolveSurfaceColor(
-				Planet, D, RawHeightM - SeaLevel, 0.0, Geography);
+				Planet, D, RawHeightM - SeaLevel, CosmPlanetVisual::ShellSlope(Planet, Sampler, D, bWater), Geography);
 		const int32 Index = HexMeshDirs.Add(D);
 		HexMeshHeightsM.Add(static_cast<float>(RenderHeightM));
 		HexMeshColors.Add(Surface.Color);
+		HexWeights.Add(Surface.Weights().ToFColor(false));
 		return Index;
 	};
 
-	auto AddDetailTriangle = [this](int32 A, int32 B, int32 C)
+	auto EmitTriangle = [this](int32 A, int32 B, int32 C)
 	{
 		if (A == B || B == C || A == C)
 		{
@@ -346,6 +369,42 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 		HexMeshTriangles.Add(C);
 	};
 
+	// Bracket the shoreline in body axes. Always start from water so that
+	// neighbours traversing the same edge in reverse pick identical samples.
+	auto CoastEdge = [&](int32 A, int32 B)
+	{
+		const bool bWetA = HexWeights[A].A != 0;
+		FVector Wet = HexMeshDirs[bWetA ? A : B];
+		FVector Dry = HexMeshDirs[bWetA ? B : A];
+		int32 WetIndex = bWetA ? A : B;
+		int32 DryIndex = bWetA ? B : A;
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const FVector Mid = (Wet + Dry).GetSafeNormal();
+			if (Sampler.GetHeightMeters(Mid) < SeaLevel) { Wet = Mid; WetIndex = INDEX_NONE; }
+			else { Dry = Mid; DryIndex = INDEX_NONE; }
+		}
+		if (WetIndex == INDEX_NONE) { WetIndex = AddDetailVertex(Wet); }
+		if (DryIndex == INDEX_NONE) { DryIndex = AddDetailVertex(Dry); }
+		return bWetA ? FIntPoint(WetIndex, DryIndex) : FIntPoint(DryIndex, WetIndex);
+	};
+	auto AddDetailTriangle = [&](int32 A, int32 B, int32 C)
+	{
+		const bool WA = HexWeights[A].A != 0;
+		const bool WB = HexWeights[B].A != 0;
+		const bool WC = HexWeights[C].A != 0;
+		if (WA == WB && WB == WC) { EmitTriangle(A, B, C); return; }
+		if (WA == WB) { Swap(A, C); }
+		else if (WA == WC) { Swap(A, B); }
+		const FIntPoint AB = CoastEdge(A, B);
+		const FIntPoint AC = CoastEdge(A, C);
+		EmitTriangle(A, AB.X, AC.X);
+		EmitTriangle(AB.X, AB.Y, AC.Y);
+		EmitTriangle(AB.X, AC.Y, AC.X);
+		EmitTriangle(AB.Y, B, C);
+		EmitTriangle(AB.Y, C, AC.Y);
+	};
+
 	for (const FCosmHexCell& Cell : HexCells)
 	{
 		const int32 CornerCount = Cell.Corners.Num();
@@ -353,46 +412,70 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 		{
 			continue;
 		}
-		const int32 Subdiv = Cell.bWater ? 1 : 3;
+		// One border resolution across water and land prevents T-junctions.
+		constexpr int32 Subdiv = 3;
+		const int32 CenterVertex = AddDetailVertex(Cell.Center);
+		// A deep cell keeps all 18 boundary samples, but no interior rings.
+		// Check every point of the regular grid before dropping its relief.
+		bool bDeep = Cell.bWater && Sampler.GetHeightMeters(Cell.Center) < SeaLevel - 700.0;
+		for (int32 I = 0; bDeep && I < CornerCount; ++I)
+		{
+			const FVector& A = Cell.Corners[I];
+			const FVector& B = Cell.Corners[(I + 1) % CornerCount];
+			for (int32 U = 1; bDeep && U <= Subdiv; ++U)
+			{
+				for (int32 V = 0; V <= Subdiv - U; ++V)
+				{
+					const FVector D = (Cell.Center * (Subdiv - U - V) + A * U + B * V).GetSafeNormal();
+					if (Sampler.GetHeightMeters(D) >= SeaLevel - 700.0) { bDeep = false; break; }
+				}
+			}
+		}
+		if (bDeep)
+		{
+			++DeepCells;
+			const int32 First = HexMeshDirs.Num();
+			for (int32 I = 0; I < CornerCount; ++I)
+			{
+				for (int32 K = 0; K < Subdiv; ++K)
+				{
+					const int32 V = AddDetailVertex(FMath::Lerp(Cell.Corners[I], Cell.Corners[(I+1) % CornerCount], double(K) / Subdiv));
+					if (V > First) { EmitTriangle(CenterVertex, V - 1, V); }
+				}
+			}
+			EmitTriangle(CenterVertex, HexMeshDirs.Num() - 1, First);
+			continue;
+		}
+		TArray<int32, TInlineAllocator<18>> Spokes;
+		for (const FVector& Corner : Cell.Corners)
+		{
+			for (int32 K = 1; K <= Subdiv; ++K)
+			{
+				Spokes.Add(AddDetailVertex(FMath::Lerp(Cell.Center, Corner, double(K) / Subdiv)));
+			}
+		}
 		LandDetailCells += Cell.bWater ? 0 : 1;
-		const int32 CellVertexStart = HexMeshDirs.Num();
-		const float CellShade = 0.995f + 0.01f
-			* (static_cast<float>(GetTypeHash(Cell.Name) & 0xffu) / 255.0f);
-
 		for (int32 CornerIndex = 0; CornerIndex < CornerCount; ++CornerIndex)
 		{
-			// ... fan ...
 			const FVector A = Cell.Corners[CornerIndex];
 			const FVector B = Cell.Corners[(CornerIndex + 1) % CornerCount];
-			TArray<int32> Grid;
+			TArray<int32, TInlineAllocator<16>> Grid;
 			Grid.SetNumZeroed((Subdiv + 1) * (Subdiv + 1));
 
 			for (int32 U = 0; U <= Subdiv; ++U)
 			{
 				for (int32 V = 0; V <= Subdiv - U; ++V)
 				{
+					int32& Vertex = Grid[U * (Subdiv + 1) + V];
+					if (U + V == 0) { Vertex = CenterVertex; continue; }
+					if (V == 0) { Vertex = Spokes[CornerIndex * Subdiv + U - 1]; continue; }
+					if (U == 0) { Vertex = Spokes[((CornerIndex + 1) % CornerCount) * Subdiv + V - 1]; continue; }
 					const double WC = static_cast<double>(Subdiv - U - V) / Subdiv;
 					const double WA = static_cast<double>(U) / Subdiv;
 					const double WB = static_cast<double>(V) / Subdiv;
 					const FVector Dir =
 						(Cell.Center * WC + A * WA + B * WB).GetSafeNormal();
-					Grid[U * (Subdiv + 1) + V] = AddDetailVertex(Dir);
-				}
-			}
-
-			// The shell should read as one continuous surface, not a honeycomb.
-			// Keep only a very slight perimeter tint so the hex geometry still
-			// has a little definition without a visible wireframe.
-			for (int32 U = 0; U <= Subdiv; ++U)
-			{
-				const int32 V = Subdiv - U;
-				const int32 Index = Grid[U * (Subdiv + 1) + V];
-				if (HexMeshColors.IsValidIndex(Index))
-				{
-					FLinearColor& Color = HexMeshColors[Index];
-					Color.R *= 0.97f;
-					Color.G *= 0.97f;
-					Color.B *= 0.97f;
+					Vertex = AddDetailVertex(Dir);
 				}
 			}
 
@@ -412,23 +495,13 @@ bool UCosmGlobalSurfaceMap::BuildHex(ACosmPlanetActor* InPlanet, int32 Frequency
 				}
 			}
 		}
-
-		// Subtle per-hex shade makes the coarse hex tiling readable without a
-		// wireframe overlay; the local ground tile remains color-accurate.
-		for (int32 Index = CellVertexStart; Index < HexMeshColors.Num(); ++Index)
-		{
-			FLinearColor& Color = HexMeshColors[Index];
-			Color.R *= CellShade;
-			Color.G *= CellShade;
-			Color.B *= CellShade;
-		}
 	}
 
 	const double DetailMs = (FPlatformTime::Seconds() - DetailStart) * 1000.0;
 	bReady = HexMeshDirs.Num() > 0 && HexMeshTriangles.Num() > 0;
 	UE_LOG(LogTemp, Display,
-		TEXT("CosmHexMap: %s landform subdivision landCells=%d verts=%d tris=%d build=%.0f ms; full mesh ready=%d"),
-		*Planet.DisplayName.ToString(), LandDetailCells,
+		TEXT("CosmHexMap: %s landform subdivision landCells=%d deep=%d verts=%d tris=%d build=%.0f ms; full mesh ready=%d"),
+		*Planet.DisplayName.ToString(), LandDetailCells, DeepCells,
 		HexMeshDirs.Num(), HexMeshTriangles.Num() / 3, DetailMs,
 		bReady ? 1 : 0);
 	return bReady;
@@ -462,7 +535,7 @@ bool UCosmGlobalSurfaceMap::LoadHexAsset(ACosmPlanetActor* InPlanet, int32 Frequ
 	FString PlanetName;
 	Ar << Magic << Version << Hash << FileFrequency << PlanetName;
 	const uint32 ExpectedHash = ComputePlanetBakeHash(Planet, Frequency);
-	if (Magic != 0x434F534D || Version != 5
+	if (Magic != 0x434F534D || Version != HexFormatVersion
 		|| FileFrequency != Frequency || Hash != ExpectedHash
 		|| PlanetName != Planet.DisplayName.ToString())
 	{
@@ -508,25 +581,27 @@ bool UCosmGlobalSurfaceMap::LoadHexAsset(ACosmPlanetActor* InPlanet, int32 Frequ
 		Ar << Water << HeightM << Color;
 		Cell.bWater = Water != 0;
 		Cell.HeightM = HeightM;
-		Cell.Color = FLinearColor(Color);
+		Cell.Color = Color.ReinterpretAsLinear();
 		HexCells.Add(MoveTemp(Cell));
 	}
 
 	HexMeshDirs.Reset();
 	HexMeshHeightsM.Reset();
 	HexMeshColors.Reset();
+	HexWeights.Reset();
 	HexMeshTriangles.Reset();
 	HexMeshDirs.SetNumUninitialized(VertexCount);
 	HexMeshHeightsM.SetNumUninitialized(VertexCount);
 	HexMeshColors.SetNumUninitialized(VertexCount);
+	HexWeights.SetNumUninitialized(VertexCount);
 	for (int32 Index = 0; Index < VertexCount; ++Index)
 	{
 		HexMeshDirs[Index] = ReadVec3(Ar).GetSafeNormal();
 		float HeightM = 0.0f;
 		FColor Color;
-		Ar << HeightM << Color;
+		Ar << HeightM << Color << HexWeights[Index];
 		HexMeshHeightsM[Index] = HeightM;
-		HexMeshColors[Index] = FLinearColor(Color);
+		HexMeshColors[Index] = Color.ReinterpretAsLinear();
 	}
 	HexMeshTriangles.SetNumUninitialized(IndexCount);
 	for (int32 Index = 0; Index < IndexCount; ++Index)
@@ -541,6 +616,7 @@ bool UCosmGlobalSurfaceMap::LoadHexAsset(ACosmPlanetActor* InPlanet, int32 Frequ
 		HexMeshTriangles[Index] = VertexIndex;
 	}
 
+	if (Ar.IsError()) { return false; }
 	HexFrequency = Frequency;
 	if (!HexGrid)
 	{
@@ -576,7 +652,7 @@ bool UCosmGlobalSurfaceMap::SaveHexAsset(ACosmPlanetActor* InPlanet, int32 Frequ
 	const double StartTime = FPlatformTime::Seconds();
 	FBufferArchive Ar;
 	uint32 Magic = 0x434F534D;
-	uint32 Version = 5;
+	uint32 Version = HexFormatVersion;
 	uint32 Hash = ComputePlanetBakeHash(Planet, Frequency);
 	int32 FileFrequency = Frequency;
 	FString PlanetName = Planet.DisplayName.ToString();
@@ -606,7 +682,7 @@ bool UCosmGlobalSurfaceMap::SaveHexAsset(ACosmPlanetActor* InPlanet, int32 Frequ
 		WriteVec3(Ar, HexMeshDirs[Index]);
 		float HeightM = HexMeshHeightsM[Index];
 		FColor Color = HexMeshColors[Index].ToFColor(false);
-		Ar << HeightM << Color;
+		Ar << HeightM << Color << HexWeights[Index];
 	}
 	for (const int32 VertexIndex : HexMeshTriangles)
 	{

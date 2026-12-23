@@ -21,6 +21,35 @@ namespace
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmGearSurfaceTest, "CosmFoundry.Vessel.GearSurface", RecoveryTestFlags)
+bool FCosmGearSurfaceTest::RunTest(const FString& Parameters)
+{
+	const TArray<FVector> Tips = {FVector(-1,0,-1), FVector(1,0,-1)};
+	const FVector Slope = FVector(0.6,0,0.8);
+	const FVector Spin(0,0,1);
+	TArray<CosmRecovery::FGearSupport> Supports = {
+		{Slope, FVector(0,1,0), 0.10}, {FVector::UpVector, FVector(0,-1,0), -0.1}};
+	auto Solve = [&]()
+	{
+		return CosmRecovery::SolveGear(Tips, FVector::ZeroVector, FVector::UpVector, 0.0,
+			FVector::ZeroVector, Spin, 1000.0, 1.0 / 120.0, Supports);
+	};
+	const auto Edge = Solve();
+	TestEqual(TEXT("Only the uphill foot bears load"), Edge.Contacts, 1);
+	TestTrue(TEXT("Outside foot unsupported"), Edge.Feet[1].ForceN.IsZero());
+	TestTrue(TEXT("No friction when co-rotating"), Edge.ForceN.Equals(Slope * Edge.NormalForceN, 1e-6));
+	TestTrue(TEXT("Moment uses the loaded tip"), Edge.TorqueNm.Equals(Tips[0] ^ Edge.ForceN, 1e-6));
+	Supports[1].DepthM = 0.05;
+	Supports[0].RelativeVelocityMps -= Slope * 2.0;
+	Supports[1].RelativeVelocityMps += FVector(0,10,-1.8);
+	const auto Both = Solve();
+	TestEqual(TEXT("Second foot settles"), Both.Contacts, 2);
+	TestEqual(TEXT("Closing speeds compared in each foot's normal"), Both.ImpactFoot, 0);
+	TestTrue(TEXT("Slip opposed within friction cone"), Both.Feet[1].ForceN.Y < 0.0
+		&& -Both.Feet[1].ForceN.Y <= 0.8 * Both.Feet[1].ForceN.Z + 1e-6);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmGearPerFootTest,
 	"CosmFoundry.Vessel.GearPerFootLoads",
