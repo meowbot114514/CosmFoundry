@@ -12,6 +12,7 @@
 #include "CosmVesselRecord.h"
 #include "CosmInertia.h"
 #include "CosmRigidBody.h"
+#include "CosmConstraintSolver.h"
 #include "CosmActuators.h"
 #include "CosmResources.h"
 #include "CosmPartModule.h"
@@ -591,6 +592,8 @@ public:
 		bHasLaunchPadSupport = false;
 		bTouchingTerrain = false;
 		LastTerrainContactMps.Reset();
+		LastSurfaceContactMps.Reset();
+		ManualContactCache.Reset();
 	}
 
 	/** Freeze the manual integrator while resting on the ground (wake on throttle). */
@@ -864,6 +867,8 @@ protected:
 	 * Actor transforms are interpolated from Prev/current for rendering.
 	 */
 	FCosmVesselRigidBodyState ManualBodyState;
+	/** Persistent warm-start cache for terrain contact impulses (S25 solver). */
+	FCosmConstraintSolverCache ManualContactCache;
 
 	FVector UniPosM = FVector::ZeroVector;
 	FGuid PersistentId;

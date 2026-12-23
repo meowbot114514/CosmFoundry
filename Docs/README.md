@@ -21,6 +21,8 @@
 - [刚体物理系统完善方案（S24–S27，2026-12-23）](Refactor/RIGID_BODY_PHYSICS_PLAN_2026-12-23.md)
 - [刚体物理系统耦合程度审计（2026-12-23）](Refactor/RIGID_BODY_COUPLING_AUDIT_2026-12-23.md)
 - [S24 定步长与刚体核心验证（2026-12-23）](Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md)
+- [S25 接触与约束求解器设计（2026-12-23）](Design/S25_CONTACT_CONSTRAINT_SOLVER.md)
+- [S25 接触与约束求解器验证（2026-12-23）](Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)

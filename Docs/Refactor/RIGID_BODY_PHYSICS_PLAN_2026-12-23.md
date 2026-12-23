@@ -1,6 +1,6 @@
 # 刚体物理系统完善方案（S24–S27，2026-12-23）
 
-> 状态：S24 已实施并通过全量回归，见 [S24 验证](../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md)；S25–S27 待实施。
+> 状态：S24、S25 已实施并通过全量回归，见 [S24 验证](../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md)、[S25 验证](../Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md)；S26–S27 待实施。
 > 基线：`3254528`（Phase 0–3、6–7 完成后的 HEAD）
 > 关联：[S12 分部件刚体与结构破坏设计](PART_RIGID_BODY_S12.md) · [火箭部件物理重构方案](ROCKET_PART_PHYSICS_PLAN.md) · [S12 P0 力账本](../Verification/S12_P0_RIGID_BODY_LEDGER_2026-12-22.md) · [S12 P1 接头载荷与断裂](../Verification/S12_P1_JOINT_LOADS_FRACTURE_2026-12-22.md) · [耦合程度审计](RIGID_BODY_COUPLING_AUDIT_2026-12-23.md) · [AGENTS.md](../../AGENTS.md) · [CONVENTIONS.md](../CONVENTIONS.md)
 

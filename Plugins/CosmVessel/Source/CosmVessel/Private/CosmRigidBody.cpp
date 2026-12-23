@@ -101,7 +101,9 @@ void FCosmVesselRigidBodyState::AdvanceRotation(const FVector& TorqueLocalNm, bo
 
 void FCosmVesselRigidBodyState::ApplyImpulseAtPointLocal(const FVector& ImpulseLocalNs, const FVector& PointLocalM)
 {
-	if (ImpulseLocalNs.IsNearlyZero())
+	// Use a tight threshold: tiny resting-contact and block-solver impulses are
+	// physically meaningful even when below FVector's default IsNearlyZero().
+	if (ImpulseLocalNs.SizeSquared() <= 1.0e-24)
 	{
 		return;
 	}

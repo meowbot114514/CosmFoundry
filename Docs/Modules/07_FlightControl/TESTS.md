@@ -39,6 +39,7 @@
 | FLT-A27 | `CosmFoundry.Flight.PorkchopPlot` | Porkchop 兄弟体网格（10×6、唯一 TOTAL dV 指标与模型假设、最优格、逐格指标一致性）、确定性、取消/超时/失败、控制器选项钳制与缓存、规划 JSON 导出（schema/candidates/uncertainty/execution/porkchop/explanation） | PASS（2026-12-23） |
 | FLT-A28 | `CosmFoundry.Flight.VisualizationWindows`（布局预设） | 命名可视化预设保存/恢复/删除（七窗口位置/折叠、8 overlay、显示单位）、未知/空名拒绝 | PASS（2026-12-23） |
 | FLT-A29 | `CosmFoundry.Vessel.FixedStepClock` / `RigidBodyState` / `FixedStepFrameRateIndependence` / `RigidBodyLegacyParity` | 1/120 s 固定步累加与余量 alpha、30/60/144/240 FPS 同模拟时间轨迹一致、半隐式平动/RK4 陀螺转动守恒、局部冲量、与旧 `FCosmVesselDynamics` 一致；S24 全量回归与 ManualScale 性能见 [S24 验证](../../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md) | PASS（2026-12-23，编辑器 184/184、Baseline+Flight 65/65、RenderedGame 3/3、ManualScale 1/1） |
+| FLT-A30 | `CosmFoundry.Contact.NarrowPhase` / `Restitution` / `InclineFriction` / `SphereStack` / `SoftPodConvergence` / `SoftEquilibriumAndNgs` | 球/盒-平面、球-球、球-盒解析窄相；恢复系数阈值与能量不增；斜面静/动摩擦；双球堆叠 10 s 稳定；四腿软接触 120/240 Hz 峰值/冲量差 <2% 与平衡压缩；软单自由度 mg/k、硬 NGS 不改速度、6-DOF 固定关节块行残差；S25 全量回归见 [S25 验证](../../Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md) | PASS（2026-12-23，编辑器 190/190、Baseline+Flight 65/65、RenderedGame 3/3、ManualScale 1/1） |
 
 2026-12-10 在 Win64 Development Editor 构建上复跑。编辑器 81/81，游戏行为与飞行 40/40，离屏渲染 5/5，自定义部件 2/2。独立进程保存与重启续飞各 1/1，Dustmoon 转移冒烟测试通过。命令和各场景的初始条件见[游戏行为基线](../../../Tests/Stage0Baseline.md)。
 

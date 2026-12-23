@@ -12,6 +12,7 @@
 - Phase 6（S22）：`CosmDispersion.h` Monte Carlo 二体离散预测与统计门槛；`FCosmVesselFlightState::ExecutionReport` 记录节点燃烧/自动转移计划-实际偏差与事件日志（`delta_v_mps`、`burn_delta_v_mps`、`arrival_pe/ap/e`）；`FCosmVizNav::Explanation` 输出 WHY/PLAN/CONSTRAINTS/NEXT/ABORT IF；`ORBIT` 面板显示不确定性摘要与包络 sparkline；事件 CSV 追加 `mass_kg/fuel_kg`。见 [S22 验证](../../Verification/S22_PHASE6_UNCERTAINTY_EXECUTION_EXPLANATION_2026-12-23.md)。
 - Phase 7（S23）：`CosmPorkchop.h/.cpp` 兄弟体出发×TOF Lambert 网格（唯一 TOTAL dV 指标、模型假设、取消/超时/失败）；PLAN 窗口新增 `PORKCHOP` 页签（热图/图例/点击选格/最优格/RECOMPUTE/EXPORT JSON）；`ExportPlanningReport`/`CosmExportPlan` 导出规划 JSON 到 `Saved/Telemetry/Plans`；可视化命名布局预设（保存/加载/删除，`CosmVizPresetSave|Load`）。见 [S23 验证](../../Verification/S23_PHASE7_PORKCHOP_EXPORT_PRESETS_2026-12-23.md)。
 - 定步长与刚体核心（S24）：新增纯核心 `CosmRigidBody.h/.cpp`（`FCosmVesselFixedStepClock` 1/120 s 固定步累加器与 DroppedSec，`FCosmVesselRigidBodyState` 半隐式平动/RK4 陀螺转动/COM 与点速度/局部冲量）；`AVessel` 以 `ManualBodyState` 作为手动运动学唯一权威，新增 `GetPhysicsAttitude()/GetPhysicsUpVector()`，Actor 变换仅作渲染发布（固定步余量外推 + 渲染时刻父天体中心）；手动积分委托核心并保留 `cosm.RigidBody.FixedStep` 回滚开关。见 [S24 验证](../../Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md)。
+- 接触与约束求解器（S25）：新增纯核心 `CosmContact.h/.cpp`（球/盒-平面、球-球、球-盒解析窄相与材料组合）与 `CosmConstraintSolver.h/.cpp`（默认 2 子步软/硬接触、PGS 顺序冲量、2D 摩擦锥、恢复系数阈值、warm start、NGS split 位置纠偏、约束行与 6-DOF 固定关节块行）；手动地形接触（腿/机腹/发射台）迁移到新求解器，保留 `cosm.RigidBody.Solver=0` 旧弹簧/速度后处理回滚路径，新增接触/求解器性能指标与 6 项纯核心测试。见 [S25 设计](../../Design/S25_CONTACT_CONSTRAINT_SOLVER.md)、[S25 验证](../../Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md)。
 
 - 油门/姿态/分级/切断输入。
 - 舱内程序音效随实际推力、分级、首次接地变化。分级提示显示当前级及全船推进剂，菜单音量或 `cosm.FlightSound 0` 可静音。
@@ -60,6 +61,7 @@
 - PERF-004 的 1/10/50 艘 manual 阶梯 3/3 通过；报告含 `manual_count`、`manual_integration_count`。
 - 详见 [性能测试计划](../../../Tests/PerformancePlan.md)。
 - 2026-12-23 S24 固定步与渲染外推后 `PERF-004-20261223-060740-001`：`manual_integration_ms` mean 0.0075 / median 0.0082 / p95 0.0124 / max 1.400 ms（S23 基线 mean 0.0151 / median 0.0161 / p95 0.0256 / max 1.399 ms），p95 改善 51.6%。
+- 2026-12-23 S25 接触求解器接入后 `PERF-004-20261223-085552-001`（ManualScale 为轨道场景，接触计数 0）：`manual_integration_ms` mean 0.0076 / median 0.0082 / p95 0.0118 / max 1.377 ms，p95 相对 S24 基线再降 4.8%。
 
 ## 4. 已知风险
 
