@@ -2,7 +2,7 @@
 
 > 状态：设计提案（待实施；本文不含代码改动）
 > 基线：`3254528`（Phase 0–3、6–7 完成后的 HEAD）
-> 关联：[S12 分部件刚体与结构破坏设计](PART_RIGID_BODY_S12.md) · [火箭部件物理重构方案](ROCKET_PART_PHYSICS_PLAN.md) · [S12 P0 力账本](../Verification/S12_P0_RIGID_BODY_LEDGER_2026-12-22.md) · [S12 P1 接头载荷与断裂](../Verification/S12_P1_JOINT_LOADS_FRACTURE_2026-12-22.md) · [AGENTS.md](../../AGENTS.md) · [CONVENTIONS.md](../CONVENTIONS.md)
+> 关联：[S12 分部件刚体与结构破坏设计](PART_RIGID_BODY_S12.md) · [火箭部件物理重构方案](ROCKET_PART_PHYSICS_PLAN.md) · [S12 P0 力账本](../Verification/S12_P0_RIGID_BODY_LEDGER_2026-12-22.md) · [S12 P1 接头载荷与断裂](../Verification/S12_P1_JOINT_LOADS_FRACTURE_2026-12-22.md) · [耦合程度审计](RIGID_BODY_COUPLING_AUDIT_2026-12-23.md) · [AGENTS.md](../../AGENTS.md) · [CONVENTIONS.md](../CONVENTIONS.md)
 
 ## 1. 目标与非目标
 
