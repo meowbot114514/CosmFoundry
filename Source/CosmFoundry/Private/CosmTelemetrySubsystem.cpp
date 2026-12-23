@@ -2,6 +2,7 @@
 
 #include "CosmAscentTask.h"
 #include "CosmCommandAuthority.h"
+#include "CosmDispersion.h"
 #include "CosmDocking.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmFlightState.h"
@@ -40,7 +41,7 @@ namespace
 		"utc,universe_sec,vessel_guid,vessel,soi,altitude_m,speed_mps,vertical_mps,apo_m,peri_m,ecc,inc_deg,"
 		"mass_kg,fuel_kg,stage,throttle,thrust_n,accel_mps2,q_pa,ec,ec_cap,heat_flux_wm2,heat_k,"
 		"guidance_kind,guidance_phase,node_dv_mps,sas_mode,flags,state_version\n");
-	const TCHAR* const EventHeader = TEXT("utc,universe_sec,vessel_guid,vessel,kind,warning,detail\n");
+	const TCHAR* const EventHeader = TEXT("utc,universe_sec,vessel_guid,vessel,kind,warning,detail,mass_kg,fuel_kg\n");
 
 	enum : uint8
 	{
@@ -458,7 +459,7 @@ void UCosmTelemetrySubsystem::UpdateVessel(AVessel& Vessel, FVesselState& State,
 
 	auto Emit = [&](ECosmTelemetryEventKind Kind, const FString& Detail, bool bWarning = false)
 	{
-		AddEvent(Id, Name, Kind, Detail, NowSec, bWarning, true);
+		AddEvent(Id, Name, Kind, Detail, NowSec, bWarning, true, Sample.MassKg, Sample.FuelKg);
 	};
 	if (State.bHasPrevious)
 	{
@@ -538,7 +539,8 @@ void UCosmTelemetrySubsystem::UpdateVessel(AVessel& Vessel, FVesselState& State,
 }
 
 void UCosmTelemetrySubsystem::AddEvent(const FGuid& VesselId, const FString& VesselName,
-	ECosmTelemetryEventKind Kind, const FString& Detail, double NowSec, bool bWarning, bool bWriteCsv)
+	ECosmTelemetryEventKind Kind, const FString& Detail, double NowSec, bool bWarning, bool bWriteCsv,
+	double MassKg, double FuelKg)
 {
 	FCosmTelemetryEvent Event;
 	Event.EpochSec = NowSec;
@@ -548,6 +550,8 @@ void UCosmTelemetrySubsystem::AddEvent(const FGuid& VesselId, const FString& Ves
 	Event.KindText = EventKindText(Kind);
 	Event.Detail = Detail;
 	Event.bWarning = bWarning;
+	Event.MassKg = MassKg;
+	Event.FuelKg = FuelKg;
 	Events.Add(Event);
 	if (Events.Num() > EventRingCapacity)
 	{
@@ -592,9 +596,10 @@ void UCosmTelemetrySubsystem::QueueEventRow(const FCosmTelemetryEvent& Event)
 	{
 		return;
 	}
-	PendingEvents += FString::Printf(TEXT("%s,%.6f,%s,\"%s\",\"%s\",%d,\"%s\"\n"),
+	PendingEvents += FString::Printf(TEXT("%s,%.6f,%s,\"%s\",\"%s\",%d,\"%s\",%.3f,%.3f\n"),
 		*UtcStamp(), Event.EpochSec, *Event.VesselId.ToString(), *Sanitize(Event.VesselName),
-		*Sanitize(Event.KindText), Event.bWarning ? 1 : 0, *Sanitize(Event.Detail));
+		*Sanitize(Event.KindText), Event.bWarning ? 1 : 0, *Sanitize(Event.Detail),
+		Event.MassKg >= 0.0 ? Event.MassKg : 0.0, Event.FuelKg >= 0.0 ? Event.FuelKg : 0.0);
 	++PendingEventLines;
 }
 
@@ -734,6 +739,11 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 	const FCosmVesselFlightState& State = Control ? Control->ReadState(Vessel) : UCosmFlightControlSubsystem::EmptyState();
 	Out.SourceStateVersion = State.StateVersion;
 	Out.ModelVersion = CosmFlightContracts::ModelVersion();
+	Out.bHasExecution = State.bHasExecutionReport;
+	if (State.bHasExecutionReport)
+	{
+		Out.Execution = State.ExecutionReport;
+	}
 	const FCosmBodyHandle Frame = Vessel->GetVelocityReferenceBody();
 	FCosmBodyInfo Body;
 	FVector P, V;
@@ -1248,6 +1258,33 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 		}
 	}
 
+	// ---------------------------------------------------------------- uncertainty (Monte Carlo dispersion)
+	if (bElements && bBound)
+	{
+		CosmDispersion::FOptions Options;
+		Options.HorizonSec = FMath::Clamp(Out.Orbit.PeriodSec > 0.0 ? Out.Orbit.PeriodSec : 600.0, 60.0, 3600.0);
+		const CosmDispersion::FResult Dispersion = CosmDispersion::Build(Elements, GM, Now, Options);
+		if (Dispersion.bValid)
+		{
+			FCosmVizUncertainty& U = Out.Uncertainty;
+			U.bEnabled = true;
+			U.SampleCount = Dispersion.SampleCount;
+			U.ConfidenceLevel = Dispersion.ConfidenceLevel;
+			U.Seed = Dispersion.Seed;
+			U.Method = Dispersion.Method;
+			U.ModelAssumption = Dispersion.ModelAssumption;
+			U.HorizonSec = Dispersion.HorizonSec;
+			U.PositionSigmaM = Dispersion.PositionSigmaM;
+			U.VelocitySigmaMps = Dispersion.VelocitySigmaMps;
+			for (const CosmDispersion::FPoint& Point : Dispersion.Points)
+			{
+				const double Dt = Point.EpochSec - Now;
+				U.EnvelopeRadiusM.Add(FVector2D(Dt, Point.EnvelopeRadiusM));
+				U.PositionSigmaMByTime.Add(FVector2D(Dt, Point.PositionSigmaM));
+			}
+		}
+	}
+
 	// ---------------------------------------------------------------- maneuver
 	{
 		FCosmVizManeuver& Mn = Out.Maneuver;
@@ -1553,6 +1590,82 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 		if (Nv.TimelineEndSec - Nv.TimelineStartSec < 1.0)
 		{
 			Nv.TimelineEndSec = Nv.TimelineStartSec + 1.0;
+		}
+
+		// Decision explanation (Phase 6): what/why/constraints/next/abort conditions.
+		{
+			auto Explain = [&Nv](const FString& Line)
+			{
+				if (Nv.Explanation.Num() < 6) { Nv.Explanation.Add(Line); }
+			};
+			if (Out.bHasExecution && !Out.Execution.TaskId.IsEmpty())
+			{
+				const FCosmExecutionReport& R = Out.Execution;
+				FString Line = FString::Printf(TEXT("EXECUTION: %s  plan v%u  %s  step %d"),
+					*R.TaskId, R.PlanVersion, CosmFlightContracts::TaskStateName(R.ExecutionState), R.CurrentStep);
+				if (!R.Deviations.IsEmpty())
+				{
+					const FCosmExecutionDeviation& D = R.Deviations[0];
+					Line += FString::Printf(TEXT("  |  %s planned %.1f actual %.1f %s"), *D.Id, D.Planned, D.Actual, *D.Unit);
+				}
+				Explain(Line);
+			}
+			if (State.bAutoTransferActive)
+			{
+				const FCosmTransferCandidate* Selected = Controller.GetSelectedTransferCandidate();
+				Explain(FString::Printf(TEXT("WHY: auto transfer to %s (%s) via %s."), *Nv.RouteText,
+					Selected ? *Selected->CaptureModeLabel : TEXT("ellipse capture + circularize"),
+					State.bAutoUseSelectedCandidate ? TEXT("selected planner candidate") : TEXT("automatic route scan")));
+				Explain(FString::Printf(TEXT("PLAN: plan v%u  flight state v%llu  leg %d/%d  capture mode %d."),
+					Out.bHasExecution ? Out.Execution.PlanVersion : 1u,
+					static_cast<unsigned long long>(State.StateVersion), State.ActiveRouteStep + 1,
+					FMath::Max(1, State.ActiveRoute.Num()), static_cast<int32>(State.AutoSelectedCaptureMode)));
+				Explain(FString::Printf(TEXT("CONSTRAINTS: %s."),
+					Out.bHasExecution && !Out.Execution.ConstraintStatus.IsEmpty() ? *Out.Execution.ConstraintStatus : TEXT("within route budget")));
+				Explain(FString::Printf(TEXT("NEXT: %s; %s."), *Nv.PhaseText,
+					Nv.NextEventSec > 0.0 ? *Nv.NextEventText : TEXT("waiting for the next leg")));
+				Explain(TEXT("ABORT IF: ABORT AUTO is pressed, the target window is missed after MCC retries, propellant is depleted, or the plan is stale before start."));
+			}
+			else if (State.bNodeBurnActive || State.bNodeBurnWaiting || State.bNodeBurnAligning)
+			{
+				Explain(FString::Printf(TEXT("WHY: finite maneuver burn %s: %.0f m/s target, flight state v%llu."),
+					State.bNodeBurnActive ? TEXT("burning") : (State.bNodeBurnWaiting ? TEXT("waiting for ignition") : TEXT("aligning")),
+					State.NodeBurnTargetDv, static_cast<unsigned long long>(State.StateVersion)));
+				Explain(FString::Printf(TEXT("CONSTRAINTS: auto throttle feathering; progress %.1f / %.0f m/s."),
+					Out.Maneuver.BurnProgressMps, State.NodeBurnTargetDv));
+				Explain(FString::Printf(TEXT("NEXT: %s."), State.bNodeBurnWaiting
+					? *FString::Printf(TEXT("ignition %s"), *VizCountdown(State.NodeBurnIgnitionTime - Now))
+					: (State.bNodeBurnActive ? TEXT("cut off at the target delta-v") : TEXT("align with the node direction"))));
+				Explain(TEXT("ABORT IF: STOP BURN/cancel, attitude authority or command link is lost, propellant runs out, or the source state version changes (replan)."));
+			}
+			else if (State.Ascent)
+			{
+				const FCosmAscentTask& Task = *State.Ascent;
+				Explain(FString::Printf(TEXT("WHY: ASCENT guidance %s: target %.0f km, flight state v%llu."),
+					Task.IsRunning() ? TEXT("running") : *Task.Reason, Task.TargetAltitudeM / 1000.0,
+					static_cast<unsigned long long>(State.StateVersion)));
+				Explain(FString::Printf(TEXT("CONSTRAINTS: MaxQ 42 kPa / MaxG 4 g; peaks %.1f kPa and %.2f g; losses ideal %.0f, gravity %.0f, drag %.0f, steering %.0f m/s."),
+					Task.MaxDynamicPressurePa / 1000.0, Task.MaxAccelerationG, Task.IdealDeltaVMps,
+					Task.GravityLossMps, Task.DragLossMps, Task.SteeringLossMps));
+				Explain(FString::Printf(TEXT("NEXT: %s mode; %s."), *Nv.PhaseText,
+					Nv.NextEventSec > 0.0 ? *Nv.NextEventText : TEXT("continue the ascent profile")));
+				Explain(TEXT("ABORT IF: the pilot takes over, hull/power fails, the reference body changes, ascent stalls, or the upper stage runs out of fuel."));
+			}
+			else if (State.Mission && State.Mission->IsRunning())
+			{
+				const FCosmMissionScript& Script = *State.Mission;
+				Explain(FString::Printf(TEXT("WHY: mission script running: %s (step %d/%d)."), *Script.Describe(),
+					Script.Index + 1, FMath::Max(1, Script.Steps.Num())));
+				Explain(FString::Printf(TEXT("NEXT: %s; resume %s."), *Script.Reason,
+					*VizCountdown(FMath::Max(0.0, Script.ResumeTimeSec - Now))));
+				Explain(TEXT("ABORT IF: the pilot takes over or cancels the script, command link/power is lost, or a step fails."));
+			}
+			else if (!State.OwnsFlightControls())
+			{
+				Explain(TEXT("WHY: no active plan - manual flight."));
+				Explain(TEXT("NEXT: select a target body (M) and open PLANNER [F3] to generate candidates, then START TRANSFER or [7]."));
+				Explain(TEXT("CONSTRAINTS: changing the flight state version makes a plan stale; replan before starting."));
+			}
 		}
 	}
 

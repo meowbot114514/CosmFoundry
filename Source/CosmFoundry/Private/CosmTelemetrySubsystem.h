@@ -81,7 +81,8 @@ private:
 	void OnStep(const FCosmSimulationStep& Step);
 	void UpdateVessel(AVessel& Vessel, FVesselState& State, double NowSec, bool bPrimary, double WallNow);
 	void AddEvent(const FGuid& VesselId, const FString& VesselName, ECosmTelemetryEventKind Kind,
-		const FString& Detail, double NowSec, bool bWarning, bool bWriteCsv);
+		const FString& Detail, double NowSec, bool bWarning, bool bWriteCsv,
+		double MassKg = -1.0, double FuelKg = -1.0);
 	void QueueSampleRow(const FCosmTelemetrySample& Sample, const FGuid& VesselId, const FString& VesselName);
 	void QueueEventRow(const FCosmTelemetryEvent& Event);
 	void FlushBuffers(bool bForce);

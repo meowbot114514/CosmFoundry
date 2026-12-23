@@ -3,6 +3,8 @@
 #include "CosmGameplayScenario.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmOrbitSubsystem.h"
+#include "CosmTelemetry.h"
+#include "CosmTelemetrySubsystem.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmTransferCandidates.h"
 #include "CosmTransferPlanner.h"
@@ -78,6 +80,26 @@ namespace
 		S.bNodeBurnActive = false;
 		S.bNodeBurnWaiting = false;
 		S.bNodeBurnAligning = false;
+		if (bUseSelected)
+		{
+			FCosmExecutionReport& Report = S.ExecutionReport;
+			S.bHasExecutionReport = true;
+			Report.TaskId = TEXT("auto-transfer[test-seed]");
+			Report.PlanVersion = 1;
+			Report.ExecutionState = ECosmFlightTaskState::Executing;
+			Report.ActualStateVersion = S.StateVersion;
+			Report.CommandedControl = TEXT("seeded arrival");
+			Report.UpdatedEpochSec = Now;
+			FCosmExecutionEvent Event;
+			Event.EpochSec = Now;
+			Event.Kind = TEXT("START");
+			Event.Text = TEXT("seeded capture profile test");
+			Event.bWarning = false;
+			Report.EventLog.Add(MoveTemp(Event));
+			S.AutoSelectedPlannedArrivalPeM = Rp - OutMoon.SurfaceRadiusM;
+			S.AutoSelectedPlannedArrivalApM = Ra - OutMoon.SurfaceRadiusM;
+			S.AutoSelectedPlannedArrivalE = (Ra - Rp) / FMath::Max(Ra + Rp, 1.0);
+		}
 		return true;
 	}
 }
@@ -615,6 +637,27 @@ bool FCosmTransferPlannerWindow::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Track status shows the auto transfer active"), Controller.GetAutoTransferStatus().Contains(TEXT("AUTO TRANSFER: ON")));
 		TestTrue(TEXT("Track progress is in range"), Controller.GetTransferPlannerTrackProgress() >= 0.0f
 			&& Controller.GetTransferPlannerTrackProgress() <= 1.0f);
+		TestTrue(TEXT("Auto transfer records an execution report"),
+			State.bHasExecutionReport && State.ExecutionReport.TaskId.StartsWith(TEXT("auto-transfer"))
+				&& State.ExecutionReport.ExecutionState == ECosmFlightTaskState::Executing
+				&& State.ExecutionReport.EventLog.Num() >= 2
+				&& State.ExecutionReport.EventLog[0].Kind == TEXT("START")
+				&& State.ExecutionReport.EventLog[0].Text.Contains(TEXT("capture"))
+				&& State.ExecutionReport.EventLog.ContainsByPredicate([](const FCosmExecutionEvent& Event)
+				{
+					return Event.Kind == TEXT("NODE");
+				}));
+		if (UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(&Controller))
+		{
+			const FCosmVisualizationSnapshot PlanSnap = Telemetry->BuildSnapshot(Controller);
+			TestTrue(TEXT("Snapshot carries the auto transfer execution report"),
+				PlanSnap.bHasExecution && PlanSnap.Execution.TaskId.StartsWith(TEXT("auto-transfer")));
+			TestTrue(TEXT("Active planner transfer explains its choice and abort conditions"),
+				PlanSnap.Nav.Explanation.Num() >= 4
+					&& PlanSnap.Nav.Explanation.ContainsByPredicate([](const FString& Line) { return Line.Contains(TEXT("auto transfer")); })
+					&& PlanSnap.Nav.Explanation.ContainsByPredicate([](const FString& Line) { return Line.Contains(TEXT("ABORT IF")); })
+					&& PlanSnap.Nav.Explanation.ContainsByPredicate([](const FString& Line) { return Line.Contains(TEXT("EXECUTION")); }));
+		}
 
 		// ABORT returns to idle and clears the selected-window override.
 		TestTrue(TEXT("Starting a transfer bumps the flight state version"),
@@ -624,6 +667,13 @@ bool FCosmTransferPlannerWindow::RunTest(const FString& Parameters)
 		Controller.DisableAutoTransfer();
 		TestFalse(TEXT("Abort stops the automatic transfer"), Controller.IsAutoTransferActive());
 		const FCosmVesselFlightState& Stopped = Flight->ReadState(&Ship);
+		TestTrue(TEXT("Abort marks the execution report aborted with the current state version"),
+			Stopped.bHasExecutionReport && Stopped.ExecutionReport.ExecutionState == ECosmFlightTaskState::Aborted
+				&& Stopped.ExecutionReport.ActualStateVersion == Stopped.StateVersion
+				&& Stopped.ExecutionReport.EventLog.ContainsByPredicate([](const FCosmExecutionEvent& Event)
+				{
+					return Event.Kind == TEXT("ABORTED");
+				}));
 		TestFalse(TEXT("Abort clears the selected candidate override"), Stopped.bAutoUseSelectedCandidate);
 		TestTrue(TEXT("Abort clears the selected candidate key"), Stopped.AutoSelectedCandidateKey.IsEmpty());
 		TestEqual(TEXT("Abort clears the selected capture profile"), Stopped.AutoSelectedCaptureMode, uint8(0));
@@ -893,6 +943,17 @@ bool FCosmTransferCaptureProfilesTest::RunTest(const FString& Parameters)
 			S.ActiveManeuverNode.bValid || S.bNodeBurnActive || S.bNodeBurnWaiting);
 		TestFalse(TEXT("Ellipse-only completion clears the selected candidate override"), S.bAutoUseSelectedCandidate);
 		TestEqual(TEXT("Ellipse-only completion resets the capture mode"), S.AutoSelectedCaptureMode, uint8(0));
+		TestTrue(TEXT("Completion finalizes the execution report with arrival deviations"),
+			S.bHasExecutionReport && S.ExecutionReport.ExecutionState == ECosmFlightTaskState::Completed
+				&& S.ExecutionReport.ActualStateVersion == S.StateVersion
+				&& S.ExecutionReport.Deviations.ContainsByPredicate([](const FCosmExecutionDeviation& Deviation)
+				{
+					return Deviation.Id == TEXT("arrival_pe_alt_m") && FMath::IsFinite(Deviation.Planned) && FMath::IsFinite(Deviation.Actual);
+				})
+				&& S.ExecutionReport.EventLog.ContainsByPredicate([](const FCosmExecutionEvent& Event)
+				{
+					return Event.Kind == TEXT("COMPLETE") && Event.Text.Contains(TEXT("arrived at"));
+				}));
 		return true;
 	}, 40.0);
 

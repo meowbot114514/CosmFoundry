@@ -144,6 +144,57 @@ bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmMane
 	State.NodeBurnFeatherLastSec = 0.0;
 	State.bNodeBurnFeatherReady = false;
 	State.NodeBurnEngineBaselineMps.Reset();
+	{
+		const double StartEpoch = Time->GetUniverseTime();
+		const bool bAutoPrimary = State.bAutoTransferActive && State.bHasExecutionReport
+			&& State.ExecutionReport.TaskId.StartsWith(TEXT("auto-transfer"));
+		if (bAutoPrimary)
+		{
+			// A burn inside an automatic transfer is a step of that report, not a
+			// new task: keep the auto-transfer report alive until the route ends.
+			FCosmExecutionReport& Report = State.ExecutionReport;
+			Report.UpdatedEpochSec = StartEpoch;
+			Report.CurrentStep = State.ActiveRouteStep;
+			Report.CommandedControl = FString::Printf(TEXT("node dV %.1f m/s (P %.1f N %.1f R %.1f)"),
+				DeltaV, Node.ProgradeMps, Node.NormalMps, Node.RadialMps);
+			if (Report.EventLog.Num() < 32)
+			{
+				FCosmExecutionEvent Event;
+				Event.EpochSec = StartEpoch;
+				Event.Kind = TEXT("NODE");
+				Event.Text = Report.CommandedControl;
+				Event.bWarning = false;
+				Report.EventLog.Add(MoveTemp(Event));
+			}
+		}
+		else
+		{
+			State.ExecutionReport = FCosmExecutionReport();
+			State.bHasExecutionReport = true;
+			FCosmExecutionReport& Report = State.ExecutionReport;
+			Report.TaskId = TEXT("node-burn");
+			Report.PlanVersion = FMath::Max(1u, State.TaskMachine.PlanVersion);
+			Report.ExecutionState = ECosmFlightTaskState::Executing;
+			Report.CurrentStep = 0;
+			Report.ActualStateVersion = State.StateVersion;
+			Report.CommandedControl = FString::Printf(TEXT("node dV %.1f m/s (P %.1f N %.1f R %.1f)"),
+				DeltaV, Node.ProgradeMps, Node.NormalMps, Node.RadialMps);
+			Report.UpdatedEpochSec = StartEpoch;
+			FCosmExecutionDeviation Deviation;
+			Deviation.Id = TEXT("delta_v_mps");
+			Deviation.Planned = DeltaV;
+			Deviation.Actual = 0.0;
+			Deviation.Unit = TEXT("m/s");
+			Deviation.EpochSec = StartEpoch;
+			Report.Deviations.Add(MoveTemp(Deviation));
+			FCosmExecutionEvent Event;
+			Event.EpochSec = StartEpoch;
+			Event.Kind = TEXT("ARMED");
+			Event.Text = Report.CommandedControl;
+			Event.bWarning = false;
+			Report.EventLog.Add(MoveTemp(Event));
+		}
+	}
 	if (Source != ECosmFlightCommandSource::Transfer || State.ActiveTransferPlan.bOptimizedWindow)
 	{
 		State.NodeBurnEngineBaselineMps = Vessel.GetEngineDeltaVMps();
@@ -189,7 +240,25 @@ void UCosmFlightControlSubsystem::CancelNodeBurn(AVessel* Vessel, bool bCutThrot
 	{
 		if (FCosmVesselFlightState* State = States.Find(Vessel))
 		{
+			if (State->bHasExecutionReport && State->ExecutionReport.ExecutionState == ECosmFlightTaskState::Executing
+				&& !(State->bAutoTransferActive && State->ExecutionReport.TaskId.StartsWith(TEXT("auto-transfer"))))
+			{
+				const double StopEpoch = Vessel->GetStateUniverseTimeSec();
+				State->ExecutionReport.ExecutionState = ECosmFlightTaskState::Aborted;
+				State->ExecutionReport.ConstraintStatus = TEXT("cancelled");
+				State->ExecutionReport.UpdatedEpochSec = StopEpoch;
+				FCosmExecutionEvent Event;
+				Event.EpochSec = StopEpoch;
+				Event.Kind = TEXT("ABORTED");
+				Event.Text = TEXT("node burn cancelled");
+				Event.bWarning = true;
+				State->ExecutionReport.EventLog.Add(MoveTemp(Event));
+			}
 			ResetBurn(*Vessel, *State, bCutThrottle);
+			if (State->bHasExecutionReport)
+			{
+				State->ExecutionReport.ActualStateVersion = State->StateVersion;
+			}
 			State->CompletedBurn.Reset();
 			State->bAutoTransferBurn = false;
 		}
@@ -415,7 +484,61 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 			Vessel.GetStateUniverseTimeSec());
 		State.CompletedBurn = FCosmNodeBurnOutcome{MoveTemp(State.NodeBurnFollowUpStages), Progress, State.NodeBurnTargetDv, Total,
 			bDelivered ? FString() : FString(TEXT("Stage propellant depleted before the requested delta-v"))};
+		if (State.bHasExecutionReport)
+		{
+			FCosmExecutionReport& Report = State.ExecutionReport;
+			const bool bStandalone = Report.TaskId == TEXT("node-burn");
+			if (Report.EventLog.Num() < 32)
+			{
+				const TCHAR* DeviationId = bStandalone ? TEXT("delta_v_mps") : TEXT("burn_delta_v_mps");
+				for (FCosmExecutionDeviation& Deviation : Report.Deviations)
+				{
+					if (Deviation.Id == DeviationId)
+					{
+						Deviation.Planned = State.NodeBurnTargetDv;
+						Deviation.Actual = Progress;
+						Deviation.EpochSec = NowSec;
+					}
+				}
+				bool bHasDeviation = false;
+				for (const FCosmExecutionDeviation& Deviation : Report.Deviations)
+				{
+					bHasDeviation |= Deviation.Id == DeviationId;
+				}
+				if (!bHasDeviation)
+				{
+					FCosmExecutionDeviation Deviation;
+					Deviation.Id = DeviationId;
+					Deviation.Planned = State.NodeBurnTargetDv;
+					Deviation.Actual = Progress;
+					Deviation.Unit = TEXT("m/s");
+					Deviation.EpochSec = NowSec;
+					Report.Deviations.Add(MoveTemp(Deviation));
+				}
+			}
+			if (bStandalone)
+			{
+				Report.CurrentStep = 1;
+				Report.ExecutionState = bDelivered ? ECosmFlightTaskState::Completed : ECosmFlightTaskState::Failed;
+				Report.ConstraintStatus = bDelivered ? TEXT("within tolerance") : TEXT("propellant depleted before requested delta-v");
+				Report.UpdatedEpochSec = NowSec;
+			}
+			if (Report.EventLog.Num() < 32)
+			{
+				FCosmExecutionEvent Event;
+				Event.EpochSec = NowSec;
+				Event.Kind = bStandalone ? (bDelivered ? TEXT("COMPLETE") : TEXT("FAILED")) : TEXT("BURN");
+				Event.Text = FString::Printf(TEXT("delivered %.2f / %.2f m/s (error %+.2f m/s) in %.1f s"),
+					Progress, State.NodeBurnTargetDv, Progress - State.NodeBurnTargetDv, NowSec - State.NodeBurnIgnitionTime);
+				Event.bWarning = !bDelivered;
+				Report.EventLog.Add(MoveTemp(Event));
+			}
+		}
 		ResetBurn(Vessel, State, true);
+		if (State.bHasExecutionReport)
+		{
+			State.ExecutionReport.ActualStateVersion = State.StateVersion;
+		}
 		COSM_ARCH_EVENT(TEXT("NodeBurn/Complete"), TEXT("Node"));
 	}
 }

@@ -1685,6 +1685,26 @@ namespace
 				StopTask(ECosmFlightTaskState::Idle, TEXT("auto transfer cancelled"));
 			}
 		}
+		{
+			const double StopEpoch = Time ? Time->GetUniverseTime() : 0.0;
+			FCosmExecutionReport& Report = State.ExecutionReport;
+			if (State.bHasExecutionReport && Report.TaskId.StartsWith(TEXT("auto-transfer"))
+				&& (Report.ExecutionState == ECosmFlightTaskState::Executing || Report.ExecutionState == ECosmFlightTaskState::Paused))
+			{
+				Report.ExecutionState = ECosmFlightTaskState::Aborted;
+				Report.ConstraintStatus = TEXT("cancelled or stopped");
+				Report.UpdatedEpochSec = StopEpoch;
+				FCosmExecutionEvent Event;
+				Event.EpochSec = StopEpoch;
+				Event.Kind = TEXT("ABORTED");
+				Event.Text = TEXT("auto transfer stopped");
+				Event.bWarning = true;
+				Report.EventLog.Add(MoveTemp(Event));
+			}
+			State.AutoSelectedPlannedArrivalPeM = 0.0;
+			State.AutoSelectedPlannedArrivalApM = 0.0;
+			State.AutoSelectedPlannedArrivalE = 0.0;
+		}
 		State.bAutoTransferActive = false;
 		State.AutoTransferPhase = 0;
 		State.AutoTransferTarget = FCosmBodyHandle();
@@ -1702,6 +1722,10 @@ namespace
 		State.bAutoSelectedLongWay = false;
 		State.AutoSelectedCaptureMode = 0;
 		State.BumpStateVersion();
+		if (State.bHasExecutionReport)
+		{
+			State.ExecutionReport.ActualStateVersion = State.StateVersion;
+		}
 		ShowMessage(TEXT("AUTO TRANSFER: OFF"), FColor(180, 200, 230));
 	}
 
@@ -1822,6 +1846,25 @@ namespace
 					PeAltKm, ApAltKm, ParkingElements.Eccentricity),
 				FColor(120, 235, 180));
 			State.bAutoCircularizeForArrival = false;
+			State.ExecutionReport = FCosmExecutionReport();
+			State.bHasExecutionReport = true;
+			{
+				const double StartEpoch = Time->GetUniverseTime();
+				FCosmExecutionReport& Report = State.ExecutionReport;
+				Report.TaskId = TEXT("auto-transfer[circularize-first]");
+				Report.PlanVersion = 1;
+				Report.ExecutionState = ECosmFlightTaskState::Executing;
+				Report.CurrentStep = 0;
+				Report.ActualStateVersion = State.StateVersion;
+				Report.CommandedControl = State.AutoTransferStatus;
+				Report.UpdatedEpochSec = StartEpoch;
+				FCosmExecutionEvent Event;
+				Event.EpochSec = StartEpoch;
+				Event.Kind = TEXT("START");
+				Event.Text = TEXT("circularize parking orbit before transfer");
+				Event.bWarning = false;
+				Report.EventLog.Add(MoveTemp(Event));
+			}
 			BeginTransferTask(TEXT("eccentricity circularization"));
 			State.BumpStateVersion();
 			if (!StartAutoCircularize())
@@ -1918,8 +1961,35 @@ namespace
 			&& Candidate->Kind == ECosmTransferCandidateKind::LambertLong;
 		State.AutoSelectedCaptureMode = bUseCandidate
 			? static_cast<uint8>(Candidate->CaptureMode) : 0;
+		State.AutoSelectedPlannedArrivalPeM = bUseCandidate ? Candidate->ArrivalPeriapsisM : 0.0;
+		State.AutoSelectedPlannedArrivalApM = bUseCandidate ? Candidate->ArrivalApoapsisM : 0.0;
+		State.AutoSelectedPlannedArrivalE = bUseCandidate ? Candidate->ArrivalEccentricity : 0.0;
 		State.AutoTransferStatus = FString::Printf(
 			TEXT("ROUTE %s"), *GetRouteSummary());
+		State.ExecutionReport = FCosmExecutionReport();
+		State.bHasExecutionReport = true;
+		{
+			const double StartEpoch = Time->GetUniverseTime();
+			FCosmExecutionReport& Report = State.ExecutionReport;
+			Report.TaskId = bUseCandidate
+				? FString::Printf(TEXT("auto-transfer[%s]"), *Candidate->Key) : FString(TEXT("auto-transfer[scan]"));
+			Report.PlanVersion = 1;
+			Report.ExecutionState = ECosmFlightTaskState::Executing;
+			Report.CurrentStep = 0;
+			Report.ActualStateVersion = State.StateVersion;
+			Report.CommandedControl = FString::Printf(TEXT("route legs=%d capture=%s"),
+				State.ActiveRoute.Num(), bUseCandidate ? *Candidate->CaptureModeLabel : TEXT("ellipse+capture"));
+			Report.ConstraintStatus = bUseCandidate
+				? FString::Printf(TEXT("selected candidate margin %+.1f%%"), 100.0 * Candidate->MarginFraction)
+				: FString(TEXT("auto route scan"));
+			Report.UpdatedEpochSec = StartEpoch;
+			FCosmExecutionEvent Event;
+			Event.EpochSec = StartEpoch;
+			Event.Kind = TEXT("START");
+			Event.Text = Report.CommandedControl;
+			Event.bWarning = false;
+			Report.EventLog.Add(MoveTemp(Event));
+		}
 		BeginTransferTask(bUseCandidate ? TEXT("selected planner candidate") : TEXT("route scan"));
 		State.BumpStateVersion();
 		ShowMessage(
@@ -2736,6 +2806,59 @@ namespace
 					TEXT("route completed"), TEXT("auto"), FString::Printf(TEXT("auto transfer owns=%d"), State.OwnsFlightControls() ? 1 : 0),
 					FString(), FString(), &TaskError);
 			}
+			if (State.bHasExecutionReport && State.ExecutionReport.TaskId.StartsWith(TEXT("auto-transfer")))
+			{
+				const double DoneEpoch = Time->GetUniverseTime();
+				FCosmExecutionReport& Report = State.ExecutionReport;
+				Report.ExecutionState = ECosmFlightTaskState::Completed;
+				Report.CurrentStep = State.ActiveRouteStep;
+				Report.UpdatedEpochSec = DoneEpoch;
+				Report.ConstraintStatus = TEXT("arrival complete");
+				FOrbitalElements FinalElements;
+				FCosmBodyHandle FinalParent;
+				FCosmBodyInfo TargetBodyInfo;
+				if (Vessel->GetOrbitElements(FinalElements, FinalParent) && FinalElements.SemiMajorAxisM > 0.0
+					&& FinalElements.Eccentricity >= 0.0 && FinalElements.Eccentricity < 1.0
+					&& Orbit->GetBodyInfo(State.AutoTransferTarget, TargetBodyInfo))
+				{
+					const double ActualPe = FinalElements.SemiMajorAxisM * (1.0 - FinalElements.Eccentricity) - TargetBodyInfo.SurfaceRadiusM;
+					const double ActualAp = FinalElements.SemiMajorAxisM * (1.0 + FinalElements.Eccentricity) - TargetBodyInfo.SurfaceRadiusM;
+					const double ActualE = FinalElements.Eccentricity;
+					if (State.AutoSelectedPlannedArrivalPeM > 0.0)
+					{
+						auto SetDeviation = [&Report, DoneEpoch](const TCHAR* Id, double Planned, double Actual, const TCHAR* Unit)
+						{
+							for (FCosmExecutionDeviation& Deviation : Report.Deviations)
+							{
+								if (Deviation.Id == Id)
+								{
+									Deviation.Planned = Planned;
+									Deviation.Actual = Actual;
+									Deviation.EpochSec = DoneEpoch;
+									return;
+								}
+							}
+							FCosmExecutionDeviation Deviation;
+							Deviation.Id = Id;
+							Deviation.Planned = Planned;
+							Deviation.Actual = Actual;
+							Deviation.Unit = Unit;
+							Deviation.EpochSec = DoneEpoch;
+							Report.Deviations.Add(MoveTemp(Deviation));
+						};
+						SetDeviation(TEXT("arrival_pe_alt_m"), State.AutoSelectedPlannedArrivalPeM, ActualPe, TEXT("m"));
+						SetDeviation(TEXT("arrival_ap_alt_m"), State.AutoSelectedPlannedArrivalApM, ActualAp, TEXT("m"));
+						SetDeviation(TEXT("arrival_ecc"), State.AutoSelectedPlannedArrivalE, ActualE, TEXT("ratio"));
+					}
+					FCosmExecutionEvent Event;
+					Event.EpochSec = DoneEpoch;
+					Event.Kind = TEXT("COMPLETE");
+					Event.Text = FString::Printf(TEXT("arrived at %s: Pe %.1f km Ap %.1f km e %.4f"),
+						*TargetName, ActualPe / 1000.0, ActualAp / 1000.0, ActualE);
+					Event.bWarning = false;
+					Report.EventLog.Add(MoveTemp(Event));
+				}
+			}
 			State.bAutoTransferActive = false;
 			State.AutoTransferPhase = 0;
 			State.bAutoUseSelectedCandidate = false;
@@ -2743,7 +2866,14 @@ namespace
 			State.AutoSelectedFirstLegPlan = FCosmTransferPlan();
 			State.bAutoSelectedLongWay = false;
 			State.AutoSelectedCaptureMode = 0;
+			State.AutoSelectedPlannedArrivalPeM = 0.0;
+			State.AutoSelectedPlannedArrivalApM = 0.0;
+			State.AutoSelectedPlannedArrivalE = 0.0;
 			State.BumpStateVersion();
+			if (State.bHasExecutionReport)
+			{
+				State.ExecutionReport.ActualStateVersion = State.StateVersion;
+			}
 			RequestWarp(0);
 			COSM_ARCH_EVENT(TEXT("AutoTransfer/Complete"), TEXT("AutoTransfer"));
 			State.AutoTransferStatus = FString::Printf(
@@ -2757,6 +2887,21 @@ namespace
 			return;
 		}
 		State.BumpStateVersion();
+		if (State.bHasExecutionReport && State.ExecutionReport.TaskId.StartsWith(TEXT("auto-transfer")))
+		{
+			State.ExecutionReport.CurrentStep = State.ActiveRouteStep;
+			State.ExecutionReport.UpdatedEpochSec = Time->GetUniverseTime();
+			if (State.ExecutionReport.EventLog.Num() < 32)
+			{
+				FCosmExecutionEvent Event;
+				Event.EpochSec = State.ExecutionReport.UpdatedEpochSec;
+				Event.Kind = TEXT("NEXT LEG");
+				Event.Text = FString::Printf(TEXT("leg %d/%d started"), State.ActiveRouteStep + 1, State.ActiveRoute.Num());
+				Event.bWarning = false;
+				State.ExecutionReport.EventLog.Add(MoveTemp(Event));
+			}
+			State.ExecutionReport.ActualStateVersion = State.StateVersion;
+		}
 		State.AutoTransferPhase = 4;
 		State.AutoTransferPhaseStartSec = 0.0; // set by UpdateAutoTransfer on next tick
 		State.AutoTransferStatus = TEXT("NEXT LEG");

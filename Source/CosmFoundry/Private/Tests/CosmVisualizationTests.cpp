@@ -354,6 +354,23 @@ bool FCosmVizWindowsTest::RunTest(const FString& Parameters)
 				&& Snap.SourceStateVersion == Control->GetStateVersionFor(Ship) && Snap.SourceStateVersion >= 1
 				&& Snap.DataAgeSec >= 0.0 && FMath::IsFinite(Snap.DataAgeSec));
 		TestTrue(TEXT("Snapshot captures the display unit preference"), Snap.DisplayUnits == Controller.GetDisplayUnitSystem());
+		TestTrue(TEXT("Snapshot carries Monte Carlo uncertainty with explicit statistics"),
+			Snap.Uncertainty.bEnabled && Snap.Uncertainty.SampleCount >= 4
+				&& FMath::IsNearlyEqual(Snap.Uncertainty.ConfidenceLevel, 0.95, 1.0e-6)
+				&& !Snap.Uncertainty.Method.IsEmpty() && !Snap.Uncertainty.ModelAssumption.IsEmpty()
+				&& Snap.Uncertainty.HorizonSec > 0.0 && Snap.Uncertainty.PositionSigmaM > 0.0
+				&& Snap.Uncertainty.EnvelopeRadiusM.Num() > 1 && Snap.Uncertainty.VelocitySigmaMps >= 0.0);
+		{
+			FCosmUncertaintySummary UncertaintySummary;
+			UncertaintySummary.bEnabled = Snap.Uncertainty.bEnabled;
+			UncertaintySummary.SampleCount = Snap.Uncertainty.SampleCount;
+			UncertaintySummary.ConfidenceLevel = Snap.Uncertainty.ConfidenceLevel;
+			UncertaintySummary.Method = Snap.Uncertainty.Method;
+			UncertaintySummary.ModelAssumption = Snap.Uncertainty.ModelAssumption;
+			TestTrue(TEXT("Uncertainty summary passes the publishability gate"), UncertaintySummary.IsPublishable());
+		}
+		TestTrue(TEXT("Nav carries a decision explanation"), Snap.Nav.Explanation.Num() >= 2
+			&& Snap.Nav.Explanation[0].Contains(TEXT("WHY")));
 
 		// Display units are presentation-only and persist through the controller.
 		Controller.SetDisplayUnitSystem(ECosmDisplayUnitSystem::SiBase);
@@ -405,6 +422,8 @@ bool FCosmVizWindowsTest::RunTest(const FString& Parameters)
 				&& SampleCsv.Contains(Ship->GetName()));
 		TestTrue(TEXT("Event CSV has the event header and a SCRIPT row"),
 			EventCsv.Contains(TEXT("kind")) && EventCsv.Contains(TEXT("SCRIPT")));
+		TestTrue(TEXT("Event CSV associates events with resource columns"),
+			EventCsv.Contains(TEXT("mass_kg")) && EventCsv.Contains(TEXT("fuel_kg")));
 		TestTrue(TEXT("Summary JSON reports the schema"), SummaryJson.Contains(TEXT("\"schema\": 1")));
 
 		// Cancelling from the autopilot window releases control.

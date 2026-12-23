@@ -96,5 +96,6 @@
 - [S19 规划器版本绑定与过期计划（Phase 2）](../Verification/S19_PLAN_VERSIONING_STALE_2026-12-23.md)
 - [S20 Phase 1 收尾：显示单位、数据新鲜度与时间游标](../Verification/S20_PHASE1_UNITS_VALIDITY_CURSOR_2026-12-23.md)
 - [S21 自动上升性能分析（Phase 3）](../Verification/S21_ASCENT_PERFORMANCE_2026-12-23.md)
+- [S22 不确定性、执行偏差与任务解释（Phase 6）](../Verification/S22_PHASE6_UNCERTAINTY_EXECUTION_EXPLANATION_2026-12-23.md)
 - [07 · Flight & Control 当前进度](../Modules/07_FlightControl/STATUS.md)
 - [游戏行为基线](../../Tests/Stage0Baseline.md)

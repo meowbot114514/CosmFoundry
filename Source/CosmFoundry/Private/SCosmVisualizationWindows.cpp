@@ -1053,7 +1053,18 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 	Y += 14.0f;
 	P.TextAt(12.0f, Y, FString::Printf(TEXT("T-AP %s   T-PE %s   alt %s   mode %s"),
 		O.bBound ? *VizTMinus(O.TimeToApSec) : TEXT("--"), *VizTMinus(O.TimeToPeSec), *OrbitLength(O.RadiusM - O.SurfaceRadiusM, 1), *O.ModeText), VizTextDim, 8, false, P.W - 24.0f);
-	Y += 18.0f;
+	Y += 14.0f;
+	if (S.Uncertainty.bEnabled)
+	{
+		P.TextAt(12.0f, Y, FString::Printf(TEXT("UNCERTAINTY  Monte Carlo N=%d  %.0f%%  seed %d  |  sigma pos %s  vel %.2f m/s @ %s  |  envelope %s"),
+			S.Uncertainty.SampleCount, 100.0 * S.Uncertainty.ConfidenceLevel, S.Uncertainty.Seed,
+			*OrbitLength(S.Uncertainty.PositionSigmaM, 1), S.Uncertainty.VelocitySigmaMps,
+			*VizDurationShort(S.Uncertainty.HorizonSec),
+			*OrbitLength(S.Uncertainty.EnvelopeRadiusM.IsEmpty() ? 0.0 : S.Uncertainty.EnvelopeRadiusM.Last().Y, 1)),
+			VizAccentPurple, 8, false, P.W - 24.0f);
+		Y += 14.0f;
+	}
+	Y += 4.0f;
 
 	// 2D orbit plot (left).
 	const float PlotX = 12.0f;
@@ -1213,9 +1224,23 @@ void SCosmVizPanelWidget::PaintOrbit(FCosmVizPaint& P, const FCosmVisualizationS
 		if (O.bHasAtmosphere) { AltLine(O.AtmoTopM, FLinearColor(0.45f, 0.65f, 1.0f, 0.8f), TEXT("ATMO")); }
 		if (O.SafeWarpM > 0.0) { AltLine(O.SafeWarpM, FLinearColor(0.55f, 0.85f, 0.65f, 0.8f), TEXT("SAFE WARP")); }
 	}
+	// Uncertainty envelope sparkline (Monte Carlo dispersion with explicit statistics).
+	const float EnvY = ProfY + ProfH + 5.0f;
+	P.TextAt(ColX, EnvY, TEXT("UNCERTAINTY ENVELOPE [m]  (95% sample, Kepler MC)"), VizTextDim, 8, true, ColW);
+	if (S.Uncertainty.bEnabled && S.Uncertainty.EnvelopeRadiusM.Num() > 1)
+	{
+		const float EnvMaxT = FMath::Max(static_cast<float>(S.Uncertainty.HorizonSec), 1.0f);
+		P.Sparkline(ColX, EnvY + 12.0f, ColW, 40.0f, S.Uncertainty.EnvelopeRadiusM, 0.0f, EnvMaxT, 0.0f, 1.0f, VizAccentPurple, TEXT("ENV"), false);
+	}
+	else
+	{
+		P.Box(ColX, EnvY + 12.0f, ColW, 40.0f, VizTrackColor);
+		P.Frame(ColX, EnvY + 12.0f, ColW, 40.0f, VizSoftBorder * 0.8f, 1.0f);
+		P.TextAt(ColX + 4.0f, EnvY + 27.0f, TEXT("NO UNCERTAINTY DATA (bound orbit required)"), VizTextFaint, 7, false, ColW - 8.0f);
+	}
 	// Ground track plot.
-	const float GtY = ProfY + ProfH + 12.0f;
-	const float GtH = 130.0f;
+	const float GtY = EnvY + 58.0f;
+	const float GtH = 78.0f;
 	P.TextAt(ColX, GtY, TEXT("GROUND TRACK  [lat vs lon]"), VizTextDim, 8, true, ColW);
 	P.Box(ColX, GtY + 16.0f, ColW, GtH, VizTrackColor);
 	P.Frame(ColX, GtY + 16.0f, ColW, GtH, VizSoftBorder, 1.0f);
@@ -1530,6 +1555,17 @@ void SCosmVizPanelWidget::PaintNav(FCosmVizPaint& P, const FCosmVisualizationSna
 			if (Rest.FindChar(TEXT('\n'), Split)) { Line = Rest.Left(Split); Rest = Rest.Mid(Split + 1); }
 			else { Rest.Reset(); }
 			P.TextAt(12.0f, Y, Line, VizTextFaint, 7, false, P.W - 24.0f);
+			Y += 12.0f;
+		}
+	}
+	// Decision explanation: why this task, constraints, next step, abort conditions.
+	if (!N.Explanation.IsEmpty() && Y < P.H - 42.0f)
+	{
+		Y = FMath::Max(Y + 2.0f, P.H - 108.0f);
+		P.Line(12.0f, Y - 3.0f, P.W - 12.0f, Y - 3.0f, VizSoftBorder);
+		for (int32 LineIdx = 0; LineIdx < N.Explanation.Num() && Y < P.H - 34.0f; ++LineIdx)
+		{
+			P.TextAt(12.0f, Y, N.Explanation[LineIdx], LineIdx == 0 ? VizAccentCyan : VizTextDim, 7, LineIdx == 0, P.W - 24.0f);
 			Y += 12.0f;
 		}
 	}

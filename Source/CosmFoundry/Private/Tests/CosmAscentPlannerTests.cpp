@@ -320,6 +320,8 @@ bool FCosmAscentPlannerTest::RunTest(const FString& Parameters)
 					&& Snap.Ascent.ModeEvents.Num() == Task->ModeEvents.Num()
 					&& FMath::IsNearlyEqual(Snap.Ascent.IdealDeltaVMps, Task->IdealDeltaVMps, 0.01)
 					&& Snap.Ascent.ModeLabel == TEXT("CIRCULARIZE"));
+			TestTrue(TEXT("Nav explains the ascent decision and losses"),
+				Snap.Nav.Explanation.Num() >= 2 && Snap.Nav.Explanation[0].Contains(TEXT("ASCENT")));
 		}
 		UE_LOG(LogTemp, Display,
 			TEXT("CosmAscentPerf: ideal=%.0f gravity=%.0f drag=%.0f steering=%.0f maxQ=%.1f@%.1fs maxG=%.2f@%.1fs maxAoA=%.1f@%.1fs qAlpha=%.0f@%.1fs profile=%d modeEvents=%d finalPe=%.1fkm err=%.1fm"),

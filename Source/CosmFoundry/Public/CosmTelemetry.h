@@ -282,6 +282,9 @@ struct FCosmTelemetryEvent
 	FString KindText;
 	FString Detail;
 	bool bWarning = false;
+	/** Resource snapshot at the event (Phase 6: associate events with resource changes). */
+	double MassKg = -1.0;
+	double FuelKg = -1.0;
 };
 
 struct FCosmVizStageRow
@@ -507,6 +510,8 @@ struct FCosmVizNav
 	double RequiredPhaseDeg = 0.0;
 	double NextEventSec = -1.0;
 	FString NextEventText;
+	/** Decision explanation (Phase 6): why this task/plan, constraints, next step, abort conditions. */
+	TArray<FString> Explanation;
 };
 
 struct FCosmVizRendezvous
@@ -606,6 +611,24 @@ struct FCosmVizAutopilot
 	TArray<TPair<FString, bool>> Checks;
 };
 
+/** Phase 6 uncertainty visualization: Monte Carlo dispersion with explicit statistics. */
+struct FCosmVizUncertainty
+{
+	bool bEnabled = false;
+	int32 SampleCount = 0;
+	double ConfidenceLevel = 0.0;
+	int32 Seed = 0;
+	FString Method;
+	FString ModelAssumption;
+	double HorizonSec = 0.0;
+	double PositionSigmaM = 0.0;
+	double VelocitySigmaMps = 0.0;
+	/** X = seconds from now, Y = confidence-level envelope radius (m). */
+	TArray<FVector2D> EnvelopeRadiusM;
+	/** X = seconds from now, Y = RMS position sigma (m). */
+	TArray<FVector2D> PositionSigmaMByTime;
+};
+
 struct FCosmVizAscent
 {
 	bool bHasData = false;
@@ -671,6 +694,10 @@ struct FCosmVisualizationSnapshot
 	FCosmVizRendezvous Rendezvous;
 	FCosmVizAutopilot Autopilot;
 	FCosmVizAscent Ascent;
+	FCosmVizUncertainty Uncertainty;
+	/** Latest plan-vs-actual execution report (Phase 6) from the vessel's flight state. */
+	bool bHasExecution = false;
+	FCosmExecutionReport Execution;
 	FCosmMapOverlayFlags Overlays;
 	FString TelemetryExportText;
 	int32 TelemetrySampleCount = 0;

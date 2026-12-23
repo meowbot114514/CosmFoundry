@@ -34,6 +34,8 @@
 | FLT-A22 | `CosmFoundry.Flight.TransferCandidates` / `TransferCaptureProfiles` / `TransferPlannerWindow` | 多候选规划/捕获模式、搜索钳制、PLAN/TRACK 联动、[7] 执行；候选绑定 `PlanId/PlanVersion/SourceStateVersion`，状态版本变化/中止后旧计划过期，重算清除过期；求解失败保留旧候选并标 STALE | PASS（2026-12-23，3/3 玩法专项） |
 | FLT-A23 | `CosmFoundry.Viz.Math` / `CosmFoundry.Flight.VisualizationWindows` | 显示单位 km/SI 转换与持久化、快照有效性/数据年龄/状态版本徽标、时间游标（过去环样本/未来轨道预测、±300 s 钳制、2D 剖面读数与 3D 标记） | PASS（2026-12-23） |
 | FLT-A24 | `CosmFoundry.Flight.AscentPlanner` | 上升规划/分级/MaxQ-4g 包线；损失分解（理想推力/重力/阻力/转向）、约束峰值及时间、1 Hz 飞行剖面、模式更新日志、最终轨道误差与 `FCosmVizAscent` 快照；新增第七窗口 `ASCENT PERFORMANCE` | PASS（2026-12-23，`CosmAscentPerf: ideal=5672 gravity=1049 drag=89 steering=352`） |
+| FLT-A25 | `CosmFoundry.Viz.Dispersion` | Monte Carlo 二体离散预测：样本数/置信度/种子/模型假设、RMS σ 与分位包络、确定性、零扰动、无效输入 | PASS（2026-12-23） |
+| FLT-A26 | `TransferPlannerWindow` / `TransferCaptureProfiles` / `VisualizationWindows` / `AscentPlanner` | 执行报告（`auto-transfer[...]`/`node-burn`、START/NODE/BURN/COMPLETE/ABORTED、delta_v 与 arrival_pe/ap/e 偏差、`ActualStateVersion`）；`Nav.Explanation`（WHY/PLAN/CONSTRAINTS/NEXT/ABORT IF）；事件 CSV `mass_kg/fuel_kg`；快照 `Uncertainty` 与 `ORBIT` 包络 sparkline | PASS（2026-12-23） |
 
 2026-12-10 在 Win64 Development Editor 构建上复跑。编辑器 81/81，游戏行为与飞行 40/40，离屏渲染 5/5，自定义部件 2/2。独立进程保存与重启续飞各 1/1，Dustmoon 转移冒烟测试通过。命令和各场景的初始条件见[游戏行为基线](../../../Tests/Stage0Baseline.md)。
 

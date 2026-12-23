@@ -105,6 +105,14 @@ struct FCosmVesselFlightState
 	UPROPERTY() bool bAutoSelectedLongWay = false;
 	/** Planner capture profile of the final route leg: 0 ellipse capture + circularize, 1 direct circular, 2 ellipse only. */
 	UPROPERTY() uint8 AutoSelectedCaptureMode = 0;
+	/** Planned arrival orbit of the selected planner candidate (runtime only, for plan-vs-actual deviations). */
+	double AutoSelectedPlannedArrivalPeM = 0.0;
+	double AutoSelectedPlannedArrivalApM = 0.0;
+	double AutoSelectedPlannedArrivalE = 0.0;
+
+	/** Latest plan-vs-actual execution report (runtime only; Phase 6). */
+	FCosmExecutionReport ExecutionReport;
+	bool bHasExecutionReport = false;
 
 	UPROPERTY() TArray<FCosmTransferRouteStep> ActiveRoute;
 	UPROPERTY() int32 ActiveRouteStep = 0;
