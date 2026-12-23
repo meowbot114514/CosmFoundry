@@ -92,6 +92,24 @@ namespace
 		TEXT("Log per-second torque demand, authority and achieved tilt while SAS runs."),
 		ECVF_Default);
 
+	/** 1 = fixed 120 Hz manual steps with render interpolation; 0 = legacy tail-step integration. */
+	static TAutoConsoleVariable<int32> CVarRigidBodyFixedStep(
+		TEXT("cosm.RigidBody.FixedStep"), 1,
+		TEXT("Use the fixed 120 Hz manual step accumulator and render interpolation (S24)."),
+		ECVF_Default);
+
+	/** 1 = S25 sequential-impulse terrain contact solver; 0 = legacy spring/gear contact. */
+	static TAutoConsoleVariable<int32> CVarRigidBodySolver(
+		TEXT("cosm.RigidBody.Solver"), 1,
+		TEXT("Use the S25 sequential-impulse contact/constraint solver for manual terrain contact."),
+		ECVF_Default);
+
+	/** Solver substeps per 1/120 s manual step (clamped 1..4). */
+	static TAutoConsoleVariable<int32> CVarRigidBodySubsteps(
+		TEXT("cosm.RigidBody.Substeps"), 2,
+		TEXT("Solver substeps per 1/120 s manual step (1..4); default 2 (240 Hz equivalent)."),
+		ECVF_Default);
+
 	struct FVesselPerfMetrics
 	{
 		CosmPerf::FCosmPerfMetricHandle TickMs = CosmPerf::RegisterMetric(
@@ -130,6 +148,21 @@ namespace
 		CosmPerf::FCosmPerfMetricHandle LoadedLegs = CosmPerf::RegisterMetric(
 			TEXT("cosm.physics.contact_legs"),
 			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle ContactCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.contacts"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle ConstraintRows = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.constraint_rows"),
+			ECosmPerfMetricType::Gauge, TEXT("rows"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle SolverIterations = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.solver_iterations"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle SolverResidual = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.solver_residual"),
+			ECosmPerfMetricType::Gauge, TEXT("m/s"), TEXT("Physics"));
+		CosmPerf::FCosmPerfMetricHandle MaxPenetrationM = CosmPerf::RegisterMetric(
+			TEXT("cosm.physics.max_penetration_m"),
+			ECosmPerfMetricType::Gauge, TEXT("m"), TEXT("Physics"));
 		CosmPerf::FCosmPerfMetricHandle MaxJointUtilization = CosmPerf::RegisterMetric(
 			TEXT("cosm.physics.max_joint_utilization"),
 			ECosmPerfMetricType::Gauge, TEXT("ratio"), TEXT("Physics"));
@@ -346,7 +379,7 @@ FCosmVesselSteeringState AVessel::CaptureSteeringState() const
 	State.SasHoldRotation = SasHoldRotation;
 	State.SasNodeDirection = SasNodeDirection;
 	State.bSasTargetValid = bSasTargetValid;
-	State.ManualAngularVelocityLocalRad = ManualAngularVelocityLocalRad;
+	State.ManualAngularVelocityLocalRad = ManualBodyState.AngularVelocityLocalRadPerSec;
 	State.GuidanceDirection = AutomationCommand.GuidanceDirection;
 	State.GuidanceThrottleAxis = AutomationCommand.ThrottleAxis;
 	State.GuidanceThrottleTarget = AutomationCommand.ThrottleTarget;
@@ -381,7 +414,7 @@ void AVessel::RestoreSteeringState(const FCosmVesselSteeringState& State)
 	SasHoldRotation = State.SasHoldRotation;
 	SasNodeDirection = State.SasNodeDirection;
 	bSasTargetValid = State.bSasTargetValid;
-	ManualAngularVelocityLocalRad = State.ManualAngularVelocityLocalRad;
+	ManualBodyState.AngularVelocityLocalRadPerSec = State.ManualAngularVelocityLocalRad;
 	SetAutomationCommand({State.GuidanceDirection, State.GuidanceThrottleAxis, State.GuidanceThrottleTarget, State.GuidanceAlignmentAxis});
 	EngineDeltaVMps = State.EngineDeltaVMps;
 	RcsTranslation = State.RcsTranslation;
@@ -404,7 +437,12 @@ void AVessel::ApplyRuntimeState(const FCosmVesselRuntimeState& State)
 	HeatFluxWm2 = State.HeatFluxWm2;
 	HeatTempK = State.HeatTempK;
 	SetActorRotation(State.ActorRotation);
+	ManualBodyState.Attitude = State.ActorRotation.Quaternion().GetNormalized();
+	PrevManualAttitude = ManualBodyState.Attitude;
+	LastPublishedAttitude = GetActorQuat();
+	bManualAttitudeValid = true;
 	UpdatePhysicsMass();
+	ResetManualClockAndInterpolation();
 }
 
 void AVessel::RefillAllStageFuel()
@@ -446,7 +484,7 @@ void AVessel::ApplyVabConfig(const FCosmVabConfig& Config)
 	// rebuilt only the surviving upper stage.
 	CurrentStage = 0;
 	StageFuelKg.Reset();
-	ManualAngularVelocityLocalRad = FVector::ZeroVector;
+	ManualBodyState.AngularVelocityLocalRadPerSec = FVector::ZeroVector;
 	ThrustTorqueLocalNm = FVector::ZeroVector;
 	BuildModularAssembly();
 	FuelKg = FuelCapacityKg;
@@ -481,7 +519,7 @@ void AVessel::ApplyCraftDefinition(UVesselDefinition* InDefinition)
 	Throttle = 0.0;
 	ThrottleRate = 0.0;
 	HeatTempK = 300.0;
-	ManualAngularVelocityLocalRad = FVector::ZeroVector;
+	ManualBodyState.AngularVelocityLocalRadPerSec = FVector::ZeroVector;
 	ThrustTorqueLocalNm = FVector::ZeroVector;
 	BuildModularAssembly();
 	FuelKg = FuelCapacityKg;
@@ -503,6 +541,7 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 	{
 		return;
 	}
+	ManualContactCache.Reset();
 
 	// Templates may be shared by multiple vessels. Only migrate a private copy.
 	if (!CosmStructure::HasLinks(*VesselDefinition))
@@ -884,6 +923,10 @@ void AVessel::UpdatePhysicsMass()
 	// instead of an infinite angular acceleration.
 	InverseInertiaTensorLocalKgM2 = InertiaTensorLocalKgM2.Inverse();
 	InertiaDiagonalLocalKgM2 = InertiaTensorLocalKgM2.GetDiagonal().ComponentMax(FVector(1.0));
+	ManualBodyState.MassKg = FMath::Max(Wet.MassKg, 1.0);
+	ManualBodyState.CenterOfMassLocalM = CenterOfMassLocalM;
+	ManualBodyState.InertiaLocalKgM2 = InertiaTensorLocalKgM2;
+	ManualBodyState.InverseInertiaLocalKgM2 = InverseInertiaTensorLocalKgM2;
 	bPartMassStatesDirty = true;
 
 	if (!BodyMesh)
@@ -896,6 +939,104 @@ void AVessel::UpdatePhysicsMass()
 		BodyMesh->SetMassOverrideInKg(NAME_None, MassKg, true);
 		LastMassUpdateKg = MassKg;
 	}
+}
+
+FQuat AVessel::GetPhysicsAttitude() const
+{
+	// On rails the actor rotation is the attitude; there is no manual solver state.
+	if (bOnRails || !bManualAttitudeValid)
+	{
+		return GetActorQuat();
+	}
+	// Pick up an external SetActorRotation without letting our own interpolated
+	// render transform overwrite the authoritative physics attitude.
+	const FQuat ActorQ = GetActorQuat();
+	if (!LastPublishedAttitude.Equals(ActorQ, 1.0e-4))
+	{
+		return ActorQ;
+	}
+	return ManualBodyState.Attitude;
+}
+
+FVector AVessel::GetPhysicsUpVector() const
+{
+	return GetPhysicsAttitude().RotateVector(FVector::UpVector);
+}
+
+void AVessel::AdoptExternalActorAttitude()
+{
+	if (bOnRails)
+	{
+		return;
+	}
+	const FQuat ActorQ = GetActorQuat();
+	if (!bManualAttitudeValid || !LastPublishedAttitude.Equals(ActorQ, 1.0e-4))
+	{
+		ManualBodyState.Attitude = ActorQ.GetNormalized();
+		PrevManualAttitude = ManualBodyState.Attitude;
+		LastPublishedAttitude = ManualBodyState.Attitude;
+		bManualAttitudeValid = true;
+	}
+}
+
+void AVessel::ResetManualClockAndInterpolation()
+{
+	ManualStepClock.Reset();
+	ManualRenderAlpha = 0.0;
+	PrevManualRelPosM = ManualBodyState.PositionM;
+	PrevManualAttitude = ManualBodyState.Attitude;
+	LastTickUniverseTimeSec = LastStateUniverseTimeSec;
+}
+
+void AVessel::PublishManualRenderTransform(double Alpha)
+{
+	UWorld* World = GetWorld();
+	UCosmOriginSubsystem* Origin = World
+		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	if (!Origin)
+	{
+		return;
+	}
+	const double T = FMath::Clamp(Alpha, 0.0, 1.0);
+	const double ExtrapSec = T * ManualStepClock.StepSec;
+	// The fixed-step state is the last completed step (t_n); the universe and
+	// planet scene already render at t_n + accumulator. Extrapolate the last
+	// step's body-relative pose by the remaining fraction and evaluate the
+	// parent body centre at the same render epoch, so a parked hull does not
+	// trail the pad by one step of the body's orbital velocity.
+	const FVector RenderRelPosM = ManualBodyState.PositionM
+		+ (ManualBodyState.PositionM - PrevManualRelPosM) * T;
+	FVector RenderUniPosM = UniPosM + (RenderRelPosM - ManualBodyState.PositionM);
+	if (World)
+	{
+		if (const UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>())
+		{
+			const double RenderEpochSec = LastStateUniverseTimeSec + ExtrapSec;
+			FCosmBodyInfo RenderBody;
+			if (Orbit->GetBodyInfoAtTime(ManualBody, RenderEpochSec, RenderBody))
+			{
+				RenderUniPosM = RenderBody.UniPosM + RenderRelPosM;
+			}
+		}
+	}
+	FQuat RenderAttitude = ManualBodyState.Attitude;
+	if (T > 0.0)
+	{
+		FQuat StepDelta = PrevManualAttitude.Inverse() * ManualBodyState.Attitude;
+		if (StepDelta.W < 0.0)
+		{
+			StepDelta = FQuat(-StepDelta.X, -StepDelta.Y, -StepDelta.Z, -StepDelta.W);
+		}
+		const double StepAngle = StepDelta.GetAngle();
+		if (StepAngle > UE_DOUBLE_SMALL_NUMBER)
+		{
+			const FVector Axis = StepDelta.GetRotationAxis();
+			RenderAttitude = (ManualBodyState.Attitude * FQuat(Axis, StepAngle * T)).GetNormalized();
+		}
+	}
+	SetActorLocation(Origin->ToWorldCm(RenderUniPosM));
+	SetActorRotation(RenderAttitude);
+	LastPublishedAttitude = GetActorQuat();
 }
 
 void AVessel::RebuildActuatorCache()
@@ -1256,6 +1397,7 @@ void AVessel::Tick(float DeltaTime)
 	if (DockHost.IsValid())
 	{
 		FollowDockHost();
+		LastTickUniverseTimeSec = GetStateUniverseTimeSec();
 		AdvanceElectricalBus(Time->GetUniverseTime());
 		return;
 	}
@@ -1333,7 +1475,7 @@ void AVessel::Tick(float DeltaTime)
 
 	if (bOnRails)
 	{
-		ManualAngularVelocityLocalRad = FVector::ZeroVector;
+		ManualBodyState.AngularVelocityLocalRadPerSec = FVector::ZeroVector;
 		ThrustTorqueLocalNm = FVector::ZeroVector;
 		AdvanceRails();
 		// SAS is attitude-only, so it is safe while the orbit is analytic. The
@@ -1343,43 +1485,44 @@ void AVessel::Tick(float DeltaTime)
 		{
 			ApplySas(FMath::Min(static_cast<double>(DeltaTime), 0.1));
 		}
+		LastTickUniverseTimeSec = Time->GetUniverseTime();
 	}
 	else
 	{
+		// Pick up any external actor rotation (scripts, save restore, tests)
+		// before feeding the fixed-step solver. Our own interpolated render pose
+		// is ignored by this check because LastPublishedAttitude tracks it.
+		AdoptExternalActorAttitude();
 		// Near a planet the fine 1x..4x range keeps the real double-precision
 		// physics integrator active. Advance by the universe-time delta that
-		// actually elapsed for this state, so a manual parent and a rails child
-		// stay on the same clock even when a control key changes modes mid-frame.
+		// actually elapsed since the previous manual frame, so a manual parent
+		// and a rails child stay on the same clock even when a control key
+		// changes modes mid-frame.
 		double PhysicsDelta = static_cast<double>(DeltaTime) * FMath::Clamp(
 			Time->GetEffectiveWarpRate(), 1.0, 4.0);
-		if (LastStateUniverseTimeSec >= 0.0)
+		if (LastTickUniverseTimeSec >= 0.0)
 		{
 			PhysicsDelta = FMath::Clamp(
-				Time->GetUniverseTime() - LastStateUniverseTimeSec, 0.0, 1.0);
+				Time->GetUniverseTime() - LastTickUniverseTimeSec, 0.0, 1.0);
 		}
-		// Fixed simulation steps keep the integrator and ground-contact model
-// independent of render FPS.  A 5 FPS frame must not silently drop physics
-// time; the backlog is caught up over the next frames.
-		constexpr double FixedSimStepSec = 1.0 / 120.0;
-		constexpr double MaxCatchupSec = 0.5;
-		constexpr int32 MaxCatchupSteps = 60;
-		PendingManualSimSec = FMath::Min(
-			PendingManualSimSec + PhysicsDelta, MaxCatchupSec);
-		int32 CatchupSteps = 0;
-		while (PendingManualSimSec >= FixedSimStepSec
-			&& CatchupSteps < MaxCatchupSteps)
+		LastTickUniverseTimeSec = Time->GetUniverseTime();
+
+		const bool bFixedStep = CVarRigidBodyFixedStep.GetValueOnGameThread() != 0;
+		const int32 Steps = ManualStepClock.Advance(PhysicsDelta);
+		for (int32 Step = 0; Step < Steps; ++Step)
 		{
-			IntegrateManualFlight(FixedSimStepSec);
-			PendingManualSimSec -= FixedSimStepSec;
-			++CatchupSteps;
+			IntegrateManualFlight(ManualStepClock.StepSec);
 		}
-		// Integrate the sub-step remainder every frame.  Leaving it queued
-		// makes the vessel visual lag the terrain by up to 8.3 ms at 144 Hz,
-		// which reads as relative jitter between the craft and the surface.
-		if (PendingManualSimSec > UE_DOUBLE_SMALL_NUMBER)
+		if (!bFixedStep)
 		{
-			IntegrateManualFlight(PendingManualSimSec);
-			PendingManualSimSec = 0.0;
+			// Rollback path: pre-S24 behaviour integrates the sub-step remainder
+			// immediately instead of queuing it for render interpolation.
+			const double Remainder = ManualStepClock.GetPendingSec();
+			if (Remainder > UE_DOUBLE_SMALL_NUMBER)
+			{
+				IntegrateManualFlight(Remainder);
+			}
+			ManualStepClock.AccumulatorSec = 0.0;
 		}
 		// Torque mode steers inside IntegrateManualFlight, at the physics step.
 		// The kinematic path stays as the fallback and as the rails behaviour.
@@ -1387,6 +1530,24 @@ void AVessel::Tick(float DeltaTime)
 			&& (bPlayerControlled || !AutomationCommand.GuidanceDirection.IsNearlyZero()))
 		{
 			ApplySas(FMath::Min(PhysicsDelta, 0.1));
+		}
+		if (bFixedStep)
+		{
+			ManualRenderAlpha = ManualStepClock.GetAlpha();
+			if (!bLandedSleep)
+			{
+				PublishManualRenderTransform(ManualRenderAlpha);
+			}
+		}
+		else
+		{
+			ManualRenderAlpha = 0.0;
+			PrevManualRelPosM = ManualBodyState.PositionM;
+			PrevManualAttitude = ManualBodyState.Attitude;
+			if (!bLandedSleep)
+			{
+				PublishManualRenderTransform(0.0);
+			}
 		}
 	}
 
@@ -1482,7 +1643,7 @@ void AVessel::Tick(float DeltaTime)
 				UniPosM.X, UniPosM.Y, UniPosM.Z,
 				GetActorLocation().X, GetActorLocation().Y, GetActorLocation().Z,
 				UniVelMps.X, UniVelMps.Y, UniVelMps.Z,
-				ManualRelPosM.X, ManualRelPosM.Y, ManualRelPosM.Z,
+				ManualBodyState.PositionM.X, ManualBodyState.PositionM.Y, ManualBodyState.PositionM.Z,
 				bOnRails ? 1 : 0, Throttle);
 		}
 	}
@@ -1929,14 +2090,32 @@ void AVessel::AdvanceRails()
 
 	LastStateUniverseTimeSec = TargetEpochSec;
 	SetActorLocation(Origin->ToWorldCm(UniPosM));
-
+	// On rails the actor rotation is the attitude authority; clear the manual
+	// attitude flag and restart the fixed-step clock on the next manual frame.
+	bManualAttitudeValid = false;
+	ResetManualClockAndInterpolation();
 }
 
 void AVessel::SyncManualFrameFromUniverse()
 {
+	// Take the physical attitude from the actor whenever entering manual flight
+	// from rails/spawn or when an external caller rotated the actor. Otherwise
+	// preserve the authoritative solver attitude (the actor is only interpolated).
+	const FQuat ActorQ = GetActorQuat();
+	if (bOnRails || !bManualAttitudeValid || !LastPublishedAttitude.Equals(ActorQ, 1.0e-4))
+	{
+		ManualBodyState.Attitude = ActorQ.GetNormalized();
+		PrevManualAttitude = ManualBodyState.Attitude;
+		LastPublishedAttitude = ManualBodyState.Attitude;
+		bManualAttitudeValid = true;
+	}
+	else
+	{
+		AdoptExternalActorAttitude();
+	}
 
-	ManualRelPosM = UniPosM;
-	ManualRelVelMps = UniVelMps;
+	ManualBodyState.PositionM = UniPosM;
+	ManualBodyState.LinearVelocityMps = UniVelMps;
 	const FCosmBodyHandle OldBody = SoiBody.IsValid() ? SoiBody : ManualBody;
 	ManualBody = SoiBody;
 
@@ -1944,6 +2123,7 @@ void AVessel::SyncManualFrameFromUniverse()
 	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 	if (!Orbit)
 	{
+		ResetManualClockAndInterpolation();
 		return;
 	}
 
@@ -1951,9 +2131,10 @@ void AVessel::SyncManualFrameFromUniverse()
 	FCosmBodyInfo NewInfo;
 	if (!Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, NewInfo))
 	{
+		ResetManualClockAndInterpolation();
 		return;
 	}
-	ManualRelPosM = UniPosM - NewInfo.UniPosM;
+	ManualBodyState.PositionM = UniPosM - NewInfo.UniPosM;
 
 	if (OldBody.IsValid() && OldBody != ManualBody)
 	{
@@ -1961,12 +2142,12 @@ void AVessel::SyncManualFrameFromUniverse()
 		if (Orbit->GetBodyInfoAtTime(OldBody, LastStateUniverseTimeSec, OldInfo))
 		{
 			const FVector AbsVelMps = OldInfo.UniVelMps + UniVelMps;
-			ManualRelVelMps = AbsVelMps - NewInfo.UniVelMps;
+			ManualBodyState.LinearVelocityMps = AbsVelMps - NewInfo.UniVelMps;
 		}
 	}
-	UniVelMps = ManualRelVelMps;
+	UniVelMps = ManualBodyState.LinearVelocityMps;
 	SoiBody = ManualBody;
-
+	ResetManualClockAndInterpolation();
 }
 
 FVector AVessel::SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumAltitudeM, const FVector& AirVelocityMps,
@@ -1977,7 +2158,7 @@ FVector AVessel::SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumA
 		|| AirVelocityMps.SizeSquared() <= 0.01) { return FVector::ZeroVector; }
 	const double Rho = Body.AtmosphereDensityKgM3 * FMath::Exp(-FMath::Max(DatumAltitudeM, 0.0) / FMath::Max(Body.AtmosphereScaleHeightM, 1.0));
 	if (Rho <= 1.e-12) { return FVector::ZeroVector; }
-	const FQuat Attitude = GetActorQuat();
+	const FQuat Attitude = GetPhysicsAttitude();
 	const FCosmAeroResult Aero = CosmVesselAero::Solve(DragCube, Attitude.UnrotateVector(AirVelocityMps), FVector::UpVector,
 		Rho, 340.0, Stats.WingAreaM2, Stats.WingAreaM2 > 0.0 ? Stats.LiftCoefficient / Stats.WingAreaM2 : 0.0, ThrustN, bStrutsEnabled);
 	if (Result) { *Result = Aero; }
@@ -2022,6 +2203,7 @@ void AVessel::RecordVesselForce(CosmStructure::ECosmLoadSource Source, FVector P
 
 void AVessel::SetMaxJointUtilizationGauge(double Value) const
 {
+	LastJointUtilization = Value;
 	CosmPerf::SetGauge(GetVesselPerfMetrics().MaxJointUtilization, Value);
 }
 
@@ -2066,7 +2248,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		else
 		{
 			// Rest is a body-relative physics state, not a world-space pin.
-			// The planet moves on rails; carrying ManualRelPosM with its center
+			// The planet moves on rails; carrying ManualBodyState.PositionM with its center
 			// keeps the vessel on the surface without controller teleports.
 			FCosmBodyInfo RestInfo;
 			const double PoseEpochSec = LastStateUniverseTimeSec;
@@ -2096,8 +2278,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 						CosmAttachment::FCosmInertialState Current;
 						// Capture at the pose epoch, then evaluate at the new clock time.
 						// Otherwise the first sleeping tick loses one full spin increment.
-						Current.RelPosM = ManualRelPosM;
-						Current.Attitude = GetActorQuat();
+						Current.RelPosM = ManualBodyState.PositionM;
+						Current.Attitude = GetPhysicsAttitude();
 						SurfaceAttachment = CosmAttachment::Capture(ManualBody, Current,
 							RestInfo.RotationPeriodSec, RestInfo.AxialTiltDeg,
 							PoseEpochSec >= 0.0 ? PoseEpochSec : LastStateUniverseTimeSec, FVector::ZeroVector);
@@ -2109,14 +2291,19 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 					UniPosM = RestInfo.UniPosM + Attached.RelPosM;
 					// UniVelMps is body-relative everywhere else in this actor.
 					UniVelMps = Attached.RelVelMps;
-					ManualRelPosM = Attached.RelPosM;
-					ManualRelVelMps = Attached.RelVelMps;
+					ManualBodyState.PositionM = Attached.RelPosM;
+					ManualBodyState.LinearVelocityMps = Attached.RelVelMps;
+					ManualBodyState.AngularVelocityLocalRadPerSec = FVector::ZeroVector;
+					ManualBodyState.Attitude = Attached.Attitude.GetNormalized();
+					bManualAttitudeValid = true;
+					PrevManualRelPosM = ManualBodyState.PositionM;
+					PrevManualAttitude = ManualBodyState.Attitude;
 					SetActorLocation(Origin->ToWorldCm(UniPosM));
-					SetActorRotation(Attached.Attitude);
-					ManualAngularVelocityLocalRad = FVector::ZeroVector;
+					SetActorRotation(ManualBodyState.Attitude);
+					LastPublishedAttitude = GetActorQuat();
 					return;
 				}
-				UniPosM = RestInfo.UniPosM + ManualRelPosM;
+				UniPosM = RestInfo.UniPosM + ManualBodyState.PositionM;
 				SetActorLocation(Origin->ToWorldCm(UniPosM));
 			}
 			// A resting vessel rides the surface when the planet really spins.
@@ -2130,8 +2317,10 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 					UniPosM, RestInfo.UniPosM, BodyAngularVelocity);
 			}
 			UniVelMps = RestVelocityMps;
-			ManualRelVelMps = RestVelocityMps;
-			ManualAngularVelocityLocalRad = FVector::ZeroVector;
+			ManualBodyState.LinearVelocityMps = RestVelocityMps;
+			ManualBodyState.AngularVelocityLocalRadPerSec = FVector::ZeroVector;
+			PrevManualRelPosM = ManualBodyState.PositionM;
+			PrevManualAttitude = ManualBodyState.Attitude;
 			return;
 		}
 	}
@@ -2156,8 +2345,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		{
 			return;
 		}
-		ManualRelPosM += Info.UniPosM - NewInfo.UniPosM;
-		ManualRelVelMps += Info.UniVelMps - NewInfo.UniVelMps;
+		ManualBodyState.PositionM += Info.UniPosM - NewInfo.UniPosM;
+		ManualBodyState.LinearVelocityMps += Info.UniVelMps - NewInfo.UniVelMps;
 		ManualBody = CurrentBody;
 		SoiBody = CurrentBody;
 		Info = NewInfo;
@@ -2169,8 +2358,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	if (bGroundContactValid && !bHasLaunchPadSupport && !IsPlayerControlled()
 		&& BodyAngularVelocity.SizeSquared() > 0.0
 		&& LastStateUniverseTimeSec - LastContactRadiusSampleSec > 0.25
-		&& (!bTouchingTerrain || (ManualRelVelMps - FVector::CrossProduct(
-			BodyAngularVelocity, ManualRelPosM)).SizeSquared() > 0.25))
+		&& (!bTouchingTerrain || (ManualBodyState.LinearVelocityMps - FVector::CrossProduct(
+			BodyAngularVelocity, ManualBodyState.PositionM)).SizeSquared() > 0.25))
 	{
 		LastContactRadiusSampleSec = LastStateUniverseTimeSec;
 		const FString SampleBodyName = Info.Name.ToString();
@@ -2178,7 +2367,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		{
 			FCosmSurfaceSample Fresh;
 			if (It->GetPlanetDefinition() && It->GetPlanetDefinition()->DisplayName.ToString() == SampleBodyName
-				&& It->SampleSurface(ManualBody, LastStateUniverseTimeSec, ManualRelPosM, Fresh))
+				&& It->SampleSurface(ManualBody, LastStateUniverseTimeSec, ManualBodyState.PositionM, Fresh))
 			{
 				GroundContactRadiusM = Fresh.DatumRadiusM + Fresh.GetSurfaceHeightM();
 				break;
@@ -2189,12 +2378,12 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// over the ground at omega x r: the first contact would read that as a
 	// hundred-metre-per-second impact. Give a stationary hull the surface
 	// velocity so it starts out co-rotating instead.
-	if (bGroundContactValid && BodyAngularVelocity.SizeSquared() > 0.0 && ManualRelVelMps.SizeSquared() < 1.0)
+	if (bGroundContactValid && BodyAngularVelocity.SizeSquared() > 0.0 && ManualBodyState.LinearVelocityMps.SizeSquared() < 1.0)
 	{
-		const FVector SurfaceVelMps = FVector::CrossProduct(BodyAngularVelocity, ManualRelPosM);
-		if ((ManualRelVelMps - SurfaceVelMps).SizeSquared() > 0.25)
+		const FVector SurfaceVelMps = FVector::CrossProduct(BodyAngularVelocity, ManualBodyState.PositionM);
+		if ((ManualBodyState.LinearVelocityMps - SurfaceVelMps).SizeSquared() > 0.25)
 		{
-			ManualRelVelMps = SurfaceVelMps;
+			ManualBodyState.LinearVelocityMps = SurfaceVelMps;
 		}
 	}
 	const bool bUseGroundContact = bGroundContactValid && GroundContactBody == ManualBody;
@@ -2204,8 +2393,14 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	const FVector StepCenterLocalM = CenterOfMassLocalM;
 	const FCosmInertiaTensor StepInertiaLocal = InertiaTensorLocalKgM2;
 	const FCosmInertiaTensor StepInverseInertiaLocal = InverseInertiaTensorLocalKgM2;
-	FVector RelPosM = ManualRelPosM;
-	FVector RelVelMps = ManualRelVelMps;
+	const FQuat Attitude = GetPhysicsAttitude();
+	// Remember the pre-step pose for the renderer. The actor itself is only
+	// published by Tick after all fixed steps of the frame have run.
+	PrevManualRelPosM = ManualBodyState.PositionM;
+	PrevManualAttitude = Attitude;
+	FVector& RelPosM = ManualBodyState.PositionM;
+	FVector& RelVelMps = ManualBodyState.LinearVelocityMps;
+	FVector& OmegaLocalRad = ManualBodyState.AngularVelocityLocalRadPerSec;
 	const FVector PrevRelPosM = RelPosM;
 	const FVector PrevVelocityMps = RelVelMps;
 	const bool bWasTouching = bTouchingTerrain;
@@ -2219,9 +2414,9 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		GravityAccelMps2 = -RelPosM * (Info.GM / (RadiusSquaredM * FMath::Sqrt(RadiusSquaredM)));
 	}
 
-	StepGravityLocal = GetActorQuat().UnrotateVector(GravityAccelMps2);
+	StepGravityLocal = Attitude.UnrotateVector(GravityAccelMps2);
 	StepOriginLocal = StepCenterLocalM;
-	StepOmegaLocal = ManualAngularVelocityLocalRad;
+	StepOmegaLocal = OmegaLocalRad;
 	// The ledger is the single authority for the step: linear and angular
 	// integration below read its totals instead of accumulating parallel copies.
 	RecordVesselForce(CosmStructure::ECosmLoadSource::Gravity, StepCenterLocalM, StepGravityLocal * MassKg);
@@ -2257,7 +2452,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		}
 		// Engines share the existing +Z flight axis. The weighted point
 		// captures the torque of their individual mounting positions.
-		EngineAccelMps2 = GetActorUpVector() * (ThrustN / MassKg);
+		EngineAccelMps2 = Attitude.RotateVector(FVector::UpVector) * (ThrustN / MassKg);
 		ThrustTorqueLocalNm = FVector::CrossProduct(
 			StageThrustCenterLocalM - StepCenterLocalM, FVector::UpVector * ThrustN);
 		if (!CosmCheats::bInfiniteFuel)
@@ -2283,7 +2478,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	}
 	else if (Throttle > 0.0 && !VesselDefinition)
 	{
-		EngineAccelMps2 = GetActorUpVector() * (MaxThrustAccelMps2 * Throttle);
+		EngineAccelMps2 = Attitude.RotateVector(FVector::UpVector) * (MaxThrustAccelMps2 * Throttle);
 	}
 	LastAppliedThrustN = ThrustN;
 	LastAppliedStepLoads = CosmStructure::CaptureAppliedStepLoads(ThrustN, ThrustTorqueLocalNm, MassKg, LastStateUniverseTimeSec);
@@ -2295,7 +2490,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		{
 			RecordVesselForce(CosmStructure::ECosmLoadSource::Engine,
 				VesselDefinition ? StageThrustCenterLocalM : StepCenterLocalM,
-				GetActorQuat().UnrotateVector(EngineAccelMps2) * MassKg);
+				Attitude.UnrotateVector(EngineAccelMps2) * MassKg);
 		}
 		EngineDeltaVMps += EngineAccelMps2 * SimSeconds;
 	}
@@ -2318,7 +2513,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	const int32 AeroRowStart = ForceLedger.Rows.Num();
 	if (VesselDefinition && !AeroAccel.IsNearlyZero())
 	{
-		const FVector LocalForce = GetActorQuat().UnrotateVector(AeroAccel) * MassKg;
+		const FVector LocalForce = Attitude.UnrotateVector(AeroAccel) * MassKg;
 		const FVector Dir = -LastAero.DragDirLocal;
 		auto Area = [&Dir](const FCosmAeroPart& P)
 		{
@@ -2343,7 +2538,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		// No authored parts to split the resultant across: book it at the centre
 		// of pressure so the pitching moment about the centre of mass survives.
 		RecordVesselForce(CosmStructure::ECosmLoadSource::Aero, LastAero.CenterOfPressureLocalM,
-			GetActorQuat().UnrotateVector(AeroAccel) * MassKg);
+			Attitude.UnrotateVector(AeroAccel) * MassKg);
 	}
 	if (LastAero.DensityKgM3 > 0.0)
 	{
@@ -2374,11 +2569,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		HeatTempK = FMath::Clamp(HeatTempK, 300.0, 3000.0);
 	}
 
-	// Terrain contact physics (double-precision spring/damper + friction) with
-	// fixed substepping. This is deliberately not Chaos: origin rebasing moves
-	// actor transforms but Chaos does not shift its solver. Substepping keeps
-	// the contact impulse stable at high impact speed and removes the
-	// "bounce-correct" loop at rest.
+	// Terrain contact physics. The default S25 path feeds the vessel rigid
+	// body into FCosmConstraintSolver (legs/belly against the local terrain
+	// plane, soft constraints + friction + warm start + NGS hard correction);
+	// CVar cosm.RigidBody.Solver=0 keeps the legacy spring/damper and
+	// velocity-postprocess path for rollback and comparison.
 	constexpr double SpringK = 60.0;
 	constexpr double SpringC = 15.5;
 	// The pad support is an authored flight-root plane. Free feet are measured
@@ -2390,10 +2585,9 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		for (const FVector& Tip : LegTipLocalM) { GearReachM = FMath::Max(GearReachM, Tip.Size()); }
 	}
 	const double RestDist = GroundContactRadiusM + (bGear ? BellyClearanceM : GroundContactOffsetM);
-	const FQuat Attitude = GetActorQuat();
 	const int32 Substeps = Slice.TranslationSubsteps;
-	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualSubsteps, Substeps);
 	const double SubDelta = Slice.GetTranslationSubstepSec();
+	int32 PerfSubsteps = Substeps;
 	// Linear acceleration comes from the ledger; each substep adds only its
 	// own contact rows, which are accumulated into the same ledger.
 	const CosmStructure::FCosmPartLoadSum BaseLoads = ForceLedger.SumAbout(StepCenterLocalM);
@@ -2418,7 +2612,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				// an assumed crush distance. Independent of frame and substep length.
 				constexpr double CrushDistanceM = 0.25;
 				const double Decel = (Relative.SizeSquared() - FMath::Square(CrashToleranceMps)) / (2.0 * CrushDistanceM);
-				ImpactAccelLocalMps2 = GetActorQuat().UnrotateVector(-Relative.GetSafeNormal()) * Decel;
+				ImpactAccelLocalMps2 = Attitude.UnrotateVector(-Relative.GetSafeNormal()) * Decel;
 			}
 			OnTerrainContact.Broadcast(*this, ManualBody, ContactPointM, IncomingMps);
 		}
@@ -2427,153 +2621,417 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	FVector ContactTorqueImpulse = FVector::ZeroVector;
 	double NormalImpulseNs = 0.0;
 	int32 LoadedLegs = 0;
-	for (int32 Step = 0; Step < Substeps; ++Step)
+	FVector ControlTorqueNm = FVector::ZeroVector;
+	auto SampleLegFloor = [&](const FVector& TipM, double ElapsedSec, FVector& PointM, FVector& Normal, FVector& Velocity)
 	{
-		FVector StepAccel = BaseAccelMps2;
-		double FootDepth = -TNumericLimits<double>::Max();
-		double Penetration = 0.0;
-		FVector Up = FVector::ZeroVector;
-		if (bUseGroundContact)
+		FCosmSurfaceSample Floor;
+		if (!FootSampler(GetWorld(), ManualBody, LastStateUniverseTimeSec + ElapsedSec, TipM, Floor, Normal)) { return false; }
+		PointM = Floor.GetRadialUp() * (Floor.DatumRadiusM + Floor.GetFloorHeightM());
+		Velocity = Floor.GetSurfaceVelocityMps();
+		return true;
+	};
+	auto LegGap = [&](const FVector& Tip, const FVector& LocalUp, double RootHeight, double ElapsedSec)
+	{
+		if (!FootSampler) { return RootHeight + (Tip | LocalUp); }
+		const FVector TipM = RelPosM + ManualBodyState.Attitude.RotateVector(Tip);
+		FVector PointM, Normal, Velocity;
+		return SampleLegFloor(TipM, ElapsedSec, PointM, Normal, Velocity)
+			? ((TipM - PointM) | Normal) : TNumericLimits<double>::Max();
+	};
+	auto ComputeNearestContactGapM = [&]() -> double
+	{
+		if (!bUseGroundContact)
 		{
-			const double Dist = RelPosM.Size();
-			if (Dist > 1.0)
+			return TNumericLimits<double>::Max();
+		}
+		const double Dist = RelPosM.Size();
+		if (Dist <= 1.0)
+		{
+			return TNumericLimits<double>::Max();
+		}
+		const FVector LocalUp = ManualBodyState.Attitude.UnrotateVector(RelPosM / Dist);
+		// Belly/launch-pad plane: positive gap means clear of the plane.
+		double MinGap = Dist - RestDist;
+		if (bGear && Dist - GroundContactRadiusM < GearReachM + 100.0)
+		{
+			const double RootHeight = Dist - GroundContactRadiusM;
+			for (const FVector& Tip : LegTipLocalM)
 			{
-				Up = RelPosM / Dist;
-				Penetration = RestDist - Dist;
-				const FVector OverGround = RelVelMps - FVector::CrossProduct(BodyAngularVelocity, RelPosM);
-				if (bGear && Dist - GroundContactRadiusM < GearReachM + 100.0)
+				MinGap = FMath::Min(MinGap, LegGap(Tip, LocalUp, RootHeight, 0.0));
+			}
+		}
+		return MinGap;
+	};
+	constexpr double ContactSolverActivationGapM = 2.0;
+	const bool bUsedContactSolver = bUseGroundContact
+		&& CVarRigidBodySolver.GetValueOnGameThread() != 0
+		&& ComputeNearestContactGapM() <= ContactSolverActivationGapM;
+
+	if (bUsedContactSolver)
+	{
+		// Arcade steering and SAS torque are sampled at the same fixed-step
+		// state as the legacy path (attitude after stick input, omega before
+		// contact impulses), then included in the solver's external torque.
+		if (CanSteerAfterDamage() && (PitchInput != 0.0f || YawInput != 0.0f || RollInput != 0.0f ||
+			VirtualPitchInput != 0.0f || VirtualYawInput != 0.0f || VirtualRollInput != 0.0f))
+		{
+			constexpr double PitchRateDeg = 20.0;
+			constexpr double YawRateDeg = 15.0;
+			constexpr double RollRateDeg = 30.0;
+			const double EffectivePitch = static_cast<double>(PitchInput + VirtualPitchInput);
+			const double EffectiveYaw = static_cast<double>(YawInput + VirtualYawInput);
+			const double EffectiveRoll = static_cast<double>(RollInput + VirtualRollInput);
+			const FRotator DeltaRot(
+				EffectivePitch * PitchRateDeg * SimSeconds,
+				EffectiveYaw * YawRateDeg * SimSeconds,
+				EffectiveRoll * RollRateDeg * SimSeconds);
+			ManualBodyState.Attitude = (ManualBodyState.Attitude * DeltaRot.Quaternion()).GetNormalized();
+		}
+		if (CanSteerAfterDamage())
+		{
+			StepAttitudeControl(SimSeconds, ControlTorqueNm);
+		}
+
+		const double DistStart = RelPosM.Size();
+		const FVector Up = DistStart > 1.0 ? RelPosM / DistStart : FVector::UpVector;
+		auto MakeSoftMaterial = [MassKg](double StiffnessAccelPerSec2, double DampingAccelPerSec)
+		{
+			FCosmContactMaterial Material;
+			Material.FrictionStatic = 0.8;
+			Material.FrictionDynamic = 0.8;
+			Material.Restitution = 0.0;
+			Material.StiffnessNPerM = MassKg * StiffnessAccelPerSec2;
+			Material.DampingNsPerM = MassKg * DampingAccelPerSec;
+			return Material;
+		};
+
+		constexpr int32 BellyFeatureId = 100000;
+		TArray<FCosmContactManifold> Manifolds;
+		Manifolds.Reserve(2);
+		if (bGear && !LegTipLocalM.IsEmpty())
+		{
+			FCosmContactManifold& Legs = Manifolds.AddDefaulted_GetRef();
+			Legs.BodyA = 0;
+			Legs.BodyB = INDEX_NONE;
+			Legs.Normal = Up;
+			Legs.PlaneOffset = GroundContactRadiusM;
+			Legs.StaticSurfaceAngularVelocity = BodyAngularVelocity;
+			if (FootSampler) { Legs.SampleFloor = SampleLegFloor; }
+			const double Share = 1.0 / static_cast<double>(LegTipLocalM.Num());
+			Legs.Material = MakeSoftMaterial(
+				SpringK * CosmRecovery::LegSpringScale(true) * Share,
+				SpringC * CosmRecovery::LegDampingScale(true) * Share);
+			Legs.Points.Reserve(LegTipLocalM.Num());
+			for (int32 FootIndex = 0; FootIndex < LegTipLocalM.Num(); ++FootIndex)
+			{
+				FCosmContactPoint Point;
+				Point.FeatureId = FootIndex;
+				Point.PointLocalM = LegTipLocalM[FootIndex];
+				Legs.Points.Add(Point);
+			}
+		}
+		{
+			FCosmContactManifold& Belly = Manifolds.AddDefaulted_GetRef();
+			Belly.BodyA = 0;
+			Belly.BodyB = INDEX_NONE;
+			Belly.Normal = Up;
+			Belly.PlaneOffset = RestDist;
+			Belly.StaticSurfaceAngularVelocity = BodyAngularVelocity;
+			Belly.Material = MakeSoftMaterial(SpringK, SpringC);
+			FCosmContactPoint Point;
+			Point.FeatureId = BellyFeatureId;
+			Point.PointLocalM = FVector::ZeroVector;
+			Belly.Points.Add(Point);
+		}
+
+		const CosmStructure::FCosmPartLoadSum PreContactLoads = ForceLedger.SumAbout(StepCenterLocalM);
+		const FVector SolverAccelMps2 = Attitude.RotateVector(
+			PreContactLoads.ForceN / FMath::Max(MassKg, 1.0));
+		const FVector SolverTorqueLocal = PreContactLoads.TorqueNm + ControlTorqueNm;
+
+		FCosmConstraintSolverOptions SolverOptions;
+		SolverOptions.SubstepsPerStep = FMath::Clamp(CVarRigidBodySubsteps.GetValueOnGameThread(), 1, 4);
+		SolverOptions.VelocityIterations = 6;
+		SolverOptions.PositionIterations = 2;
+		SolverOptions.bWarmStart = true;
+		FCosmConstraintSolver Solver;
+		Solver.SetOptions(SolverOptions);
+		PerfSubsteps = SolverOptions.SubstepsPerStep;
+
+		TArray<FCosmVesselRigidBodyState*> SolverBodies{ &ManualBodyState };
+		TArray<FVector> SolverAccels{ SolverAccelMps2 };
+		TArray<FVector> SolverTorques{ SolverTorqueLocal };
+		TArray<bool> SolverDamping{ bApplyAeroDamping };
+		const FVector LatestCenterLocalM = ManualBodyState.CenterOfMassLocalM;
+		const FCosmInertiaTensor LatestInertiaLocal = ManualBodyState.InertiaLocalKgM2;
+		const FCosmInertiaTensor LatestInverseInertiaLocal = ManualBodyState.InverseInertiaLocalKgM2;
+		ManualBodyState.CenterOfMassLocalM = StepCenterLocalM;
+		ManualBodyState.InertiaLocalKgM2 = StepInertiaLocal;
+		ManualBodyState.InverseInertiaLocalKgM2 = StepInverseInertiaLocal;
+		const FCosmContactStepResult SolverResult = Solver.Step(
+			SimSeconds, SolverBodies, Manifolds, SolverAccels, SolverTorques, SolverDamping,
+			&ManualContactCache);
+		ManualBodyState.CenterOfMassLocalM = LatestCenterLocalM;
+		ManualBodyState.InertiaLocalKgM2 = LatestInertiaLocal;
+		ManualBodyState.InverseInertiaLocalKgM2 = LatestInverseInertiaLocal;
+		CosmPerf::SetGauge(GetVesselPerfMetrics().ContactCount, SolverResult.ActiveContactPoints);
+		CosmPerf::SetGauge(GetVesselPerfMetrics().ConstraintRows, SolverResult.ActiveContactPoints * 3);
+		CosmPerf::SetGauge(GetVesselPerfMetrics().SolverIterations, SolverResult.VelocityIterations);
+		CosmPerf::SetGauge(GetVesselPerfMetrics().SolverResidual, SolverResult.MaxResidualMps);
+		CosmPerf::SetGauge(GetVesselPerfMetrics().MaxPenetrationM, SolverResult.MaxPenetrationM);
+
+		// First contact event: legs take precedence over the belly, and among
+		// simultaneous feet use the largest closing speed (matching SolveGear).
+		if (!bTouchingTerrain && !SolverResult.Events.IsEmpty())
+		{
+			const int32 FirstSubstep = SolverResult.Events[0].Substep;
+			const FCosmContactEvent* BestGear = nullptr;
+			const FCosmContactEvent* BestOther = nullptr;
+			double BestGearClosing = -TNumericLimits<double>::Max();
+			for (const FCosmContactEvent& Event : SolverResult.Events)
+			{
+				if (Event.Substep != FirstSubstep)
 				{
-					TArray<CosmRecovery::FGearSupport, TInlineAllocator<8>> Supports;
-					TArray<FVector, TInlineAllocator<8>> FloorPoints;
-					if (FootSampler)
+					break;
+				}
+				const bool bIsLegEvent = bGear && Event.ManifoldIndex == 0;
+				if (bIsLegEvent)
+				{
+					const double Closing = -FVector::DotProduct(
+						Event.RelativeVelocityWorldMps, Event.Normal);
+					if (!BestGear || Closing > BestGearClosing)
 					{
-						const double EpochSec = LastStateUniverseTimeSec + Step * SubDelta;
-						for (const FVector& Tip : LegTipLocalM)
-						{
-							const FVector TipM = RelPosM + Attitude.RotateVector(Tip);
-							FCosmSurfaceSample Floor;
-							FVector Normal;
-							if (!FootSampler(GetWorld(), ManualBody, EpochSec, TipM, Floor, Normal))
-							{
-								// An unavailable sample must not borrow another foot's deck.
-								Supports.Add({FVector::ZeroVector, FVector::ZeroVector, -TNumericLimits<double>::Max()});
-								FloorPoints.Add(FVector::ZeroVector);
-								continue;
-							}
-							const FVector PointM = Floor.GetRadialUp() * (Floor.DatumRadiusM + Floor.GetFloorHeightM());
-							FloorPoints.Add(PointM);
-							Supports.Add({Attitude.UnrotateVector(Normal),
-								Attitude.UnrotateVector(RelVelMps - Floor.GetSurfaceVelocityMps()), (PointM - TipM) | Normal});
-						}
-					}
-					const FVector LocalUp = Attitude.UnrotateVector(Up);
-					const auto Gear = CosmRecovery::SolveGear(LegTipLocalM, StepCenterLocalM, LocalUp,
-						Dist - GroundContactRadiusM, Attitude.UnrotateVector(OverGround),
-						Supports.IsEmpty() ? ManualAngularVelocityLocalRad - Attitude.UnrotateVector(BodyAngularVelocity)
-							: ManualAngularVelocityLocalRad, MassKg, SubDelta, Supports);
-					FootDepth = Gear.DeepestM;
-					LoadedLegs = FMath::Max(LoadedLegs, Gear.Contacts);
-					if (Gear.Contacts > 0)
-					{
-						ObserveContact(FloorPoints.IsEmpty() ? Up * GroundContactRadiusM : FloorPoints[Gear.ImpactFoot],
-							RelVelMps, Attitude.RotateVector(Gear.IncomingMps));
-						for (const auto& Foot : Gear.Feet)
-						{
-							if (Foot.bContact && LegTipPartIndex.IsValidIndex(Foot.FootIndex))
-							{
-								RecordStepForce(LegTipPartIndex[Foot.FootIndex], CosmStructure::ECosmLoadSource::Gear,
-									Foot.PointM, Foot.ForceN * (SubDelta / SimSeconds));
-							}
-						}
-						StepAccel += Attitude.RotateVector(Gear.ForceN) / MassKg;
-						ContactTorqueImpulse += Gear.TorqueNm * SubDelta;
-						NormalImpulseNs += Gear.NormalForceN * SubDelta;
+						BestGear = &Event;
+						BestGearClosing = Closing;
 					}
 				}
-				if (Penetration > 0.0)
+				else if (!BestOther)
 				{
-					ObserveContact(Up * GroundContactRadiusM, RelVelMps, OverGround);
-					const double Reaction = FMath::Max(0.0, SpringK * FMath::Min(Penetration, 5.0)
-						- SpringC * (OverGround | Up));
-					StepAccel += Up * Reaction;
-					NormalImpulseNs += MassKg * Reaction * SubDelta;
-					// Belly contact acts through the origin today; booking it at
-					// the centre of mass preserves the existing zero moment.
-					RecordVesselForce(CosmStructure::ECosmLoadSource::Contact, StepCenterLocalM,
-						Attitude.UnrotateVector(Up) * (MassKg * Reaction * (SubDelta / SimSeconds)));
+					BestOther = &Event;
 				}
+			}
+			if (const FCosmContactEvent* Chosen = BestGear ? BestGear : BestOther)
+			{
+				const FVector Hit = BestGear ? Chosen->PointWorldM - Chosen->Normal * Chosen->SeparationM
+					: Up * GroundContactRadiusM;
+				ObserveContact(Hit, Chosen->BodyReferenceVelocityWorldMps,
+					Chosen->RelativeVelocityWorldMps);
 			}
 		}
 
-		FCosmVesselDynamics::AdvanceTranslation(RelPosM, RelVelMps, StepAccel, SubDelta);
-
-		if (bUseGroundContact)
+		int32 Offset = 0;
+		for (int32 ManifoldIndex = 0; ManifoldIndex < Manifolds.Num(); ++ManifoldIndex)
 		{
-			const double Dist = RelPosM.Size();
-			if (Dist > 1.0)
+			const FCosmContactManifold& Manifold = Manifolds[ManifoldIndex];
+			const bool bLegManifold = bGear && ManifoldIndex == 0;
+			for (int32 PointIndex = 0; PointIndex < Manifold.Points.Num(); ++PointIndex)
 			{
-				Up = RelPosM / Dist;
-				Penetration = RestDist - Dist;
-				if (Penetration > 0.0)
+				const int32 ResultIndex = Offset + PointIndex;
+				if (SolverResult.PointResults.IsValidIndex(ResultIndex))
 				{
-					ObserveContact(Up * GroundContactRadiusM, RelVelMps, RelVelMps - FVector::CrossProduct(BodyAngularVelocity, RelPosM));
-					const double RadialVel = FVector::DotProduct(RelVelMps, Up);
-					// Friction acts against motion over the *ground*, and the ground
-					// itself moves at omega x r. Zeroing the universe-frame tangent
-					// would leave a parked vessel stationary in space while the
-					// surface slides out from under it, so the target is the surface
-					// velocity. With the rotation switch off this is exactly zero and
-					// the block reduces to the historical behaviour.
-					const FVector SurfaceVelMps = BodyAngularVelocity.SizeSquared() > 0.0
-						? FVector::CrossProduct(BodyAngularVelocity, RelPosM)
-						: FVector::ZeroVector;
-					FVector Tangential = (RelVelMps - SurfaceVelMps) - Up * RadialVel;
-					Tangential *= FMath::Exp(-6.0 * SubDelta);
-
-					// Coulomb-style static friction: without it a resting stack
-					// slowly slides downhill because the radial spring supports
-					// only the normal component. This is still solved in the
-					// body-relative integrator (no body/world pin).
-					const double ContactNormalAccel = FMath::Max(
-						SpringK * FMath::Min(Penetration, 5.0), 0.0);
-					const double MaxFrictionDeltaV =
-						0.8 * ContactNormalAccel * SubDelta;
-					const double TangentialSpeed = Tangential.Size();
-					if (TangentialSpeed <= MaxFrictionDeltaV + 0.1)
+					const FCosmContactPointResult& PointResult = SolverResult.PointResults[ResultIndex];
+					const FVector ImpulseWorld = PointResult.TotalNormalImpulseWorldNs
+						+ PointResult.TotalTangentImpulseWorldNs;
+					const FVector ImpulseLocal = Attitude.UnrotateVector(ImpulseWorld);
+					const FVector ForceLocalN = ImpulseLocal / FMath::Max(SimSeconds, UE_DOUBLE_SMALL_NUMBER);
+					if (bLegManifold)
 					{
-						Tangential = FVector::ZeroVector;
-					}
-					else if (TangentialSpeed > 0.0)
-					{
-						Tangential -= Tangential
-							* (MaxFrictionDeltaV / TangentialSpeed);
-					}
-					RelVelMps = SurfaceVelMps + Up * RadialVel + Tangential;
-
-					// Never let a high-speed impact tunnel through the surface.
-					if (Penetration > 1.0)
-					{
-						RelPosM = Up * RestDist;
-						const double Inward = FVector::DotProduct(RelVelMps, Up);
-						if (Inward < 0.0)
+						const int32 FootIndex = Manifold.Points[PointIndex].FeatureId;
+						if (PointResult.bHadContact)
 						{
-							RelVelMps -= Up * Inward;
+							++LoadedLegs;
 						}
+						if (!ForceLocalN.IsNearlyZero() && LegTipPartIndex.IsValidIndex(FootIndex))
+						{
+							RecordStepForce(LegTipPartIndex[FootIndex],
+								CosmStructure::ECosmLoadSource::Gear,
+								Manifold.Points[PointIndex].PointLocalM, ForceLocalN);
+						}
+						ContactTorqueImpulse += FVector::CrossProduct(
+							Manifold.Points[PointIndex].PointLocalM - StepCenterLocalM, ImpulseLocal);
 					}
+					else if (!ForceLocalN.IsNearlyZero())
+					{
+						RecordVesselForce(CosmStructure::ECosmLoadSource::Contact,
+							StepCenterLocalM, ForceLocalN);
+					}
+					NormalImpulseNs += PointResult.TotalNormalImpulseNs;
+				}
+			}
+			Offset += Manifold.Points.Num();
+		}
+		// Preserve the first impact through chatter, clearing once every contact
+		// is more than 0.25 m clear of the terrain plane.
+		const double DistEnd = RelPosM.Size();
+		double PenetrationEnd = 0.0;
+		double FootDepthEnd = -TNumericLimits<double>::Max();
+		if (DistEnd > 1.0)
+		{
+			const FVector UpEnd = RelPosM / DistEnd;
+			PenetrationEnd = RestDist - DistEnd;
+			if (bGear)
+			{
+				const FVector LocalUp = ManualBodyState.Attitude.UnrotateVector(UpEnd);
+				const double RootHeightEnd = DistEnd - GroundContactRadiusM;
+				for (const FVector& Tip : LegTipLocalM)
+				{
+					FootDepthEnd = FMath::Max(FootDepthEnd, -LegGap(Tip, LocalUp, RootHeightEnd, SimSeconds));
 				}
 			}
 		}
-		// Preserve the first impact through substep chatter around the contact plane.
-		if (!bUseGroundContact || FMath::Max(Penetration, FootDepth) < -0.25)
+		if (!bUseGroundContact || FMath::Max(PenetrationEnd, FootDepthEnd) < -0.25)
 		{
 			bTouchingTerrain = false;
 			LastTerrainContactMps.Reset();
 			LastSurfaceContactMps.Reset();
 		}
 	}
+	else
+	{
+		// Legacy S24 terrain contact path (spring/damper + friction postprocess).
+		// Drop any warm-start history so returning to the solver later starts clean.
+		ManualContactCache.Reset();
+		for (int32 Step = 0; Step < Substeps; ++Step)
+		{
+			FVector StepAccel = BaseAccelMps2;
+			double FootDepth = -TNumericLimits<double>::Max();
+			double Penetration = 0.0;
+			FVector Up = FVector::ZeroVector;
+			if (bUseGroundContact)
+			{
+				const double Dist = RelPosM.Size();
+				if (Dist > 1.0)
+				{
+					Up = RelPosM / Dist;
+					Penetration = RestDist - Dist;
+					const FVector OverGround = RelVelMps - FVector::CrossProduct(BodyAngularVelocity, RelPosM);
+					if (bGear && Dist - GroundContactRadiusM < GearReachM + 100.0)
+					{
+						TArray<CosmRecovery::FGearSupport, TInlineAllocator<8>> Supports;
+						TArray<FVector, TInlineAllocator<8>> FloorPoints;
+						if (FootSampler)
+						{
+							for (const FVector& Tip : LegTipLocalM)
+							{
+								const FVector TipM = RelPosM + Attitude.RotateVector(Tip);
+								FVector Normal, Velocity;
+								FVector& Point = FloorPoints.Add_GetRef(FVector::ZeroVector);
+								auto& Support = Supports.AddDefaulted_GetRef();
+								Support.DepthM = -TNumericLimits<double>::Max();
+								if (!SampleLegFloor(TipM, Step * SubDelta, Point, Normal, Velocity)) { continue; }
+								Support.Normal = Attitude.UnrotateVector(Normal);
+								Support.RelativeVelocityMps = Attitude.UnrotateVector(RelVelMps - Velocity);
+								Support.DepthM = (Point - TipM) | Normal;
+							}
+						}
+						const FVector LocalUp = Attitude.UnrotateVector(Up);
+						const auto Gear = CosmRecovery::SolveGear(LegTipLocalM, StepCenterLocalM, LocalUp,
+							Dist - GroundContactRadiusM, Attitude.UnrotateVector(OverGround),
+							FootSampler ? OmegaLocalRad : OmegaLocalRad - Attitude.UnrotateVector(BodyAngularVelocity),
+							MassKg, SubDelta, Supports);
+						FootDepth = Gear.DeepestM;
+						LoadedLegs = FMath::Max(LoadedLegs, Gear.Contacts);
+						if (Gear.Contacts > 0)
+						{
+							ObserveContact(FootSampler ? FloorPoints[Gear.ImpactFoot] : Up * GroundContactRadiusM,
+								RelVelMps, Attitude.RotateVector(Gear.IncomingMps));
+							for (const auto& Foot : Gear.Feet)
+							{
+								if (Foot.bContact && LegTipPartIndex.IsValidIndex(Foot.FootIndex))
+								{
+									RecordStepForce(LegTipPartIndex[Foot.FootIndex], CosmStructure::ECosmLoadSource::Gear,
+										Foot.PointM, Foot.ForceN * (SubDelta / SimSeconds));
+								}
+							}
+							StepAccel += Attitude.RotateVector(Gear.ForceN) / MassKg;
+							ContactTorqueImpulse += Gear.TorqueNm * SubDelta;
+							NormalImpulseNs += Gear.NormalForceN * SubDelta;
+						}
+					}
+					if (Penetration > 0.0)
+					{
+						ObserveContact(Up * GroundContactRadiusM, RelVelMps, OverGround);
+						const double Reaction = FMath::Max(0.0, SpringK * FMath::Min(Penetration, 5.0)
+							- SpringC * (OverGround | Up));
+						StepAccel += Up * Reaction;
+						NormalImpulseNs += MassKg * Reaction * SubDelta;
+						// Belly contact acts through the origin today; booking it at
+						// the centre of mass preserves the existing zero moment.
+						RecordVesselForce(CosmStructure::ECosmLoadSource::Contact, StepCenterLocalM,
+							Attitude.UnrotateVector(Up) * (MassKg * Reaction * (SubDelta / SimSeconds)));
+					}
+				}
+			}
 
-	ManualRelPosM = RelPosM;
-	ManualRelVelMps = RelVelMps;
+			ManualBodyState.AdvanceTranslationSymplectic(StepAccel, SubDelta);
+
+			if (bUseGroundContact)
+			{
+				const double Dist = RelPosM.Size();
+				if (Dist > 1.0)
+				{
+					Up = RelPosM / Dist;
+					Penetration = RestDist - Dist;
+					if (Penetration > 0.0)
+					{
+						ObserveContact(Up * GroundContactRadiusM, RelVelMps, RelVelMps - FVector::CrossProduct(BodyAngularVelocity, RelPosM));
+						const double RadialVel = FVector::DotProduct(RelVelMps, Up);
+						// Friction acts against motion over the *ground*, and the ground
+						// itself moves at omega x r. Zeroing the universe-frame tangent
+						// would leave a parked vessel stationary in space while the
+						// surface slides out from under it, so the target is the surface
+						// velocity. With the rotation switch off this is exactly zero and
+						// the block reduces to the historical behaviour.
+						const FVector SurfaceVelMps = BodyAngularVelocity.SizeSquared() > 0.0
+							? FVector::CrossProduct(BodyAngularVelocity, RelPosM)
+							: FVector::ZeroVector;
+						FVector Tangential = (RelVelMps - SurfaceVelMps) - Up * RadialVel;
+						Tangential *= FMath::Exp(-6.0 * SubDelta);
+
+						// Coulomb-style static friction: without it a resting stack
+						// slowly slides downhill because the radial spring supports
+						// only the normal component. This is still solved in the
+						// body-relative integrator (no body/world pin).
+						const double ContactNormalAccel = FMath::Max(
+							SpringK * FMath::Min(Penetration, 5.0), 0.0);
+						const double MaxFrictionDeltaV =
+							0.8 * ContactNormalAccel * SubDelta;
+						const double TangentialSpeed = Tangential.Size();
+						if (TangentialSpeed <= MaxFrictionDeltaV + 0.1)
+						{
+							Tangential = FVector::ZeroVector;
+						}
+						else if (TangentialSpeed > 0.0)
+						{
+							Tangential -= Tangential
+								* (MaxFrictionDeltaV / TangentialSpeed);
+						}
+						RelVelMps = SurfaceVelMps + Up * RadialVel + Tangential;
+
+						// Never let a high-speed impact tunnel through the surface.
+						if (Penetration > 1.0)
+						{
+							RelPosM = Up * RestDist;
+							const double Inward = FVector::DotProduct(RelVelMps, Up);
+							if (Inward < 0.0)
+							{
+								RelVelMps -= Up * Inward;
+							}
+						}
+					}
+				}
+			}
+			// Preserve the first impact through substep chatter around the contact plane.
+			if (!bUseGroundContact || FMath::Max(Penetration, FootDepth) < -0.25)
+			{
+				bTouchingTerrain = false;
+				LastTerrainContactMps.Reset();
+				LastSurfaceContactMps.Reset();
+			}
+		}
+	}
+	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualSubsteps, PerfSubsteps);
+
 	UniVelMps = RelVelMps;
 	// A body-relative step this large in one frame is a state discontinuity, not
 	// physics: report the inputs that caused it instead of letting a test see it
@@ -2713,31 +3171,35 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		}
 	}
 
-	// Arcade attitude control: local roll (A/D) tilts the thrust vector
-	// sideways, pitch (Up/Down) tilts it fore/aft, yaw (Left/Right) turns the stack.
-	if (CanSteerAfterDamage() && (PitchInput != 0.0f || YawInput != 0.0f || RollInput != 0.0f ||
-		VirtualPitchInput != 0.0f || VirtualYawInput != 0.0f || VirtualRollInput != 0.0f))
+	if (!bUsedContactSolver)
 	{
-		constexpr double PitchRateDeg = 20.0;
-		constexpr double YawRateDeg = 15.0;
-		constexpr double RollRateDeg = 30.0;
-		const double EffectivePitch = static_cast<double>(PitchInput + VirtualPitchInput);
-		const double EffectiveYaw = static_cast<double>(YawInput + VirtualYawInput);
-		const double EffectiveRoll = static_cast<double>(RollInput + VirtualRollInput);
-		const FRotator DeltaRot(
-			EffectivePitch * PitchRateDeg * DeltaSeconds,
-			EffectiveYaw * YawRateDeg * DeltaSeconds,
-			EffectiveRoll * RollRateDeg * DeltaSeconds);
-		AddActorLocalRotation(DeltaRot);
-	}
+		// Legacy path: arcade attitude and SAS torque are applied after contact
+		// and integrated once at the end of the fixed step.
+		// Arcade attitude control: local roll (A/D) tilts the thrust vector
+		// sideways, pitch (Up/Down) tilts it fore/aft, yaw (Left/Right) turns the stack.
+		if (CanSteerAfterDamage() && (PitchInput != 0.0f || YawInput != 0.0f || RollInput != 0.0f ||
+			VirtualPitchInput != 0.0f || VirtualYawInput != 0.0f || VirtualRollInput != 0.0f))
+		{
+			constexpr double PitchRateDeg = 20.0;
+			constexpr double YawRateDeg = 15.0;
+			constexpr double RollRateDeg = 30.0;
+			const double EffectivePitch = static_cast<double>(PitchInput + VirtualPitchInput);
+			const double EffectiveYaw = static_cast<double>(YawInput + VirtualYawInput);
+			const double EffectiveRoll = static_cast<double>(RollInput + VirtualRollInput);
+			const FRotator DeltaRot(
+				EffectivePitch * PitchRateDeg * DeltaSeconds,
+				EffectiveYaw * YawRateDeg * DeltaSeconds,
+				EffectiveRoll * RollRateDeg * DeltaSeconds);
+			ManualBodyState.Attitude = (ManualBodyState.Attitude * DeltaRot.Quaternion()).GetNormalized();
+		}
 
-	// SAS demand becomes torque here, so guidance and the rigid body share one
-	// integration pass (see CosmAttitude). No-op when SAS is off or the legacy
-	// kinematic path is selected. The control torque is booked as a pure couple
-	// in the ledger, which also includes every engine, RCS, aero, gear and
-	// contact force this step produced.
-	FVector ControlTorqueNm = FVector::ZeroVector;
-	if (CanSteerAfterDamage()) { StepAttitudeControl(SimSeconds, ControlTorqueNm); }
+		// SAS demand becomes torque here, so guidance and the rigid body share one
+		// integration pass (see CosmAttitude). No-op when SAS is off or the legacy
+		// kinematic path is selected. The control torque is booked as a pure couple
+		// in the ledger, which also includes every engine, RCS, aero, gear and
+		// contact force this step produced.
+		if (CanSteerAfterDamage()) { StepAttitudeControl(SimSeconds, ControlTorqueNm); }
+	}
 	if (!ControlTorqueNm.IsNearlyZero())
 	{
 		RecordVesselForce(CosmStructure::ECosmLoadSource::Control, StepCenterLocalM, FVector::ZeroVector, ControlTorqueNm);
@@ -2748,17 +3210,21 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	CosmPerf::SetGauge(GetVesselPerfMetrics().LedgerTorqueNm, StepTotals.TorqueNm.Size());
 	CosmPerf::SetGauge(GetVesselPerfMetrics().ContactImpulseNs, NormalImpulseNs);
 	CosmPerf::SetGauge(GetVesselPerfMetrics().LoadedLegs, LoadedLegs);
-	const TOptional<FQuat> DeltaRotation = FCosmVesselDynamics::AdvanceRotation(
-		ManualAngularVelocityLocalRad, StepTotals.TorqueNm, StepInertiaLocal, StepInverseInertiaLocal,
-		bApplyAeroDamping, SimSeconds);
-	if (DeltaRotation.IsSet())
+	if (!bUsedContactSolver)
 	{
-		AddActorLocalRotation(DeltaRotation.GetValue());
-	}
-
-	if (Origin)
-	{
-		SetActorLocation(Origin->ToWorldCm(UniPosM));
+		// Use the mass-property snapshot the step started with for the rotational
+		// update; fuel burn inside the step may already have refreshed the live
+		// mass/COM cache, which applies from the next step.
+		const FVector LatestCenterLocalM = ManualBodyState.CenterOfMassLocalM;
+		const FCosmInertiaTensor LatestInertiaLocal = ManualBodyState.InertiaLocalKgM2;
+		const FCosmInertiaTensor LatestInverseInertiaLocal = ManualBodyState.InverseInertiaLocalKgM2;
+		ManualBodyState.CenterOfMassLocalM = StepCenterLocalM;
+		ManualBodyState.InertiaLocalKgM2 = StepInertiaLocal;
+		ManualBodyState.InverseInertiaLocalKgM2 = StepInverseInertiaLocal;
+		ManualBodyState.AdvanceRotation(StepTotals.TorqueNm, bApplyAeroDamping, SimSeconds);
+		ManualBodyState.CenterOfMassLocalM = LatestCenterLocalM;
+		ManualBodyState.InertiaLocalKgM2 = LatestInertiaLocal;
+		ManualBodyState.InverseInertiaLocalKgM2 = LatestInverseInertiaLocal;
 	}
 }
 
@@ -2868,7 +3334,7 @@ void AVessel::SetSasMode(int32 Mode)
 	SasMode = static_cast<ECosmVesselSasMode>(Clamped);
 	if (SasMode == ECosmVesselSasMode::Stability)
 	{
-		SasHoldRotation = GetActorRotation();
+		SasHoldRotation = GetPhysicsAttitude().Rotator();
 	}
 	if (GEngine)
 	{
@@ -2883,7 +3349,7 @@ void AVessel::ToggleSas()
 	if (SasMode == ECosmVesselSasMode::Off)
 	{
 		SasMode = ECosmVesselSasMode::Stability;
-		SasHoldRotation = GetActorRotation();
+		SasHoldRotation = GetPhysicsAttitude().Rotator();
 	}
 	else
 	{
@@ -2956,7 +3422,7 @@ void AVessel::CycleSasMode()
 	}
 	if (SasMode == ECosmVesselSasMode::Stability)
 	{
-		SasHoldRotation = GetActorRotation();
+		SasHoldRotation = GetPhysicsAttitude().Rotator();
 	}
 
 	if (GEngine)
@@ -2980,7 +3446,7 @@ void AVessel::SetSasNodeTarget(const FVector& Direction, bool bHasTarget)
 		&& (SasMode == ECosmVesselSasMode::Node || SasMode == ECosmVesselSasMode::AntiNode))
 	{
 		SasMode = ECosmVesselSasMode::Stability;
-		SasHoldRotation = GetActorRotation();
+		SasHoldRotation = GetPhysicsAttitude().Rotator();
 	}
 }
 
@@ -2995,7 +3461,7 @@ void AVessel::SetSasTargetDirection(const FVector& Direction, bool bHasTarget)
 			|| SasMode == ECosmVesselSasMode::AntiTarget))
 	{
 		SasMode = ECosmVesselSasMode::Stability;
-		SasHoldRotation = GetActorRotation();
+		SasHoldRotation = GetPhysicsAttitude().Rotator();
 	}
 }
 
@@ -3028,7 +3494,7 @@ bool AVessel::BuildAttitudeDemand(double DeltaSeconds, FCosmVesselAttitudeDemand
 	{
 		return false;
 	}
-	const FQuat Current = GetActorQuat();
+	const FQuat Current = GetPhysicsAttitude();
 	OutDemand.MaxRateRadPerSec = FMath::DegreesToRadians(CosmVesselSasSlewRateDegPerSec);
 	if (SasMode == ECosmVesselSasMode::Node
 		&& !AutomationCommand.AlignmentAxis.IsNearlyZero()
@@ -3055,7 +3521,7 @@ bool AVessel::BuildAttitudeDemand(double DeltaSeconds, FCosmVesselAttitudeDemand
 		// where the pilot released it.
 		if (SasMode == ECosmVesselSasMode::Stability)
 		{
-			SasHoldRotation = GetActorRotation();
+			SasHoldRotation = GetPhysicsAttitude().Rotator();
 		}
 		return false;
 	}
@@ -3074,7 +3540,7 @@ bool AVessel::BuildAttitudeDemand(double DeltaSeconds, FCosmVesselAttitudeDemand
 		const FVector SurfaceUp = bHasBody
 			? (UniPosM - Info.UniPosM).GetSafeNormal() : FVector::UpVector;
 		const FVector Prograde = UniVelMps.GetSafeNormal();
-		FVector Forward = GetActorUpVector();
+		FVector Forward = GetPhysicsUpVector();
 		FVector UpRef = SurfaceUp;
 
 		switch (SasMode)
@@ -3134,7 +3600,7 @@ bool AVessel::BuildAttitudeDemand(double DeltaSeconds, FCosmVesselAttitudeDemand
 
 		if (Forward.IsNearlyZero())
 		{
-			Forward = GetActorUpVector();
+			Forward = GetPhysicsUpVector();
 		}
 		if (Forward.IsNearlyZero())
 		{
@@ -3178,21 +3644,35 @@ void AVessel::ApplySas(double DeltaSeconds)
 		return;
 	}
 
+	FQuat NewAttitude = FQuat::Identity;
 	if (Demand.bRelativeAlignment)
 	{
-		const FQuat Current = GetActorQuat();
+		const FQuat Current = GetPhysicsAttitude();
 		const double AngleRad = Current.AngularDistance(Demand.DesiredQuat);
 		const double MaxStepRad = FMath::DegreesToRadians(
 			CosmVesselSasSlewRateDegPerSec * DeltaSeconds);
 		const double Fraction = AngleRad > 1.e-8
 			? FMath::Min(1.0, MaxStepRad / AngleRad) : 1.0;
-		SetActorRotation(FQuat::Slerp(Current, Demand.DesiredQuat, Fraction));
-		return;
+		NewAttitude = FQuat::Slerp(Current, Demand.DesiredQuat, Fraction).GetNormalized();
+	}
+	else
+	{
+		NewAttitude = FMath::RInterpConstantTo(
+			GetPhysicsAttitude().Rotator(), Demand.DesiredRot,
+			static_cast<float>(DeltaSeconds), CosmVesselSasSlewRateDegPerSec).Quaternion().GetNormalized();
 	}
 
-	SetActorRotation(FMath::RInterpConstantTo(
-		GetActorRotation(), Demand.DesiredRot,
-		static_cast<float>(DeltaSeconds), CosmVesselSasSlewRateDegPerSec));
+	if (bOnRails || DockHost.IsValid())
+	{
+		SetActorRotation(NewAttitude);
+		return;
+	}
+	// Kinematic fallback in manual flight: keep the authoritative rigid-body
+	// attitude in step with the actor and reset the interpolation pair.
+	ManualBodyState.Attitude = NewAttitude;
+	PrevManualAttitude = NewAttitude;
+	SetActorRotation(NewAttitude);
+	LastPublishedAttitude = GetActorQuat();
 }
 
 void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
@@ -3220,7 +3700,7 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 
 	// Error -> rate command -> body torque. The rate command divides by the
 	// step so the final substep lands on the target instead of overshooting.
-	const FQuat Error = CosmAttitude::ErrorQuat(GetActorQuat(), Demand.DesiredQuat);
+	const FQuat Error = CosmAttitude::ErrorQuat(GetPhysicsAttitude(), Demand.DesiredQuat);
 	const bool bStrictActuators = CVarActuatorAuthority.GetValueOnGameThread() != 0;
 	// Never command a rate the rotor cannot hold.
 	// Half the holdable rate leaves the other half as braking headroom.
@@ -3241,7 +3721,7 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 	if (CachedWheelMomentumNms > 0.0)
 	{
 		CosmActuators::AllowWheelBraking(LastActuatorAuthority, WheelMomentumNms,
-			RateCmd - ManualAngularVelocityLocalRad, CachedWheelTorqueNm);
+			RateCmd - ManualBodyState.AngularVelocityLocalRadPerSec, CachedWheelTorqueNm);
 	}
 	CosmAttitude::FCosmControlAuthority Authority;
 	// The assist must scale the authority ONCE and be used by both stages of the
@@ -3264,7 +3744,7 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 		? Assisted.MaxTorqueNm
 		: InertiaDiagonalLocalKgM2 * CosmVesselSyntheticAngularAccelRadPerSec2;
 	const FVector RequestedTorque = CosmAttitude::TorqueCommand(
-		RateCmd, ManualAngularVelocityLocalRad,
+		RateCmd, ManualBodyState.AngularVelocityLocalRadPerSec,
 		InertiaDiagonalLocalKgM2, Authority, 1.0 / DeltaSeconds);
 	FVector WheelTorque = FVector::ZeroVector;
 	const FVector AppliedTorque = bStrictActuators
@@ -3283,7 +3763,7 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 		{
 			ActuatorTraceAccumSec = 0.0;
 			const double TiltDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
-				static_cast<double>(GetActorUpVector() | FVector::UpVector), -1.0, 1.0)));
+				static_cast<double>(GetPhysicsUpVector() | FVector::UpVector), -1.0, 1.0)));
 			UE_LOG(LogTemp, Warning,
 				TEXT("CosmActuatorTrace: %s strict=%d req=%.0f applied=%.0f cap=%.0f gimbal=%.0f rcs=%.0f wheel=%.0f inThrust=%.0f inGimbalDeg=%.2f inJets=%d inArm=%.2f inWheelCap=%.0f err=%.2f tilt=%.2f rate=%.3f inertia=%.0f thr=%.2f fuel=%.0f pow=%d"),
 				*GetName(), bStrictActuators ? 1 : 0,
@@ -3367,7 +3847,7 @@ void AVessel::AddBodyRelativeVelocity(const FVector& DeltaRelMps)
 		return;
 	}
 	UniVelMps += DeltaRelMps;
-	ManualRelVelMps += DeltaRelMps;
+	ManualBodyState.LinearVelocityMps += DeltaRelMps;
 	if (bOnRails)
 	{
 		// Rebuild the conic so rails motion continues with the new velocity.
@@ -3404,7 +3884,8 @@ void AVessel::InputStage()
 	FVector DecouplerLocalM = FVector::ZeroVector;
 	if (CosmVesselAssembler::FindStageDecouplerLink(*VesselDefinition, CurrentStage, ActiveLink))
 	{
-		const FTransform SpawnTransform = GetActorTransform();
+		FTransform SpawnTransform = GetActorTransform();
+		SpawnTransform.SetRotation(GetPhysicsAttitude());
 		AVessel* Child = World->SpawnActorDeferred<AVessel>(
 			AVessel::StaticClass(), SpawnTransform, this, nullptr,
 			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -3425,7 +3906,7 @@ void AVessel::InputStage()
 		const FVector ImpulseMps = SpawnTransform.TransformVectorNoScale(ActiveLink.SeparationImpulseMps);
 		Child->SoiBody = GetVelocityReferenceBody();
 		Child->InitializeInUniverse(UniPosM, UniVelMps + ImpulseMps, LastStateUniverseTimeSec);
-		Child->ManualAngularVelocityLocalRad = ManualAngularVelocityLocalRad;
+		Child->ManualBodyState.AngularVelocityLocalRadPerSec = ManualBodyState.AngularVelocityLocalRadPerSec;
 		// FinishSpawning assembles the child in a running world. Transfer just the
 		// single released stage's remaining fuel without rebuilding all its meshes.
 		if (Child->StageFuelKg.IsEmpty())
@@ -3498,14 +3979,14 @@ void AVessel::InputStage()
 		const double ChildMassKg = ReleasedChild->GetWetMassKg();
 		if (ParentMassKg > 0.0 && ChildMassKg > 0.0)
 		{
-			const FVector ImpulseWorld = GetActorQuat().RotateVector(SeparationImpulseLocal);
+			const FVector ImpulseWorld = GetPhysicsAttitude().RotateVector(SeparationImpulseLocal);
 			AddBodyRelativeVelocity(-ImpulseWorld * (ChildMassKg / ParentMassKg));
 			const FVector ImpulseMomentumLocal = SeparationImpulseLocal * ChildMassKg;
 			const FVector ParentArmM = DecouplerLocalM - CenterOfMassLocalM;
-			ManualAngularVelocityLocalRad += InverseInertiaTensorLocalKgM2.Multiply(
+			ManualBodyState.AngularVelocityLocalRadPerSec += InverseInertiaTensorLocalKgM2.Multiply(
 				FVector::CrossProduct(ParentArmM, -ImpulseMomentumLocal));
 			const FVector ChildArmM = DecouplerLocalM - ReleasedChild->CenterOfMassLocalM;
-			ReleasedChild->ManualAngularVelocityLocalRad +=
+			ReleasedChild->ManualBodyState.AngularVelocityLocalRadPerSec +=
 				ReleasedChild->GetInverseInertiaTensorLocalKgM2().Multiply(
 					FVector::CrossProduct(ChildArmM, ImpulseMomentumLocal));
 		}
@@ -3531,7 +4012,7 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 
 	const FString Mode = bOnRails ? TEXT("[RAILS]") : TEXT("[MANUAL]");
 	const FVector VelDir = UniVelMps.GetSafeNormal();
-	const FVector NoseDir = GetActorUpVector();
+	const FVector NoseDir = GetPhysicsUpVector();
 	const double ProgradeAngleDeg = (VelDir.IsNearlyZero() || NoseDir.IsNearlyZero())
 		? 0.0
 		: FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
@@ -3599,7 +4080,7 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 		CosmStructure::FCosmLoadState LoadState;
 		const double MassKg = FMath::Max(GetWetMassKg(), 1.0);
 		LoadState.LinearAccelLocalMps2 = FVector(0.0, 0.0, Throttle * MaxThrustN / MassKg);
-		LoadState.AngularVelocityLocalRad = ManualAngularVelocityLocalRad;
+		LoadState.AngularVelocityLocalRad = ManualBodyState.AngularVelocityLocalRadPerSec;
 		LoadState.AngularAccelLocalRadPerSec2 = FVector(
 			LastAttitudeTorqueLocalNm.X / FMath::Max(InertiaDiagonalLocalKgM2.X, 1.0),
 			LastAttitudeTorqueLocalNm.Y / FMath::Max(InertiaDiagonalLocalKgM2.Y, 1.0),
@@ -3803,6 +4284,10 @@ void AVessel::AlignToLaunchPad(const FVector& SurfaceUp, const FVector& ForwardR
 	// Rocket nose / thrust axis is local +Z.
 	const FRotator Upright = FRotationMatrix::MakeFromZX(Up, Ref).Rotator();
 	SetActorRotation(Upright);
+	ManualBodyState.Attitude = GetActorQuat();
+	PrevManualAttitude = ManualBodyState.Attitude;
+	LastPublishedAttitude = ManualBodyState.Attitude;
+	bManualAttitudeValid = true;
 	if (SasMode == ECosmVesselSasMode::Stability)
 	{
 		SasHoldRotation = Upright;
@@ -4075,6 +4560,8 @@ bool AVessel::ForceRailsState(const FVector& InUniPosM, const FVector& InUniVelM
 	UniPosM = InUniPosM;
 	UniVelMps = InUniVelMps;
 	LastStateUniverseTimeSec = Time->GetUniverseTime();
+	bManualAttitudeValid = false;
+	ResetManualClockAndInterpolation();
 
 	if (BodyMesh)
 	{
@@ -4120,8 +4607,8 @@ bool AVessel::ForceRailsStateAround(
 	ManualBody = BodyHandle;
 	RailsParent = BodyHandle;
 	RailsElements = Elements;
-	ManualRelPosM = InUniPosM - Info.UniPosM;
-	ManualRelVelMps = InRelVelMps;
+	ManualBodyState.PositionM = InUniPosM - Info.UniPosM;
+	ManualBodyState.LinearVelocityMps = InRelVelMps;
 	bOnRails = true;
 	bLandedSleep = false;
 	ClearGroundContact();
@@ -4131,6 +4618,8 @@ bool AVessel::ForceRailsStateAround(
 	UniPosM = InUniPosM;
 	UniVelMps = InRelVelMps;
 	LastStateUniverseTimeSec = Time->GetUniverseTime();
+	bManualAttitudeValid = false;
+	ResetManualClockAndInterpolation();
 
 	if (BodyMesh)
 	{
@@ -4164,8 +4653,8 @@ bool AVessel::GetBodyRelativeState(
 	// speeds that error is hundreds of metres and makes landing snap sideways.
 	if (!bOnRails && ManualBody == Body)
 	{
-		OutRelPosM = ManualRelPosM;
-		OutRelVelMps = ManualRelVelMps;
+		OutRelPosM = ManualBodyState.PositionM;
+		OutRelVelMps = ManualBodyState.LinearVelocityMps;
 		return true;
 	}
 
@@ -4219,8 +4708,8 @@ void AVessel::SetBodyRelativeState(
 
 	ManualBody = Body;
 	SoiBody = Body;
-	ManualRelPosM = RelPosM;
-	ManualRelVelMps = RelVelMps;
+	ManualBodyState.PositionM = RelPosM;
+	ManualBodyState.LinearVelocityMps = RelVelMps;
 	UniVelMps = RelVelMps;
 	UniPosM = Info.UniPosM + RelPosM;
 	LastStateUniverseTimeSec = EpochSec;
@@ -4232,7 +4721,13 @@ void AVessel::SetBodyRelativeState(
 	bAutoWarpRails = false;
 	bLandedSleep = false;
 	ClearGroundContact();
+	// Adopt an external actor rotation (placement/tests) or keep the solver
+	// attitude; a fresh spawn without a valid attitude takes the actor's.
+	AdoptExternalActorAttitude();
+	ResetManualClockAndInterpolation();
 	SetActorLocation(Origin->ToWorldCm(UniPosM));
+	SetActorRotation(ManualBodyState.Attitude);
+	LastPublishedAttitude = GetActorQuat();
 }
 
 void AVessel::SetUniverseState(const FVector& NewUniPosM, const FVector& NewVelMps)
@@ -4334,5 +4829,5 @@ bool AVessel::GetOrbitElements(FOrbitalElements& OutElements, FCosmBodyHandle& O
 		return false;
 	}
 	return CosmKepler::StateToElements(
-		ManualRelPosM, ManualRelVelMps, Info.GM, LastStateUniverseTimeSec, OutElements);
+		ManualBodyState.PositionM, ManualBodyState.LinearVelocityMps, Info.GM, LastStateUniverseTimeSec, OutElements);
 }

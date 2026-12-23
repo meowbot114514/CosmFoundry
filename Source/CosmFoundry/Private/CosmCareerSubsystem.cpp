@@ -294,7 +294,11 @@ bool UCosmCareerSubsystem::PrepareLaunch(const UVesselDefinition& Craft, const F
 		Error = TEXT("Recover previous crews to keep seven workers at home");
 		return false;
 	}
-	if (FuelKg > 0.0) { OutLaunch.Supplies.Add(TEXT("Water"), FuelKg / 1000.0); }
+	// Real-scale tanks carry ~2.6x the old propellant mass, so the water
+	// charge is 1 unit per 2 t of propellant: the stock three-stage rocket
+	// (124 t) charges 62 Water, which fits the 100-unit base stock on the
+	// first career launch.
+	if (FuelKg > 0.0) { OutLaunch.Supplies.Add(TEXT("Water"), FuelKg / 2000.0); }
 	if (RequiresParts())
 	{
 		OutLaunch.Parts = PartsCost;

@@ -111,6 +111,9 @@ void UCosmInputRouterComponent::RegisterDefaultMappings()
 	AddAction("ToggleTransferPlanner", EKeys::F3);
 	Settings->AddActionMapping(FInputActionKeyMapping(
 		TEXT("ToggleTransferPlanner"), EKeys::F3, false, true));
+	AddAction("ToggleVisualizationHub", EKeys::F2);
+	Settings->AddActionMapping(FInputActionKeyMapping(
+		TEXT("ToggleVisualizationHub"), EKeys::F2, false, true));
 	AddAction("ToggleColonyScreen", EKeys::Q);
 	AddAction("ToggleDevConsole", EKeys::BackSpace);
 	AddAction("ToggleColonyOverview", EKeys::R);
@@ -206,6 +209,7 @@ void UCosmInputRouterComponent::BindActions(UInputComponent& Input) const
 	}
 	Input.BindAction(TEXT("ToggleArchWindow"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleArchWindow);
 	Input.BindAction(TEXT("ToggleTransferPlanner"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleTransferPlanner);
+	Input.BindAction(TEXT("ToggleVisualizationHub"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleVisualizationHub);
 	Input.BindAction(TEXT("ToggleColonyScreen"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleColonyScreen);
 	Input.BindAction(TEXT("ToggleDevConsole"), IE_Pressed, Controller, &ACosmPlayerController::ToggleDevConsole);
 	Input.BindAction(TEXT("ToggleColonyOverview"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleColonyOverview);

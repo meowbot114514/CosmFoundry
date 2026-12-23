@@ -53,5 +53,5 @@ namespace CosmTransferPlanner
 	bool GenerateTransferCandidates(
 		const UCosmOrbitSubsystem& Orbit, const AVessel& Vessel, FCosmBodyHandle TargetHandle,
 		const FCosmTransferSearchOptions& Options, TArray<FCosmTransferCandidate>& OutCandidates,
-		FString* OutError = nullptr);
+		FString* OutError = nullptr, uint64 SourceStateVersion = 0, uint32 PlanVersion = 1);
 }

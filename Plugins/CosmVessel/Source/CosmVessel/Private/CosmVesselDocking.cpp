@@ -150,6 +150,10 @@ void AVessel::IncludeDockedMass(FCosmMassDistribution& Wet) const
 
 bool AVessel::TryDock(AVessel& Guest, int32 HostPort, int32 GuestPort, FString& Error)
 {
+	// Direct SetActorRotation calls (placement, scripts, tests) become the
+	// physical attitude before port geometry and closing speed are evaluated.
+	AdoptExternalActorAttitude();
+	Guest.AdoptExternalActorAttitude();
 	const FCosmBodyHandle Frame = GetVelocityReferenceBody();
 	FVector P, V, GuestP, GuestV;
 	const double Epoch = GetStateUniverseTimeSec();
@@ -165,8 +169,10 @@ bool AVessel::TryDock(AVessel& Guest, int32 HostPort, int32 GuestPort, FString& 
 	Joint.GuestId = Guest.GetPersistentId();
 	Joint.HostPort = HostPort;
 	Joint.GuestPort = GuestPort;
-	Joint.GuestOffsetLocalM = GetActorQuat().UnrotateVector(GuestP - P);
-	Joint.GuestRotationLocal = GetActorQuat().Inverse() * Guest.GetActorQuat();
+	const FQuat HostAttitude = GetPhysicsAttitude();
+	const FQuat GuestAttitude = Guest.GetPhysicsAttitude();
+	Joint.GuestOffsetLocalM = HostAttitude.UnrotateVector(GuestP - P);
+	Joint.GuestRotationLocal = HostAttitude.Inverse() * GuestAttitude;
 	if (!CosmDocking::ValidJoint(Joint, VesselDefinition, CurrentStage, Guest.VesselDefinition, Guest.CurrentStage))
 	{
 		Error = TEXT("Compatible port faces must be within 0.4 m and aligned within 5°");
@@ -175,8 +181,8 @@ bool AVessel::TryDock(AVessel& Guest, int32 HostPort, int32 GuestPort, FString& 
 	FCosmDockingPort A, B;
 	CosmDocking::ReadPort(VesselDefinition, CurrentStage, HostPort, A);
 	CosmDocking::ReadPort(Guest.VesselDefinition, Guest.CurrentStage, GuestPort, B);
-	const FVector Closing = GuestV - V + Guest.GetActorQuat().RotateVector(FVector::CrossProduct(Guest.ManualAngularVelocityLocalRad, B.PositionLocalM))
-		- GetActorQuat().RotateVector(FVector::CrossProduct(ManualAngularVelocityLocalRad, A.PositionLocalM));
+	const FVector Closing = GuestV - V + GuestAttitude.RotateVector(FVector::CrossProduct(Guest.ManualBodyState.AngularVelocityLocalRadPerSec, B.PositionLocalM))
+		- HostAttitude.RotateVector(FVector::CrossProduct(ManualBodyState.AngularVelocityLocalRadPerSec, A.PositionLocalM));
 	if (Closing.SizeSquared() > FMath::Square(0.4)) { Error = TEXT("Port closing speed must be below 0.4 m/s"); return false; }
 	const double Fraction = Guest.GetWetMassKg() / (GetWetMassKg() + Guest.GetWetMassKg());
 	if (!RestoreDockingJoint(Guest, Joint)) { Error = TEXT("Docking connection unavailable"); return false; }
@@ -209,20 +215,35 @@ void AVessel::FollowDockHost()
 	const FDockedHull* Hull = FindGuestJoint();
 	if (!Host || !Hull) { return; }
 	const auto& Joint = Hull->Joint;
-	const FQuat Q = Host->GetActorQuat();
+	const FQuat Q = Host->GetPhysicsAttitude();
+	const FQuat GuestAttitude = (Q * Joint.GuestRotationLocal).GetNormalized();
 	const FVector Offset = Q.RotateVector(Joint.GuestOffsetLocalM);
 	ManualBody = SoiBody = Host->GetVelocityReferenceBody();
 	FVector P, V;
 	if (!Host->GetBodyRelativeState(ManualBody, P, V)) { return; }
 	const double Dt = Host->GetStateUniverseTimeSec() - LastStateUniverseTimeSec;
-	const FVector OldOffset = GetActorQuat().RotateVector(Joint.GuestRotationLocal.UnrotateVector(Joint.GuestOffsetLocalM));
-	ManualRelVelMps = UniVelMps = V + (Dt > 1.e-5 ? (Offset - OldOffset) / Dt : FVector::CrossProduct(Q.RotateVector(Host->ManualAngularVelocityLocalRad), Offset));
-	ManualRelPosM = P + Offset;
+	const FVector OldOffset = GetPhysicsAttitude().RotateVector(Joint.GuestRotationLocal.UnrotateVector(Joint.GuestOffsetLocalM));
+	ManualBodyState.LinearVelocityMps = UniVelMps = V + (Dt > 1.e-5 ? (Offset - OldOffset) / Dt : FVector::CrossProduct(Q.RotateVector(Host->ManualBodyState.AngularVelocityLocalRadPerSec), Offset));
+	ManualBodyState.PositionM = P + Offset;
 	UniPosM = Host->GetUniversePosMeters() + Offset;
-	ManualAngularVelocityLocalRad = Joint.GuestRotationLocal.UnrotateVector(Host->ManualAngularVelocityLocalRad);
+	ManualBodyState.AngularVelocityLocalRadPerSec = Joint.GuestRotationLocal.UnrotateVector(Host->ManualBodyState.AngularVelocityLocalRadPerSec);
+	ManualBodyState.Attitude = GuestAttitude;
+	bManualAttitudeValid = true;
 	LastStateUniverseTimeSec = Host->GetStateUniverseTimeSec();
 	bOnRails = bLandedSleep = false;
-	if (GetRootComponent()) { SetActorLocationAndRotation(GetWorld()->GetSubsystem<UCosmOriginSubsystem>()->ToWorldCm(UniPosM), Q * Joint.GuestRotationLocal); }
+	ResetManualClockAndInterpolation();
+	if (GetRootComponent())
+	{
+		// The host actor already carries its interpolated render transform for
+		// this frame; attach the guest to that view so docked hulls do not
+		// visually separate by the host's remaining fixed-step fraction.
+		const FQuat HostRenderQ = Host->GetActorQuat();
+		const FQuat GuestRenderQ = (HostRenderQ * Joint.GuestRotationLocal).GetNormalized();
+		const FVector GuestWorldCm = Host->GetActorLocation()
+			+ HostRenderQ.RotateVector(Joint.GuestOffsetLocalM) * 100.0;
+		SetActorLocationAndRotation(GuestWorldCm, GuestRenderQ);
+	}
+	LastPublishedAttitude = GetActorQuat();
 }
 
 bool AVessel::Undock(bool bPushApart)
@@ -252,17 +273,18 @@ bool AVessel::UndockPort(int32 HostPort, bool bPushApart)
 	const FCosmBodyHandle Frame = GetVelocityReferenceBody();
 	FVector P, V;
 	if (bPushApart && !GetBodyRelativeState(Frame, P, V)) { return false; }
-	const FVector GuestP = Guest->ManualRelPosM, GuestV = Guest->ManualRelVelMps;
+	const FVector GuestP = Guest->ManualBodyState.PositionM, GuestV = Guest->ManualBodyState.LinearVelocityMps;
 	FCosmDockingPort Port;
 	const bool bHasPort = CosmDocking::ReadPort(VesselDefinition, CurrentStage, HostPort, Port);
 	const double MassFraction = Guest->GetWetMassKg() / GetWetMassKg();
 	Guest->RemoveTickPrerequisiteActor(this);
 	Guest->DockHost.Reset();
+	Guest->ResetManualClockAndInterpolation();
 	DockedHulls.RemoveAt(Index);
 	UpdatePhysicsMass();
 	if (bPushApart)
 	{
-		const FVector Impulse = (bHasPort ? GetActorQuat().RotateVector(Port.NormalLocal) : (GuestP - P).GetSafeNormal()) * 0.5;
+		const FVector Impulse = (bHasPort ? GetPhysicsAttitude().RotateVector(Port.NormalLocal) : (GuestP - P).GetSafeNormal()) * 0.5;
 		SetBodyRelativeState(Frame, P, V - Impulse * MassFraction);
 		Guest->SetBodyRelativeState(Frame, GuestP, GuestV + Impulse * (1.0 - MassFraction));
 		for (const FDockedHull& Hull : DockedHulls) { if (AVessel* Attached = Hull.Guest.Get()) { Attached->FollowDockHost(); } }

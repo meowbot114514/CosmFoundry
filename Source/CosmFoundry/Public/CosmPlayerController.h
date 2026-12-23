@@ -4,8 +4,10 @@
 #include "GameFramework/PlayerController.h"
 #include "CosmCommandAuthority.h"
 #include "CosmManeuverNode.h"
+#include "CosmPorkchop.h"
 #include "CosmTransferPlan.h"
 #include "CosmTransferCandidates.h"
+#include "CosmTelemetry.h"
 #include "CosmVesselTypes.h"
 #include "CosmPlayerController.generated.h"
 
@@ -27,6 +29,8 @@ class ACosmColonyViewPawn;
 class SCosmArchWindow;
 class SCosmColonyScreen;
 class SCosmTransferPlanner;
+class SCosmVizWindow;
+class SCosmVisualizationHub;
 class SEditableTextBox;
 class STextBlock;
 class SWidget;
@@ -482,6 +486,11 @@ public:
 	UFUNCTION(Exec)
 	void CosmPlanner(const FString& BodyName);
 
+	/** Dev/QA/export: write current plan/options/candidates/porkchop/execution/uncertainty JSON to Saved/Telemetry/Plans. */
+	UFUNCTION(Exec)
+	void CosmExportPlan();
+	bool ExportPlanningReport(FString& OutPath) const;
+
 	void StartAutoTransferTo(const FCosmBodyHandle& Target);
 	void DisableAutoTransfer();
 	bool IsAutoTransferActive() const;
@@ -581,6 +590,10 @@ public:
 	double GetTransferPlannerLastRefreshSec() const { return TransferPlannerLastRefreshSec; }
 	uint64 GetTransferPlannerRevision() const { return TransferPlannerRevision; }
 	bool IsTransferPlannerRefreshing() const { return bTransferPlannerRefreshing; }
+	/** True when at least one candidate is bound to an old state version or the last solve failed. */
+	bool HasStaleTransferCandidates() const;
+	/** Plan version of the latest successful solve (0 = none yet). */
+	uint32 GetTransferPlannerPlanVersion() const { return TransferPlannerPlanVersion; }
 	const FCosmTransferCandidate* GetSelectedTransferCandidate() const;
 	const FCosmTransferCandidate* FindTransferCandidate(const FString& Key) const;
 	bool SelectTransferCandidate(const FString& Key);
@@ -599,6 +612,90 @@ public:
 	FString GetTransferPlannerTrackDetail() const;
 	/** 0..1 progress between departure and arrival of the active transfer. */
 	float GetTransferPlannerTrackProgress() const;
+
+	// ---- porkchop plot (Phase 7) ----
+	const CosmPorkchop::FGrid& GetPorkchopGrid() const { return PorkchopGrid; }
+	const CosmPorkchop::FOptions& GetPorkchopOptions() const { return PorkchopOptions; }
+	void SetPorkchopOptions(const CosmPorkchop::FOptions& Options);
+	/** Compute (synchronously, with timeout/cancel support in the grid module) the departure x TOF grid. */
+	void ComputePorkchop();
+	bool IsPorkchopComputed() const { return bPorkchopComputed; }
+
+	// ---- information visualization: F2 hub + six independent panels ----
+	/** The vessel the windows visualize (flight pawn, or the map's return vessel). */
+	AVessel* GetVizVessel() const { return GetFlightVessel(); }
+	const FCosmMapOverlayFlags& GetMapOverlayFlags() const { return MapOverlayFlags; }
+	bool GetMapOverlayFlag(ECosmMapOverlay Overlay) const { return CosmMapOverlayGet(MapOverlayFlags, Overlay); }
+	void SetMapOverlayFlag(ECosmMapOverlay Overlay, bool bEnabled);
+	void ToggleMapOverlay(ECosmMapOverlay Overlay);
+
+	/** Display unit preference (internal data never changes units). */
+	ECosmDisplayUnitSystem GetDisplayUnitSystem() const { return DisplayUnitSystem; }
+	void SetDisplayUnitSystem(ECosmDisplayUnitSystem Units);
+	void ToggleDisplayUnitSystem();
+	/** Time cursor offset from now in seconds; clamped to [-300, +300]. */
+	void SetVizCursorRelSec(double RelSec);
+	double GetVizCursorRelSec() const { return VizCursorRelSec; }
+
+	// Configurable info windows: named visualization presets (window layout, overlays, units).
+	UFUNCTION(Exec)
+	void CosmVizPresetSave(const FString& Name);
+	UFUNCTION(Exec)
+	void CosmVizPresetLoad(const FString& Name);
+	bool SaveVisualizationPreset(const FString& Name, FString* OutError = nullptr);
+	bool LoadVisualizationPreset(const FString& Name, FString* OutError = nullptr);
+	bool DeleteVisualizationPreset(const FString& Name);
+	TArray<FString> ListVisualizationPresets() const;
+
+	void OpenVisualizationPanel(ECosmVizPanel Panel);
+	void CloseVisualizationPanel(ECosmVizPanel Panel);
+	void ToggleVisualizationPanel(ECosmVizPanel Panel);
+	void CloseAllVisualizationPanels();
+	bool IsVisualizationPanelOpen(ECosmVizPanel Panel) const;
+	int32 GetOpenVisualizationPanelCount() const;
+	bool IsVisualizationOpen() const { return GetOpenVisualizationPanelCount() > 0; }
+	/** True while the cursor is over any visualization window (blocks map/camera clicks). */
+	bool IsVisualizationPointerOver() const;
+	/** Clicks on the window body raise it above the other visualization windows. */
+	void RaiseVisualizationPanel(ECosmVizPanel Panel);
+	/** True while the cursor is over the F4 flight-monitor panel (blocks map/camera clicks). */
+	bool IsMonitorPointerOver() const;
+	void ToggleVisualizationHub();
+	void OnToggleVisualizationHub();
+	bool IsVisualizationHubOpen() const;
+	/** The F2 hub widget (used by hit-testing regression tests). */
+	TSharedPtr<SWidget> GetVisualizationHubWidget() const;
+	/** A visualization window's hit-testable panel content (used by hit-testing regression tests). */
+	TSharedPtr<SWidget> GetVisualizationPanelContentWidget(ECosmVizPanel Panel) const;
+
+	FVector2D GetVisualizationPanelPosition(ECosmVizPanel Panel) const;
+	void SetVisualizationPanelPosition(ECosmVizPanel Panel, const FVector2D& Position);
+	bool IsVisualizationPanelCollapsed(ECosmVizPanel Panel) const;
+	void SetVisualizationPanelCollapsed(ECosmVizPanel Panel, bool bCollapsed);
+	void NotifyVisualizationPanelClosed(ECosmVizPanel Panel);
+
+	// ---- maneuver node fine tuning + KSP-style map handle drag ----
+	/** Extra modifier scale for node edits: Shift x0.1, Ctrl x0.01, both x0.001. */
+	double GetManeuverFineModifierScale() const;
+	int32 GetManeuverStepIndex() const { return ManeuverStepIndex; }
+	double GetManeuverStepMps() const;
+	void CycleManeuverStep();
+	void SetManeuverStepIndex(int32 Index);
+	void AdjustManeuverNodeByStep(int32 Axis, double Direction);
+	void MoveManeuverNodeByStep(double Direction);
+	bool BeginManeuverHandleDrag(int32 HandleIndex, const FVector2D& HandleScreen,
+		const FVector2D& AxisScreenDir, double MpsPerPixel);
+	void UpdateManeuverHandleDrag(const FVector2D& MouseScreenPos);
+	void EndManeuverHandleDrag(bool bCancel);
+	bool IsManeuverHandleDragging() const { return bManeuverHandleDragging; }
+	/** Axis (0=prograde, 1=normal, 2=radial) and sign of the active handle drag. */
+	int32 GetManeuverHandleAxis() const;
+
+	// ---- safe autopilot actions exposed to the AUTOPILOT window ----
+	void VizTakeOverGuidance();
+	void VizCancelAutopilot();
+	void VizStopNodeBurn();
+	void VizToggleMap();
 
 protected:
 	AVessel* GetFlightVessel() const;
@@ -694,6 +791,8 @@ protected:
 	void CreateTransferPlannerWindow();
 	void RemoveTransferPlannerWindow();
 	void RefreshTransferCandidates();
+	/** Re-evaluate candidate staleness against the current flight-state version without re-solving. */
+	bool UpdateTransferCandidateValidity();
 	void TickTransferPlanner(float DeltaSeconds);
 	void ReconcileTransferSelection(
 		const TArray<FCosmTransferCandidate>& OldCandidates,
@@ -714,7 +813,43 @@ protected:
 	double TransferPlannerLastRefreshSec = -1000.0;
 	double TransferPlannerLastPlanMs = 0.0;
 	uint64 TransferPlannerRevision = 0;
+	uint32 TransferPlannerPlanVersion = 0;
 	bool bTransferPlannerRefreshing = false;
+	CosmPorkchop::FGrid PorkchopGrid;
+	CosmPorkchop::FOptions PorkchopOptions;
+	bool bPorkchopComputed = false;
+	bool bPorkchopCancelRequested = false;
+
+	// ---- information visualization windows (six independent panels + F2 hub) ----
+	void CreateVisualizationHub();
+	void RemoveVisualizationHub();
+	void CreateVisualizationWindow(ECosmVizPanel Panel);
+	void RemoveVisualizationWindow(ECosmVizPanel Panel);
+	void RemoveVisualizationWindows();
+	void LoadVisualizationSettings();
+	void SaveVisualizationSettings() const;
+	void ApplyVisualizationWindowZOrders();
+	void UpdateManeuverHandleHover();
+	TSharedPtr<SCosmVisualizationHub> VizHub;
+	TSharedPtr<SWidget> VizHubRoot;
+	TSharedPtr<SCosmVizWindow> VizWindows[static_cast<int32>(ECosmVizPanel::Count)];
+	/** Back-to-front order of the six windows; the last entry owns Z 246 (hub is 247). */
+	TArray<int32> VizZOrder;
+	FVector2D VizPanelPositions[static_cast<int32>(ECosmVizPanel::Count)];
+	bool bVizPanelCollapsed[static_cast<int32>(ECosmVizPanel::Count)] = {};
+	FCosmMapOverlayFlags MapOverlayFlags;
+	ECosmDisplayUnitSystem DisplayUnitSystem = ECosmDisplayUnitSystem::MetricKm;
+	double VizCursorRelSec = 0.0;
+
+	// ---- maneuver node fine tuning + map handle drag ----
+	int32 ManeuverStepIndex = 0;
+	bool bManeuverHandleDragging = false;
+	int32 ManeuverHandleIndex = -1;
+	FVector2D ManeuverHandleStartMouse = FVector2D::ZeroVector;
+	FVector2D ManeuverHandleAxisDir = FVector2D::ZeroVector;
+	double ManeuverHandleMpsPerPixel = 0.0;
+	double ManeuverHandleStartValue = 0.0;
+	double ManeuverHandleLastPixels = 0.0;
 
 	// ---- transfer planner ----
 	void PlanNextTransfer(int32 Direction);

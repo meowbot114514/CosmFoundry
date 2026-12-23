@@ -21,6 +21,19 @@ namespace CosmStructure
 	/** Cut a primary link. Promote an alternate brace if the branch stays connected. */
 	COSMVESSEL_API bool RerouteAfterCut(UVesselDefinition& Definition, int32 Child, int32 MinStage);
 
+	/** Kind of connection carried by a structural joint (S26). */
+	enum class ECosmJointType : uint8
+	{
+		Weld,
+		FlexibleWeld,
+		Revolute,
+		Prismatic,
+		Spherical,
+		Docking,
+		Brace,
+		DecouplerLocked
+	};
+
 	/** One rigid joint between a parent part and the child hanging off it. */
 	struct FCosmJoint
 	{
@@ -31,8 +44,19 @@ namespace CosmStructure
 		/** True when the child is a strut: it braces the stack instead of hanging. */
 		bool bStrut = false;
 		bool bBrace = false;
+		/** Hinge/slide lock (locked behaves as rigid) and decoupler lock state. */
+		bool bLocked = true;
+		/** S26 joint kind; existing welds and braces keep their previous meaning. */
+		ECosmJointType Type = ECosmJointType::Weld;
+		/** Free hinge/slide axis in the part's local frame (unit length). */
+		FVector LocalAxis = FVector::UpVector;
 		/** Rated equivalent force of this edge (child part's strength; braces included). */
 		double StrengthN = 0.0;
+		/** Flexible joint estimate: linear stiffness/damping (0 = rigid/unset). */
+		double StiffnessNPerM = 0.0;
+		double DampingNsPerM = 0.0;
+		double AngularStiffnessNmPerRad = 0.0;
+		double AngularDampingNmsPerRad = 0.0;
 	};
 
 	/** Everything the joint load needs to know about the current motion. */

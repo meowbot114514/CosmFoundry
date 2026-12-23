@@ -125,8 +125,12 @@ void SCosmLandingControls::Construct(const FArguments& Args)
 		const auto& State = Ship->GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(Ship);
 		if (State.Ascent)
 		{
-			if (State.Ascent->Phase == ECosmAscentPhase::Climb) { return FText::FromString(TEXT("Climbing · automatic staging")); }
-			if (State.Ascent->Phase == ECosmAscentPhase::Insertion) { return FText::FromString(TEXT("Inserting into parking orbit")); }
+			if (State.Ascent->Phase == ECosmAscentPhase::Climb) { return FText::FromString(TEXT("Climbing - gravity turn, automatic staging")); }
+			if (State.Ascent->Phase == ECosmAscentPhase::Insertion)
+			{
+				return FText::FromString(State.Ascent->Mode == ECosmAscentGuidanceMode::Coast
+					? TEXT("Coasting to apoapsis") : TEXT("Circularizing at apoapsis"));
+			}
 			return FText::FromString(State.Ascent->Reason);
 		}
 		const auto& Task = State.Landing;

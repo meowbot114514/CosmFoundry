@@ -39,6 +39,22 @@ FCosmVesselFlightState& UCosmFlightControlSubsystem::EditState(AVessel* Vessel)
 	return Vessel ? States.FindOrAdd(Vessel) : UnboundState;
 }
 
+uint64 UCosmFlightControlSubsystem::GetStateVersionFor(AVessel* Vessel) const
+{
+	return ReadState(Vessel).StateVersion;
+}
+
+uint64 UCosmFlightControlSubsystem::BumpStateVersion(AVessel* Vessel)
+{
+	if (!Vessel)
+	{
+		return 0;
+	}
+	FCosmVesselFlightState& State = EditState(Vessel);
+	State.BumpStateVersion();
+	return State.StateVersion;
+}
+
 const FCosmVesselFlightState& UCosmFlightControlSubsystem::ReadState(AVessel* Vessel) const
 {
 	if (!Vessel)
@@ -124,13 +140,68 @@ bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmMane
 	State.bNodeBurnManualNotified = false;
 	State.NodeBurnTargetDv = DeltaV;
 	State.NodeBurnDirection = Node.DeltaVMps.GetSafeNormal();
+	State.NodeBurnFeatherProgressMps = 0.0;
+	State.NodeBurnFeatherLastSec = 0.0;
+	State.bNodeBurnFeatherReady = false;
 	State.NodeBurnEngineBaselineMps.Reset();
+	{
+		const double StartEpoch = Time->GetUniverseTime();
+		const bool bAutoPrimary = State.bAutoTransferActive && State.bHasExecutionReport
+			&& State.ExecutionReport.TaskId.StartsWith(TEXT("auto-transfer"));
+		if (bAutoPrimary)
+		{
+			// A burn inside an automatic transfer is a step of that report, not a
+			// new task: keep the auto-transfer report alive until the route ends.
+			FCosmExecutionReport& Report = State.ExecutionReport;
+			Report.UpdatedEpochSec = StartEpoch;
+			Report.CurrentStep = State.ActiveRouteStep;
+			Report.CommandedControl = FString::Printf(TEXT("node dV %.1f m/s (P %.1f N %.1f R %.1f)"),
+				DeltaV, Node.ProgradeMps, Node.NormalMps, Node.RadialMps);
+			if (Report.EventLog.Num() < 32)
+			{
+				FCosmExecutionEvent Event;
+				Event.EpochSec = StartEpoch;
+				Event.Kind = TEXT("NODE");
+				Event.Text = Report.CommandedControl;
+				Event.bWarning = false;
+				Report.EventLog.Add(MoveTemp(Event));
+			}
+		}
+		else
+		{
+			State.ExecutionReport = FCosmExecutionReport();
+			State.bHasExecutionReport = true;
+			FCosmExecutionReport& Report = State.ExecutionReport;
+			Report.TaskId = TEXT("node-burn");
+			Report.PlanVersion = FMath::Max(1u, State.TaskMachine.PlanVersion);
+			Report.ExecutionState = ECosmFlightTaskState::Executing;
+			Report.CurrentStep = 0;
+			Report.ActualStateVersion = State.StateVersion;
+			Report.CommandedControl = FString::Printf(TEXT("node dV %.1f m/s (P %.1f N %.1f R %.1f)"),
+				DeltaV, Node.ProgradeMps, Node.NormalMps, Node.RadialMps);
+			Report.UpdatedEpochSec = StartEpoch;
+			FCosmExecutionDeviation Deviation;
+			Deviation.Id = TEXT("delta_v_mps");
+			Deviation.Planned = DeltaV;
+			Deviation.Actual = 0.0;
+			Deviation.Unit = TEXT("m/s");
+			Deviation.EpochSec = StartEpoch;
+			Report.Deviations.Add(MoveTemp(Deviation));
+			FCosmExecutionEvent Event;
+			Event.EpochSec = StartEpoch;
+			Event.Kind = TEXT("ARMED");
+			Event.Text = Report.CommandedControl;
+			Event.bWarning = false;
+			Report.EventLog.Add(MoveTemp(Event));
+		}
+	}
 	if (Source != ECosmFlightCommandSource::Transfer || State.ActiveTransferPlan.bOptimizedWindow)
 	{
 		State.NodeBurnEngineBaselineMps = Vessel.GetEngineDeltaVMps();
 	}
 	State.NodeBurnIgnitionTime = Node.NodeTimeSec - LeadSec;
 	State.bNodeBurnWaiting = State.NodeBurnIgnitionTime - Time->GetUniverseTime() > 0.8;
+	State.BumpStateVersion();
 	{
 		static double LastSchedLogSec = -1.0e9;
 		const double NowSec = Time->GetUniverseTime();
@@ -169,7 +240,25 @@ void UCosmFlightControlSubsystem::CancelNodeBurn(AVessel* Vessel, bool bCutThrot
 	{
 		if (FCosmVesselFlightState* State = States.Find(Vessel))
 		{
+			if (State->bHasExecutionReport && State->ExecutionReport.ExecutionState == ECosmFlightTaskState::Executing
+				&& !(State->bAutoTransferActive && State->ExecutionReport.TaskId.StartsWith(TEXT("auto-transfer"))))
+			{
+				const double StopEpoch = Vessel->GetStateUniverseTimeSec();
+				State->ExecutionReport.ExecutionState = ECosmFlightTaskState::Aborted;
+				State->ExecutionReport.ConstraintStatus = TEXT("cancelled");
+				State->ExecutionReport.UpdatedEpochSec = StopEpoch;
+				FCosmExecutionEvent Event;
+				Event.EpochSec = StopEpoch;
+				Event.Kind = TEXT("ABORTED");
+				Event.Text = TEXT("node burn cancelled");
+				Event.bWarning = true;
+				State->ExecutionReport.EventLog.Add(MoveTemp(Event));
+			}
 			ResetBurn(*Vessel, *State, bCutThrottle);
+			if (State->bHasExecutionReport)
+			{
+				State->ExecutionReport.ActualStateVersion = State->StateVersion;
+			}
 			State->CompletedBurn.Reset();
 			State->bAutoTransferBurn = false;
 		}
@@ -202,8 +291,12 @@ void UCosmFlightControlSubsystem::ResetBurn(AVessel& Vessel, FCosmVesselFlightSt
 	State.bNodeBurnAligning = false;
 	State.bNodeBurnIgnitionSet = false;
 	State.bNodeBurnManualNotified = false;
+	State.NodeBurnFeatherProgressMps = 0.0;
+	State.NodeBurnFeatherLastSec = 0.0;
+	State.bNodeBurnFeatherReady = false;
 	State.bManualThrottleHintPending = false;
 	State.NodeBurnFollowUpStages.Reset();
+	State.BumpStateVersion();
 }
 
 void UCosmFlightControlSubsystem::AdvanceFlight(const FCosmSimulationStep& Step)
@@ -267,7 +360,7 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 	if (State.bNodeBurnAligning)
 	{
 		Vessel.SetAutomationCommand({State.NodeBurnDirection, 0.0f});
-		const double Alignment = FVector::DotProduct(Vessel.GetActorUpVector(), State.NodeBurnDirection);
+		const double Alignment = FVector::DotProduct(Vessel.GetPhysicsUpVector(), State.NodeBurnDirection);
 		if (Alignment < FMath::Cos(FMath::DegreesToRadians(5.0)))
 		{
 			// A stalled alignment is otherwise silent until the scenario times out.
@@ -343,12 +436,42 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 		State.bNodeBurnIgnitionSet = true;
 		COSM_ARCH_EVENT(TEXT("NodeBurn/Ignition"), TEXT("Node"));
 	}
-	Vessel.SetAutomationCommand({State.NodeBurnDirection, State.bNodeBurnAuto ? 1.0f : 0.0f});
-
 	const bool bMeasureThrust = State.NodeBurnEngineBaselineMps.IsSet();
 	const FVector DeltaV = bMeasureThrust ? Vessel.GetEngineDeltaVMps() - *State.NodeBurnEngineBaselineMps : Velocity - State.NodeBurnStartVel;
 	const double Progress = FVector::DotProduct(DeltaV, State.NodeBurnDirection);
 	const double Total = DeltaV.Size();
+	// Auto burns: feather the final frames so the cut-off lands on the target
+	// instead of overshooting by a whole warp frame of thrust. At 4x warp and
+	// 70 m/s^2 a frame delivers ~5 m/s, which is enough to throw a multi-month
+	// coast off target (the legacy two-body executor has no mid-course solver).
+	// The previous frame's gain predicts this frame's gain; scaling throttle by
+	// remaining/gain lands the delivered delta-v within a fraction of a m/s.
+	bool bFeatherCutoff = false;
+	double FeatherThrottle = 1.0;
+	if (State.bNodeBurnAuto && bMeasureThrust)
+	{
+		if (State.bNodeBurnFeatherReady && NowSec > State.NodeBurnFeatherLastSec)
+		{
+			const double FrameGain = FMath::Max(0.0, Progress - State.NodeBurnFeatherProgressMps);
+			const double Remaining = State.NodeBurnTargetDv - Progress;
+			if (FrameGain > 0.0 && Remaining > 0.0 && Remaining <= FrameGain * 1.25)
+			{
+				bFeatherCutoff = true;
+				FeatherThrottle = FMath::Clamp(Remaining / FrameGain, 0.02, 1.0);
+			}
+		}
+		State.NodeBurnFeatherProgressMps = Progress;
+		State.NodeBurnFeatherLastSec = NowSec;
+		State.bNodeBurnFeatherReady = true;
+	}
+	if (bFeatherCutoff)
+	{
+		Vessel.SetAutomationCommand({State.NodeBurnDirection, 0.0f, FeatherThrottle, FVector::ZeroVector});
+	}
+	else
+	{
+		Vessel.SetAutomationCommand({State.NodeBurnDirection, State.bNodeBurnAuto ? 1.0f : 0.0f});
+	}
 	const double ToleranceMps = bMeasureThrust ? FMath::Min(0.2, 0.005 * State.NodeBurnTargetDv) : 0.5;
 	const bool bDelivered = Progress >= State.NodeBurnTargetDv - ToleranceMps || (!bMeasureThrust && Total >= State.NodeBurnTargetDv);
 	const bool bFlameout = !CosmCheats::bInfiniteFuel && Vessel.GetVesselDefinition() && Vessel.GetCurrentStageFuelKg() <= 0.0;
@@ -361,7 +484,61 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 			Vessel.GetStateUniverseTimeSec());
 		State.CompletedBurn = FCosmNodeBurnOutcome{MoveTemp(State.NodeBurnFollowUpStages), Progress, State.NodeBurnTargetDv, Total,
 			bDelivered ? FString() : FString(TEXT("Stage propellant depleted before the requested delta-v"))};
+		if (State.bHasExecutionReport)
+		{
+			FCosmExecutionReport& Report = State.ExecutionReport;
+			const bool bStandalone = Report.TaskId == TEXT("node-burn");
+			if (Report.EventLog.Num() < 32)
+			{
+				const TCHAR* DeviationId = bStandalone ? TEXT("delta_v_mps") : TEXT("burn_delta_v_mps");
+				for (FCosmExecutionDeviation& Deviation : Report.Deviations)
+				{
+					if (Deviation.Id == DeviationId)
+					{
+						Deviation.Planned = State.NodeBurnTargetDv;
+						Deviation.Actual = Progress;
+						Deviation.EpochSec = NowSec;
+					}
+				}
+				bool bHasDeviation = false;
+				for (const FCosmExecutionDeviation& Deviation : Report.Deviations)
+				{
+					bHasDeviation |= Deviation.Id == DeviationId;
+				}
+				if (!bHasDeviation)
+				{
+					FCosmExecutionDeviation Deviation;
+					Deviation.Id = DeviationId;
+					Deviation.Planned = State.NodeBurnTargetDv;
+					Deviation.Actual = Progress;
+					Deviation.Unit = TEXT("m/s");
+					Deviation.EpochSec = NowSec;
+					Report.Deviations.Add(MoveTemp(Deviation));
+				}
+			}
+			if (bStandalone)
+			{
+				Report.CurrentStep = 1;
+				Report.ExecutionState = bDelivered ? ECosmFlightTaskState::Completed : ECosmFlightTaskState::Failed;
+				Report.ConstraintStatus = bDelivered ? TEXT("within tolerance") : TEXT("propellant depleted before requested delta-v");
+				Report.UpdatedEpochSec = NowSec;
+			}
+			if (Report.EventLog.Num() < 32)
+			{
+				FCosmExecutionEvent Event;
+				Event.EpochSec = NowSec;
+				Event.Kind = bStandalone ? (bDelivered ? TEXT("COMPLETE") : TEXT("FAILED")) : TEXT("BURN");
+				Event.Text = FString::Printf(TEXT("delivered %.2f / %.2f m/s (error %+.2f m/s) in %.1f s"),
+					Progress, State.NodeBurnTargetDv, Progress - State.NodeBurnTargetDv, NowSec - State.NodeBurnIgnitionTime);
+				Event.bWarning = !bDelivered;
+				Report.EventLog.Add(MoveTemp(Event));
+			}
+		}
 		ResetBurn(Vessel, State, true);
+		if (State.bHasExecutionReport)
+		{
+			State.ExecutionReport.ActualStateVersion = State.StateVersion;
+		}
 		COSM_ARCH_EVENT(TEXT("NodeBurn/Complete"), TEXT("Node"));
 	}
 }

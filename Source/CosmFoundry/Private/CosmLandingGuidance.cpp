@@ -284,7 +284,7 @@ void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask
 			UE_LOG(LogTemp, Warning,
 				TEXT("CosmLandingTrace: phase=%d h=%.0f dist=%.0f v=%.1f fuel=%.0f align=%.2f thr=%.2f brake=%d"),
 				static_cast<int32>(Task.Phase), Height, Distance, Vertical,
-				Ship.GetCurrentStageFuelKg(), Ship.GetActorUpVector() | Up,
+				Ship.GetCurrentStageFuelKg(), Ship.GetPhysicsUpVector() | Up,
 				Ship.GetThrottle(), Task.bBrakingFromOrbit ? 1 : 0);
 		}
 	}
@@ -298,7 +298,7 @@ void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask
 		const double Brake = 0.78 * FMath::Sqrt(FMath::Max(0.0, Accel * Accel - Lift * Lift));
 		const FVector Command = Lift * Up - Horizontal.GetSafeNormal() * Brake;
 		const FVector Direction = Command.GetSafeNormal();
-		const double Alignment = Ship.GetActorUpVector() | Direction;
+		const double Alignment = Ship.GetPhysicsUpVector() | Direction;
 		// Same lesson as the terminal descent: a binary "aligned enough or cut the
 		// engine" gate turns a slow slew into extra orbital velocity that the
 		// later burn has to pay for. Scale the penalty instead of zeroing thrust.
@@ -329,7 +329,7 @@ void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask
 	const FVector Side = (DesiredHorizontalAccel - FVector::VectorPlaneProject(Aero, Up)).GetClampedToMaxSize(VerticalLift * 0.65);
 	const FVector Command = Up * VerticalLift + Side;
 	const FVector Direction = Command.GetSafeNormal(UE_SMALL_NUMBER, Up);
-	const double NoseUp = Ship.GetActorUpVector() | Up;
+	const double NoseUp = Ship.GetPhysicsUpVector() | Up;
 	// Thrust must not be cut just because the stack is still slewing. The old
 	// "NoseUp > 0.25 else 0" gate let a slow-tracking vessel free-fall during the
 	// attitude transient and then spend the whole tank on the recovery burn.

@@ -654,8 +654,11 @@ bool FCosmHardLanding::RunTest(const FString& Parameters)
 		{
 			if (It->GetPersistentId() != Ship.GetPersistentId()) { DetachedVessel = *It; break; }
 		}
+		// A hard impact may split the stack into one or more detached vessels
+		// (the real-scale stock stack is longer than the old demo probe, so a
+		// single impact can cut several joints at once).
 		TestTrue(TEXT("A multi-part detached component becomes an independent vessel"),
-			DetachedVessel && Ship.GetLastDetachedVesselCount() == 1 && DetachedVessel->GetStructureGraph().NumParts() > 0);
+			DetachedVessel && Ship.GetLastDetachedVesselCount() >= 1 && DetachedVessel->GetStructureGraph().NumParts() > 0);
 		TestTrue(TEXT("The detached vessel carries mass away from the survivor"),
 			DetachedVessel && DetachedVessel->GetWetMassKg() > 0.0);
 		TestTrue(TEXT("Separated mass leaves the survivor"), Ship.GetWetMassKg() < Data->InitialMassKg);

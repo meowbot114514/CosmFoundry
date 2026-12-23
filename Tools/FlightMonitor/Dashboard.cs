@@ -221,6 +221,83 @@ namespace CosmFoundry
             }
             Label(g,(passOffset+1)+" – "+Math.Min(keys.Length,passOffset+count)+" / "+keys.Length,x+w-112,y+214,102,Muted,12);
         }
+        void Telemetry(Graphics g,int x,int y,int w,int h)
+        {
+            Row r=Current;
+            Box(g,Card,x,y,w,h);
+            string exportOn=Str(r,"telemetry_export_on");
+            bool on=exportOn=="True"||exportOn=="true";
+            Label(g,"飞行遥测    /    可视化",x+18,y+13,w-190,Ink,15,true);
+            Label(g,on?"自动导出 开":"自动导出 关",x+w-150,y+15,140,on?Mint:Amber,12,true);
+            int b=y+44;
+            string next=Str(r,"next_event");
+            Label(g,"任务   "+Str(r,"task_kind")+"   ["+Str(r,"task_phase")+"]",x+18,b,w-36,Ink,13,true); b+=22;
+            Label(g,"下一事件   "+((next=="—"||next.Length==0)?"无计划事件":next),x+18,b,w-36,Amber,12); b+=22;
+            string owns=Str(r,"autopilot_owns");
+            bool board=owns=="True"||owns=="true"||owns=="1";
+            string hasAttText=Str(r,"autopilot_has_attitude");
+            bool hasAtt=hasAttText=="True"||hasAttText=="true"||hasAttText=="1";
+            string att=hasAtt?Val(r,"autopilot_attitude_error_deg")+"°":"—";
+            double cmd=Num(r,"autopilot_cmd_throttle"), actual=Num(r,"autopilot_actual_throttle");
+            string cmdText=cmd<0?"手动":(cmd*100).ToString("0")+"%";
+            string actualText=actual<0?"—":(actual*100).ToString("0")+"%";
+            Label(g,"自动驾驶   "+Str(r,"autopilot_program")+"   ["+Str(r,"autopilot_phase")+"]",x+18,b,w-36,board?Amber:Ink,13,true); b+=21;
+            Label(g,"控制权   "+(board?"ONBOARD":"MANUAL")+"      姿态误差 "+att+"      油门 命令 "+cmdText+" / 实际 "+actualText,x+18,b,w-36,Muted,12); b+=24;
+
+            double net=Num(r,"net_ec_per_s");
+            string netText=r.ContainsKey("net_ec_per_s")&&net>-1e17?((net>=0?"+":"")+net.ToString("0.0")+"/s"):"—";
+            Label(g,"电量   "+Val(r,"charge_ec","0")+"/"+Val(r,"charge_capacity_ec","0")+" EC   "+netText+
+                "      热量   "+Val(r,"heat_k","0")+"/"+Val(r,"heat_limit_k","0")+" K   隔热 "+Val(r,"heat_shield_coverage","0%"),
+                x+18,b,w-36,net<-1e-6?Amber:Ink,12); b+=20;
+            double joint=Num(r,"max_joint_utilization");
+            Label(g,"接头利用率   "+Val(r,"max_joint_utilization","0.00")+"      总 Δv   "+Val(r,"total_dv_mps","0")+
+                " m/s      当前级 Δv   "+Val(r,"current_stage_dv_mps","0")+" m/s",
+                x+18,b,w-36,joint>0.35?Amber:Ink,12); b+=22;
+
+            object[] alarms=Items(r,"alarms");
+            if(alarms.Length==0) {
+                Label(g,"报警   无",x+18,b,w-36,Muted,12); b+=20;
+            } else {
+                int shown=Math.Min(alarms.Length,3);
+                for(int i=0;i<shown;i++) {
+                    var a=alarms[i] as Row;
+                    if(a==null) continue;
+                    bool crit=Num(a,"severity")>=2;
+                    Label(g,(i==0?"报警   ":"       ")+Str(a,"text"),x+18,b,w-36,crit?Pink:Amber,12,true);
+                    b+=19;
+                }
+                if(alarms.Length>shown) { Label(g,"       +"+(alarms.Length-shown)+" 条",x+18,b,w-36,Muted,11); b+=19; }
+                b+=2;
+            }
+
+            string panels=Str(r,"viz_panels");
+            if(panels=="—"||panels.Length==0) panels="无";
+            string hub=Str(r,"viz_hub_open");
+            bool hubOn=hub=="True"||hub=="true"||hub=="1";
+            Label(g,"可视化   "+Val(r,"viz_panels_open","0")+"/6 窗口   ["+panels+"]   HUB "+(hubOn?"开":"关"),x+18,b,w-36,Blue,12); b+=20;
+            string nav=Str(r,"nav_target");
+            Label(g,"快照 "+Val(r,"viz_snapshot_ms","0.00")+" ms   绘制 "+Val(r,"viz_paint_ms","0.00")+" ms   导航目标 "+(nav=="—"?"无":nav),
+                x+18,b,w-36,Muted,12); b+=22;
+
+            string exportFile=Str(r,"telemetry_export_file");
+            Label(g,"导出  "+(on?"ON   ":"OFF  ")+(exportFile=="—"?"(no file)":exportFile),x+18,b,w-36,on?Mint:Muted,12); b+=19;
+            Label(g,"      样本 "+Val(r,"telemetry_samples","0")+"   事件 "+Val(r,"telemetry_events","0")+
+                "   轮转 "+Val(r,"telemetry_rotations","0")+"   环 "+Val(r,"telemetry_ring_samples","0")+
+                " 样本 / "+Val(r,"telemetry_ring_events","0")+" 事件",x+18,b,w-36,Muted,12); b+=22;
+
+            Label(g,"最近飞行事件",x+18,b,w-36,Ink,14,true); b+=24;
+            object[] flight=Items(r,"recent_events");
+            if(flight.Length==0) Label(g,"暂无飞行事件",x+18,b,w-36,Muted,12);
+            for(int i=flight.Length-1;i>=0 && b+19<=y+h;i--) {
+                var ev=flight[i] as Row;
+                if(ev==null) continue;
+                double ep=Num(ev,"epoch"), ut=Num(r,"ut");
+                string dt=ep>=0&&ut>=0?"T-"+Math.Max(0,ut-ep).ToString("0")+"s":"—";
+                bool warn=Str(ev,"warning")=="True"||Str(ev,"warning")=="true";
+                Label(g,dt+"   "+Str(ev,"kind")+"   "+Str(ev,"vessel")+"   "+Str(ev,"detail"),x+18,b,w-36,warn?Amber:Muted,11);
+                b+=19;
+            }
+        }
         int fleetOffset=0;
         void Fleet(Graphics g,int x,int y,int w,int h)
         {
@@ -310,11 +387,12 @@ namespace CosmFoundry
             }
             Row r=Current;
             double ms=Num(r,"ms");
-            string[] heads={"平均帧率   FPS","P95   ms","P99   ms","内存 / 峰值   MiB","模拟时间   s"};
+            string taskKind=Str(r,"task_kind"), taskPhase=Str(r,"task_phase");
+            string[] heads={"平均帧率   FPS","P95   ms","P99   ms","内存 / 峰值   MiB","模拟时间   s","任务   "+taskKind};
             string[] values={ms>0?(1000/ms).ToString("0"):"—",Val(r,"p95"),Val(r,"p99"),
-                Val(r,"ram","0")+" / "+Val(r,"peak","0"),Val(r,"ut")+"  ×"+Val(r,"warp","0.##")};
-            for(int i=0;i<5;i++) {
-                int a=18+i*(w-24)/5,d=(w-24)/5-12;
+                Val(r,"ram","0")+" / "+Val(r,"peak","0"),Val(r,"ut")+"  ×"+Val(r,"warp","0.##"),taskPhase=="—"?"—":taskPhase};
+            for(int i=0;i<6;i++) {
+                int a=18+i*(w-24)/6,d=(w-24)/6-12;
                 Box(g,Card,a,63,d,80);
                 Label(g,heads[i],a+15,74,d-20,Muted);
                 Label(g,values[i],a+15,98,d-18,i==0?Mint:Ink,i>=3?20:25,true);
@@ -331,7 +409,8 @@ namespace CosmFoundry
             Label(g,"远点   "+Val(r,"orbit_apo_m","0")+" m       近点   "+Val(r,"orbit_peri_m","0")+" m       偏心率   "+Val(r,"orbit_e","0.###"),x+18,242,rw-28,Muted,12);
             Label(g,"燃料   "+Val(r,"fuel_kg")+" kg       电量   "+Val(r,"charge_ec")+" EC       对接   "+Str(r,"docked")+"       损伤   "+Str(r,"impact_damage"),x+18,264,rw-28,Muted);
             Fleet(g,18,Math.Max(520,h-190),width,170);
-            if(diagnostics) Diagnostics(g,x,292,rw,h-368);
+            if(side==1) Diagnostics(g,x,292,rw,h-368);
+            else if(side==2) Telemetry(g,x,292,rw,h-368);
             else Missions(g,x,292,rw,h-368);
             Label(g,"PID "+Str(r,"pid")+"     /     帧 "+Str(r,"frame")+"     /     采样 "+(seek.Value+1)+" / "+samples.Count+
                 (Str(r,"recording")=="True"?"     ● 游戏录制中":"")+"      "+notice,19,h-66,w-246,Muted,12);

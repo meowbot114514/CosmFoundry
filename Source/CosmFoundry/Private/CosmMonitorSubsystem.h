@@ -5,8 +5,11 @@
 #include "Async/Future.h"
 #include "CosmTypes.h"
 #include "CosmObjectives.h"
+#include "CosmTelemetry.h"
 #include "Performance/CosmLive.h"
 #include "CosmMonitorSubsystem.generated.h"
+
+class ACosmPlayerController;
 
 // Real wall time between consecutive world ticks, independent of simulation warp.
 struct FCosmFrameWindow
@@ -41,6 +44,16 @@ struct FCosmEntitySample
 	int32 State = 0;
 };
 
+/** One flight event line for the monitor panel and the live JSON. */
+struct FCosmMonitorEvent
+{
+	double EpochSec = 0.0;
+	FString Kind;
+	FString Vessel;
+	FString Detail;
+	bool bWarning = false;
+};
+
 struct FCosmMonitorSample
 {
 	double Ms = 0, Gt = -1, Rt = -1, Gpu = -1, P95 = 0, P99 = 0, Low = 0;
@@ -58,6 +71,34 @@ struct FCosmMonitorSample
 	TArray<FCosmEntitySample> Entities;
 	int32 VesselCount = 0;
 	int32 DebrisCount = 0;
+
+	// ---- S14 flight telemetry / visualization summary ----
+	/** True when a live controller and telemetry subsystem supplied the fields below. */
+	bool bTelemetryValid = false;
+	FString TaskKind = TEXT("MANUAL");
+	FString TaskPhase;
+	FString NextEvent;
+	FString NavTarget;
+	FString AutopilotProgram = TEXT("MANUAL CONTROL");
+	FString AutopilotPhase;
+	bool bAutopilotOwns = false;
+	bool bHasAttitude = false;
+	double AutopilotAttitudeErrorDeg = -1.0;
+	double AutopilotCommandThrottle = -1.0;
+	double AutopilotActualThrottle = 0.0;
+	TArray<FCosmVizAlarm> Alarms;
+	TArray<FCosmMonitorEvent> RecentEvents;
+	int32 VizPanelsOpen = 0;
+	bool bVizHubOpen = false;
+	FString VizPanelsText;
+	double VizSnapshotMs = 0.0, VizPaintMs = 0.0;
+	bool bTelemetryExportOn = true;
+	FString ExportFile;
+	int64 ExportedSamples = 0, ExportedEvents = 0;
+	int32 TelemetryRotations = 0, TelemetryRingSamples = 0, TelemetryRingEvents = 0;
+	double ChargeEC = 0.0, ChargeCapacityEC = 0.0, NetPowerECPerSec = 0.0;
+	double HeatTempK = 300.0, HeatLimitK = 1500.0, HeatShieldCoverage = 0.0;
+	double MaxJointUtilization = 0.0, TotalDeltaVMps = 0.0, CurrentStageDeltaVMps = 0.0;
 };
 
 UCLASS()
@@ -85,6 +126,12 @@ public:
 	void Toggle();
 	void Record();
 	void Reload();
+	/** Flush the independent automatic telemetry export (samples/events CSV + summary). */
+	void FlushTelemetryExport();
+	/** Toggle the F2 visualization hub (same action as the monitor's VIZ HUB button). */
+	void ToggleVisualizationHub();
+	/** True while the cursor is over the visible F4 monitor panel (not its full-screen host). */
+	bool IsCursorOverPanel() const;
 	void Objects(bool Enable);
 	void ScanObjects();
 	int32 NewObjects = 0, Survivors = 0;
@@ -102,6 +149,9 @@ public:
 	bool IsRecording() const;
 private:
 	void Publish();
+	/** Copy the S14 visualization snapshot / telemetry export state into the monitor sample. */
+	void FillTelemetryView(ACosmPlayerController& Controller, UWorld& World,
+		FCosmMonitorSample& Sample, TMap<FString,double>& Metrics);
 	void Collected() { ++GcEpoch; }
 	uint64 WriteTrace = 0;
 	double NextScan = 0;
@@ -115,6 +165,8 @@ private:
 	TArray<TPair<double,double>> MemoryHistory;
 	void SetLive(bool bActive);
 	TSharedPtr<SWidget> Panel;
+	/** The 500x700 SCosmMonitor leaf; the host SBox is full-screen and self-hit-invisible. */
+	TSharedPtr<SWidget> MonitorContent;
 	/**
 	 * Fixed-capacity frame-time ring. The old array shifted 300 doubles every
 	 * frame to stay bounded, which is pure memmove for a value nothing reads

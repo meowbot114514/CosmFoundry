@@ -69,10 +69,10 @@ bool FCosmW1CatalogTest::RunTest(const FString& Parameters)
 	// Engines: thrust, Isp and a gimbal range for the torque model.
 	struct FEngineExpect { const TCHAR* Id; double ThrustN; double IspSec; };
 	const FEngineExpect Engines[] = {
-		{TEXT("engine_mite"), 12000.0, 300.0},
-		{TEXT("engine_vac_m"), 800000.0, 345.0},
-		{TEXT("engine_heavy"), 3000000.0, 315.0},
-		{TEXT("engine_vac_xl"), 1800000.0, 350.0}
+		{TEXT("engine_mite"), 22000.0, 315.0},
+		{TEXT("engine_vac_m"), 1500000.0, 376.0},
+		{TEXT("engine_heavy"), 6000000.0, 326.0},
+		{TEXT("engine_vac_xl"), 3600000.0, 384.0}
 	};
 	for (const FEngineExpect& Expected : Engines)
 	{
@@ -87,10 +87,10 @@ bool FCosmW1CatalogTest::RunTest(const FString& Parameters)
 	// Tanks: capacity follows the roster.
 	const UPartDefinition* TankTiny = CosmPartCatalog::CreatePart(Outer, TEXT("tank_tiny"));
 	const UPartDefinition* TankLShort = CosmPartCatalog::CreatePart(Outer, TEXT("tank_l_short"));
-	TestTrue(TEXT("Tank capacities match the roster"),
+	TestTrue(TEXT("Tank capacities follow the real-scale roster"),
 		TankTiny && TankLShort
-		&& FMath::IsNearlyEqual(TankTiny->Tank.CapacityKg, 380.0)
-		&& FMath::IsNearlyEqual(TankLShort->Tank.CapacityKg, 16000.0));
+		&& FMath::IsNearlyEqual(TankTiny->Tank.CapacityKg, 342.0)
+		&& FMath::IsNearlyEqual(TankLShort->Tank.CapacityKg, 46221.0));
 
 	// Structural specials.
 	const UPartDefinition* Fairing = CosmPartCatalog::CreatePart(Outer, TEXT("fairing_xl"));
@@ -145,11 +145,11 @@ bool FCosmW1CatalogTest::RunTest(const FString& Parameters)
 		Stats.MaxThrustN / 1000.0, Stats.LaunchTWR, Stats.DeltaVMps));
 	TestEqual(TEXT("The heavy stack keeps its six parts"), Stats.PartCount, 6);
 	TestEqual(TEXT("The heavy stack keeps its three stages"), Stats.StageCount, 3);
-	TestTrue(TEXT("The heavy stack lifts off"), Stats.LaunchTWR > 1.0 && Stats.MaxThrustN >= 3.0e6);
-	TestTrue(TEXT("The heavy stack has a positive delta-v"), Stats.DeltaVMps > 3000.0);
-	TestTrue(TEXT("Stage fuel follows the M/L tanks"),
-		FMath::IsNearlyEqual(Stats.StageFuelCapacityKg[0], 16000.0)
-		&& FMath::IsNearlyEqual(Stats.StageFuelCapacityKg[1], 16500.0));
+	TestTrue(TEXT("The heavy stack lifts off"), Stats.LaunchTWR > 1.0 && Stats.MaxThrustN >= 6.0e6);
+	TestTrue(TEXT("The heavy stack clears the orbital budget"), Stats.DeltaVMps > 7400.0);
+	TestTrue(TEXT("Stage fuel follows the real-scale M/L tanks"),
+		FMath::IsNearlyEqual(Stats.StageFuelCapacityKg[0], 46221.0)
+		&& FMath::IsNearlyEqual(Stats.StageFuelCapacityKg[1], 41086.0));
 	return true;
 }
 

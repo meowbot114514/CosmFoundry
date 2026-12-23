@@ -179,11 +179,11 @@ bool FCosmResourceSnapshotTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The first LFO container holds the stage-0 fuel"),
 			Containers[0].TypeId == CosmResources::LFO()
 			&& FMath::IsNearlyEqual(Containers[0].Amount, 4000.0)
-			&& FMath::IsNearlyEqual(Containers[0].Capacity, 5500.0));
+			&& FMath::IsNearlyEqual(Containers[0].Capacity, 13695.0));
 		TestTrue(TEXT("The second LFO container holds the stage-1 fuel"),
 			Containers[1].TypeId == CosmResources::LFO()
 			&& FMath::IsNearlyEqual(Containers[1].Amount, 1200.0)
-			&& FMath::IsNearlyEqual(Containers[1].Capacity, 1800.0));
+			&& FMath::IsNearlyEqual(Containers[1].Capacity, 2054.0));
 		TestTrue(TEXT("The EC container mirrors the electrical bus"),
 			Containers[2].TypeId == CosmResources::EC()
 			&& FMath::IsNearlyEqual(Containers[2].Amount, Vessel->GetChargeEC())

@@ -1351,7 +1351,10 @@ void SCosmArchWindow::RebuildStructureItems()
 
 void SCosmArchWindow::Show()
 {
-	SetVisibility(EVisibility::Visible);
+	// Hit-test invisible host: only the right-hand panel (and its children) may
+	// capture clicks; the rest of the viewport stays usable for flight, the F2
+	// hub, visualization windows and the map. Matches IsCursorOverPanel().
+	SetVisibility(EVisibility::SelfHitTestInvisible);
 	// Do not steal keyboard focus from the game viewport: the debugger is
 	// designed to stay open while the user triggers flight operations.
 	UE_LOG(LogTemp, Display, TEXT("CosmArch: window Show visibility=%d"),

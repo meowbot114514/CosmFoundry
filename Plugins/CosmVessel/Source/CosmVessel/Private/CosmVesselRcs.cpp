@@ -23,7 +23,7 @@ bool AVessel::RequestRcsPulse(const FVector& LocalTranslation, double DurationSe
 double AVessel::GetRcsAuthority(const FVector& Direction) const
 {
 	if (!HasElectricalPower() || DockHost.IsValid()) { return 0.0; }
-	const FVector Local = GetActorQuat().UnrotateVector(Direction.GetSafeNormal());
+	const FVector Local = GetPhysicsAttitude().UnrotateVector(Direction.GetSafeNormal());
 	const FCosmRcsSolution Output = CosmRcs::Allocate(RcsJets, CenterOfMassLocalM, Local, StageFuelKg, true);
 	return FMath::Max(0.0, Output.ForceLocalN | Local) / GetWetMassKg();
 }

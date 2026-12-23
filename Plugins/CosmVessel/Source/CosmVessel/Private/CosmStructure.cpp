@@ -742,6 +742,7 @@ namespace CosmStructure
 			Joint.ChildIndex = Child;
 			Joint.LocalPointCm = (PartCenterCm(Parts[Parent]) + PartCenterCm(Parts[Child])) * 0.5;
 			Joint.bBrace = bBrace;
+			Joint.Type = bBrace ? ECosmJointType::Brace : ECosmJointType::Weld;
 			Joint.bStrut = bBrace || (Parts[Parent].Part && Parts[Parent].Part->bStrut)
 				|| (Parts[Child].Part && Parts[Child].Part->bStrut);
 			// A weld is only as strong as its weaker endpoint.

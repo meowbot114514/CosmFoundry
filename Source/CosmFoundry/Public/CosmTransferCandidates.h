@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmFlightContracts.h"
 #include "CosmTransferPlan.h"
 
 /** How a candidate trajectory was produced. */
@@ -9,6 +10,17 @@ enum class ECosmTransferCandidateKind : uint8
 	Hohmann,
 	LambertShort,
 	LambertLong
+};
+
+/** Arrival/capture profile flown by the automatic transfer executor. */
+enum class ECosmTransferCaptureMode : uint8
+{
+	/** Insert into an ellipse at periapsis, then circularize at periapsis. */
+	EllipseCircularize = 0,
+	/** One burn at periapsis directly into the circular target orbit. */
+	DirectCircular = 1,
+	/** Capture into the arrival ellipse and stop (no circularization burn). */
+	EllipseOnly = 2
 };
 
 /** Readiness of one candidate against the vessel's propellant budget. */
@@ -55,6 +67,8 @@ struct FCosmTransferCandidate
 	FString RouteSummary;
 	FString Summary;
 	FString CaptureModeLabel;
+	/** Executable arrival profile (matches CaptureModeLabel). */
+	ECosmTransferCaptureMode CaptureMode = ECosmTransferCaptureMode::EllipseCircularize;
 	double CreatedTimeSec = 0.0;
 	double DepartureTimeSec = 0.0;
 	double ArrivalTimeSec = 0.0;
@@ -74,13 +88,24 @@ struct FCosmTransferCandidate
 	int32 BurnCount = 0;
 	ECosmTransferFeasibility Feasibility = ECosmTransferFeasibility::Invalid;
 	bool bRecommended = false;
-	/** False for estimates the automatic executor cannot fly yet (e.g. ellipse-only). */
+	/** False for estimates the automatic executor cannot fly yet. */
 	bool bExecutable = true;
+	/** True when the arrival stops in the capture ellipse (no circularize burn). */
 	bool bEllipticalArrival = false;
 	TArray<FString> Tags;
 	TArray<FString> Warnings;
 	double Score = 0.0;
 	double PlanMS = 0.0;
+
+	// ---- flight contract binding (Phase 0/2) ----
+	/** Common-contract plan id; matches Key so selections survive live refreshes. */
+	FString PlanId;
+	/** Monotonic planner solve version; increases every refresh. */
+	uint32 PlanVersion = 1;
+	/** Flight state version the candidate was computed from. */
+	uint64 SourceStateVersion = 0;
+	/** Marked when the source state changed, the last solve failed, or the user must replan. */
+	bool bStale = false;
 
 	bool IsFeasible() const
 	{
@@ -88,3 +113,19 @@ struct FCosmTransferCandidate
 			|| Feasibility == ECosmTransferFeasibility::Tight;
 	}
 };
+
+namespace CosmTransferCandidates
+{
+	/**
+	 * A candidate is stale when marked so (failed refresh) or when the vessel's
+	 * flight-state version no longer matches the version it was computed from.
+	 */
+	inline bool IsStale(const FCosmTransferCandidate& Candidate, uint64 CurrentStateVersion)
+	{
+		if (Candidate.bStale)
+		{
+			return true;
+		}
+		return Candidate.SourceStateVersion != 0 && CurrentStateVersion != Candidate.SourceStateVersion;
+	}
+}

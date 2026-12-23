@@ -81,6 +81,19 @@ namespace
 		bool BuildTransferRoute(FCosmBodyHandle Target, TArray<FCosmTransferRouteStep>& Out) const;
 		bool BuildRouteLegPlan(const FCosmTransferRouteStep& Step, FCosmTransferPlan& Out) const;
 		FString GetRouteSummary() const { return DescribeRoute(State.ActiveRoute, State.ActiveRouteStep); }
+		/** Capture profile for the leg in progress: planner override on the final leg, standard otherwise. */
+		ECosmTransferCaptureMode CurrentCaptureMode() const
+		{
+			if (!State.bAutoUseSelectedCandidate || State.ActiveRoute.Num() <= 0
+				|| State.ActiveRouteStep != State.ActiveRoute.Num() - 1)
+			{
+				return ECosmTransferCaptureMode::EllipseCircularize;
+			}
+			const int32 Mode = static_cast<int32>(State.AutoSelectedCaptureMode);
+			return (Mode >= 0 && Mode <= static_cast<int32>(ECosmTransferCaptureMode::EllipseOnly))
+				? static_cast<ECosmTransferCaptureMode>(Mode)
+				: ECosmTransferCaptureMode::EllipseCircularize;
+		}
 		bool RebuildManeuverNode(double TimeSec, bool bAllowScheduled = false);
 		void ExecuteAutoNode();
 		void RequestWarp(int32 Index) const;
@@ -590,8 +603,13 @@ namespace
 			TEXT("CosmMission: lunar node search base Pe=%.0f km miss=%.0f km score=%.0f"),
 			BestPe / 1000.0, BestMiss / 1000.0, BestScore);
 
+		// Fine steps at the end: at an interplanetary arrival the target's
+		// gravity focuses the trajectory, so 0.5 m/s of departure delta-v can
+		// move the flyby periapsis by >100 km. Stopping at 0.5 m/s left the
+		// hill-climb stuck ~30 km from the requested periapsis.
 		const double StepSchedule[] = {
-			200.0, 100.0, 50.0, 25.0, 10.0, 5.0, 2.0, 1.0, 0.5 };
+			200.0, 100.0, 50.0, 25.0, 10.0, 5.0, 2.0, 1.0, 0.5,
+			0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001 };
 		for (const double Step : StepSchedule)
 		{
 			for (int32 Pass = 0; Pass < 24; ++Pass)
@@ -689,6 +707,11 @@ namespace
 			Elements.EpochTimeSec,
 			Now, ToPe, RPe / 1000.0);
 		const bool bParentReturn = State.bAutoTransferActive && State.ActiveTransferPlan.bTargetIsCenter;
+		const ECosmTransferCaptureMode CaptureMode = CurrentCaptureMode();
+		const bool bEllipseOnlyArrival = CaptureMode == ECosmTransferCaptureMode::EllipseOnly;
+		const bool bDirectCircularCapture =
+			CaptureMode == ECosmTransferCaptureMode::DirectCircular
+			|| (bParentReturn && !bEllipseOnlyArrival);
 		const double SafeR = Moon.SurfaceRadiusM + 5000.0 + (bParentReturn ? Moon.AtmosphereTopM : 0.0);
 		if (RPe < SafeR)
 		{
@@ -711,15 +734,20 @@ namespace
 		{
 			Prograde = -Prograde;
 		}
-		// Insert into a transfer ellipse first; the arrival circularization node is
-		// created by phase 3/5 after this capture. A direct periapsis
-		// circularization skipped the orbit-change process entirely.
+		// Planner capture profiles:
+		//  - EllipseCircularize (default): insert into an ellipse, phase 3/5 circularizes.
+		//  - DirectCircular: one periapsis burn straight into the circular target orbit.
+		//    Returning ships are already on bound parent ellipses, so parent-return
+		//    arrivals keep using direct circular insertion unless ellipse-only was chosen.
+		//  - EllipseOnly: capture into the ellipse; phase 3 skips circularization.
 		// The impulse solution and the finite burn differ: with a high arrival VInf
 		// the executed capture ends wider than designed, so the target keeps a
 		// margin below the SOI instead of sitting right on it.
-		const double CaptureApR = FMath::Min(
-			FMath::Max(RPe * 4.0, RPe + 50000.0),
-			FMath::Max(RPe + 1000.0, Moon.SOIRadiusM * 0.70));
+		const double CaptureApR = bDirectCircularCapture
+			? RPe
+			: FMath::Min(
+				FMath::Max(RPe * 4.0, RPe + 50000.0),
+				FMath::Max(RPe + 1000.0, Moon.SOIRadiusM * 0.70));
 		// Measure the arrival against the planned target: the SOI clamp above can
 		// only fail when the actual periapsis is already outside it, and that is an
 		// arrival-aim question, not a capture-burn question.
@@ -731,9 +759,9 @@ namespace
 			(RPe - PlannedPeM) / 1000.0,
 			Moon.SOIRadiusM / 1000.0,
 			(CaptureApR - Moon.SurfaceRadiusM) / 1000.0);
-		// Returning ships are already on bound parent ellipses. Circularize
-		// directly instead of first raising their apoapsis back to the moon.
-		const double CaptureA = bParentReturn ? RPe : 0.5 * (RPe + CaptureApR);
+		// Direct circular insertion targets the periapsis radius itself; the
+		// standard profile inserts into a transfer ellipse first.
+		const double CaptureA = bDirectCircularCapture ? RPe : 0.5 * (RPe + CaptureApR);
 		const double VPe = FMath::Sqrt(
 			Moon.GM * (2.0 / RPe - 1.0 / CaptureA));
 		FVector Dv = Prograde * VPe - BaseState.VelMps;
@@ -803,7 +831,8 @@ namespace
 			}
 		}
 		UE_LOG(LogTemp, Display,
-			TEXT("CosmMission: capture ellipse Pe=%.0f km Ap=%.0f km dv=%.0f"),
+			TEXT("CosmMission: capture %s Pe=%.0f km Ap=%.0f km dv=%.0f"),
+			bDirectCircularCapture ? TEXT("circular") : (bEllipseOnlyArrival ? TEXT("ellipse-only") : TEXT("ellipse")),
 			(RPe - Moon.SurfaceRadiusM) / 1000.0,
 			(CaptureApR - Moon.SurfaceRadiusM) / 1000.0,
 			Dv.Size());
@@ -879,7 +908,8 @@ namespace
 		State.ActiveManeuverNode.NodeTimeSec = NodeTime;
 
 		OutMessage = FString::Printf(
-			TEXT("LUNAR CAPTURE NODE: T-%s  retro %.0f m/s  at %.0f km"),
+			TEXT("LUNAR CAPTURE NODE (%s): T-%s  retro %.0f m/s  at %.0f km"),
+			bDirectCircularCapture ? TEXT("direct circular") : (bEllipseOnlyArrival ? TEXT("ellipse only") : TEXT("ellipse + circularize")),
 			*CosmTransferPlanner::FormatDuration(NodeTime - Now), Dv.Size(),
 			(RPe - Moon.SurfaceRadiusM) / 1000.0);
 		UE_LOG(LogTemp, Display,
@@ -1619,6 +1649,62 @@ namespace
 		{
 			RequestWarp(0);
 		}
+		{
+			const double StopTime = Time ? Time->GetUniverseTime() : 0.0;
+			auto StopTask = [this, StopTime](ECosmFlightTaskState To, const TCHAR* Trigger)
+			{
+				FString Error;
+				const FString Controller = FString::Printf(TEXT("auto transfer owns=%d"), State.OwnsFlightControls() ? 1 : 0);
+				if (State.TaskMachine.CanTransitionTo(ECosmFlightTaskState::Aborting))
+				{
+					State.TaskMachine.TransitionTo(ECosmFlightTaskState::Aborting, StopTime, Trigger, TEXT("auto"), Controller,
+						FString(), FString(), &Error);
+				}
+				if (State.TaskMachine.CanTransitionTo(To))
+				{
+					State.TaskMachine.TransitionTo(To, StopTime, Trigger, TEXT("auto"), Controller,
+						FString(), FString(), &Error);
+				}
+				else if (State.TaskMachine.CanTransitionTo(ECosmFlightTaskState::Idle))
+				{
+					State.TaskMachine.TransitionTo(ECosmFlightTaskState::Idle, StopTime, Trigger, TEXT("auto"), Controller,
+						FString(), FString(), &Error);
+				}
+			};
+			if (State.TaskMachine.State == ECosmFlightTaskState::Executing
+				|| State.TaskMachine.State == ECosmFlightTaskState::Paused
+				|| State.TaskMachine.State == ECosmFlightTaskState::ConstraintViolation)
+			{
+				StopTask(ECosmFlightTaskState::Aborted, TEXT("auto transfer stopped"));
+			}
+			else if (State.TaskMachine.State != ECosmFlightTaskState::Idle
+				&& State.TaskMachine.State != ECosmFlightTaskState::Aborted
+				&& State.TaskMachine.State != ECosmFlightTaskState::Completed
+				&& State.TaskMachine.State != ECosmFlightTaskState::Failed)
+			{
+				StopTask(ECosmFlightTaskState::Idle, TEXT("auto transfer cancelled"));
+			}
+		}
+		{
+			const double StopEpoch = Time ? Time->GetUniverseTime() : 0.0;
+			FCosmExecutionReport& Report = State.ExecutionReport;
+			if (State.bHasExecutionReport && Report.TaskId.StartsWith(TEXT("auto-transfer"))
+				&& (Report.ExecutionState == ECosmFlightTaskState::Executing || Report.ExecutionState == ECosmFlightTaskState::Paused))
+			{
+				Report.ExecutionState = ECosmFlightTaskState::Aborted;
+				Report.ConstraintStatus = TEXT("cancelled or stopped");
+				Report.UpdatedEpochSec = StopEpoch;
+				FCosmExecutionEvent Event;
+				Event.EpochSec = StopEpoch;
+				Event.Kind = TEXT("ABORTED");
+				Event.Text = TEXT("auto transfer stopped");
+				Event.bWarning = true;
+				Report.EventLog.Add(MoveTemp(Event));
+			}
+			State.AutoSelectedPlannedArrivalPeM = 0.0;
+			State.AutoSelectedPlannedArrivalApM = 0.0;
+			State.AutoSelectedPlannedArrivalE = 0.0;
+		}
 		State.bAutoTransferActive = false;
 		State.AutoTransferPhase = 0;
 		State.AutoTransferTarget = FCosmBodyHandle();
@@ -1634,12 +1720,42 @@ namespace
 		State.AutoSelectedCandidateKey.Reset();
 		State.AutoSelectedFirstLegPlan = FCosmTransferPlan();
 		State.bAutoSelectedLongWay = false;
+		State.AutoSelectedCaptureMode = 0;
+		State.BumpStateVersion();
+		if (State.bHasExecutionReport)
+		{
+			State.ExecutionReport.ActualStateVersion = State.StateVersion;
+		}
 		ShowMessage(TEXT("AUTO TRANSFER: OFF"), FColor(180, 200, 230));
 	}
 
 	void FCosmAutomaticTransfer::StartAutoTransferTo(const FCosmBodyHandle& Target, const FCosmTransferCandidate* Candidate)
 	{
 		COSM_ARCH_SCOPE_CAT(TEXT("StartAutoTransferTo"), TEXT("AutoTransfer"));
+		auto RunTaskTransition = [this](ECosmFlightTaskState To, const TCHAR* Trigger) -> bool
+		{
+			const double NowSec = Time ? Time->GetUniverseTime() : 0.0;
+			FString Error;
+			const bool bOk = State.TaskMachine.TransitionTo(To, NowSec, Trigger, TEXT("auto"),
+				FString::Printf(TEXT("transfer owns=%d phase=%d"), State.OwnsFlightControls() ? 1 : 0, State.AutoTransferPhase),
+				FString(), FString(), &Error);
+			if (!bOk)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("CosmTask: %s"), *Error);
+			}
+			return bOk;
+		};
+		auto BeginTransferTask = [this, &RunTaskTransition](const TCHAR* PlanTrigger)
+		{
+			State.TaskMachine.Reset();
+			State.TaskMachine.PlanVersion = 1;
+			State.TaskMachine.StateVersion = State.StateVersion + 1;
+			RunTaskTransition(ECosmFlightTaskState::Configuring, TEXT("auto transfer requested"));
+			RunTaskTransition(ECosmFlightTaskState::Planning, PlanTrigger);
+			RunTaskTransition(ECosmFlightTaskState::PlanReady, TEXT("plan ready"));
+			RunTaskTransition(ECosmFlightTaskState::AwaitingConfirmation, TEXT("pilot start command"));
+			RunTaskTransition(ECosmFlightTaskState::Executing, TEXT("start transfer"));
+		};
 		if (!Target.IsValid())
 		{
 			ShowMessage(TEXT("No vessel/target for auto transfer"), FColor::Orange);
@@ -1730,6 +1846,27 @@ namespace
 					PeAltKm, ApAltKm, ParkingElements.Eccentricity),
 				FColor(120, 235, 180));
 			State.bAutoCircularizeForArrival = false;
+			State.ExecutionReport = FCosmExecutionReport();
+			State.bHasExecutionReport = true;
+			{
+				const double StartEpoch = Time->GetUniverseTime();
+				FCosmExecutionReport& Report = State.ExecutionReport;
+				Report.TaskId = TEXT("auto-transfer[circularize-first]");
+				Report.PlanVersion = 1;
+				Report.ExecutionState = ECosmFlightTaskState::Executing;
+				Report.CurrentStep = 0;
+				Report.ActualStateVersion = State.StateVersion;
+				Report.CommandedControl = State.AutoTransferStatus;
+				Report.UpdatedEpochSec = StartEpoch;
+				FCosmExecutionEvent Event;
+				Event.EpochSec = StartEpoch;
+				Event.Kind = TEXT("START");
+				Event.Text = TEXT("circularize parking orbit before transfer");
+				Event.bWarning = false;
+				Report.EventLog.Add(MoveTemp(Event));
+			}
+			BeginTransferTask(TEXT("eccentricity circularization"));
+			State.BumpStateVersion();
 			if (!StartAutoCircularize())
 			{
 				DisableAutoTransfer();
@@ -1822,8 +1959,39 @@ namespace
 		State.AutoSelectedFirstLegPlan = bUseCandidate ? Candidate->LegPlans[0] : FCosmTransferPlan();
 		State.bAutoSelectedLongWay = bUseCandidate
 			&& Candidate->Kind == ECosmTransferCandidateKind::LambertLong;
+		State.AutoSelectedCaptureMode = bUseCandidate
+			? static_cast<uint8>(Candidate->CaptureMode) : 0;
+		State.AutoSelectedPlannedArrivalPeM = bUseCandidate ? Candidate->ArrivalPeriapsisM : 0.0;
+		State.AutoSelectedPlannedArrivalApM = bUseCandidate ? Candidate->ArrivalApoapsisM : 0.0;
+		State.AutoSelectedPlannedArrivalE = bUseCandidate ? Candidate->ArrivalEccentricity : 0.0;
 		State.AutoTransferStatus = FString::Printf(
 			TEXT("ROUTE %s"), *GetRouteSummary());
+		State.ExecutionReport = FCosmExecutionReport();
+		State.bHasExecutionReport = true;
+		{
+			const double StartEpoch = Time->GetUniverseTime();
+			FCosmExecutionReport& Report = State.ExecutionReport;
+			Report.TaskId = bUseCandidate
+				? FString::Printf(TEXT("auto-transfer[%s]"), *Candidate->Key) : FString(TEXT("auto-transfer[scan]"));
+			Report.PlanVersion = 1;
+			Report.ExecutionState = ECosmFlightTaskState::Executing;
+			Report.CurrentStep = 0;
+			Report.ActualStateVersion = State.StateVersion;
+			Report.CommandedControl = FString::Printf(TEXT("route legs=%d capture=%s"),
+				State.ActiveRoute.Num(), bUseCandidate ? *Candidate->CaptureModeLabel : TEXT("ellipse+capture"));
+			Report.ConstraintStatus = bUseCandidate
+				? FString::Printf(TEXT("selected candidate margin %+.1f%%"), 100.0 * Candidate->MarginFraction)
+				: FString(TEXT("auto route scan"));
+			Report.UpdatedEpochSec = StartEpoch;
+			FCosmExecutionEvent Event;
+			Event.EpochSec = StartEpoch;
+			Event.Kind = TEXT("START");
+			Event.Text = Report.CommandedControl;
+			Event.bWarning = false;
+			Report.EventLog.Add(MoveTemp(Event));
+		}
+		BeginTransferTask(bUseCandidate ? TEXT("selected planner candidate") : TEXT("route scan"));
+		State.BumpStateVersion();
 		ShowMessage(
 			FString::Printf(
 				TEXT("AUTO TRANSFER: %s\n%s"),
@@ -2631,12 +2799,81 @@ namespace
 			{
 				TargetName = TargetInfo.Name.ToString();
 			}
+			if (State.TaskMachine.CanTransitionTo(ECosmFlightTaskState::Completed))
+			{
+				FString TaskError;
+				State.TaskMachine.TransitionTo(ECosmFlightTaskState::Completed, Time->GetUniverseTime(),
+					TEXT("route completed"), TEXT("auto"), FString::Printf(TEXT("auto transfer owns=%d"), State.OwnsFlightControls() ? 1 : 0),
+					FString(), FString(), &TaskError);
+			}
+			if (State.bHasExecutionReport && State.ExecutionReport.TaskId.StartsWith(TEXT("auto-transfer")))
+			{
+				const double DoneEpoch = Time->GetUniverseTime();
+				FCosmExecutionReport& Report = State.ExecutionReport;
+				Report.ExecutionState = ECosmFlightTaskState::Completed;
+				Report.CurrentStep = State.ActiveRouteStep;
+				Report.UpdatedEpochSec = DoneEpoch;
+				Report.ConstraintStatus = TEXT("arrival complete");
+				FOrbitalElements FinalElements;
+				FCosmBodyHandle FinalParent;
+				FCosmBodyInfo TargetBodyInfo;
+				if (Vessel->GetOrbitElements(FinalElements, FinalParent) && FinalElements.SemiMajorAxisM > 0.0
+					&& FinalElements.Eccentricity >= 0.0 && FinalElements.Eccentricity < 1.0
+					&& Orbit->GetBodyInfo(State.AutoTransferTarget, TargetBodyInfo))
+				{
+					const double ActualPe = FinalElements.SemiMajorAxisM * (1.0 - FinalElements.Eccentricity) - TargetBodyInfo.SurfaceRadiusM;
+					const double ActualAp = FinalElements.SemiMajorAxisM * (1.0 + FinalElements.Eccentricity) - TargetBodyInfo.SurfaceRadiusM;
+					const double ActualE = FinalElements.Eccentricity;
+					if (State.AutoSelectedPlannedArrivalPeM > 0.0)
+					{
+						auto SetDeviation = [&Report, DoneEpoch](const TCHAR* Id, double Planned, double Actual, const TCHAR* Unit)
+						{
+							for (FCosmExecutionDeviation& Deviation : Report.Deviations)
+							{
+								if (Deviation.Id == Id)
+								{
+									Deviation.Planned = Planned;
+									Deviation.Actual = Actual;
+									Deviation.EpochSec = DoneEpoch;
+									return;
+								}
+							}
+							FCosmExecutionDeviation Deviation;
+							Deviation.Id = Id;
+							Deviation.Planned = Planned;
+							Deviation.Actual = Actual;
+							Deviation.Unit = Unit;
+							Deviation.EpochSec = DoneEpoch;
+							Report.Deviations.Add(MoveTemp(Deviation));
+						};
+						SetDeviation(TEXT("arrival_pe_alt_m"), State.AutoSelectedPlannedArrivalPeM, ActualPe, TEXT("m"));
+						SetDeviation(TEXT("arrival_ap_alt_m"), State.AutoSelectedPlannedArrivalApM, ActualAp, TEXT("m"));
+						SetDeviation(TEXT("arrival_ecc"), State.AutoSelectedPlannedArrivalE, ActualE, TEXT("ratio"));
+					}
+					FCosmExecutionEvent Event;
+					Event.EpochSec = DoneEpoch;
+					Event.Kind = TEXT("COMPLETE");
+					Event.Text = FString::Printf(TEXT("arrived at %s: Pe %.1f km Ap %.1f km e %.4f"),
+						*TargetName, ActualPe / 1000.0, ActualAp / 1000.0, ActualE);
+					Event.bWarning = false;
+					Report.EventLog.Add(MoveTemp(Event));
+				}
+			}
 			State.bAutoTransferActive = false;
 			State.AutoTransferPhase = 0;
 			State.bAutoUseSelectedCandidate = false;
 			State.AutoSelectedCandidateKey.Reset();
 			State.AutoSelectedFirstLegPlan = FCosmTransferPlan();
 			State.bAutoSelectedLongWay = false;
+			State.AutoSelectedCaptureMode = 0;
+			State.AutoSelectedPlannedArrivalPeM = 0.0;
+			State.AutoSelectedPlannedArrivalApM = 0.0;
+			State.AutoSelectedPlannedArrivalE = 0.0;
+			State.BumpStateVersion();
+			if (State.bHasExecutionReport)
+			{
+				State.ExecutionReport.ActualStateVersion = State.StateVersion;
+			}
 			RequestWarp(0);
 			COSM_ARCH_EVENT(TEXT("AutoTransfer/Complete"), TEXT("AutoTransfer"));
 			State.AutoTransferStatus = FString::Printf(
@@ -2648,6 +2885,22 @@ namespace
 			UE_LOG(LogTemp, Display,
 				TEXT("CosmAuto: complete target=%s"), *TargetName);
 			return;
+		}
+		State.BumpStateVersion();
+		if (State.bHasExecutionReport && State.ExecutionReport.TaskId.StartsWith(TEXT("auto-transfer")))
+		{
+			State.ExecutionReport.CurrentStep = State.ActiveRouteStep;
+			State.ExecutionReport.UpdatedEpochSec = Time->GetUniverseTime();
+			if (State.ExecutionReport.EventLog.Num() < 32)
+			{
+				FCosmExecutionEvent Event;
+				Event.EpochSec = State.ExecutionReport.UpdatedEpochSec;
+				Event.Kind = TEXT("NEXT LEG");
+				Event.Text = FString::Printf(TEXT("leg %d/%d started"), State.ActiveRouteStep + 1, State.ActiveRoute.Num());
+				Event.bWarning = false;
+				State.ExecutionReport.EventLog.Add(MoveTemp(Event));
+			}
+			State.ExecutionReport.ActualStateVersion = State.StateVersion;
 		}
 		State.AutoTransferPhase = 4;
 		State.AutoTransferPhaseStartSec = 0.0; // set by UpdateAutoTransfer on next tick
@@ -3551,9 +3804,6 @@ namespace
 			{
 				return;
 			}
-			// The capture node inserts into a transfer ellipse. Preserve the
-			// orbit-change/circularization step instead of declaring the leg done
-			// on the first capture burn.
 			if (!Vessel->IsOnRails())
 			{
 				Vessel->ToggleManual();
@@ -3585,7 +3835,20 @@ namespace
 					CapturedElements.Eccentricity >= 0.02
 					|| FMath::Abs(ApAltKm - PeAltKm) > 50.0;
 			}
-			if (bNeedsCircularize && State.AutoEccFixAttempts < 3)
+			// Capture profiles: the default ellipse capture inserts into a transfer
+			// ellipse and preserves the orbit-change/circularization step. A direct
+			// circular capture already targets the final circular orbit (phase 3 still
+			// repairs it if the finite burn left it eccentric); an ellipse-only
+			// arrival stops in the capture ellipse without circularizing.
+			const ECosmTransferCaptureMode ArrivalMode = CurrentCaptureMode();
+			const bool bSkipCircularize = ArrivalMode == ECosmTransferCaptureMode::EllipseOnly;
+			if (bSkipCircularize)
+			{
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAuto: ellipse-only arrival - skipping circularization at %s"),
+					*CapturedSoi.Name.ToString());
+			}
+			if (bNeedsCircularize && !bSkipCircularize && State.AutoEccFixAttempts < 3)
 			{
 				++State.AutoEccFixAttempts;
 				State.bAutoCircularizeForArrival = true;
@@ -3593,6 +3856,12 @@ namespace
 				{
 					return;
 				}
+			}
+			if (bNeedsCircularize && bSkipCircularize)
+			{
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAuto: keeping capture ellipse at %s (e=%.3f)"),
+					*CapturedSoi.Name.ToString(), CapturedElements.Eccentricity);
 			}
 			State.AutoEccFixAttempts = 0;
 			State.bAutoCircularizeForArrival = false;

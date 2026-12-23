@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CosmAscentTask.h"
+#include "CosmFlightContracts.h"
 #include "CosmManeuverNode.h"
 #include "CosmMissionScript.h"
 #include "CosmLandingTask.h"
@@ -27,6 +28,11 @@ struct FCosmVesselFlightState
 	GENERATED_BODY()
 
 	UPROPERTY() bool bWarpToTargetActive = false;
+	/** Monotonic version of the planned/guided flight state (>= 1); planners bind candidates and reports to it. */
+	uint64 StateVersion = 1;
+	void BumpStateVersion() { ++StateVersion; if (StateVersion == 0) { StateVersion = 1; } }
+	/** Unified task state machine for the active planning/execution task (goal specification section 8). */
+	FCosmTaskStateMachine TaskMachine;
 	UPROPERTY() TOptional<FCosmMissionScript> Mission;
 	bool HasRunningScript() const { return Mission && Mission->IsRunning(); }
 	UPROPERTY() TOptional<FCosmLandingTask> Landing;
@@ -97,6 +103,16 @@ struct FCosmVesselFlightState
 	UPROPERTY() FString AutoSelectedCandidateKey;
 	UPROPERTY() FCosmTransferPlan AutoSelectedFirstLegPlan;
 	UPROPERTY() bool bAutoSelectedLongWay = false;
+	/** Planner capture profile of the final route leg: 0 ellipse capture + circularize, 1 direct circular, 2 ellipse only. */
+	UPROPERTY() uint8 AutoSelectedCaptureMode = 0;
+	/** Planned arrival orbit of the selected planner candidate (runtime only, for plan-vs-actual deviations). */
+	double AutoSelectedPlannedArrivalPeM = 0.0;
+	double AutoSelectedPlannedArrivalApM = 0.0;
+	double AutoSelectedPlannedArrivalE = 0.0;
+
+	/** Latest plan-vs-actual execution report (runtime only; Phase 6). */
+	FCosmExecutionReport ExecutionReport;
+	bool bHasExecutionReport = false;
 
 	UPROPERTY() TArray<FCosmTransferRouteStep> ActiveRoute;
 	UPROPERTY() int32 ActiveRouteStep = 0;
@@ -132,6 +148,10 @@ struct FCosmVesselFlightState
 	UPROPERTY() double NodeBurnIgnitionTime = 0.0;
 	UPROPERTY() FVector NodeBurnDirection = FVector::ZeroVector;
 	UPROPERTY() FVector NodeBurnStartVel = FVector::ZeroVector;
+	/** Auto-burn final-frame throttle feathering: progress seen last frame and its epoch. */
+	UPROPERTY() double NodeBurnFeatherProgressMps = 0.0;
+	UPROPERTY() double NodeBurnFeatherLastSec = 0.0;
+	UPROPERTY() bool bNodeBurnFeatherReady = false;
 	/** Player maneuvers measure thrust-delivered delta-v. Legacy patched-conic transfers use inertial velocity change. */
 	UPROPERTY() TOptional<FVector> NodeBurnEngineBaselineMps;
 	/** Stages after the next burn; restored when the finite burn completes. */

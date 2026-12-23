@@ -11,6 +11,8 @@
 #include "CosmVesselTypes.h"
 #include "CosmVesselRecord.h"
 #include "CosmInertia.h"
+#include "CosmRigidBody.h"
+#include "CosmConstraintSolver.h"
 #include "CosmActuators.h"
 #include "CosmResources.h"
 #include "CosmPartModule.h"
@@ -272,7 +274,7 @@ public:
 	void GetPartMassKg(TArray<double>& OutMassKg) const;
 	FVector GetLastAttitudeTorqueLocalNm() const { return LastAttitudeTorqueLocalNm; }
 	FVector GetWheelMomentumNms() const { return WheelMomentumNms; }
-	FVector GetAngularVelocityLocalRad() const { return ManualAngularVelocityLocalRad; }
+	FVector GetAngularVelocityLocalRad() const { return ManualBodyState.AngularVelocityLocalRadPerSec; }
 	/** Jettison the payload fairing as one event, independent of staging. */
 	bool JettisonFairings();
 	bool HasFairing() const;
@@ -362,6 +364,11 @@ public:
 	void SetBodyAngularVelocityRadPerSec(const FVector& OmegaRadPerSec) { BodyAngularVelocity = OmegaRadPerSec; }
 	FVector GetBodyAngularVelocityRadPerSec() const { return BodyAngularVelocity; }
 
+	/** Authoritative manual-flight attitude; the actor transform is a rendered view. */
+	FQuat GetPhysicsAttitude() const;
+	/** Nose (+Z body-local) direction from GetPhysicsAttitude(). */
+	FVector GetPhysicsUpVector() const;
+
 	/** Body-relative velocity used by saves, handoff and separation recoil. */
 	void AddBodyRelativeVelocity(const FVector& DeltaRelMps);
 	/** Request a timed pulse in vessel-local axes (+Z along the stack), magnitude 0..1. */
@@ -447,6 +454,14 @@ public:
 	bool IsSasEnabled() const { return SasMode != ECosmVesselSasMode::Off; }
 	ECosmVesselSasMode GetSasMode() const { return SasMode; }
 	FString GetSasModeName() const;
+	/** Latest applied automation command (guidance direction + absolute throttle target). */
+	const FCosmVesselAutomationCommand& GetAutomationCommand() const { return AutomationCommand; }
+	/** Actual thrust applied on the last physics step (N). */
+	double GetLastAppliedThrustN() const { return LastAppliedThrustN; }
+	/** Hull temperature limit (K) for the thermal gauge. */
+	double GetHullMaxTemperatureK() const { return HullMaxTemperatureK; }
+	/** Latest ledger-backed structural utilization (0..1; 1 = joint limit). */
+	double GetLastJointUtilization() const { return LastJointUtilization; }
 	/** Dev/console hook: 0 off, 1 stability, 2 prograde, 3 retrograde,
 	 *  4 radial out, 5 radial in, 6 normal, 7 anti-normal, 8 node,
 	 *  9 anti-node, 10 target, 11 anti-target. */
@@ -559,7 +574,7 @@ public:
 		{
 			// Keep the authored pad plane until the hull clears both supports.
 			const double ReleaseRadiusM = FMath::Max(GroundContactRadiusM + 0.25, GroundRadiusM + ContactOffsetM);
-			if (ManualRelPosM.SizeSquared() < FMath::Square(ReleaseRadiusM)) { return; }
+			if (ManualBodyState.PositionM.SizeSquared() < FMath::Square(ReleaseRadiusM)) { return; }
 			bHasLaunchPadSupport = false;
 		}
 		// A supplied plane (including one restored from a save) is already fresh.
@@ -581,6 +596,8 @@ public:
 		bHasLaunchPadSupport = false;
 		bTouchingTerrain = false;
 		LastTerrainContactMps.Reset();
+		LastSurfaceContactMps.Reset();
+		ManualContactCache.Reset();
 	}
 
 	/** Freeze the manual integrator while resting on the ground (wake on throttle). */
@@ -639,6 +656,9 @@ protected:
 	void AdvanceRails();
 	void IntegrateManualFlight(double DeltaSeconds);
 	void SyncManualFrameFromUniverse();
+	void AdoptExternalActorAttitude();
+	void ResetManualClockAndInterpolation();
+	void PublishManualRenderTransform(double Alpha);
 	void BuildModularAssembly(bool bStageReleased = false);
 	void RebuildPartModules();
 	void ApplyStats();
@@ -681,8 +701,14 @@ protected:
 	bool bOnRails = false;
 	/** Previous frame's rails state, used only for perf transition events. */
 	bool bLastPerfOnRails = false;
-	/** Fixed-step backlog for manual flight; preserves physics time across frame spikes. */
-	double PendingManualSimSec = 0.0;
+	/** Fixed-step clock, interpolation state and universe clock of the last manual frame. */
+	FCosmVesselFixedStepClock ManualStepClock;
+	double ManualRenderAlpha = 0.0;
+	double LastTickUniverseTimeSec = -1.0;
+	FVector PrevManualRelPosM = FVector::ZeroVector;
+	FQuat PrevManualAttitude = FQuat::Identity;
+	FQuat LastPublishedAttitude = FQuat::Identity;
+	bool bManualAttitudeValid = false;
 	/** True while the deep-space point-mass LOD is active (no mesh/collision). */
 	bool bDeepSpacePointMass = false;
 	bool bManualControlOverride = false;
@@ -787,6 +813,8 @@ protected:
 		TArray<CosmStructure::FCosmEdgeLoad>* OutEdgeLoads = nullptr) const;
 	/** Record the structural utilization gauge (implemented beside the perf handles). */
 	void SetMaxJointUtilizationGauge(double Value) const;
+	/** Mirrors the perf gauge so the visualization snapshot can read it cheaply. */
+	mutable double LastJointUtilization = 0.0;
 	FVector StepGravityLocal = FVector::ZeroVector;
 	FVector StepAccelerationLocal = FVector::ZeroVector;
 	FVector StepAlphaLocal = FVector::ZeroVector;
@@ -834,12 +862,17 @@ protected:
 	void RebuildRecoveryCache();
 	/** Authority the installed actuators can produce right now (power/fuel gated). */
 	FCosmActuatorAuthority BuildActuatorAuthority() const;
-	FVector ManualAngularVelocityLocalRad = FVector::ZeroVector;
 	/** Angular velocity of the reference body (universe axes), pushed by the world. */
 	FVector BodyAngularVelocity = FVector::ZeroVector;
 
-	FVector ManualRelPosM = FVector::ZeroVector;
-	FVector ManualRelVelMps = FVector::ZeroVector;
+	/**
+	 * Authoritative manual-flight rigid body: body-relative origin position,
+	 * linear velocity, attitude, local angular velocity and mass properties.
+	 * Actor transforms are interpolated from Prev/current for rendering.
+	 */
+	FCosmVesselRigidBodyState ManualBodyState;
+	/** Persistent warm-start cache for terrain contact impulses (S25 solver). */
+	FCosmConstraintSolverCache ManualContactCache;
 
 	FVector UniPosM = FVector::ZeroVector;
 	FGuid PersistentId;

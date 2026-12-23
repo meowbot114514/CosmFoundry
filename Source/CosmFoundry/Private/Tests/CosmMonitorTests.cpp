@@ -2,11 +2,15 @@
 #include "CosmGameplayScenario.h"
 #include "Misc/App.h"
 #include "CosmMonitorSubsystem.h"
+#include "CosmPlayerController.h"
 #include "CosmCareerSubsystem.h"
+#include "CosmFlightControlSubsystem.h"
 #include "CosmSaveGame.h"
 #include "Kismet/GameplayStatics.h"
 #include "CosmosEventBus.h"
+#include "CosmTelemetrySubsystem.h"
 #include "CosmTimeSubsystem.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
 #include "UnrealClient.h"
 
@@ -108,6 +112,29 @@ bool FCosmObjectiveRulesTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMonitorFieldsTest,"CosmFoundry.Monitor.Fields",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmMonitorFieldsTest::RunTest(const FString&)
+{
+	FCosmMonitorSample S;
+	TestFalse(TEXT("Telemetry view defaults to invalid"),S.bTelemetryValid);
+	TestEqual(TEXT("Default task kind"),S.TaskKind,FString(TEXT("MANUAL")));
+	TestEqual(TEXT("Default autopilot program"),S.AutopilotProgram,FString(TEXT("MANUAL CONTROL")));
+	TestEqual(TEXT("Attitude error sentinel"),S.AutopilotAttitudeErrorDeg,-1.0);
+	TestEqual(TEXT("Manual command throttle sentinel"),S.AutopilotCommandThrottle,-1.0);
+	TestTrue(TEXT("Auto export defaults on"),S.bTelemetryExportOn);
+	TestEqual(TEXT("No alarms by default"),S.Alarms.Num(),0);
+	TestEqual(TEXT("No recent flight events by default"),S.RecentEvents.Num(),0);
+	TestEqual(TEXT("No visualization windows open by default"),S.VizPanelsOpen,0);
+	TestFalse(TEXT("Visualization hub closed by default"),S.bVizHubOpen);
+	TestEqual(TEXT("Heat limit default"),S.HeatLimitK,1500.0);
+	TestTrue(TEXT("Telemetry file defaults empty"),S.ExportFile.IsEmpty());
+	FCosmMonitorEvent Ev;
+	Ev.EpochSec=2.5; Ev.Kind=TEXT("STAGE"); Ev.Vessel=TEXT("V"); Ev.Detail=TEXT("stage 1 -> 0");
+	TestFalse(TEXT("Event warning defaults off"),Ev.bWarning);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMissionTravelTest,"CosmFoundry.Monitor.TravelReward",CosmGameplayTest::GameplayFlags)
 bool FCosmMissionTravelTest::RunTest(const FString&)
 {
@@ -153,6 +180,131 @@ bool FCosmMissionTravelTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMonitorTelemetryTest,"CosmFoundry.Monitor.Telemetry",CosmGameplayTest::GameplayFlags)
+bool FCosmMonitorTelemetryTest::RunTest(const FString&)
+{
+	using namespace CosmGameplayTest;
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->SetCleanup([]()
+	{
+		if (UWorld* World = FindGameWorld())
+		{
+			if (ACosmPlayerController* PC = Cast<ACosmPlayerController>(World->GetFirstPlayerController()))
+			{
+				PC->CloseAllVisualizationPanels();
+				if (PC->IsVisualizationHubOpen()) { PC->ToggleVisualizationHub(); }
+				PC->VizCancelAutopilot();
+			}
+		}
+	});
+	Scenario->AddStep(TEXT("open the monitor panel and visualization windows"),[this](ACosmPlayerController& PC)
+	{
+		UWorld& World = *PC.GetWorld();
+		UCosmTimeSubsystem* Time = World.GetSubsystem<UCosmTimeSubsystem>();
+		if (!Time || Time->GetUniverseTime()<2.0) { return false; }
+		UCosmMonitorSubsystem* Monitor = World.GetSubsystem<UCosmMonitorSubsystem>();
+		UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(&PC);
+		if (!TestNotNull(TEXT("Monitor subsystem"),Monitor) || !TestNotNull(TEXT("Telemetry subsystem"),Telemetry)) { return true; }
+		PC.CosmOrbitBody(HomeBodyName.ToString(),200.0f);
+		Telemetry->SetAutoExportEnabled(true);
+		Monitor->Toggle();
+		PC.OpenVisualizationPanel(ECosmVizPanel::Vessel);
+		PC.OpenVisualizationPanel(ECosmVizPanel::Orbit);
+		if (!PC.IsVisualizationHubOpen()) { PC.ToggleVisualizationHub(); }
+		return true;
+	});
+	Scenario->AddStep(TEXT("wait for the monitor telemetry view and start a mission script"),[this](ACosmPlayerController& PC)
+	{
+		UWorld& World = *PC.GetWorld();
+		UCosmMonitorSubsystem* Monitor = World.GetSubsystem<UCosmMonitorSubsystem>();
+		AVessel* Ship = Cast<AVessel>(PC.GetPawn());
+		if (!Monitor || !Ship) { return true; }
+		if (!Monitor->View.bTelemetryValid || Monitor->View.VizPanelsOpen!=2 || !Monitor->View.bVizHubOpen
+			|| Monitor->View.ExportFile.IsEmpty())
+		{
+			return false;
+		}
+		UCosmFlightControlSubsystem* Control = World.GetSubsystem<UCosmFlightControlSubsystem>();
+		FString Error;
+		if (!TestTrue(TEXT("Mission script starts for the monitor autopilot view"),
+			Control && Control->StartMissionScript(*Ship,TEXT("WAIT 600"),Error)))
+		{
+			AddInfo(Error);
+		}
+		return true;
+	});
+	Scenario->AddStep(TEXT("verify S14 telemetry fields, export flush and recent flight events"),[this,StartWall=0.0](ACosmPlayerController& PC) mutable
+	{
+		UWorld& World = *PC.GetWorld();
+		UCosmMonitorSubsystem* Monitor = World.GetSubsystem<UCosmMonitorSubsystem>();
+		UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(&PC);
+		if (!Monitor || !Telemetry) { return true; }
+		const bool bScriptEvent = Monitor->View.RecentEvents.ContainsByPredicate([](const FCosmMonitorEvent& Ev)
+		{
+			return Ev.Kind==TEXT("SCRIPT");
+		});
+		if (!bScriptEvent || !Monitor->View.AutopilotProgram.Contains(TEXT("MISSION")) || !Monitor->View.bAutopilotOwns)
+		{
+			if (StartWall == 0.0) { StartWall = FPlatformTime::Seconds(); }
+			if (FPlatformTime::Seconds() - StartWall > 10.0)
+			{
+				AddError(TEXT("Timed out waiting for the mission script in the monitor telemetry view"));
+				AddInfo(FString::Printf(TEXT("mview kind=%s phase=%s program=%s owns=%d events=%d telemetryEvents=%d viewEpoch=%.2f ut=%.2f"),
+					*Monitor->View.TaskKind, *Monitor->View.TaskPhase, *Monitor->View.AutopilotProgram,
+					Monitor->View.bAutopilotOwns ? 1 : 0, Monitor->View.RecentEvents.Num(), Telemetry->GetEvents().Num(),
+					Monitor->View.Epoch, World.GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime()));
+				for (const FCosmMonitorEvent& Ev : Monitor->View.RecentEvents)
+				{
+					AddInfo(FString::Printf(TEXT("view event %s %s %s"), *Ev.Kind, *Ev.Vessel, *Ev.Detail));
+				}
+				const TArray<FCosmTelemetryEvent>& AllEvents = Telemetry->GetEvents();
+				for (int32 I = FMath::Max(0, AllEvents.Num() - 6); I < AllEvents.Num(); ++I)
+				{
+					AddInfo(FString::Printf(TEXT("tele event %s %s %s"), *AllEvents[I].KindText, *AllEvents[I].VesselName, *AllEvents[I].Detail));
+				}
+				return true;
+			}
+			return false;
+		}
+		TestTrue(TEXT("Telemetry snapshot valid"),Monitor->View.bTelemetryValid);
+		TestEqual(TEXT("Task kind follows the running mission"),Monitor->View.TaskKind,FString(TEXT("MISSION SCRIPT")));
+		TestTrue(TEXT("Task phase populated"),!Monitor->View.TaskPhase.IsEmpty());
+		TestTrue(TEXT("Autopilot program mirrors the script"),Monitor->View.AutopilotProgram.Contains(TEXT("MISSION"))
+			&& Monitor->View.bAutopilotOwns);
+		TestTrue(TEXT("Visualization state mirrored"),Monitor->View.VizPanelsOpen==2
+			&& Monitor->View.VizPanelsText.Contains(TEXT("VESSEL"))
+			&& Monitor->View.VizPanelsText.Contains(TEXT("ORBIT")) && Monitor->View.bVizHubOpen);
+		TestTrue(TEXT("Auto export state mirrored"),Monitor->View.bTelemetryExportOn
+			&& !Monitor->View.ExportFile.IsEmpty() && Monitor->View.ExportedSamples>0);
+		TestTrue(TEXT("Recent flight events include SCRIPT"),Monitor->View.RecentEvents.Num()>=1
+			&& Monitor->View.RecentEvents.ContainsByPredicate([](const FCosmMonitorEvent& Ev)
+			{
+				return Ev.Kind==TEXT("SCRIPT") && !Ev.Vessel.IsEmpty() && !Ev.Detail.IsEmpty();
+			}));
+		TestTrue(TEXT("Resource/load summary finite"),Monitor->View.HeatLimitK>0.0
+			&& FMath::IsFinite(Monitor->View.MaxJointUtilization) && FMath::IsFinite(Monitor->View.TotalDeltaVMps));
+		Monitor->FlushTelemetryExport();
+		TestTrue(TEXT("Flush telemetry export action reports rows"),Monitor->Message.Contains(TEXT("Flushed telemetry export"))
+			&& Telemetry->GetExportedSampleRows()>0);
+		FString LiveJson;
+		const FString LivePath = FPaths::ProjectSavedDir() / TEXT("Telemetry")
+			/ FString::Printf(TEXT("live-%u.json"),FPlatformProcess::GetCurrentProcessId());
+		TestTrue(TEXT("Monitor live JSON readable"),FFileHelper::LoadFileToString(LiveJson,*LivePath));
+		TestTrue(TEXT("Live JSON carries S14 telemetry fields"),LiveJson.Contains(TEXT("\"task_kind\""))
+			&& LiveJson.Contains(TEXT("\"autopilot_program\"")) && LiveJson.Contains(TEXT("\"viz_panels_open\""))
+			&& LiveJson.Contains(TEXT("\"viz_panels\"")) && LiveJson.Contains(TEXT("\"telemetry_export_file\""))
+			&& LiveJson.Contains(TEXT("\"alarms\"")) && LiveJson.Contains(TEXT("\"recent_events\"")));
+		PC.VizCancelAutopilot();
+		PC.CloseVisualizationPanel(ECosmVizPanel::Vessel);
+		PC.CloseVisualizationPanel(ECosmVizPanel::Orbit);
+		if (PC.IsVisualizationHubOpen()) { Monitor->ToggleVisualizationHub(); }
+		Monitor->Toggle();
+		return true;
+	},60.0);
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMonitorLiveTest,"CosmFoundry.Monitor.Live",CosmGameplayTest::GameplayFlags)
 bool FCosmMonitorLiveTest::RunTest(const FString&)
 {
@@ -193,13 +345,39 @@ bool FCosmMonitorLiveTest::RunTest(const FString&)
 		TestTrue(TEXT("Live frame time"), M->View.Ms>0 && M->View.Peak>0 && M->View.Ram>0);
 		TestTrue(TEXT("Native event drives objective"),M->Runtime.Tasks[2].Status==CosmObjectives::EStatus::Complete);
 		TestTrue(TEXT("Real activity"),M->View.Modules[CosmLive::Vessel]>0);
+		TestTrue(TEXT("S14 telemetry summary populated"), !M->View.TaskKind.IsEmpty()
+			&& !M->View.AutopilotProgram.IsEmpty() && !M->View.ExportFile.IsEmpty() && FMath::IsFinite(M->View.HeatLimitK));
 		if (FApp::CanEverRender()) { FScreenshotRequest::RequestScreenshot(TEXT("FlightMonitor"),true,false); }
+		// Exercise the S14 monitor actions: one visualization window + the F2 hub.
+		PC.OpenVisualizationPanel(ECosmVizPanel::Vessel);
+		M->ToggleVisualizationHub();
 		return true;
 	});
-	Scenario->AddStep(TEXT("finish and export"),[this,Frames=0](ACosmPlayerController& PC) mutable
+	Scenario->AddStep(TEXT("finish and export"),[this,Frames=0,Retries=0](ACosmPlayerController& PC) mutable
 	{
-		if (++Frames<10) { return false; }
 		auto* M=PC.GetWorld()->GetSubsystem<UCosmMonitorSubsystem>();
+		if (M->History.Num()<8 || !M->View.bVizHubOpen || M->View.VizPanelsOpen<1)
+		{
+			if (++Retries>900) { AddError(TEXT("Timed out waiting for the S14 monitor telemetry view")); return true; }
+			return false;
+		}
+		if (++Frames<10) { return false; }
+		TestTrue(TEXT("Visualization hub state mirrored"), M->View.bVizHubOpen && M->View.VizPanelsOpen==1
+			&& M->View.VizPanelsText.Contains(TEXT("VESSEL")));
+		TestTrue(TEXT("Vessel resources mirrored"), M->View.HeatLimitK>0.0 && M->View.TotalDeltaVMps>=0.0
+			&& FMath::IsFinite(M->View.MaxJointUtilization) && FMath::IsFinite(M->View.NetPowerECPerSec));
+		TestTrue(TEXT("Auto export state mirrored"), M->View.bTelemetryExportOn && M->View.ExportedSamples>0);
+		M->FlushTelemetryExport();
+		TestTrue(TEXT("Flush telemetry action reports export"), M->Message.Contains(TEXT("Flushed telemetry export")));
+		FString LiveJson;
+		const FString LivePath = FPaths::ProjectSavedDir() / TEXT("Telemetry")
+			/ FString::Printf(TEXT("live-%u.json"), FPlatformProcess::GetCurrentProcessId());
+		TestTrue(TEXT("Monitor live JSON readable"), FFileHelper::LoadFileToString(LiveJson, *LivePath));
+		TestTrue(TEXT("Live JSON carries S14 telemetry fields"), LiveJson.Contains(TEXT("\"task_kind\""))
+			&& LiveJson.Contains(TEXT("\"autopilot_program\"")) && LiveJson.Contains(TEXT("\"viz_panels_open\""))
+			&& LiveJson.Contains(TEXT("\"telemetry_export_file\"")) && LiveJson.Contains(TEXT("\"recent_events\"")));
+		PC.CloseVisualizationPanel(ECosmVizPanel::Vessel);
+		M->ToggleVisualizationHub();
 		const FString Id=M->CaptureId;
 		M->Record();
 		M->Toggle();

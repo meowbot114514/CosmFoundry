@@ -22,6 +22,10 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
+	uint64 GetStateVersionFor(AVessel* Vessel) const;
+	/** Bump the vessel's flight-state version after a plan/guidance/execution state change. */
+	uint64 BumpStateVersion(AVessel* Vessel);
+
 	FCosmVesselFlightState& EditState(AVessel* Vessel);
 	const FCosmVesselFlightState& ReadState(AVessel* Vessel) const;
 	static const FCosmVesselFlightState& EmptyState();

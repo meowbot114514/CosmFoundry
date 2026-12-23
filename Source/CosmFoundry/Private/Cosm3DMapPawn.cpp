@@ -40,6 +40,8 @@
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
 #include "CosmPlayerController.h"
+#include "CosmTelemetry.h"
+#include "CosmTelemetrySubsystem.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
 #include "CosmVesselSwarmRenderer.h"
@@ -1068,6 +1070,144 @@ bool ACosm3DMapPawn::HitTestVesselOrbitAtScreen(
 		PC, Elements, *Parent, Now + 5.0, OutNodeTimeSec, DistPx);
 }
 
+bool ACosm3DMapPawn::GetManeuverHandleScreen(APlayerController* PC, FCosmManeuverHandleScreen& Out) const
+{
+	Out = FCosmManeuverHandleScreen();
+	ACosmPlayerController* MapPC = Cast<ACosmPlayerController>(PC);
+	if (!bMapActive || !MapPC || !Camera || !SelectedSwarmId.IsNone())
+	{
+		return false;
+	}
+	if (const UWorld* World = GetWorld())
+	{
+		if (const UCosmVesselSimulationSubsystem* Swarm = World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+		{
+			if (Swarm->Num() > 512)
+			{
+				return false;
+			}
+		}
+	}
+	if (!MapPC->GetMapOverlayFlag(ECosmMapOverlay::ManeuverPreview))
+	{
+		return false;
+	}
+	FCosmManeuverNode Node;
+	if (!MapPC->GetSelectedManeuverNode(Node) || !Node.bValid)
+	{
+		return false;
+	}
+	const FCosmBodyInfo* Parent = FindBody(Node.ParentBody);
+	if (!Parent)
+	{
+		return false;
+	}
+	FMapPickProjection Projection;
+	if (!Projection.Read(*PC))
+	{
+		return false;
+	}
+	const double ToMapCm = MapScale * 100.0;
+	const FVector NodeWorld = BodyMapPos(*Parent) + Node.BasePosRelM * ToMapCm;
+	FVector2D Center;
+	if (!Projection.Project(*PC, NodeWorld, Center))
+	{
+		return false;
+	}
+	int32 ViewH = 900;
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	{
+		const FIntPoint Size = GEngine->GameViewport->Viewport->GetSizeXY();
+		if (Size.Y > 0)
+		{
+			ViewH = Size.Y;
+		}
+	}
+	const double FovDeg = Camera ? Camera->FieldOfView : 75.0;
+	const double DistCm = FMath::Max(FVector::Dist(Camera->GetComponentLocation(), NodeWorld), 1.0);
+	const double FovRad = FMath::DegreesToRadians(FMath::Clamp(FovDeg, 5.0, 170.0));
+	const double WorldCmPerPixel = 2.0 * DistCm * FMath::Tan(FovRad * 0.5) / ViewH;
+	const double MetersPerPixel = WorldCmPerPixel / (MapScale * 100.0);
+	const double HandleLenM = FMath::Max(MetersPerPixel * 68.0, 1.0);
+	const double OrbitRadiusM = FMath::Max(Node.BasePosRelM.Size(), 1.0);
+	const double OrbitalSpeedMps = FMath::Max(Node.BaseVelRelM.Size(), 1.0);
+	Out.bValid = true;
+	Out.NodeWorldCm = NodeWorld;
+	Out.Center = Center;
+	Out.HandleLengthM = HandleLenM;
+	Out.MpsPerPixel = CosmVisualizationMath::ManeuverHandleMpsPerPixel(
+		DistCm, ViewH, FovDeg, MapScale, OrbitRadiusM, OrbitalSpeedMps);
+	const FVector Axes[3] = { Node.Prograde.GetSafeNormal(), Node.Normal.GetSafeNormal(), Node.Radial.GetSafeNormal() };
+	const FVector2D Fallback[3] = { FVector2D(1.0, 0.0), FVector2D(0.55, -0.85), FVector2D(-0.65, -0.75) };
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		const FVector Dir = Axes[Axis].IsNearlyZero() ? FVector::ForwardVector : Axes[Axis];
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const int32 Index = Axis * 2 + Side;
+			const double Sign = Side == 0 ? 1.0 : -1.0;
+			const FVector HandleWorld = NodeWorld + Dir * (Sign * HandleLenM * ToMapCm);
+			Out.HandleWorldCm[Index] = HandleWorld;
+			FVector2D HandleScreen = Center + (Side == 0 ? 1.0 : -1.0) * Fallback[Axis] * 68.0;
+			FVector2D Dir2 = Fallback[Axis] * (Side == 0 ? 1.0 : -1.0);
+			FVector2D Projected;
+			if (Projection.Project(*PC, HandleWorld, Projected))
+			{
+				HandleScreen = Projected;
+				Dir2 = Projected - Center;
+				if (Dir2.SizeSquared() < 9.0)
+				{
+					Dir2 = Fallback[Axis] * (Side == 0 ? 1.0 : -1.0);
+				}
+			}
+			Out.Handle[Index] = HandleScreen;
+			Out.AxisDir[Index] = Dir2.GetSafeNormal();
+		}
+	}
+	return true;
+}
+
+bool ACosm3DMapPawn::HitTestManeuverHandleAtScreen(APlayerController* PC, int32& OutHandleIndex,
+	FVector2D& OutHandleScreen, FVector2D& OutAxisScreenDir, double& OutMpsPerPixel) const
+{
+	OutHandleIndex = INDEX_NONE;
+	OutHandleScreen = FVector2D::ZeroVector;
+	OutAxisScreenDir = FVector2D::ZeroVector;
+	OutMpsPerPixel = 0.0;
+	FCosmManeuverHandleScreen Gizmo;
+	if (!PC || !GetManeuverHandleScreen(PC, Gizmo) || !Gizmo.bValid)
+	{
+		return false;
+	}
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+	if (!PC->GetMousePosition(MouseX, MouseY))
+	{
+		return false;
+	}
+	const FVector2D Mouse(MouseX, MouseY);
+	double BestDistSq = FMath::Square(18.0);
+	int32 Best = INDEX_NONE;
+	for (int32 I = 0; I < 6; ++I)
+	{
+		const double DistSq = FVector2D::DistSquared(Gizmo.Handle[I], Mouse);
+		if (DistSq < BestDistSq)
+		{
+			BestDistSq = DistSq;
+			Best = I;
+		}
+	}
+	if (Best == INDEX_NONE)
+	{
+		return false;
+	}
+	OutHandleIndex = Best;
+	OutHandleScreen = Gizmo.Handle[Best];
+	OutAxisScreenDir = Gizmo.AxisDir[Best];
+	OutMpsPerPixel = Gizmo.MpsPerPixel;
+	return true;
+}
+
 bool ACosm3DMapPawn::HitTestManeuverOrbitAtScreen(
 	APlayerController* PC,
 	int32& OutStageIndex,
@@ -1442,13 +1582,15 @@ void ACosm3DMapPawn::DrawMap()
 	DrawSwarmOrbits();
 	DrawSignalLinks();
 	DrawVesselOrbits();
+	DrawVizOverlays();
 }
 
 void ACosm3DMapPawn::DrawTransferCandidates()
 {
 	ACosmPlayerController* PC = Cast<ACosmPlayerController>(GetController());
 	UWorld* World = GetWorld();
-	if (!PC || !World || !PC->HasTransferPlannerPreview())
+	if (!PC || !World || !PC->HasTransferPlannerPreview()
+		|| !PC->GetMapOverlayFlag(ECosmMapOverlay::TransferArcs))
 	{
 		return;
 	}
@@ -1670,7 +1812,11 @@ void ACosm3DMapPawn::DrawTransferCandidates()
 void ACosm3DMapPawn::DrawTransferPlan()
 {
 	ACosmPlayerController* PC = Cast<ACosmPlayerController>(GetController());
-	if (PC && PC->HasTransferPlannerPreview())
+	if (!PC || !PC->GetMapOverlayFlag(ECosmMapOverlay::TransferArcs))
+	{
+		return;
+	}
+	if (PC->HasTransferPlannerPreview())
 	{
 		// The planner draws every candidate arc (selected highlighted) with
 		// its own departure, SOI and arrival ghost markers.
@@ -1773,6 +1919,11 @@ void ACosm3DMapPawn::DrawManeuverNode()
 	ACosmPlayerController* PC = Cast<ACosmPlayerController>(GetController());
 	if (!PC)
 	{
+		return;
+	}
+	if (!PC->GetMapOverlayFlag(ECosmMapOverlay::ManeuverPreview))
+	{
+		HoveredManeuverHandle = -1;
 		return;
 	}
 	TArray<FCosmManeuverNode> Nodes;
@@ -1886,6 +2037,42 @@ void ACosm3DMapPawn::DrawManeuverNode()
 				Node.ProgradeMps, Node.NormalMps, Node.RadialMps),
 			nullptr, MarkerColor, MapDrawLifeTime,
 			true, bSelected ? 0.9f : (bNext ? 0.85f : 0.70f));
+
+		// KSP-style draggable P/N/R handles on the selected node.
+		if (bSelected)
+		{
+			FCosmManeuverHandleScreen Gizmo;
+			if (GetManeuverHandleScreen(PC, Gizmo) && Gizmo.bValid)
+			{
+				static const FColor AxisColors[3] = { FColor(90, 255, 130), FColor(200, 125, 255), FColor(90, 170, 255) };
+				for (int32 H = 0; H < 6; ++H)
+				{
+					const int32 Axis = H / 2;
+					const bool bHovered = H == HoveredManeuverHandle;
+					const FColor C = bHovered ? FColor(255, 255, 255) : AxisColors[Axis];
+					const float Width = bHovered ? 2.8f : 1.7f;
+					DrawMapLine(World, Gizmo.NodeWorldCm, Gizmo.HandleWorldCm[H], C, Width, true);
+					DrawDebugSphere(World, Gizmo.HandleWorldCm[H], GetMapPointSize() * (bHovered ? 1.8f : 1.2f),
+						10, C, false, MapDrawLifeTime, GMapDepth, GetMapLineThickness());
+					DrawDebugPoint(World, Gizmo.HandleWorldCm[H], GetMapPointSize() * (bHovered ? 1.5f : 1.0f),
+						C, false, MapDrawLifeTime, GMapDepth);
+				}
+				static const TCHAR* AxisNames[3] = { TEXT("PRO"), TEXT("NRM"), TEXT("RAD") };
+				const double Values[3] = { Node.ProgradeMps, Node.NormalMps, Node.RadialMps };
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					const FVector LabelPos = (Gizmo.NodeWorldCm + Gizmo.HandleWorldCm[Axis * 2]) * 0.5;
+					DrawDebugString(World, LabelPos,
+						FString::Printf(TEXT("%s %+.1f m/s"), AxisNames[Axis], Values[Axis]),
+						nullptr, AxisColors[Axis], MapDrawLifeTime, true, 0.78f);
+				}
+				if (HoveredManeuverHandle >= 0)
+				{
+					DrawDebugString(World, Gizmo.HandleWorldCm[HoveredManeuverHandle] + FVector(0.0, 0.0, 240.0),
+						TEXT("DRAG  (Shift fine)"), nullptr, FColor::White, MapDrawLifeTime, true, 0.70f);
+				}
+			}
+		}
 	}
 
 	if (GEngine)
@@ -1910,6 +2097,16 @@ void ACosm3DMapPawn::DrawVesselOrbits()
 {
 	UWorld* World = GetWorld();
 	const auto* Swarm = World->GetSubsystem<UCosmVesselSimulationSubsystem>();
+	ACosmPlayerController* MapPC = Cast<ACosmPlayerController>(GetController());
+	if (!MapPC || !MapPC->GetMapOverlayFlag(ECosmMapOverlay::VesselOrbits))
+	{
+		if (LiveOrbitLines)
+		{
+			LiveOrbitLines->SetLines(TArray<FCosmMapLine>());
+			LiveOrbitLines->SetVisibility(false);
+		}
+		return;
+	}
 	const double ToMapCm = MapScale * 100.0;
 	TArray<FCosmMapLine> Lines;
 	TArray<FVector> Points;
@@ -1992,6 +2189,152 @@ void ACosm3DMapPawn::DrawVesselOrbits()
 
 	LiveOrbitLines->SetVisibility(true);
 	LiveOrbitLines->SetLines(MoveTemp(Lines));
+}
+
+void ACosm3DMapPawn::DrawVizOverlays()
+{
+	UWorld* World = GetWorld();
+	ACosmPlayerController* PC = Cast<ACosmPlayerController>(GetController());
+	UCosmTelemetrySubsystem* Telemetry = World ? World->GetSubsystem<UCosmTelemetrySubsystem>() : nullptr;
+	if (!World || !PC || !Telemetry)
+	{
+		return;
+	}
+	const FCosmMapOverlayFlags Flags = PC->GetMapOverlayFlags();
+	AVessel* Ship = PC->GetVizVessel();
+	if (!Ship)
+	{
+		return;
+	}
+	const FCosmBodyInfo* Parent = FindBody(Ship->GetVelocityReferenceBody());
+	if (!Parent)
+	{
+		return;
+	}
+	const FCosmVisualizationSnapshot& Snap = Telemetry->GetSnapshot(*PC);
+	const double ToMapCm = MapScale * 100.0;
+	const FVector ParentMap = BodyMapPos(*Parent);
+
+	// Time cursor marker is always shown when the cursor is parked off "now"
+	// (independent of the optional overlay layers below).
+	if (Snap.Orbit.bHasCursorPos)
+	{
+		const FVector CursorMap = ParentMap + Snap.Orbit.CursorPosRelM * ToMapCm;
+		DrawDebugSphere(World, CursorMap, GetMapPointSize() * 1.4f, 12, FColor(255, 224, 96), false, MapDrawLifeTime, GMapDepth, GetMapLineThickness());
+		DrawDebugString(World, CursorMap + FVector(0.0, 0.0, 280.0),
+			FString::Printf(TEXT("TIME CURSOR T%+.1fs  ALT %s"), Snap.CursorRelSec,
+				*CosmDisplayUnits::FormatLength(Snap.Series.CursorAltitudeM, Snap.DisplayUnits, 1)),
+			nullptr, FColor(255, 232, 140), MapDrawLifeTime, true, 0.72f);
+	}
+	if (!Flags.bTrail && !Flags.bGroundTrack && !Flags.bSoiRings && !Flags.bTargetVectors && !Flags.bDockPorts)
+	{
+		return;
+	}
+
+	if (Flags.bTrail && Snap.Orbit.TrackPointsRelM.Num() > 1)
+	{
+		for (int32 I = 1; I < Snap.Orbit.TrackPointsRelM.Num(); ++I)
+		{
+			DrawMapLine(World, ParentMap + Snap.Orbit.TrackPointsRelM[I - 1] * ToMapCm,
+				ParentMap + Snap.Orbit.TrackPointsRelM[I] * ToMapCm, FColor(255, 200, 90), 1.8f);
+		}
+	}
+	if (Flags.bGroundTrack && Snap.Orbit.GroundPointsRelM.Num() > 1)
+	{
+		for (int32 I = 1; I < Snap.Orbit.GroundPointsRelM.Num(); ++I)
+		{
+			DrawMapLine(World, ParentMap + Snap.Orbit.GroundPointsRelM[I - 1] * ToMapCm,
+				ParentMap + Snap.Orbit.GroundPointsRelM[I] * ToMapCm, FColor(90, 230, 200), 1.8f, true);
+		}
+	}
+	if (Flags.bSoiRings)
+	{
+		auto DrawSoiRing = [&](const FCosmBodyInfo& Body)
+		{
+			if (Body.SOIRadiusM <= 0.0)
+			{
+				return;
+			}
+			const double RingCm = Body.SOIRadiusM * ToMapCm;
+			if (RingCm < 10.0 || RingCm > MaxDistanceCm * 6.0)
+			{
+				return;
+			}
+			const FVector Center = BodyMapPos(Body);
+			const int32 Segments = 64;
+			FVector Prev = Center + FVector(RingCm, 0.0, 0.0);
+			for (int32 I = 1; I <= Segments; ++I)
+			{
+				const double A = TwoPi * I / Segments;
+				const FVector P = Center + FVector(FMath::Cos(A) * RingCm, FMath::Sin(A) * RingCm, 0.0);
+				DrawMapLine(World, Prev, P, FColor(255, 196, 84), 1.2f, true);
+				Prev = P;
+			}
+		};
+		DrawSoiRing(*Parent);
+		const FCosmBodyHandle NavTarget = PC->GetNavigationTarget();
+		if (NavTarget.IsValid() && NavTarget.Handle != Parent->Handle.Handle)
+		{
+			if (const FCosmBodyInfo* Target = FindBody(NavTarget))
+			{
+				DrawSoiRing(*Target);
+			}
+		}
+	}
+	if (Flags.bTargetVectors && Snap.Rendezvous.bHasTarget)
+	{
+		FVector ShipRel, ShipVel;
+		if (Ship->GetBodyRelativeState(Parent->Handle, ShipRel, ShipVel))
+		{
+			const FVector ShipMap = ParentMap + ShipRel * ToMapCm;
+			const FVector TargetMap = ParentMap + Snap.Rendezvous.TargetRelM * ToMapCm;
+			DrawMapLine(World, ShipMap, TargetMap, FColor(255, 228, 110), 1.8f, true);
+			DrawDebugSphere(World, TargetMap, GetMapPointSize() * 1.5f, 12, FColor(255, 90, 80), false, MapDrawLifeTime, GMapDepth, GetMapLineThickness());
+			DrawDebugString(World, TargetMap + FVector(0.0, 0.0, 320.0),
+				FString::Printf(TEXT("TARGET %s  %.2f km"), *Snap.Rendezvous.TargetName, Snap.Rendezvous.RangeM / 1000.0),
+				nullptr, FColor(255, 140, 120), MapDrawLifeTime, true, 0.80f);
+			if (Snap.Rendezvous.bHasTca)
+			{
+				const FVector TcaV = ParentMap + Snap.Rendezvous.TcaVesselRelM * ToMapCm;
+				const FVector TcaT = ParentMap + Snap.Rendezvous.TcaTargetRelM * ToMapCm;
+				DrawMapLine(World, TcaV, TcaT, FColor(255, 150, 70), 1.4f, true);
+				DrawDebugSphere(World, TcaV, GetMapPointSize() * 1.2f, 10, FColor(255, 150, 70), false, MapDrawLifeTime, GMapDepth, GetMapLineThickness());
+				DrawDebugString(World, TcaV + FVector(0.0, 0.0, 300.0),
+					FString::Printf(TEXT("TCA %s  MISS %.3f km"), *FormatDurationShort(Snap.Rendezvous.TcaSec), Snap.Rendezvous.TcaMinRangeM / 1000.0),
+					nullptr, FColor(255, 170, 90), MapDrawLifeTime, true, 0.76f);
+			}
+		}
+	}
+	if (Flags.bDockPorts)
+	{
+		auto DrawPorts = [&](AVessel* Vessel, const FColor& Color, const FString& Label)
+		{
+			if (!IsValid(Vessel))
+			{
+				return;
+			}
+			FVector VRel, VVel;
+			if (!Vessel->GetBodyRelativeState(Parent->Handle, VRel, VVel))
+			{
+				return;
+			}
+			TArray<FCosmDockingPort> Ports;
+			Vessel->GetDockingPorts(Ports);
+			const FQuat Q = Vessel->GetActorQuat();
+			const double NormalLenCm = FMath::Max(OrbitDistanceCm * 0.06, GetMapPointSize() * 6.0);
+			for (const FCosmDockingPort& Port : Ports)
+			{
+				const FVector PosMap = ParentMap + (VRel + Q.RotateVector(Port.PositionLocalM)) * ToMapCm;
+				const FVector NormalMap = Q.RotateVector(Port.NormalLocal).GetSafeNormal();
+				DrawDebugSphere(World, PosMap, GetMapPointSize() * 1.1f, 10, Color, false, MapDrawLifeTime, GMapDepth, GetMapLineThickness());
+				DrawMapLine(World, PosMap, PosMap + NormalMap * NormalLenCm, Color, 1.6f, true);
+				DrawDebugString(World, PosMap + FVector(0.0, 0.0, 180.0),
+					FString::Printf(TEXT("%s PORT %s"), *Label, *Port.Size.ToString()), nullptr, Color, MapDrawLifeTime, true, 0.68f);
+			}
+		};
+		DrawPorts(Ship, FColor(255, 210, 90), TEXT("SHIP"));
+		DrawPorts(Snap.Rendezvous.TargetVessel.Get(), FColor(255, 110, 100), TEXT("TARGET"));
+	}
 }
 
 void ACosm3DMapPawn::UpdateBodySpheres()

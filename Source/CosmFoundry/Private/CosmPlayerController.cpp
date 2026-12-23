@@ -3,6 +3,7 @@
 #include "CosmCameraRigComponent.h"
 #include "CosmDevCommands.h"
 #include "CosmInputRouterComponent.h"
+#include "CosmMonitorSubsystem.h"
 #include "CosmPlayerDebugMessage.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmPlayMenuSubsystem.h"
@@ -27,7 +28,14 @@
 #include "SCosmOrbitOperations.h"
 #include "SCosmSurveyCruise.h"
 #include "SCosmTransferPlanner.h"
+#include "SCosmVisualizationWindows.h"
+#include "CosmTelemetrySubsystem.h"
 #include "CosmTransferPlanner.h"
+#include "HAL/FileManager.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -405,6 +413,7 @@ void ACosmPlayerController::BeginPlay()
 	{
 		RebuildVabPreview();
 	}
+	LoadVisualizationSettings();
 	CreateVirtualControlPanel();
 	CreateFlightHud();
 	CreateArchWindow();
@@ -670,7 +679,8 @@ void ACosmPlayerController::Tick(float DeltaTime)
 		const bool bPlacementActive = Build && Build->IsPlacing();
 		const bool bCanLook = !bPlacementActive && !bVirtualControlPanelOpen
 			&& !bColonyScreenOpen && !IsArchWindowPointerOver()
-			&& !IsTransferPlannerPointerOver();
+			&& !IsTransferPlannerPointerOver() && !IsVisualizationPointerOver()
+			&& !IsMonitorPointerOver();
 		if (bCanLook && bLookDown && !bSurfaceLookActive)
 		{
 			OnSurfaceLookPressed();
@@ -788,6 +798,7 @@ void ACosmPlayerController::Tick(float DeltaTime)
 	if (bMapMode)
 	{
 		UpdateMapDrag();
+		UpdateManeuverHandleHover();
 	}
 	else if (!IsSurveying() && !bEvaMode)
 	{
@@ -1484,7 +1495,8 @@ void ACosmPlayerController::OnLookUpInput(float Value)
 void ACosmPlayerController::OnSurfaceLookPressed()
 {
 	if (bVabMode || bMapMode || bSurfaceLookActive || bVirtualControlPanelOpen
-		|| IsArchWindowPointerOver() || IsTransferPlannerPointerOver())
+		|| IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsMonitorPointerOver())
 	{
 		return;
 	}
@@ -2776,6 +2788,8 @@ void ACosmPlayerController::OpenTransferPlanner(const FCosmBodyHandle& Target)
 		TransferPlannerError.Reset();
 		TransferCandidates.Reset();
 		TransferPlannerLastRefreshSec = -1000.0;
+		bPorkchopComputed = false;
+		PorkchopGrid = CosmPorkchop::FGrid();
 	}
 	if (!IsAutoTransferActive())
 	{
@@ -2888,6 +2902,8 @@ void ACosmPlayerController::SetTransferPlannerTarget(const FCosmBodyHandle& Targ
 		TransferPinnedKeys.Reset();
 		TransferPlannerError.Reset();
 		TransferCandidates.Reset();
+		bPorkchopComputed = false;
+		PorkchopGrid = CosmPorkchop::FGrid();
 	}
 	if (!IsAutoTransferActive())
 	{
@@ -2907,6 +2923,7 @@ void ACosmPlayerController::SetTransferSearchOptions(const FCosmTransferSearchOp
 	TransferSearchOptions.TofMaxFactor = FMath::Clamp(
 		TransferSearchOptions.TofMaxFactor, TransferSearchOptions.TofMinFactor + 0.1, 3.0);
 	TransferSearchOptions.BudgetReserveFraction = FMath::Clamp(TransferSearchOptions.BudgetReserveFraction, 0.0, 0.2);
+	TransferSearchOptions.TargetAltitudeM = FMath::Clamp(TransferSearchOptions.TargetAltitudeM, 0.0, 5000000.0);
 	ReplanTransfer();
 }
 
@@ -2998,12 +3015,28 @@ void ACosmPlayerController::RefreshTransferCandidates()
 	}
 	TransferPlannerLastRefreshSec = World->GetTimeSeconds();
 	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+	UCosmFlightControlSubsystem* Flight = World->GetSubsystem<UCosmFlightControlSubsystem>();
 	AVessel* Vessel = GetFlightVessel();
-	auto RecordFailure = [this](const FString& Message)
+	auto MarkExistingStale = [this]()
 	{
-		TransferCandidates.Reset();
-		TransferPlannerSelectedKey.Reset();
-		TransferPlannerHoveredKey.Reset();
+		for (FCosmTransferCandidate& Candidate : TransferCandidates)
+		{
+			Candidate.bStale = true;
+		}
+	};
+	auto RecordFailure = [this, &MarkExistingStale](const FString& Message)
+	{
+		// Prediction/planning failure keeps the last valid candidate list visible
+		// but marks it stale: it can still be inspected, never started.
+		if (!TransferCandidates.IsEmpty())
+		{
+			MarkExistingStale();
+		}
+		else
+		{
+			TransferPlannerSelectedKey.Reset();
+			TransferPlannerHoveredKey.Reset();
+		}
 		TransferPlannerError = Message;
 		TransferPlannerLastPlanMs = 0.0;
 		++TransferPlannerRevision;
@@ -3022,31 +3055,90 @@ void ACosmPlayerController::RefreshTransferCandidates()
 	TArray<FCosmTransferCandidate> NewCandidates;
 	FString Error;
 	const double StartSec = FPlatformTime::Seconds();
+	const uint64 SourceStateVersion = Flight ? Flight->GetStateVersionFor(Vessel) : 0;
+	const uint32 NextPlanVersion = FMath::Max(1u, TransferPlannerPlanVersion + 1u);
 	bTransferPlannerRefreshing = true;
 	const bool bOk = CosmTransferPlanner::GenerateTransferCandidates(
-		*Orbit, *Vessel, TransferPlannerTarget, TransferSearchOptions, NewCandidates, &Error);
+		*Orbit, *Vessel, TransferPlannerTarget, TransferSearchOptions, NewCandidates, &Error,
+		SourceStateVersion, NextPlanVersion);
 	bTransferPlannerRefreshing = false;
 	TransferPlannerLastPlanMs = (FPlatformTime::Seconds() - StartSec) * 1000.0;
 	++TransferPlannerRevision;
 	if (!bOk)
 	{
-		TransferCandidates.Reset();
-		TransferPlannerSelectedKey.Reset();
-		TransferPlannerHoveredKey.Reset();
-		TransferPlannerError = Error.IsEmpty() ? FString(TEXT("No valid transfer candidates")) : Error;
+		const FString Message = Error.IsEmpty() ? FString(TEXT("No valid transfer candidates")) : Error;
+		if (!TransferCandidates.IsEmpty())
+		{
+			MarkExistingStale();
+		}
+		else
+		{
+			TransferPlannerSelectedKey.Reset();
+			TransferPlannerHoveredKey.Reset();
+		}
+		TransferPlannerError = Message;
 		UE_LOG(LogTemp, Display,
-			TEXT("CosmPlanner: solve failed target=%d in %.1f ms error=%s"),
-			TransferPlannerTarget.Handle, TransferPlannerLastPlanMs, *TransferPlannerError);
+			TEXT("CosmPlanner: solve failed target=%d kept=%d stale=1 in %.1f ms error=%s"),
+			TransferPlannerTarget.Handle, TransferCandidates.Num(), TransferPlannerLastPlanMs, *TransferPlannerError);
 		return;
 	}
 	TransferPlannerError.Reset();
 	ReconcileTransferSelection(OldCandidates, NewCandidates);
 	TransferCandidates = MoveTemp(NewCandidates);
+	TransferPlannerPlanVersion = NextPlanVersion;
 	SyncTransferPlannerSelection();
 	UE_LOG(LogTemp, Verbose,
-		TEXT("CosmPlanner: solved target=%d candidates=%d selected=%s in %.1f ms"),
+		TEXT("CosmPlanner: solved target=%d candidates=%d selected=%s plan=%u state=%llu in %.1f ms"),
 		TransferPlannerTarget.Handle, TransferCandidates.Num(), *TransferPlannerSelectedKey,
+		TransferPlannerPlanVersion, static_cast<unsigned long long>(SourceStateVersion),
 		TransferPlannerLastPlanMs);
+}
+
+bool ACosmPlayerController::HasStaleTransferCandidates() const
+{
+	UWorld* World = GetWorld();
+	AVessel* Vessel = GetFlightVessel();
+	const UCosmFlightControlSubsystem* Flight = World ? World->GetSubsystem<UCosmFlightControlSubsystem>() : nullptr;
+	const uint64 CurrentStateVersion = (Flight && Vessel) ? Flight->GetStateVersionFor(Vessel) : 0;
+	for (const FCosmTransferCandidate& Candidate : TransferCandidates)
+	{
+		if (CosmTransferCandidates::IsStale(Candidate, CurrentStateVersion))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool ACosmPlayerController::UpdateTransferCandidateValidity()
+{
+	if (TransferCandidates.IsEmpty())
+	{
+		return false;
+	}
+	UWorld* World = GetWorld();
+	AVessel* Vessel = GetFlightVessel();
+	if (!World || !Vessel)
+	{
+		return false;
+	}
+	const UCosmFlightControlSubsystem* Flight = World->GetSubsystem<UCosmFlightControlSubsystem>();
+	const uint64 CurrentStateVersion = Flight ? Flight->GetStateVersionFor(Vessel) : 0;
+	bool bChanged = false;
+	for (FCosmTransferCandidate& Candidate : TransferCandidates)
+	{
+		const bool bStale = CosmTransferCandidates::IsStale(Candidate, CurrentStateVersion);
+		if (Candidate.bStale != bStale)
+		{
+			Candidate.bStale = bStale;
+			bChanged = true;
+		}
+	}
+	if (bChanged)
+	{
+		++TransferPlannerRevision;
+	}
+	return bChanged;
 }
 
 void ACosmPlayerController::TickTransferPlanner(float DeltaSeconds)
@@ -3061,6 +3153,7 @@ void ACosmPlayerController::TickTransferPlanner(float DeltaSeconds)
 	{
 		return;
 	}
+	UpdateTransferCandidateValidity();
 	const double RealNow = World->GetTimeSeconds();
 	if (TransferPlannerLastRefreshSec < 0.0)
 	{
@@ -3159,7 +3252,7 @@ void ACosmPlayerController::SyncTransferPlannerSelection()
 		return;
 	}
 	const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
-	if (!Selected || Selected->LegPlans.IsEmpty() || !Selected->LegPlans[0].bValid)
+	if (!Selected || Selected->bStale || Selected->LegPlans.IsEmpty() || !Selected->LegPlans[0].bValid)
 	{
 		return;
 	}
@@ -3191,15 +3284,15 @@ bool ACosmPlayerController::StartSelectedTransferCandidate()
 		CosmShowMessage(TEXT("TRANSFER PLANNER: an automatic transfer is already running - abort it first"), FColor::Orange);
 		return false;
 	}
-	if (UWorld* World = GetWorld())
+	UpdateTransferCandidateValidity();
+	UWorld* World = GetWorld();
+	if (World && (HasStaleTransferCandidates()
+		|| (TransferPlannerTarget.IsValid() && World->GetTimeSeconds() - TransferPlannerLastRefreshSec > 0.25)))
 	{
-		if (TransferPlannerTarget.IsValid()
-			&& World->GetTimeSeconds() - TransferPlannerLastRefreshSec > 0.25)
-		{
-			// Re-solve right before arming so the selected departure epoch is not
-			// stale after an idle stretch or a long coast.
-			RefreshTransferCandidates();
-		}
+		// Re-solve right before arming: either the flight state version moved on
+		// or the selected departure epoch may be stale after an idle stretch.
+		RefreshTransferCandidates();
+		UpdateTransferCandidateValidity();
 	}
 	const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
 	if (!Selected)
@@ -3207,6 +3300,13 @@ bool ACosmPlayerController::StartSelectedTransferCandidate()
 		CosmShowMessage(TransferPlannerError.IsEmpty()
 			? FString(TEXT("TRANSFER PLANNER: select a candidate first"))
 			: FString::Printf(TEXT("TRANSFER PLANNER: %s"), *TransferPlannerError), FColor::Orange);
+		return false;
+	}
+	if (Selected->bStale)
+	{
+		CosmShowMessage(TransferPlannerError.IsEmpty()
+			? FString(TEXT("TRANSFER PLANNER: candidate is stale - press REPLAN"))
+			: FString::Printf(TEXT("TRANSFER PLANNER: %s - press REPLAN"), *TransferPlannerError), FColor::Orange);
 		return false;
 	}
 	if (!Selected->bExecutable)
@@ -3274,10 +3374,18 @@ void ACosmPlayerController::WarpToSelectedTransferWindow()
 	UWorld* World = GetWorld();
 	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
 	AVessel* Vessel = GetFlightVessel();
-	const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
-	if (!Time || !Vessel || !Selected || Selected->LegPlans.IsEmpty() || !Selected->LegPlans[0].bValid)
+	UpdateTransferCandidateValidity();
+	if (World && HasStaleTransferCandidates())
 	{
-		CosmShowMessage(TEXT("TRANSFER PLANNER: select an executable candidate first"), FColor::Orange);
+		RefreshTransferCandidates();
+		UpdateTransferCandidateValidity();
+	}
+	const FCosmTransferCandidate* Selected = GetSelectedTransferCandidate();
+	if (!Time || !Vessel || !Selected || Selected->bStale || Selected->LegPlans.IsEmpty() || !Selected->LegPlans[0].bValid)
+	{
+		CosmShowMessage(HasStaleTransferCandidates()
+			? FString(TEXT("TRANSFER PLANNER: candidate is stale - press REPLAN"))
+			: FString(TEXT("TRANSFER PLANNER: select an executable candidate first")), FColor::Orange);
 		return;
 	}
 	if (IsAutoTransferActive() || GetFlightState().bNodeBurnActive)
@@ -3303,6 +3411,265 @@ void ACosmPlayerController::WarpToSelectedTransferWindow()
 		FString::Printf(TEXT("WARPING TO TRANSFER WINDOW  T-%s  (%s)"),
 			*CosmTransferPlanner::FormatDuration(RemainingSec), *Selected->CaptureModeLabel),
 		FColor(210, 160, 255));
+}
+
+void ACosmPlayerController::SetPorkchopOptions(const CosmPorkchop::FOptions& Options)
+{
+	PorkchopOptions = Options;
+	PorkchopOptions.DepartureSamples = FMath::Clamp(Options.DepartureSamples, 6, 64);
+	PorkchopOptions.TofSamples = FMath::Clamp(Options.TofSamples, 4, 32);
+	PorkchopOptions.DepartureSpanSec = FMath::Clamp(Options.DepartureSpanSec, 7.0 * 86400.0, 720.0 * 86400.0);
+	PorkchopOptions.TofMinFactor = FMath::Clamp(Options.TofMinFactor, 0.25, 2.0);
+	PorkchopOptions.TofMaxFactor = FMath::Clamp(
+		FMath::Max(Options.TofMaxFactor, PorkchopOptions.TofMinFactor + 0.1), 0.4, 4.0);
+	PorkchopOptions.MaxComputeMs = FMath::Clamp(Options.MaxComputeMs, 10.0, 5000.0);
+	bPorkchopComputed = false;
+	PorkchopGrid = CosmPorkchop::FGrid();
+}
+
+void ACosmPlayerController::ComputePorkchop()
+{
+	COSM_ARCH_SCOPE_CAT(TEXT("ComputePorkchop"), TEXT("Planner"));
+	UWorld* World = GetWorld();
+	UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	AVessel* Vessel = GetFlightVessel();
+	PorkchopGrid = CosmPorkchop::FGrid();
+	PorkchopGrid.ObjectiveLabel = CosmPorkchop::DefaultObjectiveLabel();
+	bPorkchopCancelRequested = false;
+	if (!World || !Orbit || !Vessel || !TransferPlannerTarget.IsValid())
+	{
+		PorkchopGrid.Error = TEXT("PORKCHOP: open the planner on a valid target first");
+		bPorkchopComputed = true;
+		return;
+	}
+	PorkchopGrid = CosmPorkchop::Compute(*Orbit, *Vessel, TransferPlannerTarget, PorkchopOptions,
+		[this]() { return bPorkchopCancelRequested; });
+	bPorkchopComputed = true;
+	UE_LOG(LogTemp, Display,
+		TEXT("CosmPorkchop: target=%d valid=%d cells=%d/%d best=%.0f m/s depT+=%.0f tof=%.0f in %.1f ms%s%s"),
+		TransferPlannerTarget.Handle, PorkchopGrid.bValid ? 1 : 0, PorkchopGrid.ValidCells, PorkchopGrid.ComputedCells,
+		PorkchopGrid.BestTotalDeltaVMps, PorkchopGrid.BestDepartureSec - PorkchopGrid.NowSec, PorkchopGrid.BestTofSec,
+		PorkchopGrid.ComputeMs, PorkchopGrid.bCancelled ? TEXT(" CANCELLED") : TEXT(""),
+		PorkchopGrid.Error.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" error=%s"), *PorkchopGrid.Error));
+}
+
+void ACosmPlayerController::CosmExportPlan()
+{
+	FString Path;
+	if (ExportPlanningReport(Path))
+	{
+		CosmShowMessage(FString::Printf(TEXT("PLAN EXPORT: %s"), *Path), FColor(120, 235, 180));
+	}
+	else
+	{
+		CosmShowMessage(TEXT("PLAN EXPORT failed (see log)"), FColor::Orange);
+	}
+}
+
+bool ACosmPlayerController::ExportPlanningReport(FString& OutPath) const
+{
+	UWorld* World = GetWorld();
+	const AVessel* Vessel = GetFlightVessel();
+	const UWorld* ConstWorld = World;
+	const UCosmFlightControlSubsystem* Flight = World ? World->GetSubsystem<UCosmFlightControlSubsystem>() : nullptr;
+	const UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(this);
+	FCosmVisualizationSnapshot Snap;
+	if (Telemetry)
+	{
+		Snap = Telemetry->BuildSnapshot(*const_cast<ACosmPlayerController*>(this));
+	}
+	auto Esc = [](const FString& In)
+	{
+		FString Out = In;
+		Out.ReplaceInline(TEXT("\\"), TEXT("\\\\"));
+		Out.ReplaceInline(TEXT("\""), TEXT("\\\""));
+		Out.ReplaceInline(TEXT("\r"), TEXT(" "));
+		Out.ReplaceInline(TEXT("\n"), TEXT("\\n"));
+		Out.ReplaceInline(TEXT("\t"), TEXT(" "));
+		return Out;
+	};
+	const uint64 StateVersion = (Flight && Vessel) ? Flight->GetStateVersionFor(const_cast<AVessel*>(Vessel)) : 0;
+	TArray<FString> L;
+	auto KVString = [&L, &Esc](const TCHAR* Key, const FString& Value, const TCHAR* Indent, bool bComma = true)
+	{
+		L.Add(FString::Printf(TEXT("%s\"%s\": \"%s\"%s"), Indent, Key, *Esc(Value), bComma ? TEXT(",") : TEXT("")));
+	};
+	auto KVNumber = [&L](const TCHAR* Key, double Value, const TCHAR* Indent, bool bComma = true)
+	{
+		L.Add(FString::Printf(TEXT("%s\"%s\": %.6f%s"), Indent, Key, FMath::IsFinite(Value) ? Value : 0.0, bComma ? TEXT(",") : TEXT("")));
+	};
+	auto KVBool = [&L](const TCHAR* Key, bool bValue, const TCHAR* Indent, bool bComma = true)
+	{
+		L.Add(FString::Printf(TEXT("%s\"%s\": %s%s"), Indent, Key, bValue ? TEXT("true") : TEXT("false"), bComma ? TEXT(",") : TEXT("")));
+	};
+	L.Add(TEXT("{"));
+	KVNumber(TEXT("schema"), 1.0, TEXT("  "));
+	KVNumber(TEXT("contract_schema"), 1.0, TEXT("  "));
+	KVString(TEXT("model_version"), CosmFlightContracts::ModelVersion(), TEXT("  "));
+	KVNumber(TEXT("generated_unix"), static_cast<double>(FDateTime::UtcNow().ToUnixTimestamp()), TEXT("  "));
+	KVString(TEXT("vessel"), Vessel ? Vessel->GetName() : FString(), TEXT("  "));
+	KVString(TEXT("target"), GetTransferPlannerTargetName(), TEXT("  "));
+	KVNumber(TEXT("state_version"), static_cast<double>(StateVersion), TEXT("  "));
+	KVString(TEXT("vessel_summary"), GetTransferPlannerVesselSummary(), TEXT("  "));
+	KVString(TEXT("route_summary"), GetTransferPlannerRouteSummary(), TEXT("  "));
+
+	// Planning options.
+	const FCosmTransferSearchOptions& Opt = GetTransferSearchOptions();
+	L.Add(TEXT("  \"planning_options\": {"));
+	KVNumber(TEXT("window_count"), Opt.WindowCount, TEXT("    "));
+	KVNumber(TEXT("tof_samples"), Opt.TofSamples, TEXT("    "));
+	KVNumber(TEXT("max_candidates"), Opt.MaxCandidates, TEXT("    "));
+	KVNumber(TEXT("tof_min_factor"), Opt.TofMinFactor, TEXT("    "));
+	KVNumber(TEXT("tof_max_factor"), Opt.TofMaxFactor, TEXT("    "));
+	KVNumber(TEXT("target_altitude_m"), Opt.TargetAltitudeM, TEXT("    "));
+	KVNumber(TEXT("budget_reserve_fraction"), Opt.BudgetReserveFraction, TEXT("    "));
+	KVBool(TEXT("lambert_scan"), Opt.bIncludeLambert, TEXT("    "));
+	KVBool(TEXT("long_way"), Opt.bIncludeLongWay, TEXT("    "));
+	KVBool(TEXT("capture_variants"), Opt.bIncludeCaptureVariants, TEXT("    "));
+	KVNumber(TEXT("last_solve_ms"), GetTransferPlannerLastPlanMs(), TEXT("    "));
+	KVNumber(TEXT("plan_version"), static_cast<double>(GetTransferPlannerPlanVersion()), TEXT("    "));
+	KVNumber(TEXT("objective_wait_weight_mps_per_hour"), 0.02, TEXT("    "));
+	KVString(TEXT("objective_definition"), TEXT("score = total_dv_mps + 0.02 m/s per hour of launch wait; tie-break prefers circular arrivals"), TEXT("    "));
+	KVBool(TEXT("stale"), HasStaleTransferCandidates(), TEXT("    "));
+	KVString(TEXT("error"), GetTransferPlannerError(), TEXT("    "), false);
+	L.Add(TEXT("  },"));
+
+	// Candidates (comparison table export).
+	const TArray<FCosmTransferCandidate>& Candidates = GetTransferCandidates();
+	L.Add(TEXT("  \"candidates\": ["));
+	for (int32 Index = 0; Index < Candidates.Num(); ++Index)
+	{
+		const FCosmTransferCandidate& C = Candidates[Index];
+		L.Add(TEXT("    {"));
+		KVString(TEXT("plan_id"), C.PlanId.IsEmpty() ? C.Key : C.PlanId, TEXT("      "));
+		KVString(TEXT("key"), C.Key, TEXT("      "));
+		KVNumber(TEXT("plan_version"), static_cast<double>(C.PlanVersion), TEXT("      "));
+		KVNumber(TEXT("source_state_version"), static_cast<double>(C.SourceStateVersion), TEXT("      "));
+		KVBool(TEXT("stale"), C.bStale, TEXT("      "));
+		KVBool(TEXT("executable"), C.bExecutable, TEXT("      "));
+		KVBool(TEXT("recommended"), C.bRecommended, TEXT("      "));
+		KVString(TEXT("feasibility"), FString::FromInt(static_cast<int32>(C.Feasibility)), TEXT("      "));
+		KVString(TEXT("kind"), FString::FromInt(static_cast<int32>(C.Kind)), TEXT("      "));
+		KVString(TEXT("capture_mode"), FString::FromInt(static_cast<int32>(C.CaptureMode)), TEXT("      "));
+		KVString(TEXT("capture_mode_label"), C.CaptureModeLabel, TEXT("      "));
+		KVString(TEXT("source"), C.Source, TEXT("      "));
+		KVString(TEXT("route_summary"), C.RouteSummary, TEXT("      "));
+		KVNumber(TEXT("total_dv_mps"), C.TotalDeltaVMps, TEXT("      "));
+		KVNumber(TEXT("departure_dv_mps"), C.DepartureDeltaVMps, TEXT("      "));
+		KVNumber(TEXT("capture_dv_mps"), C.CaptureDeltaVMps, TEXT("      "));
+		KVNumber(TEXT("circularize_dv_mps"), C.CircularizeDeltaVMps, TEXT("      "));
+		KVNumber(TEXT("available_dv_mps"), C.AvailableDeltaVMps, TEXT("      "));
+		KVNumber(TEXT("margin_fraction"), C.MarginFraction, TEXT("      "));
+		KVNumber(TEXT("departure_sec"), C.DepartureTimeSec, TEXT("      "));
+		KVNumber(TEXT("arrival_sec"), C.ArrivalTimeSec, TEXT("      "));
+		KVNumber(TEXT("tof_sec"), C.TransferDurationSec, TEXT("      "));
+		KVNumber(TEXT("arrival_pe_m"), C.ArrivalPeriapsisM, TEXT("      "));
+		KVNumber(TEXT("arrival_ap_m"), C.ArrivalApoapsisM, TEXT("      "));
+		KVNumber(TEXT("arrival_ecc"), C.ArrivalEccentricity, TEXT("      "));
+		KVNumber(TEXT("burn_count"), C.BurnCount, TEXT("      "));
+		KVString(TEXT("tags"), FString::Join(C.Tags, TEXT(",")), TEXT("      "));
+		KVString(TEXT("warnings"), FString::Join(C.Warnings, TEXT(" | ")), TEXT("      "), false);
+		L.Add(Index + 1 < Candidates.Num() ? TEXT("    },") : TEXT("    }"));
+	}
+	L.Add(TEXT("  ],"));
+
+	// Uncertainty (from the live snapshot's Monte Carlo summary).
+	L.Add(TEXT("  \"uncertainty\": {"));
+	KVBool(TEXT("enabled"), Snap.Uncertainty.bEnabled, TEXT("    "));
+	KVNumber(TEXT("sample_count"), Snap.Uncertainty.SampleCount, TEXT("    "));
+	KVNumber(TEXT("confidence_level"), Snap.Uncertainty.ConfidenceLevel, TEXT("    "));
+	KVNumber(TEXT("seed"), Snap.Uncertainty.Seed, TEXT("    "));
+	KVNumber(TEXT("horizon_sec"), Snap.Uncertainty.HorizonSec, TEXT("    "));
+	KVNumber(TEXT("position_sigma_m"), Snap.Uncertainty.PositionSigmaM, TEXT("    "));
+	KVNumber(TEXT("velocity_sigma_mps"), Snap.Uncertainty.VelocitySigmaMps, TEXT("    "));
+	KVNumber(TEXT("envelope_radius_m"), Snap.Uncertainty.EnvelopeRadiusM.IsEmpty() ? 0.0 : Snap.Uncertainty.EnvelopeRadiusM.Last().Y, TEXT("    "));
+	KVString(TEXT("method"), Snap.Uncertainty.Method, TEXT("    "));
+	KVString(TEXT("model_assumption"), Snap.Uncertainty.ModelAssumption, TEXT("    "), false);
+	L.Add(TEXT("  },"));
+
+	// Execution report (plan vs actual deviations / event log).
+	L.Add(TEXT("  \"execution\": {"));
+	KVBool(TEXT("has_report"), Snap.bHasExecution, TEXT("    "));
+	KVString(TEXT("task_id"), Snap.Execution.TaskId, TEXT("    "));
+	KVNumber(TEXT("plan_version"), Snap.Execution.PlanVersion, TEXT("    "));
+	KVString(TEXT("state"), CosmFlightContracts::TaskStateName(Snap.Execution.ExecutionState), TEXT("    "));
+	KVNumber(TEXT("current_step"), Snap.Execution.CurrentStep, TEXT("    "));
+	KVNumber(TEXT("actual_state_version"), static_cast<double>(Snap.Execution.ActualStateVersion), TEXT("    "));
+	KVString(TEXT("commanded_control"), Snap.Execution.CommandedControl, TEXT("    "));
+	KVString(TEXT("constraint_status"), Snap.Execution.ConstraintStatus, TEXT("    "));
+	L.Add(TEXT("    \"deviations\": ["));
+	for (int32 Index = 0; Index < Snap.Execution.Deviations.Num(); ++Index)
+	{
+		const FCosmExecutionDeviation& D = Snap.Execution.Deviations[Index];
+		L.Add(TEXT("      {"));
+		KVString(TEXT("id"), D.Id, TEXT("        "));
+		KVNumber(TEXT("planned"), D.Planned, TEXT("        "));
+		KVNumber(TEXT("actual"), D.Actual, TEXT("        "));
+		KVString(TEXT("unit"), D.Unit, TEXT("        "));
+		KVNumber(TEXT("epoch_sec"), D.EpochSec, TEXT("        "), false);
+		L.Add(Index + 1 < Snap.Execution.Deviations.Num() ? TEXT("      },") : TEXT("      }"));
+	}
+	L.Add(TEXT("    ],"));
+	L.Add(TEXT("    \"events\": ["));
+	for (int32 Index = 0; Index < Snap.Execution.EventLog.Num(); ++Index)
+	{
+		const FCosmExecutionEvent& E = Snap.Execution.EventLog[Index];
+		L.Add(TEXT("      {"));
+		KVNumber(TEXT("epoch_sec"), E.EpochSec, TEXT("        "));
+		KVString(TEXT("kind"), E.Kind, TEXT("        "));
+		KVString(TEXT("text"), E.Text, TEXT("        "));
+		KVBool(TEXT("warning"), E.bWarning, TEXT("        "), false);
+		L.Add(Index + 1 < Snap.Execution.EventLog.Num() ? TEXT("      },") : TEXT("      }"));
+	}
+	L.Add(TEXT("    ]"));
+	L.Add(TEXT("  },"));
+
+	// Porkchop summary.
+	const CosmPorkchop::FGrid& Pork = GetPorkchopGrid();
+	L.Add(TEXT("  \"porkchop\": {"));
+	KVBool(TEXT("computed"), IsPorkchopComputed(), TEXT("    "));
+	KVBool(TEXT("valid"), Pork.bValid, TEXT("    "));
+	KVBool(TEXT("cancelled"), Pork.bCancelled, TEXT("    "));
+	KVString(TEXT("error"), Pork.Error, TEXT("    "));
+	KVString(TEXT("objective"), Pork.ObjectiveLabel, TEXT("    "));
+	KVString(TEXT("model_assumption"), Pork.ModelAssumption, TEXT("    "));
+	KVNumber(TEXT("departure_samples"), Pork.DepartureSamples, TEXT("    "));
+	KVNumber(TEXT("tof_samples"), Pork.TofSamples, TEXT("    "));
+	KVNumber(TEXT("computed_cells"), Pork.ComputedCells, TEXT("    "));
+	KVNumber(TEXT("valid_cells"), Pork.ValidCells, TEXT("    "));
+	KVNumber(TEXT("compute_ms"), Pork.ComputeMs, TEXT("    "));
+	KVNumber(TEXT("best_total_dv_mps"), Pork.BestTotalDeltaVMps, TEXT("    "));
+	KVNumber(TEXT("best_departure_sec"), Pork.BestDepartureSec, TEXT("    "));
+	KVNumber(TEXT("best_arrival_sec"), Pork.BestArrivalSec, TEXT("    "));
+	KVNumber(TEXT("best_tof_sec"), Pork.BestTofSec, TEXT("    "), false);
+	L.Add(TEXT("  },"));
+
+	// Decision explanation lines.
+	L.Add(TEXT("  \"explanation\": ["));
+	for (int32 Index = 0; Index < Snap.Nav.Explanation.Num(); ++Index)
+	{
+		L.Add(FString::Printf(TEXT("    \"%s\"%s"), *Esc(Snap.Nav.Explanation[Index]),
+			Index + 1 < Snap.Nav.Explanation.Num() ? TEXT(",") : TEXT("")));
+	}
+	L.Add(TEXT("  ],"));
+	KVString(TEXT("model_note"), TEXT("Planning export for external analysis; timestamps are universe seconds unless noted. SI units."), TEXT("  "), false);
+	L.Add(TEXT("}"));
+
+	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Telemetry") / TEXT("Plans"));
+	IFileManager::Get().MakeDirectory(*Dir, true);
+	const FString Stamp = FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S"));
+	OutPath = Dir / FString::Printf(TEXT("plan-%s-%s.json"), *Stamp, *FGuid::NewGuid().ToString().Left(6));
+	const bool bSaved = FFileHelper::SaveStringToFile(FString::Join(L, TEXT("\n")) + TEXT("\n"), *OutPath,
+		FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	if (!bSaved)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CosmPlanExport: failed to write %s"), *OutPath);
+		OutPath.Reset();
+	}
+	(void)ConstWorld;
+	UE_LOG(LogTemp, Display, TEXT("CosmPlanExport: %s candidates=%d state=%llu porkchop=%d"),
+		bSaved ? *OutPath : TEXT("FAILED"), Candidates.Num(), static_cast<unsigned long long>(StateVersion), IsPorkchopComputed() ? 1 : 0);
+	return bSaved;
 }
 
 FString ACosmPlayerController::GetTransferPlannerTargetName() const
@@ -5251,6 +5618,7 @@ void ACosmPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	RemoveArchWindow();
 	CloseTransferPlanner();
 	RemoveTransferPlannerWindow();
+	RemoveVisualizationWindows();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -5485,8 +5853,10 @@ void ACosmPlayerController::CreateVirtualLaunchButton()
 		.Padding(FMargin(0.0f, 0.0f, 44.0f, 44.0f))
 		.Visibility(TAttribute<EVisibility>::CreateLambda([this]()
 		{
+			// Hide the full-screen host from hit-testing so only the launch button
+			// captures clicks; otherwise surveying/walking would lose mouse input.
 			return ShouldShowVirtualLaunchButton()
-				? EVisibility::Visible : EVisibility::Collapsed;
+				? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 		}));
 
 	TSharedRef<SButton> Button = SNew(SButton)
@@ -5889,6 +6259,23 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 		MakeButton(TEXT("REENTRY"), [this]() { CosmReentryTest(20.0f); })
 	});
 
+	AddSection(TEXT("VISUALIZATION [F2]"));
+	AddRow({
+		MakeButton(TEXT("VESSEL"), [this]() { ToggleVisualizationPanel(ECosmVizPanel::Vessel); }),
+		MakeButton(TEXT("ORBIT"), [this]() { ToggleVisualizationPanel(ECosmVizPanel::Orbit); }),
+		MakeButton(TEXT("MANEUVER"), [this]() { ToggleVisualizationPanel(ECosmVizPanel::Maneuver); })
+	});
+	AddRow({
+		MakeButton(TEXT("NAV"), [this]() { ToggleVisualizationPanel(ECosmVizPanel::Nav); }),
+		MakeButton(TEXT("RENDEZVOUS"), [this]() { ToggleVisualizationPanel(ECosmVizPanel::Rendezvous); }),
+		MakeButton(TEXT("AUTOPILOT"), [this]() { ToggleVisualizationPanel(ECosmVizPanel::Autopilot); })
+	});
+	AddRow({
+		MakeButton(TEXT("VIZ HUB [F2]"), [this]() { ToggleVisualizationHub(); }),
+		MakeButton(TEXT("STEP"), [this]() { CycleManeuverStep(); }),
+		MakeButton(TEXT("CLOSE ALL"), [this]() { CloseAllVisualizationPanels(); })
+	});
+
 	AddSection(TEXT("VAB / TRANSFER"));
 	Content->AddSlot()
 		.AutoHeight()
@@ -6014,8 +6401,8 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 	AddRow({
 		MakeButton(TEXT("NODE"), [this]() { CreateManeuverNode(); }),
 		MakeButton(TEXT("NODE+"), [this]() { CosmAddNextNode(); }),
-		MakeButton(TEXT("T-"), [this]() { MoveManeuverNode(-0.125); }),
-		MakeButton(TEXT("T+"), [this]() { MoveManeuverNode(0.125); }),
+		MakeButton(TEXT("T-"), [this]() { MoveManeuverNodeByStep(-1.0); }),
+		MakeButton(TEXT("T+"), [this]() { MoveManeuverNodeByStep(1.0); }),
 		MakeButton(TEXT("CLEAR"), [this]() { ClearManeuverNode(); })
 	});
 	AddRow({
@@ -6034,14 +6421,14 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 		MakeButton(TEXT("STAGE+"), [this]() { CycleManeuverStage(1); })
 	});
 	AddRow({
-		MakeButton(TEXT("PRO-"), [this]() { AdjustManeuverNode(0, -50.0); }),
-		MakeButton(TEXT("PRO+"), [this]() { AdjustManeuverNode(0, 50.0); }),
-		MakeButton(TEXT("NRM-"), [this]() { AdjustManeuverNode(1, -50.0); }),
-		MakeButton(TEXT("NRM+"), [this]() { AdjustManeuverNode(1, 50.0); })
+		MakeButton(TEXT("PRO-"), [this]() { AdjustManeuverNodeByStep(0, -1.0); }),
+		MakeButton(TEXT("PRO+"), [this]() { AdjustManeuverNodeByStep(0, 1.0); }),
+		MakeButton(TEXT("NRM-"), [this]() { AdjustManeuverNodeByStep(1, -1.0); }),
+		MakeButton(TEXT("NRM+"), [this]() { AdjustManeuverNodeByStep(1, 1.0); })
 	});
 	AddRow({
-		MakeButton(TEXT("RAD-"), [this]() { AdjustManeuverNode(2, -50.0); }),
-		MakeButton(TEXT("RAD+"), [this]() { AdjustManeuverNode(2, 50.0); }),
+		MakeButton(TEXT("RAD-"), [this]() { AdjustManeuverNodeByStep(2, -1.0); }),
+		MakeButton(TEXT("RAD+"), [this]() { AdjustManeuverNodeByStep(2, 1.0); }),
 		MakeButton(TEXT("EXEC"), [this]() { ExecuteManeuverNode(); }),
 		MakeButton(TEXT("MAP"), [this]() { OnToggleOrbitMap(); })
 	});
@@ -6510,14 +6897,14 @@ void ACosmPlayerController::CreateFlightHud()
 			]
 		];
 	};
-	AddNodeButton(0, 0, TEXT("P-"), [this]() { AdjustManeuverNode(0, -50.0); });
-	AddNodeButton(0, 1, TEXT("P+"), [this]() { AdjustManeuverNode(0, 50.0); });
-	AddNodeButton(0, 2, TEXT("N-"), [this]() { AdjustManeuverNode(1, -50.0); });
-	AddNodeButton(0, 3, TEXT("N+"), [this]() { AdjustManeuverNode(1, 50.0); });
-	AddNodeButton(1, 0, TEXT("R-"), [this]() { AdjustManeuverNode(2, -50.0); });
-	AddNodeButton(1, 1, TEXT("R+"), [this]() { AdjustManeuverNode(2, 50.0); });
-	AddNodeButton(1, 2, TEXT("T-"), [this]() { MoveManeuverNode(-0.125); });
-	AddNodeButton(1, 3, TEXT("T+"), [this]() { MoveManeuverNode(0.125); });
+	AddNodeButton(0, 0, TEXT("P-"), [this]() { AdjustManeuverNodeByStep(0, -1.0); });
+	AddNodeButton(0, 1, TEXT("P+"), [this]() { AdjustManeuverNodeByStep(0, 1.0); });
+	AddNodeButton(0, 2, TEXT("N-"), [this]() { AdjustManeuverNodeByStep(1, -1.0); });
+	AddNodeButton(0, 3, TEXT("N+"), [this]() { AdjustManeuverNodeByStep(1, 1.0); });
+	AddNodeButton(1, 0, TEXT("R-"), [this]() { AdjustManeuverNodeByStep(2, -1.0); });
+	AddNodeButton(1, 1, TEXT("R+"), [this]() { AdjustManeuverNodeByStep(2, 1.0); });
+	AddNodeButton(1, 2, TEXT("T-"), [this]() { MoveManeuverNodeByStep(-1.0); });
+	AddNodeButton(1, 3, TEXT("T+"), [this]() { MoveManeuverNodeByStep(1.0); });
 	AddNodeButton(2, 0, TEXT("WARP"), [this]() { WarpToManeuverNode(); });
 	AddNodeButton(2, 1, TEXT("EXEC"), [this]() { ExecuteManeuverNode(); });
 	AddNodeButton(2, 2, TEXT("CLEAR"), [this]() { ClearManeuverNode(); });
@@ -6672,14 +7059,14 @@ FString ACosmPlayerController::GetActiveNodeDeltaSummary() const
 	}
 
 	return FString::Printf(
-		TEXT("EDIT %d/%d  T%s  dV %.0f m/s\nP %.0f  N %.0f  R %.0f%s  AUTO WARP %s%s%s"),
+		TEXT("EDIT %d/%d  T%s  dV %.0f m/s\nP %.0f  N %.0f  R %.0f%s  AUTO WARP %s%s%s\nSTEP %.1f m/s  (Shift x0.1  Ctrl x0.01)"),
 		GetFlightState().SelectedManeuverStage + 1, Count,
 		*CosmTransferPlanner::FormatDuration(FMath::Max(Remaining, 0.0)),
 		Node.DeltaVMps.Size(),
 		Node.ProgradeMps, Node.NormalMps, Node.RadialMps,
 		*Timing,
 		bNodeAutoWarp ? TEXT("ON") : TEXT("OFF"),
-		*State, *NextLine);
+		*State, *NextLine, GetManeuverStepMps() * GetManeuverFineModifierScale());
 }
 
 bool ACosmPlayerController::GetNodeBurnTiming(
@@ -6938,9 +7325,30 @@ void ACosmPlayerController::UpdateMapDrag()
 	{
 		return;
 	}
+	// KSP-style maneuver handle drag: consumed before camera rotation or orbit clicks.
+	if (bManeuverHandleDragging)
+	{
+		const TSet<FKey>& Pressed = FSlateApplication::Get().GetPressedMouseButtons();
+		const bool bLmbDown = Pressed.Contains(EKeys::LeftMouseButton) || IsInputKeyDown(EKeys::LeftMouseButton);
+		float MouseX = 0.0f;
+		float MouseY = 0.0f;
+		if (!bLmbDown)
+		{
+			EndManeuverHandleDrag(false);
+		}
+		else if (GetMousePosition(MouseX, MouseY))
+		{
+			UpdateManeuverHandleDrag(FVector2D(MouseX, MouseY));
+		}
+		bMapMouseDragging = false;
+		bMapClickPending = false;
+		bMapClickMoved = false;
+		return;
+	}
 	if (bVirtualControlPanelOpen
 		|| MapBodyMenu.IsValid() || MapVesselMenu.IsValid()
-		|| IsTransferPlannerPointerOver())
+		|| IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsArchWindowPointerOver() || IsMonitorPointerOver())
 	{
 		bMapMouseDragging = false;
 		bMapClickPending = false;
@@ -8110,32 +8518,32 @@ void ACosmPlayerController::OnDebugNodeExecute()
 
 void ACosmPlayerController::OnDebugNodeProgradePlus()
 {
-	AdjustManeuverNode(0, 50.0);
+	AdjustManeuverNodeByStep(0, 1.0);
 }
 
 void ACosmPlayerController::OnDebugNodeProgradeMinus()
 {
-	AdjustManeuverNode(0, -50.0);
+	AdjustManeuverNodeByStep(0, -1.0);
 }
 
 void ACosmPlayerController::OnDebugNodeNormalPlus()
 {
-	AdjustManeuverNode(1, 50.0);
+	AdjustManeuverNodeByStep(1, 1.0);
 }
 
 void ACosmPlayerController::OnDebugNodeNormalMinus()
 {
-	AdjustManeuverNode(1, -50.0);
+	AdjustManeuverNodeByStep(1, -1.0);
 }
 
 void ACosmPlayerController::OnDebugNodeTimePlus()
 {
-	MoveManeuverNode(0.125);
+	MoveManeuverNodeByStep(1.0);
 }
 
 void ACosmPlayerController::OnDebugNodeTimeMinus()
 {
-	MoveManeuverNode(-0.125);
+	MoveManeuverNodeByStep(-1.0);
 }
 
 void ACosmPlayerController::OnDebugPqsTest()
@@ -9487,6 +9895,15 @@ void ACosmPlayerController::TickColonyView()
 	{
 		return;
 	}
+	// F2 hub / visualization windows / planner / arch / monitor sit above or
+	// beside the colony view; never orbit or select the planet through them.
+	if (IsVisualizationPointerOver() || IsTransferPlannerPointerOver()
+		|| IsArchWindowPointerOver() || IsMonitorPointerOver())
+	{
+		bColonyMouseDown = false;
+		bColonyDragging = false;
+		return;
+	}
 	int32 ViewX = 0;
 	int32 ViewY = 0;
 	GetViewportSize(ViewX, ViewY);
@@ -9579,7 +9996,8 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 	COSM_ARCH_SCOPE_CAT(TEXT("HandleMapClickAtCursor"), TEXT("Map"));
 	if (!bMapMode || !MapPawn
 		|| MapBodyMenu.IsValid() || MapVesselMenu.IsValid()
-		|| IsTransferPlannerPointerOver())
+		|| IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsArchWindowPointerOver() || IsMonitorPointerOver())
 	{
 		return;
 	}
@@ -9740,7 +10158,8 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 
 void ACosmPlayerController::OnConfirmPlacement()
 {
-	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || bColonyScreenOpen)
+	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsMonitorPointerOver() || bColonyScreenOpen)
 	{
 		return;
 	}
@@ -9762,6 +10181,25 @@ void ACosmPlayerController::OnConfirmPlacement()
 			|| MapVesselMenu.IsValid() || bVirtualControlPanelOpen)
 		{
 			return;
+		}
+
+		// KSP-style maneuver handle: pressing on a handle starts a drag that
+		// retunes the selected node component; it must not arm a map click.
+		{
+			float MouseX = 0.0f;
+			float MouseY = 0.0f;
+			int32 HandleIndex = -1;
+			FVector2D HandleScreen = FVector2D::ZeroVector;
+			FVector2D AxisDir = FVector2D::ZeroVector;
+			double MpsPerPixel = 0.0;
+			if (GetMousePosition(MouseX, MouseY)
+				&& MapPawn->HitTestManeuverHandleAtScreen(this, HandleIndex, HandleScreen, AxisDir, MpsPerPixel)
+				&& BeginManeuverHandleDrag(HandleIndex, FVector2D(MouseX, MouseY), AxisDir, MpsPerPixel))
+			{
+				bMapClickPending = false;
+				bMapClickMoved = true;
+				return;
+			}
 		}
 
 		// Defer map selection until release. The same LMB may be the look
@@ -9792,7 +10230,8 @@ void ACosmPlayerController::OnConfirmPlacement()
 
 void ACosmPlayerController::OnCancelPlacement()
 {
-	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver())
+	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsMonitorPointerOver())
 	{
 		return;
 	}
@@ -11251,7 +11690,8 @@ void ACosmPlayerController::OnMapZoom(float Value)
 		ColonyViewPawn->ZoomBy(Value);
 		return;
 	}
-	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver())
+	if (IsArchWindowPointerOver() || IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
+		|| IsMonitorPointerOver())
 	{
 		return;
 	}
@@ -11337,6 +11777,7 @@ void ACosmPlayerController::OpenMapVesselPicker(
 	const double MenuX = FMath::Clamp(ScreenPos.X + 16.0, 8.0, FMath::Max(8.0, ViewportSize.X - Width - 24.0));
 	const double MenuY = FMath::Clamp(ScreenPos.Y + 16.0, 8.0, FMath::Max(8.0, ViewportSize.Y - ListHeight - 90.0));
 	TSharedRef<SConstraintCanvas> Canvas = SNew(SConstraintCanvas);
+	Canvas->SetVisibility(EVisibility::SelfHitTestInvisible);
 	Canvas->AddSlot().Anchors(FAnchors(0.0f)).Offset(FMargin(MenuX, MenuY, 0, 0)).AutoSize(true)
 	[
 		SNew(SBorder).Padding(12.0f).BorderBackgroundColor(FLinearColor(0.025f, 0.045f, 0.08f, 0.96f))
@@ -11410,6 +11851,7 @@ void ACosmPlayerController::OpenMapVesselMenu(
 		ScreenPos.Y + 16.0, 8.0, ViewportSize.Y - 190.0);
 
 	TSharedRef<SConstraintCanvas> Canvas = SNew(SConstraintCanvas);
+	Canvas->SetVisibility(EVisibility::SelfHitTestInvisible);
 	Canvas->AddSlot()
 		.Anchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f))
 		.Offset(FMargin(MenuX, MenuY, 0.0f, 0.0f))
@@ -11663,6 +12105,7 @@ void ACosmPlayerController::OpenMapBodyMenu(
 	const double MenuY = FMath::Clamp(ScreenPos.Y + 16.0, 8.0, ViewportSize.Y - 230.0);
 
 	TSharedRef<SConstraintCanvas> Canvas = SNew(SConstraintCanvas);
+	Canvas->SetVisibility(EVisibility::SelfHitTestInvisible);
 	Canvas->AddSlot()
 		.Anchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f))
 		.Offset(FMargin(MenuX, MenuY, 0.0f, 0.0f))
@@ -11997,4 +12440,743 @@ const FCosmVesselFlightState& ACosmPlayerController::GetFlightState() const
 	const UWorld* World = GetWorld();
 	const UCosmFlightControlSubsystem* Flight = World ? World->GetSubsystem<UCosmFlightControlSubsystem>() : nullptr;
 	return Flight ? Flight->ReadState(GetFlightVessel()) : UCosmFlightControlSubsystem::EmptyState();
+}
+
+// ===========================================================================
+// Information visualization: six independent windows + F2 hub + node gizmo
+// ===========================================================================
+
+namespace
+{
+	const TCHAR* const VizSettingsSection = TEXT("CosmFoundry.Visualization");
+	constexpr double VizManeuverSteps[] = { 50.0, 10.0, 5.0, 1.0, 0.1 };
+}
+
+void ACosmPlayerController::LoadVisualizationSettings()
+{
+	VizZOrder.Reset();
+	for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)
+	{
+		VizZOrder.Add(I);
+		// Cascade default below the F2 hub strip (y=84..122) so the first window
+		// does not cover the hub on 1280-wide viewports.
+		VizPanelPositions[I] = FVector2D(24.0 + I * 34.0, 132.0 + I * 26.0);
+		bVizPanelCollapsed[I] = false;
+		GConfig->GetDouble(VizSettingsSection, *FString::Printf(TEXT("PanelX_%d"), I), VizPanelPositions[I].X, GGameUserSettingsIni);
+		GConfig->GetDouble(VizSettingsSection, *FString::Printf(TEXT("PanelY_%d"), I), VizPanelPositions[I].Y, GGameUserSettingsIni);
+		VizPanelPositions[I] = FVector2D(
+			FMath::Clamp(VizPanelPositions[I].X, -200.0, 6000.0),
+			FMath::Clamp(VizPanelPositions[I].Y, 0.0, 4000.0));
+		GConfig->GetBool(VizSettingsSection, *FString::Printf(TEXT("Collapsed_%d"), I), bVizPanelCollapsed[I], GGameUserSettingsIni);
+	}
+	for (int32 I = 0; I < static_cast<int32>(ECosmMapOverlay::Count); ++I)
+	{
+		const ECosmMapOverlay Overlay = static_cast<ECosmMapOverlay>(I);
+		bool bValue = CosmMapOverlayGet(MapOverlayFlags, Overlay);
+		if (GConfig->GetBool(VizSettingsSection, *FString::Printf(TEXT("Overlay_%d"), I), bValue, GGameUserSettingsIni))
+		{
+			CosmMapOverlaySet(MapOverlayFlags, Overlay, bValue);
+		}
+	}
+	GConfig->GetInt(VizSettingsSection, TEXT("ManeuverStep"), ManeuverStepIndex, GGameUserSettingsIni);
+	ManeuverStepIndex = FMath::Clamp(ManeuverStepIndex, 0, static_cast<int32>(UE_ARRAY_COUNT(VizManeuverSteps)) - 1);
+	int32 DisplayUnitsIndex = static_cast<int32>(DisplayUnitSystem);
+	GConfig->GetInt(VizSettingsSection, TEXT("DisplayUnits"), DisplayUnitsIndex, GGameUserSettingsIni);
+	DisplayUnitSystem = DisplayUnitsIndex == static_cast<int32>(ECosmDisplayUnitSystem::SiBase)
+		? ECosmDisplayUnitSystem::SiBase : ECosmDisplayUnitSystem::MetricKm;
+	VizCursorRelSec = 0.0;
+}
+
+void ACosmPlayerController::SaveVisualizationSettings() const
+{
+	for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)
+	{
+		GConfig->SetDouble(VizSettingsSection, *FString::Printf(TEXT("PanelX_%d"), I), VizPanelPositions[I].X, GGameUserSettingsIni);
+		GConfig->SetDouble(VizSettingsSection, *FString::Printf(TEXT("PanelY_%d"), I), VizPanelPositions[I].Y, GGameUserSettingsIni);
+		GConfig->SetBool(VizSettingsSection, *FString::Printf(TEXT("Collapsed_%d"), I), bVizPanelCollapsed[I], GGameUserSettingsIni);
+	}
+	for (int32 I = 0; I < static_cast<int32>(ECosmMapOverlay::Count); ++I)
+	{
+		const ECosmMapOverlay Overlay = static_cast<ECosmMapOverlay>(I);
+		GConfig->SetBool(VizSettingsSection, *FString::Printf(TEXT("Overlay_%d"), I), CosmMapOverlayGet(MapOverlayFlags, Overlay), GGameUserSettingsIni);
+	}
+	GConfig->SetInt(VizSettingsSection, TEXT("ManeuverStep"), ManeuverStepIndex, GGameUserSettingsIni);
+	GConfig->SetInt(VizSettingsSection, TEXT("DisplayUnits"), static_cast<int32>(DisplayUnitSystem), GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
+void ACosmPlayerController::CreateVisualizationHub()
+{
+	if (VizHub.IsValid() || !GEngine || !GEngine->GameViewport)
+	{
+		return;
+	}
+	SAssignNew(VizHubRoot, SBox)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Top)
+		.Padding(FMargin(0.0f, 84.0f, 0.0f, 0.0f))
+		.Visibility(EVisibility::SelfHitTestInvisible)
+		[
+			SAssignNew(VizHub, SCosmVisualizationHub).Controller(this)
+		];
+	// The hub is the launcher for the six windows (Z 241..246), the planner (250)
+	// and the F4 monitor (280): keep it above all of them (but below the dev
+	// console 600 and the modal play menu 10000) so its buttons are always
+	// clickable even when a window overlaps the hub strip.
+	GEngine->GameViewport->AddViewportWidgetContent(VizHubRoot.ToSharedRef(), 290);
+	VizHub->Hide();
+}
+
+void ACosmPlayerController::RemoveVisualizationHub()
+{
+	if (VizHubRoot.IsValid() && GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(VizHubRoot.ToSharedRef());
+	}
+	VizHubRoot.Reset();
+	VizHub.Reset();
+}
+
+void ACosmPlayerController::CreateVisualizationWindow(ECosmVizPanel Panel)
+{
+	const int32 Index = static_cast<int32>(Panel);
+	if (Index < 0 || Index >= static_cast<int32>(ECosmVizPanel::Count) || VizWindows[Index].IsValid())
+	{
+		return;
+	}
+	if (!GEngine || !GEngine->GameViewport)
+	{
+		return;
+	}
+	SAssignNew(VizWindows[Index], SCosmVizWindow).Controller(this).Panel(Panel);
+	if (VizZOrder.Num() == 0)
+	{
+		for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I) { VizZOrder.Add(I); }
+	}
+	if (!VizZOrder.Contains(Index)) { VizZOrder.Add(Index); }
+	const int32 Slot = FMath::Clamp(VizZOrder.IndexOfByKey(Index), 0, VizZOrder.Num() - 1);
+	GEngine->GameViewport->AddViewportWidgetContent(VizWindows[Index].ToSharedRef(), 241 + Slot);
+}
+
+void ACosmPlayerController::RemoveVisualizationWindow(ECosmVizPanel Panel)
+{
+	const int32 Index = static_cast<int32>(Panel);
+	if (Index < 0 || Index >= static_cast<int32>(ECosmVizPanel::Count))
+	{
+		return;
+	}
+	if (VizWindows[Index].IsValid() && GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(VizWindows[Index].ToSharedRef());
+	}
+	VizWindows[Index].Reset();
+}
+
+void ACosmPlayerController::RemoveVisualizationWindows()
+{
+	for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)
+	{
+		RemoveVisualizationWindow(static_cast<ECosmVizPanel>(I));
+	}
+	RemoveVisualizationHub();
+}
+
+void ACosmPlayerController::OpenVisualizationPanel(ECosmVizPanel Panel)
+{
+	CreateVisualizationWindow(Panel);
+	const int32 Index = static_cast<int32>(Panel);
+	if (Index >= 0 && Index < static_cast<int32>(ECosmVizPanel::Count) && VizWindows[Index].IsValid())
+	{
+		VizWindows[Index]->SetCollapsedWindow(bVizPanelCollapsed[Index]);
+		VizWindows[Index]->Show();
+	}
+	if (UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(this))
+	{
+		Telemetry->InvalidateSnapshot();
+	}
+}
+
+void ACosmPlayerController::CloseVisualizationPanel(ECosmVizPanel Panel)
+{
+	const int32 Index = static_cast<int32>(Panel);
+	if (Index >= 0 && Index < static_cast<int32>(ECosmVizPanel::Count) && VizWindows[Index].IsValid())
+	{
+		VizWindows[Index]->Hide();
+	}
+	SaveVisualizationSettings();
+}
+
+void ACosmPlayerController::ToggleVisualizationPanel(ECosmVizPanel Panel)
+{
+	if (IsVisualizationPanelOpen(Panel))
+	{
+		CloseVisualizationPanel(Panel);
+	}
+	else
+	{
+		OpenVisualizationPanel(Panel);
+	}
+}
+
+void ACosmPlayerController::CloseAllVisualizationPanels()
+{
+	for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)
+	{
+		if (VizWindows[I].IsValid()) { VizWindows[I]->Hide(); }
+	}
+	SaveVisualizationSettings();
+}
+
+bool ACosmPlayerController::IsVisualizationPanelOpen(ECosmVizPanel Panel) const
+{
+	const int32 Index = static_cast<int32>(Panel);
+	return Index >= 0 && Index < static_cast<int32>(ECosmVizPanel::Count)
+		&& VizWindows[Index].IsValid() && VizWindows[Index]->IsShown();
+}
+
+int32 ACosmPlayerController::GetOpenVisualizationPanelCount() const
+{
+	int32 Count = 0;
+	for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)
+	{
+		if (VizWindows[I].IsValid() && VizWindows[I]->IsShown()) { ++Count; }
+	}
+	return Count;
+}
+
+bool ACosmPlayerController::IsVisualizationPointerOver() const
+{
+	if (VizHub.IsValid() && VizHub->IsShown() && VizHub->IsCursorOverPanel())
+	{
+		return true;
+	}
+	for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)
+	{
+		if (VizWindows[I].IsValid() && VizWindows[I]->IsShown() && VizWindows[I]->IsCursorOverPanel())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void ACosmPlayerController::ApplyVisualizationWindowZOrders()
+{
+	if (!GEngine || !GEngine->GameViewport)
+	{
+		return;
+	}
+	for (int32 Slot = 0; Slot < VizZOrder.Num(); ++Slot)
+	{
+		const int32 Index = VizZOrder[Slot];
+		if (Index < 0 || Index >= static_cast<int32>(ECosmVizPanel::Count) || !VizWindows[Index].IsValid())
+		{
+			continue;
+		}
+		// Re-adding is how the viewport overlay promotes an existing widget; the
+		// array keeps all six unique inside 241..246, below the hub (247).
+		GEngine->GameViewport->RemoveViewportWidgetContent(VizWindows[Index].ToSharedRef());
+		GEngine->GameViewport->AddViewportWidgetContent(VizWindows[Index].ToSharedRef(), 241 + Slot);
+	}
+}
+
+void ACosmPlayerController::RaiseVisualizationPanel(ECosmVizPanel Panel)
+{
+	const int32 Index = static_cast<int32>(Panel);
+	if (Index < 0 || Index >= static_cast<int32>(ECosmVizPanel::Count) || !IsVisualizationPanelOpen(Panel))
+	{
+		return;
+	}
+	if (VizZOrder.Num() == 0)
+	{
+		for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I) { VizZOrder.Add(I); }
+	}
+	if (VizZOrder.Last() == Index)
+	{
+		return;
+	}
+	VizZOrder.Remove(Index);
+	VizZOrder.Add(Index);
+	ApplyVisualizationWindowZOrders();
+}
+
+TSharedPtr<SWidget> ACosmPlayerController::GetVisualizationHubWidget() const
+{
+	return VizHub;
+}
+
+TSharedPtr<SWidget> ACosmPlayerController::GetVisualizationPanelContentWidget(ECosmVizPanel Panel) const
+{
+	const int32 Index = static_cast<int32>(Panel);
+	if (Index < 0 || Index >= static_cast<int32>(ECosmVizPanel::Count) || !VizWindows[Index].IsValid())
+	{
+		return nullptr;
+	}
+	return VizWindows[Index]->GetPanelWidget();
+}
+
+bool ACosmPlayerController::IsMonitorPointerOver() const
+{
+	const UWorld* World = GetWorld();
+	const UCosmMonitorSubsystem* Monitor = World ? World->GetSubsystem<UCosmMonitorSubsystem>() : nullptr;
+	return Monitor && Monitor->IsCursorOverPanel();
+}
+
+void ACosmPlayerController::ToggleVisualizationHub()
+{
+	CreateVisualizationHub();
+	if (!VizHub.IsValid())
+	{
+		return;
+	}
+	if (VizHub->IsShown()) { VizHub->Hide(); }
+	else { VizHub->Show(); }
+}
+
+void ACosmPlayerController::OnToggleVisualizationHub()
+{
+	ToggleVisualizationHub();
+}
+
+bool ACosmPlayerController::IsVisualizationHubOpen() const
+{
+	return VizHub.IsValid() && VizHub->IsShown();
+}
+
+FVector2D ACosmPlayerController::GetVisualizationPanelPosition(ECosmVizPanel Panel) const
+{
+	const int32 Index = static_cast<int32>(Panel);
+	return Index >= 0 && Index < static_cast<int32>(ECosmVizPanel::Count)
+		? VizPanelPositions[Index] : FVector2D(40.0, 90.0);
+}
+
+void ACosmPlayerController::SetVisualizationPanelPosition(ECosmVizPanel Panel, const FVector2D& Position)
+{
+	const int32 Index = static_cast<int32>(Panel);
+	if (Index < 0 || Index >= static_cast<int32>(ECosmVizPanel::Count))
+	{
+		return;
+	}
+	VizPanelPositions[Index] = FVector2D(FMath::Clamp(Position.X, -200.0, 6000.0), FMath::Clamp(Position.Y, 0.0, 4000.0));
+	if (VizWindows[Index].IsValid())
+	{
+		VizWindows[Index]->SetPanelPosition(VizPanelPositions[Index]);
+	}
+	SaveVisualizationSettings();
+}
+
+bool ACosmPlayerController::IsVisualizationPanelCollapsed(ECosmVizPanel Panel) const
+{
+	const int32 Index = static_cast<int32>(Panel);
+	return Index >= 0 && Index < static_cast<int32>(ECosmVizPanel::Count) && bVizPanelCollapsed[Index];
+}
+
+void ACosmPlayerController::SetVisualizationPanelCollapsed(ECosmVizPanel Panel, bool bCollapsed)
+{
+	const int32 Index = static_cast<int32>(Panel);
+	if (Index < 0 || Index >= static_cast<int32>(ECosmVizPanel::Count))
+	{
+		return;
+	}
+	bVizPanelCollapsed[Index] = bCollapsed;
+	if (VizWindows[Index].IsValid())
+	{
+		VizWindows[Index]->SetCollapsedWindow(bCollapsed);
+	}
+	SaveVisualizationSettings();
+}
+
+void ACosmPlayerController::NotifyVisualizationPanelClosed(ECosmVizPanel Panel)
+{
+	(void)Panel;
+	SaveVisualizationSettings();
+}
+
+void ACosmPlayerController::SetMapOverlayFlag(ECosmMapOverlay Overlay, bool bEnabled)
+{
+	CosmMapOverlaySet(MapOverlayFlags, Overlay, bEnabled);
+	SaveVisualizationSettings();
+}
+
+void ACosmPlayerController::ToggleMapOverlay(ECosmMapOverlay Overlay)
+{
+	SetMapOverlayFlag(Overlay, !CosmMapOverlayGet(MapOverlayFlags, Overlay));
+}
+
+void ACosmPlayerController::SetDisplayUnitSystem(ECosmDisplayUnitSystem Units)
+{
+	if (DisplayUnitSystem == Units)
+	{
+		return;
+	}
+	DisplayUnitSystem = Units == ECosmDisplayUnitSystem::SiBase
+		? ECosmDisplayUnitSystem::SiBase : ECosmDisplayUnitSystem::MetricKm;
+	SaveVisualizationSettings();
+	if (UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(this))
+	{
+		Telemetry->InvalidateSnapshot();
+	}
+}
+
+void ACosmPlayerController::ToggleDisplayUnitSystem()
+{
+	SetDisplayUnitSystem(DisplayUnitSystem == ECosmDisplayUnitSystem::SiBase
+		? ECosmDisplayUnitSystem::MetricKm : ECosmDisplayUnitSystem::SiBase);
+}
+
+void ACosmPlayerController::SetVizCursorRelSec(double RelSec)
+{
+	const double Clamped = FMath::IsFinite(RelSec) ? FMath::Clamp(RelSec, -300.0, 300.0) : 0.0;
+	if (FMath::IsNearlyEqual(VizCursorRelSec, Clamped, 1.0e-4))
+	{
+		return;
+	}
+	VizCursorRelSec = Clamped;
+	if (UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(this))
+	{
+		Telemetry->InvalidateSnapshot();
+	}
+}
+
+FString CosmNormalizeVisualizationPresetName(const FString& In)
+{
+	FString Out;
+	for (const TCHAR Ch : In.TrimStartAndEnd())
+	{
+		if (FChar::IsAlnum(Ch) || Ch == TEXT('_') || Ch == TEXT('-'))
+		{
+			Out.AppendChar(Ch);
+		}
+		else if (Ch == TEXT(' '))
+		{
+			Out.AppendChar(TEXT('_'));
+		}
+		if (Out.Len() >= 24)
+		{
+			break;
+		}
+	}
+	return Out;
+}
+
+void ACosmPlayerController::CosmVizPresetSave(const FString& Name)
+{
+	FString Error;
+	if (SaveVisualizationPreset(Name, &Error))
+	{
+		CosmShowMessage(FString::Printf(TEXT("VIZ PRESET saved: %s"), *CosmNormalizeVisualizationPresetName(Name)), FColor(120, 235, 180));
+	}
+	else
+	{
+		CosmShowMessage(FString::Printf(TEXT("VIZ PRESET save failed: %s"), *Error), FColor::Orange);
+	}
+}
+
+void ACosmPlayerController::CosmVizPresetLoad(const FString& Name)
+{
+	FString Error;
+	if (LoadVisualizationPreset(Name, &Error))
+	{
+		CosmShowMessage(FString::Printf(TEXT("VIZ PRESET loaded: %s"), *CosmNormalizeVisualizationPresetName(Name)), FColor(120, 235, 180));
+	}
+	else
+	{
+		CosmShowMessage(FString::Printf(TEXT("VIZ PRESET load failed: %s"), *Error), FColor::Orange);
+	}
+}
+
+TArray<FString> ACosmPlayerController::ListVisualizationPresets() const
+{
+	TArray<FString> Names;
+	FString Raw;
+	if (GConfig->GetString(VizSettingsSection, TEXT("PresetNames"), Raw, GGameUserSettingsIni))
+	{
+		TArray<FString> Parts;
+		Raw.ParseIntoArray(Parts, TEXT(","), true);
+		for (const FString& Part : Parts)
+		{
+			const FString Clean = CosmNormalizeVisualizationPresetName(Part);
+			if (!Clean.IsEmpty() && !Names.Contains(Clean))
+			{
+				Names.Add(Clean);
+			}
+		}
+	}
+	return Names;
+}
+
+bool ACosmPlayerController::SaveVisualizationPreset(const FString& Name, FString* OutError)
+{
+	const FString Clean = CosmNormalizeVisualizationPresetName(Name);
+	if (Clean.IsEmpty())
+	{
+		if (OutError) { *OutError = TEXT("preset name is empty or has no usable characters"); }
+		return false;
+	}
+	const FString Section = FString::Printf(TEXT("%s.Preset.%s"), VizSettingsSection, *Clean);
+	for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)
+	{
+		GConfig->SetDouble(*Section, *FString::Printf(TEXT("PanelX_%d"), I), VizPanelPositions[I].X, GGameUserSettingsIni);
+		GConfig->SetDouble(*Section, *FString::Printf(TEXT("PanelY_%d"), I), VizPanelPositions[I].Y, GGameUserSettingsIni);
+		GConfig->SetBool(*Section, *FString::Printf(TEXT("Collapsed_%d"), I), bVizPanelCollapsed[I], GGameUserSettingsIni);
+	}
+	for (int32 I = 0; I < static_cast<int32>(ECosmMapOverlay::Count); ++I)
+	{
+		const ECosmMapOverlay Overlay = static_cast<ECosmMapOverlay>(I);
+		GConfig->SetBool(*Section, *FString::Printf(TEXT("Overlay_%d"), I), CosmMapOverlayGet(MapOverlayFlags, Overlay), GGameUserSettingsIni);
+	}
+	GConfig->SetInt(*Section, TEXT("DisplayUnits"), static_cast<int32>(DisplayUnitSystem), GGameUserSettingsIni);
+	TArray<FString> Names = ListVisualizationPresets();
+	if (!Names.Contains(Clean))
+	{
+		Names.Add(Clean);
+		GConfig->SetString(VizSettingsSection, TEXT("PresetNames"), *FString::Join(Names, TEXT(",")), GGameUserSettingsIni);
+	}
+	GConfig->Flush(false, GGameUserSettingsIni);
+	return true;
+}
+
+bool ACosmPlayerController::LoadVisualizationPreset(const FString& Name, FString* OutError)
+{
+	const FString Clean = CosmNormalizeVisualizationPresetName(Name);
+	const FString Section = FString::Printf(TEXT("%s.Preset.%s"), VizSettingsSection, *Clean);
+	double ProbeX = 0.0;
+	if (Clean.IsEmpty() || !GConfig->GetDouble(*Section, TEXT("PanelX_0"), ProbeX, GGameUserSettingsIni))
+	{
+		if (OutError) { *OutError = FString::Printf(TEXT("preset '%s' does not exist"), *Clean); }
+		return false;
+	}
+	for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)
+	{
+		double X = VizPanelPositions[I].X;
+		double Y = VizPanelPositions[I].Y;
+		bool bCollapsed = bVizPanelCollapsed[I];
+		GConfig->GetDouble(*Section, *FString::Printf(TEXT("PanelX_%d"), I), X, GGameUserSettingsIni);
+		GConfig->GetDouble(*Section, *FString::Printf(TEXT("PanelY_%d"), I), Y, GGameUserSettingsIni);
+		GConfig->GetBool(*Section, *FString::Printf(TEXT("Collapsed_%d"), I), bCollapsed, GGameUserSettingsIni);
+		VizPanelPositions[I] = FVector2D(FMath::Clamp(X, -200.0, 6000.0), FMath::Clamp(Y, 0.0, 4000.0));
+		bVizPanelCollapsed[I] = bCollapsed;
+		if (VizWindows[I].IsValid())
+		{
+			VizWindows[I]->SetPanelPosition(VizPanelPositions[I]);
+			VizWindows[I]->SetCollapsedWindow(bCollapsed);
+		}
+	}
+	for (int32 I = 0; I < static_cast<int32>(ECosmMapOverlay::Count); ++I)
+	{
+		const ECosmMapOverlay Overlay = static_cast<ECosmMapOverlay>(I);
+		bool bValue = CosmMapOverlayGet(MapOverlayFlags, Overlay);
+		if (GConfig->GetBool(*Section, *FString::Printf(TEXT("Overlay_%d"), I), bValue, GGameUserSettingsIni))
+		{
+			CosmMapOverlaySet(MapOverlayFlags, Overlay, bValue);
+		}
+	}
+	int32 UnitsIndex = static_cast<int32>(DisplayUnitSystem);
+	GConfig->GetInt(*Section, TEXT("DisplayUnits"), UnitsIndex, GGameUserSettingsIni);
+	DisplayUnitSystem = UnitsIndex == static_cast<int32>(ECosmDisplayUnitSystem::SiBase)
+		? ECosmDisplayUnitSystem::SiBase : ECosmDisplayUnitSystem::MetricKm;
+	SaveVisualizationSettings();
+	if (UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(this))
+	{
+		Telemetry->InvalidateSnapshot();
+	}
+	return true;
+}
+
+bool ACosmPlayerController::DeleteVisualizationPreset(const FString& Name)
+{
+	const FString Clean = CosmNormalizeVisualizationPresetName(Name);
+	TArray<FString> Names = ListVisualizationPresets();
+	if (Clean.IsEmpty() || !Names.Contains(Clean))
+	{
+		return false;
+	}
+	Names.RemoveAll([&Clean](const FString& Item) { return Item == Clean; });
+	GConfig->SetString(VizSettingsSection, TEXT("PresetNames"), *FString::Join(Names, TEXT(",")), GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+	return true;
+}
+
+double ACosmPlayerController::GetManeuverFineModifierScale() const
+{
+	const bool bShift = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
+	const bool bCtrl = IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl);
+	return CosmVisualizationMath::FineModifierScale(bShift, bCtrl);
+}
+
+double ACosmPlayerController::GetManeuverStepMps() const
+{
+	return VizManeuverSteps[FMath::Clamp(ManeuverStepIndex, 0, static_cast<int32>(UE_ARRAY_COUNT(VizManeuverSteps)) - 1)];
+}
+
+void ACosmPlayerController::CycleManeuverStep()
+{
+	SetManeuverStepIndex((ManeuverStepIndex + 1) % static_cast<int32>(UE_ARRAY_COUNT(VizManeuverSteps)));
+}
+
+void ACosmPlayerController::SetManeuverStepIndex(int32 Index)
+{
+	ManeuverStepIndex = FMath::Clamp(Index, 0, static_cast<int32>(UE_ARRAY_COUNT(VizManeuverSteps)) - 1);
+	SaveVisualizationSettings();
+}
+
+void ACosmPlayerController::AdjustManeuverNodeByStep(int32 Axis, double Direction)
+{
+	const double Step = GetManeuverStepMps() * GetManeuverFineModifierScale();
+	AdjustManeuverNode(Axis, Direction < 0.0 ? -Step : Step);
+}
+
+void ACosmPlayerController::MoveManeuverNodeByStep(double Direction)
+{
+	const double Fraction = 0.125 * GetManeuverFineModifierScale();
+	MoveManeuverNode(Direction < 0.0 ? -Fraction : Fraction);
+}
+
+bool ACosmPlayerController::BeginManeuverHandleDrag(int32 HandleIndex, const FVector2D& HandleScreen,
+	const FVector2D& AxisScreenDir, double MpsPerPixel)
+{
+	if (!CanIssueFlightCommand() || HandleIndex < 0 || HandleIndex >= 6 || MpsPerPixel <= 0.0)
+	{
+		return false;
+	}
+	if (GetFlightState().HasRunningScript() || GetFlightState().HasGuidanceTask())
+	{
+		return false;
+	}
+	FCosmManeuverNode* Stage = GetManeuverStagePtr(GetFlightState().SelectedManeuverStage);
+	if (!Stage || !Stage->bValid)
+	{
+		return false;
+	}
+	const int32 Axis = HandleIndex / 2;
+	ManeuverHandleStartValue = Axis == 0 ? Stage->ProgradeMps : (Axis == 1 ? Stage->NormalMps : Stage->RadialMps);
+	bManeuverHandleDragging = true;
+	ManeuverHandleIndex = HandleIndex;
+	ManeuverHandleStartMouse = HandleScreen;
+	ManeuverHandleAxisDir = AxisScreenDir.IsNearlyZero() ? FVector2D(1.0, 0.0) : AxisScreenDir.GetSafeNormal();
+	ManeuverHandleMpsPerPixel = MpsPerPixel;
+	ManeuverHandleLastPixels = 0.0;
+	return true;
+}
+
+void ACosmPlayerController::UpdateManeuverHandleDrag(const FVector2D& MouseScreenPos)
+{
+	if (!bManeuverHandleDragging)
+	{
+		return;
+	}
+	FCosmManeuverNode* Stage = GetManeuverStagePtr(GetFlightState().SelectedManeuverStage);
+	if (!Stage || !Stage->bValid)
+	{
+		EndManeuverHandleDrag(true);
+		return;
+	}
+	const FVector2D Delta = MouseScreenPos - ManeuverHandleStartMouse;
+	const double Pixels = Delta.X * ManeuverHandleAxisDir.X + Delta.Y * ManeuverHandleAxisDir.Y;
+	if (FMath::Abs(Pixels - ManeuverHandleLastPixels) < 0.15)
+	{
+		return;
+	}
+	ManeuverHandleLastPixels = Pixels;
+	const int32 Axis = FMath::Clamp(ManeuverHandleIndex / 2, 0, 2);
+	const double Sign = (ManeuverHandleIndex % 2 == 0) ? 1.0 : -1.0;
+	const double DeltaMps = Sign * CosmVisualizationMath::HandleDragDeltaMps(Pixels, ManeuverHandleMpsPerPixel, GetManeuverFineModifierScale());
+	const double Value = ManeuverHandleStartValue + DeltaMps;
+	if (Axis == 0) { Stage->ProgradeMps = Value; }
+	else if (Axis == 1) { Stage->NormalMps = Value; }
+	else { Stage->RadialMps = Value; }
+	RebuildManeuverChain(GetFlightState().SelectedManeuverStage);
+}
+
+void ACosmPlayerController::EndManeuverHandleDrag(bool bCancel)
+{
+	if (!bManeuverHandleDragging)
+	{
+		return;
+	}
+	bManeuverHandleDragging = false;
+	FCosmManeuverNode* Stage = GetManeuverStagePtr(GetFlightState().SelectedManeuverStage);
+	if (bCancel && Stage && Stage->bValid && ManeuverHandleIndex >= 0)
+	{
+		const int32 Axis = FMath::Clamp(ManeuverHandleIndex / 2, 0, 2);
+		if (Axis == 0) { Stage->ProgradeMps = ManeuverHandleStartValue; }
+		else if (Axis == 1) { Stage->NormalMps = ManeuverHandleStartValue; }
+		else { Stage->RadialMps = ManeuverHandleStartValue; }
+		RebuildManeuverChain(GetFlightState().SelectedManeuverStage);
+	}
+	ManeuverHandleIndex = -1;
+	ManeuverHandleLastPixels = 0.0;
+	if (!bCancel)
+	{
+		FCosmManeuverNode Node;
+		if (GetSelectedManeuverNode(Node))
+		{
+			CosmShowMessage(Node.Status, FColor(200, 140, 255));
+		}
+	}
+}
+
+int32 ACosmPlayerController::GetManeuverHandleAxis() const
+{
+	return (bManeuverHandleDragging && ManeuverHandleIndex >= 0) ? ManeuverHandleIndex / 2 : -1;
+}
+
+void ACosmPlayerController::UpdateManeuverHandleHover()
+{
+	if (!bMapMode || !MapPawn || bManeuverHandleDragging)
+	{
+		return;
+	}
+	int32 HandleIndex = -1;
+	FVector2D HandleScreen = FVector2D::ZeroVector;
+	FVector2D AxisDir = FVector2D::ZeroVector;
+	double MpsPerPixel = 0.0;
+	if (IsVisualizationPointerOver() || bVirtualControlPanelOpen || MapBodyMenu.IsValid() || MapVesselMenu.IsValid()
+		|| IsArchWindowPointerOver() || IsMonitorPointerOver()
+		|| !MapPawn->HitTestManeuverHandleAtScreen(this, HandleIndex, HandleScreen, AxisDir, MpsPerPixel))
+	{
+		HandleIndex = -1;
+	}
+	MapPawn->SetHoveredManeuverHandle(HandleIndex);
+}
+
+void ACosmPlayerController::VizTakeOverGuidance()
+{
+	AVessel* Vessel = GetFlightVessel();
+	UWorld* World = GetWorld();
+	UCosmFlightControlSubsystem* Control = World ? World->GetSubsystem<UCosmFlightControlSubsystem>() : nullptr;
+	if (Vessel && Control)
+	{
+		Control->TakeOverGuidance(*Vessel);
+	}
+}
+
+void ACosmPlayerController::VizCancelAutopilot()
+{
+	AVessel* Vessel = GetFlightVessel();
+	UWorld* World = GetWorld();
+	UCosmFlightControlSubsystem* Control = World ? World->GetSubsystem<UCosmFlightControlSubsystem>() : nullptr;
+	if (!Vessel || !Control)
+	{
+		return;
+	}
+	const FCosmVesselFlightState& State = Control->ReadState(Vessel);
+	if (State.HasGuidanceTask()) { Control->TakeOverGuidance(*Vessel); }
+	if (State.bAutoTransferActive) { Control->CancelAutoTransfer(*Vessel); }
+	if (State.Mission && State.Mission->IsRunning()) { Control->CancelMissionScript(*Vessel); }
+	if (State.bNodeBurnActive || State.bNodeBurnWaiting) { StopNodeBurn(true); }
+	if (State.bWarpToTargetActive) { CancelTargetWarp(false); }
+}
+
+void ACosmPlayerController::VizStopNodeBurn()
+{
+	if (GetWorld() && GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>())
+	{
+		StopNodeBurn(true);
+	}
+}
+
+void ACosmPlayerController::VizToggleMap()
+{
+	OnToggleOrbitMap();
 }

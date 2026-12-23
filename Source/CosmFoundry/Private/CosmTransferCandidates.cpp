@@ -192,7 +192,7 @@ namespace
 		bool bLocal)
 	{
 		const FCosmTransferRouteStep& FirstStep = Route[0];
-		auto Add = [&](const TCHAR* CaptureMode, double CaptureDv, double CircularizeDv,
+		auto Add = [&](const TCHAR* CaptureMode, ECosmTransferCaptureMode Mode, double CaptureDv, double CircularizeDv,
 			double TotalDv, int32 BurnCount, bool bExecutable, bool bElliptical, double ArrivalPeM, double ArrivalApM, double ArrivalE)
 		{
 			FCosmTransferCandidate C;
@@ -200,6 +200,7 @@ namespace
 			C.Kind = Draft.Kind;
 			C.WindowIndex = Draft.WindowIndex;
 			C.CaptureModeLabel = CaptureMode;
+			C.CaptureMode = Mode;
 			C.Route = Route;
 			C.LegPlans.Add(Draft.Plan);
 			C.RouteSummary = DescribeRoute(Route, 0);
@@ -236,16 +237,22 @@ namespace
 		const FTransitCaptureCosts& Cap = Draft.Capture;
 		const int32 BaseBurns = bLocal ? 2 : 3;
 		// Standard automatic profile: insert into an ellipse, circularize at periapsis.
-		Add(TEXT("Ellipse capture + circularize"), Cap.CaptureEllipseMps, Cap.CircularizeMps,
+		Add(TEXT("Ellipse capture + circularize"), ECosmTransferCaptureMode::EllipseCircularize,
+			Cap.CaptureEllipseMps, Cap.CircularizeMps,
 			Draft.DepartureDvMps + Cap.TotalCircularMps, BaseBurns + 1, true, false,
 			Cap.PeriapsisM, Cap.ApoapsisM, Cap.Eccentricity);
 		if (Options.bIncludeCaptureVariants)
 		{
-			Add(TEXT("Direct circular insertion"), Cap.CaptureDirectMps, 0.0,
-				Draft.DepartureDvMps + Cap.TotalCircularMps, BaseBurns, false, false,
+			// One-burn direct insertion into the circular target orbit (same total
+			// delta-v, one fewer burn than the ellipse + circularize profile).
+			Add(TEXT("Direct circular insertion"), ECosmTransferCaptureMode::DirectCircular,
+				Cap.CaptureDirectMps, 0.0,
+				Draft.DepartureDvMps + Cap.TotalCircularMps, BaseBurns, true, false,
 				Cap.PeriapsisM, Cap.PeriapsisM, 0.0);
-			Add(TEXT("Ellipse only (no circularize)"), Cap.CaptureEllipseMps, 0.0,
-				Draft.DepartureDvMps + Cap.CaptureEllipseMps, BaseBurns, false, true,
+			// Capture into the ellipse and stop there (no circularization burn).
+			Add(TEXT("Ellipse only (no circularize)"), ECosmTransferCaptureMode::EllipseOnly,
+				Cap.CaptureEllipseMps, 0.0,
+				Draft.DepartureDvMps + Cap.CaptureEllipseMps, BaseBurns, true, true,
 				Cap.PeriapsisM, Cap.ApoapsisM, Cap.Eccentricity);
 		}
 	}
@@ -352,14 +359,18 @@ namespace
 			C.Score = C.TotalDeltaVMps + LaunchWaitWeightMpsPerSec * C.TimeToWindowSec;
 		}
 
-		// Feasible, executable options first; then estimates and infeasible arcs.
+		// Executable, affordable solutions that finish in a circular orbit first;
+		// then ellipse-only arrivals (cheaper, but they do not circularize); then
+		// non-executable estimates and over-budget arcs.
 		Candidates.Sort([](const FCosmTransferCandidate& A, const FCosmTransferCandidate& B)
 		{
 			auto Rank = [](const FCosmTransferCandidate& C)
 			{
-				if (C.IsFeasible() && C.bExecutable) { return 0; }
-				if (C.IsFeasible()) { return 1; }
-				return 2;
+				const bool bCircularArrival = C.CaptureMode != ECosmTransferCaptureMode::EllipseOnly;
+				if (C.IsFeasible() && C.bExecutable && bCircularArrival) { return 0; }
+				if (C.IsFeasible() && C.bExecutable) { return 1; }
+				if (C.IsFeasible()) { return 2; }
+				return 3;
 			};
 			const int32 RA = Rank(A), RB = Rank(B);
 			if (RA != RB) { return RA < RB; }
@@ -435,9 +446,11 @@ namespace
 		}
 
 		int32 RecommendedIndex = INDEX_NONE;
+		int32 RecommendedCircularIndex = INDEX_NONE;
 		int32 CheapestIndex = INDEX_NONE;
 		int32 FastestIndex = INDEX_NONE;
 		double BestScore = TNumericLimits<double>::Max();
+		double BestCircularScore = TNumericLimits<double>::Max();
 		double BestTotal = TNumericLimits<double>::Max();
 		double BestDuration = TNumericLimits<double>::Max();
 		for (int32 I = 0; I < Candidates.Num(); ++I)
@@ -450,6 +463,11 @@ namespace
 					BestScore = C.Score;
 					RecommendedIndex = I;
 				}
+				if (C.CaptureMode != ECosmTransferCaptureMode::EllipseOnly && C.Score < BestCircularScore)
+				{
+					BestCircularScore = C.Score;
+					RecommendedCircularIndex = I;
+				}
 				if (C.TotalDeltaVMps < BestTotal)
 				{
 					BestTotal = C.TotalDeltaVMps;
@@ -461,6 +479,12 @@ namespace
 					FastestIndex = I;
 				}
 			}
+		}
+		// Prefer a circular-final arrival for the default recommendation unless the
+		// only affordable executable candidates are ellipse-only.
+		if (RecommendedCircularIndex != INDEX_NONE)
+		{
+			RecommendedIndex = RecommendedCircularIndex;
 		}
 		if (RecommendedIndex == INDEX_NONE)
 		{
@@ -493,6 +517,7 @@ namespace
 			if (C.Feasibility == ECosmTransferFeasibility::Tight) { C.Tags.AddUnique(TEXT("LOW MARGIN")); }
 			if (C.Feasibility == ECosmTransferFeasibility::Insufficient) { C.Tags.AddUnique(TEXT("INSUFFICIENT")); }
 			if (C.bEllipticalArrival) { C.Tags.AddUnique(TEXT("ELLIPTICAL")); }
+			if (C.CaptureMode == ECosmTransferCaptureMode::DirectCircular) { C.Tags.AddUnique(TEXT("DIRECT")); }
 			if (!C.bExecutable) { C.Tags.AddUnique(TEXT("PREVIEW")); }
 		}
 		// Stable output key (used as selection identity across live refreshes).
@@ -512,7 +537,7 @@ namespace CosmTransferPlanner
 	bool GenerateTransferCandidates(
 		const UCosmOrbitSubsystem& Orbit, const AVessel& Vessel, FCosmBodyHandle TargetHandle,
 		const FCosmTransferSearchOptions& Options, TArray<FCosmTransferCandidate>& OutCandidates,
-		FString* OutError)
+		FString* OutError, uint64 SourceStateVersion, uint32 PlanVersion)
 	{
 		COSM_ARCH_SCOPE_CAT(TEXT("GenerateTransferCandidates"), TEXT("Planner"));
 		OutCandidates.Reset();
@@ -1148,6 +1173,13 @@ namespace CosmTransferPlanner
 			return Fail(TEXT("No valid transfer candidates in the current search range"));
 		}
 		FinalizeCandidates(OutCandidates, Options, AvailableDv, Now);
+		for (FCosmTransferCandidate& Candidate : OutCandidates)
+		{
+			Candidate.PlanId = Candidate.Key;
+			Candidate.PlanVersion = FMath::Max(PlanVersion, 1u);
+			Candidate.SourceStateVersion = SourceStateVersion;
+			Candidate.bStale = false;
+		}
 		UE_LOG(LogTemp, Display,
 			TEXT("CosmTransferCandidates: target=%s route=%d candidates=%d best=%.0f m/s available=%.0f"),
 			*Target.Name.ToString(), Route.Num(), OutCandidates.Num(),

@@ -13,6 +13,7 @@
 #include "CosmosEventBus.h"
 #include "CosmPlayerController.h"
 #include "CosmSignalSubsystem.h"
+#include "CosmTelemetrySubsystem.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
 #include "CosmVesselSimulationSubsystem.h"
@@ -98,6 +99,49 @@ static TAutoConsoleVariable<int32> GMonitorTarget(TEXT("cosm.Monitor.TargetFPS")
 	TEXT("Frame budget for monitoring only (10..360 FPS)."));
 static TAutoConsoleVariable<int32> GMonitorHitch(TEXT("cosm.Monitor.HitchMs"), 50,
 	TEXT("Stall threshold in ms, at least the frame budget."));
+
+namespace
+{
+	/** Reset the S14 flight telemetry fields to safe defaults (no controller / no snapshot). */
+	void ResetTelemetryFields(FCosmMonitorSample& V)
+	{
+		V.bTelemetryValid = false;
+		V.TaskKind = TEXT("MANUAL");
+		V.TaskPhase.Reset();
+		V.NextEvent.Reset();
+		V.NavTarget.Reset();
+		V.AutopilotProgram = TEXT("MANUAL CONTROL");
+		V.AutopilotPhase.Reset();
+		V.bAutopilotOwns = false;
+		V.bHasAttitude = false;
+		V.AutopilotAttitudeErrorDeg = -1.0;
+		V.AutopilotCommandThrottle = -1.0;
+		V.AutopilotActualThrottle = 0.0;
+		V.Alarms.Reset();
+		V.RecentEvents.Reset();
+		V.VizPanelsOpen = 0;
+		V.bVizHubOpen = false;
+		V.VizPanelsText.Reset();
+		V.VizSnapshotMs = 0.0;
+		V.VizPaintMs = 0.0;
+		V.bTelemetryExportOn = true;
+		V.ExportFile.Reset();
+		V.ExportedSamples = 0;
+		V.ExportedEvents = 0;
+		V.TelemetryRotations = 0;
+		V.TelemetryRingSamples = 0;
+		V.TelemetryRingEvents = 0;
+		V.ChargeEC = 0.0;
+		V.ChargeCapacityEC = 0.0;
+		V.NetPowerECPerSec = 0.0;
+		V.HeatTempK = 300.0;
+		V.HeatLimitK = 1500.0;
+		V.HeatShieldCoverage = 0.0;
+		V.MaxJointUtilization = 0.0;
+		V.TotalDeltaVMps = 0.0;
+		V.CurrentStageDeltaVMps = 0.0;
+	}
+}
 
 void UCosmMonitorSubsystem::ResetWindow()
 {
@@ -185,6 +229,129 @@ void UCosmMonitorSubsystem::Record()
 	if (CosmPerf::BeginRun(Meta)) { CaptureId = Meta.RunId; Message = TEXT("Recording  /  Stop to export"); }
 }
 
+void UCosmMonitorSubsystem::FlushTelemetryExport()
+{
+	UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(this);
+	if (!Telemetry)
+	{
+		Message = TEXT("Telemetry subsystem unavailable");
+		return;
+	}
+	Telemetry->FlushExports();
+	Message = FString::Printf(TEXT("Flushed telemetry export  %lld samples / %lld events"),
+		Telemetry->GetExportedSampleRows(), Telemetry->GetExportedEventRows());
+}
+
+void UCosmMonitorSubsystem::ToggleVisualizationHub()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (ACosmPlayerController* PC = Cast<ACosmPlayerController>(World->GetFirstPlayerController()))
+		{
+			PC->ToggleVisualizationHub();
+		}
+	}
+}
+
+void UCosmMonitorSubsystem::FillTelemetryView(ACosmPlayerController& Controller, UWorld& World,
+	FCosmMonitorSample& Sample, TMap<FString,double>& Metrics)
+{
+	ResetTelemetryFields(Sample);
+	UCosmTelemetrySubsystem* Telemetry = UCosmTelemetrySubsystem::Get(&Controller);
+	if (!Telemetry)
+	{
+		return;
+	}
+	const FCosmVisualizationSnapshot& Snap = Telemetry->GetSnapshot(Controller);
+	Sample.bTelemetryValid = Snap.bValid;
+	Sample.TaskKind = Snap.Nav.TaskKind.IsEmpty() ? FString(TEXT("MANUAL")) : Snap.Nav.TaskKind;
+	Sample.TaskPhase = Snap.Nav.PhaseText;
+	Sample.NextEvent = Snap.Nav.NextEventText;
+	Sample.NavTarget = Snap.Nav.NavTargetText;
+	Sample.AutopilotProgram = Snap.Autopilot.ProgramName.IsEmpty()
+		? FString(TEXT("MANUAL CONTROL")) : Snap.Autopilot.ProgramName;
+	Sample.AutopilotPhase = Snap.Autopilot.PhaseText;
+	Sample.bAutopilotOwns = Snap.Autopilot.bOwnsControls;
+	Sample.bHasAttitude = Snap.Autopilot.bHasAttitude;
+	Sample.AutopilotAttitudeErrorDeg = Snap.Autopilot.bHasAttitude ? Snap.Autopilot.AttitudeErrorDeg : -1.0;
+	Sample.AutopilotCommandThrottle = Snap.Autopilot.CommandThrottle;
+	Sample.AutopilotActualThrottle = Snap.Autopilot.ActualThrottle;
+	Sample.Alarms = Snap.Vessel.Alarms;
+	Sample.ChargeEC = Snap.Vessel.ChargeEC;
+	Sample.ChargeCapacityEC = Snap.Vessel.ChargeCapacityEC;
+	Sample.NetPowerECPerSec = Snap.Vessel.NetPowerECPerSec;
+	Sample.HeatTempK = Snap.Vessel.HeatTempK;
+	Sample.HeatLimitK = Snap.Vessel.HeatLimitK;
+	Sample.HeatShieldCoverage = Snap.Vessel.HeatShieldCoverage;
+	Sample.MaxJointUtilization = Snap.Vessel.MaxJointUtilization;
+	Sample.TotalDeltaVMps = Snap.Vessel.TotalDeltaVMps;
+	Sample.CurrentStageDeltaVMps = Snap.Vessel.CurrentStageDeltaVMps;
+
+	if (Snap.Vessel.bValid)
+	{
+		Metrics.Add(TEXT("charge_cap_ec"), Snap.Vessel.ChargeCapacityEC);
+		Metrics.Add(TEXT("net_ec_per_s"), Snap.Vessel.NetPowerECPerSec);
+		Metrics.Add(TEXT("heat_k"), Snap.Vessel.HeatTempK);
+		Metrics.Add(TEXT("heat_limit_k"), Snap.Vessel.HeatLimitK);
+		Metrics.Add(TEXT("joint_utilization"), Snap.Vessel.MaxJointUtilization);
+		Metrics.Add(TEXT("total_dv_mps"), Snap.Vessel.TotalDeltaVMps);
+		Metrics.Add(TEXT("current_stage_dv_mps"), Snap.Vessel.CurrentStageDeltaVMps);
+	}
+	if (Snap.Autopilot.bHasAttitude)
+	{
+		Metrics.Add(TEXT("attitude_error_deg"), Snap.Autopilot.AttitudeErrorDeg);
+	}
+
+	// Visualization windows state lives on the controller.
+	Sample.VizPanelsOpen = Controller.GetOpenVisualizationPanelCount();
+	Sample.bVizHubOpen = Controller.IsVisualizationHubOpen();
+	TArray<FString> OpenNames;
+	for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)
+	{
+		const ECosmVizPanel VizPanel = static_cast<ECosmVizPanel>(I);
+		if (Controller.IsVisualizationPanelOpen(VizPanel))
+		{
+			OpenNames.Add(CosmVizPanelShortName(VizPanel));
+		}
+	}
+	Sample.VizPanelsText = OpenNames.IsEmpty() ? FString(TEXT("none")) : FString::Join(OpenNames, TEXT(" "));
+	Sample.VizSnapshotMs = Telemetry->GetLastSnapshotMs();
+	Sample.VizPaintMs = Telemetry->GetLastPaintMs();
+	Sample.bTelemetryExportOn = Telemetry->IsAutoExportEnabled();
+	Sample.ExportFile = FPaths::GetCleanFilename(Telemetry->GetSampleLogPath());
+	Sample.ExportedSamples = Telemetry->GetExportedSampleRows();
+	Sample.ExportedEvents = Telemetry->GetExportedEventRows();
+	Sample.TelemetryRotations = Telemetry->GetRotationIndex();
+	const TArray<FCosmTelemetryEvent>& Events = Telemetry->GetEvents();
+	Sample.TelemetryRingEvents = Events.Num();
+	if (const AVessel* Ship = Controller.GetVizVessel())
+	{
+		Sample.TelemetryRingSamples = Telemetry->GetSampleCount(Ship->GetPersistentId());
+	}
+	const int32 EventStart = FMath::Max(0, Events.Num() - 3);
+	for (int32 I = EventStart; I < Events.Num(); ++I)
+	{
+		FCosmMonitorEvent Row;
+		Row.EpochSec = Events[I].EpochSec;
+		Row.Kind = Events[I].KindText;
+		Row.Vessel = Events[I].VesselName;
+		Row.Detail = Events[I].Detail;
+		Row.bWarning = Events[I].bWarning;
+		Sample.RecentEvents.Add(MoveTemp(Row));
+	}
+
+	Metrics.Add(TEXT("viz_panels_open"), Sample.VizPanelsOpen);
+	Metrics.Add(TEXT("viz_hub_open"), Sample.bVizHubOpen ? 1.0 : 0.0);
+	Metrics.Add(TEXT("viz_snapshot_ms"), Sample.VizSnapshotMs);
+	Metrics.Add(TEXT("viz_paint_ms"), Sample.VizPaintMs);
+	Metrics.Add(TEXT("auto_export"), Sample.bTelemetryExportOn ? 1.0 : 0.0);
+	Metrics.Add(TEXT("telemetry_samples"), double(Sample.ExportedSamples));
+	Metrics.Add(TEXT("telemetry_events"), double(Sample.ExportedEvents));
+	Metrics.Add(TEXT("telemetry_rotations"), Sample.TelemetryRotations);
+	Metrics.Add(TEXT("telemetry_ring_samples"), Sample.TelemetryRingSamples);
+	Metrics.Add(TEXT("telemetry_ring_events"), Sample.TelemetryRingEvents);
+}
+
 void UCosmMonitorSubsystem::Toggle()
 {
 	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
@@ -192,14 +359,28 @@ void UCosmMonitorSubsystem::Toggle()
 	{
 		if (Viewport) { Viewport->RemoveViewportWidgetContent(Panel.ToSharedRef()); }
 		Panel.Reset();
+		MonitorContent.Reset();
 		bFrozen = false;
 		return;
 	}
 	if (!Viewport) { return; }
+	const TSharedRef<SCosmMonitor> MonitorWidget = SNew(SCosmMonitor).Monitor(this);
+	MonitorContent = MonitorWidget;
 	Panel = SNew(SBox).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(FMargin(0,0,16,0))
-		.Visibility(EVisibility::SelfHitTestInvisible)[SNew(SCosmMonitor).Monitor(this)];
+		.Visibility(EVisibility::SelfHitTestInvisible)[ MonitorWidget ];
 	Viewport->AddViewportWidgetContent(Panel.ToSharedRef(), 280);
 	SetLive(true);
+}
+
+bool UCosmMonitorSubsystem::IsCursorOverPanel() const
+{
+	if (!MonitorContent.IsValid() || !FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+	const FGeometry& Geometry = MonitorContent->GetCachedGeometry();
+	return Geometry.GetAbsoluteSize().X > 0.0f
+		&& Geometry.IsUnderLocation(FSlateApplication::Get().GetCursorPos());
 }
 
 void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
@@ -290,6 +471,7 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 		View.Career = TEXT("Sandbox");
 		View.Vessel = TEXT("Observer");
 		View.Soi = TEXT("-");
+		ResetTelemetryFields(View);
 		NextPublish = Wall + 0.25;
 		Publish();
 		return;
@@ -427,13 +609,17 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 			Entity.State = (Other->IsOnRails() ? 1 : 0)
 				| (Other->IsManualControlOverride() ? 2 : 0);
 			const FVector PosM = Other->GetUniversePosMeters();
-			Entity.SpeedMps = Other->GetUniverseVelMps().Size();
+			const FVector VelMps = Other->GetUniverseVelMps();
+			Entity.SpeedMps = VelMps.Size();
 			FCosmBodyInfo EntityInfo;
 			const FCosmBodyHandle EntityBody = RosterOrbit ? RosterOrbit->FindSOIBody(PosM) : FCosmBodyHandle();
-			if (RosterOrbit && RosterOrbit->GetBodyInfo(EntityBody, EntityInfo))
+			if (RosterOrbit && RosterOrbit->GetBodyInfoAtTime(EntityBody, Now, EntityInfo))
 			{
 				Entity.Soi = EntityInfo.Name.ToString();
-				Entity.AltitudeM = PosM.Size() - EntityInfo.SurfaceRadiusM;
+				// Body-relative like the primary vessel above: universe coordinates
+				// carry the body's own velocity around its parent.
+				Entity.AltitudeM = (PosM - EntityInfo.UniPosM).Size() - EntityInfo.SurfaceRadiusM;
+				Entity.SpeedMps = (VelMps - EntityInfo.UniVelMps).Size();
 			}
 			Entity.DistanceM = bHavePlayer ? FVector::Dist(PosM, PlayerPosM) : -1.0;
 			Entities.Add(MoveTemp(Entity));
@@ -448,13 +634,15 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 			Entity.MassKg = Piece->GetMassKg();
 			Entity.Parts = 1;
 			const FVector PosM = Piece->GetUniversePosM();
-			Entity.SpeedMps = Piece->GetUniverseVelMps().Size();
+			const FVector VelMps = Piece->GetUniverseVelMps();
+			Entity.SpeedMps = VelMps.Size();
 			FCosmBodyInfo EntityInfo;
 			const FCosmBodyHandle EntityBody = RosterOrbit ? RosterOrbit->FindSOIBody(PosM) : FCosmBodyHandle();
-			if (RosterOrbit && RosterOrbit->GetBodyInfo(EntityBody, EntityInfo))
+			if (RosterOrbit && RosterOrbit->GetBodyInfoAtTime(EntityBody, Now, EntityInfo))
 			{
 				Entity.Soi = EntityInfo.Name.ToString();
-				Entity.AltitudeM = PosM.Size() - EntityInfo.SurfaceRadiusM;
+				Entity.AltitudeM = (PosM - EntityInfo.UniPosM).Size() - EntityInfo.SurfaceRadiusM;
+				Entity.SpeedMps = (VelMps - EntityInfo.UniVelMps).Size();
 			}
 			Entity.DistanceM = bHavePlayer ? FVector::Dist(PosM, PlayerPosM) : -1.0;
 			Entities.Add(MoveTemp(Entity));
@@ -524,7 +712,9 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 	if (Program && Program->IsEnabled()) { M.Add(TEXT("research_credit"),Program->GetState().MissionCredit); }
 	if (!bRefresh) { return; }
 	NextPublish = Wall+0.25;
-	View.Epoch = Now; View.Metrics = MoveTemp(M); View.Career = Career; View.Vessel = Craft; View.Soi = Soi;
+	View.Epoch = Now; View.Career = Career; View.Vessel = Craft; View.Soi = Soi;
+	FillTelemetryView(*PC, *World, View, M);
+	View.Metrics = MoveTemp(M);
 	double Current[CosmLive::Count];
 	CosmLive::ReadTotals(Current);
 	for (int32 I=0; I<CosmLive::Count; ++I)
@@ -793,6 +983,40 @@ void UCosmMonitorSubsystem::Publish()
 	Data->SetStringField(TEXT("craft"),View.Vessel);
 	Data->SetStringField(TEXT("career"),View.Career);
 	Data->SetStringField(TEXT("soi"),View.Soi);
+	// S14 flight telemetry / visualization summary (additive fields; older viewers ignore them).
+	Data->SetBoolField(TEXT("telemetry_valid"),View.bTelemetryValid);
+	Data->SetStringField(TEXT("task_kind"),View.TaskKind);
+	Data->SetStringField(TEXT("task_phase"),View.TaskPhase);
+	Data->SetStringField(TEXT("next_event"),View.NextEvent);
+	Data->SetStringField(TEXT("nav_target"),View.NavTarget);
+	Data->SetStringField(TEXT("autopilot_program"),View.AutopilotProgram);
+	Data->SetStringField(TEXT("autopilot_phase"),View.AutopilotPhase);
+	Data->SetBoolField(TEXT("autopilot_owns"),View.bAutopilotOwns);
+	Data->SetBoolField(TEXT("autopilot_has_attitude"),View.bHasAttitude);
+	Data->SetNumberField(TEXT("autopilot_attitude_error_deg"),View.AutopilotAttitudeErrorDeg);
+	Data->SetNumberField(TEXT("autopilot_cmd_throttle"),View.AutopilotCommandThrottle);
+	Data->SetNumberField(TEXT("autopilot_actual_throttle"),View.AutopilotActualThrottle);
+	Data->SetNumberField(TEXT("charge_ec"),View.ChargeEC);
+	Data->SetNumberField(TEXT("charge_capacity_ec"),View.ChargeCapacityEC);
+	Data->SetNumberField(TEXT("net_ec_per_s"),View.NetPowerECPerSec);
+	Data->SetNumberField(TEXT("heat_k"),View.HeatTempK);
+	Data->SetNumberField(TEXT("heat_limit_k"),View.HeatLimitK);
+	Data->SetNumberField(TEXT("heat_shield_coverage"),View.HeatShieldCoverage);
+	Data->SetNumberField(TEXT("max_joint_utilization"),View.MaxJointUtilization);
+	Data->SetNumberField(TEXT("total_dv_mps"),View.TotalDeltaVMps);
+	Data->SetNumberField(TEXT("current_stage_dv_mps"),View.CurrentStageDeltaVMps);
+	Data->SetNumberField(TEXT("viz_panels_open"),View.VizPanelsOpen);
+	Data->SetBoolField(TEXT("viz_hub_open"),View.bVizHubOpen);
+	Data->SetStringField(TEXT("viz_panels"),View.VizPanelsText);
+	Data->SetNumberField(TEXT("viz_snapshot_ms"),View.VizSnapshotMs);
+	Data->SetNumberField(TEXT("viz_paint_ms"),View.VizPaintMs);
+	Data->SetBoolField(TEXT("telemetry_export_on"),View.bTelemetryExportOn);
+	Data->SetStringField(TEXT("telemetry_export_file"),View.ExportFile);
+	Data->SetNumberField(TEXT("telemetry_samples"),double(View.ExportedSamples));
+	Data->SetNumberField(TEXT("telemetry_events"),double(View.ExportedEvents));
+	Data->SetNumberField(TEXT("telemetry_rotations"),View.TelemetryRotations);
+	Data->SetNumberField(TEXT("telemetry_ring_samples"),View.TelemetryRingSamples);
+	Data->SetNumberField(TEXT("telemetry_ring_events"),View.TelemetryRingEvents);
 	Data->SetNumberField(TEXT("vessels"),View.VesselCount);
 	Data->SetNumberField(TEXT("debris"),View.DebrisCount);
 	{
@@ -874,6 +1098,29 @@ void UCosmMonitorSubsystem::Publish()
 		Jobs.Add(MakeShared<FJsonValueObject>(Job));
 	}
 	Data->SetArrayField(TEXT("jobs"),Jobs);
+	{
+		TArray<TSharedPtr<FJsonValue>> AlarmRows;
+		for (const FCosmVizAlarm& Alarm : View.Alarms)
+		{
+			auto Row = MakeShared<FJsonObject>();
+			Row->SetNumberField(TEXT("severity"),static_cast<int32>(Alarm.Severity));
+			Row->SetStringField(TEXT("text"),Alarm.Text);
+			AlarmRows.Add(MakeShared<FJsonValueObject>(Row));
+		}
+		Data->SetArrayField(TEXT("alarms"),AlarmRows);
+		TArray<TSharedPtr<FJsonValue>> FlightEvents;
+		for (const FCosmMonitorEvent& Event : View.RecentEvents)
+		{
+			auto Row = MakeShared<FJsonObject>();
+			Row->SetNumberField(TEXT("epoch"),Event.EpochSec);
+			Row->SetStringField(TEXT("kind"),Event.Kind);
+			Row->SetStringField(TEXT("vessel"),Event.Vessel);
+			Row->SetStringField(TEXT("detail"),Event.Detail);
+			Row->SetBoolField(TEXT("warning"),Event.bWarning);
+			FlightEvents.Add(MakeShared<FJsonValueObject>(Row));
+		}
+		Data->SetArrayField(TEXT("recent_events"),FlightEvents);
+	}
 	FString Json;
 	FJsonSerializer::Serialize(Data,TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Json));
 	const FString Dest = Directory / FString::Printf(TEXT("live-%u.json"),Pid);
@@ -905,7 +1152,7 @@ void UCosmMonitorSubsystem::Publish()
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GMonitorCommand(TEXT("CosmMonitor"),
-	TEXT("CosmMonitor [toggle|record|reload|objects|scan|run <mission id>|cancel <mission id>]"),
+	TEXT("CosmMonitor [toggle|record|reload|flush|hub|objects|scan|run <mission id>|cancel <mission id>]"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args,UWorld* World)
 	{
 		auto* Monitor = World ? World->GetSubsystem<UCosmMonitorSubsystem>() : nullptr;
@@ -913,6 +1160,8 @@ static FAutoConsoleCommandWithWorldAndArgs GMonitorCommand(TEXT("CosmMonitor"),
 		if (!Args.Num() || Args[0]==TEXT("toggle")) { Monitor->Toggle(); }
 		else if (Args[0]==TEXT("record")) { Monitor->Record(); }
 		else if (Args[0]==TEXT("reload")) { Monitor->Reload(); }
+		else if (Args[0]==TEXT("flush")) { Monitor->FlushTelemetryExport(); }
+		else if (Args[0]==TEXT("hub")) { Monitor->ToggleVisualizationHub(); }
 		else if (Args[0]==TEXT("objects")) { Monitor->Objects(!Monitor->bObjects); }
 		else if (Args[0]==TEXT("scan")) { Monitor->ScanObjects(); }
 		else if (Args.Num()==2)

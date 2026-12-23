@@ -18,6 +18,13 @@
 - [重构前后架构](TARGET_ARCHITECTURE.md)
 - [PlayerController 拆分与 UI/输入解耦方案](Refactor/PLAYER_CONTROLLER_SPLIT_PLAN.md)
 - [火箭操控与部件物理重构方案](Refactor/ROCKET_PART_PHYSICS_PLAN.md)
+- [刚体物理系统完善方案（S24–S27，2026-12-23）](Refactor/RIGID_BODY_PHYSICS_PLAN_2026-12-23.md)
+- [刚体物理系统耦合程度审计（2026-12-23）](Refactor/RIGID_BODY_COUPLING_AUDIT_2026-12-23.md)
+- [S24 定步长与刚体核心验证（2026-12-23）](Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md)
+- [S25 接触与约束求解器设计（2026-12-23）](Design/S25_CONTACT_CONSTRAINT_SOLVER.md)
+- [S25 接触与约束求解器验证（2026-12-23）](Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md)
+- [S26 多刚体、柔性连接与闭环设计（2026-12-23）](Design/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP.md)
+- [S26 多刚体、柔性连接与闭环验证（2026-12-23）](Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)
@@ -77,6 +84,9 @@
 
 ## 设计与内容
 
+- [航天自动规划与飞行可视化系统开发目标（2026-12-23 纳入）](Design/AUTONOMOUS_FLIGHT_PLANNING_AND_VISUALIZATION_GOALS.md)
+- [自动规划与飞行可视化目标：现状对照与实施基线](Design/AUTONOMOUS_FLIGHT_SYSTEM_BASELINE.md)
+- [飞行数据契约与任务状态机（Phase 0）](Design/FLIGHT_DATA_CONTRACTS.md)
 - [VAB 设计](VAB_Design.md)
 - [共享世界地表 EVA](EVA_Design.md)
 - [殖民地区块架构](COLONY_ARCHITECTURE.md)

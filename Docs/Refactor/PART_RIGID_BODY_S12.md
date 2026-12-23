@@ -1,6 +1,6 @@
 # S12 分部件刚体与结构破坏设计
 
-基线为 `349e068`。S12.0 与 S12.1 已接入整船积分，S12.2 已接入装配与存档，后续阶段仍为设计。承接[原物理计划](ROCKET_PART_PHYSICS_PLAN.md)和 [S4 结构图](../Verification/S4C_STRUCTURE_GRAPH_2026-12-15.md)。
+基线为 `349e068`。S12.0 与 S12.1 已接入整船积分，S12.2 已接入装配与存档，后续阶段仍为设计。承接[原物理计划](ROCKET_PART_PHYSICS_PLAN.md)和 [S4 结构图](../Verification/S4C_STRUCTURE_GRAPH_2026-12-15.md)。后续 S24–S27 的多刚体/接触/损伤实现方案见 [刚体物理系统完善方案](RIGID_BODY_PHYSICS_PLAN_2026-12-23.md)。
 
 ## 当前实现与复现
 

@@ -235,133 +235,12 @@ UVesselDefinition* CosmVesselAssembler::CreateConfiguredRocket(
 	UObject* Outer,
 	const FCosmVabConfig& Config)
 {
-	if (!Outer)
-	{
-		return nullptr;
-	}
-
-	UVesselDefinition* Definition = NewObject<UVesselDefinition>(Outer);
-	if (!Definition)
-	{
-		return nullptr;
-	}
-
-	const int32 Stages = FMath::Clamp(Config.StageCount, 1, 3);
-	const int32 BoosterCount = FMath::Clamp(Config.BoosterCount, 0, 4);
-	const int32 TankScale = FMath::Clamp(Config.TankScale, 1, 3);
-	const int32 CoreEngines = FMath::Clamp(Config.CoreEngineCount, 1, 3);
-	const double PayloadKg = FMath::Max(Config.PayloadMassKg, 0.0);
-
-	double BaseZ = -12.0;
-	const double StackBottomZ = BaseZ;
-	double TopZ = BaseZ;
-	for (int32 Stage = 0; Stage < Stages; ++Stage)
-	{
-		const bool bBottom = Stage == 0;
-		const double Radius = bBottom ? 2.8 : 2.2;
-		const double TankH = (bBottom ? 7.0 : 5.0) * TankScale;
-		const double CenterZ = BaseZ + TankH * 0.5;
-
-		const FString TankId = FString::Printf(TEXT("stage%d_tank"), Stage);
-		AddPart(Definition, FName(*TankId), EPartCategory::FuelTank,
-			ECosmPartShape::Cylinder, Stage, FVector(0.0, 0.0, CenterZ),
-			FVector(Radius, Radius, TankH), FRotator::ZeroRotator,
-			bBottom ? 900.0 : 620.0, 0.0, 300.0,
-			(bBottom ? 11000.0 : 5200.0) * TankScale);
-
-		const FString EngineId = FString::Printf(TEXT("stage%d_engine"), Stage);
-		AddPart(Definition, FName(*EngineId), EPartCategory::Engine,
-			ECosmPartShape::Cone, Stage, FVector(0.0, 0.0, BaseZ - 1.1),
-			FVector(1.3, 1.3, 2.3), FRotator(180.0, 0.0, 0.0),
-			320.0, bBottom ? 240000.0 : 80000.0,
-			bBottom ? 285.0 : 340.0, 0.0);
-
-		// Adapter ring between stack sections.
-		if (Stage + 1 < Stages)
-		{
-			const FString AdapterId = FString::Printf(TEXT("stage%d_adapter"), Stage);
-			AddPart(Definition, FName(*AdapterId), EPartCategory::Structure,
-				ECosmPartShape::Cone, Stage + 1,
-				FVector(0.0, 0.0, BaseZ + TankH + 0.35),
-				FVector(2.3, 2.3, 0.9), FRotator::ZeroRotator,
-				120.0, 0.0, 300.0, 0.0);
-		}
-
-		TopZ = BaseZ + TankH;
-		BaseZ = TopZ + 0.5;
-	}
-
-	// Core engine cluster on the first stage.
-	for (int32 Index = 1; Index < CoreEngines; ++Index)
-	{
-		const double Angle = 2.0 * UE_DOUBLE_PI
-			* static_cast<double>(Index - 1) / static_cast<double>(CoreEngines - 1);
-		const FString EngineId = FString::Printf(TEXT("core_engine_%d"), Index);
-		AddPart(Definition, FName(*EngineId), EPartCategory::Engine,
-			ECosmPartShape::Cone, 0,
-			FVector(FMath::Cos(Angle) * 1.55, FMath::Sin(Angle) * 1.55, -13.1),
-			FVector(1.15, 1.15, 2.1), FRotator(180.0, 0.0, 0.0),
-			260.0, 160000.0, 285.0, 0.0);
-	}
-
-	// Fins on the bottom stage.
-	for (int32 Index = 0; Index < 4; ++Index)
-	{
-		const double Angle = UE_DOUBLE_PI * 0.5 * static_cast<double>(Index);
-		const FString FinId = FString::Printf(TEXT("fin_%d"), Index);
-		AddPart(Definition, FName(*FinId), EPartCategory::Structure,
-			ECosmPartShape::Wing, 0,
-			FVector(FMath::Cos(Angle) * 2.0, FMath::Sin(Angle) * 2.0, -9.2),
-			FVector(0.16, 2.2, 2.8),
-			FRotator(0.0, FMath::RadiansToDegrees(Angle), 0.0),
-			70.0, 0.0, 300.0, 0.0, 2.5, 0.2);
-	}
-
-	// Radial boosters (0/2/4) around the first stage.
-	for (int32 Index = 0; Index < BoosterCount; ++Index)
-	{
-		const double Angle = 2.0 * UE_DOUBLE_PI * static_cast<double>(Index)
-			/ static_cast<double>(BoosterCount);
-		const double Radius = 3.25;
-		const double BoosterH = 6.0 * TankScale;
-		const FString TankId = FString::Printf(TEXT("booster%d_tank"), Index);
-		const FString EngineId = FString::Printf(TEXT("booster%d_engine"), Index);
-		AddPart(Definition, FName(*TankId), EPartCategory::FuelTank,
-			ECosmPartShape::Cylinder, 0,
-			FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius,
-				StackBottomZ + BoosterH * 0.5 - 0.5),
-			FVector(1.35, 1.35, BoosterH), FRotator::ZeroRotator,
-			480.0, 0.0, 285.0, 4200.0 * TankScale);
-		AddPart(Definition, FName(*EngineId), EPartCategory::Engine,
-			ECosmPartShape::Cone, 0,
-			FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius,
-				StackBottomZ - 1.5),
-			FVector(1.0, 1.0, 2.0), FRotator(180.0, 0.0, 0.0),
-			320.0, 210000.0, 285.0, 0.0);
-	}
-
-	// Payload stack and command pod.
-	if (PayloadKg > 0.0)
-	{
-		AddPart(Definition, TEXT("payload"), EPartCategory::Utility,
-			ECosmPartShape::Cube, Stages - 1,
-			FVector(0.0, 0.0, BaseZ + 1.2),
-			FVector(1.6, 1.6, 1.8), FRotator::ZeroRotator,
-			PayloadKg, 0.0, 300.0, 0.0);
-	}
-	AddPart(Definition, TEXT("command_pod"), EPartCategory::Command,
-		ECosmPartShape::Sphere, Stages - 1,
-		FVector(0.0, 0.0, BaseZ + (PayloadKg > 0.0 ? 3.8 : 2.2)),
-		FVector(1.7, 1.7, 1.7), FRotator::ZeroRotator,
-		900.0, 0.0, 300.0, 0.0);
-	AddPart(Definition, TEXT("nose_cone"), EPartCategory::Structure,
-		ECosmPartShape::Cone, Stages - 1,
-		FVector(0.0, 0.0, BaseZ + (PayloadKg > 0.0 ? 6.2 : 4.6)),
-		FVector(1.5, 1.5, 3.0), FRotator::ZeroRotator,
-		120.0, 0.0, 300.0, 0.0);
-
-	return Definition;
+	// Single source of truth: every VAB configuration is assembled from the
+	// catalog parts so the knobs (stages, tank length, engine count, boosters,
+	// payload) use the same real-scale numbers as hand-built craft.
+	return CreateCatalogRocket(Outer, Config);
 }
+
 
 UVesselDefinition* CosmVesselAssembler::CreateDemoAircraft(UObject* Outer)
 {
@@ -421,18 +300,6 @@ UVesselDefinition* CosmVesselAssembler::CreateCatalogRocket(
 	{
 		return nullptr;
 	}
-	// Catalog reference stacks: 2 or 3 stages. Configurations that exercise a
-	// knob the catalog builder does not parameterise yet keep the older
-	// procedural recipe so the VAB preview stays truthful.
-	const int32 StageCount = FMath::Clamp(Config.StageCount, 1, 3);
-	if ((StageCount != 2 && StageCount != 3)
-		|| Config.TankScale != 1
-		|| Config.CoreEngineCount != 1
-		|| Config.PayloadMassKg > 1.0)
-	{
-		return CreateConfiguredRocket(Outer, Config);
-	}
-
 	UVesselDefinition* Definition = NewObject<UVesselDefinition>(Outer);
 	if (!Definition)
 	{
@@ -440,7 +307,8 @@ UVesselDefinition* CosmVesselAssembler::CreateCatalogRocket(
 	}
 
 	auto AddCatalog = [Definition](
-		FName Id, int32 Stage, const FVector& PositionM, const FRotator& Rotation)
+		FName Id, int32 Stage, const FVector& PositionM,
+		const FRotator& Rotation = FRotator::ZeroRotator)
 	{
 		UPartDefinition* Part = CosmPartCatalog::CreatePart(Definition, Id);
 		if (!Part)
@@ -450,75 +318,141 @@ UVesselDefinition* CosmVesselAssembler::CreateCatalogRocket(
 		FCosmVesselPartInstance& Instance = Definition->Parts.AddDefaulted_GetRef();
 		Instance.Part = Part;
 		Instance.Stage = Stage;
-		Instance.RelTransform = FTransform(
-			Rotation, PositionM * 100.0, Part->GetVisualScaleM());
+		Instance.RelTransform = FTransform(Rotation, PositionM * 100.0, Part->GetVisualScaleM());
 	};
 
-	double FinRadiusM = 1.55;
-	double SrbRadiusM = 3.25;
+	const int32 Stages = FMath::Clamp(Config.StageCount, 1, 3);
+	const int32 TankScale = FMath::Clamp(Config.TankScale, 1, 3);
+	const int32 CoreEngines = FMath::Clamp(Config.CoreEngineCount, 1, 3);
+	const int32 BoosterCount = FMath::Clamp(Config.BoosterCount, 0, 4);
+	const double PayloadKg = FMath::Max(Config.PayloadMassKg, 0.0);
 
-	if (StageCount == 3)
+	struct FStageRecipe
 	{
-		// Three-stage reference stack, bottom to top:
-		//   L-9 + Mainsail  ->  M-6 + Kestrel  ->  FL-T800 + Terrier + pod.
-		AddCatalog(TEXT("tank_l"), 0, FVector(0.0, 0.0, -7.5), FRotator::ZeroRotator);
-		AddCatalog(TEXT("engine_mainsail"), 0, FVector(0.0, 0.0, -13.6),
-			FRotator(180.0, 0.0, 0.0));
-		AddCatalog(TEXT("decoupler_m"), 0, FVector(0.0, 0.0, -2.6), FRotator::ZeroRotator);
-
-		AddCatalog(TEXT("tank_m"), 1, FVector(0.0, 0.0, 1.1), FRotator::ZeroRotator);
-		AddCatalog(TEXT("engine_kestrel"), 1, FVector(0.0, 0.0, -3.0),
-			FRotator(180.0, 0.0, 0.0));
-		AddCatalog(TEXT("decoupler_s"), 1, FVector(0.0, 0.0, 4.35), FRotator::ZeroRotator);
-
-		AddCatalog(TEXT("tank_s_long"), 2, FVector(0.0, 0.0, 6.7), FRotator::ZeroRotator);
-		AddCatalog(TEXT("engine_terrier"), 2, FVector(0.0, 0.0, 4.3),
-			FRotator(180.0, 0.0, 0.0));
-		AddCatalog(TEXT("pod_mk1"), 2, FVector(0.0, 0.0, 9.35), FRotator::ZeroRotator);
-		AddCatalog(TEXT("nose_cone"), 2, FVector(0.0, 0.0, 11.7), FRotator::ZeroRotator);
-		AddCatalog(TEXT("parachute"), 2, FVector(0.0, 0.0, 12.8), FRotator::ZeroRotator);
-
-		FinRadiusM = 2.1;
-		SrbRadiusM = 3.55;
+		const TCHAR* TankId;
+		const TCHAR* EngineId;
+		double TankDiameterM;
+		double TankLengthM;
+		double EngineLengthM;
+	};
+	FStageRecipe Recipes[3];
+	if (Stages == 1)
+	{
+		Recipes[0] = { TEXT("tank_s_long"), TEXT("engine_terrier"), 1.25, 3.6, 1.6 };
+	}
+	else if (Stages == 2)
+	{
+		Recipes[0] = { TEXT("tank_m"), TEXT("engine_reliant"), 2.5, 6.0, 2.3 };
+		Recipes[1] = { TEXT("tank_s_long"), TEXT("engine_terrier"), 1.25, 3.6, 1.6 };
 	}
 	else
 	{
-		// Two-stage reference stack.
-		AddCatalog(TEXT("tank_m"), 0, FVector(0.0, 0.0, -9.0), FRotator::ZeroRotator);
-		AddCatalog(TEXT("engine_reliant"), 0, FVector(0.0, 0.0, -13.3),
-			FRotator(180.0, 0.0, 0.0));
-		AddCatalog(TEXT("decoupler_m"), 0, FVector(0.0, 0.0, -5.75), FRotator::ZeroRotator);
-		AddCatalog(TEXT("tank_s_long"), 1, FVector(0.0, 0.0, -3.6), FRotator::ZeroRotator);
-		AddCatalog(TEXT("engine_terrier"), 1, FVector(0.0, 0.0, -5.8),
-			FRotator(180.0, 0.0, 0.0));
-		AddCatalog(TEXT("pod_mk1"), 1, FVector(0.0, 0.0, -0.55), FRotator::ZeroRotator);
-		AddCatalog(TEXT("nose_cone"), 1, FVector(0.0, 0.0, 1.95), FRotator::ZeroRotator);
-		AddCatalog(TEXT("parachute"), 1, FVector(0.0, 0.0, 3.4), FRotator::ZeroRotator);
+		Recipes[0] = { TEXT("tank_l"), TEXT("engine_mainsail"), 3.75, 9.0, 3.6 };
+		Recipes[1] = { TEXT("tank_m"), TEXT("engine_kestrel"), 2.5, 6.0, 2.6 };
+		Recipes[2] = { TEXT("tank_s_long"), TEXT("engine_terrier"), 1.25, 3.6, 1.6 };
 	}
 
-	for (int32 Index = 0; Index < 4; ++Index)
+	double CursorZ = 0.0;
+	double Stage0TankBottomZ = 0.0;
+	double Stage0TankCenterZ = 0.0;
+	const double Stage0RadiusM = Recipes[0].TankDiameterM * 0.5;
+
+	for (int32 Stage = 0; Stage < Stages; ++Stage)
 	{
-		const double Angle = UE_DOUBLE_PI * 0.5 * Index;
-		const FString Id = TEXT("fin_basic");
-		AddCatalog(*Id, 0,
-			FVector(FMath::Cos(Angle) * FinRadiusM,
-				FMath::Sin(Angle) * FinRadiusM, -10.6),
-			FRotator(0.0, FMath::RadiansToDegrees(Angle), 0.0));
+		const FStageRecipe& Recipe = Recipes[Stage];
+		const double TankRadiusM = Recipe.TankDiameterM * 0.5;
+		if (Stage > 0)
+		{
+			const bool bWide = Recipe.TankDiameterM > 2.0;
+			const TCHAR* DecouplerId = bWide ? TEXT("decoupler_m") : TEXT("decoupler_s");
+			const double DecouplerLengthM = bWide ? 0.8 : 0.5;
+			AddCatalog(DecouplerId, Stage - 1, FVector(0.0, 0.0, CursorZ + DecouplerLengthM * 0.5));
+			CursorZ += DecouplerLengthM;
+		}
+		const double StageTankBottomZ = CursorZ;
+		if (Stage == 0)
+		{
+			Stage0TankBottomZ = StageTankBottomZ;
+		}
+		for (int32 Copy = 0; Copy < TankScale; ++Copy)
+		{
+			const double CenterZ = CursorZ + Recipe.TankLengthM * 0.5;
+			if (Stage == 0 && Copy == 0)
+			{
+				Stage0TankCenterZ = CenterZ;
+			}
+			AddCatalog(Recipe.TankId, Stage, FVector(0.0, 0.0, CenterZ));
+			CursorZ += Recipe.TankLengthM;
+		}
+
+		const double EngineCenterZ = StageTankBottomZ - Recipe.EngineLengthM * 0.5 + 0.02;
+		const int32 EngineCount = Stage == 0 ? CoreEngines : 1;
+		const double EngineOffsetR = FMath::Max(0.25, TankRadiusM * 0.42);
+		for (int32 EngineIndex = 0; EngineIndex < EngineCount; ++EngineIndex)
+		{
+			FVector Offset(0.0, 0.0, EngineCenterZ);
+			if (EngineCount == 2)
+			{
+				Offset.X = (EngineIndex == 0 ? -1.0 : 1.0) * EngineOffsetR;
+			}
+			else if (EngineCount == 3)
+			{
+				const double Angle = 2.0 * UE_DOUBLE_PI * static_cast<double>(EngineIndex) / 3.0;
+				Offset.X = FMath::Cos(Angle) * EngineOffsetR;
+				Offset.Y = FMath::Sin(Angle) * EngineOffsetR;
+			}
+			AddCatalog(Recipe.EngineId, Stage, Offset, FRotator(180.0, 0.0, 0.0));
+		}
+
+		if (Stage == 0)
+		{
+			const double FinRadiusM = Stage0RadiusM * 0.92;
+			const double FinZ = Stage0TankBottomZ + FMath::Min(1.6, Recipe.TankLengthM * 0.25);
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				const double Angle = UE_DOUBLE_PI * 0.5 * static_cast<double>(Index);
+				AddCatalog(TEXT("fin_basic"), 0,
+					FVector(FMath::Cos(Angle) * FinRadiusM, FMath::Sin(Angle) * FinRadiusM, FinZ),
+					FRotator(0.0, FMath::RadiansToDegrees(Angle), 0.0));
+			}
+		}
 	}
 
-	const int32 BoosterCount = FMath::Clamp(Config.BoosterCount, 0, 4);
-	for (int32 Index = 0; Index < BoosterCount; ++Index)
+	// Payload (optional, custom mass cube) and the Mk1 capsule stack on top.
+	double PodBaseZ = CursorZ;
+	if (PayloadKg > 1.0)
 	{
-		const double Angle = 2.0 * UE_DOUBLE_PI
-			* static_cast<double>(Index) / static_cast<double>(BoosterCount);
-		AddCatalog(TEXT("srb_kickback"), 0,
-			FVector(FMath::Cos(Angle) * SrbRadiusM,
-				FMath::Sin(Angle) * SrbRadiusM, -8.5),
-			FRotator::ZeroRotator);
+		AddPart(Definition, TEXT("payload"), EPartCategory::Utility, ECosmPartShape::Cube,
+			Stages - 1, FVector(0.0, 0.0, PodBaseZ + 0.9),
+			FVector(1.6, 1.6, 1.8), FRotator::ZeroRotator,
+			PayloadKg, 0.0, 300.0, 0.0);
+		PodBaseZ += 1.8;
+	}
+	const double PodCenterZ = PodBaseZ + 0.85 - 0.02;
+	AddCatalog(TEXT("pod_mk1"), Stages - 1, FVector(0.0, 0.0, PodCenterZ));
+	const double PodTopZ = PodCenterZ + 0.85;
+	const double NoseCenterZ = PodTopZ + 1.5 - 0.02;
+	AddCatalog(TEXT("nose_cone"), Stages - 1, FVector(0.0, 0.0, NoseCenterZ));
+	const double NoseTopZ = NoseCenterZ + 1.5;
+	AddCatalog(TEXT("parachute"), Stages - 1, FVector(0.0, 0.0, NoseTopZ + 0.5 - 0.02));
+
+	if (BoosterCount > 0)
+	{
+		constexpr double SrbRadiusM = 1.25;
+		const double OrbitRadiusM = Stage0RadiusM + SrbRadiusM - 0.02;
+		for (int32 Index = 0; Index < BoosterCount; ++Index)
+		{
+			const double Angle = 2.0 * UE_DOUBLE_PI * static_cast<double>(Index)
+				/ static_cast<double>(BoosterCount);
+			AddCatalog(TEXT("srb_kickback"), 0,
+				FVector(FMath::Cos(Angle) * OrbitRadiusM, FMath::Sin(Angle) * OrbitRadiusM, Stage0TankCenterZ),
+				FRotator::ZeroRotator);
+		}
 	}
 
 	return Definition;
 }
+
 
 FCosmVesselStats CosmVesselAssembler::ComputeStats(
 	const UVesselDefinition& Definition,
