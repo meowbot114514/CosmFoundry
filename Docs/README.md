@@ -23,6 +23,8 @@
 - [S24 定步长与刚体核心验证（2026-12-23）](Verification/S24_FIXED_STEP_RIGID_BODY_CORE_2026-12-23.md)
 - [S25 接触与约束求解器设计（2026-12-23）](Design/S25_CONTACT_CONSTRAINT_SOLVER.md)
 - [S25 接触与约束求解器验证（2026-12-23）](Verification/S25_CONTACT_CONSTRAINT_SOLVER_2026-12-23.md)
+- [S26 多刚体、柔性连接与闭环设计（2026-12-23）](Design/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP.md)
+- [S26 多刚体、柔性连接与闭环验证（2026-12-23）](Verification/S26_MULTIBODY_FLEXIBLE_CLOSED_LOOP_2026-12-23.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)

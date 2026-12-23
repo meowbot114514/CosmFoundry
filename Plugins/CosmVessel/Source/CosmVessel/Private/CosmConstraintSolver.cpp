@@ -213,6 +213,23 @@ namespace
 		return Values.IsValidIndex(Index) ? Values[Index] : false;
 	}
 
+	/** Shortest-arc rotation vector (axis * angle, angle in [0, pi]) of a quaternion. */
+	FVector QuatToRotationVector(const FQuat& QuatIn)
+	{
+		FQuat Q = QuatIn.GetNormalized();
+		if (Q.W < 0.0)
+		{
+			Q = FQuat(-Q.X, -Q.Y, -Q.Z, -Q.W);
+		}
+		const double SinHalf = FMath::Sqrt(Q.X * Q.X + Q.Y * Q.Y + Q.Z * Q.Z);
+		if (SinHalf < 1.0e-12)
+		{
+			return FVector(Q.X, Q.Y, Q.Z) * 2.0;
+		}
+		const double Angle = 2.0 * FMath::Atan2(SinHalf, FMath::Clamp(Q.W, -1.0, 1.0));
+		return FVector(Q.X, Q.Y, Q.Z) * (Angle / SinHalf);
+	}
+
 	struct FRowWork
 	{
 		int32 InputIndex = INDEX_NONE;
@@ -604,8 +621,29 @@ FCosmContactStepResult FCosmConstraintSolver::Step(
 				{
 					const double Stiffness = FMath::Max(Row.StiffnessNPerM, 0.0);
 					const double Damping = FMath::Max(Row.DampingNsPerM, 1.0e-9);
+					double PositionError = Row.PositionErrorM;
+					if (!Work.bAngular && Row.bUseAnchorPositionError)
+					{
+						const FVector PointA = Work.A->PositionM + Work.A->Attitude.RotateVector(Work.AnchorA);
+						FVector PointB = FVector::ZeroVector;
+						if (Work.B)
+						{
+							PointB = Work.B->PositionM + Work.B->Attitude.RotateVector(Work.AnchorB);
+						}
+						PositionError = FVector::DotProduct(PointA - PointB, Axis) - Row.PositionErrorOffsetM;
+					}
+					else if (Work.bAngular && Row.bUseRelativeRotationError)
+					{
+						const FQuat Rest = Row.RestRelativeRotation.GetNormalized();
+						FQuat Deviation = Work.A->Attitude.GetNormalized() * Rest;
+						if (Work.B)
+						{
+							Deviation = Deviation * Work.B->Attitude.GetNormalized().Inverse();
+						}
+						PositionError = FVector::DotProduct(QuatToRotationVector(Deviation), Axis);
+					}
 					Work.Gamma = 1.0 / (H * Damping);
-					Work.Bias = (Stiffness / Damping) * Row.PositionErrorM;
+					Work.Bias = (Stiffness / Damping) * PositionError;
 				}
 				Work.Lambda = RowLambda.IsValidIndex(I) ? RowLambda[I] : 0.0;
 				Work.bValid = true;

@@ -80,6 +80,16 @@ struct FCosmConstraintRow
 	 * group ids for separate joints; INDEX_NONE solves the row individually.
 	 */
 	int32 BlockGroup = INDEX_NONE;
+	/**
+	 * S26 live constraint error for soft rows:
+	 * linear: PositionErrorM = dot((xA + RA*AnchorA) - (xB + RB*AnchorB), Axis) - PositionErrorOffsetM;
+	 * angular: world axis-angle vector of (RA * RestRelativeRotation) * RB^-1 projected on Axis.
+	 * The solver recomputes the error on every substep before forming the soft bias.
+	 */
+	bool bUseAnchorPositionError = false;
+	bool bUseRelativeRotationError = false;
+	FQuat RestRelativeRotation = FQuat::Identity;
+	double PositionErrorOffsetM = 0.0;
 
 	bool IsSoft() const { return StiffnessNPerM > 0.0 && DampingNsPerM > 0.0; }
 };

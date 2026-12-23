@@ -10,6 +10,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "CosmBodyFrame.h"
+#include "CosmBodyRotation.h"
 #include "CosmSurfaceAttachment.h"
 
 namespace
