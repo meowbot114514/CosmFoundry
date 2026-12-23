@@ -137,6 +137,7 @@ bool UCosmFlightControlSubsystem::StartAscent(AVessel& Ship, FString& Error)
 	Task.Mode = ECosmAscentGuidanceMode::Vertical;
 	Task.ModeStartTimeSec = Task.StartTimeSec;
 	Task.TargetAltitudeM = DefaultTargetAltitudeM(Body);
+	Program.BumpStateVersion();
 	Ship.StopRcs();
 	Ship.SetSasMode(int32(ECosmVesselSasMode::Node));
 	// Absolute throttle: the first stage ignites at full power and the planner
@@ -153,6 +154,7 @@ void UCosmFlightControlSubsystem::FinishAscent(AVessel& Ship, FCosmAscentTask& T
 {
 	Task.Phase = Phase;
 	Task.Reason = Reason;
+	if (FCosmVesselFlightState* State = States.Find(&Ship)) { State->BumpStateVersion(); }
 	Ship.SetAutomationCommand({});
 	Ship.CutThrottle();
 	Ship.SetSasNodeTarget(FVector::ZeroVector, false);

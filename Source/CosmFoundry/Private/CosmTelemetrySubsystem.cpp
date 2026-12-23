@@ -39,7 +39,7 @@ namespace
 	const TCHAR* const SampleHeader = TEXT(
 		"utc,universe_sec,vessel_guid,vessel,soi,altitude_m,speed_mps,vertical_mps,apo_m,peri_m,ecc,inc_deg,"
 		"mass_kg,fuel_kg,stage,throttle,thrust_n,accel_mps2,q_pa,ec,ec_cap,heat_flux_wm2,heat_k,"
-		"guidance_kind,guidance_phase,node_dv_mps,sas_mode,flags\n");
+		"guidance_kind,guidance_phase,node_dv_mps,sas_mode,flags,state_version\n");
 	const TCHAR* const EventHeader = TEXT("utc,universe_sec,vessel_guid,vessel,kind,warning,detail\n");
 
 	enum : uint8
@@ -302,6 +302,7 @@ namespace
 			ClassifyGuidance(*FlightState, Out.GuidanceKind, Out.GuidancePhase);
 			Out.NodeDvMps = FlightState->ActiveManeuverNode.bValid
 				? FlightState->ActiveManeuverNode.DeltaVMps.Size() : 0.0;
+			Out.StateVersion = FlightState->StateVersion;
 		}
 		return true;
 	}
@@ -572,7 +573,7 @@ void UCosmTelemetrySubsystem::QueueSampleRow(const FCosmTelemetrySample& S, cons
 	if (S.bHasSurface) { Flags |= 8; }
 	if (S.bBoundOrbit) { Flags |= 16; }
 	PendingSamples += FString::Printf(
-		TEXT("%s,%.6f,%s,\"%s\",\"%s\",%.3f,%.3f,%.3f,%.3f,%.3f,%.5f,%.3f,%.3f,%.3f,%d,%.5f,%.3f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%d,%d\n"),
+		TEXT("%s,%.6f,%s,\"%s\",\"%s\",%.3f,%.3f,%.3f,%.3f,%.3f,%.5f,%.3f,%.3f,%.3f,%d,%.5f,%.3f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%d,%d,%llu\n"),
 		*UtcStamp(), S.EpochSec, *VesselId.ToString(), *Sanitize(VesselName), *Sanitize(S.BodyName),
 		S.AltitudeM, S.OrbitalSpeedMps, S.VerticalSpeedMps,
 		S.bBoundOrbit ? S.ApoapsisAltM : -1.0, S.bBoundOrbit ? S.PeriapsisAltM : -1.0,
@@ -580,7 +581,7 @@ void UCosmTelemetrySubsystem::QueueSampleRow(const FCosmTelemetrySample& S, cons
 		S.MassKg, S.FuelKg, S.Stage, S.Throttle, S.ThrustN, S.AccelMps2, S.DynamicPressurePa,
 		S.ChargeEC, S.ChargeCapacityEC, S.HeatFluxWm2, S.HeatTempK,
 		static_cast<int32>(S.GuidanceKind), static_cast<int32>(S.GuidancePhase), S.NodeDvMps,
-		static_cast<int32>(S.SasMode), Flags);
+		static_cast<int32>(S.SasMode), Flags, static_cast<unsigned long long>(S.StateVersion));
 	++PendingSampleLines;
 	++TotalSampleRows;
 }
@@ -669,8 +670,8 @@ void UCosmTelemetrySubsystem::WriteSummaryFile()
 	}
 	IFileManager::Get().MakeDirectory(*Directory, true);
 	const FString Json = FString::Printf(
-		TEXT("{\n  \"schema\": 1,\n  \"session\": \"%s\",\n  \"segment\": %d,\n  \"rotations\": %d,\n  \"samples\": %lld,\n  \"events\": %lld,\n  \"sample_interval_sim_sec\": %.2f,\n  \"samples_file\": \"%s\",\n  \"events_file\": \"%s\",\n  \"started_unix\": %.0f\n}\n"),
-		*SessionStamp, RotationIndex + 1, RotationIndex, ExportedSamples, ExportedEvents,
+		TEXT("{\n  \"schema\": 1,\n  \"contract_schema\": 1,\n  \"model_version\": \"%s\",\n  \"session\": \"%s\",\n  \"segment\": %d,\n  \"rotations\": %d,\n  \"samples\": %lld,\n  \"events\": %lld,\n  \"sample_interval_sim_sec\": %.2f,\n  \"samples_file\": \"%s\",\n  \"events_file\": \"%s\",\n  \"started_unix\": %.0f\n}\n"),
+		*Sanitize(CosmFlightContracts::ModelVersion()), *SessionStamp, RotationIndex + 1, RotationIndex, ExportedSamples, ExportedEvents,
 		SampleIntervalSec, *Sanitize(FPaths::GetCleanFilename(SamplePath)), *Sanitize(FPaths::GetCleanFilename(EventPath)),
 		ExportStartUtc);
 	FFileHelper::SaveStringToFile(Json, *SummaryPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
@@ -725,9 +726,12 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 	const UCosmSignalSubsystem* Signal = World->GetSubsystem<UCosmSignalSubsystem>();
 	if (!Orbit || !Time)
 	{
+		Out.Validity = ECosmDataValidity::Invalid;
 		return Out;
 	}
 	const FCosmVesselFlightState& State = Control ? Control->ReadState(Vessel) : UCosmFlightControlSubsystem::EmptyState();
+	Out.SourceStateVersion = State.StateVersion;
+	Out.ModelVersion = CosmFlightContracts::ModelVersion();
 	const FCosmBodyHandle Frame = Vessel->GetVelocityReferenceBody();
 	FCosmBodyInfo Body;
 	FVector P, V;
@@ -1924,6 +1928,15 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 	}
 
 	Out.bValid = true;
+	Out.Validity = ECosmDataValidity::Valid;
+	Out.DataAgeSec = 0.0;
+	if (const FVesselState* RingState = VesselStates.Find(VesselId))
+	{
+		if (!RingState->Ring.IsEmpty())
+		{
+			Out.DataAgeSec = FMath::Max(0.0, Now - RingState->Ring.Latest().EpochSec);
+		}
+	}
 	LastSnapshotMs = (FPlatformTime::Seconds() - WallStart) * 1000.0;
 	CosmPerf::SetGauge(TEXT("cosm.ui.viz_snapshot_ms"), LastSnapshotMs);
 	return Out;

@@ -30,6 +30,7 @@
 | FLT-A18 | `Flight.VesselApproach.TwoOrbits` / `Docking` / `TargetLost` | 不同停泊轨道交会，相对速率低于 0.5 m/s。端口匹配与读档，0.5 m/s 分离。地图或殖民地视图打开时，原飞船成为从船后退出视图，接管和原点焦点应回到主船。目标在用时保留实例，消失后终止任务并切断推力 | PASS |
 | FLT-A19 | `Flight.InterplanetaryWindow` | 从玩家入口排定到 Ceria 的窗口，核对转移弧和星历交点、实际停泊逃逸代价与点火时刻。双引擎探测器经过恒星参考系的中段修正后捕获并完成全部航段，最终近点高于地表、远点在 SOI 内，仍有余油 | PASS |
 | FLT-A20 | `Mods.FlightHardware` / `Mods.LocalPartLaunch` | 加载真实部件包，核对侧向对接口位置、旋转后的两个 350 N 喷口及比冲耗量，发射自定义部件飞船 | PASS |
+| FLT-A21 | `CosmFoundry.Contracts.StateMachine` / `Links` / `Dictionary` | 统一任务状态机合法/非法转换与记录、计划/预测/执行版本关联、不确定性发布门槛、新鲜度分类、参数字典单位/参考系完整性 | PASS（2026-12-23，179/179 编辑器全量） |
 
 2026-12-10 在 Win64 Development Editor 构建上复跑。编辑器 81/81，游戏行为与飞行 40/40，离屏渲染 5/5，自定义部件 2/2。独立进程保存与重启续飞各 1/1，Dustmoon 转移冒烟测试通过。命令和各场景的初始条件见[游戏行为基线](../../../Tests/Stage0Baseline.md)。
 

@@ -92,5 +92,6 @@
 - [S13 真实尺度部件与上升规划器](../Verification/S13_PART_SCALE_ASCENT_2026-12-23.md)
 - [S14 飞行信息可视化与遥测自动导出](../Verification/S14_INFO_VISUALIZATION_2026-12-23.md)
 - [S15 监测器整合](../Verification/S15_MONITOR_TELEMETRY_2026-12-23.md) · [S16 UI 可用性](../Verification/S16_UI_AVAILABILITY_2026-12-23.md)
+- [S18 飞行数据契约与任务状态机（Phase 0）](../Verification/S18_FLIGHT_CONTRACTS_2026-12-23.md)
 - [07 · Flight & Control 当前进度](../Modules/07_FlightControl/STATUS.md)
 - [游戏行为基线](../../Tests/Stage0Baseline.md)

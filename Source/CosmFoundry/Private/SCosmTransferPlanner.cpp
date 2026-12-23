@@ -514,22 +514,22 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			&& LastMouseLocal.Y >= Y && LastMouseLocal.Y <= Y + H;
 	};
 	auto Button = [&](double X, double Y, double W, double H, const FString& Text, bool bEnabled,
-		const FLinearColor& Accent, EHitType Type, const FString& Key = FString())
+		const FLinearColor& PlanAccent, EHitType Type, const FString& Key = FString())
 	{
 		const bool bHover = bEnabled && IsMouseOver(X, Y, W, H);
 		FLinearColor FillColor = bEnabled
-			? FLinearColor(Accent.R * 0.13f + 0.018f, Accent.G * 0.13f + 0.024f, Accent.B * 0.13f + 0.040f, 0.97f)
+			? FLinearColor(PlanAccent.R * 0.13f + 0.018f, PlanAccent.G * 0.13f + 0.024f, PlanAccent.B * 0.13f + 0.040f, 0.97f)
 			: FLinearColor(0.034f, 0.048f, 0.068f, 0.90f);
 		if (bHover)
 		{
-			FillColor = FLinearColor(Accent.R * 0.24f + 0.030f, Accent.G * 0.24f + 0.036f, Accent.B * 0.24f + 0.052f, 0.98f);
+			FillColor = FLinearColor(PlanAccent.R * 0.24f + 0.030f, PlanAccent.G * 0.24f + 0.036f, PlanAccent.B * 0.24f + 0.052f, 0.98f);
 		}
 		Fill(X, Y, W, H, FillColor);
 		Stroke(X, Y, W, H,
-			bEnabled ? FLinearColor(Accent.R, Accent.G, Accent.B, 0.85f) : FLinearColor(0.16f, 0.22f, 0.30f, 0.70f), 1.0);
+			bEnabled ? FLinearColor(PlanAccent.R, PlanAccent.G, PlanAccent.B, 0.85f) : FLinearColor(0.16f, 0.22f, 0.30f, 0.70f), 1.0);
 		if (bEnabled)
 		{
-			Fill(X + 1.0, Y + 1.0, W - 2.0, 1.0, FLinearColor(Accent.R, Accent.G, Accent.B, 0.50f));
+			Fill(X + 1.0, Y + 1.0, W - 2.0, 1.0, FLinearColor(PlanAccent.R, PlanAccent.G, PlanAccent.B, 0.50f));
 		}
 		const int32 ButtonFont = H <= 22.0 ? 9 : 10;
 		LabelCenter(X, Y + (H - 14.0) * 0.5, W, 15.0, Text, ButtonFont, true, bEnabled ? TextMain : TextFaint);
@@ -539,17 +539,17 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 		}
 	};
 	auto ToggleChip = [&](double X, double Y, double W, double H, const FString& Text, bool bOn,
-		const FLinearColor& Accent, EHitType Type)
+		const FLinearColor& PlanAccent, EHitType Type)
 	{
 		const bool bHover = IsMouseOver(X, Y, W, H);
 		const FLinearColor FillColor = bOn
-			? FLinearColor(Accent.R * 0.17f + 0.012f, Accent.G * 0.17f + 0.022f, Accent.B * 0.17f + 0.040f, 0.96f)
+			? FLinearColor(PlanAccent.R * 0.17f + 0.012f, PlanAccent.G * 0.17f + 0.022f, PlanAccent.B * 0.17f + 0.040f, 0.96f)
 			: (bHover ? RowHover : FLinearColor(0.024f, 0.040f, 0.060f, 0.94f));
 		Fill(X, Y, W, H, FillColor);
-		Stroke(X, Y, W, H, bOn ? FLinearColor(Accent.R, Accent.G, Accent.B, 0.80f) : SoftBorder, 1.0);
+		Stroke(X, Y, W, H, bOn ? FLinearColor(PlanAccent.R, PlanAccent.G, PlanAccent.B, 0.80f) : SoftBorder, 1.0);
 		const double MarkW = 14.0;
-		Fill(X + 5.0, Y + 5.0, 11.0, 11.0, bOn ? FLinearColor(Accent.R, Accent.G, Accent.B, 0.92f) : FLinearColor(0.05f, 0.08f, 0.11f, 0.9f));
-		Stroke(X + 5.0, Y + 5.0, 11.0, 11.0, bOn ? Accent : SoftBorder, 1.0);
+		Fill(X + 5.0, Y + 5.0, 11.0, 11.0, bOn ? FLinearColor(PlanAccent.R, PlanAccent.G, PlanAccent.B, 0.92f) : FLinearColor(0.05f, 0.08f, 0.11f, 0.9f));
+		Stroke(X + 5.0, Y + 5.0, 11.0, 11.0, bOn ? PlanAccent : SoftBorder, 1.0);
 		if (bOn)
 		{
 			LabelCenter(X + 5.0, Y + 4.0, 11.0, 12.0, TEXT("x"), 8, true, FLinearColor(0.02f, 0.05f, 0.08f, 1.0f));
@@ -600,13 +600,13 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 
 	// ---- tab bar ----
 	Fill(PadX, TabBarY + TabBarH, InnerW, 1.0, SoftBorder);
-	auto Tab = [&](double X, double W, const FString& Text, EPage Page, EHitType Type, const FLinearColor& Accent)
+	auto Tab = [&](double X, double W, const FString& Text, EPage Page, EHitType Type, const FLinearColor& PlanAccent)
 	{
 		const bool bActive = ActivePage == Page;
 		if (bActive)
 		{
 			Fill(X, TabBarY, W, TabBarH, PanelBgAlt);
-			Fill(X, TabBarY, W, 2.0, Accent);
+			Fill(X, TabBarY, W, 2.0, PlanAccent);
 			Fill(X, TabBarY, 1.0, TabBarH, SoftBorder);
 			Fill(X + W - 1.0, TabBarY, 1.0, TabBarH, SoftBorder);
 		}

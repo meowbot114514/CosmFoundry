@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CosmAscentTask.h"
+#include "CosmFlightContracts.h"
 #include "CosmManeuverNode.h"
 #include "CosmMissionScript.h"
 #include "CosmLandingTask.h"
@@ -27,6 +28,11 @@ struct FCosmVesselFlightState
 	GENERATED_BODY()
 
 	UPROPERTY() bool bWarpToTargetActive = false;
+	/** Monotonic version of the planned/guided flight state; planners bind candidates and reports to it. */
+	uint64 StateVersion = 0;
+	void BumpStateVersion() { ++StateVersion; if (StateVersion == 0) { StateVersion = 1; } }
+	/** Unified task state machine for the active planning/execution task (goal specification section 8). */
+	FCosmTaskStateMachine TaskMachine;
 	UPROPERTY() TOptional<FCosmMissionScript> Mission;
 	bool HasRunningScript() const { return Mission && Mission->IsRunning(); }
 	UPROPERTY() TOptional<FCosmLandingTask> Landing;

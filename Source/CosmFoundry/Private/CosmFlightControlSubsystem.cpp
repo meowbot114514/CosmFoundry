@@ -39,6 +39,22 @@ FCosmVesselFlightState& UCosmFlightControlSubsystem::EditState(AVessel* Vessel)
 	return Vessel ? States.FindOrAdd(Vessel) : UnboundState;
 }
 
+uint64 UCosmFlightControlSubsystem::GetStateVersionFor(AVessel* Vessel) const
+{
+	return ReadState(Vessel).StateVersion;
+}
+
+uint64 UCosmFlightControlSubsystem::BumpStateVersion(AVessel* Vessel)
+{
+	if (!Vessel)
+	{
+		return 0;
+	}
+	FCosmVesselFlightState& State = EditState(Vessel);
+	State.BumpStateVersion();
+	return State.StateVersion;
+}
+
 const FCosmVesselFlightState& UCosmFlightControlSubsystem::ReadState(AVessel* Vessel) const
 {
 	if (!Vessel)
@@ -134,6 +150,7 @@ bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmMane
 	}
 	State.NodeBurnIgnitionTime = Node.NodeTimeSec - LeadSec;
 	State.bNodeBurnWaiting = State.NodeBurnIgnitionTime - Time->GetUniverseTime() > 0.8;
+	State.BumpStateVersion();
 	{
 		static double LastSchedLogSec = -1.0e9;
 		const double NowSec = Time->GetUniverseTime();
@@ -210,6 +227,7 @@ void UCosmFlightControlSubsystem::ResetBurn(AVessel& Vessel, FCosmVesselFlightSt
 	State.bNodeBurnFeatherReady = false;
 	State.bManualThrottleHintPending = false;
 	State.NodeBurnFollowUpStages.Reset();
+	State.BumpStateVersion();
 }
 
 void UCosmFlightControlSubsystem::AdvanceFlight(const FCosmSimulationStep& Step)

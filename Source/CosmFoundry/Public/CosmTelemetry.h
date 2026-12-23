@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmFlightContracts.h"
 #include "CosmManeuverNode.h"
 
 class AVessel;
@@ -199,6 +200,8 @@ struct FCosmTelemetrySample
 	bool bLanded = false;
 	bool bManual = false;
 	double NodeDvMps = 0.0;
+	/** Version of FCosmVesselFlightState this sample was taken with (0 = no plan/guidance state). */
+	uint64 StateVersion = 0;
 };
 
 enum class ECosmTelemetryEventKind : uint8
@@ -550,6 +553,11 @@ struct FCosmVisualizationSnapshot
 {
 	bool bValid = false;
 	double BuildWallSec = 0.0;
+	/** Flight contract linkage: state version + model version + validity of this snapshot. */
+	uint64 SourceStateVersion = 0;
+	FString ModelVersion;
+	ECosmDataValidity Validity = ECosmDataValidity::Missing;
+	double DataAgeSec = 0.0;
 	FCosmVizVessel Vessel;
 	FCosmVizOrbit Orbit;
 	FCosmVizSeries Series;

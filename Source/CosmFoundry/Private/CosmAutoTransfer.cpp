@@ -1649,6 +1649,42 @@ namespace
 		{
 			RequestWarp(0);
 		}
+		{
+			const double StopTime = Time ? Time->GetUniverseTime() : 0.0;
+			auto StopTask = [this, StopTime](ECosmFlightTaskState To, const TCHAR* Trigger)
+			{
+				FString Error;
+				const FString Controller = FString::Printf(TEXT("auto transfer owns=%d"), State.OwnsFlightControls() ? 1 : 0);
+				if (State.TaskMachine.CanTransitionTo(ECosmFlightTaskState::Aborting))
+				{
+					State.TaskMachine.TransitionTo(ECosmFlightTaskState::Aborting, StopTime, Trigger, TEXT("auto"), Controller,
+						FString(), FString(), &Error);
+				}
+				if (State.TaskMachine.CanTransitionTo(To))
+				{
+					State.TaskMachine.TransitionTo(To, StopTime, Trigger, TEXT("auto"), Controller,
+						FString(), FString(), &Error);
+				}
+				else if (State.TaskMachine.CanTransitionTo(ECosmFlightTaskState::Idle))
+				{
+					State.TaskMachine.TransitionTo(ECosmFlightTaskState::Idle, StopTime, Trigger, TEXT("auto"), Controller,
+						FString(), FString(), &Error);
+				}
+			};
+			if (State.TaskMachine.State == ECosmFlightTaskState::Executing
+				|| State.TaskMachine.State == ECosmFlightTaskState::Paused
+				|| State.TaskMachine.State == ECosmFlightTaskState::ConstraintViolation)
+			{
+				StopTask(ECosmFlightTaskState::Aborted, TEXT("auto transfer stopped"));
+			}
+			else if (State.TaskMachine.State != ECosmFlightTaskState::Idle
+				&& State.TaskMachine.State != ECosmFlightTaskState::Aborted
+				&& State.TaskMachine.State != ECosmFlightTaskState::Completed
+				&& State.TaskMachine.State != ECosmFlightTaskState::Failed)
+			{
+				StopTask(ECosmFlightTaskState::Idle, TEXT("auto transfer cancelled"));
+			}
+		}
 		State.bAutoTransferActive = false;
 		State.AutoTransferPhase = 0;
 		State.AutoTransferTarget = FCosmBodyHandle();
@@ -1665,12 +1701,37 @@ namespace
 		State.AutoSelectedFirstLegPlan = FCosmTransferPlan();
 		State.bAutoSelectedLongWay = false;
 		State.AutoSelectedCaptureMode = 0;
+		State.BumpStateVersion();
 		ShowMessage(TEXT("AUTO TRANSFER: OFF"), FColor(180, 200, 230));
 	}
 
 	void FCosmAutomaticTransfer::StartAutoTransferTo(const FCosmBodyHandle& Target, const FCosmTransferCandidate* Candidate)
 	{
 		COSM_ARCH_SCOPE_CAT(TEXT("StartAutoTransferTo"), TEXT("AutoTransfer"));
+		auto RunTaskTransition = [this](ECosmFlightTaskState To, const TCHAR* Trigger) -> bool
+		{
+			const double NowSec = Time ? Time->GetUniverseTime() : 0.0;
+			FString Error;
+			const bool bOk = State.TaskMachine.TransitionTo(To, NowSec, Trigger, TEXT("auto"),
+				FString::Printf(TEXT("transfer owns=%d phase=%d"), State.OwnsFlightControls() ? 1 : 0, State.AutoTransferPhase),
+				FString(), FString(), &Error);
+			if (!bOk)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("CosmTask: %s"), *Error);
+			}
+			return bOk;
+		};
+		auto BeginTransferTask = [this, &RunTaskTransition](const TCHAR* PlanTrigger)
+		{
+			State.TaskMachine.Reset();
+			State.TaskMachine.PlanVersion = 1;
+			State.TaskMachine.StateVersion = State.StateVersion + 1;
+			RunTaskTransition(ECosmFlightTaskState::Configuring, TEXT("auto transfer requested"));
+			RunTaskTransition(ECosmFlightTaskState::Planning, PlanTrigger);
+			RunTaskTransition(ECosmFlightTaskState::PlanReady, TEXT("plan ready"));
+			RunTaskTransition(ECosmFlightTaskState::AwaitingConfirmation, TEXT("pilot start command"));
+			RunTaskTransition(ECosmFlightTaskState::Executing, TEXT("start transfer"));
+		};
 		if (!Target.IsValid())
 		{
 			ShowMessage(TEXT("No vessel/target for auto transfer"), FColor::Orange);
@@ -1761,6 +1822,8 @@ namespace
 					PeAltKm, ApAltKm, ParkingElements.Eccentricity),
 				FColor(120, 235, 180));
 			State.bAutoCircularizeForArrival = false;
+			BeginTransferTask(TEXT("eccentricity circularization"));
+			State.BumpStateVersion();
 			if (!StartAutoCircularize())
 			{
 				DisableAutoTransfer();
@@ -1857,6 +1920,8 @@ namespace
 			? static_cast<uint8>(Candidate->CaptureMode) : 0;
 		State.AutoTransferStatus = FString::Printf(
 			TEXT("ROUTE %s"), *GetRouteSummary());
+		BeginTransferTask(bUseCandidate ? TEXT("selected planner candidate") : TEXT("route scan"));
+		State.BumpStateVersion();
 		ShowMessage(
 			FString::Printf(
 				TEXT("AUTO TRANSFER: %s\n%s"),
@@ -2664,6 +2729,13 @@ namespace
 			{
 				TargetName = TargetInfo.Name.ToString();
 			}
+			if (State.TaskMachine.CanTransitionTo(ECosmFlightTaskState::Completed))
+			{
+				FString TaskError;
+				State.TaskMachine.TransitionTo(ECosmFlightTaskState::Completed, Time->GetUniverseTime(),
+					TEXT("route completed"), TEXT("auto"), FString::Printf(TEXT("auto transfer owns=%d"), State.OwnsFlightControls() ? 1 : 0),
+					FString(), FString(), &TaskError);
+			}
 			State.bAutoTransferActive = false;
 			State.AutoTransferPhase = 0;
 			State.bAutoUseSelectedCandidate = false;
@@ -2671,6 +2743,7 @@ namespace
 			State.AutoSelectedFirstLegPlan = FCosmTransferPlan();
 			State.bAutoSelectedLongWay = false;
 			State.AutoSelectedCaptureMode = 0;
+			State.BumpStateVersion();
 			RequestWarp(0);
 			COSM_ARCH_EVENT(TEXT("AutoTransfer/Complete"), TEXT("AutoTransfer"));
 			State.AutoTransferStatus = FString::Printf(
@@ -2683,6 +2756,7 @@ namespace
 				TEXT("CosmAuto: complete target=%s"), *TargetName);
 			return;
 		}
+		State.BumpStateVersion();
 		State.AutoTransferPhase = 4;
 		State.AutoTransferPhaseStartSec = 0.0; // set by UpdateAutoTransfer on next tick
 		State.AutoTransferStatus = TEXT("NEXT LEG");

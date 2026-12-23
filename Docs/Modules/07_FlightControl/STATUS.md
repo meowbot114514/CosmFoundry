@@ -1,9 +1,11 @@
 # 07 · Flight & Control — 当前进度
 
-> 更新：2026-12-11
+> 更新：2026-12-23
 > 成熟度：Beta  
 
 ## 1. 已完成
+
+- 统一飞行数据契约与任务状态机（Phase 0，S18）：`CosmFlightContracts.h` 提供 `FlightStateSnapshot`/`PlanningRequest`/`PlanCandidate`/`PredictionResult`/`ExecutionReport`、参数与坐标系字典、`FCosmTaskStateMachine` 与版本关联校验；`FCosmFlightState.StateVersion`、自动转移/节点燃烧/上升递增；遥测样本追加 `state_version`、summary 写入 `contract_schema`/`model_version`。见 [S18 验证](../../Verification/S18_FLIGHT_CONTRACTS_2026-12-23.md)。
 
 - 油门/姿态/分级/切断输入。
 - 舱内程序音效随实际推力、分级、首次接地变化。分级提示显示当前级及全船推进剂，菜单音量或 `cosm.FlightSound 0` 可静音。
