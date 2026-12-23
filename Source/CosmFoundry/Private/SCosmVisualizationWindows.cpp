@@ -234,16 +234,16 @@ struct FCosmVizPaint
 	}
 
 	void Chip(float X, float Y, float Wd, float Ht, const FString& Label, bool bActive,
-		const FLinearColor& Accent, SCosmVizPanelWidget::EHit Type, int32 Value = 0, bool bEnabled = true)
+		const FLinearColor& VizAccent, SCosmVizPanelWidget::EHit Type, int32 Value = 0, bool bEnabled = true)
 	{
 		const bool bHover = bEnabled && Hover(X, Y, Wd, Ht);
-		const FLinearColor Border = bActive ? Accent : VizSoftBorder;
+		const FLinearColor Border = bActive ? VizAccent : VizSoftBorder;
 		const FLinearColor Fill = bActive
-			? FLinearColor(Accent.R * 0.20f + 0.015f, Accent.G * 0.20f + 0.020f, Accent.B * 0.20f + 0.035f, 0.98f)
+			? FLinearColor(VizAccent.R * 0.20f + 0.015f, VizAccent.G * 0.20f + 0.020f, VizAccent.B * 0.20f + 0.035f, 0.98f)
 			: (bHover ? FLinearColor(0.055f, 0.100f, 0.155f, 0.98f) : FLinearColor(0.024f, 0.042f, 0.070f, 0.95f));
 		Box(X, Y, Wd, Ht, Fill);
 		Frame(X, Y, Wd, Ht, Border, 1.0f);
-		TextCenter(X, Y + (Ht - 12.0f) * 0.5f - 1.0f, Wd, Label, bEnabled ? (bActive ? Accent : VizTextMain) : VizTextFaint, 8, bActive);
+		TextCenter(X, Y + (Ht - 12.0f) * 0.5f - 1.0f, Wd, Label, bEnabled ? (bActive ? VizAccent : VizTextMain) : VizTextFaint, 8, bActive);
 		if (bEnabled)
 		{
 			AddHit(X, Y, Wd, Ht, Type, Value);
@@ -327,11 +327,11 @@ int32 SCosmVisualizationHub::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 		const TCHAR* Label = CosmVizPanelShortName(Panel);
 		const float Bw = 12.0f + FString(Label).Len() * 6.4f;
 		const bool bHover = P.Hover(X, 6.0f, Bw, 26.0f);
-		const FLinearColor Accent = PanelAccent(Panel);
-		P.Box(X, 6.0f, Bw, 26.0f, bOpen ? FLinearColor(Accent.R * 0.22f + 0.02f, Accent.G * 0.22f + 0.02f, Accent.B * 0.22f + 0.03f, 0.98f)
+		const FLinearColor VizAccent = PanelAccent(Panel);
+		P.Box(X, 6.0f, Bw, 26.0f, bOpen ? FLinearColor(VizAccent.R * 0.22f + 0.02f, VizAccent.G * 0.22f + 0.02f, VizAccent.B * 0.22f + 0.03f, 0.98f)
 			: (bHover ? FLinearColor(0.06f, 0.11f, 0.17f, 0.98f) : FLinearColor(0.025f, 0.045f, 0.075f, 0.95f)));
-		P.Frame(X, 6.0f, Bw, 26.0f, bOpen ? Accent : VizSoftBorder, 1.0f);
-		P.TextCenter(X, 12.0f, Bw, Label, bOpen ? Accent : VizTextMain, 8, bOpen);
+		P.Frame(X, 6.0f, Bw, 26.0f, bOpen ? VizAccent : VizSoftBorder, 1.0f);
+		P.TextCenter(X, 12.0f, Bw, Label, bOpen ? VizAccent : VizTextMain, 8, bOpen);
 		HitRects.Add(FBox2D(FVector2D(X, 6.0f), FVector2D(X + Bw, 32.0f)));
 		X += Bw + 4.0f;
 	}
@@ -795,10 +795,10 @@ int32 SCosmVizPanelWidget::OnPaint(const FPaintArgs&, const FGeometry& G, const 
 
 void SCosmVizPanelWidget::PaintTitleBar(FCosmVizPaint& P, const FCosmVisualizationSnapshot& S) const
 {
-	const FLinearColor Accent = PanelAccent(PanelKind);
+	const FLinearColor VizAccent = PanelAccent(PanelKind);
 	P.Box(0.0f, 0.0f, P.W, 30.0f, FLinearColor(0.030f, 0.058f, 0.095f, 0.99f));
-	P.Box(0.0f, 0.0f, P.W, 2.0f, Accent);
-	P.TextAt(10.0f, 7.0f, CosmVizPanelName(PanelKind), Accent, 10, true, P.W - 240.0f);
+	P.Box(0.0f, 0.0f, P.W, 2.0f, VizAccent);
+	P.TextAt(10.0f, 7.0f, CosmVizPanelName(PanelKind), VizAccent, 10, true, P.W - 240.0f);
 	if (S.Vessel.bValid)
 	{
 		P.TextRight(P.W - 134.0f, 8.0f, S.Vessel.Name, VizTextDim, 8, false, 104.0f);
@@ -1270,9 +1270,9 @@ void SCosmVizPanelWidget::PaintManeuver(FCosmVizPaint& P, const FCosmVisualizati
 	const float Row1 = P.H - 62.0f;
 	const float Row2 = P.H - 34.0f;
 	float Bx = 10.0f;
-	auto Action = [&](const TCHAR* Label, float Wd, EVizAction Act, const FLinearColor& Accent, bool bEnabled = true)
+	auto Action = [&](const TCHAR* Label, float Wd, EVizAction Act, const FLinearColor& VizAccent, bool bEnabled = true)
 	{
-		P.Chip(Bx, Row1, Wd, 22.0f, Label, false, Accent, EHit::Action, Act, bEnabled);
+		P.Chip(Bx, Row1, Wd, 22.0f, Label, false, VizAccent, EHit::Action, Act, bEnabled);
 		Bx += Wd + 4.0f;
 	};
 	Action(TEXT("NODE+"), 48.0f, ActNodePlus, VizAccentPurple);
@@ -1737,9 +1737,9 @@ void SCosmVizPanelWidget::PaintAutopilot(FCosmVizPaint& P, const FCosmVisualizat
 
 	// Safe actions footer.
 	float Bx = 10.0f;
-	auto Action = [&](const TCHAR* Label, float Wd, EVizAction Act, const FLinearColor& Accent, bool bEnabled)
+	auto Action = [&](const TCHAR* Label, float Wd, EVizAction Act, const FLinearColor& VizAccent, bool bEnabled)
 	{
-		P.Chip(Bx, P.H - 34.0f, Wd, 24.0f, Label, false, Accent, EHit::Action, Act, bEnabled);
+		P.Chip(Bx, P.H - 34.0f, Wd, 24.0f, Label, false, VizAccent, EHit::Action, Act, bEnabled);
 		Bx += Wd + 4.0f;
 	};
 	Action(TEXT("TAKE OVER"), 78.0f, ActTakeOver, VizAccentCyan, A.bGuidanceTask || A.bNodeBurn || A.bScript || A.bAutoTransfer);

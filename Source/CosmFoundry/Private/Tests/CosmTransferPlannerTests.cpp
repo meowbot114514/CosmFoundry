@@ -29,6 +29,57 @@ namespace
 		}
 		return FString::Join(Parts, TEXT(";"));
 	}
+
+	/** Seed a one-leg Dustmoon auto transfer around a periapsis orbit for capture-profile tests. */
+	bool SeedDustmoonArrival(AVessel& Ship, UCosmOrbitSubsystem& Orbit, UCosmFlightControlSubsystem& Flight,
+		UCosmTimeSubsystem& Time, FCosmBodyHandle MoonHandle, bool bHyperbolicArrival,
+		ECosmTransferCaptureMode Mode, bool bUseSelected, FCosmBodyInfo& OutMoon)
+	{
+		const double Now = Time.GetUniverseTime();
+		if (!Orbit.GetBodyInfoAtTime(MoonHandle, Now, OutMoon) || OutMoon.GM <= 0.0)
+		{
+			return false;
+		}
+		const double Rp = OutMoon.SurfaceRadiusM + 80000.0;
+		const double Ra = FMath::Min(
+			FMath::Max(Rp * 4.0, Rp + 50000.0),
+			FMath::Max(Rp + 1000.0, OutMoon.SOIRadiusM * 0.70));
+		const double A = 0.5 * (Rp + Ra);
+		const double Speed = bHyperbolicArrival
+			? FMath::Sqrt(2.0 * OutMoon.GM / Rp + 550.0 * 550.0)
+			: FMath::Sqrt(OutMoon.GM * (2.0 / Rp - 1.0 / A));
+		// ForceRailsStateAround takes body-relative velocity; universe position.
+		Ship.ForceRailsStateAround(MoonHandle,
+			OutMoon.UniPosM + FVector(Rp, 0.0, 0.0),
+			FVector(0.0, Speed, 0.0));
+		FCosmVesselFlightState& S = Flight.EditState(&Ship);
+		S = FCosmVesselFlightState();
+		S.bAutoTransferActive = true;
+		S.AutoTransferTarget = MoonHandle;
+		S.ActiveTransferPlan = FCosmTransferPlan();
+		S.ActiveTransferPlan.bValid = true;
+		S.ActiveTransferPlan.bLocalMoonTransfer = true;
+		S.ActiveTransferPlan.bTargetIsCenter = false;
+		S.ActiveTransferPlan.TargetBody = MoonHandle;
+		S.ActiveTransferPlan.CenterBody = MoonHandle;
+		S.ActiveTransferPlan.OriginBody = MoonHandle;
+		S.ActiveRoute.Reset();
+		FCosmTransferRouteStep Step;
+		Step.Kind = ECosmTransferLegKind::Local;
+		Step.CenterBody = MoonHandle;
+		Step.OriginBody = MoonHandle;
+		Step.TargetBody = MoonHandle;
+		S.ActiveRoute.Add(Step);
+		S.ActiveRouteStep = 0;
+		S.AutoTransferPhase = bHyperbolicArrival ? 2 : 3;
+		S.AutoTransferPhaseStartSec = Now;
+		S.bAutoUseSelectedCandidate = bUseSelected;
+		S.AutoSelectedCaptureMode = static_cast<uint8>(Mode);
+		S.bNodeBurnActive = false;
+		S.bNodeBurnWaiting = false;
+		S.bNodeBurnAligning = false;
+		return true;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmTransferCandidates, "CosmFoundry.Flight.TransferCandidates", GameplayFlags)
@@ -106,12 +157,24 @@ bool FCosmTransferCandidates::RunTest(const FString& Parameters)
 			{
 				return C.bExecutable && C.CaptureModeLabel.Contains(TEXT("Ellipse capture"));
 			}));
-		TestTrue(TEXT("Local candidates include preview-only capture variants"),
+		TestTrue(TEXT("Capture variants are executable with typed capture modes"),
 			DustmoonCandidates.ContainsByPredicate([](const FCosmTransferCandidate& C)
 			{
-				return !C.bExecutable && (C.CaptureModeLabel.Contains(TEXT("Direct circular"))
-					|| C.CaptureModeLabel.Contains(TEXT("Ellipse only")));
+				return C.bExecutable && C.CaptureMode == ECosmTransferCaptureMode::DirectCircular
+					&& C.CaptureModeLabel.Contains(TEXT("Direct circular"))
+					&& FMath::IsNearlyEqual(C.CircularizeDeltaVMps, 0.0, 0.01);
+			})
+			&& DustmoonCandidates.ContainsByPredicate([](const FCosmTransferCandidate& C)
+			{
+				return C.bExecutable && C.CaptureMode == ECosmTransferCaptureMode::EllipseOnly
+					&& C.CaptureModeLabel.Contains(TEXT("Ellipse only"))
+					&& C.bEllipticalArrival && FMath::IsNearlyEqual(C.CircularizeDeltaVMps, 0.0, 0.01);
 			}));
+		const FCosmTransferCandidate* DustmoonRecommended = DustmoonCandidates.FindByPredicate(
+			[](const FCosmTransferCandidate& C) { return C.bRecommended; });
+		TestTrue(TEXT("Recommended candidate finishes in a circular orbit"),
+			DustmoonRecommended && DustmoonRecommended->bExecutable && DustmoonRecommended->IsFeasible()
+				&& DustmoonRecommended->CaptureMode != ECosmTransferCaptureMode::EllipseOnly);
 		TestEqual(TEXT("Exactly one recommended candidate"),
 			DustmoonCandidates.FilterByPredicate([](const FCosmTransferCandidate& C) { return C.bRecommended; }).Num(), 1);
 		TestFalse(TEXT("Every local candidate carries a valid first-leg plan, route and budget"),
@@ -214,8 +277,11 @@ bool FCosmTransferCandidates::RunTest(const FString& Parameters)
 		Error.Reset();
 		TestTrue(TEXT("Capture variants disabled still solves"),
 			CosmTransferPlanner::GenerateTransferCandidates(*Orbit, *Ship, Moon->Handle, NoVariants, SingleProfile, &Error));
-		TestFalse(TEXT("Capture variants disabled leaves only executable profiles"),
-			SingleProfile.ContainsByPredicate([](const FCosmTransferCandidate& C) { return !C.bExecutable; }));
+		TestTrue(TEXT("Capture variants disabled leaves only executable standard profiles"),
+			SingleProfile.Num() > 0 && !SingleProfile.ContainsByPredicate([](const FCosmTransferCandidate& C)
+			{
+				return !C.bExecutable || C.CaptureMode != ECosmTransferCaptureMode::EllipseCircularize;
+			}));
 
 		// ---- low 125 km parking orbit (the normal launch scenario) still finds short-way arcs ----
 		FCosmBodyInfo Home;
@@ -325,29 +391,37 @@ bool FCosmTransferPlannerWindow::RunTest(const FString& Parameters)
 		{
 			return true;
 		}
-		TestTrue(TEXT("Default selection is the recommended executable candidate"),
-			Selected->bRecommended && Selected->bExecutable && Selected->IsFeasible());
+		TestTrue(TEXT("Default selection is the recommended circular-arrival candidate"),
+			Selected->bRecommended && Selected->bExecutable && Selected->IsFeasible()
+				&& Selected->CaptureMode != ECosmTransferCaptureMode::EllipseOnly);
 		TestEqual(TEXT("Selected key matches accessor"), Selected->Key, Controller.GetTransferPlannerSelectedKey());
 		Probe->SelectedKey = Selected->Key;
 		Probe->SelectedSource = Selected->Source;
 		Probe->SelectedCapture = Selected->CaptureModeLabel;
 		Probe->SelectedDepartureSec = Selected->DepartureTimeSec;
 
-		// Selecting a preview-only capture variant must not arm the executor.
-		const FCosmTransferCandidate* Preview = Candidates.FindByPredicate([](const FCosmTransferCandidate& C)
+		// Capture variants are executable and selectable for inspection/start.
+		const FCosmTransferCandidate* DirectPick = Candidates.FindByPredicate([](const FCosmTransferCandidate& C)
 		{
-			return !C.bExecutable;
+			return C.bExecutable && C.CaptureMode == ECosmTransferCaptureMode::DirectCircular;
 		});
-		if (TestNotNull(TEXT("A preview-only capture variant is listed"), Preview))
+		const FCosmTransferCandidate* EllipsePick = Candidates.FindByPredicate([](const FCosmTransferCandidate& C)
 		{
-			const FString PreviewKey = Preview->Key;
-			TestTrue(TEXT("Preview candidate can be selected for inspection"), Controller.SelectTransferCandidate(PreviewKey));
-			TestEqual(TEXT("Preview candidate is now selected"), Controller.GetTransferPlannerSelectedKey(), PreviewKey);
-			TestFalse(TEXT("Preview-only candidate cannot start"), Controller.StartSelectedTransferCandidate());
-			TestFalse(TEXT("Failed preview start leaves auto transfer off"), Controller.IsAutoTransferActive());
-			// Return to an executable selection.
-			TestTrue(TEXT("Recommended candidate reselects"), Controller.SelectTransferCandidate(Probe->SelectedKey));
+			return C.bExecutable && C.CaptureMode == ECosmTransferCaptureMode::EllipseOnly;
+		});
+		TestNotNull(TEXT("Direct circular variant is listed as executable"), DirectPick);
+		TestNotNull(TEXT("Ellipse-only variant is listed as executable"), EllipsePick);
+		if (DirectPick)
+		{
+			TestTrue(TEXT("Direct circular candidate can be selected"), Controller.SelectTransferCandidate(DirectPick->Key));
+			TestEqual(TEXT("Direct circular candidate is now selected"), Controller.GetTransferPlannerSelectedKey(), DirectPick->Key);
 		}
+		if (EllipsePick)
+		{
+			TestTrue(TEXT("Ellipse-only candidate can be selected"), Controller.SelectTransferCandidate(EllipsePick->Key));
+			TestEqual(TEXT("Ellipse-only candidate is now selected"), Controller.GetTransferPlannerSelectedKey(), EllipsePick->Key);
+		}
+		TestTrue(TEXT("Recommended candidate reselects"), Controller.SelectTransferCandidate(Probe->SelectedKey));
 
 		// Selection survives an immediate live replan; pinned arcs are capped at two.
 		Controller.ReplanTransfer();
@@ -399,14 +473,44 @@ bool FCosmTransferPlannerWindow::RunTest(const FString& Parameters)
 		Edited.WindowCount = 99;
 		Edited.TofSamples = -4;
 		Edited.MaxCandidates = 1;
+		Edited.TofMinFactor = 0.05;
+		Edited.TofMaxFactor = 9.0;
+		Edited.BudgetReserveFraction = 0.9;
+		Edited.TargetAltitudeM = -500.0;
 		Controller.SetTransferSearchOptions(Edited);
 		TestEqual(TEXT("Window count clamps to 6"), Controller.GetTransferSearchOptions().WindowCount, 6);
 		TestEqual(TEXT("TOF samples clamp to 2"), Controller.GetTransferSearchOptions().TofSamples, 2);
 		TestEqual(TEXT("Max candidates clamps to 2"), Controller.GetTransferSearchOptions().MaxCandidates, 2);
+		TestEqual(TEXT("TOF min factor clamps to 0.25"), Controller.GetTransferSearchOptions().TofMinFactor, 0.25, 1.0e-6);
+		TestEqual(TEXT("TOF max factor clamps to 3.0"), Controller.GetTransferSearchOptions().TofMaxFactor, 3.0, 1.0e-6);
+		TestEqual(TEXT("Budget reserve clamps to 20%"), Controller.GetTransferSearchOptions().BudgetReserveFraction, 0.2, 1.0e-6);
+		TestEqual(TEXT("Negative target altitude clamps to auto"), Controller.GetTransferSearchOptions().TargetAltitudeM, 0.0, 1.0e-6);
 		TestTrue(TEXT("Clamped search still solves"), Controller.GetTransferCandidates().Num() >= 1);
+
+		// Target altitude override moves the arrival parking orbit.
+		FCosmTransferSearchOptions AltOptions = FCosmTransferSearchOptions();
+		AltOptions.TargetAltitudeM = 300000.0;
+		Controller.SetTransferSearchOptions(AltOptions);
+		const TArray<FCosmTransferCandidate>& AltCandidates = Controller.GetTransferCandidates();
+		if (TestTrue(TEXT("Target-altitude search returns candidates"), AltCandidates.Num() >= 1))
+		{
+			const double AltKm = (AltCandidates[0].ArrivalPeriapsisM - AltCandidates[0].TargetSurfaceRadiusM) / 1000.0;
+			UE_LOG(LogTemp, Display, TEXT("CosmPlannerTest: target altitude candidate0 kind=%d capture=%s peAlt=%.1f km"),
+				(int32)AltCandidates[0].Kind, *AltCandidates[0].CaptureModeLabel, AltKm);
+			const FCosmTransferCandidate* AltBaseline = AltCandidates.FindByPredicate(
+				[](const FCosmTransferCandidate& C) { return C.Kind == ECosmTransferCandidateKind::Hohmann; });
+			TestTrue(TEXT("Target-altitude search includes the Hohmann baseline"), AltBaseline != nullptr);
+			if (AltBaseline)
+			{
+				const double BaseAltKm = (AltBaseline->ArrivalPeriapsisM - AltBaseline->TargetSurfaceRadiusM) / 1000.0;
+				TestTrue(TEXT("Target altitude override sets the baseline arrival periapsis"), BaseAltKm > 295.0 && BaseAltKm < 305.0);
+			}
+			TestTrue(TEXT("Target altitude override moves Lambert arrivals near the requested altitude"), AltKm > 200.0 && AltKm < 400.0);
+		}
 		// Restore defaults for the live-refresh step.
 		Controller.SetTransferSearchOptions(FCosmTransferSearchOptions());
 		TestEqual(TEXT("Restored window count"), Controller.GetTransferSearchOptions().WindowCount, 3);
+		TestEqual(TEXT("Restored target altitude"), Controller.GetTransferSearchOptions().TargetAltitudeM, 0.0, 1.0e-6);
 
 		// Choose an executable, feasible candidate and wait for the live tick refresh.
 		const FCosmTransferCandidate* Executable = Controller.GetTransferCandidates().FindByPredicate([](const FCosmTransferCandidate& C)
@@ -467,6 +571,8 @@ bool FCosmTransferPlannerWindow::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Auto transfer is active"), Controller.IsAutoTransferActive());
 		TestTrue(TEXT("Executor honours the selected planner candidate"), State.bAutoUseSelectedCandidate);
 		TestEqual(TEXT("Executor records the selected candidate key"), State.AutoSelectedCandidateKey, Probe->SelectedKey);
+		TestEqual(TEXT("Executor stores the selected capture profile"), State.AutoSelectedCaptureMode,
+			static_cast<uint8>(Selected->CaptureMode));
 		TestTrue(TEXT("Executor armed a real maneuver node"), State.ActiveManeuverNode.bValid);
 		TestEqual(TEXT("Executor departure node is placed at the selected window"),
 			State.ActiveManeuverNode.NodeTimeSec, Probe->SelectedDepartureSec, 2.0);
@@ -482,6 +588,31 @@ bool FCosmTransferPlannerWindow::RunTest(const FString& Parameters)
 		const FCosmVesselFlightState& Stopped = Flight->ReadState(&Ship);
 		TestFalse(TEXT("Abort clears the selected candidate override"), Stopped.bAutoUseSelectedCandidate);
 		TestTrue(TEXT("Abort clears the selected candidate key"), Stopped.AutoSelectedCandidateKey.IsEmpty());
+		TestEqual(TEXT("Abort clears the selected capture profile"), Stopped.AutoSelectedCaptureMode, uint8(0));
+
+		// Capture variants start and forward their capture profile to the executor.
+		auto StartCaptureProfile = [&](ECosmTransferCaptureMode Mode, const TCHAR* Label) -> bool
+		{
+			const FCosmTransferCandidate* Pick = Controller.GetTransferCandidates().FindByPredicate(
+				[Mode](const FCosmTransferCandidate& C)
+				{
+					return C.bExecutable && C.IsFeasible() && C.CaptureMode == Mode;
+				});
+			if (!TestNotNull(Label, Pick) || !Controller.SelectTransferCandidate(Pick->Key)) { return false; }
+			if (!TestTrue(TEXT("Capture profile candidate starts"), Controller.StartSelectedTransferCandidate())) { return false; }
+			const FCosmVesselFlightState& Started = Flight->ReadState(&Ship);
+			const bool bOk = Started.bAutoUseSelectedCandidate
+				&& Started.AutoSelectedCaptureMode == static_cast<uint8>(Mode)
+				&& Controller.IsAutoTransferActive();
+			Controller.DisableAutoTransfer();
+			return bOk && !Controller.IsAutoTransferActive();
+		};
+		TestTrue(TEXT("Direct circular candidate starts with its capture profile"),
+			StartCaptureProfile(ECosmTransferCaptureMode::DirectCircular, TEXT("Direct circular candidate exists")));
+		TestTrue(TEXT("Ellipse-only candidate starts with its capture profile"),
+			StartCaptureProfile(ECosmTransferCaptureMode::EllipseOnly, TEXT("Ellipse-only candidate exists")));
+		TestTrue(TEXT("Standard ellipse+circularize candidate starts with its capture profile"),
+			StartCaptureProfile(ECosmTransferCaptureMode::EllipseCircularize, TEXT("Standard candidate exists")));
 
 		// [7] is the one-click execution path for the selected/recommended planner candidate.
 		const FCosmTransferCandidate* HotkeyPick = Controller.GetTransferCandidates().FindByPredicate([](const FCosmTransferCandidate& C)
@@ -589,6 +720,177 @@ bool FCosmTransferPlannerWindow::RunTest(const FString& Parameters)
 		Controller.CloseTransferPlanner();
 		return true;
 	}, 60.0);
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmTransferCaptureProfilesTest, "CosmFoundry.Flight.TransferCaptureProfiles", GameplayFlags)
+bool FCosmTransferCaptureProfilesTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FProbe
+	{
+		bool bEllipseOnlyStarted = false;
+		bool bStandardStarted = false;
+		double StartWall = 0.0;
+	};
+	const TSharedRef<FProbe> Probe = MakeShared<FProbe>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->SetCleanup([]()
+	{
+		if (UWorld* World = FindGameWorld())
+		{
+			if (ACosmPlayerController* PC = Cast<ACosmPlayerController>(World->GetFirstPlayerController()))
+			{
+				PC->DisableAutoTransfer();
+			}
+		}
+	});
+
+	Scenario->AddStep(TEXT("capture profiles build profile-specific capture nodes"),
+		[this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		UCosmTimeSubsystem* Time = World.GetSubsystem<UCosmTimeSubsystem>();
+		UCosmFlightControlSubsystem* Flight = World.GetSubsystem<UCosmFlightControlSubsystem>();
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!Orbit || !Time || !Flight || !Ship) { return false; }
+		if (Time->GetUniverseTime() < 2.0) { return false; }
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit->GetAllBodies(Bodies);
+		const FCosmBodyInfo* Moon = FindBodyByName(Bodies, TEXT("Dustmoon"));
+		if (!TestNotNull(TEXT("Dustmoon exists"), Moon)) { return true; }
+
+		auto BuildNode = [&](ECosmTransferCaptureMode Mode, FCosmManeuverNode& OutNode)
+		{
+			FCosmBodyInfo MoonNow;
+			if (!SeedDustmoonArrival(*Ship, *Orbit, *Flight, *Time, Moon->Handle, true, Mode, true, MoonNow))
+			{
+				return false;
+			}
+			FString Message;
+			const bool bOk = Flight->CreateLunarCaptureNode(*Ship, MoonNow, Message);
+			TestTrue(FString::Printf(TEXT("Capture node builds for profile %d"), (int32)Mode), bOk);
+			OutNode = Flight->ReadState(Ship).ActiveManeuverNode;
+			return bOk;
+		};
+		FCosmManeuverNode EllipseNode, DirectNode, EllipseOnlyNode;
+		const bool bEllipse = BuildNode(ECosmTransferCaptureMode::EllipseCircularize, EllipseNode);
+		const bool bDirect = BuildNode(ECosmTransferCaptureMode::DirectCircular, DirectNode);
+		const bool bEllipseOnly = BuildNode(ECosmTransferCaptureMode::EllipseOnly, EllipseOnlyNode);
+		Controller.DisableAutoTransfer();
+		if (!TestTrue(TEXT("All capture profiles build nodes"), bEllipse && bDirect && bEllipseOnly))
+		{
+			return true;
+		}
+		const double EllipseDv = EllipseNode.DeltaVMps.Size();
+		const double DirectDv = DirectNode.DeltaVMps.Size();
+		const double EllipseOnlyDv = EllipseOnlyNode.DeltaVMps.Size();
+		UE_LOG(LogTemp, Display, TEXT("CosmPlannerTest: capture dV ellipse=%.1f direct=%.1f ellipseOnly=%.1f"),
+			EllipseDv, DirectDv, EllipseOnlyDv);
+		TestTrue(TEXT("Ellipse capture node is valid"), EllipseNode.bValid && EllipseDv > 1.0);
+		TestTrue(TEXT("Direct circular insertion needs more delta-v than ellipse capture"), DirectDv > EllipseDv + 1.0);
+		TestTrue(TEXT("Ellipse-only uses the same capture burn as the standard profile"),
+			FMath::IsNearlyEqual(EllipseOnlyDv, EllipseDv, 1.0));
+		TestTrue(TEXT("Direct circular insertion result is bound and near-circular"),
+			DirectNode.bResultBound && DirectNode.ResultElements.Eccentricity < 0.05);
+		TestTrue(TEXT("Ellipse capture result stays eccentric"),
+			EllipseNode.bResultBound && EllipseNode.ResultElements.Eccentricity > 0.15);
+		return true;
+	}, 60.0);
+
+	Scenario->AddStep(TEXT("ellipse-only arrival completes without circularization"),
+		[this, Probe](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		UCosmTimeSubsystem* Time = World.GetSubsystem<UCosmTimeSubsystem>();
+		UCosmFlightControlSubsystem* Flight = World.GetSubsystem<UCosmFlightControlSubsystem>();
+		if (!Ship || !Orbit || !Time || !Flight) { return true; }
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit->GetAllBodies(Bodies);
+		const FCosmBodyInfo* Moon = FindBodyByName(Bodies, TEXT("Dustmoon"));
+		if (!Moon) { return true; }
+		if (!Probe->bEllipseOnlyStarted)
+		{
+			FCosmBodyInfo MoonNow;
+			if (!SeedDustmoonArrival(*Ship, *Orbit, *Flight, *Time, Moon->Handle, false,
+				ECosmTransferCaptureMode::EllipseOnly, true, MoonNow))
+			{
+				return false;
+			}
+			Probe->bEllipseOnlyStarted = true;
+			Probe->StartWall = FPlatformTime::Seconds();
+			return false;
+		}
+		const FCosmVesselFlightState& S = Flight->ReadState(Ship);
+		if (S.bAutoTransferActive)
+		{
+			if (FPlatformTime::Seconds() - Probe->StartWall > 20.0)
+			{
+				AddError(TEXT("Ellipse-only arrival did not complete"));
+				Controller.DisableAutoTransfer();
+				return true;
+			}
+			return false;
+		}
+		TestTrue(TEXT("Ellipse-only arrival completes at the target"), S.AutoTransferStatus.Contains(TEXT("COMPLETE")));
+		TestFalse(TEXT("Ellipse-only arrival arms no circularization node"),
+			S.ActiveManeuverNode.bValid || S.bNodeBurnActive || S.bNodeBurnWaiting);
+		TestFalse(TEXT("Ellipse-only completion clears the selected candidate override"), S.bAutoUseSelectedCandidate);
+		TestEqual(TEXT("Ellipse-only completion resets the capture mode"), S.AutoSelectedCaptureMode, uint8(0));
+		return true;
+	}, 40.0);
+
+	Scenario->AddStep(TEXT("standard arrival arms a circularization burn"),
+		[this, Probe](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		UCosmTimeSubsystem* Time = World.GetSubsystem<UCosmTimeSubsystem>();
+		UCosmFlightControlSubsystem* Flight = World.GetSubsystem<UCosmFlightControlSubsystem>();
+		if (!Ship || !Orbit || !Time || !Flight) { return true; }
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit->GetAllBodies(Bodies);
+		const FCosmBodyInfo* Moon = FindBodyByName(Bodies, TEXT("Dustmoon"));
+		if (!Moon) { return true; }
+		if (!Probe->bStandardStarted)
+		{
+			FCosmBodyInfo MoonNow;
+			if (!SeedDustmoonArrival(*Ship, *Orbit, *Flight, *Time, Moon->Handle, false,
+				ECosmTransferCaptureMode::EllipseCircularize, false, MoonNow))
+			{
+				return false;
+			}
+			Probe->bStandardStarted = true;
+			Probe->StartWall = FPlatformTime::Seconds();
+			return false;
+		}
+		const FCosmVesselFlightState& S = Flight->ReadState(Ship);
+		if (S.bAutoTransferActive && S.AutoTransferPhase == 3
+			&& !S.ActiveManeuverNode.bValid && !S.bNodeBurnActive && !S.bNodeBurnWaiting)
+		{
+			if (FPlatformTime::Seconds() - Probe->StartWall > 20.0)
+			{
+				AddError(TEXT("Standard arrival did not arm circularization"));
+				Controller.DisableAutoTransfer();
+				return true;
+			}
+			return false;
+		}
+		TestTrue(TEXT("Standard arrival arms a circularization burn"),
+			S.bAutoCircularizeForArrival || S.ActiveManeuverNode.bValid
+				|| S.AutoTransferPhase == 5 || S.AutoTransferPhase == 6
+				|| S.bNodeBurnActive || S.bNodeBurnWaiting);
+		TestTrue(TEXT("Standard arrival status is populated"), !S.AutoTransferStatus.IsEmpty());
+		Controller.DisableAutoTransfer();
+		TestFalse(TEXT("Arrival test cleanup stops the auto transfer"), Controller.IsAutoTransferActive());
+		return true;
+	}, 40.0);
+
 	AddCommand(Scenario);
 	return true;
 }

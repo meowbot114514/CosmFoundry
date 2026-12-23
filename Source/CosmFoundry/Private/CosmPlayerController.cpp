@@ -2921,6 +2921,7 @@ void ACosmPlayerController::SetTransferSearchOptions(const FCosmTransferSearchOp
 	TransferSearchOptions.TofMaxFactor = FMath::Clamp(
 		TransferSearchOptions.TofMaxFactor, TransferSearchOptions.TofMinFactor + 0.1, 3.0);
 	TransferSearchOptions.BudgetReserveFraction = FMath::Clamp(TransferSearchOptions.BudgetReserveFraction, 0.0, 0.2);
+	TransferSearchOptions.TargetAltitudeM = FMath::Clamp(TransferSearchOptions.TargetAltitudeM, 0.0, 5000000.0);
 	ReplanTransfer();
 }
 

@@ -11,6 +11,17 @@ enum class ECosmTransferCandidateKind : uint8
 	LambertLong
 };
 
+/** Arrival/capture profile flown by the automatic transfer executor. */
+enum class ECosmTransferCaptureMode : uint8
+{
+	/** Insert into an ellipse at periapsis, then circularize at periapsis. */
+	EllipseCircularize = 0,
+	/** One burn at periapsis directly into the circular target orbit. */
+	DirectCircular = 1,
+	/** Capture into the arrival ellipse and stop (no circularization burn). */
+	EllipseOnly = 2
+};
+
 /** Readiness of one candidate against the vessel's propellant budget. */
 enum class ECosmTransferFeasibility : uint8
 {
@@ -55,6 +66,8 @@ struct FCosmTransferCandidate
 	FString RouteSummary;
 	FString Summary;
 	FString CaptureModeLabel;
+	/** Executable arrival profile (matches CaptureModeLabel). */
+	ECosmTransferCaptureMode CaptureMode = ECosmTransferCaptureMode::EllipseCircularize;
 	double CreatedTimeSec = 0.0;
 	double DepartureTimeSec = 0.0;
 	double ArrivalTimeSec = 0.0;
@@ -74,8 +87,9 @@ struct FCosmTransferCandidate
 	int32 BurnCount = 0;
 	ECosmTransferFeasibility Feasibility = ECosmTransferFeasibility::Invalid;
 	bool bRecommended = false;
-	/** False for estimates the automatic executor cannot fly yet (e.g. ellipse-only). */
+	/** False for estimates the automatic executor cannot fly yet. */
 	bool bExecutable = true;
+	/** True when the arrival stops in the capture ellipse (no circularize burn). */
 	bool bEllipticalArrival = false;
 	TArray<FString> Tags;
 	TArray<FString> Warnings;

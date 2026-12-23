@@ -97,6 +97,8 @@ struct FCosmVesselFlightState
 	UPROPERTY() FString AutoSelectedCandidateKey;
 	UPROPERTY() FCosmTransferPlan AutoSelectedFirstLegPlan;
 	UPROPERTY() bool bAutoSelectedLongWay = false;
+	/** Planner capture profile of the final route leg: 0 ellipse capture + circularize, 1 direct circular, 2 ellipse only. */
+	UPROPERTY() uint8 AutoSelectedCaptureMode = 0;
 
 	UPROPERTY() TArray<FCosmTransferRouteStep> ActiveRoute;
 	UPROPERTY() int32 ActiveRouteStep = 0;

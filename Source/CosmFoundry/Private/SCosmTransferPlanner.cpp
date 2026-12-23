@@ -47,14 +47,15 @@ namespace
 	constexpr double InfoRowY = 80.0;
 	constexpr double OptionRow1Y = 102.0;
 	constexpr double OptionRow2Y = 126.0;
+	constexpr double OptionRow3Y = 150.0;
 	constexpr double OptionRowH = 21.0;
-	constexpr double TableHeaderY = 151.0;
+	constexpr double TableHeaderY = 175.0;
 	constexpr double TableHeaderH = 17.0;
-	constexpr double RowsTop = 170.0;
+	constexpr double RowsTop = 194.0;
 	constexpr double RowH = 24.0;
-	constexpr int32 VisibleRows = 10;
+	constexpr int32 VisibleRows = 8;
 	constexpr double RowsHeight = RowH * VisibleRows;
-	constexpr double DetailsTop = 415.0;
+	constexpr double DetailsTop = 391.0;
 	constexpr double FooterY = 583.0;
 	constexpr double FooterH = 27.0;
 	constexpr double DetailsBottom = FooterY - 5.0;
@@ -212,6 +213,8 @@ namespace
 		else if (PinIndex == 1) { Parts.Add(TEXT("PIN B")); }
 		if (Candidate.bRecommended) { Parts.Add(TEXT("REC")); }
 		if (Candidate.Tags.Contains(TEXT("FASTEST"))) { Parts.Add(TEXT("FAST")); }
+		if (Candidate.CaptureMode == ECosmTransferCaptureMode::DirectCircular) { Parts.Add(TEXT("DIRECT")); }
+		if (Candidate.CaptureMode == ECosmTransferCaptureMode::EllipseOnly) { Parts.Add(TEXT("ELLIPSE")); }
 		if (Candidate.Feasibility == ECosmTransferFeasibility::Tight) { Parts.Add(TEXT("TIGHT")); }
 		if (Candidate.Feasibility == ECosmTransferFeasibility::Insufficient) { Parts.Add(TEXT("OVER")); }
 		if (!Candidate.bExecutable) { Parts.Add(TEXT("PREVIEW")); }
@@ -339,6 +342,40 @@ void SCosmTransferPlannerPanel::HandleHit(const FHitRegion& Hit)
 		break;
 	case EHitType::MaxPlus:
 		Options.MaxCandidates = FMath::Clamp(Options.MaxCandidates + 2, 4, 24);
+		break;
+	case EHitType::TofMinMinus:
+		Options.TofMinFactor = FMath::Clamp(
+			FMath::RoundToFloat((Options.TofMinFactor - 0.05) * 100.0f) / 100.0f, 0.25, 1.50);
+		break;
+	case EHitType::TofMinPlus:
+		Options.TofMinFactor = FMath::Clamp(
+			FMath::RoundToFloat((Options.TofMinFactor + 0.05) * 100.0f) / 100.0f, 0.25, 1.50);
+		break;
+	case EHitType::TofMaxMinus:
+		Options.TofMaxFactor = FMath::Clamp(
+			FMath::RoundToFloat((Options.TofMaxFactor - 0.05) * 100.0f) / 100.0f, 0.40, 3.00);
+		break;
+	case EHitType::TofMaxPlus:
+		Options.TofMaxFactor = FMath::Clamp(
+			FMath::RoundToFloat((Options.TofMaxFactor + 0.05) * 100.0f) / 100.0f, 0.40, 3.00);
+		break;
+	case EHitType::ReserveMinus:
+		Options.BudgetReserveFraction = FMath::Clamp(
+			FMath::RoundToFloat((Options.BudgetReserveFraction - 0.01f) * 100.0f) / 100.0f, 0.0f, 0.20f);
+		break;
+	case EHitType::ReservePlus:
+		Options.BudgetReserveFraction = FMath::Clamp(
+			FMath::RoundToFloat((Options.BudgetReserveFraction + 0.01f) * 100.0f) / 100.0f, 0.0f, 0.20f);
+		break;
+	case EHitType::TargetAltMinus:
+		Options.TargetAltitudeM = Options.TargetAltitudeM <= 1.0
+			? 0.0
+			: FMath::Max(0.0, Options.TargetAltitudeM - 50000.0);
+		break;
+	case EHitType::TargetAltPlus:
+		Options.TargetAltitudeM = Options.TargetAltitudeM < 1.0
+			? 50000.0
+			: FMath::Min(2000000.0, Options.TargetAltitudeM + 50000.0);
 		break;
 	case EHitType::LongToggle:
 		Options.bIncludeLongWay = !Options.bIncludeLongWay;
@@ -528,6 +565,15 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 		LabelCenter(MinusX + 20.0, Y + 3.5, 22.0, 14.0, FString::Printf(TEXT("%d"), Value), 10, true, TextMain);
 		Button(MinusX + 43.0, Y + 1.0, 19.0, OptionRowH - 2.0, TEXT("+"), true, AccentCyan, PlusType);
 	};
+	auto SpinnerText = [&](double X, double Y, const FString& Name, const FString& ValueText,
+		EHitType MinusType, EHitType PlusType, double LabelW, double ValueW)
+	{
+		LabelLeft(X, Y + 3.5, LabelW, 14.0, Name, 9, true, TextDim);
+		const double MinusX = X + LabelW + 2.0;
+		Button(MinusX, Y + 1.0, 19.0, OptionRowH - 2.0, TEXT("-"), true, AccentCyan, MinusType);
+		LabelCenter(MinusX + 20.0, Y + 3.5, ValueW, 14.0, ValueText, 9, true, TextMain);
+		Button(MinusX + 20.0 + ValueW + 1.0, Y + 1.0, 19.0, OptionRowH - 2.0, TEXT("+"), true, AccentCyan, PlusType);
+	};
 
 	// ---- panel frame ----
 	Fill(0.0, 0.0, PanelW, PanelH, FLinearColor(0.05f, 0.16f, 0.28f, 0.92f));
@@ -611,7 +657,20 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 		ToggleChip(PadX, OptionRow2Y, 116.0, OptionRowH, TEXT("LONG-WAY"), Options.bIncludeLongWay, AccentPurple, EHitType::LongToggle);
 		ToggleChip(132.0, OptionRow2Y, 158.0, OptionRowH, TEXT("CAPTURE VARIANTS"), Options.bIncludeCaptureVariants, AccentOrange, EHitType::CaptureToggle);
 		ToggleChip(296.0, OptionRow2Y, 134.0, OptionRowH, TEXT("LAMBERT SCAN"), Options.bIncludeLambert, AccentCyan, EHitType::LambertToggle);
-		LabelRight(440.0, OptionRow2Y + 4.0, 440.0, 14.0, TEXT("CAPTURE VARIANTS & DIRECT/OVAL ARRIVALS ARE PREVIEW-ONLY"), 8, false, TextFaint);
+		LabelRight(440.0, OptionRow2Y + 4.0, 440.0, 14.0,
+			TEXT("DIRECT CIRCULAR = 1 BURN  |  ELLIPSE ONLY SKIPS CIRCULARIZE"), 8, false, TextFaint);
+
+		// TOF window factors, budget reserve and target capture altitude.
+		SpinnerText(PadX, OptionRow3Y, TEXT("TOF MIN"), FString::Printf(TEXT("%.2f"), Options.TofMinFactor),
+			EHitType::TofMinMinus, EHitType::TofMinPlus, 54.0, 30.0);
+		SpinnerText(160.0, OptionRow3Y, TEXT("TOF MAX"), FString::Printf(TEXT("%.2f"), Options.TofMaxFactor),
+			EHitType::TofMaxMinus, EHitType::TofMaxPlus, 54.0, 30.0);
+		SpinnerText(310.0, OptionRow3Y, TEXT("RESERVE"), FString::Printf(TEXT("%.0f%%"), Options.BudgetReserveFraction * 100.0),
+			EHitType::ReserveMinus, EHitType::ReservePlus, 56.0, 34.0);
+		SpinnerText(468.0, OptionRow3Y, TEXT("TGT ALT"),
+			Options.TargetAltitudeM <= 1.0 ? FString(TEXT("AUTO")) : FString::Printf(TEXT("%.0f km"), Options.TargetAltitudeM / 1000.0),
+			EHitType::TargetAltMinus, EHitType::TargetAltPlus, 54.0, 64.0);
+		LabelRight(650.0, OptionRow3Y + 4.0, 230.0, 14.0, TEXT("AUTO = stock target parking orbit"), 8, false, TextFaint);
 
 		// Candidate list: filter then sort.
 		TArray<const FCosmTransferCandidate*> Display;
@@ -947,7 +1006,7 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			TArray<FString> Notes;
 			if (!C.bExecutable)
 			{
-				Notes.Add(TEXT("PREVIEW ONLY: the automatic executor flies ellipse capture + circularize; this arrival profile is not flown yet."));
+				Notes.Add(TEXT("PREVIEW ONLY: the automatic executor cannot fly this arrival profile."));
 			}
 			for (const FString& Warning : C.Warnings)
 			{
@@ -959,7 +1018,18 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			}
 			if (Notes.IsEmpty())
 			{
-				Notes.Add(TEXT("Automatic executor: finite departure burn -> coast -> ellipse capture -> circularize."));
+				if (C.CaptureMode == ECosmTransferCaptureMode::DirectCircular)
+				{
+					Notes.Add(TEXT("Automatic executor: finite departure burn -> coast -> direct circular insertion burn."));
+				}
+				else if (C.CaptureMode == ECosmTransferCaptureMode::EllipseOnly)
+				{
+					Notes.Add(TEXT("Automatic executor: finite departure burn -> coast -> ellipse capture (no circularize)."));
+				}
+				else
+				{
+					Notes.Add(TEXT("Automatic executor: finite departure burn -> coast -> ellipse capture -> circularize."));
+				}
 			}
 			for (int32 NoteIndex = 0; NoteIndex < 2; ++NoteIndex)
 			{
@@ -1084,7 +1154,11 @@ int32 SCosmTransferPlannerPanel::OnPaint(
 			const FString Note = !C.bExecutable
 				? FString(TEXT("PREVIEW ONLY: not executable by the automatic transfer yet."))
 				: (C.Warnings.IsEmpty()
-					? FString(TEXT("Executable: the executor flies this first-leg window and replans later legs on arrival."))
+					? (C.CaptureMode == ECosmTransferCaptureMode::DirectCircular
+						? FString(TEXT("Executable: single direct circular insertion burn at the target; later legs replan on arrival."))
+						: (C.CaptureMode == ECosmTransferCaptureMode::EllipseOnly
+							? FString(TEXT("Executable: captures into the arrival ellipse and stops without circularizing."))
+							: FString(TEXT("Executable: the executor flies this first-leg window and replans later legs on arrival."))))
 					: FString::Printf(TEXT("! %s"), *C.Warnings[0]));
 			LabelLeft(16.0, 512.0, InnerW - 12.0, 15.0, Note, 9, false,
 				!C.bExecutable || C.Warnings.Num() > 0 ? AccentOrange : AccentGreen);

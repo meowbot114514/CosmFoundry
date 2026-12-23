@@ -81,6 +81,19 @@ namespace
 		bool BuildTransferRoute(FCosmBodyHandle Target, TArray<FCosmTransferRouteStep>& Out) const;
 		bool BuildRouteLegPlan(const FCosmTransferRouteStep& Step, FCosmTransferPlan& Out) const;
 		FString GetRouteSummary() const { return DescribeRoute(State.ActiveRoute, State.ActiveRouteStep); }
+		/** Capture profile for the leg in progress: planner override on the final leg, standard otherwise. */
+		ECosmTransferCaptureMode CurrentCaptureMode() const
+		{
+			if (!State.bAutoUseSelectedCandidate || State.ActiveRoute.Num() <= 0
+				|| State.ActiveRouteStep != State.ActiveRoute.Num() - 1)
+			{
+				return ECosmTransferCaptureMode::EllipseCircularize;
+			}
+			const int32 Mode = static_cast<int32>(State.AutoSelectedCaptureMode);
+			return (Mode >= 0 && Mode <= static_cast<int32>(ECosmTransferCaptureMode::EllipseOnly))
+				? static_cast<ECosmTransferCaptureMode>(Mode)
+				: ECosmTransferCaptureMode::EllipseCircularize;
+		}
 		bool RebuildManeuverNode(double TimeSec, bool bAllowScheduled = false);
 		void ExecuteAutoNode();
 		void RequestWarp(int32 Index) const;
@@ -694,6 +707,11 @@ namespace
 			Elements.EpochTimeSec,
 			Now, ToPe, RPe / 1000.0);
 		const bool bParentReturn = State.bAutoTransferActive && State.ActiveTransferPlan.bTargetIsCenter;
+		const ECosmTransferCaptureMode CaptureMode = CurrentCaptureMode();
+		const bool bEllipseOnlyArrival = CaptureMode == ECosmTransferCaptureMode::EllipseOnly;
+		const bool bDirectCircularCapture =
+			CaptureMode == ECosmTransferCaptureMode::DirectCircular
+			|| (bParentReturn && !bEllipseOnlyArrival);
 		const double SafeR = Moon.SurfaceRadiusM + 5000.0 + (bParentReturn ? Moon.AtmosphereTopM : 0.0);
 		if (RPe < SafeR)
 		{
@@ -716,15 +734,20 @@ namespace
 		{
 			Prograde = -Prograde;
 		}
-		// Insert into a transfer ellipse first; the arrival circularization node is
-		// created by phase 3/5 after this capture. A direct periapsis
-		// circularization skipped the orbit-change process entirely.
+		// Planner capture profiles:
+		//  - EllipseCircularize (default): insert into an ellipse, phase 3/5 circularizes.
+		//  - DirectCircular: one periapsis burn straight into the circular target orbit.
+		//    Returning ships are already on bound parent ellipses, so parent-return
+		//    arrivals keep using direct circular insertion unless ellipse-only was chosen.
+		//  - EllipseOnly: capture into the ellipse; phase 3 skips circularization.
 		// The impulse solution and the finite burn differ: with a high arrival VInf
 		// the executed capture ends wider than designed, so the target keeps a
 		// margin below the SOI instead of sitting right on it.
-		const double CaptureApR = FMath::Min(
-			FMath::Max(RPe * 4.0, RPe + 50000.0),
-			FMath::Max(RPe + 1000.0, Moon.SOIRadiusM * 0.70));
+		const double CaptureApR = bDirectCircularCapture
+			? RPe
+			: FMath::Min(
+				FMath::Max(RPe * 4.0, RPe + 50000.0),
+				FMath::Max(RPe + 1000.0, Moon.SOIRadiusM * 0.70));
 		// Measure the arrival against the planned target: the SOI clamp above can
 		// only fail when the actual periapsis is already outside it, and that is an
 		// arrival-aim question, not a capture-burn question.
@@ -736,9 +759,9 @@ namespace
 			(RPe - PlannedPeM) / 1000.0,
 			Moon.SOIRadiusM / 1000.0,
 			(CaptureApR - Moon.SurfaceRadiusM) / 1000.0);
-		// Returning ships are already on bound parent ellipses. Circularize
-		// directly instead of first raising their apoapsis back to the moon.
-		const double CaptureA = bParentReturn ? RPe : 0.5 * (RPe + CaptureApR);
+		// Direct circular insertion targets the periapsis radius itself; the
+		// standard profile inserts into a transfer ellipse first.
+		const double CaptureA = bDirectCircularCapture ? RPe : 0.5 * (RPe + CaptureApR);
 		const double VPe = FMath::Sqrt(
 			Moon.GM * (2.0 / RPe - 1.0 / CaptureA));
 		FVector Dv = Prograde * VPe - BaseState.VelMps;
@@ -808,7 +831,8 @@ namespace
 			}
 		}
 		UE_LOG(LogTemp, Display,
-			TEXT("CosmMission: capture ellipse Pe=%.0f km Ap=%.0f km dv=%.0f"),
+			TEXT("CosmMission: capture %s Pe=%.0f km Ap=%.0f km dv=%.0f"),
+			bDirectCircularCapture ? TEXT("circular") : (bEllipseOnlyArrival ? TEXT("ellipse-only") : TEXT("ellipse")),
 			(RPe - Moon.SurfaceRadiusM) / 1000.0,
 			(CaptureApR - Moon.SurfaceRadiusM) / 1000.0,
 			Dv.Size());
@@ -884,7 +908,8 @@ namespace
 		State.ActiveManeuverNode.NodeTimeSec = NodeTime;
 
 		OutMessage = FString::Printf(
-			TEXT("LUNAR CAPTURE NODE: T-%s  retro %.0f m/s  at %.0f km"),
+			TEXT("LUNAR CAPTURE NODE (%s): T-%s  retro %.0f m/s  at %.0f km"),
+			bDirectCircularCapture ? TEXT("direct circular") : (bEllipseOnlyArrival ? TEXT("ellipse only") : TEXT("ellipse + circularize")),
 			*CosmTransferPlanner::FormatDuration(NodeTime - Now), Dv.Size(),
 			(RPe - Moon.SurfaceRadiusM) / 1000.0);
 		UE_LOG(LogTemp, Display,
@@ -1639,6 +1664,7 @@ namespace
 		State.AutoSelectedCandidateKey.Reset();
 		State.AutoSelectedFirstLegPlan = FCosmTransferPlan();
 		State.bAutoSelectedLongWay = false;
+		State.AutoSelectedCaptureMode = 0;
 		ShowMessage(TEXT("AUTO TRANSFER: OFF"), FColor(180, 200, 230));
 	}
 
@@ -1827,6 +1853,8 @@ namespace
 		State.AutoSelectedFirstLegPlan = bUseCandidate ? Candidate->LegPlans[0] : FCosmTransferPlan();
 		State.bAutoSelectedLongWay = bUseCandidate
 			&& Candidate->Kind == ECosmTransferCandidateKind::LambertLong;
+		State.AutoSelectedCaptureMode = bUseCandidate
+			? static_cast<uint8>(Candidate->CaptureMode) : 0;
 		State.AutoTransferStatus = FString::Printf(
 			TEXT("ROUTE %s"), *GetRouteSummary());
 		ShowMessage(
@@ -2642,6 +2670,7 @@ namespace
 			State.AutoSelectedCandidateKey.Reset();
 			State.AutoSelectedFirstLegPlan = FCosmTransferPlan();
 			State.bAutoSelectedLongWay = false;
+			State.AutoSelectedCaptureMode = 0;
 			RequestWarp(0);
 			COSM_ARCH_EVENT(TEXT("AutoTransfer/Complete"), TEXT("AutoTransfer"));
 			State.AutoTransferStatus = FString::Printf(
@@ -3556,9 +3585,6 @@ namespace
 			{
 				return;
 			}
-			// The capture node inserts into a transfer ellipse. Preserve the
-			// orbit-change/circularization step instead of declaring the leg done
-			// on the first capture burn.
 			if (!Vessel->IsOnRails())
 			{
 				Vessel->ToggleManual();
@@ -3590,7 +3616,20 @@ namespace
 					CapturedElements.Eccentricity >= 0.02
 					|| FMath::Abs(ApAltKm - PeAltKm) > 50.0;
 			}
-			if (bNeedsCircularize && State.AutoEccFixAttempts < 3)
+			// Capture profiles: the default ellipse capture inserts into a transfer
+			// ellipse and preserves the orbit-change/circularization step. A direct
+			// circular capture already targets the final circular orbit (phase 3 still
+			// repairs it if the finite burn left it eccentric); an ellipse-only
+			// arrival stops in the capture ellipse without circularizing.
+			const ECosmTransferCaptureMode ArrivalMode = CurrentCaptureMode();
+			const bool bSkipCircularize = ArrivalMode == ECosmTransferCaptureMode::EllipseOnly;
+			if (bSkipCircularize)
+			{
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAuto: ellipse-only arrival - skipping circularization at %s"),
+					*CapturedSoi.Name.ToString());
+			}
+			if (bNeedsCircularize && !bSkipCircularize && State.AutoEccFixAttempts < 3)
 			{
 				++State.AutoEccFixAttempts;
 				State.bAutoCircularizeForArrival = true;
@@ -3598,6 +3637,12 @@ namespace
 				{
 					return;
 				}
+			}
+			if (bNeedsCircularize && bSkipCircularize)
+			{
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmAuto: keeping capture ellipse at %s (e=%.3f)"),
+					*CapturedSoi.Name.ToString(), CapturedElements.Eccentricity);
 			}
 			State.AutoEccFixAttempts = 0;
 			State.bAutoCircularizeForArrival = false;
