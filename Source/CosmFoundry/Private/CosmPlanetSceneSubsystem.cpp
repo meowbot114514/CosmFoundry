@@ -12,6 +12,7 @@
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "CosmTerrainLODComponent.h"
 #include "CosmBodyRotation.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
@@ -104,6 +105,16 @@ void UCosmPlanetSceneSubsystem::PushBodySpinToVessels()
 			{
 				const auto* PlanetActor = UCosmPlanetSceneSubsystem::FindPlanet(InWorld, Handle);
 				return PlanetActor && CosmFlightSurface::SampleFloor(*PlanetActor, Handle, EpochSec, TipM, Floor, &Normal);
+			};
+			Vessel->CollisionReady = [](UWorld* InWorld, FCosmBodyHandle Handle,
+				const FVector& RelPosM, double RadiusM)
+			{
+				const auto* PlanetActor = UCosmPlanetSceneSubsystem::FindPlanet(InWorld, Handle);
+				const auto* Terrain = PlanetActor ? PlanetActor->GetTerrainLOD() : nullptr;
+				if (!PlanetActor || !Terrain) { return false; }
+				// Chunk centers are cached in body-fixed axes; RelPosM is inertial.
+				const FVector BodyFixedFocusM = PlanetActor->GetActorQuat().UnrotateVector(RelPosM);
+				return Terrain->HasReadyCollisionNear(BodyFixedFocusM, RadiusM);
 			};
 		}
 	}

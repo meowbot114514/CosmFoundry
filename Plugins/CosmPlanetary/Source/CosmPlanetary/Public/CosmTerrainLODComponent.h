@@ -72,6 +72,10 @@ struct FCosmChunkEntry
 	UPROPERTY(Transient)
 	FVector CenterRelM = FVector::ZeroVector;
 
+	/** Last collision-twin world pose handed to Chaos (rebase discontinuity guard). */
+	FVector LastCollisionWorldCm = FVector::ZeroVector;
+	bool bHasCollisionWorld = false;
+
 	UPROPERTY(Transient)
 	double CenterHeightM = 0.0;
 
@@ -241,6 +245,10 @@ public:
 	int32 GetTotalTriangleCount() const { return TotalTriangles; }
 	int32 GetVisibleWithoutSectionCount() const { return VisibleWithoutSection; }
 	int32 GetBoundsMismatchCount() const { return BoundsMismatchChunks; }
+	/** True when a visible anchored chunk near FocusRelM already owns an enabled cooked collision twin. */
+	bool HasReadyCollisionNear(const FVector& FocusRelM, double RadiusM) const;
+	/** Kinematic targets for the detached collision twins follow the planet transform. */
+	void SyncCollisionTransforms();
 	int32 GetHoleLeafCount() const { return HoleLeafCount; }
 	int32 GetVisibleHoleLeafCount() const { return VisibleHoleLeafCount; }
 	bool HasCompleteVisibleCoverage() const

@@ -79,6 +79,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> CraneHook;
 
+	/** Collidable launch deck; needs an explicit physics teleport after origin shifts. */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> LaunchPadMesh;
+
 	UPROPERTY()
 	TObjectPtr<UPostProcessComponent> PostProcess;
 

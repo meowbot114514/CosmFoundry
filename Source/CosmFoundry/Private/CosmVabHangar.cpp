@@ -85,6 +85,16 @@ void ACosmVabHangar::Tick(float DeltaSeconds)
 			}
 		}
 	}
+
+	// World-origin rebasing shifts movable components through ApplyWorldOffset,
+	// which only retargets a kinematic physics body without moving its pose.
+	// Push the deck's current transform straight into Chaos every tick so the
+	// next step never sweeps it from the pre-rebase position.
+	if (LaunchPadMesh)
+	{
+		LaunchPadMesh->UpdateComponentToWorld(
+			EUpdateTransformFlags::None, ETeleportType::TeleportPhysics);
+	}
 }
 
 void ACosmVabHangar::SetBodyAnchor(
@@ -378,10 +388,18 @@ void ACosmVabHangar::BuildHangar()
 		FLinearColor(0.55f, 0.42f, 0.08f, 1.0f), false);
 
 	// Launch pad outside the open front. The rocket is moved here on LAUNCH
-	// and stays parked until the player throttles up manually.
-	AddMesh(TEXT("LaunchPad"), Cylinder,
+	// and held by the launch clamp until thrust exceeds weight. The deck mesh
+	// also owns a real Chaos collision body so PQS/ground and pad collision agree.
+	if (UStaticMeshComponent* PadMesh = AddMesh(TEXT("LaunchPad"), Cylinder,
 		FVector(280, 0, 0.5), FVector(60, 60, 1.0),
-		FLinearColor(0.16f, 0.17f, 0.19f, 1.0f));
+		FLinearColor(0.16f, 0.17f, 0.19f, 1.0f)))
+	{
+		PadMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		PadMesh->SetCollisionProfileName(TEXT("BlockAll"));
+		PadMesh->SetGenerateOverlapEvents(false);
+		PadMesh->SetNotifyRigidBodyCollision(true);
+		LaunchPadMesh = PadMesh;
+	}
 	AddMesh(TEXT("LaunchPadMarkA"), Cube,
 		FVector(280, 0, 1.02), FVector(2, 40, 0.04),
 		FLinearColor(0.60f, 0.45f, 0.08f, 1.0f), false);
@@ -390,7 +408,8 @@ void ACosmVabHangar::BuildHangar()
 		FLinearColor(0.60f, 0.45f, 0.08f, 1.0f), false);
 
 	// Flame trench, hold-down clamps and a service access ring. These are the
-	// ground-contact cues that make the pad read as supporting the rocket.
+	// ground-contact cues that make the pad read as supporting the rocket. The
+	// clamp arms sit against the booster tank and release when thrust > weight.
 	AddMesh(TEXT("FlameTrench"), Cylinder, FVector(280, 0, 0.72),
 		FVector(22, 22, 0.35), FLinearColor(0.025f, 0.026f, 0.030f, 1.0f),
 		false);
@@ -398,9 +417,9 @@ void ACosmVabHangar::BuildHangar()
 	{
 		const double Angle = UE_DOUBLE_PI * 0.5 * Clamp + UE_DOUBLE_PI * 0.25;
 		AddMesh(*FString::Printf(TEXT("HoldDownClamp%d"), Clamp), Cube,
-			FVector(280 + FMath::Cos(Angle) * 5.0,
-				FMath::Sin(Angle) * 5.0, 2.4),
-			FVector(2.2, 1.4, 2.8),
+			FVector(280 + FMath::Cos(Angle) * 2.15,
+				FMath::Sin(Angle) * 2.15, 2.9),
+			FVector(1.2, 1.0, 3.8),
 			FLinearColor(0.32f, 0.33f, 0.35f, 1.0f));
 	}
 	AddMesh(TEXT("PadCurb"), Cylinder, FVector(280, 0, 0.62),

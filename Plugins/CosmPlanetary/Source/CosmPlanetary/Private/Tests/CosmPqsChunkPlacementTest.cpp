@@ -139,8 +139,12 @@ bool FCosmPqsChunkPlacementTest::RunTest(const FString& Parameters)
 		constexpr double ToleranceCm = 5.0;
 		const FVector EastCenterRelCm = East.Mesh->GetRelativeLocation();
 		const FVector NorthCenterRelCm = North.Mesh->GetRelativeLocation();
+		const FVector NorthVisualWorldCm = Planet->GetActorTransform().TransformPosition(
+			NorthCenterRelCm);
+		// Collision twins are detached from the planet root so they can feed
+		// kinematic surface velocity to Chaos; compare in world space.
 		TestTrue(TEXT("Visual and collision centers coincide"),
-			NorthCenterRelCm.Equals(North.CollisionMesh->GetRelativeLocation(), ToleranceCm));
+			NorthVisualWorldCm.Equals(North.CollisionMesh->GetComponentLocation(), ToleranceCm));
 
 		// Rebuilt chunks keep their geometry in the section they last wrote, so read the
 		// active one instead of assuming index zero.

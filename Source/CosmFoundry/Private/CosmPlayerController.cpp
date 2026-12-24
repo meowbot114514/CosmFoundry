@@ -1219,6 +1219,7 @@ void ACosmPlayerController::UpdatePqsContact(float DeltaSeconds)
 		// inward; at rest the spring is allowed to settle (a per-frame snap
 		// here would be a world-space pin and would hide contact motion).
 		if (!bSeamlessLanded && !Vessel->GetLastTerrainContactMps()
+			&& !Vessel->IsChaosSurfaceActive()
 			&& AltitudeAboveGroundM < RootClearanceM - 1.0
 			&& !bUnderThrust && RadialSpeed < -1.0)
 		{

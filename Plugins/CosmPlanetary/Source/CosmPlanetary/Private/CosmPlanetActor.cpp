@@ -356,6 +356,10 @@ void ACosmPlanetActor::SetUniversePosMeters(const FVector& InUniM)
 	}
 
 	UpdateVisualState();
+	if (Terrain)
+	{
+		Terrain->SyncCollisionTransforms();
+	}
 }
 
 void ACosmPlanetActor::SetUniverseRotation(const FQuat& Rotation)
@@ -369,6 +373,13 @@ void ACosmPlanetActor::SetUniverseRotation(const FQuat& Rotation)
 	{
 		SceneRoot->SetRelativeRotationExact(Target, false, nullptr, ETeleportType::TeleportPhysics);
 		SceneRoot->UpdateComponentToWorld(EUpdateTransformFlags::None, ETeleportType::TeleportPhysics);
+		// Visual chunks follow the teleported root, but terrain collision twins
+		// are detached and receive kinematic targets so contacts see the surface
+		// velocity instead of a stationary wall.
+		if (Terrain)
+		{
+			Terrain->SyncCollisionTransforms();
+		}
 	}
 }
 

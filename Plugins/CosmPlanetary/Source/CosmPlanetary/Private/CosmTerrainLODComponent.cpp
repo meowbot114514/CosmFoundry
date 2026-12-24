@@ -4,8 +4,10 @@
 #include "Async/Async.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "ProceduralMeshComponent.h"
 #include "CosmOriginSubsystem.h"
+#include "CosmBodyFrame.h"
 #include "CosmPlanetActor.h"
 #include "CosmPlanetVisual.h"
 #include "Performance/CosmPerf.h"
@@ -1166,6 +1168,7 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 	}
 
 	const FVector CenterRelCm = CenterRelM * 100.0;
+	Entry.CenterRelM = CenterRelM;
 
 	UProceduralMeshComponent* Collision = Entry.CollisionMesh.Get();
 	if (!Collision)
@@ -1176,30 +1179,81 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 			return;
 		}
 		Collision->SetMobility(EComponentMobility::Movable);
-		Collision->bUseAsyncCooking = true;
+		Collision->bUseAsyncCooking = false;
+		// Kinematic collision twins follow the simulation pose so target updates
+		// generate real surface velocity for contacts and queries.
+		Collision->BodyInstance.SetUpdateKinematicFromSimulation(true);
 		Collision->SetCollisionProfileName(TEXT("BlockAll"));
 		Collision->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		Collision->SetGenerateOverlapEvents(false);
+		Collision->SetNotifyRigidBodyCollision(true);
 		Collision->SetCastShadow(false);
 		Collision->SetVisibility(false, true);
 
 		GetOwner()->AddInstanceComponent(Collision);
-		Collision->AttachToComponent(
-			Planet->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+		// Collision twins are positioned explicitly each frame so their Chaos
+		// kinematic targets carry the planet's surface velocity. Parenting them
+		// to the planet root would teleport the physics body with the visual
+		// rotation and leave zero contact velocity.
 		Collision->RegisterComponent();
+		Collision->SetWorldLocationAndRotation(
+			Planet->GetActorTransform().TransformPosition(CenterRelCm),
+			Planet->GetActorQuat(), false, nullptr, ETeleportType::TeleportPhysics);
 		Entry.CollisionMesh = Collision;
 	}
 
-	Collision->SetRelativeLocationAndRotation(CenterRelCm, FQuat::Identity);
+	Collision->SetWorldLocationAndRotation(
+		Planet->GetActorTransform().TransformPosition(CenterRelCm),
+		Planet->GetActorQuat(), false, nullptr, ETeleportType::TeleportPhysics);
 	// Replacing section 0 also replaces the cooked collision body. This keeps
 	// physics and visuals on the same edge topology after a neighbour rebuild.
+	TArray<int32> CollisionTriangles = MeshData.Triangles;
+	for (int32 I = 0; I + 2 < CollisionTriangles.Num(); I += 3)
+	{
+		Swap(CollisionTriangles[I + 1], CollisionTriangles[I + 2]);
+	}
 	Collision->CreateMeshSection_LinearColor(
-		0, MeshData.Vertices, MeshData.Triangles, MeshData.Normals, MeshData.UVs,
+		0, MeshData.Vertices, CollisionTriangles, MeshData.Normals, MeshData.UVs,
 		MeshData.Colors, TArray<FProcMeshTangent>(), true);
 	Collision->SetCollisionEnabled(Entry.bVisible
 		? ECollisionEnabled::QueryAndPhysics
 		: ECollisionEnabled::NoCollision);
 
+	// A freshly cooked triangle mesh starts at rest on the game thread. Seed the
+	// kinematic body one physics frame behind its visual pose and target the
+	// current pose so the very first step already carries planet surface velocity.
+	if (UWorld* World = GetWorld())
+	{
+		if (FBodyInstance* Body = Collision->GetBodyInstance())
+		{
+			const FTransform PlanetTM = Planet->GetActorTransform();
+			const FQuat PlanetRot = PlanetTM.GetRotation();
+			const FVector WorldCenter = PlanetTM.TransformPosition(CenterRelCm);
+			const UPlanetDefinition* Def = Planet->GetPlanetDefinition();
+			const bool bSpins = ACosmPlanetActor::IsRotationEnabled() && Def
+				&& FMath::Abs(Def->RotationPeriodSec) > UE_KINDA_SMALL_NUMBER;
+			const FVector Spin = bSpins
+				? FCosmBodyFrame::AngularVelocityRadPerSec(Def->RotationPeriodSec, Def->AxialTiltDeg)
+				: FVector::ZeroVector;
+			const FVector SurfaceVelCmS = FVector::CrossProduct(
+				Spin, WorldCenter - Planet->GetActorLocation()) * 100.0;
+			double Dt = World->GetDeltaSeconds();
+			if (Dt < 1.0e-4)
+			{
+				Dt = 1.0 / 60.0;
+			}
+			Dt = FMath::Clamp(Dt, 1.0 / 120.0, 0.1);
+			const FTransform CurTM(PlanetRot, WorldCenter);
+			const FTransform PrevTM(PlanetRot, WorldCenter - SurfaceVelCmS * Dt);
+			// Seed the first physics step with a real Prev->Cur sweep so a newly
+			// cooked chunk already carries the planet's surface velocity.
+			Body->SetBodyTransform(PrevTM, ETeleportType::TeleportPhysics);
+			Body->SetBodyTransform(CurTM, ETeleportType::None);
+		}
+	}
+
+	Entry.LastCollisionWorldCm = Planet->GetActorTransform().TransformPosition(CenterRelCm);
+	Entry.bHasCollisionWorld = true;
 	Entry.bCollisionBuilt = true;
 }
 
@@ -1225,6 +1279,80 @@ void UCosmTerrainLODComponent::MaybeBuildCollision(FCosmChunkEntry& Entry)
 
 	BuildCollisionChunk(Entry.Quad, Entry);
 	++CollisionBuildsThisFrame;
+}
+
+bool UCosmTerrainLODComponent::HasReadyCollisionNear(const FVector& FocusRelM, double RadiusM) const
+{
+	(void)RadiusM;
+	for (const TPair<int64, FCosmChunkEntry>& Pair : Chunks)
+	{
+		const FCosmChunkEntry& Entry = Pair.Value;
+		if (!Entry.bVisible || !Entry.bCollisionBuilt
+			|| !Entry.CollisionMesh || !Entry.CollisionMesh->IsQueryCollisionEnabled())
+		{
+			continue;
+		}
+		const FBodyInstance* Body = Entry.CollisionMesh->GetBodyInstance();
+		if (!Body || !Body->IsValidBodyInstance())
+		{
+			continue;
+		}
+		const double CenterRadius = Entry.CenterRelM.Size();
+		if (CenterRadius <= 1.0)
+		{
+			continue;
+		}
+		const FVector Up = Entry.CenterRelM / CenterRadius;
+		// Project the vessel root onto the chunk's tangent plane: the root sits
+		// ~14 m above the surface and must not fail the chunk's thin radial bounds.
+		const FVector FocusOnPlane = FocusRelM - Up * (FVector::DotProduct(FocusRelM, Up) - CenterRadius);
+		const FBox LocalBox = Entry.CollisionMesh->CalcBounds(FTransform::Identity).GetBox();
+		const FVector FocusChunkLocalCm = (FocusOnPlane - Entry.CenterRelM) * 100.0;
+		// The focus must actually sit over this chunk's footprint, not merely a
+		// neighbour whose collision finished first.
+		if (!LocalBox.ExpandBy(250.0).IsInsideOrOn(FocusChunkLocalCm))
+		{
+			continue;
+		}
+		return true;
+	}
+	return false;
+}
+
+void UCosmTerrainLODComponent::SyncCollisionTransforms()
+{
+	ACosmPlanetActor* Planet = PlanetActor.Get();
+	if (!Planet)
+	{
+		return;
+	}
+	const FTransform PlanetTM = Planet->GetActorTransform();
+	const FQuat PlanetRot = PlanetTM.GetRotation();
+	for (TPair<int64, FCosmChunkEntry>& Pair : Chunks)
+	{
+		FCosmChunkEntry& Entry = Pair.Value;
+		UProceduralMeshComponent* Collision = Entry.CollisionMesh.Get();
+		if (!Collision)
+		{
+			continue;
+		}
+		const FVector WorldLoc = PlanetTM.TransformPosition(Entry.CenterRelM * 100.0);
+		// Normal surface spin is fed to Chaos as a kinematic target so contacts
+		// see real ground velocity. A world-origin rebase or scripted mapping
+		// change moves the target by kilometres; sending that through
+		// SetKinematicTarget alone would turn it into a ~5000 km/s sweep and
+		// launch any resting hull. Teleport the pose and target together on
+		// discontinuities, and let the engine shift actor-owned bodies itself.
+		// Compare against the last synced target (the component pose follows the
+		// kinematic target immediately, even before the solver steps).
+		const bool bJump = !Entry.bHasCollisionWorld
+			|| FVector::DistSquared(WorldLoc, Entry.LastCollisionWorldCm) > FMath::Square(10000.0);
+		Collision->SetWorldLocationAndRotation(
+			WorldLoc, PlanetRot, false, nullptr,
+			bJump ? ETeleportType::TeleportPhysics : ETeleportType::None);
+		Entry.LastCollisionWorldCm = WorldLoc;
+		Entry.bHasCollisionWorld = true;
+	}
 }
 
 void UCosmTerrainLODComponent::ShowEntry(FCosmChunkEntry& Entry)

@@ -1,6 +1,6 @@
 # 05 · Physics & Simulation — 当前进度
 
-> 更新于 2026-12-10
+> 更新于 2026-12-25
 > 成熟度：Beta  
 > 完成度：70%
 
@@ -31,6 +31,7 @@
 - **S28 地形接触 P0（多点船底 + 接触材质）**：`FCosmPartPhysicsSpec` 新增可选 `ContactFrictionStatic/ContactFrictionDynamic/ContactRestitution`（默认 0.8/0.8/0.0）；`AVessel` 按当前级非腿部件代理盒角点生成 4 个船底支撑点（`GetHullContactPointsLocalM`），S25 求解器逐点经 `FootSampler` 采样 PQS/甲板高度与真实地形法线并分摊总刚度/阻尼；摩擦与中心法向由 root 高度单锚点承担（避免细长箭体四无滑动接触点在同一流形内的横向指数不稳定）；着陆腿逐腿采样真实地形并使用腿部平均接触材质；`cosm.Contact.MultiPointHull` 默认 1，设 0 回退旧单点径向平面。PadStability 激活 5 个接触点、漂移 0.0018 cm；Landing 12/12（含 `HullContactMaterial` 材质代理测试）、Baseline 29/29、Editor 226/226、Flight 52/52、Rendered 8/8、VisualizationWindows 1/1、Monitor 3/3、ManualScale 1/1 与 AutoTransfer smoke 通过（含首轮全量 Flight 暴露的船腹 Contact 力台账合并修复）。设计/推进路线见 [S28 设计](../../Design/S28_TERRAIN_CONTACT_MATERIALS.md)，验证见 [S28 P0 验证](../Verification/TERRAIN_CONTACT_P0_2026-12-24.md)。
 - **默认飞行器四着陆腿（2026-12-24）**：默认 `Vessel_0`（`CreateDemoRocket`）增加 4 个原版 `landing_leg`（Stage 0，半径 1.44 m 对角布置，脚比发动机底低 0.62 m，16 部件/1 根/15 接头，湿质量 18 690 kg）。腿法向逐脚采样、摩擦集中在箭体原点的 `LegAnchor` 单点（共享 `1/(N+1)` 刚度，压缩量 0.3627 m vs 0.3629 m 不变），解决旋转甲板横向指数漂移（PadStability 漂移 0.1376 cm）；`GetGroundContactReachM()` 用于制导/预测实际接地点，`PredictCoast` 修正星球自转大气相对速度（预测/实际接触历元 6.683 s 一致），着陆末段油门按指令向量模长计算（Dustmoon 动力下降 miss 3.31 m / 垂直 -0.99 m/s）。详见 [四着陆腿回归](../Verification/DEFAULT_VESSEL_LEGS_2026-12-24.md)。
 - **坠毁/滑行接触去抖（2026-12-24）**：修复幸存体（如 `command_pod`+`nose_cone`，角点全在根原点上方）`LowestCornerZ` 初值错误导致 `HullContactMarginM` 偏小、翻转滑行时每步误判脱离接触、`ObserveContact`/`ApplyContactDamage` 以 120 Hz 重复触发的问题。`RebuildRecoveryCache` 正确取最小角点；`IntegrateManualFlight` 新增 `LowestSurfaceGapM`（按实际姿态、采样地面与旋转后船腹支撑点/腿尖计算最小间隙）并用于激活与脱离判断；撞击伤害/结构冲击按模拟时间 0.5 s 去抖，HUD 撞击警告使用固定 key 防止堆叠；`CosmManualJump` 仅限近地（<5 km）输出。`CoastForecast` 增加撞击后 3 s 接触事件 `<=4` 断言（修复前 133）；详见 [坠毁接触去抖验证](../Verification/CRASH_CONTACT_DEBOUNCE_2026-12-24.md)。
+- **近地 Chaos 刚体复合碰撞与发射台吸附（2026-12-25）**：新增 `ACosmChaosVesselBody` 单根动态体 + 每活动部件一个焊接碰撞盒（着陆腿沿轴向下扩展 `LegStrokeM=0.6 m`，与 `GetGroundContactReachM()` 一致）；PQS 碰撞 twin 解耦为独立运动学 `UProceduralMeshComponent`（反转三角形索引匹配 PMC 法线约定、`bUseAsyncCooking=false`、`SetNotifyRigidBodyCollision(true)`、`UpdateKinematicFromSimulation(true)`，新块以 `Prev→Cur` 种子带入地表速度，在 `SetUniversePosMeters/Rotation` 后 `SyncCollisionTransforms`，超过 100 m 不连续时 `TeleportPhysics` 防 5000 km/s 扫飞）。`AVessel::TickChaosSurface` 接管近地重力/推力/燃料/质量/气动/伞/热/姿态/结构断裂链；接触材质零摩擦，按物理探针找到的支撑点以 ≤0.8g 库仑上限对真实共转地表速度补偿切向摩擦，`LastContactPointCount` 与 Gear/Contact 力台账保持完整；支撑探针维持接触迟滞，避免稀疏 hit 导致的二次坠毁刷屏。发射台 `LaunchPad` 启用 `BlockAll` 碰撞并每帧 `TeleportPhysics` 同步；`bLaunchClampReleased` 门控吸附，推力 >1.02×重量才解锁起飞；`SetBodyRelativeState`/`SetCircularOrbit`/`ForceRailsStateAround` 写状态前先退出 Chaos，`TickChaosSurface` 用映射修正 `-(Δ(O-Info))*100 - EngineShift` 处理脚本重锚与自动 rebase。保留 `cosm.Chaos.SurfacePhysics=0` 回退旧求解器。验证：Flight 52/52（含 Landing 12/12、`LaunchPadCoRotation` 两次旋转漂移 0.0480/0.0208 cm、`supportRows=4`、`surfaceRel=0.0223/0.0001 m/s`，`PadStability` 121 样本 / 0.0384 cm）、Editor 226/226、Baseline 29/29、Rendered 8/8、VisualizationWindows 1/1、Monitor 3/3、ManualScale 1/1、smoke PASS；回退 Landing 12/12；实机 drop 16→2 部件断裂后 3 次真实撞击即稳定、`CosmManualJump` 0，normal 启动 16 部件默认船；详见 [近地 Chaos 刚体复合碰撞验证](../Verification/CHAOS_SURFACE_RIGID_BODY_2026-12-25.md)。
 
 ## 2. 进行中
 
@@ -49,6 +50,7 @@
 | 自动转移 smoke | PASS（Dustmoon，phase 1） |
 | S28 地形接触 P0 | Landing 12/12（含 `HullContactMaterial` 材质代理测试）、Editor 226/226、Baseline 29/29、Flight 52/52、Rendered 8/8、VisualizationWindows 1/1、Monitor 3/3、ManualScale 1/1、smoke PASS；PadStability 5 个接触点 / 0.0018 cm 漂移；`LaunchPadCoRotation` `supportRows=1`；详见 [S28 P0 验证](../Verification/TERRAIN_CONTACT_P0_2026-12-24.md) |
 | 默认飞行器四着陆腿 | 默认 `Vessel_0` 16 部件（4 个 Stage 0 着陆腿）；Landing 12/12（PadStability 120 样本 / 0.1376 cm 漂移，Vacuum 3.31 m / -0.99 m/s）、Editor 226/226、Baseline 29/29、Flight 52/52、Rendered 8/8、VisualizationWindows 1/1、Monitor 3/3、ManualScale 1/1、smoke PASS；`LaunchPadCoRotation` `supportRows=5`；详见 [四着陆腿回归](../Verification/DEFAULT_VESSEL_LEGS_2026-12-24.md) |
+| 近地 Chaos 刚体复合碰撞 | Flight 52/52（Landing 12/12；`PadStability` 121 样本 / 0.0384 cm；`LaunchPadCoRotation` 0.0480/0.0208 cm、`supportRows=4`、`surfaceRel` 0.0223/0.0001 m/s）、Editor 226/226、Baseline 29/29、Rendered 8/8、VisualizationWindows 1/1、Monitor 3/3、ManualScale 1/1、smoke PASS；`cosm.Chaos.SurfacePhysics=0` Landing 12/12；实机 drop 3 次真实撞击后稳定、`CosmManualJump` 0；详见 [近地 Chaos 刚体验证](../Verification/CHAOS_SURFACE_RIGID_BODY_2026-12-25.md) |
 | 手工再入/着陆 | 可用；未做完整回归 |
 
 ## 3.1 性能回归（2026-12-09）
@@ -66,7 +68,7 @@
 4. **manual 积分确定性未声明**：不同帧率可能产生不同结果。
 5. **旧调试命令仍可 teleport**：自动转移主路径已清理，但全项目未完全禁止。
 6. **大 teleport 后的首次 rebase 仍可能有一帧不一致**：`SetNewWorldOrigin` 在焦点刚切换/传送的同一帧没有稳定移动新焦点；近地已用 10 km clearance 禁止 rebase，轨道 teleport 仍需继续收敛。
-7. **地形接触仍是代理近似**：S28 P0 用部件代理盒角点与单一中心摩擦锚点，尚未接入逐点/逐生物群系地面材质、恢复系数（软接触）或真实部件凸包–地形高度场刚体碰撞；残骸与地形碰撞尚未实现，见 [S28 设计](../../Design/S28_TERRAIN_CONTACT_MATERIALS.md) 的 P1/P2 路线。
+7. **近地接触的混合模型**：Chaos 路径已用“单动态体 + 焊接代理盒复合体”碰撞 PQS 碰撞网格与发射台；切向摩擦仍是零物理摩擦 + 探针支撑点库仑补偿（≤0.8g），PQS 碰撞 twin 仍是与视觉网格同分辨率的完整网格（`CollisionGridRes=0`），尚未接入逐部件凸包、逐点/逐生物群系地面材质与恢复系数；解析路径继续保留为 `cosm.Chaos.SurfacePhysics=0` 回退，见 [近地 Chaos 刚体验证](../Verification/CHAOS_SURFACE_RIGID_BODY_2026-12-25.md) 与 [S28 设计](../../Design/S28_TERRAIN_CONTACT_MATERIALS.md) 的 P1/P2 路线。
 
 ## 5. 下一里程碑
 

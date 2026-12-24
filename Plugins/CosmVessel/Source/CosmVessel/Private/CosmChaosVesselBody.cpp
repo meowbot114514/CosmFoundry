@@ -1,0 +1,272 @@
+#include "CosmChaosVesselBody.h"
+
+#include "CosmVesselTypes.h"
+#include "CosmRecovery.h"
+#include "Components/BoxComponent.h"
+#include "Engine/World.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+
+ACosmChaosVesselBody::ACosmChaosVesselBody()
+{
+	PrimaryActorTick.bCanEverTick = false;
+
+	Core = CreateDefaultSubobject<UBoxComponent>(TEXT("ChaosCore"));
+	RootComponent = Core;
+	Core->SetMobility(EComponentMobility::Movable);
+	Core->InitBoxExtent(FVector(1.0, 1.0, 1.0));
+	Core->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Core->SetGenerateOverlapEvents(false);
+	Core->SetEnableGravity(false);
+	Core->SetLinearDamping(0.0f);
+	Core->SetAngularDamping(0.05f);
+}
+
+void ACosmChaosVesselBody::BuildCompound(
+	const UVesselDefinition& Definition, int32 CurrentStage,
+	double MassKg, const FVector& CenterOfMassLocalM,
+	const FVector& WorldLocCm, const FQuat& WorldRot,
+	const FVector& WorldVelCmS, const FVector& WorldAngVelRadS)
+{
+	BuiltMassKg = FMath::Max(MassKg, 1.0);
+	BuiltCenterOfMassLocalCm = CenterOfMassLocalM * 100.0;
+	SetActorLocationAndRotation(WorldLocCm, WorldRot, false, nullptr, ETeleportType::TeleportPhysics);
+
+	ContactMaterial = NewObject<UPhysicalMaterial>(this, TEXT("CosmChaosContact"));
+	ContactMaterial->Friction = 0.0f;
+	ContactMaterial->StaticFriction = 0.0f;
+	ContactMaterial->Restitution = 0.0f;
+	ContactMaterial->FrictionCombineMode = EFrictionCombineMode::Min;
+	ContactMaterial->bOverrideFrictionCombineMode = true;
+	ContactMaterial->RestitutionCombineMode = EFrictionCombineMode::Min;
+	ContactMaterial->bOverrideRestitutionCombineMode = true;
+
+	Core->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Core->SetCollisionObjectType(ECC_PhysicsBody);
+	Core->SetCollisionResponseToAllChannels(ECR_Block);
+	Core->SetGenerateOverlapEvents(false);
+	Core->SetPhysMaterialOverride(ContactMaterial);
+	Core->SetEnableGravity(false);
+	Core->SetLinearDamping(0.0f);
+	Core->SetAngularDamping(0.05f);
+	Core->SetMassOverrideInKg(NAME_None, static_cast<float>(BuiltMassKg), true);
+	Core->SetUseCCD(true);
+	Core->OnComponentHit.AddDynamic(this, &ACosmChaosVesselBody::HandleComponentHit);
+	// Must be set before the physics state is created so the Chaos shape
+	// filter carries ContactNotify and emits hit events for this body.
+	Core->SetNotifyRigidBodyCollision(true);
+	Core->SetSimulatePhysics(true);
+
+	ShapeCount = 0;
+	ShapeInfos.Reset();
+	for (int32 PartIndex = 0; PartIndex < Definition.Parts.Num(); ++PartIndex)
+	{
+		const FCosmVesselPartInstance& Instance = Definition.Parts[PartIndex];
+		const UPartDefinition* Part = Instance.Part;
+		if (!Part || Instance.Stage < CurrentStage)
+		{
+			continue;
+		}
+		const FVector ExtentM = Part->Physics.GetProxyExtentM();
+		if (ExtentM.X <= 0.0 && ExtentM.Y <= 0.0 && ExtentM.Z <= 0.0)
+		{
+			continue;
+		}
+		FTransform ShapeLocal = Instance.RelTransform;
+		FVector ExtentCm(
+			FMath::Max(ExtentM.X * 100.0, 1.0),
+			FMath::Max(ExtentM.Y * 100.0, 1.0),
+			FMath::Max(ExtentM.Z * 100.0, 1.0));
+		if (Part->bLandingLeg)
+		{
+			// Deployed feet reach one leg stroke below the leg proxy box. Extend
+			// the rigid shape downward only so the foot carries the hull before
+			// the engine bells and the visual feet meet the terrain.
+			const double FootCm = CosmRecovery::LegStrokeM * 100.0;
+			ShapeLocal.AddToTranslation(
+				-ShapeLocal.GetRotation().GetNormalized().GetAxisZ() * (FootCm * 0.5));
+			ExtentCm.Z += FootCm * 0.5;
+		}
+		UBoxComponent* Shape = NewObject<UBoxComponent>(this);
+		if (!Shape)
+		{
+			continue;
+		}
+		Shape->SetMobility(EComponentMobility::Movable);
+		Shape->SetBoxExtent(ExtentCm);
+		Shape->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		Shape->SetCollisionObjectType(ECC_PhysicsBody);
+		Shape->SetCollisionResponseToAllChannels(ECR_Block);
+		Shape->SetGenerateOverlapEvents(false);
+		Shape->SetEnableGravity(false);
+		Shape->SetLinearDamping(0.0f);
+		Shape->SetAngularDamping(0.0f);
+		Shape->SetCanEverAffectNavigation(false);
+		Shape->SetupAttachment(Core);
+		AddInstanceComponent(Shape);
+		Shape->RegisterComponent();
+		Shape->SetPhysMaterialOverride(ContactMaterial);
+		Shape->SetRelativeTransform(FTransform(
+			ShapeLocal.GetRotation().GetNormalized(),
+			ShapeLocal.GetLocation(),
+			FVector::OneVector));
+		// Welded shapes keep their own component as the hit owner, so bind here
+		// as well as on the root; otherwise contacts resolve to an unbound box.
+		Shape->OnComponentHit.AddDynamic(this, &ACosmChaosVesselBody::HandleComponentHit);
+		// Transfer the transformed box into the simulated root body's compound shape.
+		Shape->WeldTo(Core);
+		PartShapes.Add(Shape);
+		FCosmChaosShapeInfo ShapeInfo;
+		ShapeInfo.LocalTransform = FTransform(ShapeLocal.GetRotation().GetNormalized(),
+			ShapeLocal.GetLocation(), FVector::OneVector);
+		ShapeInfo.ExtentCm = ExtentCm;
+		ShapeInfo.PartIndex = PartIndex;
+		ShapeInfos.Add(ShapeInfo);
+		++ShapeCount;
+	}
+
+	// Move the simulated centre of mass to the mass-weighted vessel COM, then
+	// apply the total mass override.
+	const FTransform CoreTransform = Core->GetComponentTransform();
+	const FVector CurrentComLocal = CoreTransform.InverseTransformPosition(Core->GetCenterOfMass());
+	ShapeCenterOfMassLocalCm = CurrentComLocal;
+	Core->SetCenterOfMass(BuiltCenterOfMassLocalCm - CurrentComLocal);
+	Core->SetMassOverrideInKg(NAME_None, static_cast<float>(BuiltMassKg), true);
+	Core->SetPhysicsLinearVelocity(WorldVelCmS);
+	Core->SetPhysicsAngularVelocityInRadians(WorldAngVelRadS);
+}
+
+void ACosmChaosVesselBody::UpdateMassProperties(double MassKg, const FVector& CenterOfMassLocalM)
+{
+	if (!Core)
+	{
+		return;
+	}
+	BuiltMassKg = FMath::Max(MassKg, 1.0);
+	BuiltCenterOfMassLocalCm = CenterOfMassLocalM * 100.0;
+	Core->SetCenterOfMass(BuiltCenterOfMassLocalCm - ShapeCenterOfMassLocalCm);
+	Core->SetMassOverrideInKg(NAME_None, static_cast<float>(BuiltMassKg), true);
+}
+
+void ACosmChaosVesselBody::SetBodyTransformWorld(const FVector& WorldLocCm, const FQuat& WorldRot)
+{
+	if (!Core)
+	{
+		return;
+	}
+	SetActorLocationAndRotation(WorldLocCm, WorldRot, false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void ACosmChaosVesselBody::SetBodyVelocities(const FVector& WorldVelCmS, const FVector& WorldAngVelRadS)
+{
+	if (!Core)
+	{
+		return;
+	}
+	Core->SetPhysicsLinearVelocity(WorldVelCmS);
+	Core->SetPhysicsAngularVelocityInRadians(WorldAngVelRadS);
+}
+
+void ACosmChaosVesselBody::SetSimulating(bool bEnable)
+{
+	if (!Core)
+	{
+		return;
+	}
+	if (bEnable)
+	{
+		Core->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		if (!Core->IsSimulatingPhysics())
+		{
+			Core->SetSimulatePhysics(true);
+		}
+	}
+	else
+	{
+		if (Core->IsSimulatingPhysics())
+		{
+			Core->SetSimulatePhysics(false);
+		}
+		Core->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	}
+}
+
+bool ACosmChaosVesselBody::IsBodySimulating() const
+{
+	return Core && Core->IsSimulatingPhysics();
+}
+
+FVector ACosmChaosVesselBody::GetBodyLocationCm() const
+{
+	return Core ? Core->GetComponentLocation() : FVector::ZeroVector;
+}
+
+FQuat ACosmChaosVesselBody::GetBodyRotation() const
+{
+	return Core ? Core->GetComponentQuat() : FQuat::Identity;
+}
+
+FVector ACosmChaosVesselBody::GetBodyLinearVelocityCmS() const
+{
+	return Core ? Core->GetPhysicsLinearVelocity() : FVector::ZeroVector;
+}
+
+FVector ACosmChaosVesselBody::GetBodyAngularVelocityRadS() const
+{
+	return Core ? Core->GetPhysicsAngularVelocityInRadians() : FVector::ZeroVector;
+}
+
+FVector ACosmChaosVesselBody::GetCenterOfMassWorldCm() const
+{
+	return Core ? Core->GetCenterOfMass() : FVector::ZeroVector;
+}
+
+void ACosmChaosVesselBody::AddAccelerationCmS2(const FVector& AccelCmS2)
+{
+	if (Core)
+	{
+		Core->AddForce(AccelCmS2, NAME_None, true);
+	}
+}
+
+void ACosmChaosVesselBody::AddForceAtWorldCm(const FVector& ForceKgCmS2, const FVector& WorldPointCm)
+{
+	if (Core)
+	{
+		Core->AddForceAtLocation(ForceKgCmS2, WorldPointCm);
+	}
+}
+
+void ACosmChaosVesselBody::AddAngularAccelerationRadS2(const FVector& AngAccelRadS2)
+{
+	if (Core)
+	{
+		Core->AddTorqueInRadians(AngAccelRadS2, NAME_None, true);
+	}
+}
+
+void ACosmChaosVesselBody::HandleComponentHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	if (OtherActor == this)
+	{
+		return;
+	}
+	FCosmChaosBodyHit Event;
+	Event.PointWorldCm = Hit.ImpactPoint;
+	Event.NormalWorld = Hit.ImpactNormal.IsNearlyZero() ? FVector::UpVector : Hit.ImpactNormal.GetSafeNormal();
+	Event.NormalImpulse = Event.NormalWorld * FMath::Abs(FVector::DotProduct(NormalImpulse, Event.NormalWorld));
+	Event.PreStepVelCmS = PreStepVelCmS;
+	Event.PreStepAngVelRadS = PreStepAngVelRadS;
+	const int32 ShapeIndex = PartShapes.IndexOfByKey(Cast<UBoxComponent>(HitComponent));
+	Event.PartIndex = ShapeInfos.IsValidIndex(ShapeIndex) ? ShapeInfos[ShapeIndex].PartIndex : INDEX_NONE;
+	PendingHits.Add(Event);
+}
+
+void ACosmChaosVesselBody::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (Core)
+	{
+		Core->OnComponentHit.RemoveDynamic(this, &ACosmChaosVesselBody::HandleComponentHit);
+	}
+	Super::EndPlay(EndPlayReason);
+}

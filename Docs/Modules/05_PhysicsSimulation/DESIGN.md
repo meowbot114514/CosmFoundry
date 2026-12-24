@@ -104,6 +104,7 @@ DeltaVProgradeMps / DeltaVNormalMps / DeltaVRadialMps
 - 再入热：`HeatFluxWm2` / `HeatTempK` 随动压/速度上升；超过阈值警告/失效。
 - 结构：`bStructuralFailure`、`LastStructuralWarningTime`；接头强度近似。
 - 地面接触：`SetGroundContact(GroundRadiusM, RootClearanceM)`，S25 顺序冲量接触求解器（固定子步）。**S28 P0**：无着陆腿时由当前级部件碰撞代理盒角点生成最多 4 个船底支撑点，逐点经 `FootSampler` 采样 PQS/甲板高度与真实地形法线，总刚度/阻尼分摊到支撑点；摩擦与中心法向由 root 高度单锚点承担（避免细长箭体四无滑动接触点在单遍法向/摩擦顺序冲量下的横向指数不稳定）；着陆腿仍逐腿采样真实地形高度/法线。`FCosmPartPhysicsSpec` 新增可选 `ContactFrictionStatic/Dynamic/ContactRestitution`（默认 0.8/0.8/0.0），与默认地形材质按几何平均组合；`cosm.Contact.MultiPointHull` 默认 1，设 0 回退旧单点径向平面。默认飞行器（`CreateDemoRocket`）在助推级装有四个原版着陆腿；腿法向逐脚采样，腿摩擦集中在箭体原点的 `LegAnchor` 单点（与腿共享 `1/(N+1)` 刚度，避免四腿软接触横向指数漂移）；`GetGroundContactReachM()` 给出含脚尖的实际接地点距离，着陆制导与 `PredictCoast` 使用它并计入随星球自转的大气速度修正。坠毁/滑行时用 `LowestSurfaceGapM`（按实际姿态与地面采样计算根平面/船腹支撑点/腿尖的最小间隙）判断脱离，超过容差的撞击伤害按 0.5 s 模拟时间去抖，HUD 警告使用固定 key 替换显示。完整设计见 [S28 地形接触材质与多点船底接触](../../Design/S28_TERRAIN_CONTACT_MATERIALS.md)，四腿默认船验证见 [默认飞行器四着陆腿回归](../Verification/DEFAULT_VESSEL_LEGS_2026-12-24.md)，坠毁去抖验证见 [坠毁/滑行接触重复触发修复验证](../Verification/CRASH_CONTACT_DEBOUNCE_2026-12-24.md)。
+- **近地 Chaos 刚体（2026-12-25）**：距地 60 m 内且玩家操控、对应 PQS 碰撞块已就绪时，`AVessel` 切换到 `ACosmChaosVesselBody`：单根动态 `UBoxComponent` + 当前级每活动部件一个焊接碰撞盒（着陆腿沿轴向下扩展 `LegStrokeM=0.6 m`），由 Chaos 求解器计算多点法向接触与刚体姿态。PQS 碰撞 twin（`UProceduralMeshComponent`，`bUseAsyncCooking=false`，运动学目标携带自转表面速度，新块 `Prev→Cur` 种子）与星球根解耦，由 `SyncCollisionTransforms` 在星球位置/旋转更新后驱动；位移 >100 m 的 rebase/映射跳变使用 `TeleportPhysics` 防止 100 km 级运动学扫掠。刚体接触材质零摩擦/零恢复，切向摩擦在逐部件向下的物理探针支撑点上按 ≤0.8g 库仑上限相对真实共转地表速度施加；`LastContactPointCount`、Gear/Contact 力台账、重力/推力/燃料/质量/气动/伞/热/姿态与结构断裂链均与解析路径对齐。发射台 `LaunchPad` 启用 `BlockAll` 碰撞体并每帧 `TeleportPhysics` 同步，`bLaunchClampReleased` 门控推力 >1.02×重量前保持吸附。脚本重锚/自动 rebase 通过映射修正保持刚体连续；`SetBodyRelativeState` 等外部状态写入前先退出 Chaos。`cosm.Chaos.SurfacePhysics=0` 回退解析求解器。验证见 [近地 Chaos 刚体复合碰撞验证](../Verification/CHAOS_SURFACE_RIGID_BODY_2026-12-25.md)。
 
 ## 7. 失败模式
 
@@ -144,7 +145,7 @@ CosmSmoke: AutoTransfer PASS target=Dustmoon phase=1
 ## 9. 已知缺口
 
 1. **n-body**：只有单 SOI 二体；多体扰动/拉格朗日点未支持。
-2. **碰撞/关节**：飞船尚未接入 Chaos 关节刚体，也未做部件级凸包–地形高度场窄相/真实物理层刚体（当前为多点代理盒角点 + 中心摩擦锚点，见 S28 P0）；分离/对接是简化拓扑。
+2. **碰撞/关节**：近地手动段已接入单根 Chaos 动态体 + 焊接代理盒复合体（`ACosmChaosVesselBody`），与 PQS 碰撞网格/发射台真实碰撞；尚未接入逐部件凸包–地形高度场窄相、逐点地面材质或 Chaos 关节约束（断裂仍走既有结构图重建），解析路径保留为 `cosm.Chaos.SurfacePhysics=0` 回退，见 [近地 Chaos 刚体验证](../Verification/CHAOS_SURFACE_RIGID_BODY_2026-12-25.md)。
 3. **热模型**：再入热是近似，没有材料分层/烧蚀。
 4. **确定性**：manual 积分未声明固定步长/可重放。
 5. **气动**：没有跨音速/激波/真实翼型。

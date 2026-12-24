@@ -20,6 +20,7 @@
 #include "CosmRecovery.h"
 #include "CosmSurfaceAttachment.h"
 #include "CosmStructure.h"
+#include "CosmChaosVesselBody.h"
 #include "CosmVesselActor.generated.h"
 
 struct FCosmVesselAutomationCommand
@@ -302,6 +303,17 @@ public:
 	FCosmContactMaterial GetLegContactMaterial() const { return LegContactMaterial; }
 	/** Active contact points in the last S25 contact step (1 for legacy plane). */
 	int32 GetLastContactPointCount() const { return LastContactPointCount; }
+	/** True while the near-surface Chaos rigid-body compound is driving the vessel. */
+	bool IsChaosSurfaceActive() const { return bChaosSurfaceActive; }
+	/** Number of welded part collision shapes in the active Chaos compound. */
+	int32 GetChaosSurfaceShapeCount() const;
+	/** Diagnostics: pending/submitted Chaos body requests and ground hits. */
+	int32 GetChaosSurfaceHitCount() const { return ChaosHitCount; }
+	/** Leave the Chaos compound immediately (tests, staging, save restore). */
+	void ExitChaosSurface();
+	/** Forces the launch clamp to release on the next step. */
+	void ReleaseLaunchClamp() { bLaunchClampReleased = true; }
+	bool IsLaunchClamped() const { return bHasLaunchPadSupport && !bLaunchClampReleased; }
 	/** Forces the last integration step applied, per part and source. */
 	const CosmStructure::FCosmAppliedStepLoads& GetAppliedStepLoads() const { return LastAppliedStepLoads; }
 	/** The step's authoritative force ledger, in vessel-local metres and newtons. */
@@ -381,6 +393,8 @@ public:
 	/** Gameplay supplies terrain and deck geometry at a body-relative inertial tip (m, universe s). */
 	using FFootSampler = bool (*)(UWorld*, FCosmBodyHandle, double, const FVector&, FCosmSurfaceSample&, FVector&);
 	FFootSampler FootSampler = nullptr;
+	using FCollisionReady = bool (*)(UWorld*, FCosmBodyHandle, const FVector&, double);
+	FCollisionReady CollisionReady = nullptr;
 
 	/** Planet spin pushed by the world layer; zero for a static body. */
 	void SetBodyAngularVelocityRadPerSec(const FVector& OmegaRadPerSec) { BodyAngularVelocity = OmegaRadPerSec; }
@@ -640,9 +654,11 @@ public:
 		ClearGroundContact();
 		SetGroundContact(Body, PadRootRadiusM, 0.0);
 		bHasLaunchPadSupport = true;
+		bLaunchClampReleased = false;
 	}
 	void ClearGroundContact()
 	{
+		if (bChaosSurfaceActive) { ExitChaosSurface(); }
 		bGroundContactValid = false;
 		bHasLaunchPadSupport = false;
 		bTouchingTerrain = false;
@@ -706,6 +722,11 @@ protected:
 	void LeaveRailsNow();
 	void AdvanceRails();
 	void IntegrateManualFlight(double DeltaSeconds);
+	bool ShouldUseChaosSurface() const;
+	void EnterChaosSurface();
+	void TickChaosSurface(double DeltaSeconds);
+	void SyncManualStateFromChaos();
+	void ReleaseLaunchClampInternal();
 	void SyncManualFrameFromUniverse();
 	void AdoptExternalActorAttitude();
 	void ResetManualClockAndInterpolation();
@@ -943,6 +964,20 @@ protected:
 	FCosmVesselRigidBodyState ManualBodyState;
 	/** Persistent warm-start cache for terrain contact impulses (S25 solver). */
 	FCosmConstraintSolverCache ManualContactCache;
+
+	/** Near-surface Chaos rigid-body compound and its lifecycle flags. */
+	UPROPERTY(Transient)
+	TObjectPtr<ACosmChaosVesselBody> ChaosSurfaceBody;
+	bool bChaosSurfaceActive = false;
+	bool bChaosAssemblyDirty = false;
+	bool bLaunchClampReleased = false;
+	double ChaosLastHitTimeSec = -1.0e9;
+	double ChaosLastSupportTimeSec = -1.0e9;
+	int32 ChaosHitCount = 0;
+	FVector ChaosLastUniverseOriginM = FVector::ZeroVector;
+	FVector ChaosLastInfoUniPosM = FVector::ZeroVector;
+	FIntVector ChaosLastWorldOriginLocation = FIntVector::ZeroValue;
+	bool bChaosMappingValid = false;
 
 	FVector UniPosM = FVector::ZeroVector;
 	FGuid PersistentId;
