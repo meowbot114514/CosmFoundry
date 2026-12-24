@@ -221,15 +221,15 @@
     {
       "part_id": "pod_mk2",
       "id_scheme": "legacy",
-      "designation": "MB-X3-CMD-LANDERCAN-MK2-A",
+      "designation": "MB-X3-CMD-CAPSULE-MK2-A",
       "display_name": {
-        "en": "Mk2 Lander Can",
-        "zh-Hans": "Mk2 着陆舱"
+        "en": "Mk2 Crew Capsule",
+        "zh-Hans": "Mk2 乘员舱"
       },
       "manufacturer": "MB",
       "series": "X3",
       "part_type": "CMD",
-      "part_name": "LANDERCAN",
+      "part_name": "CAPSULE",
       "variant": "MK2",
       "revision": "A",
       "status": "active",
@@ -2200,6 +2200,54 @@
       "part_type": "REC",
       "part_name": "PARACHUTE",
       "variant": "RC6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000039",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-ENG-ENGINE-KILN-A",
+      "display_name": {
+        "en": "Kiln Integrated Methane Engine",
+        "zh-Hans": "Kiln 一体化甲烷发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "KILN",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000040",
+      "id_scheme": "opaque",
+      "designation": "MB-X4-ENG-ENGINE-AURORA-A",
+      "display_name": {
+        "en": "Aurora Heavy Hydrolox Engine",
+        "zh-Hans": "Aurora 重型氢氧发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "AURORA",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000041",
+      "id_scheme": "opaque",
+      "designation": "MB-X4-SRB-SRB-MONOLITH-A",
+      "display_name": {
+        "en": "Monolith Heavy Solid Rocket Booster",
+        "zh-Hans": "Monolith 重型固体助推器"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "SRB",
+      "part_name": "SRB",
+      "variant": "MONOLITH",
       "revision": "A",
       "status": "reserved"
     }

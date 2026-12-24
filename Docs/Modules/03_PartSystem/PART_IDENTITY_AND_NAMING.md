@@ -23,8 +23,9 @@
 
 - 尺寸阶梯：`X0` 通用 + `X1 0.675 m` → `X2 1.25 m` → `X3 2.50 m` → `X4 3.75 m` → `X5 5.00 m（预留）` → `X6 6.00 m（预留）`
 - `82` 个现有目录部件全部建立完整身份，保留原 `part_id`
-- 预留 `38` 个新库存部件 ID（`X3` 新机构 10 个、`X5` 14 个、`X6` 14 个），统一为 `cfp-000001` … `cfp-000038`
-- 总计 `120` 条身份记录：`82 active + 38 reserved`
+- 预留 `41` 个新库存部件 ID（`X3` 新机构与缺失发动机 11 个、`X4` 缺失发动机/重型固推 2 个、`X5` 14 个、`X6` 14 个），统一为 `cfp-000001` … `cfp-000041`
+- 总计 `123` 条身份记录：`82 active + 41 reserved`
+- 已落实决策：`pod_mk2` 保留 `part_id`，改为锥形乘员舱 `Mk2 Crew Capsule`（`MB-X3-CMD-CAPSULE-MK2-A`）；`decoupler_m` 保留 2.5×0.8 m 安装包络；发动机按六类原型设计，缺项新增 `Kiln`、`Aurora`、`Monolith` 三个预留件，见 [ENGINE_ARCHETYPES.md](../../Design/ENGINE_ARCHETYPES.md)
 
 ## 2. 身份字段
 
@@ -43,7 +44,14 @@
 | `status` | 是 | 可流转 | `active`（目录可用）、`reserved`（已占 ID、未入目录）、`retired`（已退役、ID 永久保留） |
 | `legacy_category` | 仅旧 ID | 只读 | 现有 `EPartCategory` 值，用于迁移期对照；新 ID 不带此字段 |
 
-### 2.1 什么变化会影响什么
+### 2.1 已确认的设计决策
+
+- **`pod_mk2`**：`part_id` 保持 `pod_mk2` 不变；显示名改为 `Mk2 Crew Capsule / Mk2 乘员舱`，`part_name = CAPSULE`、`variant = MK2`，工程代号 `MB-X3-CMD-CAPSULE-MK2-A`。模型改为三座锥形乘员舱；着陆舱角色由原 `lander_can` 承担。
+- **`decoupler_m`**：保留 2.5 × 0.8 m 安装包络；真实 Marman 夹紧分离机构布置在中间约 0.25–0.30 m 工作带，上下为接口/转接壳。`part_id` 不变。
+- **发动机六类原型**：全部 `ENG`/`SRB` 部件归入 [发动机六类原型](../../Design/ENGINE_ARCHETYPES.md)；现有 13 个动力件（11 个液发 + 2 个固推）全部可归类，缺项新增 3 个预留件：`Kiln`（一体化甲烷）、`Aurora`（重型氢氧）、`Monolith`（P120C 级重型固推）。
+- **范围**：覆盖目录全部 82 个部件及新增分离/整流罩/级间/气动机构；实际建模从 M1 的 2.5 m 旗舰批次开始。
+
+### 2.2 什么变化会影响什么
 
 | 变化 | `part_id` | `designation` | 存档兼容 |
 |---|---|---|---|
@@ -172,8 +180,11 @@ designation = {manufacturer}-{series}-{part_type}-{part_name}-{variant}-{revisio
 - `cfp-000011` … `cfp-000024`：`X5` 5.0 m 档基础件（14 个）
   - 芯级贮箱、加长贮箱、海平面发动机、真空发动机、夹带式分离环、易断式分离环、整流罩、头锥、栅格舵、级间适配器、尾段过渡罩、PAF、防热盾、重型降落伞
 - `cfp-000025` … `cfp-000038`：`X6` 6.0 m 档基础件（14 个，同上配套）
+- `cfp-000039`：`X3` 缺失发动机 `Kiln`（`MB-X3-ENG-ENGINE-KILN-A`，一体化甲烷，C3）
+- `cfp-000040`：`X4` 缺失发动机 `Aurora`（`MB-X4-ENG-ENGINE-AURORA-A`，重型氢氧，C4）
+- `cfp-000041`：`X4` 缺失固体助推器 `Monolith`（`MB-X4-SRB-SRB-MONOLITH-A`，P120C 级，C6）
 
-预留件目前 `status = reserved`，`display_name` 为暂定名，**不应**导入 VAB 或 `/Game`。进入实际建模阶段时再决定哪些留在 `X5/X6`、哪些升级为 active 并补数值。
+预留件目前 `status = reserved`，`display_name` 为暂定名，**不应**导入 VAB 或 `/Game`。进入实际建模阶段时再决定哪些升级为 active 并补数值；发动机分类与建模要点见 [ENGINE_ARCHETYPES.md](../../Design/ENGINE_ARCHETYPES.md)。
 
 ## 7. 注册表结构
 
@@ -227,11 +238,11 @@ designation = {manufacturer}-{series}-{part_type}-{part_name}-{variant}-{revisio
 | `X0` | 26 | 26 | 0 |
 | `X1` | 9 | 9 | 0 |
 | `X2` | 17 | 17 | 0 |
-| `X3` | 28 | 18 | 10 |
-| `X4` | 12 | 12 | 0 |
+| `X3` | 29 | 18 | 11 |
+| `X4` | 14 | 12 | 2 |
 | `X5` | 14 | 0 | 14 |
 | `X6` | 14 | 0 | 14 |
-| **合计** | **120** | **82** | **38** |
+| **合计** | **123** | **82** | **41** |
 
 ## 8. 与现有代码和未来接入的关系
 
@@ -254,9 +265,9 @@ python Tools\PartSystem\validate_part_identity_registry.py
 当前输出：
 
 ```text
-PASS: 120 identities = 82 active legacy catalog parts + 38 reserved opaque parts (120 unique IDs)
+PASS: 123 identities = 82 active legacy catalog parts + 41 reserved opaque parts (123 unique IDs)
 series: X0=None, X1=0.675, X2=1.25, X3=2.5, X4=3.75, X5=5.0, X6=6.0
-parts per series: {'X2': 17, 'X3': 28, 'X1': 9, 'X4': 12, 'X0': 26, 'X5': 14, 'X6': 14}
+parts per series: {'X2': 17, 'X3': 29, 'X1': 9, 'X4': 14, 'X0': 26, 'X5': 14, 'X6': 14}
 reserved X5/X6: {'X5': 14, 'X6': 14}
 ```
 
@@ -274,3 +285,4 @@ reserved X5/X6: {'X5': 14, 'X6': 14}
 | 日期 | 变更 |
 |---|---|
 | 2026-12-24 | 建立身份规范；82 个现有目录部件补齐字段；扩展 `X5 5.0 m`、`X6 6.0 m` 预留档并分配 38 个预留 ID；新增注册表与校验脚本 |
+| 2026-12-24 | 落实四项决策：`pod_mk2` 改为锥形乘员舱（ID 不变）、`decoupler_m` 保留 0.8 m 包络；按发动机六类新增 `Kiln`/`Aurora`/`Monolith` 三个预留 ID（`cfp-000039..41`） |
