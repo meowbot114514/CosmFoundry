@@ -430,10 +430,11 @@ def build_injector_and_dome():
     igniter_boss1 = cyl(305, 0.365, 0.715)
     rod('Igniter boss', igniter_boss0, igniter_boss1, 0.040, BRASS, n=20)
     rod('Igniter cap', igniter_boss1, igniter_boss1 + (igniter_boss1 - igniter_boss0).normalized() * 0.028, 0.029, ANOD, n=20)
-    # Two pressure instrumentation bosses on the injector dome.
-    for label, az, zc, rad in (('Chamber pressure port', 225.0, 0.735, 0.022), ('Fuel inlet pressure port', 250.0, 0.770, 0.018)):
-        p0 = cyl(az, 0.315, zc)
-        p1 = cyl(az, 0.365, zc + 0.025)
+    # Two pressure instrumentation bosses rooted inside the injector dome surface.
+    for label, az, zc, r0, rad in (('Chamber pressure port', 225.0, 0.735, 0.300, 0.022),
+                                   ('Fuel inlet pressure port', 250.0, 0.770, 0.260, 0.018)):
+        p0 = cyl(az, r0, zc)
+        p1 = cyl(az, r0 + 0.058, zc + 0.025)
         rod(label + ' boss', p0, p1, rad, STEEL, n=20)
         rod(label + ' cap', p1, p1 + (p1 - p0).normalized() * 0.018, rad * 0.72, ANOD, n=6)
     # Engine-side plug on the gimbal thrust-cone flange.
@@ -649,10 +650,18 @@ def build_turbopump():
         torus_axis(f'Fuel inlet bellows {k + 1}', 0.062, 0.012, 0.008, INCONEL, n_major=24, n_minor=8, loc=at_axis(zc))
     lathe('Fuel inlet elbow flange', disc_profile(0.082, 0.040, 0.006), ANOD, n=32, loc=at_axis(0.848), sharp=0.40)
 
-    # LOX inlet: large up-turned elbow entering the LOX volute from behind/right.
-    lox_pts = [cyl(140.0, 0.80, 0.300), cyl(146.0, 0.89, 0.325), cyl(150.0, 0.955, 0.430),
-               cyl(151.0, 0.960, 0.660), cyl(151.0, 0.960, 0.900), cyl(151.0, 0.960, 1.035)]
+    # LOX inlet: proper axial inlet into the bottom of the LOX pump, U-bend below the pump, then up to the feed flange.
+    feed_floor = Vector((0.930 * sin(radians(151.0)), -0.930 * cos(radians(151.0)), 0.0))
+    dir_to_feed = (feed_floor - Vector((px, py, 0.0))).normalized()
+    lox_pts = [Vector((px, py, 0.165)), Vector((px, py, 0.080)),
+               Vector((px, py, 0.018)) + dir_to_feed * 0.105,
+               Vector((px, py, 0.010)) + dir_to_feed * 0.300,
+               cyl(150.0, 0.920, 0.130), cyl(150.0, 0.952, 0.420), cyl(151.0, 0.960, 0.700),
+               cyl(151.0, 0.960, 0.920), cyl(151.0, 0.960, 1.035)]
     pipe_smooth('LOX inlet elbow', lox_pts, 0.076, STEEL, res=3, samples=10)
+    lathe('LOX pump inlet flange',
+          [(0.074, 0.150), (0.120, 0.150), (0.128, 0.159), (0.128, 0.190), (0.116, 0.203), (0.074, 0.203)],
+          ANOD, n=36, loc=at_axis(0.0), sharp=0.35)
     pipe_collar('LOX inlet flange', cyl(151.0, 0.960, 1.035), Vector((0, 0, 1)), 0.112, 0.040, ANOD, n=32)
     lox_top = cyl(151.0, 0.960, 1.055)
     for i, ang in enumerate(angles(8, pi / 8)):
