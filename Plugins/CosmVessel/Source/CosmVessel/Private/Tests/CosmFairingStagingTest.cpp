@@ -1,10 +1,6 @@
-// Fairing jettison and rails staging (handoff backlog, 2026-12-15).
-//
-// Two gaps from S4:
-//   * the payload fairing was only released by staging, so a payload could not
-//     be uncovered without dropping a stage;
-//   * staging was never exercised while the vessel was on rails, which is the
-//     normal state after a transfer burn.
+// Fairing kit jettison, petal counts, legacy shroud compatibility and rails
+// staging. The legacy fairing catalog IDs are interface rings; Barrel/Nose
+// sections stacked above them release as N petals each while the ring stays.
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -12,11 +8,14 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "CosmDebris.h"
+#include "CosmFairing.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmVesselActor.h"
 #include "CosmVesselPartCatalog.h"
 #include "CosmVesselTypes.h"
+#include "CosmVesselVisuals.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Misc/ScopeExit.h"
@@ -36,6 +35,66 @@ namespace
 		Part->Visual.MeshScaleM = Part->Physics.SizeM;
 		Part->bConfigMigrated = true;
 		return Part;
+	}
+
+	FCosmVesselPartInstance& AddInstance(
+		UVesselDefinition* Craft, UPartDefinition* Part, int32 Stage, const FVector& OffsetM,
+		const FVector& ScaleM, const FCosmFairingConfig& Fairing = FCosmFairingConfig())
+	{
+		FCosmVesselPartInstance& Instance = Craft->Parts.AddDefaulted_GetRef();
+		Instance.Part = Part;
+		Instance.Stage = Stage;
+		Instance.RelTransform = FTransform(FQuat::Identity, OffsetM * 100.0, ScaleM);
+		Instance.Fairing = Fairing;
+		return Instance;
+	}
+
+	FCosmFairingConfig ConfiguredPetals(int32 Petals)
+	{
+		FCosmFairingConfig Config;
+		Config.Version = 1;
+		Config.Petals = Petals;
+		Config.bLegacyShroud = false;
+		return Config;
+	}
+
+	/** Tank + 2.5 m interface ring + one barrel + one nose cone + payload. */
+	UVesselDefinition* MakeStackedFairingCraft(
+		AVessel* Owner, int32 Petals, double& OutSectionMassKg, UPartDefinition*& OutRing)
+	{
+		UVesselDefinition* Craft = NewObject<UVesselDefinition>(Owner);
+		UPartDefinition* Tank = MakePart(Craft, TEXT("tank"), 500.0);
+		Tank->Tank.CapacityKg = 1000.0;
+		UPartDefinition* Payload = MakePart(Craft, TEXT("payload"), 300.0);
+		OutRing = CosmPartCatalog::CreatePart(Craft, TEXT("fairing_m"));
+		UPartDefinition* Barrel = CosmPartCatalog::CreatePart(Craft, TEXT("cfp-000043"));
+		UPartDefinition* Nose = CosmPartCatalog::CreatePart(Craft, TEXT("cfp-000046"));
+		if (!OutRing || !Barrel || !Nose)
+		{
+			return nullptr;
+		}
+		const FCosmFairingConfig Config = ConfiguredPetals(Petals);
+		AddInstance(Craft, Tank, 0, FVector(0.0, 0.0, 0.0), Tank->GetVisualScaleM());
+		AddInstance(Craft, Payload, 0, FVector(0.0, 0.0, 2.0), Payload->GetVisualScaleM());
+		AddInstance(Craft, OutRing, 0, FVector(0.0, 0.0, 3.1), OutRing->GetVisualScaleM(), Config);
+		AddInstance(Craft, Barrel, 0, FVector(0.0, 0.0, 3.775), Barrel->GetVisualScaleM(), Config);
+		AddInstance(Craft, Nose, 0, FVector(0.0, 0.0, 5.375), Nose->GetVisualScaleM(), Config);
+		OutSectionMassKg = Barrel->Physics.DryMassKg + Nose->Physics.DryMassKg;
+		return Craft;
+	}
+
+	int32 CountDebris(UWorld* World)
+	{
+		int32 Count = 0;
+		for (TActorIterator<ACosmDebris> It(World); It; ++It) { ++Count; }
+		return Count;
+	}
+
+	double SumDebrisMass(UWorld* World)
+	{
+		double Mass = 0.0;
+		for (TActorIterator<ACosmDebris> It(World); It; ++It) { Mass += It->GetMassKg(); }
+		return Mass;
 	}
 }
 
@@ -60,41 +119,206 @@ bool FCosmVesselFairingTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	UVesselDefinition* Craft = NewObject<UVesselDefinition>(Vessel);
-	UPartDefinition* Tank = MakePart(Craft, TEXT("tank"), 500.0);
-	Tank->Tank.CapacityKg = 1000.0;
-	UPartDefinition* Fairing = MakePart(Craft, TEXT("fairing_test"), 120.0);
-	Fairing->bFairing = true;
-	UPartDefinition* Payload = MakePart(Craft, TEXT("payload"), 300.0);
-	auto Add = [Craft](UPartDefinition* Part, int32 Stage, const FVector& OffsetM)
+	double SectionMassKg = 0.0;
+	UPartDefinition* Ring = nullptr;
+	UVesselDefinition* Craft = MakeStackedFairingCraft(Vessel, 3, SectionMassKg, Ring);
+	if (!TestNotNull(TEXT("Fairing kit stack"), Craft))
 	{
-		FCosmVesselPartInstance& Instance = Craft->Parts.AddDefaulted_GetRef();
-		Instance.Part = Part;
-		Instance.Stage = Stage;
-		Instance.RelTransform = FTransform(FQuat::Identity, OffsetM * 100.0, Part->GetVisualScaleM());
-	};
-	Add(Tank, 0, FVector::ZeroVector);
-	Add(Fairing, 0, FVector(0.0, 0.0, 2.0));
-	Add(Payload, 0, FVector(0.0, 0.0, 2.0));
+		return false;
+	}
 	Vessel->ApplyCraftDefinition(Craft);
 
-	TestTrue(TEXT("The vessel reports a fairing"), Vessel->HasFairing());
+	TestTrue(TEXT("The stacked fairing reports a shroud"), Vessel->HasFairing());
 	const int32 PartsBefore = Vessel->Stats.PartCount;
 	const double MassBefore = Vessel->GetWetMassKg();
+	const int32 DebrisBefore = CountDebris(World);
 
 	TestTrue(TEXT("The fairing can be jettisoned"), Vessel->JettisonFairings());
-	TestFalse(TEXT("No fairing remains"), Vessel->HasFairing());
-	TestEqual(TEXT("Only the fairing left the vessel"), Vessel->Stats.PartCount, PartsBefore - 1);
-	TestTrue(TEXT("The fairing mass left with it"),
-		FMath::IsNearlyEqual(MassBefore - Vessel->GetWetMassKg(), 120.0, 1.0));
+	TestFalse(TEXT("No shroud section remains"), Vessel->HasFairing());
+	TestEqual(TEXT("Only the barrel and nose sections left the vessel"),
+		Vessel->Stats.PartCount, PartsBefore - 2);
+	TestTrue(TEXT("Section mass left with the petals"),
+		FMath::IsNearlyEqual(MassBefore - Vessel->GetWetMassKg(), SectionMassKg, 0.01));
+	TestEqual(TEXT("Two sections x three petals became six pieces"),
+		CountDebris(World) - DebrisBefore, 6);
+	TestTrue(TEXT("Petal debris masses add up to the two sections"),
+		FMath::IsNearlyEqual(SumDebrisMass(World), SectionMassKg, 0.05));
 
-	int32 DebrisCount = 0;
-	for (TActorIterator<ACosmDebris> It(World); It; ++It)
+	// The legacy ID is the interface ring and stays on the craft.
+	const UVesselDefinition* Survivor = Vessel->GetVesselDefinition();
+	int32 RingsLeft = 0;
+	for (const FCosmVesselPartInstance& Instance : Survivor->Parts)
 	{
-		++DebrisCount;
+		if (Instance.Part && Instance.Part->PartId == FName(TEXT("fairing_m"))) { ++RingsLeft; }
+		TestFalse(TEXT("Removed sections are gone from the definition"),
+			Instance.Part && (Instance.Part->PartId == FName(TEXT("cfp-000043"))
+				|| Instance.Part->PartId == FName(TEXT("cfp-000046"))));
 	}
-	TestEqual(TEXT("One shroud piece became debris"), DebrisCount, 1);
+	TestEqual(TEXT("The interface ring stays after jettison"), RingsLeft, 1);
 	TestFalse(TEXT("A second jettison is a no-op"), Vessel->JettisonFairings());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmVesselFairingPetalCountsTest,
+	"CosmFoundry.Part.FairingPetalCounts",
+	FairingFlags)
+
+bool FCosmVesselFairingPetalCountsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	for (const int32 Petals : CosmFairing::SupportedPetalCounts())
+	{
+		AVessel* Vessel = World->SpawnActor<AVessel>();
+		if (!TestNotNull(*FString::Printf(TEXT("Vessel %d petals"), Petals), Vessel))
+		{
+			return false;
+		}
+		double SectionMassKg = 0.0;
+		UPartDefinition* Ring = nullptr;
+		UVesselDefinition* Craft = MakeStackedFairingCraft(Vessel, Petals, SectionMassKg, Ring);
+		if (!TestNotNull(*FString::Printf(TEXT("Craft %d petals"), Petals), Craft))
+		{
+			return false;
+		}
+		Vessel->ApplyCraftDefinition(Craft);
+		const int32 PartsBefore = Vessel->Stats.PartCount;
+		const double MassBefore = Vessel->GetWetMassKg();
+		const int32 DebrisBefore = CountDebris(World);
+		if (!TestTrue(*FString::Printf(TEXT("Jettison with %d petals"), Petals),
+			Vessel->JettisonFairings()))
+		{
+			return false;
+		}
+		TestEqual(*FString::Printf(TEXT("%d petals: debris count"), Petals),
+			CountDebris(World) - DebrisBefore, 2 * Petals);
+		TestEqual(*FString::Printf(TEXT("%d petals: ring stays"), Petals),
+			Vessel->Stats.PartCount, PartsBefore - 2);
+		TestFalse(*FString::Printf(TEXT("%d petals: fairing consumed"), Petals),
+			Vessel->HasFairing());
+		TestTrue(*FString::Printf(TEXT("%d petals: section mass conserved"), Petals),
+			FMath::IsNearlyEqual(MassBefore - Vessel->GetWetMassKg(), SectionMassKg, 0.01));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmVesselLegacyFairingTest,
+	"CosmFoundry.Part.LegacyFairingDefault",
+	FairingFlags)
+
+bool FCosmVesselLegacyFairingTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	// A ring without stored fairing config (old craft/save) still behaves as the
+	// old 2.5 x 3.4 m fairing until its default shroud is jettisoned.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	AVessel* Vessel = World->SpawnActor<AVessel>();
+	if (!TestNotNull(TEXT("Vessel"), Vessel))
+	{
+		return false;
+	}
+	UVesselDefinition* Craft = NewObject<UVesselDefinition>(Vessel);
+	UPartDefinition* Tank = MakePart(Craft, TEXT("tank"), 500.0);
+	UPartDefinition* Ring = CosmPartCatalog::CreatePart(Craft, TEXT("fairing_m"));
+	if (!TestNotNull(TEXT("Legacy fairing ring"), Ring))
+	{
+		return false;
+	}
+	AddInstance(Craft, Tank, 0, FVector(0.0, 0.0, 0.0), Tank->GetVisualScaleM());
+	// Old records scaled the fairing part to the whole 3.4 m shroud.
+	AddInstance(Craft, Ring, 0, FVector(0.0, 0.0, 3.0), FVector(2.5, 2.5, 3.4));
+	Vessel->ApplyCraftDefinition(Craft);
+
+	TestTrue(TEXT("A legacy ring hides the default shroud"), Vessel->HasFairing());
+	const int32 PartsBefore = Vessel->Stats.PartCount;
+	const int32 DebrisBefore = CountDebris(World);
+	const double ExpectedShroudMass =
+		CosmFairing::LegacyShroudMassKg(*Ring) - Ring->Physics.DryMassKg;
+
+	TestTrue(TEXT("Legacy default shroud can be jettisoned"), Vessel->JettisonFairings());
+	TestFalse(TEXT("Legacy shroud is consumed"), Vessel->HasFairing());
+	TestEqual(TEXT("The interface ring remains after the legacy shroud"),
+		Vessel->Stats.PartCount, PartsBefore);
+	TestEqual(TEXT("Legacy 2 petals x (barrel + nose) = 4 pieces"),
+		CountDebris(World) - DebrisBefore, 4);
+	TestTrue(TEXT("Legacy shroud debris mass matches the old fairing mass minus the ring"),
+		FMath::IsNearlyEqual(SumDebrisMass(World), ExpectedShroudMass, 0.05));
+	TestFalse(TEXT("A second legacy jettison is a no-op"), Vessel->JettisonFairings());
+
+	// Old transform migration: old full-height scale shrinks to the ring while
+	// keeping the original bottom plane.
+	FTransform LegacyTransform(FQuat::Identity, FVector(0.0, 0.0, 300.0), FVector(2.5, 2.5, 3.4));
+	FCosmFairingConfig Migrated;
+	CosmFairing::MigrateLegacyRing(Migrated, *Ring, LegacyTransform);
+	TestTrue(TEXT("Migration marks the legacy shroud"), Migrated.Version == 1 && Migrated.bLegacyShroud);
+	TestEqual(TEXT("Migration normalises petals"), Migrated.Petals, 2);
+	TestTrue(TEXT("Migration shrinks the anchor to the ring height"),
+		LegacyTransform.GetScale3D().Equals(FVector(2.5, 2.5, 0.20), 0.001));
+	TestTrue(TEXT("Migration keeps the old bottom plane at z = 1.30 m"),
+		FMath::IsNearlyEqual(LegacyTransform.GetLocation().Z, 140.0, 0.01));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmVesselFairingMeshTest,
+	"CosmFoundry.Part.FairingMeshGeneration",
+	FairingFlags)
+
+bool FCosmVesselFairingMeshTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UStaticMesh* RingMesh = CosmVesselVisuals::GetFairingRingMesh();
+	if (!TestNotNull(TEXT("Interface ring mesh builds at runtime"), RingMesh))
+	{
+		return false;
+	}
+	const FBoxSphereBounds RingBounds = RingMesh->GetBounds();
+	TestTrue(TEXT("Ring mesh has the 1 m unit envelope"),
+		FMath::IsNearlyEqual(RingBounds.BoxExtent.Z, 50.0, 0.5)
+		&& RingBounds.BoxExtent.X > 48.0 && RingBounds.BoxExtent.Y > 48.0);
+
+	UStaticMesh* Barrel2 = CosmVesselVisuals::GetFairingSectionMesh(ECosmFairingPartRole::Barrel, 2);
+	UStaticMesh* Barrel3 = CosmVesselVisuals::GetFairingSectionMesh(ECosmFairingPartRole::Barrel, 3);
+	UStaticMesh* Nose6 = CosmVesselVisuals::GetFairingSectionMesh(ECosmFairingPartRole::Nose, 6);
+	UStaticMesh* Barrel4Petal = CosmVesselVisuals::GetFairingPetalMesh(ECosmFairingPartRole::Barrel, 4);
+	if (!TestNotNull(TEXT("2-petal barrel mesh"), Barrel2)
+		|| !TestNotNull(TEXT("3-petal barrel mesh"), Barrel3)
+		|| !TestNotNull(TEXT("6-petal nose mesh"), Nose6)
+		|| !TestNotNull(TEXT("4-petal single petal mesh"), Barrel4Petal))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Different petal counts use distinct meshes"), Barrel2 != Barrel3);
+	TestTrue(TEXT("Same petal count reuses the cached mesh"),
+		Barrel2 == CosmVesselVisuals::GetFairingSectionMesh(ECosmFairingPartRole::Barrel, 2));
+	const FBoxSphereBounds BarrelBounds = Barrel2->GetBounds();
+	TestTrue(TEXT("Barrel section covers the unit diameter and height"),
+		BarrelBounds.BoxExtent.X > 48.0 && BarrelBounds.BoxExtent.Y > 45.0
+		&& FMath::IsNearlyEqual(BarrelBounds.BoxExtent.Z, 50.0, 0.5));
+	const FBoxSphereBounds NoseBounds = Nose6->GetBounds();
+	TestTrue(TEXT("Nose section keeps the unit height with a tapered top"),
+		FMath::IsNearlyEqual(NoseBounds.BoxExtent.Z, 50.0, 0.5)
+		&& NoseBounds.BoxExtent.X > 45.0);
+	const FBoxSphereBounds PetalBounds = Barrel4Petal->GetBounds();
+	TestTrue(TEXT("Single petal is a quarter-height wedge, narrower than the full section"),
+		FMath::IsNearlyEqual(PetalBounds.BoxExtent.Z, 50.0, 0.5)
+		&& PetalBounds.BoxExtent.Y < BarrelBounds.BoxExtent.Y - 5.0);
 	return true;
 }
 

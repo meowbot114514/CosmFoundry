@@ -1,4 +1,5 @@
 #include "CosmSaveSubsystem.h"
+#include "CosmFairing.h"
 #include "CosmStructure.h"
 #include "Performance/CosmLive.h"
 #include "CosmWorldScale.h"
@@ -85,6 +86,7 @@ namespace
 			Part.PartId = Instance.Part->PartId;
 			Part.Stage = Instance.Stage;
 			Part.RelTransform = Instance.RelTransform;
+			Part.Fairing = Instance.Fairing;
 			if (Part.PartId.ToString().Contains(TEXT(":")))
 			{
 				if (!Content.ResolvePart(Part.PartId))
@@ -163,7 +165,8 @@ namespace
 				return false;
 			}
 			UPartDefinition* Part = FindTemplatePart(LegacyTemplate, SavedPart.PartId);
-			if (!SavedPart.StockGeneratedDefinition.IsEmpty())
+			const bool bEmbeddedSnapshot = !SavedPart.StockGeneratedDefinition.IsEmpty();
+			if (bEmbeddedSnapshot)
 			{
 				Part = NewObject<UPartDefinition>(OutDefinition);
 				if (SavedPart.PartId.ToString().Contains(TEXT(":"))
@@ -177,6 +180,18 @@ namespace
 				// import above deliberately does not skip transient properties. Lift
 				// them into the visual/physics split before any consumer reads the part.
 				Part->MigrateLegacyConfig();
+				// Old snapshots embedded the fairing as a full-height one-piece shroud.
+				// The legacy catalog ID is now the interface ring of the in-game kit; use
+				// the current catalog definition and migrate the transform below.
+				if (!SavedPart.PartId.ToString().Contains(TEXT(":"))
+					&& CosmFairing::IsRing(Part) && Part->FairingRole == ECosmFairingPartRole::None)
+				{
+					if (UPartDefinition* ModernRing = Content.ResolvePart(SavedPart.PartId);
+						ModernRing && ModernRing->FairingRole == ECosmFairingPartRole::InterfaceRing)
+					{
+						Part = ModernRing;
+					}
+				}
 			}
 			else if (!Part)
 			{
@@ -187,10 +202,14 @@ namespace
 				OutError = FString::Printf(TEXT("Save requires part '%s'"), *SavedPart.PartId.ToString());
 				return false;
 			}
+			FTransform RelTransform = SavedPart.RelTransform;
+			FCosmFairingConfig Fairing = SavedPart.Fairing;
+			CosmFairing::MigrateLegacyRing(Fairing, *Part, RelTransform);
 			FCosmVesselPartInstance& Instance = OutDefinition->Parts.AddDefaulted_GetRef();
 			Instance.Part = Part;
 			Instance.Stage = SavedPart.Stage;
-			Instance.RelTransform = SavedPart.RelTransform;
+			Instance.RelTransform = RelTransform;
+			Instance.Fairing = Fairing;
 			Instance.Links = SavedPart.Links;
 		}
 		if (OutDefinition && !CosmStructure::ValidateLinks(*OutDefinition))

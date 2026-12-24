@@ -16,6 +16,11 @@
 | PART-A08 | `CosmFoundry.Part.TenThousandPartPhysics` | 100 列各 100 件，上下端各暴露 100 面。半数部件带箱，四分之一填充时核对 25,000 kg 湿质量，并与逐件参考值比较质心和惯量 | PASS（2026-12-10，Win64 Editor） |
 | PART-A09 | `CosmFoundry.Part.LargeVesselRelease` | 四级各 2,500 件，连续分离三次，核对母船保留模块、子船级号及剩油、分离速度，以及碎片批次中的位置、朝向、缩放和数量 | PASS（2026-12-10，Win64 Editor） |
 | PART-A10 | `CosmFoundry.Part.SurfaceRocketBatchStage` | 300 件地表火箭经 `StageRocket` 分级后，检查剩余 150 件的位置、上面级保留的 321 kg 推进剂、批次注册状态及可视部件的碰撞设置 | PASS（2026-12-10，Win64 Editor） |
+| PART-A11 | `CosmFoundry.Part.FairingJettison` | 2.5 m 接口环 + 筒段 + 头锥、3 瓣抛罩：6 片碎片、210 kg 段质量守恒、接口环保留、二次调用 no-op | PASS（2026-12-25，Win64 Editor） |
+| PART-A12 | `CosmFoundry.Part.FairingPetalCounts` | 2/3/4/6 瓣时每段 N 片碎片、环保留、质量守恒 | PASS（2026-12-25，Win64 Editor） |
+| PART-A13 | `CosmFoundry.Part.LegacyFairingDefault` | 无配置旧环隐式 2 瓣整罩（4 片，210 kg = 旧 320 − 环 110）、环保留；旧全高变换迁移底面不变 | PASS（2026-12-25，Win64 Editor） |
+| PART-A14 | `CosmFoundry.Part.FairingMeshGeneration` | 运行时环/筒段/头锥/单瓣网格生成、1 m 包络、瓣数缓存键 | PASS（2026-12-25，Win64 Editor） |
+| PART-A15 | `CosmFoundry.Vab.FairingDesigner` | 瓣数归一化；沿 +Z 堆叠；点击部件打开弹窗；瓣数同步整条堆叠；Vessel 定义与 craft JSON 往返；旧 craft 迁移、隐式罩替换 | PASS（2026-12-25，Win64 Editor） |
 
 运行部件回归和实际耗油场景。万件用例另记录一次阻力几何构建耗时，单位为毫秒。
 

@@ -822,8 +822,7 @@ void CosmVesselAssembler::RemoveReleasedVisuals(int32 MinStage,
 
 UStaticMesh* CosmVesselAssembler::GetPartMesh(const UPartDefinition& Part)
 {
-	if (UStaticMesh* Mesh = Part.Visual.Mesh.LoadSynchronous()) { return Mesh; }
-	return LoadShapeMesh(Part.Shape);
+	return CosmVesselVisuals::GetPartBaseMesh(Part, nullptr);
 }
 
 void CosmVesselAssembler::BuildPartVisuals(
@@ -912,7 +911,8 @@ void CosmVesselAssembler::BuildPartVisuals(
 		if (!bBatch)
 		{
 			TArray<CosmVesselVisuals::FLayer> Layers;
-			CosmVesselVisuals::ComposePartLayers(*Part, Instance.RelTransform, Layers);
+			CosmVesselVisuals::ComposePartLayers(
+				*Part, Instance.RelTransform, Layers, &Instance.Fairing);
 			if (Layers.IsEmpty() || !Layers[0].Mesh)
 			{
 				continue;
@@ -943,11 +943,7 @@ void CosmVesselAssembler::BuildPartVisuals(
 			continue;
 		}
 
-		UStaticMesh* Mesh = Part->Visual.Mesh.LoadSynchronous();
-		if (!Mesh)
-		{
-			Mesh = CosmVesselVisuals::LoadShapeMesh(Part->Visual.Shape);
-		}
+		UStaticMesh* Mesh = CosmVesselVisuals::GetPartBaseMesh(*Part, &Instance.Fairing);
 		if (!Mesh)
 		{
 			continue;

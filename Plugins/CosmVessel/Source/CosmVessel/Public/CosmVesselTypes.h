@@ -48,6 +48,44 @@ enum class ECosmCollisionProxy : uint8
 };
 
 /**
+ * Role in the in-game configurable payload fairing kit.
+ *
+ * The legacy catalog parts `fairing_s/m/xl` are InterfaceRing anchors: they
+ * trigger release, hold the petal-count config and stay on the craft. Barrel
+ * and Nose parts stack above the ring along +Z and inherit its petal count.
+ */
+UENUM(BlueprintType)
+enum class ECosmFairingPartRole : uint8
+{
+	None,
+	InterfaceRing,
+	Barrel,
+	Nose
+};
+
+/** Per-instance fairing configuration (saved with crafts and vessels). */
+USTRUCT(BlueprintType)
+struct FCosmFairingConfig
+{
+	GENERATED_BODY()
+
+	/** 0 = missing in an older archive; 1 = explicit designer configuration. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairing")
+	int32 Version = 0;
+
+	/** Number of petals around the height (Z) axis. Supported: 2, 3, 4 and 6. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairing")
+	int32 Petals = 2;
+
+	/**
+	 * Legacy ring only: render the implicit pre-designer shroud (one barrel
+	 * and one nose cone) above the ring, as old crafts expect.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairing")
+	bool bLegacyShroud = false;
+};
+
+/**
  * Visual-only part configuration: mesh, material, primitive fallback, rendered
  * scale and pivot correction.
  *
@@ -418,9 +456,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Structure")
 	bool bDecoupler = false;
 
-	/** Payload shroud; released as a one-piece shell, not a stack joint. */
+	/** Payload shroud release trigger; true on the legacy fairing interface rings. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Structure")
 	bool bFairing = false;
+
+	/** In-game fairing kit role (interface ring, stackable barrel or nose cone). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Fairing")
+	ECosmFairingPartRole FairingRole = ECosmFairingPartRole::None;
+
+	/** Legacy total shroud height in metres, measured above the ring bottom (old fairing length). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Fairing")
+	float FairingLegacyHeightM = 0.0f;
+
+	/** Legacy total shroud mass in kg, including the interface ring (old fairing dry mass). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Fairing")
+	float FairingLegacyMassKg = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Structure")
 	bool bStrut = false;
@@ -503,6 +553,11 @@ struct FCosmVesselPartInstance
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
 	int32 Stage = 0;
 
+	/** Fairing petal count / legacy-shroud state for fairing kit parts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Fairing")
+	FCosmFairingConfig Fairing;
+
+	/** Stable per-vessel identity endpoints. */
 	UPROPERTY()
 	FCosmPartLinks Links;
 };
