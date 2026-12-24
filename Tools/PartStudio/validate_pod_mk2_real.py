@@ -35,7 +35,7 @@ def main() -> int:
     doc, blob = load_glb(FOLDER / "pod_mk2.glb")
     assert len(doc["meshes"]) == 1 and len(doc["nodes"]) == 1
     assert doc["nodes"][0]["name"] == "pod_mk2"
-    assert doc.get("materials") and len(doc["materials"]) <= 13
+    assert doc.get("materials") and len(doc["materials"]) <= 11
 
     points = []
     triangles = 0
@@ -69,16 +69,22 @@ def main() -> int:
     assert mech["top_node_m"] == [0.0, 0.0, 1.3] and mech["bottom_node_m"] == [0.0, 0.0, -1.3]
     assert mech["heat_shield"]["vertex_z_m"] == -1.3
     assert mech["heat_shield"]["rim_radius_m"] == 1.248
-    assert len(mech["windows"]) == 4 and len(mech["rcs_pods"]) == 4
+    assert len(mech["windows"]) == 4
+    assert "rcs_pods" not in mech, "RCS is assembled in-game and must not be part of the pod mesh"
+    assert mech["cone_profile"]["base_radius_m"] == 1.175
+    assert mech["cone_profile"]["shoulder_radius_m"] == 0.43
+    assert mech["cone_profile"]["tunnel_radius_m"] == 0.35
+    assert mech["forward_bay"]["tunnel_outer_radius_m"] == 0.35
+    assert mech["docking_system"]["collar_outer_radius_m"] == 0.475
     assert mech["docking_system"]["petals"] == 3 and mech["docking_system"]["hatch_mechanism_top_z_m"] == 1.3
     assert mech["hatch"]["azimuth_deg"] == 90.0
-    assert len(mech["main_components"]) == 7
+    assert len(mech["main_components"]) == 6
     for name in ("pod_mk2.blend", "SM_pod_mk2.fbx", "pod_mk2.png", "pod_mk2_front.png",
                  "pod_mk2_top.png", "pod_mk2_rear.png", "pod_mk2_heat.png"):
         assert (FOLDER / name).stat().st_size > 100_000, name
 
-    print(f"PASS: pod_mk2 conical 3-crew capsule, 2.5 x 2.6 m, {triangles} tris, "
-          f"{len(doc['materials'])} material slots, 4 windows, 4 RCS pods, 3 petals")
+    print(f"PASS: pod_mk2 conical 3-crew capsule (no RCS), 2.5 x 2.6 m, {triangles} tris, "
+          f"{len(doc['materials'])} material slots, 4 windows, 3 petals, curved shoulder cone")
     return 0
 
 
