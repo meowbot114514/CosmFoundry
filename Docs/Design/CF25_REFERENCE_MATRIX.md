@@ -46,7 +46,7 @@
 | P0 | RS-25 推进系统结构与循环示意 | C4、C2 管路拓扑 | 补燃回路走向、哪些管路必须外露、哪些被包覆 | 待获取 |
 | P0 | MIT Rocket Engine 循环分类资料 | C1–C5 分类边界 | GG / staged / FFSC / expander 区分，防止 C3 画成 C2 | 待获取 |
 | P1 | Merlin 1D 公开资料 | `engine_reliant`（C1）、`engine_mite`/`engine_spark` | 单轴泵、燃气发生器排气管、喷管环、集群安装 | 待收集 |
-| P1 | RD-180 / YF-100 公开资料 | `engine_forge`（C2，M1）、`engine_mainsail`、`engine_heavy` | 单室/双室补燃、富氧热燃气导管、热交换器、阀组 | 待收集 |
+| P1 | RD-180 / YF-100 公开资料 | `engine_forge`（C2，M1）、`engine_mainsail`、`engine_heavy` | 单室/双室补燃、富氧热燃气导管、热交换器、阀组 | 待收集；`engine_forge` 首版已按 YF-100 类单室富氧补燃完成 B 级工程重建（Art/CF25R/engine_forge） |
 | P1 | Raptor 3 公开资料 | `cfp-000039` Kiln（C3） | 一体化动力头、最少外露管路、阀块/传感器集成度 | 待收集 |
 | P1 | RL10B-2 公开资料 | `engine_terrier/kestrel/vac_m/vac_xl`（C5） | 延伸喷管分界、支撑杆、碳-碳延伸段 | 待收集 |
 | P1 | P120C 公开资料 | `cfp-000041` Monolith（C6）、`srb_hammer/kickback` | 圆柱壳体分段、前后裙、点火器、柔性喷管、TVC | 待收集 |
