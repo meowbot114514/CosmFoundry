@@ -31,6 +31,7 @@ struct FCosmVabPreviewBatch
 	TObjectPtr<UInstancedStaticMeshComponent> Mesh;
 
 	FLinearColor Color;
+	uint8 Style = 0;
 	TArray<int32> PartIndices;
 	TArray<FTransform> Transforms;
 };
@@ -130,6 +131,16 @@ public:
 	// ---- connectivity --------------------------------------------------
 	bool IsPartConnected(int32 Index) const;
 	int32 GetConnectedPartCount() const { return ConnectedPartCount; }
+
+	// ---- visual feedback (P0) ------------------------------------------
+	int32 GetDetailPreviewBatchCount() const { return DetailMeshComponents.Num(); }
+	int32 GetDetailPreviewInstanceCount() const { return DetailPreviewInstanceCount; }
+	bool IsSelectionHighlightVisible() const;
+	bool IsHoverHighlightVisible() const;
+	int32 GetNodeMarkerCount() const;
+	bool IsGhostPreviewVisible() const;
+	FLinearColor GetLastGhostColor() const { return LastGhostColor; }
+	const FString& GetGhostStateText() const { return GhostState; }
 
 	// ---- 3D gizmo / snapping ------------------------------------------
 	void ToggleSnap();
@@ -251,6 +262,34 @@ private:
 	int32 GetHitPartIndex(const FHitResult& Hit) const;
 	void ClearPreview();
 	void RefreshCraft();
+	void RebuildDetailPreview();
+	void EnsureHighlightComponents();
+	UStaticMeshComponent* EnsureOverlayComponent(
+		TArray<TObjectPtr<UStaticMeshComponent>>& Pool, int32 Index,
+		const FLinearColor& Color);
+	void DestroyHighlightComponents();
+	void UpdateVisualHighlights();
+	void UpdateNodeMarkers();
+	void HideVisualHighlights();
+
+	UPROPERTY()
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> DetailMeshComponents;
+	int32 DetailPreviewInstanceCount = 0;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> SelectionHighlightMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> HoverHighlightMesh;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SymmetryHighlightMeshes;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> NodeMarkerMeshes;
+
+	FLinearColor LastGhostColor = FLinearColor::Transparent;
+	FString GhostState;
 
 	UPROPERTY()
 	TObjectPtr<UVesselDefinition> PreviewDefinition;

@@ -133,6 +133,14 @@ Saved/Crafts/<name>.json  （路径由 CraftFilePath 决定）
 | 发射时无地面高度 | 穿地/悬空 | PQS 高度 + 站点变换 | 统一 PQS 着陆 |
 | 分离产生重叠 | debris 穿插 | 简化 | 分离冲量/父子轨道 |
 
+## 10. 视觉组合与预览反馈（P0，2026-12-24）
+
+- **纯视觉组合层**：`Plugins/CosmVessel/Source/CosmVessel/Public/CosmVesselVisuals.h` 定义 `EStyle`/`FLayer` 与 `ComposePartLayers`；基础层始终是自定义 `Visual.Mesh` 或目录原语，细节层仅在原语回退时按类别/能力生成（贮箱箍、发动机喷管/安装环、指令舱窗/舱门、分离器环、整流罩缝、伞包、太阳翼、电池条、翼条等）。
+- **颜色与材质**：显式非默认 `Visual.Tint` 优先，否则按 `PartId` 稳定散列选角色色板；`Painted/Metal/EngineMetal/HeatShield/Foil/Accent` 使用 `BasicShapeMaterial`，单组件 `Glass/Solar/Emissive` 使用 `EmissiveMeshMaterial`；ISM 批次自动使用 lit 模板规避引擎 Emissive 材质缺少 `InstancedStaticMeshes` 使用标记的问题。
+- **飞行侧**：`CosmVesselAssembler::BuildPartVisuals` 小/中型（<256 件）为每件创建基础主组件 + 挂接细节子组件（随主组件移动/销毁；`DestroyPartVisualTree` 负责清理），批量大型（≥256 件）保持基础 ISM 批处理与每部件一条 `OutMeshes` 记录，保证 10k 分离/残骸/柔性逻辑不变。
+- **VAB 预览**：`PreviewBatches` 继续按 `(Mesh, Style, Color)` 合批并复用组件（拾取 `GetHitPartIndex` 偏移不变）；额外 `DetailMeshComponents` 绘制已连接件细节层；选中/悬停/对称组高亮与空闲节点标记使用独立 Emissive 组件池，选择/悬停不重建基础或细节批；Ghost 使用 Emissive 加色材质并输出 `attach/free/invalid` 三态与颜色；`ACosmVabHangar` 的红色障碍灯移到屋顶上方避免给停放飞船染色。
+- **测试**：`CosmFoundry.Part.VisualComposer` 覆盖组合/色板/pivot/材质；`CosmFoundry.Vab.LargeCraftPreview` 覆盖 10k 基础+d细节批与高亮/节点标记；`CosmFoundry.Rendered.VabEditor` 覆盖 Ghost 三态、选中高亮与截图。设计/验收见 [VAB 建造与部件显示升级](../../Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)。
+
 ## 9. 验证方式
 
 - 构建：`Scripts/Build/Build.ps1`

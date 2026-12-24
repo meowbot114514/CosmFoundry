@@ -576,7 +576,7 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		{
 			if (Mesh)
 			{
-				Mesh->DestroyComponent();
+				CosmVesselAssembler::DestroyPartVisualTree(Mesh);
 			}
 		}
 		PartMeshes.Reset();

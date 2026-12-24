@@ -14,8 +14,9 @@
 | ASM-A06 | `CosmFoundry.Vab.ReleaseOrder` | 释放序列、分离器重排、整组换级、整流罩/伞 ActionStage | PASS |
 | ASM-A07 | `CosmFoundry.Assembly.StatsMatchFlight` | VAB 统计 vs 飞行器初始化 | TODO |
 | ASM-A08 | `CosmFoundry.Part.LargeVesselRelease` | 万件船分离三次，验证子船、燃料、相对冲量、保留的模块与残骸变换 | PASS（2026-12-10，Win64 Editor） |
-| ASM-A09 | `CosmFoundry.Vab.LargeCraftPreview` | 万件旧配方推断、深链校验、真实机库射线拾取、删除/撤销、脱离件排除 | PASS（2026-12-10，Win64 Editor） |
-| ASM-A10 | `CosmFoundry.Rendered.VabEditor` | 真实游戏机库中通过屏幕落件、对称放置、释放序列重排，验证增件和相机变化后的挂点投影 | PASS（2026-12-10，Win64 1280×720 离屏渲染） |
+| ASM-A09 | `CosmFoundry.Vab.LargeCraftPreview` | 万件旧配方推断、深链校验、真实机库射线拾取、删除/撤销、脱离件排除；P0 增加细节批（10k × 2 带）与选中高亮/节点标记断言 | PASS（2026-12-24，Win64 Editor，10k 构建/统计约 47.5 ms） |
+| ASM-A10 | `CosmFoundry.Rendered.VabEditor` | 真实游戏机库中通过屏幕落件、对称放置、释放序列重排，验证增件和相机变化后的挂点投影；P0 增加 Ghost attach/free/invalid 三态、选中高亮与截图 | PASS（2026-12-24，Win64 1280×720 离屏渲染；截图 `Saved/Screenshots/VabEditor_P0_20261224.png`） |
+| ASM-A11 | `CosmFoundry.Part.VisualComposer` | `CosmVesselVisuals`：全目录部件基础/细节层非空、有限尺度、角色色板与 `Visual.Tint` 优先级、pivot 基础变换、自定义 Mesh 仅基础层、重点部件细节层数、材质风格与 ISM 回退 | PASS（2026-12-24，Win64 Editor） |
 
 ### ASM-A04 细节
 
@@ -42,10 +43,11 @@
 
 ### 万件级场景
 
-- ASM-A09 用 10,000 个油箱构成轴向装配，验证旧配方的每个推断父节点，检查深链与环。随后在真实机库 Actor 中生成预览，通过可见性射线拾取一件油箱，删除 100 件的子树并撤销。用例检查实例索引、组件复用、脱离件颜色分组和待发射定义，并记录旧配方推断与初次预览耗时。
+- ASM-A09 用 10,000 个油箱构成轴向装配，验证旧配方的每个推断父节点，检查深链与环。随后在真实机库 Actor 中生成预览，通过可见性射线拾取一件油箱，删除 100 件的子树并撤销。用例检查实例索引、组件复用、脱离件颜色分组和待发射定义，并记录旧配方推断与初次预览耗时。P0 还检查 10,000 件油箱的两个细节带批（20,000 实例）、脱离件不绘制细节、选中高亮与空闲节点标记，以及选择不重建细节批。
 - ASM-A08 把 10,000 个部件交错分配到四级，每级 2,500 件。第一级有多个同级分离器，第二级生成批次残骸，第三级生成另一艘子船。逐次核对母船部件数、燃料归属、子级硬件及速度，并逐件核对残骸位姿。每次分离单独记录耗时。
 - `CosmFoundry.Baseline.AssemblyLaunch` 通过实际 VAB 发射、点火、分级与入轨入口检查默认船。万件用例在无渲染测试世界中测量装配和分离耗时，画面帧率需在渲染运行中测量。
-- `Scripts/Test/RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered.VabEditor` 从游戏视口把油箱落在船体上方的空闲挂点，验证占用更新，检查一对镜像翼和三个相隔 120° 的径向部件，再旋转、拉近视角并检查挂点的新屏幕坐标。测试经由机库公共操作驱动编辑，Slate 鼠标按住、拖动与松手见手工用例。
+- `Scripts/Test/RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered.VabEditor` 从游戏视口把油箱落在船体上方的空闲挂点，验证占用更新，检查一对镜像翼和三个相隔 120° 的径向部件，再旋转、拉近视角并检查挂点的新屏幕坐标。测试经由机库公共操作驱动编辑，Slate 鼠标按住、拖动与松手见手工用例。P0 在目录拖拽中额外核对 Ghost 三态颜色/可见性与节点标记，并在退出前把固定相机截图写到 `Saved/Screenshots/VabEditor_P0_20261224.png`。
+- `CosmFoundry.Part.VisualComposer` 遍历目录全部部件验证 `CosmVesselVisuals::ComposePartLayers`：每件至少基础层、所有网格/变换/尺度有限、重点部件细节层数（贮箱 3/发动机 3/指令舱 4/分离器 3/整流罩 2/伞 2/太阳翼 3/电池 2/机翼 2），`Visual.Tint` 覆盖角色色板、pivot 修正、自定义 Mesh 不叠加细节，以及 emissive 单组件模板与 ISM lit 回退。
 
 ## 2. 手工验收
 
@@ -63,6 +65,7 @@
 | ASM-M10 | 直接拖动部件 | 选中已放置部件，按住拖动（不点 gizmo 轴）；靠近节点松开 | 部件及子树跟随鼠标；靠近节点实时吸附；松开后连接或变 red DETACHED |
 | ASM-M11 | 释放顺序拖拽 | 把上分离器芯片拖到下分离器前 | 阶段卡/统计级分配随之改变 |
 | ASM-M12 | 接地与灯光 | 进入机库、LAUNCH | 基座/apron 与地表贴合；平台下降时火箭随平台下降；顶灯和灯带可见 |
+| ASM-M13 | 视觉反馈 P0 | 放置贮箱/发动机/指令舱等；选中、悬停、对称组；拖拽目录部件到节点/空处/越界 | 部件可见程序化细节与角色色板；选中高亮+空闲节点标记；Ghost 绿(attach)/黄(free)/红(invalid 且隐藏)，亮灭符合状态 |
 
 ## 3. 缺口
 

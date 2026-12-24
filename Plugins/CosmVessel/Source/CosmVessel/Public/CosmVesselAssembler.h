@@ -88,6 +88,13 @@ namespace CosmVesselAssembler
 		TArray<UStaticMeshComponent*>& OutMeshes,
 		TArray<int32>& OutStages);
 
+	/**
+	 * Destroy a part visual component and any detail children attached to it.
+	 * Base components remain in OutMeshes/PartMeshes (one per part); details
+	 * hang under their base so flex and transform updates move them together.
+	 */
+	COSMVESSEL_API void DestroyPartVisualTree(UStaticMeshComponent* Root);
+
 	/** Destroy released components, preserving the surviving meshes and their order. */
 	COSMVESSEL_API void RemoveReleasedVisuals(int32 MinStage,
 		TArray<TObjectPtr<UStaticMeshComponent>>& Meshes, TArray<int32>& Stages);

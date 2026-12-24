@@ -13,9 +13,12 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "UnrealClient.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmVabLargeCraftPreviewTest, "CosmFoundry.Vab.LargeCraftPreview",
@@ -38,6 +41,8 @@ bool FCosmVabLargeCraftPreviewTest::RunTest(const FString& Parameters)
 	}
 	UPartDefinition* Tank = NewObject<UPartDefinition>(Vab);
 	Tank->PartId = TEXT("tank_s_long");
+	Tank->Category = EPartCategory::FuelTank;
+	Tank->Tank.CapacityKg = 4109.0;
 	Tank->Physics.SizeM = FVector(1.25, 1.25, 3.6);
 	Tank->Visual.MeshScaleM = Tank->Physics.SizeM;
 	Tank->bConfigMigrated = true;
@@ -89,6 +94,9 @@ bool FCosmVabLargeCraftPreviewTest::RunTest(const FString& Parameters)
 	}
 	UInstancedStaticMeshComponent* Batch = Vab->PreviewBatches[0].Mesh;
 	TestEqual(TEXT("All preview instances built"), Batch->GetInstanceCount(), Count);
+	TestEqual(TEXT("Tank detail layers batch together"), Vab->GetDetailPreviewBatchCount(), 1);
+	TestEqual(TEXT("Each tank contributes two detail instances"),
+		Vab->GetDetailPreviewInstanceCount(), Count * 2);
 	if (!TestEqual(TEXT("All connected parts exported"), Vab->PreviewDefinition->Parts.Num(), Count))
 	{
 		return false;
@@ -99,6 +107,12 @@ bool FCosmVabLargeCraftPreviewTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Child occupies its parent's bottom socket"), Vab->IsNodeOccupied(1, ECosmVabAttach::Bottom));
 	TestFalse(TEXT("Top socket is free"), Vab->IsNodeOccupied(1, ECosmVabAttach::Top));
 	Vab->SetSelectedIndex(0);
+	TestTrue(TEXT("Selected part shows a highlight overlay"), Vab->IsSelectionHighlightVisible());
+	TestTrue(TEXT("Selected part exposes free node markers"), Vab->GetNodeMarkerCount() >= 1);
+	TestEqual(TEXT("Selection highlight does not rebuild detail batches"),
+		Vab->GetDetailPreviewInstanceCount(), Count * 2);
+	TestFalse(TEXT("Hover highlight stays hidden without a hovered part"),
+		Vab->IsHoverHighlightVisible());
 	const FTransform Original = Vab->Parts[0].Transform;
 	Vab->Parts[0].Transform.AddToTranslation(FVector(-20, 0, 0));
 	FVector Adjustment;
@@ -122,6 +136,8 @@ bool FCosmVabLargeCraftPreviewTest::RunTest(const FString& Parameters)
 	Vab->SetSelectedIndex(99);
 	Vab->DeleteSelected();
 	TestEqual(TEXT("Deleting a subtree removes its 100 parts"), Vab->Parts.Num(), Count - 100);
+	TestEqual(TEXT("Deleting a subtree rebuilds surviving details"),
+		Vab->GetDetailPreviewInstanceCount(), (Count - 100) * 2);
 	TestTrue(TEXT("Edits reuse the existing preview component"), Vab->PreviewBatches[0].Mesh.Get() == Batch);
 	TestEqual(TEXT("Picking follows compacted indices"), HitIndexAt(210), 110);
 	Vab->Undo();
@@ -132,6 +148,8 @@ bool FCosmVabLargeCraftPreviewTest::RunTest(const FString& Parameters)
 	Vab->RefreshCraft();
 	TestEqual(TEXT("Detached part omitted from launch"), Vab->PreviewDefinition->Parts.Num(), Count - 1);
 	TestEqual(TEXT("Detached tint has a second batch"), Vab->PreviewBatches.Num(), 2);
+	TestEqual(TEXT("Detached parts do not draw detail layers"),
+		Vab->GetDetailPreviewInstanceCount(), (Count - 1) * 2);
 	AddInfo(FString::Printf(TEXT("10,000 parts: legacy contact inference %.2f ms, initial selectable preview and stats %.2f ms"), InferenceMs, BuildMs));
 	return true;
 }
@@ -144,6 +162,9 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 {
 	AddCommand(new FFunctionLatentCommand([this, Step = -1, PreviousWorld = TWeakObjectPtr<UWorld>(),
 		BeforeOrbit = FVector2D::ZeroVector,
+		ShotWait = 0,
+		bShotStarted = false,
+		bShotRequested = false,
 		Deadline = FPlatformTime::Seconds() + 60.0]() mutable
 	{
 		UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
@@ -283,6 +304,42 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 			}
 			Project(CosmVabGraph::GetNodeLocal(Vab->Parts[2], true), BeforeOrbit);
 			TestTrue(TEXT("Fin socket is selectable before orbit"), CheckSocket(BeforeOrbit, 2, ECosmVabAttach::Top));
+
+			// P0 ghost feedback: catalog drag creates an emissive ghost and
+			// distinguishes attach (green), free (amber) and invalid (red/hidden).
+			Vab->NotifyCatalogPressed(TEXT("engine_terrier"));
+			Vab->BeginCatalogDrag();
+			if (!TestNotNull(TEXT("Catalog drag creates a ghost part"), Vab->DragPart.Get()))
+			{
+				return true;
+			}
+			FCosmVabDropTarget FreeTarget;
+			FreeTarget.bValid = true;
+			FreeTarget.Transform = FTransform(FRotator::ZeroRotator,
+				FVector(0.0, 0.0, 900.0), FVector(1.5, 1.5, 2.6));
+			Vab->UpdateGhostPreview(FreeTarget);
+			TestEqual(TEXT("Free placement ghost state"), Vab->GetGhostStateText(), FString(TEXT("free")));
+			TestTrue(TEXT("Free ghost is amber and visible"), Vab->IsGhostPreviewVisible()
+				&& Vab->GetLastGhostColor().R > Vab->GetLastGhostColor().G);
+			TestTrue(TEXT("Free ghost keeps free-node markers visible"), Vab->GetNodeMarkerCount() >= 1);
+			FCosmVabDropTarget AttachTarget;
+			AttachTarget.bValid = true;
+			AttachTarget.bAttach = true;
+			AttachTarget.Parent = 1;
+			AttachTarget.Side = ECosmVabAttach::Top;
+			AttachTarget.RadialDir = FVector::ForwardVector;
+			AttachTarget.Transform = FreeTarget.Transform;
+			Vab->UpdateGhostPreview(AttachTarget);
+			TestEqual(TEXT("Attach ghost state"), Vab->GetGhostStateText(), FString(TEXT("attach")));
+			TestTrue(TEXT("Attach ghost is green"),
+				Vab->GetLastGhostColor().G > Vab->GetLastGhostColor().R);
+			FCosmVabDropTarget InvalidTarget;
+			Vab->UpdateGhostPreview(InvalidTarget);
+			TestEqual(TEXT("Invalid ghost state"), Vab->GetGhostStateText(), FString(TEXT("invalid")));
+			TestFalse(TEXT("Invalid ghost hides the preview mesh"), Vab->IsGhostPreviewVisible());
+			TestTrue(TEXT("Invalid ghost color is red"),
+				Vab->GetLastGhostColor().R > Vab->GetLastGhostColor().G * 2.0f);
+			Vab->CancelCatalogDrag();
 			Vab->VabPawn->Orbit(130.0f, 0.0f);
 			Vab->Zoom(2.0f);
 			++Step;
@@ -296,6 +353,49 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		TestTrue(TEXT("Orbit and zoom reproject the fin socket"), CheckSocket(AfterOrbit, 2, ECosmVabAttach::Top));
+		const FString ShotPath = FPaths::ConvertRelativePathToFull(
+			FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Screenshots/VabEditor_P0_20261224.png")));
+		if (!bShotStarted)
+		{
+			Vab->SetSelectedIndex(1);
+			TestTrue(TEXT("VAB selection highlight is active in the scene"),
+				Vab->IsSelectionHighlightVisible());
+			Vab->VabPawn->FocusOn(Root.TransformPosition(FVector(0.0, 0.0, 320.0)), 900.0f);
+			FString BatchDiag;
+			for (const FCosmVabPreviewBatch& PreviewBatch : Vab->PreviewBatches)
+			{
+				BatchDiag += FString::Printf(TEXT("[n=%d rgb=%.2f,%.2f,%.2f style=%d] "),
+					PreviewBatch.PartIndices.Num(), PreviewBatch.Color.R,
+					PreviewBatch.Color.G, PreviewBatch.Color.B, PreviewBatch.Style);
+			}
+			AddInfo(FString::Printf(TEXT("RBTest:Vab:Visual connected=%d detailBatches=%d detailInstances=%d batches=%s"),
+				Vab->GetConnectedPartCount(), Vab->GetDetailPreviewBatchCount(),
+				Vab->GetDetailPreviewInstanceCount(), *BatchDiag));
+			IFileManager::Get().MakeDirectory(*FPaths::GetPath(ShotPath), true);
+			IFileManager::Get().Delete(*ShotPath, false, true, true);
+			bShotStarted = true;
+			ShotWait = 6;
+			return false;
+		}
+		if (!bShotRequested)
+		{
+			if (ShotWait > 0)
+			{
+				--ShotWait;
+				return false;
+			}
+			FScreenshotRequest::RequestScreenshot(ShotPath, false, false);
+			bShotRequested = true;
+			ShotWait = 5;
+			return false;
+		}
+		if (ShotWait > 0)
+		{
+			--ShotWait;
+			return false;
+		}
+		TestTrue(TEXT("VAB P0 screenshot was written"), IFileManager::Get().FileExists(*ShotPath));
+		AddInfo(FString::Printf(TEXT("RBTest:Vab:Visual screenshot=%s"), *ShotPath));
 		Vab->ExitVab(false);
 		return true;
 	}));

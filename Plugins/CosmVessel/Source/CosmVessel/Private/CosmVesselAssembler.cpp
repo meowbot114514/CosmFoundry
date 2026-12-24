@@ -2,6 +2,7 @@
 
 #include "CosmStructure.h"
 #include "CosmVesselPartCatalog.h"
+#include "CosmVesselVisuals.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
@@ -750,6 +751,24 @@ UVesselDefinition* CosmVesselAssembler::BuildSubVesselDefinition(
 	return Child->Parts.Num() > 0 ? Child : nullptr;
 }
 
+void CosmVesselAssembler::DestroyPartVisualTree(UStaticMeshComponent* Root)
+{
+	if (!Root)
+	{
+		return;
+	}
+	TArray<USceneComponent*> Children;
+	Root->GetChildrenComponents(true, Children);
+	for (USceneComponent* Child : Children)
+	{
+		if (UStaticMeshComponent* ChildMesh = Cast<UStaticMeshComponent>(Child))
+		{
+			ChildMesh->DestroyComponent();
+		}
+	}
+	Root->DestroyComponent();
+}
+
 void CosmVesselAssembler::RemoveReleasedVisuals(int32 MinStage,
 	TArray<TObjectPtr<UStaticMeshComponent>>& Meshes, TArray<int32>& Stages)
 {
@@ -763,7 +782,7 @@ void CosmVesselAssembler::RemoveReleasedVisuals(int32 MinStage,
 		}
 		if (Stages[Index] < MinStage)
 		{
-			Meshes[Index]->DestroyComponent();
+			DestroyPartVisualTree(Meshes[Index]);
 			continue;
 		}
 		Meshes[Kept] = Meshes[Index];
@@ -792,15 +811,10 @@ void CosmVesselAssembler::BuildPartVisuals(
 		return;
 	}
 
-	static TWeakObjectPtr<UMaterialInterface> BaseMaterial;
-	if (!BaseMaterial.IsValid())
-	{
-		BaseMaterial = LoadObject<UMaterialInterface>(
-			nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	}
-
 	// Keep small craft individually articulated. A large design carries at most
 	// 128 like-shaped, like-coloured instances in each stage-local flex/debris batch.
+	// Small craft also get detached visual detail children under their base mesh;
+	// batched large craft stay base-only so the 10k regression remains bounded.
 	constexpr int32 InstanceThreshold = 256;
 	constexpr int32 MaxBatchSize = 128;
 	const bool bBatch = Definition.Parts.Num() >= InstanceThreshold;
@@ -808,43 +822,55 @@ void CosmVesselAssembler::BuildPartVisuals(
 	{
 		UStaticMesh* Mesh = nullptr;
 		UMaterialInterface* Material = nullptr;
-		FLinearColor Tint;
+		FLinearColor Tint = FLinearColor::White;
+		CosmVesselVisuals::EStyle Style = CosmVesselVisuals::EStyle::Painted;
 		int32 Stage = 0;
 		TArray<FTransform> Transforms;
 	};
 	TArray<FBatch> Batches;
-	TMap<TTuple<int32, UStaticMesh*, FLinearColor>, int32> LastBatchByAppearance;
-	TMap<ECosmPartShape, UStaticMesh*> ShapeMeshes;
-	TMap<FLinearColor, UMaterialInstanceDynamic*> Tints;
-	auto PrepareComponent = [&](UStaticMeshComponent& Component, UStaticMesh* Mesh,
-		const FLinearColor& Tint, int32 Stage, UMaterialInterface* MaterialOverride)
+	TMap<TTuple<int32, UStaticMesh*, uint8, FLinearColor, UMaterialInterface*>, int32> LastBatchByAppearance;
+	TMap<TTuple<uint8, FLinearColor>, UMaterialInstanceDynamic*> StyleMaterials;
+
+	auto ApplyMaterial = [&](UStaticMeshComponent& Component,
+		CosmVesselVisuals::EStyle Style, const FLinearColor& Tint,
+		UMaterialInterface* MaterialOverride, bool bForInstancing)
+	{
+		if (MaterialOverride)
+		{
+			Component.SetMaterial(0, MaterialOverride);
+			return;
+		}
+		const TTuple<uint8, FLinearColor> Key(static_cast<uint8>(Style), Tint);
+		UMaterialInstanceDynamic* Dynamic = nullptr;
+		if (UMaterialInstanceDynamic** Found = StyleMaterials.Find(Key))
+		{
+			Dynamic = *Found;
+		}
+		if (!Dynamic)
+		{
+			Dynamic = CosmVesselVisuals::CreateStyleMaterial(
+				Owner, Style, Tint, bForInstancing);
+			if (Dynamic)
+			{
+				StyleMaterials.Add(Key, Dynamic);
+			}
+		}
+		if (Dynamic)
+		{
+			Component.SetMaterial(0, Dynamic);
+		}
+	};
+	auto ConfigureComponent = [&](UStaticMeshComponent& Component, UStaticMesh* Mesh,
+		CosmVesselVisuals::EStyle Style, const FLinearColor& Tint,
+		UMaterialInterface* MaterialOverride, bool bCastShadow, bool bForInstancing)
 	{
 		Component.SetMobility(EComponentMobility::Movable);
 		Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Component.SetGenerateOverlapEvents(false);
 		Component.SetCanEverAffectNavigation(false);
-		Component.SetCastShadow(true);
+		Component.SetCastShadow(bCastShadow);
 		Component.SetStaticMesh(Mesh);
-		Component.SetupAttachment(AttachRoot);
-		if (MaterialOverride)
-		{
-			Component.SetMaterial(0, MaterialOverride);
-		}
-		else if (UMaterialInterface* Material = BaseMaterial.Get())
-		{
-			UMaterialInstanceDynamic*& Dynamic = Tints.FindOrAdd(Tint);
-			if (!Dynamic)
-			{
-				Dynamic = UMaterialInstanceDynamic::Create(Material, Owner);
-				if (Dynamic)
-				{
-					Dynamic->SetVectorParameterValue(TEXT("Color"), Tint);
-				}
-			}
-			Component.SetMaterial(0, Dynamic);
-		}
-		OutMeshes.Add(&Component);
-		OutStages.Add(Stage);
+		ApplyMaterial(Component, Style, Tint, MaterialOverride, bForInstancing);
 	};
 
 	for (const FCosmVesselPartInstance& Instance : Definition.Parts)
@@ -855,45 +881,64 @@ void CosmVesselAssembler::BuildPartVisuals(
 			continue;
 		}
 
-		UStaticMesh* Mesh = Part->Visual.Mesh.LoadSynchronous();
-		if (!Mesh)
-		{
-			UStaticMesh*& Primitive = ShapeMeshes.FindOrAdd(Part->Visual.Shape);
-			if (!Primitive)
-			{
-				Primitive = LoadShapeMesh(Part->Visual.Shape);
-			}
-			Mesh = Primitive;
-		}
-		if (!Mesh)
-		{
-			continue;
-		}
-		UMaterialInterface* MaterialOverride = Part->Visual.Material.LoadSynchronous();
-		// Pivot correction moves only the rendered mesh inside the part frame.
-		FTransform VisualTransform = Instance.RelTransform;
-		const FVector PivotCm = Part->GetVisualPivotCm();
-		if (!PivotCm.IsNearlyZero())
-		{
-			VisualTransform.AddToTranslation(
-				Instance.RelTransform.GetRotation().RotateVector(PivotCm));
-		}
 		if (!bBatch)
 		{
+			TArray<CosmVesselVisuals::FLayer> Layers;
+			CosmVesselVisuals::ComposePartLayers(*Part, Instance.RelTransform, Layers);
+			if (Layers.IsEmpty() || !Layers[0].Mesh)
+			{
+				continue;
+			}
+			UMaterialInterface* MaterialOverride = Part->Visual.Material.LoadSynchronous();
 			UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(Owner);
-			PrepareComponent(*Component, Mesh, Part->Visual.Tint, Instance.Stage, MaterialOverride);
-			Component->SetRelativeTransform(VisualTransform);
+			ConfigureComponent(*Component, Layers[0].Mesh, Layers[0].Style,
+				Layers[0].Color, MaterialOverride, true, false);
+			Component->SetupAttachment(AttachRoot);
+			Component->SetRelativeTransform(Layers[0].Transform);
 			Component->RegisterComponent();
+			OutMeshes.Add(Component);
+			OutStages.Add(Instance.Stage);
+			for (int32 LayerIndex = 1; LayerIndex < Layers.Num(); ++LayerIndex)
+			{
+				const CosmVesselVisuals::FLayer& Layer = Layers[LayerIndex];
+				if (!Layer.Mesh)
+				{
+					continue;
+				}
+				UStaticMeshComponent* Detail = NewObject<UStaticMeshComponent>(Owner);
+				ConfigureComponent(*Detail, Layer.Mesh, Layer.Style, Layer.Color, nullptr, false, false);
+				Detail->SetupAttachment(Component);
+				Detail->SetRelativeTransform(
+					Layer.Transform.GetRelativeTransform(Layers[0].Transform));
+				Detail->RegisterComponent();
+			}
 			continue;
 		}
 
-		const auto Key = MakeTuple(Instance.Stage, Mesh, Part->Visual.Tint);
+		UStaticMesh* Mesh = Part->Visual.Mesh.LoadSynchronous();
+		if (!Mesh)
+		{
+			Mesh = CosmVesselVisuals::LoadShapeMesh(Part->Visual.Shape);
+		}
+		if (!Mesh)
+		{
+			continue;
+		}
+		const FLinearColor Tint = CosmVesselVisuals::ResolveBaseColor(*Part);
+		const CosmVesselVisuals::EStyle Style = CosmVesselVisuals::ResolveBaseStyle(*Part);
+		const FTransform VisualTransform =
+			CosmVesselVisuals::GetBaseTransform(*Part, Instance.RelTransform);
+		UMaterialInterface* MaterialOverride = Part->Visual.Material.LoadSynchronous();
+
+		const auto Key = MakeTuple(Instance.Stage, Mesh,
+			static_cast<uint8>(Style), Tint, MaterialOverride);
 		int32& BatchIndex = LastBatchByAppearance.FindOrAdd(Key, INDEX_NONE);
 		if (BatchIndex == INDEX_NONE || Batches[BatchIndex].Transforms.Num() == MaxBatchSize)
 		{
 			BatchIndex = Batches.AddDefaulted();
 			Batches[BatchIndex].Mesh = Mesh;
-			Batches[BatchIndex].Tint = Part->Visual.Tint;
+			Batches[BatchIndex].Tint = Tint;
+			Batches[BatchIndex].Style = Style;
 			Batches[BatchIndex].Material = MaterialOverride;
 			Batches[BatchIndex].Stage = Instance.Stage;
 		}
@@ -912,9 +957,13 @@ void CosmVesselAssembler::BuildPartVisuals(
 			Transform.AddToTranslation(-CenterCm);
 		}
 		UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(Owner);
-		PrepareComponent(*Component, Batch.Mesh, Batch.Tint, Batch.Stage, Batch.Material);
+		ConfigureComponent(*Component, Batch.Mesh, Batch.Style, Batch.Tint,
+			Batch.Material, true, true);
+		Component->SetupAttachment(AttachRoot);
 		Component->SetRelativeLocation(CenterCm);
 		Component->AddInstances(Batch.Transforms, false, false, false);
 		Component->RegisterComponent();
+		OutMeshes.Add(Component);
+		OutStages.Add(Batch.Stage);
 	}
 }

@@ -21,6 +21,7 @@
 #include "CosmVesselActor.h"
 #include "CosmVesselAssembler.h"
 #include "CosmVesselPartCatalog.h"
+#include "CosmVesselVisuals.h"
 #include "CosmPlanetActor.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -1513,6 +1514,7 @@ void UCosmVabSubsystem::SetPendingPart(FName PartId)
 void UCosmVabSubsystem::SetSelectedIndex(int32 Index)
 {
 	SelectedIndex = Parts.IsValidIndex(Index) ? Index : INDEX_NONE;
+	UpdateVisualHighlights();
 }
 
 int32 UCosmVabSubsystem::GetSelectedStage() const
@@ -1986,7 +1988,7 @@ void UCosmVabSubsystem::BeginCatalogDrag()
 	UStaticMesh* Mesh = DragPart->Visual.Mesh.LoadSynchronous();
 	if (!Mesh)
 	{
-		Mesh = LoadVabShape(DragPart->Visual.Shape);
+		Mesh = CosmVesselVisuals::LoadShapeMesh(DragPart->Visual.Shape);
 	}
 	if (!CraftRoot || !Mesh)
 	{
@@ -2002,23 +2004,18 @@ void UCosmVabSubsystem::BeginCatalogDrag()
 		Ghost->SetStaticMesh(Mesh);
 		Ghost->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Ghost->SetGenerateOverlapEvents(false);
+		Ghost->SetCanEverAffectNavigation(false);
 		Ghost->SetCastShadow(false);
 		Ghost->RegisterComponent();
 		Ghost->AttachToComponent(
 			CraftRoot, FAttachmentTransformRules::KeepRelativeTransform);
 		Ghost->SetVisibility(false);
-		UMaterialInstanceDynamic* MID = nullptr;
-		if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(
-			nullptr,
-			TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+		UMaterialInstanceDynamic* MID = CosmVesselVisuals::CreateStyleMaterial(
+			Ghost, CosmVesselVisuals::EStyle::Emissive,
+			FLinearColor(0.15f, 0.95f, 0.55f, 1.0f));
+		if (MID)
 		{
-			MID = UMaterialInstanceDynamic::Create(Base, Ghost);
-			if (MID)
-			{
-				MID->SetVectorParameterValue(
-					TEXT("Color"), FLinearColor(0.12f, 0.85f, 1.0f, 1.0f));
-				Ghost->SetMaterial(0, MID);
-			}
+			Ghost->SetMaterial(0, MID);
 		}
 		GhostMeshes.Add(Ghost);
 		GhostMaterials.Add(MID);
@@ -2029,13 +2026,15 @@ void UCosmVabSubsystem::DestroyGhostPreview()
 {
 	for (TObjectPtr<UStaticMeshComponent>& Ghost : GhostMeshes)
 	{
-		if (Ghost)
+		if (IsValid(Ghost))
 		{
 			Ghost->DestroyComponent();
 		}
 	}
 	GhostMeshes.Reset();
 	GhostMaterials.Reset();
+	LastGhostColor = FLinearColor::Transparent;
+	GhostState.Reset();
 }
 
 void UCosmVabSubsystem::UpdateGhostPreview(const FCosmVabDropTarget& Target)
@@ -2059,13 +2058,27 @@ void UCosmVabSubsystem::UpdateGhostPreview(const FCosmVabDropTarget& Target)
 	{
 		Transforms.Add(Target.Transform);
 	}
-	const FLinearColor Color = Target.bAttach
-		? FLinearColor(0.10f, 0.95f, 0.55f, 1.0f)
-		: FLinearColor(1.0f, 0.62f, 0.10f, 1.0f);
+	FLinearColor Color;
+	if (Target.bAttach)
+	{
+		Color = FLinearColor(0.12f, 0.95f, 0.52f, 1.0f);
+		GhostState = TEXT("attach");
+	}
+	else if (Target.bValid)
+	{
+		Color = FLinearColor(1.0f, 0.62f, 0.10f, 1.0f);
+		GhostState = TEXT("free");
+	}
+	else
+	{
+		Color = FLinearColor(1.0f, 0.14f, 0.10f, 1.0f);
+		GhostState = TEXT("invalid");
+	}
+	LastGhostColor = Color;
 	for (int32 Index = 0; Index < GhostMeshes.Num(); ++Index)
 	{
 		UStaticMeshComponent* Ghost = GhostMeshes[Index];
-		if (!Ghost)
+		if (!IsValid(Ghost))
 		{
 			continue;
 		}
@@ -2073,13 +2086,15 @@ void UCosmVabSubsystem::UpdateGhostPreview(const FCosmVabDropTarget& Target)
 		Ghost->SetVisibility(bShow);
 		if (bShow)
 		{
-			Ghost->SetRelativeTransform(Transforms[Index]);
+			Ghost->SetRelativeTransform(
+				CosmVesselVisuals::GetBaseTransform(*DragPart, Transforms[Index]));
 			if (GhostMaterials.IsValidIndex(Index) && GhostMaterials[Index])
 			{
 				GhostMaterials[Index]->SetVectorParameterValue(TEXT("Color"), Color);
 			}
 		}
 	}
+	UpdateNodeMarkers();
 }
 
 void UCosmVabSubsystem::UpdateInteraction()
@@ -2364,6 +2379,7 @@ void UCosmVabSubsystem::CancelCatalogDrag()
 	CurrentDropTarget = FCosmVabDropTarget();
 	Interaction = ECosmVabInteraction::Idle;
 	InteractionHint.Reset();
+	UpdateVisualHighlights();
 }
 
 void UCosmVabSubsystem::CommitDropTarget(const FCosmVabDropTarget& Target)
@@ -3047,7 +3063,9 @@ void UCosmVabSubsystem::RefreshCraft()
 {
 	UpdateConnectivity();
 	RebuildPreview();
+	RebuildDetailPreview();
 	RecomputeStats();
+	UpdateVisualHighlights();
 }
 
 void UCosmVabSubsystem::ClearPreview()
@@ -3060,6 +3078,16 @@ void UCosmVabSubsystem::ClearPreview()
 		}
 	}
 	PreviewBatches.Reset();
+	for (TObjectPtr<UInstancedStaticMeshComponent>& Detail : DetailMeshComponents)
+	{
+		if (IsValid(Detail))
+		{
+			Detail->DestroyComponent();
+		}
+	}
+	DetailMeshComponents.Reset();
+	DetailPreviewInstanceCount = 0;
+	DestroyHighlightComponents();
 	PartPreviewInstances.Reset();
 	ProjectedNodes.Empty();
 	bProjectedNodesValid = false;
@@ -3088,22 +3116,15 @@ void UCosmVabSubsystem::RebuildPreview()
 		return;
 	}
 
-	static TWeakObjectPtr<UMaterialInterface> BaseMaterial;
-	if (!BaseMaterial.IsValid())
-	{
-		BaseMaterial = LoadObject<UMaterialInterface>(
-			nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	}
-
-	using FBatchKey = TPair<UStaticMesh*, FLinearColor>;
+	using FBatchKey = TTuple<UStaticMesh*, uint8, FLinearColor>;
 	TMap<FBatchKey, int32> Existing;
 	TArray<FCosmVabPreviewBatch> Previous = MoveTemp(PreviewBatches);
 	for (int32 I = 0; I < Previous.Num(); ++I)
 	{
-		Existing.Add(FBatchKey(Previous[I].Mesh->GetStaticMesh(), Previous[I].Color), I);
+		Existing.Add(FBatchKey(Previous[I].Mesh->GetStaticMesh(), Previous[I].Style, Previous[I].Color), I);
 	}
 	TMap<FBatchKey, int32> Current;
-	TMap<const UPartDefinition*, UStaticMesh*> ResolvedMeshes;
+	TMap<ECosmPartShape, UStaticMesh*> ShapeMeshes;
 	PartPreviewInstances.Reset(Parts.Num());
 	PartPreviewInstances.SetNum(Parts.Num());
 	for (int32 PartIndex = 0; PartIndex < Parts.Num(); ++PartIndex)
@@ -3113,25 +3134,37 @@ void UCosmVabSubsystem::RebuildPreview()
 		{
 			continue;
 		}
-		UStaticMesh** Resolved = ResolvedMeshes.Find(P.Part);
-		if (!Resolved)
+		UStaticMesh* Mesh = P.Part->Visual.Mesh.LoadSynchronous();
+		if (!Mesh)
 		{
-			UStaticMesh* Mesh = P.Part->Visual.Mesh.LoadSynchronous();
-			Resolved = &ResolvedMeshes.Add(P.Part, Mesh ? Mesh : LoadVabShape(P.Part->Visual.Shape));
+			UStaticMesh*& Primitive = ShapeMeshes.FindOrAdd(P.Part->Visual.Shape);
+			if (!Primitive)
+			{
+				Primitive = CosmVesselVisuals::LoadShapeMesh(P.Part->Visual.Shape);
+			}
+			Mesh = Primitive;
 		}
-		if (!*Resolved)
+		if (!Mesh)
 		{
 			continue;
 		}
 
-		const FLinearColor Color = PartConnected[PartIndex] ? P.Part->Visual.Tint : FLinearColor(0.95f, 0.13f, 0.07f);
-		const FBatchKey Key(*Resolved, Color);
+		const bool bConnected = PartConnected.IsValidIndex(PartIndex) && PartConnected[PartIndex];
+		const FLinearColor Color = bConnected
+			? CosmVesselVisuals::ResolveBaseColor(*P.Part)
+			: FLinearColor(0.95f, 0.13f, 0.07f);
+		const CosmVesselVisuals::EStyle Style = bConnected
+			? CosmVesselVisuals::ResolveBaseStyle(*P.Part)
+			: CosmVesselVisuals::EStyle::Painted;
+		const uint8 StyleKey = static_cast<uint8>(Style);
+		const FBatchKey Key(Mesh, StyleKey, Color);
 		int32* BatchIndex = Current.Find(Key);
 		if (!BatchIndex)
 		{
 			BatchIndex = &Current.Add(Key, PreviewBatches.Num());
 			FCosmVabPreviewBatch& Batch = PreviewBatches.AddDefaulted_GetRef();
 			Batch.Color = Color;
+			Batch.Style = StyleKey;
 			if (const int32* Old = Existing.Find(Key))
 			{
 				Batch.Mesh = Previous[*Old].Mesh;
@@ -3142,17 +3175,16 @@ void UCosmVabSubsystem::RebuildPreview()
 			{
 				Batch.Mesh = NewObject<UInstancedStaticMeshComponent>(Hangar);
 				Batch.Mesh->SetMobility(EComponentMobility::Movable);
-				Batch.Mesh->SetStaticMesh(*Resolved);
+				Batch.Mesh->SetStaticMesh(Mesh);
 				Batch.Mesh->SetCanEverAffectNavigation(false);
 				Batch.Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 				Batch.Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 				Batch.Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 				Batch.Mesh->SetGenerateOverlapEvents(false);
 				Batch.Mesh->SetupAttachment(CraftRoot);
-				if (UMaterialInterface* Base = BaseMaterial.Get())
+				if (UMaterialInstanceDynamic* MID = CosmVesselVisuals::CreateStyleMaterial(
+					Batch.Mesh, static_cast<CosmVesselVisuals::EStyle>(Style), Color, true))
 				{
-					UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, Batch.Mesh);
-					MID->SetVectorParameterValue(TEXT("Color"), Color);
 					Batch.Mesh->SetMaterial(0, MID);
 				}
 			}
@@ -3186,7 +3218,8 @@ void UCosmVabSubsystem::RebuildPreview()
 		bool bUpdated = false;
 		for (int32 I = 0; I < Count; ++I)
 		{
-			const FTransform& Transform = Parts[Batch.PartIndices[I]].Transform;
+			const FCosmVabPart& P = Parts[Batch.PartIndices[I]];
+			const FTransform Transform = CosmVesselVisuals::GetBaseTransform(*P.Part, P.Transform);
 			if (I < OldCount && !Batch.Transforms[I].Equals(Transform, 0.0))
 			{
 				Batch.Mesh->UpdateInstanceTransform(I, Transform, false, false, true);
@@ -3208,6 +3241,425 @@ void UCosmVabSubsystem::RebuildPreview()
 			Batch.Mesh->RegisterComponent();
 		}
 	}
+}
+
+void UCosmVabSubsystem::RebuildDetailPreview()
+{
+	for (TObjectPtr<UInstancedStaticMeshComponent>& Detail : DetailMeshComponents)
+	{
+		if (IsValid(Detail))
+		{
+			Detail->DestroyComponent();
+		}
+	}
+	DetailMeshComponents.Reset();
+	DetailPreviewInstanceCount = 0;
+	USceneComponent* CraftRoot = IsValid(Hangar) ? Hangar->GetCraftRoot() : nullptr;
+	if (!CraftRoot)
+	{
+		return;
+	}
+
+	struct FDetailBatch
+	{
+		UStaticMesh* Mesh = nullptr;
+		CosmVesselVisuals::EStyle Style = CosmVesselVisuals::EStyle::Painted;
+		FLinearColor Color = FLinearColor::White;
+		TArray<FTransform> Transforms;
+	};
+	TArray<FDetailBatch> Batches;
+	TMap<TTuple<UStaticMesh*, uint8, FLinearColor>, int32> BatchIndexByKey;
+	TArray<CosmVesselVisuals::FLayer> Layers;
+	for (int32 PartIndex = 0; PartIndex < Parts.Num(); ++PartIndex)
+	{
+		const FCosmVabPart& P = Parts[PartIndex];
+		if (!P.Part || !PartConnected.IsValidIndex(PartIndex) || !PartConnected[PartIndex])
+		{
+			continue;
+		}
+		CosmVesselVisuals::ComposePartLayers(*P.Part, P.Transform, Layers);
+		for (int32 LayerIndex = 1; LayerIndex < Layers.Num(); ++LayerIndex)
+		{
+			const CosmVesselVisuals::FLayer& Layer = Layers[LayerIndex];
+			if (!Layer.Mesh)
+			{
+				continue;
+			}
+			const TTuple<UStaticMesh*, uint8, FLinearColor> Key(
+				Layer.Mesh, static_cast<uint8>(Layer.Style), Layer.Color);
+			int32* BatchIndex = BatchIndexByKey.Find(Key);
+			if (!BatchIndex)
+			{
+				BatchIndex = &BatchIndexByKey.Add(Key, Batches.Num());
+				FDetailBatch& Batch = Batches.AddDefaulted_GetRef();
+				Batch.Mesh = Layer.Mesh;
+				Batch.Style = Layer.Style;
+				Batch.Color = Layer.Color;
+			}
+			Batches[*BatchIndex].Transforms.Add(Layer.Transform);
+		}
+	}
+	for (const FDetailBatch& Batch : Batches)
+	{
+		if (Batch.Transforms.IsEmpty())
+		{
+			continue;
+		}
+		UInstancedStaticMeshComponent* Component =
+			NewObject<UInstancedStaticMeshComponent>(Hangar);
+		Component->SetMobility(EComponentMobility::Movable);
+		Component->SetStaticMesh(Batch.Mesh);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetGenerateOverlapEvents(false);
+		Component->SetCanEverAffectNavigation(false);
+		Component->SetCastShadow(false);
+		Component->SetupAttachment(CraftRoot);
+		if (UMaterialInstanceDynamic* MID = CosmVesselVisuals::CreateStyleMaterial(
+			Component, Batch.Style, Batch.Color, true))
+		{
+			Component->SetMaterial(0, MID);
+		}
+		Component->AddInstances(Batch.Transforms, false, false, false);
+		Component->RegisterComponent();
+		DetailMeshComponents.Add(Component);
+		DetailPreviewInstanceCount += Batch.Transforms.Num();
+	}
+}
+
+UStaticMeshComponent* UCosmVabSubsystem::EnsureOverlayComponent(
+	TArray<TObjectPtr<UStaticMeshComponent>>& Pool, int32 Index,
+	const FLinearColor& Color)
+{
+	if (!IsValid(Hangar) || !Hangar->GetCraftRoot())
+	{
+		return nullptr;
+	}
+	USceneComponent* CraftRoot = Hangar->GetCraftRoot();
+	while (Pool.Num() <= Index)
+	{
+		Pool.Add(nullptr);
+	}
+	UStaticMeshComponent* Component = Pool[Index];
+	if (!IsValid(Component) || Component->GetAttachParent() != CraftRoot)
+	{
+		if (IsValid(Component))
+		{
+			Component->DestroyComponent();
+		}
+		Component = NewObject<UStaticMeshComponent>(Hangar);
+		Component->SetMobility(EComponentMobility::Movable);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetGenerateOverlapEvents(false);
+		Component->SetCanEverAffectNavigation(false);
+		Component->SetCastShadow(false);
+		Component->SetupAttachment(CraftRoot);
+		if (UMaterialInstanceDynamic* MID = CosmVesselVisuals::CreateStyleMaterial(
+			Component, CosmVesselVisuals::EStyle::Emissive, Color))
+		{
+			Component->SetMaterial(0, MID);
+		}
+		Component->RegisterComponent();
+		Component->SetVisibility(false);
+		Pool[Index] = Component;
+	}
+	return Component;
+}
+
+void UCosmVabSubsystem::EnsureHighlightComponents()
+{
+	if (!IsValid(Hangar))
+	{
+		return;
+	}
+	USceneComponent* CraftRoot = Hangar->GetCraftRoot();
+	if (!CraftRoot)
+	{
+		return;
+	}
+	auto IsOnRoot = [CraftRoot](const UStaticMeshComponent* Component)
+	{
+		return IsValid(Component) && Component->GetAttachParent() == CraftRoot;
+	};
+	auto Configure = [this, CraftRoot](UStaticMeshComponent* Component, const FLinearColor& Color)
+	{
+		Component->SetMobility(EComponentMobility::Movable);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetGenerateOverlapEvents(false);
+		Component->SetCanEverAffectNavigation(false);
+		Component->SetCastShadow(false);
+		Component->SetupAttachment(CraftRoot);
+		if (UMaterialInstanceDynamic* MID = CosmVesselVisuals::CreateStyleMaterial(
+			Component, CosmVesselVisuals::EStyle::Emissive, Color))
+		{
+			Component->SetMaterial(0, MID);
+		}
+		Component->RegisterComponent();
+		Component->SetVisibility(false);
+	};
+
+	if (!IsOnRoot(SelectionHighlightMesh))
+	{
+		if (IsValid(SelectionHighlightMesh)) { SelectionHighlightMesh->DestroyComponent(); }
+		SelectionHighlightMesh = NewObject<UStaticMeshComponent>(Hangar);
+		Configure(SelectionHighlightMesh, FLinearColor(1.0f, 0.85f, 0.18f, 1.0f));
+	}
+	if (!IsOnRoot(HoverHighlightMesh))
+	{
+		if (IsValid(HoverHighlightMesh)) { HoverHighlightMesh->DestroyComponent(); }
+		HoverHighlightMesh = NewObject<UStaticMeshComponent>(Hangar);
+		Configure(HoverHighlightMesh, FLinearColor(0.20f, 0.78f, 1.0f, 1.0f));
+	}
+}
+
+void UCosmVabSubsystem::DestroyHighlightComponents()
+{
+	auto Destroy = [](auto& Component)
+	{
+		if (IsValid(Component))
+		{
+			Component->DestroyComponent();
+		}
+		Component = nullptr;
+	};
+	Destroy(SelectionHighlightMesh);
+	Destroy(HoverHighlightMesh);
+	auto DestroyPool = [&Destroy](auto& Pool)
+	{
+		for (auto& Component : Pool)
+		{
+			Destroy(Component);
+		}
+		Pool.Reset();
+	};
+	DestroyPool(SymmetryHighlightMeshes);
+	DestroyPool(NodeMarkerMeshes);
+}
+
+void UCosmVabSubsystem::HideVisualHighlights()
+{
+	if (IsValid(SelectionHighlightMesh)) { SelectionHighlightMesh->SetVisibility(false); }
+	if (IsValid(HoverHighlightMesh)) { HoverHighlightMesh->SetVisibility(false); }
+	for (TObjectPtr<UStaticMeshComponent>& Component : SymmetryHighlightMeshes)
+	{
+		if (IsValid(Component)) { Component->SetVisibility(false); }
+	}
+	for (TObjectPtr<UStaticMeshComponent>& Component : NodeMarkerMeshes)
+	{
+		if (IsValid(Component)) { Component->SetVisibility(false); }
+	}
+}
+
+void UCosmVabSubsystem::UpdateVisualHighlights()
+{
+	if (!IsValid(Hangar) || !Hangar->GetCraftRoot() || Parts.IsEmpty())
+	{
+		HideVisualHighlights();
+		return;
+	}
+	EnsureHighlightComponents();
+	if (!IsValid(SelectionHighlightMesh) || !IsValid(HoverHighlightMesh))
+	{
+		return;
+	}
+	auto GetBase = [this](int32 Index, UStaticMesh*& OutMesh, FTransform& OutTransform) -> bool
+	{
+		if (!Parts.IsValidIndex(Index) || !Parts[Index].Part)
+		{
+			return false;
+		}
+		const UPartDefinition& Part = *Parts[Index].Part;
+		OutMesh = Part.Visual.Mesh.LoadSynchronous();
+		if (!OutMesh)
+		{
+			OutMesh = CosmVesselVisuals::LoadShapeMesh(Part.Visual.Shape);
+		}
+		if (!OutMesh)
+		{
+			return false;
+		}
+		OutTransform = CosmVesselVisuals::GetBaseTransform(Part, Parts[Index].Transform);
+		return true;
+	};
+
+	UStaticMesh* SelectedMesh = nullptr;
+	FTransform SelectedTransform = FTransform::Identity;
+	const bool bSelected = GetBase(SelectedIndex, SelectedMesh, SelectedTransform);
+	if (bSelected)
+	{
+		SelectedTransform.SetScale3D(SelectedTransform.GetScale3D() * 1.035);
+		SelectionHighlightMesh->SetStaticMesh(SelectedMesh);
+		SelectionHighlightMesh->SetRelativeTransform(SelectedTransform);
+		SelectionHighlightMesh->SetVisibility(true);
+	}
+	else
+	{
+		SelectionHighlightMesh->SetVisibility(false);
+	}
+
+	UStaticMesh* HoverMesh = nullptr;
+	FTransform HoverTransform = FTransform::Identity;
+	if (HoveredIndex != SelectedIndex && GetBase(HoveredIndex, HoverMesh, HoverTransform))
+	{
+		HoverTransform.SetScale3D(HoverTransform.GetScale3D() * 1.025);
+		HoverHighlightMesh->SetStaticMesh(HoverMesh);
+		HoverHighlightMesh->SetRelativeTransform(HoverTransform);
+		HoverHighlightMesh->SetVisibility(true);
+	}
+	else
+	{
+		HoverHighlightMesh->SetVisibility(false);
+	}
+
+	int32 UsedSymmetry = 0;
+	if (bSelected && Parts.IsValidIndex(SelectedIndex)
+		&& Parts[SelectedIndex].SymmetryGroup != INDEX_NONE)
+	{
+		const int32 Group = Parts[SelectedIndex].SymmetryGroup;
+		UStaticMesh* GroupMesh = nullptr;
+		for (int32 Index = 0; Index < Parts.Num(); ++Index)
+		{
+			if (Index == SelectedIndex || Parts[Index].SymmetryGroup != Group)
+			{
+				continue;
+			}
+			UStaticMesh* Mesh = nullptr;
+			FTransform Transform = FTransform::Identity;
+			if (!GetBase(Index, Mesh, Transform))
+			{
+				continue;
+			}
+			if (!GroupMesh)
+			{
+				GroupMesh = Mesh;
+			}
+			if (Mesh != GroupMesh)
+			{
+				continue;
+			}
+			Transform.SetScale3D(Transform.GetScale3D() * 1.02);
+			UStaticMeshComponent* Component = EnsureOverlayComponent(
+				SymmetryHighlightMeshes, UsedSymmetry++,
+				FLinearColor(0.18f, 0.92f, 0.62f, 1.0f));
+			if (!Component)
+			{
+				break;
+			}
+			Component->SetStaticMesh(GroupMesh);
+			Component->SetRelativeTransform(Transform);
+			Component->SetVisibility(true);
+		}
+	}
+	for (int32 Index = UsedSymmetry; Index < SymmetryHighlightMeshes.Num(); ++Index)
+	{
+		if (IsValid(SymmetryHighlightMeshes[Index]))
+		{
+			SymmetryHighlightMeshes[Index]->SetVisibility(false);
+		}
+	}
+	UpdateNodeMarkers();
+}
+
+void UCosmVabSubsystem::UpdateNodeMarkers()
+{
+	if (!IsValid(Hangar) || !Hangar->GetCraftRoot() || Parts.IsEmpty())
+	{
+		for (TObjectPtr<UStaticMeshComponent>& Component : NodeMarkerMeshes)
+		{
+			if (IsValid(Component)) { Component->SetVisibility(false); }
+		}
+		return;
+	}
+	EnsureHighlightComponents();
+	UStaticMesh* SphereMesh = CosmVesselVisuals::LoadShapeMesh(ECosmPartShape::Sphere);
+	TArray<FTransform> Markers;
+	auto AddFreeNodes = [this, &Markers](int32 Index)
+	{
+		if (!Parts.IsValidIndex(Index) || !Parts[Index].Part)
+		{
+			return;
+		}
+		if (!IsNodeOccupied(Index, ECosmVabAttach::Top))
+		{
+			Markers.Add(FTransform(FRotator::ZeroRotator,
+				GetPartNodeLocal(Index, true), FVector(0.14)));
+		}
+		if (!IsNodeOccupied(Index, ECosmVabAttach::Bottom))
+		{
+			Markers.Add(FTransform(FRotator::ZeroRotator,
+				GetPartNodeLocal(Index, false), FVector(0.14)));
+		}
+	};
+	if (Parts.IsValidIndex(SelectedIndex))
+	{
+		AddFreeNodes(SelectedIndex);
+	}
+	if (Parts.IsValidIndex(HoveredIndex) && HoveredIndex != SelectedIndex)
+	{
+		AddFreeNodes(HoveredIndex);
+	}
+	USceneComponent* CraftRoot = Hangar->GetCraftRoot();
+	if (CurrentDropTarget.bAttach && !CurrentDropTarget.ContactPoint.IsNearlyZero() && CraftRoot)
+	{
+		const FVector Local = CraftRoot->GetComponentTransform().InverseTransformPosition(
+			CurrentDropTarget.ContactPoint);
+		Markers.Add(FTransform(FRotator::ZeroRotator, Local, FVector(0.20)));
+	}
+	int32 UsedMarkers = 0;
+	for (const FTransform& Marker : Markers)
+	{
+		UStaticMeshComponent* Component = EnsureOverlayComponent(
+			NodeMarkerMeshes, UsedMarkers++,
+			FLinearColor(0.25f, 1.0f, 0.42f, 1.0f));
+		if (!Component)
+		{
+			break;
+		}
+		Component->SetStaticMesh(SphereMesh);
+		Component->SetRelativeTransform(Marker);
+		Component->SetVisibility(true);
+	}
+	for (int32 Index = UsedMarkers; Index < NodeMarkerMeshes.Num(); ++Index)
+	{
+		if (IsValid(NodeMarkerMeshes[Index]))
+		{
+			NodeMarkerMeshes[Index]->SetVisibility(false);
+		}
+	}
+}
+
+bool UCosmVabSubsystem::IsSelectionHighlightVisible() const
+{
+	return IsValid(SelectionHighlightMesh) && SelectionHighlightMesh->IsVisible();
+}
+
+bool UCosmVabSubsystem::IsHoverHighlightVisible() const
+{
+	return IsValid(HoverHighlightMesh) && HoverHighlightMesh->IsVisible();
+}
+
+int32 UCosmVabSubsystem::GetNodeMarkerCount() const
+{
+	int32 Count = 0;
+	for (const TObjectPtr<UStaticMeshComponent>& Component : NodeMarkerMeshes)
+	{
+		if (IsValid(Component) && Component->IsVisible())
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+bool UCosmVabSubsystem::IsGhostPreviewVisible() const
+{
+	for (const TObjectPtr<UStaticMeshComponent>& Ghost : GhostMeshes)
+	{
+		if (IsValid(Ghost) && Ghost->IsVisible())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void UCosmVabSubsystem::UpdateConnectivity()
@@ -4782,15 +5234,23 @@ void UCosmVabSubsystem::DrawGizmo()
 
 void UCosmVabSubsystem::UpdateHover()
 {
-	HoveredIndex = INDEX_NONE;
-	if (!PC || !bInVab || bLaunching)
+	const int32 NewHovered = [this]() -> int32
 	{
-		return;
-	}
-	FHitResult Hit;
-	if (PC->GetHitResultUnderCursor(ECC_Visibility, false, Hit))
+		if (!PC || !bInVab || bLaunching)
+		{
+			return INDEX_NONE;
+		}
+		FHitResult Hit;
+		if (PC->GetHitResultUnderCursor(ECC_Visibility, false, Hit))
+		{
+			return GetHitPartIndex(Hit);
+		}
+		return INDEX_NONE;
+	}();
+	if (NewHovered != HoveredIndex)
 	{
-		HoveredIndex = GetHitPartIndex(Hit);
+		HoveredIndex = NewHovered;
+		UpdateVisualHighlights();
 	}
 }
 

@@ -1,0 +1,65 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "CosmVesselTypes.h"
+
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UStaticMesh;
+
+/**
+ * Pure visual composition for catalog/demo parts.
+ *
+ * The physics/aero/attachment data in UPartDefinition is never read or
+ * modified here beyond visual dimensions: this module only decides which
+ * meshes, colours and material styles describe a part on screen. VAB preview
+ * and flight visuals consume the same layer list so the hangar matches the
+ * launched craft.
+ */
+namespace CosmVesselVisuals
+{
+	enum class EStyle : uint8
+	{
+		Painted,
+		Metal,
+		EngineMetal,
+		HeatShield,
+		Foil,
+		Glass,
+		Solar,
+		Accent,
+		Emissive
+	};
+
+	struct FLayer
+	{
+		UStaticMesh* Mesh = nullptr;
+		/** Craft/part-local transform in centimetres, scale in metres. */
+		FTransform Transform = FTransform::Identity;
+		FLinearColor Color = FLinearColor::White;
+		EStyle Style = EStyle::Painted;
+		bool bBase = false;
+	};
+
+	COSMVESSEL_API UStaticMesh* LoadShapeMesh(ECosmPartShape Shape);
+	COSMVESSEL_API bool IsDefaultTint(const FLinearColor& Color);
+	COSMVESSEL_API FLinearColor ResolveBaseColor(const UPartDefinition& Part);
+	COSMVESSEL_API EStyle ResolveBaseStyle(const UPartDefinition& Part);
+	/** Instance transform with the authored pivot correction applied. */
+	COSMVESSEL_API FTransform GetBaseTransform(
+		const UPartDefinition& Part, const FTransform& InstanceTransform);
+	/**
+	 * Build the visual layers for one placed part. Layer 0 is always the base
+	 * mesh (custom Visual.Mesh or stock primitive); subsequent layers are
+	 * procedural identity details and are only generated for primitive fallbacks.
+	 */
+	COSMVESSEL_API void ComposePartLayers(
+		const UPartDefinition& Part,
+		const FTransform& InstanceTransform,
+		TArray<FLayer>& OutLayers);
+	COSMVESSEL_API UMaterialInterface* GetStyleTemplate(EStyle Style, bool bForInstancing = false);
+	COSMVESSEL_API UMaterialInstanceDynamic* CreateStyleMaterial(
+		UObject* Outer, EStyle Style, const FLinearColor& Color, bool bForInstancing = false);
+	COSMVESSEL_API FLinearColor Shade(const FLinearColor& Color, float Factor);
+	COSMVESSEL_API const TCHAR* StyleLabel(EStyle Style);
+}

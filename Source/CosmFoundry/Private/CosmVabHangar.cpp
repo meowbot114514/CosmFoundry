@@ -462,6 +462,14 @@ void ACosmVabHangar::BuildHangar()
 		FLinearColor(1.0f, 0.96f, 0.90f, 1.0f));
 	AddLight(FVector(0, 0, 20), 260000.0f, 140.0f,
 		FLinearColor(1.0f, 0.97f, 0.92f, 1.0f));
+	// Close neutral studio key/fill around the build table so authored part
+	// colours stay readable regardless of the star angle at the bay entrance.
+	AddLight(FVector(9, -8, 9), 150000.0f, 28.0f,
+		FLinearColor(1.0f, 0.97f, 0.93f, 1.0f));
+	AddLight(FVector(-8, 7, 7), 120000.0f, 28.0f,
+		FLinearColor(0.90f, 0.95f, 1.0f, 1.0f));
+	AddLight(FVector(0, 0, 12), 100000.0f, 30.0f,
+		FLinearColor(1.0f, 0.98f, 0.95f, 1.0f));
 	AddLight(FVector(0, -25, 35), 350000.0f, 120.0f,
 		FLinearColor(1.0f, 0.96f, 0.90f, 1.0f));
 	AddLight(FVector(0, 25, 35), 350000.0f, 120.0f,
@@ -522,11 +530,13 @@ void ACosmVabHangar::BuildHangar()
 	AddLight(FVector(280, -320, 12), 300000.0f, 150.0f, FloodColor);
 	AddLight(FVector(500, 120, 14), 300000.0f, 160.0f, FloodColor);
 
-	// Red obstruction beacon on the bay roof.
-	AddMesh(TEXT("BaseBeacon"), Sphere, FVector(0.0, 0.0, 52.0),
+	// Red obstruction beacon on the bay roof. Keep it above the ceiling slab:
+	// the light used to sit 52 m up inside the bay directly over the pad and
+	// tinted the parked craft red, hiding its authored colours.
+	AddMesh(TEXT("BaseBeacon"), Sphere, FVector(0.0, 0.0, 201.2),
 		FVector(0.8, 0.8, 0.8), FLinearColor(0.8f, 0.06f, 0.04f, 1.0f),
 		false);
-	AddLight(FVector(0.0, 0.0, 53.0), 160000.0f, 90.0f,
+	AddLight(FVector(0.0, 0.0, 201.6), 120000.0f, 60.0f,
 		FLinearColor(1.0f, 0.05f, 0.03f, 1.0f));
 
 	// Exposure is handled by the player controller's global Cosm post

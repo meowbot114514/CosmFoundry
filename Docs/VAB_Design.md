@@ -604,3 +604,9 @@ Saved/Crafts/autosave.json
 3. 数值输入位置/旋转、框选/多选。
 4. 自动对接操作接入飞行器右键菜单。
 5. 用三级参考火箭做完整“建造 → 新船发射 → 两级分离”回归。
+
+### P0 已完成（2026-12-24）
+
+- `CosmVesselVisuals` 共享视觉组合层（基础层+程序化细节/角色色板/pivot）已接入 VAB 预览与飞行中小型装配；10k 部件保持基础单批 + 细节批，不改物理/存档。
+- VAB 新增选中/悬停/对称组高亮、3D 空闲节点标记；Ghost 改为发光材质并明确 attach/free/invalid 状态；修正屋顶红色障碍灯位置并增加建造台中性主/补光；截图 [VAB_P0_VabEditor_20261224.png](Verification/VAB_P0_VabEditor_20261224.png)。
+- 新增 `CosmFoundry.Part.VisualComposer`，扩展 `CosmFoundry.Vab.LargeCraftPreview` 与 `CosmFoundry.Rendered.VabEditor`；设计见 [VAB 建造与部件显示升级](Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)，P0 验证见 [VAB P0 验证](Verification/VAB_P0_VISUAL_FEEDBACK_2026-12-24.md)。
