@@ -9,6 +9,9 @@
 #include "CosmVesselTypes.h"
 #include "CosmVesselVisuals.h"
 #include "Engine/StaticMesh.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
@@ -24,6 +27,45 @@ namespace
 		return FMath::IsFinite(Q.X) && FMath::IsFinite(Q.Y)
 			&& FMath::IsFinite(Q.Z) && FMath::IsFinite(Q.W);
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmCF25ModelTest, "CosmFoundry.Part.CF25",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmCF25ModelTest::RunTest(const FString& Parameters)
+{
+	auto* Switch = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.Parts.CF25"));
+	if (!TestNotNull(TEXT("CF25 switch"), Switch)) { return false; }
+	const int32 Previous = Switch->GetInt();
+	ON_SCOPE_EXIT { Switch->SetWithCurrentPriority(Previous); };
+	double Height = 0;
+	for (FName Id : {FName(TEXT("pod_mk2")), FName(TEXT("decoupler_m")), FName(TEXT("tank_m")), FName(TEXT("engine_forge"))})
+	{
+		Switch->SetWithCurrentPriority(0);
+		const auto* Plain = CosmPartCatalog::CreatePart(GetTransientPackage(), Id);
+		Switch->SetWithCurrentPriority(1);
+		const auto* Part = CosmPartCatalog::CreatePart(GetTransientPackage(), Id);
+		if (!Plain || !Part) { return false; }
+		TestTrue(TEXT("Physical envelope unchanged"), Plain->Physics.SizeM.Equals(Part->Physics.SizeM));
+		TestEqual(TEXT("Unchanged mass"), Plain->Physics.DryMassKg, Part->Physics.DryMassKg);
+		TestEqual(TEXT("Unchanged thrust"), Plain->Engine.MaxThrustN, Part->Engine.MaxThrustN);
+		auto* Mesh = Part->Visual.Mesh.LoadSynchronous();
+		if (!TestNotNull(*Id.ToString(), Mesh)) { return false; }
+		const auto Bounds = Mesh->GetBounds();
+		TestTrue(TEXT("Centred normalized mesh"), Bounds.Origin.IsNearlyZero(.05) && Bounds.BoxExtent.Equals(FVector(50), .05));
+		TestTrue(TEXT("VAB picking shape"), Mesh->GetBodySetup() && Mesh->GetBodySetup()->AggGeom.GetElementCount() > 0);
+		TestTrue(TEXT("PBR slots"), Mesh->GetStaticMaterials().Num() >= 5 && Mesh->GetMaterial(0)
+			&& Mesh->GetMaterial(0) == Part->Visual.Material.LoadSynchronous());
+		TArray<CosmVesselVisuals::FLayer> Layers;
+		CosmVesselVisuals::ComposePartLayers(*Part, FTransform(FQuat::Identity, FVector::ZeroVector, Part->GetVisualScaleM()), Layers);
+		TestTrue(TEXT("Single authored mesh"), Layers.Num() == 1 && Layers[0].Mesh == Mesh);
+		const double Span = Bounds.BoxExtent.Z * 0.02 * Part->GetVisualScaleM().Z;
+		if (!TestEqual(TEXT("Two axial nodes"), Part->AttachNodes.Num(), 2)) { return false; }
+		TestEqual(TEXT("Seat spacing"), Part->AttachNodes[0].RelativePosM.Z - Part->AttachNodes[1].RelativePosM.Z, Span, 0.001);
+		Height += Span;
+	}
+	TestEqual(TEXT("Assembled height in metres"), Height, 12.6, 0.001);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(

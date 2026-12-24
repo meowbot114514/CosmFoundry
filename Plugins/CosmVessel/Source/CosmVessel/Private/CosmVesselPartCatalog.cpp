@@ -1,9 +1,31 @@
 #include "CosmVesselPartCatalog.h"
 
 #include "CosmVesselTypes.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/PackageName.h"
 
 namespace
 {
+	TAutoConsoleVariable<int32> CVarCF25Parts(
+		TEXT("cosm.Parts.CF25"), 0,
+		TEXT("Use the CF25 hero meshes on newly created 2.5 m catalog parts."));
+
+	void BindCF25Visual(UPartDefinition& Part)
+	{
+		if (CVarCF25Parts.GetValueOnAnyThread() == 0) { return; }
+		const FName Id = Part.PartId;
+		if (Id != TEXT("pod_mk2") && Id != TEXT("tank_m") &&
+			Id != TEXT("decoupler_m") && Id != TEXT("engine_forge")) { return; }
+
+		// The FBX is a unit mesh. The catalog already applies the authored dimensions.
+		const FString Name = TEXT("SM_") + Id.ToString().ToLower();
+		const FString Package = TEXT("/Game/CF25/") + Name;
+		if (!FPackageName::DoesPackageExist(Package)) { return; }
+		Part.Visual.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(Package + TEXT(".") + Name));
+		Part.Visual.Material = TSoftObjectPtr<UMaterialInterface>(
+			FSoftObjectPath(TEXT("/Game/CF25/M_Hull_Silver.M_Hull_Silver")));
+	}
+
 	struct FPartSeed
 	{
 		const TCHAR* Id;
@@ -449,6 +471,7 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		Part->Physics.CenterOfMassM = FVector::ZeroVector;
 		Part->Visual.Shape = Seed.Shape;
 		Part->Visual.MeshScaleM = Seed.DimsM;
+		BindCF25Visual(*Part);
 		Part->bConfigMigrated = true;
 		Part->Engine.MaxThrustN = Seed.ThrustN;
 		Part->Engine.IspSec = Seed.IspSec;
