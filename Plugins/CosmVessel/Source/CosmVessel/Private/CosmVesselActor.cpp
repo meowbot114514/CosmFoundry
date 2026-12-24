@@ -1389,11 +1389,12 @@ void AVessel::RebuildRecoveryCache()
 	{
 		BuildHullContactCache(*VesselDefinition, CurrentStage,
 			HullContactCornersLocalM, HullContactMaterial, LegContactMaterial);
-		double LowestCornerZ = 0.0;
+		double LowestCornerZ = TNumericLimits<double>::Max();
 		for (const FVector& Corner : HullContactCornersLocalM)
 		{
 			LowestCornerZ = FMath::Min(LowestCornerZ, Corner.Z);
 		}
+		if (LowestCornerZ == TNumericLimits<double>::Max()) { LowestCornerZ = 0.0; }
 		HullContactMarginM = FMath::Max(0.0, GroundContactClearanceM + LowestCornerZ);
 		SelectHullSupportPoints(HullContactCornersLocalM, FVector::UpVector, FQuat::Identity,
 			0.0, HullContactPointsLocalM);
@@ -2881,9 +2882,13 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			LastTerrainContactMps = IncomingMps;
 			LastSurfaceContactMps = SurfaceRelative;
 			// A new contact after clearing the surface can break another joint.
-			// Resting contacts remain debounced by bTouchingTerrain.
-			if (SurfaceRelative.SizeSquared() > FMath::Square(CrashToleranceMps))
+			// Resting contacts remain debounced by bTouchingTerrain, and a short
+			// cooldown keeps rough-terrain chatter from re-triggering impact damage,
+			// fracture diagnostics and the HUD warning on every step.
+			if (SurfaceRelative.SizeSquared() > FMath::Square(CrashToleranceMps)
+				&& LastStateUniverseTimeSec - LastImpactDamageTimeSec >= 0.5)
 			{
+				LastImpactDamageTimeSec = LastStateUniverseTimeSec;
 				const FVector Relative = SurfaceRelative;
 				ApplyContactDamage(Relative);
 				// Equivalent deceleration from energy beyond the hull tolerance over
@@ -2908,34 +2913,64 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		Velocity = Floor.GetSurfaceVelocityMps();
 		return true;
 	};
-	auto LegGap = [&](const FVector& Tip, const FVector& LocalUp, double RootHeight, double ElapsedSec)
+	auto SurfaceGapAtPoint = [&](const FVector& PointWorldM, double ElapsedSec) -> double
 	{
-		if (!FootSampler) { return RootHeight + (Tip | LocalUp); }
-		const FVector TipM = RelPosM + ManualBodyState.Attitude.RotateVector(Tip);
-		FVector PointM, Normal, Velocity;
-		return SampleLegFloor(TipM, ElapsedSec, PointM, Normal, Velocity)
-			? ((TipM - PointM) | Normal) : TNumericLimits<double>::Max();
+		FVector FloorPointM, Normal, Velocity;
+		return SampleLegFloor(PointWorldM, ElapsedSec, FloorPointM, Normal, Velocity)
+			? FVector::DotProduct(PointWorldM - FloorPointM, Normal) : TNumericLimits<double>::Max();
 	};
-	auto ComputeNearestContactGapM = [&]() -> double
+	// Smallest signed gap between any contact feature and the ground, using the
+	// same geometry as the manifolds (root plane, hull proxy supports, leg tips).
+	// Orientation matters: after a fracture the surviving capsule can be upside
+	// down, so its hull points may sit below the root origin even though the root
+	// itself is high above the contact plane.
+	auto LowestSurfaceGapM = [&](const FVector& PosM, const FQuat& Att, double ElapsedSec) -> double
 	{
 		if (!bUseGroundContact)
 		{
 			return TNumericLimits<double>::Max();
 		}
-		const double Dist = RelPosM.Size();
+		const double Dist = PosM.Size();
 		if (Dist <= 1.0)
 		{
 			return TNumericLimits<double>::Max();
 		}
-		const FVector LocalUp = ManualBodyState.Attitude.UnrotateVector(RelPosM / Dist);
-		// Belly/launch-pad plane: positive gap means clear of the plane.
+		const FVector UpWorld = PosM / Dist;
+		const FVector LocalUp = Att.UnrotateVector(UpWorld);
+		// Root/launch-pad/belly anchor plane: positive gap means clear.
 		double MinGap = Dist - RestDist;
-		if (bGear && Dist - GroundContactRadiusM < GearReachM + 100.0)
+		const double RootAltitudeM = Dist - GroundContactRadiusM;
+		// Far above the ground no hull corner or foot can be near contact; skip
+		// per-point PQS sampling (orbital flight calls this every fixed step).
+		if (RootAltitudeM > 500.0)
+		{
+			return MinGap;
+		}
+		if (bMultiPointHull)
+		{
+			const int32 PointCount = FMath::Min(HullContactPointsLocalM.Num(), 8);
+			const double PointMarginM = bGear ? 0.0 : HullContactMarginM;
+			for (int32 PointIndex = 0; PointIndex < PointCount; ++PointIndex)
+			{
+				const FVector PointLocalM = HullContactPointsLocalM[PointIndex]
+					- FVector(0.0, 0.0, PointMarginM);
+				const FVector PointWorldM = PosM + Att.RotateVector(PointLocalM);
+				const double Gap = FootSampler
+					? SurfaceGapAtPoint(PointWorldM, ElapsedSec)
+					: FVector::DotProduct(PointWorldM, UpWorld) - GroundContactRadiusM;
+				MinGap = FMath::Min(MinGap, Gap);
+			}
+		}
+		if (bGear && !LegTipLocalM.IsEmpty() && Dist - GroundContactRadiusM < GearReachM + 100.0)
 		{
 			const double RootHeight = Dist - GroundContactRadiusM;
 			for (const FVector& Tip : LegTipLocalM)
 			{
-				MinGap = FMath::Min(MinGap, LegGap(Tip, LocalUp, RootHeight, 0.0));
+				const FVector TipWorldM = PosM + Att.RotateVector(Tip);
+				const double Gap = FootSampler
+					? SurfaceGapAtPoint(TipWorldM, ElapsedSec)
+					: RootHeight + FVector::DotProduct(Tip, LocalUp);
+				MinGap = FMath::Min(MinGap, Gap);
 			}
 		}
 		return MinGap;
@@ -2943,7 +2978,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	constexpr double ContactSolverActivationGapM = 2.0;
 	const bool bUsedContactSolver = bUseGroundContact
 		&& CVarRigidBodySolver.GetValueOnGameThread() != 0
-		&& ComputeNearestContactGapM() <= ContactSolverActivationGapM;
+		&& LowestSurfaceGapM(RelPosM, ManualBodyState.Attitude, 0.0) <= ContactSolverActivationGapM;
 	LastContactPointCount = 0;
 
 	if (bUsedContactSolver)
@@ -3239,26 +3274,13 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			RecordVesselForce(CosmStructure::ECosmLoadSource::Contact,
 				StepCenterLocalM, HullContactForceLocalN);
 		}
-		// Preserve the first impact through chatter, clearing once every contact
-		// is more than 0.25 m clear of the terrain plane.
-		const double DistEnd = RelPosM.Size();
-		double PenetrationEnd = 0.0;
-		double FootDepthEnd = -TNumericLimits<double>::Max();
-		if (DistEnd > 1.0)
-		{
-			const FVector UpEnd = RelPosM / DistEnd;
-			PenetrationEnd = RestDist - DistEnd;
-			if (bGear)
-			{
-				const FVector LocalUp = ManualBodyState.Attitude.UnrotateVector(UpEnd);
-				const double RootHeightEnd = DistEnd - GroundContactRadiusM;
-				for (const FVector& Tip : LegTipLocalM)
-				{
-					FootDepthEnd = FMath::Max(FootDepthEnd, -LegGap(Tip, LocalUp, RootHeightEnd, SimSeconds));
-				}
-			}
-		}
-		if (!bUseGroundContact || FMath::Max(PenetrationEnd, FootDepthEnd) < -0.25)
+		// Preserve the first impact through chatter. Use the actual post-step
+		// contact geometry (including rotated hull points and sampled feet), not
+		// only the root-to-plane distance: an upside-down survivor can rest on
+		// its pod while the root origin sits metres above the contact plane.
+		const double EndGapM = LowestSurfaceGapM(RelPosM, ManualBodyState.Attitude, SimSeconds);
+		// Positive gap means the closest contact feature is clear of the ground.
+		if (!bUseGroundContact || EndGapM > 0.25)
 		{
 			bTouchingTerrain = false;
 			LastTerrainContactMps.Reset();
@@ -3415,7 +3437,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// A body-relative step this large in one frame is a state discontinuity, not
 	// physics: report the inputs that caused it instead of letting a test see it
 	// as an unexplained teleport.
-	if (SimSeconds < 0.1 && FVector::Dist(RelPosM, PrevRelPosM) > 10.0)
+	// Only surface/near-ground steps are expected to be small; orbital manual
+	// flight legitimately moves kilometres per second and is not a teleport.
+	const bool bNearGroundStep = bGroundContactValid
+		&& RelPosM.Size() - GroundContactRadiusM < 5000.0;
+	if (SimSeconds < 0.1 && FVector::Dist(RelPosM, PrevRelPosM) > 10.0 && bNearGroundStep)
 	{
 		UE_LOG(LogTemp, Warning,
 			TEXT("CosmManualJump: %s d=%.1f m from (%.0f,%.0f,%.0f) to (%.0f,%.0f,%.0f) dt=%.4f sleep=%d pad=%d contact=%d"),

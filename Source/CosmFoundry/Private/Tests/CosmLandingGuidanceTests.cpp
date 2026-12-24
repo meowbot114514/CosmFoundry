@@ -44,13 +44,21 @@ namespace
 		double SiteEpochSec = 0.0;
 		CosmFlightSurface::FCoastContact Forecast;
 		TOptional<FVector> ImpactVelocityMps;
+		TOptional<FVector> ImpactContactStateMps;
+		int32 ContactEvents = 0;
+		double ImpactSettleStartSec = -1.0;
 	};
 
 	void ObserveGearContact(AVessel& Ship, const TSharedRef<FLandingScenarioState>& Data)
 	{
-		Ship.OnTerrainContact.AddLambda([Data](AVessel&, FCosmBodyHandle Body, const FVector&, const FVector& IncomingMps)
+		Ship.OnTerrainContact.AddLambda([Data](AVessel& Vessel, FCosmBodyHandle Body, const FVector&, const FVector& IncomingMps)
 		{
-			if (!Data->ImpactVelocityMps && Data->Body.Handle == Body) { Data->ImpactVelocityMps = IncomingMps; }
+			++Data->ContactEvents;
+			if (!Data->ImpactVelocityMps && Data->Body.Handle == Body)
+			{
+				Data->ImpactVelocityMps = IncomingMps;
+				Data->ImpactContactStateMps = Vessel.GetLastTerrainContactMps();
+			}
 		});
 	}
 
@@ -1144,38 +1152,47 @@ bool FCosmCoastForecast::RunTest(const FString& Parameters)
 	Scenario->AddStep(TEXT("observing the uncontrolled ship touch the terrain"), [this, Data](ACosmPlayerController& Controller)
 	{
 		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
-		FVector P, V;
-		Ship.GetBodyRelativeState(Data->Body.Handle, P, V);
 		if (!Data->ImpactVelocityMps) { return false; }
-		const auto& Arrival = Ship.GetLastTerrainContactMps();
-		TestTrue(TEXT("Manual contact retains pre-damping velocity"), Arrival && Arrival->Equals(*Data->ImpactVelocityMps, 1.e-8));
-
-		TestTrue(TEXT("Uncontrolled descent causes damage"), Ship.HasImpactDamage());
-		TestFalse(TEXT("Stopping after a crash cannot create a safe landing"), CosmFlightSurface::CanRecover(Ship));
-		TestEqual(TEXT("Observed and predicted contact epoch"), Ship.GetStateUniverseTimeSec(), Data->Forecast.EpochSec, 0.7);
-
-		// Compare the same ground point: both positions rotate with the body, so
-		// bring each one back to body-fixed before measuring the distance.
-		FVector ObservedFixed = P;
-		FVector ForecastFixed = Data->Forecast.RelativeM;
-		const FVector SpinRad = Ship.GetBodyAngularVelocityRadPerSec();
-		if (SpinRad.SizeSquared() > 0.0)
+		if (Data->ImpactSettleStartSec < 0.0)
 		{
-			ObservedFixed = FCosmBodyRotation::Evaluate(Data->Body.RotationPeriodSec,
-				Data->Body.AxialTiltDeg, Ship.GetStateUniverseTimeSec()).Inverse().RotateVector(P);
-			ForecastFixed = FCosmBodyRotation::Evaluate(Data->Body.RotationPeriodSec,
-				Data->Body.AxialTiltDeg, Data->Forecast.EpochSec).Inverse().RotateVector(Data->Forecast.RelativeM);
+			FVector P, V;
+			Ship.GetBodyRelativeState(Data->Body.Handle, P, V);
+			TestTrue(TEXT("Manual contact retains pre-damping velocity"), Data->ImpactContactStateMps
+				&& Data->ImpactContactStateMps->Equals(*Data->ImpactVelocityMps, 1.e-8));
+
+			TestTrue(TEXT("Uncontrolled descent causes damage"), Ship.HasImpactDamage());
+			TestFalse(TEXT("Stopping after a crash cannot create a safe landing"), CosmFlightSurface::CanRecover(Ship));
+			TestEqual(TEXT("Observed and predicted contact epoch"), Ship.GetStateUniverseTimeSec(), Data->Forecast.EpochSec, 0.7);
+
+			// Compare the same ground point: both positions rotate with the body, so
+			// bring each one back to body-fixed before measuring the distance.
+			FVector ObservedFixed = P;
+			FVector ForecastFixed = Data->Forecast.RelativeM;
+			const FVector SpinRad = Ship.GetBodyAngularVelocityRadPerSec();
+			if (SpinRad.SizeSquared() > 0.0)
+			{
+				ObservedFixed = FCosmBodyRotation::Evaluate(Data->Body.RotationPeriodSec,
+					Data->Body.AxialTiltDeg, Ship.GetStateUniverseTimeSec()).Inverse().RotateVector(P);
+				ForecastFixed = FCosmBodyRotation::Evaluate(Data->Body.RotationPeriodSec,
+					Data->Body.AxialTiltDeg, Data->Forecast.EpochSec).Inverse().RotateVector(Data->Forecast.RelativeM);
+			}
+			// The two points are not sampled at the same instant, and on a rotating body
+			// the ground itself moves in the gap: the epoch check above allows 0.7 s, so
+			// the position check has to allow the ground to travel during it. Comparing
+			// metres while allowing seconds is what made this look like a forecast bug.
+			const double EpochGapSec = FMath::Abs(Ship.GetStateUniverseTimeSec() - Data->Forecast.EpochSec);
+			const double GroundTravelM = EpochGapSec * SpinRad.Size() * P.Size();
+			const double ToleranceM = 12.0 + GroundTravelM;
+			TestTrue(FString::Printf(TEXT("Observed and forecast contact points within %.1f m (%.2f m, gap %.2f s)"),
+				ToleranceM, FVector::Dist(ObservedFixed, ForecastFixed), EpochGapSec),
+				FVector::Dist(ObservedFixed, ForecastFixed) < ToleranceM);
+			Data->ImpactSettleStartSec = Ship.GetStateUniverseTimeSec();
 		}
-		// The two points are not sampled at the same instant, and on a rotating body
-		// the ground itself moves in the gap: the epoch check above allows 0.7 s, so
-		// the position check has to allow the ground to travel during it. Comparing
-		// metres while allowing seconds is what made this look like a forecast bug.
-		const double EpochGapSec = FMath::Abs(Ship.GetStateUniverseTimeSec() - Data->Forecast.EpochSec);
-		const double GroundTravelM = EpochGapSec * SpinRad.Size() * P.Size();
-		const double ToleranceM = 12.0 + GroundTravelM;
-		TestTrue(FString::Printf(TEXT("Observed and forecast contact points within %.1f m (%.2f m, gap %.2f s)"),
-			ToleranceM, FVector::Dist(ObservedFixed, ForecastFixed), EpochGapSec),
-			FVector::Dist(ObservedFixed, ForecastFixed) < ToleranceM);
+		// A crashed survivor resting on its command pod must not re-fire contact
+		// impact events every step while it is still touching/skidding on terrain.
+		if (Ship.GetStateUniverseTimeSec() - Data->ImpactSettleStartSec < 3.0) { return false; }
+		TestTrue(FString::Printf(TEXT("Crash contact does not repeat every step (%d events)"), Data->ContactEvents),
+			Data->ContactEvents <= 4);
 		return true;
 	});
 	AddCommand(Scenario);

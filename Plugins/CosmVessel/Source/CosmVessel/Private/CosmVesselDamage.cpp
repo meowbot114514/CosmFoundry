@@ -235,7 +235,10 @@ void AVessel::ApplyContactDamage(const FVector& IncomingMps)
 		CanOperateAfterDamage() ? 0 : 1);
 	if (GEngine && IsPlayerControlled())
 	{
-		GEngine->AddOnScreenDebugMessage(-1, 8.0f, FColor::Red,
+		// Fixed key: repeated warnings replace the previous line on the HUD
+		// instead of stacking hundreds of red copies.
+		constexpr uint64 ImpactMessageKey = 0x434F534D494D5041ULL;
+		GEngine->AddOnScreenDebugMessage(ImpactMessageKey, 8.0f, FColor::Red,
 			FString::Printf(TEXT("IMPACT %.1f m/s exceeded %.1f m/s | Inspect surviving systems"), SpeedMps, CrashToleranceMps));
 	}
 }

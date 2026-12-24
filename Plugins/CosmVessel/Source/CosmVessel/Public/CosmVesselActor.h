@@ -757,6 +757,8 @@ protected:
 	/** Detached multi-part components converted to independent vessels in the last fracture. */
 	int32 LastDetachedVesselCount = 0;
 	double ImpactSpeedMps = 0.0;
+	/** Universe time of the last impact-damage trigger; debounces terrain chatter. */
+	double LastImpactDamageTimeSec = -1.0e9;
 	void UpdateDebugHud(double AltM, const FCosmBodyInfo& Info);
 
 	bool bOnRails = false;
