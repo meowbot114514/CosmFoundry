@@ -141,6 +141,13 @@ Saved/Crafts/<name>.json  （路径由 CraftFilePath 决定）
 - **VAB 预览**：`PreviewBatches` 继续按 `(Mesh, Style, Color)` 合批并复用组件（拾取 `GetHitPartIndex` 偏移不变）；额外 `DetailMeshComponents` 绘制已连接件细节层；选中/悬停/对称组高亮与空闲节点标记使用独立 Emissive 组件池，选择/悬停不重建基础或细节批；Ghost 使用 Emissive 加色材质并输出 `attach/free/invalid` 三态与颜色；`ACosmVabHangar` 的红色障碍灯移到屋顶上方避免给停放飞船染色。
 - **测试**：`CosmFoundry.Part.VisualComposer` 覆盖组合/色板/pivot/材质；`CosmFoundry.Vab.LargeCraftPreview` 覆盖 10k 基础+d细节批与高亮/节点标记；`CosmFoundry.Rendered.VabEditor` 覆盖 Ghost 三态、选中高亮与截图。设计/验收见 [VAB 建造与部件显示升级](../../Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)。
 
+## 10.1 数值 Transform 与对称联动（P1 第一批，2026-12-24）
+
+- Inspector 的 `TRANSFORM (craft local cm / deg)` 通过 `ECosmVabTransformField` 暴露 `LocationX/Y/Z` 与 `Pitch/Yaw/Roll`；`GetSelectedTransformField` 读取当前值（Euler 分量归一化显示），`SetSelectedTransformField` 接受精确有限值并转成 `ApplySelectedTransformDelta`，限制位置 ±500 m / 角度 ±3600°，拒绝 NaN 且不改状态；一次提交调用一次 `PushUndo`，修改后 `RefreshCraft`。
+- 变换存储在 `FCosmVabPart.Transform`（craft-local），`ApplyEditTransforms` 以每个对称成员自身中心为 pivot 移动/旋转其整棵子树；`CollectEditSubtree` 在 `bLinkSymmetryEdits=true` 时收集选中件子树 + 同 `SymmetryGroup` 其它成员子树。
+- 对称映射：`FCosmVabPart.SymmetryMode`（`Radial/MirrorX/MirrorY`，craft JSON 可选 `sym_mode`，旧档缺省 Radial）；父件坐标系下 `MapSymmetryDeltaLocation` 对 Radial 用 `RotZ(2π*(PeerIdx-PrimaryIdx)/Count)` 旋转平移、对 MirrorX/Y 翻转 X/Y；`MapSymmetryDeltaRotation` 用 `S * R * S` 共轭旋转再转回 craft 空间。数值 Transform、`RotateSelected`、Gizmo 平移/Yaw、`MoveSelectedStage`、`DeleteSelected` 共用该机制；LINK OFF 仅操作选中件子树。
+- `CosmVesselVisuals` 的 `EStyle` 继续保留旧枚举值，通过 `GetStyleSpec` 映射到 ART_DIRECTION 的 `Token/MaterialId`，色板统一由 `GetArtColorToken` 提供；后续替换为 Content 中 Master Material 时只改 `GetStyleTemplate/CreateStyleMaterial` 底层。
+
 ## 9. 验证方式
 
 - 构建：`Scripts/Build/Build.ps1`

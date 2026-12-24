@@ -46,6 +46,95 @@ namespace
 
 namespace CosmVesselVisuals
 {
+	FCosmStyleSpec GetStyleSpec(EStyle Style)
+	{
+		switch (Style)
+		{
+		case EStyle::Metal:
+			return {Style, FName(TEXT("Cosm.Surface.BareMetal")), FName(TEXT("M_Cosm_BareMetal"))};
+		case EStyle::EngineMetal:
+			return {Style, FName(TEXT("Cosm.Surface.EngineAlloy")), FName(TEXT("M_Cosm_EngineAlloy"))};
+		case EStyle::HeatShield:
+			return {Style, FName(TEXT("Cosm.Surface.HeatShield")), FName(TEXT("M_Cosm_HeatShield"))};
+		case EStyle::Foil:
+			return {Style, FName(TEXT("Cosm.Surface.Foil")), FName(TEXT("M_Cosm_Foil"))};
+		case EStyle::Glass:
+			return {Style, FName(TEXT("Cosm.Surface.Glass")), FName(TEXT("M_Cosm_Glass"))};
+		case EStyle::Solar:
+			return {Style, FName(TEXT("Cosm.Surface.Solar")), FName(TEXT("M_Cosm_Solar"))};
+		case EStyle::Accent:
+			return {Style, FName(TEXT("Cosm.Surface.Accent")), FName(TEXT("M_Cosm_Accent"))};
+		case EStyle::Emissive:
+			return {Style, FName(TEXT("Cosm.Signal.Emissive")), FName(TEXT("M_Cosm_Emissive"))};
+		case EStyle::Painted:
+		default:
+			return {EStyle::Painted, FName(TEXT("Cosm.Surface.Painted")), FName(TEXT("M_Cosm_Painted"))};
+		}
+	}
+
+	FLinearColor GetArtColorToken(FName Token, const FLinearColor& Fallback)
+	{
+		struct FTokenRow
+		{
+			const TCHAR* Name;
+			FColor SRGB;
+		};
+		static const FTokenRow Rows[] = {
+			// Manufactured tokens.
+			{TEXT("Hull.CeramicWhite"), FColor(0xD8, 0xD5, 0xCA)},
+			{TEXT("Hull.Silver"), FColor(0xA8, 0xB0, 0xB6)},
+			{TEXT("Hull.SteelBlue"), FColor(0x59, 0x64, 0x6F)},
+			{TEXT("Metal.Gunmetal"), FColor(0x2E, 0x32, 0x38)},
+			{TEXT("Metal.ScorchedBronze"), FColor(0x6B, 0x5A, 0x45)},
+			{TEXT("Metal.DarkAlloy"), FColor(0x45, 0x4A, 0x50)},
+			{TEXT("Shield.Carbon"), FColor(0x4A, 0x3F, 0x35)},
+			{TEXT("Foil.Gold"), FColor(0xC9, 0xA3, 0x4E)},
+			{TEXT("Solar.DeepBlue"), FColor(0x1B, 0x3A, 0x66)},
+			{TEXT("Solar.Frame"), FColor(0x8B, 0x94, 0x9C)},
+			{TEXT("Accent.Amber"), FColor(0xE0, 0xA1, 0x26)},
+			{TEXT("Status.Green"), FColor(0x65, 0xC7, 0x7A)},
+			{TEXT("Signal.Cyan"), FColor(0x58, 0xC7, 0xD8)},
+			{TEXT("Rubber.Dark"), FColor(0x1B, 0x1D, 0x21)},
+			{TEXT("Glass.Window"), FColor(0x1D, 0x5A, 0x80)},
+			// Interaction / signal tokens.
+			{TEXT("Signal.Select"), FColor(0xFF, 0xD8, 0x3D)},
+			{TEXT("Signal.Hover"), FColor(0x60, 0xD2, 0xFF)},
+			{TEXT("Signal.Symmetry"), FColor(0x3B, 0xE8, 0xA6)},
+			{TEXT("Signal.Node"), FColor(0x66, 0xFF, 0x80)},
+			{TEXT("Signal.GhostAttach"), FColor(0x2C, 0xF2, 0x85)},
+			{TEXT("Signal.GhostFree"), FColor(0xFF, 0xB2, 0x38)},
+			{TEXT("Signal.GhostInvalid"), FColor(0xFF, 0x3B, 0x2E)},
+			{TEXT("Signal.Danger"), FColor(0xD1, 0x4B, 0x2C)},
+			{TEXT("Signal.Warning"), FColor(0xE0, 0xA1, 0x26)},
+			// Natural/world tokens reserved for planet materials and lookdev.
+			{TEXT("World.OceanDeep"), FColor(0x1C, 0x3A, 0x48)},
+			{TEXT("World.OceanShelf"), FColor(0x3C, 0x7A, 0x88)},
+			{TEXT("World.SandWet"), FColor(0x9B, 0x8D, 0x70)},
+			{TEXT("World.SandDry"), FColor(0xB8, 0xA9, 0x87)},
+			{TEXT("World.Rock"), FColor(0x6B, 0x68, 0x62)},
+			{TEXT("World.RockCliff"), FColor(0x45, 0x48, 0x4B)},
+			{TEXT("World.Snow"), FColor(0xD9, 0xDE, 0xE2)},
+			{TEXT("World.Ice"), FColor(0xAF, 0xC5, 0xD0)},
+			{TEXT("World.Regolith"), FColor(0x8E, 0x97, 0x9E)},
+			{TEXT("World.CraterRim"), FColor(0xB2, 0xA6, 0x9A)},
+			{TEXT("World.Basalt"), FColor(0x35, 0x37, 0x3A)},
+			{TEXT("World.Ash"), FColor(0x5B, 0x51, 0x4A)}
+		};
+		static TMap<FName, FLinearColor> Tokens;
+		if (Tokens.IsEmpty())
+		{
+			for (const FTokenRow& Row : Rows)
+			{
+				Tokens.Add(FName(Row.Name), FLinearColor::FromSRGBColor(Row.SRGB));
+			}
+		}
+		if (const FLinearColor* Found = Tokens.Find(Token))
+		{
+			return *Found;
+		}
+		return Fallback;
+	}
+
 	UStaticMesh* LoadShapeMesh(ECosmPartShape Shape)
 	{
 		static TWeakObjectPtr<UStaticMesh> Cache[5];
@@ -87,78 +176,77 @@ namespace CosmVesselVisuals
 		{
 			return Part.Visual.Tint;
 		}
+		auto Token = [](const TCHAR* Name)
+		{
+			return GetArtColorToken(FName(Name));
+		};
 		const uint32 Hash = GetTypeHash(Part.PartId);
 		if (Part.HasEngine())
 		{
 			if (Part.Tank.CapacityKg > 0.0)
 			{
-				return FLinearColor(0.80f, 0.80f, 0.77f, 1.0f);
+				return Token(TEXT("Hull.CeramicWhite"));
 			}
-			static const FLinearColor EngineColors[] = {
-				FLinearColor(0.28f, 0.30f, 0.34f, 1.0f),
-				FLinearColor(0.32f, 0.31f, 0.30f, 1.0f),
-				FLinearColor(0.25f, 0.28f, 0.31f, 1.0f)
+			static const TCHAR* EngineTokens[] = {
+				TEXT("Metal.Gunmetal"),
+				TEXT("Metal.ScorchedBronze"),
+				TEXT("Metal.DarkAlloy")
 			};
-			return EngineColors[Hash % UE_ARRAY_COUNT(EngineColors)];
+			return Token(EngineTokens[Hash % UE_ARRAY_COUNT(EngineTokens)]);
 		}
 		if (Part.bHeatShield)
 		{
-			return FLinearColor(0.42f, 0.30f, 0.20f, 1.0f);
+			return Token(TEXT("Shield.Carbon"));
 		}
 		if (Part.bIsCommand)
 		{
-			static const FLinearColor PodColors[] = {
-				FLinearColor(0.84f, 0.86f, 0.88f, 1.0f),
-				FLinearColor(0.80f, 0.83f, 0.86f, 1.0f),
-				FLinearColor(0.86f, 0.84f, 0.80f, 1.0f)
+			static const TCHAR* PodTokens[] = {
+				TEXT("Hull.CeramicWhite"),
+				TEXT("Hull.Silver"),
+				TEXT("Hull.CeramicWhite")
 			};
-			return PodColors[Hash % UE_ARRAY_COUNT(PodColors)];
+			return Token(PodTokens[Hash % UE_ARRAY_COUNT(PodTokens)]);
 		}
 		if (Part.HasTank())
 		{
-			static const FLinearColor TankColors[] = {
-				FLinearColor(0.72f, 0.74f, 0.77f, 1.0f),
-				FLinearColor(0.62f, 0.68f, 0.75f, 1.0f),
-				FLinearColor(0.78f, 0.78f, 0.74f, 1.0f),
-				FLinearColor(0.54f, 0.63f, 0.72f, 1.0f)
+			static const TCHAR* TankTokens[] = {
+				TEXT("Hull.Silver"),
+				TEXT("Hull.SteelBlue"),
+				TEXT("Hull.CeramicWhite")
 			};
-			return TankColors[Hash % UE_ARRAY_COUNT(TankColors)];
+			return Token(TankTokens[Hash % UE_ARRAY_COUNT(TankTokens)]);
 		}
 		if (Part.bSolar)
 		{
-			return FLinearColor(0.22f, 0.32f, 0.48f, 1.0f);
+			return Token(TEXT("Hull.SteelBlue"));
 		}
 		if (Part.bDecoupler)
 		{
-			return FLinearColor(0.62f, 0.58f, 0.50f, 1.0f);
+			return Token(TEXT("Hull.SteelBlue"));
 		}
 		if (Part.bFairing)
 		{
-			return FLinearColor(0.78f, 0.80f, 0.82f, 1.0f);
+			return Token(TEXT("Hull.CeramicWhite"));
 		}
 		if (Part.bParachute)
 		{
-			return FLinearColor(0.75f, 0.42f, 0.24f, 1.0f);
+			return Token(TEXT("Accent.Amber"));
 		}
 		if (Part.bLandingLeg || Part.bStrut)
 		{
-			return FLinearColor(0.40f, 0.43f, 0.47f, 1.0f);
+			return Token(TEXT("Metal.DarkAlloy"));
 		}
 		switch (Part.Category)
 		{
 		case EPartCategory::Wing:
-			return FLinearColor(0.58f, 0.61f, 0.65f, 1.0f);
+			return Token(TEXT("Hull.Silver"));
 		case EPartCategory::Utility:
-			if (Part.BatteryEC > 0.0)
-			{
-				return FLinearColor(0.36f, 0.46f, 0.40f, 1.0f);
-			}
-			return FLinearColor(0.40f, 0.52f, 0.60f, 1.0f);
+			return Token(TEXT("Hull.SteelBlue"));
 		case EPartCategory::Science:
-			return FLinearColor(0.80f, 0.84f, 0.86f, 1.0f);
+			return Token(TEXT("Hull.CeramicWhite"));
 		case EPartCategory::Structure:
 		default:
-			return FLinearColor(0.56f, 0.59f, 0.63f, 1.0f);
+			return Token(TEXT("Hull.SteelBlue"));
 		}
 	}
 
@@ -233,13 +321,14 @@ namespace CosmVesselVisuals
 		const FVector Size = PositiveSize(Part.GetVisualScaleM());
 		const FLinearColor BaseColor = Base.Color;
 		const FLinearColor Dark = Shade(BaseColor, 0.50f);
-		const FLinearColor BandColor = Mix(Shade(BaseColor, 0.68f), FLinearColor(0.72f, 0.76f, 0.82f, 1.0f), 0.28f);
-		const FLinearColor DarkMetal(0.16f, 0.17f, 0.20f, 1.0f);
-		const FLinearColor HotMetal(0.09f, 0.09f, 0.11f, 1.0f);
-		const FLinearColor Amber(0.95f, 0.62f, 0.12f, 1.0f);
-		const FLinearColor WindowBlue(0.10f, 0.42f, 0.68f, 1.0f);
-		const FLinearColor SolarBlue(0.06f, 0.20f, 0.46f, 1.0f);
-		const FLinearColor StatusGreen(0.16f, 0.90f, 0.38f, 1.0f);
+		const FLinearColor BandColor = Mix(Shade(BaseColor, 0.68f),
+			GetArtColorToken(TEXT("Solar.Frame")), 0.28f);
+		const FLinearColor DarkMetal = GetArtColorToken(TEXT("Metal.DarkAlloy"));
+		const FLinearColor HotMetal = GetArtColorToken(TEXT("Metal.Gunmetal"));
+		const FLinearColor Amber = GetArtColorToken(TEXT("Accent.Amber"));
+		const FLinearColor WindowBlue = GetArtColorToken(TEXT("Glass.Window"));
+		const FLinearColor SolarBlue = GetArtColorToken(TEXT("Solar.DeepBlue"));
+		const FLinearColor StatusGreen = GetArtColorToken(TEXT("Status.Green"));
 
 		auto AddLayer = [&OutLayers, &Rotation, &Origin](
 			ECosmPartShape Shape,
@@ -363,7 +452,7 @@ namespace CosmVesselVisuals
 			AddLayer(ECosmPartShape::Cylinder,
 				FVector(0.0, 0.0, Size.Z * 0.16),
 				FVector(Size.X * 0.82, Size.Y * 0.82, FMath::Max(0.06, Size.Z * 0.22)),
-				FLinearColor(0.88f, 0.40f, 0.16f, 1.0f), EStyle::Foil);
+				Amber, EStyle::Foil);
 		}
 
 		if (Part.bSolar)

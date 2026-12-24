@@ -610,3 +610,9 @@ Saved/Crafts/autosave.json
 - `CosmVesselVisuals` 共享视觉组合层（基础层+程序化细节/角色色板/pivot）已接入 VAB 预览与飞行中小型装配；10k 部件保持基础单批 + 细节批，不改物理/存档。
 - VAB 新增选中/悬停/对称组高亮、3D 空闲节点标记；Ghost 改为发光材质并明确 attach/free/invalid 状态；修正屋顶红色障碍灯位置并增加建造台中性主/补光；截图 [VAB_P0_VabEditor_20261224.png](Verification/VAB_P0_VabEditor_20261224.png)。
 - 新增 `CosmFoundry.Part.VisualComposer`，扩展 `CosmFoundry.Vab.LargeCraftPreview` 与 `CosmFoundry.Rendered.VabEditor`；设计见 [VAB 建造与部件显示升级](Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)，P0 验证见 [VAB P0 验证](Verification/VAB_P0_VISUAL_FEEDBACK_2026-12-24.md)。
+
+### P1 第一批已完成（2026-12-24）
+
+- [ART_DIRECTION.md](Design/ART_DIRECTION.md) 落地色彩 Token 表与 9 个 `EStyle` → `Cosm.Surface.*`/`Cosm.Signal.Emissive` + `M_Cosm_*` 映射；VAB 高亮/Ghost 与部件角色色改读 Token。
+- Inspector 新增数值 Transform 面板：craft-local `X/Y/Z` cm、`P/Y/R` deg，精确提交、±500 m/±3600° 与 NaN 校验、单事务 Undo、`LINK` 开关；`FCosmVabPart` 增加可选 `sym_mode`，实现 MirrorX/MirrorY/Radial 对称组在数值 Transform、Gizmo 平移/Yaw、旋转、分级与删除中的联动（直接鼠标拖拽与多选/框选留待后续）。
+- 测试：`CosmFoundry.Vab.TransformPanel` 新增；验证见 [VAB P1 验证](Verification/VAB_P1_TRANSFORM_ART_2026-12-24.md)。

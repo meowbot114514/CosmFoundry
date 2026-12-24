@@ -38,7 +38,11 @@
 - `CosmDemoOverview` QA 镜头：从 aprons 看机库正面，验证夜间灯光。
 - **VAB 建造与部件显示 P0（2026-12-24）**：新增 `CosmVesselVisuals` 视觉组合层（基础层+程序化细节：贮箱箍、发动机喷管/安装环、指令舱窗/舱门、分离器识别环、整流罩接缝环、伞包带、太阳翼板、电池发光条、机翼条带等；默认角色色板与 `Visual.Tint` 覆盖、pivot 基础变换）；`CosmVesselAssembler::BuildPartVisuals` 对中小型飞行器挂接细节子组件（批量大型保留基础 ISM），`DestroyPartVisualTree` 随分级/重建清理；VAB 预览拆为基础批（旧 10k 单批复用不变）+细节批，新增选中/悬停/对称组高亮与 3D 空闲节点标记，Ghost 改为发光材质并区分 attach/free/invalid 三态；修正屋顶红色障碍灯误放在机库室内上方导致停放飞船被染红的问题（移到屋顶上方）并增加建造台中性主/补光。新增 `CosmFoundry.Part.VisualComposer`，扩展 `CosmFoundry.Vab.LargeCraftPreview` 与 `CosmFoundry.Rendered.VabEditor`（含 Ghost 三态、选中高亮、截图）。设计见 [VAB 建造与部件显示升级](../../Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)，验证见 [P0 验证](../../Verification/VAB_P0_VISUAL_FEEDBACK_2026-12-24.md)。
 
+- **VAB P1 第一批（2026-12-24）**：落地 [ART_DIRECTION](../Design/ART_DIRECTION.md)：`CosmVesselVisuals::GetStyleSpec` 将 9 个 `EStyle` 映射到 `Cosm.Surface.*`/`Cosm.Signal.Emissive` 与 `M_Cosm_*` MaterialId，`GetArtColorToken` 注册制造/信号/自然色板，部件角色色与 VAB 高亮/Ghost 改读 Token；Inspector 新增数值 Transform 面板（craft-local X/Y/Z cm、Pitch/Yaw/Roll deg、精确输入/范围/NaN 校验、单事务 Undo、LINK 开关）；新增 `ECosmVabTransformField` 与 `Set/GetSelectedTransformField`、`ApplySelectedTransformDelta`；`FCosmVabPart` 新增可选 `SymmetryMode` 存档（`sym_mode`，旧档 Radial）并实现 MirrorX/MirrorY/Radial 对称组联动变换（数值 Transform、Gizmo 平移/Yaw、`RotateSelected`、分级、删除）；新增 `CosmFoundry.Vab.TransformPanel` 测试。设计见 [VAB 升级 P1 节](../../Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)，验证见 [P1 验证](../../Verification/VAB_P1_TRANSFORM_ART_2026-12-24.md)。
+
 ## 2. 进行中
+
+- 不完整项（ASM-T10/T11/T12/T13）如下：
 
 - 显式分离拓扑（ASM-T10）：stage 子图、独立子级 AVessel、冲量已完成；径向/挂点图与对接仍待实现。
 - 物理接头/结构失效（ASM-T11）：`CosmStructure` 由接触几何推断父子关系，断裂切整条子树，
@@ -47,7 +51,7 @@
 - 连接图（新）：单根连通结构已在演示火箭与三台参考箭上验证；支撑杆只做标记，未参与受力路径。
 - 子装配/蓝图（ASM-T12）：未实现。
 - craft schema 迁移（ASM-T13）：还没有迁移函数。
-- 建造交互 P1（视觉升级后续）：对称组联动编辑、多选/框选、数值 Transform 输入、分级卡片 3D 聚焦/释放预览、目录缩略图与属性差量；机库 PBR 材质与主/轮廓/地台补光；`ActionStage` 飞行接线。
+- 建造交互 P1 后续：多选/框选、子树/整级选择、直接鼠标拖动 `PartDrag` 的对称组联动、分级卡片 3D 聚焦/释放构型预览、目录缩略图与 Δ 统计；机库 PBR 材质与完整三灯/曝光锁定；`ActionStage` 飞行接线。
 
 ## 3. 验证基线
 

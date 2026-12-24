@@ -34,6 +34,8 @@
 - [T4 刚体性能断言与统一回滚矩阵验证（2026-12-24）](Verification/T4_RIGID_BODY_PERF_ROLLBACK_2026-12-24.md)
 - [VAB 建造与部件显示升级设计（2026-12-24）](Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)
 - [VAB P0 部件显示与反馈验证（2026-12-24）](Verification/VAB_P0_VISUAL_FEEDBACK_2026-12-24.md)
+- [美术方向与视觉 Token 规范（ART_DIRECTION，2026-12-24）](Design/ART_DIRECTION.md)
+- [VAB P1 数值 Transform 与美术 Token 验证（2026-12-24）](Verification/VAB_P1_TRANSFORM_ART_2026-12-24.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)

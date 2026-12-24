@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmVabTypes.h"
 #include "Input/DragAndDrop.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -59,4 +60,6 @@ private:
 	TSharedRef<SWidget> MakePartRow(UPartDefinition* Part);
 	TSharedRef<SWidget> MakeReleaseChip(int32 Slot);
 	TSharedRef<SWidget> MakeSiteButton(int32 Index);
+	TSharedRef<SWidget> MakeTransformField(
+		const FString& Label, ECosmVabTransformField Field);
 };

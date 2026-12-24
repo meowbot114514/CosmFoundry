@@ -67,6 +67,18 @@ struct FCosmVabDropTarget
 	FString Hint;
 };
 
+/** Editable numeric transform components in the VAB inspector. */
+UENUM()
+enum class ECosmVabTransformField : uint8
+{
+	LocationX,
+	LocationY,
+	LocationZ,
+	Pitch,
+	Yaw,
+	Roll
+};
+
 /** One editable part in the VAB. Transform is craft-local, centimeters. */
 USTRUCT()
 struct FCosmVabPart
@@ -99,6 +111,9 @@ struct FCosmVabPart
 
 	UPROPERTY()
 	int32 SymmetryCount = 1;
+
+	UPROPERTY()
+	ECosmVabSymmetryMode SymmetryMode = ECosmVabSymmetryMode::Radial;
 
 	/**
 	 * Position in the release sequence. 0 fires first. Only decouplers,

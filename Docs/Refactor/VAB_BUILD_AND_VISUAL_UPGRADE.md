@@ -1,7 +1,7 @@
 # VAB 机库建造与部件显示升级设计（2026-12-24）
 
-> 状态：P0 已实现并验证（2026-12-24）；P1/P2 待实施  
-> 关联：[VAB_Design](../VAB_Design.md)、[04 Assembly System](../Modules/04_AssemblySystem/DESIGN.md)、[部件物理/视觉解耦](ROCKET_PART_PHYSICS_PLAN.md)、[04 进度](../Modules/04_AssemblySystem/STATUS.md)、[P0 验证](../Verification/VAB_P0_VISUAL_FEEDBACK_2026-12-24.md)
+> 状态：P0 已实现并验证（2026-12-24）；P1 第一批（数值 Transform + 对称组联动 + ART_DIRECTION Token 映射）已实现并验证（2026-12-24）；P1 其余/P2 待实施。
+> 关联：[VAB_Design](../VAB_Design.md)、[ART_DIRECTION](../Design/ART_DIRECTION.md)、[04 Assembly System](../Modules/04_AssemblySystem/DESIGN.md)、[部件物理/视觉解耦](ROCKET_PART_PHYSICS_PLAN.md)、[04 进度](../Modules/04_AssemblySystem/STATUS.md)、[P0 验证](../Verification/VAB_P0_VISUAL_FEEDBACK_2026-12-24.md)、[P1 验证](../Verification/VAB_P1_TRANSFORM_ART_2026-12-24.md)
 > 基线：`47aeffe`（T4 完成）；不改动 `UVesselDefinition` 物理字段、存档 schema 与默认飞行行为。
 
 ## 1. 背景与现状
@@ -104,7 +104,17 @@ namespace CosmVesselVisuals
   - 保留 `CosmVabDrag` 现有日志字段并新增 `GhostState`/`LastGhostColor` getter 便于回归。
 - **机库红色障碍灯与建造台补光**：`BaseBeacon` 与其红色点光原先位于 `z=52/53 m` 的机库室内正上方，直接给停放飞船染红；P0 将其移到屋顶上方 `z=201.2/201.6 m`（半径 60 m）并在建造台附近增加 3 盏中性主/补光（150k/120k/100k lumens，28–30 m）保证部件本色可读。
 
-## 4. 建造交互后续设计（P1，不在本轮 P0 代码内）
+## 4. 建造交互设计（P1）
+
+### 4.0 P1 第一批实现（2026-12-24）
+
+- **ART_DIRECTION + EStyle 映射**：新增 [ART_DIRECTION.md](../Design/ART_DIRECTION.md)，`CosmVesselVisuals::GetStyleSpec(EStyle)` 返回 `Token / MaterialId`（`Cosm.Surface.*`/`Cosm.Signal.Emissive`、`M_Cosm_*`）；`GetArtColorToken` 提供制造/信号/自然色板查询，`ResolveBaseColor` 与 VAB 高亮/Ghost 改读 Token，旧 `EStyle` 枚举值保留。
+- **数值 Transform 面板**：Inspector 新增 `TRANSFORM (craft local cm / deg)`：X/Y/Z 在整船局部 cm、Pitch/Yaw/Roll 度；回车提交，精确值（不强制吸附），位置限制 ±500 m、角度限制 ±3600°，拒绝 NaN/非法输入；每次提交单事务 `Undo`；`LINK` 按钮切换对称组联动并显示状态；`GetTransformFieldText` 给 Slate 属性绑定显示（无选中显示 `-`）。
+- **对称组联动**：`FCosmVabPart` 记录 `SymmetryMode`（`Radial/MirrorX/MirrorY`，craft JSON 以可选 `sym_mode` 保存，旧档缺省 Radial）。新增 `MapSymmetryDeltaLocation/Rotation`：Radial 按 `2π*(idxPeer-idxPrimary)/Count` 旋转平移增量并共轭旋转增量，MirrorX/Y 翻转局部 X/Y 平移、矩阵共轭旋转；`ApplyEditTransforms` 对选中件和每个对称成员的整棵子树应用各自映射。数值 Transform、`RotateSelected`、Gizmo 平移/Yaw（`GizmoSubtree` 扩为联动编辑集）、分级、删除均按 LINK 状态联动；直接鼠标拖动 `PartDrag` 的联动与多选框选列入后续批次。
+- **UI 状态**：Inspector 的 LINK 摘要显示当前对称组联动状态；验证/错误提示仍通过 `Notify`。
+- **未纳入本批**：多选/框选、子树/整级选择、分级卡 3D 聚焦与释放构型预览、目录缩略图/Δ 统计、VAB 固定棚曝光完整三灯/PBR 资产。
+
+### 4.1 后续 P1 设计
 
 1. 对称组联动编辑：`SymmetryGroup` 成员同步移动/旋转/删除/分级，提供整组删除选项与 `Alt` 单件隔离，支持运行时改对称数。
 2. 多选与框选：`Shift+点击` 多选、空白拖拽框选、子树/整级选择；数值 Transform 面板（X/Y/Z cm、Pitch/Yaw/Roll、径向角）与成组撤销。

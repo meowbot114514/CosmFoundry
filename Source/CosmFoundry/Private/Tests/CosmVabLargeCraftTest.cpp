@@ -17,9 +17,191 @@
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
 #include "Misc/Paths.h"
+#include <limits>
 #include "Misc/ScopeExit.h"
 #include "UnrealClient.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmVabTransformPanelTest, "CosmFoundry.Vab.TransformPanel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmVabTransformPanelTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Transform test world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	UCosmVabSubsystem* Vab = World->GetSubsystem<UCosmVabSubsystem>();
+	Vab->Hangar = World->SpawnActor<ACosmVabHangar>();
+	if (!TestNotNull(TEXT("Transform test hangar"), Vab->Hangar.Get()))
+	{
+		return false;
+	}
+
+	UPartDefinition* Tank = NewObject<UPartDefinition>(Vab);
+	Tank->PartId = TEXT("transform_tank");
+	Tank->Category = EPartCategory::FuelTank;
+	Tank->Tank.CapacityKg = 1000.0;
+	Tank->Physics.SizeM = FVector(2.5, 2.5, 6.0);
+	Tank->Visual.MeshScaleM = Tank->Physics.SizeM;
+	UPartDefinition* Fin = NewObject<UPartDefinition>(Vab);
+	Fin->PartId = TEXT("transform_fin");
+	Fin->Category = EPartCategory::Wing;
+	Fin->Physics.SizeM = FVector(0.2, 2.0, 2.0);
+	Fin->Visual.MeshScaleM = Fin->Physics.SizeM;
+
+	auto AddManual = [Vab](UPartDefinition* Def, const FTransform& Transform,
+		int32 Stage, int32 Parent, ECosmVabAttach Attach,
+		int32 Group, int32 SymIndex, int32 SymCount, ECosmVabSymmetryMode Mode)
+	{
+		FCosmVabPart& P = Vab->Parts.AddDefaulted_GetRef();
+		P.Links.InstanceId = FGuid::NewGuid();
+		P.Part = Def;
+		P.PartId = Def->PartId;
+		P.Transform = Transform;
+		P.Stage = Stage;
+		P.Parent = Parent;
+		P.ParentAttach = Attach;
+		P.SymmetryGroup = Group;
+		P.SymmetryIndex = SymIndex;
+		P.SymmetryCount = SymCount;
+		P.SymmetryMode = Mode;
+		return Vab->Parts.Num() - 1;
+	};
+	const FTransform FinRot(FRotator::ZeroRotator, FVector::ZeroVector, Fin->GetVisualScaleM());
+	auto MakeFin = [&](const FVector& Loc)
+	{
+		return FTransform(FinRot.GetRotation(), Loc, FinRot.GetScale3D());
+	};
+	const int32 Root = AddManual(Tank, FTransform(FRotator::ZeroRotator,
+		FVector(0.0, 0.0, 180.0), Tank->GetVisualScaleM()), 0, INDEX_NONE,
+		ECosmVabAttach::Root, INDEX_NONE, 0, 1, ECosmVabSymmetryMode::Radial);
+	const int32 FinA = AddManual(Fin, MakeFin(FVector(100.0, 0.0, 180.0)), 0, Root,
+		ECosmVabAttach::Radial, 10, 0, 2, ECosmVabSymmetryMode::MirrorX);
+	const int32 FinAChild = AddManual(Fin, MakeFin(FVector(140.0, 0.0, 220.0)), 0, FinA,
+		ECosmVabAttach::Radial, INDEX_NONE, 0, 1, ECosmVabSymmetryMode::Radial);
+	const int32 FinB = AddManual(Fin, MakeFin(FVector(-100.0, 0.0, 180.0)), 0, Root,
+		ECosmVabAttach::Radial, 10, 1, 2, ECosmVabSymmetryMode::MirrorX);
+	const int32 FinBChild = AddManual(Fin, MakeFin(FVector(-140.0, 0.0, 220.0)), 0, FinB,
+		ECosmVabAttach::Radial, INDEX_NONE, 0, 1, ECosmVabSymmetryMode::Radial);
+	TArray<int32> Radial;
+	const FVector RadialOffsets[4] = {
+		FVector(100, 0, 180), FVector(0, 100, 180),
+		FVector(-100, 0, 180), FVector(0, -100, 180)
+	};
+	for (int32 I = 0; I < 4; ++I)
+	{
+		Radial.Add(AddManual(Fin, MakeFin(RadialOffsets[I]), 0, Root,
+			ECosmVabAttach::Radial, 11, I, 4, ECosmVabSymmetryMode::Radial));
+	}
+	Vab->RefreshCraft();
+
+	auto CheckLoc = [this, Vab](const TCHAR* What, int32 Index, const FVector& Expected)
+	{
+		TestTrue(*FString::Printf(TEXT("%s (%d -> %s)"), What, Index, *Expected.ToString()),
+			Vab->Parts.IsValidIndex(Index)
+			&& Vab->Parts[Index].Transform.GetLocation().Equals(Expected, 0.02));
+	};
+	auto CheckYaw = [this, Vab](const TCHAR* What, int32 Index, double Expected)
+	{
+		TestTrue(*FString::Printf(TEXT("%s (%d yaw %.2f)"), What, Index, Expected),
+			Vab->Parts.IsValidIndex(Index)
+			&& FMath::IsNearlyEqual(Vab->Parts[Index].Transform.Rotator().Yaw, Expected, 0.05));
+	};
+
+	// Absolute numeric location on the root moves its subtree.
+	Vab->SetSelectedIndex(Root);
+	TestEqual(TEXT("Transform field text reflects selection"),
+		Vab->GetTransformFieldText(ECosmVabTransformField::LocationX), FString(TEXT("0.00")));
+	TestTrue(TEXT("Set root X to 20"), Vab->SetSelectedTransformField(
+		ECosmVabTransformField::LocationX, 20.0));
+	CheckLoc(TEXT("Root moved to X=20"), Root, FVector(20, 0, 180));
+	CheckLoc(TEXT("FinA subtree follows root"), FinA, FVector(120, 0, 180));
+	CheckLoc(TEXT("FinA child follows root"), FinAChild, FVector(160, 0, 220));
+	CheckLoc(TEXT("FinB subtree follows root"), FinB, FVector(-80, 0, 180));
+	CheckLoc(TEXT("FinB child follows root"), FinBChild, FVector(-120, 0, 220));
+	CheckLoc(TEXT("Radial child follows root"), Radial[0], FVector(120, 0, 180));
+	Vab->Undo();
+	CheckLoc(TEXT("Undo restores root"), Root, FVector(0, 0, 180));
+	CheckLoc(TEXT("Undo restores FinA child"), FinAChild, FVector(140, 0, 220));
+
+	// Numeric location on a mirror member maps the delta through the mirror.
+	Vab->SetSelectedIndex(FinA);
+	TestTrue(TEXT("Set FinA X to 130"), Vab->SetSelectedTransformField(
+		ECosmVabTransformField::LocationX, 130.0));
+	CheckLoc(TEXT("FinA moved to X=130"), FinA, FVector(130, 0, 180));
+	CheckLoc(TEXT("FinA child moved with it"), FinAChild, FVector(170, 0, 220));
+	CheckLoc(TEXT("Mirror peer gets flipped delta"), FinB, FVector(-130, 0, 180));
+	CheckLoc(TEXT("Mirror peer child follows peer"), FinBChild, FVector(-170, 0, 220));
+	CheckLoc(TEXT("Root stays put"), Root, FVector(0, 0, 180));
+
+	// Numeric yaw mirrors to the opposite angle on a MirrorX peer without
+	// moving centres.
+	TestTrue(TEXT("Set FinA yaw 30"), Vab->SetSelectedTransformField(
+		ECosmVabTransformField::Yaw, 30.0));
+	TestEqual(TEXT("Yaw text shows 30.0"),
+		Vab->GetTransformFieldText(ECosmVabTransformField::Yaw), FString(TEXT("30.0")));
+	CheckYaw(TEXT("FinA yaw 30"), FinA, 30.0);
+	CheckYaw(TEXT("Mirror peer yaw -30"), FinB, -30.0);
+	CheckLoc(TEXT("Rotation keeps FinA centre"), FinA, FVector(130, 0, 180));
+	CheckLoc(TEXT("Rotation keeps mirror peer centre"), FinB, FVector(-130, 0, 180));
+
+	// Radial group maps translation delta by the group's angular step.
+	Vab->SetSelectedIndex(Radial[0]);
+	TestTrue(TEXT("Set radial peer X to 120"), Vab->SetSelectedTransformField(
+		ECosmVabTransformField::LocationX, 120.0));
+	CheckLoc(TEXT("Radial 0 expands +X"), Radial[0], FVector(120, 0, 180));
+	CheckLoc(TEXT("Radial 1 rotates delta to +Y"), Radial[1], FVector(0, 120, 180));
+	CheckLoc(TEXT("Radial 2 rotates delta to -X"), Radial[2], FVector(-120, 0, 180));
+	CheckLoc(TEXT("Radial 3 rotates delta to -Y"), Radial[3], FVector(0, -120, 180));
+
+	// Stage edits follow the linked symmetry group.
+	Vab->SetSelectedIndex(FinA);
+	Vab->MoveSelectedStage(1);
+	TestEqual(TEXT("FinA stage moved"), Vab->Parts[FinA].Stage, 1);
+	TestEqual(TEXT("Mirror peer stage moved"), Vab->Parts[FinB].Stage, 1);
+	TestEqual(TEXT("Radial stage unchanged"), Vab->Parts[Radial[0]].Stage, 0);
+
+	// Disabling the link edits only the selected part's subtree.
+	Vab->ToggleSymmetryLink();
+	TestFalse(TEXT("Symmetry link can be disabled"), Vab->IsSymmetryLinkEnabled());
+	const FVector PeerBefore = Vab->Parts[FinB].Transform.GetLocation();
+	const FVector ChildBefore = Vab->Parts[FinAChild].Transform.GetLocation();
+	TestTrue(TEXT("Set FinA X to 140 with link off"), Vab->SetSelectedTransformField(
+		ECosmVabTransformField::LocationX, 140.0));
+	CheckLoc(TEXT("Linked-off FinA moved"), FinA, FVector(140, 0, 180));
+	TestTrue(TEXT("Linked-off FinA child moved with its part"),
+		Vab->Parts[FinAChild].Transform.GetLocation().Equals(
+			ChildBefore + FVector(10.0, 0.0, 0.0), 0.02));
+	CheckLoc(TEXT("Linked-off mirror peer stayed"), FinB, PeerBefore);
+	Vab->ToggleSymmetryLink();
+	TestTrue(TEXT("Symmetry link re-enabled"), Vab->IsSymmetryLinkEnabled());
+
+	// Linked delete removes both group subtrees, Undo restores them.
+	const int32 BeforeDelete = Vab->Parts.Num();
+	Vab->SetSelectedIndex(FinA);
+	Vab->DeleteSelected();
+	TestEqual(TEXT("Linked delete removes both group subtrees"),
+		Vab->Parts.Num(), BeforeDelete - 4);
+	Vab->Undo();
+	TestEqual(TEXT("Undo restores deleted symmetry group"), Vab->Parts.Num(), BeforeDelete);
+
+	// Validation rejects non-finite and out-of-range inputs without mutation.
+	Vab->SetSelectedIndex(FinA);
+	const FTransform BeforeInvalid = Vab->Parts[FinA].Transform;
+	TestFalse(TEXT("NaN transform rejected"), Vab->SetSelectedTransformField(
+		ECosmVabTransformField::Yaw, std::numeric_limits<double>::quiet_NaN()));
+	TestFalse(TEXT("Out-of-range location rejected"), Vab->SetSelectedTransformField(
+		ECosmVabTransformField::LocationX, 60000.0));
+	TestTrue(TEXT("Rejected edits do not mutate transform"),
+		Vab->Parts[FinA].Transform.GetLocation().Equals(BeforeInvalid.GetLocation(), 1.0e-6));
+	return true;
+}
+
+	// Ensure the panel/API mapping stays grounded even when no renderer is present.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmVabLargeCraftPreviewTest, "CosmFoundry.Vab.LargeCraftPreview",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

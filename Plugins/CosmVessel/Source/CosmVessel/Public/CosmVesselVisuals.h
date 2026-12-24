@@ -41,7 +41,19 @@ namespace CosmVesselVisuals
 		bool bBase = false;
 	};
 
+	struct FCosmStyleSpec
+	{
+		EStyle Style = EStyle::Painted;
+		FName Token;
+		FName MaterialId;
+	};
+
 	COSMVESSEL_API UStaticMesh* LoadShapeMesh(ECosmPartShape Shape);
+	/** Map a legacy EStyle to the ART_DIRECTION token/material id. */
+	COSMVESSEL_API FCosmStyleSpec GetStyleSpec(EStyle Style);
+	/** Query a palette/signal/world token from ART_DIRECTION.md. */
+	COSMVESSEL_API FLinearColor GetArtColorToken(
+		FName Token, const FLinearColor& Fallback = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f));
 	COSMVESSEL_API bool IsDefaultTint(const FLinearColor& Color);
 	COSMVESSEL_API FLinearColor ResolveBaseColor(const UPartDefinition& Part);
 	COSMVESSEL_API EStyle ResolveBaseStyle(const UPartDefinition& Part);

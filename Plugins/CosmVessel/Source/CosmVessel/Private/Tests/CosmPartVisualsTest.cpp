@@ -173,6 +173,50 @@ bool FCosmPartVisualComposerTest::RunTest(const FString& Parameters)
 		SolarInstanced && SolarInstanced == Painted && SolarInstanced != Solar);
 	TestTrue(TEXT("Style labels are non-empty"),
 		FCString::Strlen(CosmVesselVisuals::StyleLabel(CosmVesselVisuals::EStyle::Solar)) > 0);
+	// EStyle -> ART_DIRECTION token / master material mapping and palette lookup.
+	{
+		const CosmVesselVisuals::FCosmStyleSpec PaintedSpec =
+			CosmVesselVisuals::GetStyleSpec(CosmVesselVisuals::EStyle::Painted);
+		TestEqual(TEXT("Painted maps to Cosm.Surface.Painted"),
+			PaintedSpec.Token, FName(TEXT("Cosm.Surface.Painted")));
+		TestEqual(TEXT("Painted maps to M_Cosm_Painted"),
+			PaintedSpec.MaterialId, FName(TEXT("M_Cosm_Painted")));
+		TestEqual(TEXT("Emissive maps to Cosm.Signal.Emissive"),
+			CosmVesselVisuals::GetStyleSpec(CosmVesselVisuals::EStyle::Emissive).Token,
+			FName(TEXT("Cosm.Signal.Emissive")));
+		TestEqual(TEXT("EngineMetal maps to M_Cosm_EngineAlloy"),
+			CosmVesselVisuals::GetStyleSpec(CosmVesselVisuals::EStyle::EngineMetal).MaterialId,
+			FName(TEXT("M_Cosm_EngineAlloy")));
+		const TCHAR* ExpectedTokens[9] = {
+			TEXT("Cosm.Surface.Painted"), TEXT("Cosm.Surface.BareMetal"),
+			TEXT("Cosm.Surface.EngineAlloy"), TEXT("Cosm.Surface.HeatShield"),
+			TEXT("Cosm.Surface.Foil"), TEXT("Cosm.Surface.Glass"),
+			TEXT("Cosm.Surface.Solar"), TEXT("Cosm.Surface.Accent"),
+			TEXT("Cosm.Signal.Emissive")
+		};
+		for (int32 StyleIndex = 0; StyleIndex < 9; ++StyleIndex)
+		{
+			const CosmVesselVisuals::FCosmStyleSpec Spec =
+				CosmVesselVisuals::GetStyleSpec(
+					static_cast<CosmVesselVisuals::EStyle>(StyleIndex));
+			TestEqual(*FString::Printf(TEXT("Style %d token"), StyleIndex),
+				Spec.Token, FName(ExpectedTokens[StyleIndex]));
+			TestTrue(*FString::Printf(TEXT("Style %d material id"), StyleIndex),
+				!Spec.MaterialId.IsNone()
+				&& Spec.MaterialId.ToString().StartsWith(TEXT("M_Cosm_")));
+		}
+		const FLinearColor Ceramic = CosmVesselVisuals::GetArtColorToken(
+			TEXT("Hull.CeramicWhite"));
+		TestTrue(TEXT("Art color token resolves to documented sRGB"),
+			Ceramic.Equals(FLinearColor::FromSRGBColor(FColor(0xD8, 0xD5, 0xCA)), 0.0001f));
+		TestTrue(TEXT("Signal tokens resolve"),
+			!CosmVesselVisuals::GetArtColorToken(TEXT("Signal.Select")).Equals(
+				CosmVesselVisuals::GetArtColorToken(TEXT("Hull.Silver")), 0.01f));
+		const FLinearColor Fallback(0.1f, 0.2f, 0.3f, 1.0f);
+		TestTrue(TEXT("Unknown token returns fallback"),
+			CosmVesselVisuals::GetArtColorToken(TEXT("No.Such.Token"), Fallback).Equals(Fallback));
+	}
+
 	for (int32 StyleIndex = 0; StyleIndex <= static_cast<int32>(CosmVesselVisuals::EStyle::Emissive); ++StyleIndex)
 	{
 		const auto Style = static_cast<CosmVesselVisuals::EStyle>(StyleIndex);

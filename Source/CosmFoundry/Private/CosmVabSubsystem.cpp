@@ -1592,7 +1592,8 @@ bool UCosmVabSubsystem::IsNodeOccupied(int32 ParentIndex, ECosmVabAttach Side) c
 void UCosmVabSubsystem::AddPart(
 	UPartDefinition* Part, const FTransform& Transform, int32 Stage,
 	int32 Parent, ECosmVabAttach Attach, int32 SymmetryGroup,
-	int32 SymmetryIndex, int32 InSymmetryCount)
+	int32 SymmetryIndex, int32 InSymmetryCount,
+	ECosmVabSymmetryMode InSymmetryMode)
 {
 	if (!Part)
 	{
@@ -1609,6 +1610,7 @@ void UCosmVabSubsystem::AddPart(
 	P.SymmetryGroup = SymmetryGroup;
 	P.SymmetryIndex = SymmetryIndex;
 	P.SymmetryCount = InSymmetryCount;
+	P.SymmetryMode = InSymmetryMode;
 	P.ReleaseOrder = INDEX_NONE;
 	P.ActionStage = INDEX_NONE;
 }
@@ -1716,7 +1718,33 @@ void UCosmVabSubsystem::DeleteSelected()
 	PushUndo();
 
 	TArray<int32> Subtree;
-	CosmVabGraph::CollectSubtree(Parts, SelectedIndex, Subtree);
+	TArray<int32> Roots;
+	Roots.Add(SelectedIndex);
+	const int32 Group = Parts[SelectedIndex].SymmetryGroup;
+	if (bLinkSymmetryEdits && Group != INDEX_NONE)
+	{
+		for (int32 I = 0; I < Parts.Num(); ++I)
+		{
+			if (I != SelectedIndex && Parts[I].SymmetryGroup == Group)
+			{
+				Roots.Add(I);
+			}
+		}
+	}
+	TSet<int32> Seen;
+	for (const int32 Root : Roots)
+	{
+		TArray<int32> RootSubtree;
+		CosmVabGraph::CollectSubtree(Parts, Root, RootSubtree);
+		for (const int32 Index : RootSubtree)
+		{
+			if (!Seen.Contains(Index))
+			{
+				Seen.Add(Index);
+				Subtree.Add(Index);
+			}
+		}
+	}
 	TBitArray<> Remove(false, Parts.Num());
 	for (const int32 Index : Subtree)
 	{
@@ -1812,9 +1840,23 @@ void UCosmVabSubsystem::MoveSelectedStage(int32 Delta)
 		return;
 	}
 	PushUndo();
-	Parts[SelectedIndex].Stage = FMath::Clamp(
-		Parts[SelectedIndex].Stage + Delta, 0, 7);
-	ActiveStage = Parts[SelectedIndex].Stage;
+	const int32 Group = Parts[SelectedIndex].SymmetryGroup;
+	const bool bGroup = bLinkSymmetryEdits && Group != INDEX_NONE;
+	int32 NewStage = Parts[SelectedIndex].Stage;
+	for (int32 I = 0; I < Parts.Num(); ++I)
+	{
+		if (I != SelectedIndex
+			&& (!bGroup || Parts[I].SymmetryGroup != Group))
+		{
+			continue;
+		}
+		Parts[I].Stage = FMath::Clamp(Parts[I].Stage + Delta, 0, 7);
+		if (I == SelectedIndex)
+		{
+			NewStage = Parts[I].Stage;
+		}
+	}
+	ActiveStage = NewStage;
 	RefreshCraft();
 }
 
@@ -1824,18 +1866,334 @@ void UCosmVabSubsystem::RotateSelected(bool bYaw)
 	{
 		return;
 	}
-	PushUndo();
-	FRotator Rot = Parts[SelectedIndex].Transform.Rotator();
+	FRotator Delta(0.0, 0.0, 0.0);
 	if (bYaw)
 	{
-		Rot.Yaw += 90.0;
+		Delta.Yaw = 90.0;
 	}
 	else
 	{
-		Rot.Pitch += 180.0;
+		Delta.Pitch = 180.0;
 	}
-	Parts[SelectedIndex].Transform.SetRotation(Rot.Quaternion());
+	ApplySelectedTransformDelta(FVector::ZeroVector, Delta);
+}
+
+void UCosmVabSubsystem::CollectEditSubtree(
+	int32 PrimaryIndex, TArray<int32>& OutIndices) const
+{
+	OutIndices.Reset();
+	if (!Parts.IsValidIndex(PrimaryIndex))
+	{
+		return;
+	}
+	TSet<int32> Seen;
+	auto AddSubtree = [&](int32 Root)
+	{
+		TArray<int32> Subtree;
+		CosmVabGraph::CollectSubtree(Parts, Root, Subtree);
+		for (const int32 Index : Subtree)
+		{
+			if (Parts.IsValidIndex(Index) && !Seen.Contains(Index))
+			{
+				Seen.Add(Index);
+				OutIndices.Add(Index);
+			}
+		}
+	};
+	AddSubtree(PrimaryIndex);
+	const int32 Group = Parts[PrimaryIndex].SymmetryGroup;
+	if (bLinkSymmetryEdits && Group != INDEX_NONE)
+	{
+		for (int32 I = 0; I < Parts.Num(); ++I)
+		{
+			if (I != PrimaryIndex && Parts[I].SymmetryGroup == Group)
+			{
+				AddSubtree(I);
+			}
+		}
+	}
+}
+
+FVector UCosmVabSubsystem::MapSymmetryDeltaLocation(
+	int32 PrimaryIndex, int32 PeerIndex, const FVector& CraftDelta) const
+{
+	if (!Parts.IsValidIndex(PrimaryIndex) || !Parts.IsValidIndex(PeerIndex))
+	{
+		return CraftDelta;
+	}
+	const FCosmVabPart& Primary = Parts[PrimaryIndex];
+	const FCosmVabPart& Peer = Parts[PeerIndex];
+	if (Primary.SymmetryGroup == INDEX_NONE
+		|| Primary.SymmetryGroup != Peer.SymmetryGroup
+		|| Primary.Parent != Peer.Parent)
+	{
+		return CraftDelta;
+	}
+	const FQuat ParentQ = Parts.IsValidIndex(Primary.Parent)
+		? Parts[Primary.Parent].Transform.GetRotation() : FQuat::Identity;
+	FVector LocalDelta = ParentQ.UnrotateVector(CraftDelta);
+	if (Primary.SymmetryMode == ECosmVabSymmetryMode::Radial)
+	{
+		const int32 Count = FMath::Max(Primary.SymmetryCount, 2);
+		const float Angle = static_cast<float>(
+			2.0 * UE_DOUBLE_PI * (Peer.SymmetryIndex - Primary.SymmetryIndex) / Count);
+		LocalDelta = FQuat(FVector::UpVector, Angle).RotateVector(LocalDelta);
+	}
+	else
+	{
+		if (Primary.SymmetryMode == ECosmVabSymmetryMode::MirrorX)
+		{
+			LocalDelta.X = -LocalDelta.X;
+		}
+		else
+		{
+			LocalDelta.Y = -LocalDelta.Y;
+		}
+	}
+	return ParentQ.RotateVector(LocalDelta);
+}
+
+FQuat UCosmVabSubsystem::MapSymmetryDeltaRotation(
+	int32 PrimaryIndex, int32 PeerIndex, const FQuat& CraftDelta) const
+{
+	if (!Parts.IsValidIndex(PrimaryIndex) || !Parts.IsValidIndex(PeerIndex))
+	{
+		return CraftDelta;
+	}
+	const FCosmVabPart& Primary = Parts[PrimaryIndex];
+	const FCosmVabPart& Peer = Parts[PeerIndex];
+	if (Primary.SymmetryGroup == INDEX_NONE
+		|| Primary.SymmetryGroup != Peer.SymmetryGroup
+		|| Primary.Parent != Peer.Parent)
+	{
+		return CraftDelta;
+	}
+	const FQuat ParentQ = Parts.IsValidIndex(Primary.Parent)
+		? Parts[Primary.Parent].Transform.GetRotation() : FQuat::Identity;
+	const FQuat LocalDelta = ParentQ.Inverse() * CraftDelta * ParentQ;
+	FQuat LocalPeerDelta = LocalDelta;
+	if (Primary.SymmetryMode == ECosmVabSymmetryMode::Radial)
+	{
+		const int32 Count = FMath::Max(Primary.SymmetryCount, 2);
+		const float Angle = static_cast<float>(
+			2.0 * UE_DOUBLE_PI * (Peer.SymmetryIndex - Primary.SymmetryIndex) / Count);
+		const FQuat S(FVector::UpVector, Angle);
+		LocalPeerDelta = (S * LocalDelta * S.Inverse()).GetNormalized();
+	}
+	else
+	{
+		const float Sx = Primary.SymmetryMode == ECosmVabSymmetryMode::MirrorX ? -1.0f : 1.0f;
+		const float Sy = Primary.SymmetryMode == ECosmVabSymmetryMode::MirrorY ? -1.0f : 1.0f;
+		FMatrix S = FMatrix::Identity;
+		S.M[0][0] = Sx;
+		S.M[1][1] = Sy;
+		LocalPeerDelta = FQuat(S * LocalDelta.ToMatrix() * S).GetNormalized();
+	}
+	return (ParentQ * LocalPeerDelta * ParentQ.Inverse()).GetNormalized();
+}
+
+void UCosmVabSubsystem::ApplyEditTransforms(
+	int32 PrimaryIndex,
+	const TArray<int32>& EditSet,
+	const TArray<FTransform>& StartTransforms,
+	const FVector& DeltaLocationCm,
+	const FQuat& DeltaRotationCraft)
+{
+	if (!Parts.IsValidIndex(PrimaryIndex) || EditSet.IsEmpty()
+		|| EditSet.Num() != StartTransforms.Num())
+	{
+		return;
+	}
+	TMap<int32, FTransform> StartByIndex;
+	StartByIndex.Reserve(EditSet.Num());
+	for (int32 I = 0; I < EditSet.Num(); ++I)
+	{
+		if (Parts.IsValidIndex(EditSet[I]))
+		{
+			StartByIndex.Add(EditSet[I], StartTransforms[I]);
+		}
+	}
+	TArray<int32> Members;
+	Members.Add(PrimaryIndex);
+	const int32 Group = Parts[PrimaryIndex].SymmetryGroup;
+	if (bLinkSymmetryEdits && Group != INDEX_NONE)
+	{
+		for (int32 I = 0; I < Parts.Num(); ++I)
+		{
+			if (I != PrimaryIndex && Parts[I].SymmetryGroup == Group
+				&& StartByIndex.Contains(I))
+			{
+				Members.Add(I);
+			}
+		}
+	}
+	for (const int32 Member : Members)
+	{
+		const FTransform* MemberStart = StartByIndex.Find(Member);
+		if (!MemberStart)
+		{
+			continue;
+		}
+		const FVector MemberDelta = Member == PrimaryIndex
+			? DeltaLocationCm
+			: MapSymmetryDeltaLocation(PrimaryIndex, Member, DeltaLocationCm);
+		const FQuat MemberRot = Member == PrimaryIndex
+			? DeltaRotationCraft
+			: MapSymmetryDeltaRotation(PrimaryIndex, Member, DeltaRotationCraft);
+		const FVector Pivot = MemberStart->GetLocation();
+		TArray<int32> Subtree;
+		CosmVabGraph::CollectSubtree(Parts, Member, Subtree);
+		for (const int32 Index : Subtree)
+		{
+			const FTransform* Start = StartByIndex.Find(Index);
+			if (!Start)
+			{
+				continue;
+			}
+			FTransform NewTransform = *Start;
+			NewTransform.SetLocation(Pivot + MemberDelta
+				+ MemberRot.RotateVector(Start->GetLocation() - Pivot));
+			NewTransform.SetRotation(
+				(MemberRot * Start->GetRotation()).GetNormalized());
+			Parts[Index].Transform = NewTransform;
+		}
+	}
+}
+
+bool UCosmVabSubsystem::ApplySelectedTransformDelta(
+	const FVector& DeltaLocationCm, const FRotator& DeltaRotationDeg)
+{
+	if (!Parts.IsValidIndex(SelectedIndex) || bLaunching
+		|| DeltaLocationCm.ContainsNaN()
+		|| !FMath::IsFinite(DeltaRotationDeg.Pitch)
+		|| !FMath::IsFinite(DeltaRotationDeg.Yaw)
+		|| !FMath::IsFinite(DeltaRotationDeg.Roll))
+	{
+		return false;
+	}
+	const bool bNoLoc = DeltaLocationCm.IsNearlyZero(1.0e-6);
+	const bool bNoRot = FMath::Abs(DeltaRotationDeg.Pitch) < 1.0e-6
+		&& FMath::Abs(DeltaRotationDeg.Yaw) < 1.0e-6
+		&& FMath::Abs(DeltaRotationDeg.Roll) < 1.0e-6;
+	if (bNoLoc && bNoRot)
+	{
+		return true;
+	}
+	TArray<int32> EditSet;
+	CollectEditSubtree(SelectedIndex, EditSet);
+	if (EditSet.IsEmpty())
+	{
+		return false;
+	}
+	TArray<FTransform> Starts;
+	Starts.Reserve(EditSet.Num());
+	for (const int32 Index : EditSet)
+	{
+		Starts.Add(Parts[Index].Transform);
+	}
+	PushUndo();
+	ApplyEditTransforms(SelectedIndex, EditSet, Starts,
+		DeltaLocationCm, DeltaRotationDeg.Quaternion());
 	RefreshCraft();
+	return true;
+}
+
+double UCosmVabSubsystem::GetSelectedTransformField(ECosmVabTransformField Field) const
+{
+	if (!Parts.IsValidIndex(SelectedIndex))
+	{
+		return 0.0;
+	}
+	const FTransform& Transform = Parts[SelectedIndex].Transform;
+	const FVector Loc = Transform.GetLocation();
+	const FRotator Rot = Transform.Rotator();
+	switch (Field)
+	{
+	case ECosmVabTransformField::LocationX: return Loc.X;
+	case ECosmVabTransformField::LocationY: return Loc.Y;
+	case ECosmVabTransformField::LocationZ: return Loc.Z;
+	case ECosmVabTransformField::Pitch: return FRotator::NormalizeAxis(Rot.Pitch);
+	case ECosmVabTransformField::Yaw: return FRotator::NormalizeAxis(Rot.Yaw);
+	case ECosmVabTransformField::Roll: return FRotator::NormalizeAxis(Rot.Roll);
+	default: return 0.0;
+	}
+}
+
+FString UCosmVabSubsystem::GetTransformFieldText(ECosmVabTransformField Field) const
+{
+	if (!Parts.IsValidIndex(SelectedIndex))
+	{
+		return TEXT("-");
+	}
+	const double Value = GetSelectedTransformField(Field);
+	const bool bLocation = Field == ECosmVabTransformField::LocationX
+		|| Field == ECosmVabTransformField::LocationY
+		|| Field == ECosmVabTransformField::LocationZ;
+	return bLocation
+		? FString::Printf(TEXT("%.2f"), Value)
+		: FString::Printf(TEXT("%.1f"), Value);
+}
+
+bool UCosmVabSubsystem::SetSelectedTransformField(
+	ECosmVabTransformField Field, double Value)
+{
+	if (!Parts.IsValidIndex(SelectedIndex) || bLaunching)
+	{
+		Notify(TEXT("Select a placed part before editing Transform."), true);
+		return false;
+	}
+	if (!FMath::IsFinite(Value))
+	{
+		Notify(TEXT("Transform value must be finite."), true);
+		return false;
+	}
+	const bool bLocation = Field == ECosmVabTransformField::LocationX
+		|| Field == ECosmVabTransformField::LocationY
+		|| Field == ECosmVabTransformField::LocationZ;
+	if (bLocation && FMath::Abs(Value) > 50000.0)
+	{
+		Notify(TEXT("Location must stay within +/-500 m of the craft origin."), true);
+		return false;
+	}
+	if (!bLocation && FMath::Abs(Value) > 3600.0)
+	{
+		Notify(TEXT("Rotation must stay within +/-3600 degrees."), true);
+		return false;
+	}
+	const FVector OldLoc = Parts[SelectedIndex].Transform.GetLocation();
+	FRotator DeltaRot(0.0, 0.0, 0.0);
+	FVector DeltaLoc = FVector::ZeroVector;
+	if (bLocation)
+	{
+		FVector NewLoc = OldLoc;
+		if (Field == ECosmVabTransformField::LocationX) { NewLoc.X = Value; }
+		else if (Field == ECosmVabTransformField::LocationY) { NewLoc.Y = Value; }
+		else { NewLoc.Z = Value; }
+		DeltaLoc = NewLoc - OldLoc;
+	}
+	else
+	{
+		const double Current = GetSelectedTransformField(Field);
+		const double Delta = Value - Current;
+		if (Field == ECosmVabTransformField::Pitch) { DeltaRot.Pitch = Delta; }
+		else if (Field == ECosmVabTransformField::Yaw) { DeltaRot.Yaw = Delta; }
+		else { DeltaRot.Roll = Delta; }
+	}
+	return ApplySelectedTransformDelta(DeltaLoc, DeltaRot);
+}
+
+FString UCosmVabSubsystem::GetTransformLinkSummary() const
+{
+	if (!bLinkSymmetryEdits)
+	{
+		return TEXT("LINK OFF: numeric edits touch the selected part only");
+	}
+	if (Parts.IsValidIndex(SelectedIndex)
+		&& Parts[SelectedIndex].SymmetryGroup != INDEX_NONE)
+	{
+		return TEXT("LINK ON: symmetry group moves/rotates together");
+	}
+	return TEXT("LINK ON: select a symmetry member to edit its group");
 }
 
 void UCosmVabSubsystem::AutoStage()
@@ -2012,7 +2370,7 @@ void UCosmVabSubsystem::BeginCatalogDrag()
 		Ghost->SetVisibility(false);
 		UMaterialInstanceDynamic* MID = CosmVesselVisuals::CreateStyleMaterial(
 			Ghost, CosmVesselVisuals::EStyle::Emissive,
-			FLinearColor(0.15f, 0.95f, 0.55f, 1.0f));
+			CosmVesselVisuals::GetArtColorToken(TEXT("Signal.GhostAttach")));
 		if (MID)
 		{
 			Ghost->SetMaterial(0, MID);
@@ -2061,17 +2419,17 @@ void UCosmVabSubsystem::UpdateGhostPreview(const FCosmVabDropTarget& Target)
 	FLinearColor Color;
 	if (Target.bAttach)
 	{
-		Color = FLinearColor(0.12f, 0.95f, 0.52f, 1.0f);
+		Color = CosmVesselVisuals::GetArtColorToken(TEXT("Signal.GhostAttach"));
 		GhostState = TEXT("attach");
 	}
 	else if (Target.bValid)
 	{
-		Color = FLinearColor(1.0f, 0.62f, 0.10f, 1.0f);
+		Color = CosmVesselVisuals::GetArtColorToken(TEXT("Signal.GhostFree"));
 		GhostState = TEXT("free");
 	}
 	else
 	{
-		Color = FLinearColor(1.0f, 0.14f, 0.10f, 1.0f);
+		Color = CosmVesselVisuals::GetArtColorToken(TEXT("Signal.GhostInvalid"));
 		GhostState = TEXT("invalid");
 	}
 	LastGhostColor = Color;
@@ -2928,7 +3286,7 @@ int32 UCosmVabSubsystem::AddSymmetricParts(
 	for (int32 Index = 0; Index < Transforms.Num(); ++Index)
 	{
 		AddPart(Child, Transforms[Index], Stage, ParentIndex, Side,
-			Group, Index, Transforms.Num());
+			Group, Index, Transforms.Num(), SymmetryMode);
 	}
 	return Parts.Num() - 1;
 }
@@ -3401,13 +3759,13 @@ void UCosmVabSubsystem::EnsureHighlightComponents()
 	{
 		if (IsValid(SelectionHighlightMesh)) { SelectionHighlightMesh->DestroyComponent(); }
 		SelectionHighlightMesh = NewObject<UStaticMeshComponent>(Hangar);
-		Configure(SelectionHighlightMesh, FLinearColor(1.0f, 0.85f, 0.18f, 1.0f));
+		Configure(SelectionHighlightMesh, CosmVesselVisuals::GetArtColorToken(TEXT("Signal.Select")));
 	}
 	if (!IsOnRoot(HoverHighlightMesh))
 	{
 		if (IsValid(HoverHighlightMesh)) { HoverHighlightMesh->DestroyComponent(); }
 		HoverHighlightMesh = NewObject<UStaticMeshComponent>(Hangar);
-		Configure(HoverHighlightMesh, FLinearColor(0.20f, 0.78f, 1.0f, 1.0f));
+		Configure(HoverHighlightMesh, CosmVesselVisuals::GetArtColorToken(TEXT("Signal.Hover")));
 	}
 }
 
@@ -3539,7 +3897,7 @@ void UCosmVabSubsystem::UpdateVisualHighlights()
 			Transform.SetScale3D(Transform.GetScale3D() * 1.02);
 			UStaticMeshComponent* Component = EnsureOverlayComponent(
 				SymmetryHighlightMeshes, UsedSymmetry++,
-				FLinearColor(0.18f, 0.92f, 0.62f, 1.0f));
+				CosmVesselVisuals::GetArtColorToken(TEXT("Signal.Symmetry")));
 			if (!Component)
 			{
 				break;
@@ -3609,7 +3967,7 @@ void UCosmVabSubsystem::UpdateNodeMarkers()
 	{
 		UStaticMeshComponent* Component = EnsureOverlayComponent(
 			NodeMarkerMeshes, UsedMarkers++,
-			FLinearColor(0.25f, 1.0f, 0.42f, 1.0f));
+			CosmVesselVisuals::GetArtColorToken(TEXT("Signal.Node")));
 		if (!Component)
 		{
 			break;
@@ -4058,6 +4416,7 @@ void UCosmVabSubsystem::SaveCraft()
 		O->SetNumberField(TEXT("sym_group"), P.SymmetryGroup);
 		O->SetNumberField(TEXT("sym_index"), P.SymmetryIndex);
 		O->SetNumberField(TEXT("sym_count"), P.SymmetryCount);
+		O->SetNumberField(TEXT("sym_mode"), static_cast<int32>(P.SymmetryMode));
 		O->SetNumberField(TEXT("release_order"), P.ReleaseOrder);
 		O->SetNumberField(TEXT("action_stage"), P.ActionStage);
 
@@ -4246,6 +4605,10 @@ bool UCosmVabSubsystem::LoadCraftFile(const FString& Path, bool bUseSavedName)
 			O->GetNumberField(TEXT("sym_index")));
 		P.SymmetryCount = FMath::Max(
 			static_cast<int32>(O->GetNumberField(TEXT("sym_count"))), 1);
+		P.SymmetryMode = O->HasField(TEXT("sym_mode"))
+			? static_cast<ECosmVabSymmetryMode>(FMath::Clamp(
+				static_cast<int32>(O->GetNumberField(TEXT("sym_mode"))), 0, 2))
+			: ECosmVabSymmetryMode::Radial;
 		P.ReleaseOrder = O->HasField(TEXT("release_order"))
 			? static_cast<int32>(O->GetNumberField(TEXT("release_order")))
 			: INDEX_NONE;
@@ -4886,7 +5249,7 @@ bool UCosmVabSubsystem::TryBeginGizmoDrag()
 	bGizmoDetached = false;
 	bGizmoUndoPushed = false;
 	GizmoSubtree.Reset();
-	CosmVabGraph::CollectSubtree(Parts, SelectedIndex, GizmoSubtree);
+	CollectEditSubtree(SelectedIndex, GizmoSubtree);
 	GizmoStartTransforms.Reset();
 	for (const int32 Index : GizmoSubtree)
 	{
@@ -4907,18 +5270,8 @@ void UCosmVabSubsystem::ApplyGizmoTranslation(double Cm)
 	}
 	bDragTransformCurrent = true;
 	const FVector Delta = GizmoAxisLocal * Cm;
-	for (int32 Index = 0; Index < GizmoSubtree.Num(); ++Index)
-	{
-		const int32 PartIndex = GizmoSubtree[Index];
-		if (!Parts.IsValidIndex(PartIndex)
-			|| !GizmoStartTransforms.IsValidIndex(Index))
-		{
-			continue;
-		}
-		FTransform Transform = GizmoStartTransforms[Index];
-		Transform.SetLocation(Transform.GetLocation() + Delta);
-		Parts[PartIndex].Transform = Transform;
-	}
+	ApplyEditTransforms(SelectedIndex, GizmoSubtree, GizmoStartTransforms,
+		Delta, FQuat::Identity);
 
 	bGizmoSnapped = false;
 	GizmoSnapParent = INDEX_NONE;
@@ -4929,14 +5282,8 @@ void UCosmVabSubsystem::ApplyGizmoTranslation(double Cm)
 		ECosmVabAttach Attach = ECosmVabAttach::Root;
 		if (FindGizmoSnap(Adjustment, ParentIndex, Attach, GizmoSubtree))
 		{
-			for (const int32 PartIndex : GizmoSubtree)
-			{
-				if (Parts.IsValidIndex(PartIndex))
-				{
-					Parts[PartIndex].Transform.SetLocation(
-						Parts[PartIndex].Transform.GetLocation() + Adjustment);
-				}
-			}
+			ApplyEditTransforms(SelectedIndex, GizmoSubtree, GizmoStartTransforms,
+				Delta + Adjustment, FQuat::Identity);
 			GizmoSnapParent = ParentIndex;
 			GizmoSnapAttach = Attach;
 			bGizmoSnapped = true;
@@ -4957,15 +5304,8 @@ void UCosmVabSubsystem::ApplyGizmoTranslation(double Cm)
 			const FVector GridAdjustment = Snapped - Center;
 			if (!GridAdjustment.IsNearlyZero(0.1))
 			{
-				for (const int32 PartIndex : GizmoSubtree)
-				{
-					if (Parts.IsValidIndex(PartIndex))
-					{
-						Parts[PartIndex].Transform.SetLocation(
-							Parts[PartIndex].Transform.GetLocation()
-							+ GridAdjustment);
-					}
-				}
+				ApplyEditTransforms(SelectedIndex, GizmoSubtree, GizmoStartTransforms,
+					Delta + GridAdjustment, FQuat::Identity);
 			}
 			GizmoSnapPoint = Snapped;
 		}
@@ -4982,23 +5322,8 @@ void UCosmVabSubsystem::ApplyGizmoYaw(double DeltaDeg)
 	}
 	bDragTransformCurrent = true;
 	const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(DeltaDeg));
-	for (int32 Index = 0; Index < GizmoSubtree.Num(); ++Index)
-	{
-		const int32 PartIndex = GizmoSubtree[Index];
-		if (!Parts.IsValidIndex(PartIndex)
-			|| !GizmoStartTransforms.IsValidIndex(Index))
-		{
-			continue;
-		}
-		FTransform Transform = GizmoStartTransforms[Index];
-		const FVector Relative =
-			Transform.GetLocation() - GizmoStartCenter;
-		Transform.SetLocation(
-			GizmoStartCenter + Rotation.RotateVector(Relative));
-		Transform.SetRotation(
-			(Rotation * Transform.GetRotation()).GetNormalized());
-		Parts[PartIndex].Transform = Transform;
-	}
+	ApplyEditTransforms(SelectedIndex, GizmoSubtree, GizmoStartTransforms,
+		FVector::ZeroVector, Rotation);
 	GizmoAppliedYawDeg = DeltaDeg;
 	bGizmoSnapped = false;
 	UpdatePreviewTransforms();

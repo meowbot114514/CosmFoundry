@@ -270,6 +270,44 @@ TSharedRef<SWidget> SCosmVabScreen::MakePartRow(UPartDefinition* Part)
 		];
 }
 
+TSharedRef<SWidget> SCosmVabScreen::MakeTransformField(
+	const FString& Label, ECosmVabTransformField Field)
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(1.0f, 0.0f)
+		[
+			MakeLabel(Label, 8, true, TextDim)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f)
+		[
+			SNew(SEditableTextBox)
+			.Text_Lambda([this, Field]()
+			{
+				return FText::FromString(
+					Vab ? Vab->GetTransformFieldText(Field) : FString(TEXT("-")));
+			})
+			.OnTextCommitted_Lambda([this, Field](
+				const FText& Text, ETextCommit::Type CommitType)
+			{
+				if (!Vab || CommitType == ETextCommit::OnCleared)
+				{
+					return;
+				}
+				const FString Raw = Text.ToString().TrimStartAndEnd();
+				double Value = 0.0;
+				if (!Raw.IsEmpty() && LexTryParseString(Value, *Raw))
+				{
+					Vab->SetSelectedTransformField(Field, Value);
+				}
+				else
+				{
+					Vab->Notify(TEXT("Transform field expects a finite number."), true);
+				}
+			})
+			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+		];
+}
+
 TSharedRef<SWidget> SCosmVabScreen::MakeSiteButton(int32 Index)
 {
 	return SNew(SButton)
@@ -480,6 +518,52 @@ TSharedRef<SWidget> SCosmVabScreen::BuildInspectorPanel()
 	[
 		MakeLabel(TEXT("Drag a placed part to move it with the mouse. Axis handles constrain the move; release near a node to attach."),
 			8, false, TextDim)
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 6, 0, 3))
+	[
+		MakeLabel(TEXT("TRANSFORM  (craft local cm / deg)"), 11, true, FLinearColor(0.55f, 0.85f, 1.0f))
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 2))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[ MakeTransformField(TEXT("X"), ECosmVabTransformField::LocationX) ]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[ MakeTransformField(TEXT("Y"), ECosmVabTransformField::LocationY) ]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[ MakeTransformField(TEXT("Z"), ECosmVabTransformField::LocationZ) ]
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 2))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[ MakeTransformField(TEXT("P"), ECosmVabTransformField::Pitch) ]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[ MakeTransformField(TEXT("Y"), ECosmVabTransformField::Yaw) ]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+		[ MakeTransformField(TEXT("R"), ECosmVabTransformField::Roll) ]
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 4))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+		[
+			MakeButton(TEXT("LINK"), [this]()
+			{
+				if (Vab) { Vab->ToggleSymmetryLink(); }
+			}, FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 8)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(3.0f, 0.0f)
+		[
+			MakeLabelLambda([this]()
+			{
+				return Vab ? Vab->GetTransformLinkSummary() : FString();
+			}, 8, false, TextDim)
+		]
 	];
 
 	Box->AddSlot().AutoHeight().Padding(FMargin(0, 6, 0, 3))

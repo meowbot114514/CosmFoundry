@@ -17,6 +17,7 @@
 | ASM-A09 | `CosmFoundry.Vab.LargeCraftPreview` | 万件旧配方推断、深链校验、真实机库射线拾取、删除/撤销、脱离件排除；P0 增加细节批（10k × 2 带）与选中高亮/节点标记断言 | PASS（2026-12-24，Win64 Editor，10k 构建/统计约 47.5 ms） |
 | ASM-A10 | `CosmFoundry.Rendered.VabEditor` | 真实游戏机库中通过屏幕落件、对称放置、释放序列重排，验证增件和相机变化后的挂点投影；P0 增加 Ghost attach/free/invalid 三态、选中高亮与截图 | PASS（2026-12-24，Win64 1280×720 离屏渲染；截图 `Saved/Screenshots/VabEditor_P0_20261224.png`） |
 | ASM-A11 | `CosmFoundry.Part.VisualComposer` | `CosmVesselVisuals`：全目录部件基础/细节层非空、有限尺度、角色色板与 `Visual.Tint` 优先级、pivot 基础变换、自定义 Mesh 仅基础层、重点部件细节层数、材质风格与 ISM 回退 | PASS（2026-12-24，Win64 Editor） |
+| ASM-A12 | `CosmFoundry.Vab.TransformPanel` | VAB 数值 Transform：craft-local X/Y/Z cm 与 Pitch/Yaw/Roll 显示/提交、根件子树移动、Undo、MirrorX 平移/旋转镜像映射、Radial 四向平移映射、对称组 Linked Stage/Delete、LINK 关闭单件编辑、NaN/越界拒绝；`ART_DIRECTION` EStyle Token/MaterialId/色板查询 | PASS（2026-12-24，Win64 Editor） |
 
 ### ASM-A04 细节
 
@@ -47,7 +48,8 @@
 - ASM-A08 把 10,000 个部件交错分配到四级，每级 2,500 件。第一级有多个同级分离器，第二级生成批次残骸，第三级生成另一艘子船。逐次核对母船部件数、燃料归属、子级硬件及速度，并逐件核对残骸位姿。每次分离单独记录耗时。
 - `CosmFoundry.Baseline.AssemblyLaunch` 通过实际 VAB 发射、点火、分级与入轨入口检查默认船。万件用例在无渲染测试世界中测量装配和分离耗时，画面帧率需在渲染运行中测量。
 - `Scripts/Test/RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered.VabEditor` 从游戏视口把油箱落在船体上方的空闲挂点，验证占用更新，检查一对镜像翼和三个相隔 120° 的径向部件，再旋转、拉近视角并检查挂点的新屏幕坐标。测试经由机库公共操作驱动编辑，Slate 鼠标按住、拖动与松手见手工用例。P0 在目录拖拽中额外核对 Ghost 三态颜色/可见性与节点标记，并在退出前把固定相机截图写到 `Saved/Screenshots/VabEditor_P0_20261224.png`。
-- `CosmFoundry.Part.VisualComposer` 遍历目录全部部件验证 `CosmVesselVisuals::ComposePartLayers`：每件至少基础层、所有网格/变换/尺度有限、重点部件细节层数（贮箱 3/发动机 3/指令舱 4/分离器 3/整流罩 2/伞 2/太阳翼 3/电池 2/机翼 2），`Visual.Tint` 覆盖角色色板、pivot 修正、自定义 Mesh 不叠加细节，以及 emissive 单组件模板与 ISM lit 回退。
+- `CosmFoundry.Part.VisualComposer` 遍历目录全部部件验证 `CosmVesselVisuals::ComposePartLayers`：每件至少基础层、所有网格/变换/尺度有限、重点部件细节层数（贮箱 3/发动机 3/指令舱 4/分离器 3/整流罩 2/伞 2/太阳翼 3/电池 2/机翼 2），`Visual.Tint` 覆盖角色色板、pivot 修正、自定义 Mesh 不叠加细节，以及 emissive 单组件模板与 ISM lit 回退；同时验证全部 9 个 `EStyle` 的 `Cosm.Surface.*`/`Cosm.Signal.Emissive` Token、`M_Cosm_*` MaterialId 与 `GetArtColorToken` 的 sRGB 线性值和未知回退。
+- `CosmFoundry.Vab.TransformPanel` 用手动构建的 9 件样本（根贮箱、MirrorX 对称翼及其子树、四向 Radial 组）验证：`GetTransformFieldText`/`SetSelectedTransformField` 精确更新根子树与 Undo；MirrorX 成员 X 增量镜像到 peer（`FinB`/子件反向移动），Yaw +30° 镜像为 peer -30° 且中心不动；Radial 成员 +X 20 cm 映射为四向 +X/+Y/-X/-Y 20 cm；`MoveSelectedStage` 与 `DeleteSelected` 跟随 LINK 开关；LINK 关闭时仅移动选中子树；NaN 与 >±500 m 输入被拒绝且不改变 transform。
 
 ## 2. 手工验收
 
@@ -66,6 +68,7 @@
 | ASM-M11 | 释放顺序拖拽 | 把上分离器芯片拖到下分离器前 | 阶段卡/统计级分配随之改变 |
 | ASM-M12 | 接地与灯光 | 进入机库、LAUNCH | 基座/apron 与地表贴合；平台下降时火箭随平台下降；顶灯和灯带可见 |
 | ASM-M13 | 视觉反馈 P0 | 放置贮箱/发动机/指令舱等；选中、悬停、对称组；拖拽目录部件到节点/空处/越界 | 部件可见程序化细节与角色色板；选中高亮+空闲节点标记；Ghost 绿(attach)/黄(free)/红(invalid 且隐藏)，亮灭符合状态 |
+| ASM-M14 | 数值 Transform P1 | 选中部件，在 Inspector 输入 X/Y/Z (cm) 或 P/Y/R (°) 后回车；切换 LINK；对对称成员修改/删除/分级；尝试非法/NaN/超范围值 | 位置/角度精确更新；选中子树跟随；镜像/径向对称成员按组映射；LINK OFF 只改单件；一次提交一次 Undo；非法值提示且不变更 |
 
 ## 3. 缺口
 

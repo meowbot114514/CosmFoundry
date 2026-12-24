@@ -123,6 +123,16 @@ public:
 	void AutoStage();
 	void CancelPending();
 
+	// ---- numeric transform / linked symmetry ----------------------------
+	double GetSelectedTransformField(ECosmVabTransformField Field) const;
+	FString GetTransformFieldText(ECosmVabTransformField Field) const;
+	bool SetSelectedTransformField(ECosmVabTransformField Field, double Value);
+	bool ApplySelectedTransformDelta(
+		const FVector& DeltaLocationCm, const FRotator& DeltaRotationDeg);
+	void ToggleSymmetryLink() { bLinkSymmetryEdits = !bLinkSymmetryEdits; }
+	bool IsSymmetryLinkEnabled() const { return bLinkSymmetryEdits; }
+	FString GetTransformLinkSummary() const;
+
 	// ---- release sequence ----------------------------------------------
 	const TArray<FCosmVabReleaseEvent>& GetReleaseEvents() const { return ReleaseEvents; }
 	/** Move a release event to a new slot, then rebuild stages. */
@@ -220,6 +230,7 @@ public:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FCosmVabLargeCraftPreviewTest;
+	friend class FCosmVabTransformPanelTest;
 	friend class FCosmVabEditorPlayTest;
 #endif
 	// ---- owned runtime objects ----------------------------------------
@@ -271,6 +282,17 @@ private:
 	void UpdateVisualHighlights();
 	void UpdateNodeMarkers();
 	void HideVisualHighlights();
+	void CollectEditSubtree(int32 PrimaryIndex, TArray<int32>& OutIndices) const;
+	void ApplyEditTransforms(
+		int32 PrimaryIndex,
+		const TArray<int32>& EditSet,
+		const TArray<FTransform>& StartTransforms,
+		const FVector& DeltaLocationCm,
+		const FQuat& DeltaRotationCraft);
+	FVector MapSymmetryDeltaLocation(
+		int32 PrimaryIndex, int32 PeerIndex, const FVector& CraftDelta) const;
+	FQuat MapSymmetryDeltaRotation(
+		int32 PrimaryIndex, int32 PeerIndex, const FQuat& CraftDelta) const;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> DetailMeshComponents;
@@ -457,6 +479,7 @@ private:
 	bool bGizmoDetached = false;
 	bool bGizmoUndoPushed = false;
 	bool bSnapEnabled = true;
+	bool bLinkSymmetryEdits = true;
 	FVector2D GizmoStartMouse = FVector2D::ZeroVector;
 	FVector GizmoStartCenter = FVector::ZeroVector;
 	FVector GizmoAxisLocal = FVector::ZeroVector;
@@ -488,7 +511,8 @@ private:
 	void AddPart(
 		UPartDefinition* Part, const FTransform& Transform, int32 Stage,
 		int32 Parent, ECosmVabAttach Attach, int32 SymmetryGroup,
-		int32 SymmetryIndex, int32 InSymmetryCount);
+		int32 SymmetryIndex, int32 InSymmetryCount,
+		ECosmVabSymmetryMode InSymmetryMode = ECosmVabSymmetryMode::Radial);
 	void FinishLaunch();
 	FString CraftFilePath() const;
 	bool LoadCraftFile(const FString& Path, bool bUseSavedName);
