@@ -134,6 +134,18 @@ struct FCosmPartPhysicsSpec
 		return CollisionProxyExtentM.IsNearlyZero() ? SizeM * 0.5 : CollisionProxyExtentM;
 	}
 
+	/** Coulomb static friction against terrain for this part's collision proxy. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	double ContactFrictionStatic = 0.8;
+
+	/** Coulomb dynamic friction against terrain for this part's collision proxy. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	double ContactFrictionDynamic = 0.8;
+
+	/** Restitution of this part's collision proxy (used by hard contact paths). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	double ContactRestitution = 0.0;
+
 	/** Inertia diagonal about the centre of mass; a solid box when unset. */
 	FVector GetInertiaDiagKgM2() const
 	{

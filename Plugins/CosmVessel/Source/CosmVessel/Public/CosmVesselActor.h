@@ -296,6 +296,12 @@ public:
 	int32 GetActiveLegCount() const { return ActiveLegCount; }
 	/** Leg tip positions in vessel space; empty when the hull has no gear. */
 	const TArray<FVector>& GetLegTipsLocalM() const { return LegTipLocalM; }
+	/** Lower-hull support points derived from the active parts' collision proxies. */
+	const TArray<FVector>& GetHullContactPointsLocalM() const { return HullContactPointsLocalM; }
+	FCosmContactMaterial GetHullContactMaterial() const { return HullContactMaterial; }
+	FCosmContactMaterial GetLegContactMaterial() const { return LegContactMaterial; }
+	/** Active contact points in the last S25 contact step (1 for legacy plane). */
+	int32 GetLastContactPointCount() const { return LastContactPointCount; }
 	/** Forces the last integration step applied, per part and source. */
 	const CosmStructure::FCosmAppliedStepLoads& GetAppliedStepLoads() const { return LastAppliedStepLoads; }
 	/** The step's authoritative force ledger, in vessel-local metres and newtons. */
@@ -874,6 +880,13 @@ protected:
 	/** Tip of every installed leg in vessel space, for multi-point contact. */
 	TArray<FVector> LegTipLocalM;
 	double BellyClearanceM = 0.0;
+	/** Lower-hull support points (part proxy corners) for multipoint terrain contact. */
+	TArray<FVector> HullContactCornersLocalM;
+	TArray<FVector> HullContactPointsLocalM;
+	double HullContactMarginM = 0.0;
+	FCosmContactMaterial HullContactMaterial;
+	FCosmContactMaterial LegContactMaterial;
+	int32 LastContactPointCount = 0;
 	struct FImpactSample
 	{
 		double Time;

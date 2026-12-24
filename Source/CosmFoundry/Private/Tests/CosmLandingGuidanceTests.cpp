@@ -2,6 +2,7 @@
 
 #include "CosmGameplayScenario.h"
 #include "CosmBodyRotation.h"
+#include "CosmContact.h"
 #include "CosmObserverPawn.h"
 #include "CosmosLightingRig.h"
 #include "Components/SkyLightComponent.h"
@@ -773,6 +774,62 @@ bool FCosmFourLegSupport::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmVesselHullContactMaterial, "CosmFoundry.Flight.Landing.HullContactMaterial", GameplayFlags)
+bool FCosmVesselHullContactMaterial::RunTest(const FString& Parameters)
+{
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("averaging hull and leg contact materials from the part proxies"), [this](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		auto* Craft = NewObject<UVesselDefinition>(&Ship);
+		auto& Pod = Craft->Parts.AddDefaulted_GetRef();
+		Pod.Part = CosmPartCatalog::CreatePart(Craft, FName(TEXT("pod_mk1")));
+		Pod.RelTransform = FTransform(FQuat::Identity, FVector::ZeroVector, Pod.Part->GetVisualScaleM());
+		Pod.Part->Physics.ContactFrictionStatic = 0.25;
+		Pod.Part->Physics.ContactFrictionDynamic = 0.36;
+		Pod.Part->Physics.ContactRestitution = 0.5;
+		auto& Leg = Craft->Parts.AddDefaulted_GetRef();
+		Leg.Part = CosmPartCatalog::CreatePart(Craft, FName(TEXT("landing_leg")));
+		Leg.RelTransform = FTransform(FQuat::Identity, FVector(80.0, 0.0, -40.0), Leg.Part->GetVisualScaleM());
+		Leg.Part->Physics.ContactFrictionStatic = 0.09;
+		Leg.Part->Physics.ContactFrictionDynamic = 0.16;
+		Leg.Part->Physics.ContactRestitution = 0.1;
+		Ship.ApplyCraftDefinition(Craft);
+
+		const FCosmContactMaterial Hull = Ship.GetHullContactMaterial();
+		const FCosmContactMaterial Legs = Ship.GetLegContactMaterial();
+		TestEqual(TEXT("Hull friction averages non-leg parts"), Hull.FrictionStatic, 0.25, 1.e-9);
+		TestEqual(TEXT("Hull dynamic friction comes from the hull parts"), Hull.FrictionDynamic, 0.36, 1.e-9);
+		TestEqual(TEXT("Hull restitution comes from the hull parts"), Hull.Restitution, 0.5, 1.e-9);
+		TestEqual(TEXT("Leg friction averages landing legs"), Legs.FrictionStatic, 0.09, 1.e-9);
+		TestEqual(TEXT("Leg dynamic friction comes from the legs"), Legs.FrictionDynamic, 0.16, 1.e-9);
+		TestEqual(TEXT("Leg restitution comes from the legs"), Legs.Restitution, 0.1, 1.e-9);
+		TestTrue(TEXT("Landing leg exposes its foot tip"), Ship.GetLegTipsLocalM().Num() == 1);
+		TestTrue(TEXT("Hull support points come from the pod collision proxy"),
+			Ship.GetHullContactPointsLocalM().Num() == 4);
+		for (const FVector& Point : Ship.GetHullContactPointsLocalM())
+		{
+			TestTrue(TEXT("Support corner sits on the pod proxy bottom"),
+				FMath::IsNearlyEqual(Point.Z, -0.85, 1.e-6)
+				&& FMath::Abs(Point.X) <= 0.85 + 1.e-6 && FMath::Abs(Point.Y) <= 0.85 + 1.e-6);
+		}
+
+		FCosmContactMaterial Terrain;
+		Terrain.FrictionStatic = 0.8;
+		Terrain.FrictionDynamic = 0.8;
+		Terrain.Restitution = 0.0;
+		const FCosmContactMaterial Mixed = CosmContact::CombineMaterials(Hull, Terrain);
+		TestEqual(TEXT("Part/terrain static friction uses the geometric mean"),
+			Mixed.FrictionStatic, FMath::Sqrt(0.25 * 0.8), 1.e-9);
+		TestEqual(TEXT("Part/terrain dynamic friction uses the geometric mean"),
+			Mixed.FrictionDynamic, FMath::Sqrt(0.36 * 0.8), 1.e-9);
+		TestEqual(TEXT("Conservative terrain keeps combined restitution zero"), Mixed.Restitution, 0.0, 1.e-9);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmPadStability, "CosmFoundry.Flight.Landing.PadStability", GameplayFlags)
 bool FCosmPadStability::RunTest(const FString& Parameters)
 {
@@ -838,6 +895,9 @@ bool FCosmPadStability::RunTest(const FString& Parameters)
 		{
 			Samples->FirstCm = Offset;
 			TestTrue(TEXT("The hull is still over the deck"), FVector2D(Offset.X, Offset.Y).Size() < 100.0);
+			TestTrue(TEXT("Hull exposes multipoint proxy support"), Ship.GetHullContactPointsLocalM().Num() >= 4);
+			TestTrue(TEXT("Several hull support points carry the contact load"),
+				Ship.GetLastContactPointCount() >= 4);
 		}
 		else { Samples->MaxStepCm = FMath::Max(Samples->MaxStepCm, FVector::Dist(Offset, Samples->PreviousCm)); }
 		Samples->PreviousCm = Offset;

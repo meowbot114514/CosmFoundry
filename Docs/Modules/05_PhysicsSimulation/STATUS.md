@@ -28,6 +28,7 @@
 - 恒星与行星参考系均支持点火后切回轨道滑行。双端转移窗口包含两端推进代价和近心点约束。两船对接和分离由飞船模块执行，实飞覆盖见[飞控验收](../07_FlightControl/TESTS.md)。
 - **整箭力矩操控 P0/P1**：`CosmAttitude` 纯函数（误差四元数/轴角/速率指令/力矩/积分）+ 5 项测试；SAS 目标姿态经控制器转成力矩，在 1/120 s 子步内与刚体一起积分。P1 用合成权限（100 rad/s²）保持原 35°/s 手感，`bTorqueAttitude` 可回退运动学路径；关 SAS 后不再残留角速度。[方案与状态](ATTITUDE_CONTROL.md)
 - **执行机构权限 P2（完成）**：`CosmActuators` 给出摆角/RCS/反作用轮逐轴上限、电力与推进剂门槛、轮动量饱和；发动机与指令舱带摆角/轮数据，HUD 显示 `AUTH`/`RW sat`。反作用轮按船体惯量定级（6 rad/s²、1 rad/s），角速度指令限制在轮可保持值的一半。`cosm.ActuatorAuthority` **默认 1（严格权限）**，`0` 是旧合成助力的回退开关；编辑器 150/150、玩法 50/50、渲染 4/4（[S3c 验证记录](../Verification/S3C_ACTUATOR_ROOT_CAUSE_2026-12-15.md)）。
+- **S28 地形接触 P0（多点船底 + 接触材质）**：`FCosmPartPhysicsSpec` 新增可选 `ContactFrictionStatic/ContactFrictionDynamic/ContactRestitution`（默认 0.8/0.8/0.0）；`AVessel` 按当前级非腿部件代理盒角点生成 4 个船底支撑点（`GetHullContactPointsLocalM`），S25 求解器逐点经 `FootSampler` 采样 PQS/甲板高度与真实地形法线并分摊总刚度/阻尼；摩擦与中心法向由 root 高度单锚点承担（避免细长箭体四无滑动接触点在同一流形内的横向指数不稳定）；着陆腿逐腿采样真实地形并使用腿部平均接触材质；`cosm.Contact.MultiPointHull` 默认 1，设 0 回退旧单点径向平面。PadStability 激活 5 个接触点、漂移 0.0018 cm；Landing 12/12（含 `HullContactMaterial` 材质代理测试）、Baseline 29/29、Editor 226/226、Flight 52/52、Rendered 8/8、VisualizationWindows 1/1、Monitor 3/3、ManualScale 1/1 与 AutoTransfer smoke 通过（含首轮全量 Flight 暴露的船腹 Contact 力台账合并修复）。设计/推进路线见 [S28 设计](../../Design/S28_TERRAIN_CONTACT_MATERIALS.md)，验证见 [S28 P0 验证](../Verification/TERRAIN_CONTACT_P0_2026-12-24.md)。
 
 ## 2. 进行中
 
@@ -44,6 +45,7 @@
 | 刚体玩法集成（T2） | 新增 6 项 PASS（真实 `AVessel` 固定步渲染/发射台共转/损伤时间窗/RCS 点冲量/旧档与坏档/交接+rebase+183 天滑行）；编辑器 223/223、Baseline+Flight 74/74、RenderedGame 3/3、ManualScale 1/1、三条回滚线 PASS（[T2 验证](../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md)） |
 | Warp policy 自动化 | 4/4 PASS（地面/大气/太空/再入保护） |
 | 自动转移 smoke | PASS（Dustmoon，phase 1） |
+| S28 地形接触 P0 | Landing 12/12（含 `HullContactMaterial` 材质代理测试）、Editor 226/226、Baseline 29/29、Flight 52/52、Rendered 8/8、VisualizationWindows 1/1、Monitor 3/3、ManualScale 1/1、smoke PASS；PadStability 5 个接触点 / 0.0018 cm 漂移；`LaunchPadCoRotation` `supportRows=1`；详见 [S28 P0 验证](../Verification/TERRAIN_CONTACT_P0_2026-12-24.md) |
 | 手工再入/着陆 | 可用；未做完整回归 |
 
 ## 3.1 性能回归（2026-12-09）
@@ -61,6 +63,7 @@
 4. **manual 积分确定性未声明**：不同帧率可能产生不同结果。
 5. **旧调试命令仍可 teleport**：自动转移主路径已清理，但全项目未完全禁止。
 6. **大 teleport 后的首次 rebase 仍可能有一帧不一致**：`SetNewWorldOrigin` 在焦点刚切换/传送的同一帧没有稳定移动新焦点；近地已用 10 km clearance 禁止 rebase，轨道 teleport 仍需继续收敛。
+7. **地形接触仍是代理近似**：S28 P0 用部件代理盒角点与单一中心摩擦锚点，尚未接入逐点/逐生物群系地面材质、恢复系数（软接触）或真实部件凸包–地形高度场刚体碰撞；残骸与地形碰撞尚未实现，见 [S28 设计](../../Design/S28_TERRAIN_CONTACT_MATERIALS.md) 的 P1/P2 路线。
 
 ## 5. 下一里程碑
 

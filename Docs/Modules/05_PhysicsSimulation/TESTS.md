@@ -12,7 +12,7 @@
 | SIM-A04 | `CosmFoundry.Orbital.SoiRerootMath` | 绝对→新 SOI 相对状态/双曲判定 | PASS |
 | SIM-A05 | `CosmFoundry.Sim.RailsManualHysteresis` | 模式切换阈值/滞回 | TODO |
 | SIM-A06 | `CosmFoundry.Sim.FiniteBurnDv` | 有限点火 Δv/时长/质量流率 | TODO |
-| SIM-A07 | `CosmFoundry.Sim.GroundContact` | 弹簧接触稳定/不穿地 | TODO |
+| SIM-A07 | `CosmFoundry.Sim.GroundContact` | 弹簧接触稳定/不穿地 | 已被 S28 P0 的 `CosmFoundry.Flight.Landing.{PadStability,FourLegSupport,TouchdownTakeoff,GuidedTouchdownTakeoff,SlopeSupport,CoastForecast,RepeatImpact,HardContact}` 覆盖 |
 | SIM-A08 | `CosmFoundry.Sim.Determinism` | 固定步长可重放 | TODO |
 | SIM-A09 | `CosmFoundry.Core.PlanetFrameAlignment` | 天体位置、SOI 锚点与行星 Actor 的同帧映射 | PASS |
 | SIM-A10 | `CosmFoundry.Performance.SOITransition` | 120/240/480 m/s 进入 Dustmoon SOI，重根与有限状态 | PASS |
@@ -23,6 +23,7 @@
 | SIM-A15 | `CosmFoundry.Orbital.EncounterWindow` | 比较固定机会与优化后的双端速度增量，独立传播交点，拒绝穿越排除半径的轨道。停泊轨道逃逸还检查渐近速度与能量 | PASS（2026-12-10，Win64 Editor） |
 | SIM-A16 | 刚体纯核心补洞（T1：`CosmFoundry.Vessel.FixedStepInterpolation`、`CosmFoundry.Contact.*`、`CosmFoundry.Multibody.*` 新增 10 项） | 固定步位姿插值、旋转表面接触/缓存重置/能量审计、球形铰/悬臂/反力账本/簇接触/休眠岛/断裂续步；详见 [T1 验证](../../Verification/T1_RIGID_BODY_CORE_TESTS_2026-12-24.md) | PASS（2026-12-24，编辑器 223/223） |
 | SIM-A17 | 刚体玩法集成（T2：`CosmFoundry.Flight.FixedStepRenderPose/LaunchPadCoRotation/DamageSustainedWindow/RCSImpulsePoint/DamagePersistenceOldSave/RailsRebase183` 新增 6 项） | 真实 `AVessel` 固定步渲染外推与帧率无关、旋转发射台共转/rebase、损伤时间窗、RCS 点冲量、旧档/坏档校验、100 次交接+rebase+183 天滑行；含 legacy 非零 COM 自由飞行速度校正；详见 [T2 验证](../../Verification/T2_RIGID_BODY_GAMEPLAY_2026-12-24.md) | PASS（2026-12-24，Baseline+Flight 74/74、编辑器 223/223、三条回滚线） |
+| SIM-A18 | S28 P0 多点船底接触与接触材质：`PadStability` 断言 `GetHullContactPointsLocalM().Num() >= 4` 与 `GetLastContactPointCount() >= 4`（实际 5 点激活），`HullContactMaterial` 验证部件静/动摩擦与恢复系数平均、代理盒角点（4 点）与地形材质几何平均组合，`FourLegSupport` 验证腿/腹接触材质不抢载，`LaunchPadCoRotation` 验证多点接触仍只记一条 `Contact` 台账；全 Landing 12 项 + Editor 226 + Baseline 29 + Flight 52 全量回归 | 部件接触材质（`ContactFrictionStatic/Dynamic/ContactRestitution`）+ 多点代理角点支撑/真实地形法线/中心摩擦锚点 + 船腹接触力台账按步合并 + `cosm.Contact.MultiPointHull` 回退；详见 [S28 P0 验证](../../Verification/TERRAIN_CONTACT_P0_2026-12-24.md) | PASS（2026-12-24，Win64 Editor + `-Game` + `-RenderedGame`） |
 
 用 `.\Scripts\Test\RunTests.cmd -TestFilter CosmFoundry.Orbital` 复跑轨道数值。飞行求解使用的分块质量、惯量、阻力和压心另有逐件对照与万件场景。[部件系统自动化](../03_PartSystem/TESTS.md)
 

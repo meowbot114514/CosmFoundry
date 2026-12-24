@@ -110,6 +110,174 @@ namespace
 		TEXT("Solver substeps per 1/120 s manual step (1..4); default 2 (240 Hz equivalent)."),
 		ECVF_Default);
 
+	/**
+	 * 1 = lower-hull support points sampled from the part collision proxies and
+	 * real terrain normals; 0 = legacy single radial belly plane.
+	 */
+	static TAutoConsoleVariable<int32> CVarContactMultiPointHull(
+		TEXT("cosm.Contact.MultiPointHull"), 1,
+		TEXT("Use multipoint hull contact sampled against the terrain normal when landing without legs."),
+		ECVF_Default);
+
+	/** Build lower-hull contact proxy corners and averaged part contact materials. */
+	void BuildHullContactCache(
+		const UVesselDefinition& Definition, int32 CurrentStage,
+		TArray<FVector>& OutCorners, FCosmContactMaterial& OutHull, FCosmContactMaterial& OutLegs)
+	{
+		OutCorners.Reset();
+		OutHull = FCosmContactMaterial();
+		OutLegs = FCosmContactMaterial();
+		OutCorners.Reserve(Definition.Parts.Num() * 4);
+		double HullFrictionStatic = 0.0, HullFrictionDynamic = 0.0, HullRestitution = 0.0;
+		double LegFrictionStatic = 0.0, LegFrictionDynamic = 0.0, LegRestitution = 0.0;
+		int32 HullParts = 0, LegParts = 0;
+		for (const FCosmVesselPartInstance& Instance : Definition.Parts)
+		{
+			const UPartDefinition* Part = Instance.Part;
+			if (!Part || Instance.Stage < CurrentStage)
+			{
+				continue;
+			}
+			const FCosmPartPhysicsSpec& Physics = Part->Physics;
+			if (Part->bLandingLeg)
+			{
+				++LegParts;
+				LegFrictionStatic += FMath::Max(Physics.ContactFrictionStatic, 0.0);
+				LegFrictionDynamic += FMath::Max(Physics.ContactFrictionDynamic, 0.0);
+				LegRestitution += FMath::Max(Physics.ContactRestitution, 0.0);
+				continue;
+			}
+			++HullParts;
+			HullFrictionStatic += FMath::Max(Physics.ContactFrictionStatic, 0.0);
+			HullFrictionDynamic += FMath::Max(Physics.ContactFrictionDynamic, 0.0);
+			HullRestitution += FMath::Max(Physics.ContactRestitution, 0.0);
+
+			// Oriented collision-proxy box corners in vessel-local metres.
+			const FVector Center = Instance.RelTransform.GetLocation() * 0.01;
+			const FQuat Rotation = Instance.RelTransform.GetRotation().GetNormalized();
+			const FVector AxisX = Rotation.GetAxisX();
+			const FVector AxisY = Rotation.GetAxisY();
+			const FVector AxisZ = Rotation.GetAxisZ();
+			const FVector Extent = Physics.GetProxyExtentM();
+			for (int32 SignX = -1; SignX <= 1; SignX += 2)
+			{
+				for (int32 SignY = -1; SignY <= 1; SignY += 2)
+				{
+					for (int32 SignZ = -1; SignZ <= 1; SignZ += 2)
+					{
+						OutCorners.Add(Center
+							+ AxisX * (Extent.X * SignX)
+							+ AxisY * (Extent.Y * SignY)
+							+ AxisZ * (Extent.Z * SignZ));
+					}
+				}
+			}
+		}
+		if (HullParts > 0)
+		{
+			OutHull.FrictionStatic = HullFrictionStatic / HullParts;
+			OutHull.FrictionDynamic = HullFrictionDynamic / HullParts;
+			OutHull.Restitution = HullRestitution / HullParts;
+		}
+		if (LegParts > 0)
+		{
+			OutLegs.FrictionStatic = LegFrictionStatic / LegParts;
+			OutLegs.FrictionDynamic = LegFrictionDynamic / LegParts;
+			OutLegs.Restitution = LegRestitution / LegParts;
+		}
+
+		if (OutCorners.IsEmpty())
+		{
+			OutCorners.Add(FVector::ZeroVector);
+		}
+	}
+
+	/**
+	 * Pick up to eight lower-hull support corners for the current terrain
+	 * normal (world Up): corners minimizing dot(corner, normal) over a narrow
+	 * cone around Up. The cone spans the hull footprint when upright and follows
+	 * the lower flank when tilted/lying, without pulling tall upper corners in.
+	 */
+	void SelectHullSupportPoints(
+		const TArray<FVector>& Corners, const FVector& NormalWorld, const FQuat& Attitude,
+		double MarginM, TArray<FVector>& OutPoints)
+	{
+		OutPoints.Reset();
+		if (Corners.IsEmpty())
+		{
+			return;
+		}
+		const FVector Normal = NormalWorld.GetSafeNormal();
+		// Keep the historical 0.5 m visual clearance margin: the contact plane
+		// sits MarginM below the collision proxy corners along the hull's local
+		// down axis (fixed in the vessel frame so attitude jitter cannot pump
+		// lateral contact motion).
+		const FVector MarginOffsetLocal(0.0, 0.0, -FMath::Max(MarginM, 0.0));
+		FVector T1 = FVector::CrossProduct(Normal, FVector::ForwardVector);
+		if (T1.SizeSquared() < 1.0e-6)
+		{
+			T1 = FVector::CrossProduct(Normal, FVector::RightVector);
+		}
+		T1.Normalize();
+		const FVector T2 = FVector::CrossProduct(Normal, T1).GetSafeNormal();
+		static const FVector2D ConeOffsets[] = {
+			FVector2D(0.22, 0.22),
+			FVector2D(0.22, -0.22),
+			FVector2D(-0.22, 0.22),
+			FVector2D(-0.22, -0.22)
+		};
+		constexpr int32 MaxHullContactPoints = 8;
+		for (const FVector2D& Offset : ConeOffsets)
+		{
+			if (OutPoints.Num() >= MaxHullContactPoints)
+			{
+				break;
+			}
+			const FVector DirectionWorld = (Normal + T1 * Offset.X + T2 * Offset.Y).GetSafeNormal();
+			const FVector DirectionLocal = Attitude.UnrotateVector(DirectionWorld);
+			int32 BestIndex = INDEX_NONE;
+			double BestScore = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index < Corners.Num(); ++Index)
+			{
+				const double Score = FVector::DotProduct(Corners[Index], DirectionLocal);
+				if (Score < BestScore)
+				{
+					BestScore = Score;
+					BestIndex = Index;
+				}
+			}
+			if (BestIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			const FVector Candidate = Corners[BestIndex] - MarginOffsetLocal;
+			bool bDuplicate = false;
+			for (const FVector& Existing : OutPoints)
+			{
+				if (FVector::DistSquared(Existing, Candidate) < FMath::Square(0.08))
+				{
+					bDuplicate = true;
+					break;
+				}
+			}
+			if (!bDuplicate)
+			{
+				OutPoints.Add(Candidate);
+			}
+		}
+		if (OutPoints.IsEmpty())
+		{
+			OutPoints.Add(Corners[0] - MarginOffsetLocal);
+		}
+		// Keep FeatureId -> corner mapping stable across frames for warm starts.
+		OutPoints.Sort([](const FVector& A, const FVector& B)
+		{
+			if (A.X != B.X) { return A.X < B.X; }
+			if (A.Y != B.Y) { return A.Y < B.Y; }
+			return A.Z < B.Z;
+		});
+	}
+
 	struct FVesselPerfMetrics
 	{
 		CosmPerf::FCosmPerfMetricHandle TickMs = CosmPerf::RegisterMetric(
@@ -1216,6 +1384,28 @@ void AVessel::RebuildRecoveryCache()
 	{
 		ChutePhase = CosmRecovery::ECosmChutePhase::Stowed;
 		ChutePhaseSec = 0.0;
+	}
+	if (VesselDefinition)
+	{
+		BuildHullContactCache(*VesselDefinition, CurrentStage,
+			HullContactCornersLocalM, HullContactMaterial, LegContactMaterial);
+		double LowestCornerZ = 0.0;
+		for (const FVector& Corner : HullContactCornersLocalM)
+		{
+			LowestCornerZ = FMath::Min(LowestCornerZ, Corner.Z);
+		}
+		HullContactMarginM = FMath::Max(0.0, GroundContactClearanceM + LowestCornerZ);
+		SelectHullSupportPoints(HullContactCornersLocalM, FVector::UpVector, FQuat::Identity,
+			0.0, HullContactPointsLocalM);
+	}
+	else
+	{
+		HullContactCornersLocalM.Reset();
+		HullContactPointsLocalM.Reset();
+		HullContactPointsLocalM.Add(FVector::ZeroVector);
+		HullContactMarginM = 0.0;
+		HullContactMaterial = FCosmContactMaterial();
+		LegContactMaterial = FCosmContactMaterial();
 	}
 }
 
@@ -2664,6 +2854,9 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// The pad support is an authored flight-root plane. Free feet are measured
 	// against the actual ground; the belly only contributes after it touches.
 	const bool bGear = bUseGroundContact && !bHasLaunchPadSupport && !LegTipLocalM.IsEmpty();
+	const bool bMultiPointHull = bUseGroundContact && !bHasLaunchPadSupport
+		&& CVarContactMultiPointHull.GetValueOnGameThread() != 0
+		&& !HullContactPointsLocalM.IsEmpty();
 	double GearReachM = 0.0;
 	if (bGear)
 	{
@@ -2751,6 +2944,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	const bool bUsedContactSolver = bUseGroundContact
 		&& CVarRigidBodySolver.GetValueOnGameThread() != 0
 		&& ComputeNearestContactGapM() <= ContactSolverActivationGapM;
+	LastContactPointCount = 0;
 
 	if (bUsedContactSolver)
 	{
@@ -2779,12 +2973,21 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 
 		const double DistStart = RelPosM.Size();
 		const FVector Up = DistStart > 1.0 ? RelPosM / DistStart : FVector::UpVector;
-		auto MakeSoftMaterial = [MassKg](double StiffnessAccelPerSec2, double DampingAccelPerSec)
+		auto MakeSoftMaterial = [MassKg](double StiffnessAccelPerSec2, double DampingAccelPerSec,
+			const FCosmContactMaterial& PartContacts)
 		{
-			FCosmContactMaterial Material;
-			Material.FrictionStatic = 0.8;
-			Material.FrictionDynamic = 0.8;
-			Material.Restitution = 0.0;
+			// Combine the part proxy's material with the default terrain
+			// material (rock/soil); per-biome layers can supply their own
+			// material later through the same combination rule.
+			FCosmContactMaterial Part;
+			Part.FrictionStatic = FMath::Max(PartContacts.FrictionStatic, 0.0);
+			Part.FrictionDynamic = FMath::Max(PartContacts.FrictionDynamic, 0.0);
+			Part.Restitution = FMath::Max(PartContacts.Restitution, 0.0);
+			FCosmContactMaterial Terrain;
+			Terrain.FrictionStatic = 0.8;
+			Terrain.FrictionDynamic = 0.8;
+			Terrain.Restitution = 0.0;
+			FCosmContactMaterial Material = CosmContact::CombineMaterials(Part, Terrain);
 			Material.StiffnessNPerM = MassKg * StiffnessAccelPerSec2;
 			Material.DampingNsPerM = MassKg * DampingAccelPerSec;
 			return Material;
@@ -2805,7 +3008,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			const double Share = 1.0 / static_cast<double>(LegTipLocalM.Num());
 			Legs.Material = MakeSoftMaterial(
 				SpringK * CosmRecovery::LegSpringScale(true) * Share,
-				SpringC * CosmRecovery::LegDampingScale(true) * Share);
+				SpringC * CosmRecovery::LegDampingScale(true) * Share,
+				LegContactMaterial);
 			Legs.Points.Reserve(LegTipLocalM.Num());
 			for (int32 FootIndex = 0; FootIndex < LegTipLocalM.Num(); ++FootIndex)
 			{
@@ -2815,6 +3019,55 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				Legs.Points.Add(Point);
 			}
 		}
+		if (bMultiPointHull)
+		{
+			// Lower-hull proxy corners sampled against the local terrain
+			// normal/height. Friction is solved once at the footprint centre
+			// anchor instead of redundantly at every corner: four simultaneous
+			// no-slip point constraints on a tall hull over-constrain the
+			// frictional system and let lateral velocity grow under the solver's
+			// single-pass normal/friction ordering.
+			const int32 PointCount = FMath::Min(HullContactPointsLocalM.Num(), 8);
+			const double Share = 1.0 / static_cast<double>(FMath::Max(PointCount + 1, 2));
+			const double PointMarginM = bGear ? 0.0 : HullContactMarginM;
+			FCosmContactManifold& Belly = Manifolds.AddDefaulted_GetRef();
+			Belly.BodyA = 0;
+			Belly.BodyB = INDEX_NONE;
+			Belly.Normal = Up;
+			Belly.PlaneOffset = GroundContactRadiusM;
+			Belly.StaticSurfaceAngularVelocity = BodyAngularVelocity;
+			Belly.Material = MakeSoftMaterial(SpringK * Share, SpringC * Share, HullContactMaterial);
+			Belly.Material.FrictionStatic = 0.0;
+			Belly.Material.FrictionDynamic = 0.0;
+			if (FootSampler) { Belly.SampleFloor = SampleLegFloor; }
+			Belly.Points.Reserve(PointCount);
+			for (int32 PointIndex = 0; PointIndex < PointCount; ++PointIndex)
+			{
+				const FVector PointLocal = HullContactPointsLocalM[PointIndex]
+					- FVector(0.0, 0.0, PointMarginM);
+				FCosmContactPoint Point;
+				Point.FeatureId = BellyFeatureId + PointIndex;
+				Point.PointLocalM = PointLocal;
+				Belly.Points.Add(Point);
+			}
+
+			// Friction/normal anchor kept at the reference root height (the
+			// legacy single-point contact location) so the frictional coupling
+			// stays above the centre of mass and remains dissipative; the
+			// distributed support corners above carry the contact torque.
+			FCosmContactManifold& FrictionAnchor = Manifolds.AddDefaulted_GetRef();
+			FrictionAnchor.BodyA = 0;
+			FrictionAnchor.BodyB = INDEX_NONE;
+			FrictionAnchor.Normal = Up;
+			FrictionAnchor.PlaneOffset = RestDist;
+			FrictionAnchor.StaticSurfaceAngularVelocity = BodyAngularVelocity;
+			FrictionAnchor.Material = MakeSoftMaterial(SpringK * Share, SpringC * Share, HullContactMaterial);
+			FCosmContactPoint AnchorPoint;
+			AnchorPoint.FeatureId = BellyFeatureId + PointCount;
+			AnchorPoint.PointLocalM = FVector::ZeroVector;
+			FrictionAnchor.Points.Add(AnchorPoint);
+		}
+		else
 		{
 			FCosmContactManifold& Belly = Manifolds.AddDefaulted_GetRef();
 			Belly.BodyA = 0;
@@ -2822,7 +3075,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			Belly.Normal = Up;
 			Belly.PlaneOffset = RestDist;
 			Belly.StaticSurfaceAngularVelocity = BodyAngularVelocity;
-			Belly.Material = MakeSoftMaterial(SpringK, SpringC);
+			// Launch-pad support / legacy single radial belly plane.
+			Belly.Material = MakeSoftMaterial(SpringK, SpringC, HullContactMaterial);
 			FCosmContactPoint Point;
 			Point.FeatureId = BellyFeatureId;
 			Point.PointLocalM = FVector::ZeroVector;
@@ -2859,6 +3113,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		ManualBodyState.CenterOfMassLocalM = LatestCenterLocalM;
 		ManualBodyState.InertiaLocalKgM2 = LatestInertiaLocal;
 		ManualBodyState.InverseInertiaLocalKgM2 = LatestInverseInertiaLocal;
+		LastContactPointCount = SolverResult.ActiveContactPoints;
 		CosmPerf::SetGauge(GetVesselPerfMetrics().ContactCount, SolverResult.ActiveContactPoints);
 		CosmPerf::SetGauge(GetVesselPerfMetrics().ConstraintRows, SolverResult.ActiveContactPoints * 3);
 		CosmPerf::SetGauge(GetVesselPerfMetrics().SolverIterations, SolverResult.VelocityIterations);
@@ -2897,14 +3152,17 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			}
 			if (const FCosmContactEvent* Chosen = BestGear ? BestGear : BestOther)
 			{
-				const FVector Hit = BestGear ? Chosen->PointWorldM - Chosen->Normal * Chosen->SeparationM
-					: Up * GroundContactRadiusM;
+				const FVector Hit = Chosen->PointWorldM - Chosen->Normal * Chosen->SeparationM;
 				ObserveContact(Hit, Chosen->BodyReferenceVelocityWorldMps,
 					Chosen->RelativeVelocityWorldMps);
 			}
 		}
 
 		int32 Offset = 0;
+		// Multi-point hull contact forces are summed into one hull-level row
+		// per step, matching the legacy single-plane ledger contract (the
+		// solver still carries the per-point force/torque into the body state).
+		FVector HullContactForceLocalN = FVector::ZeroVector;
 		for (int32 ManifoldIndex = 0; ManifoldIndex < Manifolds.Num(); ++ManifoldIndex)
 		{
 			const FCosmContactManifold& Manifold = Manifolds[ManifoldIndex];
@@ -2937,13 +3195,17 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 					}
 					else if (!ForceLocalN.IsNearlyZero())
 					{
-						RecordVesselForce(CosmStructure::ECosmLoadSource::Contact,
-							StepCenterLocalM, ForceLocalN);
+						HullContactForceLocalN += ForceLocalN;
 					}
 					NormalImpulseNs += PointResult.TotalNormalImpulseNs;
 				}
 			}
 			Offset += Manifold.Points.Num();
+		}
+		if (!HullContactForceLocalN.IsNearlyZero())
+		{
+			RecordVesselForce(CosmStructure::ECosmLoadSource::Contact,
+				StepCenterLocalM, HullContactForceLocalN);
 		}
 		// Preserve the first impact through chatter, clearing once every contact
 		// is more than 0.25 m clear of the terrain plane.

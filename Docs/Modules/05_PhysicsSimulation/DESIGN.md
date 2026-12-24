@@ -103,7 +103,7 @@ DeltaVProgradeMps / DeltaVNormalMps / DeltaVRadialMps
 - `CosmVesselAero::Solve`：零件气动盒、遮挡、攻角、升力/阻力、压心、接头载荷。
 - 再入热：`HeatFluxWm2` / `HeatTempK` 随动压/速度上升；超过阈值警告/失效。
 - 结构：`bStructuralFailure`、`LastStructuralWarningTime`；接头强度近似。
-- 地面接触：`SetGroundContact(GroundRadiusM, RootClearanceM)`，临界阻尼弹簧/阻尼器，固定子步。
+- 地面接触：`SetGroundContact(GroundRadiusM, RootClearanceM)`，S25 顺序冲量接触求解器（固定子步）。**S28 P0**：无着陆腿时由当前级部件碰撞代理盒角点生成最多 4 个船底支撑点，逐点经 `FootSampler` 采样 PQS/甲板高度与真实地形法线，总刚度/阻尼分摊到支撑点；摩擦与中心法向由 root 高度单锚点承担（避免细长箭体四无滑动接触点在单遍法向/摩擦顺序冲量下的横向指数不稳定）；着陆腿仍逐腿采样真实地形高度/法线。`FCosmPartPhysicsSpec` 新增可选 `ContactFrictionStatic/Dynamic/ContactRestitution`（默认 0.8/0.8/0.0），与默认地形材质按几何平均组合；`cosm.Contact.MultiPointHull` 默认 1，设 0 回退旧单点径向平面。完整设计见 [S28 地形接触材质与多点船底接触](../../Design/S28_TERRAIN_CONTACT_MATERIALS.md)。
 
 ## 7. 失败模式
 
@@ -144,7 +144,7 @@ CosmSmoke: AutoTransfer PASS target=Dustmoon phase=1
 ## 9. 已知缺口
 
 1. **n-body**：只有单 SOI 二体；多体扰动/拉格朗日点未支持。
-2. **碰撞/关节**：飞船不是 Chaos 关节刚体；分离/对接是简化拓扑。
+2. **碰撞/关节**：飞船尚未接入 Chaos 关节刚体，也未做部件级凸包–地形高度场窄相/真实物理层刚体（当前为多点代理盒角点 + 中心摩擦锚点，见 S28 P0）；分离/对接是简化拓扑。
 3. **热模型**：再入热是近似，没有材料分层/烧蚀。
 4. **确定性**：manual 积分未声明固定步长/可重放。
 5. **气动**：没有跨音速/激波/真实翼型。
