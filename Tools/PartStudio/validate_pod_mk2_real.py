@@ -70,12 +70,17 @@ def main() -> int:
     assert mech["heat_shield"]["vertex_z_m"] == -1.3
     assert mech["heat_shield"]["rim_radius_m"] == 1.248
     assert len(mech["windows"]) == 4
+    azis = sorted(w["azimuth_deg"] for w in mech["windows"])
+    assert azis == [-135.0, -45.0, 45.0, 135.0], azis
+    assert all(w["z_m"] == -0.08 and w["size_m"] == [0.29, 0.32] for w in mech["windows"])
+    assert mech["window_layout"]["azimuth_deg"] == [-135.0, -45.0, 45.0, 135.0]
     assert "rcs_pods" not in mech, "RCS is assembled in-game and must not be part of the pod mesh"
     assert mech["cone_profile"]["base_radius_m"] == 1.175
-    assert mech["cone_profile"]["shoulder_radius_m"] == 0.43
-    assert mech["cone_profile"]["tunnel_radius_m"] == 0.35
-    assert mech["forward_bay"]["tunnel_outer_radius_m"] == 0.35
-    assert mech["docking_system"]["collar_outer_radius_m"] == 0.475
+    assert mech["cone_profile"]["shoulder_radius_m"] == 0.68
+    assert mech["cone_profile"]["bay_radius_m"] == 0.62
+    assert mech["forward_bay"]["outer_radius_m"] == 0.62
+    assert mech["docking_system"]["collar_outer_radius_m"] == 0.69
+    assert mech["docking_system"]["collar_z_m"] == [1.025, 1.145]
     assert mech["docking_system"]["petals"] == 3 and mech["docking_system"]["hatch_mechanism_top_z_m"] == 1.3
     assert mech["hatch"]["azimuth_deg"] == 90.0
     assert len(mech["main_components"]) == 6
@@ -83,8 +88,8 @@ def main() -> int:
                  "pod_mk2_top.png", "pod_mk2_rear.png", "pod_mk2_heat.png"):
         assert (FOLDER / name).stat().st_size > 100_000, name
 
-    print(f"PASS: pod_mk2 conical 3-crew capsule (no RCS), 2.5 x 2.6 m, {triangles} tris, "
-          f"{len(doc['materials'])} material slots, 4 windows, 3 petals, curved shoulder cone")
+    print(f"PASS: pod_mk2 3-crew capsule (no RCS), 2.5 x 2.6 m, {triangles} tris, "
+          f"{len(doc['materials'])} material slots, 4 identical windows, 3 petals, blunt Orion-class profile")
     return 0
 
 

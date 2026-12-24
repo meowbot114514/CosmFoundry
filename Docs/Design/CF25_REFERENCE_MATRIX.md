@@ -57,3 +57,18 @@
 - 18 个夹块、8 个捕获器、4 个弹簧、2 根张力螺栓、3 个导向销为满足 2.5 m 级机构比例的设计选择，不是厂商真实件号配置。
 - 分离顺序（拔止动销 → 释放张力螺栓 → 飞轮转动 → 夹带张开并被捕获 → 弹簧推出 → 脐带断开）为工程推演，待 Qwksep/Delta IV 资料核对后固化。
 - 发动机六类的尺寸/推力/比冲保持目录现有数值或仅占位；`Kiln`、`Aurora`、`Monolith` 进入目录前必须补数值与测试。
+
+## 6. 乘员舱构型资料（2026-12-25 联网检索）
+
+用于 `pod_mk2` 宽肩钝锥 + 前舱比例的公开资料：
+
+| 资料 | 关键数据/结论 | 链接 |
+|---|---|---|
+| ESA《Orion blueprint》（2026-01-30 更新） | Orion 整船与乘员舱多视图尺寸图；CM 为宽肩、上部加宽的钝头体 | https://www.esa.int/media/orion-blueprint |
+| NASA NTRS《Orion Crew Module Aerodynamic Testing》（2011） | Orion CM 约 5.0 m 直径、3.3 m 长；球冠防热大底过渡到约 32.5° 锥形背壳，顶部由对接机构截断；IDAT 背壳角加宽 2.5° | https://ntrs.nasa.gov/api/citations/20110013613/downloads/20110013613.pdf |
+| NASA NTRS《Development of the Orion Crew Module Static Aerodynamic Database》（2011） | 名义 Orion CM 基于 Apollo 构型放大；32.5° 背壳角、顶部截断；含尺寸化 OML 图（Figure 3/4） | https://ntrs.nasa.gov/api/citations/20110013645/downloads/20110013645.pdf |
+| NASA《Orion By The Numbers》/ Artemis Reference Guide | CM 高度 3.3 m、直径 5.0 m、4 人 | https://www.nasa.gov/wp-content/uploads/2026/01/orion-by-the-numbers-2026b.pdf |
+| Apollo Command Module 资料（NASA / Apollo News Reference / apollosaturn 图纸索引） | 底部 3.9 m、高约 3.2–3.5 m 的截断钝锥；前舱/对接机构截断 | https://www.apollosaturn.com/Website/Command-Module-Diagrams/ |
+| NASA NTRS《Testing of the Crew Exploration Vehicle in NASA Langley's Unitary Plan Wind Tunnel》 | CEV 直径 5.0 m、长 3.3 m、背壳角 32.5°、防热大底球半径 6.0 m | https://ntrs.nasa.gov/api/citations/20070003491/downloads/20070003491.pdf |
+
+应用方式：`pod_mk2` 在 2.5 × 2.6 m 目录包络内采用“短钝锥（底 r=1.175 → 肩 r=0.680）+ 圆肩 + 0.62 m 半径前舱筒段 + 加宽对接环”，避免细长尖锥。NASA NTRS 直链在工具中返回 403，未能直接下载 PDF；数据来自检索摘要与 ESA 可访问蓝图。
