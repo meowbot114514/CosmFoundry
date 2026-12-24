@@ -71,4 +71,4 @@
 | Apollo Command Module 资料（NASA / Apollo News Reference / apollosaturn 图纸索引） | 底部 3.9 m、高约 3.2–3.5 m 的截断钝锥；前舱/对接机构截断 | https://www.apollosaturn.com/Website/Command-Module-Diagrams/ |
 | NASA NTRS《Testing of the Crew Exploration Vehicle in NASA Langley's Unitary Plan Wind Tunnel》 | CEV 直径 5.0 m、长 3.3 m、背壳角 32.5°、防热大底球半径 6.0 m | https://ntrs.nasa.gov/api/citations/20070003491/downloads/20070003491.pdf |
 
-应用方式：`pod_mk2` 在 2.5 × 2.6 m 目录包络内采用“短钝锥（底 r=1.175 → 肩 r=0.680）+ 圆肩 + 0.62 m 半径前舱筒段 + 加宽对接环”，避免细长尖锥。NASA NTRS 直链在工具中返回 403，未能直接下载 PDF；数据来自检索摘要与 ESA 可访问蓝图。
+应用方式：`pod_mk2` 在 2.5 × 2.6 m 目录包络内采用“短钝锥（底 r=1.175 → 肩 r=0.680，z=0.640）+ 圆肩 + 0.62 m 半径短前舱（z=0.790…1.020）+ 加宽对接环”，避免细长尖锥和过长的筒段。NASA NTRS 直链在工具中返回 403，未能直接下载 PDF；数据来自检索摘要与 ESA 可访问蓝图。

@@ -1,4 +1,4 @@
-"""Validate the realistic pod_mk2 conical crew capsule staging asset without Blender or UE."""
+﻿"""Validate the realistic pod_mk2 conical crew capsule staging asset without Blender or UE."""
 from __future__ import annotations
 
 import json
@@ -80,7 +80,7 @@ def main() -> int:
     assert mech["cone_profile"]["bay_radius_m"] == 0.62
     assert mech["forward_bay"]["outer_radius_m"] == 0.62
     assert mech["docking_system"]["collar_outer_radius_m"] == 0.69
-    assert mech["docking_system"]["collar_z_m"] == [1.025, 1.145]
+    assert mech["docking_system"]["collar_z_m"] == [1.005, 1.125]
     assert mech["docking_system"]["petals"] == 3 and mech["docking_system"]["hatch_mechanism_top_z_m"] == 1.3
     assert mech["hatch"]["azimuth_deg"] == 90.0
     assert len(mech["main_components"]) == 6

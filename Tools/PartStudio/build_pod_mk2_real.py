@@ -240,13 +240,13 @@ def rod(name, p1, p2, rad, mat, n=16, chamfer=0.002):
 # Geometry follows the Apollo/Orion lesson from NASA NTRS and the ESA Orion blueprint:
 # a short, wide blunt cone plus a substantial forward bay, not a tall slender cone.
 Z_CONE_BOT = -0.952
-Z_SHOULDER = 0.520      # end of the tapered flank / start of shoulder roll
-Z_BAY = 0.690           # end of shoulder roll / start of cylindrical forward bay
-Z_BAY_TOP = 1.040       # top of the forward bay (inside docking collar)
+Z_SHOULDER = 0.640      # end of the tapered flank / start of shoulder roll
+Z_BAY = 0.790           # end of shoulder roll / start of cylindrical forward bay
+Z_BAY_TOP = 1.020       # top of the forward bay (inside docking collar)
 R_BASE = 1.175
 R_SHOULDER = 0.680
 R_BAY = 0.620
-SHOULDER_P = 1.06
+SHOULDER_P = 1.08
 
 
 def smooth01(t):
@@ -297,21 +297,21 @@ def radial_frame(az_deg, z, r_surface, extra=0.0):
 
 def make_cone_shell():
     # Structural ceramic backshell: flank -> rounded shoulder -> cylindrical forward bay.
-    flank_z = [-0.948, -0.80, -0.64, -0.48, -0.32, -0.16, 0.0, 0.15, 0.30, 0.42, 0.50, Z_SHOULDER]
-    shoulder_z = [0.540, 0.560, 0.580, 0.600, 0.620, 0.640, 0.660, 0.675, Z_BAY]
-    bay_z = [0.700, 0.760, 0.820, 0.880, 0.940, 1.000, 1.030, Z_BAY_TOP]
+    flank_z = [-0.948, -0.80, -0.64, -0.48, -0.32, -0.16, 0.0, 0.14, 0.28, 0.42, 0.54, 0.62, Z_SHOULDER]
+    shoulder_z = [0.660, 0.675, 0.690, 0.705, 0.720, 0.735, 0.750, 0.765, 0.778, Z_BAY]
+    bay_z = [0.800, 0.840, 0.880, 0.920, 0.960, 0.990, 1.010, Z_BAY_TOP]
     outer = [(cone_r(z), z) for z in flank_z]
     outer += [(cone_r(z), z) for z in shoulder_z]
     outer += [(R_BAY, z) for z in bay_z]
-    outer += [(R_BAY - 0.008, 1.044)]
-    inner = [(R_BAY - 0.050, 1.035), (R_BAY - 0.050, Z_BAY)]
+    outer += [(R_BAY - 0.008, 1.024)]
+    inner = [(R_BAY - 0.050, 1.020), (R_BAY - 0.050, Z_BAY)]
     inner += [(cone_r(z) - 0.050, z) for z in reversed(shoulder_z)]
     inner += [(cone_r(z) - 0.050, z) for z in reversed(flank_z)]
     inner += [(cone_r(Z_CONE_BOT) - 0.045, Z_CONE_BOT)]
     lathe('Backshell structure', outer + inner, CERAMIC, n=112, sharp=0.55)
 
     # Circumferential panel seam rings on the curved flank.
-    for zc in (-0.42, 0.26):
+    for zc in (-0.42, 0.30):
         top_r = cone_r(zc + 0.012) + 0.004
         bot_r = cone_r(zc - 0.012) + 0.004
         prof = [(cone_r(zc - 0.012) - 0.010, zc - 0.012), (bot_r, zc - 0.012),
@@ -319,7 +319,7 @@ def make_cone_shell():
         lathe(f'Flank seam ring z={zc:+.2f}', prof, ANOD, n=112, sharp=0.36)
 
     # Longitudinal flank seams: segmented rods following the curved surface.
-    seam_z = [-0.90, -0.74, -0.58, -0.42, -0.26, -0.10, 0.06, 0.22, 0.36, 0.50]
+    seam_z = [-0.90, -0.74, -0.58, -0.42, -0.26, -0.10, 0.06, 0.22, 0.36, 0.50, 0.62]
     for i, a in enumerate(angles(16, radians(11.25))):
         for k, (z0, z1) in enumerate(zip(seam_z, seam_z[1:])):
             rod(f'Flank seam {i + 1:02d}.{k + 1}', point(a, cone_r(z0) + 0.0015, z0),
@@ -327,26 +327,26 @@ def make_cone_shell():
 
     # Forward bay longitudinal seams (12) and two circumferential seams.
     for i, a in enumerate(angles(12, radians(15.0))):
-        rod(f'Bay vertical seam {i + 1:02d}', point(a, R_BAY + 0.0015, 0.700),
-            point(a, R_BAY + 0.0015, 1.022), 0.0040, ANOD, n=8, chamfer=0.0010)
-    for zc in (0.760, 0.950):
+        rod(f'Bay vertical seam {i + 1:02d}', point(a, R_BAY + 0.0015, 0.835),
+            point(a, R_BAY + 0.0015, 1.005), 0.0040, ANOD, n=8, chamfer=0.0010)
+    for zc in (0.845, 0.975):
         lathe(f'Bay seam ring z={zc:.3f}', [(R_BAY - 0.010, zc - 0.012), (R_BAY + 0.004, zc - 0.006),
                                              (R_BAY + 0.004, zc + 0.006), (R_BAY - 0.010, zc + 0.012)],
               ANOD, n=112, sharp=0.36)
 
     # Forward bay base trim ring with radial bolt circle.
     lathe('Forward bay base ring',
-          [(0.560, 0.680), (0.630, 0.680), (0.652, 0.694), (0.652, 0.720), (0.632, 0.736), (0.560, 0.736)],
+          [(0.560, 0.782), (0.630, 0.782), (0.652, 0.796), (0.652, 0.822), (0.632, 0.838), (0.560, 0.838)],
           TITAN, n=96, sharp=0.38)
     for i, a in enumerate(angles(20, radians(9.0))):
-        radial_hex(f'Forward bay base bolt {i + 1:02d}', a, 0.652, 0.707, 0.010, 0.007, DARK)
+        radial_hex(f'Forward bay base bolt {i + 1:02d}', a, 0.652, 0.809, 0.010, 0.007, DARK)
 
     # Forward bay outer cylinder wall.
     lathe('Forward bay shell',
-          [(0.550, Z_BAY - 0.012), (R_BAY, Z_BAY - 0.010), (R_BAY, Z_BAY_TOP), (0.550, Z_BAY_TOP)],
+          [(0.550, 0.785), (R_BAY, 0.787), (R_BAY, Z_BAY_TOP), (0.550, Z_BAY_TOP)],
           CERAMIC, n=96, sharp=0.44)
-    lathe('Forward bay top seam', [(R_BAY - 0.004, 1.012), (R_BAY + 0.004, 1.015),
-                                    (R_BAY + 0.004, 1.021), (R_BAY - 0.004, 1.024)], ANOD, n=96, sharp=0.32)
+    lathe('Forward bay top seam', [(R_BAY - 0.004, 0.992), (R_BAY + 0.004, 0.995),
+                                    (R_BAY + 0.004, 1.001), (R_BAY - 0.004, 1.004)], ANOD, n=96, sharp=0.32)
 
 
 def make_heat_shield():
@@ -493,38 +493,38 @@ def add_hatch():
 def add_docking_assembly():
     # Docking collar sized for the 0.62 m-radius forward bay.
     collar = [
-        (0.430, 1.025), (0.668, 1.025), (0.690, 1.040), (0.690, 1.122),
-        (0.666, 1.145), (0.500, 1.145), (0.478, 1.128), (0.455, 1.076), (0.430, 1.058),
+        (0.430, 1.005), (0.668, 1.005), (0.690, 1.020), (0.690, 1.102),
+        (0.666, 1.125), (0.500, 1.125), (0.478, 1.108), (0.455, 1.056), (0.430, 1.038),
     ]
     lathe('Docking collar', collar, TITAN, n=96, sharp=0.38)
     for i, a in enumerate(angles(20, radians(9.0))):
-        radial_hex(f'Docking collar side bolt {i + 1:02d}', a, 0.690, 1.075, 0.011, 0.007, DARK)
+        radial_hex(f'Docking collar side bolt {i + 1:02d}', a, 0.690, 1.055, 0.011, 0.007, DARK)
     for i, a in enumerate(angles(18, radians(10.0))):
-        axial_bolt(f'Docking collar top bolt {i + 1:02d}', a, 0.586, 1.145, sign=+1, rad=0.011, h=0.008, mat=STEEL)
+        axial_bolt(f'Docking collar top bolt {i + 1:02d}', a, 0.586, 1.125, sign=+1, rad=0.011, h=0.008, mat=STEEL)
 
     # Forward hatch plug and seal/clamp rings.
     lathe('Forward hatch plug',
-          [(0.0, 1.005), (0.435, 1.005), (0.435, 1.080), (0.420, 1.125), (0.0, 1.125)],
+          [(0.0, 0.985), (0.435, 0.985), (0.435, 1.060), (0.420, 1.105), (0.0, 1.105)],
           AL, n=96, sharp=0.40)
     lathe('Forward hatch seal ring',
-          [(0.290, 1.124), (0.345, 1.124), (0.352, 1.130), (0.352, 1.138), (0.290, 1.138)],
+          [(0.290, 1.104), (0.345, 1.104), (0.352, 1.110), (0.352, 1.118), (0.290, 1.118)],
           DARK, n=72, sharp=0.34)
     lathe('Forward hatch clamp ring',
-          [(0.190, 1.124), (0.288, 1.124), (0.296, 1.131), (0.296, 1.138), (0.190, 1.138)],
+          [(0.190, 1.104), (0.288, 1.104), (0.296, 1.111), (0.296, 1.118), (0.190, 1.118)],
           AL, n=72, sharp=0.36)
     for i, a in enumerate(angles(16, radians(11.25))):
-        axial_bolt(f'Forward hatch bolt {i + 1:02d}', a, 0.240, 1.138, sign=+1, rad=0.010, h=0.008, mat=STEEL)
+        axial_bolt(f'Forward hatch bolt {i + 1:02d}', a, 0.240, 1.118, sign=+1, rad=0.010, h=0.008, mat=STEEL)
 
     # Central docking mechanism / hatch actuator, top vertex exactly z=+1.300.
     mech = [
-        (0.0, 1.120), (0.200, 1.120), (0.212, 1.132), (0.212, 1.152), (0.176, 1.168),
-        (0.160, 1.190), (0.160, 1.210), (0.130, 1.226), (0.098, 1.246),
-        (0.085, 1.262), (0.085, 1.276), (0.060, 1.290), (0.0, 1.300),
+        (0.0, 1.100), (0.200, 1.100), (0.212, 1.112), (0.212, 1.134), (0.176, 1.152),
+        (0.160, 1.176), (0.160, 1.198), (0.130, 1.216), (0.098, 1.238),
+        (0.085, 1.256), (0.085, 1.272), (0.060, 1.288), (0.0, 1.300),
     ]
     lathe('Docking hatch mechanism', mech, STEEL, n=64, sharp=0.42)
     for i, a in enumerate(angles(3, radians(30.0))):
         b = lathe(f'Docking hatch latch {i + 1}', disc_profile(0.024, 0.016, 0.005), ANOD, n=18)
-        b.location = point(a, 0.076, 1.270)
+        b.location = point(a, 0.074, 1.266)
         b.rotation_euler = (0, 0, a)
 
     # Three docking guide petals on the collar, at 0/120/240 deg.
@@ -532,14 +532,14 @@ def add_docking_assembly():
         a = radians(az)
         x_axis = Vector((cos(a), sin(a), 0.0))
         petal = rounded_rect_prism(f'Docking guide petal {i}', 0.105, 0.130, 0.028, 0.018, TITAN, bevel=0.008)
-        loc = Vector(point(a, 0.704, 1.120))
+        loc = Vector(point(a, 0.704, 1.100))
         petal.matrix_world = frame_at(loc, x_axis, Vector((0.0, 0.0, 1.0)), Vector((sin(a), -cos(a), 0.0)))
         hook = rounded_rect_prism(f'Docking guide petal {i} hook', 0.085, 0.030, 0.046, 0.010, TITAN, bevel=0.006)
-        hloc = Vector(point(a, 0.672, 1.168))
+        hloc = Vector(point(a, 0.672, 1.148))
         inward = x_axis.cross(Vector((0, 0, 1))) * -1.0
         hook.matrix_world = frame_at(hloc, x_axis, inward, Vector((0, 0, 1)))
         mark = rounded_rect_prism(f'Docking petal {i} mark', 0.030, 0.020, 0.006, 0.004, AMBER, bevel=0.001)
-        mmoloc = Vector(point(a, 0.720, 1.120))
+        mmoloc = Vector(point(a, 0.720, 1.100))
         mark.matrix_world = frame_at(mmoloc, x_axis, Vector((0.0, 0.0, 1.0)), Vector((sin(a), -cos(a), 0.0)))
 
     # Three latch drive blocks on the collar top face.
@@ -547,7 +547,7 @@ def add_docking_assembly():
         a = radians(az)
         x_axis = Vector((cos(a), sin(a), 0.0))
         inward = Vector((-sin(a), cos(a), 0.0))
-        loc = Vector(point(a, 0.568, 1.145))
+        loc = Vector(point(a, 0.568, 1.125))
         Fd = frame_at(loc, x_axis, inward, Vector((0.0, 0.0, 1.0)))
         block = rounded_rect_prism(f'Docking drive block {i}', 0.068, 0.055, 0.050, 0.015, ANOD, bevel=0.007)
         place(block, Fd, dy=0.004, dz=0.025)
@@ -556,7 +556,7 @@ def add_docking_assembly():
 
     # Rendezvous target plate on the upper flank between the windows and shoulder.
     target = rounded_rect_prism('Docking target plate', 0.080, 0.045, 0.012, 0.006, DARK, bevel=0.002)
-    F, center, x, y, n = cone_frame(0.0, 0.405, extra=-0.002)
+    F, center, x, y, n = cone_frame(0.0, 0.440, extra=-0.002)
     place(target, F, dz=0.0)
     local_text('TGT', F, 0.0, 0.0, 0.0065, 0.019, WHITE, extrude=0.0005)
 
@@ -572,7 +572,7 @@ def add_data_plates():
         place(bolt, F, dx=sx * 0.118, dy=0.0, dz=0.014)
 
     # Forward bay nameplate, radial on the cylindrical bay at x=0 (front).
-    F2, center, x, y, n = radial_frame(0.0, 0.880, R_BAY, extra=0.004)
+    F2, center, x, y, n = radial_frame(0.0, 0.910, R_BAY, extra=0.004)
     nameplate = rounded_rect_prism('Forward bay nameplate', 0.270, 0.068, 0.026, 0.015, ANOD, bevel=0.004)
     place(nameplate, F2, dz=0.0)
     local_text('MK2 CAPSULE', F2, 0.0, 0.0, 0.0140, 0.028, WHITE, extrude=0.0007)
@@ -701,7 +701,7 @@ mechanisms = {
         'shape_exponent': SHOULDER_P,
     },
     'forward_bay': {'outer_radius_m': R_BAY, 'z_m': [Z_BAY, Z_BAY_TOP]},
-    'docking_system': {'collar_outer_radius_m': 0.690, 'collar_z_m': [1.025, 1.145], 'petals': 3,
+    'docking_system': {'collar_outer_radius_m': 0.690, 'collar_z_m': [1.005, 1.125], 'petals': 3,
                        'hatch_mechanism_top_z_m': TOP_Z, 'type': 'low-profile docking collar with central hatch actuator'},
     'main_components': [
         {'key': 'ablative_heat_shield', 'description': 'Spherical-cap ablator, vertex z=-1.300, rim radius 1.248, 8 sensor plugs'},
