@@ -71,7 +71,7 @@ def main() -> int:
     assert mech["interfaces"]["upper_mount"]["bolts"] == 36
     assert len(mech["main_components"]) == 8
     for name in ("engine_forge.blend", "SM_engine_forge.fbx", "engine_forge.png",
-                 "engine_forge_powerhead.png", "engine_forge_upper.png"):
+                 "engine_forge_powerhead.png", "engine_forge_rear.png", "engine_forge_upper.png"):
         assert (FOLDER / name).stat().st_size > 100_000, name
 
     print(f"PASS: engine_forge envelope 2.5 x 3.2 m, {triangles} tris, "

@@ -257,6 +257,13 @@ def pipe_smooth(name, waypoints, radius, mat, res=2, samples=10):
     return pipe(name, catmull(waypoints, samples), radius, mat, res=res)
 
 
+def clamp_on_curve(name, waypoints, frac, radius, length, mat, samples=10, n=24):
+    pts = catmull(waypoints, samples)
+    idx = max(1, min(len(pts) - 2, int(round(frac * (len(pts) - 1)))))
+    d = (pts[idx + 1] - pts[idx - 1]).normalized()
+    return pipe_collar(name, pts[idx], d, radius, length, mat, n=n)
+
+
 def pipe_collar(name, p, direction, radius, length, mat, n=20):
     p = Vector(p)
     d = Vector(direction).normalized()
@@ -418,17 +425,22 @@ def build_injector_and_dome():
     for i, a in enumerate(angles(24, radians(7.5))):
         radial_hex(f'Injector flange bolt {i + 1:02d}', a, 0.420, 0.574, 0.014, 0.010, DARK)
 
-    # Dome instrumentation / igniter bosses.
-    for label, az, zc, rad, h, mat in (
-        ('Igniter', 305.0, 0.690, 0.040, 0.070, BRASS),
-        ('Chamber pressure port', 225.0, 0.735, 0.022, 0.055, STEEL),
-        ('Fuel inlet pressure port', 250.0, 0.770, 0.018, 0.045, STEEL),
-    ):
+    # Igniter and wiring.
+    igniter_boss0 = cyl(305, 0.315, 0.690)
+    igniter_boss1 = cyl(305, 0.365, 0.715)
+    rod('Igniter boss', igniter_boss0, igniter_boss1, 0.040, BRASS, n=20)
+    rod('Igniter cap', igniter_boss1, igniter_boss1 + (igniter_boss1 - igniter_boss0).normalized() * 0.028, 0.029, ANOD, n=20)
+    # Two pressure instrumentation bosses on the injector dome.
+    for label, az, zc, rad in (('Chamber pressure port', 225.0, 0.735, 0.022), ('Fuel inlet pressure port', 250.0, 0.770, 0.018)):
         p0 = cyl(az, 0.315, zc)
         p1 = cyl(az, 0.365, zc + 0.025)
-        rod(label + ' boss', p0, p1, rad, mat, n=20)
-        rod(label + ' cap', p1, p1 + (p1 - p0).normalized() * h * 0.4, rad * 0.72, ANOD, n=6)
-    pipe_smooth('Igniter cable', [cyl(305, 0.405, 0.720), cyl(315, 0.44, 0.78), cyl(335, 0.35, 0.86), cyl(330, 0.27, 0.90)],
+        rod(label + ' boss', p0, p1, rad, STEEL, n=20)
+        rod(label + ' cap', p1, p1 + (p1 - p0).normalized() * 0.018, rad * 0.72, ANOD, n=6)
+    # Engine-side plug on the gimbal thrust-cone flange.
+    rod('Igniter harness plug', cyl(330, 0.256, 0.878), cyl(330, 0.282, 0.878), 0.020, DARK, n=18)
+    pipe_smooth('Igniter cable',
+                [igniter_boss1 + (igniter_boss1 - igniter_boss0).normalized() * 0.018, cyl(312, 0.42, 0.77),
+                 cyl(322, 0.40, 0.85), cyl(330, 0.31, 0.90), cyl(330, 0.282, 0.878)],
                 0.013, DARK, res=1, samples=8)
 
     # Purge / sense lines around the injector.
@@ -559,8 +571,11 @@ def build_actuators():
         rod(f'TVC actuator {i + 1} upper pin', p_up - pin_dir * 0.070, p_up + pin_dir * 0.070, 0.024, STEEL, n=20)
         for s in (-1, 1):
             pipe_collar(f'TVC actuator {i + 1} upper cap {s:+d}', p_up + pin_dir * s * 0.065, pin_dir, 0.032, 0.018, ANOD, n=16)
-        # Lower clevis bracket from chamber stiffener band.
-        p_wall = cyl(az, 0.322, 0.028)
+        # Lower clevis bracket rooted in a real mounting pad on the chamber wall at z=0.028.
+        wall_z = 0.028
+        p_wall = cyl(az, nozzle_wall_r(wall_z) - 0.012, wall_z)
+        rod(f'TVC actuator {i + 1} lower pad', cyl(az, nozzle_wall_r(wall_z) - 0.020, wall_z), cyl(az, nozzle_wall_r(wall_z) + 0.025, wall_z),
+            0.072, ANOD, n=12)
         rod(f'TVC actuator {i + 1} lower bracket', p_wall, p_low, 0.044, TITAN, n=8)
         rod(f'TVC actuator {i + 1} lower pin', p_low - pin_dir * 0.068, p_low + pin_dir * 0.068, 0.024, STEEL, n=20)
         for s in (-1, 1):
@@ -601,16 +616,19 @@ def build_turbopump():
 
     # Pump mounting saddle and two struts to the chamber.
     box = mesh_obj('Turbopump mounting saddle',
-                   [(-0.105, -0.085, -0.055), (0.105, -0.085, -0.055), (0.105, 0.085, -0.055), (-0.105, 0.085, -0.055),
-                    (-0.095, -0.080, 0.055), (0.095, -0.080, 0.055), (0.095, 0.080, 0.055), (-0.095, 0.080, 0.055)],
+                   [(-0.095, -0.185, -0.035), (0.095, -0.185, -0.035), (0.095, 0.185, -0.035), (-0.095, 0.185, -0.035),
+                    (-0.085, -0.180, 0.035), (0.085, -0.180, 0.035), (0.085, 0.180, 0.035), (-0.085, 0.180, 0.035)],
                    [(3, 2, 1, 0), (4, 5, 6, 7)] + [(i0, (i0 + 1) % 4, 4 + (i0 + 1) % 4, 4 + i0) for i0 in range(4)],
                    ANOD)
     md = box.modifiers.new('Machined edges', 'BEVEL')
     md.width = 0.012
     md.segments = 2
-    # Place saddle behind pump, between pump and chamber: rotate to pump azimuth, radial local y inward.
-    box.location = point(PUMP_AZ, PUMP_R - 0.16, 0.385)
+    # A transverse saddle beam that bridges the chamber wall (r~0.30) and the pump shaft housing (r~0.65).
+    box.location = point(PUMP_AZ, 0.470, 0.385)
     box.rotation_euler = (0, 0, PUMP_AZ)
+    for i0, dx in enumerate((-0.055, 0.055)):
+        loc_b = Vector(point(PUMP_AZ, 0.612, 0.426)) + tangent(PUMP_AZ) * dx
+        lathe(f'Turbopump saddle bolt {i0 + 1}', disc_profile(0.020, 0.012, 0.002), STEEL, n=6, loc=loc_b, smooth=False)
     for k, (z0, r0) in enumerate(((0.30, 0.81), (0.52, 0.79))):
         rod(f'Turbopump support strut {k + 1}', point(PUMP_AZ, PUMP_R - 0.085, z0 + 0.03), cyl(120.0, 0.295, z0 + 0.03 + (0.05 if k == 0 else -0.02)),
             0.040, TITAN, n=8)
@@ -636,16 +654,14 @@ def build_turbopump():
                cyl(151.0, 0.960, 0.660), cyl(151.0, 0.960, 0.900), cyl(151.0, 0.960, 1.035)]
     pipe_smooth('LOX inlet elbow', lox_pts, 0.076, STEEL, res=3, samples=10)
     pipe_collar('LOX inlet flange', cyl(151.0, 0.960, 1.035), Vector((0, 0, 1)), 0.112, 0.040, ANOD, n=32)
-    lox_top = cyl(151.0, 0.960, 1.060)
+    lox_top = cyl(151.0, 0.960, 1.055)
     for i, ang in enumerate(angles(8, pi / 8)):
         lathe(f'LOX inlet flange bolt {i + 1}', disc_profile(0.018, 0.014, 0.002), n=6,
-              loc=(lox_top.x + 0.082 * cos(ang), lox_top.y + 0.082 * sin(ang), lox_top.z + 0.012), mat=STEEL, smooth=False)
+              loc=(lox_top.x + 0.082 * cos(ang), lox_top.y + 0.082 * sin(ang), 1.055 + 0.007), mat=STEEL, smooth=False)
     for k, zc in enumerate((0.505, 0.535, 0.565, 0.595)):
         pipe_collar(f'LOX inlet bellows {k + 1}', cyl(150.4, 0.958, zc), Vector((0, 0, 1)), 0.086, 0.016, INCONEL, n=28)
 
-    # Pump shaft speed sensor / lube line on the casing.
-    pipe_smooth('Turbopump sense line', [cyl(116.0, 0.80, 0.48), cyl(113.0, 0.77, 0.60), cyl(109.0, 0.67, 0.67),
-                                         cyl(105.0, 0.50, 0.73)], 0.012, BRASS, res=1, samples=8)
+    # (The former floating sense line was removed; only lines with real endpoints are kept.)
 
 
 def build_preburner_and_hot_gas():
@@ -660,14 +676,17 @@ def build_preburner_and_hot_gas():
     for poly in pb.data.polygons:
         if poly.center.z > 0.05:
             poly.material_index = 1
-    # Flanges and clamp band.
+    # Flanges and clamp band (bolts are placed around the preburner's own local axis, not the engine axis).
+    pb_px, pb_py = point(radians(pb_a), pb_r, 0.0)[:2]
     for k, zc in enumerate((0.372, 0.612)):
         lathe(f'Preburner clamp flange {k + 1}', [(0.125, zc - 0.016), (0.155, zc - 0.016), (0.160, zc - 0.008),
                                                   (0.160, zc + 0.008), (0.155, zc + 0.016), (0.125, zc + 0.016)],
               STEEL, n=40, loc=cyl(pb_a, pb_r, 0.0), sharp=0.35)
         for i, ang in enumerate(angles(12, radians(15))):
-            az = radians(pb_a) + ang
-            radial_hex(f'Preburner flange bolt {k + 1} {i + 1:02d}', az, 0.160, zc, 0.010, 0.007, DARK)
+            bx = pb_px + 0.142 * cos(ang)
+            by = pb_py + 0.142 * sin(ang)
+            lathe(f'Preburner flange bolt {k + 1} {i + 1:02d}', disc_profile(0.011, 0.016, 0.002), STEEL, n=6,
+                  loc=(bx, by, zc + 0.023), smooth=False)
     # Preburner injector dome on top and igniter.
     sphere('Preburner upper dome', cyl(pb_a, pb_r, 0.650), 0.120, HEAT, n=36, zscale=0.55, nlat=8)
     sphere('Preburner lower dome', cyl(pb_a, pb_r, 0.340), 0.105, INCONEL, n=36, zscale=0.50, nlat=8)
@@ -698,33 +717,30 @@ def build_preburner_and_hot_gas():
     lathe('Main oxidizer valve actuator cap', disc_profile(0.070, 0.024, 0.008), BRASS, n=28, loc=av_base + Vector((0, 0, 0.258)), sharp=0.40)
 
     # Hot gas duct: preburner dome -> turbine scroll.
-    pipe_smooth('Preburner hot gas duct',
-                [cyl(75.0, 0.555, 0.720), cyl(84.0, 0.590, 0.745), cyl(99.0, 0.625, 0.700),
-                 cyl(111.0, 0.655, 0.622), cyl(116.0, 0.665, 0.575)],
-                0.070, GOLD, res=3, samples=10)
-    for k, (az, r, z, dv) in enumerate(((88.0, 0.605, 0.738, (0.35, 0.9, -0.15)), (108.0, 0.644, 0.640, (0.60, 0.70, -0.30)))):
-        pipe_collar(f'Preburner duct clamp {k + 1}', cyl(az, r, z), Vector(dv), 0.082, 0.030, STEEL, n=24)
+    hot_gas_path = [cyl(75.0, 0.555, 0.720), cyl(84.0, 0.590, 0.745), cyl(99.0, 0.625, 0.700),
+                    cyl(111.0, 0.655, 0.622), cyl(116.0, 0.665, 0.575)]
+    pipe_smooth('Preburner hot gas duct', hot_gas_path, 0.070, GOLD, res=3, samples=10)
+    clamp_on_curve('Preburner duct clamp 1', hot_gas_path, 0.33, 0.083, 0.030, STEEL, samples=10)
+    clamp_on_curve('Preburner duct clamp 2', hot_gas_path, 0.72, 0.083, 0.030, STEEL, samples=10)
 
     # Turbine exhaust duct: turbine scroll -> injector dome (turbine exhaust returns to main chamber).
-    pipe_smooth('Turbine exhaust duct',
-                [cyl(120.0, 0.800, 0.535), cyl(108.0, 0.800, 0.560), cyl(96.0, 0.710, 0.665),
-                 cyl(83.0, 0.560, 0.780), cyl(68.0, 0.405, 0.790), cyl(58.0, 0.285, 0.712)],
-                0.076, GOLD, res=3, samples=12)
-    for k, (az, r, z, dv) in enumerate(((106.0, 0.79, 0.588, (0.15, 0.55, 0.80)), (81.0, 0.55, 0.782, (-0.55, -0.35, -0.25)))):
-        pipe_collar(f'Turbine exhaust duct clamp {k + 1}', cyl(az, r, z), Vector(dv), 0.088, 0.030, STEEL, n=24)
-    # Turbine inlet flange from the preburner duct.
-    pipe_collar('Turbine inlet flange', cyl(118.0, 0.668, 0.558), Vector((0.55, 0.25, -0.25)), 0.092, 0.034, INCONEL, n=26)
+    exhaust_path = [cyl(120.0, 0.800, 0.535), cyl(108.0, 0.800, 0.560), cyl(96.0, 0.710, 0.665),
+                    cyl(83.0, 0.560, 0.780), cyl(68.0, 0.405, 0.790), cyl(58.0, 0.285, 0.712)]
+    pipe_smooth('Turbine exhaust duct', exhaust_path, 0.076, GOLD, res=3, samples=12)
+    clamp_on_curve('Turbine exhaust duct clamp 1', exhaust_path, 0.27, 0.088, 0.030, STEEL, samples=12)
+    clamp_on_curve('Turbine exhaust duct clamp 2', exhaust_path, 0.66, 0.088, 0.030, STEEL, samples=12)
+    # Turbine inlet flange from the preburner duct, aligned on the actual duct centreline/tangent.
+    clamp_on_curve('Turbine inlet flange', hot_gas_path, 0.92, 0.092, 0.034, INCONEL, samples=10, n=26)
 
 
 def build_fuel_system():
-    # Fuel pump discharge line: fuel volute -> around the back-left -> main fuel valve -> regen inlet manifold.
+    # Fuel pump discharge line: fuel volute -> around the back-left -> main fuel valve.
     fuel_valve_pos = cyl(255.0, 0.735, 0.555)
-    pipe_smooth('Fuel pump discharge line',
-                [cyl(128.0, 0.790, 0.775), cyl(142.0, 0.815, 0.765), cyl(170.0, 0.835, 0.735),
-                 cyl(205.0, 0.830, 0.690), cyl(232.0, 0.800, 0.630), cyl(248.0, 0.765, 0.580), fuel_valve_pos],
-                0.044, STEEL, res=3, samples=10)
-    for k, (az, r, z) in enumerate(((150.0, 0.822, 0.760), (188.0, 0.838, 0.713), (220.0, 0.814, 0.654))):
-        pipe_collar(f'Fuel line clamp {k + 1}', cyl(az, r, z), Vector((-0.4, 0.8, -0.15)), 0.056, 0.026, ANOD, n=22)
+    fuel_line_path = [cyl(128.0, 0.790, 0.775), cyl(142.0, 0.815, 0.765), cyl(170.0, 0.835, 0.735),
+                      cyl(205.0, 0.830, 0.690), cyl(232.0, 0.800, 0.630), cyl(248.0, 0.765, 0.580), fuel_valve_pos]
+    pipe_smooth('Fuel pump discharge line', fuel_line_path, 0.044, STEEL, res=3, samples=10)
+    for k, frac in enumerate((0.16, 0.40, 0.63)):
+        clamp_on_curve(f'Fuel line clamp {k + 1}', fuel_line_path, frac, 0.056, 0.026, ANOD, samples=10, n=22)
 
     # Main fuel valve.
     sphere('Main fuel valve body', fuel_valve_pos, 0.082, INCONEL, n=30, zscale=0.90, nlat=10)
@@ -737,18 +753,20 @@ def build_fuel_system():
     lathe('Main fuel valve actuator', disc_profile(0.058, 0.175, 0.010), ANOD, n=26, loc=av_base + Vector((0, 0, 0.145)), sharp=0.40)
     lathe('Main fuel valve actuator cap', disc_profile(0.064, 0.022, 0.008), BRASS, n=26, loc=av_base + Vector((0, 0, 0.240)), sharp=0.40)
 
-    # Fuel valve to chamber regen inlet manifold (descends along the left-front side).
-    pipe_smooth('Regen coolant feed line',
-                [fuel_valve_pos, cyl(264.0, 0.680, 0.505), cyl(276.0, 0.570, 0.420),
-                 cyl(284.0, 0.465, 0.280), cyl(288.0, 0.400, 0.115), cyl(290.0, 0.345, 0.010),
-                 cyl(291.0, 0.292, -0.070), cyl(292.0, 0.263, -0.102)],
-                0.043, STEEL, res=3, samples=10)
-    # Support strut from chamber band to the descending regen line.
-    p_line = cyl(285.0, 0.447, 0.245)
-    rod('Regen feed line support', cyl(285.0, 0.300, 0.250), p_line, 0.022, TITAN, n=8)
-    pipe_collar('Regen feed support clamp', p_line, Vector((-0.7, 0.3, -0.6)), 0.053, 0.032, ANOD, n=22)
+    # Fuel valve to chamber regen inlet manifold.
+    regen_feed_path = [fuel_valve_pos, cyl(264.0, 0.680, 0.505), cyl(276.0, 0.570, 0.420),
+                       cyl(284.0, 0.465, 0.280), cyl(288.0, 0.400, 0.115), cyl(290.0, 0.345, 0.010),
+                       cyl(291.0, 0.292, -0.070), cyl(292.0, 0.263, -0.102)]
+    pipe_smooth('Regen coolant feed line', regen_feed_path, 0.043, STEEL, res=3, samples=10)
+    # Support strut lands on a real point and tangent of the descending regen line.
+    regen_pts = catmull(regen_feed_path, 10)
+    p_line = regen_pts[int(round(0.68 * (len(regen_pts) - 1)))]
+    az_line = math.degrees(math.atan2(p_line.x, -p_line.y))
+    wall_r = nozzle_wall_r(max(-0.10, min(0.42, p_line.z)))
+    rod('Regen feed line support', cyl(az_line, wall_r + 0.012, p_line.z), p_line, 0.022, TITAN, n=8)
+    clamp_on_curve('Regen feed support clamp', regen_feed_path, 0.68, 0.053, 0.032, ANOD, samples=10, n=22)
 
-    # Regen outlet manifold -> injector dome return jumper.
+    # Regen outlet manifold -> injector dome return jumpers.
     pipe_smooth('Regen outlet jumper',
                 [cyl(292.0, 0.332, 0.452), cyl(298.0, 0.385, 0.515), cyl(302.0, 0.405, 0.580),
                  cyl(300.0, 0.365, 0.630), cyl(296.0, 0.325, 0.650)],
@@ -757,26 +775,33 @@ def build_fuel_system():
                 [cyl(258.0, 0.332, 0.452), cyl(248.0, 0.380, 0.470), cyl(244.0, 0.330, 0.585)],
                 0.044, COPPER, res=2, samples=8)
 
-    # Heat exchanger near the turbine, with small secondary lines to fuel line / hot gas duct.
+    # Heat exchanger on the left-back side, bracket lands on the gimbal thrust-cone lower flange.
     he_pos = cyl(142.0, 0.600, 0.865)
     rod('Heat exchanger body', he_pos + Vector((0.0, 0.0, -0.125)), he_pos + Vector((0.0, 0.0, 0.125)), 0.052, STEEL, n=28)
     lathe('Heat exchanger top cap', disc_profile(0.060, 0.024, 0.008), BRASS, n=28, loc=he_pos + Vector((0, 0, 0.135)))
     lathe('Heat exchanger bottom cap', disc_profile(0.060, 0.024, 0.008), BRASS, n=28, loc=he_pos + Vector((0, 0, -0.135)))
-    pipe_smooth('Heat exchanger line A',
-                [he_pos + Vector((0, 0, 0.145)), cyl(137.0, 0.56, 1.02), cyl(128.0, 0.50, 0.97), cyl(122.0, 0.40, 0.86)],
-                0.016, BRASS, res=1, samples=8)
-    pipe_smooth('Heat exchanger line B',
-                [he_pos + Vector((0, 0, -0.145)), cyl(136.0, 0.66, 0.70), cyl(135.0, 0.74, 0.60), cyl(136.0, 0.74, 0.50)],
-                0.016, BRASS, res=1, samples=8)
-    rod('Heat exchanger bracket', cyl(142.0, 0.31, 0.86), he_pos - Vector((0, 0, 0.0)) + tangent(radians(142.0)) * 0.0, 0.028, TITAN, n=8)
+    # Line A: top of heat exchanger -> dedicated boss on the injector dome (same side).
+    he_line_a = [he_pos + Vector((0, 0, 0.145)), cyl(142.0, 0.560, 1.020), cyl(142.0, 0.420, 0.940),
+                 cyl(142.0, 0.325, 0.840), cyl(142.0, 0.298, 0.755)]
+    pipe_smooth('Heat exchanger line A', he_line_a, 0.016, BRASS, res=1, samples=9)
+    rod('Heat exchanger line A injector boss', cyl(142.0, 0.286, 0.752), cyl(142.0, 0.322, 0.752), 0.026, BRASS, n=20)
+    # Line B: bottom of heat exchanger -> turbine scroll sensing port.
+    he_line_b = [he_pos + Vector((0, 0, -0.145)), cyl(138.0, 0.650, 0.690), cyl(134.0, 0.720, 0.600),
+                 cyl(133.0, 0.715, 0.535)]
+    pipe_smooth('Heat exchanger line B', he_line_b, 0.016, BRASS, res=1, samples=9)
+    # Bracket to the thrust-cone lower flange (outer radius 0.258 at z~0.87).
+    rod('Heat exchanger bracket', cyl(142.0, 0.252, 0.862), he_pos, 0.028, TITAN, n=8)
+    lathe('Heat exchanger bracket collar', disc_profile(0.064, 0.050, 0.008), ANOD, n=24, loc=he_pos + Vector((0, 0, 0.0)), sharp=0.40)
+    lathe('Heat exchanger bracket foot', disc_profile(0.036, 0.030, 0.006), ANOD, n=20,
+          loc=cyl(142.0, 0.258, 0.862), rot=(pi / 2, 0, radians(142.0)))
 
-    # Preburner fuel supply line (small) tapped from fuel valve area.
-    pipe_smooth('Preburner fuel supply line',
-                [cyl(250.0, 0.74, 0.63), cyl(230.0, 0.66, 0.76), cyl(190.0, 0.62, 0.83),
-                 cyl(140.0, 0.62, 0.84), cyl(105.0, 0.62, 0.78), cyl(84.0, 0.62, 0.68), cyl(78.0, 0.60, 0.62)],
-                0.022, STEEL, res=2, samples=9)
-    for k, (az, r, z) in enumerate(((205.0, 0.632, 0.815), (130.0, 0.58, 0.84))):
-        pipe_collar(f'Preburner fuel line clamp {k + 1}', cyl(az, r, z), Vector((0.0, 0.0, 1.0)), 0.031, 0.022, ANOD, n=18)
+    # Preburner fuel supply line: tee on top of main fuel valve -> preburner upper shell.
+    pb_fuel_path = [fuel_valve_pos + Vector((0, 0, 0.060)), cyl(242.0, 0.700, 0.700), cyl(215.0, 0.660, 0.790),
+                    cyl(180.0, 0.620, 0.830), cyl(140.0, 0.620, 0.840), cyl(105.0, 0.620, 0.770),
+                    cyl(84.0, 0.600, 0.680), cyl(78.0, 0.585, 0.625)]
+    pipe_smooth('Preburner fuel supply line', pb_fuel_path, 0.022, STEEL, res=2, samples=9)
+    for k, frac in enumerate((0.28, 0.58)):
+        clamp_on_curve(f'Preburner fuel line clamp {k + 1}', pb_fuel_path, frac, 0.031, 0.022, ANOD, samples=9, n=18)
 
 
 def build_markings():
@@ -964,7 +989,7 @@ area_light('Powerhead top', (0.0, -0.8, 4.2), 300, 2.5, (1.0, 0.93, 0.82), targe
 # Large matte floor far below the nozzle exit for a soft grounding shadow.
 floor_mesh = b.data.meshes.new('Studio floor')
 floor_mesh.from_pydata([(-30, -30, 0), (30, -30, 0), (30, 30, 0), (-30, 30, 0)], [], [(0, 1, 2, 3)])
-floor_mat = material('Studio.Floor', (0.017, 0.022, 0.030), 0.0, 0.60)
+floor_mat = material('Studio.Floor', (0.012, 0.016, 0.023), 0.0, 0.86)
 floor_mesh.materials.append(floor_mat)
 floor = studio_obj('Studio floor', floor_mesh, (0, 0, -1.61))
 
@@ -994,6 +1019,8 @@ pose((3.45, -7.05, 2.55), (0.0, 0.0, 0.0), 56.0, 1500, 1200)
 render('engine_forge')
 pose((2.85, -3.55, 2.20), (0.22, -0.20, 0.56), 62.0, 1400, 1150)
 render('engine_forge_powerhead')
+pose((3.10, 6.85, 2.55), (0.0, 0.0, 0.22), 60.0, 1400, 1200)
+render('engine_forge_rear')
 pose((2.15, -4.2, 2.95), (0.15, -0.12, 0.40), 70.0, 1300, 1200)
 floor.hide_render = True
 render('engine_forge_upper')

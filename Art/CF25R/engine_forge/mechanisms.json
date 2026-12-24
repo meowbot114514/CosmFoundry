@@ -93,8 +93,8 @@
     }
   },
   "statistics": {
-    "triangles": 86700,
-    "vertices": 45096,
+    "triangles": 88456,
+    "vertices": 45976,
     "material_slots": [
       "MB.Inconel718",
       "MB.HeatTintedInconel",
@@ -113,6 +113,6 @@
     "max_radius_m": 1.242,
     "z_min_m": -1.6,
     "z_max_m": 1.6,
-    "editable_components": 401
+    "editable_components": 408
   }
 }
