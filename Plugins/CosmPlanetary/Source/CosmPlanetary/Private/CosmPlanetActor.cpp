@@ -372,6 +372,16 @@ void ACosmPlanetActor::SetUniverseRotation(const FQuat& Rotation)
 	}
 }
 
+void ACosmPlanetActor::SetVisualRotationFrozen(bool bFrozen, const FQuat& InFrozenRotation)
+{
+	bVisualRotationFrozen = bFrozen;
+	FrozenVisualRotation = bFrozen ? InFrozenRotation.GetNormalized() : FQuat::Identity;
+	if (bFrozen)
+	{
+		SetUniverseRotation(FrozenVisualRotation);
+	}
+}
+
 FQuat ACosmPlanetActor::GetUniverseRotation() const
 {
 	return GetActorRotation().Quaternion();

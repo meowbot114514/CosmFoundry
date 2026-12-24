@@ -18,6 +18,10 @@
 | ASM-A10 | `CosmFoundry.Rendered.VabEditor` | 真实游戏机库中通过屏幕落件、对称放置、释放序列重排，验证增件和相机变化后的挂点投影；P0 增加 Ghost attach/free/invalid 三态、选中高亮与截图 | PASS（2026-12-24，Win64 1280×720 离屏渲染；截图 `Saved/Screenshots/VabEditor_P0_20261224.png`） |
 | ASM-A11 | `CosmFoundry.Part.VisualComposer` | `CosmVesselVisuals`：全目录部件基础/细节层非空、有限尺度、角色色板与 `Visual.Tint` 优先级、pivot 基础变换、自定义 Mesh 仅基础层、重点部件细节层数、材质风格与 ISM 回退 | PASS（2026-12-24，Win64 Editor） |
 | ASM-A12 | `CosmFoundry.Vab.TransformPanel` | VAB 数值 Transform：craft-local X/Y/Z cm 与 Pitch/Yaw/Roll 显示/提交、根件子树移动、Undo、MirrorX 平移/旋转镜像映射、Radial 四向平移映射、对称组 Linked Stage/Delete、LINK 关闭单件编辑、NaN/越界拒绝；`ART_DIRECTION` EStyle Token/MaterialId/色板查询 | PASS（2026-12-24，Win64 Editor） |
+| ASM-A13 | `CosmFoundry.Vessel.DebrisCollisionCapsule` | 双精度胶囊–胶囊窄相：同轴重叠、平行分离、垂直交叉、退化点胶囊的命中/穿透/法线/分离距离 | PASS（2026-12-24，Win64 Editor） |
+| ASM-A14 | `CosmFoundry.Flight.DetachedPartRigidBody` | `ACosmDebris` 刚体化 + `UCosmRigidBodyCollisionSubsystem`：残骸以 6 m/s 撞向船体，冲量/摩擦/位置分离施加，残骸 `CollisionCount>0`，法向速度反号（`alongApproach=88.239 m/s`） | PASS（2026-12-24，Win64 `-Game`） |
+| ASM-A15 | `CosmFoundry.Flight.VabSitePinAndLaunch` / `CosmFoundry.Flight.VabFarEntryAndLaunch` | VAB 站点 body-fixed 锚定与视觉自转冻结：30 分钟停留后星球/机库位移 0；1000 km 远侧轨道进机库后机库直立对齐站点、840 秒后站点高度/位置不变、LAUNCH 落点在真实当前 epoch 的 body-fixed 发射台（`padErrorM=0.00`、`gap=0.00 m`、`ground=1375 m`） | PASS（2026-12-24，Win64 `-Game`） |
+| ASM-A16 | `CosmFoundry.Flight.Landing.TouchdownTakeoff` / `CosmFoundry.Flight.Landing.GuidedTouchdownTakeoff` / `CosmFoundry.Flight.LightingNoPeriodicReset` / `CosmFoundry.Flight.VisualizationWindows` | 非发射台地形软触地→静止可回收→W 起飞（25.71 m/1.77 s）；L 动力下降→Landed→W 起飞（20.23 m/1.48 s）；300 km 轨道 3 s 内无 SkyLight 写入/大气哨兵不变/曝光稳定；F2 仅开可视化 Hub、`ViewModeIndex` 不变且无 F2 调试绑定 | PASS（2026-12-24，Win64 `-Game` / `-RenderedGame`） |
 
 ### ASM-A04 细节
 
@@ -69,6 +73,7 @@
 | ASM-M12 | 接地与灯光 | 进入机库、LAUNCH | 基座/apron 与地表贴合；平台下降时火箭随平台下降；顶灯和灯带可见 |
 | ASM-M13 | 视觉反馈 P0 | 放置贮箱/发动机/指令舱等；选中、悬停、对称组；拖拽目录部件到节点/空处/越界 | 部件可见程序化细节与角色色板；选中高亮+空闲节点标记；Ghost 绿(attach)/黄(free)/红(invalid 且隐藏)，亮灭符合状态 |
 | ASM-M14 | 数值 Transform P1 | 选中部件，在 Inspector 输入 X/Y/Z (cm) 或 P/Y/R (°) 后回车；切换 LINK；对对称成员修改/删除/分级；尝试非法/NaN/超范围值 | 位置/角度精确更新；选中子树跟随；镜像/径向对称成员按组映射；LINK OFF 只改单件；一次提交一次 Undo；非法值提示且不变更 |
+| ASM-M15 | 远端进机库与稳定性 | 轨道飞至远处（或 1000 km 高度）按 B 进 VAB，停留数分钟再 LAUNCH，按住 W；非发射台地形轻着陆后按 W；轨道/地面按 F2 | 机库立在站点地表、PQS 不浮动；LAUNCH 落在当前真实发射台地表（不埋入地下）且 W 正常离地；触地后可再起飞；F2 只开关可视化 Hub，场景光照/材质不变（不切 unlit） |
 
 ## 3. 缺口
 

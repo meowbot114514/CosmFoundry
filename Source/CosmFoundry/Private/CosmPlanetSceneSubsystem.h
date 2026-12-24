@@ -37,10 +37,11 @@ public:
 	/** Push each body's spin onto the vessels riding it (no-op while rotation is off). */
 	void PushBodySpinToVessels();
 	/** Force the scene's planet/building transforms onto the current ephemeris. */
-	void SyncNow() { SyncPlanetPositions(); }
+	void SyncNow(bool bPushBodySpin = true) { SyncPlanetPositionsInternal(bPushBodySpin); }
 
 private:
 	void SyncPlanetPositions();
+	void SyncPlanetPositionsInternal(bool bPushBodySpin);
 	void ProjectDelegatedBuildings();
 
 	TMap<int32, TWeakObjectPtr<ACosmPlanetActor>> Planets;

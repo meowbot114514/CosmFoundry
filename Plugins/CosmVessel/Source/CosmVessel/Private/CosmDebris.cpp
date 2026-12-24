@@ -38,7 +38,33 @@ void ACosmDebris::InitDebris(
 	BodyHandle = InBody;
 	UniPosM = InUniPosM;
 	UniVelMps = InUniVelMps;
-	MassKg = FMath::Max(InMassKg, 0.0);
+	MassKg = FMath::Max(InMassKg, 1.0);
+	UniAttitude = WorldTransform.GetRotation().GetNormalized();
+	if (UniAttitude.ContainsNaN())
+	{
+		UniAttitude = FQuat::Identity;
+	}
+
+	// Collision proxy derived from the visible mesh bounds and its world
+	// scale: a capsule along local Z. This is what lets detached parts stop
+	// the parent craft instead of remaining ghost geometry.
+	CapsuleRadiusM = 0.35;
+	CapsuleHalfLengthM = 0.0;
+	if (InMesh)
+	{
+		const FBoxSphereBounds Bounds = InMesh->GetBounds();
+		const FVector Scale = InWorldScale.GetAbs();
+		const double ExtX = FMath::Max(Bounds.BoxExtent.X * Scale.X, 1.0) * 0.01;
+		const double ExtY = FMath::Max(Bounds.BoxExtent.Y * Scale.Y, 1.0) * 0.01;
+		const double ExtZ = FMath::Max(Bounds.BoxExtent.Z * Scale.Z, 1.0) * 0.01;
+		CapsuleRadiusM = FMath::Clamp(FMath::Max(ExtX, ExtY), 0.12, 50.0);
+		CapsuleHalfLengthM = FMath::Clamp(ExtZ - CapsuleRadiusM, 0.0, 80.0);
+	}
+	const double SegmentHalfLen = CapsuleHalfLengthM;
+	InertiaKgM2 = FMath::Max(
+		0.4 * MassKg * CapsuleRadiusM * CapsuleRadiusM
+			+ MassKg * SegmentHalfLen * SegmentHalfLen / 3.0,
+		0.05);
 
 	SetActorLocationAndRotation(
 		WorldTransform.GetLocation(),
@@ -86,11 +112,45 @@ void ACosmDebris::InitDebris(
 	// A physical piece inherits its supplied velocity. Ejection impulses
 	// belong to the separator, where the opposite impulse is also applied.
 	SpinWorldRad = FVector::ZeroVector;
+	bDebrisActive = true;
+}
+
+void ACosmDebris::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	bDebrisActive = false;
+	Super::EndPlay(EndPlayReason);
+}
+
+void ACosmDebris::ApplyCollisionImpulse(
+	const FVector& ImpulseWorldNs, const FVector& ContactPointUniM)
+{
+	if (!bDebrisActive || ImpulseWorldNs.ContainsNaN() || ContactPointUniM.ContainsNaN())
+	{
+		return;
+	}
+	UniVelMps += ImpulseWorldNs / FMath::Max(MassKg, 1.0);
+	const FVector ArmM = ContactPointUniM - UniPosM;
+	SpinWorldRad += FVector::CrossProduct(ArmM, ImpulseWorldNs)
+		/ FMath::Max(InertiaKgM2, 0.05);
+	++CollisionCount;
+}
+
+void ACosmDebris::TranslateUniverse(const FVector& DeltaUniM)
+{
+	if (!bDebrisActive || DeltaUniM.ContainsNaN())
+	{
+		return;
+	}
+	UniPosM += DeltaUniM;
 }
 
 void ACosmDebris::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (!bDebrisActive)
+	{
+		return;
+	}
 
 	UWorld* World = GetWorld();
 	UCosmOriginSubsystem* Origin = World
@@ -151,10 +211,13 @@ void ACosmDebris::Tick(float DeltaSeconds)
 		}
 	}
 
-	SetActorLocation(Origin->ToWorldCm(UniPosM));
 	const double Rate = SpinWorldRad.Size();
 	if (Rate > UE_DOUBLE_SMALL_NUMBER)
 	{
-		AddActorWorldRotation(FQuat(SpinWorldRad / Rate, Rate * DeltaSeconds));
+		// World-frame angular velocity: dq/dt = 0.5 * omega * q.
+		UniAttitude = (FQuat(SpinWorldRad / Rate, Rate * DeltaSeconds) * UniAttitude).GetNormalized();
 	}
+	SetActorLocationAndRotation(
+		Origin->ToWorldCm(UniPosM), UniAttitude,
+		false, nullptr, ETeleportType::TeleportPhysics);
 }

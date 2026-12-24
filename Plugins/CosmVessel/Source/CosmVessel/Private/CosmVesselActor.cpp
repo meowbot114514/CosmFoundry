@@ -2214,6 +2214,80 @@ void AVessel::SetMaxJointUtilizationGauge(double Value) const
 	CosmPerf::SetGauge(GetVesselPerfMetrics().MaxJointUtilization, Value);
 }
 
+bool AVessel::BuildCollisionCapsuleLocal(FVector& OutA, FVector& OutB, double& OutRadiusM) const
+{
+	double MinZ = TNumericLimits<double>::Max();
+	double MaxZ = -TNumericLimits<double>::Max();
+	double Radius = 0.0;
+	for (const FCosmAeroPart& Part : AeroParts)
+	{
+		const FVector Dims = Part.DimsM.GetAbs();
+		const double Radial = FMath::Sqrt(Part.RelPosM.X * Part.RelPosM.X
+			+ Part.RelPosM.Y * Part.RelPosM.Y) + 0.5 * FMath::Max(Dims.X, Dims.Y);
+		Radius = FMath::Max(Radius, Radial);
+		MinZ = FMath::Min(MinZ, Part.RelPosM.Z - 0.5 * Dims.Z);
+		MaxZ = FMath::Max(MaxZ, Part.RelPosM.Z + 0.5 * Dims.Z);
+	}
+	if (AeroParts.IsEmpty() || !FMath::IsFinite(MinZ) || !FMath::IsFinite(MaxZ) || !FMath::IsFinite(Radius))
+	{
+		Radius = 0.8;
+		MinZ = -1.5;
+		MaxZ = 1.5;
+	}
+	OutRadiusM = FMath::Clamp(Radius, 0.15, 40.0);
+	double Z0 = MinZ + OutRadiusM;
+	double Z1 = MaxZ - OutRadiusM;
+	if (Z1 < Z0)
+	{
+		const double Mid = 0.5 * (MinZ + MaxZ);
+		Z0 = Mid;
+		Z1 = Mid;
+	}
+	OutA = FVector(0.0, 0.0, Z0);
+	OutB = FVector(0.0, 0.0, Z1);
+	return true;
+}
+
+void AVessel::ApplyCollisionImpulseAtRelativePointWorld(
+	const FVector& ImpulseWorldNs, const FVector& PointRelWorldM)
+{
+	if (ImpulseWorldNs.ContainsNaN() || PointRelWorldM.ContainsNaN()
+		|| ImpulseWorldNs.SizeSquared() <= 1.0e-18)
+	{
+		return;
+	}
+	const FQuat Attitude = ManualBodyState.Attitude;
+	const FVector LocalImpulse = Attitude.UnrotateVector(ImpulseWorldNs);
+	const FVector LocalPoint = Attitude.UnrotateVector(PointRelWorldM);
+	ManualBodyState.ApplyImpulseAtPointLocal(LocalImpulse, LocalPoint);
+}
+
+void AVessel::TranslateManualRelative(const FVector& DeltaRelWorldM)
+{
+	if (DeltaRelWorldM.ContainsNaN() || DeltaRelWorldM.SizeSquared() <= 1.0e-20)
+	{
+		return;
+	}
+	ManualBodyState.PositionM += DeltaRelWorldM;
+	UniPosM += DeltaRelWorldM;
+	if (UWorld* World = GetWorld())
+	{
+		if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
+		{
+			SetActorLocation(Origin->ToWorldCm(UniPosM), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+}
+
+void AVessel::WakeForRigidBodyCollision()
+{
+	if (bLandedSleep)
+	{
+		bLandedSleep = false;
+		SurfaceAttachment.Reset();
+	}
+}
+
 void AVessel::IntegrateManualFlight(double DeltaSeconds)
 {
 	FCosmPerfDurationScope PerfScope(GetVesselPerfMetrics().ManualIntegrationMs);

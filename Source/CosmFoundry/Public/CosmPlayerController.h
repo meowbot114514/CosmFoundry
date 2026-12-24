@@ -55,6 +55,7 @@ class COSMFOUNDRY_API ACosmPlayerController : public APlayerController
 public:
 	ACosmPlayerController();
 
+	virtual void InitInputSystem() override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -1159,6 +1160,9 @@ protected:
 	TWeakObjectPtr<ACosmPlanetActor> LastAtmospherePlanet;
 	double LastAtmosphereUpdateTime = -1000.0;
 	double LastAtmosphereAltitudeM = -1.0e9;
+	/** Normalized altitude the currently applied sky/atmosphere blend was built for. */
+	double LastAtmosphereH = -1.0;
+	bool bLastAtmosphereAir = false;
 	double LastSkyRecaptureHeight = -1.0;
 
 

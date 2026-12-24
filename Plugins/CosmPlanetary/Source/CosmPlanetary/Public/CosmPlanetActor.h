@@ -104,6 +104,15 @@ public:
 	/** Current visual spin (identity until the scene subsystem syncs). */
 	FQuat GetUniverseRotation() const;
 
+	/**
+	 * Presentation-only frame lock used by the in-world VAB: the planet keeps
+	 * its true orbit position, but the visual body stops spinning around the
+	 * pinned pad so the near PQS terrain stays still under the shed.
+	 */
+	void SetVisualRotationFrozen(bool bFrozen, const FQuat& FrozenRotation = FQuat::Identity);
+	bool IsVisualRotationFrozen() const { return bVisualRotationFrozen; }
+	FQuat GetFrozenVisualRotation() const { return FrozenVisualRotation; }
+
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusMeters() const;
 
@@ -140,6 +149,8 @@ protected:
 
 	FVector UniversePosM = FVector::ZeroVector;
 	double LastVisualLogTime = -1000.0;
+	bool bVisualRotationFrozen = false;
+	FQuat FrozenVisualRotation = FQuat::Identity;
 	bool bFarShellOnly = false;
 	bool bNearTerrainSuppressed = false;
 	bool bArbiterDetailAllowed = true;

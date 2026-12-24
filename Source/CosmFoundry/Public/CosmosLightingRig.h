@@ -43,6 +43,8 @@ public:
 	USkyLightComponent* GetSkyLight() const { return SkyLight; }
 	USkyAtmosphereComponent* GetAtmosphere() const { return Atmosphere; }
 	bool IsAtmosphereVisible() const;
+	/** Number of actual SkyLight::SetIntensity writes (redundant targets skipped). */
+	int32 GetSkyIntensitySetCount() const { return SkyIntensitySetCount; }
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Lighting")
@@ -62,4 +64,5 @@ private:
 	float BaseFillIntensity = 0.35f;
 	float BaseSkyIntensity = 0.5f;
 	float SkyModulation = 1.0f;
+	int32 SkyIntensitySetCount = 0;
 };

@@ -18,6 +18,7 @@
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmSessionSubsystem.h"
+#include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
 #include "CosmVesselAssembler.h"
 #include "CosmVesselPartCatalog.h"
@@ -182,6 +183,7 @@ void UCosmVabSubsystem::Deinitialize()
 {
 	RemoveUI();
 	DestroyGhostPreview();
+	ClearVabBodyFramePin();
 	if (VabPawn)
 	{
 		VabPawn->Destroy();
@@ -271,6 +273,66 @@ void UCosmVabSubsystem::Tick(float DeltaTime)
 	}
 }
 
+void UCosmVabSubsystem::ClearVabBodyFramePin()
+{
+	if (!bVabBodyFramePinned)
+	{
+		return;
+	}
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<ACosmPlanetActor> It(World); It; ++It)
+		{
+			if (It->IsVisualRotationFrozen())
+			{
+				It->SetVisualRotationFrozen(false);
+			}
+		}
+	}
+	bVabBodyFramePinned = false;
+	VabPinBody = FCosmBodyHandle();
+	VabSiteBodyFixedM = FVector::ZeroVector;
+	VabSiteBodyFixedRot = FQuat::Identity;
+}
+
+bool UCosmVabSubsystem::ResolveVabPadAtEpoch(
+	FCosmBodyInfo& OutInfo, FVector& OutPadRelM,
+	FVector& OutPadUp, FVector& OutPadForward) const
+{
+	if (!bVabBodyFramePinned)
+	{
+		return false;
+	}
+	const UWorld* World = GetWorld();
+	const UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	const UCosmTimeSubsystem* Time = World
+		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	const ACosmPlanetActor* Planet = Cast<ACosmPlanetActor>(HomePlanetActor.Get());
+	const UPlanetDefinition* Def = Planet ? Planet->GetPlanetDefinition() : nullptr;
+	if (!Orbit || !Def || !Time || !VabPinBody.IsValid())
+	{
+		return false;
+	}
+	const double NowSec = Time->GetUniverseTime();
+	if (!Orbit->GetBodyInfoAtTime(VabPinBody, NowSec, OutInfo))
+	{
+		return false;
+	}
+	const FQuat BodyNow = ACosmPlanetActor::RotationAt(*Def, NowSec);
+	// Hangar-local pad centre: 280 m forward of the shed root, 1 m above the
+	// root ground point (see ACosmVabHangar::GetLaunchPadWorld).
+	const FVector PadLocalM(280.0, 0.0, 1.0);
+	const FVector PadBodyFixedM = VabSiteBodyFixedM
+		+ VabSiteBodyFixedRot.RotateVector(PadLocalM);
+	OutPadRelM = BodyNow.RotateVector(PadBodyFixedM);
+	OutPadUp = BodyNow.RotateVector(
+		VabSiteBodyFixedRot.RotateVector(FVector::UpVector)).GetSafeNormal();
+	OutPadForward = BodyNow.RotateVector(
+		VabSiteBodyFixedRot.RotateVector(FVector::ForwardVector)).GetSafeNormal();
+	return true;
+}
+
 bool UCosmVabSubsystem::EnterVab(ACosmPlayerController* InPC)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("EnterVab"), TEXT("VAB"));
@@ -308,9 +370,27 @@ bool UCosmVabSubsystem::EnterVab(ACosmPlayerController* InPC)
 	FRotator HangarRot = Vessel->GetActorRotation();
 	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
 
+	ClearVabBodyFramePin();
 	{
 		LocateHomeBody();
-		if (!ComputeSiteTransform(SelectedSite, HangarWorld, HangarRot, Up))
+
+		// Anchor the floating origin at the pad before spawning the bay. This
+		// keeps the hangar and preview at local coordinates near zero. Use an
+		// engine world-origin shift instead of only re-basing the universe
+		// mapping so every existing actor/PQS chunk/light moves together even
+		// when the player arrives from a far-away flight.
+		UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+		UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+		ACosmPlanetActor* HomePlanet = Cast<ACosmPlanetActor>(HomePlanetActor.Get());
+		if (Origin)
+		{
+			Origin->SetRebaseEnabled(false);
+			// Keep the SOI frame drag enabled: it moves the universe origin
+			// with the planet, so its centre stays fixed in UE world space.
+			Origin->SetFrameDragEnabled(true);
+		}
+		const bool bHaveSite = ComputeSiteTransform(SelectedSite, HangarWorld, HangarRot, Up);
+		if (!bHaveSite)
 		{
 			// Fallback: keep the VAB near the vessel if the planet list is
 			// not ready yet.
@@ -318,18 +398,38 @@ bool UCosmVabSubsystem::EnterVab(ACosmPlayerController* InPC)
 			Up = Vessel->GetActorUpVector();
 			HangarRot = FRotationMatrix::MakeFromZ(Up).Rotator();
 		}
-
-		// Anchor the floating origin at the pad before spawning the bay.
-		// This keeps the hangar and preview at local coordinates near zero.
 		if (Origin)
 		{
 			const FVector SiteUniM = Origin->ToUniverseM(HangarWorld);
-			Origin->SetRebaseEnabled(false);
-			// Keep the SOI frame drag enabled: it moves the universe origin
-			// with the planet, which is what keeps the ground fixed under
-			// the static hangar.
-			Origin->SetFrameDragEnabled(true);
-			Origin->InitializeOriginAt(SiteUniM);
+			const double EpochSec = Time
+				? Time->GetUniverseTime() : Vessel->GetStateUniverseTimeSec();
+			FCosmBodyInfo SiteInfo;
+			const UPlanetDefinition* PlanetDef = HomePlanet
+				? HomePlanet->GetPlanetDefinition() : nullptr;
+			if (bHaveSite && Orbit && HomePlanet && PlanetDef
+				&& Orbit->GetBodyInfoAtTime(HomeBodyHandle, EpochSec, SiteInfo))
+			{
+				const FQuat BodyAtEntry = HomePlanet->GetActorQuat();
+				VabPinBody = HomeBodyHandle;
+				VabSiteBodyFixedM = BodyAtEntry.UnrotateVector(SiteUniM - SiteInfo.UniPosM);
+				VabSiteBodyFixedRot = (BodyAtEntry.Inverse() * HangarRot.Quaternion()).GetNormalized();
+				bVabBodyFramePinned = true;
+				// Let the terrain under the shed stay still while the editor is
+				// open. The real body rotation is restored on launch/exit.
+				HomePlanet->SetVisualRotationFrozen(true, BodyAtEntry);
+				if (!Origin->RebaseWorldToUniverseOrigin(SiteUniM))
+				{
+					// Fallback for worlds that cannot rebase (e.g. a pending
+					// visibility request): keep the mapping coherent for newly
+					// spawned actors and let the periodic ephemeris sync move
+					// the scene.
+					Origin->InitializeOriginAt(SiteUniM);
+				}
+			}
+			else
+			{
+				Origin->InitializeOriginAt(SiteUniM);
+			}
 			HangarWorld = Origin->ToWorldCm(SiteUniM);
 		}
 	}
@@ -343,6 +443,7 @@ bool UCosmVabSubsystem::EnterVab(ACosmPlayerController* InPC)
 		HangarRot, Params);
 	if (!Hangar)
 	{
+		ClearVabBodyFramePin();
 		return false;
 	}
 	Hangar->BuildHangar();
@@ -354,6 +455,7 @@ bool UCosmVabSubsystem::EnterVab(ACosmPlayerController* InPC)
 	{
 		Hangar->Destroy();
 		Hangar = nullptr;
+		ClearVabBodyFramePin();
 		return false;
 	}
 	VabPawn->SetBaseRotation(HangarRot);
@@ -419,11 +521,10 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 	UCosmOriginSubsystem* Origin = World
 		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
 	const bool bKeepHangar = bKeepHangarOnLaunch && Hangar && Origin;
-	FVector KeptHangarUniM = FVector::ZeroVector;
-	if (bKeepHangar)
-	{
-		KeptHangarUniM = Origin->ToUniverseM(Hangar->GetActorLocation());
-	}
+	const FCosmBodyHandle PinBody = VabPinBody;
+	const FVector PinSiteFixedM = VabSiteBodyFixedM;
+	const FQuat PinSiteFixedRot = VabSiteBodyFixedRot;
+	const bool bHadPin = bVabBodyFramePinned;
 	AVessel* ReturnVessel = LaunchVessel
 		? LaunchVessel.Get() : SourceVessel.Get();
 	if (ReturnVessel)
@@ -434,18 +535,55 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 	{
 		// Re-anchor the floating origin to the ship that will be controlled
 		// after the VAB: the new pad vessel for a launch, otherwise the source.
+		// Shift the engine world origin so every existing actor/PQS chunk is
+		// dragged to the new mapping in one frame instead of only new actors.
 		Origin->SetFrameDragEnabled(true);
 		Origin->SetRebaseEnabled(true);
-		Origin->InitializeOriginAt(ReturnVessel->GetUniversePosMeters());
+		const FVector ReturnUniM = ReturnVessel->GetUniversePosMeters();
+		if (!Origin->RebaseWorldToUniverseOrigin(ReturnUniM))
+		{
+			Origin->InitializeOriginAt(ReturnUniM);
+		}
 		ReturnVessel->SetActorLocation(
-			Origin->ToWorldCm(ReturnVessel->GetUniversePosMeters()));
+			Origin->ToWorldCm(ReturnUniM));
 	}
-	if (bKeepHangar && Origin && Hangar)
+
+	// Release the presentation-only body lock and immediately resync the
+	// planet's true spin/location for the new world origin. Do not push the
+	// body spin into vessels here: StartLaunch hands the fresh pad hull to
+	// callers in the same frame, and its baseline pad state is zero body-relative
+	// velocity until the normal 0.5 s spin push / first tick. Pushing spin inside
+	// ExitVab made an immediately armed career ascent read the hull as sliding.
+	ClearVabBodyFramePin();
+	if (UCosmPlanetSceneSubsystem* Scene = World
+		? World->GetSubsystem<UCosmPlanetSceneSubsystem>() : nullptr)
 	{
-		// Keep the shed at the pad under the new origin mapping, then pin it
-		// to the body so it stays on the base while the planet coasts.
-		Hangar->SetActorLocation(Origin->ToWorldCm(KeptHangarUniM));
-		AnchorHangarToBody(Hangar);
+		Scene->SyncNow(false);
+	}
+
+	if (bKeepHangar && Origin && Hangar && bHadPin && PinBody.IsValid())
+	{
+		// Keep the shed at the true current body-fixed base site, then pin it
+		// to the body so it stays on the base while the planet coasts/spins.
+		UCosmOrbitSubsystem* Orbit = World
+			? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+		UCosmTimeSubsystem* Time = World
+			? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+		FCosmBodyInfo SiteInfo;
+		const ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, PinBody);
+		if (!Planet) { Planet = Cast<ACosmPlanetActor>(HomePlanetActor.Get()); }
+		const UPlanetDefinition* Def = Planet ? Planet->GetPlanetDefinition() : nullptr;
+		if (Orbit && Time && Def && Orbit->GetBodyInfoAtTime(PinBody, Time->GetUniverseTime(), SiteInfo))
+		{
+			const FQuat BodyNow = ACosmPlanetActor::RotationAt(*Def, Time->GetUniverseTime());
+			const FVector HangarUniM = SiteInfo.UniPosM
+				+ BodyNow.RotateVector(PinSiteFixedM);
+			Hangar->SetActorLocationAndRotation(
+				Origin->ToWorldCm(HangarUniM),
+				(BodyNow * PinSiteFixedRot).Rotator(),
+				false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		Hangar->SetBodyAnchor(PinBody, PinSiteFixedM, PinSiteFixedRot);
 	}
 
 	// The source vessel is never moved or replaced by a launch; it returns to
@@ -632,13 +770,20 @@ void UCosmVabSubsystem::UpdateStarLighting()
 	const float Bias = IsFreeCamera()
 		? -1.0f
 		: FMath::Lerp(0.45f, -0.35f, static_cast<float>(DayT));
-	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	if (bInVab)
 	{
-		if (It->ActorHasTag(TEXT("CosmOwned")) && It->bUnbound)
+		// The editor's interior uses its own exposure. While flying near a
+		// persistent base hangar the flight atmosphere pass owns exposure;
+		// overriding it here every 0.2 s fought the altitude bias every 1 s
+		// and pulsing the whole surface view between two exposure targets.
+		for (TActorIterator<APostProcessVolume> It(World); It; ++It)
 		{
-			It->Settings.bOverride_AutoExposureBias = true;
-			It->Settings.AutoExposureBias = Bias;
-			break;
+			if (It->ActorHasTag(TEXT("CosmOwned")) && It->bUnbound)
+			{
+				It->Settings.bOverride_AutoExposureBias = true;
+				It->Settings.AutoExposureBias = Bias;
+				break;
+			}
 		}
 	}
 }
@@ -4802,7 +4947,23 @@ void UCosmVabSubsystem::FinishLaunch()
 	FVector PadForward;
 	Hangar->GetLaunchPadWorld(PadLoc, PadUp, PadForward);
 
-	const FVector RelPosM = Origin->ToUniverseM(PadLoc) - Info.UniPosM;
+	FVector RelPosM = Origin->ToUniverseM(PadLoc) - Info.UniPosM;
+	FCosmBodyInfo PadInfo;
+	FVector PadRelM;
+	FVector PadBodyUp;
+	FVector PadBodyForward;
+	if (ResolveVabPadAtEpoch(PadInfo, PadRelM, PadBodyUp, PadBodyForward))
+	{
+		// Use the body-fixed pad resolved at the true current universe epoch.
+		// The visible VAB planet rotation is intentionally frozen, so the
+		// frozen hangar transform is not the physical body-fixed pad location
+		// once the editor has been open for a while.
+		Info = PadInfo;
+		RelPosM = PadRelM;
+		PadUp = PadBodyUp;
+		PadForward = PadBodyForward;
+		PadLoc = Origin->ToWorldCm(PadInfo.UniPosM + RelPosM);
+	}
 	UCosmColonySubsystem* LaunchColony = nullptr;
 	FName BodyName;
 	FGuid LaunchRequestId;

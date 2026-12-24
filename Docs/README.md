@@ -36,6 +36,7 @@
 - [VAB P0 部件显示与反馈验证（2026-12-24）](Verification/VAB_P0_VISUAL_FEEDBACK_2026-12-24.md)
 - [美术方向与视觉 Token 规范（ART_DIRECTION，2026-12-24）](Design/ART_DIRECTION.md)
 - [VAB P1 数值 Transform 与美术 Token 验证（2026-12-24）](Verification/VAB_P1_TRANSFORM_ART_2026-12-24.md)
+- [飞行稳定性、刚体残骸与远端进机库修复验证（2026-12-24）](Verification/STABILITY_VAB_RIGID_DEBRIS_2026-12-24.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)

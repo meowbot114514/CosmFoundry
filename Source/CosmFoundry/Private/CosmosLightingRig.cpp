@@ -78,7 +78,12 @@ void ACosmosLightingRig::SetSkyIntensity(float InIntensity)
 	BaseSkyIntensity = FMath::Max(InIntensity, 0.0f);
 	if (SkyLight)
 	{
-		SkyLight->SetIntensity(BaseSkyIntensity * SkyModulation);
+		const float Effective = BaseSkyIntensity * SkyModulation;
+		if (!FMath::IsNearlyEqual(SkyLight->Intensity, Effective, 1.0e-5f))
+		{
+			SkyLight->SetIntensity(Effective);
+			++SkyIntensitySetCount;
+		}
 	}
 }
 
@@ -97,28 +102,35 @@ void ACosmosLightingRig::Apply(const FCosmLightingState& State)
 	if (SunLight)
 	{
 		SunLight->SetWorldRotation(FRotationMatrix::MakeFromX(LightDirection).Rotator());
-		const float EclipseScale = FMath::Clamp(1.0 - State.EclipseFraction, 0.0, 1.0);
-		const float NightScale = FMath::Lerp(1.0f, 0.12f, FMath::Clamp(State.NightFactor, 0.0, 1.0));
-		SunLight->SetIntensity(BaseSunIntensity * EclipseScale * NightScale);
+		const float EclipseScale = FMath::Clamp(1.0f - static_cast<float>(State.EclipseFraction), 0.0f, 1.0f);
+		const float NightScale = FMath::Lerp(1.0f, 0.12f, FMath::Clamp(static_cast<float>(State.NightFactor), 0.0f, 1.0f));
+		const float Effective = BaseSunIntensity * EclipseScale * NightScale;
+		if (!FMath::IsNearlyEqual(SunLight->Intensity, Effective, 1.0e-4f))
+		{
+			SunLight->SetIntensity(Effective);
+		}
 	}
 	if (FillLight)
 	{
 		FillLight->SetWorldRotation(FRotationMatrix::MakeFromX(-LightDirection).Rotator());
 		// The fill reads as ambient night; keep it steady so the dark side is
 		// readable instead of flickering with the day cycle.
-		FillLight->SetIntensity(BaseFillIntensity);
 	}
 	if (SkyLight)
 	{
 		// Real-time capture follows the sky; only the scale changes with the
 		// day/night cycle and an eclipse.
-		const float NightScale = FMath::Lerp(1.0f, 0.25f, FMath::Clamp(State.NightFactor, 0.0, 1.0));
-		const float EclipseScale = FMath::Clamp(1.0 - 0.7 * State.EclipseFraction, 0.0, 1.0);
+		const float NightScale = FMath::Lerp(1.0f, 0.25f, FMath::Clamp(static_cast<float>(State.NightFactor), 0.0f, 1.0f));
+		const float EclipseScale = FMath::Clamp(1.0f - 0.7f * static_cast<float>(State.EclipseFraction), 0.0f, 1.0f);
 		// Altitude updates arrive independently of the lighting clock.
 		SkyModulation = NightScale * EclipseScale;
-		SkyLight->SetIntensity(BaseSkyIntensity * SkyModulation);
+		const float Effective = BaseSkyIntensity * SkyModulation;
+		if (!FMath::IsNearlyEqual(SkyLight->Intensity, Effective, 1.0e-5f))
+		{
+			SkyLight->SetIntensity(Effective);
+			++SkyIntensitySetCount;
+		}
 	}
-
 }
 bool ACosmosLightingRig::IsAtmosphereVisible() const
 {

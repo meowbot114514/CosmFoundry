@@ -390,6 +390,19 @@ public:
 	FQuat GetManualPreviousAttitude() const { return PrevManualAttitude; }
 	FVector GetManualRelPosM() const { return ManualBodyState.PositionM; }
 	FQuat GetManualAttitude() const { return ManualBodyState.Attitude; }
+	FVector GetManualLinearVelocityMps() const { return ManualBodyState.LinearVelocityMps; }
+	FVector GetManualAngularVelocityWorld() const
+	{
+		return ManualBodyState.Attitude.RotateVector(ManualBodyState.AngularVelocityLocalRadPerSec);
+	}
+	/** Capsule proxy around the active stack, vessel-local axes. */
+	bool BuildCollisionCapsuleLocal(FVector& OutA, FVector& OutB, double& OutRadiusM) const;
+	/** Impulse at a point given relative to the vessel reference origin, in inertial axes. */
+	void ApplyCollisionImpulseAtRelativePointWorld(const FVector& ImpulseWorldNs, const FVector& PointRelWorldM);
+	/** Collision separation correction on the manual reference origin (body-relative axes). */
+	void TranslateManualRelative(const FVector& DeltaRelWorldM);
+	/** A physical impact wakes a parked hull so it can respond and later lift off. */
+	void WakeForRigidBodyCollision();
 
 	/** Body-relative velocity used by saves, handoff and separation recoil. */
 	void AddBodyRelativeVelocity(const FVector& DeltaRelMps);

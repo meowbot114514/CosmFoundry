@@ -517,4 +517,20 @@ private:
 	FString CraftFilePath() const;
 	bool LoadCraftFile(const FString& Path, bool bUseSavedName);
 	void DrawVabDebug();
+
+	// ---- body-fixed VAB frame ------------------------------------------
+	// The workspace is pinned to the selected site's body-fixed anchor. The
+	// planet keeps its universe position but its render spin is frozen while
+	// in the VAB, so terrain/PQS under the hangar cannot slide away during a
+	// long editing session or after a long flight. Launching resolves the pad
+	// at the real current universe epoch so the spawned vessel lands on the
+	// true body-fixed base location.
+	bool ResolveVabPadAtEpoch(
+		FCosmBodyInfo& OutInfo, FVector& OutPadRelM,
+		FVector& OutPadUp, FVector& OutPadForward) const;
+	void ClearVabBodyFramePin();
+	FCosmBodyHandle VabPinBody;
+	FVector VabSiteBodyFixedM = FVector::ZeroVector;
+	FQuat VabSiteBodyFixedRot = FQuat::Identity;
+	bool bVabBodyFramePinned = false;
 };

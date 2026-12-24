@@ -132,6 +132,11 @@ FQuat UCosmPlanetSceneSubsystem::GetEffectiveRotation(const UPlanetDefinition& D
 
 void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 {
+	SyncPlanetPositionsInternal(true);
+}
+
+void UCosmPlanetSceneSubsystem::SyncPlanetPositionsInternal(bool bPushBodySpin)
+{
 	UWorld* World = GetWorld();
 	const UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 	if (!Orbit)
@@ -151,7 +156,11 @@ void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 			if (const UPlanetDefinition* Def = Planet->GetPlanetDefinition())
 			{
 				FQuat AppliedRotation = FQuat::Identity;
-				if (Orbit->GetBodyInfo(FCosmBodyHandle{Entry.Key}, Info))
+				if (Planet->IsVisualRotationFrozen())
+				{
+					AppliedRotation = Planet->GetFrozenVisualRotation();
+				}
+				else if (Orbit->GetBodyInfo(FCosmBodyHandle{Entry.Key}, Info))
 				{
 					AppliedRotation = GetEffectiveRotation(*Def, Info.UniverseTimeSec);
 				}
@@ -164,7 +173,10 @@ void UCosmPlanetSceneSubsystem::SyncPlanetPositions()
 	// one place guaranteed to be reached in a test world too. Pushing here is what
 	// makes a vessel learn that its body spins; the world-scoped timer is only a
 	// fallback for worlds that never sync.
-	PushBodySpinToVessels();
+	if (bPushBodySpin)
+	{
+		PushBodySpinToVessels();
+	}
 
 	UCosmColonySubsystem* Colony = World ? World->GetSubsystem<UCosmColonySubsystem>() : nullptr;	if (Colony && Colony->GetStateRevision() != LastProjectedColonyRevision)
 	{

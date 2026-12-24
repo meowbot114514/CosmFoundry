@@ -1,5 +1,6 @@
 #include "CosmPlayerController.h"
 
+#include "Algo/Find.h"
 #include "CosmCameraRigComponent.h"
 #include "CosmDevCommands.h"
 #include "CosmInputRouterComponent.h"
@@ -55,6 +56,7 @@
 #include "Widgets/SViewport.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerInput.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Input/Reply.h"
 #include "Kismet/GameplayStatics.h"
@@ -250,6 +252,39 @@ ACosmPlayerController::ACosmPlayerController()
 	DevCommands = CreateDefaultSubobject<UCosmDevCommands>(TEXT("DevCommands"));
 	InputRouter = CreateDefaultSubobject<UCosmInputRouterComponent>(TEXT("InputRouter"));
 	bShowMouseCursor = false;
+}
+
+void ACosmPlayerController::InitInputSystem()
+{
+	Super::InitInputSystem();
+	// The engine's BaseInput.ini binds function keys to editor debugging
+	// commands (F2 -> "viewmode unlit", F3 -> lit, F4 -> lit_detaillighting,
+	// F9 -> "shot showui"), and UPlayerInput executes those bindings in -game
+	// too. Those keys are gameplay actions here: F2 opens the visualization
+	// hub, F3 the transfer planner, F4 the monitor and F9 jettison fairings.
+	// Leaving the debug bindings active switches the whole scene to an unlit
+	// or detail-lighting view mode the moment the hub opens (flat albedo, no
+	// lighting/shadows/post process) and takes surprise screenshots on fairing
+	// jettison. Strip only those conflicting debug entries; F1/F5/F11 stay as
+	// intentional developer shortcuts.
+	if (PlayerInput)
+	{
+		const FKey ReservedKeys[] = { EKeys::F2, EKeys::F3, EKeys::F4, EKeys::F9 };
+		for (int32 Index = PlayerInput->DebugExecBindings.Num() - 1; Index >= 0; --Index)
+		{
+			const FKeyBind& Bind = PlayerInput->DebugExecBindings[Index];
+			const bool bReservedKey = Algo::Find(ReservedKeys, Bind.Key) != nullptr;
+			if (bReservedKey
+				&& (Bind.Command.Contains(TEXT("viewmode"), ESearchCase::IgnoreCase)
+					|| Bind.Command.Contains(TEXT("shot"), ESearchCase::IgnoreCase)))
+			{
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmInput: removed engine debug binding %s -> %s (key reserved for gameplay)"),
+					*Bind.Key.ToString(), *Bind.Command);
+				PlayerInput->DebugExecBindings.RemoveAt(Index);
+			}
+		}
+	}
 }
 
 void ACosmPlayerController::BeginPlay()
@@ -1232,13 +1267,19 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 	if (!Def) { return; }
 	const bool bAir = Def->Atmosphere.bHasAtmosphere;
 
-	// Atmosphere LUT rebuilds are not free; update at ~1 Hz or every 800 m.
+	// Atmosphere LUT rebuilds and real-time sky capture restarts are not free:
+	// update at ~1 Hz or every 800 m, and even then only touch the sky /
+	// atmosphere render proxies when the blended regime changed by a visible
+	// step. In orbit H is clamped to 1; altitude changes must not keep dirtying
+	// the atmosphere component and produce the 3-frame ambient flicker.
 	const double Now = World->GetTimeSeconds();
 	if (LastAtmospherePlanet.Get() == Planet && Now - LastAtmosphereUpdateTime < 1.0
 		&& FMath::Abs(AltitudeM - LastAtmosphereAltitudeM) < 800.0)
 	{
 		return;
 	}
+	const bool bPlanetChanged = LastAtmospherePlanet.Get() != Planet;
+	const bool bAirChanged = bLastAtmosphereAir != bAir;
 	LastAtmospherePlanet = Planet;
 	LastAtmosphereUpdateTime = Now;
 	LastAtmosphereAltitudeM = AltitudeM;
@@ -1299,42 +1340,49 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 	Albedo *= 0.72f;
 	Albedo.A = 1.0f;
 
+	const bool bRegimeChanged = LastAtmosphereH < 0.0
+		|| FMath::Abs(H - LastAtmosphereH) >= 0.02;
 	bool bUpdatedAtmosphere = false;
-	for (TActorIterator<ACosmosLightingRig> It(World); It; ++It)
+	if (bPlanetChanged || bAirChanged || bRegimeChanged)
 	{
-		if (!bAir)
+		LastAtmosphereH = H;
+		bLastAtmosphereAir = bAir;
+		for (TActorIterator<ACosmosLightingRig> It(World); It; ++It)
 		{
-			It->SetSkyIntensity(0.01f);
-			continue;
-		}
-		if (USkyAtmosphereComponent* Atmo = It->GetAtmosphere())
-		{
-			Atmo->SetRayleighScatteringScale(
-				static_cast<float>(RayleighScale));
-			Atmo->SetRayleighScattering(Rayleigh);
-			Atmo->SetRayleighExponentialDistribution(
-				static_cast<float>(Blend(8.0, 8.0, 10.0)));
-			Atmo->SetMieScatteringScale(static_cast<float>(MieScale));
-			Atmo->SetMieScattering(Mie);
-			Atmo->SetMieAbsorptionScale(
-				static_cast<float>(MieAbsorptionScale));
-			Atmo->SetMieAbsorption(Mie * 0.22f);
-			Atmo->SetMieAnisotropy(
-				static_cast<float>(Blend(0.80, 0.68, 0.55)));
-			Atmo->SetMieExponentialDistribution(
-				static_cast<float>(Blend(1.2, 1.2, 1.6)));
-			Atmo->SetMultiScatteringFactor(
-				static_cast<float>(MultiScattering));
-			Atmo->SetOtherAbsorptionScale(
-				static_cast<float>(OtherAbsorptionScale));
-			Atmo->SetGroundAlbedo(Albedo.ToFColor(false));
-			Atmo->SetSkyLuminanceFactor(FLinearColor(
-				static_cast<float>(Blend(0.92, 0.62, 0.36)),
-				static_cast<float>(Blend(0.92, 0.66, 0.42)),
-				static_cast<float>(Blend(0.92, 0.78, 0.62)),
-				1.0f));
-			It->SetSkyIntensity(static_cast<float>(Blend(0.35, 0.16, 0.01)));
-			bUpdatedAtmosphere = true;
+			if (!bAir)
+			{
+				It->SetSkyIntensity(0.01f);
+				continue;
+			}
+			if (USkyAtmosphereComponent* Atmo = It->GetAtmosphere())
+			{
+				Atmo->SetRayleighScatteringScale(
+					static_cast<float>(RayleighScale));
+				Atmo->SetRayleighScattering(Rayleigh);
+				Atmo->SetRayleighExponentialDistribution(
+					static_cast<float>(Blend(8.0, 8.0, 10.0)));
+				Atmo->SetMieScatteringScale(static_cast<float>(MieScale));
+				Atmo->SetMieScattering(Mie);
+				Atmo->SetMieAbsorptionScale(
+					static_cast<float>(MieAbsorptionScale));
+				Atmo->SetMieAbsorption(Mie * 0.22f);
+				Atmo->SetMieAnisotropy(
+					static_cast<float>(Blend(0.80, 0.68, 0.55)));
+				Atmo->SetMieExponentialDistribution(
+					static_cast<float>(Blend(1.2, 1.2, 1.6)));
+				Atmo->SetMultiScatteringFactor(
+					static_cast<float>(MultiScattering));
+				Atmo->SetOtherAbsorptionScale(
+					static_cast<float>(OtherAbsorptionScale));
+				Atmo->SetGroundAlbedo(Albedo.ToFColor(false));
+				Atmo->SetSkyLuminanceFactor(FLinearColor(
+					static_cast<float>(Blend(0.92, 0.62, 0.36)),
+					static_cast<float>(Blend(0.92, 0.66, 0.42)),
+					static_cast<float>(Blend(0.92, 0.78, 0.62)),
+					1.0f));
+				It->SetSkyIntensity(static_cast<float>(Blend(0.35, 0.16, 0.01)));
+				bUpdatedAtmosphere = true;
+			}
 		}
 	}
 
@@ -1375,6 +1423,10 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 		}
 	}
 
+	const float TargetBias = static_cast<float>(
+		Blend(-2.6, -1.8, -0.95) + NightBias);
+	const float TargetBloom = static_cast<float>(Blend(0.16, 0.09, 0.035));
+	const float TargetSat = static_cast<float>(Blend(1.12, 1.05, 1.02));
 	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
 	{
 		if (!It->ActorHasTag(TEXT("CosmOwned")) || !It->bUnbound)
@@ -1382,17 +1434,29 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 			continue;
 		}
 		FPostProcessSettings& S = It->Settings;
+		// Only write when the target actually differs: assigning the same
+		// FPostProcessSettings every 800 m in orbit still churned the post
+		// process history and combined with the sky-light timeline to produce
+		// a visible periodic brightness dip.
+		const bool bNeedsWrite = !S.bOverride_AutoExposureBias
+			|| !FMath::IsNearlyEqual(S.AutoExposureBias, TargetBias, 0.002f)
+			|| !S.bOverride_BloomIntensity
+			|| !FMath::IsNearlyEqual(S.BloomIntensity, TargetBloom, 0.004f)
+			|| !S.bOverride_ColorSaturation
+			|| !FMath::IsNearlyEqual(static_cast<float>(S.ColorSaturation.X), TargetSat, 0.002f);
+		if (!bNeedsWrite)
+		{
+			continue;
+		}
 		S.bOverride_AutoExposureBias = true;
 		// Exposure is locked (min == max); this altitude-driven bias is the
 		// only adaptation left. Ground is much brighter than orbit under the
 		// same EV, so it gets several stops less exposure.
-		S.AutoExposureBias = static_cast<float>(
-			Blend(-2.6, -1.8, -0.95) + NightBias);
+		S.AutoExposureBias = TargetBias;
 		S.bOverride_BloomIntensity = true;
-		S.BloomIntensity = static_cast<float>(Blend(0.16, 0.09, 0.035));
+		S.BloomIntensity = TargetBloom;
 		S.bOverride_ColorSaturation = true;
-		const float Sat = static_cast<float>(Blend(1.12, 1.05, 1.02));
-		S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.0f);
+		S.ColorSaturation = FVector4(TargetSat, TargetSat, TargetSat, 1.0f);
 	}
 
 	if (bUpdatedAtmosphere)

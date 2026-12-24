@@ -23,6 +23,7 @@ public:
 	ACosmDebris();
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** Read-only state, for the monitor and tests. */
 	FVector GetUniversePosM() const { return UniPosM; }
@@ -31,6 +32,20 @@ public:
 	FVector GetSpinRad() const { return SpinWorldRad; }
 	void SetSpinRad(const FVector& Spin) { SpinWorldRad = Spin; }
 	FCosmBodyHandle GetBodyHandle() const { return BodyHandle; }
+	FQuat GetUniverseAttitude() const { return UniAttitude; }
+	double GetCapsuleRadiusM() const { return CapsuleRadiusM; }
+	double GetCapsuleHalfLengthM() const { return CapsuleHalfLengthM; }
+	double GetInertiaKgM2() const { return InertiaKgM2; }
+	/** Number of rigid-body collision impulses applied to this piece. */
+	int32 GetCollisionCount() const { return CollisionCount; }
+	double GetAgeSec() const { return Age; }
+
+	/** Rigid-body collision response: impulse at a universe-space point (N*s). */
+	void ApplyCollisionImpulse(const FVector& ImpulseWorldNs, const FVector& ContactPointUniM);
+	/** Position correction from a collision solver (universe metres). */
+	void TranslateUniverse(const FVector& DeltaUniM);
+	/** Replay an impulse through the actor fields for tests/diagnostics. */
+	bool IsDebrisActive() const { return bDebrisActive; }
 
 	void InitDebris(
 		const FCosmBodyHandle& InBody,
@@ -51,8 +66,14 @@ private:
 	FVector UniPosM = FVector::ZeroVector;
 	FVector UniVelMps = FVector::ZeroVector;
 	FVector SpinWorldRad = FVector::ZeroVector;
+	FQuat UniAttitude = FQuat::Identity;
 	double MassKg = 100.0;
+	double InertiaKgM2 = 100.0;
+	double CapsuleRadiusM = 0.5;
+	double CapsuleHalfLengthM = 0.0;
 	double Age = 0.0;
 	double SurfaceAge = 0.0;
+	int32 CollisionCount = 0;
 	bool bTouchedSurface = false;
+	bool bDebrisActive = false;
 };

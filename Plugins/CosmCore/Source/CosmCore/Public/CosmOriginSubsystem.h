@@ -79,6 +79,15 @@ public:
 	void InitializeOriginAt(const FVector& UniAnchorM);
 
 	/**
+	 * Move the active world frame so NewUniverseOriginM maps to UE world zero,
+	 * applying the change through the engine's world-origin shift so every
+	 * registered actor/component (planet, PQS chunks, lights, vessels) moves
+	 * together. Used by the VAB, which pins the local workspace to a rotating
+	 * body-fixed pad without letting the rest of the scene drift by kilometres.
+	 */
+	bool RebaseWorldToUniverseOrigin(const FVector& NewUniverseOriginM);
+
+	/**
 	 * Pause automatic world-origin rebasing. The system map renders its own
 	 * scaled scene while the real vessel keeps moving; a rebase teleports the
 	 * map's debug primitives between their draw and their render, which shows
@@ -107,7 +116,7 @@ public:
 	double GetLastFrameDragM() const { return LastFrameDragM; }
 
 private:
-	void ApplyRebase(const FIntVector& NewOriginWorldCm);
+	bool ApplyRebase(const FIntVector& NewOriginWorldCm);
 
 	FVector UniverseOriginM = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> FocusActor;

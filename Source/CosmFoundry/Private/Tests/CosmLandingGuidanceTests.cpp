@@ -1399,4 +1399,297 @@ bool FCosmLaunchPadCoRotationTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A craft that touches down softly on ordinary terrain (not a launch pad) must
+// rest on the contact solver and then leave under manual throttle. This guards
+// the "sucked/stuck after touchdown" report end-to-end through the controller.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmLandedTakeoffTest, "CosmFoundry.Flight.Landing.TouchdownTakeoff", GameplayFlags)
+bool FCosmLandedTakeoffTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FState
+	{
+		FCosmBodyHandle Body;
+		FVector Dir = FVector::UpVector;
+		double GroundRadiusM = 0.0;
+		double ClearanceM = 0.0;
+		double ContactStartSec = -1.0;
+		double SettledStartSec = -1.0;
+		double SettledHeightM = 0.0;
+		double StartHeightM = 0.0;
+		double LiftStartSec = -1.0;
+		int32 ContactCount = 0;
+		bool bThrottleHeld = false;
+	};
+	const TSharedRef<FState> State = MakeShared<FState>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->SetCleanup([State]()
+	{
+		if (UWorld* World = FindGameWorld())
+		{
+			if (ACosmPlayerController* PC = Cast<ACosmPlayerController>(World->GetFirstPlayerController()))
+			{
+				PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+				if (AVessel* Ship = Cast<AVessel>(PC->GetPawn()))
+				{
+					Ship->SetVirtualThrottleAxis(0.0f);
+					Ship->CutThrottle();
+				}
+			}
+		}
+	});
+
+	Scenario->AddStep(TEXT("placing the vessel just above open terrain away from the pad"), [this, State](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		FCosmBodyInfo Home;
+		if (!TestTrue(TEXT("vessel, orbit subsystem and home body"), Ship && Orbit && GetHomeBody(*this, World, Home)))
+		{
+			return true;
+		}
+		const double Epoch = Ship->GetStateUniverseTimeSec() >= 0.0
+			? Ship->GetStateUniverseTimeSec()
+			: (World.GetSubsystem<UCosmTimeSubsystem>() ? World.GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime() : 0.0);
+		FCosmBodyInfo Body;
+		if (!TestTrue(TEXT("home body info at current epoch"), Orbit->GetBodyInfoAtTime(Home.Handle, Epoch, Body)))
+		{
+			return true;
+		}
+		const ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+		if (!TestTrue(TEXT("home planet actor"), Planet != nullptr))
+		{
+			return true;
+		}
+		// Pick the antipode of the launch pad when a base is present so the test
+		// never lands on the authored pad deck; otherwise open terrain at +Z.
+		FVector Dir = FVector::UpVector;
+		UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		FVector PadLoc, PadUp, PadForward;
+		if (Vab && Vab->GetBasePadWorld(PadLoc, PadUp, PadForward) && !PadUp.IsNearlyZero())
+		{
+			Dir = (-PadUp).GetSafeNormal();
+		}
+		FCosmSurfaceSample Surface;
+		if (!TestTrue(TEXT("sample open terrain"),
+			CosmFlightSurface::SampleContact(*Planet, Home.Handle, Epoch, Dir * Body.SurfaceRadiusM, Surface)))
+		{
+			return true;
+		}
+		State->Body = Home.Handle;
+		State->Dir = Dir;
+		State->GroundRadiusM = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
+		State->ClearanceM = Ship->GetGroundContactClearanceM();
+		if (!Ship->IsManualControlOverride()) { Ship->ToggleManual(); }
+		Ship->CutThrottle();
+		Ship->SetLandedSleep(false);
+		Ship->SetSasMode(int32(ECosmVesselSasMode::Off));
+		Ship->ClearGroundContact();
+		Ship->SetGroundContact(Home.Handle, State->GroundRadiusM, State->ClearanceM);
+		// 3 cm above the contact plane with the body's co-rotation velocity plus
+		// a 0.1 m/s sink: a soft touch with no horizontal slide over the ground.
+		const FVector RelPosM = Dir * (State->GroundRadiusM + State->ClearanceM + 0.03);
+		const FVector SurfaceVel = FVector::CrossProduct(
+			UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(&World, Home.Handle), RelPosM);
+		Ship->SetBodyRelativeState(Home.Handle, RelPosM, SurfaceVel - Dir * 0.1);
+		Ship->AlignToLaunchPad(Dir, FVector::CrossProduct(Dir, FVector::UpVector).GetSafeNormal());
+		Ship->OnTerrainContact.AddLambda([State](AVessel&, FCosmBodyHandle, const FVector&, const FVector&)
+		{
+			++State->ContactCount;
+		});
+		State->ContactStartSec = -1.0;
+		State->SettledStartSec = -1.0;
+		State->LiftStartSec = -1.0;
+		AddInfo(FString::Printf(TEXT("TakeoffTest: spawn groundR=%.2f clearance=%.2f dir=(%.3f,%.3f,%.3f)"),
+			State->GroundRadiusM, State->ClearanceM, Dir.X, Dir.Y, Dir.Z));
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("waiting for touchdown, rest and recoverable contact"), [this, State](ACosmPlayerController& Controller)
+	{
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!Ship) { return true; }
+		FVector RelPosM, RelVelMps;
+		if (!Ship->GetBodyRelativeState(State->Body, RelPosM, RelVelMps)) { return false; }
+		const double HeightM = RelPosM.Size() - State->GroundRadiusM - State->ClearanceM;
+		const double Epoch = Ship->GetStateUniverseTimeSec();
+		const double SurfaceVel = FVector::DotProduct(
+			FVector::CrossProduct(Ship->GetBodyAngularVelocityRadPerSec(), RelPosM), RelPosM.GetSafeNormal());
+		const double RadialVel = FVector::DotProduct(RelVelMps, RelPosM.GetSafeNormal());
+		if (State->ContactStartSec < 0.0 && Ship->GetLastTerrainContactMps().IsSet())
+		{
+			State->ContactStartSec = Epoch;
+			AddInfo(FString::Printf(TEXT("TakeoffTest: first contact at h=%.3f m radialV=%.3f m/s contacts=%d"),
+				HeightM, RadialVel, State->ContactCount));
+		}
+		if (State->ContactStartSec < 0.0)
+		{
+			return false;
+		}
+		const bool bResting = FMath::Abs(HeightM) < 1.5 && FMath::Abs(RadialVel - SurfaceVel) < 0.35
+			&& !Ship->HasImpactDamage() && CosmFlightSurface::CanRecover(*Ship);
+		if (State->SettledStartSec < 0.0)
+		{
+			if (!bResting) { return false; }
+			State->SettledStartSec = Epoch;
+			State->SettledHeightM = HeightM;
+			AddInfo(FString::Printf(TEXT("TakeoffTest: settled at h=%.3f m radialV=%.3f contactSec=%.2f"),
+				HeightM, RadialVel, Epoch - State->ContactStartSec));
+			return false;
+		}
+		if (Epoch - State->SettledStartSec < 2.0)
+		{
+			TestTrue(TEXT("Hull stays resting on terrain while unpowered"),
+				FMath::Abs(HeightM) < 1.5 && !Ship->HasImpactDamage());
+			TestTrue(TEXT("Seamless landing remains recoverable at rest"), CosmFlightSurface::CanRecover(*Ship) || Ship->IsLandedSleeping());
+			return false;
+		}
+		TestTrue(TEXT("Touchdown was a soft contact without damage"), !Ship->HasImpactDamage() && State->ContactCount >= 1);
+		TestTrue(TEXT("Contact event was recorded once"), State->ContactStartSec > 0.0);
+		TestTrue(TEXT("Terrain touchdown left the vessel in recoverable rest"), CosmFlightSurface::CanRecover(*Ship));
+		AddInfo(FString::Printf(TEXT("TakeoffTest: rest h=%.3f m sleep=%d recover=%d"),
+			HeightM, Ship->IsLandedSleeping() ? 1 : 0, CosmFlightSurface::CanRecover(*Ship) ? 1 : 0));
+		return true;
+	}, 30.0);
+
+	Scenario->AddStep(TEXT("holding W to lift off from the terrain"), [this, State](ACosmPlayerController& Controller)
+	{
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!Ship) { return true; }
+		FVector RelPosM, RelVelMps;
+		if (!Ship->GetBodyRelativeState(State->Body, RelPosM, RelVelMps)) { return false; }
+		const double Epoch = Ship->GetStateUniverseTimeSec();
+		const double HeightM = RelPosM.Size() - State->GroundRadiusM - State->ClearanceM;
+		if (!State->bThrottleHeld)
+		{
+			State->bThrottleHeld = true;
+			State->StartHeightM = HeightM;
+			State->LiftStartSec = Epoch;
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
+			Ship->SetVirtualThrottleAxis(1.0f);
+			return false;
+		}
+		if (HeightM > State->StartHeightM + 25.0)
+		{
+			AddInfo(FString::Printf(TEXT("TakeoffTest: lifted %.2f m in %.2f s throttle=%.2f sleep=%d"),
+				HeightM - State->StartHeightM, Epoch - State->LiftStartSec,
+				Ship->GetThrottle(), Ship->IsLandedSleeping() ? 1 : 0));
+			TestTrue(TEXT("Vessel leaves the terrain under continuous throttle"),
+				HeightM - State->StartHeightM > 25.0);
+			TestTrue(TEXT("Vessel is not stuck in landed sleep after throttle up"), !Ship->IsLandedSleeping());
+			TestTrue(TEXT("Vessel is powered"), Ship->GetThrottle() > 0.25);
+			TestTrue(TEXT("Liftoff did not rely on damage"), !Ship->HasImpactDamage());
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+			Ship->SetVirtualThrottleAxis(0.0f);
+			Ship->CutThrottle();
+			return true;
+		}
+		TestTrue(TEXT("Throttle responds while resting on terrain"), Ship->GetThrottle() > 0.0 || Epoch - State->LiftStartSec < 0.5);
+		return false;
+	}, 10.0);
+
+	AddCommand(Scenario);
+	return true;
+}
+
+// Guided touchdown on ordinary terrain followed by a manual throttle-up: the
+// landing guidance must fully hand the craft back (no pinned rest state or
+// lingering automation command) so W can lift off again.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmGuidedTouchdownTakeoffTest, "CosmFoundry.Flight.Landing.GuidedTouchdownTakeoff", GameplayFlags)
+bool FCosmGuidedTouchdownTakeoffTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto Data = MakeShared<FLandingScenarioState>();
+	struct FTakeoffState
+	{
+		bool bStarted = false;
+		double TouchdownAltM = 0.0;
+		double LiftStartSec = -1.0;
+		double StartHeightM = 0.0;
+	};
+	const TSharedRef<FTakeoffState> Takeoff = MakeShared<FTakeoffState>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->SetCleanup([Takeoff]()
+	{
+		if (UWorld* World = FindGameWorld())
+		{
+			if (ACosmPlayerController* PC = Cast<ACosmPlayerController>(World->GetFirstPlayerController()))
+			{
+				PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+				if (AVessel* Ship = Cast<AVessel>(PC->GetPawn()))
+				{
+					Ship->SetVirtualThrottleAxis(0.0f);
+					Ship->CutThrottle();
+				}
+			}
+		}
+	});
+
+	Scenario->AddStep(TEXT("starting a powered landing on the home surface"), [this, Data](ACosmPlayerController& Controller)
+	{
+		if (!SetUpDescent(*this, Controller, HomeBodyName, 160.0, 55.0, FVector(2.0, 0.0, -3.0), *Data)) { return true; }
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		auto* Flight = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		FString Error;
+		if (!TestTrue(TEXT("Accept the selected landing site"), Flight->StartLanding(Ship, Data->Site, Error)))
+		{
+			AddError(Error);
+		}
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("waiting for the powered landing to reach touchdown"), [this, Data, Takeoff](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const auto& Task = Ship.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(&Ship).Landing;
+		if (!Task || Task->IsRunning()) { return false; }
+		TestTrue(FString::Printf(TEXT("Powered landing completed (%s, %.2f m miss)"), *Task->Reason, Task->MissDistanceM),
+			Task->Phase == ECosmLandingPhase::Landed);
+		TestTrue(TEXT("Throttle closes on touchdown"), Ship.GetThrottle() <= 0.001);
+		FVector P, V;
+		Ship.GetBodyRelativeState(Data->Body.Handle, P, V);
+		Takeoff->bStarted = true;
+		Takeoff->TouchdownAltM = P.Size();
+		Takeoff->StartHeightM = P.Size() - (Data->Body.SurfaceRadiusM + Ship.GetGroundContactClearanceM());
+		AddInfo(FString::Printf(TEXT("GuidedTakeoff: touchdown r=%.2f height=%.2f m recover=%d sleep=%d"),
+			P.Size(), Takeoff->StartHeightM,
+			CosmFlightSurface::CanRecover(Ship) ? 1 : 0, Ship.IsLandedSleeping() ? 1 : 0));
+		return true;
+	}, 120.0);
+
+	Scenario->AddStep(TEXT("holding W to lift off after the guided touchdown"), [this, Data, Takeoff](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		FVector P, V;
+		if (!Ship.GetBodyRelativeState(Data->Body.Handle, P, V)) { return false; }
+		const double Epoch = Ship.GetStateUniverseTimeSec();
+		if (Takeoff->LiftStartSec < 0.0)
+		{
+			Takeoff->LiftStartSec = Epoch;
+			Takeoff->StartHeightM = P.Size();
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
+			Ship.SetVirtualThrottleAxis(1.0f);
+			return false;
+		}
+		if (P.Size() - Takeoff->StartHeightM > 20.0)
+		{
+			AddInfo(FString::Printf(TEXT("GuidedTakeoff: lifted %.2f m in %.2f s throttle=%.2f sleep=%d"),
+				P.Size() - Takeoff->StartHeightM, Epoch - Takeoff->LiftStartSec,
+				Ship.GetThrottle(), Ship.IsLandedSleeping() ? 1 : 0));
+			TestTrue(TEXT("Vessel lifts off again after guided touchdown"), P.Size() - Takeoff->StartHeightM > 20.0);
+			TestTrue(TEXT("Guided landing leaves no landed-sleep pin"), !Ship.IsLandedSleeping());
+			TestTrue(TEXT("Liftoff throttle reaches the engine"), Ship.GetThrottle() > 0.25);
+			TestTrue(TEXT("Guided touchdown was undamaged"), !Ship.HasImpactDamage());
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+			Ship.SetVirtualThrottleAxis(0.0f);
+			Ship.CutThrottle();
+			return true;
+		}
+		return false;
+	}, 10.0);
+
+	AddCommand(Scenario);
+	return true;
+}
+
 #endif

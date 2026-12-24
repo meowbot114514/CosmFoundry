@@ -114,6 +114,12 @@ namespace CosmVesselVisuals
 - **UI 状态**：Inspector 的 LINK 摘要显示当前对称组联动状态；验证/错误提示仍通过 `Notify`。
 - **未纳入本批**：多选/框选、子树/整级选择、分级卡 3D 聚焦与释放构型预览、目录缩略图/Δ 统计、VAB 固定棚曝光完整三灯/PBR 资产。
 
+### 4.0.1 稳定性修复与远端进机库（2026-12-24）
+
+- **F2 与引擎调试绑定冲突**：`BaseInput.ini` 在 `-game` 下仍执行 `F2 → viewmode unlit`（另 F3 lit、F4 lit_detaillighting、F9 shot showui），导致打开可视化 Hub 的同时场景切到无光照纯底色。`ACosmPlayerController::InitInputSystem` 移除这些与玩法键冲突的 `DebugExecBindings`（保留 F1/F5/F11）；`VisualizationWindows` 增加模拟 F2 与 `ViewModeIndex` 回归。
+- **VAB 远端进机库 / 发射台锚定**：新增 `ACosmPlanetActor::SetVisualRotationFrozen`、`UCosmOriginSubsystem::RebaseWorldToUniverseOrigin`、`UCosmVabSubsystem::ResolveVabPadAtEpoch` 与 `VabPinBody/VabSiteBodyFixedM/Rot`。远端进入时机库不再回退到飞船轨道姿态；VAB 内星球视觉自转冻结、世界原点整体 rebase 到站址；LAUNCH 用真实当前 `BodyNow` 的 body-fixed 发射台位置/朝向生成新船，不再埋入地下；`ExitVab` 恢复真实自转并 `SyncNow(false)` 保留发射同帧基线状态。`VabSitePinAndLaunch` 与 `VabFarEntryAndLaunch` 覆盖 30 分钟/840 秒停留与远侧轨道入口。
+- **灯光/大气去抖与刚体残骸**：`UpdateAtmosphereForAltitude` 增加档位阈值与 PostProcess 目标判等、`ACosmosLightingRig` 强度去重；`ACosmDebris` 刚体化并新增 `UCosmRigidBodyCollisionSubsystem` 与 `CosmRigidBodyCollision` 胶囊窄相；`CosmFoundry.Flight.LightingNoPeriodicReset`、`Vessel.DebrisCollisionCapsule`、`Flight.DetachedPartRigidBody`、`Flight.Landing.TouchdownTakeoff`、`Flight.Landing.GuidedTouchdownTakeoff` 覆盖；详见 [稳定性修复验证](../Verification/STABILITY_VAB_RIGID_DEBRIS_2026-12-24.md)。
+
 ### 4.1 后续 P1 设计
 
 1. 对称组联动编辑：`SymmetryGroup` 成员同步移动/旋转/删除/分级，提供整组删除选项与 `Alt` 单件隔离，支持运行时改对称数。

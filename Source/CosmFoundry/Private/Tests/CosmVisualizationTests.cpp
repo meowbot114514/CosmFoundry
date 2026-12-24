@@ -100,6 +100,7 @@ bool FCosmVizMathTest::RunTest(const FString& Parameters)
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/PlayerInput.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Widgets/SWindow.h"
@@ -152,6 +153,40 @@ bool FCosmVizWindowsTest::RunTest(const FString& Parameters)
 		}
 	});
 
+	Scenario->AddStep(TEXT("F2 opens the visualization hub without switching the engine view mode"),
+		[this, Phase = 0, ViewBefore = -1](ACosmPlayerController& Controller) mutable
+	{
+		if (Phase == 0)
+		{
+			if (UPlayerInput* Input = Controller.PlayerInput)
+			{
+				const bool bHasF2DebugBind = Input->DebugExecBindings.ContainsByPredicate(
+					[](const FKeyBind& Bind) { return Bind.Key == EKeys::F2; });
+				TestFalse(TEXT("F2 has no engine debug exec binding left"), bHasF2DebugBind);
+			}
+			UGameViewportClient* Viewport = GEngine ? GEngine->GameViewport : nullptr;
+			ViewBefore = Viewport ? static_cast<int32>(Viewport->ViewModeIndex) : -1;
+			Controller.CloseAllVisualizationPanels();
+			if (Controller.IsVisualizationHubOpen()) { Controller.ToggleVisualizationHub(); }
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F2, IE_Pressed, 1.0f));
+			Phase = 1;
+			return false;
+		}
+		if (Phase == 1)
+		{
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F2, IE_Released, 0.0f));
+			Phase = 2;
+			return false;
+		}
+		TestTrue(TEXT("Pressing F2 opens the visualization hub"), Controller.IsVisualizationHubOpen());
+		if (UGameViewportClient* Viewport = GEngine ? GEngine->GameViewport : nullptr)
+		{
+			TestEqual(TEXT("F2 does not switch the viewport to unlit view mode"),
+				static_cast<int32>(Viewport->ViewModeIndex), ViewBefore);
+		}
+		return true;
+	}, 30.0);
+
 	Scenario->AddStep(TEXT("opening the F2 hub, six independent windows and persisting options"),
 		[this](ACosmPlayerController& Controller)
 	{
@@ -164,10 +199,7 @@ bool FCosmVizWindowsTest::RunTest(const FString& Parameters)
 		}
 		Controller.CosmOrbitBody(HomeBodyName.ToString(), 200.0f);
 		Controller.CloseAllVisualizationPanels();
-		if (!Controller.IsVisualizationHubOpen())
-		{
-			Controller.ToggleVisualizationHub();
-		}
+		if (!Controller.IsVisualizationHubOpen()) { Controller.ToggleVisualizationHub(); }
 		TestTrue(TEXT("F2 hub opens"), Controller.IsVisualizationHubOpen());
 		TestFalse(TEXT("No panel is open before clicking the hub toggles"), Controller.IsVisualizationOpen());
 		for (int32 I = 0; I < static_cast<int32>(ECosmVizPanel::Count); ++I)

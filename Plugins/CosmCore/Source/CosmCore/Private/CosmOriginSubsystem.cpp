@@ -4,6 +4,8 @@
 #include "Performance/CosmPerf.h"
 
 #include "Components/LightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "GameFramework/Actor.h"
 #include "Misc/CommandLine.h"
 #include "SceneInterface.h"
@@ -101,6 +103,60 @@ void UCosmOriginSubsystem::InitializeOriginAt(const FVector& UniAnchorM)
 		// Keep frame-drag consistent when re-anchored mid-flight.
 		LastFrameBodyUniM = FrameBodyUniM;
 	}
+}
+
+bool UCosmOriginSubsystem::RebaseWorldToUniverseOrigin(const FVector& NewUniverseOriginM)
+{
+	UWorld* World = GetWorld();
+	if (!World || NewUniverseOriginM.ContainsNaN() || !FMath::IsFinite(NewUniverseOriginM.X)
+		|| !FMath::IsFinite(NewUniverseOriginM.Y) || !FMath::IsFinite(NewUniverseOriginM.Z))
+	{
+		return false;
+	}
+	const FVector DeltaM = NewUniverseOriginM - UniverseOriginM;
+	if (DeltaM.SizeSquared() < 1.0e-12)
+	{
+		return true;
+	}
+	// Express the origin shift through the engine so every registered world
+	// actor and component (not just the ones that happen to tick this frame)
+	// is moved by the same delta. Wrap each axis through the same int32
+	// centimetre origin arithmetic the automatic rebase path uses.
+	const auto ShiftAxis = [](int32 Current, double DistanceCm)
+	{
+		constexpr double MaxShiftCm = 1000000000.0;
+		const int32 Offset = FMath::RoundToInt32(FMath::Clamp(DistanceCm, -MaxShiftCm, MaxShiftCm));
+		return static_cast<int32>(static_cast<uint32>(Current) + static_cast<uint32>(Offset));
+	};
+	const FIntVector Current = World->OriginLocation;
+	const FVector DeltaCmD = DeltaM * 100.0;
+	if (!FMath::IsFinite(DeltaCmD.X) || !FMath::IsFinite(DeltaCmD.Y) || !FMath::IsFinite(DeltaCmD.Z))
+	{
+		return false;
+	}
+	const FIntVector Requested(
+		ShiftAxis(Current.X, DeltaCmD.X),
+		ShiftAxis(Current.Y, DeltaCmD.Y),
+		ShiftAxis(Current.Z, DeltaCmD.Z));
+	const int32 RebaseBefore = RebaseCount;
+	ApplyRebase(Requested);
+	if (RebaseCount == RebaseBefore)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("CosmOrigin: could not rebase world to new universe origin (%.2f,%.2f,%.2f) requestedWorld=(%d,%d,%d)"),
+			NewUniverseOriginM.X, NewUniverseOriginM.Y, NewUniverseOriginM.Z,
+			Requested.X, Requested.Y, Requested.Z);
+		return false;
+	}
+	const FVector ErrorCm = (UniverseOriginM - NewUniverseOriginM) * 100.0;
+	if (ErrorCm.SizeSquared() > FMath::Square(10.0))
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("CosmOrigin: rebase residual %.2f cm after requesting new universe origin (%.2f,%.2f,%.2f)"),
+			ErrorCm.Size(), NewUniverseOriginM.X, NewUniverseOriginM.Y, NewUniverseOriginM.Z);
+		return false;
+	}
+	return true;
 }
 
 void UCosmOriginSubsystem::Tick(float DeltaTime)
@@ -221,21 +277,21 @@ void UCosmOriginSubsystem::TickAfterOrbit(float DeltaTime)
 		ShiftAxis(Current.Z, FocusWorldCm.Z)));
 }
 
-void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
+bool UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("ApplyRebase"), TEXT("Origin"));
 	FCosmPerfDurationScope PerfScope(GetOriginPerfMetrics().RebaseMs);
 	UWorld* World = GetWorld();
 	if (!World)
 	{
-		return;
+		return false;
 	}
 
 	// The universe point mapping to world zero moves by the rebase delta.
 	const FIntVector OldWorldOrigin = World->OriginLocation;
 	if (OldWorldOrigin == NewOriginWorldCm)
 	{
-		return;
+		return false;
 	}
 	const FVector OldUniOriginM = UniverseOriginM;
 
@@ -253,12 +309,16 @@ void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
 			TEXT("CosmOrigin: rebase rejected oldWorld=(%d,%d,%d) requested=(%d,%d,%d)"),
 			OldWorldOrigin.X, OldWorldOrigin.Y, OldWorldOrigin.Z,
 			NewOriginWorldCm.X, NewOriginWorldCm.Y, NewOriginWorldCm.Z);
-		return;
+		return false;
 	}
 
 	// UE 5.8 shifts light proxies in place during SetNewWorldOrigin, without
 	// adding the lights to the GPU Scene change set. Publish their translated
 	// transforms before another scene update or capture uses the old positions.
+	// Sky light and sky atmosphere proxies are not ULightComponents and are
+	// not covered by that engine fix, so refresh them explicitly too: a stale
+	// atmosphere centre at the old world origin leaves the camera outside the
+	// air shell (black starry sky, no aerial perspective) after a VAB rebase.
 	if (World->Scene)
 	{
 		for (TObjectIterator<ULightComponent> Light; Light; ++Light)
@@ -266,6 +326,20 @@ void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
 			if (Light->IsRenderStateCreated() && Light->GetWorld() == World)
 			{
 				World->Scene->UpdateLightTransform(*Light);
+			}
+		}
+		for (TObjectIterator<USkyLightComponent> SkyLight; SkyLight; ++SkyLight)
+		{
+			if (SkyLight->IsRenderStateCreated() && SkyLight->GetWorld() == World)
+			{
+				SkyLight->MarkRenderStateDirty();
+			}
+		}
+		for (TObjectIterator<USkyAtmosphereComponent> Atmosphere; Atmosphere; ++Atmosphere)
+		{
+			if (Atmosphere->IsRenderStateCreated() && Atmosphere->GetWorld() == World)
+			{
+				Atmosphere->MarkRenderStateDirty();
 			}
 		}
 	}
@@ -290,6 +364,7 @@ void UCosmOriginSubsystem::ApplyRebase(const FIntVector& NewOriginWorldCm)
 		OldUniOriginM.X, OldUniOriginM.Y, OldUniOriginM.Z,
 		UniverseOriginM.X, UniverseOriginM.Y, UniverseOriginM.Z,
 		FocusWorldAfter.X, FocusWorldAfter.Y, FocusWorldAfter.Z);
+	return true;
 }
 
 TStatId UCosmOriginSubsystem::GetStatId() const

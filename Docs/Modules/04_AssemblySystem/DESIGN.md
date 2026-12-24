@@ -148,6 +148,14 @@ Saved/Crafts/<name>.json  （路径由 CraftFilePath 决定）
 - 对称映射：`FCosmVabPart.SymmetryMode`（`Radial/MirrorX/MirrorY`，craft JSON 可选 `sym_mode`，旧档缺省 Radial）；父件坐标系下 `MapSymmetryDeltaLocation` 对 Radial 用 `RotZ(2π*(PeerIdx-PrimaryIdx)/Count)` 旋转平移、对 MirrorX/Y 翻转 X/Y；`MapSymmetryDeltaRotation` 用 `S * R * S` 共轭旋转再转回 craft 空间。数值 Transform、`RotateSelected`、Gizmo 平移/Yaw、`MoveSelectedStage`、`DeleteSelected` 共用该机制；LINK OFF 仅操作选中件子树。
 - `CosmVesselVisuals` 的 `EStyle` 继续保留旧枚举值，通过 `GetStyleSpec` 映射到 ART_DIRECTION 的 `Token/MaterialId`，色板统一由 `GetArtColorToken` 提供；后续替换为 Content 中 Master Material 时只改 `GetStyleTemplate/CreateStyleMaterial` 底层。
 
+## 10.2 远端进机库、刚体残骸与稳定性修复（2026-12-24）
+
+- **光照/曝光去抖**：`ACosmPlayerController::UpdateAtmosphereForAltitude` 仅当星球切换、是否有大气变化或 `|H - LastAtmosphereH| ≥ 0.02` 时重写 `SkyAtmosphere`/`SkyLight`；PostProcess 的 bias/bloom/saturation 目标与现值相同时跳过；`ACosmosLightingRig` 强度写入去重（`GetSkyIntensitySetCount()`）。`CosmSpaceSky.cpp`/`CosmosLightingSubsystem.cpp` 不保留临时诊断日志。
+- **残骸刚体与碰撞**：`CosmRigidBodyCollision.h/.cpp` 提供双精度胶囊–胶囊窄相；`ACosmDebris` 保存 `UniAttitude`、转动惯量、胶囊尺寸、`ApplyCollisionImpulse`/`TranslateUniverse`/`CollisionCount`；`UCosmRigidBodyCollisionSubsystem` 在 `OnWorldPostActorTick` 对同 SOI、非 rails、非隐藏、非 docked 的船–船、船–残骸、残骸–残骸做冲量/摩擦/位置分离，0.25 s 出生宽限，碰撞唤醒 landed-sleep 船体；`AVessel` 仅新增 public 辅助 API（胶囊近似、相对点冲量、相对平移、唤醒）。
+- **VAB 站点锚定与远端入口**：`UCosmVabSubsystem` 用 `VabPinBody/VabSiteBodyFixedM/VabSiteBodyFixedRot/bVabBodyFramePinned` 将 VAB 基地固定在选中站点的 body-fixed 坐标；`ACosmPlanetActor::SetVisualRotationFrozen` 冻结 VAB 内星球视觉自转；`UCosmOriginSubsystem::RebaseWorldToUniverseOrigin` 通过引擎 `SetNewWorldOrigin` 整体平移并刷新 SkyLight/SkyAtmosphere 代理；`ResolveVabPadAtEpoch` 在 LAUNCH 时按当前真实 `BodyNow` 计算发射台位置/朝向；`ExitVab` 恢复真实自转、重新定位保留机库并按真实时刻 `SetBodyAnchor`，`SyncNow(false)` 避免把自转速度提前灌入同帧新船（保持 `CareerFirstFlight` 的 `CanRecover` 与基线零体相对速度）。
+- **F2 调试绑定冲突**：`ACosmPlayerController::InitInputSystem` 移除 `PlayerInput->DebugExecBindings` 中与玩法键冲突的 F2/F3/F4/F9 且命令含 `viewmode`/`shot` 的条目，阻止 `BaseInput.ini` 的 `F2 → viewmode unlit` 在 `-game` 中触发。
+- **验收**：`CosmFoundry.Flight.LightingNoPeriodicReset`、`Vessel.DebrisCollisionCapsule`、`Flight.DetachedPartRigidBody`、`Flight.VabSitePinAndLaunch`、`Flight.VabFarEntryAndLaunch`、`Flight.Landing.TouchdownTakeoff`、`Flight.Landing.GuidedTouchdownTakeoff`、`Flight.VisualizationWindows`（F2）与全量回归，见 [稳定性修复验证](../../Verification/STABILITY_VAB_RIGID_DEBRIS_2026-12-24.md)。
+
 ## 9. 验证方式
 
 - 构建：`Scripts/Build/Build.ps1`

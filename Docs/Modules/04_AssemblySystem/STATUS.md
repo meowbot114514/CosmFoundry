@@ -40,6 +40,8 @@
 
 - **VAB P1 第一批（2026-12-24）**：落地 [ART_DIRECTION](../Design/ART_DIRECTION.md)：`CosmVesselVisuals::GetStyleSpec` 将 9 个 `EStyle` 映射到 `Cosm.Surface.*`/`Cosm.Signal.Emissive` 与 `M_Cosm_*` MaterialId，`GetArtColorToken` 注册制造/信号/自然色板，部件角色色与 VAB 高亮/Ghost 改读 Token；Inspector 新增数值 Transform 面板（craft-local X/Y/Z cm、Pitch/Yaw/Roll deg、精确输入/范围/NaN 校验、单事务 Undo、LINK 开关）；新增 `ECosmVabTransformField` 与 `Set/GetSelectedTransformField`、`ApplySelectedTransformDelta`；`FCosmVabPart` 新增可选 `SymmetryMode` 存档（`sym_mode`，旧档 Radial）并实现 MirrorX/MirrorY/Radial 对称组联动变换（数值 Transform、Gizmo 平移/Yaw、`RotateSelected`、分级、删除）；新增 `CosmFoundry.Vab.TransformPanel` 测试。设计见 [VAB 升级 P1 节](../../Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)，验证见 [P1 验证](../../Verification/VAB_P1_TRANSFORM_ART_2026-12-24.md)。
 
+- **稳定性修复与远端进机库锚定（2026-12-24）**：修复 5 个运行问题——① `UpdateAtmosphereForAltitude` 仅在星球/大气/混合高度档位变化（`|ΔH|≥0.02`）时重写 `SkyAtmosphere/SkyLight`，PostProcess 目标相同则跳过，`ACosmosLightingRig` 强度去重并导出 `GetSkyIntensitySetCount()`；② `ACosmDebris` 刚体化（姿态四元数、惯量、冲量/位移）并新增 `UCosmRigidBodyCollisionSubsystem`（post-actor tick 双精度胶囊–胶囊冲量/摩擦/位置分离，船–船/船–残骸/残骸–残骸，0.25 s 出生宽限，唤醒 landed-sleep）；③⑤ VAB 远端进入改用 `VabPinBody/VabSiteBodyFixedM/Rot` body-fixed 锚定、`ACosmPlanetActor::SetVisualRotationFrozen` 冻结视觉自转、`UCosmOriginSubsystem::RebaseWorldToUniverseOrigin` 经引擎 `SetNewWorldOrigin` 整体平移并刷新 SkyLight/SkyAtmosphere 代理；`FinishLaunch` 按当前真实 epoch 的 `BodyNow` 用 `ResolveVabPadAtEpoch` 落台，`ExitVab` 恢复真实姿态并重新锚定保留机库、`SyncNow(false)` 保持发射同帧基线零体相对速度；④ `ACosmPlayerController::InitInputSystem` 移除与玩法键冲突的引擎调试绑定（F2 `viewmode unlit`、F3 lit、F4 lit_detaillighting、F9 `shot showui`），F2 只开可视化 Hub 不再切 unlit 渲染。新增测试：`CosmFoundry.Vessel.DebrisCollisionCapsule`、`CosmFoundry.Flight.DetachedPartRigidBody`、`CosmFoundry.Flight.VabSitePinAndLaunch`、`CosmFoundry.Flight.VabFarEntryAndLaunch`、`CosmFoundry.Flight.Landing.TouchdownTakeoff`、`CosmFoundry.Flight.Landing.GuidedTouchdownTakeoff`、`CosmFoundry.Flight.LightingNoPeriodicReset` 与 `VisualizationWindows` F2 回归；验证见 [稳定性修复验证](../../Verification/STABILITY_VAB_RIGID_DEBRIS_2026-12-24.md)。
+
 ## 2. 进行中
 
 - 不完整项（ASM-T10/T11/T12/T13）如下：
@@ -59,6 +61,7 @@
 |---|---|
 | 构建 | 通过 |
 | 此前记录的本模块自动化 | 8 项 `Part.*` + 2 项 `Vab.*`；全局编辑器 62/62、玩法基线 17/17 |
+| 2026-12-24 稳定性回归 | Editor **226/226**、Baseline **29/29**、Flight **51/51**、Rendered **8/8**、VisualizationWindows **1/1**、Monitor **3/3**、ManualScale **1/1**、smoke **PASS**；新增 `Vessel.DebrisCollisionCapsule`、`Flight.DetachedPartRigidBody`、`Flight.VabSitePinAndLaunch`、`Flight.VabFarEntryAndLaunch`、`Flight.Landing.TouchdownTakeoff`、`Flight.Landing.GuidedTouchdownTakeoff`、`Flight.LightingNoPeriodicReset` 全部 PASS |
 | 万件级回归 | 新增机库实例拾取与深层装配、四级飞船连续分离用例，见[测试用例](TESTS.md) |
 | 手工 | 搭建/对称/分级/保存/发射可用；`BASE → VAB → LAUNCH → Y VIEW` 通过 |
 | 夜间基地 | `CosmDemoOverview` 下机库正面、发射台和停机坪灯光可读 |
