@@ -39,6 +39,7 @@
 - [飞行稳定性、刚体残骸与远端进机库修复验证（2026-12-24）](Verification/STABILITY_VAB_RIGID_DEBRIS_2026-12-24.md)
 - [S28 地形接触材质与多点船底接触设计（2026-12-24）](Design/S28_TERRAIN_CONTACT_MATERIALS.md)
 - [S28 地形接触 P0 验证（2026-12-24）](Verification/TERRAIN_CONTACT_P0_2026-12-24.md)
+- [默认飞行器四着陆腿与着陆物理回归（2026-12-24）](Verification/DEFAULT_VESSEL_LEGS_2026-12-24.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)

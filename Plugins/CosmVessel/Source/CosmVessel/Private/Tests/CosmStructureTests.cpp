@@ -645,6 +645,17 @@ bool FCosmStructureDemoRocketTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The demo rocket is a forest"), Graph.IsForest());
 	TestEqual(TEXT("Every part is a node"), Graph.NumParts(), Definition->Parts.Num());
 	TestEqual(TEXT("The demo rocket is one bolted stack"), Graph.Roots.Num(), 1);
+	int32 LandingLegs = 0;
+	for (const FCosmVesselPartInstance& Instance : Definition->Parts)
+	{
+		if (Instance.Part && Instance.Part->bLandingLeg)
+		{
+			++LandingLegs;
+			TestEqual(TEXT("Landing legs belong to the booster stage"), Instance.Stage, 0);
+		}
+	}
+	TestEqual(TEXT("The demo rocket carries four landing legs"), LandingLegs, 4);
+	TestEqual(TEXT("The demo rocket has sixteen parts"), Definition->Parts.Num(), 16);
 	Subtree.Reset();
 	TestEqual(TEXT("The root carries every part"), Graph.Subtree(Graph.Roots[0], Subtree), Definition->Parts.Num());
 	TestEqual(TEXT("A part count of n gives n-1 joints"), Graph.Joints.Num(), Definition->Parts.Num() - 1);

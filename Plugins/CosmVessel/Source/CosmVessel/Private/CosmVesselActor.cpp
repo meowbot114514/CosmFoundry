@@ -2998,6 +2998,17 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		Manifolds.Reserve(2);
 		if (bGear && !LegTipLocalM.IsEmpty())
 		{
+			// Legs carry the normal support at every foot, but friction is solved
+			// once at a body-origin anchor on the leg-reach plane: four simultaneous
+			// no-slip soft contacts on a tall hull over-constrain the frictional
+			// system and let lateral velocity/roll grow exponentially under the
+			// single-pass normal/friction ordering (PadStability drifted ~7 cm).
+			// A friction anchor at foot level still grew ~2x/s; moving it to the
+			// origin matches the stable belly anchor. It shares the same total leg
+			// stiffness (N+1 shares), so equilibrium compression and per-foot loads
+			// stay unchanged.
+			const int32 FootCount = LegTipLocalM.Num();
+			const double Share = 1.0 / static_cast<double>(FootCount + 1);
 			FCosmContactManifold& Legs = Manifolds.AddDefaulted_GetRef();
 			Legs.BodyA = 0;
 			Legs.BodyB = INDEX_NONE;
@@ -3005,19 +3016,40 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			Legs.PlaneOffset = GroundContactRadiusM;
 			Legs.StaticSurfaceAngularVelocity = BodyAngularVelocity;
 			if (FootSampler) { Legs.SampleFloor = SampleLegFloor; }
-			const double Share = 1.0 / static_cast<double>(LegTipLocalM.Num());
 			Legs.Material = MakeSoftMaterial(
 				SpringK * CosmRecovery::LegSpringScale(true) * Share,
 				SpringC * CosmRecovery::LegDampingScale(true) * Share,
 				LegContactMaterial);
-			Legs.Points.Reserve(LegTipLocalM.Num());
-			for (int32 FootIndex = 0; FootIndex < LegTipLocalM.Num(); ++FootIndex)
+			Legs.Material.FrictionStatic = 0.0;
+			Legs.Material.FrictionDynamic = 0.0;
+			Legs.Points.Reserve(FootCount);
+			double LegReachDownM = 0.0;
+			for (int32 FootIndex = 0; FootIndex < FootCount; ++FootIndex)
 			{
 				FCosmContactPoint Point;
 				Point.FeatureId = FootIndex;
 				Point.PointLocalM = LegTipLocalM[FootIndex];
 				Legs.Points.Add(Point);
+				LegReachDownM = FMath::Max(LegReachDownM, -LegTipLocalM[FootIndex].Z);
 			}
+
+			// Friction/normal anchor at the body origin with the leg-reach plane
+			// (matches the stable belly anchor scheme; a friction point at foot
+			// level with four soft leg normal points still drifted ~2x/s).
+			FCosmContactManifold& LegAnchor = Manifolds.AddDefaulted_GetRef();
+			LegAnchor.BodyA = 0;
+			LegAnchor.BodyB = INDEX_NONE;
+			LegAnchor.Normal = Up;
+			LegAnchor.PlaneOffset = GroundContactRadiusM + LegReachDownM;
+			LegAnchor.StaticSurfaceAngularVelocity = BodyAngularVelocity;
+			LegAnchor.Material = MakeSoftMaterial(
+				SpringK * CosmRecovery::LegSpringScale(true) * Share,
+				SpringC * CosmRecovery::LegDampingScale(true) * Share,
+				LegContactMaterial);
+			FCosmContactPoint AnchorPoint;
+			AnchorPoint.FeatureId = 90000;
+			AnchorPoint.PointLocalM = FVector::ZeroVector;
+			LegAnchor.Points.Add(AnchorPoint);
 		}
 		if (bMultiPointHull)
 		{

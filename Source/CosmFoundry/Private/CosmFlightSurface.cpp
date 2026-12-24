@@ -7,6 +7,7 @@
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmVesselActor.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 
 bool CosmFlightSurface::IsSoftContact(const FVector& RadialUp, const FVector& IncomingRelMps)
 {
@@ -99,10 +100,20 @@ bool CosmFlightSurface::PredictCoast(const AVessel& Ship, FCoastContact& Out, FS
 		return false;
 	}
 	const double Mass = Ship.GetWetMassKg();
+	const bool bCorotateAir = Ship.GetBodyAngularVelocityRadPerSec().SizeSquared() > 0.0
+		&& [&]()
+		{
+			const IConsoleVariable* Cvar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.SurfaceCorotation"));
+			return !Cvar || Cvar->GetInt() != 0;
+		}();
 	auto Acceleration = [&](const FVector& P, const FVector& V)
 	{
 		const double R = FMath::Max(P.Size(), 1.0);
-		return -P * (Info.GM / (R * R * R)) + Ship.SampleAeroAcceleration(Info, R - Info.SurfaceRadiusM, V, Mass);
+		// Air co-rotates with the surface exactly as in IntegrateManualFlight;
+		// without this the forecast sees the planet's spin as extra airspeed.
+		const FVector AirVel = bCorotateAir
+			? V - FVector::CrossProduct(Ship.GetBodyAngularVelocityRadPerSec(), P) : V;
+		return -P * (Info.GM / (R * R * R)) + Ship.SampleAeroAcceleration(Info, R - Info.SurfaceRadiusM, AirVel, Mass);
 	};
 	auto MeasureClearance = [&](const FVector& P, double Time, double& HeightM)
 	{
@@ -112,7 +123,7 @@ bool CosmFlightSurface::PredictCoast(const AVessel& Ship, FCoastContact& Out, FS
 			Error = TEXT("Terrain unavailable along this coast");
 			return false;
 		}
-		HeightM = P.Size() - Sample.DatumRadiusM - Sample.GetSurfaceHeightM() - Ship.GetGroundContactClearanceM();
+		HeightM = P.Size() - Sample.DatumRadiusM - Sample.GetSurfaceHeightM() - Ship.GetGroundContactReachM();
 		return true;
 	};
 	const double PeriodScale = UE_DOUBLE_TWO_PI * FMath::Sqrt(FMath::Pow(Position.Size(), 3.0) / Info.GM);

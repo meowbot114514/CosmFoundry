@@ -247,7 +247,7 @@ void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask
 			.RotateVector(Task.BodyFixedTargetDirection);
 	}
 	const double GroundRadius = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
-	const double Height = P.Size() - GroundRadius - Ship.GetGroundContactClearanceM();
+	const double Height = P.Size() - GroundRadius - Ship.GetGroundContactReachM();
 	const double Arc = FMath::Atan2(FVector::CrossProduct(Up, Task.TargetDirection).Size(), Up | Task.TargetDirection);
 	const double Distance = GroundRadius * Arc;
 	// Land relative to the ground, not relative to the universe. On a spinning
@@ -336,7 +336,10 @@ void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask
 	// Keep delivering the demanded vertical component with a bounded penalty for
 	// misalignment instead of dropping to zero throttle.
 	const double EffectiveAlignment = FMath::Max(NoseUp, 0.35);
-	const double Throttle = FMath::Clamp(VerticalLift / (Accel * EffectiveAlignment), 0.0, 1.0);
+	// Deliver the full command magnitude, not only its vertical part: when
+	// the craft is tilted for lateral correction, dividing by VerticalLift
+	// alone loses a cos(tilt) factor of vertical thrust and hardens touchdown.
+	const double Throttle = FMath::Clamp(Command.Size() / (Accel * EffectiveAlignment), 0.0, 1.0);
 	Ship.SetSasNodeTarget(Direction, true);
 	Ship.SetAutomationCommand({Direction, 0.0f, Throttle, FVector::UpVector});
 }

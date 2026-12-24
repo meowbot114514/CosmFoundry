@@ -73,7 +73,7 @@ namespace
 		const double Radius = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
 		State.Site = (Up + FVector::ForwardVector * (LateralOffsetM / Radius)).GetSafeNormal();
 		Ship.CutThrottle();
-		Ship.SetBodyRelativeState(Body->Handle, Up * (Radius + HeightM + Ship.GetGroundContactClearanceM()), InitialVelocity);
+		Ship.SetBodyRelativeState(Body->Handle, Up * (Radius + HeightM + Ship.GetGroundContactReachM()), InitialVelocity);
 		Ship.AlignToLaunchPad(Up, FVector::ForwardVector);
 		Ship.SetSasMode(int32(ECosmVesselSasMode::Stability));
 		State.SiteEpochSec = Ship.GetStateUniverseTimeSec();
@@ -874,7 +874,7 @@ bool FCosmPadStability::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Deck uses its authored normal"), DeckNormal.Equals(Up, 1e-6));
 		}
 		const FVector Position = Rel.GetSafeNormal() * (Contact.DatumRadiusM + Contact.GetSurfaceHeightM()
-			+ Ship.GetGroundContactClearanceM() + 0.04);
+			+ Ship.GetGroundContactReachM() + 0.04);
 		Ship.CutThrottle();
 		Ship.SetBodyRelativeState(Home.Handle, Position,
 			FVector::CrossProduct(UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(&World, Home.Handle), Position) - Up * 0.15);
@@ -887,7 +887,10 @@ bool FCosmPadStability::RunTest(const FString& Parameters)
 	{
 		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
 		const double Elapsed = Ship.GetStateUniverseTimeSec() - Samples->StartSec;
-		if (Elapsed < 2.0) { return false; }
+		// With fitted landing legs the gear compresses ~0.36 m over the first
+		// seconds; start measuring once the suspension has settled, then require
+		// no further drift over the following two seconds.
+		if (Elapsed < 4.0) { return false; }
 		FVector Pad, Up, Forward;
 		if (!Controller.GetWorld()->GetSubsystem<UCosmVabSubsystem>()->GetBasePadWorld(Pad, Up, Forward)) { return false; }
 		const FVector Offset = FRotationMatrix::MakeFromXZ(Forward, Up).InverseTransformVector(Ship.GetActorLocation() - Pad);
@@ -895,8 +898,9 @@ bool FCosmPadStability::RunTest(const FString& Parameters)
 		{
 			Samples->FirstCm = Offset;
 			TestTrue(TEXT("The hull is still over the deck"), FVector2D(Offset.X, Offset.Y).Size() < 100.0);
+			TestEqual(TEXT("Default vessel carries four landing legs"), Ship.GetLegTipsLocalM().Num(), 4);
 			TestTrue(TEXT("Hull exposes multipoint proxy support"), Ship.GetHullContactPointsLocalM().Num() >= 4);
-			TestTrue(TEXT("Several hull support points carry the contact load"),
+			TestTrue(TEXT("Several contact points carry the load"),
 				Ship.GetLastContactPointCount() >= 4);
 		}
 		else { Samples->MaxStepCm = FMath::Max(Samples->MaxStepCm, FVector::Dist(Offset, Samples->PreviousCm)); }
@@ -1243,7 +1247,7 @@ bool FCosmLaunchPadCoRotationTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		const FVector Position = Rel.GetSafeNormal() * (Contact.DatumRadiusM + Contact.GetSurfaceHeightM()
-			+ Ship.GetGroundContactClearanceM() + 0.04);
+			+ Ship.GetGroundContactReachM() + 0.04);
 		const FVector Spin = UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(&World, Home.Handle);
 		Ship.CutThrottle();
 		Ship.StopRcs();
@@ -1298,7 +1302,9 @@ bool FCosmLaunchPadCoRotationTest::RunTest(const FString& Parameters)
 		FVector Pad, Up, Forward;
 		if (!Vab->GetBasePadWorld(Pad, Up, Forward)) { return false; }
 		const double Elapsed = Ship.GetStateUniverseTimeSec() - Data->StartSec;
-		if (Elapsed >= 2.0)
+		// Legged default craft compress their suspension ~0.36 m over the first
+		// seconds; measure only after it settles so drift means contact motion.
+		if (Elapsed >= 4.0)
 		{
 			const FVector OffsetCm = FRotationMatrix::MakeFromXZ(Forward, Up).InverseTransformVector(Ship.GetActorLocation() - Pad);
 			if (!Data->bHaveFirst)
@@ -1334,7 +1340,7 @@ bool FCosmLaunchPadCoRotationTest::RunTest(const FString& Parameters)
 			Data->MaxSupportRows = FMath::Max(Data->MaxSupportRows, SupportRows);
 		}
 
-		if (Elapsed < 4.0) { return false; }
+		if (Elapsed < 6.0) { return false; }
 		if (!Data->bTriggered)
 		{
 			Data->RebaseBefore = Origin->GetRebaseCount();
@@ -1385,7 +1391,9 @@ bool FCosmLaunchPadCoRotationTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Settled hull stays within one centimetre of its pad position"), Data->MaxDriftCm < 1.0);
 		TestTrue(TEXT("One continuous contact with the pad"), *Data->Contacts == 1);
 		TestTrue(TEXT("Pad-surface relative velocity settles near zero"), Data->MaxSurfaceRelMps < 0.05);
-		TestTrue(TEXT("No duplicate contact/gear support rows"), Data->MaxSupportRows <= 1);
+		TestTrue(FString::Printf(TEXT("No duplicate contact/gear support rows (%d rows, %d legs)"),
+			Data->MaxSupportRows, Ship.GetLegTipsLocalM().Num()),
+			Data->MaxSupportRows <= 1 + Ship.GetLegTipsLocalM().Num());
 		TestTrue(TEXT("Settled hull remains recoverable without structural failure"),
 			CosmFlightSurface::CanRecover(Ship) && !Ship.bStructuralFailure);
 		return true;
@@ -1397,7 +1405,7 @@ bool FCosmLaunchPadCoRotationTest::RunTest(const FString& Parameters)
 		if (ThresholdCvar) { ThresholdCvar->Set(1000.0f, ECVF_SetByCode); }
 		return SetupPhase(OnData, Controller);
 	});
-	Scenario->AddStep(TEXT("four seconds, one origin rebase and velocity audit with planet rotation on"),
+	Scenario->AddStep(TEXT("settled legs, one origin rebase and velocity audit with planet rotation on"),
 		[ProcessPhase, OnData](ACosmPlayerController& Controller)
 	{
 		return ProcessPhase(OnData, Controller);
@@ -1450,7 +1458,7 @@ bool FCosmLaunchPadCoRotationTest::RunTest(const FString& Parameters)
 		}
 		return SetupPhase(OffData, Controller);
 	});
-	Scenario->AddStep(TEXT("four seconds, one origin rebase and velocity audit with planet rotation off"),
+	Scenario->AddStep(TEXT("settled legs, one origin rebase and velocity audit with planet rotation off"),
 		[ProcessPhase, OffData](ACosmPlayerController& Controller)
 	{
 		return ProcessPhase(OffData, Controller);
@@ -1539,7 +1547,7 @@ bool FCosmLandedTakeoffTest::RunTest(const FString& Parameters)
 		State->Body = Home.Handle;
 		State->Dir = Dir;
 		State->GroundRadiusM = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
-		State->ClearanceM = Ship->GetGroundContactClearanceM();
+		State->ClearanceM = Ship->GetGroundContactReachM();
 		if (!Ship->IsManualControlOverride()) { Ship->ToggleManual(); }
 		Ship->CutThrottle();
 		Ship->SetLandedSleep(false);

@@ -3,7 +3,10 @@
 #include "CosmGameplayScenario.h"
 #include "CosmDamage.h"
 #include "CosmDebris.h"
+#include "CosmFlightSurface.h"
 #include "CosmOrbitSubsystem.h"
+#include "CosmPlanetActor.h"
+#include "CosmPlanetSceneSubsystem.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmStructure.h"
 #include "CosmTimeSubsystem.h"
@@ -160,8 +163,13 @@ bool FCosmBackgroundGroundContactRestoreTest::RunTest(const FString& Parameters)
 		auto* Ship = World.SpawnActor<AVessel>();
 		if (!TestNotNull(TEXT("Background vessel"), Ship)) { return true; }
 		*ShipId = Ship->GetPersistentId();
-		const double GroundRadiusM = Home.SurfaceRadiusM + 2000.0;
-		const double ClearanceM = Ship->GetGroundContactClearanceM();
+		const auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+		FCosmSurfaceSample Surface;
+		if (!TestTrue(TEXT("Sample open terrain under the background vessel"), Planet
+			&& CosmFlightSurface::SampleContact(*Planet, Home.Handle, Ship->GetStateUniverseTimeSec(),
+				FVector(0.0, 0.0, Home.SurfaceRadiusM), Surface))) { return true; }
+		const double GroundRadiusM = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
+		const double ClearanceM = Ship->GetGroundContactReachM();
 		Ship->SetBodyRelativeState(Home.Handle, FVector(0.0, 0.0, GroundRadiusM + ClearanceM - 0.2), FVector::ZeroVector);
 		Ship->SetGroundContact(Home.Handle, GroundRadiusM, ClearanceM);
 		auto State = Ship->CaptureSystemsState();

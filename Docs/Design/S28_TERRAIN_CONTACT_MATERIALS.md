@@ -32,7 +32,8 @@
 - `AVessel::RebuildRecoveryCache()` 在装配/分级/断裂后重建 `HullContactCornersLocalM`：对当前级所有非着陆腿部件，用 `Instance.RelTransform` 旋转 + `Physics.GetProxyExtentM()` 生成 8 个定向碰撞代理盒角点。
 - `SelectHullSupportPoints()` 以当前地形法线（P0 取本地 +Z/径向 Up）周围的 4 个对角锥方向（斜率 0.22）取每个方向的极小点，最多 4 个支撑点；对四点排序保证 `FeatureId` 稳定，暖启动相机不会错配。
 - `HullContactMarginM = max(0, GroundContactClearanceM + LowestCornerZ)`：无着陆腿时保持历史 0.5 m 车底净空约定（`GetGroundContactClearanceM` 仍是 root 到接触面的距离，既有生成/存档/测试高度兼容）；有着陆腿时船腹作为备用接触不再额外加余量。
-- 对外只新增 getter：`GetHullContactPointsLocalM()`、`GetHullContactMaterial()`、`GetLegContactMaterial()`、`GetLastContactPointCount()`。
+- 对外只新增 getter：`GetHullContactPointsLocalM()`、`GetHullContactMaterial()`、`GetLegContactMaterial()`、`GetLastContactPointCount()`、`GetGroundContactReachM()`（含腿时取脚尖下探距离，不含腿时等于 `GetGroundContactClearanceM()`）。
+- 默认飞行器（`CreateDemoRocket`）在助推级增加 4 个 Stage 0 原版 `landing_leg`（半径 1.44 m 对角布置，`z=-12.62 m`，脚尖比发动机底低 0.62 m；共 16 部件、1 根、15 接头，湿质量 18 690 kg）；详见 [四着陆腿回归](../Verification/DEFAULT_VESSEL_LEGS_2026-12-24.md)。
 
 ### 2.3 接触流形
 
@@ -42,7 +43,7 @@
 - **中心摩擦锚点流形（单个点）**：位于历史单点接触位置（root 平面 `RestDist`），承担法向与全部摩擦力，材质为部件平均接触材质与默认地形材质（静/动摩擦 0.8、恢复 0）按 `CosmContact::CombineMaterials` 几何平均组合。
 - 为什么把摩擦单独放中心锚点：P0 初版把 4 个无滑动摩擦点同时放进一个流形时，细长火箭（底部 4 个角在 ±2.1 m × ±0.65 m，质心在接触面上方约 7 m）在软接触 + 单遍法向/摩擦顺序冲量求解下出现横向速度约 2 倍/秒指数增长（PadStability 漂移 3–20 cm）；关闭摩擦或回退单点均不出现。把摩擦集中到质心参考高度的单锚点后，横向/角速度被稳定耗散，PadStability 恢复 0.0018 cm 漂移（5 个接触点激活），同时船底 4 个支撑点仍提供多点法向分布、真实地形法线与倾倒力矩。
 - **力台账**：多个船腹/锚点接触力在同一子步内求和后记为一条 hull-level `Contact` 力记录（与旧单点“每步至多一条 Contact 行”的台账契约一致，`LaunchPadCoRotation` 仍断言 `supportRows <= 1`）；求解器内部仍把逐点法向/摩擦冲量施加到刚体线/角速度与角动量。
-- **着陆腿**：`Legs` 流形继续逐腿调用 `SampleFloor` 采样真实地形高度/法线/速度，材质改为 `LegContactMaterial` 与默认地形材质组合；四腿支撑仍通过 `FourLegSupport`（压缩 0.3627 m vs 期望 0.3629 m）。
+- **着陆腿**：`Legs` 流形继续逐腿调用 `SampleFloor` 采样真实地形高度/法线/速度并承担法向支撑，材质改为 `LegContactMaterial` 与默认地形材质组合；腿点摩擦置 0，全部腿摩擦与一份法向由箭体原点、腿下探平面上的单点 `LegAnchor` 承担（与腿共享 `1/(N+1)` 总刚度，避免四腿无滑动软接触的横向指数漂移，同时保持腿压缩量不变）。四腿支撑通过 `FourLegSupport`（压缩 0.3627 m vs 期望 0.3629 m）。
 - **发射台支撑**：`bHasLaunchPadSupport` 时仍走单点 root 平面（`SetLaunchPadContact`），不应用多点船底，保持 `VAB` 发射台 sleep/释放半径逻辑与基线状态不变。
 
 ### 2.4 回退开关

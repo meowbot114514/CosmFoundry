@@ -597,6 +597,16 @@ public:
 	 *  stack. The controller uses this as the terrain contact offset so the
 	 *  model stands on the surface instead of floating 40 m above it. */
 	double GetGroundContactClearanceM() const { return GroundContactClearanceM; }
+	/** Root-to-ground distance where the active contact geometry touches flat terrain (foot reach wins when legs are fitted). */
+	double GetGroundContactReachM() const
+	{
+		double Reach = GroundContactClearanceM;
+		for (const FVector& Tip : LegTipLocalM)
+		{
+			Reach = FMath::Max(Reach, -Tip.Z);
+		}
+		return Reach;
+	}
 	/** Snapshot of attached-stack aerodynamics at its current attitude, using the same forces as manual flight. */
 	FVector SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumAltitudeM, const FVector& AirVelocityMps,
 		double MassKg, double ThrustN = 0.0, FCosmAeroResult* Result = nullptr) const;

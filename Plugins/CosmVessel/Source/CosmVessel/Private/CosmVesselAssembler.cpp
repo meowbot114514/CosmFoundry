@@ -181,6 +181,34 @@ UVesselDefinition* CosmVesselAssembler::CreateDemoRocket(UObject* Outer)
 		FVector(0.16, 2.2, 2.6), FRotator::ZeroRotator,
 		60.0, 0.0, 300.0, 0.0, 2.5, 0.2);
 
+	// Four stock landing legs on the booster stage, mounted on the lower tank
+	// diagonals between the fins and engines. The leg proxy bottom sits 2 cm
+	// below the engines and the feet reach another 0.6 m below that, so the
+	// extended legs carry the hull on soft landings before the engine bells
+	// touch. The 1.44 m radial offset keeps the inferred structure graph
+	// connected to the booster tank (interface tolerance).
+	const double LegRadialM = 1.44;
+	const double LegOffsetM = LegRadialM * 0.5 * FMath::Sqrt(2.0);
+	const double LegMountZ = -12.62;
+	for (const double SignX : { -1.0, 1.0 })
+	{
+		for (const double SignY : { -1.0, 1.0 })
+		{
+			UPartDefinition* Leg = CosmPartCatalog::CreatePart(Definition, FName(TEXT("landing_leg")));
+			if (!Leg)
+			{
+				return Definition;
+			}
+			FCosmVesselPartInstance& Instance = Definition->Parts.AddDefaulted_GetRef();
+			Instance.Part = Leg;
+			Instance.Stage = 0;
+			Instance.RelTransform = FTransform(
+				FQuat::Identity,
+				FVector(SignX * LegOffsetM, SignY * LegOffsetM, LegMountZ) * 100.0,
+				Leg->GetVisualScaleM());
+		}
+	}
+
 	return Definition;
 }
 

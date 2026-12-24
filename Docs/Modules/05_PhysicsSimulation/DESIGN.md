@@ -103,7 +103,7 @@ DeltaVProgradeMps / DeltaVNormalMps / DeltaVRadialMps
 - `CosmVesselAero::Solve`：零件气动盒、遮挡、攻角、升力/阻力、压心、接头载荷。
 - 再入热：`HeatFluxWm2` / `HeatTempK` 随动压/速度上升；超过阈值警告/失效。
 - 结构：`bStructuralFailure`、`LastStructuralWarningTime`；接头强度近似。
-- 地面接触：`SetGroundContact(GroundRadiusM, RootClearanceM)`，S25 顺序冲量接触求解器（固定子步）。**S28 P0**：无着陆腿时由当前级部件碰撞代理盒角点生成最多 4 个船底支撑点，逐点经 `FootSampler` 采样 PQS/甲板高度与真实地形法线，总刚度/阻尼分摊到支撑点；摩擦与中心法向由 root 高度单锚点承担（避免细长箭体四无滑动接触点在单遍法向/摩擦顺序冲量下的横向指数不稳定）；着陆腿仍逐腿采样真实地形高度/法线。`FCosmPartPhysicsSpec` 新增可选 `ContactFrictionStatic/Dynamic/ContactRestitution`（默认 0.8/0.8/0.0），与默认地形材质按几何平均组合；`cosm.Contact.MultiPointHull` 默认 1，设 0 回退旧单点径向平面。完整设计见 [S28 地形接触材质与多点船底接触](../../Design/S28_TERRAIN_CONTACT_MATERIALS.md)。
+- 地面接触：`SetGroundContact(GroundRadiusM, RootClearanceM)`，S25 顺序冲量接触求解器（固定子步）。**S28 P0**：无着陆腿时由当前级部件碰撞代理盒角点生成最多 4 个船底支撑点，逐点经 `FootSampler` 采样 PQS/甲板高度与真实地形法线，总刚度/阻尼分摊到支撑点；摩擦与中心法向由 root 高度单锚点承担（避免细长箭体四无滑动接触点在单遍法向/摩擦顺序冲量下的横向指数不稳定）；着陆腿仍逐腿采样真实地形高度/法线。`FCosmPartPhysicsSpec` 新增可选 `ContactFrictionStatic/Dynamic/ContactRestitution`（默认 0.8/0.8/0.0），与默认地形材质按几何平均组合；`cosm.Contact.MultiPointHull` 默认 1，设 0 回退旧单点径向平面。默认飞行器（`CreateDemoRocket`）在助推级装有四个原版着陆腿；腿法向逐脚采样，腿摩擦集中在箭体原点的 `LegAnchor` 单点（与腿共享 `1/(N+1)` 刚度，避免四腿软接触横向指数漂移）；`GetGroundContactReachM()` 给出含脚尖的实际接地点距离，着陆制导与 `PredictCoast` 使用它并计入随星球自转的大气速度修正。完整设计见 [S28 地形接触材质与多点船底接触](../../Design/S28_TERRAIN_CONTACT_MATERIALS.md)，四腿默认船验证见 [默认飞行器四着陆腿回归](../Verification/DEFAULT_VESSEL_LEGS_2026-12-24.md)。
 
 ## 7. 失败模式
 
