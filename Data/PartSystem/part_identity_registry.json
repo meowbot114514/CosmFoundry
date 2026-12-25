@@ -1612,6 +1612,22 @@
       "status": "reserved"
     },
     {
+      "part_id": "cfp-000049",
+      "id_scheme": "opaque",
+      "designation": "MB-X0-RCS-RCSBLOCK-QUAD4-A",
+      "display_name": {
+        "en": "Quad RCS Nozzle Block",
+        "zh-Hans": "四喷口 RCS 喷口组"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "RCS",
+      "part_name": "RCSBLOCK",
+      "variant": "QUAD4",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
       "part_id": "cfp-000001",
       "id_scheme": "opaque",
       "designation": "MB-X3-SEP-FRANGIBLE-FR25-A",

@@ -23,8 +23,8 @@
 
 - 尺寸阶梯：`X0` 通用 + `X1 0.675 m` → `X2 1.25 m` → `X3 2.50 m` → `X4 3.75 m` → `X5 5.00 m（预留）` → `X6 6.00 m（预留）`
 - `82` 个现有目录部件全部建立完整身份，保留原 `part_id`
-- 预留 `42` 个新库存部件 ID（`X0` 新机构 1 个：`cfp-000048` ATL-1 可调斜向伸缩着陆腿；`X3` 新机构与缺失发动机 11 个、`X4` 缺失发动机/重型固推 2 个、`X5` 14 个、`X6` 14 个），统一为 `cfp-000001`…`cfp-000041` 以及 `cfp-000048`（`cfp-000042…47` 为整流罩套件筒段/头锥，见 `feat/fairing-kit-1225` 分支）
-- 总计 `124` 条身份记录：`82 active + 42 reserved`
+- 预留 `43` 个新库存部件 ID（`X0` 新机构 2 个：`cfp-000048` ATL-1 可调斜向伸缩着陆腿、`cfp-000049` 四喷口 RCS 喷口组；`X3` 新机构与缺失发动机 11 个、`X4` 缺失发动机/重型固推 2 个、`X5` 14 个、`X6` 14 个），统一为 `cfp-000001`…`cfp-000041` 以及 `cfp-000048`、`cfp-000049`（`cfp-000042…47` 为整流罩套件筒段/头锥，见 `feat/fairing-kit-1225` 分支）
+- 总计 `125` 条身份记录：`82 active + 43 reserved`
 - 已落实决策：`pod_mk2` 保留 `part_id`，改为锥形乘员舱 `Mk2 Crew Capsule`（`MB-X3-CMD-CAPSULE-MK2-A`）；`decoupler_m` 安装包络 2.5×0.45 m（2026-12-25 收矮，原 0.8 m）；发动机按六类原型设计，缺项新增 `Kiln`、`Aurora`、`Monolith` 三个预留件，见 [ENGINE_ARCHETYPES.md](../../Design/ENGINE_ARCHETYPES.md)
 
 ## 2. 身份字段
@@ -184,6 +184,7 @@ designation = {manufacturer}-{series}-{part_type}-{part_name}-{variant}-{revisio
 - `cfp-000040`：`X4` 缺失发动机 `Aurora`（`MB-X4-ENG-ENGINE-AURORA-A`，重型氢氧，C4）
 - `cfp-000041`：`X4` 缺失固体助推器 `Monolith`（`MB-X4-SRB-SRB-MONOLITH-A`，P120C 级，C6）
 - `cfp-000048`：`X0` 新机构 ATL-1 可调斜向伸缩着陆腿（`MB-X0-REC-LEG-ATL1-A`，两级伸缩 + 9°…44° 可调斜向）
+- `cfp-000049`：`X0` 新机构四喷口 RCS 喷口组（`MB-X0-RCS-RCSBLOCK-QUAD4-A`，4×220 N 外倾 35° 单组元推进）
 
 预留件目前 `status = reserved`，`display_name` 为暂定名，**不应**导入 VAB 或 `/Game`。进入实际建模阶段时再决定哪些升级为 active 并补数值；发动机分类与建模要点见 [ENGINE_ARCHETYPES.md](../../Design/ENGINE_ARCHETYPES.md)。
 
@@ -236,14 +237,14 @@ designation = {manufacturer}-{series}-{part_type}-{part_name}-{variant}-{revisio
 
 | 系列 | 部件数 | 其中 active | 其中 reserved |
 |---|---:|---:|---:|
-| `X0` | 27 | 26 | 1 |
+| `X0` | 28 | 26 | 2 |
 | `X1` | 9 | 9 | 0 |
 | `X2` | 17 | 17 | 0 |
 | `X3` | 29 | 18 | 11 |
 | `X4` | 14 | 12 | 2 |
 | `X5` | 14 | 0 | 14 |
 | `X6` | 14 | 0 | 14 |
-| **合计** | **124** | **82** | **42** |
+| **合计** | **125** | **82** | **43** |
 
 ## 8. 与现有代码和未来接入的关系
 
@@ -266,7 +267,7 @@ python Tools\PartSystem\validate_part_identity_registry.py
 当前输出：
 
 ```text
-PASS: 124 identities = 82 active legacy catalog parts + 42 reserved opaque parts (124 unique IDs)
+PASS: 125 identities = 82 active legacy catalog parts + 43 reserved opaque parts (125 unique IDs)
 series: X0=None, X1=0.675, X2=1.25, X3=2.5, X4=3.75, X5=5.0, X6=6.0
 parts per series: {'X2': 17, 'X3': 29, 'X1': 9, 'X4': 14, 'X0': 26, 'X5': 14, 'X6': 14}
 reserved X5/X6: {'X5': 14, 'X6': 14}
@@ -289,3 +290,4 @@ reserved X5/X6: {'X5': 14, 'X6': 14}
 | 2026-12-24 | 落实四项决策：`pod_mk2` 改为锥形乘员舱（ID 不变）、`decoupler_m` 保留 0.8 m 包络；按发动机六类新增 `Kiln`/`Aurora`/`Monolith` 三个预留 ID（`cfp-000039..41`） |
 | 2026-12-25 | `decoupler_m` 高度由 0.80 m 收矮为 0.45 m（直径 2.5 m 不变）；`tank_m` 改为直筒柱体 + 浅封头外观；`part_id` / 工程代号不变 |
 | 2026-12-25 | 新增预留 ID `cfp-000048`（`MB-X0-REC-LEG-ATL1-A`，ATL-1 可调斜向伸缩着陆腿，X0/REC）；注册表 124 条 = 82 active + 42 reserved |
+| 2026-12-25 | 新增预留 ID `cfp-000049`（`MB-X0-RCS-RCSBLOCK-QUAD4-A`，四喷口 RCS 喷口组，X0/RCS）；注册表 125 条 = 82 active + 43 reserved |
