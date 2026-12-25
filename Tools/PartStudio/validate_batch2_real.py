@@ -1,11 +1,11 @@
-"""Validate the batch-2 CF25R staging assets (M1 structure quartet + LT-3 telescopic leg).
+"""Validate the batch-2 CF25R staging assets (M1 structure quartet + ATL-1 (cfp-000048) telescopic leg).
 
 Parts:
   cfp-000002 2.5 m Payload Attach Fitting (PAF)
   cfp-000004 2.5 m Interstage Adapter
   cfp-000005 2.5 m Boattail
   cfp-000006 2.5 m Class Grid Fin
-  landing_leg_xl LT-3 Heavy Leg (telescopic, adjustable oblique angle; deployed inspection pose)
+  cfp-000048 ATL-1 Adjustable Telescopic Landing Leg (telescopic, adjustable oblique angle; deployed inspection pose)
 
 Run from the art worktree root:  python Tools\\PartStudio\\validate_batch2_real.py
 """
@@ -138,16 +138,16 @@ def main():
     assert fin["fin"]["lattice_cells"] == [5, 5]
     assert fin["fin"]["hinge_bearings"] == 2 and fin["actuator"]["mounting_bolts"] == 4
 
-    leg = check_part("landing_leg_xl", {"designation": "MB-X0-REC-LEG-LT3-A", "kind": "bbox_yup",
+    leg = check_part("cfp-000048", {"designation": "MB-X0-REC-LEG-ATL1-A", "kind": "bbox_yup",
                                          "dims": ["deployed_x_width", "deployed_z_height", "deployed_y_depth"],
-                                         "label": "LT-3 telescopic leg (24 deg oblique, deployed)"},
+                                         "label": "ATL-1 telescopic leg (24 deg oblique, deployed)"},
                      ["_angle", "_foot", "_trim"])
     assert leg["tilt"]["deployed_oblique_angle_deg"] == 24.0
     assert leg["tilt"]["adjustable_index_angles_deg"] == [9.0, 14.0, 19.0, 24.0, 29.0, 34.0, 39.0, 44.0]
     assert leg["telescoping"]["stages"] == 2 and leg["foot"]["gimbal_links"] == 3
     assert leg["foot"]["pad_diameter_m"] == 0.50 and leg["envelope_m"]["stowed_catalog_m"] == [0.5, 0.5, 2.8]
 
-    print("PASS: batch2 staging assets (4 structure parts + landing_leg_xl) validated")
+    print("PASS: batch2 staging assets (4 structure parts + cfp-000048 leg) validated")
     return 0
 
 

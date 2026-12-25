@@ -1,7 +1,7 @@
-"""Build landing_leg_xl — LT-3 Heavy Leg: adjustable-oblique telescopic landing leg.
+"""Build cfp-000048 — ATL-1 Adjustable Telescopic Landing Leg (unified opaque ID).
 
 Blender 5.x background:
-    blender --background --python Tools/PartStudio/build_landing_leg_xl_real.py -- Art/CF25R/landing_leg_xl
+    blender --background --python Tools/PartStudio/build_cfp_000048_real.py -- Art/CF25R/cfp-000048
 
 The staging asset is posed DEPLOYED for inspection: 24 deg oblique splay, inner piston
 extended, foot on the ground; stowed catalogue envelope is 0.5 x 0.5 x 2.8 m.
@@ -20,7 +20,7 @@ import cf25r_kit as K
 
 OUT = Path(sys.argv[sys.argv.index('--') + 1]).resolve()
 OUT.mkdir(parents=True, exist_ok=True)
-PART = 'landing_leg_xl'
+PART = 'cfp-000048'
 
 K.init_scene('Landing Leg Studio')
 K.init_materials()
@@ -290,10 +290,10 @@ K.pipe_smooth('Trim actuator cable', [c0, (c0 + c1) * 0.5 + Vector((0.03, -0.03,
 F_TXT = K.frame_at(F_L @ Vector((0.1145, 0.0, 0.700)), Y_L, Z_L, X_L)
 plate = K.rounded_rect_prism('Leg data plate', 0.172, 0.290, 0.012, 0.022, ANOD, corner_seg=4, bevel=0.004)
 K.place(plate, F_TXT, dz=0.008)
-K.local_text('LT-3', F_TXT, 0.0, 0.086, 0.016, 0.052, WHITE)
-K.local_text('HEAVY LEG', F_TXT, 0.0, 0.034, 0.016, 0.030, WHITE)
-K.local_text('TELESCOPIC 2-STAGE', F_TXT, 0.0, -0.022, 0.016, 0.014, WHITE)
-K.local_text('24° OBLIQUE  22 m/s', F_TXT, 0.0, -0.058, 0.016, 0.013, WHITE)
+K.local_text('ATL-1', F_TXT, 0.0, 0.086, 0.016, 0.048, WHITE)
+K.local_text('TELESCOPIC LEG', F_TXT, 0.0, 0.034, 0.016, 0.026, WHITE)
+K.local_text('2-STAGE  /  24° OBLIQUE', F_TXT, 0.0, -0.022, 0.016, 0.013, WHITE)
+K.local_text('MAX 22 m/s  ADJ 9°-44°', F_TXT, 0.0, -0.058, 0.016, 0.012, WHITE)
 strip = K.box_centered('Leg data plate amber strip', 0.095, 0.010, 0.004, AMBER, bevel=0.001, segments=1)
 K.place(strip, F_TXT, dx=-0.032, dy=0.120, dz=0.015)
 for k, (sx, sy) in enumerate(((-1, -1), (-1, 1), (1, -1), (1, 1))):
@@ -321,14 +321,16 @@ K.export_fbx_unit(merged, OUT / ('SM_' + PART + '.fbx'), Wd, Dd, Hd)
 
 mechanisms = {
     'schema': 'cosmfoundry.mechanisms', 'schema_version': 1,
-    'part_id': PART, 'designation': 'MB-X0-REC-LEG-LT3-A',
-    'display_name': 'LT-3 Heavy Leg',
+    'part_id': PART, 'designation': 'MB-X0-REC-LEG-ATL1-A',
+    'display_name': 'Adjustable Telescopic Landing Leg',
     'asset_glb': PART + '.glb', 'units': 'metres', 'axes': {'up': '+Z', 'outboard': '+X'},
     'pose': 'deployed for inspection: 24 deg oblique splay, piston extended, foot grounded',
     'envelope_m': {'deployed_x_width': Wd, 'deployed_y_depth': Dd, 'deployed_z_height': Hd,
                    'stowed_catalog_m': [0.5, 0.5, 2.8], 'diameter': Dd, 'height': Hd},
     'tilt': {
         'pivot_local_before_centering_m': [round(PIVOT.x, 3), round(PIVOT.y, 3), round(PIVOT.z, 3)],
+        'pivot_centered_m': [round(PIVOT.x - C.x, 4), round(PIVOT.y - C.y, 4), round(PIVOT.z - C.z, 4)],
+        'center_origin_shift_m': [round(c, 5) for c in stats['center_origin_shift']],
         'deployed_oblique_angle_deg': ANGLE_DEG,
         'adjustable_index_angles_deg': SECTOR_ANGLES,
         'lock_pin_angle_deg': ANGLE_DEG,
@@ -348,7 +350,7 @@ mechanisms = {
         {'key': 'strut', 'description': '2-stage telescopic strut: titanium outer barrel with ceramic thermal boot + 2 clamp bands, stage-2 mid sleeve, steel piston rod, 2 gland nuts + wiper seals'},
         {'key': 'hydraulics', 'description': 'Accumulator with 2 clamp arms, 2 barrel hydraulic fittings, 2 braided hoses with 3 clips'},
         {'key': 'foot', 'description': 'Gimbal foot: ball joint, ankle socket, 0.50 m titanium pad with 4 ribs, 8 rim bolts, ablator underside and 3 gimbal links'},
-        {'key': 'markings', 'description': 'LT-3 HEAVY LEG data plate, MAX 22 m/s, pinch-point warning, amber witness band'},
+        {'key': 'markings', 'description': 'ATL-1 TELESCOPIC LEG data plate (2-stage / 24 deg oblique / max 22 m/s / adj 9-44 deg), amber witness band'},
     ],
     'statistics': {'triangles': stats['triangles'], 'vertices': stats['vertices'],
                    'material_slots': stats['slots'], 'editable_components': stats['components'],
