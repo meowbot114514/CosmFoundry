@@ -1,0 +1,133 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "part_id": "cfp-000049",
+  "designation": "MB-X0-RCS-RCSBLOCK-QUAD4-A",
+  "display_name": "Quad RCS Nozzle Block",
+  "asset_glb": "cfp-000049.glb",
+  "units": "metres",
+  "axes": {
+    "up": "+Z",
+    "outboard": "+X",
+    "mount_face": "-X"
+  },
+  "envelope_m": {
+    "x_depth": 0.3125,
+    "y_width": 0.5017,
+    "z_height": 0.5017,
+    "diameter": 0.5017,
+    "height": 0.5017
+  },
+  "mount": {
+    "face_local": "-X",
+    "bolts": 4,
+    "dowel_pins": 2,
+    "center_origin_shift_m": [
+      -0.04377,
+      0.0,
+      0.0
+    ]
+  },
+  "thrusters": [
+    {
+      "id": "T1",
+      "fires": "+Z",
+      "cant_outboard_deg": 35.0,
+      "exit_diameter_m": 0.082,
+      "thrust_n": 220.0
+    },
+    {
+      "id": "T2",
+      "fires": "-Z",
+      "cant_outboard_deg": 35.0,
+      "exit_diameter_m": 0.082,
+      "thrust_n": 220.0
+    },
+    {
+      "id": "T3",
+      "fires": "+Y",
+      "cant_outboard_deg": 35.0,
+      "exit_diameter_m": 0.082,
+      "thrust_n": 220.0
+    },
+    {
+      "id": "T4",
+      "fires": "-Y",
+      "cant_outboard_deg": 35.0,
+      "exit_diameter_m": 0.082,
+      "thrust_n": 220.0
+    }
+  ],
+  "propellant": {
+    "type": "monopropellant (hydrazine) pressure-fed",
+    "inlet": "bottom of manifold (-Z) with red protective cap",
+    "isolated_by": "2 redundant solenoid valves"
+  },
+  "main_components": [
+    {
+      "key": "mount",
+      "description": "Al-Li mounting plate (4 bolts + 2 dowels), anode thermal pad, 4 load gussets"
+    },
+    {
+      "key": "manifold",
+      "description": "Titanium manifold block with gold MLI blankets and 2 anodized tie straps"
+    },
+    {
+      "key": "nozzles",
+      "description": "4 canted (35 deg outboard) thruster assemblies: Ti body, Inconel injector/chamber, 2 gold heater bands, heat-tinted Inconel bell (exit 82 mm) with Inconel lip, 2 bell hoops, carbon-carbon liner ring"
+    },
+    {
+      "key": "valves",
+      "description": "2 redundant solenoid valves with end caps, brass union nuts and braided harness"
+    },
+    {
+      "key": "feed",
+      "description": "4 steel feed tubes with brass nuts; bottom propellant inlet with brass fitting and red protective cap on tether"
+    },
+    {
+      "key": "harness",
+      "description": "Anodized 9-pin connector box with brass pins on the lower mounting-plate corner"
+    },
+    {
+      "key": "markings",
+      "description": "RCS-4Q / 4 x 220 N data plate"
+    }
+  ],
+  "statistics": {
+    "triangles": 28798,
+    "vertices": 15172,
+    "material_slots": [
+      "MB.AlLithium2195",
+      "MB.Gunmetal",
+      "MB.Steel17-7",
+      "MB.AlAnodized7075",
+      "MB.Titanium6Al4V",
+      "MB.Inconel718",
+      "MB.GoldMLI",
+      "MB.HeatTintedInconel",
+      "MB.CarbonCarbon",
+      "MB.Brass",
+      "MB.CopperBraid",
+      "MB.SafetyRed",
+      "MB.MarkingWhite"
+    ],
+    "editable_components": 141,
+    "max_radius_m": 0.263818,
+    "z_min_m": -0.250859,
+    "z_max_m": 0.250859,
+    "original_bounds_m": {
+      "x": [
+        -0.15623043477535248,
+        0.15623044967651367
+      ],
+      "y": [
+        -0.25085917115211487,
+        0.25085917115211487
+      ],
+      "z": [
+        -0.25085917115211487,
+        0.25085917115211487
+      ]
+    }
+  }
+}
