@@ -1,0 +1,138 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "part_id": "cfp-000005",
+  "designation": "MB-X3-STR-BOATTAIL-BT25-A",
+  "display_name": "2.5 m Boattail",
+  "asset_glb": "cfp-000005.glb",
+  "units": "metres",
+  "axes": {
+    "up": "+Z",
+    "engine_side": "-Z"
+  },
+  "envelope_m": {
+    "diameter": 2.5,
+    "height": 0.9
+  },
+  "interfaces": {
+    "top_ring": {
+      "z_m": [
+        0.34,
+        0.45
+      ],
+      "outer_radius_m": 1.242,
+      "bolts": 32,
+      "hoist_lugs": 8
+    },
+    "bottom_lip_ring": {
+      "z_m": [
+        -0.45,
+        -0.36
+      ],
+      "outer_radius_m": 0.955
+    }
+  },
+  "shape": {
+    "z_top": 0.34,
+    "r_top": 1.195,
+    "z_bottom": -0.36,
+    "r_bottom": 0.92,
+    "wall_thickness_m": 0.032
+  },
+  "tvc_clearance_cutouts": [
+    {
+      "center_az_deg": 45.0,
+      "width_deg": 56.0,
+      "z_range_m": [
+        -0.36,
+        0.34
+      ]
+    },
+    {
+      "center_az_deg": 315.0,
+      "width_deg": 56.0,
+      "z_range_m": [
+        -0.36,
+        0.34
+      ]
+    }
+  ],
+  "heat_shield": {
+    "liner_material": "HeatTintedInconel",
+    "liner_z_m": [
+      -0.376,
+      0.322
+    ],
+    "edge_beams": 4
+  },
+  "vents": {
+    "louver_sets_az_deg": [
+      110.0,
+      140.0,
+      230.0,
+      260.0
+    ],
+    "drain_ports_az_deg": [
+      105.0,
+      135.0,
+      225.0,
+      255.0
+    ]
+  },
+  "main_components": [
+    {
+      "key": "top_ring",
+      "description": "2.5 m Al-Li top interface ring, 32 bolts + 8 hoist lugs"
+    },
+    {
+      "key": "shell",
+      "description": "White composite tapered boattail shell (r 1.195 -> 0.920 m) split around two 56 deg TVC cutouts (az 45/315)"
+    },
+    {
+      "key": "heat_shield",
+      "description": "Internal heat-tinted Inconel liner + 4 heat-tinted cutout edge beams with fasteners"
+    },
+    {
+      "key": "stiffening",
+      "description": "2 anodized external ring frames + 7 stringers on the rear arc"
+    },
+    {
+      "key": "bottom_lip",
+      "description": "Titanium bottom lip ring (r 0.955 m, 24 rivets) + 4 brass drain ports"
+    },
+    {
+      "key": "vents",
+      "description": "4 louver vent sets (3 slats each) + 2 vent bosses on top ring"
+    },
+    {
+      "key": "access",
+      "description": "Rear bolted inspection port (az 180) + 2 umbilical connector boxes with braided tails"
+    },
+    {
+      "key": "markings",
+      "description": "BOATTAIL BT-25 data plate, TVC CLEARANCE, NO STEP, flow arrow"
+    }
+  ],
+  "statistics": {
+    "triangles": 24876,
+    "vertices": 14840,
+    "material_slots": [
+      "MB.AlLithium2195",
+      "MB.Gunmetal",
+      "MB.Steel17-7",
+      "MB.Titanium6Al4V",
+      "MB.AmberAnodized",
+      "MB.CopperBraid",
+      "MB.Brass",
+      "MB.CeramicWhite",
+      "MB.HeatTintedInconel",
+      "MB.AlAnodized7075",
+      "MB.MarkingWhite",
+      "MB.SafetyRed"
+    ],
+    "editable_components": 268,
+    "max_radius_m": 1.250019,
+    "z_min_m": -0.45,
+    "z_max_m": 0.45
+  }
+}

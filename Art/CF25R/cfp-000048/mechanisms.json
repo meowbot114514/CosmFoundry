@@ -1,0 +1,152 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "part_id": "cfp-000048",
+  "designation": "MB-X0-REC-LEG-ATL1-A",
+  "display_name": "Adjustable Telescopic Landing Leg",
+  "asset_glb": "cfp-000048.glb",
+  "units": "metres",
+  "axes": {
+    "up": "+Z",
+    "outboard": "+X"
+  },
+  "pose": "deployed for inspection: 24 deg oblique splay, piston extended, foot grounded",
+  "envelope_m": {
+    "deployed_x_width": 1.5982,
+    "deployed_y_depth": 0.5,
+    "deployed_z_height": 2.8656,
+    "stowed_catalog_m": [
+      0.5,
+      0.5,
+      2.8
+    ],
+    "diameter": 0.5,
+    "height": 2.8656
+  },
+  "tilt": {
+    "pivot_local_before_centering_m": [
+      0.0,
+      0.0,
+      1.08
+    ],
+    "deployed_oblique_angle_deg": 24.0,
+    "adjustable_index_angles_deg": [
+      9.0,
+      14.0,
+      19.0,
+      24.0,
+      29.0,
+      34.0,
+      39.0,
+      44.0
+    ],
+    "lock_pin_angle_deg": 24.0,
+    "angle_trim_actuator": {
+      "anchor_m": [
+        -0.135,
+        0.0,
+        0.87
+      ],
+      "barrel_lug_m": [
+        0.096,
+        0.0,
+        0.521
+      ],
+      "length_m": 0.419,
+      "type": "electro-mechanical screw jack"
+    },
+    "pivot_centered_m": [
+      -0.5491,
+      0.0,
+      1.1828
+    ],
+    "center_origin_shift_m": [
+      0.54909,
+      0.0,
+      -0.10279
+    ]
+  },
+  "telescoping": {
+    "stages": 2,
+    "outer_barrel_length_m": 1.42,
+    "mid_sleeve_length_m": 0.55,
+    "piston_rod_length_m": 0.59,
+    "stroke_m": 0.9,
+    "gland_nuts": 2,
+    "wiper_seals": 2,
+    "stop_collar": true
+  },
+  "foot": {
+    "pad_diameter_m": 0.5,
+    "pad_z_local_m": -1.387,
+    "ball_joint": true,
+    "gimbal_links": 3,
+    "ablator_underside": true
+  },
+  "main_components": [
+    {
+      "key": "mount",
+      "description": "Al-Li body mounting plate (6 bolts) with titanium trunnion clevis ears, 84 mm pivot pin and red lock pin"
+    },
+    {
+      "key": "tilt_sector",
+      "description": "Anodized tilt sector plate with 8 brass index bushings (9..44 deg step 5) and red pull-pin at 24 deg"
+    },
+    {
+      "key": "trim_actuator",
+      "description": "Diagonal electro-mechanical screw-jack actuator from base bracket to barrel lug (changes the oblique angle)"
+    },
+    {
+      "key": "strut",
+      "description": "2-stage telescopic strut: titanium outer barrel with ceramic thermal boot + 2 clamp bands, stage-2 mid sleeve, steel piston rod, 2 gland nuts + wiper seals"
+    },
+    {
+      "key": "hydraulics",
+      "description": "Accumulator with 2 clamp arms, 2 barrel hydraulic fittings, 2 braided hoses with 3 clips"
+    },
+    {
+      "key": "foot",
+      "description": "Gimbal foot: ball joint, ankle socket, 0.50 m titanium pad with 4 ribs, 8 rim bolts, ablator underside and 3 gimbal links"
+    },
+    {
+      "key": "markings",
+      "description": "ATL-1 TELESCOPIC LEG data plate (2-stage / 24 deg oblique / max 22 m/s / adj 9-44 deg), amber witness band"
+    }
+  ],
+  "statistics": {
+    "triangles": 28694,
+    "vertices": 16496,
+    "material_slots": [
+      "MB.AlLithium2195",
+      "MB.Gunmetal",
+      "MB.Steel17-7",
+      "MB.Titanium6Al4V",
+      "MB.AlAnodized7075",
+      "MB.SafetyRed",
+      "MB.Brass",
+      "MB.CeramicWhite",
+      "MB.Ablator",
+      "MB.CopperBraid",
+      "MB.MarkingWhite",
+      "MB.AmberAnodized"
+    ],
+    "editable_components": 135,
+    "max_radius_m": 0.807504,
+    "z_min_m": -1.432786,
+    "z_max_m": 1.432786,
+    "original_bounds_m": {
+      "x": [
+        -0.7990944981575012,
+        0.7990944981575012
+      ],
+      "y": [
+        -0.25,
+        0.25
+      ],
+      "z": [
+        -1.4327863454818726,
+        1.4327863454818726
+      ]
+    }
+  }
+}

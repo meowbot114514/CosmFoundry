@@ -1,0 +1,118 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "part_id": "engine_forge",
+  "designation": "MB-X3-ENG-ENGINE-FORGE-A",
+  "engine_class": "C2",
+  "archetype": "single-chamber oxygen-rich staged combustion kerolox (YF-100 class reconstruction)",
+  "asset_glb": "engine_forge.glb",
+  "units": "metres",
+  "axes": {
+    "up": "+Z",
+    "thrust": "+Z",
+    "nozzle_exit": "-Z"
+  },
+  "envelope_m": {
+    "diameter": 2.5,
+    "height": 3.2
+  },
+  "nozzle_exit": {
+    "z_m": -1.6,
+    "radius_m": 0.892
+  },
+  "thrust_axis": [
+    0.0,
+    0.0,
+    1.0
+  ],
+  "gimbal": {
+    "center_m": [
+      0.0,
+      0.0,
+      1.205
+    ],
+    "bearing_radius_m": 0.132,
+    "cone_angle_deg": 42.0,
+    "tvc_actuators": 2,
+    "tvc_azimuth_deg": [
+      315.0,
+      45.0
+    ]
+  },
+  "main_components": [
+    {
+      "key": "chamber_nozzle",
+      "description": "Regeneratively cooled chamber + bell nozzle with carbon-carbon liner, exit lip, stiffener hoops"
+    },
+    {
+      "key": "injector_head",
+      "description": "Main injector head / oxidizer dome with flange, igniter, pressure ports"
+    },
+    {
+      "key": "gimbal_and_thrust_frame",
+      "description": "Top mounting ring, 4 tubular thrust struts, gimbal ball, trunnions, lower yoke and thrust cone"
+    },
+    {
+      "key": "tvc_actuators",
+      "description": "2 hydraulic TVC actuators in orthogonal planes (315 deg and 45 deg azimuth)"
+    },
+    {
+      "key": "turbopump",
+      "description": "Dual-volute main turbopump: LOX pump (lower), turbine scroll (middle), kerosene pump (upper), inlets, bearing housings"
+    },
+    {
+      "key": "preburner",
+      "description": "Oxidizer-rich preburner capsule at 75 deg with hot-gas duct to turbine"
+    },
+    {
+      "key": "high_pressure_ducting",
+      "description": "HP LOX duct with main oxidizer valve; gold-insulated preburner hot-gas and turbine exhaust ducts"
+    },
+    {
+      "key": "fuel_and_regen",
+      "description": "Fuel pump discharge line, main fuel valve, regen feed line, regen outlet jumper, heat exchanger, preburner fuel line"
+    }
+  ],
+  "interfaces": {
+    "upper_mount": {
+      "z_m": 1.6,
+      "bolt_circle_radius_m": 1.108,
+      "bolts": 36
+    },
+    "fuel_inlet": {
+      "azimuth_deg": 120.0,
+      "radius_m": 0.66,
+      "top_z_m": 1.076,
+      "nominal_bore_m": 0.124
+    },
+    "lox_inlet": {
+      "azimuth_deg": 151.0,
+      "radius_m": 0.96,
+      "top_z_m": 1.084,
+      "nominal_bore_m": 0.152
+    }
+  },
+  "statistics": {
+    "triangles": 89368,
+    "vertices": 46432,
+    "material_slots": [
+      "MB.Inconel718",
+      "MB.HeatTintedInconel",
+      "MB.CarbonCarbon",
+      "MB.CopperAlloy",
+      "MB.Steel17-7",
+      "MB.Titanium6Al4V",
+      "MB.Gunmetal",
+      "MB.Brass",
+      "MB.AlAnodized7075",
+      "MB.AlLithium2195",
+      "MB.GoldMLI",
+      "MB.MarkingWhite",
+      "MB.AmberAnodized"
+    ],
+    "max_radius_m": 1.242,
+    "z_min_m": -1.6,
+    "z_max_m": 1.6,
+    "editable_components": 409
+  }
+}

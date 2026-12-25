@@ -1,0 +1,110 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "part_id": "cfp-000002",
+  "designation": "MB-X3-PAY-PAF-PAF25-A",
+  "display_name": "2.5 m Payload Attach Fitting",
+  "asset_glb": "cfp-000002.glb",
+  "units": "metres",
+  "axes": {
+    "up": "+Z",
+    "payload": "+Z"
+  },
+  "envelope_m": {
+    "diameter": 2.5,
+    "height": 0.45
+  },
+  "interfaces": {
+    "lower_mating_ring": {
+      "z_m": [
+        -0.225,
+        -0.125
+      ],
+      "outer_radius_m": 1.242,
+      "bolts": 36,
+      "hoist_lugs": 4
+    },
+    "cone": {
+      "z_m": [
+        -0.145,
+        0.145
+      ],
+      "outer_radius_bottom_m": 1.185,
+      "outer_radius_top_m": 0.665,
+      "stringers": 16,
+      "ring_frames": 2
+    },
+    "upper_marman_ring": {
+      "z_m": [
+        0.12,
+        0.2
+      ],
+      "outer_radius_m": 0.665,
+      "bolts": 24,
+      "separation_pushers": 4,
+      "alignment_lugs": 4,
+      "nominal_payload_diameter_m": 1.25
+    },
+    "ports": {
+      "inspection_ports": [
+        90.0,
+        270.0
+      ],
+      "vent_ports": [
+        30.0,
+        210.0
+      ],
+      "umbilical_connectors": [
+        135.0,
+        315.0
+      ]
+    }
+  },
+  "main_components": [
+    {
+      "key": "lower_ring",
+      "description": "2.5 m Al-Li lower mating ring, 36 bolts + 4 hoist lugs + 12 index marks"
+    },
+    {
+      "key": "cone",
+      "description": "Carbon composite conical shell (1.185 m -> 0.665 m over z=-0.145..+0.145), 16 Al-Li hat-stringers, 2 anodized ring frames"
+    },
+    {
+      "key": "upper_ring",
+      "description": "1.25 m Al-Li Marman interface ring, 24 bolts, 4 separation spring pushers, 4 alignment lugs"
+    },
+    {
+      "key": "ports",
+      "description": "2 bolted inspection ports (az 90/270), 2 vent/purge ports, 2 electrical umbilical connectors with braided harnesses"
+    },
+    {
+      "key": "grounding",
+      "description": "4 copper grounding straps on lower ring"
+    },
+    {
+      "key": "markings",
+      "description": "PAF-25/125 data plate, NO STEP, flow arrow, REMOVE BEFORE FLIGHT"
+    }
+  ],
+  "statistics": {
+    "triangles": 34024,
+    "vertices": 19444,
+    "material_slots": [
+      "MB.AlLithium2195",
+      "MB.Gunmetal",
+      "MB.Steel17-7",
+      "MB.Titanium6Al4V",
+      "MB.CopperBraid",
+      "MB.AmberAnodized",
+      "MB.Carbon",
+      "MB.AlAnodized7075",
+      "MB.Brass",
+      "MB.SafetyRed",
+      "MB.MarkingWhite"
+    ],
+    "editable_components": 322,
+    "max_radius_m": 1.250019,
+    "z_min_m": -0.225,
+    "z_max_m": 0.225
+  }
+}

@@ -1,0 +1,181 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "part_id": "pod_mk2",
+  "designation": "MB-X3-CMD-CAPSULE-MK2-A",
+  "variant": "MK2",
+  "archetype": "conical 3-crew capsule (Apollo/Orion-class proportion, original engineering reconstruction)",
+  "asset_glb": "pod_mk2.glb",
+  "units": "metres",
+  "axes": {
+    "up": "+Z",
+    "forward": "-Y",
+    "heat_shield": "-Z"
+  },
+  "envelope_m": {
+    "diameter": 2.5,
+    "height": 2.6
+  },
+  "top_node_m": [
+    0.0,
+    0.0,
+    1.3
+  ],
+  "bottom_node_m": [
+    0.0,
+    0.0,
+    -1.3
+  ],
+  "crew_capacity": 3,
+  "heat_shield": {
+    "vertex_z_m": -1.3,
+    "rim_radius_m": 1.248,
+    "rim_z_m": -0.984,
+    "material": "Ablator"
+  },
+  "separation_ring": {
+    "z_m": [
+      -1.0,
+      -0.952
+    ],
+    "outer_radius_m": 1.242,
+    "bolts": 32,
+    "clamp_lugs": 8
+  },
+  "windows": [
+    {
+      "key": "forward_left",
+      "azimuth_deg": -45.0,
+      "z_m": -0.08,
+      "size_m": [
+        0.29,
+        0.32
+      ]
+    },
+    {
+      "key": "forward_right",
+      "azimuth_deg": 45.0,
+      "z_m": -0.08,
+      "size_m": [
+        0.29,
+        0.32
+      ]
+    },
+    {
+      "key": "aft_left",
+      "azimuth_deg": -135.0,
+      "z_m": -0.08,
+      "size_m": [
+        0.29,
+        0.32
+      ]
+    },
+    {
+      "key": "aft_right",
+      "azimuth_deg": 135.0,
+      "z_m": -0.08,
+      "size_m": [
+        0.29,
+        0.32
+      ]
+    }
+  ],
+  "window_layout": {
+    "symmetry": "four identical windows, mirror-symmetric about front/back and left/right planes",
+    "azimuth_deg": [
+      -135.0,
+      -45.0,
+      45.0,
+      135.0
+    ],
+    "z_m": -0.08,
+    "size_m": [
+      0.29,
+      0.32
+    ]
+  },
+  "hatch": {
+    "azimuth_deg": 90.0,
+    "z_m": -0.28,
+    "type": "side hatch with window",
+    "hinge": "inboard edge",
+    "state": "closed"
+  },
+  "cone_profile": {
+    "type": "blunt conical flank with wide rounded shoulder and cylindrical forward bay (Apollo/Orion-class proportions)",
+    "base_radius_m": 1.175,
+    "base_z_m": -0.952,
+    "shoulder_radius_m": 0.68,
+    "shoulder_z_m": 0.64,
+    "bay_radius_m": 0.62,
+    "bay_z_m": [
+      0.79,
+      1.02
+    ],
+    "shape_exponent": 1.08
+  },
+  "forward_bay": {
+    "outer_radius_m": 0.62,
+    "z_m": [
+      0.79,
+      1.02
+    ]
+  },
+  "docking_system": {
+    "collar_outer_radius_m": 0.69,
+    "collar_z_m": [
+      1.005,
+      1.125
+    ],
+    "petals": 3,
+    "hatch_mechanism_top_z_m": 1.3,
+    "type": "low-profile docking collar with central hatch actuator"
+  },
+  "main_components": [
+    {
+      "key": "ablative_heat_shield",
+      "description": "Spherical-cap ablator, vertex z=-1.300, rim radius 1.248, 8 sensor plugs"
+    },
+    {
+      "key": "base_separation_ring",
+      "description": "Al-Li base ring, 32 bolts, 8 rim clamp lugs"
+    },
+    {
+      "key": "backshell",
+      "description": "Ceramic-white blunt flank + wide rounded shoulder + cylindrical forward bay, panel seams"
+    },
+    {
+      "key": "windows",
+      "description": "4 identical framed sapphire windows at -135/-45/45/135 deg on the curved flank"
+    },
+    {
+      "key": "side_hatch",
+      "description": "Right-side hatch with window, 2 hinges, latch lever and red release flag"
+    },
+    {
+      "key": "forward_bay_and_docking",
+      "description": "Cylindrical forward bay, docking collar (0.69 m radius), 3 guide petals, forward hatch and central actuator"
+    }
+  ],
+  "statistics": {
+    "triangles": 72316,
+    "vertices": 38632,
+    "material_slots": [
+      "MB.CeramicWhite",
+      "MB.AlAnodized7075",
+      "MB.Titanium6Al4V",
+      "MB.Gunmetal",
+      "MB.Ablator",
+      "MB.Steel17-7",
+      "MB.AlLithium2195",
+      "MB.SapphireGlass",
+      "MB.AmberAnodized",
+      "MB.SafetyRed",
+      "MB.MarkingWhite"
+    ],
+    "max_radius_m": 1.248,
+    "z_min_m": -1.3,
+    "z_max_m": 1.3,
+    "editable_components": 472
+  }
+}

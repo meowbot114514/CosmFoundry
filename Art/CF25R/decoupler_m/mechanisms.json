@@ -1,0 +1,190 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "part_id": "decoupler_m",
+  "designation": "MB-X3-SEP-DECOUPLER-TD25-A",
+  "asset_glb": "decoupler_m.glb",
+  "units": "metres",
+  "axes": {
+    "up": "+Z",
+    "nozzle": "-Z",
+    "front": "-Y"
+  },
+  "envelope_m": {
+    "diameter": 2.5,
+    "height": 0.45
+  },
+  "separation_plane": {
+    "z_m": 0.0,
+    "normal": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "locked_gap_m": 0.0023
+  },
+  "lock_state": {
+    "name": "locked",
+    "clamp_shoes": 18,
+    "clamp_band_deg": 355.0,
+    "band_gap_center_deg": 0.0,
+    "tension_bolts": 2,
+    "catchers": 8,
+    "separation_springs": 4,
+    "spring_preload_m": 0.0158,
+    "umbilical_pairs": 2
+  },
+  "release_sequence": [
+    {
+      "step": 1,
+      "action": "pull_restraining_pin",
+      "component": "cbod_restraining_pin",
+      "direction": "radial_out"
+    },
+    {
+      "step": 2,
+      "action": "release_tension_bolts",
+      "component": "cbod_tension_bolts",
+      "travel_m": 0.0101
+    },
+    {
+      "step": 3,
+      "action": "flywheel_rotate",
+      "component": "cbod",
+      "axis": "radial",
+      "angle_deg": 90.0
+    },
+    {
+      "step": 4,
+      "action": "clamp_band_open",
+      "component": "clamp_band",
+      "radial_expand_m": 0.01,
+      "captured_by": "band_catchers"
+    },
+    {
+      "step": 5,
+      "action": "separation_springs_extend",
+      "component": "separation_springs",
+      "direction": "+Z",
+      "stroke_m": 0.0225
+    },
+    {
+      "step": 6,
+      "action": "umbilicals_disconnect",
+      "component": "umbilicals",
+      "separation_gap_m": 0.0112
+    }
+  ],
+  "components": [
+    {
+      "key": "upper_interface_ring",
+      "description": "Upper interface ring",
+      "subsystem": "Marman",
+      "motion": "fixed_upper"
+    },
+    {
+      "key": "lower_interface_ring",
+      "description": "Lower interface ring",
+      "subsystem": "Marman",
+      "motion": "fixed_lower"
+    },
+    {
+      "key": "clamp_band",
+      "description": "Clamp band (355 deg, gap hidden in CBOD)",
+      "subsystem": "Retention",
+      "motion": "open_radially_on_release"
+    },
+    {
+      "key": "clamp_shoes",
+      "description": "18 individual V-notch clamp shoes",
+      "subsystem": "Retention",
+      "motion": "follow_band"
+    },
+    {
+      "key": "cbod",
+      "description": "Clamp Band Opening Device at front (-Y)",
+      "subsystem": "Release",
+      "motion": "flywheel_rotate"
+    },
+    {
+      "key": "cbod_tension_bolts",
+      "description": "2 redundant tangential tension bolts",
+      "subsystem": "Release",
+      "motion": "retract_on_release"
+    },
+    {
+      "key": "cbod_restraining_pin",
+      "description": "Red anodized restraining pin",
+      "subsystem": "Release",
+      "motion": "pull_to_arm"
+    },
+    {
+      "key": "band_catchers",
+      "description": "8 spring-steel clamp band catchers",
+      "subsystem": "Capture",
+      "motion": "hook_retains_band"
+    },
+    {
+      "key": "separation_springs",
+      "description": "4 compressed inboard spring/pusher units",
+      "subsystem": "Separation",
+      "motion": "extend_plus_Z"
+    },
+    {
+      "key": "umbilicals",
+      "description": "2 inboard electrical umbilical pairs",
+      "subsystem": "Umbilical",
+      "motion": "disconnect_across_separation_plane"
+    },
+    {
+      "key": "guide_pins",
+      "description": "3 inboard alignment guide pins + receiver bushings",
+      "subsystem": "Guide",
+      "motion": "fixed_guide"
+    },
+    {
+      "key": "upper_housing",
+      "description": "Upper adapter housing with stringers/access cover",
+      "subsystem": "Structure",
+      "motion": "fixed_upper"
+    },
+    {
+      "key": "lower_housing",
+      "description": "Lower adapter housing with stringers/access cover",
+      "subsystem": "Structure",
+      "motion": "fixed_lower"
+    },
+    {
+      "key": "upper_flange",
+      "description": "36-bolt upper mounting flange",
+      "subsystem": "Interface",
+      "motion": "fixed_upper"
+    },
+    {
+      "key": "lower_flange",
+      "description": "36-bolt lower mounting flange",
+      "subsystem": "Interface",
+      "motion": "fixed_lower"
+    }
+  ],
+  "statistics": {
+    "triangles": 65648,
+    "vertices": 34932,
+    "material_slots": [
+      "MB.AlLithium2195",
+      "MB.Gunmetal",
+      "MB.Steel17-7",
+      "MB.AlAnodized7075",
+      "MB.Titanium6Al4V",
+      "MB.Inconel718",
+      "MB.SafetyRed",
+      "MB.MarkingWhite",
+      "MB.AmberAnodized",
+      "MB.Carbon",
+      "MB.Brass"
+    ],
+    "max_radius_m": 1.249922,
+    "z_min_m": -0.225,
+    "z_max_m": 0.225
+  }
+}
