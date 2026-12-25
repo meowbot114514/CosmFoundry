@@ -429,12 +429,14 @@ namespace
 				ECosmPartShape::Cylinder, 420.0, FVector(1.5982, 0.5, 2.8656), 0.0, 0.0, 300.0,
 				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, true, 1500,
 				false, 0.0, 22.0 },
-			// cfp-000049: quad RCS block, 4 x 220 N. RcsThrustN is per jet in
+			// cfp-000049: quad RCS block. RcsThrustN is per jet in
 			// CosmRcs::BuildJets; the four nozzles fire +Z/-Z/+Y/-Y canted 35 deg
 			// outboard (+X) as authored in Art/CF25R/cfp-000049/mechanisms.json.
+			// Gameplay thrust is tuned to 3000 N/jet (model plate reads 4 x 220 N)
+			// so a 38 t lander has usable translation authority (~0.10-0.26 m/s^2).
 			{ TEXT("cfp-000049"), TEXT("Quad RCS Nozzle Block"), EPartCategory::Utility,
 				ECosmPartShape::Cube, 38.0, FVector(0.3125, 0.5017, 0.5017), 0.0, 0.0, 300.0,
-				0.0, 0.0, 0, 0.0, 0.0, 220.0, 0.0, false, false, false, false, 850 },
+				0.0, 0.0, 0, 0.0, 0.0, 3000.0, 0.0, false, false, false, false, 850 },
 		};
 		return Data;
 	}

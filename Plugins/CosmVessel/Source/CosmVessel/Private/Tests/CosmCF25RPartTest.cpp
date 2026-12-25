@@ -104,9 +104,9 @@ bool FCosmCF25RModelsTest::RunTest(const FString& Parameters)
 	const UPartDefinition* Block = CosmPartCatalog::CreatePart(GetTransientPackage(), TEXT("cfp-000049"));
 	if (TestNotNull(TEXT("Quad RCS block"), Block))
 	{
-		TestTrue(TEXT("Quad RCS block rates 220 N per nozzle and 880 N total"),
-			FMath::IsNearlyEqual(Block->RcsThrustN, 220.0)
-			&& FMath::IsNearlyEqual(Block->RcsThrustN * Block->RcsJetDirections.Num(), 880.0));
+		TestTrue(TEXT("Quad RCS block rates 3000 N per nozzle and 12000 N total"),
+			FMath::IsNearlyEqual(Block->RcsThrustN, 3000.0)
+			&& FMath::IsNearlyEqual(Block->RcsThrustN * Block->RcsJetDirections.Num(), 12000.0));
 		TestEqual(TEXT("Quad RCS block has four nozzles"), Block->RcsJetDirections.Num(), 4);
 	}
 	return true;
@@ -157,8 +157,8 @@ bool FCosmCF25RQuadRcsTest::RunTest(const FString& Parameters)
 	}
 	for (const FCosmRcsJet& Jet : Jets)
 	{
-		TestTrue(TEXT("Each jet carries the authored 220 N nozzle rating"),
-			FMath::IsNearlyEqual(Jet.ForceN.Size(), 220.0, 1.0e-6));
+		TestTrue(TEXT("Each jet carries the tuned 3000 N nozzle rating"),
+			FMath::IsNearlyEqual(Jet.ForceN.Size(), 3000.0, 1.0e-6));
 	}
 	const TArray<double> Fuel{1000.0};
 	const FVector Commands[] = {

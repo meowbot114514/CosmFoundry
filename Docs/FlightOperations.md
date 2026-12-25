@@ -19,10 +19,11 @@
 - 在发射台打开飞行面板的 `ASCENT & LANDING`，启用上升制导。观察逐级消耗与分离，近地点越过安全高度并进入低偏心率轨道后自动关机。输入姿态、油门或切断指令可接管。重复一次并于上升中存档、重启、续飞。
 - 在 Dustmoon 停泊轨道按 `3`。检查首个节点仍在 Dustmoon 参考系，离月点火前位置、速度均无跳变，推力产生后燃料下降，进入母星影响范围后在母星参考系规划捕获。
 - 从大气层外的母星停泊轨道执行 `DEORBIT`，观察近地点进入大气层、减速及落点预报。按 `G` 请求当前星下点的动力着陆，或输入目标经纬度。接地后按 `E` 出舱。单独以断油高速下降检查硬着陆，确认不获得回收资格。增加 `-CosmTileSurface` 参数复测，确认地块预热期间保持下落速度，只有安全接地才保存落点。
-- 在装有 RCS 的飞船上查看 SAS 面板右侧的 `RCS` 窗口。按 `R` 或点击 `RCS ON/OFF` 切换总开关；开启后按住 `H/N`（前/后）、`K/I`（上/下）、`J/L`（左/右）或按住窗口中的六个方向按钮平移，松开即停。关闭 RCS 后确认按钮变灰、脉冲请求被拒绝，SAS 仅靠动量轮/喷管继续工作；重新开启后恢复。
+- 在装有 RCS 的飞船上查看 SAS 面板右侧的 `RCS` 窗口。按 `R` 或点击 `RCS ON/OFF` 切换总开关；开启后按住 `H/N`（前/后）、`K/I`（上/下）、`J/L`（左/右）或按住窗口中的六个方向按钮平移，松开即停。关闭 RCS 后确认按钮变灰、脉冲请求被拒绝，SAS 仅靠动量轮/喷管继续工作；重新开启后恢复。`cfp-000049` 四向 RCS 块在 CF25R Pathfinder 着陆级（湿 38,112 kg）上的横向平移权限约 0.105 m/s²、纵向约 0.26 m/s²。
+- 顶部飞行 HUD 同时显示 `orbital`（天体相对惯性速度，含自转）和 `surface`（相对共转地表速度）两项速度（0.1 m/s 精度）；飞行面板 `FLIGHT INSTRUMENTS` 的 `Orbital / surface speed` 与地图 HUD 的 `orb / surf` 同步显示两者，供再入和着陆控制使用。SAS `PRO`/`RET` 只对齐箭体 +Z 与速度/反速度方向并保留当前滚转；速度低于 1 m/s 时保持上一次非零速度方向，避免低速着陆/悬停时目标来回翻转；近对跖时保持确定的旋转方向，不产生极限环。
 - 在进度模式收到母星轨道勘测后，点击 `SURVEY SITE` 填入勘测经纬度，核对后点击 `LAND AT SITE` 启动制导。
 - 进度模式在母星安全接地后通过飞行面板回收资料和人员。交接完成后飞船保留在落点，再次提交不能重复结算。
 
 ## 自动化覆盖
 
-编辑器用例 `CosmFoundry.Landing.ContactEnvelope` 覆盖分轴限速和无效径向量。游戏用例 `CosmFoundry.Flight` 下的 `PadToDustmoon` 检查原船升空、飞控检查点、分级和入轨，`ReturnFromDustmoon` 和 `Deorbit` 分别检查返航与离轨。 `Landing.HardContact` 从 `LandOnSurface` 入口检查过晚制动、损伤和断电，`Landing.CoastForecast` 比较无动力接地的预报与实际位置、时间及首次来速。`Flight.RcsControls` 覆盖 `R` 总开关、脉冲/平移门控、按住平移、松开停止及存档恢复；`Flight.RcsChaosSurface` 覆盖近地 Chaos 路径的 RCS 施力；`Rendered.RcsHud` 检查 `RCS` 窗口位于 SAS 右侧并可通过 HUD 按钮开关。
+编辑器用例 `CosmFoundry.Landing.ContactEnvelope` 覆盖分轴限速和无效径向量。游戏用例 `CosmFoundry.Flight` 下的 `PadToDustmoon` 检查原船升空、飞控检查点、分级和入轨，`ReturnFromDustmoon` 和 `Deorbit` 分别检查返航与离轨。 `Landing.HardContact` 从 `LandOnSurface` 入口检查过晚制动、损伤和断电，`Landing.CoastForecast` 比较无动力接地的预报与实际位置、时间及首次来速。`Flight.RcsControls` 覆盖 `R` 总开关、脉冲/平移门控、按住平移、松开停止及存档恢复；`Flight.RcsChaosSurface` 覆盖近地 Chaos 路径的 RCS 施力；`Rendered.RcsHud` 检查 `RCS` 窗口位于 SAS 右侧并可通过 HUD 按钮开关。`Flight.SasRetrogradeHold` 覆盖 CF25R 着陆级 `PRO → RET` 切换、动力逆行保持、0.105 m/s² 横向 RCS 权限及大气再入段 RET 保持；`Flight.MapRemoteAttitude` 覆盖地图打开期间 SAS 继续阻尼残余角速度、关闭地图恢复。

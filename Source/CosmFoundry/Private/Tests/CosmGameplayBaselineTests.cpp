@@ -976,6 +976,26 @@ bool FCosmInstrumentControls::RunTest(const FString& Parameters)
 				&& StaticCastSharedRef<STextBlock>(W)->GetText().ToString().Contains(TEXT("\nAltitude   "));
 		});
 		TestEqual(TEXT("Live readout changes with the selected field"), AltitudeReadout.IsValid(), !bInitial);
+		const auto SpeedChoice = FindDescendant(Parent.ToSharedRef(), [](const auto& W)
+		{
+			return W->GetType() == TEXT("STextBlock")
+				&& StaticCastSharedRef<STextBlock>(W)->GetText().ToString() == TEXT("Orbital / surface speed");
+		});
+		auto SpeedCheckbox = StaticCastSharedPtr<SCheckBox>(FindAncestor(SpeedChoice, TEXT("SCheckBox")));
+		if (TestTrue(TEXT("Speed field choice is exposed"), SpeedCheckbox.IsValid()))
+		{
+			const bool bHadSpeed = SpeedCheckbox->IsChecked();
+			if (!bHadSpeed) { SpeedCheckbox->ToggleCheckedState(); }
+			const auto SpeedReadout = FindDescendant(Parent.ToSharedRef(), [](const auto& W)
+			{
+				if (W->GetType() != TEXT("STextBlock")) { return false; }
+				const FString Text = StaticCastSharedRef<STextBlock>(W)->GetText().ToString();
+				return Text.Contains(TEXT("\nOrbital / surface speed   "))
+					&& Text.Contains(TEXT(" / ")) && Text.Contains(TEXT("m/s"));
+			});
+			TestTrue(TEXT("Instrument readout shows both orbital and surface speed"), SpeedReadout.IsValid());
+			if (!bHadSpeed) { SpeedCheckbox->ToggleCheckedState(); }
+		}
 		Checkbox->ToggleCheckedState();
 		Fields->SimulateClick();
 		TestTrue(TEXT("Field choices collapse after editing"), FieldList->GetVisibility() == EVisibility::Collapsed);

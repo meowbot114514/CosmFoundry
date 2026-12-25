@@ -17,7 +17,7 @@
 namespace
 {
 	enum EInstrument { Altitude, Speed, Vertical, Apsides, StageFuel, Throttle, Twr, DynamicPressure, Count };
-	const TCHAR* const Labels[] = { TEXT("Altitude"), TEXT("Orbital speed"), TEXT("Vertical speed"), TEXT("Apoapsis / periapsis"),
+	const TCHAR* const Labels[] = { TEXT("Altitude"), TEXT("Orbital / surface speed"), TEXT("Vertical speed"), TEXT("Apoapsis / periapsis"),
 		TEXT("Stage / fuel"), TEXT("Throttle"), TEXT("Available TWR"), TEXT("Dynamic pressure") };
 	static_assert(UE_ARRAY_COUNT(Labels) == Count);
 	constexpr int32 AllFields = (1 << Count) - 1;
@@ -149,7 +149,17 @@ void SCosmFlightInstruments::Refresh()
 	FString Text = FString::Printf(TEXT("%s   %s   UT %.1f s"), bHistory ? TEXT("HISTORY") : TEXT("LIVE"), *S.Body.ToString(), S.EpochSec);
 	if (Log) { Text += FString::Printf(TEXT("   %d samples"), Log->Samples.Num()); }
 	if (Fields & (1 << Altitude)) { Text += S.bHasSurface ? FString::Printf(TEXT("\nAltitude   %.2f km"), S.AltitudeM / 1000.0) : TEXT("\nAltitude   —"); }
-	if (Fields & (1 << Speed)) { Text += FString::Printf(TEXT("\nOrbital speed   %.1f m/s"), S.VelocityRelMps.Size()); }
+	if (Fields & (1 << Speed))
+	{
+		const double OrbitalSpeedMps = bHistory
+			? S.VelocityRelMps.Size() : Ship->GetOrbitalSpeedMps();
+		const double SurfaceSpeedMps = bHistory
+			? (S.VelocityRelMps - FVector::CrossProduct(
+				Ship->GetBodyAngularVelocityRadPerSec(), S.PositionRelM)).Size()
+			: Ship->GetSurfaceSpeedMps();
+		Text += FString::Printf(TEXT("\nOrbital / surface speed   %.1f / %.1f m/s"),
+			OrbitalSpeedMps, SurfaceSpeedMps);
+	}
 	if (Fields & (1 << Vertical)) { Text += FString::Printf(TEXT("\nVertical speed   %+.1f m/s"), S.VerticalSpeedMps()); }
 	if (Fields & (1 << Apsides)) { Text += S.bBoundOrbit ? FString::Printf(TEXT("\nAp / Pe   %.2f / %.2f km"), S.ApoapsisM / 1000.0, S.PeriapsisM / 1000.0) : TEXT("\nAp / Pe   unbound"); }
 	if (Fields & (1 << StageFuel)) { Text += FString::Printf(TEXT("\nStage %d   Fuel %.1f kg"), S.Stage, S.FuelKg); }

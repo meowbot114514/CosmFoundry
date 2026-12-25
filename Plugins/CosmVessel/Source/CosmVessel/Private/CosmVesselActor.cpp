@@ -610,6 +610,7 @@ void AVessel::RestoreSteeringState(const FCosmVesselSteeringState& State)
 	// Held pilot translation is transient input, never part of a saved command.
 	RcsTranslationInput = FVector::ZeroVector;
 	bRcsEnabled = State.bRcsEnabled;
+	SasLastProgradeDirection = FVector::ZeroVector;
 	EngineGimbalDeflectionRad = State.GimbalDeflectionRad.ContainsNaN()
 		? FVector::ZeroVector : State.GimbalDeflectionRad.GetClampedToMaxSize(
 			FMath::Tan(FMath::Min(FMath::Max(CachedGimbalRangeRad, 0.0), 1.4)));
@@ -709,6 +710,7 @@ void AVessel::ApplyCraftDefinition(UVesselDefinition* InDefinition)
 	StopRcs();
 	LastRcsOutput = {};
 	bRcsEnabled = true;
+	SasLastProgradeDirection = FVector::ZeroVector;
 	bStrutsEnabled = false;
 	CurrentStage = 0;
 	StageFuelKg.Reset();
@@ -1831,7 +1833,7 @@ void AVessel::Tick(float DeltaTime)
 			// Torque mode steers inside IntegrateManualFlight, at the physics step.
 			// The kinematic path stays as the fallback and as the rails behaviour.
 			if (!bTorqueAttitude
-				&& (bPlayerControlled || !AutomationCommand.GuidanceDirection.IsNearlyZero()))
+				&& (bPlayerControlled || bRemoteControlActive || !AutomationCommand.GuidanceDirection.IsNearlyZero()))
 			{
 				ApplySas(FMath::Min(PhysicsDelta, 0.1));
 			}
@@ -4793,6 +4795,30 @@ bool AVessel::BuildAttitudeDemand(double DeltaSeconds, FCosmVesselAttitudeDemand
 	}
 	const FQuat Current = GetPhysicsAttitude();
 	OutDemand.MaxRateRadPerSec = FMath::DegreesToRadians(CosmVesselSasSlewRateDegPerSec);
+	// Prograde / retrograde align the stack (+Z) with the velocity axis using
+	// the shortest rotation from the current attitude, preserving roll. The old
+	// fixed radial roll reference made PRO -> RET a pure 180-degree roll flip and
+	// jumped when the flight path became steep. Latching the last non-zero
+	// velocity direction also prevents the target from chattering near zero speed.
+	if (SasMode == ECosmVesselSasMode::Prograde || SasMode == ECosmVesselSasMode::Retrograde)
+	{
+		const FVector CurrentNose = Current.GetAxisZ();
+		const double SpeedSq = UniVelMps.SizeSquared();
+		if (SpeedSq > 1.0)
+		{
+			SasLastProgradeDirection = UniVelMps.GetSafeNormal();
+		}
+		else if (SasLastProgradeDirection.IsNearlyZero())
+		{
+			SasLastProgradeDirection = CurrentNose.IsNearlyZero() ? FVector::UpVector : CurrentNose;
+		}
+		const FVector Target = SasMode == ECosmVesselSasMode::Retrograde
+			? -SasLastProgradeDirection : SasLastProgradeDirection;
+		const FQuat Align = FQuat::FindBetweenNormals(CurrentNose, Target.IsNearlyZero() ? CurrentNose : Target);
+		OutDemand.DesiredQuat = (Align * Current).GetNormalized();
+		OutDemand.DesiredRot = OutDemand.DesiredQuat.Rotator();
+		return true;
+	}
 	if (SasMode == ECosmVesselSasMode::Node
 		&& !AutomationCommand.AlignmentAxis.IsNearlyZero()
 		&& !AutomationCommand.GuidanceDirection.IsNearlyZero())
@@ -5186,7 +5212,9 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 		return;
 	}
 	// Same gate as the legacy per-frame ApplySas call: never steer background stacks.
-	if (!IsPlayerControlled()
+	// Map remote control (bRemoteControlActive) must keep manual-flight SAS and
+	// remote attitude inputs alive while the player possesses the map pawn.
+	if (!IsPlayerControlled() && !bRemoteControlActive
 		&& AutomationCommand.GuidanceDirection.IsNearlyZero()
 		&& AutomationCommand.AlignmentAxis.IsNearlyZero())
 	{
@@ -5650,11 +5678,16 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 	}
 	const TCHAR* ThrottleTrend = ThrottleRate > 0.01
 		? TEXT("+") : (ThrottleRate < -0.01 ? TEXT("-") : TEXT(" "));
+	// Body-relative inertial speed includes the planet's rotation, which makes
+	// landing control misleading. Show the orbital speed alongside the speed
+	// over the co-rotating ground/surface.
+	const double OrbitalSpeedMps = GetOrbitalSpeedMps();
+	const double SurfaceSpeedMps = GetSurfaceSpeedMps();
 	GEngine->AddOnScreenDebugMessage(
 		2, 0.0f, FColor::Cyan,
 		FString::Printf(
-			TEXT("VESSEL %s  %s  speed: %.0f m/s  throttle [%s]%s%.0f%%  thrust: %.0f kN  nose->pro %.0f deg"),
-			*Mode, *RangeText, UniVelMps.Size(), *ThrottleBar, ThrottleTrend,
+			TEXT("VESSEL %s  %s  orbital: %.1f m/s  surface: %.1f m/s  throttle [%s]%s%.0f%%  thrust: %.0f kN  nose->pro %.0f deg"),
+			*Mode, *RangeText, OrbitalSpeedMps, SurfaceSpeedMps, *ThrottleBar, ThrottleTrend,
 			Throttle * 100.0, ActiveThrustKN, ProgradeAngleDeg));
 
 	GEngine->AddOnScreenDebugMessage(
@@ -6253,6 +6286,24 @@ void AVessel::SnapToWorldPosition(const FVector& WorldCm)
 	SetUniverseState(
 		Origin ? Origin->ToUniverseM(WorldCm) : UniPosM,
 		FVector::ZeroVector);
+}
+
+double AVessel::GetOrbitalSpeedMps() const
+{
+	FVector RelPosM, RelVelMps;
+	return GetBodyRelativeState(GetVelocityReferenceBody(), RelPosM, RelVelMps)
+		? RelVelMps.Size() : UniVelMps.Size();
+}
+
+double AVessel::GetSurfaceSpeedMps() const
+{
+	FVector RelPosM, RelVelMps;
+	if (GetBodyRelativeState(GetVelocityReferenceBody(), RelPosM, RelVelMps))
+	{
+		const FVector GroundVelMps = RelVelMps - FVector::CrossProduct(BodyAngularVelocity, RelPosM);
+		return GroundVelMps.Size();
+	}
+	return UniVelMps.Size();
 }
 
 bool AVessel::GetBodyRelativeState(

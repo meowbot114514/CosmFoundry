@@ -92,7 +92,7 @@ bool FCosmCF25CraftTest::RunTest(const FString& Parameters)
 			{
 				TestTrue(TEXT("Each quad RCS block keeps its four canted nozzles"),
 					Instance.Part->RcsJetDirections.Num() == 4
-					&& FMath::IsNearlyEqual(Instance.Part->RcsThrustN, 220.0));
+					&& FMath::IsNearlyEqual(Instance.Part->RcsThrustN, 3000.0));
 			}
 		}
 		TestTrue(TEXT("CF25R Pathfinder carries four ATL-1 legs, four quad RCS blocks, two engines and the crew capsule"),
@@ -327,6 +327,256 @@ bool FCosmCF25AscentTest::RunTest(const FString& Parameters)
 		Controller.CosmWarp(0);
 		return true;
 	}, 200.0);
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSasRetrogradeHoldTest, "CosmFoundry.Flight.SasRetrogradeHold", GameplayFlags)
+
+bool FCosmSasRetrogradeHoldTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("launching the CF25R Pathfinder for an SAS retrograde hold"), [this](ACosmPlayerController& Controller)
+	{
+		UCosmVabSubsystem* Vab = Controller.GetWorld()->GetSubsystem<UCosmVabSubsystem>();
+		if (!TestNotNull(TEXT("VAB subsystem"), Vab)) { return true; }
+		if (!TestTrue(TEXT("Enter VAB"), Vab->EnterVab(&Controller))) { return true; }
+		TestTrue(TEXT("Load CF25R Pathfinder"), Vab->LoadCatalogCraft(FName(TEXT("cosmfoundry.base:cf25_pathfinder"))));
+		Vab->StartLaunch();
+		const AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		TestTrue(TEXT("CF25R Pathfinder launches as pawn"), Ship != nullptr && Ship->GetCurrentStage() == 0);
+		return true;
+	});
+	Scenario->AddStep(TEXT("switching from prograde to retrograde holds attitude without a limit cycle"),
+		[this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		UCosmTimeSubsystem* Time = World.GetSubsystem<UCosmTimeSubsystem>();
+		FCosmBodyInfo Home;
+		if (!TestTrue(TEXT("Orbit, time and home body"), Orbit && Time && GetHomeBody(*this, World, Home))) { return true; }
+		if (!TestTrue(TEXT("Lander has RCS before the hold test"), Ship.HasRcs())) { return true; }
+
+		const double R = Home.SurfaceRadiusM + 220000.0;
+		const double Speed = FMath::Sqrt(Home.GM / R);
+		const FVector RelPos(R, 0.0, 0.0);
+		const FVector RelVel(0.0, Speed, 0.0);
+		if (!TestTrue(TEXT("Park the Pathfinder on rails"), Ship.ForceRailsStateAround(Home.Handle, Home.UniPosM + RelPos, RelVel)))
+		{
+			return true;
+		}
+		Controller.CosmStage();
+		TestEqual(TEXT("Booster separated, lander is the active stage"), Ship.GetCurrentStage(), 1);
+		const double RcsAuthorityMps2 = Ship.GetRcsAuthority(FVector::RightVector);
+		AddInfo(FString::Printf(TEXT("CF25R lander lateral RCS authority %.4f m/s2 (mass %.0f kg)"),
+			RcsAuthorityMps2, Ship.GetWetMassKg()));
+		TestTrue(TEXT("Staged CF25R lander has usable RCS translation authority (>0.08 m/s2)"),
+			RcsAuthorityMps2 > 0.08);
+		Ship.CutThrottle();
+		Ship.StopRcs();
+		Ship.SetSasMode(0);
+		Ship.SetAutomationCommand({});
+		Ship.SetLandedSleep(false);
+		if (Ship.IsOnRails()) { Ship.ToggleManual(); }
+		TestTrue(TEXT("Retrograde hold is tested in manual torque flight"), !Ship.IsOnRails());
+
+		const FVector Up = RelPos.GetSafeNormal();
+		const FVector Prograde = RelVel.GetSafeNormal();
+		Ship.SetActorRotation(FRotationMatrix::MakeFromZX(Prograde, Up).Rotator().Quaternion());
+		Ship.SetBodyRelativeState(Home.Handle, RelPos, RelVel);
+		if (!Ship.IsManualControlOverride() || Ship.IsOnRails())
+		{
+			if (!Ship.IsOnRails()) { Ship.ToggleManual(); }
+			if (Ship.IsOnRails()) { Ship.ToggleManual(); }
+		}
+		TestTrue(TEXT("Retrograde hold is tested in manual torque flight"),
+			!Ship.IsOnRails() && Ship.IsManualControlOverride());
+		Ship.SetBodyRelativeState(Home.Handle, RelPos, RelVel);
+		Ship.SetSasMode(int32(ECosmVesselSasMode::Prograde));
+
+		const double Dt = 1.0 / 120.0;
+		const double StartSec = Time->GetUniverseTime();
+		auto Advance = [&](double Seconds)
+		{
+			const int32 Steps = FMath::RoundToInt(Seconds / Dt);
+			for (int32 Step = 0; Step < Steps; ++Step)
+			{
+				Time->SetUniverseTime(Time->GetUniverseTime() + Dt);
+				Ship.Tick(static_cast<float>(Dt));
+			}
+		};
+		auto RetroErrorDeg = [&]()
+		{
+			FVector P, V;
+			if (!Ship.GetBodyRelativeState(Home.Handle, P, V)) { return 180.0; }
+			const FVector Target = -V.GetSafeNormal();
+			const FVector Nose = Ship.GetPhysicsAttitude().RotateVector(FVector::UpVector);
+			return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Nose, Target), -1.0, 1.0)));
+		};
+
+		Advance(8.0);
+		const double ProgradeError = [&]()
+		{
+			FVector P, V;
+			if (!Ship.GetBodyRelativeState(Home.Handle, P, V)) { return 180.0; }
+			const FVector Target = V.GetSafeNormal();
+			const FVector Nose = Ship.GetPhysicsAttitude().RotateVector(FVector::UpVector);
+			return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Nose, Target), -1.0, 1.0)));
+		}();
+		AddInfo(FString::Printf(TEXT("SAS RET test: prograde settled error=%.2f deg omega=%.3f deg/s"),
+			ProgradeError, FMath::RadiansToDegrees(Ship.GetAngularVelocityLocalRad().Size())));
+		TestTrue(TEXT("Prograde settles before the retrograde switch"), ProgradeError < 3.0);
+
+		Ship.SetSasMode(int32(ECosmVesselSasMode::Retrograde));
+		TestTrue(TEXT("Retrograde switch keeps manual flight"), !Ship.IsOnRails());
+		double MaxErrorDeg = 0.0;
+		int32 SignChanges = 0;
+		double PrevOmegaX = 0.0;
+		for (int32 Sample = 0; Sample < 15; ++Sample)
+		{
+			Advance(2.0);
+			const FVector Omega = Ship.GetAngularVelocityLocalRad();
+			if (FMath::Abs(Omega.X) > 1.0e-4 && PrevOmegaX * Omega.X < 0.0) { ++SignChanges; }
+			if (FMath::Abs(Omega.X) > 1.0e-4) { PrevOmegaX = Omega.X; }
+			const double ErrorNow = RetroErrorDeg();
+			if (Sample >= 1) { MaxErrorDeg = FMath::Max(MaxErrorDeg, ErrorNow); }
+			AddInfo(FString::Printf(TEXT("SAS RET test: t=%.0f s error=%.2f deg omega=(%.4f,%.4f,%.4f) rad/s"),
+				(Sample + 1) * 2.0, ErrorNow, Omega.X, Omega.Y, Omega.Z));
+		}
+		const double FinalError = RetroErrorDeg();
+		const double FinalOmega = Ship.GetAngularVelocityLocalRad().Size();
+		AddInfo(FString::Printf(TEXT("SAS RET test: elapsed=%.1f finalError=%.2f maxError=%.2f omega=%.4f signChanges=%d"),
+			Time->GetUniverseTime() - StartSec, FinalError, MaxErrorDeg, FinalOmega, SignChanges));
+		TestTrue(TEXT("Retrograde converges to within 3 degrees"), FinalError < 3.0);
+		TestTrue(TEXT("Retrograde hold leaves negligible residual angular rate"), FinalOmega < 0.02);
+		TestEqual(TEXT("Retrograde switch does not oscillate across the command axis"), SignChanges, 0);
+
+		// A powered retrograde burn exercises the gimbal/thrust torque path as well.
+		Ship.SetPilotThrottle(0.2);
+		double BurnMaxErrorDeg = 0.0;
+		double BurnMaxOmega = 0.0;
+		for (int32 Sample = 0; Sample < 5; ++Sample)
+		{
+			Advance(1.0);
+			const double ErrorNow = RetroErrorDeg();
+			const double OmegaNow = Ship.GetAngularVelocityLocalRad().Size();
+			BurnMaxErrorDeg = FMath::Max(BurnMaxErrorDeg, ErrorNow);
+			BurnMaxOmega = FMath::Max(BurnMaxOmega, OmegaNow);
+			AddInfo(FString::Printf(TEXT("SAS RET burn test: t=%.0f s error=%.2f deg omega=%.4f rad/s throttle=%.2f"),
+				Sample + 1.0, ErrorNow, OmegaNow, Ship.GetThrottle()));
+		}
+		Ship.CutThrottle();
+		TestTrue(TEXT("Powered retrograde hold keeps the nose on target"), BurnMaxErrorDeg < 5.0);
+		TestTrue(TEXT("Powered retrograde hold does not oscillate"), BurnMaxOmega < 0.08);
+
+		// Near-zero speed during hover / terminal descent: a velocity vector that
+		// chatters across zero must not flip the retrograde target 180 degrees
+		// every frame (the old regular back-and-forth swing).
+		{
+			FVector HoldPos, HoldVel;
+			Ship.GetBodyRelativeState(Home.Handle, HoldPos, HoldVel);
+			const FVector NoseAtZero = Ship.GetPhysicsAttitude().GetAxisZ();
+			double ZeroMaxErrorDeg = 0.0;
+			double ZeroMaxOmega = 0.0;
+			for (int32 Step = 0; Step < 240; ++Step)
+			{
+				const double Sign = ((Step / 15) % 2 == 0) ? 1.0 : -1.0;
+				Ship.SetBodyRelativeState(Home.Handle, HoldPos, NoseAtZero * (0.2 * Sign));
+				Advance(Dt);
+				const FVector Nose = Ship.GetPhysicsAttitude().GetAxisZ();
+				const double Error = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
+					FVector::DotProduct(Nose, NoseAtZero), -1.0, 1.0)));
+				ZeroMaxErrorDeg = FMath::Max(ZeroMaxErrorDeg, Error);
+				ZeroMaxOmega = FMath::Max(ZeroMaxOmega, Ship.GetAngularVelocityLocalRad().Size());
+			}
+			AddInfo(FString::Printf(TEXT("SAS RET zero-speed latch: maxError=%.2f deg maxOmega=%.4f rad/s"),
+				ZeroMaxErrorDeg, ZeroMaxOmega));
+			TestTrue(TEXT("Near-zero velocity keeps the latched retrograde target without swinging"),
+				ZeroMaxErrorDeg < 5.0 && ZeroMaxOmega < 0.05);
+		}
+
+		// Near-vertical retrograde (descent / entry): the velocity direction is
+		// within 11.5 degrees of radial. The old fixed radial roll reference
+		// jumped to a fallback ~90 degrees away at the 0.98 dot threshold and
+		// made SAS roll back and forth as the flight path crossed it.
+		{
+			const FVector Tangent(0.0, 1.0, 0.0);
+			const FVector Normal(0.0, 0.0, 1.0);
+			const double SpeedMps = 600.0;
+			auto VelocityAt = [&](double TiltDeg)
+			{
+				const double T = FMath::DegreesToRadians(TiltDeg);
+				return (-Up * FMath::Cos(T) - Tangent * FMath::Sin(T)) * SpeedMps;
+			};
+			auto AttitudeAt = [&](double TiltDeg)
+			{
+				const double T = FMath::DegreesToRadians(TiltDeg);
+				const FVector Target = Up * FMath::Cos(T) + Tangent * FMath::Sin(T);
+				return FRotationMatrix::MakeFromZX(Target, Normal).Rotator().Quaternion();
+			};
+			Ship.SetBodyRelativeState(Home.Handle, RelPos, VelocityAt(8.0));
+			Ship.SetActorRotation(AttitudeAt(8.0));
+			Ship.SetBodyRelativeState(Home.Handle, RelPos, VelocityAt(8.0));
+			Ship.SetSasMode(int32(ECosmVesselSasMode::Retrograde));
+			Advance(1.0);
+			double ThresholdMaxRollRate = 0.0;
+			double ThresholdMaxErrorDeg = 0.0;
+			for (int32 Leg = 0; Leg < 8; ++Leg)
+			{
+				const double TiltDeg = (Leg % 2 == 0) ? 15.0 : 8.0;
+				Ship.SetBodyRelativeState(Home.Handle, RelPos, VelocityAt(TiltDeg));
+				for (int32 Sample = 0; Sample < 4; ++Sample)
+				{
+					Advance(0.125);
+					FVector P, V;
+					Ship.GetBodyRelativeState(Home.Handle, P, V);
+					const FVector Target = -V.GetSafeNormal();
+					const FVector Nose = Ship.GetPhysicsAttitude().GetAxisZ();
+					const double Error = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
+						FVector::DotProduct(Nose, Target), -1.0, 1.0)));
+					const double RollRate = FMath::Abs(Ship.GetAngularVelocityLocalRad().Z);
+					ThresholdMaxErrorDeg = FMath::Max(ThresholdMaxErrorDeg, Error);
+					if (Leg >= 1 || Sample >= 2)
+					{
+						ThresholdMaxRollRate = FMath::Max(ThresholdMaxRollRate, RollRate);
+					}
+				}
+			}
+			AddInfo(FString::Printf(TEXT("SAS RET near-vertical threshold: maxError=%.2f deg maxRollRate=%.4f rad/s"),
+				ThresholdMaxErrorDeg, ThresholdMaxRollRate));
+			TestTrue(TEXT("Near-vertical retrograde stays on target without roll-reference flips"),
+				ThresholdMaxErrorDeg < 8.0 && ThresholdMaxRollRate < 0.03);
+		}
+
+		// Steep atmospheric entry: heatshield-forward (retrograde) is the
+		// aerodynamically loaded attitude.
+		const double EntryAltM = FMath::Max(Home.AtmosphereTopM * 0.5, 25000.0);
+		const FVector EntryPos = Up * (Home.SurfaceRadiusM + EntryAltM);
+		const FVector EntryVel = FVector(0.0, 1800.0, 0.0) - Up * 120.0;
+		Ship.SetActorRotation(FRotationMatrix::MakeFromZX(-EntryVel.GetSafeNormal(), Up).Rotator().Quaternion());
+		Ship.SetBodyRelativeState(Home.Handle, EntryPos, EntryVel);
+		Ship.SetSasMode(int32(ECosmVesselSasMode::Retrograde));
+		double EntryMaxErrorDeg = 0.0;
+		double EntryMaxOmega = 0.0;
+		for (int32 Sample = 0; Sample < 6; ++Sample)
+		{
+			Advance(0.5);
+			const double ErrorNow = RetroErrorDeg();
+			const double OmegaNow = Ship.GetAngularVelocityLocalRad().Size();
+			EntryMaxErrorDeg = FMath::Max(EntryMaxErrorDeg, ErrorNow);
+			EntryMaxOmega = FMath::Max(EntryMaxOmega, OmegaNow);
+			AddInfo(FString::Printf(TEXT("SAS RET entry test: t=%.1f s error=%.2f deg omega=%.4f rad/s alt=%.1f km"),
+				(Sample + 1) * 0.5, ErrorNow, OmegaNow, EntryPos.Size() / 1000.0));
+		}
+		AddInfo(FString::Printf(TEXT("SAS RET entry summary: maxError=%.2f deg maxOmega=%.4f rad/s"),
+			EntryMaxErrorDeg, EntryMaxOmega));
+		TestTrue(TEXT("Retrograde entry hold stays on target"), EntryMaxErrorDeg < 10.0);
+		TestTrue(TEXT("Retrograde entry hold does not oscillate"), EntryMaxOmega < 0.1);
+		return true;
+	});
 	AddCommand(Scenario);
 	return true;
 }

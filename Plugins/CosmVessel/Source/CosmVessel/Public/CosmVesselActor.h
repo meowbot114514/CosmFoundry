@@ -620,6 +620,10 @@ public:
 		const FCosmBodyHandle& Body,
 		FVector& OutRelPosM,
 		FVector& OutRelVelMps) const;
+	/** Body-relative inertial speed (the HUD's orbital speed). */
+	double GetOrbitalSpeedMps() const;
+	/** Speed over the co-rotating ground (orbital velocity minus body spin). */
+	double GetSurfaceSpeedMps() const;
 	/** Parent-centred state at a common epoch. Manual flight permits interpolation/extrapolation over one short physics interval. */
 	bool SampleFlightState(FCosmBodyHandle Parent, double EpochSec, FVector& PositionM, FVector& VelocityMps) const;
 
@@ -861,6 +865,8 @@ protected:
 	bool bTorqueAttitude = true;
 	FRotator SasHoldRotation = FRotator::ZeroRotator;
 	FVector SasNodeDirection = FVector::ZeroVector;
+	/** Last non-zero velocity direction used by prograde/retrograde SAS near zero speed. */
+	FVector SasLastProgradeDirection = FVector::ZeroVector;
 	bool bSasNodeTargetValid = false;
 	FVector SasTargetDirection = FVector::ZeroVector;
 	bool bSasTargetValid = false;

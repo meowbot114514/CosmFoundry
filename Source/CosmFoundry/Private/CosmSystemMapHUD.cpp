@@ -953,7 +953,8 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 		}
 
 		DrawTextShadowed(
-			FString::Printf(TEXT("Alt %s  |  v %.0f m/s"), *AltitudeText, Vessel->GetUniverseVelMps().Size()),
+			FString::Printf(TEXT("Alt %s  |  orb %.0f m/s  surf %.0f m/s"), *AltitudeText,
+				Vessel->GetOrbitalSpeedMps(), Vessel->GetSurfaceSpeedMps()),
 			PanelX + 16.0f, Y, ValueColor, 0.88f, false);
 		Y += 18.0f;
 

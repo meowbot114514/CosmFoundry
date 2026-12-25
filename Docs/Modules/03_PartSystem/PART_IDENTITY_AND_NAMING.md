@@ -186,7 +186,7 @@ designation = {manufacturer}-{series}-{part_type}-{part_name}-{variant}-{revisio
 - `cfp-000048`：`X0` 新机构 ATL-1 可调斜向伸缩着陆腿（`MB-X0-REC-LEG-ATL1-A`，两级伸缩 + 9°…44° 可调斜向）
 - `cfp-000049`：`X0` 新机构四喷口 RCS 喷口组（`MB-X0-RCS-RCSBLOCK-QUAD4-A`，4×220 N 外倾 35° 单组元推进）
 
-`cfp-000002`/`000004`/`000005`/`000006`/`000048`/`000049` 已于 2026-12-25 转为 `active`：在 `CosmVesselPartCatalog` 中建立定义并绑定 `/Game/CF25/SM_cfp-*` 模型（物理数值为首版接入值；`cfp-000049` 为 4×220 N、四向 ±Z/±Y 外倾 35° 喷口）。其余预留件保持 `status = reserved`，`display_name` 为暂定名，**不应**导入 VAB 或 `/Game`；进入实际建模阶段时再决定哪些升级为 active 并补数值。发动机分类与建模要点见 [ENGINE_ARCHETYPES.md](../../Design/ENGINE_ARCHETYPES.md)。
+`cfp-000002`/`000004`/`000005`/`000006`/`000048`/`000049` 已于 2026-12-25 转为 `active`：在 `CosmVesselPartCatalog` 中建立定义并绑定 `/Game/CF25/SM_cfp-*` 模型（物理数值为首版接入值；`cfp-000049` 为四向 ±Z/±Y 外倾 35° 喷口，模型铭牌 4×220 N，游戏目录 `RcsThrustN` 于 2026-12-26 调为 3000 N/喷口以让 38 t 着陆级 RCS 平移可用）。其余预留件保持 `status = reserved`，`display_name` 为暂定名，**不应**导入 VAB 或 `/Game`；进入实际建模阶段时再决定哪些升级为 active 并补数值。发动机分类与建模要点见 [ENGINE_ARCHETYPES.md](../../Design/ENGINE_ARCHETYPES.md)。
 
 ## 7. 注册表结构
 

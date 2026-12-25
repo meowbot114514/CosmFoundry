@@ -270,6 +270,94 @@ bool FCosmRcsControls::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMapRemoteAttitude, "CosmFoundry.Flight.MapRemoteAttitude", GameplayFlags)
+bool FCosmMapRemoteAttitude::RunTest(const FString& Parameters)
+{
+	struct FState
+	{
+		TWeakObjectPtr<AVessel> Ship;
+		double StartRealSec = 0.0;
+		bool bStarted = false;
+	};
+	const TSharedPtr<FState> State = MakeShared<FState>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("park a manual vessel in orbit and open the system map"),
+		[this, State](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home)) { return true; }
+		const double R = Home.SurfaceRadiusM + 220000.0;
+		const FVector Pos(R, 0.0, 0.0);
+		const FVector Vel(0.0, FMath::Sqrt(Home.GM / R), 0.0);
+		Ship.CutThrottle();
+		Ship.StopRcs();
+		Ship.SetAutomationCommand({});
+		Ship.SetLandedSleep(false);
+		Ship.SetActorRotation(FQuat::Identity);
+		Ship.SetBodyRelativeState(Home.Handle, Pos, Vel);
+		if (!Ship.IsManualControlOverride() || Ship.IsOnRails())
+		{
+			if (!Ship.IsOnRails()) { Ship.ToggleManual(); }
+			if (Ship.IsOnRails()) { Ship.ToggleManual(); }
+		}
+		TestTrue(TEXT("Vessel keeps manual override before opening the map"),
+			!Ship.IsOnRails() && Ship.IsManualControlOverride());
+		Ship.SetBodyRelativeState(Home.Handle, Pos, Vel);
+		// HUD dual speed: orbital speed is the body-relative inertial velocity;
+		// surface speed subtracts the planet's spin at the vessel position.
+		const FVector TestSpin(0.0, 0.0, 0.0001);
+		Ship.SetBodyAngularVelocityRadPerSec(TestSpin);
+		const double OrbitalSpeedMps = Ship.GetOrbitalSpeedMps();
+		const double ExpectedSurfaceMps = (Vel - FVector::CrossProduct(TestSpin, Pos)).Size();
+		const double SurfaceSpeedMps = Ship.GetSurfaceSpeedMps();
+		AddInfo(FString::Printf(TEXT("HUD speed check: orbital=%.2f surface=%.2f expectedSurface=%.2f m/s"),
+			OrbitalSpeedMps, SurfaceSpeedMps, ExpectedSurfaceMps));
+		TestTrue(TEXT("Orbital HUD speed equals the body-relative inertial speed"),
+			FMath::IsNearlyEqual(OrbitalSpeedMps, Vel.Size(), 1.0e-6));
+		TestTrue(TEXT("Surface HUD speed subtracts body spin at the vessel position"),
+			FMath::IsNearlyEqual(SurfaceSpeedMps, ExpectedSurfaceMps, 1.0e-6));
+		TestTrue(TEXT("Surface and orbital speed differ on a rotating body"),
+			FMath::Abs(OrbitalSpeedMps - SurfaceSpeedMps) > 1.0);
+		Ship.SetBodyAngularVelocityRadPerSec(FVector::ZeroVector);
+		State->Ship = &Ship;
+		TestFalse(TEXT("Vessel is in manual flight before opening the map"), Ship.IsOnRails());
+		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		TestTrue(TEXT("System map is open"), Controller.IsMapMode());
+		return true;
+	});
+	Scenario->AddStep(TEXT("SAS stability keeps damping attitude while the map owns the pawn"),
+		[this, State](ACosmPlayerController& Controller)
+	{
+		AVessel* Ship = State->Ship.Get();
+		if (!Ship) { return true; }
+		if (!State->bStarted)
+		{
+			auto Steering = Ship->CaptureSteeringState();
+			Steering.SasMode = static_cast<uint8>(ECosmVesselSasMode::Stability);
+			Steering.SasHoldRotation = Ship->GetPhysicsAttitude().Rotator();
+			Steering.ManualAngularVelocityLocalRad = FVector(0.0, 0.25, 0.0);
+			Ship->RestoreSteeringState(Steering);
+			State->StartRealSec = FPlatformTime::Seconds();
+			State->bStarted = true;
+			return false;
+		}
+		const double Elapsed = FPlatformTime::Seconds() - State->StartRealSec;
+		const bool bMapStillOpen = Controller.IsMapMode();
+		if (Elapsed < 0.8 && bMapStillOpen) { return false; }
+		TestTrue(TEXT("Map stays open during the remote attitude check"), bMapStillOpen);
+		const double RateRad = Ship->GetAngularVelocityLocalRad().Size();
+		TestTrue(FString::Printf(TEXT("Map mode SAS still damps residual rate (%.3f rad/s)"), RateRad),
+			RateRad < 0.05);
+		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		TestFalse(TEXT("Map closes cleanly after the remote attitude check"), Controller.IsMapMode());
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmScriptResume, "CosmFoundry.Flight.ScriptResume", GameplayFlags)
 bool FCosmScriptResume::RunTest(const FString& Parameters)
 {

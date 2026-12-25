@@ -26,7 +26,7 @@
 - 每次装配或分级按部件横截面划分空间区域，查询上、下方遮挡，再汇总各迎风面的面积系数及位置矩。飞行中由来流方向求合力和压心。万件夹具、逐件对照和实飞用例见[部件测试](TESTS.md)。
 
 - RCS 按喷口推力、安装朝向和湿质心驱动实际平移。小型和中型对接口按规格、端口位置及法线进行物理捕获，内容包可自定义这些部件属性。
-- **CF25R 模型资产接入（2026-12-25）**：合并 `art/cf25-real-1224` 的 `Art/CF25R` 源模型与 `design/part-identity-1224` 注册表，并接入 `/Game/CF25` 11 个 `SM_*` + 20 个 `M_MB_*` 材质（`cosm.Parts.CF25` 默认 1，`/Game/CF25` 纳入 Cook）。新增 PAF、级间适配器、尾段罩、栅格舵、ATL-1 着陆腿（`bLandingLeg`、22 m/s、碰撞脚随 0.6 m 行程对齐）与四喷口 RCS 块（4×220 N、+Z/-Z/+Y/-Y 外倾 35°）；`decoupler_m` 物理高度收矮为 0.45 m 对齐模型。VAB 预览保留 CF25R 多材质网格槽 0 导入材质。注册 `cosmfoundry.base:cf25_pathfinder`（24 件、4 腿 + 16 喷口、湿 134,292 kg、TWR 1.82、Δv 6,993 m/s）并增加 VAB `CF25R` 按钮与 `-CosmStockCraft=` 启动入口；详见 [CF25R Pathfinder 验证](../../Verification/CF25R_PATHFINDER_2026-12-25.md)。
+- **CF25R 模型资产接入（2026-12-25）**：合并 `art/cf25-real-1224` 的 `Art/CF25R` 源模型与 `design/part-identity-1224` 注册表，并接入 `/Game/CF25` 11 个 `SM_*` + 20 个 `M_MB_*` 材质（`cosm.Parts.CF25` 默认 1，`/Game/CF25` 纳入 Cook）。新增 PAF、级间适配器、尾段罩、栅格舵、ATL-1 着陆腿（`bLandingLeg`、22 m/s、碰撞脚随 0.6 m 行程对齐）与四喷口 RCS 块（模型铭牌 4×220 N；游戏目录 2026-12-26 起调为 3000 N/喷口以让 38 t 着陆级 RCS 平移可用，+Z/-Z/+Y/-Y 外倾 35°）；`decoupler_m` 物理高度收矮为 0.45 m 对齐模型。VAB 预览保留 CF25R 多材质网格槽 0 导入材质。注册 `cosmfoundry.base:cf25_pathfinder`（24 件、4 腿 + 16 喷口、湿 134,292 kg、TWR 1.82、Δv 6,993 m/s）并增加 VAB `CF25R` 按钮与 `-CosmStockCraft=` 启动入口；详见 [CF25R Pathfinder 验证](../../Verification/CF25R_PATHFINDER_2026-12-25.md)。
 
 ## 2. 进行中
 
