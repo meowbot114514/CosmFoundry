@@ -494,11 +494,11 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Launching closes VAB"), Vab->IsInVab());
 		TestEqual(TEXT("Launched part count equals the editor's craft"), Vessel->GetPartStates().Num(), PartCount);
 		TestEqual(TEXT("Fresh vessel starts on stage zero"), Vessel->GetCurrentStage(), 0);
-		// Re-recorded 2026-12-23 for the real-scale catalog: the stock three-stage
-		// stack is now 143.2 t wet (L-9/Mainsail -> M-6/Kestrel -> FL-T800/Terrier),
-		// moving the wet assembly centre to 10.157567 m. Previous recordings:
-		// 10.526382 (stock instruments in every mode) and 10.490220 (ROSTER 4.3).
-		TestEqual(TEXT("Default full rocket uses the wet assembly centre"), Vessel->CenterOfMassLocalM.Z, 10.157567, 1.0e-5);
+		// Re-recorded 2026-12-25 for the CF25R slim decoupler_m (0.45 m instead of
+		// 0.80 m), which lowers the upper two stages 0.35 m: the stock three-stage
+		// stack is 143.2 t wet and moves the wet assembly centre to 10.067472 m.
+		// Previous recording: 10.157567 (0.80 m decoupler), 10.526382, 10.490220.
+		TestEqual(TEXT("Default full rocket uses the wet assembly centre"), Vessel->CenterOfMassLocalM.Z, 10.067472, 1.0e-5);
 		TestTrue(TEXT("Fresh vessel starts parked on the pad"), Vessel->IsLandedSleeping());
 		FVector Position;
 		FVector Velocity;
@@ -557,10 +557,11 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		const double UpperStageFuelKg = Vessel->GetStageFuelKgArray().IsValidIndex(1) ? Vessel->GetStageFuelKgArray()[1] : 0.0;
 		Controller.CosmStage();
 		TestEqual(TEXT("The launched craft can separate its first stage"), Vessel->GetCurrentStage(), 1);
-		// Re-recorded 2026-12-23 with the real-scale three-stage stack (was 18.204303
-		// before the stock instruments and 18.257347 after them joined the vehicle).
+		// Re-recorded 2026-12-25 with the 0.45 m CF25R decoupler_m: the surviving
+		// stage-1/2 stack sits 0.35 m lower on the same reference origin (was
+		// 17.188802 with the 0.80 m decoupler and 18.204303 before instruments).
 		TestEqual(TEXT("Staging computes a new wet centre for the surviving stack"),
-			Vessel->CenterOfMassLocalM.Z, 17.188802, 1.0e-5);
+			Vessel->CenterOfMassLocalM.Z, 16.838802, 1.0e-5);
 		TestTrue(TEXT("Separation retains the upper stage propellant"), UpperStageFuelKg > 0.0
 			&& Vessel->GetStageFuelKgArray().IsValidIndex(1)
 			&& FMath::IsNearlyEqual(Vessel->GetStageFuelKgArray()[1], UpperStageFuelKg));

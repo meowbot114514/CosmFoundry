@@ -394,8 +394,19 @@ UVesselDefinition* CosmVesselAssembler::CreateCatalogRocket(
 		{
 			const bool bWide = Recipe.TankDiameterM > 2.0;
 			const TCHAR* DecouplerId = bWide ? TEXT("decoupler_m") : TEXT("decoupler_s");
-			const double DecouplerLengthM = bWide ? 0.8 : 0.5;
-			AddCatalog(DecouplerId, Stage - 1, FVector(0.0, 0.0, CursorZ + DecouplerLengthM * 0.5));
+			UPartDefinition* DecouplerPart = CosmPartCatalog::CreatePart(Definition, FName(DecouplerId));
+			const double DecouplerLengthM = DecouplerPart
+				? DecouplerPart->Physics.SizeM.Z : (bWide ? 0.45 : 0.5);
+			if (DecouplerPart)
+			{
+				FCosmVesselPartInstance& Link = Definition->Parts.AddDefaulted_GetRef();
+				Link.Part = DecouplerPart;
+				Link.Stage = Stage - 1;
+				Link.RelTransform = FTransform(
+					FRotator::ZeroRotator,
+					FVector(0.0, 0.0, CursorZ + DecouplerLengthM * 0.5) * 100.0,
+					DecouplerPart->GetVisualScaleM());
+			}
 			CursorZ += DecouplerLengthM;
 		}
 		const double StageTankBottomZ = CursorZ;

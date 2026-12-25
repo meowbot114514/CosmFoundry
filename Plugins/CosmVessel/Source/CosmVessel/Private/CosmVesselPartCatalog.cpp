@@ -7,23 +7,49 @@
 namespace
 {
 	TAutoConsoleVariable<int32> CVarCF25Parts(
-		TEXT("cosm.Parts.CF25"), 0,
-		TEXT("Use the CF25 hero meshes on newly created 2.5 m catalog parts."));
+		TEXT("cosm.Parts.CF25"), 1,
+		TEXT("Use the imported CF25R hero meshes on newly created catalog parts."));
 
+	/**
+	 * Bind the realistic CF25R models imported to /Game/CF25. The staging FBX
+	 * files are unit-cube mapped; the catalog MeshScaleM applies the authored
+	 * real dimensions. Slot 0 is overridden by the component style unless
+	 * Visual.Material names its authored material, so it is mapped here.
+	 * Content/CF25 is also listed in DefaultGame.ini DirectoriesToAlwaysCook.
+	 */
 	void BindCF25Visual(UPartDefinition& Part)
 	{
 		if (CVarCF25Parts.GetValueOnAnyThread() == 0) { return; }
 		const FName Id = Part.PartId;
-		if (Id != TEXT("pod_mk2") && Id != TEXT("tank_m") &&
-			Id != TEXT("decoupler_m") && Id != TEXT("engine_forge")) { return; }
+		auto BindMaterial = [&Part](const TCHAR* MatName)
+		{
+			const FString MatPackage = FString(TEXT("/Game/CF25/")) + MatName;
+			if (FPackageName::DoesPackageExist(MatPackage))
+			{
+				Part.Visual.Material = TSoftObjectPtr<UMaterialInterface>(
+					FSoftObjectPath(MatPackage + TEXT(".") + MatName));
+			}
+		};
+		const TCHAR* Slot0Material = nullptr;
+		if (Id == TEXT("pod_mk2")) { Slot0Material = TEXT("M_MB_CeramicWhite"); }
+		else if (Id == TEXT("tank_m")) { Slot0Material = TEXT("M_MB_AlLithium2195"); }
+		else if (Id == TEXT("decoupler_m")) { Slot0Material = TEXT("M_MB_AlLithium2195"); }
+		else if (Id == TEXT("engine_forge")) { Slot0Material = TEXT("M_MB_Inconel718"); }
+		else if (Id == TEXT("nose_cone_l")) { Slot0Material = TEXT("M_MB_CeramicWhite"); }
+		else if (Id == TEXT("cfp-000002") || Id == TEXT("cfp-000004") || Id == TEXT("cfp-000005")
+			|| Id == TEXT("cfp-000048") || Id == TEXT("cfp-000049"))
+		{
+			Slot0Material = TEXT("M_MB_AlLithium2195");
+		}
+		else if (Id == TEXT("cfp-000006")) { Slot0Material = TEXT("M_MB_Titanium6Al4V"); }
+		if (!Slot0Material) { return; }
 
-		// The FBX is a unit mesh. The catalog already applies the authored dimensions.
 		const FString Name = TEXT("SM_") + Id.ToString().ToLower();
 		const FString Package = TEXT("/Game/CF25/") + Name;
 		if (!FPackageName::DoesPackageExist(Package)) { return; }
-		Part.Visual.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(Package + TEXT(".") + Name));
-		Part.Visual.Material = TSoftObjectPtr<UMaterialInterface>(
-			FSoftObjectPath(TEXT("/Game/CF25/M_Hull_Silver.M_Hull_Silver")));
+		Part.Visual.Mesh = TSoftObjectPtr<UStaticMesh>(
+			FSoftObjectPath(Package + TEXT(".") + Name));
+		BindMaterial(Slot0Material);
 	}
 
 	struct FPartSeed
@@ -150,7 +176,7 @@ namespace
 				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
 				false, true, false, false, 400 },
 			{ TEXT("decoupler_m"), TEXT("TD-25 Decoupler"), EPartCategory::Structure,
-				ECosmPartShape::Cylinder, 200.0, FVector(2.5, 2.5, 0.8),
+				ECosmPartShape::Cylinder, 200.0, FVector(2.5, 2.5, 0.45),
 				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
 				false, true, false, false, 700 },
 			{ TEXT("fairing_s"), TEXT("1.25m Payload Fairing"), EPartCategory::Structure,
@@ -355,6 +381,33 @@ namespace
 			{ TEXT("solar_xl"), TEXT("OX-8 Solar Wing"), EPartCategory::Utility,
 				ECosmPartShape::Cube, 360.0, FVector(2.4, 2.4, 0.12), 0.0, 0.0, 300.0,
 				0.0, 0.0, 0, 0.0, 24.0, 0.0, 0.0, false, false, false, false, 3600 },
+
+			// ---------------- CF25R batch-2 staging (M1 structure quartet + ATL-1 + quad RCS) ----------------
+			{ TEXT("cfp-000002"), TEXT("2.5 m Payload Attach Fitting"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 180.0, FVector(2.5, 2.5, 0.45), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 900 },
+			{ TEXT("cfp-000004"), TEXT("2.5 m Interstage Adapter"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 420.0, FVector(2.5, 2.5, 1.2), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 1600 },
+			{ TEXT("cfp-000005"), TEXT("2.5 m Boattail"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 260.0, FVector(2.5, 2.5, 0.9), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 1100 },
+			{ TEXT("cfp-000006"), TEXT("2.5 m Class Grid Fin"), EPartCategory::Wing,
+				ECosmPartShape::Wing, 95.0, FVector(0.318, 1.5775, 1.115), 0.0, 0.0, 300.0,
+				0.5, 0.15, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 650 },
+			// cfp-000048: ATL-1 landing leg. The Chaos/analytic leg contact
+			// reaches LegStrokeM below the leg proxy box; shift the authored
+			// deployed mesh down the same stroke so the foot pad meets terrain.
+			{ TEXT("cfp-000048"), TEXT("ATL-1 Telescopic Landing Leg"), EPartCategory::Utility,
+				ECosmPartShape::Cylinder, 420.0, FVector(1.5982, 0.5, 2.8656), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, true, 1500,
+				false, 0.0, 22.0 },
+			// cfp-000049: quad RCS block, 4 x 220 N. RcsThrustN is per jet in
+			// CosmRcs::BuildJets; the four nozzles fire +Z/-Z/+Y/-Y canted 35 deg
+			// outboard (+X) as authored in Art/CF25R/cfp-000049/mechanisms.json.
+			{ TEXT("cfp-000049"), TEXT("Quad RCS Nozzle Block"), EPartCategory::Utility,
+				ECosmPartShape::Cube, 38.0, FVector(0.3125, 0.5017, 0.5017), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 220.0, 0.0, false, false, false, false, 850 },
 		};
 		return Data;
 	}
@@ -523,6 +576,19 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 			Part->ReactionWheelECPerSec = 0.002 * WheelScale;
 		}
 		ConfigureAntenna(Part, PartId);
+		if (PartId == TEXT("cfp-000048"))
+		{
+			Part->Visual.PivotOffsetM = FVector(0.0, 0.0, -0.6);
+		}
+		else if (PartId == TEXT("cfp-000049"))
+		{
+			const double S = FMath::Sin(FMath::DegreesToRadians(35.0));
+			const double C = FMath::Cos(FMath::DegreesToRadians(35.0));
+			Part->RcsIspSec = 220.0;
+			Part->RcsJetDirections = {
+				FVector(S, 0.0, C), FVector(S, 0.0, -C),
+				FVector(S, C, 0.0), FVector(S, -C, 0.0)};
+		}
 
 		const double HalfZ = Seed.DimsM.Z * 0.5;
 		FCosmAttachNode Top;

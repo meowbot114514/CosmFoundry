@@ -1609,7 +1609,7 @@
       "part_name": "LEG",
       "variant": "ATL1",
       "revision": "A",
-      "status": "reserved"
+      "status": "active"
     },
     {
       "part_id": "cfp-000049",
@@ -1625,7 +1625,7 @@
       "part_name": "RCSBLOCK",
       "variant": "QUAD4",
       "revision": "A",
-      "status": "reserved"
+      "status": "active"
     },
     {
       "part_id": "cfp-000001",
@@ -1657,7 +1657,7 @@
       "part_name": "PAF",
       "variant": "PAF25",
       "revision": "A",
-      "status": "reserved"
+      "status": "active"
     },
     {
       "part_id": "cfp-000003",
@@ -1689,7 +1689,7 @@
       "part_name": "INTERSTAGE",
       "variant": "IS25",
       "revision": "A",
-      "status": "reserved"
+      "status": "active"
     },
     {
       "part_id": "cfp-000005",
@@ -1705,7 +1705,7 @@
       "part_name": "BOATTAIL",
       "variant": "BT25",
       "revision": "A",
-      "status": "reserved"
+      "status": "active"
     },
     {
       "part_id": "cfp-000006",
@@ -1721,7 +1721,7 @@
       "part_name": "GRIDFIN",
       "variant": "GF25",
       "revision": "A",
-      "status": "reserved"
+      "status": "active"
     },
     {
       "part_id": "cfp-000007",

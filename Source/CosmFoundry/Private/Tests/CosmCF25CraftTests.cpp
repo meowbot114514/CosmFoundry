@@ -1,0 +1,334 @@
+#include "CosmGameplayScenario.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "CosmAscentTask.h"
+#include "CosmCheats.h"
+#include "CosmContentCatalog.h"
+#include "CosmFlightControlSubsystem.h"
+#include "CosmKepler.h"
+#include "CosmOrbitSubsystem.h"
+#include "CosmOriginSubsystem.h"
+#include "CosmRcs.h"
+#include "CosmRecovery.h"
+#include "CosmTimeSubsystem.h"
+#include "CosmVabSubsystem.h"
+#include "CosmVesselActor.h"
+#include "CosmVesselTypes.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+
+using namespace CosmGameplayTest;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmCF25CraftTest, "CosmFoundry.Flight.CF25RPathfinder", GameplayFlags)
+
+bool FCosmCF25CraftTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FState
+	{
+		bool bPhaseInitialized = false;
+		int32 Phase = 0;
+		double PhaseStartSec = 0.0;
+		double FuelBeforeRcs = 0.0;
+		int32 ReleasedVessels = 0;
+	};
+	const TSharedRef<FState> State = MakeShared<FState>();
+	auto* Scenario = new FGameplayScenario(*this);
+
+	Scenario->AddStep(TEXT("loading the CF25R stock craft in the VAB and checking its hardware"),
+		[this, State](ACosmPlayerController& Controller) -> bool
+	{
+		UWorld& World = *Controller.GetWorld();
+		UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		const UCosmContentCatalog* Content = UCosmContentCatalog::Get(Controller);
+		const FName CraftId(TEXT("cosmfoundry.base:cf25_pathfinder"));
+		if (!TestNotNull(TEXT("VAB subsystem"), Vab)
+			|| !TestNotNull(TEXT("Content catalog"), Content))
+		{
+			return true;
+		}
+		if (!TestTrue(TEXT("Stock CF25R craft is registered in the content catalog"),
+			Content->ResolveCraft(CraftId) != nullptr))
+		{
+			return true;
+		}
+		if (!TestTrue(TEXT("Enter the normal VAB"), Vab->EnterVab(&Controller)))
+		{
+			return true;
+		}
+		TestTrue(TEXT("Load the CF25R Pathfinder from the VAB catalog"),
+			Vab->LoadCatalogCraft(CraftId));
+		const FCosmVesselStats Stats = Vab->GetStats();
+		TestEqual(TEXT("CF25R Pathfinder has 24 parts"), Stats.PartCount, 24);
+		TestEqual(TEXT("CF25R Pathfinder is a two-stage vehicle"), Vab->GetStageCount(), 2);
+		TestFalse(TEXT("The loaded CF25R craft passes VAB validation"), Vab->HasErrors());
+		TestTrue(TEXT("CF25R Pathfinder lifts off with margin and reaches orbit energy"),
+			Stats.LaunchTWR > 1.7 && Stats.DeltaVMps > 6500.0);
+
+		Vab->StartLaunch();
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!TestNotNull(TEXT("CF25R Pathfinder launches as the player vessel"), Ship))
+		{
+			return true;
+		}
+		TestEqual(TEXT("Launched vessel keeps all 24 parts"), Ship->GetPartStates().Num(), 24);
+		TestEqual(TEXT("Launched vessel starts at stage 0"), Ship->GetCurrentStage(), 0);
+		TestEqual(TEXT("All four ATL-1 legs are active"), Ship->GetActiveLegCount(), 4);
+		TestTrue(TEXT("The vessel recognizes its RCS jets"), Ship->HasRcs());
+		TestTrue(TEXT("The stock craft settles on its launch pad"), Ship->IsLandedSleeping());
+
+		const UVesselDefinition* Definition = Ship->GetVesselDefinition();
+		int32 Legs = 0, RcsBlocks = 0, Engines = 0, Pods = 0;
+		for (const FCosmVesselPartInstance& Instance : Definition->Parts)
+		{
+			if (!Instance.Part) { continue; }
+			if (Instance.Part->PartId == TEXT("cfp-000048")) { ++Legs; }
+			if (Instance.Part->PartId == TEXT("cfp-000049")) { ++RcsBlocks; }
+			if (Instance.Part->HasEngine()) { ++Engines; }
+			if (Instance.Part->bIsCommand) { ++Pods; }
+			if (Instance.Part->PartId == TEXT("cfp-000049"))
+			{
+				TestTrue(TEXT("Each quad RCS block keeps its four canted nozzles"),
+					Instance.Part->RcsJetDirections.Num() == 4
+					&& FMath::IsNearlyEqual(Instance.Part->RcsThrustN, 220.0));
+			}
+		}
+		TestTrue(TEXT("CF25R Pathfinder carries four ATL-1 legs, four quad RCS blocks, two engines and the crew capsule"),
+			Legs == 4 && RcsBlocks == 4 && Engines == 2 && Pods == 1);
+
+		// The second-stage ATL-1 feet reach below the second-stage Forge bell so
+		// the lander touches down on its legs rather than its engine.
+		double LandersEngineBottom = TNumericLimits<double>::Max();
+		double LowestLegTip = TNumericLimits<double>::Max();
+		for (const FCosmVesselPartInstance& Instance : Definition->Parts)
+		{
+			if (!Instance.Part || Instance.Stage < 1) { continue; }
+			const FVector OriginM = Instance.RelTransform.GetLocation() * 0.01;
+			if (Instance.Part->Engine.MaxThrustN > 0.0)
+			{
+				LandersEngineBottom = FMath::Min(LandersEngineBottom,
+					OriginM.Z - Instance.Part->Physics.GetProxyExtentM().Z);
+			}
+			if (Instance.Part->bLandingLeg)
+			{
+				const FVector AxisZ = Instance.RelTransform.GetRotation().GetAxisZ();
+				LowestLegTip = FMath::Min(LowestLegTip,
+					OriginM.Z - AxisZ.Z * (Instance.Part->Physics.GetProxyExtentM().Z + CosmRecovery::LegStrokeM));
+			}
+		}
+		TestTrue(TEXT("The lander's four feet reach at least 5 cm below its engine bell"),
+			LowestLegTip < LandersEngineBottom - 0.05);
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("staging the booster in orbit and exercising the four-way RCS"),
+		[this, State](ACosmPlayerController& Controller) -> bool
+	{
+		UWorld& World = *Controller.GetWorld();
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		FCosmBodyInfo Home;
+		if (!TestNotNull(TEXT("Player vessel"), Ship)
+			|| !TestTrue(TEXT("Orbit, origin and home body"),
+				Orbit && Origin && GetHomeBody(*this, World, Home)))
+		{
+			return true;
+		}
+		if (!State->bPhaseInitialized)
+		{
+			const double RadiusM = Home.SurfaceRadiusM + 220000.0;
+			const FVector Position = Home.UniPosM + FVector(RadiusM, 0.0, 0.0);
+			const FVector Velocity = FVector(0.0, FMath::Sqrt(Home.GM / RadiusM), 0.0);
+			if (!TestTrue(TEXT("Park the CF25R Pathfinder in a 220 km orbit"),
+				Ship->ForceRailsStateAround(Home.Handle, Position, Velocity)))
+			{
+				return true;
+			}
+			Ship->SetActorRotation(FQuat::Identity);
+			Ship->CutThrottle();
+			Ship->StopRcs();
+			Ship->SetSasMode(0);
+			Origin->SetFocusActor(Ship);
+			State->bPhaseInitialized = true;
+			return false;
+		}
+
+		if (State->Phase == 0)
+		{
+			// Count vessels before staging so the jettisoned booster can be observed.
+			for (TActorIterator<AVessel> It(&World); It; ++It) { ++State->ReleasedVessels; }
+			Controller.CosmStage();
+			TestEqual(TEXT("Staging jettisons the booster"), Ship->GetCurrentStage(), 1);
+			TestEqual(TEXT("The lander still has 13 parts"), Ship->GetPartStates().Num(), 13);
+			TestEqual(TEXT("The lander still has four active landing legs"), Ship->GetActiveLegCount(), 4);
+			TestTrue(TEXT("The lander still has its Forge engine and RCS"),
+				Ship->GetStats().StageThrustN.IsValidIndex(1)
+				&& Ship->GetStats().StageThrustN[1] > 0.0 && Ship->HasRcs());
+			int32 LanderVessels = 0;
+			for (TActorIterator<AVessel> It(&World); It; ++It) { ++LanderVessels; }
+			TestEqual(TEXT("Separation releases one intact booster vessel"), LanderVessels, State->ReleasedVessels + 1);
+
+			TArray<FCosmRcsJet> Jets;
+			CosmRcs::BuildJets(*Ship->GetVesselDefinition(), Ship->GetCurrentStage(), Jets);
+			TestEqual(TEXT("The lander exposes sixteen physical RCS jets"), Jets.Num(), 16);
+			bool bNegX = false, bPosX = false, bNegY = false, bPosY = false, bNegZ = false, bPosZ = false;
+			for (const FCosmRcsJet& Jet : Jets)
+			{
+				bPosX |= Jet.ForceN.X > 50.0; bNegX |= Jet.ForceN.X < -50.0;
+				bPosY |= Jet.ForceN.Y > 50.0; bNegY |= Jet.ForceN.Y < -50.0;
+				bPosZ |= Jet.ForceN.Z > 100.0; bNegZ |= Jet.ForceN.Z < -100.0;
+			}
+			TestTrue(TEXT("The quad blocks cover all six translation directions through cant and mounting"),
+				bPosX && bNegX && bPosY && bNegY && bPosZ && bNegZ);
+			for (const FVector& Direction : {FVector::ForwardVector, -FVector::ForwardVector,
+				FVector::RightVector, -FVector::RightVector, FVector::UpVector, -FVector::UpVector})
+			{
+				TestTrue(TEXT("Every axis has balanced RCS translation authority"),
+					Ship->GetRcsAuthority(Direction) > 1.0e-5);
+			}
+			TestTrue(TEXT("A +Z RCS pulse is accepted by the staged lander"),
+				Ship->RequestRcsPulse(FVector::UpVector, 0.35, true));
+			TestTrue(TEXT("Requesting the pulse leaves analytic rails"), !Ship->IsOnRails());
+			State->FuelBeforeRcs = Ship->GetFuelKg();
+			State->Phase = 1;
+			State->PhaseStartSec = Ship->GetStateUniverseTimeSec();
+			return false;
+		}
+
+		if (Ship->GetRcsRemainingSec() > 0.0)
+		{
+			return false;
+		}
+		const FCosmRcsSolution& Output = Ship->GetLastRcsOutput();
+		TestTrue(TEXT("The four-way block delivers the commanded +Z translation"),
+			Output.ForceLocalN.Z > 200.0 && FMath::Abs(Output.ForceLocalN.X) < Output.ForceLocalN.Z
+			&& FMath::Abs(Output.ForceLocalN.Y) < Output.ForceLocalN.Z);
+		TestTrue(TEXT("RCS propellant is drawn from the lander stage"),
+			Ship->GetFuelKg() < State->FuelBeforeRcs || CosmCheats::bInfiniteFuel);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmCF25AscentTest, "CosmFoundry.Flight.CF25RAscentToOrbit", GameplayFlags)
+
+bool FCosmCF25AscentTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FState
+	{
+		FCosmBodyHandle Body;
+		double SurfaceRadiusM = 0.0;
+		double GM = 0.0;
+		double PadRadiusM = 0.0;
+		double FuelOnPadKg = 0.0;
+		bool bLiftedOff = false;
+	};
+	const TSharedRef<FState> State = MakeShared<FState>();
+	auto* Scenario = new FGameplayScenario(*this);
+
+	Scenario->AddStep(TEXT("rolling the CF25R Pathfinder out of the VAB"),
+		[this, State](ACosmPlayerController& Controller) -> bool
+	{
+		UWorld& World = *Controller.GetWorld();
+		UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		FCosmBodyInfo Home;
+		if (!TestTrue(TEXT("Home body"), GetHomeBody(*this, World, Home))
+			|| !TestNotNull(TEXT("VAB subsystem"), Vab)
+			|| !TestTrue(TEXT("Enter VAB"), Vab->EnterVab(&Controller))
+			|| !TestTrue(TEXT("Load CF25R Pathfinder"),
+				Vab->LoadCatalogCraft(FName(TEXT("cosmfoundry.base:cf25_pathfinder")))))
+		{
+			return true;
+		}
+		State->Body = Home.Handle;
+		State->SurfaceRadiusM = Home.SurfaceRadiusM;
+		State->GM = Home.GM;
+		Vab->StartLaunch();
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!TestNotNull(TEXT("Launched CF25R Pathfinder"), Ship))
+		{
+			return true;
+		}
+		State->FuelOnPadKg = Ship->GetTotalActiveFuelKg();
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("starting the built-in ascent guidance from the pad"),
+		[this, State](ACosmPlayerController& Controller) -> bool
+	{
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!TestNotNull(TEXT("Vessel on the pad"), Ship)) { return true; }
+		FVector PositionM, VelocityMps;
+		if (!Ship->HasGroundContact()
+			|| !Ship->GetBodyRelativeState(State->Body, PositionM, VelocityMps))
+		{
+			return false;
+		}
+		const FVector SpinRad = Ship->GetBodyAngularVelocityRadPerSec();
+		const FVector Settled = VelocityMps - FVector::CrossProduct(SpinRad, PositionM);
+		if (Settled.Size() >= 1.0) { return false; }
+		State->PadRadiusM = PositionM.Size();
+		auto* Control = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		FString Error;
+		if (!TestTrue(TEXT("Ascent guidance accepts the CF25R Pathfinder"),
+			Control && Control->StartAscent(*Ship, Error)))
+		{
+			AddError(Error);
+		}
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("flying the CF25R Pathfinder into a parking orbit"),
+		[this, State](ACosmPlayerController& Controller) -> bool
+	{
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		auto* Control = Controller.GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>();
+		if (!TestNotNull(TEXT("Vessel in flight"), Ship) || !TestNotNull(TEXT("Flight control"), Control))
+		{
+			return true;
+		}
+		const auto& Task = Control->ReadState(Ship).Ascent;
+		if (!TestTrue(TEXT("Ascent task present"), Task.IsSet())) { return true; }
+		FVector PositionM, VelocityMps;
+		if (!Ship->GetBodyRelativeState(State->Body, PositionM, VelocityMps)) { return true; }
+		const double RadiusM = PositionM.Size();
+		if (!State->bLiftedOff && RadiusM - State->PadRadiusM >= 5.0)
+		{
+			State->bLiftedOff = true;
+			Controller.CosmWarp(3);
+		}
+		if (Task->IsRunning()) { return false; }
+
+		TestTrue(FString::Printf(TEXT("Ascent guidance outcome: %s"), *Task->Reason),
+			Task->Phase == ECosmAscentPhase::Orbit);
+		const double NowSec = Controller.GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime();
+		FOrbitalElements Elements;
+		const bool bElements = CosmKepler::StateToElements(PositionM, VelocityMps, State->GM, NowSec, Elements);
+		const bool bBound = bElements && Elements.SemiMajorAxisM > 0.0
+			&& Elements.Eccentricity >= 0.0 && Elements.Eccentricity < 1.0;
+		const double PeriapsisAltM = bBound
+			? Elements.SemiMajorAxisM * (1.0 - Elements.Eccentricity) - State->SurfaceRadiusM : -1.0e9;
+		TestTrue(TEXT("CF25R Pathfinder reaches a bound parking orbit above the atmosphere"),
+			bBound && PeriapsisAltM > 100000.0 && Elements.Eccentricity < 0.1);
+		TestEqual(TEXT("The booster was jettisoned and the lander is the active stage"),
+			Ship->GetCurrentStage(), 1);
+		TestTrue(TEXT("The orbital lander retains landing legs, RCS and fuel"),
+			Ship->GetActiveLegCount() == 4 && Ship->HasRcs() && Ship->GetCurrentStageFuelKg() > 0.0
+			&& Ship->GetTotalActiveFuelKg() < State->FuelOnPadKg);
+		AddInfo(FString::Printf(TEXT("CF25R Pathfinder orbit: Pe=%.1f km e=%.4f stage=%d fuel=%.0f kg maxQ=%.1f kPa"),
+			PeriapsisAltM / 1000.0, bBound ? Elements.Eccentricity : -1.0, Ship->GetCurrentStage(),
+			Ship->GetCurrentStageFuelKg(), Task->MaxDynamicPressurePa / 1000.0));
+		Controller.CosmWarp(0);
+		return true;
+	}, 200.0);
+	AddCommand(Scenario);
+	return true;
+}
+
+#endif

@@ -3619,12 +3619,14 @@ void UCosmVabSubsystem::RebuildPreview()
 		return;
 	}
 
-	using FBatchKey = TTuple<UStaticMesh*, uint8, FLinearColor>;
+	using FBatchKey = TTuple<UStaticMesh*, uint8, FLinearColor, UMaterialInterface*>;
 	TMap<FBatchKey, int32> Existing;
 	TArray<FCosmVabPreviewBatch> Previous = MoveTemp(PreviewBatches);
 	for (int32 I = 0; I < Previous.Num(); ++I)
 	{
-		Existing.Add(FBatchKey(Previous[I].Mesh->GetStaticMesh(), Previous[I].Style, Previous[I].Color), I);
+		Existing.Add(FBatchKey(
+			Previous[I].Mesh->GetStaticMesh(), Previous[I].Style, Previous[I].Color,
+			Previous[I].MaterialOverride.Get()), I);
 	}
 	TMap<FBatchKey, int32> Current;
 	TMap<ECosmPartShape, UStaticMesh*> ShapeMeshes;
@@ -3660,7 +3662,11 @@ void UCosmVabSubsystem::RebuildPreview()
 			? CosmVesselVisuals::ResolveBaseStyle(*P.Part)
 			: CosmVesselVisuals::EStyle::Painted;
 		const uint8 StyleKey = static_cast<uint8>(Style);
-		const FBatchKey Key(Mesh, StyleKey, Color);
+		// Authored multi-material hero meshes keep their imported slot-0 material;
+		// disconnected parts still turn red through the generated style material.
+		UMaterialInterface* MaterialOverride = bConnected
+			? P.Part->Visual.Material.LoadSynchronous() : nullptr;
+		const FBatchKey Key(Mesh, StyleKey, Color, MaterialOverride);
 		int32* BatchIndex = Current.Find(Key);
 		if (!BatchIndex)
 		{
@@ -3668,6 +3674,7 @@ void UCosmVabSubsystem::RebuildPreview()
 			FCosmVabPreviewBatch& Batch = PreviewBatches.AddDefaulted_GetRef();
 			Batch.Color = Color;
 			Batch.Style = StyleKey;
+			Batch.MaterialOverride = MaterialOverride;
 			if (const int32* Old = Existing.Find(Key))
 			{
 				Batch.Mesh = Previous[*Old].Mesh;
@@ -3685,7 +3692,11 @@ void UCosmVabSubsystem::RebuildPreview()
 				Batch.Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 				Batch.Mesh->SetGenerateOverlapEvents(false);
 				Batch.Mesh->SetupAttachment(CraftRoot);
-				if (UMaterialInstanceDynamic* MID = CosmVesselVisuals::CreateStyleMaterial(
+				if (MaterialOverride)
+				{
+					Batch.Mesh->SetMaterial(0, MaterialOverride);
+				}
+				else if (UMaterialInstanceDynamic* MID = CosmVesselVisuals::CreateStyleMaterial(
 					Batch.Mesh, static_cast<CosmVesselVisuals::EStyle>(Style), Color, true))
 				{
 					Batch.Mesh->SetMaterial(0, MID);

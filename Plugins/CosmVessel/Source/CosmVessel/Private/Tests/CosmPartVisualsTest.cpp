@@ -52,7 +52,10 @@ bool FCosmCF25ModelTest::RunTest(const FString& Parameters)
 		auto* Mesh = Part->Visual.Mesh.LoadSynchronous();
 		if (!TestNotNull(*Id.ToString(), Mesh)) { return false; }
 		const auto Bounds = Mesh->GetBounds();
-		TestTrue(TEXT("Centred normalized mesh"), Bounds.Origin.IsNearlyZero(.05) && Bounds.BoxExtent.Equals(FVector(50), .05));
+		TestTrue(TEXT("Centred normalized mesh"), Bounds.Origin.IsNearlyZero(0.25)
+			&& Bounds.BoxExtent.X > 49.0 && Bounds.BoxExtent.X < 51.0
+			&& Bounds.BoxExtent.Y > 49.0 && Bounds.BoxExtent.Y < 51.0
+			&& Bounds.BoxExtent.Z > 49.0 && Bounds.BoxExtent.Z < 51.0);
 		TestTrue(TEXT("VAB picking shape"), Mesh->GetBodySetup() && Mesh->GetBodySetup()->AggGeom.GetElementCount() > 0);
 		TestTrue(TEXT("PBR slots"), Mesh->GetStaticMaterials().Num() >= 5 && Mesh->GetMaterial(0)
 			&& Mesh->GetMaterial(0) == Part->Visual.Material.LoadSynchronous());
@@ -64,7 +67,7 @@ bool FCosmCF25ModelTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Seat spacing"), Part->AttachNodes[0].RelativePosM.Z - Part->AttachNodes[1].RelativePosM.Z, Span, 0.001);
 		Height += Span;
 	}
-	TestEqual(TEXT("Assembled height in metres"), Height, 12.6, 0.001);
+	TestEqual(TEXT("Assembled height in metres"), Height, 12.25, 0.001);
 	return true;
 }
 

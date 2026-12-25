@@ -12,7 +12,7 @@
 - 旧档兼容：schema ≤ 6 的零件快照仍以 flat 字段（`dryMassKg`/`meshScaleM`/`shape`/`tint`/`wingAreaM2`/`liftCoefficient`）保存，读档按 transient 字段导入后由 `MigrateLegacyConfig()` 迁移到新配置；新快照写 `Visual`/`Physics` 与 `bConfigMigrated`，不会再次迁移。
 - 接地间隙改由物理碰撞代理计算（`CosmVesselAssembler::ComputeGroundContactClearanceM`），不再取决于渲染网格。
 - `FCosmAttachNode` 顶/底/径向挂点数据。
-- `CosmVesselPartCatalog` 代码目录，**79 个零件 ID**：48 个基础件 + W1 的 21 件（微探针、Mk3 舱、S/M/XL 油箱与发动机、鼻锥/适配器/大小分离器/整流罩/径向分离器/重型尾翼、大对接口、XL RCS）。W1 清单见 [ROSTER 4.2](ROSTER.md)，验收见 `CosmFoundry.Part.W1Catalog`。
+- `CosmVesselPartCatalog` 代码目录：82 个历史库存件 + 6 个已激活 opaque `cfp-*` CF25R 件（`cfp-000002/000004/000005/000006/000048/000049`）；W1 清单见 [ROSTER 4.2](ROSTER.md)，验收见 `CosmFoundry.Part.W1Catalog`。
 - `FCosmAntennaSpec` 天线频段/功率/增益/带宽/中继/距离；4 种信号部件。
 - `bFairing` 独立标记；整流罩与降落伞作为释放事件进入 VAB 释放序列。
 - `FCosmVesselPartInstance` 零件实例（定义 + 变换 + stage）。
@@ -25,6 +25,7 @@
 - 每次装配或分级按部件横截面划分空间区域，查询上、下方遮挡，再汇总各迎风面的面积系数及位置矩。飞行中由来流方向求合力和压心。万件夹具、逐件对照和实飞用例见[部件测试](TESTS.md)。
 
 - RCS 按喷口推力、安装朝向和湿质心驱动实际平移。小型和中型对接口按规格、端口位置及法线进行物理捕获，内容包可自定义这些部件属性。
+- **CF25R 模型资产接入（2026-12-25）**：合并 `art/cf25-real-1224` 的 `Art/CF25R` 源模型与 `design/part-identity-1224` 注册表，并接入 `/Game/CF25` 11 个 `SM_*` + 20 个 `M_MB_*` 材质（`cosm.Parts.CF25` 默认 1，`/Game/CF25` 纳入 Cook）。新增 PAF、级间适配器、尾段罩、栅格舵、ATL-1 着陆腿（`bLandingLeg`、22 m/s、碰撞脚随 0.6 m 行程对齐）与四喷口 RCS 块（4×220 N、+Z/-Z/+Y/-Y 外倾 35°）；`decoupler_m` 物理高度收矮为 0.45 m 对齐模型。VAB 预览保留 CF25R 多材质网格槽 0 导入材质。注册 `cosmfoundry.base:cf25_pathfinder`（24 件、4 腿 + 16 喷口、湿 134,292 kg、TWR 1.82、Δv 6,993 m/s）并增加 VAB `CF25R` 按钮与 `-CosmStockCraft=` 启动入口；详见 [CF25R Pathfinder 验证](../../Verification/CF25R_PATHFINDER_2026-12-25.md)。
 
 ## 2. 进行中
 

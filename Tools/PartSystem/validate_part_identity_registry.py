@@ -162,6 +162,7 @@ def main() -> int:
     seen_ids: dict[str, dict] = {}
     seen_designations: dict[str, dict] = {}
     active_legacy: set[str] = set()
+    active_opaque: set[str] = set()
     series_part_counts: Counter[str] = Counter()
     reserved_in_tier: Counter[str] = Counter()
 
@@ -211,9 +212,14 @@ def main() -> int:
             if not isinstance(pid, str) or not OPAQUE_ID.fullmatch(pid):
                 fail(errors, f"{where}: new stock part IDs must be opaque lowercase cfp-NNNNNN")
             if pid in catalog:
-                fail(errors, f"{where}: opaque ID collides with a catalog legacy ID")
-            if status == "reserved":
+                if status == "reserved":
+                    fail(errors, f"{where}: catalog IDs cannot be 'reserved'")
+                elif status == "active":
+                    active_opaque.add(pid)
+            elif status == "reserved":
                 reserved_in_tier[part["series"]] += 1
+            elif status == "active":
+                fail(errors, f"{where}: active opaque ID is not present in CosmVesselPartCatalog.cpp")
             if "legacy_category" in part:
                 fail(errors, f"{where}: opaque/reserved IDs must not carry legacy_category")
 
@@ -258,10 +264,10 @@ def main() -> int:
             seen_designations[dkey] = part
 
     catalog_ids = set(catalog)
-    if active_legacy != catalog_ids:
-        fail(errors, "active legacy registry entries do not equal the current stock catalog")
-        fail(errors, f"  missing from registry: {sorted(catalog_ids - active_legacy)}")
-        fail(errors, f"  extra in registry: {sorted(active_legacy - catalog_ids)}")
+    if active_legacy | active_opaque != catalog_ids:
+        fail(errors, "active registry entries do not equal the current stock catalog")
+        fail(errors, f"  missing from registry: {sorted(catalog_ids - active_legacy - active_opaque)}")
+        fail(errors, f"  extra in registry: {sorted((active_legacy | active_opaque) - catalog_ids)}")
 
     for code in ("X5", "X6"):
         if reserved_in_tier[code] < 10:
@@ -285,8 +291,10 @@ def main() -> int:
         return 1
 
     opaque = [p for p in parts if p["id_scheme"] == "opaque"]
-    print(f"PASS: {len(parts)} identities = {len(catalog)} active legacy catalog parts "
-          f"+ {len(opaque)} reserved opaque parts ({len(seen_ids)} unique IDs)")
+    reserved_opaque = [p for p in opaque if p["status"] == "reserved"]
+    print(f"PASS: {len(parts)} identities = {len(active_legacy)} active legacy + "
+          f"{len(active_opaque)} active opaque catalog parts + "
+          f"{len(reserved_opaque)} reserved opaque parts ({len(seen_ids)} unique IDs)")
     print("series:", ", ".join(f"{s['code']}={s.get('nominal_diameter_m', 'common')}" for s in series_rows))
     print("parts per series:", dict(series_part_counts))
     print("reserved X5/X6:", {code: reserved_in_tier[code] for code in ("X5", "X6")})

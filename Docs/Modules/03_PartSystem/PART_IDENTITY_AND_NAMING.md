@@ -1,6 +1,6 @@
 # 部件身份、命名与尺寸系列规范
 
-> 状态：方案已落盘（2026-12-24），尚未接入 C++ / 存档 / VAB  
+> 状态：规范已落盘（2026-12-24）；2026-12-25 起 6 个 CF25R 部件（`cfp-000002`/`000004`/`000005`/`000006`/`000048`/`000049`）已按不透明 ID 进入目录与 `/Game/CF25`，其余仍为预留  
 > 规范数据：[`Data/PartSystem/part_identity_registry.json`](../../../Data/PartSystem/part_identity_registry.json)  
 > 校验脚本：[`Tools/PartSystem/validate_part_identity_registry.py`](../../../Tools/PartSystem/validate_part_identity_registry.py)  
 > 关联：[Part System 设计](DESIGN.md)、[ROSTER](ROSTER.md)、[存档与配方格式](../../SAVE_AND_CRAFT_FORMATS.md)
@@ -23,8 +23,8 @@
 
 - 尺寸阶梯：`X0` 通用 + `X1 0.675 m` → `X2 1.25 m` → `X3 2.50 m` → `X4 3.75 m` → `X5 5.00 m（预留）` → `X6 6.00 m（预留）`
 - `82` 个现有目录部件全部建立完整身份，保留原 `part_id`
-- 预留 `43` 个新库存部件 ID（`X0` 新机构 2 个：`cfp-000048` ATL-1 可调斜向伸缩着陆腿、`cfp-000049` 四喷口 RCS 喷口组；`X3` 新机构与缺失发动机 11 个、`X4` 缺失发动机/重型固推 2 个、`X5` 14 个、`X6` 14 个），统一为 `cfp-000001`…`cfp-000041` 以及 `cfp-000048`、`cfp-000049`（`cfp-000042…47` 为整流罩套件筒段/头锥，见 `feat/fairing-kit-1225` 分支）
-- 总计 `125` 条身份记录：`82 active + 43 reserved`
+- 新库存部件 `cfp-` ID 共 `43` 个：其中 6 个已激活进入目录（`cfp-000002` PAF、`cfp-000004` 级间适配器、`cfp-000005` 尾段过渡罩、`cfp-000006` 栅格舵、`cfp-000048` ATL-1 着陆腿、`cfp-000049` 四喷口 RCS 喷口组），其余 37 个仍为 `reserved`（`X3` 5 个、`X4` 2 个、`X5` 14 个、`X6` 14 个、`X0`/`X3` 其它预留件 2 个）；统一为 `cfp-000001`…`cfp-000041` 以及 `cfp-000048`、`cfp-000049`（`cfp-000042…47` 为整流罩套件筒段/头锥，见 `feat/fairing-kit-1225` 分支）
+- 总计 `125` 条身份记录：`82 active legacy + 6 active opaque + 37 reserved`（目录直接可用 88 件）
 - 已落实决策：`pod_mk2` 保留 `part_id`，改为锥形乘员舱 `Mk2 Crew Capsule`（`MB-X3-CMD-CAPSULE-MK2-A`）；`decoupler_m` 安装包络 2.5×0.45 m（2026-12-25 收矮，原 0.8 m）；发动机按六类原型设计，缺项新增 `Kiln`、`Aurora`、`Monolith` 三个预留件，见 [ENGINE_ARCHETYPES.md](../../Design/ENGINE_ARCHETYPES.md)
 
 ## 2. 身份字段
@@ -186,7 +186,7 @@ designation = {manufacturer}-{series}-{part_type}-{part_name}-{variant}-{revisio
 - `cfp-000048`：`X0` 新机构 ATL-1 可调斜向伸缩着陆腿（`MB-X0-REC-LEG-ATL1-A`，两级伸缩 + 9°…44° 可调斜向）
 - `cfp-000049`：`X0` 新机构四喷口 RCS 喷口组（`MB-X0-RCS-RCSBLOCK-QUAD4-A`，4×220 N 外倾 35° 单组元推进）
 
-预留件目前 `status = reserved`，`display_name` 为暂定名，**不应**导入 VAB 或 `/Game`。进入实际建模阶段时再决定哪些升级为 active 并补数值；发动机分类与建模要点见 [ENGINE_ARCHETYPES.md](../../Design/ENGINE_ARCHETYPES.md)。
+`cfp-000002`/`000004`/`000005`/`000006`/`000048`/`000049` 已于 2026-12-25 转为 `active`：在 `CosmVesselPartCatalog` 中建立定义并绑定 `/Game/CF25/SM_cfp-*` 模型（物理数值为首版接入值；`cfp-000049` 为 4×220 N、四向 ±Z/±Y 外倾 35° 喷口）。其余预留件保持 `status = reserved`，`display_name` 为暂定名，**不应**导入 VAB 或 `/Game`；进入实际建模阶段时再决定哪些升级为 active 并补数值。发动机分类与建模要点见 [ENGINE_ARCHETYPES.md](../../Design/ENGINE_ARCHETYPES.md)。
 
 ## 7. 注册表结构
 
@@ -237,18 +237,18 @@ designation = {manufacturer}-{series}-{part_type}-{part_name}-{variant}-{revisio
 
 | 系列 | 部件数 | 其中 active | 其中 reserved |
 |---|---:|---:|---:|
-| `X0` | 28 | 26 | 2 |
+| `X0` | 28 | 28 | 0 |
 | `X1` | 9 | 9 | 0 |
 | `X2` | 17 | 17 | 0 |
-| `X3` | 29 | 18 | 11 |
+| `X3` | 29 | 22 | 7 |
 | `X4` | 14 | 12 | 2 |
 | `X5` | 14 | 0 | 14 |
 | `X6` | 14 | 0 | 14 |
-| **合计** | **125** | **82** | **43** |
+| **合计** | **125** | **88** | **37** |
 
 ## 8. 与现有代码和未来接入的关系
 
-当前**没有修改** `UPartDefinition`、`CosmVesselPartCatalog.cpp`、存档 schema 或 `Content/`。本规范先作为设计数据和校验基线存在。
+2026-12-25 起 `CosmVesselPartCatalog.cpp` 的 seed 表可直接包含 opaque `cfp-` ID（当前 6 个，显示名取英文暂定名或英文名；中文 `display_name` 仍只在注册表/文档中，尚未进入 `FText` 本地化表）。`UPartDefinition` 尚未加入 `Manufacturer`/`Series` 等身份字段，存档仍以 `part_id` 为主键。
 
 后续接入时：
 
@@ -267,9 +267,9 @@ python Tools\PartSystem\validate_part_identity_registry.py
 当前输出：
 
 ```text
-PASS: 125 identities = 82 active legacy catalog parts + 43 reserved opaque parts (125 unique IDs)
+PASS: 125 identities = 82 active legacy + 6 active opaque catalog parts + 37 reserved opaque parts (125 unique IDs)
 series: X0=None, X1=0.675, X2=1.25, X3=2.5, X4=3.75, X5=5.0, X6=6.0
-parts per series: {'X2': 17, 'X3': 29, 'X1': 9, 'X4': 14, 'X0': 26, 'X5': 14, 'X6': 14}
+parts per series: {'X2': 17, 'X3': 29, 'X1': 9, 'X4': 14, 'X0': 28, 'X5': 14, 'X6': 14}
 reserved X5/X6: {'X5': 14, 'X6': 14}
 ```
 
@@ -277,7 +277,7 @@ reserved X5/X6: {'X5': 14, 'X6': 14}
 
 - `part_id` 与 `designation` 在大小写不敏感前提下唯一；
 - 新 ID 必须是 `cfp-NNNNNN`，且不含任何尺寸/名称语义；
-- 所有现有目录 ID 必须在注册表中以 `legacy` 出现，`legacy_category` 与 C++ 目录一致；
+- 所有现有目录 ID 必须在注册表中以 `legacy` 或 `active` opaque 出现，`legacy_category` 与 C++ 目录一致；目录中不允许出现 `reserved` ID，active opaque 必须出现在目录中；
 - `designation` 必须与六个身份字段实际拼接一致；
 - 系列阶梯严格递增、覆盖到 6.0 m、`X5/X6` 保持 reserved 且各有完整预留件；
 - `display_name` 至少含 `en`、`zh-Hans` 非空文本。
@@ -291,3 +291,4 @@ reserved X5/X6: {'X5': 14, 'X6': 14}
 | 2026-12-25 | `decoupler_m` 高度由 0.80 m 收矮为 0.45 m（直径 2.5 m 不变）；`tank_m` 改为直筒柱体 + 浅封头外观；`part_id` / 工程代号不变 |
 | 2026-12-25 | 新增预留 ID `cfp-000048`（`MB-X0-REC-LEG-ATL1-A`，ATL-1 可调斜向伸缩着陆腿，X0/REC）；注册表 124 条 = 82 active + 42 reserved |
 | 2026-12-25 | 新增预留 ID `cfp-000049`（`MB-X0-RCS-RCSBLOCK-QUAD4-A`，四喷口 RCS 喷口组，X0/RCS）；注册表 125 条 = 82 active + 43 reserved |
+| 2026-12-25 | 接入 CF25R 建模：`cfp-000002`/`000004`/`000005`/`000006`/`000048`/`000049` 转为 active 并进入目录/`/Game/CF25`；注册表 125 条 = 82 active legacy + 6 active opaque + 37 reserved；校验脚本支持 active opaque 目录件 |

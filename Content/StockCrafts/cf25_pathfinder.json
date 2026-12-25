@@ -1,0 +1,609 @@
+{
+  "format": "cosmfoundry.vab.craft",
+  "schema": 1,
+  "game_version": "0.1.0",
+  "name": "CF25R Pathfinder",
+  "sym_mode": 0,
+  "parts": [
+    {
+      "part_id": "pod_mk2",
+      "stage": 1,
+      "parent": -1,
+      "attach": 0,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        30.6
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        2.6
+      ]
+    },
+    {
+      "part_id": "cfp-000002",
+      "stage": 1,
+      "parent": 0,
+      "attach": 2,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        29.075
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        0.45
+      ]
+    },
+    {
+      "part_id": "tank_m",
+      "stage": 1,
+      "parent": 1,
+      "attach": 2,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        25.85
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        6.0
+      ]
+    },
+    {
+      "part_id": "engine_forge",
+      "stage": 1,
+      "parent": 2,
+      "attach": 2,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        21.25
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        3.2
+      ]
+    },
+    {
+      "part_id": "cfp-000005",
+      "stage": 1,
+      "parent": 2,
+      "attach": 2,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        22.4
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        0.9
+      ]
+    },
+    {
+      "part_id": "cfp-000048",
+      "stage": 1,
+      "parent": 2,
+      "attach": 3,
+      "sym_group": 0,
+      "sym_index": 0,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        2.0491,
+        21.5628
+      ],
+      "rot_deg": [
+        0,
+        90,
+        0
+      ],
+      "scale_m": [
+        1.5982,
+        0.5,
+        2.8656
+      ]
+    },
+    {
+      "part_id": "cfp-000048",
+      "stage": 1,
+      "parent": 2,
+      "attach": 3,
+      "sym_group": 0,
+      "sym_index": 1,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        2.0491,
+        0,
+        21.5628
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        1.5982,
+        0.5,
+        2.8656
+      ]
+    },
+    {
+      "part_id": "cfp-000048",
+      "stage": 1,
+      "parent": 2,
+      "attach": 3,
+      "sym_group": 0,
+      "sym_index": 2,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        -2.0491,
+        21.5628
+      ],
+      "rot_deg": [
+        0,
+        -90,
+        0
+      ],
+      "scale_m": [
+        1.5982,
+        0.5,
+        2.8656
+      ]
+    },
+    {
+      "part_id": "cfp-000048",
+      "stage": 1,
+      "parent": 2,
+      "attach": 3,
+      "sym_group": 0,
+      "sym_index": 3,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        -2.0491,
+        0,
+        21.5628
+      ],
+      "rot_deg": [
+        0,
+        180,
+        0
+      ],
+      "scale_m": [
+        1.5982,
+        0.5,
+        2.8656
+      ]
+    },
+    {
+      "part_id": "cfp-000049",
+      "stage": 1,
+      "parent": 2,
+      "attach": 3,
+      "sym_group": 1,
+      "sym_index": 0,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        1.386,
+        0,
+        28.1
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        0.3125,
+        0.5017,
+        0.5017
+      ]
+    },
+    {
+      "part_id": "cfp-000049",
+      "stage": 1,
+      "parent": 2,
+      "attach": 3,
+      "sym_group": 1,
+      "sym_index": 1,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        1.386,
+        28.1
+      ],
+      "rot_deg": [
+        0,
+        90,
+        0
+      ],
+      "scale_m": [
+        0.3125,
+        0.5017,
+        0.5017
+      ]
+    },
+    {
+      "part_id": "cfp-000049",
+      "stage": 1,
+      "parent": 2,
+      "attach": 3,
+      "sym_group": 1,
+      "sym_index": 2,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        -1.386,
+        0,
+        28.1
+      ],
+      "rot_deg": [
+        0,
+        180,
+        0
+      ],
+      "scale_m": [
+        0.3125,
+        0.5017,
+        0.5017
+      ]
+    },
+    {
+      "part_id": "cfp-000049",
+      "stage": 1,
+      "parent": 2,
+      "attach": 3,
+      "sym_group": 1,
+      "sym_index": 3,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        -1.386,
+        28.1
+      ],
+      "rot_deg": [
+        0,
+        -90,
+        0
+      ],
+      "scale_m": [
+        0.3125,
+        0.5017,
+        0.5017
+      ]
+    },
+    {
+      "part_id": "decoupler_m",
+      "stage": 0,
+      "parent": 2,
+      "attach": 2,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        22.625
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        0.45
+      ]
+    },
+    {
+      "part_id": "cfp-000004",
+      "stage": 0,
+      "parent": 13,
+      "attach": 2,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        21.8
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        1.2
+      ]
+    },
+    {
+      "part_id": "cfp-000006",
+      "stage": 0,
+      "parent": 14,
+      "attach": 3,
+      "sym_group": 2,
+      "sym_index": 0,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        1.4416,
+        1.4416,
+        21.8
+      ],
+      "rot_deg": [
+        0,
+        -45,
+        0
+      ],
+      "scale_m": [
+        0.318,
+        1.5775,
+        1.115
+      ]
+    },
+    {
+      "part_id": "cfp-000006",
+      "stage": 0,
+      "parent": 14,
+      "attach": 3,
+      "sym_group": 2,
+      "sym_index": 1,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        -1.4416,
+        1.4416,
+        21.8
+      ],
+      "rot_deg": [
+        0,
+        45,
+        0
+      ],
+      "scale_m": [
+        0.318,
+        1.5775,
+        1.115
+      ]
+    },
+    {
+      "part_id": "cfp-000006",
+      "stage": 0,
+      "parent": 14,
+      "attach": 3,
+      "sym_group": 2,
+      "sym_index": 2,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        1.4416,
+        -1.4416,
+        21.8
+      ],
+      "rot_deg": [
+        0,
+        -135,
+        0
+      ],
+      "scale_m": [
+        0.318,
+        1.5775,
+        1.115
+      ]
+    },
+    {
+      "part_id": "cfp-000006",
+      "stage": 0,
+      "parent": 14,
+      "attach": 3,
+      "sym_group": 2,
+      "sym_index": 3,
+      "sym_count": 4,
+      "sym_mode": 0,
+      "loc_m": [
+        -1.4416,
+        -1.4416,
+        21.8
+      ],
+      "rot_deg": [
+        0,
+        135,
+        0
+      ],
+      "scale_m": [
+        0.318,
+        1.5775,
+        1.115
+      ]
+    },
+    {
+      "part_id": "tank_m",
+      "stage": 0,
+      "parent": 14,
+      "attach": 2,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        18.2
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        6.0
+      ]
+    },
+    {
+      "part_id": "tank_m",
+      "stage": 0,
+      "parent": 19,
+      "attach": 2,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        12.2
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        6.0
+      ]
+    },
+    {
+      "part_id": "tank_m",
+      "stage": 0,
+      "parent": 20,
+      "attach": 2,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        6.2
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        6.0
+      ]
+    },
+    {
+      "part_id": "cfp-000005",
+      "stage": 0,
+      "parent": 21,
+      "attach": 2,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        2.75
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        0.9
+      ]
+    },
+    {
+      "part_id": "engine_mainsail",
+      "stage": 0,
+      "parent": 21,
+      "attach": 2,
+      "sym_group": -1,
+      "sym_index": 0,
+      "sym_count": 1,
+      "sym_mode": 0,
+      "loc_m": [
+        0,
+        0,
+        1.4
+      ],
+      "rot_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale_m": [
+        2.5,
+        2.5,
+        3.6
+      ]
+    }
+  ]
+}

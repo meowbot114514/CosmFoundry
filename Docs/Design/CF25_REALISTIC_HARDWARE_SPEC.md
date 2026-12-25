@@ -3,7 +3,8 @@
 > 状态：M1 规格与参考矩阵已建立；`decoupler_m`、`engine_forge`、`pod_mk2`、`tank_m`、`fairing_m`、`nose_cone_l` 首版真实化模型已产出到 `Art/CF25R/`  
 > 隔离分支：`art/cf25-real-1224`（从 CF25 参考分支 `art/cf25-parts-1224` 分出）  
 > 身份与命名规范：分支 `design/part-identity-1224` 中的 [PART_IDENTITY_AND_NAMING.md](../../Modules/03_PartSystem/PART_IDENTITY_AND_NAMING.md)  
-> 现有参考资产：`Art/CF25/` 保持不动；新模型先进入 `Art/CF25R/`，不导入 `Content/`，不改 C++。
+> 现有参考资产：`Art/CF25/` 保持不动；`Art/CF25R/` 源模型继续保留可编辑文件。
+> 接入更新（2026-12-25）：`cfp-000002`/`000004`/`000005`/`000006`/`000048`/`000049` 已转 `active` 并导入 `/Game/CF25`，由 [CF25R Pathfinder 验证](../../Verification/CF25R_PATHFINDER_2026-12-25.md) 接入目录与整机；其余预留件仍未导入。
 
 ## 1. 已确认决策
 

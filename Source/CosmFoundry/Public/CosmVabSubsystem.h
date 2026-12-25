@@ -15,6 +15,7 @@ class ADirectionalLight;
 class AVessel;
 class UPartDefinition;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UStaticMeshComponent;
 class UInstancedStaticMeshComponent;
 class USceneComponent;
@@ -29,6 +30,10 @@ struct FCosmVabPreviewBatch
 
 	UPROPERTY()
 	TObjectPtr<UInstancedStaticMeshComponent> Mesh;
+
+	/** Optional authored slot-0 material (multi-material hero meshes keep their other slots). */
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> MaterialOverride;
 
 	FLinearColor Color;
 	uint8 Style = 0;

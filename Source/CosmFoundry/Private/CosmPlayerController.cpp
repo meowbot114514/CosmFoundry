@@ -382,6 +382,22 @@ void ACosmPlayerController::BeginPlay()
 			}),
 			8.0f, false);
 	}
+	// QA/manual entry: -CosmStockCraft=cosmfoundry.base:cf25_pathfinder opens
+	// the VAB with a named stock catalog craft once the vessel and HUD exist.
+	FString StartupStockCraft;
+	if (World && Start == CosmSessionStart::EMode::FreeFlight
+		&& FParse::Value(FCommandLine::Get(), TEXT("CosmStockCraft="), StartupStockCraft)
+		&& !StartupStockCraft.IsEmpty())
+	{
+		FTimerHandle StockCraftHandle;
+		World->GetTimerManager().SetTimer(
+			StockCraftHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this, StartupStockCraft]()
+			{
+				CosmLoadModCraft(StartupStockCraft);
+			}),
+			8.0f, false);
+	}
 	float StageAfterSec = 0.0f;
 	if (World && Start == CosmSessionStart::EMode::FreeFlight && FParse::Value(
 		FCommandLine::Get(), TEXT("CosmStageAfter="), StageAfterSec)

@@ -1069,6 +1069,16 @@ TSharedRef<SWidget> SCosmVabScreen::BuildTopBar()
 						}
 					}, FLinearColor(0.08f, 0.22f, 0.34f, 1.0f), 9)
 				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f)
+				[
+					MakeButton(TEXT("CF25R"), [this]()
+					{
+						if (Vab)
+						{
+							Vab->LoadCatalogCraft(FName(TEXT("cosmfoundry.base:cf25_pathfinder")));
+						}
+					}, FLinearColor(0.10f, 0.26f, 0.20f, 1.0f), 9)
+				]
 				+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(8.0f, 0.0f)
 				[
 					SNew(SBox)
