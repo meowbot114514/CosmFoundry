@@ -49,6 +49,21 @@ namespace CosmVesselVisuals
 	};
 
 	COSMVESSEL_API UStaticMesh* LoadShapeMesh(ECosmPartShape Shape);
+	/**
+	 * Fairing kit meshes generated at runtime (cached, transient). Interface
+	 * rings are hollow anchor rings; section meshes contain all petals of the
+	 * configured count; petal meshes are single released pieces.
+	 */
+	COSMVESSEL_API UStaticMesh* GetFairingRingMesh();
+	COSMVESSEL_API UStaticMesh* GetFairingSectionMesh(ECosmFairingPartRole Role, int32 Petals);
+	COSMVESSEL_API UStaticMesh* GetFairingPetalMesh(ECosmFairingPartRole Role, int32 Petals);
+	/** Base mesh for any placed part, including configurable fairing kit parts. */
+	COSMVESSEL_API UStaticMesh* GetPartBaseMesh(
+		const UPartDefinition& Part, const FCosmFairingConfig* FairingConfig = nullptr);
+	/** Fairing layer composition (ring + legacy shroud, or a full petal-count section). */
+	COSMVESSEL_API void ComposeFairingLayers(
+		const UPartDefinition& Part, const FTransform& InstanceTransform,
+		const FCosmFairingConfig* FairingConfig, TArray<FLayer>& OutLayers);
 	/** Map a legacy EStyle to the ART_DIRECTION token/material id. */
 	COSMVESSEL_API FCosmStyleSpec GetStyleSpec(EStyle Style);
 	/** Query a palette/signal/world token from ART_DIRECTION.md. */
@@ -68,7 +83,8 @@ namespace CosmVesselVisuals
 	COSMVESSEL_API void ComposePartLayers(
 		const UPartDefinition& Part,
 		const FTransform& InstanceTransform,
-		TArray<FLayer>& OutLayers);
+		TArray<FLayer>& OutLayers,
+		const FCosmFairingConfig* FairingConfig = nullptr);
 	COSMVESSEL_API UMaterialInterface* GetStyleTemplate(EStyle Style, bool bForInstancing = false);
 	COSMVESSEL_API UMaterialInstanceDynamic* CreateStyleMaterial(
 		UObject* Outer, EStyle Style, const FLinearColor& Color, bool bForInstancing = false);

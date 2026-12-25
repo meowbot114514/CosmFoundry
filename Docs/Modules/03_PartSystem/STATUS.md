@@ -12,7 +12,8 @@
 - 旧档兼容：schema ≤ 6 的零件快照仍以 flat 字段（`dryMassKg`/`meshScaleM`/`shape`/`tint`/`wingAreaM2`/`liftCoefficient`）保存，读档按 transient 字段导入后由 `MigrateLegacyConfig()` 迁移到新配置；新快照写 `Visual`/`Physics` 与 `bConfigMigrated`，不会再次迁移。
 - 接地间隙改由物理碰撞代理计算（`CosmVesselAssembler::ComputeGroundContactClearanceM`），不再取决于渲染网格。
 - `FCosmAttachNode` 顶/底/径向挂点数据。
-- `CosmVesselPartCatalog` 代码目录：82 个历史库存件 + 6 个已激活 opaque `cfp-*` CF25R 件（`cfp-000002/000004/000005/000006/000048/000049`）；W1 清单见 [ROSTER 4.2](ROSTER.md)，验收见 `CosmFoundry.Part.W1Catalog`。
+- `CosmVesselPartCatalog` 代码目录：**94 个零件 ID** = 82 个历史库存件 + 6 个已激活 opaque `cfp-*` CF25R 件（`cfp-000002/000004/000005/000006/000048/000049`）+ 6 个 2026-12-25 整流罩套件新增的筒段/头锥（`cfp-000042…000047`，3 个尺寸 × Barrel/Nose）；旧 `fairing_s/m/xl` 改为接口环。整流罩改为「接口环 + 沿 +Z 堆叠 Barrel/Nose 段」的游戏内搭建，点击任意段弹出 FAIRING DESIGNER 设置 2/3/4/6 瓣并同步整条堆叠；抛罩时筒段/头锥按瓣数分解为碎片，接口环保留。旧 craft/存档自动补 2 瓣隐式默认罩。W1 清单见 [ROSTER 4.2](ROSTER.md)，验收见 `CosmFoundry.Part.W1Catalog`。设计见 [FAIRING_KIT](../../Design/FAIRING_KIT.md)。
+- 整流罩兼容：旧 `fairing_*` ID 永久保留为接口环；新增不透明 ID `cfp-000042…000047` 已在 `part_identity_registry.json` 登记为 active（当前 131 identities = 82 active legacy + 12 active opaque catalog parts + 37 reserved opaque parts）。`FCosmFairingConfig` 随 VAB 实例、`BuildDefinition` 快照、craft JSON 和世界存档（schema 6 可选字段）传递。
 - `FCosmAntennaSpec` 天线频段/功率/增益/带宽/中继/距离；4 种信号部件。
 - `bFairing` 独立标记；整流罩与降落伞作为释放事件进入 VAB 释放序列。
 - `FCosmVesselPartInstance` 零件实例（定义 + 变换 + stage）。

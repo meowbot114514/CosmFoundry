@@ -40,6 +40,7 @@ Saved/Crafts/<sanitized-craft-name>.json
 | `loc_m` | [x,y,z] | 飞船局部坐标，**米** |
 | `rot_deg` | [pitch,yaw,roll] | 角度 |
 | `scale_m` | [x,y,z] | 网格缩放 |
+| `fairing` | object | 可选；仅整流罩接口环/筒段/头锥写入：`{ "version": 1, "petals": 2|3|4|6, "legacy_shroud": bool }`。缺省时旧文件按 `version=0` 迁移为旧整罩兼容模式（见 [FAIRING_KIT](Design/FAIRING_KIT.md)）；接口环的旧 `scale_m` 会收缩到新环尺寸且底面不变 |
 
 ### 内容包中的飞控硬件
 
@@ -82,7 +83,7 @@ Saved/Crafts/<sanitized-craft-name>.json
 | `Vessels[].Systems` | 各船的电量（EC）、开伞状态、首次接地和结构失效状态。旧配方按在船电气部件初始化；旧档缺省为未开伞。 |
 | `BaseVesselId`、`BaseStage`、`LaunchSiteDir` | 停放船 GUID、基地流程和行星局部单位方向。新存档在恢复天体后重建机库。 |
 | `Career` | 任务阶段、船员归属、基地与勘测地块、科研回传进度、制造和运输凭据。只引用稳定 ID，库存和人口仍以殖民地记录为准。 |
-| `Vessels[].Parts` | 部件定义 ID、分级和飞船局部变换。原版程序生成零件携带重建所需的数据，Mod 零件由内容目录解析。 |
+| `Vessels[].Parts` | 部件定义 ID、分级和飞船局部变换，以及可选整流罩配置 `Fairing`（`Version`/`Petals`/`bLegacyShroud`）。原版程序生成零件携带重建所需的数据，Mod 零件由内容目录解析。 |
 | `FlightPrograms` | 按飞船 GUID 记录节点队列、点火进度、发动机速度增量基准、转移路线和飞行操纵。脚本保存源码、步骤和宇宙时截止值。RCS 保存船体局部指令、平衡开关、剩余脉冲秒数和总开关（旧档缺省开启）。每条记录以内嵌天体名称表绑定参考系。 |
 | `FlightLogs` | 按飞船 GUID 保存滚动记录、最老样本的索引和录制开关。每个样本带飞船状态历元、参考天体名及天体惯性系下的位置和速度。 |
 | `DockingJoints` | 保存两艘船的 GUID、各自端口在装配中的索引和从船相对主船的刚性位姿（平移为米）。读档在改变世界之前验证双方船体、端口规格、所处参考系和闭合几何。旧档缺省为空。 |
@@ -103,6 +104,7 @@ Saved/Crafts/<sanitized-craft-name>.json
 - 旧殖民地缺少岗位规则标记和人口时，读档后继续沿用原有生产速率。首次明确设置人口或接纳居民时启用用工规则，并保存在后续世界存档中。经济步数超过单帧预算时，未结算的宇宙时长也保存在存档内。
 - Schema 4 及更早的存档没有地块状态：读档按建筑锚点方向查地块，并自动建立/并入殖民地，建筑随后获得 `TileId`。
 - 旧地表存档按原天体及地块切平面还原位置和速度，转换成天体相对状态后走舰队恢复流程。停泊飞船依照当前位置的 PQS 高度和船体离地间隙重新接地。旧地块独有的侵蚀、植被和水面不再生成，迁移后的地貌和离地高度可能不同。原存档在主动保存前保持不变。
+- 整流罩配置为 schema 6 的向后兼容可选字段，不提升 `CurrentSchema`。旧档或旧 craft 中缺少 `Fairing`/`fairing` 的 `fairing_s/m/xl` 会迁移为接口环 + 2 瓣隐式默认罩（外形和总质量沿用旧整罩），并保持原底面位置；旧档内嵌的全高整流罩零件定义由当前目录的接口环定义替换。抛罩后接口环保留在船上，筒段/头锥按瓣数分解为碎片。含新增筒段/头锥 ID（`cfp-000042…47`）的新档不能被旧构建加载（旧构建按未知部件拒绝）。
 - 缺包或引用失效会报告具体 ID，保留原世界和磁盘存档。
 - 保存将数据写入同目录的临时文件，序列化成功后替换目标槽。世界坐标和飞行状态使用双精度米、米每秒与宇宙秒。零件局部变换沿用 UE 的 `FTransform`。
 
@@ -129,8 +131,8 @@ CosmSaveList
 
 - 当前快照写 `Visual`、`Physics` 与 `bConfigMigrated`；飞行数据只从 `Physics` 读取，外观只从 `Visual` 读取。
 - schema ≤ 6 的快照只有 flat 字段 `dryMassKg`、`meshScaleM`、`shape`、`tint`、`wingAreaM2`、`liftCoefficient`。读档以不跳过 transient 的方式导入这些兼容字段，再调用 `MigrateLegacyConfig()` 写入 `Visual`/`Physics`。
-- 已迁移的快照（`bConfigMigrated = true`）不会二次迁移；字段缺失即视为旧快照。
-- VAB craft JSON 不变：仍只存 `part_id`、`loc_m`/`rot_deg`/`scale_m` 与分级，零件数值由目录或基础零件解析。
+- 已迁移的快照（`bConfigMigrated = true`）不会二次迁移；字段缺失即视为旧快照。读档若发现旧快照是旧版全高整流罩（`bFairing=true` 且无 `FairingRole`），改用当前目录接口环定义，并按 `MigrateLegacyRing()` 保留旧底面、记录隐式默认罩。
+- VAB craft JSON 仍以目录/基础零件解析数值，但新增了整流罩可选的 `fairing` 配置对象（见 §1）；`loc_m`/`rot_deg`/`scale_m` 与分级字段不变。
 
 ## 3. 生成缓存不是存档
 

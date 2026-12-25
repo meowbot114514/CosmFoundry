@@ -11,6 +11,7 @@
 #include "CosmVabPawn.h"
 #include "CosmVabScreen.h"
 #include "CosmVabGraph.h"
+#include "CosmFairing.h"
 #include "CosmStructure.h"
 #include "HAL/IConsoleManager.h"
 #include "CosmPlayerController.h"
@@ -340,6 +341,7 @@ bool UCosmVabSubsystem::EnterVab(ACosmPlayerController* InPC)
 	{
 		return true;
 	}
+	CloseFairingDesigner();
 	UWorld* World = GetWorld();
 	AVessel* Vessel = InPC ? Cast<AVessel>(InPC->GetPawn()) : nullptr;
 	if (!World || !InPC || !Vessel)
@@ -643,6 +645,7 @@ void UCosmVabSubsystem::ExitVab(bool bApplyCraft)
 	}
 	bKeepHangarOnLaunch = false;
 
+	CloseFairingDesigner();
 	SelectedIndex = INDEX_NONE;
 	HoveredIndex = INDEX_NONE;
 	PendingPartId = NAME_None;
@@ -1436,12 +1439,21 @@ bool UCosmVabSubsystem::GetBasePadWorld(
 
 UPartDefinition* UCosmVabSubsystem::CreateCatalogPart(FName PartId)
 {
-	const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this);
-	return Content ? Content->ResolvePart(PartId) : nullptr;
+	if (const UCosmContentCatalog* Content = UCosmContentCatalog::Get(*this))
+	{
+		if (UPartDefinition* Part = Content->ResolvePart(PartId))
+		{
+			return Part;
+		}
+	}
+	// Bare automation worlds and catalog snapshots may have no content catalog
+	// subsystem; the stock code catalog still resolves the permanent part IDs.
+	return CosmPartCatalog::CreatePart(this, PartId);
 }
 
 void UCosmVabSubsystem::BuildDefaultCraft()
 {
+	CloseFairingDesigner();
 	FCosmVabConfig Config;
 	Config.CraftName = TEXT("Foundry Launch Vehicle");
 	Config.StageCount = 3;
@@ -1501,6 +1513,7 @@ void UCosmVabSubsystem::BuildDefaultCraft()
 void UCosmVabSubsystem::NewEmptyCraft()
 {
 	PushUndo();
+	CloseFairingDesigner();
 	Parts.Reset();
 	SelectedIndex = INDEX_NONE;
 	HoveredIndex = INDEX_NONE;
@@ -1531,6 +1544,8 @@ void UCosmVabSubsystem::RebuildFromDefinition(
 		P.ParentAttach = ECosmVabAttach::Root;
 		P.ReleaseOrder = INDEX_NONE;
 		P.ActionStage = INDEX_NONE;
+		P.Fairing = Inst.Fairing;
+		CosmFairing::MigrateLegacyRing(P.Fairing, *P.Part, P.Transform);
 	}
 
 	if (CosmStructure::HasLinks(Definition))
@@ -1744,6 +1759,20 @@ void UCosmVabSubsystem::AddPart(
 	{
 		return;
 	}
+	// Sections inherit the petal count of the fairing stack they are attached to.
+	bool bHasParentConfig = false;
+	FCosmFairingConfig ParentConfig;
+	for (int32 Ancestor = Parent; Parts.IsValidIndex(Ancestor); Ancestor = Parts[Ancestor].Parent)
+	{
+		if (CosmFairing::IsFairingPart(Parts[Ancestor].Part))
+		{
+			ParentConfig = Parts[Ancestor].Fairing;
+			bHasParentConfig = true;
+			break;
+		}
+	}
+	FCosmFairingConfig NewConfig = CosmFairing::DefaultConfigForPart(
+		*Part, bHasParentConfig ? &ParentConfig : nullptr);
 	FCosmVabPart& P = Parts.AddDefaulted_GetRef();
 	P.Links.InstanceId = FGuid::NewGuid();
 	P.PartId = Part->PartId;
@@ -1758,6 +1787,7 @@ void UCosmVabSubsystem::AddPart(
 	P.SymmetryMode = InSymmetryMode;
 	P.ReleaseOrder = INDEX_NONE;
 	P.ActionStage = INDEX_NONE;
+	P.Fairing = NewConfig;
 }
 
 void UCosmVabSubsystem::AttachPending(ECosmVabAttach Side)
@@ -2488,11 +2518,7 @@ void UCosmVabSubsystem::BeginCatalogDrag()
 		*PressPartId.ToString());
 
 	USceneComponent* CraftRoot = Hangar->GetCraftRoot();
-	UStaticMesh* Mesh = DragPart->Visual.Mesh.LoadSynchronous();
-	if (!Mesh)
-	{
-		Mesh = CosmVesselVisuals::LoadShapeMesh(DragPart->Visual.Shape);
-	}
+	UStaticMesh* Mesh = CosmVesselVisuals::GetPartBaseMesh(*DragPart, nullptr);
 	if (!CraftRoot || !Mesh)
 	{
 		return;
@@ -2671,6 +2697,12 @@ void UCosmVabSubsystem::UpdateInteraction()
 	{
 		Interaction = ECosmVabInteraction::Idle;
 		InteractionHint.Reset();
+		// A plain click (not a drag) on any fairing kit part opens the petal designer.
+		if (Parts.IsValidIndex(SelectedIndex) && Parts[SelectedIndex].Part
+			&& CosmFairing::IsFairingPart(Parts[SelectedIndex].Part))
+		{
+			OpenFairingDesigner(SelectedIndex);
+		}
 	}
 }
 
@@ -3544,6 +3576,7 @@ void UCosmVabSubsystem::Undo()
 	}
 	RedoStack.Add(Parts);
 	Parts = UndoStack.Pop();
+	CloseFairingDesigner();
 	SelectedIndex = INDEX_NONE;
 	RefreshCraft();
 	Notify(TEXT("Undo"));
@@ -3557,6 +3590,7 @@ void UCosmVabSubsystem::Redo()
 	}
 	UndoStack.Add(Parts);
 	Parts = RedoStack.Pop();
+	CloseFairingDesigner();
 	SelectedIndex = INDEX_NONE;
 	RefreshCraft();
 	Notify(TEXT("Redo"));
@@ -3564,11 +3598,312 @@ void UCosmVabSubsystem::Redo()
 
 void UCosmVabSubsystem::RefreshCraft()
 {
+	NormalizeFairingAssemblies();
 	UpdateConnectivity();
 	RebuildPreview();
 	RebuildDetailPreview();
 	RecomputeStats();
 	UpdateVisualHighlights();
+}
+
+void UCosmVabSubsystem::CollectFairingAssembly(int32 StartIndex, TArray<int32>& OutIndices) const
+{
+	OutIndices.Reset();
+	if (!Parts.IsValidIndex(StartIndex) || !CosmFairing::IsFairingPart(Parts[StartIndex].Part))
+	{
+		return;
+	}
+	TArray<int32> Queue;
+	TSet<int32> Seen;
+	Queue.Add(StartIndex);
+	Seen.Add(StartIndex);
+	for (int32 Head = 0; Head < Queue.Num(); ++Head)
+	{
+		const int32 Current = Queue[Head];
+		OutIndices.Add(Current);
+		auto TryAdd = [&](int32 Next)
+		{
+			if (Parts.IsValidIndex(Next) && !Seen.Contains(Next)
+				&& CosmFairing::IsFairingPart(Parts[Next].Part))
+			{
+				Seen.Add(Next);
+				Queue.Add(Next);
+			}
+		};
+		if (Parts[Current].Parent != INDEX_NONE)
+		{
+			TryAdd(Parts[Current].Parent);
+		}
+		for (int32 I = 0; I < Parts.Num(); ++I)
+		{
+			if (Parts[I].Parent == Current)
+			{
+				TryAdd(I);
+			}
+		}
+	}
+}
+
+void UCosmVabSubsystem::NormalizeFairingAssemblies()
+{
+	TArray<bool> Done;
+	Done.Init(false, Parts.Num());
+	for (int32 I = 0; I < Parts.Num(); ++I)
+	{
+		if (Done[I] || !CosmFairing::IsFairingPart(Parts[I].Part))
+		{
+			continue;
+		}
+		TArray<int32> Assembly;
+		CollectFairingAssembly(I, Assembly);
+		int32 Canonical = INDEX_NONE;
+		bool bHasSection = false;
+		for (const int32 Index : Assembly)
+		{
+			Done[Index] = true;
+			if (Canonical == INDEX_NONE && CosmFairing::IsRing(Parts[Index].Part))
+			{
+				Canonical = Index;
+			}
+			if (CosmFairing::IsSection(Parts[Index].Part))
+			{
+				bHasSection = true;
+			}
+		}
+		if (Canonical == INDEX_NONE && !Assembly.IsEmpty())
+		{
+			Canonical = Assembly[0];
+		}
+		if (!Parts.IsValidIndex(Canonical))
+		{
+			continue;
+		}
+		const int32 Petals = CosmFairing::NormalizePetals(Parts[Canonical].Fairing.Petals);
+		for (const int32 Index : Assembly)
+		{
+			FCosmFairingConfig& Config = Parts[Index].Fairing;
+			const bool bWasUnversioned = Config.Version == 0;
+			Config.Version = 1;
+			Config.Petals = Petals;
+			if (CosmFairing::IsRing(Parts[Index].Part))
+			{
+				if (bHasSection)
+				{
+					Config.bLegacyShroud = false;
+				}
+				else if (bWasUnversioned || Config.bLegacyShroud)
+				{
+					Config.bLegacyShroud = true;
+				}
+			}
+			else
+			{
+				Config.bLegacyShroud = false;
+			}
+		}
+	}
+}
+
+bool UCosmVabSubsystem::IsSelectedFairing() const
+{
+	return Parts.IsValidIndex(SelectedIndex) && Parts[SelectedIndex].Part
+		&& CosmFairing::IsFairingPart(Parts[SelectedIndex].Part);
+}
+
+void UCosmVabSubsystem::OpenFairingDesignerForSelected()
+{
+	OpenFairingDesigner(SelectedIndex);
+}
+
+void UCosmVabSubsystem::OpenFairingDesigner(int32 PartIndex)
+{
+	if (!Parts.IsValidIndex(PartIndex) || !Parts[PartIndex].Part
+		|| !CosmFairing::IsFairingPart(Parts[PartIndex].Part))
+	{
+		return;
+	}
+	SelectedIndex = PartIndex;
+	FairingDesignerPartIndex = PartIndex;
+	bFairingDesignerOpen = true;
+}
+
+void UCosmVabSubsystem::CloseFairingDesigner()
+{
+	bFairingDesignerOpen = false;
+	FairingDesignerPartIndex = INDEX_NONE;
+}
+
+int32 UCosmVabSubsystem::GetFairingDesignerPetals() const
+{
+	if (!Parts.IsValidIndex(FairingDesignerPartIndex) || !Parts[FairingDesignerPartIndex].Part)
+	{
+		return 2;
+	}
+	return CosmFairing::NormalizePetals(Parts[FairingDesignerPartIndex].Fairing.Petals);
+}
+
+bool UCosmVabSubsystem::SetFairingDesignerPetals(int32 Petals)
+{
+	if (!Parts.IsValidIndex(FairingDesignerPartIndex)
+		|| !CosmFairing::IsFairingPart(Parts[FairingDesignerPartIndex].Part))
+	{
+		return false;
+	}
+	const int32 NewPetals = CosmFairing::NormalizePetals(Petals);
+	TArray<int32> Assembly;
+	CollectFairingAssembly(FairingDesignerPartIndex, Assembly);
+	if (Assembly.IsEmpty())
+	{
+		return false;
+	}
+	bool bHasSection = false;
+	bool bChanged = false;
+	for (const int32 Index : Assembly)
+	{
+		bHasSection |= CosmFairing::IsSection(Parts[Index].Part);
+		bChanged |= Parts[Index].Fairing.Petals != NewPetals;
+	}
+	if (!bChanged)
+	{
+		return true;
+	}
+	PushUndo();
+	for (const int32 Index : Assembly)
+	{
+		FCosmFairingConfig& Config = Parts[Index].Fairing;
+		Config.Version = 1;
+		Config.Petals = NewPetals;
+		if (CosmFairing::IsRing(Parts[Index].Part))
+		{
+			if (bHasSection)
+			{
+				Config.bLegacyShroud = false;
+			}
+		}
+		else
+		{
+			Config.bLegacyShroud = false;
+		}
+	}
+	RefreshCraft();
+	Notify(FString::Printf(TEXT("Fairing stack set to %d petals"), NewPetals));
+	return true;
+}
+
+FString UCosmVabSubsystem::GetFairingDesignerTitle() const
+{
+	if (!Parts.IsValidIndex(FairingDesignerPartIndex) || !Parts[FairingDesignerPartIndex].Part)
+	{
+		return TEXT("Fairing part is no longer available.");
+	}
+	TArray<int32> Assembly;
+	CollectFairingAssembly(FairingDesignerPartIndex, Assembly);
+	int32 RingIndex = INDEX_NONE;
+	for (const int32 Index : Assembly)
+	{
+		if (CosmFairing::IsRing(Parts[Index].Part)) { RingIndex = Index; break; }
+	}
+	const FCosmVabPart& Ref = Parts[RingIndex != INDEX_NONE ? RingIndex : FairingDesignerPartIndex];
+	return FString::Printf(TEXT("%s  /  %s"),
+		*Ref.Part->DisplayName.ToString(),
+		RingIndex != INDEX_NONE ? TEXT("interface ring + stacked shroud") : TEXT("shroud section"));
+}
+
+FString UCosmVabSubsystem::GetFairingDesignerSummary() const
+{
+	if (!Parts.IsValidIndex(FairingDesignerPartIndex) || !Parts[FairingDesignerPartIndex].Part)
+	{
+		return TEXT("Fairing part is no longer available.");
+	}
+	TArray<int32> Assembly;
+	CollectFairingAssembly(FairingDesignerPartIndex, Assembly);
+	int32 RingIndex = INDEX_NONE;
+	int32 Barrels = 0;
+	int32 Noses = 0;
+	double RingHeightM = 0.0;
+	double RingMassKg = 0.0;
+	double BarrelHeightM = 0.0;
+	double NoseHeightM = 0.0;
+	double SectionMassKg = 0.0;
+	double FirstDiameterM = 0.0;
+	bool bMixedDiameters = false;
+	bool bLegacy = false;
+	for (const int32 Index : Assembly)
+	{
+		const FCosmVabPart& P = Parts[Index];
+		if (!P.Part) { continue; }
+		const double DiameterM = P.Part->Physics.SizeM.X;
+		if (FirstDiameterM <= 0.0) { FirstDiameterM = DiameterM; }
+		else if (FMath::Abs(DiameterM - FirstDiameterM) > 0.01) { bMixedDiameters = true; }
+		if (CosmFairing::IsRing(P.Part))
+		{
+			if (RingIndex == INDEX_NONE) { RingIndex = Index; }
+			RingHeightM += P.Part->Physics.SizeM.Z;
+			RingMassKg += P.Part->Physics.DryMassKg;
+			bLegacy |= CosmFairing::IsLegacyShroudActive(P.Part, P.Fairing);
+		}
+		else if (CosmFairing::IsBarrel(P.Part))
+		{
+			++Barrels;
+			BarrelHeightM += P.Part->Physics.SizeM.Z;
+			SectionMassKg += P.Part->Physics.DryMassKg;
+		}
+		else if (CosmFairing::IsNose(P.Part))
+		{
+			++Noses;
+			NoseHeightM += P.Part->Physics.SizeM.Z;
+			SectionMassKg += P.Part->Physics.DryMassKg;
+		}
+	}
+	const int32 Sections = Barrels + Noses;
+	const int32 Petals = CosmFairing::NormalizePetals(
+		Parts[FairingDesignerPartIndex].Fairing.Petals);
+	FString Text;
+	if (Sections > 0)
+	{
+		const double SectionHeightM = BarrelHeightM + NoseHeightM;
+		Text = FString::Printf(
+			TEXT("Stacked above the ring: %d barrel, %d nose cone\n")
+			TEXT("Shroud height %.2f m  (ring %.2f m + sections %.2f m)\n")
+			TEXT("Shroud mass %.0f kg  (sections %.0f kg + ring %.0f kg)\n")
+			TEXT("Jettison: %d section(s) x %d petals = %d debris pieces; the interface ring stays"),
+			Barrels, Noses, RingHeightM + SectionHeightM, RingHeightM, SectionHeightM,
+			SectionMassKg + RingMassKg, SectionMassKg, RingMassKg,
+			Sections, Petals, Sections * Petals);
+		if (RingIndex == INDEX_NONE)
+		{
+			Text = FString::Printf(
+				TEXT("No interface ring below this stack: add one to trigger jettison.\n%s"), *Text);
+		}
+	}
+	else if (bLegacy && RingIndex != INDEX_NONE)
+	{
+		float DefaultBarrelM = 0.0f;
+		float DefaultNoseM = 0.0f;
+		CosmFairing::GetLegacyShroudSectionHeightsM(
+			*Parts[RingIndex].Part, DefaultBarrelM, DefaultNoseM);
+		Text = FString::Printf(
+			TEXT("Legacy default shroud (old craft/save): 1 barrel + 1 nose cone\n")
+			TEXT("Shroud height %.2f m  (ring %.2f m + default %.2f m)\n")
+			TEXT("Jettison: 2 x %d petals = %d debris pieces; the interface ring stays\n")
+			TEXT("Attach a Barrel or Nose Cone to the ring's TOP node to replace the default shroud."),
+			RingHeightM + DefaultBarrelM + DefaultNoseM, RingHeightM,
+			DefaultBarrelM + DefaultNoseM, Petals, 2 * Petals);
+	}
+	else
+	{
+		Text = FString::Printf(
+			TEXT("No shroud sections stacked yet.\n")
+			TEXT("Ring diameter %.2f m, ring height %.2f m, ring mass %.0f kg\n")
+			TEXT("Pick a matching Barrel or Nose Cone in the catalog and attach it to the ring's TOP node (+Z).\n")
+			TEXT("New sections inherit the ring's %d-petal design."),
+			FirstDiameterM, RingHeightM, RingMassKg, Petals);
+	}
+	if (bMixedDiameters)
+	{
+		Text += TEXT("\nWARNING: this stack mixes section diameters; match the ring's diameter.");
+	}
+	return Text;
 }
 
 void UCosmVabSubsystem::ClearPreview()
@@ -3629,7 +3964,6 @@ void UCosmVabSubsystem::RebuildPreview()
 			Previous[I].MaterialOverride.Get()), I);
 	}
 	TMap<FBatchKey, int32> Current;
-	TMap<ECosmPartShape, UStaticMesh*> ShapeMeshes;
 	PartPreviewInstances.Reset(Parts.Num());
 	PartPreviewInstances.SetNum(Parts.Num());
 	for (int32 PartIndex = 0; PartIndex < Parts.Num(); ++PartIndex)
@@ -3639,16 +3973,7 @@ void UCosmVabSubsystem::RebuildPreview()
 		{
 			continue;
 		}
-		UStaticMesh* Mesh = P.Part->Visual.Mesh.LoadSynchronous();
-		if (!Mesh)
-		{
-			UStaticMesh*& Primitive = ShapeMeshes.FindOrAdd(P.Part->Visual.Shape);
-			if (!Primitive)
-			{
-				Primitive = CosmVesselVisuals::LoadShapeMesh(P.Part->Visual.Shape);
-			}
-			Mesh = Primitive;
-		}
+		UStaticMesh* Mesh = CosmVesselVisuals::GetPartBaseMesh(*P.Part, &P.Fairing);
 		if (!Mesh)
 		{
 			continue;
@@ -3791,7 +4116,7 @@ void UCosmVabSubsystem::RebuildDetailPreview()
 		{
 			continue;
 		}
-		CosmVesselVisuals::ComposePartLayers(*P.Part, P.Transform, Layers);
+		CosmVesselVisuals::ComposePartLayers(*P.Part, P.Transform, Layers, &P.Fairing);
 		for (int32 LayerIndex = 1; LayerIndex < Layers.Num(); ++LayerIndex)
 		{
 			const CosmVesselVisuals::FLayer& Layer = Layers[LayerIndex];
@@ -3982,11 +4307,7 @@ void UCosmVabSubsystem::UpdateVisualHighlights()
 			return false;
 		}
 		const UPartDefinition& Part = *Parts[Index].Part;
-		OutMesh = Part.Visual.Mesh.LoadSynchronous();
-		if (!OutMesh)
-		{
-			OutMesh = CosmVesselVisuals::LoadShapeMesh(Part.Visual.Shape);
-		}
+		OutMesh = CosmVesselVisuals::GetPartBaseMesh(Part, &Parts[Index].Fairing);
 		if (!OutMesh)
 		{
 			return false;
@@ -4384,6 +4705,7 @@ UVesselDefinition* UCosmVabSubsystem::BuildDefinition(UObject* Outer) const
 		Inst.Part = *StockPart ? *StockPart : P.Part.Get();
 		Inst.Stage = P.Stage;
 		Inst.RelTransform = P.Transform;
+		Inst.Fairing = P.Fairing;
 		Inst.Links = P.Links;
 		Inst.Links.ParentId = Parts.IsValidIndex(P.Parent) ? Parts[P.Parent].Links.InstanceId : FGuid();
 		Inst.Links.ParentAttach = static_cast<uint8>(P.ParentAttach);
@@ -4463,6 +4785,22 @@ FString UCosmVabSubsystem::GetSelectedText() const
 	{
 		LinkText += FString::Printf(TEXT("   release %d (action stage %d)"),
 			P.ReleaseOrder, P.ActionStage);
+	}
+	if (CosmFairing::IsFairingPart(P.Part))
+	{
+		if (CosmFairing::IsRing(P.Part))
+		{
+			LinkText += FString::Printf(TEXT("\nFairing ring: %d petals%s"),
+				CosmFairing::NormalizePetals(P.Fairing.Petals),
+				CosmFairing::IsLegacyShroudActive(P.Part, P.Fairing)
+					? TEXT("   legacy default shroud") : TEXT(""));
+		}
+		else
+		{
+			LinkText += FString::Printf(TEXT("\nFairing %s: %d petals (click to design)"),
+				CosmFairing::IsNose(P.Part) ? TEXT("nose") : TEXT("barrel"),
+				CosmFairing::NormalizePetals(P.Fairing.Petals));
+		}
 	}
 	return FString::Printf(
 		TEXT("#%d %s\n%s\n%.2f t dry   %.0f kg fuel\n%.0f kN   Isp %.0f s\n%.2f x %.2f x %.2f m\nstage %d   sym %s   parent %s\n%s"),
@@ -4575,6 +4913,14 @@ void UCosmVabSubsystem::SaveCraft()
 		O->SetNumberField(TEXT("sym_mode"), static_cast<int32>(P.SymmetryMode));
 		O->SetNumberField(TEXT("release_order"), P.ReleaseOrder);
 		O->SetNumberField(TEXT("action_stage"), P.ActionStage);
+		if (CosmFairing::IsFairingPart(P.Part))
+		{
+			TSharedPtr<FJsonObject> FairingObj = MakeShared<FJsonObject>();
+			FairingObj->SetNumberField(TEXT("version"), P.Fairing.Version);
+			FairingObj->SetNumberField(TEXT("petals"), P.Fairing.Petals);
+			FairingObj->SetBoolField(TEXT("legacy_shroud"), P.Fairing.bLegacyShroud);
+			O->SetObjectField(TEXT("fairing"), FairingObj);
+		}
 
 		const FVector LocM = P.Transform.GetLocation() / 100.0;
 		const FRotator Rot = P.Transform.Rotator();
@@ -4771,6 +5117,21 @@ bool UCosmVabSubsystem::LoadCraftFile(const FString& Path, bool bUseSavedName)
 		P.ActionStage = O->HasField(TEXT("action_stage"))
 			? static_cast<int32>(O->GetNumberField(TEXT("action_stage")))
 			: INDEX_NONE;
+		if (CosmFairing::IsFairingPart(P.Part))
+		{
+			const TSharedPtr<FJsonObject>* FairingObject = nullptr;
+			if (O->TryGetObjectField(TEXT("fairing"), FairingObject)
+				&& FairingObject && FairingObject->IsValid())
+			{
+				P.Fairing.Version = static_cast<int32>(
+					(*FairingObject)->GetNumberField(TEXT("version")));
+				P.Fairing.Petals = CosmFairing::NormalizePetals(static_cast<int32>(
+					(*FairingObject)->GetNumberField(TEXT("petals"))));
+				P.Fairing.bLegacyShroud = (*FairingObject)->GetBoolField(TEXT("legacy_shroud"));
+			}
+			// Old craft files stored the fairing at full shroud scale.
+			CosmFairing::MigrateLegacyRing(P.Fairing, *P.Part, P.Transform);
+		}
 	}
 
 	if (Loaded.Num() == 0)
@@ -4833,6 +5194,7 @@ bool UCosmVabSubsystem::LoadCraftFile(const FString& Path, bool bUseSavedName)
 			SetCraftName(Name);
 		}
 	}
+	CloseFairingDesigner();
 	SelectedIndex = INDEX_NONE;
 	PendingPartId = NAME_None;
 	RefreshCraft();
@@ -5733,7 +6095,7 @@ void UCosmVabSubsystem::UpdateHover()
 {
 	const int32 NewHovered = [this]() -> int32
 	{
-		if (!PC || !bInVab || bLaunching)
+		if (!PC || !bInVab || bLaunching || bFairingDesignerOpen)
 		{
 			return INDEX_NONE;
 		}
@@ -5753,7 +6115,7 @@ void UCosmVabSubsystem::UpdateHover()
 
 void UCosmVabSubsystem::HandleClick()
 {
-	if (!bInVab || bLaunching || !PC)
+	if (!bInVab || bLaunching || !PC || bFairingDesignerOpen)
 	{
 		return;
 	}

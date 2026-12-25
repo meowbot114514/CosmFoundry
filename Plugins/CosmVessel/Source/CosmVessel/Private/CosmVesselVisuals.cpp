@@ -1,5 +1,6 @@
 #include "CosmVesselVisuals.h"
 
+#include "CosmFairing.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -180,6 +181,14 @@ namespace CosmVesselVisuals
 		{
 			return GetArtColorToken(FName(Name));
 		};
+		if (CosmFairing::IsRing(&Part))
+		{
+			return Token(TEXT("Hull.Silver"));
+		}
+		if (CosmFairing::IsSection(&Part))
+		{
+			return Token(TEXT("Hull.CeramicWhite"));
+		}
 		const uint32 Hash = GetTypeHash(Part.PartId);
 		if (Part.HasEngine())
 		{
@@ -252,6 +261,14 @@ namespace CosmVesselVisuals
 
 	EStyle ResolveBaseStyle(const UPartDefinition& Part)
 	{
+		if (CosmFairing::IsRing(&Part))
+		{
+			return EStyle::Metal;
+		}
+		if (CosmFairing::IsSection(&Part))
+		{
+			return EStyle::Painted;
+		}
 		if (Part.bHeatShield)
 		{
 			return EStyle::HeatShield;
@@ -290,9 +307,18 @@ namespace CosmVesselVisuals
 	void ComposePartLayers(
 		const UPartDefinition& Part,
 		const FTransform& InstanceTransform,
-		TArray<FLayer>& OutLayers)
+		TArray<FLayer>& OutLayers,
+		const FCosmFairingConfig* FairingConfig)
 	{
 		OutLayers.Reset();
+		if (CosmFairing::IsFairingPart(&Part))
+		{
+			ComposeFairingLayers(Part, InstanceTransform, FairingConfig, OutLayers);
+			if (!OutLayers.IsEmpty())
+			{
+				return;
+			}
+		}
 		UStaticMesh* Mesh = Part.Visual.Mesh.LoadSynchronous();
 		if (!Mesh)
 		{

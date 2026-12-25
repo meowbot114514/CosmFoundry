@@ -21,6 +21,11 @@
 | PART-A13 | `CosmFoundry.Vessel.CF25RQuadRcs` | 单块 4×220 N 外倾 35° 喷口方向；四块 16 喷口 ±X/±Y/±Z 平衡平移 >200 N，三轴力矩矩阵满秩 | PASS（2026-12-25，Editor） |
 | PART-A14 | `CosmFoundry.Flight.CF25RPathfinder` | VAB 载入 24 件整机、发射台静止、4 腿/16 喷口、分离后 13 件着陆级、六向 RCS 权限与 +Z 脉冲 | PASS（2026-12-25，Game） |
 | PART-A15 | `CosmFoundry.Flight.CF25RAscentToOrbit` | 整机自动上升入轨：Pe 145.1 km、e 0.0115、Stage 1 剩油 5,085 kg、maxQ 18.9 kPa | PASS（2026-12-25，Game） |
+| PART-A16 | `CosmFoundry.Part.FairingJettison` | 2.5 m 接口环 + 筒段 + 头锥、3 瓣抛罩：6 片碎片、210 kg 段质量守恒、接口环保留、二次调用 no-op | PASS（2026-12-25，Win64 Editor） |
+| PART-A17 | `CosmFoundry.Part.FairingPetalCounts` | 2/3/4/6 瓣时每段 N 片碎片、环保留、质量守恒 | PASS（2026-12-25，Win64 Editor） |
+| PART-A18 | `CosmFoundry.Part.LegacyFairingDefault` | 无配置旧环隐式 2 瓣整罩（4 片，210 kg = 旧 320 − 环 110）、环保留；旧全高变换迁移底面不变 | PASS（2026-12-25，Win64 Editor） |
+| PART-A19 | `CosmFoundry.Part.FairingMeshGeneration` | 运行时环/筒段/头锥/单瓣网格生成、1 m 包络、瓣数缓存键 | PASS（2026-12-25，Win64 Editor） |
+| PART-A20 | `CosmFoundry.Vab.FairingDesigner` | 瓣数归一化；沿 +Z 堆叠；点击部件打开弹窗；瓣数同步整条堆叠；Vessel 定义与 craft JSON 往返；旧 craft 迁移、隐式罩替换 | PASS（2026-12-25，Win64 Editor） |
 
 运行部件回归和实际耗油场景。万件用例另记录一次阻力几何构建耗时，单位为毫秒。
 

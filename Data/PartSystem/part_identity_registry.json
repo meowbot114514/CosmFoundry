@@ -1628,6 +1628,102 @@
       "status": "active"
     },
     {
+      "part_id": "cfp-000042",
+      "id_scheme": "opaque",
+      "designation": "MB-X2-FAI-BARREL-F12-A",
+      "display_name": {
+        "en": "1.25 m Fairing Barrel",
+        "zh-Hans": "1.25 m 整流罩筒段"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "FAI",
+      "part_name": "BARREL",
+      "variant": "F12",
+      "revision": "A",
+      "status": "active"
+    },
+    {
+      "part_id": "cfp-000043",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-FAI-BARREL-F25-A",
+      "display_name": {
+        "en": "2.5 m Fairing Barrel",
+        "zh-Hans": "2.5 m 整流罩筒段"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "FAI",
+      "part_name": "BARREL",
+      "variant": "F25",
+      "revision": "A",
+      "status": "active"
+    },
+    {
+      "part_id": "cfp-000044",
+      "id_scheme": "opaque",
+      "designation": "MB-X4-FAI-BARREL-F37-A",
+      "display_name": {
+        "en": "3.75 m Fairing Barrel",
+        "zh-Hans": "3.75 m 整流罩筒段"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "FAI",
+      "part_name": "BARREL",
+      "variant": "F37",
+      "revision": "A",
+      "status": "active"
+    },
+    {
+      "part_id": "cfp-000045",
+      "id_scheme": "opaque",
+      "designation": "MB-X2-FAI-NOSE-F12-A",
+      "display_name": {
+        "en": "1.25 m Fairing Nose Cone",
+        "zh-Hans": "1.25 m 整流罩头锥"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "FAI",
+      "part_name": "NOSE",
+      "variant": "F12",
+      "revision": "A",
+      "status": "active"
+    },
+    {
+      "part_id": "cfp-000046",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-FAI-NOSE-F25-A",
+      "display_name": {
+        "en": "2.5 m Fairing Nose Cone",
+        "zh-Hans": "2.5 m 整流罩头锥"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "FAI",
+      "part_name": "NOSE",
+      "variant": "F25",
+      "revision": "A",
+      "status": "active"
+    },
+    {
+      "part_id": "cfp-000047",
+      "id_scheme": "opaque",
+      "designation": "MB-X4-FAI-NOSE-F37-A",
+      "display_name": {
+        "en": "3.75 m Fairing Nose Cone",
+        "zh-Hans": "3.75 m 整流罩头锥"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "FAI",
+      "part_name": "NOSE",
+      "variant": "F37",
+      "revision": "A",
+      "status": "active"
+    },
+    {
       "part_id": "cfp-000001",
       "id_scheme": "opaque",
       "designation": "MB-X3-SEP-FRANGIBLE-FR25-A",

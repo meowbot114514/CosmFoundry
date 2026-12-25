@@ -132,6 +132,11 @@ struct FCosmVabPart
 	UPROPERTY()
 	int32 ActionStage = INDEX_NONE;
 
+	/** Fairing petal count / legacy-shroud state for fairing kit parts. */
+	UPROPERTY()
+	FCosmFairingConfig Fairing;
+
+	/** Legacy endpoint links preserved with the editable part. */
 	UPROPERTY()
 	FCosmPartLinks Links;
 };

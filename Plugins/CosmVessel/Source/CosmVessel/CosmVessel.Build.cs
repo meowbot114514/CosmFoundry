@@ -12,6 +12,8 @@ public class CosmVessel : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"PhysicsCore",
+			"MeshDescription",
+			"StaticMeshDescription",
 			"CosmCore",
 			"CosmOrbital",
 			"CosmPlanetary"

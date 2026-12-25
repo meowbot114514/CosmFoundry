@@ -179,14 +179,41 @@ namespace
 				ECosmPartShape::Cylinder, 200.0, FVector(2.5, 2.5, 0.45),
 				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
 				false, true, false, false, 700 },
-			{ TEXT("fairing_s"), TEXT("1.25m Payload Fairing"), EPartCategory::Structure,
-				ECosmPartShape::Cone, 120.0, FVector(1.25, 1.25, 2.2),
+			// Legacy fairing IDs are interface rings of the in-game fairing kit:
+			// stack Barrel/Nose parts above the ring along +Z and pick petals.
+			{ TEXT("fairing_s"), TEXT("1.25 m Fairing Interface Ring"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 40.0, FVector(1.25, 1.25, 0.16),
 				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
-				false, false, false, false, 500, true },
-			{ TEXT("fairing_m"), TEXT("2.5m Payload Fairing"), EPartCategory::Structure,
-				ECosmPartShape::Cone, 320.0, FVector(2.5, 2.5, 3.4),
+				false, false, false, false, 160, true },
+			{ TEXT("fairing_m"), TEXT("2.5 m Fairing Interface Ring"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 110.0, FVector(2.5, 2.5, 0.20),
 				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
-				false, false, false, false, 900, true },
+				false, false, false, false, 340, true },
+			// Fairing kit section parts (opaque permanent IDs; display sizes live here).
+			{ TEXT("cfp-000042"), TEXT("1.25 m Fairing Barrel"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 45.0, FVector(1.25, 1.25, 0.95),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				false, false, false, false, 170 },
+			{ TEXT("cfp-000043"), TEXT("2.5 m Fairing Barrel"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 115.0, FVector(2.5, 2.5, 1.15),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				false, false, false, false, 300 },
+			{ TEXT("cfp-000044"), TEXT("3.75 m Fairing Barrel"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 300.0, FVector(3.75, 3.75, 1.70),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				false, false, false, false, 900 },
+			{ TEXT("cfp-000045"), TEXT("1.25 m Fairing Nose Cone"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 35.0, FVector(1.25, 1.25, 1.09),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				false, false, false, false, 170 },
+			{ TEXT("cfp-000046"), TEXT("2.5 m Fairing Nose Cone"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 95.0, FVector(2.5, 2.5, 2.05),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				false, false, false, false, 260 },
+			{ TEXT("cfp-000047"), TEXT("3.75 m Fairing Nose Cone"), EPartCategory::Structure,
+				ECosmPartShape::Cone, 280.0, FVector(3.75, 3.75, 3.04),
+				0.0, 0.0, 300.0, 0.0, 0.0, 0, 0, 0, 0, 0,
+				false, false, false, false, 780 },
 			{ TEXT("fin_basic"), TEXT("Basic Fin"), EPartCategory::Wing,
 				ECosmPartShape::Wing, 60.0, FVector(0.16, 2.2, 2.6),
 				0.0, 0.0, 300.0, 2.5, 0.2 },
@@ -317,9 +344,9 @@ namespace
 			{ TEXT("decoupler_xl"), TEXT("TD-37 Decoupler"), EPartCategory::Structure,
 				ECosmPartShape::Cylinder, 450.0, FVector(3.75, 3.75, 1.0), 0.0, 0.0, 300.0,
 				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, true, false, false, 1600 },
-			{ TEXT("fairing_xl"), TEXT("3.75 m Payload Fairing"), EPartCategory::Structure,
-				ECosmPartShape::Cone, 800.0, FVector(3.75, 3.75, 5.0), 0.0, 0.0, 300.0,
-				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 2400, true },
+			{ TEXT("fairing_xl"), TEXT("3.75 m Fairing Interface Ring"), EPartCategory::Structure,
+				ECosmPartShape::Cylinder, 220.0, FVector(3.75, 3.75, 0.26), 0.0, 0.0, 300.0,
+				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 720, true },
 			{ TEXT("radial_decoupler"), TEXT("Radial Decoupler"), EPartCategory::Structure,
 				ECosmPartShape::Cylinder, 60.0, FVector(0.4, 0.4, 1.2), 0.0, 0.0, 300.0,
 				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, true, false, false, 500 },
@@ -487,6 +514,40 @@ namespace
 	}
 }
 
+namespace
+{
+	void ConfigureFairingPart(UPartDefinition* Part, FName Id)
+	{
+		if (!Part)
+		{
+			return;
+		}
+		auto Ring = [Part](float LegacyHeightM, float LegacyMassKg)
+		{
+			Part->FairingRole = ECosmFairingPartRole::InterfaceRing;
+			Part->bFairing = true;
+			Part->FairingLegacyHeightM = LegacyHeightM;
+			Part->FairingLegacyMassKg = LegacyMassKg;
+		};
+		auto Section = [Part](ECosmFairingPartRole Role)
+		{
+			Part->FairingRole = Role;
+			Part->bFairing = false;
+		};
+		if (Id == TEXT("fairing_s")) { Ring(2.2f, 120.0f); }
+		else if (Id == TEXT("fairing_m")) { Ring(3.4f, 320.0f); }
+		else if (Id == TEXT("fairing_xl")) { Ring(5.0f, 800.0f); }
+		else if (Id == TEXT("cfp-000042") || Id == TEXT("cfp-000043") || Id == TEXT("cfp-000044"))
+		{
+			Section(ECosmFairingPartRole::Barrel);
+		}
+		else if (Id == TEXT("cfp-000045") || Id == TEXT("cfp-000046") || Id == TEXT("cfp-000047"))
+		{
+			Section(ECosmFairingPartRole::Nose);
+		}
+	}
+}
+
 const TArray<FName>& CosmPartCatalog::GetPartIds()
 {
 	static TArray<FName> Ids;
@@ -552,6 +613,7 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		Part->bHeatShield = Seed.bHeatShield;
 		Part->bDecoupler = Seed.bDecoupler;
 		Part->bFairing = Seed.bFairing;
+		ConfigureFairingPart(Part, PartId);
 		Part->bStrut = Seed.bStrut;
 		Part->bLandingLeg = Seed.bLeg;
 		Part->bSolar = Seed.Solar > 0.0;

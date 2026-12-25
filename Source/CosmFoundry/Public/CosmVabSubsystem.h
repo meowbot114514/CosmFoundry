@@ -138,6 +138,20 @@ public:
 	bool IsSymmetryLinkEnabled() const { return bLinkSymmetryEdits; }
 	FString GetTransformLinkSummary() const;
 
+	// ---- fairing designer ------------------------------------------------
+	/** True when the selected part belongs to the configurable fairing kit. */
+	bool IsSelectedFairing() const;
+	void OpenFairingDesignerForSelected();
+	/** Open the petal designer for a ring/barrel/nose part (also called on viewport click). */
+	void OpenFairingDesigner(int32 PartIndex);
+	void CloseFairingDesigner();
+	bool IsFairingDesignerOpen() const { return bFairingDesignerOpen; }
+	int32 GetFairingDesignerPetals() const;
+	/** Apply a petal count (2/3/4/6) to every part in the selected fairing stack. */
+	bool SetFairingDesignerPetals(int32 Petals);
+	FString GetFairingDesignerTitle() const;
+	FString GetFairingDesignerSummary() const;
+
 	// ---- release sequence ----------------------------------------------
 	const TArray<FCosmVabReleaseEvent>& GetReleaseEvents() const { return ReleaseEvents; }
 	/** Move a release event to a new slot, then rebuild stages. */
@@ -237,6 +251,7 @@ private:
 	friend class FCosmVabLargeCraftPreviewTest;
 	friend class FCosmVabTransformPanelTest;
 	friend class FCosmVabEditorPlayTest;
+	friend class FCosmVabFairingDesignerTest;
 #endif
 	// ---- owned runtime objects ----------------------------------------
 	UPROPERTY()
@@ -373,6 +388,8 @@ private:
 	int32 PartDragSnapParent = INDEX_NONE;
 	ECosmVabAttach PartDragSnapAttach = ECosmVabAttach::Root;
 	TArray<FCosmVabReleaseEvent> ReleaseEvents;
+	bool bFairingDesignerOpen = false;
+	int32 FairingDesignerPartIndex = INDEX_NONE;
 	TArray<bool> PartConnected;
 	TBitArray<> TopOccupied;
 	TBitArray<> BottomOccupied;
@@ -417,6 +434,9 @@ private:
 	void PushUndo();
 	void UpdateConnectivity();
 	void RefreshReleaseEvents();
+	void CollectFairingAssembly(int32 StartIndex, TArray<int32>& OutIndices) const;
+	/** Sync petals across each connected fairing stack; upgrade legacy rings. */
+	void NormalizeFairingAssemblies();
 
 	// ---- interaction state machine -------------------------------------
 	void UpdateInteraction();

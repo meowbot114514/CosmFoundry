@@ -39,6 +39,7 @@ private:
 
 	TSharedRef<SWidget> BuildCatalogPanel();
 	TSharedRef<SWidget> BuildInspectorPanel();
+	TSharedRef<SWidget> BuildFairingDesigner();
 	TSharedRef<SWidget> BuildStageStrip();
 	TSharedRef<SWidget> BuildTopBar();
 	TSharedRef<SWidget> BuildLaunchOverlay();

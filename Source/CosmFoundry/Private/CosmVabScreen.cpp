@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "CosmVabTypes.h"
 #include "CosmVabGraph.h"
+#include "CosmFairing.h"
 #include "CosmPlayerController.h"
 #include "CosmVesselTypes.h"
 
@@ -131,6 +132,14 @@ void SCosmVabScreen::Construct(const FArguments& InArgs)
 		.VAlign(VAlign_Center)
 		[
 			BuildLaunchOverlay()
+		]
+
+		// Modal: in-game fairing petal designer (click a fairing part to open).
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			BuildFairingDesigner()
 		]
 	];
 }
@@ -520,6 +529,22 @@ TSharedRef<SWidget> SCosmVabScreen::BuildInspectorPanel()
 			8, false, TextDim)
 	];
 
+	Box->AddSlot().AutoHeight().Padding(FMargin(0, 0, 0, 4))
+	[
+		SNew(SBox)
+		.Visibility_Lambda([this]()
+		{
+			return Vab && Vab->IsSelectedFairing()
+				? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		[
+			MakeButton(TEXT("FAIRING DESIGN  /  PETALS"), [this]()
+			{
+				if (Vab) { Vab->OpenFairingDesignerForSelected(); }
+			}, FLinearColor(0.30f, 0.17f, 0.02f, 1.0f), 10)
+		]
+	];
+
 	Box->AddSlot().AutoHeight().Padding(FMargin(0, 6, 0, 3))
 	[
 		MakeLabel(TEXT("TRANSFORM  (craft local cm / deg)"), 11, true, FLinearColor(0.55f, 0.85f, 1.0f))
@@ -834,6 +859,142 @@ TSharedRef<SWidget> SCosmVabScreen::BuildInspectorPanel()
 			[
 				Box
 			]
+		];
+}
+
+TSharedRef<SWidget> SCosmVabScreen::BuildFairingDesigner()
+{
+	TSharedRef<SHorizontalBox> PetalRow = SNew(SHorizontalBox);
+	for (const int32 Count : CosmFairing::SupportedPetalCounts())
+	{
+		PetalRow->AddSlot()
+		.FillWidth(1.0f)
+		.Padding(3.0f)
+		[
+			SNew(SButton)
+			.ContentPadding(FMargin(6.0f, 10.0f))
+			.ButtonColorAndOpacity(TAttribute<FSlateColor>::CreateLambda([this, Count]()
+			{
+				return FSlateColor(Vab && Vab->GetFairingDesignerPetals() == Count
+					? FLinearColor(0.46f, 0.25f, 0.05f, 1.0f)
+					: FLinearColor(0.055f, 0.13f, 0.21f, 0.98f));
+			}))
+			.OnClicked_Lambda([this, Count]()
+			{
+				if (Vab)
+				{
+					Vab->SetFairingDesignerPetals(Count);
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(FString::Printf(TEXT("%d\nPETALS"), Count)))
+				.Justification(ETextJustify::Center)
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 11))
+				.ColorAndOpacity(FSlateColor(TextMain))
+			]
+		];
+	}
+
+	return SNew(SBox)
+		.Visibility_Lambda([this]()
+		{
+			return Vab && Vab->IsFairingDesignerOpen()
+				? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		[
+			SNew(SOverlay)
+
+			// Click the dimmed backdrop to close the modal.
+			+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			SNew(SButton)
+			.ButtonColorAndOpacity(FSlateColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.52f)))
+			.ContentPadding(FMargin(0.0f))
+			.OnClicked_Lambda([this]()
+			{
+				if (Vab)
+				{
+					Vab->CloseFairingDesigner();
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(SSpacer)
+			]
+		]
+
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SBox)
+			.WidthOverride(620.0f)
+			[
+				SNew(SBorder)
+				.BorderBackgroundColor(PanelBorder)
+				.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+				.Padding(1.0f)
+				[
+					SNew(SBorder)
+					.BorderBackgroundColor(PanelBg)
+					.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+					.Padding(16.0f)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							MakeLabel(TEXT("FAIRING DESIGNER"), 16, true, FLinearColor(0.55f, 0.85f, 1.0f))
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 5.0f, 0.0f, 8.0f)
+						[
+							MakeLabelLambda([this]()
+							{
+								return Vab ? Vab->GetFairingDesignerTitle() : FString();
+							}, 11, true, TextMain)
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 5.0f)
+						[
+							MakeLabel(TEXT("PETAL COUNT  (around the height / Z axis)"), 10, true, TextDim)
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							PetalRow
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 8.0f)
+						[
+							SNew(SBorder)
+							.BorderBackgroundColor(FLinearColor(0.03f, 0.07f, 0.12f, 0.95f))
+							.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+							.Padding(10.0f)
+							[
+								MakeLabelLambda([this]()
+								{
+									return Vab ? Vab->GetFairingDesignerSummary() : FString();
+								}, 9, false, TextMain)
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+						[
+							MakeLabel(
+								TEXT("Click any fairing ring, barrel or nose cone in the 3D view to reopen this window. ")
+								TEXT("Changing the petal count rebuilds every section in this stack immediately; the interface ring stays after jettison."),
+								8, false, TextDim)
+						]
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+						[
+							MakeButton(TEXT("DONE"), [this]()
+							{
+								if (Vab) { Vab->CloseFairingDesigner(); }
+							}, FLinearColor(0.08f, 0.24f, 0.34f, 1.0f), 10)
+						]
+					]
+				]
+			]
+		]
 		];
 }
 

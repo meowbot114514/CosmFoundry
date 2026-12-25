@@ -1,12 +1,14 @@
 #include "CosmVesselActor.h"
 
 #include "CosmDebris.h"
+#include "CosmFairing.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmVesselAssembler.h"
+#include "CosmVesselVisuals.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
-#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 namespace
 {
@@ -1127,7 +1129,13 @@ bool AVessel::HasFairing() const
 	if (!VesselDefinition) { return false; }
 	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
 	{
-		if (Instance.Part && Instance.Part->bFairing && Instance.Stage >= CurrentStage) { return true; }
+		if (!Instance.Part || Instance.Stage < CurrentStage) { continue; }
+		if (CosmFairing::IsSection(Instance.Part)) { return true; }
+		if (CosmFairing::IsRing(Instance.Part)
+			&& CosmFairing::IsLegacyShroudActive(Instance.Part, Instance.Fairing))
+		{
+			return true;
+		}
 	}
 	return false;
 }
@@ -1144,58 +1152,164 @@ bool AVessel::JettisonFairings()
 	const bool bHaveFrame = Orbit
 		&& Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, Frame);
 
-	TArray<int32> FairingIndices;
-	for (int32 Index = 0; Index < VesselDefinition->Parts.Num(); ++Index)
+	// Find the configured Barrel/Nose sections and any legacy rings that still
+	// carry the implicit pre-designer shroud. Explicit sections are identified
+	// by their parent links so real stacked sections supersede the legacy shape.
+	TArray<int32> SectionIndices;
+	TSet<int32> RingsWithSections;
+	if (const int32 NumParts = VesselDefinition->Parts.Num(); NumParts > 0)
 	{
-		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[Index];
-		if (Instance.Part && Instance.Part->bFairing && Instance.Stage >= CurrentStage)
+		TMap<FGuid, int32> IndexById;
+		for (int32 I = 0; I < NumParts; ++I)
 		{
-			FairingIndices.Add(Index);
+			const FGuid Id = VesselDefinition->Parts[I].Links.InstanceId;
+			if (Id.IsValid()) { IndexById.Add(Id, I); }
+		}
+		for (int32 I = 0; I < NumParts; ++I)
+		{
+			const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[I];
+			if (!Instance.Part || !CosmFairing::IsSection(Instance.Part)) { continue; }
+			if (Instance.Stage >= CurrentStage) { SectionIndices.Add(I); }
+			const FGuid ParentId = Instance.Links.ParentId;
+			int32 ParentIndex = INDEX_NONE;
+			const int32* Found = IndexById.Find(ParentId);
+			if (Found) { ParentIndex = *Found; }
+			for (int32 Guard = 0; Guard < NumParts && VesselDefinition->Parts.IsValidIndex(ParentIndex); ++Guard)
+			{
+				const FCosmVesselPartInstance& Parent = VesselDefinition->Parts[ParentIndex];
+				if (Parent.Part && CosmFairing::IsRing(Parent.Part))
+				{
+					RingsWithSections.Add(ParentIndex);
+					break;
+				}
+				if (!Parent.Part || !CosmFairing::IsFairingPart(Parent.Part)) { break; }
+				const FGuid NextId = Parent.Links.ParentId;
+				const int32* Next = IndexById.Find(NextId);
+				ParentIndex = Next ? *Next : INDEX_NONE;
+			}
 		}
 	}
-	if (FairingIndices.IsEmpty()) { return false; }
+	TArray<int32> LegacyRings;
+	for (int32 I = 0; I < VesselDefinition->Parts.Num(); ++I)
+	{
+		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[I];
+		if (!Instance.Part || Instance.Stage < CurrentStage) { continue; }
+		if (CosmFairing::IsRing(Instance.Part)
+			&& CosmFairing::IsLegacyShroudActive(Instance.Part, Instance.Fairing)
+			&& !RingsWithSections.Contains(I))
+		{
+			LegacyRings.Add(I);
+		}
+	}
+	if (SectionIndices.IsEmpty() && LegacyRings.IsEmpty()) { return false; }
 
-	// Spawn every shroud as debris before touching the definition, so a failed
+	FTransform ParentTransform = GetActorTransform();
+	ParentTransform.SetRotation(GetPhysicsAttitude());
+	const FQuat Attitude = GetPhysicsAttitude();
+	const FVector AxisWorld = Attitude.RotateVector(FVector::UpVector);
+	const FVector AngularVelWorld = Attitude.RotateVector(ManualBodyState.AngularVelocityLocalRadPerSec);
+	const FVector FrameVelMps = bHaveFrame ? Frame.UniVelMps : FVector::ZeroVector;
+	const FVector BaseVelMps = FrameVelMps + ManualBodyState.LinearVelocityMps;
+
+	// Spawn every petal as debris before touching the definition, so a failed
 	// spawn leaves the vessel intact and the event can be retried.
 	static int32 NextFairingGroup = 1;
 	const int32 FairingGroup = NextFairingGroup++;
 	TArray<ACosmDebris*> Spawned;
-	for (const int32 Index : FairingIndices)
+	auto SpawnPetal = [&](const FCosmVesselPartInstance& OwnerInstance,
+		const CosmFairing::FPetalPlacement& Placement) -> bool
 	{
-		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[Index];
-		UStaticMesh* Mesh = CosmVesselAssembler::GetPartMesh(*Instance.Part);
-		if (!Mesh) { continue; }
-		FTransform ParentTransform = GetActorTransform();
-		ParentTransform.SetRotation(GetPhysicsAttitude());
-		const FTransform Transform = Instance.RelTransform * ParentTransform;
+		if (!OwnerInstance.Part) { return false; }
+		UStaticMesh* Mesh = CosmVesselVisuals::GetFairingPetalMesh(
+			Placement.Role, Placement.Petals);
+		if (!Mesh) { return false; }
+		const FTransform Transform = Placement.RelTransform * ParentTransform;
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		ACosmDebris* Debris = World->SpawnActor<ACosmDebris>(ACosmDebris::StaticClass(), Transform, Params);
-		if (!Debris)
+		ACosmDebris* Debris = World->SpawnActor<ACosmDebris>(
+			ACosmDebris::StaticClass(), Transform, Params);
+		if (!Debris) { return false; }
+		const FVector OffsetM = Attitude.RotateVector(
+			Placement.RelTransform.GetLocation() / 100.0);
+		const FVector RadialWorld = Attitude.RotateVector(Placement.RadialRel).GetSafeNormal();
+		const FVector TangentWorld = FVector::CrossProduct(AxisWorld, RadialWorld).GetSafeNormal();
+		const FVector SeparationMps = RadialWorld * 3.6 + TangentWorld * 1.2
+			+ FVector::CrossProduct(AngularVelWorld, OffsetM);
+		const double MassKg = FMath::Max(Placement.MassKg, 0.1);
+		UMaterialInstanceDynamic* Material = CosmVesselVisuals::CreateStyleMaterial(
+			Debris, CosmVesselVisuals::EStyle::Painted,
+			CosmVesselVisuals::ResolveBaseColor(*OwnerInstance.Part), true);
+		Debris->InitDebris(ManualBody, Transform, UniPosM + OffsetM,
+			BaseVelMps + SeparationMps, Mesh, Material,
+			Transform.GetScale3D(), MassKg);
+		Debris->SetSpinRad(RadialWorld * 0.35 + TangentWorld * 0.2
+			+ AxisWorld * (Placement.Role == ECosmFairingPartRole::Nose ? 0.6 : -0.4));
+		Debris->SetSeparationGrace(2.0, this, FairingGroup);
+		Spawned.Add(Debris);
+		return true;
+	};
+
+	TArray<CosmFairing::FPetalPlacement> Placements;
+	for (const int32 Index : SectionIndices)
+	{
+		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[Index];
+		Placements.Reset();
+		CosmFairing::AppendJettisonPetals(Instance, Placements);
+		if (Placements.IsEmpty())
 		{
 			for (ACosmDebris* Already : Spawned) { if (Already) { Already->Destroy(); } }
 			return false;
 		}
-		// The two halves leave sideways, never along the stack axis.
-		const FVector OffsetM = GetPhysicsAttitude().RotateVector(Instance.RelTransform.GetLocation() / 100.0);
-		const FVector Radial = FVector(OffsetM.X, OffsetM.Y, 0.0).GetSafeNormal();
-		const FVector SideDir = Radial.IsNearlyZero() ? GetActorRightVector() : Radial;
-		const FVector SeparationMps = SideDir * 4.0
-			+ FVector::CrossProduct(GetPhysicsAttitude().RotateVector(ManualBodyState.AngularVelocityLocalRadPerSec), OffsetM);
-		const double MassKg = FMath::Max(Instance.Part->Physics.DryMassKg, 0.1);
-		Debris->InitDebris(ManualBody, Transform, UniPosM + OffsetM,
-			(bHaveFrame ? Frame.UniVelMps : FVector::ZeroVector) + ManualBodyState.LinearVelocityMps + SeparationMps, Mesh, nullptr,
-			Transform.GetScale3D(), MassKg);
-		Debris->SetSeparationGrace(2.0, this, FairingGroup);
-		Spawned.Add(Debris);
+		for (const CosmFairing::FPetalPlacement& Placement : Placements)
+		{
+			if (!SpawnPetal(Instance, Placement))
+			{
+				for (ACosmDebris* Already : Spawned) { if (Already) { Already->Destroy(); } }
+				return false;
+			}
+		}
+	}
+	for (const int32 RingIndex : LegacyRings)
+	{
+		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[RingIndex];
+		Placements.Reset();
+		CosmFairing::AppendJettisonPetals(Instance, Placements);
+		for (const CosmFairing::FPetalPlacement& Placement : Placements)
+		{
+			if (!SpawnPetal(Instance, Placement))
+			{
+				for (ACosmDebris* Already : Spawned) { if (Already) { Already->Destroy(); } }
+				return false;
+			}
+		}
 	}
 	if (Spawned.IsEmpty()) { return false; }
 
 	UVesselDefinition* Survivor = NewObject<UVesselDefinition>(this);
 	Survivor->Parts = VesselDefinition->Parts;
-	for (int32 Index = FairingIndices.Num() - 1; Index >= 0; --Index)
+	// The interface ring stays on the craft; only its implicit legacy shroud is spent.
+	for (const int32 RingIndex : LegacyRings)
 	{
-		Survivor->Parts.RemoveAt(FairingIndices[Index]);
+		if (!Survivor->Parts.IsValidIndex(RingIndex)) { continue; }
+		FCosmFairingConfig& Config = Survivor->Parts[RingIndex].Fairing;
+		Config.Version = 1;
+		Config.bLegacyShroud = false;
+		Config.Petals = CosmFairing::NormalizePetals(Config.Petals);
+	}
+	// A ring that carried explicit sections never keeps an implicit shroud.
+	for (const int32 RingIndex : RingsWithSections)
+	{
+		if (!Survivor->Parts.IsValidIndex(RingIndex)) { continue; }
+		FCosmFairingConfig& Config = Survivor->Parts[RingIndex].Fairing;
+		Config.Version = 1;
+		Config.bLegacyShroud = false;
+		Config.Petals = CosmFairing::NormalizePetals(Config.Petals);
+	}
+	TArray<int32> SortedSections = SectionIndices;
+	SortedSections.Sort([](const int32 A, const int32 B) { return A > B; });
+	for (const int32 Index : SortedSections)
+	{
+		if (Survivor->Parts.IsValidIndex(Index)) { Survivor->Parts.RemoveAt(Index); }
 	}
 	CosmStructure::PruneLinks(*Survivor);
 	VesselDefinition = Survivor;
@@ -1203,7 +1317,7 @@ bool AVessel::JettisonFairings()
 	if (GEngine && IsPlayerControlled())
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 4.0f, FColor::Cyan,
-			FString::Printf(TEXT("FAIRING JETTISONED  %d shroud(s) released"), Spawned.Num()));
+			FString::Printf(TEXT("FAIRING JETTISONED  %d petal(s) released; interface ring stays"), Spawned.Num()));
 	}
 	return true;
 }
