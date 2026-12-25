@@ -1,7 +1,7 @@
 {
   "schema": "cosmfoundry.part_identity_registry",
   "schema_version": 1,
-  "updated": "2026-12-24",
+  "updated": "2026-12-25",
   "manufacturers": {
     "MB": {
       "display_name": {
@@ -1594,6 +1594,22 @@
       "revision": "A",
       "status": "active",
       "legacy_category": "Utility"
+    },
+    {
+      "part_id": "cfp-000048",
+      "id_scheme": "opaque",
+      "designation": "MB-X0-REC-LEG-ATL1-A",
+      "display_name": {
+        "en": "Adjustable Telescopic Landing Leg",
+        "zh-Hans": "可调斜向伸缩着陆腿"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "REC",
+      "part_name": "LEG",
+      "variant": "ATL1",
+      "revision": "A",
+      "status": "reserved"
     },
     {
       "part_id": "cfp-000001",
