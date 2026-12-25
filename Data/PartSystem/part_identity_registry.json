@@ -1,0 +1,2287 @@
+{
+  "schema": "cosmfoundry.part_identity_registry",
+  "schema_version": 1,
+  "updated": "2026-12-25",
+  "manufacturers": {
+    "MB": {
+      "display_name": {
+        "en": "MB",
+        "zh-Hans": "MB"
+      },
+      "status": "active"
+    }
+  },
+  "series": [
+    {
+      "code": "X0",
+      "kind": "common",
+      "status": "active",
+      "nominal_diameter_m": null,
+      "display_name": {
+        "en": "Common / Multi-fit",
+        "zh-Hans": "通用/跨直径"
+      }
+    },
+    {
+      "code": "X1",
+      "kind": "diameter",
+      "status": "active",
+      "nominal_diameter_m": 0.675,
+      "legacy_reference_m": 0.625,
+      "display_name": {
+        "en": "MB-X1 0.675 m Class",
+        "zh-Hans": "MB-X1 0.675 m 级"
+      }
+    },
+    {
+      "code": "X2",
+      "kind": "diameter",
+      "status": "active",
+      "nominal_diameter_m": 1.25,
+      "display_name": {
+        "en": "MB-X2 1.25 m Class",
+        "zh-Hans": "MB-X2 1.25 m 级"
+      }
+    },
+    {
+      "code": "X3",
+      "kind": "diameter",
+      "status": "active",
+      "nominal_diameter_m": 2.5,
+      "display_name": {
+        "en": "MB-X3 2.50 m Class",
+        "zh-Hans": "MB-X3 2.50 m 级"
+      }
+    },
+    {
+      "code": "X4",
+      "kind": "diameter",
+      "status": "active",
+      "nominal_diameter_m": 3.75,
+      "display_name": {
+        "en": "MB-X4 3.75 m Class",
+        "zh-Hans": "MB-X4 3.75 m 级"
+      }
+    },
+    {
+      "code": "X5",
+      "kind": "diameter",
+      "status": "reserved",
+      "nominal_diameter_m": 5.0,
+      "display_name": {
+        "en": "MB-X5 5.00 m Class",
+        "zh-Hans": "MB-X5 5.00 m 级"
+      }
+    },
+    {
+      "code": "X6",
+      "kind": "diameter",
+      "status": "reserved",
+      "nominal_diameter_m": 6.0,
+      "display_name": {
+        "en": "MB-X6 6.00 m Class",
+        "zh-Hans": "MB-X6 6.00 m 级"
+      }
+    }
+  ],
+  "part_types": {
+    "CMD": {
+      "display_name": {
+        "en": "Command & Crew",
+        "zh-Hans": "指令与乘员舱"
+      }
+    },
+    "TNK": {
+      "display_name": {
+        "en": "Propellant Tankage",
+        "zh-Hans": "推进剂贮箱"
+      }
+    },
+    "ENG": {
+      "display_name": {
+        "en": "Liquid Propulsion",
+        "zh-Hans": "液体动力"
+      }
+    },
+    "SRB": {
+      "display_name": {
+        "en": "Solid Rocket Motors",
+        "zh-Hans": "固体火箭发动机"
+      }
+    },
+    "SEP": {
+      "display_name": {
+        "en": "Separation Systems",
+        "zh-Hans": "分离系统"
+      }
+    },
+    "PAY": {
+      "display_name": {
+        "en": "Payload Interfaces",
+        "zh-Hans": "有效载荷接口"
+      }
+    },
+    "STR": {
+      "display_name": {
+        "en": "Primary Structure & Adapters",
+        "zh-Hans": "主结构与转接"
+      }
+    },
+    "AER": {
+      "display_name": {
+        "en": "Aerodynamics & Control Surfaces",
+        "zh-Hans": "气动与操纵面"
+      }
+    },
+    "FAI": {
+      "display_name": {
+        "en": "Payload Fairings",
+        "zh-Hans": "有效载荷整流罩"
+      }
+    },
+    "THR": {
+      "display_name": {
+        "en": "Thermal Protection",
+        "zh-Hans": "热防护"
+      }
+    },
+    "REC": {
+      "display_name": {
+        "en": "Recovery Systems",
+        "zh-Hans": "回收系统"
+      }
+    },
+    "PWR": {
+      "display_name": {
+        "en": "Electrical Power",
+        "zh-Hans": "电源"
+      }
+    },
+    "RCS": {
+      "display_name": {
+        "en": "Reaction Control",
+        "zh-Hans": "反作用控制"
+      }
+    },
+    "DOCK": {
+      "display_name": {
+        "en": "Docking Systems",
+        "zh-Hans": "对接系统"
+      }
+    },
+    "COM": {
+      "display_name": {
+        "en": "Communications & Antennas",
+        "zh-Hans": "通信与天线"
+      }
+    },
+    "SCI": {
+      "display_name": {
+        "en": "Science Instruments",
+        "zh-Hans": "科学仪器"
+      }
+    },
+    "CREW": {
+      "display_name": {
+        "en": "Crew Accommodation",
+        "zh-Hans": "乘员设施"
+      }
+    },
+    "AVN": {
+      "display_name": {
+        "en": "Avionics & Equipment Mounts",
+        "zh-Hans": "航电与设备安装"
+      }
+    },
+    "GND": {
+      "display_name": {
+        "en": "Ground Interface",
+        "zh-Hans": "地面接口"
+      }
+    }
+  },
+  "parts": [
+    {
+      "part_id": "pod_mk1",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-CMD-POD-MK1-A",
+      "display_name": {
+        "en": "Mk1 Command Pod",
+        "zh-Hans": "Mk1 指令舱"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "CMD",
+      "part_name": "POD",
+      "variant": "MK1",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Command"
+    },
+    {
+      "part_id": "pod_mk2",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-CMD-CAPSULE-MK2-A",
+      "display_name": {
+        "en": "Mk2 Crew Capsule",
+        "zh-Hans": "Mk2 乘员舱"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "CMD",
+      "part_name": "CAPSULE",
+      "variant": "MK2",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Command"
+    },
+    {
+      "part_id": "probe_octo",
+      "id_scheme": "legacy",
+      "designation": "MB-X1-CMD-PROBECORE-OCTO-A",
+      "display_name": {
+        "en": "Octo Probe Core",
+        "zh-Hans": "Octo 探针核心"
+      },
+      "manufacturer": "MB",
+      "series": "X1",
+      "part_type": "CMD",
+      "part_name": "PROBECORE",
+      "variant": "OCTO",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Command"
+    },
+    {
+      "part_id": "lander_can",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-CMD-LANDERCAN-LC2-A",
+      "display_name": {
+        "en": "Landing Can",
+        "zh-Hans": "着陆舱"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "CMD",
+      "part_name": "LANDERCAN",
+      "variant": "LC2",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Command"
+    },
+    {
+      "part_id": "tank_s_short",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-TNK-TANK-T200-A",
+      "display_name": {
+        "en": "FL-T200 Tank",
+        "zh-Hans": "FL-T200 贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "T200",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "FuelTank"
+    },
+    {
+      "part_id": "tank_s_long",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-TNK-TANK-T800-A",
+      "display_name": {
+        "en": "FL-T800 Tank",
+        "zh-Hans": "FL-T800 贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "T800",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "FuelTank"
+    },
+    {
+      "part_id": "tank_m",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-TNK-TANK-M6-A",
+      "display_name": {
+        "en": "M-6 Tank",
+        "zh-Hans": "M-6 贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "M6",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "FuelTank"
+    },
+    {
+      "part_id": "tank_l",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-TNK-TANK-L9-A",
+      "display_name": {
+        "en": "L-9 Tank",
+        "zh-Hans": "L-9 贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "L9",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "FuelTank"
+    },
+    {
+      "part_id": "tank_jumbo",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-TNK-TANK-J15-A",
+      "display_name": {
+        "en": "Jumbo-15 Tank",
+        "zh-Hans": "Jumbo-15 贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "J15",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "FuelTank"
+    },
+    {
+      "part_id": "tank_mono",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-TNK-SERVTANK-MONO-A",
+      "display_name": {
+        "en": "Service Tank",
+        "zh-Hans": "服务贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "TNK",
+      "part_name": "SERVTANK",
+      "variant": "MONO",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "FuelTank"
+    },
+    {
+      "part_id": "engine_spark",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-ENG-ENGINE-SPARK-A",
+      "display_name": {
+        "en": "Spark Engine",
+        "zh-Hans": "Spark 发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "SPARK",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "engine_terrier",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-ENG-ENGINE-TERRIER-A",
+      "display_name": {
+        "en": "Terrier Engine",
+        "zh-Hans": "Terrier 发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "TERRIER",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "engine_reliant",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-ENG-ENGINE-RELIANT-A",
+      "display_name": {
+        "en": "Reliant Engine",
+        "zh-Hans": "Reliant 发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "RELIANT",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "engine_kestrel",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-ENG-ENGINE-KESTREL-A",
+      "display_name": {
+        "en": "Kestrel Engine",
+        "zh-Hans": "Kestrel 发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "KESTREL",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "engine_forge",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-ENG-ENGINE-FORGE-A",
+      "display_name": {
+        "en": "Forge Engine",
+        "zh-Hans": "Forge 发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "FORGE",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "engine_mainsail",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-ENG-ENGINE-MAINSAIL-A",
+      "display_name": {
+        "en": "Mainsail Engine",
+        "zh-Hans": "Mainsail 发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "MAINSAIL",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "srb_hammer",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-SRB-SRB-HAMMER-A",
+      "display_name": {
+        "en": "Hammer SRB",
+        "zh-Hans": "Hammer 固体助推器"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "SRB",
+      "part_name": "SRB",
+      "variant": "HAMMER",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "srb_kickback",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-SRB-SRB-KICKBACK-A",
+      "display_name": {
+        "en": "Kickback SRB",
+        "zh-Hans": "Kickback 固体助推器"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "SRB",
+      "part_name": "SRB",
+      "variant": "KICKBACK",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "engine_aether",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-ENG-ENGINE-AETHER-A",
+      "display_name": {
+        "en": "Aether Deep-Space Engine",
+        "zh-Hans": "Aether 深空发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "AETHER",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "nose_cone",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-AER-NOSECONE-STD-A",
+      "display_name": {
+        "en": "Aerodynamic Nose Cone",
+        "zh-Hans": "气动头锥"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "AER",
+      "part_name": "NOSECONE",
+      "variant": "STD",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "nose_cone_l",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-AER-NOSECONE-LG-A",
+      "display_name": {
+        "en": "Large Nose Cone",
+        "zh-Hans": "大型头锥"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "AER",
+      "part_name": "NOSECONE",
+      "variant": "LG",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "adapter",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-STR-ADAPTER-A25-A",
+      "display_name": {
+        "en": "2.5m Adapter",
+        "zh-Hans": "2.5 m 转接器"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "STR",
+      "part_name": "ADAPTER",
+      "variant": "A25",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "decoupler_s",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-SEP-DECOUPLER-TD12-A",
+      "display_name": {
+        "en": "TD-12 Decoupler",
+        "zh-Hans": "TD-12 分离器"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "SEP",
+      "part_name": "DECOUPLER",
+      "variant": "TD12",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "decoupler_m",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-SEP-DECOUPLER-TD25-A",
+      "display_name": {
+        "en": "TD-25 Decoupler",
+        "zh-Hans": "TD-25 分离器"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "SEP",
+      "part_name": "DECOUPLER",
+      "variant": "TD25",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "fairing_s",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-FAI-FAIRING-F12-A",
+      "display_name": {
+        "en": "1.25m Payload Fairing",
+        "zh-Hans": "1.25 m 有效载荷整流罩"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "FAI",
+      "part_name": "FAIRING",
+      "variant": "F12",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "fairing_m",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-FAI-FAIRING-F25-A",
+      "display_name": {
+        "en": "2.5m Payload Fairing",
+        "zh-Hans": "2.5 m 有效载荷整流罩"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "FAI",
+      "part_name": "FAIRING",
+      "variant": "F25",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "fin_basic",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-AER-FIN-BASIC-A",
+      "display_name": {
+        "en": "Basic Fin",
+        "zh-Hans": "基础尾翼"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "AER",
+      "part_name": "FIN",
+      "variant": "BASIC",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Wing"
+    },
+    {
+      "part_id": "fin_avionics",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-AER-FIN-AVIONICS-A",
+      "display_name": {
+        "en": "Avionics Fin",
+        "zh-Hans": "航电尾翼"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "AER",
+      "part_name": "FIN",
+      "variant": "AVIONICS",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Wing"
+    },
+    {
+      "part_id": "winglet",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-AER-WINGLET-STD-A",
+      "display_name": {
+        "en": "Winglet",
+        "zh-Hans": "小翼"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "AER",
+      "part_name": "WINGLET",
+      "variant": "STD",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Wing"
+    },
+    {
+      "part_id": "strut",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-STR-STRUT-STD-A",
+      "display_name": {
+        "en": "Strut Connector",
+        "zh-Hans": "支撑杆连接件"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "STR",
+      "part_name": "STRUT",
+      "variant": "STD",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "parachute",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-REC-PARACHUTE-MK16-A",
+      "display_name": {
+        "en": "Mk16 Parachute",
+        "zh-Hans": "Mk16 降落伞"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "REC",
+      "part_name": "PARACHUTE",
+      "variant": "MK16",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "parachute_drogue",
+      "id_scheme": "legacy",
+      "designation": "MB-X1-REC-PARACHUTE-MK2R-A",
+      "display_name": {
+        "en": "Mk2-R Drogue Chute",
+        "zh-Hans": "Mk2-R 减速伞"
+      },
+      "manufacturer": "MB",
+      "series": "X1",
+      "part_type": "REC",
+      "part_name": "PARACHUTE",
+      "variant": "MK2R",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "parachute_mk25",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-REC-PARACHUTE-MK25-A",
+      "display_name": {
+        "en": "Mk25 Main Chute",
+        "zh-Hans": "Mk25 主降落伞"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "REC",
+      "part_name": "PARACHUTE",
+      "variant": "MK25",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "battery_s",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-PWR-BATTERY-Z400-A",
+      "display_name": {
+        "en": "Z-400 Battery",
+        "zh-Hans": "Z-400 电池"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "PWR",
+      "part_name": "BATTERY",
+      "variant": "Z400",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "solar_s",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-PWR-SOLAR-OX1-A",
+      "display_name": {
+        "en": "OX-1 Solar Panel",
+        "zh-Hans": "OX-1 太阳翼"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "PWR",
+      "part_name": "SOLAR",
+      "variant": "OX1",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "rcs_tank",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-TNK-SERVTANK-RCS-A",
+      "display_name": {
+        "en": "RCS Tank",
+        "zh-Hans": "RCS 贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "TNK",
+      "part_name": "SERVTANK",
+      "variant": "RCS",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "rcs_thruster",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-RCS-RCSBLOCK-STD-A",
+      "display_name": {
+        "en": "RCS Thruster Block",
+        "zh-Hans": "RCS 推力器组"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "RCS",
+      "part_name": "RCSBLOCK",
+      "variant": "STD",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "landing_leg",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-REC-LEG-LT1-A",
+      "display_name": {
+        "en": "LT-1 Landing Leg",
+        "zh-Hans": "LT-1 着陆腿"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "REC",
+      "part_name": "LEG",
+      "variant": "LT1",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "ladder",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-CREW-LADDER-PEGASUS-A",
+      "display_name": {
+        "en": "Pegasus Ladder",
+        "zh-Hans": "Pegasus 梯子"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "CREW",
+      "part_name": "LADDER",
+      "variant": "PEGASUS",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "antenna",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-COM-ANTENNA-C16-A",
+      "display_name": {
+        "en": "Communotron 16",
+        "zh-Hans": "Communotron 16 天线"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "COM",
+      "part_name": "ANTENNA",
+      "variant": "C16",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "antenna_omni",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-COM-ANTENNA-UHF-A",
+      "display_name": {
+        "en": "Omni UHF Antenna",
+        "zh-Hans": "全向 UHF 天线"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "COM",
+      "part_name": "ANTENNA",
+      "variant": "UHF",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "antenna_dish",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-COM-ANTENNA-XBAND-A",
+      "display_name": {
+        "en": "X-Band Dish",
+        "zh-Hans": "X 波段天线"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "COM",
+      "part_name": "ANTENNA",
+      "variant": "XBAND",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "antenna_relay",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-COM-ANTENNA-SBAND-A",
+      "display_name": {
+        "en": "S-Band Relay Mast",
+        "zh-Hans": "S 波段中继天线"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "COM",
+      "part_name": "ANTENNA",
+      "variant": "SBAND",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "antenna_optical",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-COM-ANTENNA-OPTICAL-A",
+      "display_name": {
+        "en": "Optical Deep-Space Terminal",
+        "zh-Hans": "深空光通信终端"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "COM",
+      "part_name": "ANTENNA",
+      "variant": "OPTICAL",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "docking_s",
+      "id_scheme": "legacy",
+      "designation": "MB-X1-DOCK-DOCKPORT-JUNIOR-A",
+      "display_name": {
+        "en": "Clamp-O-Tron Jr.",
+        "zh-Hans": "Clamp-O-Tron Jr. 对接口"
+      },
+      "manufacturer": "MB",
+      "series": "X1",
+      "part_type": "DOCK",
+      "part_name": "DOCKPORT",
+      "variant": "JUNIOR",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "docking_m",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-DOCK-DOCKPORT-STD-A",
+      "display_name": {
+        "en": "Clamp-O-Tron",
+        "zh-Hans": "Clamp-O-Tron 对接口"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "DOCK",
+      "part_name": "DOCKPORT",
+      "variant": "STD",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "thermo",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-SCI-THERMO-STD-A",
+      "display_name": {
+        "en": "Thermometer",
+        "zh-Hans": "温度计"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "SCI",
+      "part_name": "THERMO",
+      "variant": "STD",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Science"
+    },
+    {
+      "part_id": "goo",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-SCI-GOO-STD-A",
+      "display_name": {
+        "en": "Mystery Goo",
+        "zh-Hans": "神秘黏菌"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "SCI",
+      "part_name": "GOO",
+      "variant": "STD",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Science"
+    },
+    {
+      "part_id": "materials",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-SCI-SCIBAY-MAT-A",
+      "display_name": {
+        "en": "Materials Bay",
+        "zh-Hans": "材料实验舱"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "SCI",
+      "part_name": "SCIBAY",
+      "variant": "MAT",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Science"
+    },
+    {
+      "part_id": "probe_mini",
+      "id_scheme": "legacy",
+      "designation": "MB-X1-CMD-PROBECORE-MICRO-A",
+      "display_name": {
+        "en": "Micro Probe Core",
+        "zh-Hans": "微型探针核心"
+      },
+      "manufacturer": "MB",
+      "series": "X1",
+      "part_type": "CMD",
+      "part_name": "PROBECORE",
+      "variant": "MICRO",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Command"
+    },
+    {
+      "part_id": "pod_mk3",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-CMD-POD-MK3-A",
+      "display_name": {
+        "en": "Mk3 Command Pod",
+        "zh-Hans": "Mk3 指令舱"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "CMD",
+      "part_name": "POD",
+      "variant": "MK3",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Command"
+    },
+    {
+      "part_id": "tank_tiny",
+      "id_scheme": "legacy",
+      "designation": "MB-X1-TNK-TANK-T100-A",
+      "display_name": {
+        "en": "FL-T100 Tank",
+        "zh-Hans": "FL-T100 贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X1",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "T100",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "FuelTank"
+    },
+    {
+      "part_id": "tank_m_short",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-TNK-TANK-M3-A",
+      "display_name": {
+        "en": "M-3 Tank",
+        "zh-Hans": "M-3 贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "M3",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "FuelTank"
+    },
+    {
+      "part_id": "tank_m_long",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-TNK-TANK-M9-A",
+      "display_name": {
+        "en": "M-9 Tank",
+        "zh-Hans": "M-9 贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "M9",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "FuelTank"
+    },
+    {
+      "part_id": "tank_l_short",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-TNK-TANK-L4-A",
+      "display_name": {
+        "en": "L-4 Tank",
+        "zh-Hans": "L-4 贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "L4",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "FuelTank"
+    },
+    {
+      "part_id": "engine_mite",
+      "id_scheme": "legacy",
+      "designation": "MB-X1-ENG-ENGINE-MITE-A",
+      "display_name": {
+        "en": "Mite Engine",
+        "zh-Hans": "Mite 发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X1",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "MITE",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "engine_vac_m",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-ENG-ENGINE-VESTA-A",
+      "display_name": {
+        "en": "Vesta Vacuum Engine",
+        "zh-Hans": "Vesta 真空发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "VESTA",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "engine_heavy",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-ENG-ENGINE-ANVIL-A",
+      "display_name": {
+        "en": "Anvil Engine",
+        "zh-Hans": "Anvil 发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "ANVIL",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "engine_vac_xl",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-ENG-ENGINE-VOID-A",
+      "display_name": {
+        "en": "Void Vacuum Engine",
+        "zh-Hans": "Void 真空发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "VOID",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Engine"
+    },
+    {
+      "part_id": "nose_cone_s",
+      "id_scheme": "legacy",
+      "designation": "MB-X1-AER-NOSECONE-SM-A",
+      "display_name": {
+        "en": "Small Nose Cone",
+        "zh-Hans": "小型头锥"
+      },
+      "manufacturer": "MB",
+      "series": "X1",
+      "part_type": "AER",
+      "part_name": "NOSECONE",
+      "variant": "SM",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "nose_cone_xl",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-AER-NOSECONE-XLG-A",
+      "display_name": {
+        "en": "Extra-Large Nose Cone",
+        "zh-Hans": "超大型头锥"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "AER",
+      "part_name": "NOSECONE",
+      "variant": "XLG",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "adapter_s",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-STR-ADAPTER-A12-A",
+      "display_name": {
+        "en": "0.625 to 1.25 Adapter",
+        "zh-Hans": "0.625 至 1.25 m 转接器"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "STR",
+      "part_name": "ADAPTER",
+      "variant": "A12",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "adapter_l",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-STR-ADAPTER-A37-A",
+      "display_name": {
+        "en": "3.75 to 2.5 Adapter",
+        "zh-Hans": "3.75 至 2.5 m 转接器"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "STR",
+      "part_name": "ADAPTER",
+      "variant": "A37",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "decoupler_tiny",
+      "id_scheme": "legacy",
+      "designation": "MB-X1-SEP-DECOUPLER-TD06-A",
+      "display_name": {
+        "en": "TD-06 Decoupler",
+        "zh-Hans": "TD-06 分离器"
+      },
+      "manufacturer": "MB",
+      "series": "X1",
+      "part_type": "SEP",
+      "part_name": "DECOUPLER",
+      "variant": "TD06",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "decoupler_xl",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-SEP-DECOUPLER-TD37-A",
+      "display_name": {
+        "en": "TD-37 Decoupler",
+        "zh-Hans": "TD-37 分离器"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "SEP",
+      "part_name": "DECOUPLER",
+      "variant": "TD37",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "fairing_xl",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-FAI-FAIRING-F37-A",
+      "display_name": {
+        "en": "3.75 m Payload Fairing",
+        "zh-Hans": "3.75 m 有效载荷整流罩"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "FAI",
+      "part_name": "FAIRING",
+      "variant": "F37",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "radial_decoupler",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-SEP-RADIALDEC-STD-A",
+      "display_name": {
+        "en": "Radial Decoupler",
+        "zh-Hans": "径向分离器"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "SEP",
+      "part_name": "RADIALDEC",
+      "variant": "STD",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "fin_large",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-AER-FIN-HEAVY-A",
+      "display_name": {
+        "en": "Heavy Fin",
+        "zh-Hans": "重型尾翼"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "AER",
+      "part_name": "FIN",
+      "variant": "HEAVY",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Wing"
+    },
+    {
+      "part_id": "docking_l",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-DOCK-DOCKPORT-SENIOR-A",
+      "display_name": {
+        "en": "Clamp-O-Tron Sr.",
+        "zh-Hans": "Clamp-O-Tron Sr. 对接口"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "DOCK",
+      "part_name": "DOCKPORT",
+      "variant": "SENIOR",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "rcs_thruster_l",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-RCS-RCSBLOCK-XL-A",
+      "display_name": {
+        "en": "RCS Block XL",
+        "zh-Hans": "RCS 推力器组 XL"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "RCS",
+      "part_name": "RCSBLOCK",
+      "variant": "XL",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "heat_shield_s",
+      "id_scheme": "legacy",
+      "designation": "MB-X2-THR-HEATSHIELD-HS12-A",
+      "display_name": {
+        "en": "1.25 m Heat Shield",
+        "zh-Hans": "1.25 m 防热盾"
+      },
+      "manufacturer": "MB",
+      "series": "X2",
+      "part_type": "THR",
+      "part_name": "HEATSHIELD",
+      "variant": "HS12",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "heat_shield_m",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-THR-HEATSHIELD-HS25-A",
+      "display_name": {
+        "en": "2.5 m Heat Shield",
+        "zh-Hans": "2.5 m 防热盾"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "THR",
+      "part_name": "HEATSHIELD",
+      "variant": "HS25",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "heat_shield_xl",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-THR-HEATSHIELD-HS37-A",
+      "display_name": {
+        "en": "3.75 m Heat Shield",
+        "zh-Hans": "3.75 m 防热盾"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "THR",
+      "part_name": "HEATSHIELD",
+      "variant": "HS37",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Structure"
+    },
+    {
+      "part_id": "parachute_s",
+      "id_scheme": "legacy",
+      "designation": "MB-X1-REC-PARACHUTE-MK10-A",
+      "display_name": {
+        "en": "Mk10 Parachute",
+        "zh-Hans": "Mk10 降落伞"
+      },
+      "manufacturer": "MB",
+      "series": "X1",
+      "part_type": "REC",
+      "part_name": "PARACHUTE",
+      "variant": "MK10",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "parachute_l",
+      "id_scheme": "legacy",
+      "designation": "MB-X3-REC-PARACHUTE-MK25XL-A",
+      "display_name": {
+        "en": "Mk25-XL Chute",
+        "zh-Hans": "Mk25-XL 降落伞"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "REC",
+      "part_name": "PARACHUTE",
+      "variant": "MK25XL",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "parachute_xl",
+      "id_scheme": "legacy",
+      "designation": "MB-X4-REC-PARACHUTE-MK40-A",
+      "display_name": {
+        "en": "Mk40 Heavy Chute",
+        "zh-Hans": "Mk40 重型降落伞"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "REC",
+      "part_name": "PARACHUTE",
+      "variant": "MK40",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "landing_leg_m",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-REC-LEG-LT2-A",
+      "display_name": {
+        "en": "LT-2 Landing Leg",
+        "zh-Hans": "LT-2 着陆腿"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "REC",
+      "part_name": "LEG",
+      "variant": "LT2",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "landing_leg_xl",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-REC-LEG-LT3-A",
+      "display_name": {
+        "en": "LT-3 Heavy Leg",
+        "zh-Hans": "LT-3 重型着陆腿"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "REC",
+      "part_name": "LEG",
+      "variant": "LT3",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "battery_l",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-PWR-BATTERY-Z2000-A",
+      "display_name": {
+        "en": "Z-2000 Battery",
+        "zh-Hans": "Z-2000 电池"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "PWR",
+      "part_name": "BATTERY",
+      "variant": "Z2000",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "solar_l",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-PWR-SOLAR-OX4-A",
+      "display_name": {
+        "en": "OX-4 Solar Array",
+        "zh-Hans": "OX-4 太阳翼"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "PWR",
+      "part_name": "SOLAR",
+      "variant": "OX4",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "battery_xl",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-PWR-BATTERY-Z10000-A",
+      "display_name": {
+        "en": "Z-10000 Battery",
+        "zh-Hans": "Z-10000 电池"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "PWR",
+      "part_name": "BATTERY",
+      "variant": "Z10000",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "solar_xl",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-PWR-SOLAR-OX8-A",
+      "display_name": {
+        "en": "OX-8 Solar Wing",
+        "zh-Hans": "OX-8 太阳翼"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "PWR",
+      "part_name": "SOLAR",
+      "variant": "OX8",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Utility"
+    },
+    {
+      "part_id": "cfp-000048",
+      "id_scheme": "opaque",
+      "designation": "MB-X0-REC-LEG-ATL1-A",
+      "display_name": {
+        "en": "Adjustable Telescopic Landing Leg",
+        "zh-Hans": "可调斜向伸缩着陆腿"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "REC",
+      "part_name": "LEG",
+      "variant": "ATL1",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000049",
+      "id_scheme": "opaque",
+      "designation": "MB-X0-RCS-RCSBLOCK-QUAD4-A",
+      "display_name": {
+        "en": "Quad RCS Nozzle Block",
+        "zh-Hans": "四喷口 RCS 喷口组"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "RCS",
+      "part_name": "RCSBLOCK",
+      "variant": "QUAD4",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000001",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-SEP-FRANGIBLE-FR25-A",
+      "display_name": {
+        "en": "2.5 m Frangible Joint Separation Ring",
+        "zh-Hans": "2.5 m 易断式分离环"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "SEP",
+      "part_name": "FRANGIBLE",
+      "variant": "FR25",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000002",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-PAY-PAF-PAF25-A",
+      "display_name": {
+        "en": "2.5 m Payload Attach Fitting",
+        "zh-Hans": "2.5 m 载荷适配器"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "PAY",
+      "part_name": "PAF",
+      "variant": "PAF25",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000003",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-PAY-SIXPOINT-SP25-A",
+      "display_name": {
+        "en": "2.5 m Six-Point Payload Separation Interface",
+        "zh-Hans": "2.5 m 六点式载荷分离接口"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "PAY",
+      "part_name": "SIXPOINT",
+      "variant": "SP25",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000004",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-STR-INTERSTAGE-IS25-A",
+      "display_name": {
+        "en": "2.5 m Interstage Adapter",
+        "zh-Hans": "2.5 m 级间适配器"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "STR",
+      "part_name": "INTERSTAGE",
+      "variant": "IS25",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000005",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-STR-BOATTAIL-BT25-A",
+      "display_name": {
+        "en": "2.5 m Boattail",
+        "zh-Hans": "2.5 m 尾段过渡罩"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "STR",
+      "part_name": "BOATTAIL",
+      "variant": "BT25",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000006",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-AER-GRIDFIN-GF25-A",
+      "display_name": {
+        "en": "2.5 m Class Grid Fin",
+        "zh-Hans": "2.5 m 级栅格舵"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "AER",
+      "part_name": "GRIDFIN",
+      "variant": "GF25",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000007",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-AER-STRAKE-ST25-A",
+      "display_name": {
+        "en": "2.5 m Strake",
+        "zh-Hans": "2.5 m 边条翼"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "AER",
+      "part_name": "STRAKE",
+      "variant": "ST25",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000008",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-GND-LAUNCHCLAMP-LC25-A",
+      "display_name": {
+        "en": "2.5 m Launch Clamp",
+        "zh-Hans": "2.5 m 发射台夹持器"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "GND",
+      "part_name": "LAUNCHCLAMP",
+      "variant": "LC25",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000009",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-GND-UMBILICAL-UM25-A",
+      "display_name": {
+        "en": "2.5 m Umbilical Plate",
+        "zh-Hans": "2.5 m 脐带板"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "GND",
+      "part_name": "UMBILICAL",
+      "variant": "UM25",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000010",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-AVN-EQUIPRING-EQ25-A",
+      "display_name": {
+        "en": "2.5 m Equipment Interface Ring",
+        "zh-Hans": "2.5 m 设备接口环"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "AVN",
+      "part_name": "EQUIPRING",
+      "variant": "EQ25",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000011",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-TNK-TANK-CORE5-A",
+      "display_name": {
+        "en": "5.0 m Core Propellant Tank",
+        "zh-Hans": "5.0 m 芯级贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "CORE5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000012",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-TNK-TANK-LONG5-A",
+      "display_name": {
+        "en": "5.0 m Long Propellant Tank",
+        "zh-Hans": "5.0 m 加长贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "LONG5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000013",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-ENG-ENGINE-SL5-A",
+      "display_name": {
+        "en": "5.0 m Class Sea-Level Engine",
+        "zh-Hans": "5.0 m 级海平面发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "SL5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000014",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-ENG-ENGINE-VAC5-A",
+      "display_name": {
+        "en": "5.0 m Class Vacuum Engine",
+        "zh-Hans": "5.0 m 级真空发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "VAC5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000015",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-SEP-CLAMPBAND-CB5-A",
+      "display_name": {
+        "en": "5.0 m Clamp Band Separation Ring",
+        "zh-Hans": "5.0 m 夹带式分离环"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "SEP",
+      "part_name": "CLAMPBAND",
+      "variant": "CB5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000016",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-SEP-FRANGIBLE-FJ5-A",
+      "display_name": {
+        "en": "5.0 m Frangible Joint Separation Ring",
+        "zh-Hans": "5.0 m 易断式分离环"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "SEP",
+      "part_name": "FRANGIBLE",
+      "variant": "FJ5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000017",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-FAI-FAIRING-F5-A",
+      "display_name": {
+        "en": "5.0 m Payload Fairing",
+        "zh-Hans": "5.0 m 有效载荷整流罩"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "FAI",
+      "part_name": "FAIRING",
+      "variant": "F5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000018",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-AER-NOSECONE-N5-A",
+      "display_name": {
+        "en": "5.0 m Nose Cone",
+        "zh-Hans": "5.0 m 头锥"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "AER",
+      "part_name": "NOSECONE",
+      "variant": "N5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000019",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-AER-GRIDFIN-G5-A",
+      "display_name": {
+        "en": "5.0 m Class Grid Fin",
+        "zh-Hans": "5.0 m 级栅格舵"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "AER",
+      "part_name": "GRIDFIN",
+      "variant": "G5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000020",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-STR-INTERSTAGE-IS5-A",
+      "display_name": {
+        "en": "5.0 m Interstage Adapter",
+        "zh-Hans": "5.0 m 级间适配器"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "STR",
+      "part_name": "INTERSTAGE",
+      "variant": "IS5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000021",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-STR-BOATTAIL-BT5-A",
+      "display_name": {
+        "en": "5.0 m Boattail",
+        "zh-Hans": "5.0 m 尾段过渡罩"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "STR",
+      "part_name": "BOATTAIL",
+      "variant": "BT5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000022",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-PAY-PAF-PAF5-A",
+      "display_name": {
+        "en": "5.0 m Payload Attach Fitting",
+        "zh-Hans": "5.0 m 载荷适配器"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "PAY",
+      "part_name": "PAF",
+      "variant": "PAF5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000023",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-THR-HEATSHIELD-HS5-A",
+      "display_name": {
+        "en": "5.0 m Heat Shield",
+        "zh-Hans": "5.0 m 防热盾"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "THR",
+      "part_name": "HEATSHIELD",
+      "variant": "HS5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000024",
+      "id_scheme": "opaque",
+      "designation": "MB-X5-REC-PARACHUTE-RC5-A",
+      "display_name": {
+        "en": "5.0 m Class Heavy Parachute",
+        "zh-Hans": "5.0 m 级重型降落伞"
+      },
+      "manufacturer": "MB",
+      "series": "X5",
+      "part_type": "REC",
+      "part_name": "PARACHUTE",
+      "variant": "RC5",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000025",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-TNK-TANK-CORE6-A",
+      "display_name": {
+        "en": "6.0 m Core Propellant Tank",
+        "zh-Hans": "6.0 m 芯级贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "CORE6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000026",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-TNK-TANK-LONG6-A",
+      "display_name": {
+        "en": "6.0 m Long Propellant Tank",
+        "zh-Hans": "6.0 m 加长贮箱"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "TNK",
+      "part_name": "TANK",
+      "variant": "LONG6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000027",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-ENG-ENGINE-SL6-A",
+      "display_name": {
+        "en": "6.0 m Class Sea-Level Engine",
+        "zh-Hans": "6.0 m 级海平面发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "SL6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000028",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-ENG-ENGINE-VAC6-A",
+      "display_name": {
+        "en": "6.0 m Class Vacuum Engine",
+        "zh-Hans": "6.0 m 级真空发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "VAC6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000029",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-SEP-CLAMPBAND-CB6-A",
+      "display_name": {
+        "en": "6.0 m Clamp Band Separation Ring",
+        "zh-Hans": "6.0 m 夹带式分离环"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "SEP",
+      "part_name": "CLAMPBAND",
+      "variant": "CB6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000030",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-SEP-FRANGIBLE-FJ6-A",
+      "display_name": {
+        "en": "6.0 m Frangible Joint Separation Ring",
+        "zh-Hans": "6.0 m 易断式分离环"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "SEP",
+      "part_name": "FRANGIBLE",
+      "variant": "FJ6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000031",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-FAI-FAIRING-F6-A",
+      "display_name": {
+        "en": "6.0 m Payload Fairing",
+        "zh-Hans": "6.0 m 有效载荷整流罩"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "FAI",
+      "part_name": "FAIRING",
+      "variant": "F6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000032",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-AER-NOSECONE-N6-A",
+      "display_name": {
+        "en": "6.0 m Nose Cone",
+        "zh-Hans": "6.0 m 头锥"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "AER",
+      "part_name": "NOSECONE",
+      "variant": "N6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000033",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-AER-GRIDFIN-G6-A",
+      "display_name": {
+        "en": "6.0 m Class Grid Fin",
+        "zh-Hans": "6.0 m 级栅格舵"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "AER",
+      "part_name": "GRIDFIN",
+      "variant": "G6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000034",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-STR-INTERSTAGE-IS6-A",
+      "display_name": {
+        "en": "6.0 m Interstage Adapter",
+        "zh-Hans": "6.0 m 级间适配器"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "STR",
+      "part_name": "INTERSTAGE",
+      "variant": "IS6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000035",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-STR-BOATTAIL-BT6-A",
+      "display_name": {
+        "en": "6.0 m Boattail",
+        "zh-Hans": "6.0 m 尾段过渡罩"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "STR",
+      "part_name": "BOATTAIL",
+      "variant": "BT6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000036",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-PAY-PAF-PAF6-A",
+      "display_name": {
+        "en": "6.0 m Payload Attach Fitting",
+        "zh-Hans": "6.0 m 载荷适配器"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "PAY",
+      "part_name": "PAF",
+      "variant": "PAF6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000037",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-THR-HEATSHIELD-HS6-A",
+      "display_name": {
+        "en": "6.0 m Heat Shield",
+        "zh-Hans": "6.0 m 防热盾"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "THR",
+      "part_name": "HEATSHIELD",
+      "variant": "HS6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000038",
+      "id_scheme": "opaque",
+      "designation": "MB-X6-REC-PARACHUTE-RC6-A",
+      "display_name": {
+        "en": "6.0 m Class Heavy Parachute",
+        "zh-Hans": "6.0 m 级重型降落伞"
+      },
+      "manufacturer": "MB",
+      "series": "X6",
+      "part_type": "REC",
+      "part_name": "PARACHUTE",
+      "variant": "RC6",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000039",
+      "id_scheme": "opaque",
+      "designation": "MB-X3-ENG-ENGINE-KILN-A",
+      "display_name": {
+        "en": "Kiln Integrated Methane Engine",
+        "zh-Hans": "Kiln 一体化甲烷发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X3",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "KILN",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000040",
+      "id_scheme": "opaque",
+      "designation": "MB-X4-ENG-ENGINE-AURORA-A",
+      "display_name": {
+        "en": "Aurora Heavy Hydrolox Engine",
+        "zh-Hans": "Aurora 重型氢氧发动机"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "ENG",
+      "part_name": "ENGINE",
+      "variant": "AURORA",
+      "revision": "A",
+      "status": "reserved"
+    },
+    {
+      "part_id": "cfp-000041",
+      "id_scheme": "opaque",
+      "designation": "MB-X4-SRB-SRB-MONOLITH-A",
+      "display_name": {
+        "en": "Monolith Heavy Solid Rocket Booster",
+        "zh-Hans": "Monolith 重型固体助推器"
+      },
+      "manufacturer": "MB",
+      "series": "X4",
+      "part_type": "SRB",
+      "part_name": "SRB",
+      "variant": "MONOLITH",
+      "revision": "A",
+      "status": "reserved"
+    }
+  ]
+}

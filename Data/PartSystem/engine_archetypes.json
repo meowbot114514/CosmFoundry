@@ -1,0 +1,323 @@
+{
+  "schema": "cosmfoundry.engine_archetypes",
+  "schema_version": 1,
+  "updated": "2026-12-24",
+  "classes": {
+    "C1": {
+      "name": "KERO-COMPACT",
+      "display_name": {
+        "en": "Compact Kerolox Engine",
+        "zh-Hans": "紧凑型煤油发动机"
+      },
+      "reference_engines": [
+        "Merlin 1D"
+      ],
+      "role": {
+        "en": "First-stage cluster engine and compact boost/upper variants",
+        "zh-Hans": "一级发动机集群，以及紧凑型助推/上面级变体"
+      },
+      "propellant": "kerolox",
+      "cycle": "gas-generator, compact single-shaft turbopump",
+      "design_focus": {
+        "en": "Short, dense packaging; explicit but compact turbopump, gas-generator exhaust, regen chamber and stiffened nozzle; designed to be clustered.",
+        "zh-Hans": "短小紧凑、高密度布局；保留清晰的单轴涡轮泵、燃气发生器排气管、再生冷却推力室与带加强环的喷管，适合多机并联。"
+      },
+      "must_have": [
+        "单轴涡轮泵与泵壳（氧化剂泵/燃料泵同轴），燃气发生器及独立排气短管",
+        "主阀、点火器、启动气瓶/管路等可辨识附件",
+        "再生冷却推力室与喷管，喷管外壁有环向加强箍和纵向焊缝",
+        "紧凑的推力架/万向节接口，仅保留必要的 2 个 TVC 作动筒安装点",
+        "适合并联集群的紧凑外廓与清晰的外部管路走向"
+      ],
+      "avoid": [
+        "不要用对称分布的装饰性旁通管填满泵壳",
+        "不要做过于宽大的喷管延伸段（那是 C5 的特征）",
+        "不要把四个作动筒堆到小型发动机上"
+      ]
+    },
+    "C2": {
+      "name": "STAGED-COMBUSTION",
+      "display_name": {
+        "en": "Complex Staged-Combustion Engine",
+        "zh-Hans": "复杂补燃发动机"
+      },
+      "reference_engines": [
+        "RD-180",
+        "YF-100"
+      ],
+      "role": {
+        "en": "High-pressure core booster engines; single- and twin-chamber variants",
+        "zh-Hans": "高压芯级助推发动机；单室与双室变体"
+      },
+      "propellant": "kerolox",
+      "cycle": "oxygen-rich staged combustion",
+      "design_focus": {
+        "en": "High-pressure turbopump and preburner as the visual center; thick oxidizer-rich hot-gas ducts looping from preburner to chamber(s); twin-chamber layout for heavy variants.",
+        "zh-Hans": "以高压涡轮泵和预燃室为视觉中心；粗壮的富氧高温燃气管从预燃室绕回推力室，重型变体采用双室共享涡轮泵布局。"
+      },
+      "must_have": [
+        "主涡轮泵（氧化剂泵 + 燃料泵）与富氧预燃室/燃气集气腔",
+        "从预燃室到推力室的高压热燃气导管（大直径、带隔热包覆与法兰）",
+        "高压主阀、预燃室阀、点火/吹除管路与热交换器",
+        "Forge：单推力室/YF-100 型；Mainsail：单涡轮泵 + 两个推力室/RD-180 型",
+        "推力架、万向节和 2 个 TVC 作动筒",
+        "Anvil 作为 X4 重型双室/多室补燃变体"
+      ],
+      "avoid": [
+        "不要把它做成 C1 的小型燃气发生器布局",
+        "不要把预燃室省掉只留下对称直管；高压补燃回路是这一类别的识别特征",
+        "不要让管路在视觉上互相穿插却没有法兰或固定卡箍"
+      ]
+    },
+    "C3": {
+      "name": "METHALOX-INTEGRATED",
+      "display_name": {
+        "en": "Highly Integrated Methalox Engine",
+        "zh-Hans": "高度集成甲烷发动机"
+      },
+      "reference_engines": [
+        "Raptor 3"
+      ],
+      "role": {
+        "en": "Modern integrated sea-level/booster engine with minimal exposed plumbing",
+        "zh-Hans": "现代一体化海平面/助推发动机，外部管路最少化"
+      },
+      "propellant": "methalox",
+      "cycle": "full-flow staged combustion (integrated powerhead)",
+      "design_focus": {
+        "en": "Integrated, cast/printed-looking powerhead; both turbopumps merged into a compact hot-gas manifold; clean silhouette with few exposed high-pressure lines; methane regen cooling.",
+        "zh-Hans": "一体化铸造/增材制造风格的动力头；两台涡轮泵融入紧凑的热气集气腔；外露高压管路极少、轮廓干净；甲烷再生冷却。"
+      },
+      "must_have": [
+        "集成式动力头：LOX 涡轮泵与甲烷涡轮泵紧邻推力室头部，热气管路短而粗",
+        "全流量补燃：富燃与富氧两路预燃/涡轮排气都回到主燃烧室，无独立燃气发生器排气管",
+        "少量大口径外部管路与集成的阀门/传感器块，而不是密集小管",
+        "甲烷再生冷却推力室与喷管；再生冷却通道可用环向集流腔+外部加强环表现",
+        "现代一体化推力架、万向节与 2 个 TVC 作动筒；整体外表简洁、可维护面板清晰"
+      ],
+      "avoid": [
+        "不要照搬 C2 的复杂外围高压管和双室布局",
+        "不要堆砌历史感很强的外露小管、传感器和支架；这一类别强调集成度",
+        "不要把燃气发生器排气管画成独立排气筒"
+      ]
+    },
+    "C4": {
+      "name": "HYDROLOX",
+      "display_name": {
+        "en": "Large Hydrolox Engine",
+        "zh-Hans": "大型氢氧发动机"
+      },
+      "reference_engines": [
+        "RS-25"
+      ],
+      "role": {
+        "en": "Hydrolox core/upper engines; complex cryogenic plumbing and gimbal structure",
+        "zh-Hans": "氢氧芯级/上面级发动机；复杂低温管路与摆动结构"
+      },
+      "propellant": "hydrolox",
+      "cycle": "fuel-rich staged combustion (RS-25 class); small deep-space variant may use closed/expander-style packaging",
+      "design_focus": {
+        "en": "Low-pressure boost pumps plus large high-pressure LH2/LOX turbopumps, dual preburner/hot-gas hardware, insulated cryogenic lines, gimbal bearing and TVC actuators.",
+        "zh-Hans": "低压增压泵 + 大型高压液氢/液氧涡轮泵、双预燃室/热气腔硬件、带绝热包的低温管路、万向轴承与电视作动筒。"
+      },
+      "must_have": [
+        "Aurora（X4 重型）：按 RS-25 类布局建立低压液氢/液氧增压泵、高压涡轮泵、预燃室/热气腔与主燃烧室",
+        "粗大的液氢/液氧低温管路及绝热包覆，管路带波纹管段、法兰和固定卡箍",
+        "主燃烧室喷注器头部、再生冷却喷管与冷却剂集流腔",
+        "双 TVC 作动筒（正交布置）+ 万向轴承/推力架；不要做四个作动筒",
+        "Aether（X3 深空变体）：保留氢氧泵、低温管路和相对大的喷管，但按上面级/深空布局缩放"
+      ],
+      "avoid": [
+        "不要把液氢管路做成细小的装饰管；氢氧机的低温大管径是外观辨识点",
+        "不要省略增压泵，把泵组简化成一个泵壳",
+        "不要把 Aether 做成带超长可展开喷管的 C5（它归 C4 的氢氧泵/管路体系）"
+      ]
+    },
+    "C5": {
+      "name": "VACUUM-HIGH-EXPANSION",
+      "display_name": {
+        "en": "High-Expansion-Ratio Vacuum Engine",
+        "zh-Hans": "大膨胀比真空发动机"
+      },
+      "reference_engines": [
+        "RL10B-2"
+      ],
+      "role": {
+        "en": "Upper-stage and deep-space vacuum engines with large deployable/extendable nozzles",
+        "zh-Hans": "带大型可展开/延伸喷管上面级与深空真空发动机"
+      },
+      "propellant": "varies by variant (catalog keeps current generic fuel until resource split)",
+      "cycle": "expander / closed-cycle upper-stage archetype with radiation- or regen-cooled extension",
+      "design_focus": {
+        "en": "Large expansion-ratio nozzle dominates the silhouette; visible extension joint, stiffening rings, nozzle support struts, compact powerhead above.",
+        "zh-Hans": "大膨胀比喷管是轮廓主体；要有明显的延伸段接口、加强环、喷管支撑杆，以及上方紧凑的动力头。"
+      },
+      "must_have": [
+        "大膨胀比喷管：可辨识的固定段 + 延伸段分界法兰/卡箍，延伸段可独立成为运动件",
+        "放射状/斜向喷管支撑杆与加强环，体现大面积真空喷管的受力路径",
+        "紧凑的推力室/涡轮泵动力头，上方留出级间空间",
+        "延伸段材料区分：金属固定段、铌/碳-碳延伸段（不同材质槽与色调）",
+        "Terrier 小型 / Kestrel 中型 / Vesta 大型 / Void 超大型四个尺寸梯度；X5/X6 VAC 预留件默认归此类"
+      ],
+      "avoid": [
+        "不要把所有真空发动机都做成同一喷管长度；膨胀比和喷管直径应随 X2→X4 放大",
+        "不要给真空喷管加 C1 风格的多根外露冷却管",
+        "不要把延伸段接口做成平滑无缝的一体筒；展开/延伸状态需要真实分界"
+      ]
+    },
+    "C6": {
+      "name": "SRB-LARGE",
+      "display_name": {
+        "en": "Solid Rocket Motor",
+        "zh-Hans": "固体火箭发动机"
+      },
+      "reference_engines": [
+        "P120C"
+      ],
+      "role": {
+        "en": "Solid rocket boosters from small strap-on to P120C-class heavy booster",
+        "zh-Hans": "从轻型捆绑到 P120C 级重型助推的固体火箭发动机"
+      },
+      "propellant": "solid composite",
+      "cycle": "solid motor with flexible-bearing gimbaled nozzle",
+      "design_focus": {
+        "en": "Large cylindrical composite case with segment joints, domed ends, attachment skirts, igniter boss, aft skirt and a gimbaled nozzle with TVC actuators.",
+        "zh-Hans": "大型圆柱形复合材料壳体、分段接缝、前后封头、连接裙、点火器凸台、尾裙和带 TVC 作动筒的柔性喷管。"
+      },
+      "must_have": [
+        "Monolith（X4 重型/P120C 级）：大型圆柱壳体，分段接缝/缠绕纹理、前后封头、前连接裙与后裙",
+        "尾部柔性喷管：收敛段、喉衬、扩张锥、柔性密封与喷管支撑结构",
+        "2 个 TVC 作动筒及其尾部支耳，连接后裙与喷管",
+        "点火器接口/点火器凸台、顶盖、安装吊点、接地/防静电搭接片",
+        "Hammer（X2）与 Kickback（X3）按同一视觉语法缩放：圆柱壳体 + 尾喷管，而不是液体发动机造型"
+      ],
+      "avoid": [
+        "不要把固体助推器画成带泵壳和燃气发生器的液体发动机",
+        "不要只做一根光筒；裙、分段、喷管和 TVC 作动筒必须清晰",
+        "不要把喷管做成与壳体同直径的直筒"
+      ]
+    }
+  },
+  "parts": [
+    {
+      "part_id": "engine_reliant",
+      "engine_class": "C1",
+      "priority": "P0",
+      "model_brief": "C1 代表件：Merlin 1D 式紧凑一级煤油机；单轴泵、燃气发生器排气管、再生冷却喷管，适合集群。"
+    },
+    {
+      "part_id": "engine_mite",
+      "engine_class": "C1",
+      "priority": "P2",
+      "model_brief": "X1 小型化 C1：保留单轴泵与短喷管，外廓紧凑。"
+    },
+    {
+      "part_id": "engine_spark",
+      "engine_class": "C1",
+      "priority": "P2",
+      "model_brief": "X2 紧凑上面级/着陆变体：C1 泵组布局，喷管略加长但保持小外径。"
+    },
+    {
+      "part_id": "engine_forge",
+      "engine_class": "C2",
+      "priority": "P0",
+      "model_brief": "C2 代表件（M1）：YF-100 式单室富氧补燃；高压泵、预燃室、粗壮富氧燃气管回主室、2 个 TVC 作动筒。"
+    },
+    {
+      "part_id": "engine_mainsail",
+      "engine_class": "C2",
+      "priority": "P1",
+      "model_brief": "RD-180 式双室补燃：单涡轮泵/预燃室供两个推力室，共用高压集气腔，双喷管。"
+    },
+    {
+      "part_id": "engine_heavy",
+      "engine_class": "C2",
+      "priority": "P1",
+      "model_brief": "X4 重型双室/多室补燃变体：沿用 C2 高压回路语法，按 6 MN 级放大。"
+    },
+    {
+      "part_id": "cfp-000039",
+      "engine_class": "C3",
+      "priority": "P0",
+      "model_brief": "C3 缺失类补齐件（Kiln，X3 预留）：Raptor 3 式高度集成全流量补燃甲烷机；一体化动力头、极简外露管路、2 个 TVC 作动筒。"
+    },
+    {
+      "part_id": "cfp-000013",
+      "engine_class": "C3",
+      "priority": "P2",
+      "model_brief": "X5 预留海平面发动机，默认按 C3 现代一体化甲烷机设计。"
+    },
+    {
+      "part_id": "cfp-000027",
+      "engine_class": "C3",
+      "priority": "P2",
+      "model_brief": "X6 预留海平面发动机，默认按 C3 现代一体化甲烷机设计。"
+    },
+    {
+      "part_id": "engine_aether",
+      "engine_class": "C4",
+      "priority": "P1",
+      "model_brief": "X3 深空氢氧变体：保留低温泵组、绝热大管径和相对大喷管，按上面级布局缩放。"
+    },
+    {
+      "part_id": "cfp-000040",
+      "engine_class": "C4",
+      "priority": "P0",
+      "model_brief": "C4 缺失类补齐件（Aurora，X4 预留）：RS-25 式重型氢氧机；低压增压泵、高压涡轮泵、双预燃室/热气腔、低温管路、2 个 TVC 作动筒。"
+    },
+    {
+      "part_id": "engine_terrier",
+      "engine_class": "C5",
+      "priority": "P2",
+      "model_brief": "X2 小型真空机：RL10B-2 式延伸喷管的缩小版，延伸段分界与支撑杆可辨。"
+    },
+    {
+      "part_id": "engine_kestrel",
+      "engine_class": "C5",
+      "priority": "P1",
+      "model_brief": "X3 中型真空机：大膨胀比喷管、延伸段法兰、放射状支撑杆，顶部紧凑动力头。"
+    },
+    {
+      "part_id": "engine_vac_m",
+      "engine_class": "C5",
+      "priority": "P1",
+      "model_brief": "X3 大型真空机：Vesta；大面积碳-碳延伸段与金属固定段分色，强化环与支撑杆清晰。"
+    },
+    {
+      "part_id": "engine_vac_xl",
+      "engine_class": "C5",
+      "priority": "P1",
+      "model_brief": "X4 超大型真空机：Void；按 3.6 MN 级放大喷管与支撑结构，保持延伸段可独立成为运动件。"
+    },
+    {
+      "part_id": "cfp-000014",
+      "engine_class": "C5",
+      "priority": "P2",
+      "model_brief": "X5 预留真空发动机，默认按 C5 大膨胀比喷管设计。"
+    },
+    {
+      "part_id": "cfp-000028",
+      "engine_class": "C5",
+      "priority": "P2",
+      "model_brief": "X6 预留真空发动机，默认按 C5 大膨胀比喷管设计。"
+    },
+    {
+      "part_id": "srb_hammer",
+      "engine_class": "C6",
+      "priority": "P2",
+      "model_brief": "X2 轻型固推：C6 语法缩小版，分段圆柱壳体、前后裙、柔性小喷管和 TVC 作动筒。"
+    },
+    {
+      "part_id": "srb_kickback",
+      "engine_class": "C6",
+      "priority": "P1",
+      "model_brief": "X3 中型固推：圆柱分段壳体、封头、尾裙、柔性喷管与 2 个 TVC 作动筒。"
+    },
+    {
+      "part_id": "cfp-000041",
+      "engine_class": "C6",
+      "priority": "P0",
+      "model_brief": "C6 缺失类补齐件（Monolith，X4 预留）：P120C 级重型固推；大型圆柱壳体、连接裙、点火器凸台、柔性喷管与 TVC。"
+    }
+  ]
+}
