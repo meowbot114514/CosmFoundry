@@ -25,7 +25,7 @@
 - `82` 个现有目录部件全部建立完整身份，保留原 `part_id`
 - 预留 `41` 个新库存部件 ID（`X3` 新机构与缺失发动机 11 个、`X4` 缺失发动机/重型固推 2 个、`X5` 14 个、`X6` 14 个），统一为 `cfp-000001` … `cfp-000041`
 - 总计 `123` 条身份记录：`82 active + 41 reserved`
-- 已落实决策：`pod_mk2` 保留 `part_id`，改为锥形乘员舱 `Mk2 Crew Capsule`（`MB-X3-CMD-CAPSULE-MK2-A`）；`decoupler_m` 保留 2.5×0.8 m 安装包络；发动机按六类原型设计，缺项新增 `Kiln`、`Aurora`、`Monolith` 三个预留件，见 [ENGINE_ARCHETYPES.md](../../Design/ENGINE_ARCHETYPES.md)
+- 已落实决策：`pod_mk2` 保留 `part_id`，改为锥形乘员舱 `Mk2 Crew Capsule`（`MB-X3-CMD-CAPSULE-MK2-A`）；`decoupler_m` 安装包络 2.5×0.45 m（2026-12-25 收矮，原 0.8 m）；发动机按六类原型设计，缺项新增 `Kiln`、`Aurora`、`Monolith` 三个预留件，见 [ENGINE_ARCHETYPES.md](../../Design/ENGINE_ARCHETYPES.md)
 
 ## 2. 身份字段
 
@@ -47,7 +47,7 @@
 ### 2.1 已确认的设计决策
 
 - **`pod_mk2`**：`part_id` 保持 `pod_mk2` 不变；显示名改为 `Mk2 Crew Capsule / Mk2 乘员舱`，`part_name = CAPSULE`、`variant = MK2`，工程代号 `MB-X3-CMD-CAPSULE-MK2-A`。模型改为三座锥形乘员舱；着陆舱角色由原 `lander_can` 承担。
-- **`decoupler_m`**：保留 2.5 × 0.8 m 安装包络；真实 Marman 夹紧分离机构布置在中间约 0.25–0.30 m 工作带，上下为接口/转接壳。`part_id` 不变。
+- **`decoupler_m`**：安装包络 **2.5 × 0.45 m**（2026-12-25 第 2 版由 0.8 m 收矮；用户反馈分离环高度偏高）；真实 Marman 夹紧分离机构仍居中布置在 z≈0 的窄工作带，上下为低矮法兰/接口环。`part_id` 不变。
 - **发动机六类原型**：全部 `ENG`/`SRB` 部件归入 [发动机六类原型](../../Design/ENGINE_ARCHETYPES.md)；现有 13 个动力件（11 个液发 + 2 个固推）全部可归类，缺项新增 3 个预留件：`Kiln`（一体化甲烷）、`Aurora`（重型氢氧）、`Monolith`（P120C 级重型固推）。
 - **范围**：覆盖目录全部 82 个部件及新增分离/整流罩/级间/气动机构；实际建模从 M1 的 2.5 m 旗舰批次开始。
 
@@ -286,3 +286,4 @@ reserved X5/X6: {'X5': 14, 'X6': 14}
 |---|---|
 | 2026-12-24 | 建立身份规范；82 个现有目录部件补齐字段；扩展 `X5 5.0 m`、`X6 6.0 m` 预留档并分配 38 个预留 ID；新增注册表与校验脚本 |
 | 2026-12-24 | 落实四项决策：`pod_mk2` 改为锥形乘员舱（ID 不变）、`decoupler_m` 保留 0.8 m 包络；按发动机六类新增 `Kiln`/`Aurora`/`Monolith` 三个预留 ID（`cfp-000039..41`） |
+| 2026-12-25 | `decoupler_m` 高度由 0.80 m 收矮为 0.45 m（直径 2.5 m 不变）；`tank_m` 改为直筒柱体 + 浅封头外观；`part_id` / 工程代号不变 |
