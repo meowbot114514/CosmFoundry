@@ -34,6 +34,7 @@ try:
     scene.view_settings.look = 'AgX - Medium High Contrast'
 except Exception:
     pass
+scene.view_settings.exposure = -1.35  # diffuse-heavy matte palette needs lower studio exposure
 scene.world = b.data.worlds.new('Tank Studio World')
 scene.world.use_nodes = True
 scene.world.node_tree.nodes['Background'].inputs[0].default_value = (0.022, 0.028, 0.040, 1.0)
@@ -301,11 +302,11 @@ def collar_ring(name, az_deg, r_center, z, r_in, r_out, h, mat):
 # ----------------------------------------------------------------------------
 # Tank dimensions
 # ----------------------------------------------------------------------------
-R_BARREL = 1.150
-Z_BARREL = 2.250
-DOME_DEPTH = 0.620
-Z_APEX = Z_BARREL + DOME_DEPTH  # 2.870
-FOAM_R = 1.158
+R_BARREL = 1.165
+Z_BARREL = 2.680
+DOME_DEPTH = 0.045
+Z_APEX = Z_BARREL + DOME_DEPTH  # 2.725 (shallow end bulkhead crown)
+FOAM_R = 1.175
 COMMON_Z = -0.300
 Z_DOME_RING_INNER = 0.800
 RING_TOP = 2.982
@@ -348,39 +349,43 @@ def build_end_rings():
 
 
 def build_domes():
-    radii = [0.0, 0.16, 0.34, 0.52, 0.68, 0.82, 0.94, 1.03, 1.10, 1.15]
+    # Shallow end bulkheads: the tank reads as a straight column with only a
+    # light crown (0.045 m) recessed inside the 0.30 m end rings.
+    radii = [0.0, 0.16, 0.34, 0.52, 0.68, 0.82, 0.94, 1.03, 1.10, R_BARREL]
     outer = [(r, dome_z_top(r)) for r in radii]
-    inner = [(max(0.0, r - 0.045), dome_z_top(r) - 0.035) for r in reversed(radii[1:])] + [(0.0, Z_APEX - 0.075)]
+    inner = [(max(0.0, r - 0.040), dome_z_top(r) - 0.035) for r in reversed(radii[1:])] + [(0.0, Z_APEX - 0.070)]
     top_profile = outer + inner
-    lathe('LOX forward dome (insulated)', top_profile, FOAM, n=112, sharp=0.62)
-    lathe('RP-1 aft dome (bare Al-Li)', mirror_z(top_profile), AL, n=112, sharp=0.45)
+    lathe('LOX forward bulkhead (insulated)', top_profile, FOAM, n=112, sharp=0.62)
+    lathe('RP-1 aft bulkhead (bare Al-Li)', mirror_z(top_profile), AL, n=112, sharp=0.45)
 
-    # Foam dome concentric panel seams.
-    for rc in (0.42, 0.74):
+    # Foam bulkhead concentric panel seams (visible inside the top ring recess).
+    for rc in (0.34, 0.64):
         r0, r1 = rc - 0.009, rc + 0.009
-        prof = [(r0 - 0.002, dome_z_top(r0) - 0.008), (r1 + 0.002, dome_z_top(r1) - 0.008),
+        prof = [(r0 - 0.002, dome_z_top(r0) - 0.006), (r1 + 0.002, dome_z_top(r1) - 0.006),
                 (r1 + 0.002, dome_z_top(r1) + 0.002), (r0 - 0.002, dome_z_top(r0) + 0.002)]
-        lathe(f'LOX dome seam r={rc:.2f}', prof, ANOD, n=112, sharp=0.34)
+        lathe(f'LOX bulkhead seam r={rc:.2f}', prof, ANOD, n=112, sharp=0.34)
 
-    # Weld lands on the bare RP-1 dome.
-    for rc in (0.50, 0.86):
+    # Weld lands on the bare RP-1 bulkhead.
+    for rc in (0.34, 0.64):
         r0, r1 = rc - 0.007, rc + 0.007
         zb0, zb1 = -dome_z_top(r0), -dome_z_top(r1)
         prof = [(r0 - 0.002, zb0 - 0.002), (r1 + 0.002, zb1 - 0.002),
                 (r1 + 0.002, zb1 + 0.008), (r0 - 0.002, zb0 + 0.008)]
-        lathe(f'RP-1 dome weld land r={rc:.2f}', prof, STEEL, n=112, sharp=0.34)
+        lathe(f'RP-1 bulkhead weld land r={rc:.2f}', prof, STEEL, n=112, sharp=0.34)
 
-    # Top dome central service port (service hardware between apex and top-ring plane).
-    port = [(0.0, Z_APEX), (0.188, Z_APEX), (0.204, 2.886), (0.204, 2.923), (0.180, 2.940),
-            (0.086, 2.940), (0.086, 2.962), (0.106, 2.972), (0.106, 2.981), (0.0, 2.988)]
-    lathe('LOX dome service port', port, STEEL, n=72, sharp=0.40)
+    # Central LOX service port rising from the bulkhead crown, contained below the top ring plane.
+    port = [(0.0, Z_APEX), (0.188, Z_APEX), (0.204, Z_APEX + 0.012), (0.204, 2.845),
+            (0.190, 2.862), (0.178, 2.875), (0.086, 2.875), (0.086, 2.930),
+            (0.106, 2.948), (0.106, 2.970), (0.0, 2.978)]
+    lathe('LOX service port', port, STEEL, n=72, sharp=0.40)
     for i, a in enumerate(angles(8, radians(22.5))):
-        axial_hex(f'Service port bolt {i + 1}', a, 0.154, 2.947, 0.014, 0.012, DARK)
-    # Bottom dome central plug.
-    plug = [(0.0, -Z_APEX), (0.188, -Z_APEX), (0.204, -2.886), (0.204, -2.923), (0.178, -2.942), (0.0, -2.950)]
-    lathe('RP-1 dome drain plug', plug, TITAN, n=72, sharp=0.40)
+        axial_hex(f'Service port bolt {i + 1}', a, 0.132, 2.882, 0.014, 0.012, DARK)
+    # Central RP-1 drain plug under the aft bulkhead.
+    plug = [(0.0, -Z_APEX), (0.188, -Z_APEX), (0.204, -2.737), (0.204, -2.845),
+            (0.180, -2.865), (0.0, -2.875)]
+    lathe('RP-1 drain plug', plug, TITAN, n=72, sharp=0.40)
 
-    # Two vent / relief valve assemblies on the LOX dome.
+    # Two vent / relief valve assemblies on the LOX bulkhead (inside the top ring recess).
     for i, (az, rr) in enumerate(((132.0, 0.46), (228.0, 0.46)), start=1):
         F, c, x, y, n = dome_frame(az, rr, top=True, extra=-0.004)
         base = lathe(f'LOX vent valve {i} base', disc_profile(0.070, 0.032, 0.008), TITAN, n=28)
@@ -394,26 +399,26 @@ def build_domes():
 
 
 def build_barrel():
-    # Load-bearing Al-Li barrel.
+    # Straight load-bearing Al-Li barrel, z = -2.680..+2.680.
     lathe('Al-Li barrel',
-          [(1.100, -Z_BARREL), (1.146, -Z_BARREL), (R_BARREL, -Z_BARREL + 0.006),
-           (R_BARREL, Z_BARREL - 0.006), (1.146, Z_BARREL), (1.100, Z_BARREL)],
+          [(R_BARREL - 0.050, -Z_BARREL), (R_BARREL - 0.004, -Z_BARREL), (R_BARREL, -Z_BARREL + 0.006),
+           (R_BARREL, Z_BARREL - 0.006), (R_BARREL - 0.004, Z_BARREL), (R_BARREL - 0.050, Z_BARREL)],
           AL, n=112, sharp=0.38)
 
-    # LOX spray-on foam insulation shell.
-    z0, z1 = -0.218, 2.238
+    # LOX spray-on foam insulation shell (straight, up to the top bulkhead edge).
+    z0, z1 = -0.218, Z_BARREL
     lathe('LOX foam insulation',
-          [(1.146, z0), (FOAM_R - 0.003, z0 + 0.008), (FOAM_R, z0 + 0.016),
-           (FOAM_R, z1 - 0.010), (FOAM_R - 0.003, z1 - 0.003), (1.146, z1)],
+          [(R_BARREL - 0.004, z0), (FOAM_R - 0.003, z0 + 0.008), (FOAM_R, z0 + 0.016),
+           (FOAM_R, z1 - 0.010), (FOAM_R - 0.003, z1 - 0.003), (R_BARREL - 0.004, z1)],
           FOAM, n=112, sharp=0.48)
-    for zc in (0.30, 1.30, 1.90):
+    for zc in (0.30, 1.15, 2.00):
         lathe(f'LOX foam ring seam z={zc:.2f}',
               [(FOAM_R - 0.010, zc - 0.012), (FOAM_R + 0.003, zc - 0.006),
                (FOAM_R + 0.003, zc + 0.006), (FOAM_R - 0.010, zc + 0.012)],
               ANOD, n=112, sharp=0.34)
     for i, a in enumerate(angles(12, radians(15.0))):
         rod(f'LOX foam vertical seam {i + 1:02d}', point(a, FOAM_R + 0.001, -0.12),
-            point(a, FOAM_R + 0.001, 2.16), 0.0040, ANOD, n=8, chamfer=0.0012)
+            point(a, FOAM_R + 0.001, 2.56), 0.0040, ANOD, n=8, chamfer=0.0012)
 
     # Two bolted access panels on the LOX insulation.
     for idx, (az, zc, w, h) in enumerate(((312.0, 1.45, 0.26, 0.34), (122.0, 0.52, 0.25, 0.30)), start=1):
@@ -428,17 +433,17 @@ def build_barrel():
         handle = rounded_rect_prism(f'LOX access panel {idx} pull', 0.075, 0.022, 0.016, 0.010, ANOD, bevel=0.004)
         place(handle, F, dx=0.0, dy=-h * 0.24, dz=0.030)
 
-    # RP-1 bare barrel: 24 longitudinal hat-stringers between barrel and ring frames.
+    # RP-1 bare barrel: 24 longitudinal hat-stringers between the common band and bottom ring.
     for i, a in enumerate(angles(24, radians(7.5))):
-        box_at(f'RP-1 stringer {i + 1:02d}', a, 1.1605, -1.300, 0.020, 0.026, 1.800, AL, bevel=0.004, segments=1)
-    for zc in (-2.200, -1.480, -0.620):
+        box_at(f'RP-1 stringer {i + 1:02d}', a, R_BARREL + 0.0105, -1.470, 0.020, 0.026, 2.120, AL, bevel=0.004, segments=1)
+    for zc in (-2.360, -1.560, -0.800):
         lathe(f'RP-1 ring frame z={zc:.2f}',
-              [(1.143, zc - 0.038), (1.166, zc - 0.038), (1.180, zc - 0.026),
-               (1.180, zc + 0.026), (1.166, zc + 0.038), (1.143, zc + 0.038)],
+              [(R_BARREL - 0.007, zc - 0.038), (R_BARREL + 0.016, zc - 0.038), (R_BARREL + 0.030, zc - 0.026),
+               (R_BARREL + 0.030, zc + 0.026), (R_BARREL + 0.016, zc + 0.038), (R_BARREL - 0.007, zc + 0.038)],
               AL, n=112, sharp=0.38)
         for k, a in enumerate(angles(24, radians(7.5))):
-            radial_hex(f'RP-1 ring frame rivet z={zc:.2f} {k + 1:02d}', a, 1.180, zc, 0.008, 0.004, DARK)
-    for zc in (-1.880, -1.020):
+            radial_hex(f'RP-1 ring frame rivet z={zc:.2f} {k + 1:02d}', a, R_BARREL + 0.030, zc, 0.008, 0.004, DARK)
+    for zc in (-2.060, -1.180):
         lathe(f'RP-1 circumferential weld z={zc:.2f}',
               [(R_BARREL - 0.004, zc - 0.008), (R_BARREL + 0.004, zc - 0.005),
                (R_BARREL + 0.004, zc + 0.005), (R_BARREL - 0.004, zc + 0.008)],
@@ -446,23 +451,23 @@ def build_barrel():
 
 
 def build_common_bulkhead_band():
-    band = [(1.140, COMMON_Z - 0.070), (1.198, COMMON_Z - 0.070), (1.222, COMMON_Z - 0.052),
-            (1.222, COMMON_Z + 0.052), (1.198, COMMON_Z + 0.070), (1.140, COMMON_Z + 0.070)]
+    band = [(R_BARREL - 0.010, COMMON_Z - 0.070), (1.213, COMMON_Z - 0.070), (1.237, COMMON_Z - 0.052),
+            (1.237, COMMON_Z + 0.052), (1.213, COMMON_Z + 0.070), (R_BARREL - 0.010, COMMON_Z + 0.070)]
     lathe('Common bulkhead external band', band, TITAN, n=112, sharp=0.38)
     # Bolt circle around the band, skipping the pipe pass-through sector.
     for i, a in enumerate(angles(24, 0.0)):
         deg = (math.degrees(a) + 360.0) % 360.0
         if 26.0 <= deg <= 80.0:
             continue
-        radial_hex(f'Common bulkhead band bolt {i + 1:02d}', a, 1.222, COMMON_Z, 0.011, 0.008, DARK)
+        radial_hex(f'Common bulkhead band bolt {i + 1:02d}', a, 1.237, COMMON_Z, 0.011, 0.008, DARK)
     # Amber index marks around the band.
     for i, az in enumerate((112.0, 152.0, 192.0, 232.0, 270.0), start=1):
-        box_at(f'Common bulkhead index {i}', radians(az), 1.226, COMMON_Z, 0.048, 0.014, 0.070, AMBER, bevel=0.003, segments=1)
+        box_at(f'Common bulkhead index {i}', radians(az), 1.239, COMMON_Z, 0.048, 0.014, 0.070, AMBER, bevel=0.003, segments=1)
 
     # Pipe pass-through blocks (downcomer at 38 deg, press lines at 70 deg).
-    box_at('Downcomer pass-through block', radians(38.0), 1.196, COMMON_Z, 0.155, 0.082, 0.150, ANOD, bevel=0.016, segments=2)
+    box_at('Downcomer pass-through block', radians(38.0), 1.207, COMMON_Z, 0.155, 0.082, 0.150, ANOD, bevel=0.016, segments=2)
     collar_ring('Downcomer band collar', 38.0, 1.176, COMMON_Z, 0.052, 0.069, 0.050, DARK)
-    box_at('Press line pass-through block', radians(70.0), 1.193, COMMON_Z, 0.120, 0.072, 0.132, ANOD, bevel=0.014, segments=2)
+    box_at('Press line pass-through block', radians(70.0), 1.204, COMMON_Z, 0.120, 0.072, 0.132, ANOD, bevel=0.014, segments=2)
     collar_ring('LOX press line band collar', 68.0, 1.176, COMMON_Z, 0.023, 0.036, 0.036, DARK)
     collar_ring('RP-1 press line band collar', 72.0, 1.176, COMMON_Z, 0.021, 0.034, 0.036, DARK)
 
@@ -471,57 +476,60 @@ def build_plumbing():
     # ---- Main LOX downcomer on the RP-1 side (az 38 deg) ----
     dc_az, dc_r = 38.0, 1.176
     dc_path = [cyl(dc_az, dc_r, COMMON_Z - 0.02), cyl(dc_az, dc_r, -0.55), cyl(dc_az, dc_r, -1.45),
-               cyl(dc_az, dc_r, -2.02), cyl(dc_az, 1.070, -2.38), cyl(dc_az, 0.720, -2.722)]
+               cyl(dc_az, dc_r, -2.30), cyl(dc_az, 1.10, -2.50), cyl(dc_az, 0.72, -2.585),
+               cyl(dc_az, 0.70, -2.708)]
     pipe_smooth('LOX downcomer', dc_path, 0.054, STEEL, res=3, samples=12)
     # Insulation sleeves on the straight portion (white), then stainless clamp bands.
-    for k, zc in enumerate((-0.84, -1.34, -1.84)):
+    dc_clamp_z = (-1.06, -1.94)
+    for k, zc in enumerate(dc_clamp_z):
         lathe(f'Downcomer insulation sleeve {k + 1}', disc_profile(0.060, 0.36, 0.012), FOAM, n=28, loc=cyl(dc_az, dc_r, zc))
-    for k, zc in enumerate((-0.84, -1.34, -1.84)):
+    for k, zc in enumerate(dc_clamp_z):
         collar_ring(f'Downcomer clamp band {k + 1}', dc_az, dc_r, zc, 0.060, 0.069, 0.034, DARK)
-        box_at(f'Downcomer clamp bracket {k + 1}', radians(dc_az), 1.158, zc, 0.092, 0.070, 0.044, ANOD, bevel=0.007, segments=2)
-        radial_hex(f'Downcomer clamp screw {k + 1}', radians(dc_az), 1.193, zc + 0.012, 0.008, 0.004, STEEL)
-    # Upper joint flange + lower dome port.
+        box_at(f'Downcomer clamp bracket {k + 1}', radians(dc_az), 1.185, zc, 0.092, 0.070, 0.044, ANOD, bevel=0.007, segments=2)
+        radial_hex(f'Downcomer clamp screw {k + 1}', radians(dc_az), 1.220, zc + 0.012, 0.008, 0.004, STEEL)
+    # Upper joint flange + lower bulkhead port.
     lathe('Downcomer upper collar', disc_profile(0.067, 0.040, 0.008), TITAN, n=28, loc=cyl(dc_az, dc_r, -0.50))
-    Fd, *_ = dome_frame(dc_az, 0.72, top=False, extra=-0.004)
-    port_disc = lathe('LOX downcomer lower dome port', disc_profile(0.078, 0.036, 0.008), STEEL, n=30)
+    Fd, *_ = dome_frame(dc_az, 0.70, top=False, extra=-0.004)
+    port_disc = lathe('LOX downcomer lower bulkhead port', disc_profile(0.078, 0.036, 0.008), STEEL, n=30)
     place(port_disc, Fd, dz=0.008)
     # Elbow flange near the bottom bend.
-    lathe('Downcomer elbow flange', disc_profile(0.068, 0.030, 0.008), ANOD, n=26, loc=cyl(dc_az, 1.145, -2.245))
+    lathe('Downcomer elbow flange', disc_profile(0.068, 0.030, 0.008), ANOD, n=26, loc=cyl(dc_az, 1.158, -2.27))
 
     # ---- LOX pressurant / vent line on the LOX section (az 68 deg) ----
+    # Runs up the straight foam barrel and enters the underside of the top interface ring
+    # (ring manifold feed; the top bulkhead recess is serviced from above).
     lp_az, lp_r = 68.0, 1.176
-    lp_path = [cyl(lp_az, 1.00, 2.542), cyl(lp_az, 1.085, 2.420), cyl(lp_az, lp_r, 2.160),
-               cyl(lp_az, lp_r, 1.300), cyl(lp_az, lp_r, 0.250), cyl(lp_az, lp_r, COMMON_Z - 0.02)]
+    lp_path = [cyl(lp_az, 1.160, 2.690), cyl(lp_az, lp_r, 2.590), cyl(lp_az, lp_r, 1.900),
+               cyl(lp_az, lp_r, 1.100), cyl(lp_az, lp_r, 0.300), cyl(lp_az, lp_r, COMMON_Z - 0.02)]
     pipe_smooth('LOX pressurant line', lp_path, 0.024, STEEL, res=2, samples=12)
-    Fp, *_ = dome_frame(lp_az, 1.00, top=True, extra=-0.004)
-    pipe_end = lathe('LOX pressurant dome boss', disc_profile(0.044, 0.032, 0.008), TITAN, n=24)
-    place(pipe_end, Fp, dz=0.008)
+    lathe('LOX pressurant line top union', disc_profile(0.042, 0.024, 0.004), TITAN, n=24, loc=cyl(lp_az, 1.168, 2.642))
     for k, zc in enumerate((1.76, 1.06, 0.36)):
-        box_at(f'LOX pressurant clamp bracket {k + 1}', radians(lp_az), 1.158, zc, 0.062, 0.062, 0.034, ANOD, bevel=0.006, segments=2)
+        box_at(f'LOX pressurant clamp bracket {k + 1}', radians(lp_az), 1.185, zc, 0.062, 0.062, 0.034, ANOD, bevel=0.006, segments=2)
         collar_ring(f'LOX pressurant clamp {k + 1}', lp_az, lp_r, zc, 0.024, 0.034, 0.024, DARK)
 
     # ---- RP-1 pressurant line on the RP-1 side (az 72 deg) ----
     rp_az, rp_r = 72.0, 1.176
     rp_path = [cyl(rp_az, rp_r, COMMON_Z - 0.02), cyl(rp_az, rp_r, -0.90), cyl(rp_az, rp_r, -1.55),
-               cyl(rp_az, rp_r, -2.10), cyl(rp_az, 1.095, -2.380), cyl(rp_az, 1.00, -2.552)]
+               cyl(rp_az, rp_r, -2.10), cyl(rp_az, 1.10, -2.55), cyl(rp_az, 0.74, -2.62),
+               cyl(rp_az, 0.66, -2.710)]
     pipe_smooth('RP-1 pressurant line', rp_path, 0.022, STEEL, res=2, samples=12)
-    Fr, *_ = dome_frame(rp_az, 1.00, top=False, extra=-0.004)
-    rp_end = lathe('RP-1 pressurant dome boss', disc_profile(0.040, 0.030, 0.008), TITAN, n=24)
+    Fr, *_ = dome_frame(rp_az, 0.66, top=False, extra=-0.004)
+    rp_end = lathe('RP-1 pressurant bulkhead boss', disc_profile(0.040, 0.030, 0.008), TITAN, n=24)
     place(rp_end, Fr, dz=0.008)
     for k, zc in enumerate((-0.72, -1.22, -1.72)):
-        box_at(f'RP-1 pressurant clamp bracket {k + 1}', radians(rp_az), 1.158, zc, 0.058, 0.062, 0.032, ANOD, bevel=0.006, segments=2)
+        box_at(f'RP-1 pressurant clamp bracket {k + 1}', radians(rp_az), 1.185, zc, 0.058, 0.062, 0.032, ANOD, bevel=0.006, segments=2)
         collar_ring(f'RP-1 pressurant clamp {k + 1}', rp_az, rp_r, zc, 0.022, 0.032, 0.022, DARK)
 
     # ---- Cable raceway on the front-left (az 300 deg) ----
     ra = radians(300.0)
-    box_at('Cable raceway', ra, 1.166, 0.010, 0.105, 0.050, 4.080, ANOD, bevel=0.010, segments=2)
-    for k, zc in enumerate((-1.86, -1.16, -0.56, 0.52, 1.14, 1.74)):
-        box_at(f'Cable raceway strap {k + 1}', ra, 1.168, zc, 0.126, 0.058, 0.034, AL, bevel=0.006, segments=2)
-        radial_hex(f'Cable raceway strap screw {k + 1}', ra, 1.197, zc, 0.008, 0.004, DARK)
+    box_at('Cable raceway', ra, 1.185, 0.0, 0.105, 0.050, 4.400, ANOD, bevel=0.010, segments=2)
+    for k, zc in enumerate((-1.95, -1.30, -0.66, 0.62, 1.30, 1.95)):
+        box_at(f'Cable raceway strap {k + 1}', ra, 1.190, zc, 0.126, 0.058, 0.034, AL, bevel=0.006, segments=2)
+        radial_hex(f'Cable raceway strap screw {k + 1}', ra, 1.219, zc, 0.008, 0.004, DARK)
     # Small junction boxes at both raceway ends.
-    for k, zc in enumerate((-2.03, 2.04), start=1):
-        box_at(f'Raceway junction box {k}', ra, 1.172, zc, 0.135, 0.066, 0.110, ANOD, bevel=0.012, segments=2)
-        radial_hex(f'Raceway junction screw {k}', ra, 1.205, zc, 0.010, 0.005, STEEL)
+    for k, zc in enumerate((-2.26, 2.26), start=1):
+        box_at(f'Raceway junction box {k}', ra, 1.192, zc, 0.135, 0.066, 0.110, ANOD, bevel=0.012, segments=2)
+        radial_hex(f'Raceway junction screw {k}', ra, 1.225, zc, 0.010, 0.005, STEEL)
 
 
 def build_labels():
@@ -660,17 +668,17 @@ mechanisms = {
     'interfaces': {
         'top_ring': {'z_m': [2.680, RING_TOP], 'inner_radius_m': 0.800, 'outer_radius_m': 1.242, 'bolts': 32, 'lug_count': 8, 'top_face_z_m': 3.000},
         'bottom_ring': {'z_m': [-RING_TOP, -2.680], 'inner_radius_m': 0.800, 'outer_radius_m': 1.242, 'bolts': 32, 'lug_count': 8, 'bottom_face_z_m': -3.000},
-        'lox_dome_service_port': {'z_m': 2.988, 'type': 'central port + 2 vent/relief valves'},
-        'lox_downcomer': {'azimuth_deg': 38.0, 'tube_radius_m': 0.054, 'from_z_m': COMMON_Z, 'to_dome_radius_m': 0.72},
+        'lox_bulkhead_service_port': {'z_m': 2.978, 'type': 'central service port + 2 vent/relief valves on shallow recessed bulkhead'},
+        'lox_downcomer': {'azimuth_deg': 38.0, 'tube_radius_m': 0.054, 'from_z_m': COMMON_Z, 'to_bulkhead_radius_m': 0.70},
     },
     'main_components': [
-        {'key': 'barrel', 'description': '2.30 m radius Al-Li barrel, 4.5 m between domes'},
-        {'key': 'lox_forward_section', 'description': 'LOX ellipsoidal dome + spray-on foam insulation barrel, seams, access panels, LOX plaque'},
+        {'key': 'barrel', 'description': 'Straight 2.33 m diameter Al-Li barrel, z=-2.68..+2.68 (columnar stage tank)'},
+        {'key': 'lox_forward_section', 'description': 'Shallow LOX forward bulkhead + straight spray-on foam insulated barrel, seams, access panels, LOX plaque'},
         {'key': 'common_bulkhead', 'description': 'External common-bulkhead band at z=-0.300, 24 bolt positions, amber indices, pipe pass-through blocks'},
-        {'key': 'rp1_aft_section', 'description': 'Bare Al-Li RP-1 barrel with 24 stringers, 3 ring frames, weld lands, RP-1 plaque; bare aft dome'},
-        {'key': 'end_rings', 'description': 'Upper/lower 1.242 m radius interface rings with 32 bolts each and 8 handling lugs'},
+        {'key': 'rp1_aft_section', 'description': 'Bare Al-Li RP-1 straight barrel with 24 stringers, 3 ring frames, weld lands, RP-1 plaque; shallow aft bulkhead'},
+        {'key': 'end_rings', 'description': 'Upper/lower 1.242 m radius interface rings (flush end collars) with 32 bolts each and 8 handling lugs'},
         {'key': 'plumbing', 'description': 'LOX downcomer (az 38), LOX vent/pressurant line (az 68), RP-1 pressurant line (az 72), cable raceway (az 300)'},
-        {'key': 'dome_hardware', 'description': 'Central LOX service port, 2 vent/relief valves, RP-1 drain plug, pipe dome ports'},
+        {'key': 'bulkhead_hardware', 'description': 'Central LOX service port, 2 vent/relief valves, RP-1 drain plug, pipe bulkhead ports'},
     ],
     'statistics': {'triangles': tris, 'vertices': len(verts_w), 'material_slots': slots,
                    'max_radius_m': round(max_r, 6), 'z_min_m': round(min_z, 6), 'z_max_m': round(max_z, 6),

@@ -3,8 +3,11 @@
 Blender 5.x background:
     blender --background --python Tools/PartStudio/build_decoupler_real.py -- Art/CF25R/decoupler_m
 
-Design envelope: 2.5 m diameter x 0.8 m high, origin at centre, +Z up.
-The real mechanism occupies the middle ~0.2 m; top/bottom are adapter housings.
+Design envelope: 2.5 m diameter x 0.45 m high, origin at centre, +Z up (revision B:
+slimmed from the 0.80 m first build). Geometry is authored at the original 0.80 m
+proportions and squashed in world Z by Z_SCALE = H / 0.80, so all radial details,
+the split clamp band, CBOD and interface rings keep their diameters while the stack
+height drops to a low-profile separation ring.
 """
 import bpy as b
 import bmesh
@@ -18,7 +21,9 @@ from mathutils import Vector, Matrix
 out = Path(sys.argv[sys.argv.index('--') + 1]).resolve()
 out.mkdir(parents=True, exist_ok=True)
 PART_ID = 'decoupler_m'
-W, D, H = 2.5, 2.5, 0.8
+W, D, H = 2.5, 2.5, 0.45
+Z_SOURCE_H = 0.80
+Z_SCALE = H / Z_SOURCE_H
 
 b.ops.wm.read_factory_settings(use_empty=True)
 scene = b.context.scene
@@ -32,6 +37,7 @@ try:
     scene.view_settings.look = 'AgX - Medium High Contrast'
 except Exception:
     pass
+scene.view_settings.exposure = -1.35  # diffuse-heavy matte palette needs lower studio exposure
 scene.world = b.data.worlds.new('Studio World')
 scene.world.use_nodes = True
 scene.world.node_tree.nodes['Background'].inputs[0].default_value = (0.025, 0.032, 0.045, 1.0)
@@ -544,6 +550,31 @@ group = edit
 build_all()
 b.context.view_layer.update()
 
+
+def squash_group_z(k):
+    """Scale editable geometry about the z=0 plane in world space (radial features untouched)."""
+    if abs(k - 1.0) < 1e-9:
+        return
+    S = Matrix.Diagonal((1.0, 1.0, k, 1.0))
+    for obj in list(group.objects):
+        M = obj.matrix_world.copy()
+        if obj.type in {'MESH', 'CURVE'}:
+            T = M.inverted() @ S @ M
+            if obj.type == 'MESH':
+                obj.data.transform(T)
+                obj.data.update()
+            else:
+                for sp in obj.data.splines:
+                    for p in sp.points:
+                        v = T @ Vector((p.co[0], p.co[1], p.co[2]))
+                        p.co = (v.x, v.y, v.z, p.co[3])
+        elif obj.type == 'FONT':
+            obj.location.z *= k
+
+
+squash_group_z(Z_SCALE)
+b.context.view_layer.update()
+
 # Collect stats from editable objects (including modifiers / curves) through the depsgraph.
 deps = b.context.evaluated_depsgraph_get()
 component_count = len([o for o in edit.objects])
@@ -643,7 +674,7 @@ mechanisms = {
     'units': 'metres',
     'axes': {'up': '+Z', 'nozzle': '-Z', 'front': '-Y'},
     'envelope_m': {'diameter': W, 'height': H},
-    'separation_plane': {'z_m': 0.0, 'normal': [0.0, 0.0, 1.0], 'locked_gap_m': 0.004},
+    'separation_plane': {'z_m': 0.0, 'normal': [0.0, 0.0, 1.0], 'locked_gap_m': round(0.004 * Z_SCALE, 4)},
     'lock_state': {
         'name': 'locked',
         'clamp_shoes': 18,
@@ -652,16 +683,16 @@ mechanisms = {
         'tension_bolts': 2,
         'catchers': 8,
         'separation_springs': 4,
-        'spring_preload_m': 0.028,
+        'spring_preload_m': round(0.028 * Z_SCALE, 4),
         'umbilical_pairs': 2,
     },
     'release_sequence': [
         {'step': 1, 'action': 'pull_restraining_pin', 'component': 'cbod_restraining_pin', 'direction': 'radial_out'},
-        {'step': 2, 'action': 'release_tension_bolts', 'component': 'cbod_tension_bolts', 'travel_m': 0.018},
+        {'step': 2, 'action': 'release_tension_bolts', 'component': 'cbod_tension_bolts', 'travel_m': round(0.018 * Z_SCALE, 4)},
         {'step': 3, 'action': 'flywheel_rotate', 'component': 'cbod', 'axis': 'radial', 'angle_deg': 90.0},
         {'step': 4, 'action': 'clamp_band_open', 'component': 'clamp_band', 'radial_expand_m': 0.010, 'captured_by': 'band_catchers'},
-        {'step': 5, 'action': 'separation_springs_extend', 'component': 'separation_springs', 'direction': '+Z', 'stroke_m': 0.040},
-        {'step': 6, 'action': 'umbilicals_disconnect', 'component': 'umbilicals', 'separation_gap_m': 0.020},
+        {'step': 5, 'action': 'separation_springs_extend', 'component': 'separation_springs', 'direction': '+Z', 'stroke_m': round(0.040 * Z_SCALE, 4)},
+        {'step': 6, 'action': 'umbilicals_disconnect', 'component': 'umbilicals', 'separation_gap_m': round(0.020 * Z_SCALE, 4)},
     ],
     'components': [
         {'key': c[0], 'description': c[1], 'subsystem': c[2], 'motion': c[3]} for c in components
@@ -709,7 +740,7 @@ floor_mesh = b.data.meshes.new('Studio floor')
 floor_mesh.from_pydata([(-8, -8, 0), (8, -8, 0), (8, 8, 0), (-8, 8, 0)], [], [(0, 1, 2, 3)])
 floor_mat = material('Studio.Floor', (0.018, 0.023, 0.031), 0.0, 0.58)
 floor_mesh.materials.append(floor_mat)
-floor = studio_obj('Studio floor', floor_mesh, (0, 0, -0.401))
+floor = studio_obj('Studio floor', floor_mesh, (0, 0, -(H / 2.0 + 0.001)))
 
 cam_data = b.data.cameras.new('Studio camera')
 cam = studio_obj('Studio camera', cam_data)
@@ -733,11 +764,11 @@ def render(name):
     b.ops.render.render(write_still=True)
 
 
-pose((3.05, -5.55, 2.85), (0.0, 0.0, 0.06), 66.0, 1600, 1100)
+pose((1.72, -3.12, 1.64), (0.0, 0.0, 0.02), 66.0, 1600, 1100)
 render('decoupler_m')
-pose((0.78, -2.55, 0.50), (0.0, -1.12, 0.0), 72.0, 1300, 1050)
+pose((0.62, -2.15, 0.36), (0.0, -1.16, 0.0), 72.0, 1300, 1050)
 render('decoupler_m_cbod')
-pose((1.15, -0.95, 3.35), (0.0, 0.0, 0.02), 50.0, 1200, 1000)
+pose((1.15, -0.95, 2.15), (0.0, 0.0, 0.0), 50.0, 1200, 1000)
 floor.hide_render = True
 render('decoupler_m_top')
 

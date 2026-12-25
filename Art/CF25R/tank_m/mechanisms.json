@@ -68,25 +68,25 @@
       "lug_count": 8,
       "bottom_face_z_m": -3.0
     },
-    "lox_dome_service_port": {
-      "z_m": 2.988,
-      "type": "central port + 2 vent/relief valves"
+    "lox_bulkhead_service_port": {
+      "z_m": 2.978,
+      "type": "central service port + 2 vent/relief valves on shallow recessed bulkhead"
     },
     "lox_downcomer": {
       "azimuth_deg": 38.0,
       "tube_radius_m": 0.054,
       "from_z_m": -0.3,
-      "to_dome_radius_m": 0.72
+      "to_bulkhead_radius_m": 0.7
     }
   },
   "main_components": [
     {
       "key": "barrel",
-      "description": "2.30 m radius Al-Li barrel, 4.5 m between domes"
+      "description": "Straight 2.33 m diameter Al-Li barrel, z=-2.68..+2.68 (columnar stage tank)"
     },
     {
       "key": "lox_forward_section",
-      "description": "LOX ellipsoidal dome + spray-on foam insulation barrel, seams, access panels, LOX plaque"
+      "description": "Shallow LOX forward bulkhead + straight spray-on foam insulated barrel, seams, access panels, LOX plaque"
     },
     {
       "key": "common_bulkhead",
@@ -94,24 +94,24 @@
     },
     {
       "key": "rp1_aft_section",
-      "description": "Bare Al-Li RP-1 barrel with 24 stringers, 3 ring frames, weld lands, RP-1 plaque; bare aft dome"
+      "description": "Bare Al-Li RP-1 straight barrel with 24 stringers, 3 ring frames, weld lands, RP-1 plaque; shallow aft bulkhead"
     },
     {
       "key": "end_rings",
-      "description": "Upper/lower 1.242 m radius interface rings with 32 bolts each and 8 handling lugs"
+      "description": "Upper/lower 1.242 m radius interface rings (flush end collars) with 32 bolts each and 8 handling lugs"
     },
     {
       "key": "plumbing",
       "description": "LOX downcomer (az 38), LOX vent/pressurant line (az 68), RP-1 pressurant line (az 72), cable raceway (az 300)"
     },
     {
-      "key": "dome_hardware",
-      "description": "Central LOX service port, 2 vent/relief valves, RP-1 drain plug, pipe dome ports"
+      "key": "bulkhead_hardware",
+      "description": "Central LOX service port, 2 vent/relief valves, RP-1 drain plug, pipe bulkhead ports"
     }
   ],
   "statistics": {
-    "triangles": 61992,
-    "vertices": 32022,
+    "triangles": 61940,
+    "vertices": 31990,
     "material_slots": [
       "MB.AlLithium2195",
       "MB.Gunmetal",
@@ -123,9 +123,9 @@
       "MB.AmberAnodized",
       "MB.MarkingWhite"
     ],
-    "max_radius_m": 1.249024,
+    "max_radius_m": 1.249514,
     "z_min_m": -3.0,
     "z_max_m": 3.0,
-    "editable_components": 415
+    "editable_components": 411
   }
 }

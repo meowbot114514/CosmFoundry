@@ -56,10 +56,10 @@ def main() -> int:
 
     # glTF is Y-up: X/Z are the radial plane, Y is the axial (part Z) direction.
     xs, ys, zs = zip(*points)
-    for axis_name, values_, half in (("X", xs, 1.25), ("Y", ys, 0.4), ("Z", zs, 1.25)):
+    for axis_name, values_, half in (("X", xs, 1.25), ("Y", ys, 0.225), ("Z", zs, 1.25)):
         lo, hi = min(values_), max(values_)
         assert lo >= -half - 0.0003 and hi <= half + 0.0003, (axis_name, lo, hi)
-    assert abs(min(ys) + 0.4) < 0.0003 and abs(max(ys) - 0.4) < 0.0003, (min(ys), max(ys))
+    assert abs(min(ys) + 0.225) < 0.0003 and abs(max(ys) - 0.225) < 0.0003, (min(ys), max(ys))
     assert max(max(abs(x) for x in xs), max(abs(y) for y in ys), max(abs(z) for z in zs)) <= 1.2503
     assert max(math.hypot(x, z) for x, z in zip(xs, zs)) >= 1.249, "radial envelope not reached"
     assert triangles == mech["statistics"]["triangles"], (triangles, mech["statistics"]["triangles"])
@@ -75,7 +75,7 @@ def main() -> int:
     for name in ("decoupler_m.blend", "SM_decoupler_m.fbx", "decoupler_m.png", "decoupler_m_cbod.png", "decoupler_m_top.png"):
         assert (FOLDER / name).stat().st_size > 100_000, name
 
-    print(f"PASS: decoupler_m envelope 2.5 x 0.8 m, {triangles} tris, "
+    print(f"PASS: decoupler_m envelope 2.5 x 0.45 m, {triangles} tris, "
           f"{len(doc['materials'])} material slots, {len(mech['components'])} mechanism groups")
     return 0
 

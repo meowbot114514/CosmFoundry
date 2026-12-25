@@ -12,7 +12,7 @@
   },
   "envelope_m": {
     "diameter": 2.5,
-    "height": 0.8
+    "height": 0.45
   },
   "separation_plane": {
     "z_m": 0.0,
@@ -21,7 +21,7 @@
       0.0,
       1.0
     ],
-    "locked_gap_m": 0.004
+    "locked_gap_m": 0.0023
   },
   "lock_state": {
     "name": "locked",
@@ -31,7 +31,7 @@
     "tension_bolts": 2,
     "catchers": 8,
     "separation_springs": 4,
-    "spring_preload_m": 0.028,
+    "spring_preload_m": 0.0158,
     "umbilical_pairs": 2
   },
   "release_sequence": [
@@ -45,7 +45,7 @@
       "step": 2,
       "action": "release_tension_bolts",
       "component": "cbod_tension_bolts",
-      "travel_m": 0.018
+      "travel_m": 0.0101
     },
     {
       "step": 3,
@@ -66,13 +66,13 @@
       "action": "separation_springs_extend",
       "component": "separation_springs",
       "direction": "+Z",
-      "stroke_m": 0.04
+      "stroke_m": 0.0225
     },
     {
       "step": 6,
       "action": "umbilicals_disconnect",
       "component": "umbilicals",
-      "separation_gap_m": 0.02
+      "separation_gap_m": 0.0112
     }
   ],
   "components": [
@@ -184,7 +184,7 @@
       "MB.Brass"
     ],
     "max_radius_m": 1.249922,
-    "z_min_m": -0.4,
-    "z_max_m": 0.4
+    "z_min_m": -0.225,
+    "z_max_m": 0.225
   }
 }
