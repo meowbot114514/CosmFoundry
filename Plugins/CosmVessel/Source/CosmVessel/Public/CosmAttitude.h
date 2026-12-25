@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmInertia.h"
 
 /**
  * Torque-domain attitude math shared by the flight integrator and its tests.
@@ -52,6 +53,16 @@ COSMVESSEL_API FVector RateCommand(const FQuat& Error, double MaxRateRadPerSec, 
 	 */
 	COSMVESSEL_API FVector TorqueCommand(const FVector& RateCommand, const FVector& Rate,
 		const FVector& InertiaKgM2, const FCosmControlAuthority& Authority, double RateGainPerSec);
+
+	/**
+	 * Full mass-distribution form of the rate-error torque: I * alpha plus
+	 * gyroscopic compensation so the rigid-body solver's Euler term does not
+	 * bend an asymmetric hull off the commanded axis. Per-axis clamp applies
+	 * after the tensor multiply.
+	 */
+	COSMVESSEL_API FVector TorqueCommandTensor(const FVector& RateCommand, const FVector& Rate,
+		const FCosmInertiaTensor& InertiaKgM2, const FCosmControlAuthority& Authority,
+		double RateGainPerSec, bool bCompensateGyroscopic = true);
 
 	/** Rate integration with a diagonal inertia; optional gyroscopic term. */
 	COSMVESSEL_API FVector IntegrateRate(const FVector& Rate, const FVector& TorqueNm,

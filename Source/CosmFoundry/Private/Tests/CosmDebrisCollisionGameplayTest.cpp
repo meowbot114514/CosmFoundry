@@ -185,4 +185,165 @@ bool FCosmDebrisCollisionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSeparationCollisionGraceTest,
+	"CosmFoundry.Flight.SeparationCollisionGrace",
+	GameplayFlags)
+
+bool FCosmSeparationCollisionGraceTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto* Scenario = new FGameplayScenario(*this);
+	struct FGraceState
+	{
+		TWeakObjectPtr<AVessel> Ship;
+		TWeakObjectPtr<ACosmDebris> PieceA;
+		TWeakObjectPtr<ACosmDebris> PieceB;
+		double StartSec = 0.0;
+		bool bEnteredPostGrace = false;
+	};
+	const TSharedRef<FGraceState> State = MakeShared<FGraceState>();
+	Scenario->AddStep(TEXT("spawn a separated pair overlapping the ship with collision grace"),
+		[this, State](ACosmPlayerController& PC) -> bool
+	{
+		UWorld& World = *PC.GetWorld();
+		AVessel* Ship = Cast<AVessel>(PC.GetPawn());
+		UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		UCosmTimeSubsystem* Time = World.GetSubsystem<UCosmTimeSubsystem>();
+		FCosmBodyInfo Home, Info;
+		if (!TestTrue(TEXT("vessel, orbit, origin, time and home body"),
+			Ship && Orbit && Origin && Time && GetHomeBody(*this, World, Home)))
+		{
+			return true;
+		}
+		const double NowSec = Time->GetUniverseTime();
+		if (!TestTrue(TEXT("home info at current epoch"), Orbit->GetBodyInfoAtTime(Home.Handle, NowSec, Info)))
+		{
+			return true;
+		}
+		Origin->SetFocusActor(Ship);
+		Ship->CutThrottle();
+		Ship->StopRcs();
+		Ship->SetSasMode(0);
+		Ship->SetAutomationCommand({});
+		Ship->SetLandedSleep(false);
+		if (!Ship->IsManualControlOverride())
+		{
+			Ship->ToggleManual();
+		}
+		const double RadiusM = Home.SurfaceRadiusM + FMath::Max(Home.AtmosphereTopM + 60000.0, 120000.0);
+		const FVector RelPosM(RadiusM, 0.0, 0.0);
+		Ship->SetBodyRelativeState(Home.Handle, RelPosM, FVector::ZeroVector);
+		const FVector ShipUniM = Info.UniPosM + RelPosM;
+		const FQuat Attitude = Ship->GetManualAttitude();
+		FVector LocalA, LocalB;
+		double ShipRadiusM = 1.0;
+		Ship->BuildCollisionCapsuleLocal(LocalA, LocalB, ShipRadiusM);
+		const FVector MidLocal = (LocalA + LocalB) * 0.5;
+		// Just inside the hull skin so both capsules start overlapping.
+		const FVector InsideLocal(MidLocal.X + ShipRadiusM - 0.5, MidLocal.Y, MidLocal.Z);
+		const FVector PlaceUniM = ShipUniM + Attitude.RotateVector(InsideLocal);
+		const FVector PlaceWorldCm = Origin->ToWorldCm(PlaceUniM);
+		// The manual ship picks up the body's co-rotation at ground contact
+		// height, so detached pieces inherit the same body-relative velocity.
+		const FVector CoRot = FVector::CrossProduct(
+			UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(&World, Home.Handle), RelPosM);
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		auto SpawnPiece = [&]() -> ACosmDebris*
+		{
+			const FTransform Transform(Attitude, PlaceWorldCm, FVector::OneVector);
+			ACosmDebris* Piece = World.SpawnActor<ACosmDebris>(ACosmDebris::StaticClass(), Transform, SpawnParams);
+			if (Piece)
+			{
+				Piece->InitDebris(Home.Handle, Transform, PlaceUniM, Info.UniVelMps + CoRot,
+					nullptr, nullptr, FVector::OneVector, 120.0);
+				Piece->SetSeparationGrace(2.0, Ship, 77);
+			}
+			return Piece;
+		};
+		ACosmDebris* PieceA = SpawnPiece();
+		ACosmDebris* PieceB = SpawnPiece();
+		if (!TestTrue(TEXT("both separated pieces spawned"), PieceA && PieceB))
+		{
+			return true;
+		}
+		Ship->SetSeparationCollisionGrace(PieceA, 2.0);
+		State->Ship = Ship;
+		State->PieceA = PieceA;
+		State->PieceB = PieceB;
+		State->StartSec = Ship->GetStateUniverseTimeSec();
+		return true;
+	});
+	Scenario->AddStep(TEXT("overlapping separated pieces apply no contact impulse during grace"),
+		[this, State](ACosmPlayerController& PC) -> bool
+	{
+		UWorld& World = *PC.GetWorld();
+		UCosmRigidBodyCollisionSubsystem* Collision = World.GetSubsystem<UCosmRigidBodyCollisionSubsystem>();
+		AVessel* Ship = State->Ship.Get();
+		ACosmDebris* PieceA = State->PieceA.Get();
+		ACosmDebris* PieceB = State->PieceB.Get();
+		if (!TestTrue(TEXT("ship, pieces and collision subsystem exist"), Ship && PieceA && PieceB && Collision))
+		{
+			return true;
+		}
+		const double Elapsed = Ship->GetStateUniverseTimeSec() - State->StartSec;
+		if (Elapsed < 1.5)
+		{
+			TestEqual(TEXT("No hull contact while separation grace holds"), Collision->GetLastContactCount(), 0);
+			TestEqual(TEXT("No debris impulse while separation grace holds"), Collision->GetTotalImpulseCount(), 0);
+			TestEqual(TEXT("Debris records no collision while grace holds"), PieceA->GetCollisionCount(), 0);
+			return false;
+		}
+		TestTrue(TEXT("The pieces still ignore the parent and siblings inside the grace"),
+			PieceA->IsCollisionIgnoredWith(*Ship) && PieceA->IsCollisionIgnoredWith(*PieceB));
+		return true;
+	});
+	Scenario->AddStep(TEXT("contacts resolve once the separation grace expires"),
+		[this, State](ACosmPlayerController& PC) -> bool
+	{
+		UWorld& World = *PC.GetWorld();
+		UCosmRigidBodyCollisionSubsystem* Collision = World.GetSubsystem<UCosmRigidBodyCollisionSubsystem>();
+		UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+		AVessel* Ship = State->Ship.Get();
+		ACosmDebris* PieceA = State->PieceA.Get();
+		ACosmDebris* PieceB = State->PieceB.Get();
+		if (!TestTrue(TEXT("ship, pieces, origin and collision subsystem exist"),
+			Ship && PieceA && PieceB && Origin && Collision))
+		{
+			return true;
+		}
+		const double Elapsed = Ship->GetStateUniverseTimeSec() - State->StartSec;
+		if (Elapsed < 2.02)
+		{
+			return false;
+		}
+		if (!State->bEnteredPostGrace)
+		{
+			State->bEnteredPostGrace = true;
+			TestFalse(TEXT("The parent is no longer ignored after grace"),
+				PieceA->IsCollisionIgnoredWith(*Ship));
+		}
+		if (Collision->GetLastContactCount() <= 0)
+		{
+			if (Elapsed > 2.8)
+			{
+				AddError(TEXT("Overlapping separated pieces never produced a contact after grace expired"));
+				return true;
+			}
+			return false;
+		}
+		// The collision pass publishes the corrected debris pose in the same
+		// frame instead of drawing one frame behind.
+		const FVector VisualCm = PieceA->GetActorLocation();
+		const FVector UniverseCm = Origin->ToWorldCm(PieceA->GetUniversePosM());
+		TestTrue(TEXT("Debris visual transform is synced to its resolved universe pose"),
+			VisualCm.Equals(UniverseCm, 1.0));
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 #endif

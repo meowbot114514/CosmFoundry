@@ -86,7 +86,8 @@ namespace CosmVesselAssembler
 		const UVesselDefinition& Definition,
 		int32 MinStage,
 		TArray<UStaticMeshComponent*>& OutMeshes,
-		TArray<int32>& OutStages);
+		TArray<int32>& OutStages,
+		TArray<int32>* OutPartIndices = nullptr);
 
 	/**
 	 * Destroy a part visual component and any detail children attached to it.
@@ -97,5 +98,6 @@ namespace CosmVesselAssembler
 
 	/** Destroy released components, preserving the surviving meshes and their order. */
 	COSMVESSEL_API void RemoveReleasedVisuals(int32 MinStage,
-		TArray<TObjectPtr<UStaticMeshComponent>>& Meshes, TArray<int32>& Stages);
+		TArray<TObjectPtr<UStaticMeshComponent>>& Meshes, TArray<int32>& Stages,
+		TArray<int32>* PartIndices = nullptr);
 }

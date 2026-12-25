@@ -160,6 +160,9 @@ public:
 	TArray<FVector> PartBaseRelCm;
 	TArray<FVector> PartFlexOffsetCm;
 	TArray<FVector> PartFlexVelCm;
+	/** Definition part index and authored relative transform per visual component. */
+	TArray<int32> PartMeshPartIndices;
+	TArray<FTransform> PartBaseRelTransforms;
 	FVector CenterOfMassLocalM = FVector::ZeroVector;
 	double GroundContactClearanceM = 40.0;
 
@@ -423,6 +426,29 @@ public:
 	void TranslateManualRelative(const FVector& DeltaRelWorldM);
 	/** A physical impact wakes a parked hull so it can respond and later lift off. */
 	void WakeForRigidBodyCollision();
+
+	/**
+	 * Skip hull/hull or hull/debris contact against a just-separated partner
+	 * until the separation impulse has cleared their initial capsule overlap.
+	 */
+	void SetSeparationCollisionGrace(const AActor* Partner, double GraceSec);
+	bool IsSeparatingFrom(const AActor* Partner, double NowSec) const;
+
+	/** Engine gimbal command: X/Y lateral tilt tangent (toward +X/+Y), Z roll
+	 *  tangent applied tangentially on offset engines; magnitudes approximate radians. */
+	const FVector& GetEngineGimbalDeflectionRad() const { return EngineGimbalDeflectionRad; }
+	/** Vessel-local thrust direction of one engine after gimbal deflection. */
+	FVector GetEngineNozzleDirectionLocal(int32 PartIndex) const;
+	/** Commanded body rate from the last attitude control step (rad/s, local). */
+	const FVector& GetLastRateCommandLocalRad() const { return LastRateCommandLocalRad; }
+
+	/**
+	 * Shift the vessel reference origin to its current wet centre of mass.
+	 * Local part/visual transforms move by -C, while actor/reference position
+	 * and velocity move by +R*C and +R*(omega x C) so world geometry and the
+	 * centre-of-mass motion are unchanged. Returns the old local centre.
+	 */
+	FVector RecenterReferenceOriginToCenterOfMass();
 
 	/** Body-relative velocity used by saves, handoff and separation recoil. */
 	void AddBodyRelativeVelocity(const FVector& DeltaRelMps);
@@ -717,7 +743,15 @@ protected:
 	void ApplySas(double DeltaSeconds);
 	/** Build this step's target attitude. False = no SAS demand (off, landed, pilot). */
 	bool BuildAttitudeDemand(double DeltaSeconds, FCosmVesselAttitudeDemand& OutDemand);
-	/** P1 torque path: turn the SAS demand into control torque for this substep. */
+	/** Drive engine nozzles from directional input and slew back to centre. */
+	void UpdateEngineGimbal(double DeltaSeconds);
+	/** Vessel-local thrust direction for one gimballing engine mount. */
+	FVector ComputeEngineThrustDirectionLocal(double EngineRangeRad, const FVector& MountLocalM) const;
+	/** Deflection tangent that aligns the active engine thrust line through the wet centre of mass. */
+	FVector ComputeEngineTrimDeflectionLocal() const;
+	/** Apply gimbal tilt to small-craft engine part visuals. */
+	void UpdateEngineVisuals();
+	/** P1 torque path: turn SAS/pilot demand into actuator torque for this substep. */
 	void StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm);
 	void LeaveRailsNow();
 	void AdvanceRails();
@@ -876,9 +910,16 @@ protected:
 	CosmStructure::FCosmGraph StructureGraph;
 	FVector WheelMomentumNms = FVector::ZeroVector;
 	FVector LastAttitudeTorqueLocalNm = FVector::ZeroVector;
+	FVector LastRateCommandLocalRad = FVector::ZeroVector;
+	/** Engine nozzle command: X/Y lateral tilt, Z tangential roll (radians). */
+	FVector EngineGimbalDeflectionRad = FVector::ZeroVector;
 	double CachedGimbalRangeRad = 0.0;
+	double CachedGimbalRateRadPerSec = 0.0;
 	double CachedWheelTorqueNm = 0.0;
 	double CachedWheelMomentumNms = 0.0;
+	/** Just-separated hull we must not collide with until the gap opens. */
+	TWeakObjectPtr<AActor> SeparationIgnoreActor;
+	double SeparationIgnoreUntilUniverseSec = -1.0;
 	double LastAppliedThrustN = 0.0;
 	/** Loads applied in the last integration step, before any failure handling. */
 	CosmStructure::FCosmAppliedStepLoads LastAppliedStepLoads;
@@ -969,6 +1010,8 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<ACosmChaosVesselBody> ChaosSurfaceBody;
 	bool bChaosSurfaceActive = false;
+	/** One-tick arm delay so kinematic PQS collision velocity is ready before entry. */
+	bool bChaosEntryArmed = false;
 	bool bChaosAssemblyDirty = false;
 	bool bLaunchClampReleased = false;
 	double ChaosLastHitTimeSec = -1.0e9;

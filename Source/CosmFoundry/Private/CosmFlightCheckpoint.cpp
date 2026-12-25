@@ -23,7 +23,9 @@ namespace
 	{
 		return Steering.Throttle != 0.0 || Steering.SasMode != uint8(ECosmVesselSasMode::Off)
 			|| !Steering.ManualAngularVelocityLocalRad.IsZero()
-			|| Steering.RcsRemainingSec > 0.0 || !Steering.bBalanceRcs;
+			|| Steering.RcsRemainingSec > 0.0 || !Steering.bBalanceRcs
+			|| !Steering.GimbalDeflectionRad.IsNearlyZero(1.0e-9)
+			|| !Steering.WheelMomentumNms.IsNearlyZero(1.0e-6);
 	}
 
 	bool VisitBodyReferences(FCosmVesselFlightState& S, TFunctionRef<bool(FCosmBodyHandle&)> Visit)
@@ -198,6 +200,7 @@ bool FCosmFlightCheckpoint::Resolve(const TMap<FName, FCosmBodyHandle>& Bodies, 
 		|| (Steering.GuidanceThrottleTarget && (!FMath::IsFinite(*Steering.GuidanceThrottleTarget) || *Steering.GuidanceThrottleTarget < 0.0 || *Steering.GuidanceThrottleTarget > 1.0))
 		|| Steering.GuidanceAlignmentAxis.ContainsNaN() || (!Steering.GuidanceAlignmentAxis.IsNearlyZero() && !Steering.GuidanceAlignmentAxis.IsNormalized())
 		|| Steering.GuidanceDirection.ContainsNaN() || Steering.EngineDeltaVMps.ContainsNaN() || Steering.ManualAngularVelocityLocalRad.ContainsNaN()
+		|| Steering.GimbalDeflectionRad.ContainsNaN() || Steering.WheelMomentumNms.ContainsNaN()
 		|| Steering.SasHoldRotation.ContainsNaN() || Steering.SasNodeDirection.ContainsNaN()
 		|| !ValidJointDamage(JointDamage, JointDamageEnvelope))
 	{

@@ -1,7 +1,7 @@
 # 05 · 整箭力矩操控（Attitude Control v2）
 
-> 状态：设计提案，未实现
-> 日期：2026-12-12
+> 状态：P0–P2 已实现；2026-12-25 完成矢量喷口-推力对齐、全惯量张量轮控与分离参考原点修正
+> 日期：2026-12-12（2026-12-25 更新）
 > 关联：[物理设计](DESIGN.md) · [飞控设计](../07_FlightControl/DESIGN.md) · [零件清单](../03_PartSystem/ROSTER.md)
 > 关键代码：
 > `Plugins/CosmVessel/Source/CosmVessel/Private/CosmVesselActor.cpp`（`ApplySas` 2150、`IntegrateManualFlight` 1558、角速度积分 1884）
@@ -375,9 +375,25 @@ CosmFoundry.Attitude.SettleWithoutOvershoot
 - `-TestFilter CosmFoundry`：90/90
 - `-Game -TestFilter CosmFoundry.Baseline`：22/22
 
-### P2 待办
+### P2（已完成）
 
-1. `UPartDefinition` 加 `GimbalRangeDeg` / `GimbalRateDegPerSec` / `ControlTorqueNm`，目录与内容包填值。
+- `CosmActuators` 按轴给出摆角/RCS/反作用轮上限（含电力、推进剂、轮动量饱和与逐轴钳制）。
+- `RebuildActuatorCache` 按当前级活动发动机刷新摆角范围/速率，反作用轮按船体惯量定级（6 rad/s²、1 rad/s，随 `UpdatePhysicsMass` 在燃烧/分级后刷新），轮容量不小于安装的部件名义值。
+- `StepAttitudeControl` 在严格权限模式下统一处理 SAS 与手动摇杆（`BuildAttitudeDemand` 返回 false 时仍按摇杆速率指令走力矩路径）；旧运动学旋转仅在 `!bTorqueAttitude` 回退时保留。
+
+### 矢量喷口与动量轮（2026-12-25 已完成）
+
+- **喷口方向**：`AVessel::UpdateEngineGimbal` 把方向输入（现有摇杆轴映射：X 滚转、Y 俯仰、Z 偏航）映射为 `EngineGimbalDeflectionRad`（X/Y 横向倾角切线，Z 为偏置发动机的切向滚转分量），按 `CachedGimbalRangeRad` 与 `CachedGimbalRateRadPerSec` 限幅限速；无输入、无燃料、损坏或无推力部件时目标回零（回中）。自动姿态控制（SAS/制导且无摇杆输入）下，`ComputeEngineTrimDeflectionLocal` 用活动发动机的线性化力矩方程求配平偏角，使推力线穿过当前湿质心（横向质心偏置不再由反作用轮长期抵消而饱和）；摇杆输入优先，松杆后回中/回配平。`ComputeEngineThrustDirectionLocal` 与 `GetEngineNozzleDirectionLocal(PartIndex)` 给出与喷口视觉一致的推力方向；小型船（非批处理视觉）在 `UpdateEngineVisuals` 同步倾斜发动机网格。
+- **推力一致**：解析与 Chaos 路径均按每个活动发动机的安装点与 `DirLocal` 施加真实推力（Chaos 用 `AddForceAtWorldCm` 在安装点施加 N→kg·cm/s² 力），引擎力矩进力台账；`StepAttitudeControl` 从需求总力矩中扣除 `ThrustTorqueLocalNm`，仅将残差分配给反作用轮/RCS，摆角力矩不再作为虚拟权限叠加。
+- **动量轮/完整惯量**：`TorqueCommandTensor` 用全 3×3 `InertiaTensorLocalKgM2` 计算 `I·α + ω×(Iω)`（陀螺补偿）；`StepAttitudeControl` 的速率误差与限幅按该张量计算，`WheelMomentumNms` 按 `CachedWheelTorqueNm/CachedWheelMomentumNms` 积分并受饱和约束。
+- **Chaos 刚体质量/惯量**：`ACosmChaosVesselBody` 每个部件碰撞盒的 `UPhysicalMaterial` 按部件当前质量（干重 + 该级填充燃料）设置密度且 `RaiseMassToPower=1.0`，根盒仅 1 g；`UpdateMassProperties` 在燃料消耗时刷新各盒密度并用 COMNudge 对齐解析湿质心，使 Chaos 实际质量/惯量与质量分布一致（此前根盒 override + 子盒自动质量导致 26 t vs 17 t 及惯量失真）。
+- **参考原点**：分级时母船保留原参考原点（避免上升/制导出现位置阶跃）；新释放的完整子船若为小型（≤128 部件）则调用 `RecenterReferenceOriginToCenterOfMass` 把自身原点移到湿质心；`CosmConstraintSolver` 在纯力矩/气动阻尼改变角速度后补偿参考原点速度 `v_ref = v_com − R(ω×c)`，刚体绕真实质心旋转。
+- **完整子级分离与残骸**：无 decoupler 的 ≤128 部件小级合成为完整子 `AVessel` 释放（默认冲量 `(0,0,-1.5)`，作用点取子级质心）；分离后的父子/残骸兄弟获得 2 s 碰撞豁免（`AVessel::SetSeparationCollisionGrace` / `ACosmDebris::SetSeparationGrace`），`ResolvePair` 接触点改为两表面点中点且仅在 `NormalSpeed ≤ 0.05` 时做 55% 温和位置修正；碰撞后立即 `SyncVisualTransform` 消除一帧拖影。
+- **测试/状态**：`FCosmVesselSteeringState` 追加 `GimbalDeflectionRad`/`WheelMomentumNms`（老档按零读，校验加 NaN 检查）；新增 `CosmFoundry.Attitude.TorqueCommandTensor`、`CosmFoundry.Part.StageWithoutDecouplerKeepsHull`、`CosmFoundry.Flight.VectorEngineWheel`、`CosmFoundry.Flight.SeparationCollisionGrace`。
+
+### 后续待办
+
+1. 摆角/CMG 高阶分配（摆角力矩闭环响应、RCS 零净力最小二乘）与 HUD 权限条。
 2. `BuildAuthority` 取代合成常量；按轴限幅 + 优先级分配（摆角 → CMG → RCS）。
 3. RCS 纯力矩分配 `CosmRcs::AllocateTorque`。
 4. 摇杆改 `ω_cmd`，删除 `AddActorLocalRotation` 分支。

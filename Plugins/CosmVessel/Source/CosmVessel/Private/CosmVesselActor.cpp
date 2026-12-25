@@ -572,6 +572,8 @@ FCosmVesselSteeringState AVessel::CaptureSteeringState() const
 	State.RcsTranslation = RcsTranslation;
 	State.RcsRemainingSec = RcsRemainingSec;
 	State.bBalanceRcs = bBalanceRcs;
+	State.GimbalDeflectionRad = EngineGimbalDeflectionRad;
+	State.WheelMomentumNms = WheelMomentumNms;
 	return State;
 }
 
@@ -604,6 +606,11 @@ void AVessel::RestoreSteeringState(const FCosmVesselSteeringState& State)
 	RcsTranslation = State.RcsTranslation;
 	RcsRemainingSec = State.RcsRemainingSec;
 	bBalanceRcs = State.bBalanceRcs;
+	EngineGimbalDeflectionRad = State.GimbalDeflectionRad.ContainsNaN()
+		? FVector::ZeroVector : State.GimbalDeflectionRad.GetClampedToMaxSize(
+			FMath::Tan(FMath::Min(FMath::Max(CachedGimbalRangeRad, 0.0), 1.4)));
+	WheelMomentumNms = State.WheelMomentumNms.ContainsNaN()
+		? FVector::ZeroVector : State.WheelMomentumNms.GetClampedToMaxSize(CachedWheelMomentumNms);
 }
 
 void AVessel::ApplyRuntimeState(const FCosmVesselRuntimeState& State)
@@ -747,7 +754,12 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 				PartMeshes[Index]->SetRelativeLocation(PartBaseRelCm[Index]);
 			}
 		}
-		CosmVesselAssembler::RemoveReleasedVisuals(CurrentStage, PartMeshes, PartStages);
+		if (PartMeshPartIndices.Num() != PartMeshes.Num())
+		{
+			PartMeshPartIndices.Init(INDEX_NONE, PartMeshes.Num());
+		}
+		CosmVesselAssembler::RemoveReleasedVisuals(
+			CurrentStage, PartMeshes, PartStages, &PartMeshPartIndices);
 	}
 	else
 	{
@@ -760,9 +772,11 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		}
 		PartMeshes.Reset();
 		PartStages.Reset();
+		PartMeshPartIndices.Reset();
 		TArray<UStaticMeshComponent*> NewMeshes;
 		CosmVesselAssembler::BuildPartVisuals(
-			this, BodyMesh, *VesselDefinition, CurrentStage, NewMeshes, PartStages);
+			this, BodyMesh, *VesselDefinition, CurrentStage, NewMeshes, PartStages,
+			&PartMeshPartIndices);
 		for (UStaticMeshComponent* Mesh : NewMeshes)
 		{
 			Mesh->SetVisibility(!bFirstPersonCamera);
@@ -770,11 +784,18 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		}
 	}
 	PartBaseRelCm.Reset();
+	PartBaseRelTransforms.Reset();
 	for (const TObjectPtr<UStaticMeshComponent>& Mesh : PartMeshes)
 	{
 		if (Mesh)
 		{
 			PartBaseRelCm.Add(Mesh->GetRelativeLocation());
+			PartBaseRelTransforms.Add(Mesh->GetRelativeTransform());
+		}
+		else
+		{
+			PartBaseRelCm.Add(FVector::ZeroVector);
+			PartBaseRelTransforms.Add(FTransform::Identity);
 		}
 	}
 	PartFlexOffsetCm.Init(FVector::ZeroVector, PartBaseRelCm.Num());
@@ -1114,6 +1135,10 @@ void AVessel::UpdatePhysicsMass()
 	ManualBodyState.InertiaLocalKgM2 = InertiaTensorLocalKgM2;
 	ManualBodyState.InverseInertiaLocalKgM2 = InverseInertiaTensorLocalKgM2;
 	bPartMassStatesDirty = true;
+	// Wheel torque/momentum ceilings follow the live mass distribution, not
+	// only the assembly snapshot, so staging and propellant burn scale the
+	// reaction-wheel authority to the hull it is actually steering.
+	RebuildActuatorCache();
 
 	if (!BodyMesh)
 	{
@@ -1228,6 +1253,7 @@ void AVessel::PublishManualRenderTransform(double Alpha)
 void AVessel::RebuildActuatorCache()
 {
 	CachedGimbalRangeRad = 0.0;
+	CachedGimbalRateRadPerSec = 0.0;
 	CachedWheelTorqueNm = 0.0;
 	CachedWheelMomentumNms = 0.0;
 	if (!VesselDefinition)
@@ -1245,6 +1271,10 @@ void AVessel::RebuildActuatorCache()
 		{
 			CachedGimbalRangeRad = FMath::Max(CachedGimbalRangeRad,
 				FMath::DegreesToRadians(Part->Engine.GimbalRangeDeg));
+			const double RateDeg = Part->Engine.GimbalRateDegPerSec > 0.0
+				? Part->Engine.GimbalRateDegPerSec : 8.0;
+			CachedGimbalRateRadPerSec = FMath::Max(CachedGimbalRateRadPerSec,
+				FMath::DegreesToRadians(RateDeg));
 		}
 		if (Part->ReactionWheelTorqueNm > 0.0)
 		{
@@ -1263,10 +1293,19 @@ void AVessel::RebuildActuatorCache()
 	if (CVarActuatorTrace.GetValueOnGameThread() != 0)
 	{
 		UE_LOG(LogTemp, Warning,
-			TEXT("CosmActuatorCache: %s parts=%d gimbalDeg=%.2f wheelNm=%.0f wheelCap=%.0f"),
+			TEXT("CosmActuatorCache: %s parts=%d gimbalDeg=%.2f gimbalRateDeg=%.1f wheelNm=%.0f wheelCap=%.0f"),
 			*GetName(), VesselDefinition->Parts.Num(),
-			FMath::RadiansToDegrees(CachedGimbalRangeRad), CachedWheelTorqueNm,
+			FMath::RadiansToDegrees(CachedGimbalRangeRad),
+			FMath::RadiansToDegrees(CachedGimbalRateRadPerSec), CachedWheelTorqueNm,
 			CachedWheelMomentumNms);
+	}
+	if (CachedGimbalRangeRad <= 0.0)
+	{
+		EngineGimbalDeflectionRad = FVector::ZeroVector;
+	}
+	else if (EngineGimbalDeflectionRad.SizeSquared() > FMath::Square(CachedGimbalRangeRad))
+	{
+		EngineGimbalDeflectionRad = EngineGimbalDeflectionRad.GetClampedToMaxSize(CachedGimbalRangeRad);
 	}
 	// Reaction wheels are sized to the hull they steer. A wheel rated in
 	// isolation saturates in milliseconds on a heavy stack, and a saturated
@@ -1686,6 +1725,7 @@ void AVessel::Tick(float DeltaTime)
 	{
 		ManualBodyState.AngularVelocityLocalRadPerSec = FVector::ZeroVector;
 		ThrustTorqueLocalNm = FVector::ZeroVector;
+		UpdateEngineGimbal(FMath::Min(static_cast<double>(DeltaTime), 0.1));
 		AdvanceRails();
 		// SAS is attitude-only, so it is safe while the orbit is analytic. The
 		// map possesses the map pawn and drives the vessel through remote
@@ -1728,9 +1768,28 @@ void AVessel::Tick(float DeltaTime)
 				ExitChaosSurface();
 			}
 		}
-		if (!bChaosSurfaceActive && !bLandedSleep && !bHasLaunchPadSupport && ShouldUseChaosSurface())
+		if (!bChaosSurfaceActive)
 		{
-			EnterChaosSurface();
+			if (!bLandedSleep && !bHasLaunchPadSupport && ShouldUseChaosSurface())
+			{
+				// Arm for one tick first: the PQS collision twin is kinematic and
+				// its surface velocity is only established on its first physics
+				// step. Creating the Chaos body on that same frame would make
+				// it hit a temporarily zero-velocity terrain at co-rotation speed.
+				if (bChaosEntryArmed)
+				{
+					bChaosEntryArmed = false;
+					EnterChaosSurface();
+				}
+				else
+				{
+					bChaosEntryArmed = true;
+				}
+			}
+			else
+			{
+				bChaosEntryArmed = false;
+			}
 		}
 		if (bChaosSurfaceActive)
 		{
@@ -1815,6 +1874,8 @@ void AVessel::Tick(float DeltaTime)
 				PartBaseRelCm[Index] + Offset);
 		}
 	}
+
+	UpdateEngineVisuals();
 
 	const double NowSec = World->GetTimeSeconds();
 	CosmRocketFx::UpdatePlume(
@@ -2039,7 +2100,8 @@ void AVessel::UpdateCameraStructureCenter()
 		CameraStructureCenterCm = FVector::ZeroVector;
 		if (CameraBoom)
 		{
-			CameraBoom->TargetOffset = FVector::ZeroVector;
+			CameraBoom->TargetOffset =
+				GetPhysicsAttitude().RotateVector(CenterOfMassLocalM * 100.0);
 		}
 		return;
 	}
@@ -2065,10 +2127,11 @@ void AVessel::UpdateCameraStructureCenter()
 	CameraStructureCenterCm = (Min + Max) * 0.5;
 	if (CameraBoom)
 	{
-		// Keep the camera on its orbit; CalcCamera aims the view at this
-		// centre. Do not use TargetOffset here: that would translate the
-		// camera rather than just aim it.
-		CameraBoom->TargetOffset = FVector::ZeroVector;
+		// Orbit around the live steering centre (wet COM), not the legacy
+		// stage-stack origin, which after staging sits metres from the craft.
+		// Aiming still uses CameraStructureCenterCm in CalcCamera.
+		CameraBoom->TargetOffset =
+			GetPhysicsAttitude().RotateVector(CenterOfMassLocalM * 100.0);
 	}
 }
 
@@ -2086,6 +2149,13 @@ void AVessel::UpdateCameraForAltitude(double AltM)
 	// camera in.
 	const double ClearanceM = FMath::Max(
 		FMath::Min(AltM, CameraGroundClearanceM), 0.0);
+	if (CameraBoom)
+	{
+		// Follow the live centre of mass so staging and fuel burn move the
+		// camera's steering pivot with the surviving stack.
+		CameraBoom->TargetOffset =
+			GetPhysicsAttitude().RotateVector(CenterOfMassLocalM * 100.0);
+	}
 	if (CameraBoom)
 	{
 		const double HighT = 1.0 - FMath::Clamp((ClearanceM - 500.0) / 19500.0, 0.0, 1.0);
@@ -2504,6 +2574,103 @@ void AVessel::TranslateManualRelative(const FVector& DeltaRelWorldM)
 	}
 }
 
+void AVessel::SetSeparationCollisionGrace(const AActor* Partner, double GraceSec)
+{
+	SeparationIgnoreActor = const_cast<AActor*>(Partner);
+	// The rigid-body collision subsystem judges expiry on universe time.
+	double Now = LastStateUniverseTimeSec;
+	if (UWorld* World = GetWorld())
+	{
+		if (const UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
+		{
+			Now = Time->GetUniverseTime();
+		}
+	}
+	Now = FMath::Max(Now, 0.0);
+	SeparationIgnoreUntilUniverseSec = Now + FMath::Max(GraceSec, 0.0);
+}
+
+bool AVessel::IsSeparatingFrom(const AActor* Partner, double NowSec) const
+{
+	return Partner && SeparationIgnoreActor.Get() == Partner
+		&& NowSec < SeparationIgnoreUntilUniverseSec;
+}
+
+FVector AVessel::RecenterReferenceOriginToCenterOfMass()
+{
+	if (!VesselDefinition || bOnRails || bLandedSleep)
+	{
+		return FVector::ZeroVector;
+	}
+	// The Chaos companion is authoritative until this frame; drain it first so
+	// the reference-origin shift starts from the simulated pose.
+	if (bChaosSurfaceActive)
+	{
+		ExitChaosSurface();
+	}
+	const FVector COM = CenterOfMassLocalM;
+	if (COM.ContainsNaN() || !FMath::IsFinite(COM.X) || !FMath::IsFinite(COM.Y)
+		|| !FMath::IsFinite(COM.Z) || COM.SizeSquared() < 1.0e-18)
+	{
+		return FVector::ZeroVector;
+	}
+	const FVector ShiftCm = -COM * 100.0;
+	for (FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+	{
+		if (Instance.Part && Instance.Stage >= CurrentStage)
+		{
+			Instance.RelTransform.AddToTranslation(ShiftCm);
+		}
+	}
+	for (int32 Index = 0; Index < PartMeshes.Num(); ++Index)
+	{
+		if (UStaticMeshComponent* Mesh = PartMeshes[Index].Get())
+		{
+			Mesh->SetRelativeLocation(Mesh->GetRelativeLocation() + ShiftCm);
+		}
+		if (PartBaseRelCm.IsValidIndex(Index))
+		{
+			PartBaseRelCm[Index] += ShiftCm;
+		}
+		if (PartBaseRelTransforms.IsValidIndex(Index))
+		{
+			PartBaseRelTransforms[Index].AddToTranslation(ShiftCm);
+		}
+	}
+	for (FCosmAeroPart& Aero : AeroParts)
+	{
+		Aero.RelPosM += ShiftCm * 0.01;
+	}
+	const FQuat Attitude = ManualBodyState.Attitude.GetNormalized();
+	const FVector DeltaWorld = Attitude.RotateVector(COM);
+	const FVector DeltaVel = Attitude.RotateVector(
+		FVector::CrossProduct(ManualBodyState.AngularVelocityLocalRadPerSec, COM));
+	ManualBodyState.PositionM += DeltaWorld;
+	UniPosM += DeltaWorld;
+	ManualBodyState.LinearVelocityMps += DeltaVel;
+	UniVelMps = ManualBodyState.LinearVelocityMps;
+	PrevManualRelPosM = ManualBodyState.PositionM;
+	PrevManualAttitude = Attitude;
+	ManualBodyState.Attitude = Attitude;
+	GroundContactClearanceM = CosmVesselAssembler::ComputeGroundContactClearanceM(
+		*VesselDefinition, CurrentStage);
+	BuildMassDistributions();
+	UpdatePhysicsMass();
+	RebuildRecoveryCache();
+	UpdateCameraStructureCenter();
+	ManualBodyState.CenterOfMassLocalM = CenterOfMassLocalM;
+	if (UWorld* World = GetWorld())
+	{
+		if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
+		{
+			SetActorLocationAndRotation(
+				Origin->ToWorldCm(UniPosM), Attitude, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+	LastPublishedAttitude = GetActorQuat();
+	return COM;
+}
+
 void AVessel::WakeForRigidBodyCollision()
 {
 	if (bLandedSleep)
@@ -2753,6 +2920,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	// The ledger is the single authority for the step: linear and angular
 	// integration below read its totals instead of accumulating parallel copies.
 	RecordVesselForce(CosmStructure::ECosmLoadSource::Gravity, StepCenterLocalM, StepGravityLocal * MassKg);
+	UpdateEngineGimbal(SimSeconds);
 	const double CurrentStageFuel = GetCurrentStageFuelKg();
 	double ThrustN = 0.0;
 	FVector EngineAccelMps2 = FVector::ZeroVector;
@@ -2765,8 +2933,12 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		const double BurnKg = CosmCheats::bInfiniteFuel
 			? RequestedBurnKg : FMath::Min(RequestedBurnKg, CurrentStageFuel);
 		ThrustN = RequestedThrustN * (BurnKg / RequestedBurnKg);
-		// Record the thrust against the parts that produced it, at their own mounts:
-		// the structural pass needs to know which joint carried what.
+		// Record the thrust against the parts that produced it, at their own
+		// mounts and along each nozzle's actual gimbal direction. The structural
+		// ledger and the rigid-body moment both come from these rows.
+		FVector EngineForceLocalN = FVector::ZeroVector;
+		FVector EngineTorqueLocalNm = FVector::ZeroVector;
+		bool bAnyEnginePart = false;
 		if (VesselDefinition && MaxThrustN > 0.0)
 		{
 			const double EngineFlowKgPerSec = CosmCheats::bInfiniteFuel
@@ -2778,16 +2950,27 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				if (!EnginePart || EngineInstance.Stage != CurrentStage) { continue; }
 				const double PartThrustN = FMath::Max(EnginePart->Engine.MaxThrustN, 0.0);
 				if (PartThrustN <= 0.0) { continue; }
+				bAnyEnginePart = true;
+				const FVector MountM = EngineInstance.RelTransform.GetLocation() * 0.01;
+				const FVector DirLocal = ComputeEngineThrustDirectionLocal(
+					FMath::DegreesToRadians(EnginePart->Engine.GimbalRangeDeg), MountM);
+				const double ShareThrustN = ThrustN * PartThrustN / MaxThrustN;
 				RecordStepForce(PartIndex, CosmStructure::ECosmLoadSource::Engine,
-					EngineInstance.RelTransform.GetLocation() * 0.01, FVector::UpVector * (ThrustN * PartThrustN / MaxThrustN),
+					MountM, DirLocal * ShareThrustN,
 					EngineFlowKgPerSec * PartThrustN / MaxThrustN);
+				EngineForceLocalN += DirLocal * ShareThrustN;
+				EngineTorqueLocalNm += FVector::CrossProduct(
+					MountM - StepCenterLocalM, DirLocal * ShareThrustN);
 			}
 		}
-		// Engines share the existing +Z flight axis. The weighted point
-		// captures the torque of their individual mounting positions.
-		EngineAccelMps2 = Attitude.RotateVector(FVector::UpVector) * (ThrustN / MassKg);
-		ThrustTorqueLocalNm = FVector::CrossProduct(
-			StageThrustCenterLocalM - StepCenterLocalM, FVector::UpVector * ThrustN);
+		if (!bAnyEnginePart)
+		{
+			EngineForceLocalN = FVector::UpVector * ThrustN;
+			EngineTorqueLocalNm = FVector::CrossProduct(
+				StageThrustCenterLocalM - StepCenterLocalM, EngineForceLocalN);
+		}
+		EngineAccelMps2 = Attitude.RotateVector(EngineForceLocalN / MassKg);
+		ThrustTorqueLocalNm = EngineTorqueLocalNm;
 		if (!CosmCheats::bInfiniteFuel)
 		{
 			StageFuelKg[CurrentStage] = FMath::Max(CurrentStageFuel - BurnKg, 0.0);
@@ -3040,11 +3223,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 
 	if (bUsedContactSolver)
 	{
-		// Arcade steering and SAS torque are sampled at the same fixed-step
-		// state as the legacy path (attitude after stick input, omega before
-		// contact impulses), then included in the solver's external torque.
-		if (CanSteerAfterDamage() && (PitchInput != 0.0f || YawInput != 0.0f || RollInput != 0.0f ||
-			VirtualPitchInput != 0.0f || VirtualYawInput != 0.0f || VirtualRollInput != 0.0f))
+		// Legacy kinematic fallback only. The physical path drives the same
+		// stick input through engine gimbal + reaction-wheel torque below.
+		if (!bTorqueAttitude && CanSteerAfterDamage()
+			&& (PitchInput != 0.0f || YawInput != 0.0f || RollInput != 0.0f
+				|| VirtualPitchInput != 0.0f || VirtualYawInput != 0.0f || VirtualRollInput != 0.0f))
 		{
 			constexpr double PitchRateDeg = 20.0;
 			constexpr double YawRateDeg = 15.0;
@@ -3651,10 +3834,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	{
 		// Legacy path: arcade attitude and SAS torque are applied after contact
 		// and integrated once at the end of the fixed step.
-		// Arcade attitude control: local roll (A/D) tilts the thrust vector
-		// sideways, pitch (Up/Down) tilts it fore/aft, yaw (Left/Right) turns the stack.
-		if (CanSteerAfterDamage() && (PitchInput != 0.0f || YawInput != 0.0f || RollInput != 0.0f ||
-			VirtualPitchInput != 0.0f || VirtualYawInput != 0.0f || VirtualRollInput != 0.0f))
+		// Legacy kinematic fallback for cosm.ActuatorAuthority-style rollback;
+		// the torque path processes the same inputs below.
+		if (!bTorqueAttitude && CanSteerAfterDamage()
+			&& (PitchInput != 0.0f || YawInput != 0.0f || RollInput != 0.0f
+				|| VirtualPitchInput != 0.0f || VirtualYawInput != 0.0f || VirtualRollInput != 0.0f))
 		{
 			constexpr double PitchRateDeg = 20.0;
 			constexpr double YawRateDeg = 15.0;
@@ -3788,8 +3972,10 @@ void AVessel::EnterChaosSurface()
 	{
 		return;
 	}
+	TArray<double> PartMassKg;
+	GetPartMassKg(PartMassKg);
 	Body->BuildCompound(*VesselDefinition, CurrentStage, GetWetMassKg(), CenterOfMassLocalM,
-		WorldLocCm, WorldRot, WorldVelCmS, WorldAngVelRadS);
+		WorldLocCm, WorldRot, WorldVelCmS, WorldAngVelRadS, PartMassKg);
 	ChaosSurfaceBody = Body;
 	bChaosSurfaceActive = true;
 	bChaosAssemblyDirty = false;
@@ -3808,6 +3994,7 @@ void AVessel::EnterChaosSurface()
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmChaos: %s surface rigid body entered parts=%d shapes=%d mass=%.0f kg"),
 		*GetName(), VesselDefinition->Parts.Num(), Body->GetShapeCount(), GetWetMassKg());
+	bChaosEntryArmed = false;
 }
 
 void AVessel::SyncManualStateFromChaos()
@@ -3863,6 +4050,7 @@ void AVessel::ExitChaosSurface()
 		ChaosSurfaceBody = nullptr;
 	}
 	bChaosSurfaceActive = false;
+	bChaosEntryArmed = false;
 	bChaosAssemblyDirty = false;
 	bChaosMappingValid = false;
 	ChaosLastSupportTimeSec = -1.0e9;
@@ -4043,7 +4231,10 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 		Rot.UnrotateVector(GravityAccelMps2) * MassKg);
 
 	// Main-engine thrust and propellant burn (mirrors IntegrateManualFlight).
+	UpdateEngineGimbal(DeltaSeconds);
+	ThrustTorqueLocalNm = FVector::ZeroVector;
 	double ThrustN = 0.0;
+	FVector ChaosEngineForceLocalN = FVector::ZeroVector;
 	const double CurrentStageFuel = GetCurrentStageFuelKg();
 	const int32 EngineRowStart = ForceLedger.Rows.Num();
 	if (DeltaSeconds > 0.0 && Throttle > 0.0 && MaxThrustN > 0.0 && CurrentStageFuel > 0.0)
@@ -4054,6 +4245,8 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 		const double BurnKg = CosmCheats::bInfiniteFuel
 			? RequestedBurnKg : FMath::Min(RequestedBurnKg, CurrentStageFuel);
 		ThrustN = RequestedThrustN * (BurnKg / FMath::Max(RequestedBurnKg, UE_DOUBLE_SMALL_NUMBER));
+		FVector EngineTorqueLocalNm = FVector::ZeroVector;
+		bool bAnyEnginePart = false;
 		if (VesselDefinition && MaxThrustN > 0.0)
 		{
 			const double EngineFlowKgPerSec = CosmCheats::bInfiniteFuel
@@ -4065,12 +4258,34 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 				if (!EnginePart || EngineInstance.Stage != CurrentStage) { continue; }
 				const double PartThrustN = FMath::Max(EnginePart->Engine.MaxThrustN, 0.0);
 				if (PartThrustN <= 0.0) { continue; }
+				bAnyEnginePart = true;
+				const FVector MountM = EngineInstance.RelTransform.GetLocation() * 0.01;
+				const FVector DirLocal = ComputeEngineThrustDirectionLocal(
+					FMath::DegreesToRadians(EnginePart->Engine.GimbalRangeDeg), MountM);
+				const double ShareThrustN = ThrustN * PartThrustN / MaxThrustN;
 				RecordStepForce(PartIndex, CosmStructure::ECosmLoadSource::Engine,
-					EngineInstance.RelTransform.GetLocation() * 0.01,
-					FVector::UpVector * (ThrustN * PartThrustN / MaxThrustN),
+					MountM, DirLocal * ShareThrustN,
 					EngineFlowKgPerSec * PartThrustN / MaxThrustN);
+				ChaosEngineForceLocalN += DirLocal * ShareThrustN;
+				EngineTorqueLocalNm += FVector::CrossProduct(
+					MountM - CenterOfMassLocalM, DirLocal * ShareThrustN);
+				// Apply the actual nozzle force at the engine mount so Chaos
+				// produces the gimbal moment about the current mass centre.
+				const FVector MountWorldCm = LocCm + Rot.RotateVector(MountM * 100.0);
+				ChaosSurfaceBody->AddForceAtWorldCm(
+					Rot.RotateVector(DirLocal * ShareThrustN) * 100.0, MountWorldCm);
 			}
 		}
+		if (!bAnyEnginePart)
+		{
+			ChaosEngineForceLocalN = FVector::UpVector * ThrustN;
+			EngineTorqueLocalNm = FVector::CrossProduct(
+				StageThrustCenterLocalM - CenterOfMassLocalM, ChaosEngineForceLocalN);
+			ChaosSurfaceBody->AddForceAtWorldCm(
+				Rot.RotateVector(ChaosEngineForceLocalN) * 100.0,
+				LocCm + Rot.RotateVector(CenterOfMassLocalM * 100.0));
+		}
+		ThrustTorqueLocalNm = EngineTorqueLocalNm;
 		if (!CosmCheats::bInfiniteFuel)
 		{
 			StageFuelKg[CurrentStage] = FMath::Max(CurrentStageFuel - BurnKg, 0.0);
@@ -4083,9 +4298,7 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 		}
 		if (ThrustN > 0.0)
 		{
-			const double ThrustAccelMps2 = ThrustN / MassKg;
-			ChaosSurfaceBody->AddAccelerationCmS2(AttitudeUp * (ThrustAccelMps2 * 100.0));
-			EngineDeltaVMps += AttitudeUp * ThrustAccelMps2 * DeltaSeconds;
+			EngineDeltaVMps += Rot.RotateVector(ChaosEngineForceLocalN / MassKg) * DeltaSeconds;
 		}
 	}
 	else if (Throttle > 0.0 && VesselDefinition && (CurrentStageFuel <= 0.0 || MaxThrustN <= 0.0))
@@ -4098,8 +4311,7 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 	if (ThrustN > 0.0 && ForceLedger.Rows.Num() == EngineRowStart)
 	{
 		RecordVesselForce(CosmStructure::ECosmLoadSource::Engine,
-			VesselDefinition ? StageThrustCenterLocalM : CenterOfMassLocalM,
-			FVector::UpVector * ThrustN);
+			CenterOfMassLocalM, ChaosEngineForceLocalN);
 	}
 
 	// Aerodynamics, parachutes and heating against the co-rotating air.
@@ -4158,7 +4370,9 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 	if (ChaosSurfaceBody
 		&& FMath::Abs(ChaosSurfaceBody->GetBuiltMassKg() - GetWetMassKg()) > 0.25)
 	{
-		ChaosSurfaceBody->UpdateMassProperties(GetWetMassKg(), CenterOfMassLocalM);
+		TArray<double> PartMassKg;
+		GetPartMassKg(PartMassKg);
+		ChaosSurfaceBody->UpdateMassProperties(GetWetMassKg(), CenterOfMassLocalM, PartMassKg);
 	}
 
 	// Physical contact probe for per-part support telemetry/loads. Chaos reports
@@ -4266,14 +4480,12 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 		}
 	}
 
-	// Attitude control: reuse the same torque controller as the analytic body,
-	// convert torque to angular acceleration in world space.
-	ThrustTorqueLocalNm = FVector::ZeroVector;
+	// Attitude control: the residual wheel/RCS torque is separate from the
+	// engine gimbal moment already applied at the thrust mounts above.
 	if (CanSteerAfterDamage())
 	{
 		FVector ControlTorqueNm = FVector::ZeroVector;
 		StepAttitudeControl(DeltaSeconds, ControlTorqueNm);
-		ThrustTorqueLocalNm = ControlTorqueNm;
 		if (!ControlTorqueNm.IsNearlyZero())
 		{
 			const FVector AngAccelLocal = ManualBodyState.InverseInertiaLocalKgM2.Multiply(ControlTorqueNm);
@@ -4686,6 +4898,213 @@ bool AVessel::BuildAttitudeDemand(double DeltaSeconds, FCosmVesselAttitudeDemand
 	return true;
 }
 
+void AVessel::UpdateEngineGimbal(double DeltaSeconds)
+{
+	const double RangeRad = CachedGimbalRangeRad;
+	if (RangeRad <= 0.0 || DeltaSeconds <= 0.0)
+	{
+		if (RangeRad <= 0.0)
+		{
+			EngineGimbalDeflectionRad = FVector::ZeroVector;
+		}
+		return;
+	}
+	const double Pitch = FMath::Clamp(
+		static_cast<double>(PitchInput) + VirtualPitchInput, -1.0, 1.0);
+	const double Roll = FMath::Clamp(
+		static_cast<double>(RollInput) + VirtualRollInput, -1.0, 1.0);
+	const double Yaw = FMath::Clamp(
+		static_cast<double>(YawInput) + VirtualYawInput, -1.0, 1.0);
+	const bool bPilotAttitude = !FMath::IsNearlyZero(Pitch)
+		|| !FMath::IsNearlyZero(Roll) || !FMath::IsNearlyZero(Yaw);
+	const bool bStabilizing = SasMode != ECosmVesselSasMode::Off
+		|| !AutomationCommand.GuidanceDirection.IsNearlyZero()
+		|| !AutomationCommand.AlignmentAxis.IsNearlyZero();
+	const bool bFueled = CosmCheats::bInfiniteFuel || GetCurrentStageFuelKg() > 0.0;
+	FVector Target = FVector::ZeroVector;
+	const double MaxTargetTan = FMath::Tan(FMath::Min(RangeRad, 1.4));
+	if (bFueled && CanOperateAfterDamage() && MaxThrustN > 0.0)
+	{
+		if (bPilotAttitude)
+		{
+			// Existing stick axes: pitch (local Y) comes from tilting along +X,
+			// roll (local X) from tilting along +Y, and yaw (local Z) from a
+			// tangential nozzle deflection on off-axis engines. Centred engines
+			// physically have no roll authority; reaction wheels cover that axis.
+			Target = FVector(-Pitch, Roll, Yaw);
+			if (Target.SizeSquared() > 1.0)
+			{
+				Target.Normalize();
+			}
+			Target *= MaxTargetTan;
+		}
+		else if (bStabilizing)
+		{
+			// Automated attitude hold trims the thrust line through the wet
+			// centre of mass so reaction wheels do not wind up cancelling a
+			// standing thrust offset for the whole burn.
+			Target = ComputeEngineTrimDeflectionLocal().GetClampedToMaxSize(MaxTargetTan);
+		}
+	}
+	FVector Delta = Target - EngineGimbalDeflectionRad;
+	const double MaxStep = FMath::Tan(FMath::Min(
+		CachedGimbalRateRadPerSec * DeltaSeconds, 1.4));
+	if (MaxStep > 0.0 && Delta.SizeSquared() > MaxStep * MaxStep)
+	{
+		Delta = Delta.GetSafeNormal() * MaxStep;
+	}
+	EngineGimbalDeflectionRad += Delta;
+	const double MaxTan = FMath::Tan(FMath::Min(RangeRad, 1.4));
+	EngineGimbalDeflectionRad = EngineGimbalDeflectionRad.GetClampedToMaxSize(MaxTan);
+}
+
+FVector AVessel::ComputeEngineThrustDirectionLocal(
+	double EngineRangeRad, const FVector& MountLocalM) const
+{
+	if (EngineRangeRad <= 0.0 || CachedGimbalRangeRad <= 0.0)
+	{
+		return FVector::UpVector;
+	}
+	const double MaxTanAll = FMath::Tan(FMath::Min(CachedGimbalRangeRad, 1.4));
+	const double MaxTanEngine = FMath::Tan(FMath::Min(EngineRangeRad, 1.4));
+	const double Scale = MaxTanEngine / FMath::Max(MaxTanAll, UE_DOUBLE_SMALL_NUMBER);
+	FVector Tilt(EngineGimbalDeflectionRad.X, EngineGimbalDeflectionRad.Y, 0.0);
+	const FVector Radial(MountLocalM.X, MountLocalM.Y, 0.0);
+	const double Radius = Radial.Size();
+	if (Radius > 1.0e-3 && FMath::Abs(EngineGimbalDeflectionRad.Z) > 1.0e-12)
+	{
+		// Positive yaw tilts the nozzle tangentially counter-clockwise seen
+		// from +Z, producing +Z torque on a cluster of offset engines.
+		const FVector Tangent(-Radial.Y / Radius, Radial.X / Radius, 0.0);
+		Tilt += Tangent * EngineGimbalDeflectionRad.Z;
+	}
+	Tilt *= Scale;
+	if (Tilt.SizeSquared() > MaxTanEngine * MaxTanEngine)
+	{
+		Tilt = Tilt.GetSafeNormal() * MaxTanEngine;
+	}
+	return FVector(Tilt.X, Tilt.Y, 1.0).GetSafeNormal();
+}
+
+FVector AVessel::ComputeEngineTrimDeflectionLocal() const
+{
+	if (!VesselDefinition || MaxThrustN <= 0.0 || CachedGimbalRangeRad <= 0.0)
+	{
+		return FVector::ZeroVector;
+	}
+	const double MaxTanAll = FMath::Tan(FMath::Min(CachedGimbalRangeRad, 1.4));
+	if (MaxTanAll <= 1.0e-9)
+	{
+		return FVector::ZeroVector;
+	}
+	// Linearized thrust torque about the wet centre: tau(T) = Tau0 + J * T,
+	// where T is the tangent deflection (X/Y lateral, Z tangential yaw). Solve
+	// J * T = -Tau0 in the least-squares sense so a single centred engine
+	// simply leaves yaw at zero while off-axis clusters also get yaw trim.
+	FVector Tau0 = FVector::ZeroVector;
+	FVector C0 = FVector::ZeroVector;
+	FVector C1 = FVector::ZeroVector;
+	FVector C2 = FVector::ZeroVector;
+	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+	{
+		const UPartDefinition* Part = Instance.Part;
+		if (!Part || Instance.Stage != CurrentStage || Part->Engine.MaxThrustN <= 0.0)
+		{
+			continue;
+		}
+		const double Share = Part->Engine.MaxThrustN / MaxThrustN;
+		const FVector MountM = Instance.RelTransform.GetLocation() * 0.01;
+		const FVector ArmM = MountM - CenterOfMassLocalM;
+		const double TanScale = FMath::Tan(FMath::Min(
+			FMath::DegreesToRadians(Part->Engine.GimbalRangeDeg), 1.4)) / MaxTanAll;
+		const double Weight = Share * TanScale;
+		Tau0 += FVector::CrossProduct(ArmM, FVector(0.0, 0.0, Share));
+		C0 += FVector::CrossProduct(ArmM, FVector(Weight, 0.0, 0.0));
+		C1 += FVector::CrossProduct(ArmM, FVector(0.0, Weight, 0.0));
+		const FVector Radial(MountM.X, MountM.Y, 0.0);
+		const double Radius = Radial.Size();
+		if (Radius > 1.0e-3)
+		{
+			const FVector Tangent(-Radial.Y / Radius, Radial.X / Radius, 0.0);
+			C2 += FVector::CrossProduct(ArmM, Tangent * Weight);
+		}
+	}
+	auto Dot = [](const FVector& A, const FVector& B) { return A.X * B.X + A.Y * B.Y + A.Z * B.Z; };
+	const double Eps = 1.0e-9 * (Dot(C0, C0) + Dot(C1, C1) + Dot(C2, C2) + 1.0);
+	const double M00 = Dot(C0, C0) + Eps;
+	const double M11 = Dot(C1, C1) + Eps;
+	const double M22 = Dot(C2, C2) + Eps;
+	const double M01 = Dot(C0, C1);
+	const double M02 = Dot(C0, C2);
+	const double M12 = Dot(C1, C2);
+	const FVector B = -FVector(Dot(C0, Tau0), Dot(C1, Tau0), Dot(C2, Tau0));
+	const double Det = M00 * (M11 * M22 - M12 * M12)
+		- M01 * (M01 * M22 - M12 * M02)
+		+ M02 * (M01 * M12 - M11 * M02);
+	if (FMath::Abs(Det) <= 1.0e-18)
+	{
+		return FVector::ZeroVector;
+	}
+	const double Inv = 1.0 / Det;
+	const FVector Solution(
+		(B.X * (M11 * M22 - M12 * M12) - M01 * (B.Y * M22 - M12 * B.Z)
+			+ M02 * (B.Y * M12 - M11 * B.Z)) * Inv,
+		(M00 * (B.Y * M22 - M12 * B.Z) - B.X * (M01 * M22 - M12 * M02)
+			+ M02 * (M01 * B.Z - B.Y * M02)) * Inv,
+		(M00 * (M11 * B.Z - B.Y * M12) - M01 * (M01 * B.Z - B.Y * M02)
+			+ B.X * (M01 * M12 - M11 * M02)) * Inv);
+	return Solution.ContainsNaN() ? FVector::ZeroVector : Solution;
+}
+
+FVector AVessel::GetEngineNozzleDirectionLocal(int32 PartIndex) const
+{
+	if (!VesselDefinition || !VesselDefinition->Parts.IsValidIndex(PartIndex))
+	{
+		return FVector::UpVector;
+	}
+	const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[PartIndex];
+	if (!Instance.Part || Instance.Stage < CurrentStage
+		|| Instance.Part->Engine.MaxThrustN <= 0.0
+		|| Instance.Part->Engine.GimbalRangeDeg <= 0.0)
+	{
+		return FVector::UpVector;
+	}
+	return ComputeEngineThrustDirectionLocal(
+		FMath::DegreesToRadians(Instance.Part->Engine.GimbalRangeDeg),
+		Instance.RelTransform.GetLocation() * 0.01);
+}
+
+void AVessel::UpdateEngineVisuals()
+{
+	if (!VesselDefinition || PartMeshPartIndices.Num() != PartMeshes.Num())
+	{
+		return;
+	}
+	for (int32 MeshIndex = 0; MeshIndex < PartMeshes.Num(); ++MeshIndex)
+	{
+		UStaticMeshComponent* Mesh = PartMeshes[MeshIndex].Get();
+		const int32 PartIndex = PartMeshPartIndices[MeshIndex];
+		if (!Mesh || PartIndex == INDEX_NONE || !PartBaseRelTransforms.IsValidIndex(MeshIndex))
+		{
+			continue;
+		}
+		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[PartIndex];
+		if (!Instance.Part || Instance.Stage < CurrentStage
+			|| Instance.Part->Engine.MaxThrustN <= 0.0
+			|| Instance.Part->Engine.GimbalRangeDeg <= 0.0)
+		{
+			continue;
+		}
+		const double EngineRangeRad = FMath::DegreesToRadians(
+			Instance.Part->Engine.GimbalRangeDeg);
+		const FVector Dir = ComputeEngineThrustDirectionLocal(
+			EngineRangeRad, Instance.RelTransform.GetLocation() * 0.01);
+		const FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector, Dir);
+		Mesh->SetRelativeRotation(
+			(Tilt * PartBaseRelTransforms[MeshIndex].GetRotation()).GetNormalized());
+	}
+}
+
 void AVessel::ApplySas(double DeltaSeconds)
 {
 	if (!CanSteerAfterDamage()) { return; }
@@ -4746,41 +5165,64 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 	FCosmPerfDurationScope PerfScope(GetVesselPerfMetrics().SasUpdateMs);
 	CosmPerf::AddCounter(GetVesselPerfMetrics().SasUpdateCount);
 
+	const double PilotPitch = FMath::Clamp(
+		static_cast<double>(PitchInput) + VirtualPitchInput, -1.0, 1.0);
+	const double PilotRoll = FMath::Clamp(
+		static_cast<double>(RollInput) + VirtualRollInput, -1.0, 1.0);
+	const double PilotYaw = FMath::Clamp(
+		static_cast<double>(YawInput) + VirtualYawInput, -1.0, 1.0);
+	const bool bPilotAttitude = !FMath::IsNearlyZero(PilotPitch)
+		|| !FMath::IsNearlyZero(PilotRoll) || !FMath::IsNearlyZero(PilotYaw);
+
 	FCosmVesselAttitudeDemand Demand;
-	if (!BuildAttitudeDemand(DeltaSeconds, Demand))
+	const bool bSasDemand = BuildAttitudeDemand(DeltaSeconds, Demand);
+	if (!bSasDemand && !bPilotAttitude)
 	{
 		return;
 	}
 
-	// Error -> rate command -> body torque. The rate command divides by the
-	// step so the final substep lands on the target instead of overshooting.
-	const FQuat Error = CosmAttitude::ErrorQuat(GetPhysicsAttitude(), Demand.DesiredQuat);
 	const bool bStrictActuators = CVarActuatorAuthority.GetValueOnGameThread() != 0;
-	// Never command a rate the rotor cannot hold.
-	// Half the holdable rate leaves the other half as braking headroom.
-	double MaxRateRadPerSec = Demand.MaxRateRadPerSec;
+	constexpr double PitchRateDeg = 20.0;
+	constexpr double YawRateDeg = 15.0;
+	constexpr double RollRateDeg = 30.0;
+	constexpr double SasSlewBandwidthRatio = 0.45;
+	double MaxRateRadPerSec = bSasDemand
+		? Demand.MaxRateRadPerSec
+		: FMath::DegreesToRadians(RollRateDeg);
 	if (bStrictActuators && CachedWheelMomentumNms > 0.0)
 	{
+		// Never command a rate the rotor cannot hold. Half the holdable rate
+		// leaves the other half as braking headroom.
 		const double HoldableRate = CachedWheelMomentumNms
 			/ FMath::Max(InertiaDiagonalLocalKgM2.GetAbsMax(), 1.0);
 		MaxRateRadPerSec = FMath::Min(MaxRateRadPerSec, 0.5 * HoldableRate);
 	}
-	// Bandwidth below the torque gain, so the slew settles instead of ringing. The
-	// ratio is the damping of the closed loop: zeta = 0.5*sqrt(K/k).
-	constexpr double SasSlewBandwidthRatio = 0.45;
-	const FVector RateCmd = CosmAttitude::RateCommand(
-		Error, MaxRateRadPerSec, SasSlewBandwidthRatio / FMath::Max(DeltaSeconds, UE_DOUBLE_SMALL_NUMBER));
-
-	LastActuatorAuthority = BuildActuatorAuthority();
-	if (CachedWheelMomentumNms > 0.0)
+	FQuat Error = FQuat::Identity;
+	FVector RateCmd = FVector::ZeroVector;
+	if (bPilotAttitude)
 	{
-		CosmActuators::AllowWheelBraking(LastActuatorAuthority, WheelMomentumNms,
-			RateCmd - ManualBodyState.AngularVelocityLocalRadPerSec, CachedWheelTorqueNm);
+		// Stick axes match the former FRotator delta exactly: X = roll,
+		// Y = pitch, Z = yaw. Torque comes from the gimbal thrust (when
+		// burning) and the reaction-wheel residual, never a direct pose write.
+		RateCmd = FVector(
+			FMath::DegreesToRadians(RollRateDeg) * PilotRoll,
+			FMath::DegreesToRadians(PitchRateDeg) * PilotPitch,
+			FMath::DegreesToRadians(YawRateDeg) * PilotYaw);
+		if (bStrictActuators && CachedWheelMomentumNms > 0.0)
+		{
+			RateCmd = RateCmd.GetClampedToMaxSize(MaxRateRadPerSec);
+		}
 	}
-	CosmAttitude::FCosmControlAuthority Authority;
-	// The assist must scale the authority ONCE and be used by both stages of the
-	// pipeline. Scaling only the first clamp left ClampTorque capping the result
-	// back to the raw actuator torque, so any assist factor behaved like 1x.
+	else
+	{
+		Error = CosmAttitude::ErrorQuat(GetPhysicsAttitude(), Demand.DesiredQuat);
+		RateCmd = CosmAttitude::RateCommand(
+			Error, MaxRateRadPerSec,
+			SasSlewBandwidthRatio / FMath::Max(DeltaSeconds, UE_DOUBLE_SMALL_NUMBER));
+	}
+
+	const FVector RateErr = RateCmd - ManualBodyState.AngularVelocityLocalRadPerSec;
+	LastActuatorAuthority = BuildActuatorAuthority();
 	FCosmActuatorAuthority Assisted = LastActuatorAuthority;
 	if (bStrictActuators)
 	{
@@ -4791,21 +5233,41 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 		Assisted.WheelTorqueNm *= Assist;
 		Assisted.MaxTorqueNm *= Assist;
 	}
-	// Legacy assist keeps the historical handling (and therefore the recorded
-	// flight baselines). Strict mode derives every axis from installed
-	// actuators, so power, propellant and torque limits are enforced.
-	Authority.MaxTorqueNm = bStrictActuators
-		? Assisted.MaxTorqueNm
-		: InertiaDiagonalLocalKgM2 * CosmVesselSyntheticAngularAccelRadPerSec2;
-	const FVector RequestedTorque = CosmAttitude::TorqueCommand(
+	// The engine thrust already entered the force ledger along its nozzle
+	// direction, so its moment is physical applied torque. Only the residual
+	// belongs to reaction wheels / RCS; the gimbal share is not control torque.
+	FCosmActuatorAuthority Control = Assisted;
+	Control.GimbalTorqueNm = FVector::ZeroVector;
+	Control.MaxTorqueNm = Assisted.WheelTorqueNm + Assisted.RcsTorqueNm;
+	if (bStrictActuators && CachedWheelMomentumNms > 0.0)
+	{
+		CosmActuators::AllowWheelBraking(Control, WheelMomentumNms, RateErr, CachedWheelTorqueNm);
+	}
+	CosmAttitude::FCosmControlAuthority Unlimited;
+	Unlimited.MaxTorqueNm = FVector(1.0e18, 1.0e18, 1.0e18);
+	const FVector RequestedTotal = CosmAttitude::TorqueCommandTensor(
 		RateCmd, ManualBodyState.AngularVelocityLocalRadPerSec,
-		InertiaDiagonalLocalKgM2, Authority, 1.0 / DeltaSeconds);
+		InertiaTensorLocalKgM2, Unlimited, 1.0 / DeltaSeconds, true);
+	const FVector RequestedResidual = RequestedTotal - ThrustTorqueLocalNm;
+
 	FVector WheelTorque = FVector::ZeroVector;
-	const FVector AppliedTorque = bStrictActuators
-		? CosmActuators::ClampTorque(Assisted, RequestedTorque, WheelTorque)
-		: RequestedTorque;
+	FVector AppliedTorque = FVector::ZeroVector;
+	if (bStrictActuators)
+	{
+		AppliedTorque = CosmActuators::ClampTorque(Control, RequestedResidual, WheelTorque);
+	}
+	else
+	{
+		const FVector Limit = InertiaDiagonalLocalKgM2
+			* CosmVesselSyntheticAngularAccelRadPerSec2;
+		AppliedTorque = FVector(
+			FMath::Clamp(RequestedResidual.X, -FMath::Abs(Limit.X), FMath::Abs(Limit.X)),
+			FMath::Clamp(RequestedResidual.Y, -FMath::Abs(Limit.Y), FMath::Abs(Limit.Y)),
+			FMath::Clamp(RequestedResidual.Z, -FMath::Abs(Limit.Z), FMath::Abs(Limit.Z)));
+	}
 	InOutTorqueNm += AppliedTorque;
 	LastAttitudeTorqueLocalNm = AppliedTorque;
+	LastRateCommandLocalRad = RateCmd;
 	// Audit line: "req" is what the controller asked for after the authority gate,
 	// "cap" is the gate itself, "tilt" is what the hull actually achieved. A zero
 	// cap with a non-zero error means the vessel cannot rotate at all, which no
@@ -4821,7 +5283,7 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 			UE_LOG(LogTemp, Warning,
 				TEXT("CosmActuatorTrace: %s strict=%d req=%.0f applied=%.0f cap=%.0f gimbal=%.0f rcs=%.0f wheel=%.0f inThrust=%.0f inGimbalDeg=%.2f inJets=%d inArm=%.2f inWheelCap=%.0f err=%.2f tilt=%.2f rate=%.3f inertia=%.0f thr=%.2f fuel=%.0f pow=%d"),
 				*GetName(), bStrictActuators ? 1 : 0,
-				RequestedTorque.GetAbsMax(), AppliedTorque.GetAbsMax(),
+				RequestedTotal.GetAbsMax(), AppliedTorque.GetAbsMax(),
 				Assisted.MaxTorqueNm.GetAbsMax(), Assisted.GimbalTorqueNm.GetAbsMax(),
 				Assisted.RcsTorqueNm.GetAbsMax(), Assisted.WheelTorqueNm.GetAbsMax(),
 				LastAppliedThrustN, FMath::RadiansToDegrees(CachedGimbalRangeRad), RcsJets.Num(),
@@ -4831,8 +5293,11 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 				Throttle, GetCurrentStageFuelKg(), HasElectricalPower() ? 1 : 0);
 		}
 	}
-	WheelMomentumNms = CosmActuators::IntegrateWheelMomentum(
-		WheelMomentumNms, WheelTorque, CachedWheelMomentumNms, DeltaSeconds);
+	if (bStrictActuators)
+	{
+		WheelMomentumNms = CosmActuators::IntegrateWheelMomentum(
+			WheelMomentumNms, WheelTorque, CachedWheelMomentumNms, DeltaSeconds);
+	}
 }
 
 void AVessel::InputToggleManual()
@@ -4932,11 +5397,44 @@ void AVessel::InputStage()
 		return;
 	}
 
+	// Small stages always separate as one intact child hull, even when the
+	// player stacked them without an explicit decoupler. Beyond this many
+	// parts the bounded debris-batch path stays in use (10k stress fixtures).
+	constexpr int32 MaxIntactStageParts = 128;
+	constexpr double SeparationCollisionGraceSec = 2.0;
+	static int32 NextSeparationGroup = 1;
+
 	FCosmDecouplerLink ActiveLink;
+	const bool bHasDecouplerLink =
+		CosmVesselAssembler::FindStageDecouplerLink(*VesselDefinition, CurrentStage, ActiveLink);
+	bool bIntactRelease = bHasDecouplerLink;
+	if (!bIntactRelease)
+	{
+		TArray<int32> StageParts;
+		for (int32 Index = 0; Index < VesselDefinition->Parts.Num(); ++Index)
+		{
+			const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[Index];
+			if (Instance.Part && Instance.Stage == CurrentStage)
+			{
+				StageParts.Add(Index);
+			}
+		}
+		if (!StageParts.IsEmpty() && StageParts.Num() <= MaxIntactStageParts)
+		{
+			ActiveLink = FCosmDecouplerLink();
+			ActiveLink.DecouplerStage = CurrentStage;
+			ActiveLink.ParentStage = CurrentStage + 1;
+			ActiveLink.ChildPartIndices = MoveTemp(StageParts);
+			ActiveLink.SeparationImpulseMps = FVector(0.0, 0.0, -1.5);
+			bIntactRelease = true;
+		}
+	}
+
 	AVessel* ReleasedChild = nullptr;
 	FVector SeparationImpulseLocal = FVector::ZeroVector;
 	FVector DecouplerLocalM = FVector::ZeroVector;
-	if (CosmVesselAssembler::FindStageDecouplerLink(*VesselDefinition, CurrentStage, ActiveLink))
+	FVector ChildComLocalM = FVector::ZeroVector;
+	if (bIntactRelease)
 	{
 		FTransform SpawnTransform = GetActorTransform();
 		SpawnTransform.SetRotation(GetPhysicsAttitude());
@@ -4971,9 +5469,12 @@ void AVessel::InputStage()
 		Child->FuelKg = Child->StageFuelKg[0];
 		Child->ElectricalBus.ChargeEC = Child->ElectricalBus.CapacityEC * ElectricalBus.FillFraction();
 		Child->UpdatePhysicsMass();
+		ChildComLocalM = Child->CenterOfMassLocalM;
 		ReleasedChild = Child;
 		SeparationImpulseLocal = ActiveLink.SeparationImpulseMps;
-		DecouplerLocalM = VesselDefinition->Parts[ActiveLink.DecouplerPartIndex].RelTransform.GetLocation() / 100.0;
+		DecouplerLocalM = bHasDecouplerLink
+			? VesselDefinition->Parts[ActiveLink.DecouplerPartIndex].RelTransform.GetLocation() / 100.0
+			: ChildComLocalM;
 	}
 	else
 	{
@@ -4989,6 +5490,7 @@ void AVessel::InputStage()
 				BaseVelocityMps += BodyInfo.UniVelMps;
 			}
 		}
+		const int32 SeparationGroup = NextSeparationGroup++;
 		TArray<ACosmDebris*> SpawnedDebris;
 		for (int32 Index = 0; Index < PartMeshes.Num(); ++Index)
 		{
@@ -5017,6 +5519,7 @@ void AVessel::InputStage()
 			Debris->InitDebris(VelocityBody, PartTransform, PartUniM, PartVelMps,
 				Mesh->GetStaticMesh(), Mesh->GetMaterial(0), PartTransform.GetScale3D(), 100.0,
 				Cast<UInstancedStaticMeshComponent>(Mesh));
+			Debris->SetSeparationGrace(SeparationCollisionGraceSec, this, SeparationGroup);
 			SpawnedDebris.Add(Debris);
 		}
 	}
@@ -5027,23 +5530,48 @@ void AVessel::InputStage()
 	// Momentum-conserving separation: the authored impulse is the child's
 	// relative velocity gain, so the parent receives the equal and opposite
 	// momentum (and the matching angular impulse about its own centre of mass).
-	if (ReleasedChild && !SeparationImpulseLocal.IsNearlyZero())
+	if (ReleasedChild)
 	{
-		const double ParentMassKg = GetWetMassKg();
-		const double ChildMassKg = ReleasedChild->GetWetMassKg();
-		if (ParentMassKg > 0.0 && ChildMassKg > 0.0)
+		const FVector ParentArmM = DecouplerLocalM - CenterOfMassLocalM;
+		const FVector ChildArmM = DecouplerLocalM - ChildComLocalM;
+		// The surviving parent keeps its reference origin so guidance and
+		// telemetry do not see a coordinate jump mid-flight; rigid-body rotation
+		// already pivots about CenterOfMassLocalM and the camera targets it.
+		// The newly spawned child owns no external trajectory reference, so
+		// anchor its actor origin on its own wet centre.
+		const bool bRecenterChild = !ReleasedChild->bOnRails && !ReleasedChild->bLandedSleep
+			&& ReleasedChild->GetStats().PartCount > 0
+			&& ReleasedChild->GetStats().PartCount <= MaxIntactStageParts;
+		if (bRecenterChild)
 		{
-			const FVector ImpulseWorld = GetPhysicsAttitude().RotateVector(SeparationImpulseLocal);
-			AddBodyRelativeVelocity(-ImpulseWorld * (ChildMassKg / ParentMassKg));
-			const FVector ImpulseMomentumLocal = SeparationImpulseLocal * ChildMassKg;
-			const FVector ParentArmM = DecouplerLocalM - CenterOfMassLocalM;
-			ManualBodyState.AngularVelocityLocalRadPerSec += InverseInertiaTensorLocalKgM2.Multiply(
-				FVector::CrossProduct(ParentArmM, -ImpulseMomentumLocal));
-			const FVector ChildArmM = DecouplerLocalM - ReleasedChild->CenterOfMassLocalM;
-			ReleasedChild->ManualBodyState.AngularVelocityLocalRadPerSec +=
-				ReleasedChild->GetInverseInertiaTensorLocalKgM2().Multiply(
-					FVector::CrossProduct(ChildArmM, ImpulseMomentumLocal));
+			ReleasedChild->RecenterReferenceOriginToCenterOfMass();
 		}
+		if (!SeparationImpulseLocal.IsNearlyZero())
+		{
+			const double ParentMassKg = GetWetMassKg();
+			const double ChildMassKg = ReleasedChild->GetWetMassKg();
+			if (ParentMassKg > 0.0 && ChildMassKg > 0.0)
+			{
+				const FVector ParentImpulseDeltaLocal =
+					-SeparationImpulseLocal * (ChildMassKg / ParentMassKg);
+				const FVector ImpulseMomentumLocal = SeparationImpulseLocal * ChildMassKg;
+				const FVector ParentOmegaBefore = ManualBodyState.AngularVelocityLocalRadPerSec;
+				ManualBodyState.AngularVelocityLocalRadPerSec += InverseInertiaTensorLocalKgM2.Multiply(
+					FVector::CrossProduct(ParentArmM, -ImpulseMomentumLocal));
+				const FVector ParentDeltaOmega =
+					ManualBodyState.AngularVelocityLocalRadPerSec - ParentOmegaBefore;
+				// The parent keeps its reference origin, so the angular impulse
+				// must not leak into centre-of-mass velocity: v_com = v_ref + ω×C.
+				const FVector ParentRefDeltaLocal = ParentImpulseDeltaLocal
+					- FVector::CrossProduct(ParentDeltaOmega, CenterOfMassLocalM);
+				AddBodyRelativeVelocity(GetPhysicsAttitude().RotateVector(ParentRefDeltaLocal));
+				ReleasedChild->ManualBodyState.AngularVelocityLocalRadPerSec +=
+					ReleasedChild->GetInverseInertiaTensorLocalKgM2().Multiply(
+						FVector::CrossProduct(ChildArmM, ImpulseMomentumLocal));
+			}
+		}
+		SetSeparationCollisionGrace(ReleasedChild, SeparationCollisionGraceSec);
+		ReleasedChild->SetSeparationCollisionGrace(this, SeparationCollisionGraceSec);
 	}
 
 	StageFlashUntil = World->GetTimeSeconds() + 0.55;

@@ -1025,9 +1025,24 @@ FCosmContactStepResult FCosmConstraintSolver::Step(
 		{
 			if (FCosmVesselRigidBodyState* Body = Bodies[BodyIndex])
 			{
+				const FQuat AttitudeBefore = Body->Attitude;
+				const FVector OmegaBefore = Body->AngularVelocityLocalRadPerSec;
 				Body->AdvanceRotation(
 					ExternalTorqueAt(ExternalTorqueLocalNm, BodyIndex),
 					AeroDampingAt(bApplyAeroDamping, BodyIndex), H);
+				if (!Body->CenterOfMassLocalM.IsNearlyZero())
+				{
+					// A pure couple changes omega about the centre of mass, not
+					// about the reference origin. LinearVelocityMps is the
+					// reference-origin velocity (v_com - w x c), so remove the
+					// offset-velocity change or the hull visibly pivots around
+					// the old stage origin instead of its current mass centre.
+					const FVector OffsetBefore = AttitudeBefore.RotateVector(
+						FVector::CrossProduct(OmegaBefore, Body->CenterOfMassLocalM));
+					const FVector OffsetAfter = Body->Attitude.RotateVector(
+						FVector::CrossProduct(Body->AngularVelocityLocalRadPerSec, Body->CenterOfMassLocalM));
+					Body->LinearVelocityMps += OffsetBefore - OffsetAfter;
+				}
 			}
 		}
 

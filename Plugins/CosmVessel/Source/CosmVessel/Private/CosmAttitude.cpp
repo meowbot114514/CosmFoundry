@@ -76,6 +76,29 @@ FVector CosmAttitude::TorqueCommand(const FVector& RateCommand, const FVector& R
 		FMath::Clamp(Command.Z, -FMath::Abs(Limit.Z), FMath::Abs(Limit.Z)));
 }
 
+FVector CosmAttitude::TorqueCommandTensor(const FVector& RateCommand, const FVector& Rate,
+	const FCosmInertiaTensor& InertiaKgM2, const FCosmControlAuthority& Authority,
+	double RateGainPerSec, bool bCompensateGyroscopic)
+{
+	if (!Authority.IsValid())
+	{
+		return FVector::ZeroVector;
+	}
+	const FVector Alpha = (RateCommand - Rate) * RateGainPerSec;
+	FVector Command = InertiaKgM2.Multiply(Alpha);
+	if (bCompensateGyroscopic)
+	{
+		// The rigid-body solver integrates I^-1 (tau - w x (I w)). Cancel the
+		// gyroscopic term so the requested rate change is what the hull gets.
+		Command += FVector::CrossProduct(Rate, InertiaKgM2.Multiply(Rate));
+	}
+	const FVector Limit = Authority.MaxTorqueNm;
+	return FVector(
+		FMath::Clamp(Command.X, -FMath::Abs(Limit.X), FMath::Abs(Limit.X)),
+		FMath::Clamp(Command.Y, -FMath::Abs(Limit.Y), FMath::Abs(Limit.Y)),
+		FMath::Clamp(Command.Z, -FMath::Abs(Limit.Z), FMath::Abs(Limit.Z)));
+}
+
 FVector CosmAttitude::IntegrateRate(const FVector& Rate, const FVector& TorqueNm,
 	const FVector& InertiaKgM2, double Dt, bool bGyroscopic)
 {

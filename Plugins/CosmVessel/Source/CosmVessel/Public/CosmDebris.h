@@ -8,6 +8,7 @@
 class UStaticMesh;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
+class AVessel;
 
 /**
  * A detached part/stage. It carries a full universe-space state (double
@@ -47,6 +48,13 @@ public:
 	/** Replay an impulse through the actor fields for tests/diagnostics. */
 	bool IsDebrisActive() const { return bDebrisActive; }
 
+	/** Ignore the just-separated vessel and sibling pieces until their initial overlap clears. */
+	void SetSeparationGrace(double GraceSec, const AVessel* InIgnoreVessel, int32 InGroup);
+	bool IsCollisionIgnoredWith(const AVessel& Vessel) const;
+	bool IsCollisionIgnoredWith(const ACosmDebris& Other) const;
+	/** Push the latest universe state to the actor transform immediately. */
+	void SyncVisualTransform();
+
 	void InitDebris(
 		const FCosmBodyHandle& InBody,
 		const FTransform& WorldTransform,
@@ -76,4 +84,8 @@ private:
 	int32 CollisionCount = 0;
 	bool bTouchedSurface = false;
 	bool bDebrisActive = false;
+	/** Separation collision grace (measured against Age). */
+	double CollisionGraceUntilAgeSec = 0.0;
+	TWeakObjectPtr<const AVessel> IgnoreVessel;
+	int32 SeparationGroup = 0;
 };

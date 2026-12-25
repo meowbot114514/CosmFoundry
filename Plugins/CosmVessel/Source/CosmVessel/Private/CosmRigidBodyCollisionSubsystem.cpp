@@ -102,9 +102,12 @@ namespace
 		}
 
 		const FVector Normal = Contact.Normal;
-		// Core-segment midpoint sits inside the overlapping skin; robust enough
-		// for capsule impulse leverage while avoiding surface-point ambiguity.
-		const FVector ContactPoint = (Contact.PointA + Contact.PointB) * 0.5;
+		// Midpoint of the two actual surface points, not of the core points.
+		// Using core midpoints biases the torque arm toward the overlap centre
+		// and makes spinning fragments chatter against each other.
+		const FVector PointA = Contact.PointA - Normal * A.RadiusM;
+		const FVector PointB = Contact.PointB + Normal * B.RadiusM;
+		const FVector ContactPoint = (PointA + PointB) * 0.5;
 		const FVector ArmA = ContactPoint - A.PosM;
 		const FVector ArmB = ContactPoint - B.PosM;
 		const FVector VelA = VelocityAtPoint(A, ContactPoint);
@@ -150,12 +153,14 @@ namespace
 		}
 
 		// Position separation keeps capsule skins from sinking into each other
-		// while preserving relative inverse-mass shares.
+		// while preserving inverse-mass shares. Apply it gently once the pair
+		// is already separating; shoving an outgoing fragment every frame is
+		// the visible jitter/ghost after a separation event.
 		const double InvSum = A.InvMass + B.InvMass;
-		if (InvSum > 1.0e-12)
+		if (InvSum > 1.0e-12 && NormalSpeed <= 0.05)
 		{
-			constexpr double SlopM = 0.004;
-			const double Correction = FMath::Max(0.0, Contact.PenetrationM - SlopM) * 0.85;
+			constexpr double SlopM = 0.006;
+			const double Correction = FMath::Max(0.0, Contact.PenetrationM - SlopM) * 0.55;
 			if (Correction > 1.0e-7)
 			{
 				const FVector Push = Normal * Correction;
@@ -295,6 +300,10 @@ void UCosmRigidBodyCollisionSubsystem::ResolveCollisions(float DeltaSeconds)
 			{
 				continue;
 			}
+			if (ShipA.IsSeparatingFrom(&ShipB, NowSec) || ShipB.IsSeparatingFrom(&ShipA, NowSec))
+			{
+				continue;
+			}
 			FBodyView BodyB = MakeVesselView(ShipB);
 			if (ResolvePair(BodyA, BodyB, Impulses, LastImpulse))
 			{
@@ -321,7 +330,8 @@ void UCosmRigidBodyCollisionSubsystem::ResolveCollisions(float DeltaSeconds)
 		for (int32 J = 0; J < DebrisPieces.Num(); ++J)
 		{
 			ACosmDebris* Piece = DebrisPieces[J];
-			if (!Piece || Piece->GetBodyHandle() != ShipBody)
+			if (!Piece || Piece->GetBodyHandle() != ShipBody
+				|| Piece->IsCollisionIgnoredWith(Ship))
 			{
 				continue;
 			}
@@ -360,7 +370,8 @@ void UCosmRigidBodyCollisionSubsystem::ResolveCollisions(float DeltaSeconds)
 		for (int32 J = I + 1; J < DebrisPieces.Num(); ++J)
 		{
 			ACosmDebris* PieceB = DebrisPieces[J];
-			if (!PieceB || PieceB->GetBodyHandle() != PieceA->GetBodyHandle())
+			if (!PieceB || PieceB->GetBodyHandle() != PieceA->GetBodyHandle()
+				|| PieceA->IsCollisionIgnoredWith(*PieceB))
 			{
 				continue;
 			}
@@ -370,6 +381,17 @@ void UCosmRigidBodyCollisionSubsystem::ResolveCollisions(float DeltaSeconds)
 				ResolvePair(BodyA, BodyB, Impulses, LastImpulse);
 				MakeDebrisView(*PieceA, Info, BodyA);
 			}
+		}
+	}
+
+	// Collision impulses are applied after actor ticks; publish the corrected
+	// debris pose now so this frame draws the solved position instead of a
+	// one-frame-late ghost that visibly trails every contact.
+	for (ACosmDebris* Piece : DebrisPieces)
+	{
+		if (Piece && Piece->IsDebrisActive())
+		{
+			Piece->SyncVisualTransform();
 		}
 	}
 

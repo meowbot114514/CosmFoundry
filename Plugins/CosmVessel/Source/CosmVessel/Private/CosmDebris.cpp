@@ -112,7 +112,47 @@ void ACosmDebris::InitDebris(
 	// A physical piece inherits its supplied velocity. Ejection impulses
 	// belong to the separator, where the opposite impulse is also applied.
 	SpinWorldRad = FVector::ZeroVector;
+	Age = 0.0;
+	SurfaceAge = 0.0;
+	CollisionCount = 0;
+	bTouchedSurface = false;
+	CollisionGraceUntilAgeSec = 0.0;
+	IgnoreVessel.Reset();
+	SeparationGroup = 0;
 	bDebrisActive = true;
+}
+
+void ACosmDebris::SetSeparationGrace(double GraceSec, const AVessel* InIgnoreVessel, int32 InGroup)
+{
+	CollisionGraceUntilAgeSec = Age + FMath::Max(GraceSec, 0.0);
+	IgnoreVessel = InIgnoreVessel;
+	SeparationGroup = InGroup;
+}
+
+bool ACosmDebris::IsCollisionIgnoredWith(const AVessel& Vessel) const
+{
+	return Age < CollisionGraceUntilAgeSec && IgnoreVessel.Get() == &Vessel;
+}
+
+bool ACosmDebris::IsCollisionIgnoredWith(const ACosmDebris& Other) const
+{
+	return Age < CollisionGraceUntilAgeSec
+		&& Other.Age < Other.CollisionGraceUntilAgeSec
+		&& SeparationGroup != 0 && SeparationGroup == Other.SeparationGroup;
+}
+
+void ACosmDebris::SyncVisualTransform()
+{
+	UWorld* World = GetWorld();
+	UCosmOriginSubsystem* Origin = World
+		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
+	if (!Origin)
+	{
+		return;
+	}
+	SetActorLocationAndRotation(
+		Origin->ToWorldCm(UniPosM), UniAttitude,
+		false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void ACosmDebris::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -217,7 +257,5 @@ void ACosmDebris::Tick(float DeltaSeconds)
 		// World-frame angular velocity: dq/dt = 0.5 * omega * q.
 		UniAttitude = (FQuat(SpinWorldRad / Rate, Rate * DeltaSeconds) * UniAttitude).GetNormalized();
 	}
-	SetActorLocationAndRotation(
-		Origin->ToWorldCm(UniPosM), UniAttitude,
-		false, nullptr, ETeleportType::TeleportPhysics);
+	SyncVisualTransform();
 }

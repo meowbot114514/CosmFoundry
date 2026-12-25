@@ -106,6 +106,47 @@ bool FCosmAttitudeTorqueTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAttitudeTorqueTensorTest,
+	"CosmFoundry.Attitude.TorqueCommandTensor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmAttitudeTorqueTensorTest::RunTest(const FString& Parameters)
+{
+	// An off-diagonal hull: X torque accelerates Y too. A diagonal-only
+	// controller misses the product-of-inertia coupling.
+	FCosmInertiaTensor Inertia;
+	Inertia.XX = 100.0;
+	Inertia.YY = 120.0;
+	Inertia.ZZ = 300.0;
+	Inertia.XY = 40.0;
+	Inertia.XZ = 5.0;
+	Inertia.YZ = -10.0;
+	CosmAttitude::FCosmControlAuthority Wide;
+	Wide.MaxTorqueNm = FVector(1.0e9, 1.0e9, 1.0e9);
+	const FVector RateCmd(1.0, 0.0, 0.0);
+	const FVector Torque = CosmAttitude::TorqueCommandTensor(
+		RateCmd, FVector::ZeroVector, Inertia, Wide, 1.0, true);
+	const FVector Expected = Inertia.Multiply(FVector(1.0, 0.0, 0.0));
+	TestTrue(TEXT("Tensor torque uses the full mass distribution"),
+		Torque.Equals(Expected, 1.0e-9));
+	TestTrue(TEXT("Off-diagonal inertia couples commanded axes"),
+		Torque.Y > 30.0 && Torque.Z > 4.0);
+
+	const FVector Rate(0.0, 0.5, -0.25);
+	const FVector WithGyro = CosmAttitude::TorqueCommandTensor(
+		RateCmd, Rate, Inertia, Wide, 1.0, true);
+	const FVector GyroFree = CosmAttitude::TorqueCommandTensor(
+		RateCmd, Rate, Inertia, Wide, 1.0, false);
+	TestTrue(TEXT("Gyroscopic compensation cancels Euler coupling"),
+		WithGyro.Equals(GyroFree + FVector::CrossProduct(Rate, Inertia.Multiply(Rate)), 1.0e-9));
+
+	CosmAttitude::FCosmControlAuthority Tight;
+	Tight.MaxTorqueNm = FVector(10.0, 20.0, 30.0);
+	const FVector Clamped = CosmAttitude::TorqueCommandTensor(
+		RateCmd, FVector::ZeroVector, Inertia, Tight, 1.0, true);
+	TestTrue(TEXT("Tensor torque is clamped per axis"), Clamped.Equals(FVector(10.0, 20.0, 5.0), 1.0e-9));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAttitudeIntegrateTest,
 	"CosmFoundry.Attitude.Integrate",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

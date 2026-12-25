@@ -44,9 +44,11 @@ public:
 		const UVesselDefinition& Definition, int32 CurrentStage,
 		double MassKg, const FVector& CenterOfMassLocalM,
 		const FVector& WorldLocCm, const FQuat& WorldRot,
-		const FVector& WorldVelCmS, const FVector& WorldAngVelRadS);
+		const FVector& WorldVelCmS, const FVector& WorldAngVelRadS,
+		const TArray<double>& PartMassKg);
 	/** Update total mass and centre of mass after propellant burn or ablation. */
-	void UpdateMassProperties(double MassKg, const FVector& CenterOfMassLocalM);
+	void UpdateMassProperties(double MassKg, const FVector& CenterOfMassLocalM,
+		const TArray<double>& PartMassKg);
 
 	void SetBodyTransformWorld(const FVector& WorldLocCm, const FQuat& WorldRot);
 	void SetBodyVelocities(const FVector& WorldVelCmS, const FVector& WorldAngVelRadS);
@@ -87,6 +89,10 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UBoxComponent>> PartShapes;
+
+	/** Per-shape contact material; its density encodes that part's current mass. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPhysicalMaterial>> PartShapeMaterials;
 
 	TArray<FCosmChaosShapeInfo> ShapeInfos;
 

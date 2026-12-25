@@ -42,6 +42,7 @@
 - [默认飞行器四着陆腿与着陆物理回归（2026-12-24）](Verification/DEFAULT_VESSEL_LEGS_2026-12-24.md)
 - [坠毁/滑行接触重复触发修复验证（2026-12-24）](Verification/CRASH_CONTACT_DEBOUNCE_2026-12-24.md)
 - [近地 Chaos 刚体复合碰撞与发射台吸附验证（2026-12-25）](Verification/CHAOS_SURFACE_RIGID_BODY_2026-12-25.md)
+- [矢量喷口、动量轮、分离参考原点与残骸去抖验证（2026-12-25）](Verification/VECTOR_ENGINE_WHEEL_SEPARATION_2026-12-25.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)

@@ -25,13 +25,18 @@ void ACosmChaosVesselBody::BuildCompound(
 	const UVesselDefinition& Definition, int32 CurrentStage,
 	double MassKg, const FVector& CenterOfMassLocalM,
 	const FVector& WorldLocCm, const FQuat& WorldRot,
-	const FVector& WorldVelCmS, const FVector& WorldAngVelRadS)
+	const FVector& WorldVelCmS, const FVector& WorldAngVelRadS,
+	const TArray<double>& InPartMassKg)
 {
 	BuiltMassKg = FMath::Max(MassKg, 1.0);
 	BuiltCenterOfMassLocalCm = CenterOfMassLocalM * 100.0;
 	SetActorLocationAndRotation(WorldLocCm, WorldRot, false, nullptr, ETeleportType::TeleportPhysics);
 
 	ContactMaterial = NewObject<UPhysicalMaterial>(this, TEXT("CosmChaosContact"));
+	// The 2 cm root box carries no useful mass; welded part shapes carry the
+	// vessel's mass through their per-part material density.
+	ContactMaterial->Density = 0.0001f;
+	ContactMaterial->RaiseMassToPower = 1.0f;
 	ContactMaterial->Friction = 0.0f;
 	ContactMaterial->StaticFriction = 0.0f;
 	ContactMaterial->Restitution = 0.0f;
@@ -48,16 +53,33 @@ void ACosmChaosVesselBody::BuildCompound(
 	Core->SetEnableGravity(false);
 	Core->SetLinearDamping(0.0f);
 	Core->SetAngularDamping(0.05f);
-	Core->SetMassOverrideInKg(NAME_None, static_cast<float>(BuiltMassKg), true);
 	Core->SetUseCCD(true);
 	Core->OnComponentHit.AddDynamic(this, &ACosmChaosVesselBody::HandleComponentHit);
 	// Must be set before the physics state is created so the Chaos shape
 	// filter carries ContactNotify and emits hit events for this body.
 	Core->SetNotifyRigidBodyCollision(true);
+	// The root box only hosts the compound; welded part boxes carry the mass.
+	Core->SetMassOverrideInKg(NAME_None, 0.001f, true);
 	Core->SetSimulatePhysics(true);
 
 	ShapeCount = 0;
 	ShapeInfos.Reset();
+	PartShapes.Reset();
+	PartShapeMaterials.Reset();
+	auto ApplyContactSettings = [](UPhysicalMaterial* Material, float Density)
+	{
+		Material->Density = Density;
+		// Density encodes the part's actual mass; do not apply the default
+		// mass^0.75 correction or the shape masses collapse by ~8x.
+		Material->RaiseMassToPower = 1.0f;
+		Material->Friction = 0.0f;
+		Material->StaticFriction = 0.0f;
+		Material->Restitution = 0.0f;
+		Material->FrictionCombineMode = EFrictionCombineMode::Min;
+		Material->bOverrideFrictionCombineMode = true;
+		Material->RestitutionCombineMode = EFrictionCombineMode::Min;
+		Material->bOverrideRestitutionCombineMode = true;
+	};
 	for (int32 PartIndex = 0; PartIndex < Definition.Parts.Num(); ++PartIndex)
 	{
 		const FCosmVesselPartInstance& Instance = Definition.Parts[PartIndex];
@@ -104,7 +126,20 @@ void ACosmChaosVesselBody::BuildCompound(
 		Shape->SetupAttachment(Core);
 		AddInstanceComponent(Shape);
 		Shape->RegisterComponent();
-		Shape->SetPhysMaterialOverride(ContactMaterial);
+		// Each collision box carries its own part's current mass (dry + fuel)
+		// through density, so the Chaos body derives the vessel's real mass,
+		// centre of mass and inertia from the mass distribution instead of a
+		// single point mass on the 2 cm root box.
+		const double VolumeLiters = 8.0 * ExtentCm.X * ExtentCm.Y * ExtentCm.Z / 1000.0;
+		const double PartMass = InPartMassKg.IsValidIndex(PartIndex)
+			? FMath::Max(InPartMassKg[PartIndex], 0.0) : 0.0;
+		const float ShapeDensity = VolumeLiters > 1.0e-6 && PartMass > 0.0
+			? static_cast<float>(FMath::Max(PartMass / VolumeLiters, 1.0e-4))
+			: 1.0e-4f;
+		UPhysicalMaterial* ShapeMaterial = NewObject<UPhysicalMaterial>(this);
+		ApplyContactSettings(ShapeMaterial, ShapeDensity);
+		PartShapeMaterials.Add(ShapeMaterial);
+		Shape->SetPhysMaterialOverride(ShapeMaterial);
 		Shape->SetRelativeTransform(FTransform(
 			ShapeLocal.GetRotation().GetNormalized(),
 			ShapeLocal.GetLocation(),
@@ -124,18 +159,19 @@ void ACosmChaosVesselBody::BuildCompound(
 		++ShapeCount;
 	}
 
-	// Move the simulated centre of mass to the mass-weighted vessel COM, then
-	// apply the total mass override.
+	// Core contributes only a gram: the welded part boxes carry the full wet
+	// mass. Align the simulated centre of mass with the analytic wet centre.
+	Core->SetCenterOfMass(FVector::ZeroVector);
+	Core->SetMassOverrideInKg(NAME_None, 0.001f, true);
 	const FTransform CoreTransform = Core->GetComponentTransform();
-	const FVector CurrentComLocal = CoreTransform.InverseTransformPosition(Core->GetCenterOfMass());
-	ShapeCenterOfMassLocalCm = CurrentComLocal;
-	Core->SetCenterOfMass(BuiltCenterOfMassLocalCm - CurrentComLocal);
-	Core->SetMassOverrideInKg(NAME_None, static_cast<float>(BuiltMassKg), true);
+	ShapeCenterOfMassLocalCm = CoreTransform.InverseTransformPosition(Core->GetCenterOfMass());
+	Core->SetCenterOfMass(BuiltCenterOfMassLocalCm - ShapeCenterOfMassLocalCm);
 	Core->SetPhysicsLinearVelocity(WorldVelCmS);
 	Core->SetPhysicsAngularVelocityInRadians(WorldAngVelRadS);
 }
 
-void ACosmChaosVesselBody::UpdateMassProperties(double MassKg, const FVector& CenterOfMassLocalM)
+void ACosmChaosVesselBody::UpdateMassProperties(double MassKg, const FVector& CenterOfMassLocalM,
+	const TArray<double>& PartMassKg)
 {
 	if (!Core)
 	{
@@ -143,8 +179,27 @@ void ACosmChaosVesselBody::UpdateMassProperties(double MassKg, const FVector& Ce
 	}
 	BuiltMassKg = FMath::Max(MassKg, 1.0);
 	BuiltCenterOfMassLocalCm = CenterOfMassLocalM * 100.0;
+	for (int32 Index = 0; Index < ShapeInfos.Num(); ++Index)
+	{
+		UPhysicalMaterial* ShapeMaterial = PartShapeMaterials.IsValidIndex(Index)
+			? PartShapeMaterials[Index].Get() : nullptr;
+		if (!ShapeMaterial)
+		{
+			continue;
+		}
+		const FCosmChaosShapeInfo& ShapeInfo = ShapeInfos[Index];
+		const FVector& ExtentCm = ShapeInfo.ExtentCm;
+		const double VolumeLiters = 8.0 * ExtentCm.X * ExtentCm.Y * ExtentCm.Z / 1000.0;
+		const double PartMass = PartMassKg.IsValidIndex(ShapeInfo.PartIndex)
+			? FMath::Max(PartMassKg[ShapeInfo.PartIndex], 0.0) : 0.0;
+		ShapeMaterial->Density = VolumeLiters > 1.0e-6 && PartMass > 0.0
+			? static_cast<float>(FMath::Max(PartMass / VolumeLiters, 1.0e-4))
+			: 1.0e-4f;
+	}
+	Core->SetCenterOfMass(FVector::ZeroVector);
+	ShapeCenterOfMassLocalCm = Core->GetComponentTransform().InverseTransformPosition(
+		Core->GetCenterOfMass());
 	Core->SetCenterOfMass(BuiltCenterOfMassLocalCm - ShapeCenterOfMassLocalCm);
-	Core->SetMassOverrideInKg(NAME_None, static_cast<float>(BuiltMassKg), true);
 }
 
 void ACosmChaosVesselBody::SetBodyTransformWorld(const FVector& WorldLocCm, const FQuat& WorldRot)

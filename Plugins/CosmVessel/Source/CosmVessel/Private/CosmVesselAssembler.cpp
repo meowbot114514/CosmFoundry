@@ -798,9 +798,11 @@ void CosmVesselAssembler::DestroyPartVisualTree(UStaticMeshComponent* Root)
 }
 
 void CosmVesselAssembler::RemoveReleasedVisuals(int32 MinStage,
-	TArray<TObjectPtr<UStaticMeshComponent>>& Meshes, TArray<int32>& Stages)
+	TArray<TObjectPtr<UStaticMeshComponent>>& Meshes, TArray<int32>& Stages,
+	TArray<int32>* PartIndices)
 {
 	check(Meshes.Num() == Stages.Num());
+	check(!PartIndices || PartIndices->Num() == Stages.Num());
 	int32 Kept = 0;
 	for (int32 Index = 0; Index < Meshes.Num(); ++Index)
 	{
@@ -814,10 +816,19 @@ void CosmVesselAssembler::RemoveReleasedVisuals(int32 MinStage,
 			continue;
 		}
 		Meshes[Kept] = Meshes[Index];
-		Stages[Kept++] = Stages[Index];
+		Stages[Kept] = Stages[Index];
+		if (PartIndices)
+		{
+			(*PartIndices)[Kept] = (*PartIndices)[Index];
+		}
+		++Kept;
 	}
 	Meshes.SetNum(Kept, EAllowShrinking::No);
 	Stages.SetNum(Kept, EAllowShrinking::No);
+	if (PartIndices)
+	{
+		PartIndices->SetNum(Kept, EAllowShrinking::No);
+	}
 }
 
 UStaticMesh* CosmVesselAssembler::GetPartMesh(const UPartDefinition& Part)
@@ -832,8 +843,13 @@ void CosmVesselAssembler::BuildPartVisuals(
 	const UVesselDefinition& Definition,
 	int32 MinStage,
 	TArray<UStaticMeshComponent*>& OutMeshes,
-	TArray<int32>& OutStages)
+	TArray<int32>& OutStages,
+	TArray<int32>* OutPartIndices)
 {
+	if (OutPartIndices)
+	{
+		OutPartIndices->Reset();
+	}
 	if (!Owner || !AttachRoot)
 	{
 		return;
@@ -901,8 +917,9 @@ void CosmVesselAssembler::BuildPartVisuals(
 		ApplyMaterial(Component, Style, Tint, MaterialOverride, bForInstancing);
 	};
 
-	for (const FCosmVesselPartInstance& Instance : Definition.Parts)
+	for (int32 PartIndex = 0; PartIndex < Definition.Parts.Num(); ++PartIndex)
 	{
+		const FCosmVesselPartInstance& Instance = Definition.Parts[PartIndex];
 		const UPartDefinition* Part = Instance.Part;
 		if (!Part || Instance.Stage < MinStage)
 		{
@@ -926,6 +943,10 @@ void CosmVesselAssembler::BuildPartVisuals(
 			Component->RegisterComponent();
 			OutMeshes.Add(Component);
 			OutStages.Add(Instance.Stage);
+			if (OutPartIndices)
+			{
+				OutPartIndices->Add(PartIndex);
+			}
 			for (int32 LayerIndex = 1; LayerIndex < Layers.Num(); ++LayerIndex)
 			{
 				const CosmVesselVisuals::FLayer& Layer = Layers[LayerIndex];
@@ -993,5 +1014,9 @@ void CosmVesselAssembler::BuildPartVisuals(
 		Component->RegisterComponent();
 		OutMeshes.Add(Component);
 		OutStages.Add(Batch.Stage);
+		if (OutPartIndices)
+		{
+			OutPartIndices->Add(INDEX_NONE);
+		}
 	}
 }

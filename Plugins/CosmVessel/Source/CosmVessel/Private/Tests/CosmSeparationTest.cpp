@@ -9,6 +9,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "CosmDebris.h"
 #include "CosmVesselActor.h"
 #include "CosmVesselAssembler.h"
 #include "CosmVesselTypes.h"
@@ -186,9 +187,14 @@ bool FCosmSeparationConservationTest::RunTest(const FString& Parameters)
 	// its own centre of mass; the angular-momentum check below pins the pair.
 
 	// A radial decoupler leaves along the mount offset, rotated by the craft.
+	auto ComVelocityUniverse = [&RotationBefore](const AVessel& Vessel)
+	{
+		return Vessel.GetUniverseVelMps() + RotationBefore.RotateVector(
+			FVector::CrossProduct(Vessel.GetAngularVelocityLocalRad(), Vessel.CenterOfMassLocalM));
+	};
 	const FVector ExpectedImpulse = RotationBefore.RotateVector(FVector(1.5, 0.0, 0.0));
-	const FVector ChildDelta = Child->GetUniverseVelMps() - VelocityBefore;
-	const FVector ParentDelta = Parent->GetUniverseVelMps() - VelocityBefore;
+	const FVector ChildDelta = ComVelocityUniverse(*Child) - VelocityBefore;
+	const FVector ParentDelta = ComVelocityUniverse(*Parent) - VelocityBefore;
 	const double ParentMassKg = Parent->GetWetMassKg();
 	const double ChildMassKg = Child->GetWetMassKg();
 	AddInfo(FString::Printf(TEXT("Child delta v: (%.3f, %.3f, %.3f), parent delta v: (%.3f, %.3f, %.3f)"),
@@ -201,8 +207,8 @@ bool FCosmSeparationConservationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The parent recoils with the equal and opposite momentum"),
 		ParentDelta.Equals(ExpectedParentDelta, 1.0e-6));
 	const FVector MomentumBefore = VelocityBefore * (ParentMassKg + ChildMassKg);
-	const FVector MomentumAfter = Parent->GetUniverseVelMps() * ParentMassKg
-		+ Child->GetUniverseVelMps() * ChildMassKg;
+	const FVector MomentumAfter = ComVelocityUniverse(*Parent) * ParentMassKg
+		+ ComVelocityUniverse(*Child) * ChildMassKg;
 	AddInfo(FString::Printf(TEXT("Linear momentum before (%.2f, %.2f, %.2f), after (%.2f, %.2f, %.2f)"),
 		MomentumBefore.X, MomentumBefore.Y, MomentumBefore.Z,
 		MomentumAfter.X, MomentumAfter.Y, MomentumAfter.Z));
@@ -210,20 +216,33 @@ bool FCosmSeparationConservationTest::RunTest(const FString& Parameters)
 		MomentumAfter.Equals(MomentumBefore, 1.0e-6));
 
 	// Angular momentum about the separated system centre of mass: body spin
-	// plus the orbital term of each centre. A point impulse at the decoupler
-	// must leave the total unchanged.
+	// plus the orbital term of each centre. Staging recentres each hull's
+	// reference origin on its own centre of mass, so compare their actual
+	// centre-of-mass positions in the pre-separation actor frame instead of
+	// treating the local CoM offsets as sharing one origin.
 	auto LocalVelocity = [&RotationBefore](const AVessel& Vessel)
 	{
 		return RotationBefore.UnrotateVector(Vessel.GetUniverseVelMps());
 	};
-	const FVector ParentCoM = Parent->CenterOfMassLocalM;
-	const FVector ChildCoM = Child->CenterOfMassLocalM;
+	const FVector InitialUniPosM(100.0, 150.0, 0.0);
+	auto ComPositionLocal = [&RotationBefore, InitialUniPosM](const AVessel& Vessel)
+	{
+		return RotationBefore.UnrotateVector(Vessel.GetUniversePosMeters() - InitialUniPosM)
+			+ Vessel.CenterOfMassLocalM;
+	};
+	auto ComVelocityLocal = [&LocalVelocity](const AVessel& Vessel)
+	{
+		return LocalVelocity(Vessel)
+			+ FVector::CrossProduct(Vessel.GetAngularVelocityLocalRad(), Vessel.CenterOfMassLocalM);
+	};
+	const FVector ParentCoM = ComPositionLocal(*Parent);
+	const FVector ChildCoM = ComPositionLocal(*Child);
 	const FVector SystemCoM = (ParentCoM * ParentMassKg + ChildCoM * ChildMassKg)
 		/ (ParentMassKg + ChildMassKg);
-	auto AngularMomentum = [&LocalVelocity, &SystemCoM](const AVessel& Vessel, const FVector& CoM, double MassKg)
+	auto AngularMomentum = [&ComVelocityLocal, &SystemCoM](const AVessel& Vessel, const FVector& CoM, double MassKg)
 	{
 		return Vessel.GetInertiaTensorLocalKgM2().Multiply(Vessel.GetAngularVelocityLocalRad())
-			+ FVector::CrossProduct(CoM - SystemCoM, LocalVelocity(Vessel) * MassKg);
+			+ FVector::CrossProduct(CoM - SystemCoM, ComVelocityLocal(Vessel) * MassKg);
 	};
 	const FVector AngularAfter = AngularMomentum(*Parent, ParentCoM, ParentMassKg)
 		+ AngularMomentum(*Child, ChildCoM, ChildMassKg);
@@ -233,6 +252,90 @@ bool FCosmSeparationConservationTest::RunTest(const FString& Parameters)
 		AngularAfter.X, AngularAfter.Y, AngularAfter.Z));
 	TestTrue(TEXT("Total angular momentum about the system centre is conserved"),
 		AngularAfter.Equals(AngularMomentumBefore, 1.0e-3));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmNoDecouplerIntactStageTest,
+	"CosmFoundry.Part.StageWithoutDecouplerKeepsHull",
+	SeparationTestFlags)
+
+bool FCosmNoDecouplerIntactStageTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	AVessel* Parent = World->SpawnActor<AVessel>();
+	if (!TestNotNull(TEXT("Parent vessel"), Parent))
+	{
+		return false;
+	}
+	UVesselDefinition* Craft = NewObject<UVesselDefinition>(Parent);
+	UPartDefinition* LowerTank = MakePart(Craft, TEXT("lower_tank"), 200.0);
+	LowerTank->Tank.CapacityKg = 800.0;
+	UPartDefinition* LowerEngine = MakePart(Craft, TEXT("lower_engine"), 50.0);
+	LowerEngine->Engine.MaxThrustN = 1000.0;
+	UPartDefinition* UpperTank = MakePart(Craft, TEXT("upper_tank"), 150.0);
+	UpperTank->Tank.CapacityKg = 300.0;
+	UPartDefinition* Pod = MakePart(Craft, TEXT("pod"), 300.0);
+	auto Add = [Craft](UPartDefinition* Part, int32 Stage, const FVector& OffsetM)
+	{
+		FCosmVesselPartInstance& Instance = Craft->Parts.AddDefaulted_GetRef();
+		Instance.Part = Part;
+		Instance.Stage = Stage;
+		Instance.RelTransform = FTransform(FQuat::Identity, OffsetM * 100.0, Part->GetVisualScaleM());
+	};
+	Add(LowerTank, 0, FVector(0.0, 0.0, -4.0));
+	Add(LowerEngine, 0, FVector(0.0, 0.0, -6.5));
+	Add(UpperTank, 1, FVector(0.0, 0.0, 2.0));
+	Add(Pod, 1, FVector(0.0, 0.0, 4.0));
+	Parent->ApplyCraftDefinition(Craft);
+	Parent->RestoreStageFuelState(0, {600.0, 200.0});
+	Parent->InitializeInUniverse(FVector(100.0, 150.0, 0.0), FVector(120.0, 30.0, 20.0), 0.0);
+	Parent->SetActorRotation(FRotator(10.0, 20.0, 0.0));
+
+	Parent->StageVessel();
+	AVessel* Child = nullptr;
+	for (TActorIterator<AVessel> It(World); It; ++It)
+	{
+		if (*It != Parent)
+		{
+			Child = *It;
+			break;
+		}
+	}
+	if (!TestNotNull(TEXT("A stage without a decoupler still releases one intact child vessel"), Child))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The released stage keeps both of its parts"), Child->Stats.PartCount, 2);
+	TestEqual(TEXT("The parent keeps only the upper stage"), Parent->Stats.PartCount, 2);
+	TestTrue(TEXT("The parent keeps its original stack reference with the upper-stage centre"),
+		Parent->CenterOfMassLocalM.Z > 1.0);
+	TestTrue(TEXT("The child reference origin is recentred on its own centre of mass"),
+		Child->CenterOfMassLocalM.Size() < 1.0e-3);
+	int32 DebrisCount = 0;
+	for (TActorIterator<ACosmDebris> It(World); It; ++It)
+	{
+		++DebrisCount;
+	}
+	TestEqual(TEXT("Small uncoupled stages do not shatter into per-part debris"), DebrisCount, 0);
+	// The two centres of mass now occupy different positions (the old shared
+	// origin would have left both actors at the same point).
+	TestTrue(TEXT("Parent and child reference origins separate with their centres"),
+		!Parent->GetActorLocation().Equals(Child->GetActorLocation(), 1.0));
+	const double NowSec = Parent->GetStateUniverseTimeSec();
+	TestTrue(TEXT("Parent ignores the released child during separation grace"),
+		Parent->IsSeparatingFrom(Child, NowSec + 0.05));
+	TestTrue(TEXT("Child ignores the released parent during separation grace"),
+		Child->IsSeparatingFrom(Parent, NowSec + 0.05));
+	TestFalse(TEXT("Separation grace expires after two seconds"),
+		Parent->IsSeparatingFrom(Child, NowSec + 2.5));
 	return true;
 }
 

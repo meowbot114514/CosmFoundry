@@ -765,7 +765,12 @@ bool FCosmFourLegSupport::RunTest(const FString& Parameters)
 		const double Compression = -Ship.GetLegTipsLocalM()[0].Z - RootHeight;
 		AddInfo(FString::Printf(TEXT("Gear compression %.4f m, root above ground %.4f m"), Compression, RootHeight));
 		TestTrue(TEXT("First contact registered without destruction"), Data->ImpactVelocityMps.IsSet() && !Ship.HasImpactDamage());
-		TestTrue(TEXT("Rigid feet carry the hull at their contact reach"), FMath::Abs(Compression) < 0.08);
+		// With Chaos active the rigid leg boxes stop at the contact reach; the legacy
+		// analytic spring path (cosm.Chaos.SurfacePhysics=0) intentionally strokes.
+		TestTrue(TEXT("Feet carry the hull at their contact reach"),
+			Ship.IsChaosSurfaceActive()
+				? FMath::Abs(Compression) < 0.08
+				: Compression > 0.0 && Compression < CosmRecovery::LegStrokeM + 0.05);
 		TSet<FGuid> LoadedFeet;
 		for (const auto& Record : Ship.GetStepForceRecords())
 		{

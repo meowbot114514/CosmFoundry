@@ -44,6 +44,10 @@ struct COSMVESSEL_API FCosmVesselSteeringState
 	UPROPERTY() FVector RcsTranslation = FVector::ZeroVector;
 	UPROPERTY() double RcsRemainingSec = 0.0;
 	UPROPERTY() bool bBalanceRcs = true;
+	/** Engine nozzle tilt command (X/Y lateral, Z tangential roll). */
+	UPROPERTY() FVector GimbalDeflectionRad = FVector::ZeroVector;
+	/** Stored reaction-wheel momentum state (N*m*s). */
+	UPROPERTY() FVector WheelMomentumNms = FVector::ZeroVector;
 };
 
 /** Runtime state that must survive AVessel <-> data-only transitions. */

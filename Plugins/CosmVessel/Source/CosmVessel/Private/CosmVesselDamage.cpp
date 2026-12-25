@@ -1157,6 +1157,8 @@ bool AVessel::JettisonFairings()
 
 	// Spawn every shroud as debris before touching the definition, so a failed
 	// spawn leaves the vessel intact and the event can be retried.
+	static int32 NextFairingGroup = 1;
+	const int32 FairingGroup = NextFairingGroup++;
 	TArray<ACosmDebris*> Spawned;
 	for (const int32 Index : FairingIndices)
 	{
@@ -1184,6 +1186,7 @@ bool AVessel::JettisonFairings()
 		Debris->InitDebris(ManualBody, Transform, UniPosM + OffsetM,
 			(bHaveFrame ? Frame.UniVelMps : FVector::ZeroVector) + ManualBodyState.LinearVelocityMps + SeparationMps, Mesh, nullptr,
 			Transform.GetScale3D(), MassKg);
+		Debris->SetSeparationGrace(2.0, this, FairingGroup);
 		Spawned.Add(Debris);
 	}
 	if (Spawned.IsEmpty()) { return false; }
