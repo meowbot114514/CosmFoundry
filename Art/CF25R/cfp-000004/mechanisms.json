@@ -1,0 +1,148 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "part_id": "cfp-000004",
+  "designation": "MB-X3-STR-INTERSTAGE-IS25-A",
+  "display_name": "2.5 m Interstage Adapter",
+  "asset_glb": "cfp-000004.glb",
+  "units": "metres",
+  "axes": {
+    "up": "+Z",
+    "separation_plane": "-Z"
+  },
+  "envelope_m": {
+    "diameter": 2.5,
+    "height": 1.2
+  },
+  "interfaces": {
+    "upper_ring": {
+      "z_m": [
+        0.46,
+        0.6
+      ],
+      "outer_radius_m": 1.242,
+      "bolts": 36,
+      "hoist_lugs": 8
+    },
+    "lower_ring": {
+      "z_m": [
+        -0.6,
+        -0.46
+      ],
+      "outer_radius_m": 1.242,
+      "bolts": 36,
+      "hoist_lugs": 8
+    }
+  },
+  "separation_plane": {
+    "z_m": -0.6,
+    "normal": [
+      0.0,
+      0.0,
+      -1.0
+    ],
+    "spring_pushers": 8,
+    "guide_pins": 4,
+    "umbilicals": 2
+  },
+  "structure": {
+    "longerons": {
+      "count": 8,
+      "angles_deg": [
+        22.5,
+        67.5,
+        112.5,
+        157.5,
+        202.5,
+        247.5,
+        292.5,
+        337.5
+      ],
+      "material": "carbon composite"
+    },
+    "ring_frames_z_m": [
+      -0.155,
+      0.155
+    ],
+    "open_bays": [
+      45.0,
+      225.0
+    ],
+    "access_door_bays": [
+      135.0,
+      270.0
+    ],
+    "panel_bays": [
+      90.0,
+      180.0,
+      315.0,
+      0.0
+    ],
+    "thrust_plate": {
+      "z_m": [
+        0.3,
+        0.345
+      ],
+      "outer_radius_m": 1.162,
+      "engine_mount_bore_radius_m": 0.3,
+      "mount_bolts": 16,
+      "mount_ring_z_m": [
+        0.185,
+        0.345
+      ],
+      "radial_gussets": 8
+    }
+  },
+  "main_components": [
+    {
+      "key": "rings",
+      "description": "Upper/lower 2.5 m Al-Li interface rings, 36 bolts + 8 hoist lugs each"
+    },
+    {
+      "key": "longerons",
+      "description": "8 carbon composite I-section longerons + 2 anodized ring frames"
+    },
+    {
+      "key": "panels",
+      "description": "4 bolted white composite barrel panels + 2 raised bolted access doors (az 135/270) + 2 open bays (az 45/225)"
+    },
+    {
+      "key": "thrust_structure",
+      "description": "Internal Al-Li thrust plate with 0.60 m engine mount ring (16 bolts) and 8 radial gussets"
+    },
+    {
+      "key": "separation",
+      "description": "Bottom separation plane: 8 spring pushers, 4 guide pins, 2 umbilical connector plates"
+    },
+    {
+      "key": "fittings",
+      "description": "Cable conduit with saddles + 2 junction boxes, 2 purge ports"
+    },
+    {
+      "key": "markings",
+      "description": "INTERSTAGE IS-25 data plate, NO STEP, flow arrow, SEP PLANE -Z"
+    }
+  ],
+  "statistics": {
+    "triangles": 55492,
+    "vertices": 31452,
+    "material_slots": [
+      "MB.AlLithium2195",
+      "MB.Gunmetal",
+      "MB.Steel17-7",
+      "MB.Titanium6Al4V",
+      "MB.AmberAnodized",
+      "MB.CopperBraid",
+      "MB.Carbon",
+      "MB.AlAnodized7075",
+      "MB.CeramicWhite",
+      "MB.SafetyRed",
+      "MB.MarkingWhite",
+      "MB.Brass"
+    ],
+    "editable_components": 597,
+    "max_radius_m": 1.250097,
+    "z_min_m": -0.6,
+    "z_max_m": 0.6
+  }
+}
