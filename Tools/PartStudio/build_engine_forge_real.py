@@ -58,20 +58,20 @@ def material(name, rgb, metal, rough):
     return m
 
 
-AL = material('MB.AlLithium2195', (0.405, 0.435, 0.415), 0.85, 0.38)
-ANOD = material('MB.AlAnodized7075', (0.115, 0.140, 0.175), 0.62, 0.42)
-STEEL = material('MB.Steel17-7', (0.58, 0.60, 0.63), 0.92, 0.25)
-INCONEL = material('MB.Inconel718', (0.300, 0.250, 0.190), 0.84, 0.37)
-HEAT = material('MB.HeatTintedInconel', (0.160, 0.105, 0.065), 0.82, 0.44)
-TITAN = material('MB.Titanium6Al4V', (0.32, 0.34, 0.37), 0.82, 0.40)
-DARK = material('MB.Gunmetal', (0.036, 0.042, 0.052), 0.72, 0.33)
-COPPER = material('MB.CopperAlloy', (0.42, 0.205, 0.080), 0.88, 0.34)
-GOLD = material('MB.GoldMLI', (0.46, 0.275, 0.060), 0.84, 0.35)
-CARBON = material('MB.CarbonCarbon', (0.020, 0.020, 0.023), 0.22, 0.62)
-AMBER = material('MB.AmberAnodized', (0.78, 0.34, 0.025), 0.46, 0.28)
-RED = material('MB.SafetyRed', (0.58, 0.035, 0.022), 0.38, 0.30)
-WHITE = material('MB.MarkingWhite', (0.82, 0.80, 0.72), 0.08, 0.52)
-BRASS = material('MB.Brass', (0.62, 0.44, 0.16), 0.86, 0.30)
+AL = material('MB.AlLithium2195', (0.56, 0.57, 0.56), 0, 0.82)
+ANOD = material('MB.AlAnodized7075', (0.11, 0.135, 0.17), 0.05, 0.74)
+STEEL = material('MB.Steel17-7', (0.62, 0.64, 0.67), 0.7, 0.65)
+INCONEL = material('MB.Inconel718', (0.33, 0.27, 0.2), 0.75, 0.62)
+HEAT = material('MB.HeatTintedInconel', (0.16, 0.105, 0.065), 0.35, 0.72)
+TITAN = material('MB.Titanium6Al4V', (0.36, 0.38, 0.41), 0.25, 0.76)
+DARK = material('MB.Gunmetal', (0.1, 0.105, 0.115), 0.05, 0.78)
+COPPER = material('MB.CopperAlloy', (0.42, 0.205, 0.08), 0.75, 0.58)
+GOLD = material('MB.GoldMLI', (0.46, 0.275, 0.06), 0.8, 0.56)
+CARBON = material('MB.CarbonCarbon', (0.02, 0.02, 0.023), 0, 0.72)
+AMBER = material('MB.AmberAnodized', (0.78, 0.34, 0.025), 0.05, 0.68)
+RED = material('MB.SafetyRed', (0.58, 0.035, 0.022), 0, 0.6)
+WHITE = material('MB.MarkingWhite', (0.82, 0.8, 0.72), 0, 0.64)
+BRASS = material('MB.Brass', (0.62, 0.44, 0.16), 0.75, 0.55)
 
 # ----------------------------------------------------------------------------
 # Helpers

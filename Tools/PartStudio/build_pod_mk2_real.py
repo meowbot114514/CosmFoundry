@@ -57,17 +57,17 @@ def material(name, rgb, metal, rough):
     return m
 
 
-CERAMIC = material('MB.CeramicWhite', (0.575, 0.555, 0.505), 0.08, 0.43)
-ABLATOR = material('MB.Ablator', (0.055, 0.044, 0.036), 0.02, 0.88)
-AL = material('MB.AlLithium2195', (0.42, 0.45, 0.44), 0.85, 0.38)
-ANOD = material('MB.AlAnodized7075', (0.105, 0.130, 0.165), 0.62, 0.42)
-TITAN = material('MB.Titanium6Al4V', (0.31, 0.33, 0.36), 0.82, 0.40)
-STEEL = material('MB.Steel17-7', (0.58, 0.60, 0.63), 0.92, 0.25)
-DARK = material('MB.Gunmetal', (0.036, 0.042, 0.052), 0.72, 0.33)
-GLASS = material('MB.SapphireGlass', (0.018, 0.052, 0.095), 0.30, 0.07)
-AMBER = material('MB.AmberAnodized', (0.78, 0.34, 0.025), 0.46, 0.28)
-RED = material('MB.SafetyRed', (0.58, 0.035, 0.022), 0.38, 0.30)
-WHITE = material('MB.MarkingWhite', (0.82, 0.80, 0.72), 0.08, 0.52)
+CERAMIC = material('MB.CeramicWhite', (0.585, 0.57, 0.525), 0, 0.66)
+ABLATOR = material('MB.Ablator', (0.055, 0.044, 0.036), 0, 0.92)
+AL = material('MB.AlLithium2195', (0.56, 0.57, 0.56), 0, 0.82)
+ANOD = material('MB.AlAnodized7075', (0.11, 0.135, 0.17), 0.05, 0.74)
+TITAN = material('MB.Titanium6Al4V', (0.36, 0.38, 0.41), 0.25, 0.76)
+STEEL = material('MB.Steel17-7', (0.62, 0.64, 0.67), 0.7, 0.65)
+DARK = material('MB.Gunmetal', (0.1, 0.105, 0.115), 0.05, 0.78)
+GLASS = material('MB.SapphireGlass', (0.018, 0.052, 0.095), 0, 0.1)
+AMBER = material('MB.AmberAnodized', (0.78, 0.34, 0.025), 0.05, 0.68)
+RED = material('MB.SafetyRed', (0.58, 0.035, 0.022), 0, 0.6)
+WHITE = material('MB.MarkingWhite', (0.82, 0.8, 0.72), 0, 0.64)
 
 # ----------------------------------------------------------------------------
 # Geometry helpers

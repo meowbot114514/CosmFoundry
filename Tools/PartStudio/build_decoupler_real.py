@@ -55,18 +55,18 @@ def material(name, rgb, metal, rough):
     return m
 
 
-ALLI = material('MB.AlLithium2195', (0.46, 0.49, 0.47), 0.85, 0.36)
-ANOD = material('MB.AlAnodized7075', (0.16, 0.19, 0.23), 0.62, 0.40)
-STEEL = material('MB.Steel17-7', (0.64, 0.66, 0.69), 0.92, 0.22)
-INCONEL = material('MB.Inconel718', (0.38, 0.31, 0.22), 0.84, 0.34)
-TITAN = material('MB.Titanium6Al4V', (0.36, 0.38, 0.41), 0.82, 0.38)
-DARK = material('MB.Gunmetal', (0.040, 0.046, 0.057), 0.72, 0.31)
-CARBON = material('MB.Carbon', (0.016, 0.016, 0.018), 0.18, 0.68)
-AMBER = material('MB.AmberAnodized', (0.78, 0.34, 0.025), 0.46, 0.28)
-RED = material('MB.SafetyRed', (0.58, 0.035, 0.022), 0.38, 0.30)
-WHITE = material('MB.MarkingWhite', (0.82, 0.80, 0.72), 0.08, 0.52)
-COPPER = material('MB.CopperBraid', (0.52, 0.26, 0.10), 0.88, 0.34)
-BRASS = material('MB.Brass', (0.62, 0.44, 0.16), 0.86, 0.30)
+ALLI = material('MB.AlLithium2195', (0.56, 0.57, 0.56), 0, 0.82)
+ANOD = material('MB.AlAnodized7075', (0.11, 0.135, 0.17), 0.05, 0.74)
+STEEL = material('MB.Steel17-7', (0.62, 0.64, 0.67), 0.7, 0.65)
+INCONEL = material('MB.Inconel718', (0.33, 0.27, 0.2), 0.75, 0.62)
+TITAN = material('MB.Titanium6Al4V', (0.36, 0.38, 0.41), 0.25, 0.76)
+DARK = material('MB.Gunmetal', (0.1, 0.105, 0.115), 0.05, 0.78)
+CARBON = material('MB.Carbon', (0.018, 0.018, 0.02), 0, 0.76)
+AMBER = material('MB.AmberAnodized', (0.78, 0.34, 0.025), 0.05, 0.68)
+RED = material('MB.SafetyRed', (0.58, 0.035, 0.022), 0, 0.6)
+WHITE = material('MB.MarkingWhite', (0.82, 0.8, 0.72), 0, 0.64)
+COPPER = material('MB.CopperBraid', (0.52, 0.26, 0.1), 0.45, 0.66)
+BRASS = material('MB.Brass', (0.62, 0.44, 0.16), 0.75, 0.55)
 
 # ----------------------------------------------------------------------------
 # Geometry helpers (all objects go into the active EDIT group)
