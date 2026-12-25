@@ -666,6 +666,9 @@ public:
 	bool IsVisualizationHubOpen() const;
 	/** The F2 hub widget (used by hit-testing regression tests). */
 	TSharedPtr<SWidget> GetVisualizationHubWidget() const;
+	/** Flight HUD panels (used by rendered layout regression tests). */
+	TSharedPtr<SWidget> GetSasPanelWidget() const { return SasPanelBox; }
+	TSharedPtr<SWidget> GetRcsPanelWidget() const { return RcsPanelBox; }
 	/** A visualization window's hit-testable panel content (used by hit-testing regression tests). */
 	TSharedPtr<SWidget> GetVisualizationPanelContentWidget(ECosmVizPanel Panel) const;
 
@@ -723,6 +726,8 @@ protected:
 	void OnMapVesselToggleManual();
 	void OnMapVesselToggleSas();
 	void OnMapVesselCycleSas();
+	/** R key / HUD RCS button: toggle the controlled vessel's RCS master switch in normal flight. */
+	void OnToggleRcs();
 
 	void UpdateWarpSafety(float DeltaSeconds);
 	double ComputeSafetyWarpCap(const AVessel& Vessel) const;
@@ -1033,6 +1038,8 @@ protected:
 	float VirtualYawInput = 0.0f;
 	float VirtualThrottleAxis = 0.0f;
 	float VirtualVerticalInput = 0.0f;
+	/** Held RCS translation from the flight-HUD buttons (local vessel axes). */
+	FVector VirtualRcsTranslation = FVector::ZeroVector;
 
 	double SeamlessMapLogTime = -1000.0;
 	bool bSeamlessLanded = false;
@@ -1073,6 +1080,7 @@ protected:
 	TSharedPtr<SWidget> FlightHudRoot;
 	TSharedPtr<SWidget> NavBallBox;
 	TSharedPtr<SWidget> SasPanelBox;
+	TSharedPtr<SWidget> RcsPanelBox;
 	TSharedPtr<SWidget> NodePanelBox;
 
 	TSharedPtr<SCosmColonyScreen> ColonyScreen;

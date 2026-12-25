@@ -59,6 +59,7 @@ void ACosmPlayerController::OnRequestEva()
 	}
 	const auto* Flight = World->GetSubsystem<UCosmFlightControlSubsystem>();
 	if (Vessel->HasImpactDamage() || Vessel->GetThrottle() > 0.01 || Vessel->GetRcsRemainingSec() > 0.0
+		|| Vessel->HasRcsTranslationInput()
 		|| (Flight && Flight->ReadState(Vessel).OwnsFlightControls()))
 	{
 		ShowEvaWarning(TEXT("EVA requires an intact vessel with engines, RCS and flight programs stopped"));

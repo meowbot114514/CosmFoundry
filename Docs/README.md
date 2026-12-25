@@ -44,6 +44,7 @@
 - [近地 Chaos 刚体复合碰撞与发射台吸附验证（2026-12-25）](Verification/CHAOS_SURFACE_RIGID_BODY_2026-12-25.md)
 - [矢量喷口、动量轮、分离参考原点与残骸去抖验证（2026-12-25）](Verification/VECTOR_ENGINE_WHEEL_SEPARATION_2026-12-25.md)
 - [CF25R 建模资产合并与 CF25R Pathfinder 整机验证（2026-12-25）](Verification/CF25R_PATHFINDER_2026-12-25.md)
+- [RCS 操作方案：总开关、平移键与 SAS 旁 HUD 面板验证（2026-12-25）](Verification/RCS_CONTROLS_2026-12-25.md)
 - [项目规范](CONVENTIONS.md)
 - [构建与测试](BUILD_AND_TEST.md)
 - [版本管理](VERSIONING.md)

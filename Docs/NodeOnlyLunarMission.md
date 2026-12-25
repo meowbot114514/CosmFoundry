@@ -32,7 +32,7 @@ mission flow.
      `Pe 116 km / Ap 127 km / e 0.008`.
 
 4. **Landing**
-   - The existing `L` landing transition is used from the low lunar orbit.
+   - The existing `G` landing transition is used from the low lunar orbit.
      This is the game's surface handoff, not an orbit-changing tool.
 
 ## Reference-frame audit
@@ -79,4 +79,4 @@ The following frame bugs were found and fixed:
 - The departure window is reached with a time jump to T-120 s; the remaining
   wait still uses the normal node warp.
 - A physical powered descent below the landing gate is not implemented as a
-  node sequence yet; `L` hands off to the shared surface world.
+  node sequence yet; `G` hands off to the shared surface world.

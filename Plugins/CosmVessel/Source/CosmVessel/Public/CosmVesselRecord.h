@@ -48,6 +48,8 @@ struct COSMVESSEL_API FCosmVesselSteeringState
 	UPROPERTY() FVector GimbalDeflectionRad = FVector::ZeroVector;
 	/** Stored reaction-wheel momentum state (N*m*s). */
 	UPROPERTY() FVector WheelMomentumNms = FVector::ZeroVector;
+	/** RCS master switch. Appended last so older checkpoints default to enabled. */
+	UPROPERTY() bool bRcsEnabled = true;
 };
 
 /** Runtime state that must survive AVessel <-> data-only transitions. */

@@ -23,7 +23,7 @@ namespace
 	{
 		return Steering.Throttle != 0.0 || Steering.SasMode != uint8(ECosmVesselSasMode::Off)
 			|| !Steering.ManualAngularVelocityLocalRad.IsZero()
-			|| Steering.RcsRemainingSec > 0.0 || !Steering.bBalanceRcs
+			|| Steering.RcsRemainingSec > 0.0 || !Steering.bBalanceRcs || !Steering.bRcsEnabled
 			|| !Steering.GimbalDeflectionRad.IsNearlyZero(1.0e-9)
 			|| !Steering.WheelMomentumNms.IsNearlyZero(1.0e-6);
 	}

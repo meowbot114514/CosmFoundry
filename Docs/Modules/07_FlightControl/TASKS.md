@@ -25,6 +25,7 @@
 | FLT-T25 | 端口接近、物理对接、分离与读档 | P1 | DONE | FLT-A18 |
 | FLT-T26 | 同母体行星转移时间窗和两端速度增量搜索 | P1 | DONE | FLT-A19 |
 | FLT-T27 | 内容包定义 RCS 喷口与非轴向对接口 | P1 | DONE | FLT-A20 |
+| FLT-T28 | RCS 操作方案：总开关、KSP 风格平移键、SAS 旁 HUD 控制面板与 Chaos 路径施力 | P1 | DONE | FLT-A37 |
 
 ## 2. 进行中 / 下一步
 

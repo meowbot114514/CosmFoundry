@@ -70,6 +70,11 @@ bool UCosmFlightControlSubsystem::StartRendezvous(AVessel& Ship, AVessel* Target
 		Error = TEXT("Finish or clear the current flight program");
 		return false;
 	}
+	if (bDock && !Ship.IsRcsEnabled())
+	{
+		Error = TEXT("RCS is switched off - press R or click RCS ON before docking");
+		return false;
+	}
 	FCosmRendezvousTask Task;
 	Task.Body = Ship.GetVelocityReferenceBody();
 	Task.TargetId = Target->GetPersistentId();
@@ -252,6 +257,11 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 	else if (Goal.Size() <= 2.0 && RelativeVelocity.Size() < 0.4)
 	{
 		FinishRendezvous(Ship, State, ECosmRendezvousPhase::Complete, TEXT("Station keeping position reached"));
+		return;
+	}
+	if (Task.bDock && !Ship.IsRcsEnabled())
+	{
+		Fail(TEXT("RCS switched off during approach"));
 		return;
 	}
 	if (Ship.GetRcsRemainingSec() > 0.0) { return; }

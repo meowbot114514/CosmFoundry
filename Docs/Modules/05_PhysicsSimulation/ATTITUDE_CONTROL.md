@@ -391,6 +391,13 @@ CosmFoundry.Attitude.SettleWithoutOvershoot
 - **完整子级分离与残骸**：无 decoupler 的 ≤128 部件小级合成为完整子 `AVessel` 释放（默认冲量 `(0,0,-1.5)`，作用点取子级质心）；分离后的父子/残骸兄弟获得 2 s 碰撞豁免（`AVessel::SetSeparationCollisionGrace` / `ACosmDebris::SetSeparationGrace`），`ResolvePair` 接触点改为两表面点中点且仅在 `NormalSpeed ≤ 0.05` 时做 55% 温和位置修正；碰撞后立即 `SyncVisualTransform` 消除一帧拖影。
 - **测试/状态**：`FCosmVesselSteeringState` 追加 `GimbalDeflectionRad`/`WheelMomentumNms`（老档按零读，校验加 NaN 检查）；新增 `CosmFoundry.Attitude.TorqueCommandTensor`、`CosmFoundry.Part.StageWithoutDecouplerKeepsHull`、`CosmFoundry.Flight.VectorEngineWheel`、`CosmFoundry.Flight.SeparationCollisionGrace`。
 
+### RCS 总开关与按住平移（2026-12-25 已完成）
+
+- `FCosmVesselSteeringState` 末尾追加 `bRcsEnabled = true`（旧档缺字段默认开启），`CaptureSteeringState`/`RestoreSteeringState` 往返，`CosmFlightCheckpoint` 的持久状态判据包含关闭状态。
+- `SetRcsEnabled(false)` 立即调用 `StopRcs()` 清空定时脉冲与按住平移；`BuildActuatorAuthority` 在关闭时不传入 `RcsJets`，SAS/手动姿态的 RCS 权限归零；`GetRcsAuthority`、`RequestRcsPulse`、`SetRcsTranslationInput` 与 `IntegrateRcs` 同步门控。
+- 持续平移输入 `SetRcsTranslationInput(LocalTranslation, bBalance)` 在本地轴限幅 1，首次激活时退出 rails/时间加速；`IntegrateRcs` 优先处理持续输入（不扣脉冲计时），按供电/燃料/损伤/对接门控与湿质心平衡分配喷口并记入力台账；非玩家控制时清除输入。
+- 近地 Chaos 路径 `TickChaosSurface` 在发动机后调用同一 `IntegrateRcs`，按 `LastRcsStepFraction × JetFractions` 用 `AddForceAtWorldCm` 在每个喷口安装点施加力，获得与解析路径一致的平移和配平力矩。验证见 [RCS 操作方案验证](../../Verification/RCS_CONTROLS_2026-12-25.md)。
+
 ### 后续待办
 
 1. 摆角/CMG 高阶分配（摆角力矩闭环响应、RCS 零净力最小二乘）与 HUD 权限条。

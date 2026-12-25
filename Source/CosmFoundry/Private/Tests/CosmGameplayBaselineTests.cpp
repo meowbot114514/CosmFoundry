@@ -1008,6 +1008,81 @@ bool FCosmInstrumentControls::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRenderedRcsHud, "CosmFoundry.Rendered.RcsHud",
+	GameplayFlags | EAutomationTestFlags::NonNullRHI)
+bool FCosmRenderedRcsHud::RunTest(const FString& Parameters)
+{
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("loading an RCS-equipped probe into flight view"), [this](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		Ship.ApplyCraftDefinition(CosmVesselAssembler::CreateSignalSatellite(&Ship));
+		Controller.CosmOrbitBody(HomeBodyName.ToString(), 200.0f);
+		return true;
+	});
+	Scenario->AddStep(TEXT("the RCS panel sits beside SAS with a start switch and six translation buttons"),
+		[this](ACosmPlayerController& Controller)
+	{
+		TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow();
+		if (!Window) { return false; }
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const TSharedPtr<SWidget> SasPanel = Controller.GetSasPanelWidget();
+		const TSharedPtr<SWidget> RcsPanel = Controller.GetRcsPanelWidget();
+		if (!TestTrue(TEXT("Both SAS and RCS flight HUD panels exist"), SasPanel.IsValid() && RcsPanel.IsValid()))
+		{
+			return true;
+		}
+		const TSharedPtr<SWidget> SasParent = SasPanel->GetParentWidget();
+		const TSharedPtr<SWidget> RcsParent = RcsPanel->GetParentWidget();
+		TestTrue(TEXT("RCS panel shares the bottom HUD row with SAS"),
+			SasParent.IsValid() && SasParent == RcsParent);
+		int32 SasIndex = INDEX_NONE, RcsIndex = INDEX_NONE;
+		if (SasParent.IsValid())
+		{
+			if (FChildren* Children = SasParent->GetChildren())
+			{
+				for (int32 Index = 0; Index < Children->Num(); ++Index)
+				{
+					if (Children->GetChildAt(Index) == SasPanel) { SasIndex = Index; }
+					if (Children->GetChildAt(Index) == RcsPanel) { RcsIndex = Index; }
+				}
+			}
+		}
+		TestEqual(TEXT("RCS panel is placed immediately to the right of SAS"), RcsIndex, SasIndex + 1);
+		TestTrue(TEXT("SAS panel is visible in flight"), SasPanel->GetVisibility().IsVisible());
+		TestTrue(TEXT("RCS panel is visible in flight"), RcsPanel->GetVisibility().IsVisible());
+		TSharedPtr<SButton> Toggle = FindButtonWithLabel(RcsPanel.ToSharedRef(), TEXT("RCS ON"));
+		if (!TestTrue(TEXT("Flight HUD has an RCS ON start/toggle button"), Toggle.IsValid())) { return true; }
+		TestTrue(TEXT("SAS keeps its own toggle in the neighbouring panel"),
+			FindButtonWithLabel(SasPanel.ToSharedRef(), TEXT("SAS OFF")).IsValid()
+			|| FindButtonWithLabel(SasPanel.ToSharedRef(), TEXT("SAS ON")).IsValid());
+		for (const TCHAR* Label : {TEXT("FWD [H]"), TEXT("BACK [N]"), TEXT("LEFT [J]"),
+			TEXT("RIGHT [L]"), TEXT("DOWN [I]"), TEXT("UP [K]")})
+		{
+			TestTrue(FString::Printf(TEXT("RCS panel exposes the %s translation button"), Label),
+				FindButtonWithLabel(RcsPanel.ToSharedRef(), Label).IsValid());
+		}
+		Toggle->SimulateClick();
+		TestFalse(TEXT("Clicking RCS ON switches the vessel's RCS off"), Ship.IsRcsEnabled());
+		return true;
+	});
+	Scenario->AddStep(TEXT("the HUD switch shows RCS OFF and re-arms the vessel"),
+		[this](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		const TSharedPtr<SWidget> RcsPanel = Controller.GetRcsPanelWidget();
+		if (!RcsPanel.IsValid()) { return true; }
+		TestFalse(TEXT("Vessel stays switched off after the click"), Ship.IsRcsEnabled());
+		TSharedPtr<SButton> Toggle = FindButtonWithLabel(RcsPanel.ToSharedRef(), TEXT("RCS OFF"));
+		if (!TestTrue(TEXT("The HUD RCS button label flips to RCS OFF"), Toggle.IsValid())) { return true; }
+		Toggle->SimulateClick();
+		TestTrue(TEXT("Clicking RCS OFF re-arms the vessel"), Ship.IsRcsEnabled());
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRenderedMapVesselMenu, "CosmFoundry.Rendered.MapVesselMenu",
 	GameplayFlags | EAutomationTestFlags::NonNullRHI)
 bool FCosmRenderedMapVesselMenu::RunTest(const FString& Parameters)

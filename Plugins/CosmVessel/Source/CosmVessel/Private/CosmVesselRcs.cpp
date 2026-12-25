@@ -4,10 +4,52 @@
 #include "CosmTimeSubsystem.h"
 #include "Engine/World.h"
 
+void AVessel::SetRcsEnabled(bool bEnabled)
+{
+	if (bRcsEnabled == bEnabled) { return; }
+	bRcsEnabled = bEnabled;
+	if (!bRcsEnabled)
+	{
+		// The master switch is a cutoff: release both timed pulses and held input.
+		StopRcs();
+		LastRcsOutput = {};
+	}
+}
+
+bool AVessel::SetRcsTranslationInput(const FVector& LocalTranslation, bool bBalance)
+{
+	if (!bRcsEnabled || !CanOperateAfterDamage() || !HasRcs() || !HasElectricalPower() || DockHost.IsValid()
+		|| LocalTranslation.ContainsNaN())
+	{
+		RcsTranslationInput = FVector::ZeroVector;
+		return false;
+	}
+	const bool bWasActive = !RcsTranslationInput.IsNearlyZero();
+	RcsTranslationInput = LocalTranslation.GetClampedToMaxSize(1.0);
+	if (RcsTranslationInput.SizeSquared() < 1.0e-12)
+	{
+		RcsTranslationInput = FVector::ZeroVector;
+	}
+	bBalanceRcsInput = bBalance;
+	const bool bNowActive = !RcsTranslationInput.IsNearlyZero();
+	if (bNowActive && !bWasActive)
+	{
+		if (IsPlayerControlled())
+		{
+			if (UCosmTimeSubsystem* Time = GetWorld() ? GetWorld()->GetSubsystem<UCosmTimeSubsystem>() : nullptr)
+			{
+				Time->SetWarpIndex(0);
+			}
+		}
+		if (bOnRails) { LeaveRailsNow(); }
+	}
+	return bNowActive;
+}
+
 bool AVessel::RequestRcsPulse(const FVector& LocalTranslation, double DurationSec, bool bBalance)
 {
 	if (LocalTranslation.ContainsNaN() || !FMath::IsFinite(DurationSec) || DurationSec <= 0.0
-		|| !CanOperateAfterDamage() || !HasRcs() || !HasElectricalPower() || DockHost.IsValid()) { return false; }
+		|| !bRcsEnabled || !CanOperateAfterDamage() || !HasRcs() || !HasElectricalPower() || DockHost.IsValid()) { return false; }
 	const FVector Command = LocalTranslation.GetClampedToMaxSize(1.0);
 	if (Command.IsNearlyZero()) { StopRcs(); return true; }
 	const FCosmRcsSolution Available = CosmRcs::Allocate(RcsJets, CenterOfMassLocalM, Command, StageFuelKg, bBalance);
@@ -22,7 +64,7 @@ bool AVessel::RequestRcsPulse(const FVector& LocalTranslation, double DurationSe
 
 double AVessel::GetRcsAuthority(const FVector& Direction) const
 {
-	if (!HasElectricalPower() || DockHost.IsValid()) { return 0.0; }
+	if (!bRcsEnabled || !CanOperateAfterDamage() || !HasElectricalPower() || DockHost.IsValid()) { return 0.0; }
 	const FVector Local = GetPhysicsAttitude().UnrotateVector(Direction.GetSafeNormal());
 	const FCosmRcsSolution Output = CosmRcs::Allocate(RcsJets, CenterOfMassLocalM, Local, StageFuelKg, true);
 	return FMath::Max(0.0, Output.ForceLocalN | Local) / GetWetMassKg();
@@ -30,12 +72,32 @@ double AVessel::GetRcsAuthority(const FVector& Direction) const
 
 void AVessel::IntegrateRcs(double SimSec, const FVector& WetCenterM)
 {
-	if (RcsRemainingSec <= 0.0 || SimSec <= 0.0) { return; }
-	LastRcsOutput = CosmRcs::Allocate(RcsJets, WetCenterM, RcsTranslation, StageFuelKg, bBalanceRcs);
-	const double PulseSec = FMath::Min(SimSec, RcsRemainingSec);
-	RcsRemainingSec = FMath::Max(0.0, RcsRemainingSec - PulseSec);
-	if (LastRcsOutput.ForceLocalN.IsNearlyZero()) { StopRcs(); return; }
-	double PoweredSec = PulseSec;
+	LastRcsStepFraction = 0.0;
+	if (SimSec <= 0.0) { return; }
+	const bool bManual = !RcsTranslationInput.IsNearlyZero();
+	const bool bPulse = RcsRemainingSec > 0.0;
+	if (!bManual && !bPulse) { return; }
+	if (!bRcsEnabled || !CanOperateAfterDamage() || !HasRcs() || !HasElectricalPower() || DockHost.IsValid())
+	{
+		// RCS master switch, power or dock gate. Held input is transient and simply
+		// produces no output while gated; a timed pulse is cancelled.
+		if (bPulse) { StopRcs(); }
+		LastRcsOutput = {};
+		return;
+	}
+	const FVector Command = bManual ? RcsTranslationInput : RcsTranslation;
+	const bool bBalance = bManual ? bBalanceRcsInput : bBalanceRcs;
+	// A held pilot command fires for the whole step; a timed pulse only for its
+	// remaining duration. Forces are scaled by the powered share of the step.
+	const double ActiveSec = bManual ? SimSec : FMath::Min(SimSec, RcsRemainingSec);
+	LastRcsOutput = CosmRcs::Allocate(RcsJets, WetCenterM, Command, StageFuelKg, bBalance);
+	if (!bManual) { RcsRemainingSec = FMath::Max(0.0, RcsRemainingSec - ActiveSec); }
+	if (LastRcsOutput.ForceLocalN.IsNearlyZero())
+	{
+		if (!bManual) { StopRcs(); }
+		return;
+	}
+	double PoweredSec = ActiveSec;
 	if (!CosmCheats::bInfiniteFuel)
 	{
 		for (int32 Stage = CurrentStage; Stage < LastRcsOutput.FuelKgPerSec.Num(); ++Stage)
@@ -50,8 +112,10 @@ void AVessel::IntegrateRcs(double SimSec, const FVector& WetCenterM)
 		FuelKg = GetTotalActiveFuelKg();
 		UpdatePhysicsMass();
 	}
+	if (PoweredSec <= 0.0) { return; }
 	PoweredRcsSec += PoweredSec;
 	const double Fraction = PoweredSec / SimSec;
+	LastRcsStepFraction = Fraction;
 	for (int32 I = 0; I < LastRcsOutput.JetFractions.Num(); ++I)
 	{
 		const auto& Jet = RcsJets[I];

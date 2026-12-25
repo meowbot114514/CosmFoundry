@@ -12,6 +12,7 @@
 #include "Performance/CosmLive.h"
 #include "HAL/IConsoleManager.h"
 #include "CosmVesselPartCatalog.h"
+#include "CosmVesselAssembler.h"
 #include "CosmRecovery.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmFlightSurface.h"
@@ -1788,6 +1789,123 @@ bool FCosmGuidedTouchdownTakeoffTest::RunTest(const FString& Parameters)
 		}
 		return false;
 	}, 10.0);
+
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRcsChaosSurfaceTest, "CosmFoundry.Flight.RcsChaosSurface", GameplayFlags)
+bool FCosmRcsChaosSurfaceTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FState
+	{
+		FCosmBodyHandle Body;
+		FVector Dir = FVector::UpVector;
+		double GroundRadiusM = 0.0;
+		double ClearanceM = 0.0;
+		double StartSec = 0.0;
+		FVector StartVel = FVector::ZeroVector;
+		FVector EndVel = FVector::ZeroVector;
+		FVector LeftDir = FVector::ZeroVector;
+		bool bStarted = false;
+		bool bChaosActive = false;
+		bool bFiring = false;
+	};
+	const TSharedRef<FState> State = MakeShared<FState>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+
+	Scenario->AddStep(TEXT("placing an RCS probe inside the Chaos near-surface bubble"),
+		[this, State](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		FCosmBodyInfo Home;
+		if (!TestTrue(TEXT("Vessel and home body"), Ship && GetHomeBody(*this, World, Home))) { return true; }
+		Ship->ApplyCraftDefinition(CosmVesselAssembler::CreateSignalSatellite(Ship));
+		const double Epoch = Ship->GetStateUniverseTimeSec() >= 0.0
+			? Ship->GetStateUniverseTimeSec()
+			: (World.GetSubsystem<UCosmTimeSubsystem>() ? World.GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime() : 0.0);
+		UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+		FCosmBodyInfo Body;
+		const ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(&World, Home.Handle);
+		if (!TestTrue(TEXT("Home body and planet actor"),
+			Planet && Orbit && Orbit->GetBodyInfoAtTime(Home.Handle, Epoch, Body))) { return true; }
+		FVector Dir = FVector::UpVector;
+		UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		FVector PadLoc, PadUp, PadForward;
+		if (Vab && Vab->GetBasePadWorld(PadLoc, PadUp, PadForward) && !PadUp.IsNearlyZero())
+		{
+			Dir = (-PadUp).GetSafeNormal();
+		}
+		FCosmSurfaceSample Surface;
+		if (!TestTrue(TEXT("Sample open terrain"),
+			CosmFlightSurface::SampleContact(*Planet, Home.Handle, Epoch, Dir * Body.SurfaceRadiusM, Surface)))
+		{
+			return true;
+		}
+		State->Body = Home.Handle;
+		State->Dir = Dir;
+		State->GroundRadiusM = Surface.DatumRadiusM + Surface.GetSurfaceHeightM();
+		State->ClearanceM = Ship->GetGroundContactReachM();
+		if (!Ship->IsManualControlOverride()) { Ship->ToggleManual(); }
+		Ship->CutThrottle();
+		Ship->StopRcs();
+		Ship->SetRcsEnabled(true);
+		Ship->SetLandedSleep(false);
+		Ship->SetSasMode(int32(ECosmVesselSasMode::Off));
+		Ship->SetAutomationCommand({});
+		Ship->ClearGroundContact();
+		Ship->SetGroundContact(Home.Handle, State->GroundRadiusM, State->ClearanceM);
+		// 20 m above the contact plane: inside the 60 m Chaos bubble but clear of
+		// the ground for the short burn, so lateral acceleration is unambiguous.
+		const FVector RelPosM = Dir * (State->GroundRadiusM + State->ClearanceM + 20.0);
+		const FVector SurfaceVel = FVector::CrossProduct(
+			UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(&World, Home.Handle), RelPosM);
+		Ship->SetBodyRelativeState(Home.Handle, RelPosM, SurfaceVel);
+		FVector Tangent = FVector::CrossProduct(Dir, FVector::UpVector).GetSafeNormal();
+		if (Tangent.IsNearlyZero()) { Tangent = FVector::ForwardVector; }
+		Ship->AlignToLaunchPad(Dir, Tangent);
+		State->bStarted = false;
+		State->bChaosActive = false;
+		State->bFiring = false;
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("held translation accelerates the Chaos rigid body along the commanded axis"),
+		[this, State](ACosmPlayerController& Controller)
+	{
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!Ship) { return true; }
+		if (!State->bStarted)
+		{
+			if (!Ship->IsChaosSurfaceActive()) { return false; }
+			FVector Pos;
+			if (!TestTrue(TEXT("Read Chaos entry velocity"),
+				Ship->GetBodyRelativeState(State->Body, Pos, State->StartVel))) { return true; }
+			State->LeftDir = Ship->GetPhysicsAttitude().RotateVector(-FVector::RightVector);
+			State->StartSec = Ship->GetStateUniverseTimeSec();
+			State->bStarted = true;
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::J, IE_Pressed, 1.0f));
+			return false;
+		}
+		State->bChaosActive |= Ship->IsChaosSurfaceActive();
+		State->bFiring |= Ship->IsRcsTranslating();
+		if (Ship->GetStateUniverseTimeSec() - State->StartSec < 0.30) { return false; }
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::J, IE_Released, 0.0f));
+		State->bChaosActive |= Ship->IsChaosSurfaceActive();
+		FVector Pos;
+		TestTrue(TEXT("Read Chaos burn velocity"),
+			Ship->GetBodyRelativeState(State->Body, Pos, State->EndVel));
+		const double LateralDelta = FVector::DotProduct(State->EndVel, State->LeftDir)
+			- FVector::DotProduct(State->StartVel, State->LeftDir);
+		TestTrue(TEXT("Probe stays in the Chaos near-surface path while firing"), State->bChaosActive);
+		TestTrue(TEXT("Chaos step records an active RCS firing"), State->bFiring);
+		TestTrue(FString::Printf(TEXT("Chaos RCS translation changes lateral velocity (%.3f m/s)"), LateralDelta),
+			LateralDelta > 0.08);
+		TestFalse(TEXT("Chaos RCS burn did not damage the hull"), Ship->HasImpactDamage());
+		return true;
+	});
 
 	AddCommand(Scenario);
 	return true;

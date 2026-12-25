@@ -574,6 +574,7 @@ FCosmVesselSteeringState AVessel::CaptureSteeringState() const
 	State.bBalanceRcs = bBalanceRcs;
 	State.GimbalDeflectionRad = EngineGimbalDeflectionRad;
 	State.WheelMomentumNms = WheelMomentumNms;
+	State.bRcsEnabled = bRcsEnabled;
 	return State;
 }
 
@@ -606,6 +607,9 @@ void AVessel::RestoreSteeringState(const FCosmVesselSteeringState& State)
 	RcsTranslation = State.RcsTranslation;
 	RcsRemainingSec = State.RcsRemainingSec;
 	bBalanceRcs = State.bBalanceRcs;
+	// Held pilot translation is transient input, never part of a saved command.
+	RcsTranslationInput = FVector::ZeroVector;
+	bRcsEnabled = State.bRcsEnabled;
 	EngineGimbalDeflectionRad = State.GimbalDeflectionRad.ContainsNaN()
 		? FVector::ZeroVector : State.GimbalDeflectionRad.GetClampedToMaxSize(
 			FMath::Tan(FMath::Min(FMath::Max(CachedGimbalRangeRad, 0.0), 1.4)));
@@ -704,6 +708,7 @@ void AVessel::ApplyCraftDefinition(UVesselDefinition* InDefinition)
 	AblatedMassKg = 0.0;
 	StopRcs();
 	LastRcsOutput = {};
+	bRcsEnabled = true;
 	bStrutsEnabled = false;
 	CurrentStage = 0;
 	StageFuelKg.Reset();
@@ -1489,7 +1494,10 @@ FCosmActuatorAuthority AVessel::BuildActuatorAuthority() const
 	Inputs.ThrustN = LastAppliedThrustN;
 	Inputs.ThrustArmM = StageThrustCenterLocalM - CenterOfMassLocalM;
 	Inputs.GimbalRangeRad = CachedGimbalRangeRad;
-	Inputs.Jets = RcsJets;
+	if (bRcsEnabled)
+	{
+		Inputs.Jets = RcsJets;
+	}
 	Inputs.CenterOfMassM = CenterOfMassLocalM;
 	Inputs.StageFuelKg = StageFuelKg;
 	Inputs.CurrentStage = CurrentStage;
@@ -1691,6 +1699,12 @@ void AVessel::Tick(float DeltaTime)
 	const double AtmTop = bHasBody ? Info.AtmosphereTopM : 0.0;
 	const double AltM = bHasBody ? FVector::Dist(UniPosM, Info.UniPosM) - SurfaceR : 0.0;
 	const bool bPlayerControlled = IsPlayerControlled();
+	if (!bPlayerControlled)
+	{
+		// Held translation is pilot input only; EVA, map view and vessel
+		// switches must never leave the previous hull thrusting sideways.
+		RcsTranslationInput = FVector::ZeroVector;
+	}
 
 	UpdateModes(AltM, AtmTop);
 	if (bPlayerControlled)
@@ -2718,7 +2732,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		// Any throttle at all means the hull must be simulating: a craft woken by a
 		// single key tap only reaches a few hundredths before the axis is released,
 		// and a 0.05 threshold would leave it asleep with the engine commanded.
-		bool bWake = Throttle > 0.0 || RcsRemainingSec > 0.0 || bThrottleHeld;
+		bool bWake = Throttle > 0.0 || RcsRemainingSec > 0.0 || !RcsTranslationInput.IsNearlyZero() || bThrottleHeld;
 		if (bWake && bHasLaunchPadSupport && !bLaunchClampReleased)
 		{
 			// Suction launch clamp: hold the rocket on the pad until engine thrust
@@ -4312,6 +4326,23 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 	{
 		RecordVesselForce(CosmStructure::ECosmLoadSource::Engine,
 			CenterOfMassLocalM, ChaosEngineForceLocalN);
+	}
+
+	// RCS translation shares the analytic allocation and propellant burn; each
+	// firing jet is applied at its mount so Chaos gets the same translation and
+	// trim torque as the manual integrator.
+	IntegrateRcs(DeltaSeconds, CenterOfMassLocalM);
+	if (LastRcsStepFraction > 0.0 && ChaosSurfaceBody)
+	{
+		for (int32 JetIndex = 0; JetIndex < LastRcsOutput.JetFractions.Num() && JetIndex < RcsJets.Num(); ++JetIndex)
+		{
+			const double JetFraction = LastRcsOutput.JetFractions[JetIndex] * LastRcsStepFraction;
+			if (JetFraction <= 1.0e-9) { continue; }
+			const FCosmRcsJet& Jet = RcsJets[JetIndex];
+			ChaosSurfaceBody->AddForceAtWorldCm(
+				Rot.RotateVector(Jet.ForceN * JetFraction) * 100.0,
+				LocCm + Rot.RotateVector(Jet.PositionM * 100.0));
+		}
 	}
 
 	// Aerodynamics, parachutes and heating against the co-rotating air.

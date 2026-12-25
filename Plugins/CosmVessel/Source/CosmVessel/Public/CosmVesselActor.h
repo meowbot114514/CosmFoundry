@@ -200,8 +200,16 @@ public:
 	/** Integral of actual engine acceleration in inertial axes, m/s. Differences exclude gravity and drag. */
 	const FVector& GetEngineDeltaVMps() const { return EngineDeltaVMps; }
 	bool HasRcs() const { return !RcsJets.IsEmpty(); }
+	bool IsRcsEnabled() const { return bRcsEnabled; }
+	/** Master RCS switch (flight HUD button / R key). Off cancels pulses and manual translation. */
+	void SetRcsEnabled(bool bEnabled);
+	void ToggleRcs() { SetRcsEnabled(!bRcsEnabled); }
 	double GetRcsRemainingSec() const { return RcsRemainingSec; }
 	const FCosmRcsSolution& GetLastRcsOutput() const { return LastRcsOutput; }
+	/** Timed pulse or held pilot input is currently producing RCS thrust this step. */
+	bool IsRcsTranslating() const { return LastRcsStepFraction > 0.0; }
+	/** Fraction of the last simulation step that RCS actually fired (0..1). */
+	double GetLastRcsStepFraction() const { return LastRcsStepFraction; }
 	/** Total accelerated mass, including all passive docked craft. */
 	double GetWetMassKg() const;
 	bool HasElectricalPower() const { return ElectricalBus.IsPowered(); }
@@ -454,7 +462,22 @@ public:
 	void AddBodyRelativeVelocity(const FVector& DeltaRelMps);
 	/** Request a timed pulse in vessel-local axes (+Z along the stack), magnitude 0..1. */
 	bool RequestRcsPulse(const FVector& LocalTranslation, double DurationSec, bool bBalance);
-	void StopRcs() { RcsRemainingSec = 0.0; RcsTranslation = FVector::ZeroVector; }
+	/**
+	 * Held pilot translation in vessel-local axes (+X forward, +Y right, +Z up),
+	 * magnitude clamped to 1. Zero releases the command; a timed pulse is unaffected.
+	 * Returns true while a non-zero command is held. Requires the RCS master switch.
+	 */
+	bool SetRcsTranslationInput(const FVector& LocalTranslation, bool bBalance = true);
+	bool HasRcsTranslationInput() const { return !RcsTranslationInput.IsNearlyZero(); }
+	/** Current held pilot translation command in vessel-local axes (zero when released). */
+	const FVector& GetRcsTranslationInput() const { return RcsTranslationInput; }
+	void StopRcs()
+	{
+		RcsRemainingSec = 0.0;
+		RcsTranslation = FVector::ZeroVector;
+		RcsTranslationInput = FVector::ZeroVector;
+		LastRcsStepFraction = 0.0;
+	}
 	double GetTotalActiveFuelKg() const
 	{
 		double Total = 0.0;
@@ -986,6 +1009,10 @@ protected:
 	FVector RcsTranslation = FVector::ZeroVector;
 	double RcsRemainingSec = 0.0;
 	bool bBalanceRcs = true;
+	FVector RcsTranslationInput = FVector::ZeroVector;
+	bool bBalanceRcsInput = true;
+	bool bRcsEnabled = true;
+	double LastRcsStepFraction = 0.0;
 	FCosmRcsSolution LastRcsOutput;
 	void IntegrateRcs(double SimSec, const FVector& WetCenterM);
 	/** Rebuild the cached gimbal/wheel capability after an assembly or stage change. */

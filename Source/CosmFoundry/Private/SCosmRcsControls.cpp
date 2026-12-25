@@ -24,6 +24,11 @@ void SCosmRcsControls::Construct(const FArguments& Args)
 					Message = FText::FromString(TEXT("RCS unavailable. Check hull and electrical power."));
 					return FReply::Handled();
 				}
+				if (Ship && !Ship->IsRcsEnabled())
+				{
+					Message = FText::FromString(TEXT("RCS is off. Press R or click RCS ON in the flight HUD."));
+					return FReply::Handled();
+				}
 				if (Ship && Ship->GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->ReadState(Ship).OwnsFlightControls())
 				{
 					Message = FText::FromString(TEXT("Stop automatic control to command an RCS pulse"));

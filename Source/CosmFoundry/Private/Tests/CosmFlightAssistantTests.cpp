@@ -77,6 +77,199 @@ bool FCosmRcsTranslation::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRcsControls, "CosmFoundry.Flight.RcsControls", GameplayFlags)
+bool FCosmRcsControls::RunTest(const FString& Parameters)
+{
+	struct FState
+	{
+		FCosmBodyHandle Body;
+		double FuelBefore = 0.0;
+		double HoldStartSec = 0.0;
+		double ReleaseSec = 0.0;
+		FVector HoldStartVel = FVector::ZeroVector;
+		FVector HoldEndVel = FVector::ZeroVector;
+		FVector ReleaseVel = FVector::ZeroVector;
+		FVector LaterVel = FVector::ZeroVector;
+		int32 FramesLeft = 0;
+		bool bSawUpInput = false;
+		bool bSawFiringStatus = false;
+	};
+	const TSharedRef<FState> State = MakeShared<FState>();
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+
+	Scenario->AddStep(TEXT("the RCS master switch gates authority, pulses and held translation"),
+		[this, State](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, *Ship.GetWorld(), Home)) { return true; }
+		Ship.ApplyCraftDefinition(CosmVesselAssembler::CreateSignalSatellite(&Ship));
+		const double R = Home.SurfaceRadiusM + 220000.0;
+		if (!TestTrue(TEXT("Park the RCS probe on rails"), Ship.ForceRailsStateAround(Home.Handle,
+			Home.UniPosM + FVector(R, 0, 0), FVector(0, FMath::Sqrt(Home.GM / R), 0)))) { return true; }
+		State->Body = Home.Handle;
+		Ship.SetActorRotation(FQuat::Identity);
+		Ship.SetSasMode(0);
+
+		TestTrue(TEXT("A fresh hull has RCS armed by default"), Ship.IsRcsEnabled());
+		TestTrue(TEXT("Armed RCS has translation authority"), Ship.GetRcsAuthority(FVector::UpVector) > 1.0e-5);
+		TestTrue(TEXT("Default steering state keeps older saves RCS-armed"),
+			FCosmVesselSteeringState().bRcsEnabled);
+
+		InvokeAction(*this, Controller, TEXT("ToggleRCS"));
+		TestFalse(TEXT("The RCS control action switches RCS off"), Ship.IsRcsEnabled());
+		TestEqual(TEXT("Switched-off RCS exports no translation authority"),
+			Ship.GetRcsAuthority(FVector::UpVector), 0.0);
+		TestFalse(TEXT("Switched-off RCS rejects timed pulses"),
+			Ship.RequestRcsPulse(FVector::UpVector, 0.5, true));
+		TestFalse(TEXT("Switched-off RCS rejects held translation"),
+			Ship.SetRcsTranslationInput(FVector::UpVector, true));
+		TestFalse(TEXT("No held command is stored while disabled"), Ship.HasRcsTranslationInput());
+		TestTrue(TEXT("Switching RCS off leaves the analytic orbit untouched"), Ship.IsOnRails());
+
+		InvokeAction(*this, Controller, TEXT("ToggleRCS"));
+		TestTrue(TEXT("The RCS control action re-arms the breaker"), Ship.IsRcsEnabled());
+		TestTrue(TEXT("Re-armed RCS restores authority"), Ship.GetRcsAuthority(FVector::UpVector) > 1.0e-5);
+		State->FuelBefore = Ship.GetFuelKg();
+
+		// Physical R key goes through the normal player input path (processed next tick).
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::R, IE_Pressed, 1.0f));
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::R, IE_Released, 0.0f));
+		State->FramesLeft = 3;
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("the R key toggles RCS without triggering another R action"),
+		[this, State](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (--State->FramesLeft > 0) { return false; }
+		TestFalse(TEXT("R switches RCS off in normal flight"), Ship.IsRcsEnabled());
+		TestTrue(TEXT("R toggling RCS leaves the analytic orbit untouched"), Ship.IsOnRails());
+		InvokeAction(*this, Controller, TEXT("ToggleRCS"));
+		TestTrue(TEXT("RCS is armed again before the translation test"), Ship.IsRcsEnabled());
+		State->FramesLeft = 0;
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("holding H commands local +X forward translation"),
+		[this, State](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (State->FramesLeft == 0)
+		{
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::H, IE_Pressed, 1.0f));
+			State->FramesLeft = 3;
+			return false;
+		}
+		if (--State->FramesLeft > 0) { return false; }
+		TestTrue(TEXT("H key feeds a forward (+X) translation command"),
+			Ship.GetRcsTranslationInput().Equals(FVector::ForwardVector, 1.0e-4));
+		TestFalse(TEXT("Held translation leaves analytic rails"), Ship.IsOnRails());
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::H, IE_Released, 0.0f));
+		State->FramesLeft = 3;
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("releasing H clears the held command"),
+		[this, State](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (--State->FramesLeft > 0) { return false; }
+		TestTrue(TEXT("Releasing H stops the held translation command"),
+			Ship.GetRcsTranslationInput().IsNearlyZero(1.0e-6) && !Ship.HasRcsTranslationInput());
+		State->FramesLeft = 0;
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("holding K fires continuous upward RCS translation"),
+		[this, State](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (State->FramesLeft == 0)
+		{
+			FVector Pos;
+			if (!TestTrue(TEXT("Read starting body-relative state"),
+				Ship.GetBodyRelativeState(State->Body, Pos, State->HoldStartVel))) { return true; }
+			State->HoldStartSec = Ship.GetStateUniverseTimeSec();
+			State->FramesLeft = 1;
+			State->bSawUpInput = false;
+			State->bSawFiringStatus = false;
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::K, IE_Pressed, 1.0f));
+			return false;
+		}
+		State->bSawUpInput |= Ship.GetRcsTranslationInput().Equals(FVector::UpVector, 1.0e-4);
+		State->bSawFiringStatus |= Ship.IsRcsTranslating();
+		if (Ship.GetStateUniverseTimeSec() - State->HoldStartSec < 0.45) { return false; }
+		TestTrue(TEXT("K key continuously commands local +Z translation"), State->bSawUpInput);
+		TestTrue(TEXT("Held translation actually fires the RCS jets"), State->bSawFiringStatus);
+		TestEqual(TEXT("Held translation does not consume the timed-pulse clock"), Ship.GetRcsRemainingSec(), 0.0);
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::K, IE_Released, 0.0f));
+		FVector Pos;
+		TestTrue(TEXT("Read velocity after the held burn"),
+			Ship.GetBodyRelativeState(State->Body, Pos, State->HoldEndVel));
+		TestTrue(TEXT("Holding K accelerated the probe along local +Z"), State->HoldEndVel.Z - State->HoldStartVel.Z > 0.15);
+		TestTrue(TEXT("Held translation draws RCS propellant"), Ship.GetFuelKg() < State->FuelBefore);
+		State->FramesLeft = 3;
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("releasing K stops thrust immediately"),
+		[this, State](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (--State->FramesLeft > 0) { return false; }
+		TestTrue(TEXT("Released translation input is zero"), Ship.GetRcsTranslationInput().IsNearlyZero(1.0e-6));
+		TestFalse(TEXT("No RCS force is applied after release"), Ship.IsRcsTranslating());
+		FVector Pos;
+		TestTrue(TEXT("Read velocity after release"), Ship.GetBodyRelativeState(State->Body, Pos, State->ReleaseVel));
+		State->ReleaseSec = Ship.GetStateUniverseTimeSec();
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("no residual RCS acceleration while coasting"),
+		[this, State](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		if (Ship.GetStateUniverseTimeSec() - State->ReleaseSec < 0.25) { return false; }
+		FVector Pos;
+		TestTrue(TEXT("Read coast velocity"), Ship.GetBodyRelativeState(State->Body, Pos, State->LaterVel));
+		TestTrue(TEXT("Released RCS stops accelerating along the commanded axis"),
+			FMath::Abs(State->LaterVel.Z - State->ReleaseVel.Z) < 0.02);
+		TestEqual(TEXT("Coast step has zero RCS power fraction"), Ship.GetLastRcsStepFraction(), 0.0);
+		return true;
+	});
+
+	Scenario->AddStep(TEXT("save and load preserve the RCS switch state"),
+		[this](ACosmPlayerController& Controller)
+	{
+		auto& Ship = *CastChecked<AVessel>(Controller.GetPawn());
+		InvokeAction(*this, Controller, TEXT("ToggleRCS"));
+		TestFalse(TEXT("RCS switched off before saving"), Ship.IsRcsEnabled());
+		const FString Slot = TEXT("qa-rcs-switch-") + FGuid::NewGuid().ToString();
+		auto* Saves = Controller.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
+		FString Error;
+		const bool bSaved = Saves->SaveSlot(Slot, Error);
+		const bool bLoaded = bSaved && Saves->LoadSlot(Slot, Error);
+		Saves->DeleteSlot(Slot);
+		if (!TestTrue(TEXT("Save and restore a vessel with RCS switched off"), bLoaded))
+		{
+			AddError(Error);
+			return true;
+		}
+		auto& Restored = *CastChecked<AVessel>(Controller.GetPawn());
+		TestFalse(TEXT("Restored vessel keeps RCS switched off"), Restored.IsRcsEnabled());
+		TestEqual(TEXT("Restored RCS-off vessel reports no authority"),
+			Restored.GetRcsAuthority(FVector::UpVector), 0.0);
+		InvokeAction(*this, Controller, TEXT("ToggleRCS"));
+		TestTrue(TEXT("Restored vessel can re-arm RCS"), Restored.IsRcsEnabled());
+		return true;
+	});
+
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmScriptResume, "CosmFoundry.Flight.ScriptResume", GameplayFlags)
 bool FCosmScriptResume::RunTest(const FString& Parameters)
 {

@@ -37,6 +37,8 @@
 
 - **CF25R 建模资产接入与 CF25R Pathfinder（2026-12-25）**：合并 `art/cf25-real-1224`（`Art/CF25R` 源模型与构建工具）与 `design/part-identity-1224`（身份注册表/规范），接入 `/Game/CF25` 11 个 `SM_*` + 20 个 `M_MB_*` 材质与 `Content/StockCrafts/cf25_pathfinder.json` 整机。目录新增 PAF、级间适配器、尾段罩、栅格舵、ATL-1 着陆腿（`bLandingLeg`、22 m/s、`Visual.PivotOffsetM.Z=-0.6` 对齐 0.6 m 腿行程）与四喷口 RCS 块（4×220 N、+Z/-Z/+Y/-Y 外倾 35°、`RcsJetDirections` 四向）；`decoupler_m` 高度收矮为 0.45 m，VAB 预览保留 CF25R 多材质槽 0 导入材质。`CF25R Pathfinder` 为 24 件两级整机（23 件 CF25R 模型；4 ATL-1 腿 + 4 组四向 RCS；湿 134,292 kg、TWR 1.82、Δv 6,993 m/s），VAB 顶栏 `CF25R` 按钮 / `cosmfoundry.base:cf25_pathfinder` / `-CosmStockCraft=` 可直接取用。验证：Editor 231/231、Baseline 29/29、Flight 56/56（含新增 `CF25RPathfinder` 与 `CF25RAscentToOrbit`：自动上升入轨 Pe 145.1 km / e 0.0115 / 剩油 5,085 kg）、Rendered 8/8、Landing 回退 12/12、AutoTransfer smoke PASS；详见 [CF25R Pathfinder 验证](../../Verification/CF25R_PATHFINDER_2026-12-25.md)。
 
+- **RCS 总开关与按住平移（2026-12-25）**：`FCosmVesselSteeringState` 末尾追加 `bRcsEnabled = true`（旧档缺字段默认开启），`HasPersistentSteering` 在关闭时也保存检查点；`AVessel::SetRcsEnabled(false)` 立即 `StopRcs()` 清空定时脉冲与按住输入，`BuildActuatorAuthority`/`GetRcsAuthority`/`RequestRcsPulse`/`SetRcsTranslationInput`/`IntegrateRcs` 同步门控。`SetRcsTranslationInput` 本地轴限幅 1、首次激活退出 rails/时间加速，`IntegrateRcs` 手动持续输入优先且不占脉冲计时；`TickChaosSurface` 调用同一 `IntegrateRcs` 并按喷口安装点 `AddForceAtWorldCm` 施力。飞行 HUD 在 SAS 右侧新增 `RCS` 面板（`RCS ON/OFF` 启动按钮、状态行、六个按住平移按钮），`R` 切换总开关，`H/N`（+X/−X）、`K/I`（+Z/−Z）、`J/L`（−Y/+Y）按住平移；着陆键改为 `G`，冲突调试键移至 `Ctrl` 组合。验证：Flight 58/58（含新增 `RcsControls`、`RcsChaosSurface`）、Editor 231/231、Baseline 29/29、Rendered 9/9（含新增 `Rendered.RcsHud`）、Landing 回退 12/12；详见 [RCS 操作方案验证](../Verification/RCS_CONTROLS_2026-12-25.md)。
+
 ## 2. 进行中
 
 - 完整 Foundry-1 → Ceria → Foundry-1 端到端有限点火往返未复测。

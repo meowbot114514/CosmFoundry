@@ -61,7 +61,8 @@ void UCosmInputRouterComponent::RegisterDefaultMappings()
 	AddAction("SurfaceLook", EKeys::RightMouseButton);
 	AddAction("PossessNearestVessel", EKeys::V);
 	AddAction("ReturnToSurveyPawn", EKeys::F);
-	AddAction("LandOnSurface", EKeys::L);
+	// G is Landing; the KSP-style RCS translation cluster owns H/N/I/K/J/L.
+	AddAction("LandOnSurface", EKeys::G);
 	AddAction("EnterSurfaceEva", EKeys::E);
 	AddAction("RequestEva", EKeys::Enter);
 
@@ -69,20 +70,23 @@ void UCosmInputRouterComponent::RegisterDefaultMappings()
 	AddAction("ToggleOrbitMap", EKeys::M);
 	AddAction("MapCycleFocus", EKeys::Tab);
 	AddAction("MapRefit", EKeys::R);
-	AddAction("DebugHyperbola", EKeys::H);
+	// Debug shortcuts that shared the KSP RCS / landing keys moved to Ctrl chords.
+	// Legacy mappings can fire without the modifier, so the handlers also check Ctrl.
+	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugHyperbola"), EKeys::H, false, true));
 	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugTransfer"), EKeys::T, false, true));
-	AddAction("DebugTransferWarp", EKeys::G);
-	AddAction("DebugTransferExecute", EKeys::J);
-	AddAction("DebugReentry", EKeys::N);
-	AddAction("DebugNode", EKeys::K);
+	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugTransferWarp"), EKeys::G, false, true));
+	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugTransferExecute"), EKeys::J, false, true));
+	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugReentry"), EKeys::N, false, true));
+	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugReentry"), EKeys::N, true, false));
+	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugNode"), EKeys::K, false, true));
 	AddAction("DebugNodeNext", EKeys::Semicolon);
 	AddAction("DebugNodeStagePrev", EKeys::LeftBracket);
 	AddAction("DebugNodeStageNext", EKeys::RightBracket);
 	AddAction("DebugNodeExecute", EKeys::Backslash);
-	AddAction("DebugNodeProgradePlus", EKeys::U);
-	AddAction("DebugNodeProgradeMinus", EKeys::I);
-	AddAction("DebugNodeNormalPlus", EKeys::O);
-	AddAction("DebugNodeNormalMinus", EKeys::P);
+	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugNodeProgradePlus"), EKeys::U, false, true));
+	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugNodeProgradeMinus"), EKeys::I, false, true));
+	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugNodeNormalPlus"), EKeys::O, false, true));
+	Settings->AddActionMapping(FInputActionKeyMapping(TEXT("DebugNodeNormalMinus"), EKeys::P, false, true));
 	AddAction("DebugNodeTimePlus", EKeys::PageUp);
 	AddAction("DebugNodeTimeMinus", EKeys::PageDown);
 	AddAction("DebugPqsTest", EKeys::F8);
@@ -97,6 +101,10 @@ void UCosmInputRouterComponent::RegisterDefaultMappings()
 	// Shift+T / Ctrl+T are distinguished inside the T handler. Shift+N is
 	// handled by OnDebugReentry; no second action is bound to either key.
 	AddAction("ToggleSAS", EKeys::T);
+	// KSP-style RCS master switch. The translation keys (H/N forward/back,
+	// I/K down/up, J/L left/right) are polled in ApplyMapVesselInputs so holding
+	// them applies continuous thrust; each press only fires while RCS is armed.
+	AddAction("ToggleRCS", EKeys::R);
 	// Mission controls use plain number-row keys. Function keys are still
 	// engine view-mode shortcuts in a -game editor build (F5 = shader
 	// complexity), and Ctrl+digit did not reach the action mapping through
@@ -198,6 +206,7 @@ void UCosmInputRouterComponent::BindActions(UInputComponent& Input) const
 	// Shift+T action fired together with plain T and toggled SAS off while
 	// trying to cycle modes.
 	Input.BindAction(TEXT("ToggleSAS"), IE_Pressed, Controller, &ACosmPlayerController::OnMapVesselToggleSas);
+	Input.BindAction(TEXT("ToggleRCS"), IE_Pressed, Controller, &ACosmPlayerController::OnToggleRcs);
 	Input.BindAction(TEXT("MissionMoon"), IE_Pressed, Controller, &ACosmPlayerController::MissionMoonTransfer);
 	Input.BindAction(TEXT("MissionCapture"), IE_Pressed, Controller, &ACosmPlayerController::MissionCaptureCurrent);
 	Input.BindAction(TEXT("MissionReturn"), IE_Pressed, Controller, &ACosmPlayerController::MissionReturnHome);

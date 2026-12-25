@@ -559,7 +559,7 @@ void ACosmPlayerController::BeginPlay()
 			-1, 7.0f, FColor::Cyan,
 			IsSurveying()
 				? TEXT("PQS survey  [R] return to vessel")
-				: TEXT("SPACE near orbit  [L] land  [E] surface/EVA  [M] map  [V] vessel  [1] moon  [2] capture  [3] return  [6] transfer"));
+				: TEXT("SPACE near orbit  [G] land  [R] RCS  [E] surface/EVA  [M] map  [V] vessel  [1] moon  [2] capture  [3] return  [6] transfer"));
 	}
 
 	if (InputComponent)
@@ -1547,7 +1547,7 @@ void ACosmPlayerController::BeginPqsEntry()
 	Session->Landing = Site;
 	if (Vessel->IsOnRails()) { Vessel->ToggleManual(); }
 	UpdatePqsContact(0.0f);
-	CosmShowMessage(TEXT("PQS entry: manual flight. L for assisted landing."), FColor::Green);
+	CosmShowMessage(TEXT("PQS entry: manual flight. G for assisted landing."), FColor::Green);
 }
 
 bool ACosmPlayerController::IsSlateTextInputFocused() const
@@ -1609,6 +1609,7 @@ void ACosmPlayerController::OnSurfaceLookPressed()
 			&& VirtualControlPanelToggle->IsHovered())
 		|| (VirtualControlPanel.IsValid() && VirtualControlPanel->IsHovered())
 		|| (SasPanelBox.IsValid() && SasPanelBox->IsHovered())
+		|| (RcsPanelBox.IsValid() && RcsPanelBox->IsHovered())
 		|| (NodePanelBox.IsValid() && NodePanelBox->IsHovered()))
 	{
 		return;
@@ -1707,6 +1708,32 @@ void ACosmPlayerController::OnBoardRocket()
 		}
 	}
 	else if (!Cast<AVessel>(GetPawn())) { OnPossessNearestVessel(); }
+}
+
+void ACosmPlayerController::OnToggleRcs()
+{
+	// R is shared with BoardRocket (survey), MapRefit (map) and the colony
+	// overview; only a normally controlled vessel toggles its RCS breaker.
+	if (bVabMode || bMapMode || bEvaMode || IsSurveying() || bColonyScreenOpen || IsSlateTextInputFocused())
+	{
+		return;
+	}
+	AVessel* Vessel = Cast<AVessel>(GetPawn());
+	if (!Vessel || !CosmCommandAuthority::CanCommand(*Vessel)) { return; }
+	if (!Vessel->HasRcs())
+	{
+		CosmShowMessage(TEXT("No RCS jets on this vessel"), FColor::Orange);
+		return;
+	}
+	Vessel->ToggleRcs();
+	VirtualRcsTranslation = FVector::ZeroVector;
+	const bool bEnabled = Vessel->IsRcsEnabled();
+	CosmShowMessage(
+		bEnabled
+			? TEXT("RCS ON  -  H/N fwd/back  K/I up/down  J/L left/right")
+			: TEXT("RCS OFF"),
+		bEnabled ? FColor::Green : FColor::Orange);
+	UE_LOG(LogTemp, Display, TEXT("CosmRcs: %s enabled=%d"), *Vessel->GetName(), bEnabled ? 1 : 0);
 }
 
 void ACosmPlayerController::CosmRocket()
@@ -4446,7 +4473,7 @@ void ACosmPlayerController::UpdateMissionFlow(float DeltaSeconds)
 				* (1.0 + Elements.Eccentricity) - Moon.SurfaceRadiusM;
 			CosmShowMessage(
 				FString::Printf(
-					TEXT("LUNAR ORBIT: Pe %.0f km  Ap %.0f km  -  press L to land"),
+					TEXT("LUNAR ORBIT: Pe %.0f km  Ap %.0f km  -  press G to land"),
 					PeM / 1000.0, ApM / 1000.0),
 				FColor(120, 235, 180));
 			UE_LOG(LogTemp, Display,
@@ -6000,6 +6027,7 @@ void ACosmPlayerController::ClearVirtualInputs()
 	VirtualYawInput = 0.0f;
 	VirtualThrottleAxis = 0.0f;
 	VirtualVerticalInput = 0.0f;
+	VirtualRcsTranslation = FVector::ZeroVector;
 }
 
 void ACosmPlayerController::SetVirtualControlPanelOpen(bool bOpen)
@@ -7011,11 +7039,168 @@ void ACosmPlayerController::CreateFlightHud()
 	AddNodeButton(4, 1, TEXT("STAGE+"), [this]() { CycleManeuverStage(1); });
 	NodeBody->AddSlot().AutoHeight()[NodeGrid];
 
+	// RCS master switch and held translation buttons, stacked beside SAS.
+	auto GetRcsStatusText = [GetHudVessel]() -> FText
+	{
+		AVessel* V = GetHudVessel();
+		if (!V) { return FText::FromString(TEXT("NO VESSEL")); }
+		if (!V->HasRcs()) { return FText::FromString(TEXT("NO RCS JETS")); }
+		if (!V->IsRcsEnabled()) { return FText::FromString(TEXT("OFF - PRESS R")); }
+		if (V->IsDocked()) { return FText::FromString(TEXT("DOCKED")); }
+		if (!V->HasElectricalPower()) { return FText::FromString(TEXT("NO POWER")); }
+		if (V->IsRcsTranslating()) { return FText::FromString(TEXT("FIRING")); }
+		return FText::FromString(TEXT("READY - HOLD KEYS"));
+	};
+	auto GetRcsStatusColor = [GetHudVessel]() -> FSlateColor
+	{
+		AVessel* V = GetHudVessel();
+		if (!V || !V->HasRcs())
+		{
+			return FSlateColor(FLinearColor(0.55f, 0.60f, 0.68f, 1.0f));
+		}
+		if (!V->IsRcsEnabled())
+		{
+			return FSlateColor(FLinearColor(1.0f, 0.62f, 0.35f, 1.0f));
+		}
+		if (V->IsDocked() || !V->HasElectricalPower())
+		{
+			return FSlateColor(FLinearColor(1.0f, 0.45f, 0.40f, 1.0f));
+		}
+		return FSlateColor(FLinearColor(0.45f, 0.95f, 0.62f, 1.0f));
+	};
+
+	TSharedRef<SVerticalBox> RcsBody = SNew(SVerticalBox);
+	RcsBody->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(0.0f, 0.0f, 0.0f, 4.0f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TEXT("RCS")))
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 10))
+				.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.72f, 0.38f, 1.0f)))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TEXT("[R]")))
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8))
+				.ColorAndOpacity(FSlateColor(FLinearColor(0.68f, 0.72f, 0.80f, 1.0f)))
+			]
+		];
+	RcsBody->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(0.0f, 0.0f, 0.0f, 3.0f))
+		[
+			SNew(SButton)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.IsFocusable(false)
+			.IsEnabled_Lambda([this, GetHudVessel]()
+			{
+				AVessel* V = GetHudVessel();
+				return CanIssueFlightCommand() && V && V->HasRcs() && !V->IsDocked();
+			})
+			.OnClicked_Lambda([this]()
+			{
+				OnToggleRcs();
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock)
+				.Text_Lambda([GetHudVessel]()
+				{
+					AVessel* V = GetHudVessel();
+					return FText::FromString(V && V->IsRcsEnabled()
+						? TEXT("RCS ON") : TEXT("RCS OFF"));
+				})
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8))
+				.ColorAndOpacity_Lambda([GetHudVessel]()
+				{
+					AVessel* V = GetHudVessel();
+					return FSlateColor(V && V->IsRcsEnabled()
+						? FLinearColor(0.35f, 1.0f, 0.55f, 1.0f)
+						: FLinearColor(1.0f, 0.55f, 0.38f, 1.0f));
+				})
+			]
+		];
+	RcsBody->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(0.0f, 0.0f, 0.0f, 3.0f))
+		[
+			SNew(STextBlock)
+			.Text_Lambda(GetRcsStatusText)
+			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8))
+			.ColorAndOpacity_Lambda(GetRcsStatusColor)
+		];
+
+	TSharedRef<SUniformGridPanel> RcsGrid = SNew(SUniformGridPanel)
+		.SlotPadding(FMargin(2.0f));
+	auto AddRcsAxisButton = [this, GetHudVessel, RcsGrid](
+		int32 Row, int32 Col, const TCHAR* Label, const FVector& Axis)
+	{
+		RcsGrid->AddSlot(Col, Row)
+		[
+			SNew(SButton)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.IsFocusable(false)
+			.IsEnabled_Lambda([this, GetHudVessel]()
+			{
+				AVessel* V = GetHudVessel();
+				return CanIssueFlightCommand() && V && V->HasRcs() && V->IsRcsEnabled()
+					&& V->HasElectricalPower() && !V->IsDocked();
+			})
+			.OnPressed(FSimpleDelegate::CreateLambda([this, Axis]()
+			{
+				VirtualRcsTranslation = Axis;
+			}))
+			.OnReleased(FSimpleDelegate::CreateLambda([this]()
+			{
+				VirtualRcsTranslation = FVector::ZeroVector;
+			}))
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(Label))
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 7))
+				.ColorAndOpacity_Lambda([GetHudVessel]()
+				{
+					AVessel* V = GetHudVessel();
+					const bool bReady = V && V->HasRcs() && V->IsRcsEnabled()
+						&& V->HasElectricalPower() && !V->IsDocked();
+					return FSlateColor(bReady
+						? FLinearColor(0.82f, 0.90f, 1.0f, 1.0f)
+						: FLinearColor(0.48f, 0.52f, 0.60f, 1.0f));
+				})
+			]
+		];
+	};
+	// KSP translation cluster: H/N forward/back, J/L left/right, I down, K up.
+	AddRcsAxisButton(0, 0, TEXT("FWD [H]"), FVector::ForwardVector);
+	AddRcsAxisButton(0, 1, TEXT("BACK [N]"), -FVector::ForwardVector);
+	AddRcsAxisButton(1, 0, TEXT("LEFT [J]"), -FVector::RightVector);
+	AddRcsAxisButton(1, 1, TEXT("RIGHT [L]"), FVector::RightVector);
+	AddRcsAxisButton(2, 0, TEXT("DOWN [I]"), -FVector::UpVector);
+	AddRcsAxisButton(2, 1, TEXT("UP [K]"), FVector::UpVector);
+	RcsBody->AddSlot().AutoHeight()[RcsGrid];
+
 	SasPanelBox = SNew(SBorder)
 		.BorderBackgroundColor(FLinearColor(0.015f, 0.025f, 0.04f, 0.90f))
 		.Padding(FMargin(7.0f))
 		[
 			SasBody
+		];
+	RcsPanelBox = SNew(SBorder)
+		.BorderBackgroundColor(FLinearColor(0.032f, 0.024f, 0.014f, 0.90f))
+		.Padding(FMargin(7.0f))
+		[
+			RcsBody
 		];
 	NodePanelBox = SNew(SBorder)
 		.BorderBackgroundColor(FLinearColor(0.03f, 0.015f, 0.04f, 0.92f))
@@ -7037,6 +7222,13 @@ void ACosmPlayerController::CreateFlightHud()
 		.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
 		[
 			SasPanelBox.ToSharedRef()
+		];
+	Row->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Bottom)
+		.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
+		[
+			RcsPanelBox.ToSharedRef()
 		];
 	Row->AddSlot()
 		.AutoWidth()
@@ -7069,6 +7261,7 @@ void ACosmPlayerController::RemoveFlightHud()
 	FlightHudRoot.Reset();
 	NavBallBox.Reset();
 	SasPanelBox.Reset();
+	RcsPanelBox.Reset();
 	NodePanelBox.Reset();
 }
 
@@ -7089,6 +7282,16 @@ void ACosmPlayerController::RefreshFlightHudVisibility()
 	{
 		SasPanelBox->SetVisibility(
 			bShowFlight ? EVisibility::Visible : EVisibility::Collapsed);
+	}
+	if (RcsPanelBox.IsValid())
+	{
+		RcsPanelBox->SetVisibility(
+			bShowFlight ? EVisibility::Visible : EVisibility::Collapsed);
+	}
+	if (!bShowFlight)
+	{
+		// A hidden HUD button must not keep holding a translation command.
+		VirtualRcsTranslation = FVector::ZeroVector;
 	}
 	const bool bShowNode = GetFlightState().ActiveManeuverNode.bValid
 		&& (bMapMode || (V && !IsSurveying() && !bEvaMode));
@@ -7691,6 +7894,7 @@ void ACosmPlayerController::ApplyMapVesselInputs()
 	{
 		Vessel->SetVirtualThrottleAxis(0.0f);
 		Vessel->SetVirtualAttitude(0.0f, 0.0f, 0.0f);
+		Vessel->SetRcsTranslationInput(FVector::ZeroVector, true);
 		if (GEngine)
 		{
 			GEngine->AddOnScreenDebugMessage(39, 0.2f, FColor::Orange,
@@ -7779,11 +7983,44 @@ void ACosmPlayerController::ApplyMapVesselInputs()
 		YawAxis = FMath::Clamp(YawAxis + VirtualYawInput, -1.0f, 1.0f);
 	}
 
+	// RCS translation follows the KSP cluster: hold H/N forward/back,
+	// I/K down/up, J/L left/right. The flight HUD buttons feed the same body-axis
+	// command. Both are live only while the RCS master switch is on.
+	FVector RcsTranslationInput = FVector::ZeroVector;
+	if (!bMapMode)
+	{
+		// A lost mouse release (cursor dragged off the HUD, focus change) must
+		// not leave an on-screen translation button latched.
+		if (!VirtualRcsTranslation.IsNearlyZero()
+			&& !FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton))
+		{
+			VirtualRcsTranslation = FVector::ZeroVector;
+		}
+		const FModifierKeysState Mods = FSlateApplication::Get().GetModifierKeys();
+		const bool bRcsModifierChord = Mods.IsControlDown() || Mods.IsAltDown() || Mods.IsShiftDown();
+		if (!bRcsModifierChord && !IsSlateTextInputFocused())
+		{
+			if (IsInputKeyDown(EKeys::H)) { RcsTranslationInput += FVector::ForwardVector; }
+			if (IsInputKeyDown(EKeys::N)) { RcsTranslationInput -= FVector::ForwardVector; }
+			if (IsInputKeyDown(EKeys::K)) { RcsTranslationInput += FVector::UpVector; }
+			if (IsInputKeyDown(EKeys::I)) { RcsTranslationInput -= FVector::UpVector; }
+			if (IsInputKeyDown(EKeys::L)) { RcsTranslationInput += FVector::RightVector; }
+			if (IsInputKeyDown(EKeys::J)) { RcsTranslationInput -= FVector::RightVector; }
+		}
+		RcsTranslationInput += VirtualRcsTranslation;
+	}
+	RcsTranslationInput = RcsTranslationInput.GetClampedToMaxSize(1.0);
+	const bool bRcsReady = Vessel->HasRcs() && Vessel->IsRcsEnabled()
+		&& Vessel->HasElectricalPower() && Vessel->CanOperateAfterDamage() && !Vessel->IsDocked();
+	const bool bRcsHeld = bRcsReady && !RcsTranslationInput.IsNearlyZero();
+
 	const bool bWantsManual = !FMath::IsNearlyZero(ThrottleAxis)
 		|| !FMath::IsNearlyZero(PitchAxis)
 		|| !FMath::IsNearlyZero(YawAxis)
-		|| !FMath::IsNearlyZero(RollAxis);
+		|| !FMath::IsNearlyZero(RollAxis)
+		|| bRcsHeld;
 	if (bWantsManual) { GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->TakeOverGuidance(*Vessel); }
+	Vessel->SetRcsTranslationInput(bRcsReady ? RcsTranslationInput : FVector::ZeroVector, true);
 	if (bWantsManual && Vessel->IsOnRails())
 	{
 		// Throttle/attitude input while coasting on rails means the pilot wants
@@ -8537,6 +8774,7 @@ void ACosmPlayerController::OnFlySpeedDown()
 
 void ACosmPlayerController::OnDebugHyperbola()
 {
+	if (!FSlateApplication::Get().GetModifierKeys().IsControlDown()) { return; }
 	CosmEscape();
 }
 
@@ -8553,11 +8791,13 @@ void ACosmPlayerController::OnDebugTransfer()
 
 void ACosmPlayerController::OnDebugTransferWarp()
 {
+	if (!FSlateApplication::Get().GetModifierKeys().IsControlDown()) { return; }
 	WarpToTransferWindow();
 }
 
 void ACosmPlayerController::OnDebugTransferExecute()
 {
+	if (!FSlateApplication::Get().GetModifierKeys().IsControlDown()) { return; }
 	ExecuteTransfer();
 }
 
@@ -8570,7 +8810,7 @@ void ACosmPlayerController::OnDebugReentry()
 		CosmWarpNode();
 		return;
 	}
-	if (Mods.IsControlDown() || Mods.IsAltDown())
+	if (!Mods.IsControlDown() || Mods.IsAltDown())
 	{
 		return;
 	}
@@ -8579,6 +8819,7 @@ void ACosmPlayerController::OnDebugReentry()
 
 void ACosmPlayerController::OnDebugNode()
 {
+	if (!FSlateApplication::Get().GetModifierKeys().IsControlDown()) { return; }
 	CreateManeuverNode();
 }
 
@@ -8604,21 +8845,25 @@ void ACosmPlayerController::OnDebugNodeExecute()
 
 void ACosmPlayerController::OnDebugNodeProgradePlus()
 {
+	if (!FSlateApplication::Get().GetModifierKeys().IsControlDown()) { return; }
 	AdjustManeuverNodeByStep(0, 1.0);
 }
 
 void ACosmPlayerController::OnDebugNodeProgradeMinus()
 {
+	if (!FSlateApplication::Get().GetModifierKeys().IsControlDown()) { return; }
 	AdjustManeuverNodeByStep(0, -1.0);
 }
 
 void ACosmPlayerController::OnDebugNodeNormalPlus()
 {
+	if (!FSlateApplication::Get().GetModifierKeys().IsControlDown()) { return; }
 	AdjustManeuverNodeByStep(1, 1.0);
 }
 
 void ACosmPlayerController::OnDebugNodeNormalMinus()
 {
+	if (!FSlateApplication::Get().GetModifierKeys().IsControlDown()) { return; }
 	AdjustManeuverNodeByStep(1, -1.0);
 }
 
@@ -10730,7 +10975,7 @@ void ACosmPlayerController::OnLandOnSurface()
 			{
 				GEngine->AddOnScreenDebugMessage(-1, 6.0f, FColor::Orange,
 					FString::Printf(
-						TEXT("LANDING BLOCKED: you are at %s, not %s.\nPress L again within 6 s to land at %s; [9] clears the route."),
+						TEXT("LANDING BLOCKED: you are at %s, not %s.\nPress G again within 6 s to land at %s; [9] clears the route."),
 						*Info.Name.ToString(), *IntendedName,
 						*Info.Name.ToString()));
 			}
