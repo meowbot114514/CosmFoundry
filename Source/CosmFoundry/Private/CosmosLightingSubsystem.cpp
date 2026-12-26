@@ -141,11 +141,7 @@ void UCosmosLightingSubsystem::Tick(float DeltaTime)
 	}
 
 	AccumSec += DeltaTime;
-	if (!bChangedBody && AccumSec < 0.1f)
-	{
-		return;
-	}
-	AccumSec = 0.0f;
+	const bool bFullUpdate = bChangedBody || AccumSec >= 0.1f;
 
 	FCosmLightingInput Input;
 	Input.ShipUniM = CameraUniM;
@@ -166,6 +162,18 @@ void UCosmosLightingSubsystem::Tick(float DeltaTime)
 		}
 	}
 	const FCosmLightingState State = CosmLighting::BuildState(Input);
+
+	if (!bFullUpdate)
+	{
+		// Every rendered frame: keep the directional sun/fill and sky-light
+		// modulation aligned with the ephemeris. During high time warp the sun
+		// direction can change fast enough that the 10 Hz look cadence left the
+		// star sphere, atmospheric sun disk and lit terrain visibly separated.
+		// The heavy atmosphere scattering / exposure look stays at 10 Hz below.
+		LightingRig->Apply(State);
+		return;
+	}
+	AccumSec = 0.0f;
 
 	if (!bHasLook)
 	{

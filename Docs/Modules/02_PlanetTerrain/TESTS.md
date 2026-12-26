@@ -27,6 +27,7 @@
 | PLAN-A18 | `PERF-007` / `PERF-008` 矩阵 | 固定 LOD 4/6；100/50/10 km 动态下降；均由 runner variants 执行 | PASS |
 | PLAN-A19 | `CosmFoundry.Flight.MapFocusAndPresentation` | 地图行星预览复用真实 `FarShell` 全球网格：激活时按地图缩放显示、关闭后恢复 `x1` 比例与真实位置；`TAB` 飞行器焦点与逃逸轨道 Tick | PASS（2026-12-26，`-Game`） |
 | PLAN-A20 | `CosmFoundry.Planetary.LunarMorphology` / `CosmFoundry.Planetary.PbrMaterial` | Dustmoon `LunarCrater`：简单/复杂坑 16 km 过渡、深度/缘高比随直径递减、平底/中央峰/阶地剖面、月海/高地场范围与双峰分布；PBR 母材质默认启用（`cosm.Planet.PbrMaterial=1`）加载/UV1–UV3 请求/自定义与缺失回退/cvar 0 回退到单面 `M_Cosm_Terrain_VertexColor` 契约 | PASS（2026-12-26，Editor 239/239、Rendered 10/10（默认 PBR=1）；见 [光照与月面验证](../../Verification/LIGHTING_AND_LUNAR_MORPHOLOGY_2026-12-26.md)） |
+| PLAN-A21 | `CosmFoundry.Rendered.SkyAudit` | 银河加法穹顶 90→190 km 平滑淡入（85–250 km 9 档截图）、太阳 1.6° HDR 圆盘/光晕与恒星光球视角同步、100000x 变速期间太阳/光照对齐（≤0.0022°）与白昼/夜间曝光 look（-2.10/-4.10） | PASS（2026-12-27，Editor 239/239、Baseline 29/29、Flight 67/67、Rendered 11/11；见 [天空与手动操控验证](../../Verification/SKY_AND_MANUAL_CONTROL_2026-12-27.md)） |
 
 ### PLAN-A01 细节
 

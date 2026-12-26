@@ -95,6 +95,11 @@ namespace CosmLighting
 	/** 1 = clear space view, 0 = inside the atmosphere column; shared with the sky dome. */
 	double AtmosphereSpaceVisibility(double AltitudeM, double AtmosphereTopM);
 
+	/** Apparent angular diameter of the sun disk (SkyAtmosphere sun + star sphere). */
+	inline constexpr double SunVisualDiameterDeg = 1.6;
+	/** HDR gain for the SkyAtmosphere sun disk (offsets the larger solid angle). */
+	inline constexpr float SunDiskBrightnessScale = 16.0f;
+
 	/**
 	 * Directional light travel direction for a surface whose frame has Z up.
 	 * SunDirectionTile points from the surface toward the star, so the light

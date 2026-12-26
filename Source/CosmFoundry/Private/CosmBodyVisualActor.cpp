@@ -1,11 +1,15 @@
 #include "CosmBodyVisualActor.h"
 
 #include "Components/SceneComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 
+#include "CosmLighting.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmPlanetVisual.h"
@@ -119,11 +123,24 @@ void ACosmBodyVisualActor::InitVisual(
 		StarTexture = CreateStarSurfaceTexture(1024, 512);
 		UMaterialInterface* StarBase = LoadObject<UMaterialInterface>(
 			nullptr,
-			TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial"));
+			TEXT("/Game/Cosm/Materials/Sky/M_Cosm_StarPhotosphere.M_Cosm_StarPhotosphere"));
+		const bool bHdrStar = StarBase != nullptr;
+		if (!StarBase)
+		{
+			StarBase = LoadObject<UMaterialInterface>(
+				nullptr,
+				TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial"));
+		}
 		if (StarBase && StarTexture)
 		{
 			StarMaterial = UMaterialInstanceDynamic::Create(StarBase, this);
 			StarMaterial->SetTextureParameterValue(TEXT("Texture"), StarTexture);
+			if (bHdrStar)
+			{
+				StarMaterial->SetVectorParameterValue(
+					TEXT("Tint"), FLinearColor(1.0f, 0.94f, 0.84f, 1.0f));
+				StarMaterial->SetScalarParameterValue(TEXT("Intensity"), 8.0f);
+			}
 			Sphere->SetMaterial(0, StarMaterial);
 		}
 		else if (UMaterialInterface* Material =
@@ -159,8 +176,12 @@ UTexture2D* ACosmBodyVisualActor::CreateStarSurfaceTexture(
 	Texture->LODGroup = TEXTUREGROUP_Skybox;
 	Texture->NeverStream = true;
 
-	const FLinearColor BaseColor = FLinearColor(Color) * FMath::Max(Brightness, 0.5f);
 	const FLinearColor Hot(1.0f, 0.93f, 0.78f, 1.0f);
+	// Pull the photosphere colour toward the white-hot sun core that the
+	// atmosphere sun disk renders; the HDR material turns this into a glowing
+	// disk instead of a saturated orange dot.
+	const FLinearColor BaseColor = FMath::Lerp(
+		FLinearColor::FromSRGBColor(Color), Hot, 0.55f) * FMath::Max(Brightness, 1.0f);
 	FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
 	void* Dest = Mip.BulkData.Lock(LOCK_READ_WRITE);
 	uint8* Bytes = static_cast<uint8*>(Dest);
@@ -240,5 +261,29 @@ void ACosmBodyVisualActor::UpdateLocation()
 	if (Orbit->GetBodyPosition(BodyHandle, BodyUniM))
 	{
 		SetActorLocation(Origin->ToWorldCm(BodyUniM));
+	}
+
+	if (bIsStar && Sphere)
+	{
+		// Keep the visible photosphere at the same apparent angular diameter as
+		// the SkyAtmosphere sun disk (and the directional light's LightSourceAngle)
+		// from any body, so the disk and its atmospheric glow stay one sun.
+		double RadiusM = VisualRadiusM;
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (PC->PlayerCameraManager)
+			{
+				const double DistanceCm = FVector::Dist(
+					PC->PlayerCameraManager->GetCameraLocation(), GetActorLocation());
+				const double RadiusCm = DistanceCm * FMath::Tan(FMath::DegreesToRadians(
+					CosmLighting::SunVisualDiameterDeg * 0.5));
+				if (RadiusCm > 1.0)
+				{
+					RadiusM = RadiusCm * 0.01;
+				}
+			}
+		}
+		// Local sphere radius is 50 cm: world radius (m) = 0.5 * actor scale.
+		SetActorScale3D(FVector(RadiusM * 2.0));
 	}
 }

@@ -1192,6 +1192,8 @@ protected:
 	/** Normalized altitude the currently applied sky/atmosphere blend was built for. */
 	double LastAtmosphereH = -1.0;
 	bool bLastAtmosphereAir = false;
+	/** Exposure bias of the last applied look; tracks day/night twilight changes. */
+	float LastAtmosphereExposureBias = 1.0e9f;
 	double LastSkyRecaptureHeight = -1.0;
 
 

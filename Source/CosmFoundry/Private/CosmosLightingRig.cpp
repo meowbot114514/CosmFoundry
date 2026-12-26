@@ -22,6 +22,12 @@ ACosmosLightingRig::ACosmosLightingRig()
 	// sun transmittance per pixel so lit terrain stays white at local noon
 	// instead of inheriting a horizon-red tint from the pole assumption.
 	SunLight->bPerPixelAtmosphereTransmittance = true;
+	// Enlarged artistic sun disk shared with the star visual sphere; the
+	// SkyAtmosphere forward-scattering halo around the disk carries the glow.
+	SunLight->SetLightSourceAngle(static_cast<float>(CosmLighting::SunVisualDiameterDeg));
+	SunLight->SetAtmosphereSunDiskColorScale(FLinearColor(
+		CosmLighting::SunDiskBrightnessScale, CosmLighting::SunDiskBrightnessScale,
+		CosmLighting::SunDiskBrightnessScale, 1.0f));
 	// The star is the authoritative key light; the night fill is deferred-only
 	// so the renderer does not warn about two forward-shading directionals.
 	SunLight->SetForwardShadingPriority(1);

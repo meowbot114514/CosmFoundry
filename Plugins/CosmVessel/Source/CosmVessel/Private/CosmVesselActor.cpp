@@ -4777,6 +4777,13 @@ void AVessel::InputCycleSas()
 namespace
 {
 	constexpr double CosmVesselSasSlewRateDegPerSec = 35.0;
+	// SAS-off release: a gentle rate damping (time constant ~0.17 s) that the
+	// inertia-sized reaction wheels can supply for every normal stick rate.
+	// The window is re-armed while the pilot holds attitude input and stays
+	// active until the hull settles or the window expires.
+	constexpr double CosmVesselSasOffReleaseDampingPerSec = 6.0;
+	constexpr double CosmVesselSasOffReleaseDampWindowSec = 2.0;
+	constexpr double CosmVesselSasOffRestRateRadPerSec = 1.0e-4;
 
 	/**
 	 * P1 synthetic authority. The legacy path could reach the full slew rate
@@ -4977,17 +4984,70 @@ void AVessel::UpdateEngineGimbal(double DeltaSeconds)
 	const bool bStabilizing = SasMode != ECosmVesselSasMode::Off
 		|| !AutomationCommand.GuidanceDirection.IsNearlyZero()
 		|| !AutomationCommand.AlignmentAxis.IsNearlyZero();
+	if (bPilotAttitude)
+	{
+		// Arm the SAS-off release-damping window for the moment the stick is let go.
+		SasOffReleaseDampTimeSec = CosmVesselSasOffReleaseDampWindowSec;
+	}
 	const bool bFueled = CosmCheats::bInfiniteFuel || GetCurrentStageFuelKg() > 0.0;
+	// LastAppliedThrustN is cleared at the top of IntegrateManualFlight before
+	// this call, so latch thrust intent from throttle/fuel/stage instead.
+	const bool bThrusting = Throttle > 0.01 && MaxThrustN > 0.0 && bFueled;
 	FVector Target = FVector::ZeroVector;
 	const double MaxTargetTan = FMath::Tan(FMath::Min(RangeRad, 1.4));
 	if (bFueled && CanOperateAfterDamage() && MaxThrustN > 0.0)
 	{
-		if (bPilotAttitude)
+		if (bThrusting)
 		{
-			// Existing stick axes: pitch (local Y) comes from tilting along +X,
-			// roll (local X) from tilting along +Y, and yaw (local Z) from a
-			// tangential nozzle deflection on off-axis engines. Centred engines
-			// physically have no roll authority; reaction wheels cover that axis.
+			// While the engine is producing thrust the nozzle is driven in closed
+			// loop from the same rate/torque demand the attitude controller tracks.
+			// The old open-loop stick->deflection mapping kept pushing at full
+			// deflection after the hull reached the commanded rate; the reaction
+			// wheels had to cancel that torque for the whole hold, wound up to
+			// saturation and could no longer stop the roll after release.
+			const FVector Omega = ManualBodyState.AngularVelocityLocalRadPerSec;
+			const double RateGainPerSec = 1.0
+				/ FMath::Max(DeltaSeconds, UE_DOUBLE_SMALL_NUMBER);
+			CosmAttitude::FCosmControlAuthority Unlimited;
+			Unlimited.MaxTorqueNm = FVector(1.0e18, 1.0e18, 1.0e18);
+			if (bPilotAttitude)
+			{
+				FVector RateCmd(
+					FMath::DegreesToRadians(30.0) * Roll,
+					FMath::DegreesToRadians(20.0) * Pitch,
+					FMath::DegreesToRadians(15.0) * Yaw);
+				if (CVarActuatorAuthority.GetValueOnGameThread() != 0 && CachedWheelMomentumNms > 0.0)
+				{
+					const double HoldableRate = CachedWheelMomentumNms
+						/ FMath::Max(InertiaDiagonalLocalKgM2.GetAbsMax(), 1.0);
+					RateCmd = RateCmd.GetClampedToMaxSize(
+						FMath::Min(FMath::DegreesToRadians(30.0), 0.5 * HoldableRate));
+				}
+				const FVector Desired = CosmAttitude::TorqueCommandTensor(
+					RateCmd, Omega, InertiaTensorLocalKgM2, Unlimited, RateGainPerSec, true);
+				Target = SolveEngineThrustTorqueDeflectionLocal(Desired);
+			}
+			else if (bStabilizing)
+			{
+				// Automated attitude hold trims the thrust line through the wet
+				// centre of mass so reaction wheels do not wind up cancelling a
+				// standing thrust offset for the whole burn.
+				Target = ComputeEngineTrimDeflectionLocal();
+			}
+			else if (SasOffReleaseDampTimeSec > 0.0
+				&& Omega.SizeSquared() > FMath::Square(CosmVesselSasOffRestRateRadPerSec))
+			{
+				// SAS off after releasing the stick: use the gimbal to damp the
+				// residual roll too, not just the reaction wheels. This still
+				// stops the spin while burning even when the wheels are saturated.
+				const FVector DampingTorque = InertiaTensorLocalKgM2.Multiply(
+					Omega * -CosmVesselSasOffReleaseDampingPerSec);
+				Target = SolveEngineThrustTorqueDeflectionLocal(DampingTorque);
+			}
+		}
+		else if (bPilotAttitude)
+		{
+			// Not thrusting: keep the open-loop stick->nozzle mapping as visual feedback.
 			Target = FVector(-Pitch, Roll, Yaw);
 			if (Target.SizeSquared() > 1.0)
 			{
@@ -5000,7 +5060,7 @@ void AVessel::UpdateEngineGimbal(double DeltaSeconds)
 			// Automated attitude hold trims the thrust line through the wet
 			// centre of mass so reaction wheels do not wind up cancelling a
 			// standing thrust offset for the whole burn.
-			Target = ComputeEngineTrimDeflectionLocal().GetClampedToMaxSize(MaxTargetTan);
+			Target = ComputeEngineTrimDeflectionLocal();
 		}
 	}
 	FVector Delta = Target - EngineGimbalDeflectionRad;
@@ -5045,6 +5105,11 @@ FVector AVessel::ComputeEngineThrustDirectionLocal(
 
 FVector AVessel::ComputeEngineTrimDeflectionLocal() const
 {
+	return SolveEngineThrustTorqueDeflectionLocal(FVector::ZeroVector);
+}
+
+FVector AVessel::SolveEngineThrustTorqueDeflectionLocal(const FVector& DesiredThrustTorqueNm) const
+{
 	if (!VesselDefinition || MaxThrustN <= 0.0 || CachedGimbalRangeRad <= 0.0)
 	{
 		return FVector::ZeroVector;
@@ -5055,9 +5120,11 @@ FVector AVessel::ComputeEngineTrimDeflectionLocal() const
 		return FVector::ZeroVector;
 	}
 	// Linearized thrust torque about the wet centre: tau(T) = Tau0 + J * T,
-	// where T is the tangent deflection (X/Y lateral, Z tangential yaw). Solve
-	// J * T = -Tau0 in the least-squares sense so a single centred engine
-	// simply leaves yaw at zero while off-axis clusters also get yaw trim.
+	// where T is the tangent deflection (X/Y lateral, Z tangential yaw), and
+	// everything is normalized by the current thrust so trim (desired = 0) is
+	// independent of throttle while rate/torque tracking scales correctly.
+	const double ThrustRef = FMath::Max(
+		MaxThrustN * FMath::Clamp(Throttle, 0.0, 1.0), 1.0);
 	FVector Tau0 = FVector::ZeroVector;
 	FVector C0 = FVector::ZeroVector;
 	FVector C1 = FVector::ZeroVector;
@@ -5087,6 +5154,7 @@ FVector AVessel::ComputeEngineTrimDeflectionLocal() const
 		}
 	}
 	auto Dot = [](const FVector& A, const FVector& B) { return A.X * B.X + A.Y * B.Y + A.Z * B.Z; };
+	const FVector Residual = DesiredThrustTorqueNm / ThrustRef - Tau0;
 	const double Eps = 1.0e-9 * (Dot(C0, C0) + Dot(C1, C1) + Dot(C2, C2) + 1.0);
 	const double M00 = Dot(C0, C0) + Eps;
 	const double M11 = Dot(C1, C1) + Eps;
@@ -5094,7 +5162,7 @@ FVector AVessel::ComputeEngineTrimDeflectionLocal() const
 	const double M01 = Dot(C0, C1);
 	const double M02 = Dot(C0, C2);
 	const double M12 = Dot(C1, C2);
-	const FVector B = -FVector(Dot(C0, Tau0), Dot(C1, Tau0), Dot(C2, Tau0));
+	const FVector B(Dot(C0, Residual), Dot(C1, Residual), Dot(C2, Residual));
 	const double Det = M00 * (M11 * M22 - M12 * M12)
 		- M01 * (M01 * M22 - M12 * M02)
 		+ M02 * (M01 * M12 - M11 * M02);
@@ -5110,7 +5178,8 @@ FVector AVessel::ComputeEngineTrimDeflectionLocal() const
 			+ M02 * (M01 * B.Z - B.Y * M02)) * Inv,
 		(M00 * (M11 * B.Z - B.Y * M12) - M01 * (M01 * B.Z - B.Y * M02)
 			+ B.X * (M01 * M12 - M11 * M02)) * Inv);
-	return Solution.ContainsNaN() ? FVector::ZeroVector : Solution;
+	return Solution.ContainsNaN() ? FVector::ZeroVector
+		: Solution.GetClampedToMaxSize(MaxTanAll);
 }
 
 FVector AVessel::GetEngineNozzleDirectionLocal(int32 PartIndex) const
@@ -5235,9 +5304,35 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 
 	FCosmVesselAttitudeDemand Demand;
 	const bool bSasDemand = BuildAttitudeDemand(DeltaSeconds, Demand);
+	// SAS off: holding the stick is a rate command; releasing it must command
+	// zero rate so the residual spin is damped out instead of coasting until
+	// the pilot taps the opposite key. The damping window is armed only while
+	// the pilot is steering, so an uncommanded physical torque (e.g. an offset
+	// engine with SAS off) still turns the craft instead of being cancelled.
+	if (bPilotAttitude)
+	{
+		SasOffReleaseDampTimeSec = CosmVesselSasOffReleaseDampWindowSec;
+	}
+	else
+	{
+		SasOffReleaseDampTimeSec = FMath::Max(0.0, SasOffReleaseDampTimeSec - DeltaSeconds);
+	}
+	bool bSasOffReleaseDamp = false;
 	if (!bSasDemand && !bPilotAttitude)
 	{
-		return;
+		if (SasOffReleaseDampTimeSec <= 0.0 || bLandedSleep)
+		{
+			return;
+		}
+		const bool bAboveRest = ManualBodyState.AngularVelocityLocalRadPerSec.SizeSquared()
+			> FMath::Square(CosmVesselSasOffRestRateRadPerSec);
+		if (!bAboveRest)
+		{
+			// Settled: disarm so later uncommanded torques are not fought either.
+			SasOffReleaseDampTimeSec = 0.0;
+			return;
+		}
+		bSasOffReleaseDamp = true;
 	}
 
 	const bool bStrictActuators = CVarActuatorAuthority.GetValueOnGameThread() != 0;
@@ -5258,6 +5353,7 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 	}
 	FQuat Error = FQuat::Identity;
 	FVector RateCmd = FVector::ZeroVector;
+	double RateGainPerSec = 1.0 / FMath::Max(DeltaSeconds, UE_DOUBLE_SMALL_NUMBER);
 	if (bPilotAttitude)
 	{
 		// Stick axes match the former FRotator delta exactly: X = roll,
@@ -5271,6 +5367,14 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 		{
 			RateCmd = RateCmd.GetClampedToMaxSize(MaxRateRadPerSec);
 		}
+	}
+	else if (bSasOffReleaseDamp)
+	{
+		// Rate command 0 with a bounded gain: reaction wheels sized for 6 rad/s^2
+		// arrest the normal stick rates (<=30 deg/s), and the engine gimbal adds
+		// damping while thrusting, so letting go of a key stops the roll cleanly.
+		RateCmd = FVector::ZeroVector;
+		RateGainPerSec = CosmVesselSasOffReleaseDampingPerSec;
 	}
 	else
 	{
@@ -5306,7 +5410,7 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 	Unlimited.MaxTorqueNm = FVector(1.0e18, 1.0e18, 1.0e18);
 	const FVector RequestedTotal = CosmAttitude::TorqueCommandTensor(
 		RateCmd, ManualBodyState.AngularVelocityLocalRadPerSec,
-		InertiaTensorLocalKgM2, Unlimited, 1.0 / DeltaSeconds, true);
+		InertiaTensorLocalKgM2, Unlimited, RateGainPerSec, true);
 	const FVector RequestedResidual = RequestedTotal - ThrustTorqueLocalNm;
 
 	FVector WheelTorque = FVector::ZeroVector;

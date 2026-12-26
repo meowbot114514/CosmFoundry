@@ -1,11 +1,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CosmGameplayScenario.h"
+#include "CosmBodyVisualActor.h"
 #include "CosmBodyRotation.h"
 #include "CosmContact.h"
+#include "Components/DirectionalLightComponent.h"
 #include "CosmObserverPawn.h"
 #include "CosmosLightingRig.h"
 #include "Components/SkyLightComponent.h"
+#include "Engine/PostProcessVolume.h"
 #include "Camera/CameraComponent.h"
 #include "CosmPlanetShellComponent.h"
 #include "CosmGlobalSurfaceMap.h"
@@ -48,6 +51,37 @@ namespace
 		TOptional<FVector> ImpactContactStateMps;
 		int32 ContactEvents = 0;
 		double ImpactSettleStartSec = -1.0;
+	};
+
+	struct FCosmSkyAuditState
+	{
+		bool bInitialized = false;
+		int32 Phase = 0;
+		int32 AltIndex = 0;
+		bool bAltPlaced = false;
+		bool bWarpStarted = false;
+		double EpochSec = 0.0;
+		double WarpStartUniverseSec = 0.0;
+		double WarpEndUniverseSec = 0.0;
+		double DatumRadiusM = 0.0;
+		double SurfaceRadiusM = 0.0;
+		double MaxWarpLightVsUniDeg = 0.0;
+		double MaxWarpVisualVsLightDeg = 0.0;
+		int32 WarpSamples = 0;
+		FCosmBodyInfo Body;
+		FVector Site = FVector::ForwardVector;
+	};
+	struct FCosmSunAuditSample
+	{
+		double LightVsUniDeg = -1.0;
+		double VisualVsLightDeg = -1.0;
+		double VisualVsUniDeg = -1.0;
+		double SunElevDeg = 0.0;
+		float SourceAngleDeg = 0.0f;
+		FLinearColor DiskScale = FLinearColor::Black;
+		double AltKm = 0.0;
+		double StarDistKm = 0.0;
+		float ExposureBias = 0.0f;
 	};
 
 	void ObserveGearContact(AVessel& Ship, const TSharedRef<FLandingScenarioState>& Data)
@@ -443,6 +477,305 @@ bool FCosmSurfaceAudit::RunTest(const FString& Parameters)
 		Rig->Destroy();
 		return true;
 	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSkyAudit, "CosmFoundry.Rendered.SkyAudit", GameplayFlags)
+bool FCosmSkyAudit::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender()) { return true; }
+	auto Data = MakeShared<FLandingScenarioState>();
+	auto State = MakeShared<FCosmSkyAuditState>();
+	auto* Scenario = new FGameplayScenario(*this);
+
+	auto SampleSun = [State](ACosmPlayerController& PC) -> FCosmSunAuditSample
+	{
+		FCosmSunAuditSample Sample;
+		UWorld* World = PC.GetWorld();
+		ACosmosLightingRig* Rig = nullptr;
+		for (TActorIterator<ACosmosLightingRig> It(World); It; ++It) { Rig = *It; break; }
+		UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+		UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+		const FVector CamLoc = PC.PlayerCameraManager->GetCameraLocation();
+		const FVector CamUni = Origin->ToUniverseM(CamLoc);
+		FCosmBodyInfo Info;
+		Orbit->GetBodyInfo(State->Body.Handle, Info);
+		const FVector ToStarUni = (FVector::ZeroVector - CamUni).GetSafeNormal();
+		const FVector UpUni = (CamUni - Info.UniPosM).GetSafeNormal();
+		Sample.SunElevDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(ToStarUni | UpUni, -1.0, 1.0)));
+		Sample.AltKm = ((CamUni - Info.UniPosM).Size() - Info.SurfaceRadiusM) / 1000.0;
+		for (TActorIterator<ACosmBodyVisualActor> It(World); It; ++It)
+		{
+			Sample.StarDistKm = FVector::Dist(CamLoc, It->GetActorLocation()) * 1.0e-5;
+			const FVector ToStarVisual = (It->GetActorLocation() - CamLoc).GetSafeNormal();
+			if (Rig && Rig->GetSunLight())
+			{
+				const FVector LightToSun = -Rig->GetSunLight()->GetForwardVector();
+				Sample.VisualVsLightDeg = FMath::RadiansToDegrees(
+					FMath::Acos(FMath::Clamp(ToStarVisual | LightToSun, -1.0, 1.0)));
+			}
+			Sample.VisualVsUniDeg = FMath::RadiansToDegrees(
+				FMath::Acos(FMath::Clamp(ToStarVisual | ToStarUni, -1.0, 1.0)));
+			break;
+		}
+		if (Rig && Rig->GetSunLight())
+		{
+			Sample.LightVsUniDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
+				(-Rig->GetSunLight()->GetForwardVector()) | ToStarUni, -1.0, 1.0)));
+			Sample.SourceAngleDeg = Rig->GetSunLight()->LightSourceAngle;
+			Sample.DiskScale = Rig->GetSunLight()->AtmosphereSunDiskColorScale;
+		}
+		for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("CosmOwned")) && It->bUnbound)
+			{
+				Sample.ExposureBias = It->Settings.AutoExposureBias;
+				break;
+			}
+		}
+		return Sample;
+	};
+	auto LogSunAlignment = [this, SampleSun](ACosmPlayerController& PC, const FString& Tag)
+	{
+		const FCosmSunAuditSample S = SampleSun(PC);
+		AddInfo(FString::Printf(
+			TEXT("SkyAudit %s alt=%.1fkm sunElev=%.2fdeg bias=%.2f starDist=%.0fkm lightVsUni=%.4f visualVsLight=%.4f visualVsUni=%.4f sourceAngle=%.3f disk=(%.2f,%.2f,%.2f)"),
+			*Tag, S.AltKm, S.SunElevDeg, S.ExposureBias, S.StarDistKm, S.LightVsUniDeg, S.VisualVsLightDeg, S.VisualVsUniDeg,
+			S.SourceAngleDeg, S.DiskScale.R, S.DiskScale.G, S.DiskScale.B));
+	};
+
+	auto AimObserver = [State](ACosmPlayerController& PC, double RadiusM, const FVector& ForwardLocal)
+	{
+		auto* Viewer = CastChecked<ACosmObserverPawn>(PC.GetPawn());
+		const FQuat Orientation = FRotationMatrix::MakeFromXZ(
+			ForwardLocal.GetSafeNormal(), State->Site).ToQuat();
+		Viewer->InitializeAt(State->Body.Handle, State->Site, RadiusM, Orientation, Viewer->GetReturnPawn());
+	};
+	auto SunLocalNow = [State](ACosmPlayerController& PC)
+	{
+		auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), State->Body.Handle);
+		UCosmOriginSubsystem* Origin = PC.GetWorld()->GetSubsystem<UCosmOriginSubsystem>();
+		const FVector CamUni = Origin->ToUniverseM(PC.PlayerCameraManager->GetCameraLocation());
+		return Planet->GetActorQuat().UnrotateVector((-CamUni).GetSafeNormal());
+	};
+	auto HorizontalTowardSun = [State](const FVector& SunLocal)
+	{
+		const FVector Tangent = (SunLocal - State->Site * (SunLocal | State->Site)).GetSafeNormal();
+		if (Tangent.IsNearlyZero()) { return FVector::ForwardVector; }
+		return (Tangent * FMath::Cos(FMath::DegreesToRadians(12.0))
+			+ State->Site * FMath::Sin(FMath::DegreesToRadians(12.0))).GetSafeNormal();
+	};
+	static constexpr double Heights[] = {85000.0, 95000.0, 99000.0, 101000.0, 105000.0, 120000.0, 150000.0, 185000.0, 250000.0};
+
+	Scenario->AddStep(TEXT("sample the sun and sky from surface through high warp"), [this, Data, State, LogSunAlignment, SampleSun, AimObserver, SunLocalNow, HorizontalTowardSun](ACosmPlayerController& PC)
+	{
+		UWorld* World = PC.GetWorld();
+		UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+		const double Now = World->GetRealTimeSeconds();
+		if (!State->bInitialized)
+		{
+			if (!SetUpDescent(*this, PC, HomeBodyName, 3000, 0, FVector::ZeroVector, *Data)) { return true; }
+			auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, Data->Body.Handle);
+			if (!TestNotNull(TEXT("Planet"), Planet)) { return true; }
+			const FVector Sun = Planet->GetActorQuat().UnrotateVector(-Data->Body.UniPosM.GetSafeNormal());
+			double Best = -10.0;
+			for (int32 I = 0; I < 8192; ++I)
+			{
+				const FVector D = FVector(FMath::Cos(I * 2.4), FMath::Sin(I * 2.4), I / 2048.0 - 2.0).GetSafeNormal();
+				const double Elev = D | Sun;
+				const double Score = -FMath::Abs(Elev - 0.68);
+				if (Score > Best) { Best = Score; State->Site = D; }
+			}
+			if (!TestTrue(TEXT("Sunlit surface site"), Best > -0.5)) { return true; }
+			State->Body = Data->Body;
+			State->DatumRadiusM = Planet->GetRadiusMeters();
+			State->SurfaceRadiusM = State->DatumRadiusM + Planet->GetHeightAtDirMeters(State->Site);
+			IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, World);
+			const FVector SunLocal = Planet->GetActorQuat().UnrotateVector(-State->Body.UniPosM.GetSafeNormal());
+			AimObserver(PC, State->SurfaceRadiusM + 90.0, SunLocal);
+			State->EpochSec = Now;
+			State->Phase = 0;
+			State->bInitialized = true;
+			return false;
+		}
+
+		if (State->Phase >= 100)
+		{
+			// Screenshot requests flush over the next rendered frame; keep the
+			// camera still briefly so temporal AA does not smear the capture, then
+			// fall through into the next phase's entry action.
+			if (Now - State->EpochSec < 0.35) { return false; }
+			State->Phase -= 100;
+		}
+		if (State->Phase == 0)
+		{
+			if (Now - State->EpochSec < 2.5) { return false; }
+			FScreenshotRequest::RequestScreenshot(FString(TEXT("Sky_SurfaceSun")), false, false);
+			LogSunAlignment(PC, TEXT("surface-sun"));
+			State->EpochSec = Now;
+			State->Phase = 101;
+			return false;
+		}
+		if (State->Phase == 1)
+		{
+			AimObserver(PC, State->SurfaceRadiusM + 90.0, HorizontalTowardSun(SunLocalNow(PC)));
+			State->EpochSec = Now;
+			State->Phase = 2;
+			return false;
+		}
+		if (State->Phase == 2)
+		{
+			if (Now - State->EpochSec < 2.2) { return false; }
+			FScreenshotRequest::RequestScreenshot(FString(TEXT("Sky_SurfaceHorizon")), false, false);
+			LogSunAlignment(PC, TEXT("surface-horizon"));
+			State->AltIndex = 0;
+			State->bAltPlaced = false;
+			State->EpochSec = Now;
+			State->Phase = 103;
+			return false;
+		}
+		if (State->Phase == 3)
+		{
+			if (State->AltIndex >= int32(UE_ARRAY_COUNT(Heights)))
+			{
+				AimObserver(PC, State->SurfaceRadiusM + 90.0, SunLocalNow(PC));
+				State->EpochSec = Now;
+				State->Phase = 4;
+				return false;
+			}
+			if (!State->bAltPlaced)
+			{
+				AimObserver(PC, State->DatumRadiusM + Heights[State->AltIndex], HorizontalTowardSun(SunLocalNow(PC)));
+				State->bAltPlaced = true;
+				State->EpochSec = Now;
+				return false;
+			}
+			if (Now - State->EpochSec < 1.6) { return false; }
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Sky_Alt%05d"), int32(Heights[State->AltIndex])), false, false);
+			LogSunAlignment(PC, FString::Printf(TEXT("alt%05d"), int32(Heights[State->AltIndex])));
+			++State->AltIndex;
+			State->bAltPlaced = false;
+			State->EpochSec = Now;
+			State->Phase = 103;
+			return false;
+		}
+		if (State->Phase == 4)
+		{
+			if (Now - State->EpochSec < 2.4) { return false; }
+			FScreenshotRequest::RequestScreenshot(FString(TEXT("Sky_SunBeforeWarp")), false, false);
+			LogSunAlignment(PC, TEXT("surface-sun-before-warp"));
+			State->WarpStartUniverseSec = Time->GetUniverseTime();
+			State->EpochSec = Now;
+			State->Phase = 105;
+			return false;
+		}
+		if (State->Phase == 5)
+		{
+			if (!State->bWarpStarted)
+			{
+				Time->SetWarpIndex(8);
+				State->bWarpStarted = true;
+				State->EpochSec = Now;
+				return false;
+			}
+			const FCosmSunAuditSample WarpSample = SampleSun(PC);
+			State->MaxWarpLightVsUniDeg = FMath::Max(State->MaxWarpLightVsUniDeg, WarpSample.LightVsUniDeg);
+			State->MaxWarpVisualVsLightDeg = FMath::Max(State->MaxWarpVisualVsLightDeg, WarpSample.VisualVsLightDeg);
+			++State->WarpSamples;
+			const double WarpElapsed = Now - State->EpochSec;
+			if (WarpElapsed < 2.2 || (WarpSample.SunElevDeg < 25.0 && WarpElapsed < 4.5))
+			{
+				return false;
+			}
+			AddInfo(FString::Printf(TEXT("SkyAudit warp-samples=%d maxLightVsUni=%.4f maxVisualVsLight=%.4f endSunElev=%.2f"),
+				State->WarpSamples, State->MaxWarpLightVsUniDeg, State->MaxWarpVisualVsLightDeg, WarpSample.SunElevDeg));
+			Time->SetWarpIndex(0);
+			State->EpochSec = Now;
+			State->Phase = 6;
+			return false;
+		}
+		if (State->Phase == 6)
+		{
+			if (Now - State->EpochSec < 0.6) { return false; }
+			State->WarpEndUniverseSec = Time->GetUniverseTime();
+			AimObserver(PC, State->SurfaceRadiusM + 90.0, SunLocalNow(PC));
+			State->EpochSec = Now;
+			State->Phase = 7;
+			return false;
+		}
+		if (State->Phase == 7)
+		{
+			if (Now - State->EpochSec < 2.2) { return false; }
+			FScreenshotRequest::RequestScreenshot(FString(TEXT("Sky_SunAfterWarp")), false, false);
+			LogSunAlignment(PC, FString::Printf(TEXT("after-warp-%.0fs"), State->WarpEndUniverseSec - State->WarpStartUniverseSec));
+			State->EpochSec = Now;
+			State->Phase = 108;
+			return false;
+		}
+		if (State->Phase == 8)
+		{
+			AimObserver(PC, State->SurfaceRadiusM + 90.0, HorizontalTowardSun(SunLocalNow(PC)));
+			State->EpochSec = Now;
+			State->Phase = 9;
+			return false;
+		}
+		if (State->Phase == 9)
+		{
+			if (Now - State->EpochSec < 2.4) { return false; }
+			FScreenshotRequest::RequestScreenshot(FString(TEXT("Sky_HorizonAfterWarp")), false, false);
+			LogSunAlignment(PC, TEXT("horizon-after-warp"));
+			State->EpochSec = Now;
+			State->Phase = 10;
+			return false;
+		}
+		if (State->Phase == 10)
+		{
+			if (Now - State->EpochSec < 0.5) { return false; }
+			State->bWarpStarted = false;
+			State->EpochSec = Now;
+			State->Phase = 11;
+			return false;
+		}
+		if (State->Phase == 11)
+		{
+			if (!State->bWarpStarted)
+			{
+				Time->SetWarpIndex(8);
+				State->bWarpStarted = true;
+				State->EpochSec = Now;
+				return false;
+			}
+			const FCosmSunAuditSample NightSample = SampleSun(PC);
+			const double WarpElapsed = Now - State->EpochSec;
+			if (WarpElapsed < 0.4 || (NightSample.SunElevDeg > -20.0 && WarpElapsed < 3.0))
+			{
+				return false;
+			}
+			Time->SetWarpIndex(0);
+			State->EpochSec = Now;
+			State->Phase = 12;
+			return false;
+		}
+		if (State->Phase == 12)
+		{
+			if (Now - State->EpochSec < 1.4) { return false; }
+			AimObserver(PC, State->SurfaceRadiusM + 90.0, HorizontalTowardSun(SunLocalNow(PC)));
+			State->EpochSec = Now;
+			State->Phase = 13;
+			return false;
+		}
+		if (State->Phase == 13)
+		{
+			if (Now - State->EpochSec < 2.4) { return false; }
+			FScreenshotRequest::RequestScreenshot(FString(TEXT("Sky_NightAfterWarp")), false, false);
+			LogSunAlignment(PC, TEXT("night-after-warp"));
+			State->EpochSec = Now;
+			State->Phase = 14;
+			return false;
+		}
+		return Now - State->EpochSec >= 0.6;
+	}, 90.0);
 	AddCommand(Scenario);
 	return true;
 }

@@ -398,6 +398,12 @@ CosmFoundry.Attitude.SettleWithoutOvershoot
 - 持续平移输入 `SetRcsTranslationInput(LocalTranslation, bBalance)` 在本地轴限幅 1，首次激活时退出 rails/时间加速；`IntegrateRcs` 优先处理持续输入（不扣脉冲计时），按供电/燃料/损伤/对接门控与湿质心平衡分配喷口并记入力台账；非玩家控制时清除输入。
 - 近地 Chaos 路径 `TickChaosSurface` 在发动机后调用同一 `IntegrateRcs`，按 `LastRcsStepFraction × JetFractions` 用 `AddForceAtWorldCm` 在每个喷口安装点施加力，获得与解析路径一致的平移和配平力矩。验证见 [RCS 操作方案验证](../../Verification/RCS_CONTROLS_2026-12-25.md)。
 
+### 手动滚转与摆角闭环（2026-12-27 已完成）
+
+- **问题**：旧 `UpdateEngineGimbal` 在摇杆输入时开环输出满偏角，`StepAttitudeControl` 又同时用反作用轮维持指令角速率；到达指令角速率后喷口仍满偏，持续产生推力力矩（演示火箭约 408 kN·m，反作用轮容量 ≈ 416 kN·m·s，约 1 s 饱和）。长按后释放，反作用轮无自由力矩可用，只能按反向键用摆角抵消残余滚转。SAS 关闭时无输入早退，`§6.5` 设计的“松杆 ω_cmd=0 阻尼停止”未实现。
+- **修复**：`StepAttitudeControl` 在 SAS 关闭、无摇杆输入、`ω > 1e-4 rad/s` 且松杆阻尼窗口（`SasOffReleaseDampTimeSec`，2 s，只在摇杆输入期间武装）未过期时按 `RateCmd=0`、6/s 增益走执行器阻尼，角速度低于静止阈值后清空窗口，避免把 SAS 关且无操控时的自然偏置推力力矩（`Baseline.PartMassAndThrust`）也抵消；`UpdateEngineGimbal` 在推力中（`Throttle>0.01 && MaxThrustN>0 && 有燃料`）改用 `SolveEngineThrustTorqueDeflectionLocal(DesiredTorque)`：以线性化模型 `tau(T) = Tau0 + J·T`（按 `MaxThrustN·Throttle` 归一化，含质心配平 `Tau0`）求解摆角——摇杆输入时取与 `StepAttitudeControl` 相同的速率指令与惯量张量，SAS/制导时 `Desired=0`（等价配平），SAS 关闭且推力中无输入时用 `-I·6·ω` 参与残余滚转阻尼；无推力时保留原摇杆→喷口开环视觉映射。`ComputeEngineTrimDeflectionLocal()` 现为 `SolveEngineThrustTorqueDeflectionLocal(0)` 的包装。
+- **验证**：`CosmFoundry.Flight.ManualReleaseDampsSpin`（SAS 关与 SAS Stability 各点火长按 `A` 4 s，释放 1.5 s 后 `|ω|` 分别为 0.00010 / 0.00000 rad/s，摆角回中）、`CosmFoundry.Flight.VectorEngineWheel` 通过。详见 [SKY_AND_MANUAL_CONTROL_2026-12-27](../Verification/SKY_AND_MANUAL_CONTROL_2026-12-27.md)。
+
 ### 后续待办
 
 1. 摆角/CMG 高阶分配（摆角力矩闭环响应、RCS 零净力最小二乘）与 HUD 权限条。

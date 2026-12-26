@@ -72,9 +72,10 @@ private:
 	bool bSkyInitialized = false;
 	bool bMapDimmed = false;
 	float LastGalaxyAmbientIntensity = -1.0f;
-	bool bDomeVisible = true;
+	float LastDomeBrightness = -1.0f;
+	bool bDomeVisible = false;
 	bool bHasBrightnessParam = false;
 
-	/** Last atmosphere test result, used to avoid per-frame visibility churn. */
+	/** Last atmosphere test result, kept for diagnostics. */
 	float AtmosphereOpacity = 1.0f;
 };

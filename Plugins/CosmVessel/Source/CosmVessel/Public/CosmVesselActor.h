@@ -776,6 +776,8 @@ protected:
 	FVector ComputeEngineThrustDirectionLocal(double EngineRangeRad, const FVector& MountLocalM) const;
 	/** Deflection tangent that aligns the active engine thrust line through the wet centre of mass. */
 	FVector ComputeEngineTrimDeflectionLocal() const;
+	/** Deflection tangent that makes the active engine thrust produce DesiredThrustTorqueNm about the wet centre. */
+	FVector SolveEngineThrustTorqueDeflectionLocal(const FVector& DesiredThrustTorqueNm) const;
 	/** Apply gimbal tilt to small-craft engine part visuals. */
 	void UpdateEngineVisuals();
 	/** P1 torque path: turn SAS/pilot demand into actuator torque for this substep. */
@@ -942,6 +944,8 @@ protected:
 	FVector LastRateCommandLocalRad = FVector::ZeroVector;
 	/** Engine nozzle command: X/Y lateral tilt, Z tangential roll (radians). */
 	FVector EngineGimbalDeflectionRad = FVector::ZeroVector;
+	/** SAS-off release damping window: armed while the pilot holds attitude input. */
+	double SasOffReleaseDampTimeSec = 0.0;
 	double CachedGimbalRangeRad = 0.0;
 	double CachedGimbalRateRadPerSec = 0.0;
 	double CachedWheelTorqueNm = 0.0;

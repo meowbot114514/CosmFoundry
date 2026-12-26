@@ -137,4 +137,132 @@ bool FCosmVesselVectorWheelTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmVesselManualReleaseDampTest, "CosmFoundry.Flight.ManualReleaseDampsSpin", GameplayFlags)
+
+bool FCosmVesselManualReleaseDampTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FState
+	{
+		bool bInitialized = false;
+		int32 Phase = 0;
+		double StartSec = 0.0;
+		double PhaseStartSec = 0.0;
+		double PeakRollRate = 0.0;
+		double ReleaseRate = 0.0;
+		double SasOffAfterRate = 0.0;
+		double SasReleaseRate = 0.0;
+		double SasAfterRate = 0.0;
+	};
+	const TSharedRef<FState> State = MakeShared<FState>();
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("roll through a burn then release with SAS off"),
+		[this, State](ACosmPlayerController& Controller) -> bool
+	{
+		UWorld& World = *Controller.GetWorld();
+		AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+		if (!TestNotNull(TEXT("Player vessel"), Ship))
+		{
+			return true;
+		}
+		if (!State->bInitialized)
+		{
+			UCosmOrbitSubsystem* Orbit = World.GetSubsystem<UCosmOrbitSubsystem>();
+			UCosmOriginSubsystem* Origin = World.GetSubsystem<UCosmOriginSubsystem>();
+			FCosmBodyInfo Home;
+			if (!TestTrue(TEXT("Orbit, origin and home body"), Orbit && Origin
+				&& GetHomeBody(*this, World, Home)))
+			{
+				return true;
+			}
+			Ship->CutThrottle();
+			Ship->StopRcs();
+			Ship->SetSasMode(0);
+			Ship->SetAutomationCommand({});
+			Ship->SetLandedSleep(false);
+			if (!Ship->IsManualControlOverride())
+			{
+				Ship->ToggleManual();
+			}
+			const double RadiusM = Home.SurfaceRadiusM
+				+ FMath::Max(Home.AtmosphereTopM + 60000.0, 120000.0);
+			const double CircularSpeed = FMath::Sqrt(Home.GM / RadiusM);
+			Ship->SetBodyRelativeState(Home.Handle, FVector(RadiusM, 0.0, 0.0),
+				FVector(0.0, CircularSpeed, 0.0));
+			Ship->SetActorRotation(FQuat::Identity);
+			Ship->SetVirtualAttitude(0.0f, 0.0f, 0.0f);
+			Origin->SetFocusActor(Ship);
+			State->StartSec = Ship->GetStateUniverseTimeSec();
+			State->PhaseStartSec = State->StartSec;
+			State->Phase = 0;
+			State->bInitialized = true;
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.0f));
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::A, IE_Pressed, 1.0f));
+			return false;
+		}
+		const double Elapsed = Ship->GetStateUniverseTimeSec() - State->StartSec;
+		if (State->Phase == 0 || State->Phase == 2)
+		{
+			State->PeakRollRate = FMath::Max(State->PeakRollRate,
+				FMath::Abs(Ship->GetAngularVelocityLocalRad().X));
+			// Long hold: with the closed-loop gimbal the wheels no longer
+			// saturate while the stick is held at the commanded rate.
+			if (Elapsed - State->PhaseStartSec < 4.0)
+			{
+				return false;
+			}
+			if (State->Phase == 0)
+			{
+				State->ReleaseRate = Ship->GetAngularVelocityLocalRad().X;
+			}
+			else
+			{
+				State->SasReleaseRate = Ship->GetAngularVelocityLocalRad().X;
+			}
+			TestTrue(TEXT("Engine burn under held roll spins the hull about local X"),
+				(State->Phase == 0 ? State->ReleaseRate : State->SasReleaseRate)
+					> FMath::DegreesToRadians(8.0));
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::A, IE_Released, 0.0f));
+			State->Phase += 1;
+			State->PhaseStartSec = Elapsed;
+			return false;
+		}
+		if (Elapsed - State->PhaseStartSec < 1.5)
+		{
+			return false;
+		}
+		const FVector Rate = Ship->GetAngularVelocityLocalRad();
+		const FVector Deflection = Ship->GetEngineGimbalDeflectionRad();
+		if (State->Phase == 1)
+		{
+			State->SasOffAfterRate = Rate.Size();
+			TestTrue(TEXT("SAS-off release damps the roll instead of coasting"),
+				State->SasOffAfterRate < 0.02);
+			TestTrue(TEXT("Residual roll after SAS-off release is near zero"),
+				FMath::Abs(Rate.X) < 0.01);
+			TestTrue(TEXT("Nozzle recentres after release"),
+				Deflection.Size() < FMath::DegreesToRadians(0.25));
+			// Second burn hold with SAS Stability on (the default pilot case).
+			Ship->SetSasMode(int32(ECosmVesselSasMode::Stability));
+			State->PhaseStartSec = Elapsed;
+			State->Phase = 2;
+			Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::A, IE_Pressed, 1.0f));
+			return false;
+		}
+		State->SasAfterRate = Rate.Size();
+		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
+		Ship->CutThrottle();
+		AddInfo(FString::Printf(
+			TEXT("ManualRelease: peakRoll=%.4f sasOffRelease=%.4f sasOffAfter=%.5f sasOnRelease=%.4f sasOnAfter=%.5f gimbalDeg=%.3f"),
+			State->PeakRollRate, State->ReleaseRate, State->SasOffAfterRate,
+			State->SasReleaseRate, State->SasAfterRate,
+			FMath::RadiansToDegrees(Deflection.Size())));
+		TestTrue(TEXT("SAS Stability release also stops the roll"), State->SasAfterRate < 0.02);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 #endif

@@ -166,12 +166,10 @@ void ACosmSpaceSky::BuildDome()
 			const int32 C = Index(Lon + 1, Lat + 1);
 			const int32 D = Index(Lon, Lat + 1);
 
-			// Emit both windings: one of them is front-facing for the
-			// engine's coordinate convention, the other is culled.
+			// Single winding: the dome material is two-sided and additive, so a
+			// reversed copy would add the galaxy twice.
 			Triangles.Add(A); Triangles.Add(B); Triangles.Add(C);
 			Triangles.Add(A); Triangles.Add(C); Triangles.Add(D);
-			Triangles.Add(A); Triangles.Add(C); Triangles.Add(B);
-			Triangles.Add(A); Triangles.Add(D); Triangles.Add(C);
 		}
 	}
 
@@ -520,16 +518,23 @@ void ACosmSpaceSky::ApplyDomeMaterial(const FLinearColor& StarTint)
 {
 	(void)StarTint;
 
-	// Unlit opaque 2D-texture material: emits UV0 * texture and writes depth
-	// at the dome's far distance, so planets and the star naturally draw in
-	// front of it. (The additive variant expects a mask/texture setup we cannot
-	// drive from a generated texture reliably and rendered as flat grey.)
+	// Project additive unlit dome: black contributes nothing, so Brightness can
+	// fade the galaxy smoothly from invisible inside the atmosphere to full
+	// deep space without popping an opaque dome over the SkyAtmosphere sky.
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(
 		nullptr,
-		TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial"));
+		TEXT("/Game/Cosm/Materials/Sky/M_Cosm_GalaxyDome.M_Cosm_GalaxyDome"));
+	const bool bProjectDome = Base != nullptr;
 	if (!Base)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("CosmSky: emissive sky material not found"));
+		// Fallback: opaque engine emissive dome (binary visibility).
+		Base = LoadObject<UMaterialInterface>(
+			nullptr,
+			TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial"));
+	}
+	if (!Base)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("CosmSky: sky dome material not found"));
 		return;
 	}
 
@@ -546,7 +551,14 @@ void ACosmSpaceSky::ApplyDomeMaterial(const FLinearColor& StarTint)
 		UE_LOG(LogTemp, Display, TEXT("CosmSky: galaxy texture applied (%dx%d)"),
 			GalaxyTexture->GetSizeX(), GalaxyTexture->GetSizeY());
 	}
-	bHasBrightnessParam = false;
+	bHasBrightnessParam = bProjectDome;
+	if (bHasBrightnessParam)
+	{
+		DomeMID->SetScalarParameterValue(TEXT("Brightness"), 0.0f);
+		LastDomeBrightness = 0.0f;
+	}
+	Dome->SetVisibility(false, true);
+	bDomeVisible = false;
 }
 
 void ACosmSpaceSky::SetMapDimmed(bool bDimmed)
@@ -597,23 +609,40 @@ void ACosmSpaceSky::UpdateAtmosphereVisibility()
 		}
 	}
 
+	// Fade the galaxy in smoothly with the atmospheric column (AtmosphereSpaceVisibility:
+	// 90 -> 190 km) and with local nightfall inside the atmosphere. The old
+	// binary visibility toggle at SpaceVisibility > 0.02 (~92 km) popped an
+	// opaque dome over the sky atmosphere in one frame, which read as both the
+	// galaxy and the atmospheric scattering changing abruptly around 100 km.
+	const float NightGalaxy = FMath::SmoothStep(0.35f, 0.85f, NightFactor);
+	const float DomeBrightness = bMapDimmed ? 0.0f
+		: FMath::Clamp(FMath::Max(SpaceVisibility, NightGalaxy), 0.0f, 1.0f);
 	AtmosphereOpacity = SpaceVisibility;
-	BrightnessScale = (bMapDimmed ? 0.0f : 1.0f) * SpaceVisibility;
+	BrightnessScale = DomeBrightness;
 
-	// Above the atmosphere: full deep-space galaxy. Inside an atmosphere:
-	// show it only at night. SkyAtmosphere owns the daytime sky, and the
-	// galaxy dome becomes the ground night sky.
-	const bool bWantVisible = !bMapDimmed
-		&& (SpaceVisibility > 0.02f
-			? true
-			: (bInAtmosphere && NightFactor > 0.35f));
+	bool bWantVisible = false;
+	if (bHasBrightnessParam)
+	{
+		if (DomeMID && !FMath::IsNearlyEqual(LastDomeBrightness, DomeBrightness, 0.001f))
+		{
+			LastDomeBrightness = DomeBrightness;
+			DomeMID->SetScalarParameterValue(TEXT("Brightness"), DomeBrightness);
+		}
+		bWantVisible = DomeBrightness > 0.002f;
+	}
+	else
+	{
+		// Fallback opaque dome cannot fade: keep its legacy thresholds.
+		bWantVisible = !bMapDimmed
+			&& (SpaceVisibility > 0.02f ? true : (bInAtmosphere && NightFactor > 0.35f));
+	}
 	if (bWantVisible != bDomeVisible || !bSkyInitialized)
 	{
 		bDomeVisible = bWantVisible;
 		Dome->SetVisibility(bWantVisible, true);
 		UE_LOG(LogTemp, Verbose,
-			TEXT("CosmSky: dome visible=%d space=%.2f night=%.2f"),
-			bWantVisible ? 1 : 0, SpaceVisibility, NightFactor);
+			TEXT("CosmSky: dome visible=%d space=%.2f night=%.2f brightness=%.3f"),
+			bWantVisible ? 1 : 0, SpaceVisibility, NightFactor, DomeBrightness);
 	}
 
 	// Galaxy cubemap ambient is for deep space. Inside an atmosphere the

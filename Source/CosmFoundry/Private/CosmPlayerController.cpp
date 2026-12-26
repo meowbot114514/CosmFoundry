@@ -1339,11 +1339,17 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 	const bool bAirChanged = bLastAtmosphereAir != Look.bHasAtmosphere;
 	const bool bRegimeChanged = LastAtmosphereH < 0.0
 		|| FMath::Abs(Look.H - LastAtmosphereH) >= 0.02;
-	if (!bPlanetChanged && !bAirChanged && !bRegimeChanged)
+	// The night-side exposure bias depends on the local sun elevation, not on
+	// altitude. Without this, a high time warp (or a normal rotating surface)
+	// kept the daytime exposure through sunset once the altitude stopped changing.
+	const bool bExposureChanged = !FMath::IsNearlyEqual(
+		Look.ExposureBias, LastAtmosphereExposureBias, 0.05f);
+	if (!bPlanetChanged && !bAirChanged && !bRegimeChanged && !bExposureChanged)
 	{
 		return;
 	}
 	LastAtmosphereH = Look.H;
+	LastAtmosphereExposureBias = Look.ExposureBias;
 	bLastAtmosphereAir = Look.bHasAtmosphere;
 	if (UCosmosLightingSubsystem* Lighting = World->GetSubsystem<UCosmosLightingSubsystem>())
 	{
