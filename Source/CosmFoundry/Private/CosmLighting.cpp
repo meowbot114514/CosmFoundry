@@ -136,7 +136,7 @@ FCosmAtmosphereLook CosmLighting::BuildAtmosphereLook(const FCosmAtmosphereLookI
 		return G * GroundW + U * UpperW + O * OrbitW;
 	};
 
-	Look.ExposureBias = static_cast<float>(Blend(-2.6, -1.8, -0.95));
+	Look.ExposureBias = static_cast<float>(Blend(-2.1, -1.8, -0.95));
 	Look.BloomIntensity = static_cast<float>(Blend(0.16, 0.09, 0.035));
 	Look.ColorSaturation = static_cast<float>(Blend(1.12, 1.05, 1.02));
 	if (!Input.bHasAtmosphere)
@@ -145,9 +145,10 @@ FCosmAtmosphereLook CosmLighting::BuildAtmosphereLook(const FCosmAtmosphereLookI
 		return Look;
 	}
 
-	// Scattering coefficients are per-km. A scale near 1 made the first 30 km
-	// optically opaque; keep the surface column thin while preserving a dense limb.
-	Look.RayleighScatteringScale = static_cast<float>(Blend(0.16, 0.32, 0.32));
+	// Scattering coefficients are per-km. Keep the surface column close to
+	// Earth's optical depth so direct sunlight stays neutral for lit PBR
+	// terrain; the dense limb look comes from the upper/orbit regimes.
+	Look.RayleighScatteringScale = static_cast<float>(Blend(0.085, 0.22, 0.32));
 	Look.MieScatteringScale = static_cast<float>(Blend(0.02, 0.01, 0.005));
 	Look.MieAbsorptionScale = static_cast<float>(Blend(0.005, 0.004, 0.002));
 	Look.MultiScatteringFactor = static_cast<float>(Blend(0.90, 1.15, 1.30));
@@ -161,12 +162,16 @@ FCosmAtmosphereLook CosmLighting::BuildAtmosphereLook(const FCosmAtmosphereLookI
 	// ground-to-space view rays mix orange + blue into a mauve band.
 	const float WarmMix = 0.0f;
 	Look.Rayleigh = FMath::Lerp(Blue, Input.AtmosphereTint, WarmMix);
-	Look.Mie = FMath::Lerp(Blue * 0.10f, Input.AtmosphereTint * 0.55f, WarmMix);
+	// Mie haze is neutral grey; a blue-tinted aerosol turned the horizon teal.
+	Look.Mie = FMath::Lerp(FLinearColor(0.30f, 0.29f, 0.27f), Input.AtmosphereTint * 0.55f, WarmMix);
 
+	// Brighter ground sky compensates for the thinner Rayleigh column so the
+	// daytime sky stays bright blue above lit terrain.
+	const float GroundSkyGain = 3.2f;
 	Look.SkyLuminanceFactor = FLinearColor(
-		static_cast<float>(Blend(0.92, 0.62, 0.36)),
-		static_cast<float>(Blend(0.92, 0.66, 0.42)),
-		static_cast<float>(Blend(0.92, 0.78, 0.62)),
+		static_cast<float>(Blend(0.92 * GroundSkyGain, 0.62, 0.36)),
+		static_cast<float>(Blend(0.92 * GroundSkyGain, 0.66, 0.42)),
+		static_cast<float>(Blend(0.92 * GroundSkyGain, 0.78, 0.62)),
 		1.0f);
 	Look.SkyLightBaseIntensity = static_cast<float>(Blend(0.35, 0.16, 0.01));
 

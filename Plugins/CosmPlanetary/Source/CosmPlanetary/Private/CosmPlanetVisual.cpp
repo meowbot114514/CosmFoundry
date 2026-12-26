@@ -9,12 +9,11 @@
 
 namespace
 {
-	// PBR masters are staged in /Game/Cosm/Materials/Planet; keep the
-	// vertex-colour fallback as the stock path until the lit-terrain exposure
-	// and atmosphere pass is calibrated (set 1 for material experiments).
+	// PBR masters live in /Game/Cosm/Materials/Planet; 0 keeps the unlit
+	// one-sided vertex-colour fallback for comparisons and troubleshooting.
 	TAutoConsoleVariable<int32> CVarPlanetPbrMaterial(
-		TEXT("cosm.Planet.PbrMaterial"), 0,
-		TEXT("Use /Game/Cosm/Materials/Planet PBR masters when the assets are present (0 = vertex-colour fallback)."));
+		TEXT("cosm.Planet.PbrMaterial"), 1,
+		TEXT("Use /Game/Cosm/Materials/Planet PBR masters when the assets are present (0 = unlit vertex-colour fallback)."));
 }
 
 bool CosmPlanetVisual::UsesPqsWater(const UPlanetDefinition& Planet)
@@ -287,8 +286,16 @@ UMaterialInterface* CosmPlanetVisual::ResolveSurfaceMaterial(
 		}
 	}
 
-	// Engine debug material that reads mesh vertex colors (the biome tint).
-	// Much closer to "terrain" than DebugMeshMaterial's white grid.
+	// One-sided unlit vertex colours (the biome tint). The engine debug material
+	// is two-sided and let the inner far shell veil the sky, so prefer the
+	// project master and keep the engine asset only as a last resort.
+	static TWeakObjectPtr<UMaterialInterface> VertexColorFallback;
+	if (UMaterialInterface* Material = LoadCached(
+		TEXT("/Game/Cosm/Materials/Planet/M_Cosm_Terrain_VertexColor.M_Cosm_Terrain_VertexColor"),
+		VertexColorFallback))
+	{
+		return Material;
+	}
 	static TWeakObjectPtr<UMaterialInterface> VertexColor;
 	if (UMaterialInterface* Material = LoadCached(
 		TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"), VertexColor))

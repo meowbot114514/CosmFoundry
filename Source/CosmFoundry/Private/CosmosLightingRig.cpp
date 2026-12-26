@@ -17,6 +17,11 @@ ACosmosLightingRig::ACosmosLightingRig()
 	SunLight->SetMobility(EComponentMobility::Movable);
 	SunLight->SetAtmosphereSunLight(true);
 	SunLight->SetAtmosphereSunLightIndex(0);
+	// Global atmosphere transmittance is evaluated for a camera at the world +Z
+	// pole, but this rig lights planets at arbitrary directions. Evaluate the
+	// sun transmittance per pixel so lit terrain stays white at local noon
+	// instead of inheriting a horizon-red tint from the pole assumption.
+	SunLight->bPerPixelAtmosphereTransmittance = true;
 	// The star is the authoritative key light; the night fill is deferred-only
 	// so the renderer does not warn about two forward-shading directionals.
 	SunLight->SetForwardShadingPriority(1);

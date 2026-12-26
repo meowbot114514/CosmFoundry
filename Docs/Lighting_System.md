@@ -2,6 +2,7 @@
 
 > 状态：诊断 + 建议，未改代码
 > 日期：2026-12-12
+> **历史文档（已过时）：** 文中"不自转/固定太阳/调试材质"等结论已被后续实现取代。当前光照环境（方案 A、统一 look、per-pixel 大气透射率、PBR 默认启用与回退）以 [光照与月面验证](Verification/LIGHTING_AND_LUNAR_MORPHOLOGY_2026-12-26.md) 和 [核心框架状态](Modules/01_CoreFramework/STATUS.md) 为准。
 > 关联：[行星地形设计](Modules/02_PlanetTerrain/DESIGN.md) · [世界尺度](WorldScale.md)
 > 结论：**星球不自转；PQS 地块有光照但不投阴影、用的是调试材质；大气与光照只在一个固定太阳方向上对齐，换星球/换场景就错。**
 

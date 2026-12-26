@@ -130,7 +130,7 @@ bool FCosmPlanetPbrMaterialTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Custom weight material does not request built-in detail UVs"), bOverrideDetail);
 	Planet->WeightMaterial = nullptr;
 
-	// cosm.Planet.PbrMaterial=0 restores the engine vertex-colour fallback.
+	// cosm.Planet.PbrMaterial=0 restores the project unlit vertex-colour fallback.
 	CVar->Set(0, ECVF_SetByCode);
 	bool bOffWeights = true;
 	bool bOffDetail = true;
@@ -140,6 +140,8 @@ bool FCosmPlanetPbrMaterialTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("PBR-disabled fallback uses vertex colours"), bOffWeights);
 		TestFalse(TEXT("PBR-disabled fallback does not request detail UVs"), bOffDetail);
 		TestTrue(TEXT("PBR-disabled fallback differs from the PBR master"), Off != Terrain);
+		TestTrue(TEXT("PBR-disabled fallback is the single-sided vertex-colour master"),
+			Off->GetPathName().Contains(TEXT("M_Cosm_Terrain_VertexColor")));
 	}
 	bool bOffOceanWeights = true;
 	UMaterialInterface* OffOcean = CosmPlanetVisual::ResolveOceanMaterial(Planet, &bOffOceanWeights);

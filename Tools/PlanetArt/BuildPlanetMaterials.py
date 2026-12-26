@@ -98,6 +98,25 @@ def build_ocean():
     ue.log('PLANET MATERIAL SAVED: M_Cosm_Ocean')
 
 
+def build_vertexcolor():
+    """Single-sided unlit vertex-colour fallback for cosm.Planet.PbrMaterial=0.
+
+    The engine VertexColorMaterial is two-sided, which let the inside of the
+    far shell cover the SkyAtmosphere sky; a one-sided fallback keeps the
+    terrain/sky composition identical to the PBR path without lighting."""
+    global mat_global
+    mat = ensure_material('M_Cosm_Terrain_VertexColor')
+    mat_global = mat
+    mat.set_editor_property('shading_model', ue.MaterialShadingModel.MSM_UNLIT)
+    vc = LIB.create_material_expression(
+        mat, ue.MaterialExpressionVertexColor, -420, -80)
+    assert LIB.connect_material_property(vc, '', ue.MaterialProperty.MP_EMISSIVE_COLOR)
+    LIB.recompile_material(mat)
+    assert ASSETS.save_loaded_asset(mat, False)
+    ue.log('PLANET MATERIAL SAVED: M_Cosm_Terrain_VertexColor')
+
+
 mat_global = None
 build_terrain()
 build_ocean()
+build_vertexcolor()

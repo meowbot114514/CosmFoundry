@@ -221,4 +221,4 @@ CosmNoise.cpp 中 EvalHeightMeters 先将方向乘 Layer.Frequency，CraterField
 ## 2026-12-26 更新 · LunarCrater 与光照统一
 
 - Dustmoon 已改用新的 `ECosmNoiseType::LunarCrater`：一次频率、16 km 简单→复杂坑过渡、深度/缘高随直径递减、月海/高地、中央峰/阶地/溅射毯与 N∝D^-2 多尺度简单坑；`regolith` 不再叠加旧的默认 Crater 细节。Dustmoon 烘焙缓存已重建（gitignore 本地缓存，旧缓存启动自动失配重建），旧的 576 倍过频筒形坑不再出现。旧存档的 Dustmoon 地表高度会改变（尚未引入按存档地形版本选择旧算法）。
-- 星球 PBR 母材质与 UV1–UV3 管线已加入但由 `cosm.Planet.PbrMaterial`（默认 0）关闭，待 lit-terrain 光照/曝光/大气校准后再启用。详见 [光照与月面验证](../Verification/LIGHTING_AND_LUNAR_MORPHOLOGY_2026-12-26.md)。
+- 星球 PBR 默认启用（`cosm.Planet.PbrMaterial=1`），0 回退单面顶点色 `M_Cosm_Terrain_VertexColor`。已修复太阳全局透射率极点假设（改 per-pixel）、远景壳/海洋球仅外表面绕序、远景壳 HLSL footprint 越界；校准地面大气 look（Rayleigh 0.085、中性 Mie、天光增益 3.2、曝光 bias −2.1）。详见 [光照与月面验证](../Verification/LIGHTING_AND_LUNAR_MORPHOLOGY_2026-12-26.md)。

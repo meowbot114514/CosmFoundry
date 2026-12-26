@@ -6,6 +6,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "CosmOriginSubsystem.h"
@@ -197,8 +198,16 @@ bool FCosmLightingVabOverrideTest::RunTest(const FString& Parameters)
 				break;
 			}
 		}
-		if (!TestTrue(TEXT("lighting subsystem, rig and post process exist"),
-			State->Lighting.IsValid() && State->Rig.IsValid() && State->PostProcess.IsValid()))
+		TestTrue(TEXT("lighting subsystem, rig and post process exist"),
+			State->Lighting.IsValid() && State->Rig.IsValid() && State->PostProcess.IsValid());
+		if (State->Rig.IsValid())
+		{
+			TestTrue(TEXT("Scheme A keeps real-time SkyLight capture"),
+				State->Rig->GetSkyLight() && State->Rig->GetSkyLight()->bRealTimeCapture);
+			TestTrue(TEXT("Atmosphere sun light uses per-pixel transmittance"),
+				State->Rig->GetSunLight() && State->Rig->GetSunLight()->bPerPixelAtmosphereTransmittance);
+		}
+		if (!State->Lighting.IsValid() || !State->Rig.IsValid() || !State->PostProcess.IsValid())
 		{
 			return true;
 		}

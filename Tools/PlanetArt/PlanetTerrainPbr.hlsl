@@ -7,9 +7,15 @@ float3 p = float3(Planar.xy, HeightMask.x);
 float water = saturate(HeightMask.y);
 float moon = saturate(-HeightMask.y);
 float earth = 1.0 - max(water, moon);
-float footprint = max(length(ddx(p)), length(ddy(p)));
-float fade = 1.0 - smoothstep(2.5, 10.0, footprint);
 float3 base = Tint.rgb;
+float footprint = max(length(ddx(p)), length(ddy(p)));
+// Coarse shells interpolate UV1..3 over hundreds of km: reject non-finite or
+// huge footprints before smoothstep so the fade never becomes NaN.
+if (!(footprint < 10.0))
+{
+    return float4(base, 0.8);
+}
+float fade = 1.0 - smoothstep(2.5, 10.0, footprint);
 if (fade <= 0.0)
 {
     return float4(base, 0.8);

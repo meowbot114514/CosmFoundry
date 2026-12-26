@@ -8,6 +8,8 @@
 - **单一权威**：`UCosmosLightingSubsystem` 成为唯一调度者；`UpdateAtmosphereForAltitude` 只计算并提交 `FCosmAtmosphereLook`（纯函数 `CosmLighting::BuildAtmosphereLook`），不再直接遍历改写 `ACosmosLightingRig`/`APostProcessVolume`；`UCosmVabSubsystem::UpdateStarLighting` 不再旋转太阳/补光或写曝光，只保留机库局部灯随日落的比例调节。
 - **统一 Apply**：`ACosmosLightingRig::ApplyEnvironment` 一次写入太阳/补光/SkyLight 强度、SkyAtmosphere 散射参数与后处理曝光/泛光/饱和度；散射参数按 `FCosmAtmosphereLook::AtmosphereEquals` 缓存，稳态零重复写入；`UCosmosLightingSubsystem` 统一写 PostProcess（`AutoExposureBias` 等目标不变时跳过）。
 - **方案 A**：`SkyLight` 保持 `SLS_CapturedScene` + `bRealTimeCapture=true`，环境光/反射实时跟随 SkyAtmosphere；`CosmSpaceSky` 的银河穹顶/环境光共享 `CosmLighting::NightFactorFromSunElevationSin` 与 `CosmLighting::AtmosphereSpaceVisibility`，夜空/晨昏阈值与主光一致。
+- **太阳 per-pixel 大气透射率**：`SunLight->bPerPixelAtmosphereTransmittance = true`。UE 的全局太阳透射率 `FAtmosphereSetup::GetTransmittanceAtGroundLevel` 假设相机位于世界 +Z 极点，Foundry-1 在 +X 轨道位置时太阳位于世界地平线方向，会把太阳光染成纯红（lit 材质近黑仅红通道）；per-pixel 透射率改为按像素真实视线/太阳高度计算后，Foundry-1 白天地表恢复为正常暖色光照。
+- **地面大气 look 校准**：`BuildAtmosphereLook` 地面档改为 Rayleigh 散射尺度 `0.16 → 0.085`（接近地球光学厚度，直射阳光不再因蓝光过度消光而偏橙）、Mie 雾改为中性灰 `(0.30, 0.29, 0.27)`（原先蓝染 Mie 让地平线偏青）、地面 `SkyLuminanceFactor` ×3.2、地面曝光 bias `-2.6 → -2.1`；上层/轨道档（H≥0.55→1，bias -0.95、Rayleigh 0.32）与无大气 look 保持不变。
 - **VAB 摄影棚 override**：`SetVabMode` 通过 `UCosmosLightingSubsystem::SetVabOverride(true, 0.0, 0.5)` 固定曝光 bias 并将天空光基强度减半；退出清除并恢复飞行 look。避免机库内太阳方向/曝光被多处写入竞争。
 - **可观测性**：`ACosmosLightingRig::GetAtmosphereApplyCount()` 与既有 `GetSkyIntensitySetCount()` 用于验证稳态无冗余写入。
 
@@ -36,39 +38,42 @@
 - **缓存与默认细节**：`regolith` profile 不再叠加旧的默认 `Crater` 细节层；Dustmoon 烘焙缓存因 profile 哈希变化自动失配并重新生成（`Dustmoon_hex19_v6.cosmplanet` 为 gitignore 的本地缓存，旧缓存首次启动会自动重建；重建后 133,572 顶点、5.7 MB、高度范围约 `[-1423..683] m`）。`Content/CosmPlanetAssets` 中其他天体未受哈希影响。
 - **影响说明**：未修改 `FCosmLandingSite`/存档 schema；旧 Dustmoon 存档的地表高度会随新地形改变（旧验证文档中已注明需要独立地形版本才能同时保留旧算法，本轮未引入按存档选择旧生成的版本开关）。
 
-## 3. 星球 PBR 材质（已铺好资产与管线，默认关闭）
+## 3. 星球 PBR 材质（默认开启，`cosm.Planet.PbrMaterial=1`）
 
-- 新增 `Tools/PlanetArt/BuildPlanetMaterials.py` + `PlanetTerrainPbr.hlsl`，生成 `/Game/Cosm/Materials/Planet/M_Cosm_Terrain_Blend`（程序化 PBR 高度/粗糙度细节：四层噪声、坡度/湿度/积雪/水面/月壤分支，输出 BaseColor/Roughness）与 `M_Cosm_Ocean`（低粗糙度水面）；`Config/DefaultGame.ini` 加入 `/Game/Cosm/Materials/Planet` 常驻 cook。
-- C++ 侧新增 `CosmPlanetVisual::ResolveSurfaceMaterial(..., OutGeometryDetail)`、`ResolveOceanMaterial` 及 `cosm.Planet.PbrMaterial`（**默认 0**）：默认 PBR 时地形块/远景壳/海洋球传入 UV1=星体固定平面坐标、UV2=(Z,水域/月壤掩码)、UV3=(坡度,海拔)，并将远景壳统一为外/内双绕序以适配单面材质；自定义 `WeightMaterial`/`TerrainMaterial` 优先级和顶点色回退保持不变。
-- **当前状态**：`CosmFoundry.Planetary.PbrMaterial` 验证资产加载与回退，但 `cosm.Planet.PbrMaterial=1` 的渲染检查发现受光照/曝光/大气影响的 lit-terrain 画面尚未校准（Foundry-1 地表偏暗红、Dustmoon 远景壳细节异常）；按“先解决生成，再处理月球 PBR”的要求，本轮保持 **PbrMaterial=0** 默认回退，Dustmoon 采用新地形 + 顶点色回退验证；下一步单独校准 PBR 光照/曝光后再启用。
+- **资产与管线**：`Tools/PlanetArt/BuildPlanetMaterials.py` + `PlanetTerrainPbr.hlsl` 生成 `/Game/Cosm/Materials/Planet/M_Cosm_Terrain_Blend`（四层 3D 值噪声细节：坡度/悬崖/湿地/积雪/月壤分支，输出 BaseColor；HLSL alpha 中计算了粗糙度但母材质目前仍用常量 Roughness 0.55/Metallic 0/Specular 0.38，alpha 尚未接入）、`M_Cosm_Ocean`（顶点色 + 常量 Roughness 0.12/Specular 0.65 的低粗糙度水面）与 `M_Cosm_Terrain_VertexColor`（单面 Unlit 顶点色回退）；`Config/DefaultGame.ini` 加入 `/Game/Cosm/Materials/Planet` cook。`CosmPlanetVisual::ResolveSurfaceMaterial(..., OutGeometryDetail)`、`ResolveOceanMaterial` 解析母材质；地形块/远景壳/海洋球传入 UV1=星体固定平面坐标、UV2=(Z,水域/月壤掩码)、UV3=(坡度,海拔)。
+- **lit 地形纯红修复（per-pixel 大气透射率 + 地面 look）**：见 §1。修复前 `PbrMaterial=1` 的 Foundry-1 地表为 `[61, 0, 0]` 纯红（太阳全局透射率按世界 +Z 极点把直射光染红），关掉 `r.SkyAtmosphere 0` 后恢复正常，据此定位；启用 per-pixel 透射率并校准地面 look 后，Foundry-1 锚点截图地面均值约 `[126, 92, 35]`、海洋/陆地在 400 km 轨道视角正常，Dustmoon 地表/远景壳正常受光。
+- **远景壳黑屏修复（HLSL footprint 防护）**：远景壳 UV 插值跨越数百 km，`ddx/ddy` 过大或非有限使 `smoothstep` 产生 NaN → 输出异常黑。`PlanetTerrainPbr.hlsl` 现在对 `!(footprint < 10.0)` 直接返回顶点色与常量粗糙度 0.8；Dustmoon 400 km 远景壳恢复显示（不再黑屏）。
+- **远景壳/海洋球单面绕序**：UE 前向面为顺时针（叉积指向球心）；`CosmPlanetShellComponent`（hex 与 grid 两条路径）和 `CosmPlanetActor::BuildOceanSphere` 现在只输出朝外的顺时针三角形，移除了"额外反向绕序"双面 hack。效果：远景壳与海洋球只从外侧可见，不再从内侧遮住 SkyAtmosphere 天空，同时远景壳索引数减半。`M_Cosm_Terrain_Blend`/`M_Cosm_Ocean` 保持 `two_sided=false`。
+- **回退路径**：`cosm.Planet.PbrMaterial=0` 使用项目单面 Unlit `M_Cosm_Terrain_VertexColor`（顶点色 → Emissive），不再用引擎双面 `VertexColorMaterial`；保留 `WeightMaterial`/`TerrainMaterial` 自定义覆盖优先级与缺失回退。`ResolveUnlitVertexColorMaterial` 仍优先引擎 `ColorOnly` 材质。
+- **已知限制（后续）**：① 细节噪声所有八度周期整除 256 m，2 km 级垂直俯视可见重复网格（`G4_Dustmoon_2200m`），需做去平铺/域扭曲；② Ceria（60 km 大气 + 海洋）、Ember、Vesper 尚未做 PBR 截图验收；③ 地形/海洋/远景壳仍 `CastShadow(false)`，无山影/地形自阴影；④ PBR 地形块仍为单面材质复制反向三角形（`CosmBuildChunkMesh` 的 `bMaterialTwoSided=false` 安全兜底），索引数翻倍，留待性能阶段移除；⑤ PQS 远景/俯视下的块间接缝线（`G4_Dustmoon_2200m` 斜线）在 PBR0 时代已存在，不是 PBR 引入。
 
 ## 4. 自动化验证
 
-最终构建：`Scripts/Build/Build.cmd` → `Result: Succeeded`（`Saved/Logs/Build-CosmFoundryEditor-Development-20261226-193353.log`）
+最终构建：`Scripts/Build/Build.cmd` → `Result: Succeeded`（`Saved/Logs/Build-CosmFoundryEditor-Development-20261226-220323.log`）；材质由 `BuildPlanetMaterials.py` 重新生成（stdout：`PLANET MATERIAL SAVED: M_Cosm_Terrain_Blend / M_Cosm_Ocean / M_Cosm_Terrain_VertexColor`）。
 
 | 检查 | 命令/filter | 结果 | 日志 |
 |---|---|---|---|
-| 光照纯函数/材质/月面形态 | `RunTests.cmd -TestFilter "CosmFoundry.Planetary.LunarMorphology+CosmFoundry.Planetary.PbrMaterial"` | **2/2 通过**（含 `LunarMorphology`、`PbrMaterial`） | `Saved/Logs/Tests-20261226-193150.log`（首轮）及全量 `Tests-20261226-193404.log` |
-| Lighting 纯函数 | `CosmFoundry.Lighting.AtmosphereLook` | **通过**（Editor 全量内） | `Saved/Logs/Tests-20261226-193404.log` |
-| VAB 光照 override | `RunTests.cmd -Game -TestFilter "CosmFoundry.Flight.LightingVabOverride+CosmFoundry.Flight.LightingNoPeriodicReset"` | **2/2 通过** | `Saved/Logs/GameplayTests-20261226-181027.log` |
-| 着陆回归（Foundry/Dustmoon 三场景） | `RunTests.cmd -Game -TestFilter "CosmFoundry.Flight.Landing.Vacuum+CosmFoundry.Flight.Landing.Atmosphere+CosmFoundry.Flight.Landing.PadStability"` | **3/3 通过** | `Saved/Logs/GameplayTests-20261226-193226.log` |
-| Editor 全量 | `RunTests.cmd` | **239/239 通过** | `Saved/Logs/Tests-20261226-193404.log` |
-| 玩法基线全量 | `RunTests.cmd -Game -TestFilter CosmFoundry.Baseline` | **29/29 通过** | `Saved/Logs/GameplayTests-20261226-193501.log` |
-| 渲染全量（PbrMaterial 默认 0 回退） | `RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered` | **10/10 通过** | `Saved/Logs/RenderedGameplayTests-20261226-193636.log` |
-| 飞行全量（含 Landing/LaunchPad 等） | `RunTests.cmd -Game -TestFilter CosmFoundry.Flight` | **66/66 通过** | `Saved/Logs/GameplayTests-20261226-193832.log` |
-| Dustmoon 烘焙重建 | `RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered.SurfaceAudit -Cvar "cosm.Planet.PbrMaterial 0"` | **通过**；日志 `Dustmoon saved baked planet asset`，新高度范围约 `[-1423..683] m` | `Saved/Logs/RenderedGameplayTests-20261226-184547.log` |
+| Editor 全量 | `RunTests.cmd` | **239/239 通过** | `Saved/Logs/Tests-20261226-221619.log` |
+| 玩法基线全量 | `RunTests.cmd -Game -TestFilter CosmFoundry.Baseline` | **29/29 通过** | `Saved/Logs/GameplayTests-20261226-221707.log` |
+| 渲染全量（默认 `PbrMaterial=1`） | `RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered` | **10/10 通过** | `Saved/Logs/RenderedGameplayTests-20261226-221259.log` |
+| 飞行全量（含 Landing/LaunchPad 等） | `RunTests.cmd -Game -TestFilter CosmFoundry.Flight` | **66/66 通过**（重跑；首次全量中 `LaunchPadCoRotation` 接触计数偶发失败，单测与整组重跑均通过） | `Saved/Logs/GameplayTests-20261226-223318.log`（单测 `GameplayTests-20261226-223232.log`） |
+| Lighting 纯函数 | `RunTests.cmd -TestFilter CosmFoundry.Lighting.AtmosphereLook` | **1/1 通过**（Editor 全量内亦通过） | `Saved/Logs/Tests-20261226-221113.log` |
+| PBR 材质/月面形态 | `RunTests.cmd -TestFilter "CosmFoundry.Planetary.PbrMaterial"` / `"CosmFoundry.Planetary.LunarMorphology"` | **1/1 + 1/1 通过**（Editor 全量内亦通过） | `Saved/Logs/Tests-20261226-221021.log`、`Tests-20261226-221145.log` |
+| VAB 光照 override + 稳态无周期重置 | `RunTests.cmd -Game -TestFilter "CosmFoundry.Flight.Lighting"` | **2/2 通过**（含方案 A 实时天光与太阳 per-pixel 透射率断言） | `Saved/Logs/GameplayTests-20261226-221229.log` |
+| SurfaceAudit 默认 PBR=1 / 回退 PBR=0 | `RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered.SurfaceAudit`（及 `-Cvar "cosm.Planet.PbrMaterial 0"`） | **通过**；默认 PBR=1 地面暖色细节、Dustmoon 壳正常受光；PBR=0 回退单面顶点色且天空构图一致 | `Saved/Logs/RenderedGameplayTests-20261226-215740.log`（PBR=0）、`RenderedGameplayTests-20261226-221259.log`（全量内含默认 SurfaceAudit） |
+| Dustmoon 烘焙重建 | `RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered.SurfaceAudit` | **通过**；日志 `Dustmoon saved baked planet asset`，新高度范围约 `[-1423..683] m` | `Saved/Logs/RenderedGameplayTests-20261226-184547.log` |
 
 ### 4.1 断言摘要
 
-- `CosmFoundry.Lighting.AtmosphereLook`：无大气 look 使用 0.01 天光/ -0.95 曝光；地面→轨道 Rayleigh 增强、天光基强度 0.35→0.01、曝光 -2.6→-0.95、Bloom/Saturation 单调；全高度 65 步扫描连续无跳变；夜间偏置仅作用于低层大气，高空关闭；共享晨昏/大气可见度 helper 正确。
-- `CosmFoundry.Flight.LightingVabOverride`：轨道稳态 bias=-0.950、sky=0.0100；VAB override 后 bias=0.000、sky=0.0050 且大气参数 apply 计数零增长；清除后恢复 -0.950/0.0100。
+- `CosmFoundry.Lighting.AtmosphereLook`：无大气 look 使用 0.01 天光/ -0.95 曝光；地面→轨道 Rayleigh 增强（0.085→0.32）、天光基强度 0.35→0.01、曝光 -2.1→-0.95、Bloom/Saturation 单调；全高度 65 步扫描连续无跳变；夜间偏置仅作用于低层大气，高空关闭；共享晨昏/大气可见度 helper 正确。
+- `CosmFoundry.Flight.LightingVabOverride`：额外断言 `SkyLight->bRealTimeCapture`（方案 A）与 `SunLight->bPerPixelAtmosphereTransmittance`；轨道稳态 bias=-0.950、sky=0.0100；VAB override 后 bias=0.000、sky=0.0050 且大气参数 apply 计数零增长；清除后恢复 -0.950/0.0100。
 - `CosmFoundry.Planetary.LunarMorphology`：5 km 简单坑 / 40 km 复杂坑 / 90 km 大坑深度比递减；简单坑中心凹陷、碗形上升、缘高/坑深 15–35%、退化坑更浅更低；复杂坑平底、抬升坑缘与中央峰存在；1024 点月面场高度范围约 `[-1248..281] m`，低地/月海样本 203、高地样本 206，满足 Dustmoon 2.6 km 预算。
-- `CosmFoundry.Planetary.PbrMaterial`：`cosm.Planet.PbrMaterial=1` 能加载 `M_Cosm_Terrain_Blend`/`M_Cosm_Ocean` 并请求 UV1–UV3；`WeightMaterial` 自定义/缺失回退与 cvar 0 顶点色回退均通过（C++ 资产/接口层验证；视觉校准见 §3）。
-- 渲染 `SurfaceAudit` 新 Dustmoon 截图确认坑形不再是陡直筒坑：可见暗色月海平原、月海边界、明亮坑缘与多尺度起伏；旧 Dustmoon 的 576 倍过频筒形坑消失。
+- `CosmFoundry.Planetary.PbrMaterial`：`cosm.Planet.PbrMaterial=1` 能加载 `M_Cosm_Terrain_Blend`/`M_Cosm_Ocean` 并请求 UV1–UV3；`WeightMaterial` 自定义/缺失回退与 cvar 0 回退到项目单面 `M_Cosm_Terrain_VertexColor` 均通过。
+- 渲染 `SurfaceAudit`（默认 PBR=1）：Foundry-1 地面 `G4_Foundry-1_00` 均值约 `[74, 64, 41]`、地表区域 `[126, 92, 35]`（不再是纯红 `[61, 0, 0]`）；400 km 轨道 `[87, 124, 144]` 海洋/陆地正常；Dustmoon 锚点 `[81, 71, 70]`、400 km 远景壳 `[75, 66, 63]` 受光且可见暗月海/亮坑缘（不再黑屏）；PBR=0 回退 `G4_Foundry-1_00` 均值约 `[56, 59, 55]`、400 km `[91, 137, 161]`，构图与 PBR 一致。新 Dustmoon 坑形不再是陡直筒坑：可见暗色月海平原、月海边界、明亮坑缘与多尺度起伏；旧 Dustmoon 的 576 倍过频筒形坑消失。
 
 ## 5. 手工复核建议
 
 1. 在 Dustmoon 200 km 轨道观察：暗色平原与明亮高地/坑缘分区，坑缘有简单碗形与较大复杂坑（平底/中央峰/阶地），不再满屏大小一致深坑。
 2. 近地 2–30 km：观察不同尺度坑叠置、月海平滑区与高地带撞击密度差异；检查落地/着陆接触稳定。
 3. 光照：在 Foundry-1 昼/晨昏/夜面与 Dustmoon 轨道/地表切换，确认天空/环境光连续无闪烁；进入 VAB 后固定曝光且天空光减半，退出恢复；检查 `LightingNoPeriodicReset` 类稳态无重复写入。
-4. 星球 PBR：目前 `cosm.Planet.PbrMaterial=0` 为默认；待后续完成 lit-terrain 光照/曝光校准后再改为 1，并用同一组 `SurfaceAudit` 截图对比。
+4. 星球 PBR（默认 `cosm.Planet.PbrMaterial 1`）：对照 `G4_Foundry-1_00`（地面暖色细节、无纯红）、`G4_Foundry-1_400000m`（海洋/陆地）、`G4_Dustmoon_00`（月壤明暗/坑缘细节）、`G4_Dustmoon_400000m`（远景壳受光非黑屏）；置 0 复核单面顶点色回退与相同天空构图；已知垂直俯视 ~2 km 的 256 m 细节平铺留待下一轮去平铺处理。

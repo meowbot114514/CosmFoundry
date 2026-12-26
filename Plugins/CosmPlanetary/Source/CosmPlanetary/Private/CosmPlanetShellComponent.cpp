@@ -107,23 +107,18 @@ void UCosmPlanetShellComponent::BuildShell(
 			{
 				continue;
 			}
-			// Stock hex triangles are not guaranteed outward-wound; keep the
-			// shell visible and lit with a single-sided PBR master by emitting
-			// both windings (the front face keeps the outward radial normal).
+			// Unreal treats clockwise triangles as front faces, so the outward
+			// face needs the cross product pointing inward. Emit that winding
+			// only: the reversed copies made the inner surface cover the sky
+			// when the camera dropped below distant high terrain.
 			const FVector Normal = FVector::CrossProduct(Vertices[B] - Vertices[A], Vertices[C] - Vertices[A]);
-			if (FVector::DotProduct(Normal, Vertices[A]) < 0.0)
+			if (FVector::DotProduct(Normal, Vertices[A]) > 0.0)
 			{
 				Swap(B, C);
 			}
 			Triangles.Add(A);
 			Triangles.Add(B);
 			Triangles.Add(C);
-			if (!ShellMaterial || !ShellMaterial->IsTwoSided())
-			{
-				Triangles.Add(A);
-				Triangles.Add(C);
-				Triangles.Add(B);
-			}
 		}
 
 		ClearAllMeshSections();
@@ -205,7 +200,7 @@ void UCosmPlanetShellComponent::BuildShell(
 					const FVector E1 = Vertices[B] - Vertices[A];
 					const FVector E2 = Vertices[C] - Vertices[A];
 					const FVector Normal = FVector::CrossProduct(E1, E2);
-					if (FVector::DotProduct(Normal, Vertices[A].GetSafeNormal()) < 0.0)
+					if (FVector::DotProduct(Normal, Vertices[A].GetSafeNormal()) > 0.0)
 					{
 						Swap(B, C);
 					}
@@ -220,17 +215,6 @@ void UCosmPlanetShellComponent::BuildShell(
 		}
 	}
 
-	if (ShellMaterial && !ShellMaterial->IsTwoSided())
-	{
-		const int32 FrontCount = Triangles.Num();
-		Triangles.Reserve(FrontCount * 2);
-		for (int32 T = 0; T < FrontCount; T += 3)
-		{
-			Triangles.Add(Triangles[T]);
-			Triangles.Add(Triangles[T + 2]);
-			Triangles.Add(Triangles[T + 1]);
-		}
-	}
 	ClearAllMeshSections();
 	CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs,
 		DetailPlanar, DetailHeightMask, DetailRelief, Colors,
