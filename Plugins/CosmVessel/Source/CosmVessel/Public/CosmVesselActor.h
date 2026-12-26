@@ -552,6 +552,17 @@ public:
 	bool IsRestingOnGround(const FCosmBodyInfo& Info) const;
 	bool IsManualControlOverride() const { return bManualControlOverride; }
 
+	/**
+	 * Separated stage / hull section kept on the manual rigid-body integrator
+	 * (gravity, inertia, thrust torque, capsule collisions and the near-surface
+	 * Chaos compound) while it stays inside the player's physics range and the
+	 * warp rate is at most 4x. Cleared automatically when the piece is handed
+	 * back to its analytic rails conic or settles asleep on the ground.
+	 */
+	bool IsDetachedRigidBody() const { return bDetachedRigidBody; }
+	void ActivateDetachedRigidBody() { bDetachedRigidBody = true; DetachedRestTimeSec = 0.0; }
+	void DeactivateDetachedRigidBody() { bDetachedRigidBody = false; DetachedRestTimeSec = 0.0; }
+
 	/** KSP-style SAS: hold attitude or track prograde/radial/normal/node. */
 	void ToggleSas();
 	void CycleSasMode();
@@ -786,6 +797,8 @@ protected:
 	void AdvanceRails();
 	void IntegrateManualFlight(double DeltaSeconds);
 	bool ShouldUseChaosSurface() const;
+	bool IsWithinDetachedPhysicsRange() const;
+	void RefreshBackgroundGroundContact(const FCosmBodyInfo& Info, double EpochSec, double AltAboveDatumM);
 	void EnterChaosSurface();
 	void TickChaosSurface(double DeltaSeconds);
 	void SyncManualStateFromChaos();
@@ -859,6 +872,10 @@ protected:
 	/** True while the deep-space point-mass LOD is active (no mesh/collision). */
 	bool bDeepSpacePointMass = false;
 	bool bManualControlOverride = false;
+	/** True while a separated stage is simulated as a physical rigid body near the player. */
+	bool bDetachedRigidBody = false;
+	/** Accumulated time a detached rigid body has been resting on the ground. */
+	double DetachedRestTimeSec = 0.0;
 	/** True when high warp hands this manual craft to analytic rails. */
 	bool bAutoWarpRails = false;
 	bool bRemoteControlActive = false;

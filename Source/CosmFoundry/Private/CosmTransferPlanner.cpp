@@ -911,9 +911,19 @@ namespace CosmTransferPlanner
 			+ Node.Radial * Node.RadialMps;
 		Node.ResultPosRelM = Node.BasePosRelM;
 		Node.ResultVelRelM = Node.BaseVelRelM + Node.DeltaVMps;
+		// Clear any previous conic first: a degenerate burn (e.g. cancelling all
+		// tangential speed leaves a radial/near-parabolic orbit) fails
+		// StateToElements, and keeping the old ResultElements would let the map
+		// draw a stale escape orbit and report a stale periapsis.
+		Node.ResultElements = FOrbitalElements();
 		const bool bHaveResult = CosmKepler::StateToElements(
 			Node.ResultPosRelM, Node.ResultVelRelM, MU,
 			Node.NodeTimeSec, Node.ResultElements);
+		if (!bHaveResult)
+		{
+			Node.ResultElements.SemiMajorAxisM = 0.0;
+			Node.ResultElements.Eccentricity = 0.0;
+		}
 		Node.bResultBound = bHaveResult
 			&& Node.ResultElements.SemiMajorAxisM > 0.0
 			&& Node.ResultElements.Eccentricity < 1.0;

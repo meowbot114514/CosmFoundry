@@ -374,6 +374,10 @@ public:
 	UFUNCTION(Exec)
 	void CosmNodeManualBurn();
 
+	/** Shared AUTO WARP switch state (same flag the node panel button toggles). */
+	void SetNodeAutoWarp(bool bEnabled);
+	bool GetNodeAutoWarp() const { return bNodeAutoWarp; }
+
 	/** Exec: possess the nearest vessel (test harness aid). */
 	UFUNCTION(Exec)
 	void CosmPossessVessel();

@@ -129,6 +129,19 @@ namespace
 		TEXT("Use Chaos rigid-body compound for near-surface vessel/ground collision."),
 		ECVF_Default);
 
+	/**
+	 * 1 = a separated vessel stage stays on the manual rigid-body integrator
+	 * (gravity, inertia, collisions, near-surface Chaos compound) while it is
+	 * within DetachedPhysicsRangeM of the player and warp is at most 4x.
+	 * 0 = legacy behaviour: non-piloted children drop to rails on their first tick.
+	 */
+	static TAutoConsoleVariable<int32> CVarDetachedRigidBody(
+		TEXT("cosm.Vessel.DetachedRigidBody"), 1,
+		TEXT("Keep separated stages on the manual rigid-body integrator near the player."),
+		ECVF_Default);
+
+	constexpr double DetachedPhysicsRangeM = 5000.0;
+
 	/** Build lower-hull contact proxy corners and averaged part contact materials. */
 	void BuildHullContactCache(
 		const UVesselDefinition& Definition, int32 CurrentStage,
@@ -1708,6 +1721,23 @@ void AVessel::Tick(float DeltaTime)
 		RcsTranslationInput = FVector::ZeroVector;
 	}
 
+	// A detached stage landing away from the player still needs a ground plane:
+	// the player controller only feeds contact to its own vessel. Sample the
+	// planet surface here while a background manual body is near the ground so
+	// the analytic contact path and the near-surface Chaos compound can engage.
+	if (!bOnRails && !bPlayerControlled && !bLandedSleep && ManualBody.IsValid())
+	{
+		FCosmBodyInfo ManualInfo;
+		if (Orbit->GetBodyInfoAtTime(ManualBody, StateTimeSec, ManualInfo) && ManualInfo.bHasSurface)
+		{
+			const double GroundAltM = ManualBodyState.PositionM.Size() - ManualInfo.SurfaceRadiusM;
+			if (GroundAltM < 30000.0)
+			{
+				RefreshBackgroundGroundContact(ManualInfo, StateTimeSec, GroundAltM);
+			}
+		}
+	}
+
 	UpdateModes(AltM, AtmTop);
 	if (bPlayerControlled)
 	{
@@ -1750,7 +1780,10 @@ void AVessel::Tick(float DeltaTime)
 		{
 			ApplySas(FMath::Min(static_cast<double>(DeltaTime), 0.1));
 		}
-		LastTickUniverseTimeSec = Time->GetUniverseTime();
+		// If AdvanceRails dropped a radial/parabolic SOI crossing onto the manual
+		// integrator it stops at the crossing epoch; let the next manual tick
+		// measure the remaining universe-time gap from there instead of skipping it.
+		LastTickUniverseTimeSec = bOnRails ? Time->GetUniverseTime() : LastStateUniverseTimeSec;
 	}
 	else
 	{
@@ -1855,6 +1888,37 @@ void AVessel::Tick(float DeltaTime)
 					PublishManualRenderTransform(0.0);
 				}
 			}
+		}
+	}
+
+	if (!bOnRails && !bPlayerControlled && !bRemoteControlActive && bDetachedRigidBody
+		&& !bLandedSleep && bHasBody && Info.bHasSurface)
+	{
+		// A wreck that has stopped sliding/rolling on the ground settles into the
+		// same body-fixed sleep as a parked craft, so it stops costing physics
+		// substeps and stops receiving crash re-triggers from contact chatter.
+		const FVector SurfaceRelVel = ManualBodyState.LinearVelocityMps
+			- FVector::CrossProduct(BodyAngularVelocity, ManualBodyState.PositionM);
+		const bool bSettled = bTouchingTerrain
+			&& SurfaceRelVel.SizeSquared() < 2.25
+			&& ManualBodyState.AngularVelocityLocalRadPerSec.SizeSquared() < 0.0625;
+		const double SimDt = static_cast<double>(DeltaTime)
+			* FMath::Clamp(Time->GetEffectiveWarpRate(), 1.0, 4.0);
+		if (bSettled)
+		{
+			DetachedRestTimeSec += SimDt;
+			if (DetachedRestTimeSec >= 2.5)
+			{
+				bLandedSleep = true;
+				DeactivateDetachedRigidBody();
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmDetached: %s settled on %s and went to sleep"),
+					*GetName(), *Info.Name.ToString());
+			}
+		}
+		else
+		{
+			DetachedRestTimeSec = 0.0;
 		}
 	}
 
@@ -2011,6 +2075,17 @@ void AVessel::UpdateModes(double AltM, double AtmTopM)
 
 	if (!bOnRails)
 	{
+		const double WarpRate = Time->GetEffectiveWarpRate();
+		if (bDetachedRigidBody && !bManualControlOverride
+			&& (CVarDetachedRigidBody.GetValueOnGameThread() == 0
+				|| WarpRate > 4.01 || !IsWithinDetachedPhysicsRange()))
+		{
+			// Physics range or the fine-warp window ended: hand the separated
+			// stage back to its analytic conic. Its current state is converted
+			// losslessly below, so the orbital elements continue the trajectory.
+			bDetachedRigidBody = false;
+			DetachedRestTimeSec = 0.0;
+		}
 		FCosmBodyInfo Info;
 		const bool bHasBody = Orbit->GetBodyInfo(SoiBody, Info)
 			&& Info.GM > 0.0;
@@ -2024,13 +2099,14 @@ void AVessel::UpdateModes(double AltM, double AtmTopM)
 		// the requested warp is high, so the manual integrator never sees a
 		// warp-sized delta. Warping back down restores manual flight.
 		const bool bWarpRailRequested = bManualControlOverride
-			&& Time->GetEffectiveWarpRate() > 4.01
+			&& WarpRate > 4.01
 			&& Throttle <= 0.01
 			&& bHasBody
 			&& AltM >= SafeWarpAltM;
 
 		if (bHasBody && RcsRemainingSec <= 0.0
 			&& (!bManualControlOverride || bWarpRailRequested)
+			&& !bDetachedRigidBody
 			&& AltM >= AtmTopM + EnterRailsMarginM)
 		{
 			// Above the atmosphere: determine the analytic orbit around the SOI body.
@@ -2317,68 +2393,136 @@ void AVessel::AdvanceRails()
 	const double StartEpochSec = LastStateUniverseTimeSec >= 0.0
 		? FMath::Min(LastStateUniverseTimeSec, TargetEpochSec) : TargetEpochSec;
 
-	auto AdvanceTo = [&](double EpochSec) -> bool
+	// Evaluate the current rails conic (and its parent body) at any epoch.
+	auto SolveRailStateAt = [&](double EpochSec, FCosmBodyInfo& OutParentInfo, CosmKepler::FOrbitalState& OutState) -> bool
 	{
-		FCosmBodyInfo ParentInfo;
-		if (!Orbit->GetBodyInfoAtTime(RailsParent, EpochSec, ParentInfo) || ParentInfo.GM <= 0.0)
+		if (!Orbit->GetBodyInfoAtTime(RailsParent, EpochSec, OutParentInfo) || OutParentInfo.GM <= 0.0)
 		{
 			return false;
 		}
+		return CosmKepler::SolveState(RailsElements, OutParentInfo.GM, EpochSec, OutState);
+	};
+
+	auto ApplyConicAt = [&](double EpochSec) -> bool
+	{
+		FCosmBodyInfo ParentInfo;
 		CosmKepler::FOrbitalState State;
-		if (!CosmKepler::SolveState(RailsElements, ParentInfo.GM, EpochSec, State))
+		if (!SolveRailStateAt(EpochSec, ParentInfo, State))
 		{
 			return false;
 		}
 		UniPosM = ParentInfo.UniPosM + State.PosM;
 		UniVelMps = State.VelMps;
+		SoiBody = RailsParent;
+		return true;
+	};
 
-		// Patched-conic SOI transition: leaving a planet's sphere of influence
-		// re-roots the conic at the parent star; entering a moon/planet re-roots at
-		// that body. Velocities are converted through absolute space so the
-		// trajectory is continuous across the handoff.
-		const FCosmBodyHandle NewParent = Orbit->FindSOIBodyAtTime(UniPosM, EpochSec);
-		if (NewParent.IsValid() && NewParent != RailsParent)
+	bool bManualDropped = false;
+
+	// Advance on the current conic from FromEpoch (inside RailsParent's SOI) to
+	// ToEpoch. When the endpoint lies in another body's SOI, locate the exact
+	// boundary crossing inside the step, re-root the conic there and continue in
+	// the new frame. Re-rooting at the end of a coarse 60 s warp slice instead
+	// put the handoff up to a minute past the boundary, so the executed pass
+	// differed from the map's exact SOI-crossing prediction (and from the
+	// analytic flyby / capture conic derived from it).
+	TFunction<bool(double, double, int32)> AdvanceSegment;
+	AdvanceSegment = [&](double FromEpoch, double ToEpoch, int32 Depth) -> bool
+	{
+		FCosmBodyInfo EndParentInfo;
+		CosmKepler::FOrbitalState EndState;
+		if (!SolveRailStateAt(ToEpoch, EndParentInfo, EndState))
 		{
-			FCosmBodyInfo NewInfo;
-			if (Orbit->GetBodyInfoAtTime(NewParent, EpochSec, NewInfo) && NewInfo.GM > 0.0)
+			return false;
+		}
+		const FVector EndPosUniM = EndParentInfo.UniPosM + EndState.PosM;
+		const FCosmBodyHandle EndParent = Orbit->FindSOIBodyAtTime(EndPosUniM, ToEpoch);
+
+		if (EndParent.IsValid() && EndParent != RailsParent && Depth < 8 && ToEpoch > FromEpoch)
+		{
+			// The segment starts in RailsParent's SOI and ends in EndParent's.
+			// Bisect on the old conic for the first epoch inside the new SOI.
+			double Lo = FromEpoch;
+			double Hi = ToEpoch;
+			for (int32 Iter = 0; Iter < 36; ++Iter)
 			{
-				const FVector AbsVelMps = ParentInfo.UniVelMps + State.VelMps;
-				const FVector NewRelPosM = UniPosM - NewInfo.UniPosM;
+				const double Mid = 0.5 * (Lo + Hi);
+				FCosmBodyInfo MidParentInfo;
+				CosmKepler::FOrbitalState MidState;
+				if (!SolveRailStateAt(Mid, MidParentInfo, MidState))
+				{
+					return false;
+				}
+				const FCosmBodyHandle MidParent =
+					Orbit->FindSOIBodyAtTime(MidParentInfo.UniPosM + MidState.PosM, Mid);
+				if (MidParent == RailsParent)
+				{
+					Lo = Mid;
+				}
+				else
+				{
+					Hi = Mid;
+				}
+			}
+
+			// State at the first instant in the new SOI, still evaluated on the old
+			// conic so universe position and absolute velocity are continuous.
+			FCosmBodyInfo OldInfo;
+			CosmKepler::FOrbitalState StateAtCrossing;
+			if (!SolveRailStateAt(Hi, OldInfo, StateAtCrossing))
+			{
+				return false;
+			}
+			const FVector CrossingPosUniM = OldInfo.UniPosM + StateAtCrossing.PosM;
+			const FCosmBodyHandle CrossParent = Orbit->FindSOIBodyAtTime(CrossingPosUniM, Hi);
+			const FCosmBodyHandle NewParent = CrossParent.IsValid() ? CrossParent : EndParent;
+			FCosmBodyInfo NewInfo;
+			if (NewParent != RailsParent
+				&& Orbit->GetBodyInfoAtTime(NewParent, Hi, NewInfo) && NewInfo.GM > 0.0)
+			{
+				const FVector AbsVelMps = OldInfo.UniVelMps + StateAtCrossing.VelMps;
+				const FVector NewRelPosM = CrossingPosUniM - NewInfo.UniPosM;
 				const FVector NewRelVelMps = AbsVelMps - NewInfo.UniVelMps;
 				FOrbitalElements NewElements;
 				if (CosmKepler::StateToElements(
-					NewRelPosM, NewRelVelMps, NewInfo.GM,
-					EpochSec, NewElements))
+					NewRelPosM, NewRelVelMps, NewInfo.GM, Hi, NewElements))
 				{
 					UE_LOG(LogTemp, Display,
 						TEXT("CosmVessel: SOI transition %s -> %s at %.0f km, v %.0f m/s"),
-						*ParentInfo.Name.ToString(), *NewInfo.Name.ToString(),
+						*OldInfo.Name.ToString(), *NewInfo.Name.ToString(),
 						NewRelPosM.Size() / 1000.0, NewRelVelMps.Size());
 					RailsParent = NewParent;
 					RailsElements = NewElements;
 					SoiBody = NewParent;
+					UniPosM = CrossingPosUniM;
 					UniVelMps = NewRelVelMps;
+					return AdvanceSegment(Hi, ToEpoch, Depth + 1);
 				}
-				else
+
+				// Radial / near-parabolic relative to the new body: a conic cannot
+				// represent it, so drop to the manual integrator at the exact
+				// crossing epoch. The next manual tick catches up the remaining
+				// universe-time gap (Tick resets LastTickUniverseTimeSec on drop).
+				UE_LOG(LogTemp, Display,
+					TEXT("CosmVessel: SOI transition %s -> %s is unbound; switching to manual"),
+					*OldInfo.Name.ToString(), *NewInfo.Name.ToString());
+				UniPosM = CrossingPosUniM;
+				UniVelMps = StateAtCrossing.VelMps; // still relative to the old parent
+				SoiBody = RailsParent;
+				LastStateUniverseTimeSec = Hi;
+				SyncManualFrameFromUniverse();
+				bOnRails = false;
+				bAutoWarpRails = false;
+				if (BodyMesh)
 				{
-					// Hyperbolic relative to the new SOI: rails cannot represent it,
-					// so drop to the double-precision manual integrator.
-					UE_LOG(LogTemp, Display,
-						TEXT("CosmVessel: SOI transition %s -> %s is unbound; switching to manual"),
-						*ParentInfo.Name.ToString(), *NewInfo.Name.ToString());
-					SoiBody = NewParent;
-					UniVelMps = NewRelVelMps;
-					bOnRails = false;
-					if (BodyMesh)
-					{
-						BodyMesh->SetSimulatePhysics(false);
-					}
-					SetActorEnableCollision(false);
-					SyncManualFrameFromUniverse();
+					BodyMesh->SetSimulatePhysics(false);
 				}
+				SetActorEnableCollision(false);
+				bManualDropped = true;
+				return false;
 			}
 		}
-		return true;
+		return ApplyConicAt(ToEpoch);
 	};
 
 	// A single frame under high warp can span many hours. Advancing the conic in
@@ -2388,7 +2532,7 @@ void AVessel::AdvanceRails()
 	const double TotalDeltaSec = TargetEpochSec - StartEpochSec;
 	if (TotalDeltaSec <= MaxRailStepSec)
 	{
-		if (!AdvanceTo(TargetEpochSec))
+		if (!AdvanceSegment(StartEpochSec, TargetEpochSec, 0))
 		{
 			return;
 		}
@@ -2397,13 +2541,20 @@ void AVessel::AdvanceRails()
 	{
 		const int32 Steps = FMath::Clamp(
 			FMath::CeilToInt(TotalDeltaSec / MaxRailStepSec), 1, 4096);
+		double StepStart = StartEpochSec;
 		for (int32 Step = 1; Step <= Steps; ++Step)
 		{
-			if (!AdvanceTo(StartEpochSec + TotalDeltaSec * Step / Steps))
+			const double StepEnd = StartEpochSec + TotalDeltaSec * Step / Steps;
+			if (!AdvanceSegment(StepStart, StepEnd, 0))
 			{
 				return;
 			}
+			StepStart = StepEnd;
 		}
+	}
+	if (bManualDropped)
+	{
+		return;
 	}
 
 	LastStateUniverseTimeSec = TargetEpochSec;
@@ -3919,13 +4070,89 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	}
 }
 
+bool AVessel::IsWithinDetachedPhysicsRange() const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	const UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+	if (!Origin)
+	{
+		return false;
+	}
+	const APlayerController* PC = World->GetFirstPlayerController();
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	// In map mode the possessed pawn is the map camera, so fall back to the
+	// origin's focus actor (the vessel being viewed/controlled remotely).
+	const AActor* Focus = Cast<AVessel>(Pawn) ? static_cast<const AActor*>(Pawn) : Origin->GetFocusActor();
+	if (!Focus)
+	{
+		return true;
+	}
+	const FVector FocusUniM = Origin->ToUniverseM(Focus->GetActorLocation());
+	return FVector::DistSquared(UniPosM, FocusUniM) <= FMath::Square(DetachedPhysicsRangeM);
+}
+
+void AVessel::RefreshBackgroundGroundContact(const FCosmBodyInfo& Info, double EpochSec, double AltAboveDatumM)
+{
+	if (bOnRails || bLandedSleep || !Info.bHasSurface)
+	{
+		return;
+	}
+	// Close to the ground sample every frame (a 200 m/s fall would move meters
+	// per frame); higher up, 4 Hz keeps the height field roughly current.
+	const bool bNear = AltAboveDatumM < 2500.0;
+	if (bGroundContactValid && GroundContactBody == ManualBody && !bNear
+		&& EpochSec - LastContactRadiusSampleSec < 0.25)
+	{
+		return;
+	}
+	LastContactRadiusSampleSec = EpochSec;
+	double RadiusM = Info.SurfaceRadiusM;
+	bool bHaveHeight = false;
+	for (TActorIterator<ACosmPlanetActor> It(GetWorld()); It; ++It)
+	{
+		if (It->GetPlanetDefinition() && It->GetPlanetDefinition()->DisplayName.ToString() == Info.Name.ToString())
+		{
+			FCosmSurfaceSample Fresh;
+			if (It->SampleSurface(ManualBody, EpochSec, ManualBodyState.PositionM, Fresh))
+			{
+				RadiusM = Fresh.DatumRadiusM + Fresh.GetSurfaceHeightM();
+				bHaveHeight = true;
+			}
+			break;
+		}
+	}
+	if (!bHaveHeight && AltAboveDatumM > 2500.0)
+	{
+		// No planet actor available yet; wait until the piece is close to the datum
+		// before falling back to the datum sphere so it does not hit an invisible floor.
+		return;
+	}
+	if (!bGroundContactValid || GroundContactBody != ManualBody)
+	{
+		SetGroundContact(ManualBody, RadiusM, GetGroundContactClearanceM());
+	}
+	else
+	{
+		GroundContactRadiusM = RadiusM;
+		GroundContactOffsetM = GetGroundContactClearanceM();
+	}
+}
+
 bool AVessel::ShouldUseChaosSurface() const
 {
 	if (CVarChaosSurfacePhysics.GetValueOnGameThread() == 0 || bOnRails || DockHost.IsValid())
 	{
 		return false;
 	}
-	if (!IsPlayerControlled() || bLandedSleep || bHasLaunchPadSupport)
+	// Separated stages are physical rigid bodies too: a detached piece that
+	// reaches terrain inside the collision bubble builds the same welded Chaos
+	// compound as the piloted ship, so it bounces, tumbles and settles instead
+	// of being an analytic ghost.
+	if ((!IsPlayerControlled() && !bDetachedRigidBody) || bLandedSleep || bHasLaunchPadSupport)
 	{
 		return false;
 	}
@@ -5735,6 +5962,15 @@ void AVessel::InputStage()
 		}
 		SetSeparationCollisionGrace(ReleasedChild, SeparationCollisionGraceSec);
 		ReleasedChild->SetSeparationCollisionGrace(this, SeparationCollisionGraceSec);
+		// A stage released from a manual (real-physics) parent becomes a rigid
+		// body in its own right: gravity, inertia and capsule collisions act on
+		// it while it stays near the player. Without this its first Tick ran
+		// UpdateModes as an unpiloted craft and collapsed it onto rails,
+		// discarding the inherited spin and making it an analytic ghost.
+		if (CVarDetachedRigidBody.GetValueOnGameThread() != 0 && !bOnRails)
+		{
+			ReleasedChild->ActivateDetachedRigidBody();
+		}
 	}
 
 	StageFlashUntil = World->GetTimeSeconds() + 0.55;
@@ -5986,6 +6222,9 @@ void AVessel::PossessedBy(AController* NewController)
 	// Flight is integrated in double precision (no Chaos) and stays stable at
 	// high orbit across world-origin rebases.
 	bManualControlOverride = NewController != nullptr;
+	// A piloted hull follows the normal piloted manual/rails contract (Z returns
+	// it to rails); the detached-stage rule only applies while unpiloted.
+	if (NewController) { DeactivateDetachedRigidBody(); }
 	if (NewController && bOnRails)
 	{
 		// Signal probes have no main engine. Dropping them onto the manual
@@ -6298,6 +6537,7 @@ bool AVessel::ForceRailsState(const FVector& InUniPosM, const FVector& InUniVelM
 	RailsElements = Elements;
 	bOnRails = true;
 	bAutoWarpRails = false;
+	DeactivateDetachedRigidBody();
 	// A transfer/orbit change must not leave a stale landing spring behind.
 	// Otherwise UpdateModes can pop back to manual and the model dives to the
 	// old pad while the analytic orbit is already valid.
@@ -6361,6 +6601,7 @@ bool AVessel::ForceRailsStateAround(
 	ManualBodyState.PositionM = InUniPosM - Info.UniPosM;
 	ManualBodyState.LinearVelocityMps = InRelVelMps;
 	bOnRails = true;
+	DeactivateDetachedRigidBody();
 	bLandedSleep = false;
 	Throttle = 0.0;
 	ThrottleRate = 0.0;

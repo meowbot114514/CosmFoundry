@@ -20,6 +20,60 @@ namespace
 	using CosmTransferPlanner::BuildRoute;
 	using CosmTransferPlanner::DescribeRoute;
 
+	/**
+	 * Seconds until a conic around its parent first reaches RadiusM on the
+	 * outbound leg. Returns -1 when the conic never exits that radius and 0 when
+	 * the body is already at or outside it. Used to stop huge coast jumps at the
+	 * origin SOI boundary so the next phase (centre-frame transfer or capture)
+	 * gets its frame on the very next update.
+	 */
+	double TimeToRadiusExitSec(const FOrbitalElements& Elements, double GM, double RadiusM, double NowSec)
+	{
+		const double A = Elements.SemiMajorAxisM;
+		const double Ecc = Elements.Eccentricity;
+		if (!(GM > 0.0 && RadiusM > 0.0 && FMath::IsFinite(A) && FMath::IsFinite(Ecc) && FMath::IsFinite(NowSec)))
+		{
+			return -1.0;
+		}
+		CosmKepler::FOrbitalState NowState;
+		if (!CosmKepler::SolveState(Elements, GM, NowSec, NowState))
+		{
+			return -1.0;
+		}
+		if (NowState.PosM.Size() >= RadiusM)
+		{
+			return 0.0;
+		}
+		if (A > 0.0 && Ecc >= 0.0 && Ecc < 1.0)
+		{
+			if (RadiusM >= A * (1.0 + Ecc)) { return -1.0; }
+			const double N = FMath::Sqrt(GM / (A * A * A));
+			const double CosE = FMath::Clamp((1.0 - RadiusM / A) / FMath::Max(Ecc, 1.0e-12), -1.0, 1.0);
+			// r(E) = a(1 - e cos E) increases on (0, pi), so Acos picks the
+			// outbound crossing of this revolution.
+			const double EOut = FMath::Acos(CosE);
+			const double MOut = EOut - Ecc * FMath::Sin(EOut);
+			const double MNow = Elements.MeanAnomalyAtEpoch + N * (NowSec - Elements.EpochTimeSec);
+			const double FullTurnRad = 2.0 * UE_DOUBLE_PI;
+			double Delta = FMath::Fmod(MOut - MNow, FullTurnRad);
+			if (Delta <= 1.0e-9) { Delta += FullTurnRad; }
+			return Delta / N;
+		}
+		if (A < 0.0 && Ecc > 1.0)
+		{
+			const double AbsA = -A;
+			const double N = FMath::Sqrt(GM / (AbsA * AbsA * AbsA));
+			const double CosH = (RadiusM / AbsA + 1.0) / Ecc;
+			if (CosH <= 1.0) { return -1.0; }
+			const double HOut = FMath::Loge(CosH + FMath::Sqrt(CosH * CosH - 1.0));
+			const double MOut = Ecc * FMath::Sinh(HOut) - HOut;
+			const double MNow = Elements.MeanAnomalyAtEpoch + N * (NowSec - Elements.EpochTimeSec);
+			const double Delta = MOut - MNow;
+			return Delta > 0.0 ? Delta / N : -1.0;
+		}
+		return -1.0;
+	}
+
 	// The runner only borrows the vessel's world-owned state for one update.
 	// Task lifetime and phase never depend on the player's current pawn.
 	class FCosmAutomaticTransfer
@@ -3067,15 +3121,54 @@ namespace
 							// would put the craft past the encounter with nothing to do.
 							const double JumpCeilSec = State.ActiveTransferPlan.ArrivalTimeSec - LeadSec;
 							const double TargetSec = FMath::Min(JumpCeilSec, Now + FMath::Max(0.0, ToArrivalSec - LeadSec));
-							Time->SetUniverseTime(TargetSec);
-							State.AutoTransferPhaseStartSec = TargetSec;
-							if (State.AutoSoiEntrySec >= 0.0) { State.AutoSoiEntrySec = TargetSec; }
-							State.AutoManualRetrySec = -1.0;
-							UE_LOG(LogTemp, Display,
-								TEXT("CosmAuto: jumped %.0f s to the arrival (lead %.0f s, %.1f s wall at max warp)"),
-								TargetSec - Now, LeadSec, ToArrivalSec / FMath::Max(MaxRate, 1.0));
-							ShowMessage(FString::Printf(TEXT("AUTO TRANSFER: jumped %.0f s to the arrival"),
-								TargetSec - Now), FColor(120, 235, 180));
+							// A sibling leg has one more gate before the arrival jump:
+							// the vessel must first leave the origin SOI so the
+							// centre-frame Lambert burn can be built from its heliocentric
+							// state. Jumping straight to ArrivalTimeSec from inside the
+							// origin SOI skipped that gate entirely; once the finite
+							// escape burn arrives even slightly off the nominal plan the
+							// jump flies through the destination SOI before any capture
+							// node exists. Cap the jump just short of the SOI exit and
+							// let the normal coast warp finish the boundary crossing.
+							double JumpTargetSec = TargetSec;
+							bool bExitCapReached = false;
+							if (!State.ActiveTransferPlan.bLocalMoonTransfer
+								&& !State.ActiveTransferPlan.bTargetIsCenter
+								&& !State.bAutoCenterNodeDone
+								&& Soi == State.ActiveTransferPlan.OriginBody)
+							{
+								FCosmBodyInfo OriginInfo;
+								FOrbitalElements RailElements;
+								FCosmBodyHandle RailParent;
+								if (Orbit->GetBodyInfo(State.ActiveTransferPlan.OriginBody, OriginInfo)
+									&& OriginInfo.SOIRadiusM > 0.0
+									&& Vessel->GetOrbitElements(RailElements, RailParent)
+									&& RailParent == OriginInfo.Handle)
+								{
+									const double ExitDelaySec = TimeToRadiusExitSec(
+										RailElements, OriginInfo.GM, OriginInfo.SOIRadiusM, Now);
+									if (ExitDelaySec >= 0.0)
+									{
+										bExitCapReached = true;
+										JumpTargetSec = FMath::Min(JumpTargetSec,
+											Now + FMath::Max(0.0, ExitDelaySec - 8.0));
+									}
+								}
+							}
+							if (JumpTargetSec - Now > 1.0)
+							{
+								Time->SetUniverseTime(JumpTargetSec);
+								State.AutoTransferPhaseStartSec = JumpTargetSec;
+								if (State.AutoSoiEntrySec >= 0.0) { State.AutoSoiEntrySec = JumpTargetSec; }
+								State.AutoManualRetrySec = -1.0;
+								UE_LOG(LogTemp, Display,
+									TEXT("CosmAuto: jumped %.0f s to the %s (lead %.0f s, %.1f s wall at max warp)"),
+									JumpTargetSec - Now,
+									bExitCapReached && JumpTargetSec < TargetSec - 1.0 ? TEXT("origin SOI exit") : TEXT("arrival"),
+									LeadSec, ToArrivalSec / FMath::Max(MaxRate, 1.0));
+								ShowMessage(FString::Printf(TEXT("AUTO TRANSFER: jumped %.0f s"),
+									JumpTargetSec - Now), FColor(120, 235, 180));
+							}
 						}
 					}
 				}

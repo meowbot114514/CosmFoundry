@@ -4986,6 +4986,11 @@ void ACosmPlayerController::CosmNodeManualBurn()
 	StartNodeBurn(false);
 }
 
+void ACosmPlayerController::SetNodeAutoWarp(bool bEnabled)
+{
+	bNodeAutoWarp = bEnabled;
+}
+
 void ACosmPlayerController::CosmPossessVessel()
 {
 	OnPossessNearestVessel();
@@ -7304,6 +7309,17 @@ void ACosmPlayerController::StartNodeBurnNode(const FCosmManeuverNode& Node, boo
 	if (bMapMode)
 	{
 		CloseMapMode();
+	}
+	// Closing the map re-possesses the vessel and AVessel::PossessedBy drops it
+	// off rails (manual override). An armed auto-warp burn must be back on the
+	// analytic conic before the warp check below; otherwise the first AUTO BURN
+	// click from the map skipped the wait/warp and started aligning at 1x.
+	{
+		FCosmVesselFlightState& Armed = Control->EditState(Vessel);
+		if (Armed.bNodeBurnWaiting && bForceAutoWarp && !Vessel->IsOnRails())
+		{
+			Vessel->ToggleManual();
+		}
 	}
 	CameraRig->ResetAnchor();
 	FCosmVesselFlightState& Flight = Control->EditState(Vessel);

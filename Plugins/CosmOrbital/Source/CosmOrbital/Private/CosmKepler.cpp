@@ -54,6 +54,123 @@ namespace
 		const double OmegaArg = FMath::DegreesToRadians(E.ArgPeriapsisDeg);
 		return FQuat(FVector(0.0, 0.0, 1.0), Omega) * FQuat(FVector(1.0, 0.0, 0.0), Inc) * FQuat(FVector(0.0, 0.0, 1.0), OmegaArg);
 	}
+
+	/**
+	 * Solve E - e*sin(E) = M for 0 <= e < 1. Uses odd symmetry around pi to
+	 * reduce M to [0, pi], where the Kepler function is strictly increasing,
+	 * then a safeguarded Newton iteration that falls back to bisection whenever
+	 * the Newton step would leave the maintained bracket. The plain Newton
+	 * starter E = M diverges for e >= ~0.99 (M near 0); the bracket keeps every
+	 * eccentricity and mean anomaly convergent.
+	 */
+	double SolveEllipticKepler(double M, double e)
+	{
+		double ReducedM = WrapPos(M);
+		const bool bReflect = ReducedM > UE_DOUBLE_PI;
+		if (bReflect)
+		{
+			ReducedM = TwoPi - ReducedM;
+		}
+		if (ReducedM <= 0.0)
+		{
+			return bReflect ? TwoPi : 0.0;
+		}
+		if (e <= 0.0)
+		{
+			// Circular orbit: E = M exactly.
+			return bReflect ? TwoPi - ReducedM : ReducedM;
+		}
+		// f(E) = E - e*sin(E) - ReducedM. f(0) <= 0, f(pi) = pi - ReducedM >= 0.
+		double Lo = 0.0;
+		double Hi = UE_DOUBLE_PI;
+		// Danby-style starter; for high e and small M it lands near the true
+		// shallow root instead of the divergent Newton start E = M.
+		double Ecc = FMath::Clamp(ReducedM + 0.85 * e, Lo, Hi);
+		for (int32 Iter = 0; Iter < 80; ++Iter)
+		{
+			const double F = Ecc - e * FMath::Sin(Ecc) - ReducedM;
+			if (FMath::Abs(F) < 1e-13)
+			{
+				break;
+			}
+			if (F > 0.0) { Hi = Ecc; } else { Lo = Ecc; }
+			const double FP = 1.0 - e * FMath::Cos(Ecc);
+			double Next = FP > 1e-15 ? Ecc - F / FP : 0.5 * (Lo + Hi);
+			if (!(Next > Lo && Next < Hi))
+			{
+				Next = 0.5 * (Lo + Hi);
+			}
+			if (FMath::Abs(Next - Ecc) < 1e-14)
+			{
+				Ecc = Next;
+				break;
+			}
+			Ecc = Next;
+		}
+		return bReflect ? TwoPi - Ecc : Ecc;
+	}
+
+	/**
+	 * Solve e*sinh(H) - H = M for e > 1 and any M. The hyperbolic Kepler
+	 * function is strictly increasing, so Newton is safeguarded with a bracket
+	 * [0, Hi] and bisection fallback. A near-parabolic e makes the function
+	 * very flat around H = 0; the cubic/first-order starter plus bisection still
+	 * converges where the old asinh starter overshot by thousands of radians.
+	 */
+	double SolveHyperbolicKepler(double M, double e)
+	{
+		if (M == 0.0)
+		{
+			return 0.0;
+		}
+		const double Sign = M < 0.0 ? -1.0 : 1.0;
+		const double Ma = FMath::Abs(M);
+		auto FOf = [e, Ma](double H) { return e * FMath::Sinh(H) - H - Ma; };
+		double Starter = AsinhSafe(Ma / e);
+		if (e < 1.5)
+		{
+			// Near-parabolic: e*sinh(H) - H ~= (e-1)*H + H^3/6; pick the larger
+			// of the linear and cubic estimates as a safe starting point.
+			const double Linear = Ma / FMath::Max(e - 1.0, 1e-12);
+			const double Cubic = FMath::Pow(6.0 * Ma, 1.0 / 3.0);
+			Starter = FMath::Min(FMath::Max(Starter, FMath::Min(Linear, Cubic)), Cubic * 2.0);
+		}
+		double Lo = 0.0;
+		double Hi = FMath::Max(Starter, 1.0);
+		int32 Guard = 0;
+		while (FOf(Hi) < 0.0 && Guard++ < 64)
+		{
+			Hi *= 2.0;
+		}
+		// If the starter already brackets past the root, Hi=Starter is still a
+		// valid upper bound because f is increasing and f(Starter) >= 0.
+		double H = FMath::Clamp(Starter, Lo, Hi);
+		const double Tolerance = 1e-13 * FMath::Max(1.0, Ma);
+		for (int32 Iter = 0; Iter < 96; ++Iter)
+		{
+			const double SinhH = FMath::Sinh(H);
+			const double CoshH = FMath::Cosh(H);
+			const double F = e * SinhH - H - Ma;
+			if (FMath::Abs(F) < Tolerance)
+			{
+				break;
+			}
+			if (F > 0.0) { Hi = H; } else { Lo = H; }
+			const double FP = FMath::Max(e * CoshH - 1.0, 1e-15);
+			double Next = H - F / FP;
+			if (!(Next > Lo && Next < Hi))
+			{
+				Next = 0.5 * (Lo + Hi);
+			}
+			if (FMath::Abs(Next - H) < 1e-14 * FMath::Max(1.0, FMath::Abs(H)))
+			{
+				H = Next;
+				break;
+			}
+			H = Next;
+		}
+		return Sign * H;
+	}
 }
 
 bool CosmKepler::NextTrueAnomalyTime(const FOrbitalElements& E, double ParentGM, double AnomalyRad,
@@ -96,24 +213,11 @@ bool CosmKepler::SolveState(const FOrbitalElements& E, double ParentGM, double U
 
 	if (a > 0.0 && e < 1.0)
 	{
-		// Elliptical conic. The closed-form eccentric-anomaly solve is stable
-		// for e < 1; a guard keeps near-parabolic cases on the hyperbolic /
-		// universal branch instead of letting Newton diverge.
+		// Elliptical conic. The safeguarded solve handles e -> 1 (comets and
+		// near-parabolic captures) where E = M Newton diverges.
 		const double n = FMath::Sqrt(ParentGM / (a * a * a));
 		const double M = WrapPos(E.MeanAnomalyAtEpoch + n * (UniverseTimeSec - E.EpochTimeSec));
-
-		double Ecc = M;
-		for (int32 Iter = 0; Iter < 32; ++Iter)
-		{
-			const double F = Ecc - e * FMath::Sin(Ecc) - M;
-			const double FP = FMath::Max(1.0 - e * FMath::Cos(Ecc), 1e-9);
-			const double Step = F / FP;
-			Ecc -= Step;
-			if (FMath::Abs(Step) < 1e-10)
-			{
-				break;
-			}
-		}
+		const double Ecc = SolveEllipticKepler(M, e);
 
 		const double SinE = FMath::Sin(Ecc);
 		const double CosE = FMath::Cos(Ecc);
@@ -145,22 +249,10 @@ bool CosmKepler::SolveState(const FOrbitalElements& E, double ParentGM, double U
 		const double M = E.MeanAnomalyAtEpoch
 			+ n * (UniverseTimeSec - E.EpochTimeSec);
 
-		// Newton solve of e*sinh(H) - H = M. asinh(M/e) is a monotone,
-		// well-behaved initial guess for both inbound (M<0) and outbound.
-		double H = AsinhSafe(M / e);
-		for (int32 Iter = 0; Iter < 64; ++Iter)
-		{
-			const double SinhH = FMath::Sinh(H);
-			const double CoshH = FMath::Cosh(H);
-			const double F = e * SinhH - H - M;
-			const double FP = FMath::Max(e * CoshH - 1.0, 1e-9);
-			const double Step = F / FP;
-			H -= Step;
-			if (FMath::Abs(Step) < 1e-11)
-			{
-				break;
-			}
-		}
+		// Newton solve of e*sinh(H) - H = M with bracket/symmetry safeguards.
+		// asinh(M/e) is the large-|M| asymptote; near-parabolic e and small M
+		// need the safeguarded solve to avoid overshoot.
+		const double H = SolveHyperbolicKepler(M, e);
 
 		const double SinhH = FMath::Sinh(H);
 		const double CoshH = FMath::Cosh(H);
@@ -247,13 +339,25 @@ bool CosmKepler::StateToElements(const FVector& PosM, const FVector& VelMps, dou
 
 	const FVector EVec = FVector::CrossProduct(VelMps, H) / ParentGM - PosM / R;
 	const double E = EVec.Size();
+	// The conic must be representable by SolveState (ellipse with a > 0, e < 1
+	// or hyperbola with a < 0, e > 1). A near-parabolic state whose
+	// eccentricity rounds to exactly 1 would otherwise be accepted here and
+	// then fail every later propagation, leaving a vessel stuck on rails.
+	if (!((A > 0.0 && E < 1.0) || (A < 0.0 && E > 1.0)))
+	{
+		return false;
+	}
 
 	const double Inc = FMath::Acos(FMath::Clamp(H.Z / HMag, -1.0, 1.0));
 	const FVector Node = FVector::CrossProduct(FVector(0.0, 0.0, 1.0), H);
 	const double NodeMag = Node.Size();
+	// |Z x H| = |H| sin(inc). Compare against the angular momentum scale so
+	// floating-point dust on an exactly equatorial (0 or 180 deg) orbit is
+	// treated as equatorial instead of fabricating an arbitrary node line.
+	const bool bHaveNode = NodeMag > 1.0e-9 * HMag;
 
 	double Omega = 0.0;
-	if (NodeMag > 1e-9)
+	if (bHaveNode)
 	{
 		Omega = FMath::Atan2(Node.Y, Node.X);
 	}
@@ -261,7 +365,7 @@ bool CosmKepler::StateToElements(const FVector& PosM, const FVector& VelMps, dou
 	double OmegaArg = 0.0;
 	if (E > 1e-9)
 	{
-		if (NodeMag > 1e-9)
+		if (bHaveNode)
 		{
 			OmegaArg = FMath::Acos(FMath::Clamp(FVector::DotProduct(Node / NodeMag, EVec) / E, -1.0, 1.0));
 			if (FVector::DotProduct(FVector::CrossProduct(Node, EVec), H) < 0.0)
@@ -271,8 +375,13 @@ bool CosmKepler::StateToElements(const FVector& PosM, const FVector& VelMps, dou
 		}
 		else
 		{
-			// Equatorial: measure from the reference X axis.
-			OmegaArg = FMath::Atan2(EVec.Y, EVec.X);
+			// Equatorial: measure from the reference +X axis. Rz(Omega) Rx(inc) Rz(omega)
+			// maps periapsis to (cos w, -sin w) when inc = 180 deg, so a retrograde
+			// equatorial orbit needs the mirrored periapsis angle; using atan2(e.y, e.x)
+			// placed the periapsis on the wrong side of the X axis.
+			OmegaArg = H.Z >= 0.0
+				? FMath::Atan2(EVec.Y, EVec.X)
+				: FMath::Atan2(-EVec.Y, EVec.X);
 		}
 	}
 	OmegaArg = WrapPos(OmegaArg);
@@ -295,7 +404,7 @@ bool CosmKepler::StateToElements(const FVector& PosM, const FVector& VelMps, dou
 	{
 		OmegaArg = 0.0;
 		const FVector Hhat = H / HMag;
-		const FVector NodeDir = NodeMag > 1e-9
+		const FVector NodeDir = bHaveNode
 			? Node / NodeMag : FVector(1.0, 0.0, 0.0);
 		const FVector InPlane90 = FVector::CrossProduct(Hhat, NodeDir);
 		Nu = FMath::Atan2(

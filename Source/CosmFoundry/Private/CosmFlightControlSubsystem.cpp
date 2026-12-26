@@ -356,6 +356,14 @@ void UCosmFlightControlSubsystem::AdvanceBurn(AVessel& Vessel, FCosmVesselFlight
 		State.bNodeBurnAligning = true;
 	}
 
+	// Guidance owns the attitude reference for the whole armed burn. A stray
+	// SAS mode change (HUD button, Shift+T, map HUD) while aligning would make
+	// Node SAS chase the wrong axis (AntiNode points 180 deg away from the burn)
+	// and burn the alignment window; re-assert Node before computing the demand.
+	if (Vessel.GetSasMode() != ECosmVesselSasMode::Node)
+	{
+		Vessel.SetSasMode(int32(ECosmVesselSasMode::Node));
+	}
 	Vessel.SetSasNodeTarget(State.NodeBurnDirection, true);
 	if (State.bNodeBurnAligning)
 	{
