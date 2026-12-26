@@ -2,6 +2,7 @@
 
 #include "Algo/AllOf.h"
 #include "CosmFlightControlSubsystem.h"
+#include "CosmMonitorSubsystem.h"
 #include "CosmFlightRecorderSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmVesselActor.h"
@@ -236,6 +237,15 @@ bool FCosmFlightCheckpoint::ValidJointDamage(const TArray<double>& Damage, const
 bool UCosmFlightControlSubsystem::ShouldRetainActor(AVessel& Vessel) const
 {
 	if (HasProgram(ReadState(&Vessel))) { return true; }
+	if (const auto* Monitor = GetWorld()->GetSubsystem<UCosmMonitorSubsystem>())
+	{
+		const FGuid Id = Vessel.GetPersistentId();
+		for (const auto& Task : Monitor->Runtime.Tasks)
+		{
+			if (Task.bDockingPair && Task.Status == CosmObjectives::EStatus::Running
+				&& (Id == Task.DockHostId || Id == Task.DockGuestId)) { return true; }
+		}
+	}
 	const auto* Recorder = GetWorld()->GetSubsystem<UCosmFlightRecorderSubsystem>();
 	const FCosmFlightLog* Log = Recorder ? Recorder->Find(Vessel.GetPersistentId()) : nullptr;
 	if (Log && Log->bRecording) { return true; }

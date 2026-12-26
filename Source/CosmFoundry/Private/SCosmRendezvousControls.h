@@ -13,6 +13,7 @@ public:
 	void Construct(const FArguments& Args);
 
 private:
+	TSharedRef<SWidget> BuildDockingMission();
 	TSharedRef<SWidget> BuildTransferPanel();
 	AVessel* SelectedGuest() const;
 	AVessel* VesselForCommand();

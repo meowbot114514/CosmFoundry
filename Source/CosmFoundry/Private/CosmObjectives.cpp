@@ -17,8 +17,24 @@ namespace CosmObjectives
 			{"id":"build","reward_research":3,"title":"Base expansion","steps":[
 				{"label":"Place a building","all":[{"event":"Cosm.Colony.BuildingPlaced"}]}]},
 			{"id":"orbit","reward_research":10,"title":"Orbit operations","requires":"flight","steps":[
-				{"label":"Change mode or reach 120 km","any":[{"event":"Cosm.Vessel.ModeChanged"},{"metric":"altitude_m","op":">=","value":120000}]}]}
+				{"label":"Change mode or reach 120 km","any":[{"event":"Cosm.Vessel.ModeChanged"},{"metric":"altitude_m","op":">=","value":120000}]}]},
+			{"id":"d01","title":"D01 / Orbital docking","binding":"docking_pair","reward_research":15,"steps":[
+				{"label":"Rendezvous within 2 km","all":[{"metric":"target_distance_m","op":"<=","value":2000}]},
+				{"label":"Ports within 50 m, match speed to 1 m/s","all":[{"metric":"port_distance_m","op":"<=","value":50},{"metric":"closing_speed_mps","op":"<=","value":1}]},
+				{"label":"Dock and hold for 30 s","hold":30,"all":[{"metric":"docked","op":"==","value":1}]},
+				{"label":"Transfer 100 kg net in either direction","all":[{"metric":"docked","op":"==","value":1},{"metric":"transferred_fuel_kg","op":">=","value":100}]},
+				{"label":"Undock and separate ports by 20 m","all":[{"metric":"undocked_distance_m","op":">=","value":20}]}]}
 		]})JSON");
+	}
+
+	void FTask::ResetPair()
+	{
+		DockHostId.Invalidate();
+		DockGuestId.Invalidate();
+		DockCaptureId.Invalidate();
+		DockHostPort = DockGuestPort = INDEX_NONE;
+		PairMetrics.Reset();
+		PairLabel.Reset();
 	}
 
 	FString FTask::StateName() const
@@ -38,7 +54,13 @@ namespace CosmObjectives
 		if (!Reason.IsEmpty()) { return Reason; }
 		if (Status == EStatus::Complete) { return TEXT("All objectives met"); }
 		if (!Steps.IsValidIndex(Index)) { return TEXT(""); }
-		return FString::Printf(TEXT("%d/%d  %s"), Index + 1, Steps.Num(), *Steps[Index].Label);
+		const FStep& Step = Steps[Index];
+		FString Result = FString::Printf(TEXT("%d/%d  %s"), Index + 1, Steps.Num(), *Step.Label);
+		if (Step.Hold > 0 && HeldSince >= 0 && Status == EStatus::Running)
+		{
+			Result += FString::Printf(TEXT("  (%.1f s left)"), Step.Hold * FMath::Clamp(Index + 1.0 - Progress * Steps.Num(), 0.0, 1.0));
+		}
+		return Result;
 	}
 
 	using FObj = TSharedPtr<FJsonObject>;
@@ -65,7 +87,11 @@ namespace CosmObjectives
 		TSet<FString> Ids;
 		static const TSet<FString> Keys = {TEXT("altitude_m"),TEXT("speed_mps"),TEXT("fuel_kg"),TEXT("charge_ec"),
 			TEXT("throttle"),TEXT("stage"),TEXT("rails"),TEXT("landed"),TEXT("map"),TEXT("eva"),
-			TEXT("links"),TEXT("fleet"),TEXT("warp"),TEXT("elapsed_s"),TEXT("career_stage")};
+			TEXT("links"),TEXT("fleet"),TEXT("warp"),TEXT("elapsed_s"),TEXT("career_stage"),TEXT("docked")};
+		// Bound rules never read another pilot's global telemetry or world events.
+		static const TSet<FString> PairKeys = {TEXT("target_distance_m"),TEXT("relative_speed_mps"),
+			TEXT("port_distance_m"),TEXT("port_alignment_deg"),TEXT("closing_speed_mps"),TEXT("docked"),
+			TEXT("transferred_fuel_kg"),TEXT("undocked_distance_m"),TEXT("elapsed_s")};
 		for (const auto& Item : *List)
 		{
 			Error = FString::Printf(TEXT("Invalid or duplicate mission %d"), Parsed.Num()+1);
@@ -79,6 +105,12 @@ namespace CosmObjectives
 			{
 				Error = Task.Id + TEXT(": requires must name an earlier mission");
 				return false;
+			}
+			if ((*O)->HasField(TEXT("binding")))
+			{
+				FString Binding;
+				if (!ReadText(*O,TEXT("binding"),Binding) || Binding != TEXT("docking_pair")) { return false; }
+				Task.bDockingPair = true;
 			}
 			double Reward = 0;
 			if (!ReadTime(*O,TEXT("reward_research"),Reward) || Reward>1000 || Reward!=FMath::FloorToDouble(Reward)) { return false; }
@@ -108,13 +140,13 @@ namespace CosmObjectives
 					C.bEvent = (*R)->HasField(TEXT("event"));
 					if (C.bEvent)
 					{
-						if ((*R)->HasField(TEXT("metric")) || !ReadText(*R,TEXT("event"),C.Key)) { return false; }
+						if (Task.bDockingPair || (*R)->HasField(TEXT("metric")) || !ReadText(*R,TEXT("event"),C.Key)) { return false; }
 						C.Target = 1;
 						C.Op = TEXT(">=");
 						if ((*R)->HasField(TEXT("count")) && (!(*R)->TryGetNumberField(TEXT("count"),C.Target)
 							|| !(C.Target >= 1 && C.Target <= 1000000) || FMath::FloorToDouble(C.Target)!=C.Target)) { return false; }
 					}
-					else if (!ReadText(*R,TEXT("metric"),C.Key) || !Keys.Contains(C.Key)
+					else if (!ReadText(*R,TEXT("metric"),C.Key) || !(Task.bDockingPair ? PairKeys : Keys).Contains(C.Key)
 						|| !ReadText(*R,TEXT("op"),C.Op) || !(C.Op==TEXT(">=") || C.Op==TEXT("<=") || C.Op==TEXT("=="))
 						|| !(*R)->TryGetNumberField(TEXT("value"),C.Target) || !FMath::IsFinite(C.Target)) { return false; }
 				}
@@ -138,6 +170,11 @@ namespace CosmObjectives
 			P.Elapsed = FMath::Max(0.,Now - T.Since + T.ElapsedOffset);
 			P.Held = T.HeldSince < 0 ? -1 : FMath::Max(0.,Now - T.HeldSince + T.HeldOffset);
 			P.Progress = T.Progress; P.Reason = T.Reason; P.Events = T.Events;
+			P.DockHostId = T.DockHostId;
+			P.DockGuestId = T.DockGuestId;
+			P.DockCaptureId = T.DockCaptureId;
+			P.DockHostPort = T.DockHostPort;
+			P.DockGuestPort = T.DockGuestPort;
 		}
 		return Saved;
 	}
@@ -150,17 +187,27 @@ namespace CosmObjectives
 		{
 			T.Status = EStatus::Ready; T.Index = 0; T.Progress = 0;
 			T.Since = Now; T.HeldSince = -1; T.ElapsedOffset = T.HeldOffset = 0;
-			T.Events.Reset(); T.Reason.Reset();
+			T.Events.Reset(); T.Reason.Reset(); T.ResetPair();
 			if (Saved.Num()>64) { continue; }
 			const auto* P = Saved.FindByPredicate([&](const auto& V){ return V.Id==T.Id; });
 			if (!P) { continue; }
-			if (P->Definition!=T.Definition || !P->Status || P->Status>uint8(EStatus::Cancelled)
+			const bool bInvalidBinding = T.bDockingPair && (!P->DockHostId.IsValid() || !P->DockGuestId.IsValid()
+				|| P->DockHostId == P->DockGuestId || (P->DockCaptureId.IsValid() && (P->DockHostPort < 0 || P->DockGuestPort < 0)));
+			if (bInvalidBinding || P->Definition!=T.Definition || !P->Status || P->Status>uint8(EStatus::Cancelled)
 				|| (P->Status==uint8(EStatus::Complete) ? P->Step!=T.Steps.Num() : !T.Steps.IsValidIndex(P->Step))
 				|| !FMath::IsFinite(P->Elapsed) || P->Elapsed<0 || !FMath::IsFinite(P->Held) || P->Held>P->Elapsed
 				|| !FMath::IsFinite(P->Progress) || P->Progress<0 || P->Progress>1 || P->Events.Num()>16 || P->Reason.Len()>160)
 			{
 				Note(T.Id + TEXT(" / incompatible progress reset"));
 				continue;
+			}
+			if (T.bDockingPair)
+			{
+				T.DockHostId = P->DockHostId;
+				T.DockGuestId = P->DockGuestId;
+				T.DockCaptureId = P->DockCaptureId;
+				T.DockHostPort = P->DockHostPort;
+				T.DockGuestPort = P->DockGuestPort;
 			}
 			T.Status = EStatus(P->Status); T.Index = P->Step; T.Progress = P->Progress;
 			T.ElapsedOffset = P->Elapsed; T.Reason = P->Reason;
@@ -182,7 +229,7 @@ namespace CosmObjectives
 		History.Add(S);
 	}
 
-	bool FRuntime::Start(int32 I, double Now)
+	bool FRuntime::Start(int32 I, double Now, FGuid HostId, FGuid GuestId)
 	{
 		if (!Tasks.IsValidIndex(I)) { return false; }
 		auto& T = Tasks[I];
@@ -194,6 +241,13 @@ namespace CosmObjectives
 			Note(T.Id + TEXT(" / ") + T.Reason);
 			return false;
 		}
+		if (T.bDockingPair && (!HostId.IsValid() || !GuestId.IsValid() || HostId == GuestId))
+		{
+			T.Reason = TEXT("Select a different target vessel first");
+			return false;
+		}
+		T.ResetPair();
+		if (T.bDockingPair) { T.DockHostId = HostId; T.DockGuestId = GuestId; }
 		T.Status = EStatus::Running;
 		T.Index = 0; T.Progress = 0; T.Since = Now; T.HeldSince = -1;
 		T.ElapsedOffset = T.HeldOffset = 0;
@@ -246,7 +300,7 @@ namespace CosmObjectives
 				double X;
 				if (C.bEvent) { X = T.Events.FindRef(C.Key); }
 				else if (C.Key == TEXT("elapsed_s")) { X = Elapsed; }
-				else if (const auto* M = Metrics.Find(C.Key)) { X = *M; }
+				else if (const auto* M = (T.bDockingPair ? T.PairMetrics : Metrics).Find(C.Key)) { X = *M; }
 				else { continue; }
 				if (C.Op == TEXT(">=") ? X >= C.Target : C.Op == TEXT("<=") ? X <= C.Target : FMath::IsNearlyEqual(X,C.Target,1.e-6)) { ++Hits; }
 			}

@@ -273,6 +273,8 @@ void UCosmContentCatalog::RegisterStock()
 	Systems.Add(StockSystemId, FPaths::ProjectConfigDir() / TEXT("CosmSystem.json"));
 	Crafts.Add(FName(TEXT("cosmfoundry.base:cf25_pathfinder")),
 		FPaths::ProjectContentDir() / TEXT("StockCrafts/cf25_pathfinder.json"));
+	Crafts.Add(FName(TEXT("cosmfoundry.base:d01_dock")),
+		FPaths::ProjectContentDir() / TEXT("StockCrafts/d01_dock.json"));
 	Packages.Add(StockPackageId, {TEXT("0.2.0"), {}});
 }
 

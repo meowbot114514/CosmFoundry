@@ -201,7 +201,16 @@ void UCosmMonitorSubsystem::Run(int32 I)
 	if (!Runtime.Tasks.IsValidIndex(I)) { return; }
 	Selected = I;
 	if (Runtime.Tasks[I].Status == CosmObjectives::EStatus::Running) { Runtime.Cancel(I); }
-	else { SetLive(true); Runtime.Start(I,GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime()); }
+	else
+	{
+		const double Now = GetWorld()->GetSubsystem<UCosmTimeSubsystem>()->GetUniverseTime();
+		if (Runtime.Tasks[I].bDockingPair)
+		{
+			if (!BindDockingPair(I, Now)) { return; }
+		}
+		else { Runtime.Start(I, Now); }
+		SetLive(true);
+	}
 	Message = Runtime.Tasks[I].Detail();
 }
 
@@ -395,7 +404,7 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 		if (FParse::Param(FCommandLine::Get(),TEXT("CosmMonitorRecord"))) { Record(); }
 		if (!bRestored && FParse::Param(FCommandLine::Get(),TEXT("CosmMissions")))
 		{
-			for (int32 I=0; I<Runtime.Tasks.Num(); ++I) { if (Runtime.Tasks[I].RequiresId.IsEmpty()) { Run(I); } }
+			for (int32 I=0; I<Runtime.Tasks.Num(); ++I) { if (!Runtime.Tasks[I].bDockingPair && Runtime.Tasks[I].RequiresId.IsEmpty()) { Run(I); } }
 		}
 	}
 	// The panel needs a viewport, which does not exist on the first tick; a one-shot
@@ -700,6 +709,7 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 			if (Task.Status==CosmObjectives::EStatus::Running && Task.Reward>0) { Candidates.Add(I); }
 		}
 	}
+	if (bRunning) { SampleDockingPairs(); }
 	Runtime.Tick(Now,M);
 	for (int32 I : Candidates)
 	{
@@ -1066,6 +1076,12 @@ void UCosmMonitorSubsystem::Publish()
 		Obj->SetStringField(TEXT("status"),T.StateName());
 		Obj->SetStringField(TEXT("step"),T.Detail());
 		Obj->SetNumberField(TEXT("progress"),T.Progress);
+		if (T.bDockingPair && T.DockHostId.IsValid())
+		{
+			Obj->SetStringField(TEXT("host_id"),T.DockHostId.ToString());
+			Obj->SetStringField(TEXT("guest_id"),T.DockGuestId.ToString());
+			for (const auto& Reading : T.PairMetrics) { Obj->SetNumberField(Reading.Key, Reading.Value); }
+		}
 		Tasks.Add(MakeShared<FJsonValueObject>(Obj));
 	}
 	for (const FString& Line : Runtime.History) { Events.Add(MakeShared<FJsonValueString>(Line)); }

@@ -1811,42 +1811,16 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 				}
 
 				// Docking ports and alignment metrics.
-				TArray<FCosmDockingPort> ShipPorts, TargetPorts;
-				Vessel->GetDockingPorts(ShipPorts);
-				Target->GetDockingPorts(TargetPorts);
-				int32 ShipPortIndex = INDEX_NONE;
-				int32 TargetPortIndex = INDEX_NONE;
-				if (State.Rendezvous && State.Rendezvous->bDock && State.Rendezvous->Target.Get() == Target
-					&& ShipPorts.IsValidIndex(State.Rendezvous->Port) && TargetPorts.IsValidIndex(State.Rendezvous->TargetPort))
-				{
-					Rv.bDocking = true;
-					ShipPortIndex = State.Rendezvous->Port;
-					TargetPortIndex = State.Rendezvous->TargetPort;
-				}
-				else
-				{
-					// Best matching pair: same size, closest port faces.
-					const FQuat ShipQ = Vessel->GetPhysicsAttitude();
-					const FQuat TargetQ = Target->GetPhysicsAttitude();
-					double Best = TNumericLimits<double>::Max();
-					for (int32 A = 0; A < ShipPorts.Num(); ++A)
-					{
-						for (int32 B = 0; B < TargetPorts.Num(); ++B)
-						{
-							if (ShipPorts[A].Size != TargetPorts[B].Size) { continue; }
-							const FVector ShipP = P + ShipQ.RotateVector(ShipPorts[A].PositionLocalM);
-							const FVector TargetP = TP + TargetQ.RotateVector(TargetPorts[B].PositionLocalM);
-							const double D = (TargetP - ShipP).SizeSquared();
-							if (D < Best) { Best = D; ShipPortIndex = A; TargetPortIndex = B; }
-						}
-					}
-					Rv.bDocking = ShipPortIndex != INDEX_NONE;
-				}
-				if (ShipPortIndex != INDEX_NONE && TargetPortIndex != INDEX_NONE)
+				FCosmDockingPort ShipPort, TargetPort;
+				const bool bGuided = State.Rendezvous && State.Rendezvous->IsRunning()
+					&& State.Rendezvous->bDock && State.Rendezvous->Target.Get() == Target;
+				Rv.bDocking = CosmDocking::SelectFreePair(*Vessel, *Target, TP - P, ShipPort, TargetPort,
+					bGuided ? State.Rendezvous->Port : INDEX_NONE, bGuided ? State.Rendezvous->TargetPort : INDEX_NONE);
+				if (Rv.bDocking)
 				{
 					Rv.bHasPortPair = true;
-					const FCosmDockingPort& ShipPort = ShipPorts[ShipPortIndex];
-					const FCosmDockingPort& TargetPort = TargetPorts[TargetPortIndex];
+					const int32 ShipPortIndex = ShipPort.PartIndex;
+					const int32 TargetPortIndex = TargetPort.PartIndex;
 					const FQuat ShipQ = Vessel->GetPhysicsAttitude();
 					const FQuat TargetQ = Target->GetPhysicsAttitude();
 					Rv.ShipPortText = FString::Printf(TEXT("#%d %s"), ShipPortIndex, *ShipPort.Size.ToString());
@@ -1881,25 +1855,25 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 						// Port closing velocity relative to the shared body frame.
 						const FVector ShipAng = ShipQ.RotateVector(Vessel->GetAngularVelocityLocalRad());
 						const FVector TargetAng = TargetQ.RotateVector(Target->GetAngularVelocityLocalRad());
-						const FVector ShipPortVel = V + FVector::CrossProduct(ShipAng, ShipPortPos);
-						const FVector TargetPortVel = TV + FVector::CrossProduct(TargetAng, TargetPortPos);
+						const FVector ShipPortVel = V + FVector::CrossProduct(ShipAng, ShipPortOffset);
+						const FVector TargetPortVel = TV + FVector::CrossProduct(TargetAng, TargetPortOffset);
 						Rv.ClosingSpeedMps = (TargetPortVel - ShipPortVel).Size();
 					}
 					Rv.bSizeMatch = ShipPort.Size == TargetPort.Size;
-					Rv.bRangeOk = FVector::Dist(ShipPortPos, TargetPortPos) < 0.4;
-					Rv.bAlignOk = Rv.AngleErrorDeg < 5.0;
-					Rv.bClosingOk = Rv.ClosingSpeedMps < 0.4;
+					Rv.bRangeOk = FVector::Dist(ShipPortPos, TargetPortPos) <= 0.4;
+					Rv.bAlignOk = (ShipNormal | TargetNormal) <= -0.996;
+					Rv.bClosingOk = Rv.ClosingSpeedMps <= 0.4;
 					Rv.bTargetPassive = !Target->IsPlayerControlled()
 						&& !(Control ? Control->ReadState(Target).OwnsFlightControls() : false);
 					Rv.bPortFree = !Vessel->IsPortOccupied(ShipPortIndex) && !Target->IsPortOccupied(TargetPortIndex);
 					Rv.CheckSizeText = FString::Printf(TEXT("%s / %s"), *ShipPort.Size.ToString(), *TargetPort.Size.ToString());
-					Rv.CheckRangeText = FString::Printf(TEXT("%.2f m  (< 0.40 m)"), FVector::Dist(ShipPortPos, TargetPortPos));
-					Rv.CheckAlignText = FString::Printf(TEXT("%.1f deg  (< 5 deg)"), Rv.AngleErrorDeg);
-					Rv.CheckClosingText = FString::Printf(TEXT("%.2f m/s  (< 0.40 m/s)"), Rv.ClosingSpeedMps);
+					Rv.CheckRangeText = FString::Printf(TEXT("%.2f m  (<= 0.40 m)"), FVector::Dist(ShipPortPos, TargetPortPos));
+					Rv.CheckAlignText = FString::Printf(TEXT("%.1f deg  (~5 deg)"), Rv.AngleErrorDeg);
+					Rv.CheckClosingText = FString::Printf(TEXT("%.2f m/s  (<= 0.40 m/s)"), Rv.ClosingSpeedMps);
 					Rv.Checks.Emplace(TEXT("PORT SIZES MATCH"), Rv.bSizeMatch);
-					Rv.Checks.Emplace(TEXT("RANGE < 0.40 m"), Rv.bRangeOk);
-					Rv.Checks.Emplace(TEXT("ALIGN < 5 deg"), Rv.bAlignOk);
-					Rv.Checks.Emplace(TEXT("CLOSING < 0.40 m/s"), Rv.bClosingOk);
+					Rv.Checks.Emplace(TEXT("RANGE <= 0.40 m"), Rv.bRangeOk);
+					Rv.Checks.Emplace(TEXT("ALIGN ~5 deg"), Rv.bAlignOk);
+					Rv.Checks.Emplace(TEXT("CLOSING <= 0.40 m/s"), Rv.bClosingOk);
 					Rv.Checks.Emplace(TEXT("TARGET PASSIVE"), Rv.bTargetPassive);
 					Rv.Checks.Emplace(TEXT("PORT FREE"), Rv.bPortFree);
 				}

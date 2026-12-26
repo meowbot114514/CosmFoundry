@@ -4,6 +4,33 @@
 #include "CosmOriginSubsystem.h"
 #include "Engine/World.h"
 
+bool CosmDocking::SelectFreePair(const AVessel& Ship, const AVessel& Target, const FVector& Separation,
+	FCosmDockingPort& A, FCosmDockingPort& B, int32 PreferredShip, int32 PreferredTarget)
+{
+	if (PreferredShip != INDEX_NONE || PreferredTarget != INDEX_NONE)
+	{
+		return ReadPort(Ship.GetVesselDefinition(), Ship.GetCurrentStage(), PreferredShip, A)
+			&& ReadPort(Target.GetVesselDefinition(), Target.GetCurrentStage(), PreferredTarget, B)
+			&& A.Size == B.Size && !Ship.IsPortOccupied(A.PartIndex) && !Target.IsPortOccupied(B.PartIndex);
+	}
+	TArray<FCosmDockingPort> ShipPorts, TargetPorts;
+	Ship.GetDockingPorts(ShipPorts);
+	Target.GetDockingPorts(TargetPorts);
+	const FQuat ShipQ = Ship.GetPhysicsAttitude(), TargetQ = Target.GetPhysicsAttitude();
+	double Best = TNumericLimits<double>::Max();
+	for (const auto& Local : ShipPorts)
+	{
+		for (const auto& Other : TargetPorts)
+		{
+			if (Local.Size != Other.Size) { continue; }
+			const double D = (Separation + TargetQ.RotateVector(Other.PositionLocalM)
+				- ShipQ.RotateVector(Local.PositionLocalM)).SizeSquared();
+			if (D < Best) { Best = D; A = Local; B = Other; }
+		}
+	}
+	return Best < TNumericLimits<double>::Max();
+}
+
 bool CosmDocking::ValidateTopology(const TArray<FCosmDockingJoint>& Joints, FString& Error)
 {
 	Error.Reset();
@@ -42,7 +69,7 @@ bool CosmDocking::ValidJoint(const FCosmDockingJoint& Joint, const UVesselDefini
 	const UVesselDefinition* Guest, int32 GuestStage)
 {
 	FCosmDockingPort A, B;
-	if (!Joint.HostId.IsValid() || !Joint.GuestId.IsValid() || Joint.HostId == Joint.GuestId || Joint.GuestOffsetLocalM.ContainsNaN()
+	if (!FMath::IsFinite(Joint.NetFuelToGuestKg) || !Joint.HostId.IsValid() || !Joint.GuestId.IsValid() || Joint.HostId == Joint.GuestId || Joint.GuestOffsetLocalM.ContainsNaN()
 		|| Joint.GuestRotationLocal.ContainsNaN() || !Joint.GuestRotationLocal.IsNormalized()
 		|| !ReadPort(Host, HostStage, Joint.HostPort, A) || !ReadPort(Guest, GuestStage, Joint.GuestPort, B) || A.Size != B.Size) { return false; }
 	const FVector Offset = Joint.GuestOffsetLocalM + Joint.GuestRotationLocal.RotateVector(B.PositionLocalM) - A.PositionLocalM;
@@ -165,6 +192,7 @@ bool AVessel::TryDock(AVessel& Guest, int32 HostPort, int32 GuestPort, FString& 
 		return false;
 	}
 	FCosmDockingJoint Joint;
+	Joint.CaptureId = FGuid::NewGuid();
 	Joint.HostId = GetPersistentId();
 	Joint.GuestId = Guest.GetPersistentId();
 	Joint.HostPort = HostPort;

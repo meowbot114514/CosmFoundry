@@ -85,6 +85,8 @@ F4 柱图每根柱子显示约 250 ms 采样周期中的最长实时间隔。青
 
 没有受控飞行器时缺失的指标不会满足条件。默认任务覆盖爬升后开地图、保持通信、放置建筑和轨道操作。
 
+对于普通任务，`docked` 表示当前船是否已对接。加上 `"binding":"docking_pair"` 后，任务绑定启动时的追踪船与地图目标。只能使用这对船的 `target_distance_m`、`relative_speed_mps`、`port_distance_m`、`port_alignment_deg`、`closing_speed_mps`、`docked`、`transferred_fuel_kg`、`undocked_distance_m` 和步骤计时 `elapsed_s`，不能使用全世界事件。具体示例见 [D01 任务说明](../Verification/ORBITAL_DOCKING_D01_2026-12-27.md)。
+
 ## P6 任务存档与生涯
 
 - 任务定义的可选字段 `reward_research` 为 0–1000 的整数，默认 0。示例按任务分别发放 5、2、3、10 点。生涯内从运行中转为完成才发奖。沙盒完成不补发。自定义任务文件由本地玩家控制，适用于单机。

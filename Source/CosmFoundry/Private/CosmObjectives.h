@@ -30,6 +30,12 @@ namespace CosmObjectives
 		double ElapsedOffset = 0, HeldOffset = 0;
 		double Since = 0, HeldSince = -1, Progress = 0;
 		TMap<FString, int32> Events;
+		bool bDockingPair = false;
+		FGuid DockHostId, DockGuestId, DockCaptureId;
+		int32 DockHostPort = INDEX_NONE, DockGuestPort = INDEX_NONE;
+		FString PairLabel;
+		TMap<FString,double> PairMetrics;
+		void ResetPair();
 		FString StateName() const;
 		FString Detail() const;
 	};
@@ -39,7 +45,7 @@ namespace CosmObjectives
 		TArray<FString> History;
 		double LastTime = -1;
 		bool Load(const FString& Json, FString& Error);
-		bool Start(int32 I, double Now);
+		bool Start(int32 I, double Now, FGuid HostId = {}, FGuid GuestId = {});
 		void Cancel(int32 I);
 		void Event(const FString& Key);
 		void Tick(double Now, const TMap<FString,double>& Metrics);

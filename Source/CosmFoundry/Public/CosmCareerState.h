@@ -50,6 +50,13 @@ struct FCosmObjectiveProgress
 	UPROPERTY() double Progress = 0;
 	UPROPERTY() FString Reason;
 	UPROPERTY() TMap<FString,int32> Events;
+	// Optional identity binding. Never restore an in-flight mission to the
+	// currently selected map target, which may be a different vessel.
+	UPROPERTY() FGuid DockHostId;
+	UPROPERTY() FGuid DockGuestId;
+	UPROPERTY() FGuid DockCaptureId;
+	UPROPERTY() int32 DockHostPort = INDEX_NONE;
+	UPROPERTY() int32 DockGuestPort = INDEX_NONE;
 };
 
 USTRUCT()

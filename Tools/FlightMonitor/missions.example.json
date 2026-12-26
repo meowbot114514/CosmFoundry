@@ -82,6 +82,75 @@
           ]
         }
       ]
+    },
+    {
+      "id": "d01",
+      "title": "D01 / Orbital docking",
+      "binding": "docking_pair",
+      "reward_research": 15,
+      "steps": [
+        {
+          "label": "Rendezvous within 2 km",
+          "all": [
+            {
+              "metric": "target_distance_m",
+              "op": "<=",
+              "value": 2000
+            }
+          ]
+        },
+        {
+          "label": "Ports within 50 m, match speed to 1 m/s",
+          "all": [
+            {
+              "metric": "port_distance_m",
+              "op": "<=",
+              "value": 50
+            },
+            {
+              "metric": "closing_speed_mps",
+              "op": "<=",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "label": "Dock and hold for 30 s",
+          "hold": 30,
+          "all": [
+            {
+              "metric": "docked",
+              "op": "==",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "label": "Transfer 100 kg net in either direction",
+          "all": [
+            {
+              "metric": "docked",
+              "op": "==",
+              "value": 1
+            },
+            {
+              "metric": "transferred_fuel_kg",
+              "op": ">=",
+              "value": 100
+            }
+          ]
+        },
+        {
+          "label": "Undock and separate ports by 20 m",
+          "all": [
+            {
+              "metric": "undocked_distance_m",
+              "op": ">=",
+              "value": 20
+            }
+          ]
+        }
+      ]
     }
   ]
 }

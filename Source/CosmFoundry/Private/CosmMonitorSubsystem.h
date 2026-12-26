@@ -149,6 +149,8 @@ public:
 	bool IsRecording() const;
 private:
 	void Publish();
+	bool BindDockingPair(int32 Index, double Now);
+	void SampleDockingPairs();
 	/** Copy the S14 visualization snapshot / telemetry export state into the monitor sample. */
 	void FillTelemetryView(ACosmPlayerController& Controller, UWorld& World,
 		FCosmMonitorSample& Sample, TMap<FString,double>& Metrics);

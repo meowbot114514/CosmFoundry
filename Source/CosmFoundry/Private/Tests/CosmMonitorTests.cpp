@@ -80,7 +80,7 @@ bool FCosmObjectiveRulesTest::RunTest(const FString&)
 	TestTrue(TEXT("Parallel mission"),R.Start(1,0));
 	TestTrue(TEXT("Event mission"),R.Start(2,0));
 	TestFalse(TEXT("Invalid reload fails"),R.Load(TEXT("{}"),Error));
-	TestEqual(TEXT("Load is transactional"),R.Tasks.Num(),4);
+	TestEqual(TEXT("Load is transactional"),R.Tasks.Num(),5);
 	R.Event(TEXT("Cosm.Colony.BuildingPlaced"));
 	TMap<FString,double> M;
 	M.Add(TEXT("links"),1);

@@ -45,6 +45,7 @@
 | `PlannedOrbitOperations` / `ScriptResume` | 飞行面板编排轨道操作，执行机动，或在脚本中等待、分级、录制并保存。 | 有限点火把实际远点送至 260 km。读回脚本按原历元继续，分级只发生一次。 |
 | `Landing.CoastForecast` / `Atmosphere` / `Vacuum` / `FromParkingOrbit` / `HardContact` | 打开 `LANDING GUIDANCE`，预测滑行接地，输入经纬度并开始下降。另从 Dustmoon 14 km 停泊轨道开始，以及从 7 m 高度以 85 m/s 下降。 | 对照实飞落点和时刻，用首次物理接触的来速核对软着陆结果。高速工况保留接触求解器施加冲量前的来速，并判为硬着陆。 |
 | `VesselApproach.TwoOrbits` / `Docking` | 地图设定飞船目标，打开 `RENDEZVOUS & DOCKING`。异轨交会后可在 2 km 内启动对接。 | 检查相对速度、端口规格、接近中读档、锁定后读档，以及解锁后两船的分离速度。 |
+| `Flight.D01DockCraft` / `VesselApproach.D01` / `DockingGuard` | VAB 载入 D01 并入轨，在地图选中被动目标，按 0 展开对接面板并启动 D01。 | [D01 流程](../Docs/Verification/ORBITAL_DOCKING_D01_2026-12-27.md)覆盖同一对接口锁定 30 s、读档后恢复、100 kg 净调拨、解除并退至 20 m，以及关闭 RCS 和持续拒绝后的停推。 |
 | `InterplanetaryWindow` | 双 Terrier 探测器用 `6` 预览至 Ceria 的窗口，按 `7` 执行。 | 检查转移弧、优化后的逃逸代价与实际点火。飞船从 Foundry-1 出发，跨过恒星和 Ceria 的 SOI，完成捕获与圆化，并保有剩余推进剂。 |
 | `RcsTranslation` / `Mods.FlightHardware` | 在无主发动机的探测器上发出 RCS 脉冲，并从内容包加载带侧向对接口的部件。 | 验证所装喷口、姿态、平移速度、耗料，读档继续剩余脉冲。 |
 | `SurveyCruiseHold` | 从轨道进入地表测绘飞机，在 `SURVEY CRUISE` 设置航向 5°、离地 85 m、地速 20 m/s。巡航中存档并读回。 | 由地表切平面实际位移核对地速和航向，按地形核对高度。原工况续飞，按 `W` 恢复手飞。 |

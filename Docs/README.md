@@ -4,6 +4,8 @@
 
 ## 入门
 
+- [D01 轨道交会、对接与补给任务](Verification/ORBITAL_DOCKING_D01_2026-12-27.md)
+
 - [游戏内定制的可搭建整流罩（Fairing Kit，2026-12-25）](Design/FAIRING_KIT.md)
 - [整流罩套件验证（2026-12-25）](Verification/FAIRING_KIT_2026-12-25.md)
 - [系统地图轨道显示、焦点与操作体验升级（2026-12-26）](Design/MAP_ORBIT_AND_PLANET_PRESENTATION.md)

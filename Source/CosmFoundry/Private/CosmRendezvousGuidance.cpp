@@ -11,22 +11,16 @@
 namespace
 {
 	constexpr double CloseRangeM = 2000.0;
+	// Allow transient closing-speed and alignment errors to settle under RCS.
+	constexpr double DockLatchRetrySec = 3.0;
 
 	bool ChoosePorts(const AVessel& Ship, const AVessel& Target, const FVector& Separation, FCosmRendezvousTask& Task)
 	{
-		TArray<FCosmDockingPort> ShipPorts, TargetPorts;
-		Ship.GetDockingPorts(ShipPorts);
-		Target.GetDockingPorts(TargetPorts);
-		double Best = TNumericLimits<double>::Max();
-		for (const auto& A : ShipPorts)
-		{
-			for (const auto& B : TargetPorts)
-			{
-				const double D = (Separation + Target.GetPhysicsAttitude().RotateVector(B.PositionLocalM) - Ship.GetPhysicsAttitude().RotateVector(A.PositionLocalM)).SizeSquared();
-				if (A.Size == B.Size && D < Best) { Best = D; Task.Port = A.PartIndex; Task.TargetPort = B.PartIndex; }
-			}
-		}
-		return Task.Port != INDEX_NONE;
+		FCosmDockingPort A, B;
+		if (!CosmDocking::SelectFreePair(Ship, Target, Separation, A, B)) { return false; }
+		Task.Port = A.PartIndex;
+		Task.TargetPort = B.PartIndex;
+		return true;
 	}
 
 	bool MakeNode(AVessel& Ship, double Epoch, const FVector& DesiredVelocity, FCosmManeuverNode& Node)
@@ -73,6 +67,11 @@ bool UCosmFlightControlSubsystem::StartRendezvous(AVessel& Ship, AVessel* Target
 	if (bDock && !Ship.IsRcsEnabled())
 	{
 		Error = TEXT("RCS is switched off - press R or click RCS ON before docking");
+		return false;
+	}
+	if (bDock && !Ship.HasElectricalPower())
+	{
+		Error = TEXT("Docking requires power for RCS");
 		return false;
 	}
 	FCosmRendezvousTask Task;
@@ -180,6 +179,12 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 		Fail(TEXT("Target vessel took control during docking"));
 		return;
 	}
+	// A pilot cutoff must win even on the frame in which the ports line up.
+	if (Task.bDock && (!Ship.IsRcsEnabled() || !Ship.HasElectricalPower()))
+	{
+		Fail(Ship.IsRcsEnabled() ? TEXT("Power lost during docking") : TEXT("RCS switched off during approach"));
+		return;
+	}
 	const double Now = Ship.GetStateUniverseTimeSec();
 	if (Task.Phase == ECosmRendezvousPhase::Departure || Task.Phase == ECosmRendezvousPhase::MatchVelocity)
 	{
@@ -222,7 +227,8 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 	FVector P, V, TargetP, TargetV;
 	if (!Ship.GetBodyRelativeState(Task.Body, P, V) || !Target->SampleFlightState(Task.Body, Now, TargetP, TargetV)) { return; }
 	const FVector Separation = TargetP - P;
-	const FVector RelativeVelocity = V - TargetV;
+	FVector RelativeVelocity = V - TargetV;
+	FVector ClosingCommandMps = FVector::ZeroVector;
 	const FVector TargetUp = TargetP.GetSafeNormal();
 	FVector Goal = Separation + TargetUp * FMath::Max(30.0, Ship.GetGroundContactClearanceM() + Target->GetGroundContactClearanceM() + 8.0);
 	if (Task.bDock)
@@ -234,14 +240,39 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 			Fail(TEXT("A selected docking port is no longer attached"));
 			return;
 		}
+		if (A.Size != B.Size)
+		{
+			Fail(TEXT("Selected docking ports no longer match"));
+			return;
+		}
 		const FVector Face = Target->GetPhysicsAttitude().RotateVector(B.NormalLocal);
-		const FVector PortDelta = Separation + Target->GetPhysicsAttitude().RotateVector(B.PositionLocalM) - Ship.GetPhysicsAttitude().RotateVector(A.PositionLocalM);
+		const FVector ShipArm = Ship.GetPhysicsAttitude().RotateVector(A.PositionLocalM);
+		const FVector TargetArm = Target->GetPhysicsAttitude().RotateVector(B.PositionLocalM);
+		const FVector PortDelta = Separation + TargetArm - ShipArm;
+		const FVector TargetOmega = Target->GetManualAngularVelocityWorld();
+		RelativeVelocity += (Ship.GetManualAngularVelocityWorld() ^ ShipArm) - (TargetOmega ^ TargetArm);
 		const double Alignment = Ship.GetPhysicsAttitude().RotateVector(A.NormalLocal) | -Face;
-		const double StandOff = FMath::Max(4.0, A.PositionLocalM.Size() + B.PositionLocalM.Size() + 2.0);
+		// Staging can leave the launch reference many metres outside the
+		// retained hull. Use distances from each wet centre, not the old root.
+		const double StandOff = FMath::Max(4.0, (A.PositionLocalM - Ship.CenterOfMassLocalM).Size()
+			+ (B.PositionLocalM - Target->CenterOfMassLocalM).Size() + 2.0);
 		const FVector Approach = PortDelta + StandOff * Face;
 		if (Task.Phase == ECosmRendezvousPhase::Approach && Approach.Size() < 0.6 && Alignment > 0.998 && RelativeVelocity.Size() < 0.35) { Task.Phase = ECosmRendezvousPhase::Closing; }
 		if (Task.Phase == ECosmRendezvousPhase::Closing && (Alignment < 0.99 || FVector::VectorPlaneProject(PortDelta, Face).Size() > 1.0)) { Task.Phase = ECosmRendezvousPhase::Approach; }
-		Goal = Task.Phase == ECosmRendezvousPhase::Closing ? PortDelta : Approach;
+		if (Task.Phase == ECosmRendezvousPhase::Closing)
+		{
+			Goal = PortDelta;
+			// Limit axial closure separately. Normalizing a long approach vector
+			// first attenuates lateral correction enough to drift out of corridor.
+			const FVector Lateral = FVector::VectorPlaneProject(PortDelta, Face);
+			const double Axial = FMath::Clamp((PortDelta | Face) * 0.3, -0.28, 0.28);
+			ClosingCommandMps = (Face * Axial + Lateral * 0.4).GetClampedToMaxSize(0.28);
+		}
+		else
+		{
+			Goal = Approach;
+			RelativeVelocity -= TargetOmega ^ (Face * StandOff);
+		}
 		if (Task.Phase == ECosmRendezvousPhase::Closing && Goal.Size() < 0.4)
 		{
 			FString Error;
@@ -250,6 +281,21 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 				FinishRendezvous(Ship, State, ECosmRendezvousPhase::Complete, TEXT("Ports latched"));
 				return;
 			}
+			// A rotating, offset port can still be moving when both vessel
+			// origins match velocity. Bound retries and keep TryDock's reason.
+			if (!Task.FirstLatchRejectionSec || Now < *Task.FirstLatchRejectionSec)
+			{
+				Task.FirstLatchRejectionSec = Now;
+			}
+			if (Now - *Task.FirstLatchRejectionSec >= DockLatchRetrySec)
+			{
+				Fail(FString::Printf(TEXT("Docking latch timed out: %s"), *Error));
+				return;
+			}
+		}
+		else
+		{
+			Task.FirstLatchRejectionSec.Reset();
 		}
 		if (Ship.GetSasMode() != ECosmVesselSasMode::Node) { Ship.SetSasMode(int32(ECosmVesselSasMode::Node)); }
 		Ship.SetAutomationCommand({-Face, 0.0f, 0.0, A.NormalLocal});
@@ -259,11 +305,6 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 		FinishRendezvous(Ship, State, ECosmRendezvousPhase::Complete, TEXT("Station keeping position reached"));
 		return;
 	}
-	if (Task.bDock && !Ship.IsRcsEnabled())
-	{
-		Fail(TEXT("RCS switched off during approach"));
-		return;
-	}
 	if (Ship.GetRcsRemainingSec() > 0.0) { return; }
 	const double MainAccel = Ship.GetCurrentStageFuelKg() > 0.0 ? Ship.MaxThrustN / Ship.GetWetMassKg() : 0.0;
 	const double SpeedLimit = Task.Phase == ECosmRendezvousPhase::Closing ? 0.28 : 40.0;
@@ -271,7 +312,8 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 	const double RcsAuthority = Ship.GetRcsAuthority(Toward);
 	const double Authority = Task.bDock || RcsAuthority > 0.0 ? RcsAuthority : MainAccel;
 	const double DesiredSpeed = FMath::Min3(Goal.Size() * 0.3, SpeedLimit, FMath::Sqrt(Goal.Size() * FMath::Max(0.1, Authority) * 0.5));
-	const FVector Delta = Toward * DesiredSpeed - RelativeVelocity;
+	const FVector Delta = (Task.Phase == ECosmRendezvousPhase::Closing
+		? ClosingCommandMps : Toward * DesiredSpeed) - RelativeVelocity;
 	const FVector Dir = Delta.GetSafeNormal();
 	const double Thrust = Ship.GetRcsAuthority(Dir);
 	if (Thrust > 0.0 || Task.bDock)

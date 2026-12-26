@@ -2,6 +2,7 @@
 
 #include "CosmCommandAuthority.h"
 #include "CosmFlightControlSubsystem.h"
+#include "CosmMonitorSubsystem.h"
 #include "CosmVesselActor.h"
 #include "Engine/World.h"
 #include "Widgets/Input/SButton.h"
@@ -39,6 +40,7 @@ void SCosmRendezvousControls::Construct(const FArguments& Args)
 				const AVessel* Other = Target.Get(nullptr);
 				return FText::FromString(Other ? FString::Printf(TEXT("Target  %s"), *Other->GetName()) : TEXT("Select a vessel on the map and set it as the target"));
 			})]
+			+ SVerticalBox::Slot().AutoHeight()[BuildDockingMission()]
 			+ SVerticalBox::Slot().AutoHeight()[Starts]
 			+ SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1)[SNew(SButton).Text(FText::FromString(TEXT("STOP APPROACH"))).IsFocusable(false)
@@ -77,6 +79,121 @@ void SCosmRendezvousControls::Construct(const FArguments& Args)
 					TEXT("Matching orbital velocity"), TEXT("Relative approach"), TEXT("Final port approach")};
 				return FText::FromString(PhaseLabels[int32(Task->Phase)]);
 			})]]];
+}
+
+TSharedRef<SWidget> SCosmRendezvousControls::BuildDockingMission()
+{
+	using CosmObjectives::EStatus;
+	using CosmObjectives::FTask;
+	// Reloading a custom mission catalog can remove D01 or change its index.
+	auto FindMission = [this](UCosmMonitorSubsystem*& Monitor)
+	{
+		AVessel* Ship = Vessel.Get(nullptr);
+		UWorld* World = IsValid(Ship) ? Ship->GetWorld() : nullptr;
+		Monitor = World ? World->GetSubsystem<UCosmMonitorSubsystem>() : nullptr;
+		return Monitor ? Monitor->Runtime.Tasks.IndexOfByPredicate([](const FTask& Task)
+		{
+			return Task.bDockingPair && Task.Id == TEXT("d01");
+		}) : INDEX_NONE;
+	};
+	auto ReadMission = [FindMission]() -> const FTask*
+	{
+		UCosmMonitorSubsystem* Monitor = nullptr;
+		const int32 Index = FindMission(Monitor);
+		return Index == INDEX_NONE ? nullptr : &Monitor->Runtime.Tasks[Index];
+	};
+
+	return SNew(SVerticalBox)
+		.Visibility_Lambda([ReadMission]() { return ReadMission() ? EVisibility::Visible : EVisibility::Collapsed; })
+		+ SVerticalBox::Slot().AutoHeight().Padding(1, 3)[SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SButton)
+				.IsFocusable(false).ContentPadding(FMargin(5, 3))
+				.ToolTipText_Lambda([ReadMission]()
+				{
+					const FTask* Task = ReadMission();
+					return FText::FromString(Task && Task->Status == EStatus::Running
+						? TEXT("Cancel tracking. Use STOP APPROACH to stop guidance.")
+						: TEXT("Track docking with the selected target. Start guidance separately below."));
+				})
+				.OnClicked_Lambda([this, FindMission]()
+				{
+					UCosmMonitorSubsystem* Monitor = nullptr;
+					const int32 Index = FindMission(Monitor);
+					if (Index == INDEX_NONE) { return FReply::Handled(); }
+					const bool bStarting = Monitor->Runtime.Tasks[Index].Status != EStatus::Running;
+					Monitor->Run(Index);
+					Message.Reset();
+					if (bStarting && Monitor->Runtime.Tasks[Index].Status != EStatus::Running)
+					{
+						if (const AVessel* Ship = Vessel.Get(nullptr))
+						{
+							MessageOwner = Ship->GetPersistentId();
+							Message = Monitor->Message;
+						}
+					}
+					return FReply::Handled();
+				})
+				[SNew(STextBlock).Text_Lambda([ReadMission]()
+				{
+					const FTask* Task = ReadMission();
+					if (!Task) { return FText::GetEmpty(); }
+					if (Task->Status == EStatus::Running) { return FText::FromString(TEXT("CANCEL D01")); }
+					return FText::FromString(Task->Status == EStatus::Ready ? TEXT("START D01") : TEXT("RETRY D01"));
+				})]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(6, 0, 0, 0)
+			[SNew(STextBlock).AutoWrapText(true).Text_Lambda([ReadMission]()
+			{
+				const FTask* Task = ReadMission();
+				if (!Task) { return FText::GetEmpty(); }
+				if (Task->Status == EStatus::Ready) { return FText::FromString(Task->Title); }
+				return FText::FromString(Task->StateName() + TEXT("  ") + Task->Detail());
+			})]]
+		+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).AutoWrapText(true)
+			.Visibility_Lambda([ReadMission]()
+			{
+				const FTask* Task = ReadMission();
+				return Task && Task->Status == EStatus::Running ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			.Text_Lambda([ReadMission]()
+			{
+				const FTask* Task = ReadMission();
+				if (!Task) { return FText::GetEmpty(); }
+				const auto& Metrics = Task->PairMetrics;
+				FString Summary = Task->PairLabel.IsEmpty() ? FString(TEXT("D01 pair")) : Task->PairLabel;
+				if (Metrics.FindRef(TEXT("docked")) > 0.0)
+				{
+					Summary += TEXT("  |  DOCKED");
+					if (const double* Kg = Metrics.Find(TEXT("transferred_fuel_kg")))
+					{
+						Summary += FString::Printf(TEXT("  |  Net fuel %.1f kg"), *Kg);
+					}
+				}
+				else if (const double* Clearance = Metrics.Find(TEXT("undocked_distance_m")))
+				{
+					Summary += FString::Printf(TEXT("  |  Ports %.1f m apart"), *Clearance);
+				}
+				else
+				{
+					if (const double* Range = Metrics.Find(TEXT("target_distance_m")))
+					{
+						Summary += *Range >= 1000.0 ? FString::Printf(TEXT("  |  %.2f km"), *Range / 1000.0)
+							: FString::Printf(TEXT("  |  %.1f m"), *Range);
+					}
+					if (const double* Speed = Metrics.Find(TEXT("relative_speed_mps")))
+					{
+						Summary += FString::Printf(TEXT("  |  Rel %.2f m/s"), *Speed);
+					}
+					if (const double* Gap = Metrics.Find(TEXT("port_distance_m")); Gap && *Gap <= 50.0)
+					{
+						Summary += FString::Printf(TEXT("\nPort gap %.2f m"), *Gap);
+						if (const double* Angle = Metrics.Find(TEXT("port_alignment_deg")))
+						{
+							Summary += FString::Printf(TEXT("  |  Alignment %.1f deg"), *Angle);
+						}
+					}
+				}
+				return FText::FromString(Summary);
+			})];
 }
 
 AVessel* SCosmRendezvousControls::VesselForCommand()

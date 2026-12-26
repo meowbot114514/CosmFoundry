@@ -253,6 +253,17 @@ double AVessel::TransferFuelTo(AVessel& Destination, int32 SourceStage, int32 De
 		Destination.Stats.StageFuelCapacityKg[DestinationStage], RequestedKg);
 	if (Moved > 0.0)
 	{
+		// Count only the mass that crossed a direct docking interface. Burns,
+		// internal stage transfers and a different guest cannot satisfy delivery.
+		if (&Destination != this)
+		{
+			AVessel* Host = GetDockControlVessel();
+			for (FDockedHull& Hull : Host->DockedHulls)
+			{
+				if (this == Host && Hull.Guest.Get() == &Destination) { Hull.Joint.NetFuelToGuestKg += Moved; }
+				if (&Destination == Host && Hull.Guest.Get() == this) { Hull.Joint.NetFuelToGuestKg -= Moved; }
+			}
+		}
 		FuelKg = GetTotalActiveFuelKg();
 		Destination.FuelKg = Destination.GetTotalActiveFuelKg();
 		// Rebuild passive inertia first, then fold every attached hull into the host.

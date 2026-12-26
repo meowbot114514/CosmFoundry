@@ -22,5 +22,8 @@ struct FCosmRendezvousTask
 	UPROPERTY() FString Status;
 	/** Bound at start or after all saved vessels have been restored. */
 	TWeakObjectPtr<AVessel> Target;
+	/** First failed capture in this continuous attempt, in universe seconds.
+	 * Runtime only: restored vessels must establish fresh contact evidence. */
+	TOptional<double> FirstLatchRejectionSec;
 	bool IsRunning() const { return Phase <= ECosmRendezvousPhase::Closing; }
 };
