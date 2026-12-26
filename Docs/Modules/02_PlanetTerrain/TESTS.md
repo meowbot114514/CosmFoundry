@@ -25,6 +25,7 @@
 | PLAN-A16 | `CosmFoundry.Colony.HexGrid.Lookup` | 中心/随机方向/角点查询与暴力最近中心一致 | PASS |
 | PLAN-A17 | `CosmFoundry.Performance.PQSSmoke` | 10 km 动态 PQS：quadtree/build queue/chunk build/upload/collision/neighbor 指标 | PASS |
 | PLAN-A18 | `PERF-007` / `PERF-008` 矩阵 | 固定 LOD 4/6；100/50/10 km 动态下降；均由 runner variants 执行 | PASS |
+| PLAN-A19 | `CosmFoundry.Flight.MapFocusAndPresentation` | 地图行星预览复用真实 `FarShell` 全球网格：激活时按地图缩放显示、关闭后恢复 `x1` 比例与真实位置；`TAB` 飞行器焦点与逃逸轨道 Tick | PASS（2026-12-26，`-Game`） |
 
 ### PLAN-A01 细节
 

@@ -10,6 +10,7 @@
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SConstraintCanvas.h"
 #include "Widgets/SOverlay.h"
 
 namespace
@@ -263,6 +264,7 @@ namespace
 void SCosmTransferPlannerPanel::Construct(const FArguments& InArgs)
 {
 	Controller = InArgs._Controller;
+	Host = InArgs._Host;
 	SetCanTick(false);
 }
 
@@ -1397,6 +1399,15 @@ FReply SCosmTransferPlannerPanel::OnMouseButtonDown(
 	}
 	if (LocalPos.X >= 0.0 && LocalPos.Y >= 0.0 && LocalPos.X <= PanelW && LocalPos.Y <= PanelH)
 	{
+		// Drag the window by its header band (tabs/buttons above were already
+		// handled by the hit-region loop, so those still click normally).
+		if (Host && LocalPos.Y <= 48.0)
+		{
+			bDraggingWindow = true;
+			DragOffset = MouseEvent.GetScreenSpacePosition()
+				- AllottedGeometry.LocalToAbsolute(FVector2D::ZeroVector);
+			return FReply::Handled().CaptureMouse(SharedThis(this));
+		}
 		// Click inside the panel background: swallow it so the map does not
 		// treat it as a world click.
 		return FReply::Handled();
@@ -1408,12 +1419,28 @@ FReply SCosmTransferPlannerPanel::OnMouseMove(
 	const FGeometry& AllottedGeometry, const FPointerEvent& MouseEvent)
 {
 	const FVector2D LocalPos = AllottedGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	if (bDraggingWindow && Host)
+	{
+		Host->SetPanelPosition(MouseEvent.GetScreenSpacePosition() - DragOffset);
+		return FReply::Handled();
+	}
 	LastMouseLocal = LocalPos;
 	bMouseInside = LocalPos.X >= 0.0 && LocalPos.Y >= 0.0 && LocalPos.X <= PanelW && LocalPos.Y <= PanelH;
 	UpdateHoverFromPoint(LocalPos);
 	if (bMouseInside)
 	{
 		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+	return FReply::Unhandled();
+}
+
+FReply SCosmTransferPlannerPanel::OnMouseButtonUp(
+	const FGeometry& AllottedGeometry, const FPointerEvent& MouseEvent)
+{
+	if (bDraggingWindow)
+	{
+		bDraggingWindow = false;
+		return FReply::Handled().ReleaseMouseCapture();
 	}
 	return FReply::Unhandled();
 }
@@ -1455,13 +1482,17 @@ void SCosmTransferPlanner::Construct(const FArguments& InArgs)
 	const TWeakObjectPtr<ACosmPlayerController> Controller = InArgs._Controller;
 	ChildSlot
 	[
-		SNew(SOverlay)
+		SNew(SConstraintCanvas)
 		.Visibility(EVisibility::SelfHitTestInvisible)
 
-		+ SOverlay::Slot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Top)
-		.Padding(FMargin(0.0f, 104.0f, 18.0f, 0.0f))
+		+ SConstraintCanvas::Slot()
+		.Anchors(FAnchors(0.0f, 0.0f))
+		.Offset(TAttribute<FMargin>::CreateLambda([this]()
+		{
+			return FMargin(PanelPos.X, PanelPos.Y, 0.0f, 0.0f);
+		}))
+		.Alignment(FVector2D(0.0f, 0.0f))
+		.AutoSize(true)
 		[
 			SNew(SBox)
 			.WidthOverride(900.0f)
@@ -1469,10 +1500,25 @@ void SCosmTransferPlanner::Construct(const FArguments& InArgs)
 			[
 				SAssignNew(Panel, SCosmTransferPlannerPanel)
 				.Controller(Controller)
+				.Host(this)
 			]
 		]
 	];
 	SetVisibility(EVisibility::Collapsed);
+}
+
+void SCosmTransferPlanner::SetPanelPosition(const FVector2D& Pos)
+{
+	FVector2D ViewportSize(1600.0, 900.0);
+	if (GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->GetViewportSize(ViewportSize);
+	}
+	PanelPos = FVector2D(
+		FMath::Clamp(Pos.X, -(PanelW - 120.0), FMath::Max(0.0, ViewportSize.X - 120.0)),
+		FMath::Clamp(Pos.Y, 0.0, FMath::Max(0.0, ViewportSize.Y - 48.0)));
+	bPanelPositionInitialized = true;
+	Invalidate(EInvalidateWidgetReason::Layout);
 }
 
 void SCosmTransferPlanner::Tick(
@@ -1493,6 +1539,16 @@ void SCosmTransferPlanner::Tick(
 
 void SCosmTransferPlanner::Show()
 {
+	if (!bPanelPositionInitialized)
+	{
+		FVector2D ViewportSize(1600.0, 900.0);
+		if (GEngine && GEngine->GameViewport)
+		{
+			GEngine->GameViewport->GetViewportSize(ViewportSize);
+		}
+		SetPanelPosition(FVector2D(
+			FMath::Max(18.0, ViewportSize.X - PanelW - 18.0), 104.0));
+	}
 	// The planner host fills the viewport; keep it hit-test invisible so clicks
 	// outside the 900x620 panel still reach the F2 hub, visualization windows
 	// and the map. Only SCosmTransferPlannerPanel consumes mouse input.

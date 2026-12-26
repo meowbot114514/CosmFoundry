@@ -17,6 +17,9 @@
 | CORE-A08 | `CosmFoundry.Persistence.SaveSurfaceFlight` / `ResumeSurfaceFlight` | 写入有效地表飞行存档，拒绝引用缺失天体的副本，跨进程恢复有效存档 | CI |
 | CORE-A09 | `CosmFoundry.Performance.ApiLifecycle` / `ThreadSafety` / `BufferOverflow` / `ExportReports` | Perf run 生命周期、线程聚合、有界缓冲、JSON/CSV 导出 | PASS |
 | CORE-A10 | `CosmFoundry.Performance.WorldSmoke` / `TimeWarpSweep` / `OriginRebase` | 真实世界 Time/Origin/Orbital 链路、1/10/100/1000/100000× warp、10/50/200 次 rebase | PASS |
+| CORE-A11 | `CosmFoundry.Map.OrbitMath` | 远/近点与轨道平面约定、缩放自适应段数、双曲逃逸到 SOI 的解析时刻/状态、逃逸后父天体束缚轨道、共面最近点、飞掠/捕获分类、机动世界代理限幅 | PASS（2026-12-26，Editor） |
+| CORE-A12 | `CosmFoundry.Flight.MapFocusAndPresentation` / `CosmFoundry.Flight.ScreenPriority` | 地图真实行星 FarShell 预览与关闭恢复、缩放段数变化、飞行器焦点 `TAB`/焦点跟随、逃逸轨道注释执行；B 机库/Q 殖民地/M 地图互斥切换 | PASS（2026-12-26，`-Game`） |
+| CORE-A13 | `CosmFoundry.Flight.VisualizationWindowDrag` / `CosmFoundry.Flight.TransferPlannerDrag` / `CosmFoundry.Rendered.MapOrbitControls` | 可视化窗口点击置顶与标题拖拽无中心跳动；转移规划器标题栏拖拽位移；屏幕机动六向手柄在缩放前后保持 56 px、目标近点注释执行、飞行器焦点居中 | PASS（2026-12-26，`-Game`/`-RenderedGame`） |
 
 ### CORE-A01 现状
 

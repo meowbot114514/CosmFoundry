@@ -424,6 +424,66 @@ void SCosmVisualizationHub::OnMouseLeave(const FPointerEvent&)
 }
 
 // ---------------------------------------------------------------------------
+// SCosmVisualizationCanvas / Host
+// ---------------------------------------------------------------------------
+
+void SCosmVisualizationCanvas::SetChildZOrder(const TSharedRef<SWidget>& Widget, float ZOrder)
+{
+	for (int32 Index = 0; Index < Children.Num(); ++Index)
+	{
+		if (&Children[Index].GetWidget().Get() == &Widget.Get())
+		{
+			Children[Index].SetZOrder(ZOrder);
+			break;
+		}
+	}
+}
+
+void SCosmVisualizationHost::Construct(const FArguments&)
+{
+	ChildSlot
+	[
+		SAssignNew(Canvas, SCosmVisualizationCanvas)
+		.Visibility(EVisibility::SelfHitTestInvisible)
+	];
+	SetVisibility(EVisibility::SelfHitTestInvisible);
+}
+
+void SCosmVisualizationHost::AddWindow(const TSharedRef<SCosmVizWindow>& Window, float ZOrder)
+{
+	if (!Canvas.IsValid())
+	{
+		return;
+	}
+	Canvas->AddSlot()
+		.Anchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f))
+		.Offset(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+		.Alignment(FVector2D(0.0f, 0.0f))
+		.AutoSize(false)
+		.ZOrder(ZOrder)
+		[
+			Window
+		];
+}
+
+void SCosmVisualizationHost::RemoveWindow(const TSharedRef<SCosmVizWindow>& Window)
+{
+	if (Canvas.IsValid())
+	{
+		Canvas->RemoveSlot(Window);
+	}
+}
+
+void SCosmVisualizationHost::SetWindowZOrder(const TSharedRef<SCosmVizWindow>& Window, float ZOrder)
+{
+	if (Canvas.IsValid())
+	{
+		Canvas->SetChildZOrder(Window, ZOrder);
+		Canvas->Invalidate(EInvalidateWidgetReason::Paint);
+	}
+}
+
+// ---------------------------------------------------------------------------
 // SCosmVizWindow
 // ---------------------------------------------------------------------------
 

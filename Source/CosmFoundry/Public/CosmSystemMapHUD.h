@@ -63,6 +63,7 @@ protected:
 	void DrawColonyMarkers2D();
 	void DrawVesselMarkers(const ACosm3DMapPawn& MapPawn, const APlayerController& PC);
 	void DrawSignalMarginLegend();
+	void DrawManeuverGizmo(const ACosm3DMapPawn& MapPawn, const APlayerController& PC);
 	/** 2D fallback line: true when a solid body sphere covers this 3D segment. */
 	bool IsUniverseSegmentHidden(
 		const class ACosm3DMapPawn* MapPawn,

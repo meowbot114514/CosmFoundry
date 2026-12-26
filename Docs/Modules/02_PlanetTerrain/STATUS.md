@@ -42,6 +42,8 @@
 - **按星球 warp 安全区**：`UPlanetDefinition` 新增 `MaxSettledGroundWarpRate` / `MaxAtmosphereWarpRate` / `MaxSpaceWarpRate` / `SafeWarpAltitudeM`；`CosmSystem.json` 每颗星球可配不同区间（Foundry-1 110 km、Ceria 70 km、无大气天体 15–30 km），并透传到 `FCosmBodyInfo` 供飞行/物理层使用。
 - **日面赤道基地选点**：`PlaceSunlitEquatorBase()` 用星球 local frame 的恒星方向计算 subsolar 经度，沿赤道扫描最近的 `GetHeightAtDirMeters > SeaLevel + 25 m` 陆地，并用 ~500 m 环带高差排除陡坡；初始基地不再落在海洋或固定 0,0 点。
 
+- **系统地图行星细节预览（2026-12-26）**：`ACosmPlanetActor::SetMapPreview` 将真实 `FarShell` 全球网格/材质按地图比例和位置显示，暂停真实位置覆盖并保留自转；地图关闭后恢复真实比例、位置、FarShell/PQS 状态与碰撞同步；无真实行星 Actor/材质时回退纯色球。见 [地图展示升级](../../Design/MAP_ORBIT_AND_PLANET_PRESENTATION.md)、[验证](../../Verification/MAP_ORBIT_UI_2026-12-26.md)。
+
 ## 2. 当前架构
 
 ```text

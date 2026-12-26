@@ -13,6 +13,15 @@ class UDirectionalLightComponent;
 class UPointLightComponent;
 class APlayerController;
 class AVessel;
+class ACosmPlanetActor;
+
+/** What the map camera is currently centred on. */
+enum class ECosmMapFocusKind : uint8
+{
+	Body,
+	Vessel,
+	SwarmRecord
+};
 
 struct FCosmMapVesselMarker
 {
@@ -73,6 +82,25 @@ public:
 
 	/** Focus a registered body (transfer planner / external navigation). */
 	void SetFocusBody(const FCosmBodyHandle& Handle);
+	/** Focus the camera on a live vessel; the camera keeps following it. */
+	void SetFocusVessel(AVessel* Vessel);
+	bool IsFocusVessel() const
+	{
+		return FocusKind == ECosmMapFocusKind::Vessel || FocusKind == ECosmMapFocusKind::SwarmRecord;
+	}
+	ECosmMapFocusKind GetFocusKind() const { return FocusKind; }
+	AVessel* GetFocusVessel() const;
+	FString GetFocusLabel() const;
+	FVector GetFocusMapPosCm() const { return FocusMapPos(); }
+	double GetOrbitDistanceCm() const { return OrbitDistanceCm; }
+	FName GetFocusSwarmRecordId() const { return FocusSwarmRecordId; }
+	/** Adaptive orbit polyline segments for the current camera pose. */
+	int32 GetAdaptiveOrbitSegments(const FOrbitalElements& Elements, double SurfaceRadiusM,
+		int32 MinSegments = 48, int32 MaxSegments = 512,
+		FCosmBodyHandle ParentHandle = FCosmBodyHandle()) const;
+	/** True while a map-scale detailed planet shell is active for this body. */
+	bool IsPlanetPreviewActive(const FCosmBodyHandle& Body) const;
+	int32 GetPlanetPreviewCount() const { return MapPreviewPlanets.Num(); }
 	void RotateBy(float DeltaX, float DeltaY);
 	void ZoomBy(float Steps);
 	void CycleFocus(int32 Direction);
@@ -173,10 +201,31 @@ protected:
 	void DrawTransferPlan();
 	void DrawManeuverNode();
 	void DrawVizOverlays();
+	/**
+	 * Shared actual / predicted orbit decorations: apsides, post-escape
+	 * resultant orbit, body encounters (flyby / capture) and closest approach
+	 * to the navigation target.
+	 */
+	void DrawOrbitDetails(
+		UWorld* World,
+		const FOrbitalElements& Elements,
+		bool bBound,
+		const FVector& StateRelPosM,
+		const FVector& StateRelVelMps,
+		double StartTimeSec,
+		const FCosmBodyInfo& Parent,
+		const FColor& Color,
+		float LabelScale,
+		const FString& Prefix);
+
+	/** Clone the real planet shell into map scale (no mesh duplication). */
+	void UpdatePlanetPreviews();
+	void RestorePlanetPreviews();
 
 	/** Solid, true-scale body spheres (occlude orbit lines like real geometry). */
 	void UpdateBodySpheres();
 	double GetFocusRadiusCm() const;
+	double GetMinCameraDistanceCm() const;
 
 	/** Hide/show planet shells, the seamless surface patch and vessels while the
 	 *  map overlay is open, leaving a clean starfield background. */
@@ -246,6 +295,10 @@ protected:
 	TMap<int32, TObjectPtr<UStaticMeshComponent>> BodySphereComponents;
 
 	FCosmBodyHandle FocusHandle;
+	ECosmMapFocusKind FocusKind = ECosmMapFocusKind::Body;
+	TWeakObjectPtr<AVessel> FocusVessel;
+	FName FocusSwarmRecordId;
+	TArray<TWeakObjectPtr<ACosmPlanetActor>> MapPreviewPlanets;
 	TWeakObjectPtr<APawn> ReturnPawn;
 	TArray<TWeakObjectPtr<AActor>> HiddenMapActors;
 

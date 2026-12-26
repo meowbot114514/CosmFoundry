@@ -346,6 +346,12 @@ FVector ACosmPlanetActor::NaturalNormal(const FCosmSurfaceSample& Sample, double
 void ACosmPlanetActor::SetUniversePosMeters(const FVector& InUniM)
 {
 	UniversePosM = InUniM;
+	if (bMapPreviewActive)
+	{
+		// The map pawn owns the actor transform while the shell is shown at
+		// map scale; the real universe position is still kept authoritative.
+		return;
+	}
 
 	if (UWorld* World = GetWorld())
 	{
@@ -359,6 +365,73 @@ void ACosmPlanetActor::SetUniversePosMeters(const FVector& InUniM)
 	if (Terrain)
 	{
 		Terrain->SyncCollisionTransforms();
+	}
+}
+
+void ACosmPlanetActor::SetMapPreview(bool bEnabled, const FVector& InLocationCm, double InScale)
+{
+	if (!bEnabled)
+	{
+		if (!bMapPreviewActive)
+		{
+			return;
+		}
+		bMapPreviewActive = false;
+		SetActorScale3D(FVector(1.0));
+		if (UWorld* World = GetWorld())
+		{
+			if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
+			{
+				SetActorLocation(Origin->ToWorldCm(UniversePosM), false, nullptr, ETeleportType::TeleportPhysics);
+			}
+		}
+		bFarShellOnly = bMapPreviewWasFarShellOnly;
+		UpdateVisualState();
+		if (Terrain)
+		{
+			Terrain->SyncCollisionTransforms();
+		}
+		return;
+	}
+
+	if (!(InScale > 0.0) || !FMath::IsFinite(InScale))
+	{
+		return;
+	}
+	const bool bFirstPreview = !bMapPreviewActive;
+	if (bFirstPreview)
+	{
+		bMapPreviewActive = true;
+		bMapPreviewWasFarShellOnly = bFarShellOnly;
+		bFarShellOnly = true;
+		SetActorHiddenInGame(false);
+		if (SceneRoot)
+		{
+			SceneRoot->SetVisibility(true, true);
+		}
+		if (Terrain)
+		{
+			Terrain->SetSuppressed(true);
+		}
+		UpdateVisualState();
+	}
+	// The map shell is the real whole-planet mesh; scale it so the visible
+	// radius matches the map's body-sphere radius (true scale up close, the
+	// same minimum screen size at system zoom).
+	SetActorScale3D(FVector(InScale));
+	const FRotator Rotation = SceneRoot ? SceneRoot->GetRelativeRotation() : GetActorRotation();
+	SetActorLocationAndRotation(InLocationCm, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+	if (FarShell)
+	{
+		FarShell->SetVisibility(true, true);
+	}
+	if (OceanSphere)
+	{
+		OceanSphere->SetVisibility(false, true);
+	}
+	if (Terrain && !Terrain->IsSuppressed())
+	{
+		Terrain->SetSuppressed(true);
 	}
 }
 

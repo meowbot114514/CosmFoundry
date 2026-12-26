@@ -25,6 +25,8 @@
 - `CosmWarpInfo` 控制台命令：打印 SOI、高度、sleep/rest、rails/manual、cap/requested/effective。
 - **系统地图深度遮挡**：3D 轨道线在 `DrawMapLine` 内先做 body-sphere 线段裁剪；2D HUD fallback 轨道线用同一个 `CosmMapOcclusion` 做端点/中点深度测试。行星背后的轨道段不再画到星球圆面上；穿行于行星前方的轨道仍可见。
 - **4 项地图遮挡自动化测试**：Behind / Front / Miss / SegmentMidpoint。
+- **系统地图轨道/焦点/操作升级（2026-12-26）**：实际轨道与机动节点预测轨道统一经 `DrawOrbitDetails` 绘制近/远点、逃逸后父天体参考系具体轨道、下级天体 SOI 飞掠/捕获/撞击及目标 `CA`/`TCA`；`CosmMapOrbitMath` 统一自适应段数、双曲逃逸与遭遇计算。机动六向手柄改为屏幕固定 56 px、世界代理受相机距离 22% 上限约束并由 HUD 绘制；可视化窗口共享 `SCosmVisualizationHost` 稳定槽位 ZOrder，修复点击置顶/拖拽跳动，转移规划器标题栏可拖动。`B` 机库 / `Q` 殖民地 / `M` 地图建立互斥优先级；地图焦点扩展为 Body/Vessel/SwarmRecord（`TAB` 循环 + `FOCUS VESSEL` 菜单），地图行星以真实 `ACosmPlanetActor::FarShell` 地图比例预览显示并关闭恢复。见 [设计](../../Design/MAP_ORBIT_AND_PLANET_PRESENTATION.md)、[验证](../../Verification/MAP_ORBIT_UI_2026-12-26.md)。
+- **新增自动化**：`CosmFoundry.Map.OrbitMath`、`CosmFoundry.Flight.MapFocusAndPresentation`、`CosmFoundry.Flight.ScreenPriority`、`CosmFoundry.Flight.VisualizationWindowDrag`、`CosmFoundry.Flight.TransferPlannerDrag`、`CosmFoundry.Rendered.MapOrbitControls`。
 
 ## 2. 进行中
 

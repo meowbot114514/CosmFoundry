@@ -5,6 +5,7 @@
 #include "Widgets/SLeafWidget.h"
 
 class ACosmPlayerController;
+class SCosmTransferPlanner;
 struct FGeometry;
 struct FPointerEvent;
 class FSlateWindowElementList;
@@ -22,6 +23,7 @@ class SCosmTransferPlannerPanel : public SLeafWidget
 public:
 	SLATE_BEGIN_ARGS(SCosmTransferPlannerPanel) {}
 		SLATE_ARGUMENT(TWeakObjectPtr<ACosmPlayerController>, Controller)
+		SLATE_ARGUMENT(SCosmTransferPlanner*, Host)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -42,6 +44,8 @@ public:
 	virtual FReply OnMouseButtonDown(
 		const FGeometry& AllottedGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseMove(
+		const FGeometry& AllottedGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonUp(
 		const FGeometry& AllottedGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseWheel(
 		const FGeometry& AllottedGeometry, const FPointerEvent& MouseEvent) override;
@@ -103,6 +107,9 @@ private:
 	void ClearHover();
 
 	TWeakObjectPtr<ACosmPlayerController> Controller;
+	SCosmTransferPlanner* Host = nullptr;
+	bool bDraggingWindow = false;
+	FVector2D DragOffset = FVector2D::ZeroVector;
 	EPage ActivePage = EPage::Plan;
 	/** 0 best, 1 delta-v, 2 departure T+, 3 duration, 4 margin. */
 	int32 SortMode = 0;
@@ -143,7 +150,12 @@ public:
 	void Toggle();
 	bool IsShown() const;
 	bool IsCursorOverPanel() const;
+	void SetPanelPosition(const FVector2D& Pos);
+	FVector2D GetPanelPosition() const { return PanelPos; }
+	TSharedPtr<SWidget> GetPanelWidget() const { return Panel; }
 
 private:
 	TSharedPtr<SCosmTransferPlannerPanel> Panel;
+	FVector2D PanelPos = FVector2D(682.0f, 104.0f);
+	bool bPanelPositionInitialized = false;
 };

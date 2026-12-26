@@ -204,6 +204,33 @@ namespace CosmVisualizationMath
 		return PixelsAlongAxis * MpsPerPixel * FMath::Clamp(FineScale, 0.001, 100.0);
 	}
 
+	/** Constant on-screen handle length (px); zoom must not blow up the gizmo. */
+	inline double ManeuverHandleScreenRadiusPx() { return 56.0; }
+
+	/**
+	 * World-space proxy length for the 3D hit/reference endpoints. It targets
+	 * a constant screen size but is capped to a fraction of the camera distance
+	 * so extreme map zooms never push handles through the near plane or across
+	 * the solar system.
+	 */
+	inline double ManeuverHandleWorldLengthM(
+		double CameraDistanceCm, double ViewHeightPx, double FieldOfViewDeg,
+		double MapScale, double TargetScreenPx = 56.0, double MaxDistanceFraction = 0.22)
+	{
+		if (!(CameraDistanceCm > 0.0) || !(ViewHeightPx > 0.0)
+			|| !(FieldOfViewDeg > 0.0) || !(MapScale > 0.0))
+		{
+			return 0.0;
+		}
+		const double FovRad = FMath::DegreesToRadians(FMath::Clamp(FieldOfViewDeg, 5.0, 170.0));
+		const double WorldCmPerPixel = 2.0 * CameraDistanceCm * FMath::Tan(FovRad * 0.5) / ViewHeightPx;
+		const double MetersPerPixel = WorldCmPerPixel / (MapScale * 100.0);
+		const double MaxLengthM = CameraDistanceCm
+			* FMath::Clamp(MaxDistanceFraction, 0.02, 0.5) / (MapScale * 100.0);
+		return FMath::Clamp(MetersPerPixel * FMath::Max(TargetScreenPx, 1.0),
+			0.25, FMath::Max(0.25, MaxLengthM));
+	}
+
 	/** Modifier scale for fine node tuning: Shift x0.1, Ctrl x0.01, both x0.001. */
 	inline double FineModifierScale(bool bShift, bool bCtrl)
 	{

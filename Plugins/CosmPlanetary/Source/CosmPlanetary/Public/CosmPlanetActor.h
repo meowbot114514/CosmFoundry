@@ -95,6 +95,15 @@ public:
 	void SetUniversePosMeters(const FVector& InUniM);
 
 	/**
+	 * Presentation-only map preview: show the existing whole-planet FarShell
+	 * at an arbitrary map-space location/scale while the vessel world is
+	 * hidden. The body keeps its real UniversePosM and spin; map close restores
+	 * the real transform and visual state.
+	 */
+	void SetMapPreview(bool bEnabled, const FVector& InLocationCm, double InScale);
+	bool IsMapPreviewActive() const { return bMapPreviewActive; }
+
+	/**
 	 * Body spin/tilt. Rotates the whole actor so GetActorQuat() stays the
 	 * world<->planet-local mapping used by the VAB and colony placement.
 	 * Lighting does not hang off this actor (ACosmosLightingRig owns it).
@@ -155,6 +164,8 @@ protected:
 	bool bNearTerrainSuppressed = false;
 	bool bArbiterDetailAllowed = true;
 	bool bPqsOnly = false;
+	bool bMapPreviewActive = false;
+	bool bMapPreviewWasFarShellOnly = false;
 	/** Debounce shell <-> PQS handoff so one-frame coverage holes cannot flash. */
 	double LastVisualStateTime = -1.0;
 	double PqsCoverageStableSec = 0.0;

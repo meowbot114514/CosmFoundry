@@ -134,6 +134,7 @@ void ACosmSystemMapHUD::DrawHUD()
 	DrawBodyOrbits2D();
 	DrawColonyMarkers2D();
 	DrawVesselMarkers(*MapPawn, *PC);
+	DrawManeuverGizmo(*MapPawn, *PC);
 	DrawInfoPanel();
 	DrawTimeBadge();
 	DrawTransferPlannerLegend();
@@ -411,9 +412,8 @@ void ACosmSystemMapHUD::DrawBodyOrbits2D()
 			Color.A = 1.0f;
 		}
 
-		const int32 Segments = FMath::Clamp(
-			96 + static_cast<int32>(Elements.Eccentricity * 256.0),
-			96, 384);
+		const int32 Segments = MapPawn->GetAdaptiveOrbitSegments(
+			Elements, Parent->SurfaceRadiusM, 96, 384, Body.ParentHandle);
 		FVector2D Prev = FVector2D::ZeroVector;
 		FVector PrevUniM = FVector::ZeroVector;
 		bool bHavePrev = false;
@@ -756,6 +756,8 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 	{
 		return;
 	}
+	ACosmPlayerController* InfoPC = Cast<ACosmPlayerController>(GetOwningPlayerController());
+	ACosm3DMapPawn* FocusMapPawn = InfoPC ? InfoPC->GetMapPawn() : nullptr;
 
 	const float PanelX = 22.0f;
 	const float PanelY = 20.0f;
@@ -789,8 +791,15 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 
 	DrawTextShadowed(TEXT("FOCUS"), PanelX + 16.0f, Y, Dim, 0.80f, false);
 	Y += 17.0f;
-	DrawTextShadowed(Focus->Name.ToString(), PanelX + 16.0f, Y, Accent, 1.10f, false);
+	const FString FocusName = FocusMapPawn ? FocusMapPawn->GetFocusLabel() : Focus->Name.ToString();
+	DrawTextShadowed(FocusName, PanelX + 16.0f, Y, Accent, 1.10f, false);
 	Y += 24.0f;
+	if (FocusMapPawn && FocusMapPawn->IsFocusVessel())
+	{
+		DrawTextShadowed(FString::Printf(TEXT("Reference body: %s"), *Focus->Name.ToString()),
+			PanelX + 16.0f, Y, ValueColor, 0.86f, false);
+		Y += 18.0f;
+	}
 
 	DrawTextShadowed(
 		Focus->SurfaceRadiusM > 0.0
@@ -916,12 +925,15 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 	}
 
 	AVessel* Vessel = nullptr;
-	if (APlayerController* PC = GetOwningPlayerController())
+	if (FocusMapPawn && FocusMapPawn->IsFocusVessel())
 	{
-		if (ACosm3DMapPawn* MapPawn = Cast<ACosm3DMapPawn>(PC->GetPawn()))
-		{
-			Vessel = Cast<AVessel>(MapPawn->GetReturnPawn());
-		}
+		Vessel = FocusMapPawn->GetFocusVessel();
+	}
+	if (!Vessel && FocusMapPawn)
+	{
+		// Fallback when focusing a data-only craft or when the map has no
+		// vessel focus: show the vessel that opened the map.
+		Vessel = Cast<AVessel>(FocusMapPawn->GetReturnPawn());
 	}
 	if (!Vessel && World)
 	{
@@ -1032,8 +1044,73 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 		TEXT("%s drag  rotate    WHEEL  zoom    [ ] swap drag"),
 		DragButton), PanelX + 16.0f, ControlsY, Dim, 0.82f, false);
 	DrawTextShadowed(TEXT("LMB click  vessel: menu / body: menu / orbit: node"), PanelX + 16.0f, ControlsY + 17.0f, Dim, 0.82f, false);
-	DrawTextShadowed(TEXT("TAB focus  R refit  M close map"), PanelX + 16.0f, ControlsY + 34.0f, Dim, 0.82f, false);
+	DrawTextShadowed(TEXT("TAB cycle focus (body / vessel)  R refit  M close"), PanelX + 16.0f, ControlsY + 34.0f, Dim, 0.82f, false);
 	DrawTextShadowed(TEXT("W/S throttle  Space stage  T SAS  Z manual"), PanelX + 16.0f, ControlsY + 51.0f, Dim, 0.82f, false);
+}
+
+void ACosmSystemMapHUD::DrawManeuverGizmo(const ACosm3DMapPawn& MapPawn, const APlayerController& PC)
+{
+	ACosmPlayerController* CosmPC = Cast<ACosmPlayerController>(const_cast<APlayerController*>(&PC));
+	if (!CosmPC || !CosmPC->GetMapOverlayFlag(ECosmMapOverlay::ManeuverPreview))
+	{
+		return;
+	}
+	FCosmManeuverNode Node;
+	if (!CosmPC->GetSelectedManeuverNode(Node) || !Node.bValid)
+	{
+		return;
+	}
+	FCosmManeuverHandleScreen Gizmo;
+	if (!MapPawn.GetManeuverHandleScreen(const_cast<APlayerController*>(&PC), Gizmo) || !Gizmo.bValid)
+	{
+		return;
+	}
+	if (Gizmo.Center.X < -120.0 || Gizmo.Center.Y < -120.0
+		|| Gizmo.Center.X > ScreenW + 120.0 || Gizmo.Center.Y > ScreenH + 120.0)
+	{
+		return;
+	}
+
+	static const FLinearColor AxisColors[3] = {
+		FLinearColor(0.35f, 1.0f, 0.51f, 1.0f),
+		FLinearColor(0.78f, 0.49f, 1.0f, 1.0f),
+		FLinearColor(0.35f, 0.67f, 1.0f, 1.0f) };
+	static const TCHAR* AxisNames[3] = { TEXT("PRO"), TEXT("NRM"), TEXT("RAD") };
+	const int32 Hovered = MapPawn.GetHoveredManeuverHandle();
+	for (int32 H = 0; H < 6; ++H)
+	{
+		const int32 Axis = H / 2;
+		const bool bHovered = H == Hovered;
+		const FLinearColor Color = bHovered ? FLinearColor::White : AxisColors[Axis];
+		DrawLine(Gizmo.Center.X, Gizmo.Center.Y,
+			Gizmo.Handle[H].X, Gizmo.Handle[H].Y, Color, bHovered ? 2.6f : 1.7f);
+		const float Box = bHovered ? 9.0f : 6.0f;
+		DrawRect(Color, Gizmo.Handle[H].X - Box * 0.5f, Gizmo.Handle[H].Y - Box * 0.5f, Box, Box);
+	}
+	DrawRect(FLinearColor(1.0f, 1.0f, 1.0f, 0.95f),
+		Gizmo.Center.X - 3.0f, Gizmo.Center.Y - 3.0f, 6.0f, 6.0f);
+
+	const double Values[3] = { Node.ProgradeMps, Node.NormalMps, Node.RadialMps };
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		// Anchor the label near the positive handle, clamped to the viewport.
+		const FVector2D HandlePos = Gizmo.Handle[Axis * 2];
+		const double MidX = (Gizmo.Center.X + HandlePos.X) * 0.5 + 10.0;
+		const double MidY = (Gizmo.Center.Y + HandlePos.Y) * 0.5 - 9.0;
+		const float LabelX = static_cast<float>(FMath::Clamp(MidX, 8.0, FMath::Max(8.0, ScreenW - 150.0)));
+		const float LabelY = static_cast<float>(FMath::Clamp(MidY, 8.0, FMath::Max(8.0, ScreenH - 24.0)));
+		DrawTextShadowed(FString::Printf(TEXT("%s %+.1f m/s"), AxisNames[Axis], Values[Axis]),
+			LabelX, LabelY, AxisColors[Axis], 0.74f, false);
+	}
+	if (Hovered >= 0)
+	{
+		const float HoverX = static_cast<float>(FMath::Clamp(
+			Gizmo.Handle[Hovered].X + 12.0, 8.0, FMath::Max(8.0, ScreenW - 150.0)));
+		const float HoverY = static_cast<float>(FMath::Clamp(
+			Gizmo.Handle[Hovered].Y + 10.0, 8.0, FMath::Max(8.0, ScreenH - 24.0)));
+		DrawTextShadowed(TEXT("DRAG  (Shift fine)"), HoverX, HoverY,
+			FLinearColor::White, 0.68f, false);
+	}
 }
 
 void ACosmSystemMapHUD::DrawTimeBadge()

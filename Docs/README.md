@@ -6,6 +6,8 @@
 
 - [游戏内定制的可搭建整流罩（Fairing Kit，2026-12-25）](Design/FAIRING_KIT.md)
 - [整流罩套件验证（2026-12-25）](Verification/FAIRING_KIT_2026-12-25.md)
+- [系统地图轨道显示、焦点与操作体验升级（2026-12-26）](Design/MAP_ORBIT_AND_PLANET_PRESENTATION.md)
+- [系统地图轨道显示、焦点与操作体验升级验证（2026-12-26）](Verification/MAP_ORBIT_UI_2026-12-26.md)
 - [S12 动态载荷与断裂交接（2026-12-21）](DEVELOPMENT_HANDOFF_2026-12-21.md)
 
 - [最新开发交接（2026-12-20，S12 分部件物理）](DEVELOPMENT_HANDOFF_2026-12-20.md)

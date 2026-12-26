@@ -31,6 +31,7 @@ class SCosmColonyScreen;
 class SCosmTransferPlanner;
 class SCosmVizWindow;
 class SCosmVisualizationHub;
+class SCosmVisualizationHost;
 class SEditableTextBox;
 class STextBlock;
 class SWidget;
@@ -575,6 +576,9 @@ public:
 	void OnToggleTransferPlanner();
 	bool IsTransferPlannerOpen() const;
 	bool IsTransferPlannerPointerOver() const;
+	/** Test/automation hooks for the draggable planner window. */
+	TSharedPtr<SWidget> GetTransferPlannerPanelWidget() const;
+	FVector2D GetTransferPlannerWindowPosition() const;
 	/** True while the window is open and candidate arcs should be drawn on the map. */
 	bool HasTransferPlannerPreview() const;
 	void ReplanTransfer();
@@ -838,6 +842,7 @@ protected:
 	void UpdateManeuverHandleHover();
 	TSharedPtr<SCosmVisualizationHub> VizHub;
 	TSharedPtr<SWidget> VizHubRoot;
+	TSharedPtr<SCosmVisualizationHost> VizHost;
 	TSharedPtr<SCosmVizWindow> VizWindows[static_cast<int32>(ECosmVizPanel::Count)];
 	/** Back-to-front order of the six windows; the last entry owns Z 246 (hub is 247). */
 	TArray<int32> VizZOrder;

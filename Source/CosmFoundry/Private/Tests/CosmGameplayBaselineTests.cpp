@@ -1161,6 +1161,8 @@ bool FCosmRenderedMapVesselMenu::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
+		TestTrue(TEXT("Vessel context menu offers FOCUS VESSEL"),
+			FindButtonWithLabel(Window->GetContent(), TEXT("FOCUS VESSEL")).IsValid());
 		Switch->SimulateClick();
 		CheckVesselSwitch(*this, Controller, Target->Get());
 		return true;

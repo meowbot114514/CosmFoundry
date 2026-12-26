@@ -23,6 +23,8 @@
 | ASM-A15 | `CosmFoundry.Flight.VabSitePinAndLaunch` / `CosmFoundry.Flight.VabFarEntryAndLaunch` | VAB 站点 body-fixed 锚定与视觉自转冻结：30 分钟停留后星球/机库位移 0；1000 km 远侧轨道进机库后机库直立对齐站点、840 秒后站点高度/位置不变、LAUNCH 落点在真实当前 epoch 的 body-fixed 发射台（`padErrorM=0.00`、`gap=0.00 m`、`ground=1375 m`） | PASS（2026-12-24，Win64 `-Game`） |
 | ASM-A16 | `CosmFoundry.Flight.Landing.TouchdownTakeoff` / `CosmFoundry.Flight.Landing.GuidedTouchdownTakeoff` / `CosmFoundry.Flight.LightingNoPeriodicReset` / `CosmFoundry.Flight.VisualizationWindows` | 非发射台地形软触地→静止可回收→W 起飞（25.71 m/1.77 s）；L 动力下降→Landed→W 起飞（20.23 m/1.48 s）；300 km 轨道 3 s 内无 SkyLight 写入/大气哨兵不变/曝光稳定；F2 仅开可视化 Hub、`ViewModeIndex` 不变且无 F2 调试绑定 | PASS（2026-12-24，Win64 `-Game` / `-RenderedGame`） |
 
+| ASM-A17 | `CosmFoundry.Flight.ScreenPriority` | B 机库 / Q 殖民地 / M 地图互斥优先级：飞行 B 进 VAB、VAB Q 切殖民地、殖民地 B 切回机库且不进入建筑放置、机库 M 切地图、地图 B 切机库、机库 M 切地图 | PASS（2026-12-26，`-Game`） |
+
 ### ASM-A04 细节
 
 - 生成一个含根件/油箱/引擎/分离器的 craft。

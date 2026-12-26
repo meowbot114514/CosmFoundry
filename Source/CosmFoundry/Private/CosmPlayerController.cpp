@@ -2846,6 +2846,17 @@ bool ACosmPlayerController::IsTransferPlannerPointerOver() const
 	return IsTransferPlannerOpen() && TransferPlannerWindow->IsCursorOverPanel();
 }
 
+TSharedPtr<SWidget> ACosmPlayerController::GetTransferPlannerPanelWidget() const
+{
+	return TransferPlannerWindow.IsValid() ? TransferPlannerWindow->GetPanelWidget() : nullptr;
+}
+
+FVector2D ACosmPlayerController::GetTransferPlannerWindowPosition() const
+{
+	return TransferPlannerWindow.IsValid()
+		? TransferPlannerWindow->GetPanelPosition() : FVector2D::ZeroVector;
+}
+
 bool ACosmPlayerController::HasTransferPlannerPreview() const
 {
 	return IsTransferPlannerOpen() && !TransferCandidates.IsEmpty();
@@ -9014,9 +9025,24 @@ void ACosmPlayerController::EnterVab()
 		CosmShowMessage(TEXT("VAB is only available from space flight"), FColor::Orange);
 		return;
 	}
+	if (bEvaMode)
+	{
+		CosmShowMessage(TEXT("Board the vessel [F] before opening the hangar"), FColor::Orange);
+		return;
+	}
+	// Hangar entry (B) has priority over the map and colony views: leave the
+	// lower view first so the possessed pawn is the real vessel again.
+	if (IsTransferPlannerOpen())
+	{
+		CloseTransferPlanner();
+	}
 	if (bMapMode)
 	{
-		return;
+		CloseMapMode();
+	}
+	if (bColonyScreenOpen)
+	{
+		CloseColonyScreen();
 	}
 	if (UCosmVabSubsystem* Vab = GetWorld()
 		? GetWorld()->GetSubsystem<UCosmVabSubsystem>() : nullptr)
@@ -9529,14 +9555,10 @@ void ACosmPlayerController::OnToggleBuildMode()
 		return;
 	}
 
-	if (bMapMode)
-	{
-		return;
-	}
-
-	// A possessed vessel opens the dedicated VAB editor. With no vessel the
-	// old colony placement prototype keeps its existing behaviour.
-	if (Cast<AVessel>(GetPawn()))
+	// B is the hangar key. From the map or colony view it leaves that view
+	// first (EnterVab closes them) instead of falling through to colony
+	// building placement with the colony-view pawn.
+	if (bMapMode || bColonyScreenOpen || Cast<AVessel>(GetPawn()))
 	{
 		EnterVab();
 		return;
@@ -9919,6 +9941,10 @@ void ACosmPlayerController::OpenColonyScreen()
 	if (bMapMode && MapPawn)
 	{
 		PreferredBody = MapPawn->GetFocusHandle();
+	}
+	if (IsTransferPlannerOpen())
+	{
+		CloseTransferPlanner();
 	}
 	if (bMapMode)
 	{
@@ -11793,10 +11819,6 @@ void ACosmPlayerController::ReturnToSpace()
 void ACosmPlayerController::OnToggleOrbitMap()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("OnToggleOrbitMap"), TEXT("Map"));
-	if (bColonyScreenOpen || bVabMode)
-	{
-		return;
-	}
 	if (IsSurveying())
 	{
 		if (GEngine)
@@ -11822,6 +11844,8 @@ void ACosmPlayerController::OnToggleOrbitMap()
 	}
 	else
 	{
+		// Map is the lowest-priority modal view: opening it cleanly exits the
+		// hangar or colony view first instead of silently ignoring M.
 		OpenMapMode();
 	}
 }
@@ -11830,9 +11854,21 @@ void ACosmPlayerController::OpenMapMode()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("OpenMapMode"), TEXT("Map"));
 	UWorld* World = GetWorld();
-	if (!World || bMapMode || IsSurveying())
+	if (!World || bMapMode || IsSurveying() || bEvaMode)
 	{
 		return;
+	}
+	if (IsTransferPlannerOpen())
+	{
+		CloseTransferPlanner();
+	}
+	if (bVabMode)
+	{
+		ExitVab(false);
+	}
+	if (bColonyScreenOpen)
+	{
+		CloseColonyScreen();
 	}
 	CloseMapBodyMenu();
 
@@ -12235,6 +12271,31 @@ void ACosmPlayerController::OpenMapVesselMenu(
 						SNew(STextBlock).Text(FText::FromString(
 							bControlled ? TEXT("RETURN TO THIS VESSEL")
 								: TEXT("SWITCH TO VESSEL")))
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(0.0f, 2.0f))
+				[
+					SNew(SButton)
+					.OnClicked_Lambda([this]()
+					{
+						if (MapPawn)
+						{
+							if (AVessel* Selected = MapVesselMenuSelection.Get())
+							{
+								MapPawn->SetFocusVessel(Selected);
+							}
+							else if (AVessel* Controlled = Cast<AVessel>(PreMapPawn.Get()))
+							{
+								MapPawn->SetFocusVessel(Controlled);
+							}
+						}
+						CloseMapVesselMenu();
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock).Text(FText::FromString(TEXT("FOCUS VESSEL")))
 					]
 				]
 				+ SVerticalBox::Slot()
@@ -12879,6 +12940,11 @@ void ACosmPlayerController::CreateVisualizationWindow(ECosmVizPanel Panel)
 	{
 		return;
 	}
+	if (!VizHost.IsValid())
+	{
+		SAssignNew(VizHost, SCosmVisualizationHost);
+		GEngine->GameViewport->AddViewportWidgetContent(VizHost.ToSharedRef(), 241);
+	}
 	SAssignNew(VizWindows[Index], SCosmVizWindow).Controller(this).Panel(Panel);
 	if (VizZOrder.Num() == 0)
 	{
@@ -12886,7 +12952,10 @@ void ACosmPlayerController::CreateVisualizationWindow(ECosmVizPanel Panel)
 	}
 	if (!VizZOrder.Contains(Index)) { VizZOrder.Add(Index); }
 	const int32 Slot = FMath::Clamp(VizZOrder.IndexOfByKey(Index), 0, VizZOrder.Num() - 1);
-	GEngine->GameViewport->AddViewportWidgetContent(VizWindows[Index].ToSharedRef(), 241 + Slot);
+	if (VizHost.IsValid())
+	{
+		VizHost->AddWindow(VizWindows[Index].ToSharedRef(), 241.0f + Slot);
+	}
 }
 
 void ACosmPlayerController::RemoveVisualizationWindow(ECosmVizPanel Panel)
@@ -12896,9 +12965,9 @@ void ACosmPlayerController::RemoveVisualizationWindow(ECosmVizPanel Panel)
 	{
 		return;
 	}
-	if (VizWindows[Index].IsValid() && GEngine && GEngine->GameViewport)
+	if (VizHost.IsValid() && VizWindows[Index].IsValid())
 	{
-		GEngine->GameViewport->RemoveViewportWidgetContent(VizWindows[Index].ToSharedRef());
+		VizHost->RemoveWindow(VizWindows[Index].ToSharedRef());
 	}
 	VizWindows[Index].Reset();
 }
@@ -12909,6 +12978,11 @@ void ACosmPlayerController::RemoveVisualizationWindows()
 	{
 		RemoveVisualizationWindow(static_cast<ECosmVizPanel>(I));
 	}
+	if (VizHost.IsValid() && GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(VizHost.ToSharedRef());
+	}
+	VizHost.Reset();
 	RemoveVisualizationHub();
 }
 
@@ -12993,7 +13067,7 @@ bool ACosmPlayerController::IsVisualizationPointerOver() const
 
 void ACosmPlayerController::ApplyVisualizationWindowZOrders()
 {
-	if (!GEngine || !GEngine->GameViewport)
+	if (!VizHost.IsValid())
 	{
 		return;
 	}
@@ -13004,10 +13078,10 @@ void ACosmPlayerController::ApplyVisualizationWindowZOrders()
 		{
 			continue;
 		}
-		// Re-adding is how the viewport overlay promotes an existing widget; the
-		// array keeps all six unique inside 241..246, below the hub (247).
-		GEngine->GameViewport->RemoveViewportWidgetContent(VizWindows[Index].ToSharedRef());
-		GEngine->GameViewport->AddViewportWidgetContent(VizWindows[Index].ToSharedRef(), 241 + Slot);
+		// Update the existing canvas slot ZOrder in place. Removing/re-adding
+		// viewport widgets here used to drop mouse capture mid-drag, which made
+		// the grabbed window snap toward the centre before following the cursor.
+		VizHost->SetWindowZOrder(VizWindows[Index].ToSharedRef(), 241.0f + Slot);
 	}
 }
 

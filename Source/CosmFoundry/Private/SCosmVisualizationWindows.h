@@ -4,6 +4,7 @@
 #include "CosmTelemetry.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SLeafWidget.h"
+#include "Widgets/Layout/SConstraintCanvas.h"
 
 class ACosmPlayerController;
 class AVessel;
@@ -44,6 +45,34 @@ private:
 	TWeakObjectPtr<ACosmPlayerController> Controller;
 	mutable TArray<FBox2D> HitRects;
 	mutable int32 HoverIndex = -1;
+};
+
+/** Constraint canvas exposing per-child ZOrder changes without reparenting. */
+class SCosmVisualizationCanvas : public SConstraintCanvas
+{
+public:
+	void SetChildZOrder(const TSharedRef<SWidget>& Widget, float ZOrder);
+};
+
+/**
+ * Single full-viewport host for all visualization windows. Keeping every
+ * window inside one stable canvas lets click-to-raise change ZOrder without
+ * removing/re-adding viewport widgets (which lost mouse capture and made a
+ * dragged window jump).
+ */
+class SCosmVisualizationHost : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SCosmVisualizationHost) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void AddWindow(const TSharedRef<class SCosmVizWindow>& Window, float ZOrder);
+	void RemoveWindow(const TSharedRef<class SCosmVizWindow>& Window);
+	void SetWindowZOrder(const TSharedRef<class SCosmVizWindow>& Window, float ZOrder);
+
+private:
+	TSharedPtr<SCosmVisualizationCanvas> Canvas;
 };
 
 /** One independent, draggable, collapsible visualization window. */

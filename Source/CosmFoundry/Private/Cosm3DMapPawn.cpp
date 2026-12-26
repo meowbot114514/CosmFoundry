@@ -34,11 +34,14 @@
 #include "CosmLocalMapActor.h"
 #include "CosmMapOcclusion.h"
 #include "CosmMapLineComponent.h"
+#include "CosmMapOrbitMath.h"
 #include "CosmMapSignalDisplay.h"
 #include "CosmSignalSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlanetActor.h"
+#include "CosmPlanetSceneSubsystem.h"
+#include "CosmPlanetShellComponent.h"
 #include "CosmPlayerController.h"
 #include "CosmTelemetry.h"
 #include "CosmTelemetrySubsystem.h"
@@ -131,86 +134,27 @@ namespace
 		return true;
 	}
 
-	/**
-	 * Build the visible part of an unbound conic from a state vector. The
-	 * asymptote is clipped by MaxRadiusM (usually the parent SOI), so an escape
-	 * trajectory is drawn as a real curve rather than a single vessel point.
-	 */
-	bool SampleHyperbola(
-		const FVector& RelPosM,
-		const FVector& RelVelMps,
-		double ParentGM,
-		double MaxRadiusM,
-		int32 Segments,
-		TArray<FVector>& OutPoints,
-		double& OutEccentricity,
-		double& OutVInfMps)
+	double MapViewHeightPx()
 	{
-		OutPoints.Reset();
-		OutEccentricity = 0.0;
-		OutVInfMps = 0.0;
-		if (ParentGM <= 0.0 || Segments < 8)
+		if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 		{
-			return false;
-		}
-
-		const FVector H = FVector::CrossProduct(RelPosM, RelVelMps);
-		const double HMag = H.Size();
-		const double R = RelPosM.Size();
-		if (HMag < 1.0 || R < 1.0)
-		{
-			return false;
-		}
-
-		const FVector Hhat = H / HMag;
-		const FVector EccVec =
-			FVector::CrossProduct(RelVelMps, H) / ParentGM
-			- RelPosM.GetSafeNormal();
-		const double Ecc = EccVec.Size();
-		if (Ecc <= 1.000001)
-		{
-			return false;
-		}
-
-		const FVector Phat = EccVec / Ecc;
-		const FVector Qhat = FVector::CrossProduct(Hhat, Phat).GetSafeNormal();
-		if (Qhat.IsNearlyZero())
-		{
-			return false;
-		}
-		const double P = HMag * HMag / ParentGM;
-		const double NuInf = FMath::Acos(FMath::Clamp(-1.0 / Ecc, -1.0, 1.0));
-		const double NuNow = FMath::Atan2(
-			FVector::DotProduct(RelPosM, Qhat),
-			FVector::DotProduct(RelPosM, Phat));
-		const double SafeMaxR = FMath::Max(MaxRadiusM, R * 1.5);
-		const double CosLimit = FMath::Clamp(
-			(P / SafeMaxR - 1.0) / Ecc, -1.0, 1.0);
-		const double NuLimit = FMath::Min(NuInf * 0.998, FMath::Acos(CosLimit));
-		if (NuLimit <= 0.0)
-		{
-			return false;
-		}
-
-		OutEccentricity = Ecc;
-		OutVInfMps = FMath::Sqrt(FMath::Max(
-			RelVelMps.SizeSquared() - 2.0 * ParentGM / R, 0.0));
-		OutPoints.Reserve(Segments + 1);
-		for (int32 Index = 0; Index <= Segments; ++Index)
-		{
-			const double Nu = -NuLimit + (2.0 * NuLimit)
-				* static_cast<double>(Index) / Segments;
-			const double Radius = P / (1.0 + Ecc * FMath::Cos(Nu));
-			if (!FMath::IsFinite(Radius) || Radius <= 0.0)
+			const FIntPoint Size = GEngine->GameViewport->Viewport->GetSizeXY();
+			if (Size.Y > 0)
 			{
-				continue;
+				return static_cast<double>(Size.Y);
 			}
-			OutPoints.Add((Phat * FMath::Cos(Nu) + Qhat * FMath::Sin(Nu))
-				* Radius);
 		}
-		return OutPoints.Num() >= 2;
+		return 900.0;
 	}
 
+	double MapCameraDistanceTo(const UCameraComponent* Camera, const FVector& PointCm, double FallbackCm)
+	{
+		if (!Camera)
+		{
+			return FMath::Max(FallbackCm, 1.0);
+		}
+		return FMath::Max(FVector::Dist(Camera->GetComponentLocation(), PointCm), 1.0);
+	}
 
 	FString FormatDurationShort(double Seconds)
 	{
@@ -292,6 +236,10 @@ void ACosm3DMapPawn::OpenMap(APawn* InReturnPawn, const FVector& InAnchorWorldCm
 	COSM_ARCH_SCOPE_CAT(TEXT("OpenMap"), TEXT("Map"));
 	ReturnPawn = InReturnPawn;
 	SelectedVessel.Reset();
+	SelectedSwarmId = NAME_None;
+	FocusKind = ECosmMapFocusKind::Body;
+	FocusVessel.Reset();
+	FocusSwarmRecordId = NAME_None;
 	LastSignalRouteRefreshSec = -1.0;
 	UWorld* World = GetWorld();
 	UCosmOrbitSubsystem* Orbit = World
@@ -373,8 +321,8 @@ void ACosm3DMapPawn::OpenMap(APawn* InReturnPawn, const FVector& InAnchorWorldCm
 		RefitView();
 	}
 	UpdateCamera();
-	UpdateBodySpheres();
 	SetWorldVisualsHidden(true);
+	UpdateBodySpheres();
 }
 
 void ACosm3DMapPawn::FrameVesselOrbit()
@@ -412,6 +360,14 @@ void ACosm3DMapPawn::SetFocusBody(const FCosmBodyHandle& Handle)
 	{
 		return;
 	}
+	if (FocusKind == ECosmMapFocusKind::SwarmRecord && !FocusSwarmRecordId.IsNone()
+		&& SelectedSwarmId == FocusSwarmRecordId)
+	{
+		SelectedSwarmId = NAME_None;
+	}
+	FocusKind = ECosmMapFocusKind::Body;
+	FocusVessel.Reset();
+	FocusSwarmRecordId = NAME_None;
 	FocusHandle = Handle;
 	if (bMapActive)
 	{
@@ -420,9 +376,127 @@ void ACosm3DMapPawn::SetFocusBody(const FCosmBodyHandle& Handle)
 	}
 }
 
+void ACosm3DMapPawn::SetFocusVessel(AVessel* Vessel)
+{
+	if (!Vessel || !bMapActive)
+	{
+		return;
+	}
+	if (FocusSwarmRecordId.IsNone() && FocusVessel.Get() != Vessel
+		&& SelectedSwarmId == FocusSwarmRecordId)
+	{
+		SelectedSwarmId = NAME_None;
+	}
+	FocusKind = ECosmMapFocusKind::Vessel;
+	FocusVessel = Vessel;
+	FocusSwarmRecordId = NAME_None;
+	const FCosmBodyHandle Body = Vessel->GetVelocityReferenceBody();
+	if (FindBody(Body))
+	{
+		FocusHandle = Body;
+	}
+	else if (const UWorld* World = GetWorld())
+	{
+		if (const UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>())
+		{
+			const FCosmBodyHandle Soi = Orbit->FindSOIBodyAtTime(
+				Vessel->GetUniversePosMeters(), Vessel->GetStateUniverseTimeSec());
+			if (FindBody(Soi))
+			{
+				FocusHandle = Soi;
+			}
+		}
+	}
+	SelectedVessel = Vessel;
+	RefitView();
+	UpdateCamera();
+}
+
+AVessel* ACosm3DMapPawn::GetFocusVessel() const
+{
+	if (FocusKind == ECosmMapFocusKind::Vessel && FocusVessel.IsValid())
+	{
+		return FocusVessel.Get();
+	}
+	if (FocusKind == ECosmMapFocusKind::SwarmRecord && !FocusSwarmRecordId.IsNone())
+	{
+		if (const UWorld* World = GetWorld())
+		{
+			if (const UCosmVesselSimulationSubsystem* Swarm =
+				World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+			{
+				if (const FCosmVesselRecord* Record = Swarm->FindRecord(FocusSwarmRecordId))
+				{
+					return Record->ActiveActor.Get();
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
+FString ACosm3DMapPawn::GetFocusLabel() const
+{
+	if (FocusKind == ECosmMapFocusKind::Vessel)
+	{
+		if (const AVessel* Vessel = FocusVessel.Get())
+		{
+			return FString::Printf(TEXT("%s  [VESSEL]"), *Vessel->GetName());
+		}
+	}
+	if (FocusKind == ECosmMapFocusKind::SwarmRecord && !FocusSwarmRecordId.IsNone())
+	{
+		return FString::Printf(TEXT("%s  [CRAFT]"), *FocusSwarmRecordId.ToString());
+	}
+	if (const FCosmBodyInfo* Body = FindBody(FocusHandle))
+	{
+		return Body->Name.ToString();
+	}
+	return TEXT("unknown");
+}
+
+int32 ACosm3DMapPawn::GetAdaptiveOrbitSegments(
+	const FOrbitalElements& Elements, double SurfaceRadiusM, int32 MinSegments, int32 MaxSegments,
+	FCosmBodyHandle ParentHandle) const
+{
+	(void)SurfaceRadiusM;
+	if (!ParentHandle.IsValid())
+	{
+		ParentHandle = FocusHandle;
+	}
+	const FCosmBodyInfo* Parent = FindBody(ParentHandle);
+	const FVector ParentMap = Parent ? BodyMapPos(*Parent) : RootWorldCm;
+	const double DistCm = MapCameraDistanceTo(Camera, ParentMap, OrbitDistanceCm);
+	return CosmMapOrbit::OrbitSegments(
+		Elements.SemiMajorAxisM, Elements.Eccentricity,
+		DistCm, MapViewHeightPx(), Camera ? Camera->FieldOfView : 75.0,
+		MapScale, MinSegments, MaxSegments);
+}
+
+bool ACosm3DMapPawn::IsPlanetPreviewActive(const FCosmBodyHandle& Body) const
+{
+	for (const TWeakObjectPtr<ACosmPlanetActor>& Weak : MapPreviewPlanets)
+	{
+		const ACosmPlanetActor* Planet = Weak.Get();
+		if (!Planet || !Planet->IsMapPreviewActive())
+		{
+			continue;
+		}
+		const UWorld* World = GetWorld();
+		const ACosmPlanetActor* Bound = World
+			? UCosmPlanetSceneSubsystem::FindPlanet(World, Body) : nullptr;
+		if (Bound == Planet)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void ACosm3DMapPawn::CloseMap()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("CloseMap"), TEXT("Map"));
+	RestorePlanetPreviews();
 	for (const TPair<int32, TObjectPtr<UStaticMeshComponent>>& Pair : BodySphereComponents)
 	{
 		if (Pair.Value)
@@ -445,6 +519,11 @@ void ACosm3DMapPawn::CloseMap()
 		Entry.Value->SetVisibility(false);
 	}
 	SetWorldVisualsHidden(false);
+	FocusKind = ECosmMapFocusKind::Body;
+	FocusVessel.Reset();
+	FocusSwarmRecordId = NAME_None;
+	SelectedSwarmId = NAME_None;
+	SelectedVessel.Reset();
 	bMapActive = false;
 	SetActorTickEnabled(false);
 }
@@ -589,8 +668,22 @@ void ACosm3DMapPawn::Tick(float DeltaSeconds)
 	RefreshBodies();
 	UpdateBodySpheres();
 
+	if (FocusKind == ECosmMapFocusKind::Vessel && !FocusVessel.IsValid())
+	{
+		FocusKind = ECosmMapFocusKind::Body;
+		FocusVessel.Reset();
+		FocusSwarmRecordId = NAME_None;
+	}
+	if (FocusKind == ECosmMapFocusKind::SwarmRecord && FocusSwarmRecordId.IsNone())
+	{
+		FocusKind = ECosmMapFocusKind::Body;
+		FocusSwarmRecordId = NAME_None;
+	}
 	if (!FindBody(FocusHandle))
 	{
+		FocusKind = ECosmMapFocusKind::Body;
+		FocusVessel.Reset();
+		FocusSwarmRecordId = NAME_None;
 		UWorld* World = GetWorld();
 		UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
 		FocusHandle = Orbit ? Orbit->GetRootBodyHandle() : FCosmBodyHandle();
@@ -624,7 +717,7 @@ void ACosm3DMapPawn::ZoomBy(float Steps)
 	}
 
 	const double Factor = FMath::Pow(static_cast<double>(ZoomStepFactor), -static_cast<double>(Steps));
-	OrbitDistanceCm = FMath::Clamp(OrbitDistanceCm * Factor, MinDistanceCm, MaxDistanceCm);
+	OrbitDistanceCm = FMath::Clamp(OrbitDistanceCm * Factor, GetMinCameraDistanceCm(), MaxDistanceCm);
 }
 
 void ACosm3DMapPawn::CycleFocus(int32 Direction)
@@ -635,36 +728,208 @@ void ACosm3DMapPawn::CycleFocus(int32 Direction)
 	}
 
 	RefreshBodies();
-	if (Bodies.IsEmpty())
+	struct FFocusOption
+	{
+		ECosmMapFocusKind Kind = ECosmMapFocusKind::Body;
+		FCosmBodyHandle Body;
+		TWeakObjectPtr<AVessel> Vessel;
+		FName RecordId;
+	};
+	TArray<FFocusOption> Options;
+	Options.Reserve(Bodies.Num() + 8);
+	for (const FCosmBodyInfo& Body : Bodies)
+	{
+		FFocusOption& Option = Options.AddDefaulted_GetRef();
+		Option.Kind = ECosmMapFocusKind::Body;
+		Option.Body = Body.Handle;
+	}
+	TArray<AVessel*> Vessels;
+	for (TActorIterator<AVessel> It(GetWorld()); It; ++It)
+	{
+		if (*It)
+		{
+			Vessels.Add(*It);
+		}
+	}
+	if (AVessel* ReturnVessel = Cast<AVessel>(ReturnPawn.Get()))
+	{
+		Vessels.AddUnique(ReturnVessel);
+	}
+	Vessels.Sort([](const AVessel& A, const AVessel& B)
+	{
+		return A.GetName() < B.GetName();
+	});
+	for (AVessel* Vessel : Vessels)
+	{
+		FFocusOption& Option = Options.AddDefaulted_GetRef();
+		Option.Kind = ECosmMapFocusKind::Vessel;
+		Option.Vessel = Vessel;
+	}
+	if (!FocusSwarmRecordId.IsNone())
+	{
+		bool bAlreadyActive = false;
+		if (const UWorld* World = GetWorld())
+		{
+			if (const UCosmVesselSimulationSubsystem* Swarm =
+				World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+			{
+				if (const FCosmVesselRecord* Record = Swarm->FindRecord(FocusSwarmRecordId))
+				{
+					bAlreadyActive = Record->ActiveActor.IsValid();
+				}
+			}
+		}
+		if (!bAlreadyActive)
+		{
+			FFocusOption& Option = Options.AddDefaulted_GetRef();
+			Option.Kind = ECosmMapFocusKind::SwarmRecord;
+			Option.RecordId = FocusSwarmRecordId;
+		}
+	}
+	if (Options.IsEmpty())
 	{
 		return;
 	}
 
 	int32 Index = INDEX_NONE;
-	for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
+	for (int32 OptionIndex = 0; OptionIndex < Options.Num(); ++OptionIndex)
 	{
-		if (Bodies[BodyIndex].Handle.Handle == FocusHandle.Handle)
+		const FFocusOption& Option = Options[OptionIndex];
+		if (Option.Kind != FocusKind)
 		{
-			Index = BodyIndex;
+			continue;
+		}
+		if (Option.Kind == ECosmMapFocusKind::Body && Option.Body.Handle == FocusHandle.Handle)
+		{
+			Index = OptionIndex;
+			break;
+		}
+		if (Option.Kind == ECosmMapFocusKind::Vessel && Option.Vessel.Get() == FocusVessel.Get())
+		{
+			Index = OptionIndex;
+			break;
+		}
+		if (Option.Kind == ECosmMapFocusKind::SwarmRecord && Option.RecordId == FocusSwarmRecordId)
+		{
+			Index = OptionIndex;
 			break;
 		}
 	}
-
 	const int32 Step = Direction >= 0 ? 1 : -1;
-	Index = (Index == INDEX_NONE) ? 0 : (Index + Step + Bodies.Num()) % Bodies.Num();
-	FocusHandle = Bodies[Index].Handle;
+	Index = (Index == INDEX_NONE) ? 0 : (Index + Step + Options.Num()) % Options.Num();
+	const FFocusOption& Chosen = Options[Index];
+	if (Chosen.Kind == ECosmMapFocusKind::Body)
+	{
+		FocusKind = ECosmMapFocusKind::Body;
+		FocusHandle = Chosen.Body;
+		FocusVessel.Reset();
+		FocusSwarmRecordId = NAME_None;
+		SelectedSwarmId = NAME_None;
+		SelectedVessel.Reset();
+	}
+	else if (Chosen.Kind == ECosmMapFocusKind::Vessel)
+	{
+		AVessel* Vessel = Chosen.Vessel.Get();
+		if (!Vessel)
+		{
+			return;
+		}
+		FocusKind = ECosmMapFocusKind::Vessel;
+		FocusVessel = Vessel;
+		FocusSwarmRecordId = NAME_None;
+		SelectedSwarmId = NAME_None;
+		SelectedVessel = Vessel;
+		const FCosmBodyHandle Body = Vessel->GetVelocityReferenceBody();
+		if (FindBody(Body))
+		{
+			FocusHandle = Body;
+		}
+	}
+	else
+	{
+		FocusKind = ECosmMapFocusKind::SwarmRecord;
+		FocusSwarmRecordId = Chosen.RecordId;
+		FocusVessel.Reset();
+		SelectedVessel.Reset();
+		SelectedSwarmId = Chosen.RecordId;
+		if (const UWorld* World = GetWorld())
+		{
+			if (const UCosmVesselSimulationSubsystem* Swarm =
+				World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+			{
+				if (const FCosmVesselRecord* Record = Swarm->FindRecord(Chosen.RecordId))
+				{
+					FocusHandle = Record->Body;
+					FocusVessel = Record->ActiveActor;
+				}
+			}
+		}
+	}
 	RefitView();
+	UpdateCamera();
 }
 
 void ACosm3DMapPawn::RefitView()
 {
+	const double ToMapCm = MapScale * 100.0;
+	if (FocusKind != ECosmMapFocusKind::Body)
+	{
+		FOrbitalElements Elements;
+		FCosmBodyHandle ParentHandle = FocusHandle;
+		bool bHaveOrbit = false;
+		if (FocusKind == ECosmMapFocusKind::Vessel)
+		{
+			if (AVessel* Vessel = FocusVessel.Get())
+			{
+				bHaveOrbit = Vessel->GetOrbitElements(Elements, ParentHandle);
+				if (!FindBody(ParentHandle))
+				{
+					ParentHandle = Vessel->GetVelocityReferenceBody();
+				}
+			}
+		}
+		else if (!FocusSwarmRecordId.IsNone())
+		{
+			if (const UWorld* World = GetWorld())
+			{
+				if (const UCosmVesselSimulationSubsystem* Swarm =
+					World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+				{
+					if (const FCosmVesselRecord* Record = Swarm->FindRecord(FocusSwarmRecordId))
+					{
+						Elements = Record->Elements;
+						ParentHandle = Record->Body;
+						bHaveOrbit = true;
+					}
+				}
+			}
+		}
+		const FCosmBodyInfo* Parent = FindBody(ParentHandle);
+		if (Parent)
+		{
+			FocusHandle = ParentHandle;
+			double ExtentM = FMath::Max(Parent->SurfaceRadiusM * 1.1,
+				FMath::Max(Parent->VisualRadiusM * 1.1, 1.0));
+			if (bHaveOrbit)
+			{
+				const double A = FMath::Abs(Elements.SemiMajorAxisM);
+				const double E = FMath::Clamp(Elements.Eccentricity, 0.0, 4.0);
+				const double ApM = A > 0.0 ? A * (1.0 + E) : A * (E + 1.0);
+				ExtentM = FMath::Max(ExtentM, ApM * 2.2);
+			}
+			const double SpanCm = ExtentM * ToMapCm;
+			OrbitDistanceCm = FMath::Clamp(FMath::Max(SpanCm * 1.7, 120.0),
+				GetMinCameraDistanceCm(), MaxDistanceCm);
+			return;
+		}
+	}
+
 	const FCosmBodyInfo* Focus = FindBody(FocusHandle);
 	if (!Focus)
 	{
 		return;
 	}
 
-	const double ToMapCm = MapScale * 100.0;
 	double SpanCm = FMath::Max(Focus->SurfaceRadiusM * 8.0, Focus->VisualRadiusM * 4.0) * ToMapCm;
 
 	if (Focus->ParentHandle.IsValid())
@@ -687,7 +952,7 @@ void ACosm3DMapPawn::RefitView()
 		SpanCm = FMath::Max(SpanCm, SystemRadiusCm);
 	}
 
-	OrbitDistanceCm = FMath::Clamp(SpanCm * 1.6, MinDistanceCm, MaxDistanceCm);
+	OrbitDistanceCm = FMath::Clamp(SpanCm * 1.6, GetMinCameraDistanceCm(), MaxDistanceCm);
 }
 
 FCosmBodyHandle ACosm3DMapPawn::HitTestBodyAtScreen(APlayerController* PC)
@@ -935,21 +1200,43 @@ void ACosm3DMapPawn::FocusSwarmRecord(FName Id)
 	{
 		SelectedSwarmId = Id;
 		SelectedVessel.Reset();
+		FocusKind = ECosmMapFocusKind::SwarmRecord;
+		FocusSwarmRecordId = Id;
+		FocusVessel = Record->ActiveActor;
 		FocusHandle = Record->Body;
-		OrbitDistanceCm = FMath::Clamp(
-			FMath::Max(GetFocusRadiusCm() * 1.2, 2.0e4),
-			MinDistanceCm, MaxDistanceCm);
+		RefitView();
 		UpdateCamera();
 	}
 }
 
 void ACosm3DMapPawn::ClearSelectedSwarm()
 {
-	if (SelectedSwarmId.IsNone())
+	if (SelectedSwarmId.IsNone() && FocusKind != ECosmMapFocusKind::SwarmRecord)
 	{
 		return;
 	}
+	const FName OldId = SelectedSwarmId.IsNone() ? FocusSwarmRecordId : SelectedSwarmId;
 	SelectedSwarmId = NAME_None;
+	if (FocusKind == ECosmMapFocusKind::SwarmRecord)
+	{
+		FocusKind = ECosmMapFocusKind::Body;
+		FocusVessel.Reset();
+		FocusSwarmRecordId = NAME_None;
+		if (const UWorld* World = GetWorld())
+		{
+			if (const UCosmVesselSimulationSubsystem* Swarm =
+				World->GetSubsystem<UCosmVesselSimulationSubsystem>())
+			{
+				if (const FCosmVesselRecord* Record = Swarm->FindRecord(OldId))
+				{
+					if (FindBody(Record->Body))
+					{
+						FocusHandle = Record->Body;
+					}
+				}
+			}
+		}
+	}
 	UpdateCamera();
 }
 
@@ -1125,10 +1412,12 @@ bool ACosm3DMapPawn::GetManeuverHandleScreen(APlayerController* PC, FCosmManeuve
 	}
 	const double FovDeg = Camera ? Camera->FieldOfView : 75.0;
 	const double DistCm = FMath::Max(FVector::Dist(Camera->GetComponentLocation(), NodeWorld), 1.0);
-	const double FovRad = FMath::DegreesToRadians(FMath::Clamp(FovDeg, 5.0, 170.0));
-	const double WorldCmPerPixel = 2.0 * DistCm * FMath::Tan(FovRad * 0.5) / ViewH;
-	const double MetersPerPixel = WorldCmPerPixel / (MapScale * 100.0);
-	const double HandleLenM = FMath::Max(MetersPerPixel * 68.0, 1.0);
+	const double ScreenRadiusPx = CosmVisualizationMath::ManeuverHandleScreenRadiusPx();
+	// Clamp the world-space proxy to a fraction of the camera distance so
+	// extreme zoom levels never send handles through the near plane or across
+	// the system; the drawn/hit-tested handles keep a constant pixel radius.
+	const double HandleLenM = CosmVisualizationMath::ManeuverHandleWorldLengthM(
+		DistCm, ViewH, FovDeg, MapScale, ScreenRadiusPx, 0.22);
 	const double OrbitRadiusM = FMath::Max(Node.BasePosRelM.Size(), 1.0);
 	const double OrbitalSpeedMps = FMath::Max(Node.BaseVelRelM.Size(), 1.0);
 	Out.bValid = true;
@@ -1142,26 +1431,23 @@ bool ACosm3DMapPawn::GetManeuverHandleScreen(APlayerController* PC, FCosmManeuve
 	for (int32 Axis = 0; Axis < 3; ++Axis)
 	{
 		const FVector Dir = Axes[Axis].IsNearlyZero() ? FVector::ForwardVector : Axes[Axis];
+		FVector2D AxisDir = Fallback[Axis].GetSafeNormal();
+		FVector2D Probe;
+		if (Projection.Project(*PC, NodeWorld + Dir * (HandleLenM * ToMapCm), Probe))
+		{
+			const FVector2D ProjectedDir = Probe - Center;
+			if (ProjectedDir.SizeSquared() >= 36.0)
+			{
+				AxisDir = ProjectedDir.GetSafeNormal();
+			}
+		}
 		for (int32 Side = 0; Side < 2; ++Side)
 		{
 			const int32 Index = Axis * 2 + Side;
 			const double Sign = Side == 0 ? 1.0 : -1.0;
-			const FVector HandleWorld = NodeWorld + Dir * (Sign * HandleLenM * ToMapCm);
-			Out.HandleWorldCm[Index] = HandleWorld;
-			FVector2D HandleScreen = Center + (Side == 0 ? 1.0 : -1.0) * Fallback[Axis] * 68.0;
-			FVector2D Dir2 = Fallback[Axis] * (Side == 0 ? 1.0 : -1.0);
-			FVector2D Projected;
-			if (Projection.Project(*PC, HandleWorld, Projected))
-			{
-				HandleScreen = Projected;
-				Dir2 = Projected - Center;
-				if (Dir2.SizeSquared() < 9.0)
-				{
-					Dir2 = Fallback[Axis] * (Side == 0 ? 1.0 : -1.0);
-				}
-			}
-			Out.Handle[Index] = HandleScreen;
-			Out.AxisDir[Index] = Dir2.GetSafeNormal();
+			Out.HandleWorldCm[Index] = NodeWorld + Dir * (Sign * HandleLenM * ToMapCm);
+			Out.AxisDir[Index] = AxisDir * Sign;
+			Out.Handle[Index] = Center + AxisDir * (Sign * ScreenRadiusPx);
 		}
 	}
 	return true;
@@ -1501,18 +1787,26 @@ double ACosm3DMapPawn::GetMapBodyRadiusCm(const FCosmBodyInfo& Body) const
 
 FVector ACosm3DMapPawn::FocusMapPos() const
 {
-	if (!SelectedSwarmId.IsNone())
+	const double ToMapCm = MapScale * 100.0;
+	if (FocusKind == ECosmMapFocusKind::Vessel)
+	{
+		if (const AVessel* Vessel = FocusVessel.Get())
+		{
+			return RootWorldCm + (Vessel->GetUniversePosMeters() - RootBodyUniM) * ToMapCm;
+		}
+	}
+	if (FocusKind == ECosmMapFocusKind::SwarmRecord && !FocusSwarmRecordId.IsNone())
 	{
 		if (const UWorld* World = GetWorld())
 		{
 			if (const UCosmVesselSimulationSubsystem* Swarm =
 				World->GetSubsystem<UCosmVesselSimulationSubsystem>())
 			{
-				if (const FCosmVesselRecord* Record =
-					Swarm->FindRecord(SelectedSwarmId))
+				if (const FCosmVesselRecord* Record = Swarm->FindRecord(FocusSwarmRecordId))
 				{
-					return RootWorldCm
-						+ (Record->PositionM - RootBodyUniM) * (MapScale * 100.0);
+					const FVector PositionM = Record->ActiveActor.IsValid()
+						? Record->ActiveActor->GetUniversePosMeters() : Record->PositionM;
+					return RootWorldCm + (PositionM - RootBodyUniM) * ToMapCm;
 				}
 			}
 		}
@@ -1542,6 +1836,10 @@ const FCosmBodyInfo* ACosm3DMapPawn::FindBody(const FCosmBodyHandle& Handle) con
 
 double ACosm3DMapPawn::GetFocusRadiusCm() const
 {
+	if (FocusKind != ECosmMapFocusKind::Body)
+	{
+		return 0.0;
+	}
 	const FCosmBodyInfo* Focus = FindBody(FocusHandle);
 	if (!Focus)
 	{
@@ -1552,18 +1850,44 @@ double ACosm3DMapPawn::GetFocusRadiusCm() const
 	return FMath::Max(RadiusM, 1.0) * MapScale * 100.0;
 }
 
+double ACosm3DMapPawn::GetMinCameraDistanceCm() const
+{
+	if (FocusKind == ECosmMapFocusKind::Body)
+	{
+		return FMath::Max(MinDistanceCm, GetFocusRadiusCm() * 3.0 + 50.0);
+	}
+	// Vessel focus follows a tiny map-scale marker; allow zooming in close
+	// enough to inspect its orbit while keeping a safe minimum.
+	return 40.0;
+}
+
 void ACosm3DMapPawn::UpdateCamera()
 {
 	// Never put the camera inside the focused body's solid sphere, and stop
 	// zooming at ~3 radii so the maximum zoom still shows the body as a disc
 	// with a visible limb instead of filling the whole viewport with its
-	// featureless surface.
-	const double MinDistCm = FMath::Max(
-		MinDistanceCm, GetFocusRadiusCm() * 3.0 + 50.0);
+	// featureless surface. Vessel focus uses its own close-range limit.
+	const double MinDistCm = GetMinCameraDistanceCm();
 	OrbitDistanceCm = FMath::Clamp(OrbitDistanceCm, MinDistCm, MaxDistanceCm);
 
 	const FVector Target = FocusMapPos();
-	const FVector CameraLocation = Target - ViewRotation.Vector() * OrbitDistanceCm;
+	FVector CameraLocation = Target - ViewRotation.Vector() * OrbitDistanceCm;
+	if (FocusKind != ECosmMapFocusKind::Body)
+	{
+		// Keep the close-range vessel camera outside every solid body shell.
+		const FCosmBodyInfo* Parent = FindBody(FocusHandle);
+		if (Parent && Camera)
+		{
+			const double RadiusCm = GetMapBodyRadiusCm(*Parent) * 1.02;
+			const FVector BodyPos = BodyMapPos(*Parent);
+			const FVector Offset = CameraLocation - BodyPos;
+			if (Offset.Size() < RadiusCm && RadiusCm > 0.0)
+			{
+				const FVector Dir = Offset.IsNearlyZero() ? FVector::UpVector : Offset.GetSafeNormal();
+				CameraLocation = BodyPos + Dir * RadiusCm;
+			}
+		}
+	}
 	Camera->SetWorldLocationAndRotation(CameraLocation, ViewRotation);
 }
 
@@ -1599,7 +1923,8 @@ void ACosm3DMapPawn::DrawTransferCandidates()
 	const FString HoveredKey = PC->GetTransferPlannerHoveredKey();
 	const TArray<FString>& Pinned = PC->GetTransferPinnedKeys();
 	const double ToMapCm = MapScale * 100.0;
-	const int32 Segments = FMath::Clamp(OrbitSegments, 64, 160);
+	const double ViewH = MapViewHeightPx();
+	const double Fov = Camera ? Camera->FieldOfView : 75.0;
 	const int32 MaxDraw = FMath::Min(Candidates.Num(), 16);
 	auto PinIndexOf = [&Pinned](const FString& Key) -> int32
 	{
@@ -1681,6 +2006,14 @@ void ACosm3DMapPawn::DrawTransferCandidates()
 		const FVector CenterMap = BodyMapPos(*Center);
 		FVector DepPoint = CenterMap + Plan.DepartureRelM * ToMapCm;
 		FVector ArrPoint = CenterMap + Plan.ArrivalRelM * ToMapCm;
+		const double RepresentativeRadiusM = FMath::Max3(
+			Plan.DepartureRelM.Size(), Plan.ArrivalRelM.Size(),
+			Plan.TransferSemiMajorM > 0.0 ? Plan.TransferSemiMajorM : 0.0);
+		const int32 Segments = CosmMapOrbit::ArcSegments(
+			FMath::Abs(Plan.EndTrueAnomalyRad - Plan.StartTrueAnomalyRad),
+			RepresentativeRadiusM,
+			MapCameraDistanceTo(Camera, CenterMap, OrbitDistanceCm),
+			ViewH, Fov, MapScale, 32, 256);
 		FVector Prev = FVector::ZeroVector;
 		bool bHavePrev = false;
 		for (int32 Seg = 0; Seg <= Segments; ++Seg)
@@ -1780,12 +2113,65 @@ void ACosm3DMapPawn::DrawTransferCandidates()
 				nullptr, SoiColor, MapDrawLifeTime, true, 0.62f);
 		}
 
-		// Capture marker near the end of the arc.
+		// Capture marker near the end of the arc and the predicted capture
+		// orbit around the target body (ellipse or direct circular insertion).
 		const FVector CapturePos = FMath::Lerp(SelectedDepPos, SelectedArrPos, 0.94);
 		DrawDebugSphere(World, CapturePos, GetMapPointSize() * 1.4f, 8,
 			FColor(255, 140, 60), false, MapDrawLifeTime, GMapDepth, 1.0f);
 		DrawDebugString(World, CapturePos + FVector(0.0, 0.0, 260.0), TEXT("CAPTURE"),
 			nullptr, FColor(255, 150, 70), MapDrawLifeTime, true, 0.68f);
+
+		const FCosmBodyInfo* ArrivalBodyInfo = FindBody(Plan.TargetBody);
+		const double SafeSurfaceM = ArrivalBodyInfo ? ArrivalBodyInfo->SurfaceRadiusM : 0.0;
+		const double CapturePeM = FMath::Max(SelectedCandidate->ArrivalPeriapsisM, SafeSurfaceM * 1.02);
+		double CaptureApM = FMath::Max(SelectedCandidate->ArrivalApoapsisM, CapturePeM);
+		if (SelectedCandidate->CaptureMode == ECosmTransferCaptureMode::DirectCircular)
+		{
+			CaptureApM = CapturePeM;
+		}
+		const double CaptureA = 0.5 * (CapturePeM + CaptureApM);
+		const double CaptureE = (CaptureApM - CapturePeM) / FMath::Max(CaptureApM + CapturePeM, 1.0);
+		const double CaptureB = CaptureA * FMath::Sqrt(FMath::Max(0.0, 1.0 - CaptureE * CaptureE));
+		FVector CaptureP = (Plan.PlaneP - Plan.PlaneNormal
+			* FVector::DotProduct(Plan.PlaneP, Plan.PlaneNormal)).GetSafeNormal();
+		if (CaptureP.IsNearlyZero())
+		{
+			CaptureP = FVector::ForwardVector;
+		}
+		const FVector CaptureQ = FVector::CrossProduct(Plan.PlaneNormal, CaptureP).GetSafeNormal();
+		if (CaptureA > 1.0 && !CaptureQ.IsNearlyZero()
+			&& CaptureApM < MaxDistanceCm / FMath::Max(ToMapCm, 1.0) * 4.0)
+		{
+			const int32 CaptureSegments = CosmMapOrbit::OrbitSegments(
+				CaptureA, CaptureE,
+				MapCameraDistanceTo(Camera, SelectedArrPos, OrbitDistanceCm),
+				ViewH, Fov, MapScale, 48, 256);
+			const FColor CaptureOrbitColor(255, 176, 84);
+			FVector PrevCapture = SelectedArrPos;
+			bool bHaveCapturePrev = false;
+			for (int32 Index = 0; Index <= CaptureSegments; ++Index)
+			{
+				const double EccAnomaly = 2.0 * UE_DOUBLE_PI
+					* static_cast<double>(Index) / CaptureSegments;
+				const FVector Point = SelectedArrPos + (CaptureP
+					* (CaptureA * FMath::Cos(EccAnomaly) - CaptureA * CaptureE)
+					+ CaptureQ * (CaptureB * FMath::Sin(EccAnomaly))) * ToMapCm;
+				if (bHaveCapturePrev)
+				{
+					DrawMapLine(World, PrevCapture, Point, CaptureOrbitColor, 1.7f, true);
+				}
+				PrevCapture = Point;
+				bHaveCapturePrev = true;
+			}
+			const FVector CapturePePos = SelectedArrPos + CaptureP * (CapturePeM * ToMapCm);
+			const FVector CaptureApPos = SelectedArrPos - CaptureP * (CaptureApM * ToMapCm);
+			DrawDebugPoint(World, CapturePePos, 5.0f, CaptureOrbitColor, false, MapDrawLifeTime, GMapDepth);
+			DrawDebugPoint(World, CaptureApPos, 5.0f, CaptureOrbitColor, false, MapDrawLifeTime, GMapDepth);
+			DrawDebugString(World, CapturePePos + FVector(0.0, 0.0, 220.0),
+				FString::Printf(TEXT("CAPTURE ORBIT  Pe %s  Ap %s"),
+					*FormatKm(CapturePeM - SafeSurfaceM), *FormatKm(CaptureApM - SafeSurfaceM)),
+				nullptr, CaptureOrbitColor, MapDrawLifeTime, true, 0.66f);
+		}
 
 		if (GEngine)
 		{
@@ -1836,10 +2222,19 @@ void ACosm3DMapPawn::DrawTransferPlan()
 
 	const double ToMapCm = MapScale * 100.0;
 	const FVector CenterMap = BodyMapPos(*Center);
+	const double ViewH = MapViewHeightPx();
+	const double Fov = Camera ? Camera->FieldOfView : 75.0;
 	const FColor RouteColor(140, 255, 170);
-	const int32 Segments = FMath::Clamp(OrbitSegments * 2, 96, 512);
 	const double P = FMath::Max(Plan.TransferParameterM, 1.0);
 	const double E = FMath::Clamp(Plan.TransferEccentricity, 0.0, 0.999);
+	const double RepresentativeRadiusM = FMath::Max3(
+		Plan.DepartureRelM.Size(), Plan.ArrivalRelM.Size(),
+		Plan.TransferSemiMajorM > 0.0 ? Plan.TransferSemiMajorM : 0.0);
+	const int32 Segments = CosmMapOrbit::ArcSegments(
+		FMath::Abs(Plan.EndTrueAnomalyRad - Plan.StartTrueAnomalyRad),
+		RepresentativeRadiusM,
+		MapCameraDistanceTo(Camera, CenterMap, OrbitDistanceCm),
+		ViewH, Fov, MapScale, 32, 512);
 
 	FVector Prev = FVector::ZeroVector;
 	FVector DeparturePoint = CenterMap;
@@ -1938,6 +2333,10 @@ void ACosm3DMapPawn::DrawManeuverNode()
 		return;
 	}
 
+	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+	const double Now = Time ? Time->GetUniverseTime() : 0.0;
+	const double ViewH = MapViewHeightPx();
+	const double Fov = Camera ? Camera->FieldOfView : 75.0;
 	const double ToMapCm = MapScale * 100.0;
 	const FColor ActiveNodeColor(205, 145, 255);
 	const FColor ActiveResultColor(165, 115, 255);
@@ -1973,10 +2372,13 @@ void ACosm3DMapPawn::DrawManeuverNode()
 		const float OrbitWidth = bSelected ? 2.4f
 			: (bNext ? 2.0f : (bActive ? 1.8f : 1.2f));
 		const FVector ParentMap = BodyMapPos(*Parent);
+		const double CamDist = MapCameraDistanceTo(Camera, ParentMap, OrbitDistanceCm);
 
 		if (Node.bResultBound)
 		{
-			const int32 Segments = FMath::Clamp(OrbitSegments, 64, 512);
+			const int32 Segments = CosmMapOrbit::OrbitSegments(
+				Node.ResultElements.SemiMajorAxisM, Node.ResultElements.Eccentricity,
+				CamDist, ViewH, Fov, MapScale, 64, 512);
 			FVector Prev = FVector::ZeroVector;
 			for (int32 Index = 0; Index <= Segments; ++Index)
 			{
@@ -2002,13 +2404,18 @@ void ACosm3DMapPawn::DrawManeuverNode()
 			TArray<FVector> Points;
 			double Ecc = 0.0;
 			double VInf = 0.0;
-			if (SampleHyperbola(
+			const double MaxRadiusM = Parent->SOIRadiusM > 0.0
+				? Parent->SOIRadiusM : Node.ResultPosRelM.Size() * 5.0;
+			const CosmMapOrbit::FApsides Aps = CosmMapOrbit::DescribeApsides(
+				Node.ResultElements, Parent->SurfaceRadiusM);
+			const double PeriM = Aps.bValid ? Aps.PeriapsisRadiusM
+				: FMath::Max(Node.ResultPosRelM.Size() * 0.5, 1.0);
+			const int32 Segments = CosmMapOrbit::HyperbolaSegments(
+				Aps.bValid ? Node.ResultElements.Eccentricity : 1.5,
+				PeriM, MaxRadiusM, CamDist, ViewH, Fov, MapScale, 64, 512);
+			if (CosmMapOrbit::SampleHyperbola(
 				Node.ResultPosRelM, Node.ResultVelRelM, Parent->GM,
-				Parent->SOIRadiusM > 0.0
-					? Parent->SOIRadiusM
-					: Node.ResultPosRelM.Size() * 5.0,
-				FMath::Clamp(OrbitSegments * 2, 96, 512),
-				Points, Ecc, VInf))
+				MaxRadiusM, Segments, Points, Ecc, VInf))
 			{
 				for (int32 Index = 1; Index < Points.Num(); ++Index)
 				{
@@ -2020,6 +2427,11 @@ void ACosm3DMapPawn::DrawManeuverNode()
 				}
 			}
 		}
+
+		DrawOrbitDetails(World, Node.ResultElements, Node.bResultBound,
+			Node.ResultPosRelM, Node.ResultVelRelM,
+			FMath::Max(Now, Node.NodeTimeSec), *Parent, OrbitColor,
+			bSelected ? 0.86f : 0.72f, FString::Printf(TEXT("N%d "), NodeIndex + 1));
 
 		const FVector NodeMap = ParentMap + Node.BasePosRelM * ToMapCm;
 		DrawDebugSphere(World, NodeMap,
@@ -2038,41 +2450,8 @@ void ACosm3DMapPawn::DrawManeuverNode()
 			nullptr, MarkerColor, MapDrawLifeTime,
 			true, bSelected ? 0.9f : (bNext ? 0.85f : 0.70f));
 
-		// KSP-style draggable P/N/R handles on the selected node.
-		if (bSelected)
-		{
-			FCosmManeuverHandleScreen Gizmo;
-			if (GetManeuverHandleScreen(PC, Gizmo) && Gizmo.bValid)
-			{
-				static const FColor AxisColors[3] = { FColor(90, 255, 130), FColor(200, 125, 255), FColor(90, 170, 255) };
-				for (int32 H = 0; H < 6; ++H)
-				{
-					const int32 Axis = H / 2;
-					const bool bHovered = H == HoveredManeuverHandle;
-					const FColor C = bHovered ? FColor(255, 255, 255) : AxisColors[Axis];
-					const float Width = bHovered ? 2.8f : 1.7f;
-					DrawMapLine(World, Gizmo.NodeWorldCm, Gizmo.HandleWorldCm[H], C, Width, true);
-					DrawDebugSphere(World, Gizmo.HandleWorldCm[H], GetMapPointSize() * (bHovered ? 1.8f : 1.2f),
-						10, C, false, MapDrawLifeTime, GMapDepth, GetMapLineThickness());
-					DrawDebugPoint(World, Gizmo.HandleWorldCm[H], GetMapPointSize() * (bHovered ? 1.5f : 1.0f),
-						C, false, MapDrawLifeTime, GMapDepth);
-				}
-				static const TCHAR* AxisNames[3] = { TEXT("PRO"), TEXT("NRM"), TEXT("RAD") };
-				const double Values[3] = { Node.ProgradeMps, Node.NormalMps, Node.RadialMps };
-				for (int32 Axis = 0; Axis < 3; ++Axis)
-				{
-					const FVector LabelPos = (Gizmo.NodeWorldCm + Gizmo.HandleWorldCm[Axis * 2]) * 0.5;
-					DrawDebugString(World, LabelPos,
-						FString::Printf(TEXT("%s %+.1f m/s"), AxisNames[Axis], Values[Axis]),
-						nullptr, AxisColors[Axis], MapDrawLifeTime, true, 0.78f);
-				}
-				if (HoveredManeuverHandle >= 0)
-				{
-					DrawDebugString(World, Gizmo.HandleWorldCm[HoveredManeuverHandle] + FVector(0.0, 0.0, 240.0),
-						TEXT("DRAG  (Shift fine)"), nullptr, FColor::White, MapDrawLifeTime, true, 0.70f);
-				}
-			}
-		}
+		// The draggable P/N/R gizmo is painted by ACosmSystemMapHUD in screen
+		// space so zooming the map never blows up its size or label scale.
 	}
 
 	if (GEngine)
@@ -2091,6 +2470,394 @@ float ACosm3DMapPawn::GetMapLineThickness() const
 	// Legacy debug lines used by transfer and target indicators are world-space.
 	const double DistanceCm = FMath::Max(OrbitDistanceCm, 1.0);
 	return static_cast<float>(FMath::Clamp(DistanceCm * 0.0015, 2.0, 5000.0));
+}
+
+void ACosm3DMapPawn::DrawOrbitDetails(
+	UWorld* World,
+	const FOrbitalElements& Elements,
+	bool bBound,
+	const FVector& StateRelPosM,
+	const FVector& StateRelVelMps,
+	double StartTimeSec,
+	const FCosmBodyInfo& Parent,
+	const FColor& Color,
+	float LabelScale,
+	const FString& Prefix)
+{
+	if (!World || Parent.GM <= 0.0)
+	{
+		return;
+	}
+	UCosmOrbitSubsystem* Orbit = GetWorld() ? GetWorld()->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmTimeSubsystem* Time = GetWorld() ? GetWorld()->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	ACosmPlayerController* PC = Cast<ACosmPlayerController>(GetController());
+	const double Now = Time ? Time->GetUniverseTime() : StartTimeSec;
+	const double ToMapCm = MapScale * 100.0;
+	const FVector ParentMap = BodyMapPos(Parent);
+	const double ViewH = MapViewHeightPx();
+	const double Fov = Camera ? Camera->FieldOfView : 75.0;
+	const double LabelZ = FMath::Max(OrbitDistanceCm * 0.025, 24.0);
+	const FColor CaColor(255, 224, 110);
+	const FColor EscapeColor(255, 176, 96);
+	auto Label = [&](const FVector& Position, const FString& Text, const FColor& TextColor, float Scale)
+	{
+		DrawDebugString(World, Position + FVector(0.0, 0.0, LabelZ), Text,
+			nullptr, TextColor, MapDrawLifeTime, true, Scale);
+	};
+
+	// --- apsides of this orbit (actual or predicted) ---------------------
+	const CosmMapOrbit::FApsides Aps = CosmMapOrbit::DescribeApsides(
+		Elements, Parent.SurfaceRadiusM);
+	if (Aps.bValid)
+	{
+		const FVector PePos = ParentMap + Aps.PeriapsisDir * (Aps.PeriapsisRadiusM * ToMapCm);
+		DrawDebugPoint(World, PePos, 5.0f, Color, false, MapDrawLifeTime, GMapDepth);
+		Label(PePos, FString::Printf(TEXT("%sPe %s"), *Prefix, *FormatKm(Aps.PeriapsisAltM)),
+			Color, LabelScale);
+		if (bBound)
+		{
+			const FVector ApPos = ParentMap + Aps.ApoapsisDir * (Aps.ApoapsisRadiusM * ToMapCm);
+			DrawDebugPoint(World, ApPos, 5.0f, Color, false, MapDrawLifeTime, GMapDepth);
+			Label(ApPos, FString::Printf(TEXT("%sAp %s"), *Prefix, *FormatKm(Aps.ApoapsisAltM)),
+				Color, LabelScale);
+		}
+	}
+
+	auto HorizonAgainst = [&](const FOrbitalElements& Other) -> double
+	{
+		double Horizon = 0.0;
+		if (!bBound)
+		{
+			CosmMapOrbit::FEscapeExitState Exit;
+			if (CosmMapOrbit::EscapeToRadius(
+				Elements, Parent.GM, Parent.SOIRadiusM, StartTimeSec, Exit) && Exit.bValid)
+			{
+				Horizon = Exit.ExitTimeSec - StartTimeSec;
+			}
+		}
+		if (Horizon <= 0.0)
+		{
+			Horizon = CosmMapOrbit::ClosestApproachHorizonSec(
+				Elements, Other, Parent.GM, StartTimeSec, 600.0, 30.0 * 86400.0);
+		}
+		if (bBound && Elements.SemiMajorAxisM > 0.0)
+		{
+			const double Period = 2.0 * UE_DOUBLE_PI * FMath::Sqrt(
+				Elements.SemiMajorAxisM * Elements.SemiMajorAxisM
+				* Elements.SemiMajorAxisM / Parent.GM);
+			Horizon = FMath::Max(Horizon, FMath::Min(Period * 4.0, 30.0 * 86400.0));
+		}
+		return FMath::Clamp(Horizon, 300.0, 30.0 * 86400.0);
+	};
+
+	auto DrawClosestApproach = [&](const CosmMapOrbit::FClosestApproach& Ca, const TCHAR* Tag,
+		const FCosmBodyInfo* TargetBody)
+	{
+		if (!Ca.bValid)
+		{
+			return;
+		}
+		const FVector VPos = ParentMap + Ca.VesselRelM * ToMapCm;
+		const FVector TPos = ParentMap + Ca.TargetRelM * ToMapCm;
+		DrawDebugPoint(World, VPos, 5.0f, CaColor, false, MapDrawLifeTime, GMapDepth);
+		DrawDebugPoint(World, TPos, 5.0f, CaColor, false, MapDrawLifeTime, GMapDepth);
+		DrawMapLine(World, VPos, TPos, CaColor, 1.2f, true);
+		const FString TargetSuffix = TargetBody
+			? FString::Printf(TEXT(" (%s)"), *TargetBody->Name.ToString()) : FString();
+		Label((VPos + TPos) * 0.5,
+			FString::Printf(TEXT("%s%s %s%s  T+%s"), *Prefix, Tag, *FormatKm(Ca.DistanceM),
+				*TargetSuffix, *FormatDurationShort(FMath::Max(0.0, Ca.TimeSec - Now))),
+			CaColor, LabelScale * 0.90f);
+	};
+
+	// --- closest approach to the current navigation target ---------------
+	if (PC && Orbit)
+	{
+		if (AVessel* TargetVessel = PC->GetNavigationVesselTarget())
+		{
+			FOrbitalElements TargetElements;
+			FCosmBodyHandle TargetParent;
+			if (TargetVessel != GetFocusVessel()
+				&& TargetVessel->GetOrbitElements(TargetElements, TargetParent)
+				&& TargetParent.Handle == Parent.Handle.Handle)
+			{
+				CosmMapOrbit::FClosestApproach Ca;
+				if (CosmMapOrbit::ClosestApproach(
+					Elements, TargetElements, Parent.GM, StartTimeSec,
+					HorizonAgainst(TargetElements), 160, Ca))
+				{
+					DrawClosestApproach(Ca, TEXT("TCA"), nullptr);
+				}
+			}
+		}
+		else if (const FCosmBodyHandle TargetHandle = PC->GetNavigationTarget(); TargetHandle.IsValid())
+		{
+			if (const FCosmBodyInfo* TargetBody = FindBody(TargetHandle))
+			{
+				if (TargetBody->Handle.Handle != Parent.Handle.Handle
+					&& TargetBody->ParentHandle.Handle == Parent.Handle.Handle)
+				{
+					FOrbitalElements TargetElements;
+					if (Orbit->GetBodyElements(TargetHandle, TargetElements))
+					{
+						CosmMapOrbit::FClosestApproach Ca;
+						if (CosmMapOrbit::ClosestApproach(
+							Elements, TargetElements, Parent.GM, StartTimeSec,
+							HorizonAgainst(TargetElements), 160, Ca))
+						{
+							DrawClosestApproach(Ca, TEXT("CA"), TargetBody);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// --- escape: draw the concrete orbit after leaving this SOI ----------
+	if (!bBound && Parent.ParentHandle.IsValid() && Orbit)
+	{
+		CosmMapOrbit::FEscapeExitState Exit;
+		if (CosmMapOrbit::EscapeToRadius(
+			Elements, Parent.GM, Parent.SOIRadiusM, StartTimeSec, Exit) && Exit.bValid)
+		{
+			FCosmBodyInfo ParentAtExit, GrandAtExit;
+			if (Orbit->GetBodyInfoAtTime(Parent.Handle, Exit.ExitTimeSec, ParentAtExit)
+				&& Orbit->GetBodyInfoAtTime(Parent.ParentHandle, Exit.ExitTimeSec, GrandAtExit)
+				&& GrandAtExit.GM > 0.0)
+			{
+				const FVector NewRelPos = (ParentAtExit.UniPosM + Exit.RelPosM) - GrandAtExit.UniPosM;
+				const FVector NewRelVel = (ParentAtExit.UniVelMps + Exit.RelVelMps) - GrandAtExit.UniVelMps;
+				FOrbitalElements NewElements;
+				if (CosmKepler::StateToElements(
+					NewRelPos, NewRelVel, GrandAtExit.GM, Exit.ExitTimeSec, NewElements))
+				{
+					const FCosmBodyInfo* Grand = FindBody(Parent.ParentHandle);
+					const FVector GrandMap = Grand ? BodyMapPos(*Grand) : ParentMap;
+					const FString GrandName = Grand ? Grand->Name.ToString() : TEXT("parent");
+					const FVector ExitMap = ParentMap + Exit.RelPosM * ToMapCm;
+					DrawDebugPoint(World, ExitMap, 5.0f, EscapeColor, false, MapDrawLifeTime, GMapDepth);
+					Label(ExitMap, FString::Printf(TEXT("%sSOI EXIT -> %s  T+%s"), *Prefix, *GrandName,
+						*FormatDurationShort(FMath::Max(0.0, Exit.ExitTimeSec - Now))),
+						EscapeColor, LabelScale * 0.88f);
+
+					const bool bNewBound = NewElements.SemiMajorAxisM > 0.0
+						&& NewElements.Eccentricity < 1.0;
+					const double GrandCamDist = MapCameraDistanceTo(Camera, GrandMap, OrbitDistanceCm);
+					const double GrandRadiusM = Grand ? Grand->SurfaceRadiusM : GrandAtExit.SurfaceRadiusM;
+					const FColor NewColor = bNewBound ? Color : EscapeColor;
+					if (bNewBound)
+					{
+						const int32 Segments = CosmMapOrbit::OrbitSegments(
+							NewElements.SemiMajorAxisM, NewElements.Eccentricity,
+							GrandCamDist, ViewH, Fov, MapScale, 64, 512);
+						TArray<FVector> Points;
+						Points.SetNum(Segments + 1);
+						if (CosmKepler::SampleEllipseOutline(NewElements, Points))
+						{
+							for (int32 Index = 1; Index < Points.Num(); ++Index)
+							{
+								DrawMapLine(World,
+									GrandMap + Points[Index - 1] * ToMapCm,
+									GrandMap + Points[Index] * ToMapCm,
+									NewColor, 1.8f);
+							}
+						}
+						const CosmMapOrbit::FApsides NewAps = CosmMapOrbit::DescribeApsides(
+							NewElements, GrandRadiusM);
+						if (NewAps.bValid)
+						{
+							const FVector PePos = GrandMap + NewAps.PeriapsisDir * (NewAps.PeriapsisRadiusM * ToMapCm);
+							const FVector ApPos = GrandMap + NewAps.ApoapsisDir * (NewAps.ApoapsisRadiusM * ToMapCm);
+							DrawDebugPoint(World, PePos, 5.0f, NewColor, false, MapDrawLifeTime, GMapDepth);
+							DrawDebugPoint(World, ApPos, 5.0f, NewColor, false, MapDrawLifeTime, GMapDepth);
+							Label(PePos, FString::Printf(TEXT("%s%s Pe %s"), *Prefix, *GrandName,
+								*FormatKm(NewAps.PeriapsisAltM)), NewColor, LabelScale * 0.85f);
+							Label(ApPos, FString::Printf(TEXT("%s%s Ap %s"), *Prefix, *GrandName,
+								*FormatKm(NewAps.ApoapsisAltM)), NewColor, LabelScale * 0.85f);
+						}
+					}
+					else
+					{
+						const double MaxR = GrandAtExit.SOIRadiusM > 0.0
+							? GrandAtExit.SOIRadiusM : NewRelPos.Size() * 5.0;
+						const CosmMapOrbit::FApsides NewAps = CosmMapOrbit::DescribeApsides(
+							NewElements, GrandRadiusM);
+						const double PeriM = NewAps.bValid ? NewAps.PeriapsisRadiusM
+							: FMath::Max(GrandRadiusM, 1.0);
+						const int32 Segments = CosmMapOrbit::HyperbolaSegments(
+							NewElements.Eccentricity, PeriM, MaxR,
+							GrandCamDist, ViewH, Fov, MapScale, 64, 512);
+						TArray<FVector> Points;
+						double Ecc = 0.0, VInf = 0.0;
+						if (CosmMapOrbit::SampleHyperbola(
+							NewRelPos, NewRelVel, GrandAtExit.GM, MaxR, Segments,
+							Points, Ecc, VInf))
+						{
+							for (int32 Index = 1; Index < Points.Num(); ++Index)
+							{
+								DrawMapLine(World,
+									GrandMap + Points[Index - 1] * ToMapCm,
+									GrandMap + Points[Index] * ToMapCm,
+									NewColor, 1.8f);
+							}
+						}
+						if (NewAps.bValid)
+						{
+							const FVector PePos = GrandMap + NewAps.PeriapsisDir * (NewAps.PeriapsisRadiusM * ToMapCm);
+							DrawDebugPoint(World, PePos, 5.0f, NewColor, false, MapDrawLifeTime, GMapDepth);
+							Label(PePos, FString::Printf(TEXT("%s%s ESCAPE Pe %s"), *Prefix, *GrandName,
+								*FormatKm(NewAps.PeriapsisAltM)), NewColor, LabelScale * 0.85f);
+						}
+					}
+
+					// Target closest approach on the post-escape orbit.
+					if (PC)
+					{
+						FCosmBodyHandle TargetHandle = PC->GetNavigationTarget();
+						if (!TargetHandle.IsValid() && PC->GetNavigationVesselTarget())
+						{
+							TargetHandle = PC->GetNavigationVesselTarget()->GetVelocityReferenceBody();
+						}
+						if (const FCosmBodyInfo* TargetBody = FindBody(TargetHandle))
+						{
+							if (TargetBody->Handle.Handle != GrandAtExit.Handle.Handle
+								&& TargetBody->Handle.Handle != Parent.Handle.Handle
+								&& TargetBody->ParentHandle.Handle == GrandAtExit.Handle.Handle)
+							{
+								FOrbitalElements TargetElements;
+								if (Orbit->GetBodyElements(TargetHandle, TargetElements))
+								{
+									CosmMapOrbit::FClosestApproach Ca;
+									const double TargetPeriod = TargetElements.SemiMajorAxisM > 0.0
+										? 2.0 * UE_DOUBLE_PI * FMath::Sqrt(
+											TargetElements.SemiMajorAxisM * TargetElements.SemiMajorAxisM
+											* TargetElements.SemiMajorAxisM / GrandAtExit.GM)
+										: 86400.0;
+									const double Horizon = CosmMapOrbit::ClosestApproachHorizonSec(
+										NewElements, TargetElements, GrandAtExit.GM,
+										Exit.ExitTimeSec, 600.0, FMath::Max(TargetPeriod * 2.0, 30.0 * 86400.0));
+									if (CosmMapOrbit::ClosestApproach(
+										NewElements, TargetElements, GrandAtExit.GM,
+										Exit.ExitTimeSec, FMath::Clamp(Horizon, 600.0, 60.0 * 86400.0),
+										160, Ca))
+									{
+										const FVector VPos = GrandMap + Ca.VesselRelM * ToMapCm;
+										const FVector TPos = GrandMap + Ca.TargetRelM * ToMapCm;
+										DrawDebugPoint(World, VPos, 5.0f, CaColor, false, MapDrawLifeTime, GMapDepth);
+										DrawDebugPoint(World, TPos, 5.0f, CaColor, false, MapDrawLifeTime, GMapDepth);
+										DrawMapLine(World, VPos, TPos, CaColor, 1.2f, true);
+										Label((VPos + TPos) * 0.5,
+											FString::Printf(TEXT("%sCA %s (%s)  T+%s"), *Prefix,
+												*FormatKm(Ca.DistanceM), *TargetBody->Name.ToString(),
+												*FormatDurationShort(FMath::Max(0.0, Ca.TimeSec - Now))),
+											CaColor, LabelScale * 0.90f);
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// --- encounters with bodies orbiting the same central parent ----------
+	if (Orbit && Parent.GM > 0.0)
+	{
+		for (const FCosmBodyInfo& Body : Bodies)
+		{
+			if (Body.Handle.Handle == Parent.Handle.Handle
+				|| Body.ParentHandle.Handle != Parent.Handle.Handle
+				|| Body.GM <= 0.0 || Body.SOIRadiusM <= 0.0)
+			{
+				continue;
+			}
+			FOrbitalElements BodyElements;
+			if (!Orbit->GetBodyElements(Body.Handle, BodyElements))
+			{
+				continue;
+			}
+			CosmMapOrbit::FEncounter Encounter;
+			if (!CosmMapOrbit::EncounterWithBody(
+				Elements, BodyElements, Parent.GM, StartTimeSec,
+				HorizonAgainst(BodyElements), Body.GM,
+				Body.SurfaceRadiusM, Body.SOIRadiusM, 128, Encounter))
+			{
+				continue;
+			}
+			const FColor EncounterColor = Encounter.bImpact ? FColor(255, 90, 80)
+				: (Encounter.bCapture ? FColor(120, 255, 170) : FColor(255, 170, 80));
+			const FVector BodyMap = ParentMap + Encounter.TargetRelM * ToMapCm;
+			const FVector VesselMap = ParentMap + Encounter.VesselRelM * ToMapCm;
+			DrawDebugPoint(World, VesselMap, 5.0f, EncounterColor, false, MapDrawLifeTime, GMapDepth);
+			DrawDebugPoint(World, BodyMap, 5.0f, EncounterColor, false, MapDrawLifeTime, GMapDepth);
+			DrawMapLine(World, VesselMap, BodyMap, EncounterColor, 1.3f, true);
+			const TCHAR* EncounterKind = Encounter.bImpact ? TEXT("IMPACT")
+				: (Encounter.bCapture ? TEXT("CAPTURE") : TEXT("FLYBY"));
+			Label(BodyMap + FVector(0.0, 0.0, LabelZ * 0.8),
+				FString::Printf(TEXT("%s%s %s  Pe %s  T+%s"), *Prefix, EncounterKind,
+					*Body.Name.ToString(), *FormatKm(Encounter.PeriapsisAltM),
+					*FormatDurationShort(FMath::Max(0.0, Encounter.TimeSec - Now))),
+				EncounterColor, LabelScale * 0.95f);
+
+			// Draw the body-relative flyby / capture conic around the body.
+			const double RelCamDist = MapCameraDistanceTo(Camera, BodyMap, OrbitDistanceCm);
+			if (Encounter.bCapture)
+			{
+				const double A = Encounter.RelativeElements.SemiMajorAxisM;
+				if (A > 0.0)
+				{
+					const int32 Segments = CosmMapOrbit::OrbitSegments(
+						A, Encounter.Eccentricity, RelCamDist, ViewH, Fov, MapScale, 32, 256);
+					TArray<FVector> RelPoints;
+					RelPoints.SetNum(Segments + 1);
+					if (CosmKepler::SampleEllipseOutline(Encounter.RelativeElements, RelPoints))
+					{
+						for (int32 Index = 1; Index < RelPoints.Num(); ++Index)
+						{
+							DrawMapLine(World,
+								BodyMap + RelPoints[Index - 1] * ToMapCm,
+								BodyMap + RelPoints[Index] * ToMapCm,
+								EncounterColor, 1.6f);
+						}
+					}
+				}
+			}
+			else
+			{
+				const double MaxR = FMath::Max(Body.SOIRadiusM, Body.SurfaceRadiusM * 2.0);
+				const CosmMapOrbit::FApsides RelAps = CosmMapOrbit::DescribeApsides(
+					Encounter.RelativeElements, Body.SurfaceRadiusM);
+				const double PeriM = RelAps.bValid ? RelAps.PeriapsisRadiusM
+					: FMath::Max(Body.SurfaceRadiusM, 1.0);
+				const int32 Segments = CosmMapOrbit::HyperbolaSegments(
+					Encounter.Eccentricity, PeriM, MaxR, RelCamDist, ViewH, Fov, MapScale, 32, 256);
+				TArray<FVector> RelPoints;
+				double Ecc = 0.0, VInf = 0.0;
+				if (CosmMapOrbit::SampleHyperbola(
+					Encounter.RelPosM, Encounter.RelVelMps, Body.GM, MaxR, Segments,
+					RelPoints, Ecc, VInf))
+				{
+					for (int32 Index = 1; Index < RelPoints.Num(); ++Index)
+					{
+						DrawMapLine(World,
+							BodyMap + RelPoints[Index - 1] * ToMapCm,
+							BodyMap + RelPoints[Index] * ToMapCm,
+							EncounterColor, 1.6f);
+					}
+				}
+			}
+			const CosmMapOrbit::FApsides RelAps = CosmMapOrbit::DescribeApsides(
+				Encounter.RelativeElements, Body.SurfaceRadiusM);
+			if (RelAps.bValid)
+			{
+				const FVector PePos = BodyMap + RelAps.PeriapsisDir * (RelAps.PeriapsisRadiusM * ToMapCm);
+				DrawDebugPoint(World, PePos, 5.0f, EncounterColor, false, MapDrawLifeTime, GMapDepth);
+				Label(PePos, FString::Printf(TEXT("%s%s Pe %s"), *Prefix, *Body.Name.ToString(),
+					*FormatKm(RelAps.PeriapsisAltM)), EncounterColor, LabelScale * 0.82f);
+			}
+		}
+	}
 }
 
 void ACosm3DMapPawn::DrawVesselOrbits()
@@ -2122,6 +2889,8 @@ void ACosm3DMapPawn::DrawVesselOrbits()
 		}
 	};
 
+	UCosmTimeSubsystem* OrbitTime = World->GetSubsystem<UCosmTimeSubsystem>();
+	const double OrbitNow = OrbitTime ? OrbitTime->GetUniverseTime() : 0.0;
 	AVessel* SelectedSwarmActor = nullptr;
 	if (const FCosmVesselRecord* Record = Swarm ? Swarm->FindRecord(SelectedSwarmId) : nullptr)
 	{
@@ -2130,39 +2899,135 @@ void ACosm3DMapPawn::DrawVesselOrbits()
 		{
 			if (const FCosmBodyInfo* Parent = FindBody(Record->Body))
 			{
-				Points.SetNumUninitialized(97);
-				if (SampleSwarmOutline(Record->Elements, Parent->GM, Points))
+				const FOrbitalElements& Elements = Record->Elements;
+				const bool bBound = Elements.SemiMajorAxisM > 0.0
+					&& Elements.Eccentricity < 1.0;
+				const FVector ParentMap = BodyMapPos(*Parent);
+				const double CamDist = MapCameraDistanceTo(Camera, ParentMap, OrbitDistanceCm);
+				const double ViewH = MapViewHeightPx();
+				const double Fov = Camera ? Camera->FieldOfView : 75.0;
+				CosmKepler::FOrbitalState State;
+				const bool bHaveState = CosmKepler::SolveState(
+					Elements, Parent->GM, OrbitNow, State);
+				if (bBound)
 				{
-					AppendOrbit(Points, *Parent, SelectedSatelliteOrbit, true);
+					const int32 Segments = CosmMapOrbit::OrbitSegments(
+						Elements.SemiMajorAxisM, Elements.Eccentricity,
+						CamDist, ViewH, Fov, MapScale, 64, 512);
+					Points.SetNumUninitialized(Segments + 1);
+					if (CosmKepler::SampleEllipseOutline(Elements, Points))
+					{
+						AppendOrbit(Points, *Parent, SelectedSatelliteOrbit, true);
+						if (bHaveState)
+						{
+							DrawOrbitDetails(World, Elements, true,
+								State.PosM, State.VelMps, OrbitNow, *Parent,
+								SelectedSatelliteOrbit, 0.86f, FString());
+						}
+					}
+				}
+				else if (bHaveState)
+				{
+					const double MaxRadiusM = Parent->SOIRadiusM > 0.0
+						? Parent->SOIRadiusM : State.PosM.Size() * 5.0;
+					const CosmMapOrbit::FApsides Aps = CosmMapOrbit::DescribeApsides(
+						Elements, Parent->SurfaceRadiusM);
+					const double PeriM = Aps.bValid ? Aps.PeriapsisRadiusM
+						: FMath::Max(State.PosM.Size() * 0.5, 1.0);
+					const int32 Segments = CosmMapOrbit::HyperbolaSegments(
+						Elements.Eccentricity, PeriM, MaxRadiusM,
+						CamDist, ViewH, Fov, MapScale, 64, 512);
+					double Ecc = 0.0, VInf = 0.0;
+					if (CosmMapOrbit::SampleHyperbola(
+						State.PosM, State.VelMps, Parent->GM, MaxRadiusM,
+						Segments, Points, Ecc, VInf))
+					{
+						AppendOrbit(Points, *Parent, SelectedSatelliteOrbit, true);
+						DrawOrbitDetails(World, Elements, false,
+							State.PosM, State.VelMps, OrbitNow, *Parent,
+							SelectedSatelliteOrbit, 0.86f, FString());
+					}
 				}
 			}
 		}
 	}
 
+	UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+	const double Now = Time ? Time->GetUniverseTime() : 0.0;
+	const double ViewH = MapViewHeightPx();
+	const double Fov = Camera ? Camera->FieldOfView : 75.0;
 	for (TActorIterator<AVessel> It(World); It; ++It)
 	{
 		AVessel& Vessel = **It;
+		const bool bSelected = &Vessel == SelectedSwarmActor || IsVesselOrbitSelected(Vessel);
 		FOrbitalElements Elements;
 		FCosmBodyHandle ParentHandle;
-		if (!Vessel.GetOrbitElements(Elements, ParentHandle))
+		bool bHaveElements = Vessel.GetOrbitElements(Elements, ParentHandle);
+		if (!bHaveElements)
 		{
 			ParentHandle = Vessel.GetVelocityReferenceBody();
 		}
 		const FCosmBodyInfo* Parent = FindBody(ParentHandle);
-		if (!Parent)
+		if (!Parent || Parent->GM <= 0.0)
 		{
 			continue;
 		}
-		const bool bSelected = &Vessel == SelectedSwarmActor || IsVesselOrbitSelected(Vessel);
-		Points.SetNumUninitialized(bSelected ? 161 : 49);
-		const bool bBound = CosmKepler::SampleEllipseOutline(Elements, Points);
-		if (!bBound)
+		FVector RelPosM, RelVelMps;
+		if (!Vessel.GetBodyRelativeState(ParentHandle, RelPosM, RelVelMps))
 		{
-			FVector RelPosM, RelVelMps;
-			double Eccentricity, VInfMps;
-			if (!Vessel.GetBodyRelativeState(ParentHandle, RelPosM, RelVelMps)
-				|| !SampleHyperbola(RelPosM, RelVelMps, Parent->GM, Parent->SOIRadiusM,
-					bSelected ? 160 : 48, Points, Eccentricity, VInfMps))
+			if (!bHaveElements)
+			{
+				continue;
+			}
+			CosmKepler::FOrbitalState State;
+			if (!CosmKepler::SolveState(Elements, Parent->GM, Now, State))
+			{
+				continue;
+			}
+			RelPosM = State.PosM;
+			RelVelMps = State.VelMps;
+		}
+		if (!bHaveElements)
+		{
+			bHaveElements = CosmKepler::StateToElements(
+				RelPosM, RelVelMps, Parent->GM, Now, Elements);
+			if (!bHaveElements)
+			{
+				continue;
+			}
+		}
+		const bool bBound = Elements.SemiMajorAxisM > 0.0
+			&& Elements.Eccentricity < 1.0;
+		const FVector ParentMap = BodyMapPos(*Parent);
+		const double CamDist = MapCameraDistanceTo(Camera, ParentMap, OrbitDistanceCm);
+		if (bBound)
+		{
+			const int32 Segments = CosmMapOrbit::OrbitSegments(
+				Elements.SemiMajorAxisM, Elements.Eccentricity,
+				CamDist, ViewH, Fov, MapScale,
+				48, bSelected ? 512 : 160);
+			Points.SetNumUninitialized(Segments + 1);
+			if (!CosmKepler::SampleEllipseOutline(Elements, Points))
+			{
+				continue;
+			}
+		}
+		else
+		{
+			const double MaxR = Parent->SOIRadiusM > 0.0
+				? Parent->SOIRadiusM : RelPosM.Size() * 5.0;
+			const CosmMapOrbit::FApsides Aps = CosmMapOrbit::DescribeApsides(
+				Elements, Parent->SurfaceRadiusM);
+			const double PeriM = Aps.bValid ? Aps.PeriapsisRadiusM
+				: FMath::Max(RelPosM.Size() * 0.5, 1.0);
+			const int32 Segments = CosmMapOrbit::HyperbolaSegments(
+				Elements.Eccentricity, PeriM, MaxR,
+				CamDist, ViewH, Fov, MapScale,
+				48, bSelected ? 512 : 160);
+			double Eccentricity = 0.0, VInfMps = 0.0;
+			if (!CosmMapOrbit::SampleHyperbola(
+				RelPosM, RelVelMps, Parent->GM, MaxR, Segments,
+				Points, Eccentricity, VInfMps))
 			{
 				continue;
 			}
@@ -2171,19 +3036,10 @@ void ACosm3DMapPawn::DrawVesselOrbits()
 			: (bSelected ? SelectedVesselOrbit : BackgroundVesselOrbit);
 		AppendOrbit(Points, *Parent, Color, bSelected);
 
-		if (bSelected && bBound)
+		if (bSelected)
 		{
-			const FVector ParentMap = BodyMapPos(*Parent);
-			auto DrawApsis = [&](const FVector& RelativeM, const TCHAR* Tag)
-			{
-				const FVector Point = ParentMap + RelativeM * ToMapCm;
-				DrawDebugPoint(World, Point, 5.0f, Color, false, MapDrawLifeTime, GMapOrbitDepth);
-				DrawDebugString(World, Point,
-					FString::Printf(TEXT("%s %s"), Tag, *FormatKm(RelativeM.Size() - Parent->SurfaceRadiusM)),
-					nullptr, Color, MapDrawLifeTime, true, 0.9f);
-			};
-			DrawApsis(Points[0], TEXT("Pe"));
-			DrawApsis(Points[Points.Num() / 2], TEXT("Ap"));
+			DrawOrbitDetails(World, Elements, bBound, RelPosM, RelVelMps,
+				Now, *Parent, Color, 0.9f, FString());
 		}
 	}
 
@@ -2398,6 +3254,32 @@ void ACosm3DMapPawn::UpdateBodySpheres()
 
 		const double RadiusCm = GetMapBodyRadiusCm(Body);
 		const double Scale = RadiusCm / NativeRadius;
+
+		UWorld* World = GetWorld();
+		ACosmPlanetActor* Planet = World
+			? UCosmPlanetSceneSubsystem::FindPlanet(World, Body.Handle) : nullptr;
+		const bool bDetailed = Planet && Planet->GetPlanetDefinition()
+			&& Planet->FarShell && Planet->FarShell->GetMaterial(0) != nullptr;
+		if (bDetailed)
+		{
+			if (!MapPreviewPlanets.Contains(Planet))
+			{
+				MapPreviewPlanets.Add(Planet);
+			}
+			const double PlanetRadiusM = FMath::Max(Planet->GetRadiusMeters(), 1.0);
+			const double PreviewScale = RadiusCm / (PlanetRadiusM * 100.0);
+			Planet->SetMapPreview(true, BodyMapPos(Body), PreviewScale);
+			if (Comp)
+			{
+				Comp->SetVisibility(false, true);
+			}
+			continue;
+		}
+
+		if (!Comp)
+		{
+			continue;
+		}
 		Comp->SetWorldLocation(BodyMapPos(Body));
 		Comp->SetWorldScale3D(FVector(Scale));
 		Comp->SetVisibility(true, true);
@@ -2415,6 +3297,25 @@ void ACosm3DMapPawn::UpdateBodySpheres()
 			MID->SetVectorParameterValue(TEXT("BaseColor"), BodyColor);
 		}
 	}
+}
+
+void ACosm3DMapPawn::UpdatePlanetPreviews()
+{
+	// Kept as a separate hook for callers that only need the shell preview;
+	// UpdateBodySpheres toggles planets per body because the fallback sphere and
+	// detailed shell are mutually exclusive.
+}
+
+void ACosm3DMapPawn::RestorePlanetPreviews()
+{
+	for (const TWeakObjectPtr<ACosmPlanetActor>& Weak : MapPreviewPlanets)
+	{
+		if (ACosmPlanetActor* Planet = Weak.Get())
+		{
+			Planet->SetMapPreview(false, FVector::ZeroVector, 1.0);
+		}
+	}
+	MapPreviewPlanets.Reset();
 }
 
 void ACosm3DMapPawn::DrawSwarmOrbits()
