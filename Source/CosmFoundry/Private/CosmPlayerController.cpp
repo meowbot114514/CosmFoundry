@@ -7625,6 +7625,34 @@ void ACosmPlayerController::UpdateMapDrag()
 	{
 		return;
 	}
+	// KSP-style maneuver time drag: dragging the node hub along its base orbit
+	// scrubs T+/T-. It shares the drag lock with the six delta-v handles.
+	if (bManeuverTimeDragging)
+	{
+		const TSet<FKey>& Pressed = FSlateApplication::Get().GetPressedMouseButtons();
+		const bool bLmbDown = Pressed.Contains(EKeys::LeftMouseButton) || IsInputKeyDown(EKeys::LeftMouseButton);
+		float MouseX = 0.0f;
+		float MouseY = 0.0f;
+		if (!bLmbDown)
+		{
+			EndManeuverTimeDrag(false);
+		}
+		else if (GetMousePosition(MouseX, MouseY))
+		{
+			double TargetTime = 0.0;
+			if (MapPawn->FindManeuverStageTimeAtScreen(
+				this, ManeuverTimeDragStage, FVector2D(MouseX, MouseY),
+				ManeuverTimeDragLastSec, ManeuverTimeDragMinSec,
+				ManeuverTimeDragMaxSec, TargetTime))
+			{
+				UpdateManeuverTimeDrag(TargetTime);
+			}
+		}
+		bMapMouseDragging = false;
+		bMapClickPending = false;
+		bMapClickMoved = false;
+		return;
+	}
 	// KSP-style maneuver handle drag: consumed before camera rotation or orbit clicks.
 	if (bManeuverHandleDragging)
 	{
@@ -10559,6 +10587,20 @@ void ACosmPlayerController::OnConfirmPlacement()
 			}
 		}
 
+		// Maneuver node hub: dragging it along the base orbit scrubs T+/T-.
+		// The hub owns the press even when editing is currently locked so a
+		// click on the node center never falls through and re-places the node.
+		{
+			FVector2D TimeCenter = FVector2D::ZeroVector;
+			if (MapPawn->HitTestManeuverTimeHandleAtScreen(this, TimeCenter))
+			{
+				BeginManeuverTimeDrag(GetFlightState().SelectedManeuverStage);
+				bMapClickPending = false;
+				bMapClickMoved = true;
+				return;
+			}
+		}
+
 		// Defer map selection until release. The same LMB may be the look
 		// button; if the cursor moves far enough, UpdateMapDrag consumes it as
 		// a rotate and this pending click is cancelled.
@@ -10604,6 +10646,16 @@ void ACosmPlayerController::OnCancelPlacement()
 	}
 	if (bMapMode)
 	{
+		if (bManeuverHandleDragging)
+		{
+			EndManeuverHandleDrag(true);
+			return;
+		}
+		if (bManeuverTimeDragging)
+		{
+			EndManeuverTimeDrag(true);
+			return;
+		}
 		CloseMapBodyMenu();
 		CloseMapVesselMenu();
 		return;
@@ -11962,6 +12014,14 @@ void ACosmPlayerController::CloseMapMode()
 		return;
 	}
 	CloseMapBodyMenu();
+	if (bManeuverHandleDragging)
+	{
+		EndManeuverHandleDrag(true);
+	}
+	if (bManeuverTimeDragging)
+	{
+		EndManeuverTimeDrag(true);
+	}
 
 	bMapMode = false;
 	bMapMouseDragging = false;
@@ -13526,23 +13586,189 @@ int32 ACosmPlayerController::GetManeuverHandleAxis() const
 	return (bManeuverHandleDragging && ManeuverHandleIndex >= 0) ? ManeuverHandleIndex / 2 : -1;
 }
 
+bool ACosmPlayerController::BeginManeuverTimeDrag(int32 StageIndex)
+{
+	if (!CanIssueFlightCommand())
+	{
+		return false;
+	}
+	FCosmVesselFlightState& Flight = GetFlightState();
+	if (Flight.HasRunningScript() || Flight.HasGuidanceTask() || bManeuverHandleDragging)
+	{
+		return false;
+	}
+	const int32 Count = GetManeuverStageCount();
+	if (StageIndex < 0 || StageIndex >= Count)
+	{
+		return false;
+	}
+	const FCosmManeuverNode* Stage = GetManeuverStagePtr(StageIndex);
+	if (!Stage || !Stage->bValid || !(Stage->PeriodSec > 0.0)
+		|| Stage->BaseElements.SemiMajorAxisM <= 0.0
+		|| Stage->BaseElements.Eccentricity >= 1.0)
+	{
+		return false;
+	}
+	UWorld* World = GetWorld();
+	UCosmTimeSubsystem* Time = World ? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
+	if (!Time)
+	{
+		return false;
+	}
+	const double Now = Time->GetUniverseTime();
+	double MinTimeSec = Now + 5.0;
+	if (StageIndex > 0)
+	{
+		const FCosmManeuverNode* Previous = GetManeuverStagePtr(StageIndex - 1);
+		if (!Previous || !Previous->bValid)
+		{
+			return false;
+		}
+		MinTimeSec = FMath::Max(MinTimeSec, Previous->NodeTimeSec + 5.0);
+	}
+	const double MaxTimeSec = Now + FMath::Max(Stage->PeriodSec * 1.5, 60.0);
+	if (!(MaxTimeSec > MinTimeSec))
+	{
+		return false;
+	}
+	TArray<FCosmManeuverNode> Snapshot;
+	GetManeuverNodeChain(Snapshot);
+	if (Snapshot.Num() != Count)
+	{
+		return false;
+	}
+	ManeuverTimeDragStages = MoveTemp(Snapshot);
+	bManeuverTimeDragBaseOverride = Flight.bNodeBaseOverride;
+	ManeuverTimeDragBaseElements = Flight.NodeBaseOverrideElements;
+	ManeuverTimeDragBaseParent = Flight.NodeBaseOverrideParent;
+	ManeuverTimeDragStage = StageIndex;
+	ManeuverTimeDragStartSec = Stage->NodeTimeSec;
+	ManeuverTimeDragLastSec = Stage->NodeTimeSec;
+	ManeuverTimeDragMinSec = MinTimeSec;
+	ManeuverTimeDragMaxSec = MaxTimeSec;
+	Flight.SelectedManeuverStage = StageIndex;
+	bManeuverTimeDragging = true;
+	return true;
+}
+
+void ACosmPlayerController::UpdateManeuverTimeDrag(double TargetTimeSec)
+{
+	if (!bManeuverTimeDragging)
+	{
+		return;
+	}
+	if (!FMath::IsFinite(TargetTimeSec) || ManeuverTimeDragStages.Num() == 0)
+	{
+		EndManeuverTimeDrag(true);
+		return;
+	}
+	const double Clamped = FMath::Clamp(
+		TargetTimeSec, ManeuverTimeDragMinSec, ManeuverTimeDragMaxSec);
+	if (FMath::Abs(Clamped - ManeuverTimeDragLastSec) < 1.0e-3)
+	{
+		return;
+	}
+	FCosmVesselFlightState& Flight = GetFlightState();
+	// Restore the drag-start chain first so a later stage dropped by an
+	// earlier intermediate update reappears when the drag comes back.
+	Flight.ManeuverNodeChain.Reset();
+	for (int32 Index = 0; Index + 1 < ManeuverTimeDragStages.Num(); ++Index)
+	{
+		Flight.ManeuverNodeChain.Add(ManeuverTimeDragStages[Index]);
+	}
+	Flight.ActiveManeuverNode = ManeuverTimeDragStages.Last();
+	Flight.bNodeBaseOverride = bManeuverTimeDragBaseOverride;
+	Flight.NodeBaseOverrideElements = ManeuverTimeDragBaseElements;
+	Flight.NodeBaseOverrideParent = ManeuverTimeDragBaseParent;
+	Flight.SelectedManeuverStage = FMath::Clamp(
+		ManeuverTimeDragStage, 0, ManeuverTimeDragStages.Num() - 1);
+	FCosmManeuverNode* Stage = GetManeuverStagePtr(ManeuverTimeDragStage);
+	if (!Stage || !Stage->bValid)
+	{
+		EndManeuverTimeDrag(true);
+		return;
+	}
+	const double Delta = Clamped - ManeuverTimeDragStartSec;
+	Stage->NodeTimeSec = Clamped;
+	// Keep later stages in phase with the dragged node, matching T+/T-.
+	for (int32 Index = ManeuverTimeDragStage + 1;
+		Index < ManeuverTimeDragStages.Num(); ++Index)
+	{
+		if (FCosmManeuverNode* Later = GetManeuverStagePtr(Index))
+		{
+			Later->NodeTimeSec = ManeuverTimeDragStages[Index].NodeTimeSec + Delta;
+		}
+	}
+	RebuildManeuverChain(ManeuverTimeDragStage);
+	ManeuverTimeDragLastSec = Clamped;
+}
+
+void ACosmPlayerController::EndManeuverTimeDrag(bool bCancel)
+{
+	if (!bManeuverTimeDragging)
+	{
+		return;
+	}
+	bManeuverTimeDragging = false;
+	FCosmVesselFlightState& Flight = GetFlightState();
+	if (bCancel && ManeuverTimeDragStages.Num() > 0)
+	{
+		Flight.ManeuverNodeChain.Reset();
+		for (int32 Index = 0; Index + 1 < ManeuverTimeDragStages.Num(); ++Index)
+		{
+			Flight.ManeuverNodeChain.Add(ManeuverTimeDragStages[Index]);
+		}
+		Flight.ActiveManeuverNode = ManeuverTimeDragStages.Last();
+		Flight.bNodeBaseOverride = bManeuverTimeDragBaseOverride;
+		Flight.NodeBaseOverrideElements = ManeuverTimeDragBaseElements;
+		Flight.NodeBaseOverrideParent = ManeuverTimeDragBaseParent;
+		Flight.SelectedManeuverStage = FMath::Clamp(
+			ManeuverTimeDragStage, 0, ManeuverTimeDragStages.Num() - 1);
+	}
+	ManeuverTimeDragStages.Reset();
+	ManeuverTimeDragStage = 0;
+	if (!bCancel)
+	{
+		FCosmManeuverNode Node;
+		if (GetSelectedManeuverNode(Node))
+		{
+			CosmShowMessage(Node.Status, FColor(200, 140, 255));
+		}
+	}
+}
+
 void ACosmPlayerController::UpdateManeuverHandleHover()
 {
-	if (!bMapMode || !MapPawn || bManeuverHandleDragging)
+	if (!bMapMode || !MapPawn)
 	{
+		return;
+	}
+	if (bManeuverHandleDragging || bManeuverTimeDragging)
+	{
+		MapPawn->SetHoveredManeuverHandle(-1);
+		MapPawn->SetHoveredManeuverTimeHandle(false);
 		return;
 	}
 	int32 HandleIndex = -1;
 	FVector2D HandleScreen = FVector2D::ZeroVector;
 	FVector2D AxisDir = FVector2D::ZeroVector;
 	double MpsPerPixel = 0.0;
-	if (IsVisualizationPointerOver() || bVirtualControlPanelOpen || MapBodyMenu.IsValid() || MapVesselMenu.IsValid()
-		|| IsArchWindowPointerOver() || IsMonitorPointerOver()
-		|| !MapPawn->HitTestManeuverHandleAtScreen(this, HandleIndex, HandleScreen, AxisDir, MpsPerPixel))
+	bool bTimeHovered = false;
+	if (!IsVisualizationPointerOver() && !bVirtualControlPanelOpen && !MapBodyMenu.IsValid() && !MapVesselMenu.IsValid()
+		&& !IsArchWindowPointerOver() && !IsMonitorPointerOver())
 	{
-		HandleIndex = -1;
+		if (MapPawn->HitTestManeuverHandleAtScreen(this, HandleIndex, HandleScreen, AxisDir, MpsPerPixel))
+		{
+			bTimeHovered = false;
+		}
+		else
+		{
+			FVector2D TimeCenter = FVector2D::ZeroVector;
+			bTimeHovered = MapPawn->HitTestManeuverTimeHandleAtScreen(this, TimeCenter);
+		}
 	}
 	MapPawn->SetHoveredManeuverHandle(HandleIndex);
+	MapPawn->SetHoveredManeuverTimeHandle(bTimeHovered);
 }
 
 void ACosmPlayerController::VizTakeOverGuidance()

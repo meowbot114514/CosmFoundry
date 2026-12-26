@@ -207,6 +207,12 @@ namespace CosmVisualizationMath
 	/** Constant on-screen handle length (px); zoom must not blow up the gizmo. */
 	inline double ManeuverHandleScreenRadiusPx() { return 56.0; }
 
+	/** Radius (px) of the node hub ring that drags T+/T- along the base orbit. */
+	inline double ManeuverTimeHandleScreenRadiusPx() { return 14.0; }
+
+	/** Hit radius (px) around the node hub for starting a T+/T- drag. */
+	inline double ManeuverTimeHandleHitRadiusPx() { return 18.0; }
+
 	/**
 	 * World-space proxy length for the 3D hit/reference endpoints. It targets
 	 * a constant screen size but is capped to a fraction of the camera distance

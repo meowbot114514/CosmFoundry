@@ -96,6 +96,8 @@ Auto / SurfaceFree / OrbitalNorthUp / Chase
 
 状态机：`UpdateNodeBurn`、`UpdateMissionFlow`、`ActiveManeuverNode`、`ManeuverNodeChain`。
 
+地图机动节点除六向 Δv 手柄外，中心圆环（屏幕固定 14 px，命中半径 18 px）可按住沿节点基础轨道拖动来调整所选的 T+/T-：`ACosm3DMapPawn::FindManeuverStageTimeAtScreen` 把指针映射到基础轨道最近点的时刻（`CosmMapOrbit::ClosestOrbitOccurrence` 跨周期接缝保持连续），`ACosmPlayerController::BeginManeuverTimeDrag/UpdateManeuverTimeDrag/EndManeuverTimeDrag` 只修改 `NodeTimeSec`、保留 P/N/R Δv 分量，并把后续阶段按同一时间差平移后重建整条链。可拖范围是 `[Now+5 s, Now+max(1.5×T, 60 s)]`（多阶段还需晚于前一节点 5 s）；松开提交，`Esc` 或关闭地图取消并恢复拖动前的整条节点链。HUD `T+`/`T-` 步进按钮与 `PgUp/PgDn` 逻辑保持不变。
+
 按 `0` 打开控制面板。`MANEUVER NODE → ADD ORBIT MANEUVER` 提供在远点或近点圆化、设定另一拱点高度、调整相对参考平面的轨道倾角。游戏层在当前或队尾的预测轨道上规划，将结果追加到这艘船的节点队列。圆化和拱点调整在对应拱点发生，倾角调整选择下一个升交点或降交点。玩家从原有 `EXEC` 入口执行有限点火。规划失败保留整条队列。
 
 `UCosmFlightControlSubsystem` 按船维护执行阶段。`FCosmFlightCheckpoint` 保存点火历元、开始速度、后续节点和路线等进度。世界读档先按天体名称和飞船 GUID 校验引用，再恢复物理状态、占有关系和制导指令。等待点火时恢复解析轨道，已点火时从原速度基准继续计量实际速度增量。[存档格式](../../SAVE_AND_CRAFT_FORMATS.md)

@@ -1494,6 +1494,118 @@ bool ACosm3DMapPawn::HitTestManeuverHandleAtScreen(APlayerController* PC, int32&
 	return true;
 }
 
+bool ACosm3DMapPawn::HitTestManeuverTimeHandleAtScreen(
+	APlayerController* PC, FVector2D& OutCenter) const
+{
+	OutCenter = FVector2D::ZeroVector;
+	FCosmManeuverHandleScreen Gizmo;
+	if (!PC || !GetManeuverHandleScreen(PC, Gizmo) || !Gizmo.bValid)
+	{
+		return false;
+	}
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+	if (!PC->GetMousePosition(MouseX, MouseY))
+	{
+		return false;
+	}
+	const FVector2D Mouse(MouseX, MouseY);
+	const double HitRadius = CosmVisualizationMath::ManeuverTimeHandleHitRadiusPx();
+	if (FVector2D::DistSquared(Mouse, Gizmo.Center) > HitRadius * HitRadius)
+	{
+		return false;
+	}
+	OutCenter = Gizmo.Center;
+	return true;
+}
+
+bool ACosm3DMapPawn::FindManeuverStageTimeAtScreen(
+	APlayerController* PC, int32 StageIndex, const FVector2D& ScreenPos,
+	double ReferenceTimeSec, double MinTimeSec, double MaxTimeSec,
+	double& OutTimeSec, double* OutDistPx) const
+{
+	OutTimeSec = 0.0;
+	if (OutDistPx)
+	{
+		*OutDistPx = 1.0e9;
+	}
+	ACosmPlayerController* MapPC = Cast<ACosmPlayerController>(PC);
+	if (!bMapActive || !MapPC)
+	{
+		return false;
+	}
+	TArray<FCosmManeuverNode> Nodes;
+	MapPC->GetManeuverNodeChain(Nodes);
+	if (!Nodes.IsValidIndex(StageIndex) || !Nodes[StageIndex].bValid)
+	{
+		return false;
+	}
+	const FCosmManeuverNode& Node = Nodes[StageIndex];
+	const FCosmBodyInfo* Parent = FindBody(Node.ParentBody);
+	const FOrbitalElements& Elements = Node.BaseElements;
+	if (!Parent || Parent->GM <= 0.0
+		|| Elements.SemiMajorAxisM <= 0.0
+		|| Elements.Eccentricity >= 1.0)
+	{
+		return false;
+	}
+	const double MeanMotion = FMath::Sqrt(
+		Parent->GM / (Elements.SemiMajorAxisM * Elements.SemiMajorAxisM
+			* Elements.SemiMajorAxisM));
+	if (!(MeanMotion > 0.0))
+	{
+		return false;
+	}
+	const double PeriodSec = TwoPi / MeanMotion;
+	const FVector ParentMap = BodyMapPos(*Parent);
+	const double ToMapCm = MapScale * 100.0;
+	const int32 Segments = FMath::Clamp(OrbitSegments * 2, 96, 512);
+	double BestDistSq = TNumericLimits<double>::Max();
+	double BestMeanAnomaly = 0.0;
+	bool bHit = false;
+	for (int32 Index = 0; Index < Segments; ++Index)
+	{
+		const double MeanAnomaly = TwoPi
+			* static_cast<double>(Index) / Segments;
+		CosmKepler::FOrbitalState State;
+		if (!SampleEllipse(Elements, Parent->GM, MeanAnomaly, State))
+		{
+			break;
+		}
+		FVector2D Projected;
+		if (!UGameplayStatics::ProjectWorldToScreen(
+			PC, ParentMap + State.PosM * ToMapCm, Projected, true))
+		{
+			continue;
+		}
+		const double DistSq = FVector2D::DistSquared(Projected, ScreenPos);
+		if (DistSq < BestDistSq)
+		{
+			BestDistSq = DistSq;
+			BestMeanAnomaly = MeanAnomaly;
+			bHit = true;
+		}
+	}
+	if (!bHit)
+	{
+		return false;
+	}
+	double DeltaM = FMath::Fmod(
+		BestMeanAnomaly - Elements.MeanAnomalyAtEpoch, TwoPi);
+	if (DeltaM < 0.0)
+	{
+		DeltaM += TwoPi;
+	}
+	const double PhaseTimeSec = Elements.EpochTimeSec + DeltaM / MeanMotion;
+	OutTimeSec = CosmMapOrbit::ClosestOrbitOccurrence(
+		PhaseTimeSec, ReferenceTimeSec, PeriodSec, MinTimeSec, MaxTimeSec);
+	if (OutDistPx)
+	{
+		*OutDistPx = FMath::Sqrt(BestDistSq);
+	}
+	return true;
+}
+
 bool ACosm3DMapPawn::HitTestManeuverOrbitAtScreen(
 	APlayerController* PC,
 	int32& OutStageIndex,

@@ -175,6 +175,30 @@ bool FCosmMapOrbitMathTest::RunTest(const FString& Parameters)
 			MapOrbitBodyGM, MapOrbitBodyRadiusM, MapOrbitBodySoiM, 128, Capture) && Capture.bValid);
 	TestTrue(TEXT("Negative body-relative energy is classified as capture"), Capture.bCapture);
 
+	// T+/T- hub dragging: phase-to-occurrence unwrapping across the orbit seam.
+	TestTrue(TEXT("Occurrence keeps the nearest revolution for a forward phase"),
+		FMath::IsNearlyEqual(CosmMapOrbit::ClosestOrbitOccurrence(
+			120.0, 2115.0, 1000.0, 1001.0, 3000.0), 2120.0, 1.0e-9));
+	TestTrue(TEXT("Crossing the seam forward advances to the next revolution"),
+		FMath::IsNearlyEqual(CosmMapOrbit::ClosestOrbitOccurrence(
+			10.0, 995.0, 1000.0, 5.0, 2500.0), 1010.0, 1.0e-9));
+	TestTrue(TEXT("Crossing the seam backward steps to the previous revolution"),
+		FMath::IsNearlyEqual(CosmMapOrbit::ClosestOrbitOccurrence(
+			990.0, 10.0, 1000.0, -100.0, 2500.0), -10.0, 1.0e-9));
+	TestTrue(TEXT("Occurrence clamps at the earliest allowed node time"),
+		FMath::IsNearlyEqual(CosmMapOrbit::ClosestOrbitOccurrence(
+			100.0, 100.0, 1000.0, 150.0, 500.0), 150.0, 1.0e-9));
+	TestTrue(TEXT("Occurrence clamps at the latest allowed node time"),
+		FMath::IsNearlyEqual(CosmMapOrbit::ClosestOrbitOccurrence(
+			100.0, 4100.0, 1000.0, 5.0, 2500.0), 2500.0, 1.0e-9));
+	TestTrue(TEXT("Invalid period falls back to clamping the phase time"),
+		FMath::IsNearlyEqual(CosmMapOrbit::ClosestOrbitOccurrence(
+			900.0, 100.0, 0.0, 200.0, 800.0), 800.0, 1.0e-9));
+	TestTrue(TEXT("Time hub ring and hit radius are positive constants"),
+		CosmVisualizationMath::ManeuverTimeHandleScreenRadiusPx() > 0.0
+		&& CosmVisualizationMath::ManeuverTimeHandleHitRadiusPx()
+			>= CosmVisualizationMath::ManeuverTimeHandleScreenRadiusPx());
+
 	// Maneuver gizmo scaling: constant screen radius, world proxy capped.
 	TestTrue(TEXT("Gizmo screen radius is a constant pixel value"),
 		FMath::IsNearlyEqual(CosmVisualizationMath::ManeuverHandleScreenRadiusPx(), 56.0, 1.0e-9));

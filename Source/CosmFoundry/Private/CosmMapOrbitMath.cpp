@@ -533,4 +533,23 @@ namespace CosmMapOrbit
 		Out.RelativeElements = RelativeElements;
 		return true;
 	}
+
+	double ClosestOrbitOccurrence(
+		double PhaseTimeSec,
+		double ReferenceTimeSec,
+		double PeriodSec,
+		double MinTimeSec,
+		double MaxTimeSec)
+	{
+		double Occurrence = PhaseTimeSec;
+		if (PeriodSec > 0.0 && FMath::IsFinite(PeriodSec)
+			&& FMath::IsFinite(ReferenceTimeSec) && FMath::IsFinite(PhaseTimeSec))
+		{
+			Occurrence += FMath::RoundToDouble(
+				(ReferenceTimeSec - PhaseTimeSec) / PeriodSec) * PeriodSec;
+		}
+		const double Lower = FMath::Min(MinTimeSec, MaxTimeSec);
+		const double Upper = FMath::Max(MinTimeSec, MaxTimeSec);
+		return FMath::Clamp(Occurrence, Lower, Upper);
+	}
 }

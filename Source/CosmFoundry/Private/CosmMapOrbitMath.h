@@ -165,4 +165,17 @@ namespace CosmMapOrbit
 		double BodySoiRadiusM,
 		int32 Samples,
 		FEncounter& Out);
+
+	/**
+	 * Pick the revolution of an orbit phase time closest to ReferenceTimeSec
+	 * so dragging a node across the orbit's 0/period seam stays continuous,
+	 * then clamp to [MinTimeSec, MaxTimeSec]. PhaseTimeSec is the orbit time
+	 * within one period (e.g. EpochTimeSec + mean anomaly offset).
+	 */
+	double ClosestOrbitOccurrence(
+		double PhaseTimeSec,
+		double ReferenceTimeSec,
+		double PeriodSec,
+		double MinTimeSec,
+		double MaxTimeSec);
 }

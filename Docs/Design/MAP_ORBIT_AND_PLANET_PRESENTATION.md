@@ -52,6 +52,12 @@
 - `ACosm3DMapPawn::GetManeuverHandleScreen` 输出固定的屏幕圆半径手柄；当轨道轴几乎正对相机时用确定的回退屏幕方向，保持可拖拽；`MpsPerPixel` 沿用既有限幅（0.01–2000 m/s/px）。
 - 3D 调试层只保留节点/轨道/文本，六向手柄由 `ACosmSystemMapHUD::DrawManeuverGizmo` 在 Slate 之后的 HUD 画布上用固定像素长度绘制；悬停/拖动命中仍走原有 `HitTestManeuverHandleAtScreen` 与 `BeginManeuverHandleDrag`。
 
+### 2.2.1 机动节点中心拖动 T+/T-（增量）
+
+- `FCosmManeuverHandleScreen` 的中心原本只是 6×6 白点；现在叠加屏幕固定 14 px 的中心圆环（`CosmVisualizationMath::ManeuverTimeHandleScreenRadiusPx()`，命中半径 `ManeuverTimeHandleHitRadiusPx()` 18 px），悬停/拖动时高亮并显示当前 `T+` 及 `DRAG T+/T- ALONG ORBIT` / `DRAG T+/T- ESC CANCEL` 提示；六向 Δv 手柄行为不变。
+- `OnConfirmPlacement` 在 Δv 手柄之后优先命中中心环并进入 `BeginManeuverTimeDrag`；`UpdateMapDrag` 在 `bManeuverTimeDragging` 时独占输入，调用 `ACosm3DMapPawn::FindManeuverStageTimeAtScreen` 对所选阶段的基础椭圆轨道采样取最近屏幕点，用 `CosmMapOrbit::ClosestOrbitOccurrence` 选择离上次时刻最近的轨道运行周（跨 0/周期接缝连续），再夹到 `[Now+5 s, Now+max(1.5×T, 60 s)]`。
+- `UpdateManeuverTimeDrag` 从拖动开始时的整条节点链快照恢复后，只改所选阶段 `NodeTimeSec`（保留 P/N/R Δv 分量）并把后续阶段按同一时间差平移，再 `RebuildManeuverChain` 实时更新节点位置、预测轨道与 HUD；松开提交，`Esc`（`OnCancelPlacement`）或 `CloseMapMode` 取消并恢复拖动前的节点链、选中阶段与 base override。
+
 ### 2.3 模态优先级
 
 三个独占视图互相排斥，高优先级入口负责先清理低优先级视图：
@@ -98,3 +104,5 @@
 ## 4. 验证
 
 实现与自动化验证记录见 [MAP_ORBIT_UI_2026-12-26.md](../Verification/MAP_ORBIT_UI_2026-12-26.md)。纯数学回归：`CosmFoundry.Map.OrbitMath`（`CosmMapOrbitTests.cpp`）；地图焦点/预览/模态优先级：`CosmFoundry.Flight.MapFocusAndPresentation`、`CosmFoundry.Flight.ScreenPriority`；窗口拖拽：`CosmFoundry.Flight.VisualizationWindowDrag`、`CosmFoundry.Flight.TransferPlannerDrag`；渲染机动/焦点/转移预览：`CosmFoundry.Rendered.MapOrbitControls`；同时复跑既有 `CosmFoundry.Flight.VisualizationWindows`、`CosmFoundry.Rendered.MapVesselMenu`、Editor 236、Baseline 29、Flight 64 与 Rendered 10 套件，全部通过。
+
+增量：机动节点中心沿轨道拖动 T+/T- 的实现见 2.2.1，验证见 [MANEUVER_NODE_TIME_DRAG_2026-12-26.md](../Verification/MANEUVER_NODE_TIME_DRAG_2026-12-26.md)（新增 `CosmFoundry.Flight.ManeuverNodeTimeDrag`，并扩展 `Map.OrbitMath` 与 `Rendered.MapOrbitControls`；最终 Editor 236、Baseline 29、Flight 65、Rendered 10 全部通过）。

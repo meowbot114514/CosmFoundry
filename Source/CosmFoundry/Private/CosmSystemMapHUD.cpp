@@ -1043,7 +1043,7 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 	DrawTextShadowed(FString::Printf(
 		TEXT("%s drag  rotate    WHEEL  zoom    [ ] swap drag"),
 		DragButton), PanelX + 16.0f, ControlsY, Dim, 0.82f, false);
-	DrawTextShadowed(TEXT("LMB click  vessel: menu / body: menu / orbit: node"), PanelX + 16.0f, ControlsY + 17.0f, Dim, 0.82f, false);
+	DrawTextShadowed(TEXT("LMB click  vessel/body/orbit: node   drag hub: T+/T-"), PanelX + 16.0f, ControlsY + 17.0f, Dim, 0.82f, false);
 	DrawTextShadowed(TEXT("TAB cycle focus (body / vessel)  R refit  M close"), PanelX + 16.0f, ControlsY + 34.0f, Dim, 0.82f, false);
 	DrawTextShadowed(TEXT("W/S throttle  Space stage  T SAS  Z manual"), PanelX + 16.0f, ControlsY + 51.0f, Dim, 0.82f, false);
 }
@@ -1077,6 +1077,25 @@ void ACosmSystemMapHUD::DrawManeuverGizmo(const ACosm3DMapPawn& MapPawn, const A
 		FLinearColor(0.35f, 0.67f, 1.0f, 1.0f) };
 	static const TCHAR* AxisNames[3] = { TEXT("PRO"), TEXT("NRM"), TEXT("RAD") };
 	const int32 Hovered = MapPawn.GetHoveredManeuverHandle();
+	const bool bTimeActive = CosmPC->IsManeuverTimeDragging();
+	const bool bTimeHovered = bTimeActive || MapPawn.IsManeuverTimeHandleHovered();
+
+	// Center hub ring: press and drag along the orbit to scrub T+/T-.
+	const double RingRadius = CosmVisualizationMath::ManeuverTimeHandleScreenRadiusPx();
+	const FLinearColor TimeColor = bTimeActive
+		? FLinearColor(1.0f, 0.78f, 0.28f, 1.0f)
+		: (bTimeHovered ? FLinearColor::White : FLinearColor(0.84f, 0.68f, 1.0f, 0.72f));
+	const int32 RingSegments = 24;
+	for (int32 S = 0; S < RingSegments; ++S)
+	{
+		const double A0 = 2.0 * UE_DOUBLE_PI * S / RingSegments;
+		const double A1 = 2.0 * UE_DOUBLE_PI * (S + 1) / RingSegments;
+		DrawLine(Gizmo.Center.X + FMath::Cos(A0) * RingRadius,
+			Gizmo.Center.Y + FMath::Sin(A0) * RingRadius,
+			Gizmo.Center.X + FMath::Cos(A1) * RingRadius,
+			Gizmo.Center.Y + FMath::Sin(A1) * RingRadius,
+			TimeColor, bTimeActive ? 2.8f : (bTimeHovered ? 2.2f : 1.3f));
+	}
 	for (int32 H = 0; H < 6; ++H)
 	{
 		const int32 Axis = H / 2;
@@ -1087,8 +1106,36 @@ void ACosmSystemMapHUD::DrawManeuverGizmo(const ACosm3DMapPawn& MapPawn, const A
 		const float Box = bHovered ? 9.0f : 6.0f;
 		DrawRect(Color, Gizmo.Handle[H].X - Box * 0.5f, Gizmo.Handle[H].Y - Box * 0.5f, Box, Box);
 	}
-	DrawRect(FLinearColor(1.0f, 1.0f, 1.0f, 0.95f),
+	DrawRect(bTimeActive ? TimeColor : FLinearColor(1.0f, 1.0f, 1.0f, 0.95f),
 		Gizmo.Center.X - 3.0f, Gizmo.Center.Y - 3.0f, 6.0f, 6.0f);
+
+	double NodeEtaSec = 0.0;
+	if (UWorld* World = GetWorld())
+	{
+		if (const UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
+		{
+			NodeEtaSec = FMath::Max(0.0, Node.NodeTimeSec - Time->GetUniverseTime());
+		}
+	}
+	FString TimeText = FString::Printf(TEXT("T+ %s"), *FormatDuration(NodeEtaSec));
+	if (bTimeActive)
+	{
+		TimeText += TEXT("   DRAG T+/T-   ESC CANCEL");
+	}
+	else if (bTimeHovered)
+	{
+		TimeText += TEXT("   DRAG T+/T- ALONG ORBIT");
+	}
+	const float TimeLabelX = static_cast<float>(FMath::Clamp(
+		Gizmo.Center.X + RingRadius + 8.0, 8.0,
+		FMath::Max(8.0, ScreenW - (bTimeHovered ? 320.0 : 140.0))));
+	const float TimeLabelY = static_cast<float>(FMath::Clamp(
+		Gizmo.Center.Y - 7.0, 8.0, FMath::Max(8.0, ScreenH - 24.0)));
+	DrawTextShadowed(TimeText, TimeLabelX, TimeLabelY,
+		bTimeActive ? FLinearColor(1.0f, 0.82f, 0.34f, 1.0f)
+			: (bTimeHovered ? FLinearColor::White
+				: FLinearColor(0.84f, 0.78f, 1.0f, 0.86f)),
+		bTimeHovered ? 0.76f : 0.68f, false);
 
 	const double Values[3] = { Node.ProgradeMps, Node.NormalMps, Node.RadialMps };
 	for (int32 Axis = 0; Axis < 3; ++Axis)

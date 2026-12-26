@@ -145,8 +145,21 @@ public:
 	bool GetManeuverHandleScreen(APlayerController* PC, FCosmManeuverHandleScreen& Out) const;
 	bool HitTestManeuverHandleAtScreen(APlayerController* PC, int32& OutHandleIndex,
 		FVector2D& OutHandleScreen, FVector2D& OutAxisScreenDir, double& OutMpsPerPixel) const;
+	/** Hit-test the selected node's center hub; dragging it along the orbit scrubs T+/T-. */
+	bool HitTestManeuverTimeHandleAtScreen(APlayerController* PC, FVector2D& OutCenter) const;
+	/**
+	 * Nearest time on a stage's base orbit to an arbitrary screen position.
+	 * ReferenceTimeSec keeps the revolution continuous while scrubbing and
+	 * the result is clamped to [MinTimeSec, MaxTimeSec].
+	 */
+	bool FindManeuverStageTimeAtScreen(
+		APlayerController* PC, int32 StageIndex, const FVector2D& ScreenPos,
+		double ReferenceTimeSec, double MinTimeSec, double MaxTimeSec,
+		double& OutTimeSec, double* OutDistPx = nullptr) const;
 	void SetHoveredManeuverHandle(int32 HandleIndex) { HoveredManeuverHandle = HandleIndex; }
 	int32 GetHoveredManeuverHandle() const { return HoveredManeuverHandle; }
+	void SetHoveredManeuverTimeHandle(bool bHovered) { bHoveredManeuverTimeHandle = bHovered; }
+	bool IsManeuverTimeHandleHovered() const { return bHoveredManeuverTimeHandle; }
 
 	FCosmBodyHandle GetFocusHandle() const { return FocusHandle; }
 	APawn* GetReturnPawn() const { return ReturnPawn.Get(); }
@@ -314,4 +327,5 @@ protected:
 	bool bMapActive = false;
 	bool bShowSignalLinks = true;
 	int32 HoveredManeuverHandle = -1;
+	bool bHoveredManeuverTimeHandle = false;
 };

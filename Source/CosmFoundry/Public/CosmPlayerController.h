@@ -698,6 +698,14 @@ public:
 	bool IsManeuverHandleDragging() const { return bManeuverHandleDragging; }
 	/** Axis (0=prograde, 1=normal, 2=radial) and sign of the active handle drag. */
 	int32 GetManeuverHandleAxis() const;
+	/** Drag the node center hub along its base orbit to scrub the selected stage's T+/T-. */
+	bool BeginManeuverTimeDrag(int32 StageIndex);
+	void UpdateManeuverTimeDrag(double TargetTimeSec);
+	void EndManeuverTimeDrag(bool bCancel);
+	bool IsManeuverTimeDragging() const { return bManeuverTimeDragging; }
+	double GetManeuverTimeDragStartSec() const { return ManeuverTimeDragStartSec; }
+	double GetManeuverTimeDragMinSec() const { return ManeuverTimeDragMinSec; }
+	double GetManeuverTimeDragMaxSec() const { return ManeuverTimeDragMaxSec; }
 
 	// ---- safe autopilot actions exposed to the AUTOPILOT window ----
 	void VizTakeOverGuidance();
@@ -861,6 +869,16 @@ protected:
 	double ManeuverHandleMpsPerPixel = 0.0;
 	double ManeuverHandleStartValue = 0.0;
 	double ManeuverHandleLastPixels = 0.0;
+	bool bManeuverTimeDragging = false;
+	int32 ManeuverTimeDragStage = 0;
+	double ManeuverTimeDragStartSec = 0.0;
+	double ManeuverTimeDragLastSec = 0.0;
+	double ManeuverTimeDragMinSec = 0.0;
+	double ManeuverTimeDragMaxSec = 0.0;
+	TArray<FCosmManeuverNode> ManeuverTimeDragStages;
+	bool bManeuverTimeDragBaseOverride = false;
+	FOrbitalElements ManeuverTimeDragBaseElements;
+	FCosmBodyHandle ManeuverTimeDragBaseParent;
 
 	// ---- transfer planner ----
 	void PlanNextTransfer(int32 Direction);

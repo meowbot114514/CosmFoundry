@@ -3,6 +3,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "CosmGameplayScenario.h"
 #include "Cosm3DMapPawn.h"
+#include "CosmKepler.h"
 #include "CosmBuildManager.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmPlanetActor.h"
@@ -429,6 +430,170 @@ bool FCosmScreenPriorityTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmManeuverNodeTimeDragTest,
+	"CosmFoundry.Flight.ManeuverNodeTimeDrag",
+	GameplayFlags)
+
+bool FCosmManeuverNodeTimeDragTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FGameplayScenario* Scenario = new FGameplayScenario(*this);
+	Scenario->SetCleanup([]
+	{
+		if (UWorld* World = FindGameWorld())
+		{
+			if (ACosmPlayerController* PC = Cast<ACosmPlayerController>(World->GetFirstPlayerController()))
+			{
+				CleanupModes(*PC);
+			}
+		}
+	});
+	Scenario->AddStep(TEXT("open the map and set up a maneuver node for T+/T- hub dragging"),
+		[this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home)) { return true; }
+		Controller.CosmOrbitBody(HomeBodyName.ToString(), 200.0f);
+		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		if (!TestTrue(TEXT("Map mode is open for the node time drag test"), Controller.IsMapMode())) { return true; }
+		Controller.CosmNode();
+		Controller.CosmNodeAdjust(0, 120.0f);
+		Controller.CosmNodeAdjust(1, -35.0f);
+		Controller.CosmNodeAdjust(2, 25.0f);
+		FCosmManeuverNode Node;
+		if (TestTrue(TEXT("Maneuver node is valid before dragging"),
+			Controller.GetSelectedManeuverNode(Node) && Node.bValid && Node.PeriodSec > 10.0))
+		{
+			TestTrue(TEXT("Node delta-v components are set"),
+				FMath::IsNearlyEqual(Node.ProgradeMps, 120.0, 1.0e-3)
+				&& FMath::IsNearlyEqual(Node.NormalMps, -35.0, 1.0e-3)
+				&& FMath::IsNearlyEqual(Node.RadialMps, 25.0, 1.0e-3));
+		}
+		return true;
+	});
+	Scenario->AddStep(TEXT("dragging the hub scrubs time continuously, clamps and cancels"),
+		[this](ACosmPlayerController& Controller)
+	{
+		FCosmManeuverNode Start;
+		if (!TestTrue(TEXT("Node exists for the drag"), Controller.GetSelectedManeuverNode(Start) && Start.bValid))
+		{
+			return true;
+		}
+		const double Period = Start.PeriodSec;
+		const double StartTime = Start.NodeTimeSec;
+		TestTrue(TEXT("Time drag starts on the selected stage"), Controller.BeginManeuverTimeDrag(0));
+		TestTrue(TEXT("Controller reports an active node time drag"), Controller.IsManeuverTimeDragging());
+		const double MinTime = Controller.GetManeuverTimeDragMinSec();
+		const double MaxTime = Controller.GetManeuverTimeDragMaxSec();
+		TestTrue(TEXT("Drag window covers the node time with a 1.5-period forward limit"),
+			MinTime < StartTime && StartTime < MaxTime
+			&& MaxTime <= StartTime + Period * 1.5 + 5.0);
+		const double TargetTime = FMath::Clamp(StartTime + Period * 0.2, MinTime, MaxTime);
+		TestTrue(TEXT("Target time differs from the start"), TargetTime > StartTime + 1.0);
+		Controller.UpdateManeuverTimeDrag(TargetTime);
+		FCosmManeuverNode Moved;
+		if (TestTrue(TEXT("Selected node is readable after drag update"), Controller.GetSelectedManeuverNode(Moved)))
+		{
+			TestTrue(TEXT("NodeTimeSec follows the drag target"),
+				FMath::IsNearlyEqual(Moved.NodeTimeSec, TargetTime, 1.0e-3));
+			TestTrue(TEXT("Hub drag preserves all three delta-v components"),
+				FMath::IsNearlyEqual(Moved.ProgradeMps, Start.ProgradeMps, 1.0e-6)
+				&& FMath::IsNearlyEqual(Moved.NormalMps, Start.NormalMps, 1.0e-6)
+				&& FMath::IsNearlyEqual(Moved.RadialMps, Start.RadialMps, 1.0e-6));
+			TestTrue(TEXT("Node point moves along the same base orbit"),
+				FVector::Dist(Moved.BasePosRelM, Start.BasePosRelM) > 100.0
+				&& FMath::IsNearlyEqual(Moved.BasePosRelM.Size(), Start.BasePosRelM.Size(), 1.0));
+			TestTrue(TEXT("Status reports the shifted burn time"), Moved.Status.Contains(TEXT("NODE T+")));
+		}
+		Controller.UpdateManeuverTimeDrag(MaxTime + Period * 3.0);
+		TestTrue(TEXT("Dragging past the end clamps to the latest allowed node time"),
+			Controller.GetSelectedManeuverNode(Moved)
+			&& FMath::IsNearlyEqual(Moved.NodeTimeSec, MaxTime, 1.0e-3));
+		Controller.EndManeuverTimeDrag(true);
+		TestFalse(TEXT("Cancel ends the drag"), Controller.IsManeuverTimeDragging());
+		FCosmManeuverNode Restored;
+		TestTrue(TEXT("Cancel restores the original node time, point and delta-v"),
+			Controller.GetSelectedManeuverNode(Restored)
+			&& FMath::IsNearlyEqual(Restored.NodeTimeSec, StartTime, 1.0e-6)
+			&& FMath::IsNearlyEqual(Restored.ProgradeMps, Start.ProgradeMps, 1.0e-6)
+			&& FMath::IsNearlyEqual(Restored.NormalMps, Start.NormalMps, 1.0e-6)
+			&& FMath::IsNearlyEqual(Restored.RadialMps, Start.RadialMps, 1.0e-6)
+			&& FVector::Dist(Restored.BasePosRelM, Start.BasePosRelM) < 1.0e-3);
+
+		// Releasing commits the scrubbed time.
+		const double CommitTime = FMath::Clamp(StartTime + Period * 0.12, MinTime, MaxTime);
+		TestTrue(TEXT("Time drag restarts after cancel"), Controller.BeginManeuverTimeDrag(0));
+		Controller.UpdateManeuverTimeDrag(CommitTime);
+		Controller.EndManeuverTimeDrag(false);
+		FCosmManeuverNode Committed;
+		TestTrue(TEXT("Releasing commits the new node time"),
+			!Controller.IsManeuverTimeDragging()
+			&& Controller.GetSelectedManeuverNode(Committed)
+			&& FMath::IsNearlyEqual(Committed.NodeTimeSec, CommitTime, 1.0e-3));
+		return true;
+	});
+	Scenario->AddStep(TEXT("multi-stage drag shifts later stages and stage 1 respects the previous node time"),
+		[this](ACosmPlayerController& Controller)
+	{
+		Controller.CosmAddNextNode();
+		if (!TestEqual(TEXT("NODE+ appends a second stage"), Controller.GetManeuverStageCount(), 2))
+		{
+			return true;
+		}
+		TArray<FCosmManeuverNode> Before;
+		Controller.GetManeuverNodeChain(Before);
+		if (!TestEqual(TEXT("Two stages are exposed"), Before.Num(), 2)) { return true; }
+		Controller.CycleManeuverStage(1);
+		if (!TestEqual(TEXT("Stage 0 can be selected"), Controller.GetSelectedManeuverStage(), 0)) { return true; }
+		const double Delta = -Before[0].PeriodSec * 0.1;
+		const double Target0 = Before[0].NodeTimeSec + Delta;
+		TestTrue(TEXT("Stage 0 drag starts"), Controller.BeginManeuverTimeDrag(0));
+		TestTrue(TEXT("Stage 0 target stays inside the drag window"),
+			Target0 > Controller.GetManeuverTimeDragMinSec()
+			&& Target0 < Controller.GetManeuverTimeDragMaxSec());
+		Controller.UpdateManeuverTimeDrag(Target0);
+		Controller.EndManeuverTimeDrag(false);
+		TArray<FCosmManeuverNode> After;
+		Controller.GetManeuverNodeChain(After);
+		if (TestEqual(TEXT("Both stages remain after the drag"), After.Num(), 2))
+		{
+			TestTrue(TEXT("Stage 0 reaches the target time"),
+				FMath::IsNearlyEqual(After[0].NodeTimeSec, Target0, 1.0e-2));
+			TestTrue(TEXT("Stage 1 shifts by the same time delta"),
+				FMath::IsNearlyEqual(After[1].NodeTimeSec, Before[1].NodeTimeSec + Delta, 2.0));
+		}
+		Controller.CycleManeuverStage(1);
+		if (After.Num() == 2
+			&& TestEqual(TEXT("Stage 1 is selected for its own drag"), Controller.GetSelectedManeuverStage(), 1)
+			&& TestTrue(TEXT("Stage 1 drag starts"), Controller.BeginManeuverTimeDrag(1)))
+		{
+			const double Stage1Min = Controller.GetManeuverTimeDragMinSec();
+			TestTrue(TEXT("Stage 1 earliest time leaves a gap after stage 0"),
+				Stage1Min >= After[0].NodeTimeSec + 5.0 - 1.0e-6);
+			Controller.UpdateManeuverTimeDrag(After[0].NodeTimeSec - 500.0);
+			FCosmManeuverNode Clamped;
+			TestTrue(TEXT("Dragging stage 1 before stage 0 clamps to its earliest time"),
+				Controller.GetSelectedManeuverNode(Clamped)
+				&& FMath::IsNearlyEqual(Clamped.NodeTimeSec, Stage1Min, 1.0e-3));
+			Controller.EndManeuverTimeDrag(true);
+			TArray<FCosmManeuverNode> Cancelled;
+			Controller.GetManeuverNodeChain(Cancelled);
+			TestTrue(TEXT("Cancel restores both stages"),
+				Cancelled.Num() == 2
+				&& FMath::IsNearlyEqual(Cancelled[0].NodeTimeSec, Target0, 1.0e-2)
+				&& FMath::IsNearlyEqual(Cancelled[1].NodeTimeSec, After[1].NodeTimeSec, 1.0e-2));
+		}
+		Controller.CosmNodeClear();
+		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
+		TestFalse(TEXT("Map closes after the node time drag test"), Controller.IsMapMode());
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmRenderedMapOrbitControlsTest,
 	"CosmFoundry.Rendered.MapOrbitControls",
 	GameplayFlags | EAutomationTestFlags::NonNullRHI)
@@ -493,6 +658,83 @@ bool FCosmRenderedMapOrbitControlsTest::RunTest(const FString& Parameters)
 		Map->ZoomBy(10.0f);
 		Map->Tick(0.016f);
 		CheckGizmo(TEXT("zoomed in"));
+
+		// Screen-to-orbit time mapping for the center T+/T- hub.
+		{
+			FCosmManeuverNode Node;
+			FCosmManeuverHandleScreen Gizmo;
+			if (TestTrue(TEXT("Node and gizmo exist for the T+/T- drag mapping"),
+				Controller.GetSelectedManeuverNode(Node) && Node.bValid
+				&& Map->GetManeuverHandleScreen(&Controller, Gizmo) && Gizmo.bValid))
+			{
+				const int32 StageIndex = Controller.GetSelectedManeuverStage();
+				const double Period = Node.PeriodSec;
+				double MappedTime = 0.0;
+				double HubDistPx = 0.0;
+				if (TestTrue(TEXT("Hub screen position maps back onto the node's base orbit"),
+					Map->FindManeuverStageTimeAtScreen(&Controller, StageIndex, Gizmo.Center,
+						Node.NodeTimeSec, Node.NodeTimeSec - Period, Node.NodeTimeSec + Period,
+						MappedTime, &HubDistPx)))
+				{
+					TestTrue(FString::Printf(
+						TEXT("Hub position round-trips to the node time (error %.1f s of %.1f s)"),
+						FMath::Abs(MappedTime - Node.NodeTimeSec), Period),
+						FMath::Abs(MappedTime - Node.NodeTimeSec) < Period * 0.02);
+				}
+				FCosmBodyInfo Parent;
+				if (TestTrue(TEXT("Node parent body is available"),
+					Controller.GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()
+						->GetBodyInfo(Node.ParentBody, Parent)))
+				{
+					double LaterTime = 0.0;
+					FVector2D LaterScreen = FVector2D::ZeroVector;
+					bool bProjected = false;
+					const double Offsets[] = { 0.2, -0.2, 0.35 };
+					for (const double Offset : Offsets)
+					{
+						const double CandidateTime = Node.NodeTimeSec + Period * Offset;
+						CosmKepler::FOrbitalState CandidateState;
+						FVector2D CandidateScreen;
+						if (CosmKepler::SolveState(Node.BaseElements, Parent.GM, CandidateTime, CandidateState)
+							&& Map->ProjectUniverseToScreen(Parent.UniPosM + CandidateState.PosM, CandidateScreen))
+						{
+							LaterTime = CandidateTime;
+							LaterScreen = CandidateScreen;
+							bProjected = true;
+							break;
+						}
+					}
+					if (TestTrue(TEXT("A later orbit point solves and projects into the viewport"), bProjected))
+					{
+						double DraggedTime = 0.0;
+						if (TestTrue(TEXT("Cursor on the later orbit point maps to that orbit time"),
+							Map->FindManeuverStageTimeAtScreen(&Controller, StageIndex, LaterScreen,
+								Node.NodeTimeSec, Node.NodeTimeSec - Period, Node.NodeTimeSec + Period,
+								DraggedTime)))
+						{
+							const double Error = FMath::Abs(DraggedTime - LaterTime);
+							TestTrue(FString::Printf(TEXT("Orbit drag target tracks the cursor (error %.1f s)"), Error),
+								Error < Period * 0.03);
+							if (TestTrue(TEXT("Hub drag starts from the rendered map"),
+								Controller.BeginManeuverTimeDrag(StageIndex)))
+							{
+								Controller.UpdateManeuverTimeDrag(DraggedTime);
+								FCosmManeuverNode Dragged;
+								TestTrue(TEXT("Dragged node time matches the cursor orbit time"),
+									Controller.GetSelectedManeuverNode(Dragged)
+									&& FMath::IsNearlyEqual(Dragged.NodeTimeSec, DraggedTime, 1.0e-3)
+									&& FVector::Dist(Dragged.BasePosRelM, Node.BasePosRelM) > 100.0);
+								Controller.EndManeuverTimeDrag(true);
+								FCosmManeuverNode Restored;
+								TestTrue(TEXT("Cancelled hub drag restores the node"),
+									Controller.GetSelectedManeuverNode(Restored)
+									&& FMath::IsNearlyEqual(Restored.NodeTimeSec, Node.NodeTimeSec, 1.0e-3));
+							}
+						}
+					}
+				}
+			}
+		}
 
 		// Set a body target so closest-approach annotations run for real.
 		TArray<FCosmBodyInfo> Bodies;
