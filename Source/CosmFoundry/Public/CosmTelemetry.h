@@ -437,6 +437,10 @@ struct FCosmVizVessel
 	double HorizontalSpeedMps = 0.0;
 	double DynamicPressurePa = 0.0;
 	double MachNumber = 0.0;
+	double AngleOfAttackDeg = 0.0;
+	double AeroLiftN = 0.0;
+	double AeroDragN = 0.0;
+	double AeroTorqueNm = 0.0;
 	double AccelMps2 = 0.0;
 	double GForce = 0.0;
 	double MassKg = 0.0;
@@ -454,6 +458,9 @@ struct FCosmVizVessel
 	double HeatLimitK = 1500.0;
 	double HeatFluxWm2 = 0.0;
 	double HeatShieldCoverage = 0.0;
+	FName CriticalPartId;
+	double ShieldTemperatureK = 0.0;
+	double AblatorRemaining01 = 0.0;
 	double MaxJointUtilization = 0.0;
 	double WorstLoadN = 0.0;
 	int32 PartCount = 0;

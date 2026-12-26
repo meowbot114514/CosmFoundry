@@ -294,6 +294,13 @@ bool UCosmVesselSimulationSubsystem::SolveRecord(
 	{
 		return false;
 	}
+	if (Record.Definition && !Record.RuntimeState.Systems.ThermalParts.IsEmpty())
+	{
+		FCosmVesselThermal::Coast(Record.RuntimeState.Systems, *Record.Definition,
+			Record.RuntimeState.CurrentStage, UniverseTimeSec - Record.EpochSec);
+		Record.RuntimeState.HeatTempK = Record.RuntimeState.Systems.HullTemperatureK;
+		Record.RuntimeState.HeatFluxWm2 = 0.0;
+	}
 	Record.PositionM = Body.UniPosM + State.PosM;
 	Record.VelocityMps = State.VelMps;
 	Record.EpochSec = UniverseTimeSec;

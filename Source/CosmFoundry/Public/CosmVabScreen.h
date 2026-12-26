@@ -33,9 +33,12 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlateRect& Clip,
+		FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override;
 
 private:
 	UCosmVabSubsystem* Vab = nullptr;
+	bool bAeroMarkers = false;
 
 	TSharedRef<SWidget> BuildCatalogPanel();
 	TSharedRef<SWidget> BuildInspectorPanel();

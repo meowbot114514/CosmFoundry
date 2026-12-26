@@ -21,6 +21,16 @@ namespace CosmProgramPanel
 		const auto& State = Program.GetState();
 		const auto* Colony = Program.GetWorld()->GetSubsystem<UCosmColonySubsystem>();
 		if (!Colony) { return {}; }
+		if (Program.HasIndustrialLaunch())
+		{
+			const auto* Tile = Colony->FindBodyState(BaseBody);
+			const auto* Pad = Tile ? Tile->Tiles.Find(State.Home) : nullptr;
+			return FString::Printf(TEXT("Parts %.0f    Precision %.1f    Propellant %.2f t    Lunar kits %.2f"),
+				Colony->GetTileAvailableStock(BaseBody, State.Home, TEXT("Parts")),
+				Colony->GetTileAvailableStock(BaseBody, State.Home, TEXT("PrecisionParts")),
+				Colony->GetTileAvailableStock(BaseBody, State.Home, TEXT("Propellant")),
+				State.bLocalDeepSpaceLaunch ? State.LaunchedLunarPrecision : (Pad ? Pad->ProjectLunarPrecision : 0.));
+		}
 		return FString::Printf(TEXT("Kits %d    Research %.0f (+%.0f)    Water %.0f    Parts %.0f"),
 			State.Kits, Colony->GetTileAvailableStock(BaseBody, State.Home, TEXT("Research")), State.MissionCredit,
 			Colony->GetTileAvailableStock(BaseBody, State.Home, TEXT("Water")),
@@ -56,7 +66,11 @@ FString UCosmCareerSubsystem::GetObjective() const
 	case Stage::Relaunch:
 		return TEXT("09   Local launch\nOpen B and launch using local Parts. Rise 100 m above the pad.");
 	case Stage::Complete:
-		return TEXT("Program complete   /   Local supply chain online");
+		if (!HasIndustrialLaunch()) { return TEXT("Program complete   /   Local supply chain online"); }
+		if (!State.Settlements.Contains(TEXT("Dustmoon"))) { return TEXT("10   Beyond home   /   B > Destination > Dustmoon. Land a crew with cargo at a surveyed rare mineral deposit."); }
+		if (!State.FirstLunarSupply.IsValid()) { return TEXT("11   Return minerals   /   Load the landed craft and fly to the home district."); }
+		return State.bLocalDeepSpaceLaunch ? TEXT("Foundry-1 / Dustmoon supply chain online") :
+			TEXT("12   Supply deep space   /   Manufacture precision parts, fund a project and launch.");
 	default:
 		return {};
 	}
@@ -74,6 +88,7 @@ FString UCosmCareerSubsystem::GetActionLabel() const
 	case Stage::Expedition: if (bReadyToDeploy) { return TEXT("Deploy outpost"); } break;
 	default: break;
 	}
+	if (HasIndustrialLaunch()) { return TransportAction(); }
 	if (State.Stage == Stage::Complete || State.Stage == Stage::Manufacturing) { return {}; }
 	if (State.FlightId.IsValid())
 	{

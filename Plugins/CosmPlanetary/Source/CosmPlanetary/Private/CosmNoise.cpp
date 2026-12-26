@@ -1,4 +1,5 @@
 #include "CosmNoise.h"
+#include "CosmLayerNoise.h"
 
 namespace
 {
@@ -34,9 +35,9 @@ namespace
 		}
 	}
 
-	FORCEINLINE double CornerContribution(double X0, double Y0, double Z0, double GX, double GY, double GZ)
+	FORCEINLINE double CornerContribution(double X0, double Y0, double Z0, double GX, double GY, double GZ, double Cutoff)
 	{
-		const double T = 0.6 - X0 * X0 - Y0 * Y0 - Z0 * Z0; // 0.6 keeps gradients continuous for 3D simplex
+		const double T = Cutoff - X0 * X0 - Y0 * Y0 - Z0 * Z0;
 		if (T <= 0.0)
 		{
 			return 0.0;
@@ -46,8 +47,12 @@ namespace
 	}
 }
 
-double CosmNoise::Simplex3(double X, double Y, double Z, int32 Seed)
+template<bool Layered>
+static double SampleSimplex(double X, double Y, double Z, int32 Seed)
 {
+	// A corner can leave the tetrahedron at squared distance 1/2. A larger
+	// support creates steps in the one-metre normal even on smooth terrain.
+	constexpr double Cutoff = Layered ? 0.5 : 0.6;
 	// Skewing factors for 3D simplex.
 	constexpr double F3 = 1.0 / 3.0;
 	constexpr double G3 = 1.0 / 6.0;
@@ -90,19 +95,28 @@ double CosmNoise::Simplex3(double X, double Y, double Z, int32 Seed)
 	double GX, GY, GZ;
 
 	Grad3(static_cast<int32>(HashCorner(I, J, K, Seed)), GX, GY, GZ);
-	const double N0 = CornerContribution(X0, Y0, Z0, GX, GY, GZ);
+	const double N0 = CornerContribution(X0, Y0, Z0, GX, GY, GZ, Cutoff);
 
 	Grad3(static_cast<int32>(HashCorner(I + I1, J + J1, K + K1, Seed)), GX, GY, GZ);
-	const double N1 = CornerContribution(X1, Y1, Z1, GX, GY, GZ);
+	const double N1 = CornerContribution(X1, Y1, Z1, GX, GY, GZ, Cutoff);
 
 	Grad3(static_cast<int32>(HashCorner(I + I2, J + J2, K + K2, Seed)), GX, GY, GZ);
-	const double N2 = CornerContribution(X2, Y2, Z2, GX, GY, GZ);
+	const double N2 = CornerContribution(X2, Y2, Z2, GX, GY, GZ, Cutoff);
 
 	Grad3(static_cast<int32>(HashCorner(I + 1, J + 1, K + 1, Seed)), GX, GY, GZ);
-	const double N3 = CornerContribution(X3, Y3, Z3, GX, GY, GZ);
+	const double N3 = CornerContribution(X3, Y3, Z3, GX, GY, GZ, Cutoff);
 
-	// 32 scales simplex back to roughly [-1,1].
-	return 32.0 * (N0 + N1 + N2 + N3);
+	return (Layered ? 76.0 : 32.0) * (N0 + N1 + N2 + N3);
+}
+
+double CosmNoise::Simplex3(double X, double Y, double Z, int32 Seed)
+{
+	return SampleSimplex<false>(X, Y, Z, Seed);
+}
+
+double CosmLayerNoise::Sample(double X, double Y, double Z, int32 Seed)
+{
+	return SampleSimplex<true>(X, Y, Z, Seed);
 }
 
 double CosmNoise::Ridged3(const FVector& P, int32 Octaves, double Lacunarity, double Gain, int32 Seed)
@@ -140,7 +154,8 @@ double CosmNoise::Billow3(const FVector& P, int32 Octaves, double Lacunarity, do
 	return Sum / FMath::Max(Norm, 1.0);
 }
 
-double UCosmNoiseStackDef::FBM3(const FVector& P, int32 Octaves, double Lacunarity, double Gain, int32 Seed)
+template<bool Layered>
+static double SampleFractal(const FVector& P, int32 Octaves, double Lacunarity, double Gain, int32 Seed)
 {
 	double Sum = 0.0;
 	double Amp = 1.0;
@@ -148,12 +163,22 @@ double UCosmNoiseStackDef::FBM3(const FVector& P, int32 Octaves, double Lacunari
 	double Norm = 0.0;
 	for (int32 O = 0; O < Octaves; ++O)
 	{
-		Sum += CosmNoise::Simplex3(P.X * Freq, P.Y * Freq, P.Z * Freq, Seed + O * 131) * Amp;
+		Sum += SampleSimplex<Layered>(P.X * Freq, P.Y * Freq, P.Z * Freq, Seed + O * 131) * Amp;
 		Norm += Amp;
 		Freq *= Lacunarity;
 		Amp *= Gain;
 	}
 	return FMath::Clamp(Sum / FMath::Max(Norm, 1.0), -1.0, 1.0);
+}
+
+double UCosmNoiseStackDef::FBM3(const FVector& P, int32 Octaves, double Lacunarity, double Gain, int32 Seed)
+{
+	return SampleFractal<false>(P, Octaves, Lacunarity, Gain, Seed);
+}
+
+double CosmLayerNoise::Fractal(const FVector& P, int32 Octaves, double Lacunarity, double Gain, int32 Seed)
+{
+	return SampleFractal<true>(P, Octaves, Lacunarity, Gain, Seed);
 }
 
 double CosmNoise::CraterField(const FVector& P, double Frequency, int32 Seed)
@@ -557,4 +582,39 @@ double UCosmNoiseStackDef::EvalHeightMeters(
 		Height += Sample * Layer.Amplitude + Layer.BaseOffset;
 	}
 	return Height;
+}
+
+double CosmNoise::ImpactReliefM(const FVector& Up, double RadiusM, double Cells,
+	double Density, double DepthRatio, double Rim, double Age, int32 Seed)
+{
+	if (Density <= 0.0) { return 0.0; }
+	const FVector P = Up * Cells;
+	const FIntVector Base(FMath::FloorToInt(P.X), FMath::FloorToInt(P.Y), FMath::FloorToInt(P.Z));
+	double H = 0.0;
+	for (int32 X = Base.X - 1; X <= Base.X + 1; ++X)
+	{
+		for (int32 Y = Base.Y - 1; Y <= Base.Y + 1; ++Y)
+		{
+			for (int32 Z = Base.Z - 1; Z <= Base.Z + 1; ++Z)
+			{
+				const uint32 Hash = HashCorner(X, Y, Z, Seed);
+				if (double(Hash & 65535u) >= 65536.0 * Density) { continue; }
+				const uint32 J = HashCorner(X, Y, Z, Seed + 911);
+				const FVector Delta = P - FVector(X + double(J & 255) / 256.0,
+					Y + double((J >> 8) & 255) / 256.0, Z + double((J >> 16) & 255) / 256.0);
+				const double R = 0.16 + 0.49 * double(Hash >> 24) / 255.0;
+				const double Distance2 = Delta.SizeSquared() / (R * R);
+				if (Distance2 >= 2.25) { continue; }
+				const double D = FMath::Sqrt(Distance2);
+				const double Wear = Age * (0.55 + double((Hash >> 16) & 255) / 570.0);
+				const double Bowl = 1.0 - FMath::SmoothStep(0.15, 1.0, D);
+				const double Lip = 1.0 - FMath::SmoothStep(0.0, 0.21 + 0.25 * Wear, FMath::Abs(D - 1.0));
+				const double Peak = Cells < 10.0 ? 0.26 * (1.0 - FMath::SmoothStep(0.0, 0.28, D)) : 0.0;
+				const double DiameterM = 2.0 * R * RadiusM / Cells;
+				H += DiameterM * (1.0 - 0.66 * Wear)
+					* (DepthRatio * (Peak - Bowl) + 0.008 * Rim * Lip * (1.0 - Wear));
+			}
+		}
+	}
+	return H;
 }

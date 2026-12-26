@@ -88,6 +88,11 @@ public:
 			return 0.0;
 		}
 
+		if (Geography && Geography->UsesLayeredTerrain())
+		{
+			// Geography owns all detail in v2, and returns sea-relative heights.
+			return SeaLevelMeters + Geography->GetElevationMeters(LocalUnitDir);
+		}
 		double Height = 0.0;
 		if (bUseProfileHeight)
 		{
@@ -137,6 +142,16 @@ inline UCosmNoiseTerrainSampler* CreateNoiseTerrainSamplerForPlanet(
 		NewObject<UCosmNoiseTerrainSampler>(Outer);
 	Sampler->DatumRadiusMeters = Planet->RadiusMeters;
 	Sampler->SeaLevelMeters = Planet->SeaLevelMeters;
+	if (Planet->Recipe.IsLayered())
+	{
+		if (!Geography || !Geography->UsesLayeredTerrain())
+		{
+			Geography = NewObject<UCosmPlanetGeography>(Outer);
+			Geography->InitializeForPlanet(*Planet);
+		}
+		Sampler->Geography = Geography;
+		return Sampler;
+	}
 	Sampler->Geography = Geography;
 	Sampler->DetailNoiseScale = Planet->DetailNoiseScale;
 

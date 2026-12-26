@@ -136,12 +136,22 @@ namespace
 				{
 					continue;
 				}
-				OutNormal = Dir;
+				// A dry point can be on an islet in a water district. This fixture
+				// needs buildable land and a world-space hit on the rotating body.
+				auto* Colony = World.GetSubsystem<UCosmColonySubsystem>();
+				FCosmTileAttributes District;
+				if (!Colony || !Colony->GetTileAttributesAtDir(Planet, Dir, District)
+					|| District.BuildableFraction * District.AreaM2 * 0.6 < 1200.0)
+				{
+					continue;
+				}
+				OutNormal = Planet->GetActorQuat().RotateVector(Dir);
 				OutWorldCm = Origin->ToWorldCm(
-					Home.UniPosM + Dir * (Definition->RadiusMeters + HeightM));
+					Home.UniPosM + OutNormal * (Definition->RadiusMeters + HeightM));
 				return true;
 			}
 		}
+		Test.AddError(TEXT("No gentle, buildable home district for placement fixture"));
 		return false;
 	}
 
@@ -2587,8 +2597,20 @@ bool FCosmResumeSurfaceFlight::RunTest(const FString& Parameters)
 			&& FMath::Abs(BurnedKg - FlowKgSec * Elapsed) <= FlowKgSec / 60.0 + 0.001);
 		TestEqual(TEXT("Stage retained"), Ship->GetCurrentStage(), Expected.CurrentStage);
 		FVector P, V;
-		TestTrue(TEXT("Recovered position in body frame"), Ship->GetBodyRelativeState(Ship->GetVelocityReferenceBody(), P, V)
-			&& P.Equals(Expected.BodyPositionM, 10.0));
+		// The body-centred frame is inertial. Include both co-rotation and the
+		// powered climb between load and the first automation callback.
+		if (TestTrue(TEXT("Recovered body-relative state"), Ship->GetBodyRelativeState(Ship->GetVelocityReferenceBody(), P, V)))
+		{
+			// TickChaosSurface samples the previous physics step's pose before
+			// charging this frame's propellant. Account for that single frame
+			// only when the near-ground rigid body has taken over.
+			const double PoseElapsed = Ship->IsChaosSurfaceActive()
+				? FMath::Max(0.0, Elapsed - Controller.GetWorld()->GetDeltaSeconds()) : Elapsed;
+			const FVector TravelM = (Expected.BodyVelocityMps + V) * (0.5 * PoseElapsed);
+			const double ErrorM = (P - Expected.BodyPositionM - TravelM).Size();
+			AddInfo(FString::Printf(TEXT("PQS restart: pose %.5f s, travel %.3f m, residual %.4f m"), PoseElapsed, TravelM.Size(), ErrorM));
+			TestTrue(TEXT("Recovered position follows inertial motion during startup"), ErrorM < 1.0);
+		}
 		// Startup may already be several ticks into the burn. Verify the exact
 		// persisted state separately, before the next physics tick can consume it.
 		FString Error;
@@ -2602,6 +2624,19 @@ bool FCosmResumeSurfaceFlight::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Exact saved pose and velocity"), Snapshot && Snapshot->GetActorQuat().Equals(Expected.Rotation.Quaternion(), 1.e-5)
 			&& Snapshot->GetBodyRelativeState(Snapshot->GetVelocityReferenceBody(), P, V)
 			&& P.Equals(Expected.BodyPositionM, 0.01) && V.Equals(Expected.BodyVelocityMps, 0.01));
+		if (Snapshot)
+		{
+			const FCosmVesselSystemsState Restored = Snapshot->CaptureSystemsState();
+			TestTrue(TEXT("Saved flight has part temperatures"), !Expected.Systems.ThermalParts.IsEmpty());
+			TestEqual(TEXT("Restored thermal node count"), Restored.ThermalParts.Num(), Expected.Systems.ThermalParts.Num());
+			for (const FCosmPartHeat& Part : Expected.Systems.ThermalParts)
+			{
+				const FCosmPartHeat* Found = Restored.ThermalParts.FindByPredicate(
+					[&Part](const FCosmPartHeat& Other) { return Part.InstanceId == Other.InstanceId; });
+				TestTrue(TEXT("Part temperature and ablated mass survive restart"), Found && Found->PartId == Part.PartId
+					&& Found->TemperatureK == Part.TemperatureK && Found->AblatedKg == Part.AblatedKg);
+			}
+		}
 		return true;
 	}, 60.0);
 
@@ -3396,7 +3431,7 @@ bool FCosmBaselineColonyGovernanceSaveRoundTrip::RunTest(const FString& Paramete
 		FCosmTileId HomeTile;
 		FCosmTileAttributes Attributes;
 		if (!TestTrue(TEXT("Resolve the founding district"),
-			Colony->GetTileIdAtDir(Planet, LandRelM, HomeTile)
+			Colony->GetTileIdAtDir(Planet, Planet->GetActorQuat().UnrotateVector(LandRelM), HomeTile)
 			&& Colony->GetTileAttributes(Planet, HomeTile.CellIndex, Attributes)))
 		{
 			return true;

@@ -103,6 +103,9 @@ public:
 
 namespace CosmNoise
 {
+	/** One cell scale only. Body-local unit direction, datum radius and result in metres. */
+	double ImpactReliefM(const FVector& Up, double RadiusM, double Cells, double Density,
+		double DepthRatio, double Rim, double Age, int32 Seed);
 	/** 3D simplex noise, roughly [-1,1]. Stateless; seed decorrelates regions. */
 	COSMPLANETARY_API double Simplex3(double X, double Y, double Z, int32 Seed);
 

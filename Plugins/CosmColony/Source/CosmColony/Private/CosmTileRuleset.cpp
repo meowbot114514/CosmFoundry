@@ -57,7 +57,7 @@ UCosmTileRuleset* UCosmTileRuleset::CreateStockVariant(UObject* Outer, FName Rul
 
 	AddRule(TEXT("Water"), 11, 0.30, 50000.0, 2000000.0, false, false);
 	AddRule(TEXT("Metal"), 23, 0.55, 100000.0, 800000.0, true, false);
-	AddRule(TEXT("RareMetal"), 37, 0.78, 5000.0, 80000.0, true, false);
+	AddRule(TEXT("RareMinerals"), 37, 0.30, 5000.0, 80000.0, true, false);
 	AddRule(TEXT("Concrete"), 41, 0.20, 200000.0, 4000000.0, true, false);
 
 	auto TuneRule = [Ruleset](FName ResourceId, double Threshold, double MinReserve, double MaxReserve)
@@ -100,7 +100,7 @@ UCosmTileRuleset* UCosmTileRuleset::CreateStockVariant(UObject* Outer, FName Rul
 		Ruleset->SurveyIntervalSec = 150.0;
 		TuneRule(TEXT("Water"), 0.80, 5000.0, 120000.0);
 		TuneRule(TEXT("Metal"), 0.45, 150000.0, 1200000.0);
-		TuneRule(TEXT("RareMetal"), 0.65, 10000.0, 160000.0);
+		TuneRule(TEXT("RareMinerals"), 0.85, 10000.0, 160000.0);
 	}
 	else if (Ruleset->RulesetId == TEXT("volcanic"))
 	{
@@ -114,7 +114,7 @@ UCosmTileRuleset* UCosmTileRuleset::CreateStockVariant(UObject* Outer, FName Rul
 		Ruleset->GeothermalBase = 1.0;
 		Ruleset->SurveyIntervalSec = 75.0;
 		TuneRule(TEXT("Metal"), 0.35, 120000.0, 1400000.0);
-		TuneRule(TEXT("RareMetal"), 0.55, 12000.0, 200000.0);
+		TuneRule(TEXT("RareMinerals"), 0.55, 12000.0, 200000.0);
 		TuneRule(TEXT("Concrete"), 0.15, 150000.0, 5000000.0);
 	}
 

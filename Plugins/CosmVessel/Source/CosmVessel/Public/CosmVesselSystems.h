@@ -7,6 +7,18 @@
 class UVesselDefinition;
 class UCosmOrbitSubsystem;
 
+/** Saved by mount, not by part type. Multiple identical parts heat independently. */
+USTRUCT()
+struct COSMVESSEL_API FCosmPartHeat
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FGuid InstanceId;
+	UPROPERTY() FName PartId;
+	UPROPERTY() double TemperatureK = 300.0;
+	UPROPERTY() double AblatedKg = 0.0;
+};
+
 /** Stored once per hull. A -1 charge marks a legacy save with no electrical state. */
 USTRUCT()
 struct COSMVESSEL_API FCosmVesselSystemsState
@@ -31,6 +43,10 @@ struct COSMVESSEL_API FCosmVesselSystemsState
 	UPROPERTY() int32 ChutePhase = 0;
 	/** Shield mass burned away by ablation, kg. */
 	UPROPERTY() double AblatedMassKg = 0.0;
+	/** Empty in legacy saves. New saves retain the aggregate fields above. */
+	UPROPERTY() TArray<FCosmPartHeat> ThermalParts;
+	UPROPERTY() double ThermalFailureDelaySec = 0.0;
+	UPROPERTY() bool bBurnedOut = false;
 	/** S27 optional joint damage per structural edge (0..1); empty in older saves. */
 	UPROPERTY() TArray<double> JointDamage;
 	/** S27 optional peak-hold utilization envelope per structural edge; empty in older saves. */

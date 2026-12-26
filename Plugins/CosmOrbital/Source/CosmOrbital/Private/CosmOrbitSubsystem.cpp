@@ -233,6 +233,8 @@ FCosmBodyHandle UCosmOrbitSubsystem::RegisterBody(const FCosmBodySpec& Spec)
 	Info.MapColor = Spec.MapColor;
 	Info.AtmosphereTopM = Spec.AtmosphereTopM;
 	Info.AtmosphereDensityKgM3 = Spec.AtmosphereDensityKgM3;
+	Info.SeaTemperatureK = Spec.SeaTemperatureK;
+	Info.SeaLevelM = Spec.SeaLevelM;
 	Info.AtmosphereScaleHeightM = FMath::Max(Spec.AtmosphereScaleHeightM, 1.0);
 	Info.MaxSettledGroundWarpRate = Spec.MaxSettledGroundWarpRate;
 	Info.MaxAtmosphereWarpRate = Spec.MaxAtmosphereWarpRate;

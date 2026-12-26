@@ -78,13 +78,13 @@ UPartDefinition* Part = CosmPartCatalog::CreatePart(Outer, TEXT("tank_m"));
 `FCosmAeroPart` 是零件在飞行器局部空间的气动盒：
 
 ```text
-RelPosM / DimsM / DryMassKg / WingAreaM2 / LiftCoeff / Stage
-AxialAreaM2 / SideAreaXM2 / SideAreaYM2 / AxialCd / SideCd
-bTopOccluded / bBottomOccluded
+DefinitionIndex / RelPosM / Orientation / DimsM / DryMassKg / WingAreaM2 / LiftCoeff / Stage
+AxialAreaM2 / SideAreaXM2 / SideAreaYM2 / AxialCd / ReverseCd / SideCd
+Positive / Negative / ParachuteAreaM2
 JointStrengthN
 ```
 
-`CosmVesselAero::Solve` 读取这些字段，输出阻力/升力/压心/接头载荷。零件定义中的 `DragCoefficient`、`WingAreaM2`、`LiftCoefficient` 是输入。
+`CosmVesselAero::BuildParts` 读取 `Physics` 和安装变换，按六个方向缓存可见比例。`DragCoefficient` 相对目录默认 0.30 调节形状阻力，翼面面积和升力系数取自 `WingAreaM2` 与 `LiftCoefficient`。`SolveParts` 输出逐件合力、整船力矩和遥测，详见[气动设计](../../Design/VESSEL_AERO.md)。
 
 ## 5. 生命周期缺口
 

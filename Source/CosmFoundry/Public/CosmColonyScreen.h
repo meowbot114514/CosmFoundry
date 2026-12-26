@@ -39,13 +39,9 @@ private:
 	ACosmColonyViewPawn* GetViewPawn() const;
 
 	TSharedPtr<STextBlock> PlanetText;
-	TSharedPtr<STextBlock> TileText;
-	TSharedPtr<STextBlock> ColonyText;
-	TSharedPtr<STextBlock> RouteText;
 	TSharedPtr<STextBlock> StatusText;
-	TSharedPtr<STextBlock> AutoBuildText;
-	TSharedPtr<STextBlock> AutoJobsText;
-	TSharedPtr<STextBlock> AutoFreightText;
+	friend class FCosmColonyManagement;
+	TSharedPtr<class FCosmColonyManagement> Management;
 
 	/** Bodies shown in the left list, in the same order as the buttons. */
 	TArray<FCosmBodyInfo> PlanetChoices;
@@ -63,22 +59,13 @@ private:
 	bool LastDistrictFocus = false;
 
 	void RefreshPanel();
-	void RefreshDashboardText(UCosmColonySubsystem& Colony, const ACosmPlanetActor& Planet);
-	void RefreshRouteText(const UCosmColonySubsystem& Colony);
 	void OnSelectPlanet(FCosmBodyHandle Body);
 	void OnClaim();
 	void OnRouteToggle();
 	void OnRouteConfirm();
 	void OnRouteClear();
-	void OnCycleDesignation();
 	void OnCycleSpecialization();
 	void OnToggleDelegation(ECosmDelegationDomain Domain, bool FCosmColonyDashboardView::* Delegated);
-	void OnCycleMethod();
-	void OnToggleJobLock();
-	void OnCreateFreightLane();
-	void OnDispatchFreight();
-	void OnToggleFreightLaneAuto();
-	const FCosmFreightLaneView* FindSelectedFreightLane() const;
 	void OnFocusSelectedColony();
 	void OnPlanetView();
 	void OnBeginBuildingPlacement(FName BuildingId);

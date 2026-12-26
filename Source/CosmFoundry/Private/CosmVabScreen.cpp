@@ -14,9 +14,11 @@
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/Reply.h"
+#include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -30,11 +32,11 @@
 
 namespace
 {
-	const UCosmCareerSubsystem* FlightProgram(const UCosmVabSubsystem* Vab)
+	UCosmCareerSubsystem* FlightProgram(const UCosmVabSubsystem* Vab)
 	{
 		auto* World = Vab ? Vab->GetWorld() : nullptr;
 		auto* Instance = World ? World->GetGameInstance() : nullptr;
-		const auto* Program = Instance ? Instance->GetSubsystem<UCosmCareerSubsystem>() : nullptr;
+		auto* Program = Instance ? Instance->GetSubsystem<UCosmCareerSubsystem>() : nullptr;
 		return Program && Program->IsEnabled() ? Program : nullptr;
 	}
 
@@ -108,6 +110,130 @@ void SCosmVabScreen::Construct(const FArguments& InArgs)
 			BuildTopBar()
 		]
 
+		// The industrial program is optional in legacy careers and absent in sandbox.
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center).VAlign(VAlign_Top)
+		.Padding(FMargin(0.f, 100.f, 0.f, 0.f))
+		[
+			SNew(SBorder)
+			.Visibility_Lambda([this]()
+			{
+				const auto* Program = FlightProgram(Vab);
+				return Program && Program->HasIndustrialLaunch() ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+			.BorderBackgroundColor(PanelBg)
+			.Padding(6.f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(STextBlock)
+					.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+					.ColorAndOpacity(TextMain)
+					.Text_Lambda([this]()
+					{
+						const auto* Program = FlightProgram(Vab);
+						if (!Program || !Program->HasIndustrialLaunch()) { return FText::GetEmpty(); }
+						const FName Destination = Program->GetState().Destination;
+						return FText::FromString(FString::Printf(TEXT("%s   /   %s\n%s"),
+							Destination.IsNone() ? TEXT("LOCAL") : *Destination.ToString(),
+							*Vab->IndustrialBill(), *Program->GetIndustrialSummary()));
+					})
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().Padding(1.f)
+					[
+						MakeButton(TEXT("DESTINATION"), [this]()
+						{
+							if (auto* Program = FlightProgram(Vab)) { Program->CycleDestination(); }
+						}, FLinearColor(.06f,.18f,.26f), 9)
+					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(1.f)
+					[
+						MakeButton(TEXT("SET / UPDATE"), [this]()
+						{
+							if (Vab) { Vab->FundIndustrialProject(); }
+						}, FLinearColor(.12f,.30f,.22f), 9)
+					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(1.f)
+					[
+						MakeButton(TEXT("RESTORE"), [this]()
+						{
+							if (Vab) { Vab->RestoreIndustrialProject(); }
+						}, FLinearColor(.06f,.18f,.26f), 9)
+					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(1.f)
+					[
+						MakeButton(TEXT("WAIT / STOP"), [this]()
+						{
+							if (auto* Program = FlightProgram(Vab))
+							{
+								FString Error;
+								if (Program->IsIndustrialWaiting()) { Program->StopIndustrialWait(); }
+								else if (!Program->WaitForIndustry(Error)) { Vab->Notify(Error, true); }
+							}
+						}, FLinearColor(.06f,.18f,.26f), 9)
+					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(1.f)
+					[
+						MakeButton(TEXT("Q  SUPPLY"), [this]()
+						{
+							if (auto* Controller = Vab ? Cast<ACosmPlayerController>(Vab->GetWorld()->GetFirstPlayerController()) : nullptr)
+							{
+								Controller->OpenColonyScreen();
+							}
+						}, FLinearColor(.06f,.18f,.26f), 9)
+					]
+				]
+			]
+		]
+
+		// Only project the cached markers on camera movement. Rebuilding the
+		// geometry or evaluating a flow inside Slate would scale with part count.
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center).VAlign(VAlign_Top)
+		.Padding(FMargin(372.0f, 59.0f, 392.0f, 0.0f))
+		[
+			SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
+			.BorderBackgroundColor(PanelBg)
+			.Padding(FMargin(10.0f, 5.0f))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(SCheckBox)
+					.IsChecked_Lambda([this]() { return bAeroMarkers ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { bAeroMarkers = State == ECheckBoxState::Checked; })
+					[
+						MakeLabel(TEXT("  CM / CP"), 9, true, TextMain)
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
+				[
+					MakeLabelLambda([this]()
+					{
+						if (!Vab || Vab->GetConnectedPartCount() == 0) { return FString(TEXT("No connected parts")); }
+						const FCosmStaticStability& A = Vab->GetAeroPreview();
+						const FString Pressure = A.bHasPressure
+							? FString::Printf(TEXT("%+.2f m"), A.PressureM.Z) : FString(TEXT("--"));
+						FString State = TEXT("Reference only");
+						if (A.bRocket && A.bHasPressure)
+						{
+							const TCHAR* Rating = A.Margin < 0 ? TEXT("Unstable") : A.Margin < 0.5 ? TEXT("Low margin")
+								: A.Margin <= 2.0 ? TEXT("Stable") : TEXT("High margin");
+							State = FString::Printf(TEXT("%+.2f D   %s"), A.Margin, Rating);
+						}
+						return FString::Printf(TEXT("Full tanks    M 0.30    +/-2 deg    %s\nCM z %+.2f m    CP z %s"),
+							*State, A.CenterM.Z, *Pressure);
+					}, 9, false, TextMain)
+				]
+			]
+		]
+
 		// Bottom: stage strip.
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Fill)
@@ -142,6 +268,39 @@ void SCosmVabScreen::Construct(const FArguments& InArgs)
 			BuildFairingDesigner()
 		]
 	];
+}
+
+int32 SCosmVabScreen::OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlateRect& Clip,
+	FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const
+{
+	if (Vab && bAeroMarkers && !Vab->IsLaunching())
+	{
+		for (const bool bPressure : {false, true})
+		{
+			FVector2D XY;
+			if (!Vab->ProjectAeroMarker(bPressure, XY)) { continue; }
+			XY *= FVector2D(Geo.GetLocalSize());
+			const FLinearColor Color = bPressure ? FLinearColor(0.18f, 0.88f, 1.0f) : FLinearColor(1.0f, 0.75f, 0.15f);
+			const int32 Segments = bPressure ? 4 : 24;
+			TArray<FVector2D> Points;
+			for (int32 I = 0; I <= Segments; ++I)
+			{
+				const double T = 2.0 * UE_DOUBLE_PI * I / Segments;
+				Points.Add(XY + (bPressure ? 12.0 : 7.0) * FVector2D(FMath::Cos(T), FMath::Sin(T)));
+			}
+			const double Offset = bPressure ? 1.0 : -1.0;
+			Points.Add(XY + FVector2D(36 * Offset, 0));
+			FSlateDrawElement::MakeLines(Out, ++Layer, Geo.ToPaintGeometry(), Points, ESlateDrawEffect::None, FLinearColor::Black, true, 4);
+			FSlateDrawElement::MakeLines(Out, ++Layer, Geo.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color, true, 2);
+			const FVector2D At = XY + FVector2D(bPressure ? 39 : -61, -8);
+			FSlateDrawElement::MakeBox(Out, ++Layer, Geo.ToPaintGeometry(FVector2D(25, 16), FSlateLayoutTransform(At)),
+				FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, PanelBg);
+			FSlateDrawElement::MakeText(Out, ++Layer, Geo.ToPaintGeometry(FVector2D(25, 16),
+				FSlateLayoutTransform(At + FVector2D(3, 0))), bPressure ? TEXT("CP") : TEXT("CM"),
+				FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 9), ESlateDrawEffect::None, Color);
+		}
+	}
+	return SCompoundWidget::OnPaint(Args, Geo, Clip, Out, Layer, Style, bEnabled);
 }
 
 TSharedRef<SWidget> SCosmVabScreen::MakeButton(

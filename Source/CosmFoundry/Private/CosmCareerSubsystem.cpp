@@ -2,6 +2,7 @@
 
 #include "CosmColonySubsystem.h"
 #include "CosmContentCatalog.h"
+#include "CosmInterbodyFlight.h"
 #include "CosmFlightSurface.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
@@ -89,6 +90,14 @@ bool UCosmCareerSubsystem::Validate(const FCosmCareerState& Candidate, FString& 
 	{
 		if (Id.IsEmpty() || Id.Len() > 96) { OutError = TEXT("Invalid paid mission id"); return false; }
 	}
+	if (Candidate.Project.Id.IsValid() && (Candidate.Stage != EStage::Complete || !Candidate.bIndustrial || !Candidate.bEnabled
+		|| Candidate.Project.CraftJson.IsEmpty()
+		|| Candidate.Project.Design.IsEmpty() || Candidate.Project.Pad != Candidate.Home
+		|| Candidate.Project.Required.IsEmpty()))
+	{
+		OutError = TEXT("Invalid industrial project");
+		return false;
+	}
 	if (!Candidate.bEnabled) { return true; }
 	const EStage Stage = Candidate.Stage;
 	if (Stage > EStage::Complete || !Candidate.Home.IsValid() || Candidate.HomeColony.IsNone()
@@ -110,7 +119,7 @@ bool UCosmCareerSubsystem::Validate(const FCosmCareerState& Candidate, FString& 
 	int32 Total = 0;
 	for (const auto& Entry : Candidate.FlightCrew)
 	{
-		if (!Entry.Key.IsValid() || Entry.Value < 1 || Entry.Value > 3 || (Total += Entry.Value) > 16)
+		if (!Entry.Key.IsValid() || Entry.Value < 1 || Entry.Value > 3 || (Total += Entry.Value) > (Candidate.bIndustrial ? 1000000 : 16))
 		{
 			OutError = TEXT("Invalid expedition crew manifest");
 			return false;
@@ -121,10 +130,13 @@ bool UCosmCareerSubsystem::Validate(const FCosmCareerState& Candidate, FString& 
 
 void UCosmCareerSubsystem::Restore(const FCosmCareerState& Saved)
 {
+	StopIndustrialWait();
 	const bool bLeavingCareer = State.bEnabled && !Saved.bEnabled;
 	State = Saved;
 	TrackedShip.Reset();
 	StationWorld.Reset();
+	LastScannedBody = NAME_None;
+	NextScanSec = 0.0;
 	HomeBody = {};
 	PreviousEpochSec = -1;
 	bReadyToDeploy = false;
@@ -190,7 +202,9 @@ bool UCosmCareerSubsystem::BeginCareer(AVessel& BaseVessel)
 	}
 	const auto* Planet = Colony->FindPlanet(Body.Handle);
 	Fresh.HomeRelativeM = Origin->ToUniverseM(Pad) - Body.UniPosM;
-	if (!Planet || !Colony->GetTileIdAtDir(Planet, Fresh.HomeRelativeM, Fresh.Home))
+	if (!Planet || !Planet->GetPlanetDefinition() || !Colony->GetTileIdAtDir(Planet,
+		ACosmPlanetActor::RotationAt(*Planet->GetPlanetDefinition(), Body.UniverseTimeSec)
+			.UnrotateVector(Fresh.HomeRelativeM), Fresh.Home))
 	{
 		return Fail(TEXT("Could not locate the base district"));
 	}
@@ -203,6 +217,8 @@ bool UCosmCareerSubsystem::BeginCareer(AVessel& BaseVessel)
 	FString Error;
 	if (!Colony->DeployDistrict(Planet, Fresh.Home, Kit, 16, Fresh.HomeColony, Error)) { return Fail(Error); }
 	Colony->SetColonyDesignation(Body.Name, Fresh.HomeColony, ECosmColonyDesignation::IndustrialColony, Error);
+	Fresh.bIndustrial = Colony->EnableIndustrialEconomy(Body.Name, Fresh.HomeColony, true);
+	if (!Fresh.bIndustrial) { return Fail(TEXT("Could not initialize starting industry")); }
 	Fresh.BaseShip = BaseVessel.GetPersistentId();
 	Fresh.bEnabled = true;
 	Restore(Fresh);
@@ -218,6 +234,13 @@ bool UCosmCareerSubsystem::HasCrew(const AVessel& Ship) const
 
 bool UCosmCareerSubsystem::IsSurveyed(FName Body, const FCosmTileId& District) const
 {
+	if (HasIndustrialLaunch())
+	{
+		auto* Colony = GetWorld()->GetSubsystem<UCosmColonySubsystem>();
+		const auto* Ledger = Colony ? Colony->FindBodyState(Body) : nullptr;
+		const auto* Site = Ledger ? Ledger->Tiles.Find(District) : nullptr;
+		if (Site && (Site->bSurveyed || !Site->ColonyId.IsNone())) { return true; }
+	}
 	return !State.bEnabled || (Body == CosmCareer::HomeBody && (District == State.Home
 		|| (State.Survey.Received() && District == State.Survey.District)));
 }
@@ -286,13 +309,37 @@ bool UCosmCareerSubsystem::PrepareLaunch(const UVesselDefinition& Craft, const F
 		Error = TEXT("An uncrewed craft needs an antenna");
 		return false;
 	}
-	OutLaunch.Crew = FMath::Min(Seats, State.Stage == EStage::Expedition ? 3 : 1);
+	const bool bTransport = HasIndustrialLaunch() && !State.Destination.IsNone();
+	if (bTransport && !State.Settlements.Contains(State.Destination) && Seats == 0)
+	{
+		Error = TEXT("First landing requires a crew pod");
+		return false;
+	}
+	OutLaunch.Crew = FMath::Min(Seats, State.Stage == EStage::Expedition || bTransport ? 3 : 1);
 	const auto* Colony = GetWorld()->GetSubsystem<UCosmColonySubsystem>();
 	const auto* Base = Colony->FindColony(Colony->FindPlanetByName(CosmCareer::HomeBody), State.HomeColony);
 	if (!Base || Base->Population.EmployablePop - OutLaunch.Crew < 7)
 	{
 		Error = TEXT("Recover previous crews to keep seven workers at home");
 		return false;
+	}
+	if (HasIndustrialLaunch())
+	{
+		OutLaunch.Supplies = ManufacturingCost(Craft);
+		OutLaunch.Parts = OutLaunch.Supplies.FindRef(TEXT("Parts"));
+		if (State.Project.Id.IsValid() && State.Project.Design == DesignKey(Craft))
+		{
+			OutLaunch.ProjectId = State.Project.Id;
+			const auto* Site = Colony->FindBodyState(CosmCareer::HomeBody)->Tiles.Find(Pad);
+			OutLaunch.LunarPrecision = Site ? Site->ProjectLunarPrecision : 0.;
+		}
+		if (bTransport)
+		{
+			const auto Costs = OutLaunch.Supplies;
+			if (!CosmInterbodyFlight::Prepare(GetWorld(), Craft, CosmCareer::HomeBody, Pad, State.Destination,
+				OutLaunch.Crew, Costs, OutLaunch.Supplies, OutLaunch.Freight, Error)) { return false; }
+		}
+		return true;
 	}
 	// Real-scale tanks carry ~2.6x the old propellant mass, so the water
 	// charge is 1 unit per 2 t of propellant: the stock three-stage rocket
@@ -314,6 +361,21 @@ void UCosmCareerSubsystem::RecordLaunch(AVessel& Ship, const FCosmCareerLaunch& 
 		State.FlightCrew.Add(Ship.GetPersistentId(), Launch.Crew);
 	}
 	if (!RequiresParts()) { --State.Kits; }
+	if (Launch.ProjectId.IsValid() && Launch.ProjectId == State.Project.Id)
+	{
+		if (Launch.LunarPrecision > 1.e-7 && State.Project.Required.FindRef(TEXT("PrecisionParts")) >= Launch.LunarPrecision - 1.e-7)
+		{
+			State.LaunchedLunarPrecision = Launch.LunarPrecision;
+			State.PendingDeepSpaceFlight = Ship.GetPersistentId();
+		}
+		State.Project = {};
+		StopIndustrialWait();
+	}
+	if (!Launch.Freight.ToBody.IsNone())
+	{
+		CosmInterbodyFlight::Record(Ship, Launch.Freight);
+		State.Destination = NAME_None;
+	}
 	State.RolloutParts = Launch.Parts;
 	State.FlightId = Ship.GetPersistentId();
 	State.bLiftedOff = false;
@@ -328,6 +390,11 @@ bool UCosmCareerSubsystem::RecoverFlight(AVessel& Ship)
 	FCosmBodyInfo Body;
 	if (!CosmCareer::FindHome(GetWorld(), Body) || Ship.GetVelocityReferenceBody() != Body.Handle) { return false; }
 	const FGuid Id = Ship.GetPersistentId();
+	if (CosmInterbodyFlight::HasLoad(Ship))
+	{
+		Status = TEXT("Unload or release the freight assignment first.");
+		return false;
+	}
 	const int32 Crew = State.FlightCrew.FindRef(Id);
 	if (Crew > 0)
 	{

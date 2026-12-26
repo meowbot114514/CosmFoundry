@@ -109,7 +109,8 @@ bool CosmSampleTileTerrain(
 		&& MinHeight < SeaLevel + 50.0
 		&& MaxHeight > SeaLevel - 50.0
 		&& !(MinHeight < SeaLevel && MaxHeight < SeaLevel);
-	Out.bIce = TempC <= -10.0;
+	// The half-cover threshold of the ocean ice blend (-2 to -14 C).
+	Out.bIce = TempC <= (Out.bWater ? -8.0 : -12.0);
 	Out.TempC = TempC;
 	Out.Moisture = Moisture;
 	Out.BiomeId = Biome ? Biome->BiomeId : NAME_None;

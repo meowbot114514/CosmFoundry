@@ -113,6 +113,8 @@ bool FCosmVabTransformPanelTest::RunTest(const FString& Parameters)
 	};
 
 	// Absolute numeric location on the root moves its subtree.
+	const FCosmStaticStability InitialAero = Vab->GetAeroPreview();
+	TestTrue(TEXT("Connected preview resolves a pressure centre"), InitialAero.bHasPressure);
 	Vab->SetSelectedIndex(Root);
 	TestEqual(TEXT("Transform field text reflects selection"),
 		Vab->GetTransformFieldText(ECosmVabTransformField::LocationX), FString(TEXT("0.00")));
@@ -124,7 +126,13 @@ bool FCosmVabTransformPanelTest::RunTest(const FString& Parameters)
 	CheckLoc(TEXT("FinB subtree follows root"), FinB, FVector(-80, 0, 180));
 	CheckLoc(TEXT("FinB child follows root"), FinBChild, FVector(-120, 0, 220));
 	CheckLoc(TEXT("Radial child follows root"), Radial[0], FVector(120, 0, 180));
+	TestTrue(TEXT("CM marker tracks root translations in metres"),
+		Vab->GetAeroPreview().CenterM.Equals(InitialAero.CenterM + FVector(0.2,0,0), 1.e-6));
+	TestTrue(TEXT("Translating the whole craft preserves the static margin"),
+		FMath::IsNearlyEqual(Vab->GetAeroPreview().Margin, InitialAero.Margin, 1.e-6));
 	Vab->Undo();
+	TestTrue(TEXT("Undo restores the pressure marker"),
+		Vab->GetAeroPreview().PressureM.Equals(InitialAero.PressureM, 1.e-6));
 	CheckLoc(TEXT("Undo restores root"), Root, FVector(0, 0, 180));
 	CheckLoc(TEXT("Undo restores FinA child"), FinAChild, FVector(140, 0, 220));
 
@@ -270,6 +278,8 @@ bool FCosmVabLargeCraftPreviewTest::RunTest(const FString& Parameters)
 	Vab->RefreshCraft();
 	const double BuildMs = (FPlatformTime::Seconds() - BuildStart) * 1000.0;
 	TestEqual(TEXT("Connected part count"), Vab->GetConnectedPartCount(), Count);
+	TestTrue(TEXT("Large connected stacks retain finite aero estimates"),
+		Vab->GetAeroPreview().bHasPressure && FMath::IsFinite(Vab->GetAeroPreview().Margin));
 	if (!TestEqual(TEXT("Identical previews share one batch"), Vab->PreviewBatches.Num(), 1))
 	{
 		return false;
@@ -329,6 +339,9 @@ bool FCosmVabLargeCraftPreviewTest::RunTest(const FString& Parameters)
 	Vab->Parts[0].Transform.AddToTranslation(FVector(-12345, 0, 0));
 	Vab->RefreshCraft();
 	TestEqual(TEXT("Detached part omitted from launch"), Vab->PreviewDefinition->Parts.Num(), Count - 1);
+	TestTrue(TEXT("Detached part omitted from mass and pressure preview"),
+		FMath::IsNearlyZero(Vab->GetAeroPreview().CenterM.X)
+		&& FMath::IsNearlyZero(Vab->GetAeroPreview().PressureM.X));
 	TestEqual(TEXT("Detached tint has a second batch"), Vab->PreviewBatches.Num(), 2);
 	TestEqual(TEXT("Detached parts do not draw detail layers"),
 		Vab->GetDetailPreviewInstanceCount(), (Count - 1) * 2);
@@ -393,6 +406,7 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 			{
 				return true;
 			}
+			TestTrue(TEXT("VAB entry samples the launch construct"), Vab->GetAeroPreview().bHasPressure);
 			const auto& Events = Vab->GetReleaseEvents();
 			if (!TestTrue(TEXT("Stock craft has two release slots"), Events.Num() >= 2))
 			{
@@ -427,6 +441,10 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 		};
 		if (Step == 1)
 		{
+			FVector2D CM, CP;
+			TestTrue(TEXT("Mass and pressure project into the active VAB camera"),
+				Vab->ProjectAeroMarker(false, CM) && Vab->ProjectAeroMarker(true, CP)
+				&& !CM.ContainsNaN() && !CP.ContainsNaN());
 			FVector2D Top, Center;
 			if (!Project(CosmVabGraph::GetNodeLocal(Vab->Parts[0], true), Top)
 				|| !Project(Vab->Parts[0].Transform.GetLocation(), Center))

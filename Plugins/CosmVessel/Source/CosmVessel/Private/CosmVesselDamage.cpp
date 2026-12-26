@@ -353,9 +353,9 @@ void AVessel::ComputeSectionLoadsInternal(bool bImpact, const FVector& ImpactAcc
 			// The rotational inertia demand is subtracted from the external torque
 			// so ComputeSectionLoads returns what the joint must supply beyond it.
 			const auto& Physics = Mount.Part->Physics;
-			const double FuelMass = FMath::Max(0.0, MassKg[I] - Physics.DryMassKg);
+			const double MassDelta = MassKg[I] - Physics.DryMassKg;
 			const auto Tensor = FCosmInertiaTensor::FromDiagonal(Physics.GetInertiaDiagKgM2()
-				+ Physics.GetInertiaPerKgM2() * FuelMass).RotatedBy(Mount.RelTransform.GetRotation());
+				+ Physics.GetInertiaPerKgM2() * MassDelta).RotatedBy(Mount.RelTransform.GetRotation());
 			ExternalTorque[I] -= Tensor.Multiply(StepAlphaLocal)
 				+ FVector::CrossProduct(StepOmegaLocal, Tensor.Multiply(StepOmegaLocal));
 		}
@@ -596,24 +596,8 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 	int32 OverheatedPart = INDEX_NONE;
 	if (bOverheated)
 	{
-		double LowestLimit = TNumericLimits<double>::Max();
-		for (int32 I = 0; I < VesselDefinition->Parts.Num(); ++I)
-		{
-			const auto& Mount = VesselDefinition->Parts[I];
-			if (!Mount.Part || Mount.Stage < CurrentStage) { continue; }
-			const double Limit = Mount.Part->MaxTemperatureK;
-			if (Limit < HeatTempK && Limit < LowestLimit)
-			{
-				LowestLimit = Limit;
-				OverheatedPart = I;
-			}
-		}
-		if (OverheatedPart == INDEX_NONE)
-		{
-			UE_LOG(LogTemp, Display, TEXT("CosmFracture: %s no component below the %.0f K heat limit"),
-				*GetName(), HeatTempK);
-			return;
-		}
+		OverheatedPart = Thermal.CriticalIndex;
+		if (HeatTempK <= HullMaxTemperatureK || !VesselDefinition->Parts.IsValidIndex(OverheatedPart)) { return; }
 	}
 	else
 	{
@@ -834,7 +818,15 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 	}
 	if (SurvivorComponent == INDEX_NONE || SurvivorRoot == INDEX_NONE)
 	{
-		// Nothing survived: leave the hull as it was rather than build an empty vessel.
+		// Keep the final wreck as a physical body without a functioning command path.
+		if (bOverheated)
+		{
+			bBurnedOut = true;
+			StopRcs();
+			SetAutomationCommand({});
+			ParachuteAreaM2 = 0.0;
+			ChutePhase = CosmRecovery::ECosmChutePhase::Stowed;
+		}
 		return;
 	}
 
@@ -1027,7 +1019,8 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 			}
 			Child->FuelKg = Child->GetTotalActiveFuelKg();
 			Child->ElectricalBus.ChargeEC = Child->ElectricalBus.CapacityEC * ElectricalBus.FillFraction();
-			Child->UpdatePhysicsMass();
+			Child->RestoreThermal(Thermal.Parts());
+			Child->ThermalFailureDelaySec = ThermalFailureDelaySec;
 			Child->SoiBody = GetVelocityReferenceBody();
 			const FVector ChildArm = Child->CenterOfMassLocalM - OriginalCenter;
 			const FVector ChildRelV = Attitude.RotateVector(FVector::CrossProduct(Spin, ChildArm));
@@ -1064,18 +1057,19 @@ void AVessel::ResolveStructuralFailure(bool bOverheated, const FVector& ImpactAc
 		const FVector PartCenter = Instance.RelTransform.GetLocation() * 0.01 + Mount.RotateVector(Physics.CenterOfMassM);
 		const FVector Arm = PartCenter - OriginalCenter;
 		const double Fuel = GetStageFillFraction(Instance.Stage) * Instance.Part->Tank.CapacityKg;
-		const double PartMassKg = Physics.DryMassKg + Fuel;
+		const double PartMassKg = Physics.DryMassKg + Fuel - Thermal.LostKg(Index);
 		const FVector PartV = ReferenceV + Attitude.RotateVector(FVector::CrossProduct(Spin, Arm));
 		Debris->InitDebris(ManualBody, Transform, UniPosM + Attitude.RotateVector(PartCenter),
 			PartV, Mesh, Mesh ? Instance.Part->Visual.Material.LoadSynchronous() : nullptr,
 			Transform.GetScale3D(), PartMassKg);
+		Debris->SetTemperatureK(Thermal.TemperatureK(Index));
 		Debris->SetSpinRad(Attitude.RotateVector(Spin));
 		LostMassKg += Debris->GetMassKg();
 		const FVector ActualV = Attitude.UnrotateVector(Debris->GetUniverseVelMps() - ReferenceV);
 		MassAfter.AddPiece(Debris->GetMassKg(), ActualV);
 		MomentumScale += Debris->GetMassKg() * ActualV.Size();
 		const auto Tensor = FCosmInertiaTensor::FromDiagonal(Physics.GetInertiaDiagKgM2()
-			+ Physics.GetInertiaPerKgM2() * Fuel).RotatedBy(Mount);
+			+ Physics.GetInertiaPerKgM2() * (Fuel - Thermal.LostKg(Index))).RotatedBy(Mount);
 		AngularAfter += Tensor.Multiply(Attitude.UnrotateVector(Debris->GetSpinRad()))
 			+ FVector::CrossProduct(Arm, Debris->GetMassKg() * ActualV);
 		Spawned.Add(Index);

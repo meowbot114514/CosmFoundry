@@ -3,6 +3,7 @@
 #include "CosmOrbitSubsystem.h"
 #include "CosmFlightSurface.h"
 #include "CosmPlanetActor.h"
+#include "CosmPlanetGeography.h"
 #include "CosmPlanetTypes.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmSessionSubsystem.h"
@@ -55,6 +56,28 @@ bool ACosmLocalMapActor::BindSite(const FCosmLandingSite& Site)
 FVector ACosmLocalMapActor::LocalToWorldCm(double X, double Y, double Z) const
 {
 	return GetActorTransform().TransformPositionNoScale(FVector(X,Y,Z) * 100.0);
+}
+
+FString ACosmLocalMapActor::GetBiomeNameAt(const FVector& LocalM) const
+{
+	// A saved landing site may predate climate changes. Keep its coordinates
+	// and use today's terrain and biome windows even before the next rebase.
+	const auto* Target = Planet.Get();
+	const auto* Geo = Target ? Target->GetGeography() : nullptr;
+	const auto* Definition = Target ? Target->GetPlanetDefinition() : nullptr;
+	if (Geo && Geo->IsInitialized() && Definition)
+	{
+		const FVector Radial(LocalM.X, LocalM.Y, RadiusM + LocalM.Z);
+		const FVector Up = GetRootComponent()->GetRelativeRotation().RotateVector(Radial).GetSafeNormal();
+		const double Height = Target->GetHeightAtDirMeters(Up) - Definition->SeaLevelMeters;
+		double TempC, Moisture;
+		Geo->EvalClimate(Up, Height, TempC, Moisture);
+		if (const auto* Biome = Definition->SelectBiome(TempC, Moisture, Height))
+		{
+			return Biome->BiomeId.ToString();
+		}
+	}
+	return BiomeName;
 }
 
 FVector ACosmLocalMapActor::WorldCmToLocal(const FVector& WorldCm) const

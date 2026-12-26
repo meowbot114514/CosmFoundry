@@ -125,6 +125,24 @@ public:
 
 	// ---- governance / workforce ------------------------------------------
 
+	const UBuildingDefinition* FindBuildingDefinition(FName DefinitionId) const;
+	void GatherProject(FCosmBodyColonyState& Body);
+	bool EnableIndustrialEconomy(FName BodyName, FName ColonyId, bool bHome);
+	bool SetIndustrialPolicy(FName BodyName, FName ColonyId, const FCosmIndustrialPolicy& Policy, FString& OutError);
+	bool CanExpandBuilding(FName BodyName, const FGuid& BuildingId, FString& OutError);
+	bool ExpandBuilding(FName BodyName, const FGuid& BuildingId, FString& OutError);
+	static TMap<FName,double> IndustryCost(const UBuildingDefinition& Definition, int32 CurrentScale, double& OutDurationSec);
+	bool StartIndustry(const ACosmPlanetActor* Planet, int32 CellIndex, FName DefinitionId, FString& OutError);
+	bool PreviewProductionMethod(FName BodyName, const FGuid& BuildingId, FName MethodId, FCosmMethodPreview& Out) const;
+	static const TArray<FCosmCommodity>& Commodities();
+	/** kg per unit, zero for non-cargo goods. */
+	static double ResourceMassKg(FName ResourceId);
+	double GetExportableStock(FName BodyName, const FCosmTileId& Site, FName ResourceId) const;
+	bool TryDepotShift(FName BodyName, const FCosmTileId& Site);
+	bool HasStaffedDepot(FName BodyName, const FCosmTileId& Site) const;
+	/** Last common absolute universe time (seconds) with every industrial ledger settled. */
+	double SettledUniverseSec() const;
+
 	bool SetColonyDesignation(FName BodyName, FName ColonyId,
 		ECosmColonyDesignation Designation, FString& OutError);
 	bool SetDistrictSpecialization(const ACosmPlanetActor* Planet, int32 CellIndex,
@@ -314,6 +332,8 @@ public:
 	static constexpr int32 MaxCachedAttributesPerPlanet = 16384;
 
 private:
+	friend struct FCosmProjectLedger;
+	friend class UCosmInterbodySubsystem;
 	FName ExpeditionBody;
 	FCosmTileId ExpeditionSite;
 	bool CanSettleDistrict(FName BodyName, const FCosmTileId& Site, FString& OutError) const;
@@ -334,6 +354,9 @@ private:
 		bool bStarved = false;
 		int32 AssignedWorkers = 0;
 		int32 RequiredWorkers = 0;
+		int32 AssignedTechnicians = 0;
+		int32 RequiredTechnicians = 0;
+		TMap<FName, double> LastConsumedPerSec;
 		double StaffingRatio = 1.0;
 		ECosmBlockReason BlockReason = ECosmBlockReason::None;
 		TMap<FName, double> LastDemandPerSec;
@@ -384,10 +407,19 @@ private:
 		const TMap<FName, double>& Amounts,
 		FString& OutError) const;
 
-	const UBuildingDefinition* FindBuildingDefinition(FName DefinitionId) const;
 	const UBuildingDefinition* FindOrCreateDelegatedBuildingDefinition(FName DefinitionId);
 	void RestoreDelegatedBuildingRecords(const FCosmBodyColonyState& Body);
 	void AllocateColonyJobs(const FCosmBodyColonyState& Body, const TArray<FGuid>& BuildingIds);
+
+	void ConsumeResidentSupplies(FCosmBodyColonyState& Body, double DeltaSec);
+	void AdvanceDemographics(FCosmBodyColonyState& Body, double ElapsedSec);
+	void AssignIndustrialJobs(const FCosmBodyColonyState& Body, const FCosmColony& Colony);
+	bool EvaluateIndustrialBuild(const FCosmBodyColonyState& Body, const FCosmColony& Colony,
+		FCosmTileId& Site, FName& DefinitionId, ECosmBlockReason& Reason) const;
+	double DistrictTarget(const FCosmBodyColonyState& Body, const FCosmTileState& Tile, FName Resource) const;
+	double IncomingUnits(const FCosmBodyColonyState& Body, const FCosmTileId& TileId, FName Resource) const;
+	bool DispatchIndustrialCargo(FCosmBodyColonyState& Body, FCosmFreightLane& Lane, bool bManual,
+		FGuid& OutBatchId, ECosmBlockReason& Reason, FString& Error);
 
 	void BuildStorageCache(
 		const FCosmBodyColonyState& Body,
@@ -424,8 +456,10 @@ private:
 		double ReserveFraction,
 		const FCosmStorageCache& Cache);
 
-	void SimulateBodyEconomy(
-		FCosmBodyColonyState& Body, FName BodyName, double DeltaSec, int32 MaxSteps);
+	int32 SimulateBodyEconomy(
+		FCosmBodyColonyState& Body, FName BodyName, double DeltaSec, int32 MaxSteps, double BarrierSec = MAX_dbl);
+	double IntegrateStableRates(FCosmBodyColonyState& Body, const FCosmStorageCache& Cache, double LimitSec);
+	void UpdateIndustrialConstruction(FCosmBodyColonyState& Body, double DeltaSec, TArray<FGuid>& Active, FCosmStorageCache& Cache);
 
 	UPROPERTY(Transient)
 	TMap<int32, TObjectPtr<UCosmHexGrid>> GridsByFrequency;

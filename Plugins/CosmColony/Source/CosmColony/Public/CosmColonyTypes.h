@@ -20,7 +20,12 @@ enum class ECosmColonyDesignation : uint8
 {
 	None,
 	MiningOutpost,
-	IndustrialColony
+	IndustrialColony,
+	AgriculturalColony,
+	TechnologyCenter,
+	ResearchCenter,
+	SupplyBase,
+	SpaceIndustry
 };
 
 UENUM(BlueprintType)
@@ -53,7 +58,42 @@ enum class ECosmBlockReason : uint8
 	LaneCapacityFull,
 	DelegationLocked,
 	InsufficientHousing,
-	InsufficientBuildStock
+	InsufficientBuildStock,
+	InsufficientTechnicians,
+	NoDemand,
+	ConstructionPending,
+	LifeSupport,
+	InvalidTerrain,
+	InsufficientResearch
+};
+
+UENUM(BlueprintType)
+enum class ECosmTradePolicy : uint8
+{
+	Balance, Import, Export, Retain, Forbidden
+};
+
+struct FCosmMethodPreview
+{
+	int32 WorkerDelta = 0;
+	int32 TechnicianDelta = 0;
+	double PowerDelta = 0.0;
+	/** Lifetime production target; qualifying does not spend mission research. */
+	double ResearchRequired = 0.0;
+	double ResearchAvailable = 0.0;
+	ECosmBlockReason BlockReason = ECosmBlockReason::None;
+};
+
+struct FCosmCommodity
+{
+	FName Id;
+	FName Category;
+	FName Unit;
+	double MassKg = 0.0;
+	double ReserveUnits = 0.0;
+	int32 Priority = 0;
+	bool bStorable = true;
+	bool CanTransport() const { return MassKg > 0.0; }
 };
 
 USTRUCT(BlueprintType)
@@ -69,6 +109,13 @@ struct FCosmProductionMethod
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
 	int32 RequiredJobs = 0;
+
+	/** Qualified positions included in RequiredJobs. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	int32 TechnicianJobs = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
+	bool bOpenAir = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Economy")
 	TMap<FName, double> ProductionPerSec;

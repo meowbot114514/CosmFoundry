@@ -6262,7 +6262,7 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 	AddRow({
 		MakeButton(TEXT("FUEL INF"), [this]() { CosmInfiniteFuel(); }),
 		MakeButton(TEXT("HYPER"), [this]() { CosmEscape(); }),
-		MakeButton(TEXT("REENTRY"), [this]() { CosmReentryTest(20.0f); })
+		MakeButton(TEXT("REENTRY"), [this]() { CosmReentryTest(0.0f); })
 	});
 
 	AddSection(TEXT("VISUALIZATION [F2]"));
@@ -8745,7 +8745,7 @@ void ACosmPlayerController::OnDebugReentry()
 	{
 		return;
 	}
-	CosmReentryTest(20.0f);
+	CosmReentryTest(0.0f);
 }
 
 void ACosmPlayerController::OnDebugNode()
@@ -10704,8 +10704,8 @@ bool ACosmPlayerController::MakeLandingSiteForDirection(
 		Tile, Dir, Definition->RadiusMeters);
 	UCosmPlanetGeography* Geography = PlanetActor->GetGeography();
 	const double SurfaceHeightM = PlanetActor->GetHeightAtDirMeters(Dir);
-	const double AltitudeAboveSeaM = FMath::Max(
-		SurfaceHeightM - Definition->SeaLevelMeters, 0.0);
+	// Marine and terrestrial biomes share the same signed sea datum.
+	const double AltitudeAboveSeaM = SurfaceHeightM - Definition->SeaLevelMeters;
 
 	double TempC = Definition->BaseTemperatureC;
 	double Moisture = 0.55;

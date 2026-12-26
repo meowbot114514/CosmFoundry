@@ -10,6 +10,8 @@
 #include "CosmDocking.h"
 #include "CosmVesselTypes.h"
 #include "CosmVesselRecord.h"
+#include "CosmVesselThermal.h"
+#include "CosmAtmosphere.h"
 #include "CosmInertia.h"
 #include "CosmRigidBody.h"
 #include "CosmConstraintSolver.h"
@@ -212,11 +214,14 @@ public:
 	double GetLastRcsStepFraction() const { return LastRcsStepFraction; }
 	/** Total accelerated mass, including all passive docked craft. */
 	double GetWetMassKg() const;
+	/** Stowed in the surviving command section. The manifest owner restores this after loading. */
+	void SetPayloadMassKg(double MassKg);
+	double GetPayloadMassKg() const { return PayloadMassKg; }
 	bool HasElectricalPower() const { return ElectricalBus.IsPowered(); }
 	/** Impact is history. Live authority depends on the surviving command and power paths. */
 	bool CanOperateAfterDamage() const
 	{
-		return !(bImpactDamage || bStructuralFailure) || (bHasCommandPart && HasElectricalPower());
+		return !bBurnedOut && (!(bImpactDamage || bStructuralFailure) || (bHasCommandPart && HasElectricalPower()));
 	}
 	double GetChargeEC() const { return ElectricalBus.ChargeEC; }
 	double GetChargeCapacityEC() const { return ElectricalBus.CapacityEC; }
@@ -301,6 +306,7 @@ public:
 	/** Burn shield material at this stagnation flux for a step. */
 	void ApplyAblation(double FluxWm2, double DeltaSeconds);
 	double GetAblatedMassKg() const { return AblatedMassKg; }
+	const FCosmVesselThermal& GetThermal() const { return Thermal; }
 	/** Canopy area after inflation, including the drogue under the main. */
 	double GetEffectiveParachuteAreaM2() const;
 	bool AreParachutesDeployed() const { return ChutePhase != CosmRecovery::ECosmChutePhase::Stowed; }
@@ -795,6 +801,7 @@ protected:
 	void StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm);
 	void LeaveRailsNow();
 	void AdvanceRails();
+	friend class FCosmThermalEntryFlightTest;
 	void IntegrateManualFlight(double DeltaSeconds);
 	bool ShouldUseChaosSurface() const;
 	bool IsWithinDetachedPhysicsRange() const;
@@ -943,8 +950,17 @@ protected:
 
 	/** Manual flight is integrated in this body-relative frame (double). */
 	FCosmBodyHandle ManualBody;
-	FCosmDragCube DragCube;
+	/** Scratch buffer follows AeroParts, never shared with trajectory predictions. */
+	TArray<FVector> AeroForcesLocalN;
+	TArray<FVector> AeroPointsLocalM;
+	FCosmAeroResult EvaluateAero(const FCosmBodyInfo& Body, double AltM, const FVector& AirVelocityMps,
+		const FQuat& Attitude, const FVector& CenterM, double MassKg, double ThrustN,
+		TArray<FVector>* OutForcesN, TArray<FVector>* OutPointsM = nullptr) const;
+	void ApplyAeroLoads(const FCosmBodyInfo& Body, double AltM, const FVector& AirVelocityMps,
+		const FQuat& Attitude, const FVector& CenterM, double MassKg, double ThrustN, bool bChaos);
 	FCosmMassDistribution DryMassDistribution;
+	double PayloadMassKg = 0.0;
+	int32 PayloadMount = INDEX_NONE;
 	TArray<FCosmMassDistribution> StageFuelDistributions;
 	mutable TArray<FCosmPartMassState> PartMassStates;
 	mutable bool bPartMassStatesDirty = true;
@@ -1020,8 +1036,13 @@ protected:
 	double ImpactTraceEndSec = -1.0;
 	double LastImpactSampleSec = -1.0;
 	double HeatShieldCoverage = 0.0;
-	/** Dry mass of the installed shield; ablation consumes it. */
-	double HeatShieldMassKg = 0.0;
+	FCosmVesselThermal Thermal;
+	bool bBurnedOut = false;
+	double ThermalFailureDelaySec = 0.0;
+	void RefreshThermalGauges();
+	void RestoreThermal(const TArray<FCosmPartHeat>& Parts, double LegacyK = 300.0, double LegacyLossKg = 0.0);
+	void AdvanceThermal(const FCosmAirSample& Air, const FVector& AirRelativeLocalMps, double ElapsedSec);
+	bool TryThermalFailure();
 	/** Mass burned off the shield so far, subtracted from the wet mass. */
 	double AblatedMassKg = 0.0;
 	double HullMaxTemperatureK = 1500.0;
@@ -1046,6 +1067,7 @@ protected:
 	void RebuildActuatorCache();
 	/** Rebuild the recovery cache (chute area, legs, shield coverage) after assembly changes. */
 	void RebuildRecoveryCache();
+	double RecoveryAltitudeM(const FCosmBodyInfo& Body, double DatumAltitudeM) const;
 	/** Authority the installed actuators can produce right now (power/fuel gated). */
 	FCosmActuatorAuthority BuildActuatorAuthority() const;
 	/** Angular velocity of the reference body (universe axes), pushed by the world. */

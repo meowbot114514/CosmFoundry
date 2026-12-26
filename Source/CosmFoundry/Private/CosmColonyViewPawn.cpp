@@ -7,6 +7,11 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "CosmColonyState.h"
+#include "CosmColonyManagement.h"
+#include "CosmCareerSubsystem.h"
+#include "CosmInterbodySubsystem.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "CosmColonySubsystem.h"
 #include "CosmColonyTypes.h"
 #include "CosmBuildManager.h"
@@ -208,7 +213,8 @@ void ACosmColonyViewPawn::Tick(float DeltaSeconds)
 		StateRefreshTimer -= DeltaSeconds;
 		if (StateRefreshTimer <= 0.0f)
 		{
-			StateRefreshTimer = 5.0f;
+			StateRefreshTimer = (Layer == ECosmColonyLayer::Supply
+				|| Layer == ECosmColonyLayer::Logistics) ? 1.0f : 5.0f;
 			RebuildStateMesh();
 		}
 	}
@@ -346,7 +352,8 @@ FVector ACosmColonyViewPawn::GetSurfaceWorldCm(const FVector& LocalDir, double O
 		HeightM = FMath::Max(HeightM, Definition.SeaLevelMeters);
 	}
 	const double RadiusM = Definition.RadiusMeters + HeightM + OffsetM;
-	return GetBodyCenterWorldCm() + LocalDir.GetSafeNormal() * RadiusM * 100.0;
+	return GetBodyCenterWorldCm() + Planet->GetActorTransform().TransformVectorNoScale(
+		LocalDir.GetSafeNormal() * RadiusM * 100.0);
 }
 
 FVector ACosmColonyViewPawn::GetBodyCenterWorldCm() const
@@ -573,6 +580,13 @@ void ACosmColonyViewPawn::RebuildGridMesh(double LineWidthM)
 		LineWidthM);
 }
 
+void ACosmColonyViewPawn::SetLayer(ECosmColonyLayer InLayer, FName ResourceId)
+{
+	Layer = InLayer;
+	LayerResource = ResourceId;
+	RebuildStateMesh();
+}
+
 void ACosmColonyViewPawn::RebuildStateMesh()
 {
 	if (!Planet.IsValid() || !Colony.IsValid() || !bGridMeshBuilt)
@@ -605,25 +619,77 @@ void ACosmColonyViewPawn::RebuildStateMesh()
 	if (const FCosmBodyColonyState* Body = Colony->FindBodyState(
 		Colony->GetBodyName(Planet.Get())))
 	{
-		for (const TPair<FCosmTileId, FCosmTileState>& Pair : Body->Tiles)
+		const auto* Program = GetGameInstance() ? GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>() : nullptr;
+		const FLinearColor Red(1.0f, 0.05f, 0.09f);
+		const FLinearColor Violet(0.8f, 0.16f, 1.0f);
+		for (const auto& Pair : Body->Tiles)
 		{
-			if (!Pair.Value.ColonyId.IsNone())
+			const auto& Tile = Pair.Value;
+			const bool bClaimed = !Tile.ColonyId.IsNone();
+			FLinearColor Color = bClaimed ? ClaimedColor : SurveyColor;
+			if (Layer == ECosmColonyLayer::Nature || (!bClaimed && !Tile.bSurveyed)) { continue; }
+			if (Layer == ECosmColonyLayer::Minerals)
 			{
-				AddCellOutline(
-					Vertices, Triangles, Normals, Colors,
-					Pair.Key.CellIndex, ClaimedColor, 2.4, false);
+				if (Program && !Program->IsSurveyed(Body->BodyName, Pair.Key)) { continue; }
+				FCosmTileAttributes Info;
+				if (!Colony->GetTileAttributes(Planet.Get(), Pair.Key.CellIndex, Info)) { continue; }
+				int32 Rank = 0;
+				for (const auto& Deposit : Info.Deposits)
+				{
+					const double* Left = Tile.DepositRemaining.Find(Deposit.ResourceId);
+					if ((Left ? *Left : Deposit.ReserveUnits) <= 0.0) { continue; }
+					const int32 Value = Deposit.ResourceId == TEXT("RareMinerals") ? 3 :
+						Deposit.ResourceId == TEXT("Metal") ? 2 : Deposit.ResourceId == TEXT("Water") ? 1 : 0;
+					Rank = FMath::Max(Rank, Value);
+				}
+				if (!Rank) { continue; }
+				Color = Rank == 3 ? Violet : Rank == 2 ? FLinearColor(1.0f, 0.26f, 0.06f) : SurveyColor;
 			}
-			else if (Pair.Value.bSurveyed)
+			else if (Layer == ECosmColonyLayer::Supply)
 			{
-				AddCellOutline(
-					Vertices, Triangles, Normals, Colors,
-					Pair.Key.CellIndex, SurveyColor, 1.7, false);
+				if (!bClaimed) { continue; }
+				FCosmColonyDashboardView Data;
+				Colony->GetColonyDashboardView(Planet.Get(), Pair.Key.CellIndex, Data);
+				const auto* Flow = Data.ResourceFlows.FindByPredicate(
+					[this](const auto& Item) { return Item.ResourceId == LayerResource; });
+				const auto Report = FCosmSupplyReadout::From(Flow ? *Flow : FCosmResourceFlowView(),
+					Tile.ProjectDemand.FindRef(LayerResource));
+				if (Report.IsShort()) { Color = Red; }
+				else if (Report.RunwaySec >= 0.0) { Color = FLinearColor(1.0f, 0.45f, 0.06f); }
+				else if (!Flow || Flow->Available <= 0.0) { continue; }
 			}
+			else if (Layer == ECosmColonyLayer::Logistics)
+			{
+				if (!bClaimed) { continue; }
+				const bool bDelayed = Body->FreightLanes.ContainsByPredicate([&](const auto& Lane)
+				{
+					return Lane.From == Pair.Key && Lane.LastBlockReason != ECosmBlockReason::None;
+				});
+				const bool bFreight = Body->FreightLanes.ContainsByPredicate([&](const auto& Lane)
+				{
+					return Lane.From == Pair.Key || Lane.To == Pair.Key;
+				});
+				Color = bDelayed ? Red : bFreight ? Violet : SurveyColor;
+				if (const auto* Lines = GetWorld()->GetSubsystem<UCosmInterbodySubsystem>())
+				{
+					for (const auto& Route : Lines->GetState().Routes)
+					{
+						if ((Route.Proof.FromBody == Body->BodyName && Route.Proof.From == Pair.Key)
+							|| (Route.Proof.ToBody == Body->BodyName && Route.To == Pair.Key))
+						{
+							Color = bDelayed ? Red : Violet;
+						}
+					}
+				}
+			}
+			AddCellOutline(Vertices, Triangles, Normals, Colors, Pair.Key.CellIndex, Color,
+				bClaimed ? 2.4 : 1.7, Layer != ECosmColonyLayer::Districts);
 		}
 
 		for (const FCosmRoute& Route : Body->Routes)
 		{
-			if (!Route.bEnabled)
+			if (!Route.bEnabled || (Layer != ECosmColonyLayer::Logistics
+				&& Layer != ECosmColonyLayer::Districts && !bRouteMode))
 			{
 				continue;
 			}
@@ -676,7 +742,7 @@ void ACosmColonyViewPawn::RebuildStateMesh()
 	}
 
 	// Building markers keep functional buildings readable at planet scale.
-	if (UCosmBuildManager* Build = GetWorld()
+	if (UCosmBuildManager* Build = Layer == ECosmColonyLayer::Districts && GetWorld()
 		? GetWorld()->GetSubsystem<UCosmBuildManager>() : nullptr)
 	{
 		const double RadiusM = FMath::Max(Planet->GetRadiusMeters(), 1.0);
@@ -705,7 +771,8 @@ void ACosmColonyViewPawn::RebuildStateMesh()
 		for (const ACosmConstructionSite* Site : Build->GetPlacedBuildings())
 		{
 			if (!IsValid(Site) || !Site->BuildingDef
-				|| Site->State != EConstructionState::Active)
+				|| Site->State != EConstructionState::Active
+				|| (Site->GetAnchorBody().IsValid() && Site->GetAnchorBody().Handle != BodyHandle.Handle))
 			{
 				continue;
 			}
@@ -915,7 +982,8 @@ bool ACosmColonyViewPawn::FocusDistrict(
 			{
 				if (!IsValid(Site) || !Site->BuildingDef
 					|| Site->State != EConstructionState::Active
-					|| !SelectedColony->Tiles.Contains(Site->GetTileId()))
+					|| Site->GetTileId() != SelectedTile
+					|| (Site->GetAnchorBody().IsValid() && Site->GetAnchorBody().Handle != BodyHandle.Handle))
 				{
 					continue;
 				}
@@ -926,14 +994,6 @@ bool ACosmColonyViewPawn::FocusDistrict(
 					Center += Local;
 					++Count;
 				}
-			}
-		}
-		if (Count == 0)
-		{
-			for (const FCosmTileId& ColonyTile : SelectedColony->Tiles)
-			{
-				Center += Grid->GetCenterDir(ColonyTile.CellIndex).GetSafeNormal();
-				++Count;
 			}
 		}
 	}
@@ -966,7 +1026,7 @@ bool ACosmColonyViewPawn::FocusDistrict(
 		StateMesh->SetVisibility(false, true);
 	}
 	Status = FString::Printf(
-		TEXT("District H%d  ·  %d building(s)  ·  orbit / wheel  ·  R or PLANET VIEW for tiles"),
+		TEXT("District H%d  ·  %d building(s)  ·  orbit / wheel  ·  Q or BACK TO TILES"),
 		SelectedTile.CellIndex, Count);
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmColonyView: district focus H%d anchors=%d distance=%.0fm tiles=hidden surface_up=1"),
@@ -1004,6 +1064,24 @@ void ACosmColonyViewPawn::FocusPlanetOverview()
 		TEXT("CosmColonyView: planet overview tiles=visible"));
 }
 
+UBuildingDefinition* ACosmColonyViewPawn::ResolvePlacementDefinition(FName BuildingId)
+{
+	const auto* Template = Colony->GetBuildingDefinition(BuildingId);
+	const auto* Tile = Colony->GetTileState(Planet.Get(), SelectedTile.CellIndex);
+	const auto* Settlement = Tile ? Colony->FindColony(Planet.Get(), Tile->ColonyId) : nullptr;
+	const bool bIndustry = Settlement && Settlement->bIndustrialEconomy;
+	UBuildingDefinition* Definition = Template
+		? (bIndustry ? DuplicateObject<UBuildingDefinition>(Template, GetWorld()) : const_cast<UBuildingDefinition*>(Template))
+		: UCosmBuildManager::CreateStockBuilding(GetWorld(), BuildingId);
+	if (bIndustry && Definition)
+	{
+		double Duration = 0.0;
+		Definition->BuildCost = UCosmColonySubsystem::IndustryCost(*Definition, 0, Duration);
+		Definition->BuildTimeSec = Duration;
+	}
+	return Definition;
+}
+
 bool ACosmColonyViewPawn::BeginBuildingPlacement(FName BuildingId)
 {
 	if (!Planet.IsValid() || !Colony.IsValid())
@@ -1016,12 +1094,7 @@ bool ACosmColonyViewPawn::BeginBuildingPlacement(FName BuildingId)
 		return false;
 	}
 
-	UBuildingDefinition* Definition = const_cast<UBuildingDefinition*>(
-		Colony->GetBuildingDefinition(BuildingId));
-	if (!Definition)
-	{
-		Definition = UCosmBuildManager::CreateStockBuilding(this, BuildingId);
-	}
+	UBuildingDefinition* Definition = ResolvePlacementDefinition(BuildingId);
 	if (!Definition)
 	{
 		Status = FString::Printf(TEXT("Unknown building '%s'"),
@@ -1124,7 +1197,7 @@ bool ACosmColonyViewPawn::TracePlacement(
 		return false;
 	}
 	const FVector Hit = Origin + Direction * T;
-	const FVector LocalDir = (Hit - Center).GetSafeNormal();
+	const FVector LocalDir = Planet->GetActorTransform().InverseTransformVectorNoScale(Hit - Center).GetSafeNormal();
 	UCosmHexGrid* Grid = Colony->GetGrid(Planet.Get());
 	const int32 CellIndex = Colony->FindTileAtDir(Planet.Get(), LocalDir);
 	if (!Grid || CellIndex == INDEX_NONE)
@@ -1158,8 +1231,7 @@ bool ACosmColonyViewPawn::TracePlacement(
 
 	const FVector WorldPos = GetSurfaceWorldCm(
 		LocalDir, PlacementDefinition->FootprintM.Z * 0.5);
-	const FVector CandidateRelM =
-		(WorldPos - Center) / 100.0;
+	const FVector CandidateRelM = Planet->GetActorTransform().InverseTransformVectorNoScale(WorldPos - Center) / 100.0;
 	const double SpacingM = FMath::Max(PlacementDefinition->MinSpacingM, 0.0);
 	if (SpacingM > 0.0)
 	{
@@ -1168,7 +1240,8 @@ bool ACosmColonyViewPawn::TracePlacement(
 		{
 			for (const ACosmConstructionSite* Site : Build->GetPlacedBuildings())
 			{
-				if (!IsValid(Site) || Site->GetTileId() != SelectedTile)
+				if (!IsValid(Site) || Site->GetTileId() != SelectedTile
+					|| (Site->GetAnchorBody().IsValid() && Site->GetAnchorBody().Handle != BodyHandle.Handle))
 				{
 					continue;
 				}
@@ -1219,14 +1292,19 @@ bool ACosmColonyViewPawn::UpdateBuildingPreview()
 	PlacementTile = Tile;
 	PlacementAttributes = Attributes;
 	PlacementRelM = RelM;
-	const FVector WorldPos = GetBodyCenterWorldCm() + RelM * 100.0;
-	const FVector Up = RelM.GetSafeNormal();
+	const FVector OffsetCm = Planet->GetActorTransform().TransformVectorNoScale(RelM * 100.0);
+	const FVector WorldPos = GetBodyCenterWorldCm() + OffsetCm;
+	const FVector Up = OffsetCm.GetSafeNormal();
 	PlacementGhost->SetActorHiddenInGame(false);
 	PlacementGhost->SetActorLocationAndRotation(
 		WorldPos, FRotationMatrix::MakeFromZ(Up).Rotator());
-	Status = FString::Printf(
-		TEXT("Place %s  ·  click to build  ·  Esc cancel"),
-		*PlacementDefinition->DisplayName.ToString());
+	Status = FString::Printf(TEXT("Place %s  ·  %.1f s"),
+		*PlacementDefinition->DisplayName.ToString(), PlacementDefinition->BuildTimeSec);
+	for (const auto& Input : PlacementDefinition->BuildCost)
+	{
+		Status += FString::Printf(TEXT("  ·  %g %s"), Input.Value, *Input.Key.ToString());
+	}
+	Status += TEXT("\nClick to build  ·  Esc cancel");
 	return true;
 }
 
@@ -1259,8 +1337,9 @@ bool ACosmColonyViewPawn::CommitBuildingPlacement(
 		return false;
 	}
 	const FGuid BuildingId = FGuid::NewGuid();
-	const FVector WorldPos = GetBodyCenterWorldCm() + RelM * 100.0;
-	const FTransform Transform(FRotationMatrix::MakeFromZ(RelM.GetSafeNormal()).Rotator(), WorldPos);
+	const FVector OffsetCm = Planet->GetActorTransform().TransformVectorNoScale(RelM * 100.0);
+	const FVector WorldPos = GetBodyCenterWorldCm() + OffsetCm;
+	const FTransform Transform(FRotationMatrix::MakeFromZ(OffsetCm.GetSafeNormal()).Rotator(), WorldPos);
 
 	// Allocate the actor before settlement and finish spawning only on success.
 	ACosmConstructionSite* Site = GetWorld()->SpawnActorDeferred<ACosmConstructionSite>(
@@ -1318,12 +1397,7 @@ bool ACosmColonyViewPawn::PlaceBuildingInFocusedDistrict(
 		Status = TEXT("AIM AT COLONY first");
 		return false;
 	}
-	UBuildingDefinition* Definition = const_cast<UBuildingDefinition*>(
-		Colony->GetBuildingDefinition(BuildingId));
-	if (!Definition)
-	{
-		Definition = UCosmBuildManager::CreateStockBuilding(this, BuildingId);
-	}
+	UBuildingDefinition* Definition = ResolvePlacementDefinition(BuildingId);
 	UCosmHexGrid* Grid = Colony->GetGrid(Planet.Get());
 	FCosmTileAttributes Attributes;
 	if (!Definition || !Grid
@@ -1351,7 +1425,7 @@ bool ACosmColonyViewPawn::PlaceBuildingInFocusedDistrict(
 		.GetSafeNormal();
 	const FVector WorldPos = GetSurfaceWorldCm(
 		LocalDir, Definition->FootprintM.Z * 0.5);
-	const FVector RelM = (WorldPos - GetBodyCenterWorldCm()) / 100.0;
+	const FVector RelM = Planet->GetActorTransform().InverseTransformVectorNoScale(WorldPos - GetBodyCenterWorldCm()) / 100.0;
 
 	FString Error;
 	if (!Colony->ValidateBuildingPlacement(
@@ -1407,7 +1481,7 @@ bool ACosmColonyViewPawn::SelectAtScreen(APlayerController* PC)
 		return false;
 	}
 	const FVector Hit = Origin + Direction * T;
-	const FVector LocalDir = (Hit - Center).GetSafeNormal();
+	const FVector LocalDir = Planet->GetActorTransform().InverseTransformVectorNoScale(Hit - Center).GetSafeNormal();
 
 	UCosmHexGrid* Grid = Colony->GetGrid(Planet.Get());
 	const int32 CellIndex = Colony->FindTileAtDir(Planet.Get(), LocalDir);

@@ -4,6 +4,7 @@
 #include "Engine/DataAsset.h"
 #include "CosmTypes.h"
 #include "CosmNoise.h"
+#include "CosmPlanetRecipe.h"
 #include "CosmPlanetTypes.generated.h"
 
 class UTexture2D;
@@ -304,6 +305,8 @@ class COSMPLANETARY_API UPlanetDefinition : public UPrimaryDataAsset
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet")
 	FText DisplayName = NSLOCTEXT("Cosm", "PlanetDefault", "Foundry-1");
+
+	FCosmPlanetRecipe Recipe;
 
 	/** Body radius. 2,000,000 m by default (project decision: ~2000 km worlds). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet")

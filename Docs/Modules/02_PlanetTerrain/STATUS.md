@@ -1,6 +1,6 @@
 # 02 · Planet & Terrain — 当前进度
 
-> 更新：2026-12-07
+> 更新：2026-12-26
 > 成熟度：Beta  
 > 完成度：87%
 
@@ -10,6 +10,14 @@
 - **星球 PBR 材质（默认开启）**：生成 `/Game/Cosm/Materials/Planet/M_Cosm_Terrain_Blend`、`M_Cosm_Ocean` 与单面顶点色回退 `M_Cosm_Terrain_VertexColor`；地形块/远景壳/海洋球支持 UV1–UV3 星体固定细节坐标，`CosmPlanetVisual::ResolveSurfaceMaterial` 增加 `OutGeometryDetail` 与 `ResolveOceanMaterial`；`cosm.Planet.PbrMaterial` 默认 **1**，置 0 回退单面顶点色材质。修复 lit 地形在大气下的纯红/近黑：太阳平行光启用 per-pixel 大气透射率（全局透射率按世界 +Z 极点假设会在地球位于世界 X/Y 平面时把太阳染红）、远景壳/海洋球改为仅外表面顺时针绕序（不再双绕序，避免内侧壳遮住天空）、HLSL 对远景壳过大/非有限 footprint 直接回退顶点色；地面大气 look 校准为更低 Rayleigh 密度（0.085）、中性 Mie 雾（0.30,0.29,0.27）、SkyLuminanceFactor×3.2、曝光 bias −2.1。已知：细节噪声 256 m 周期在 2 km 级垂直俯视下可见重复网格，Ceria/Ember/Vesper 尚未做 PBR 截图验收。
 - **天空过渡与太阳视觉（2026-12-27）**：银河穹顶改为项目加法材质 `M_Cosm_GalaxyDome`（`Texture × Brightness`），按 `max(AtmosphereSpaceVisibility(90→190 km), SmoothStep(0.35,0.85,NightFactor))` 平滑淡入，不再在约 92 km 用不透明穹顶盖住天空；1280×720 观测下 85→250 km 全图均值连续上升。太阳圆盘统一为 `CosmLighting::SunVisualDiameterDeg = 1.6°`（`SunLight->SetLightSourceAngle` + `AtmosphereSunDiskColorScale ×16` 白热 HDR 与 Mie 光晕），恒星光球 `M_Cosm_StarPhotosphere`（HDR `Intensity=8`、向白热色混合并每帧按相机距离缩放到同一视角直径）。高倍率变速下 `UCosmosLightingSubsystem` 每帧 `Apply(State)` 同步太阳方向，`UpdateAtmosphereForAltitude` 在 `ExposureBias` 变化 ≥0.05 时重新提交夜间曝光 look。见 [验证](../../Verification/SKY_AND_MANUAL_CONTROL_2026-12-27.md)。
 - **验证**：`CosmFoundry.Planetary.LunarMorphology`、`CosmFoundry.Planetary.PbrMaterial` 与 `CosmFoundry.Rendered.SkyAudit` 通过（Editor 239/239、Baseline 29/29、Flight 67/67、Rendered 11/11）；见 [光照与月面验证](../../Verification/LIGHTING_AND_LUNAR_MORPHOLOGY_2026-12-26.md) 与 [天空与手动操控验证](../../Verification/SKY_AND_MANUAL_CONTROL_2026-12-27.md)。
+
+## 星球生成 v2 与实验室
+
+P6/P7 沿用地形和海岸，以周期水汽输送、地形降水和干湿度更新生态。母星配置包含 14 种陆地环境、海洋及海冰。球壳和 PQS 共用群系窗口与连续混色。近地默认材质按局部位置补充土壤、岩屑和沙纹。测绘界面按实际位置查询群系，存档内的旧落点记录保留。详见 [气候与地表](../../Design/PLANET_LAB.md#气候与地表)。
+
+PQS 邻居查询排除未知级别 255，避免所有边误加水平裙边。同级边和更细邻块共享边界，较粗邻块按相应级别折叠顶点。加载过程中以可见祖先为准，尚无显示网格才预取待建邻块级别。未找到邻居时暂用裙边，确认邻居后移除。跨面和同面查询由 `ChunkPlacementWhilePlanetMoves` 覆盖，近地斜缝检查见 [测试说明](TESTS.md#星球生成与调参)。
+
+原版 Foundry-1 和 Dustmoon 启用分层生成。板块、海岸与分区塑形共用海陆基准，月海与三档陨石坑单独生成。游戏和实验室共用采样器，旧配置保留原路径。入口和兼容说明见 [Planet Lab](../../Design/PLANET_LAB.md)。
 
 ## 殖民地区块网格（P0）
 

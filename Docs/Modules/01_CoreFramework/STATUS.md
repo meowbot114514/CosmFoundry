@@ -1,5 +1,7 @@
 # 01 · Core Framework — 当前进度
 
+**2026-12-26**　CosmCore 提供无状态分层大气剖面，CosmOrbital 注册天体快照时传入海平面与基准温度。参见 [ADR 0007](../../adr/0007-air-sampling.md)。
+
 > 更新：2026-12-04
 > 成熟度：Beta  
 > 完成度：70%

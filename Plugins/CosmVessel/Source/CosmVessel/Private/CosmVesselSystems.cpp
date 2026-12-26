@@ -10,6 +10,22 @@
 
 bool FCosmVesselSystemsState::IsValid() const
 {
+	if (!FMath::IsFinite(AblatedMassKg) || AblatedMassKg < 0.0
+		|| !FMath::IsFinite(ThermalFailureDelaySec) || ThermalFailureDelaySec < 0.0 || ThermalFailureDelaySec > 1.0)
+	{
+		return false;
+	}
+	TSet<FGuid> Mounts;
+	double LossKg = 0.0;
+	for (const auto& S : ThermalParts)
+	{
+		if (!S.InstanceId.IsValid() || Mounts.Contains(S.InstanceId)
+			|| !FMath::IsFinite(S.TemperatureK) || S.TemperatureK < 0.0 || S.TemperatureK > 3000.0
+			|| !FMath::IsFinite(S.AblatedKg) || S.AblatedKg < 0.0) { return false; }
+		Mounts.Add(S.InstanceId);
+		LossKg += S.AblatedKg;
+	}
+	if (!ThermalParts.IsEmpty() && !FMath::IsNearlyEqual(LossKg, AblatedMassKg, 1.e-5)) { return false; }
 	return FMath::IsFinite(ChargeEC) && (ChargeEC == -1.0 || ChargeEC >= 0.0)
 		&& FMath::IsFinite(HullTemperatureK) && HullTemperatureK >= 0.0 && HullTemperatureK <= 3000.0
 		&& FMath::IsFinite(ImpactSpeedMps) && ImpactSpeedMps >= 0.0
@@ -112,6 +128,9 @@ FCosmVesselSystemsState AVessel::CaptureSystemsState() const
 	State.bParachutesDeployed = AreParachutesDeployed();
 	State.ChutePhase = static_cast<int32>(ChutePhase);
 	State.AblatedMassKg = AblatedMassKg;
+	State.ThermalParts = Thermal.Parts();
+	State.ThermalFailureDelaySec = ThermalFailureDelaySec;
+	State.bBurnedOut = bBurnedOut;
 	State.JointDamage = CaptureJointDamageArray();
 	State.JointDamageEnvelope = CaptureJointDamageEnvelopeArray();
 	if (bGroundContactValid && GroundContactBody == ManualBody)
@@ -156,13 +175,10 @@ void AVessel::RestoreSystemsState(const FCosmVesselSystemsState& State)
 			? CosmRecovery::ECosmChutePhase::Main : CosmRecovery::ECosmChutePhase::Stowed;
 	}
 	ChutePhaseSec = AreParachutesDeployed() ? CosmRecovery::ChuteInflationSec : 0.0;
-	// Restoring a hull that already burned some shield: the loss is stored as
-	// mass, and the coverage it implies is recomputed from the shield's share.
-	AblatedMassKg = FMath::Max(State.AblatedMassKg, 0.0);
-	if (HeatShieldMassKg > 0.0 && AblatedMassKg > 0.0)
-	{
-		HeatShieldCoverage *= FMath::Clamp(1.0 - AblatedMassKg / HeatShieldMassKg, 0.0, 1.0);
-	}
+	ThermalFailureDelaySec = State.ThermalFailureDelaySec;
+	bBurnedOut = State.bBurnedOut;
+	if (bBurnedOut) { ChutePhase = CosmRecovery::ECosmChutePhase::Stowed; }
+	RestoreThermal(State.ThermalParts, State.HullTemperatureK, State.AblatedMassKg);
 	// S27 optional joint damage: restore only when the saved arrays match the
 	// current joint topology and pass finiteness/range checks; old saves and
 	// mismatched/corrupt arrays fall back to an undamaged tracker.
@@ -192,6 +208,8 @@ void AVessel::ResetHullSystems()
 	JointDamageTopologyHash = 0;
 	LastJointDamageStep = {};
 	RestoreSystemsState({});
+	Thermal = {};
+	RefreshThermalGauges();
 }
 
 void AVessel::AdvanceElectricalBus(double UniverseTimeSec)

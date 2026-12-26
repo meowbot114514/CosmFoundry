@@ -1,6 +1,6 @@
 # 存档与飞船配方格式
 
-VAB 配方使用 schema 1。新世界存档使用 schema 5，可读取既有的 schema 1、2、3 和 4。已发布字段的语义通过升版本和兼容读取演进。
+VAB 配方使用 schema 1。新世界存档使用 schema 7，可读取既有的 schema 1 至 6。已发布字段的语义通过升版本和兼容读取演进。
 
 ## 1. VAB craft JSON（已实现）
 
@@ -75,12 +75,14 @@ Saved/Crafts/<sanitized-craft-name>.json
 
 `UCosmSaveSubsystem` 将 `UCosmSaveGame` 写入 `Saved/SaveGames/<slot>.sav`。格式标识为 `cosmfoundry.save`。
 
-| 记录 | Schema 6 的含义 |
+| 记录 | Schema 7 的含义 |
 | --- | --- |
 | `Header` | 宇宙时刻、活动星系 ID、实际使用的内容包 ID 及版本。游戏和引擎版本用于诊断。 |
 | `Bodies` | 稳定天体名及相对母体的轨道根数。 |
 | `Vessels` | 飞船实例 GUID、控制归属、参考天体、历元、相对位置和速度，以及姿态、分级、燃料和零件状态。 |
 | `Vessels[].Systems` | 各船的电量（EC）、开伞状态、首次接地和结构失效状态。旧配方按在船电气部件初始化；旧档缺省为未开伞。 |
+| `Vessels[].Systems.ThermalParts` | 可选。按装配实例 GUID 保存温度（K）和已烧蚀质量（kg）。缺失时以整船温度初始化，并按盾干重分摊旧的烧蚀损失。 |
+| `Vessels[].Systems.ThermalFailureDelaySec`、`bBurnedOut` | 可选。保存下次热断裂前的剩余宇宙秒数和烧毁标志。旧档分别默认为 0 和假。详见[热状态迁移](Design/VESSEL_HEAT.md)。 |
 | `BaseVesselId`、`BaseStage`、`LaunchSiteDir` | 停放船 GUID、基地流程和行星局部单位方向。新存档在恢复天体后重建机库。 |
 | `Career` | 任务阶段、船员归属、基地与勘测地块、科研回传进度、制造和运输凭据。只引用稳定 ID，库存和人口仍以殖民地记录为准。 |
 | `Vessels[].Parts` | 部件定义 ID、分级和飞船局部变换，以及可选整流罩配置 `Fairing`（`Version`/`Petals`/`bLegacyShroud`）。原版程序生成零件携带重建所需的数据，Mod 零件由内容目录解析。 |
@@ -88,6 +90,7 @@ Saved/Crafts/<sanitized-craft-name>.json
 | `FlightLogs` | 按飞船 GUID 保存滚动记录、最老样本的索引和录制开关。每个样本带飞船状态历元、参考天体名及天体惯性系下的位置和速度。 |
 | `DockingJoints` | 保存两艘船的 GUID、各自端口在装配中的索引和从船相对主船的刚性位姿（平移为米）。读档在改变世界之前验证双方船体、端口规格、所处参考系和闭合几何。旧档缺省为空。 |
 | `Buildings` | 建筑实例 GUID、定义 ID、所在地块（`TileId`）、地表锚点、姿态和施工进度。 |
+| `Transport` | 唯一一份跨天体账本，包含实飞载荷、单向验证方案、班次、在途余量、乘员、卸货与载具周转记录。加载时按飞船 GUID 恢复实体有效载荷质量。 |
 | `ColonyBodies` | 每个天体的已占领地块、殖民地、地块库存/矿床剩余、勘测标记、连接路线与在途货物。P2 保存路线容量/延迟、区块库存和物流时钟；P3 保存自动勘测进度和天体累计模拟时间。地块属性不存盘，读档后按星球种子与规则集重算。 |
 | `Session` | 着陆地点、星光、跨世界飞行快照及交接飞船所需的零件。`Player.VabConfig` 保留旧版装配参数。 |
 | `SurfaceRocket` | 旧版独立地表存档的导入字段。新存档统一写入 `Vessels`。 |
@@ -95,6 +98,8 @@ Saved/Crafts/<sanitized-craft-name>.json
 
 上升、降落和交会的执行阶段存入 `FlightPrograms`。地表目标保存为参考天体单位方向。飞船目标保存为 GUID，恢复全部船体后才重新绑定。已完成的对接按 `DockingJoints` 恢复，读档不会再次执行捕获或分离冲量。
 
+- Schema 7 新开生涯设置 `Career.bIndustrial`。旧档缺失标志默认关闭，不补发商品、不改变发射收费。项目记录包含设计键、VAB 配方 JSON、发射区、目标量。唯一地块的 `ProjectStock` 与 `ProjectDemand` 按商品相加必须等于目标量，取消归还原地，生成失败回到备料状态。月球来源数字是库存的子集，不能再加进可用量。订阅 `IndustrialNoticeMask` 默认 7，低三位对应施工、到货和窗口，维生告警常显。
+- `ColonyBodies` 记录工业政策、规模与剩余工期、人口资格及成长、矿藏、在途和结算时刻。读回工业实体建筑按定义恢复工业造价和工期，不改全局模板。活动跨星任务必须能关联原船与相同人数的名册，历史航线凭据允许保留已回收的飞船 ID。等待操作只在当前会话有效。
 - Schema 6 允许一艘主船使用不同端口连接多艘从船。读档拒绝端口复用、循环和多重上级。旧版无法表达这些关系及任务进度，故提升世界格式版本。格式 1–5 沿用沙盒模式，飞船配方仍为格式 1。
 - 任务档写入和读回前核对基地、当次飞行、登船名单及发射场方向。已交回的科研数据允许指向历史飞行。沙盒和生涯均使用同一行星世界。
 

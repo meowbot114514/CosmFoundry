@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
+#include "CosmPlanetRecipe.h"
 #include "CosmPlanetGeography.generated.h"
 
 /**
@@ -39,7 +40,13 @@ public:
 		double InSeaLevelM,
 		double InBaseTemperatureC,
 		bool bInHasOcean,
-		double InOceanFraction);
+		double InOceanFraction,
+		const FCosmPlanetRecipe& InRecipe = FCosmPlanetRecipe(),
+		bool bQuick = false);
+
+	void InitializeForPlanet(const UPlanetDefinition& Planet, bool bQuick = false);
+	bool UsesLayeredTerrain() const { return Recipe.IsLayered(); }
+	int32 PlateIndex(const FVector& LocalUnitDir) const;
 
 	bool IsInitialized() const { return bInitialized; }
 	int32 GetSeed() const { return Seed; }
@@ -54,12 +61,14 @@ public:
 	/** Elevation (m) above the datum sea level. Negative = ocean basin. */
 	double GetElevationMeters(const FVector& LocalUnitDir) const;
 
-	/** Climate at a direction; altitude is the elevation above sea (m). */
+	/** Body-fixed direction, elevation above sea (m). Optional annual
+	 * precipitation index [0,1] before evaporation and humidity bias. */
 	void EvalClimate(
 		const FVector& LocalUnitDir,
 		double AltitudeAboveSeaM,
 		double& OutTempC,
-		double& OutMoisture) const;
+		double& OutMoisture,
+		double* OutRainIndex = nullptr) const;
 
 	bool IsOcean(const FVector& LocalUnitDir) const;
 
@@ -75,6 +84,16 @@ private:
 	};
 
 	TArray<FPlate> Plates;
+	FCosmPlanetRecipe Recipe;
+	struct FRegion
+	{
+		double BaseM = 0.0;
+		double Gap = 0.0;
+		double Continental = 0.0;
+		int32 Nearest = 0;
+	};
+	FRegion RegionAt(const FVector& Up) const;
+	double Sculpt(const FVector& Up, const FRegion& Region) const;
 
 	int32 Seed = 0;
 	int32 PlateCount = 0;
@@ -94,16 +113,15 @@ private:
 	bool bClimateReady = false;
 	TArray<float> ClimateSeaTempC;
 	TArray<float> ClimateMoisture;
-	TArray<float> ClimateWindU;
-	TArray<float> ClimateCurrentU;
-	TArray<float> ClimateCurrentV;
+	TArray<float> ClimateRain;
 
-	void BuildClimateGrid();
+	void BuildClimateGrid(bool bQuick);
 	bool SampleClimateGrid(
 		const FVector& LocalUnitDir,
 		double AltitudeAboveSeaM,
 		double& OutTempC,
-		double& OutMoisture) const;
+		double& OutMoisture,
+		double* OutRainIndex) const;
 
 	/** Raw datum elevation chosen by the ocean-fraction quantile. */
 	double RawSeaLevelM = 0.0;

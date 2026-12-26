@@ -91,6 +91,9 @@ v0.2.0 暂时使用 Development 配置以保留开发版参数 HUD 与材质/光
 # 校验成品包测试清单的匹配和失败处理，无需启动引擎
 .\Scripts\Test\TestPackagedTestInventory.ps1
 
+# 按默认路径核对 Win64 Development 成品。可为整个飞行测试进程留出更多时间，单项超时和清单校验保持不变。
+.\Scripts\Test\RunPackagedChecks.ps1 -PackageArchive .\Saved\Package\Win64-Development -FlightTimeoutSeconds 1800
+
 # 先构建再测试
 .\Scripts\Test\RunTests.ps1 -BuildFirst
 

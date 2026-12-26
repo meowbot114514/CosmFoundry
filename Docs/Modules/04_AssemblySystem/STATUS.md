@@ -1,11 +1,22 @@
 # 04 · Assembly System — 当前进度
 
-> 更新：2026-12-10
+> 更新：2026-12-26
 > 成熟度：Beta  
 > 完成度：82%
 
+## 重点装配与工业发射
+
+新生涯完成本地供货起飞后，B 将连接部件的需求拆成工业部件、精密部件和推进剂。在预览定义变化时刷新清单和设计键，Slate 只读缓存。单件普通成本为向上取整的 2 加两倍干质量（吨），发动机另加 5。发动机按质量消耗 2 或 3 个精密部件，指令舱 2、科学仪器 3、带天线的通用设备 1。推进剂按油箱额定容量折算为吨。实飞货物、航程补给和发运电力在出发时另核对。
+
+SET / UPDATE 使用同一项目身份，按新清单归还多余量。RESTORE 从世界档内嵌的 schema 1 配方还原装配，保留机库撤销路径。装配本身仍走原连接、分级和发射校验。归集库存与普通库存分账，发射准备复用既有预留，生成失败可重试。沙盒和旧生涯不启用新清单。见[游戏基线](../../../Tests/Stage0Baseline.md)的 `ColonyManagementFlow` 和 `IndustrialRollout`。
+
+## 发射场地形检查
+
+VAB 和 Planet Lab 共用 `CosmLaunchFootprint`，使用星球本地单位方向核对中心、环带海拔及高差，正式开局另按真实太阳和生涯区块状态选址。
+
 ## 1. 已完成
 
+- 机库顶部显示满油、Mach 0.30、±2° 扰动下的 CM、CP 和火箭静稳定参考。勾选 CM / CP 可在视口定位两个中心。水平方向不对称或较短的构型只显示参考位置。见[气动设计](../../Design/VESSEL_AERO.md)。
 - 运行时 VAB 编辑图：父子/挂点/变换/stage/对称组。
 - 操作：放置、删除、复制、旋转、对称 1–8、自动分级、手动调级、撤销/重做。
 - 径向放置将方向归一化后再生成各副本，支持三个部件相隔 120°。镜像放置在父件具有非均匀缩放时也会保留子件的原始尺寸。
@@ -38,7 +49,7 @@
 - `CosmDemoOverview` QA 镜头：从 aprons 看机库正面，验证夜间灯光。
 - **VAB 建造与部件显示 P0（2026-12-24）**：新增 `CosmVesselVisuals` 视觉组合层（基础层+程序化细节：贮箱箍、发动机喷管/安装环、指令舱窗/舱门、分离器识别环、整流罩接缝环、伞包带、太阳翼板、电池发光条、机翼条带等；默认角色色板与 `Visual.Tint` 覆盖、pivot 基础变换）；`CosmVesselAssembler::BuildPartVisuals` 对中小型飞行器挂接细节子组件（批量大型保留基础 ISM），`DestroyPartVisualTree` 随分级/重建清理；VAB 预览拆为基础批（旧 10k 单批复用不变）+细节批，新增选中/悬停/对称组高亮与 3D 空闲节点标记，Ghost 改为发光材质并区分 attach/free/invalid 三态；修正屋顶红色障碍灯误放在机库室内上方导致停放飞船被染红的问题（移到屋顶上方）并增加建造台中性主/补光。新增 `CosmFoundry.Part.VisualComposer`，扩展 `CosmFoundry.Vab.LargeCraftPreview` 与 `CosmFoundry.Rendered.VabEditor`（含 Ghost 三态、选中高亮、截图）。设计见 [VAB 建造与部件显示升级](../../Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)，验证见 [P0 验证](../../Verification/VAB_P0_VISUAL_FEEDBACK_2026-12-24.md)。
 
-- **VAB P1 第一批（2026-12-24）**：落地 [ART_DIRECTION](../Design/ART_DIRECTION.md)：`CosmVesselVisuals::GetStyleSpec` 将 9 个 `EStyle` 映射到 `Cosm.Surface.*`/`Cosm.Signal.Emissive` 与 `M_Cosm_*` MaterialId，`GetArtColorToken` 注册制造/信号/自然色板，部件角色色与 VAB 高亮/Ghost 改读 Token；Inspector 新增数值 Transform 面板（craft-local X/Y/Z cm、Pitch/Yaw/Roll deg、精确输入/范围/NaN 校验、单事务 Undo、LINK 开关）；新增 `ECosmVabTransformField` 与 `Set/GetSelectedTransformField`、`ApplySelectedTransformDelta`；`FCosmVabPart` 新增可选 `SymmetryMode` 存档（`sym_mode`，旧档 Radial）并实现 MirrorX/MirrorY/Radial 对称组联动变换（数值 Transform、Gizmo 平移/Yaw、`RotateSelected`、分级、删除）；新增 `CosmFoundry.Vab.TransformPanel` 测试。设计见 [VAB 升级 P1 节](../../Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)，验证见 [P1 验证](../../Verification/VAB_P1_TRANSFORM_ART_2026-12-24.md)。
+- **VAB P1 第一批（2026-12-24）**：落地 [ART_DIRECTION](../../Design/ART_DIRECTION.md)：`CosmVesselVisuals::GetStyleSpec` 将 9 个 `EStyle` 映射到 `Cosm.Surface.*`/`Cosm.Signal.Emissive` 与 `M_Cosm_*` MaterialId，`GetArtColorToken` 注册制造/信号/自然色板，部件角色色与 VAB 高亮/Ghost 改读 Token；Inspector 新增数值 Transform 面板（craft-local X/Y/Z cm、Pitch/Yaw/Roll deg、精确输入/范围/NaN 校验、单事务 Undo、LINK 开关）；新增 `ECosmVabTransformField` 与 `Set/GetSelectedTransformField`、`ApplySelectedTransformDelta`；`FCosmVabPart` 新增可选 `SymmetryMode` 存档（`sym_mode`，旧档 Radial）并实现 MirrorX/MirrorY/Radial 对称组联动变换（数值 Transform、Gizmo 平移/Yaw、`RotateSelected`、分级、删除）；新增 `CosmFoundry.Vab.TransformPanel` 测试。设计见 [VAB 升级 P1 节](../../Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)，验证见 [P1 验证](../../Verification/VAB_P1_TRANSFORM_ART_2026-12-24.md)。
 
 - **稳定性修复与远端进机库锚定（2026-12-24）**：修复 5 个运行问题——① `UpdateAtmosphereForAltitude` 仅在星球/大气/混合高度档位变化（`|ΔH|≥0.02`）时重写 `SkyAtmosphere/SkyLight`，PostProcess 目标相同则跳过，`ACosmosLightingRig` 强度去重并导出 `GetSkyIntensitySetCount()`；② `ACosmDebris` 刚体化（姿态四元数、惯量、冲量/位移）并新增 `UCosmRigidBodyCollisionSubsystem`（post-actor tick 双精度胶囊–胶囊冲量/摩擦/位置分离，船–船/船–残骸/残骸–残骸，0.25 s 出生宽限，唤醒 landed-sleep）；③⑤ VAB 远端进入改用 `VabPinBody/VabSiteBodyFixedM/Rot` body-fixed 锚定、`ACosmPlanetActor::SetVisualRotationFrozen` 冻结视觉自转、`UCosmOriginSubsystem::RebaseWorldToUniverseOrigin` 经引擎 `SetNewWorldOrigin` 整体平移并刷新 SkyLight/SkyAtmosphere 代理；`FinishLaunch` 按当前真实 epoch 的 `BodyNow` 用 `ResolveVabPadAtEpoch` 落台，`ExitVab` 恢复真实姿态并重新锚定保留机库、`SyncNow(false)` 保持发射同帧基线零体相对速度；④ `ACosmPlayerController::InitInputSystem` 移除与玩法键冲突的引擎调试绑定（F2 `viewmode unlit`、F3 lit、F4 lit_detaillighting、F9 `shot showui`），F2 只开可视化 Hub 不再切 unlit 渲染。新增测试：`CosmFoundry.Vessel.DebrisCollisionCapsule`、`CosmFoundry.Flight.DetachedPartRigidBody`、`CosmFoundry.Flight.VabSitePinAndLaunch`、`CosmFoundry.Flight.VabFarEntryAndLaunch`、`CosmFoundry.Flight.Landing.TouchdownTakeoff`、`CosmFoundry.Flight.Landing.GuidedTouchdownTakeoff`、`CosmFoundry.Flight.LightingNoPeriodicReset` 与 `VisualizationWindows` F2 回归；验证见 [稳定性修复验证](../../Verification/STABILITY_VAB_RIGID_DEBRIS_2026-12-24.md)。
 

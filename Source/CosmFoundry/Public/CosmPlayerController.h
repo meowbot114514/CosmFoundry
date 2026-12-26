@@ -318,13 +318,15 @@ public:
 
 	ACosmPlanetActor* GetColonyScreenPlanet() const;
 	ACosmColonyViewPawn* GetColonyViewPawn() const { return ColonyViewPawn; }
+	/** Read-only context for Q. Control stays with the colony camera until CloseColonyScreen. */
+	APawn* GetPreColonyPawn() const { return PreColonyPawn.Get(); }
 	UCosmColonySubsystem* GetColonySubsystem() const;
 
 	/** Dev: kick the possessed vessel onto a clearly hyperbolic trajectory. */
 	UFUNCTION(Exec)
 	void CosmEscape();
 
-	/** Dev: place the vessel at N km with 90% circular horizontal velocity. */
+	/** Dev: positive N starts a 90% circular speed probe at N km; zero starts a retrograde entry at atmosphere top. */
 	UFUNCTION(Exec)
 	void CosmReentryTest(float AltitudeKm);
 

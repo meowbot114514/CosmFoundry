@@ -1,10 +1,13 @@
 # 07 · Flight & Control — 当前进度
 
-> 更新：2026-12-23
+**2026-12-26**　[大气采样](../../Design/AERO_ENVIRONMENT.md)用于上升限流、着陆与落点预测。仪表增加攻角、升阻力和合力矩。沙盒 REENTRY 使用完整大气入口，保留指定高度的控制台探针。
+
+> 更新：2026-12-26
 > 成熟度：Beta  
 
 ## 1. 已完成
 
+- 自动上升在滑行段估算远点时间、在圆化段计算径向推力时均使用相对母星的完整水平速度，计入新发射地点可能带来的侧向运动。
 - 统一飞行数据契约与任务状态机（Phase 0，S18）：`CosmFlightContracts.h` 提供 `FlightStateSnapshot`/`PlanningRequest`/`PlanCandidate`/`PredictionResult`/`ExecutionReport`、参数与坐标系字典、`FCosmTaskStateMachine` 与版本关联校验；`FCosmFlightState.StateVersion`、自动转移/节点燃烧/上升递增；遥测样本追加 `state_version`、summary 写入 `contract_schema`/`model_version`。见 [S18 验证](../../Verification/S18_FLIGHT_CONTRACTS_2026-12-23.md)。
 - 规划器版本绑定与过期计划（Phase 2，S19）：`FCosmTransferCandidate` 携带 `PlanId/PlanVersion/SourceStateVersion/bStale`；状态版本变化或中止后旧候选标 `STALE` 并禁用启动/跃迁；求解失败保留旧候选并标记过期；PLAN 窗口顶部显示 `plan vN` 与 `STALE - REPLAN`。见 [S19 验证](../../Verification/S19_PLAN_VERSIONING_STALE_2026-12-23.md)。
 - Phase 1 可视化收尾（S20）：`UNITS: KM|SI m` 显示偏好持久化（内部仍 SI）；六窗口标题栏有效性/数据年龄徽标；`ORBIT` 高度剖面可拖拽时间游标（过去取遥测环、未来取轨道预测，±300 s）并同步 2D `CURSOR` 与 3D `TIME CURSOR` 标记。见 [S20 验证](../../Verification/S20_PHASE1_UNITS_VALIDITY_CURSOR_2026-12-23.md)。

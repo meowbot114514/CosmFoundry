@@ -6,6 +6,8 @@
 
 #include "CosmContentCatalog.h"
 #include "CosmCareerSubsystem.h"
+#include "CosmInterbodyFlight.h"
+#include "CosmProjectLedger.h"
 #include "CosmMonitorSubsystem.h"
 #include "CosmBuildManager.h"
 #include "CosmColonySubsystem.h"
@@ -507,6 +509,11 @@ bool UCosmSaveSubsystem::BuildSave(
 	Save->Header.ScaleProfile = CosmWorldScale::GetActiveProfile().Id;
 	Save->Objectives = World->GetSubsystem<UCosmMonitorSubsystem>()->Runtime.Snapshot(Save->Header.UniverseTimeSec);
 	Save->Career = GameInstance->GetSubsystem<UCosmCareerSubsystem>()->GetState();
+	if (const auto* Lines = World->GetSubsystem<UCosmInterbodySubsystem>())
+	{
+		Save->Transport = Lines->GetState();
+		if (!UCosmInterbodySubsystem::Validate(Save->Transport, OutError)) { return false; }
+	}
 	if (!UCosmCareerSubsystem::Validate(Save->Career, OutError))
 	{
 		return false;
@@ -678,7 +685,8 @@ bool UCosmSaveSubsystem::BuildSave(
 		}
 	}
 
-	if (!Save->ValidateBaseAndCrew(OutError)) { return false; }
+	if (!Save->ValidateBaseAndCrew(OutError) || !FCosmProjectLedger::Validate(Save->ColonyBodies, Save->Career.Project.Id,
+		Save->Career.Project.Pad, Save->Career.Project.Required, OutError)) { return false; }
 	OutSave = Save;
 	return true;
 }
@@ -1046,6 +1054,18 @@ bool UCosmSaveSubsystem::ApplySave(
 		Entry.Actor->SetActorTickEnabled(false);
 		Spawned.Add(Entry.Actor);
 	}
+	TSet<FGuid> IndustrialSites;
+	for (const auto& Body : Save.ColonyBodies)
+	{
+		for (const auto& Pair : Body.Tiles)
+		{
+			if (Body.Colonies.ContainsByPredicate([&Pair](const auto& Settlement)
+				{ return Settlement.bIndustrialEconomy && Settlement.ColonyId == Pair.Value.ColonyId; }))
+			{
+				IndustrialSites.Append(Pair.Value.Buildings);
+			}
+		}
+	}
 	for (FBuildingRestore& Entry : BuildingStates)
 	{
 		Entry.Actor = World->SpawnActor<ACosmConstructionSite>();
@@ -1056,6 +1076,13 @@ bool UCosmSaveSubsystem::ApplySave(
 			return false;
 		}
 		Entry.Actor->SetActorHiddenInGame(true);
+		if (IndustrialSites.Contains(Entry.Record->PersistentId))
+		{
+			Entry.Definition = DuplicateObject<UBuildingDefinition>(Entry.Definition, Entry.Actor);
+			double Duration = 0.;
+			Entry.Definition->BuildCost = UCosmColonySubsystem::IndustryCost(*Entry.Definition, 0, Duration);
+			Entry.Definition->BuildTimeSec = Duration;
+		}
 		Entry.Actor->InitFromDefinition(Entry.Definition, false);
 		Entry.Actor->SetActorEnableCollision(false);
 		Spawned.Add(Entry.Actor);
@@ -1257,6 +1284,14 @@ bool UCosmSaveSubsystem::ApplySave(
 			Colony->RegisterBuilding(*Entry.Actor, Colony->GetBodyName(Planet));
 		}
 	}
+	if (auto* Lines = World->GetSubsystem<UCosmInterbodySubsystem>())
+	{
+		if (!Lines->Restore(Save.Transport, OutError)) { return false; }
+		for (const auto& Pair : RestoredVessels)
+		{
+			if (Pair.Value) { CosmInterbodyFlight::RestorePayload(*Pair.Value); }
+		}
+	}
 	GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>()->Restore(Save.Career);
 	if (auto* Pilot = Cast<ACosmPlayerController>(PlayerController))
 	{
@@ -1300,6 +1335,9 @@ bool UCosmSaveSubsystem::LoadSlot(
 	}
 	if (!UCosmSaveGame::ValidateHeader(Save->Header, OutError)
 		|| !UCosmCareerSubsystem::Validate(Save->Career, OutError)
+		|| !UCosmInterbodySubsystem::Validate(Save->Transport, OutError)
+		|| !FCosmProjectLedger::Validate(Save->ColonyBodies, Save->Career.Project.Id, Save->Career.Project.Pad,
+			Save->Career.Project.Required, OutError)
 		|| !Save->ValidateBaseAndCrew(OutError))
 	{
 		LastError = OutError;

@@ -19,7 +19,7 @@
 namespace
 {
 	constexpr uint32 HexFormatVersion = 6;
-	constexpr uint32 SurfaceShadingVersion = 6;
+	constexpr uint32 SurfaceShadingVersion = 7;
 
 	FString SanitizeAssetName(const FString& Name)
 	{
@@ -62,11 +62,11 @@ namespace
 		// whole parameter set participates in the bake hash. Tuning a planet
 		// JSON then automatically invalidates an old shell instead of loading
 		// geometry from a different world.
-		FString ProfileKey;
+		FString ProfileKey = Planet.Recipe.CacheKey();
 		const FCosmPlanetSurfaceProfile& Profile = Planet.SurfaceProfile;
 		if (Profile.bEnabled)
 		{
-			ProfileKey = FString::Printf(
+			ProfileKey += FString::Printf(
 				TEXT("|profile=%s|relief=%.3f|seaSphere=%d|layers=%d"),
 				*Profile.StyleId.ToString(), Profile.ReliefMeters,
 				Profile.bUseOceanSphere ? 1 : 0, Profile.Layers.Num());

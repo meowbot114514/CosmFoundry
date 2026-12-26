@@ -1,5 +1,7 @@
 #include "CosmVabSubsystem.h"
+#include "CosmLaunchFootprint.h"
 #include "CosmCareerSubsystem.h"
+#include "CosmProjectLedger.h"
 
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmContentCatalog.h"
@@ -1102,43 +1104,10 @@ bool UCosmVabSubsystem::FindSunlitEquatorSite(
 		FMath::Atan2(EquatorDir.Y, EquatorDir.X));
 
 	const double SeaLevelM = Definition->SeaLevelMeters;
-	auto MatchesSite = [&](const FVector& Dir, double MaxHeightAboveSeaM,
-		double& OutHeightM)
+	auto MatchesSite = [&](const FVector& Dir, double MaxHeightAboveSeaM, double& OutHeightM)
 	{
-		OutHeightM = Planet->GetHeightAtDirMeters(Dir);
-		if (Definition->bHasOcean && OutHeightM < SeaLevelM + 25.0)
-		{
-			return false;
-		}
-		if (OutHeightM > SeaLevelM + MaxHeightAboveSeaM)
-		{
-			return false;
-		}
-		// Reject a footprint whose surrounding ring drops into water or climbs
-		// a steep slope. ~500 m radius on a 2,000 km world.
-		const FVector Ref = FMath::Abs(Dir.Z) > 0.9
-			? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
-		const FVector T1 = FVector::CrossProduct(Dir, Ref).GetSafeNormal();
-		const FVector T2 = FVector::CrossProduct(Dir, T1).GetSafeNormal();
-		constexpr double RingRad = 0.00025;
-		double MinH = OutHeightM;
-		double MaxH = OutHeightM;
-		for (int32 Ring = 0; Ring < 8; ++Ring)
-		{
-			const double Angle = 2.0 * UE_DOUBLE_PI
-				* static_cast<double>(Ring) / 8.0;
-			const FVector Sample = (Dir
-				+ T1 * (FMath::Cos(Angle) * RingRad)
-				+ T2 * (FMath::Sin(Angle) * RingRad)).GetSafeNormal();
-			const double H = Planet->GetHeightAtDirMeters(Sample);
-			MinH = FMath::Min(MinH, H);
-			MaxH = FMath::Max(MaxH, H);
-		}
-		if (Definition->bHasOcean && MinH < SeaLevelM + 5.0)
-		{
-			return false;
-		}
-		return MaxH - MinH < 350.0;
+		return Planet->GetSampler()
+			&& CosmLaunchFootprint(*Definition, *Planet->GetSampler(), Dir, MaxHeightAboveSeaM, OutHeightM);
 	};
 
 	// Search for the best day-side equatorial site, not merely the first land
@@ -4465,8 +4434,18 @@ void UCosmVabSubsystem::RecomputeStats()
 
 	UVesselDefinition* Def = BuildDefinition(this);
 	PreviewDefinition = Def;
+	PreviewCost.Reset();
+	PreviewDesign.Reset();
+	const auto* Game = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	const auto* Career = Game ? Game->GetSubsystem<UCosmCareerSubsystem>() : nullptr;
+	if (Def && Career && Career->HasIndustrialLaunch())
+	{
+		PreviewCost = UCosmCareerSubsystem::ManufacturingCost(*Def);
+		PreviewDesign = UCosmCareerSubsystem::DesignKey(*Def);
+	}
 	Stats = Def ? CosmVesselAssembler::ComputeStats(*Def, 0)
 		: FCosmVesselStats();
+	AeroPreview = Def ? CosmVesselAero::Preview(*Def) : FCosmStaticStability();
 
 	const int32 StageCount = FMath::Max(
 		Stats.StageCount, ConnectedPartCount > 0 ? MaxStage + 1 : 0);
@@ -4624,6 +4603,19 @@ void UCosmVabSubsystem::ApplyCraftToVessel()
 	}
 }
 
+bool UCosmVabSubsystem::ProjectAeroMarker(bool bPressure, FVector2D& UV) const
+{
+	if (!PC || !Hangar || !Hangar->GetCraftRoot() || ConnectedPartCount <= 0
+		|| (bPressure && !AeroPreview.bHasPressure)) { return false; }
+	const FVector LocalM = bPressure ? AeroPreview.PressureM : AeroPreview.CenterM;
+	const FVector WorldCm = Hangar->GetCraftRoot()->GetComponentTransform().TransformPosition(LocalM * 100.0);
+	int32 W = 0, H = 0;
+	PC->GetViewportSize(W, H);
+	if (W <= 0 || H <= 0 || !PC->ProjectWorldLocationToScreen(WorldCm, UV)) { return false; }
+	UV /= FVector2D(W, H);
+	return true;
+}
+
 FString UCosmVabSubsystem::GetSummary() const
 {
 	if (Parts.Num() == 0)
@@ -4779,6 +4771,26 @@ FString UCosmVabSubsystem::CraftFilePath() const
 void UCosmVabSubsystem::SaveCraft()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SaveCraft"), TEXT("VAB"));
+	FString Json;
+	if (!EncodeCraft(Json))
+	{
+		Notify(TEXT("Failed to serialize craft."), true);
+		return;
+	}
+	const FString Path = CraftFilePath();
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
+	if (FFileHelper::SaveStringToFile(Json, *Path))
+	{
+		Notify(FString::Printf(TEXT("Saved %s"), *Path));
+	}
+	else
+	{
+		Notify(TEXT("Failed to write craft file."), true);
+	}
+}
+
+bool UCosmVabSubsystem::EncodeCraft(FString& Json) const
+{
 	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetStringField(TEXT("format"), TEXT("cosmfoundry.vab.craft"));
 	Root->SetNumberField(TEXT("schema"), 1);
@@ -4836,24 +4848,8 @@ void UCosmVabSubsystem::SaveCraft()
 	}
 	Root->SetArrayField(TEXT("parts"), PartArray);
 
-	FString Json;
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
-	if (!FJsonSerializer::Serialize(Root.ToSharedRef(), Writer))
-	{
-		Notify(TEXT("Failed to serialize craft."), true);
-		return;
-	}
-
-	const FString Path = CraftFilePath();
-	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
-	if (FFileHelper::SaveStringToFile(Json, *Path))
-	{
-		Notify(FString::Printf(TEXT("Saved %s"), *Path));
-	}
-	else
-	{
-		Notify(TEXT("Failed to write craft file."), true);
-	}
+	return FJsonSerializer::Serialize(Root.ToSharedRef(), Writer);
 }
 
 void UCosmVabSubsystem::LoadCraft()
@@ -4883,6 +4879,11 @@ bool UCosmVabSubsystem::LoadCraftFile(const FString& Path, bool bUseSavedName)
 		return false;
 	}
 
+	return DecodeCraft(Json, Path, bUseSavedName);
+}
+
+bool UCosmVabSubsystem::DecodeCraft(const FString& Json, const FString& Path, bool bUseSavedName)
+{
 	TSharedPtr<FJsonObject> Root;
 	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
 	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
@@ -5132,7 +5133,39 @@ bool UCosmVabSubsystem::GetLaunchPadPartsStatus(
 	ACosmPlanetActor* Planet = nullptr;
 	FCosmTileId PadTileId;
 	const FVector PadRelM = Origin->ToUniverseM(PadWorldCm) - Info.UniPosM;
-	if (!ResolveLaunchPadDistrict(Colony, HomeBodyHandle, PadRelM, Planet, PadTileId, OutError))
+	const auto* Program = World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>() : nullptr;
+	if (Program && Program->IsIndustrial())
+	{
+		if (Colony && (Planet = Colony->FindPlanet(HomeBodyHandle)))
+		{
+			PadTileId = Program->GetState().Home;
+			if (Program->HasIndustrialLaunch() && PreviewDefinition)
+			{
+				const auto& Costs = PreviewCost;
+				const auto& Project = Program->GetState().Project;
+				const auto* Pad = Colony->GetTileState(Planet, PadTileId.CellIndex);
+				const bool bOwn = Pad && Project.Id.IsValid() && Project.Design == PreviewDesign;
+				OutRequired = Costs.FindRef(TEXT("Parts"));
+				auto Stock = [&](FName Id)
+				{
+					return Colony->GetTileAvailableStock(Colony->GetBodyName(Planet), PadTileId, Id)
+						+ (bOwn ? Pad->ProjectStock.FindRef(Id) : 0.0);
+				};
+				OutAvailable = Stock(TEXT("Parts"));
+				for (const auto& Item : Costs)
+				{
+					if (Stock(Item.Key) + 1.e-7 < Item.Value)
+					{
+						OutError = FString::Printf(TEXT("Short %.2f %s"), Item.Value - Stock(Item.Key), *Item.Key.ToString());
+						return false;
+					}
+				}
+				return true;
+			}
+		}
+		else { OutError = TEXT("Launch district unavailable"); return false; }
+	}
+	else if (!ResolveLaunchPadDistrict(Colony, HomeBodyHandle, PadRelM, Planet, PadTileId, OutError))
 	{
 		return false;
 	}
@@ -5235,6 +5268,7 @@ void UCosmVabSubsystem::FinishLaunch()
 	UCosmColonySubsystem* LaunchColony = nullptr;
 	FName BodyName;
 	FGuid LaunchRequestId;
+	FCosmTileId PadTileId;
 	UCosmCareerSubsystem* Career = World->GetGameInstance()
 		? World->GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>() : nullptr;
 	const bool bProgram = Career && Career->IsEnabled();
@@ -5243,9 +5277,20 @@ void UCosmVabSubsystem::FinishLaunch()
 	{
 		LaunchColony = World->GetSubsystem<UCosmColonySubsystem>();
 		ACosmPlanetActor* Planet = nullptr;
-		FCosmTileId PadTileId;
 		FString ReserveError;
-		if (!ResolveLaunchPadDistrict(LaunchColony, HomeBodyHandle, RelPosM, Planet, PadTileId, ReserveError))
+		// Colony coordinates are body-fixed. Retain the legacy lookup for pre-industrial saves.
+		FVector DistrictDir = RelPosM;
+		if (bProgram && Career->IsIndustrial())
+		{
+			if (const auto* Site = LaunchColony ? LaunchColony->FindPlanet(HomeBodyHandle) : nullptr)
+			{
+				if (const auto* Def = Site->GetPlanetDefinition())
+				{
+					DistrictDir = ACosmPlanetActor::RotationAt(*Def, Info.UniverseTimeSec).UnrotateVector(RelPosM);
+				}
+			}
+		}
+		if (!ResolveLaunchPadDistrict(LaunchColony, HomeBodyHandle, DistrictDir, Planet, PadTileId, ReserveError))
 		{
 			Notify(ReserveError, true);
 			return;
@@ -5266,8 +5311,12 @@ void UCosmVabSubsystem::FinishLaunch()
 		{
 			Manifest.Supplies.Add(TEXT("Parts"), RequiredParts);
 		}
-		if (!LaunchColony->ReserveStock(Planet, PadTileId.CellIndex, LaunchRequestId,
-			TEXT("VabLaunch"), Manifest.Supplies, ReserveError))
+		const bool bReserved = Manifest.ProjectId.IsValid()
+			? FCosmProjectLedger::Rollout(*LaunchColony, BodyName, PadTileId, Manifest.ProjectId,
+				LaunchRequestId, Manifest.Supplies, ReserveError)
+			: LaunchColony->ReserveStock(Planet, PadTileId.CellIndex, LaunchRequestId,
+				TEXT("VabLaunch"), Manifest.Supplies, ReserveError);
+		if (!bReserved)
 		{
 			Notify(ReserveError, true);
 			return;
@@ -5282,7 +5331,7 @@ void UCosmVabSubsystem::FinishLaunch()
 	{
 		if (LaunchColony)
 		{
-			LaunchColony->ReleaseReservation(BodyName, LaunchRequestId);
+			FCosmProjectLedger::Finish(*LaunchColony, BodyName, PadTileId, Manifest.ProjectId, LaunchRequestId, false);
 		}
 		Notify(TEXT("Launch failed: could not create the vessel."), true);
 		return;
@@ -5294,7 +5343,7 @@ void UCosmVabSubsystem::FinishLaunch()
 		FString CommitError;
 		if (!IsValid(NewVessel) || !LaunchColony->CommitReservation(BodyName, LaunchRequestId, CommitError, Manifest.Crew))
 		{
-			LaunchColony->ReleaseReservation(BodyName, LaunchRequestId);
+			FCosmProjectLedger::Finish(*LaunchColony, BodyName, PadTileId, Manifest.ProjectId, LaunchRequestId, false);
 			if (IsValid(NewVessel))
 			{
 				NewVessel->Destroy();
@@ -5302,6 +5351,7 @@ void UCosmVabSubsystem::FinishLaunch()
 			Notify(CommitError.IsEmpty() ? TEXT("Launch failed: could not finish spawning the vessel.") : CommitError, true);
 			return;
 		}
+		FCosmProjectLedger::Finish(*LaunchColony, BodyName, PadTileId, Manifest.ProjectId, LaunchRequestId, true);
 	}
 
 	// FinishSpawning runs BeginPlay in the live world and builds the fresh,

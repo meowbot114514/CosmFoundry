@@ -1,5 +1,7 @@
 # 01 · Core Framework — 测试用例
 
+**2026-12-26**　编辑器 `CosmFoundry.Orbital.AtmosphericLayers` 覆盖海平面、各温度层边界、层顶渐消、冷星球和真空。游戏 `CosmFoundry.Flight.AscentPlanner` 核对实际注册的母星参数。
+
 > 自动化测试命名：`CosmFoundry.<Domain>.<Behavior>`  
 > 当前全量自动化：31 项通过
 

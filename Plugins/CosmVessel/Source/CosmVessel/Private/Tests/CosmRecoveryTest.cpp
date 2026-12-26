@@ -289,6 +289,84 @@ bool FCosmRecoveryCatalogTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmShieldProjectionTest, "CosmFoundry.Vessel.ShieldProjection", RecoveryTestFlags)
+bool FCosmShieldProjectionTest::RunTest(const FString& Parameters)
+{
+	auto* Design = NewObject<UVesselDefinition>();
+	Design->Parts.SetNum(2);
+	Design->Parts[0].Part = CosmPartCatalog::CreatePart(Design, TEXT("pod_mk1"));
+	Design->Parts[1].Part = CosmPartCatalog::CreatePart(Design, TEXT("heat_shield_m"));
+	Design->Parts[0].Links.InstanceId = FGuid::NewGuid();
+	Design->Parts[1].Links.InstanceId = FGuid::NewGuid();
+	Design->Parts[1].Links.ParentId = Design->Parts[0].Links.InstanceId;
+	FCosmAirSample Air;
+	Air.TemperatureK = 250.0;
+	Air.DensityKgM3 = 0.005;
+	auto Pulse = [&](double OffsetM, bool bReversed, double SpentKg, const FVector& Velocity)
+	{
+		Design->Parts[1].RelTransform = FTransform(bReversed ? FQuat(FVector::RightVector, UE_DOUBLE_PI) : FQuat::Identity,
+			FVector(100.0 * OffsetM, 0.0, -110.0));
+		TArray<FCosmAeroPart> Geometry;
+		CosmVesselAero::BuildParts(*Design, 0, Geometry);
+		const auto Graph = CosmStructure::BuildGraph(*Design);
+		FCosmVesselThermal Model;
+		Model.Configure(*Design, Geometry, {}, 300.0, SpentKg);
+		for (int32 I = 0; I < 100; ++I) { Model.Step(Geometry, Graph, Air, Velocity, 0.1); }
+		return Model;
+	};
+	const FVector Velocity(0, 0, -4000.0);
+	const auto Protected = Pulse(0.0, false, 0.0, Velocity);
+	const auto Exposed = Pulse(3.0, false, 0.0, Velocity);
+	const auto Backwards = Pulse(0.0, true, 0.0, Velocity);
+	const auto Spent = Pulse(0.0, false, 350.0, Velocity);
+	const auto Trailing = Pulse(0.0, false, 0.0, -Velocity);
+	TestTrue(TEXT("Aligned hot face intercepts the pulse"), Protected.TotalLossKg > 0.0
+		&& Protected.TemperatureK(1) > Protected.TemperatureK(0));
+	TestTrue(TEXT("Offset shield leaves pod exposed"), Exposed.TemperatureK(0) > Protected.TemperatureK(0) + 100.0);
+	TestTrue(TEXT("Backwards installation cannot ablate or insulate"), Backwards.TotalLossKg == 0.0
+		&& Backwards.TemperatureK(0) > Protected.TemperatureK(0) + 100.0);
+	TestTrue(TEXT("Spent shield loses protection without negative mass"), Spent.TotalLossKg == 350.0
+		&& Spent.AblatorFraction() == 0.0 && Spent.TemperatureK(0) > Protected.TemperatureK(0) + 100.0);
+	TestTrue(TEXT("A trailing disk cannot protect the leading pod"), Trailing.TotalLossKg == 0.0
+		&& Trailing.TemperatureK(0) > Protected.TemperatureK(0) + 100.0);
+
+	TArray<FCosmAeroPart> Geometry;
+	CosmVesselAero::BuildParts(*Design, 0, Geometry);
+	const auto Graph = CosmStructure::BuildGraph(*Design);
+	const double CoatingKg = Geometry[1].DryMassKg * Design->Parts[1].Part->AblatorFraction;
+	auto BurnThrough = [&](TArray<FCosmAeroPart> Order)
+	{
+		FCosmVesselThermal Model;
+		Model.Configure(*Design, Order, {}, 300.0, CoatingKg - 0.2);
+		Model.Step(Order, Graph, Air, Velocity, 1.0);
+		TestEqual(TEXT("Last pulse consumes the rest of the coating"), Model.TotalLossKg, CoatingKg, 1.e-8);
+		return Model.TemperatureK(0);
+	};
+	const double PodFirstK = BurnThrough(Geometry);
+	auto ShieldFirst = Geometry;
+	ShieldFirst.Swap(0, 1);
+	TestEqual(TEXT("Burn-through temperature is independent of mount order"), BurnThrough(ShieldFirst), PodFirstK, 1.e-8);
+
+	auto Cooling = Protected;
+	Cooling.Step(Geometry, Graph, FCosmAirSample(), Velocity, 1.0 / 120.0);
+	TestEqual(TEXT("No stale heat flux after leaving the atmosphere"), Cooling.PeakFluxWm2, 0.0);
+	TestTrue(TEXT("Hot shield radiates in vacuum"), Cooling.HottestShieldK < Protected.HottestShieldK);
+	const double RemainingK = Cooling.HottestShieldK;
+	Cooling.Step(Geometry, Graph, Air, FVector::ZeroVector, 10.0);
+	TestTrue(TEXT("A stationary shield still cools"), Cooling.HottestShieldK < RemainingK && Cooling.PeakFluxWm2 == 0.0);
+	TestEqual(TEXT("Passive intervals do not consume ablator"), Cooling.TotalLossKg, Protected.TotalLossKg);
+
+	FCosmVesselSystemsState Background;
+	Background.ThermalParts = Protected.Parts();
+	Background.AblatedMassKg = Protected.TotalLossKg;
+	FCosmVesselThermal::Coast(Background, *Design, 0, 600.0);
+	TestTrue(TEXT("Background thermal state remains valid"), Background.IsValid());
+	TestTrue(TEXT("Background coast loses heat without mass loss"),
+		Background.ThermalParts[1].TemperatureK < Protected.HottestShieldK
+			&& Background.ThermalParts[1].AblatedKg == Protected.TotalLossKg);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmRecoveryVesselTest,
 	"CosmFoundry.Vessel.RecoveryCache",
@@ -382,6 +460,29 @@ bool FCosmRecoveryVesselTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Restoring keeps the ablated shield mass"), Restored->GetAblatedMassKg() > 0.0);
 	TestTrue(TEXT("Restored coverage reflects the burned shield"),
 		Restored->GetHeatShieldCoverage() < CoverageBefore);
+
+	TestEqual(TEXT("Ablation is restored exactly once"), Restored->GetWetMassKg(), Vessel->GetWetMassKg(), 1.e-6);
+	const auto& Masses = Restored->GetPartMassStates();
+	double TotalKg = 0.0;
+	for (const auto& M : Masses) { TotalKg += M.MassKg; }
+	TestEqual(TEXT("Part masses sum to live wet mass"), TotalKg, Restored->GetWetMassKg(), 1.e-6);
+	auto Warm = Restored->CaptureSystemsState();
+	if (!TestEqual(TEXT("One thermal record per mounted part"), Warm.ThermalParts.Num(), 6)) { return false; }
+	Warm.ThermalParts[2].TemperatureK = 1400.0;
+	Warm.ThermalParts[4].TemperatureK = 880.0;
+	Warm.ThermalParts.Swap(2, 4);
+	Restored->RestoreSystemsState(Warm);
+	TestEqual(TEXT("Alarm uses highest fraction, not highest K"), Restored->HeatTempK, 880.0);
+	TestEqual(TEXT("Chute limit accompanies its own temperature"), Restored->GetHullMaxTemperatureK(), 900.0);
+	TestEqual(TEXT("Hot shield follows mount GUID"), Restored->GetThermal().TemperatureK(2), 1400.0);
+	TestEqual(TEXT("Restore is idempotent"), Restored->GetWetMassKg(), Vessel->GetWetMassKg(), 1.e-6);
+	Warm.ThermalParts[4].AblatedKg = -2.0;
+	TestFalse(TEXT("Negative ablation rejected"), Warm.IsValid());
+	const double Cooled = FCosmVesselThermal::CoastK(1400, 26000, 0.82, 14400);
+	const double Half = FCosmVesselThermal::CoastK(1400, 26000, 0.82, 7200);
+	TestTrue(TEXT("Orbit cools below the old artificial floor"), Cooled < 300.0 && Cooled > 3.0);
+	TestEqual(TEXT("Time warp coast does not depend on step partition"),
+		FCosmVesselThermal::CoastK(Half, 26000, 0.82, 7200), Cooled, 1.e-6);
 
 	// A craft without a canopy has no recovery authority at all.
 	AVessel* Bare = World->SpawnActor<AVessel>();

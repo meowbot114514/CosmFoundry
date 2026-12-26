@@ -136,6 +136,36 @@ void UCosmDevCommands::CosmReentryTest(float AltitudeKm)
 	}
 	const FVector Rel = Vessel->GetUniversePosMeters() - Info.UniPosM;
 	const FVector Dir = Rel.GetSafeNormal();
+	if (AltitudeKm <= 0.0f)
+	{
+		if (Info.AtmosphereTopM <= 0.0 || Dir.IsNearlyZero())
+		{
+			CosmShowMessage(TEXT("Standard entry requires an atmosphere"), FColor::Orange);
+			return;
+		}
+		// Descending branch of a 200 x 35 km ellipse on Foundry-1. The actual
+		// body parameters set the equivalent entry speed on other planets.
+		const double EntryM = Info.SurfaceRadiusM + Info.AtmosphereTopM;
+		const double ApoM = Info.SurfaceRadiusM + 2.0 * Info.AtmosphereTopM;
+		const double PeriM = Info.SurfaceRadiusM + 0.35 * Info.AtmosphereTopM;
+		const double A = 0.5 * (ApoM + PeriM);
+		const double HorizontalMps = FMath::Sqrt(Info.GM * ApoM * PeriM / A) / EntryM;
+		const double DownMps = FMath::Sqrt(FMath::Max(0.0, Info.GM * (2.0 / EntryM - 1.0 / A)
+			- FMath::Square(HorizontalMps)));
+		FVector East = FVector::CrossProduct(Vessel->GetBodyAngularVelocityRadPerSec(), Dir);
+		if (!East.Normalize(1.e-24))
+		{
+			East = FVector::CrossProduct(FMath::Abs(Dir.Z) > 0.95 ? FVector::ForwardVector : FVector::UpVector, Dir).GetSafeNormal();
+		}
+		const FVector EntryVel = East * HorizontalMps - Dir * DownMps;
+		Vessel->CutThrottle();
+		Vessel->SetActorRotation(FRotationMatrix::MakeFromZX(-EntryVel.GetSafeNormal(), Dir).ToQuat());
+		Vessel->SetBodyRelativeState(Soi, Dir * EntryM, EntryVel);
+		Vessel->SetSasMode(int32(ECosmVesselSasMode::Retrograde));
+		CosmShowMessage(FString::Printf(TEXT("RET entry  %.0f km  %.0f m/s  Pe %.0f km"),
+			Info.AtmosphereTopM * 0.001, EntryVel.Size(), (PeriM - Info.SurfaceRadiusM) * 0.001), FColor::Cyan);
+		return;
+	}
 	const double R = Info.SurfaceRadiusM + FMath::Max(AltitudeKm, 0.5f) * 1000.0;
 	const FVector Pos = Info.UniPosM + Dir * R;
 	FVector Tangent = FVector::CrossProduct(Dir, FVector(0.0, 0.0, 1.0));

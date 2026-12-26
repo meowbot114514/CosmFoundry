@@ -11,6 +11,9 @@ ADR 记录“为什么这样设计”，以及被否决的替代方案。编号�
 | 0003 | [共享世界 EVA 使用独立角色和 PQS](0003-shared-world-eva.md) | Accepted |
 | 0004 | [殖民地区块使用测地六边形网格](0004-colony-hex-districts.md) | Proposed |
 | 0005 | [飞行助手按船执行和恢复任务](0005-flight-assistant.md) | Accepted |
+| 0006 | [星球表面采样与调参草稿](0006-planet-lab.md) | Accepted |
+| 0007 | [统一空气采样与热状态归属](0007-air-sampling.md) | Accepted |
+| 0008 | [殖民地工业经济的状态归属、时间与运输](0008-colony-industrial-economy.md) | Accepted |
 
 ## 模板
 

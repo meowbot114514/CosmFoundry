@@ -27,6 +27,37 @@ bool CosmPlanetVisual::UsesPqsWater(const UPlanetDefinition& Planet)
 
 namespace
 {
+	// Keep the data-driven precedence of SelectBiome. The first matching
+	// window dominates away from its edge. Across an ecotone pass the
+	// remaining weight to subsequent windows without per-sample allocations.
+	FLinearColor BlendLand(const UPlanetDefinition& Planet, double TempC, double Moisture,
+		double HeightM, const FLinearColor& Fallback)
+	{
+		FLinearColor Result = FLinearColor::Transparent;
+		float Remaining = 1.f;
+		for (const UBiomeDefinition* Biome : Planet.Biomes)
+		{
+			if (!Biome) { continue; }
+			const FCosmClimateWindow& W = Biome->ClimateWindow;
+			if (W.AltitudeMaxM < 0.0) { continue; }
+			const double SpanM = W.AltitudeMaxM < 300.0 ? 12.0 : 180.0;
+			const double Height = FMath::SmoothStep(-SpanM, SpanM, HeightM - W.AltitudeMinM)
+				* FMath::SmoothStep(-SpanM, SpanM, W.AltitudeMaxM - HeightM);
+			const double Warm = FMath::SmoothStep(-2.0, 2.0, TempC - W.TempMinC)
+				* FMath::SmoothStep(-2.0, 2.0, W.TempMaxC - TempC);
+			if (Height * Warm == 0.0) { continue; }
+			const double Wet = (W.MoistureMin <= 0.0 ? 1.0 :
+				FMath::SmoothStep(-0.09, 0.09, Moisture - W.MoistureMin))
+				* (W.MoistureMax >= 1.0 ? 1.0 :
+				FMath::SmoothStep(-0.09, 0.09, W.MoistureMax - Moisture));
+			const float Weight = Remaining * float(Height * Warm * Wet);
+			Result += Biome->TerrainTint * Weight;
+			Remaining -= Weight;
+			if (Remaining < 0.0001f) { break; }
+		}
+		return Result + Fallback * Remaining;
+	}
+
 	UMaterialInterface* LoadCached(const TCHAR* Path, TWeakObjectPtr<UMaterialInterface>& Cache)
 	{
 		if (Cache.IsValid())
@@ -82,6 +113,15 @@ CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
 	const UCosmPlanetGeography* Geography)
 {
 	FCosmSurfaceColor Result;
+	const auto& R = Planet.Recipe;
+	auto Shift = [](FLinearColor Color, double Hue)
+	{
+		if (Hue == 0.0) { return Color; }
+		FLinearColor HSV = Color.LinearRGBToHSV();
+		HSV.R = FMath::Fmod(HSV.R + float(Hue) + 360.f, 360.f);
+		return HSV.HSVToLinearRGB();
+	};
+	const FLinearColor Ice = Planet.SnowColor * FLinearColor(1.f + 0.25f * R.SnowTint, 1.f, 1.f - 0.25f * R.SnowTint);
 
 	if (Planet.bHasOcean && AltitudeAboveSeaM < 0.0)
 	{
@@ -95,6 +135,7 @@ CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
 			Ocean = FMath::Lerp(Ocean, FLinearColor(0.035f, 0.22f, 0.36f, 1.0f), ShelfT * 0.65f);
 		}
 
+		Ocean = Shift(Ocean, R.SeaHue);
 		// Frozen seas / polar ocean ice.
 		double OceanTempC = 0.0;
 		double OceanMoisture = 0.0;
@@ -109,10 +150,13 @@ CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
 		if (OceanTempC < -2.0)
 		{
 			const double IceT = FMath::Clamp((-2.0 - OceanTempC) / 12.0, 0.0, 1.0);
-			Ocean = FMath::Lerp(Ocean, Planet.SnowColor, 0.55f + 0.35f * IceT);
+			const float Cover = R.IsLayered() ? 0.94f * FMath::SmoothStep(0.f, 1.f, float(IceT))
+				: 0.55f + 0.35f * float(IceT);
+			Ocean = FMath::Lerp(Ocean, Ice, Cover);
 		}
 
-		Result.Color = Ocean;
+		Result.Color = Ocean * float(R.Albedo);
+		Result.Color.A = 1.f;
 		Result.bWater = true;
 		Result.WaterWeight = 1.0f;
 		return Result;
@@ -155,7 +199,8 @@ CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
 		const bool Moon = Planet.SurfaceProfile.StyleId == TEXT("regolith");
 		if (Moon || Planet.SurfaceProfile.StyleId == TEXT("earthlike"))
 		{
-			const FVector P = UnitDir * Planet.RadiusMeters;
+			const double Phase = R.IsLayered() ? (R.Resolve(R.TintSeed) % 10007) * 13.0 : 0.0;
+			const FVector P = UnitDir * Planet.RadiusMeters + FVector(Phase, -Phase, Phase);
 			const float Macro = FMath::PerlinNoise3D(P / 3400.0);
 			const float Grain = FMath::PerlinNoise3D(P / 85.0);
 			const float Cliff = FMath::SmoothStep(0.010f, 0.110f, float(Slope));
@@ -165,25 +210,62 @@ CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
 				// crater rims; low-angle crater walls catch the bright tint.
 				const float Rim = FMath::SmoothStep(-480.f, 520.f, float(AltitudeAboveSeaM) + 250.f * Macro);
 				const float Exposed = FMath::Max(Rim, Cliff);
-				Color *= FMath::Lerp(FLinearColor(0.76f,0.83f,1.f), FLinearColor(1.34f,1.22f,1.04f), Exposed);
-				Color *= 1.f + 0.24f * Macro + 0.14f * Grain;
+				Color *= FMath::Lerp(FLinearColor(0.79f,0.85f,1.f), FLinearColor(1.24f,1.13f,0.98f), Exposed);
+				Color *= 1.f + float(R.TintStrength) * (0.22f * Macro + 0.13f * Grain);
+				if (R.IsMoon())
+				{
+					const float Facing = FMath::SmoothStep(0.001f, 0.026f, float(Slope));
+					const float Basalt = float(R.MareWeight(UnitDir));
+					Color *= float(1.0 - R.MareTint * Basalt);
+					Color = FMath::Lerp(Color, FLinearColor(0.65f, 0.61f, 0.56f), 0.43f * Facing * (1.f - Basalt));
+				}
 				Rock = 1.f;
 				Snow = 0.f;
 			}
 			else
 			{
-				const float Coast = 1.f - FMath::SmoothStep(12.f, 230.f, float(AltitudeAboveSeaM));
+				if (R.IsLayered() && Geography)
+				{
+					double TempC, Moisture;
+					Geography->EvalClimate(UnitDir, AltitudeAboveSeaM, TempC, Moisture);
+					// The same windows as the colony, survey and Lab. Small
+					// variations affect coverage alone, never climate or relief.
+					Color = BlendLand(Planet, TempC, Moisture, AltitudeAboveSeaM, Color);
+					const float Warm = FMath::SmoothStep(-5.f, 10.f, float(TempC));
+					const float Wetness = FMath::SmoothStep(0.24f, 0.72f, float(Moisture));
+					const float Vegetated = FMath::SmoothStep(0.0f, 0.065f, Color.G - Color.R);
+					const float Canopy = FMath::Clamp(float(R.Vegetation)
+						* (0.62f + 0.28f * Macro + 0.16f * Grain), 0.f, 1.f);
+					const FLinearColor Soil(0.24f, 0.16f, 0.08f);
+					const FLinearColor Plant = FMath::Lerp(Soil, Shift(Color, R.GreenHue),
+						FMath::Min(1.f, 0.37f + Canopy * 1.35f));
+					Color = FMath::Lerp(Color, Plant, Vegetated);
+					Color = FMath::Lerp(Color, FLinearColor(0.66f, 0.385f, 0.138f),
+						Warm * (1.f - Wetness) * float(R.Aridity) * 0.44f);
+					// Local sea-level temperature depresses the snow line
+					// toward the poles. Exposed slopes retain less snow.
+					const double SeaTemp = TempC + AltitudeAboveSeaM * 0.0065;
+					const double Line = Planet.SnowLineMeters + (SeaTemp - 22.0) * 125.0
+						+ 285.0 * (0.5 - Moisture) + 110.0 * Macro + 60.0 * Grain;
+					const double Alpine = FMath::SmoothStep(Line - 530.0, Line + 530.0, AltitudeAboveSeaM);
+					const double Cap = 1.0 - FMath::SmoothStep(-24.0, -10.0, SeaTemp);
+					Snow = float(FMath::Max(Alpine, Cap));
+				}
+				const float Coast = 1.f - FMath::SmoothStep(12.f, R.IsLayered()
+					? FMath::Clamp(float(Planet.BeachHeightMeters), 13.f, 72.f) : 230.f, float(AltitudeAboveSeaM));
 				const float Wet = 1.f - FMath::SmoothStep(0.f, 24.f, float(AltitudeAboveSeaM));
-				const FLinearColor Sand = FMath::Lerp(Planet.BeachColor, FLinearColor(0.26f,0.19f,0.11f), Wet);
-				Color = FMath::Lerp(Color, Sand, 0.58f * Coast * (1.f - Cliff));
+				const FLinearColor Sand = FMath::Lerp(Shift(Planet.BeachColor, R.BeachHue), FLinearColor(0.26f,0.19f,0.11f), Wet);
+				Color = FMath::Lerp(Color, Sand, 0.58f * Coast * (1.f - Cliff) * (1.f - Snow));
 				const float Talus = FMath::SmoothStep(0.002f, 0.046f, float(Slope)) * (1.f - Cliff);
-				const FLinearColor Stone = FMath::Lerp(FLinearColor(0.29f,0.23f,0.16f), Planet.RockColor, Cliff);
+				const FLinearColor Stone = FMath::Lerp(FLinearColor(0.29f,0.23f,0.16f), Shift(Planet.RockColor, R.RockHue), Cliff);
 				const float Exposure = FMath::Clamp(0.46f * Talus + 0.90f * Cliff, 0.f, 1.f);
 				Color = FMath::Lerp(Color, Stone, Exposure);
-				Color *= 1.f + 0.14f * Macro + 0.09f * Grain;
+				Color *= 1.f + float(R.TintStrength) * (0.21f * Macro + 0.13f * Grain);
 				Rock = FMath::Max(Rock, Exposure);
 				Snow *= 1.f - 0.8f * Cliff;
+				if (R.IsLayered()) { Color = FMath::Lerp(Color, Ice, Snow); }
 			}
+			Color *= float(R.Albedo);
 			Color.A = 1.f;
 		}
 		Result.Color = Color;

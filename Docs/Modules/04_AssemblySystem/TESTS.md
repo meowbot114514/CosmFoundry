@@ -2,6 +2,14 @@
 
 > 编辑器测试覆盖装配图、实例拾取与分级。完整鼠标拖放流程见手工用例 ASM-M09 至 ASM-M11。
 
+## 静稳定估计
+
+`CosmFoundry.Vab.TransformPanel` 通过修改根件坐标和撤销操作验证 CM、CP 随构型更新。`CosmFoundry.Vab.LargeCraftPreview` 检查万件估计和悬空部件排除。`CosmFoundry.Rendered.VabEditor` 验证从机库入口到视口投影的标记。人工核对可装四片对称尾翼，勾选 CM / CP，移动到箭头并观察裕度变化。
+
+## 地形和选址回归
+
+用 `./Scripts/Test/RunTests.cmd -Game -TestFilter CosmFoundry.Baseline` 检查发射与殖民建站。选址样本须同时满足地块可建面积与落点坡度约束，世界空间命中点须随天体旋转。另用 `CosmFoundry.Flight.Landing.PadStability` 核对旋转平台。
+
 ## 1. 自动化
 
 | ID | 测试 | 覆盖 | 状态 |

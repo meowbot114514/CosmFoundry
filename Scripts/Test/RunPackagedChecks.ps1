@@ -2,7 +2,9 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$PackageArchive,
-    [string]$BaselineArchive
+    [string]$BaselineArchive,
+    [ValidateRange(1, 2147483)]
+    [int]$FlightTimeoutSeconds = 600
 )
 
 $ErrorActionPreference = "Stop"
@@ -30,9 +32,11 @@ function Invoke-Game($Binary, [string]$Label, [string]$UserDirectory, [string[]]
     $duration = [Diagnostics.Stopwatch]::StartNew()
     $game = Start-Process -FilePath $Binary.FullName -WorkingDirectory $Binary.DirectoryName `
         -ArgumentList $argsForProcess -WindowStyle Hidden -PassThru
-    if (-not $game.WaitForExit(600000)) {
+    # Only the outer process watchdog changes. Each scenario enforces its own deadline.
+    $timeoutSeconds = if ($Label -eq "Flight") { $FlightTimeoutSeconds } else { 600 }
+    if (-not $game.WaitForExit($timeoutSeconds * 1000)) {
         Stop-Process -Id $game.Id
-        throw "$Label did not finish within 600 seconds. See $logPath"
+        throw "$Label did not finish within $timeoutSeconds seconds. See $logPath"
     }
     $duration.Stop()
     if ($game.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $logPath)) {
@@ -111,12 +115,15 @@ function Measure-Rendering($Target, [string]$Label) {
 
 $binary = Get-GameBinary $PackageArchive
 $gameRoot = Split-Path (Split-Path $binary.DirectoryName -Parent) -Parent
-$fixtureDir = Join-Path $gameRoot "Tests/Fixtures/Stage0"
-$null = New-Item -ItemType Directory -Path $fixtureDir -Force
-$fixtureFiles = Get-ChildItem -LiteralPath (Join-Path $repo "Tests/Fixtures/Stage0") -File |
-    Where-Object { $_.Extension -in ".json", ".sav" }
-foreach ($fixture in $fixtureFiles) {
-    Copy-Item -LiteralPath $fixture.FullName -Destination $fixtureDir -Force
+foreach ($group in @("Stage0", "PartPhysics")) {
+    $relativeDir = "Tests/Fixtures/$group"
+    $fixtureDir = Join-Path $gameRoot $relativeDir
+    $null = New-Item -ItemType Directory -Path $fixtureDir -Force
+    $fixtureFiles = Get-ChildItem -LiteralPath (Join-Path $repo $relativeDir) -File |
+        Where-Object { $_.Extension -in ".json", ".sav" }
+    foreach ($fixture in $fixtureFiles) {
+        Copy-Item -LiteralPath $fixture.FullName -Destination $fixtureDir -Force
+    }
 }
 
 $userDir = Join-Path $runRoot "User"

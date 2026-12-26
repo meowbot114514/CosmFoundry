@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "CosmVabGraph.h"
+#include "CosmVesselAero.h"
 #include "CosmOrbitalTypes.h"
 #include "Widgets/SWidget.h"
 #include "CosmVabSubsystem.generated.h"
@@ -193,6 +194,9 @@ public:
 	int32 GetMaxStage() const { return MaxStage; }
 	int32 GetStageCount() const { return StageInfos.Num(); }
 	FString GetSummary() const;
+	const FCosmStaticStability& GetAeroPreview() const { return AeroPreview; }
+	/** Project either marker to normalized viewport coordinates. */
+	bool ProjectAeroMarker(bool bPressure, FVector2D& UV) const;
 	FString GetSelectedText() const;
 	FString GetStageSummary(int32 Stage) const;
 	FString GetValidation() const;
@@ -230,6 +234,9 @@ public:
 	void SetEnforceColonyLaunchParts(bool bEnable) { bEnforceColonyLaunchParts = bEnable; }
 	bool IsEnforceColonyLaunchPartsEnabled() const { return bEnforceColonyLaunchParts; }
 	double ComputeLaunchPartsCost() const;
+	void FundIndustrialProject();
+	bool RestoreIndustrialProject();
+	FString IndustrialBill() const;
 	/** True when the pad district can supply the craft's Parts from unreserved stock. */
 	bool GetLaunchPadPartsStatus(double& OutRequired, double& OutAvailable, FString& OutError) const;
 	bool IsLaunching() const { return bLaunching; }
@@ -338,6 +345,7 @@ private:
 	TArray<TArray<FCosmVabPart>> RedoStack;
 
 	FCosmVesselStats Stats;
+	FCosmStaticStability AeroPreview;
 	TArray<FCosmVabStageInfo> StageInfos;
 	TArray<FString> ValidationErrors;
 	TArray<FString> ValidationWarnings;
@@ -538,6 +546,10 @@ private:
 		ECosmVabSymmetryMode InSymmetryMode = ECosmVabSymmetryMode::Radial);
 	void FinishLaunch();
 	FString CraftFilePath() const;
+	bool EncodeCraft(FString& Json) const;
+	bool DecodeCraft(const FString& Json, const FString& Path, bool bUseSavedName);
+	TMap<FName,double> PreviewCost;
+	FString PreviewDesign;
 	bool LoadCraftFile(const FString& Path, bool bUseSavedName);
 	void DrawVabDebug();
 
