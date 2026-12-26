@@ -49,7 +49,20 @@ void UCosmPlanetShellComponent::BuildShell(
 	Triangles.Reserve(6 * FaceTriCount * 3);
 
 	bool bWeights = false;
-	UMaterialInterface* ShellMaterial = CosmPlanetVisual::ResolveSurfaceMaterial(&Planet, &bWeights);
+	bool bGeometryDetail = false;
+	UMaterialInterface* ShellMaterial = CosmPlanetVisual::ResolveSurfaceMaterial(&Planet, &bWeights, &bGeometryDetail);
+	TArray<FVector2D> DetailPlanar;
+	TArray<FVector2D> DetailHeightMask;
+	TArray<FVector2D> DetailRelief;
+	const bool bMoon = Planet.SurfaceProfile.StyleId == TEXT("regolith");
+	const double SeaLevelM = Planet.SeaLevelMeters;
+	auto AddDetail = [&](const FVector& Dir, double VisualHeightM, bool bWater)
+	{
+		const FVector BodyM = Dir * (RadiusM + VisualHeightM);
+		DetailPlanar.Emplace(BodyM.X, BodyM.Y);
+		DetailHeightMask.Emplace(BodyM.Z, bMoon ? -1.0 : (bWater ? 1.0 : 0.0));
+		DetailRelief.Emplace(0.0, VisualHeightM - SeaLevelM);
+	};
 	const bool bUseSurfaceMap = SurfaceMap
 		&& SurfaceMap->IsReady()
 		&& SurfaceMap->GetFaceResolution() == N;
@@ -77,11 +90,45 @@ void UCosmPlanetShellComponent::BuildShell(
 			Normals.Add(Dir);
 			UVs.Add(FVector2D::ZeroVector);
 			Colors.Add(bWeights ? SurfaceMap->GetHexWeights(Index) : HexColors[Index]);
+			if (bGeometryDetail)
+			{
+				AddDetail(Dir, HexHeights[Index],
+					Planet.bHasOcean && HexHeights[Index] < SeaLevelM);
+			}
 		}
-		Triangles = HexTris;
+		Triangles.Reset();
+		Triangles.Reserve(HexTris.Num() * 2);
+		for (int32 T = 0; T + 2 < HexTris.Num(); T += 3)
+		{
+			int32 A = HexTris[T];
+			int32 B = HexTris[T + 1];
+			int32 C = HexTris[T + 2];
+			if (!Vertices.IsValidIndex(A) || !Vertices.IsValidIndex(B) || !Vertices.IsValidIndex(C))
+			{
+				continue;
+			}
+			// Stock hex triangles are not guaranteed outward-wound; keep the
+			// shell visible and lit with a single-sided PBR master by emitting
+			// both windings (the front face keeps the outward radial normal).
+			const FVector Normal = FVector::CrossProduct(Vertices[B] - Vertices[A], Vertices[C] - Vertices[A]);
+			if (FVector::DotProduct(Normal, Vertices[A]) < 0.0)
+			{
+				Swap(B, C);
+			}
+			Triangles.Add(A);
+			Triangles.Add(B);
+			Triangles.Add(C);
+			if (!ShellMaterial || !ShellMaterial->IsTwoSided())
+			{
+				Triangles.Add(A);
+				Triangles.Add(C);
+				Triangles.Add(B);
+			}
+		}
 
 		ClearAllMeshSections();
-		CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors,
+		CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs,
+			DetailPlanar, DetailHeightMask, DetailRelief, Colors,
 			TArray<FProcMeshTangent>(), false);
 		if (ShellMaterial)
 		{
@@ -136,6 +183,11 @@ void UCosmPlanetShellComponent::BuildShell(
 				Normals.Add(Dir);
 				UVs.Add(FVector2D(U, V));
 				Colors.Add(VertexColor);
+				if (bGeometryDetail)
+				{
+					AddDetail(Dir, RenderHeightM,
+						Planet.bHasOcean && RenderHeightM <= SeaLevelM + 0.5);
+				}
 			}
 		}
 
@@ -168,8 +220,20 @@ void UCosmPlanetShellComponent::BuildShell(
 		}
 	}
 
+	if (ShellMaterial && !ShellMaterial->IsTwoSided())
+	{
+		const int32 FrontCount = Triangles.Num();
+		Triangles.Reserve(FrontCount * 2);
+		for (int32 T = 0; T < FrontCount; T += 3)
+		{
+			Triangles.Add(Triangles[T]);
+			Triangles.Add(Triangles[T + 2]);
+			Triangles.Add(Triangles[T + 1]);
+		}
+	}
 	ClearAllMeshSections();
-	CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors,
+	CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs,
+		DetailPlanar, DetailHeightMask, DetailRelief, Colors,
 		TArray<FProcMeshTangent>(), false);
 
 	if (ShellMaterial)

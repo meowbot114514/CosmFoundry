@@ -271,8 +271,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<ACosmVabPawn> VabPawn;
 
-	TWeakObjectPtr<ADirectionalLight> StarLight;
-	TWeakObjectPtr<ADirectionalLight> StarFillLight;
 	double LastStarLightingTime = -1.0;
 
 	UPROPERTY()

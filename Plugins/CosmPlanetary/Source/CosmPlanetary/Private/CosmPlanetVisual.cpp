@@ -2,9 +2,20 @@
 #include "CosmTerrainSampler.h"
 
 #include "CosmPlanetGeography.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+
+namespace
+{
+	// PBR masters are staged in /Game/Cosm/Materials/Planet; keep the
+	// vertex-colour fallback as the stock path until the lit-terrain exposure
+	// and atmosphere pass is calibrated (set 1 for material experiments).
+	TAutoConsoleVariable<int32> CVarPlanetPbrMaterial(
+		TEXT("cosm.Planet.PbrMaterial"), 0,
+		TEXT("Use /Game/Cosm/Materials/Planet PBR masters when the assets are present (0 = vertex-colour fallback)."));
+}
 
 bool CosmPlanetVisual::UsesPqsWater(const UPlanetDefinition& Planet)
 {
@@ -148,14 +159,15 @@ CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
 			const FVector P = UnitDir * Planet.RadiusMeters;
 			const float Macro = FMath::PerlinNoise3D(P / 3400.0);
 			const float Grain = FMath::PerlinNoise3D(P / 85.0);
-			const float Cliff = FMath::SmoothStep(0.012f, 0.16f, float(Slope));
+			const float Cliff = FMath::SmoothStep(0.010f, 0.110f, float(Slope));
 			if (Moon)
 			{
-				// Cool basalt on the floor, warmer exposed material on the rim.
-				const float Rim = FMath::SmoothStep(-200.f, 950.f, float(AltitudeAboveSeaM) + 250.f * Macro);
+				// Cool basalt on the floor/plains, warm bright exposed rock and
+				// crater rims; low-angle crater walls catch the bright tint.
+				const float Rim = FMath::SmoothStep(-480.f, 520.f, float(AltitudeAboveSeaM) + 250.f * Macro);
 				const float Exposed = FMath::Max(Rim, Cliff);
-				Color *= FMath::Lerp(FLinearColor(0.79f,0.85f,1.f), FLinearColor(1.24f,1.13f,0.98f), Exposed);
-				Color *= 1.f + 0.22f * Macro + 0.13f * Grain;
+				Color *= FMath::Lerp(FLinearColor(0.76f,0.83f,1.f), FLinearColor(1.34f,1.22f,1.04f), Exposed);
+				Color *= 1.f + 0.24f * Macro + 0.14f * Grain;
 				Rock = 1.f;
 				Snow = 0.f;
 			}
@@ -240,9 +252,11 @@ CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
 	return Result;
 }
 
-UMaterialInterface* CosmPlanetVisual::ResolveSurfaceMaterial(const UPlanetDefinition* Planet, bool* OutWeights)
+UMaterialInterface* CosmPlanetVisual::ResolveSurfaceMaterial(
+	const UPlanetDefinition* Planet, bool* OutWeights, bool* OutGeometryDetail)
 {
 	if (OutWeights) { *OutWeights = false; }
+	if (OutGeometryDetail) { *OutGeometryDetail = false; }
 	if (Planet && !Planet->WeightMaterial.IsNull())
 	{
 		if (UMaterialInterface* WeightMat = Planet->WeightMaterial.LoadSynchronous())
@@ -259,6 +273,20 @@ UMaterialInterface* CosmPlanetVisual::ResolveSurfaceMaterial(const UPlanetDefini
 		}
 	}
 
+	// Stock PBR terrain master: vertex colour stays the biome/relief tint and
+	// UV1..UV3 carry body-fixed detail coordinates + relief masks.
+	if (CVarPlanetPbrMaterial.GetValueOnGameThread() != 0)
+	{
+		static TWeakObjectPtr<UMaterialInterface> PbrTerrain;
+		if (UMaterialInterface* Material = LoadCached(
+			TEXT("/Game/Cosm/Materials/Planet/M_Cosm_Terrain_Blend.M_Cosm_Terrain_Blend"),
+			PbrTerrain))
+		{
+			if (OutGeometryDetail) { *OutGeometryDetail = true; }
+			return Material;
+		}
+	}
+
 	// Engine debug material that reads mesh vertex colors (the biome tint).
 	// Much closer to "terrain" than DebugMeshMaterial's white grid.
 	static TWeakObjectPtr<UMaterialInterface> VertexColor;
@@ -270,6 +298,27 @@ UMaterialInterface* CosmPlanetVisual::ResolveSurfaceMaterial(const UPlanetDefini
 
 	static TWeakObjectPtr<UMaterialInterface> Default;
 	return LoadCached(TEXT("/Engine/EngineMaterials/DefaultMaterial.DefaultMaterial"), Default);
+}
+
+UMaterialInterface* CosmPlanetVisual::ResolveOceanMaterial(
+	const UPlanetDefinition* Planet, bool* OutWeights)
+{
+	if (OutWeights) { *OutWeights = false; }
+	if (Planet && (!Planet->WeightMaterial.IsNull() || !Planet->TerrainMaterial.IsNull()))
+	{
+		// Explicit per-planet overrides keep their existing contract.
+		return ResolveSurfaceMaterial(Planet, OutWeights);
+	}
+	if (CVarPlanetPbrMaterial.GetValueOnGameThread() != 0)
+	{
+		static TWeakObjectPtr<UMaterialInterface> PbrOcean;
+		if (UMaterialInterface* Material = LoadCached(
+			TEXT("/Game/Cosm/Materials/Planet/M_Cosm_Ocean.M_Cosm_Ocean"), PbrOcean))
+		{
+			return Material;
+		}
+	}
+	return ResolveSurfaceMaterial(Planet, OutWeights);
 }
 
 UMaterialInterface* CosmPlanetVisual::ResolveUnlitVertexColorMaterial()

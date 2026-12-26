@@ -180,16 +180,18 @@
           "relief": 2600.0,
           "oceanSphere": false,
           "noise": [
-            { "type": "crater", "frequency": 24.0, "amplitude": 0.85, "octaves": 1 },
-            { "type": "fbm", "frequency": 60.0, "amplitude": 0.15, "octaves": 3 }
+            { "type": "lunar_crater", "frequency": 32.0, "amplitude": 0.95, "octaves": 3, "lacunarity": 3.0, "gain": 0.5 },
+            { "type": "fbm", "frequency": 60.0, "amplitude": 0.02, "octaves": 3 }
           ],
           "heightColors": [
-            { "height": -2000, "color": [58, 58, 62] },
-            { "height": -500, "color": [84, 84, 88] },
-            { "height": 0, "color": [104, 104, 108] },
-            { "height": 800, "color": [126, 126, 130] },
-            { "height": 1800, "color": [150, 150, 148] },
-            { "height": 3000, "color": [176, 176, 172] }
+            { "height": -2200, "color": [44, 44, 48] },
+            { "height": -900, "color": [70, 70, 74] },
+            { "height": -350, "color": [86, 86, 90] },
+            { "height": 0, "color": [110, 110, 113] },
+            { "height": 450, "color": [138, 136, 131] },
+            { "height": 900, "color": [176, 172, 162] },
+            { "height": 1600, "color": [214, 210, 200] },
+            { "height": 2600, "color": [232, 228, 218] }
           ]
         },
         "biomes": [

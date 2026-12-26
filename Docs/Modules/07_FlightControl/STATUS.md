@@ -45,6 +45,7 @@
 
 - **系统地图轨道/焦点/操作升级（2026-12-26）**：实际轨道和机动预测轨道统一显示近/远点、逃逸后父天体参考系轨道、下级天体飞掠/捕获/撞击与目标 `CA`/`TCA`；机动节点六向轴改为屏幕固定 56 px 并由 HUD 绘制；可视化窗口共用稳定宿主并原位修改 ZOrder，修复拖拽先跳中心，转移规划器可拖动标题栏；`B` 机库 / `Q` 殖民地 / `M` 地图互斥切换；地图焦点支持飞行器与 `TAB` 循环；地图行星使用真实 `FarShell` 细节预览。见 [设计](../../Design/MAP_ORBIT_AND_PLANET_PRESENTATION.md)、[验证](../../Verification/MAP_ORBIT_UI_2026-12-26.md)。
 - **机动节点中心拖动 T+/T-（2026-12-26）**：地图机动节点中心新增屏幕固定 14 px 圆环（命中 18 px），按住沿所选阶段基础轨道拖动即可连续调整节点时间；`NodeTimeSec` 变化时保留 P/N/R Δv 分量并把后续阶段按同一时间差平移，`T+`/`T-` 仅改时间；松开提交、`Esc` 或关闭地图取消并恢复整条节点链；`CosmMapOrbit::ClosestOrbitOccurrence` 保证跨轨道周期接缝连续，时间夹在 `[Now+5 s, Now+max(1.5×T, 60 s)]`（多阶段还需晚于前一节点 5 s）。见 [验证](../../Verification/MANEUVER_NODE_TIME_DRAG_2026-12-26.md)。
+- **光照环境统一（方案 A，2026-12-26）**：`UCosmosLightingSubsystem` 成为唯一光照写入调度者；`UpdateAtmosphereForAltitude` 仅经纯函数 `CosmLighting::BuildAtmosphereLook` 提交 look，`ACosmosLightingRig::ApplyEnvironment` 统一写灯光/大气/后处理并缓存散射参数；`SkyLight` 保留实时捕获（方案 A）；VAB 通过 `SetVabOverride` 固定曝光 bias 0 并将天光基强度减半，`UCosmVabSubsystem::UpdateStarLighting` 不再旋转太阳/补光或写曝光；`CosmSpaceSky` 共享晨昏/大气可见度阈值。见 [验证](../../Verification/LIGHTING_AND_LUNAR_MORPHOLOGY_2026-12-26.md)。
 
 ## 2. 进行中
 

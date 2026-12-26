@@ -25,7 +25,9 @@
 #include "SCosmLandingControls.h"
 #include "SCosmRendezvousControls.h"
 #include "CosmFlightSurface.h"
+#include "CosmLighting.h"
 #include "CosmosLightingRig.h"
+#include "CosmosLightingSubsystem.h"
 #include "SCosmOrbitOperations.h"
 #include "SCosmSurveyCruise.h"
 #include "SCosmTransferPlanner.h"
@@ -1282,13 +1284,12 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 	}
 	const UPlanetDefinition* Def = Planet->GetPlanetDefinition();
 	if (!Def) { return; }
-	const bool bAir = Def->Atmosphere.bHasAtmosphere;
 
 	// Atmosphere LUT rebuilds and real-time sky capture restarts are not free:
-	// update at ~1 Hz or every 800 m, and even then only touch the sky /
-	// atmosphere render proxies when the blended regime changed by a visible
-	// step. In orbit H is clamped to 1; altitude changes must not keep dirtying
-	// the atmosphere component and produce the 3-frame ambient flicker.
+	// sample at ~1 Hz or every 800 m, and only submit a new look when the
+	// planet/air flag changed or the blended regime moved by a visible step.
+	// In orbit H is clamped to 1; altitude changes must not keep dirtying the
+	// atmosphere component and produce the 3-frame ambient flicker.
 	const double Now = World->GetTimeSeconds();
 	if (LastAtmospherePlanet.Get() == Planet && Now - LastAtmosphereUpdateTime < 1.0
 		&& FMath::Abs(AltitudeM - LastAtmosphereAltitudeM) < 800.0)
@@ -1296,195 +1297,64 @@ void ACosmPlayerController::UpdateAtmosphereForAltitude(
 		return;
 	}
 	const bool bPlanetChanged = LastAtmospherePlanet.Get() != Planet;
-	const bool bAirChanged = bLastAtmosphereAir != bAir;
 	LastAtmospherePlanet = Planet;
 	LastAtmosphereUpdateTime = Now;
 	LastAtmosphereAltitudeM = AltitudeM;
 
-	const double AtmoTopM = FMath::Max(Def->Atmosphere.TopAltitudeMeters, 1000.0);
-	// Airless bodies must not inherit the previous planet's low-altitude exposure.
-	const double H = bAir ? FMath::Clamp(AltitudeM / AtmoTopM, 0.0, 1.0) : 1.0;
-	auto Smooth = [](double A, double B, double X)
-	{
-		const double T = FMath::Clamp((X - A) / FMath::Max(B - A, 1.0e-6), 0.0, 1.0);
-		return T * T * (3.0 - 2.0 * T);
-	};
-	// Three artistic regimes: a blue sky with a warm dust/sunset tint near the
-	// ground, thinner upper air, and a bright, very thin limb at near-orbit
-	// altitude. Keep the ground Rayleigh mostly blue: replacing it with the
-	// warm tint made every ground-to-space view ray mix orange + blue into a
-	// mauve band. A 30% warm add still gives the surface a dusty cast.
-	const double GroundW = 1.0 - Smooth(0.25, 0.55, H);
-	const double OrbitW = Smooth(0.55, 0.92, H);
-	const double UpperW = FMath::Clamp(1.0 - GroundW - OrbitW, 0.0, 1.0);
-	auto Blend = [GroundW, UpperW, OrbitW](double G, double U, double O)
-	{
-		return G * GroundW + U * UpperW + O * OrbitW;
-	};
-
-	// Scattering coefficients are per-km, and the profile colors above are
-	// already large (0.2-0.4). A scale near 1 made the first 30 km optically
-	// opaque: distant terrain and the ocean sphere were washed into the
-	// orange-Mie/blue-Rayleigh mix that reads as purple. Keep the surface
-	// column thin enough to see through while preserving a dense limb.
-	const double RayleighScale = Blend(0.16, 0.32, 0.32);
-	const double MieScale = Blend(0.02, 0.01, 0.005);
-	const double MieAbsorptionScale = Blend(0.005, 0.004, 0.002);
-	const double MultiScattering = Blend(0.90, 1.15, 1.30);
-	const double OtherAbsorptionScale = Blend(0.002, 0.001, 0.0005);
-
-	const FLinearColor Tint = Def->Atmosphere.TintColor;
-	const FLinearColor Blue(0.055f, 0.16f, 0.42f, 1.0f);
-	const float WarmMix = 0.0f;
-	FLinearColor Rayleigh = FMath::Lerp(Blue, Tint, WarmMix);
-	FLinearColor Mie = FMath::Lerp(
-		Blue * 0.10f, Tint * 0.55f, WarmMix);
-	// Only a light neutral blend at the regime seams; heavy desaturation of a
-	// blue+warm mix still reads as lavender.
-	const float MidMix = 1.0f - FMath::Abs(WarmMix * 2.0f - 1.0f);
-	const float RayL = Rayleigh.GetLuminance();
-	const float MieL = Mie.GetLuminance();
-	Rayleigh = FMath::Lerp(Rayleigh, FLinearColor(RayL, RayL, RayL, 1.0f),
-		MidMix * 0.15f);
-	Mie = FMath::Lerp(Mie, FLinearColor(MieL, MieL, MieL, 1.0f),
-		MidMix * 0.15f);
-
-	FLinearColor Albedo = Def->bHasOcean ? Def->OceanColor : Def->RockColor;
+	FCosmAtmosphereLookInput Input;
+	Input.bHasAtmosphere = Def->Atmosphere.bHasAtmosphere;
+	Input.AltitudeM = AltitudeM;
+	Input.AtmosphereTopM = FMath::Max(Def->Atmosphere.TopAltitudeMeters, 1000.0);
+	Input.AtmosphereTint = Def->Atmosphere.TintColor;
+	Input.bHasOcean = Def->bHasOcean;
+	Input.OceanColor = Def->OceanColor;
+	Input.RockColor = Def->RockColor;
 	if (Def->Biomes.Num() > 0)
 	{
-		Albedo = FMath::Lerp(Albedo, Def->Biomes.Last()->TerrainTint, 0.45f);
+		Input.bHasBiomeTint = true;
+		Input.BiomeTint = Def->Biomes.Last()->TerrainTint;
 	}
-	Albedo *= 0.72f;
-	Albedo.A = 1.0f;
-
-	const bool bRegimeChanged = LastAtmosphereH < 0.0
-		|| FMath::Abs(H - LastAtmosphereH) >= 0.02;
-	bool bUpdatedAtmosphere = false;
-	if (bPlanetChanged || bAirChanged || bRegimeChanged)
+	// Night-side exposure uses the local planet->star geometry at the observer.
+	if (Input.bHasAtmosphere && AltitudeM < Input.AtmosphereTopM * 2.0)
 	{
-		LastAtmosphereH = H;
-		bLastAtmosphereAir = bAir;
-		for (TActorIterator<ACosmosLightingRig> It(World); It; ++It)
+		UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+		UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
+		if (Origin && Orbit)
 		{
-			if (!bAir)
+			if (APawn* ControlledPawn = GetPawn())
 			{
-				It->SetSkyIntensity(0.01f);
-				continue;
-			}
-			if (USkyAtmosphereComponent* Atmo = It->GetAtmosphere())
-			{
-				Atmo->SetRayleighScatteringScale(
-					static_cast<float>(RayleighScale));
-				Atmo->SetRayleighScattering(Rayleigh);
-				Atmo->SetRayleighExponentialDistribution(
-					static_cast<float>(Blend(8.0, 8.0, 10.0)));
-				Atmo->SetMieScatteringScale(static_cast<float>(MieScale));
-				Atmo->SetMieScattering(Mie);
-				Atmo->SetMieAbsorptionScale(
-					static_cast<float>(MieAbsorptionScale));
-				Atmo->SetMieAbsorption(Mie * 0.22f);
-				Atmo->SetMieAnisotropy(
-					static_cast<float>(Blend(0.80, 0.68, 0.55)));
-				Atmo->SetMieExponentialDistribution(
-					static_cast<float>(Blend(1.2, 1.2, 1.6)));
-				Atmo->SetMultiScatteringFactor(
-					static_cast<float>(MultiScattering));
-				Atmo->SetOtherAbsorptionScale(
-					static_cast<float>(OtherAbsorptionScale));
-				Atmo->SetGroundAlbedo(Albedo.ToFColor(false));
-				Atmo->SetSkyLuminanceFactor(FLinearColor(
-					static_cast<float>(Blend(0.92, 0.62, 0.36)),
-					static_cast<float>(Blend(0.92, 0.66, 0.42)),
-					static_cast<float>(Blend(0.92, 0.78, 0.62)),
-					1.0f));
-				It->SetSkyIntensity(static_cast<float>(Blend(0.35, 0.16, 0.01)));
-				bUpdatedAtmosphere = true;
-			}
-		}
-	}
-
-	// Extra night-side exposure. The HUD starfield is drawn after tone
-	// mapping, so dimming the 3D scene does not dim the stars; it only makes
-	// the night terrain read as night instead of a dim daytime scene.
-	double NightBias = 0.0;
-	if (bAir && AltitudeM < AtmoTopM * 2.0)
-	{
-		if (UCosmOriginSubsystem* Origin =
-			World->GetSubsystem<UCosmOriginSubsystem>())
-		{
-			if (UCosmOrbitSubsystem* Orbit =
-				World->GetSubsystem<UCosmOrbitSubsystem>())
-			{
-				if (APawn* ControlledPawn = GetPawn())
+				const FVector CamUniM = Origin->ToUniverseM(ControlledPawn->GetActorLocation());
+				const FVector PlanetUniM = Planet->GetUniversePosMeters();
+				FVector StarUniM;
+				if (Orbit->GetBodyPosition(Orbit->GetRootBodyHandle(), StarUniM))
 				{
-					const FVector CamUniM =
-						Origin->ToUniverseM(ControlledPawn->GetActorLocation());
-					const FVector PlanetUniM =
-						Planet->GetUniversePosMeters();
-					FVector StarUniM;
-					if (Orbit->GetBodyPosition(
-						Orbit->GetRootBodyHandle(), StarUniM))
-					{
-						const FVector Up =
-							(CamUniM - PlanetUniM).GetSafeNormal();
-						const FVector ToStar =
-							(StarUniM - PlanetUniM).GetSafeNormal();
-						const double SunElev =
-							FVector::DotProduct(Up, ToStar);
-						const double NightT = FMath::Clamp(
-							(0.05 - SunElev) / 0.20, 0.0, 1.0);
-						NightBias = -2.0 * NightT * (1.0 - Smooth(1.5, 2.0, AltitudeM / AtmoTopM));
-					}
+					const FVector Up = (CamUniM - PlanetUniM).GetSafeNormal();
+					const FVector ToStar = (StarUniM - PlanetUniM).GetSafeNormal();
+					Input.SunElevationSin = FVector::DotProduct(Up, ToStar);
 				}
 			}
 		}
 	}
-
-	const float TargetBias = static_cast<float>(
-		Blend(-2.6, -1.8, -0.95) + NightBias);
-	const float TargetBloom = static_cast<float>(Blend(0.16, 0.09, 0.035));
-	const float TargetSat = static_cast<float>(Blend(1.12, 1.05, 1.02));
-	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	const FCosmAtmosphereLook Look = CosmLighting::BuildAtmosphereLook(Input);
+	const bool bAirChanged = bLastAtmosphereAir != Look.bHasAtmosphere;
+	const bool bRegimeChanged = LastAtmosphereH < 0.0
+		|| FMath::Abs(Look.H - LastAtmosphereH) >= 0.02;
+	if (!bPlanetChanged && !bAirChanged && !bRegimeChanged)
 	{
-		if (!It->ActorHasTag(TEXT("CosmOwned")) || !It->bUnbound)
-		{
-			continue;
-		}
-		FPostProcessSettings& S = It->Settings;
-		// Only write when the target actually differs: assigning the same
-		// FPostProcessSettings every 800 m in orbit still churned the post
-		// process history and combined with the sky-light timeline to produce
-		// a visible periodic brightness dip.
-		const bool bNeedsWrite = !S.bOverride_AutoExposureBias
-			|| !FMath::IsNearlyEqual(S.AutoExposureBias, TargetBias, 0.002f)
-			|| !S.bOverride_BloomIntensity
-			|| !FMath::IsNearlyEqual(S.BloomIntensity, TargetBloom, 0.004f)
-			|| !S.bOverride_ColorSaturation
-			|| !FMath::IsNearlyEqual(static_cast<float>(S.ColorSaturation.X), TargetSat, 0.002f);
-		if (!bNeedsWrite)
-		{
-			continue;
-		}
-		S.bOverride_AutoExposureBias = true;
-		// Exposure is locked (min == max); this altitude-driven bias is the
-		// only adaptation left. Ground is much brighter than orbit under the
-		// same EV, so it gets several stops less exposure.
-		S.AutoExposureBias = TargetBias;
-		S.bOverride_BloomIntensity = true;
-		S.BloomIntensity = TargetBloom;
-		S.bOverride_ColorSaturation = true;
-		S.ColorSaturation = FVector4(TargetSat, TargetSat, TargetSat, 1.0f);
+		return;
 	}
-
-	if (bUpdatedAtmosphere)
+	LastAtmosphereH = Look.H;
+	bLastAtmosphereAir = Look.bHasAtmosphere;
+	if (UCosmosLightingSubsystem* Lighting = World->GetSubsystem<UCosmosLightingSubsystem>())
 	{
-		UE_LOG(LogTemp, Verbose,
-			TEXT("CosmAtmo: alt=%.1f km H=%.2f G=%.2f U=%.2f O=%.2f R=%.2f M=%.2f"),
-			AltitudeM / 1000.0, H, GroundW, UpperW, OrbitW,
-			RayleighScale, MieScale);
+		Lighting->SetAtmosphereLook(Look);
 	}
+	UE_LOG(LogTemp, Verbose,
+		TEXT("CosmAtmo: alt=%.1f km H=%.2f hasAir=%d R=%.2f M=%.2f bias=%.2f sky=%.2f"),
+		AltitudeM / 1000.0, Look.H, Look.bHasAtmosphere ? 1 : 0,
+		Look.RayleighScatteringScale, Look.MieScatteringScale,
+		Look.ExposureBias, Look.SkyLightBaseIntensity);
 }
-
 void ACosmPlayerController::AimAnchoredCameraAt(const FVector& TargetWorld)
 {
 	if (const AVessel* Vessel = Cast<AVessel>(GetPawn()))
@@ -8989,20 +8859,13 @@ void ACosmPlayerController::SetVabMode(bool bEnable)
 		RemoveFlightHud();
 		RemoveVirtualControlPanel();
 		RemoveVirtualLaunchButton();
-		// The space world locks exposure for a black sky; the open hangar
-		// needs a few stops more to read on the surface.
+		// The unified lighting subsystem owns the studio override: fixed
+		// exposure and reduced sky-light spilling into the bay.
 		if (UWorld* World = GetWorld())
 		{
-			for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+			if (UCosmosLightingSubsystem* Lighting = World->GetSubsystem<UCosmosLightingSubsystem>())
 			{
-				if (It->ActorHasTag(TEXT("CosmOwned")) && It->bUnbound)
-				{
-					VabSavedExposureBias = It->Settings.AutoExposureBias;
-					bVabSavedExposure = true;
-					It->Settings.bOverride_AutoExposureBias = true;
-					It->Settings.AutoExposureBias = 0.0f;
-					break;
-				}
+				Lighting->SetVabOverride(true, 0.0f, 0.5f);
 			}
 		}
 		bShowMouseCursor = true;
@@ -9018,20 +8881,12 @@ void ACosmPlayerController::SetVabMode(bool bEnable)
 	}
 	else
 	{
-		if (bVabSavedExposure)
+		if (UWorld* World = GetWorld())
 		{
-			if (UWorld* World = GetWorld())
+			if (UCosmosLightingSubsystem* Lighting = World->GetSubsystem<UCosmosLightingSubsystem>())
 			{
-				for (TActorIterator<APostProcessVolume> It(World); It; ++It)
-				{
-					if (It->ActorHasTag(TEXT("CosmOwned")) && It->bUnbound)
-					{
-						It->Settings.AutoExposureBias = VabSavedExposureBias;
-						break;
-					}
-				}
+				Lighting->SetVabOverride(false, 0.0f, 1.0f);
 			}
-			bVabSavedExposure = false;
 		}
 		ApplyCameraInputMode();
 		CreateFlightHud();

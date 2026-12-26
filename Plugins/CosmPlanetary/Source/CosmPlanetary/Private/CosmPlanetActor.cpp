@@ -252,9 +252,32 @@ void ACosmPlanetActor::BuildOceanSphere()
 			Triangles.Add(B); Triangles.Add(C); Triangles.Add(D);
 		}
 	}
+	// Ensure the single-sided PBR ocean is outward-wound on every latitude.
+	for (int32 T = 0; T + 2 < Triangles.Num(); T += 3)
+	{
+		const int32 A = Triangles[T];
+		const int32 B = Triangles[T + 1];
+		const int32 C = Triangles[T + 2];
+		const FVector Normal = FVector::CrossProduct(Vertices[B] - Vertices[A], Vertices[C] - Vertices[A]);
+		if (FVector::DotProduct(Normal, Vertices[A]) < 0.0)
+		{
+			Swap(Triangles[T + 1], Triangles[T + 2]);
+		}
+	}
 
 	bool bWeights = false;
-	UMaterialInterface* OceanMaterial = CosmPlanetVisual::ResolveSurfaceMaterial(PlanetDefinition, &bWeights);
+	UMaterialInterface* OceanMaterial = CosmPlanetVisual::ResolveOceanMaterial(PlanetDefinition, &bWeights);
+	if (OceanMaterial && !OceanMaterial->IsTwoSided())
+	{
+		const int32 FrontCount = Triangles.Num();
+		Triangles.Reserve(FrontCount * 2);
+		for (int32 T = 0; T < FrontCount; T += 3)
+		{
+			Triangles.Add(Triangles[T]);
+			Triangles.Add(Triangles[T + 2]);
+			Triangles.Add(Triangles[T + 1]);
+		}
+	}
 	if (bWeights) { Colors.Init(FLinearColor(0, 0, 0, 1), Vertices.Num()); }
 	OceanSphere->ClearAllMeshSections();
 	OceanSphere->CreateMeshSection_LinearColor(

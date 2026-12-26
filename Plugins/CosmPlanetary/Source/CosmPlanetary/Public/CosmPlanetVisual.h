@@ -60,8 +60,20 @@ namespace CosmPlanetVisual
 		double Slope,
 		const UCosmPlanetGeography* Geography = nullptr);
 
-	/** Lit vertex-color material for terrain and planet shells. */
-	COSMPLANETARY_API UMaterialInterface* ResolveSurfaceMaterial(const UPlanetDefinition* Planet, bool* OutWeights = nullptr);
+	/**
+	 * Lit material for terrain and planet shells. Priority: WeightMaterial
+	 * (RGBA weights) -> TerrainMaterial (tint) -> default PBR terrain material
+	 * (tint + procedural detail) -> engine vertex-colour fallback.
+	 * OutGeometryDetail is true when the caller should supply UV1..UV3 planet
+	 * detail coordinates (only the default PBR material reads them).
+	 */
+	COSMPLANETARY_API UMaterialInterface* ResolveSurfaceMaterial(
+		const UPlanetDefinition* Planet, bool* OutWeights = nullptr,
+		bool* OutGeometryDetail = nullptr);
+
+	/** Lit material for the legacy smooth ocean sphere; prefers the PBR ocean master. */
+	COSMPLANETARY_API UMaterialInterface* ResolveOceanMaterial(
+		const UPlanetDefinition* Planet, bool* OutWeights = nullptr);
 
 	/** Unlit vertex-color material for sun spheres / bright map bodies. */
 	COSMPLANETARY_API UMaterialInterface* ResolveUnlitVertexColorMaterial();

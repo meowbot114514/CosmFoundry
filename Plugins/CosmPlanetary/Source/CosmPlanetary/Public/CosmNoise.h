@@ -23,10 +23,12 @@ enum class ECosmNoiseType : uint8
 	Ridged,
 	/** |n| octaves. Puffy billow shapes. */
 	Billow,
-	/** Cheap cellular crater approximation. Good for airless bodies. */
+	/** Cheap cellular crater approximation. Legacy shape kept for old worlds. */
 	Crater,
 	/** Constant offset plane. Useful as a base / plateau. */
-	Constant
+	Constant,
+	/** Multi-scale lunar morphology: maria, simple/complex craters and ejecta. */
+	LunarCrater
 };
 
 /** One layer in a UCosmNoiseStackDef. Evaluated top to bottom, summed. */
@@ -90,8 +92,10 @@ public:
 	/**
 	 * Evaluate surface displacement (meters, may be negative) for a unit
 	 * direction in planet-local space. Pure function, thread safe.
+	 * ReferenceRadiusMeters is required by physical-scale layers (LunarCrater);
+	 * non-positive values fall back to the 600 km Dustmoon reference radius.
 	 */
-	double EvalHeightMeters(const FVector& UnitDir) const;
+	double EvalHeightMeters(const FVector& UnitDir, double ReferenceRadiusMeters = 0.0) const;
 
 	/** Convenience: single FBM sample of the given coordinates. */
 	static double FBM3(const FVector& P, int32 Octaves, double Lacunarity, double Gain, int32 Seed);
@@ -114,4 +118,36 @@ namespace CosmNoise
 	 * small rim bump. Multiply by amplitude at the call site.
 	 */
 	COSMPLANETARY_API double CraterField(const FVector& P, double Frequency, int32 Seed);
+
+	/** Lunar simple -> complex transition and empirical depth/rim ratios. */
+	struct FLunarCraterMorphology
+	{
+		bool bComplex = false;
+		double DepthRatio = 0.18;
+		double RimRatio = 0.045;
+	};
+	COSMPLANETARY_API FLunarCraterMorphology LunarCraterMorphology(
+		double DiameterM, double TransitionDiameterM = 16000.0);
+
+	/**
+	 * Single crater height profile in metres (relative to the pre-impact
+	 * surface, visual-scale compressed) at NormalizedRadius = r / crater rim radius.
+	 * Simple craters are bowls with raised rims; complex craters add a flat
+	 * floor, wall terraces, a central peak and an ejecta blanket.
+	 */
+	COSMPLANETARY_API double LunarCraterProfileMeters(
+		double NormalizedRadius, double DiameterM, double Freshness,
+		int32 Seed, bool bForceComplex = false);
+
+	/**
+	 * Multi-scale lunar terrain sample normalized around [-1, 1].
+	 * Combines highlands and smooth dark mare basins, a deterministic sparse
+	 * population of large simple/complex craters (D up to ~0.16 R) and
+	 * log-spaced cellular crater bands whose count scales as N(>D) ~ D^-2.
+	 * The physical crater depth/rim scaling uses ReferenceRadiusMeters.
+	 */
+	COSMPLANETARY_API double LunarCraterField(
+		const FVector& UnitDir, double ReferenceRadiusMeters,
+		double BaseCellFrequency, int32 Bands, double BandLacunarity,
+		double Density, int32 Seed);
 }

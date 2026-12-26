@@ -136,3 +136,53 @@ bool ACosmosLightingRig::IsAtmosphereVisible() const
 {
 	return Atmosphere && Atmosphere->IsVisible();
 }
+
+void ACosmosLightingRig::ApplyAtmosphereLook(const FCosmAtmosphereLook& Look)
+{
+	if (!Atmosphere || !Look.bHasAtmosphere)
+	{
+		return;
+	}
+	Atmosphere->SetRayleighScatteringScale(static_cast<float>(Look.RayleighScatteringScale));
+	Atmosphere->SetRayleighScattering(Look.Rayleigh);
+	Atmosphere->SetRayleighExponentialDistribution(static_cast<float>(Look.RayleighExponentialDistribution));
+	Atmosphere->SetMieScatteringScale(static_cast<float>(Look.MieScatteringScale));
+	Atmosphere->SetMieScattering(Look.Mie);
+	Atmosphere->SetMieAbsorptionScale(static_cast<float>(Look.MieAbsorptionScale));
+	Atmosphere->SetMieAbsorption(Look.Mie * 0.22f);
+	Atmosphere->SetMieAnisotropy(static_cast<float>(Look.MieAnisotropy));
+	Atmosphere->SetMieExponentialDistribution(static_cast<float>(Look.MieExponentialDistribution));
+	Atmosphere->SetMultiScatteringFactor(static_cast<float>(Look.MultiScatteringFactor));
+	Atmosphere->SetOtherAbsorptionScale(static_cast<float>(Look.OtherAbsorptionScale));
+	Atmosphere->SetGroundAlbedo(Look.GroundAlbedo.ToFColor(false));
+	Atmosphere->SetSkyLuminanceFactor(Look.SkyLuminanceFactor);
+}
+
+void ACosmosLightingRig::ApplyEnvironment(
+	const FCosmLightingState& State, const FCosmAtmosphereLook& Look)
+{
+	BaseSkyIntensity = FMath::Max(Look.SkyLightBaseIntensity, 0.0f);
+	if (Look.bHasAtmosphere)
+	{
+		if (!bHasAppliedLook || !AppliedLook.AtmosphereEquals(Look))
+		{
+			ApplyAtmosphereLook(Look);
+			AppliedLook = Look;
+			bHasAppliedLook = true;
+			++AtmosphereApplyCount;
+		}
+		else
+		{
+			// Keep non-atmosphere fields current without rewriting the sky.
+			AppliedLook = Look;
+		}
+	}
+	else
+	{
+		// Airless bodies keep the shared scattering buffer untouched; the
+		// next atmosphere body recomputes it because the look differs.
+		AppliedLook = Look;
+		bHasAppliedLook = true;
+	}
+	Apply(State);
+}

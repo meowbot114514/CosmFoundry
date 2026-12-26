@@ -12,6 +12,7 @@
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmosLightingRig.h"
+#include "CosmosLightingSubsystem.h"
 #include "Engine/PostProcessVolume.h"
 #include "EngineUtils.h"
 
@@ -145,6 +146,131 @@ bool FCosmAtmosphereStabilityTest::RunTest(const FString& Parameters)
 			FMath::IsNearlyEqual(Bias, State->ExposureBiasAtStart, 1.0e-4f));
 		return true;
 	}, 30.0);
+
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmLightingVabOverrideTest, "CosmFoundry.Flight.LightingVabOverride", GameplayFlags)
+
+bool FCosmLightingVabOverrideTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto* Scenario = new FGameplayScenario(*this);
+	struct FState
+	{
+		TWeakObjectPtr<UCosmosLightingSubsystem> Lighting;
+		TWeakObjectPtr<ACosmosLightingRig> Rig;
+		TWeakObjectPtr<APostProcessVolume> PostProcess;
+		float OrbitBias = 0.0f;
+		float OrbitSkyIntensity = 0.0f;
+		int32 SkySetCount = 0;
+		int32 AtmosphereApplyCount = 0;
+		double StepStart = 0.0;
+	};
+	const TSharedRef<FState> State = MakeShared<FState>();
+	Scenario->SetCleanup([]
+	{
+		if (UWorld* World = FindGameWorld())
+		{
+			if (UCosmosLightingSubsystem* Lighting = World->GetSubsystem<UCosmosLightingSubsystem>())
+			{
+				Lighting->SetVabOverride(false, 0.0f, 1.0f);
+			}
+		}
+	});
+	Scenario->AddStep(TEXT("settle orbit lighting and capture the baseline"), [this, State](ACosmPlayerController& PC)
+	{
+		UWorld& World = *PC.GetWorld();
+		State->Lighting = World.GetSubsystem<UCosmosLightingSubsystem>();
+		for (TActorIterator<ACosmosLightingRig> It(&World); It; ++It)
+		{
+			State->Rig = *It;
+			break;
+		}
+		for (TActorIterator<APostProcessVolume> It(&World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("CosmOwned")) && It->bUnbound)
+			{
+				State->PostProcess = *It;
+				break;
+			}
+		}
+		if (!TestTrue(TEXT("lighting subsystem, rig and post process exist"),
+			State->Lighting.IsValid() && State->Rig.IsValid() && State->PostProcess.IsValid()))
+		{
+			return true;
+		}
+		State->StepStart = World.GetTimeSeconds() + 2.5;
+		return true;
+	}, 20.0);
+	Scenario->AddStep(TEXT("apply the studio override and verify one stable exposure/sky target"),
+		[this, State](ACosmPlayerController& PC)
+	{
+		UWorld& World = *PC.GetWorld();
+		if (World.GetTimeSeconds() < State->StepStart) { return false; }
+		UCosmosLightingSubsystem* Lighting = State->Lighting.Get();
+		ACosmosLightingRig* Rig = State->Rig.Get();
+		APostProcessVolume* PostProcess = State->PostProcess.Get();
+		if (!TestTrue(TEXT("lighting objects survive"), Lighting && Rig && PostProcess)) { return true; }
+		TestFalse(TEXT("No VAB override before entering the studio"), Lighting->IsVabOverrideActive());
+		State->OrbitBias = PostProcess->Settings.AutoExposureBias;
+		State->OrbitSkyIntensity = Rig->GetSkyLight()->Intensity;
+		TestTrue(TEXT("Orbit exposure settled on the space target"),
+			FMath::IsNearlyEqual(State->OrbitBias, -0.95f, 0.05f));
+		State->SkySetCount = Rig->GetSkyIntensitySetCount();
+		State->AtmosphereApplyCount = Rig->GetAtmosphereApplyCount();
+		Lighting->SetVabOverride(true, 0.0f, 0.5f);
+		State->StepStart = World.GetTimeSeconds() + 0.6;
+		return true;
+	}, 20.0);
+	Scenario->AddStep(TEXT("studio override wins exposure and dims sky light without atmosphere churn"),
+		[this, State](ACosmPlayerController& PC)
+	{
+		UWorld& World = *PC.GetWorld();
+		if (World.GetTimeSeconds() < State->StepStart) { return false; }
+		UCosmosLightingSubsystem* Lighting = State->Lighting.Get();
+		ACosmosLightingRig* Rig = State->Rig.Get();
+		APostProcessVolume* PostProcess = State->PostProcess.Get();
+		if (!TestTrue(TEXT("lighting objects survive"), Lighting && Rig && PostProcess)) { return true; }
+		TestTrue(TEXT("Studio override is active"), Lighting->IsVabOverrideActive());
+		TestTrue(TEXT("Studio override pins exposure bias"),
+			FMath::IsNearlyEqual(PostProcess->Settings.AutoExposureBias, 0.0f, 0.002f));
+		TestTrue(TEXT("Studio override dims the captured sky light by half"),
+			FMath::IsNearlyEqual(Rig->GetSkyLight()->Intensity,
+				static_cast<float>(State->OrbitSkyIntensity * 0.5), 0.002f));
+		const int32 SkySettled = Rig->GetSkyIntensitySetCount();
+		const int32 AtmoSettled = Rig->GetAtmosphereApplyCount();
+		AddInfo(FString::Printf(
+			TEXT("LightingVab: orbitBias=%.3f studioBias=%.3f orbitSky=%.4f studioSky=%.4f atmoDelta=%d"),
+			State->OrbitBias, PostProcess->Settings.AutoExposureBias,
+			State->OrbitSkyIntensity, Rig->GetSkyLight()->Intensity,
+			AtmoSettled - State->AtmosphereApplyCount));
+		TestTrue(TEXT("Studio override does not rebuild the atmosphere regime"),
+			AtmoSettled == State->AtmosphereApplyCount);
+		// Keep the settled counters on State; the next step checks stability.
+		State->SkySetCount = SkySettled;
+		Lighting->SetVabOverride(false, 0.0f, 1.0f);
+		State->StepStart = World.GetTimeSeconds() + 0.5;
+		return true;
+	}, 20.0);
+	Scenario->AddStep(TEXT("clearing the studio override restores the flight look"),
+		[this, State](ACosmPlayerController& PC)
+	{
+		UWorld& World = *PC.GetWorld();
+		if (World.GetTimeSeconds() < State->StepStart) { return false; }
+		UCosmosLightingSubsystem* Lighting = State->Lighting.Get();
+		ACosmosLightingRig* Rig = State->Rig.Get();
+		APostProcessVolume* PostProcess = State->PostProcess.Get();
+		if (!TestTrue(TEXT("lighting objects survive"), Lighting && Rig && PostProcess)) { return true; }
+		TestFalse(TEXT("Studio override is cleared"), Lighting->IsVabOverrideActive());
+		TestTrue(TEXT("Flight exposure returns after leaving the studio"),
+			FMath::IsNearlyEqual(PostProcess->Settings.AutoExposureBias, State->OrbitBias, 0.01f));
+		TestTrue(TEXT("Captured sky light returns to the flight base"),
+			FMath::IsNearlyEqual(Rig->GetSkyLight()->Intensity, State->OrbitSkyIntensity, 0.002f));
+		return true;
+	}, 20.0);
 
 	AddCommand(Scenario);
 	return true;

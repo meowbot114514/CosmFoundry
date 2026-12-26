@@ -11,6 +11,7 @@
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 
+#include "CosmLighting.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmPlayerController.h"
@@ -555,7 +556,7 @@ void ACosmSpaceSky::SetMapDimmed(bool bDimmed)
 
 void ACosmSpaceSky::UpdateAtmosphereVisibility()
 {
-	// 1 = clear view of space, 0 = fully inside a dense atmosphere.
+	// 1 = clear view of space, 0 = fully inside the atmosphere column.
 	float SpaceVisibility = 1.0f;
 	// 1 = local night, 0 = local day. Only used inside an atmosphere.
 	float NightFactor = 0.0f;
@@ -566,42 +567,30 @@ void ACosmSpaceSky::UpdateAtmosphereVisibility()
 	APlayerCameraManager* Camera = PC ? PC->PlayerCameraManager : nullptr;
 	if (Camera && !bMapDimmed)
 	{
-		UCosmOriginSubsystem* Origin =
-			World->GetSubsystem<UCosmOriginSubsystem>();
-		UCosmOrbitSubsystem* Orbit =
-			World->GetSubsystem<UCosmOrbitSubsystem>();
+		UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+		UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
 		if (Origin && Orbit)
 		{
-			const FVector UniM =
-				Origin->ToUniverseM(Camera->GetCameraLocation());
+			const FVector UniM = Origin->ToUniverseM(Camera->GetCameraLocation());
 			const FCosmBodyHandle Soi = Orbit->FindSOIBody(UniM);
 			FCosmBodyInfo Info;
 			if (Orbit->GetBodyInfo(Soi, Info)
 				&& Info.bHasSurface && Info.AtmosphereTopM > 0.0)
 			{
-				const double AltM =
-					(UniM - Info.UniPosM).Size() - Info.SurfaceRadiusM;
-				const double Start = Info.AtmosphereTopM * 0.90;
-				const double End = Info.AtmosphereTopM * 1.9;
-				SpaceVisibility = static_cast<float>(FMath::Clamp(
-					(AltM - Start) / FMath::Max(End - Start, 1.0), 0.0, 1.0));
+				const double AltM = (UniM - Info.UniPosM).Size() - Info.SurfaceRadiusM;
+				SpaceVisibility = static_cast<float>(CosmLighting::AtmosphereSpaceVisibility(
+					AltM, Info.AtmosphereTopM));
 				bInAtmosphere = SpaceVisibility < 0.999f;
-
 				if (bInAtmosphere)
 				{
 					FVector StarUniM;
-					if (Orbit->GetBodyPosition(
-						Orbit->GetRootBodyHandle(), StarUniM))
+					if (Orbit->GetBodyPosition(Orbit->GetRootBodyHandle(), StarUniM))
 					{
-						const FVector Up =
-							(UniM - Info.UniPosM).GetSafeNormal();
-						const FVector SunDir =
-							(StarUniM - Info.UniPosM).GetSafeNormal();
-						const double SunElev = FVector::DotProduct(Up, SunDir);
-						// Smooth day -> night transition through twilight.
-						const double T = FMath::Clamp(
-							(0.02 - SunElev) / 0.14, 0.0, 1.0);
-						NightFactor = static_cast<float>(T * T * (3.0 - 2.0 * T));
+						const FVector Up = (UniM - Info.UniPosM).GetSafeNormal();
+						const FVector SunDir = (StarUniM - Info.UniPosM).GetSafeNormal();
+						// Same twilight curve the lighting rig uses for exposure.
+						NightFactor = static_cast<float>(CosmLighting::NightFactorFromSunElevationSin(
+							FVector::DotProduct(Up, SunDir)));
 					}
 				}
 			}
@@ -611,9 +600,9 @@ void ACosmSpaceSky::UpdateAtmosphereVisibility()
 	AtmosphereOpacity = SpaceVisibility;
 	BrightnessScale = (bMapDimmed ? 0.0f : 1.0f) * SpaceVisibility;
 
-	// Above the atmosphere: full deep-space galaxy.
-	// Inside an atmosphere: show it only at night. SkyAtmosphere still owns
-	// the daytime sky, and the galaxy dome becomes the ground night sky.
+	// Above the atmosphere: full deep-space galaxy. Inside an atmosphere:
+	// show it only at night. SkyAtmosphere owns the daytime sky, and the
+	// galaxy dome becomes the ground night sky.
 	const bool bWantVisible = !bMapDimmed
 		&& (SpaceVisibility > 0.02f
 			? true
@@ -647,7 +636,6 @@ void ACosmSpaceSky::UpdateAtmosphereVisibility()
 		}
 	}
 }
-
 void ACosmSpaceSky::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);

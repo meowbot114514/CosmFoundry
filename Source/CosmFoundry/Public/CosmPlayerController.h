@@ -1140,8 +1140,6 @@ protected:
 	bool bMapMouseDragging = false;
 	/** Dedicated VAB editor owns the camera, input and Slate screen. */
 	bool bVabMode = false;
-	bool bVabSavedExposure = false;
-	float VabSavedExposureBias = 0.0f;
 
 	// ---- initial demo flow (Equator Base -> VAB -> launch -> return) ----
 	bool bDemoBaseMode = false;

@@ -999,11 +999,43 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	}
 
 	bool bWeights = false;
+	bool bGeometryDetail = false;
 	UMaterialInterface* SurfaceMaterial = bWireframe
 		? ResolveWireframeMaterial()
 		: (bUnlitTerrain
 			? CosmPlanetVisual::ResolveUnlitVertexColorMaterial()
-			: CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition(), &bWeights));
+			: CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition(), &bWeights, &bGeometryDetail));
+	TArray<FVector2D> DetailPlanar;
+	TArray<FVector2D> DetailHeightMask;
+	TArray<FVector2D> DetailRelief;
+	if (bGeometryDetail && !bFlatColor && !bWireframe && !bUnlitTerrain)
+	{
+		const UPlanetDefinition* Def = Planet->GetPlanetDefinition();
+		const FCosmChunkMeshData& Mesh = Result.MeshData;
+		const int32 Count = Mesh.Vertices.Num();
+		if (Def && Mesh.Weights.Num() == Count && Mesh.Normals.Num() == Count)
+		{
+			DetailPlanar.Reserve(Count);
+			DetailHeightMask.Reserve(Count);
+			DetailRelief.Reserve(Count);
+			const bool bMoon = Def->SurfaceProfile.StyleId == TEXT("regolith");
+			const FVector Phase = Result.CenterRelM.GridSnap(256.0);
+			for (int32 I = 0; I < Count; ++I)
+			{
+				// Subtract one constant per chunk so adjacent chunks differ by
+				// whole 256 m noise periods and stay seam-free in float precision.
+				const FVector BodyM = Result.CenterRelM + Mesh.Vertices[I] * 0.01;
+				const FVector P = BodyM - Phase;
+				const double Radius = BodyM.Size();
+				const double Radial = Radius > 1.0
+					? (Mesh.Normals[I] | BodyM) / Radius : 1.0;
+				DetailPlanar.Emplace(P.X, P.Y);
+				DetailHeightMask.Emplace(P.Z, bMoon ? -1.0 : double(Mesh.Weights[I].A));
+				DetailRelief.Emplace(1.0 - FMath::Clamp(Radial, -1.0, 1.0),
+					Radius - Def->RadiusMeters - Def->SeaLevelMeters);
+			}
+		}
+	}
 	TArray<FLinearColor> DebugColors;
 	if (bFlatColor)
 	{
@@ -1021,7 +1053,8 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	const int32 WriteSection = Existing ? (1 - PreviousSection) : 0;
 	MeshComp->CreateMeshSection_LinearColor(
 		WriteSection, Result.MeshData.Vertices, Result.MeshData.Triangles,
-		Result.MeshData.Normals, Result.MeshData.UVs, VertexColors,
+		Result.MeshData.Normals, Result.MeshData.UVs,
+		DetailPlanar, DetailHeightMask, DetailRelief, VertexColors,
 		TArray<FProcMeshTangent>(), false);
 
 	if (SurfaceMaterial)

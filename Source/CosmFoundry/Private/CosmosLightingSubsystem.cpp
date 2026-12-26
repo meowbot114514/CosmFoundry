@@ -5,6 +5,7 @@
 #include "CosmOriginSubsystem.h"
 #include "CosmosLightingRig.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -17,6 +18,68 @@ bool UCosmosLightingSubsystem::DoesSupportWorldType(const EWorldType::Type World
 TStatId UCosmosLightingSubsystem::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UCosmosLightingSubsystem, STATGROUP_Tickables);
+}
+
+void UCosmosLightingSubsystem::SetAtmosphereLook(const FCosmAtmosphereLook& InLook)
+{
+	CurrentLook = InLook;
+	bHasLook = true;
+}
+
+void UCosmosLightingSubsystem::SetVabOverride(
+	bool bActive, float InExposureBias, float InSkyIntensityScale)
+{
+	bVabOverrideActive = bActive;
+	VabExposureBias = InExposureBias;
+	VabSkyIntensityScale = FMath::Clamp(InSkyIntensityScale, 0.0f, 4.0f);
+}
+
+void UCosmosLightingSubsystem::ApplyPostProcess(const FCosmAtmosphereLook& Look)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	if (!PostProcess.IsValid())
+	{
+		for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("CosmOwned")) && It->bUnbound)
+			{
+				PostProcess = *It;
+				break;
+			}
+		}
+	}
+	APostProcessVolume* Volume = PostProcess.Get();
+	if (!Volume)
+	{
+		return;
+	}
+	const float TargetBias = bVabOverrideActive ? VabExposureBias : Look.ExposureBias;
+	const float TargetBloom = Look.BloomIntensity;
+	const float TargetSat = Look.ColorSaturation;
+	FPostProcessSettings& S = Volume->Settings;
+	// Only write when the target actually differs: assigning the same
+	// FPostProcessSettings retriggers the post-process history and produced a
+	// visible periodic brightness dip while orbiting.
+	const bool bNeedsWrite = !S.bOverride_AutoExposureBias
+		|| !FMath::IsNearlyEqual(S.AutoExposureBias, TargetBias, 0.002f)
+		|| !S.bOverride_BloomIntensity
+		|| !FMath::IsNearlyEqual(S.BloomIntensity, TargetBloom, 0.004f)
+		|| !S.bOverride_ColorSaturation
+		|| !FMath::IsNearlyEqual(static_cast<float>(S.ColorSaturation.X), TargetSat, 0.002f);
+	if (!bNeedsWrite)
+	{
+		return;
+	}
+	S.bOverride_AutoExposureBias = true;
+	S.AutoExposureBias = TargetBias;
+	S.bOverride_BloomIntensity = true;
+	S.BloomIntensity = TargetBloom;
+	S.bOverride_ColorSaturation = true;
+	S.ColorSaturation = FVector4(TargetSat, TargetSat, TargetSat, 1.0f);
 }
 
 void UCosmosLightingSubsystem::Tick(float DeltaTime)
@@ -104,6 +167,22 @@ void UCosmosLightingSubsystem::Tick(float DeltaTime)
 	}
 	const FCosmLightingState State = CosmLighting::BuildState(Input);
 
-
-	LightingRig->Apply(State);
+	if (!bHasLook)
+	{
+		CurrentLook = CosmLighting::BuildAtmosphereLook(FCosmAtmosphereLookInput());
+		bHasLook = true;
+	}
+	FCosmAtmosphereLook EffectiveLook = CurrentLook;
+	if (BodyInfo.AtmosphereTopM <= 0.0)
+	{
+		// Outside an atmosphere body the look is airless regardless of the
+		// last submitted surface regime.
+		EffectiveLook = CosmLighting::BuildAtmosphereLook(FCosmAtmosphereLookInput());
+	}
+	if (bVabOverrideActive)
+	{
+		EffectiveLook.SkyLightBaseIntensity *= VabSkyIntensityScale;
+	}
+	LightingRig->ApplyEnvironment(State, EffectiveLook);
+	ApplyPostProcess(EffectiveLook);
 }

@@ -4,6 +4,12 @@
 > 成熟度：Beta  
 > 完成度：87%
 
+## 月面形态与星球 PBR 材质（2026-12-26）
+
+- **Dustmoon 月球形态**：新增 `ECosmNoiseType::LunarCrater`（`lunar_crater`），替换旧单频筒形坑：高地起伏 + 约 20% 面积暗色月海平原（坑强度 24%）、40 个 13–94 km 确定性大坑、16 km 简单→复杂过渡（深度比 `0.18 → 0.18·(16 km/D)^0.8`、缘高比 `0.045 → 0.026`）、复杂坑平底/台阶内壁/中央峰/溅射毯、三档对数网格简单坑（N∝D^-2）；`regolith` 不再叠加旧默认 Crater 细节；Dustmoon 烘焙缓存已重建（gitignore 本地缓存，旧缓存启动自动失配重建）。
+- **星球 PBR 材质（默认关闭）**：生成 `/Game/Cosm/Materials/Planet/M_Cosm_Terrain_Blend` 与 `M_Cosm_Ocean`，地形块/远景壳/海洋球支持 UV1–UV3 星体固定细节坐标，`CosmPlanetVisual::ResolveSurfaceMaterial` 增加 `OutGeometryDetail` 与 `ResolveOceanMaterial`；`cosm.Planet.PbrMaterial` 默认 0 保持顶点色回退；lit-terrain 在大气/曝光下的画面校准留待后续（用户要求先完成月面生成再处理月球 PBR）。
+- **验证**：`CosmFoundry.Planetary.LunarMorphology`、`CosmFoundry.Planetary.PbrMaterial` 通过（Editor 239/239、Baseline 29/29、Flight 66/66、Rendered 10/10）；见 [光照与月面验证](../../Verification/LIGHTING_AND_LUNAR_MORPHOLOGY_2026-12-26.md)。
+
 ## 殖民地区块网格（P0）
 
 - `BuildGeodesicDual` 提升为公共 `UCosmHexGrid`（`CosmHexGrid.h/.cpp`）：正二十面体细分取对偶、5/6 边形、邻接、方向查询、球面面积与跨度。`UCosmGlobalSurfaceMap` 改为复用，不再保留第二份生成代码。

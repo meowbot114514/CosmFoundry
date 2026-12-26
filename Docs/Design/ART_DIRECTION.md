@@ -179,4 +179,4 @@
 | P1 第一批（已完成） | VAB 数值 Transform 面板（X/Y/Z cm、Pitch/Yaw/Roll deg、Link 开关）；`ECosmVabTransformField` getter/setter、精确值/范围/NaN 校验与单事务 Undo；对称组联动移动/旋转/分级/删除与 gizmo move/yaw（MirrorX/MirrorY/Radial 映射，`sym_mode` 可选存档）；`CosmVesselVisuals::GetStyleSpec/GetArtColorToken` 落地并替换 VAB 信号色与部件色板 | `CosmFoundry.Vab.TransformPanel` PASS；Editor 225/225、VAB/渲染/全量回归 PASS；见 [P1 验证](../Verification/VAB_P1_TRANSFORM_ART_2026-12-24.md) |
 | P1 后续 | 多选/框选、子树/整级选择、直接拖动鼠标拖拽的对称联动；分级卡 3D 聚焦/释放构型预览；目录缩略图与 Δ 质量/Δv/TWR；VAB 固定摄影棚曝光与完整三灯；UI Token 化 | 对应自动化/截图回归 |
 | P2 | Content 落地 `M_Cosm_*` PBR Master/MaterialInstance；英雄级部件网格、trim/decal、目录缩略图；LOD/贴图预算 | 视觉回归图集；无资产回退仍 PASS；10k/批处理性能不回退 |
-| P3 | 星球 `M_Cosm_Terrain_Blend/Ocean/Atmosphere`、`World.*` 色板、固定太阳 LookDev 与性能测试；全场景光照统一 | G3/G4 连续性与固定光照截图；`SurfaceChannels` 缺失回退 PASS |
+| P3 | 星球 `M_Cosm_Terrain_Blend/Ocean/Atmosphere`、`World.*` 色板、固定太阳 LookDev 与性能测试；全场景光照统一 | G3/G4 连续性与固定光照截图；`SurfaceChannels` 缺失回退 PASS（2026-12-26：母材质与 UV 管线已落地，`cosm.Planet.PbrMaterial` 默认 0，lit-terrain 校准待做） |

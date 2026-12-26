@@ -73,6 +73,11 @@ namespace
 		{
 			return ECosmNoiseType::Crater;
 		}
+		if (Text.Equals(TEXT("lunar_crater"), ESearchCase::IgnoreCase)
+			|| Text.Equals(TEXT("lunar"), ESearchCase::IgnoreCase))
+		{
+			return ECosmNoiseType::LunarCrater;
+		}
 		if (Text.Equals(TEXT("constant"), ESearchCase::IgnoreCase))
 		{
 			return ECosmNoiseType::Constant;

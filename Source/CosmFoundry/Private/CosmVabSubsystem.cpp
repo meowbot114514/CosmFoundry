@@ -661,10 +661,8 @@ void UCosmVabSubsystem::UpdateStarLighting()
 	{
 		return;
 	}
-	UCosmOriginSubsystem* Origin = World
-		? World->GetSubsystem<UCosmOriginSubsystem>() : nullptr;
-	UCosmOrbitSubsystem* Orbit = World
-		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+	UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
 	FCosmBodyInfo Info;
 	FVector StarUniM;
 	if (!Origin || !Orbit
@@ -673,7 +671,6 @@ void UCosmVabSubsystem::UpdateStarLighting()
 	{
 		return;
 	}
-
 	const FVector SiteUniM = Origin->ToUniverseM(Hangar->GetActorLocation());
 	const FVector ToStar = (StarUniM - SiteUniM).GetSafeNormal();
 	if (ToStar.IsNearlyZero())
@@ -684,113 +681,11 @@ void UCosmVabSubsystem::UpdateStarLighting()
 	const double SunElev = FVector::DotProduct(Up, ToStar);
 	// Civil-twilight style blend: the bay lights ramp up as the star sets.
 	const double DayT = FMath::Clamp((SunElev + 0.10) / 0.25, 0.0, 1.0);
-
-	if (!StarLight.IsValid() || !StarFillLight.IsValid())
-	{
-		TArray<ADirectionalLight*> Found;
-		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
-		{
-			if (It->ActorHasTag(TEXT("CosmOwned")))
-			{
-				Found.Add(*It);
-			}
-		}
-		ADirectionalLight* Sun = nullptr;
-		ADirectionalLight* Fill = nullptr;
-		for (ADirectionalLight* L : Found)
-		{
-			if (!L)
-			{
-				continue;
-			}
-			const UDirectionalLightComponent* C =
-				Cast<UDirectionalLightComponent>(L->GetLightComponent());
-			if (!C)
-			{
-				continue;
-			}
-			if (C->IsUsedAsAtmosphereSunLight())
-			{
-				Sun = L;
-			}
-			else if (!Fill && C->Intensity < 1.0f)
-			{
-				Fill = L;
-			}
-		}
-		if (!Sun)
-		{
-			float Best = -1.0f;
-			for (ADirectionalLight* L : Found)
-			{
-				const UDirectionalLightComponent* C =
-					Cast<UDirectionalLightComponent>(L->GetLightComponent());
-				if (C && C->Intensity > Best)
-				{
-					Best = C->Intensity;
-					Sun = L;
-				}
-			}
-		}
-		if (!Fill && Found.Num() > 1)
-		{
-			float Best = TNumericLimits<float>::Max();
-			for (ADirectionalLight* L : Found)
-			{
-				if (L == Sun)
-				{
-					continue;
-				}
-				const UDirectionalLightComponent* C =
-					Cast<UDirectionalLightComponent>(L->GetLightComponent());
-				if (C && C->Intensity < Best)
-				{
-					Best = C->Intensity;
-					Fill = L;
-				}
-			}
-		}
-		StarLight = Sun;
-		StarFillLight = Fill;
-	}
-
-	if (ADirectionalLight* Sun = StarLight.Get())
-	{
-		Sun->SetActorRotation(
-			FRotationMatrix::MakeFromX(-ToStar).Rotator());
-	}
-	if (ADirectionalLight* Fill = StarFillLight.Get())
-	{
-		Fill->SetActorRotation(
-			FRotationMatrix::MakeFromX(ToStar).Rotator());
-	}
-
-	// Day: bay lights dim and the star does the work. Night: bay lights ramp
-	// up so the interior stays readable while the exterior goes dark.
+	// Star/fill direction, sky light and exposure are owned by
+	// UCosmosLightingSubsystem; this only scales the hangar's local lights.
 	Hangar->SetInteriorLightScale(
 		FMath::Lerp(1.0f, 0.55f, static_cast<float>(DayT)));
-
-	const float Bias = IsFreeCamera()
-		? -1.0f
-		: FMath::Lerp(0.45f, -0.35f, static_cast<float>(DayT));
-	if (bInVab)
-	{
-		// The editor's interior uses its own exposure. While flying near a
-		// persistent base hangar the flight atmosphere pass owns exposure;
-		// overriding it here every 0.2 s fought the altitude bias every 1 s
-		// and pulsing the whole surface view between two exposure targets.
-		for (TActorIterator<APostProcessVolume> It(World); It; ++It)
-		{
-			if (It->ActorHasTag(TEXT("CosmOwned")) && It->bUnbound)
-			{
-				It->Settings.bOverride_AutoExposureBias = true;
-				It->Settings.AutoExposureBias = Bias;
-				break;
-			}
-		}
-	}
 }
-
 FString UCosmVabSubsystem::GetPerformanceText() const
 {
 	if (!PC)

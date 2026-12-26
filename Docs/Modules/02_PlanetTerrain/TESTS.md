@@ -26,6 +26,7 @@
 | PLAN-A17 | `CosmFoundry.Performance.PQSSmoke` | 10 km 动态 PQS：quadtree/build queue/chunk build/upload/collision/neighbor 指标 | PASS |
 | PLAN-A18 | `PERF-007` / `PERF-008` 矩阵 | 固定 LOD 4/6；100/50/10 km 动态下降；均由 runner variants 执行 | PASS |
 | PLAN-A19 | `CosmFoundry.Flight.MapFocusAndPresentation` | 地图行星预览复用真实 `FarShell` 全球网格：激活时按地图缩放显示、关闭后恢复 `x1` 比例与真实位置；`TAB` 飞行器焦点与逃逸轨道 Tick | PASS（2026-12-26，`-Game`） |
+| PLAN-A20 | `CosmFoundry.Planetary.LunarMorphology` / `CosmFoundry.Planetary.PbrMaterial` | Dustmoon `LunarCrater`：简单/复杂坑 16 km 过渡、深度/缘高比随直径递减、平底/中央峰/阶地剖面、月海/高地场范围与双峰分布；PBR 母材质加载/UV1–UV3 请求/缺失与 cvar 0 回退契约 | PASS（2026-12-26，Editor 239/239；见 [光照与月面验证](../../Verification/LIGHTING_AND_LUNAR_MORPHOLOGY_2026-12-26.md)） |
 
 ### PLAN-A01 细节
 

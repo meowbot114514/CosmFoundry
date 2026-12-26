@@ -37,6 +37,9 @@ public:
 
 	void Apply(const FCosmLightingState& State);
 
+	/** Unified apply: sky-light base intensity, atmosphere scattering and lights. */
+	void ApplyEnvironment(const FCosmLightingState& State, const FCosmAtmosphereLook& Look);
+
 	// Read-only accessors for diagnostics/tests.
 	UDirectionalLightComponent* GetSunLight() const { return SunLight; }
 	UDirectionalLightComponent* GetFillLight() const { return FillLight; }
@@ -45,8 +48,11 @@ public:
 	bool IsAtmosphereVisible() const;
 	/** Number of actual SkyLight::SetIntensity writes (redundant targets skipped). */
 	int32 GetSkyIntensitySetCount() const { return SkyIntensitySetCount; }
+	/** Number of SkyAtmosphere parameter writes (unchanged looks skipped). */
+	int32 GetAtmosphereApplyCount() const { return AtmosphereApplyCount; }
 
 private:
+	void ApplyAtmosphereLook(const FCosmAtmosphereLook& Look);
 	UPROPERTY(VisibleAnywhere, Category = "Lighting")
 	TObjectPtr<UDirectionalLightComponent> SunLight;
 
@@ -65,4 +71,7 @@ private:
 	float BaseSkyIntensity = 0.5f;
 	float SkyModulation = 1.0f;
 	int32 SkyIntensitySetCount = 0;
+	int32 AtmosphereApplyCount = 0;
+	bool bHasAppliedLook = false;
+	FCosmAtmosphereLook AppliedLook;
 };

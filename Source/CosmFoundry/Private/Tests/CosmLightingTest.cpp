@@ -242,6 +242,112 @@ bool FCosmSurfaceLightDirectionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAtmosphereLookTest, "CosmFoundry.Lighting.AtmosphereLook",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmAtmosphereLookTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	// Airless bodies never use a ground-regime exposure or sky light.
+	FCosmAtmosphereLookInput AirlessInput;
+	AirlessInput.bHasAtmosphere = false;
+	const FCosmAtmosphereLook Airless = CosmLighting::BuildAtmosphereLook(AirlessInput);
+	TestFalse(TEXT("Airless look has no atmosphere"), Airless.bHasAtmosphere);
+	TestEqual(TEXT("Airless H clamps to 1"), Airless.H, 1.0, 1.0e-6);
+	TestEqual(TEXT("Airless sky light base is minimal"), Airless.SkyLightBaseIntensity, 0.01f, 1.0e-5f);
+	TestEqual(TEXT("Airless exposure uses the orbit target"), Airless.ExposureBias, -0.95f, 1.0e-4f);
+	TestTrue(TEXT("Airless Equals is reflexive"), Airless.Equals(Airless));
+
+	FCosmAtmosphereLookInput Input;
+	Input.bHasAtmosphere = true;
+	Input.AtmosphereTopM = 100000.0;
+	Input.bHasOcean = true;
+	Input.OceanColor = FLinearColor(0.04f, 0.19f, 0.41f, 1.0f);
+	Input.bHasBiomeTint = true;
+	Input.BiomeTint = FLinearColor(0.2f, 0.5f, 0.2f, 1.0f);
+	Input.SunElevationSin = 1.0;
+	Input.AltitudeM = 0.0;
+	const FCosmAtmosphereLook Ground = CosmLighting::BuildAtmosphereLook(Input);
+	Input.AltitudeM = 100000.0;
+	const FCosmAtmosphereLook Orbit = CosmLighting::BuildAtmosphereLook(Input);
+
+	TestTrue(TEXT("Ground and orbit looks expose H"), Ground.H == 0.0 && Orbit.H == 1.0);
+	TestTrue(TEXT("Ground has denser Rayleigh and thinner orbit column"),
+		Ground.RayleighScatteringScale < Orbit.RayleighScatteringScale);
+	TestTrue(TEXT("Sky light base is brightest on the ground"),
+		Ground.SkyLightBaseIntensity > Orbit.SkyLightBaseIntensity + 0.1f);
+	TestTrue(TEXT("Exposure is darker on the ground than in orbit"),
+		Ground.ExposureBias < Orbit.ExposureBias - 1.0f);
+	TestTrue(TEXT("Bloom and saturation follow the altitude regimes"),
+		Ground.BloomIntensity > Orbit.BloomIntensity
+		&& Ground.ColorSaturation > Orbit.ColorSaturation);
+	TestTrue(TEXT("Ground and orbit looks differ"), !Ground.Equals(Orbit));
+	TestTrue(TEXT("Different regimes also differ in their atmosphere fields"),
+		!Ground.AtmosphereEquals(Orbit));
+	TestTrue(TEXT("Rebuilding the same input is equal"),
+		Orbit.Equals(CosmLighting::BuildAtmosphereLook(Input)));
+
+	const FLinearColor ExpectedAlbedo = FMath::Lerp(Input.OceanColor, Input.BiomeTint, 0.45f) * 0.72f;
+	TestTrue(TEXT("Ground albedo blends ocean and last biome"),
+		FMath::IsNearlyEqual(Ground.GroundAlbedo.R, ExpectedAlbedo.R, 1.0e-5f)
+		&& FMath::IsNearlyEqual(Ground.GroundAlbedo.G, ExpectedAlbedo.G, 1.0e-5f)
+		&& FMath::IsNearlyEqual(Ground.GroundAlbedo.B, ExpectedAlbedo.B, 1.0e-5f));
+
+	// Continuous sweep through the atmosphere: no NaN and no regime jumps.
+	double PrevBias = 0.0;
+	float PrevSky = 0.0f;
+	float PrevRayleigh = 0.0f;
+	for (int32 Step = 0; Step <= 64; ++Step)
+	{
+		Input.AltitudeM = 100000.0 * Step / 64.0;
+		const FCosmAtmosphereLook Look = CosmLighting::BuildAtmosphereLook(Input);
+		TestTrue(TEXT("Look values stay finite"), FMath::IsFinite(Look.ExposureBias)
+			&& FMath::IsFinite(Look.SkyLightBaseIntensity)
+			&& FMath::IsFinite(Look.RayleighScatteringScale));
+		if (Step > 0)
+		{
+			TestTrue(TEXT("Exposure curve has no step discontinuity"),
+				FMath::Abs(Look.ExposureBias - PrevBias) < 0.25);
+			TestTrue(TEXT("Sky base intensity is continuous"),
+				FMath::Abs(Look.SkyLightBaseIntensity - PrevSky) < 0.02f);
+			TestTrue(TEXT("Rayleigh scale is continuous"),
+				FMath::Abs(Look.RayleighScatteringScale - PrevRayleigh) < 0.02f);
+		}
+		PrevBias = Look.ExposureBias;
+		PrevSky = Look.SkyLightBaseIntensity;
+		PrevRayleigh = Look.RayleighScatteringScale;
+	}
+
+	// Night bias only applies in the lower atmosphere, not in space.
+	FCosmAtmosphereLookInput NightInput = Input;
+	NightInput.AltitudeM = 1000.0;
+	NightInput.SunElevationSin = -1.0;
+	const FCosmAtmosphereLook NightGround = CosmLighting::BuildAtmosphereLook(NightInput);
+	TestTrue(TEXT("Night side darkens ground exposure by up to two stops"),
+		NightGround.ExposureBias < Ground.ExposureBias - 1.8f);
+	NightInput.AltitudeM = 250000.0;
+	const FCosmAtmosphereLook NightSpace = CosmLighting::BuildAtmosphereLook(NightInput);
+	TestTrue(TEXT("Night bias is disabled high above the atmosphere"),
+		FMath::IsNearlyEqual(NightSpace.ExposureBias, -0.95f, 1.0e-4f));
+
+	// Shared twilight / atmosphere visibility helpers.
+	TestEqual(TEXT("Subsolar gives zero night factor"),
+		CosmLighting::NightFactorFromSunElevationSin(1.0), 0.0, 1.0e-9);
+	TestEqual(TEXT("Antisolar gives full night factor"),
+		CosmLighting::NightFactorFromSunElevationSin(-1.0), 1.0, 1.0e-9);
+	const double TerminatorNight = CosmLighting::NightFactorFromSunElevationSin(0.0);
+	TestTrue(TEXT("Terminator sits between day and night"),
+		TerminatorNight > 0.0 && TerminatorNight < 0.5);
+	TestEqual(TEXT("Atmosphere visibility is zero below the shell"),
+		CosmLighting::AtmosphereSpaceVisibility(0.0, 100000.0), 0.0, 1.0e-9);
+	TestEqual(TEXT("Atmosphere visibility is clear in space"),
+		CosmLighting::AtmosphereSpaceVisibility(200000.0, 100000.0), 1.0, 1.0e-9);
+	TestTrue(TEXT("Atmosphere visibility transitions through the limb"),
+		FMath::IsNearlyEqual(CosmLighting::AtmosphereSpaceVisibility(140000.0, 100000.0), 0.5, 1.0e-6));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmEffectiveRotationTest, "CosmFoundry.Planetary.EffectiveRotation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

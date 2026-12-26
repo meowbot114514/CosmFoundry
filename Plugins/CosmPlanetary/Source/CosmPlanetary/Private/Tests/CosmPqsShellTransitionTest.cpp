@@ -4,6 +4,7 @@
 
 #include "CosmPlanetTypes.h"
 #include "CosmPlanetVisual.h"
+#include "CosmNoise.h"
 #include "Materials/MaterialInterface.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -69,6 +70,177 @@ bool FCosmSurfaceChannels::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Loaded override uses weights"), CosmPlanetVisual::ResolveSurfaceMaterial(Planet, &bWeights) == Base && bWeights);
 	Planet->WeightMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/G3Missing.G3Missing")));
 	TestTrue(TEXT("Missing override restores tint"), CosmPlanetVisual::ResolveSurfaceMaterial(Planet, &bWeights) == Base && !bWeights);
+	return true;
+}
+
+#include "HAL/IConsoleManager.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmPlanetPbrMaterialTest, "CosmFoundry.Planetary.PbrMaterial",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmPlanetPbrMaterialTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto* Planet = NewObject<UPlanetDefinition>();
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.Planet.PbrMaterial"));
+	if (!TestNotNull(TEXT("cosm.Planet.PbrMaterial exists"), CVar))
+	{
+		return true;
+	}
+	const int32 Previous = CVar->GetInt();
+	CVar->Set(1, ECVF_SetByCode);
+
+	bool bWeights = true;
+	bool bDetail = false;
+	UMaterialInterface* Terrain = CosmPlanetVisual::ResolveSurfaceMaterial(Planet, &bWeights, &bDetail);
+	if (TestNotNull(TEXT("Default terrain material resolves"), Terrain))
+	{
+		TestTrue(TEXT("Stock PBR terrain master is installed"),
+			Terrain->GetPathName().Contains(TEXT("M_Cosm_Terrain_Blend")));
+		TestFalse(TEXT("Default PBR terrain uses tint colours (not weight channels)"), bWeights);
+		TestTrue(TEXT("Default PBR terrain requests UV1..UV3 detail channels"), bDetail);
+	}
+	bool bOceanWeights = true;
+	UMaterialInterface* Ocean = CosmPlanetVisual::ResolveOceanMaterial(Planet, &bOceanWeights);
+	if (TestNotNull(TEXT("Default ocean material resolves"), Ocean))
+	{
+		TestTrue(TEXT("Stock PBR ocean master is installed"),
+			Ocean->GetPathName().Contains(TEXT("M_Cosm_Ocean")));
+		TestFalse(TEXT("Default PBR ocean uses tint colours"), bOceanWeights);
+	}
+
+	// A missing custom override falls back to the default master, never to
+	// weight channels the fallback material does not read.
+	Planet->WeightMaterial = TSoftObjectPtr<UMaterialInterface>(
+		FSoftObjectPath(TEXT("/Game/G3Missing.G3Missing")));
+	bool bMissingWeights = true;
+	bool bMissingDetail = false;
+	UMaterialInterface* Fallback = CosmPlanetVisual::ResolveSurfaceMaterial(
+		Planet, &bMissingWeights, &bMissingDetail);
+	TestFalse(TEXT("Missing WeightMaterial never requests weight channels"), bMissingWeights);
+	TestTrue(TEXT("Missing WeightMaterial falls back to the default terrain material"), Fallback == Terrain);
+
+	// Explicit custom overrides keep their contract and do not request detail UVs.
+	Planet->WeightMaterial = TSoftObjectPtr<UMaterialInterface>(Terrain);
+	bool bOverrideWeights = false;
+	bool bOverrideDetail = true;
+	UMaterialInterface* Override = CosmPlanetVisual::ResolveSurfaceMaterial(
+		Planet, &bOverrideWeights, &bOverrideDetail);
+	TestTrue(TEXT("Loaded WeightMaterial uses weight channels"), Override == Terrain && bOverrideWeights);
+	TestFalse(TEXT("Custom weight material does not request built-in detail UVs"), bOverrideDetail);
+	Planet->WeightMaterial = nullptr;
+
+	// cosm.Planet.PbrMaterial=0 restores the engine vertex-colour fallback.
+	CVar->Set(0, ECVF_SetByCode);
+	bool bOffWeights = true;
+	bool bOffDetail = true;
+	UMaterialInterface* Off = CosmPlanetVisual::ResolveSurfaceMaterial(Planet, &bOffWeights, &bOffDetail);
+	if (TestNotNull(TEXT("Fallback material resolves with PBR disabled"), Off))
+	{
+		TestFalse(TEXT("PBR-disabled fallback uses vertex colours"), bOffWeights);
+		TestFalse(TEXT("PBR-disabled fallback does not request detail UVs"), bOffDetail);
+		TestTrue(TEXT("PBR-disabled fallback differs from the PBR master"), Off != Terrain);
+	}
+	bool bOffOceanWeights = true;
+	UMaterialInterface* OffOcean = CosmPlanetVisual::ResolveOceanMaterial(Planet, &bOffOceanWeights);
+	TestTrue(TEXT("PBR-disabled ocean falls back to the vertex-colour material"),
+		OffOcean != nullptr && OffOcean != Ocean && !bOffOceanWeights);
+
+	CVar->Set(Previous, ECVF_SetByCode);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmLunarMorphologyTest, "CosmFoundry.Planetary.LunarMorphology",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmLunarMorphologyTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	// Simple craters are deeper bowls with a higher relative rim; above the
+	// lunar transition diameter (~16 km) complex craters shallow out.
+	const auto Simple = CosmNoise::LunarCraterMorphology(5000.0);
+	const auto Complex = CosmNoise::LunarCraterMorphology(40000.0);
+	const auto Huge = CosmNoise::LunarCraterMorphology(90000.0);
+	TestFalse(TEXT("5 km crater is simple"), Simple.bComplex);
+	TestTrue(TEXT("40 km crater is complex"), Complex.bComplex);
+	TestTrue(TEXT("Large complex craters are shallower than simple craters"),
+		Simple.DepthRatio > Complex.DepthRatio && Complex.DepthRatio > Huge.DepthRatio);
+	TestTrue(TEXT("Complex depth ratio stays in the lunar range"),
+		Complex.DepthRatio > 0.03 && Complex.DepthRatio < 0.16);
+	TestTrue(TEXT("Rim ratio drops for complex craters"),
+		Simple.RimRatio > Complex.RimRatio && Complex.RimRatio > 0.0);
+
+	// Simple profile: deepest at the centre, smooth bowl, raised rim.
+	const double SimpleCenter = CosmNoise::LunarCraterProfileMeters(0.0, 5000.0, 1.0, 7);
+	const double SimpleMid = CosmNoise::LunarCraterProfileMeters(0.5, 5000.0, 1.0, 7);
+	const double SimpleRim = CosmNoise::LunarCraterProfileMeters(1.035, 5000.0, 1.0, 7);
+	TestTrue(TEXT("Simple bowl centre is depressed"), SimpleCenter < -1.0);
+	TestTrue(TEXT("Simple bowl rises toward the rim"), SimpleCenter < SimpleMid && SimpleMid < 0.0);
+	TestTrue(TEXT("Simple crater has a raised rim"), SimpleRim > 0.0);
+	TestTrue(TEXT("Simple rim height is ~15-35% of depth"),
+		SimpleRim / FMath::Abs(SimpleCenter) > 0.15
+		&& SimpleRim / FMath::Abs(SimpleCenter) < 0.35);
+	TestTrue(TEXT("Ejecta fades out beyond the blanket"), FMath::IsNearlyZero(
+		CosmNoise::LunarCraterProfileMeters(1.75, 5000.0, 1.0, 7), 1.0e-6));
+	const double DegradedRim = CosmNoise::LunarCraterProfileMeters(1.035, 5000.0, 0.4, 7);
+	TestTrue(TEXT("Degraded craters are shallower and lower-rimmed"), DegradedRim < SimpleRim);
+
+	// Complex profile: flat floor, terraced wall, central peak and rim.
+	const double ComplexFloorA = CosmNoise::LunarCraterProfileMeters(0.46, 40000.0, 1.0, 3);
+	const double ComplexFloorB = CosmNoise::LunarCraterProfileMeters(0.50, 40000.0, 1.0, 3);
+	const double ComplexRim = CosmNoise::LunarCraterProfileMeters(1.03, 40000.0, 1.0, 3);
+	TestTrue(TEXT("Complex crater floor is deep"), ComplexFloorA < -5.0);
+	TestTrue(TEXT("Complex crater floor is flat between floor samples"),
+		FMath::IsNearlyEqual(ComplexFloorA, ComplexFloorB, 0.5));
+	TestTrue(TEXT("Complex crater has a raised rim"), ComplexRim > 0.0);
+	TestTrue(TEXT("Complex rim is lower than its floor depth"),
+		ComplexRim < FMath::Abs(ComplexFloorA));
+	bool bFoundCentralPeak = false;
+	for (int32 Seed = 1; Seed <= 32 && !bFoundCentralPeak; ++Seed)
+	{
+		const double Center = CosmNoise::LunarCraterProfileMeters(0.0, 40000.0, 1.0, Seed);
+		const double Floor = CosmNoise::LunarCraterProfileMeters(0.4, 40000.0, 1.0, Seed);
+		bFoundCentralPeak = Center > Floor + 1.0;
+	}
+	TestTrue(TEXT("Complex craters produce a central rebound peak"), bFoundCentralPeak);
+
+	// Multi-scale field: finite, bounded, with both highlands and dark plains.
+	UCosmNoiseStackDef* Stack = NewObject<UCosmNoiseStackDef>();
+	Stack->BaseSeed = 411;
+	FCosmNoiseLayer& Lunar = Stack->Layers.AddDefaulted_GetRef();
+	Lunar.Type = ECosmNoiseType::LunarCrater;
+	Lunar.Frequency = 32.0;
+	Lunar.Amplitude = 2470.0;
+	Lunar.Octaves = 3;
+	Lunar.Lacunarity = 3.0;
+	Lunar.Gain = 0.5;
+	double MinH = TNumericLimits<double>::Max();
+	double MaxH = TNumericLimits<double>::Lowest();
+	int32 MareSamples = 0;
+	int32 HighlandSamples = 0;
+	const int32 Samples = 1024;
+	for (int32 I = 0; I < Samples; ++I)
+	{
+		const double Z = 1.0 - 2.0 * (I + 0.5) / Samples;
+		const double R = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z));
+		const double Phi = I * 2.399963229728653;
+		const FVector Dir(R * FMath::Cos(Phi), R * FMath::Sin(Phi), Z);
+		const double H = Stack->EvalHeightMeters(Dir, 600000.0);
+		TestTrue(TEXT("Lunar height stays finite"), FMath::IsFinite(H));
+		MinH = FMath::Min(MinH, H);
+		MaxH = FMath::Max(MaxH, H);
+		if (H < -350.0) { ++MareSamples; }
+		if (H > 50.0) { ++HighlandSamples; }
+	}
+	AddInfo(FString::Printf(TEXT("Lunar field: range=[%.0f..%.0f] m low=%d high=%d of %d"),
+		MinH, MaxH, MareSamples, HighlandSamples, Samples));
+	TestTrue(TEXT("Lunar relief fits the Dustmoon 2.6 km budget"),
+		MinH > -3000.0 && MaxH < 2500.0 && MinH < -400.0 && MaxH > 100.0);
+	TestTrue(TEXT("Lunar field contains dark lowland/mare basins"),
+		MareSamples > Samples / 20 && MareSamples < Samples * 3 / 5);
+	TestTrue(TEXT("Lunar field contains elevated highland terrain"),
+		HighlandSamples > Samples / 20);
 	return true;
 }
 

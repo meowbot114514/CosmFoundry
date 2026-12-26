@@ -93,7 +93,7 @@ public:
 		{
 			if (ShapeStack)
 			{
-				Height = ShapeStack->EvalHeightMeters(LocalUnitDir);
+				Height = ShapeStack->EvalHeightMeters(LocalUnitDir, DatumRadiusMeters);
 			}
 		}
 		else if (Geography && Geography->IsInitialized())
@@ -102,11 +102,11 @@ public:
 		}
 		else if (ShapeStack)
 		{
-			Height = ShapeStack->EvalHeightMeters(LocalUnitDir);
+			Height = ShapeStack->EvalHeightMeters(LocalUnitDir, DatumRadiusMeters);
 		}
 		if (DetailNoiseStack)
 		{
-			Height += DetailNoiseStack->EvalHeightMeters(LocalUnitDir)
+			Height += DetailNoiseStack->EvalHeightMeters(LocalUnitDir, DatumRadiusMeters)
 				* DetailNoiseScale;
 		}
 		return Height;
@@ -176,7 +176,9 @@ inline UCosmNoiseTerrainSampler* CreateNoiseTerrainSamplerForPlanet(
 		UCosmNoiseStackDef* Detail = NewObject<UCosmNoiseStackDef>(Outer);
 		Detail->BaseSeed = Planet->Shape
 			? Planet->Shape->BaseSeed + 9001 : 9001;
-		if (!Planet->bHasOcean)
+		const bool bLunarProfile = Planet->SurfaceProfile.bEnabled
+			&& Planet->SurfaceProfile.StyleId == TEXT("regolith");
+		if (!Planet->bHasOcean && !bLunarProfile)
 		{
 			FCosmNoiseLayer& Craters = Detail->Layers.AddDefaulted_GetRef();
 			Craters.Type = ECosmNoiseType::Crater;
