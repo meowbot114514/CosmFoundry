@@ -410,6 +410,7 @@ public:
 	/** Planet spin pushed by the world layer; zero for a static body. */
 	void SetBodyAngularVelocityRadPerSec(const FVector& OmegaRadPerSec) { BodyAngularVelocity = OmegaRadPerSec; }
 	FVector GetBodyAngularVelocityRadPerSec() const { return BodyAngularVelocity; }
+	FVector GetCenterOfMassLocalM() const { return CenterOfMassLocalM; }
 
 	/** Authoritative manual-flight attitude; the actor transform is a rendered view. */
 	FQuat GetPhysicsAttitude() const;
@@ -675,6 +676,16 @@ public:
 	 *  stack. The controller uses this as the terrain contact offset so the
 	 *  model stands on the surface instead of floating 40 m above it. */
 	double GetGroundContactClearanceM() const { return GroundContactClearanceM; }
+	/** Exact root-to-lowest-collider distance used to seat a fresh rollout on the pad with no overlap (no safety margin). */
+	double GetGroundContactSeatReachM() const
+	{
+		double Reach = FMath::Max(0.0, GroundContactClearanceM - 0.5);
+		for (const FVector& Tip : LegTipLocalM)
+		{
+			Reach = FMath::Max(Reach, -Tip.Z);
+		}
+		return Reach;
+	}
 	/** Root-to-ground distance where the active contact geometry touches flat terrain (foot reach wins when legs are fitted). */
 	double GetGroundContactReachM() const
 	{

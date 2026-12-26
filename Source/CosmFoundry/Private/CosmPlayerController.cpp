@@ -7951,7 +7951,12 @@ void ACosmPlayerController::ApplyMapVesselInputs()
 		|| !FMath::IsNearlyZero(RollAxis)
 		|| bRcsHeld;
 	if (bWantsManual) { GetWorld()->GetSubsystem<UCosmFlightControlSubsystem>()->TakeOverGuidance(*Vessel); }
-	Vessel->SetRcsTranslationInput(bRcsReady ? RcsTranslationInput : FVector::ZeroVector, true);
+	// Held translation is the pilot translating the hull, not an automated
+	// trim burn: fire every jet that pushes the requested way (raw allocation).
+	// A full torque-balancing pass on a tall stack whose blocks sit >10 m from
+	// the wet centre cancels >90% of lateral translation, which made H/N/J/L
+	// look completely dead. Pulses still offer the explicit balance option.
+	Vessel->SetRcsTranslationInput(bRcsReady ? RcsTranslationInput : FVector::ZeroVector, false);
 	if (bWantsManual && Vessel->IsOnRails())
 	{
 		// Throttle/attitude input while coasting on rails means the pilot wants

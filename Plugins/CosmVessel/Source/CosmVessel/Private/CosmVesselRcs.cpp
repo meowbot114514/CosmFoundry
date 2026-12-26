@@ -66,7 +66,8 @@ double AVessel::GetRcsAuthority(const FVector& Direction) const
 {
 	if (!bRcsEnabled || !CanOperateAfterDamage() || !HasElectricalPower() || DockHost.IsValid()) { return 0.0; }
 	const FVector Local = GetPhysicsAttitude().UnrotateVector(Direction.GetSafeNormal());
-	const FCosmRcsSolution Output = CosmRcs::Allocate(RcsJets, CenterOfMassLocalM, Local, StageFuelKg, true);
+	// Report the same raw authority the held translation keys command.
+	const FCosmRcsSolution Output = CosmRcs::Allocate(RcsJets, CenterOfMassLocalM, Local, StageFuelKg, false);
 	return FMath::Max(0.0, Output.ForceLocalN | Local) / GetWetMassKg();
 }
 

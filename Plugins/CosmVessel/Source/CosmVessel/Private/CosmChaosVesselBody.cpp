@@ -3,6 +3,7 @@
 #include "CosmVesselTypes.h"
 #include "CosmRecovery.h"
 #include "Components/BoxComponent.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "Engine/World.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
@@ -61,6 +62,15 @@ void ACosmChaosVesselBody::BuildCompound(
 	// The root box only hosts the compound; welded part boxes carry the mass.
 	Core->SetMassOverrideInKg(NAME_None, 0.001f, true);
 	Core->SetSimulatePhysics(true);
+	// The 2 cm root box exists only to own the compound body. Leaving its shape
+	// collidable put an invisible collider at the vessel reference origin, which
+	// on a rotating pad (or a staged hull whose origin still sits at the old
+	// stack base) penetrated the surface and launched the whole body. Disable
+	// just the root shape; welded part boxes keep their own collision profiles.
+	if (FBodyInstance* CoreBody = Core->GetBodyInstance())
+	{
+		CoreBody->SetShapeCollisionEnabled(0, ECollisionEnabled::NoCollision);
+	}
 
 	ShapeCount = 0;
 	ShapeInfos.Reset();
@@ -118,6 +128,11 @@ void ACosmChaosVesselBody::BuildCompound(
 		Shape->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		Shape->SetCollisionObjectType(ECC_PhysicsBody);
 		Shape->SetCollisionResponseToAllChannels(ECR_Block);
+		// Vessel-vessel contacts are resolved by the analytical capsule
+		// subsystem (which has separation grace). Letting Chaos also collide two
+		// vessel compounds double-resolves staged hulls that overlap around the
+		// decoupler and can explode them apart.
+		Shape->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
 		Shape->SetGenerateOverlapEvents(false);
 		Shape->SetEnableGravity(false);
 		Shape->SetLinearDamping(0.0f);
@@ -273,6 +288,11 @@ FVector ACosmChaosVesselBody::GetBodyAngularVelocityRadS() const
 FVector ACosmChaosVesselBody::GetCenterOfMassWorldCm() const
 {
 	return Core ? Core->GetCenterOfMass() : FVector::ZeroVector;
+}
+
+double ACosmChaosVesselBody::GetBodyMassKg() const
+{
+	return Core ? static_cast<double>(Core->GetMass()) : 0.0;
 }
 
 void ACosmChaosVesselBody::AddAccelerationCmS2(const FVector& AccelCmS2)
