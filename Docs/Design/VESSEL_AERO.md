@@ -26,6 +26,6 @@
 
 ## 验收与兼容
 
-`CosmFoundry.Part.Aero.Loads` 和 `CosmFoundry.Part.Aero.Geometry` 验证移翼、旋转安装、侧飞、反向来流、阻尼、失速、遮挡、开伞与盾面压心。`CosmFoundry.Vab.TransformPanel`、`CosmFoundry.Vab.LargeCraftPreview` 和 `CosmFoundry.Rendered.VabEditor` 验证机库模型。结合 `CosmFoundry.Flight.AscentPlanner`、`CosmFoundry.Flight.CF25RAscentToOrbit` 和 `CosmFoundry.Flight.ThermalEntry` 复查飞行。
+`CosmFoundry.Part.Aero.Loads` 和 `CosmFoundry.Part.Aero.Geometry` 验证移翼、旋转安装、侧飞、反向来流、阻尼、失速、遮挡、开伞与盾面压心。`CosmFoundry.AeroValidation.AcrossAtmospheres` 验证真实大气数值下固定 Mach/动压的无量纲一致性、密度线性、声速耦合、真空/零速与 12 g 限幅；`CosmFoundry.AeroValidation.ReferenceBaseline` 记录当前外形系数相对 NOLTR 72-34、TN D-5600、TN D-3088、Holmes 2004 等实测资料的基线差距，方案与下一轮修改顺序见[大气与气动拟真校核方案](AERO_VALIDATION.md)。`CosmFoundry.Vab.TransformPanel`、`CosmFoundry.Vab.LargeCraftPreview` 和 `CosmFoundry.Rendered.VabEditor` 验证机库模型。结合 `CosmFoundry.Flight.AscentPlanner`、`CosmFoundry.Flight.CF25RAscentToOrbit` 和 `CosmFoundry.Flight.ThermalEntry` 复查飞行。
 
 缓存不进存档。回滚时按模块一起恢复求解、飞船接入、VAB 和相关测试。大气采样和热防护还分别依赖环境接口与遮挡数据。

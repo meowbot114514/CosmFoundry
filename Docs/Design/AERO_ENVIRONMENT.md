@@ -8,6 +8,10 @@ CosmCore 提供无状态大气剖面。CosmOrbital 从注册信息构造只读�
 
 位置为相对天体中心的米，减基准半径得到大气接口高度。大气层顶按原基准球高度配置。行星配置中的温度为海平面摄氏度，密度延续旧档基准球锚点，按标高平移到海面。飞船和制导使用相对共转空气的米每秒。真空中密度、压力、声速为零，3 K 为辐射背景。温度以 K 传递。
 
+## 校核基准
+
+真实材料、Earth-like 校准参数（`T0=288.15 K`、`ρ0=1.225 kg/m³`、`H=R·T0/g0=8434.43 m`、`Top=100 km`）、USSA76 误差带与跨大气数值扫掠见[大气与气动拟真校核方案](AERO_VALIDATION.md)。`atmosphereScaleHeight` 的语义是海平面处压强标高（该处 `d ln p/dz = -1/H`），等价有效重力 `g_eff=R·T0/H`；配置时应与天体表面重力一致，或在变更记录中显式写明偏差。自动测试：`CosmFoundry.Orbital.AtmosphereUSSA76`、`AtmosphereSweep`、`AtmosphereEdges`、`AtmosphereColdLimit` 与既有的 `AtmosphericLayers`。
+
 ## 兼容与验证
 
 开发工具的 REENTRY 按钮或 `CosmReentryTest 0` 从大气层顶进入下降段，椭圆远点为层顶高度的两倍，近点为 35%。母星对应 200 × 35 km。保留当前装配与烧蚀量，关闭油门并选择逆行 SAS。正高度命令保留原探针语义，例如 `CosmReentryTest 20` 直接进入稠密空气，可能立即损坏飞船。
