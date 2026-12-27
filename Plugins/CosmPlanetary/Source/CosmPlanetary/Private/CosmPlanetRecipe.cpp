@@ -98,9 +98,14 @@ double FCosmPlanetRecipe::Detail(const FVector& Up) const
 	return Roughness * CosmLayerNoise::Fractal(P, int32(Octaves), Lacunarity, Gain, Seed + 3);
 }
 
+double FCosmPlanetRecipe::MareField(const FVector& Up) const
+{
+	return CosmLayerNoise::Fractal(Up * 2.7, 4, 2.1, 0.46, Resolve(CoastSeed) + 911);
+}
+
 double FCosmPlanetRecipe::MareWeight(const FVector& Up) const
 {
-	const double Field = CosmLayerNoise::Fractal(Up * 2.7, 4, 2.1, 0.46, Resolve(CoastSeed) + 911);
+	const double Field = MareField(Up);
 	const double Threshold = 1.18 - 2.36 * Maria;
 	return FMath::SmoothStep(Threshold - 0.18, Threshold + 0.18, Field);
 }

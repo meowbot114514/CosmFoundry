@@ -42,11 +42,15 @@ public:
 		bool bInHasOcean,
 		double InOceanFraction,
 		const FCosmPlanetRecipe& InRecipe = FCosmPlanetRecipe(),
-		bool bQuick = false);
+		bool bQuick = false,
+		bool bSkipClimate = false);
 
-	void InitializeForPlanet(const UPlanetDefinition& Planet, bool bQuick = false);
+	void InitializeForPlanet(const UPlanetDefinition& Planet, bool bQuick = false, bool bSkipClimate = false);
 	bool UsesLayeredTerrain() const { return Recipe.IsLayered(); }
 	int32 PlateIndex(const FVector& LocalUnitDir) const;
+
+	/** Fast foundation-layer land/ocean test (Earth-like v2 worlds). Ignores relief and climate. */
+	bool IsFoundationOcean(const FVector& LocalUnitDir) const;
 
 	bool IsInitialized() const { return bInitialized; }
 	int32 GetSeed() const { return Seed; }

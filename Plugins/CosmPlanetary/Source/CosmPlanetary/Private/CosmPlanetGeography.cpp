@@ -16,7 +16,8 @@ void UCosmPlanetGeography::Initialize(
 	bool bInHasOcean,
 	double InOceanFraction,
 	const FCosmPlanetRecipe& InRecipe,
-	bool bQuick)
+	bool bQuick,
+	bool bSkipClimate)
 {
 	Recipe = InRecipe;
 	Seed = Recipe.IsLayered() ? Recipe.Resolve(Recipe.LandSeed) : InSeed;
@@ -37,8 +38,24 @@ void UCosmPlanetGeography::Initialize(
 	if (bInitialized)
 	{
 		if (!Recipe.IsMoon()) { BuildElevationDistribution(); }
-		BuildClimateGrid(bQuick);
+		if (bSkipClimate)
+		{
+			bClimateReady = false;
+			ClimateLon = 0;
+			ClimateLat = 0;
+			ClimateSeaTempC.Reset();
+			ClimateMoisture.Reset();
+			ClimateRain.Reset();
+		}
+		else { BuildClimateGrid(bQuick); }
 	}
+}
+
+bool UCosmPlanetGeography::IsFoundationOcean(const FVector& LocalUnitDir) const
+{
+	if (!bInitialized || !bHasOcean || Recipe.IsMoon()) { return false; }
+	if (Recipe.IsLayered()) { return RegionAt(LocalUnitDir).BaseM < RawSeaLevelM; }
+	return IsOcean(LocalUnitDir);
 }
 
 double UCosmPlanetGeography::EarthHypsometry(double Rank01)
@@ -582,13 +599,13 @@ bool UCosmPlanetGeography::IsOcean(const FVector& LocalUnitDir) const
 	return bHasOcean && GetElevationMeters(LocalUnitDir) < 0.0;
 }
 
-void UCosmPlanetGeography::InitializeForPlanet(const UPlanetDefinition& Planet, bool bQuick)
+void UCosmPlanetGeography::InitializeForPlanet(const UPlanetDefinition& Planet, bool bQuick, bool bSkipClimate)
 {
 	const int32 SourceSeed = Planet.Shape ? int32(Planet.Shape->BaseSeed)
 		: int32(FCrc::StrCrc32(*Planet.DisplayName.ToString()) & 0x7fffffff);
 	Initialize(SourceSeed, Planet.TectonicPlateCount, Planet.ContinentalPlateFraction,
 		Planet.RadiusMeters, Planet.SeaLevelMeters, Planet.BaseTemperatureC,
-		Planet.bHasOcean, Planet.OceanFraction, Planet.Recipe, bQuick);
+		Planet.bHasOcean, Planet.OceanFraction, Planet.Recipe, bQuick, bSkipClimate);
 }
 
 int32 UCosmPlanetGeography::PlateIndex(const FVector& LocalUnitDir) const

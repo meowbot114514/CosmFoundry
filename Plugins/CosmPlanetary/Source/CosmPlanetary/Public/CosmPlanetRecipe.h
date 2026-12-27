@@ -74,6 +74,8 @@ struct COSMPLANETARY_API FCosmPlanetRecipe
 
 	/** Planet-local unit vector. Relief above the lunar datum, in metres. */
 	double LunarElevationM(const FVector& Up, double RadiusM) const;
+	/** Raw low-frequency maria field; MareWeight is a threshold band around it. */
+	double MareField(const FVector& Up) const;
 	double MareWeight(const FVector& Up) const;
 	double Detail(const FVector& Up) const;
 };

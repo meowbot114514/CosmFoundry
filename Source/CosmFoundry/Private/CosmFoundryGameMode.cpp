@@ -7,6 +7,7 @@
 #include "CosmArchTrace.h"
 #include "Lab/CosmRigidBodyLab.h"
 #include "Lab/CosmPlanetLab.h"
+#include "Lab/CosmPlanetPainter.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -177,7 +178,8 @@ void ACosmFoundryGameMode::InitGame(const FString& MapName, const FString& Optio
 
 	DefaultPawnClass = ACosmSurveyPawn::StaticClass();
 #if !UE_BUILD_SHIPPING
-	if (FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetLab")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetLab"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetPainter")))
 	{
 		DefaultPawnClass = nullptr;
 		HUDClass = nullptr;
@@ -203,6 +205,11 @@ void ACosmFoundryGameMode::BeginPlay()
 	if (FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetLab")))
 	{
 		CosmPlanetLab::Start(*GetWorld(), FPaths::ProjectConfigDir() / SystemDefinitionFile);
+		return;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetPainter")))
+	{
+		CosmPlanetPainter::Start(*GetWorld(), FPaths::ProjectConfigDir() / SystemDefinitionFile);
 		return;
 	}
 #endif

@@ -1,0 +1,124 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "CosmPlanetGeography.h"
+#include "CosmPlanetRecipe.h"
+#include "UObject/StrongObjectPtr.h"
+
+/** Painter fitting mode. Primary/secondary target labels differ per world type. */
+enum class ECosmPainterKind : uint8
+{
+	Earth, // 1 = Land, 2 = Ocean
+	Moon   // 1 = Maria, 2 = Highland
+};
+
+/**
+ * Painted target map in equirectangular space. Labels are 0 (unpainted),
+ * 1 (Earth: Land / Moon: Maria) or 2 (Earth: Ocean / Moon: Highland).
+ */
+struct FCosmPainterTarget
+{
+	static constexpr int32 DefaultWidth = 360;
+	static constexpr int32 DefaultHeight = 180;
+
+	int32 Width = DefaultWidth;
+	int32 Height = DefaultHeight;
+	TArray<uint8> Labels;
+
+	void Reset(int32 InWidth = DefaultWidth, int32 InHeight = DefaultHeight);
+	void Clear();
+	uint8 LabelAt(const FVector& Dir) const;
+	/** Stamps an angular cap around CenterDir. */
+	void Paint(const FVector& CenterDir, double RadiusDeg, uint8 Label);
+};
+
+struct FCosmPainterTargetStats
+{
+	int32 Samples = 0;
+	int32 Painted = 0;
+	int32 Primary = 0;
+	int32 Secondary = 0;
+	double PrimaryFraction = 0.0;
+	double SecondaryFraction = 0.0;
+	double UnpaintedFraction = 1.0;
+	double PrimaryShareOfPainted = 0.0;
+	/** Earth: ocean cover from painted samples. Defaults to 0.7 / 0.32 definitions below. */
+	double SuggestedOceanFraction = 0.7;
+	double SuggestedMaria = 0.32;
+	bool HasBothLabels() const { return Primary > 0 && Secondary > 0; }
+};
+
+/** Area-weighted (Fibonacci) target statistics. */
+FCosmPainterTargetStats MeasurePainterTarget(const FCosmPainterTarget& Target, int32 SampleCount = 4096);
+
+struct FCosmPainterCandidate
+{
+	int32 LandSeed = 0;        // Earth only; Moon leaves it untouched.
+	int32 CoastSeed = 0;       // Earth: Coast / Moon: Maria seed.
+	double OceanFraction = 0.7; // Earth only.
+	double Maria = 0.32;        // Moon only.
+	double Score = 0.0;        // Balanced accuracy over painted samples, 0..1.
+	double Accuracy = 0.0;     // Raw accuracy over painted samples, 0..1.
+};
+
+struct FCosmPainterFitOptions
+{
+	/** Number of seed candidates evaluated (plus one baseline). */
+	int32 CandidateCount = 1500;
+	/** Area-uniform directions used for scoring and quantiles. */
+	int32 SampleCount = 4096;
+	/** 0 derives a deterministic seed from the painted labels. */
+	int32 SearchSeed = 0;
+	int32 KeepTop = 8;
+};
+
+/**
+ * Pre-created geography objects used by parallel workers. UObjects must be
+ * created on the game thread, so the UI allocates these before launching a
+ * background fit job. Each worker owns exactly one geography object.
+ */
+struct FCosmPainterFitWorkers
+{
+	TArray<TStrongObjectPtr<UCosmPlanetGeography>> Geos;
+	int32 Num() const { return Geos.Num(); }
+};
+
+int32 DefaultPainterFitWorkerCount();
+/** Call on the game thread only. */
+void AllocatePainterFitWorkers(FCosmPainterFitWorkers& Workers, int32 Count);
+
+struct FCosmPainterFitResult
+{
+	ECosmPainterKind Kind = ECosmPainterKind::Earth;
+	TArray<FCosmPainterCandidate> Candidates;
+	FString Error;
+	int32 Evaluated = 0;
+	int32 SampleCount = 0;
+	int32 PaintedSampleCount = 0;
+	double ElapsedMs = 0.0;
+	double SuggestedOceanFraction = 0.7;
+	double SuggestedMaria = 0.32;
+	bool bValid = false;
+};
+
+/**
+ * Fits v2 seeds to the painted target. For Earth the search alternates
+ * LandSeed -> CoastSeed -> LandSeed while holding OceanFraction at the painted
+ * cover. For Moon each CoastSeed picks the Maria threshold that matches the
+ * painted primary share, then scores the spatial pattern.
+ *
+ * Progress(Done, Total) may be invoked from worker threads.
+ */
+FCosmPainterFitResult FitPainterSeeds(
+	const FCosmPlanetRecipe& BaseRecipe,
+	ECosmPainterKind Kind,
+	const FCosmPainterTarget& Target,
+	const FCosmPainterFitOptions& Options,
+	FCosmPainterFitWorkers* Workers = nullptr,
+	TFunction<void(int32, int32)> Progress = {});
+
+/** Applies a candidate to a copy of Base. Other fields stay untouched. */
+FCosmPlanetRecipe ApplyPainterCandidate(
+	const FCosmPlanetRecipe& Base,
+	ECosmPainterKind Kind,
+	const FCosmPainterCandidate& Candidate);

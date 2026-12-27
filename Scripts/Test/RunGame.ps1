@@ -3,6 +3,7 @@ param(
     [ValidateSet(
         "title",
         "planetlab",
+        "planetpainter",
         "career",
         "menu",
         "demo",
@@ -138,6 +139,7 @@ function Get-ScenarioArgs {
     switch ($Name) {
         "title"    { return @() }
         "planetlab" { return @("-CosmPlanetLab") }
+        "planetpainter" { return @("-CosmPlanetPainter") }
         "career"   { return @("-CosmCareer") }
         "demo"     { return @("-CosmDemoBase", "-CosmStartBody=Foundry-1", "-CosmStartAlt=120") }
         "normal"   { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=120") }
