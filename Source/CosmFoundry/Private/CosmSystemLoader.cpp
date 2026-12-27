@@ -132,6 +132,11 @@ namespace
 		Planet->Atmosphere.TopAltitudeMeters = AtmosphereTopM;
 		Planet->Atmosphere.SeaLevelDensity = FMath::Max(ReadNumber(Object, TEXT("atmosphereDensity"), 1.225), 0.0);
 		Planet->Atmosphere.ScaleHeightMeters = FMath::Max(ReadNumber(Object, TEXT("atmosphereScaleHeight"), 8500.0), 1.0);
+		Planet->Atmosphere.bOverrideSeaLevelTemperature = Object->HasField(TEXT("atmosphereTemperature"));
+		if (Planet->Atmosphere.bOverrideSeaLevelTemperature)
+		{
+			Planet->Atmosphere.SeaLevelTemperatureC = ReadNumber(Object, TEXT("atmosphereTemperature"), Planet->BaseTemperatureC);
+		}
 		Planet->Atmosphere.TintColor = FLinearColor(ReadColor(
 			ReadArray(Object, TEXT("atmosphereTint")), FColor(77, 128, 230)));
 		Planet->MaxSettledGroundWarpRate = FMath::Clamp(

@@ -57,7 +57,7 @@ namespace
 
 	const FAtmosphereCase AtmosphereCases[] = {
 		{TEXT("EarthLike"), 1.225, EarthLikeScaleHeightM, 288.15, 100000.0, 0.0},
-		{TEXT("Foundry1"), 1.0, 9000.0, 295.15, 100000.0, 0.0},
+		{TEXT("Foundry1Config"), 1.41229, 8434.43, 288.15, 100000.0, 1200.0},
 		{TEXT("Ceria"), 1.225, 8500.0, 243.15, 60000.0, 0.0},
 		{TEXT("MarsLike"), 0.020, 11100.0, 210.0, 80000.0, 0.0},
 		{TEXT("VenusLike"), 65.0, 15900.0, 737.0, 200000.0, 0.0},

@@ -51,6 +51,13 @@ struct FCosmAtmosphereParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Atmosphere")
 	double ScaleHeightMeters = 8500.0;
 
+	/** Optional sea-level air temperature in degrees Celsius for SampleAir. When false, BaseTemperatureC is used. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Atmosphere")
+	bool bOverrideSeaLevelTemperature = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Atmosphere")
+	double SeaLevelTemperatureC = 15.0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Atmosphere")
 	FLinearColor TintColor = FLinearColor(0.30f, 0.50f, 0.90f, 1.0f);
 

@@ -32,7 +32,8 @@
 | 配置字段 | 快照字段 | 含义 |
 |---|---|---|
 | `atmosphereDensity` | `AtmosphereDensityKgM3` | 基准球 **0 m** 处的密度锚点（不是海平面密度） |
-| `baseTemperature` | `SeaTemperatureK` | 海平面 `SeaLevelM` 处的温度 `T0`（配置为 °C，注册时 +273.15） |
+| `baseTemperature` | `SeaTemperatureK`（默认） | 行星气候基准温度（`BaseTemperatureC`，赤道海平面，用于生物群系）；未写 `atmosphereTemperature` 时同时作为海平面气温 `T0` |
+| `atmosphereTemperature`（可选） | `SeaTemperatureK` | 海平面 `SeaLevelM` 处的空气温度 `T0`（°C）。Foundry-1 用它把气候基准（22 °C）与 ISA 海平面气温（15 °C）解耦；缺省回落到 `baseTemperature` |
 | `atmosphereScaleHeight` | `AtmosphereScaleHeightM` | **海平面处压强标高** `H = -p / (dp/dz)`；等价有效重力 `g_eff = R·T0/H` |
 | `atmosphereTop` | `AtmosphereTopM` | 层顶（基准球高度）；`alt >= Top` 为真空、3 K |
 | `seaLevel` | `SeaLevelM` | 海平面高度，钳制 `[0, min(Top, 10H)]` |
@@ -63,9 +64,10 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 
 ### 3.3 当前配置与自发校准规则
 
-- `H` 的物理自洽值应由天体表面重力反推：`H = R·T0/g`。Foundry-1 现配置 `ρ0=1.0`、`H=9000`、`T0=295.15 K`（`baseTemperature=22 °C`）是自定义大气：对应的 `g_eff = R·T0/H = 9.41 m/s²`，比配置重力 9.81 低 4.1%；对照 USSA76 为 0 km：T +2.4%、p −16.4%、ρ −18.4%、a +1.2%；30 km：p +13.3%、ρ +8.2%；50 km：ρ +31.9%、p +29.5%；70 km：ρ +38.6%、p +46.3%。
-- 若希望 Foundry-1 贴合地球，采用 3.2 的 Earth-like 参数（`ρ0=1.225`、`baseTemperature=15`、`H=8434.43`）；本轮**不修改** `Config/CosmSystem.json`，这属于玩家可见的大气数值变更，需单独确认。
-- Ceria 现配置为 `ρ0=1.225`（模式默认）、`H=8500`、`T0=243.15 K`（`-30 °C`）、`Top=60 km`，是一个可用的冷行星预设。
+- `H` 的物理自洽值应由天体表面重力反推：`H = R·T0/g`。Foundry-1 已于 2026-12-27 改为 Earth-like 大气配置（`Config/CosmSystem.json`）：`atmosphereTemperature=15.0 °C`（海平面气温 `T0=288.15 K`）、`atmosphereScaleHeight=8434.43 m`（`R·T0/g0`，对应有效重力 9.8067 与行星 `gravity=9.81` 差 0.03%）、`atmosphereDensity=1.41229`（**基准球 0 m 锚点**：因 `seaLevel=1200 m`，海平面密度 `1.41229·exp(-1200/8434.43)=1.2250 kg/m³`）、`atmosphereTop=100000 m`。海平面（1200 m）`: T=288.15 K、p≈101324 Pa、a≈340.29 m/s`；海平面以上 0–80 km 与 USSA76 分带误差同 3.2（由 `CosmFoundry.AeroValidation.FoundryAtmosphereConfig` 锁定）。
+- `baseTemperature` 保持 `22.0 °C` 不变：它同时是行星气候模型的赤道海平面基准温度（`BaseTemperatureC - 55·sin²纬度 - 0.0065·海拔 + 噪声`），降到 15 °C 会令赤道失去热带雨林/稀树草原（`CosmFoundry.PlanetLab.StockClimate` 会失败）。因此新增可选字段 `atmosphereTemperature`（`FCosmAtmosphereParams::bOverrideSeaLevelTemperature` / `SeaLevelTemperatureC`），仅在写出的星球定义中覆盖 `SampleAir` 的海平面气温；未写时仍用 `baseTemperature`，旧配置与预设不受影响。
+- 变更前的 Foundry-1 配置（`ρ0=1.0`、`H=9000`、`T0=295.15 K`、`baseTemperature=22 °C`）对应 `g_eff=9.41 m/s²`（比 9.81 低 4.1%），海平面密度 0.875 kg/m³；相对 USSA76 0 km：T +2.4%、p −16.4%、ρ −18.4%、a +1.2%；30 km：p +13.3%、ρ +8.2%；50 km：ρ +31.9%、p +29.5%；70 km：ρ +38.6%、p +46.3%。已废弃。
+- Ceria 现配置为 `ρ0=1.225`（模式默认）、`H=8500`、`T0=243.15 K`（`-30 °C`）、`Top=60 km`，是一个可用的冷行星预设（未改）。
 
 ### 3.4 跨大气数值的通用化修订（待实施）
 
@@ -83,7 +85,7 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 | 预设 | ρ0 (kg/m³) | H (m) | T0 (K) | Top (m) | SeaLevel (m) | `AtmosphereSweep` |
 |---|---:|---:|---:|---:|---:|---|
 | EarthLike（USSA76 校准） | 1.225 | 8434.425 | 288.15 | 100000 | 0 | 通过 |
-| Foundry1（现配置） | 1.0 | 9000 | 295.15 | 100000 | 0 | 通过 |
+| Foundry1Config（已校准 Earth-like） | 1.41229 | 8434.43 | 288.15 | 100000 | 1200 | 通过 |
 | Ceria（现配置） | 1.225 | 8500 | 243.15 | 60000 | 0 | 通过 |
 | MarsLike | 0.020 | 11100 | 210.0 | 80000 | 0 | 通过 |
 | VenusLike | 65.0 | 15900 | 737.0 | 200000 | 0 | 通过 |
@@ -125,7 +127,7 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 
 ### 4.3 下一轮模型修改顺序（待确认后实施）
 
-1. `CosmAtmosphere::Sample` 采用 3.4 的无量纲递减率（Earth-like 结果不变，修复冷/深大气倒置），并更新 `AtmosphereColdLimit` 测试；若要把 Foundry-1 改为类地，再改 `Config/CosmSystem.json` 的 `atmosphereDensity/baseTemperature/atmosphereScaleHeight`。
+1. `CosmAtmosphere::Sample` 采用 3.4 的无量纲递减率（Earth-like 结果不变，修复冷/深大气倒置），并更新 `AtmosphereColdLimit` 测试；Foundry-1 的类地大气配置已在 3.3 完成。
 2. `Sphere`、`Cube` 增加按 Mach 的外形阻力表（或按外形分别给 Cd(Mach)），`Cone` 至少按半角 10°/25°/50° + 钝头比查表（TN D-3088 图 13–15）。
 3. 用 TN D-4013/D-4014（Arcas）、HB-1/HB-2 与 RM-10 校核 `WingForce` 的 AR/Mach 缩放、CP 与 VAB 裕度。
 4. 用 TN D-3890/D-5514/D-4185 校核 `ShieldForce` 压心偏移与 Apollo CM 的配平/L-D。
@@ -148,3 +150,4 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 | `CosmFoundry.Orbital.AtmosphereColdLimit` | 记录固定递减率在 Titan-like 数值下的密度倒置（修订后翻转断言） |
 | `CosmFoundry.AeroValidation.AcrossAtmospheres` | 8 组大气 × 固定 Mach/q 的气动一致性及密度/声速/边界/高度/限幅 |
 | `CosmFoundry.AeroValidation.ReferenceBaseline` | 当前外形系数基线与参考数据 `AddInfo` |
+| `CosmFoundry.AeroValidation.FoundryAtmosphereConfig` | 现 `Config/CosmSystem.json` 中 Foundry-1 的 Earth-like 大气数值、海平面（1200 m）密度/压力/声速及 0–80 km 与类地校准一致 |

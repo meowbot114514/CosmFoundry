@@ -502,7 +502,9 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 				Spec.bHasSurface = true;
 				Spec.SurfaceRadiusM = Definition->RadiusMeters;
 				Spec.AtmosphereTopM = Definition->Atmosphere.bHasAtmosphere ? Definition->Atmosphere.TopAltitudeMeters : 0.0;
-				Spec.SeaTemperatureK = Definition->BaseTemperatureC + 273.15;
+				const double SeaLevelAirTemperatureC = Definition->Atmosphere.bOverrideSeaLevelTemperature
+					? Definition->Atmosphere.SeaLevelTemperatureC : Definition->BaseTemperatureC;
+				Spec.SeaTemperatureK = SeaLevelAirTemperatureC + 273.15;
 				Spec.SeaLevelM = Definition->SeaLevelMeters;
 				Spec.AtmosphereDensityKgM3 = Definition->Atmosphere.SeaLevelDensity;
 				Spec.AtmosphereScaleHeightM = Definition->Atmosphere.ScaleHeightMeters;

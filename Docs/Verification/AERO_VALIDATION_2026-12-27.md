@@ -51,6 +51,38 @@ ColdLimit: T0/H=0.0047 K/m vs fixed lapse 0.0065 K/m; rho(0)=5.3000, rho(3000 m)
 3. 冷/深大气（Titan-like `T0/H=0.0047 K/m`）暴露固定 6.5 K/km 递减率的密度倒置，已由 `AtmosphereColdLimit` 记录并给出无量纲递减率修订方案（离线原型在 9 组大气上密度/压力均单调，Earth-like USSA76 误差带不变）。
 4. 气动求解器在不同大气数值下严格按 (Mach, q) 归一并保持密度线性、声速耦合、真空/零速与 12 g 限幅边界一致；参考外形当前与实验的主要差距（球体超声速低估约 2×、锥体峰位与锥角依赖、方块亚声速偏低 15–25%、防热盾待 Apollo 数据核对）仅记录不改模型，详见方案 §4.2–4.3。
 
+## 追加：Foundry-1 类地大气配置（第 2 项）
+
+变更：`Config/CosmSystem.json` 中 Foundry-1：
+
+| 字段 | 旧值 | 新值 | 说明 |
+|---|---:|---:|---|
+| `baseTemperature` | 22.0 | **22.0（不变）** | 行星气候基准温度（赤道），保持雨林/稀树草原等生物群系 |
+| `atmosphereTemperature` | — | **15.0** | 新增可选字段：海平面（1200 m）空气温度 288.15 K |
+| `atmosphereDensity` | 1.0 | **1.41229** | 基准球 0 m 锚点密度；`seaLevel=1200 m`，海平面密度 `1.41229·exp(-1200/8434.43)=1.2250 kg/m³` |
+| `atmosphereScaleHeight` | 9000.0 | **8434.43** | `R·T0/g0`，对应有效重力 9.8067 与行星 9.81 差 0.03% |
+| `atmosphereTop` | 100000.0 | 100000.0（不变） | — |
+
+海平面（1200 m）：`ρ=1.2250 kg/m³`、`T=288.15 K`、`p≈101324 Pa`、`a≈340.29 m/s`；海平面以上 0–80 km 与 Earth-like 校准（`CosmFoundry.Orbital.AtmosphereUSSA76`）一致（相对差 < 3.3e-6）。
+
+代码：
+- `Plugins/CosmPlanetary/.../CosmPlanetTypes.h`：`FCosmAtmosphereParams` 新增可选 `bOverrideSeaLevelTemperature` / `SeaLevelTemperatureC`；
+- `Source/CosmFoundry/Private/CosmSystemLoader.cpp`：存在 `atmosphereTemperature` 时启用覆盖；
+- `Source/CosmFoundry/Private/CosmFoundryGameMode.cpp`：注册天体时优先用覆盖值，否则回落 `BaseTemperatureC`（旧配置/预设行为不变）；
+- `CosmFoundry.AeroValidation.FoundryAtmosphereConfig` 通过真实系统加载器锁定上述数值与海平面/0–80 km 对照。
+
+过程记录：首次直接把 `baseTemperature` 改为 15.0 后，`CosmFoundry.PlanetLab.StockClimate` 失败（Foundry-1 的 `rainforest`、`savanna` 计数变为 0，赤道气候整体降 7 K）；因此改为新增可选 `atmosphereTemperature` 解耦“气候基准温度（22 °C）”与“ISA 海平面气温（15 °C）”。
+
+| 检查 | 结果 | 日志（`Saved/Logs/`） |
+|---|---|---|
+| 编辑器构建 | 成功 | `Build-CosmFoundryEditor-Development-20261227-194243.log` |
+| `CosmFoundry.Orbital.Atmosphere` | **4/4 通过** | `Tests-20261227-194532.log` |
+| `CosmFoundry.AeroValidation`（含 FoundryAtmosphereConfig） | **3/3 通过** | `Tests-20261227-194553.log` |
+| `CosmFoundry.PlanetLab.StockClimate` | **1/1 通过**（雨林/稀树草原恢复） | `Tests-20261227-194614.log` |
+| 编辑器全量 | **271/271 通过** | `Tests-20261227-194647.log` |
+| 离屏（AeroLab + VabEditor） | **2/2 通过** | `RenderedGameplayTests-20261227-194731.log` |
+| 玩法基线 | **4/4 通过** | `GameplayTests-20261227-194808.log` |
+
 ## 复测命令
 
 ```powershell

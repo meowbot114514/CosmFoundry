@@ -3,7 +3,9 @@
 #include "CosmOrbitalTypes.h"
 #include "CosmVesselAero.h"
 #include "CosmVesselTypes.h"
+#include "Lab/CosmPlanetLabDocument.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 
 // Validation of the shared aerodynamic solver against real atmosphere values and
 // reference shape data. Scheme, tolerances and the known model gaps are recorded in
@@ -108,7 +110,7 @@ bool FCosmAeroValidationAcrossAtmospheresTest::RunTest(const FString&)
 		{TEXT("EarthLike sea level"), 1.225, 8434.425364, 288.15, 100000.0, 0.0},
 		{TEXT("EarthLike 10 km"), 1.225, 8434.425364, 288.15, 100000.0, 10000.0},
 		{TEXT("EarthLike 30 km"), 1.225, 8434.425364, 288.15, 100000.0, 30000.0},
-		{TEXT("Foundry1 sea level"), 1.0, 9000.0, 295.15, 100000.0, 0.0},
+		{TEXT("Foundry1 sea level"), 1.41229, 8434.43, 288.15, 100000.0, 1200.0},
 		{TEXT("Ceria sea level"), 1.225, 8500.0, 243.15, 60000.0, 0.0},
 		{TEXT("MarsLike sea level"), 0.020, 11100.0, 210.0, 80000.0, 0.0},
 		{TEXT("VenusLike 50 km"), 65.0, 15900.0, 737.0, 200000.0, 50000.0},
@@ -348,6 +350,86 @@ bool FCosmAeroValidationReferenceBaselineTest::RunTest(const FString&)
 			TestTrue(TEXT("Current baseline: sphere M=5 effective Cd is 0.6075"), FMath::IsNearlyEqual(SphereCd, 0.6075, 1.0e-4));
 			TestTrue(TEXT("Current baseline: shield reverse M=5 effective Cd is 1.728"), FMath::IsNearlyEqual(ShieldCd, 1.728, 1.0e-4));
 		}
+	}
+	return true;
+}
+
+// Locks the shipped Foundry-1 atmosphere to the Earth-like USSA76 calibration:
+// climate base temperature 22 C stays untouched, atmosphereTemperature 15 C overrides
+// the sea-level air temperature (288.15 K), sea level 1200 m, datum anchor density
+// compensated for the 1200 m sea-level offset, H = R*T0/g0 = 8434.43 m. Verifies the
+// loaded stock config through the real system loader and SampleAir.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAeroValidationFoundryAtmosphereConfigTest,
+	"CosmFoundry.AeroValidation.FoundryAtmosphereConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmAeroValidationFoundryAtmosphereConfigTest::RunTest(const FString&)
+{
+	FCosmPlanetLabDocument Doc;
+	FString Error;
+	const FString Path = FPaths::ProjectConfigDir() / TEXT("CosmSystem.json");
+	if (!TestTrue(TEXT("Stock system opens for Foundry-1"), Doc.Open(Path, TEXT("Foundry-1"), Error)))
+	{
+		return false;
+	}
+	const UPlanetDefinition* Source = Doc.Source.Get();
+	if (!TestTrue(TEXT("Foundry-1 planet definition loaded"), Source != nullptr))
+	{
+		return false;
+	}
+	const FCosmAtmosphereParams& Atmo = Source->Atmosphere;
+	TestTrue(TEXT("Foundry-1 has an atmosphere"), Atmo.bHasAtmosphere);
+	TestTrue(TEXT("Foundry-1 climate base temperature preserved (22 C)"),
+		FMath::IsNearlyEqual(Source->BaseTemperatureC, 22.0, 1.0e-9));
+	TestTrue(TEXT("Foundry-1 atmosphere sea-level temperature override is 15 C"),
+		Atmo.bOverrideSeaLevelTemperature && FMath::IsNearlyEqual(Atmo.SeaLevelTemperatureC, 15.0, 1.0e-9));
+	TestTrue(TEXT("Foundry-1 sea level 1200 m preserved"),
+		FMath::IsNearlyEqual(Source->SeaLevelMeters, 1200.0, 1.0e-9));
+	TestTrue(TEXT("Foundry-1 atmosphere top 100 km preserved"),
+		FMath::IsNearlyEqual(Atmo.TopAltitudeMeters, 100000.0, 1.0e-9));
+	TestTrue(TEXT("Foundry-1 Earth-like scale height R*T0/g0"),
+		FMath::IsNearlyEqual(Atmo.ScaleHeightMeters, 8434.43, 1.0e-6));
+	TestTrue(TEXT("Foundry-1 datum density compensated for the 1200 m sea-level offset"),
+		FMath::IsNearlyEqual(Atmo.SeaLevelDensity, 1.41229, 1.0e-5));
+
+	FCosmBodyInfo Body;
+	Body.AtmosphereTopM = Atmo.TopAltitudeMeters;
+	Body.AtmosphereDensityKgM3 = Atmo.SeaLevelDensity;
+	Body.AtmosphereScaleHeightM = Atmo.ScaleHeightMeters;
+	Body.SeaLevelM = Source->SeaLevelMeters;
+	Body.SeaTemperatureK = (Atmo.bOverrideSeaLevelTemperature ? Atmo.SeaLevelTemperatureC : Source->BaseTemperatureC) + 273.15;
+
+	const double SeaM = Source->SeaLevelMeters;
+	const FCosmAirSample Sea = Body.SampleAir(SeaM);
+	TestTrue(TEXT("Foundry-1 sea-level density is Earth-like 1.225 kg/m3"),
+		FMath::IsNearlyEqual(Sea.DensityKgM3, 1.225, 2.0e-5));
+	TestTrue(TEXT("Foundry-1 sea-level pressure is ~101.3 kPa"),
+		FMath::IsNearlyEqual(Sea.PressurePa, 101324.0, 100.0));
+	TestTrue(TEXT("Foundry-1 sea-level temperature is 288.15 K"),
+		FMath::IsNearlyEqual(Sea.TemperatureK, 288.15, 1.0e-9));
+	TestTrue(TEXT("Foundry-1 sea-level sound speed is ~340.29 m/s"),
+		FMath::IsNearlyEqual(Sea.SoundSpeedMps, 340.294, 0.05));
+
+	// Same calibration the USSA76 test validates for an Earth-like body at sea level 0.
+	FCosmBodyInfo EarthLike;
+	EarthLike.AtmosphereTopM = 100000.0;
+	EarthLike.AtmosphereDensityKgM3 = 1.225;
+	EarthLike.AtmosphereScaleHeightM = 8434.425364;
+	EarthLike.SeaLevelM = 0.0;
+	EarthLike.SeaTemperatureK = 288.15;
+	for (const double HeightAglM : {0.0, 5000.0, 10000.0, 11000.0, 20000.0, 30000.0, 50000.0, 70000.0, 80000.0})
+	{
+		const FCosmAirSample ConfigAir = Body.SampleAir(SeaM + HeightAglM);
+		const FCosmAirSample EarthAir = EarthLike.SampleAir(HeightAglM);
+		const FString Context = FString::Printf(TEXT("Foundry-1 %.0f m above sea level"), HeightAglM);
+		TestTrue(*FString::Printf(TEXT("%s: temperature matches Earth-like calibration"), *Context),
+			FMath::IsNearlyEqual(ConfigAir.TemperatureK, EarthAir.TemperatureK, 2.0e-5 * EarthAir.TemperatureK));
+		TestTrue(*FString::Printf(TEXT("%s: density matches Earth-like calibration"), *Context),
+			FMath::IsNearlyEqual(ConfigAir.DensityKgM3, EarthAir.DensityKgM3, 2.0e-5 * EarthAir.DensityKgM3));
+		TestTrue(*FString::Printf(TEXT("%s: pressure matches Earth-like calibration"), *Context),
+			FMath::IsNearlyEqual(ConfigAir.PressurePa, EarthAir.PressurePa, 2.0e-5 * EarthAir.PressurePa));
+		TestTrue(*FString::Printf(TEXT("%s: sound speed matches Earth-like calibration"), *Context),
+			FMath::IsNearlyEqual(ConfigAir.SoundSpeedMps, EarthAir.SoundSpeedMps, 1.0e-5 * EarthAir.SoundSpeedMps));
 	}
 	return true;
 }
