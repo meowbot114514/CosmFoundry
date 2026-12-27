@@ -9,6 +9,8 @@
 | `Tools/AeroReferenceData/hb2_transonic_2025.csv` | HB-2 标准模型跨声速零攻角数据 32 行（75/100 mm 两模型 × 两套天平 × M 0.69–1.39） | Damljanović et al., *Aerospace* 2025, 12(2), 131，表 4–5；CC BY 4.0；https://doi.org/10.3390/aerospace12020131 |
 | `Tools/AeroReferenceData/agardb_transonic_2020.csv` | AGARD-B 标模六风洞平均系数 146 行：阻力/升力/俯仰力矩 vs α（−2°…12°）@ M 0.77/1.0/1.17；零升前体阻力 vs Mach 0.70–1.20（含 ±1σ） | Damljanović et al., *FME Transactions* 48(4), 2020, 761–769，表 2–11；开放获取；https://doi.org/10.5937/fme2004761D |
 | `Tools/AeroReferenceData/sphere_drag_reference.csv` | 球体 Cd：NOLTR 72-34 表 I（M 0.1–4.0 × Re 200/600/1000/4000/10000）与 TN D-5600 图 6 高 Re 近似点 | NTRS https://ntrs.nasa.gov/citations/19720017345 、https://ntrs.nasa.gov/citations/19700007440 |
+| `Tools/AeroReferenceData/sphere_tn_d8120_continuum.csv` | 球体高 Re 连续流 `CD,C`(M) 表（M 0.1–2.0，29 点）：0.380（0.1）→0.500（0.8）→0.710（1.0）→0.940（2.0） | NASA TN D-8120（Walsh 1976）表 III，https://ntrs.nasa.gov/citations/19760010241 |
+| `Tools/AeroReferenceData/cube_supersonic_iop_2020.csv` | 方块碎片超声速/高超声速阻力（M 0.8–3.8，9 个读图近似点）：Cx(等体积球截面) 1.46–1.90；换算面基面积 ×1.209 | Gerasimov et al., IOP Conf. Ser. MSE 896 (2020) 012127，图 5；CC BY 3.0；doi:10.1088/1757-899X/896/1/012127 |
 
 ## 2. HB-2 标准高超声速标模（跨声速表）
 
@@ -97,10 +99,59 @@
 | `ShieldForce` | AS-202/AS-501 飞行 L/D、TN D-3890/5514 | 先校核配平 L/D≈0.27–0.31、α_total≈160° 的返回舱配平行为与压心偏移 |
 | `Preview`（VAB 裕度） | HB-2 CNα≈4.7/rad（M 0.7–1.39）、HB-1/HB-2 参考汇总 | 用 HB-2 作为细长锥-柱构型的 CNα/CP 基准 |
 
-## 8. 仍缺的数据（下一步检索/数字化方向）
+## 8. 第三轮追加（2026-12-27）
 
-1. 球体高 Re 连续流 M 0.3–6 的完整 Cd 表（Miller & Bailey 1979 原文或可数字化曲线）。
-2. 锥体多锥角（10°/20°/30°/45°/60°）在空气介质中 M 0.5–8 的表格化 Cd 与 CNα。
-3. 方块/法向平板的超声速 Cd（现只有亚声速与稀薄流资料）。
-4. HB-2 超声速–高超声速（M 1.5–20）的表格化 CA0、CNα、CP（目前只有图 8–11 与 1963/1964 报告图）。
-5. Apollo CM 连续流 M 0.5–20 的 CD/CN/Cm 数值表（现有为稳定性/压力/飞行 L/D 资料）。
+### 8.1 球体高 Re 连续流 Cd 表（NASA TN D-8120，Walsh 1976）
+- 来源：NASA TN D-8120《Influence of Particle Drag Coefficient on Particle Motion in High-Speed Flow with Typical Laser Velocimeter Applications》，表 III 的 `CD,C` 列（大 Re 极限的连续流球体阻力，取自 Bailey & Hiatt 1972 的高 Re 数据）：https://ntrs.nasa.gov/citations/19760010241 。
+- 已录入 `Tools/AeroReferenceData/sphere_tn_d8120_continuum.csv`（M 0.1–2.0，29 点）。代表值：M=0.1：0.380；0.3：0.398；0.5：0.426；0.7：0.466；0.8：0.500；0.9：0.540；0.95：0.600；1.0：0.710；1.1：0.780；1.2：0.820；1.3：0.860；1.4：0.890；1.5：0.910；1.6：0.920；1.8：0.940；2.0：0.940。
+- 注意：TN D-8120 表 I（refs 4/5 的旧表达式）在 M 1.0 为 0.712、M 2.0 为 0.971；表 II（ref 10，Korkan 等）在 M 1.0 为 0.820、M 2.0 为 1.045。三套高 Re 极限值在 M 0.5–2 的差异约 0.02–0.10，反映数据来源/拟合方法差异；做断言时建议给 ±0.08 或按实验原始散点定容差。
+- 同报告还给出低 Re/稀薄流修正公式的参数（Table III 的 CD,FM、A、N 列），用于球体颗粒轨迹（低 Re）。Palmer et al. 2022（NASA NTRS 20220007039）综述了 Henderson 1976 与 Loth 2008/2021 球体阻力关联式（基于 Bailey & Hiatt 的 M 0.13–7 弹道靶数据），可作低 Re/跨流域模型参考。
+
+### 8.2 方块碎片超声速/高超声速阻力（IOP 2020）
+- 来源：Gerasimov et al., “Experimental and computational research of supersonic and hypersonic flow around cube shaped fragments in the air”, IOP Conf. Ser.: Mater. Sci. Eng. 896 (2020) 012127（CC BY 3.0，开放获取）：https://doi.org/10.1088/1757-899X/896/1/012127 。
+- 8 mm 立方体、8.7 g，弹道靶自由飞（M 0.8–3.8，实测 2σ ≤ 2%），并与球体（10.4 mm）对照；实验表明立方体阻力系数在 M 0.8–3.8 与初始朝向无关（翻滚平均）。
+- 图 5 读图近似（详见 `cube_supersonic_iop_2020.csv`；定义注意：Cx 参考面积为“等体积球的迎风面积”，= 1.209 × 立方体面面积）：
+
+| M | Cx（等体积球截面） | 换算到面面积 Cx |
+|---:|---:|---:|
+| 0.8 | 1.46 | 1.77 |
+| 1.15 | 1.80 | 2.18 |
+| 1.5 | 1.87 | 2.26 |
+| 1.9 | 1.90 | 2.30 |
+| 2.4 | 1.70 | 2.06 |
+| 3.0 | 1.61 | 1.95 |
+| 3.8 | 1.57 | 1.90 |
+
+- 对照：当前 `Cube` 有效 Cd = `0.85 × MachCd`（M 0.8 → 1.33，M 1.05 → 1.66，M 2 → 0.85，M 3 → 0.95）；若按面面积口径，实测值约 1.77–2.30，当前在超声速段明显偏低（与球体/锥体的偏低方向一致）。
+- 另可参考：Rees et al., “Experimental characterization of the hypersonic flow around a cube”, *Exp. Fluids* 61 (2020)（Mach 5 方块，见 https://doi.org/10.1007/s00348-020-02975-x ）。
+
+### 8.3 Apollo CM 数值表（AEDC-TR-67-238 / DTIC AD0666927）
+- 来源：Griffith & Boylan, “Postflight (AS-202) Apollo Command Module Aerodynamic Simulation Tests”, AEDC-TR-67-238（1968），DTIC AD0666927：https://archive.org/details/DTIC_AD0666927 （OCR 文本 https://archive.org/download/DTIC_AD0666927/DTIC_AD0666927_djvu.txt ）。
+- 表 III 给出了 Apollo CM 缩比模型在多个风洞（VKF-A/B/C/F 等）的表格化数据：`M, Re_d, Re_2d, α(150°–180°), -CA, CN, Cm_cg, L/D`，马赫覆盖 M≈3、4、6、8、12、14.6、19–20（由表 III 各段与表 I/II 可知）。这是目前找到的最完整的 Apollo CM 连续流数值表；OCR 文本有少量识别噪声，建模前可按 PDF 页逐行核对。
+- 节选（VKF-A，Model II，M=2.98，Re_d≈868×10³）：
+
+| α (deg) | -CA | CN | Cm_cg | L/D |
+|---:|---:|---:|---:|---:|
+| 154.0 | 1.345 | 0.0925 | 0.0088 | 0.404 |
+| 158.6 | 1.406 | 0.0682 | -0.0001 | 0.337 |
+| 162.6 | 1.447 | 0.0509 | -0.0097 | 0.275 |
+| 166.6 | 1.478 | 0.0373 | -0.0188 | 0.211 |
+| 170.6 | 1.504 | 0.0274 | -0.0285 | 0.147 |
+
+  VKF-C，Model I，M=11.76，α=160.1°：-CA=1.322，CN=0.0702，Cm=-0.0024，L/D=0.302；α=164.3°：-CA=1.380，CN=0.0528，Cm=-0.0121，L/D=0.241；α=172.2°：-CA=1.441，CN=0.0224，Cm=-0.0312，L/D=0.121；α=180.3°：-CA=1.450，CN=-0.0007，Cm=-0.0480，L/D=-0.005。
+- 与 AS-202 实飞（TN D-4185）一致：高 Mach 时配平 α≈162.5°、L/D≈0.27；M=6 时 α≈160.3°、L/D≈0.31。
+- Apollo 4（AS-501）月返飞行（NASA TN D-…19690029435）：高超声速段最低飞行导出 (L/D)_R = **0.360**（数据散点省略）。
+
+### 8.4 锥体/锥柱补充
+- **NACA RM A52A14b**（Seiff & Sommer, 1952），https://ntrs.nasa.gov/citations/19930087044 —— 30°、60°、90° 锥-柱（细长比 2.07 等）自由飞总阻力 M 1.5–8.2；结论：Taylor–Maccoll 理论对 60° 锥在 M 2–8 的波阻准确；60° 锥-柱底阻在 M 2–4.5 由总阻力推算。（数据为图版。）
+- **NASA TN D-…（Intrieri, 1966）**，https://ntrs.nasa.gov/citations/19660005467 —— 30° 半锥角尖锥与钝锥在空气 M 11.5、19.5、34（速度约 4/6.7/8.5 km/s，Re 8–17 万）的静/动稳定性与阻力：阻力系数随攻角增大，随马赫数基本不变；钝锥阻力比尖锥高约 8%。表 I 含逐次飞行数据（表格式，OCR 可读）。
+- **NASA TN D-2801**（已在 §4/§5）表 II：10°/20° 锥 M≈7 的 CN、CA、Cm、CL、CD、L/D（甲烷-空气燃烧产物，非空气）。
+- **NACA RM A52A13 / A52B13** 等尖/钝锥前体阻力（M 1.2–7.4，已在第一轮资料）。
+
+### 8.5 仍缺数据（更新）
+
+1. 球体 M 2–10 的高 Re 精确表：TN D-8120 只到 M 2.0；M 1.9–10.5 目前仅有 TN D-5600 图 6 读图值（0.94→0.87），可数字化 PDF 曲线更精确取点。
+2. 锥体多锥角（10°/15°/25°/40°/50°）在空气介质 M 0.5–8 的表格化 Cd/CNα：仍以 TN D-3088 图 13–15 与 TN D-2801 表 II（燃烧产物）为主，需要从 PDF 图版数字化或查找带表的报告。
+3. 方块 M 0.8–3.8 已有读图近似（±0.05），M>4 及法向平板超声速表格仍缺；方块 M=5 实验见 Rees 2020（可能需原文/图版数字化）。
+4. HB-2 超声速–高超声速（M 1.5–20）的表格化 CA0/CNα/CP 仍未找到；目前跨声速表（2025）可直接用，超声速仅图 8–11 与 AEDC 报告图版。
+5. Apollo CM：已定位 AEDC-TR-67-238 表 III（M 3–20、α 150°–180° 的 -CA/CN/Cm/L-D），需从扫描 PDF/OCR 逐行清洗成 CSV；AS-202/AS-501 飞行 L/D 数值已有。

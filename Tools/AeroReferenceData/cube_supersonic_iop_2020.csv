@@ -1,0 +1,13 @@
+# Cube fragment drag coefficient in supersonic air, M 0.8-3.8 (Gerasimov et al., IOP Conf. Ser.: Mater. Sci. Eng. 896 (2020) 012127; doi:10.1088/1757-899X/896/1/012127; CC BY 3.0).
+# Values digitized approximately from Fig. 5 (free-flight, tumbling-independent average, 2sigma<=2%); Cx_equiv_volume_sphere uses the cross-section area of the equal-volume sphere (1.209 x face area).
+# accuracy: figure reading ~+/-0.05
+mach,Cx_equiv_volume_sphere_area,Cx_face_area,note
+0.8,1.46,1.77,approx digitized from Fig 5
+1.15,1.80,2.18,approx digitized from Fig 5
+1.5,1.87,2.26,approx digitized from Fig 5
+1.9,1.90,2.30,approx digitized from Fig 5
+2,1.85,2.24,approx digitized from Fig 5
+2.4,1.70,2.06,approx digitized from Fig 5
+3,1.61,1.95,approx digitized from Fig 5
+3.6,1.56,1.89,approx digitized from Fig 5
+3.8,1.57,1.90,approx digitized from Fig 5
