@@ -9,6 +9,7 @@
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmPlayMenuSubsystem.h"
 #include "CosmCareerSubsystem.h"
+#include "CosmAeroInfoWindow.h"
 #include "CosmSessionStart.h"
 #include "CosmCommandAuthority.h"
 #include "CosmOrbitOperation.h"
@@ -5086,6 +5087,34 @@ void ACosmPlayerController::ToggleArchWindow()
 void ACosmPlayerController::OnToggleArchWindow()
 {
 	ToggleArchWindow();
+}
+
+void ACosmPlayerController::ToggleAeroInfo()
+{
+	if (AeroInfoWidget.IsValid())
+	{
+		if (GEngine && GEngine->GameViewport)
+		{
+			GEngine->GameViewport->RemoveViewportWidgetContent(AeroInfoWidget.ToSharedRef());
+		}
+		AeroInfoWidget.Reset();
+		return;
+	}
+	if (!GEngine || !GEngine->GameViewport) { return; }
+	TWeakObjectPtr<ACosmPlayerController> WeakThis(this);
+	TFunction<void()> Close = [WeakThis]() { if (WeakThis.IsValid()) { WeakThis->ToggleAeroInfo(); } };
+	AeroInfoWidget = CosmAeroInfo::Create(WeakThis, Close);
+	GEngine->GameViewport->AddViewportWidgetContent(AeroInfoWidget.ToSharedRef(), 205);
+}
+
+void ACosmPlayerController::OnToggleAeroInfo()
+{
+	ToggleAeroInfo();
+}
+
+void ACosmPlayerController::CosmAeroInfo()
+{
+	ToggleAeroInfo();
 }
 
 void ACosmPlayerController::CosmArch()

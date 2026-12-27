@@ -23,6 +23,28 @@
 - 载荷图将各部件物理包围盒投影到俯仰平面。机头向右，蓝箭头是投影来流，绿色箭头表示当前页部件的投影力，长度采用相对峰值的平方根缩放。点击表格行单独查看，再点取消。Open 是来流方向的几何暴露比例，不能直接作为受力比例。表格按合力大小排序，力和力矩分别用 kN、kNm。
 - 点击曲线横坐标切换工况。Cd 扫描 Mach 0.05 至 6，跨音速区步长 0.05。Cl 和 Cm 在当前 Mach 下扫描攻角 −30° 至 +30°。金色竖线标记当前值，扫描范围外不显示。EXPORT CSV 写入 Saved/AeroLab，包含工况、总载荷、所有部件的力和作用点、绕质心的力矩以及扫描结果，采用 N、m、N·m。
 
+## 独立窗口与飞行数据
+
+### 游戏外独立程序窗口（`-CosmAeroLab`）
+
+`Scripts/Test/RunAeroLab.cmd` 或 `.\Scripts\Test\RunGame.ps1 -Scenario aerolab` 以独立开发程序窗口打开同一套 Aero Lab（`-CosmAeroLab`，仅开发版；Shipping 不提供入口）。无需进入 VAB 或飞行场景：天体列表直接读取 `Config/CosmSystem.json` 中有表面的天体（`SampleAir` 与飞行一致，含 `atmosphereTemperature` 覆盖；默认 Foundry-1），试件为目录装配的 Foundry Launch Vehicle（含指令舱上的天线、电池、温度计、太阳翼）。标题栏按钮为 STOCK CRAFT / TEST ADAPTERS，右上 EXIT 退出；其余操作与 VAB 内风洞一致。
+
+![独立 Aero Lab 程序窗口](../Verification/AeroLabStandalone.png)
+
+### 游戏内独立信息窗口（AERO INFO / FLIGHT）
+
+任意游戏视图中按 `O` 键（或控制台执行 `CosmAeroInfo`）打开/关闭右上角浮动的飞行气动信息窗。窗口显示当前受控飞船最近一次飞行气动解算：天体/级/高度、速度/Mach/动压、密度/温度/声速、AoA/侧滑/12 g 限幅标记、阻力/升力/载荷、Cd/Cl/Cm、质量/燃料/推力，以及 240 点滚动曲线（Mach、q、AoA）。顶部显示实时记录状态（REC ON/OFF、当前文件名与行数），`REC ON/OFF` 按钮切换 `cosm.AeroRecord`，`CLOSE` 或再按 `O` 关闭。没有受控飞船时显示占位提示；在轨道/无大气时气动量为零。
+
+![游戏内飞行气动信息窗](../Verification/AeroInfo.png)
+
+### 飞行气动实时记录
+
+- `cosm.AeroRecord`（默认 1，0 关闭）控制是否记录；`cosm.AeroRecordHz`（默认 10，钳制 1–120）为按模拟时间的采样率。
+- 仅记录玩家受控飞船（`GetVizVessel`）且未在轨道上的时刻；写入 `Saved/AeroLab/Flight/flight-aero-<时间戳>.csv`，每 0.5 s 或 8 KB 刷新，飞行中即可读取。
+- 列：`universe_s,body,vessel,vessel_guid,stage,alt_m,air_density_kg_m3,air_pressure_pa,air_temperature_k,sound_speed_mps,speed_mps,mach,q_pa,aoa_deg,slip_deg,mass_kg,fuel_kg,throttle,thrust_n,drag_n,lift_n,induced_drag_n,load_n,torque_x_nm,torque_y_nm,torque_z_nm,cp_x_m,cp_y_m,cp_z_m,cd,cl,cm,ref_area_m2,ref_diameter_m,limited`。
+- `aoa_deg` 为速度与箭体 +Z 的总夹角；`slip_deg = asin(V_y/|V|)`（机体系 +Y 向右）；`limited` 表示当步触发 12 g 限幅。`Cd = DragN/(q·S)`、`Cl = LiftN/(q·S)`、`Cm = TorqueLocalNm.Y/(q·S·D)`（绕质心机体系 Y 轴），参考面积/直径与风洞一致（最大非翼部件直径圆面积，纯翼面取翼面积）。`FCosmAeroResult` 新增 `SoundSpeedMps`、`SlipDeg`、`bLimited`。
+- 实现：`Source/CosmFoundry/Private/CosmFlightAeroRecorder.h/.cpp`（WorldSubsystem）与 `CosmAeroInfoWindow.h/.cpp`、`CosmAeroLabWindow.h/.cpp`。
+
 ## 物理约定和限制
 
 复用 FCosmBodyInfo::SampleAir、CosmVesselAero::BuildParts 和 SolveParts。飞行积分器、部件目录和存档格式不变。每次打开使用一份已连接设计，切级时重建几何，改变工况时重新采样。静态扫描固定姿态，无推力、角速度、降落伞展开、烧蚀及结构断裂。静态恢复力矩不能单独证明动态稳定性。
@@ -47,9 +69,9 @@
 
 ## 复验入口
 
-- 编辑器运行 CosmFoundry.AeroLab，检查逐件合力与力矩、正负攻角、参考面积、限幅、真空、千片圆盘积分、端口匹配、遮挡和分级。
+- 编辑器运行 CosmFoundry.AeroLab，检查逐件合力与力矩、正负攻角、参考面积、限幅、真空、千片圆盘积分、端口匹配、遮挡和分级；`CosmFoundry.AeroLab.StandaloneWindow` 检查独立窗口的天体加载、库装试件与评估；`CosmFoundry.AeroLab.FlightRecorder` 检查飞行 CSV 列与求解器侧滑/限幅字段。
 - 游戏模式运行 CosmFoundry.Flight.RigidBody.AdapterCompound，检查三款真实 Chaos 凸包、焊接后模拟质量及刷新后质量。其余刚体回归覆盖发射台分级、旋转地表着陆、RCS 与触地材质。
-- 离屏渲染运行 CosmFoundry.Rendered.AeroLab 和 CosmFoundry.Rendered.VabEditor。检查试件切换、导出、返回、空设计保护与 VAB 操作。测试截图写入 Saved/Screenshots。
+- 离屏渲染运行 CosmFoundry.Rendered.AeroLab、CosmFoundry.Rendered.VabEditor 和 CosmFoundry.Rendered.AeroInfo。检查试件切换、导出、返回、空设计保护、VAB 操作与游戏内 Aero Info 窗口开关/截图；测试截图写入 Saved/Screenshots。
 - 已知边界包括固定来流近似、侧向遮挡的包围盒近似、同一级所有油箱统一填充、未对万件构型连续拖动风洞控件做性能验收。开启风洞期间暂时关闭 UE 全局屏幕调试消息显示，退出时还原原设置。
 
 ## 第二阶段实测记录

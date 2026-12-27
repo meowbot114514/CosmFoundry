@@ -29,14 +29,24 @@ class STunnel : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(STunnel) {}
 	SLATE_END_ARGS()
-	void Construct(const FArguments&, UCosmVabSubsystem* Owner, UVesselDefinition* Source, TSharedRef<FBaseline> InPin)
+	struct FInit
+	{
+		TArray<FCosmBodyInfo> Bodies;
+		FString Title;
+		TSharedPtr<FBaseline> Pin;
+		bool bStandalone = false;
+		TFunction<void()> Close;
+	};
+
+	void Construct(const FArguments&, UVesselDefinition* Source, TSharedRef<FInit> Init)
 	{
 		SetVisibility(EVisibility::Visible);
-		Vab = Owner;
-		Pin = InPin;
+		Pin = Init->Pin.ToSharedRef();
+		bStandalone = Init->bStandalone;
+		CloseAction = Init->Close;
 		Craft.Reset(Source);
-		Title = Owner->GetCraftName().Left(24);
-		Owner->GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetAllBodies(Bodies);
+		Title = Init->Title.Left(24);
+		Bodies = MoveTemp(Init->Bodies);
 		Bodies.RemoveAll([](const FCosmBodyInfo& B){ return !B.bHasSurface; });
 		if (Bodies.IsEmpty()) { Bodies.AddDefaulted(); }
 		BodyIndex = FMath::Max(0, Bodies.IndexOfByPredicate([](const auto& B){ return B.Name == TEXT("Foundry-1"); }));
@@ -59,11 +69,13 @@ public:
 			[this](){Hold();},TEXT("LabHold"));
 		Button(523,14,114,[this](){return FString(bResponse?TEXT("SWEEPS"):TEXT("RELEASE 5s"));},
 			[this](){Release();},TEXT("LabRelease"));
-		Button(644,14,150,[this](){return FString(Reference.IsValid() ? TEXT("VAB DESIGN") : TEXT("TEST ADAPTERS"));},
+		Button(644,14,150,[this](){return FString(Reference.IsValid()
+			? (bStandalone ? TEXT("STOCK CRAFT") : TEXT("VAB DESIGN")) : TEXT("TEST ADAPTERS"));},
 			[this](){ SwitchArticle(); },TEXT("LabAdapters"));
 		Button(802,14,90,[]{return FString(TEXT("RESET"));},[this](){Input = {}; BodyIndex = HomeIndex; bSpeed = false; Refresh();});
 		Button(900,14,122,[]{return FString(TEXT("EXPORT CSV"));},[this](){Export();},TEXT("LabExport"));
-		Button(1030,14,146,[]{return FString(TEXT("BACK TO VAB"));},[this](){if (Vab.IsValid()) Vab->CloseAeroLab();});
+		Button(1030,14,146,[this](){return FString(bStandalone ? TEXT("EXIT") : TEXT("BACK TO VAB"));},
+			[this](){if (CloseAction) { CloseAction(); }},TEXT("LabClose"));
 		Button(36,104,212,[this](){return Bodies[BodyIndex].Name.ToString().Left(21) + TEXT("    >");},
 			[this](){BodyIndex = (BodyIndex+1)%Bodies.Num(); Refresh();});
 		auto Field = [&](int Row, double* Target, double Low, double High, double Step)
@@ -178,7 +190,8 @@ public:
 	virtual int32 OnPaint(const FPaintArgs&, const FGeometry&, const FSlateRect&, FSlateWindowElementList&,
 		int32, const FWidgetStyle&, bool) const override;
 private:
-	TWeakObjectPtr<UCosmVabSubsystem> Vab;
+	bool bStandalone = false;
+	TFunction<void()> CloseAction;
 	TStrongObjectPtr<UVesselDefinition> Craft, Reference;
 	TArray<FCosmBodyInfo> Bodies;
 	FString Title, Status;
@@ -324,11 +337,40 @@ private:
 	}
 };
 
-TSharedRef<SWidget> Create(UCosmVabSubsystem& Vab, UVesselDefinition& Craft, TSharedRef<FBaseline> Pin)
+static TSharedRef<SWidget> CreateView(UVesselDefinition& Craft, const TArray<FCosmBodyInfo>& Bodies, const FString& Title,
+	TSharedRef<FBaseline> Pin, bool bStandalone, TFunction<void()> Close)
 {
+	TSharedRef<STunnel::FInit> Init = MakeShared<STunnel::FInit>();
+	Init->Bodies = Bodies;
+	Init->Title = Title;
+	Init->Pin = Pin;
+	Init->bStandalone = bStandalone;
+	Init->Close = Close;
 	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"))).BorderBackgroundColor(Back)
 	.Padding(0)[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
-		[SNew(SBox).WidthOverride(1200).HeightOverride(680)[SNew(STunnel,&Vab,&Craft,Pin).Tag(TEXT("LabPlots"))]]];
+		[SNew(SBox).WidthOverride(1200).HeightOverride(680)
+			[SNew(STunnel, &Craft, Init).Tag(TEXT("LabPlots"))]]];
+}
+
+TSharedRef<SWidget> Create(UCosmVabSubsystem& Vab, UVesselDefinition& Craft, TSharedRef<FBaseline> Pin)
+{
+	TArray<FCosmBodyInfo> Bodies;
+	if (const UWorld* World = Vab.GetWorld())
+	{
+		if (const UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>())
+		{
+			Orbit->GetAllBodies(Bodies);
+		}
+	}
+	TWeakObjectPtr<UCosmVabSubsystem> WeakVab(&Vab);
+	TFunction<void()> Close = [WeakVab]() { if (WeakVab.IsValid()) { WeakVab->CloseAeroLab(); } };
+	return CreateView(Craft, Bodies, Vab.GetCraftName(), Pin, false, Close);
+}
+
+TSharedRef<SWidget> CreateStandalone(UVesselDefinition& Craft, const TArray<FCosmBodyInfo>& Bodies,
+	const FString& Title, TSharedRef<FBaseline> Pin, TFunction<void()> OnClose)
+{
+	return CreateView(Craft, Bodies, Title, Pin, true, OnClose);
 }
 
 int32 STunnel::OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlateRect& Clip,

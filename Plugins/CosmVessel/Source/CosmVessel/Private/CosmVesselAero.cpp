@@ -471,11 +471,13 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 	R.SpeedMps = Flow.VelocityMps.Size();
 	const double Sound = FMath::Max(Flow.SoundSpeedMps, 1.0);
 	R.Mach = R.SpeedMps / Sound;
+	R.SoundSpeedMps = Flow.SoundSpeedMps;
 	R.DynamicPressurePa = 0.5 * Flow.DensityKgM3 * R.SpeedMps * R.SpeedMps;
 	if (R.SpeedMps > 0.01)
 	{
 		R.DragDirLocal = -Flow.VelocityMps / R.SpeedMps;
 		R.AngleOfAttackDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(-R.DragDirLocal.Z, -1.0, 1.0)));
+		R.SlipDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Flow.VelocityMps.Y / R.SpeedMps, -1.0, 1.0)));
 	}
 	double ChuteArea = 0.0;
 	if (Flow.ChuteDragN > 0.0)
@@ -542,6 +544,7 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 	const double Magnitude = TotalN.Size();
 	if (Magnitude > Flow.MaxForceN && Magnitude > 0.0)
 	{
+		R.bLimited = true;
 		const double Scale = Flow.MaxForceN / Magnitude;
 		TotalN *= Scale;
 		R.TorqueLocalNm *= Scale;

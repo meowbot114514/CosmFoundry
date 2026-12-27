@@ -54,12 +54,18 @@ struct FCosmAeroResult
 	double SpeedMps = 0.0;
 	double DynamicPressurePa = 0.0;
 	double Mach = 0.0;
+	/** Local speed of sound used for the Mach number (0 in vacuum). */
+	double SoundSpeedMps = 0.0;
 	double DragN = 0.0;
 	double LiftN = 0.0;
 	double InducedDragN = 0.0;
 	double LoadN = 0.0;
 	double MinJointStrengthN = 0.0;
 	double AngleOfAttackDeg = 0.0;
+	/** Lateral flow angle asin(V_y / |V|) in vessel-local axes (+Y right). */
+	double SlipDeg = 0.0;
+	/** True when the 12 g safety cap scaled the loads in this evaluation. */
+	bool bLimited = false;
 	FVector DragDirLocal = FVector::ZeroVector;
 	FVector LiftDirLocal = FVector::ZeroVector;
 	FVector CenterOfPressureLocalM = FVector::ZeroVector;

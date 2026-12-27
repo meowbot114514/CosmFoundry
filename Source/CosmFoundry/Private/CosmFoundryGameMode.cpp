@@ -50,6 +50,7 @@
 #include "CosmPlanetTypes.h"
 #include "CosmPlayerController.h"
 #include "CosmPlayMenuSubsystem.h"
+#include "CosmAeroLabWindow.h"
 #include "CosmSessionStart.h"
 #include "CosmSaveGame.h"
 #include "CosmSaveSubsystem.h"
@@ -179,7 +180,8 @@ void ACosmFoundryGameMode::InitGame(const FString& MapName, const FString& Optio
 	DefaultPawnClass = ACosmSurveyPawn::StaticClass();
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetLab"))
-		|| FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetPainter")))
+		|| FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetPainter"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("CosmAeroLab")))
 	{
 		DefaultPawnClass = nullptr;
 		HUDClass = nullptr;
@@ -210,6 +212,11 @@ void ACosmFoundryGameMode::BeginPlay()
 	if (FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetPainter")))
 	{
 		CosmPlanetPainter::Start(*GetWorld(), FPaths::ProjectConfigDir() / SystemDefinitionFile);
+		return;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("CosmAeroLab")))
+	{
+		CosmAeroLab::StartStandalone(*GetWorld(), FPaths::ProjectConfigDir() / SystemDefinitionFile);
 		return;
 	}
 #endif

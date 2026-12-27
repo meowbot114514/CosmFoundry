@@ -60,5 +60,11 @@ namespace CosmAeroLab
 	};
 	/** Isolated stepped reference article, built from stock parts without touching VAB history. */
 	UVesselDefinition* MakeReducerStack();
+	/** Standalone dev window: load all surface bodies from a system file (SampleAir-ready). */
+	TArray<FCosmBodyInfo> LoadStandaloneBodies(UObject* Outer, const FString& SystemPath, FString* OutHomeName = nullptr);
+	/** Standalone dev window: stock Foundry Launch Vehicle with its pod instruments. */
+	UVesselDefinition* MakeStandaloneCraft(UObject* Outer);
 	TSharedRef<SWidget> Create(UCosmVabSubsystem& Vab, UVesselDefinition& Craft, TSharedRef<FBaseline> Pin);
+	TSharedRef<SWidget> CreateStandalone(UVesselDefinition& Craft, const TArray<FCosmBodyInfo>& Bodies,
+		const FString& Title, TSharedRef<FBaseline> Pin, TFunction<void()> OnClose);
 }

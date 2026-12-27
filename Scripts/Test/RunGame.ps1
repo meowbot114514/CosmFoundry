@@ -4,6 +4,7 @@ param(
         "title",
         "planetlab",
         "planetpainter",
+        "aerolab",
         "career",
         "menu",
         "demo",
@@ -140,6 +141,7 @@ function Get-ScenarioArgs {
         "title"    { return @() }
         "planetlab" { return @("-CosmPlanetLab") }
         "planetpainter" { return @("-CosmPlanetPainter") }
+        "aerolab" { return @("-CosmAeroLab") }
         "career"   { return @("-CosmCareer") }
         "demo"     { return @("-CosmDemoBase", "-CosmStartBody=Foundry-1", "-CosmStartAlt=120") }
         "normal"   { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=120") }

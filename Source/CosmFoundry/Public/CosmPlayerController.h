@@ -119,6 +119,10 @@ public:
 	UFUNCTION(Exec)
 	void CosmVabEditor();
 
+	/** Developer aid / flight info: open/close the in-game Aero Info window (hotkey O). */
+	UFUNCTION(Exec)
+	void CosmAeroInfo();
+
 	/** Developer aid: toggle the VAB free camera (exterior diagnostics). */
 	UFUNCTION(Exec)
 	void CosmVabFreeCam();
@@ -674,6 +678,8 @@ public:
 	void ToggleVisualizationHub();
 	void OnToggleVisualizationHub();
 	bool IsVisualizationHubOpen() const;
+	/** In-game flight aero info window (O key / CosmAeroInfo). */
+	bool IsAeroInfoOpen() const { return AeroInfoWidget.IsValid(); }
 	/** The F2 hub widget (used by hit-testing regression tests). */
 	TSharedPtr<SWidget> GetVisualizationHubWidget() const;
 	/** Flight HUD panels (used by rendered layout regression tests). */
@@ -805,9 +811,13 @@ protected:
 	void SetArchWindowVisible(bool bVisible);
 	void ToggleArchWindow();
 	void OnToggleArchWindow();
+	/** In-game flight aerodynamics info window (hotkey O, console CosmAeroInfo). */
+	void ToggleAeroInfo();
+	void OnToggleAeroInfo();
 	void ApplyArchInputMode();
 	bool IsArchWindowPointerOver() const;
 	TSharedPtr<SCosmArchWindow> ArchWindow;
+	TSharedPtr<SWidget> AeroInfoWidget;
 	double LastArchInputModeSec = -1.0;
 	bool bArchInputModeActive = false;
 

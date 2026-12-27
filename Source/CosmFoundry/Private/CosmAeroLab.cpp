@@ -1,10 +1,89 @@
 #include "CosmAeroLab.h"
 #include "CosmInertia.h"
+#include "CosmPlanetTypes.h"
+#include "CosmSystemLoader.h"
+#include "CosmVesselAssembler.h"
 #include "CosmVesselTypes.h"
 #include "CosmVesselPartCatalog.h"
 
 namespace CosmAeroLab
 {
+TArray<FCosmBodyInfo> LoadStandaloneBodies(UObject* Outer, const FString& SystemPath, FString* OutHomeName)
+{
+	TArray<FCosmBodyInfo> Result;
+	TArray<FCosmSystemBodyDef> Defs;
+	TArray<TObjectPtr<UPlanetDefinition>> Planets;
+	FName Home;
+	FString Error;
+	if (!CosmSystemLoader::LoadSystem(Outer, SystemPath, Defs, Home, Planets, Error)) { return Result; }
+	if (OutHomeName) { *OutHomeName = Home.ToString(); }
+	for (const FCosmSystemBodyDef& Def : Defs)
+	{
+		const UPlanetDefinition* Planet = Def.PlanetDefinition;
+		if (!Planet) { continue; }
+		FCosmBodyInfo Info;
+		Info.Name = Def.Name;
+		Info.bHasSurface = true;
+		Info.SurfaceRadiusM = Planet->RadiusMeters;
+		Info.GM = Def.GMOverride > 0.0 ? Def.GMOverride : Planet->GetGM();
+		Info.AtmosphereTopM = Planet->Atmosphere.bHasAtmosphere ? Planet->Atmosphere.TopAltitudeMeters : 0.0;
+		Info.AtmosphereDensityKgM3 = Planet->Atmosphere.SeaLevelDensity;
+		Info.AtmosphereScaleHeightM = Planet->Atmosphere.ScaleHeightMeters;
+		Info.SeaLevelM = Planet->SeaLevelMeters;
+		const double SeaTemperatureC = Planet->Atmosphere.bOverrideSeaLevelTemperature
+			? Planet->Atmosphere.SeaLevelTemperatureC : Planet->BaseTemperatureC;
+		Info.SeaTemperatureK = SeaTemperatureC + 273.15;
+		Result.Add(Info);
+	}
+	return Result;
+}
+
+UVesselDefinition* MakeStandaloneCraft(UObject* Outer)
+{
+	FCosmVabConfig Config;
+	Config.CraftName = TEXT("Foundry Launch Vehicle");
+	Config.StageCount = 3;
+	Config.BoosterCount = 0;
+	Config.TankScale = 1;
+	Config.CoreEngineCount = 1;
+	Config.PayloadMassKg = 0.0;
+	Config.StrutCount = 0;
+	UVesselDefinition* Def = CosmVesselAssembler::CreateCatalogRocket(Outer, Config);
+	if (!Def) { return nullptr; }
+	// Mirror UCosmVabSubsystem::BuildDefaultCraft: pod instruments ride radially on the
+	// command pod. Aero Lab only reads part geometry and mounting transforms.
+	int32 PodIndex = INDEX_NONE;
+	for (int32 I = 0; I < Def->Parts.Num(); ++I)
+	{
+		if (Def->Parts[I].Part && Def->Parts[I].Part->CrewCapacity > 0) { PodIndex = I; break; }
+	}
+	if (PodIndex != INDEX_NONE)
+	{
+		const FGuid ParentId = Def->Parts[PodIndex].Links.InstanceId;
+		const int32 Stage = Def->Parts[PodIndex].Stage;
+		const FVector PodLocation = Def->Parts[PodIndex].RelTransform.GetLocation();
+		auto Mount = [&](const TCHAR* Id, const FVector& OffsetCm)
+		{
+			UPartDefinition* Part = CosmPartCatalog::CreatePart(Def, FName(Id));
+			if (!Part) { return; }
+			FCosmVesselPartInstance& Inst = Def->Parts.AddDefaulted_GetRef();
+			Inst.Part = Part;
+			Inst.Stage = Stage;
+			Inst.Links.InstanceId = FGuid::NewGuid();
+			Inst.Links.ParentId = ParentId;
+			Inst.Links.ParentAttach = 1;
+			Inst.RelTransform = FTransform(FQuat::Identity, PodLocation + OffsetCm);
+		};
+		Mount(TEXT("antenna_omni"), FVector(96, 0, 0));
+		Mount(TEXT("battery_s"), FVector(-96, 0, 21));
+		Mount(TEXT("battery_s"), FVector(-96, 0, -21));
+		Mount(TEXT("thermo"), FVector(-96, 0, 0));
+		Mount(TEXT("solar_s"), FVector(0, -108, 0));
+		Mount(TEXT("solar_s"), FVector(0, 108, 0));
+	}
+	return Def;
+}
+
 UVesselDefinition* MakeReducerStack()
 {
 	auto* Stack = NewObject<UVesselDefinition>();
