@@ -7,7 +7,7 @@
 | 文件 | 内容 | 来源/许可 |
 |---|---|---|
 | `Tools/AeroReferenceData/hb2_transonic_2025.csv` | HB-2 标准模型跨声速零攻角数据 32 行（75/100 mm 两模型 × 两套天平 × M 0.69–1.39） | Damljanović et al., *Aerospace* 2025, 12(2), 131，表 4–5；CC BY 4.0；https://doi.org/10.3390/aerospace12020131 |
-| `Tools/AeroReferenceData/agardb_transonic_2020.csv` | AGARD-B 标模六风洞平均系数 146 行：阻力/升力/俯仰力矩 vs α（−2°…12°）@ M 0.77/1.0/1.17；零升前体阻力 vs Mach 0.70–1.20（含 ±1σ） | Damljanović et al., *FME Transactions* 48(4), 2020, 761–769，表 2–11；开放获取；https://doi.org/10.5937/fme2004761D |
+| `Tools/AeroReferenceData/agardb_transonic_2020.csv` | AGARD-B 标模六风洞平均系数 146 行：阻力/升力/俯仰力矩 vs α（−2°…12°）@ M 0.77/1.0/1.17；零升前体阻力 vs Mach 0.70–1.20（含 ±1σ）；表 11 的 Mach 在 `mach` 列（2026-12-28 修正列位，数值未改） | Damljanović et al., *FME Transactions* 48(4), 2020, 761–769，表 2–11；开放获取；https://doi.org/10.5937/fme2004761D |
 | `Tools/AeroReferenceData/sphere_drag_reference.csv` | 球体 Cd：NOLTR 72-34 表 I（M 0.1–4.0 × Re 200/600/1000/4000/10000）与 TN D-5600 图 6 高 Re 近似点 | NTRS https://ntrs.nasa.gov/citations/19720017345 、https://ntrs.nasa.gov/citations/19700007440 |
 | `Tools/AeroReferenceData/sphere_tn_d8120_continuum.csv` | 球体高 Re 连续流 `CD,C`(M) 表（M 0.1–2.0，29 点）：0.380（0.1）→0.500（0.8）→0.710（1.0）→0.940（2.0） | NASA TN D-8120（Walsh 1976）表 III，https://ntrs.nasa.gov/citations/19760010241 |
 | `Tools/AeroReferenceData/cube_supersonic_iop_2020.csv` | 方块碎片超声速/高超声速阻力（M 0.8–3.8，9 个读图近似点）：Cx(等体积球截面) 1.46–1.90；换算面基面积 ×1.209 | Gerasimov et al., IOP Conf. Ser. MSE 896 (2020) 012127，图 5；CC BY 3.0；doi:10.1088/1757-899X/896/1/012127 |
@@ -54,6 +54,10 @@
 
 - 表 2–10（`agardb_transonic_2020.csv`）给出 M=0.77、1.0、1.17 在 α=−2°…12°（步长 1°）的平均前体阻力、升力、俯仰力矩系数及 ±1σ。示例（α=0°）：升力≈0.001/0.006/0.000，俯仰力矩≈0.0016/0.0012/0.0005；M=0.77 时 CL 从 α=2° 的 0.097 到 α=12° 的 0.641，M=1.0 时 0.108→0.698，M=1.17 时 0.106→0.632（失速/非线性明显）。
 - 用途：校核翼-体组合的升力线斜率与配平/压心（`WingForce` + `BodyForce`）；这是比单件外形更接近"整机"的公开实验数据，且带跨风洞离散度可直接设测试容差。
+- 口径说明（2026-12-28 校核时核对原文与文件）：
+  - 原文 §5.1 的 "forebody drag" `CDf` 是**总阻力减去由实测底部压力换算的底阻**（*"CDf obtained by subtracting, from the total measured drag CD, the base drag CDb computed from the measured base pressure on the model"*），包含机翼，不是仅机身（锥+柱）阻力；`CL` 同样是前体（模型本体）升力。模型前飞没有底阻项，因此校核时用整机模型阻力对比 `forebody_drag`。
+  - 表 11 原先误把 Mach 数值放在 `alpha_deg` 列（`mach` 列为空），与文件头注释相反；2026-12-28 已把 11 行的 Mach 移到 `mach` 列、`alpha_deg` 留空（数值未改；测试 `CosmFoundry.AeroValidation.AgardBTransonic` 会校验该列位）。表 2–10 的列位不变。
+  - 俯仰力矩参考点为 50% MAC（对称面内）；由表 2–10 的 α=−2°…12° 拟合得到 `Cmα` 为正（抬头），即压心在 50% MAC 参考点之前、静不稳定（M0.77：CP≈32.8% MAC；M1.0/1.17：≈41% MAC）；静稳定裕度（以 50% MAC 为参考）为负。
 
 ## 4. 球体阻力补充
 

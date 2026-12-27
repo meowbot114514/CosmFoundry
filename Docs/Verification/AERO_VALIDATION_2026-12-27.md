@@ -124,3 +124,5 @@ LapseScaling: T0/H=0.0047 K/m vs old fixed 0.0065 K/m; rho(0)=5.3000, rho(3000 m
 ```
 
 注：该工作树的缓存共享 PCH 由 `D:\CosmFoundry-RunnerTransfer\Engine` 生成，构建/测试前需设置 `UE_5_8_ROOT=D:\CosmFoundry-RunnerTransfer`（默认 `E:\UE\UE_5.8` 会因引擎路径不一致触发 PCH 重定义错误）。
+
+后续：2026-12-28 HB-2 / AGARD-B 参考模型校核记录见 [AERO_REFERENCE_VALIDATION_2026-12-28.md](AERO_REFERENCE_VALIDATION_2026-12-28.md)。
