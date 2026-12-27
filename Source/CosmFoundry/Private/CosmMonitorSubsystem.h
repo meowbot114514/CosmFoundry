@@ -98,6 +98,8 @@ struct FCosmMonitorSample
 	int32 TelemetryRotations = 0, TelemetryRingSamples = 0, TelemetryRingEvents = 0;
 	double ChargeEC = 0.0, ChargeCapacityEC = 0.0, NetPowerECPerSec = 0.0;
 	double HeatTempK = 300.0, HeatLimitK = 1500.0, HeatShieldCoverage = 0.0;
+	FName CriticalPartId;
+	double AblatorRemaining01 = 0.0, CriticalShieldProtection01 = 0.0;
 	double MaxJointUtilization = 0.0, TotalDeltaVMps = 0.0, CurrentStageDeltaVMps = 0.0;
 };
 

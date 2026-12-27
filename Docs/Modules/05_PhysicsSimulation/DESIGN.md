@@ -147,7 +147,7 @@ CosmSmoke: AutoTransfer PASS target=Dustmoon phase=1
 
 1. **n-body**：只有单 SOI 二体；多体扰动/拉格朗日点未支持。
 2. **碰撞/关节**：近地手动段已接入单根 Chaos 动态体 + 焊接代理盒复合体（`ACosmChaosVesselBody`），与 PQS 碰撞网格/发射台真实碰撞；尚未接入逐部件凸包–地形高度场窄相、逐点地面材质或 Chaos 关节约束（断裂仍走既有结构图重建），解析路径保留为 `cosm.Chaos.SurfacePhysics=0` 回退，见 [近地 Chaos 刚体验证](../Verification/CHAOS_SURFACE_RIGID_BODY_2026-12-25.md)。
-3. **热模型**：已模拟方向防护与烧蚀，每件一个热容节点，未模拟材料分层。
+3. **热模型**按件模拟蒙皮与可选内部节点、方向防护和烧蚀。气动载荷与加热共用局部来流，轨道和后台共用导热、日照和辐射积分。详见 [ADR 0009](../../adr/0009-thermal-network.md)。
 4. **确定性**：manual 积分未声明固定步长/可重放。
 5. **气动**：没有跨音速/激波/真实翼型。
 6. **自动转移**：主路径已去除 teleport，但旧调试命令仍可写时间/状态。

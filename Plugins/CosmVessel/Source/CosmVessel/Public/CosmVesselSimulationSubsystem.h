@@ -66,7 +66,7 @@ private:
 	static bool SolveRecord(
 		FCosmVesselRecord& Record,
 		const FCosmBodyInfo& Body,
-		double UniverseTimeSec);
+		double UniverseTimeSec, const UCosmOrbitSubsystem& Orbit);
 	AVessel* ActivateRecord(FCosmVesselRecord& Record);
 	bool CanDemote(AVessel& Vessel) const;
 	void DeactivateRecord(FCosmVesselRecord& Record);

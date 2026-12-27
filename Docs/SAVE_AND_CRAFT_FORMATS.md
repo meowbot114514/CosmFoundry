@@ -81,7 +81,7 @@ Saved/Crafts/<sanitized-craft-name>.json
 | `Bodies` | 稳定天体名及相对母体的轨道根数。 |
 | `Vessels` | 飞船实例 GUID、控制归属、参考天体、历元、相对位置和速度，以及姿态、分级、燃料和零件状态。 |
 | `Vessels[].Systems` | 各船的电量（EC）、开伞状态、首次接地和结构失效状态。旧配方按在船电气部件初始化；旧档缺省为未开伞。 |
-| `Vessels[].Systems.ThermalParts` | 可选。按装配实例 GUID 保存温度（K）和已烧蚀质量（kg）。缺失时以整船温度初始化，并按盾干重分摊旧的烧蚀损失。 |
+| `Vessels[].Systems.ThermalParts` | 可选。按装配实例 GUID 保存蒙皮温度（K）、内部温度 `CoreTemperatureK`（K）和已烧蚀质量（kg）。内部温度缺失或为 −1 时，有内部节点的部件从自身蒙皮温度开始。无热数组时以整船温度初始化，并按盾干重分摊旧的烧蚀损失。旧版重存会丢弃内部温度。 |
 | `Vessels[].Systems.ThermalFailureDelaySec`、`bBurnedOut` | 可选。保存下次热断裂前的剩余宇宙秒数和烧毁标志。旧档分别默认为 0 和假。详见[热状态迁移](Design/VESSEL_HEAT.md)。 |
 | `BaseVesselId`、`BaseStage`、`LaunchSiteDir` | 停放船 GUID、基地流程和行星局部单位方向。新存档在恢复天体后重建机库。 |
 | `Career` | 任务阶段、船员归属、基地与勘测地块、科研回传进度、制造和运输凭据。只引用稳定 ID，库存和人口仍以殖民地记录为准。 |

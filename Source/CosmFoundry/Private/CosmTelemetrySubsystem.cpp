@@ -813,6 +813,7 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 		Vz.HeatLimitK = Vessel->GetHullMaxTemperatureK();
 		Vz.HeatFluxWm2 = Vessel->HeatFluxWm2;
 		Vz.HeatShieldCoverage = Vessel->GetHeatShieldCoverage();
+		Vz.CriticalShieldProtection01 = Vessel->GetThermal().CriticalShieldProtection01;
 		Vz.CriticalPartId = Vessel->GetThermal().CriticalPartId;
 		Vz.ShieldTemperatureK = Vessel->GetThermal().HottestShieldK;
 		Vz.AblatorRemaining01 = Vessel->GetThermal().AblatorFraction();

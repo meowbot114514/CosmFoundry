@@ -21,6 +21,8 @@ bool FCosmVesselSystemsState::IsValid() const
 	{
 		if (!S.InstanceId.IsValid() || Mounts.Contains(S.InstanceId)
 			|| !FMath::IsFinite(S.TemperatureK) || S.TemperatureK < 0.0 || S.TemperatureK > 3000.0
+			|| !FMath::IsFinite(S.CoreTemperatureK) || S.CoreTemperatureK > 3000.0
+			|| (S.CoreTemperatureK < 0.0 && S.CoreTemperatureK != -1.0)
 			|| !FMath::IsFinite(S.AblatedKg) || S.AblatedKg < 0.0) { return false; }
 		Mounts.Add(S.InstanceId);
 		LossKg += S.AblatedKg;

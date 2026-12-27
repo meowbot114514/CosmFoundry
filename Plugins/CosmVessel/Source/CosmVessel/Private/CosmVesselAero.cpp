@@ -489,9 +489,8 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 	const double MachCd = MachDragMultiplier(R.Mach);
 	for (const FCosmAeroPart& P : Parts)
 	{
-		const FVector Arm = P.RelPosM - Flow.CenterM;
 		FVector PointM = P.RelPosM;
-		const FVector Velocity = Flow.VelocityMps + FVector::CrossProduct(Flow.AngularRadPerSec, Arm);
+		const FVector Velocity = Flow.VelocityAtMps(P.RelPosM);
 		const double V2 = Velocity.SizeSquared();
 		FVector F = FVector::ZeroVector;
 		if (V2 > 0.0001)

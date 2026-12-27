@@ -86,6 +86,12 @@ struct FCosmAeroFlow
 	double ThrustN = 0.0;
 	double MaxForceN = TNumericLimits<double>::Max();
 	bool bStruts = false;
+
+	/** Velocity through co-rotating air at a mount, in vessel axes (m/s). */
+	FVector VelocityAtMps(const FVector& MountM) const
+	{
+		return VelocityMps + FVector::CrossProduct(AngularRadPerSec, MountM - CenterM);
+	}
 };
 
 struct FCosmStaticStability

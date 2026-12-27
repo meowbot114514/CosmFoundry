@@ -97,6 +97,7 @@ namespace
 		Part->Physics.WingAreaM2 = WingAreaM2;
 		Part->Physics.LiftCoefficient = LiftCoefficient;
 		Part->bIsCommand = Category == EPartCategory::Command;
+		CosmPartCatalog::ConfigureThermalDefaults(*Part);
 		// Actuators mirror the stock catalog so this hull behaves like a
 		// VAB-built craft under strict authority: engines gimbal their thrust
 		// vector and the command pod carries a three-axis reaction wheel. The

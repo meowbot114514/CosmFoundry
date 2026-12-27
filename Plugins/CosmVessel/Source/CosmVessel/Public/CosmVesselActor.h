@@ -816,6 +816,7 @@ protected:
 	void LeaveRailsNow();
 	void AdvanceRails();
 	friend class FCosmThermalEntryFlightTest;
+	friend class FCosmDockedAblationTest;
 	void IntegrateManualFlight(double DeltaSeconds);
 	bool ShouldUseChaosSurface() const;
 	bool IsWithinDetachedPhysicsRange() const;
@@ -967,11 +968,9 @@ protected:
 	/** Scratch buffer follows AeroParts, never shared with trajectory predictions. */
 	TArray<FVector> AeroForcesLocalN;
 	TArray<FVector> AeroPointsLocalM;
-	FCosmAeroResult EvaluateAero(const FCosmBodyInfo& Body, double AltM, const FVector& AirVelocityMps,
-		const FQuat& Attitude, const FVector& CenterM, double MassKg, double ThrustN,
-		TArray<FVector>* OutForcesN, TArray<FVector>* OutPointsM = nullptr) const;
-	void ApplyAeroLoads(const FCosmBodyInfo& Body, double AltM, const FVector& AirVelocityMps,
-		const FQuat& Attitude, const FVector& CenterM, double MassKg, double ThrustN, bool bChaos);
+	FCosmAeroFlow MakeAeroFlow(const FCosmAirSample& Air, const FVector& AirVelocityMps,
+		const FQuat& Attitude, const FVector& CenterM, double MassKg, double ThrustN) const;
+	void ApplyAeroLoads(const FCosmAeroFlow& Flow, const FQuat& Attitude, bool bChaos);
 	FCosmMassDistribution DryMassDistribution;
 	double PayloadMassKg = 0.0;
 	int32 PayloadMount = INDEX_NONE;
@@ -1054,8 +1053,15 @@ protected:
 	bool bBurnedOut = false;
 	double ThermalFailureDelaySec = 0.0;
 	void RefreshThermalGauges();
+	void RebuildThermalMass();
 	void RestoreThermal(const TArray<FCosmPartHeat>& Parts, double LegacyK = 300.0, double LegacyLossKg = 0.0);
 	void AdvanceThermal(const FCosmAirSample& Air, const FVector& AirRelativeLocalMps, double ElapsedSec);
+	void AdvanceThermalFlow(const FCosmAirSample& Air, const FCosmAeroFlow& Flow, const FQuat& Attitude, double ElapsedSec);
+	void AdvanceOrbitalThermal(const UCosmOrbitSubsystem& Orbit, const FCosmBodyHandle& Parent,
+		const FOrbitalElements& Elements, double StartSec, double ElapsedSec);
+	double LastSunSampleSec = -1.0;
+	FVector LastSunSamplePosM = FVector::ZeroVector;
+	FCosmThermalEnvironment SunSampleWorld;
 	bool TryThermalFailure();
 	/** Mass burned off the shield so far, subtracted from the wet mass. */
 	double AblatedMassKg = 0.0;

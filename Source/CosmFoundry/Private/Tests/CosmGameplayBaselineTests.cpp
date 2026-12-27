@@ -2550,6 +2550,11 @@ bool FCosmSaveSurfaceFlight::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Running objective included in slot"), Saved && !Saved->Objectives.IsEmpty());
 		TestTrue(TEXT("Shared fleet owns surface craft"), Saved && !Saved->Session.bSurfaceMode &&
 			Saved->Vessels.Num() && Saved->Vessels[0].PersistentId == Ship->GetPersistentId());
+		TestTrue(TEXT("Saved launch contains a core distinct from its skin"), Saved && !Saved->Vessels.IsEmpty()
+			&& Saved->Vessels[0].Systems.ThermalParts.ContainsByPredicate([](const FCosmPartHeat& Part)
+			{
+				return Part.CoreTemperatureK > 0.0 && FMath::Abs(Part.CoreTemperatureK - Part.TemperatureK) > 1.e-6;
+			}));
 		return true;
 	});
 	AddCommand(Scenario);
@@ -2630,8 +2635,9 @@ bool FCosmResumeSurfaceFlight::RunTest(const FString& Parameters)
 			{
 				const FCosmPartHeat* Found = Restored.ThermalParts.FindByPredicate(
 					[&Part](const FCosmPartHeat& Other) { return Part.InstanceId == Other.InstanceId; });
-				TestTrue(TEXT("Part temperature and ablated mass survive restart"), Found && Found->PartId == Part.PartId
-					&& Found->TemperatureK == Part.TemperatureK && Found->AblatedKg == Part.AblatedKg);
+				TestTrue(TEXT("Skin and core temperatures and ablated mass survive restart"), Found && Found->PartId == Part.PartId
+					&& Found->TemperatureK == Part.TemperatureK && Found->CoreTemperatureK == Part.CoreTemperatureK
+					&& Found->AblatedKg == Part.AblatedKg);
 			}
 		}
 		return true;

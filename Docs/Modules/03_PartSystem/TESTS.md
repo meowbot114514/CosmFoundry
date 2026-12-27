@@ -4,6 +4,8 @@
 
 ## 1. 自动化
 
+运行 `CosmFoundry.Vessel.CoreHeatState` 与 `CosmFoundry.Vessel.CoreHeatInput`，验证部件默认参数、旧存档回退、实例重排、分级推力废热和各贮箱的燃料热容。
+
 | ID | 测试 | 覆盖 | 状态 |
 |---|---|---|---|
 | PART-A01 | `CosmFoundry.Part.Catalog` | 目录非空、已知油箱/引擎、类别/参数 | PASS |

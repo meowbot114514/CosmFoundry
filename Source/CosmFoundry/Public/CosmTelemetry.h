@@ -457,7 +457,10 @@ struct FCosmVizVessel
 	double HeatTempK = 300.0;
 	double HeatLimitK = 1500.0;
 	double HeatFluxWm2 = 0.0;
+	/** Remaining shield area relative to the widest part, independent of airflow. */
 	double HeatShieldCoverage = 0.0;
+	/** Last step's upstream-shield heat reduction on CriticalPartId, in [0, 1]. */
+	double CriticalShieldProtection01 = 0.0;
 	FName CriticalPartId;
 	double ShieldTemperatureK = 0.0;
 	double AblatorRemaining01 = 0.0;

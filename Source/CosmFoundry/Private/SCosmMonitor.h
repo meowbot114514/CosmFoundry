@@ -181,7 +181,9 @@ public:
 
 		// ---- S14 flight telemetry / visualization ----
 		Box(16, 422, 468, 1, Track);
-		Label(16, 427, TEXT("FLIGHT TELEMETRY / VISUALIZATION"), Teal, 9, true, 300.0f);
+		Label(16, 427, TEXT("FLIGHT TELEMETRY"), Teal, 9, true, 131.0f);
+		Label(152, 427, FString::Printf(TEXT("JOINT %.2f   dV %.0f / cur %.0f m/s"),
+			V.MaxJointUtilization, V.TotalDeltaVMps, V.CurrentStageDeltaVMps), White, 9, false, 214.0f);
 		Label(372, 427, V.bTelemetryValid ? TEXT("LIVE SNAPSHOT") : TEXT("NO DATA"), V.bTelemetryValid ? Teal : Dim, 8, false, 110.0f);
 
 		const FString TaskKind = V.TaskKind.IsEmpty() ? FString(TEXT("MANUAL")) : V.TaskKind;
@@ -198,10 +200,10 @@ public:
 			V.bAutopilotOwns ? TEXT("ONBOARD") : TEXT("MANUAL"), *Attitude),
 			V.bAutopilotOwns ? Amber : Dim, 9, false, 468.0f);
 
-		Label(16, 480, FString::Printf(TEXT("EC %.0f/%.0f  %+.1f/s    HEAT %.0f/%.0f K (cov %.0f%%)    JOINT %.2f    dV %.0f / cur %.0f m/s"),
+		Label(16, 480, FString::Printf(TEXT("EC %.0f/%.0f %+.1f/s   HEAT %.0f/%.0f K   ABLATOR %.0f%%   BLOCKED %.0f%%  %s"),
 			V.ChargeEC, V.ChargeCapacityEC, V.NetPowerECPerSec, V.HeatTempK, V.HeatLimitK,
-			100.0 * V.HeatShieldCoverage, V.MaxJointUtilization, V.TotalDeltaVMps, V.CurrentStageDeltaVMps),
-			White, 9, false, 468.0f);
+			100.0 * V.AblatorRemaining01, 100.0 * V.CriticalShieldProtection01,
+			V.CriticalPartId.IsNone() ? TEXT("--") : *V.CriticalPartId.ToString()), White, 9, false, 468.0f);
 
 		{
 			FString AlarmText;

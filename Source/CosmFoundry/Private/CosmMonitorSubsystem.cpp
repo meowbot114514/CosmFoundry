@@ -137,6 +137,9 @@ namespace
 		V.HeatTempK = 300.0;
 		V.HeatLimitK = 1500.0;
 		V.HeatShieldCoverage = 0.0;
+		V.CriticalPartId = NAME_None;
+		V.AblatorRemaining01 = 0.0;
+		V.CriticalShieldProtection01 = 0.0;
 		V.MaxJointUtilization = 0.0;
 		V.TotalDeltaVMps = 0.0;
 		V.CurrentStageDeltaVMps = 0.0;
@@ -292,6 +295,9 @@ void UCosmMonitorSubsystem::FillTelemetryView(ACosmPlayerController& Controller,
 	Sample.HeatTempK = Snap.Vessel.HeatTempK;
 	Sample.HeatLimitK = Snap.Vessel.HeatLimitK;
 	Sample.HeatShieldCoverage = Snap.Vessel.HeatShieldCoverage;
+	Sample.CriticalPartId = Snap.Vessel.CriticalPartId;
+	Sample.AblatorRemaining01 = Snap.Vessel.AblatorRemaining01;
+	Sample.CriticalShieldProtection01 = Snap.Vessel.CriticalShieldProtection01;
 	Sample.MaxJointUtilization = Snap.Vessel.MaxJointUtilization;
 	Sample.TotalDeltaVMps = Snap.Vessel.TotalDeltaVMps;
 	Sample.CurrentStageDeltaVMps = Snap.Vessel.CurrentStageDeltaVMps;
@@ -302,6 +308,8 @@ void UCosmMonitorSubsystem::FillTelemetryView(ACosmPlayerController& Controller,
 		Metrics.Add(TEXT("net_ec_per_s"), Snap.Vessel.NetPowerECPerSec);
 		Metrics.Add(TEXT("heat_k"), Snap.Vessel.HeatTempK);
 		Metrics.Add(TEXT("heat_limit_k"), Snap.Vessel.HeatLimitK);
+		Metrics.Add(TEXT("ablator_remaining_01"), Snap.Vessel.AblatorRemaining01);
+		Metrics.Add(TEXT("critical_shield_protection_01"), Snap.Vessel.CriticalShieldProtection01);
 		Metrics.Add(TEXT("joint_utilization"), Snap.Vessel.MaxJointUtilization);
 		Metrics.Add(TEXT("total_dv_mps"), Snap.Vessel.TotalDeltaVMps);
 		Metrics.Add(TEXT("current_stage_dv_mps"), Snap.Vessel.CurrentStageDeltaVMps);
@@ -1012,6 +1020,9 @@ void UCosmMonitorSubsystem::Publish()
 	Data->SetNumberField(TEXT("heat_k"),View.HeatTempK);
 	Data->SetNumberField(TEXT("heat_limit_k"),View.HeatLimitK);
 	Data->SetNumberField(TEXT("heat_shield_coverage"),View.HeatShieldCoverage);
+	Data->SetStringField(TEXT("heat_critical_part"),View.CriticalPartId.ToString());
+	Data->SetNumberField(TEXT("ablator_remaining_01"),View.AblatorRemaining01);
+	Data->SetNumberField(TEXT("critical_shield_protection_01"),View.CriticalShieldProtection01);
 	Data->SetNumberField(TEXT("max_joint_utilization"),View.MaxJointUtilization);
 	Data->SetNumberField(TEXT("total_dv_mps"),View.TotalDeltaVMps);
 	Data->SetNumberField(TEXT("current_stage_dv_mps"),View.CurrentStageDeltaVMps);
