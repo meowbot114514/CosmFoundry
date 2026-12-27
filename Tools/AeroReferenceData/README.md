@@ -10,7 +10,7 @@
 | `sphere_tn_d8120_continuum.csv` | 球体高 Re 连续流 `CD,C`(M)（M 0.1–2.0，29 行） | NASA TN D-8120（Walsh 1976）表 III；NTRS 19760010241 |
 | `cube_supersonic_iop_2020.csv` | 方块碎片 M 0.8–3.8 阻力（9 行，图 5 读图近似；等体积球截面口径 + ×1.209 面面积换算） | Gerasimov et al., IOP Conf. Ser. MSE 896 (2020) 012127；CC BY 3.0 |
 | `hb2_mach_effects_aedc_tdr64_137.csv` | HB-2 M 1.5–10.1 马赫效应（CNα、xcp/l、CAf、CAb，Fig. 15 读图近似）与 M 16.5/18.1–19.8 前体轴力（Fig. 12b） | Gray 1964, AEDC-TDR-64-137（DTIC AD0602769）；archive.org/details/DTIC_AD0602769 |
-| `apollo_cm_aedc_tr67_238_tableIII.csv` | Apollo CM 表 III OCR 清洗 122 行（M 2.08–20.42，α 150°–180.6°，-CA/CN/Cm/L/D，VKF-A/B/C/F） | Griffith & Boylan 1968, AEDC-TR-67-238 Table III（DTIC AD0666927）；archive.org/details/DTIC_AD0666927 |
+| `apollo_cm_aedc_tr67_238_tableIII.csv` | Apollo CM 表 III OCR 清洗 141 行（M 2.08–20.42，α 150°–180.6°，-CA/CN/Cm/L/D，VKF-A/B/C/F/L） | Griffith & Boylan 1968, AEDC-TR-67-238 Table III（DTIC AD0666927）；archive.org/details/DTIC_AD0666927 |
 | `sphere_highre_0.3_6.csv` | 球体高 Re/连续流 Cd M 0.3–6+（TN D-8120 表 III 精确值 + TN D-5600 图 6 读图 + Hodges 1957 M 4–10 均值 0.914） | NTRS 19760010241 / 19700007440；Hodges 1957 |
 | `cube_m5_rees_2021.csv` | M=5、5° 入射立方体 CFD CD≈1.62、CL≈0.062（面面积口径，Re_L 79.5k–148k） | Rees & Bruce 2021, Acta Astronautica 183:75–88, Table 5 |
 
