@@ -1,5 +1,7 @@
 # 飞行监测与任务运行器
 
+> 相关：Aero Monitor（游戏外气动监测程序）见 [AERO_MONITOR.md](AERO_MONITOR.md)，它采用与本程序相同的独立窗口/只读文件监测方式，读取 `Saved/AeroLab/Flight/*.csv`。
+
 ## 启动
 
 1. 在 UE 5.8 Development 游戏或 PIE 中按 **F4**。也可以在 UE 控制台输入 `CosmMonitor`，或启动时追加 `-CosmMonitor`。

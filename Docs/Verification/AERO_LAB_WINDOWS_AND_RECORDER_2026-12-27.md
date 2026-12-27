@@ -1,10 +1,12 @@
 # Aero Lab 独立窗口与飞行气动实时记录 · 2026-12-27
 
+> 定位修正（同日后续）：本文中的 `-CosmAeroLab` 是“独立风洞窗口（开发用，可脱离 VAB）”。需求中的“游戏外独立程序窗口（类似监测系统）”指外部监测程序 `Tools/AeroMonitor`（`CosmAeroMonitor.exe`），见 [Aero Monitor 实测记录](AERO_MONITOR_2026-12-27.md) 与 [Aero Monitor 使用说明](../Design/AERO_MONITOR.md)。
+
 环境 Win64、UE 5.8、CosmFoundryEditor Development；基线 `main` 的 `57ac622`。设计说明见 [Aero Lab 风洞与姿态响应](../Design/AERO_LAB.md)。
 
 ## 实现摘要
 
-### 1. 游戏外独立程序窗口（`-CosmAeroLab`）
+### 1. 独立风洞窗口（`-CosmAeroLab`）
 
 - 新增开发入口 `-CosmAeroLab`（仅非 Shipping）：`CosmFoundryGameMode` 不创建飞行世界，调用 `CosmAeroLab::StartStandalone` 在独立程序窗口里显示同一套 Aero Lab Slate 界面（`CosmAeroLabWindow.h/.cpp`、`SCosmAeroLab.cpp` 的 `CreateStandalone`）。
 - 天体列表直接由 `CosmSystemLoader::LoadSystem` 读取 `Config/CosmSystem.json` 中有表面的天体（`SampleAir` 与飞行一致，含 `atmosphereTemperature`；默认 Foundry-1）。
