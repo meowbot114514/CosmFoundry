@@ -16,6 +16,8 @@ struct FCosmAeroPart
 	double LiftCoeff = 0.0;
 	int32 Stage = 0;
 
+	/** Positive for tapered adapters with a finite +Z interface. */
+	double TopDiameterM = 0.;
 	double AxialAreaM2 = 0.0;
 	double SideAreaXM2 = 0.0;
 	double SideAreaYM2 = 0.0;

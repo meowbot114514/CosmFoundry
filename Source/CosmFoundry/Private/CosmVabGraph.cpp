@@ -253,7 +253,9 @@ namespace CosmVabGraph
 		{
 			return 0.0;
 		}
-		return FMath::Max(Part.Part->Physics.SizeM.X, Part.Part->Physics.SizeM.Y) * 50.0;
+		const auto& Spec = Part.Part->Physics;
+		if (Spec.IsFrustum()) { return 25.*(Spec.SizeM.X+Spec.TopDiameterM); }
+		return FMath::Max(Spec.SizeM.X, Spec.SizeM.Y) * 50.0;
 	}
 
 	bool PartsTouch(

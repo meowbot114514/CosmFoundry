@@ -176,6 +176,13 @@ namespace
 			// Oriented collision-proxy box corners in vessel-local metres.
 			const FVector Center = Instance.RelTransform.GetLocation() * 0.01;
 			const FQuat Rotation = Instance.RelTransform.GetRotation().GetNormalized();
+			if (Physics.IsFrustum())
+			{
+				TArray<FVector> Rim;
+				Physics.FrustumPoints(Rim);
+				for (const FVector& Point : Rim) { OutCorners.Add(Center + Rotation.RotateVector(Point)); }
+				continue;
+			}
 			const FVector AxisX = Rotation.GetAxisX();
 			const FVector AxisY = Rotation.GetAxisY();
 			const FVector AxisZ = Rotation.GetAxisZ();
@@ -834,7 +841,9 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		const auto& Instance = VesselDefinition->Parts[P.DefinitionIndex];
 		const UPartDefinition* Part = Instance.Part;
 		// Contact follows the collision proxy, independent of visual assets.
-		double BottomM = P.RelPosM.Z - Part->Physics.GetProxyExtentM().Z;
+		double BottomM = P.RelPosM.Z - (Part->Physics.IsFrustum()
+			? Part->Physics.FrustumSupportM(P.Orientation.UnrotateVector(-FVector::UpVector))
+			: Part->Physics.GetProxyExtentM().Z);
 		if (Part->bLandingLeg)
 		{
 			BottomM -= Instance.RelTransform.GetRotation().GetAxisZ().Z * CosmRecovery::LegStrokeM;
@@ -1428,7 +1437,8 @@ void AVessel::RebuildRecoveryCache()
 			else
 			{
 				const FVector Axis = Instance.RelTransform.GetRotation().UnrotateVector(FVector::UpVector);
-				const double HalfHeight = Axis.GetAbs() | Part->Physics.GetProxyExtentM();
+				const double HalfHeight = Part->Physics.IsFrustum()
+					? Part->Physics.FrustumSupportM(-Axis) : (Axis.GetAbs() | Part->Physics.GetProxyExtentM());
 				BellyClearanceM = FMath::Max(BellyClearanceM, HalfHeight - Instance.RelTransform.GetLocation().Z * 0.01);
 			}
 		}
@@ -4346,8 +4356,9 @@ void AVessel::EnterChaosSurface()
 			}
 			const FQuat ShapeRot = BodyAttitude * ShapeLocal.GetRotation().GetNormalized();
 			const FVector CenterRelM = BodyAttitude.RotateVector(ShapeLocal.GetLocation() * 0.01);
-			const double ProjectionM =
-				FMath::Abs(FVector::DotProduct(ShapeRot.GetAxisX(), UpWorld)) * ExtentM.X +
+			const double ProjectionM = Part->Physics.IsFrustum()
+				? Part->Physics.FrustumSupportM(ShapeRot.UnrotateVector(-UpWorld))
+				: FMath::Abs(FVector::DotProduct(ShapeRot.GetAxisX(), UpWorld)) * ExtentM.X +
 				FMath::Abs(FVector::DotProduct(ShapeRot.GetAxisY(), UpWorld)) * ExtentM.Y +
 				FMath::Abs(FVector::DotProduct(ShapeRot.GetAxisZ(), UpWorld)) * ExtentM.Z;
 			LowestShapeRelM = FMath::Min(LowestShapeRelM, FVector::DotProduct(CenterRelM, UpWorld) - ProjectionM);
@@ -4804,8 +4815,9 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 			}
 			const FQuat ShapeWorldRot = Rot * Shape.LocalTransform.GetRotation();
 			const FVector CenterWorld = LocCm + Rot.RotateVector(Shape.LocalTransform.GetLocation());
-			const double ProjectionCm =
-				FMath::Abs(FVector::DotProduct(ShapeWorldRot.GetAxisX(), UpWorld)) * Shape.ExtentCm.X +
+			const double ProjectionCm = Mount.Part->Physics.IsFrustum()
+				? 100.*Mount.Part->Physics.FrustumSupportM(ShapeWorldRot.UnrotateVector(-UpWorld))
+				: FMath::Abs(FVector::DotProduct(ShapeWorldRot.GetAxisX(), UpWorld)) * Shape.ExtentCm.X +
 				FMath::Abs(FVector::DotProduct(ShapeWorldRot.GetAxisY(), UpWorld)) * Shape.ExtentCm.Y +
 				FMath::Abs(FVector::DotProduct(ShapeWorldRot.GetAxisZ(), UpWorld)) * Shape.ExtentCm.Z;
 			const FVector Start = CenterWorld + UpWorld * (ProjectionCm + 50.0);

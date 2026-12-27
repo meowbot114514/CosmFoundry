@@ -106,8 +106,10 @@ def make_material(token, props):
 
 # Targeted imports reuse the installed palette without rewriting unrelated materials.
 fins_only = os.environ.get('COSM_FINS_ONLY') == '1'
+adapters_only = os.environ.get('COSM_ADAPTERS_ONLY') == '1'
+targeted = fins_only or adapters_only
 for token, props in palette.items():
-    if fins_only:
+    if targeted:
         key = token.replace('.', '_')
         lookup[key] = assets.load_asset(dest + '/M_' + key)
     else:
@@ -129,12 +131,13 @@ def resolve_slot(raw):
 parts = ['decoupler_m', 'engine_forge', 'pod_mk2', 'tank_m', 'nose_cone_l',
          'cfp-000002', 'cfp-000004', 'cfp-000005', 'cfp-000006', 'cfp-000048', 'cfp-000049']
 fins = ['fin_basic', 'fin_avionics', 'winglet', 'fin_large']
-parts = fins if fins_only else parts + fins
+adapters = ['adapter_s', 'adapter', 'adapter_l']
+parts = adapters if adapters_only else fins if fins_only else parts + fins + adapters
 for pid in parts:
     name = 'SM_' + pid
     fbx = src / pid / (name + '.fbx')
     assert fbx.exists(), str(fbx)
-    if not fins_only and assets.does_asset_exist(dest + '/' + name):
+    if not targeted and assets.does_asset_exist(dest + '/' + name):
         u.log('CF25R skip existing ' + name)
         continue
     task = u.AssetImportTask()
@@ -142,7 +145,7 @@ for pid in parts:
     task.destination_path = dest
     task.destination_name = name
     task.automated = True
-    task.replace_existing = fins_only
+    task.replace_existing = targeted
     task.save = False
     opts = u.FbxImportUI()
     opts.automated_import_should_detect_type = False
@@ -184,11 +187,14 @@ assert shape is not None, 'DOP10Z shape missing'
 for pid in parts:
     mesh = assets.load_asset(dest + '/SM_' + pid)
     assert mesh, pid
-    if fins_only and editor.get_convex_collision_count(mesh):
+    if targeted and editor.get_convex_collision_count(mesh):
         # Reimport preserves an old hull even when the wing orientation changes.
         editor.remove_collisions(mesh)
     if editor.get_convex_collision_count(mesh) == 0:
-        assert editor.add_simple_collisions(mesh, shape) >= 0, pid
+        if pid in adapters:
+            assert editor.set_convex_decomposition_collisions(mesh, 1, 64, 100000), pid
+        else:
+            assert editor.add_simple_collisions(mesh, shape) >= 0, pid
         assets.save_loaded_asset(mesh)
     assert editor.get_convex_collision_count(mesh) > 0, pid
     u.log('CF25R collision {} hulls={}'.format(mesh.get_name(), editor.get_convex_collision_count(mesh)))

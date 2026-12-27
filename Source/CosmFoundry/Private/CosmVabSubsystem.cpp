@@ -1571,11 +1571,10 @@ FTransform UCosmVabSubsystem::MakeAttachTransform(
 	const FTransform& PT = Parent.Transform;
 	const double ParentHalfZ = Parent.Part ? Parent.Part->Physics.SizeM.Z * 50.0 : 0.0;
 	const double ChildHalfZ = Child.Physics.SizeM.Z * 50.0;
-	const double ParentRadius = Parent.Part
-		? FMath::Max(Parent.Part->Physics.SizeM.X, Parent.Part->Physics.SizeM.Y) * 50.0
-		: 0.0;
-	const double ChildRadius =
-		FMath::Max(Child.Physics.SizeM.X, Child.Physics.SizeM.Y) * 50.0;
+	const double ParentRadius = CosmVabGraph::GetPartRadiusCm(Parent);
+	const double ChildRadius = Child.Physics.IsFrustum()
+		? 25.*(Child.Physics.SizeM.X + Child.Physics.TopDiameterM)
+		: FMath::Max(Child.Physics.SizeM.X, Child.Physics.SizeM.Y) * 50.0;
 
 	const FVector Up = PT.TransformVectorNoScale(FVector(0.0, 0.0, 1.0));
 	FVector Loc = PT.GetLocation();
@@ -1598,6 +1597,7 @@ FTransform UCosmVabSubsystem::MakeAttachTransform(
 		{
 			Dir = PT.TransformVectorNoScale(FVector(1.0, 0.0, 0.0));
 		}
+		// At the stack mid-plane a reducer has its mean diameter.
 		Loc += Dir * (ParentRadius + ChildRadius);
 		// Wing geometry and SolveParts use +Y for span and +Z for chord.
 		Rot = Child.Category == EPartCategory::Wing
@@ -5502,9 +5502,7 @@ double UCosmVabSubsystem::GetPartRadiusCm(int32 Index) const
 	{
 		return 0.0;
 	}
-	return FMath::Max(
-		Parts[Index].Part->Physics.SizeM.X,
-		Parts[Index].Part->Physics.SizeM.Y) * 50.0;
+	return CosmVabGraph::GetPartRadiusCm(Parts[Index]);
 }
 
 double UCosmVabSubsystem::GetGizmoAxisLengthCm() const

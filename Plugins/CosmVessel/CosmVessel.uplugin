@@ -15,6 +15,7 @@
 	],
 	"Plugins": [
 		{ "Name": "CosmCore", "Enabled": true },
-		{ "Name": "CosmOrbital", "Enabled": true }
+		{ "Name": "CosmOrbital", "Enabled": true },
+		{ "Name": "ProceduralMeshComponent", "Enabled": true }
 	]
 }

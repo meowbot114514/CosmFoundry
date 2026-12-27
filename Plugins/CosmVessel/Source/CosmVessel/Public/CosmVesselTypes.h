@@ -44,7 +44,8 @@ enum class ECosmCollisionProxy : uint8
 	Box,
 	Sphere,
 	Capsule,
-	None
+	None,
+	Frustum
 };
 
 /**
@@ -152,6 +153,52 @@ struct FCosmPartPhysicsSpec
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
 	FVector CollisionProxyExtentM = FVector::ZeroVector;
 
+	/** Round reducer. SizeM.X is the lower diameter. Upper diameter is measured at +Z. */
+	UPROPERTY(EditAnywhere, Category = "Part|Physics")
+	double TopDiameterM = 0.;
+
+	bool IsFrustum() const
+	{
+		return CollisionProxy == ECosmCollisionProxy::Frustum && TopDiameterM > 0. && TopDiameterM <= SizeM.X && SizeM.Z > 0.;
+	}
+
+	/** Uniform solid frustum with mass fixed by the catalogue. Integrate disks about the wet axis. */
+	void ConfigureFrustum(double UpperM)
+	{
+		check(UpperM > 0. && UpperM <= SizeM.X && SizeM.X == SizeM.Y && SizeM.Z > 0.);
+		CollisionProxy = ECosmCollisionProxy::Frustum;
+		TopDiameterM = UpperM;
+		const double B = SizeM.X*.5, T = UpperM*.5, H = SizeM.Z;
+		const double BB = B*B, TT = T*T, BT = B*T, S = BB+BT+TT;
+		const double Mean = (BB+2.*BT+3.*TT)/(4.*S);
+		const double Second = (BB+3.*BT+6.*TT)/(10.*S);
+		const double Polar = .3*(BB*BB+BB*BT+BB*TT+TT*BT+TT*TT)/S;
+		const double Transverse = .5*Polar + H*H*(Second - Mean*Mean);
+		CenterOfMassM = FVector(0.,0.,H*(Mean-.5));
+		InertiaDiagKgM2 = FVector(Transverse,Transverse,Polar)*DryMassKg;
+	}
+
+	static constexpr int32 RimSegments = 32;
+
+	/** Two contact rims in part-local metres, shared by analytic support and Chaos. */
+	void FrustumPoints(TArray<FVector>& Out) const
+	{
+		Out.Reset(2*RimSegments);
+		for (int32 I=0; I<RimSegments; ++I)
+		{
+			const double Angle = 2.*UE_DOUBLE_PI*I/RimSegments;
+			const FVector Axis(FMath::Cos(Angle), FMath::Sin(Angle), 0.);
+			Out.Add((Axis*SizeM.X - FVector::UpVector*SizeM.Z)*.5);
+			Out.Add((Axis*TopDiameterM + FVector::UpVector*SizeM.Z)*.5);
+		}
+	}
+
+	double FrustumSupportM(const FVector& Direction) const
+	{
+		const double R = Direction.Size2D();
+		return .5 * FMath::Max(SizeM.X*R - SizeM.Z*Direction.Z, TopDiameterM*R + SizeM.Z*Direction.Z);
+	}
+
 	/** Selects the drag-cube coefficients; independent from the visual shape. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
 	ECosmPartShape AeroShape = ECosmPartShape::Cylinder;
@@ -215,6 +262,10 @@ struct FCosmAttachNode
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Node")
 	FName NodeId;
+
+	/** Zero means the interface diameter has not been specified. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Node")
+	double DiameterM = 0.;
 
 	/** Position of the node relative to the part origin (meters). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Node")

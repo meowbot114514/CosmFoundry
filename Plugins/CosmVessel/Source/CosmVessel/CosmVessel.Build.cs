@@ -4,6 +4,7 @@ public class CosmVessel : ModuleRules
 {
 	public CosmVessel(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[]

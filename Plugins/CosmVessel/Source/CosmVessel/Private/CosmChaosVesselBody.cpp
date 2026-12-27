@@ -3,6 +3,7 @@
 #include "CosmVesselTypes.h"
 #include "CosmRecovery.h"
 #include "Components/BoxComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "Engine/World.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -118,13 +119,30 @@ void ACosmChaosVesselBody::BuildCompound(
 				-ShapeLocal.GetRotation().GetNormalized().GetAxisZ() * (FootCm * 0.5));
 			ExtentCm.Z += FootCm * 0.5;
 		}
-		UBoxComponent* Shape = NewObject<UBoxComponent>(this);
-		if (!Shape)
+		UPrimitiveComponent* Shape = nullptr;
+		double VolumeLiters = 8.0 * ExtentCm.X * ExtentCm.Y * ExtentCm.Z / 1000.0;
+		if (Part->Physics.IsFrustum())
 		{
-			continue;
+			// Cook one solid convex hull without rendering triangles. Keep hit ownership per part.
+			auto* Hull = NewObject<UProceduralMeshComponent>(this);
+			Hull->bUseComplexAsSimpleCollision = false;
+			TArray<FVector> Points;
+			Part->Physics.FrustumPoints(Points);
+			for (auto& Point : Points) { Point *= 100.; }
+			Hull->AddCollisionConvexMesh(Points);
+			Shape = Hull;
+			const double B = ExtentM.X, T = Part->Physics.TopDiameterM * .5;
+			const double N = FCosmPartPhysicsSpec::RimSegments;
+			const double PolygonArea = .5*N*FMath::Sin(2.*UE_DOUBLE_PI/N);
+			VolumeLiters = 1000.*PolygonArea*(B*B+B*T+T*T)*Part->Physics.SizeM.Z/3.;
+		}
+		else
+		{
+			auto* Box = NewObject<UBoxComponent>(this);
+			Box->SetBoxExtent(ExtentCm);
+			Shape = Box;
 		}
 		Shape->SetMobility(EComponentMobility::Movable);
-		Shape->SetBoxExtent(ExtentCm);
 		Shape->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		Shape->SetCollisionObjectType(ECC_PhysicsBody);
 		Shape->SetCollisionResponseToAllChannels(ECR_Block);
@@ -145,7 +163,6 @@ void ACosmChaosVesselBody::BuildCompound(
 		// through density, so the Chaos body derives the vessel's real mass,
 		// centre of mass and inertia from the mass distribution instead of a
 		// single point mass on the 2 cm root box.
-		const double VolumeLiters = 8.0 * ExtentCm.X * ExtentCm.Y * ExtentCm.Z / 1000.0;
 		const double PartMass = InPartMassKg.IsValidIndex(PartIndex)
 			? FMath::Max(InPartMassKg[PartIndex], 0.0) : 0.0;
 		const float ShapeDensity = VolumeLiters > 1.0e-6 && PartMass > 0.0
@@ -169,6 +186,7 @@ void ACosmChaosVesselBody::BuildCompound(
 		ShapeInfo.LocalTransform = FTransform(ShapeLocal.GetRotation().GetNormalized(),
 			ShapeLocal.GetLocation(), FVector::OneVector);
 		ShapeInfo.ExtentCm = ExtentCm;
+		ShapeInfo.VolumeLiters = VolumeLiters;
 		ShapeInfo.PartIndex = PartIndex;
 		ShapeInfos.Add(ShapeInfo);
 		++ShapeCount;
@@ -203,8 +221,7 @@ void ACosmChaosVesselBody::UpdateMassProperties(double MassKg, const FVector& Ce
 			continue;
 		}
 		const FCosmChaosShapeInfo& ShapeInfo = ShapeInfos[Index];
-		const FVector& ExtentCm = ShapeInfo.ExtentCm;
-		const double VolumeLiters = 8.0 * ExtentCm.X * ExtentCm.Y * ExtentCm.Z / 1000.0;
+		const double VolumeLiters = ShapeInfo.VolumeLiters;
 		const double PartMass = PartMassKg.IsValidIndex(ShapeInfo.PartIndex)
 			? FMath::Max(PartMassKg[ShapeInfo.PartIndex], 0.0) : 0.0;
 		ShapeMaterial->Density = VolumeLiters > 1.0e-6 && PartMass > 0.0
@@ -332,7 +349,7 @@ void ACosmChaosVesselBody::HandleComponentHit(UPrimitiveComponent* HitComponent,
 	Event.NormalImpulse = Event.NormalWorld * FMath::Abs(FVector::DotProduct(NormalImpulse, Event.NormalWorld));
 	Event.PreStepVelCmS = PreStepVelCmS;
 	Event.PreStepAngVelRadS = PreStepAngVelRadS;
-	const int32 ShapeIndex = PartShapes.IndexOfByKey(Cast<UBoxComponent>(HitComponent));
+	const int32 ShapeIndex = PartShapes.IndexOfByKey(HitComponent);
 	Event.PartIndex = ShapeInfos.IsValidIndex(ShapeIndex) ? ShapeInfos[ShapeIndex].PartIndex : INDEX_NONE;
 	PendingHits.Add(Event);
 }

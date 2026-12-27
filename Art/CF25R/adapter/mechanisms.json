@@ -1,0 +1,29 @@
+{
+  "part_id": "adapter",
+  "bottom_m": 2.5,
+  "top_m": 1.25,
+  "height_m": 1.2,
+  "statistics": {
+    "components": 187,
+    "vertices": 11804,
+    "triangles": 22340,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Titanium6Al4V",
+      "MB.AlAnodized7075",
+      "MB.Gunmetal",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.CeramicWhite",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.6,
+    "max_z": 0.6,
+    "max_radius_m": 1.25,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}

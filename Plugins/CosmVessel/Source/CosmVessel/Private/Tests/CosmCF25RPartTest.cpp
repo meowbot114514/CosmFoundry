@@ -44,6 +44,7 @@ bool FCosmCF25RModelsTest::RunTest(const FString& Parameters)
 		FName(TEXT("engine_forge")), FName(TEXT("nose_cone_l")), FName(TEXT("cfp-000002")),
 		FName(TEXT("cfp-000004")), FName(TEXT("cfp-000005")), FName(TEXT("cfp-000006")),
 		FName(TEXT("cfp-000048")), FName(TEXT("cfp-000049")),
+		FName(TEXT("adapter_s")), FName(TEXT("adapter")), FName(TEXT("adapter_l")),
 		FName(TEXT("fin_basic")), FName(TEXT("fin_avionics")), FName(TEXT("winglet")), FName(TEXT("fin_large"))
 	};
 

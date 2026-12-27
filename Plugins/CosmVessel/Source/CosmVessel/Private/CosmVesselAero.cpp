@@ -347,6 +347,11 @@ void CosmVesselAero::BuildParts(const UVesselDefinition& Definition, int32 MinSt
 			P.AxialCd = P.ReverseCd = 0.72; P.SideCd = 0.68;
 			break;
 		}
+		if (Part->Physics.IsFrustum())
+		{
+			P.TopDiameterM = Part->Physics.TopDiameterM;
+			P.SideAreaXM2 = P.SideAreaYM2 = .5*(P.DimsM.X + P.TopDiameterM)*P.DimsM.Z;
+		}
 		P.bHeatShield = Part->bHeatShield;
 		if (P.bHeatShield) { P.ReverseCd = 1.28; } // local -Z is the ablative face
 		if (Part->HasEngine()) { P.AxialCd = P.ReverseCd = 0.84; }
@@ -418,7 +423,11 @@ namespace
 			const double SideArea = P.bRound ? FMath::Sqrt(A * A + B * B) : A + B;
 			// Linear normal-force slope at changes of section, quadratic crossflow
 			// on the exposed length of the hull. Both oppose lateral motion.
-			const double Section = (P.bCone ? 0.85 : 0.20) * Axial * P.AxialAreaM2 * D.Z * D.Z;
+			// The taper contributes at most the annular change in cross-section.
+			// A matching upper tank is already counted by axial exposure.
+			const double Shoulder = P.TopDiameterM > 0.
+				? FMath::Min(Axial, 1. - FMath::Square(P.TopDiameterM / P.DimsM.X)) : Axial;
+			const double Section = (P.bCone ? 0.85 : 0.20) * Shoulder * P.AxialAreaM2 * D.Z * D.Z;
 			Force -= Across * (Q * (Section + SideArea * SideExposure * P.SideCd * MachCd * S));
 		}
 		return Force;
@@ -500,6 +509,12 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 				PartN = P.WingAreaM2 > 0.0
 					? WingForce(P, D, Q * P.Exposure(U), Speed / Sound, MachCd, R.InducedDragN)
 					: BodyForce(P, D, Q, MachCd);
+			}
+			if (P.TopDiameterM > 0.)
+			{
+				// Centroid of the trapezoidal side silhouette, measured from the geometric centre.
+				const double Z = P.DimsM.Z*(P.TopDiameterM-P.DimsM.X)/(6.*(P.TopDiameterM+P.DimsM.X));
+				PointM += P.Orientation.GetAxisZ()*Z;
 			}
 			F = P.Orientation.RotateVector(PartN);
 		}
