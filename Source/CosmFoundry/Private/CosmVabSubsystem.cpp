@@ -12,6 +12,7 @@
 #include "CosmVabHangar.h"
 #include "CosmVabPawn.h"
 #include "CosmVabScreen.h"
+#include "CosmAeroLab.h"
 #include "CosmVabGraph.h"
 #include "CosmFairing.h"
 #include "CosmStructure.h"
@@ -246,6 +247,7 @@ void UCosmVabSubsystem::Tick(float DeltaTime)
 		}
 	}
 
+	if (IsAeroLabOpen()) { return; }
 	if (Interaction == ECosmVabInteraction::GizmoDrag)
 	{
 		UpdateGizmoDrag();
@@ -5187,7 +5189,7 @@ bool UCosmVabSubsystem::GetLaunchPadPartsStatus(
 void UCosmVabSubsystem::StartLaunch()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("StartLaunch"), TEXT("VAB"));
-	if (bLaunching)
+	if (bLaunching || IsAeroLabOpen())
 	{
 		return;
 	}
@@ -6049,7 +6051,7 @@ void UCosmVabSubsystem::UpdateHover()
 {
 	const int32 NewHovered = [this]() -> int32
 	{
-		if (!PC || !bInVab || bLaunching || bFairingDesignerOpen)
+		if (!PC || !bInVab || bLaunching || bFairingDesignerOpen || IsAeroLabOpen())
 		{
 			return INDEX_NONE;
 		}
@@ -6069,7 +6071,7 @@ void UCosmVabSubsystem::UpdateHover()
 
 void UCosmVabSubsystem::HandleClick()
 {
-	if (!bInVab || bLaunching || !PC || bFairingDesignerOpen)
+	if (!bInVab || bLaunching || !PC || bFairingDesignerOpen || IsAeroLabOpen())
 	{
 		return;
 	}
@@ -6213,8 +6215,34 @@ void UCosmVabSubsystem::CreateUI()
 	PC->SetInputMode(InputMode);
 }
 
+bool UCosmVabSubsystem::OpenAeroLab()
+{
+	if (!bInVab || bLaunching || bFairingDesignerOpen || !PreviewDefinition || PreviewDefinition->Parts.IsEmpty()
+		|| !GEngine || !GEngine->GameViewport || !ScreenWidget || AeroLabWidget) { return false; }
+	AeroLabWidget = CosmAeroLab::Create(*this, *PreviewDefinition);
+	// Engine messages paint above Slate. Preserve the display preference and queued messages.
+	bDebugBeforeLab = GEngine->bEnableOnScreenDebugMessagesDisplay;
+	GEngine->bEnableOnScreenDebugMessagesDisplay = false;
+	ScreenWidget->SetEnabled(false);
+	GEngine->GameViewport->AddViewportWidgetContent(AeroLabWidget.ToSharedRef(), 210);
+	return true;
+}
+
+void UCosmVabSubsystem::CloseAeroLab()
+{
+	if (!AeroLabWidget) { return; }
+	if (GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(AeroLabWidget.ToSharedRef());
+	}
+	if (GEngine) { GEngine->bEnableOnScreenDebugMessagesDisplay = bDebugBeforeLab; }
+	AeroLabWidget.Reset();
+	if (ScreenWidget) { ScreenWidget->SetEnabled(true); }
+}
+
 void UCosmVabSubsystem::RemoveUI()
 {
+	CloseAeroLab();
 	if (ScreenWidget.IsValid() && GEngine && GEngine->GameViewport)
 	{
 		GEngine->GameViewport->RemoveViewportWidgetContent(

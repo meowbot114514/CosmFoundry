@@ -205,6 +205,11 @@ void SCosmVabScreen::Construct(const FArguments& InArgs)
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
+					MakeButton(TEXT("AERO LAB"), [this]() { if (Vab) { Vab->OpenAeroLab(); } },
+						FLinearColor(0.025f, 0.32f, 0.37f), 9)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8,0,0,0)
+				[
 					SNew(SCheckBox)
 					.IsChecked_Lambda([this]() { return bAeroMarkers ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 					.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { bAeroMarkers = State == ECheckBoxState::Checked; })

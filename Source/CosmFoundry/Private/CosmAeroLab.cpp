@@ -1,0 +1,148 @@
+#include "CosmAeroLab.h"
+#include "CosmVesselTypes.h"
+
+namespace CosmAeroLab
+{
+void FTunnel::Evaluate(const UVesselDefinition& Craft, const FCosmBodyInfo& Body, const FSettings& Input)
+{
+	if (CachedStage != Input.Stage)
+	{
+		CachedStage = Input.Stage;
+		CosmVesselAero::BuildParts(Craft, Input.Stage, Parts);
+		Ids.Reset();
+		Area = Diameter = 0.;
+		for (const auto& P : Parts)
+		{
+			Ids.Add(Craft.Parts[P.DefinitionIndex].Part->PartId);
+			if (P.WingAreaM2 <= 0.) { Diameter = FMath::Max3(Diameter, P.DimsM.X, P.DimsM.Y); }
+		}
+		// A wing-only fixture uses planform area and equivalent circular diameter.
+		if (Diameter > 0.) { Area = UE_DOUBLE_PI * Diameter * Diameter * .25; }
+		else
+		{
+			for (const auto& P : Parts) { Area += P.WingAreaM2; }
+			Diameter = FMath::Sqrt(4. * Area / UE_DOUBLE_PI);
+		}
+	}
+	Center = FVector::ZeroVector;
+	Mass = 0.;
+	for (const auto& P : Parts)
+	{
+		const auto* Part = Craft.Parts[P.DefinitionIndex].Part.Get();
+		const double Kg = P.DryMassKg + Part->Tank.CapacityKg * Input.Fuel * .01;
+		Mass += Kg;
+		Center += (P.RelPosM + P.Orientation.RotateVector(Part->Physics.CenterOfMassM)) * Kg;
+	}
+	if (Mass > 0.) { Center /= Mass; }
+	Air = Body.SampleAir(Input.AltitudeKm * 1000.);
+	Normal = FVector::ForwardVector.RotateAngleAxis(Input.Roll, FVector::UpVector);
+	PitchAxis = FVector::CrossProduct(FVector::UpVector, Normal);
+	FCosmAeroFlow Flow;
+	Flow.CenterM = Center;
+	Flow.SoundSpeedMps = Air.SoundSpeedMps;
+	Flow.DensityKgM3 = Air.DensityKgM3;
+	const double Cap = FMath::Max(1., Mass) * 12. * 9.80665;
+	if (Input.bLimit) { Flow.MaxForceN = Cap; }
+	const double Beta = FMath::DegreesToRadians(Input.Beta);
+	auto Probe = [&](double Mach, double Alpha, bool bLedger)
+	{
+		const double A = FMath::DegreesToRadians(Alpha);
+		const FVector Along = (FVector::UpVector * FMath::Cos(A) - Normal * FMath::Sin(A)) * FMath::Cos(Beta)
+			+ PitchAxis * FMath::Sin(Beta);
+		const FVector LiftAxis = Normal * FMath::Cos(A) + FVector::UpVector * FMath::Sin(A);
+		Flow.VelocityMps = Along * (Mach * Air.SoundSpeedMps);
+		const auto R = CosmVesselAero::SolveParts(Parts, Flow, bLedger ? &Forces : nullptr, bLedger ? &Points : nullptr);
+		if (bLedger) { Direction = Along; Result = R; }
+		FCoefficients C;
+		const double QA = R.DynamicPressurePa * Area;
+		if (QA > 0.)
+		{
+			C.Cd = R.DragN / QA;
+			C.Cl = (R.LiftForceLocalN | LiftAxis) / QA;
+			C.Cm = (R.TorqueLocalNm | PitchAxis) / (QA * Diameter);
+		}
+		return C;
+	};
+	// Small-angle derivative about zero incidence in the selected roll plane.
+	// Use the unbounded forces so the limiter cannot mask a restoring moment.
+	PitchMargin.Reset();
+	if (Air.DensityKgM3 > 0. && Diameter > 0. && Input.Mach > 0.)
+	{
+		FCosmAeroFlow TestFlow = Flow;
+		TestFlow.MaxForceN = TNumericLimits<double>::Max();
+		const double Angle = FMath::DegreesToRadians(2.);
+		auto Perturb = [&](double Side)
+		{
+			TestFlow.VelocityMps = (FVector::UpVector * FMath::Cos(Angle) + Normal * (Side * FMath::Sin(Angle)))
+				* Input.Mach * Air.SoundSpeedMps;
+			return CosmVesselAero::SolveParts(Parts, TestFlow);
+		};
+		const auto A = Perturb(1.);
+		const auto B = Perturb(-1.);
+		const double Slope = (A.DragForceLocalN + A.LiftForceLocalN - B.DragForceLocalN - B.LiftForceLocalN) | Normal;
+		if (Slope < -UE_DOUBLE_SMALL_NUMBER)
+		{
+			PitchMargin = -((A.TorqueLocalNm - B.TorqueLocalNm) | PitchAxis) / (Slope * Diameter);
+		}
+	}
+	Coeff = Probe(Input.Mach, Input.Alpha, true);
+	bLimited = Input.bLimit && (Result.DragForceLocalN + Result.LiftForceLocalN).Size() >= Cap * .999999;
+	// The flight solver clears its ledger in vacuum. Keep the diagram and rows addressable.
+	if (Forces.IsEmpty())
+	{
+		Forces.Init(FVector::ZeroVector, Parts.Num());
+		for (const auto& P : Parts) { Points.Add(P.RelPosM); }
+	}
+	Order.Reset();
+	for (int32 I = 0; I < Parts.Num(); ++I) { Order.Add(I); }
+	Order.Sort([this](int32 A, int32 B)
+	{
+		const double X = Forces[A].SizeSquared(), Y = Forces[B].SizeSquared();
+		return X == Y ? A < B : X > Y;
+	});
+	Drag.Reset(); Lift.Reset(); Pitch.Reset();
+	if (Parts.IsEmpty() || Air.DensityKgM3 <= 0.) { return; }
+	for (int32 I = 0; I <= 60; ++I)
+	{
+		double M = .05 * (I + 1);
+		if (I > 40) { M = 2.05 + (I - 40) * .1975; }
+		Drag.Emplace(M, Probe(M, Input.Alpha, false).Cd);
+		if (Input.Mach > 0.)
+		{
+			const double A = I - 30.;
+			const auto C = Probe(Input.Mach, A, false);
+			Lift.Emplace(A, C.Cl);
+			Pitch.Emplace(A, C.Cm);
+		}
+	}
+}
+
+FString FTunnel::Csv(const FCosmBodyInfo& Body, const FSettings& Input) const
+{
+	FString S = FString::Printf(TEXT("body,alt_km,mach,alpha_deg,beta_deg,roll_deg,stage,fuel_pct,limit_enabled,kg,q_pa,area_m2,diameter_m\n%s,%.6g,%.6g,%.6g,%.6g,%.6g,%d,%.6g,%d,%.9g,%.9g,%.9g,%.9g\n"),
+		*Body.Name.ToString(), Input.AltitudeKm, Input.Mach, Input.Alpha, Input.Beta, Input.Roll, Input.Stage+1, Input.Fuel,
+		int32(Input.bLimit), Mass, Result.DynamicPressurePa, Area, Diameter);
+	S += TEXT("\ncm_x_m,cm_y_m,cm_z_m,drag_n,lift_n,tx_nm,ty_nm,tz_nm,limited,airspeed_mps,density_kg_m3,sound_mps\n");
+	S += FString::Printf(TEXT("%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%d,%.9g,%.9g,%.9g\n"),
+		Center.X, Center.Y, Center.Z, Result.DragN, Result.LiftN, Result.TorqueLocalNm.X, Result.TorqueLocalNm.Y,
+		Result.TorqueLocalNm.Z, int32(bLimited), Result.SpeedMps, Air.DensityKgM3, Air.SoundSpeedMps);
+	if (Result.DynamicPressurePa > 0. && Area > 0.)
+	{
+		S += FString::Printf(TEXT("\ncd,cl,cm,pitch_margin_d\n%.9g,%.9g,%.9g,%s\n"), Coeff.Cd, Coeff.Cl, Coeff.Cm,
+			PitchMargin.IsSet() ? *FString::Printf(TEXT("%.9g"), PitchMargin.GetValue()) : TEXT(""));
+	}
+	S += TEXT("\nindex,part,stage,exposure,fx_n,fy_n,fz_n,px_m,py_m,pz_m,tx_nm,ty_nm,tz_nm\n");
+	for (int32 I : Order)
+	{
+		const auto& P = Parts[I];
+		const FVector F = Forces[I], X = Points[I], T = FVector::CrossProduct(X-Center,F);
+		S += FString::Printf(TEXT("%d,%s,%d,%.6g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n"),
+			P.DefinitionIndex+1, *Ids[I].ToString(), P.Stage+1, P.Exposure(Direction), F.X,F.Y,F.Z,X.X,X.Y,X.Z,T.X,T.Y,T.Z);
+	}
+	S += TEXT("\nmach,cd\n");
+	for (const auto& P : Drag) { S += FString::Printf(TEXT("%.6g,%.9g\n"), P.X, P.Y); }
+	S += TEXT("\nalpha_deg,cl,cm\n");
+	for (int32 I = 0; I < Lift.Num(); ++I) { S += FString::Printf(TEXT("%.6g,%.9g,%.9g\n"), Lift[I].X,Lift[I].Y,Pitch[I].Y); }
+	return S;
+}
+}

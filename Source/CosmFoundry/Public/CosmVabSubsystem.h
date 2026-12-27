@@ -76,6 +76,9 @@ public:
 	void SetLeftMouseOrbit(bool bLeft) { bLeftMouseOrbit = bLeft; }
 	bool IsLeftMouseOrbit() const { return bLeftMouseOrbit; }
 	void ExitVab(bool bApplyCraft);
+	bool OpenAeroLab();
+	void CloseAeroLab();
+	bool IsAeroLabOpen() const { return AeroLabWidget.IsValid(); }
 	bool IsInVab() const { return bInVab; }
 	AVessel* GetEditingVessel() const { return SourceVessel.Get(); }
 	bool IsLocalMapMode() const { return false; }
@@ -351,6 +354,8 @@ private:
 	TArray<FString> ValidationWarnings;
 
 	TSharedPtr<SWidget> ScreenWidget;
+	TSharedPtr<SWidget> AeroLabWidget;
+	bool bDebugBeforeLab = false;
 
 	int32 SelectedIndex = INDEX_NONE;
 	int32 HoveredIndex = INDEX_NONE;
