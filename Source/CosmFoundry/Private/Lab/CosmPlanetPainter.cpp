@@ -108,6 +108,10 @@ namespace CosmPlanetPainterDetail
 		{
 			return Kind == FKind::Moon ? FColor(176, 172, 160, 255) : FColor(28, 74, 132, 255);
 		}
+		if (Label == 3)
+		{
+			return Kind == FKind::Moon ? FColor(126, 84, 156, 255) : FColor(198, 126, 54, 255);
+		}
 		return FColor(16, 22, 30, 255);
 	}
 
@@ -229,6 +233,7 @@ namespace CosmPlanetPainterDetail
 	struct FGeneratedMapJob
 	{
 		int32 CandidateIndex = INDEX_NONE;
+		uint64 Revision = 0;
 		int32 Width = 360;
 		int32 Height = 180;
 		TStrongObjectPtr<UPlanetDefinition> Planet;
@@ -317,28 +322,47 @@ namespace CosmPlanetPainter
 			TFuture<void> Future;
 		};
 
+		struct FReliefSearchJob
+		{
+			int32 BaseIndex = INDEX_NONE;
+			FKind Kind = FKind::Earth;
+			FCosmPlanetRecipe Base;
+			FCosmPainterTarget Target;
+			FCosmPainterReliefOptions Options;
+			FCosmPainterFitWorkers Workers;
+			TSharedPtr<FSearchProgress> Progress;
+			TSharedPtr<FCosmPainterReliefResult> Result;
+			TFuture<void> Future;
+		};
+
 		TWeakObjectPtr<APlayerController> Controller;
 		FCosmPlanetLabDocument Doc;
 		FCosmPainterTarget Target;
 		FKind Mode = FKind::Earth;
-		FString System, PresetName = TEXT("Painter01"), Notice, FitText, ResultText, TargetText, ViewHint;
+		FString System, PresetName = TEXT("Painter01"), Notice, FitText, FitSummary, ResultText, TargetText, ViewHint;
 		FButtonStyle ButtonStyle;
 		TSharedPtr<SCosmPainterCanvas> Canvas;
 		TSharedPtr<SVerticalBox> CandidateList;
+		TSharedPtr<SVerticalBox> ReliefList;
 		TStrongObjectPtr<UTexture2D> TargetTexture, ResultTexture;
 		TArray<FColor> TargetPixels, ResultPixels;
 		TArray<uint8> PendingUndo;
 		TArray<TArray<uint8>> UndoStack;
 		TArray<FCosmPainterCandidate> Candidates;
+		TArray<FCosmPainterReliefCandidate> ReliefCandidates;
 		TSharedPtr<FSearchJob> Search;
+		TSharedPtr<FReliefSearchJob> ReliefSearch;
 		TSharedPtr<FGeneratedMapJob> MapJob;
 		FCosmPlanetRecipe FitBase;
+		FCosmPlanetRecipe CurrentBaseRecipe;
 		FKind FitKind = FKind::Earth;
 		int32 SelectedCandidate = INDEX_NONE;
+		int32 SelectedRelief = INDEX_NONE;
 		int32 CandidateCount = 1500;
 		int32 SearchSalt = 0;
 		uint8 BrushLabel = 1;
 		bool bErase = false;
+		uint64 RecipeRevision = 0;
 		bool bResultView = false;
 		bool bResultMapReady = false;
 		bool bResultStale = false;
@@ -357,6 +381,8 @@ namespace CosmPlanetPainter
 			TFunction<bool()> Active = {}, const FString& Hint = {});
 		void RefreshTarget();
 		void RefreshCandidateList();
+		void RefreshReliefList();
+		void UpdateResultText();
 		void UpdateViewHint();
 		void ShowTargetView();
 		void ShowResultView();
@@ -369,6 +395,8 @@ namespace CosmPlanetPainter
 		void InvalidateFit();
 		void StartFit();
 		void SelectCandidate(int32 Index);
+		void StartReliefFit(int32 BaseIndex);
+		void SelectRelief(int32 Index);
 		void StartResultMap();
 		void SavePreset();
 		void PollJobs();
@@ -403,6 +431,12 @@ namespace CosmPlanetPainter
 			Search->Future.Consume();
 		}
 		Search.Reset();
+		if (ReliefSearch.IsValid() && ReliefSearch->Future.IsValid())
+		{
+			ReliefSearch->Future.Wait();
+			ReliefSearch->Future.Consume();
+		}
+		ReliefSearch.Reset();
 		if (MapJob.IsValid() && MapJob->Future.IsValid())
 		{
 			MapJob->Future.Wait();
@@ -435,6 +469,12 @@ namespace CosmPlanetPainter
 			Search->Future.Consume();
 		}
 		Search.Reset();
+		if (ReliefSearch.IsValid() && ReliefSearch->Future.IsValid())
+		{
+			ReliefSearch->Future.Wait();
+			ReliefSearch->Future.Consume();
+		}
+		ReliefSearch.Reset();
 		if (MapJob.IsValid() && MapJob->Future.IsValid())
 		{
 			MapJob->Future.Wait();
@@ -462,11 +502,15 @@ namespace CosmPlanetPainter
 		CandidateCount = 1500;
 		SearchSalt = 0;
 		Candidates.Reset();
+		ReliefCandidates.Reset();
 		SelectedCandidate = INDEX_NONE;
+		SelectedRelief = INDEX_NONE;
 		FitBase = Doc.Draft;
+		CurrentBaseRecipe = Doc.Draft;
 		FitKind = Mode;
 		Notice.Empty();
 		FitText.Empty();
+		FitSummary.Empty();
 		ResultText.Empty();
 		bResultView = false;
 		bResultMapReady = false;
@@ -479,6 +523,7 @@ namespace CosmPlanetPainter
 		BuildUI();
 		RefreshTarget();
 		RefreshCandidateList();
+		RefreshReliefList();
 		ShowTargetView();
 	}
 
@@ -517,6 +562,9 @@ namespace CosmPlanetPainter
 			+ SHorizontalBox::Slot().Padding(2, 0)[Button(bMoon ? TEXT("Highland") : TEXT("Ocean"),
 				[this]() { bErase = false; BrushLabel = 2; ShowTargetView(); },
 				[this]() { return !bErase && BrushLabel == 2; })]
+			+ SHorizontalBox::Slot().Padding(2, 0)[Button(bMoon ? TEXT("Crater") : TEXT("Mountain"),
+				[this]() { bErase = false; BrushLabel = 3; ShowTargetView(); },
+				[this]() { return !bErase && BrushLabel == 3; })]
 			+ SHorizontalBox::Slot().Padding(2, 0, 0, 0)[Button(TEXT("Erase"),
 				[this]() { bErase = true; ShowTargetView(); },
 				[this]() { return bErase; })]];
@@ -535,7 +583,7 @@ namespace CosmPlanetPainter
 				{}, TEXT("Clear the target map"))]
 			+ SHorizontalBox::Slot()[Button(TEXT("Reset"), [this]()
 			{
-				if (Search.IsValid()) { Notice = TEXT("Waiting for the current fit to finish..."); return; }
+				if (Search.IsValid() || ReliefSearch.IsValid()) { Notice = TEXT("Waiting for the current fit to finish..."); return; }
 				Open(Doc.Body);
 			}, {}, TEXT("Reset canvas and fit results"))]];
 		Left->AddSlot().AutoHeight().Padding(0, 14, 0, 6)[Label(TEXT("PARAMETERS"), 9, Mint, true)];
@@ -556,14 +604,14 @@ namespace CosmPlanetPainter
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)[Label(TEXT("0 = auto"), 9, Muted)]];
 		Left->AddSlot().AutoHeight().Padding(0, 14, 0, 6)[Label(TEXT("HOW TO USE"), 9, Mint, true)];
 		const FString Help = bMoon
-			? TEXT("1. Paint Maria and Highland on the globe. Unpainted cells are ignored.\n\n"
+			? TEXT("1. Paint Maria and Highland. Optional: paint Crater inside highland; keep some plain Highland around it. Unpainted cells are ignored.\n\n"
 				"2. The painted Maria share sets each candidate's Maria threshold.\n\n"
-				"3. Click Fit seed. Coast / maria seeds are scored by balanced match against the painting.\n\n"
-				"4. Pick a candidate, inspect Generated map, then Save preset and load it in Planet Lab.")
-			: TEXT("1. Paint Land and Ocean on the globe. Unpainted cells are ignored.\n\n"
+				"3. Click Fit seed. Coast / maria seeds are scored first, then Ranges / basins, Hills / craters and Fine relief seeds are fitted for the Crater target.\n\n"
+				"4. Pick candidates, inspect Generated map, then Save preset and load it in Planet Lab.")
+			: TEXT("1. Paint Land and Ocean. Optional: paint Mountain inside land; keep some plain Land around it. Unpainted cells are ignored.\n\n"
 				"2. The painted Ocean share sets the planet's ocean cover for the fit.\n\n"
-				"3. Click Fit seed. Foundation and Coast seeds are searched for the best balanced match.\n\n"
-				"4. Pick a candidate, inspect Generated map, then Save preset and load it in Planet Lab.");
+				"3. Click Fit seed. Foundation and Coast seeds are scored first, then Ranges / basins and Hills / craters seeds are fitted for the Mountain target.\n\n"
+				"4. Pick candidates, inspect Generated map, then Save preset and load it in Planet Lab.");
 		Left->AddSlot().AutoHeight().Padding(0, 2)[SNew(STextBlock).AutoWrapText(true).LineHeightPercentage(1.22f)
 			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9)).ColorAndOpacity(Muted)
 			.Text(FText::FromString(Help))];
@@ -594,8 +642,11 @@ namespace CosmPlanetPainter
 			.Text_Lambda([this]() { return FText::FromString(ResultText.IsEmpty()
 				? TEXT("Paint a target, then click Fit seed.") : ResultText); })];
 		Right->AddSlot().AutoHeight().Padding(0, 8, 0, 4)[Label(TEXT("CANDIDATES"), 9, Mint, true)];
-		Right->AddSlot().AutoHeight()[SNew(SBox).MaxDesiredHeight(250)
+		Right->AddSlot().AutoHeight()[SNew(SBox).MaxDesiredHeight(220)
 			[SNew(SScrollBox) + SScrollBox::Slot()[SAssignNew(CandidateList, SVerticalBox)]]];
+		Right->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[Label(TEXT("RELIEF CANDIDATES"), 9, Mint, true)];
+		Right->AddSlot().AutoHeight()[SNew(SBox).MaxDesiredHeight(150)
+			[SNew(SScrollBox) + SScrollBox::Slot()[SAssignNew(ReliefList, SVerticalBox)]]];
 		Right->AddSlot().AutoHeight().Padding(0, 12, 0, 4)[Label(TEXT("LOCAL PRESET"), 9, Mint, true)];
 		Right->AddSlot().AutoHeight()[SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1)[SNew(SEditableTextBox)
@@ -634,15 +685,15 @@ namespace CosmPlanetPainter
 		const FCosmPainterTargetStats Stats = MeasurePainterTarget(Target, 4096);
 		if (Mode == FKind::Moon)
 		{
-			TargetText = FString::Printf(TEXT("Maria          %.1f%%\nHighland       %.1f%%\nUnpainted      %.1f%%\n\nPainted maria share  %.0f%%"),
-				Stats.PrimaryFraction * 100.0, Stats.SecondaryFraction * 100.0, Stats.UnpaintedFraction * 100.0,
-				Stats.PrimaryShareOfPainted * 100.0);
+			TargetText = FString::Printf(TEXT("Maria          %.1f%%\nHighland       %.1f%%\nCrater         %.1f%%\nUnpainted      %.1f%%\n\nPainted maria share  %.0f%%"),
+				Stats.PrimaryFraction * 100.0, Stats.SecondaryFraction * 100.0, Stats.ReliefFraction * 100.0,
+				Stats.UnpaintedFraction * 100.0, Stats.PrimaryShareOfPainted * 100.0);
 		}
 		else
 		{
-			TargetText = FString::Printf(TEXT("Land           %.1f%%\nOcean          %.1f%%\nUnpainted      %.1f%%\n\nOcean cover from paint  %.0f%%"),
-				Stats.PrimaryFraction * 100.0, Stats.SecondaryFraction * 100.0, Stats.UnpaintedFraction * 100.0,
-				Stats.SuggestedOceanFraction * 100.0);
+			TargetText = FString::Printf(TEXT("Land           %.1f%%\nOcean          %.1f%%\nMountain       %.1f%%\nUnpainted      %.1f%%\n\nOcean cover from paint  %.0f%%"),
+				Stats.PrimaryFraction * 100.0, Stats.SecondaryFraction * 100.0, Stats.ReliefFraction * 100.0,
+				Stats.UnpaintedFraction * 100.0, Stats.SuggestedOceanFraction * 100.0);
 		}
 	}
 
@@ -671,11 +722,91 @@ namespace CosmPlanetPainter
 		}
 	}
 
+	void SCosmPlanetPainter::RefreshReliefList()
+	{
+		if (!ReliefList.IsValid())
+		{
+			return;
+		}
+		ReliefList->ClearChildren();
+		if (ReliefSearch.IsValid())
+		{
+			ReliefList->AddSlot().AutoHeight().Padding(2)[Label(TEXT("Fitting relief seeds..."), 9, Muted)];
+			return;
+		}
+		if (ReliefCandidates.IsEmpty())
+		{
+			const bool bHasRelief = Target.Labels.Contains(3);
+			const FString Hint = bHasRelief
+				? TEXT("Select a base candidate to fit relief seeds")
+				: (Mode == FKind::Moon
+					? TEXT("Optional: paint Crater inside Highland")
+					: TEXT("Optional: paint Mountain inside Land"));
+			ReliefList->AddSlot().AutoHeight().Padding(2)[SNew(STextBlock).AutoWrapText(true)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9)).ColorAndOpacity(Muted)
+				.Text(FText::FromString(Hint))];
+			return;
+		}
+		for (int32 I = 0; I < ReliefCandidates.Num(); ++I)
+		{
+			const FCosmPainterReliefCandidate C = ReliefCandidates[I];
+			const FString Caption = Mode == FKind::Moon
+				? FString::Printf(TEXT("#%d %.1f%% R%d H%d D%d"), I + 1, C.Score * 100.0,
+					C.RangeSeed, C.HillSeed, C.DetailSeed)
+				: FString::Printf(TEXT("#%d %.1f%% R%d H%d"), I + 1, C.Score * 100.0,
+					C.RangeSeed, C.HillSeed);
+			ReliefList->AddSlot().AutoHeight().Padding(0, 1)[Button(Caption,
+				[this, I]() { SelectRelief(I); },
+				[this, I]() { return SelectedRelief == I; },
+				TEXT("Apply these relief seeds and preview the generated map"))];
+		}
+	}
+
+	void SCosmPlanetPainter::UpdateResultText()
+	{
+		if (!Candidates.IsValidIndex(SelectedCandidate))
+		{
+			ResultText.Empty();
+			return;
+		}
+		const FCosmPainterCandidate& C = Candidates[SelectedCandidate];
+		if (FitKind == FKind::Moon)
+		{
+			ResultText = FString::Printf(
+				TEXT("Base match       %.1f%%  (raw %.1f%%)\n\nCoast / maria seed   %d\nMaria                %.2f"),
+				C.Score * 100.0, C.Accuracy * 100.0, C.CoastSeed, C.Maria);
+		}
+		else
+		{
+			ResultText = FString::Printf(
+				TEXT("Base match       %.1f%%  (raw %.1f%%)\n\nFoundation seed   %d\nCoast / maria     %d\nOcean cover       %.0f%%"),
+				C.Score * 100.0, C.Accuracy * 100.0, C.LandSeed, C.CoastSeed, C.OceanFraction * 100.0);
+		}
+		if (ReliefCandidates.IsValidIndex(SelectedRelief))
+		{
+			const FCosmPainterReliefCandidate& RC = ReliefCandidates[SelectedRelief];
+			ResultText += FString::Printf(TEXT("\n\nRelief match     %.1f%%  (raw %.1f%%)\nRanges / basins  %d\nHills / craters  %d"),
+				RC.Score * 100.0, RC.Accuracy * 100.0, RC.RangeSeed, RC.HillSeed);
+			if (FitKind == FKind::Moon)
+			{
+				ResultText += FString::Printf(TEXT("\nFine relief      %d"), RC.DetailSeed);
+			}
+		}
+		else if (ReliefSearch.IsValid())
+		{
+			ResultText += TEXT("\n\nFitting relief seeds...");
+		}
+	}
+
 	void SCosmPlanetPainter::UpdateViewHint()
 	{
 		if (Search.IsValid())
 		{
 			ViewHint = TEXT("Searching candidates in the background...");
+		}
+		else if (ReliefSearch.IsValid())
+		{
+			ViewHint = TEXT("Fitting relief seeds for the selected base candidate...");
 		}
 		else if (bResultView)
 		{
@@ -727,7 +858,7 @@ namespace CosmPlanetPainter
 
 	void SCosmPlanetPainter::Undo()
 	{
-		if (Search.IsValid() || bResultView || UndoStack.IsEmpty())
+		if (Search.IsValid() || ReliefSearch.IsValid() || bResultView || UndoStack.IsEmpty())
 		{
 			return;
 		}
@@ -735,11 +866,12 @@ namespace CosmPlanetPainter
 		Target.Labels = MoveTemp(UndoStack.Last());
 		UndoStack.Pop();
 		RefreshTarget();
+		RefreshReliefList();
 	}
 
 	void SCosmPlanetPainter::ClearTarget()
 	{
-		if (Search.IsValid())
+		if (Search.IsValid() || ReliefSearch.IsValid())
 		{
 			return;
 		}
@@ -747,6 +879,7 @@ namespace CosmPlanetPainter
 		InvalidateFit();
 		Target.Clear();
 		RefreshTarget();
+		RefreshReliefList();
 		ShowTargetView();
 	}
 
@@ -757,18 +890,24 @@ namespace CosmPlanetPainter
 			return;
 		}
 		Candidates.Reset();
+		ReliefCandidates.Reset();
 		SelectedCandidate = INDEX_NONE;
+		SelectedRelief = INDEX_NONE;
 		bResultMapReady = false;
 		bResultStale = false;
 		bResultView = false;
 		ResultText.Empty();
 		FitText.Empty();
+		FitSummary.Empty();
 		Notice.Empty();
 		if (Doc.Source.IsValid())
 		{
 			Doc.Draft = Doc.Source->Recipe;
+			CurrentBaseRecipe = Doc.Draft;
 		}
+		++RecipeRevision;
 		RefreshCandidateList();
+		RefreshReliefList();
 		if (Canvas.IsValid())
 		{
 			Canvas->SetTexture(TargetTexture.Get());
@@ -778,7 +917,7 @@ namespace CosmPlanetPainter
 
 	void SCosmPlanetPainter::StrokeBegin()
 	{
-		if (Search.IsValid() || bResultView)
+		if (Search.IsValid() || ReliefSearch.IsValid() || bResultView)
 		{
 			bStrokeActive = false;
 			return;
@@ -791,11 +930,11 @@ namespace CosmPlanetPainter
 
 	void SCosmPlanetPainter::StrokeDir(const FVector& Dir)
 	{
-		if (!bStrokeActive || Search.IsValid() || bResultView)
+		if (!bStrokeActive || Search.IsValid() || ReliefSearch.IsValid() || bResultView)
 		{
 			return;
 		}
-		const uint8 PaintLabel = bErase ? 0 : (BrushLabel == 1 ? 1 : 2);
+		const uint8 PaintLabel = bErase ? 0 : (BrushLabel == 1 ? 1 : (BrushLabel == 2 ? 2 : 3));
 		if (bStrokeHasLast)
 		{
 			const double Dot = FMath::Clamp(FVector::DotProduct(StrokeLastDir, Dir), -1.0, 1.0);
@@ -823,6 +962,7 @@ namespace CosmPlanetPainter
 		bStrokeActive = false;
 		bStrokeHasLast = false;
 		bTargetDirty = true;
+		RefreshReliefList();
 	}
 
 	void SCosmPlanetPainter::StartFit()
@@ -831,8 +971,16 @@ namespace CosmPlanetPainter
 		{
 			return;
 		}
+		if (ReliefSearch.IsValid())
+		{
+			Notice = TEXT("Waiting for the current relief fit to finish...");
+			return;
+		}
 		const FCosmPainterTargetStats Stats = MeasurePainterTarget(Target, 4096);
-		if (Stats.Primary < 16 || Stats.Secondary < 16)
+		const bool bEnough = Mode == FKind::Moon
+			? (Stats.Primary >= 16 && Stats.Secondary + Stats.Relief >= 16)
+			: (Stats.Primary + Stats.Relief >= 16 && Stats.Secondary >= 16);
+		if (!bEnough)
 		{
 			Notice = Mode == FKind::Moon
 				? TEXT("Paint both Maria and Highland before fitting")
@@ -879,22 +1027,89 @@ namespace CosmPlanetPainter
 		{
 			return;
 		}
-		SelectedCandidate = Index;
-		const FCosmPainterCandidate& C = Candidates[Index];
-		Doc.Draft = ApplyPainterCandidate(FitBase, FitKind, C);
-		if (FitKind == FKind::Moon)
+		if (ReliefSearch.IsValid())
 		{
-			ResultText = FString::Printf(
-				TEXT("Balanced match   %.1f%%\nRaw accuracy     %.1f%%\n\nCoast / maria seed   %d\nMaria                %.2f"),
-				C.Score * 100.0, C.Accuracy * 100.0, C.CoastSeed, C.Maria);
+			Notice = TEXT("Fitting relief seeds for the current candidate...");
+			return;
+		}
+		SelectedCandidate = Index;
+		SelectedRelief = INDEX_NONE;
+		ReliefCandidates.Reset();
+		const FCosmPainterCandidate& C = Candidates[Index];
+		CurrentBaseRecipe = ApplyPainterCandidate(FitBase, FitKind, C);
+		Doc.Draft = CurrentBaseRecipe;
+		++RecipeRevision;
+		Notice.Empty();
+		bResultMapReady = false;
+		bResultStale = false;
+		bResultView = false;
+		bTargetDirty = false;
+		UpdateResultText();
+		RefreshReliefList();
+		if (MeasurePainterTarget(Target, 4096).Relief > 0)
+		{
+			StartReliefFit(Index);
 		}
 		else
 		{
-			ResultText = FString::Printf(
-				TEXT("Balanced match   %.1f%%\nRaw accuracy     %.1f%%\n\nFoundation seed   %d\nCoast / maria     %d\nOcean cover       %.0f%%"),
-				C.Score * 100.0, C.Accuracy * 100.0, C.LandSeed, C.CoastSeed, C.OceanFraction * 100.0);
+			bResultStale = true;
+			UpdateViewHint();
 		}
+		ShowTargetView();
+	}
+
+	void SCosmPlanetPainter::StartReliefFit(int32 BaseIndex)
+	{
+		if (!Candidates.IsValidIndex(BaseIndex) || ReliefSearch.IsValid())
+		{
+			return;
+		}
+		auto Job = MakeShared<FReliefSearchJob>();
+		Job->BaseIndex = BaseIndex;
+		Job->Kind = FitKind;
+		Job->Base = CurrentBaseRecipe;
+		Job->Target = Target;
+		Job->Options.CandidateCount = FMath::Clamp(CandidateCount / 2, 64, 2000);
+		Job->Options.SampleCount = 4096;
+		Job->Options.SearchSeed = SearchSalt;
+		Job->Options.KeepTop = 8;
+		Job->Options.RadiusMeters = Doc.Source.IsValid() ? Doc.Source->RadiusMeters : 2000000.0;
+		Job->Options.SeaLevelMeters = CurrentBaseRecipe.SeaLevel;
+		Job->Options.BaseTemperatureC = CurrentBaseRecipe.BaseTemperature;
+		Job->Progress = MakeShared<FSearchProgress>();
+		Job->Result = MakeShared<FCosmPainterReliefResult>();
+		AllocatePainterFitWorkers(Job->Workers, DefaultPainterFitWorkerCount());
+		Job->Progress->Total.store(Job->Options.CandidateCount + 1);
+		ReliefSearch = Job;
 		Notice.Empty();
+		RefreshReliefList();
+		UpdateResultText();
+		UpdateViewHint();
+		Job->Future = Async(EAsyncExecution::ThreadPool, [Job]()
+		{
+			const double Start = FPlatformTime::Seconds();
+			FCosmPainterReliefResult R = FitPainterRelief(Job->Base, Job->Kind, Job->Target, Job->Options, &Job->Workers,
+				[Job](int32 Done, int32 Total)
+				{
+					Job->Progress->Done.store(Done);
+					Job->Progress->Total.store(Total);
+				});
+			R.ElapsedMs = 1000.0 * (FPlatformTime::Seconds() - Start);
+			*Job->Result = MoveTemp(R);
+		});
+	}
+
+	void SCosmPlanetPainter::SelectRelief(int32 Index)
+	{
+		if (ReliefSearch.IsValid() || !ReliefCandidates.IsValidIndex(Index)
+			|| !Candidates.IsValidIndex(SelectedCandidate))
+		{
+			return;
+		}
+		SelectedRelief = Index;
+		Doc.Draft = ApplyPainterRelief(CurrentBaseRecipe, FitKind, ReliefCandidates[Index]);
+		++RecipeRevision;
+		UpdateResultText();
 		bResultMapReady = false;
 		bResultStale = true;
 		bTargetDirty = false;
@@ -910,6 +1125,7 @@ namespace CosmPlanetPainter
 		bResultStale = false;
 		auto Job = MakeShared<FGeneratedMapJob>();
 		Job->Prepare(Doc.Source.Get(), Doc.Draft, Target.Width, Target.Height, SelectedCandidate);
+		Job->Revision = RecipeRevision;
 		MapJob = Job;
 		Job->Future = Async(EAsyncExecution::ThreadPool, [Job]() { Job->Generate(); });
 	}
@@ -950,11 +1166,15 @@ namespace CosmPlanetPainter
 					FitKind = Done->Kind;
 					Candidates = R.Candidates;
 					SelectedCandidate = INDEX_NONE;
+					SelectedRelief = INDEX_NONE;
+					ReliefCandidates.Reset();
 					bResultMapReady = false;
 					bResultStale = false;
-					FitText = FString::Printf(TEXT("FITTED  %d candidates   %.1f s"), R.Evaluated, R.ElapsedMs / 1000.0);
+					FitSummary = FString::Printf(TEXT("FITTED  %d candidates   %.1f s"), R.Evaluated, R.ElapsedMs / 1000.0);
+					FitText = FitSummary;
 					Notice.Empty();
 					RefreshCandidateList();
+					RefreshReliefList();
 					SelectCandidate(0);
 				}
 				else
@@ -962,8 +1182,10 @@ namespace CosmPlanetPainter
 					Candidates.Reset();
 					SelectedCandidate = INDEX_NONE;
 					FitText = TEXT("FIT FAILED");
+					FitSummary.Empty();
 					Notice = R.Error.IsEmpty() ? TEXT("No usable seed candidate") : R.Error;
 					RefreshCandidateList();
+					RefreshReliefList();
 				}
 				UpdateViewHint();
 			}
@@ -975,17 +1197,58 @@ namespace CosmPlanetPainter
 			}
 		}
 
+		if (ReliefSearch.IsValid())
+		{
+			if (ReliefSearch->Future.IsReady())
+			{
+				ReliefSearch->Future.Consume();
+				TSharedPtr<FReliefSearchJob> Done = ReliefSearch;
+				ReliefSearch.Reset();
+				if (Done->BaseIndex == SelectedCandidate && Done->Kind == FitKind
+					&& Candidates.IsValidIndex(SelectedCandidate))
+				{
+					const FCosmPainterReliefResult& RR = *Done->Result;
+					if (RR.bValid && !RR.Candidates.IsEmpty())
+					{
+						ReliefCandidates = RR.Candidates;
+						SelectedRelief = INDEX_NONE;
+						RefreshReliefList();
+						SelectRelief(0);
+						FitText = FString::Printf(TEXT("%s  + %d relief  %.2f s"), *FitSummary, RR.Evaluated, RR.ElapsedMs / 1000.0);
+					}
+					else
+					{
+						ReliefCandidates.Reset();
+						SelectedRelief = INDEX_NONE;
+						RefreshReliefList();
+						if (!RR.Error.IsEmpty()) { Notice = RR.Error; }
+						UpdateResultText();
+						bResultStale = true;
+						FitText = FitSummary;
+					}
+				}
+				UpdateViewHint();
+			}
+			else
+			{
+				const int32 Done = ReliefSearch->Progress->Done.load();
+				const int32 Total = FMath::Max(1, ReliefSearch->Progress->Total.load());
+				FitText = FString::Printf(TEXT("FITTING RELIEF  %d / %d"), Done, Total);
+			}
+		}
+
 		if (MapJob.IsValid() && MapJob->Future.IsReady())
 		{
 			MapJob->Future.Consume();
 			TSharedPtr<FGeneratedMapJob> Done = MapJob;
 			MapJob.Reset();
-			if (Done->CandidateIndex == SelectedCandidate && Done->Pixels.Num() == Target.Width * Target.Height)
+			if (Done->Revision == RecipeRevision && SelectedCandidate >= 0
+				&& Done->Pixels.Num() == Target.Width * Target.Height)
 			{
 				ResultPixels = MoveTemp(Done->Pixels);
 				WriteMapPixels(ResultTexture.Get(), ResultPixels, Target.Width, Target.Height);
 				bResultMapReady = true;
-				if (SelectedCandidate >= 0 && Candidates.IsValidIndex(SelectedCandidate))
+				if (Candidates.IsValidIndex(SelectedCandidate))
 				{
 					bResultView = true;
 					if (Canvas.IsValid()) { Canvas->SetTexture(ResultTexture.Get()); }
@@ -993,7 +1256,8 @@ namespace CosmPlanetPainter
 				}
 			}
 		}
-		if (!Search.IsValid() && bResultStale && SelectedCandidate >= 0 && !MapJob.IsValid())
+		if (!Search.IsValid() && !ReliefSearch.IsValid() && bResultStale
+			&& SelectedCandidate >= 0 && !MapJob.IsValid())
 		{
 			StartResultMap();
 		}
@@ -1011,10 +1275,21 @@ namespace CosmPlanetPainter
 		if (SmokeStep == 0)
 		{
 			Target.Clear();
-			// Smoke target: secondary class fills the world, two primary blobs.
+			// Smoke target: secondary class fills the world, two primary blobs,
+			// plus relief marks inside the first blob / highland.
 			for (uint8& L : Target.Labels) { L = 2; }
 			Target.Paint(FRotator(8.0, -24.0, 0.0).Vector(), 36.0, 1);
 			Target.Paint(FRotator(-24.0, 118.0, 0.0).Vector(), 24.0, 1);
+			if (Mode == FKind::Moon)
+			{
+				Target.Paint(FRotator(42.0, 60.0, 0.0).Vector(), 14.0, 3);
+				Target.Paint(FRotator(-42.0, -80.0, 0.0).Vector(), 10.0, 3);
+			}
+			else
+			{
+				Target.Paint(FRotator(10.0, -18.0, 0.0).Vector(), 13.0, 3);
+				Target.Paint(FRotator(-22.0, 120.0, 0.0).Vector(), 8.0, 3);
+			}
 			CandidateCount = 96;
 			RefreshTarget();
 			ShowTargetView();
@@ -1025,7 +1300,7 @@ namespace CosmPlanetPainter
 		}
 		if (SmokeStep == 1)
 		{
-			if (Search.IsValid())
+			if (Search.IsValid() || ReliefSearch.IsValid())
 			{
 				return;
 			}
@@ -1036,12 +1311,22 @@ namespace CosmPlanetPainter
 				SmokeStep = 99;
 				return;
 			}
+			if (ReliefCandidates.IsEmpty())
+			{
+				UE_LOG(LogTemp, Error, TEXT("PlanetPainter: smoke relief fit failed: %s"), *Notice);
+				FPlatformMisc::RequestExitWithStatus(false, 1);
+				SmokeStep = 99;
+				return;
+			}
 			if (!bResultMapReady || MapJob.IsValid())
 			{
 				return;
 			}
-			UE_LOG(LogTemp, Display, TEXT("PlanetPainter: smoke fit ok score=%.4f candidates=%d seed1=%d seed2=%d"),
-				Candidates[0].Score, Candidates.Num(), Candidates[0].LandSeed, Candidates[0].CoastSeed);
+			UE_LOG(LogTemp, Display,
+				TEXT("PlanetPainter: smoke fit ok base=%.4f relief=%.4f candidates=%d reliefCandidates=%d seed1=%d seed2=%d relief1=%d relief2=%d"),
+				Candidates[0].Score, ReliefCandidates[0].Score, Candidates.Num(), ReliefCandidates.Num(),
+				Candidates[0].LandSeed, Candidates[0].CoastSeed,
+				ReliefCandidates[0].RangeSeed, ReliefCandidates[0].HillSeed);
 			SmokeStep = 2;
 			SmokeAt = Now + 0.8;
 			return;

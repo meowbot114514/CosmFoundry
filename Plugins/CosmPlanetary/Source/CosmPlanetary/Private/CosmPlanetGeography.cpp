@@ -58,6 +58,31 @@ bool UCosmPlanetGeography::IsFoundationOcean(const FVector& LocalUnitDir) const
 	return IsOcean(LocalUnitDir);
 }
 
+void UCosmPlanetGeography::InitializeReliefFrom(
+	const UCosmPlanetGeography& Foundation, const FCosmPlanetRecipe& NewRecipe)
+{
+	Plates = Foundation.Plates;
+	Recipe = NewRecipe;
+	Seed = Foundation.Seed;
+	PlateCount = Foundation.PlateCount;
+	ContinentalFraction = Foundation.ContinentalFraction;
+	RadiusM = Foundation.RadiusM;
+	SeaLevelM = Foundation.SeaLevelM;
+	BaseTemperatureC = Foundation.BaseTemperatureC;
+	bHasOcean = Foundation.bHasOcean;
+	OceanFraction = Foundation.OceanFraction;
+	RawSeaLevelM = Foundation.RawSeaLevelM;
+	SortedLandRawM = Foundation.SortedLandRawM;
+	SortedLandTargetM = Foundation.SortedLandTargetM;
+	bInitialized = Foundation.bInitialized;
+	bClimateReady = false;
+	ClimateLon = 0;
+	ClimateLat = 0;
+	ClimateSeaTempC.Reset();
+	ClimateMoisture.Reset();
+	ClimateRain.Reset();
+}
+
 double UCosmPlanetGeography::EarthHypsometry(double Rank01)
 {
 	// Earth-like strongly left-skewed land distribution: most land is low,

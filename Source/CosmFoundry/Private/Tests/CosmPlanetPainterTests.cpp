@@ -51,10 +51,86 @@ namespace
 			if (Label == 0) { continue; }
 			const bool bMaria = Recipe.MareField(Dir) >= Threshold;
 			if (Label == 1) { ++MariaTotal; if (bMaria) { ++MariaHit; } }
-			else if (Label == 2) { ++HighlandTotal; if (!bMaria) { ++HighlandHit; } }
+			else if (Label == 2 || Label == 3) { ++HighlandTotal; if (!bMaria) { ++HighlandHit; } }
 		}
 		return 0.5 * (double(MariaHit) / FMath::Max(1, MariaTotal)
 			+ double(HighlandHit) / FMath::Max(1, HighlandTotal));
+	}
+
+	double ReliefFitRecheckScore(const FCosmPlanetRecipe& Base, ECosmPainterKind Kind,
+		const FCosmPainterReliefCandidate& Candidate, const FCosmPainterTarget& Target, int32 SampleCount,
+		double RadiusMeters, double SeaLevelMeters, double BaseTemperatureC)
+	{
+		const FCosmPlanetRecipe Applied = ApplyPainterRelief(Base, Kind, Candidate);
+		UCosmPlanetGeography* Foundation = NewObject<UCosmPlanetGeography>();
+		Foundation->Initialize(int32(Applied.NoiseSeed), int32(Applied.TectonicPlates), Applied.ContinentalFraction,
+			RadiusMeters, SeaLevelMeters, BaseTemperatureC, Kind == ECosmPainterKind::Earth,
+			Kind == ECosmPainterKind::Earth ? Applied.OceanFraction : 0.0, Applied, true, true);
+		UCosmPlanetGeography* Eval = NewObject<UCosmPlanetGeography>();
+		Eval->InitializeReliefFrom(*Foundation, Applied);
+		struct FItem
+		{
+			double Height = 0.0;
+			bool bPositive = false;
+		};
+		TArray<FItem> Items;
+		int32 PosTotal = 0, NegTotal = 0;
+		for (int32 I = 0; I < SampleCount; ++I)
+		{
+			const double Z = 1.0 - 2.0 * (double(I) + 0.5) / double(SampleCount);
+			const double R = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z));
+			const double A = double(I) * 2.399963229728653;
+			const FVector Dir(R * FMath::Cos(A), R * FMath::Sin(A), Z);
+			const uint8 Label = Target.LabelAt(Dir);
+			bool bUse = false, bPositive = false;
+			if (Label == 3) { bUse = true; bPositive = true; }
+			else if (Kind == ECosmPainterKind::Earth && Label == 1) { bUse = true; }
+			else if (Kind == ECosmPainterKind::Moon && Label == 2) { bUse = true; }
+			if (!bUse) { continue; }
+			FItem Item;
+			Item.Height = Eval->GetElevationMeters(Dir);
+			Item.bPositive = bPositive;
+			Items.Add(Item);
+			if (bPositive) { ++PosTotal; } else { ++NegTotal; }
+		}
+		const bool bPositiveHigh = Kind == ECosmPainterKind::Earth;
+		Items.Sort([bPositiveHigh](const FItem& A, const FItem& B)
+		{
+			if (A.Height != B.Height) { return bPositiveHigh ? A.Height > B.Height : A.Height < B.Height; }
+			return A.bPositive && !B.bPositive;
+		});
+		int32 PosSeen = 0, NegSeen = 0;
+		double Best = 0.0;
+		for (int32 I = 0; I < Items.Num(); )
+		{
+			int32 J = I;
+			while (J < Items.Num() && Items[J].Height == Items[I].Height)
+			{
+				if (Items[J].bPositive) { ++PosSeen; } else { ++NegSeen; }
+				++J;
+			}
+			const double Balanced = 0.5 * (double(PosSeen) / FMath::Max(1, PosTotal)
+				+ double(NegTotal - NegSeen) / FMath::Max(1, NegTotal));
+			Best = FMath::Max(Best, Balanced);
+			I = J;
+		}
+		return Best;
+	}
+
+	FCosmPainterTarget MakeEarthReliefTarget()
+	{
+		FCosmPainterTarget Target = MakeBlobTarget(2, { TestDirection(8.0, -24.0), TestDirection(-24.0, 118.0) }, 36.0);
+		Target.Paint(TestDirection(10.0, -18.0), 14.0, 3);
+		Target.Paint(TestDirection(-22.0, 120.0), 8.0, 3);
+		return Target;
+	}
+
+	FCosmPainterTarget MakeMoonReliefTarget()
+	{
+		FCosmPainterTarget Target = MakeMoonBlobTarget();
+		Target.Paint(TestDirection(42.0, 60.0), 14.0, 3);
+		Target.Paint(TestDirection(-42.0, -80.0), 10.0, 3);
+		return Target;
 	}
 }
 
@@ -169,6 +245,90 @@ bool FCosmPlanetPainterFitTest::RunTest(const FString&)
 		TestTrue(TEXT("Earth deterministic score"), FMath::IsNearlyEqual(A.Candidates[0].Score, B.Candidates[0].Score, 1.0e-12));
 	}
 
+	// ---- Earth relief (Mountain) fitting ----
+	{
+		FCosmPainterTarget ReliefTarget = MakeEarthReliefTarget();
+		const FCosmPainterTargetStats ReliefStats = MeasurePainterTarget(ReliefTarget, 4096);
+		TestTrue(TEXT("Earth relief target has land, ocean and mountain"), ReliefStats.Primary > 0
+			&& ReliefStats.Secondary > 0 && ReliefStats.Relief > 0);
+		TestTrue(TEXT("Earth ocean cover counts mountain as land"),
+			FMath::IsNearlyEqual(ReliefStats.SuggestedOceanFraction,
+				FMath::Clamp(FMath::RoundToDouble(double(ReliefStats.Secondary) / double(ReliefStats.Painted) * 100.0) / 100.0,
+					0.05, 0.95), 1.0e-9));
+
+		FCosmPainterFitOptions BaseOpts;
+		BaseOpts.CandidateCount = 64;
+		BaseOpts.SampleCount = 1024;
+		BaseOpts.KeepTop = 4;
+		const FCosmPainterFitResult BaseFit = FitPainterSeeds(Doc.Source->Recipe, ECosmPainterKind::Earth, ReliefTarget, BaseOpts);
+		if (!TestTrue(TEXT("Earth relief target base fit succeeds"), BaseFit.bValid && !BaseFit.Candidates.IsEmpty()))
+		{
+			return false;
+		}
+		const FCosmPlanetRecipe BaseDraft = ApplyPainterCandidate(
+			Doc.Source->Recipe, ECosmPainterKind::Earth, BaseFit.Candidates[0]);
+
+		FCosmPainterReliefOptions ReliefOpts;
+		ReliefOpts.CandidateCount = 64;
+		ReliefOpts.SampleCount = 1024;
+		ReliefOpts.KeepTop = 4;
+		ReliefOpts.RadiusMeters = Doc.Source->RadiusMeters;
+		ReliefOpts.SeaLevelMeters = BaseDraft.SeaLevel;
+		ReliefOpts.BaseTemperatureC = BaseDraft.BaseTemperature;
+		const double ReliefStart = FPlatformTime::Seconds();
+		const FCosmPainterReliefResult EarthRelief = FitPainterRelief(
+			BaseDraft, ECosmPainterKind::Earth, ReliefTarget, ReliefOpts);
+		const double ReliefMs = 1000.0 * (FPlatformTime::Seconds() - ReliefStart);
+		if (!TestTrue(TEXT("Earth relief fit succeeds"), EarthRelief.bRequested && EarthRelief.bValid
+			&& !EarthRelief.Candidates.IsEmpty()))
+		{
+			AddError(EarthRelief.Error);
+			return false;
+		}
+		const FCosmPainterReliefCandidate EarthReliefBest = EarthRelief.Candidates[0];
+		AddInfo(FString::Printf(TEXT("Earth relief fit: score=%.4f accuracy=%.4f range=%d hill=%d evaluated=%d %.0f ms"),
+			EarthReliefBest.Score, EarthReliefBest.Accuracy, EarthReliefBest.RangeSeed, EarthReliefBest.HillSeed,
+			EarthRelief.Evaluated, ReliefMs));
+		TestTrue(TEXT("Earth relief score beats chance"), EarthReliefBest.Score > 0.60);
+		TestTrue(TEXT("Earth relief seeds in range"), EarthReliefBest.RangeSeed >= 1 && EarthReliefBest.RangeSeed <= 999999999
+			&& EarthReliefBest.HillSeed >= 1 && EarthReliefBest.HillSeed <= 999999999);
+		TestEqual(TEXT("Earth relief evaluates baseline plus candidates"), EarthRelief.Evaluated, ReliefOpts.CandidateCount + 1);
+		{
+			const double Rechecked = ReliefFitRecheckScore(BaseDraft, ECosmPainterKind::Earth, EarthReliefBest,
+				ReliefTarget, ReliefOpts.SampleCount, ReliefOpts.RadiusMeters, ReliefOpts.SeaLevelMeters,
+				ReliefOpts.BaseTemperatureC);
+			TestTrue(TEXT("Earth relief score matches re-evaluation"),
+				FMath::IsNearlyEqual(EarthReliefBest.Score, Rechecked, 1.0e-9));
+			const FCosmPlanetRecipe Applied = ApplyPainterRelief(BaseDraft, ECosmPainterKind::Earth, EarthReliefBest);
+			TestEqual(TEXT("Earth relief preserves foundation seed"), Applied.LandSeed, BaseDraft.LandSeed);
+			TestEqual(TEXT("Earth relief preserves coast seed"), Applied.CoastSeed, BaseDraft.CoastSeed);
+			TestEqual(TEXT("Earth relief sets range seed"), Applied.RangeSeed, double(EarthReliefBest.RangeSeed));
+			TestEqual(TEXT("Earth relief sets hill seed"), Applied.HillSeed, double(EarthReliefBest.HillSeed));
+			TestEqual(TEXT("Earth relief leaves detail seed"), Applied.DetailSeed, BaseDraft.DetailSeed);
+		}
+		{
+			FCosmPainterReliefOptions Small = ReliefOpts;
+			Small.CandidateCount = 24;
+			Small.SampleCount = 1024;
+			const FCosmPainterReliefResult A = FitPainterRelief(BaseDraft, ECosmPainterKind::Earth, ReliefTarget, Small);
+			const FCosmPainterReliefResult B = FitPainterRelief(BaseDraft, ECosmPainterKind::Earth, ReliefTarget, Small);
+			if (TestTrue(TEXT("Earth relief deterministic fit succeeds"), A.bValid && B.bValid
+				&& !A.Candidates.IsEmpty() && !B.Candidates.IsEmpty()))
+			{
+				TestEqual(TEXT("Earth relief deterministic range seed"), A.Candidates[0].RangeSeed, B.Candidates[0].RangeSeed);
+				TestEqual(TEXT("Earth relief deterministic hill seed"), A.Candidates[0].HillSeed, B.Candidates[0].HillSeed);
+				TestTrue(TEXT("Earth relief deterministic score"),
+					FMath::IsNearlyEqual(A.Candidates[0].Score, B.Candidates[0].Score, 1.0e-12));
+			}
+		}
+		{
+			const FCosmPainterReliefResult None = FitPainterRelief(
+				BaseDraft, ECosmPainterKind::Earth, EarthTarget, ReliefOpts);
+			TestFalse(TEXT("No relief marks means no relief fit"), None.bRequested || None.bValid);
+			TestTrue(TEXT("No relief candidates without relief marks"), None.Candidates.IsEmpty());
+		}
+	}
+
 	// ---- Moon maria/highland fitting ----
 	if (!TestTrue(TEXT("Open Dustmoon"), Doc.Open(SystemPath, TEXT("Dustmoon"), Error)))
 	{
@@ -214,6 +374,82 @@ bool FCosmPlanetPainterFitTest::RunTest(const FString&)
 		TestTrue(TEXT("Moon deterministic fit succeeds"), A.bValid && B.bValid);
 		TestEqual(TEXT("Moon deterministic coast seed"), A.Candidates[0].CoastSeed, B.Candidates[0].CoastSeed);
 		TestTrue(TEXT("Moon deterministic score"), FMath::IsNearlyEqual(A.Candidates[0].Score, B.Candidates[0].Score, 1.0e-12));
+	}
+
+	// ---- Moon relief (Crater) fitting ----
+	{
+		FCosmPainterTarget ReliefTarget = MakeMoonReliefTarget();
+		const FCosmPainterTargetStats ReliefStats = MeasurePainterTarget(ReliefTarget, 4096);
+		TestTrue(TEXT("Moon relief target has maria, highland and crater"), ReliefStats.Primary > 0
+			&& ReliefStats.Secondary > 0 && ReliefStats.Relief > 0);
+
+		FCosmPainterFitOptions BaseOpts;
+		BaseOpts.CandidateCount = 128;
+		BaseOpts.SampleCount = 1024;
+		BaseOpts.KeepTop = 4;
+		const FCosmPainterFitResult BaseFit = FitPainterSeeds(Doc.Source->Recipe, ECosmPainterKind::Moon, ReliefTarget, BaseOpts);
+		if (!TestTrue(TEXT("Moon relief target base fit succeeds"), BaseFit.bValid && !BaseFit.Candidates.IsEmpty()))
+		{
+			return false;
+		}
+		const FCosmPlanetRecipe BaseDraft = ApplyPainterCandidate(
+			Doc.Source->Recipe, ECosmPainterKind::Moon, BaseFit.Candidates[0]);
+
+		FCosmPainterReliefOptions ReliefOpts;
+		ReliefOpts.CandidateCount = 64;
+		ReliefOpts.SampleCount = 1024;
+		ReliefOpts.KeepTop = 4;
+		ReliefOpts.RadiusMeters = Doc.Source->RadiusMeters;
+		ReliefOpts.SeaLevelMeters = BaseDraft.SeaLevel;
+		ReliefOpts.BaseTemperatureC = BaseDraft.BaseTemperature;
+		const double ReliefStart = FPlatformTime::Seconds();
+		const FCosmPainterReliefResult MoonRelief = FitPainterRelief(
+			BaseDraft, ECosmPainterKind::Moon, ReliefTarget, ReliefOpts);
+		const double ReliefMs = 1000.0 * (FPlatformTime::Seconds() - ReliefStart);
+		if (!TestTrue(TEXT("Moon relief fit succeeds"), MoonRelief.bRequested && MoonRelief.bValid
+			&& !MoonRelief.Candidates.IsEmpty()))
+		{
+			AddError(MoonRelief.Error);
+			return false;
+		}
+		const FCosmPainterReliefCandidate MoonReliefBest = MoonRelief.Candidates[0];
+		AddInfo(FString::Printf(TEXT("Moon relief fit: score=%.4f accuracy=%.4f range=%d hill=%d detail=%d evaluated=%d %.0f ms"),
+			MoonReliefBest.Score, MoonReliefBest.Accuracy, MoonReliefBest.RangeSeed, MoonReliefBest.HillSeed,
+			MoonReliefBest.DetailSeed, MoonRelief.Evaluated, ReliefMs));
+		TestTrue(TEXT("Moon relief score beats chance"), MoonReliefBest.Score > 0.52);
+		TestTrue(TEXT("Moon relief seeds in range"), MoonReliefBest.RangeSeed >= 1 && MoonReliefBest.RangeSeed <= 999999999
+			&& MoonReliefBest.HillSeed >= 1 && MoonReliefBest.HillSeed <= 999999999
+			&& MoonReliefBest.DetailSeed >= 1 && MoonReliefBest.DetailSeed <= 999999999);
+		TestEqual(TEXT("Moon relief evaluates baseline plus candidates"), MoonRelief.Evaluated, ReliefOpts.CandidateCount + 1);
+		{
+			const double Rechecked = ReliefFitRecheckScore(BaseDraft, ECosmPainterKind::Moon, MoonReliefBest,
+				ReliefTarget, ReliefOpts.SampleCount, ReliefOpts.RadiusMeters, ReliefOpts.SeaLevelMeters,
+				ReliefOpts.BaseTemperatureC);
+			TestTrue(TEXT("Moon relief score matches re-evaluation"),
+				FMath::IsNearlyEqual(MoonReliefBest.Score, Rechecked, 1.0e-9));
+			const FCosmPlanetRecipe Applied = ApplyPainterRelief(BaseDraft, ECosmPainterKind::Moon, MoonReliefBest);
+			TestEqual(TEXT("Moon relief preserves coast seed"), Applied.CoastSeed, BaseDraft.CoastSeed);
+			TestTrue(TEXT("Moon relief preserves maria"), FMath::IsNearlyEqual(Applied.Maria, BaseDraft.Maria));
+			TestEqual(TEXT("Moon relief sets range seed"), Applied.RangeSeed, double(MoonReliefBest.RangeSeed));
+			TestEqual(TEXT("Moon relief sets hill seed"), Applied.HillSeed, double(MoonReliefBest.HillSeed));
+			TestEqual(TEXT("Moon relief sets detail seed"), Applied.DetailSeed, double(MoonReliefBest.DetailSeed));
+		}
+		{
+			FCosmPainterReliefOptions Small = ReliefOpts;
+			Small.CandidateCount = 24;
+			Small.SampleCount = 1024;
+			const FCosmPainterReliefResult A = FitPainterRelief(BaseDraft, ECosmPainterKind::Moon, ReliefTarget, Small);
+			const FCosmPainterReliefResult B = FitPainterRelief(BaseDraft, ECosmPainterKind::Moon, ReliefTarget, Small);
+			if (TestTrue(TEXT("Moon relief deterministic fit succeeds"), A.bValid && B.bValid
+				&& !A.Candidates.IsEmpty() && !B.Candidates.IsEmpty()))
+			{
+				TestEqual(TEXT("Moon relief deterministic range seed"), A.Candidates[0].RangeSeed, B.Candidates[0].RangeSeed);
+				TestEqual(TEXT("Moon relief deterministic hill seed"), A.Candidates[0].HillSeed, B.Candidates[0].HillSeed);
+				TestEqual(TEXT("Moon relief deterministic detail seed"), A.Candidates[0].DetailSeed, B.Candidates[0].DetailSeed);
+				TestTrue(TEXT("Moon relief deterministic score"),
+					FMath::IsNearlyEqual(A.Candidates[0].Score, B.Candidates[0].Score, 1.0e-12));
+			}
+		}
 	}
 	return true;
 }

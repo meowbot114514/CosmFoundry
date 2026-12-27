@@ -52,6 +52,13 @@ public:
 	/** Fast foundation-layer land/ocean test (Earth-like v2 worlds). Ignores relief and climate. */
 	bool IsFoundationOcean(const FVector& LocalUnitDir) const;
 
+	/**
+	 * Reuse plate layout and the sea-level quantile from Foundation, replacing
+	 * only the recipe (relief/detail seeds). Foundation must use the same
+	 * foundation/coast fields and planet radius.
+	 */
+	void InitializeReliefFrom(const UCosmPlanetGeography& Foundation, const FCosmPlanetRecipe& NewRecipe);
+
 	bool IsInitialized() const { return bInitialized; }
 	int32 GetSeed() const { return Seed; }
 	int32 GetPlateCount() const { return PlateCount; }

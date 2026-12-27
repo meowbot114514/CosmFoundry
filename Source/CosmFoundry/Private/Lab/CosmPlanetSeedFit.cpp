@@ -63,7 +63,7 @@ namespace
 				++OceanTotal;
 				if (bOcean) { ++OceanHit; }
 			}
-			else if (S.Label == 1)
+			else if (S.Label == 1 || S.Label == 3)
 			{
 				++LandTotal;
 				if (!bOcean) { ++LandHit; }
@@ -121,7 +121,7 @@ namespace
 				++MariaTotal;
 				if (bMaria) { ++MariaHit; }
 			}
-			else if (Labels[I] == 2)
+			else if (Labels[I] == 2 || Labels[I] == 3)
 			{
 				++HighlandTotal;
 				if (!bMaria) { ++HighlandHit; }
@@ -227,10 +227,12 @@ FCosmPainterTargetStats MeasurePainterTarget(const FCosmPainterTarget& Target, i
 		const uint8 Label = Target.LabelAt(Dir);
 		if (Label == 1) { ++Stats.Primary; }
 		else if (Label == 2) { ++Stats.Secondary; }
+		else if (Label == 3) { ++Stats.Relief; }
 	}
-	Stats.Painted = Stats.Primary + Stats.Secondary;
+	Stats.Painted = Stats.Primary + Stats.Secondary + Stats.Relief;
 	Stats.PrimaryFraction = double(Stats.Primary) / double(N);
 	Stats.SecondaryFraction = double(Stats.Secondary) / double(N);
+	Stats.ReliefFraction = double(Stats.Relief) / double(N);
 	Stats.UnpaintedFraction = double(N - Stats.Painted) / double(N);
 	if (Stats.Painted > 0)
 	{
@@ -250,6 +252,7 @@ int32 DefaultPainterFitWorkerCount()
 void AllocatePainterFitWorkers(FCosmPainterFitWorkers& Workers, int32 Count)
 {
 	Workers.Geos.Reset();
+	Workers.Foundation.Reset(NewObject<UCosmPlanetGeography>(GetTransientPackage()));
 	const int32 N = FMath::Clamp(Count, 1, 32);
 	for (int32 I = 0; I < N; ++I)
 	{
@@ -289,7 +292,7 @@ FCosmPainterFitResult FitPainterSeeds(
 	Dirs.SetNumUninitialized(N);
 	Labels.SetNumUninitialized(N);
 	Samples.Reserve(N);
-	int32 PrimaryCount = 0, SecondaryCount = 0;
+	int32 PrimaryCount = 0, SecondaryCount = 0, ReliefCount = 0;
 	for (int32 I = 0; I < N; ++I)
 	{
 		const double Z = 1.0 - 2.0 * (double(I) + 0.5) / double(N);
@@ -301,6 +304,7 @@ FCosmPainterFitResult FitPainterSeeds(
 		Labels[I] = Label;
 		if (Label == 1) { ++PrimaryCount; }
 		else if (Label == 2) { ++SecondaryCount; }
+		else if (Label == 3) { ++ReliefCount; }
 		if (Label != 0)
 		{
 			FDirectionLabel& S = Samples.AddDefaulted_GetRef();
@@ -308,9 +312,12 @@ FCosmPainterFitResult FitPainterSeeds(
 			S.Label = Label;
 		}
 	}
-	const int32 PaintedCount = PrimaryCount + SecondaryCount;
+	const int32 PaintedCount = PrimaryCount + SecondaryCount + ReliefCount;
 	Out.PaintedSampleCount = PaintedCount;
-	if (PrimaryCount < 16 || SecondaryCount < 16)
+	const bool bEnough = Kind == ECosmPainterKind::Earth
+		? (PrimaryCount + ReliefCount >= 16 && SecondaryCount >= 16)
+		: (PrimaryCount >= 16 && SecondaryCount + ReliefCount >= 16);
+	if (!bEnough)
 	{
 		Out.Error = Kind == ECosmPainterKind::Earth
 			? TEXT("Paint both Land and Ocean before fitting")
@@ -318,9 +325,8 @@ FCosmPainterFitResult FitPainterSeeds(
 		return Out;
 	}
 
-	const double PrimaryShare = double(PrimaryCount) / double(PaintedCount);
 	const double OceanFraction = FMath::Clamp(
-		FMath::RoundToDouble((1.0 - PrimaryShare) * 100.0) / 100.0, 0.05, 0.95);
+		FMath::RoundToDouble(double(SecondaryCount) / double(PaintedCount) * 100.0) / 100.0, 0.05, 0.95);
 	Out.SuggestedOceanFraction = OceanFraction;
 	Out.SuggestedMaria = 0.32;
 
@@ -502,6 +508,308 @@ FCosmPlanetRecipe ApplyPainterCandidate(
 		R.Kind = FCosmPlanetRecipe::EKind::Moon;
 		R.CoastSeed = Candidate.CoastSeed;
 		R.Maria = FMath::Clamp(Candidate.Maria, 0.0, 1.0);
+	}
+	return R;
+}
+
+namespace
+{
+	struct FReliefScore
+	{
+		double Balanced = 0.0;
+		double Accuracy = 0.0;
+	};
+
+	FReliefScore ScoreReliefHeights(const TArray<double>& PosHeights, const TArray<double>& NegHeights,
+		bool bPositiveHigh)
+	{
+		struct FItem
+		{
+			double Height = 0.0;
+			bool bPositive = false;
+		};
+		TArray<FItem> Items;
+		Items.Reserve(PosHeights.Num() + NegHeights.Num());
+		for (const double H : PosHeights) { Items.Add({ H, true }); }
+		for (const double H : NegHeights) { Items.Add({ H, false }); }
+		Items.Sort([bPositiveHigh](const FItem& A, const FItem& B)
+		{
+			if (A.Height != B.Height)
+			{
+				return bPositiveHigh ? A.Height > B.Height : A.Height < B.Height;
+			}
+			return A.bPositive && !B.bPositive;
+		});
+
+		const int32 PosTotal = PosHeights.Num();
+		const int32 NegTotal = NegHeights.Num();
+		int32 PosSeen = 0, NegSeen = 0;
+		FReliefScore Best;
+		double BestBalanced = -1.0;
+		for (int32 I = 0; I < Items.Num(); )
+		{
+			int32 J = I;
+			while (J < Items.Num() && Items[J].Height == Items[I].Height)
+			{
+				if (Items[J].bPositive) { ++PosSeen; }
+				else { ++NegSeen; }
+				++J;
+			}
+			const double Balanced = 0.5 * (double(PosSeen) / FMath::Max(1, PosTotal)
+				+ double(NegTotal - NegSeen) / FMath::Max(1, NegTotal));
+			if (Balanced > BestBalanced)
+			{
+				BestBalanced = Balanced;
+				Best.Balanced = Balanced;
+				Best.Accuracy = double(PosSeen + (NegTotal - NegSeen)) / FMath::Max(1, PosTotal + NegTotal);
+			}
+			I = J;
+		}
+		return Best;
+	}
+
+	struct FReliefLess
+	{
+		bool operator()(const FCosmPainterReliefCandidate& A, const FCosmPainterReliefCandidate& B) const
+		{
+			if (A.Score != B.Score) { return A.Score > B.Score; }
+			if (A.Accuracy != B.Accuracy) { return A.Accuracy > B.Accuracy; }
+			if (A.RangeSeed != B.RangeSeed) { return A.RangeSeed < B.RangeSeed; }
+			if (A.HillSeed != B.HillSeed) { return A.HillSeed < B.HillSeed; }
+			return A.DetailSeed < B.DetailSeed;
+		}
+	};
+}
+
+FCosmPainterReliefResult FitPainterRelief(
+	const FCosmPlanetRecipe& BaseRecipe,
+	ECosmPainterKind Kind,
+	const FCosmPainterTarget& Target,
+	const FCosmPainterReliefOptions& Options,
+	FCosmPainterFitWorkers* Workers,
+	TFunction<void(int32, int32)> Progress)
+{
+	FCosmPainterReliefResult Out;
+	Out.Kind = Kind;
+	FCosmPainterReliefOptions Opt = Options;
+	Opt.CandidateCount = FMath::Clamp(Options.CandidateCount, 16, 20000);
+	Opt.SampleCount = FMath::Clamp(Options.SampleCount, 512, 16384);
+	Opt.KeepTop = FMath::Clamp(Options.KeepTop, 1, 16);
+
+	if (Target.Labels.Num() != Target.Width * Target.Height)
+	{
+		Out.Error = TEXT("Target canvas is not initialized");
+		return Out;
+	}
+
+	const int32 N = Opt.SampleCount;
+	TArray<FVector> PosDirs, NegDirs;
+	PosDirs.Reserve(N / 8 + 16);
+	NegDirs.Reserve(N / 4 + 16);
+	for (int32 I = 0; I < N; ++I)
+	{
+		const double Z = 1.0 - 2.0 * (double(I) + 0.5) / double(N);
+		const double R = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z));
+		const double A = double(I) * 2.399963229728653;
+		const FVector Dir(R * FMath::Cos(A), R * FMath::Sin(A), Z);
+		const uint8 Label = Target.LabelAt(Dir);
+		if (Label == 3) { PosDirs.Add(Dir); }
+		else if (Kind == ECosmPainterKind::Earth && Label == 1) { NegDirs.Add(Dir); }
+		else if (Kind == ECosmPainterKind::Moon && Label == 2) { NegDirs.Add(Dir); }
+	}
+	Out.PositiveSamples = PosDirs.Num();
+	Out.NegativeSamples = NegDirs.Num();
+	Out.bRequested = PosDirs.Num() > 0;
+	if (!Out.bRequested)
+	{
+		return Out;
+	}
+	if (PosDirs.Num() < 16 || NegDirs.Num() < 16)
+	{
+		Out.Error = Kind == ECosmPainterKind::Earth
+			? TEXT("Paint Land and Mountain areas large enough before relief fitting")
+			: TEXT("Paint Highland and Crater areas large enough before relief fitting");
+		return Out;
+	}
+
+	uint32 Hash = 2166136261u;
+	for (int32 I = 0; I < Target.Labels.Num(); ++I)
+	{
+		Hash ^= Target.Labels[I];
+		Hash *= 16777619u;
+	}
+	Hash ^= uint32(Kind) * 2654435761u;
+	Hash ^= 0x52454c46u; // "RELF"
+	const int32 SearchSeed = Opt.SearchSeed != 0
+		? Opt.SearchSeed : FMath::Max(1, int32(Hash & 0x7fffffff));
+	FRandomStream Rng(SearchSeed);
+
+	FCosmPainterFitWorkers LocalWorkers;
+	FCosmPainterFitWorkers* Use = Workers;
+	if (!Use || Use->Num() <= 0 || !Use->Foundation.IsValid())
+	{
+		AllocatePainterFitWorkers(LocalWorkers, DefaultPainterFitWorkerCount());
+		Use = &LocalWorkers;
+	}
+	const int32 WorkerCount = FMath::Max(1, Use->Num());
+
+	FCosmPlanetRecipe Base = BaseRecipe;
+	Base.Kind = Kind == ECosmPainterKind::Earth
+		? FCosmPlanetRecipe::EKind::Earth : FCosmPlanetRecipe::EKind::Moon;
+	UCosmPlanetGeography& Foundation = *Use->Foundation.Get();
+	Foundation.Initialize(int32(Base.NoiseSeed), int32(Base.TectonicPlates), Base.ContinentalFraction,
+		Opt.RadiusMeters, Opt.SeaLevelMeters, Opt.BaseTemperatureC,
+		Kind == ECosmPainterKind::Earth, Kind == ECosmPainterKind::Earth ? Base.OceanFraction : 0.0,
+		Base, true, true);
+
+	auto EvalRelief = [&](UCosmPlanetGeography& Geo, int32 RangeSeed, int32 HillSeed,
+		int32 DetailSeed, double& OutAccuracy) -> double
+	{
+		FCosmPlanetRecipe R = Base;
+		R.RangeSeed = RangeSeed;
+		R.HillSeed = HillSeed;
+		if (Kind == ECosmPainterKind::Moon)
+		{
+			R.DetailSeed = DetailSeed;
+		}
+		Geo.InitializeReliefFrom(Foundation, R);
+		TArray<double> PosHeights, NegHeights;
+		PosHeights.Reserve(PosDirs.Num());
+		NegHeights.Reserve(NegDirs.Num());
+		for (const FVector& Dir : PosDirs) { PosHeights.Add(Geo.GetElevationMeters(Dir)); }
+		for (const FVector& Dir : NegDirs) { NegHeights.Add(Geo.GetElevationMeters(Dir)); }
+		const FReliefScore Score = ScoreReliefHeights(PosHeights, NegHeights,
+			Kind == ECosmPainterKind::Earth);
+		OutAccuracy = Score.Accuracy;
+		return Score.Balanced;
+	};
+
+	std::atomic<int32> DoneCounter{ 0 };
+	TArray<FCosmPainterReliefCandidate> All;
+	const int32 TotalSteps = 1 + Opt.CandidateCount;
+	auto TickProgress = [&]()
+	{
+		const int32 Done = ++DoneCounter;
+		if (Progress) { Progress(Done, TotalSteps); }
+	};
+
+	const int32 Range0 = Base.Resolve(Base.RangeSeed);
+	const int32 Hill0 = Base.Resolve(Base.HillSeed);
+	const int32 Detail0 = Base.Resolve(Base.DetailSeed);
+	const int32 StoredDetail0 = Kind == ECosmPainterKind::Earth ? 0 : Detail0;
+	FCosmPainterReliefCandidate Best;
+	{
+		double Accuracy = 0.0;
+		const double Score = EvalRelief(*Use->Geos[0].Get(), Range0, Hill0, Detail0, Accuracy);
+		Best.RangeSeed = Range0;
+		Best.HillSeed = Hill0;
+		Best.DetailSeed = StoredDetail0;
+		Best.Score = Score;
+		Best.Accuracy = Accuracy;
+		All.Add(Best);
+		TickProgress();
+	}
+
+	auto DrawSeeds = [&](int32 Count)
+	{
+		TArray<int32> Seeds;
+		Seeds.Reserve(Count);
+		for (int32 I = 0; I < Count; ++I) { Seeds.Add(Rng.RandRange(1, 999999999)); }
+		return Seeds;
+	};
+	const int32 NRangeA = FMath::Max(1, Opt.CandidateCount * 50 / 100);
+	const int32 NHill = FMath::Max(1, Opt.CandidateCount * 30 / 100);
+	const int32 NLast = FMath::Max(0, Opt.CandidateCount - NRangeA - NHill);
+	const TArray<int32> RangeSeedsA = DrawSeeds(NRangeA);
+	const TArray<int32> HillSeeds = DrawSeeds(NHill);
+	const TArray<int32> LastSeeds = DrawSeeds(NLast);
+
+	auto RunPhase = [&](const TArray<int32>& Seeds, int32 Layer, int32 FixedRange, int32 FixedHill,
+		int32 FixedDetail)
+	{
+		const int32 M = Seeds.Num();
+		if (M <= 0) { return; }
+		TArray<FCosmPainterReliefCandidate> Phase;
+		Phase.SetNum(M);
+		ParallelFor(WorkerCount, [&](int32 W)
+		{
+			UCosmPlanetGeography& Geo = *Use->Geos[W].Get();
+			for (int32 I = W; I < M; I += WorkerCount)
+			{
+				const int32 RangeSeed = Layer == 0 ? Seeds[I] : FixedRange;
+				const int32 HillSeed = Layer == 1 ? Seeds[I] : FixedHill;
+				const int32 DetailSeed = Layer == 2 ? Seeds[I] : FixedDetail;
+				double Accuracy = 0.0;
+				const double Score = EvalRelief(Geo, RangeSeed, HillSeed, DetailSeed, Accuracy);
+				FCosmPainterReliefCandidate C;
+				C.RangeSeed = RangeSeed;
+				C.HillSeed = HillSeed;
+				C.DetailSeed = Kind == ECosmPainterKind::Earth ? 0 : DetailSeed;
+				C.Score = Score;
+				C.Accuracy = Accuracy;
+				Phase[I] = C;
+				TickProgress();
+			}
+		});
+		for (const FCosmPainterReliefCandidate& C : Phase)
+		{
+			if (C.Score > Best.Score) { Best = C; }
+		}
+		All.Append(Phase);
+	};
+
+	if (Kind == ECosmPainterKind::Earth)
+	{
+		// Range -> Hill -> refine Range.
+		RunPhase(RangeSeedsA, 0, Range0, Hill0, Detail0);
+		RunPhase(HillSeeds, 1, Best.RangeSeed, Hill0, Detail0);
+		RunPhase(LastSeeds, 0, Range0, Best.HillSeed, Detail0);
+	}
+	else
+	{
+		// Basins (Range) -> medium craters (Hill) -> small pits (Detail).
+		RunPhase(RangeSeedsA, 0, Range0, Hill0, Detail0);
+		RunPhase(HillSeeds, 1, Best.RangeSeed, Hill0, Detail0);
+		RunPhase(LastSeeds, 2, Best.RangeSeed, Best.HillSeed, Detail0);
+	}
+
+	All.Sort(FReliefLess());
+	TSet<FString> Seen;
+	for (const FCosmPainterReliefCandidate& C : All)
+	{
+		const FString Key = FString::Printf(TEXT("%d_%d_%d"), C.RangeSeed, C.HillSeed, C.DetailSeed);
+		if (Seen.Contains(Key)) { continue; }
+		Seen.Add(Key);
+		Out.Candidates.Add(C);
+		if (Out.Candidates.Num() >= Opt.KeepTop) { break; }
+	}
+	Out.Evaluated = All.Num();
+	Out.bValid = !Out.Candidates.IsEmpty();
+	if (!Out.bValid)
+	{
+		Out.Error = TEXT("No relief seed candidate evaluated");
+	}
+	return Out;
+}
+
+FCosmPlanetRecipe ApplyPainterRelief(
+	const FCosmPlanetRecipe& Base,
+	ECosmPainterKind Kind,
+	const FCosmPainterReliefCandidate& Candidate)
+{
+	FCosmPlanetRecipe R = Base;
+	if (Kind == ECosmPainterKind::Earth)
+	{
+		R.Kind = FCosmPlanetRecipe::EKind::Earth;
+		R.RangeSeed = Candidate.RangeSeed;
+		R.HillSeed = Candidate.HillSeed;
+	}
+	else
+	{
+		R.Kind = FCosmPlanetRecipe::EKind::Moon;
+		R.RangeSeed = Candidate.RangeSeed;
+		R.HillSeed = Candidate.HillSeed;
+		R.DetailSeed = Candidate.DetailSeed;
 	}
 	return R;
 }

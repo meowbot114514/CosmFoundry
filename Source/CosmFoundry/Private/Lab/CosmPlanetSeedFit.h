@@ -14,7 +14,8 @@ enum class ECosmPainterKind : uint8
 
 /**
  * Painted target map in equirectangular space. Labels are 0 (unpainted),
- * 1 (Earth: Land / Moon: Maria) or 2 (Earth: Ocean / Moon: Highland).
+ * 1 (Earth: Land / Moon: Maria), 2 (Earth: Ocean / Moon: Highland) or
+ * 3 (Earth: Mountain / Moon: Crater / basin relief target).
  */
 struct FCosmPainterTarget
 {
@@ -38,8 +39,10 @@ struct FCosmPainterTargetStats
 	int32 Painted = 0;
 	int32 Primary = 0;
 	int32 Secondary = 0;
+	int32 Relief = 0;
 	double PrimaryFraction = 0.0;
 	double SecondaryFraction = 0.0;
+	double ReliefFraction = 0.0;
 	double UnpaintedFraction = 1.0;
 	double PrimaryShareOfPainted = 0.0;
 	/** Earth: ocean cover from painted samples. Defaults to 0.7 / 0.32 definitions below. */
@@ -80,6 +83,8 @@ struct FCosmPainterFitOptions
 struct FCosmPainterFitWorkers
 {
 	TArray<TStrongObjectPtr<UCosmPlanetGeography>> Geos;
+	/** Shared foundation for relief-only re-evaluations; allocated on the game thread. */
+	TStrongObjectPtr<UCosmPlanetGeography> Foundation;
 	int32 Num() const { return Geos.Num(); }
 };
 
@@ -122,3 +127,60 @@ FCosmPlanetRecipe ApplyPainterCandidate(
 	const FCosmPlanetRecipe& Base,
 	ECosmPainterKind Kind,
 	const FCosmPainterCandidate& Candidate);
+
+/** Stage-2 relief candidate: seed offsets inside the land/highland painted by stage 1. */
+struct FCosmPainterReliefCandidate
+{
+	int32 RangeSeed = 0;   // Earth ranges / Moon basins
+	int32 HillSeed = 0;    // Earth hills / Moon medium craters
+	int32 DetailSeed = 0;  // Moon small craters (Earth leaves DetailSeed untouched)
+	double Score = 0.0;    // Balanced accuracy at the best separating elevation threshold.
+	double Accuracy = 0.0;
+};
+
+struct FCosmPainterReliefOptions
+{
+	int32 CandidateCount = 750;
+	int32 SampleCount = 4096;
+	int32 SearchSeed = 0;
+	int32 KeepTop = 8;
+	/** Actual body radius/sea datum; lunar crater relief depends on RadiusMeters. */
+	double RadiusMeters = 2000000.0;
+	double SeaLevelMeters = 0.0;
+	double BaseTemperatureC = 22.0;
+};
+
+struct FCosmPainterReliefResult
+{
+	ECosmPainterKind Kind = ECosmPainterKind::Earth;
+	TArray<FCosmPainterReliefCandidate> Candidates;
+	FString Error;
+	int32 Evaluated = 0;
+	int32 PositiveSamples = 0;
+	int32 NegativeSamples = 0;
+	double ElapsedMs = 0.0;
+	/** True when the target contains label 3 (relief brush strokes). */
+	bool bRequested = false;
+	bool bValid = false;
+};
+
+/**
+ * Fits relief seeds after a base candidate has been applied. Earth separates
+ * painted Mountain (3) from land (1) by elevation; Moon separates painted
+ * Crater (3, lower) from highland (2, higher). Scores are balanced accuracy
+ * after picking the best elevation threshold for each candidate. Foundation
+ * plates/sea threshold are reused through UCosmPlanetGeography::InitializeReliefFrom.
+ */
+FCosmPainterReliefResult FitPainterRelief(
+	const FCosmPlanetRecipe& BaseRecipe,
+	ECosmPainterKind Kind,
+	const FCosmPainterTarget& Target,
+	const FCosmPainterReliefOptions& Options,
+	FCosmPainterFitWorkers* Workers = nullptr,
+	TFunction<void(int32, int32)> Progress = {});
+
+/** Applies relief seeds to a copy of Base; other fields stay untouched. */
+FCosmPlanetRecipe ApplyPainterRelief(
+	const FCosmPlanetRecipe& Base,
+	ECosmPainterKind Kind,
+	const FCosmPainterReliefCandidate& Candidate);
