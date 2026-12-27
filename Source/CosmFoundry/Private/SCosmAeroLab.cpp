@@ -42,17 +42,19 @@ public:
 		for (const auto& Inst : Source->Parts) { LastStage = FMath::Max(LastStage, int32(Inst.Stage)); }
 		TSharedRef<SCanvas> Canvas = SNew(SCanvas).Visibility(EVisibility::SelfHitTestInvisible);
 		ChildSlot[Canvas];
-		auto Button = [&](int X,int Y,int W,TFunction<FString()> Label,TFunction<void()> Act)
+		auto Button = [&](int X,int Y,int W,TFunction<FString()> Label,TFunction<void()> Act, FName ButtonTag = NAME_None)
 		{
 			Canvas->AddSlot().Position(FVector2D(X,Y)).Size(FVector2D(W,30))
-			[SNew(SButton).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[SNew(SButton).Tag(ButtonTag).HAlign(HAlign_Center).VAlign(VAlign_Center)
 				.ButtonColorAndOpacity(FSlateColor(FLinearColor(.035f,.18f,.25f)))
 				.OnClicked_Lambda([Act](){ Act(); return FReply::Handled(); })
 				[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"),10))
 				.ColorAndOpacity(Ink).Text_Lambda([Label](){return FText::FromString(Label());})]];
 		};
+		Button(644,14,150,[this](){return FString(Reference.IsValid() ? TEXT("VAB DESIGN") : TEXT("TEST ADAPTERS"));},
+			[this](){ SwitchArticle(); },TEXT("LabAdapters"));
 		Button(802,14,90,[]{return FString(TEXT("RESET"));},[this](){Input = {}; BodyIndex = HomeIndex; bSpeed = false; Refresh();});
-		Button(900,14,122,[]{return FString(TEXT("EXPORT CSV"));},[this](){Export();});
+		Button(900,14,122,[]{return FString(TEXT("EXPORT CSV"));},[this](){Export();},TEXT("LabExport"));
 		Button(1030,14,146,[]{return FString(TEXT("BACK TO VAB"));},[this](){if (Vab.IsValid()) Vab->CloseAeroLab();});
 		Button(36,104,212,[this](){return Bodies[BodyIndex].Name.ToString().Left(21) + TEXT("    >");},
 			[this](){BodyIndex = (BodyIndex+1)%Bodies.Num(); Refresh();});
@@ -139,7 +141,7 @@ public:
 		int32, const FWidgetStyle&, bool) const override;
 private:
 	TWeakObjectPtr<UCosmVabSubsystem> Vab;
-	TStrongObjectPtr<UVesselDefinition> Craft;
+	TStrongObjectPtr<UVesselDefinition> Craft, Reference;
 	TArray<FCosmBodyInfo> Bodies;
 	FString Title, Status;
 	int32 Selected = INDEX_NONE;
@@ -149,6 +151,24 @@ private:
 	FTunnel Tunnel;
 	FSettings Input;
 
+	void SwitchArticle()
+	{
+		if (Reference.IsValid()) { Reference.Reset(); }
+		else
+		{
+			Reference.Reset(MakeReducerStack());
+			if (!Reference.IsValid()) { Status = TEXT("Missing stock parts"); return; }
+		}
+		Input.Stage = 0;
+		LastStage = 0;
+		for (const auto& Inst : (Reference.IsValid() ? Reference.Get() : Craft.Get())->Parts)
+		{
+			LastStage = FMath::Max(LastStage, int32(Inst.Stage));
+		}
+		Tunnel = FTunnel{};
+		Refresh();
+	}
+
 	void Refresh()
 	{
 		if (bSpeed)
@@ -156,7 +176,7 @@ private:
 			const double Sound = Bodies[BodyIndex].SampleAir(Input.AltitudeKm * 1000.).SoundSpeedMps;
 			Input.Mach = Sound > 0. ? Airspeed / Sound : 0.;
 		}
-		Tunnel.Evaluate(*Craft.Get(), Bodies[BodyIndex], Input);
+		Tunnel.Evaluate(*(Reference.IsValid() ? Reference.Get() : Craft.Get()), Bodies[BodyIndex], Input);
 		Page = 0;
 		Selected = INDEX_NONE;
 		bDirty = false;
@@ -205,8 +225,9 @@ int32 STunnel::OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlat
 	const bool bFlow = R.DynamicPressurePa > 0. && !T.Parts.IsEmpty();
 	Box(0,0,1200,680,Back);
 	Text(24,13,TEXT("AERO LAB"),Mint,17);
-	Text(166,21,Title,Ink,11);
-	Text(448,22,Status.IsEmpty() ? TEXT("STATIC WIND TUNNEL    /    CONNECTED PARTS") : Status,Dim,9);
+	Text(166,21,Reference.IsValid() ? FString(TEXT("Reducer stack")) : Title,Ink,11);
+	Text(388,22,Status.IsEmpty() ? (Reference.IsValid() ? TEXT("3.75  /  2.50  /  1.25  /  0.625 m")
+		: TEXT("STATIC WIND TUNNEL")) : Status,Dim,9);
 	Box(20,62,244,404,Panel);
 	Box(274,62,462,404,Panel);
 	Box(746,62,434,404,Panel);
@@ -258,12 +279,27 @@ int32 STunnel::OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlat
 	{
 		const double Scale = FMath::Min(316./FMath::Max(.01,Bounds.GetSize().X),132./FMath::Max(.01,Bounds.GetSize().Y));
 		auto Map = [&](V P){return Origin + (P-Bounds.GetCenter())*Scale;};
+		auto Outline = [&](int I,FLinearColor Tint,float Width,int Depth)
+		{
+			const auto& P = T.Parts[I];
+			const V A=Map(Hulls[I].Min), B=Map(Hulls[I].Max);
+			const V Axis = Project(P.Orientation.GetAxisZ());
+			if (P.TopDiameterM<=0. || Axis.SizeSquared()<1.e-6)
+			{
+				Line({A,V(B.X,A.Y),B,V(A.X,B.Y),A},Tint,Width,Depth);
+				return;
+			}
+			const V Radial = V(-Axis.Y,Axis.X).GetSafeNormal() * (.5*Scale);
+			const V Low = Map(Project(P.RelPosM)-Axis*(.5*P.DimsM.Z));
+			const V High = Map(Project(P.RelPosM)+Axis*(.5*P.DimsM.Z));
+			Line({Low+Radial*P.DimsM.X,High+Radial*P.TopDiameterM,High-Radial*P.TopDiameterM,
+				Low-Radial*P.DimsM.X,Low+Radial*P.DimsM.X},Tint,Width,Depth);
+		};
 		const double Peak = T.Forces[T.Order[0]].Size();
 		for (int I=0;I<Hulls.Num();++I)
 		{
-			const V A=Map(Hulls[I].Min), B=Map(Hulls[I].Max);
 			const FLinearColor Color = FLinearColor::LerpUsingHSV(Dim,Gold,Peak>0 ? T.Forces[I].Size()/Peak : 0.);
-			Line({A,V(B.X,A.Y),B,V(A.X,B.Y),A},Color,1.6f);
+			Outline(I,Color,1.6f,1);
 		}
 		for (int J=Page*PageSize;J<FMath::Min((Page+1)*PageSize,T.Order.Num());++J)
 		{
@@ -271,8 +307,7 @@ int32 STunnel::OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlat
 			if (Selected != INDEX_NONE && I != Selected) { continue; }
 			if (I == Selected)
 			{
-				const V A=Map(Hulls[I].Min), B=Map(Hulls[I].Max);
-				Line({A,V(B.X,A.Y),B,V(A.X,B.Y),A},Rose,3.f,2);
+				Outline(I,Rose,3.f,2);
 			}
 			const V D = Project(T.Forces[I]);
 			if (D.Size() <= 1.e-7) continue;

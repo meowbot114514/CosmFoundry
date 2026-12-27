@@ -261,6 +261,7 @@ private:
 	friend class FCosmVabLargeCraftPreviewTest;
 	friend class FCosmVabTransformPanelTest;
 	friend class FCosmVabEditorPlayTest;
+	friend class FCosmAeroLabView;
 	friend class FCosmVabFairingDesignerTest;
 #endif
 	// ---- owned runtime objects ----------------------------------------

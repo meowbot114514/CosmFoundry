@@ -41,5 +41,7 @@ namespace CosmAeroLab
 		void Evaluate(const UVesselDefinition& Craft, const FCosmBodyInfo& Body, const FSettings& Input);
 		FString Csv(const FCosmBodyInfo& Body, const FSettings& Input) const;
 	};
+	/** Isolated stepped reference article, built from stock parts without touching VAB history. */
+	UVesselDefinition* MakeReducerStack();
 	TSharedRef<SWidget> Create(UCosmVabSubsystem& Vab, UVesselDefinition& Craft);
 }

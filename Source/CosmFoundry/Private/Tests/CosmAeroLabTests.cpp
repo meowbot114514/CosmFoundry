@@ -2,6 +2,12 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "CosmGameplayScenario.h"
 #include "CosmVabSubsystem.h"
+#include "CosmChaosVesselBody.h"
+#include "CosmVesselPartCatalog.h"
+#include "ProceduralMeshComponent.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "Widgets/Input/SButton.h"
+#include "Layout/Children.h"
 #include "CosmVesselTypes.h"
 #include "UnrealClient.h"
 #include "HAL/FileManager.h"
@@ -73,6 +79,117 @@ bool FCosmAeroLabLoads::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmReducerPhysicsTest,"CosmFoundry.AeroLab.ReducerPhysics",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmReducerPhysicsTest::RunTest(const FString&)
+{
+	using namespace CosmAeroLab;
+	auto* Stack = MakeReducerStack();
+	if (!TestNotNull(TEXT("Adapter fixture"),Stack)) { return false; }
+	FCosmBodyInfo Body;
+	Body.AtmosphereTopM=100000.;
+	Body.AtmosphereScaleHeightM=9000.;
+	Body.AtmosphereDensityKgM3=1.;
+	Body.SeaTemperatureK=288.;
+	FSettings Input;
+	FTunnel Tunnel;
+	Tunnel.Evaluate(*Stack,Body,Input);
+	if (!TestEqual(TEXT("Fixture part count"),Tunnel.Parts.Num(),8)) { return false; }
+	for (int I : {1,3,5})
+	{
+		const auto& Mount = Stack->Parts[I];
+		const auto& Spec = Mount.Part->Physics;
+		if (!TestTrue(TEXT("Frustum and two ports"),Spec.IsFrustum() && Mount.Part->AttachNodes.Num()==2)) { return false; }
+		TestEqual(TEXT("Narrow port"),Mount.Part->AttachNodes[0].DiameterM,Stack->Parts[I+1].Part->Physics.SizeM.X);
+		TestEqual(TEXT("Wide port"),Mount.Part->AttachNodes[1].DiameterM,Stack->Parts[I-1].Part->Physics.SizeM.X);
+		TestEqual(TEXT("Flush upper connection"),Mount.RelTransform.GetLocation().Z + 50.*Spec.SizeM.Z,
+			Stack->Parts[I+1].RelTransform.GetLocation().Z - 50.*Stack->Parts[I+1].Part->Physics.SizeM.Z,1.e-6);
+		TestTrue(TEXT("Mass moves towards wide end"),Spec.CenterOfMassM.Z<0.);
+		const auto Tensor=Spec.GetInertiaDiagKgM2();
+		TestTrue(TEXT("Positive axisymmetric tensor"),Tensor.X==Tensor.Y && Tensor.GetMin()>0.);
+		// Independent numerical integration of a uniformly filled taper.
+		double Sum=0., First=0., Spin=0., Pitch=0.;
+		for (int Slice=0;Slice<1000;++Slice)
+		{
+			const double T=(Slice+.5)*.001;
+			const double R2=FMath::Square(.5*FMath::Lerp(Spec.SizeM.X,Spec.TopDiameterM,T));
+			const double Z=(T-.5)*Spec.SizeM.Z;
+			Sum+=R2;
+			First+=Z*R2;
+			Spin+=.5*R2*R2;
+			Pitch+=R2*(.25*R2+FMath::Square(Z-Spec.CenterOfMassM.Z));
+		}
+		TestEqual(TEXT("Disk COM"),Spec.CenterOfMassM.Z,First/Sum,1.e-6);
+		TestEqual(TEXT("Disk roll inertia"),Tensor.Z/Spec.DryMassKg,Spin/Sum,2.e-6);
+		TestEqual(TEXT("Disk pitch inertia"),Tensor.X/Spec.DryMassKg,Pitch/Sum,2.e-6);
+		TArray<FVector> Points;
+		Spec.FrustumPoints(Points);
+		const FVector Axis=FVector(1.,0.,1.).GetSafeNormal();
+		double Support=-MAX_dbl;
+		for (const auto& P:Points) { Support=FMath::Max(Support,P|Axis); }
+		TestEqual(TEXT("Tilt support agrees with rim"),Spec.FrustumSupportM(Axis),Support,1.e-6);
+		const auto& Aero=Tunnel.Parts[I];
+		TestEqual(TEXT("Projected trapezoid"),Aero.SideAreaXM2,.5*(Spec.SizeM.X+Spec.TopDiameterM)*Spec.SizeM.Z,1.e-6);
+		TestEqual(TEXT("Upper tank hides only its own cross section"),Aero.Positive.Z,
+			1.-FMath::Square(Spec.TopDiameterM/Spec.SizeM.X),1.e-6);
+		TestTrue(TEXT("Side pressure shifts towards wide end"),Tunnel.Points[I].Z<Aero.RelPosM.Z);
+	}
+	for (int Stage=1; Stage<=3; ++Stage)
+	{
+		const double Before=Tunnel.Mass;
+		Input.Stage=Stage;
+		Tunnel.Evaluate(*Stack,Body,Input);
+		TestTrue(TEXT("Staging refreshes geometry and mass"),Tunnel.Parts.Num()==8-2*Stage && Tunnel.Mass<Before);
+		TestEqual(TEXT("Dropped reducer exposes underside"),Tunnel.Parts[0].Negative.Z,1.,1.e-6);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAdapterCompoundTest,"CosmFoundry.Flight.RigidBody.AdapterCompound",
+	CosmGameplayTest::GameplayFlags)
+bool FCosmAdapterCompoundTest::RunTest(const FString&)
+{
+	auto* Scenario=new CosmGameplayTest::FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("Weld tapered proxies"),[this](ACosmPlayerController& PC)
+	{
+		for (const TCHAR* Id : {TEXT("adapter_s"),TEXT("adapter"),TEXT("adapter_l")})
+		{
+			auto* Body=PC.GetWorld()->SpawnActor<ACosmChaosVesselBody>();
+			auto* Def=NewObject<UVesselDefinition>(Body);
+			auto* Part=CosmPartCatalog::CreatePart(Def,FName(Id));
+			Def->Parts.AddDefaulted_GetRef().Part=Part;
+			const auto& Spec=Part->Physics;
+			Body->BuildCompound(*Def,0,Spec.DryMassKg,Spec.CenterOfMassM,FVector(0,0,20000),
+				FQuat::Identity,FVector::ZeroVector,FVector::ZeroVector,{Spec.DryMassKg});
+			auto* Hull=Body->FindComponentByClass<UProceduralMeshComponent>();
+			TestTrue(TEXT("One convex collision per reducer"),Hull && Hull->GetBodySetup() &&
+				Hull->GetBodySetup()->AggGeom.ConvexElems.Num()==1 && Body->GetShapeCount()==1);
+			TestEqual(Id,Body->GetBodyMassKg(),Spec.DryMassKg,Spec.DryMassKg*.015);
+			Body->UpdateMassProperties(Spec.DryMassKg,Spec.CenterOfMassM,{Spec.DryMassKg});
+			TestEqual(TEXT("Refresh preserves shape density"),Body->GetBodyMassKg(),Spec.DryMassKg,Spec.DryMassKg*.015);
+			Body->Destroy();
+		}
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+static bool ClickLabButton(SWidget& Widget, FName Tag)
+{
+	if (Widget.GetTag() == Tag && Widget.GetType() == TEXT("SButton"))
+	{
+		static_cast<SButton&>(Widget).SimulateClick();
+		return true;
+	}
+	FChildren* Children = Widget.GetChildren();
+	for (int32 I=0; Children && I<Children->Num(); ++I)
+	{
+		if (ClickLabButton(*Children->GetChildAt(I),Tag)) { return true; }
+	}
+	return false;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAeroLabView, "CosmFoundry.Rendered.AeroLab",
 	CosmGameplayTest::GameplayFlags | EAutomationTestFlags::NonNullRHI)
 bool FCosmAeroLabView::RunTest(const FString&)
@@ -97,12 +214,28 @@ bool FCosmAeroLabView::RunTest(const FString&)
 		FScreenshotRequest::RequestScreenshot(File,true,false);
 		return true;
 	});
+	Scenario->AddStep(TEXT("Switch to catalogue adapters"),[this,Frames=0](ACosmPlayerController& PC) mutable
+	{
+		if (FScreenshotRequest::IsScreenshotRequested()) { return false; }
+		auto* Vab = PC.GetWorld()->GetSubsystem<UCosmVabSubsystem>();
+		if (Frames++ == 0)
+		{
+			TestTrue(TEXT("Select adapter article"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabAdapters")));
+			return false;
+		}
+		if (Frames < 6) { return false; }
+		TestTrue(TEXT("Export adapter run"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabExport")));
+		const FString Shot = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/AeroLabAdapters.png"));
+		FScreenshotRequest::RequestScreenshot(Shot,true,false);
+		return true;
+	});
 	Scenario->AddStep(TEXT("Return without editing"),[this,File,bPriorMessages](ACosmPlayerController& PC)
 	{
 		if (FScreenshotRequest::IsScreenshotRequested()) return false;
 		auto* Vab=PC.GetWorld()->GetSubsystem<UCosmVabSubsystem>();
 		TestTrue(TEXT("Screenshot saved"),IFileManager::Get().FileSize(*File)>0);
 		TestTrue(TEXT("Lab stayed open"),Vab->IsAeroLabOpen());
+		TestTrue(TEXT("Return to VAB design"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabAdapters")));
 		Vab->CloseAeroLab();
 		TestEqual(TEXT("Restore debug messages"),bool(GEngine->bEnableOnScreenDebugMessagesDisplay),bPriorMessages);
 		TestTrue(TEXT("Return to editor"),!Vab->IsAeroLabOpen() && Vab->IsInVab());

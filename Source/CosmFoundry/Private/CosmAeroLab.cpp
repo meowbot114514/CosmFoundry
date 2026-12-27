@@ -1,8 +1,30 @@
 #include "CosmAeroLab.h"
 #include "CosmVesselTypes.h"
+#include "CosmVesselPartCatalog.h"
 
 namespace CosmAeroLab
 {
+UVesselDefinition* MakeReducerStack()
+{
+	auto* Stack = NewObject<UVesselDefinition>();
+	double Z = 0.;
+	int32 Stage = 0;
+	for (const TCHAR* Id : {TEXT("tank_l"), TEXT("adapter_l"), TEXT("tank_m_short"), TEXT("adapter"),
+		TEXT("tank_s_short"), TEXT("adapter_s"), TEXT("tank_tiny"), TEXT("nose_cone_s")})
+	{
+		auto* Part = CosmPartCatalog::CreatePart(Stack,FName(Id));
+		if (!Part) { return nullptr; }
+		auto& Mount = Stack->Parts.AddDefaulted_GetRef();
+		Mount.Part = Part;
+		Mount.Stage = Stage;
+		Mount.RelTransform.SetLocation(FVector(0.,0.,100.*(Z+.5*Part->Physics.SizeM.Z)));
+		Mount.RelTransform.SetScale3D(Part->GetVisualScaleM());
+		Z += Part->Physics.SizeM.Z;
+		if (Part->Physics.IsFrustum()) { ++Stage; }
+	}
+	return Stack;
+}
+
 void FTunnel::Evaluate(const UVesselDefinition& Craft, const FCosmBodyInfo& Body, const FSettings& Input)
 {
 	if (CachedStage != Input.Stage)
