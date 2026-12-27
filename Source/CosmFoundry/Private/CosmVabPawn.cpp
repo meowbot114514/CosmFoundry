@@ -38,6 +38,11 @@ void ACosmVabPawn::Tick(float DeltaSeconds)
 	const bool bMiddle = Buttons.Contains(EKeys::MiddleMouseButton);
 	const UCosmVabSubsystem* Vab = GetWorld()
 		? GetWorld()->GetSubsystem<UCosmVabSubsystem>() : nullptr;
+	if (Vab && Vab->IsAeroLabOpen())
+	{
+		bOrbiting = bPanning = false;
+		return;
+	}
 	const bool bUseLeft = Vab && Vab->IsLeftMouseOrbit();
 
 	bool bAllowLeftOrbit = bLeft;

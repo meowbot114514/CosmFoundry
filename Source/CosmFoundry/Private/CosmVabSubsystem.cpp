@@ -12,6 +12,7 @@
 #include "CosmVabHangar.h"
 #include "CosmVabPawn.h"
 #include "CosmVabScreen.h"
+#include "CosmAeroLab.h"
 #include "CosmVabGraph.h"
 #include "CosmFairing.h"
 #include "CosmStructure.h"
@@ -246,6 +247,7 @@ void UCosmVabSubsystem::Tick(float DeltaTime)
 		}
 	}
 
+	if (IsAeroLabOpen()) { return; }
 	if (Interaction == ECosmVabInteraction::GizmoDrag)
 	{
 		UpdateGizmoDrag();
@@ -1569,11 +1571,10 @@ FTransform UCosmVabSubsystem::MakeAttachTransform(
 	const FTransform& PT = Parent.Transform;
 	const double ParentHalfZ = Parent.Part ? Parent.Part->Physics.SizeM.Z * 50.0 : 0.0;
 	const double ChildHalfZ = Child.Physics.SizeM.Z * 50.0;
-	const double ParentRadius = Parent.Part
-		? FMath::Max(Parent.Part->Physics.SizeM.X, Parent.Part->Physics.SizeM.Y) * 50.0
-		: 0.0;
-	const double ChildRadius =
-		FMath::Max(Child.Physics.SizeM.X, Child.Physics.SizeM.Y) * 50.0;
+	const double ParentRadius = CosmVabGraph::GetPartRadiusCm(Parent);
+	const double ChildRadius = Child.Physics.IsFrustum()
+		? 25.*(Child.Physics.SizeM.X + Child.Physics.TopDiameterM)
+		: FMath::Max(Child.Physics.SizeM.X, Child.Physics.SizeM.Y) * 50.0;
 
 	const FVector Up = PT.TransformVectorNoScale(FVector(0.0, 0.0, 1.0));
 	FVector Loc = PT.GetLocation();
@@ -1596,10 +1597,12 @@ FTransform UCosmVabSubsystem::MakeAttachTransform(
 		{
 			Dir = PT.TransformVectorNoScale(FVector(1.0, 0.0, 0.0));
 		}
+		// At the stack mid-plane a reducer has its mean diameter.
 		Loc += Dir * (ParentRadius + ChildRadius);
-		// Keep the child's long axis aligned with the parent; only the
-		// radial yaw changes so fins point outward.
-		Rot = FRotator(PT.Rotator().Pitch, Dir.Rotation().Yaw, PT.Rotator().Roll);
+		// Wing geometry and SolveParts use +Y for span and +Z for chord.
+		Rot = Child.Category == EPartCategory::Wing
+			? FRotationMatrix::MakeFromZY(Up, Dir).Rotator()
+			: FRotator(PT.Rotator().Pitch, Dir.Rotation().Yaw, PT.Rotator().Roll);
 		break;
 	}
 	}
@@ -3258,8 +3261,13 @@ TArray<FTransform> UCosmVabSubsystem::MakeSymmetryTransforms(
 
 	const bool bMirrorX = SymmetryMode == ECosmVabSymmetryMode::MirrorX;
 	const bool bMirrorY = SymmetryMode == ECosmVabSymmetryMode::MirrorY;
-	AddUnique(MirrorTransformAroundParent(
-		Base, ParentTransform, bMirrorX, bMirrorY));
+	FTransform Mirrored = MirrorTransformAroundParent(Base, ParentTransform, bMirrorX, bMirrorY);
+	if (Side == ECosmVabAttach::Radial && Child.Category == EPartCategory::Wing)
+	{
+		// The generic mirror preserves X and Z, reversing the wing span.
+		Mirrored.SetRotation(Mirrored.GetRotation() * FQuat(FVector::UpVector, UE_DOUBLE_PI));
+	}
+	AddUnique(Mirrored);
 	return Transforms;
 }
 
@@ -5181,7 +5189,7 @@ bool UCosmVabSubsystem::GetLaunchPadPartsStatus(
 void UCosmVabSubsystem::StartLaunch()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("StartLaunch"), TEXT("VAB"));
-	if (bLaunching)
+	if (bLaunching || IsAeroLabOpen())
 	{
 		return;
 	}
@@ -5494,9 +5502,7 @@ double UCosmVabSubsystem::GetPartRadiusCm(int32 Index) const
 	{
 		return 0.0;
 	}
-	return FMath::Max(
-		Parts[Index].Part->Physics.SizeM.X,
-		Parts[Index].Part->Physics.SizeM.Y) * 50.0;
+	return CosmVabGraph::GetPartRadiusCm(Parts[Index]);
 }
 
 double UCosmVabSubsystem::GetGizmoAxisLengthCm() const
@@ -6043,7 +6049,7 @@ void UCosmVabSubsystem::UpdateHover()
 {
 	const int32 NewHovered = [this]() -> int32
 	{
-		if (!PC || !bInVab || bLaunching || bFairingDesignerOpen)
+		if (!PC || !bInVab || bLaunching || bFairingDesignerOpen || IsAeroLabOpen())
 		{
 			return INDEX_NONE;
 		}
@@ -6063,7 +6069,7 @@ void UCosmVabSubsystem::UpdateHover()
 
 void UCosmVabSubsystem::HandleClick()
 {
-	if (!bInVab || bLaunching || !PC || bFairingDesignerOpen)
+	if (!bInVab || bLaunching || !PC || bFairingDesignerOpen || IsAeroLabOpen())
 	{
 		return;
 	}
@@ -6207,8 +6213,36 @@ void UCosmVabSubsystem::CreateUI()
 	PC->SetInputMode(InputMode);
 }
 
+bool UCosmVabSubsystem::OpenAeroLab()
+{
+	if (!bInVab || bLaunching || bFairingDesignerOpen || !PreviewDefinition || PreviewDefinition->Parts.IsEmpty()
+		|| !GEngine || !GEngine->GameViewport || !ScreenWidget || AeroLabWidget) { return false; }
+	if (!AeroLabBaseline) { AeroLabBaseline = MakeShared<CosmAeroLab::FBaseline>(); }
+	AeroLabWidget = CosmAeroLab::Create(*this, *PreviewDefinition, AeroLabBaseline.ToSharedRef());
+	// Engine messages paint above Slate. Preserve the display preference and queued messages.
+	bDebugBeforeLab = GEngine->bEnableOnScreenDebugMessagesDisplay;
+	GEngine->bEnableOnScreenDebugMessagesDisplay = false;
+	ScreenWidget->SetEnabled(false);
+	GEngine->GameViewport->AddViewportWidgetContent(AeroLabWidget.ToSharedRef(), 210);
+	return true;
+}
+
+void UCosmVabSubsystem::CloseAeroLab()
+{
+	if (!AeroLabWidget) { return; }
+	if (GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(AeroLabWidget.ToSharedRef());
+	}
+	if (GEngine) { GEngine->bEnableOnScreenDebugMessagesDisplay = bDebugBeforeLab; }
+	AeroLabWidget.Reset();
+	if (ScreenWidget) { ScreenWidget->SetEnabled(true); }
+}
+
 void UCosmVabSubsystem::RemoveUI()
 {
+	CloseAeroLab();
+	AeroLabBaseline.Reset();
 	if (ScreenWidget.IsValid() && GEngine && GEngine->GameViewport)
 	{
 		GEngine->GameViewport->RemoveViewportWidgetContent(

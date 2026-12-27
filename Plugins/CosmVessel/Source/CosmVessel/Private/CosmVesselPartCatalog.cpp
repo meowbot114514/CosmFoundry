@@ -37,7 +37,9 @@ namespace
 		else if (Id == TEXT("engine_forge")) { Slot0Material = TEXT("M_MB_Inconel718"); }
 		else if (Id == TEXT("nose_cone_l")) { Slot0Material = TEXT("M_MB_CeramicWhite"); }
 		else if (Id == TEXT("cfp-000002") || Id == TEXT("cfp-000004") || Id == TEXT("cfp-000005")
-			|| Id == TEXT("cfp-000048") || Id == TEXT("cfp-000049"))
+			|| Id == TEXT("cfp-000048") || Id == TEXT("cfp-000049")
+			|| Id == TEXT("adapter_s") || Id == TEXT("adapter") || Id == TEXT("adapter_l")
+			|| Id == TEXT("fin_basic") || Id == TEXT("fin_avionics") || Id == TEXT("winglet") || Id == TEXT("fin_large"))
 		{
 			Slot0Material = TEXT("M_MB_AlLithium2195");
 		}
@@ -169,7 +171,7 @@ namespace
 				ECosmPartShape::Cone, 100.0, FVector(1.25, 1.25, 3.0) },
 			{ TEXT("nose_cone_l"), TEXT("Large Nose Cone"), EPartCategory::Structure,
 				ECosmPartShape::Cone, 400.0, FVector(2.5, 2.5, 4.0) },
-			{ TEXT("adapter"), TEXT("2.5m Adapter"), EPartCategory::Structure,
+			{ TEXT("adapter"), TEXT("2.5 to 1.25 Adapter"), EPartCategory::Structure,
 				ECosmPartShape::Cone, 300.0, FVector(2.5, 2.5, 1.2) },
 			{ TEXT("decoupler_s"), TEXT("TD-12 Decoupler"), EPartCategory::Structure,
 				ECosmPartShape::Cylinder, 80.0, FVector(1.25, 1.25, 0.5),
@@ -332,7 +334,7 @@ namespace
 			{ TEXT("nose_cone_xl"), TEXT("Extra-Large Nose Cone"), EPartCategory::Structure,
 				ECosmPartShape::Cone, 700.0, FVector(3.75, 3.75, 6.0), 0.0, 0.0, 300.0,
 				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 1800 },
-			{ TEXT("adapter_s"), TEXT("0.625 to 1.25 Adapter"), EPartCategory::Structure,
+			{ TEXT("adapter_s"), TEXT("1.25 to 0.625 Adapter"), EPartCategory::Structure,
 				ECosmPartShape::Cone, 60.0, FVector(1.25, 1.25, 1.4), 0.0, 0.0, 300.0,
 				0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, false, false, false, false, 300 },
 			{ TEXT("adapter_l"), TEXT("3.75 to 2.5 Adapter"), EPartCategory::Structure,
@@ -585,6 +587,9 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		Part->Physics.DryMassKg = Seed.DryMassKg;
 		Part->Physics.SizeM = Seed.DimsM;
 		Part->Physics.CenterOfMassM = FVector::ZeroVector;
+		if (PartId == TEXT("adapter_s")) { Part->Physics.ConfigureFrustum(.625); }
+		else if (PartId == TEXT("adapter")) { Part->Physics.ConfigureFrustum(1.25); }
+		else if (PartId == TEXT("adapter_l")) { Part->Physics.ConfigureFrustum(2.5); }
 		Part->Visual.Shape = Seed.Shape;
 		Part->Visual.MeshScaleM = Seed.DimsM;
 		BindCF25Visual(*Part);
@@ -657,11 +662,13 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		const double HalfZ = Seed.DimsM.Z * 0.5;
 		FCosmAttachNode Top;
 		Top.NodeId = TEXT("top");
+		Top.DiameterM = Part->Physics.TopDiameterM;
 		Top.RelativePosM = FVector(0.0, 0.0, HalfZ);
 		Top.Direction = FVector(0.0, 0.0, 1.0);
 		Part->AttachNodes.Add(Top);
 		FCosmAttachNode Bottom;
 		Bottom.NodeId = TEXT("bottom");
+		if (Part->Physics.IsFrustum()) { Bottom.DiameterM = Seed.DimsM.X; }
 		Bottom.RelativePosM = FVector(0.0, 0.0, -HalfZ);
 		Bottom.Direction = FVector(0.0, 0.0, -1.0);
 		Part->AttachNodes.Add(Bottom);

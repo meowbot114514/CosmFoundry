@@ -1,0 +1,34 @@
+{
+  "part_id": "fin_basic",
+  "size_m": [
+    0.16,
+    2.2,
+    2.6
+  ],
+  "area_m2": 2.5,
+  "root_m": 1.86,
+  "tip_m": 0.5273185637891518,
+  "exposed_span_m": 2.0944000000000003,
+  "statistics": {
+    "components": 68,
+    "vertices": 3752,
+    "triangles": 6456,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Carbon",
+      "MB.AlAnodized7075",
+      "MB.CeramicWhite",
+      "MB.Titanium6Al4V",
+      "MB.AmberAnodized",
+      "MB.Steel17-7"
+    ],
+    "min_z": -1.3,
+    "max_z": 1.3,
+    "max_radius_m": 1.102354,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}

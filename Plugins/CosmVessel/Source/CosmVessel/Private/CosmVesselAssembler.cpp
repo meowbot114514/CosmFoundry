@@ -633,7 +633,9 @@ double CosmVesselAssembler::ComputeLowestPartBottomM(
 		}
 		// Contact uses the physics collision proxy, never the rendered mesh.
 		const double BottomM = Instance.RelTransform.GetLocation().Z / 100.0
-			- Part->Physics.GetProxyExtentM().Z;
+			- (Part->Physics.IsFrustum()
+				? Part->Physics.FrustumSupportM(Instance.RelTransform.GetRotation().UnrotateVector(-FVector::UpVector))
+				: Part->Physics.GetProxyExtentM().Z);
 		LowestZ = FMath::Min(LowestZ, BottomM);
 	}
 	return LowestZ == TNumericLimits<double>::Max() ? 0.0 : LowestZ;

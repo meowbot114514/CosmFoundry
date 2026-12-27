@@ -19,17 +19,18 @@ struct FCosmChaosBodyHit
 	int32 PartIndex = INDEX_NONE;
 };
 
-/** Local box shape of one active part in the compound body (actor-local cm). */
+/** Local shape of one active part in the compound body (actor-local cm). */
 struct FCosmChaosShapeInfo
 {
 	FTransform LocalTransform = FTransform::Identity;
 	FVector ExtentCm = FVector(1.0, 1.0, 1.0);
+	double VolumeLiters = 0.;
 	int32 PartIndex = INDEX_NONE;
 };
 
 /**
  * Chaos rigid-body compound for a vessel: one simulated root body with a welded
- * box shape per active part (matching the part collision proxies/visuals).
+ * collision shape per active part (matching the part collision proxies/visuals).
  * Ground and launch pad collide as static/kinematic Chaos geometry.
  */
 UCLASS()
@@ -90,7 +91,7 @@ private:
 	TObjectPtr<UBoxComponent> Core;
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UBoxComponent>> PartShapes;
+	TArray<TObjectPtr<UPrimitiveComponent>> PartShapes;
 
 	/** Per-shape contact material; its density encodes that part's current mass. */
 	UPROPERTY(Transient)

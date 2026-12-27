@@ -16,6 +16,8 @@ struct FCosmAeroPart
 	double LiftCoeff = 0.0;
 	int32 Stage = 0;
 
+	/** Positive for tapered adapters with a finite +Z interface. */
+	double TopDiameterM = 0.;
 	double AxialAreaM2 = 0.0;
 	double SideAreaXM2 = 0.0;
 	double SideAreaYM2 = 0.0;
@@ -106,9 +108,9 @@ struct FCosmDragCube
 namespace CosmVesselAero
 {
 	/** Populate active geometry and resolve directional visibility once per assembly. */
-	void BuildParts(const UVesselDefinition& Definition, int32 MinStage, TArray<FCosmAeroPart>& Out);
+	COSMVESSEL_API void BuildParts(const UVesselDefinition& Definition, int32 MinStage, TArray<FCosmAeroPart>& Out);
 	/** O(n) local loads. Optional forces and application points use Parts order. */
-	FCosmAeroResult SolveParts(const TArray<FCosmAeroPart>& Parts, const FCosmAeroFlow& Flow,
+	COSMVESSEL_API FCosmAeroResult SolveParts(const TArray<FCosmAeroPart>& Parts, const FCosmAeroFlow& Flow,
 		TArray<FVector>* OutForcesN = nullptr, TArray<FVector>* OutPointsM = nullptr);
 	/** Full tanks, Mach 0.30, small pitch and yaw perturbations about +Z. */
 	COSMVESSEL_API FCosmStaticStability Preview(const UVesselDefinition& Definition);

@@ -22,6 +22,7 @@ class UInstancedStaticMeshComponent;
 class USceneComponent;
 class UVesselDefinition;
 class SWidget;
+namespace CosmAeroLab { struct FBaseline; }
 
 /** One selectable instance per part, batched by visible mesh and colour. */
 USTRUCT()
@@ -76,6 +77,9 @@ public:
 	void SetLeftMouseOrbit(bool bLeft) { bLeftMouseOrbit = bLeft; }
 	bool IsLeftMouseOrbit() const { return bLeftMouseOrbit; }
 	void ExitVab(bool bApplyCraft);
+	bool OpenAeroLab();
+	void CloseAeroLab();
+	bool IsAeroLabOpen() const { return AeroLabWidget.IsValid(); }
 	bool IsInVab() const { return bInVab; }
 	AVessel* GetEditingVessel() const { return SourceVessel.Get(); }
 	bool IsLocalMapMode() const { return false; }
@@ -258,6 +262,7 @@ private:
 	friend class FCosmVabLargeCraftPreviewTest;
 	friend class FCosmVabTransformPanelTest;
 	friend class FCosmVabEditorPlayTest;
+	friend class FCosmAeroLabView;
 	friend class FCosmVabFairingDesignerTest;
 #endif
 	// ---- owned runtime objects ----------------------------------------
@@ -351,6 +356,9 @@ private:
 	TArray<FString> ValidationWarnings;
 
 	TSharedPtr<SWidget> ScreenWidget;
+	TSharedPtr<SWidget> AeroLabWidget;
+	TSharedPtr<CosmAeroLab::FBaseline> AeroLabBaseline;
+	bool bDebugBeforeLab = false;
 
 	int32 SelectedIndex = INDEX_NONE;
 	int32 HoveredIndex = INDEX_NONE;

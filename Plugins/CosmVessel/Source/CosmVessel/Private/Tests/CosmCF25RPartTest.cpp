@@ -9,6 +9,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "MeshDescription.h"
 #include "PhysicsEngine/BodySetup.h"
 
 namespace
@@ -42,7 +43,9 @@ bool FCosmCF25RModelsTest::RunTest(const FString& Parameters)
 		FName(TEXT("pod_mk2")), FName(TEXT("tank_m")), FName(TEXT("decoupler_m")),
 		FName(TEXT("engine_forge")), FName(TEXT("nose_cone_l")), FName(TEXT("cfp-000002")),
 		FName(TEXT("cfp-000004")), FName(TEXT("cfp-000005")), FName(TEXT("cfp-000006")),
-		FName(TEXT("cfp-000048")), FName(TEXT("cfp-000049"))
+		FName(TEXT("cfp-000048")), FName(TEXT("cfp-000049")),
+		FName(TEXT("adapter_s")), FName(TEXT("adapter")), FName(TEXT("adapter_l")),
+		FName(TEXT("fin_basic")), FName(TEXT("fin_avionics")), FName(TEXT("winglet")), FName(TEXT("fin_large"))
 	};
 
 	for (const FName Id : Ids)
@@ -71,6 +74,28 @@ bool FCosmCF25RModelsTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
+		#if WITH_EDITOR
+		if (Part->Category == EPartCategory::Wing && Id != TEXT("cfp-000006"))
+		{
+			TestEqual(TEXT("Fixed fin area retained"), Part->Physics.WingAreaM2, Plain->Physics.WingAreaM2);
+			TestEqual(TEXT("Fixed fin lift retained"), Part->Physics.LiftCoefficient, Plain->Physics.LiftCoefficient);
+			const FMeshDescription* Description = Mesh->GetMeshDescription(0);
+			if (!TestNotNull(TEXT("Fin LOD0"), Description)) { continue; }
+			// The root shoe spans the full thickness. Guard against FBX axis flips.
+			const auto Positions = Description->GetVertexPositions();
+			int32 Root = 0, Tip = 0;
+			for (FVertexID Vertex : Description->Vertices().GetElementIDs())
+			{
+				const FVector3f V = Positions[Vertex];
+				if (FMath::Abs(V.X) > 48.f)
+				{
+					Root += V.Y < -44.f;
+					Tip += V.Y > 44.f;
+				}
+			}
+			TestTrue(*FString::Printf(TEXT("%s shoe on -Y (root %d, tip %d)"), *Label, Root, Tip), Root > 0 && Tip == 0);
+		}
+#endif
 		const FBoxSphereBounds Bounds = Mesh->GetBounds();
 		TestTrue(*FString::Printf(TEXT("%s unit-cube bounds"), *Label),
 			Bounds.Origin.IsNearlyZero(0.25)
