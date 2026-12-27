@@ -22,10 +22,10 @@ FAMILIES = {
 }
 # Direct definitions are not new catalog IDs. Port/starboard airfoils are handed.
 EXTRAS = {
-    'fuselage': (1.4, 1.4, 7.), 'cockpit': (1.2, 1., .9),
+    'fuselage': (7.0, 1.4, 1.4), 'cockpit': (1.2, 1., .9),
     'wing_left': (2.5, 6., .22), 'wing_right': (2.5, 6., .22),
     'tail_fin': (1.5, .2, 2.), 'stabilizer': (1.2, 3., .16),
-    'jet_left': (.8, .8, 2.), 'jet_right': (.8, .8, 2.), 'payload': (1.6, 1.6, 1.8),
+    'jet_left': (2., .8, .8), 'jet_right': (2., .8, .8), 'payload': (1.6, 1.6, 1.8),
 }
 
 

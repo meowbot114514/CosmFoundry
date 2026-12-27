@@ -1,0 +1,46 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "wing_left.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "swept lifting surface",
+    "chord": "+X",
+    "vertical": false,
+    "paired": false
+  },
+  "statistics": {
+    "components": 8,
+    "vertices": 502,
+    "triangles": 972,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.CeramicWhite",
+      "MB.AlAnodized7075",
+      "MB.Carbon",
+      "MB.SafetyRed"
+    ],
+    "min_z": -0.11,
+    "max_z": 0.11,
+    "max_radius_m": 3.25,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "wing_left",
+  "status": "auxiliary",
+  "size_m": [
+    2.5,
+    6.0,
+    0.22
+  ],
+  "part_type": "AUX",
+  "generator": "auxiliary",
+  "batch": "aux"
+}

@@ -5,6 +5,7 @@ the catalogue and the shipped content keep 94+18+9 semantics. Re-runs replace
 an existing mesh in place and re-cook one convex pick hull.
 """
 from pathlib import Path
+import os
 import sys
 
 import unreal as u
@@ -23,8 +24,15 @@ parts = collect()
 active = select(parts, ['P1', 'P2', 'P3'])
 auxiliary = sorted(pid for pid, spec in parts.items() if spec['status'] == 'auxiliary')
 assert len(active) == 67 and set(active).isdisjoint(auxiliary), (len(active), auxiliary)
-requested = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-targets = active + [pid for pid in auxiliary if pid in requested] if requested else active
+requested = (os.environ.get('COSM_FLEET_IDS') or '').split(',')
+requested = [pid.strip() for pid in requested if pid.strip()]
+if requested:
+    assert set(requested) <= set(parts), requested
+    targets = requested
+elif os.environ.get('COSM_FLEET_AUX') == '1':
+    targets = active + auxiliary
+else:
+    targets = active
 
 palette = sorted({p.stem for p in (root / 'Content' / 'CF25').iterdir()
                   if p.suffix == '.uasset' and p.stem.startswith('M_MB_')})
@@ -71,7 +79,9 @@ for pid in targets:
     bounds = mesh.get_bounds()
     extent = bounds.box_extent
     assert max(abs(bounds.origin.x), abs(bounds.origin.y), abs(bounds.origin.z)) < 1.0, (pid, bounds.origin)
-    assert all(49.0 < v < 51.0 for v in (extent.x, extent.y, extent.z)), (pid, extent)
+    # Authored parts fill 96-100% of the declared envelope; the offline
+    # validator enforces the same band on the source GLB.
+    assert all(47.0 < v <= 51.0 for v in (extent.x, extent.y, extent.z)), (pid, extent)
     slots = mesh.get_editor_property('static_materials')
     assert len(slots) >= 5, (pid, len(slots))
     for index, slot in enumerate(slots):

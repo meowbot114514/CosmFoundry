@@ -1,0 +1,49 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "fuselage.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "survey fuselage",
+    "nose": "+X",
+    "up": "+Z",
+    "cabin_windows": 14,
+    "pylons": 2
+  },
+  "statistics": {
+    "components": 46,
+    "vertices": 6289,
+    "triangles": 11848,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.SapphireGlass",
+      "MB.Steel17-7",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -0.7,
+    "max_z": 0.7,
+    "max_radius_m": 3.500112,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "fuselage",
+  "status": "auxiliary",
+  "size_m": [
+    7.0,
+    1.4,
+    1.4
+  ],
+  "part_type": "AUX",
+  "generator": "auxiliary",
+  "batch": "aux"
+}

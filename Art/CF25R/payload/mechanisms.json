@@ -1,0 +1,44 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "payload.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "pressurised payload pallet",
+    "posts": 4
+  },
+  "statistics": {
+    "components": 30,
+    "vertices": 1680,
+    "triangles": 3240,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.CeramicWhite",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.9,
+    "max_z": 0.9,
+    "max_radius_m": 1.087045,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "payload",
+  "status": "auxiliary",
+  "size_m": [
+    1.6,
+    1.6,
+    1.8
+  ],
+  "part_type": "AUX",
+  "generator": "auxiliary",
+  "batch": "aux"
+}

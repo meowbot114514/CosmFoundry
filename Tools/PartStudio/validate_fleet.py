@@ -142,7 +142,7 @@ def main() -> int:
         total += triangles
     if args.ue:
         for pid in ids:
-            if parts[pid]['status'] != 'active':
+            if parts[pid]['status'] not in ('active', 'auxiliary'):
                 continue
             asset = CONTENT / ('SM_' + pid + '.uasset')
             assert asset.is_file() and asset.read_bytes()[:4] == b'\xc1\x83\x2a\x9e', pid

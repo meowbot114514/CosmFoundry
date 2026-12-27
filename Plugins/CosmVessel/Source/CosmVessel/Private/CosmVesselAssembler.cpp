@@ -308,10 +308,10 @@ UVesselDefinition* CosmVesselAssembler::CreateDemoAircraft(UObject* Outer)
 		return nullptr;
 	}
 
-	// Forward is +X. Parts are primitive shapes until a content pass.
+	// Forward is +X. The demo uses the catalogue meshes when they exist.
 	AddPart(Definition, TEXT("fuselage"), EPartCategory::FuelTank,
 		ECosmPartShape::Cylinder, 0, FVector(0.0, 0.0, 0.0),
-		FVector(1.4, 1.4, 7.0), FRotator(0.0, 90.0, 0.0),
+		FVector(7.0, 1.4, 1.4), FRotator::ZeroRotator,
 		1800.0, 0.0, 300.0, 1200.0);
 	AddPart(Definition, TEXT("cockpit"), EPartCategory::Command,
 		ECosmPartShape::Sphere, 0, FVector(2.2, 0.0, 0.7),
@@ -335,11 +335,11 @@ UVesselDefinition* CosmVesselAssembler::CreateDemoAircraft(UObject* Outer)
 		80.0, 0.0, 300.0, 0.0, 3.6, 0.8);
 	AddPart(Definition, TEXT("jet_left"), EPartCategory::Engine,
 		ECosmPartShape::Cylinder, 0, FVector(-2.7, 1.6, 0.0),
-		FVector(0.8, 0.8, 2.0), FRotator(0.0, 90.0, 0.0),
+		FVector(2.0, 0.8, 0.8), FRotator::ZeroRotator,
 		250.0, 40000.0, 5000.0, 0.0);
 	AddPart(Definition, TEXT("jet_right"), EPartCategory::Engine,
 		ECosmPartShape::Cylinder, 0, FVector(-2.7, -1.6, 0.0),
-		FVector(0.8, 0.8, 2.0), FRotator(0.0, 90.0, 0.0),
+		FVector(2.0, 0.8, 0.8), FRotator::ZeroRotator,
 		250.0, 40000.0, 5000.0, 0.0);
 
 	return Definition;

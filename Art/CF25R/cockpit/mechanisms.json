@@ -1,0 +1,45 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cockpit.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "survey canopy",
+    "glazing": "five bow",
+    "frame": "+X"
+  },
+  "statistics": {
+    "components": 136,
+    "vertices": 5228,
+    "triangles": 9912,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.SapphireGlass",
+      "MB.AlAnodized7075",
+      "MB.AmberAnodized",
+      "MB.Steel17-7"
+    ],
+    "min_z": -0.450349,
+    "max_z": 0.449556,
+    "max_radius_m": 0.748367,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cockpit",
+  "status": "auxiliary",
+  "size_m": [
+    1.2,
+    1.0,
+    0.9
+  ],
+  "part_type": "AUX",
+  "generator": "auxiliary",
+  "batch": "aux"
+}
