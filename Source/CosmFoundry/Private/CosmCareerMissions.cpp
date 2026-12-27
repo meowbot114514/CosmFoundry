@@ -15,6 +15,12 @@
 
 namespace CosmCareerMission
 {
+	FVector Fixed(const ACosmPlanetActor* Planet, const FVector& PositionM, double EpochSec)
+	{
+		const auto* Def = Planet ? Planet->GetPlanetDefinition() : nullptr;
+		return Def ? ACosmPlanetActor::RotationAt(*Def, EpochSec).UnrotateVector(PositionM) : PositionM;
+	}
+
 	const FName Foundry(TEXT("Foundry-1"));
 	constexpr double BatchUnits = 20.0;
 	constexpr double OrbitCost = 20.0;
@@ -94,6 +100,7 @@ void UCosmCareerSubsystem::Tick(float DeltaTime)
 	const double NowSec = Body.UniverseTimeSec;
 	const double BeginSec = PreviousEpochSec >= 0.0 ? PreviousEpochSec : NowSec;
 	PreviousEpochSec = NowSec;
+	if (IsIndustrial()) { TickIndustry(NowSec); }
 	if (State.Stage >= Stage::ManualFreight && State.Stage <= Stage::Manufacturing)
 	{
 		UpdateFreight(*Colony);
@@ -116,7 +123,7 @@ void UCosmCareerSubsystem::Tick(float DeltaTime)
 	{
 		Status = TEXT("Flight lost. Release assignment and try again.");
 		bReadyToDeploy = false;
-		if (Ship) { State.FlightCrew.Remove(State.FlightId); }
+		if (Ship && State.FlightCrew.Remove(State.FlightId)) { Ship->SetPayloadMassKg(0.); }
 		return;
 	}
 	FVector PositionM, VelocityMps;
@@ -142,7 +149,7 @@ void UCosmCareerSubsystem::Tick(float DeltaTime)
 	{
 		const auto* Planet = Colony->FindPlanet(Body.Handle);
 		bReadyToDeploy = Planet && CosmFlightSurface::CanRecover(*Ship)
-			&& Colony->FindTileAtDir(Planet, PositionM) == State.Survey.District.CellIndex;
+			&& Colony->FindTileAtDir(Planet, IsIndustrial() ? CosmCareerMission::Fixed(Planet, PositionM, NowSec) : PositionM) == State.Survey.District.CellIndex;
 		if (bReadyToDeploy) { Status = TEXT("Landed. Crew and prefabs ready."); }
 		else if (CosmFlightSurface::CanRecover(*Ship)) { Status = TEXT("Outside the surveyed district. Hop or recover."); }
 		else { Status.Reset(); }
@@ -181,7 +188,7 @@ void UCosmCareerSubsystem::Observe(AVessel& Ship, const FCosmBodyInfo& Body,
 			auto* Colony = GetWorld()->GetSubsystem<UCosmColonySubsystem>();
 			auto* Planet = Colony->FindPlanet(Body.Handle);
 			FCosmTileAttributes Site;
-			if (!Planet || !CosmCareerMission::ScanOre(*Colony, *Planet, PositionM, State.Home, Site))
+			if (!Planet || !CosmCareerMission::ScanOre(*Colony, *Planet, IsIndustrial() ? CosmCareerMission::Fixed(Planet, PositionM, EndSec) : PositionM, State.Home, Site))
 			{
 				Status = TEXT("Scanning ground track for a dry metal deposit...");
 				return;
@@ -247,7 +254,7 @@ bool UCosmCareerSubsystem::DeployOutpost(AVessel& Ship, FString& Error)
 	const int32 Crew = State.FlightCrew.FindRef(Ship.GetPersistentId());
 	if (!bReadyToDeploy || !State.bLiftedOff || !Planet || !Catalog || !HasCrew(Ship) || Crew < 1
 		|| Ship.GetVelocityReferenceBody() != HomeBody || !Ship.GetBodyRelativeState(HomeBody, P, V)
-		|| Colony->FindTileAtDir(Planet, P) != State.Survey.District.CellIndex || !CosmFlightSurface::CanRecover(Ship))
+		|| Colony->FindTileAtDir(Planet, IsIndustrial() ? CosmCareerMission::Fixed(Planet, P, Ship.GetStateUniverseTimeSec()) : P) != State.Survey.District.CellIndex || !CosmFlightSurface::CanRecover(Ship))
 	{
 		Error = TEXT("Land the crewed expedition safely in the selected district first");
 		return false;
@@ -262,8 +269,10 @@ bool UCosmCareerSubsystem::DeployOutpost(AVessel& Ship, FString& Error)
 	if (Crew >= 3) { Kit.Add(Catalog->ResolveBuilding(TEXT("WaterExtractor"))); }
 	if (!Colony->DeployDistrict(Planet, State.Survey.District, Kit, Crew, State.Outpost, Error)) { return false; }
 	Colony->SetExpeditionSite(NAME_None, {});
+	if (IsIndustrial()) { Colony->EnableIndustrialEconomy(CosmCareerMission::Foundry, State.Outpost, false); }
 	Colony->SetColonyDesignation(CosmCareerMission::Foundry, State.Outpost, ECosmColonyDesignation::MiningOutpost, Error);
 	State.FlightCrew.Remove(State.FlightId);
+	Ship.SetPayloadMassKg(0.);
 	State.FlightId.Invalidate();
 	bReadyToDeploy = false;
 	State.InitialProduction = InitialProduction;
@@ -369,7 +378,11 @@ void UCosmCareerSubsystem::TakeAction()
 	if (!Colony || !Colony->FindPlanet(HomeBody)) { return; }
 
 	FString Error;
-	if (State.Stage == Stage::OrbitalResearch || State.Stage == Stage::ExpeditionResearch)
+	if (HasIndustrialLaunch())
+	{
+		ActOnTransport(Error);
+	}
+	else if (State.Stage == Stage::OrbitalResearch || State.Stage == Stage::ExpeditionResearch)
 	{
 		const bool bOrbit = State.Stage == Stage::OrbitalResearch;
 		if (SpendResearch(bOrbit ? OrbitCost : LandingCost, Error))

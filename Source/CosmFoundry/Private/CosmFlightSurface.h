@@ -7,6 +7,9 @@ class ACosmPlanetActor;
 
 namespace CosmFlightSurface
 {
+	/** Body-relative position (m) and inertial velocity (m/s) to local air-relative velocity (m/s). */
+	FVector AirVelocityMps(const AVessel& Ship, const FVector& P, const FVector& V);
+
 	/** Contact velocity before collision response, relative to the surface body in m/s. */
 	bool IsSoftContact(const FVector& RadialUp, const FVector& IncomingRelMps);
 	/** A settled ship with a safe first contact, or a vehicle parked on a pad. */

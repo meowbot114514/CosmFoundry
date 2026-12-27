@@ -85,8 +85,7 @@ bool FCosmDamagedRestart::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmLocalFractureTest, "CosmFoundry.Flight.LocalFracture", GameplayFlags)
 bool FCosmLocalFractureTest::RunTest(const FString& Parameters)
 {
-	// This test is about heat breaking a hull, so it turns heat damage on for its own
-	// run: the default is off until the thermal model is rebuilt.
+	// Exercise heat damage independently of the current gameplay switch.
 	static IConsoleVariable* HeatCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.Vessel.HeatDamage"));
 	static int32 PreviousHeat = 0;
 	PreviousHeat = HeatCvar ? HeatCvar->GetInt() : 0;
@@ -108,6 +107,7 @@ bool FCosmLocalFractureTest::RunTest(const FString& Parameters)
 		Ship.RestoreStageFuelState(0, {450.0});
 		Ship.SetBodyRelativeState(Home.Handle, FVector(0, 0, Home.SurfaceRadiusM + 30000.0), FVector(0, 0, -100.0));
 		auto State = Ship.CaptureSystemsState();
+		State.ThermalParts.Reset(); // Legacy hull-only temperature must seed all active mounts.
 		State.HullTemperatureK = 1600.0;
 		Ship.RestoreSystemsState(State);
 		return true;
@@ -311,7 +311,9 @@ bool FCosmCommandOverheatTest::RunTest(const FString& Parameters)
 		Ship.ApplyCraftDefinition(Design);
 		Ship.SetBodyRelativeState(Home.Handle, FVector(0.0, 0.0, Home.SurfaceRadiusM + 30000.0), FVector(0.0, 0.0, -100.0));
 		auto State = Ship.CaptureSystemsState();
-		State.HullTemperatureK = 1600.0;
+		// Probe and tank have equal catalogue limits. Only the probe receives the local pulse.
+		if (!TestEqual(TEXT("Two thermal nodes"), State.ThermalParts.Num(), 2)) { return true; }
+		State.ThermalParts[0].TemperatureK = 1600.0;
 		Ship.RestoreSystemsState(State);
 		return true;
 	});
@@ -370,6 +372,7 @@ bool FCosmBraceRetainsTest::RunTest(const FString& Parameters)
 		Ship.ApplyCraftDefinition(Design);
 		Ship.SetBodyRelativeState(Home.Handle, FVector(0.0, 0.0, Home.SurfaceRadiusM + 30000.0), FVector(0.0, 0.0, -100.0));
 		auto State = Ship.CaptureSystemsState();
+		State.ThermalParts.Reset(); // Legacy hull-only temperature must seed all active mounts.
 		State.HullTemperatureK = 1600.0;
 		Ship.RestoreSystemsState(State);
 		return true;

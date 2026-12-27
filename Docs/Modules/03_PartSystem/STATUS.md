@@ -6,6 +6,7 @@
 
 ## 1. 已完成
 
+- 气动按实际装配旋转、形状、六向遮挡与质心附近角速度计算。开伞载荷作用于伞包安装点。手动飞行与近地刚体共用逐件受力，参见[气动设计](../../Design/VESSEL_AERO.md)。
 - `UPartDefinition` 覆盖身份、质量、视觉、挂点、引擎、油箱、气动、实用、电源、科学、成本。
 - 执行机构数据：发动机 `GimbalRangeDeg`/`GimbalRateDegPerSec`，指令舱 `ReactionWheelTorqueNm`/`ReactionWheelMomentumNms`/`ReactionWheelECPerSec`；目录已给出大气 5°、真空 3° 摆角与按干质量缩放的三角反作用轮。权限计算与门槛见 [S3 验证记录](../Verification/S3_ACTUATORS_2026-12-13.md)。
 - 外观与物理已拆分为 `FCosmPartVisualSpec Visual` 与 `FCosmPartPhysicsSpec Physics`：网格、材质、枢轴修正、渲染尺寸只影响画面；质量、尺寸、局部质心、对角惯量、碰撞代理与气动形状决定飞行和接地。换外观后质量、惯量、挂点与离地间隙保持不变。

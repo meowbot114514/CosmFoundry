@@ -2,6 +2,9 @@
 
 #include "Async/ParallelFor.h"
 #include "CosmNoise.h"
+#include "CosmPlanetTypes.h"
+#include "CosmLayerNoise.h"
+#include "Misc/Crc.h"
 
 void UCosmPlanetGeography::Initialize(
 	int32 InSeed,
@@ -11,9 +14,12 @@ void UCosmPlanetGeography::Initialize(
 	double InSeaLevelM,
 	double InBaseTemperatureC,
 	bool bInHasOcean,
-	double InOceanFraction)
+	double InOceanFraction,
+	const FCosmPlanetRecipe& InRecipe,
+	bool bQuick)
 {
-	Seed = InSeed;
+	Recipe = InRecipe;
+	Seed = Recipe.IsLayered() ? Recipe.Resolve(Recipe.LandSeed) : InSeed;
 	PlateCount = FMath::Clamp(InPlateCount, 4, 64);
 	ContinentalFraction = FMath::Clamp(InContinentalFraction, 0.05, 0.95);
 	RadiusM = FMath::Max(InRadiusM, 1000.0);
@@ -30,8 +36,8 @@ void UCosmPlanetGeography::Initialize(
 	SortedLandTargetM.Reset();
 	if (bInitialized)
 	{
-		BuildElevationDistribution();
-		BuildClimateGrid();
+		if (!Recipe.IsMoon()) { BuildElevationDistribution(); }
+		BuildClimateGrid(bQuick);
 	}
 }
 
@@ -64,7 +70,7 @@ double UCosmPlanetGeography::EarthHypsometry(double Rank01)
 
 void UCosmPlanetGeography::BuildElevationDistribution()
 {
-	constexpr int32 SampleCount = 4096;
+	const int32 SampleCount = Recipe.IsLayered() ? 16384 : 4096;
 	const double GoldenAngle = UE_DOUBLE_PI * (3.0 - FMath::Sqrt(5.0));
 
 	TArray<double> RawSamples;
@@ -75,7 +81,7 @@ void UCosmPlanetGeography::BuildElevationDistribution()
 		const double Ring = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z));
 		const double Theta = GoldenAngle * Index;
 		const FVector Dir(Ring * FMath::Cos(Theta), Ring * FMath::Sin(Theta), Z);
-		RawSamples.Add(GetRawElevationMeters(Dir));
+		RawSamples.Add(Recipe.IsLayered() ? RegionAt(Dir).BaseM : GetRawElevationMeters(Dir));
 	}
 	RawSamples.Sort();
 
@@ -86,6 +92,7 @@ void UCosmPlanetGeography::BuildElevationDistribution()
 		FMath::FloorToInt32((1.0 - LandFraction) * SampleCount),
 		0, SampleCount - 1);
 	RawSeaLevelM = RawSamples[SeaIndex];
+	if (Recipe.IsLayered()) { return; }
 
 	for (const double Raw : RawSamples)
 	{
@@ -108,6 +115,8 @@ void UCosmPlanetGeography::BuildElevationDistribution()
 
 double UCosmPlanetGeography::GetElevationMeters(const FVector& LocalUnitDir) const
 {
+	if (Recipe.IsMoon()) { return Recipe.LunarElevationM(LocalUnitDir, RadiusM); }
+	if (Recipe.IsLayered()) { return Sculpt(LocalUnitDir, RegionAt(LocalUnitDir)); }
 	const double Raw = GetRawElevationMeters(LocalUnitDir);
 
 	if (!bHasOcean || Raw <= RawSeaLevelM)
@@ -176,7 +185,14 @@ void UCosmPlanetGeography::BuildPlates()
 
 		FPlate& Plate = Plates.AddDefaulted_GetRef();
 		Plate.Center = Center;
-		Plate.bContinental = Rng.FRand() < ContinentalFraction;
+		double Draw = Rng.FRand();
+		if (Recipe.IsLayered())
+		{
+			const double Group = 0.5 + 0.65 * CosmNoise::Simplex3(Center.X * 0.63,
+				Center.Y * 0.63, Center.Z * 0.63, Seed + 305);
+			Draw = FMath::Lerp(Draw, Group, Recipe.Clustering);
+		}
+		Plate.bContinental = Draw < ContinentalFraction;
 		Plate.BaseElevationM = Plate.bContinental
 			? Rng.FRandRange(420.0, 1150.0)
 			: Rng.FRandRange(-4200.0, -2600.0);
@@ -307,16 +323,14 @@ double UCosmPlanetGeography::GetRawElevationMeters(const FVector& LocalUnitDir) 
 	return FMath::Clamp(Height, -7000.0, 9500.0);
 }
 
-void UCosmPlanetGeography::BuildClimateGrid()
+void UCosmPlanetGeography::BuildClimateGrid(bool bQuick)
 {
 	bClimateReady = false;
 	ClimateLon = 0;
 	ClimateLat = 0;
 	ClimateSeaTempC.Reset();
 	ClimateMoisture.Reset();
-	ClimateWindU.Reset();
-	ClimateCurrentU.Reset();
-	ClimateCurrentV.Reset();
+	ClimateRain.Reset();
 
 	if (!bInitialized)
 	{
@@ -326,6 +340,7 @@ void UCosmPlanetGeography::BuildClimateGrid()
 	// Roughly 0.7 deg cells on the home world; small moons use fewer cells.
 	ClimateLon = FMath::Clamp(
 		FMath::RoundToInt32(RadiusM / 4000.0), 64, 512);
+	if (bQuick) { ClimateLon = FMath::Min(ClimateLon, 112); }
 	ClimateLon = FMath::Max(ClimateLon - (ClimateLon & 1), 64);
 	ClimateLat = FMath::Max(ClimateLon / 2, 32);
 
@@ -333,12 +348,10 @@ void UCosmPlanetGeography::BuildClimateGrid()
 	TArray<float> Elevations;
 	Elevations.SetNumUninitialized(Count);
 	ClimateSeaTempC.SetNumUninitialized(Count);
-	ClimateMoisture.Init(0.55f, Count);
-	ClimateWindU.Init(0.0f, Count);
-	ClimateCurrentU.Init(0.0f, Count);
-	ClimateCurrentV.Init(0.0f, Count);
+	ClimateMoisture.SetNumUninitialized(Count);
+	ClimateRain.Init(0.f, Count);
 
-	ParallelFor(Count, [this, &Elevations, Count](int32 Idx)
+	ParallelFor(Count, [this, &Elevations](int32 Idx)
 	{
 		const int32 J = Idx / ClimateLon;
 		const int32 I = Idx - J * ClimateLon;
@@ -360,96 +373,67 @@ void UCosmPlanetGeography::BuildClimateGrid()
 			Dir.X * 1.3 + 3.1, Dir.Y * 1.3 + 7.7, Dir.Z * 1.3 + 5.3,
 			Seed + 505) * 2.6;
 		ClimateSeaTempC[Idx] = static_cast<float>(
-			BaseTemperatureC - 55.0 * LatFactor + Anomaly);
+			BaseTemperatureC - Recipe.PolarDrop * LatFactor + Anomaly);
 	});
 
-	// Zonal moisture transport with orographic rainout:
-	//   0-30 deg  easterlies (moisture moves west)
-	//   30-60 deg westerlies (moisture moves east)
-	//   60-90 deg polar easterlies (west)
-	// Two passes around each latitude row remove the antimeridian seam.
-	ClimateMoisture.Init(0.55f, Count);
-	for (int32 J = 0; J < ClimateLat; ++J)
+	// Two prevailing-wind seasons. Blend their precipitation continuously
+	// across the trades, westerlies and polar cells rather than changing
+	// direction abruptly at 30 / 60 degrees. Amounts are dimensionless.
+	ParallelFor(ClimateLat, [this, &Elevations](int32 J)
 	{
-		const double Lat = -UE_DOUBLE_PI * 0.5
-			+ (static_cast<double>(J) + 0.5) * UE_DOUBLE_PI / ClimateLat;
-		const double AbsLatDeg = FMath::Abs(Lat) * 180.0 / UE_DOUBLE_PI;
-		const bool bEastward = AbsLatDeg >= 30.0 && AbsLatDeg < 60.0;
-		const int32 UpstreamI = bEastward ? ClimateLon - 1 : 0;
-		const int32 RowBase = J * ClimateLon;
-
-		float Moisture = 0.55f;
-		float PrevElevation = Elevations[RowBase + UpstreamI];
-
-		for (int32 Lap = 0; Lap < 2; ++Lap)
+		const double Lat = UE_DOUBLE_PI * ((J + 0.5) / ClimateLat - 0.5);
+		const double Degrees = FMath::Abs(FMath::RadiansToDegrees(Lat));
+		const double East = 0.12 + 0.76 * FMath::SmoothStep(21.0, 39.0, Degrees)
+			* (1.0 - FMath::SmoothStep(54.0, 68.0, Degrees));
+		const double Trades = 1.0 - FMath::SmoothStep(2.0, 26.0, Degrees);
+		const double Fronts = FMath::SmoothStep(27.0, 44.0, Degrees)
+			* (1.0 - FMath::SmoothStep(54.0, 74.0, Degrees));
+		const double Step = FMath::Max(0.05, 2.0 * UE_DOUBLE_PI * RadiusM
+			* FMath::Cos(Lat) / (ClimateLon * 25000.0)); // 25 km reference path
+		const int32 Row = J * ClimateLon;
+		for (const int32 Sign : { -1, 1 })
 		{
-			for (int32 K = 0; K < ClimateLon; ++K)
+			const double Weight = Sign > 0 ? East : 1.0 - East;
+			// Vapour out = a * vapour in + b. Solve the periodic initial
+			// condition for the entire row, then accumulate both seasons'
+			// actual rainout. There is no artificial upwind map boundary.
+			double A = 1.0, B = 0.0;
+			double Vapour = 0.0;
+			for (int32 Lap = 0; Lap < 2; ++Lap)
 			{
-				const int32 I = bEastward ? K : ClimateLon - 1 - K;
-				const int32 Idx = RowBase + I;
-				const float Elevation = Elevations[Idx];
-				const float SeaTemp = ClimateSeaTempC[Idx];
-
-				if (Elevation < 0.0f)
+				for (int32 K = 0; K < ClimateLon; ++K)
 				{
-					float Evaporation = 0.045f
-						+ 0.11f * FMath::Clamp((SeaTemp + 5.0f) / 35.0f, 0.0f, 1.0f);
-					if (SeaTemp < -2.0f)
+					const int32 I = Sign > 0 ? K : ClimateLon - 1 - K;
+					const int32 Idx = Row + I;
+					const double Height = Elevations[Idx];
+					const double Prev = Elevations[Row + (I - Sign + ClimateLon) % ClimateLon];
+					const double Warmth = FMath::SmoothStep(-20.0, 22.0, double(ClimateSeaTempC[Idx]));
+					const bool Water = bHasOcean && Height < 0;
+					const double Lift = FMath::Max(0.0, Height - FMath::Max(0.0, Prev));
+					const double Forced = FMath::Min(Lift / 2400.0, 2.0);
+					const double Wet = 0.006 + 0.041 * Trades + 0.027 * Fronts;
+					const double Loss = 1.0 - FMath::Exp(-Wet * Step - Forced);
+					const double Source = !bHasOcean ? 0.0 : Water ?
+						(0.015 + 0.25 * Warmth) : (0.002 + 0.006 * Warmth);
+					const double Recharge = 1.0 - FMath::Exp(-Source * Step);
+					const double Carry = (1.0 - Loss) * (1.0 - Recharge);
+					if (Lap == 0)
 					{
-						Evaporation *= 0.3f;
+						A *= Carry;
+						B = Carry * B + Recharge;
 					}
-					Moisture = FMath::Min(1.0f, Moisture + Evaporation);
+					else
+					{
+						// Deposited water per unit path, with a bounded
+						// orographic contribution on abrupt mountain walls.
+						ClimateRain[Idx] += float(Weight * FMath::Min(1.6, Vapour * Loss * 22.0 / Step));
+						Vapour = Carry * Vapour + Recharge;
+					}
 				}
-				else
-				{
-					const float LiftM = FMath::Max(0.0f, Elevation - PrevElevation);
-					const float Rain = FMath::Clamp(LiftM / 1400.0f, 0.0f, 0.88f);
-					Moisture *= (1.0f - Rain);
-					Moisture *= 0.995f;   // continental drying
-					const float LocalEvap = 0.004f * FMath::Clamp(
-						1.0f - FMath::Abs(SeaTemp - 15.0f) / 30.0f, 0.0f, 1.0f);
-					Moisture = FMath::Clamp(Moisture + LocalEvap, 0.015f, 1.0f);
-				}
-
-				if (Lap == 1)
-				{
-					ClimateMoisture[Idx] = Moisture;
-				}
-				PrevElevation = Elevation;
+				Vapour = B / FMath::Max(1.e-9, 1.0 - A);
 			}
 		}
-
-		const float WindDir = bEastward ? 1.0f : -1.0f;
-		const float GyreDir = Lat >= 0.0 ? -1.0f : 1.0f;
-		for (int32 I = 0; I < ClimateLon; ++I)
-		{
-			const int32 Idx = RowBase + I;
-			ClimateWindU[Idx] = WindDir;
-			ClimateCurrentU[Idx] = WindDir * 0.65f;
-			ClimateCurrentV[Idx] = GyreDir * 0.25f;
-		}
-	}
-
-	// Break up the latitude banding and add a little eddy noise.
-	for (int32 Idx = 0; Idx < Count; ++Idx)
-	{
-		const int32 J = Idx / ClimateLon;
-		const int32 I = Idx - J * ClimateLon;
-		const double Lat = -UE_DOUBLE_PI * 0.5
-			+ (static_cast<double>(J) + 0.5) * UE_DOUBLE_PI / ClimateLat;
-		const double Lon = -UE_DOUBLE_PI
-			+ (static_cast<double>(I) + 0.5) * 2.0 * UE_DOUBLE_PI / ClimateLon;
-		const double CosLat = FMath::Cos(Lat);
-		const FVector Dir(
-			CosLat * FMath::Cos(Lon),
-			CosLat * FMath::Sin(Lon),
-			FMath::Sin(Lat));
-		const double N01 = CosmNoise::Simplex3(
-			Dir.X * 2.4 + 9.0, Dir.Y * 2.4 + 1.0, Dir.Z * 2.4 + 4.0,
-			Seed + 909) * 0.5 + 0.5;
-		ClimateMoisture[Idx] = static_cast<float>(FMath::Clamp(
-			ClimateMoisture[Idx] * (0.90 + 0.20 * N01), 0.0, 1.0));
-	}
+	});
 
 	// Light 3x3 relaxation removes single-cell biome speckle without erasing
 	// the wind-band/rain-shadow structure. Longitude wraps; latitude clamps.
@@ -478,8 +462,30 @@ void UCosmPlanetGeography::BuildClimateGrid()
 			Field = Scratch;
 		}
 	};
-	BlurField(ClimateMoisture, 1);
+	BlurField(ClimateRain, 2);
 	BlurField(ClimateSeaTempC, 1);
+
+	// Soil water availability differs from precipitation. Cold slopes
+	// retain water longer; warm subtropical lowlands lose it rapidly.
+	for (int32 Idx = 0; Idx < Count; ++Idx)
+	{
+		const double Temperature = ClimateSeaTempC[Idx] - 0.0065 * FMath::Max(0.f, Elevations[Idx]);
+		const double Demand = 0.58 + 0.65 * FMath::SmoothStep(-7.0, 28.0, Temperature);
+		const double Water = ClimateRain[Idx] / Demand;
+		ClimateRain[Idx] = FMath::Min(1.f, ClimateRain[Idx]);
+		ClimateMoisture[Idx] = float(FMath::Clamp(Water, 0.0, 1.0));
+	}
+
+	// Longitude is undefined at a pole. Make the end caps single-valued.
+	for (TArray<float>* Field : { &ClimateSeaTempC, &ClimateRain, &ClimateMoisture })
+	{
+		for (int32 Row : { 0, Count - ClimateLon })
+		{
+			double Mean = 0.0;
+			for (int32 I = 0; I < ClimateLon; ++I) { Mean += (*Field)[Row + I]; }
+			for (int32 I = 0; I < ClimateLon; ++I) { (*Field)[Row + I] = float(Mean / ClimateLon); }
+		}
+	}
 
 	bClimateReady = true;
 }
@@ -488,14 +494,17 @@ void UCosmPlanetGeography::EvalClimate(
 	const FVector& LocalUnitDir,
 	double AltitudeAboveSeaM,
 	double& OutTempC,
-	double& OutMoisture) const
+	double& OutMoisture,
+	double* OutRainIndex) const
 {
 	if (bClimateReady && SampleClimateGrid(
-		LocalUnitDir, AltitudeAboveSeaM, OutTempC, OutMoisture))
+		LocalUnitDir, AltitudeAboveSeaM, OutTempC, OutMoisture, OutRainIndex))
 	{
 		return;
 	}
 
+	// No simulated precipitation without the global transport solution.
+	if (OutRainIndex) { *OutRainIndex = 0.0; }
 	// Fallback for bodies/tools built before the climate grid exists.
 	const double Lat = FMath::Asin(FMath::Clamp(LocalUnitDir.Z, -1.0, 1.0));
 	const double LatFactor = FMath::Pow(FMath::Abs(FMath::Sin(Lat)), 2.0);
@@ -516,7 +525,8 @@ bool UCosmPlanetGeography::SampleClimateGrid(
 	const FVector& LocalUnitDir,
 	double AltitudeAboveSeaM,
 	double& OutTempC,
-	double& OutMoisture) const
+	double& OutMoisture,
+	double* OutRainIndex) const
 {
 	if (!bClimateReady || ClimateLon <= 0 || ClimateLat <= 0)
 	{
@@ -558,15 +568,110 @@ bool UCosmPlanetGeography::SampleClimateGrid(
 
 	const float SeaTemp = Bilinear(ClimateSeaTempC);
 	const float Moisture = Bilinear(ClimateMoisture);
+	if (OutRainIndex) { *OutRainIndex = Bilinear(ClimateRain); }
 	OutTempC = static_cast<double>(SeaTemp)
 		- FMath::Max(AltitudeAboveSeaM, 0.0) * 0.0065;
 	OutMoisture = static_cast<double>(Moisture)
 		* (1.0 - 0.15 * FMath::Clamp(AltitudeAboveSeaM / 7000.0, 0.0, 1.0));
-	OutMoisture = FMath::Clamp(OutMoisture, 0.0, 1.0);
+	OutMoisture = FMath::Clamp(OutMoisture + Recipe.Humidity, 0.0, 1.0);
 	return true;
 }
 
 bool UCosmPlanetGeography::IsOcean(const FVector& LocalUnitDir) const
 {
 	return bHasOcean && GetElevationMeters(LocalUnitDir) < 0.0;
+}
+
+void UCosmPlanetGeography::InitializeForPlanet(const UPlanetDefinition& Planet, bool bQuick)
+{
+	const int32 SourceSeed = Planet.Shape ? int32(Planet.Shape->BaseSeed)
+		: int32(FCrc::StrCrc32(*Planet.DisplayName.ToString()) & 0x7fffffff);
+	Initialize(SourceSeed, Planet.TectonicPlateCount, Planet.ContinentalPlateFraction,
+		Planet.RadiusMeters, Planet.SeaLevelMeters, Planet.BaseTemperatureC,
+		Planet.bHasOcean, Planet.OceanFraction, Planet.Recipe, bQuick);
+}
+
+int32 UCosmPlanetGeography::PlateIndex(const FVector& LocalUnitDir) const
+{
+	return RegionAt(LocalUnitDir).Nearest;
+}
+
+UCosmPlanetGeography::FRegion UCosmPlanetGeography::RegionAt(const FVector& Up) const
+{
+	const int32 Coast = Recipe.Resolve(Recipe.CoastSeed);
+	const FVector P = Up * 2.35;
+	const FVector Warp(CosmLayerNoise::Sample(P.X, P.Y, P.Z, Coast + 11),
+		CosmLayerNoise::Sample(P.X, P.Y, P.Z, Coast + 12),
+		CosmLayerNoise::Sample(P.X, P.Y, P.Z, Coast + 13));
+	const FVector Dir = (Up + Warp * (0.16 * Recipe.CoastWarp)).GetSafeNormal();
+
+	// Blend by chord distance. Subtracting the nearest dot keeps weights
+	// well-conditioned even between widely spaced cells on four-plate worlds.
+	FRegion Region;
+	double First = -2.0, Second = -2.0;
+	for (int32 I = 0; I < Plates.Num(); ++I)
+	{
+		const double Dot = Dir | Plates[I].Center;
+		if (Dot > First) { Second = First; First = Dot; Region.Nearest = I; }
+		else if (Dot > Second) { Second = Dot; }
+	}
+	Region.Gap = (First - Second) * PlateCount / 24.0;
+	double Weight = 0.0;
+	for (const FPlate& Plate : Plates)
+	{
+		const double T = FMath::Max(0.0, 1.0 - (First - (Dir | Plate.Center)) * PlateCount / 5.8);
+		const double W = T * T * T;
+		Region.BaseM += W * Plate.BaseElevationM;
+		Region.Continental += Plate.bContinental ? W : 0.0;
+		Weight += W;
+	}
+	Region.Continental /= Weight;
+	Region.BaseM /= Weight;
+	Region.BaseM = Region.BaseM * 0.78
+		+ 2260.0 * CosmLayerNoise::Fractal(Dir * 2.1, 5, 2.0, 0.52, Seed + 211);
+	Region.BaseM += Recipe.CoastWarp * 1150.0 * CosmLayerNoise::Fractal(Up * 9.5, 5, 2.05, 0.56, Coast + 212);
+	const double Island = CosmLayerNoise::Fractal(Up * (24.0 / Recipe.IslandSize), 3, 2.1, 0.48, Coast + 303);
+	// Cluster islands into archipelagos instead of scattering sharp peaks over every ocean.
+	const double Chain = CosmLayerNoise::Fractal(Up * 4.0, 3, 2.0, 0.5, Coast + 304);
+	const double IslandMask = FMath::SmoothStep(0.44 - 0.54 * Recipe.Islands, 0.80, Island);
+	Region.BaseM += (1.0 - FMath::SmoothStep(-1800.0, 800.0, Region.BaseM))
+		* Recipe.Islands * 3950.0 * IslandMask * FMath::SmoothStep(-0.08, 0.46, Chain);
+	return Region;
+}
+
+double UCosmPlanetGeography::Sculpt(const FVector& Up, const FRegion& Region) const
+{
+	const double Base = Region.BaseM - RawSeaLevelM;
+	const double Mixed = 4.0 * Region.Continental * (1.0 - Region.Continental);
+	if (Base <= 0.0)
+	{
+		const double Deep = FMath::SmoothStep(0.0, 1500.0 * Recipe.Shelf, -Base);
+		const double Edge = 1.0 - FMath::SmoothStep(0.0, 0.045, Region.Gap);
+		return Base * (0.20 + 0.85 * Deep)
+			+ Deep * Edge * (740.0 - 2250.0 * Mixed) * FMath::Min(1.0, -Base / 2200.0);
+	}
+
+	// Relief never crosses the waterline. Changing a mountain or detail seed
+	// therefore cannot open a strait or move a launch site out to sea.
+	const int32 Mountains = Recipe.Resolve(Recipe.RangeSeed);
+	const int32 Hills = Recipe.Resolve(Recipe.HillSeed);
+	const double Inland = FMath::SmoothStep(0.0, 1300.0, Base);
+	const double Belt = 1.0 - FMath::SmoothStep(0.0, 0.075 * Recipe.BeltWidth, Region.Gap);
+	const double Uplift = CosmLayerNoise::Fractal(Up * 2.6, 3, 2.0, 0.51, Mountains + 86);
+	const double Active = FMath::SmoothStep(0.0, 0.32, Recipe.Ranges * 1.52 - 0.61 + Uplift);
+	const double Crust = FMath::SmoothStep(0.25, 0.90, Region.Continental);
+	const double Mountain = Belt * Active * (0.05 + 0.95 * Crust);
+	const double HillNoise = CosmLayerNoise::Fractal(Up * 4.9, 3, 2.0, 0.52, Hills + 97);
+	const double Rough = FMath::SmoothStep(-0.52, 0.45, HillNoise + 0.5 - Recipe.Plains);
+	const double PlainM = 0.22 * Base + Inland * 750.0 * (1.0 - Recipe.Plains) * Rough;
+	double ReliefM = Recipe.Plateau * 2800.0 * FMath::SmoothStep(0.10, 0.48, Uplift);
+	if (Mountain > 0.0)
+	{
+		const double Spine = CosmLayerNoise::Fractal(Up * 11.0, 5, 2.1, 0.53, Mountains + 421);
+		const double Ridge = FMath::Max(0.0, 1.0 - FMath::Sqrt(Spine * Spine + 0.001));
+		ReliefM += Recipe.MountainM * Mountain * FMath::Pow(Ridge, Recipe.Sharpness);
+	}
+	ReliefM += Recipe.HillM * Rough * (0.65 + CosmLayerNoise::Fractal(Up * 39.0, 4, 2.0, 0.50, Hills + 196));
+	ReliefM += (9.0 + 85.0 * Rough + 150.0 * Mountain) * Recipe.Detail(Up);
+	return FMath::Max(0.035 * Base, PlainM + Inland * ReliefM);
 }

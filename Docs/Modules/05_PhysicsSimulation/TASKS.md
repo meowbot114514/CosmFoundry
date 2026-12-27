@@ -25,7 +25,7 @@
 | SIM-T12 | n-body 可选求解器 | P2 | TODO | SIM-T01 | 不改变现有 SOI 消费者接口 |
 | SIM-T13 | 固定步长/可重放 manual | P2 | TODO | 无 | 同输入同状态；可录制回放 |
 | SIM-T14 | 分离/对接约束 | P1 | TODO | 04 分离拓扑 | 子级独立轨道/相对状态正确 |
-| SIM-T15 | 热模型分层/烧蚀 | P2 | TODO | 无 | 材料/防热盾差异可观测 |
+| SIM-T15 | 热模型分层/烧蚀 | P2 | PARTIAL | [逐件热力与烧蚀](../../Design/VESSEL_HEAT.md) | 防热盾差异可观测，材料分层另计 |
 | SIM-T16 | 气动跨音速/激波 | P2 | TODO | 无 | 跨音速阻力峰合理 |
 | SIM-T17 | 自动转移闭环修正 | P1 | TODO | SIM-T08 | 到达误差收敛；不 teleport |
 | SIM-T18 | 碰撞/接触回归 | P1 | TODO | 02 PQS | 高速/斜坡着陆不穿地/不弹飞 |

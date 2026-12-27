@@ -10,6 +10,7 @@
 #include "Components/SkyLightComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Camera/CameraComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "CosmPlanetShellComponent.h"
 #include "CosmGlobalSurfaceMap.h"
 #include "Performance/CosmLive.h"
@@ -390,7 +391,8 @@ bool FCosmSurfaceAudit::RunTest(const FString& Parameters)
 			return true;
 		}, 60.0);
 		auto Frame = MakeShared<int32>(0);
-		Scenario->AddStep(TEXT("record consecutive frames at a fixed anchor"), [Data, Frame](ACosmPlayerController& PC)
+		auto GroundGpu = MakeShared<TArray<float>>();
+		Scenario->AddStep(TEXT("record consecutive frames at a fixed anchor"), [this, Data, Frame, GroundGpu](ACosmPlayerController& PC)
 		{
 			if (*Frame < 12)
 			{
@@ -398,7 +400,7 @@ bool FCosmSurfaceAudit::RunTest(const FString& Parameters)
 				++*Frame;
 				return false;
 			}
-			constexpr double Heights[] = {2200, 30000, 110000, 400000};
+			constexpr double Heights[] = {2200, 30000, 110000, 400000, 200000, 2};
 			const int32 View = (*Frame - 12) / 2;
 			if (View < int32(UE_ARRAY_COUNT(Heights)))
 			{
@@ -408,14 +410,62 @@ bool FCosmSurfaceAudit::RunTest(const FString& Parameters)
 					auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
 					const double Alt = Heights[View];
 					const double Radius = Planet->GetRadiusMeters() + Alt
-						+ (View == 0 ? Planet->GetHeightAtDirMeters(Data->Site) : 0.0);
+						+ (Alt <= 2200 ? Planet->GetHeightAtDirMeters(Data->Site) : 0.0);
 					Viewer->InitializeAt(Data->Body.Handle, Data->Site, Radius,
 						FRotationMatrix::MakeFromX(-Data->Site).ToQuat(), Viewer->GetReturnPawn());
 					Data->SiteEpochSec = PC.GetWorld()->GetRealTimeSeconds();
 				}
 				else
 				{
-					if (PC.GetWorld()->GetRealTimeSeconds() - Data->SiteEpochSec < 3) { return false; }
+					const double AgeSec = PC.GetWorld()->GetRealTimeSeconds() - Data->SiteEpochSec;
+					if (AgeSec < 3) { return false; }
+					if (Heights[View] == 2)
+					{
+						auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+						// After a 200 km jump the first few seconds can still
+						// show the fallback shell. Measure only resident PQS.
+						if (!Planet->GetTerrainLOD()->HasCompleteVisibleCoverage()
+							|| (Planet->FarShell && Planet->FarShell->IsVisible()))
+						{
+							if (AgeSec < 20) { return false; }
+							AddError(TEXT("Ground detail did not become visible after orbital return"));
+							return true;
+						}
+						FCosmPerfSample Sample;
+						CosmLive::SampleEngine(Sample, false);
+						if (Sample.GpuFrameMs > 0) { GroundGpu->Add(Sample.GpuFrameMs); }
+						if (GroundGpu->Num() < 90 && AgeSec < 22) { return false; }
+						if (Planet->GetPlanetDefinition()->Recipe.Kind == FCosmPlanetRecipe::EKind::Earth)
+						{
+							int32 Active = 0, Detailed = 0;
+							TInlineComponentArray<UProceduralMeshComponent*> Meshes(Planet);
+							for (auto* Mesh : Meshes)
+							{
+								if (!Mesh->IsVisible()) { continue; }
+								for (int32 Idx = 0; Idx < Mesh->GetNumSections(); ++Idx)
+								{
+									const auto* Section = Mesh->GetProcMeshSection(Idx);
+									if (!Section || Section->ProcVertexBuffer.IsEmpty() || !Section->bSectionVisible) { continue; }
+									++Active;
+									const auto* Mat = Mesh->GetMaterial(Idx);
+									if (Mat && Mat->GetFName() == TEXT("M_SurfaceDetail")) { ++Detailed; }
+								}
+							}
+							AddInfo(FString::Printf(TEXT("G4 active M_SurfaceDetail sections %d / %d"), Detailed, Active));
+							if (!FParse::Param(FCommandLine::Get(), TEXT("CosmNoSurfaceDetail")))
+							{
+								TestTrue(TEXT("Stock ground uses the procedural material"), Detailed > 0);
+							}
+						}
+						if (!GroundGpu->IsEmpty())
+						{
+							GroundGpu->Sort();
+							AddInfo(FString::Printf(TEXT("G4 %s ground GPU samples=%d p50=%.3f p95=%.3f ms"),
+								*Data->Body.Name.ToString(), GroundGpu->Num(), (*GroundGpu)[GroundGpu->Num()/2],
+								(*GroundGpu)[FMath::CeilToInt(GroundGpu->Num()*0.95)-1]));
+						}
+						else { AddWarning(TEXT("Ground GPU timings unavailable")); }
+					}
 					FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("G4_%s_%dm"), *Data->Body.Name.ToString(),
 						int32(Heights[View])), false, false);
 				}
@@ -1183,6 +1233,7 @@ bool FCosmPadStability::RunTest(const FString& Parameters)
 {
 	struct FPadSamples
 	{
+		FVector FirstIncomingMps = FVector::ZeroVector;
 		double StartSec = 0.0;
 		FVector FirstCm = FVector::ZeroVector;
 		double MaxDriftCm = 0.0;
@@ -1227,7 +1278,10 @@ bool FCosmPadStability::RunTest(const FString& Parameters)
 		Ship.SetBodyRelativeState(Home.Handle, Position,
 			FVector::CrossProduct(UCosmPlanetSceneSubsystem::GetEffectiveAngularVelocity(&World, Home.Handle), Position) - Up * 0.15);
 		Ship.AlignToLaunchPad(Up, Forward);
-		Ship.OnTerrainContact.AddLambda([Samples](AVessel&, FCosmBodyHandle, const FVector&, const FVector&) { ++Samples->Contacts; });
+		Ship.OnTerrainContact.AddLambda([Samples](AVessel&, FCosmBodyHandle, const FVector&, const FVector& IncomingMps)
+		{
+			if (++Samples->Contacts == 1) { Samples->FirstIncomingMps = IncomingMps; }
+		});
 		Samples->StartSec = Ship.GetStateUniverseTimeSec();
 		return true;
 	});
@@ -1272,6 +1326,8 @@ bool FCosmPadStability::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Settled hull stays within one centimetre of its pad position"), Samples->MaxDriftCm < 1.0 && Samples->Frames > 20);
 		TestTrue(TEXT("Sub-centimetre frame motion"), Samples->MaxStepCm < 0.1);
 		TestEqual(TEXT("One continuous contact"), Samples->Contacts, 1);
+		TestTrue(TEXT("Settling retains the original impact velocity across solver handover"),
+			Ship.GetLastTerrainContactMps() && Ship.GetLastTerrainContactMps()->Equals(Samples->FirstIncomingMps, 1.e-6));
 		TestTrue(TEXT("Soft landing remains recoverable"), CosmFlightSurface::CanRecover(Ship));
 		return true;
 	}, 60.0);

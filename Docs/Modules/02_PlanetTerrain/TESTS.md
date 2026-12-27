@@ -3,6 +3,14 @@
 > 自动化命名：`CosmFoundry.Planetary.<Behavior>`（殖民地区块网格 P0 使用 `CosmFoundry.Colony.HexGrid.*`）
 > 当前：本模块 13 项自动化 + 3 项区块网格测试；全局 47 项通过（2026-12-07）
 
+## 星球生成与调参
+
+`CosmFoundry.PlanetLab.StockClimate` 对 Foundry-1 和 Ceria 各采样 65,536 点，输出群系数量、生成与采样耗时，检查窗口覆盖、跨经线连续性、固定种子重放、雨影、雪线及材质载入。运行 `./Scripts/Test/RunTests.cmd -RenderedGame -TestFilter CosmFoundry.Rendered.SurfaceAudit` 查看 `G4_Foundry-1_2m.png`、90 m 连续帧和高空对照。检查日志中是否出现 `M_SurfaceDetail` 着色器编译错误。
+
+运行 `python Scripts/Test/MeasureSurfaceFrames.py` 读取渲染测试生成的原图，需要 NumPy 与 Pillow。每颗星各比较 12 个连续帧的平均亮度变化、最大帧间平均绝对误差和亮度变化超过 8 级的像素比例。对母星 2 m 固定视点再查直线暗缝，在横向或纵向相距 3 像素的亮度差超过 12 级时按方向投票，共线点正反票数之差的绝对值超过对应边长的一半时返回非零。此判据仅用于该固定样点，其他位置的正常地物边缘也可能触发。
+
+运行 `./Scripts/Test/RunTests.cmd -TestFilter CosmFoundry.PlanetLab`。LayerIsolation 检查分层控制、海岸和噪声边界。ImpactRelief 检查关坑与坑深。Coverage 比较预览与运行时，抽查海洋比例、候选地块和重着色。Document 检查预设、撤销、导出、备份、外部改动与旧版兼容。完整回归和离屏截图见 [Planet Lab](../../Design/PLANET_LAB.md)。
+
 ## 1. 自动化
 
 | ID | 测试 | 覆盖 | 状态 |

@@ -263,6 +263,8 @@ void UCosmContentCatalog::RegisterStock()
 	for (const TCHAR* BuildingId : {
 		TEXT("Habitat"), TEXT("Solar"), TEXT("WaterExtractor"),
 		TEXT("MetalMine"), TEXT("ConcretePlant"),
+		TEXT("Farm"), TEXT("RareMine"), TEXT("PrecisionFactory"), TEXT("PropellantPlant"),
+		TEXT("ConsumerFactory"), TEXT("AirRecycler"),
 		TEXT("CommandCenter"), TEXT("Mine"), TEXT("ResearchLab"),
 		TEXT("ProductionZone"), TEXT("TransportLauncher"),
 		TEXT("LaunchPad"), TEXT("Hangar"), TEXT("RadarStation") })

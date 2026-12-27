@@ -59,6 +59,20 @@ struct FCosmObjectiveProgress
 	UPROPERTY() int32 DockGuestPort = INDEX_NONE;
 };
 
+/** One launch design. Physical project stock is held exclusively by the pad's district. */
+USTRUCT()
+struct FCosmCareerProject
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FGuid Id;
+	UPROPERTY() FCosmTileId Pad;
+	UPROPERTY() FString Design;
+	UPROPERTY() FString CraftJson;
+	UPROPERTY() FString Name;
+	UPROPERTY() TMap<FName, double> Required;
+};
+
 USTRUCT()
 struct FCosmCareerState
 {
@@ -84,4 +98,16 @@ struct FCosmCareerState
 	UPROPERTY() FGuid ManualBatch;
 	UPROPERTY() double InitialProduction = 0.0;
 	UPROPERTY() double RolloutParts = 0.0;
+
+	// Absent in older saves. Never grant starter goods again on restoration.
+	UPROPERTY() bool bIndustrial = false;
+	/** Overview subscriptions: construction, arrivals and transfer windows. */
+	UPROPERTY() uint8 IndustrialNoticeMask = 7;
+	UPROPERTY() FCosmCareerProject Project;
+	UPROPERTY() FName Destination;
+	UPROPERTY() TMap<FName, FCosmTileId> Settlements;
+	UPROPERTY() FGuid FirstLunarSupply;
+	UPROPERTY() double LaunchedLunarPrecision = 0.0;
+	UPROPERTY() FGuid PendingDeepSpaceFlight;
+	UPROPERTY() bool bLocalDeepSpaceLaunch = false;
 };

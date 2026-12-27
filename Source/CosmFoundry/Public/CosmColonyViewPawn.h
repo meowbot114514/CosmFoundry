@@ -6,6 +6,8 @@
 #include "CosmOrbitalTypes.h"
 #include "CosmColonyViewPawn.generated.h"
 
+enum class ECosmColonyLayer : uint8 { Nature, Districts, Minerals, Supply, Logistics };
+
 class ACosmPlanetActor;
 class ACosmConstructionSite;
 class UBuildingDefinition;
@@ -68,6 +70,8 @@ public:
 	void ClearRoutePath();
 	bool ConfirmRoute(FString& OutError);
 	void RebuildOverlay();
+	ECosmColonyLayer GetLayer() const { return Layer; }
+	void SetLayer(ECosmColonyLayer InLayer, FName ResourceId);
 
 	ACosmPlanetActor* GetPlanet() const { return Planet.Get(); }
 	UCosmColonySubsystem* GetColony() const { return Colony.Get(); }
@@ -115,6 +119,8 @@ private:
 	double DistrictPitchDeg = 35.0;
 	double DistrictReferenceDistanceM = 4000.0;
 
+	ECosmColonyLayer Layer = ECosmColonyLayer::Districts;
+	FName LayerResource = TEXT("Metal");
 	FCosmTileId SelectedTile;
 	bool bRouteMode = false;
 	TArray<FCosmTileId> RoutePath;
@@ -172,6 +178,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<ACosmConstructionSite> PlacementGhost;
 
+	/** Isolate industrial costs from the stock templates shared by sandbox and prefab kits. */
+	UBuildingDefinition* ResolvePlacementDefinition(FName BuildingId);
 	bool TracePlacement(
 		APlayerController* PC, FCosmTileId& OutTile,
 		FCosmTileAttributes& OutAttributes, FVector& OutRelM,

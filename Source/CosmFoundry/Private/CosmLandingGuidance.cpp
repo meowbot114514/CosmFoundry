@@ -321,7 +321,8 @@ void UCosmFlightControlSubsystem::AdvanceLanding(AVessel& Ship, FCosmLandingTask
 	const double CruiseSpeed = FMath::Min(0.35 * Distance, FMath::Sqrt(HorizontalBudget * Distance));
 	const FVector DesiredHorizontalAccel = ((TowardSite * CruiseSpeed - Horizontal) * 0.8).GetClampedToMaxSize(HorizontalBudget);
 	const double Mass = Ship.GetWetMassKg();
-	const FVector Aero = Ship.SampleAeroAcceleration(Body, P.Size() - Body.SurfaceRadiusM, V, Mass);
+	const FVector Aero = Ship.SampleAeroAcceleration(Body, P.Size() - Body.SurfaceRadiusM,
+		CosmFlightSurface::AirVelocityMps(Ship, P, V), Mass);
 	const double LiftAccel = Gravity - Horizontal.SizeSquared() / P.Size() + (DesiredVertical - Vertical) * 0.9;
 	// Keep room for attitude slew. During descent the engines can coast; directing them into the ground
 	// to acquire the desired down-speed leaves no time to turn the vehicle upright for the flare.

@@ -29,6 +29,10 @@
 
 运行部件回归和实际耗油场景。万件用例另记录一次阻力几何构建耗时，单位为毫秒。
 
+- `CosmFoundry.Part.Aero.Loads` 检查无翼攻角、正反向阻力、横流、跨音速、失速、移翼、安装旋转、角阻尼和真空。
+- `CosmFoundry.Part.Aero.Geometry` 检查局部遮挡、方向、分级、伞阻、质量、载荷缩放与静稳定裕度。
+- `CosmFoundry.Part.AeroThermalScale` 联合检查气动和热算的容量、物理结果与 P99 耗时。
+
 ```powershell
 .\Scripts\Test\RunTests.cmd -TestFilter CosmFoundry.Part
 .\Scripts\Test\RunTests.cmd -Game -TestFilter CosmFoundry.Baseline.PartMassAndThrust

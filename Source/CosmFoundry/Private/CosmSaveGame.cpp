@@ -14,6 +14,15 @@ bool UCosmSaveGame::ValidateBaseAndCrew(FString& OutError) const
 		OutError = TEXT("Invalid base vessel or launch site in save");
 		return false;
 	}
+	for (const auto& Freight : Transport.Flights)
+	{
+		if (!Career.bEnabled || !Career.bIndustrial || Freight.VesselId == BaseVesselId || !Fleet.Contains(Freight.VesselId)
+			|| Career.FlightCrew.FindRef(Freight.VesselId) != Freight.Crew)
+		{
+			OutError = TEXT("Freight must belong to a live vessel with a matching crew roster");
+			return false;
+		}
+	}
 	if (!Career.bEnabled) { return true; }
 	if (!BaseVesselId.IsValid() || Career.BaseShip != BaseVesselId
 		|| !LaunchSiteDir.Equals(Career.HangarDir, 1.e-5)

@@ -22,6 +22,8 @@ public:
 	double GetGroundZLocal(double X, double Y) const;
 	const FString& GetPlanetName() const { return PlanetName; }
 	const FString& GetBiomeName() const { return BiomeName; }
+	/** Sample the current survey position in the local east/north frame (m). */
+	FString GetBiomeNameAt(const FVector& LocalM) const;
 
 private:
 	TWeakObjectPtr<ACosmPlanetActor> Planet;

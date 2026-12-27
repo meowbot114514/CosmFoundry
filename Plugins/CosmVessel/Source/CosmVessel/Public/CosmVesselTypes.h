@@ -420,6 +420,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
 	double MaxTemperatureK = 1200.0;
 
+	/** Effective short-time heat capacity per square metre of skin. Zero uses material defaults. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Thermal", meta = (ClampMin = "0"))
+	double SkinCapacityJPerM2K = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Thermal", meta = (ClampMin = "0.01", ClampMax = "1"))
+	double Emissivity = 0.82;
+
+	/** Fraction of shield dry mass available to ablate. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Thermal", meta = (ClampMin = "0", ClampMax = "1"))
+	double AblatorFraction = 0.35;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Utility")
 	double BatteryEC = 0.0;
 

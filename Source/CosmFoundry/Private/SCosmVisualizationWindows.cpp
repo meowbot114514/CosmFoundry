@@ -991,7 +991,13 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 		FString::Printf(TEXT("%.0f/%.0f EC  %+.1f/s"), V.ChargeEC, V.ChargeCapacityEC, V.NetPowerECPerSec));
 	const float HeatFrac = BarFraction(V.HeatTempK, V.HeatLimitK);
 	ResourceRow(TEXT("HEAT"), HeatFrac, HeatFrac > 0.95f ? VizAccentRed : (HeatFrac > 0.75f ? VizAccentYellow : FLinearColor(1.0f, 0.55f, 0.30f)),
-		FString::Printf(TEXT("%.0f/%.0f K  %.0f W/m2"), V.HeatTempK, V.HeatLimitK, V.HeatFluxWm2));
+		FString::Printf(TEXT("%.0f/%.0f K"), V.HeatTempK, V.HeatLimitK));
+	const FString Shield = V.ShieldTemperatureK > 0.0
+		? FString::Printf(TEXT("   SHIELD %.0f K   ABLATOR %.0f%%"), V.ShieldTemperatureK, 100.0 * V.AblatorRemaining01)
+		: FString();
+	P.TextAt(12.0f, Y - 2.0f, FString::Printf(TEXT("%s   PEAK %.2f MW/m²%s"),
+		*V.CriticalPartId.ToString(), V.HeatFluxWm2 * 1.e-6, *Shield), VizTextDim, 8, false, P.W - 24.0f);
+	Y += 16.0f;
 	const float JointFrac = static_cast<float>(FMath::Clamp(V.MaxJointUtilization, 0.0, 1.2));
 	ResourceRow(TEXT("JOINT LOAD"), JointFrac, V.MaxJointUtilization > 0.8 ? VizAccentRed : (V.MaxJointUtilization > 0.35 ? VizAccentYellow : VizAccentGreen),
 		FString::Printf(TEXT("%.2f  max %.0f kN"), V.MaxJointUtilization, V.WorstLoadN / 1000.0));
@@ -1031,6 +1037,16 @@ void SCosmVizPanelWidget::PaintVessel(FCosmVizPaint& P, const FCosmVisualization
 		Y += CellRowH;
 	}
 	Y += 4.0f;
+
+	// A blunt return capsule normally flies tail-first. Only flag flow broadside
+	// to the vessel, and only under appreciable dynamic pressure.
+	const double Alpha = FMath::Abs(V.AngleOfAttackDeg);
+	const bool bBroadside = V.DynamicPressurePa > 1000.0 && Alpha > 20.0 && Alpha < 160.0;
+	P.TextAt(12.0f, Y, FString::Printf(TEXT("%sAoA %.1f deg    L %.2f kN    D %.2f kN    MOMENT %.2f kNm"),
+		bBroadside ? TEXT("HIGH ") : TEXT(""), V.AngleOfAttackDeg, V.AeroLiftN * 0.001,
+		V.AeroDragN * 0.001, V.AeroTorqueNm * 0.001),
+		bBroadside ? VizAccentOrange : VizTextDim, 8, false, P.W - 24.0f);
+	Y += 16.0f;
 
 	// Stage stack.
 	P.Line(12.0f, Y, P.W - 12.0f, Y, VizSoftBorder);

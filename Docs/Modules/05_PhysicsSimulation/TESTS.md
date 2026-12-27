@@ -1,6 +1,12 @@
 # 05 · Physics & Simulation — 测试用例
 
+**2026-12-26**　编辑器运行 `CosmFoundry.Part.Aero` 和 `CosmFoundry.Vessel`，游戏运行 `CosmFoundry.Flight.Thermal`、`CosmFoundry.Flight.LocalFracture` 和 `CosmFoundry.Flight.CommandOverheat`。对照反向、侧飞、正常防护、热态分离和高温故障。
+
 > 轨道数值在编辑器自动化中验证，飞行路径在游戏世界内验收。
+
+## 地形更换后的发射台接触
+
+运行 `./Scripts/Test/RunTests.cmd -Game -TestFilter CosmFoundry.Flight.Landing`。`PadStability` 从台面上方 4 cm 释放飞船，要求接触只触发一次、稳定后保留初次触地速度且漂移小于 1 cm。`RepeatImpact` 另行验证真正离地后再次碰撞可以触发新事件。
 
 ## 1. 自动化
 

@@ -6,8 +6,6 @@
 
 #include "CosmArchTrace.h"
 #include "CosmAttitude.h"
-// A hull that breaks apart from aerodynamic heating is opt-in until the thermal model
-// is rebuilt: the current one cooks an ordinary ascent with no shield fitted.
 // Trajectory trace for comparing flight profiles between builds: one line every two
 // seconds with the numbers that decide heating, loads and guidance.
 static TAutoConsoleVariable<int32> CVarProfileTrace(
@@ -16,8 +14,8 @@ static TAutoConsoleVariable<int32> CVarProfileTrace(
 	ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarHeatDamage(
-	TEXT("cosm.Vessel.HeatDamage"), 0,
-	TEXT("1 = aerodynamic heating can destroy the hull. 0 keeps heating and ablation for telemetry only."),
+	TEXT("cosm.Vessel.HeatDamage"), 1,
+	TEXT("1 = local overheat can break mounts and disable a hull. 0 keeps heating and ablation."),
 	ECVF_Default);
 
 #include "Camera/CameraComponent.h"
@@ -644,7 +642,7 @@ void AVessel::ApplyRuntimeState(const FCosmVesselRuntimeState& State)
 	bStrutsEnabled = State.bStrutsEnabled;
 	bStructuralFailure = State.bStructuralFailure;
 	HeatFluxWm2 = State.HeatFluxWm2;
-	HeatTempK = State.HeatTempK;
+	if (State.Systems.ThermalParts.IsEmpty()) { HeatTempK = State.HeatTempK; }
 	SetActorRotation(State.ActorRotation);
 	ManualBodyState.Attitude = State.ActorRotation.Quaternion().GetNormalized();
 	PrevManualAttitude = ManualBodyState.Attitude;
@@ -830,31 +828,13 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 	double LowestZ = TNumericLimits<double>::Max();
 	CrashToleranceMps = 8.0;
 
-	// Build one drag cube per active part. Dims come from the authoring
-	// scale (X/Y = diameter or width, Z = length); the mesh is a primitive
-	// placeholder, so a box approximation is both cheap and honest.
-	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
+	CosmVesselAero::BuildParts(*VesselDefinition, CurrentStage, AeroParts);
+	for (const FCosmAeroPart& P : AeroParts)
 	{
+		const auto& Instance = VesselDefinition->Parts[P.DefinitionIndex];
 		const UPartDefinition* Part = Instance.Part;
-		if (!Part || Instance.Stage < CurrentStage)
-		{
-			continue;
-		}
-		FCosmAeroPart Aero;
-		Aero.RelPosM = Instance.RelTransform.GetLocation() / 100.0;
-		Aero.DimsM = FVector(
-			FMath::Max(Part->Physics.SizeM.X, 0.05),
-			FMath::Max(Part->Physics.SizeM.Y, 0.05),
-			FMath::Max(Part->Physics.SizeM.Z, 0.05));
-		Aero.DryMassKg = Part->Physics.DryMassKg;
-		Aero.WingAreaM2 = Part->Physics.WingAreaM2;
-		Aero.LiftCoeff = Part->Physics.LiftCoefficient;
-		Aero.Stage = Instance.Stage;
-		// Contact uses the physics collision proxy, not the rendered mesh: a
-		// visual swap must not move the ground contact plane. Deployed landing
-		// legs reach one leg stroke below their proxy box, so their foot is the
-		// true lowest point and must also supply the crash tolerance.
-		double BottomM = Aero.RelPosM.Z - Part->Physics.GetProxyExtentM().Z;
+		// Contact follows the collision proxy, independent of visual assets.
+		double BottomM = P.RelPosM.Z - Part->Physics.GetProxyExtentM().Z;
 		if (Part->bLandingLeg)
 		{
 			BottomM -= Instance.RelTransform.GetRotation().GetAxisZ().Z * CosmRecovery::LegStrokeM;
@@ -864,47 +844,12 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 			LowestZ = BottomM;
 			CrashToleranceMps = FMath::Max(0.0, Part->CrashToleranceMps);
 		}
-
-		const double DX = Aero.DimsM.X;
-		const double DY = Aero.DimsM.Y;
-		const double DZ = Aero.DimsM.Z;
-		Aero.AxialAreaM2 = UE_DOUBLE_PI * 0.25 * DX * DY;
-		Aero.SideAreaXM2 = DY * DZ;
-		Aero.SideAreaYM2 = DX * DZ;
-		switch (Part->Physics.AeroShape)
-		{
-		case ECosmPartShape::Cone:
-			Aero.AxialCd = 0.25;
-			Aero.SideCd = 0.30;
-			break;
-		case ECosmPartShape::Sphere:
-			Aero.AxialCd = 0.45;
-			Aero.SideCd = 0.45;
-			break;
-		case ECosmPartShape::Wing:
-			Aero.AxialCd = 0.60;
-			Aero.SideCd = 0.08;
-			break;
-		case ECosmPartShape::Cube:
-			Aero.AxialCd = 0.75;
-			Aero.SideCd = 0.50;
-			break;
-		case ECosmPartShape::Cylinder:
-		default:
-			Aero.AxialCd = 0.80;
-			Aero.SideCd = 0.35;
-			break;
-		}
-		Aero.JointStrengthN = CosmStructure::PartJointStrengthN(Instance);
-		AeroParts.Add(Aero);
 	}
 
 	// Clearance is measured from the flight root to the lowest active part and is
 	// driven by the physics collision proxy, so a visual swap cannot move it.
 	GroundContactClearanceM = CosmVesselAssembler::ComputeGroundContactClearanceM(
 		*VesselDefinition, CurrentStage);
-
-	DragCube = CosmVesselAero::BuildDragCube(AeroParts);
 
 	UE_LOG(LogTemp, Display,
 		TEXT("CosmVessel: assembled '%s' stage=%d parts=%d meshes=%d"),
@@ -966,9 +911,9 @@ void AVessel::GetPartMassKg(TArray<double>& OutMassKg) const
 		{
 			const double Fuel = Instance.Part->Tank.CapacityKg > 0.0
 				? GetStageFillFraction(Instance.Stage) * Instance.Part->Tank.CapacityKg : 0.0;
-			Mass = FMath::Max(Instance.Part->Physics.DryMassKg, 0.0) + FMath::Max(Fuel, 0.0);
+			Mass = FMath::Max(Instance.Part->Physics.DryMassKg - Thermal.LostKg(OutMassKg.Num()), 0.0) + FMath::Max(Fuel, 0.0);
 		}
-		OutMassKg.Add(Mass);
+		OutMassKg.Add(Mass + (OutMassKg.Num() == PayloadMount ? PayloadMassKg : 0.0));
 	}
 }
 
@@ -1004,7 +949,7 @@ void AVessel::ApplyStats()
 	Stats = CosmVesselAssembler::ComputeStats(*VesselDefinition, CurrentStage);
 	CosmRcs::BuildJets(*VesselDefinition, CurrentStage, RcsJets);
 
-	DryMassKg = Stats.DryMassKg;
+	DryMassKg = Stats.DryMassKg + PayloadMassKg;
 	FuelCapacityKg = Stats.FuelCapacityKg;
 	MaxThrustN = Stats.StageThrustN.IsValidIndex(CurrentStage)
 		? Stats.StageThrustN[CurrentStage] : 0.0;
@@ -1031,6 +976,8 @@ void AVessel::ApplyStats()
 		StageFuelKg[Index] = (Index >= CurrentStage ? NewCap * Ratio : 0.0);
 	}
 	FuelKg = GetTotalActiveFuelKg();
+	Thermal.Configure(*VesselDefinition, AeroParts, Thermal.Parts());
+	RefreshThermalGauges();
 	BuildMassDistributions();
 	UpdatePhysicsMass();
 	RebuildActuatorCache();
@@ -1087,7 +1034,8 @@ const TArray<FCosmPartMassState>& AVessel::GetPartMassStates() const
 					State.CenterLocalM = Instance.RelTransform.GetLocation() / 100.0
 						+ Instance.RelTransform.GetRotation().RotateVector(Part->Physics.CenterOfMassM);
 					State.FuelKg = GetStageFillFraction(Instance.Stage) * FMath::Max(Part->Tank.CapacityKg, 0.0);
-					State.MassKg = FMath::Max(Part->Physics.DryMassKg, 0.0) + State.FuelKg;
+					State.MassKg = FMath::Max(Part->Physics.DryMassKg - Thermal.LostKg(Index), 0.0) + State.FuelKg;
+					if (Index == PayloadMount) { State.MassKg += PayloadMassKg; }
 				}
 			}
 		}
@@ -1096,9 +1044,34 @@ const TArray<FCosmPartMassState>& AVessel::GetPartMassStates() const
 	return PartMassStates;
 }
 
+void AVessel::SetPayloadMassKg(double MassKg)
+{
+	if (!FMath::IsFinite(MassKg) || MassKg < 0.0 || MassKg == PayloadMassKg || !VesselDefinition) { return; }
+	PayloadMassKg = MassKg;
+	DryMassKg = Stats.DryMassKg + PayloadMassKg;
+	BuildMassDistributions();
+	UpdatePhysicsMass();
+	if (DockHost.IsValid()) { DockHost->UpdatePhysicsMass(); }
+}
+
 void AVessel::BuildMassDistributions()
 {
 	DryMassDistribution = {};
+	PayloadMount = INDEX_NONE;
+	if (PayloadMassKg > 0.0)
+	{
+		for (int32 I = 0; I < VesselDefinition->Parts.Num(); ++I)
+		{
+			const auto& Candidate = VesselDefinition->Parts[I];
+			if (!Candidate.Part || Candidate.Stage < CurrentStage) { continue; }
+			if (PayloadMount == INDEX_NONE || (Candidate.Part->bIsCommand
+				&& (!VesselDefinition->Parts[PayloadMount].Part->bIsCommand
+					|| Candidate.Stage > VesselDefinition->Parts[PayloadMount].Stage)))
+			{
+				PayloadMount = I;
+			}
+		}
+	}
 	StageFuelDistributions.Init(FCosmMassDistribution(), Stats.StageFuelCapacityKg.Num());
 	FVector ThrustFirstMomentNm = FVector::ZeroVector;
 	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
@@ -1115,11 +1088,17 @@ void AVessel::BuildMassDistributions()
 		// Part-local diagonal inertia from the physics configuration, rotated
 		// into the vessel frame. Off-axis installs therefore contribute
 		// products of inertia instead of being flattened to a diagonal.
-		const FVector PartInertiaKgM2 = Part->Physics.GetInertiaDiagKgM2();
+		const double LostKg = Thermal.LostKg(static_cast<int32>(&Instance - VesselDefinition->Parts.GetData()));
+		const FVector PartInertiaKgM2 = Part->Physics.GetInertiaDiagKgM2() - Part->Physics.GetInertiaPerKgM2() * LostKg;
 		const FCosmInertiaTensor PartTensor = FCosmInertiaTensor::FromDiagonal(PartInertiaKgM2)
 			.RotatedBy(Transform.GetRotation());
-		const double PartMassKg = FMath::Max(Part->Physics.DryMassKg, 0.0);
+		const double PartMassKg = FMath::Max(Part->Physics.DryMassKg - LostKg, 0.0);
 		DryMassDistribution.Add(PartMassKg, CenterM, PartTensor);
+		if (PayloadMount != INDEX_NONE && &Instance == &VesselDefinition->Parts[PayloadMount])
+		{
+			DryMassDistribution.Add(PayloadMassKg, CenterM, FCosmInertiaTensor::FromDiagonal(
+				Part->Physics.GetInertiaPerKgM2() * PayloadMassKg).RotatedBy(Transform.GetRotation()));
+		}
 		if (StageFuelDistributions.IsValidIndex(Instance.Stage))
 		{
 			const double Capacity = Part->Tank.CapacityKg;
@@ -1354,7 +1333,8 @@ void AVessel::RebuildActuatorCache()
 
 bool AVessel::DeployParachutes()
 {
-	if (ChutePhase == CosmRecovery::ECosmChutePhase::Main || ParachuteAreaM2 <= 0.0)
+	if (bBurnedOut || ChutePhase == CosmRecovery::ECosmChutePhase::Main || ParachuteAreaM2 <= 0.0
+		|| Thermal.bChuteTooHot || LastAero.DynamicPressurePa > CosmRecovery::MaxChuteDynamicPressurePa)
 	{
 		return false;
 	}
@@ -1377,10 +1357,17 @@ bool AVessel::DeployParachutes()
 	return true;
 }
 
+double AVessel::RecoveryAltitudeM(const FCosmBodyInfo& Body, double DatumAltitudeM) const
+{
+	const double GroundM = bGroundContactValid && GroundContactBody == Body.Handle
+		? GroundContactRadiusM - Body.SurfaceRadiusM : Body.SeaLevelM;
+	return DatumAltitudeM - GroundM - GetGroundContactReachM();
+}
+
 void AVessel::AdvanceChuteDeployment(
 	double AltitudeAglM, double VerticalSpeedMps, double DynamicPressurePa, double DeltaSeconds)
 {
-	if (ParachuteAreaM2 <= 0.0 || DeltaSeconds <= 0.0)
+	if (bBurnedOut || ParachuteAreaM2 <= 0.0 || Thermal.bChuteTooHot || DeltaSeconds <= 0.0)
 	{
 		return;
 	}
@@ -1417,11 +1404,6 @@ void AVessel::RebuildRecoveryCache()
 	// negative; clamping it to zero made analytic contact treat the empty origin
 	// as a belly collider metres below the actual engines.
 	BellyClearanceM = -TNumericLimits<double>::Max();
-	HeatShieldCoverage = 0.0;
-	HullMaxTemperatureK = 1500.0;
-	double ShieldAreaM2 = 0.0;
-	double MaxCrossSectionM2 = 0.0;
-	HeatShieldMassKg = 0.0;
 	if (VesselDefinition)
 	{
 		for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
@@ -1449,22 +1431,12 @@ void AVessel::RebuildRecoveryCache()
 				const double HalfHeight = Axis.GetAbs() | Part->Physics.GetProxyExtentM();
 				BellyClearanceM = FMath::Max(BellyClearanceM, HalfHeight - Instance.RelTransform.GetLocation().Z * 0.01);
 			}
-			const double SectionM2 = UE_DOUBLE_PI * 0.25 * Part->Physics.SizeM.X * Part->Physics.SizeM.Y;
-			MaxCrossSectionM2 = FMath::Max(MaxCrossSectionM2, SectionM2);
-			if (Part->bHeatShield)
-			{
-				ShieldAreaM2 += FMath::Max(SectionM2, 0.0);
-				HullMaxTemperatureK = FMath::Max(HullMaxTemperatureK, Part->MaxTemperatureK);
-				HeatShieldMassKg += FMath::Max(Part->Physics.DryMassKg, 0.0);
-			}
 		}
 	}
 	if (BellyClearanceM < -1.0e30)
 	{
 		BellyClearanceM = 0.0;
 	}
-	HeatShieldCoverage = MaxCrossSectionM2 > 0.0
-		? FMath::Clamp(ShieldAreaM2 / MaxCrossSectionM2, 0.0, 1.0) : 0.0;
 	if (ParachuteAreaM2 <= 0.0)
 	{
 		ChutePhase = CosmRecovery::ECosmChutePhase::Stowed;
@@ -1495,27 +1467,59 @@ void AVessel::RebuildRecoveryCache()
 	}
 }
 
+void AVessel::RefreshThermalGauges()
+{
+	HeatTempK = Thermal.CriticalK;
+	HullMaxTemperatureK = Thermal.LimitK;
+	HeatShieldCoverage = Thermal.ShieldCoverage();
+	HeatFluxWm2 = Thermal.PeakFluxWm2;
+	AblatedMassKg = Thermal.TotalLossKg;
+}
+
+void AVessel::RestoreThermal(const TArray<FCosmPartHeat>& Parts, double LegacyK, double LegacyLossKg)
+{
+	if (!VesselDefinition) { return; }
+	Thermal.Configure(*VesselDefinition, AeroParts, Parts, LegacyK, LegacyLossKg);
+	RefreshThermalGauges();
+	BuildMassDistributions();
+	UpdatePhysicsMass();
+}
+
 void AVessel::ApplyAblation(double FluxWm2, double DeltaSeconds)
 {
-	if (HeatShieldCoverage <= 0.0 || HeatShieldMassKg <= 0.0 || DeltaSeconds <= 0.0
-		|| !FMath::IsFinite(FluxWm2))
+	if (DeltaSeconds <= 0.0 || !FMath::IsFinite(FluxWm2) || !VesselDefinition) { return; }
+	Thermal.Ablate(FluxWm2, DeltaSeconds);
+	if (Thermal.TotalLossKg != AblatedMassKg)
 	{
-		return;
+		RefreshThermalGauges();
+		BuildMassDistributions();
+		UpdatePhysicsMass();
 	}
-	const double FractionPerSec = CosmRecovery::AblationFractionPerSec(FluxWm2);
-	if (FractionPerSec <= 0.0)
+}
+
+void AVessel::AdvanceThermal(const FCosmAirSample& Air, const FVector& AirRelativeLocalMps, double ElapsedSec)
+{
+	if (!VesselDefinition || ElapsedSec <= 0.0) { return; }
+	ThermalFailureDelaySec = FMath::Max(0.0, ThermalFailureDelaySec - ElapsedSec);
+	Thermal.Step(AeroParts, StructureGraph, Air, AirRelativeLocalMps, ElapsedSec);
+	const bool bBurned = Thermal.TotalLossKg != AblatedMassKg;
+	RefreshThermalGauges();
+	if (bBurned)
 	{
-		return;
+		BuildMassDistributions();
+		UpdatePhysicsMass();
 	}
-	// The shield erodes from its own mass: coverage falls by the fraction of the
-	// shield that burned away, and the lost mass leaves the vessel with it.
-	const double Fraction = FMath::Clamp(FractionPerSec * DeltaSeconds, 0.0, 1.0);
-	const double LostKg = HeatShieldMassKg * Fraction;
-	HeatShieldMassKg = FMath::Max(HeatShieldMassKg - LostKg, 0.0);
-	HeatShieldCoverage = FMath::Max(
-		HeatShieldCoverage - HeatShieldCoverage * Fraction, 0.0);
-	AblatedMassKg += LostKg;
-	UpdatePhysicsMass();
+}
+
+bool AVessel::TryThermalFailure()
+{
+	if (bBurnedOut || ThermalFailureDelaySec > 0.0 || HeatTempK <= HullMaxTemperatureK
+		|| CVarHeatDamage.GetValueOnGameThread() == 0 || !VesselDefinition || IsDocked()) { return false; }
+	// Permit another cut after the assembly settles. A promoted brace can
+	// retain the part but cannot insulate it from continued overheating.
+	ThermalFailureDelaySec = 1.0;
+	ResolveStructuralFailure(true);
+	return true;
 }
 
 FCosmActuatorAuthority AVessel::BuildActuatorAuthority() const
@@ -1682,7 +1686,17 @@ void AVessel::Tick(float DeltaTime)
 
 	if (DockHost.IsValid())
 	{
+		const double PreviousEpoch = LastTickUniverseTimeSec;
 		FollowDockHost();
+		FCosmBodyInfo DockBody;
+		if (PreviousEpoch >= 0.0 && Orbit->GetBodyInfoAtTime(GetVelocityReferenceBody(), GetStateUniverseTimeSec(), DockBody))
+		{
+			const FVector R = UniPosM - DockBody.UniPosM;
+			const FVector Spin = FCosmBodyFrame::AngularVelocityRadPerSec(DockBody.RotationPeriodSec, DockBody.AxialTiltDeg);
+			const FVector AirVel = UniVelMps - FVector::CrossProduct(Spin, R);
+			AdvanceThermal(DockBody.SampleAir(R.Size() - DockBody.SurfaceRadiusM),
+				GetPhysicsAttitude().UnrotateVector(AirVel), GetStateUniverseTimeSec() - PreviousEpoch);
+		}
 		LastTickUniverseTimeSec = GetStateUniverseTimeSec();
 		AdvanceElectricalBus(Time->GetUniverseTime());
 		return;
@@ -1805,6 +1819,11 @@ void AVessel::Tick(float DeltaTime)
 		ManualBodyState.AngularVelocityLocalRadPerSec = FVector::ZeroVector;
 		ThrustTorqueLocalNm = FVector::ZeroVector;
 		UpdateEngineGimbal(FMath::Min(static_cast<double>(DeltaTime), 0.1));
+		LastAero = {};
+		if (LastTickUniverseTimeSec >= 0.0)
+		{
+			AdvanceThermal(Info.SampleAir(AltM), FVector::ZeroVector, Time->GetUniverseTime() - LastTickUniverseTimeSec);
+		}
 		AdvanceRails();
 		// SAS is attitude-only, so it is safe while the orbit is analytic. The
 		// map possesses the map pawn and drives the vessel through remote
@@ -1956,6 +1975,21 @@ void AVessel::Tick(float DeltaTime)
 	}
 
 	AdvanceElectricalBus(Time->GetUniverseTime());
+
+	static TAutoConsoleVariable<int32> DrawAero(TEXT("cosm.Vessel.DrawAero"), 0,
+		TEXT("Show aerodynamic directions at the force-weighted centre: cyan drag, yellow lift."));
+	if (bPlayerControlled && !bOnRails && DrawAero.GetValueOnGameThread() && LastAero.DynamicPressurePa > 0.0)
+	{
+		const FVector At = GetActorLocation() + GetActorQuat().RotateVector(LastAero.CenterOfPressureLocalM * 100.0);
+		auto DrawDirection = [&](const FVector& Axis, FColor Color)
+		{
+			if (Axis.IsNearlyZero()) { return; }
+			DrawDebugDirectionalArrow(World, At, At + GetActorQuat().RotateVector(Axis) * 500.0,
+				80.0f, Color, false, 0.0f, SDPG_Foreground, 2.0f);
+		};
+		DrawDirection(LastAero.DragDirLocal, FColor::Cyan);
+		DrawDirection(LastAero.LiftDirLocal, FColor::Yellow);
+	}
 
 	// Weld-spring visual flex is only visible on the controlled ship; skip it
 	// for background vessels to keep multi-vessel saves cheap.
@@ -2652,35 +2686,71 @@ void AVessel::SyncManualFrameFromUniverse()
 	ResetManualClockAndInterpolation();
 }
 
-FVector AVessel::SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumAltitudeM, const FVector& AirVelocityMps,
-	double MassKg, double ThrustN, FCosmAeroResult* Result) const
+FCosmAeroResult AVessel::EvaluateAero(const FCosmBodyInfo& Body, double AltM, const FVector& AirVelocityMps,
+	const FQuat& Attitude, const FVector& CenterM, double MassKg, double ThrustN,
+	TArray<FVector>* OutForcesN, TArray<FVector>* OutPointsM) const
 {
-	if (Result) { *Result = {}; }
-	if (Body.AtmosphereDensityKgM3 <= 0.0 || Body.AtmosphereTopM <= FMath::Max(DatumAltitudeM, 0.0)
-		|| AirVelocityMps.SizeSquared() <= 0.01) { return FVector::ZeroVector; }
-	const double Rho = Body.AtmosphereDensityKgM3 * FMath::Exp(-FMath::Max(DatumAltitudeM, 0.0) / FMath::Max(Body.AtmosphereScaleHeightM, 1.0));
-	if (Rho <= 1.e-12) { return FVector::ZeroVector; }
-	const FQuat Attitude = GetPhysicsAttitude();
-	const FCosmAeroResult Aero = CosmVesselAero::Solve(DragCube, Attitude.UnrotateVector(AirVelocityMps), FVector::UpVector,
-		Rho, 340.0, Stats.WingAreaM2, Stats.WingAreaM2 > 0.0 ? Stats.LiftCoefficient / Stats.WingAreaM2 : 0.0, ThrustN, bStrutsEnabled);
-	if (Result) { *Result = Aero; }
-	FVector Force = Aero.DragDirLocal * Aero.DragN + Aero.LiftDirLocal * Aero.LiftN;
+	const FCosmAirSample Air = Body.SampleAir(AltM);
+	FCosmAeroFlow Flow;
+	Flow.VelocityMps = Attitude.UnrotateVector(AirVelocityMps);
+	Flow.AngularRadPerSec = GetAngularVelocityLocalRad();
+	// Manual velocity is at the flight root. Chaos reports the COM velocity.
+	// Both air samples subtract the planet's surface velocity at the root.
+	if (!bChaosSurfaceActive)
+	{
+		Flow.VelocityMps += FVector::CrossProduct(Flow.AngularRadPerSec, CenterM);
+	}
+	if (CVarSurfaceCorotation.GetValueOnGameThread() != 0)
+	{
+		const FVector Spin = Attitude.UnrotateVector(BodyAngularVelocity);
+		Flow.AngularRadPerSec -= Spin;
+		Flow.VelocityMps -= FVector::CrossProduct(Spin, CenterM);
+	}
+	Flow.CenterM = CenterM;
+	Flow.DensityKgM3 = Air.DensityKgM3;
+	Flow.SoundSpeedMps = Air.SoundSpeedMps;
+	Flow.MaxForceN = FMath::Max(MassKg, 1.0) * (12.0 * 9.80665);
+	Flow.ThrustN = ThrustN;
+	Flow.bStruts = bStrutsEnabled;
 	const double ChuteAreaM2 = GetEffectiveParachuteAreaM2();
 	if (ChuteAreaM2 > 0.0)
 	{
-		const double ChuteN = CosmRecovery::ChuteDragN(Rho, AirVelocityMps.Size(), ChuteAreaM2)
+		Flow.ChuteDragN = CosmRecovery::ChuteDragN(Air.DensityKgM3, Flow.VelocityMps.Size(), ChuteAreaM2)
 			* CosmRecovery::ChuteOpeningFactor(ChutePhaseSec);
-		const FVector ChuteDir = -Attitude.UnrotateVector(AirVelocityMps).GetSafeNormal();
-		Force += ChuteDir * ChuteN;
-		if (Result)
+	}
+	return CosmVesselAero::SolveParts(AeroParts, Flow, OutForcesN, OutPointsM);
+}
+
+FVector AVessel::SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumAltitudeM, const FVector& AirVelocityMps,
+	double MassKg, double ThrustN, FCosmAeroResult* Result) const
+{
+	const FQuat Attitude = GetPhysicsAttitude();
+	const FCosmAeroResult Aero = EvaluateAero(Body, DatumAltitudeM, AirVelocityMps, Attitude,
+		CenterOfMassLocalM, MassKg, ThrustN, nullptr);
+	if (Result) { *Result = Aero; }
+	return Attitude.RotateVector(Aero.DragForceLocalN + Aero.LiftForceLocalN) / FMath::Max(MassKg, 1.0);
+}
+
+void AVessel::ApplyAeroLoads(const FCosmBodyInfo& Body, double AltM, const FVector& AirVelocityMps,
+	const FQuat& Attitude, const FVector& CenterM, double MassKg, double ThrustN, bool bChaos)
+{
+	LastAero = EvaluateAero(Body, AltM, AirVelocityMps, Attitude, CenterM, MassKg, ThrustN,
+		&AeroForcesLocalN, &AeroPointsLocalM);
+	const FVector OriginCm = bChaos ? ChaosSurfaceBody->GetBodyLocationCm() : FVector::ZeroVector;
+	for (int32 Index = 0; Index < AeroForcesLocalN.Num(); ++Index)
+	{
+		const FCosmAeroPart& P = AeroParts[Index];
+		const FVector& F = AeroForcesLocalN[Index];
+		if (F.IsNearlyZero()) { continue; }
+		const FVector& PointM = AeroPointsLocalM[Index];
+		RecordStepForce(P.DefinitionIndex, CosmStructure::ECosmLoadSource::Aero, PointM, F);
+		if (bChaos)
 		{
-			Result->DragN += ChuteN;
-			Result->DragForceLocalN += ChuteDir * ChuteN;
-			Result->LoadN += ChuteN;
+			// Apply once at the same lever arm used by the manual load ledger.
+			ChaosSurfaceBody->AddForceAtWorldCm(Attitude.RotateVector(F) * 100.0,
+				OriginCm + Attitude.RotateVector(PointM) * 100.0);
 		}
 	}
-	// Preserve the manual integrator's 12 g aerodynamic acceleration limit.
-	return (Attitude.RotateVector(Force) / FMath::Max(MassKg, 1.0)).GetClampedToMaxSize(12.0 * 9.80665);
 }
 
 void AVessel::RecordStepForce(int32 Index, CosmStructure::ECosmLoadSource Source, FVector PointM, FVector ForceN,
@@ -2690,7 +2760,8 @@ void AVessel::RecordStepForce(int32 Index, CosmStructure::ECosmLoadSource Source
 	const auto& Mount = VesselDefinition->Parts[Index];
 	if (!Mount.Part || Mount.Stage < CurrentStage) { return; }
 	ForceLedger.Add(Index, Mount.Links.InstanceId, Source, PointM, ForceN, FVector::ZeroVector,
-		Mount.Part->Physics.DryMassKg + Mount.Part->Tank.CapacityKg * GetStageFillFraction(Mount.Stage),
+		Mount.Part->Physics.DryMassKg - Thermal.LostKg(Index) + (Index == PayloadMount ? PayloadMassKg : 0.0)
+			+ Mount.Part->Tank.CapacityKg * GetStageFillFraction(Mount.Stage),
 		Mount.RelTransform.GetLocation() * 0.01
 			+ Mount.RelTransform.GetRotation().RotateVector(Mount.Part->Physics.CenterOfMassM),
 		MassFlowKgPerSec);
@@ -3005,6 +3076,9 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			}
 			if (Orbit->GetBodyInfoAtTime(ManualBody, LastStateUniverseTimeSec, RestInfo) && Origin)
 			{
+				LastAero = {};
+				AdvanceThermal(RestInfo.SampleAir(ManualBodyState.PositionM.Size() - RestInfo.SurfaceRadiusM),
+					FVector::ZeroVector, LastStateUniverseTimeSec - PoseEpochSec);
 				// A spinning body cannot be described by a fixed universe-axis
 				// offset: the ground would slide out from under the vessel. The
 				// anchor is body-fixed and the whole state is re-evaluated from
@@ -3261,39 +3335,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		AirRelativeVelMps -= FCosmBodyFrame::SurfaceVelocityMps(
 			UniPosM, Info.UniPosM, BodyAngularVelocity);
 	}
-	const FVector AeroAccel = SampleAeroAcceleration(Info, AltM, AirRelativeVelMps, MassKg, ThrustN, &LastAero);
-	// Book the applied resultant (including the acceleration cap) per exposed
-	// drag face; the ledger's sum is the force and moment the rigid body gets.
-	const int32 AeroRowStart = ForceLedger.Rows.Num();
-	if (VesselDefinition && !AeroAccel.IsNearlyZero())
-	{
-		const FVector LocalForce = Attitude.UnrotateVector(AeroAccel) * MassKg;
-		const FVector Dir = -LastAero.DragDirLocal;
-		auto Area = [&Dir](const FCosmAeroPart& P)
-		{
-			const bool Blocked = Dir.Z >= 0 ? P.bTopOccluded : P.bBottomOccluded;
-			return FMath::Abs(Dir.X) * P.SideAreaXM2 * P.SideCd + FMath::Abs(Dir.Y) * P.SideAreaYM2 * P.SideCd
-				+ (Blocked ? 0.0 : FMath::Abs(Dir.Z) * P.AxialAreaM2 * P.AxialCd);
-		};
-		double Total = 0.0;
-		for (const auto& P : AeroParts) { Total += Area(P); }
-		int32 Active = 0;
-		for (int32 I = 0; Total > UE_DOUBLE_SMALL_NUMBER && I < VesselDefinition->Parts.Num(); ++I)
-		{
-			const auto& Mount = VesselDefinition->Parts[I];
-			if (!Mount.Part || Mount.Stage < CurrentStage) { continue; }
-			if (!AeroParts.IsValidIndex(Active)) { break; }
-			const auto& P = AeroParts[Active++];
-			RecordStepForce(I, CosmStructure::ECosmLoadSource::Aero, P.RelPosM, LocalForce * (Area(P) / Total));
-		}
-	}
-	if (!AeroAccel.IsNearlyZero() && ForceLedger.Rows.Num() == AeroRowStart)
-	{
-		// No authored parts to split the resultant across: book it at the centre
-		// of pressure so the pitching moment about the centre of mass survives.
-		RecordVesselForce(CosmStructure::ECosmLoadSource::Aero, LastAero.CenterOfPressureLocalM,
-			Attitude.UnrotateVector(AeroAccel) * MassKg);
-	}
+	ApplyAeroLoads(Info, AltM, AirRelativeVelMps, Attitude, StepCenterLocalM, MassKg, ThrustN, false);
 	if (LastAero.DensityKgM3 > 0.0)
 	{
 		// The aero pitching moment now comes from the ledger rows above; this
@@ -3302,26 +3344,11 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 
 		// The canopy state machine runs every step: the drogue opens first, the
 		// main follows once the hull has settled below its altitude gate.
-		AdvanceChuteDeployment(AltM,
+		AdvanceChuteDeployment(RecoveryAltitudeM(Info, AltM),
 			FVector::DotProduct(RelVelMps, RelPosM.GetSafeNormal()),
 			LastAero.DynamicPressurePa, SimSeconds);
-
-		// Sutton-Graves-style stagnation heat flux, simplified. The threshold
-		// is a gameplay damage limit; heat shields cut the flux and raise it.
-		// Use the air-relative speed: on a rotating body the body-relative value
-		// carries omega x r, and since flux goes with the cube that alone inflated
-		// heating by (1 + omega*r / v)^3 - about five times at launch speed, which
-		// cooked hulls that were flying perfectly normal ascents.
-		const double Speed = AirRelativeVelMps.Size();
-		HeatFluxWm2 = CosmRecovery::HeatFluxScale(HeatShieldCoverage) * 1.83e-4
-			* FMath::Sqrt(LastAero.DensityKgM3 / 0.5) * Speed * Speed * Speed;
-		// The shield only pays for itself by burning: flux above the ablation
-		// threshold eats its mass and its coverage together.
-		ApplyAblation(HeatFluxWm2, SimSeconds);
-		HeatTempK += (HeatFluxWm2 * 0.0006
-			- 0.018 * (HeatTempK - 300.0)) * SimSeconds;
-		HeatTempK = FMath::Clamp(HeatTempK, 300.0, 3000.0);
 	}
+	AdvanceThermal(Info.SampleAir(AltM), Attitude.UnrotateVector(AirRelativeVelMps), SimSeconds);
 
 	// Terrain contact physics. The default S25 path feeds the vessel rigid
 	// body into FCosmConstraintSolver (legs/belly against the local terrain
@@ -3359,12 +3386,16 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			// velocity of the contact point relative to the rotating surface.
 			LastTerrainContactMps = IncomingMps;
 			LastSurfaceContactMps = SurfaceRelative;
+			// Rebuilding a fractured Chaos hull clears the contact manifold.
+			// Keep the contact state, but don't publish the same crash twice
+			// while the impact cooldown is active, even across solver changes.
+			const double SinceImpactSec = LastStateUniverseTimeSec - LastImpactDamageTimeSec;
+			if (SinceImpactSec >= 0.0 && SinceImpactSec < 0.5) { return; }
 			// A new contact after clearing the surface can break another joint.
 			// Resting contacts remain debounced by bTouchingTerrain, and a short
 			// cooldown keeps rough-terrain chatter from re-triggering impact damage,
 			// fracture diagnostics and the HUD warning on every step.
-			if (SurfaceRelative.SizeSquared() > FMath::Square(CrashToleranceMps)
-				&& LastStateUniverseTimeSec - LastImpactDamageTimeSec >= 0.5)
+			if (SurfaceRelative.SizeSquared() > FMath::Square(CrashToleranceMps))
 			{
 				LastImpactDamageTimeSec = LastStateUniverseTimeSec;
 				const FVector Relative = SurfaceRelative;
@@ -4017,11 +4048,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				}
 			}
 		}
-		if (!bStructuralFailure && CVarHeatDamage.GetValueOnGameThread() != 0 && HeatTempK > HullMaxTemperatureK)
-		{
-			ResolveStructuralFailure(true);
-		}
-		else if (!bStructuralFailure && bLedgerOverload)
+		if (!TryThermalFailure() && !bStructuralFailure && bLedgerOverload)
 		{
 			ResolveStructuralFailure(false, FVector::ZeroVector, &DamageFailedEdges);
 		}
@@ -4563,8 +4590,9 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 				bTouchingTerrain = true;
 				LastTerrainContactMps = IncomingMps;
 				LastSurfaceContactMps = Relative;
-				if (Relative.SizeSquared() > FMath::Square(CrashToleranceMps)
-					&& EpochSec - LastImpactDamageTimeSec >= 0.5)
+				const double SinceImpactSec = EpochSec - LastImpactDamageTimeSec;
+				if (SinceImpactSec >= 0.0 && SinceImpactSec < 0.5) { continue; }
+				if (Relative.SizeSquared() > FMath::Square(CrashToleranceMps))
 				{
 					LastImpactDamageTimeSec = EpochSec;
 					ApplyContactDamage(Relative);
@@ -4731,51 +4759,14 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 		AirRelativeVelMps -= FCosmBodyFrame::SurfaceVelocityMps(
 			UniPosM, Info.UniPosM, PlanetSpin);
 	}
-	const FVector AeroAccel = SampleAeroAcceleration(Info, AltM, AirRelativeVelMps, MassKg, ThrustN, &LastAero);
-	if (!AeroAccel.IsNearlyZero())
-	{
-		ChaosSurfaceBody->AddAccelerationCmS2(AeroAccel * 100.0);
-	}
-	const int32 AeroRowStart = ForceLedger.Rows.Num();
-	if (VesselDefinition && !AeroAccel.IsNearlyZero())
-	{
-		const FVector LocalForce = Rot.UnrotateVector(AeroAccel) * MassKg;
-		const FVector Dir = -LastAero.DragDirLocal;
-		auto Area = [&Dir](const FCosmAeroPart& P)
-		{
-			const bool Blocked = Dir.Z >= 0 ? P.bTopOccluded : P.bBottomOccluded;
-			return FMath::Abs(Dir.X) * P.SideAreaXM2 * P.SideCd + FMath::Abs(Dir.Y) * P.SideAreaYM2 * P.SideCd
-				+ (Blocked ? 0.0 : FMath::Abs(Dir.Z) * P.AxialAreaM2 * P.AxialCd);
-		};
-		double Total = 0.0;
-		for (const FCosmAeroPart& P : AeroParts) { Total += Area(P); }
-		int32 Active = 0;
-		for (int32 I = 0; Total > UE_DOUBLE_SMALL_NUMBER && I < VesselDefinition->Parts.Num(); ++I)
-		{
-			const FCosmVesselPartInstance& Mount = VesselDefinition->Parts[I];
-			if (!Mount.Part || Mount.Stage < CurrentStage) { continue; }
-			if (!AeroParts.IsValidIndex(Active)) { break; }
-			const FCosmAeroPart& P = AeroParts[Active++];
-			RecordStepForce(I, CosmStructure::ECosmLoadSource::Aero, P.RelPosM, LocalForce * (Area(P) / Total));
-		}
-	}
-	if (!AeroAccel.IsNearlyZero() && ForceLedger.Rows.Num() == AeroRowStart)
-	{
-		RecordVesselForce(CosmStructure::ECosmLoadSource::Aero, LastAero.CenterOfPressureLocalM,
-			Rot.UnrotateVector(AeroAccel) * MassKg);
-	}
+	ApplyAeroLoads(Info, AltM, AirRelativeVelMps, Rot, CenterOfMassLocalM, MassKg, ThrustN, true);
 	if (LastAero.DensityKgM3 > 0.0 && DeltaSeconds > 0.0)
 	{
-		AdvanceChuteDeployment(AltM,
+		AdvanceChuteDeployment(RecoveryAltitudeM(Info, AltM),
 			FVector::DotProduct(ManualBodyState.LinearVelocityMps, ManualBodyState.PositionM.GetSafeNormal()),
 			LastAero.DynamicPressurePa, DeltaSeconds);
-		const double Speed = AirRelativeVelMps.Size();
-		HeatFluxWm2 = CosmRecovery::HeatFluxScale(HeatShieldCoverage) * 1.83e-4
-			* FMath::Sqrt(LastAero.DensityKgM3 / 0.5) * Speed * Speed * Speed;
-		if (bGroundContactValid) { ApplyAblation(HeatFluxWm2, DeltaSeconds); }
-		HeatTempK += (HeatFluxWm2 * 0.0006 - 0.018 * (HeatTempK - 300.0)) * DeltaSeconds;
-		HeatTempK = FMath::Clamp(HeatTempK, 300.0, 3000.0);
 	}
+	AdvanceThermal(Info.SampleAir(AltM), Rot.UnrotateVector(AirRelativeVelMps), DeltaSeconds);
 	if (ChaosSurfaceBody
 		&& FMath::Abs(ChaosSurfaceBody->GetBuiltMassKg() - GetWetMassKg()) > 0.25)
 	{
@@ -4913,6 +4904,7 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 			ChaosSurfaceBody->AddAngularAccelerationRadS2(Rot.RotateVector(AngAccelLocal));
 		}
 	}
+	TryThermalFailure();
 }
 
 void AVessel::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -5198,10 +5190,18 @@ bool AVessel::BuildAttitudeDemand(double DeltaSeconds, FCosmVesselAttitudeDemand
 	if (SasMode == ECosmVesselSasMode::Prograde || SasMode == ECosmVesselSasMode::Retrograde)
 	{
 		const FVector CurrentNose = Current.GetAxisZ();
-		const double SpeedSq = UniVelMps.SizeSquared();
-		if (SpeedSq > 1.0)
+		// A shield must point into the moving gas. Tracking the inertial
+		// velocity here introduces steady sideslip and saturates the wheels,
+		// especially as the descending capsule approaches co-rotation.
+		FVector ReferenceMps = UniVelMps;
+		if (SasMode == ECosmVesselSasMode::Retrograde && Thermal.HottestShieldK > 0.0
+			&& LastAero.DensityKgM3 > 0.0 && !bOnRails && CVarSurfaceCorotation.GetValueOnGameThread() != 0)
 		{
-			SasLastProgradeDirection = UniVelMps.GetSafeNormal();
+			ReferenceMps -= FVector::CrossProduct(BodyAngularVelocity, ManualBodyState.PositionM);
+		}
+		if (ReferenceMps.SizeSquared() > 1.0)
+		{
+			SasLastProgradeDirection = ReferenceMps.GetSafeNormal();
 		}
 		else if (SasLastProgradeDirection.IsNearlyZero())
 		{
@@ -6020,7 +6020,8 @@ void AVessel::InputStage()
 		Child->StageFuelKg[0] = FMath::Clamp(GetCurrentStageFuelKg(), 0.0, Child->FuelCapacityKg);
 		Child->FuelKg = Child->StageFuelKg[0];
 		Child->ElectricalBus.ChargeEC = Child->ElectricalBus.CapacityEC * ElectricalBus.FillFraction();
-		Child->UpdatePhysicsMass();
+		Child->RestoreThermal(Thermal.Parts());
+		Child->ThermalFailureDelaySec = ThermalFailureDelaySec;
 		ChildComLocalM = Child->CenterOfMassLocalM;
 		ReleasedChild = Child;
 		SeparationImpulseLocal = ActiveLink.SeparationImpulseMps;
@@ -6071,6 +6072,10 @@ void AVessel::InputStage()
 			Debris->InitDebris(VelocityBody, PartTransform, PartUniM, PartVelMps,
 				Mesh->GetStaticMesh(), Mesh->GetMaterial(0), PartTransform.GetScale3D(), 100.0,
 				Cast<UInstancedStaticMeshComponent>(Mesh));
+			if (PartMeshPartIndices.IsValidIndex(Index))
+			{
+				Debris->SetTemperatureK(Thermal.TemperatureK(PartMeshPartIndices[Index]));
+			}
 			Debris->SetSeparationGrace(SeparationCollisionGraceSec, this, SeparationGroup);
 			SpawnedDebris.Add(Debris);
 		}
@@ -6142,7 +6147,7 @@ void AVessel::InputStage()
 		GEngine->AddOnScreenDebugMessage(
 			-1, 2.5f, FColor::Green,
 			FString::Printf(TEXT("STAGE %d released  |  wet %.0f kg  TWR %.2f"),
-				CurrentStage - 1, DryMassKg + FuelKg, Stats.LaunchTWR));
+				CurrentStage - 1, GetWetMassKg(), Stats.LaunchTWR));
 	}
 }
 

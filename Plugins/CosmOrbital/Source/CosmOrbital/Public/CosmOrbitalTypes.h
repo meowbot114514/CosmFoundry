@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "CosmTypes.h"
+#include "CosmAtmosphere.h"
 #include "CosmOrbitalTypes.generated.h"
 
 /**
@@ -90,6 +91,12 @@ struct FCosmBodySpec
 	double AtmosphereScaleHeightM = 8500.0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	double SeaTemperatureK = 288.15;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	double SeaLevelM = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
 	double MaxSettledGroundWarpRate = 1000.0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
@@ -164,13 +171,26 @@ struct FCosmBodyInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Body")
 	double AtmosphereTopM = 0.0;
 
-	/** Sea-level atmospheric density (kg/m^3); 0 = airless. */
+	/** Legacy datum atmospheric density (kg/m^3); 0 = airless. */
 	UPROPERTY(BlueprintReadOnly, Category = "Body")
 	double AtmosphereDensityKgM3 = 0.0;
 
-	/** Exponential density scale height (m). */
+	/** Pressure scale height at sea level (m). */
 	UPROPERTY(BlueprintReadOnly, Category = "Body")
 	double AtmosphereScaleHeightM = 8500.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Body")
+	double SeaTemperatureK = 288.15;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Body")
+	double SeaLevelM = 0.0;
+
+	/** Static air at radial altitude above the datum sphere, in metres. */
+	FCosmAirSample SampleAir(double DatumAltitudeM) const
+	{
+		return CosmAtmosphere::Sample(DatumAltitudeM, AtmosphereTopM, AtmosphereDensityKgM3,
+			AtmosphereScaleHeightM, SeaLevelM, SeaTemperatureK);
+	}
 
 	/** Per-body warp policy, copied from UPlanetDefinition. */
 	UPROPERTY(BlueprintReadOnly, Category = "Body")

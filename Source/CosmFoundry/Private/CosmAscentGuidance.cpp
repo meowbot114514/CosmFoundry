@@ -67,7 +67,7 @@ namespace
 	 * vertical through the thick lower air, then an increasing pitch-over so
 	 * the stack is nearly horizontal by the time it leaves the atmosphere.
 	 * Height is measured from the launch pad so high-altitude launch sites
-	 * (the home pad sits at 4.9 km) still get the same smooth gravity turn.
+	 * still get the same smooth gravity turn.
 	 * Keeping the schedule tied to altitude (not speed) makes heavy stacks and
 	 * high-thrust booster stacks follow the same efficient gravity turn; the
 	 * acceleration and dynamic-pressure limiters keep either inside the load
@@ -294,7 +294,10 @@ void UCosmFlightControlSubsystem::AdvanceAscent(AVessel& Ship, FCosmAscentTask& 
 	// vehicle follows; it lets the lateral channel hold the launch plane.
 	const FVector Side = FVector::CrossProduct(Up, Tangent).GetSafeNormal();
 	const double VerticalSpeedMps = V | Up;
-	const double TangentSpeedMps = V | Tangent;
+	// Both along-track and cross-track motion support the orbit. From a pad
+	// outside the target plane, using only V dot Tangent overestimates the
+	// inward acceleration and starts the circularization burn too early.
+	const double TangentSpeedMps = (V - Up * VerticalSpeedMps).Size();
 	const double GM = Body.GM;
 	const double MassKg = FMath::Max(Ship.GetWetMassKg(), 1.0);
 	const double FullAccelMps2 = Ship.MaxThrustN / MassKg;
@@ -305,17 +308,11 @@ void UCosmFlightControlSubsystem::AdvanceAscent(AVessel& Ship, FCosmAscentTask& 
 	}
 
 	// Environment and load limits (MechJeb-style MaxQ / MaxG throttle envelope).
-	double DensityKgM3 = 0.0;
-	if (Body.AtmosphereTopM > 0.0 && Body.AtmosphereDensityKgM3 > 0.0 && AltitudeM < Body.AtmosphereTopM)
-	{
-		DensityKgM3 = Body.AtmosphereDensityKgM3 * FMath::Exp(
-			-FMath::Max(AltitudeM, 0.0) / FMath::Max(Body.AtmosphereScaleHeightM, 1.0));
-	}
+	const double DensityKgM3 = Body.SampleAir(AltitudeM).DensityKgM3;
 	// Dynamic pressure uses air-relative speed: the ground and atmosphere
 	// co-rotate, so a rocket parked on the pad has zero airspeed even though
 	// its inertial tangential speed is the surface rotation rate.
-	const FVector SurfaceVelMps = FVector::CrossProduct(Ship.GetBodyAngularVelocityRadPerSec(), P);
-	const double AirSpeedMps = (V - SurfaceVelMps).Size();
+	const double AirSpeedMps = CosmFlightSurface::AirVelocityMps(Ship, P, V).Size();
 	const double DynamicPressurePa = 0.5 * DensityKgM3 * AirSpeedMps * AirSpeedMps;
 	const double MaxAccelMps2 = MaxAscentAccelG * G0;
 

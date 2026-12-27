@@ -4,6 +4,7 @@
 #include "Async/Async.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "Math/Float16.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "ProceduralMeshComponent.h"
 #include "CosmOriginSubsystem.h"
@@ -622,13 +623,24 @@ FCosmChunkNeighborLevels UCosmTerrainLODComponent::QueryNeighborLevels(
 	const double U1 = (Quad.X + 1) * Inv;
 	const double V0 = Quad.Y * Inv;
 	const double V1 = (Quad.Y + 1) * Inv;
-	const double Eps = FMath::Max(0.25 * Inv, 1.0e-9);
+	// Probe just across the edge. A quarter of a coarse chunk can skip
+	// the very fine neighbour that should trigger a balancing split.
+	const double Eps = 0.25 / static_cast<double>(1ULL << MaxLODLevel);
+
+	auto Lookup = [&](uint8 Face, double U, double V, FCosmQuadId& OutLeaf)
+	{
+		// Prefer the visible ancestor at streaming frontiers. Where there
+		// is no visible mesh yet, prepare the edge for its queued neighbour
+		// instead of adding a temporary flange and rebuilding both chunks.
+		return FindCoveringLeaf(Leaves, Face, U, V, OutLeaf)
+			|| (&Leaves == &DisplayLeaves && FindCoveringLeaf(FrameLeaves, Face, U, V, OutLeaf));
+	};
 
 	auto QueryPoint = [&](double U, double V, FCosmQuadId& OutLeaf) -> bool
 	{
 		if (U >= 0.0 && U <= 1.0 && V >= 0.0 && V <= 1.0)
 		{
-			return FindCoveringLeaf(Leaves, Quad.Face, U, V, OutLeaf);
+			return Lookup(Quad.Face, U, V, OutLeaf);
 		}
 		if (!bAllowCrossFace)
 		{
@@ -652,7 +664,7 @@ FCosmChunkNeighborLevels UCosmTerrainLODComponent::QueryNeighborLevels(
 		// Unknown and forced a skirt.
 		FaceU = FMath::Clamp(FaceU, 0.0, 1.0);
 		FaceV = FMath::Clamp(FaceV, 0.0, 1.0);
-		return FindCoveringLeaf(Leaves, Sample.Face, FaceU, FaceV, OutLeaf);
+		return Lookup(Sample.Face, FaceU, FaceV, OutLeaf);
 	};
 
 	// Sample three points along each edge: one fine neighbour can cover only
@@ -667,15 +679,15 @@ FCosmChunkNeighborLevels UCosmTerrainLODComponent::QueryNeighborLevels(
 			FCosmQuadId Neighbor;
 			if (QueryPoint(UStart + UDelta * T, VStart + VDelta * T, Neighbor))
 			{
-				MaxLevel = FMath::Max(MaxLevel, Neighbor.Level);
+				// Unknown is 255 and would win every unsigned max.
+				MaxLevel = MaxLevel == CosmNoNeighborLevel ? Neighbor.Level : FMath::Max(MaxLevel, Neighbor.Level);
 			}
 		}
 		return MaxLevel;
 	};
 
-	// Face boundaries are cube edges. Their neighbour has a rotated
-	// parameterization, so cross-face levels are used only to enforce the LOD
-	// rule; edge fanning stays same-face and skirts cover the six cube seams.
+	// Shared cube edges have the same subdivisions, even when the
+	// neighbouring face swaps or reverses its U and V axes.
 	const double DU = U1 - U0;
 	const double DV = V1 - V0;
 	const double HU = DU * 0.5;
@@ -1034,6 +1046,45 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 				DetailRelief.Emplace(1.0 - FMath::Clamp(Radial, -1.0, 1.0),
 					Radius - Def->RadiusMeters - Def->SeaLevelMeters);
 			}
+		}
+	}
+	const UPlanetDefinition* Definition = Planet->GetPlanetDefinition();
+	static const bool bSkipDetail = FParse::Param(FCommandLine::Get(), TEXT("CosmNoSurfaceDetail"));
+
+	if (!bGeometryDetail && !bSkipDetail && !bFlatColor && !bUnlitTerrain && !bWireframe && Definition
+		&& Definition->Recipe.Kind == FCosmPlanetRecipe::EKind::Earth
+		&& Definition->TerrainMaterial.IsNull() && Definition->WeightMaterial.IsNull())
+	{
+		static TWeakObjectPtr<UMaterialInterface> Detail;
+		if (!Detail.IsValid())
+		{
+			Detail = LoadObject<UMaterialInterface>(nullptr,
+				TEXT("/Game/CosmTerrain/M_SurfaceDetail.M_SurfaceDetail"));
+		}
+		if (Detail.IsValid())
+		{
+			// Wrap only the centre, never individual vertices inside a triangle.
+			// Split each metre coordinate into two half UVs so even a far-away
+			// camera origin cannot quantize our centimetre-scale surface noise.
+			auto Wrap = [](double M) { return M - 8192.0 * FMath::RoundToDouble(M / 8192.0); };
+			auto Pack = [](double M)
+			{
+				const float High = static_cast<float>(FFloat16(static_cast<float>(M / 64.0)));
+				return FVector2D(High, M - 64.0 * High);
+			};
+			const FVector& C = Result.CenterRelM;
+			const FVector Offset(Wrap(C.X), Wrap(C.Y), Wrap(C.Z));
+			DetailPlanar.Reserve(Result.MeshData.Vertices.Num());
+			DetailHeightMask.Reserve(Result.MeshData.Vertices.Num());
+			DetailRelief.Reserve(Result.MeshData.Vertices.Num());
+			for (const FVector& VertexCm : Result.MeshData.Vertices)
+			{
+				const FVector M = Offset + VertexCm * 0.01;
+				DetailPlanar.Add(Pack(M.X));
+				DetailHeightMask.Add(Pack(M.Y));
+				DetailRelief.Add(Pack(M.Z));
+			}
+			SurfaceMaterial = Detail.Get();
 		}
 	}
 	TArray<FLinearColor> DebugColors;
@@ -1430,8 +1481,9 @@ bool UCosmTerrainLODComponent::NeedsEdgeRebuild(
 			return BakedLevel != CurrentLevel;
 		}
 		// Neighbour is same or finer: our edge must be full resolution.
-		// A baked coarse fan is an over-collapsed edge and no longer matches.
-		return BakedLevel != CosmNoNeighborLevel && BakedLevel < QuadLevel;
+		// Both an obsolete coarse fan and an overlapping temporary flange
+		// must go. Changes between same and finer need no geometry update.
+		return BakedLevel == CosmNoNeighborLevel || BakedLevel < QuadLevel;
 	};
 
 	return HalfNeedsRebuild(Baked.SouthA, Current.SouthA)
@@ -1470,11 +1522,11 @@ void UCosmTerrainLODComponent::MaybeRebuildNeighborEdges(FCosmChunkEntry& Entry)
 	{
 		return;
 	}
-	Entry.LastNeighborCheckFrame = FrameCounter;
 	if (NeighborChecksThisFrame >= 64)
 	{
 		return;
 	}
+	Entry.LastNeighborCheckFrame = FrameCounter;
 	++NeighborChecksThisFrame;
 
 	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().NeighborRebuildMs);

@@ -94,6 +94,7 @@
         "warpAtmosphereRate": 4.0,
         "warpSpaceRate": 1000.0,
         "noiseSeed": 20261125,
+        "generation": { "version": 2 },
         "noiseLayers": [
           { "type": "fbm", "frequency": 1.6, "amplitude": 6240.0, "octaves": 5, "warp": 0.18 },
           { "type": "ridged", "frequency": 6.5, "amplitude": 3360.0, "octaves": 6, "warp": 0.30 },
@@ -101,12 +102,22 @@
           { "type": "fbm", "frequency": 70.0, "amplitude": 300.0, "octaves": 3 }
         ],
         "biomes": [
-          { "id": "ice", "tint": [232, 240, 246], "tempMin": -1000, "tempMax": -12, "moistMin": 0, "moistMax": 1 },
-          { "id": "alpine", "tint": [125, 122, 115], "tempMin": -1000, "tempMax": 1000, "moistMin": 0, "moistMax": 1, "altMin": 6000 },
-          { "id": "tundra", "tint": [145, 160, 138], "tempMin": -12, "tempMax": 2, "moistMin": 0, "moistMax": 1 },
-          { "id": "desert", "tint": [212, 186, 132], "tempMin": 5, "tempMax": 60, "moistMin": 0, "moistMax": 0.3 },
-          { "id": "forest", "tint": [32, 95, 50], "tempMin": 2, "tempMax": 28, "moistMin": 0.55, "moistMax": 1 },
-          { "id": "grassland", "tint": [88, 150, 72], "tempMin": -5, "tempMax": 45, "moistMin": 0.3, "moistMax": 1 }
+          { "id": "frozen_sea", "tint": [183, 214, 228], "altMax": -0.000001, "tempMax": -8 },
+          { "id": "ocean", "tint": [10, 48, 105], "altMax": -0.000001 },
+          { "id": "alpine", "tint": [134, 122, 107], "altMin": 3650 },
+          { "id": "ice", "tint": [223, 232, 237], "tempMax": -12 },
+          { "id": "alpine_meadow", "tint": [119, 134, 80], "altMin": 2100 },
+          { "id": "tundra", "tint": [139, 137, 103], "tempMax": -4 },
+          { "id": "shore", "tint": [212, 193, 153], "altMax": 30 },
+          { "id": "wetland", "tint": [42, 90, 68], "tempMin": 5, "moistMin": 0.76, "altMax": 160 },
+          { "id": "desert", "tint": [217, 163, 90], "tempMin": 9, "moistMax": 0.26 },
+          { "id": "cold_desert", "tint": [172, 155, 130], "moistMax": 0.26 },
+          { "id": "rainforest", "tint": [22, 87, 51], "tempMin": 16, "moistMin": 0.62 },
+          { "id": "savanna", "tint": [168, 159, 72], "tempMin": 14, "moistMax": 0.50 },
+          { "id": "steppe", "tint": [164, 146, 92], "moistMax": 0.40 },
+          { "id": "taiga", "tint": [47, 86, 69], "tempMax": 5, "moistMin": 0.48 },
+          { "id": "forest", "tint": [57, 114, 55], "moistMin": 0.55 },
+          { "id": "grassland", "tint": [125, 151, 76] }
         ],
         "surfaceProfile": {
           "enabled": true,
@@ -174,6 +185,7 @@
         "warpAtmosphereRate": 4.0,
         "warpSpaceRate": 1000.0,
         "noiseSeed": 411,
+        "generation": { "version": 2 },
         "surfaceProfile": {
           "enabled": true,
           "styleId": "regolith",
@@ -238,9 +250,10 @@
           { "type": "fbm", "frequency": 30.0, "amplitude": 600.0, "octaves": 4 }
         ],
         "biomes": [
-          { "id": "glacier", "tint": [225, 240, 250], "tempMin": -1000, "tempMax": -25, "moistMin": 0, "moistMax": 1 },
-          { "id": "frozen_sea", "tint": [150, 190, 230], "tempMin": -25, "tempMax": -8, "moistMin": 0, "moistMax": 1 },
-          { "id": "snowfield", "tint": [235, 235, 240], "tempMin": -8, "tempMax": 1000, "moistMin": 0, "moistMax": 1 }
+          { "id": "frozen_sea", "tint": [150, 190, 230], "altMax": -0.000001 },
+          { "id": "frost_rock", "tint": [137, 151, 161], "altMin": 2700 },
+          { "id": "glacier", "tint": [203, 229, 245], "tempMax": -48 },
+          { "id": "snowfield", "tint": [235, 235, 240] }
         ]
       }
     },

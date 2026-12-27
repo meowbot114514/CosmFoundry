@@ -788,6 +788,13 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 		Vz.HorizontalSpeedMps = FMath::Sqrt(FMath::Max(0.0, V.SizeSquared() - Vz.VerticalSpeedMps * Vz.VerticalSpeedMps));
 		Vz.DynamicPressurePa = Vessel->IsOnRails() ? 0.0 : Vessel->LastAero.DynamicPressurePa;
 		Vz.MachNumber = Vessel->IsOnRails() ? 0.0 : Vessel->LastAero.Mach;
+		if (!Vessel->IsOnRails() && Vz.DynamicPressurePa > 0.0)
+		{
+			Vz.AngleOfAttackDeg = Vessel->LastAero.AngleOfAttackDeg;
+			Vz.AeroLiftN = Vessel->LastAero.LiftN;
+			Vz.AeroDragN = Vessel->LastAero.DragN;
+			Vz.AeroTorqueNm = Vessel->LastAero.TorqueLocalNm.Size();
+		}
 		Vz.ThrustN = Vessel->GetLastAppliedThrustN();
 		Vz.Throttle = Vessel->GetThrottle();
 		Vz.MassKg = Vessel->GetWetMassKg();
@@ -806,6 +813,9 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 		Vz.HeatLimitK = Vessel->GetHullMaxTemperatureK();
 		Vz.HeatFluxWm2 = Vessel->HeatFluxWm2;
 		Vz.HeatShieldCoverage = Vessel->GetHeatShieldCoverage();
+		Vz.CriticalPartId = Vessel->GetThermal().CriticalPartId;
+		Vz.ShieldTemperatureK = Vessel->GetThermal().HottestShieldK;
+		Vz.AblatorRemaining01 = Vessel->GetThermal().AblatorFraction();
 		Vz.MaxJointUtilization = Vessel->GetLastJointUtilization();
 		for (const CosmStructure::FCosmPartForceRecord& Row : Vessel->GetStepForceRecords())
 		{
@@ -877,7 +887,7 @@ FCosmVisualizationSnapshot UCosmTelemetrySubsystem::BuildSnapshot(ACosmPlayerCon
 		if (Vz.HeatLimitK > 0.0 && Vz.HeatTempK > 0.75 * Vz.HeatLimitK)
 		{
 			AddAlarm(Vz.HeatTempK > 0.95 * Vz.HeatLimitK ? 2 : 1,
-				FString::Printf(TEXT("HEAT %.0f / %.0f K"), Vz.HeatTempK, Vz.HeatLimitK));
+				FString::Printf(TEXT("HEAT %s %.0f / %.0f K"), *Vz.CriticalPartId.ToString(), Vz.HeatTempK, Vz.HeatLimitK));
 		}
 		if (Vz.MaxJointUtilization > 0.35)
 		{

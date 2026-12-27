@@ -9,6 +9,12 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 
+FVector CosmFlightSurface::AirVelocityMps(const AVessel& Ship, const FVector& P, const FVector& V)
+{
+	static const IConsoleVariable* Corotation = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.SurfaceCorotation"));
+	return Corotation && !Corotation->GetInt() ? V : V - FVector::CrossProduct(Ship.GetBodyAngularVelocityRadPerSec(), P);
+}
+
 bool CosmFlightSurface::IsSoftContact(const FVector& RadialUp, const FVector& IncomingRelMps)
 {
 	constexpr double SoftContactMps = 1.5;
@@ -100,19 +106,12 @@ bool CosmFlightSurface::PredictCoast(const AVessel& Ship, FCoastContact& Out, FS
 		return false;
 	}
 	const double Mass = Ship.GetWetMassKg();
-	const bool bCorotateAir = Ship.GetBodyAngularVelocityRadPerSec().SizeSquared() > 0.0
-		&& [&]()
-		{
-			const IConsoleVariable* Cvar = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.SurfaceCorotation"));
-			return !Cvar || Cvar->GetInt() != 0;
-		}();
 	auto Acceleration = [&](const FVector& P, const FVector& V)
 	{
 		const double R = FMath::Max(P.Size(), 1.0);
 		// Air co-rotates with the surface exactly as in IntegrateManualFlight;
 		// without this the forecast sees the planet's spin as extra airspeed.
-		const FVector AirVel = bCorotateAir
-			? V - FVector::CrossProduct(Ship.GetBodyAngularVelocityRadPerSec(), P) : V;
+		const FVector AirVel = AirVelocityMps(Ship, P, V);
 		return -P * (Info.GM / (R * R * R)) + Ship.SampleAeroAcceleration(Info, R - Info.SurfaceRadiusM, AirVel, Mass);
 	};
 	auto MeasureClearance = [&](const FVector& P, double Time, double& HeightM)

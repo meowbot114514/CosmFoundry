@@ -2,16 +2,13 @@
 
 #include "CoreMinimal.h"
 
-/**
- * One part's aerodynamic box in vessel-local space (meters).
- *
- * KSP uses a six-faced drag cube per part: face area * Cd, weighted by how
- * squarely the face meets the airstream, minus faces covered by another part.
- * We keep the same model, but the aggregate force is applied to Cosm's custom
- * double-precision rigid body instead of a Chaos body.
- */
+class UVesselDefinition;
+
+/** Assembly cache. Dimensions are in part axes, positions relative to the flight root. */
 struct FCosmAeroPart
 {
+	int32 DefinitionIndex = INDEX_NONE;
+	FQuat Orientation = FQuat::Identity;
 	FVector RelPosM = FVector::ZeroVector;
 	FVector DimsM = FVector(1.0, 1.0, 1.0);
 	double DryMassKg = 100.0;
@@ -23,7 +20,24 @@ struct FCosmAeroPart
 	double SideAreaXM2 = 0.0;
 	double SideAreaYM2 = 0.0;
 	double AxialCd = 0.8;
+	double ReverseCd = 0.8;
 	double SideCd = 0.4;
+	double ParachuteAreaM2 = 0.0;
+	bool bRound = true;
+	bool bCone = false;
+	bool bHeatShield = false;
+	/** Fraction of each vessel-axis face visible looking down the corresponding ray. */
+	FVector Positive = FVector::OneVector;
+	FVector Negative = FVector::OneVector;
+
+	/** Unit direction from vessel into the flow, in vessel axes. */
+	double Exposure(const FVector& TowardFlowLocal) const
+	{
+		const FVector& V = TowardFlowLocal;
+		return V.X * V.X * (V.X >= 0 ? Positive.X : Negative.X)
+			+ V.Y * V.Y * (V.Y >= 0 ? Positive.Y : Negative.Y)
+			+ V.Z * V.Z * (V.Z >= 0 ? Positive.Z : Negative.Z);
+	}
 
 	bool bTopOccluded = false;
 	bool bBottomOccluded = false;
@@ -49,6 +63,31 @@ struct FCosmAeroResult
 	FVector CenterOfPressureLocalM = FVector::ZeroVector;
 	FVector DragForceLocalN = FVector::ZeroVector;
 	FVector LiftForceLocalN = FVector::ZeroVector;
+	FVector TorqueLocalNm = FVector::ZeroVector;
+};
+
+/** Air-relative COM flow and loads in vessel axes. ChuteDragN is the total canopy drag. */
+struct FCosmAeroFlow
+{
+	FVector VelocityMps = FVector::ZeroVector;
+	FVector AngularRadPerSec = FVector::ZeroVector;
+	FVector CenterM = FVector::ZeroVector;
+	double DensityKgM3 = 0.0;
+	double SoundSpeedMps = 340.0;
+	double ChuteDragN = 0.0;
+	double ThrustN = 0.0;
+	double MaxForceN = TNumericLimits<double>::Max();
+	bool bStruts = false;
+};
+
+struct FCosmStaticStability
+{
+	FVector CenterM = FVector::ZeroVector;
+	FVector PressureM = FVector::ZeroVector;
+	double DiameterM = 0.0;
+	double Margin = 0.0;
+	bool bHasPressure = false;
+	bool bRocket = false;
 };
 
 struct FCosmDragFace
@@ -66,11 +105,18 @@ struct FCosmDragCube
 
 namespace CosmVesselAero
 {
+	/** Populate active geometry and resolve directional visibility once per assembly. */
+	void BuildParts(const UVesselDefinition& Definition, int32 MinStage, TArray<FCosmAeroPart>& Out);
+	/** O(n) local loads. Optional forces and application points use Parts order. */
+	FCosmAeroResult SolveParts(const TArray<FCosmAeroPart>& Parts, const FCosmAeroFlow& Flow,
+		TArray<FVector>* OutForcesN = nullptr, TArray<FVector>* OutPointsM = nullptr);
+	/** Full tanks, Mach 0.30, small pitch and yaw perturbations about +Z. */
+	COSMVESSEL_API FCosmStaticStability Preview(const UVesselDefinition& Definition);
 	/** Resolve axial occlusion and accumulate exposed face areas and their moments. */
 	FCosmDragCube BuildDragCube(TArray<FCosmAeroPart>& Parts);
 
 	/**
-	 * Solve the aggregate drag/lift for a vessel.
+	 * Legacy aggregate estimate for drag-cube tools. Flight uses SolveParts.
 	 *
 	 * @param LocalVelocityMps  Air-relative velocity in vessel-local axes.
 	 * @param LocalUp           Vessel nose/+Z axis in local space.

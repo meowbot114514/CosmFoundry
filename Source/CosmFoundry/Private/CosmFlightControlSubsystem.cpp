@@ -3,6 +3,7 @@
 #include "CosmArchTrace.h"
 #include "CosmCheats.h"
 #include "CosmCommandAuthority.h"
+#include "CosmInterbodyFlight.h"
 #include "CosmKepler.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmTimeSubsystem.h"
@@ -13,6 +14,8 @@ void UCosmFlightControlSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 {
 	Super::Initialize(Collection);
 	Collection.InitializeDependency<UCosmOrbitSubsystem>();
+	Collection.InitializeDependency<UCosmInterbodySubsystem>();
+	CosmInterbodyFlight::BindWindow(*GetWorld());
 	Collection.InitializeDependency<UCosmVesselSimulationSubsystem>()->ShouldRetainActor.BindUObject(this, &UCosmFlightControlSubsystem::ShouldRetainActor);
 	UCosmTimeSubsystem* Time = Collection.InitializeDependency<UCosmTimeSubsystem>();
 	Time->OnStepAdvanced().AddUObject(this, &UCosmFlightControlSubsystem::AdvanceFlight);

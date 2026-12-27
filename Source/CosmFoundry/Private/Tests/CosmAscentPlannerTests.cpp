@@ -36,6 +36,7 @@ namespace
 		FVector LastVelocityMps = FVector::ZeroVector;
 		double LastSpeedMps = 0.0;
 		bool bLiftedOff = false;
+		bool bObservedAir = false;
 		bool bSawVertical = false;
 		bool bSawGravityTurn = false;
 		bool bSawCoast = false;
@@ -60,6 +61,8 @@ bool FCosmAscentPlannerTest::RunTest(const FString& Parameters)
 			return true;
 		}
 		Flight->Home = Home.Handle;
+		TestEqual(TEXT("Registry carries ocean offset"), Home.SeaLevelM, 1200.0, 0.01);
+		TestEqual(TEXT("Flight and surface use the authored ocean temperature"), Home.SampleAir(Home.SeaLevelM).TemperatureK, 295.15, 0.01);
 		Flight->SurfaceRadiusM = Home.SurfaceRadiusM;
 		Flight->HomeGM = Home.GM;
 		UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
@@ -94,7 +97,7 @@ bool FCosmAscentPlannerTest::RunTest(const FString& Parameters)
 		{
 			return true;
 		}
-		FVector PositionM, VelocityMps;
+		FVector PositionM = FVector::ZeroVector, VelocityMps = FVector::ZeroVector;
 		bool bSettled = Vessel->HasGroundContact()
 			&& Vessel->GetBodyRelativeState(Flight->Home, PositionM, VelocityMps);
 		if (bSettled)
@@ -232,6 +235,18 @@ bool FCosmAscentPlannerTest::RunTest(const FString& Parameters)
 		// acceleration inside the designed caps (with a small discretization margin).
 		if (Flight->bLiftedOff && RiseM > 800.0)
 		{
+			if (!Flight->bObservedAir && Vessel->LastAero.DynamicPressurePa > 10000.0 && Vessel->LastAero.AngleOfAttackDeg > 0.5)
+			{
+				if (auto* Telemetry = UCosmTelemetrySubsystem::Get(&Controller))
+				{
+					const auto Snap = Telemetry->BuildSnapshot(Controller);
+					Flight->bObservedAir = true;
+					TestTrue(TEXT("Telemetry reproduces the active flight loads"),
+						FMath::IsNearlyEqual(Snap.Vessel.AngleOfAttackDeg, Vessel->LastAero.AngleOfAttackDeg, 0.01)
+						&& Snap.Vessel.AeroDragN > 0.0 && Snap.Vessel.AeroLiftN > 0.0
+						&& Snap.Vessel.AeroTorqueNm > 0.0 && Snap.Vessel.MachNumber > 0.0);
+				}
+			}
 			TestTrue(TEXT("Dynamic pressure stays inside the MaxQ envelope"),
 				Task->MaxDynamicPressurePa < 48000.0);
 			TestTrue(TEXT("Acceleration stays inside the 4 g envelope"),
@@ -277,6 +292,7 @@ bool FCosmAscentPlannerTest::RunTest(const FString& Parameters)
 			&& ApoapsisAltM < 1500e3);
 		TestTrue(TEXT("The planner completed every guidance mode"),
 			Flight->bSawVertical && Flight->bSawGravityTurn && Flight->bSawCircularize);
+		TestTrue(TEXT("Flight crossed a measurable aerodynamic load under pitch"), Flight->bObservedAir);
 		TestTrue(TEXT("The first stage was jettisoned automatically and the second stage retained fuel"),
 			Vessel->GetCurrentStage() == 1 && Vessel->GetCurrentStageFuelKg() > 5000.0
 			&& Vessel->GetTotalActiveFuelKg() < Flight->FuelOnPadKg);
@@ -302,7 +318,7 @@ bool FCosmAscentPlannerTest::RunTest(const FString& Parameters)
 				&& Task->MaxAccelerationTimeSec >= Task->StartTimeSec && Task->MaxAccelerationTimeSec <= NowSec
 				&& Task->MaxAngleOfAttackTimeSec >= Task->StartTimeSec && Task->MaxAngleOfAttackTimeSec <= NowSec
 				&& Task->MaxQAlphaTimeSec >= Task->StartTimeSec && Task->MaxQAlphaTimeSec <= NowSec
-				&& Task->MaxAngleOfAttackDeg >= 0.0 && Task->MaxQAlphaPaDeg >= 0.0);
+				&& Task->MaxAngleOfAttackDeg > 0.0 && Task->MaxQAlphaPaDeg > 0.0);
 		TestTrue(TEXT("Flown altitude/speed profile recorded once per simulated second"),
 			Task->AltitudeProfile.Num() >= 10 && Task->AltitudeProfile.Num() == Task->SpeedProfile.Num()
 				&& Task->AltitudeProfile.Num() <= 2048

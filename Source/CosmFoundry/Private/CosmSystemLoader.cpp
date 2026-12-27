@@ -400,6 +400,35 @@ namespace
 				*RenderObject, TEXT("pqsTileFadeEnd"), 28000.0);
 		}
 
+		if (Object->HasField(TEXT("generation")))
+		{
+			const TSharedPtr<FJsonObject>* Generation = nullptr;
+			if (!Object->TryGetObjectField(TEXT("generation"), Generation)
+				|| ReadNumber(*Generation, TEXT("version"), -1) != FCosmPlanetRecipe::Version
+				|| !Planet->SurfaceProfile.bEnabled)
+			{
+				return nullptr;
+			}
+			FCosmPlanetRecipe Recipe;
+			const FName Style = Planet->SurfaceProfile.StyleId;
+			if (Style == TEXT("earthlike") && Planet->bHasOcean) { Recipe.Kind = FCosmPlanetRecipe::EKind::Earth; }
+			else if (Style == TEXT("regolith")) { Recipe.Kind = FCosmPlanetRecipe::EKind::Moon; }
+			else { return nullptr; }
+
+			for (const auto& Param : FCosmPlanetRecipe::Parameters())
+			{
+				if (!Param.Supports(Recipe)) { continue; }
+				const auto& Json = Param.bPlanetField ? Object : *Generation;
+				double& V = Recipe.*Param.Field;
+				if (Json->HasField(Param.Key) && (!Json->TryGetNumberField(Param.Key, V)
+					|| !FMath::IsFinite(V) || V < Param.Min || V > Param.Max
+					|| (Param.Step >= 1.0 && FMath::FloorToDouble(V) != V)))
+				{
+					return nullptr;
+				}
+			}
+			Recipe.Apply(*Planet);
+		}
 		OutPlanets.Add(Planet);
 		return Planet;
 	}
@@ -510,6 +539,11 @@ bool CosmSystemLoader::LoadSystem(
 		if (BodyObject->TryGetObjectField(TEXT("planet"), PlanetObject) && PlanetObject && PlanetObject->IsValid())
 		{
 			Body.PlanetDefinition = BuildPlanet(Outer, *PlanetObject, OutPlanets);
+			if (!Body.PlanetDefinition)
+			{
+				OutError = FString::Printf(TEXT("Invalid planet or unsupported generation settings for %s"), *Body.Name.ToString());
+				return false;
+			}
 		}
 
 		OutBodies.Add(Body);

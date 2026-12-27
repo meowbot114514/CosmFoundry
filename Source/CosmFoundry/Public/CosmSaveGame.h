@@ -12,6 +12,7 @@
 #include "CosmFlightLog.h"
 #include "CosmSurveyFlight.h"
 #include "CosmCareerState.h"
+#include "CosmInterbodySubsystem.h"
 #include "CosmVesselSystems.h"
 #include "CosmSurfaceAttachment.h"
 #include "CosmSaveGame.generated.h"
@@ -370,6 +371,9 @@ public:
 
 	/** Schema 6. Older sandbox saves have no career or parked launch-site vessel. */
 	UPROPERTY() FCosmCareerState Career;
+
+	/** Schema 7. Each physical manifest or scheduled interbody trip is stored once. */
+	UPROPERTY() FCosmInterbodySnapshot Transport;
 	UPROPERTY() TArray<FCosmObjectiveProgress> Objectives;
 	UPROPERTY() FGuid BaseVesselId;
 	UPROPERTY() FVector LaunchSiteDir = FVector::ZeroVector;
@@ -400,5 +404,5 @@ public:
 	/** Resolve live references before overwriting a slot or replacing actors. */
 	bool ValidateBaseAndCrew(FString& OutError) const;
 
-	static constexpr int32 CurrentSchema = 6;
+	static constexpr int32 CurrentSchema = 7;
 };

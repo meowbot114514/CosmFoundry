@@ -101,15 +101,7 @@ void ACosmPlanetActor::InitWithDefinition(UPlanetDefinition* InDef)
 		PlanetDefinition->Shape ? PlanetDefinition->Shape->Layers.Num() : 0);
 
 	UCosmPlanetGeography* PlanetGeography = NewObject<UCosmPlanetGeography>(this);
-	PlanetGeography->Initialize(
-		GeographySeed,
-		PlanetDefinition->TectonicPlateCount,
-		PlanetDefinition->ContinentalPlateFraction,
-		PlanetDefinition->RadiusMeters,
-		PlanetDefinition->SeaLevelMeters,
-		PlanetDefinition->BaseTemperatureC,
-		PlanetDefinition->bHasOcean,
-		PlanetDefinition->OceanFraction);
+	PlanetGeography->InitializeForPlanet(*PlanetDefinition);
 	Geography = PlanetGeography;
 
 	// Radius-scaled SurfaceProfile + detail stack. Shared with the separate

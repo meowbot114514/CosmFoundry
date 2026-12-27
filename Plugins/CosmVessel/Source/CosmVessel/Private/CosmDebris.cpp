@@ -1,4 +1,7 @@
 #include "CosmDebris.h"
+#include "CosmVesselActor.h"
+#include "CosmVesselThermal.h"
+#include "CosmBodyFrame.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -202,6 +205,7 @@ void ACosmDebris::Tick(float DeltaSeconds)
 		return;
 	}
 
+	TemperatureK = FCosmVesselThermal::CoastK(TemperatureK, 28000.0, 0.82, DeltaSeconds);
 	Age += DeltaSeconds;
 	if (Age > 240.0)
 	{
@@ -217,16 +221,17 @@ void ACosmDebris::Tick(float DeltaSeconds)
 		FVector Accel = Orbit->CalcGravityMps2(UniPosM);
 		const double AltM = FVector::Dist(UniPosM, Info.UniPosM)
 			- Info.SurfaceRadiusM;
-		if (AltM < Info.AtmosphereTopM && Info.AtmosphereDensityKgM3 > 0.0)
+		const double Rho = Info.SampleAir(AltM).DensityKgM3;
+		if (Rho > 0.0)
 		{
-			const double Rho = Info.AtmosphereDensityKgM3 * FMath::Exp(
-				-AltM / FMath::Max(Info.AtmosphereScaleHeightM, 1.0));
-			const FVector AirVelocityMps = UniVelMps - Info.UniVelMps;
+			const FVector Spin = FCosmBodyFrame::AngularVelocityRadPerSec(Info.RotationPeriodSec, Info.AxialTiltDeg);
+			const FVector AirVelocityMps = UniVelMps - Info.UniVelMps
+				- FCosmBodyFrame::SurfaceVelocityMps(UniPosM, Info.UniPosM, Spin);
 			const double Speed = AirVelocityMps.Size();
 			// Approximate a tumbling 3 m^2 part at Cd 1.
 			const double DragDecel = 0.5 * Rho * Speed * Speed
 				* 3.0 * 1.0 / FMath::Max(1.0, MassKg);
-			Accel -= AirVelocityMps.GetSafeNormal() * DragDecel;
+			Accel -= AirVelocityMps.GetSafeNormal() * FMath::Min(DragDecel, Speed / FMath::Max(1.e-6, double(DeltaSeconds)));
 		}
 		UniVelMps += Accel * DeltaSeconds;
 		UniPosM += UniVelMps * DeltaSeconds;

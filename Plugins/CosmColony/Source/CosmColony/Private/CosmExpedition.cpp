@@ -63,6 +63,15 @@ bool UCosmColonySubsystem::DeployDistrict(
 			OutError = TEXT("Landing kit incompatible with this district");
 			return false;
 		}
+		if (Prefab->BuildingId == TEXT("RareMine") && !Land.Deposits.ContainsByPredicate(
+			[](const FCosmResourceDeposit& Deposit)
+			{
+				return Deposit.ResourceId == TEXT("RareMinerals") && Deposit.ReserveUnits > 0.;
+			}))
+		{
+			OutError = TEXT("The mining kit needs rare minerals. Keep the crew aboard and land on a surveyed ore deposit.");
+			return false;
+		}
 		AreaM2 += Prefab->GetEffectiveAreaM2();
 		Beds += Prefab->HousingCapacity;
 	}

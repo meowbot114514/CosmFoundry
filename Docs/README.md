@@ -6,6 +6,12 @@
 
 - [D01 轨道交会、对接与补给任务](Verification/ORBITAL_DOCKING_D01_2026-12-27.md)
 
+
+- [行星大气、飞行和再入](Design/AERO_ENVIRONMENT.md) · [部件气动](Design/VESSEL_AERO.md) · [逐件热力](Design/VESSEL_HEAT.md)
+- [气动、热力与程序化生态联合验收（2026-12-26）](Verification/AERO_THERMAL_ECOLOGY_2026-12-26.md)
+
+- [星球生成 v2 与 Planet Lab](Design/PLANET_LAB.md)
+- [星球生成与实验室验证（2026-12-26）](Verification/PLANET_LAB_2026-12-26.md)
 - [游戏内定制的可搭建整流罩（Fairing Kit，2026-12-25）](Design/FAIRING_KIT.md)
 - [整流罩套件验证（2026-12-25）](Verification/FAIRING_KIT_2026-12-25.md)
 - [系统地图轨道显示、焦点与操作体验升级（2026-12-26）](Design/MAP_ORBIT_AND_PLANET_PRESENTATION.md)
@@ -119,7 +125,7 @@
 - [VAB 设计](VAB_Design.md)
 - [共享世界地表 EVA](EVA_Design.md)
 - [殖民地区块架构](COLONY_ARCHITECTURE.md)
-- [殖民地管理、经济与航行进度计划](COLONY_PROGRESSION_PLAN.md)
+- [殖民地工业经济设计与验收 · 从航天基地到地月工业文明](COLONY_PROGRESSION_PLAN.md) · [架构决策](adr/0008-colony-industrial-economy.md)
 - [Mod 接口清单](MOD_INTERFACES.md)
 - [初始 Demo 设计](INITIAL_DEMO.md)
 - [v0.2.0 Release Notes](RELEASE_NOTES_v0.2.0.md)

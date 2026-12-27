@@ -6,6 +6,7 @@
 
 #include "CosmArchTrace.h"
 #include "Lab/CosmRigidBodyLab.h"
+#include "Lab/CosmPlanetLab.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -44,6 +45,7 @@
 #include "CosmOrbitSubsystem.h"
 #include "CosmOrbitalTypes.h"
 #include "CosmPlanetActor.h"
+#include "CosmPlanetGeography.h"
 #include "CosmPlanetTypes.h"
 #include "CosmPlayerController.h"
 #include "CosmPlayMenuSubsystem.h"
@@ -174,6 +176,15 @@ void ACosmFoundryGameMode::InitGame(const FString& MapName, const FString& Optio
 	Super::InitGame(MapName, Options, ErrorMessage);
 
 	DefaultPawnClass = ACosmSurveyPawn::StaticClass();
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetLab")))
+	{
+		DefaultPawnClass = nullptr;
+		HUDClass = nullptr;
+		PlayerControllerClass = APlayerController::StaticClass();
+		return;
+	}
+#endif
 	if (UCosmSessionSubsystem* Session = GetSessionSubsystem()) { Session->bSurfaceMode = false; }
 }
 
@@ -188,6 +199,13 @@ void ACosmFoundryGameMode::BeginPlay()
 		GEngine->bSuppressMapWarnings = true;
 	}
 
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetLab")))
+	{
+		CosmPlanetLab::Start(*GetWorld(), FPaths::ProjectConfigDir() / SystemDefinitionFile);
+		return;
+	}
+#endif
 	SetupSpaceWorld();
 
 	if (UWorld* World = GetWorld())
@@ -476,7 +494,9 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 				Spec.GM = Spec.GM > 0.0 ? Spec.GM : Definition->GetGM();
 				Spec.bHasSurface = true;
 				Spec.SurfaceRadiusM = Definition->RadiusMeters;
-				Spec.AtmosphereTopM = Definition->Atmosphere.TopAltitudeMeters;
+				Spec.AtmosphereTopM = Definition->Atmosphere.bHasAtmosphere ? Definition->Atmosphere.TopAltitudeMeters : 0.0;
+				Spec.SeaTemperatureK = Definition->BaseTemperatureC + 273.15;
+				Spec.SeaLevelM = Definition->SeaLevelMeters;
 				Spec.AtmosphereDensityKgM3 = Definition->Atmosphere.SeaLevelDensity;
 				Spec.AtmosphereScaleHeightM = Definition->Atmosphere.ScaleHeightMeters;
 				Spec.MaxSettledGroundWarpRate = Definition->MaxSettledGroundWarpRate;
@@ -636,7 +656,15 @@ void ACosmFoundryGameMode::SetupSpaceWorld()
 			}
 			double TempC = 0.0;
 			double Moisture = 0.0;
-			PlanetDef->EvalClimate(Dir, FMath::Max(HeightAboveSea, 0.0), TempC, Moisture);
+			const UCosmPlanetGeography* Geography = HomePlanetActor->GetGeography();
+			if (Geography && Geography->IsInitialized())
+			{
+				Geography->EvalClimate(Dir, FMath::Max(HeightAboveSea, 0.0), TempC, Moisture);
+			}
+			else
+			{
+				PlanetDef->EvalClimate(Dir, FMath::Max(HeightAboveSea, 0.0), TempC, Moisture);
+			}
 			return !(PlanetDef->BaseTemperatureC > 5.0 && TempC < -2.0);
 		};
 

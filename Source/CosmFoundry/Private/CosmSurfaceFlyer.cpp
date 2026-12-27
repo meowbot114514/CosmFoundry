@@ -331,7 +331,7 @@ void ACosmSurfaceFlyer::Tick(float DeltaSeconds)
 			2, 0.0f, FColor(200, 220, 255),
 			FString::Printf(
 				TEXT("AIRCRAFT  %s [%s]  %s  AGL %.0f m  track %.0f deg  ground %.1f m/s  PQS"),
-				*Map->GetPlanetName(), *Map->GetBiomeName(), Cruise ? TEXT("HOLD") : TEXT("MANUAL"), AGL, TrackDeg, GroundSpeedMps));
+				*Map->GetPlanetName(), *Map->GetBiomeNameAt(NewLocal), Cruise ? TEXT("HOLD") : TEXT("MANUAL"), AGL, TrackDeg, GroundSpeedMps));
 
 		GEngine->AddOnScreenDebugMessage(
 			3, 0.0f, FColor(210, 200, 150),

@@ -1,6 +1,12 @@
 # 07 · Flight & Control — 测试用例
 
+**2026-12-26**　`-Game` 下运行 `CosmFoundry.Flight.AscentPlanner`、`CF25RAscentToOrbit`、`PadToDustmoon`、`Landing` 与 `ReentryProbe`（均使用 `CosmFoundry.Flight.` 前缀），检查峰值、剩余燃料、飞行遥测、着陆和 200 × 35 km 再入入口。
+
 > 飞行、后台任务与地表巡航使用真实游戏世界，玩家面板使用离屏渲染。
+
+## 发射场更换后的自动入轨
+
+运行 `./Scripts/Test/RunTests.cmd -Game -TestFilter "CosmFoundry.Flight.AscentPlanner+CosmFoundry.Flight.PadToDustmoon"`。前者核对自动上升、载荷限制和入轨精度，后者核对从母星机库起飞、分级并转移到 Dustmoon 的完整链路。
 
 ## 1. 自动化
 

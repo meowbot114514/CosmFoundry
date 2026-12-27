@@ -79,7 +79,26 @@ void UCosmBuildManager::Tick(float DeltaTime)
 	for (ACosmConstructionSite* Site : PlacedBuildings)
 	{
 		const EConstructionState PreviousState = Site->State;
-		Site->AdvanceConstruction(DeltaTime);
+		const auto* PlanetActor = Colony ? Colony->FindPlanet(Site->GetAnchorBody()) : nullptr;
+		const auto* Body = PlanetActor ? Colony->FindBodyState(Colony->GetBodyName(PlanetActor)) : nullptr;
+		const auto* Policy = Body && Body->SettledUniverseTimeSec >= 0.
+			? Body->BuildingPolicies.Find(Site->GetPersistentId()) : nullptr;
+		if (Policy && Site->BuildingDef)
+		{
+			// Industrial sites follow the saved economy ledger, including pause and warp.
+			if (Policy->Scale == 0)
+			{
+				Site->State = EConstructionState::Constructing;
+				Site->SetActorEnableCollision(false);
+				const double Target = Site->BuildingDef->BuildTimeSec - Policy->ExpansionRemainingSec;
+				if (Target > Site->GetBuildProgress()) { Site->AdvanceConstruction(Target - Site->GetBuildProgress()); }
+			}
+			else if (Site->State == EConstructionState::Constructing)
+			{
+				Site->AdvanceConstruction(Site->BuildingDef->BuildTimeSec);
+			}
+		}
+		else { Site->AdvanceConstruction(DeltaTime); }
 		if (PreviousState != EConstructionState::Active
 			&& Site->State == EConstructionState::Active)
 		{
@@ -228,6 +247,7 @@ UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(
 		Automated.MethodId = TEXT("high_power_mining");
 		Automated.DisplayName = NSLOCTEXT("Cosm", "HighPowerMining", "High-Power Automated");
 		Automated.RequiredJobs = 2;
+		Automated.TechnicianJobs = 1;
 		Automated.ConsumptionPerSec.Add(TEXT("Power"), 3.0);
 		Definition->ProductionMethods.Add(MoveTemp(Automated));
 	}
@@ -287,6 +307,67 @@ UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(
 		Definition->ConsumptionPerSec.Add(TEXT("Power"), 2.0);
 		Definition->StorageCapacity.Add(TEXT("Parts"), 400.0);
 	}
+	else if (Id == TEXT("Farm"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "Farm", "Greenhouse");
+		Definition->BaseJobSlots = 2;
+		Definition->bLifeSupportPriority = true;
+		Definition->BuildCost.Add(TEXT("Metal"), 12.0);
+		Definition->ProductionPerSec.Add(TEXT("Food"), 0.20);
+		Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.025);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 2.0);
+		Definition->StorageCapacity.Add(TEXT("Food"), 500.0);
+	}
+	else if (Id == TEXT("RareMine"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "RareMine", "Rare Mineral Mine");
+		Definition->BaseJobSlots = 3;
+		Definition->BuildCost.Add(TEXT("Metal"), 30.0);
+		Definition->ProductionPerSec.Add(TEXT("RareMinerals"), 0.6);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 2.0);
+		Definition->StorageCapacity.Add(TEXT("RareMinerals"), 500.0);
+	}
+	else if (Id == TEXT("PrecisionFactory"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "PrecisionFactory", "Precision Workshop");
+		Definition->BaseJobSlots = 4;
+		Definition->BuildCost.Add(TEXT("Metal"), 25.0);
+		Definition->BuildCost.Add(TEXT("Parts"), 10.0);
+		Definition->ProductionPerSec.Add(TEXT("PrecisionParts"), 0.25);
+		Definition->ConsumptionPerSec.Add(TEXT("RareMinerals"), 0.5);
+		Definition->ConsumptionPerSec.Add(TEXT("Parts"), 0.5);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 2.0);
+		Definition->StorageCapacity.Add(TEXT("PrecisionParts"), 300.0);
+	}
+	else if (Id == TEXT("ConsumerFactory"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "ConsumerFactory", "Consumer Goods Plant");
+		Definition->BaseJobSlots = 2;
+		Definition->BuildCost.Add(TEXT("Metal"), 15.0);
+		Definition->ProductionPerSec.Add(TEXT("ConsumerGoods"), 0.3);
+		Definition->ConsumptionPerSec.Add(TEXT("Parts"), 0.2);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 1.0);
+		Definition->StorageCapacity.Add(TEXT("ConsumerGoods"), 400.0);
+	}
+	else if (Id == TEXT("PropellantPlant"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "PropellantPlant", "Propellant Refinery");
+		Definition->BaseJobSlots = 2;
+		Definition->BuildCost.Add(TEXT("Metal"), 20.0);
+		Definition->ProductionPerSec.Add(TEXT("Propellant"), 0.1);
+		Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.15);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 3.0);
+		Definition->StorageCapacity.Add(TEXT("Propellant"), 800.0);
+	}
+	else if (Id == TEXT("AirRecycler"))
+	{
+		Definition->DisplayName = NSLOCTEXT("Cosm", "AirRecycler", "Air Recycler");
+		Definition->bLifeSupportPriority = true;
+		Definition->BuildCost.Add(TEXT("Metal"), 10.0);
+		Definition->ProductionPerSec.Add(TEXT("Air"), 0.3);
+		Definition->ConsumptionPerSec.Add(TEXT("Power"), 0.5);
+		Definition->StorageCapacity.Add(TEXT("Air"), 400.0);
+	}
 	else if (Id == TEXT("TransportLauncher"))
 	{
 		Definition->DisplayName = NSLOCTEXT("Cosm", "TransportLauncher", "Transport Depot Launcher");
@@ -345,6 +426,58 @@ UBuildingDefinition* UCosmBuildManager::CreateStockBuilding(
 		Definition->ConsumptionPerSec.Add(TEXT("Water"), 0.01);
 		Definition->StorageCapacity.Add(TEXT("Power"), 250.0);
 		Definition->StorageCapacity.Add(TEXT("Water"), 100.0);
+	}
+	if (Id == TEXT("Habitat"))
+	{
+		Definition->StorageCapacity.Add(TEXT("Air"), 300.0);
+		Definition->StorageCapacity.Add(TEXT("Food"), 400.0);
+		Definition->DefaultMethodId = TEXT("standard");
+		FCosmProductionMethod Standard;
+		Standard.MethodId = Definition->DefaultMethodId;
+		Standard.DisplayName = NSLOCTEXT("Cosm", "HabitatStandard", "Independent life support");
+		Standard.ProductionPerSec = Definition->ProductionPerSec;
+		Standard.ConsumptionPerSec = Definition->ConsumptionPerSec;
+		Definition->ProductionMethods.Add(MoveTemp(Standard));
+		// A kit with its own solar array and air recycler needs no second air
+		// generator. The habitation module retains a small emergency power unit.
+		FCosmProductionMethod Conservation;
+		Conservation.MethodId = TEXT("conservation");
+		Conservation.DisplayName = NSLOCTEXT("Cosm", "HabitatConservation", "Water saving / external air");
+		Conservation.ProductionPerSec.Add(TEXT("Power"), 0.5);
+		Conservation.ConsumptionPerSec.Add(TEXT("Water"), 0.00001);
+		Definition->ProductionMethods.Add(MoveTemp(Conservation));
+	}
+	if (Id == TEXT("ProductionZone") || Id == TEXT("PrecisionFactory") || Id == TEXT("ConsumerFactory")
+		|| Id == TEXT("Farm") || Id == TEXT("RareMine") || Id == TEXT("PropellantPlant")
+		|| Id == TEXT("ConcretePlant") || Id == TEXT("ResearchLab") || Id == TEXT("WaterExtractor"))
+	{
+		Definition->DefaultMethodId = TEXT("standard");
+		FCosmProductionMethod Standard;
+		Standard.MethodId = Definition->DefaultMethodId;
+		Standard.DisplayName = NSLOCTEXT("Cosm", "StandardIndustry", "Standard");
+		Standard.RequiredJobs = Definition->BaseJobSlots;
+		Standard.TechnicianJobs = Id == TEXT("PrecisionFactory") || Id == TEXT("ResearchLab") ? 1 : 0;
+		Standard.ProductionPerSec = Definition->ProductionPerSec;
+		Standard.ConsumptionPerSec = Definition->ConsumptionPerSec;
+		Definition->ProductionMethods.Add(Standard);
+		FCosmProductionMethod Alternative = Standard;
+		if (Id == TEXT("Farm"))
+		{
+			Alternative.MethodId = TEXT("open_air");
+			Alternative.DisplayName = NSLOCTEXT("Cosm", "OpenAirFarm", "Open-field farming");
+			Alternative.bOpenAir = true;
+			Alternative.ConsumptionPerSec.Add(TEXT("Water"), 0.1);
+			Alternative.ConsumptionPerSec.Add(TEXT("Power"), 0.25);
+		}
+		else
+		{
+			Alternative.MethodId = TEXT("automated");
+			Alternative.DisplayName = NSLOCTEXT("Cosm", "AutomatedIndustry", "Automated line");
+			Alternative.RequiredJobs = FMath::Max(1, Standard.RequiredJobs / 2);
+			Alternative.TechnicianJobs = FMath::Min(Alternative.RequiredJobs, Standard.TechnicianJobs + 1);
+			Alternative.ConsumptionPerSec.FindOrAdd(TEXT("Power")) *= 2.5;
+		}
+		Definition->ProductionMethods.Add(MoveTemp(Alternative));
 	}
 	return Definition;
 }

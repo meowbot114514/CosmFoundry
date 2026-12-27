@@ -94,6 +94,28 @@ bool FCosmPqsChunkPlacementTest::RunTest(const FString& Parameters)
 	// East edge of +X and north edge of +Y cover the same cube edge interval.
 	const FCosmQuadId EastEdge(0, 4, 15, 8);
 	const FCosmQuadId NorthEdge(2, 4, 8, 15);
+	// Exercise the real neighbour resolver, not just hand-authored fan
+	// data. A 255 sentinel included in max() once put skirts on every edge.
+	TMap<uint64, FCosmQuadId> Leaves;
+	Leaves.Add(EastEdge.Key(), EastEdge);
+	Leaves.Add(NorthEdge.Key(), NorthEdge);
+	const FCosmQuadId West(0, 4, 14, 8);
+	Leaves.Add(West.Key(), West);
+	const auto Resolved = Terrain.QueryNeighborLevels(EastEdge, Leaves, true);
+	TestEqual(TEXT("West edge is not a skirt"), Resolved.WestA, West.Level);
+	TestEqual(TEXT("Both halves resolve"), Resolved.WestB, West.Level);
+	TestEqual(TEXT("Across cube face"), Resolved.East, NorthEdge.Level);
+	TestEqual(TEXT("Uncovered edge retains flange"), Resolved.South, CosmNoNeighborLevel);
+	TestTrue(TEXT("Remove stale flange"), Terrain.NeedsEdgeRebuild({}, Resolved, EastEdge.Level));
+	Leaves.Remove(West.Key());
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const FCosmQuadId Child = West.Child(I);
+		Leaves.Add(Child.Key(), Child);
+	}
+	const auto Finer = Terrain.QueryNeighborLevels(EastEdge, Leaves, true);
+	TestEqual(TEXT("Detect finer western neighbour"), int32(Finer.West), int32(West.Level) + 1);
+	TestFalse(TEXT("No redundant rebuild on finer split"), Terrain.NeedsEdgeRebuild(Resolved, Finer, EastEdge.Level));
 	FCosmChunkNeighborLevels EastNeighbors;
 	EastNeighbors.EastA = EastNeighbors.EastB = NorthEdge.Level;
 	FCosmChunkNeighborLevels NorthNeighbors;

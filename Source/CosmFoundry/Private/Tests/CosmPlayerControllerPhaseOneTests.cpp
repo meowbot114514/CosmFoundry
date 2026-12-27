@@ -3,6 +3,7 @@
 #include "CosmGameplayScenario.h"
 
 #include "CosmCameraRigComponent.h"
+#include "CosmKepler.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmSignalSubsystem.h"
 #include "CosmTimeSubsystem.h"
@@ -14,6 +15,38 @@
 #include "Widgets/Input/SEditableTextBox.h"
 
 using namespace CosmGameplayTest;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmReentryProbe, "CosmFoundry.Flight.ReentryProbe", GameplayFlags)
+
+bool FCosmReentryProbe::RunTest(const FString&)
+{
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("start a descending atmospheric entry from the sandbox command"),
+		[this](ACosmPlayerController& Controller)
+	{
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, *Controller.GetWorld(), Home)) { return true; }
+		auto* Vessel = CastChecked<AVessel>(Controller.GetPawn());
+		Controller.CosmReentryTest(0.0f);
+		FVector PositionM, VelocityMps;
+		if (!TestTrue(TEXT("Manual body state"), !Vessel->IsOnRails()
+			&& Vessel->GetBodyRelativeState(Home.Handle, PositionM, VelocityMps))) { return true; }
+		FOrbitalElements Orbit;
+		if (!TestTrue(TEXT("Bound descending orbit"), (PositionM | VelocityMps) < 0.0
+			&& CosmKepler::StateToElements(PositionM, VelocityMps, Home.GM, Home.UniverseTimeSec, Orbit)))
+		{
+			return true;
+		}
+		TestEqual(TEXT("Entry at top"), PositionM.Size() - Home.SurfaceRadiusM, Home.AtmosphereTopM, 0.01);
+		TestEqual(TEXT("Periapsis"), Orbit.SemiMajorAxisM * (1.0 - Orbit.Eccentricity) - Home.SurfaceRadiusM, 35000.0, 0.1);
+		TestEqual(TEXT("Apoapsis"), Orbit.SemiMajorAxisM * (1.0 + Orbit.Eccentricity) - Home.SurfaceRadiusM, 200000.0, 0.1);
+		TestTrue(TEXT("Retrograde ignition-free entry"), Vessel->GetSasMode() == ECosmVesselSasMode::Retrograde
+			&& Vessel->GetThrottle() == 0.0 && (Vessel->GetPhysicsUpVector() | VelocityMps.GetSafeNormal()) < -0.999);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmDevCommandsCompatibility, "CosmFoundry.PlayerController.DevCommands",
 	GameplayFlags)

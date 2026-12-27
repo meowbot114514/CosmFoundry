@@ -30,6 +30,8 @@ public:
 	FVector GetUniversePosM() const { return UniPosM; }
 	FVector GetUniverseVelMps() const { return UniVelMps; }
 	double GetMassKg() const { return MassKg; }
+	double GetTemperatureK() const { return TemperatureK; }
+	void SetTemperatureK(double ValueK) { TemperatureK = ValueK; }
 	FVector GetSpinRad() const { return SpinWorldRad; }
 	void SetSpinRad(const FVector& Spin) { SpinWorldRad = Spin; }
 	FCosmBodyHandle GetBodyHandle() const { return BodyHandle; }
@@ -76,6 +78,7 @@ private:
 	FVector SpinWorldRad = FVector::ZeroVector;
 	FQuat UniAttitude = FQuat::Identity;
 	double MassKg = 100.0;
+	double TemperatureK = 300.0;
 	double InertiaKgM2 = 100.0;
 	double CapsuleRadiusM = 0.5;
 	double CapsuleHalfLengthM = 0.0;

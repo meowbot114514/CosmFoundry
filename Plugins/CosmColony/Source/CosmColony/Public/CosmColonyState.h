@@ -5,6 +5,28 @@
 #include "CosmTileTypes.h"
 #include "CosmColonyState.generated.h"
 
+USTRUCT(BlueprintType)
+struct FCosmIndustrialPolicy
+{
+	GENERATED_BODY()
+
+	/** Ordered policy levels. 0 = maintain/restrict/low/basic, 1 = default. */
+	UPROPERTY()
+	uint8 Growth = 1;
+
+	UPROPERTY()
+	uint8 Migration = 1;
+
+	UPROPERTY()
+	uint8 Reserve = 1;
+
+	UPROPERTY()
+	uint8 Education = 1;
+
+	UPROPERTY()
+	TMap<FName, ECosmTradePolicy> Trade;
+};
+
 USTRUCT()
 struct FCosmDelegationReceipt
 {
@@ -28,6 +50,34 @@ struct FCosmColonyPopulation
 {
 	GENERATED_BODY()
 
+	UPROPERTY()
+	int32 Technicians = 0;
+
+	UPROPERTY()
+	uint8 LivingStandard = 2;
+
+	UPROPERTY()
+	double TrainingProgress = 0.0;
+
+	UPROPERTY()
+	double SupplyScore = 1.0;
+
+	UPROPERTY()
+	double ComfortScore = 0.0;
+
+	UPROPERTY()
+	double RecruitmentProgress = 0.0;
+
+	UPROPERTY()
+	int32 Recruited = 0;
+
+	UPROPERTY()
+	double BirthProgress = 0.0;
+
+	UPROPERTY()
+	TArray<double> MaturityEconomySec;
+
+
 	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
 	int32 ResidentPop = 0;
 
@@ -45,6 +95,16 @@ USTRUCT()
 struct FCosmBuildingPolicy
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Scale = 1;
+
+	UPROPERTY()
+	double ExpansionRemainingSec = 0.0;
+
+	UPROPERTY()
+	double DemandSec = 0.0;
+
 
 	UPROPERTY()
 	FGuid BuildingId;
@@ -151,6 +211,47 @@ struct FCosmTileState
 {
 	GENERATED_BODY()
 
+	UPROPERTY()
+	TMap<FName, double> ProjectDemand;
+
+	// Provenance is a subset of existing stock. Workshops take returned ore first.
+	UPROPERTY() double LunarOre = 0.;
+	UPROPERTY() double LunarPrecision = 0.;
+	UPROPERTY() double ProjectLunarPrecision = 0.;
+
+	void ProcessReturnedOre(double Used, double Produced)
+	{
+		if (Used <= 0. || LunarOre <= 0.) { return; }
+		const double FromMoon = FMath::Min(Used, FMath::Min(LunarOre, Inventory.FindRef(TEXT("RareMinerals"))));
+		LunarOre = FMath::Max(0., LunarOre - FromMoon);
+		LunarPrecision = FMath::Min(LunarPrecision, Inventory.FindRef(TEXT("PrecisionParts"))) + Produced * FromMoon / Used;
+	}
+
+	UPROPERTY()
+	TMap<FName, double> ProjectStock;
+
+	UPROPERTY()
+	FGuid ProjectId;
+
+	UPROPERTY()
+	TMap<FName, double> ConsumedUnits;
+
+	UPROPERTY()
+	TMap<FName, double> DepositGrade;
+
+	UPROPERTY()
+	bool bBreathable = false;
+
+	UPROPERTY()
+	TMap<FName, double> ResidentDemandPerSec;
+
+	UPROPERTY()
+	TMap<FName, double> ResidentConsumptionPerSec;
+
+	UPROPERTY()
+	double DepotShiftUntilSec = 0.0;
+
+
 	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
 	FCosmTileId Id;
 
@@ -201,6 +302,19 @@ USTRUCT(BlueprintType)
 struct FCosmColony
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
+	bool bIndustrialEconomy = false;
+
+	UPROPERTY()
+	bool bHomeRecruitment = false;
+
+	UPROPERTY()
+	FCosmIndustrialPolicy Industry;
+
+	UPROPERTY()
+	bool bLifeSupportShortage = false;
+
 
 	UPROPERTY(BlueprintReadOnly, Category = "Colony|State")
 	FName ColonyId;
@@ -365,6 +479,10 @@ struct FCosmBodyColonyState
 	GENERATED_BODY()
 
 	UPROPERTY()
+	double SettledUniverseTimeSec = -1.0;
+
+
+	UPROPERTY()
 	FName BodyName;
 
 	UPROPERTY()
@@ -463,6 +581,10 @@ struct FCosmResourceFlowView
 {
 	GENERATED_BODY()
 
+	UPROPERTY()
+	double ActualConsumptionPerSec = 0.0;
+
+
 	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
 	FName ResourceId;
 
@@ -492,6 +614,22 @@ USTRUCT(BlueprintType)
 struct FCosmBuildingStatusView
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Scale = 1;
+
+	UPROPERTY()
+	int32 AssignedTechnicians = 0;
+
+	UPROPERTY()
+	int32 RequiredTechnicians = 0;
+
+	UPROPERTY()
+	int32 Priority = 0;
+
+	UPROPERTY()
+	double ExpansionRemainingSec = 0.0;
+
 
 	UPROPERTY(BlueprintReadOnly, Category = "Colony|Dashboard")
 	FGuid BuildingId;
@@ -570,6 +708,22 @@ USTRUCT(BlueprintType)
 struct FCosmColonyDashboardView
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
+	FCosmIndustrialPolicy Industry;
+
+	UPROPERTY()
+	bool bMigrationVerified = false;
+
+	UPROPERTY()
+	bool bMigrationDelegated = false;
+
+	UPROPERTY()
+	bool bIndustrialEconomy = false;
+
+	UPROPERTY()
+	bool bLifeSupportShortage = false;
+
 
 	UPROPERTY()
 	uint64 StateRevision = 0;

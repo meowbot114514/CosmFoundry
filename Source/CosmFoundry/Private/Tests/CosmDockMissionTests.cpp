@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "CosmFlightControlSubsystem.h"
 #include "CosmMonitorSubsystem.h"
+#include "CosmInterbodyFlight.h"
 #include "CosmSaveSubsystem.h"
 #include "CosmVabSubsystem.h"
 #include "CosmVesselTypes.h"
@@ -128,11 +129,39 @@ bool FCosmOrbitalDockMission::RunTest(const FString&)
 		if (Age > 400.0) { AddError(TEXT("D01 did not converge within 400 simulated seconds")); return true; }
 		if (T.Index != 2 || T.HeldSince < 0.0 || T.Progress < 0.45) { return false; }
 		TestTrue(TEXT("Correct connection before save"), T.DockGuestId == *Id && T.DockCaptureId.IsValid());
+		auto* Host = CastChecked<AVessel>(PC.GetPawn());
+		auto* Carrier = Host->GetDockGuest(T.DockHostPort);
+		if (!TestNotNull(TEXT("Carrier"), Carrier)) { return true; }
+		const FVector EmptyCenter = Host->GetCenterOfMassLocalM();
+		FCosmInterbodyLoad Load;
+		Load.FlightId = FGuid::NewGuid();
+		Load.From = {10, 2};
+		Load.FromBody = TEXT("Foundry-1");
+		Load.ToBody = TEXT("Dustmoon");
+		Load.Design = TEXT("D01");
+		Load.Cargo.Add(TEXT("Metal"), 2.);
+		Load.PayloadKg = UCosmInterbodySubsystem::MassKg(Load);
+		CosmInterbodyFlight::Record(*Carrier, Load);
+		const FVector LoadedCenter = Host->GetCenterOfMassLocalM();
+		TestFalse(TEXT("Guest cargo moves host COM"), EmptyCenter.Equals(LoadedCenter, 1.e-5));
+		// Sandbox slots intentionally reject career manifests. Keep the transport
+		// snapshot separate and restore it onto the reloaded pair.
+		auto* Lines = PC.GetWorld()->GetSubsystem<UCosmInterbodySubsystem>();
+		const auto Snapshot = Lines->GetState();
+		const int32 PortIndex = T.DockHostPort;
+		CosmInterbodyFlight::Abandon(*Carrier);
+		TestTrue(TEXT("Unloading restores original COM"), EmptyCenter.Equals(Host->GetCenterOfMassLocalM(), 1.e-5));
 		const FString Slot = TEXT("qa-d01-") + FGuid::NewGuid().ToString();
 		auto* Saves = PC.GetGameInstance()->GetSubsystem<UCosmSaveSubsystem>();
 		ON_SCOPE_EXIT { Saves->DeleteSlot(Slot); };
 		FString Error;
-		if (!Saves->SaveSlot(Slot, Error) || !Saves->LoadSlot(Slot, Error)) { AddError(Error); }
+		if (!Saves->SaveSlot(Slot, Error) || !Saves->LoadSlot(Slot, Error)) { AddError(Error); return true; }
+		auto* RestoredCarrier = CastChecked<AVessel>(PC.GetPawn())->GetDockGuest(PortIndex);
+		if (!TestNotNull(TEXT("Restored carrier"), RestoredCarrier)) { return true; }
+		CosmInterbodyFlight::RestorePayload(*RestoredCarrier, 0, &Snapshot);
+		if (!Lines->Restore(Snapshot, Error)) { AddError(Error); return true; }
+		TestTrue(TEXT("Loaded host COM survives restore"), LoadedCenter.Equals(
+			CastChecked<AVessel>(PC.GetPawn())->GetCenterOfMassLocalM(), 1.e-5));
 		return true;
 	});
 	Scenario->AddStep(TEXT("transfer only the net amount across this interface"), [this, Id, Index](ACosmPlayerController& PC)
@@ -145,6 +174,12 @@ bool FCosmOrbitalDockMission::RunTest(const FString&)
 		if (!TestTrue(TEXT("Correct restored link"), Guest && Guest->GetPersistentId() == *Id)) { return true; }
 		TestEqual(TEXT("Supply"), Guest->TransferFuelTo(Host, 1, 1, 80.0), 80.0, 0.001);
 		TestEqual(TEXT("Return"), Host.TransferFuelTo(*Guest, 1, 1, 25.0), 25.0, 0.001);
+		const auto* Load = PC.GetWorld()->GetSubsystem<UCosmInterbodySubsystem>()->FindFlight(*Id);
+		if (TestNotNull(TEXT("Restored manifest"), Load))
+		{
+			TestEqual(TEXT("Transferred out"), Load->ExportedKg, 80.);
+			TestEqual(TEXT("Transferred in"), Load->ImportedKg, 25.);
+		}
 		return true;
 	});
 	Scenario->AddStep(TEXT("reject repeated transfers of the same fuel"), [this, Index](ACosmPlayerController& PC)

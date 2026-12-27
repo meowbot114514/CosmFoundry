@@ -1,4 +1,5 @@
 #include "CosmVesselAero.h"
+#include "CosmStructure.h"
 #include <algorithm>
 
 namespace
@@ -11,9 +12,8 @@ namespace
 		return 1.0 + 0.95 * Peak + High;
 	}
 
-	// Partition centres in the cross-section. Each node retains the Z range
-	// and largest footprint so distant columns and coplanar layers can be
-	// discarded together. Coincident XY centres form a single column.
+	// Bounds support both axial drag-cube lookups and the six projected
+	// footprints used by the flight model.
 	struct FPartRegion
 	{
 		FBox Centers{ForceInit};
@@ -27,13 +27,26 @@ namespace
 		const TArray<FCosmAeroPart>& Parts;
 		TArray<int32> Indices;
 		TArray<FPartRegion> Nodes;
+		TArray<FVector> BoundsM;
 
-		explicit FPartRegions(const TArray<FCosmAeroPart>& InParts) : Parts(InParts)
+		explicit FPartRegions(const TArray<FCosmAeroPart>& InParts, bool bRotate = false) : Parts(InParts)
 		{
 			Indices.Reserve(Parts.Num());
+			BoundsM.Reserve(Parts.Num());
 			for (int32 Index = 0; Index < Parts.Num(); ++Index)
 			{
 				Indices.Add(Index);
+				const FCosmAeroPart& P = Parts[Index];
+				const FVector D = P.DimsM;
+				if (!bRotate) { BoundsM.Add(D); continue; }
+				const FVector X = P.Orientation.GetAxisX().GetAbs() * D.X;
+				const FVector Y = P.Orientation.GetAxisY().GetAbs() * D.Y;
+				const FVector Z = P.Orientation.GetAxisZ().GetAbs() * D.Z;
+				// An elliptical stack should not become wider by rotating about its axis.
+				const FVector Radial2 = X * X + Y * Y;
+				const FVector Radial = P.bRound ? FVector(FMath::Sqrt(Radial2.X), FMath::Sqrt(Radial2.Y),
+					FMath::Sqrt(Radial2.Z)) : X + Y;
+				BoundsM.Add(Radial + Z);
 			}
 			Build(0, Indices.Num());
 		}
@@ -47,13 +60,13 @@ namespace
 			{
 				const FCosmAeroPart& Part = Parts[Indices[I]];
 				Region.Centers += Part.RelPosM;
-				Region.MaxDimsM = Region.MaxDimsM.ComponentMax(Part.DimsM);
+				Region.MaxDimsM = Region.MaxDimsM.ComponentMax(BoundsM[Indices[I]]);
 			}
 			const int32 NodeIndex = Nodes.Add(Region);
 			const FVector Size = Region.Centers.GetSize();
-			if (Count > 8 && (Size.X > 0.0 || Size.Y > 0.0))
+			if (Count > 8 && Size.GetMax() > 0.0)
 			{
-				const int32 Axis = Size.X >= Size.Y ? 0 : 1;
+				const int32 Axis = Size.Z > FMath::Max(Size.X, Size.Y) ? 2 : (Size.X >= Size.Y ? 0 : 1);
 				int32* First = Indices.GetData() + Start;
 				const int32 Half = Count / 2;
 				std::nth_element(First, First + Half, First + Count, [this, Axis](int32 A, int32 B)
@@ -66,6 +79,44 @@ namespace
 				Nodes[NodeIndex].Right = Right;
 			}
 			return NodeIndex;
+		}
+
+		// Visibility relative to the strongest single blocker on either side.
+		// A thin antenna does not erase the entire nose underneath it. Bounds on
+		// possible overlap discard subtrees once a better blocker is known.
+		void TraceFaces(int32 NodeIndex, int32 Index, int32 Axis, double& Pos, double& Neg) const
+		{
+			const FPartRegion& Node = Nodes[NodeIndex];
+			const FVector& C = Parts[Index].RelPosM;
+			const FVector& D = BoundsM[Index];
+			const double Forward = C[Axis] + 0.05, Aft = C[Axis] - 0.05;
+			const bool bPos = Pos > 0.0 && Node.Centers.Max[Axis] > Forward;
+			const bool bNeg = Neg > 0.0 && Node.Centers.Min[Axis] < Aft;
+			if (!bPos && !bNeg) { return; }
+			const int32 X = (Axis + 1) % 3, Y = (Axis + 2) % 3;
+			auto Overlap = [&](int32 I, const FVector& Size, const FVector& Dist)
+			{
+				return FMath::Clamp((D[I] + Size[I]) * 0.5 - Dist[I], 0.0, FMath::Min(D[I], Size[I])) / D[I];
+			};
+			const FVector Dist = (Node.Centers.GetClosestPointTo(C) - C).GetAbs();
+			const double Best = 1.0 - Overlap(X, Node.MaxDimsM, Dist) * Overlap(Y, Node.MaxDimsM, Dist);
+			if ((!bPos || Pos <= Best) && (!bNeg || Neg <= Best)) { return; }
+			if (Node.Left != INDEX_NONE)
+			{
+				TraceFaces(Node.Left, Index, Axis, Pos, Neg);
+				TraceFaces(Node.Right, Index, Axis, Pos, Neg);
+				return;
+			}
+			for (int32 I = Node.Start; I < Node.Start + Node.Count; ++I)
+			{
+				const int32 Other = Indices[I];
+				const FVector& O = Parts[Other].RelPosM;
+				if (O[Axis] <= Forward && O[Axis] >= Aft) { continue; }
+				const FVector Delta = (C - O).GetAbs();
+				const double Visible = 1.0 - Overlap(X, BoundsM[Other], Delta) * Overlap(Y, BoundsM[Other], Delta);
+				double& Face = O[Axis] > Forward ? Pos : Neg;
+				Face = FMath::Min(Face, Visible);
+			}
 		}
 
 		void FindOccluders(int32 NodeIndex, FCosmAeroPart& Part) const
@@ -183,6 +234,9 @@ FCosmAeroResult CosmVesselAero::Solve(
 	const FVector VDir = LocalVelocityMps / Out.SpeedMps;
 	Out.DragDirLocal = -VDir;
 	Out.Mach = Out.SpeedMps / FMath::Max(SpeedOfSoundMps, 1.0);
+	const double CosAoA = FMath::Clamp(FVector::DotProduct(VDir, LocalUp.GetSafeNormal()), -1.0, 1.0);
+	const double AoA = FMath::Acos(CosAoA);
+	Out.AngleOfAttackDeg = FMath::RadiansToDegrees(AoA);
 
 	// ---------------- drag cube ----------------
 	const FCosmDragFace& Axial = VDir.Z >= 0.0 ? Cube.Top : Cube.Bottom;
@@ -203,10 +257,6 @@ FCosmAeroResult CosmVesselAero::Solve(
 	// ---------------- lifting surfaces ----------------
 	if (WingAreaM2 > 0.0 && AvgLiftCoeff > 0.0)
 	{
-		const double CosAoA = FMath::Clamp(
-			FVector::DotProduct(VDir, LocalUp.GetSafeNormal()), -1.0, 1.0);
-		const double AoA = FMath::Acos(CosAoA);
-		Out.AngleOfAttackDeg = FMath::RadiansToDegrees(AoA);
 		const double Sin2AoA = FMath::Sin(2.0 * AoA);
 		const double CL = AvgLiftCoeff * Sin2AoA;
 		Out.LiftN = Out.DynamicPressurePa * WingAreaM2 * CL;
@@ -228,6 +278,7 @@ FCosmAeroResult CosmVesselAero::Solve(
 				* CL2 / (UE_DOUBLE_PI * 4.0 * 0.85);
 		}
 		Out.DragN += FMath::Abs(Out.InducedDragN);
+		Out.DragForceLocalN = Out.DragDirLocal * Out.DragN;
 	}
 
 	// ---------------- structural load ----------------
@@ -250,4 +301,307 @@ FCosmAeroResult CosmVesselAero::Solve(
 	}
 	return Solve(Cube, LocalVelocityMps, LocalUp, DensityKgM3, SpeedOfSoundMps,
 		WingAreaM2, AvgLiftCoeff, ThrustN, bStruts);
+}
+
+void CosmVesselAero::BuildParts(const UVesselDefinition& Definition, int32 MinStage, TArray<FCosmAeroPart>& Out)
+{
+	Out.Reset(Definition.Parts.Num());
+	for (int32 Index = 0; Index < Definition.Parts.Num(); ++Index)
+	{
+		const FCosmVesselPartInstance& Instance = Definition.Parts[Index];
+		const UPartDefinition* Part = Instance.Part;
+		if (!Part || Instance.Stage < MinStage) { continue; }
+
+		FCosmAeroPart& P = Out.AddDefaulted_GetRef();
+		P.DefinitionIndex = Index;
+		P.Stage = Instance.Stage;
+		P.RelPosM = Instance.RelTransform.GetLocation() * 0.01;
+		P.Orientation = Instance.RelTransform.GetRotation().GetNormalized();
+		P.DimsM = Part->Physics.SizeM.ComponentMax(FVector(0.05));
+		P.WingAreaM2 = FMath::Max(Part->Physics.WingAreaM2, 0.0);
+		P.LiftCoeff = FMath::Max(Part->Physics.LiftCoefficient, 0.0);
+		P.ParachuteAreaM2 = Part->bParachute ? FMath::Max(Part->ParachuteDragAreaM2, 0.0) : 0.0;
+		P.DryMassKg = Part->Physics.DryMassKg;
+		P.JointStrengthN = CosmStructure::PartJointStrengthN(Instance);
+		const ECosmPartShape Shape = Part->Physics.AeroShape;
+		P.bRound = Shape != ECosmPartShape::Wing && Shape != ECosmPartShape::Cube;
+		P.bCone = Shape == ECosmPartShape::Cone;
+		P.AxialAreaM2 = (P.bRound ? UE_DOUBLE_PI * 0.25 : 1.0) * P.DimsM.X * P.DimsM.Y;
+		P.SideAreaXM2 = P.DimsM.Y * P.DimsM.Z;
+		P.SideAreaYM2 = P.DimsM.X * P.DimsM.Z;
+		switch (Shape)
+		{
+		case ECosmPartShape::Cone:
+			P.AxialCd = 0.24; P.ReverseCd = 0.92; P.SideCd = 0.40;
+			break;
+		case ECosmPartShape::Sphere:
+			P.AxialCd = P.ReverseCd = P.SideCd = 0.45;
+			break;
+		case ECosmPartShape::Wing:
+			P.AxialCd = P.ReverseCd = 0.28; P.SideCd = 0.12;
+			break;
+		case ECosmPartShape::Cube:
+			P.AxialCd = P.ReverseCd = P.SideCd = 0.85;
+			break;
+		default:
+			P.AxialCd = P.ReverseCd = 0.72; P.SideCd = 0.68;
+			break;
+		}
+		P.bHeatShield = Part->bHeatShield;
+		if (P.bHeatShield) { P.ReverseCd = 1.28; } // local -Z is the ablative face
+		if (Part->HasEngine()) { P.AxialCd = P.ReverseCd = 0.84; }
+		// The catalogue's default 0.30 leaves the shape calibration intact.
+		const double ProfileScale = FMath::Max(0.0, Part->Physics.DragCoefficient) / 0.30;
+		P.AxialCd *= ProfileScale;
+		P.ReverseCd *= ProfileScale;
+		P.SideCd *= ProfileScale;
+	}
+	if (Out.IsEmpty()) { return; }
+	const FPartRegions Regions(Out, true);
+	for (int32 I = 0; I < Out.Num(); ++I)
+	{
+		FCosmAeroPart& P = Out[I];
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			Regions.TraceFaces(0, I, Axis, P.Positive[Axis], P.Negative[Axis]);
+		}
+		P.bTopOccluded = P.Positive.Z <= UE_DOUBLE_SMALL_NUMBER;
+		P.bBottomOccluded = P.Negative.Z <= UE_DOUBLE_SMALL_NUMBER;
+	}
+}
+
+namespace
+{
+	// Section loads in part axes. Local positive X is the stock fin normal,
+	// Y the span and Z the chord. The lift vector always lies in the section
+	// plane and is orthogonal to the local velocity, even with sideslip.
+	FVector WingForce(const FCosmAeroPart& P, const FVector& D, double Q, double Mach,
+		double MachCd, double& InducedN)
+	{
+		const double D2 = FMath::Square(D.X) + FMath::Square(D.Z);
+		const double EdgeCdA = P.AxialAreaM2 * P.AxialCd * FMath::Square(D.Z)
+			+ P.SideAreaYM2 * P.SideCd * FMath::Square(D.Y);
+		FVector Force = -D * (Q * MachCd * EdgeCdA);
+		if (D2 <= UE_DOUBLE_SMALL_NUMBER) { return Force; }
+		const double SectionFraction = FMath::Sqrt(D2);
+		const double Sin = D.X / SectionFraction;
+		const double Cos = D.Z / SectionFraction;
+		const double AR = FMath::Clamp(FMath::Square(P.DimsM.Y) / P.WingAreaM2, 0.5, 12.0);
+		const double LiftScale = (2.0 * AR / (AR + 2.0)) / FMath::Sqrt(1.0 + 0.18 * Mach * Mach);
+		// Smooth stall: peak near 15 degrees, zero lift broadside.
+		const double U = Sin / 0.285;
+		const double CL = P.LiftCoeff * LiftScale * (2.0 * U / (1.0 + U * U)) * Cos;
+		const double QS = Q * P.WingAreaM2 * D2;
+		const double Di = QS * CL * CL / (UE_DOUBLE_PI * AR * 0.82);
+		InducedN += Di;
+		Force -= FVector(Cos, 0.0, -Sin) * (QS * CL);
+		Force -= FVector(Sin, 0.0, Cos) * (Di + QS * 1.14 * MachCd * Sin * Sin);
+		return Force;
+	}
+
+	FVector BodyForce(const FCosmAeroPart& P, const FVector& D, double Q, double MachCd)
+	{
+		// Axial exposure is independent of the visible flank. A stacked tank
+		// still produces cross-flow drag when the nose hides its forward face.
+		const double Axial = P.Exposure(P.Orientation.GetAxisZ() * (D.Z >= 0.0 ? 1.0 : -1.0));
+		const double AxialCd = D.Z >= 0.0 ? P.AxialCd : P.ReverseCd;
+		const double CdA = Axial * AxialCd * P.AxialAreaM2 * D.Z * D.Z;
+		FVector Force = -D * (Q * MachCd * CdA);
+		const FVector Across(D.X, D.Y, 0.0);
+		const double S = Across.Size();
+		if (S > UE_DOUBLE_SMALL_NUMBER)
+		{
+			const FVector Side = Across / S;
+			const double SideExposure = P.Exposure(P.Orientation.RotateVector(Side));
+			const double A = P.SideAreaXM2 * FMath::Abs(Side.X);
+			const double B = P.SideAreaYM2 * FMath::Abs(Side.Y);
+			const double SideArea = P.bRound ? FMath::Sqrt(A * A + B * B) : A + B;
+			// Linear normal-force slope at changes of section, quadratic crossflow
+			// on the exposed length of the hull. Both oppose lateral motion.
+			const double Section = (P.bCone ? 0.85 : 0.20) * Axial * P.AxialAreaM2 * D.Z * D.Z;
+			Force -= Across * (Q * (Section + SideArea * SideExposure * P.SideCd * MachCd * S));
+		}
+		return Force;
+	}
+
+	// Shallow spherical cap, hot face along -Z. For local surface coordinate
+	// x the normal inflow is Vn + x*(Vx/Rc + omega_y), similarly for y.
+	// Integrate the linear term of normal pressure proportional to inflow^2
+	// over the disk (mean x^2 = r^2/4). The resultant normal passes through
+	// the centre of curvature. A COM above that centre remains unstable.
+	FVector ShieldForce(const FCosmAeroPart& P, const FVector& V, const FVector& Omega, double Density,
+		double MachCd, FVector& PointM)
+	{
+		const double Radius = 0.5 * FMath::Min(P.DimsM.X, P.DimsM.Y);
+		const double Rc = Radius * 2.5;
+		const FVector Pole(0, 0, -0.5 * P.DimsM.Z);
+		const FVector Tangent = V + FVector::CrossProduct(Omega, Pole);
+		const FVector Gradient(Tangent.X / Rc + Omega.Y, Tangent.Y / Rc - Omega.X, 0);
+		const FVector Offset = (Gradient * (Radius * Radius / (2.0 * FMath::Max(-V.Z, 0.01))))
+			.GetClampedToMaxSize(0.75 * Radius);
+		PointM += P.Orientation.RotateVector(Pole + Offset);
+		const double Load = 0.5 * Density * MachCd * P.ReverseCd * P.AxialAreaM2
+			* P.Exposure(-P.Orientation.GetAxisZ()) * V.Z * V.Z;
+		const FVector Lateral(V.X, V.Y, 0);
+		const double SideSpeed = Lateral.Size();
+		const double Side = P.Exposure(P.Orientation.RotateVector(Lateral.GetSafeNormal()));
+		const double RimArea = 2.0 * Radius * P.DimsM.Z;
+		return (FVector::UpVector - Offset / Rc) * Load
+			- Lateral * (0.5 * Density * MachCd * Side * P.SideCd * RimArea * SideSpeed);
+	}
+}
+
+FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, const FCosmAeroFlow& Flow,
+	TArray<FVector>* OutForcesN, TArray<FVector>* OutPointsM)
+{
+	FCosmAeroResult R;
+	if (OutForcesN) { OutForcesN->Reset(Parts.Num()); }
+	if (OutPointsM) { OutPointsM->Reset(Parts.Num()); }
+	if (Flow.DensityKgM3 <= 0.0) { return R; }
+	R.DensityKgM3 = Flow.DensityKgM3;
+	R.SpeedMps = Flow.VelocityMps.Size();
+	const double Sound = FMath::Max(Flow.SoundSpeedMps, 1.0);
+	R.Mach = R.SpeedMps / Sound;
+	R.DynamicPressurePa = 0.5 * Flow.DensityKgM3 * R.SpeedMps * R.SpeedMps;
+	if (R.SpeedMps > 0.01)
+	{
+		R.DragDirLocal = -Flow.VelocityMps / R.SpeedMps;
+		R.AngleOfAttackDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(-R.DragDirLocal.Z, -1.0, 1.0)));
+	}
+	double ChuteArea = 0.0;
+	if (Flow.ChuteDragN > 0.0)
+	{
+		for (const auto& P : Parts) { ChuteArea += P.ParachuteAreaM2; }
+	}
+	FVector TotalN = FVector::ZeroVector;
+	double SumWeights = 0.0;
+	const double MachCd = MachDragMultiplier(R.Mach);
+	for (const FCosmAeroPart& P : Parts)
+	{
+		const FVector Arm = P.RelPosM - Flow.CenterM;
+		FVector PointM = P.RelPosM;
+		const FVector Velocity = Flow.VelocityMps + FVector::CrossProduct(Flow.AngularRadPerSec, Arm);
+		const double V2 = Velocity.SizeSquared();
+		FVector F = FVector::ZeroVector;
+		if (V2 > 0.0001)
+		{
+			const double Speed = FMath::Sqrt(V2);
+			const FVector U = Velocity / Speed;
+			const FVector D = P.Orientation.UnrotateVector(U);
+			const double Q = 0.5 * Flow.DensityKgM3 * V2;
+			FVector PartN;
+			if (P.bHeatShield && D.Z < 0.0)
+			{
+				PartN = ShieldForce(P, D * Speed, P.Orientation.UnrotateVector(Flow.AngularRadPerSec),
+					Flow.DensityKgM3, MachCd, PointM);
+			}
+			else
+			{
+				PartN = P.WingAreaM2 > 0.0
+					? WingForce(P, D, Q * P.Exposure(U), Speed / Sound, MachCd, R.InducedDragN)
+					: BodyForce(P, D, Q, MachCd);
+			}
+			F = P.Orientation.RotateVector(PartN);
+		}
+		if (ChuteArea > 0.0 && P.ParachuteAreaM2 > 0.0)
+		{
+			F += R.DragDirLocal * (Flow.ChuteDragN * P.ParachuteAreaM2 / ChuteArea);
+		}
+		if (OutForcesN) { OutForcesN->Add(F); }
+		if (OutPointsM) { OutPointsM->Add(PointM); }
+		TotalN += F;
+		R.TorqueLocalNm += FVector::CrossProduct(PointM - Flow.CenterM, F);
+		const double Weight = F.Size();
+		SumWeights += Weight;
+		R.CenterOfPressureLocalM += PointM * Weight;
+		if (P.JointStrengthN > 0 && (R.MinJointStrengthN <= 0 || P.JointStrengthN < R.MinJointStrengthN))
+		{
+			R.MinJointStrengthN = P.JointStrengthN;
+		}
+	}
+	if (Flow.bStruts) { R.MinJointStrengthN *= 2.6; }
+	if (SumWeights > UE_DOUBLE_SMALL_NUMBER) { R.CenterOfPressureLocalM /= SumWeights; }
+
+	// Preserve the existing 12 g safety limit while keeping moments, the load
+	// ledger and telemetry consistent with what the rigid body receives.
+	const double Magnitude = TotalN.Size();
+	if (Magnitude > Flow.MaxForceN && Magnitude > 0.0)
+	{
+		const double Scale = Flow.MaxForceN / Magnitude;
+		TotalN *= Scale;
+		R.TorqueLocalNm *= Scale;
+		R.InducedDragN *= Scale;
+		if (OutForcesN) { for (FVector& F : *OutForcesN) { F *= Scale; } }
+	}
+	R.DragN = FVector::DotProduct(TotalN, R.DragDirLocal);
+	R.DragForceLocalN = R.DragDirLocal * R.DragN;
+	R.LiftForceLocalN = TotalN - R.DragForceLocalN;
+	R.LiftN = R.LiftForceLocalN.Size();
+	R.LiftDirLocal = R.LiftForceLocalN.GetSafeNormal();
+	R.LoadN = FMath::Abs(Flow.ThrustN) + FMath::Abs(R.DragN) + R.LiftN;
+	return R;
+}
+
+
+FCosmStaticStability CosmVesselAero::Preview(const UVesselDefinition& Definition)
+{
+	FCosmStaticStability R;
+	TArray<FCosmAeroPart> Parts;
+	BuildParts(Definition, 0, Parts);
+	if (Parts.IsEmpty()) { return R; }
+	double MassKg = 0.0;
+	FBox Bounds(ForceInit);
+	for (const FCosmAeroPart& P : Parts)
+	{
+		const UPartDefinition* Part = Definition.Parts[P.DefinitionIndex].Part;
+		const double M = P.DryMassKg + Part->Tank.CapacityKg;
+		R.CenterM += (P.RelPosM + P.Orientation.RotateVector(Part->Physics.CenterOfMassM)) * M;
+		MassKg += M;
+		if (P.WingAreaM2 <= 0.0)
+		{
+			R.DiameterM = FMath::Max3(R.DiameterM, P.DimsM.X, P.DimsM.Y);
+		}
+		const FVector Half = P.DimsM * 0.5;
+		Bounds += FBox(-Half, Half).TransformBy(FTransform(P.Orientation, P.RelPosM));
+	}
+	if (MassKg <= 0.0) { return R; }
+	R.CenterM /= MassKg;
+	if (R.DiameterM <= 0.0) { return R; }
+	FCosmAeroFlow Flow;
+	Flow.CenterM = R.CenterM;
+	Flow.DensityKgM3 = 1.0;
+	const double ProbeRad = FMath::DegreesToRadians(2.0);
+	const FVector Size = Bounds.GetSize();
+	R.bRocket = Size.Z > 2.0 * FMath::Max(Size.X, Size.Y)
+		&& (R.CenterM - Bounds.GetCenter()).Size2D() < R.DiameterM * 0.25;
+	for (const FVector& Axis : {FVector::ForwardVector, FVector::RightVector})
+	{
+		// Differentiate about the current centre of mass. Selecting the lower
+		// margin avoids declaring a two-fin design stable in both axes.
+		auto Probe = [&](double Sign)
+		{
+			Flow.VelocityMps = (FVector::UpVector * FMath::Cos(ProbeRad)
+				+ Axis * (Sign * FMath::Sin(ProbeRad))) * (Flow.SoundSpeedMps * 0.30);
+			return SolveParts(Parts, Flow);
+		};
+		const FCosmAeroResult Plus = Probe(1.0);
+		const FCosmAeroResult Minus = Probe(-1.0);
+		const FVector DF = Plus.DragForceLocalN + Plus.LiftForceLocalN - Minus.DragForceLocalN - Minus.LiftForceLocalN;
+		const FVector DT = Plus.TorqueLocalNm - Minus.TorqueLocalNm;
+		const double Slope = DF | Axis;
+		if (Slope >= -UE_DOUBLE_SMALL_NUMBER)
+		{
+			R.bRocket = false;
+			continue;
+		}
+		const double OffsetM = (DT | FVector::CrossProduct(FVector::UpVector, Axis)) / Slope;
+		const double Margin = -OffsetM / R.DiameterM;
+		if (!R.bHasPressure || Margin < R.Margin)
+		{
+			R.bHasPressure = true;
+			R.PressureM = R.CenterM + FVector::UpVector * OffsetM;
+			R.Margin = Margin;
+		}
+	}
+	return R;
 }
