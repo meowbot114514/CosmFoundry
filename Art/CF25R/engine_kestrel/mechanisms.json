@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "engine_kestrel.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C5",
+    "variant": "Kestrel",
+    "chambers": 1,
+    "extension_node_prefix": "Extension ",
+    "extension_length_m": 0.8788,
+    "extension_joint_z_m": -0.4212,
+    "guide_count": 4,
+    "features": [
+      "short expander head",
+      "triangulated stays",
+      "slip joint",
+      "carbon-carbon extension",
+      "reinforced toe"
+    ]
+  },
+  "statistics": {
+    "components": 115,
+    "vertices": 10056,
+    "triangles": 19728,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CopperAlloy",
+      "MB.AmberAnodized",
+      "MB.CarbonCarbon"
+    ],
+    "min_z": -1.3,
+    "max_z": 1.3,
+    "max_radius_m": 0.741,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "engine_kestrel",
+  "designation": "MB-X3-ENG-ENGINE-KESTREL-A",
+  "status": "active",
+  "size_m": [
+    1.5,
+    1.5,
+    2.6
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P2"
+}

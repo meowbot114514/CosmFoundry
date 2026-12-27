@@ -1,0 +1,64 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "docking_s.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "blind service port",
+    "pose": "latched",
+    "contact_axis": "+Z",
+    "contact_plane_z_m": 0.15,
+    "rear_register_radius_m": 0.34400000000000003,
+    "contact_annuli_radii_m": [
+      [
+        0.20040000000000002,
+        0.2312
+      ],
+      [
+        0.248,
+        0.27480000000000004
+      ]
+    ],
+    "lead_in_guides": 3,
+    "hard_capture_hooks": 3,
+    "flange_studs": 18
+  },
+  "statistics": {
+    "components": 96,
+    "vertices": 7284,
+    "triangles": 13764,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Carbon",
+      "MB.AlAnodized7075",
+      "MB.Titanium6Al4V",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite",
+      "MB.Brass"
+    ],
+    "min_z": -0.15,
+    "max_z": 0.15,
+    "max_radius_m": 0.4,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "docking_s",
+  "designation": "MB-X1-DOCK-DOCKPORT-JUNIOR-A",
+  "status": "active",
+  "size_m": [
+    0.8,
+    0.8,
+    0.3
+  ],
+  "part_type": "DOCK",
+  "generator": "equipment",
+  "batch": "P3"
+}

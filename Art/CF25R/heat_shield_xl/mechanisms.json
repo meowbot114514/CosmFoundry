@@ -1,0 +1,56 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "heat_shield_xl.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "THR",
+    "variant": "HS37",
+    "hot_face": "-Z",
+    "tile_count": 48,
+    "tile_courses": 3,
+    "features": [
+      "blunt ablator",
+      "wear button",
+      "reinforced cold pan"
+    ]
+  },
+  "statistics": {
+    "components": 133,
+    "vertices": 7608,
+    "triangles": 14640,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.Ablator",
+      "MB.CeramicWhite",
+      "MB.CopperBraid",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.3,
+    "max_z": 0.3,
+    "max_radius_m": 1.8675,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "heat_shield_xl",
+  "designation": "MB-X4-THR-HEATSHIELD-HS37-A",
+  "status": "active",
+  "size_m": [
+    3.75,
+    3.75,
+    0.6
+  ],
+  "part_type": "THR",
+  "generator": "recovery",
+  "batch": "P3"
+}

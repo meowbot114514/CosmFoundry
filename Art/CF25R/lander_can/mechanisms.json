@@ -1,0 +1,54 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "lander_can.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "octagonal descent cabin",
+    "crew": 2,
+    "cabin_flats": 8,
+    "landing_panes": 4,
+    "hatch_azimuth_deg": 90,
+    "boarding_steps": 3,
+    "docking_guides": 3,
+    "integrated_rcs": false
+  },
+  "statistics": {
+    "components": 206,
+    "vertices": 7275,
+    "triangles": 13470,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Steel17-7",
+      "MB.CeramicWhite",
+      "MB.AlAnodized7075",
+      "MB.GoldMLI",
+      "MB.Titanium6Al4V",
+      "MB.SapphireGlass",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -1.1,
+    "max_z": 1.1,
+    "max_radius_m": 1.25,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "lander_can",
+  "designation": "MB-X3-CMD-LANDERCAN-LC2-A",
+  "status": "active",
+  "size_m": [
+    2.5,
+    2.5,
+    2.2
+  ],
+  "part_type": "CMD",
+  "generator": "hulls",
+  "batch": "P2"
+}

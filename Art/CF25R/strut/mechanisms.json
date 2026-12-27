@@ -1,0 +1,51 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "strut.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "STR",
+    "variant": "STD",
+    "features": [
+      "dual sockets",
+      "six-flat adjusters",
+      "sliding tie"
+    ]
+  },
+  "statistics": {
+    "components": 59,
+    "vertices": 3668,
+    "triangles": 7176,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.CopperBraid"
+    ],
+    "min_z": -0.5,
+    "max_z": 0.5,
+    "max_radius_m": 0.05,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "strut",
+  "designation": "MB-X0-STR-STRUT-STD-A",
+  "status": "active",
+  "size_m": [
+    0.1,
+    0.1,
+    1.0
+  ],
+  "part_type": "STR",
+  "generator": "recovery",
+  "batch": "P3"
+}

@@ -1,0 +1,54 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000010.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "AVN",
+    "variant": "EQ25",
+    "tray_count": 4,
+    "features": [
+      "connector pairs",
+      "dissipator fins",
+      "dual power trunk",
+      "rack latches"
+    ]
+  },
+  "statistics": {
+    "components": 215,
+    "vertices": 8192,
+    "triangles": 15248,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.CopperBraid",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.SafetyRed"
+    ],
+    "min_z": -0.34,
+    "max_z": 0.34,
+    "max_radius_m": 1.24375,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000010",
+  "designation": "MB-X3-AVN-EQUIPRING-EQ25-A",
+  "status": "reserved",
+  "size_m": [
+    2.5,
+    2.5,
+    0.68
+  ],
+  "part_type": "AVN",
+  "generator": "recovery",
+  "batch": "P4"
+}

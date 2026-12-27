@@ -1,0 +1,52 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "rcs_tank.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "four-bottle service rack",
+    "bottle_count": 4,
+    "bottle_diameter_m": 0.41875,
+    "bottle_axis_offset_m": 0.324375,
+    "support_rails": 4,
+    "flange_studs_each": 16
+  },
+  "statistics": {
+    "components": 156,
+    "vertices": 9180,
+    "triangles": 17368,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.Titanium6Al4V",
+      "MB.Carbon",
+      "MB.GoldMLI",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -0.9,
+    "max_z": 0.9,
+    "max_radius_m": 0.625,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "rcs_tank",
+  "designation": "MB-X2-TNK-SERVTANK-RCS-A",
+  "status": "active",
+  "size_m": [
+    1.25,
+    1.25,
+    1.8
+  ],
+  "part_type": "TNK",
+  "generator": "hulls",
+  "batch": "P2"
+}

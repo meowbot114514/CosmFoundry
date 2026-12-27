@@ -1,0 +1,60 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000026.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "common-bulkhead cylindrical stage",
+    "barrel_code": "LONG 6",
+    "common_bulkhead_z_m": -1.4040000000000001,
+    "end_ring_inset_m": 0.5519999999999996,
+    "flange_studs_each": 36,
+    "welded_courses_each": 4,
+    "aft_stringers": 27,
+    "insulated_feed_azimuth_deg": [
+      35.0,
+      155.0,
+      275.0
+    ],
+    "vent_azimuth_deg": -69,
+    "cable_tray_azimuth_deg": -32
+  },
+  "statistics": {
+    "components": 317,
+    "vertices": 13352,
+    "triangles": 24836,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.Titanium6Al4V",
+      "MB.Brass",
+      "MB.CryoInsulation",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -10.8,
+    "max_z": 10.8,
+    "max_radius_m": 3.0,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000026",
+  "designation": "MB-X6-TNK-TANK-LONG6-A",
+  "status": "reserved",
+  "size_m": [
+    6.0,
+    6.0,
+    21.6
+  ],
+  "part_type": "TNK",
+  "generator": "hulls",
+  "batch": "P4"
+}

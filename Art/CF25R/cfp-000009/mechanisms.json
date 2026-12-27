@@ -1,0 +1,54 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000009.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "GND",
+    "variant": "UM25",
+    "mount_face": "-X",
+    "features": [
+      "sealed backplane",
+      "two fill sockets",
+      "five and seven pin plugs",
+      "bonding loops"
+    ]
+  },
+  "statistics": {
+    "components": 135,
+    "vertices": 5976,
+    "triangles": 11404,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Carbon",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.SafetyRed",
+      "MB.CopperBraid"
+    ],
+    "min_z": -0.5,
+    "max_z": 0.5,
+    "max_radius_m": 0.467392,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000009",
+  "designation": "MB-X3-GND-UMBILICAL-UM25-A",
+  "status": "reserved",
+  "size_m": [
+    0.48,
+    0.82,
+    1.0
+  ],
+  "part_type": "GND",
+  "generator": "recovery",
+  "batch": "P4"
+}

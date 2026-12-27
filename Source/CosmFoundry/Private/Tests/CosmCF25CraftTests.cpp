@@ -120,6 +120,18 @@ bool FCosmCF25CraftTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("The lander's four feet reach at least 5 cm below its engine bell"),
 			LowestLegTip < LandersEngineBottom - 0.05);
+		double HighestTankM = -1.0e10;
+		double InterstageTopM = -1.0e10;
+		for (const auto& Mount : Definition->Parts)
+		{
+			if (!Mount.Part || Mount.Stage != 0) { continue; }
+			const double TopM = Mount.RelTransform.GetLocation().Z * .01 + Mount.Part->Physics.SizeM.Z * .5;
+			if (Mount.Part->PartId == TEXT("tank_m")) { HighestTankM = FMath::Max(HighestTankM, TopM); }
+			if (Mount.Part->PartId == TEXT("cfp-000004")) { InterstageTopM = TopM; }
+		}
+		TestTrue(TEXT("Forge clears the tank and the interstage thrust plate, not just the decoupler"),
+			HighestTankM > 0. && LandersEngineBottom - HighestTankM > 1.0
+			&& InterstageTopM > HighestTankM && LandersEngineBottom > InterstageTopM - .20);
 		return true;
 	});
 

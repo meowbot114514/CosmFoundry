@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000027.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C3",
+    "variant": "SL6",
+    "chambers": 1,
+    "integrated_scrolls": 2,
+    "tvc_actuators": 2,
+    "web_count": 8,
+    "features": [
+      "cast double inlet manifold",
+      "closed returns",
+      "inset sensors",
+      "regenerative collector",
+      "shoulder panels"
+    ]
+  },
+  "statistics": {
+    "components": 161,
+    "vertices": 10014,
+    "triangles": 19436,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CarbonCarbon",
+      "MB.CopperAlloy",
+      "MB.CryoInsulation",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -3.2,
+    "max_z": 3.2,
+    "max_radius_m": 2.964,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000027",
+  "designation": "MB-X6-ENG-ENGINE-SL6-A",
+  "status": "reserved",
+  "size_m": [
+    6.0,
+    6.0,
+    6.4
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P4"
+}

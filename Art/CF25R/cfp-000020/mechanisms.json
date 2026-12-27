@@ -1,0 +1,55 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000020.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "STR",
+    "variant": "IS5",
+    "longerons": 12,
+    "open_bays": 2,
+    "features": [
+      "thrust deck",
+      "inspection doors",
+      "push sleeves",
+      "cross braces"
+    ]
+  },
+  "statistics": {
+    "components": 165,
+    "vertices": 6712,
+    "triangles": 12716,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.CopperBraid",
+      "MB.CeramicWhite",
+      "MB.Carbon"
+    ],
+    "min_z": -1.1,
+    "max_z": 1.1,
+    "max_radius_m": 2.4875,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000020",
+  "designation": "MB-X5-STR-INTERSTAGE-IS5-A",
+  "status": "reserved",
+  "size_m": [
+    5.0,
+    5.0,
+    2.2
+  ],
+  "part_type": "STR",
+  "generator": "recovery",
+  "batch": "P4"
+}

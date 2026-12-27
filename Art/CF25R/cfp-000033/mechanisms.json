@@ -1,0 +1,80 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000033.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": true,
+  "geometry": {
+    "archetype": "articulated lattice fin",
+    "pose": "deployed",
+    "root_axis": "-Y",
+    "span_axis": "+Y",
+    "thickness_axis": "X",
+    "lattice_cells": [
+      9,
+      7
+    ],
+    "rib_thickness_m": 0.025300000000000003,
+    "hinge_axis": "Z",
+    "hinge_center_m": [
+      0.030250000000000003,
+      -1.30032,
+      0.0
+    ],
+    "hinge_bearings": 2,
+    "servo_axis_m": [
+      -0.14685,
+      -1.38096,
+      0.0
+    ],
+    "link_pins_m": [
+      [
+        -0.17765,
+        -1.26,
+        -0.7414800000000001
+      ],
+      [
+        0.041800000000000004,
+        -1.18272,
+        -0.7414800000000001
+      ]
+    ],
+    "mounting_studs": 8
+  },
+  "statistics": {
+    "components": 151,
+    "vertices": 5990,
+    "triangles": 11076,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Titanium6Al4V",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.HeatTintedInconel",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -1.11,
+    "max_z": 1.11,
+    "max_radius_m": 1.698699,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000033",
+  "designation": "MB-X6-AER-GRIDFIN-G6-A",
+  "status": "reserved",
+  "size_m": [
+    0.55,
+    3.36,
+    2.22
+  ],
+  "part_type": "AER",
+  "generator": "hulls",
+  "batch": "P4"
+}

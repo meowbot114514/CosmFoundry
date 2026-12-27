@@ -1,0 +1,53 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "goo.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "spherical sample observatory",
+    "mount_axis": "-X",
+    "hatch_axis": "+X",
+    "pressure_globe_radius_m": 0.2637,
+    "inspection_ports": 4,
+    "meridian_bands": 8,
+    "pose": "sealed"
+  },
+  "statistics": {
+    "components": 64,
+    "vertices": 6788,
+    "triangles": 13044,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.SapphireGlass",
+      "MB.Titanium6Al4V",
+      "MB.Steel17-7",
+      "MB.GoldMLI",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -0.3,
+    "max_z": 0.3,
+    "max_radius_m": 0.352193,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "goo",
+  "designation": "MB-X0-SCI-GOO-STD-A",
+  "status": "active",
+  "size_m": [
+    0.6,
+    0.6,
+    0.6
+  ],
+  "part_type": "SCI",
+  "generator": "equipment",
+  "batch": "P3"
+}

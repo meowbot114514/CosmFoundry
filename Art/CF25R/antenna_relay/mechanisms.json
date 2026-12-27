@@ -1,0 +1,55 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "antenna_relay.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "six-sector relay mast",
+    "mount_axis": "-Z",
+    "band": "S",
+    "sector_count": 6,
+    "patch_matrix": [
+      2,
+      3
+    ],
+    "mast_legs": 6,
+    "beacon_axis": "+Z"
+  },
+  "statistics": {
+    "components": 113,
+    "vertices": 5374,
+    "triangles": 9744,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.AmberAnodized",
+      "MB.Steel17-7",
+      "MB.CeramicWhite",
+      "MB.CopperBraid",
+      "MB.GoldMLI"
+    ],
+    "min_z": -0.7,
+    "max_z": 0.7,
+    "max_radius_m": 0.5,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "antenna_relay",
+  "designation": "MB-X0-COM-ANTENNA-SBAND-A",
+  "status": "active",
+  "size_m": [
+    1.0,
+    1.0,
+    1.4
+  ],
+  "part_type": "COM",
+  "generator": "equipment",
+  "batch": "P2"
+}

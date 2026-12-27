@@ -285,6 +285,22 @@ namespace CosmVabGraph
 		const double RadiusB = GetPartRadiusCm(B);
 		const double CenterDist = FVector::Dist(CenterA, CenterB);
 
+		// A fin root can land below the tank midpoint. A centre-to-centre sphere
+		// test misses that contact once the span actually points radially outward.
+		auto WingRootTouches = [ToleranceCm](const FCosmVabPart& Wing, const FCosmVabPart& Tank)
+		{
+			if (Wing.Part->Category != EPartCategory::Wing || Tank.Part->Category != EPartCategory::FuelTank
+				|| Tank.Part->Physics.AeroShape != ECosmPartShape::Cylinder) { return false; }
+			const FVector Span = Wing.Transform.GetUnitAxis(EAxis::Y);
+			const FVector Root = GetPartCenterLocal(Wing) - Span * Wing.Part->Physics.SizeM.Y * 50.0;
+			const FVector Offset = Root - GetPartCenterLocal(Tank);
+			const FVector Axis = Tank.Transform.GetUnitAxis(EAxis::Z);
+			const double Z = FVector::DotProduct(Offset, Axis);
+			return FMath::Abs(Z) <= Tank.Part->Physics.SizeM.Z * 50.0 + ToleranceCm
+				&& (Offset - Axis * Z - Span * GetPartRadiusCm(Tank)).Size() <= ToleranceCm;
+		};
+		if (WingRootTouches(A, B) || WingRootTouches(B, A)) { return true; }
+
 		// Side-by-side radial contact: the surfaces meet within the tolerance.
 		if (FMath::Abs(CenterDist - (RadiusA + RadiusB)) <= ToleranceCm)
 		{

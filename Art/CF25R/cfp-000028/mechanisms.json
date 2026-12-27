@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000028.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C5",
+    "variant": "VAC6",
+    "chambers": 1,
+    "extension_node_prefix": "Extension ",
+    "extension_length_m": 3.876,
+    "extension_joint_z_m": 0.076,
+    "guide_count": 8,
+    "features": [
+      "short expander head",
+      "triangulated stays",
+      "slip joint",
+      "carbon-carbon extension",
+      "reinforced toe"
+    ]
+  },
+  "statistics": {
+    "components": 171,
+    "vertices": 12128,
+    "triangles": 23660,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CopperAlloy",
+      "MB.AmberAnodized",
+      "MB.CarbonCarbon"
+    ],
+    "min_z": -3.8,
+    "max_z": 3.8,
+    "max_radius_m": 2.964,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000028",
+  "designation": "MB-X6-ENG-ENGINE-VAC6-A",
+  "status": "reserved",
+  "size_m": [
+    6.0,
+    6.0,
+    7.6
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P4"
+}

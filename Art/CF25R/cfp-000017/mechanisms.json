@@ -1,0 +1,179 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000017.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "split payload shroud",
+    "pose": "closed",
+    "petals": 2,
+    "hinge_pairs": 2,
+    "retaining_ring_height_m": 0.4424999999999999,
+    "wall_thickness_m": 0.06,
+    "inner_hoops": 3,
+    "shoulder_z_m": 0.5458950000000002,
+    "haack_coefficient": 0.0,
+    "access_doors": 2,
+    "seam_gap_rad": 0.004,
+    "outer_profile_r_z_m": [
+      [
+        2.3425,
+        -3.3375
+      ],
+      [
+        2.3425,
+        0.545895
+      ],
+      [
+        2.341881,
+        0.560624
+      ],
+      [
+        2.337598,
+        0.604539
+      ],
+      [
+        2.32622,
+        0.676834
+      ],
+      [
+        2.304721,
+        0.776178
+      ],
+      [
+        2.270598,
+        0.900746
+      ],
+      [
+        2.221939,
+        1.048246
+      ],
+      [
+        2.157447,
+        1.215967
+      ],
+      [
+        2.076447,
+        1.400825
+      ],
+      [
+        1.978873,
+        1.59942
+      ],
+      [
+        1.865236,
+        1.808101
+      ],
+      [
+        1.736595,
+        2.023031
+      ],
+      [
+        1.594515,
+        2.240258
+      ],
+      [
+        1.441025,
+        2.455787
+      ],
+      [
+        1.278569,
+        2.665656
+      ],
+      [
+        1.10997,
+        2.866006
+      ],
+      [
+        0.938383,
+        3.053153
+      ],
+      [
+        0.767271,
+        3.223655
+      ],
+      [
+        0.600397,
+        3.374378
+      ],
+      [
+        0.44185,
+        3.502551
+      ],
+      [
+        0.296168,
+        3.605815
+      ],
+      [
+        0.260153,
+        3.628885
+      ],
+      [
+        0.217379,
+        3.654838
+      ],
+      [
+        0.171406,
+        3.680791
+      ],
+      [
+        0.123629,
+        3.705303
+      ],
+      [
+        0.082307,
+        3.724047
+      ],
+      [
+        0.040563,
+        3.739907
+      ],
+      [
+        0.015857,
+        3.747116
+      ],
+      [
+        0.0375,
+        3.75
+      ]
+    ]
+  },
+  "statistics": {
+    "components": 181,
+    "vertices": 12340,
+    "triangles": 23848,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.CeramicWhite",
+      "MB.GoldMLI",
+      "MB.Titanium6Al4V",
+      "MB.Brass",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -3.75,
+    "max_z": 3.75,
+    "max_radius_m": 2.5,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000017",
+  "designation": "MB-X5-FAI-FAIRING-F5-A",
+  "status": "reserved",
+  "size_m": [
+    5.0,
+    5.0,
+    7.5
+  ],
+  "part_type": "FAI",
+  "generator": "hulls",
+  "batch": "P4"
+}

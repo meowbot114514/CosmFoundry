@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "antenna_optical.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "baffled deep-space optical terminal",
+    "band": "OPT",
+    "mount_axis": "-Z",
+    "boresight_axis": "+Z",
+    "trunnion_axis": "X",
+    "trunnion_center_m": [
+      0.0,
+      0.0,
+      0.039200000000000006
+    ],
+    "finder_optics": 2,
+    "secondary_spider_arms": 3,
+    "stray_light_stops": 3
+  },
+  "statistics": {
+    "components": 97,
+    "vertices": 6598,
+    "triangles": 12636,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.AmberAnodized",
+      "MB.Steel17-7",
+      "MB.GoldMLI",
+      "MB.CeramicWhite",
+      "MB.SapphireGlass",
+      "MB.Carbon"
+    ],
+    "min_z": -0.4,
+    "max_z": 0.4,
+    "max_radius_m": 1.0,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "antenna_optical",
+  "designation": "MB-X0-COM-ANTENNA-OPTICAL-A",
+  "status": "active",
+  "size_m": [
+    2.0,
+    2.0,
+    0.8
+  ],
+  "part_type": "COM",
+  "generator": "equipment",
+  "batch": "P2"
+}

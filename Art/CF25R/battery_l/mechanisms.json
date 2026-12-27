@@ -1,0 +1,55 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "battery_l.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "modular battery rack",
+    "mount_axis": "-X",
+    "cassette_grid": [
+      2,
+      1
+    ],
+    "cell_sleeves_per_cassette": 3,
+    "thermal_loop": false,
+    "rated_ec": 2000
+  },
+  "statistics": {
+    "components": 123,
+    "vertices": 5196,
+    "triangles": 9052,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.CopperBraid",
+      "MB.AmberAnodized",
+      "MB.SapphireGlass",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -0.25,
+    "max_z": 0.25,
+    "max_radius_m": 0.561091,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "battery_l",
+  "designation": "MB-X0-PWR-BATTERY-Z2000-A",
+  "status": "active",
+  "size_m": [
+    0.8,
+    0.8,
+    0.5
+  ],
+  "part_type": "PWR",
+  "generator": "equipment",
+  "batch": "P2"
+}

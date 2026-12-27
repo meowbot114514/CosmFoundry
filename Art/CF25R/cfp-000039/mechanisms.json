@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000039.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C3",
+    "variant": "Kiln",
+    "chambers": 1,
+    "integrated_scrolls": 2,
+    "tvc_actuators": 2,
+    "web_count": 4,
+    "features": [
+      "cast double inlet manifold",
+      "closed returns",
+      "inset sensors",
+      "regenerative collector",
+      "shoulder panels"
+    ]
+  },
+  "statistics": {
+    "components": 115,
+    "vertices": 8726,
+    "triangles": 17040,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CarbonCarbon",
+      "MB.CopperAlloy",
+      "MB.CryoInsulation",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -1.45,
+    "max_z": 1.45,
+    "max_radius_m": 1.235,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000039",
+  "designation": "MB-X3-ENG-ENGINE-KILN-A",
+  "status": "reserved",
+  "size_m": [
+    2.5,
+    2.5,
+    2.9
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P4"
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000013.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C3",
+    "variant": "SL5",
+    "chambers": 1,
+    "integrated_scrolls": 2,
+    "tvc_actuators": 2,
+    "web_count": 6,
+    "features": [
+      "cast double inlet manifold",
+      "closed returns",
+      "inset sensors",
+      "regenerative collector",
+      "shoulder panels"
+    ]
+  },
+  "statistics": {
+    "components": 140,
+    "vertices": 9522,
+    "triangles": 18536,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CarbonCarbon",
+      "MB.CopperAlloy",
+      "MB.CryoInsulation",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -2.8,
+    "max_z": 2.8,
+    "max_radius_m": 2.47,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000013",
+  "designation": "MB-X5-ENG-ENGINE-SL5-A",
+  "status": "reserved",
+  "size_m": [
+    5.0,
+    5.0,
+    5.6
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P4"
+}

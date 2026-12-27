@@ -1,0 +1,56 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000023.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "THR",
+    "variant": "HS5",
+    "hot_face": "-Z",
+    "tile_count": 80,
+    "tile_courses": 4,
+    "features": [
+      "blunt ablator",
+      "wear button",
+      "reinforced cold pan"
+    ]
+  },
+  "statistics": {
+    "components": 178,
+    "vertices": 8614,
+    "triangles": 16484,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.Ablator",
+      "MB.CeramicWhite",
+      "MB.CopperBraid",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.36,
+    "max_z": 0.36,
+    "max_radius_m": 2.49,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000023",
+  "designation": "MB-X5-THR-HEATSHIELD-HS5-A",
+  "status": "reserved",
+  "size_m": [
+    5.0,
+    5.0,
+    0.72
+  ],
+  "part_type": "THR",
+  "generator": "recovery",
+  "batch": "P4"
+}

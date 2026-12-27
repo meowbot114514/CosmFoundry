@@ -1,0 +1,56 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000037.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "THR",
+    "variant": "HS6",
+    "hot_face": "-Z",
+    "tile_count": 88,
+    "tile_courses": 4,
+    "features": [
+      "blunt ablator",
+      "wear button",
+      "reinforced cold pan"
+    ]
+  },
+  "statistics": {
+    "components": 197,
+    "vertices": 9048,
+    "triangles": 17272,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.Ablator",
+      "MB.CeramicWhite",
+      "MB.CopperBraid",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.425,
+    "max_z": 0.425,
+    "max_radius_m": 2.988,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000037",
+  "designation": "MB-X6-THR-HEATSHIELD-HS6-A",
+  "status": "reserved",
+  "size_m": [
+    6.0,
+    6.0,
+    0.85
+  ],
+  "part_type": "THR",
+  "generator": "recovery",
+  "batch": "P4"
+}

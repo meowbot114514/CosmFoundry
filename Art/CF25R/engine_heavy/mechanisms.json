@@ -1,0 +1,72 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "engine_heavy.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C2",
+    "variant": "Anvil",
+    "chambers": 3,
+    "shared_turbopump": true,
+    "tvc_actuators": 2,
+    "features": [
+      "open thrust bridge",
+      "common preburner",
+      "insulated fork",
+      "heat exchanger",
+      "jacketed bells"
+    ],
+    "bell_centers_m": [
+      [
+        0.0,
+        1.01625
+      ],
+      [
+        -0.8801,
+        -0.50812
+      ],
+      [
+        0.8801,
+        -0.50813
+      ]
+    ]
+  },
+  "statistics": {
+    "components": 206,
+    "vertices": 14738,
+    "triangles": 28800,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CopperAlloy",
+      "MB.AmberAnodized",
+      "MB.CarbonCarbon",
+      "MB.CryoInsulation"
+    ],
+    "min_z": -2.0,
+    "max_z": 2.0,
+    "max_radius_m": 1.861875,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "engine_heavy",
+  "designation": "MB-X4-ENG-ENGINE-ANVIL-A",
+  "status": "active",
+  "size_m": [
+    3.75,
+    3.75,
+    4.0
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P2"
+}

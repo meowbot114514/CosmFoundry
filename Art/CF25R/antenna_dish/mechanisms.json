@@ -1,0 +1,52 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "antenna_dish.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "ribbed high-gain reflector",
+    "band": "X",
+    "boresight_axis": "+Z",
+    "mount_axis": "-Z",
+    "feed_supports": 4,
+    "back_ribs": 12,
+    "aperture_radius_m": 0.5813999999999999
+  },
+  "statistics": {
+    "components": 66,
+    "vertices": 7872,
+    "triangles": 15168,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.AmberAnodized",
+      "MB.Steel17-7",
+      "MB.CeramicWhite",
+      "MB.Titanium6Al4V",
+      "MB.GoldMLI"
+    ],
+    "min_z": -0.25,
+    "max_z": 0.25,
+    "max_radius_m": 0.6,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "antenna_dish",
+  "designation": "MB-X0-COM-ANTENNA-XBAND-A",
+  "status": "active",
+  "size_m": [
+    1.2,
+    1.2,
+    0.5
+  ],
+  "part_type": "COM",
+  "generator": "equipment",
+  "batch": "P2"
+}

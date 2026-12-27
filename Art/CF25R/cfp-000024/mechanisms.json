@@ -1,0 +1,55 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000024.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "REC",
+    "variant": "RC5",
+    "state": "packed",
+    "restraint_tapes": 15,
+    "crown_lids": 5,
+    "features": [
+      "textile bays",
+      "retention buckles",
+      "pilot line well"
+    ]
+  },
+  "statistics": {
+    "components": 181,
+    "vertices": 10830,
+    "triangles": 20936,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite",
+      "MB.SafetyRed"
+    ],
+    "min_z": -1.24,
+    "max_z": 1.24,
+    "max_radius_m": 2.4875,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000024",
+  "designation": "MB-X5-REC-PARACHUTE-RC5-A",
+  "status": "reserved",
+  "size_m": [
+    5.0,
+    5.0,
+    2.48
+  ],
+  "part_type": "REC",
+  "generator": "recovery",
+  "batch": "P4"
+}

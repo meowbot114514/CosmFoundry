@@ -50,6 +50,7 @@
 - [VAB 建造与部件显示升级设计（2026-12-24）](Refactor/VAB_BUILD_AND_VISUAL_UPGRADE.md)
 - [VAB P0 部件显示与反馈验证（2026-12-24）](Verification/VAB_P0_VISUAL_FEEDBACK_2026-12-24.md)
 - [美术方向与视觉 Token 规范（ART_DIRECTION，2026-12-24）](Design/ART_DIRECTION.md)
+- [库存部件与演示构型建模（P0–P4）](Design/FLEET_MODELS.md)
 - [VAB P1 数值 Transform 与美术 Token 验证（2026-12-24）](Verification/VAB_P1_TRANSFORM_ART_2026-12-24.md)
 - [飞行稳定性、刚体残骸与远端进机库修复验证（2026-12-24）](Verification/STABILITY_VAB_RIGID_DEBRIS_2026-12-24.md)
 - [S28 地形接触材质与多点船底接触设计（2026-12-24）](Design/S28_TERRAIN_CONTACT_MATERIALS.md)

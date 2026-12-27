@@ -1,0 +1,58 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "landing_leg.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "REC",
+    "variant": "LT1",
+    "state": "deployed",
+    "mount_face": "-X",
+    "sole_z_m": -0.6,
+    "rams": 1,
+    "sleeves": 1,
+    "features": [
+      "rocking shoe",
+      "scissor links",
+      "oil dampers",
+      "accumulators"
+    ]
+  },
+  "statistics": {
+    "components": 77,
+    "vertices": 3684,
+    "triangles": 7036,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.AmberAnodized",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.CeramicWhite",
+      "MB.CopperBraid"
+    ],
+    "min_z": -0.6,
+    "max_z": 0.6,
+    "max_radius_m": 0.199069,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "landing_leg",
+  "designation": "MB-X0-REC-LEG-LT1-A",
+  "status": "active",
+  "size_m": [
+    0.3,
+    0.3,
+    1.2
+  ],
+  "part_type": "REC",
+  "generator": "recovery",
+  "batch": "P3"
+}

@@ -1,0 +1,178 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "nose_cone_xl.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "hollow aerodynamic nose",
+    "pose": "fixed",
+    "petals": 0,
+    "hinge_pairs": 0,
+    "retaining_ring_height_m": 0.33187500000000014,
+    "wall_thickness_m": 0.06,
+    "inner_hoops": 3,
+    "shoulder_z_m": -2.08997625,
+    "haack_coefficient": 0.0,
+    "access_doors": 2,
+    "seam_gap_rad": 0.0,
+    "outer_profile_r_z_m": [
+      [
+        1.756875,
+        -2.690625
+      ],
+      [
+        1.756875,
+        -2.089976
+      ],
+      [
+        1.756411,
+        -2.066578
+      ],
+      [
+        1.753199,
+        -1.996815
+      ],
+      [
+        1.744665,
+        -1.88197
+      ],
+      [
+        1.72854,
+        -1.724153
+      ],
+      [
+        1.702949,
+        -1.526268
+      ],
+      [
+        1.666454,
+        -1.291951
+      ],
+      [
+        1.618085,
+        -1.025513
+      ],
+      [
+        1.557335,
+        -0.731852
+      ],
+      [
+        1.484154,
+        -0.416368
+      ],
+      [
+        1.398927,
+        -0.084862
+      ],
+      [
+        1.302446,
+        0.256572
+      ],
+      [
+        1.195886,
+        0.601654
+      ],
+      [
+        1.080769,
+        0.94404
+      ],
+      [
+        0.958927,
+        1.277434
+      ],
+      [
+        0.832477,
+        1.595706
+      ],
+      [
+        0.703787,
+        1.893003
+      ],
+      [
+        0.575454,
+        2.16386
+      ],
+      [
+        0.450298,
+        2.403295
+      ],
+      [
+        0.331388,
+        2.606907
+      ],
+      [
+        0.222126,
+        2.770951
+      ],
+      [
+        0.195115,
+        2.807599
+      ],
+      [
+        0.163034,
+        2.848828
+      ],
+      [
+        0.128555,
+        2.890057
+      ],
+      [
+        0.092722,
+        2.928995
+      ],
+      [
+        0.061731,
+        2.958771
+      ],
+      [
+        0.030422,
+        2.983967
+      ],
+      [
+        0.011893,
+        2.995419
+      ],
+      [
+        0.028124999999999997,
+        3.0
+      ]
+    ]
+  },
+  "statistics": {
+    "components": 160,
+    "vertices": 10460,
+    "triangles": 20004,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.CeramicWhite",
+      "MB.Titanium6Al4V",
+      "MB.Brass",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -3.0,
+    "max_z": 3.0,
+    "max_radius_m": 1.875,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "nose_cone_xl",
+  "designation": "MB-X4-AER-NOSECONE-XLG-A",
+  "status": "active",
+  "size_m": [
+    3.75,
+    3.75,
+    6.0
+  ],
+  "part_type": "AER",
+  "generator": "hulls",
+  "batch": "P3"
+}

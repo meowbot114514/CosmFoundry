@@ -1,0 +1,52 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "decoupler_s.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "SEP",
+    "variant": "TD12",
+    "state": "latched",
+    "separation_z_m": 0,
+    "joint_type": "split band",
+    "segments": 12,
+    "release_cassettes": 1,
+    "spring_pistons": 4
+  },
+  "statistics": {
+    "components": 150,
+    "vertices": 7288,
+    "triangles": 13952,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.SafetyRed"
+    ],
+    "min_z": -0.25,
+    "max_z": 0.25,
+    "max_radius_m": 0.623625,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "decoupler_s",
+  "designation": "MB-X2-SEP-DECOUPLER-TD12-A",
+  "status": "active",
+  "size_m": [
+    1.25,
+    1.25,
+    0.5
+  ],
+  "part_type": "SEP",
+  "generator": "recovery",
+  "batch": "P3"
+}

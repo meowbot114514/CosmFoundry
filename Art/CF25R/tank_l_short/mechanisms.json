@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "tank_l_short.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "common-bulkhead cylindrical stage",
+    "barrel_code": "L 4",
+    "common_bulkhead_z_m": -0.15300000000000002,
+    "end_ring_inset_m": 0.345,
+    "flange_studs_each": 28,
+    "welded_courses_each": 1,
+    "aft_stringers": 18,
+    "insulated_feed_azimuth_deg": [
+      35.0,
+      215.0
+    ],
+    "vent_azimuth_deg": -69,
+    "cable_tray_azimuth_deg": -32
+  },
+  "statistics": {
+    "components": 223,
+    "vertices": 8546,
+    "triangles": 15912,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.Titanium6Al4V",
+      "MB.Brass",
+      "MB.CryoInsulation",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -2.25,
+    "max_z": 2.25,
+    "max_radius_m": 1.875,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "tank_l_short",
+  "designation": "MB-X4-TNK-TANK-L4-A",
+  "status": "active",
+  "size_m": [
+    3.75,
+    3.75,
+    4.5
+  ],
+  "part_type": "TNK",
+  "generator": "hulls",
+  "batch": "P2"
+}

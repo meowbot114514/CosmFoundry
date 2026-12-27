@@ -1,0 +1,55 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000007.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": true,
+  "geometry": {
+    "archetype": "fixed double-swept strake",
+    "root_axis": "-Y",
+    "span_axis": "+Y",
+    "thickness_axis": "X",
+    "root_chord_m": 3.1,
+    "tip_chord_m": 0.4805,
+    "exposed_span_m": 0.7551599999999999,
+    "shoe_tie_bolts": 28,
+    "recessed_anchors": 16
+  },
+  "statistics": {
+    "components": 130,
+    "vertices": 5900,
+    "triangles": 10536,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Titanium6Al4V",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.CeramicWhite",
+      "MB.AmberAnodized",
+      "MB.HeatTintedInconel"
+    ],
+    "min_z": -1.55,
+    "max_z": 1.55,
+    "max_radius_m": 0.42874,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000007",
+  "designation": "MB-X3-AER-STRAKE-ST25-A",
+  "status": "reserved",
+  "size_m": [
+    0.18,
+    0.84,
+    3.1
+  ],
+  "part_type": "AER",
+  "generator": "hulls",
+  "batch": "P4"
+}

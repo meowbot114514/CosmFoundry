@@ -1,0 +1,72 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "solar_xl.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "hinged photovoltaic array",
+    "face_axis": "+Z",
+    "mount_axis": "-Z",
+    "bank_layout": [
+      4,
+      2
+    ],
+    "cells_per_bank": [
+      4,
+      8
+    ],
+    "cell_count": 256,
+    "hinge_axis": "X",
+    "pivot_centres_m": [
+      [
+        -0.5903999999999999,
+        0,
+        -0.035519999999999996
+      ],
+      [
+        0.5903999999999999,
+        0,
+        -0.035519999999999996
+      ]
+    ],
+    "pose": "deployed"
+  },
+  "statistics": {
+    "components": 539,
+    "vertices": 12938,
+    "triangles": 22300,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Carbon",
+      "MB.Steel17-7",
+      "MB.AlAnodized7075",
+      "MB.CeramicWhite",
+      "MB.SapphireGlass",
+      "MB.CopperBraid",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.06,
+    "max_z": 0.06,
+    "max_radius_m": 1.695565,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "solar_xl",
+  "designation": "MB-X0-PWR-SOLAR-OX8-A",
+  "status": "active",
+  "size_m": [
+    2.4,
+    2.4,
+    0.12
+  ],
+  "part_type": "PWR",
+  "generator": "equipment",
+  "batch": "P2"
+}

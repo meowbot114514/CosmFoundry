@@ -1,0 +1,65 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "pod_mk3.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "low-profile crew return capsule",
+    "crew": 4,
+    "window_azimuth_deg": [
+      -142,
+      -40,
+      -14,
+      14,
+      40,
+      142
+    ],
+    "hatch_azimuth_deg": [
+      90,
+      270
+    ],
+    "hatch_state": "latched",
+    "ablator_apex_z_m": -0.75,
+    "separation_z_m": -0.492,
+    "forward_guide_count": 4,
+    "integrated_rcs": false
+  },
+  "statistics": {
+    "components": 232,
+    "vertices": 9084,
+    "triangles": 17016,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Ablator",
+      "MB.Titanium6Al4V",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.CeramicWhite",
+      "MB.SapphireGlass",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.75,
+    "max_z": 0.75,
+    "max_radius_m": 1.875,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "pod_mk3",
+  "designation": "MB-X4-CMD-POD-MK3-A",
+  "status": "active",
+  "size_m": [
+    3.75,
+    3.75,
+    1.5
+  ],
+  "part_type": "CMD",
+  "generator": "hulls",
+  "batch": "P2"
+}

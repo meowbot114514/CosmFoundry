@@ -1,0 +1,56 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000035.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "STR",
+    "variant": "BT6",
+    "longerons": 16,
+    "open_bays": 4,
+    "nominal_lower_m": 4.926,
+    "nominal_upper_m": 6.0,
+    "features": [
+      "lined tail panels",
+      "louvres"
+    ]
+  },
+  "statistics": {
+    "components": 187,
+    "vertices": 6248,
+    "triangles": 11732,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.CeramicWhite",
+      "MB.Ablator",
+      "MB.CopperBraid",
+      "MB.Carbon",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -1.075,
+    "max_z": 1.075,
+    "max_radius_m": 2.985,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000035",
+  "designation": "MB-X6-STR-BOATTAIL-BT6-A",
+  "status": "reserved",
+  "size_m": [
+    6.0,
+    6.0,
+    2.15
+  ],
+  "part_type": "STR",
+  "generator": "recovery",
+  "batch": "P4"
+}

@@ -44,6 +44,7 @@ static TAutoConsoleVariable<int32> CVarHeatDamage(
 #include "CosmTimeSubsystem.h"
 #include "CosmosEventBus.h"
 #include "CosmVesselAssembler.h"
+#include "CosmVesselPartCatalog.h"
 #include "CosmVesselDynamics.h"
 #include "Performance/CosmPerf.h"
 
@@ -1558,12 +1559,11 @@ void AVessel::AttachSignalTestAntenna()
 	{
 		return;
 	}
-	UStaticMesh* Mesh = LoadObject<UStaticMesh>(
-		nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	if (!Mesh)
-	{
-		return;
-	}
+	const UPartDefinition* Mast = CosmPartCatalog::CreatePart(this, TEXT("antenna_omni"));
+	UStaticMesh* Mesh = Mast ? Mast->Visual.Mesh.LoadSynchronous() : nullptr;
+	const bool bAuthoredMast = Mesh != nullptr;
+	if (!Mesh) { Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")); }
+	if (!Mesh) { return; }
 	USceneComponent* AttachParent = SceneRoot.Get();
 	UStaticMeshComponent* Antenna = NewObject<UStaticMeshComponent>(
 		this, TEXT("SignalTestAntenna"));
@@ -1577,9 +1577,13 @@ void AVessel::AttachSignalTestAntenna()
 		AttachParent, FAttachmentTransformRules::KeepRelativeTransform);
 	// A small cyan dish/mast on the side of the stock rocket; visual only, it
 	// never enters UVesselDefinition, mass, staging or the VAB part count.
-	Antenna->SetRelativeLocation(FVector(0.0, 220.0, 300.0));
+	Antenna->SetRelativeLocation(bAuthoredMast ? FVector(0.0, 92.0, 300.0) : FVector(0.0, 220.0, 300.0));
 	Antenna->SetRelativeScale3D(FVector(0.28, 0.28, 1.6));
-	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(
+	if (bAuthoredMast)
+	{
+		Antenna->SetMaterial(0, Mast->Visual.Material.LoadSynchronous());
+	}
+	else if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(
 		nullptr,
 		TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
 	{

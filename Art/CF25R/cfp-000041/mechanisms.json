@@ -1,0 +1,58 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000041.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C6",
+    "variant": "Monolith",
+    "case_segments": 5,
+    "tvc_actuators": 2,
+    "features": [
+      "domed closures",
+      "igniter cap",
+      "skirt sockets",
+      "joint splices",
+      "flex bearing",
+      "lined nozzle"
+    ]
+  },
+  "statistics": {
+    "components": 224,
+    "vertices": 15244,
+    "triangles": 29732,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.CryoInsulation",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.AmberAnodized",
+      "MB.CarbonCarbon",
+      "MB.CopperAlloy"
+    ],
+    "min_z": -5.8,
+    "max_z": 5.8,
+    "max_radius_m": 1.853215,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000041",
+  "designation": "MB-X4-SRB-SRB-MONOLITH-A",
+  "status": "reserved",
+  "size_m": [
+    3.75,
+    3.75,
+    11.6
+  ],
+  "part_type": "SRB",
+  "generator": "propulsion",
+  "batch": "P4"
+}

@@ -1,0 +1,52 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "probe_mini.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "square micro bus",
+    "equipment_bays": 4,
+    "tracker_optics": 2,
+    "payload_contact_radius_m": 0.1703125,
+    "radiator_banks": 1,
+    "data_contacts": 10
+  },
+  "statistics": {
+    "components": 133,
+    "vertices": 4700,
+    "triangles": 8476,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.GoldMLI",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite",
+      "MB.SapphireGlass",
+      "MB.Titanium6Al4V"
+    ],
+    "min_z": -0.175,
+    "max_z": 0.175,
+    "max_radius_m": 0.394351,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "probe_mini",
+  "designation": "MB-X1-CMD-PROBECORE-MICRO-A",
+  "status": "active",
+  "size_m": [
+    0.625,
+    0.625,
+    0.35
+  ],
+  "part_type": "CMD",
+  "generator": "hulls",
+  "batch": "P2"
+}

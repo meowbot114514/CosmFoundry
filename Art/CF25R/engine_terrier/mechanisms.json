@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "engine_terrier.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C5",
+    "variant": "Terrier",
+    "chambers": 1,
+    "extension_node_prefix": "Extension ",
+    "extension_length_m": 0.4288,
+    "extension_joint_z_m": -0.3712,
+    "guide_count": 3,
+    "features": [
+      "short expander head",
+      "triangulated stays",
+      "slip joint",
+      "carbon-carbon extension",
+      "reinforced toe"
+    ]
+  },
+  "statistics": {
+    "components": 97,
+    "vertices": 9710,
+    "triangles": 19108,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CopperAlloy",
+      "MB.AmberAnodized",
+      "MB.CarbonCarbon"
+    ],
+    "min_z": -0.8,
+    "max_z": 0.8,
+    "max_radius_m": 0.5928,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "engine_terrier",
+  "designation": "MB-X2-ENG-ENGINE-TERRIER-A",
+  "status": "active",
+  "size_m": [
+    1.2,
+    1.2,
+    1.6
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P2"
+}

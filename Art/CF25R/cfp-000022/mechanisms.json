@@ -1,0 +1,53 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000022.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "PAY",
+    "variant": "PAF5",
+    "longerons": 16,
+    "open_bays": 0,
+    "nominal_lower_m": 5.0,
+    "nominal_upper_m": 2.5,
+    "features": [
+      "composite sleeve",
+      "plungers"
+    ]
+  },
+  "statistics": {
+    "components": 157,
+    "vertices": 5928,
+    "triangles": 11192,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.56,
+    "max_z": 0.56,
+    "max_radius_m": 2.4875,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000022",
+  "designation": "MB-X5-PAY-PAF-PAF5-A",
+  "status": "reserved",
+  "size_m": [
+    5.0,
+    5.0,
+    1.12
+  ],
+  "part_type": "PAY",
+  "generator": "recovery",
+  "batch": "P4"
+}

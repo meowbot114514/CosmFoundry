@@ -1,0 +1,56 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000021.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "STR",
+    "variant": "BT5",
+    "longerons": 12,
+    "open_bays": 2,
+    "nominal_lower_m": 3.925,
+    "nominal_upper_m": 5.0,
+    "features": [
+      "lined tail panels",
+      "louvres"
+    ]
+  },
+  "statistics": {
+    "components": 147,
+    "vertices": 5444,
+    "triangles": 10288,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.CeramicWhite",
+      "MB.Ablator",
+      "MB.CopperBraid",
+      "MB.Carbon",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.9,
+    "max_z": 0.9,
+    "max_radius_m": 2.4875,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000021",
+  "designation": "MB-X5-STR-BOATTAIL-BT5-A",
+  "status": "reserved",
+  "size_m": [
+    5.0,
+    5.0,
+    1.8
+  ],
+  "part_type": "STR",
+  "generator": "recovery",
+  "batch": "P4"
+}

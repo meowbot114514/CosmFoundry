@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000040.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C4",
+    "variant": "Aurora",
+    "chambers": 1,
+    "boost_pumps": 2,
+    "main_pumps": 2,
+    "tvc_actuators": 2,
+    "features": [
+      "cryostat bellows",
+      "paired preburners",
+      "hot-gas bowl",
+      "orthogonal rams",
+      "fixed regenerative bell"
+    ]
+  },
+  "statistics": {
+    "components": 199,
+    "vertices": 13348,
+    "triangles": 25996,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CarbonCarbon",
+      "MB.CopperAlloy",
+      "MB.AmberAnodized",
+      "MB.CryoInsulation"
+    ],
+    "min_z": -2.35,
+    "max_z": 2.35,
+    "max_radius_m": 1.850625,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000040",
+  "designation": "MB-X4-ENG-ENGINE-AURORA-A",
+  "status": "reserved",
+  "size_m": [
+    3.75,
+    3.75,
+    4.7
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P4"
+}

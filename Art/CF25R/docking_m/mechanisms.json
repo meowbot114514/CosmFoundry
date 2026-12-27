@@ -1,0 +1,64 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "docking_m.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "sealed transfer port",
+    "pose": "latched",
+    "contact_axis": "+Z",
+    "contact_plane_z_m": 0.2,
+    "rear_register_radius_m": 0.69,
+    "contact_annuli_radii_m": [
+      [
+        0.40080000000000005,
+        0.4624
+      ],
+      [
+        0.496,
+        0.5496000000000001
+      ]
+    ],
+    "lead_in_guides": 3,
+    "hard_capture_hooks": 6,
+    "flange_studs": 24
+  },
+  "statistics": {
+    "components": 136,
+    "vertices": 8030,
+    "triangles": 15268,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Carbon",
+      "MB.AlAnodized7075",
+      "MB.Titanium6Al4V",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite",
+      "MB.Brass"
+    ],
+    "min_z": -0.2,
+    "max_z": 0.2,
+    "max_radius_m": 0.8,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "docking_m",
+  "designation": "MB-X2-DOCK-DOCKPORT-STD-A",
+  "status": "active",
+  "size_m": [
+    1.6,
+    1.6,
+    0.4
+  ],
+  "part_type": "DOCK",
+  "generator": "equipment",
+  "batch": "P1"
+}

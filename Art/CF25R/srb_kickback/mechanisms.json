@@ -1,0 +1,58 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "srb_kickback.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C6",
+    "variant": "Kickback",
+    "case_segments": 4,
+    "tvc_actuators": 2,
+    "features": [
+      "domed closures",
+      "igniter cap",
+      "skirt sockets",
+      "joint splices",
+      "flex bearing",
+      "lined nozzle"
+    ]
+  },
+  "statistics": {
+    "components": 195,
+    "vertices": 13498,
+    "triangles": 26340,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.CryoInsulation",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.AmberAnodized",
+      "MB.CarbonCarbon",
+      "MB.CopperAlloy"
+    ],
+    "min_z": -4.0,
+    "max_z": 4.0,
+    "max_radius_m": 1.235477,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "srb_kickback",
+  "designation": "MB-X3-SRB-SRB-KICKBACK-A",
+  "status": "active",
+  "size_m": [
+    2.5,
+    2.5,
+    8.0
+  ],
+  "part_type": "SRB",
+  "generator": "propulsion",
+  "batch": "P2"
+}

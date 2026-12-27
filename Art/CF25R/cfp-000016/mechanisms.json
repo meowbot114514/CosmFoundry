@@ -1,0 +1,53 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000016.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "SEP",
+    "variant": "FJ5",
+    "state": "latched",
+    "separation_z_m": 0,
+    "joint_type": "frangible",
+    "segments": 18,
+    "release_cassettes": 2,
+    "spring_pistons": 6
+  },
+  "statistics": {
+    "components": 240,
+    "vertices": 9972,
+    "triangles": 18928,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.CopperBraid",
+      "MB.SafetyRed"
+    ],
+    "min_z": -0.24,
+    "max_z": 0.24,
+    "max_radius_m": 2.4945,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000016",
+  "designation": "MB-X5-SEP-FRANGIBLE-FJ5-A",
+  "status": "reserved",
+  "size_m": [
+    5.0,
+    5.0,
+    0.48
+  ],
+  "part_type": "SEP",
+  "generator": "recovery",
+  "batch": "P4"
+}

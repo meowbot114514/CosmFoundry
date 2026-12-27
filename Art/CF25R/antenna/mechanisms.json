@@ -1,0 +1,52 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "antenna.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "three-section whip",
+    "mount_axis": "-X",
+    "radiator_axis": "+Z",
+    "band": "UHF",
+    "pose": "extended",
+    "mast_sections": 3,
+    "loading_coil_turns": 7
+  },
+  "statistics": {
+    "components": 42,
+    "vertices": 3558,
+    "triangles": 6712,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite",
+      "MB.Steel17-7",
+      "MB.CopperBraid"
+    ],
+    "min_z": -0.4,
+    "max_z": 0.4,
+    "max_radius_m": 0.1,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "antenna",
+  "designation": "MB-X0-COM-ANTENNA-C16-A",
+  "status": "active",
+  "size_m": [
+    0.2,
+    0.2,
+    0.8
+  ],
+  "part_type": "COM",
+  "generator": "equipment",
+  "batch": "P2"
+}

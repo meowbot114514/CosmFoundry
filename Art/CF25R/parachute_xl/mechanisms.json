@@ -1,0 +1,55 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "parachute_xl.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "REC",
+    "variant": "MK40",
+    "state": "packed",
+    "restraint_tapes": 12,
+    "crown_lids": 4,
+    "features": [
+      "textile bays",
+      "retention buckles",
+      "pilot line well"
+    ]
+  },
+  "statistics": {
+    "components": 148,
+    "vertices": 9760,
+    "triangles": 18904,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite",
+      "MB.SafetyRed"
+    ],
+    "min_z": -1.0,
+    "max_z": 1.0,
+    "max_radius_m": 1.865625,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "parachute_xl",
+  "designation": "MB-X4-REC-PARACHUTE-MK40-A",
+  "status": "active",
+  "size_m": [
+    3.75,
+    3.75,
+    2.0
+  ],
+  "part_type": "REC",
+  "generator": "recovery",
+  "batch": "P3"
+}

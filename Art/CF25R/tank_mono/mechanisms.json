@@ -1,0 +1,51 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "tank_mono.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "insulated service reservoir",
+    "bottle_count": 1,
+    "bottle_diameter_m": 0.93875,
+    "bottle_axis_offset_m": 0.0,
+    "support_rails": 8,
+    "flange_studs_each": 16
+  },
+  "statistics": {
+    "components": 171,
+    "vertices": 8260,
+    "triangles": 15548,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.Titanium6Al4V",
+      "MB.GoldMLI",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -0.9,
+    "max_z": 0.9,
+    "max_radius_m": 0.625,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "tank_mono",
+  "designation": "MB-X2-TNK-SERVTANK-MONO-A",
+  "status": "active",
+  "size_m": [
+    1.25,
+    1.25,
+    1.8
+  ],
+  "part_type": "TNK",
+  "generator": "hulls",
+  "batch": "P2"
+}
