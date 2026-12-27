@@ -2,6 +2,8 @@
 
 环境 Win64、UE 5.8、CosmFoundryEditor Development；基线 `main` `68c08f6`。方案与完整数值见[大气与气动拟真校核方案](../Design/AERO_VALIDATION.md) §4.4，参考数据口径见[气动参考数据补充清单](../Design/AERO_REFERENCE_DATA.md) §3。
 
+> 历史记录：本文件记录首轮校核（只建断言与基线，提交 `5aae870`）的修订前数值。同日随后的模型修订（法向力 / 机翼升力曲线 / Preview 斜率）见 [AERO_MODEL_REVISION_2026-12-28.md](AERO_MODEL_REVISION_2026-12-28.md)；当前测试断言以修订后结果为准。
+
 本轮只新增校核断言与文档，**未改动任何运行时模型代码/常量**（`CosmVesselAero.cpp/.h`、`CosmVesselPartCatalog.cpp`、`Config/CosmSystem.json`、存档格式均未动）。
 
 ## 变更

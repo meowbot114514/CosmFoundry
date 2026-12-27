@@ -15,9 +15,11 @@
 //    lift; pitching moment about 50% MAC; Table 11 zero-lift drag vs Mach 0.70-1.20)
 // The tests parse the reference tables and probe the production solver (BodyForce,
 // WingForce, SolveParts, Preview) with reference-like test articles built from
-// production part definitions. They assert the current production baseline against the
-// references; known gaps are recorded in Docs/Design/AERO_VALIDATION.md and the runtime
-// model constants are not changed by this round.
+// production part definitions. The 2026-12-28 model revision (cone half-angle and
+// frustum normal slopes, high-Mach body decay, WingForce transonic lift hump and
+// sharper stall, Preview normal-force slope) is checked against the tables; remaining
+// gaps (axial drag / base drag, transonic wing CP shift) stay recorded as assertions
+// and in Docs/Design/AERO_VALIDATION.md.
 namespace
 {
 	constexpr double RefDensityKgM3 = 1.225;
@@ -180,11 +182,13 @@ namespace
 		double WingRootLeAtHullFromNoseM = 4.5;
 		double WingApexFromNoseM = 0.0;
 		double WingTrailingFromNoseM = 0.0;
+		double ExposedRootChordM = 0.0; // root chord at the hull surface (y = 0.5D)
 		double MacLeadingFromNoseM = 0.0;
-		double Mac25FromNoseM = 0.0; // wing quarter-chord / mid root chord
+		double Mac25FromNoseM = 0.0; // theoretical delta quarter-chord / mid root chord
 		double Mac50FromNoseM = 0.0; // wind-tunnel moment reference
-		double WingQuarterChordZM = 0.0; // from the base, = wing part origin
-		double MomentRefZM = 0.0;        // from the base
+		double WingOriginFromNoseM = 0.0; // exposed root-chord box centre = wing part origin
+		double WingOriginZM = 0.0;        // from the base, = wing part origin
+		double MomentRefZM = 0.0;         // from the base
 
 		FAgardBGeometry()
 		{
@@ -195,14 +199,24 @@ namespace
 			// surface (y = 0.5D) is at x = 4.5D, so the centreline apex is sqrt(3)/2 D ahead.
 			WingApexFromNoseM = WingRootLeAtHullFromNoseM - 0.5 * FMath::Sqrt(3.0) * D;
 			WingTrailingFromNoseM = WingApexFromNoseM + RootChordM;
+			ExposedRootChordM = WingTrailingFromNoseM - WingRootLeAtHullFromNoseM; // 1.5*sqrt(3) D
 			MacLeadingFromNoseM = WingTrailingFromNoseM - MacM;
 			Mac25FromNoseM = MacLeadingFromNoseM + 0.25 * MacM;
 			Mac50FromNoseM = MacLeadingFromNoseM + 0.50 * MacM;
-			WingQuarterChordZM = BodyLengthM - Mac25FromNoseM;
+			// A production Wing part is centred on its visible bounding box. The exposed
+			// delta root chord runs from the hull junction (x = 4.5D) to the trailing edge
+			// (x = 7.098D), so the part origin is at its box centre (43.75% MAC). The
+			// theoretical apex-extended box would instead centre at 25% MAC.
+			WingOriginFromNoseM = WingRootLeAtHullFromNoseM + 0.5 * ExposedRootChordM;
+			WingOriginZM = BodyLengthM - WingOriginFromNoseM;
 			MomentRefZM = BodyLengthM - Mac50FromNoseM;
 		}
 
 		double AspectRatio() const { return SpanM * SpanM / RefAreaM2; }
+		double WingOriginPercentMac() const
+		{
+			return 100.0 * (WingOriginFromNoseM - MacLeadingFromNoseM) / MacM;
+		}
 	};
 
 	constexpr double AgardBLiftCoeff = 0.40;
@@ -212,20 +226,22 @@ namespace
 		const double HalfArea = 0.5 * G.RefAreaM2;
 		// WingForce derives AR from Dims.Y^2 / WingAreaM2. Each half wing keeps the full-wing
 		// AR = 4/sqrt(3) through an equivalent span sqrt(AR * HalfArea) = 2*sqrt(2)D, so the
-		// split does not change the lift slope or the induced-drag factor.
+		// split does not change the lift slope or the induced-drag factor. The chord box is
+		// the exposed root chord and the part origin is its centre (43.75% MAC).
 		const double EquivalentHalfSpan = FMath::Sqrt(G.AspectRatio() * HalfArea);
 		const double HalfY = 0.5 * G.D + 0.5 * EquivalentHalfSpan;
 		for (const double Side : {-1.0, 1.0})
 		{
-			UPartDefinition* Wing = AddRefPart(Ship, FVector(0.0, Side * HalfY, G.WingQuarterChordZM),
-				FVector(0.04 * G.D, EquivalentHalfSpan, G.RootChordM), ECosmPartShape::Wing, WingMassKg);
+			UPartDefinition* Wing = AddRefPart(Ship, FVector(0.0, Side * HalfY, G.WingOriginZM),
+				FVector(0.04 * G.D, EquivalentHalfSpan, G.ExposedRootChordM), ECosmPartShape::Wing, WingMassKg);
 			Wing->Physics.WingAreaM2 = HalfArea;
 			Wing->Physics.LiftCoefficient = LiftCoeff;
 		}
 	}
 
 	// Complete wing-body article. Masses: nose 5 kg, body 55 kg, two half wings 20 kg each
-	// place the full-stack COM at z = 3.116D (x = 5.384D from the nose = 25.8% MAC).
+	// place the full-stack COM at z = 2.943D (x = 5.557D from the nose = 33.27% MAC) once
+	// each wing origin sits at its exposed root-chord box centre (z = 2.701D).
 	UVesselDefinition* BuildAgardBModel(const FAgardBGeometry& G, double LiftCoeff)
 	{
 		UVesselDefinition* Ship = NewObject<UVesselDefinition>();
@@ -368,18 +384,19 @@ namespace
 		};
 		const FCosmAeroResult Plus = Probe(1.0);
 		const FCosmAeroResult Minus = Probe(-1.0);
-		const FVector DF = Plus.DragForceLocalN + Plus.LiftForceLocalN - Minus.DragForceLocalN - Minus.LiftForceLocalN;
+		const FVector NormalPlus = -Axis * FMath::Cos(ProbeRad) + FVector::UpVector * FMath::Sin(ProbeRad);
+		const FVector NormalMinus = Axis * FMath::Cos(ProbeRad) + FVector::UpVector * FMath::Sin(ProbeRad);
+		const double Slope = -(((Plus.DragForceLocalN + Plus.LiftForceLocalN) | NormalPlus)
+			+ ((Minus.DragForceLocalN + Minus.LiftForceLocalN) | NormalMinus));
 		const FVector DT = Plus.TorqueLocalNm - Minus.TorqueLocalNm;
-		const double Slope = DF | Axis;
 		return (DT | FVector::CrossProduct(FVector::UpVector, Axis)) / Slope;
 	}
 }
 
 // HB-2 transonic and Mach-effects tables versus BodyForce/SolveParts. The reference table is
 // parsed from Tools/AeroReferenceData; the test article is the 25 deg cone + cylinder +
-// 10 deg flare stack above. Per-row model/reference values are logged and current-baseline
-// assertions record the known gaps (CNalpha ~29% of wind tunnel, CP ahead by ~0.1-0.2L,
-// CA0 level and Mach shape) until a model-change round is approved.
+// 10 deg flare stack above. CNalpha and xcp/l now follow the wind-tunnel data; the zero-lift
+// axial drag level and Mach shape remain documented gaps (Cone Cd / missing base drag).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAeroHB2TransonicTest, "CosmFoundry.AeroValidation.HB2Transonic",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -505,19 +522,22 @@ bool FCosmAeroHB2TransonicTest::RunTest(const FString&)
 		SumRefCNa / Rows.Num(), SumRefCA0 / Rows.Num(), MeanModelCNa, MeanModelCA0, ProbeHB2(Parts, G, 1.0).XcpOverLength,
 		MinRatioCNa, MaxRatioCNa));
 
-	// Current production baseline (documented gap; not a wind-tunnel pass):
-	TestTrue(TEXT("HB2 baseline: model CNalpha at M=1.00 is 1.45/rad (30% of reference 4.78/rad)"),
-		FMath::IsNearlyEqual(CNaAtM100, 1.450, 0.02) && FMath::Abs(CNaAtM100 / 4.78 - 0.30) < 0.02);
-	TestTrue(TEXT("HB2 baseline: model CNalpha mean is 0.28-0.31 of the 32-row reference mean"),
-		MeanModelCNa / (SumRefCNa / Rows.Num()) > 0.28 && MeanModelCNa / (SumRefCNa / Rows.Num()) < 0.31);
-	TestTrue(TEXT("HB2 baseline: every row CNalpha ratio stays in 0.25-0.33"),
-		MinRatioCNa > 0.25 && MaxRatioCNa < 0.33);
-	TestTrue(TEXT("HB2 baseline: model CNalpha Mach hump is much weaker than the reference"),
-		(MaxModelCNa / MinModelCNa) < 1.10 && (MaxRefCNa / MinRefCNa) > 1.18
+	// Normal-force slope and centre of pressure now match the HB-2 wind-tunnel data
+	// (cone half-angle and flare annular slopes + high-Mach decay). Zero-lift axial drag
+	// still carries the documented gap: Cone Cd, expansion-shoulder drag and the missing
+	// base drag are deferred to the shape-drag/base-drag round.
+	TestTrue(TEXT("HB2 transonic: model CNalpha at M=1.00 is 4.78/rad, matching reference 4.78 within 2%"),
+		FMath::IsNearlyEqual(CNaAtM100, 4.783, 0.03) && FMath::IsNearlyEqual(CNaAtM100 / 4.78, 1.0, 0.02));
+	TestTrue(TEXT("HB2 transonic: model mean CNalpha is 0.96-1.00 of the 32-row reference mean"),
+		MeanModelCNa / (SumRefCNa / Rows.Num()) > 0.96 && MeanModelCNa / (SumRefCNa / Rows.Num()) < 1.00);
+	TestTrue(TEXT("HB2 transonic: every row CNalpha ratio stays in 0.84-1.05 (largest deviations at the M0.88-0.90 reference hump)"),
+		MinRatioCNa > 0.84 && MaxRatioCNa < 1.05);
+	TestTrue(TEXT("HB2 transonic: model CNalpha Mach variation stays below 5% and misses the reference M0.9 hump (1.22x)"),
+		(MaxModelCNa / MinModelCNa) < 1.05 && (MaxRefCNa / MinRefCNa) > 1.18
 		&& CNaAtM070 < CNaAtM110 && CNaAtM139 < CNaAtM110);
-	TestTrue(TEXT("HB2 baseline: model CA0 at M=1.00 is 2.63 (1.71x reference 1.54)"),
+	TestTrue(TEXT("HB2 drag gap: model CA0 at M=1.00 is 2.63 (1.71x reference 1.54); axial drag fix deferred"),
 		FMath::IsNearlyEqual(ModelCA0AtM100, 2.632, 0.03) && FMath::IsNearlyEqual(RefCA0AtM100, 1.541, 0.002));
-	TestTrue(TEXT("HB2 baseline: model CA0 level stays 1.6-2.75 across all 32 rows"),
+	TestTrue(TEXT("HB2 drag gap: model CA0 level stays 1.6-2.75 across all 32 rows"),
 		MinModelCA0 > 1.6 && MaxModelCA0 < 2.75);
 	int32 PeakIndex = 0;
 	for (int32 I = 1; I < 8; ++I)
@@ -529,13 +549,13 @@ bool FCosmAeroHB2TransonicTest::RunTest(const FString&)
 	AddInfo(FString::Printf(
 		TEXT("HB2 CA0 Mach shape (75/Able Mk18): model peak at M=%.2f value %.3f rise %.3fx | reference peak at M=1.10 value 1.833 rise %.3fx"),
 		SeriesMachs[PeakIndex], SeriesModelCA0[PeakIndex], ModelRise, RefRise));
-	TestTrue(TEXT("HB2 baseline: model CA0 peaks at M=1.00-1.10 like the reference (1.10)"),
+	TestTrue(TEXT("HB2 drag gap: model CA0 peaks at M=1.00-1.10 like the reference (1.10)"),
 		FMath::IsNearlyEqual(SeriesMachs[PeakIndex], 1.00, 1.0e-6) || FMath::IsNearlyEqual(SeriesMachs[PeakIndex], 1.10, 1.0e-6));
-	TestTrue(TEXT("HB2 baseline: model transonic CA0 rise is muted (1.35-1.55x vs reference 2.42x)"),
+	TestTrue(TEXT("HB2 drag gap: model transonic CA0 rise is muted (1.35-1.55x vs reference 2.42x)"),
 		ModelRise > 1.35 && ModelRise < 1.55 && RefRise > 2.3 && CA0AtM139 < ModelCA0AtM100);
-	TestTrue(TEXT("HB2 baseline: model normal-force CP stays in xcp/l 0.34-0.40 with under 0.03L Mach variation"),
-		MinModelXcp > 0.34 && MaxModelXcp < 0.40 && (MaxModelXcp - MinModelXcp) < 0.03
-		&& ModelXcpAtM100 > 0.33 && ModelXcpAtM100 < 0.42);
+	TestTrue(TEXT("HB2 transonic: model normal-force CP sits at xcp/l 0.478-0.480 (varies <0.01L across Mach)"),
+		MinModelXcp > 0.47 && MaxModelXcp < 0.49 && (MaxModelXcp - MinModelXcp) < 0.01
+		&& ModelXcpAtM100 > 0.47 && ModelXcpAtM100 < 0.49);
 	AddInfo(FString::Printf(TEXT("HB2 model M=1.00 | CNa=%.4f/rad CA0=%.4f xcp/l(normal)=%.4f | transonic xcp/l range %.4f-%.4f"),
 		CNaAtM100, ModelCA0AtM100, ModelXcpAtM100, MinModelXcp, MaxModelXcp));
 
@@ -546,7 +566,9 @@ bool FCosmAeroHB2TransonicTest::RunTest(const FString&)
 		return false;
 	}
 	int32 LowMachRows = 0;
-	double RefCNaAt15 = 0.0, RefCNaAt101 = 0.0, MinRefXcp = 1.0e9, MaxRefXcp = 0.0, MinXcpGap = 1.0e9, MaxXcpGap = 0.0;
+	double RefCNaAt15 = 0.0, RefCNaAt101 = 0.0, MinRefXcp = 1.0e9, MaxRefXcp = 0.0;
+	double MinXcpGap = 1.0e9, MaxXcpGap = -1.0e9, MaxAbsXcpGap = 0.0;
+	double MinSupModelXcp = 1.0e9, MaxSupModelXcp = 0.0;
 	double MinSupRatio = 1.0e9, MaxSupRatio = 0.0, MinSupModelCNa = 1.0e9, MaxSupModelCNa = 0.0;
 	double FirstModelCA0 = 0.0, LastModelCA0 = 0.0, RefCA0At15 = 0.0, RefCA0At101 = 0.0;
 	for (const TArray<FString>& C : MachRows)
@@ -567,8 +589,12 @@ bool FCosmAeroHB2TransonicTest::RunTest(const FString&)
 		MaxSupModelCNa = FMath::Max(MaxSupModelCNa, P.CNalphaPerRad);
 		MinRefXcp = FMath::Min(MinRefXcp, RefXcp);
 		MaxRefXcp = FMath::Max(MaxRefXcp, RefXcp);
-		MinXcpGap = FMath::Min(MinXcpGap, RefXcp - P.XcpOverLength);
-		MaxXcpGap = FMath::Max(MaxXcpGap, RefXcp - P.XcpOverLength);
+		MinSupModelXcp = FMath::Min(MinSupModelXcp, P.XcpOverLength);
+		MaxSupModelXcp = FMath::Max(MaxSupModelXcp, P.XcpOverLength);
+		const double XcpGap = RefXcp - P.XcpOverLength;
+		MinXcpGap = FMath::Min(MinXcpGap, XcpGap);
+		MaxXcpGap = FMath::Max(MaxXcpGap, XcpGap);
+		MaxAbsXcpGap = FMath::Max(MaxAbsXcpGap, FMath::Abs(XcpGap));
 		if (LowMachRows == 1) { RefCNaAt15 = RefCNa; RefCA0At15 = RefCA0Sum; FirstModelCA0 = P.CA0; }
 		if (FMath::IsNearlyEqual(Mach, 10.1, 1.0e-6)) { RefCNaAt101 = RefCNa; RefCA0At101 = RefCA0Sum; LastModelCA0 = P.CA0; }
 		AddInfo(FString::Printf(
@@ -581,19 +607,18 @@ bool FCosmAeroHB2TransonicTest::RunTest(const FString&)
 		return false;
 	}
 	AddInfo(FString::Printf(
-		TEXT("HB2 Mach-effects summary | ref CNa %.2f->%.2f/rad, xcp/l %.3f-%.3f | model CNa %.3f-%.3f/rad, CNa ratio %.3f-%.3f, max xcp gap %.3fL | total CA0 model %.3f (M1.5) -> %.3f (M10.1) vs reference CA0 sum %.3f -> %.3f"),
+		TEXT("HB2 Mach-effects summary | ref CNa %.2f->%.2f/rad, xcp/l %.3f-%.3f | model CNa %.3f-%.3f/rad, CNa ratio %.3f-%.3f, xcp/l %.3f-%.3f, xcp gap %+.3f..%+.3fL (max abs %.3fL) | total CA0 model %.3f (M1.5) -> %.3f (M10.1) vs reference CA0 sum %.3f -> %.3f"),
 		RefCNaAt15, RefCNaAt101, MinRefXcp, MaxRefXcp, MinSupModelCNa, MaxSupModelCNa, MinSupRatio, MaxSupRatio,
-		MaxXcpGap, FirstModelCA0, LastModelCA0, RefCA0At15, RefCA0At101));
+		MinSupModelXcp, MaxSupModelXcp, MinXcpGap, MaxXcpGap, MaxAbsXcpGap, FirstModelCA0, LastModelCA0, RefCA0At15, RefCA0At101));
 	TestTrue(TEXT("HB2 supersonic reference: CNalpha falls from 4.55/rad (M1.5) to 2.69/rad (M10.1)"),
 		FMath::IsNearlyEqual(RefCNaAt15, 4.555, 0.01) && FMath::IsNearlyEqual(RefCNaAt101, 2.693, 0.01)
 		&& RefCNaAt101 / RefCNaAt15 < 0.62);
-	TestTrue(TEXT("HB2 baseline: model CNalpha stays flat over M 1.5-10.1 (within 5%) and misses the reference fall"),
-		MaxSupModelCNa / MinSupModelCNa < 1.05 && (RefCNaAt101 / RefCNaAt15) < 0.6);
-	TestTrue(TEXT("HB2 baseline: supersonic CNalpha ratio grows from ~0.29 (M1.5) to ~0.50 (M10.1)"),
-		MinSupRatio > 0.27 && MaxSupRatio < 0.54);
-	TestTrue(TEXT("HB2 baseline: model normal-force CP is 0.12-0.22L ahead of the AEDC xcp/l at every Mach"),
-		MinXcpGap > 0.12 && MaxXcpGap < 0.22);
-	TestTrue(TEXT("HB2 baseline: model CA0 at M=10.1 is 1.84 (3.26x reference CA0 sum 0.564)"),
+	TestTrue(TEXT("HB2 Mach-effects: model CNalpha follows the AEDC fall (M1.5 4.67 -> M10.1 2.67/rad; every row within 10%)"),
+		FMath::IsNearlyEqual(MaxSupModelCNa, 4.671, 0.05) && FMath::IsNearlyEqual(MinSupModelCNa, 2.674, 0.05)
+		&& MaxSupModelCNa > 1.6 * MinSupModelCNa && MinSupRatio > 0.92 && MaxSupRatio < 1.10);
+	TestTrue(TEXT("HB2 Mach-effects: model normal-force CP stays at xcp/l 0.47-0.49 and within 0.09L of the AEDC xcp/l at every Mach"),
+		MinSupModelXcp > 0.47 && MaxSupModelXcp < 0.49 && MaxAbsXcpGap < 0.09);
+	TestTrue(TEXT("HB2 drag gap: model CA0 at M=10.1 is 1.84 (3.26x reference CA0 sum 0.564); base drag still missing"),
 		FMath::IsNearlyEqual(LastModelCA0, 1.840, 0.03) && FMath::IsNearlyEqual(RefCA0At101, 0.564, 0.005));
 
 	// Preview at Mach 0.30 (static margin about the full-stack COM).
@@ -605,12 +630,13 @@ bool FCosmAeroHB2TransonicTest::RunTest(const FString&)
 		PreviewXcpOverLength, Stab.DiameterM));
 	TestTrue(TEXT("HB2 Preview: rocket=true, pressure point found, diameter 1.6D"),
 		Stab.bRocket && Stab.bHasPressure && FMath::IsNearlyEqual(Stab.DiameterM, 1.6, 1.0e-9));
-	TestTrue(TEXT("HB2 Preview: stable margin ~0.415 D about COM z=2.976D"),
-		FMath::IsNearlyEqual(Stab.CenterM.Z, 2.976, 0.002) && FMath::IsNearlyEqual(Stab.Margin, 0.415, 0.01)
-		&& FMath::IsNearlyEqual(Stab.PressureM.Z, 2.311, 0.01));
-	TestTrue(TEXT("HB2 baseline: Preview CP (xcp/l 0.53) lies in the AEDC range 0.47-0.56 while the pure normal-force CP (0.37) is 0.12-0.22L ahead"),
-		PreviewXcpOverLength > 0.51 && PreviewXcpOverLength < 0.54 && MinXcpGap > 0.12 && MaxXcpGap < 0.22
-		&& (PreviewXcpOverLength - ModelXcpAtM100) > 0.12);
+	TestTrue(TEXT("HB2 Preview: stable margin ~0.548 D about COM z=2.976D, CP z=2.100D"),
+		FMath::IsNearlyEqual(Stab.CenterM.Z, 2.976, 0.002) && FMath::IsNearlyEqual(Stab.Margin, 0.548, 0.01)
+		&& FMath::IsNearlyEqual(Stab.PressureM.Z, 2.100, 0.01));
+	TestTrue(TEXT("HB2 Preview: normal-force CP (xcp/l 0.480) lies inside the AEDC range 0.469-0.560; Preview drag-blended CP (0.572) is ~0.09L aft, 0.012L beyond the AEDC max"),
+		ModelXcpAtM100 > 0.469 && ModelXcpAtM100 < 0.560 && MaxAbsXcpGap < 0.09
+		&& PreviewXcpOverLength > 0.560 && PreviewXcpOverLength < 0.585
+		&& (PreviewXcpOverLength - ModelXcpAtM100) > 0.08 && (PreviewXcpOverLength - ModelXcpAtM100) < 0.10);
 	return true;
 }
 
@@ -618,7 +644,9 @@ bool FCosmAeroHB2TransonicTest::RunTest(const FString&)
 // Preview static margin. Table 2-10 give forebody drag (total drag minus base drag),
 // lift and pitching moment about 50% MAC at M 0.77/1.0/1.17; Table 11 gives zero-lift
 // forebody drag vs Mach. The model is probed with a production-part wing-body article
-// of the same theoretical geometry.
+// of the same theoretical geometry, with the wing part origin at the exposed root-chord
+// box centre (43.75% MAC). Lift levels and slopes match the table; drag level/Mach peak
+// and the transonic CP shift remain documented gaps.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAeroAgardBTransonicTest, "CosmFoundry.AeroValidation.AgardBTransonic",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -741,9 +769,10 @@ bool FCosmAeroAgardBTransonicTest::RunTest(const FString&)
 		&& FMath::IsNearlyEqual(Parts[3].DimsM.Y * Parts[3].DimsM.Y / Parts[3].WingAreaM2, G.AspectRatio(), 1.0e-9)
 		&& FMath::IsNearlyEqual(Parts[2].WingAreaM2 + Parts[3].WingAreaM2, G.RefAreaM2, 1.0e-9));
 	AddInfo(FString::Printf(
-		TEXT("AGARDB geometry: Sref=%.4f D^2 MAC=%.4f D root chord=%.4f D apex x=%.4f D TE x=%.4f D | 50%% MAC x=%.4f D (z=%.4f D) | 25%% MAC x=%.4f D (wing origin z=%.4f D)"),
+		TEXT("AGARDB geometry: Sref=%.4f D^2 MAC=%.4f D root chord=%.4f D apex x=%.4f D TE x=%.4f D | 50%% MAC x=%.4f D (z=%.4f D) | exposed root chord %.4f D, wing part origin x=%.4f D (z=%.4f D) = %.2f%% MAC"),
 		G.RefAreaM2, G.MacM, G.RootChordM, G.WingApexFromNoseM, G.WingTrailingFromNoseM,
-		G.Mac50FromNoseM, G.MomentRefZM, G.Mac25FromNoseM, G.WingQuarterChordZM));
+		G.Mac50FromNoseM, G.MomentRefZM, G.ExposedRootChordM, G.WingOriginFromNoseM, G.WingOriginZM,
+		G.WingOriginPercentMac()));
 
 	// A. Whole-model drag (BodyForce axial/crossflow + WingForce edge drag) against the
 	// AGARD-B "forebody drag" tables. In the reference, forebody drag CDf is the total
@@ -782,18 +811,20 @@ bool FCosmAeroAgardBTransonicTest::RunTest(const FString&)
 			Machs[MIndex], ModelCDf0[MIndex], ModelCDf12[MIndex], ModelCDf12[MIndex] / ModelCDf0[MIndex],
 			RefCDf0[MIndex], RefCDf12[MIndex], RefCDf12[MIndex] / RefCDf0[MIndex], BodyOnly.CD, 100.0 * BodyOnly.CD / ModelCDf0[MIndex]));
 	}
-	TestTrue(TEXT("AGARD-B baseline: model zero-lift drag is 2.1-2.7x (M1.17), 3.2-4.0x (M1.00) and 4.0-5.0x (M0.77) the reference"),
+	TestTrue(TEXT("AGARD-B drag gap: model zero-lift drag is 2.1-2.7x (M1.17), 3.2-4.0x (M1.00) and 4.0-5.0x (M0.77) the reference"),
 		ModelCDf0[0] / RefCDf0[0] > 4.0 && ModelCDf0[0] / RefCDf0[0] < 5.0
 		&& ModelCDf0[1] / RefCDf0[1] > 3.2 && ModelCDf0[1] / RefCDf0[1] < 4.0
 		&& ModelCDf0[2] / RefCDf0[2] > 2.1 && ModelCDf0[2] / RefCDf0[2] < 2.7);
-	TestTrue(TEXT("AGARD-B baseline: model drag rises 2.5-3.1x from 0 to 12 deg vs 5-11x in the reference (weak alpha growth)"),
-		ModelCDf12[0] / ModelCDf0[0] > 2.5 && ModelCDf12[0] / ModelCDf0[0] < 3.1
+	TestTrue(TEXT("AGARD-B drag gap: model drag rises 3.1-3.6x from 0 to 12 deg vs 5-11x in the reference (high-alpha drag growth still weak)"),
+		ModelCDf12[0] / ModelCDf0[0] > 3.1 && ModelCDf12[0] / ModelCDf0[0] < 3.6
+		&& ModelCDf12[1] / ModelCDf0[1] > 3.1 && ModelCDf12[1] / ModelCDf0[1] < 3.6
+		&& ModelCDf12[2] / ModelCDf0[2] > 3.1 && ModelCDf12[2] / ModelCDf0[2] < 3.6
 		&& RefCDf12[0] / RefCDf0[0] > 9.0 && RefCDf12[0] / RefCDf0[0] < 12.0
 		&& RefCDf12[2] / RefCDf0[2] > 4.5 && RefCDf12[2] / RefCDf0[2] < 6.0);
-	TestTrue(TEXT("AGARD-B baseline: model total drag at 12 deg is 1.15-1.35x the reference CDf"),
-		ModelCDf12[0] / RefCDf12[0] > 1.15 && ModelCDf12[0] / RefCDf12[0] < 1.35
-		&& ModelCDf12[1] / RefCDf12[1] > 1.15 && ModelCDf12[1] / RefCDf12[1] < 1.35
-		&& ModelCDf12[2] / RefCDf12[2] > 1.15 && ModelCDf12[2] / RefCDf12[2] < 1.35);
+	TestTrue(TEXT("AGARD-B drag gap: model total drag at 12 deg is 1.35-1.70x the reference CDf (matched lift adds induced drag; Cone/edge drag still high)"),
+		ModelCDf12[0] / RefCDf12[0] > 1.35 && ModelCDf12[0] / RefCDf12[0] < 1.70
+		&& ModelCDf12[1] / RefCDf12[1] > 1.35 && ModelCDf12[1] / RefCDf12[1] < 1.70
+		&& ModelCDf12[2] / RefCDf12[2] > 1.35 && ModelCDf12[2] / RefCDf12[2] < 1.70);
 
 	// Table 11: zero-lift forebody drag vs Mach 0.70-1.20 (11 points).
 	double ModelZLPeakCd = 0.0, RefZLPeakCd = 0.0, ModelZLPeakMach = 0.0, RefZLPeakMach = 0.0;
@@ -817,15 +848,15 @@ bool FCosmAeroAgardBTransonicTest::RunTest(const FString&)
 		TEXT("AGARDB Table11 summary | model peak %.4f at M=%.2f | reference peak %.4f at M=%.2f | model M1.05->1.20 %.4f->%.4f vs ref %.4f->%.4f"),
 		ModelZLPeakCd, ModelZLPeakMach, RefZLPeakCd, RefZLPeakMach,
 		ModelZLAt105, ModelZLAt120, RefZLAt105, RefZLAt120));
-	TestTrue(TEXT("AGARD-B baseline: model zero-lift drag is 0.0521 at M0.70 (4.11x ref 0.0127) and 0.0746 at M1.00 (3.66x ref 0.0204)"),
+	TestTrue(TEXT("AGARD-B drag gap: model zero-lift drag is 0.0521 at M0.70 (4.11x ref 0.0127) and 0.0746 at M1.00 (3.66x ref 0.0204)"),
 		FMath::IsNearlyEqual(RefZLDrag100, 0.0204, 1.0e-9) && FMath::IsNearlyEqual(RefZLDrag070, 0.0127, 1.0e-9)
 		&& FMath::IsNearlyEqual(RefZLDrag120, 0.0298, 1.0e-9)
 		&& FMath::IsNearlyEqual(ModelZLAt070, 0.0521, 0.002) && FMath::IsNearlyEqual(ModelZLAt100, 0.0746, 0.002)
 		&& FMath::IsNearlyEqual(ModelZLAt070 / RefZLDrag070, 4.11, 0.25) && FMath::IsNearlyEqual(ModelZLAt100 / RefZLDrag100, 3.66, 0.2));
-	TestTrue(TEXT("AGARD-B baseline: model drag peak (Mach 1.05) arrives ~0.10 Mach before the reference peak (1.15)"),
+	TestTrue(TEXT("AGARD-B drag gap: model drag peak (Mach 1.05) arrives ~0.10 Mach before the reference peak (1.15)"),
 		FMath::IsNearlyEqual(ModelZLPeakMach, 1.05, 1.0e-9) && FMath::IsNearlyEqual(RefZLPeakMach, 1.15, 1.0e-9)
 		&& ModelZLPeakCd > RefZLPeakCd * 2.2);
-	TestTrue(TEXT("AGARD-B baseline: model zero-lift drag falls from M1.05 to M1.20 while the reference still rises"),
+	TestTrue(TEXT("AGARD-B drag gap: model zero-lift drag falls from M1.05 to M1.20 while the reference still rises"),
 		ModelZLAt105 > ModelZLAt120 && ModelZLAt120 / ModelZLAt105 > 0.90 && RefZLAt120 > RefZLAt105);
 
 	// B. Wing-body lift, drag and pitching moment (tables 2-10 at alpha -2..12).
@@ -875,54 +906,64 @@ bool FCosmAeroAgardBTransonicTest::RunTest(const FString&)
 			RefMarginPercentMac[MIndex], RefMarginPercentMac[MIndex] / 100.0 * G.MacM / G.D));
 	}
 
-	// Lift: small-alpha slope, 2 deg and 12 deg levels, and nonlinearity over the table range.
+	// Lift: small-alpha slope, 2 deg and 12 deg levels, and linearity over the table range.
 	for (int32 MIndex = 0; MIndex < 3; ++MIndex)
 	{
-		TestTrue(*FString::Printf(TEXT("AGARD-B baseline M=%.2f: CL at 2 deg is within 10%% of the reference"), Machs[MIndex]),
-			ModelCLAt2[MIndex] / RefCLAt2[MIndex] > 0.88 && ModelCLAt2[MIndex] / RefCLAt2[MIndex] < 1.10);
-		TestTrue(*FString::Printf(TEXT("AGARD-B baseline M=%.2f: CL at 12 deg is 0.60-0.72x the reference (soft stall early)"), Machs[MIndex]),
-			ModelCLAt12[MIndex] / RefCLAt12[MIndex] > 0.60 && ModelCLAt12[MIndex] / RefCLAt12[MIndex] < 0.72
-			&& (ModelCLAt12[MIndex] / RefCLAt12[MIndex]) < (ModelCLAt2[MIndex] / RefCLAt2[MIndex]) * 0.75);
-		TestTrue(*FString::Printf(TEXT("AGARD-B baseline M=%.2f: model CL(12 deg)/(6*CL(2 deg)) is 0.68-0.80 while the reference stays above 0.96"), Machs[MIndex]),
-			(ModelCLAt12[MIndex] / (6.0 * ModelCLAt2[MIndex])) > 0.68 && (ModelCLAt12[MIndex] / (6.0 * ModelCLAt2[MIndex])) < 0.80
+		TestTrue(*FString::Printf(TEXT("AGARD-B lift M=%.2f: CL at 2 deg is within 12%% of the reference (reference CL(2 deg) sits below its linear fit)"), Machs[MIndex]),
+			ModelCLAt2[MIndex] / RefCLAt2[MIndex] > 0.88 && ModelCLAt2[MIndex] / RefCLAt2[MIndex] < 1.12);
+		TestTrue(*FString::Printf(TEXT("AGARD-B lift M=%.2f: CL at 12 deg is within 8%% of the reference"), Machs[MIndex]),
+			ModelCLAt12[MIndex] / RefCLAt12[MIndex] > 0.92 && ModelCLAt12[MIndex] / RefCLAt12[MIndex] < 1.08);
+		TestTrue(*FString::Printf(TEXT("AGARD-B lift M=%.2f: model CL(12 deg)/(6*CL(2 deg)) is 0.95-1.06 (linear through 12 deg) and within 0.12 of the reference"), Machs[MIndex]),
+			(ModelCLAt12[MIndex] / (6.0 * ModelCLAt2[MIndex])) > 0.95 && (ModelCLAt12[MIndex] / (6.0 * ModelCLAt2[MIndex])) < 1.06
+			&& FMath::Abs(ModelCLAt12[MIndex] / (6.0 * ModelCLAt2[MIndex]) - RefCLAt12[MIndex] / (6.0 * RefCLAt2[MIndex])) < 0.12
 			&& (RefCLAt12[MIndex] / (6.0 * RefCLAt2[MIndex])) > 0.96);
 	}
-	TestTrue(TEXT("AGARD-B baseline: linear-fit CL_alpha over -2..12 deg is 0.72-0.79 / 0.65-0.72 / 0.69-0.76x the reference (soft stall lowers the fit)"),
-		ModelCLAlpha[0] / RefCLAlpha[0] > 0.72 && ModelCLAlpha[0] / RefCLAlpha[0] < 0.79
-		&& ModelCLAlpha[1] / RefCLAlpha[1] > 0.65 && ModelCLAlpha[1] / RefCLAlpha[1] < 0.72
-		&& ModelCLAlpha[2] / RefCLAlpha[2] > 0.69 && ModelCLAlpha[2] / RefCLAlpha[2] < 0.76);
+	TestTrue(TEXT("AGARD-B lift: linear-fit CL_alpha over -2..12 deg is within 8% of the reference at all three Mach numbers"),
+		ModelCLAlpha[0] / RefCLAlpha[0] > 0.95 && ModelCLAlpha[0] / RefCLAlpha[0] < 1.08
+		&& ModelCLAlpha[1] / RefCLAlpha[1] > 0.95 && ModelCLAlpha[1] / RefCLAlpha[1] < 1.08
+		&& ModelCLAlpha[2] / RefCLAlpha[2] > 0.95 && ModelCLAlpha[2] / RefCLAlpha[2] < 1.08);
 
-	// Pitching moment / CP: model CP is ahead of the reference CP (more unstable about
-	// both 50% MAC and the test COM) and Cm at 12 deg over-predicts the nose-up moment.
+	// Pitching moment / CP: wing lift acts at the part origin (43.75% MAC for the exposed
+	// root-chord box) plus forward body normal force and nose drag moment. M0.77 matches
+	// the reference CP; the M1.00/1.17 reference CP shifts ~8% MAC further aft, which the
+	// fixed part-origin lever does not reproduce.
 	for (int32 MIndex = 0; MIndex < 3; ++MIndex)
 	{
-		TestTrue(*FString::Printf(TEXT("AGARD-B baseline M=%.2f: model CP sits 19-33%% MAC ahead of the reference CP"), Machs[MIndex]),
-			(RefCpPercentMac[MIndex] - ModelCpPercentMac[MIndex]) > 19.0
-			&& (RefCpPercentMac[MIndex] - ModelCpPercentMac[MIndex]) < 33.0);
-		TestTrue(*FString::Printf(TEXT("AGARD-B baseline M=%.2f: model Cm_alpha exceeds the reference (more unstable about 50%% MAC)"), Machs[MIndex]),
-			ModelCmAlpha[MIndex] > RefCmAlpha[MIndex] && ModelCmAt12[MIndex] > RefCmAt12[MIndex]);
+		TestTrue(*FString::Printf(TEXT("AGARD-B moment M=%.2f: model CP sits at 28-33%% MAC and no more than 13%% MAC ahead of the reference CP"), Machs[MIndex]),
+			ModelCpPercentMac[MIndex] > 28.0 && ModelCpPercentMac[MIndex] < 33.0
+			&& (RefCpPercentMac[MIndex] - ModelCpPercentMac[MIndex]) > -3.0
+			&& (RefCpPercentMac[MIndex] - ModelCpPercentMac[MIndex]) < 13.0);
 	}
-	TestTrue(TEXT("AGARD-B baseline: model Cm_alpha (+0.7..+1.2/rad) is 1.6-2.1x (M0.77) and 2.8-3.4x (M1.00) the reference"),
-		ModelCmAlpha[0] > 0.7 && ModelCmAlpha[0] < 1.2 && ModelCmAlpha[1] > 0.7 && ModelCmAlpha[1] < 1.2
-		&& ModelCmAlpha[0] / RefCmAlpha[0] > 1.6 && ModelCmAlpha[0] / RefCmAlpha[0] < 2.1
-		&& ModelCmAlpha[1] / RefCmAlpha[1] > 2.8 && ModelCmAlpha[1] / RefCmAlpha[1] < 3.4);
-	TestTrue(TEXT("AGARD-B baseline: static margin about 50% MAC is -0.88/-0.92/-0.93 D vs reference -0.40/-0.21/-0.21 D"),
-		FMath::IsNearlyEqual(ModelMarginPercentMac[0] / 100.0 * G.MacM, -0.880, 0.03)
-		&& FMath::IsNearlyEqual(ModelMarginPercentMac[1] / 100.0 * G.MacM, -0.924, 0.03)
-		&& FMath::IsNearlyEqual(ModelMarginPercentMac[2] / 100.0 * G.MacM, -0.926, 0.03)
+	TestTrue(TEXT("AGARD-B moment: model CP matches the M0.77 reference (32.8%) within 3% MAC; M1.00/1.17 keep a 9-12% MAC forward gap"),
+		FMath::IsNearlyEqual(ModelCpPercentMac[0], 31.0, 1.5) && FMath::IsNearlyEqual(RefCpPercentMac[0] - ModelCpPercentMac[0], 1.8, 1.5)
+		&& (RefCpPercentMac[1] - ModelCpPercentMac[1]) > 9.0 && (RefCpPercentMac[1] - ModelCpPercentMac[1]) < 12.5
+		&& (RefCpPercentMac[2] - ModelCpPercentMac[2]) > 9.0 && (RefCpPercentMac[2] - ModelCpPercentMac[2]) < 13.0);
+	TestTrue(TEXT("AGARD-B moment: model Cm_alpha (+0.55..+0.70/rad) is 1.1-1.2x the reference at M0.77 and 2.0-2.5x at M1.00/1.17"),
+		ModelCmAlpha[0] > 0.55 && ModelCmAlpha[0] < 0.70 && ModelCmAlpha[1] > 0.55 && ModelCmAlpha[1] < 0.70
+		&& ModelCmAlpha[0] / RefCmAlpha[0] > 1.05 && ModelCmAlpha[0] / RefCmAlpha[0] < 1.25
+		&& ModelCmAlpha[1] / RefCmAlpha[1] > 2.0 && ModelCmAlpha[1] / RefCmAlpha[1] < 2.5
+		&& ModelCmAlpha[2] / RefCmAlpha[2] > 2.1 && ModelCmAlpha[2] / RefCmAlpha[2] < 2.5);
+	TestTrue(TEXT("AGARD-B moment: model Cm at 12 deg is within 0.02 of the reference at M0.77 and exceeds it at M1.00/1.17 (residual transonic CP gap)"),
+		FMath::IsNearlyEqual(ModelCmAt12[0], 0.1260, 0.015) && FMath::IsNearlyEqual(RefCmAt12[0], 0.1133, 0.001)
+		&& ModelCmAt12[1] > RefCmAt12[1] + 0.05 && ModelCmAt12[2] > RefCmAt12[2] + 0.05);
+	TestTrue(TEXT("AGARD-B moment: static margin about 50% MAC is -0.44/-0.44/-0.47 D vs reference -0.40/-0.21/-0.21 D"),
+		FMath::IsNearlyEqual(ModelMarginPercentMac[0] / 100.0 * G.MacM, -0.438, 0.03)
+		&& FMath::IsNearlyEqual(ModelMarginPercentMac[1] / 100.0 * G.MacM, -0.443, 0.03)
+		&& FMath::IsNearlyEqual(ModelMarginPercentMac[2] / 100.0 * G.MacM, -0.466, 0.03)
 		&& FMath::IsNearlyEqual(RefMarginPercentMac[0] / 100.0 * G.MacM, -0.397, 0.01)
 		&& FMath::IsNearlyEqual(RefMarginPercentMac[1] / 100.0 * G.MacM, -0.206, 0.01));
 
 	// C. Isolated WingForce lift slope at small incidence vs the analytic formula and the
-	// reference wing-body CL_alpha. The wings-only probe uses +/-0.5 deg so the soft-stall
-	// factor 2U/(1+U^2) is within 0.1% of its tangent value.
+	// reference wing-body CL_alpha. The wings-only probe uses +/-0.5 deg where the stall
+	// factor 2U/(1+U^12) is within 0.1% of its tangent value.
 	for (int32 MIndex = 0; MIndex < 3; ++MIndex)
 	{
 		const double Mach = Machs[MIndex];
 		const FAgardBProbe WingPlus = ProbeAgardB(WingParts, G, Mach, 0.5, true);
 		const FAgardBProbe WingMinus = ProbeAgardB(WingParts, G, Mach, -0.5, true);
 		const double WingSlope = (WingPlus.CL - WingMinus.CL) / (2.0 * FMath::Sin(FMath::DegreesToRadians(0.5)));
-		const double LiftScale = (2.0 * G.AspectRatio() / (G.AspectRatio() + 2.0)) / FMath::Sqrt(1.0 + 0.18 * Mach * Mach);
+		const double LiftScale = (2.0 * G.AspectRatio() / (G.AspectRatio() + 2.0)) / FMath::Sqrt(1.0 + 0.18 * Mach * Mach)
+			* (1.0 + 0.15 * FMath::Exp(-FMath::Square((Mach - 1.02) / 0.16)));
 		const double ExpectedSlope = AgardBLiftCoeff * LiftScale * (2.0 / 0.285);
 		const FAgardBProbe FullPlus = ProbeAgardB(Parts, G, Mach, 0.5);
 		const FAgardBProbe FullMinus = ProbeAgardB(Parts, G, Mach, -0.5);
@@ -935,13 +976,13 @@ bool FCosmAeroAgardBTransonicTest::RunTest(const FString&)
 		TestTrue(*FString::Printf(TEXT("WingForce M=%.2f: wing-only lift slope matches LiftCoeff * LiftScale * 7.018/rad within 1%%"), Mach),
 			FMath::IsNearlyEqual(WingSlope, ExpectedSlope, 0.01 * ExpectedSlope));
 	}
-	TestTrue(TEXT("AGARD-B baseline: full initial lift slope matches the reference within 3% at M0.77 and falls 8-14% short at M1.00/1.17"),
-		ModelInitialCLAlpha[0] / RefCLAlpha[0] > 0.95 && ModelInitialCLAlpha[0] / RefCLAlpha[0] < 1.03
-		&& ModelInitialCLAlpha[1] / RefCLAlpha[1] < 0.90 && ModelInitialCLAlpha[1] / RefCLAlpha[1] > 0.82
-		&& ModelInitialCLAlpha[2] / RefCLAlpha[2] > 0.88 && ModelInitialCLAlpha[2] / RefCLAlpha[2] < 0.96);
-	TestTrue(TEXT("AGARD-B baseline: WingForce LiftScale lowers the model initial lift slope with Mach while the reference peaks at M1.00"),
+	TestTrue(TEXT("AGARD-B lift: full initial lift slope matches the reference fit within 3% at all three Mach numbers"),
+		ModelInitialCLAlpha[0] / RefCLAlpha[0] > 0.97 && ModelInitialCLAlpha[0] / RefCLAlpha[0] < 1.03
+		&& ModelInitialCLAlpha[1] / RefCLAlpha[1] > 0.97 && ModelInitialCLAlpha[1] / RefCLAlpha[1] < 1.03
+		&& ModelInitialCLAlpha[2] / RefCLAlpha[2] > 0.97 && ModelInitialCLAlpha[2] / RefCLAlpha[2] < 1.03);
+	TestTrue(TEXT("AGARD-B lift: WingForce transonic lift-slope hump reproduces the reference CL_alpha peak at M1.00"),
 		RefCLAlpha[1] > RefCLAlpha[0] && RefCLAlpha[1] > RefCLAlpha[2]
-		&& ModelInitialCLAlpha[0] > ModelInitialCLAlpha[1] && ModelInitialCLAlpha[1] > ModelInitialCLAlpha[2]);
+		&& ModelInitialCLAlpha[1] > ModelInitialCLAlpha[0] && ModelInitialCLAlpha[1] > ModelInitialCLAlpha[2]);
 
 	return true;
 }
@@ -974,18 +1015,19 @@ bool FCosmAeroStaticMarginPreviewTest::RunTest(const FString&)
 		&& FMath::IsNearlyEqual(HStab.PressureM.Z - HStab.CenterM.Z, HPitchOffset, 1.0e-6)
 		&& FMath::IsNearlyEqual(HStab.Margin, (HStab.CenterM.Z - HStab.PressureM.Z) / HStab.DiameterM, 1.0e-9)
 		&& FMath::IsNearlyEqual(HPitchOffset, HYawOffset, 1.0e-9));
-	TestTrue(TEXT("HB2 Preview baseline: margin 0.415 D, COM z 2.976D, CP z 2.311D (xcp/l 0.528)"),
-		FMath::IsNearlyEqual(HStab.Margin, 0.415, 0.01) && FMath::IsNearlyEqual(HStab.CenterM.Z, 2.976, 0.002)
-		&& FMath::IsNearlyEqual(HStab.PressureM.Z, 2.311, 0.01) && FMath::IsNearlyEqual(HPreviewXcp, 0.528, 0.005));
-	// The 2 deg Preview probe rotates the drag vector into the lateral force balance, so its
-	// CP blends axial-drag lever arms with the normal-force centre of pressure. On the
-	// high-drag HB-2 stack this shifts xcp/l by ~0.15L relative to the pure normal-force CP.
-	TestTrue(TEXT("HB2 Preview: drag-blended CP sits ~0.15L aft of the pure normal-force CP (model quirk recorded)"),
-		(HPreviewXcp - HNormalXcp) > 0.13 && (HPreviewXcp - HNormalXcp) < 0.18);
-	// The blended CP lands inside the AEDC measured range [0.469, 0.560]; that agreement is
-	// not evidence of the normal-force CP being right.
-	TestTrue(TEXT("HB2 Preview: blended CP falls inside the AEDC xcp/l range 0.469-0.560 while the normal-force CP does not"),
-		HPreviewXcp > 0.469 && HPreviewXcp < 0.560 && HNormalXcp < 0.469);
+	TestTrue(TEXT("HB2 Preview: margin 0.548 D, COM z 2.976D, CP z 2.100D (xcp/l 0.5715)"),
+		FMath::IsNearlyEqual(HStab.Margin, 0.548, 0.01) && FMath::IsNearlyEqual(HStab.CenterM.Z, 2.976, 0.002)
+		&& FMath::IsNearlyEqual(HStab.PressureM.Z, 2.100, 0.01) && FMath::IsNearlyEqual(HPreviewXcp, 0.5715, 0.005));
+	// Preview now removes the drag-vector rotation from the lift slope, but the moment
+	// difference still includes the physical moment of the tilted drag along the body
+	// (CG-forward normal slope). On HB-2 this leaves a ~0.09L aft shift of the effective
+	// CP relative to the pure normal-force CP.
+	TestTrue(TEXT("HB2 Preview: residual drag-moment blend shifts the effective CP ~0.09L aft of the pure normal-force CP"),
+		(HPreviewXcp - HNormalXcp) > 0.08 && (HPreviewXcp - HNormalXcp) < 0.10);
+	// The pure normal-force CP (0.480) sits inside the AEDC range [0.469, 0.560]; the
+	// Preview blended CP (0.5715) is 0.012L beyond the AEDC maximum.
+	TestTrue(TEXT("HB2 Preview: normal-force CP 0.480 falls inside the AEDC xcp/l range 0.469-0.560; Preview CP 0.5715 sits 0.012L aft of the AEDC maximum"),
+		HNormalXcp > 0.469 && HNormalXcp < 0.560 && HPreviewXcp > 0.560 && HPreviewXcp < 0.585);
 
 	// ---------------- AGARD-B ----------------
 	const FAgardBGeometry G;
@@ -993,9 +1035,9 @@ bool FCosmAeroStaticMarginPreviewTest::RunTest(const FString&)
 	TArray<FCosmAeroPart> AParts;
 	CosmVesselAero::BuildParts(*AShip, 0, AParts);
 	const FCosmStaticStability AStab = CosmVesselAero::Preview(*AShip);
-	// Masses: nose 5 kg at z=7D, body 55 kg at z=2.75D, two wings 20 kg each at z=Mac25.
+	// Masses: nose 5 kg at z=7D, body 55 kg at z=2.75D, two wings 20 kg each at their origin.
 	const double AExpectedComZ = (5.0 * (G.BodyLengthM - 0.5 * G.NoseLengthM) + 55.0 * 0.5 * G.CylinderLengthM
-		+ 40.0 * G.WingQuarterChordZM) / 100.0;
+		+ 40.0 * G.WingOriginZM) / 100.0;
 	const double AExpectedComX = G.BodyLengthM - AExpectedComZ;
 	const double AComPercentMac = 100.0 * (AExpectedComX - G.MacLeadingFromNoseM) / G.MacM;
 	const double APitchOffset = PreviewAxisOffsetM(AParts, AStab.CenterM, FVector::ForwardVector);
@@ -1032,24 +1074,27 @@ bool FCosmAeroStaticMarginPreviewTest::RunTest(const FString&)
 		&& FMath::IsNearlyEqual(AStab.PressureM.Z - AStab.CenterM.Z, ASelectedOffset, 1.0e-6)
 		&& FMath::IsNearlyEqual(AStab.Margin, AMinMargin, 1.0e-9)
 		&& FMath::IsNearlyEqual(AStab.Margin, (AStab.CenterM.Z - AStab.PressureM.Z) / AStab.DiameterM, 1.0e-9));
-	// Pitch axis (Axis = ForwardVector X): wing lift dominates the slope and the body
-	// normal force at the nose dominates the moment about this COM, giving CP z=3.294D
-	// (x=5.207D = 18.1% MAC) and a margin of -0.177D. Yaw axis (Axis = RightVector Y):
-	// WingForce produces almost no side force for flow along the span, so the nose side
-	// force leaves the article directionally unstable by ~3.11D. Preview reports the lower
-	// (yaw) margin, which dominates the single scalar even though the wind-tunnel Cm table
-	// is a pitch-plane quantity.
-	TestTrue(TEXT("AGARD-B Preview baseline: pitch-axis CP ~18.1% MAC with margin ~-0.177 D; yaw-axis margin ~-3.11 D is the value Preview returns"),
-		FMath::IsNearlyEqual(APitchCpPercentMac, 18.1, 0.3) && APitchMargin < -0.16 && APitchMargin > -0.19
-		&& AYawMargin < -2.8 && AYawMargin > -3.4
-		&& FMath::IsNearlyEqual(AStab.Margin, AYawMargin, 1.0e-9) && AStab.Margin < APitchMargin - 2.5);
-	TestTrue(TEXT("AGARD-B Preview baseline: pitch-axis CP sits 14-24% MAC ahead of the transonic reference CP at every Mach"),
-		(RefCpPercent[0] - APitchCpPercentMac) > 13.0 && (RefCpPercent[0] - APitchCpPercentMac) < 24.0
-		&& (RefCpPercent[1] - APitchCpPercentMac) > 19.0 && (RefCpPercent[1] - APitchCpPercentMac) < 26.0
-		&& (RefCpPercent[2] - APitchCpPercentMac) > 19.0 && (RefCpPercent[2] - APitchCpPercentMac) < 26.0);
-	TestTrue(TEXT("AGARD-B baseline: pitch-axis Preview margin ~-0.18 D while the transonic reference implies +0.16..+0.35 D about this COM"),
-		APitchMargin < 0.0 && RefMarginD[0] > 0.10 && RefMarginD[1] > 0.25 && RefMarginD[2] > 0.25
-		&& (RefMarginD[0] - APitchMargin) > 0.25 && (RefMarginD[0] - APitchMargin) < 0.65);
+	// Pitch axis (Axis = ForwardVector X): wing lift at the part origin (43.75% MAC)
+	// dominates the slope; the forward nose normal force and drag moment move the CP to
+	// 34.34% MAC, giving a small positive margin of +0.025D about the 33.27% MAC COM.
+	// Yaw axis (Axis = RightVector Y): WingForce produces almost no side force for flow
+	// along the span and there is no vertical fin, so the nose side force leaves the
+	// article directionally unstable by ~4.25D. Preview reports the lower (yaw) margin,
+	// which dominates the single scalar even though the wind-tunnel Cm table is a
+	// pitch-plane quantity.
+	TestTrue(TEXT("AGARD-B Preview: pitch-axis CP ~34.3% MAC with margin ~+0.025 D; yaw-axis margin ~-4.25 D is the value Preview returns"),
+		FMath::IsNearlyEqual(APitchCpPercentMac, 34.3, 0.5) && APitchMargin > 0.0 && APitchMargin < 0.06
+		&& AYawMargin < -4.0 && AYawMargin > -4.5
+		&& FMath::IsNearlyEqual(AStab.Margin, AYawMargin, 1.0e-9) && AStab.Margin < APitchMargin - 3.5);
+	TestTrue(TEXT("AGARD-B Preview: pitch-axis CP within 3% MAC at M0.77 and within 8% MAC at M1.00/1.17 of the transonic reference CP"),
+		FMath::Abs(RefCpPercent[0] - APitchCpPercentMac) < 3.0
+		&& FMath::Abs(RefCpPercent[1] - APitchCpPercentMac) < 8.0
+		&& FMath::Abs(RefCpPercent[2] - APitchCpPercentMac) < 8.0);
+	TestTrue(TEXT("AGARD-B Preview: pitch-axis margin +0.025 D lies within 0.16 D of the reference-implied margin about this COM (-0.011/+0.181/+0.178 D)"),
+		RefMarginD[0] > -0.05 && RefMarginD[0] < 0.05 && RefMarginD[1] > 0.12 && RefMarginD[2] > 0.12
+		&& FMath::Abs(APitchMargin - RefMarginD[0]) < 0.06
+		&& FMath::Abs(APitchMargin - RefMarginD[1]) < 0.18
+		&& FMath::Abs(APitchMargin - RefMarginD[2]) < 0.18);
 	return true;
 }
 

@@ -12,6 +12,41 @@ namespace
 		return 1.0 + 0.95 * Peak + High;
 	}
 
+	/**
+	* Transonic lift-slope hump for lifting surfaces, fitted to the AGARD-B wing-body
+	* CL_alpha measured at M 0.77 / 1.00 / 1.17 (3.02 / 3.32 / 3.03 per rad). It leaves
+	* subsonic (M < 0.5) and supersonic (M > 1.6) lift unchanged.
+	*/
+	double WingLiftMachFactor(double Mach)
+	{
+		return 1.0 + 0.15 * FMath::Exp(-FMath::Square((Mach - 1.02) / 0.16));
+	}
+
+	/**
+	* Linear normal-force slope coefficient of a conical nose as a function of its
+	* half-angle. Calibrated against HB-2 (25 deg, CN_alpha ~4.5 per rad total with
+	* the 10 deg flare) and AGARD-B (slender 9.5 deg nose stand-in). The old constant
+	* 0.85 left HB-2 at ~30 % of the measured normal-force slope.
+	*/
+	double ConeNormalSlope(double HalfAngleRad)
+	{
+		const double Clamped = FMath::Clamp(HalfAngleRad, 0.0, FMath::DegreesToRadians(75.0));
+		return 0.40 + 4.39 * FMath::Sin(Clamped);
+	}
+
+	/** Linear normal-force slope factor on a frustum's annular area change (HB-2 10 deg flare). */
+	constexpr double FrustumNormalSlope = 1.44;
+
+	/**
+	* High-Mach decay of the body normal-force slope. Fitted to the HB-2 CN_alpha fall
+	* from 4.78 per rad at M 2 to 2.69 per rad at M 10.1 (AEDC-TDR-64-137 Fig. 15a).
+	* Trims the constant slender-body value; 1.0 below M 2.
+	*/
+	double BodyNormalMachFactor(double Mach)
+	{
+		return 1.0 - 0.45 * FMath::Clamp((Mach - 2.0) / 8.0, 0.0, 1.0);
+	}
+
 	// Bounds support both axial drag-cube lookups and the six projected
 	// footprints used by the flight model.
 	struct FPartRegion
@@ -392,10 +427,17 @@ namespace
 		const double Sin = D.X / SectionFraction;
 		const double Cos = D.Z / SectionFraction;
 		const double AR = FMath::Clamp(FMath::Square(P.DimsM.Y) / P.WingAreaM2, 0.5, 12.0);
-		const double LiftScale = (2.0 * AR / (AR + 2.0)) / FMath::Sqrt(1.0 + 0.18 * Mach * Mach);
-		// Smooth stall: peak near 15 degrees, zero lift broadside.
+		// AR + Mach scaling with the AGARD-B transonic lift-slope hump near M 1.0.
+		const double LiftScale = (2.0 * AR / (AR + 2.0)) / FMath::Sqrt(1.0 + 0.18 * Mach * Mach)
+			* WingLiftMachFactor(Mach);
+		// Sharp stall: linear (2U) through ~12 deg, peak near 13.5 deg, then drops fast.
+		// The old 2U/(1+U^2) stalled far too early for the AGARD-B delta wing, which
+		// stays linear out to 12 deg.
 		const double U = Sin / 0.285;
-		const double CL = P.LiftCoeff * LiftScale * (2.0 * U / (1.0 + U * U)) * Cos;
+		const double U2 = U * U;
+		const double U4 = U2 * U2;
+		const double U12 = U4 * U4 * U4;
+		const double CL = P.LiftCoeff * LiftScale * (2.0 * U / (1.0 + U12)) * Cos;
 		const double QS = Q * P.WingAreaM2 * D2;
 		const double Di = QS * CL * CL / (UE_DOUBLE_PI * AR * 0.82);
 		InducedN += Di;
@@ -404,7 +446,7 @@ namespace
 		return Force;
 	}
 
-	FVector BodyForce(const FCosmAeroPart& P, const FVector& D, double Q, double MachCd)
+	FVector BodyForce(const FCosmAeroPart& P, const FVector& D, double Q, double Mach, double MachCd)
 	{
 		// Axial exposure is independent of the visible flank. A stacked tank
 		// still produces cross-flow drag when the nose hides its forward face.
@@ -427,7 +469,20 @@ namespace
 			// A matching upper tank is already counted by axial exposure.
 			const double Shoulder = P.TopDiameterM > 0.
 				? FMath::Min(Axial, 1. - FMath::Square(P.TopDiameterM / P.DimsM.X)) : Axial;
-			const double Section = (P.bCone ? 0.85 : 0.20) * Shoulder * P.AxialAreaM2 * D.Z * D.Z;
+			// Slender-body linear normal force: the cone nose scales with its half-angle,
+			// a frustum with its annular area change, other shapes keep the generic 0.20
+			// shoulder. High Mach trims the body slope to the HB-2 measured decay.
+			double Slope = 0.20;
+			if (P.TopDiameterM > 0.0)
+			{
+				Slope = FrustumNormalSlope;
+			}
+			else if (P.bCone)
+			{
+				Slope = ConeNormalSlope(FMath::Atan2(0.5 * P.DimsM.X, P.DimsM.Z));
+			}
+			const double Section = Slope * Shoulder * P.AxialAreaM2 * D.Z * D.Z
+				* BodyNormalMachFactor(Mach);
 			Force -= Across * (Q * (Section + SideArea * SideExposure * P.SideCd * MachCd * S));
 		}
 		return Force;
@@ -510,7 +565,7 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 			{
 				PartN = P.WingAreaM2 > 0.0
 					? WingForce(P, D, Q * P.Exposure(U), Speed / Sound, MachCd, R.InducedDragN)
-					: BodyForce(P, D, Q, MachCd);
+					: BodyForce(P, D, Q, Speed / Sound, MachCd);
 			}
 			if (P.TopDiameterM > 0.)
 			{
@@ -604,9 +659,16 @@ FCosmStaticStability CosmVesselAero::Preview(const UVesselDefinition& Definition
 		};
 		const FCosmAeroResult Plus = Probe(1.0);
 		const FCosmAeroResult Minus = Probe(-1.0);
-		const FVector DF = Plus.DragForceLocalN + Plus.LiftForceLocalN - Minus.DragForceLocalN - Minus.LiftForceLocalN;
+		// Project each load onto the normal direction of its own probe. Differencing the
+		// total force vector along the axis would also include the rotation of the drag
+		// vector (~2*Drag*beta), which inflated the slope and diluted the CP on high-drag
+		// bodies such as HB-2. The moment difference still contains the physical moment of
+		// the tilted drag along the body.
+		const FVector NormalPlus = -Axis * FMath::Cos(ProbeRad) + FVector::UpVector * FMath::Sin(ProbeRad);
+		const FVector NormalMinus = Axis * FMath::Cos(ProbeRad) + FVector::UpVector * FMath::Sin(ProbeRad);
+		const double Slope = -(((Plus.DragForceLocalN + Plus.LiftForceLocalN) | NormalPlus)
+			+ ((Minus.DragForceLocalN + Minus.LiftForceLocalN) | NormalMinus));
 		const FVector DT = Plus.TorqueLocalNm - Minus.TorqueLocalNm;
-		const double Slope = DF | Axis;
 		if (Slope >= -UE_DOUBLE_SMALL_NUMBER)
 		{
 			R.bRocket = false;
