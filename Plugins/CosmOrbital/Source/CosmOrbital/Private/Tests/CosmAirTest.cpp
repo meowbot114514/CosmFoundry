@@ -16,7 +16,10 @@ bool FCosmAtmosphericLayersTest::RunTest(const FString&)
 	const FCosmAirSample Sea = Home.SampleAir(1200.0);
 	TestEqual(TEXT("Datum preserved"), Home.SampleAir(0.0).DensityKgM3, 1.0, 1.e-8);
 	TestEqual(TEXT("Physical ocean density"), Sea.DensityKgM3, FMath::Exp(-1200.0 / 9000.0), 1.e-8);
-	TestEqual(TEXT("Near-surface climate lapse rate"), Home.SampleAir(2200.0).TemperatureK, 288.65, 1.e-6);
+	const double EarthTropLapsePerMeter = 0.0065 * (287.05 * 288.15 / 9.80665) / 288.15;
+	const double TroposphericLapse = EarthTropLapsePerMeter * (295.15 / 9000.0);
+	TestTrue(TEXT("Near-surface climate lapse scales with T0/H"),
+		FMath::IsNearlyEqual(Home.SampleAir(2200.0).TemperatureK, 295.15 - TroposphericLapse * 1000.0, 1.0e-6));
 	TestTrue(TEXT("Mach follows temperature"), Sea.SoundSpeedMps > 340.0 && Home.SampleAir(12000).SoundSpeedMps < 310.0);
 	FCosmAirSample Previous = Home.SampleAir(0);
 	for (int32 H = 100; H < 100000; H += 100)

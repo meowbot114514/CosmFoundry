@@ -64,6 +64,7 @@ namespace
 		{TEXT("EarthSea1500"), 1.225, EarthLikeScaleHeightM, 288.15, 100000.0, 1500.0},
 		{TEXT("HotThin"), 0.05, 6000.0, 500.0, 50000.0, 0.0},
 		{TEXT("ColdDense"), 2.5, 7600.0, 200.0, 90000.0, 0.0},
+		{TEXT("TitanLike"), 5.3, 20000.0, 94.0, 600000.0, 0.0},
 	};
 
 	FCosmBodyInfo MakeAirBody(double DensityKgM3, double ScaleHeightM, double SeaTemperatureK,
@@ -364,28 +365,37 @@ bool FCosmAirAtmosphereEdgesTest::RunTest(const FString&)
 	return true;
 }
 
-// Known limitation, documented in Docs/Design/AERO_VALIDATION.md: the fixed 6.5 K/km
-// tropospheric lapse exceeds T0/H for cold, deep atmospheres (e.g. Titan-like), so
-// density rises with altitude in the lowest layer. The proposed dimensionless-lapse
-// revision flips this expectation; update this test when that revision lands.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAirColdLimitTest, "CosmFoundry.Orbital.AtmosphereColdLimit",
+// The dimensionless lapse revision: cold deep atmospheres (T0/H below the old fixed
+// 6.5 K/km threshold, e.g. Titan-like T0=94 K, H=20000 m) now decay monotonically, and
+// two atmospheres with the same T0/H share normalized T/T0, p/p0 and rho/rho0 at equal Z/H.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAirLapseScalingTest, "CosmFoundry.Orbital.AtmosphereLapseScaling",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCosmAirColdLimitTest::RunTest(const FString&)
+bool FCosmAirLapseScalingTest::RunTest(const FString&)
 {
 	const FCosmBodyInfo TitanLike = MakeAirBody(5.3, 20000.0, 94.0, 600000.0, 0.0);
 	const FCosmAirSample Surface = TitanLike.SampleAir(0.0);
 	const FCosmAirSample ThreeKm = TitanLike.SampleAir(3000.0);
-	const bool bInverted = ThreeKm.DensityKgM3 > Surface.DensityKgM3;
 	AddInfo(FString::Printf(
-		TEXT("ColdLimit: T0/H=%.3g K/m vs fixed lapse 0.0065 K/m; rho(0)=%.4f, rho(3000 m)=%.4f, inverted=%d"),
-		94.0 / 20000.0, Surface.DensityKgM3, ThreeKm.DensityKgM3, bInverted ? 1 : 0));
-	TestTrue(TEXT("Current fixed lapse inverts density for Titan-like T0/H (documented limitation)"),
-		bInverted);
-	// At T0/H well above the fixed lapse the same range stays physical.
-	const FCosmBodyInfo EarthLike = MakeAirBody(1.225, EarthLikeScaleHeightM, 288.15, 100000.0, 0.0);
-	TestTrue(TEXT("Earth-like column stays denser at the surface"),
-		EarthLike.SampleAir(0.0).DensityKgM3 > EarthLike.SampleAir(3000.0).DensityKgM3);
+		TEXT("LapseScaling: T0/H=%.3g K/m vs old fixed 0.0065 K/m; rho(0)=%.4f, rho(3000 m)=%.4f"),
+		94.0 / 20000.0, Surface.DensityKgM3, ThreeKm.DensityKgM3));
+	TestTrue(TEXT("Cold deep atmosphere stays denser at the surface"), ThreeKm.DensityKgM3 < Surface.DensityKgM3);
+	TestTrue(TEXT("Cold deep atmosphere pressure decreases with altitude"), ThreeKm.PressurePa < Surface.PressurePa);
+
+	// Dimensionless similarity: (T0, H) and (2*T0, 2*H) share T/T0 and p/p0 at equal Z/H.
+	const FCosmBodyInfo Base = MakeAirBody(1.2, 8000.0, 240.0, 120000.0, 0.0);
+	const FCosmBodyInfo Scaled = MakeAirBody(1.2, 16000.0, 480.0, 240000.0, 0.0);
+	const FCosmAirSample BaseDatum = Base.SampleAir(0.0);
+	const FCosmAirSample ScaledDatum = Scaled.SampleAir(0.0);
+	for (const double HeightOverH : {0.4, 0.9, 1.7, 2.8, 4.2})
+	{
+		const FCosmAirSample A = Base.SampleAir(HeightOverH * 8000.0);
+		const FCosmAirSample B = Scaled.SampleAir(HeightOverH * 16000.0);
+		TestTrue(*FString::Printf(TEXT("Dimensionless similarity at Z/H=%.1f"), HeightOverH),
+			FMath::IsNearlyEqual(A.TemperatureK / 240.0, B.TemperatureK / 480.0, 1.0e-12)
+			&& FMath::IsNearlyEqual(A.PressurePa / BaseDatum.PressurePa, B.PressurePa / ScaledDatum.PressurePa, 1.0e-12)
+			&& FMath::IsNearlyEqual(A.DensityKgM3 / BaseDatum.DensityKgM3, B.DensityKgM3 / ScaledDatum.DensityKgM3, 1.0e-12));
+	}
 	return true;
 }
 

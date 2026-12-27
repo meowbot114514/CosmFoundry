@@ -2,7 +2,7 @@
 
 环境 Win64、UE 5.8、CosmFoundryEditor Development；基线为 `main` 的 `f89c1af`（合并 `feature/aerolab` 后的提交）。方案、参考材料与容差见[大气与气动拟真校核方案](../Design/AERO_VALIDATION.md)。
 
-本轮**未改动任何运行时模型代码**：`CosmAtmosphere::Sample`、`CosmVesselAero`、`Config/CosmSystem.json` 与存档格式保持原样；只新增校核方案文档与自动化测试。
+初版（提交 `09a7df8`）只新增校核方案文档与自动化测试，未改动任何运行时模型代码（`CosmAtmosphere::Sample`、`CosmVesselAero`、`Config/CosmSystem.json` 与存档格式保持原样）。随后按确认追加两项修订：Foundry-1 类地大气配置（提交 `0045f44`）与 `CosmAtmosphere::Sample` 无量纲递减率（见文末）；第 3 项（外形 Cd 查表与断言）暂缓。
 
 ## 新增测试
 
@@ -82,6 +82,37 @@ ColdLimit: T0/H=0.0047 K/m vs fixed lapse 0.0065 K/m; rho(0)=5.3000, rho(3000 m)
 | 编辑器全量 | **271/271 通过** | `Tests-20261227-194647.log` |
 | 离屏（AeroLab + VabEditor） | **2/2 通过** | `RenderedGameplayTests-20261227-194731.log` |
 | 玩法基线 | **4/4 通过** | `GameplayTests-20261227-194808.log` |
+
+## 追加：`CosmAtmosphere::Sample` 无量纲递减率（第 1 项）
+
+变更：`Plugins/CosmCore/Source/CosmCore/Private/CosmAtmosphere.cpp`：
+
+- 温度剖面改为无量纲 `T/T0 = f(Z/H)`：`LapseScale = (T0/H)·(H_E/T_E)`，`H_E = R·288.15/g0 = 8434.425 m`、`T_E = 288.15 K`；
+- 对流速递减率 `TropLapse = 0.0065·LapseScale`、回升 `WarmLapse = 0.0015·LapseScale`、冷却 `CoolLapse = 0.0020·LapseScale`；层界与 0.125·T0 的冷却幅度仍按 `T0/Lapse` 自动同形；
+- Earth-like 参数下 `LapseScale = 1`，与原公式逐点一致（`AtmosphereUSSA76`、`FoundryAtmosphereConfig` 与 `AtmosphericLayers` 中 Earth-like 期望不变）；
+- Titan-like（`T0=94 K`、`H=20000 m`，`T0/H=0.0047 K/m`）密度改为单调下降：`ρ(0)=5.3000`、`ρ(3000 m)=4.6855 kg/m³`（修订前为 5.6525 的倒置）。
+
+测试：
+- `CosmFoundry.Orbital.AtmosphereSweep` 加入 `TitanLike`（9 组预设全部通过）；
+- `CosmFoundry.Orbital.AtmosphereColdLimit`（记录旧限制）替换为 `CosmFoundry.Orbital.AtmosphereLapseScaling`：校验 Titan-like 密度/压力随高度下降，以及 `(T0,H)` 与 `(2T0,2H)` 在相同 `Z/H` 下 `T/T0`、`p/p0`、`ρ/ρ0` 一致（1e-12）；
+- `CosmFoundry.Orbital.AtmosphericLayers`：自定义 295.15 K / 9000 m 的近地递减率期望改为 `0.0065·(H_E/T_E)·(T0/H)`（288.9105 K @ 2200 m）；
+- `CosmFoundry.Flight.AscentPlanner`：Foundry-1 海平面气温期望由 295.15 K 改为 288.15 K（新配置 `atmosphereTemperature=15 °C`）。
+
+| 检查 | 结果 | 日志（`Saved/Logs/`） |
+|---|---|---|
+| 编辑器构建 | 成功 | `Build-CosmFoundryEditor-Development-20261227-195215.log` |
+| `CosmFoundry.Orbital.Atmosphere` | **4/4 通过** | `Tests-20261227-195334.log` |
+| `CosmFoundry.Orbital.AtmosphericLayers` | **1/1 通过** | `Tests-20261227-195426.log` |
+| `CosmFoundry.AeroValidation` | **3/3 通过** | `Tests-20261227-195354.log` |
+| 编辑器全量 | **271/271 通过** | `Tests-20261227-195511.log` |
+| 离屏（AeroLab + VabEditor） | **2/2 通过** | `RenderedGameplayTests-20261227-195550.log` |
+| 玩法（AscentPlanner、CF25RAscentToOrbit、CF25RPathfinder、ThermalEntry、ReentryProbe、Baseline.Vab、LegacyCraft、AdapterCompound） | **9/9 通过** | `GameplayTests-20261227-195621.log` |
+
+关键输出（`Tests-20261227-195334.log`）：
+
+```
+LapseScaling: T0/H=0.0047 K/m vs old fixed 0.0065 K/m; rho(0)=5.3000, rho(3000 m)=4.6855
+```
 
 ## 复测命令
 

@@ -1,14 +1,14 @@
 # 大气与气动拟真校核方案
 
 > 2026-12-27 制定。依据公开标准与风洞/自由飞资料，规定大气剖面与逐部件气动在"不同大气数值"下的拟真判定方法和数值基准。
-> 本轮只建立方案与自动化测试，不改动 `CosmAtmosphere::Sample`、`CosmVesselAero` 的常量或 `Config/CosmSystem.json`；参考外形偏差记录为基线，供下一轮模型修改使用。
+> 2026-12-27 已实施：① `CosmAtmosphere::Sample` 无量纲递减率修订；② Foundry-1 类地大气配置（含可选 `atmosphereTemperature` 解耦）。③ 外形 Cd 查表与 `ReferenceBaseline` 断言按用户意见推迟（需要更多数据综合），当前只保留基线记录。
 
 ## 1. 三层校核
 
 | 层 | 对象 | 判定依据 | 对应测试 |
 |---|---|---|---|
 | L1 物理自洽与参数扫掠 | `CosmAtmosphere::Sample` | 热力学恒等式、单调性、分层连续、标高/锚点语义、参数缩放、钳制边界 | `CosmFoundry.Orbital.AtmosphereSweep`、`CosmFoundry.Orbital.AtmosphereEdges` |
-| L2 真实标准大气 | `CosmAtmosphere::Sample` | USSA76 表值对照（Earth-like 参数）与误差带；冷/深大气的已知限制 | `CosmFoundry.Orbital.AtmosphereUSSA76`、`CosmFoundry.Orbital.AtmosphereColdLimit` |
+| L2 真实标准大气 | `CosmAtmosphere::Sample` | USSA76 表值对照（Earth-like 参数）与误差带；冷/深大气的无量纲递减率 | `CosmFoundry.Orbital.AtmosphereUSSA76`、`CosmFoundry.Orbital.AtmosphereLapseScaling` |
 | L3 不同大气数值下的气动 | `CosmVesselAero::SolveParts` + `SampleAir` | 固定 Mach/q 的无量纲一致性、密度线性、声速耦合、真空/零速、12 g 限幅；参考外形基线 | `CosmFoundry.AeroValidation.AcrossAtmospheres`、`CosmFoundry.AeroValidation.ReferenceBaseline` |
 
 ## 2. 现实材料与取用参数
@@ -69,16 +69,16 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 - 变更前的 Foundry-1 配置（`ρ0=1.0`、`H=9000`、`T0=295.15 K`、`baseTemperature=22 °C`）对应 `g_eff=9.41 m/s²`（比 9.81 低 4.1%），海平面密度 0.875 kg/m³；相对 USSA76 0 km：T +2.4%、p −16.4%、ρ −18.4%、a +1.2%；30 km：p +13.3%、ρ +8.2%；50 km：ρ +31.9%、p +29.5%；70 km：ρ +38.6%、p +46.3%。已废弃。
 - Ceria 现配置为 `ρ0=1.225`（模式默认）、`H=8500`、`T0=243.15 K`（`-30 °C`）、`Top=60 km`，是一个可用的冷行星预设（未改）。
 
-### 3.4 跨大气数值的通用化修订（待实施）
+### 3.4 跨大气数值的通用化修订（已实施）
 
-固定递减率 `-6.5 K/km` 隐含要求 `T0/H > 0.0065 K/m`；否则对流层 `d ln ρ/dz = -(T0/H - 0.0065)/T` 变正（密度随高度上升）。Titan-like 数值（`T0=94 K`、`H=20000 m`、`ρ0=5.3`）下 `T0/H=0.0047 K/m`，当前公式在 0→3 km 给出密度 5.30→5.65 kg/m³ 的倒置，由 `CosmFoundry.Orbital.AtmosphereColdLimit` 记录为已知限制。
+修订前固定递减率 `-6.5 K/km` 隐含要求 `T0/H > 0.0065 K/m`，否则对流层 `d ln ρ/dz = -(T0/H - 0.0065)/T` 变正（密度随高度上升）；Titan-like 数值（`T0=94 K`、`H=20000 m`、`ρ0=5.3`）下 `T0/H=0.0047 K/m` 时 0→3 km 密度从 5.30 升到 5.65 kg/m³ 的倒置。
 
-建议修订（无量纲温度剖面，Earth-like 参数下与当前公式等价，USSA76 误差带不变）：
+现行实现（`Plugins/CosmCore/.../CosmAtmosphere.cpp`）：
 
-- 令 `T/T0 = f(Z/H)`，三段递减率 `L = Λ · T0/H`，按 Earth-like 校准 `Λ_trop=0.190261`、`Λ_warm=0.0439064`、`Λ_cool=0.0585419`（地球参数下即 6.5、1.5、2.0 K/km）；
-- 层边界 `1.25H / 2.2H / 5.5H / 5.5H + min(3H, 0.125T0/L_cool)` 与 0.125 的降幅自动保持同形；
-- 此时 `d ln ρ/dz = -(1 - Λ_trop)/(H(1 - Λ_trop Z/H)) < 0` 对任意 `T0/H` 成立；
-- 离线原型验证：9 组大气（下表全部 + Titan-like）均满足热力学恒等式与密度/压力单调，Earth-like 的 USSA76 偏差与当前方案一致。测试 `AtmosphereColdLimit` 在该修订落地后改为断言单调。
+- 令 `T/T0 = f(Z/H)`，三段递减率 `L = Λ · T0/H`，按 Earth-like 校准 `Λ_trop=0.0065·H_E/T_E=0.190261`、`Λ_warm=0.0015·H_E/T_E=0.0439064`、`Λ_cool=0.0020·H_E/T_E=0.0585419`（`T_E=288.15 K`、`H_E=R·T_E/g0=8434.425 m`；地球参数下即 6.5、1.5、2.0 K/km）；
+- 层边界 `1.25H / 2.2H / 5.5H / 5.5H + min(3H, 0.125T0/L_cool)` 与 0.125 的降幅保持无量纲同形；
+- `d ln ρ/dz = -(1 - Λ_trop)/(H(1 - Λ_trop Z/H)) < 0` 对任意 `T0/H` 成立；Earth-like 参数下结果与修订前完全一致（USSA76 误差带不变）；
+- 验证：`TitanLike` 并入 `CosmFoundry.Orbital.AtmosphereSweep`（9 组预设全通过）；`CosmFoundry.Orbital.AtmosphereLapseScaling` 校验 Titan-like 密度/压力随高度下降，并校验 `(T0,H)` 与 `(2T0,2H)` 在相同 `Z/H` 下具有相同的 `T/T0`、`p/p0`、`ρ/ρ0`（1e-12）。
 
 ### 3.5 不同大气数值的验证矩阵（当前代码）
 
@@ -92,7 +92,7 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 | EarthSea1500（海平面偏移） | 1.225 | 8434.425 | 288.15 | 100000 | 1500 | 通过 |
 | HotThin | 0.05 | 6000 | 500.0 | 50000 | 0 | 通过 |
 | ColdDense | 2.5 | 7600 | 200.0 | 90000 | 0 | 通过 |
-| TitanLike（冷/深大气，仅记录限制） | 5.3 | 20000 | 94.0 | 600000 | 0 | 对流层密度倒置（已知限制） |
+| TitanLike（冷/深大气） | 5.3 | 20000 | 94.0 | 600000 | 0 | 通过 |
 
 每个预设检查：`p=ρRT`、`a=√(γRT)`、整层 400 点严格递减、层界 ±1 mm 连续、任意高度的局部压强标高关系、0 m 基准密度/海平面温度/声速锚点、层顶与以上真空、`ρ0` 加倍只缩放 p/ρ、`T0` 升温提高全柱温度与声速、`H` 增大提高高空密度、海平面偏移按 `exp(-Sea/H)` 缩放且温度剖面平移。
 
@@ -127,7 +127,7 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 
 ### 4.3 下一轮模型修改顺序（待确认后实施）
 
-1. `CosmAtmosphere::Sample` 采用 3.4 的无量纲递减率（Earth-like 结果不变，修复冷/深大气倒置），并更新 `AtmosphereColdLimit` 测试；Foundry-1 的类地大气配置已在 3.3 完成。
+1. `CosmAtmosphere::Sample` 无量纲递减率与 Foundry-1 类地大气配置均已落地（§3.3–3.4）。
 2. `Sphere`、`Cube` 增加按 Mach 的外形阻力表（或按外形分别给 Cd(Mach)），`Cone` 至少按半角 10°/25°/50° + 钝头比查表（TN D-3088 图 13–15）。
 3. 用 TN D-4013/D-4014（Arcas）、HB-1/HB-2 与 RM-10 校核 `WingForce` 的 AR/Mach 缩放、CP 与 VAB 裕度。
 4. 用 TN D-3890/D-5514/D-4185 校核 `ShieldForce` 压心偏移与 Apollo CM 的配平/L-D。
@@ -145,9 +145,9 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 | 测试 | 内容 |
 |---|---|
 | `CosmFoundry.Orbital.AtmosphereUSSA76` | Earth-like 参数对 USSA76 18 个表值与分带容差 |
-| `CosmFoundry.Orbital.AtmosphereSweep` | 8 组大气预设的恒等式、单调、连续、标高、锚点、缩放与偏移 |
+| `CosmFoundry.Orbital.AtmosphereSweep` | 9 组大气预设（含 TitanLike）的恒等式、单调、连续、标高、锚点、缩放与偏移 |
 | `CosmFoundry.Orbital.AtmosphereEdges` | 无大气、`T0` 钳制、基准球以下、退化 `H` |
-| `CosmFoundry.Orbital.AtmosphereColdLimit` | 记录固定递减率在 Titan-like 数值下的密度倒置（修订后翻转断言） |
+| `CosmFoundry.Orbital.AtmosphereLapseScaling` | Titan-like 冷/深大气单调，及 `(T0,H)`/`(2T0,2H)` 无量纲相似性 |
 | `CosmFoundry.AeroValidation.AcrossAtmospheres` | 8 组大气 × 固定 Mach/q 的气动一致性及密度/声速/边界/高度/限幅 |
 | `CosmFoundry.AeroValidation.ReferenceBaseline` | 当前外形系数基线与参考数据 `AddInfo` |
 | `CosmFoundry.AeroValidation.FoundryAtmosphereConfig` | 现 `Config/CosmSystem.json` 中 Foundry-1 的 Earth-like 大气数值、海平面（1200 m）密度/压力/声速及 0–80 km 与类地校准一致 |
