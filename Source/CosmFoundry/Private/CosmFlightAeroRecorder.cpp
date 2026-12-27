@@ -4,6 +4,7 @@
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
 #include "CosmVesselAero.h"
+#include "CosmVesselTypes.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -48,6 +49,43 @@ FString UCosmFlightAeroRecorder::FormatCsvRow(const FCosmFlightAeroSample& S)
 		S.InducedDragN, S.LoadN, S.TorqueNm.X, S.TorqueNm.Y, S.TorqueNm.Z, S.CenterOfPressureM.X,
 		S.CenterOfPressureM.Y, S.CenterOfPressureM.Z, S.Cd, S.Cl, S.Cm, S.RefAreaM2, S.RefDiameterM,
 		S.bLimited ? 1 : 0);
+}
+
+FString UCosmFlightAeroRecorder::PartsCsvHeader()
+{
+	return TEXT("vessel_stage,com_x_m,com_y_m,com_z_m,name,part_stage,rel_x_m,rel_y_m,rel_z_m,")
+		TEXT("dim_x_m,dim_y_m,dim_z_m,qx,qy,qz,qw,wing_area_m2,top_diameter_m,flags\n");
+}
+
+FString UCosmFlightAeroRecorder::FormatPartRow(int32 VesselStage, const FVector& ComM, const FCosmAeroPart& P, const FString& PartName)
+{
+	const int32 Flags = (P.bRound ? 1 : 0) | (P.bCone ? 2 : 0) | (P.bHeatShield ? 4 : 0)
+		| (P.WingAreaM2 > 0.0 ? 8 : 0) | (P.ParachuteAreaM2 > 0.0 ? 16 : 0);
+	return FString::Printf(
+		TEXT("%d,%.6f,%.6f,%.6f,%s,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.9g,%.9g,%.9g,%.9g,%.6f,%.6f,%d\n"),
+		VesselStage, ComM.X, ComM.Y, ComM.Z, *QuoteField(PartName), P.Stage,
+		P.RelPosM.X, P.RelPosM.Y, P.RelPosM.Z, P.DimsM.X, P.DimsM.Y, P.DimsM.Z,
+		P.Orientation.X, P.Orientation.Y, P.Orientation.Z, P.Orientation.W,
+		P.WingAreaM2, P.TopDiameterM, Flags);
+}
+
+FString UCosmFlightAeroRecorder::FormatPartsRows(const AVessel& Vessel, int32 VesselStage)
+{
+	const UVesselDefinition* Def = Vessel.GetVesselDefinition();
+	const FVector Com = Vessel.GetCenterOfMassLocalM();
+	FString Out;
+	Out.Reserve(Vessel.AeroParts.Num() * 140);
+	for (const FCosmAeroPart& P : Vessel.AeroParts)
+	{
+		FString Name;
+		if (Def && Def->Parts.IsValidIndex(P.DefinitionIndex) && Def->Parts[P.DefinitionIndex].Part)
+		{
+			Name = Def->Parts[P.DefinitionIndex].Part->PartId.ToString();
+		}
+		if (Name.IsEmpty()) { Name = FString::Printf(TEXT("part_%d"), P.DefinitionIndex + 1); }
+		Out += FormatPartRow(VesselStage, Com, P, Name);
+	}
+	return Out;
 }
 
 void UCosmFlightAeroRecorder::MeasureReference(const TArray<FCosmAeroPart>& Parts, double& OutAreaM2, double& OutDiameterM)
@@ -158,10 +196,30 @@ bool UCosmFlightAeroRecorder::EnsureFile()
 	if (!bOk)
 	{
 		OutputPath.Reset();
+		PartsPath.Reset();
 		return false;
 	}
+	PartsPath = OutputPath.LeftChop(4) + TEXT(".parts.csv");
+	GeometryVesselStage = INDEX_NONE;
 	UE_LOG(LogTemp, Display, TEXT("AeroRecorder: recording aerodynamic data to %s"), *OutputPath);
 	return true;
+}
+
+bool UCosmFlightAeroRecorder::WriteGeometry(const AVessel& Vessel, int32 Stage)
+{
+	if (PartsPath.IsEmpty()) { return false; }
+	const bool bNew = !IFileManager::Get().FileExists(*PartsPath);
+	FString Text = bNew ? PartsCsvHeader() : FString();
+	Text += FormatPartsRows(Vessel, Stage);
+	const bool bOk = FFileHelper::SaveStringToFile(Text, *PartsPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+		&IFileManager::Get(), bNew ? FILEWRITE_None : FILEWRITE_Append);
+	if (bOk)
+	{
+		GeometryVesselStage = Stage;
+		UE_LOG(LogTemp, Display, TEXT("AeroRecorder: vessel geometry stage %d (%d parts) written to %s"),
+			Stage, Vessel.AeroParts.Num(), *PartsPath);
+	}
+	return bOk;
 }
 
 bool UCosmFlightAeroRecorder::Record(const AVessel& Vessel)
@@ -169,6 +227,11 @@ bool UCosmFlightAeroRecorder::Record(const AVessel& Vessel)
 	FCosmFlightAeroSample Sample;
 	if (!BuildSample(Vessel, Sample)) { return false; }
 	if (!EnsureFile()) { return false; }
+	const int32 Stage = Vessel.GetCurrentStage();
+	if (Stage != GeometryVesselStage)
+	{
+		WriteGeometry(Vessel, Stage);
+	}
 	Pending += FormatCsvRow(Sample);
 	RowsWritten++;
 	LastSampleEpoch = Sample.UniverseTimeSec;

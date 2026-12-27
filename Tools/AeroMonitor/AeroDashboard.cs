@@ -217,23 +217,36 @@ namespace CosmFoundry
             tBase = samples.Count > 0 ? samples[0].Time : 0.0;
             if (cursorIdx >= samples.Count) cursorIdx = Math.Max(0, samples.Count - 1);
             if (cursorIdx < 0) cursorIdx = 0;
+            EnsureGeometry();
 
             PaintHeader(g, W);
             int kpiY = 54, kpiH = 80;
             PaintKpis(g, kpiY, kpiH);
-            int mainTop = kpiY + kpiH + 10;
+            int tabY = kpiY + kpiH + 4;
+            PaintViewTabs(g, W, tabY);
+            int mainTop = tabY + 28;
             int bottomTop = H - 92;
             int mainBottom = bottomTop - 8;
             int rightW = 348, rightX = W - 12 - rightW;
             int leftX = 12, leftW = rightX - 24;
             int chartW = (leftW - 8) / 2;
-            int chartH = (mainBottom - mainTop - 8) / 2;
-            PaintMach(g, new Rectangle(leftX, mainTop, chartW, chartH));
-            PaintQ(g, new Rectangle(leftX + chartW + 8, mainTop, chartW, chartH));
-            PaintAngles(g, new Rectangle(leftX, mainTop + chartH + 8, chartW, chartH));
-            PaintPolar(g, new Rectangle(leftX + chartW + 8, mainTop + chartH + 8, chartW, chartH));
+            int mainH = mainBottom - mainTop;
+            if (viewMode == 0)
+            {
+                int chartH = (mainH - 8) / 2;
+                PaintMach(g, new Rectangle(leftX, mainTop, chartW, chartH));
+                PaintQ(g, new Rectangle(leftX + chartW + 8, mainTop, chartW, chartH));
+                PaintAngles(g, new Rectangle(leftX, mainTop + chartH + 8, chartW, chartH));
+                PaintPolar(g, new Rectangle(leftX + chartW + 8, mainTop + chartH + 8, chartW, chartH));
+            }
+            else
+            {
+                Array.Clear(polarTabRects, 0, 3);
+                PaintFlow2D(g, new Rectangle(leftX, mainTop, chartW, mainH));
+                PaintFlow3D(g, new Rectangle(leftX + chartW + 8, mainTop, chartW, mainH));
+            }
             int c1 = 178, c2 = 230;
-            int avail = (mainBottom - mainTop) - 16;
+            int avail = mainH - 16;
             int c3 = avail - c1 - c2;
             if (c3 < 150)
             {
@@ -252,6 +265,28 @@ namespace CosmFoundry
             PaintForces(g, new Rectangle(rightX, mainTop + c1 + 8, rightW, c2));
             PaintSession(g, new Rectangle(rightX, mainTop + c1 + c2 + 16, rightW, c3));
             PaintTimeline(g, W, H, bottomTop);
+        }
+
+        void PaintViewTabs(Graphics g, int W, int y)
+        {
+            string[] labels = { "FLOW  /  2D \u00B7 3D \u6C14\u6D41\u6F14\u793A", "TELEMETRY  /  \u9065\u6D4B\u66F2\u7EBF" };
+            int[] modes = { 1, 0 };
+            int x = 12;
+            for (int i = 0; i < 2; i++)
+            {
+                Size sz = Measure(g, labels[i], 11f, true);
+                Rectangle r = new Rectangle(x, y, sz.Width + 24, 24);
+                hits["view" + modes[i]] = r;
+                bool active = viewMode == modes[i];
+                bool hover = hoverKey == "view" + modes[i];
+                Color fill = active ? Color.FromArgb(42, Mint) : (hover ? BtnHover : Btn);
+                Color border = active ? Color.FromArgb(140, Mint) : Line;
+                RoundRect(g, fill, border, r, 5);
+                Label(g, labels[i], r.X + 12, r.Y + 5, sz.Width + 2, active ? Mint : (hover ? Ink : Muted), 11f, true);
+                x = r.Right + 6;
+            }
+            int hintRight = W - 12 - 348 - 10;
+            LabelRight(g, "TAB \u5207\u6362\u89C6\u56FE  \u00B7  3D \u62D6\u52A8\u65CB\u8F6C  \u00B7  \u6EDA\u8F6E\u7F29\u653E\u66F2\u7EBF\u7A97\u53E3", hintRight, y + 6, Muted, 10f);
         }
 
         void DrawButton(Graphics g, string key, Rectangle r, string text, Color accent, bool active)

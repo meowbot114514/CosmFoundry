@@ -4,7 +4,7 @@ pushd "%~dp0" || exit /b 1
 set "out=..\..\Saved\Tools"
 if not exist "%out%" mkdir "%out%"
 set "exe=%out%\CosmAeroMonitor.exe"
-"%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /out:"%exe%.new.exe" AeroMonitor.cs AeroDashboard.cs
+"%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /out:"%exe%.new.exe" AeroMonitor.cs AeroDashboard.cs AeroFlow.cs
 if errorlevel 1 exit /b 1
 move /y "%exe%.new.exe" "%exe%" >nul 2>nul
 if errorlevel 1 (

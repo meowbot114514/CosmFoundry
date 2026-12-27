@@ -107,5 +107,36 @@ $j = Wait-Snapshot "--file `"$rep`" --snapshot `"$pngR`" --timeout 10" (Join-Pat
 if ($j.mode -ne 'history' -or $j.state -ne 'HISTORY' -or $j.rows -ne 3 -or $j.skipped -ne 0) { throw "Replay mode/rows mismatch: rows=$($j.rows) skipped=$($j.skipped)" }
 if ($j.latest.vessel -ne 'Vessel "A", 2') { throw "Quoted vessel parse mismatch: [$($j.latest.vessel)]" }
 if (!(Near $j.latest.mach 0.6) -or !(Near $j.stats.max_mach 0.9) -or $j.stats.limited_rows -ne 1) { throw "Replay stats mismatch" }
+if ($j.view -ne 'flow' -or $j.geometry.source -ne 'fallback' -or $j.geometry.part_count -lt 5) { throw "Replay should fall back to schematic geometry in flow view" }
 
-Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery and replay passed. $root"
+# 4. Flow views with a recorder geometry sidecar, maxq cursor and telemetry view.
+$dirG = Join-Path $root 'geom'
+New-Item -ItemType Directory -Path $dirG | Out-Null
+$csvG = Join-Path $dirG 'flight-aero-20260102-000000-001.csv'
+$rowsG = @(
+    (Row 0.0 0.4 2000),
+    (Row 0.1 1.5 30000),
+    (Row 0.2 0.9 12000)
+)
+[IO.File]::WriteAllText($csvG, $header + "`n" + ($rowsG -join "`n") + "`n")
+$partsG = Join-Path $dirG 'flight-aero-20260102-000000-001.parts.csv'
+$partsHeader = 'vessel_stage,com_x_m,com_y_m,com_z_m,name,part_stage,rel_x_m,rel_y_m,rel_z_m,dim_x_m,dim_y_m,dim_z_m,qx,qy,qz,qw,wing_area_m2,top_diameter_m,flags'
+$partsRows = @(
+    '0,0.000000,0.000000,1.000000,tank_l,0,0.000000,0.000000,0.000000,2.000000,2.000000,3.000000,0,0,0,1,0.000000,0.000000,1',
+    '0,0.000000,0.000000,1.000000,nose_cone,0,0.000000,0.000000,2.250000,1.400000,1.400000,1.500000,0,0,0,1,0.000000,0.000000,3',
+    '0,0.000000,0.000000,1.000000,fin_basic,0,1.200000,0.000000,-0.500000,0.150000,2.000000,1.800000,0,0,0,1,2.000000,0.000000,8',
+    '1,0.000000,0.000000,0.500000,tank_m,1,0.000000,0.000000,2.500000,1.200000,1.200000,2.000000,0,0,0,1,0.000000,0.000000,1'
+)
+[IO.File]::WriteAllText($partsG, $partsHeader + "`n" + ($partsRows -join "`n") + "`n")
+$pngG = Join-Path $dirG 'flow.png'
+$j = Wait-Snapshot "--file `"$csvG`" --view flow --cursor maxq --snapshot `"$pngG`" --timeout 10" (Join-Path $dirG 'flow.json') $pngG
+if ($j.view -ne 'flow' -or $j.rows -ne 3 -or $j.skipped -ne 0) { throw "Flow snapshot mismatch: view=$($j.view) rows=$($j.rows)" }
+if ($j.geometry.source -ne 'parts' -or $j.geometry.part_count -ne 3 -or $j.geometry.block_stage -ne 0 -or !(Near $j.geometry.length_m 4.5)) {
+    throw "Geometry sidecar mismatch: source=$($j.geometry.source) parts=$($j.geometry.part_count) block=$($j.geometry.block_stage) len=$($j.geometry.length_m)"
+}
+if (!(Near $j.latest.mach 1.5) -or !(Near $j.latest.q_pa 30000) -or $j.cursor -ne 1) { throw "maxq cursor mismatch: cursor=$($j.cursor) mach=$($j.latest.mach)" }
+$pngT = Join-Path $dirG 'telemetry.png'
+$j = Wait-Snapshot "--file `"$csvG`" --view telemetry --cursor 0.2 --snapshot `"$pngT`" --timeout 10" (Join-Path $dirG 'telemetry.json') $pngT
+if ($j.view -ne 'telemetry' -or !(Near $j.latest.mach 0.9) -or $j.cursor -ne 2 -or $j.geometry.part_count -ne 3) { throw "Telemetry replay mismatch" }
+
+Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery, replay, flow 2D/3D geometry and view switching passed. $root"

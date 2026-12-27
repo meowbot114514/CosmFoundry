@@ -156,6 +156,36 @@ bool FCosmAeroFlightRecorderTest::RunTest(const FString&)
 	TestTrue(TEXT("Wing-only article uses planform area and equivalent diameter"),
 		FMath::IsNearlyEqual(Area, 2.0, 1.0e-9) && FMath::IsNearlyEqual(Diameter, FMath::Sqrt(8.0 / UE_DOUBLE_PI), 1.0e-9));
 
+	// Geometry sidecar contract used by the external Aero Monitor (2D/3D flow views).
+	const FString PartsHeader = UCosmFlightAeroRecorder::PartsCsvHeader();
+	TArray<FString> PartsHeaderCols;
+	PartsHeader.TrimEnd().ParseIntoArray(PartsHeaderCols, TEXT(","), false);
+	TestEqual(TEXT("Parts sidecar CSV has 19 columns"), PartsHeaderCols.Num(), 19);
+	FCosmAeroPart Geo;
+	Geo.DefinitionIndex = 3;
+	Geo.Stage = 1;
+	Geo.RelPosM = FVector(0.0, 0.0, 3.25);
+	Geo.DimsM = FVector(1.9, 1.9, 4.5);
+	Geo.Orientation = FQuat::Identity;
+	Geo.WingAreaM2 = 0.0;
+	Geo.TopDiameterM = 0.0;
+	Geo.bRound = true;
+	Geo.bCone = false;
+	Geo.bHeatShield = false;
+	Geo.ParachuteAreaM2 = 0.0;
+	const FString GeoRow = UCosmFlightAeroRecorder::FormatPartRow(2, FVector(0.1, -0.2, 0.3), Geo, TEXT("tank, \"core\""));
+	TestTrue(TEXT("Parts row carries vessel stage, COM and quoted part name"),
+		GeoRow.StartsWith(TEXT("2,0.100000,-0.200000,0.300000,\"tank, \"\"core\"\"\",1,")));
+	TestTrue(TEXT("Parts row carries dims, quaternion, areas and flags"),
+		GeoRow.EndsWith(TEXT(",1.900000,1.900000,4.500000,0,0,0,1,0.000000,0.000000,1\n")));
+	Geo.WingAreaM2 = 1.5;
+	Geo.bRound = false;
+	Geo.bHeatShield = true;
+	Geo.ParachuteAreaM2 = 0.6;
+	const FString WingRow = UCosmFlightAeroRecorder::FormatPartRow(0, FVector::ZeroVector, Geo, TEXT("wing_l"));
+	TestTrue(TEXT("Wing, heat shield and parachute bits are encoded in flags"),
+		WingRow.EndsWith(TEXT(",1.500000,0.000000,28\n")));
+
 	// New solver fields: lateral slip angle, sound speed and limiter flag.
 	FCosmAeroFlow Flow;
 	Flow.DensityKgM3 = 1.0;

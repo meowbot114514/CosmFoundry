@@ -31,6 +31,8 @@ namespace CosmFoundry
         readonly string folder;
         readonly string snapshotPath;
         readonly string argFile;
+        readonly string cursorArg;
+        bool cursorApplied = false;
         readonly int snapshotSamples;
         readonly double snapshotTimeoutSec;
         readonly DateTime startedUtc = DateTime.UtcNow;
@@ -57,6 +59,7 @@ namespace CosmFoundry
         Rectangle timelineRect;
         Rectangle[] polarTabRects = new Rectangle[3];
         int polarMode = 0;
+        int viewMode = 1; // 0 = telemetry charts, 1 = flow 2D + 3D
         string hoverKey = "";
         int hoverPolar = -1;
         bool draggingTimeline = false;
@@ -81,6 +84,7 @@ namespace CosmFoundry
             folder = Path.GetFullPath(Arg(args, "--dir") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\AeroLab\Flight"));
             snapshotPath = Arg(args, "--snapshot");
             argFile = Arg(args, "--file");
+            cursorArg = Arg(args, "--cursor");
             if (!int.TryParse(Arg(args, "--samples"), NumberStyles.Integer, Inv, out snapshotSamples) || snapshotSamples < 1) snapshotSamples = 1;
             if (!double.TryParse(Arg(args, "--timeout"), NumberStyles.Float, Inv, out snapshotTimeoutSec) || snapshotTimeoutSec <= 0) snapshotTimeoutSec = 30.0;
 
@@ -92,9 +96,16 @@ namespace CosmFoundry
             ResizeRedraw = true;
             KeyPreview = true;
             StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(1120, 800);
-            ClientSize = new Size(1320, 840);
+            MinimumSize = new Size(1140, 820);
+            ClientSize = new Size(1360, 900);
             TopMost = args.Contains("--topmost");
+            string viewArg = Arg(args, "--view");
+            if (viewArg != null)
+            {
+                string va = viewArg.ToLowerInvariant();
+                if (va == "telemetry" || va == "charts" || va == "0") viewMode = 0;
+                else if (va == "flow" || va == "1") viewMode = 1;
+            }
             string sizeArg = Arg(args, "--size");
             if (sizeArg != null)
             {
@@ -110,6 +121,7 @@ namespace CosmFoundry
             if (argFile != null)
             {
                 LoadPinned(Path.GetFullPath(argFile));
+                ApplyCursorArg();
             }
             else
             {
@@ -125,6 +137,7 @@ namespace CosmFoundry
         void OnTick(object sender, EventArgs e)
         {
             Poll();
+            if (viewMode == 1 && autoOrbit && !dragging3d) orbitYaw += 0.024;
             if (snapshotPath != null)
             {
                 if (samples.Count >= snapshotSamples && samples.Count > 0)
@@ -142,8 +155,33 @@ namespace CosmFoundry
             Invalidate();
         }
 
+        void ApplyCursorArg()
+        {
+            if (cursorApplied || cursorArg == null || samples.Count == 0) return;
+            cursorApplied = true;
+            string c = cursorArg.ToLowerInvariant();
+            if (c == "maxq") { if (maxQIdx >= 0) cursorIdx = maxQIdx; }
+            else if (c == "maxmach") { if (maxMachIdx >= 0) cursorIdx = maxMachIdx; }
+            else
+            {
+                double sec;
+                if (double.TryParse(c, NumberStyles.Float, Inv, out sec))
+                {
+                    int best = 0;
+                    double bestD = double.MaxValue;
+                    for (int i = 0; i < samples.Count; i++)
+                    {
+                        double d = Math.Abs(RelAt(i) - sec);
+                        if (d < bestD) { bestD = d; best = i; }
+                    }
+                    cursorIdx = best;
+                }
+            }
+        }
+
         void SaveSnapshot()
         {
+            ApplyCursorArg();
             Invalidate();
             Update();
             string dir = Path.GetDirectoryName(snapshotPath);
@@ -551,6 +589,16 @@ namespace CosmFoundry
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (dragging3d)
+            {
+                int dx = e.X - lastMouseX, dy = e.Y - lastMouseY;
+                lastMouseX = e.X;
+                lastMouseY = e.Y;
+                orbitYaw += dx * 0.012;
+                orbitPitch = Math.Max(-1.25, Math.Min(1.25, orbitPitch + dy * 0.010));
+                Invalidate();
+                return;
+            }
             if (draggingTimeline) { ScrubTo(e.X); return; }
             string key = HitAt(e.Location);
             int ph = PolarTabAt(e.Location);
@@ -576,13 +624,31 @@ namespace CosmFoundry
             }
         }
 
+        bool ViewHit(string key, Point p)
+        {
+            Rectangle r;
+            return hits.TryGetValue(key, out r) && r.Contains(p);
+        }
+
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
-            if (e.Clicks >= 2 && timelineRect.Contains(e.Location))
+            if (e.Clicks >= 2)
             {
-                FollowLatest();
+                if (timelineRect.Contains(e.Location)) { FollowLatest(); return; }
+                if (ViewHit("flow3d", e.Location)) { ResetOrbit(); Invalidate(); return; }
+            }
+            if (ViewHit("view0", e.Location)) { viewMode = 0; Invalidate(); return; }
+            if (ViewHit("view1", e.Location)) { viewMode = 1; Invalidate(); return; }
+            if (ViewHit("orbit_auto", e.Location)) { autoOrbit = !autoOrbit; Invalidate(); return; }
+            if (ViewHit("orbit_reset", e.Location)) { ResetOrbit(); Invalidate(); return; }
+            if (ViewHit("flow3d", e.Location))
+            {
+                dragging3d = true;
+                lastMouseX = e.X;
+                lastMouseY = e.Y;
+                Cursor = Cursors.SizeAll;
                 return;
             }
             int ph = PolarTabAt(e.Location);
@@ -606,11 +672,18 @@ namespace CosmFoundry
         {
             base.OnMouseUp(e);
             draggingTimeline = false;
+            if (dragging3d)
+            {
+                dragging3d = false;
+                Cursor = Cursors.Default;
+                Invalidate();
+            }
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
+            if (viewMode != 0) return;
             int dir = e.Delta > 0 ? -1 : 1;
             int idx = Array.IndexOf(WindowSteps, windowSec);
             if (idx < 0) idx = 3;
@@ -624,6 +697,10 @@ namespace CosmFoundry
             base.OnKeyDown(e);
             if (e.KeyCode == Keys.Space) { TogglePause(); e.Handled = true; }
             else if (e.KeyCode == Keys.End) { FollowLatest(); e.Handled = true; }
+            else if (e.KeyCode == Keys.Tab) { viewMode = 1 - viewMode; Invalidate(); e.Handled = true; }
+            else if (e.KeyCode == Keys.D1) { viewMode = 0; Invalidate(); e.Handled = true; }
+            else if (e.KeyCode == Keys.D2) { viewMode = 1; Invalidate(); e.Handled = true; }
+            else if (e.KeyCode == Keys.R && viewMode == 1) { ResetOrbit(); Invalidate(); e.Handled = true; }
             else if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right)
             {
                 StepCursor(e.KeyCode == Keys.Left ? -1 : 1);
@@ -642,7 +719,7 @@ namespace CosmFoundry
 
         int PolarTabAt(Point p)
         {
-            if (samples.Count == 0) return -1;
+            if (samples.Count == 0 || viewMode != 0) return -1;
             for (int i = 0; i < polarTabRects.Length; i++)
             {
                 if (polarTabRects[i].Width > 0 && polarTabRects[i].Contains(p)) return i;
@@ -695,6 +772,23 @@ namespace CosmFoundry
             sb.Append("  \"skipped\": ").Append(skipped).Append(",\n");
             sb.Append("  \"cursor\": ").Append(cursorIdx).Append(",\n");
             sb.Append("  \"window_s\": ").Append(J(windowSec)).Append(",\n");
+            sb.Append("  \"view\": \"").Append(viewMode == 1 ? "flow" : "telemetry").Append("\",\n");
+            sb.Append("  \"geometry\": ");
+            if (currentGeometry == null)
+            {
+                sb.Append("null,\n");
+            }
+            else
+            {
+                sb.Append("{");
+                sb.Append("\"source\": \"").Append(currentGeometry.Fallback ? "fallback" : "parts").Append("\", ");
+                sb.Append("\"vessel_stage\": ").Append(geometryStageActive).Append(", ");
+                sb.Append("\"block_stage\": ").Append(currentGeometry.VesselStage).Append(", ");
+                sb.Append("\"part_count\": ").Append(currentGeometry.Parts.Count).Append(", ");
+                sb.Append("\"max_radius_m\": ").Append(J(currentGeometry.MaxR)).Append(", ");
+                sb.Append("\"length_m\": ").Append(J(currentGeometry.MaxZ - currentGeometry.MinZ));
+                sb.Append("},\n");
+            }
             sb.Append("  \"duration_s\": ").Append(J(SessionDuration())).Append(",\n");
             sb.Append("  \"stats\": {");
             sb.Append("\"max_mach\": ").Append(J(maxMachVal));

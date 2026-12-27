@@ -29,12 +29,13 @@
 
 - **顶栏**：状态胶囊（`LIVE` 实时跟随最新会话且文件 3 s 内有写入；`IDLE` 最新会话暂无新写入；`PAUSED` 画面冻结但后台继续读取；`HISTORY` 历史回放/固定文件；`WAITING` 尚无记录）、会话下拉（切换任意历史 CSV 或跟随最新）、`冻结/继续`、`最新`、`打开回放`、`置顶`。
 - **指标卡**：MACH（含空速）、动压 q（含密度）、攻角 AoA（含侧滑）、气动载荷（含阻力/升力）、阻力系数 Cd（含 Cl/Cm）、质量（含燃料与油门）。
-- **图表**：Mach 随时间（含 M 1.0 参考线）、动压 q 随时间（标出窗口内 MAX Q）、AoA 与侧滑随时间、极线（`Cd–Mach` / `Cl–AoA` / `Cm–AoA` 页签）。时间窗口默认 120 s，滚轮在 15 s–2400 s 间缩放；新会话从左侧开始延伸，超过窗口后滚动。
+- **图表（TELEMETRY 视图）**：Mach 随时间（含 M 1.0 参考线）、动压 q 随时间（标出窗口内 MAX Q）、AoA 与侧滑随时间、极线（`Cd–Mach` / `Cl–AoA` / `Cm–AoA` 页签）。时间窗口默认 120 s，滚轮在 15 s–2400 s 间缩放；新会话从左侧开始延伸，超过窗口后滚动。
+- **气流演示（FLOW 视图，默认）**：左半 `FLOW 2D` 侧视 —— 按记录器几何投影的火箭轮廓、绕流流线（蓝→青、移动亮划与方向箭头）、超声速激波线（Mach 角）、大攻角尾流摆动、推力尾焰，以及质心/压心与 `V`/阻力/升力/推力矢量、AoA 圆弧和顶部读数；右半 `FLOW 3D` —— 真实部件几何的 3D 火箭（盒体/棱柱，按深度排序与光照着色）、前后分层 3D 流线、激波锥、CP/COM 标记与坐标三轴；可拖动旋转、双击/`RESET` 复位、`AUTO` 自动旋转。两图均为几何气流示意（非 CFD），由 `aoa_deg`/`slip_deg`/Mach 与几何旁文件驱动。
 - **右栏**：飞行器/天体/级段/高度/大气（ρ、p、T、a）/推进；4 个气动力、力矩三分量、Cd/Cl/Cm、参考面积/直径、CP 局部坐标及状态标签（`NOMINAL` / `VACUUM` / `12 G LIMITER`）；会话文件名、行数、跳过行数、时长、采样率，以及 MAX MACH、MAX Q（含高度）、MAX LOAD、PEAK ALT、限幅行数与最近写入时间。
 - **时间轴**：底部整段会话时间轴，可拖动或点击定位（自动进入 `PAUSED`），双击或 `最新` 返回实时；轴上标出 12 g 限幅样本、MAX Q 与 MAX MACH。键盘：空格冻结/继续，`End` 回到最新，左右方向键逐样本移动（单步 0.1 s）。
 - 不修改游戏内任何状态，只读取 CSV。导出快照与自动化参数见 [Aero Monitor 使用说明](AERO_MONITOR.md)。
 
-![游戏外 Aero Monitor 实时监测（再入段）](../Verification/AeroMonitorLive.png)
+![游戏外 Aero Monitor 实时监测（再入段）](../Verification/AeroMonitorFlowLive.png)
 
 同一时刻游戏内 `AERO INFO / FLIGHT` 与外部 Aero Monitor 的数据对照（再入 T+72 s，q ≈ 9.0 kPa，Mach ≈ 0.59）：
 
@@ -57,8 +58,9 @@
 - `cosm.AeroRecord`（默认 1，0 关闭）控制是否记录；`cosm.AeroRecordHz`（默认 10，钳制 1–120）为按模拟时间的采样率。
 - 仅记录玩家受控飞船（`GetVizVessel`）且未在轨道上的时刻；写入 `Saved/AeroLab/Flight/flight-aero-<时间戳>.csv`，每 0.5 s 或 8 KB 刷新，飞行中即可读取。每次游戏进程开始记录时新建一个会话文件。
 - 列：`universe_s,body,vessel,vessel_guid,stage,alt_m,air_density_kg_m3,air_pressure_pa,air_temperature_k,sound_speed_mps,speed_mps,mach,q_pa,aoa_deg,slip_deg,mass_kg,fuel_kg,throttle,thrust_n,drag_n,lift_n,induced_drag_n,load_n,torque_x_nm,torque_y_nm,torque_z_nm,cp_x_m,cp_y_m,cp_z_m,cd,cl,cm,ref_area_m2,ref_diameter_m,limited`。
+- 几何旁文件 `flight-aero-<时间戳>.parts.csv`（同会话、按 `vessel_stage` 分块追加，首次记录与飞行中切换级段时写入）：`vessel_stage,com_x_m,com_y_m,com_z_m,name,part_stage,rel_x_m,rel_y_m,rel_z_m,dim_x_m,dim_y_m,dim_z_m,qx,qy,qz,qw,wing_area_m2,top_diameter_m,flags`；供外部 Aero Monitor 的 2D/3D 气流图显示实际部件几何与质心（坐标同 CP 的箭体根坐标系；`flags`：1 圆形、2 锥、4 隔热盾、8 翼面、16 降落伞）。旧 CSV 没有旁文件时监测程序回退到内置示意火箭。
 - `aoa_deg` 为速度与箭体 +Z 的总夹角；`slip_deg = asin(V_y/|V|)`（机体系 +Y 向右）；`limited` 表示当步触发 12 g 限幅。`Cd = DragN/(q·S)`、`Cl = LiftN/(q·S)`、`Cm = TorqueLocalNm.Y/(q·S·D)`（绕质心机体系 Y 轴），参考面积/直径与风洞一致（最大非翼部件直径圆面积，纯翼面取翼面积）。`FCosmAeroResult` 新增 `SoundSpeedMps`、`SlipDeg`、`bLimited`。
-- 实现：`Source/CosmFoundry/Private/CosmFlightAeroRecorder.h/.cpp`（WorldSubsystem）、`CosmAeroInfoWindow.h/.cpp`、`CosmAeroLabWindow.h/.cpp`；外部监测程序 `Tools/AeroMonitor/`（`AeroMonitor.cs`、`AeroDashboard.cs`、`Start.cmd`、`Test.ps1`）。
+- 实现：`Source/CosmFoundry/Private/CosmFlightAeroRecorder.h/.cpp`（WorldSubsystem，CSV + 几何旁文件）、`CosmAeroInfoWindow.h/.cpp`、`CosmAeroLabWindow.h/.cpp`；外部监测程序 `Tools/AeroMonitor/`（`AeroMonitor.cs`、`AeroDashboard.cs`、`AeroFlow.cs`、`Start.cmd`、`Test.ps1`）。
 
 ## 物理约定和限制
 
@@ -87,7 +89,7 @@
 - 编辑器运行 CosmFoundry.AeroLab，检查逐件合力与力矩、正负攻角、参考面积、限幅、真空、千片圆盘积分、端口匹配、遮挡和分级；`CosmFoundry.AeroLab.StandaloneWindow` 检查独立窗口的天体加载、库装试件与评估；`CosmFoundry.AeroLab.FlightRecorder` 检查飞行 CSV 列与求解器侧滑/限幅字段。
 - 游戏模式运行 CosmFoundry.Flight.RigidBody.AdapterCompound，检查三款真实 Chaos 凸包、焊接后模拟质量及刷新后质量。其余刚体回归覆盖发射台分级、旋转地表着陆、RCS 与触地材质。
 - 离屏渲染运行 CosmFoundry.Rendered.AeroLab、CosmFoundry.Rendered.VabEditor 和 CosmFoundry.Rendered.AeroInfo。检查试件切换、导出、返回、空设计保护、VAB 操作与游戏内 Aero Info 窗口开关/截图；测试截图写入 Saved/Screenshots。
-- 外部监测程序运行 `powershell -File Tools\AeroMonitor\Test.ps1`：编译 `CosmAeroMonitor.exe` 后验证实时跟随新会话轮换、增量尾读（含半行与坏行恢复）、`--file` 回放（含带逗号/引号的船名）和快照导出。
+- 外部监测程序运行 `powershell -File Tools\AeroMonitor\Test.ps1`：编译 `CosmAeroMonitor.exe` 后验证实时跟随新会话轮换、增量尾读（含半行与坏行恢复）、`--file` 回放（含带逗号/引号的船名）、`.parts.csv` 多级段几何解析、FLOW/TELEMETRY 视图切换、`--cursor maxq`/秒定位和快照导出。
 - 已知边界包括固定来流近似、侧向遮挡的包围盒近似、同一级所有油箱统一填充、未对万件构型连续拖动风洞控件做性能验收。开启风洞期间暂时关闭 UE 全局屏幕调试消息显示，退出时还原原设置。
 
 ## 第二阶段实测记录

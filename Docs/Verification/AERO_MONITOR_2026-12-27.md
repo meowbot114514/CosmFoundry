@@ -41,3 +41,40 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Tools\AeroMonitor\Test.ps1
 # 实机对照：进入后再运行 Aero Monitor，游戏内按 O 打开 AERO INFO / FLIGHT
 .\Scripts\Test\RunGame.ps1 -Scenario reentry
 ```
+
+## 追加：2D / 3D 火箭气流演示与几何旁文件（同日后续）
+
+需求：为独立监测窗口增加更多飞行可视，例如 2D 和 3D 火箭气流演示。
+
+### 实现摘要
+
+- **游戏端几何旁文件**：`UCosmFlightAeroRecorder`（`CosmFlightAeroRecorder.h/.cpp`）在会话首次记录与飞行中切换级段时写出/追加 `flight-aero-<时间戳>.parts.csv`（19 列：`vessel_stage,com_x_m,com_y_m,com_z_m,name,part_stage,rel_x_m,rel_y_m,rel_z_m,dim_x_m,dim_y_m,dim_z_m,qx,qy,qz,qw,wing_area_m2,top_diameter_m,flags`；坐标与 `cp_*` 同为箭体根坐标系，`com_*` 取 `AVessel::GetCenterOfMassLocalM()`；`flags`：1 圆形、2 锥、4 隔热盾、8 翼面、16 降落伞）。新增 `PartsCsvHeader()`、`FormatPartRow()`、`FormatPartsRows()`；`CosmFoundry.AeroLab.FlightRecorder` 增加 19 列表头、引号转义、尺寸/四元数与标志位断言。
+- **监测程序 2D/3D 气流视图**：新增 `Tools/AeroMonitor/AeroFlow.cs`。
+  - `FLOW 2D / 火箭气流（侧视）`：由 `aoa_deg`/`slip_deg` 驱动来流方向的侧视流线（轮廓外推偏转、蓝→青着色、移动亮划与方向箭头）、M ≥ 1.05 的 ±Mach 角激波虚线（`SHOCK μ`）、大攻角尾流摆动、推力尾焰、速度 `V` / 阻力 `D` / 升力 `L` / 推力 `T` 矢量与自动避让标签、AoA 圆弧、COM/CP 标记、右上读数与页脚。
+  - `FLOW 3D / 火箭气流（可拖动旋转）`：按 `.parts.csv` 生成盒体/12 边棱柱或锥台的 3D 火箭（深度排序、双面光照、按部件类型着色）、前后分层 3D 流线、M ≥ 1.05 的 8 条 3D 激波锥线、CP/COM 3D 标记、坐标三轴（`Z`/`V`/`F`）与转台参考环；左键拖动旋转，双击或 `RESET` 复位，`AUTO`（默认开）自动慢速旋转。无 `.parts.csv` 的旧会话使用 9 部件示意火箭（`schematic`）。
+  - `AeroMonitor.cs` / `AeroDashboard.cs`：顶部新增 `FLOW / 2D · 3D 气流演示`（默认）与 `TELEMETRY / 遥测曲线` 页签（`Tab` 切换，`1`/`2` 直选）；窗口默认客户区 1360×900（最小外框 1140×820）；新增 `--view <flow|telemetry>`、`--cursor <maxq|maxmach|秒>`；快照 JSON 增加 `view` 与 `geometry`（`source`、`vessel_stage`、`block_stage`、`part_count`、`max_radius_m`、`length_m`）；`Start.cmd` 编译列表追加 `AeroFlow.cs`。
+  - `Test.ps1` 增加 `.parts.csv` 多级段解析、`--view` 切换、`--cursor maxq`/秒与回放 `fallback` 断言。
+
+### 实测记录（最终代码）
+
+| 检查 | 结果 | 证据 |
+| --- | --- | --- |
+| 编辑器构建（含几何旁文件） | 成功 | `Saved/Logs/Build-CosmFoundryEditor-Development-20261227-223130.log` |
+| `CosmFoundry.AeroLab`（含扩展后的 FlightRecorder 几何断言） | **4/4 通过** | `Saved/Logs/Tests-20261227-223305.log` |
+| 编辑器全量 | **273/273 通过** | `Saved/Logs/Tests-20261227-225356.log` |
+| 玩法回归（同上一轮 9 项过滤） | **9/9 通过** | `Saved/Logs/GameplayTests-20261227-225437.log` |
+| `Tools/AeroMonitor/Test.ps1`（实时轮换、增量尾读、回放 fallback、`.parts.csv` 三级段、FLOW/TELEMETRY、`--cursor maxq/秒`） | **通过** | 输出 `...flow 2D/3D geometry and view switching passed.`，目录 `Saved/Tools/TestAero-0e262ec9607a47f38ffa98aa7a36bb6c`；`CosmAeroMonitor.exe` 82,432 字节（22:50:25） |
+| 实机再入（`Launch-reentry-20261227-225049.log`，PID 26588） | 会话 `flight-aero-20261227-225110-640.csv` 与 `.parts.csv`（`vessel_stage=0`：16 部件）；FLOW 视图实时窗口 `LIVE`：T+61.5 s、613 行、M 0.677、q 9.28 kPa、AoA +133.83°、Slip -42.14°、Drag 201.3 kN、Lift 130.4 kN、16 部件几何；`--view telemetry --cursor maxq` 实时快照 `state=LIVE rows=1436 cursor=550`（T+55.3 s MAX Q，M 0.748）、`geometry=parts/16` | `Docs/Verification/AeroMonitorFlowLive.png`、`Docs/Verification/AeroMonitorLive.png`、`Saved/Screenshots/AeroMonitorPair.png` |
+| 离线快照：上升段 MAX Q（`AscentPlanner` 会话 `flight-aero-20261227-224035-900.csv` + `.parts.csv` 29 行：级段 0=21 部件、1=8 部件） | `--cursor maxq`：T+52.6 s、M 1.431、q 34.91 kPa、AoA +6.30°、Slip -0.91°、Drag 319.3 kN、Lift 34.4 kN、Thrust 2.40 MN；2D 激波 `SHOCK μ 44.3°`，3D 21 部件 + 激波锥 | `Docs/Verification/AeroMonitorFlowAscent.png` |
+| 离线快照：旧 CSV 无旁文件（`flight-aero-20261227-211949-779.csv`） | `--cursor maxq`：`geometry=fallback` 9 部件；T+55.4 s、M 0.747、AoA +135.01°、q 9.50 kPa，2D/3D 以示意火箭显示 | 临时快照 `aeromon_flow_reentry_maxq.png/.json` |
+
+### 追加复测命令
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools\AeroMonitor\Test.ps1
+# 上升段 MAX Q 快照（2D/3D 气流）
+.\Tools\AeroMonitor\Start.cmd --file "Saved\AeroLab\Flight\flight-aero-20261227-224035-900.csv" --cursor maxq
+# 实机：默认 FLOW 视图，拖动 3D 旋转，Tab 切 TELEMETRY
+.\Scripts\Test\RunGame.ps1 -Scenario reentry
+.\Tools\AeroMonitor\Start.cmd --topmost
+```

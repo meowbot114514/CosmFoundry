@@ -66,6 +66,10 @@ public:
 
 	static FString CsvHeader();
 	static FString FormatCsvRow(const FCosmFlightAeroSample& Sample);
+	/** Geometry sidecar CSV (same stem + ".parts.csv"): one row per active aero part per vessel stage. */
+	static FString PartsCsvHeader();
+	static FString FormatPartRow(int32 VesselStage, const FVector& ComM, const FCosmAeroPart& Part, const FString& PartName);
+	static FString FormatPartsRows(const AVessel& Vessel, int32 VesselStage);
 	/** Fill a sample from the vessel's current state and latest aero result. */
 	static bool BuildSample(const AVessel& Vessel, FCosmFlightAeroSample& Out);
 	/** Reference area and diameter matching Aero Lab (non-wing max diameter else wing area). */
@@ -75,15 +79,19 @@ public:
 	bool Record(const AVessel& Vessel);
 	void Flush();
 	const FString& GetOutputPath() const { return OutputPath; }
+	const FString& GetPartsPath() const { return PartsPath; }
 	int64 GetRowsWritten() const { return RowsWritten; }
 
 private:
 	void OnStep(const FCosmSimulationStep& Step);
 	bool EnsureFile();
+	bool WriteGeometry(const AVessel& Vessel, int32 Stage);
 
 	FString OutputPath;
+	FString PartsPath;
 	FString Pending;
 	int64 RowsWritten = 0;
+	int32 GeometryVesselStage = INDEX_NONE;
 	double LastSampleEpoch = -1.0e9;
 	double LastFlushWall = 0.0;
 };
