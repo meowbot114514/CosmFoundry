@@ -47,6 +47,33 @@ namespace
 		return 1.0 - 0.45 * FMath::Clamp((Mach - 2.0) / 8.0, 0.0, 1.0);
 	}
 
+	/**
+	* Transonic hump of the body linear normal-force slope. Both HB-2 models on both
+	* balances measure CN_alpha ~5.4-5.5 per rad around M 0.88-0.90 against ~4.7-4.8
+	* outside the hump (Damljanovic et al. 2025, Tables 4-5). Narrow Gaussian fitted
+	* to those rows; ~1 away from M 0.8-1.0.
+	*/
+	double BodyNormalTransonicFactor(double Mach)
+	{
+		return 1.0 + 0.17 * FMath::Exp(-FMath::Square((Mach - 0.89) / 0.07));
+	}
+
+	/**
+	* Transonic aft shift of a lifting surface's centre of pressure, returned in metres
+	* (fraction of the part chord DimsM.Z, applied along local -Z). Fitted to AGARD-B
+	* Cm_alpha: the measured CP moves from 32.8% MAC at M 0.77 to 41.1% MAC at M 1.00
+	* and 41.0% at M 1.17; the shift peaks near M 1.08 (~0.088 chord) and vanishes
+	* outside the transonic range so subsonic and supersonic moments stay unchanged.
+	*/
+	double WingCpShiftM(const FCosmAeroPart& P, double Mach)
+	{
+		auto Ramp = [](double T) { T = FMath::Clamp(T, 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
+		// Compact window [0.55, 1.60] Mach keeps the subsonic and supersonic CP exactly
+		// unchanged (a Gaussian tail would leak a nanometre shift into low-speed moments).
+		const double Window = Ramp((Mach - 0.55) / 0.15) * Ramp((1.60 - Mach) / 0.15);
+		return 0.10 * P.DimsM.Z * FMath::Exp(-FMath::Square((Mach - 1.08) / 0.22)) * Window;
+	}
+
 	// Bounds support both axial drag-cube lookups and the six projected
 	// footprints used by the flight model.
 	struct FPartRegion
@@ -482,7 +509,7 @@ namespace
 				Slope = ConeNormalSlope(FMath::Atan2(0.5 * P.DimsM.X, P.DimsM.Z));
 			}
 			const double Section = Slope * Shoulder * P.AxialAreaM2 * D.Z * D.Z
-				* BodyNormalMachFactor(Mach);
+				* BodyNormalMachFactor(Mach) * BodyNormalTransonicFactor(Mach);
 			Force -= Across * (Q * (Section + SideArea * SideExposure * P.SideCd * MachCd * S));
 		}
 		return Force;
@@ -563,9 +590,16 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 			}
 			else
 			{
-				PartN = P.WingAreaM2 > 0.0
-					? WingForce(P, D, Q * P.Exposure(U), Speed / Sound, MachCd, R.InducedDragN)
-					: BodyForce(P, D, Q, Speed / Sound, MachCd);
+				if (P.WingAreaM2 > 0.0)
+				{
+					PartN = WingForce(P, D, Q * P.Exposure(U), Speed / Sound, MachCd, R.InducedDragN);
+					// Transonic CP shift of lifting surfaces along the chord (local -Z).
+					PointM -= P.Orientation.GetAxisZ() * WingCpShiftM(P, Speed / Sound);
+				}
+				else
+				{
+					PartN = BodyForce(P, D, Q, Speed / Sound, MachCd);
+				}
 			}
 			if (P.TopDiameterM > 0.)
 			{
