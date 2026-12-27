@@ -304,6 +304,13 @@ void UCosmRigidBodyCollisionSubsystem::ResolveCollisions(float DeltaSeconds)
 			{
 				continue;
 			}
+			// A launch-clamped stack is held rigid by its pad supports; a freshly
+			// detached stage resting directly below it must not shove the clamped
+			// parent awake and make the upper stage drop.
+			if (ShipA.IsLaunchClamped() || ShipB.IsLaunchClamped())
+			{
+				continue;
+			}
 			FBodyView BodyB = MakeVesselView(ShipB);
 			if (ResolvePair(BodyA, BodyB, Impulses, LastImpulse))
 			{

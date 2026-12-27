@@ -5361,16 +5361,19 @@ void UCosmVabSubsystem::FinishLaunch()
 		NewVessel->ApplyCraftDefinition(Definition);
 	}
 
-	// Park with an explicitly zero body-relative velocity. Using the body's
-	// absolute velocity here feeds the manual integrator a huge sideways
-	// velocity and makes the rocket slide on the pad.
+	// Park the vehicle on the pad with its lowest collider seated on the deck.
+	// The analytic contact clearance carries a 0.5 m solver margin; use the
+	// exact seat reach here so a compound rigid body never starts embedded.
+	const FVector PadUpUnit = PadUp.GetSafeNormal();
+	const FVector SeatRelPosM = RelPosM
+		+ PadUpUnit * NewVessel->GetGroundContactSeatReachM();
 	NewVessel->SetBodyRelativeState(
-		HomeBodyHandle, RelPosM, FVector::ZeroVector);
+		HomeBodyHandle, SeatRelPosM, FVector::ZeroVector);
 	NewVessel->AlignToLaunchPad(PadUp, PadForward);
-	NewVessel->SetActorLocation(PadLoc);
+	NewVessel->SetActorLocation(Origin->ToWorldCm(Info.UniPosM + SeatRelPosM));
 	NewVessel->SetActorRotation(
 		FRotationMatrix::MakeFromXZ(PadForward, PadUp).Rotator());
-	NewVessel->SetLaunchPadContact(Info.Handle, RelPosM.Size());
+	NewVessel->SetLaunchPadContact(Info.Handle, SeatRelPosM.Size());
 	NewVessel->SetLandedSleep(true);
 	if (bProgram) { Career->RecordLaunch(*NewVessel, Manifest); }
 	NewVessel->SetCameraWorldClamp(

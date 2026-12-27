@@ -642,7 +642,13 @@ double CosmVesselAssembler::ComputeLowestPartBottomM(
 double CosmVesselAssembler::ComputeGroundContactClearanceM(
 	const UVesselDefinition& Definition, int32 MinStage)
 {
-	return FMath::Max(-ComputeLowestPartBottomM(Definition, MinStage) + 0.5, 0.5);
+	// Distance from the vessel reference origin DOWN to the analytic contact
+	// plane (plus the 0.5 m solver safety margin). A surviving staged hull keeps
+	// the old stack origin below its active parts, so this offset is legitimately
+	// negative there; clamping it to +0.5 moved the collision geometry metres
+	// away from the visible parts and made Chaos handoff explode on contact.
+	const double LowestBottomM = ComputeLowestPartBottomM(Definition, MinStage);
+	return -LowestBottomM + 0.5;
 }
 
 TArray<FCosmDecouplerLink> CosmVesselAssembler::BuildDecouplerLinks(

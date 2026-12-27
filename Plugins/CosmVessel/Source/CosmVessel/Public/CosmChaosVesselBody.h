@@ -76,6 +76,8 @@ public:
 	const TArray<FCosmChaosShapeInfo>& GetShapeInfos() const { return ShapeInfos; }
 	double GetBuiltMassKg() const { return BuiltMassKg; }
 	FVector GetBuiltCenterOfMassLocalCm() const { return BuiltCenterOfMassLocalCm; }
+	/** Actual simulated Chaos body mass in kg (from the welded part shapes). */
+	double GetBodyMassKg() const;
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
