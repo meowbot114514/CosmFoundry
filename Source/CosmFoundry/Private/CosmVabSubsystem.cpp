@@ -1597,9 +1597,10 @@ FTransform UCosmVabSubsystem::MakeAttachTransform(
 			Dir = PT.TransformVectorNoScale(FVector(1.0, 0.0, 0.0));
 		}
 		Loc += Dir * (ParentRadius + ChildRadius);
-		// Keep the child's long axis aligned with the parent; only the
-		// radial yaw changes so fins point outward.
-		Rot = FRotator(PT.Rotator().Pitch, Dir.Rotation().Yaw, PT.Rotator().Roll);
+		// Wing geometry and SolveParts use +Y for span and +Z for chord.
+		Rot = Child.Category == EPartCategory::Wing
+			? FRotationMatrix::MakeFromZY(Up, Dir).Rotator()
+			: FRotator(PT.Rotator().Pitch, Dir.Rotation().Yaw, PT.Rotator().Roll);
 		break;
 	}
 	}
@@ -3258,8 +3259,13 @@ TArray<FTransform> UCosmVabSubsystem::MakeSymmetryTransforms(
 
 	const bool bMirrorX = SymmetryMode == ECosmVabSymmetryMode::MirrorX;
 	const bool bMirrorY = SymmetryMode == ECosmVabSymmetryMode::MirrorY;
-	AddUnique(MirrorTransformAroundParent(
-		Base, ParentTransform, bMirrorX, bMirrorY));
+	FTransform Mirrored = MirrorTransformAroundParent(Base, ParentTransform, bMirrorX, bMirrorY);
+	if (Side == ECosmVabAttach::Radial && Child.Category == EPartCategory::Wing)
+	{
+		// The generic mirror preserves X and Z, reversing the wing span.
+		Mirrored.SetRotation(Mirrored.GetRotation() * FQuat(FVector::UpVector, UE_DOUBLE_PI));
+	}
+	AddUnique(Mirrored);
 	return Transforms;
 }
 

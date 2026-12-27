@@ -37,7 +37,8 @@ namespace
 		else if (Id == TEXT("engine_forge")) { Slot0Material = TEXT("M_MB_Inconel718"); }
 		else if (Id == TEXT("nose_cone_l")) { Slot0Material = TEXT("M_MB_CeramicWhite"); }
 		else if (Id == TEXT("cfp-000002") || Id == TEXT("cfp-000004") || Id == TEXT("cfp-000005")
-			|| Id == TEXT("cfp-000048") || Id == TEXT("cfp-000049"))
+			|| Id == TEXT("cfp-000048") || Id == TEXT("cfp-000049")
+			|| Id == TEXT("fin_basic") || Id == TEXT("fin_avionics") || Id == TEXT("winglet") || Id == TEXT("fin_large"))
 		{
 			Slot0Material = TEXT("M_MB_AlLithium2195");
 		}

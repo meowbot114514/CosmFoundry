@@ -484,6 +484,12 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("World-space contact lands on the tank's local +X side"), First.X > 0
 				&& FMath::IsNearlyEqual(First.Y, TankCenter.Y, 0.01));
 			TestTrue(TEXT("Fins sit on opposite sides"), FVector(-First.X, First.Y, First.Z).Equals(Mirror, 0.01));
+			for (int32 I = 2; I < 4; ++I)
+			{
+				const FTransform& Fin = Vab->Parts[I].Transform;
+				TestTrue(TEXT("Mirrored roots face the tank"), Fin.GetUnitAxis(EAxis::Y).Equals(
+					(Fin.GetLocation() - TankCenter).GetSafeNormal(), 0.001));
+			}
 			TestTrue(TEXT("Mirroring preserves fin dimensions on a scaled tank"),
 				Vab->Parts[2].Transform.GetScale3D().Equals(Vab->Parts[3].Transform.GetScale3D(), 0.001));
 			Vab->SetSelectedIndex(0);
@@ -497,6 +503,12 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 			}
 			const FVector Base = Vab->Parts[0].Transform.GetLocation();
 			const FVector FirstOffset = Vab->Parts[4].Transform.GetLocation() - Base;
+			for (int32 I = 4; I < 7; ++I)
+			{
+				const FTransform& Fin = Vab->Parts[I].Transform;
+				TestTrue(TEXT("Radial roots face the tank"), Fin.GetUnitAxis(EAxis::Y).Equals(
+					(Fin.GetLocation() - Base).GetSafeNormal(), 0.001));
+			}
 			for (int32 I = 1; I < 3; ++I)
 			{
 				const FVector Expected = Base + FirstOffset.RotateAngleAxis(120.0 * I, FVector::UpVector);

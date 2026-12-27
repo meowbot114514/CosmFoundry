@@ -1,0 +1,35 @@
+{
+  "part_id": "winglet",
+  "size_m": [
+    0.12,
+    1.6,
+    1.8
+  ],
+  "area_m2": 1.5,
+  "root_m": 1.3,
+  "tip_m": 0.6695378151260503,
+  "exposed_span_m": 1.5232,
+  "statistics": {
+    "components": 68,
+    "vertices": 3416,
+    "triangles": 6112,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Carbon",
+      "MB.AlAnodized7075",
+      "MB.CeramicWhite",
+      "MB.Titanium6Al4V",
+      "MB.AmberAnodized",
+      "MB.SafetyRed",
+      "MB.Steel17-7"
+    ],
+    "min_z": -0.9,
+    "max_z": 0.9,
+    "max_radius_m": 0.801688,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}
