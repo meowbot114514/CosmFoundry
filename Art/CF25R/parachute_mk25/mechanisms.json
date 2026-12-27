@@ -1,0 +1,55 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "parachute_mk25.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "REC",
+    "variant": "MK25",
+    "state": "packed",
+    "restraint_tapes": 8,
+    "crown_lids": 2,
+    "features": [
+      "textile bays",
+      "retention buckles",
+      "pilot line well"
+    ]
+  },
+  "statistics": {
+    "components": 94,
+    "vertices": 7500,
+    "triangles": 14584,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite",
+      "MB.SafetyRed"
+    ],
+    "min_z": -0.6,
+    "max_z": 0.6,
+    "max_radius_m": 0.796,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "parachute_mk25",
+  "designation": "MB-X2-REC-PARACHUTE-MK25-A",
+  "status": "active",
+  "size_m": [
+    1.6,
+    1.6,
+    1.2
+  ],
+  "part_type": "REC",
+  "generator": "recovery",
+  "batch": "P3"
+}

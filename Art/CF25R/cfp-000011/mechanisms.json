@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000011.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "common-bulkhead cylindrical stage",
+    "barrel_code": "CORE 5",
+    "common_bulkhead_z_m": -0.5760000000000001,
+    "end_ring_inset_m": 0.45999999999999996,
+    "flange_studs_each": 32,
+    "welded_courses_each": 2,
+    "aft_stringers": 24,
+    "insulated_feed_azimuth_deg": [
+      35.0,
+      215.0
+    ],
+    "vent_azimuth_deg": -69,
+    "cable_tray_azimuth_deg": -32
+  },
+  "statistics": {
+    "components": 266,
+    "vertices": 10218,
+    "triangles": 18700,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.Titanium6Al4V",
+      "MB.Brass",
+      "MB.CryoInsulation",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -6.0,
+    "max_z": 6.0,
+    "max_radius_m": 2.5,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000011",
+  "designation": "MB-X5-TNK-TANK-CORE5-A",
+  "status": "reserved",
+  "size_m": [
+    5.0,
+    5.0,
+    12.0
+  ],
+  "part_type": "TNK",
+  "generator": "hulls",
+  "batch": "P4"
+}

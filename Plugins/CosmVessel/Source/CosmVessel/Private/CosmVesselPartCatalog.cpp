@@ -1,5 +1,6 @@
 #include "CosmVesselPartCatalog.h"
 
+#include "CosmRecovery.h"
 #include "CosmVesselTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/PackageName.h"
@@ -17,10 +18,10 @@ namespace
 	 * Visual.Material names its authored material, so it is mapped here.
 	 * Content/CF25 is also listed in DefaultGame.ini DirectoriesToAlwaysCook.
 	 */
-	void BindCF25Visual(UPartDefinition& Part)
+	void BindCF25Visual(UPartDefinition& Part, FName Id)
 	{
-		if (CVarCF25Parts.GetValueOnAnyThread() == 0) { return; }
-		const FName Id = Part.PartId;
+		if (CVarCF25Parts.GetValueOnAnyThread() == 0 || Id.IsNone()
+			|| Part.FairingRole != ECosmFairingPartRole::None) { return; }
 		auto BindMaterial = [&Part](const TCHAR* MatName)
 		{
 			const FString MatPackage = FString(TEXT("/Game/CF25/")) + MatName;
@@ -30,21 +31,15 @@ namespace
 					FSoftObjectPath(MatPackage + TEXT(".") + MatName));
 			}
 		};
-		const TCHAR* Slot0Material = nullptr;
-		if (Id == TEXT("pod_mk2")) { Slot0Material = TEXT("M_MB_CeramicWhite"); }
-		else if (Id == TEXT("tank_m")) { Slot0Material = TEXT("M_MB_AlLithium2195"); }
-		else if (Id == TEXT("decoupler_m")) { Slot0Material = TEXT("M_MB_AlLithium2195"); }
-		else if (Id == TEXT("engine_forge")) { Slot0Material = TEXT("M_MB_Inconel718"); }
-		else if (Id == TEXT("nose_cone_l")) { Slot0Material = TEXT("M_MB_CeramicWhite"); }
-		else if (Id == TEXT("cfp-000002") || Id == TEXT("cfp-000004") || Id == TEXT("cfp-000005")
-			|| Id == TEXT("cfp-000048") || Id == TEXT("cfp-000049")
-			|| Id == TEXT("adapter_s") || Id == TEXT("adapter") || Id == TEXT("adapter_l")
-			|| Id == TEXT("fin_basic") || Id == TEXT("fin_avionics") || Id == TEXT("winglet") || Id == TEXT("fin_large"))
+		// Fleet exports use the Al-Li mounting surface in slot zero. These
+		// four earlier assets have their own authored slot-zero conventions.
+		const TCHAR* Slot0Material = TEXT("M_MB_AlLithium2195");
+		if (Id == TEXT("pod_mk2") || Id == TEXT("nose_cone_l"))
 		{
-			Slot0Material = TEXT("M_MB_AlLithium2195");
+			Slot0Material = TEXT("M_MB_CeramicWhite");
 		}
+		else if (Id == TEXT("engine_forge")) { Slot0Material = TEXT("M_MB_Inconel718"); }
 		else if (Id == TEXT("cfp-000006")) { Slot0Material = TEXT("M_MB_Titanium6Al4V"); }
-		if (!Slot0Material) { return; }
 
 		const FString Name = TEXT("SM_") + Id.ToString().ToLower();
 		const FString Package = TEXT("/Game/CF25/") + Name;
@@ -552,6 +547,25 @@ namespace
 	}
 }
 
+void CosmPartCatalog::BindGeneratedVisual(UPartDefinition& Part, FName MeshId)
+{
+	BindCF25Visual(Part, MeshId);
+}
+
+void CosmPartCatalog::ConfigureThermalDefaults(UPartDefinition& Part)
+{
+	if (!Part.HasTank() && !Part.HasEngine() && !Part.bIsCommand) { return; }
+	// Keep an authored model intact, including zero coupling or a disabled heat source.
+	if (Part.CoreSpecificHeatJPerKgK != 0.0 || Part.CoreConductanceWPerK != 0.0
+		|| Part.InternalHeatW != 0.0 || Part.EngineHeatW != 0.0) { return; }
+	// Gameplay calibration. Scale the weak skin-to-core link with the footprint.
+	const double FootprintM2 = FMath::Max(1.0, Part.Physics.SizeM.X * Part.Physics.SizeM.Y);
+	Part.CoreSpecificHeatJPerKgK = Part.HasEngine() ? 500.0 : 900.0;
+	Part.CoreConductanceWPerK = FootprintM2 * (Part.HasEngine() ? 4.0 : 1.0);
+	Part.InternalHeatW = Part.bIsCommand ? 20.0 + 60.0 * Part.CrewCapacity : 0.0;
+	Part.EngineHeatW = Part.HasEngine() ? 0.02 * Part.Engine.MaxThrustN : 0.0;
+}
+
 const TArray<FName>& CosmPartCatalog::GetPartIds()
 {
 	static TArray<FName> Ids;
@@ -592,7 +606,6 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		else if (PartId == TEXT("adapter_l")) { Part->Physics.ConfigureFrustum(2.5); }
 		Part->Visual.Shape = Seed.Shape;
 		Part->Visual.MeshScaleM = Seed.DimsM;
-		BindCF25Visual(*Part);
 		Part->bConfigMigrated = true;
 		Part->Engine.MaxThrustN = Seed.ThrustN;
 		Part->Engine.IspSec = Seed.IspSec;
@@ -628,6 +641,7 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 		Part->CrashToleranceMps = Seed.bLeg
 			? FMath::Max(Seed.CrashToleranceMps, 15.0) : Seed.CrashToleranceMps;
 		Part->MaxTemperatureK = Seed.bHeatShield ? 2200.0 : (Seed.bParachute ? 900.0 : 1200.0);
+		ConfigureThermalDefaults(*Part);
 		// Actuators: stock engines gimbal their thrust vector, command parts
 		// carry a three-axis reaction wheel sized by dry mass.
 		if (Seed.Category == EPartCategory::Engine)
@@ -645,9 +659,10 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 			Part->ReactionWheelECPerSec = 0.002 * WheelScale;
 		}
 		ConfigureAntenna(Part, PartId);
-		if (PartId == TEXT("cfp-000048"))
+		BindCF25Visual(*Part, PartId);
+		if (PartId == TEXT("cfp-000048") || (Part->bLandingLeg && !Part->Visual.Mesh.IsNull()))
 		{
-			Part->Visual.PivotOffsetM = FVector(0.0, 0.0, -0.6);
+			Part->Visual.PivotOffsetM = FVector(0.0, 0.0, -CosmRecovery::LegStrokeM);
 		}
 		else if (PartId == TEXT("cfp-000049"))
 		{

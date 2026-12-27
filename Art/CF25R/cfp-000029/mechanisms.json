@@ -1,0 +1,52 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000029.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "SEP",
+    "variant": "CB6",
+    "state": "latched",
+    "separation_z_m": 0,
+    "joint_type": "split band",
+    "segments": 26,
+    "release_cassettes": 4,
+    "spring_pistons": 8
+  },
+  "statistics": {
+    "components": 326,
+    "vertices": 11802,
+    "triangles": 22104,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.SafetyRed"
+    ],
+    "min_z": -0.34,
+    "max_z": 0.34,
+    "max_radius_m": 2.985,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000029",
+  "designation": "MB-X6-SEP-CLAMPBAND-CB6-A",
+  "status": "reserved",
+  "size_m": [
+    6.0,
+    6.0,
+    0.68
+  ],
+  "part_type": "SEP",
+  "generator": "recovery",
+  "batch": "P4"
+}

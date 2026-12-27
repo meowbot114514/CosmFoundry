@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "tank_jumbo.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "common-bulkhead cylindrical stage",
+    "barrel_code": "J 15",
+    "common_bulkhead_z_m": -0.9750000000000001,
+    "end_ring_inset_m": 0.34499999999999975,
+    "flange_studs_each": 32,
+    "welded_courses_each": 4,
+    "aft_stringers": 20,
+    "insulated_feed_azimuth_deg": [
+      35.0,
+      215.0
+    ],
+    "vent_azimuth_deg": -69,
+    "cable_tray_azimuth_deg": -32
+  },
+  "statistics": {
+    "components": 271,
+    "vertices": 12020,
+    "triangles": 22616,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.Titanium6Al4V",
+      "MB.Brass",
+      "MB.CryoInsulation",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -7.5,
+    "max_z": 7.5,
+    "max_radius_m": 1.875,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "tank_jumbo",
+  "designation": "MB-X4-TNK-TANK-J15-A",
+  "status": "active",
+  "size_m": [
+    3.75,
+    3.75,
+    15.0
+  ],
+  "part_type": "TNK",
+  "generator": "hulls",
+  "batch": "P2"
+}

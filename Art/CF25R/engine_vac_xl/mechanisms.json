@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "engine_vac_xl.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C5",
+    "variant": "Void",
+    "chambers": 1,
+    "extension_node_prefix": "Extension ",
+    "extension_length_m": 1.566,
+    "extension_joint_z_m": -0.234,
+    "guide_count": 6,
+    "features": [
+      "short expander head",
+      "triangulated stays",
+      "slip joint",
+      "carbon-carbon extension",
+      "reinforced toe"
+    ]
+  },
+  "statistics": {
+    "components": 140,
+    "vertices": 11196,
+    "triangles": 21916,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CopperAlloy",
+      "MB.AmberAnodized",
+      "MB.CarbonCarbon"
+    ],
+    "min_z": -1.8,
+    "max_z": 1.8,
+    "max_radius_m": 1.8525,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "engine_vac_xl",
+  "designation": "MB-X4-ENG-ENGINE-VOID-A",
+  "status": "active",
+  "size_m": [
+    3.75,
+    3.75,
+    3.6
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P2"
+}

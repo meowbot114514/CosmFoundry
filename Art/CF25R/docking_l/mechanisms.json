@@ -1,0 +1,64 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "docking_l.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "sealed transfer port",
+    "pose": "latched",
+    "contact_axis": "+Z",
+    "contact_plane_z_m": 0.25,
+    "rear_register_radius_m": 1.075,
+    "contact_annuli_radii_m": [
+      [
+        0.62625,
+        0.7224999999999999
+      ],
+      [
+        0.775,
+        0.8587500000000001
+      ]
+    ],
+    "lead_in_guides": 6,
+    "hard_capture_hooks": 9,
+    "flange_studs": 36
+  },
+  "statistics": {
+    "components": 208,
+    "vertices": 9936,
+    "triangles": 18624,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Carbon",
+      "MB.AlAnodized7075",
+      "MB.Titanium6Al4V",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite",
+      "MB.Brass"
+    ],
+    "min_z": -0.25,
+    "max_z": 0.25,
+    "max_radius_m": 1.25,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "docking_l",
+  "designation": "MB-X3-DOCK-DOCKPORT-SENIOR-A",
+  "status": "active",
+  "size_m": [
+    2.5,
+    2.5,
+    0.5
+  ],
+  "part_type": "DOCK",
+  "generator": "equipment",
+  "batch": "P3"
+}

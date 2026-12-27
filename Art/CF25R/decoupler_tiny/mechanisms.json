@@ -1,0 +1,52 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "decoupler_tiny.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "SEP",
+    "variant": "TD06",
+    "state": "latched",
+    "separation_z_m": 0,
+    "joint_type": "split band",
+    "segments": 8,
+    "release_cassettes": 1,
+    "spring_pistons": 3
+  },
+  "statistics": {
+    "components": 110,
+    "vertices": 6332,
+    "triangles": 12180,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.SafetyRed"
+    ],
+    "min_z": -0.2,
+    "max_z": 0.2,
+    "max_radius_m": 0.311813,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "decoupler_tiny",
+  "designation": "MB-X1-SEP-DECOUPLER-TD06-A",
+  "status": "active",
+  "size_m": [
+    0.625,
+    0.625,
+    0.4
+  ],
+  "part_type": "SEP",
+  "generator": "recovery",
+  "batch": "P3"
+}

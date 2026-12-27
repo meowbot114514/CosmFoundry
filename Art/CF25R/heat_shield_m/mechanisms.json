@@ -1,0 +1,56 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "heat_shield_m.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "THR",
+    "variant": "HS25",
+    "hot_face": "-Z",
+    "tile_count": 42,
+    "tile_courses": 3,
+    "features": [
+      "blunt ablator",
+      "wear button",
+      "reinforced cold pan"
+    ]
+  },
+  "statistics": {
+    "components": 116,
+    "vertices": 7354,
+    "triangles": 14192,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.Ablator",
+      "MB.CeramicWhite",
+      "MB.CopperBraid",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.25,
+    "max_z": 0.25,
+    "max_radius_m": 1.245,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "heat_shield_m",
+  "designation": "MB-X3-THR-HEATSHIELD-HS25-A",
+  "status": "active",
+  "size_m": [
+    2.5,
+    2.5,
+    0.5
+  ],
+  "part_type": "THR",
+  "generator": "recovery",
+  "batch": "P3"
+}

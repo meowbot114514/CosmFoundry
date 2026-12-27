@@ -1,0 +1,55 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "radial_decoupler.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "SEP",
+    "variant": "STD",
+    "mount_face": "-X",
+    "state": "latched",
+    "features": [
+      "two thrust pads",
+      "central latch",
+      "four spring cassettes",
+      "shear links"
+    ]
+  },
+  "statistics": {
+    "components": 68,
+    "vertices": 4362,
+    "triangles": 8404,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Carbon",
+      "MB.AlAnodized7075",
+      "MB.AmberAnodized",
+      "MB.Steel17-7",
+      "MB.CopperBraid",
+      "MB.SafetyRed"
+    ],
+    "min_z": -0.6,
+    "max_z": 0.6,
+    "max_radius_m": 0.275587,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "radial_decoupler",
+  "designation": "MB-X0-SEP-RADIALDEC-STD-A",
+  "status": "active",
+  "size_m": [
+    0.4,
+    0.4,
+    1.2
+  ],
+  "part_type": "SEP",
+  "generator": "recovery",
+  "batch": "P3"
+}

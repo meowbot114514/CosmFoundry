@@ -260,7 +260,7 @@ void UCosmVesselSimulationSubsystem::UpdateOrbits(
 			const FVector StartPosM = Record.PositionM;
 			const FOrbitalElements StartElements = Record.Elements;
 			const FCosmBodyHandle StartBody = Record.Body;
-			if (!SolveRecord(Record, *Body, UniverseTimeSec) || !Record.ElectricalBus.IsInstalled()) { continue; }
+			if (!SolveRecord(Record, *Body, UniverseTimeSec, *Orbit) || !Record.ElectricalBus.IsInstalled()) { continue; }
 			// Sample the coast conic, not a straight tangent: a long step on a
 			// tangent leaves the orbit and can miss the planet's shadow entirely.
 			CosmSolarSettlement::Settle(Record.ElectricalBus,
@@ -286,7 +286,7 @@ void UCosmVesselSimulationSubsystem::UpdateOrbits(
 bool UCosmVesselSimulationSubsystem::SolveRecord(
 	FCosmVesselRecord& Record,
 	const FCosmBodyInfo& Body,
-	double UniverseTimeSec)
+	double UniverseTimeSec, const UCosmOrbitSubsystem& Orbit)
 {
 	CosmKepler::FOrbitalState State;
 	if (!CosmKepler::SolveState(
@@ -296,8 +296,14 @@ bool UCosmVesselSimulationSubsystem::SolveRecord(
 	}
 	if (Record.Definition && !Record.RuntimeState.Systems.ThermalParts.IsEmpty())
 	{
+		const FQuat Attitude = Record.RuntimeState.ActorRotation.Quaternion();
 		FCosmVesselThermal::Coast(Record.RuntimeState.Systems, *Record.Definition,
-			Record.RuntimeState.CurrentStage, UniverseTimeSec - Record.EpochSec);
+			Record.RuntimeState.CurrentStage, UniverseTimeSec - Record.EpochSec, Record.RuntimeState.StageFuelKg,
+			[&Orbit, &Record, &Attitude](double OffsetSec)
+			{
+				return FCosmThermalEnvironment::SampleOrbit(Orbit, Record.Body,
+					Record.Elements, Attitude, Record.EpochSec + OffsetSec);
+			});
 		Record.RuntimeState.HeatTempK = Record.RuntimeState.Systems.HullTemperatureK;
 		Record.RuntimeState.HeatFluxWm2 = 0.0;
 	}
@@ -565,7 +571,7 @@ AVessel* UCosmVesselSimulationSubsystem::ActivateRecord(FCosmVesselRecord& Recor
 	const UCosmOrbitSubsystem* Orbit = World->GetSubsystem<UCosmOrbitSubsystem>();
 	FCosmBodyInfo Parent;
 	if (!Time || !Orbit || !Orbit->GetBodyInfoAtTime(Record.Body, Time->GetUniverseTime(), Parent)
-		|| !SolveRecord(Record, Parent, Time->GetUniverseTime()))
+		|| !SolveRecord(Record, Parent, Time->GetUniverseTime(), *Orbit))
 	{
 		return nullptr;
 	}

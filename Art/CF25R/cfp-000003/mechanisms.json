@@ -1,0 +1,54 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000003.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "PAY",
+    "variant": "SP25",
+    "payload_nodes": 6,
+    "pusher_count": 6,
+    "features": [
+      "stepped carrier deck",
+      "shear cones",
+      "stud catchers",
+      "central conduit"
+    ]
+  },
+  "statistics": {
+    "components": 128,
+    "vertices": 8288,
+    "triangles": 16104,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.CopperBraid"
+    ],
+    "min_z": -0.26,
+    "max_z": 0.26,
+    "max_radius_m": 1.24375,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000003",
+  "designation": "MB-X3-PAY-SIXPOINT-SP25-A",
+  "status": "reserved",
+  "size_m": [
+    2.5,
+    2.5,
+    0.52
+  ],
+  "part_type": "PAY",
+  "generator": "recovery",
+  "batch": "P4"
+}

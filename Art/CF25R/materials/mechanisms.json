@@ -1,0 +1,56 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "materials.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "exposure sample drawer",
+    "mount_axis": "-X",
+    "exposure_axis": "+X",
+    "sample_matrix": [
+      4,
+      3
+    ],
+    "round_pucks": 4,
+    "flat_coupons": 8,
+    "shutter_pose": "parked"
+  },
+  "statistics": {
+    "components": 117,
+    "vertices": 3170,
+    "triangles": 5604,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.CeramicWhite",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.GoldMLI",
+      "MB.Carbon",
+      "MB.SapphireGlass"
+    ],
+    "min_z": -0.4,
+    "max_z": 0.4,
+    "max_radius_m": 0.698823,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "materials",
+  "designation": "MB-X0-SCI-SCIBAY-MAT-A",
+  "status": "active",
+  "size_m": [
+    1.0,
+    1.0,
+    0.8
+  ],
+  "part_type": "SCI",
+  "generator": "equipment",
+  "batch": "P3"
+}

@@ -1,0 +1,68 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "engine_mainsail.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C2",
+    "variant": "Mainsail",
+    "chambers": 2,
+    "shared_turbopump": true,
+    "tvc_actuators": 2,
+    "features": [
+      "open thrust bridge",
+      "common preburner",
+      "insulated fork",
+      "heat exchanger",
+      "jacketed bells"
+    ],
+    "bell_centers_m": [
+      [
+        0.63125,
+        -0.0
+      ],
+      [
+        -0.63125,
+        0.0
+      ]
+    ]
+  },
+  "statistics": {
+    "components": 171,
+    "vertices": 11610,
+    "triangles": 22648,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CopperAlloy",
+      "MB.AmberAnodized",
+      "MB.CarbonCarbon",
+      "MB.CryoInsulation"
+    ],
+    "min_z": -1.8,
+    "max_z": 1.8,
+    "max_radius_m": 1.24125,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "engine_mainsail",
+  "designation": "MB-X3-ENG-ENGINE-MAINSAIL-A",
+  "status": "active",
+  "size_m": [
+    2.5,
+    2.5,
+    3.6
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P1"
+}

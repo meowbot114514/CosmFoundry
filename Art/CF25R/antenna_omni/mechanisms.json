@@ -1,0 +1,51 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "antenna_omni.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "quadrifilar antenna",
+    "mount_axis": "-X",
+    "radiator_axis": "+Z",
+    "band": "UHF",
+    "radiators": 4,
+    "spreader_levels": 3,
+    "terminal_z_m": 0.45
+  },
+  "statistics": {
+    "components": 73,
+    "vertices": 4424,
+    "triangles": 8296,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite",
+      "MB.CopperBraid"
+    ],
+    "min_z": -0.45,
+    "max_z": 0.45,
+    "max_radius_m": 0.17424,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "antenna_omni",
+  "designation": "MB-X0-COM-ANTENNA-UHF-A",
+  "status": "active",
+  "size_m": [
+    0.25,
+    0.25,
+    0.9
+  ],
+  "part_type": "COM",
+  "generator": "equipment",
+  "batch": "P2"
+}

@@ -46,11 +46,26 @@ bool FCosmAeroLabStandaloneWindowTest::RunTest(const FString&)
 		return false;
 	}
 	bool bPod = false, bInstrument = false;
+	int32 WingCount = 0;
 	for (const FCosmVesselPartInstance& Inst : Craft->Parts)
 	{
 		if (Inst.Part && Inst.Part->CrewCapacity > 0) { bPod = true; }
 		if (Inst.Part && Inst.Part->PartId == FName(TEXT("antenna_omni"))) { bInstrument = true; }
+		if (Inst.Part && Inst.Part->PartId == TEXT("fin_basic"))
+		{
+			++WingCount;
+			const FVector Location = Inst.RelTransform.GetLocation();
+			const FVector Radial(Location.X, Location.Y, 0.);
+			TestTrue(TEXT("Default fin spans outward and seats on the 3.75 m tank"),
+				Inst.RelTransform.GetUnitAxis(EAxis::Y).Equals(Radial.GetSafeNormal(), 1.e-6)
+				&& FMath::IsNearlyEqual(Radial.Size() - Inst.Part->Physics.SizeM.Y * 50., 187.5, 1.e-4));
+		}
+		if (Inst.Part && Inst.Part->HasEngine())
+		{
+			TestTrue(TEXT("Bell points toward the pad"), Inst.RelTransform.GetUnitAxis(EAxis::Z).Equals(FVector::UpVector));
+		}
 	}
+	TestEqual(TEXT("Four radial stock fins"), WingCount, 4);
 	TestTrue(TEXT("Stock craft keeps the command pod and mounted instruments"), bPod && bInstrument);
 
 	FTunnel Tunnel;

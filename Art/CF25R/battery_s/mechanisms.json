@@ -1,0 +1,55 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "battery_s.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "modular battery rack",
+    "mount_axis": "-X",
+    "cassette_grid": [
+      1,
+      1
+    ],
+    "cell_sleeves_per_cassette": 4,
+    "thermal_loop": false,
+    "rated_ec": 400
+  },
+  "statistics": {
+    "components": 81,
+    "vertices": 3276,
+    "triangles": 5948,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.CopperBraid",
+      "MB.AmberAnodized",
+      "MB.SapphireGlass",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -0.15,
+    "max_z": 0.15,
+    "max_radius_m": 0.350755,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "battery_s",
+  "designation": "MB-X0-PWR-BATTERY-Z400-A",
+  "status": "active",
+  "size_m": [
+    0.5,
+    0.5,
+    0.3
+  ],
+  "part_type": "PWR",
+  "generator": "equipment",
+  "batch": "P2"
+}

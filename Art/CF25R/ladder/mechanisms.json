@@ -1,0 +1,51 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "ladder.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "stand-off EVA ladder",
+    "mount_axis": "-X",
+    "up_axis": "+Z",
+    "tread_count": 5,
+    "tread_pitch_m": 0.18,
+    "upper_grips": 2,
+    "wall_shoes": 4
+  },
+  "statistics": {
+    "components": 105,
+    "vertices": 4102,
+    "triangles": 7532,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Titanium6Al4V",
+      "MB.Steel17-7",
+      "MB.AlAnodized7075",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -0.5,
+    "max_z": 0.5,
+    "max_radius_m": 0.139433,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "ladder",
+  "designation": "MB-X0-CREW-LADDER-PEGASUS-A",
+  "status": "active",
+  "size_m": [
+    0.2,
+    0.2,
+    1.0
+  ],
+  "part_type": "CREW",
+  "generator": "equipment",
+  "batch": "P3"
+}

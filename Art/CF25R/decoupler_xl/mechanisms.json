@@ -1,0 +1,52 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "decoupler_xl.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "SEP",
+    "variant": "TD37",
+    "state": "latched",
+    "separation_z_m": 0,
+    "joint_type": "split band",
+    "segments": 18,
+    "release_cassettes": 2,
+    "spring_pistons": 6
+  },
+  "statistics": {
+    "components": 224,
+    "vertices": 9234,
+    "triangles": 17488,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.SafetyRed"
+    ],
+    "min_z": -0.5,
+    "max_z": 0.5,
+    "max_radius_m": 1.870875,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "decoupler_xl",
+  "designation": "MB-X4-SEP-DECOUPLER-TD37-A",
+  "status": "active",
+  "size_m": [
+    3.75,
+    3.75,
+    1.0
+  ],
+  "part_type": "SEP",
+  "generator": "recovery",
+  "batch": "P3"
+}

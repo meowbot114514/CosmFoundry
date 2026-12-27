@@ -1,0 +1,58 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "tank_m_short.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "common-bulkhead cylindrical stage",
+    "barrel_code": "M 3",
+    "common_bulkhead_z_m": -0.09,
+    "end_ring_inset_m": 0.22999999999999998,
+    "flange_studs_each": 24,
+    "welded_courses_each": 1,
+    "aft_stringers": 15,
+    "insulated_feed_azimuth_deg": [
+      35.0
+    ],
+    "vent_azimuth_deg": -69,
+    "cable_tray_azimuth_deg": -32
+  },
+  "statistics": {
+    "components": 185,
+    "vertices": 7764,
+    "triangles": 14388,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.Titanium6Al4V",
+      "MB.Brass",
+      "MB.CryoInsulation",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -1.5,
+    "max_z": 1.5,
+    "max_radius_m": 1.25,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "tank_m_short",
+  "designation": "MB-X3-TNK-TANK-M3-A",
+  "status": "active",
+  "size_m": [
+    2.5,
+    2.5,
+    3.0
+  ],
+  "part_type": "TNK",
+  "generator": "hulls",
+  "batch": "P2"
+}

@@ -17,6 +17,8 @@ struct COSMVESSEL_API FCosmPartHeat
 	UPROPERTY() FName PartId;
 	UPROPERTY() double TemperatureK = 300.0;
 	UPROPERTY() double AblatedKg = 0.0;
+	/** -1 marks a legacy save or a part without a core. */
+	UPROPERTY() double CoreTemperatureK = -1.0;
 };
 
 /** Stored once per hull. A -1 charge marks a legacy save with no electrical state. */

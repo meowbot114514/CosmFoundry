@@ -1,0 +1,56 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000008.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "GND",
+    "variant": "LC25",
+    "mount_face": "-X",
+    "state": "latched",
+    "features": [
+      "anchored sole",
+      "twin cheek jaws",
+      "hydraulic rams",
+      "limit switches"
+    ]
+  },
+  "statistics": {
+    "components": 82,
+    "vertices": 4090,
+    "triangles": 7788,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.Carbon",
+      "MB.CeramicWhite",
+      "MB.CopperBraid",
+      "MB.SafetyRed"
+    ],
+    "min_z": -0.9,
+    "max_z": 0.9,
+    "max_radius_m": 0.676568,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000008",
+  "designation": "MB-X3-GND-LAUNCHCLAMP-LC25-A",
+  "status": "reserved",
+  "size_m": [
+    1.1,
+    0.82,
+    1.8
+  ],
+  "part_type": "GND",
+  "generator": "recovery",
+  "batch": "P4"
+}

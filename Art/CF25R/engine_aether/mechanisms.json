@@ -1,0 +1,59 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "engine_aether.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C4",
+    "variant": "Aether",
+    "chambers": 1,
+    "boost_pumps": 2,
+    "main_pumps": 2,
+    "tvc_actuators": 2,
+    "features": [
+      "cryostat bellows",
+      "paired preburners",
+      "hot-gas bowl",
+      "orthogonal rams",
+      "fixed regenerative bell"
+    ]
+  },
+  "statistics": {
+    "components": 177,
+    "vertices": 12184,
+    "triangles": 23744,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CarbonCarbon",
+      "MB.CopperAlloy",
+      "MB.AmberAnodized",
+      "MB.CryoInsulation"
+    ],
+    "min_z": -1.7,
+    "max_z": 1.7,
+    "max_radius_m": 1.23375,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "engine_aether",
+  "designation": "MB-X3-ENG-ENGINE-AETHER-A",
+  "status": "active",
+  "size_m": [
+    2.5,
+    2.5,
+    3.4
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P2"
+}

@@ -3,6 +3,7 @@
 #include "CosmAtmosphere.h"
 #include "CosmRecovery.h"
 #include "CosmStructure.h"
+#include "CosmThermalEnvironment.h"
 #include "CosmVesselAero.h"
 #include "CosmVesselTypes.h"
 
@@ -57,6 +58,15 @@ void FCosmVesselThermal::Configure(const UVesselDefinition& Definition,
 	Shields.Reset();
 	ByDefinition.Init(INDEX_NONE, Definition.Parts.Num());
 	CapacityKg = CrossSectionM2 = 0.0;
+	StageThrustN = 0.0;
+	int32 ActiveStage = MAX_int32;
+	TMap<int32, double> TankCapacities;
+	for (const auto& P : Geometry)
+	{
+		const auto& Mount = Definition.Parts[P.DefinitionIndex];
+		ActiveStage = FMath::Min(ActiveStage, Mount.Stage);
+		if (Mount.Part->HasTank()) { TankCapacities.FindOrAdd(Mount.Stage) += Mount.Part->Tank.CapacityKg; }
+	}
 	for (const FCosmAeroPart& P : Geometry)
 	{
 		const auto& Mount = Definition.Parts[P.DefinitionIndex];
@@ -67,6 +77,18 @@ void FCosmVesselThermal::Configure(const UVesselDefinition& Definition,
 		N.DefinitionIndex = P.DefinitionIndex;
 		N.AreaM2 = FMath::Max(P.AxialAreaM2, 0.001);
 		N.CapacityJPerM2K = SkinCapacity(Part);
+		N.CoreCapacityJPerK = FMath::Max(0.0, Part.CoreSpecificHeatJPerKgK) * FMath::Max(0.0, P.DryMassKg);
+		N.CoreConductanceWPerK = FMath::Max(0.0, Part.CoreConductanceWPerK);
+		N.InternalHeatW = FMath::Max(0.0, Part.InternalHeatW);
+		if (Mount.Stage == ActiveStage && Part.HasEngine())
+		{
+			StageThrustN += Part.Engine.MaxThrustN;
+			N.EngineHeatW = FMath::Max(0.0, Part.EngineHeatW);
+		}
+		if (N.CoreCapacityJPerK > 0.0 && Part.HasTank())
+		{
+			N.FuelShare = Part.Tank.CapacityKg / TankCapacities.FindChecked(Mount.Stage);
+		}
 		N.LimitK = FMath::Max(1.0, Part.MaxTemperatureK);
 		N.Emissivity = FMath::Clamp(Part.Emissivity, 0.01, 1.0);
 		N.bChute = Part.bParachute;
@@ -89,8 +111,11 @@ void FCosmVesselThermal::Configure(const UVesselDefinition& Definition,
 		{
 			const auto& Old = Saved[Match ? *Match : I];
 			S.TemperatureK = Old.TemperatureK;
+			S.CoreTemperatureK = Old.CoreTemperatureK;
 			S.AblatedKg = N.bShield ? FMath::Clamp(Old.AblatedKg, 0.0, FMath::Max(0.0, P.DryMassKg)) : 0.0;
 		}
+		if (N.CoreCapacityJPerK <= 0.0) { S.CoreTemperatureK = -1.0; }
+		else if (S.CoreTemperatureK < 0.0) { S.CoreTemperatureK = S.TemperatureK; }
 	}
 	States = MoveTemp(Next);
 	if (Saved.IsEmpty() && LegacyLossKg > 0.0)
@@ -111,6 +136,7 @@ void FCosmVesselThermal::Summarize()
 	TotalLossKg = RemainingKg = HottestShieldK = CoveredM2 = 0.0;
 	CriticalIndex = INDEX_NONE;
 	CriticalPartId = NAME_None;
+	CriticalShieldProtection01 = 0.0;
 	CriticalK = 300.0;
 	LimitK = 1500.0;
 	bChuteTooHot = false;
@@ -125,6 +151,7 @@ void FCosmVesselThermal::Summarize()
 			Worst = Ratio;
 			CriticalIndex = N.DefinitionIndex;
 			CriticalPartId = S.PartId;
+			CriticalShieldProtection01 = N.ShieldProtection01;
 			CriticalK = S.TemperatureK;
 			LimitK = N.LimitK;
 		}
@@ -184,80 +211,119 @@ double FCosmVesselThermal::CoastK(double TemperatureK, double CapacityPerArea, d
 }
 
 void FCosmVesselThermal::Coast(FCosmVesselSystemsState& State, const UVesselDefinition& Definition,
-	int32 FirstStage, double ElapsedSec)
+	int32 FirstStage, double ElapsedSec, TConstArrayView<double> StageFuelKg,
+	const TFunction<FCosmThermalEnvironment(double)>& EnvironmentAtOffset)
 {
-	if (ElapsedSec <= 0.0 || State.ThermalParts.IsEmpty()) { return; }
-	double Worst = -1.0;
-	int32 Index = 0;
-	for (const auto& Mount : Definition.Parts)
+	if (!FMath::IsFinite(ElapsedSec) || ElapsedSec <= 0.0 || State.ThermalParts.IsEmpty()) { return; }
+	TArray<FCosmAeroPart> Geometry;
+	CosmVesselAero::BuildParts(Definition, FirstStage, Geometry);
+	const auto Graph = CosmStructure::BuildGraph(Definition, 5.0, FirstStage);
+	FCosmVesselThermal Model;
+	Model.Configure(Definition, Geometry, State.ThermalParts, State.HullTemperatureK, State.AblatedMassKg);
+	if (EnvironmentAtOffset)
 	{
-		if (!Mount.Part || Mount.Stage < FirstStage) { continue; }
-		if (!State.ThermalParts.IsValidIndex(Index)) { break; }
-		auto& S = State.ThermalParts[Index++];
-		S.TemperatureK = CoastK(S.TemperatureK, SkinCapacity(*Mount.Part),
-			FMath::Clamp(Mount.Part->Emissivity, 0.01, 1.0), ElapsedSec);
-		const double Ratio = S.TemperatureK / FMath::Max(1.0, Mount.Part->MaxTemperatureK);
-		if (Ratio > Worst) { Worst = Ratio; State.HullTemperatureK = S.TemperatureK; }
+		Model.AdvanceOrbit(Geometry, Graph, 0.0, ElapsedSec, StageFuelKg, EnvironmentAtOffset);
 	}
+	else { Model.StepFlow(Geometry, Graph, {}, {}, {}, ElapsedSec, StageFuelKg); }
+	State.HullTemperatureK = Model.CriticalK;
+	State.AblatedMassKg = Model.TotalLossKg;
+	State.ThermalParts = MoveTemp(Model.States);
 	State.ThermalFailureDelaySec = FMath::Max(0.0, State.ThermalFailureDelaySec - ElapsedSec);
+}
+
+void FCosmVesselThermal::AdvanceOrbit(const TArray<FCosmAeroPart>& Geometry, const CosmStructure::FCosmGraph& Graph,
+	double StartSec, double ElapsedSec, TConstArrayView<double> StageFuelKg,
+	TFunctionRef<FCosmThermalEnvironment(double)> EnvironmentAt)
+{
+	if (!FMath::IsFinite(ElapsedSec) || ElapsedSec <= 0.0 || Nodes.IsEmpty()) { return; }
+	const int32 Count = FMath::CeilToInt(FMath::Clamp(ElapsedSec / 10.0, 1.0, 4096.0));
+	const double Dt = ElapsedSec / Count;
+	for (int32 I = 0; I < Count; ++I)
+	{
+		StepFlow(Geometry, Graph, {}, {}, EnvironmentAt(StartSec + (I + 0.5) * Dt), Dt, StageFuelKg);
+	}
 }
 
 void FCosmVesselThermal::Step(const TArray<FCosmAeroPart>& Geometry, const CosmStructure::FCosmGraph& Graph,
 	const FCosmAirSample& Air, const FVector& AirRelativeLocalMps, double ElapsedSec)
 {
-	if (ElapsedSec <= 0.0 || Nodes.Num() != Geometry.Num()) { return; }
-	PeakFluxWm2 = 0.0;
-	const double SpeedMps = AirRelativeLocalMps.Size();
-	const double SqrtDensity = FMath::Sqrt(FMath::Max(Air.DensityKgM3, 0.0));
-	const double HeatScale = 1.83e-4 * SqrtDensity * SpeedMps * SpeedMps * SpeedMps;
-	const FVector Forward = HeatScale > 0.0 ? AirRelativeLocalMps.GetSafeNormal() : FVector::ZeroVector;
-	const bool bShadow = HeatScale > 0.0 && !Shields.IsEmpty();
+	FCosmAeroFlow Flow;
+	Flow.VelocityMps = AirRelativeLocalMps;
+	StepFlow(Geometry, Graph, Air, Flow, FCosmThermalEnvironment::FromAir(Air), ElapsedSec);
+}
 
-	// A stack typically has one disk. For tile-like shield arrays keep a
-	// frontmost disk per projected cell and check only adjacent cells.
-	const bool bGrid = bShadow && Shields.Num() > 12;
+void FCosmVesselThermal::StepFlow(const TArray<FCosmAeroPart>& Geometry, const CosmStructure::FCosmGraph& Graph,
+	const FCosmAirSample& Air, const FCosmAeroFlow& Flow, const FCosmThermalEnvironment& Environment,
+	double ElapsedSec, TConstArrayView<double> StageFuelKg)
+{
+	if (!FMath::IsFinite(ElapsedSec) || ElapsedSec <= 0.0 || Nodes.Num() != Geometry.Num()) { return; }
+	// Bound integration work on long parked intervals. Never drop connections at a warp threshold.
+	const int32 Count = FMath::CeilToInt(FMath::Clamp(ElapsedSec / 2.0, 1.0, 512.0));
+	for (int32 I = 0; I < Count; ++I)
+	{
+		Integrate(Geometry, Graph, Air, Flow, Environment, ElapsedSec / Count, StageFuelKg);
+	}
+	Summarize();
+}
+
+void FCosmVesselThermal::Integrate(const TArray<FCosmAeroPart>& Geometry, const CosmStructure::FCosmGraph& Graph,
+	const FCosmAirSample& Air, const FCosmAeroFlow& Flow, const FCosmThermalEnvironment& Environment,
+	double ElapsedSec, TConstArrayView<double> StageFuelKg)
+{
+	PeakFluxWm2 = 0.0;
+	const double SqrtDensity = FMath::Sqrt(FMath::Max(Air.DensityKgM3, 0.0));
+	const FVector Forward = Flow.VelocityMps.GetSafeNormal();
+	const bool bShadow = SqrtDensity > 0.0 && !Shields.IsEmpty();
+	const double EngineFraction = StageThrustN > 0.0 ? FMath::Clamp(Flow.ThrustN / StageThrustN, 0.0, 1.0) : 0.0;
+
+	// Use the projected grid only to narrow the search. A spent or offset
+	// front disk must not discard the intact layers in the same cell.
+	const bool bGrid = bShadow && Shields.Num() > 12 && !Forward.IsNearlyZero();
 	FVector U = FVector::ZeroVector, V = FVector::ZeroVector;
 	const double CellM = FMath::Max(0.05, 2.0 * FMath::Sqrt(CrossSectionM2 / UE_DOUBLE_PI));
 	auto Cell = [&](const FVector& P)
 	{
 		return FIntPoint(FMath::FloorToInt((P | U) / CellM), FMath::FloorToInt((P | V) / CellM));
 	};
-	TMap<FIntPoint, int32> Front;
+	TMap<FIntPoint, int32> Heads;
+	FBox ShieldBounds(ForceInit);
 	if (bGrid)
 	{
 		Forward.FindBestAxisVectors(U, V);
-		Front.Reserve(Shields.Num());
+		Heads.Reserve(Shields.Num());
 		for (int32 J : Shields)
 		{
-			const auto& Shield = Geometry[J];
-			if (FMath::Abs(Shield.Orientation.GetAxisZ() | Forward) < 1.e-6) { continue; }
-			const FIntPoint Key = Cell(Shield.RelPosM);
-			int32& Index = Front.FindOrAdd(Key, INDEX_NONE);
-			if (Index == INDEX_NONE || ((Shield.RelPosM - Geometry[Index].RelPosM) | Forward) > 0.0) { Index = J; }
+			ShieldBounds += Geometry[J].RelPosM;
+			int32& Head = Heads.FindOrAdd(Cell(Geometry[J].RelPosM), INDEX_NONE);
+			Nodes[J].NextInCell = Head;
+			Head = J;
 		}
 	}
 
-	// Symmetric contact energy. Accumulate deltas from the same starting
-	// temperatures before updating any node. Long rails coasts are radiative.
-	for (auto& Node : Nodes) { Node.DeltaK = 0.0; }
-	if (ElapsedSec <= 1.0)
+	// A single symmetric limiter keeps high-degree junctions stable even at
+	// extreme warp. Both ends of an edge exchange exactly the same joules.
+	for (auto& Node : Nodes) { Node.DeltaK = Node.JointRatePerSec = 0.0; }
+	double MaxRatePerSec = 0.0;
+	for (const auto& Joint : Graph.Joints)
 	{
-		for (const auto& Joint : Graph.Joints)
-		{
-			if (!ByDefinition.IsValidIndex(Joint.ParentIndex) || !ByDefinition.IsValidIndex(Joint.ChildIndex)) { continue; }
-			const int32 A = ByDefinition[Joint.ParentIndex], B = ByDefinition[Joint.ChildIndex];
-			if (A < 0 || B < 0) { continue; }
-			const FNode& NA = Nodes[A];
-			const FNode& NB = Nodes[B];
-			const double Conductance = FMath::Min(NA.AreaM2, NB.AreaM2) * (Joint.bBrace ? 0.4 : 3.0);
-			const double EnergyJ = Conductance * (States[B].TemperatureK - States[A].TemperatureK) * ElapsedSec;
-			Nodes[A].DeltaK += EnergyJ / (NA.AreaM2 * NA.CapacityJPerM2K);
-			Nodes[B].DeltaK -= EnergyJ / (NB.AreaM2 * NB.CapacityJPerM2K);
-		}
+		if (!ByDefinition.IsValidIndex(Joint.ParentIndex) || !ByDefinition.IsValidIndex(Joint.ChildIndex)) { continue; }
+		const int32 A = ByDefinition[Joint.ParentIndex], B = ByDefinition[Joint.ChildIndex];
+		if (A < 0 || B < 0) { continue; }
+		FNode& NA = Nodes[A];
+		FNode& NB = Nodes[B];
+		const double Conductance = FMath::Min(NA.AreaM2, NB.AreaM2) * (Joint.bBrace ? 0.4 : 3.0);
+		const double RateA = Conductance / (NA.AreaM2 * NA.CapacityJPerM2K);
+		const double RateB = Conductance / (NB.AreaM2 * NB.CapacityJPerM2K);
+		NA.JointRatePerSec += RateA;
+		NB.JointRatePerSec += RateB;
+		MaxRatePerSec = FMath::Max3(MaxRatePerSec, NA.JointRatePerSec, NB.JointRatePerSec);
+		const double DifferenceSecK = (States[B].TemperatureK - States[A].TemperatureK) * ElapsedSec;
+		NA.DeltaK += RateA * DifferenceSecK;
+		NB.DeltaK -= RateB * DifferenceSecK;
 	}
-
+	const double JointScale = 1.0 / FMath::Max(1.0, 2.0 * MaxRatePerSec * ElapsedSec);
 	const double AmbientK = FMath::Max(SpaceK, Air.TemperatureK);
-	const double Exchange = SqrtDensity * (10.0 + 0.012 * SpeedMps);
+	const double BackgroundK = FMath::Max(SpaceK, Environment.BackgroundK);
 	// Every shadow uses the same start-of-step coating, even if the shield
 	// precedes its protected parts in assembly order and burns through now.
 	TArray<TPair<int32, double>, TInlineAllocator<12>> Losses;
@@ -266,46 +332,83 @@ void FCosmVesselThermal::Step(const TArray<FCosmAeroPart>& Geometry, const CosmS
 		const auto& P = Geometry[I];
 		const FNode& N = Nodes[I];
 		auto& S = States[I];
-		const double T = FMath::Max(SpaceK, S.TemperatureK + N.DeltaK);
-		if (SqrtDensity == 0.0)
+		const FVector Velocity = SqrtDensity > 0.0 ? Flow.VelocityAtMps(P.RelPosM) : FVector::ZeroVector;
+		const double SpeedMps = Velocity.Size();
+		const FVector ULocal = SpeedMps > 1.e-6 ? Velocity / SpeedMps : FVector::ZeroVector;
+		const double HeatScale = 1.83e-4 * SqrtDensity * SpeedMps * SpeedMps * SpeedMps;
+		double T = FMath::Max(SpaceK, S.TemperatureK + N.DeltaK * JointScale);
+		const double InternalW = N.InternalHeatW + EngineFraction * N.EngineHeatW;
+		const double SkinJPerK = N.AreaM2 * N.CapacityJPerM2K;
+		if (N.CoreCapacityJPerK > 0.0)
 		{
-			S.TemperatureK = CoastK(T, N.CapacityJPerM2K, N.Emissivity, ElapsedSec);
+			// Propellant shares the core temperature. Fuel leaving a tank carries
+			// its sensible heat with it, so a draw alone does not change core K.
+			const double FuelKg = StageFuelKg.IsValidIndex(P.Stage)
+				? N.FuelShare * FMath::Max(0.0, StageFuelKg[P.Stage]) : 0.0;
+			const double CoreJPerK = N.CoreCapacityJPerK + 2000.0 * FuelKg;
+			const double CoreK = S.CoreTemperatureK + InternalW * ElapsedSec / CoreJPerK;
+			const double Gdt = N.CoreConductanceWPerK * ElapsedSec;
+			// Backward Euler for the two coupled nodes, conserving energy locally.
+			const double HeatJ = Gdt * (CoreK - T) / (1.0 + Gdt * (1.0 / SkinJPerK + 1.0 / CoreJPerK));
+			S.CoreTemperatureK = FMath::Clamp(CoreK - HeatJ / CoreJPerK, SpaceK, 3000.0);
+			T += HeatJ / SkinJPerK;
+		}
+		else { T += InternalW * ElapsedSec / SkinJPerK; }
+		// Grey, area-averaged skin: projected disk / sphere = 1/4.
+		const double SolarWm2 = 0.25 * N.Emissivity * Environment.SolarFluxWm2 * P.Exposure(Environment.ToSunLocal);
+		Nodes[I].ShieldProtection01 = 0.0;
+		if (SqrtDensity == 0.0 && SolarWm2 == 0.0 && BackgroundK == SpaceK)
+		{
+			S.TemperatureK = FMath::Min(3000.0, CoastK(T, N.CapacityJPerM2K, N.Emissivity, ElapsedSec));
 			continue;
 		}
-		const double Exposure = HeatScale > 0.0 ? P.Exposure(Forward) : 0.0;
+		const double Exposure = HeatScale > 0.0 ? P.Exposure(ULocal) : 0.0;
 		// Ordinary wake shielding still leaves some hot gas in the wake.
 		double Load = 0.15 + 0.85 * Exposure;
-		if (bShadow)
+		if (bShadow && !ULocal.IsNearlyZero())
 		{
 			double Cover = 0.0;
 			auto CheckDisk = [&](int32 J)
 			{
 				if (I == J) { return; }
-				const double Projection = Shadow(Geometry[J], P, Forward);
+				const double Projection = Shadow(Geometry[J], P, ULocal);
 				if (Projection <= 0.0) { return; }
 				const double Left = Nodes[J].AblatorKg - States[J].AblatedKg;
-				const double Protection = Nodes[J].AblatorKg > 0.0 && (Geometry[J].Orientation.GetAxisZ() | Forward) < 0.0
+				const double Protection = Nodes[J].AblatorKg > 0.0 && (Geometry[J].Orientation.GetAxisZ() | ULocal) < 0.0
 					? FMath::Clamp(Left / (0.20 * Nodes[J].AblatorKg), 0.0, 1.0) : 0.0;
 				Cover = FMath::Max(Cover, Projection * Protection);
 				// A stripped or backwards-mounted shield exposes its backing.
 				Load = FMath::Max(Load, Projection * (1.0 - Protection));
 			};
-			if (!bGrid)
+			bool bScanAll = !bGrid;
+			if (bGrid)
 			{
-				for (int32 J : Shields) { CheckDisk(J); }
-			}
-			else
-			{
-				const FIntPoint Mid = Cell(P.RelPosM);
-				for (int32 Y = -1; Y <= 1; ++Y)
+				// Rotation can tilt this part's ray across several cells. Enclose its
+				// projected path up to the farthest possible shield, plus one cell
+				// on each side (one cell spans the sum of any two disk radii).
+				const double ReachM = FMath::Max(0.0, ((ShieldBounds.GetCenter() - P.RelPosM) | ULocal)
+					+ (ShieldBounds.GetExtent() | ULocal.GetAbs()));
+				const FIntPoint Start = Cell(P.RelPosM);
+				const FIntPoint End = Cell(P.RelPosM + ReachM * ULocal);
+				const int32 MinX = FMath::Min(Start.X, End.X) - 1, MaxX = FMath::Max(Start.X, End.X) + 1;
+				const int32 MinY = FMath::Min(Start.Y, End.Y) - 1, MaxY = FMath::Max(Start.Y, End.Y) + 1;
+				bScanAll = int64(MaxX - MinX + 1) * (MaxY - MinY + 1) > Shields.Num();
+				for (int32 Y = MinY; !bScanAll && Y <= MaxY; ++Y)
 				{
-					for (int32 X = -1; X <= 1; ++X)
+					for (int32 X = MinX; X <= MaxX; ++X)
 					{
-						if (const int32* Disk = Front.Find(Mid + FIntPoint(X, Y))) { CheckDisk(*Disk); }
+						const int32* Head = Heads.Find(FIntPoint(X, Y));
+						if (!Head) { continue; }
+						for (int32 J = *Head; J != INDEX_NONE; J = Nodes[J].NextInCell) { CheckDisk(J); }
 					}
 				}
 			}
-			Load *= 1.0 - 0.97 * Cover;
+			if (bScanAll)
+			{
+				for (int32 J : Shields) { CheckDisk(J); }
+			}
+			Nodes[I].ShieldProtection01 = 0.97 * Cover;
+			Load *= 1.0 - Nodes[I].ShieldProtection01;
 		}
 		const double Incident = HeatScale * N.InvSqrtRadius * Load;
 		PeakFluxWm2 = FMath::Max(PeakFluxWm2, Incident);
@@ -314,19 +417,20 @@ void FCosmVesselThermal::Step(const TArray<FCosmAeroPart>& Geometry, const CosmS
 		{
 			// Heat reaching the coated (-Z) face above the pyrolysis onset
 			// consumes finite mass; spent enthalpy never also heats the skin.
-			const double Facing = FMath::Max(0.0, -(P.Orientation.GetAxisZ() | Forward));
+			const double Facing = FMath::Max(0.0, -(P.Orientation.GetAxisZ() | ULocal));
 			constexpr double EnthalpyJkg = 3.5e6;
 			const double Excess = FMath::Max(0.0, Incident * Facing - 95000.0);
 			const double LostKg = FMath::Min(N.AblatorKg - S.AblatedKg, Excess * ElapsedSec * N.AreaM2 / EnthalpyJkg);
 			if (LostKg > 0.0) { Losses.Emplace(I, LostKg); }
 			Absorbed -= LostKg * EnthalpyJkg / (N.AreaM2 * ElapsedSec);
 		}
-		// Factor T^4 - Ta^4, then integrate the local linearised sink implicitly.
-		// No equilibrium overshoot during a long parked interval.
-		const double Sink = Exchange + N.Emissivity * Sigma * (T + AmbientK) * (T*T + AmbientK*AmbientK);
-		const double DT = (Absorbed + Sink * (AmbientK - T)) / (N.CapacityJPerM2K / ElapsedSec + Sink);
+		// Air temperature controls convection only. Longwave sky and direct
+		// sunlight are separate inputs, including in the last trace of air.
+		const double Exchange = SqrtDensity * (10.0 + 0.012 * SpeedMps);
+		const double Radiation = N.Emissivity * Sigma * (T + BackgroundK) * (T*T + BackgroundK*BackgroundK);
+		const double NetWm2 = Absorbed + SolarWm2 + Exchange * (AmbientK - T) + Radiation * (BackgroundK - T);
+		const double DT = NetWm2 / (N.CapacityJPerM2K / ElapsedSec + Exchange + Radiation);
 		S.TemperatureK = FMath::Clamp(T + DT, SpaceK, 3000.0);
 	}
 	for (const auto& Loss : Losses) { States[Loss.Key].AblatedKg += Loss.Value; }
-	Summarize();
 }

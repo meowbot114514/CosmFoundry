@@ -1,0 +1,67 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "solar_s.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "hinged photovoltaic array",
+    "face_axis": "+Z",
+    "mount_axis": "-Z",
+    "bank_layout": [
+      1,
+      1
+    ],
+    "cells_per_bank": [
+      6,
+      6
+    ],
+    "cell_count": 36,
+    "hinge_axis": "X",
+    "pivot_centres_m": [
+      [
+        0.0,
+        0,
+        -0.0296
+      ]
+    ],
+    "pose": "deployed"
+  },
+  "statistics": {
+    "components": 93,
+    "vertices": 2848,
+    "triangles": 4972,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Carbon",
+      "MB.Steel17-7",
+      "MB.AlAnodized7075",
+      "MB.CeramicWhite",
+      "MB.SapphireGlass",
+      "MB.CopperBraid",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.05,
+    "max_z": 0.05,
+    "max_radius_m": 0.352621,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "solar_s",
+  "designation": "MB-X0-PWR-SOLAR-OX1-A",
+  "status": "active",
+  "size_m": [
+    0.5,
+    0.5,
+    0.1
+  ],
+  "part_type": "PWR",
+  "generator": "equipment",
+  "batch": "P1"
+}

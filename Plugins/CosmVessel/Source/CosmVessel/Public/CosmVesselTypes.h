@@ -475,6 +475,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Thermal", meta = (ClampMin = "0"))
 	double SkinCapacityJPerM2K = 0.0;
 
+	/** Effective core heat capacity per kilogram. Zero keeps the skin-only model. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Thermal", meta = (ClampMin = "0"))
+	double CoreSpecificHeatJPerKgK = 0.0;
+
+	/** Thermal conductance between the skin and core in W/K. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Thermal", meta = (ClampMin = "0"))
+	double CoreConductanceWPerK = 0.0;
+
+	/** Continuous internal heat generation in watts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Thermal", meta = (ClampMin = "0"))
+	double InternalHeatW = 0.0;
+
+	/** Additional waste heat at full thrust in watts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Thermal", meta = (ClampMin = "0"))
+	double EngineHeatW = 0.0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Thermal", meta = (ClampMin = "0.01", ClampMax = "1"))
 	double Emissivity = 0.82;
 

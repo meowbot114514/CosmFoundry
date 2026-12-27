@@ -39,16 +39,9 @@ bool FCosmCF25RModelsTest::RunTest(const FString& Parameters)
 	const int32 Previous = Switch->GetInt();
 	ON_SCOPE_EXIT { Switch->SetWithCurrentPriority(Previous); };
 
-	const FName Ids[] = {
-		FName(TEXT("pod_mk2")), FName(TEXT("tank_m")), FName(TEXT("decoupler_m")),
-		FName(TEXT("engine_forge")), FName(TEXT("nose_cone_l")), FName(TEXT("cfp-000002")),
-		FName(TEXT("cfp-000004")), FName(TEXT("cfp-000005")), FName(TEXT("cfp-000006")),
-		FName(TEXT("cfp-000048")), FName(TEXT("cfp-000049")),
-		FName(TEXT("adapter_s")), FName(TEXT("adapter")), FName(TEXT("adapter_l")),
-		FName(TEXT("fin_basic")), FName(TEXT("fin_avionics")), FName(TEXT("winglet")), FName(TEXT("fin_large"))
-	};
-
-	for (const FName Id : Ids)
+	int32 Authored = 0;
+	int32 Procedural = 0;
+	for (const FName Id : CosmPartCatalog::GetPartIds())
 	{
 		Switch->SetWithCurrentPriority(0);
 		const UPartDefinition* Plain = CosmPartCatalog::CreatePart(GetTransientPackage(), Id);
@@ -67,8 +60,18 @@ bool FCosmCF25RModelsTest::RunTest(const FString& Parameters)
 			Part->Physics.DryMassKg, Plain->Physics.DryMassKg);
 		TestEqual(*FString::Printf(TEXT("%s thrust is unchanged"), *Label),
 			Part->Engine.MaxThrustN, Plain->Engine.MaxThrustN);
-		TestTrue(*FString::Printf(TEXT("%s binds its imported static mesh"), *Label),
-			Part->Visual.Mesh.ToString().Contains(TEXT("/Game/CF25/SM_")));
+		TestTrue(*FString::Printf(TEXT("%s respects the off switch"), *Label), Plain->Visual.Mesh.IsNull());
+		if (Part->FairingRole != ECosmFairingPartRole::None)
+		{
+			++Procedural;
+			TestTrue(*FString::Printf(TEXT("%s stays procedural"), *Label), Part->Visual.Mesh.IsNull());
+			TestNotNull(*FString::Printf(TEXT("%s builds a kit mesh"), *Label), CosmVesselVisuals::GetPartBaseMesh(*Part));
+			continue;
+		}
+		++Authored;
+		const FString AssetName = TEXT("SM_") + Label.ToLower();
+		TestEqual(*FString::Printf(TEXT("%s binds its own mesh"), *Label),
+			Part->Visual.Mesh.ToString(), TEXT("/Game/CF25/") + AssetName + TEXT(".") + AssetName);
 		UStaticMesh* Mesh = Part->Visual.Mesh.LoadSynchronous();
 		if (!TestNotNull(*FString::Printf(TEXT("%s mesh asset"), *Label), Mesh))
 		{
@@ -114,6 +117,8 @@ bool FCosmCF25RModelsTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("%s renders as one authored mesh"), *Label),
 			Layers.Num() == 1 && Layers[0].Mesh == Mesh);
 	}
+	TestEqual(TEXT("Entire authored catalog"), Authored, 85);
+	TestEqual(TEXT("Three rings and six stackable sections"), Procedural, 9);
 
 	Switch->SetWithCurrentPriority(1);
 	const UPartDefinition* Leg = CosmPartCatalog::CreatePart(GetTransientPackage(), TEXT("cfp-000048"));

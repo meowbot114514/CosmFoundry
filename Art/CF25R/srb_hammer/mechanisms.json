@@ -1,0 +1,58 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "srb_hammer.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C6",
+    "variant": "Hammer",
+    "case_segments": 3,
+    "tvc_actuators": 2,
+    "features": [
+      "domed closures",
+      "igniter cap",
+      "skirt sockets",
+      "joint splices",
+      "flex bearing",
+      "lined nozzle"
+    ]
+  },
+  "statistics": {
+    "components": 163,
+    "vertices": 11728,
+    "triangles": 22912,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.CryoInsulation",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.AmberAnodized",
+      "MB.CarbonCarbon",
+      "MB.CopperAlloy"
+    ],
+    "min_z": -2.5,
+    "max_z": 2.5,
+    "max_radius_m": 0.617738,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "srb_hammer",
+  "designation": "MB-X2-SRB-SRB-HAMMER-A",
+  "status": "active",
+  "size_m": [
+    1.25,
+    1.25,
+    5.0
+  ],
+  "part_type": "SRB",
+  "generator": "propulsion",
+  "batch": "P2"
+}

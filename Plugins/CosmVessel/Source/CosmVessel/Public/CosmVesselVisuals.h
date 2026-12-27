@@ -78,7 +78,7 @@ namespace CosmVesselVisuals
 	/**
 	 * Build the visual layers for one placed part. Layer 0 is always the base
 	 * mesh (custom Visual.Mesh or stock primitive); subsequent layers are
-	 * procedural identity details and are only generated for primitive fallbacks.
+	 * fallback details, optional mounting hardware or legacy fairing sections.
 	 */
 	COSMVESSEL_API void ComposePartLayers(
 		const UPartDefinition& Part,

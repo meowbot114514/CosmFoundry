@@ -1,0 +1,60 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "pod_mk1.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "single-seat re-entry pod",
+    "crew": 1,
+    "window_azimuth_deg": [
+      -29,
+      29
+    ],
+    "hatch_azimuth_deg": [
+      95
+    ],
+    "hatch_state": "latched",
+    "ablator_apex_z_m": -0.85,
+    "separation_z_m": -0.5576,
+    "forward_guide_count": 3,
+    "integrated_rcs": false
+  },
+  "statistics": {
+    "components": 143,
+    "vertices": 6827,
+    "triangles": 12994,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.Ablator",
+      "MB.Titanium6Al4V",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.CeramicWhite",
+      "MB.SapphireGlass",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.85,
+    "max_z": 0.85,
+    "max_radius_m": 0.85,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "pod_mk1",
+  "designation": "MB-X2-CMD-POD-MK1-A",
+  "status": "active",
+  "size_m": [
+    1.7,
+    1.7,
+    1.7
+  ],
+  "part_type": "CMD",
+  "generator": "hulls",
+  "batch": "P2"
+}

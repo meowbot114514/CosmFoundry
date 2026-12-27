@@ -9,6 +9,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "CosmRecovery.h"
+#include "CosmThermalEnvironment.h"
 #include "CosmVesselActor.h"
 #include "CosmVesselPartCatalog.h"
 #include "CosmVesselTypes.h"
@@ -505,6 +506,170 @@ bool FCosmRecoveryVesselTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A craft without a canopy cannot deploy"), Bare->DeployParachutes());
 	TestEqual(TEXT("A plain pod has no landing gear"), Bare->GetActiveLegCount(), 0);
 	TestTrue(TEXT("A plain pod has no shield coverage"), FMath::IsNearlyZero(Bare->GetHeatShieldCoverage()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmCoreHeatStateTest, "CosmFoundry.Vessel.CoreHeatState", RecoveryTestFlags)
+bool FCosmCoreHeatStateTest::RunTest(const FString& Parameters)
+{
+	auto* Design = NewObject<UVesselDefinition>();
+	for (const TCHAR* Id : {TEXT("pod_mk1"), TEXT("tank_s_short"), TEXT("engine_spark"), TEXT("heat_shield_m")})
+	{
+		auto& Mount = Design->Parts.AddDefaulted_GetRef();
+		Mount.Links.InstanceId = FGuid::NewGuid();
+		Mount.Part = CosmPartCatalog::CreatePart(Design, FName(Id));
+		if (!TestNotNull(TEXT("Thermal catalogue part"), Mount.Part.Get())) { return false; }
+	}
+	TestTrue(TEXT("Command cabin has a continuous heat source"), Design->Parts[0].Part->InternalHeatW > 0.0);
+	TestTrue(TEXT("Tank exchanges heat without generating it"), Design->Parts[1].Part->CoreConductanceWPerK > 0.0
+		&& Design->Parts[1].Part->InternalHeatW == 0.0 && Design->Parts[1].Part->EngineHeatW == 0.0);
+	TestTrue(TEXT("Engine has a thrust-dependent heat source"), Design->Parts[2].Part->EngineHeatW > 0.0);
+
+	TArray<FCosmAeroPart> Geometry;
+	CosmVesselAero::BuildParts(*Design, 0, Geometry);
+	FCosmVesselThermal Heat;
+	Heat.Configure(*Design, Geometry, {}, 347.0);
+	if (!TestEqual(TEXT("All four thermal mounts"), Heat.Parts().Num(), 4)) { return false; }
+	for (int32 I = 0; I < 3; ++I)
+	{
+		TestEqual(TEXT("Hull-only saves seed cores from the hull"), Heat.Parts()[I].CoreTemperatureK, 347.0);
+	}
+	TestEqual(TEXT("Shield keeps the skin-only model"), Heat.Parts()[3].CoreTemperatureK, -1.0);
+	FCosmVesselSystemsState Saved;
+	Saved.ThermalParts = Heat.Parts();
+	Saved.ThermalParts[0].CoreTemperatureK = 312.0;
+	Saved.ThermalParts[1].TemperatureK = 246.0;
+	Saved.ThermalParts[1].CoreTemperatureK = -1.0;
+	Saved.ThermalParts.Swap(0, 1);
+	TestTrue(TEXT("Legacy core sentinel remains loadable"), Saved.IsValid());
+	Heat.Configure(*Design, Geometry, Saved.ThermalParts);
+	TestEqual(TEXT("Saved cabin core follows its mount GUID"), Heat.Parts()[0].CoreTemperatureK, 312.0);
+	TestEqual(TEXT("Legacy tank core starts at its own skin temperature"), Heat.Parts()[1].CoreTemperatureK, 246.0);
+	Saved.ThermalParts[0].CoreTemperatureK = -0.5;
+	TestFalse(TEXT("Other negative core temperatures rejected"), Saved.IsValid());
+	Saved.ThermalParts[0].CoreTemperatureK = 3001.0;
+	TestFalse(TEXT("Out-of-range core temperature rejected"), Saved.IsValid());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmCoreHeatInputTest, "CosmFoundry.Vessel.CoreHeatInput", RecoveryTestFlags)
+bool FCosmCoreHeatInputTest::RunTest(const FString& Parameters)
+{
+	// Insulate the cores so the exact one-second rise is input energy / heat capacity.
+	auto* Design = NewObject<UVesselDefinition>();
+	for (int32 I = 0; I < 4; ++I)
+	{
+		auto& Mount = Design->Parts.AddDefaulted_GetRef();
+		Mount.Links.InstanceId = FGuid::NewGuid();
+		Mount.RelTransform.SetTranslation(FVector(0, 0, 200.0 * I));
+		Mount.Stage = I == 3 ? 1 : 0;
+		Mount.Part = CosmPartCatalog::CreatePart(Design, I < 2 ? TEXT("tank_s_short") : TEXT("engine_spark"));
+		if (!TestNotNull(TEXT("Core heat fixture part"), Mount.Part.Get())) { return false; }
+		Mount.Part->CoreConductanceWPerK = 0.0;
+		if (I < 2)
+		{
+			Mount.Part->Physics.DryMassKg = 100.0;
+			Mount.Part->CoreSpecificHeatJPerKgK = 500.0;
+			Mount.Part->Tank.CapacityKg = I == 0 ? 200.0 : 600.0;
+			Mount.Part->InternalHeatW = 1000.0;
+		}
+	}
+	TArray<FCosmAeroPart> Geometry;
+	CosmVesselAero::BuildParts(*Design, 0, Geometry);
+	const auto Graph = CosmStructure::BuildGraph(*Design);
+	const auto& Engine = *Design->Parts[2].Part;
+	auto Run = [&](double Throttle, double FuelKg)
+	{
+		FCosmVesselThermal Heat;
+		Heat.Configure(*Design, Geometry, {});
+		FCosmAeroFlow Flow;
+		Flow.ThrustN = Throttle * Engine.Engine.MaxThrustN;
+		const TArray<double> FuelByStage{FuelKg, 0.0};
+		Heat.StepFlow(Geometry, Graph, {}, Flow, {}, 1.0, FuelByStage);
+		return Heat;
+	};
+	const auto Idle = Run(0.0, 0.0);
+	const auto Half = Run(0.5, 400.0);
+	const auto Full = Run(1.0, 400.0);
+	const double FullRiseK = Engine.EngineHeatW / (Engine.Physics.DryMassKg * Engine.CoreSpecificHeatJPerKgK);
+	TestEqual(TEXT("No engine heat at idle"), Idle.Parts()[2].CoreTemperatureK, 300.0, 1.e-8);
+	TestEqual(TEXT("Half thrust gives half waste heat"), Half.Parts()[2].CoreTemperatureK, 300.0 + 0.5 * FullRiseK, 1.e-8);
+	TestEqual(TEXT("Full thrust heats the active engine"), Full.Parts()[2].CoreTemperatureK, 300.0 + FullRiseK, 1.e-8);
+	TestEqual(TEXT("Unlit upper stage stays cold"), Full.Parts()[3].CoreTemperatureK, 300.0, 1.e-8);
+	TestEqual(TEXT("Empty tank uses dry capacity"), Idle.Parts()[0].CoreTemperatureK, 300.0 + 1000.0 / 50000.0, 1.e-8);
+	TestEqual(TEXT("Small tank receives 100 kg of fuel"), Half.Parts()[0].CoreTemperatureK,
+		300.0 + 1000.0 / (50000.0 + 2000.0 * 100.0), 1.e-8);
+	TestEqual(TEXT("Large tank receives 300 kg of fuel"), Half.Parts()[1].CoreTemperatureK,
+		300.0 + 1000.0 / (50000.0 + 2000.0 * 300.0), 1.e-8);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmDockedAblationTest, "CosmFoundry.Vessel.DockedAblation", RecoveryTestFlags)
+bool FCosmDockedAblationTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World)) { return false; }
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	auto MakeHull = [World](bool bShield) -> AVessel*
+	{
+		AVessel* Hull = World->SpawnActor<AVessel>();
+		if (!Hull) { return nullptr; }
+		Hull->RestorePersistentId(FGuid::NewGuid());
+		auto* Craft = NewObject<UVesselDefinition>(Hull);
+		auto Add = [Craft](FName Id, FVector OffsetM)
+		{
+			auto& Mount = Craft->Parts.AddDefaulted_GetRef();
+			Mount.Part = CosmPartCatalog::CreatePart(Craft, Id);
+			Mount.RelTransform = FTransform(FQuat::Identity, OffsetM * 100.0, Mount.Part->GetVisualScaleM());
+		};
+		Add(TEXT("docking_s"), FVector(0, 0, 1.0));
+		Add(TEXT("pod_mk1"), FVector::ZeroVector);
+		if (bShield) { Add(TEXT("heat_shield_m"), FVector(0.3, 0, -1.2)); }
+		Hull->ApplyCraftDefinition(Craft);
+		return Hull;
+	};
+	AVessel* Host = MakeHull(false);
+	AVessel* Guest = MakeHull(true);
+	if (!TestNotNull(TEXT("Host"), Host) || !TestNotNull(TEXT("Guest"), Guest)) { return false; }
+	const FCosmMassDistribution Standalone{Host->GetWetMassKg(), Host->GetCenterOfMassLocalM(), Host->GetInertiaTensorLocalKgM2()};
+	FCosmDockingJoint Joint;
+	Joint.HostId = Host->GetPersistentId();
+	Joint.GuestId = Guest->GetPersistentId();
+	Joint.HostPort = Joint.GuestPort = 0;
+	Joint.GuestRotationLocal = FQuat(FVector::ForwardVector, UE_DOUBLE_PI);
+	Joint.GuestOffsetLocalM = FVector(0, 0, 2.3);
+	if (!TestTrue(TEXT("Two facing ports latch"), Host->RestoreDockingJoint(*Guest, Joint))) { return false; }
+
+	const double InitialKg = Host->GetWetMassKg();
+	const auto InitialGuest = Guest->CaptureSystemsState();
+	auto CheckMoments = [&]()
+	{
+		auto Expected = Standalone;
+		const FQuat& Q = Joint.GuestRotationLocal;
+		Expected.Add(Guest->GetWetMassKg(), Joint.GuestOffsetLocalM + Q.RotateVector(Guest->GetCenterOfMassLocalM()),
+			Guest->GetInertiaTensorLocalKgM2().RotatedBy(Q));
+		TestEqual(TEXT("Guest ablator leaves the combined body once"), Host->GetWetMassKg(), InitialKg - Guest->GetAblatedMassKg(), 1.e-7);
+		TestEqual(TEXT("Manual mass follows ablation"), Host->ManualBodyState.MassKg, Expected.MassKg, 1.e-7);
+		TestTrue(TEXT("Host centre follows the guest shield"), Host->GetCenterOfMassLocalM().Equals(Expected.CenterM, 1.e-9));
+		const auto& I = Host->GetInertiaTensorLocalKgM2();
+		TestTrue(TEXT("Host inertia follows ablation"), I.GetDiagonal().Equals(Expected.InertiaKgM2.GetDiagonal(), 1.e-7));
+		TestEqual(TEXT("Off-axis shield changes the product of inertia"), I.XZ, Expected.InertiaKgM2.XZ, 1.e-7);
+	};
+
+	// Only the guest burns. No host engine, fuel transfer or redocking refreshes the cache.
+	FCosmAirSample Air;
+	Air.DensityKgM3 = 0.005;
+	Air.TemperatureK = 250.0;
+	Guest->AdvanceThermal(Air, FVector(0, 0, -4000), 0.1);
+	TestTrue(TEXT("Guest shield ablates in flight"), Guest->GetAblatedMassKg() > 0.0);
+	CheckMoments();
+	const double LostKg = Guest->GetAblatedMassKg();
+	Guest->ApplyAblation(5.e7, 2.0);
+	TestTrue(TEXT("Bench pulse consumes more material"), Guest->GetAblatedMassKg() > LostKg);
+	CheckMoments();
+	Guest->RestoreSystemsState(InitialGuest);
+	TestEqual(TEXT("Restoring the guest restores the shield"), Guest->GetAblatedMassKg(), 0.0);
+	CheckMoments();
 	return true;
 }
 

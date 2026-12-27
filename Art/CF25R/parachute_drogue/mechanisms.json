@@ -1,0 +1,54 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "parachute_drogue.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "REC",
+    "variant": "MK2R",
+    "state": "packed",
+    "restraint_tapes": 5,
+    "crown_lids": 1,
+    "features": [
+      "textile bays",
+      "retention buckles",
+      "pilot line well"
+    ]
+  },
+  "statistics": {
+    "components": 64,
+    "vertices": 6474,
+    "triangles": 12644,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.SafetyRed"
+    ],
+    "min_z": -0.4,
+    "max_z": 0.4,
+    "max_radius_m": 0.398,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "parachute_drogue",
+  "designation": "MB-X1-REC-PARACHUTE-MK2R-A",
+  "status": "active",
+  "size_m": [
+    0.8,
+    0.8,
+    0.8
+  ],
+  "part_type": "REC",
+  "generator": "recovery",
+  "batch": "P3"
+}

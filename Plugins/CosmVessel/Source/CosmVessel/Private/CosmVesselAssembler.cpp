@@ -80,6 +80,16 @@ namespace
 		Part->Physics.SizeM = Scale;
 		Part->Visual.Shape = Shape;
 		Part->Visual.MeshScaleM = Scale;
+		// Preserve the legacy save keys. The demo derives dimensions and
+		// mass locally, so only borrow the catalog mesh and its palette.
+		FName MeshId = Id;
+		if (Id == TEXT("upper_tank")) { MeshId = TEXT("tank_m"); }
+		else if (Id == TEXT("upper_engine")) { MeshId = TEXT("engine_terrier"); }
+		else if (Id == TEXT("command_pod")) { MeshId = TEXT("pod_mk1"); }
+		else if (Id == TEXT("booster_tank")) { MeshId = TEXT("tank_l"); }
+		else if (Id.ToString().StartsWith(TEXT("booster_engine_"))) { MeshId = TEXT("engine_reliant"); }
+		else if (Id.ToString().StartsWith(TEXT("fin_"))) { MeshId = TEXT("fin_basic"); }
+		CosmPartCatalog::BindGeneratedVisual(*Part, MeshId);
 		Part->bConfigMigrated = true;
 		Part->Engine.MaxThrustN = ThrustN;
 		Part->Engine.IspSec = IspSec;
@@ -87,6 +97,7 @@ namespace
 		Part->Physics.WingAreaM2 = WingAreaM2;
 		Part->Physics.LiftCoefficient = LiftCoefficient;
 		Part->bIsCommand = Category == EPartCategory::Command;
+		CosmPartCatalog::ConfigureThermalDefaults(*Part);
 		// Actuators mirror the stock catalog so this hull behaves like a
 		// VAB-built craft under strict authority: engines gimbal their thrust
 		// vector and the command pod carries a three-axis reaction wheel. The
@@ -108,9 +119,23 @@ namespace
 		FCosmVesselPartInstance& Instance = Definition->Parts.AddDefaulted_GetRef();
 		Instance.Part = Part;
 		Instance.Stage = Stage;
-		// Authoring is in meters; UE component transforms are centimeters.
-		Instance.RelTransform = FTransform(
-			Rotation, Position * 100.0, Scale);
+		// The legacy cone primitive has its apex at +Z, so those callers pass a
+		// 180 deg flip. An authored bell already points down. Aircraft run
+		// along +X; their callers rotated the long axis with a yaw.
+		FRotator Pose = Rotation;
+		FVector SeatM = Position;
+		if (!Part->Visual.Mesh.IsNull() && Category == EPartCategory::Engine
+			&& Shape == ECosmPartShape::Cone)
+		{
+			Pose = FRotator::ZeroRotator;
+		}
+		if (MeshId == TEXT("fin_basic"))
+		{
+			const FVector Radial = FVector(Position.X, Position.Y, 0.).GetSafeNormal();
+			Pose = FRotator(0., Radial.Rotation().Yaw - 90., 0.);
+			SeatM = Radial * (1.40 + Scale.Y * .5) + FVector::UpVector * Position.Z;
+		}
+		Instance.RelTransform = FTransform(Pose, SeatM * 100.0, Scale);
 		return Part;
 	}
 }
@@ -284,10 +309,10 @@ UVesselDefinition* CosmVesselAssembler::CreateDemoAircraft(UObject* Outer)
 		return nullptr;
 	}
 
-	// Forward is +X. Parts are primitive shapes until a content pass.
+	// Forward is +X. The demo uses the catalogue meshes when they exist.
 	AddPart(Definition, TEXT("fuselage"), EPartCategory::FuelTank,
 		ECosmPartShape::Cylinder, 0, FVector(0.0, 0.0, 0.0),
-		FVector(1.4, 1.4, 7.0), FRotator(0.0, 90.0, 0.0),
+		FVector(7.0, 1.4, 1.4), FRotator::ZeroRotator,
 		1800.0, 0.0, 300.0, 1200.0);
 	AddPart(Definition, TEXT("cockpit"), EPartCategory::Command,
 		ECosmPartShape::Sphere, 0, FVector(2.2, 0.0, 0.7),
@@ -311,11 +336,11 @@ UVesselDefinition* CosmVesselAssembler::CreateDemoAircraft(UObject* Outer)
 		80.0, 0.0, 300.0, 0.0, 3.6, 0.8);
 	AddPart(Definition, TEXT("jet_left"), EPartCategory::Engine,
 		ECosmPartShape::Cylinder, 0, FVector(-2.7, 1.6, 0.0),
-		FVector(0.8, 0.8, 2.0), FRotator(0.0, 90.0, 0.0),
+		FVector(2.0, 0.8, 0.8), FRotator::ZeroRotator,
 		250.0, 40000.0, 5000.0, 0.0);
 	AddPart(Definition, TEXT("jet_right"), EPartCategory::Engine,
 		ECosmPartShape::Cylinder, 0, FVector(-2.7, -1.6, 0.0),
-		FVector(0.8, 0.8, 2.0), FRotator(0.0, 90.0, 0.0),
+		FVector(2.0, 0.8, 0.8), FRotator::ZeroRotator,
 		250.0, 40000.0, 5000.0, 0.0);
 
 	return Definition;
@@ -337,7 +362,7 @@ UVesselDefinition* CosmVesselAssembler::CreateCatalogRocket(
 
 	auto AddCatalog = [Definition](
 		FName Id, int32 Stage, const FVector& PositionM,
-		const FRotator& Rotation = FRotator::ZeroRotator)
+		const FRotator& Rotation = FRotator::ZeroRotator, bool bAtWingRoot = false)
 	{
 		UPartDefinition* Part = CosmPartCatalog::CreatePart(Definition, Id);
 		if (!Part)
@@ -347,7 +372,10 @@ UVesselDefinition* CosmVesselAssembler::CreateCatalogRocket(
 		FCosmVesselPartInstance& Instance = Definition->Parts.AddDefaulted_GetRef();
 		Instance.Part = Part;
 		Instance.Stage = Stage;
-		Instance.RelTransform = FTransform(Rotation, PositionM * 100.0, Part->GetVisualScaleM());
+		const FVector CenterM = bAtWingRoot
+			? PositionM + Rotation.RotateVector(FVector::RightVector) * (Part->Physics.SizeM.Y * 0.5)
+			: PositionM;
+		Instance.RelTransform = FTransform(Rotation, CenterM * 100.0, Part->GetVisualScaleM());
 	};
 
 	const int32 Stages = FMath::Clamp(Config.StageCount, 1, 3);
@@ -409,6 +437,8 @@ UVesselDefinition* CosmVesselAssembler::CreateCatalogRocket(
 			}
 			CursorZ += DecouplerLengthM;
 		}
+		// Each upper engine needs its own axial bay, not the previous tank's volume.
+		if (Stage > 0) { CursorZ += Recipe.EngineLengthM; }
 		const double StageTankBottomZ = CursorZ;
 		if (Stage == 0)
 		{
@@ -425,7 +455,7 @@ UVesselDefinition* CosmVesselAssembler::CreateCatalogRocket(
 			CursorZ += Recipe.TankLengthM;
 		}
 
-		const double EngineCenterZ = StageTankBottomZ - Recipe.EngineLengthM * 0.5 + 0.02;
+		const double EngineCenterZ = StageTankBottomZ - Recipe.EngineLengthM * 0.5;
 		const int32 EngineCount = Stage == 0 ? CoreEngines : 1;
 		const double EngineOffsetR = FMath::Max(0.25, TankRadiusM * 0.42);
 		for (int32 EngineIndex = 0; EngineIndex < EngineCount; ++EngineIndex)
@@ -441,19 +471,20 @@ UVesselDefinition* CosmVesselAssembler::CreateCatalogRocket(
 				Offset.X = FMath::Cos(Angle) * EngineOffsetR;
 				Offset.Y = FMath::Sin(Angle) * EngineOffsetR;
 			}
-			AddCatalog(Recipe.EngineId, Stage, Offset, FRotator(180.0, 0.0, 0.0));
+			// All catalog bells are modelled with the nozzle at -Z.
+			AddCatalog(Recipe.EngineId, Stage, Offset);
 		}
 
 		if (Stage == 0)
 		{
-			const double FinRadiusM = Stage0RadiusM * 0.92;
+			// Same rule as VAB radial attachment: local +Y points outwards.
 			const double FinZ = Stage0TankBottomZ + FMath::Min(1.6, Recipe.TankLengthM * 0.25);
 			for (int32 Index = 0; Index < 4; ++Index)
 			{
-				const double Angle = UE_DOUBLE_PI * 0.5 * static_cast<double>(Index);
-				AddCatalog(TEXT("fin_basic"), 0,
-					FVector(FMath::Cos(Angle) * FinRadiusM, FMath::Sin(Angle) * FinRadiusM, FinZ),
-					FRotator(0.0, FMath::RadiansToDegrees(Angle), 0.0));
+				const FRotator Rotation(0.0, 90.0 * Index - 90.0, 0.0);
+				const FVector Outward = Rotation.RotateVector(FVector::RightVector);
+				const FVector Shoe = Outward * Stage0RadiusM + FVector::UpVector * FinZ;
+				AddCatalog(TEXT("fin_basic"), 0, Shoe, Rotation, true);
 			}
 		}
 	}

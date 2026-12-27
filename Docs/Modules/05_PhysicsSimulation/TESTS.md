@@ -4,6 +4,10 @@
 
 > 轨道数值在编辑器自动化中验证，飞行路径在游戏世界内验收。
 
+## 部件热网络
+
+编辑器运行 `CosmFoundry.Vessel.Thermal`、`CosmFoundry.Vessel.CoreHeat`、`CosmFoundry.Vessel.DockedAblation` 和 `CosmFoundry.Part.AeroThermalScale`。检查 600 秒真空滑行下 120 Hz、2 秒步、单次长步与乱序后台记录的温差小于 1 K，同时覆盖旋转、层顶背景、日照平衡、遮食、多层防护、对接质量和核心热容。重启读档按 [基线](../../../Tests/Stage0Baseline.md) 顺序运行 SaveSurfaceFlight 与 ResumeSurfaceFlight。
+
 ## 地形更换后的发射台接触
 
 运行 `./Scripts/Test/RunTests.cmd -Game -TestFilter CosmFoundry.Flight.Landing`。`PadStability` 从台面上方 4 cm 释放飞船，要求接触只触发一次、稳定后保留初次触地速度且漂移小于 1 cm。`RepeatImpact` 另行验证真正离地后再次碰撞可以触发新事件。

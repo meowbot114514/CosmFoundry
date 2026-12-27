@@ -1,0 +1,55 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000034.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "STR",
+    "variant": "IS6",
+    "longerons": 16,
+    "open_bays": 4,
+    "features": [
+      "thrust deck",
+      "inspection doors",
+      "push sleeves",
+      "cross braces"
+    ]
+  },
+  "statistics": {
+    "components": 213,
+    "vertices": 7704,
+    "triangles": 14504,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.CopperBraid",
+      "MB.CeramicWhite",
+      "MB.Carbon"
+    ],
+    "min_z": -1.39,
+    "max_z": 1.39,
+    "max_radius_m": 2.985,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000034",
+  "designation": "MB-X6-STR-INTERSTAGE-IS6-A",
+  "status": "reserved",
+  "size_m": [
+    6.0,
+    6.0,
+    2.78
+  ],
+  "part_type": "STR",
+  "generator": "recovery",
+  "batch": "P4"
+}

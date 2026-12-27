@@ -1,0 +1,178 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "cfp-000032.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "hollow aerodynamic nose",
+    "pose": "fixed",
+    "petals": 0,
+    "hinge_pairs": 0,
+    "retaining_ring_height_m": 0.5309999999999997,
+    "wall_thickness_m": 0.06,
+    "inner_hoops": 4,
+    "shoulder_z_m": -3.650445,
+    "haack_coefficient": 0.3333333333333333,
+    "access_doors": 4,
+    "seam_gap_rad": 0.0,
+    "outer_profile_r_z_m": [
+      [
+        2.811,
+        -4.605
+      ],
+      [
+        2.811,
+        -3.650445
+      ],
+      [
+        2.810627,
+        -3.610221
+      ],
+      [
+        2.807996,
+        -3.490287
+      ],
+      [
+        2.800771,
+        -3.29285
+      ],
+      [
+        2.786477,
+        -3.021539
+      ],
+      [
+        2.762495,
+        -2.681344
+      ],
+      [
+        2.726114,
+        -2.278519
+      ],
+      [
+        2.674647,
+        -1.820471
+      ],
+      [
+        2.60559,
+        -1.315623
+      ],
+      [
+        2.516809,
+        -0.773258
+      ],
+      [
+        2.406732,
+        -0.203347
+      ],
+      [
+        2.274524,
+        0.383629
+      ],
+      [
+        2.120235,
+        0.976878
+      ],
+      [
+        1.944899,
+        1.565491
+      ],
+      [
+        1.750596,
+        2.138646
+      ],
+      [
+        1.540465,
+        2.685804
+      ],
+      [
+        1.318676,
+        3.196904
+      ],
+      [
+        1.090374,
+        3.662547
+      ],
+      [
+        0.861615,
+        4.074174
+      ],
+      [
+        0.639323,
+        4.424213
+      ],
+      [
+        0.431351,
+        4.70623
+      ],
+      [
+        0.379451,
+        4.769233
+      ],
+      [
+        0.31758,
+        4.840112
+      ],
+      [
+        0.250826,
+        4.91099
+      ],
+      [
+        0.18119,
+        4.977931
+      ],
+      [
+        0.120771,
+        5.029121
+      ],
+      [
+        0.059578,
+        5.072436
+      ],
+      [
+        0.023301,
+        5.092125
+      ],
+      [
+        0.045,
+        5.1
+      ]
+    ]
+  },
+  "statistics": {
+    "components": 232,
+    "vertices": 13960,
+    "triangles": 26900,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.CeramicWhite",
+      "MB.Titanium6Al4V",
+      "MB.Brass",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -5.1,
+    "max_z": 5.1,
+    "max_radius_m": 3.0,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "cfp-000032",
+  "designation": "MB-X6-AER-NOSECONE-N6-A",
+  "status": "reserved",
+  "size_m": [
+    6.0,
+    6.0,
+    10.2
+  ],
+  "part_type": "AER",
+  "generator": "hulls",
+  "batch": "P4"
+}

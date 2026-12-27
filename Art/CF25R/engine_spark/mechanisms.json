@@ -1,0 +1,57 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "engine_spark.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "engine_class": "C1",
+    "variant": "Spark",
+    "chambers": 1,
+    "tvc_mounts": 2,
+    "features": [
+      "single spindle",
+      "gas generator and dump",
+      "starter bottle",
+      "igniter",
+      "ribbed cooling jacket"
+    ],
+    "hoops": 3
+  },
+  "statistics": {
+    "components": 105,
+    "vertices": 8610,
+    "triangles": 16888,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Inconel718",
+      "MB.CarbonCarbon",
+      "MB.CopperAlloy",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.4,
+    "max_z": 0.4,
+    "max_radius_m": 0.2961,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "engine_spark",
+  "designation": "MB-X2-ENG-ENGINE-SPARK-A",
+  "status": "active",
+  "size_m": [
+    0.6,
+    0.6,
+    0.8
+  ],
+  "part_type": "ENG",
+  "generator": "propulsion",
+  "batch": "P2"
+}

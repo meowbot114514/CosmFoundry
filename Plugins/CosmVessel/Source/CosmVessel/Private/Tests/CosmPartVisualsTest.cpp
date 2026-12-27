@@ -91,6 +91,13 @@ bool FCosmPartVisualComposerTest::RunTest(const FString& Parameters)
 		return Instance;
 	};
 
+	// Exercise the fallback on purpose; CF25R checks every imported mesh
+	// separately. New assets must not silently remove procedural coverage.
+	auto* MeshSwitch = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.Parts.CF25"));
+	if (!TestNotNull(TEXT("Fleet visual switch"), MeshSwitch)) { return false; }
+	const int32 OldSetting = MeshSwitch->GetInt();
+	ON_SCOPE_EXIT { MeshSwitch->SetWithCurrentPriority(OldSetting); };
+	MeshSwitch->SetWithCurrentPriority(0);
 	const TArray<FName>& Ids = CosmPartCatalog::GetPartIds();
 	TestTrue(TEXT("Catalog has part ids"), Ids.Num() > 0);
 	int32 DetailLayersTotal = 0;
@@ -148,20 +155,8 @@ bool FCosmPartVisualComposerTest::RunTest(const FString& Parameters)
 	CheckLayers(TEXT("parachute"), 2);       // base + pack band
 	CheckLayers(TEXT("solar_s"), 3);         // base + solar plate + spine
 	CheckLayers(TEXT("battery_s"), 2);       // base + status strip
-	// Imported fins include the tip stripe. Check the procedural fallback independently.
-	{
-		auto* Switch = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.Parts.CF25"));
-		if (!TestNotNull(TEXT("Fin mesh switch"), Switch)) { return false; }
-		const int32 Previous = Switch->GetInt();
-		ON_SCOPE_EXIT { Switch->SetWithCurrentPriority(Previous); };
-		CheckLayers(TEXT("fin_basic"), Previous ? 1 : 2);
-		Switch->SetWithCurrentPriority(0);
-		const auto* Primitive = CosmPartCatalog::CreatePart(Outer, TEXT("fin_basic"));
-		if (!TestNotNull(TEXT("Procedural fin"), Primitive)) { return false; }
-		TArray<CosmVesselVisuals::FLayer> Fallback;
-		Compose(*Primitive, Fallback);
-		TestEqual(TEXT("Procedural fin keeps its tip stripe"), Fallback.Num(), 2);
-	}
+	CheckLayers(TEXT("fin_basic"), 2);       // base + procedural tip stripe
+	MeshSwitch->SetWithCurrentPriority(OldSetting);
 
 	// Default catalog tint is replaced by a deterministic role palette.
 	UPartDefinition* Tank = CosmPartCatalog::CreatePart(Outer, TEXT("tank_l"));

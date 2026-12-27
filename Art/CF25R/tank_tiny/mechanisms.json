@@ -1,0 +1,58 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "tank_tiny.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "common-bulkhead cylindrical stage",
+    "barrel_code": "T100",
+    "common_bulkhead_z_m": -0.036,
+    "end_ring_inset_m": 0.057499999999999996,
+    "flange_studs_each": 12,
+    "welded_courses_each": 1,
+    "aft_stringers": 10,
+    "insulated_feed_azimuth_deg": [
+      35.0
+    ],
+    "vent_azimuth_deg": -69,
+    "cable_tray_azimuth_deg": -32
+  },
+  "statistics": {
+    "components": 140,
+    "vertices": 6930,
+    "triangles": 12872,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.Titanium6Al4V",
+      "MB.Brass",
+      "MB.CryoInsulation",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -0.6,
+    "max_z": 0.6,
+    "max_radius_m": 0.3125,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "tank_tiny",
+  "designation": "MB-X1-TNK-TANK-T100-A",
+  "status": "active",
+  "size_m": [
+    0.625,
+    0.625,
+    1.2
+  ],
+  "part_type": "TNK",
+  "generator": "hulls",
+  "batch": "P2"
+}

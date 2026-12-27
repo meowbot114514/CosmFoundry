@@ -4,6 +4,8 @@
 
 ## 1. 自动化
 
+运行 `CosmFoundry.Vessel.CoreHeatState` 与 `CosmFoundry.Vessel.CoreHeatInput`，验证部件默认参数、旧存档回退、实例重排、分级推力废热和各贮箱的燃料热容。
+
 | ID | 测试 | 覆盖 | 状态 |
 |---|---|---|---|
 | PART-A01 | `CosmFoundry.Part.Catalog` | 目录非空、已知油箱/引擎、类别/参数 | PASS |
@@ -17,7 +19,7 @@
 | PART-A09 | `CosmFoundry.Part.LargeVesselRelease` | 四级各 2,500 件，连续分离三次，核对母船保留模块、子船级号及剩油、分离速度，以及碎片批次中的位置、朝向、缩放和数量 | PASS（2026-12-10，Win64 Editor） |
 | PART-A10 | `CosmFoundry.Part.SurfaceRocketBatchStage` | 300 件地表火箭经 `StageRocket` 分级后，检查剩余 150 件的位置、上面级保留的 321 kg 推进剂、批次注册状态及可视部件的碰撞设置 | PASS（2026-12-10，Win64 Editor） |
 | PART-A11 | `CosmFoundry.Part.CF25` | CF25 四件（pod_mk2/decoupler_m/tank_m/engine_forge）网格绑定、物理不变、PBR 槽、VAB 拾取与 0.45 m 分离器装配高度 12.25 m | PASS（2026-12-25，Editor） |
-| PART-A12 | `CosmFoundry.Part.CF25R` | 11 件 CF25R 网格绑定、物理包络不变、槽 0 `M_MB_*`、单网格、ATL-1 腿（撞限 22 m/s、枢轴 -0.6 m）与四向 RCS 块（模型铭牌 4×220 N，游戏目录 3000 N/喷口） | PASS（2026-12-25，Editor） |
+| PART-A12 | `CosmFoundry.Part.CF25R` | 遍历全部 94 个目录 ID：85 件绑定 `/Game/CF25/SM_<id>` 且槽 0 材质一致，9 件整流罩保持程序化；关闭 `cosm.Parts.CF25` 时全部回退；ATL-1 腿（撞限 22 m/s、枢轴 −0.6 m）与四向 RCS 块（模型铭牌 4×220 N，游戏目录 3000 N/喷口） | PASS（2026-12-28，Editor） |
 | PART-A13 | `CosmFoundry.Vessel.CF25RQuadRcs` | 单块四向 35° 外倾喷口方向；四块 16 喷口 ±X/±Y/±Z 平衡平移与三轴力矩矩阵满秩（游戏目录 3000 N/喷口） | PASS（2026-12-25，Editor；数值 2026-12-26 更新） |
 | PART-A14 | `CosmFoundry.Flight.CF25RPathfinder` | VAB 载入 24 件整机、发射台静止、4 腿/16 喷口、分离后 13 件着陆级、六向 RCS 权限与 +Z 脉冲 | PASS（2026-12-25，Game） |
 | PART-A15 | `CosmFoundry.Flight.CF25RAscentToOrbit` | 整机自动上升入轨：Pe 145.1 km、e 0.0115、Stage 1 剩油 5,085 kg、maxQ 18.9 kPa | PASS（2026-12-25，Game） |

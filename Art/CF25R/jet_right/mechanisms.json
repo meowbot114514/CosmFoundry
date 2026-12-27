@@ -1,0 +1,48 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "jet_right.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "survey turbofan",
+    "side": -1,
+    "fan_blades": 16,
+    "exhaust": "-X"
+  },
+  "statistics": {
+    "components": 42,
+    "vertices": 3223,
+    "triangles": 6296,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.CeramicWhite",
+      "MB.Carbon",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.AmberAnodized",
+      "MB.HeatTintedInconel"
+    ],
+    "min_z": -0.4,
+    "max_z": 0.4,
+    "max_radius_m": 1.073157,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "jet_right",
+  "status": "auxiliary",
+  "size_m": [
+    2.0,
+    0.8,
+    0.8
+  ],
+  "part_type": "AUX",
+  "generator": "auxiliary",
+  "batch": "aux"
+}

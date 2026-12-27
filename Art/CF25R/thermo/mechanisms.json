@@ -1,0 +1,56 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "thermo.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "shielded thermistor head",
+    "mount_axis": "-X",
+    "instrument_axis": "+X",
+    "louvres": 7,
+    "sensor_centre_m": [
+      0.038400000000000004,
+      0.045000000000000005,
+      0.0
+    ],
+    "readout": "static graduated scale"
+  },
+  "statistics": {
+    "components": 58,
+    "vertices": 3544,
+    "triangles": 6612,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.SapphireGlass",
+      "MB.CeramicWhite",
+      "MB.AmberAnodized",
+      "MB.Titanium6Al4V",
+      "MB.CopperBraid"
+    ],
+    "min_z": -0.05,
+    "max_z": 0.05,
+    "max_radius_m": 0.140054,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "thermo",
+  "designation": "MB-X0-SCI-THERMO-STD-A",
+  "status": "active",
+  "size_m": [
+    0.2,
+    0.2,
+    0.1
+  ],
+  "part_type": "SCI",
+  "generator": "equipment",
+  "batch": "P3"
+}

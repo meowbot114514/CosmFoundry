@@ -1,0 +1,83 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "rcs_thruster.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "archetype": "six-way reaction control block",
+    "mount_axis": "-X",
+    "jet_axes": [
+      [
+        -1,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        -1,
+        0
+      ],
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        -1
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "port_count": 6,
+    "pilot_packs": 2,
+    "nozzle_exit_radius_m": 0.030798
+  },
+  "statistics": {
+    "components": 60,
+    "vertices": 5894,
+    "triangles": 11304,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.GoldMLI",
+      "MB.HeatTintedInconel",
+      "MB.Carbon",
+      "MB.AmberAnodized",
+      "MB.CeramicWhite"
+    ],
+    "min_z": -0.1,
+    "max_z": 0.1,
+    "max_radius_m": 0.187709,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "rcs_thruster",
+  "designation": "MB-X0-RCS-RCSBLOCK-STD-A",
+  "status": "active",
+  "size_m": [
+    0.3,
+    0.3,
+    0.2
+  ],
+  "part_type": "RCS",
+  "generator": "equipment",
+  "batch": "P3"
+}

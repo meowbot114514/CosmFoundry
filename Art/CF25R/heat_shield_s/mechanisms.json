@@ -1,0 +1,56 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "heat_shield_s.glb",
+  "axes": {
+    "up": "+Z"
+  },
+  "fbx_half_turn": false,
+  "geometry": {
+    "family": "THR",
+    "variant": "HS12",
+    "hot_face": "-Z",
+    "tile_count": 20,
+    "tile_courses": 2,
+    "features": [
+      "blunt ablator",
+      "wear button",
+      "reinforced cold pan"
+    ]
+  },
+  "statistics": {
+    "components": 81,
+    "vertices": 6552,
+    "triangles": 12740,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Steel17-7",
+      "MB.Carbon",
+      "MB.Ablator",
+      "MB.CeramicWhite",
+      "MB.CopperBraid",
+      "MB.AmberAnodized"
+    ],
+    "min_z": -0.2,
+    "max_z": 0.2,
+    "max_radius_m": 0.6225,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "part_id": "heat_shield_s",
+  "designation": "MB-X2-THR-HEATSHIELD-HS12-A",
+  "status": "active",
+  "size_m": [
+    1.25,
+    1.25,
+    0.4
+  ],
+  "part_type": "THR",
+  "generator": "recovery",
+  "batch": "P3"
+}
