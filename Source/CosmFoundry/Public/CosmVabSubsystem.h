@@ -22,6 +22,7 @@ class UInstancedStaticMeshComponent;
 class USceneComponent;
 class UVesselDefinition;
 class SWidget;
+namespace CosmAeroLab { struct FBaseline; }
 
 /** One selectable instance per part, batched by visible mesh and colour. */
 USTRUCT()
@@ -356,6 +357,7 @@ private:
 
 	TSharedPtr<SWidget> ScreenWidget;
 	TSharedPtr<SWidget> AeroLabWidget;
+	TSharedPtr<CosmAeroLab::FBaseline> AeroLabBaseline;
 	bool bDebugBeforeLab = false;
 
 	int32 SelectedIndex = INDEX_NONE;

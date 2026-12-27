@@ -19,6 +19,21 @@ namespace CosmAeroLab
 		double Cd = 0., Cl = 0., Cm = 0.;
 	};
 
+	struct FResponse
+	{
+		TArray<FVector2D> Alpha, Slip, Rate;
+		TArray<FQuat> Attitude;
+		TArray<FVector> Omega;
+		bool bStopped = false;
+	};
+
+	struct FBaseline
+	{
+		FString Label;
+		TArray<FVector2D> Drag, Lift, Pitch;
+		FResponse Response;
+	};
+
 	/** Static air-relative probe, body +Z forward. Geometry changes only at separation. */
 	struct FTunnel
 	{
@@ -39,9 +54,11 @@ namespace CosmAeroLab
 
 		// One tunnel per immutable VAB snapshot.
 		void Evaluate(const UVesselDefinition& Craft, const FCosmBodyInfo& Body, const FSettings& Input);
+		void ReadSample(const FResponse& Trace, int32 Index, const FSettings& Input);
+		FResponse Release(const UVesselDefinition& Craft, const FSettings& Input, int32 Hz = 120) const;
 		FString Csv(const FCosmBodyInfo& Body, const FSettings& Input) const;
 	};
 	/** Isolated stepped reference article, built from stock parts without touching VAB history. */
 	UVesselDefinition* MakeReducerStack();
-	TSharedRef<SWidget> Create(UCosmVabSubsystem& Vab, UVesselDefinition& Craft);
+	TSharedRef<SWidget> Create(UCosmVabSubsystem& Vab, UVesselDefinition& Craft, TSharedRef<FBaseline> Pin);
 }

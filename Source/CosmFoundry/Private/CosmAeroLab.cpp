@@ -1,4 +1,5 @@
 #include "CosmAeroLab.h"
+#include "CosmInertia.h"
 #include "CosmVesselTypes.h"
 #include "CosmVesselPartCatalog.h"
 
@@ -136,6 +137,88 @@ void FTunnel::Evaluate(const UVesselDefinition& Craft, const FCosmBodyInfo& Body
 			Lift.Emplace(A, C.Cl);
 			Pitch.Emplace(A, C.Cm);
 		}
+	}
+}
+
+// Fixed freestream, with the assembled wet body released from rest about its CM.
+// Integrate Euler's equation in body axes; Q maps body axes to the initial frame.
+FResponse FTunnel::Release(const UVesselDefinition& Craft, const FSettings& Input, int32 Hz) const
+{
+	FResponse Trace;
+	if (Result.DynamicPressurePa <= 0. || Parts.IsEmpty() || Mass <= 0. || Hz < 1) { return Trace; }
+	FCosmInertiaTensor Inertia;
+	for (const auto& P : Parts)
+	{
+		const auto* Part = Craft.Parts[P.DefinitionIndex].Part.Get();
+		const double Kg = P.DryMassKg + Part->Tank.CapacityKg * Input.Fuel * .01;
+		const auto& Physics = Part->Physics;
+		Inertia.Add(FCosmInertiaTensor::FromDiagonal(Physics.GetInertiaPerKgM2()*Kg).RotatedBy(P.Orientation));
+		Inertia.AddParallelAxis(Kg,P.RelPosM + P.Orientation.RotateVector(Physics.CenterOfMassM) - Center);
+	}
+	const auto Inv = Inertia.Inverse();
+	FCosmAeroFlow Flow;
+	Flow.CenterM = Center;
+	Flow.SoundSpeedMps = Air.SoundSpeedMps;
+	Flow.DensityKgM3 = Air.DensityKgM3;
+	if (Input.bLimit) { Flow.MaxForceN = FMath::Max(1.,Mass)*12.*9.80665; }
+	auto Accel = [&](const FQuat& Q, const FVector& Omega)
+	{
+		Flow.VelocityMps = Q.UnrotateVector(Direction)*Result.SpeedMps;
+		Flow.AngularRadPerSec = Omega;
+		const FVector Moment = CosmVesselAero::SolveParts(Parts, Flow).TorqueLocalNm;
+		return Inv.Multiply(Moment - FVector::CrossProduct(Omega,Inertia.Multiply(Omega)));
+	};
+	auto Advance = [](FQuat Q, const FVector& Omega, double Dt)
+	{
+		const double Speed = Omega.Size();
+		return Speed > 1.e-10 ? (Q*FQuat(Omega/Speed,Speed*Dt)).GetNormalized() : Q;
+	};
+	FQuat Q = FQuat::Identity;
+	FVector W = FVector::ZeroVector;
+	const double Dt = 1./Hz;
+	for (int32 I=0; I<=5*Hz; ++I)
+	{
+		const FVector U = Q.UnrotateVector(Direction);
+		const double A = FMath::RadiansToDegrees(FMath::Atan2(-(U | Normal),U.Z));
+		const double Prior = Trace.Alpha.IsEmpty() ? Input.Alpha : Trace.Alpha.Last().Y;
+		Trace.Alpha.Emplace(I*Dt,Prior+FMath::UnwindDegrees(A-Prior));
+		Trace.Attitude.Add(Q);
+		Trace.Omega.Add(W);
+		Trace.Slip.Emplace(I*Dt,FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(U | PitchAxis,-1.,1.))));
+		Trace.Rate.Emplace(I*Dt,FMath::RadiansToDegrees(W.Size()));
+		if (I == 5*Hz) { break; }
+		const FVector Half = W + Accel(Q,W)*(.5*Dt);
+		if (Half.ContainsNaN() || Half.Size()*Dt > .15) { Trace.bStopped = true; break; }
+		W += Accel(Advance(Q,W,.5*Dt),Half)*Dt;
+		if (W.ContainsNaN() || W.Size()*Dt > .15) { Trace.bStopped = true; break; }
+		Q = Advance(Q,Half,Dt);
+	}
+	return Trace;
+}
+
+// Called on a copy of the initial tunnel. Keep the original sweep and export intact.
+void FTunnel::ReadSample(const FResponse& Trace, int32 Index, const FSettings& Input)
+{
+	if (!Trace.Attitude.IsValidIndex(Index)) { return; }
+	Direction = Trace.Attitude[Index].UnrotateVector(Direction);
+	FCosmAeroFlow Flow;
+	Flow.CenterM = Center;
+	Flow.AngularRadPerSec = Trace.Omega[Index];
+	Flow.DensityKgM3 = Air.DensityKgM3;
+	Flow.SoundSpeedMps = Air.SoundSpeedMps;
+	Flow.VelocityMps = Direction * Result.SpeedMps;
+	if (Input.bLimit) { Flow.MaxForceN = FMath::Max(Mass,1.)*12.*9.80665; }
+	Result = CosmVesselAero::SolveParts(Parts,Flow,&Forces,&Points);
+	bLimited = (Result.DragForceLocalN + Result.LiftForceLocalN).Size() >= Flow.MaxForceN*.999999;
+	Order.Sort([this](int32 I,int32 J){ return Forces[I].SizeSquared()>Forces[J].SizeSquared(); });
+	const double QA = Result.DynamicPressurePa * Area;
+	if (QA > 0.)
+	{
+		const double A=FMath::DegreesToRadians(Trace.Alpha[Index].Y);
+		const FVector LiftAxis = Normal * FMath::Cos(A) + FVector::UpVector * FMath::Sin(A);
+		Coeff.Cd = Result.DragN / QA;
+		Coeff.Cl = (Result.LiftForceLocalN | LiftAxis) / QA;
+		Coeff.Cm = (Result.TorqueLocalNm | PitchAxis) / (QA * Diameter);
 	}
 }
 

@@ -6217,7 +6217,8 @@ bool UCosmVabSubsystem::OpenAeroLab()
 {
 	if (!bInVab || bLaunching || bFairingDesignerOpen || !PreviewDefinition || PreviewDefinition->Parts.IsEmpty()
 		|| !GEngine || !GEngine->GameViewport || !ScreenWidget || AeroLabWidget) { return false; }
-	AeroLabWidget = CosmAeroLab::Create(*this, *PreviewDefinition);
+	if (!AeroLabBaseline) { AeroLabBaseline = MakeShared<CosmAeroLab::FBaseline>(); }
+	AeroLabWidget = CosmAeroLab::Create(*this, *PreviewDefinition, AeroLabBaseline.ToSharedRef());
 	// Engine messages paint above Slate. Preserve the display preference and queued messages.
 	bDebugBeforeLab = GEngine->bEnableOnScreenDebugMessagesDisplay;
 	GEngine->bEnableOnScreenDebugMessagesDisplay = false;
@@ -6241,6 +6242,7 @@ void UCosmVabSubsystem::CloseAeroLab()
 void UCosmVabSubsystem::RemoveUI()
 {
 	CloseAeroLab();
+	AeroLabBaseline.Reset();
 	if (ScreenWidget.IsValid() && GEngine && GEngine->GameViewport)
 	{
 		GEngine->GameViewport->RemoveViewportWidgetContent(

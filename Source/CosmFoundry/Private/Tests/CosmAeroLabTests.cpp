@@ -46,6 +46,14 @@ bool FCosmAeroLabLoads::RunTest(const FString&)
 	TestEqual(TEXT("Air-relative q"), T.Result.DynamicPressurePa, .5*T.Air.DensityKgM3*FMath::Square(T.Air.SoundSpeedMps*S.Mach),1.e-5);
 	TestEqual(TEXT("AoA sweep"),T.Lift.Num(),61);
 	TestTrue(TEXT("Transonic sample"),T.Drag.ContainsByPredicate([](const auto& V){return FMath::IsNearlyEqual(V.X,1.05,1.e-6);}));
+	const auto Release = T.Release(*Craft,S);
+	const auto Fine = T.Release(*Craft,S,240);
+	if (!TestTrue(TEXT("Full five-second integration"),Release.Alpha.Num()==601 && Fine.Alpha.Num()==1201)) { return false; }
+	TestEqual(TEXT("Initial AoA"),Release.Alpha[0].Y,S.Alpha,1.e-6);
+	TestEqual(TEXT("Initial rate"),Release.Rate[0].Y,0.);
+	TestTrue(TEXT("Aft fin gives restoring response"),Release.Alpha[1].Y<S.Alpha && Release.Rate[1].Y>0.);
+	TestEqual(TEXT("Half-step convergence at 0.1 s"),Release.Alpha[12].Y,Fine.Alpha[24].Y,.25);
+	TestTrue(TEXT("No spurious side slip"),FMath::Abs(Release.Slip.Last().Y)<.001);
 	const auto C=T.Coeff;
 	S.Alpha *= -1.;
 	T.Evaluate(*Craft,Home,S);
@@ -75,6 +83,7 @@ bool FCosmAeroLabLoads::RunTest(const FString&)
 	TestTrue(TEXT("Stage discards fin"),T.Parts.Num()==1 && T.Parts[0].DefinitionIndex==1 && Craft->Parts.Num()==2);
 	S.AltitudeKm=101.;
 	T.Evaluate(*Craft,Home,S);
+	TestTrue(TEXT("No vacuum release"),T.Release(*Craft,S).Alpha.IsEmpty());
 	TestTrue(TEXT("Vacuum clears previous loads"), T.Drag.IsEmpty() && T.Forces.Num()==1 && T.Forces[0].IsZero() && T.Points.Num()==1);
 	return true;
 }
@@ -134,6 +143,20 @@ bool FCosmReducerPhysicsTest::RunTest(const FString&)
 			1.-FMath::Square(Spec.TopDiameterM/Spec.SizeM.X),1.e-6);
 		TestTrue(TEXT("Side pressure shifts towards wide end"),Tunnel.Points[I].Z<Aero.RelPosM.Z);
 	}
+	const auto Trace=Tunnel.Release(*Stack,Input);
+	if (!TestEqual(TEXT("Reducer run duration"),Trace.Alpha.Num(),601)) { return false; }
+	for (int I=1; I<Trace.Alpha.Num(); ++I)
+	{
+		if (FMath::Abs(Trace.Alpha[I].Y-Trace.Alpha[I-1].Y)>10.)
+		{
+			AddError(TEXT("Discontinuous pitch trace"));
+			return false;
+		}
+	}
+	auto Sample=Tunnel;
+	Sample.ReadSample(Trace,336,Input);
+	TestTrue(TEXT("Response changes relative flow"),!Sample.Direction.Equals(Tunnel.Direction,1.e-4));
+	TestTrue(TEXT("Sampled loads use current attitude"),!Sample.Result.TorqueLocalNm.Equals(Tunnel.Result.TorqueLocalNm,1.e-3));
 	for (int Stage=1; Stage<=3; ++Stage)
 	{
 		const double Before=Tunnel.Mass;
@@ -177,6 +200,13 @@ bool FCosmAdapterCompoundTest::RunTest(const FString&)
 
 static bool ClickLabButton(SWidget& Widget, FName Tag)
 {
+	if (Tag == TEXT("LabPlots") && Widget.GetTag()==Tag)
+	{
+		const FGeometry& Geo = Widget.GetCachedGeometry();
+		const FVector2D P = Geo.LocalToAbsolute(FVector2D(96.+284.*.56,560.));
+		const TSet<FKey> Pressed { EKeys::LeftMouseButton };
+		return Widget.OnMouseButtonDown(Geo,FPointerEvent(0,P,P,Pressed,EKeys::LeftMouseButton,0.f,FModifierKeysState())).IsEventHandled();
+	}
 	if (Widget.GetTag() == Tag && Widget.GetType() == TEXT("SButton"))
 	{
 		static_cast<SButton&>(Widget).SimulateClick();
@@ -220,12 +250,30 @@ bool FCosmAeroLabView::RunTest(const FString&)
 		auto* Vab = PC.GetWorld()->GetSubsystem<UCosmVabSubsystem>();
 		if (Frames++ == 0)
 		{
+			TestTrue(TEXT("Run VAB release"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabRelease")));
+			TestTrue(TEXT("Pin VAB curves"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabHold")));
+			TestTrue(TEXT("Pinned a full run"),!Vab->AeroLabBaseline->Drag.IsEmpty() && !Vab->AeroLabBaseline->Response.Alpha.IsEmpty());
 			TestTrue(TEXT("Select adapter article"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabAdapters")));
 			return false;
 		}
 		if (Frames < 6) { return false; }
-		TestTrue(TEXT("Export adapter run"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabExport")));
+		TestTrue(TEXT("3D preview"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabView")));
 		const FString Shot = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/AeroLabAdapters.png"));
+		FScreenshotRequest::RequestScreenshot(Shot,true,false);
+		return true;
+	});
+	Scenario->AddStep(TEXT("Render mesh and response"),[this,Frames=0](ACosmPlayerController& PC) mutable
+	{
+		if (FScreenshotRequest::IsScreenshotRequested()) { return false; }
+		auto* Vab=PC.GetWorld()->GetSubsystem<UCosmVabSubsystem>();
+		if (Frames++ == 0)
+		{
+			TestTrue(TEXT("Release adapter stack"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabRelease")));
+			TestTrue(TEXT("Export adapter run"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabExport")));
+		}
+		if (Frames==17) { TestTrue(TEXT("Scrub release at 2.8 s"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabPlots"))); }
+		if (Frames<28) { return false; }
+		const FString Shot=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/AeroLab3D.png"));
 		FScreenshotRequest::RequestScreenshot(Shot,true,false);
 		return true;
 	});
@@ -239,6 +287,8 @@ bool FCosmAeroLabView::RunTest(const FString&)
 		Vab->CloseAeroLab();
 		TestEqual(TEXT("Restore debug messages"),bool(GEngine->bEnableOnScreenDebugMessagesDisplay),bPriorMessages);
 		TestTrue(TEXT("Return to editor"),!Vab->IsAeroLabOpen() && Vab->IsInVab());
+		TestTrue(TEXT("Reopen with pinned baseline"),Vab->OpenAeroLab() && !Vab->AeroLabBaseline->Drag.IsEmpty());
+		Vab->CloseAeroLab();
 		Vab->NewEmptyCraft();
 		TestFalse(TEXT("Empty stack rejected"),Vab->OpenAeroLab());
 		Vab->ExitVab(false);
