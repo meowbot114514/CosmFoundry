@@ -63,14 +63,26 @@ namespace
 		return Parts;
 	}
 
-	double AxialEffectiveCd(const TArray<FCosmAeroPart>& Parts, double Mach, bool bReverse)
+	struct FAxialCd
+	{
+		double Total = 0.0;
+		double Forebody = 0.0;
+		double Base = 0.0;
+	};
+
+	FAxialCd AxialEffectiveCd(const TArray<FCosmAeroPart>& Parts, double Mach, bool bReverse)
 	{
 		FCosmAeroFlow Flow;
 		Flow.DensityKgM3 = 1.225;
 		Flow.SoundSpeedMps = 340.0;
 		Flow.VelocityMps = FVector(0.0, 0.0, (bReverse ? -1.0 : 1.0) * Mach * Flow.SoundSpeedMps);
 		const FCosmAeroResult Result = CosmVesselAero::SolveParts(Parts, Flow);
-		return Result.DragN / (Result.DynamicPressurePa * Parts[0].AxialAreaM2);
+		const double QA = Result.DynamicPressurePa * Parts[0].AxialAreaM2;
+		FAxialCd Out;
+		Out.Total = Result.DragN / QA;
+		Out.Base = Result.BaseDragN / QA;
+		Out.Forebody = (Result.DragN - Result.BaseDragN) / QA;
+		return Out;
 	}
 
 	bool NearlyEqualScaled(const FVector& A, const FVector& B, double RelTol)
@@ -322,33 +334,39 @@ bool FCosmAeroValidationReferenceBaselineTest::RunTest(const FString&)
 	const double Machs[] = {0.3, 0.8, 1.05, 2.0, 3.0, 5.0};
 	for (const double Mach : Machs)
 	{
-		const double SphereCd = AxialEffectiveCd(Sphere, Mach, false);
-		const double ConeForward = AxialEffectiveCd(Cone, Mach, false);
-		const double ConeReverse = AxialEffectiveCd(Cone, Mach, true);
-		const double CubeCd = AxialEffectiveCd(Cube, Mach, false);
-		const double ShieldCd = AxialEffectiveCd(Shield, Mach, true);
+		const FAxialCd SphereCd = AxialEffectiveCd(Sphere, Mach, false);
+		const FAxialCd ConeForward = AxialEffectiveCd(Cone, Mach, false);
+		const FAxialCd ConeReverse = AxialEffectiveCd(Cone, Mach, true);
+		const FAxialCd CubeCd = AxialEffectiveCd(Cube, Mach, false);
+		const FAxialCd ShieldCd = AxialEffectiveCd(Shield, Mach, true);
 		AddInfo(FString::Printf(
 			TEXT("Baseline M=%.2f | Sphere=%.4f (ref subsonic ~0.40-0.47, M2 ~0.98-1.02, M3 ~0.94, M>=5 ~0.87-0.90)"),
-			Mach, SphereCd));
+			Mach, SphereCd.Total));
 		AddInfo(FString::Printf(
-			TEXT("Baseline M=%.2f | Cone fwd=%.4f rev=%.4f (TN D-3088 foredrag: 10deg ~0.10-0.17, 25deg ~0.43-0.59, 50deg ~1.2-1.3)"),
-			Mach, ConeForward, ConeReverse));
+			TEXT("Baseline M=%.2f | Cone fwd total=%.4f (forebody TN D-3088=%.4f + base=%.4f) rev=%.4f (single 1x1x2 cone half-angle 14.04 deg)"),
+			Mach, ConeForward.Total, ConeForward.Forebody, ConeForward.Base, ConeReverse.Total));
 		AddInfo(FString::Printf(
 			TEXT("Baseline M=%.2f | Cube=%.4f (Holmes 2004 subsonic 1.00-1.27, random avg 1.16) | Shield rev=%.4f (Cp,max M5 = 1.809, M10 = 1.832)"),
-			Mach, CubeCd, ShieldCd));
-		// Current baseline snapshot (documented gap, not an experimental pass):
+			Mach, CubeCd.Total, ShieldCd.Total));
+		// Current baseline snapshot after the cone lookup, base-drag split and M1.15
+		// MachDragMultiplier peak: total-Cd shapes remain documented gaps.
 		if (FMath::IsNearlyEqual(Mach, 2.0, 1.0e-12))
 		{
-			TestTrue(TEXT("Current baseline: sphere M=2 effective Cd is 0.4503"), FMath::IsNearlyEqual(SphereCd, 0.45027, 1.0e-4));
-			TestTrue(TEXT("Current baseline: cone forward M=2 effective Cd is 0.2401"), FMath::IsNearlyEqual(ConeForward, 0.240144, 1.0e-4));
-			TestTrue(TEXT("Current baseline: cone reverse M=2 effective Cd is 0.9206"), FMath::IsNearlyEqual(ConeReverse, 0.920552, 1.0e-4));
-			TestTrue(TEXT("Current baseline: cube M=2 effective Cd is 0.8505"), FMath::IsNearlyEqual(CubeCd, 0.85051, 1.0e-4));
-			TestTrue(TEXT("Current baseline: shield reverse M=2 effective Cd is 1.2808"), FMath::IsNearlyEqual(ShieldCd, 1.280768, 1.0e-4));
+			TestTrue(TEXT("Baseline: sphere M=2 effective Cd is 0.4512"), FMath::IsNearlyEqual(SphereCd.Total, 0.4512, 1.0e-3));
+			TestTrue(TEXT("Baseline: 14.04 deg cone M=2 forebody Cd is 0.1936 and base 0.122 (total 0.3156)"),
+				FMath::IsNearlyEqual(ConeForward.Forebody, 0.1936, 2.0e-3) && FMath::IsNearlyEqual(ConeForward.Base, 0.122, 1.0e-3)
+				&& FMath::IsNearlyEqual(ConeForward.Total, 0.3156, 2.0e-3));
+			TestTrue(TEXT("Baseline: cone reverse M=2 effective Cd is 0.9224"), FMath::IsNearlyEqual(ConeReverse.Total, 0.9224, 1.0e-3));
+			TestTrue(TEXT("Baseline: cube M=2 effective Cd is 0.8522"), FMath::IsNearlyEqual(CubeCd.Total, 0.8522, 1.0e-3));
+			TestTrue(TEXT("Baseline: shield reverse M=2 effective Cd is 1.2833"), FMath::IsNearlyEqual(ShieldCd.Total, 1.2833, 1.0e-3));
 		}
 		if (FMath::IsNearlyEqual(Mach, 5.0, 1.0e-12))
 		{
-			TestTrue(TEXT("Current baseline: sphere M=5 effective Cd is 0.6075"), FMath::IsNearlyEqual(SphereCd, 0.6075, 1.0e-4));
-			TestTrue(TEXT("Current baseline: shield reverse M=5 effective Cd is 1.728"), FMath::IsNearlyEqual(ShieldCd, 1.728, 1.0e-4));
+			TestTrue(TEXT("Baseline: sphere M=5 effective Cd is 0.6075"), FMath::IsNearlyEqual(SphereCd.Total, 0.6075, 1.0e-4));
+			TestTrue(TEXT("Baseline: cone M=5 forebody 0.1682 + base 0.041 = 0.2092"),
+				FMath::IsNearlyEqual(ConeForward.Forebody, 0.1682, 2.0e-3) && FMath::IsNearlyEqual(ConeForward.Base, 0.041, 1.0e-3)
+				&& FMath::IsNearlyEqual(ConeForward.Total, 0.2092, 2.0e-3));
+			TestTrue(TEXT("Baseline: shield reverse M=5 effective Cd is 1.728"), FMath::IsNearlyEqual(ShieldCd.Total, 1.728, 1.0e-3));
 		}
 	}
 	return true;

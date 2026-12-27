@@ -4,12 +4,117 @@
 
 namespace
 {
-	/** Cd rise around transonic flow; simplified but recognisably KSP-like. */
+	/**
+	* Transonic axial-drag multiplier for total-Cd shapes (sphere, cube, shield shell,
+	* wing edge, cylinder faces). Peak moved from M 1.05 to 1.15 to follow HB-2/AGARD-B
+	* transonic drag peaks; the supersonic plateau (0.35 beyond M 5) is kept so the
+	* reference-shape baseline at M 2-5 stays comparable while shape tables remain the
+	* documented next step for sphere/cube/shield.
+	*/
 	double MachDragMultiplier(double Mach)
 	{
-		const double Peak = FMath::Exp(-FMath::Square((Mach - 1.05) / 0.35));
+		const double Peak = FMath::Exp(-FMath::Square((Mach - 1.15) / 0.35));
 		const double High = 0.35 * FMath::Clamp((Mach - 2.0) / 3.0, 0.0, 1.0);
 		return 1.0 + 0.95 * Peak + High;
+	}
+
+	/**
+	* Sharp-cone foredrag coefficient CDf = CDt - CDb (base drag removed), digitized
+	* from NASA TN D-3088 (Owens 1965) Fig. 13, d/D = 0, reference area pi*D^2/4.
+	* Includes wave drag and skin friction; the plotted curves are read with an
+	* estimated uncertainty of +/-0.02 (report quotes +/-0.01 for faired data).
+	* Mirrors Tools/AeroReferenceData/cone_foredrag_tn_d3088_fig13.csv.
+	*/
+	constexpr int32 ConeAngleCount = 8;
+	constexpr double ConeAnglesDeg[ConeAngleCount] = {10.0, 13.3, 15.0, 20.0, 25.0, 30.0, 40.0, 50.0};
+	struct FConeForedragRow
+	{
+		double Mach;
+		double Cd[ConeAngleCount];
+	};
+	const FConeForedragRow ConeForedragTable[] = {
+		{0.00, {0.018, 0.028, 0.036, 0.044, 0.070, 0.120, 0.180, 0.380}},
+		{0.40, {0.022, 0.035, 0.045, 0.055, 0.085, 0.148, 0.200, 0.400}},
+		{0.50, {0.028, 0.049, 0.059, 0.066, 0.117, 0.182, 0.258, 0.490}},
+		{0.60, {0.035, 0.062, 0.075, 0.100, 0.160, 0.230, 0.380, 0.520}},
+		{0.70, {0.050, 0.080, 0.105, 0.145, 0.215, 0.299, 0.430, 0.560}},
+		{0.80, {0.065, 0.100, 0.125, 0.185, 0.255, 0.340, 0.490, 0.610}},
+		{0.90, {0.090, 0.130, 0.160, 0.235, 0.310, 0.412, 0.560, 0.680}},
+		{1.00, {0.125, 0.170, 0.215, 0.320, 0.380, 0.524, 0.660, 0.750}},
+		{1.10, {0.155, 0.210, 0.285, 0.420, 0.480, 0.618, 0.750, 0.840}},
+		{1.20, {0.165, 0.228, 0.310, 0.455, 0.555, 0.678, 0.830, 0.915}},
+		{1.30, {0.160, 0.229, 0.284, 0.438, 0.587, 0.716, 0.900, 0.975}},
+		{1.40, {0.155, 0.226, 0.274, 0.412, 0.585, 0.732, 0.932, 1.015}},
+		{1.50, {0.150, 0.218, 0.263, 0.391, 0.575, 0.733, 0.951, 1.060}},
+		{1.60, {0.142, 0.208, 0.247, 0.372, 0.537, 0.724, 0.992, 1.100}},
+		{1.80, {0.132, 0.195, 0.228, 0.347, 0.508, 0.685, 1.018, 1.160}},
+		{2.00, {0.123, 0.178, 0.214, 0.330, 0.480, 0.652, 1.022, 1.195}},
+		{2.50, {0.114, 0.162, 0.197, 0.313, 0.434, 0.605, 0.984, 1.242}},
+		{3.00, {0.108, 0.153, 0.193, 0.300, 0.418, 0.583, 0.954, 1.262}},
+		{3.50, {0.103, 0.148, 0.191, 0.296, 0.408, 0.570, 0.933, 1.260}},
+		{4.00, {0.101, 0.150, 0.190, 0.292, 0.410, 0.561, 0.916, 1.252}},
+		{4.50, {0.101, 0.152, 0.189, 0.290, 0.410, 0.551, 0.901, 1.244}},
+		{5.00, {0.102, 0.153, 0.188, 0.288, 0.410, 0.542, 0.892, 1.238}},
+	};
+
+	double ConeForedragCd(double HalfAngleRad, double Mach)
+	{
+		const double AngleDeg = FMath::Clamp(FMath::RadiansToDegrees(HalfAngleRad), 10.0, 50.0);
+		const double M = FMath::Clamp(Mach, 0.0, 5.0);
+		const int32 NumRows = UE_ARRAY_COUNT(ConeForedragTable);
+		int32 Hi = 1;
+		while (Hi < NumRows && ConeForedragTable[Hi].Mach < M) { ++Hi; }
+		const FConeForedragRow* A = &ConeForedragTable[0];
+		const FConeForedragRow* B = &ConeForedragTable[NumRows - 1];
+		double TM = 0.0;
+		if (Hi < NumRows)
+		{
+			A = &ConeForedragTable[Hi - 1];
+			B = &ConeForedragTable[Hi];
+			const double Span = B->Mach - A->Mach;
+			TM = Span > 1.0e-9 ? FMath::Clamp((M - A->Mach) / Span, 0.0, 1.0) : 0.0;
+		}
+		auto AtRow = [AngleDeg](const FConeForedragRow& Row) -> double
+		{
+			int32 H = 1;
+			while (H < ConeAngleCount && ConeAnglesDeg[H] < AngleDeg) { ++H; }
+			if (H >= ConeAngleCount) { return Row.Cd[ConeAngleCount - 1]; }
+			const double Span = ConeAnglesDeg[H] - ConeAnglesDeg[H - 1];
+			const double T = Span > 1.0e-9 ? FMath::Clamp((AngleDeg - ConeAnglesDeg[H - 1]) / Span, 0.0, 1.0) : 0.0;
+			return FMath::Lerp(Row.Cd[H - 1], Row.Cd[H], T);
+		};
+		return FMath::Lerp(AtRow(*A), AtRow(*B), TM);
+	}
+
+	/**
+	* Wake base-pressure magnitude -Cpb(M) for an aft-facing open base.
+	* Transonic M 0.69-1.39: average of the 32 HB-2 wind-tunnel rows
+	* (Damljanovic et al. 2025, Tables 4-5, Cpb0). Supersonic M 1.5-10.1:
+	* AEDC-TDR-64-137 Fig. 15c CAb divided by base area ratio 2.56. The two sources
+	* disagree across M 1.39->1.5 (Cpb -0.28 vs -0.135); the table keeps each source
+	* in its own range with a linear bridge between M 1.39 and 1.5 and is documented
+	* in AERO_VALIDATION.md / AERO_REFERENCE_DATA.md.
+	*/
+	struct FBaseCpbRow { double Mach; double CpbAbs; };
+	const FBaseCpbRow BaseCpbTable[] = {
+		{0.00, 0.220}, {0.40, 0.220}, {0.70, 0.220}, {0.80, 0.220}, {0.90, 0.233},
+		{1.00, 0.293}, {1.10, 0.332}, {1.20, 0.326}, {1.30, 0.305}, {1.39, 0.284},
+		{1.50, 0.135}, {2.00, 0.122}, {3.00, 0.086}, {4.00, 0.062}, {5.00, 0.041},
+		{6.00, 0.027}, {7.00, 0.018}, {8.00, 0.010}, {10.10, 0.0023}, {12.00, 0.001},
+	};
+
+	double BasePressureCdAbs(double Mach)
+	{
+		const int32 NumRows = UE_ARRAY_COUNT(BaseCpbTable);
+		if (Mach <= BaseCpbTable[0].Mach) { return BaseCpbTable[0].CpbAbs; }
+		if (Mach >= BaseCpbTable[NumRows - 1].Mach) { return BaseCpbTable[NumRows - 1].CpbAbs; }
+		int32 Hi = 1;
+		while (Hi < NumRows && BaseCpbTable[Hi].Mach < Mach) { ++Hi; }
+		const FBaseCpbRow& A = BaseCpbTable[Hi - 1];
+		const FBaseCpbRow& B = BaseCpbTable[Hi];
+		const double Span = B.Mach - A.Mach;
+		const double T = Span > 1.0e-9 ? FMath::Clamp((Mach - A.Mach) / Span, 0.0, 1.0) : 0.0;
+		return FMath::Lerp(A.CpbAbs, B.CpbAbs, T);
 	}
 
 	/**
@@ -400,7 +505,9 @@ void CosmVesselAero::BuildParts(const UVesselDefinition& Definition, int32 MinSt
 			P.AxialCd = P.ReverseCd = P.SideCd = 0.45;
 			break;
 		case ECosmPartShape::Wing:
-			P.AxialCd = P.ReverseCd = 0.28; P.SideCd = 0.12;
+			// Thin-fin profile/edge drag calibrated with the AGARD-B zero-lift forebody
+			// table after the cone lookup and base-drag split (5% thick delta wing).
+			P.AxialCd = 0.12; P.ReverseCd = 0.12; P.SideCd = 0.12;
 			break;
 		case ECosmPartShape::Cube:
 			P.AxialCd = P.ReverseCd = P.SideCd = 0.85;
@@ -415,10 +522,13 @@ void CosmVesselAero::BuildParts(const UVesselDefinition& Definition, int32 MinSt
 			P.SideAreaXM2 = P.SideAreaYM2 = .5*(P.DimsM.X + P.TopDiameterM)*P.DimsM.Z;
 		}
 		P.bHeatShield = Part->bHeatShield;
+		P.BaseDragScale = (Shape == ECosmPartShape::Sphere || Shape == ECosmPartShape::Cube
+			|| Shape == ECosmPartShape::Wing) ? 0.0 : 1.0;
 		if (P.bHeatShield) { P.ReverseCd = 1.28; } // local -Z is the ablative face
 		if (Part->HasEngine()) { P.AxialCd = P.ReverseCd = 0.84; }
 		// The catalogue's default 0.30 leaves the shape calibration intact.
 		const double ProfileScale = FMath::Max(0.0, Part->Physics.DragCoefficient) / 0.30;
+		P.DragScale = ProfileScale;
 		P.AxialCd *= ProfileScale;
 		P.ReverseCd *= ProfileScale;
 		P.SideCd *= ProfileScale;
@@ -473,14 +583,52 @@ namespace
 		return Force;
 	}
 
-	FVector BodyForce(const FCosmAeroPart& P, const FVector& D, double Q, double Mach, double MachCd)
+	FVector BodyForce(const FCosmAeroPart& P, const FVector& D, double Q, double Mach, double MachCd,
+		double& OutBaseDragN)
 	{
 		// Axial exposure is independent of the visible flank. A stacked tank
 		// still produces cross-flow drag when the nose hides its forward face.
 		const double Axial = P.Exposure(P.Orientation.GetAxisZ() * (D.Z >= 0.0 ? 1.0 : -1.0));
 		const double AxialCd = D.Z >= 0.0 ? P.AxialCd : P.ReverseCd;
-		const double CdA = Axial * AxialCd * P.AxialAreaM2 * D.Z * D.Z;
-		FVector Force = -D * (Q * MachCd * CdA);
+		double CdA = 0.0;
+		if (D.Z >= 0.0)
+		{
+			if (P.bCone)
+			{
+				// Sharp cone forebody: half-angle lookup from TN D-3088 Fig. 13.
+				const double HalfAngle = FMath::Atan2(0.5 * P.DimsM.X, FMath::Max(P.DimsM.Z, 1.0e-6));
+				CdA = Axial * P.AxialAreaM2 * D.Z * D.Z * ConeForedragCd(HalfAngle, Mach) * P.DragScale;
+			}
+			else if (P.TopDiameterM > 0.0 && P.DimsM.X > P.TopDiameterM)
+			{
+				// Expanding frustum shoulder: treat the exposed projected annulus as a
+				// conical shoulder with the same foredrag lookup at its flare angle.
+				const double FlareAngle = FMath::Atan2(0.5 * (P.DimsM.X - P.TopDiameterM), FMath::Max(P.DimsM.Z, 1.0e-6));
+				CdA = Axial * P.AxialAreaM2 * D.Z * D.Z * ConeForedragCd(FlareAngle, Mach) * P.DragScale;
+			}
+			else
+			{
+				CdA = Axial * AxialCd * P.AxialAreaM2 * D.Z * D.Z * MachCd;
+			}
+		}
+		else
+		{
+			CdA = Axial * AxialCd * P.AxialAreaM2 * D.Z * D.Z * MachCd;
+		}
+		FVector Force = -D * (Q * CdA);
+		if (D.Z > 0.0 && P.BaseDragScale > 0.0)
+		{
+			// Low pressure on the aft-facing open base adds wake drag. Shapes whose
+			// nominal Cd already includes the wake (sphere/cube/wing) opt out.
+			const double BaseExposure = P.Exposure(-P.Orientation.GetAxisZ());
+			if (BaseExposure > 0.0)
+			{
+				const double BaseCdA = BaseExposure * P.AxialAreaM2 * D.Z * D.Z
+					* BasePressureCdAbs(Mach) * P.BaseDragScale * P.DragScale;
+				OutBaseDragN += Q * BaseCdA;
+				Force -= D * (Q * BaseCdA);
+			}
+		}
 		const FVector Across(D.X, D.Y, 0.0);
 		const double S = Across.Size();
 		if (S > UE_DOUBLE_SMALL_NUMBER)
@@ -568,6 +716,7 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 	}
 	FVector TotalN = FVector::ZeroVector;
 	double SumWeights = 0.0;
+	double BaseDragNTotal = 0.0;
 	const double MachCd = MachDragMultiplier(R.Mach);
 	for (const FCosmAeroPart& P : Parts)
 	{
@@ -575,6 +724,7 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 		const FVector Velocity = Flow.VelocityAtMps(P.RelPosM);
 		const double V2 = Velocity.SizeSquared();
 		FVector F = FVector::ZeroVector;
+		double PartBaseDrag = 0.0;
 		if (V2 > 0.0001)
 		{
 			const double Speed = FMath::Sqrt(V2);
@@ -597,7 +747,7 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 				}
 				else
 				{
-					PartN = BodyForce(P, D, Q, Speed / Sound, MachCd);
+					PartN = BodyForce(P, D, Q, Speed / Sound, MachCd, PartBaseDrag);
 				}
 			}
 			if (P.TopDiameterM > 0.)
@@ -612,6 +762,7 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 		{
 			F += R.DragDirLocal * (Flow.ChuteDragN * P.ParachuteAreaM2 / ChuteArea);
 		}
+		BaseDragNTotal += PartBaseDrag;
 		if (OutForcesN) { OutForcesN->Add(F); }
 		if (OutPointsM) { OutPointsM->Add(PointM); }
 		TotalN += F;
@@ -637,8 +788,10 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 		TotalN *= Scale;
 		R.TorqueLocalNm *= Scale;
 		R.InducedDragN *= Scale;
+		BaseDragNTotal *= Scale;
 		if (OutForcesN) { for (FVector& F : *OutForcesN) { F *= Scale; } }
 	}
+	R.BaseDragN = BaseDragNTotal;
 	R.DragN = FVector::DotProduct(TotalN, R.DragDirLocal);
 	R.DragForceLocalN = R.DragDirLocal * R.DragN;
 	R.LiftForceLocalN = TotalN - R.DragForceLocalN;

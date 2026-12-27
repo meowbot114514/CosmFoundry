@@ -1,0 +1,30 @@
+# Sharp-cone foredrag coefficient CDf = CDt - CDb (base drag subtracted) vs Mach and cone half-angle.
+# Source: NASA TN D-3088 (Owens, 1965), Fig. 13, "Variation of foredrag coefficient with Mach number for various cones (d/D = 0)".
+# Public domain NASA technical report; https://ntrs.nasa.gov/citations/19660002849
+# Reference area A = pi*D^2/4 (base diameter D). Foredrag includes wave drag and skin friction.
+# Digitized from the 300 dpi scan with local grid-line calibration; estimated reading uncertainty +/-0.02 (the report quotes CDf +/-0.01 for faired data).
+# Curves are solid/tunnel data at M ~0.5-4.75; low-Mach tails (M<0.5) and M>4.75-5.0 are smoothed/extrapolated along the plotted curves (50 deg dashed extrapolation below M~0.5).
+# Angle columns are cone half-angle in degrees. Linear interpolation in angle and Mach is used by CosmVesselAero.cpp; angles <10 deg clamp to 10 deg, >50 deg clamp to 50 deg, M>5 clamps to M=5.
+mach,cd_10,cd_13_3,cd_15,cd_20,cd_25,cd_30,cd_40,cd_50
+0.00,0.018,0.028,0.036,0.044,0.070,0.120,0.180,0.380
+0.40,0.022,0.035,0.045,0.055,0.085,0.148,0.200,0.400
+0.50,0.028,0.049,0.059,0.066,0.117,0.182,0.258,0.490
+0.60,0.035,0.062,0.075,0.100,0.160,0.230,0.380,0.520
+0.70,0.050,0.080,0.105,0.145,0.215,0.299,0.430,0.560
+0.80,0.065,0.100,0.125,0.185,0.255,0.340,0.490,0.610
+0.90,0.090,0.130,0.160,0.235,0.310,0.412,0.560,0.680
+1.00,0.125,0.170,0.215,0.320,0.380,0.524,0.660,0.750
+1.10,0.155,0.210,0.285,0.420,0.480,0.618,0.750,0.840
+1.20,0.165,0.228,0.310,0.455,0.555,0.678,0.830,0.915
+1.30,0.160,0.229,0.284,0.438,0.587,0.716,0.900,0.975
+1.40,0.155,0.226,0.274,0.412,0.585,0.732,0.932,1.015
+1.50,0.150,0.218,0.263,0.391,0.575,0.733,0.951,1.060
+1.60,0.142,0.208,0.247,0.372,0.537,0.724,0.992,1.100
+1.80,0.132,0.195,0.228,0.347,0.508,0.685,1.018,1.160
+2.00,0.123,0.178,0.214,0.330,0.480,0.652,1.022,1.195
+2.50,0.114,0.162,0.197,0.313,0.434,0.605,0.984,1.242
+3.00,0.108,0.153,0.193,0.300,0.418,0.583,0.954,1.262
+3.50,0.103,0.148,0.191,0.296,0.408,0.570,0.933,1.260
+4.00,0.101,0.150,0.190,0.292,0.410,0.561,0.916,1.252
+4.50,0.101,0.152,0.189,0.290,0.410,0.551,0.901,1.244
+5.00,0.102,0.153,0.188,0.288,0.410,0.542,0.892,1.238

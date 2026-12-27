@@ -24,6 +24,10 @@ struct FCosmAeroPart
 	double AxialCd = 0.8;
 	double ReverseCd = 0.8;
 	double SideCd = 0.4;
+	/** Authored DragCoefficient / 0.30 profile multiplier (1 for default 0.30). */
+	double DragScale = 1.0;
+	/** 1 for body shapes whose axial drag is split into forebody + wake base drag; 0 for total-Cd shapes (sphere/cube/wing). */
+	double BaseDragScale = 0.0;
 	double ParachuteAreaM2 = 0.0;
 	bool bRound = true;
 	bool bCone = false;
@@ -66,6 +70,8 @@ struct FCosmAeroResult
 	double SlipDeg = 0.0;
 	/** True when the 12 g safety cap scaled the loads in this evaluation. */
 	bool bLimited = false;
+	/** Drag component from exposed aft-facing wake base pressure (positive magnitude, along DragDirLocal). */
+	double BaseDragN = 0.0;
 	FVector DragDirLocal = FVector::ZeroVector;
 	FVector LiftDirLocal = FVector::ZeroVector;
 	FVector CenterOfPressureLocalM = FVector::ZeroVector;

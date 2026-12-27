@@ -58,7 +58,7 @@ bool FCosmDragCubeOcclusionTest::RunTest(const FString& Parameters)
 		}
 		const FCosmAeroResult Result = CosmVesselAero::Solve(Cube, Velocity, FVector::UpVector,
 			1.0, 340.0, 0.0, 0.0, 0.0, true);
-		const double MachFactor = 1.0 + 0.95 * FMath::Exp(-FMath::Square((Result.Mach - 1.05) / 0.35));
+		const double MachFactor = 1.0 + 0.95 * FMath::Exp(-FMath::Square((Result.Mach - 1.15) / 0.35));
 		TestTrue(TEXT("Drag equals the sum of windward faces"),
 			FMath::IsNearlyEqual(Result.DragN, Result.DynamicPressurePa * AreaCd * MachFactor, 1.0e-7));
 		TestTrue(TEXT("Centre of pressure matches the per-part solve"),
