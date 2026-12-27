@@ -25,6 +25,8 @@
 | NASA TN D-3890 / D-5514 / D-4185；Holmes, English & Letchford（2004） | Apollo CM 稳定性（M 0.2–18.73）、压力分布（M 0.4–19）、AS-202 实飞气动；方块亚声速 Cd 表（1.00–1.27，随机平均 1.16） | https://ntrs.nasa.gov/citations/19670010564 、https://ntrs.nasa.gov/citations/19690030960 、https://ntrs.nasa.gov/api/citations/19670027745/downloads/19670027745.pdf 、https://jdhconsult.com/downloads.htm |
 | Sutton–Graves（NASA TR R-376, 1971） | 驻点加热 `K=1.7415e-4`（SI）；现行热模型用 1.83e-4（高约 5%） | https://ntrs.nasa.gov/citations/19720003329 |
 
+第二轮检索补充的可用数据（HB-2 跨声速表、AGARD-B 跨声速平均表、球体/锥体/圆柱/机翼/返回舱更多参考及机器可读 CSV）见[气动参考数据补充清单](AERO_REFERENCE_DATA.md)与 `Tools/AeroReferenceData/`。
+
 ## 3. 大气方案（修正后的参数语义）
 
 ### 3.1 语义
