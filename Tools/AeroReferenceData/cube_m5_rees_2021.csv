@@ -1,0 +1,9 @@
+# Hypersonic cube at Mach 5, 5 deg incidence: CFD (DLR-TAU) from Rees, Bruce, Fisher, Quinn, Merrifield, 'Numerical and experimental studies of the hypersonic flow around a cube at incidence', Acta Astronautica 183 (2021) 75-88, Table 5.
+# Source: https://spiral.imperial.ac.uk/server/api/core/bitstreams/c773c594-47af-477f-868f-5b2dc0966b5c/content (accepted manuscript; doi:10.1016/j.actaastro.2021.02.033).
+# CD/CL referenced to cube frontal face area (Newtonian impact comparison in the paper: CD=1.4, CL=0.0076 at 0 deg). Re based on cube length L=30 mm; 5 deg incidence in the plane of the cube diagonal.
+# Mach 5 cube drag ~1.62; compare IOP 2020 M 3.8 face-area Cx 1.90 (cube_supersonic_iop_2020.csv).
+mach,incidence_deg,re_L_k,CD,CL,L_over_D,method,source
+5,5,79.5,1.623,0.0620,0.0382,CFD DLR-TAU,Rees & Bruce 2021 Table 5 case 1
+5,5,109,1.621,0.0624,0.0385,CFD DLR-TAU,Rees & Bruce 2021 Table 5 case 2
+5,5,148,1.620,0.0623,0.0385,CFD DLR-TAU,Rees & Bruce 2021 Table 5 case 3
+5,0,,1.4,0.0076,0.0054,modified Newtonian,Rees & Bruce 2021 (comparison value)

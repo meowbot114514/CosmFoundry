@@ -1,0 +1,37 @@
+# Sphere drag coefficient at high Reynolds number / continuum, M 0.30-6.0 (plus M 10.49 check point).
+# Rows 0.3-2.0: NASA TN D-8120 (Walsh 1976) Table III CD,C column (NTRS 19760010241).
+# Rows M>2: NASA TN D-5600 (Jernell 1970) Fig. 6 present sphere data (NTRS 19700007440), digitized +/-0.015; Hodges 1957 mean M 4-10.
+# Note: TN D-5600 present data at M~1.9-2.3 (~1.02) is higher than TN D-8120 continuum fit (0.94 at M 1.8-2.0); scatter reflects dataset/method differences.
+mach,CD_highRe,source,note
+0.3,0.398,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.35,0.403,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.4,0.41,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.45,0.419,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.5,0.426,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.55,0.435,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.6,0.443,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.65,0.453,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.7,0.466,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.75,0.48,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.8,0.5,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.85,0.513,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.9,0.54,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+0.95,0.6,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+1,0.71,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+1.1,0.78,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+1.2,0.82,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+1.3,0.86,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+1.4,0.89,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+1.5,0.91,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+1.6,0.92,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+1.7,0.93,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+1.8,0.94,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+1.9,0.94,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+2,0.94,"TN D-8120 Table III (CD,C)","exact table value (high-Re continuum, Bailey & Hiatt 1972 data)"
+1.9,1.02,"TN D-5600 Fig. 6, sphere present data","approx digitized, Re_d=2.0e6 (M 1.9)"
+2.3,0.97,"TN D-5600 Fig. 6, sphere present data","approx digitized, Re_d=2.0e6 (M~2.3)"
+2.96,0.94,"TN D-5600 Fig. 6, sphere present data","approx digitized, Re_d=2.0e6"
+3.96,0.91,"TN D-5600 Fig. 6, sphere present data","approx digitized, Re_d=2.0e6"
+4,0.914,Hodges 1957 (J. Aeronaut. Sci. 24(10):755-758),mean for M 4-10: K_D=0.359 based on rho*V^2*d^2 -> CD(frontal)=0.359*8/pi=0.914
+4.63,0.895,"TN D-5600 Fig. 6, sphere present data","approx digitized, Re_d=2.0e6"
+10.49,0.87,"TN D-5600 Fig. 6, sphere present data","approx digitized, Re_d=0.97e6"

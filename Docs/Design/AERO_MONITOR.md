@@ -134,3 +134,11 @@ CSV 列定义与游戏端实现见 [AERO_LAB.md](AERO_LAB.md#飞行气动实时�
 - 仅显示整船气动结果与部件几何位置；逐件载荷分布请在 VAB 的 Aero Lab 中查看。
 - 同一时刻只显示一个会话；会话切换会清空当前窗口内历史，不回写游戏或记录文件。
 - 窗口按 100% 像素绘制，不随系统 DPI 缩放；最小外部窗口 1140×820 时自动压缩右栏与图例。
+
+## 待办（已确认，后续必须完成的三项飞行数据扩展）
+
+用户已确认以下 1/2/3 全部要完成（本轮先做参考数据检索，功能实现排后）：
+
+1. **热 / 结构层**：导出并显示逐件温度 `GetThermal().Parts()`（与 `AeroParts` 同序：`PartId/TemperatureK/AblatedKg`）、`HottestShieldK`、`PeakFluxWm2`、`TotalLossKg`、`AblatorFraction()`、`ShieldCoverage()`、`CriticalK/LimitK`、`CriticalPartId`、`bChuteTooHot`、`HeatFluxWm2/HeatTempK`；2D/3D 部件按温度热着色、隔热盾烧红/发光；结构载荷 `MinJointStrengthN`、`GetLastJointUtilization()`、`GetDamagedJointCount()` 的读数与报警。
+2. **姿态 / 真实力矢量 / 逐件力**：导出 `GetAngularVelocityLocalRad()` 让 3D 火箭按真实角速度翻滚旋转并显示角速度表；导出 `LastAero.DragDirLocal`、`LiftDirLocal`、`DragForceLocalN`、`LiftForceLocalN` 修正大攻角/侧滑下的 3D 力矢量；在 `EvaluateAero` 缓存 `OutForcesN/OutPointsM` 做逐件受力热图/部件载荷表；顺带轨道要素（`GetOrbitElements`）、垂直速度、级段燃料、质量分布。
+3. **联动已有 `Saved/Telemetry/Flights/*-samples.csv`**：按 `vessel_guid + universe_sec` 对齐，把 `vertical_mps`、`apo_m/peri_m/ecc/inc_deg`、`accel_mps2`、`heat_flux_wm2/heat_k`、`ec/ec_cap`、`sas_mode`、`guidance_kind/phase`、`node_dv_mps` 与 `*-events.csv` 事件接入监测程序（纯监测程序改动，不动游戏）。

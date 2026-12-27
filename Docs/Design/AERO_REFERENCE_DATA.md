@@ -155,3 +155,44 @@
 3. 方块 M 0.8–3.8 已有读图近似（±0.05），M>4 及法向平板超声速表格仍缺；方块 M=5 实验见 Rees 2020（可能需原文/图版数字化）。
 4. HB-2 超声速–高超声速（M 1.5–20）的表格化 CA0/CNα/CP 仍未找到；目前跨声速表（2025）可直接用，超声速仅图 8–11 与 AEDC 报告图版。
 5. Apollo CM：已定位 AEDC-TR-67-238 表 III（M 3–20、α 150°–180° 的 -CA/CN/Cm/L-D），需从扫描 PDF/OCR 逐行清洗成 CSV；AS-202/AS-501 飞行 L/D 数值已有。
+
+## 9. 第四轮追加（2026-12-28）：HB-2 马赫效应、Apollo CM 表 III、球体高 Re 扩展、方块 M=5
+
+### 9.1 HB-2 超声速–高超声速马赫效应（AEDC-TDR-64-137，Gray 1964）
+- 来源：J. D. Gray, *Summary Report on Aerodynamic Characteristics of Standard Models HB-1 and HB-2*, AEDC-TDR-64-137（1964-07），DTIC AD0602769；archive.org 全文 PDF https://archive.org/details/DTIC_AD0602769 （公有领域）。报告汇总 HB-1/HB-2 在 M≈1.5–20 的试验结果（正文 M 16.5/20 见压力与阻力图版）。
+- 新文件 `Tools/AeroReferenceData/hb2_mach_effects_aedc_tdr64_137.csv`（图版读图近似，见文件头注明的容差）：
+  - Fig. 15a/b/c（最大 Re 点，M 1.5–10.1）：`CNalpha_per_deg`（转每弧度）、`xcp_over_l`（自机头，长 4.9D）、零升前体轴力 `CAf` 与底阻 `CAb`（`CA0_sum = CAf + CAb`）。
+  - Fig. 12b（M 16.5 与 18.1–19.9，ONERA/VKF，`CAb` 假设为 0）：前体轴力在低 Re 粘性干扰下由 0.60 升到 0.79。
+- 代表值（HB-2）：M 1.5：CNα=4.56/rad，xcp/l=0.469，CAf=0.81，CAb=0.345；M 3：4.61/rad，0.527，0.652，0.220；M 5：3.81/rad，0.560，0.576，0.104；M 8：3.00/rad，0.532，0.566，0.026；M 10.1：2.69/rad，0.489，0.558，0.006。
+- 与 §2 跨声速表衔接：2025 表在 M 1.39 给出 CNα≈4.66–4.74/rad、CAf0=0.85；本表 M 1.5 的 4.56/rad 与 0.81 趋势一致。注意本报告 Fig. 15c 的 `CAb` 与 2025 论文按 `Sb/Sref=(1.6)^2=2.56` 换算的底阻口径/模型底区不同，`CA0_sum` 仅作同一图内趋势参考（2025 表 M 1.39 总阻 1.575）。
+- 仍缺：M 10.1–20 的 CNα 与 CP 数值（Fig. 15 曲线止于 M 10.1；M 16.5/20 只有 Fig. 12b 前体轴力、Fig. 17/18 压力分布及文字描述）。
+
+### 9.2 Apollo CM —— AEDC-TR-67-238 表 III 清洗
+- 新文件 `Tools/AeroReferenceData/apollo_cm_aedc_tr67_238_tableIII.csv`：从 DTIC AD0666927 的 OCR 文本（`archive.org/details/DTIC_AD0666927`）顺序解析表 III，共 **122 行**，覆盖 VKF-A/B/C（M 2.08–11.88）与 VKF-F（M 14.37–20.42），α 150°–180.6°，字段 `facility, model, mach, re_d_k, re_2d_k, alpha_deg, neg_CA, CN, Cm_cg, L_over_D, ocr_line`（`re_*_k` 为原表 `×10⁻³` 数值，`model` I–IV 由 OCR 上下文标注，个别页眉/模型归属需对 PDF 核对）。
+- 例：VKF-A Model II M=2.98（Re_d=868k）α=154°：-CA=1.345、CN=0.0925、Cm=0.0088、L/D=0.404；与 §8.3 节选完全一致。VKF-F M≈19.6–20.4 补充了表 III 的 M 20 行（如 α=165°：-CA=1.430、CN=0.0633、Cm=-0.0163、L/D=0.221）。
+- OCR 噪声导致部分行/段（VKF-B 部分低 Re、VKF-F 其他模型、VKF-L）未纳入；可用 PDF 页逐行核对后补全。
+- 仍缺：M 0.5–2.0 数值表。NASA TN D-3890（1967）与 TN D-4688（1968，Ames UPWT M 0.5–3.0）均为图版；AS-202/AS-501 实飞 L/D 已见 §6。Block/数字化的低 Mach 表留待下一轮。
+
+### 9.3 球体高 Re 连续流（M 0.3–6+）
+- 新文件 `Tools/AeroReferenceData/sphere_highre_0.3_6.csv`：
+  - M 0.30–2.00：沿用 NASA TN D-8120 表 III `CD,C`（精确表值，25 行）。
+  - M 1.9–4.63 与 10.49：NASA TN D-5600（Jernell 1970）图 6 “Sphere, present data”（Re_d=2.0×10⁶；10.49 为 0.97×10⁶）读图：1.9→1.02、2.3→0.97、2.96→0.94、3.96→0.91、4.63→0.895、10.49→0.87（±0.015）。
+  - Hodges 1957（J. Aeronaut. Sci. 24(10):755-758，即 TN D-5600 引文 8）：M 4–10 近常值，按原文 `K_D=0.359`（以 ρV²d² 定义）换算面面积 Cd=0.359×8/π=0.914。
+- 说明：TN D-5600 在 M≈1.9–2.3 给出 ~1.0，而 TN D-8120 连续流拟合在 M 1.8–2.0 为 0.94；两者为不同数据源/拟合方法，做断言时 M 2–4 建议带宽 0.90–1.03。
+- 未录入但已定位：Bailey & Hiatt, *AIAA J.* 10(11):1436–1440, 1972（doi:10.2514/3.50387）及 AEDC-TR-70-291（AD721208, 1971，0.1<M<6、20<Re<1e5 弹道靶，98 页）；受限/未获取全文。NASA TM 109016（Spearman & Braswell 1993，NTRS 19940008699，M 0.6–10.5 球/扁球体，图版）给出风洞尺寸/壁面反射对 Cd 的影响，可作高 Re 数据评审参考。
+
+### 9.4 方块与法向平板
+- 新文件 `Tools/AeroReferenceData/cube_m5_rees_2021.csv`：M=5、5° 入射角立方体（30 mm，Re_L=79.5k/109k/148k）的 DLR-TAU CFD 结果 CD=1.620–1.623、CL≈0.062（面面积口径；0° 修正牛顿对照 1.4）——Rees, Bruce, Fisher, Quinn, Merrifield, *Acta Astronautica* 183 (2021) 75–88, Table 5（Imperial Spiral 预印本开放获取；doi:10.1016/j.actaastro.2021.02.033）。衔接 IOP 2020 的 M 3.8→面面积 Cx≈1.90 与 M 5 CFD 的 1.62；同组 M=5 自由飞实验存在（Seltner, Willems, Gülhan, *J. Spacecr. Rockets* 56(6):1725–1734, 2019, doi:10.2514/1.A34345，DLR H2K），但 DLR 全文仅内网可见，未录入。
+- **法向平板超声速 Cd 数值表仍未找到可靠原始表**：Hoerner 等只给常规 1.17/1.28 定值（无 Mach 分辨）；NTRS 以 flat plate normal/perpendicular/90° + Mach 检索未命中；需后续查 Hoerner 扫描本或 AEDC/NACA 图版（本轮未编造数据）。
+
+### 9.5 锥体（TN D-3088 图版复核）
+- 复核 NASA TN D-3088（Owens 1965，NTRS 19660002849）PDF：Fig. 13（d/D=0，尖锥）、Fig. 14（d/D=0.4）、Fig. 15（d/D=0.8）给出 ε=10°/13.3°/15°/20°/25°/30°/40°/50° 的前体阻力 `CDf–Mach`（M 0.4–4.9，空气，14×14 in NASA MSFC 风洞；图例区分 Ref. 3 曲线、稀薄激波限制包络、修正牛顿理论等），另含底阻/稳定性图。图 13/14 已渲染高分辨率图版（`aero_refs4/d3088_fig13_hi.png` 等临时文件）。
+- 本轮未把多曲线图逐点数字化为 CSV（避免把相邻角度曲线错配）；M 5–8 及 15°/40° 的更高 Mach 表仍缺（NACA RM A52A14b 30/60/90° 锥柱 M 1.5–8.2、TN D-2801 燃烧产物表 II 为旁证）。
+
+### 9.6 仍缺数据（第四轮更新）
+
+1. HB-2：M 10.1–20 的 CNα 与 CP 表格化仍缺（M 1.5–10.1 已满足 Fig. 15 读图精度；M 16.5/18–20 仅前体 CAf）。
+2. Apollo CM：M 0.5–2.0 数值表仍缺（M 2.08–20.4 表 III 已清洗 122 行）。
+3. 法向平板：超声速 Cd–Mach 数值表未找到；方块已有 M 0.8–3.8（读图）与 M 5（CFD）。
+4. 锥体：10°/15°/25°/40°/50° 在空气 M 0.5–8 的表格化 Cd/CNα 仍缺——TN D-3088 图 13–15（M 0.4–4.9）已定位待数字化，M 5–8 需另找报告。
+5. 球体：M 0.3–6 已给出高 Re 表（TN D-8120 + TN D-5600 读图 + Hodges 均值）；M 6–10 与更高精度原始表（Bailey & Hiatt 1972 / AEDC-TR-70-291）未录入。

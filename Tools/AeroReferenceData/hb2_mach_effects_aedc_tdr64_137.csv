@@ -1,0 +1,19 @@
+# HB-2 standard model Mach-number effects at zero lift / small angle of attack, digitized from AEDC-TDR-64-137 (J. D. Gray, 'Summary Report on Aerodynamic Characteristics of Standard Models HB-1 and HB-2', July 1964).
+# Source PDF: https://archive.org/details/DTIC_AD0602769 (DTIC AD0602769) - public domain.
+# Rows M 1.5-10.1: read from Fig. 15a (CNalpha per deg), 15b (center-of-pressure location xcp/l from nose), 15c (zero-lift forebody axial force CAf and base axial force CAb) at the maximum-Reynolds-number points.
+# accuracy: figure reading ~ +/-0.0015 /deg (CNalpha), +/-0.008 (xcp/l), +/-0.02 (CAf, CAb). CNalpha_per_rad = CNalpha_per_deg * 57.29578.
+# Reference area = pi*D^2/4; moment reference at 1.95D from nose; HB-2 base area Sb = pi*(1.6D)^2/4 (Sb/Sref = 2.56, see Damljanovic et al. 2025).
+# High-Mach rows (M 16.5, 18.1-19.8): forebody/assumed-zero-base total axial-force coefficient read from Fig. 12b at listed Re_d; CNalpha and xcp/l not given in the report at these Mach numbers.
+mach,CNalpha_per_deg,CNalpha_per_rad,xcp_over_l,CAf_forebody,CAb_base,CA0_sum,re_d,note
+1.5,0.0795,4.555,0.469,0.810,0.345,1.155,,"digitized from Fig. 15 a/b/c, max-Re point"
+2,0.0835,4.784,0.474,0.735,0.312,1.047,,"digitized from Fig. 15 a/b/c, max-Re point"
+3,0.0805,4.612,0.527,0.652,0.220,0.872,,"digitized from Fig. 15 a/b/c, max-Re point"
+4,0.0743,4.257,0.557,0.600,0.158,0.758,,"digitized from Fig. 15 a/b/c, max-Re point"
+5,0.0665,3.810,0.560,0.576,0.104,0.680,,"digitized from Fig. 15 a/b/c, max-Re point"
+6,0.0622,3.564,0.543,0.566,0.070,0.636,,"digitized from Fig. 15 a/b/c, max-Re point"
+7,0.0558,3.197,0.538,0.562,0.045,0.607,,"digitized from Fig. 15 a/b/c, max-Re point"
+8,0.0523,2.997,0.532,0.566,0.026,0.592,,"digitized from Fig. 15 a/b/c, max-Re point"
+10.1,0.0470,2.693,0.489,0.558,0.006,0.564,,"digitized from Fig. 15 a/b/c, max-Re point"
+16.5,,,,0.610,,,~0.15e6,"Fig. 12b, M=16.5 (ONERA), CAb assumed zero, digitized"
+18.1-19.8,,,,0.600,,,~0.16e6,"Fig. 12b, lowest drag/highest Re point of M 18.1-19.8 range, CAb assumed zero, digitized"
+18.1-19.8,,,,0.790,,,~0.02e6,"Fig. 12b, low-Re viscous-interaction point (M 18.1-19.8), CAb assumed zero, digitized"
