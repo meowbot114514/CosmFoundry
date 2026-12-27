@@ -101,10 +101,19 @@ bool FCosmAeroFlightRecorderTest::RunTest(const FString&)
 	const FString Header = UCosmFlightAeroRecorder::CsvHeader();
 	TArray<FString> HeaderCols;
 	Header.TrimEnd().ParseIntoArray(HeaderCols, TEXT(","), false);
-	TestEqual(TEXT("Flight aero CSV has 35 columns"), HeaderCols.Num(), 35);
-	TestTrue(TEXT("Header names time, density, drag and coefficients"),
+	TestEqual(TEXT("Flight aero CSV has 85 columns"), HeaderCols.Num(), 85);
+	TestTrue(TEXT("Header names time, density, drag, coefficients and the three data layers"),
 		Header.Contains(TEXT("universe_s")) && Header.Contains(TEXT("air_density_kg_m3"))
-		&& Header.Contains(TEXT("drag_n")) && Header.Contains(TEXT("cd")) && Header.Contains(TEXT("limited")));
+		&& Header.Contains(TEXT("drag_n")) && Header.Contains(TEXT("cd")) && Header.Contains(TEXT("limited"))
+		&& Header.Contains(TEXT("omega_x_rad_s")) && Header.Contains(TEXT("drag_dir_z"))
+		&& Header.Contains(TEXT("vertical_mps")) && Header.Contains(TEXT("apo_m")) && Header.Contains(TEXT("stage_fuels_kg"))
+		&& Header.Contains(TEXT("hottest_shield_k")) && Header.Contains(TEXT("ablator_fraction"))
+		&& Header.Contains(TEXT("critical_part_id")) && Header.Contains(TEXT("joint_utilization"))
+		&& Header.Contains(TEXT("part_ids")) && Header.Contains(TEXT("part_temps_k"))
+		&& Header.Contains(TEXT("part_ablated_kg")) && Header.Contains(TEXT("part_forces_n")) && Header.Contains(TEXT("part_points_m")));
+	TestTrue(TEXT("Original 35-column aero contract keeps its column positions"),
+		HeaderCols[15] == TEXT("mass_kg") && HeaderCols[29] == TEXT("cd") && HeaderCols[34] == TEXT("limited")
+		&& HeaderCols[35] == TEXT("omega_x_rad_s") && HeaderCols[84] == TEXT("part_points_m"));
 
 	FCosmFlightAeroSample Sample;
 	Sample.UniverseTimeSec = 123.5;
@@ -138,9 +147,49 @@ bool FCosmAeroFlightRecorderTest::RunTest(const FString&)
 	Sample.RefAreaM2 = 12.5;
 	Sample.RefDiameterM = 4.0;
 	Sample.bLimited = true;
+	Sample.AngularVelocityLocalRad = FVector(0.1, -0.2, 0.3);
+	Sample.DragDirLocal = FVector(0.6, 0.0, -0.8);
+	Sample.LiftDirLocal = FVector(0.8, 0.0, 0.6);
+	Sample.DragForceLocalN = FVector(240000.0, 0.0, -320000.0);
+	Sample.LiftForceLocalN = FVector(32000.0, 0.0, 24000.0);
+	Sample.VerticalSpeedMps = -12.5;
+	Sample.bOrbitBound = true;
+	Sample.ApoapsisM = 200000.0;
+	Sample.PeriapsisM = 190000.0;
+	Sample.Eccentricity = 0.001;
+	Sample.InclinationDeg = 5.0;
+	Sample.CurrentStageFuelKg = 100000.0;
+	Sample.CurrentStageFuelCapacityKg = 150000.0;
+	Sample.StageFuelKg = { 100000.0, 20000.0, 5000.0 };
+	Sample.MassNonFuelKg = 50000.0;
+	Sample.PayloadMassKg = 0.0;
+	Sample.HottestShieldK = 1400.0;
+	Sample.PeakFluxWm2 = 1200000.0;
+	Sample.TotalLossKg = 12.5;
+	Sample.AblatorFraction = 0.9;
+	Sample.ShieldCoverage = 0.95;
+	Sample.CriticalK = 900.0;
+	Sample.LimitK = 1500.0;
+	Sample.CriticalShieldProtection01 = 0.5;
+	Sample.CriticalPartId = TEXT("heat_shield");
+	Sample.bChuteTooHot = true;
+	Sample.HeatFluxWm2 = 1200000.0;
+	Sample.HeatTempK = 900.0;
+	Sample.MinJointStrengthN = 2000000.0;
+	Sample.JointUtilization = 0.42;
+	Sample.DamagedJointCount = 2;
+	Sample.PartIds = { TEXT("nose"), TEXT("tank") };
+	Sample.PartTemperatureK = { 500.25, 410.5 };
+	Sample.PartAblatedKg = { 0.0, 1.5 };
+	Sample.PartLimitK = { 1200.0, 1500.0 };
+	Sample.PartCoreK = { -1.0, 400.5 };
+	Sample.PartMassKg = { 120.5, 2500.75 };
+	Sample.PartFuelKg = { 0.0, 1000.5 };
+	Sample.PartForcesN = { FVector(1000.0, 0.0, 0.0), FVector(0.0, 500.0, -2000.0) };
+	Sample.PartPointsM = { FVector(0.0, 0.0, 1.0), FVector(0.0, 0.0, 2.0) };
 	const FString Row = UCosmFlightAeroRecorder::FormatCsvRow(Sample);
-	TestTrue(TEXT("Row starts with time and ends with the limit flag"),
-		Row.StartsWith(TEXT("123.500000000,\"Foundry-1\"")) && Row.EndsWith(TEXT(",1\n")));
+	TestTrue(TEXT("Row starts with time and vessel, orbit/part masks stay integers"),
+		Row.StartsWith(TEXT("123.500000000,\"Foundry-1\"")) && Row.EndsWith(TEXT(",0:0:1|0:0:2\n")));
 	TArray<FString> RowCols;
 	FString Trimmed = Row;
 	Trimmed.TrimEnd().ParseIntoArray(RowCols, TEXT(","), false);
@@ -148,6 +197,23 @@ bool FCosmAeroFlightRecorderTest::RunTest(const FString&)
 	TestEqual(TEXT("Mach column position"), RowCols[11], TEXT("0.8"));
 	TestEqual(TEXT("Slip column position"), RowCols[14], TEXT("-1.250000"));
 	TestEqual(TEXT("Cd column position"), RowCols[29], TEXT("0.42"));
+	TestEqual(TEXT("Limiter column stays at index 34"), RowCols[34], TEXT("1"));
+	TestEqual(TEXT("Attitude and real drag direction columns"), RowCols[35], TEXT("0.1"));
+	TestEqual(TEXT("Drag direction z"), RowCols[40], TEXT("-0.8"));
+	TestEqual(TEXT("Lift force z"), RowCols[49], TEXT("24000"));
+	TestEqual(TEXT("Vertical speed"), RowCols[50], TEXT("-12.500000"));
+	TestEqual(TEXT("Orbit bound flag"), RowCols[55], TEXT("1"));
+	TestEqual(TEXT("Stage fuel list is pipe separated"), RowCols[58], TEXT("100000.000000|20000.000000|5000.000000"));
+	TestEqual(TEXT("Thermal critical part is quoted"), RowCols[68], TEXT("\"heat_shield\""));
+	TestEqual(TEXT("Chute warning flag"), RowCols[70], TEXT("1"));
+	TestEqual(TEXT("Structure readouts"), RowCols[74], TEXT("0.42"));
+	TestEqual(TEXT("Damaged joint count"), RowCols[75], TEXT("2"));
+	TestEqual(TEXT("Per-part ids"), RowCols[76], TEXT("nose|tank"));
+	TestEqual(TEXT("Per-part temperatures"), RowCols[77], TEXT("500.25|410.50"));
+	TestEqual(TEXT("Per-part limits"), RowCols[79], TEXT("1200.00|1500.00"));
+	TestEqual(TEXT("Per-part core temperatures"), RowCols[80], TEXT("-1.00|400.50"));
+	TestEqual(TEXT("Per-part vector forces"), RowCols[83], TEXT("1000:0:0|0:500:-2000"));
+	TestEqual(TEXT("Per-part application points"), RowCols[84], TEXT("0:0:1|0:0:2"));
 	TestTrue(TEXT("Commas in names are CSV-quoted"),
 		UCosmFlightAeroRecorder::FormatCsvRow([&]() { FCosmFlightAeroSample S = Sample; S.VesselName = TEXT("A,\"B\""); return S; }())
 			.Contains(TEXT("\"A,\"\"B\"\"\"")));
@@ -220,6 +286,18 @@ bool FCosmAeroFlightRecorderTest::RunTest(const FString&)
 	Flow.MaxForceN = 1.0;
 	const FCosmAeroResult Capped = CosmVesselAero::SolveParts({Part}, Flow);
 	TestTrue(TEXT("Capped solve is marked limited"), Capped.bLimited && Capped.LoadN > 0.0);
+
+	// Per-part forces/application points cached by ApplyAeroLoads for the recorder.
+	Flow.MaxForceN = TNumericLimits<double>::Max();
+	TArray<FCosmAeroPart> Stack = { Part, Part };
+	Stack[1].RelPosM = FVector(0.0, 0.0, -2.0);
+	TArray<FVector> PartForces, PartPoints;
+	const FCosmAeroResult Cached = CosmVesselAero::SolveParts(Stack, Flow, &PartForces, &PartPoints);
+	TestTrue(TEXT("SolveParts returns one force and point per active part"),
+		PartForces.Num() == 2 && PartPoints.Num() == 2);
+	TestTrue(TEXT("Per-part forces sum to the resultant drag + lift"),
+		(PartForces[0] + PartForces[1] - Cached.DragForceLocalN - Cached.LiftForceLocalN).Size() < 1.0e-6);
+	TestTrue(TEXT("Application points follow the part positions"), PartPoints[1].Equals(FVector(0.0, 0.0, -2.0), 1.0e-9));
 	return true;
 }
 

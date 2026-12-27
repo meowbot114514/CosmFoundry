@@ -157,6 +157,13 @@ public:
 	/** Per-part drag cubes/joint strengths, rebuilt with the active stack. */
 	TArray<FCosmAeroPart> AeroParts;
 	FCosmAeroResult LastAero;
+	/**
+	 * Per-part aerodynamic force and application point from the last in-atmosphere
+	 * ApplyAeroLoads call, in AeroParts order (vessel-local metres/newtons). Empty
+	 * or reset after a vacuum solve; flight diagnostics read these for part loads.
+	 */
+	const TArray<FVector>& GetLastAeroForcesLocalN() const { return AeroForcesLocalN; }
+	const TArray<FVector>& GetLastAeroPointsLocalM() const { return AeroPointsLocalM; }
 
 	/** Weld-spring visual flex, one entry per active part mesh. */
 	TArray<FVector> PartBaseRelCm;

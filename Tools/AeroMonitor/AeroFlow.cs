@@ -130,6 +130,72 @@ namespace CosmFoundry
             return C(palette[Math.Abs(idx) % palette.Length]);
         }
 
+        // Thermal heat map: 300 K steel blue -> 500 K tan -> 800 K orange -> 1100 K red -> 1500 K white-hot.
+        static Color TempHeatColor(double k)
+        {
+            if (double.IsNaN(k) || k <= 0.0) k = 300.0;
+            if (k <= 300.0) return LerpColor(C(0x2f4b6a), C(0x3f6a91), Clamp(k / 300.0, 0.0, 1.0));
+            if (k < 500.0) return LerpColor(C(0x3f6a91), C(0xd69b52), (k - 300.0) / 200.0);
+            if (k < 800.0) return LerpColor(C(0xd69b52), C(0xff6f3c), (k - 500.0) / 300.0);
+            if (k < 1100.0) return LerpColor(C(0xff6f3c), C(0xff3b2f), (k - 800.0) / 300.0);
+            if (k < 1500.0) return LerpColor(C(0xff3b2f), C(0xffe1a6), (k - 1100.0) / 400.0);
+            return C(0xfff3d0);
+        }
+
+        // Per-part load heat map relative to the most heavily loaded active part.
+        static Color LoadHeatColor(double t)
+        {
+            t = Clamp(t, 0.0, 1.0);
+            if (t < 0.35) return LerpColor(C(0x31506e), Mint, t / 0.35);
+            if (t < 0.65) return LerpColor(Mint, Amber, (t - 0.35) / 0.30);
+            if (t < 0.85) return LerpColor(Amber, C(0xff5f52), (t - 0.65) / 0.20);
+            return LerpColor(C(0xff5f52), C(0xffe9c4), (t - 0.85) / 0.15);
+        }
+
+        Color PartDisplayColor(AeroSample s, GeometryBlock geo, int pi, GeoPart p)
+        {
+            Color baseCol = PartBaseColor(p, pi);
+            if (s == null) return baseCol;
+            int idx = PartStateIndex(s, geo, pi, p);
+            if (colorMode == 0)
+            {
+                if (s.HasParts && idx >= 0 && idx < s.PartTempsK.Length) return TempHeatColor(s.PartTempsK[idx]);
+                if (s.HasThermal) return TempHeatColor(s.HeatTempK);
+                return baseCol;
+            }
+            if (s.HasParts && idx >= 0 && idx < s.PartForcesN.Length)
+            {
+                double max = MaxPartForceMag(s);
+                return LoadHeatColor(max > 1.0e-9 ? s.PartForcesN[idx].Length() / max : 0.0);
+            }
+            if (s.HasVectors || s.HasParts) return LoadHeatColor(0.0);
+            return baseCol;
+        }
+
+        double PartThermalGlow(AeroSample s, GeometryBlock geo, int pi, GeoPart p)
+        {
+            if (s == null || !p.IsHeatShield) return 0.0;
+            int idx = PartStateIndex(s, geo, pi, p);
+            if (idx < 0 || idx >= s.PartTempsK.Length) return 0.0;
+            return Clamp((s.PartTempsK[idx] - 600.0) / 700.0, 0.0, 1.0);
+        }
+
+        static V3 AttVec(V3 v, AeroSample s)
+        {
+            if (s == null) return v;
+            return RotateByQuat(v, s.QX, s.QY, s.QZ, s.QW);
+        }
+
+        static V3 AttWorldPoint(V3 bodyPoint, V3 bodyPivot, AeroSample s)
+        {
+            return AttVec(bodyPoint - bodyPivot, s) + bodyPivot;
+        }
+
+        static V3 PartCornerWorld(GeoPart p, int i, V3 bodyPivot, AeroSample s)
+        {
+            return AttWorldPoint(PartCorner(p, i), bodyPivot, s);
+        }
+
         string Regime(out Color col)
         {
             AeroSample s = CurSample();
@@ -594,9 +660,35 @@ namespace CosmFoundry
             for (int pi = 0; pi < geo.Parts.Count; pi++)
             {
                 GeoPart p = geo.Parts[pi];
-                Color baseCol = PartBaseColor(p, pi);
+                Color baseCol = PartDisplayColor(cur, geo, pi, p);
+                double glow = PartThermalGlow(cur, geo, pi, p);
                 Color fill = ScaleColor(baseCol, 0.78);
+                if (glow > 0.0) fill = LerpColor(fill, C(0xffe6b8), 0.25 * glow);
                 Color edge = ScaleColor(baseCol, 1.2);
+                if (glow > 0.01)
+                {
+                    double gu0 = 1e9, gu1 = -1e9, gv0 = 1e9, gv1 = -1e9;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        V3 c = PartCorner(p, i);
+                        double gu = c.Z, gv = -c.X;
+                        if (gu < gu0) gu0 = gu; if (gu > gu1) gu1 = gu;
+                        if (gv < gv0) gv0 = gv; if (gv > gv1) gv1 = gv;
+                    }
+                    PointF g0 = Map2(gu0, gv0), g1 = Map2(gu1, gv1);
+                    int gx = (int)Math.Min(g0.X, g1.X), gy = (int)Math.Min(g0.Y, g1.Y);
+                    int gw = (int)Math.Abs(g1.X - g0.X), gh = (int)Math.Abs(g1.Y - g0.Y);
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int pad = (int)((5 + 7 * k) * (0.7 + 0.5 * glow));
+                        int alpha = (int)((72 - 18 * k) * glow);
+                        if (alpha <= 2) continue;
+                        using (var gb = new SolidBrush(Color.FromArgb(alpha, 0xff, 0x78, 0x32)))
+                        {
+                            g.FillEllipse(gb, gx - pad, gy - pad, gw + pad * 2, gh + pad * 2);
+                        }
+                    }
+                }
                 if (p.IsWing || !p.IsRound)
                 {
                     double u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
@@ -667,7 +759,17 @@ namespace CosmFoundry
             PointF comPx = Map2(geo.ComZ, -geo.ComX);
             PointF cpPx = Map2(cur.CpZ, -cur.CpX);
             double vdx = -e1x, vdy = -e1y; // velocity direction in body 2D
-            double ldx = vdy, ldy = -vdx;  // lift side (perpendicular to velocity, +X side)
+            // Real force directions (LastAero.DragDirLocal/LiftDirLocal) projected onto Z-X,
+            // falling back to the airflow-relative construction for legacy rows.
+            double dsx = e1x, dsy = -e1y;
+            double lsx = -e1y, lsy = -e1x;
+            if (cur.HasVectors)
+            {
+                double dl = Math.Sqrt(cur.DragDirZ * cur.DragDirZ + cur.DragDirX * cur.DragDirX);
+                if (dl > 0.05) { dsx = cur.DragDirZ / dl; dsy = cur.DragDirX / dl; }
+                double ll = Math.Sqrt(cur.LiftDirZ * cur.LiftDirZ + cur.LiftDirX * cur.LiftDirX);
+                if (ll > 0.05) { lsx = cur.LiftDirZ / ll; lsy = cur.LiftDirX / ll; }
+            }
             double fRef = Math.Max(Math.Max(cur.DragN, cur.LiftN), Math.Max(cur.ThrustN, 1.0));
             double maxArm = Clamp(Rm * scale * 3.4, 40.0, 80.0);
             var usedTags = new List<Rectangle>();
@@ -682,19 +784,19 @@ namespace CosmFoundry
                 DrawArrow2D(g, comPx, vTip, Blue, 1.8f);
                 PlaceTag(g, "V", vTip.X + 4, vTip.Y - 16, Blue, canvas, usedTags);
             }
-            // Drag arrow along airflow from CP.
+            // Drag arrow from CP along the real drag direction.
             if (cur.DragN > 1.0)
             {
                 float dLen = (float)(10.0 + maxArm * Math.Sqrt(cur.DragN / fRef));
-                PointF dTip = new PointF(cpPx.X + (float)(e1x * dLen), cpPx.Y - (float)(e1y * dLen));
+                PointF dTip = new PointF(cpPx.X + (float)(dsx * dLen), cpPx.Y + (float)(dsy * dLen));
                 DrawArrow2D(g, cpPx, dTip, Amber, 2.3f);
                 PlaceTag(g, "D", dTip.X - 6, dTip.Y - 8, Amber, canvas, usedTags);
             }
-            // Lift arrow from CP.
+            // Lift arrow from CP along the real lift direction.
             if (cur.LiftN > 1.0)
             {
                 float lLen = (float)(10.0 + maxArm * Math.Sqrt(cur.LiftN / fRef));
-                PointF lTip = new PointF(cpPx.X + (float)(ldx * lLen), cpPx.Y - (float)(ldy * lLen));
+                PointF lTip = new PointF(cpPx.X + (float)(lsx * lLen), cpPx.Y + (float)(lsy * lLen));
                 DrawArrow2D(g, cpPx, lTip, Mint, 2.3f);
                 PlaceTag(g, "L", lTip.X - 6, lTip.Y - 8, Mint, canvas, usedTags);
             }
@@ -745,6 +847,10 @@ namespace CosmFoundry
             if (cur.LiftN > 1.0) roRight = DrawRightText(g, "LIFT " + FmtForceShort(cur.LiftN), roRight, canvas.Y + 6, Mint, 9.5f, true);
             if (cur.DragN > 1.0) roRight = DrawRightText(g, "DRAG " + FmtForceShort(cur.DragN), roRight, canvas.Y + 6, Amber, 9.5f, true);
             if (bVel) roRight = DrawRightText(g, "V " + cur.Speed.ToString("0.0", Inv) + " m/s", roRight, canvas.Y + 6, Blue, 9.5f, true);
+            string modeTag = colorMode == 0 ? "TEMP HEAT" : "LOAD HEAT";
+            DrawRightText(g, modeTag + "  \u00B7  \u03C9 " + cur.OmegaX.ToString("+0.000;-0.000;0.000", Inv) + " " +
+                cur.OmegaY.ToString("+0.000;-0.000;0.000", Inv) + " " + cur.OmegaZ.ToString("+0.000;-0.000;0.000", Inv) + " rad/s",
+                canvas.Right - 8, canvas.Y + 22, colorMode == 0 ? Amber : Purple, 9.5f, true);
             if (!bFlow)
             {
                 string note = cur.QPa <= 0.5 && cur.Mach < 0.05 ? "VACUUM \u00B7 NO STREAMLINES" : "LOW SPEED \u00B7 STREAMLINES OFF";
@@ -795,15 +901,12 @@ namespace CosmFoundry
             faces.Add(f);
         }
 
-        void AddBoxFaces(List<Face3> faces, GeoPart p, Color baseCol, Func<V3, V3> toCam)
+        void AddBoxFaces(List<Face3> faces, GeoPart p, Color baseCol, Func<V3, V3> toCam, V3 bodyPivot, AeroSample attitude)
         {
             V3[] c = new V3[8];
             for (int i = 0; i < 8; i++)
             {
-                V3 corner = PartCorner(p, i + (i << 8)); // i bits: bit0=x, bit1=y, bit2=z
-                // PartCorner expects bits 0=x,1=y,2=z; rebuild directly to keep mapping clear.
-                corner = PartCorner(p, i);
-                c[i] = toCam(corner);
+                c[i] = toCam(PartCornerWorld(p, i, bodyPivot, attitude));
             }
             int[][] quads =
             {
@@ -820,7 +923,7 @@ namespace CosmFoundry
             }
         }
 
-        void AddPrismFaces(List<Face3> faces, GeoPart p, Color baseCol, Func<V3, V3> toCam)
+        void AddPrismFaces(List<Face3> faces, GeoPart p, Color baseCol, Func<V3, V3> toCam, V3 bodyPivot, AeroSample attitude)
         {
             int n = 12;
             double rB = p.DX * 0.5;
@@ -833,8 +936,10 @@ namespace CosmFoundry
                 double ca = Math.Cos(a), sa = Math.Sin(a);
                 V3 lb = new V3(rB * ca, rB * sa, -p.DZ * 0.5);
                 V3 lt = new V3(rT * ca, rT * sa, p.DZ * 0.5);
-                bot[i] = toCam(RotateByQuat(lb, p.QX, p.QY, p.QZ, p.QW) + new V3(p.X, p.Y, p.Z));
-                top[i] = toCam(RotateByQuat(lt, p.QX, p.QY, p.QZ, p.QW) + new V3(p.X, p.Y, p.Z));
+                V3 wb = AttWorldPoint(RotateByQuat(lb, p.QX, p.QY, p.QZ, p.QW) + new V3(p.X, p.Y, p.Z), bodyPivot, attitude);
+                V3 wt = AttWorldPoint(RotateByQuat(lt, p.QX, p.QY, p.QZ, p.QW) + new V3(p.X, p.Y, p.Z), bodyPivot, attitude);
+                bot[i] = toCam(wb);
+                top[i] = toCam(wt);
             }
             for (int i = 0; i < n; i++)
             {
@@ -901,7 +1006,8 @@ namespace CosmFoundry
                 return;
             }
             GeometryBlock geo = currentGeometry;
-            V3 center = new V3(0.5 * (geo.MinX + geo.MaxX), 0.5 * (geo.MinY + geo.MaxY), 0.5 * (geo.MinZ + geo.MaxZ));
+            V3 bodyCenter = new V3(0.5 * (geo.MinX + geo.MaxX), 0.5 * (geo.MinY + geo.MaxY), 0.5 * (geo.MinZ + geo.MaxZ));
+            V3 center = bodyCenter;
             double yaw = orbitYaw, pitch = orbitPitch;
             double cyaw = Math.Cos(yaw), syaw = Math.Sin(yaw), cpit = Math.Cos(pitch), spit = Math.Sin(pitch);
             double halfLen = 0.5 * (geo.MaxZ - geo.MinZ) + geo.MaxR;
@@ -929,36 +1035,60 @@ namespace CosmFoundry
             };
 
             double phase = Environment.TickCount * 0.001;
-            V3 flow = AirflowDirBody(cur);
+            // Real attitude rotates the hull while the airflow stays expressed in the
+            // render frame: flow_render = Q_body_to_render * flow_body.
+            V3 flowBody = AirflowDirBody(cur);
+            V3 flow = AttVec(flowBody, cur).Normalized();
             V3 upRef = Math.Abs(flow.Z) > 0.9 ? new V3(1, 0, 0) : new V3(0, 0, 1);
             V3 U = flow.Cross(upRef).Normalized();
             V3 W = flow.Cross(U).Normalized();
             double R = geo.MaxR;
-            double L = Math.Max(geo.MaxZ - geo.MinZ, 0.2);
             bool bFlow = cur.QPa > 0.5 && cur.Speed > 0.05;
             double sep = Clamp((Math.Abs(cur.AoaDeg) - 12.0) / 55.0, 0.0, 1.0);
 
-            // Slices along body Z for the hull profile radius.
+            // Projected extents along the render-frame airflow for slices, shock apex and wake.
+            double minProj = 1e9, maxProj = -1e9, tipProj = 1e9;
+            V3 tipWorld = center;
+            foreach (GeoPart p in geo.Parts)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    V3 wc = PartCornerWorld(p, i, bodyCenter, cur);
+                    double pr = (wc - center).Dot(flow);
+                    if (pr < minProj) minProj = pr;
+                    if (pr > maxProj) maxProj = pr;
+                    if (pr < tipProj) { tipProj = pr; tipWorld = wc; }
+                }
+            }
+            if (maxProj < minProj) { minProj = -0.1; maxProj = 0.1; }
+            double L = Math.Max(maxProj - minProj, 0.2);
+
+            // Slices along the airflow direction for the hull profile radius.
             var sliceS = new List<double>();
             var sliceR = new List<double>();
             int slices = 44;
             for (int i = 0; i <= slices; i++)
             {
-                double z = geo.MinZ + (geo.MaxZ - geo.MinZ) * i / slices;
+                double sVal = minProj + (maxProj - minProj) * i / slices;
                 double rr = 0.0;
                 foreach (GeoPart p in geo.Parts)
                 {
                     if (p.IsWing) continue;
-                    double hz = Math.Max(p.DZ * 0.5, 0.06);
-                    if (z >= p.Z - hz - 0.06 && z <= p.Z + hz + 0.06) rr = Math.Max(rr, Math.Max(p.DX, p.DY) * 0.5);
+                    double minPs = 1e9, maxPs = -1e9;
+                    for (int k = 0; k < 8; k++)
+                    {
+                        double pr = (PartCornerWorld(p, k, bodyCenter, cur) - center).Dot(flow);
+                        if (pr < minPs) minPs = pr;
+                        if (pr > maxPs) maxPs = pr;
+                    }
+                    if (sVal >= minPs - 0.06 && sVal <= maxPs + 0.06) rr = Math.Max(rr, Math.Max(p.DX, p.DY) * 0.5);
                 }
-                V3 pt = new V3(0, 0, z) - center;
-                sliceS.Add(pt.Dot(flow));
+                sliceS.Add(sVal);
                 sliceR.Add(rr);
             }
-            double sUp = -(0.5 * L + R * 4.0 + 0.4);
-            double sDown = 0.5 * L + R * 5.0 + 0.6;
-            double sTail = sliceS[sliceS.Count - 1] + 0.2;
+            double sUp = minProj - (R * 4.0 + 0.4);
+            double sDown = maxProj + (R * 5.0 + 0.6);
+            double sTail = maxProj + 0.2;
             double depthSplit = R * 0.55;
 
             // Build 3D streamlines.
@@ -1021,9 +1151,7 @@ namespace CosmFoundry
             if (bFlow && cur.Mach >= 1.05)
             {
                 double mu = Math.Asin(Clamp(1.0 / cur.Mach, 0.0, 1.0));
-                double tipZ = flow.Z > 0 ? geo.MinZ : geo.MaxZ;
-                V3 tip = new V3(0, 0, tipZ);
-                PointF tipPx = Project(ToCam(tip));
+                PointF tipPx = Project(ToCam(tipWorld));
                 double coneLen = (L * 0.9 + R * 2.0);
                 using (var pen = new Pen(Color.FromArgb(85, Amber), 1.1f))
                 {
@@ -1032,21 +1160,43 @@ namespace CosmFoundry
                     {
                         double phi = ai * Math.PI / 4.0;
                         V3 dir = flow * Math.Cos(mu) + (U * Math.Cos(phi) + W * Math.Sin(phi)) * Math.Sin(mu);
-                        V3 end = tip + dir * coneLen;
-                        PointF endPx = Project(ToCam(end));
+                        PointF endPx = Project(ToCam(tipWorld + dir * coneLen));
                         g.DrawLine(pen, tipPx, endPx);
                     }
                 }
             }
 
-            // Build rocket faces.
+            // Build rocket faces in the integrated attitude frame.
             var faces = new List<Face3>();
             for (int pi = 0; pi < geo.Parts.Count; pi++)
             {
                 GeoPart p = geo.Parts[pi];
-                Color baseCol = PartBaseColor(p, pi);
-                if (p.IsWing || !p.IsRound) AddBoxFaces(faces, p, baseCol, ToCam);
-                else AddPrismFaces(faces, p, baseCol, ToCam);
+                Color baseCol = PartDisplayColor(cur, geo, pi, p);
+                double glow = PartThermalGlow(cur, geo, pi, p);
+                Color faceBase = glow > 0.01 ? LerpColor(baseCol, C(0xffe6b8), 0.22 * glow) : baseCol;
+                if (glow > 0.01)
+                {
+                    float gx0 = float.MaxValue, gy0 = float.MaxValue, gx1 = float.MinValue, gy1 = float.MinValue;
+                    for (int k = 0; k < 8; k++)
+                    {
+                        PointF sp = Project(ToCam(PartCornerWorld(p, k, bodyCenter, cur)));
+                        if (sp.X < gx0) gx0 = sp.X; if (sp.Y < gy0) gy0 = sp.Y;
+                        if (sp.X > gx1) gx1 = sp.X; if (sp.Y > gy1) gy1 = sp.Y;
+                    }
+                    float gw = gx1 - gx0, gh = gy1 - gy0;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float pad = (float)((5 + 7 * k) * (0.7 + 0.5 * glow));
+                        int alpha = (int)((72 - 18 * k) * glow);
+                        if (alpha <= 2) continue;
+                        using (var gb = new SolidBrush(Color.FromArgb(alpha, 0xff, 0x78, 0x32)))
+                        {
+                            g.FillEllipse(gb, gx0 - pad, gy0 - pad, gw + pad * 2, gh + pad * 2);
+                        }
+                    }
+                }
+                if (p.IsWing || !p.IsRound) AddBoxFaces(faces, p, faceBase, ToCam, bodyCenter, cur);
+                else AddPrismFaces(faces, p, faceBase, ToCam, bodyCenter, cur);
             }
             V3 light = new V3(0.35, 0.78, 0.52).Normalized();
             foreach (Face3 f in faces)
@@ -1075,25 +1225,109 @@ namespace CosmFoundry
             // Near streamlines drawn over the rocket.
             DrawFlow3DLanes(g, lanesScr, lanesZ, lanesPush, laneSeed, 1, depthSplit, phase, speedFrac, R);
 
-            // CP / COM markers in 3D.
-            V3 comCam = ToCam(new V3(geo.ComX, geo.ComY, geo.ComZ));
-            PointF comPx = Project(comCam);
+            // CP / COM markers in the rotated attitude frame.
+            var usedTags = new List<Rectangle>();
+            V3 noseWorld = AttVec(new V3(0, 0, 1), cur).Normalized();
+            V3 comWorld = AttWorldPoint(new V3(geo.ComX, geo.ComY, geo.ComZ), bodyCenter, cur);
+            V3 cpWorld = AttWorldPoint(new V3(cur.CpX, cur.CpY, cur.CpZ), bodyCenter, cur);
+            PointF comPx = Project(ToCam(comWorld));
+            PointF cpPx = Project(ToCam(cpWorld));
+            bool hasCp = Math.Abs(cur.CpX) > 1e-9 || Math.Abs(cur.CpY) > 1e-9 || Math.Abs(cur.CpZ) > 1e-9;
             using (var pen = new Pen(Amber, 2.2f))
             {
                 g.DrawLine(pen, comPx.X - 5, comPx.Y, comPx.X + 5, comPx.Y);
                 g.DrawLine(pen, comPx.X, comPx.Y - 5, comPx.X, comPx.Y + 5);
             }
-            if (cur.CpX != 0.0 || cur.CpY != 0.0 || cur.CpZ != 0.0)
+            if (hasCp)
             {
-                V3 cpCam = ToCam(new V3(cur.CpX, cur.CpY, cur.CpZ));
-                PointF cpPx = Project(cpCam);
                 PointF[] dia = { new PointF(cpPx.X, cpPx.Y - 6), new PointF(cpPx.X + 6, cpPx.Y), new PointF(cpPx.X, cpPx.Y + 6), new PointF(cpPx.X - 6, cpPx.Y) };
                 using (var b = new SolidBrush(Color.FromArgb(170, Blue))) g.FillPolygon(b, dia);
                 using (var pen = new Pen(Blue, 1.8f)) g.DrawPolygon(pen, dia);
             }
+            PlaceTag(g, "COM", comPx.X + 8, comPx.Y + 6, Amber, canvas, usedTags);
+            if (hasCp) PlaceTag(g, "CP", cpPx.X + 8, cpPx.Y - 8, Blue, canvas, usedTags);
 
-            // Orientation triad (bottom-left): nose +Z, velocity V, airflow F.
-            DrawOrientationTriad(g, canvas, ToCam, center, flow);
+            // Real force vectors in 3D: drag/lift directions come from LastAero
+            // (falling back to airflow geometry only for legacy rows); per-part
+            // arrows appear in LOAD HEAT mode.
+            double maxArm3 = Clamp(targetHalf * 0.55, 34.0, 88.0);
+            double fRef = Math.Max(Math.Max(cur.DragN, cur.LiftN), Math.Max(cur.ThrustN, 1.0));
+            Func<V3, V3, float, PointF> ArrowTip = delegate(V3 fromW, V3 dirW, float lenPx)
+            {
+                PointF p0 = Project(ToCam(fromW));
+                V3 d = dirW.Normalized();
+                PointF p1 = Project(ToCam(fromW + d * 0.6));
+                float dx = p1.X - p0.X, dy = p1.Y - p0.Y;
+                float ll = (float)Math.Sqrt(dx * dx + dy * dy);
+                if (ll < 1.0e-4f) return p0;
+                return new PointF(p0.X + dx / ll * lenPx, p0.Y + dy / ll * lenPx);
+            };
+            V3 dragLocal = new V3(cur.DragDirX, cur.DragDirY, cur.DragDirZ);
+            V3 liftLocal = new V3(cur.LiftDirX, cur.LiftDirY, cur.LiftDirZ);
+            V3 dragDirW = cur.HasVectors && dragLocal.Length() > 0.2 ? AttVec(dragLocal, cur).Normalized() : flow;
+            V3 liftDirW;
+            if (cur.HasVectors && liftLocal.Length() > 0.2) liftDirW = AttVec(liftLocal, cur).Normalized();
+            else
+            {
+                liftDirW = noseWorld - flow * flow.Dot(noseWorld);
+                liftDirW = liftDirW.Length() > 1.0e-3 ? liftDirW.Normalized() : W;
+            }
+            V3 forceOrigin = hasCp ? cpWorld : comWorld;
+            if (cur.DragN > 1.0)
+            {
+                float dLen = (float)(10.0 + maxArm3 * Math.Sqrt(cur.DragN / fRef));
+                PointF from = Project(ToCam(forceOrigin));
+                PointF tip = ArrowTip(forceOrigin, dragDirW, dLen);
+                DrawArrow2D(g, from, tip, Amber, 2.2f);
+                PlaceTag(g, "D " + FmtForceShort(cur.DragN), tip.X + 4, tip.Y - 14, Amber, canvas, usedTags);
+            }
+            if (cur.LiftN > 1.0)
+            {
+                float lLen = (float)(10.0 + maxArm3 * Math.Sqrt(cur.LiftN / fRef));
+                PointF from = Project(ToCam(forceOrigin));
+                PointF tip = ArrowTip(forceOrigin, liftDirW, lLen);
+                DrawArrow2D(g, from, tip, Mint, 2.2f);
+                PlaceTag(g, "L " + FmtForceShort(cur.LiftN), tip.X + 4, tip.Y - 14, Mint, canvas, usedTags);
+            }
+            if (cur.ThrustN > 1.0)
+            {
+                V3 tailWorld = AttWorldPoint(new V3(0, 0, geo.MinZ), bodyCenter, cur);
+                float tLen = (float)(10.0 + maxArm3 * Math.Sqrt(cur.ThrustN / fRef));
+                PointF from = Project(ToCam(tailWorld));
+                PointF tip = ArrowTip(tailWorld, noseWorld, tLen);
+                DrawArrow2D(g, from, tip, Purple, 2.2f);
+                PlaceTag(g, "T " + FmtForceShort(cur.ThrustN), tip.X + 4, tip.Y - 14, Purple, canvas, usedTags);
+            }
+            if (colorMode == 1 && cur.HasParts && cur.PartIds.Length > 0)
+            {
+                double maxMag = MaxPartForceMag(cur);
+                if (maxMag > 1.0e-6)
+                {
+                    var order = new List<int>();
+                    for (int i = 0; i < cur.PartForcesN.Length; i++) order.Add(i);
+                    order.Sort(delegate(int a, int b) { return cur.PartForcesN[b].Length().CompareTo(cur.PartForcesN[a].Length()); });
+                    int drawn = 0;
+                    foreach (int idx in order)
+                    {
+                        if (drawn >= 4) break;
+                        double mag = cur.PartForcesN[idx].Length();
+                        if (mag < 1.0e-3) continue;
+                        V3 localPoint = idx < cur.PartPointsM.Length ? cur.PartPointsM[idx] : new V3(0, 0, geo.ComZ);
+                        V3 pointW = AttWorldPoint(localPoint, bodyCenter, cur);
+                        V3 forceW = AttVec(cur.PartForcesN[idx], cur).Normalized();
+                        float lenPx = (float)(12.0 + maxArm3 * 0.55 * Math.Sqrt(mag / maxMag));
+                        PointF from = Project(ToCam(pointW));
+                        PointF tip = ArrowTip(pointW, forceW, lenPx);
+                        Color col = LoadHeatColor(mag / maxMag);
+                        DrawArrow2D(g, from, tip, col, 1.7f);
+                        PlaceTag(g, "F" + (idx + 1).ToString(Inv) + " " + FmtForceShort(mag), tip.X + 4, tip.Y - 14, col, canvas, usedTags);
+                        drawn++;
+                    }
+                }
+            }
+
+            // Orientation triad (bottom-left): nose +Z, velocity V, airflow F (all render frame).
+            DrawOrientationTriad(g, canvas, ToCam, center, flow, noseWorld);
 
             // Canvas captions.
             Label(g, "GEOMETRIC FLOW GUIDE  \u00B7  NOT CFD", canvas.X + 8, canvas.Y + 6, canvas.Width - 16, WithAlpha(Muted, 170), 9.5f);
@@ -1108,9 +1342,11 @@ namespace CosmFoundry
             int fy = canvas.Bottom + 7;
             string vname = string.IsNullOrEmpty(cur.Vessel) ? "VESSEL" : cur.Vessel;
             string geoTag = geo.Fallback ? "schematic" : (geo.Parts.Count + " parts");
-            Label(g, vname + "  \u00B7  " + geoTag + "  \u00B7  STAGE " + (cur.Stage + 1).ToString(Inv), r.X + 14, fy, r.Width - 28, Ink, 11f, true);
+            Label(g, vname + "  \u00B7  " + geoTag + "  \u00B7  STAGE " + (cur.Stage + 1).ToString(Inv) + "  \u00B7  " +
+                (colorMode == 0 ? "TEMP HEAT" : "LOAD HEAT"), r.X + 14, fy, r.Width - 28, Ink, 11f, true);
             fy += 18;
-            Label(g, "M " + cur.Mach.ToString("0.000", Inv) + "   q " + (cur.QPa / 1000.0).ToString("0.00", Inv) + " kPa   AoA " + FmtSigned(cur.AoaDeg, "0.00") + "\u00B0   Slip " + FmtSigned(cur.SlipDeg, "0.00") + "\u00B0   v " + cur.Speed.ToString("0.0", Inv) + " m/s",
+            Label(g, "M " + cur.Mach.ToString("0.000", Inv) + "   q " + (cur.QPa / 1000.0).ToString("0.00", Inv) + " kPa   AoA " + FmtSigned(cur.AoaDeg, "0.00") + "\u00B0   Slip " + FmtSigned(cur.SlipDeg, "0.00") + "\u00B0   v " + cur.Speed.ToString("0.0", Inv) + " m/s" +
+                "   \u03C9 " + cur.OmegaX.ToString("+0.00;-0.00;0.00", Inv) + "/" + cur.OmegaY.ToString("+0.00;-0.00;0.00", Inv) + "/" + cur.OmegaZ.ToString("+0.00;-0.00;0.00", Inv) + " rad/s",
                 r.X + 14, fy, r.Width - 28, Muted, 10.5f);
             fy += 17;
             Label(g, (geo.Fallback ? "SCHEMATIC \u661F\u7BAD" : "RECORDER GEOMETRY") + "  \u00B7  \u6D41\u7EBF\u4E3A\u51E0\u4F55\u504F\u8F6C\u793A\u610F  \u00B7  " + (geo.Fallback ? "no parts sidecar" : "flight-aero-*.parts.csv"),
@@ -1184,11 +1420,11 @@ namespace CosmFoundry
 
         static Color lerpFlowBlueMint(double t) { return LerpColor(C(0x74bafa), C(0x4be6c2), t); }
 
-        void DrawOrientationTriad(Graphics g, Rectangle canvas, Func<V3, V3> toCam, V3 center, V3 flow)
+        void DrawOrientationTriad(Graphics g, Rectangle canvas, Func<V3, V3> toCam, V3 center, V3 flow, V3 noseWorld)
         {
             float ox = canvas.X + 46, oy = canvas.Bottom - 46;
             V3 camCenter = toCam(center);
-            V3[] dirs = { new V3(0, 0, 1), flow * -1.0, flow };
+            V3[] dirs = { noseWorld, flow * -1.0, flow };
             string[] labels = { "Z", "V", "F" };
             Color[] cols = { Mint, Blue, C(0x8fd8ff) };
             for (int i = 0; i < 3; i++)

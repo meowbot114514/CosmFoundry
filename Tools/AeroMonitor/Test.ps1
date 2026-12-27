@@ -5,44 +5,42 @@ $exe = (Resolve-Path "$PSScriptRoot\..\..\Saved\Tools\CosmAeroMonitor.exe").Path
 $root = Join-Path (Split-Path $exe) ("TestAero-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
 $inv = [Globalization.CultureInfo]::InvariantCulture
-$header = 'universe_s,body,vessel,vessel_guid,stage,alt_m,air_density_kg_m3,air_pressure_pa,air_temperature_k,sound_speed_mps,speed_mps,mach,q_pa,aoa_deg,slip_deg,mass_kg,fuel_kg,throttle,thrust_n,drag_n,lift_n,induced_drag_n,load_n,torque_x_nm,torque_y_nm,torque_z_nm,cp_x_m,cp_y_m,cp_z_m,cd,cl,cm,ref_area_m2,ref_diameter_m,limited'
-function Row([double]$t, [double]$mach, [double]$q, [string]$vessel = 'Vessel_1', [int]$limited = 0, [double]$aoa = 4.0) {
+function F([double]$v) { return $v.ToString('R', $inv) }
+$headerCols = @(
+    'universe_s','body','vessel','vessel_guid','stage','alt_m','air_density_kg_m3','air_pressure_pa','air_temperature_k',
+    'sound_speed_mps','speed_mps','mach','q_pa','aoa_deg','slip_deg','mass_kg','fuel_kg','throttle','thrust_n',
+    'drag_n','lift_n','induced_drag_n','load_n','torque_x_nm','torque_y_nm','torque_z_nm','cp_x_m','cp_y_m','cp_z_m',
+    'cd','cl','cm','ref_area_m2','ref_diameter_m','limited',
+    'omega_x_rad_s','omega_y_rad_s','omega_z_rad_s','drag_dir_x','drag_dir_y','drag_dir_z','lift_dir_x','lift_dir_y','lift_dir_z',
+    'drag_fx_n','drag_fy_n','drag_fz_n','lift_fx_n','lift_fy_n','lift_fz_n',
+    'vertical_mps','apo_m','peri_m','ecc','inc_deg','orbit_bound','stage_fuel_kg','stage_fuel_cap_kg','stage_fuels_kg',
+    'mass_nonfuel_kg','payload_mass_kg',
+    'hottest_shield_k','peak_flux_wm2','total_loss_kg','ablator_fraction','shield_coverage','critical_k','critical_limit_k',
+    'critical_part_id','critical_shield_prot','chute_too_hot','heat_flux_wm2','heat_temp_k',
+    'min_joint_strength_n','joint_utilization','damaged_joint_count',
+    'part_ids','part_temps_k','part_ablated_kg','part_limits_k','part_core_k','part_mass_kg','part_fuel_kg',
+    'part_forces_n','part_points_m'
+)
+$header = $headerCols -join ','
+if ($headerCols.Count -ne 85) { throw "Test header must have 85 columns, got $($headerCols.Count)" }
+function Row([double]$t, [double]$mach, [double]$q, [string]$vessel = 'Vessel_1', [int]$limited = 0, [double]$aoa = 4.0,
+             [double]$omega = 0.0, [double]$heatK = 600.0, [double]$joint = 0.42, [int]$dmg = 0, [int]$chute = 0,
+             [double]$vz = -12.5, [int]$bound = 1, [string]$guid = '63B80E274F8243C3B208CAA249EBBF31') {
     $f = @(
-        $t.ToString('R', $inv),
-        '"Foundry-1"',
-        ('"' + $vessel.Replace('"', '""') + '"'),
-        '"63B80E274F8243C3B208CAA249EBBF31"',
-        '0',
-        '1201.5',
-        '1.2249',
-        '101311.5',
-        '288.14',
-        '340.29',
-        ($mach * 340.0).ToString('R', $inv),
-        $mach.ToString('R', $inv),
-        $q.ToString('R', $inv),
-        $aoa.ToString('R', $inv),
-        '-0.5',
-        '143384',
-        '124034',
-        '0.5',
-        '2400000',
-        '400000',
-        '30000',
-        '1200',
-        '500000',
-        '-2.3',
-        '220.5',
-        '0.1',
-        '-0.1',
-        '0.0',
-        '6.5',
-        '1.1036',
-        '0.0963',
-        '0.1909',
-        '11.0',
-        '3.75',
-        $limited.ToString($inv)
+        (F $t), '"Foundry-1"', ('"' + $vessel.Replace('"', '""') + '"'), ('"' + $guid + '"'), '0',
+        '1201.5', '1.2249', '101311.5', '288.14', '340.29', (F ($mach * 340.0)), (F $mach), (F $q), (F $aoa), '-0.5',
+        '143384', '124034', '0.5', '2400000', '400000', '30000', '1200', '500000', '-2.3', '220.5', '0.1', '-0.1', '0.0', '6.5',
+        '1.1036', '0.0963', '0.1909', '11.0', '3.75', $limited.ToString($inv),
+        (F $omega), (F ($omega * 0.5)), (F (-$omega * 0.25)),
+        '0.6', '0', '-0.8', '0.8', '0', '0.6',
+        '240000', '0', '-320000', '32000', '0', '24000',
+        (F $vz), '200000', '190000', '0.001', '5.0', $bound.ToString($inv),
+        '100000', '150000', '100000.000000|20000.000000|5000.000000', '50000', '0',
+        '1400', '1200000', '12.5', '0.9', '0.95', (F $heatK), '1500', '"heat_shield"', '0.5', $chute.ToString($inv), '1200000', (F $heatK),
+        '2000000', (F $joint), $dmg.ToString($inv),
+        'nose_cone|tank_l|fin_basic', ((F $heatK) + '|410.50|350.00'), '0|1.5|0', '1200.00|1500.00|1500.00',
+        '-1.00|400.50|-1.00', '120.5|2500.75|80.25', '0|1000.5|0',
+        '1000:0:0|0:500:-2000|2500:0:0', '0:0:1|0:0:2|0:0:-1.5'
     )
     return ($f -join ',')
 }
@@ -70,6 +68,7 @@ $j = Get-Content (Join-Path $dirA 'live.json') -Raw -Encoding UTF8 | ConvertFrom
 if ($j.mode -ne 'live' -or $j.rows -ne 2 -or $j.skipped -ne 0) { throw "Live rotation rows/mode mismatch: rows=$($j.rows) mode=$($j.mode) skipped=$($j.skipped)" }
 if ((Split-Path $j.source -Leaf) -ne (Split-Path $fileB -Leaf)) { throw "Did not switch to newer session: $($j.source)" }
 if (!(Near $j.latest.mach 1.2) -or !(Near $j.stats.max_q_pa 6000)) { throw "Live latest values mismatch" }
+if (!(Near $j.latest.omega_x_rad_s 0) -or @($j.latest.part_ids).Count -ne 3) { throw "Extended row arrays were not parsed in live mode" }
 if ($j.state -ne 'LIVE') { throw "Expected LIVE state, got $($j.state)" }
 if ((Get-Item $pngA).Length -lt 10000) { throw 'Empty live snapshot' }
 
@@ -85,16 +84,18 @@ $row3 = Row 0.2 0.3 300
 $row4 = Row 0.3 0.4 400
 [IO.File]::AppendAllText($fileC, $row3 + "`n" + $row4.Substring(0, 25))
 Start-Sleep -Milliseconds 600
-$row5 = Row 0.4 0.5 25000 'Vessel_1' 1 12.5
+$row5 = Row 0.4 0.5 25000 'Vessel_1' 1 12.5 0.0 1450.0 0.9 2 1
 [IO.File]::AppendAllText($fileC, $row4.Substring(25) + "`n" + "garbage,line,too,short`n" + $row5 + "`n")
 if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw "Tail snapshot failed code=$($p.ExitCode)" }
 $j = Get-Content (Join-Path $dirB 'tail.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($j.rows -ne 5 -or $j.skipped -ne 1) { throw "Tail rows/skipped mismatch: rows=$($j.rows) skipped=$($j.skipped)" }
 if (!(Near $j.latest.mach 0.5) -or !(Near $j.latest.q_pa 25000) -or $j.latest.limited -ne 1) { throw "Tail latest mismatch" }
 if (!(Near $j.stats.max_mach 0.5) -or !(Near $j.stats.max_q_pa 25000) -or $j.stats.limited_rows -ne 1) { throw "Tail stats mismatch" }
+if (!(Near $j.stats.max_critical_k 1450) -or !(Near $j.stats.max_joint_utilization 0.9)) { throw "Tail thermal/structure stats mismatch" }
+if (@($j.alarms).Count -lt 3) { throw "Tail thermal/structure alarms were not raised" }
 if ((Get-Item $pngB).Length -lt 10000) { throw 'Empty tail snapshot' }
 
-# 3. Replay: --file, quoted vessel with comma and quote, missing trailing newline.
+# 3. Replay: --file, quoted vessel with comma and quote, missing trailing newline, no telemetry dir.
 $rep = Join-Path $root 'replay.csv'
 $rows = @(
     (Row 1.0 0.3 1000 'Vessel "A", 2' 0 2.0),
@@ -103,11 +104,13 @@ $rows = @(
 )
 [IO.File]::WriteAllText($rep, $header + "`n" + ($rows -join "`n"))
 $pngR = Join-Path $root 'replay.png'
-$j = Wait-Snapshot "--file `"$rep`" --snapshot `"$pngR`" --timeout 10" (Join-Path $root 'replay.json') $pngR
+$noTel = Join-Path $root 'no-telemetry'
+$j = Wait-Snapshot "--file `"$rep`" --telemetry-dir `"$noTel`" --snapshot `"$pngR`" --timeout 10" (Join-Path $root 'replay.json') $pngR
 if ($j.mode -ne 'history' -or $j.state -ne 'HISTORY' -or $j.rows -ne 3 -or $j.skipped -ne 0) { throw "Replay mode/rows mismatch: rows=$($j.rows) skipped=$($j.skipped)" }
 if ($j.latest.vessel -ne 'Vessel "A", 2') { throw "Quoted vessel parse mismatch: [$($j.latest.vessel)]" }
 if (!(Near $j.latest.mach 0.6) -or !(Near $j.stats.max_mach 0.9) -or $j.stats.limited_rows -ne 1) { throw "Replay stats mismatch" }
 if ($j.view -ne 'flow' -or $j.geometry.source -ne 'fallback' -or $j.geometry.part_count -lt 5) { throw "Replay should fall back to schematic geometry in flow view" }
+if ($j.links.telemetry.linked) { throw "Replay without telemetry directory should not link" }
 
 # 4. Flow views with a recorder geometry sidecar, maxq cursor and telemetry view.
 $dirG = Join-Path $root 'geom'
@@ -122,21 +125,102 @@ $rowsG = @(
 $partsG = Join-Path $dirG 'flight-aero-20260102-000000-001.parts.csv'
 $partsHeader = 'vessel_stage,com_x_m,com_y_m,com_z_m,name,part_stage,rel_x_m,rel_y_m,rel_z_m,dim_x_m,dim_y_m,dim_z_m,qx,qy,qz,qw,wing_area_m2,top_diameter_m,flags'
 $partsRows = @(
-    '0,0.000000,0.000000,1.000000,tank_l,0,0.000000,0.000000,0.000000,2.000000,2.000000,3.000000,0,0,0,1,0.000000,0.000000,1',
     '0,0.000000,0.000000,1.000000,nose_cone,0,0.000000,0.000000,2.250000,1.400000,1.400000,1.500000,0,0,0,1,0.000000,0.000000,3',
+    '0,0.000000,0.000000,1.000000,tank_l,0,0.000000,0.000000,0.000000,2.000000,2.000000,3.000000,0,0,0,1,0.000000,0.000000,1',
     '0,0.000000,0.000000,1.000000,fin_basic,0,1.200000,0.000000,-0.500000,0.150000,2.000000,1.800000,0,0,0,1,2.000000,0.000000,8',
     '1,0.000000,0.000000,0.500000,tank_m,1,0.000000,0.000000,2.500000,1.200000,1.200000,2.000000,0,0,0,1,0.000000,0.000000,1'
 )
 [IO.File]::WriteAllText($partsG, $partsHeader + "`n" + ($partsRows -join "`n") + "`n")
 $pngG = Join-Path $dirG 'flow.png'
-$j = Wait-Snapshot "--file `"$csvG`" --view flow --cursor maxq --snapshot `"$pngG`" --timeout 10" (Join-Path $dirG 'flow.json') $pngG
+$j = Wait-Snapshot "--file `"$csvG`" --telemetry-dir `"$noTel`" --view flow --cursor maxq --snapshot `"$pngG`" --timeout 10" (Join-Path $dirG 'flow.json') $pngG
 if ($j.view -ne 'flow' -or $j.rows -ne 3 -or $j.skipped -ne 0) { throw "Flow snapshot mismatch: view=$($j.view) rows=$($j.rows)" }
 if ($j.geometry.source -ne 'parts' -or $j.geometry.part_count -ne 3 -or $j.geometry.block_stage -ne 0 -or !(Near $j.geometry.length_m 4.5)) {
     throw "Geometry sidecar mismatch: source=$($j.geometry.source) parts=$($j.geometry.part_count) block=$($j.geometry.block_stage) len=$($j.geometry.length_m)"
 }
 if (!(Near $j.latest.mach 1.5) -or !(Near $j.latest.q_pa 30000) -or $j.cursor -ne 1) { throw "maxq cursor mismatch: cursor=$($j.cursor) mach=$($j.latest.mach)" }
 $pngT = Join-Path $dirG 'telemetry.png'
-$j = Wait-Snapshot "--file `"$csvG`" --view telemetry --cursor 0.2 --snapshot `"$pngT`" --timeout 10" (Join-Path $dirG 'telemetry.json') $pngT
+$j = Wait-Snapshot "--file `"$csvG`" --telemetry-dir `"$noTel`" --view telemetry --cursor 0.2 --snapshot `"$pngT`" --timeout 10" (Join-Path $dirG 'telemetry.json') $pngT
 if ($j.view -ne 'telemetry' -or !(Near $j.latest.mach 0.9) -or $j.cursor -ne 2 -or $j.geometry.part_count -ne 3) { throw "Telemetry replay mismatch" }
 
-Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery, replay, flow 2D/3D geometry and view switching passed. $root"
+# 5. Extensions 1-3: thermal/structure, attitude/force vectors/parts, telemetry samples + events link.
+$dirX = Join-Path $root 'ext'
+New-Item -ItemType Directory -Path $dirX | Out-Null
+$csvX = Join-Path $dirX 'flight-aero-20260103-000000-001.csv'
+$rowsX = @(
+    (Row 0.0 0.5 1000 'Vessel_1' 0 2.0 0.0 600.0 0.2 0 0 -12.0 1),
+    (Row 0.1 1.5 30000 'Vessel_1' 0 4.0 0.4 1450.0 0.9 2 1 -12.5 1),
+    (Row 0.2 0.9 12000 'Vessel_1' 0 4.0 0.8 1300.0 0.8 2 1 -13.0 1)
+)
+[IO.File]::WriteAllText($csvX, $header + "`n" + ($rowsX -join "`n") + "`n")
+$partsX = Join-Path $dirX 'flight-aero-20260103-000000-001.parts.csv'
+[IO.File]::WriteAllText($partsX, $partsHeader + "`n" + ($partsRows[0..2] -join "`n") + "`n")
+$telDir = Join-Path $root 'Telemetry\Flights'
+New-Item -ItemType Directory -Path $telDir | Out-Null
+$telHeader = 'utc,universe_sec,vessel_guid,vessel,soi,altitude_m,speed_mps,vertical_mps,apo_m,peri_m,ecc,inc_deg,mass_kg,fuel_kg,stage,throttle,thrust_n,accel_mps2,q_pa,ec,ec_cap,heat_flux_wm2,heat_k,guidance_kind,guidance_phase,node_dv_mps,sas_mode,flags,state_version'
+function TelRow([double]$t, [string]$guid = '63B80E274F8243C3B208CAA249EBBF31', [double]$vz = -10.5) {
+    return (@('2026-12-28T00:00:00', (F $t), ('"' + $guid + '"'), '"Foundry-1"', '"Foundry-1"', '1201.5', '150.0', (F $vz),
+        '200000', '195000', '0.002', '5.0', '150000', '100000', '0', '0.5', '2400000', '12.5', '4000', '450', '500',
+        '1250000', '1420', '1', '1', '120', '2', '28', '1') -join ',')
+}
+$telSamples = Join-Path $telDir 'flight-20260103-000000-ABC123-samples.csv'
+$telEvents = Join-Path $telDir 'flight-20260103-000000-ABC123-events.csv'
+$telRows = @(
+    (TelRow 0.0 '63B80E274F8243C3B208CAA249EBBF31' -10.0),
+    (TelRow 0.1 '63B80E274F8243C3B208CAA249EBBF31' -10.5),
+    (TelRow 0.1 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' -999.0),
+    (TelRow 0.2 '63B80E274F8243C3B208CAA249EBBF31' -11.0),
+    (TelRow 50.0 '63B80E274F8243C3B208CAA249EBBF31' -77.0)
+)
+[IO.File]::WriteAllText($telSamples, $telHeader + "`n" + ($telRows -join "`n") + "`n")
+$evHeader = 'utc,universe_sec,vessel_guid,vessel,kind,warning,detail,mass_kg,fuel_kg'
+$evRows = @(
+    '2026-12-28T00:00:00,0.050000,"63B80E274F8243C3B208CAA249EBBF31","Vessel_1","STAGE",0,"stage 0 -> 1",150000,100000',
+    '2026-12-28T00:00:00,0.050000,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","Other","DOCK",0,"other vessel event",1,0',
+    '2026-12-28T00:00:00,0.180000,"63B80E274F8243C3B208CAA249EBBF31","Vessel_1","APOAPSIS",1,"apoapsis 200.0 km",149000,99000'
+)
+[IO.File]::WriteAllText($telEvents, $evHeader + "`n" + ($evRows -join "`n") + "`n")
+$pngX = Join-Path $dirX 'flow_load.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view flow --color load --cursor 0.1 --snapshot `"$pngX`" --timeout 10" (Join-Path $dirX 'flow_load.json') $pngX
+if ($j.view -ne 'flow' -or $j.color_mode -ne 'load' -or $j.rows -ne 3 -or $j.skipped -ne 0) { throw "Extension flow snapshot mismatch" }
+if (!(Near $j.latest.omega_x_rad_s 0.4) -or !(Near $j.latest.drag_dir_z -0.8) -or !(Near $j.latest.drag_fx_n 240000)) { throw "Attitude/force vector columns not parsed" }
+if (!(Near $j.latest.vertical_mps -12.5) -or $j.latest.orbit_bound -ne 1 -or !(Near $j.latest.apo_m 200000) -or !(Near $j.latest.ecc 0.001)) { throw "Orbit columns not parsed" }
+if (!(Near $j.latest.stage_fuel_kg 100000) -or @($j.latest.stage_fuels_kg).Count -ne 3) { throw "Stage fuel columns not parsed" }
+if (!(Near $j.latest.critical_k 1450) -or !(Near $j.latest.critical_limit_k 1500) -or $j.latest.critical_part_id -ne 'heat_shield' -or $j.latest.chute_too_hot -ne 1) { throw "Thermal summary columns not parsed" }
+if (!(Near $j.latest.joint_utilization 0.9) -or $j.latest.damaged_joint_count -ne 2 -or !(Near $j.latest.min_joint_strength_n 2000000)) { throw "Structure columns not parsed" }
+if (@($j.latest.part_ids).Count -ne 3 -or !(Near $j.latest.part_temps_k[0] 1450) -or !(Near $j.parts[0].force_mag_n 1000) -or !(Near $j.parts[2].force_mag_n 2500)) { throw "Per-part arrays not parsed" }
+if (!(Near $j.thermal.peak_flux_wm2 1200000) -or !(Near $j.thermal.ablator_fraction 0.9) -or !(Near $j.thermal.shield_coverage 0.95) -or !(Near $j.thermal.hottest_shield_k 1400)) { throw "Thermal section mismatch" }
+if (!(Near $j.structure.joint_utilization 0.9) -or $j.structure.damaged_joint_count -ne 2) { throw "Structure section mismatch" }
+$alarmText = (@($j.alarms) | ForEach-Object { $_.text }) -join ' | '
+if (@($j.alarms).Count -lt 3 -or $alarmText -notmatch 'CHUTE HOT' -or $alarmText -notmatch 'HEAT' -or $alarmText -notmatch 'JOINT') { throw "Alarms mismatch: $alarmText" }
+if ([Math]::Abs($j.attitude.quat_x) + [Math]::Abs($j.attitude.quat_y) + [Math]::Abs($j.attitude.quat_z) -lt 1e-6) { throw "Integrated attitude did not rotate" }
+if (-not $j.links.telemetry.linked -or !(Near $j.links.telemetry.sample.universe_sec 0.1)) { throw "Telemetry sample was not linked by guid+time" }
+if (!(Near $j.links.telemetry.sample.vertical_mps -10.5) -or !(Near $j.links.telemetry.sample.accel_mps2 12.5) -or !(Near $j.links.telemetry.sample.ec 450) -or !(Near $j.links.telemetry.sample.ec_cap 500)) { throw "Linked telemetry scalar fields mismatch" }
+if ($j.links.telemetry.sample.sas_name -ne 'PROGRADE' -or $j.links.telemetry.sample.guidance_kind_name -ne 'ASCENT' -or $j.links.telemetry.sample.guidance_phase_name -ne 'GravityTurn') { throw "Linked guidance/SAS names mismatch" }
+if (!(Near $j.links.telemetry.sample.node_dv_mps 120) -or !(Near $j.links.telemetry.sample.heat_flux_wm2 1250000) -or !(Near $j.links.telemetry.sample.heat_k 1420)) { throw "Linked node/heat fields mismatch" }
+if ($j.links.telemetry.events_total -ne 2 -or @($j.links.telemetry.events).Count -ne 1 -or $j.links.telemetry.events[0].kind -ne 'STAGE') { throw "Linked events mismatch: total=$($j.links.telemetry.events_total) near=$(@($j.links.telemetry.events).Count)" }
+if (!(Near $j.stats.max_heat_flux_wm2 1200000) -or !(Near $j.stats.max_critical_k 1450) -or !(Near $j.stats.max_joint_utilization 0.9)) { throw "Extended session stats mismatch" }
+
+$pngP = Join-Path $dirX 'parts.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --cursor 0.1 --snapshot `"$pngP`" --timeout 10" (Join-Path $dirX 'parts.json') $pngP
+if ($j.view -ne 'parts' -or $j.geometry.source -ne 'parts' -or $j.geometry.part_count -ne 3) { throw "PARTS view snapshot mismatch" }
+if ($j.parts[0].part_id -ne 'nose_cone' -or $j.parts[0].limit_k -ne 1200 -or !(Near $j.parts[0].temp_k 1450) -or !(Near $j.parts[0].force_n[0] 1000) -or !(Near $j.parts[0].point_m[2] 1)) { throw "Per-part JSON rows mismatch" }
+if (-not $j.links.telemetry.linked -or $j.links.telemetry.sample.sas_mode -ne 2) { throw "PARTS view telemetry link mismatch" }
+
+# 6. Legacy 35-column CSV still parses; missing layers stay unavailable without alarms.
+$dirL = Join-Path $root 'legacy'
+New-Item -ItemType Directory -Path $dirL | Out-Null
+$legacyHeader = ($headerCols[0..34] -join ',')
+$legacyRows = @(
+    (((Row 1.0 0.4 2000 'Legacy' 0 2.0).Split(','))[0..34] -join ','),
+    (((Row 1.1 0.6 4000 'Legacy' 0 3.0).Split(','))[0..34] -join ',')
+)
+$csvL = Join-Path $dirL 'flight-aero-20260104-000000-001.csv'
+[IO.File]::WriteAllText($csvL, $legacyHeader + "`n" + ($legacyRows -join "`n") + "`n")
+$pngL = Join-Path $dirL 'legacy_parts.png'
+$j = Wait-Snapshot "--file `"$csvL`" --telemetry-dir `"$noTel`" --view parts --cursor 1.1 --snapshot `"$pngL`" --timeout 10" (Join-Path $dirL 'legacy_parts.json') $pngL
+if ($j.view -ne 'parts' -or $j.rows -ne 2 -or $j.skipped -ne 0 -or !(Near $j.latest.mach 0.6)) { throw "Legacy CSV parse mismatch" }
+if (@($j.latest.part_ids).Count -ne 0 -or @($j.parts).Count -ne 0 -or @($j.alarms).Count -ne 0) { throw "Legacy row should not invent per-part/alarm data" }
+if (!(Near $j.latest.omega_x_rad_s 0) -or $j.links.telemetry.linked) { throw "Legacy row should keep zero/default extensions" }
+if ($j.geometry.source -ne 'fallback') { throw "Legacy CSV without parts sidecar should use schematic geometry" }
+
+Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery, replay, flow 2D/3D geometry, thermal/structure layer, attitude/force vectors, per-part loads, telemetry link and legacy compatibility passed. $root"

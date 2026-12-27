@@ -42,6 +42,54 @@ struct FCosmFlightAeroSample
 	double RefAreaM2 = 0.0;
 	double RefDiameterM = 0.0;
 	bool bLimited = false;
+
+	// Attitude and real force vectors from LastAero (vessel-local axes).
+	FVector AngularVelocityLocalRad = FVector::ZeroVector;
+	FVector DragDirLocal = FVector::ZeroVector;
+	FVector LiftDirLocal = FVector::ZeroVector;
+	FVector DragForceLocalN = FVector::ZeroVector;
+	FVector LiftForceLocalN = FVector::ZeroVector;
+
+	// Osculating orbit, vertical speed, stage propellant and mass distribution.
+	double VerticalSpeedMps = 0.0;
+	double ApoapsisM = -1.0;
+	double PeriapsisM = -1.0;
+	double Eccentricity = -1.0;
+	double InclinationDeg = 0.0;
+	bool bOrbitBound = false;
+	double CurrentStageFuelKg = 0.0;
+	double CurrentStageFuelCapacityKg = 0.0;
+	TArray<double> StageFuelKg;
+	double MassNonFuelKg = 0.0;
+	double PayloadMassKg = 0.0;
+
+	// Thermal summary (GetThermal).
+	double HottestShieldK = 0.0;
+	double PeakFluxWm2 = 0.0;
+	double TotalLossKg = 0.0;
+	double AblatorFraction = 0.0;
+	double ShieldCoverage = 0.0;
+	double CriticalK = 300.0;
+	double LimitK = 1500.0;
+	double CriticalShieldProtection01 = 0.0;
+	FString CriticalPartId;
+	bool bChuteTooHot = false;
+	double HeatFluxWm2 = 0.0;
+	double HeatTempK = 300.0;
+
+	// Structure and per-part state, all parallel to Vessel.AeroParts order.
+	double MinJointStrengthN = 0.0;
+	double JointUtilization = 0.0;
+	int32 DamagedJointCount = 0;
+	TArray<FString> PartIds;
+	TArray<double> PartTemperatureK;
+	TArray<double> PartAblatedKg;
+	TArray<double> PartLimitK;
+	TArray<double> PartCoreK;
+	TArray<double> PartMassKg;
+	TArray<double> PartFuelKg;
+	TArray<FVector> PartForcesN;
+	TArray<FVector> PartPointsM;
 };
 
 /**
@@ -54,6 +102,10 @@ struct FCosmFlightAeroSample
  * and frames without a controlled vessel are skipped. Coefficients use the same
  * reference area / diameter as Aero Lab (Cd = Drag/(q A), Cl = Lift/(q A),
  * Cm = body-Y torque/(q A D)).
+ *
+ * The first 35 columns are the original aero contract. Appended columns add
+ * attitude/force vectors, orbit and propellant, thermal/structure summaries and
+ * pipe-separated per-part arrays in AeroParts order.
  */
 UCLASS()
 class UCosmFlightAeroRecorder : public UWorldSubsystem
