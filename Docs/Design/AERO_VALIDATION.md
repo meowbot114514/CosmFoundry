@@ -294,6 +294,29 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 4. **`Preview` 单标量裕度**：仍取 pitch/yaw 较小值；对无垂尾有翼构型被偏航轴主导（AGARD-B −3.565D vs 俯仰轴 +0.058D），建议后续评估分别输出两轴裕度/压心（需同步 UI/AeroLab/Aero Monitor）；HB-2 Preview 有效 CP 0.5295（纯法向力 0.4794，+0.050L）已在 AEDC 区间内。
 5. **参考数据缺口**：HB-2 M>10.1 的 CNα/CP、Apollo CM M<0.2 与浅球冠本体/配平升力数据、TN D-3088 钝头 d/D=0.4/0.8 与 M>5 锥表、法向平板超声速 Cd、方块 M6–10（见 `AERO_REFERENCE_DATA.md` §9）。
 
+### 4.5 CFD 拟真第一/二/四阶段（2026-12-29）
+
+实施顺序与边界见 [AERO_CFD_ROADMAP.md](AERO_CFD_ROADMAP.md)；运行时仍是降阶模型（ROM），离线 `Tools/AeroCfd` 管线负责表格/CFD 算例。新增 `cosm.Aero.Model`（默认 1，0 回退旧路径）。
+
+**Phase 1：局部倾角横流 + 翼面条带 + 中高攻角阻力分解**
+
+- 修正牛顿局部压力 `Cp_max(M)`（NACA 1135 正激波总压，γ=1.4：M1 1.2756 / M5 1.8088 / M∞ 1.8393）；圆截面与防热盾边缘的二次横流系数在 M1.0→1.8 smoothstep 从 `SideCd×MachDragMultiplier` 过渡到圆柱积分 `Cd_cross=(2/3)Cp_max(M)`；离线同源表 `Tools/AeroReferenceData/generated/cylinder_crossflow_modnewtonian.csv`（20 节点）由 `LocalPressureModel` 逐点核对（M≥1.8 最大偏差 <0.001）。
+- `BodyNormalMachFactor` 高 Mach 衰减由 0.45 调到 0.465 补偿牛顿横流增量：HB-2 AEDC 超/高超声速 CNα 2.668→4.733/rad（旧 2.674→4.696），逐行比值 0.973–1.079（<1.10），压心 0.479–0.485L；HB-2 跨声速 32 行基线均值 CNα 4.846/CA0 1.313 保持（原 4.852/1.313）。
+- 翼面 4×2 条带积分：每条带用 `VelocityAtMps(panelPoint)` 的局部速度、局部 Mach 与同一 `WingForce` 截面律（面积比例 1/8）并积分；纯平移时升力/诱导阻力与旧单点模型等价（`WingStrips` 误差 <1e-6）；角速度产生分布阻尼；`PointM` 用加权压心并在净力不接近抵消时叠加垂直力偶偏移（避免纯力偶除零放大）。`WingForce` 附着流横流系数由 1.14 标定为 0.74，并在 `sinα=sin14°→sin34°` smoothstep 恢复 1.14 作为失速分离阻力。
+- AGARD-B 12° 前体阻力与参考比由旧 1.22–1.25× 降为 **0.89 / 1.02 / 1.03×**（M0.77/1.00/1.17；模型 0.1233/0.1632/0.1607 对参考 0.1386/0.1595/0.1564），6° 为 1.03/1.11/1.00×，0→12° 增幅 9.34/7.13/5.76×（参考 10.9/7.8/5.3×）。升力、CLα、CP、Cmα、50% MAC 裕度等原断言保持通过。
+- `CosmFoundry.AeroLab.Loads` 的 Release 测试：新翼面条带改变单尾翼试件俯仰动力学；单尾翼前有油箱（偏航中性不稳定）时四元数舍入种子在 5 s 内增长到 0.0036° 侧滑，阈值由 0.001° 放宽到 0.01° 并在测试内注明，不掩盖实际侧向力错误。
+
+**Phase 2：并集遮挡、尾流阴影、底压闭合**
+
+- `FPartRegions::FaceOcclusion` 对每件每轴收集全部上游遮挡件并做投影矩形精确并集（扫描线面积），替代只取最强单件；单遮挡件与原解析重叠率一致（`Part.Aero.Geometry` 0.75/0/1 通过），两块并排半遮挡件由 0.5 暴露修正为 0（`AssemblyInterference`）。
+- `AnalyzeWakeAndBase` 在 BuildParts 末尾计算 `WakeForward/WakeBackward`（仅开放底面按投影重叠、间隙与等效底径衰减，上限亏损 0.65、下限因子 0.25）与 `BaseClosure`（下游部件进入 2Db 闭合区，底压阻力系数 1→0.15）；`SolveParts` 按 `1-(1-WakeAxial)·Uz²` 只衰减轴向流分量并乘到局部动压与底阻。串列圆柱/球测试验证尾流比与解析因子一致、上游底阻下降 <45%；连续贴合堆叠（HB-2/AGARD-B 等）底面被覆盖、因子为 1，既有标定不变；`cosm.Aero.Model=0` 可复现未衰减路径。
+- `CosmFoundry.Part.AeroThermalScale`（本机）：20/100/500/10000 件 setup 0.056/0.169/2.55/194.8 ms（旧 10k 22 ms，含并集+尾流树一次性构建）；求解+热 P99 0.0028/0.050/0.171/3.38 ms（万件预算 16.67 ms，余量充足）。
+
+**Phase 4：离线管线（当前环境可执行层）**
+
+- `Tools/AeroCfd/aero_cfd_pipeline.py`：`generate` 写入 `Tools/AeroReferenceData/generated/`（圆柱牛顿横流 20 行、法向平板 20 行、VLM 7 个展弦比 AR 1–6，VLM 对 Helmbold 偏差 ≤5.36%，附 Prandtl 对比）；`validate` 全部通过（含 5 份风洞参考行数/表头核对）；`su2 --generate-configs` 按 12 类规范算例生成 165 个 `.cfg` 模板。
+- 当前环境无 `SU2_CFD`：`su2 --run` 明确失败返回非零，不生成伪造 CFD 结果；真实 SU2 运行/网格收敛与 C++ 侧控制面/稀薄流/多方向波瓣留待 Phase 3。
+
 ## 5. 自动化测试与复测
 
 ```powershell
@@ -317,5 +340,8 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 | `CosmFoundry.AeroValidation.ShapeDragTables` | Sphere（`sphere_highre_0.3_6.csv` 31 行 + TN D-8120 低 Mach 4 行，M 0.1–10.49）与 Cube（IOP 2020 9 行 + Rees 2021 M5）Cd(M) 表逐点核对、端点钳制、插值、球体 20°/15° 各向同性无升力、方块横向/反向等面（§4.4.1c） |
 | `CosmFoundry.Part.CatalogConsistency` | 目录全部 94 件逐件审计：刚体/视觉元数据、盒代理/圆台 COM 与惯量、轮廓面积、9 类气动分派与实际前体 Cd 探测（尖锥/圆台/发动机/伞包/球/方块/圆柱/翼/防热盾）（§4.4.1c） |
 | `CosmFoundry.AeroValidation.HB2Transonic` | HB-2 跨声速表（32 行，含 M0.89 CNα 上凸）+ AEDC Mach 效应表（M 1.5–10.1）对 `BodyForce` 的 `CNα`/`xcp/l`、`CA0` 前体+底阻（均值/逐行/匹配）与 `Preview` 裕度（§4.4.3） |
-| `CosmFoundry.AeroValidation.AgardBTransonic` | AGARD-B 表 2–11 对 `BodyForce`+`WingForce` 的升力、零升/12° 前体阻力（0.90–1.46×、峰位 1.20 vs 1.15）、俯仰力矩/压心（2% MAC 内）与 50% MAC 静稳定裕度（0.043D 内、隔离机翼斜率）（§4.4.4） |
+| `CosmFoundry.AeroValidation.AgardBTransonic` | AGARD-B 表 2–11 对 `BodyForce`+`WingForce` 的升力、零升/12° 前体阻力（12° 0.89/1.02/1.03×、6° 1.03/1.11/1.00×，2026-12-29 标定后）、俯仰力矩/压心（2% MAC 内）与 50% MAC 静稳定裕度（0.043D 内、隔离机翼斜率）（§4.4.4、§4.5） |
 | `CosmFoundry.AeroValidation.StaticMarginPreview` | 独立复算 `Preview` 法向投影两轴探针与 COM/CP/Margin 内部一致性；HB-2 轴对称、AGARD-B 俯仰/偏航两轴分别对比参考压心与裕度（§4.4.3–4.4.4） |
+| `CosmFoundry.AeroValidation.LocalPressureModel` | 离线 `cylinder_crossflow_modnewtonian.csv` 20 节点对照：M≥1.8 生产圆柱纯横流 Cd 与 `(2/3)Cp_max(M)` 误差 <0.001、无升力、前飞底阻保留（§4.5） |
+| `CosmFoundry.AeroValidation.WingStrips` | 4×2 翼面条带：纯平移升力/诱导阻力与旧单点一致、附着流阻力低于旧 1.14 项、带基础升力的滚转角速度产生反向阻尼力矩、失速后阻力增长（§4.5） |
+| `CosmFoundry.AeroValidation.AssemblyInterference` | 并集遮挡（两半遮挡件→0 暴露）、尾流因子与运行时下游力缩放比一致、底压闭合使上游底阻降到 <45%、`cosm.Aero.Model` 回退（§4.5） |

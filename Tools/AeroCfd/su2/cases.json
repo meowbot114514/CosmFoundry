@@ -1,0 +1,116 @@
+{
+  "description": "Canonical primitive and assembly cases for offline compressible RANS (SU2) runs. Meshes are body-fitted and must be generated per case with the listed topology; no CFD outputs are shipped in this repository.",
+  "solver": "SU2_CFD (RANS, SST, second-order Roe/MUSCL); grid convergence with 3 mesh levels",
+  "units": "SI metres, degrees, kelvin, pascals",
+  "provenance": "Case definitions chosen from AERO_CFD_ROADMAP.md phase 4 and AERO_REFERENCE_DATA.md gaps; validation against hb2_transonic_2025.csv, agardb_transonic_2020.csv, apollo_cm_cd_shield_forward_tn_d3890.csv and cone_foredrag_tn_d3088_fig13.csv.",
+  "cases": [
+    {
+      "name": "cylinder_crossflow",
+      "description": "Circular cylinder in crossflow (D=1m, L=8m); verifies Newtonian crossflow table and fills TN 2941/RM L54A14 gap.",
+      "mach": [0.3, 0.8, 1.2, 1.5, 2.0, 3.0, 5.0, 8.0, 12.0],
+      "alpha_deg": [90.0],
+      "ref_area_m2": 8.0,
+      "ref_length_m": 1.0,
+      "mesh": "O-grid around cylinder, span 1 cell periodic/symmetry, y+<1 or wall-function mesh; farfield 30 D"
+    },
+    {
+      "name": "flat_plate_normal",
+      "description": "Thin square flat plate normal to flow (1m x 1m, t=0.02m); fills normal-plate supersonic table gap.",
+      "mach": [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 8.0],
+      "alpha_deg": [90.0],
+      "ref_area_m2": 1.0,
+      "ref_length_m": 1.0,
+      "mesh": "Body-fitted box around plate, symmetry quarter, near wake refinement"
+    },
+    {
+      "name": "blunt_cone_d04",
+      "description": "TN D-3088 blunt cone family d/D=0.4 (epsilon=25 deg); fills missing Fig. 14 table.",
+      "mach": [0.5, 0.8, 1.0, 1.2, 1.5, 2.0, 3.0, 4.0, 5.0],
+      "alpha_deg": [0.0],
+      "ref_area_m2": 0.785398,
+      "ref_length_m": 1.0,
+      "mesh": "Axisymmetric body-fitted grid/half-body; blunt spherical cap radius d/2"
+    },
+    {
+      "name": "blunt_cone_d08",
+      "description": "TN D-3088 blunt cone family d/D=0.8 (epsilon=25 deg); fills missing Fig. 15 table.",
+      "mach": [0.5, 0.8, 1.0, 1.2, 1.5, 2.0, 3.0, 4.0, 5.0],
+      "alpha_deg": [0.0],
+      "ref_area_m2": 0.785398,
+      "ref_length_m": 1.0,
+      "mesh": "Axisymmetric body-fitted grid/half-body"
+    },
+    {
+      "name": "sphere",
+      "description": "Unit sphere; validates high-Re continuum Cd(M) table at M 0.3-5 and orientation-independence.",
+      "mach": [0.3, 0.8, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0],
+      "alpha_deg": [0.0, 20.0],
+      "ref_area_m2": 0.785398,
+      "ref_length_m": 1.0,
+      "mesh": "Half-sphere symmetry, farfield 30 D, near-wall refinement"
+    },
+    {
+      "name": "box",
+      "description": "Unit cube; validates/replaces CubeCd(M) tumbling table with orientation-resolved runs (0/45 deg yaw, 30/90 deg alpha).",
+      "mach": [0.3, 0.8, 1.2, 2.0, 3.0, 5.0, 8.0],
+      "alpha_deg": [0.0, 30.0, 90.0],
+      "ref_area_m2": 1.0,
+      "ref_length_m": 1.0,
+      "mesh": "Body-fitted cube, symmetry where applicable, wake box"
+    },
+    {
+      "name": "apollo_shield_only",
+      "description": "Isolated shallow spherical cap (Apollo-like r/Rc=0.4) heat-shield outer mould line; fills isolated-cap data gap.",
+      "mach": [0.4, 0.8, 1.2, 2.0, 3.0, 5.0, 8.0, 12.0],
+      "alpha_deg": [160.0, 170.0, 180.0],
+      "ref_area_m2": 1.0,
+      "ref_length_m": 1.0,
+      "mesh": "Axisymmetric/full body cap with sharp rim, wake refinement"
+    },
+    {
+      "name": "apollo_cm_full",
+      "description": "Full Apollo-like capsule with backshell; separates backshell lift/trim from isolated shield data.",
+      "mach": [0.8, 1.2, 2.0, 3.4, 6.0, 10.0, 15.0],
+      "alpha_deg": [160.0, 170.0, 180.0],
+      "ref_area_m2": 1.0,
+      "ref_length_m": 1.0,
+      "mesh": "Body-fitted capsule with shoulder/backshell, symmetry half-model"
+    },
+    {
+      "name": "wing_agardb",
+      "description": "Isolated delta wing (AR=4/sqrt(3), swept 60 deg LE) and wing-body AGARD-B stand-in for VLM calibration.",
+      "mach": [0.77, 1.0, 1.17, 2.0],
+      "alpha_deg": [-2.0, 0.0, 2.0, 6.0, 12.0],
+      "ref_area_m2": 6.9282,
+      "ref_length_m": 2.3094,
+      "mesh": "Sharp LE delta wing, symmetry half-model, farfield 30 MAC"
+    },
+    {
+      "name": "tandem_cylinders",
+      "description": "Two equal cylinders in tandem, gaps 2D and 4D; validates wake shadow attenuation and base closure.",
+      "mach": [0.5, 1.2, 2.0, 3.0, 5.0],
+      "alpha_deg": [0.0],
+      "ref_area_m2": 0.785398,
+      "ref_length_m": 1.0,
+      "mesh": "Two cylinders along streamwise axis, gap refinement, symmetry quarter"
+    },
+    {
+      "name": "parallel_boosters",
+      "description": "Core cylinder with 2/4 side boosters at gap 0.25D and 0.5D; validates multi-blocker occlusion and interference.",
+      "mach": [0.5, 0.8, 1.2, 2.0, 3.0, 5.0],
+      "alpha_deg": [0.0, 6.0],
+      "ref_area_m2": 0.785398,
+      "ref_length_m": 1.0,
+      "mesh": "Multi-body overset or body-fitted multi-zone grid; symmetry half/quarter"
+    },
+    {
+      "name": "wing_body_interference",
+      "description": "Cylinder body with shoulder-mounted fins at two span stations; supports phase 3 lifting-surface/downwash calibration.",
+      "mach": [0.3, 0.8, 1.2, 2.0],
+      "alpha_deg": [0.0, 4.0, 12.0],
+      "ref_area_m2": 0.785398,
+      "ref_length_m": 1.0,
+      "mesh": "Body-fitted wing-body, boundary-layer refinement at wing-body junction"
+    }
+  ]
+}

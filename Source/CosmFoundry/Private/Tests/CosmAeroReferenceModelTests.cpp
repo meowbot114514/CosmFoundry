@@ -1347,16 +1347,18 @@ bool FCosmAeroAgardBTransonicTest::RunTest(const FString&)
 		&& ModelCDf0[0] / RefCDf0[0] > 0.85 && ModelCDf0[0] / RefCDf0[0] < 1.20
 		&& ModelCDf0[1] / RefCDf0[1] > 0.85 && ModelCDf0[1] / RefCDf0[1] < 1.25
 		&& ModelCDf0[2] / RefCDf0[2] > 0.85 && ModelCDf0[2] / RefCDf0[2] < 1.20);
-	TestTrue(TEXT("AGARD-B drag: model 0->12 deg growth 11.05/8.46/6.98x follows reference 10.9/7.8/5.3x"),
-		ModelCDf12[0] / ModelCDf0[0] > 9.5 && ModelCDf12[0] / ModelCDf0[0] < 12.5
-		&& ModelCDf12[1] / ModelCDf0[1] > 7.5 && ModelCDf12[1] / ModelCDf0[1] < 9.5
-		&& ModelCDf12[2] / ModelCDf0[2] > 6.0 && ModelCDf12[2] / ModelCDf0[2] < 8.0
+	TestTrue(TEXT("AGARD-B drag: model 0->12 deg growth 9.34/7.13/5.76x follows reference 10.9/7.8/5.3x"),
+		ModelCDf12[0] / ModelCDf0[0] > 8.5 && ModelCDf12[0] / ModelCDf0[0] < 11.0
+		&& ModelCDf12[1] / ModelCDf0[1] > 6.5 && ModelCDf12[1] / ModelCDf0[1] < 8.5
+		&& ModelCDf12[2] / ModelCDf0[2] > 5.0 && ModelCDf12[2] / ModelCDf0[2] < 7.0
 		&& RefCDf12[0] / RefCDf0[0] > 9.0 && RefCDf12[0] / RefCDf0[0] < 12.0
 		&& RefCDf12[2] / RefCDf0[2] > 4.5 && RefCDf12[2] / RefCDf0[2] < 6.0);
-	TestTrue(TEXT("AGARD-B drag: model forebody drag at 12 deg is 1.05-1.25x the reference CDf"),
-		ModelCDf12[0] / RefCDf12[0] > 1.0 && ModelCDf12[0] / RefCDf12[0] < 1.20
-		&& ModelCDf12[1] / RefCDf12[1] > 1.05 && ModelCDf12[1] / RefCDf12[1] < 1.35
-		&& ModelCDf12[2] / RefCDf12[2] > 1.05 && ModelCDf12[2] / RefCDf12[2] < 1.35);
+	TestTrue(TEXT("AGARD-B drag: model forebody drag at 12 deg is 0.89/1.02/1.03x the reference CDf (was 1.22-1.25x)"),
+		FMath::IsNearlyEqual(ModelCDf12[0], 0.1233, 0.003) && FMath::IsNearlyEqual(ModelCDf12[1], 0.1632, 0.003)
+		&& FMath::IsNearlyEqual(ModelCDf12[2], 0.1607, 0.003)
+		&& ModelCDf12[0] / RefCDf12[0] > 0.85 && ModelCDf12[0] / RefCDf12[0] < 1.05
+		&& ModelCDf12[1] / RefCDf12[1] > 0.90 && ModelCDf12[1] / RefCDf12[1] < 1.10
+		&& ModelCDf12[2] / RefCDf12[2] > 0.90 && ModelCDf12[2] / RefCDf12[2] < 1.10);
 	const FAgardBProbe BodyOnly077 = ProbeAgardB(ForebodyParts, G, 0.77, 0.0, true);
 	TestTrue(TEXT("AGARD-B drag: isolated cone+cylinder forebody is 0.0069 at M0.77 (52% of total model forebody; wing edge drag 48%)"),
 		FMath::IsNearlyEqual(BodyOnly077.CD, 0.0069, 0.0015) && BodyOnly077.CD / ModelCDf0[0] > 0.45 && BodyOnly077.CD / ModelCDf0[0] < 0.62);

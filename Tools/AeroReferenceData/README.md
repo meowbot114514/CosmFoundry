@@ -17,3 +17,13 @@
 | `apollo_cm_cd_shield_forward_tn_d3890.csv` | Apollo CM 干净构型防热盾迎风（α≈170°–185°）CD 12 点，M 0.2–3.4（M0.2/0.4 取 Fig. 6(f) NAA-TWT，M0.7–3.4 取 Fig. 5(k)/(l) Ames UPWT；图版数字化，读数容差 ±0.03）；**驱动模型 `ShieldCdTable` M<4 节点**，M≥4 由 `apollo_cm_aedc_tr67_238_tableIII.csv` 续接 | NASA TN D-3890（Hillje 1967）Fig. 5(k)/(l)、Fig. 6(f)；NTRS 19670010564，公有领域 |
 
 注意：`sphere_drag_reference.csv` 中 NOLTR 表由 OCR 转录，Re=600 M=1.4 与 Re=1000 M=3.2 两处 OCR 异常按趋势恢复为 1.122 / 1.140；TN D-5600 点、`cube_supersonic_iop_2020.csv`、`hb2_mach_effects_aedc_tdr64_137.csv`、`apollo_cm_aedc_tr67_238_tableIII.csv` 与 `cone_foredrag_tn_d3088_fig13.csv` 为读图近似或 OCR 清洗结果（容差/缺口见各文件头注与 `Docs/Design/AERO_REFERENCE_DATA.md` §9）；AGARD-B 数值为 PDF 文本抽取并已核对行数（每表 15 行，表 11 为 11 行；2026-12-28 修正表 11 的 `mach`/`alpha_deg` 列错位，数值未改）。使用前请对照原报告。`CosmVesselAero.cpp` 内嵌的 `ConeForedragTable`、`BaseCpbTable`、`SphereCdTable`、`CubeCdTable`、`ShieldCdTable` 与本目录 CSV 同步，由 `CosmFoundry.AeroValidation.ConeForedrag` / `ShapeDragTables` / `ApolloShield` 逐点核对；模型缺口与数据冲突见 `Docs/Design/AERO_VALIDATION.md` §4.4.1b–d。
+
+## `generated/`（2026-12-29，离线管线产出）
+
+`Tools/AeroCfd/aero_cfd_pipeline.py generate` 生成的确定性降阶表（来源/方法/容差见 `generated/provenance.json` 与 [AeroCfd README](../../Tools/AeroCfd/README.md)），**不是风洞实验或 RANS/LES CFD 输出**：
+
+| 文件 | 内容 | 用途 |
+|---|---|---|
+| `generated/cylinder_crossflow_modnewtonian.csv` | 修正牛顿圆柱横流 `Cp_max(M)` 与 `Cd_cross=(2/3)Cp_max`（M 1.0–20.0，20 节点，NACA 1135 正激波总压公式） | Phase 1 运行时 `SideCdAt` 高 Mach 横流混合的逐点核对（`LocalPressureModel`） |
+| `generated/flat_plate_normal_modnewtonian.csv` | 法向平板 Newtonian `Cd=Cp_max(M)`（M 1.0–20.0） | Phase 3/4 钝面/平板对照与未来查表候选 |
+| `generated/wing_vlm_cl_alpha_incompressible.csv` | 矩形翼马蹄 VLM `CLα`（AR 1–6，24 条带）与 Helmbold/Prandtl 近似对比 | 离线 VLM 校核，Phase 3 翼面标定输入 |

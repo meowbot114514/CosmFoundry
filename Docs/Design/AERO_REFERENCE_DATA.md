@@ -238,3 +238,13 @@
 - M≥4 续接 `apollo_cm_aedc_tr67_238_tableIII.csv`：α 168°–181° 的 VKF-A/B/C/F 行按 Mach 分箱均值（排除低密度 VKF-L M10.15 的 1.77 离群行）：M2.08 1.466、M2.98 1.509、M4.0 1.470、M5.92 1.452、M7.9 1.456、M11.8 1.45、M14.8 1.45、M17.8–20.3 1.44–1.51；M19.83 α=180 单行 1.472。模型表节点 M4.0 1.47、M6 1.45、M8 1.46、M12 1.45、M15 1.45、M20 1.47，端点 M<0.2 夹 0.84、M>20 夹 1.47。
 - 测试 `CosmFoundry.AeroValidation.ApolloShield` 核对 12 个 TN D-3890 节点（±0.002）、端点/跨声速值（M1.1 1.30、M0.3 0.86）、前飞 0.72×MachCd 与 Table III 17 个 Mach 分箱（最大差 0.046，容差 0.07；α=180 行 1.472 对模型 1.469）。
 - 缺口：TN D-3890/D-4185 的配平 α≈160°–162°、L/D≈0.27–0.31 需要非对称/背壳升力，本对称浅球冠模型不复现（仅保留恢复力矩与阻尼）；浅球冠本体与 M<0.2 的独立阻力数据未找到；NAA-TWT 的 M1.2 数据点与 Ames 差 20%，仅作散差记录不参与节点。
+
+### 9.10 2026-12-29 离线管线与生成的降阶表（Phase 4）
+
+- 管线：`Tools/AeroCfd/aero_cfd_pipeline.py`（纯 Python 标准库）；`generate` 写入 `Tools/AeroReferenceData/generated/`，`validate` 核对公式/表/风洞参考/SU2 矩阵，`su2 --generate-configs` 写 12 类规范算例的 SU2 `.cfg` 模板（当前环境无 `SU2_CFD`，`--run` 返回非零且不伪造结果）。详见 [AeroCfd README](../../Tools/AeroCfd/README.md)。
+- `generated/cylinder_crossflow_modnewtonian.csv`：20 个 Mach 节点（M 1.0–20.0），`mach,cp_max,cd_cross_newtonian`；`cp_max` 为 NACA Report 1135（γ=1.4）正激波后总压系数（M1 1.2756 / M5 1.8088 / M100 1.8393），`cd_cross_newtonian=(2/3)cp_max`（迎风半圆积分，参考 D·L）。来源为公开公式解析计算而非风洞/CFD 读数；运行时 `CosmVesselAero.cpp` 在 M1.0→1.8 平滑混入该值，`CosmFoundry.AeroValidation.LocalPressureModel` 在 M≥1.8 逐行核对（容差 0.001，含无升力校验）。
+- `generated/flat_plate_normal_modnewtonian.csv`：同一 20 个 Mach 节点的法向平板 `cd_normal_plate=Cp_max(M)`（Newtonian 解析），作为 Phase 3/4 钝面/平板对照候选，尚未接入运行时。
+- `generated/wing_vlm_cl_alpha_incompressible.csv`：自写矩形翼马蹄涡 VLM（24 展向条带、1/4 弦束缚涡 + 3/4 弦配置点、远尾涡 60c）对 AR 1/1.5/2/2.309/3/4/6 的升力线斜率，对照 Helmbold 近似（最大偏差 5.36%）、Prandtl `2πAR/(AR+2)` 与自写 VLM 值；属离线面板求解，不是风洞实验数据，供 Phase 3 翼面/下洗标定。
+- `generated/provenance.json`：记录生成器、`method=modified Newtonian + horseshoe VLM`、`kind=reduced-order offline engineering data, NOT full RANS/LES CFD`、γ=1.4 与各表容差。
+- SU2 算例矩阵 `Tools/AeroCfd/su2/cases.json`：12 类规范原形/代表装配（圆柱横流、法向平板、TN D-3088 钝头锥 d/D=0.4/0.8、球、方块、Apollo 浅球冠/完整返回舱、AGARD-B 三角翼、串联圆柱、并联助推器、翼身干扰），含 Mach/攻角列表、参考面积/长度、网格拓扑说明；网格须按 `mesh` 字段外部生成，不随仓库提交，也不以未运行结果冒充数据。
+- 缺口与计划：真实 SU2 网格运行/网格收敛、与风洞逐点对照、Cylinder 横向 Cd(M)（TN 2941/RM L54A14 无表格）、钝头锥 Fig. 14/15、法向平板实验表、方块 M6–10 与 Apollo 背壳/配平升力仍属 Phase 3/后续；本轮不以解析/估算值冒充实验数据。

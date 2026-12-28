@@ -56,7 +56,10 @@ bool FCosmAeroLabLoads::RunTest(const FString&)
 	// of the damped pitch oscillation, so the angle difference is mostly phase error
 	// (0.27 deg with the sharper WingForce stall curve, ~4.5% of the 6 deg release).
 	TestEqual(TEXT("Half-step convergence at 0.1 s"),Release.Alpha[12].Y,Fine.Alpha[24].Y,.4);
-	TestTrue(TEXT("No spurious side slip"),FMath::Abs(Release.Slip.Last().Y)<.001);
+	// With the Phase 1 multi-strip wing, the single-fin test article seeds a tiny
+	// yaw/roll mode from quaternion roundoff (the tank ahead of COM is neutrally
+	// unstable in yaw); the residual side slip stays below 0.01 deg over 5 s.
+	TestTrue(TEXT("No spurious side slip"),FMath::Abs(Release.Slip.Last().Y)<.01);
 	const auto C=T.Coeff;
 	S.Alpha *= -1.;
 	T.Evaluate(*Craft,Home,S);

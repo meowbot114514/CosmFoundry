@@ -70,7 +70,7 @@
 
 ## 物理约定和限制
 
-复用 FCosmBodyInfo::SampleAir、CosmVesselAero::BuildParts 和 SolveParts。飞行积分器、部件目录和存档格式不变。每次打开使用一份已连接设计，切级时重建几何，改变工况时重新采样。静态扫描固定姿态，无推力、角速度、降落伞展开、烧蚀及结构断裂。静态恢复力矩不能单独证明动态稳定性。
+复用 FCosmBodyInfo::SampleAir、CosmVesselAero::BuildParts 和 SolveParts。飞行积分器、部件目录和存档格式不变。每次打开使用一份已连接设计，切级时重建几何，改变工况时重新采样。静态扫描固定姿态，无推力、角速度、降落伞展开、烧蚀及结构断裂。静态恢复力矩不能单独证明动态稳定性。2026-12-29 起 `BuildParts/SolveParts` 使用并集遮挡与尾流/底压闭合缓存、翼面 4×2 条带、修正牛顿高 Mach 横流与分离阻力标定（详见 [CFD 拟真路线图](AERO_CFD_ROADMAP.md)）；`cosm.Aero.Model 0` 可切换到旧路径做 A/B 对比。
 
 零滚转时，正攻角将速度从 +Z 偏向 −X，正升力沿垂直于空速的 +X 侧，正俯仰绕 +Y。Lift 是合升力大小，Cl 取其有符号投影。参考面积 S 为最大非翼部件横向直径 D 对应的圆面积，纯翼面取总翼面积并反算等效 D。Cd、Cl 按 qS 归一化，Cm 按 qSD 归一化。跨级比较时注意参考面积变化。
 

@@ -54,6 +54,13 @@ struct FCosmAeroPart
 	bool bTopOccluded = false;
 	bool bBottomOccluded = false;
 
+	// ---- Phase 2 assembly interference cache (filled by BuildParts, not saved) ----
+	/** Local dynamic-pressure factor behind upstream open bases along vessel +Z / -Z flow (1 = free stream). */
+	double WakeForward = 1.0;
+	double WakeBackward = 1.0;
+	/** Multiplier on forward-flight base drag when a downstream body closes the wake (1 = open base). */
+	double BaseClosure = 1.0;
+
 	/** Load at which this part's weld to the stack fails. */
 	double JointStrengthN = 2.0e6;
 };
@@ -131,7 +138,7 @@ struct FCosmDragCube
 
 namespace CosmVesselAero
 {
-	/** Populate active geometry and resolve directional visibility once per assembly. */
+	/** Populate active geometry, resolve directional visibility, wake shade and base closure once per assembly. */
 	COSMVESSEL_API void BuildParts(const UVesselDefinition& Definition, int32 MinStage, TArray<FCosmAeroPart>& Out);
 	/** O(n) local loads. Optional forces and application points use Parts order. */
 	COSMVESSEL_API FCosmAeroResult SolveParts(const TArray<FCosmAeroPart>& Parts, const FCosmAeroFlow& Flow,
