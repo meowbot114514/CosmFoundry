@@ -346,7 +346,7 @@ bool FCosmAeroValidationReferenceBaselineTest::RunTest(const FString&)
 			TEXT("Baseline M=%.2f | Cone fwd total=%.4f (forebody TN D-3088=%.4f + base=%.4f) rev=%.4f (single 1x1x2 cone half-angle 14.04 deg)"),
 			Mach, ConeForward.Total, ConeForward.Forebody, ConeForward.Base, ConeReverse.Total));
 		AddInfo(FString::Printf(
-			TEXT("Baseline M=%.2f | Cube=%.4f (Holmes 2004 subsonic 1.16, IOP 2020 M0.8-3.8 face area, Rees 2021 M5 1.62) | Shield rev=%.4f (Cp,max M5 = 1.809, M10 = 1.832)"),
+			TEXT("Baseline M=%.2f | Cube=%.4f (Holmes 2004 subsonic 1.16, IOP 2020 M0.8-3.8 face area, Rees 2021 M5 1.62) | Shield rev=%.4f (Apollo CM TN D-3890 + Table III)"),
 			Mach, CubeCd.Total, ShieldCd.Total));
 		// Current baseline snapshot: cone lookup + base-drag split, sphere/cube
 		// published Cd(M) tables; shield/shape gaps remain documented in AERO_VALIDATION.md.
@@ -358,7 +358,7 @@ bool FCosmAeroValidationReferenceBaselineTest::RunTest(const FString&)
 				&& FMath::IsNearlyEqual(ConeForward.Total, 0.3156, 2.0e-3));
 			TestTrue(TEXT("Baseline: cone reverse M=2 effective Cd is 0.9224"), FMath::IsNearlyEqual(ConeReverse.Total, 0.9224, 1.0e-3));
 			TestTrue(TEXT("Baseline: cube M=2 effective Cd is 2.24 (IOP 2020 face-area peak)"), FMath::IsNearlyEqual(CubeCd.Total, 2.24, 1.0e-3));
-			TestTrue(TEXT("Baseline: shield reverse M=2 effective Cd is 1.2833"), FMath::IsNearlyEqual(ShieldCd.Total, 1.2833, 1.0e-3));
+			TestTrue(TEXT("Baseline: shield reverse M=2 effective Cd is 1.47 (Apollo CM Table III 1.466)"), FMath::IsNearlyEqual(ShieldCd.Total, 1.47, 2.0e-3));
 		}
 		if (FMath::IsNearlyEqual(Mach, 5.0, 1.0e-12))
 		{
@@ -367,7 +367,7 @@ bool FCosmAeroValidationReferenceBaselineTest::RunTest(const FString&)
 				FMath::IsNearlyEqual(ConeForward.Forebody, 0.1682, 2.0e-3) && FMath::IsNearlyEqual(ConeForward.Base, 0.041, 1.0e-3)
 				&& FMath::IsNearlyEqual(ConeForward.Total, 0.2092, 2.0e-3));
 			TestTrue(TEXT("Baseline: cube M=5 effective Cd is 1.62 (Rees 2021 CFD)"), FMath::IsNearlyEqual(CubeCd.Total, 1.62, 1.0e-3));
-			TestTrue(TEXT("Baseline: shield reverse M=5 effective Cd is 1.728"), FMath::IsNearlyEqual(ShieldCd.Total, 1.728, 1.0e-3));
+			TestTrue(TEXT("Baseline: shield reverse M=5 effective Cd is 1.46 (Apollo CM TN D-3890/Table III)"), FMath::IsNearlyEqual(ShieldCd.Total, 1.46, 2.0e-3));
 		}
 	}
 	return true;

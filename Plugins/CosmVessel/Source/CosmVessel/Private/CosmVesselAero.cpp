@@ -143,6 +143,22 @@ namespace
 		{5.00, 1.620},
 	};
 
+	/**
+	* Blunt entry-capsule drag coefficient with the heat shield facing the flow.
+	* Apollo CM clean configuration, referenced to the maximum cross-section area:
+	* M 0.2/0.4 from NASA TN D-3890 Fig. 6(f) (NAA-TWT, +/-0.03), M 0.7-3.4 from
+	* Fig. 5(k)/(l) (Ames UPWT, +/-0.03), M 4.0-20.0 from the AEDC-TR-67-238 Table III
+	* alpha ~170 deg group means (VKF-A/B/C/F, +/-0.05). Mirrors
+	* Tools/AeroReferenceData/apollo_cm_cd_shield_forward_tn_d3890.csv for the
+	* digitized part; endpoints clamp (M<0.2 -> 0.84, M>20 -> 1.47).
+	*/
+	const FMachCdRow ShieldCdTable[] = {
+		{0.20, 0.84}, {0.40, 0.88}, {0.70, 1.01}, {0.90, 1.10}, {1.10, 1.30},
+		{1.20, 1.30}, {1.35, 1.39}, {1.55, 1.23}, {2.00, 1.47}, {2.60, 1.48},
+		{3.00, 1.47}, {3.40, 1.44}, {4.00, 1.47}, {6.00, 1.45}, {8.00, 1.46},
+		{12.00, 1.45}, {15.00, 1.45}, {20.00, 1.47},
+	};
+
 	double InterpMachCd(const FMachCdRow* Table, int32 NumRows, double Mach)
 	{
 		if (Mach <= Table[0].Mach) { return Table[0].Cd; }
@@ -164,6 +180,11 @@ namespace
 	double CubeDragCd(double Mach)
 	{
 		return InterpMachCd(CubeCdTable, UE_ARRAY_COUNT(CubeCdTable), Mach);
+	}
+
+	double ShieldDragCd(double Mach)
+	{
+		return InterpMachCd(ShieldCdTable, UE_ARRAY_COUNT(ShieldCdTable), Mach);
 	}
 
 	/** Axial drag coefficient for a part already on the generic (non-lookup) path. Sphere returns earlier. */
@@ -777,7 +798,7 @@ namespace
 	// over the disk (mean x^2 = r^2/4). The resultant normal passes through
 	// the centre of curvature. A COM above that centre remains unstable.
 	FVector ShieldForce(const FCosmAeroPart& P, const FVector& V, const FVector& Omega, double Density,
-		double MachCd, FVector& PointM)
+		double Mach, double MachCd, FVector& PointM)
 	{
 		const double Radius = 0.5 * FMath::Min(P.DimsM.X, P.DimsM.Y);
 		const double Rc = Radius * 2.5;
@@ -787,7 +808,7 @@ namespace
 		const FVector Offset = (Gradient * (Radius * Radius / (2.0 * FMath::Max(-V.Z, 0.01))))
 			.GetClampedToMaxSize(0.75 * Radius);
 		PointM += P.Orientation.RotateVector(Pole + Offset);
-		const double Load = 0.5 * Density * MachCd * P.ReverseCd * P.AxialAreaM2
+		const double Load = 0.5 * Density * ShieldDragCd(Mach) * P.DragScale * P.AxialAreaM2
 			* P.Exposure(-P.Orientation.GetAxisZ()) * V.Z * V.Z;
 		const FVector Lateral(V.X, V.Y, 0);
 		const double SideSpeed = Lateral.Size();
@@ -843,7 +864,7 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 			if (P.bHeatShield && D.Z < 0.0)
 			{
 				PartN = ShieldForce(P, D * Speed, P.Orientation.UnrotateVector(Flow.AngularRadPerSec),
-					Flow.DensityKgM3, MachCd, PointM);
+					Flow.DensityKgM3, Speed / Sound, MachCd, PointM);
 			}
 			else
 			{

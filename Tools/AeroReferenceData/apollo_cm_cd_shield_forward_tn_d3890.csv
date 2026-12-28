@@ -1,0 +1,25 @@
+# Apollo Command Module drag coefficient, heat-shield-forward attitude (alpha ~ 170-185 deg),
+# referenced to the CM maximum cross-section area (pi*D^2/4).
+# Digitized from NASA TN D-3890 (Hillje, 1967; NTRS 19670010564), clean CM without protuberances:
+#   - M 0.2, 0.4: Fig. 6(f) Drag coefficient, NAA-TWT, Re 2.2e6-16.2e6 based on CM diameter.
+#   - M 0.7-3.4: Fig. 5(k)/(l) Drag coefficient, Ames UPWT, Re 5.0e6-2.7e6 based on CM diameter.
+# Curves are staggered by 0.5 CD per Mach row; plateau marker rows at alpha ~ 165-190 deg were read
+# against the local horizontal grid after calibrating each page's heavy zero lines and grid spacing.
+# Reading uncertainty: +/-0.03 (some pages show +/-0.02-0.04). Facility scatter example: M=0.7 gives
+# 1.01 (Ames UPWT Fig. 5k) vs 0.98 (NAA-TWT Fig. 6f); M=1.2 gives 1.30 (Ames) vs ~1.05 (NAA-TWT).
+# The higher-Re Ames values are used for M 0.7-3.4; supersonic continuation M>=4 comes from
+# apollo_cm_aedc_tr67_238_tableIII.csv (AEDC/VKF, alpha 170-172 deg, -CA).
+# No data below M 0.2 or above M 3.4 on these figures; the model table clamps at the endpoints.
+mach,cd,source,note
+0.20,0.84,TN D-3890 Fig 6(f) NAA-TWT,M 0.2 plateau +/-0.03
+0.40,0.88,TN D-3890 Fig 6(f) NAA-TWT,M 0.4 plateau +/-0.03
+0.70,1.01,TN D-3890 Fig 5(k) Ames UPWT,Fig 6(f) NAA-TWT gives 0.98 (+/-0.03)
+0.90,1.10,TN D-3890 Fig 5(k) Ames UPWT,transonic onset
+1.10,1.30,TN D-3890 Fig 5(k) Ames UPWT,
+1.20,1.30,TN D-3890 Fig 5(k) Ames UPWT,
+1.35,1.39,TN D-3890 Fig 5(k) Ames UPWT,
+1.55,1.23,TN D-3890 Fig 5(l) Ames UPWT,
+2.00,1.47,TN D-3890 Fig 5(l) Ames UPWT,AEDC Table III M2.08 gives 1.466
+2.60,1.48,TN D-3890 Fig 5(l) Ames UPWT,
+3.00,1.47,TN D-3890 Fig 5(l) Ames UPWT,AEDC Table III M2.98 gives 1.509
+3.40,1.44,TN D-3890 Fig 5(l) Ames UPWT,

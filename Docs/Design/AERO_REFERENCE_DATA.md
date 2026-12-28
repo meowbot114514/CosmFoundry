@@ -1,6 +1,6 @@
 # 气动参考数据补充清单（2026-12-27）
 
-> 配合[大气与气动拟真校核方案](AERO_VALIDATION.md)使用：本文件汇总 2026-12-27 起的参考数据检索，重点补充"可落到表格/系数"的真实实验数据；机器可读副本放在 `Tools/AeroReferenceData/`。2026-12-28 已把 TN D-3088 Fig. 13 尖锥前体阻力表与 HB-2 底压数据用于 `CosmVesselAero.cpp`（Cone 查表 + 底阻拆分 + Mach 峰位 1.15）；`Sphere/Cube` 的单独外形阻力表仍待下一轮（见 `AERO_VALIDATION.md` §4.2/§4.4.5）。
+> 配合[大气与气动拟真校核方案](AERO_VALIDATION.md)使用：本文件汇总 2026-12-27 起的参考数据检索，重点补充"可落到表格/系数"的真实实验数据；机器可读副本放在 `Tools/AeroReferenceData/`。2026-12-28 起已把 TN D-3088 Fig. 13 尖锥前体阻力表、HB-2 底压数据、TN D-8120/D-5600 球体表、Holmes/IOP 2020/Rees 2021 方块表与 Apollo CM 防热盾迎风阻力表用于 `CosmVesselAero.cpp`；`Cylinder` 横向 Cd(M)、钝头锥与法向平板表仍待后续（见 `AERO_VALIDATION.md` §4.2/§4.4.5）。
 
 ## 1. 新增机器可读数据
 
@@ -100,7 +100,7 @@
 | `Cube`（已改用 `CubeCd(M)` 翻滚平均表） | Holmes 2004、IOP 2020、Rees 2021 | 已实施：M≤0.5 1.16（Holmes 随机平均），M 0.8–3.8 用 IOP 2020 图 5 面面积换算（1.77–2.30–1.90），M5 用 Rees 2021 CFD 1.62，端点钳制 1.16/1.62；按投影面面积各向同表。缺口：M 6–10、定向分辨、薄平板侧向 |
 | `Cylinder`/默认（0.72/0.68） | TN 2941、RM L54A14 | 横向阻力跨声速 1.2→1.9→超声速回落、M>4 近似常值仍只有文字趋势，尚无数字化 Cd(M) 表，暂保持 0.68×MachCd |
 | `WingForce` + `BodyForce` | AGARD-B 表 2–11、L55D26、TN 3300、Arcas、RM-10 | 用 AGARD-B 表检验整机升力曲线/俯仰力矩量级（含 ±1σ 容差）；按锥/翼混合构型逐步推进 |
-| `ShieldForce` | AS-202/AS-501 飞行 L/D、TN D-3890/5514、Apollo 表 III | 压心偏移/配平行为已在 `CosmFoundry.Part.Aero.Geometry` 与 `StaticMarginPreview` 校核；反向 Cd 仍 1.28×MachCd。Apollo 表 III M≥2.08 的 170°–172° `-CA` 约 1.44–1.51 可作后续表，但 M<2 与浅球冠本体数据仍缺 |
+| `ShieldForce`（已改用 `ShieldCd(M)` 迎风表） | TN D-3890 Fig. 5/6、AEDC-TR-67-238 表 III、AS-202/AS-501 飞行 L/D | 已实施：M0.2–3.4 用 TN D-3890 数字化 12 点（NAA-TWT/Ames UPWT，±0.03），M≥4 接 AEDC Table III α170°–181° 组均值（1.45–1.51），端点夹 0.84/1.47，替代 1.28×MachCd；压心偏移/阻尼由 `Part.Aero.Geometry` 检验。缺口：浅球冠本体数据、Apollo CM 配平升力/背壳建模（对称帽无配平 L/D）、M<0.2 数据 |
 | `Preview`（VAB 裕度） | HB-2 CNα≈4.7/rad（M 0.7–1.39）、HB-1/HB-2 参考汇总 | 用 HB-2 作为细长锥-柱构型的 CNα/CP 基准 |
 
 ## 8. 第三轮追加（2026-12-27）
@@ -226,4 +226,15 @@
 - `SphereCdTable`（34 节点）与 `CubeCdTable`（11 节点）已内嵌于 `CosmVesselAero.cpp`，分别由 `sphere_highre_0.3_6.csv`（TN D-8120 表 III M 0.3–2.0 + TN D-5600 图 6 M>2 读图；低 Mach 0.10–0.25 另取自 `sphere_tn_d8120_continuum.csv`）与 `cube_supersonic_iop_2020.csv`（面面积列）+ `cube_m5_rees_2021.csv`（1.620–1.623，表取 1.62）+ Holmes 2004 亚声速随机平均 1.16 驱动；逐点核对见 `CosmFoundry.AeroValidation.ShapeDragTables`（球体高/低 Mach 全表与 CSV 最大偏差 0.0049，Cube IOP 行 0.00000、Rees 差 0.003）。
 - 已知散差处理：TN D-5600 M1.9 的 1.02 与 TN D-8120 的 0.94 相差 0.08，表在 M≤2.0 取 TN D-8120 并在 M≥2.3 接 TN D-5600；Hodges M4.0 的 0.914 是单点比较值，模型在 3.96–4.63 间线性插值得 0.909。
 - 同步修正的部件分派（`AeroShape=Cone` 的发动机/伞包/圆台不再误用尖锥查表；尖锥/球体侧投影面积改用真实轮廓；尖锥 SideCd 0.40→0.80 等效真实三角形口径）记录于 `AERO_VALIDATION.md` §4.4.1c 与 `Docs/Verification/PART_MODEL_CONSISTENCY_2026-12-28.md`。
-- 尚未表化：Apollo CM / 防热盾反向 Cd(M)、Cylinder 横向 Cd(M)（TN 2941/RM L54A14 无表格）、钝头锥 Fig. 14/15、法向平板超声速表；上述缺口继续保留，不用拟合值冒充测试数据。
+- 尚未表化：Cylinder 横向 Cd(M)（TN 2941/RM L54A14 无表格）、钝头锥 Fig. 14/15、法向平板超声速表；上述缺口继续保留，不用拟合值冒充测试数据。
+
+### 9.9 2026-12-28 模型使用记录：Apollo CM 防热盾迎风阻力表（第五轮）
+
+- 新文件 `Tools/AeroReferenceData/apollo_cm_cd_shield_forward_tn_d3890.csv`：干净 Apollo CM（无突出物）防热盾迎风 α≈170°–185° 平台 CD，参考面积 πD²/4，12 个 Mach 节点：
+  - M 0.2、0.4 取 NASA TN D-3890（Hillje 1967，NTRS 19670010564）Fig. 6(f)（NAA-TWT，M0.2–3.5）：0.84、0.88；
+  - M 0.7–3.4 取同报告 Fig. 5(k)/(l)（Ames UPWT，M0.7–3.4）：1.01、1.10、1.30、1.30、1.39、1.23、1.47、1.48、1.47、1.44。
+  - 读图方法：300 dpi 旋正扫描页（PDF 页 47/48/54），按行/列投影标定重零线（每 Mach 行偏移 0.5 CD）、网格（≈371/373/346.5 px 每 CD）与 α（≈9.31 px/°），形态学去网格后取 α 165°–190° 平台符号连通域中心；容差 **±0.03**。
+  - 已知散差：M0.7 Ames 1.01 对 NAA-TWT 0.98（3%）；M1.2 Ames 1.30 对 NAA-TWT 约 1.05（约 20%，模型采用较高 Re 的 Ames 值）；Fig. 5(l) 的 M1.35→1.55→2.0 为 1.39→1.23→1.47 非单调，保留原读数。
+- M≥4 续接 `apollo_cm_aedc_tr67_238_tableIII.csv`：α 168°–181° 的 VKF-A/B/C/F 行按 Mach 分箱均值（排除低密度 VKF-L M10.15 的 1.77 离群行）：M2.08 1.466、M2.98 1.509、M4.0 1.470、M5.92 1.452、M7.9 1.456、M11.8 1.45、M14.8 1.45、M17.8–20.3 1.44–1.51；M19.83 α=180 单行 1.472。模型表节点 M4.0 1.47、M6 1.45、M8 1.46、M12 1.45、M15 1.45、M20 1.47，端点 M<0.2 夹 0.84、M>20 夹 1.47。
+- 测试 `CosmFoundry.AeroValidation.ApolloShield` 核对 12 个 TN D-3890 节点（±0.002）、端点/跨声速值（M1.1 1.30、M0.3 0.86）、前飞 0.72×MachCd 与 Table III 17 个 Mach 分箱（最大差 0.046，容差 0.07；α=180 行 1.472 对模型 1.469）。
+- 缺口：TN D-3890/D-4185 的配平 α≈160°–162°、L/D≈0.27–0.31 需要非对称/背壳升力，本对称浅球冠模型不复现（仅保留恢复力矩与阻尼）；浅球冠本体与 M<0.2 的独立阻力数据未找到；NAA-TWT 的 M1.2 数据点与 Ames 差 20%，仅作散差记录不参与节点。

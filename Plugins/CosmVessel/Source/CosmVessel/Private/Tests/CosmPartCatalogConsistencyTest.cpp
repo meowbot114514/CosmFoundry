@@ -347,11 +347,17 @@ bool FCosmCatalogConsistencyTest::RunTest(const FString&)
 		}
 		else if (Part->bHeatShield)
 		{
-			const FCosmAeroResult R = Probe(Built, 2.0, -FVector::UpVector);
-			const double Cd = R.DragN / (R.DynamicPressurePa * P.AxialAreaM2);
-			if (!TestTrue(*FString::Printf(TEXT("%s: heat-shield reverse cap uses 1.28*MachCd (M2 Cd %.4f) and bRound"), *Id, Cd),
-				P.bRound && FMath::IsNearlyEqual(P.ReverseCd, 1.28, 1.0e-9) && FMath::IsNearlyEqual(Cd, 1.28 * MachCdAt(2.0), 3.0e-3)
-				&& P.BaseDragScale == 1.0))
+			// Blunt capsule heat-shield-forward drag table (Apollo CM TN D-3890 / Table III).
+			const double ShieldMachs[] = {1.1, 2.0, 5.0};
+			const double ShieldExpected[] = {1.30, 1.47, 1.46};
+			bool bShieldOk = P.bRound && FMath::IsNearlyEqual(P.ReverseCd, 1.28, 1.0e-9) && P.BaseDragScale == 1.0;
+			for (int32 I = 0; I < 3; ++I)
+			{
+				const FCosmAeroResult R = Probe(Built, ShieldMachs[I], -FVector::UpVector);
+				const double Cd = R.DragN / (R.DynamicPressurePa * P.AxialAreaM2);
+				bShieldOk &= FMath::IsNearlyEqual(Cd, ShieldExpected[I], 3.0e-3);
+			}
+			if (!TestTrue(*FString::Printf(TEXT("%s: heat-shield reverse uses Apollo CM Cd(M) table (1.30/1.47/1.46 at M1.1/2/5)"), *Id), bShieldOk))
 			{
 				return false;
 			}
