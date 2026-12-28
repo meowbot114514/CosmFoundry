@@ -18,6 +18,26 @@ namespace CosmFoundry
 
         static readonly Dictionary<string, Font> fontCache = new Dictionary<string, Font>();
 
+        sealed class PartRowHit
+        {
+            public int Index;
+            public string Name = "";
+            public Rectangle Rect;
+        }
+
+        readonly List<PartRowHit> PartRowHits = new List<PartRowHit>();
+
+        int PartRowAt(Point p)
+        {
+            Rectangle card;
+            if (hits.TryGetValue("part_card", out card) && card.Contains(p)) return -1;
+            for (int i = 0; i < PartRowHits.Count; i++)
+            {
+                if (PartRowHits[i].Rect.Contains(p)) return i;
+            }
+            return -1;
+        }
+
         static Font F(float px, bool bold)
         {
             string k = px.ToString("0.##", Inv) + (bold ? "b" : "r");
@@ -112,7 +132,21 @@ namespace CosmFoundry
         static string FmtSigned(double v, string fmt)
         {
             if (Math.Abs(v) < 1e-9) v = 0.0;
-            return (v >= 0 ? "+" : "") + v.ToString(fmt, Inv);
+            string s = v.ToString(fmt, Inv);
+            bool negative = s.Length > 0 && s[0] == '-';
+            bool allZero = negative;
+            if (negative)
+            {
+                for (int i = 1; i < s.Length; i++)
+                {
+                    char ch = s[i];
+                    if (ch != '0' && ch != '.' && ch != ',') { allZero = false; break; }
+                }
+            }
+            // Rounding tiny negative values can yield "-0.00"; normalize it to positive zero.
+            if (allZero) { s = s.Substring(1); negative = false; }
+            if (s.Length > 0 && (s[0] == '+' || s[0] == '-')) s = s.Substring(1);
+            return (negative ? "-" : "+") + s;
         }
 
         string ShortGuid(string g)
@@ -240,7 +274,8 @@ namespace CosmFoundry
             int mainH = mainBottom - mainTop;
             if (viewMode == 0)
             {
-                Array.Clear(partSortRects, 0, 3);
+                Array.Clear(partSortRects, 0, partSortRects.Length);
+                PartRowHits.Clear();
                 int chartH = (mainH - 8) / 2;
                 PaintMach(g, new Rectangle(leftX, mainTop, chartW, chartH));
                 PaintQ(g, new Rectangle(leftX + chartW + 8, mainTop, chartW, chartH));
@@ -257,10 +292,18 @@ namespace CosmFoundry
             else
             {
                 Array.Clear(polarTabRects, 0, 3);
-                Array.Clear(partSortRects, 0, 3);
+                Array.Clear(partSortRects, 0, partSortRects.Length);
+                PartRowHits.Clear();
                 hits.Remove("flow3d");
                 PaintFlow2D(g, new Rectangle(leftX, mainTop, chartW, mainH));
                 PaintFlow3D(g, new Rectangle(leftX + chartW + 8, mainTop, chartW, mainH));
+            }
+            if (viewMode == 1 || viewMode == 2)
+            {
+                Rectangle cardArea = viewMode == 2
+                    ? new Rectangle(leftX, mainTop, (int)(leftW * 0.62), mainH)
+                    : new Rectangle(leftX, mainTop, chartW, mainH);
+                PaintPartCard(g, cardArea);
             }
             int c1 = 176, c2 = 258;
             int avail = mainH - 16;
@@ -383,13 +426,29 @@ namespace CosmFoundry
             string title = "AERO MONITOR";
             Label(g, title, 16, 12, 240, Mint, 20f, true);
             int tx = 16 + TextWidth(g, title, 20f, true) + 10;
-            string sub = "/  FLIGHT AERODYNAMICS MONITOR";
-            Label(g, sub, tx, 19, 260, Muted, 11.5f, false);
-            tx += TextWidth(g, sub, 11.5f, false) + 18;
             string st = StateKey();
             Color sc = StateColor(st);
             int ptw = TextWidth(g, st, 11f, true);
             int pw = ptw + 30, ph = 24;
+            AeroSample cur = CurSample();
+            string alarmText = cur != null ? AlarmSummary(cur) : "";
+            int right = bx - 10;
+            int aw = 0;
+            Rectangle ar = Rectangle.Empty;
+            if (alarmText.Length > 0)
+            {
+                aw = Math.Min(260, TextWidth(g, alarmText, 10.5f, true) + 20);
+                ar = new Rectangle(right - aw, 11, aw, ph);
+                right = ar.X - 8;
+            }
+            string sub = "/  FLIGHT AERODYNAMICS MONITOR";
+            int subW = TextWidth(g, sub, 11.5f, false);
+            // Keep the title readable at minimum width: drop the subtitle before it collides with the alarm pill.
+            if (tx + subW + 10 + pw + 8 <= right)
+            {
+                Label(g, sub, tx, 19, 260, Muted, 11.5f, false);
+                tx += subW + 18;
+            }
             Rectangle pr = new Rectangle(tx, 11, pw, ph);
             RoundRect(g, Color.FromArgb(36, sc), Color.FromArgb(110, sc), pr, 5);
             bool blink = ((DateTime.UtcNow.Millisecond / 500) % 2) == 0;
@@ -397,18 +456,17 @@ namespace CosmFoundry
             using (var b = new SolidBrush(dot)) g.FillEllipse(b, pr.X + 9, pr.Y + 8, 8, 8);
             Label(g, st, pr.X + 21, pr.Y + 4, ptw + 2, sc, 11f, true);
             int cx = pr.Right + 12;
-            int right = bx - 10;
-            AeroSample cur = CurSample();
-            string alarmText = cur != null ? AlarmSummary(cur) : "";
             if (alarmText.Length > 0)
             {
-                int aw = Math.Min(260, TextWidth(g, alarmText, 10.5f, true) + 20);
                 int sev = WorstAlarmSeverity(cur);
                 Color ac = sev >= 2 ? Pink : Amber;
-                Rectangle ar = new Rectangle(right - aw, pr.Y, aw, ph);
                 RoundRect(g, Color.FromArgb(48, ac), Color.FromArgb(150, ac), ar, 5);
                 Label(g, alarmText, ar.X + 10, ar.Y + 4, aw - 16, ac, 10.5f, true);
-                right = ar.X - 8;
+                hits["alarm_jump"] = ar;
+                if (hoverKey == "alarm_jump")
+                {
+                    using (var pen = new Pen(Color.FromArgb(220, ac), 1.4f)) g.DrawRectangle(pen, ar.X, ar.Y, ar.Width, ar.Height);
+                }
             }
             int cw = right - cx;
             if (cw > 30) Label(g, HeaderCaption(st), cx, 16, cw, st == "PAUSED" ? Amber : Muted, 11f, false);
@@ -446,11 +504,11 @@ namespace CosmFoundry
                             break;
                         case 3:
                             val = FmtKN(s.LoadN); unit = "kN";
-                            sub = "D " + FmtKN(s.DragN) + " \u00B7 L " + FmtKN(s.LiftN) + " kN";
+                            sub = "D " + FmtKN(s.DragN) + " \u00B7 L " + FmtKN(s.LiftN) + " kN \u00B7 " + LoadG(s).ToString("0.00", Inv) + "g";
                             break;
                         case 4:
                             val = s.Cd.ToString("0.0000", Inv); unit = "";
-                            sub = "Cl " + FmtSigned(s.Cl, "0.000") + " \u00B7 Cm " + FmtSigned(s.Cm, "0.000");
+                            sub = "L/D " + FmtSigned(LiftDragRatio(s), "0.00") + " \u00B7 CdA " + DragAreaCdA(s).ToString("0.00", Inv) + " m\u00B2";
                             break;
                         case 5:
                             val = (s.MassKg / 1000.0).ToString("0.0", Inv); unit = "t";
@@ -591,6 +649,54 @@ namespace CosmFoundry
             g.Restore(st);
         }
 
+        static Color PhaseBandColor(int kind)
+        {
+            switch (kind)
+            {
+                case 1: return Blue;
+                case 2: return Amber;
+                case 3: return Purple;
+                case 4: return Mint;
+                case 5: return Muted;
+                case 6: return Pink;
+                default: return C(0x33475e);
+            }
+        }
+
+        // Linked telemetry events as faint vertical markers inside time-series charts.
+        void DrawTelemetryEventMarkers(Graphics g, Rectangle plot, double x0, double x1)
+        {
+            if (samples.Count == 0) return;
+            List<TelemetryEvent> events = TelemetryEventsFor(samples[samples.Count - 1]);
+            if (events.Count == 0) return;
+            double span = Math.Max(1.0e-9, x1 - x0);
+            var usedX = new List<float>();
+            foreach (TelemetryEvent ev in events)
+            {
+                double rel = ev.Time - tBase;
+                if (rel < x0 - 0.02 || rel > x1 + 0.02) continue;
+                float px = plot.Left + (float)((rel - x0) / span * plot.Width);
+                bool close = false;
+                foreach (float ux in usedX) { if (Math.Abs(ux - px) < 5f) { close = true; break; } }
+                if (close) continue;
+                usedX.Add(px);
+                Color ec = ev.Warning ? Pink : Mint;
+                using (var pen = new Pen(Color.FromArgb(90, ec), 1f))
+                {
+                    pen.DashStyle = DashStyle.Dash;
+                    g.DrawLine(pen, px, plot.Top, px, plot.Bottom);
+                }
+                using (var b = new SolidBrush(Color.FromArgb(220, ec)))
+                {
+                    g.FillPolygon(b, new PointF[]
+                    {
+                        new PointF(px, plot.Top + 1f), new PointF(px + 3.5f, plot.Top + 4.5f),
+                        new PointF(px, plot.Top + 8f), new PointF(px - 3.5f, plot.Top + 4.5f)
+                    });
+                }
+            }
+        }
+
         void PaintMach(Graphics g, Rectangle r)
         {
             int titleRight;
@@ -614,6 +720,7 @@ namespace CosmFoundry
                 Label(g, "M 1.0", plot.Right - 44, y1 - 16, 42, Pink, 10f, true);
             }
             PlotLine(g, plot, first, end, x0, x1, 0.0, hi, XRel, YMach, Blue, 2.2f, true, 0.0);
+            DrawTelemetryEventMarkers(g, plot, x0, x1);
             int rr = r.Right - 14, ry = r.Y + 11;
             string legNow = "M " + cur.Mach.ToString("0.000", Inv);
             string legMax = "MAX " + maxMachVal.ToString("0.00", Inv);
@@ -639,6 +746,7 @@ namespace CosmFoundry
             DrawYAxis(g, plot, 0.0, hi, StepFormat(hi / 4.0));
             DrawTimeAxis(g, plot, x0, x1);
             PlotLine(g, plot, first, end, x0, x1, 0.0, hi, XRel, YQKpa, Amber, 2.2f, true, 0.0);
+            DrawTelemetryEventMarkers(g, plot, x0, x1);
             if (maxQIdx >= first && maxQIdx <= end)
             {
                 PointF p = MapPoint(plot, x0, x1, 0.0, hi, RelAt(maxQIdx), samples[maxQIdx].QPa / 1000.0);
@@ -690,6 +798,7 @@ namespace CosmFoundry
             Box(g, Line, plot.Left, yz, plot.Width, 1);
             PlotLine(g, plot, first, end, x0, x1, -hi, hi, XRel, YSlip, Pink, 1.7f, false, 0.0);
             PlotLine(g, plot, first, end, x0, x1, -hi, hi, XRel, YAoa, Mint, 2.2f, true, 0.0);
+            DrawTelemetryEventMarkers(g, plot, x0, x1);
             int rr = r.Right - 14, ry = r.Y + 11;
             string legA = "AoA " + FmtSigned(cur.AoaDeg, "0.00") + "\u00B0";
             string legS = "SLIP " + FmtSigned(cur.SlipDeg, "0.00") + "\u00B0";
@@ -873,9 +982,9 @@ namespace CosmFoundry
         void ForceCell(Graphics g, string name, string value, string unit, int x, int y, int w, Color color)
         {
             Label(g, name, x, y, w, Muted, 10f, true);
-            Label(g, value, x, y + 13, w - 36, color, 17f, true);
-            int vw = TextWidth(g, value, 17f, true);
-            Label(g, unit, x + Math.Min(vw + 5, w - 34), y + 20, 34, Muted, 10.5f, true);
+            Label(g, value, x, y + 12, w - 36, color, 15.5f, true);
+            int vw = TextWidth(g, value, 15.5f, true);
+            Label(g, unit, x + Math.Min(vw + 5, w - 34), y + 18, 34, Muted, 10f, true);
         }
 
         void ForceCoeff(Graphics g, string name, string value, int x, int y, int w, Color color)
@@ -908,25 +1017,32 @@ namespace CosmFoundry
             int x = r.X + 16, w = r.Width - 32;
             int half = w / 2;
             bool compact = r.Height < 232;
-            int y = r.Y + (compact ? 32 : 36);
+            int y = r.Y + (compact ? 31 : 32);
             int bottom = r.Bottom - 3;
             ForceCell(g, "DRAG", FmtKN(s.DragN), "kN", x, y, half - 8, Amber);
             ForceCell(g, "LIFT", FmtKN(s.LiftN), "kN", x + half, y, half - 8, Mint);
-            y += compact ? 30 : 34;
+            y += compact ? 29 : 32;
             ForceCell(g, "INDUCED DRAG", FmtKN(s.InducedDragN), "kN", x, y, half - 8, Ink);
             ForceCell(g, "LOAD", FmtKN(s.LoadN), "kN", x + half, y, half - 8, Pink);
-            y += compact ? 27 : 31;
+            y += compact ? 27 : 30;
             Label(g, "TORQUE", x, y + 2, 60, Muted, 10.5f, true);
             Label(g, "X " + FmtSigned(s.TorqueX / 1000.0, "0.0") + "   Y " + FmtSigned(s.TorqueY / 1000.0, "0.0") + "   Z " + FmtSigned(s.TorqueZ / 1000.0, "0.0") + " kN\u00B7m",
                 x + 64, y, w - 64, Ink, 11.5f);
-            y += 21;
+            y += 19;
             Box(g, GridLine, x, y, w, 1);
-            y += 8;
+            y += 7;
             int cw = w / 3;
             ForceCoeff(g, "Cd", FmtSigned(s.Cd, "0.0000"), x, y, cw, Blue);
             ForceCoeff(g, "Cl", FmtSigned(s.Cl, "0.0000"), x + cw, y, cw, Mint);
             ForceCoeff(g, "Cm", FmtSigned(s.Cm, "0.0000"), x + cw * 2, y, cw, Purple);
-            y += compact ? 23 : 25;
+            y += compact ? 21 : 22;
+            if (y + 14 <= bottom)
+            {
+                double ld = LiftDragRatio(s), cda = DragAreaCdA(s), lg = LoadG(s), tw = ThrustWeight(s);
+                string derived = "L/D " + FmtSigned(ld, "+0.00;-0.00") + "  \u00B7  CdA " + cda.ToString("0.00", Inv) + " m\u00B2  \u00B7  g " + lg.ToString("0.00", Inv) + "  \u00B7  T/W " + tw.ToString("0.00", Inv);
+                KV(g, "DERIVED", derived, x, y, w, 62, Ink, 10f);
+                y += compact ? 17 : 18;
+            }
 
             // Extension 1: compact thermal and structural readouts are always visible.
             double ratio = CriticalRatio(s);
@@ -937,14 +1053,14 @@ namespace CosmFoundry
                 thermalText = "crit " + s.CriticalK.ToString("0", Inv) + "/" + s.CriticalLimitK.ToString("0", Inv) + " K  \u00B7  q " + FmtFlux(s.PeakFluxWm2);
                 thermalCol = (s.ChuteTooHot || ratio >= 0.95) ? Pink : (ratio >= 0.75 ? Amber : Ink);
             }
-            if (y + 16 <= bottom) { KV(g, "THERMAL", thermalText, x, y, w, 66, thermalCol, 11f); y += compact ? 18 : 19; }
+            if (y + 16 <= bottom) { KV(g, "THERMAL", thermalText, x, y, w, 66, thermalCol, 11f); y += compact ? 17 : 18; }
             string shieldText = "\u2014";
             if (s.HasThermal)
             {
                 shieldText = "sh " + s.HottestShieldK.ToString("0", Inv) + " K  \u00B7  abl " + (s.AblatorFraction * 100.0).ToString("0", Inv) + "%  \u00B7  loss " +
                     s.TotalLossKg.ToString("0.0", Inv) + " kg  \u00B7  cov " + (s.ShieldCoverage * 100.0).ToString("0", Inv) + "%";
             }
-            if (y + 16 <= bottom) { KV(g, "SHIELD", shieldText, x, y, w, 66, s.HasThermal ? Amber : Muted, 11f); y += compact ? 18 : 19; }
+            if (y + 16 <= bottom) { KV(g, "SHIELD", shieldText, x, y, w, 66, s.HasThermal ? Amber : Muted, 11f); y += compact ? 17 : 18; }
             string structText = "\u2014";
             Color structCol = Muted;
             if (s.HasStructure)
@@ -952,17 +1068,31 @@ namespace CosmFoundry
                 structText = "util " + (s.JointUtilization * 100.0).ToString("0", Inv) + "%  \u00B7  min " + FmtForceShort(s.MinJointStrengthN) + "  \u00B7  dmg " + s.DamagedJointCount.ToString(Inv);
                 structCol = (s.JointUtilization >= 1.0) ? Pink : ((s.JointUtilization >= 0.75 || s.DamagedJointCount > 0) ? Amber : Ink);
             }
-            if (y + 16 <= bottom) { KV(g, "STRUCT", structText, x, y, w, 66, structCol, 11f); y += compact ? 18 : 19; }
+            if (y + 16 <= bottom) { KV(g, "STRUCT", structText, x, y, w, 66, structCol, 11f); y += compact ? 17 : 18; }
 
+            double cpDzM, cpDrM, cpDzD;
+            bool hasStab = CpComMetrics(s, out cpDzM, out cpDrM, out cpDzD);
+            string stabText = hasStab
+                ? "CP z " + FmtSigned(s.CpZ, "0.00") + " \u00B7 COM z " + FmtSigned(currentGeometry.ComZ, "0.00") + " \u00B7 \u0394z " + FmtSigned(cpDzD, "+0.00;-0.00") + " D \u00B7 \u0394r " + cpDrM.ToString("0.00", Inv) + " m"
+                : "\u2014";
             if (y + 16 <= bottom)
             {
-                KV(g, "REF", "S " + s.RefArea.ToString("0.###", Inv) + " m\u00B2   \u00B7   D " + s.RefDiameter.ToString("0.###", Inv) + " m", x, y, w, 48, null, 11.5f);
-                y += 20;
+                KV(g, "STAB", stabText, x, y, w, 62, hasStab ? (cpDzD >= -1.0e-6 ? Mint : Amber) : Muted, 10f);
+                y += compact ? 17 : 18;
             }
             if (y + 16 <= bottom)
             {
-                KV(g, "CP LOCAL", "x " + FmtSigned(s.CpX, "0.00") + "   y " + FmtSigned(s.CpY, "0.00") + "   z " + FmtSigned(s.CpZ, "0.00") + " m", x, y, w, 70, null, 11f);
+                KV(g, "REF", "S " + s.RefArea.ToString("0.###", Inv) + " m\u00B2  \u00B7  D " + s.RefDiameter.ToString("0.###", Inv) + " m  \u00B7  \u03B2 " + (BallisticCoeffKgM2(s) / 1000.0).ToString("0.0", Inv) + " t/m\u00B2", x, y, w, 48, null, 10.5f);
             }
+        }
+
+        void StatRow(Graphics g, string key, int idx, string val, string hitKey, Color col, int x, int y, int w, double dy)
+        {
+            Rectangle rr = new Rectangle(x, y, w, (int)Math.Max(12.0, dy - 1.0));
+            hits[hitKey] = rr;
+            if (hoverKey == hitKey) RoundRect(g, BtnHover, rr, 3);
+            KV(g, key, idx >= 0 ? val : "\u2014", x, y, w, 76, idx >= 0 ? col : Muted, 9.8f);
+            if (idx >= 0) LabelRight(g, "\u25B8", x + w - 2, y, WithAlpha(Muted, 140), 9f, true);
         }
 
         void PaintSession(Graphics g, Rectangle r)
@@ -978,58 +1108,195 @@ namespace CosmFoundry
             Label(g, st, pr.X + 9, pr.Y + 3, ptw + 2, sc, 10f, true);
 
             int x = r.X + 14, w = r.Width - 28, bottom = r.Bottom - 2;
-            int y = r.Y + (r.Height < 166 ? 32 : 36);
+            int y = r.Y + 32;
             string fileName = string.IsNullOrEmpty(sourcePath) ? "(\u6682\u65E0\u8BB0\u5F55)" : Path.GetFileName(sourcePath);
-            KV(g, "FILE", fileName, x, y, w, 46, Muted);
-            y += r.Height < 166 ? 18 : 20;
+            KV(g, "FILE", fileName, x, y, w, 46, Muted, 10f);
+            y += 16;
             double dur = SessionDuration();
             double hz = dur > 1e-6 && samples.Count > 1 ? (samples.Count - 1) / dur : 0.0;
             string meta = samples.Count == 0
                 ? "\u7B49\u5F85\u6E38\u620F\u5199\u5165 flight-aero-*.csv"
-                : "ROWS " + samples.Count.ToString("N0", Inv) + "  \u00B7  skipped " + skipped + "  \u00B7  " + dur.ToString("0.0", Inv) + " s  \u00B7  " + hz.ToString("0.0", Inv) + " Hz";
-            if (y + 14 <= bottom) Label(g, meta, x, y, w, Muted, 10.5f);
-            y += r.Height < 166 ? 18 : 22;
+                : "ROWS " + samples.Count.ToString("N0", Inv) + "  \u00B7  skip " + skipped + "  \u00B7  " + dur.ToString("0.0", Inv) + " s  \u00B7  " + hz.ToString("0.0", Inv) + " Hz  \u00B7  lim " + limitedCount;
+            if (y + 14 <= bottom) Label(g, meta, x, y, w, Muted, 9.5f);
+            y += 17;
             Box(g, GridLine, x, y, w, 1);
-            y += 8;
+            y += 5;
             if (samples.Count == 0) return;
-            int dy = r.Height < 166 ? 18 : 20;
-            if (y + 16 > bottom) return;
-            KV(g, "MAX MACH", maxMachVal.ToString("0.000", Inv) + "  @ T+" + RelAt(maxMachIdx).ToString("0.0", Inv) + " s   (" + (samples[maxMachIdx].AltM / 1000.0).ToString("0.0", Inv) + " km)", x, y, w, 74, Blue);
-            y += dy;
-            if (y + 16 > bottom) return;
-            KV(g, "MAX Q", (maxQVal / 1000.0).ToString("0.00", Inv) + " kPa  @ T+" + RelAt(maxQIdx).ToString("0.0", Inv) + " s   (" + (samples[maxQIdx].AltM / 1000.0).ToString("0.0", Inv) + " km)", x, y, w, 74, Amber);
-            y += dy;
-            if (y + 16 > bottom) return;
-            KV(g, "MAX LOAD", FmtKN(maxLoadVal) + " kN   \u00B7   PEAK ALT " + (maxAltVal / 1000.0).ToString("0.0", Inv) + " km", x, y, w, 74, Pink);
-            y += dy;
-            if (y + 16 > bottom) return;
-            double age = FreshAgeSec();
-            string ageText = age < 0 ? "\u2014" : age.ToString("0.0", Inv) + " s ago";
-            KV(g, "LIMITER", limitedCount.ToString("N0", Inv) + " rows   \u00B7   last write " + ageText, x, y, w, 74, limitedCount > 0 ? Pink : Muted);
+            const int Rows = 6;
+            double dy = Math.Max(13.0, Math.Min(18.0, (bottom - y) / (double)Rows));
+            StatRow(g, "MAX MACH", maxMachIdx, maxMachVal.ToString("0.000", Inv) + " @ T+" + RelAt(maxMachIdx).ToString("0.0", Inv) + " s (" + (samples[maxMachIdx].AltM / 1000.0).ToString("0.0", Inv) + " km)", "jump_mach", Blue, x, y, w, dy); y += (int)Math.Round(dy);
+            if (y + 12 > bottom) return;
+            StatRow(g, "MAX Q", maxQIdx, (maxQVal / 1000.0).ToString("0.00", Inv) + " kPa @ T+" + RelAt(maxQIdx).ToString("0.0", Inv) + " s (" + (samples[maxQIdx].AltM / 1000.0).ToString("0.0", Inv) + " km)", "jump_q", Amber, x, y, w, dy); y += (int)Math.Round(dy);
+            if (y + 12 > bottom) return;
+            StatRow(g, "MAX LOAD", maxLoadIdx, FmtKN(maxLoadVal) + " kN @ T+" + RelAt(maxLoadIdx).ToString("0.0", Inv) + " s (" + (maxLoadVal / Math.Max(1.0, samples[maxLoadIdx].MassKg * G0)).ToString("0.00", Inv) + "g)", "jump_load", Pink, x, y, w, dy); y += (int)Math.Round(dy);
+            if (y + 12 > bottom) return;
+            StatRow(g, "PEAK HEAT", maxHeatIdx, FmtFlux(maxHeatFluxVal) + " @ T+" + (maxHeatIdx >= 0 ? RelAt(maxHeatIdx).ToString("0.0", Inv) : "\u2014") + " s", "jump_heat", Amber, x, y, w, dy); y += (int)Math.Round(dy);
+            if (y + 12 > bottom) return;
+            StatRow(g, "PEAK TEMP", maxCritIdx, maxCriticalKVal.ToString("0", Inv) + " K @ T+" + (maxCritIdx >= 0 ? RelAt(maxCritIdx).ToString("0.0", Inv) : "\u2014") + " s", "jump_crit", Pink, x, y, w, dy); y += (int)Math.Round(dy);
+            if (y + 12 > bottom) return;
+            StatRow(g, "MAX STRESS", maxJointIdx, (maxJointUtilVal * 100.0).ToString("0.0", Inv) + "% @ T+" + (maxJointIdx >= 0 ? RelAt(maxJointIdx).ToString("0.0", Inv) : "\u2014") + " s", "jump_joint", Mint, x, y, w, dy);
+        }
+
+        sealed class PartCardInfo
+        {
+            public string Name = "";
+            public GeoPart Geo;
+            public int SampleIdx = -1;
+            public double Temp, Core, Limit, Ablated, Mass, Fuel;
+            public V3 Force = new V3(0, 0, 0), Point = new V3(0, 0, 0);
+            public V3 Arm = new V3(0, 0, 0), Moment = new V3(0, 0, 0);
+        }
+
+        bool BuildPartCard(string name, out PartCardInfo info)
+        {
+            info = null;
+            AeroSample s = CurSample();
+            if (s == null || currentGeometry == null || string.IsNullOrEmpty(name) || !s.HasParts || s.PartIds.Length == 0) return false;
+            GeoPart gp = null;
+            int gi = -1;
+            for (int k = 0; k < currentGeometry.Parts.Count; k++)
+            {
+                if (currentGeometry.Parts[k].Name == name) { gp = currentGeometry.Parts[k]; gi = k; break; }
+            }
+            int si = -1;
+            if (gp != null) si = PartStateIndex(s, currentGeometry, gi, gp);
+            if (si < 0)
+            {
+                for (int k = 0; k < s.PartIds.Length; k++) { if (s.PartIds[k] == name) { si = k; break; } }
+            }
+            if (si >= 0 && si < s.PartIds.Length)
+            {
+                if (gp == null)
+                {
+                    for (int k = 0; k < currentGeometry.Parts.Count; k++)
+                    {
+                        if (currentGeometry.Parts[k].Name == s.PartIds[si]) { gp = currentGeometry.Parts[k]; gi = k; break; }
+                    }
+                }
+                info = new PartCardInfo
+                {
+                    Name = s.PartIds[si], Geo = gp, SampleIdx = si,
+                    Temp = ArrAt(s.PartTempsK, si), Core = ArrAt(s.PartCoreK, si), Limit = ArrAt(s.PartLimitsK, si),
+                    Ablated = ArrAt(s.PartAblatedKg, si), Mass = ArrAt(s.PartMassKg, si), Fuel = ArrAt(s.PartFuelKg, si),
+                    Force = si < s.PartForcesN.Length ? s.PartForcesN[si] : new V3(0, 0, 0),
+                    Point = si < s.PartPointsM.Length ? s.PartPointsM[si] : new V3(0, 0, 0)
+                };
+                info.Arm = PartArmM(s, si, currentGeometry);
+                info.Moment = PartMomentNm(s, si, currentGeometry);
+                return true;
+            }
+            // Still allow geometry-only detail when a legacy CSV has no per-part arrays.
+            if (gp != null)
+            {
+                info = new PartCardInfo { Name = name, Geo = gp, SampleIdx = -1 };
+                return true;
+            }
+            return false;
+        }
+
+        static string PartFlagsText(GeoPart gp)
+        {
+            if (gp == null) return "—";
+            var names = new List<string>();
+            if (gp.IsCone) names.Add("cone");
+            else if (gp.IsWing) names.Add("wing");
+            else if (!gp.IsRound) names.Add("box");
+            else names.Add("round");
+            if (gp.IsHeatShield) names.Add("shield");
+            if ((gp.Flags & 16) != 0) names.Add("chute");
+            return string.Join("+", names.ToArray());
+        }
+
+        void PaintPartCard(Graphics g, Rectangle area)
+        {
+            string name = !string.IsNullOrEmpty(selectedPartName) ? selectedPartName : hoverPartName;
+            PartCardInfo info;
+            if (!BuildPartCard(name, out info)) return;
+            bool pinned = !string.IsNullOrEmpty(selectedPartName) && selectedPartName == info.Name;
+            int w = Math.Min(344, Math.Max(286, area.Width - 16));
+            int h = 174;
+            int x = area.Right - w - 8, y = area.Y + 74;
+            Rectangle rect = new Rectangle(x, y, w, h);
+            hits["part_card"] = rect;
+            RoundRect(g, Color.FromArgb(242, Card), pinned ? Mint : Line, rect, 6);
+            Label(g, "PART DETAIL", x + 12, y + 8, 90, pinned ? Mint : Muted, 9.5f, true);
+            Label(g, info.Name, x + 88, y + 6, w - 140, Ink, 11.5f, true);
+            LabelRight(g, pinned ? "PINNED" : "HOVER", x + w - 12, y + 9, pinned ? Mint : Amber, 9f, true);
+            int ly = y + 28;
+            GeoPart gp = info.Geo;
+            string geoLine;
+            if (gp != null)
+            {
+                string stg = gp.PartStage >= 0 && currentGeometry != null && !currentGeometry.Fallback ? ("STG " + (gp.PartStage + 1).ToString(Inv) + "  ·  ") : "";
+                geoLine = stg + PartFlagsText(gp) + "  ·  " + gp.DX.ToString("0.00", Inv) + " × " + gp.DY.ToString("0.00", Inv) + " × " + gp.DZ.ToString("0.00", Inv) + " m";
+            }
+            else geoLine = "no geometry metadata";
+            Label(g, geoLine, x + 12, ly, w - 24, Muted, 9.5f);
+            ly += 16;
+            if (info.SampleIdx >= 0)
+            {
+                double limit = info.Limit > 0.0 ? info.Limit : 1500.0;
+                double tr = info.Temp / limit;
+                Color tcol = tr >= 1.0 ? Pink : (tr >= 0.8 ? Amber : TempHeatColor(info.Temp));
+                Label(g, "SKIN", x + 12, ly, 40, Muted, 9.5f, true);
+                Label(g, info.Temp.ToString("0", Inv) + " K / " + limit.ToString("0", Inv) + " K", x + 52, ly, 170, tcol, 10.5f, true);
+                LabelRight(g, (tr * 100.0).ToString("0", Inv) + "%", x + w - 12, ly, tr >= 0.8 ? tcol : Muted, 9.5f, false);
+                Meter(g, x + 12, ly + 14, w - 24, 3, tr, tcol);
+                ly += 21;
+                bool hasCore = info.Core > 0.0;
+                double cr = hasCore ? info.Core / limit : 0.0;
+                Color ccol = !hasCore ? Muted : (cr >= 1.0 ? Pink : (cr >= 0.8 ? Amber : Ink));
+                string coreTxt = hasCore
+                    ? info.Core.ToString("0", Inv) + " K / " + limit.ToString("0", Inv) + " K (" + (cr * 100.0).ToString("0", Inv) + "%)" + (info.Core > info.Temp + 5.0 ? "  ▲ soak" : "")
+                    : "— no core";
+                Label(g, "CORE", x + 12, ly, 40, Muted, 9.5f, true);
+                Label(g, coreTxt, x + 52, ly, w - 64, ccol, 10f, true);
+                if (hasCore) Meter(g, x + 12, ly + 14, w - 24, 3, cr, ccol == Muted ? Blue : ccol);
+                ly += 21;
+                Label(g, "MASS " + (info.Mass / 1000.0).ToString("0.00", Inv) + " t  ·  FUEL " + (info.Fuel / 1000.0).ToString("0.00", Inv) + " t  ·  ABL " + info.Ablated.ToString("0.00", Inv) + " kg", x + 12, ly, w - 24, Ink, 9.3f);
+                ly += 15;
+                Label(g, "FORCE " + FmtForceShort(info.Force.Length()) + "  ·  x " + FmtSigned(info.Force.X / 1000.0, "0.00") + "  y " + FmtSigned(info.Force.Y / 1000.0, "0.00") + "  z " + FmtSigned(info.Force.Z / 1000.0, "0.00") + " kN", x + 12, ly, w - 24, Ink, 9.3f);
+                ly += 15;
+                Label(g, "POINT (" + info.Point.X.ToString("0.00", Inv) + ", " + info.Point.Y.ToString("0.00", Inv) + ", " + info.Point.Z.ToString("0.00", Inv) + ")   ARM (" + info.Arm.X.ToString("0.00", Inv) + ", " + info.Arm.Y.ToString("0.00", Inv) + ", " + info.Arm.Z.ToString("0.00", Inv) + ") m", x + 12, ly, w - 24, Muted, 8.8f);
+                ly += 15;
+                double my = info.Moment.Y / 1000.0, mm = info.Moment.Length() / 1000.0;
+                Color mcol = Math.Abs(my) < 1e-4 ? Muted : (my > 0 ? Amber : Blue);
+                Label(g, "MOMENT  My " + FmtSigned(my, "+0.00;-0.00") + " kN·m  ·  |M| " + mm.ToString("0.00", Inv) + " kN·m", x + 12, ly, w - 24, mcol, 9.5f, true);
+                ly += 15;
+                Label(g, "x " + FmtSigned(info.Moment.X / 1000.0, "+0.00;-0.00") + "  y " + FmtSigned(info.Moment.Y / 1000.0, "+0.00;-0.00") + "  z " + FmtSigned(info.Moment.Z / 1000.0, "+0.00;-0.00") + " kN·m  (r × F about COM)", x + 12, ly, w - 24, Muted, 8.8f);
+            }
+            else
+            {
+                Label(g, "per-part arrays unavailable (legacy 35-column CSV)", x + 12, ly + 8, w - 24, Muted, 10f);
+            }
         }
 
         void PaintPartTable(Graphics g, Rectangle r)
         {
             Box(g, Card, r);
-            Label(g, "PART LOADS / \u9010\u4EF6\u8F7D\u8377\u4E0E\u70ED", r.X + 14, r.Y + 10, r.Width - 260, Ink, 13f, true);
-            Array.Clear(partSortRects, 0, 3);
-            string[] sortLabels = { "LOAD", "TEMP", "ORDER" };
+            PartRowHits.Clear();
+            Array.Clear(partSortRects, 0, partSortRects.Length);
+            string[] sortLabels = { "LOAD", "TEMP", "MOMENT", "ORDER" };
             int xSort = r.Right - 14;
-            for (int i = 2; i >= 0; i--)
+            for (int i = 3; i >= 0; i--)
             {
-                Size sz = Measure(g, sortLabels[i], 9.5f, true);
-                int bw = sz.Width + 16;
+                Size sz = Measure(g, sortLabels[i], 9f, true);
+                int bw = sz.Width + 14;
                 Rectangle br = new Rectangle(xSort - bw, r.Y + 9, bw, 22);
                 partSortRects[i] = br;
                 hits["psort" + i] = br;
                 bool active = partSort == i;
                 bool hover = hoverKey == "psort" + i;
-                Color accent = i == 0 ? Mint : (i == 1 ? Amber : Blue);
+                Color accent = i == 0 ? Mint : (i == 1 ? Amber : (i == 2 ? Purple : Blue));
                 RoundRect(g, active ? Color.FromArgb(42, accent) : (hover ? BtnHover : Btn), active ? Color.FromArgb(140, accent) : Line, br, 4);
-                Label(g, sortLabels[i], br.X + 8, br.Y + 4, sz.Width + 2, active ? accent : (hover ? Ink : Muted), 9.5f, true);
+                Label(g, sortLabels[i], br.X + 7, br.Y + 4, sz.Width + 2, active ? accent : (hover ? Ink : Muted), 9f, true);
                 xSort = br.X - 4;
             }
-            LabelRight(g, "SORT", xSort - 4, r.Y + 14, Muted, 9.5f, true);
+            int titleW = Math.Max(40, xSort - 8 - (r.X + 14));
+            string tableTitle = titleW >= 220 ? "PART LOADS / \u9010\u4EF6\u8F7D\u8377\u4E0E\u70ED"
+                : (titleW >= 148 ? "PARTS / \u9010\u4EF6\u8F7D\u8377" : "\u9010\u4EF6\u8F7D\u8377");
+            Label(g, tableTitle, r.X + 14, r.Y + 10, titleW, Ink, 13f, true);
+            if (titleW >= 280) LabelRight(g, "SORT", xSort - 4, r.Y + 14, Muted, 9.5f, true);
 
             AeroSample s = CurSample();
             if (s == null)
@@ -1063,32 +1330,45 @@ namespace CosmFoundry
                     return c != 0 ? c : a.CompareTo(b);
                 });
             }
+            else if (partSort == 2)
+            {
+                double[] mags = new double[n];
+                for (int i = 0; i < n; i++) mags[i] = PartMomentNm(s, i, currentGeometry).Length();
+                Array.Sort(order, delegate(int a, int b)
+                {
+                    int c = mags[b].CompareTo(mags[a]);
+                    return c != 0 ? c : PartForceMag(s, b).CompareTo(PartForceMag(s, a));
+                });
+            }
             int x = r.X + 14, w = r.Width - 28;
             int idxX = x;
-            int nameX = x + 24;
-            int nameW = Math.Max(78, (int)(w * 0.22));
+            int nameX = x + 21;
+            int nameW = Math.Max(56, (int)(w * 0.19));
             int stgX = nameX + nameW;
-            int stgW = 28;
+            int stgW = 24;
             int tempX = stgX + stgW;
-            int tempW = Math.Max(76, (int)(w * 0.18));
+            int tempW = Math.Max(78, (int)(w * 0.195));
             int loadX = tempX + tempW;
-            int loadW = Math.Max(74, (int)(w * 0.17));
+            int loadW = Math.Max(48, (int)(w * 0.115));
             int vecX = loadX + loadW;
-            int vecW = Math.Max(78, (int)(w * 0.20));
-            int massX = vecX + vecW;
-            int massW = Math.Max(48, x + w - massX);
+            int vecW = Math.Max(60, (int)(w * 0.155));
+            int momX = vecX + vecW;
+            int momW = Math.Max(56, (int)(w * 0.135));
+            int massX = momX + momW;
+            int massW = Math.Max(40, x + w - massX);
 
             int headY = r.Y + 40;
-            Label(g, "#", idxX, headY, 22, Muted, 9.5f, true);
-            Label(g, "PART", nameX, headY, nameW - 4, Muted, 9.5f, true);
-            Label(g, "STG", stgX, headY, stgW - 2, Muted, 9.5f, true);
-            Label(g, "TEMP K / LIMIT", tempX, headY, tempW - 4, Muted, 9.5f, true);
-            Label(g, "LOAD", loadX, headY, loadW - 4, Muted, 9.5f, true);
-            Label(g, "FORCE kN x/y/z", vecX, headY, vecW - 2, Muted, 9.5f, true);
-            Label(g, "MASS/FUEL", massX, headY, massW, Muted, 9.5f, true);
+            Label(g, "#", idxX, headY, 20, Muted, 9f, true);
+            Label(g, "PART", nameX, headY, nameW - 4, Muted, 9f, true);
+            Label(g, "STG", stgX, headY, stgW - 2, Muted, 9f, true);
+            Label(g, "TEMP K", tempX, headY, tempW - 4, Muted, 9f, true);
+            Label(g, "LOAD", loadX, headY, loadW - 4, Muted, 9f, true);
+            Label(g, vecW < 86 ? "FORCE kN" : "FORCE kN x/y/z", vecX, headY, vecW - 2, Muted, 8.8f, true);
+            Label(g, momW < 76 ? "My kN\u00B7m" : "MOMENT My", momX, headY, momW - 2, Muted, 8.8f, true);
+            Label(g, massW < 66 ? "MASS" : "MASS/FUEL", massX, headY, massW, Muted, 8.8f, true);
             Box(g, GridLine, x, headY + 18, w, 1);
 
-            int rowH = 27;
+            int rowH = 31;
             int tableTop = headY + 24;
             int footerH = 22;
             int bottom = r.Bottom - footerH;
@@ -1106,15 +1386,20 @@ namespace CosmFoundry
                 double limit = ArrAt(s.PartLimitsK, idx);
                 if (limit <= 0.0) limit = 1500.0;
                 double tr = temp / limit;
+                double core = ArrAt(s.PartCoreK, idx);
                 V3 f = idx < s.PartForcesN.Length ? s.PartForcesN[idx] : new V3(0, 0, 0);
                 double mag = f.Length();
                 double fr = maxForce > 1.0e-9 ? mag / maxForce : 0.0;
                 Color tcol = tr >= 1.0 ? Pink : (tr >= 0.8 ? Amber : TempHeatColor(temp));
                 Color lcol = LoadHeatColor(fr);
-
-                Label(g, (idx + 1).ToString(Inv), idxX, y + 3, 22, Muted, 10f);
                 string pid = (idx < s.PartIds.Length && s.PartIds[idx] != null && s.PartIds[idx].Length > 0) ? s.PartIds[idx] : "part";
-                string pname = pid;
+                bool selRow = !string.IsNullOrEmpty(selectedPartName) && selectedPartName == pid;
+                bool hovRow = !selRow && !string.IsNullOrEmpty(hoverPartName) && hoverPartName == pid;
+                if (selRow) Box(g, Color.FromArgb(26, Mint), x, y, w, rowH - 1);
+                else if (hovRow) Box(g, Color.FromArgb(20, BtnHover), x, y, w, rowH - 1);
+                if (selRow) Box(g, Mint, x, y, 2, rowH - 1);
+
+                Label(g, (idx + 1).ToString(Inv), idxX, y + 7, 20, selRow ? Mint : Muted, 9.5f);
                 int stg = -1;
                 if (currentGeometry != null)
                 {
@@ -1124,23 +1409,42 @@ namespace CosmFoundry
                     }
                     if (stg < 0 && idx < currentGeometry.Parts.Count) stg = currentGeometry.Parts[idx].PartStage;
                 }
-                Color pcol = tr >= 0.95 ? Pink : Ink;
-                Label(g, pname, nameX, y + 3, nameW - 4, pcol, 11f, true);
-                Label(g, stg >= 0 ? (stg + 1).ToString(Inv) : "\u2014", stgX, y + 3, stgW - 2, Muted, 10f);
-                Label(g, temp.ToString("0", Inv) + " K", tempX, y + 3, tempW - 38, tcol, 11f, true);
-                LabelRight(g, (tr * 100.0).ToString("0", Inv) + "%", tempX + tempW - 6, y + 5, tr >= 0.8 ? tcol : Muted, 9.5f, false);
-                Meter(g, tempX, y + 19, tempW - 10, 3, tr, tcol);
-                Label(g, FmtForceShort(mag), loadX, y + 3, loadW - 4, lcol, 10.5f, true);
-                Meter(g, loadX, y + 19, loadW - 10, 3, fr, lcol);
+                Color pcol = tr >= 0.95 ? Pink : (selRow ? Mint : Ink);
+                Label(g, pid, nameX, y + 2, nameW - 4, pcol, 10.5f, true);
+                if (stg >= 0) Label(g, (stg + 1).ToString(Inv), stgX, y + 7, stgW - 2, Muted, 9.5f);
+                else Label(g, "\u2014", stgX, y + 7, stgW - 2, Muted, 9.5f);
+
+                Label(g, temp.ToString("0", Inv) + " K", tempX, y + 1, tempW - 38, tcol, 10f, true);
+                LabelRight(g, (tr * 100.0).ToString("0", Inv) + "%", tempX + tempW - 6, y + 2, tr >= 0.8 ? tcol : Muted, 8.8f, false);
+                Meter(g, tempX, y + 13, tempW - 10, 3, tr, tcol);
+                if (core > 0.0 && idx < s.PartCoreK.Length)
+                {
+                    double cr = core / limit;
+                    Color ccol = cr >= 1.0 ? Pink : (cr >= 0.8 ? Amber : (core > temp + 5.0 ? Blue : Muted));
+                    string ct = "core " + core.ToString("0", Inv) + " K" + (core > temp + 5.0 ? " \u25B2" : "");
+                    Label(g, ct, tempX, y + 17, tempW - 6, ccol, 8.8f);
+                }
+                else
+                {
+                    Label(g, "core \u2014", tempX, y + 17, tempW - 6, WithAlpha(Muted, 130), 8.8f);
+                }
+                Label(g, FmtForceShort(mag), loadX, y + 2, loadW - 2, lcol, 10f, true);
+                Meter(g, loadX, y + 14, loadW - 6, 3, fr, lcol);
                 Label(g, FmtSigned(f.X / 1000.0, "0.0") + "/" + FmtSigned(f.Y / 1000.0, "0.0") + "/" + FmtSigned(f.Z / 1000.0, "0.0"),
-                    vecX, y + 4, vecW - 2, Muted, 9.5f);
+                    vecX, y + 8, vecW - 2, Muted, 8.8f);
+                V3 mom = PartMomentNm(s, idx, currentGeometry);
+                double my = mom.Y / 1000.0;
+                Color mcol = Math.Abs(my) < 1e-4 ? Muted : (my > 0 ? Amber : Blue);
+                Label(g, FmtSigned(my, "+0.0;-0.0"), momX, y + 2, momW - 2, mcol, 9.5f, true);
+                Label(g, "|M| " + (mom.Length() / 1000.0).ToString("0.0", Inv), momX, y + 17, momW - 2, WithAlpha(Muted, 160), 8.6f);
                 double mass = ArrAt(s.PartMassKg, idx), fuel = ArrAt(s.PartFuelKg, idx), abl = ArrAt(s.PartAblatedKg, idx);
-                Label(g, "m" + (mass / 1000.0).ToString("0.00", Inv) + " f" + (fuel / 1000.0).ToString("0.00", Inv), massX, y + 1, massW, Ink, 9.5f);
-                Label(g, "abl " + abl.ToString("0.00", Inv) + " kg", massX, y + 12, massW, abl > 0.0 ? Amber : Muted, 9f);
+                Label(g, "m" + (mass / 1000.0).ToString("0.00", Inv) + " f" + (fuel / 1000.0).ToString("0.00", Inv), massX, y + 1, massW, Ink, 8.8f);
+                Label(g, "abl " + abl.ToString("0.00", Inv) + " kg", massX, y + 16, massW, abl > 0.0 ? Amber : Muted, 8.5f);
+                PartRowHits.Add(new PartRowHit { Index = idx, Name = pid, Rect = new Rectangle(x, y, w, rowH - 1) });
             }
             int footY = r.Bottom - footerH + 3;
             string foot = "rows " + (partScroll + 1).ToString(Inv) + "\u2013" + last.ToString(Inv) + " / " + n.ToString(Inv) +
-                "  \u00B7  max part load " + FmtForceShort(maxForce) + "  \u00B7  sort " + sortLabels[Math.Max(0, Math.Min(2, partSort))];
+                "  \u00B7  max part load " + FmtForceShort(maxForce) + "  \u00B7  sort " + sortLabels[Math.Max(0, Math.Min(3, partSort))];
             Label(g, foot, x, footY, w, Muted, 10f);
             if (maxScroll > 0) LabelRight(g, "\u6EDA\u8F6E\u6EDA\u52A8 \u00B7 " + maxScroll.ToString(Inv) + " more", r.Right - 14, footY, Amber, 10f, true);
         }
@@ -1311,6 +1615,8 @@ namespace CosmFoundry
             else
             {
                 left = "TIMELINE    T+ " + RelAt(cursorIdx).ToString("0.0", Inv) + " s / " + SessionDuration().ToString("0.0", Inv) + " s      \u6837\u672C " + (cursorIdx + 1).ToString("N0", Inv) + " / " + samples.Count.ToString("N0", Inv);
+                TelemetrySample tl = TelemetryFor(CurSample());
+                if (tl != null) left += "   \u00B7   " + GuidanceKindName(tl.GuidanceKind) + "/" + GuidancePhaseName(tl.GuidanceKind, tl.GuidancePhase);
             }
             Label(g, left, 26, top + 10, W / 2 + 60, Ink, 11.5f, true);
             string right = "\u7A97\u53E3 " + windowSec.ToString("0", Inv) + " s  \u00B7  \u6EDA\u8F6E\u7F29\u653E  \u00B7  \u62D6\u52A8\u65F6\u95F4\u8F74\u67E5\u770B\u5386\u53F2  \u00B7  \u53CC\u51FB\u56DE\u5230\u6700\u65B0";
@@ -1320,6 +1626,27 @@ namespace CosmFoundry
             Box(g, GridLine, tx, ty + 6, tw, 4);
             if (samples.Count == 0) return;
             int n = samples.Count;
+            // Linked telemetry guidance-kind phase band behind the timeline bar.
+            List<TelemetrySample> phaseSamples = TelemetrySamplesFor(samples[n - 1]);
+            if (phaseSamples.Count > 0 && n > 1)
+            {
+                double durPh = SessionDuration();
+                if (durPh > 1e-6)
+                {
+                    for (int pi = 0; pi + 1 < phaseSamples.Count; pi++)
+                    {
+                        double ta = phaseSamples[pi].Time - tBase;
+                        double tb = phaseSamples[pi + 1].Time - tBase;
+                        if (tb <= 0.0 || ta >= durPh || tb <= ta) continue;
+                        double a = Math.Max(0.0, ta), b2 = Math.Min(durPh, tb);
+                        if (b2 <= a) continue;
+                        int xa = tx + (int)Math.Round(tw * a / durPh);
+                        int xb = tx + (int)Math.Round(tw * b2 / durPh);
+                        if (xb - xa < 1) continue;
+                        Box(g, Color.FromArgb(165, PhaseBandColor(phaseSamples[pi].GuidanceKind)), xa, ty + 5, xb - xa, 6);
+                    }
+                }
+            }
             int first, end;
             WindowIndices(out first, out end);
             double x0, x1;

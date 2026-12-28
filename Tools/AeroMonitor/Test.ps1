@@ -199,12 +199,30 @@ if ($j.links.telemetry.sample.sas_name -ne 'PROGRADE' -or $j.links.telemetry.sam
 if (!(Near $j.links.telemetry.sample.node_dv_mps 120) -or !(Near $j.links.telemetry.sample.heat_flux_wm2 1250000) -or !(Near $j.links.telemetry.sample.heat_k 1420)) { throw "Linked node/heat fields mismatch" }
 if ($j.links.telemetry.events_total -ne 2 -or @($j.links.telemetry.events).Count -ne 1 -or $j.links.telemetry.events[0].kind -ne 'STAGE') { throw "Linked events mismatch: total=$($j.links.telemetry.events_total) near=$(@($j.links.telemetry.events).Count)" }
 if (!(Near $j.stats.max_heat_flux_wm2 1200000) -or !(Near $j.stats.max_critical_k 1450) -or !(Near $j.stats.max_joint_utilization 0.9)) { throw "Extended session stats mismatch" }
+if (!(Near $j.stats.max_heat_flux_time_s 0.0) -or !(Near $j.stats.max_critical_k_time_s 0.1) -or !(Near $j.stats.max_joint_utilization_time_s 0.1)) { throw "Peak stat timing mismatch" }
+$massG = 143384 * 9.80665
+if (!(Near $j.derived.ld_ratio 0.075) -or !(Near $j.derived.cda_m2 12.1396) -or !(Near $j.derived.load_g (500000 / $massG)) -or !(Near $j.derived.decel_g (400000 / $massG)) -or !(Near $j.derived.tw_ratio (2400000 / $massG))) { throw "Derived aero metrics mismatch" }
+if (!(Near $j.derived.ballistic_coeff_kg_m2 (143384 / 12.1396)) -or $j.derived.has_cp_offset -ne $true -or $j.derived.cp_com_stable -ne $false) { throw "Derived ballistic/CP flags mismatch" }
+if (!(Near $j.geometry.com_m[2] 1.0) -or !(Near $j.derived.cp_com_dz_m -5.5) -or !(Near $j.derived.cp_com_margin_d (-5.5 / 3.75)) -or !(Near $j.derived.cp_com_dr_m 0.1)) { throw "CP-COM stability metrics mismatch" }
+if (!(Near $j.parts[0].arm_m[2] 0.0) -or !(Near $j.parts[0].moment_y_nm 0.0) -or !(Near $j.parts[1].moment_nm[0] -500.0) -or !(Near $j.parts[2].arm_m[2] -2.5) -or !(Near $j.parts[2].moment_y_nm -6250.0)) { throw "Per-part arm/moment mismatch" }
+if ($null -ne $j.selected_part) { throw "selected_part should be null without --select" }
 
 $pngP = Join-Path $dirX 'parts.png'
 $j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --cursor 0.1 --snapshot `"$pngP`" --timeout 10" (Join-Path $dirX 'parts.json') $pngP
 if ($j.view -ne 'parts' -or $j.geometry.source -ne 'parts' -or $j.geometry.part_count -ne 3) { throw "PARTS view snapshot mismatch" }
 if ($j.parts[0].part_id -ne 'nose_cone' -or $j.parts[0].limit_k -ne 1200 -or !(Near $j.parts[0].temp_k 1450) -or !(Near $j.parts[0].force_n[0] 1000) -or !(Near $j.parts[0].point_m[2] 1)) { throw "Per-part JSON rows mismatch" }
 if (-not $j.links.telemetry.linked -or $j.links.telemetry.sample.sas_mode -ne 2) { throw "PARTS view telemetry link mismatch" }
+
+# 5b. Display content: selected part detail (hot core), moment sort, CP-COM + derived metrics.
+$pngSelP = Join-Path $dirX 'parts_selected.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --cursor 0.1 --select tank_l --snapshot `"$pngSelP`" --timeout 10" (Join-Path $dirX 'parts_selected.json') $pngSelP
+if ($j.selected_part.part_id -ne 'tank_l' -or $j.selected_part.stage -ne 0 -or !(Near $j.selected_part.temp_k 410.5) -or !(Near $j.selected_part.core_k 400.5) -or !(Near $j.selected_part.limit_k 1500) -or !(Near $j.selected_part.moment_nm[0] -500.0) -or !(Near $j.selected_part.arm_m[2] 1.0)) { throw "Selected part detail mismatch" }
+$pngSelF = Join-Path $dirX 'flow_selected.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view flow --color load --cursor 0.1 --select fin_basic --snapshot `"$pngSelF`" --timeout 10" (Join-Path $dirX 'flow_selected.json') $pngSelF
+if ($j.selected_part.part_id -ne 'fin_basic' -or $j.selected_part.flags -ne 8 -or !(Near $j.selected_part.dims_m[0] 0.15) -or !(Near $j.selected_part.moment_y_nm -6250.0) -or !(Near $j.selected_part.force_n[0] 2500.0)) { throw "Selected flow part detail mismatch" }
+$pngSelS = Join-Path $dirX 'parts_small.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --size 1140x820 --cursor 0.1 --select fin_basic --snapshot `"$pngSelS`" --timeout 10" (Join-Path $dirX 'parts_small.json') $pngSelS
+if ($j.selected_part.part_id -ne 'fin_basic' -or (Get-Item $pngSelS).Length -lt 10000) { throw "Small-size selected PARTS snapshot mismatch" }
 
 # 6. Legacy 35-column CSV still parses; missing layers stay unavailable without alarms.
 $dirL = Join-Path $root 'legacy'

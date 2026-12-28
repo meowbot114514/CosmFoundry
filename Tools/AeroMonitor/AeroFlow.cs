@@ -53,6 +53,19 @@ namespace CosmFoundry
         public Color BaseColor;
         public Color Fill;
         public Color Edge;
+        public string PartName = "";
+    }
+
+    struct FlowHitRect
+    {
+        public string Name;
+        public RectangleF Rect;
+    }
+
+    sealed class FlowHitPoly
+    {
+        public string Name = "";
+        public PointF[] Poly = new PointF[0];
     }
 
     // 2D / 3D aerodynamic flow views for the external Aero Monitor. They are
@@ -73,6 +86,9 @@ namespace CosmFoundry
         bool autoOrbit = true;
         bool dragging3d = false;
         int lastMouseX = 0, lastMouseY = 0;
+        Rectangle flow2dRect = Rectangle.Empty;
+        readonly List<FlowHitRect> flowHits2D = new List<FlowHitRect>();
+        readonly List<FlowHitPoly> flowHits3D = new List<FlowHitPoly>();
         void ResetOrbit() { orbitYaw = 0.65; orbitPitch = 0.42; }
 
         // ------------------------------------------------------- helpers
@@ -431,6 +447,8 @@ namespace CosmFoundry
             Color regCol;
             string reg = Regime(out regCol);
             Rectangle canvas = new Rectangle(r.X + 10, r.Y + 38, r.Width - 20, r.Height - 38 - 72);
+            flow2dRect = canvas;
+            flowHits2D.Clear();
             // canvas backdrop
             using (var lg = new LinearGradientBrush(new Rectangle(canvas.X, canvas.Y, canvas.Width, canvas.Height), C(0x101d2e), C(0x0a121d), 90f))
             {
@@ -704,6 +722,9 @@ namespace CosmFoundry
                     PointF[] poly = { Map2(u0, v0), Map2(u1, v0), Map2(u1, v1), Map2(u0, v1) };
                     using (var b = new SolidBrush(fill)) g.FillPolygon(b, poly);
                     using (var pen = new Pen(edge, 1.2f)) g.DrawPolygon(pen, poly);
+                    RectangleF hb = PointsBounds(poly);
+                    flowHits2D.Add(new FlowHitRect { Name = p.Name, Rect = hb });
+                    DrawPartHitHighlight(g, hb, p.Name);
                 }
                 else
                 {
@@ -721,6 +742,9 @@ namespace CosmFoundry
                         float rr = (float)(rBot * scale);
                         using (var b = new SolidBrush(fill)) g.FillEllipse(b, bc.X - rr, bc.Y - rr, rr * 2, rr * 2);
                         using (var pen = new Pen(edge, 1.2f)) g.DrawEllipse(pen, bc.X - rr, bc.Y - rr, rr * 2, rr * 2);
+                        RectangleF hb = new RectangleF(bc.X - rr, bc.Y - rr, rr * 2, rr * 2);
+                        flowHits2D.Add(new FlowHitRect { Name = p.Name, Rect = hb });
+                        DrawPartHitHighlight(g, hb, p.Name);
                     }
                     else
                     {
@@ -751,6 +775,11 @@ namespace CosmFoundry
                         {
                             g.DrawLine(pen, new PointF(bc.X + nx * rb * 0.42f, bc.Y + ny * rb * 0.42f), new PointF(tc.X + nx * rt * 0.42f, tc.Y + ny * rt * 0.42f));
                         }
+                        RectangleF hb = RectangleF.FromLTRB(
+                            Math.Min(bc.X - rb, tc.X - rt), Math.Min(bc.Y - rb, tc.Y - rt),
+                            Math.Max(bc.X + rb, tc.X + rt), Math.Max(bc.Y + rb, tc.Y + rt));
+                        flowHits2D.Add(new FlowHitRect { Name = p.Name, Rect = hb });
+                        DrawPartHitHighlight(g, hb, p.Name);
                     }
                 }
             }
@@ -825,6 +854,15 @@ namespace CosmFoundry
             PlaceTag(g, "COM", comPx.X + 8, comPx.Y + 6, Amber, canvas, usedTags);
             PlaceTag(g, "CP", cpPx.X + 8, cpPx.Y - 8, Blue, canvas, usedTags);
 
+            // CP-COM stability interval (instantaneous centre-of-pressure offset).
+            double cpDzM, cpDrM, cpDzD;
+            if (CpComMetrics(cur, out cpDzM, out cpDrM, out cpDzD))
+            {
+                using (var pen = new Pen(Color.FromArgb(150, Mint), 1.4f)) { pen.DashStyle = DashStyle.Dash; g.DrawLine(pen, comPx, cpPx); }
+                string stab = "CP-COM " + FmtSigned(cpDzD, "+0.00;-0.00") + " D";
+                PlaceTag(g, stab, 0.5f * (comPx.X + cpPx.X) + 6, 0.5f * (comPx.Y + cpPx.Y) - 14, cpDzD >= -1e-6 ? Mint : Amber, canvas, usedTags);
+            }
+
             // AoA arc at COM between body +Z and the velocity vector.
             if (bVel && (cur.AoaDeg > 0.15 || cur.AoaDeg < -0.15))
             {
@@ -892,10 +930,80 @@ namespace CosmFoundry
             return x + 12 + TextWidth(g, text, 10f, true) + 8;
         }
 
+        static RectangleF PointsBounds(PointF[] pts)
+        {
+            if (pts == null || pts.Length == 0) return RectangleF.Empty;
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            foreach (PointF p in pts)
+            {
+                if (p.X < x0) x0 = p.X; if (p.X > x1) x1 = p.X;
+                if (p.Y < y0) y0 = p.Y; if (p.Y > y1) y1 = p.Y;
+            }
+            return RectangleF.FromLTRB(x0, y0, x1, y1);
+        }
+
+        static bool PointInPoly(Point p, PointF[] poly)
+        {
+            if (poly == null || poly.Length < 3) return false;
+            bool inside = false;
+            for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+            {
+                float xi = poly[i].X, yi = poly[i].Y, xj = poly[j].X, yj = poly[j].Y;
+                bool hit = ((yi > p.Y) != (yj > p.Y)) && (p.X < (xj - xi) * (p.Y - yi) / (yj - yi) + xi);
+                if (hit) inside = !inside;
+            }
+            return inside;
+        }
+
+        void DrawPartHitHighlight(Graphics g, RectangleF b, string name)
+        {
+            bool sel = !string.IsNullOrEmpty(selectedPartName) && name == selectedPartName;
+            bool hov = !sel && !string.IsNullOrEmpty(hoverPartName) && name == hoverPartName;
+            if (!sel && !hov) return;
+            RectangleF rr = RectangleF.Inflate(b, 3f, 3f);
+            using (var pen = new Pen(sel ? Mint : Ink, sel ? 2.2f : 1.4f))
+            {
+                if (hov) pen.DashStyle = DashStyle.Dash;
+                g.DrawRectangle(pen, rr.X, rr.Y, rr.Width, rr.Height);
+            }
+        }
+
+        // Resolve the part under a mouse point from the last painted hit geometry.
+        string PartAtPoint(Point p)
+        {
+            Rectangle card;
+            if (!string.IsNullOrEmpty(selectedPartName) && hits.TryGetValue("part_card", out card) && card.Contains(p)) return "";
+            if (viewMode == 1)
+            {
+                if (flow2dRect.Contains(p) && flowHits2D.Count > 0)
+                {
+                    for (int i = flowHits2D.Count - 1; i >= 0; i--)
+                    {
+                        if (flowHits2D[i].Rect.Contains(p.X, p.Y)) return flowHits2D[i].Name;
+                    }
+                }
+                Rectangle r3;
+                if (hits.TryGetValue("flow3d", out r3) && r3.Contains(p))
+                {
+                    for (int i = flowHits3D.Count - 1; i >= 0; i--)
+                    {
+                        if (PointInPoly(p, flowHits3D[i].Poly)) return flowHits3D[i].Name;
+                    }
+                }
+            }
+            else if (viewMode == 2)
+            {
+                int row = PartRowAt(p);
+                if (row >= 0) return PartRowHits[row].Name;
+            }
+            return "";
+        }
+
         // ---------------------------------------------------- flow 3D
 
         void AddPolygonFace(List<Face3> faces, Face3 f, GeoPart p, V3 a, V3 b, V3 c, Color baseCol)
         {
+            f.PartName = p != null ? p.Name : "";
             f.BaseColor = baseCol;
             f.Cam.Add(a); f.Cam.Add(b); f.Cam.Add(c);
             faces.Add(f);
@@ -917,6 +1025,7 @@ namespace CosmFoundry
             foreach (int[] q in quads)
             {
                 Face3 f = new Face3();
+                f.PartName = p.Name;
                 f.BaseColor = baseCol;
                 f.Cam.Add(c[q[0]]); f.Cam.Add(c[q[1]]); f.Cam.Add(c[q[2]]); f.Cam.Add(c[q[3]]);
                 faces.Add(f);
@@ -945,17 +1054,20 @@ namespace CosmFoundry
             {
                 int j = (i + 1) % n;
                 Face3 f = new Face3();
+                f.PartName = p.Name;
                 f.BaseColor = baseCol;
                 f.Cam.Add(bot[i]); f.Cam.Add(bot[j]); f.Cam.Add(top[j]); f.Cam.Add(top[i]);
                 faces.Add(f);
             }
             Face3 fBottom = new Face3();
+            fBottom.PartName = p.Name;
             fBottom.BaseColor = ScaleColor(baseCol, 0.85);
             for (int i = n - 1; i >= 0; i--) fBottom.Cam.Add(bot[i]);
             faces.Add(fBottom);
             if (rT > 0.04)
             {
                 Face3 fTop = new Face3();
+                fTop.PartName = p.Name;
                 fTop.BaseColor = ScaleColor(baseCol, 1.08);
                 for (int i = 0; i < n; i++) fTop.Cam.Add(top[i]);
                 faces.Add(fTop);
@@ -986,6 +1098,7 @@ namespace CosmFoundry
 
             Rectangle canvas = new Rectangle(r.X + 10, r.Y + 38, r.Width - 20, r.Height - 38 - 58);
             hits["flow3d"] = canvas;
+            flowHits3D.Clear();
             using (var lg = new LinearGradientBrush(new Rectangle(canvas.X, canvas.Y, canvas.Width, canvas.Height), C(0x101d2e), C(0x0a121d), 90f))
             {
                 g.FillRectangle(lg, canvas);
@@ -1218,8 +1331,15 @@ namespace CosmFoundry
             foreach (Face3 f in faces)
             {
                 if (f.Scr.Count < 3) continue;
-                using (var b = new SolidBrush(f.Fill)) g.FillPolygon(b, f.Scr.ToArray());
-                using (var pen = new Pen(f.Edge, 0.9f)) g.DrawPolygon(pen, f.Scr.ToArray());
+                bool sel = !string.IsNullOrEmpty(selectedPartName) && f.PartName == selectedPartName;
+                bool hov = !sel && !string.IsNullOrEmpty(hoverPartName) && f.PartName == hoverPartName;
+                Color fill = sel ? LerpColor(f.Fill, Mint, 0.22) : (hov ? LerpColor(f.Fill, Ink, 0.16) : f.Fill);
+                using (var b = new SolidBrush(fill)) g.FillPolygon(b, f.Scr.ToArray());
+                using (var pen = sel ? new Pen(Mint, 2.0f) : (hov ? new Pen(Ink, 1.4f) : new Pen(f.Edge, 0.9f)))
+                {
+                    g.DrawPolygon(pen, f.Scr.ToArray());
+                }
+                flowHits3D.Add(new FlowHitPoly { Name = f.PartName, Poly = f.Scr.ToArray() });
             }
 
             // Near streamlines drawn over the rocket.
@@ -1246,6 +1366,13 @@ namespace CosmFoundry
             }
             PlaceTag(g, "COM", comPx.X + 8, comPx.Y + 6, Amber, canvas, usedTags);
             if (hasCp) PlaceTag(g, "CP", cpPx.X + 8, cpPx.Y - 8, Blue, canvas, usedTags);
+            double cp3DzM, cp3DrM, cp3DzD;
+            if (hasCp && CpComMetrics(cur, out cp3DzM, out cp3DrM, out cp3DzD))
+            {
+                using (var pen = new Pen(Color.FromArgb(150, Mint), 1.4f)) { pen.DashStyle = DashStyle.Dash; g.DrawLine(pen, comPx, cpPx); }
+                string stab = "CP-COM " + FmtSigned(cp3DzD, "+0.00;-0.00") + " D";
+                PlaceTag(g, stab, 0.5f * (comPx.X + cpPx.X) + 6, 0.5f * (comPx.Y + cpPx.Y) - 14, cp3DzD >= -1e-6 ? Mint : Amber, canvas, usedTags);
+            }
 
             // Real force vectors in 3D: drag/lift directions come from LastAero
             // (falling back to airflow geometry only for legacy rows); per-part
