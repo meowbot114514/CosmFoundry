@@ -5,7 +5,7 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 窗口包含三个可切换视图（顶栏页签、`Tab` 循环、`1`/`2`/`3` 直选）：
 
 - **FLOW / 2D · 3D 气流演示**（默认）：左半 2D 侧视气流、右半可拖动旋转的 3D 火箭气流；支持 `TEMP HEAT` / `LOAD HEAT` 着色切换；显示实时 `CP−COM` 稳定间隔，可点选部件查看详情卡。
-- **TELEMETRY / 遥测曲线**：Mach、动压 q、AoA/侧滑、极线四个曲线图；联动遥测事件以虚线/菱形标在时间曲线上，时间轴显示制导阶段色带。
+- **TELEMETRY / 遥测曲线**：Mach、动压 q、AoA/侧滑、极线四个曲线图；联动遥测事件以虚线/菱形标在时间曲线上，时间轴显示制导阶段色带；图内悬停显示样本十字线与读数浮框，点击曲线可跳到对应时刻。
 - **PARTS / 热 · 结构 · 逐件**：逐件载荷/蒙皮+热芯温度/烧蚀/质量/力矩表（可按 LOAD/TEMP/MOMENT/ORDER 排序），以及热、结构、姿态/轨道、质量/燃料、联动遥测和事件面板；行 hover/点击显示部件详情卡。
 
 无论哪个视图，顶部指标卡、告警胶囊、右侧飞行器/气动力/会话信息与底部时间轴都保持显示；会话统计行与告警胶囊可点击跳到对应峰值/告警样本。
@@ -85,12 +85,14 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
   - `AoA / SLIP / 攻角与侧滑`：AoA（青）与侧滑角（粉）随时间，0° 基准线。
   - `POLAR / 极线`：页签切换 `Cd–Mach`、`Cl–AoA`、`Cm–AoA`，显示所选时间窗口内的轨迹与当前点。
   - 联动遥测事件在 Mach/q/AoA 图内以对应时间竖虚线 + 顶部菱形标记（警告粉/普通青绿）；时间轴条按联动遥测 `guidance_kind` 绘制阶段色带（ASCENT 蓝、LANDING 琥珀、RENDEZVOUS 紫、AUTO TRANSFER 薄荷绿、SCRIPT 灰、NODE BURN 粉），时间轴标题追加当前 `GUIDANCE/Phase`。
+  - 图内悬停：鼠标在任意一个 plot 区域内移动时，按当前窗口吸附最近样本，绘制竖向虚线（极线图为样本点圆环）与 2 行读数浮框（`T+` 时间/高度 + 该图读数：Mach/V；q/Mach；AoA/Slip；极线 M·Cd / AoA·Cl / AoA·Cm），AoA/Slip 图同时圈出两条曲线上的样本点；悬停不改变游标。
+  - 点击图内：点击任意 plot 跳到当前窗口内最近样本（实时模式下进入 `PAUSED`），时间窗随后以新游标结尾；极线图按 2D 像素距离取最近样本。
   - 时间窗口默认 120 s，滚轮在 15 / 30 / 60 / 120 / 300 / 600 / 1200 / 2400 s 间缩放。新会话从左侧向右延伸，超过窗口后滚动。
 - **右栏**：
   - `VEHICLE / 飞行器与环境`：船名、GUID 前 8 位、级段与模拟时间、高度与垂直速度、大气密度/压力/温度、轨道 apo/peri 与倾角、推力/油门；右上显示天体名。
   - `AERO FORCES / 气动载荷`：阻力、升力、诱导阻力、载荷（kN）、力矩三分量（kN·m）、Cd/Cl/Cm、`DERIVED`（`L/D`、`CdA=Cd·S_ref`、过载 `g=LoadN/(m·g0)`、推重比 `T/W`）、`THERMAL`（临界温度/限值 + 峰值热流）、`SHIELD`（隔热盾最高温、烧蚀余量/损失、覆盖率）、`STRUCT`（接头利用率、最小接头强度、受损接头数）、`STAB`（`CP z`、`COM z`、`Δz=(COM.z−CP.z)/D`（正值为 CP 在 COM 之后/稳定方向，负值琥珀色）、`Δr` 横向偏置）、`REF`（参考面积 S、直径 D 与弹道系数 `β=m/(Cd·S_ref)`，t/m²）；右上状态标签 `NOMINAL` / `VACUUM`（q ≤ 0.5 Pa）/ `12 G LIMITER`（当前样本 `limited=1`）。小窗口下按高度自动压缩间距并优先保留热/结构行。
-  - `SESSION / 记录与统计`：文件名、行数、跳过行数、时长、采样率、限幅行数；整段会话的 `MAX MACH`、`MAX Q`、`MAX LOAD`（含 g 值）、`PEAK HEAT`、`PEAK TEMP`、`MAX STRESS`（均含时刻；有值行可点击跳到对应峰值样本）、文件最近写入时间。顶栏告警胶囊可点击跳到最严重告警样本（先取严重级别最高者，同级取 `CriticalRatio + JointUtilization` 加 `CHUTE HOT`/受损接头各 +4 加权评分最高者）。
-- **时间轴**：整段会话的进度条。可点击/拖动定位样本（实时模式下自动进入 `PAUSED`，后台仍继续读取新行），双击或点 `最新` 回到实时。轨道上标出 12 g 限幅样本（粉色刻度）、MAX Q（琥珀）、MAX MACH（蓝）；联动遥测事件以菱形刻度标在轨道下沿（警告粉色、普通青绿），联动遥测引导阶段以彩色底带铺在轨道上；上方浅色带表示当前图表窗口覆盖的区间。
+  - `SESSION / 记录与统计`：文件名、行数、跳过行数、时长、采样率、限幅行数、会话告警样本数（`alarm N (M crit)`，空间不足时自动压缩 meta 行）；整段会话的 `MAX MACH`、`MAX Q`、`MAX LOAD`（含 g 值）、`PEAK HEAT`、`PEAK TEMP`、`MAX STRESS`（均含时刻；有值行可点击跳到对应峰值样本）、文件最近写入时间。顶栏告警胶囊可点击跳到最严重告警样本（先取严重级别最高者，同级取 `CriticalRatio + JointUtilization` 加 `CHUTE HOT`/受损接头各 +4 加权评分最高者）。
+- **时间轴**：整段会话的进度条。可点击/拖动定位样本（实时模式下自动进入 `PAUSED`，后台仍继续读取新行），双击或点 `最新` 回到实时。轨道上标出 12 g 限幅样本（粉色刻度）、MAX Q（琥珀）、MAX MACH（蓝）；轨道上方标出会话告警样本（警告琥珀、严重粉色小刻痕）；联动遥测事件以菱形刻度标在轨道下沿（警告粉色、普通青绿），联动遥测引导阶段以彩色底带铺在轨道上；上方浅色带表示当前图表窗口覆盖的区间。底部图例按可用内容动态排布（含 `alarm` 双色/单色图标）。
 
 ### 交互
 
@@ -112,9 +114,13 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 | 双击时间轴 | 回到最新（实时跟随并继续） |
 | 滚轮（TELEMETRY 视图） | 缩放时间窗口 |
 | 点击极线页签 | 切换 Cd–Mach / Cl–AoA / Cm–AoA |
+| TELEMETRY 图内悬停 / 点击 | 显示最近样本的十字线与读数浮框 / 跳到该样本（`PAUSED`） |
+| `[` / `]` | 跳到上一个 / 下一个会话告警样本（`PAUSED`，不循环） |
 | 空格 | 冻结 / 继续（实时模式下继续会跳到最新并读取新样本） |
 | `End` | 回到最新 |
-| `←` / `→` | 单步移动时间游标（单步为 0.1 s 采样） |
+| `Home` | 跳到会话首样本 |
+| `←` / `→` | 单步移动时间游标（单步为 1 个采样） |
+| `Shift+←` / `Shift+→` | 按 ±1.0 s 移动游标（取最近样本） |
 
 ## 状态与数据源
 
@@ -154,6 +160,8 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 | `--color <temp\|load>` | `temp` | FLOW 初始着色模式；`force` 等同 load |
 | `--cursor <maxq\|maxmach\|秒>` | 末尾 | 初始/快照游标：取会话 MAX Q、MAX MACH 或距 T+秒 最近的样本（`--file` 立即生效；`--dir` 快照时生效） |
 | `--select <part_id>` | 无 | 启动/快照时钉选指定部件（写入 `selected_part`，2D/3D/PARTS 与详情卡同步高亮；未知 ID 忽略） |
+| `--hover <x>,<y>` | 无 | 快照自动化：按客户区像素坐标设置鼠标悬停（图表/部件/按钮/极线页签），JSON 输出 `hover`；不移动游标 |
+| `--click <x>,<y>` | 无 | 快照自动化：按客户区像素坐标执行一次左键点击（图表跳转、行选部件、排序/视图等）后再保存快照；`open`/`session` 菜单在探针模式忽略 |
 | `--topmost` | 关 | 启动时窗口置顶（顶栏 `置顶` 可随时切换） |
 | `--size <W>x<H>` | `1360x900`（客户区） | 初始客户区大小，下限 1000×700 并受最小窗口约束（最小外框 1140×820） |
 | `--snapshot <PNG>` | 无 | 载入至少 `--samples` 行后把窗口绘制到 PNG，并在旁边写同名 `.json` 摘要，随后退出 |
@@ -162,7 +170,8 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 
 快照 `.json` 保留原有字段（`mode`、`state`、`source`、`rows`、`skipped`、`cursor`、`window_s`、`view`、`color_mode`、`duration_s`、`geometry`、`stats`、`latest`），并扩展：
 
-- `stats` 新增热/结构/峰值扩展：`max_heat_flux_wm2`、`max_heat_flux_time_s`、`max_heat_flux_alt_m`、`max_critical_k`、`max_critical_k_time_s`、`max_hottest_shield_k`、`max_hottest_shield_k_time_s`、`max_joint_utilization`、`max_joint_utilization_time_s`，并为 `max_mach`/`max_q`/`max_load` 增加对应时刻字段 `max_mach_time_s`、`max_q_time_s`、`max_load_time_s`（相对会话起点秒；无该值时为 0）。
+- `stats` 新增热/结构/峰值扩展：`max_heat_flux_wm2`、`max_heat_flux_time_s`、`max_heat_flux_alt_m`、`max_critical_k`、`max_critical_k_time_s`、`max_hottest_shield_k`、`max_hottest_shield_k_time_s`、`max_joint_utilization`、`max_joint_utilization_time_s`，并为 `max_mach`/`max_q`/`max_load` 增加对应时刻字段 `max_mach_time_s`、`max_q_time_s`、`max_load_time_s`（相对会话起点秒；无该值时为 0）；告警轨迹字段 `alarm_samples`（告警样本数）、`critical_alarm_samples`（含严重告警的样本数）、`first_alarm_time_s`、`last_alarm_time_s`（相对会话起点秒，无告警为 0）。
+- `hover`：未指定 `--hover` 时为 `null`；指定后为对象，字段为 `{"x":..,"y":..,"target":"chart|part|polar_tab|hit|none"}`；`target=chart` 时另含 `chart`（`mach`/`q`/`angles`/`polar`）、`chart_index`、`sample_index`、`time_s`；`target=part` 时含 `part_id`；`target=polar_tab` 时含 `tab_index`；`target=hit` 时含 `key`。探针坐标与 `--size` 布局对应。
 - `derived`（当前游标样本的派生显示指标）：`ld_ratio`（`LiftN/DragN`，阻力过小或为 0 时为 0）、`cda_m2`（`Cd·S_ref`）、`ballistic_coeff_kg_m2`（`mass/(Cd·S_ref)`，CdA≤0 时为 0）、`load_g`（`LoadN/(mass·g0)`，g0=9.80665，质量≤0 时为 0）、`decel_g`（`DragN/(mass·g0)`）、`tw_ratio`（`ThrustN/(mass·g0)`）、`has_cp_offset`（`DragN+LiftN > 0.5 N` 且 CP 坐标非零、存在几何快照时为 true）、`cp_com_dz_m`（`COM.z−CP.z`）、`cp_com_dr_m`（横向偏置 `sqrt((CP.x−COM.x)²+(CP.y−COM.y)²)`）、`cp_com_margin_d`（`Δz/D`）、`cp_com_stable`（`has_cp_offset && Δz ≥ 0`）。
 - `geometry` 新增 `com_m`（`[x,y,z]` 当前几何/示意质心）；其余字段与之前相同（`source` 为 `parts` 或 `fallback`、`vessel_stage`、`block_stage`、`part_count`、`max_radius_m`、`length_m`）。
 - `latest`：标量与 CSV 列同名；列表列在 JSON 中为数组（`stage_fuels_kg`、`part_ids`、`part_temps_k`、`part_ablated_kg`、`part_limits_k`、`part_core_k`、`part_mass_kg`、`part_fuel_kg`、`part_forces_n` 为 `[x,y,z]` 数组、`part_points_m` 为 `[x,y,z]` 数组）。
@@ -171,15 +180,15 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 ## 构建与测试
 
 - `Tools/AeroMonitor/Start.cmd` 调用系统 .NET Framework 4.x 64 位 `csc.exe`（`/target:winexe /optimize+ /codepage:65001`）编译 `AeroMonitor.cs`、`AeroDashboard.cs`、`AeroFlow.cs`，安装到 `Saved/Tools/CosmAeroMonitor.exe`；若旧 EXE 正在运行会先重命名再替换。
-- `Tools/AeroMonitor/Test.ps1` 编译后使用隔离临时目录验证：① 实时跟随从旧会话自动轮换到新会话（含扩展列解析）；② 增量尾读、半行拼接、坏行计入 `skipped`、限幅样本与热/结构统计及告警；③ `--file` 回放带逗号/引号船名且末尾无换行的 CSV、无遥测目录不联动；④ `.parts.csv` 多级段几何解析、`--view flow/telemetry`、`--cursor maxq/秒` 与快照 PNG/JSON；⑤ 扩展列：新 85 列字段、热/结构读数与告警、四元数积分姿态、LOAD 着色快照、逐件 JSON、`--telemetry-dir` 按 GUID+时间匹配遥测样本与事件、`--view parts`；⑤b 显示优化第一批：`derived`/CP−COM 派生指标、峰值时刻、逐件 `arm_m/moment_nm/moment_y_nm`、`--select` 选中的 `selected_part`（含热芯温度、flags/尺寸、力矩）及 1140×820 小窗口快照；⑥ 旧 35 列 CSV 兼容回放（无逐件/告警/姿态/联动伪造数据）。失败抛错，成功输出测试目录。
+- `Tools/AeroMonitor/Test.ps1` 编译后使用隔离临时目录验证：① 实时跟随从旧会话自动轮换到新会话（含扩展列解析）；② 增量尾读、半行拼接、坏行计入 `skipped`、限幅样本与热/结构统计、告警轨迹统计及告警；③ `--file` 回放带逗号/引号船名且末尾无换行的 CSV、无遥测目录不联动；④ `.parts.csv` 多级段几何解析、`--view flow/telemetry`、`--cursor maxq/秒` 与快照 PNG/JSON；⑤ 扩展列：新 85 列字段、热/结构读数与告警、四元数积分姿态、LOAD 着色快照、逐件 JSON、`--telemetry-dir` 按 GUID+时间匹配遥测样本与事件、`--view parts`；⑤b 显示优化第一批：`derived`/CP−COM 派生指标、峰值时刻、逐件 `arm_m/moment_nm/moment_y_nm`、`--select` 选中的 `selected_part`（含热芯温度、flags/尺寸、力矩）及 1140×820 小窗口快照；⑥ 旧 35 列 CSV 兼容回放（无逐件/告警/姿态/联动伪造数据）；⑦ 交互分析：Mach/q/AoA/极线图的 `--hover` 探针（坐标→最近样本、JSON `hover`）、`--click` 图表跳转到 T+60 s 样本并更新游标/窗口、PARTS 行 hover/点击探针、告警轨迹 fixture（`alarm_samples=3`、`critical_alarm_samples=1`、首末告警时刻、时间轴告警标记与图例）。失败抛错，成功输出测试目录。
 - 手动验收：运行 `.\Scripts\Test\RunGame.ps1 -Scenario reentry`，进入后按 `O` 打开游戏内 `AERO INFO / FLIGHT`，再运行 `.\Tools\AeroMonitor\Start.cmd --topmost`；FLOW 视图应显示记录器几何的 2D/3D 气流与热着色，`LOAD HEAT` 可看逐件受力热图/箭头，`Tab` 切到 PARTS 可看逐件表与联动遥测/事件。实测记录见 [AERO_MONITOR_2026-12-27.md](../Verification/AERO_MONITOR_2026-12-27.md)、[三项扩展验证](../Verification/AERO_MONITOR_EXTENSIONS_2026-12-28.md) 与 [显示优化第一批验证](../Verification/AERO_MONITOR_DISPLAY_2026-12-29.md)。
 
 ## 文件
 
 | 文件 | 作用 |
 | --- | --- |
-| `Tools/AeroMonitor/AeroMonitor.cs` | 程序入口、参数、CSV 发现/尾读/解析（85/35 列）、几何旁文件解析、遥测样本/事件联动、姿态积分、告警、状态机、输入与快照导出 |
-| `Tools/AeroMonitor/AeroDashboard.cs` | 顶栏/告警、视图页签、指标卡、遥测曲线、右栏、PARTS 逐件表/系统面板、时间轴/事件 |
+| `Tools/AeroMonitor/AeroMonitor.cs` | 程序入口、参数与快照探针、CSV 发现/尾读/解析（85/35 列）、几何旁文件解析、遥测样本/事件联动、姿态积分、告警与告警轨迹、状态机、悬停/点击/键盘输入、快照导出 |
+| `Tools/AeroMonitor/AeroDashboard.cs` | 顶栏/告警、视图页签、指标卡、遥测曲线（含悬停读数/告警刻痕）、右栏、PARTS 逐件表/系统面板、时间轴/事件 |
 | `Tools/AeroMonitor/AeroFlow.cs` | 2D/3D 气流视图：几何模型、热图/载荷着色与隔热盾发光、3D 姿态与投影、流线/激波/尾焰/真实力矢量/逐件箭头、3D 轨道相机 |
 | `Tools/AeroMonitor/Start.cmd` | 编译并启动（`--build` 只编译） |
 | `Tools/AeroMonitor/Test.ps1` | 自动化验证脚本 |
@@ -194,6 +203,8 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 - 逐件力矩为监测程序按 `r = part_points_m − com` 与 `part_forces_n` 计算的 `r×F`（N·m），用于定位俯仰力矩贡献；COM 优先取同会话 `.parts.csv` 的 `com_*`，缺失时用内置示意 COM 并在界面标注 `schematic`。它不是游戏内刚体动力学积分结果，CP−COM 静稳定裕度 `Δz/D` 也只是基于当前 `cp_*` 与几何 COM 的 Z 向差值（正值表示 CP 在 COM 之后/稳定方向，未计横向偏置与气动阻尼）。
 - `DERIVED` 中 `L/D` 取 `LiftN/DragN`（仅在小攻角线性区可作示意，非配平升阻比，也不含配平/配重影响）；过载/减速/推重比统一用 `g0=9.80665 m/s²` 与当前样本 `mass_kg`；弹道系数 `β=m/(Cd·S_ref)` 用当前参考面积。这些派生值仅用于显示与自动化校验，不回写游戏或 CSV。
 - 会话极值（MAX MACH/MAX Q/MAX LOAD/PEAK HEAT/PEAK TEMP/MAX STRESS）与告警跳转按当前已加载样本的逐行峰值索引定位（同时刻并列取先出现者），跳转后进入 `PAUSED` 历史查看；拖动时间轴或继续实时不会修改统计。遥测阶段带/事件标记只在联动遥测命中时绘制，缺失时不影响气动曲线。
+- 图表悬停与点击只在当前可见时间窗口（窗口以游标结尾）的样本中取最近者，不做时间/像素插值；极线图按样本点在屏幕上的欧氏距离取最近者。点击时间序列图后游标移到该样本，窗口随之以新游标结尾并重排坐标。`--hover`/`--click` 探针使用客户区像素坐标且依赖当前 `--size` 布局（默认 1360×900 下 TELEMETRY 四个 plot 与 PARTS 行位置固定），用于自动化与回归，不模拟真实鼠标按下/释放序列、拖拽或弹出菜单（探针点击忽略 `open`/`session`）。
+- 会话告警轨迹由已加载样本逐行按与告警胶囊相同的阈值统计（warning/critical 取该样本最严重级别）；`first_alarm_time_s`/`last_alarm_time_s` 相对会话首样本。`[`/`]` 在已加载告警样本间前后跳转且不循环；时间轴告警刻痕按像素去重（严重告警优先显示），不单独持久化告警历史。
 - 热/结构告警阈值：临界温度比 ≥ 0.8 警告、≥ 0.95 红/≥ 1.0 超温；`chute_too_hot` 红色；接头利用率 ≥ 0.75 警告、≥ 1.0 红色；受损接头数 > 0 警告（同时过载时红色）。这些是监测提示，不改变游戏逻辑。
 - 遥测联动只做最近邻时间匹配（`|Δt| ≤ 0.30 s`），不插值；遥测文件按 GUID 文本快筛 + 至多 8 个匹配分段，极长会话轮转超过 8 段时只保留前 8 个匹配文件；无匹配时遥测字段显示 `no match`。
 - 同一时刻只显示一个会话；会话切换会清空当前窗口内历史，不回写游戏或记录文件。

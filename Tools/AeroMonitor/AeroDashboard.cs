@@ -255,6 +255,7 @@ namespace CosmFoundry
             int W = ClientSize.Width, H = ClientSize.Height;
             g.Clear(Bg);
             hits.Clear();
+            Array.Clear(chartPlots, 0, chartPlots.Length);
             tBase = samples.Count > 0 ? samples[0].Time : 0.0;
             if (cursorIdx >= samples.Count) cursorIdx = Math.Max(0, samples.Count - 1);
             if (cursorIdx < 0) cursorIdx = 0;
@@ -697,6 +698,64 @@ namespace CosmFoundry
             }
         }
 
+        void RecordChart(int chart, Rectangle plot, double x0, double x1, double y0, double y1)
+        {
+            chartPlots[chart] = plot;
+            chartMapX0[chart] = x0; chartMapX1[chart] = x1;
+            chartMapY0[chart] = y0; chartMapY1[chart] = y1;
+        }
+
+        void DrawHoverRing(Graphics g, float x, float y, Color color)
+        {
+            using (var b = new SolidBrush(Color.FromArgb(50, color))) g.FillEllipse(b, x - 7f, y - 7f, 14f, 14f);
+            using (var pen = new Pen(color, 1.8f)) g.DrawEllipse(pen, x - 5f, y - 5f, 10f, 10f);
+            using (var b = new SolidBrush(color)) g.FillEllipse(b, x - 2.2f, y - 2.2f, 4.4f, 4.4f);
+        }
+
+        // Crosshair + readout box for the sample under the mouse in a TELEMETRY chart.
+        void DrawChartHoverOverlay(Graphics g, Rectangle plot, int chart, Color accent, string line1, string line2)
+        {
+            if (hoverChart != chart || hoverChartIdx < 0 || hoverChartIdx >= samples.Count) return;
+            int first, end;
+            WindowIndices(out first, out end);
+            if (hoverChartIdx < first || hoverChartIdx > end) return;
+            double xv, yv;
+            if (!ChartMapSample(chart, hoverChartIdx, out xv, out yv)) return;
+            PointF pt = MapPoint(plot, chartMapX0[chart], chartMapX1[chart], chartMapY0[chart], chartMapY1[chart], xv, yv);
+            GraphicsState st = g.Save();
+            g.SetClip(plot);
+            if (chart != 3)
+            {
+                using (var pen = new Pen(Color.FromArgb(160, accent), 1f))
+                {
+                    pen.DashStyle = DashStyle.Dash;
+                    g.DrawLine(pen, pt.X, plot.Top, pt.X, plot.Bottom);
+                }
+            }
+            DrawHoverRing(g, pt.X, pt.Y, accent);
+            if (chart == 2)
+            {
+                AeroSample hs = samples[hoverChartIdx];
+                PointF sp = MapPoint(plot, chartMapX0[2], chartMapX1[2], chartMapY0[2], chartMapY1[2], RelAt(hoverChartIdx), hs.SlipDeg);
+                DrawHoverRing(g, sp.X, sp.Y, Pink);
+            }
+            g.Restore(st);
+
+            int w1 = TextWidth(g, line1, 9.3f, false);
+            int w2 = TextWidth(g, line2, 10.5f, true);
+            int tw = Math.Min(plot.Width - 8, Math.Max(w1, w2) + 18);
+            int th = 38;
+            int px = (int)Math.Round(pt.X);
+            int bx = px + 12;
+            if (bx + tw > plot.Right - 4) bx = px - tw - 12;
+            if (bx < plot.Left + 4) bx = plot.Left + 4;
+            int by = plot.Top + 6;
+            Rectangle box = new Rectangle(bx, by, tw, th);
+            RoundRect(g, Color.FromArgb(242, 13, 23, 37), Color.FromArgb(180, accent), box, 4);
+            Label(g, line1, bx + 9, by + 4, tw - 14, Muted, 9.3f, false);
+            Label(g, line2, bx + 9, by + 18, tw - 14, Ink, 10.5f, true);
+        }
+
         void PaintMach(Graphics g, Rectangle r)
         {
             int titleRight;
@@ -711,6 +770,7 @@ namespace CosmFoundry
             NiceTop(Math.Max(Math.Max(wMax, cur.Mach) * 1.08, 1.12), out hi);
             double x0, x1;
             TimeWindow(end, out x0, out x1);
+            RecordChart(0, plot, x0, x1, 0.0, hi);
             DrawYAxis(g, plot, 0.0, hi, StepFormat(hi / 4.0));
             DrawTimeAxis(g, plot, x0, x1);
             if (hi >= 1.0)
@@ -727,6 +787,13 @@ namespace CosmFoundry
             int room = LegendRoom(r, titleRight);
             if (LegendWidth(g, legNow, legMax) <= room) rr = DrawRightText(g, legMax, rr, ry, Muted, 11f, false);
             if (TextWidth(g, legNow, 12f, true) <= room) DrawRightText(g, legNow, rr, ry, Blue, 12f, true);
+            if (hoverChart == 0 && hoverChartIdx >= first && hoverChartIdx <= end)
+            {
+                AeroSample hs = samples[hoverChartIdx];
+                DrawChartHoverOverlay(g, plot, 0, Blue,
+                    "T+" + RelAt(hoverChartIdx).ToString("0.0", Inv) + " s  \u00B7  " + (hs.AltM / 1000.0).ToString("0.0", Inv) + " km",
+                    "Mach " + hs.Mach.ToString("0.000", Inv) + "  \u00B7  V " + hs.Speed.ToString("0.0", Inv) + " m/s");
+            }
         }
 
         void PaintQ(Graphics g, Rectangle r)
@@ -743,6 +810,7 @@ namespace CosmFoundry
             NiceTop(Math.Max(Math.Max(wMax, cur.QPa / 1000.0) * 1.1, 0.2), out hi);
             double x0, x1;
             TimeWindow(end, out x0, out x1);
+            RecordChart(1, plot, x0, x1, 0.0, hi);
             DrawYAxis(g, plot, 0.0, hi, StepFormat(hi / 4.0));
             DrawTimeAxis(g, plot, x0, x1);
             PlotLine(g, plot, first, end, x0, x1, 0.0, hi, XRel, YQKpa, Amber, 2.2f, true, 0.0);
@@ -771,6 +839,13 @@ namespace CosmFoundry
             int room = LegendRoom(r, titleRight);
             if (LegendWidth(g, legNow, legMax) <= room) rr = DrawRightText(g, legMax, rr, ry, Muted, 11f, false);
             if (TextWidth(g, legNow, 12f, true) <= room) DrawRightText(g, legNow, rr, ry, Amber, 12f, true);
+            if (hoverChart == 1 && hoverChartIdx >= first && hoverChartIdx <= end)
+            {
+                AeroSample hs = samples[hoverChartIdx];
+                DrawChartHoverOverlay(g, plot, 1, Amber,
+                    "T+" + RelAt(hoverChartIdx).ToString("0.0", Inv) + " s  \u00B7  " + (hs.AltM / 1000.0).ToString("0.0", Inv) + " km",
+                    "q " + (hs.QPa / 1000.0).ToString("0.00", Inv) + " kPa  \u00B7  Mach " + hs.Mach.ToString("0.000", Inv));
+            }
         }
 
         void PaintAngles(Graphics g, Rectangle r)
@@ -792,6 +867,7 @@ namespace CosmFoundry
             if (hi < 5.0) hi = 5.0;
             double x0, x1;
             TimeWindow(end, out x0, out x1);
+            RecordChart(2, plot, x0, x1, -hi, hi);
             DrawYAxis(g, plot, -hi, hi, StepFormat(hi / 2.0));
             DrawTimeAxis(g, plot, x0, x1);
             int yz = plot.Bottom - (int)Math.Round(plot.Height * 0.5);
@@ -818,6 +894,13 @@ namespace CosmFoundry
             else if (TextWidth(g, legAc, 11.5f, true) <= room)
             {
                 DrawRightText(g, legAc, rr, ry, Mint, 11.5f, true);
+            }
+            if (hoverChart == 2 && hoverChartIdx >= first && hoverChartIdx <= end)
+            {
+                AeroSample hs = samples[hoverChartIdx];
+                DrawChartHoverOverlay(g, plot, 2, Mint,
+                    "T+" + RelAt(hoverChartIdx).ToString("0.0", Inv) + " s  \u00B7  " + (hs.AltM / 1000.0).ToString("0.0", Inv) + " km",
+                    "AoA " + FmtSigned(hs.AoaDeg, "0.00") + "\u00B0  \u00B7  Slip " + FmtSigned(hs.SlipDeg, "0.00") + "\u00B0");
             }
         }
 
@@ -863,6 +946,7 @@ namespace CosmFoundry
             }
             PadRange(ref xmin, ref xmax);
             PadRange(ref ymin, ref ymax);
+            RecordChart(3, plot, xmin, xmax, ymin, ymax);
             DrawYAxis(g, plot, ymin, ymax, StepFormat((ymax - ymin) / 4.0));
             DrawValueXAxis(g, plot, xmin, xmax, StepFormat((xmax - xmin) / 4.0));
             if (ymin < 0 && ymax > 0)
@@ -888,6 +972,17 @@ namespace CosmFoundry
             else if (TextWidth(g, legVal, 11.5f, true) <= room)
             {
                 DrawRightText(g, legVal, rr, ry, col, 11.5f, true);
+            }
+            if (hoverChart == 3 && hoverChartIdx >= first && hoverChartIdx <= end)
+            {
+                AeroSample hs = samples[hoverChartIdx];
+                string l2;
+                if (polarMode == 0) l2 = "M " + hs.Mach.ToString("0.000", Inv) + "  \u00B7  Cd " + hs.Cd.ToString("0.0000", Inv);
+                else if (polarMode == 1) l2 = "AoA " + FmtSigned(hs.AoaDeg, "0.00") + "\u00B0  \u00B7  Cl " + FmtSigned(hs.Cl, "0.0000");
+                else l2 = "AoA " + FmtSigned(hs.AoaDeg, "0.00") + "\u00B0  \u00B7  Cm " + FmtSigned(hs.Cm, "0.0000");
+                DrawChartHoverOverlay(g, plot, 3, col,
+                    "T+" + RelAt(hoverChartIdx).ToString("0.0", Inv) + " s  \u00B7  " + (hs.AltM / 1000.0).ToString("0.0", Inv) + " km",
+                    l2);
             }
         }
 
@@ -1114,9 +1209,20 @@ namespace CosmFoundry
             y += 16;
             double dur = SessionDuration();
             double hz = dur > 1e-6 && samples.Count > 1 ? (samples.Count - 1) / dur : 0.0;
-            string meta = samples.Count == 0
-                ? "\u7B49\u5F85\u6E38\u620F\u5199\u5165 flight-aero-*.csv"
-                : "ROWS " + samples.Count.ToString("N0", Inv) + "  \u00B7  skip " + skipped + "  \u00B7  " + dur.ToString("0.0", Inv) + " s  \u00B7  " + hz.ToString("0.0", Inv) + " Hz  \u00B7  lim " + limitedCount;
+            string meta;
+            if (samples.Count == 0) meta = "\u7B49\u5F85\u6E38\u620F\u5199\u5165 flight-aero-*.csv";
+            else
+            {
+                int alarmN = alarmSampleIdx.Count, critN = criticalAlarmSampleIdx.Count;
+                meta = "ROWS " + samples.Count.ToString("N0", Inv) + "  \u00B7  skip " + skipped + "  \u00B7  " + dur.ToString("0.0", Inv) + " s  \u00B7  " + hz.ToString("0.0", Inv) + " Hz  \u00B7  lim " + limitedCount;
+                if (alarmN > 0) meta += "  \u00B7  alarm " + alarmN + (critN > 0 ? " (" + critN + " crit)" : "");
+                if (TextWidth(g, meta, 9.5f, false) > w)
+                {
+                    meta = "ROWS " + samples.Count.ToString("N0", Inv) + "  \u00B7  " + hz.ToString("0.0", Inv) + " Hz  \u00B7  " + dur.ToString("0.0", Inv) + " s  \u00B7  lim " + limitedCount;
+                    if (skipped > 0) meta += "  \u00B7  skip " + skipped;
+                    if (alarmN > 0) meta += "  \u00B7  alarm " + alarmN + (critN > 0 ? " (" + critN + " crit)" : "");
+                }
+            }
             if (y + 14 <= bottom) Label(g, meta, x, y, w, Muted, 9.5f);
             y += 17;
             Box(g, GridLine, x, y, w, 1);
@@ -1664,7 +1770,7 @@ namespace CosmFoundry
             double u = n > 1 ? cursorIdx / (double)(n - 1) : 0.0;
             int hx = tx + (int)Math.Round(tw * u);
             Box(g, C(0x3b6f93), tx, ty + 6, hx - tx, 4);
-            int lastTick = int.MinValue;
+            int lastTick = -1000000;
             for (int i = 0; i < n; i++)
             {
                 if (!samples[i].Limited) continue;
@@ -1672,6 +1778,28 @@ namespace CosmFoundry
                 if (x - lastTick < 2) continue;
                 lastTick = x;
                 Box(g, Pink, x, ty + 12, 2, 5);
+            }
+            // Session alarm samples above the track: amber warning, pink critical.
+            if (n > 1 && alarmSampleIdx.Count > 0)
+            {
+                int lastWarnX = -1000000;
+                foreach (int idx in alarmSampleIdx)
+                {
+                    if (idx < 0 || idx >= n || WorstAlarmSeverity(samples[idx]) >= 2) continue;
+                    int x = tx + (int)Math.Round(tw * idx / (double)(n - 1));
+                    if (x - lastWarnX < 2) continue;
+                    lastWarnX = x;
+                    using (var b = new SolidBrush(Amber)) g.FillRectangle(b, x, ty - 5, 2, 6);
+                }
+                int lastCritX = -1000000;
+                foreach (int idx in criticalAlarmSampleIdx)
+                {
+                    if (idx < 0 || idx >= n) continue;
+                    int x = tx + (int)Math.Round(tw * idx / (double)(n - 1));
+                    if (x - lastCritX < 2) continue;
+                    lastCritX = x;
+                    using (var b = new SolidBrush(Pink)) g.FillRectangle(b, x, ty - 5, 2, 6);
+                }
             }
             if (maxQIdx >= 0 && n > 1)
             {
@@ -1691,7 +1819,7 @@ namespace CosmFoundry
                 if (dur > 1e-6 && evList.Count > 0)
                 {
                     double t0 = samples[0].Time;
-                    int lastEvX = int.MinValue;
+                    int lastEvX = -1000000;
                     foreach (TelemetryEvent ev in evList)
                     {
                         double rel = ev.Time - t0;
@@ -1715,14 +1843,34 @@ namespace CosmFoundry
             int labelY = top + 61;
             Label(g, "0.0 s", tx, labelY, 50, Muted, 10f);
             LabelRight(g, SessionDuration().ToString("0.0", Inv) + " s", tx + tw, labelY, Muted, 10f);
-            Color[] lc = hasSessionEvents ? new Color[] { Pink, Amber, Blue, Mint } : new Color[] { Pink, Amber, Blue };
-            string[] lt = hasSessionEvents ? new string[] { "12g limiter", "max Q", "max Mach", "telemetry event" } : new string[] { "12g limiter", "max Q", "max Mach" };
-            int lx = tx + tw / 2 - (hasSessionEvents ? 190 : 150);
-            for (int i = 0; i < lc.Length; i++)
+            var lcols = new List<Color>();
+            var ltxt = new List<string>();
+            lcols.Add(Pink); ltxt.Add("12g limiter");
+            lcols.Add(Amber); ltxt.Add("max Q");
+            lcols.Add(Blue); ltxt.Add("max Mach");
+            if (hasSessionEvents) { lcols.Add(Mint); ltxt.Add("telemetry event"); }
+            bool hasAlarmLegend = alarmSampleIdx.Count > 0;
+            if (hasAlarmLegend) { lcols.Add(Amber); ltxt.Add("alarm"); }
+            int totalW = 0;
+            for (int i = 0; i < ltxt.Count; i++) totalW += 11 + TextWidth(g, ltxt[i], 10f, false) + 16;
+            totalW -= 16;
+            int lx = tx + tw / 2 - totalW / 2;
+            for (int i = 0; i < ltxt.Count; i++)
             {
-                Box(g, lc[i], lx, labelY + 4, 7, 7);
-                Label(g, lt[i], lx + 11, labelY, hasSessionEvents ? 92 : 76, Muted, 10f);
-                lx += hasSessionEvents ? 96 : 104;
+                if (hasAlarmLegend && i == ltxt.Count - 1)
+                {
+                    bool hasWarn = alarmSampleIdx.Count > criticalAlarmSampleIdx.Count;
+                    bool hasCrit = criticalAlarmSampleIdx.Count > 0;
+                    if (hasWarn && hasCrit) { Box(g, Amber, lx, labelY + 4, 4, 7); Box(g, Pink, lx + 4, labelY + 4, 3, 7); }
+                    else Box(g, hasCrit ? Pink : Amber, lx, labelY + 4, 7, 7);
+                }
+                else
+                {
+                    Box(g, lcols[i], lx, labelY + 4, 7, 7);
+                }
+                int lw = TextWidth(g, ltxt[i], 10f, false);
+                Label(g, ltxt[i], lx + 11, labelY, lw + 4, Muted, 10f);
+                lx += 11 + lw + 16;
             }
         }
     }

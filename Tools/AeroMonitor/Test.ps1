@@ -92,6 +92,7 @@ if ($j.rows -ne 5 -or $j.skipped -ne 1) { throw "Tail rows/skipped mismatch: row
 if (!(Near $j.latest.mach 0.5) -or !(Near $j.latest.q_pa 25000) -or $j.latest.limited -ne 1) { throw "Tail latest mismatch" }
 if (!(Near $j.stats.max_mach 0.5) -or !(Near $j.stats.max_q_pa 25000) -or $j.stats.limited_rows -ne 1) { throw "Tail stats mismatch" }
 if (!(Near $j.stats.max_critical_k 1450) -or !(Near $j.stats.max_joint_utilization 0.9)) { throw "Tail thermal/structure stats mismatch" }
+if ($j.stats.alarm_samples -ne 1 -or $j.stats.critical_alarm_samples -ne 1 -or !(Near $j.stats.first_alarm_time_s 0.4) -or !(Near $j.stats.last_alarm_time_s 0.4)) { throw "Tail alarm trace stats mismatch" }
 if (@($j.alarms).Count -lt 3) { throw "Tail thermal/structure alarms were not raised" }
 if ((Get-Item $pngB).Length -lt 10000) { throw 'Empty tail snapshot' }
 
@@ -199,6 +200,8 @@ if ($j.links.telemetry.sample.sas_name -ne 'PROGRADE' -or $j.links.telemetry.sam
 if (!(Near $j.links.telemetry.sample.node_dv_mps 120) -or !(Near $j.links.telemetry.sample.heat_flux_wm2 1250000) -or !(Near $j.links.telemetry.sample.heat_k 1420)) { throw "Linked node/heat fields mismatch" }
 if ($j.links.telemetry.events_total -ne 2 -or @($j.links.telemetry.events).Count -ne 1 -or $j.links.telemetry.events[0].kind -ne 'STAGE') { throw "Linked events mismatch: total=$($j.links.telemetry.events_total) near=$(@($j.links.telemetry.events).Count)" }
 if (!(Near $j.stats.max_heat_flux_wm2 1200000) -or !(Near $j.stats.max_critical_k 1450) -or !(Near $j.stats.max_joint_utilization 0.9)) { throw "Extended session stats mismatch" }
+if ($j.stats.alarm_samples -ne 2 -or $j.stats.critical_alarm_samples -ne 2 -or !(Near $j.stats.first_alarm_time_s 0.1) -or !(Near $j.stats.last_alarm_time_s 0.2)) { throw "Extended alarm trace stats mismatch" }
+if ($null -ne $j.hover) { throw "hover should be null without --hover" }
 if (!(Near $j.stats.max_heat_flux_time_s 0.0) -or !(Near $j.stats.max_critical_k_time_s 0.1) -or !(Near $j.stats.max_joint_utilization_time_s 0.1)) { throw "Peak stat timing mismatch" }
 $massG = 143384 * 9.80665
 if (!(Near $j.derived.ld_ratio 0.075) -or !(Near $j.derived.cda_m2 12.1396) -or !(Near $j.derived.load_g (500000 / $massG)) -or !(Near $j.derived.decel_g (400000 / $massG)) -or !(Near $j.derived.tw_ratio (2400000 / $massG))) { throw "Derived aero metrics mismatch" }
@@ -240,5 +243,48 @@ if ($j.view -ne 'parts' -or $j.rows -ne 2 -or $j.skipped -ne 0 -or !(Near $j.lat
 if (@($j.latest.part_ids).Count -ne 0 -or @($j.parts).Count -ne 0 -or @($j.alarms).Count -ne 0) { throw "Legacy row should not invent per-part/alarm data" }
 if (!(Near $j.latest.omega_x_rad_s 0) -or $j.links.telemetry.linked) { throw "Legacy row should keep zero/default extensions" }
 if ($j.geometry.source -ne 'fallback') { throw "Legacy CSV without parts sidecar should use schematic geometry" }
+if ($j.stats.alarm_samples -ne 0 -or $j.stats.critical_alarm_samples -ne 0 -or !(Near $j.stats.first_alarm_time_s 0) -or !(Near $j.stats.last_alarm_time_s 0)) { throw "Legacy CSV should have no alarm trace" }
 
-Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery, replay, flow 2D/3D geometry, thermal/structure layer, attitude/force vectors, per-part loads, telemetry link and legacy compatibility passed. $root"
+# 7. Interactive telemetry charts: hover probe, click-to-jump, PARTS row probes, alarm trace.
+$dirT = Join-Path $root 'charts'
+New-Item -ItemType Directory -Path $dirT | Out-Null
+$csvT = Join-Path $dirT 'flight-aero-20260105-000000-001.csv'
+$rowsT = @(
+    (Row 0.0 0.5 1000 'Vessel_1' 0 1.0 0.0 600.0 0.2 0 0 -12.0 1),
+    (Row 20.0 0.9 4000 'Vessel_1' 0 2.0 0.0 700.0 0.3 0 0 -12.0 1),
+    (Row 40.0 1.3 9000 'Vessel_1' 0 3.0 0.0 1300.0 0.8 0 0 -12.0 1),
+    (Row 60.0 1.7 16000 'Vessel_1' 0 4.0 0.0 1400.0 0.9 1 0 -12.0 1),
+    (Row 80.0 2.1 25000 'Vessel_1' 0 5.0 0.0 1450.0 0.95 2 1 -12.0 1),
+    (Row 100.0 2.5 36000 'Vessel_1' 0 6.0 0.0 900.0 0.4 0 0 -12.0 1)
+)
+[IO.File]::WriteAllText($csvT, $header + "`n" + ($rowsT -join "`n") + "`n")
+$pngCT = Join-Path $dirT 'telemetry.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --snapshot `"$pngCT`" --timeout 10" (Join-Path $dirT 'telemetry.json') $pngCT
+if ($j.rows -ne 6 -or $j.cursor -ne 5 -or $null -ne $j.hover) { throw "Chart fixture baseline mismatch" }
+if ($j.stats.alarm_samples -ne 3 -or $j.stats.critical_alarm_samples -ne 1 -or !(Near $j.stats.first_alarm_time_s 40) -or !(Near $j.stats.last_alarm_time_s 80)) { throw "Alarm trace fixture mismatch" }
+
+$pngHM = Join-Path $dirT 'hover_mach.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --hover 272,320 --snapshot `"$pngHM`" --timeout 10" (Join-Path $dirT 'hover_mach.json') $pngHM
+if ($j.hover.target -ne 'chart' -or $j.hover.chart -ne 'mach' -or $j.hover.chart_index -ne 0 -or $j.hover.sample_index -ne 3 -or !(Near $j.hover.time_s 60) -or $j.cursor -ne 5) { throw "Mach hover probe mismatch: $($j.hover | ConvertTo-Json -Compress)" }
+$pngHQ = Join-Path $dirT 'hover_q.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --hover 764,320 --snapshot `"$pngHQ`" --timeout 10" (Join-Path $dirT 'hover_q.json') $pngHQ
+if ($j.hover.chart -ne 'q' -or $j.hover.chart_index -ne 1 -or $j.hover.sample_index -ne 3 -or !(Near $j.hover.time_s 60)) { throw "Q hover probe mismatch: $($j.hover | ConvertTo-Json -Compress)" }
+$pngHA = Join-Path $dirT 'hover_angles.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --hover 272,649 --snapshot `"$pngHA`" --timeout 10" (Join-Path $dirT 'hover_angles.json') $pngHA
+if ($j.hover.chart -ne 'angles' -or $j.hover.chart_index -ne 2 -or $j.hover.sample_index -ne 3 -or !(Near $j.hover.time_s 60)) { throw "Angles hover probe mismatch: $($j.hover | ConvertTo-Json -Compress)" }
+$pngHP = Join-Path $dirT 'hover_polar.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --hover 800,650 --snapshot `"$pngHP`" --timeout 10" (Join-Path $dirT 'hover_polar.json') $pngHP
+if ($j.hover.chart -ne 'polar' -or $j.hover.chart_index -ne 3 -or $j.hover.sample_index -ne 3 -or !(Near $j.hover.time_s 60)) { throw "Polar hover probe mismatch: $($j.hover | ConvertTo-Json -Compress)" }
+
+$pngCM = Join-Path $dirT 'click_mach.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --click 272,320 --snapshot `"$pngCM`" --timeout 10" (Join-Path $dirT 'click_mach.json') $pngCM
+if ($j.cursor -ne 3 -or !(Near $j.latest.universe_s 60) -or $j.state -ne 'HISTORY' -or $null -ne $j.hover) { throw "Chart click jump mismatch: cursor=$($j.cursor) time=$($j.latest.universe_s)" }
+
+$pngPH = Join-Path $dirX 'parts_hover_row.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --size 1360x900 --cursor 0.1 --hover 100,245 --snapshot `"$pngPH`" --timeout 10" (Join-Path $dirX 'parts_hover_row.json') $pngPH
+if ($j.hover.target -ne 'part' -or $j.hover.part_id -ne 'fin_basic' -or $null -ne $j.selected_part) { throw "PARTS row hover probe mismatch: $($j.hover | ConvertTo-Json -Compress)" }
+$pngPC = Join-Path $dirX 'parts_click_row.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --size 1360x900 --cursor 0.1 --click 100,245 --snapshot `"$pngPC`" --timeout 10" (Join-Path $dirX 'parts_click_row.json') $pngPC
+if ($j.selected_part.part_id -ne 'fin_basic' -or !(Near $j.selected_part.moment_y_nm -6250) -or $null -ne $j.hover) { throw "PARTS row click probe mismatch" }
+
+Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery, replay, flow 2D/3D geometry, thermal/structure layer, attitude/force vectors, per-part loads, telemetry link, chart hover/click probes, alarm trace and legacy compatibility passed. $root"
