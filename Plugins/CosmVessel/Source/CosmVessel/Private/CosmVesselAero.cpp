@@ -118,6 +118,69 @@ namespace
 	}
 
 	/**
+	* Total drag coefficients of bluff reference shapes, referenced to the projected
+	* frontal area. Sphere: high-Re continuum table from NASA TN D-8120 Table III
+	* (Walsh 1976, M 0.1-2.0, Bailey & Hiatt data) continued with NASA TN D-5600
+	* Fig. 6 readings (M 2.3-10.49, +/-0.015) in Tools/AeroReferenceData/
+	* sphere_highre_0.3_6.csv. Cube: tumbling-average face-area values from Holmes
+	* et al. 2004 (subsonic ~1.16), IOP Conf. Ser. MSE 896 (2020) Fig. 5 (M 0.8-3.8,
+	* +/-0.05, converted from equal-volume sphere area by 1.209) and Rees et al.
+	* Acta Astronautica 183 (2021) Table 5 (M 5 CFD 1.62). Endpoints are clamped.
+	*/
+	struct FMachCdRow { double Mach; double Cd; };
+	const FMachCdRow SphereCdTable[] = {
+		{0.10, 0.380}, {0.15, 0.381}, {0.20, 0.390}, {0.25, 0.392}, {0.30, 0.398},
+		{0.35, 0.403}, {0.40, 0.410}, {0.45, 0.419}, {0.50, 0.426}, {0.55, 0.435},
+		{0.60, 0.443}, {0.65, 0.453}, {0.70, 0.466}, {0.75, 0.480}, {0.80, 0.500},
+		{0.85, 0.513}, {0.90, 0.540}, {0.95, 0.600}, {1.00, 0.710}, {1.10, 0.780},
+		{1.20, 0.820}, {1.30, 0.860}, {1.40, 0.890}, {1.50, 0.910}, {1.60, 0.920},
+		{1.70, 0.930}, {1.80, 0.940}, {1.90, 0.940}, {2.00, 0.940}, {2.30, 0.970},
+		{2.96, 0.940}, {3.96, 0.910}, {4.63, 0.895}, {10.49, 0.870},
+	};
+	const FMachCdRow CubeCdTable[] = {
+		{0.30, 1.160}, {0.80, 1.770}, {1.15, 2.180}, {1.50, 2.260}, {1.90, 2.300},
+		{2.00, 2.240}, {2.40, 2.060}, {3.00, 1.950}, {3.60, 1.890}, {3.80, 1.900},
+		{5.00, 1.620},
+	};
+
+	double InterpMachCd(const FMachCdRow* Table, int32 NumRows, double Mach)
+	{
+		if (Mach <= Table[0].Mach) { return Table[0].Cd; }
+		if (Mach >= Table[NumRows - 1].Mach) { return Table[NumRows - 1].Cd; }
+		int32 Hi = 1;
+		while (Hi < NumRows && Table[Hi].Mach < Mach) { ++Hi; }
+		const FMachCdRow& A = Table[Hi - 1];
+		const FMachCdRow& B = Table[Hi];
+		const double Span = B.Mach - A.Mach;
+		const double T = Span > 1.0e-9 ? FMath::Clamp((Mach - A.Mach) / Span, 0.0, 1.0) : 0.0;
+		return FMath::Lerp(A.Cd, B.Cd, T);
+	}
+
+	double SphereDragCd(double Mach)
+	{
+		return InterpMachCd(SphereCdTable, UE_ARRAY_COUNT(SphereCdTable), Mach);
+	}
+
+	double CubeDragCd(double Mach)
+	{
+		return InterpMachCd(CubeCdTable, UE_ARRAY_COUNT(CubeCdTable), Mach);
+	}
+
+	/** Axial drag coefficient for a part already on the generic (non-lookup) path. Sphere returns earlier. */
+	double AxialCdAt(const FCosmAeroPart& P, double Mach, double MachCd, bool bForward)
+	{
+		if (P.bCubeDrag) { return CubeDragCd(Mach) * P.DragScale; }
+		return (bForward ? P.AxialCd : P.ReverseCd) * MachCd;
+	}
+
+	/** Crossflow coefficient for the quadratic side term, aligned with AxialCdAt. */
+	double SideCdAt(const FCosmAeroPart& P, double Mach, double MachCd)
+	{
+		if (P.bCubeDrag) { return CubeDragCd(Mach) * P.DragScale; }
+		return P.SideCd * MachCd;
+	}
+
+	/**
 	* Transonic lift-slope hump for lifting surfaces, fitted to the AGARD-B wing-body
 	* CL_alpha measured at M 0.77 / 1.00 / 1.17 (3.02 / 3.32 / 3.03 per rad). It leaves
 	* subsonic (M < 0.5) and supersonic (M > 1.6) lift unchanged.
@@ -491,15 +554,25 @@ void CosmVesselAero::BuildParts(const UVesselDefinition& Definition, int32 MinSt
 		P.DryMassKg = Part->Physics.DryMassKg;
 		P.JointStrengthN = CosmStructure::PartJointStrengthN(Instance);
 		const ECosmPartShape Shape = Part->Physics.AeroShape;
+		const bool bFrustum = Part->Physics.IsFrustum();
 		P.bRound = Shape != ECosmPartShape::Wing && Shape != ECosmPartShape::Cube;
 		P.bCone = Shape == ECosmPartShape::Cone;
+		// Only true sharp-cone forebodies use the TN D-3088 lookup. Engine bells,
+		// parachute packs and frustum shells keep the generic body model they had
+		// when authored as Cylinder parts, so the aero model does not depend on
+		// which primitive label happens to represent the visual model.
+		P.bSharpCone = P.bCone && !Part->HasEngine() && !Part->bParachute && !bFrustum;
+		P.bSphereDrag = Shape == ECosmPartShape::Sphere;
+		P.bCubeDrag = Shape == ECosmPartShape::Cube;
 		P.AxialAreaM2 = (P.bRound ? UE_DOUBLE_PI * 0.25 : 1.0) * P.DimsM.X * P.DimsM.Y;
 		P.SideAreaXM2 = P.DimsM.Y * P.DimsM.Z;
 		P.SideAreaYM2 = P.DimsM.X * P.DimsM.Z;
 		switch (Shape)
 		{
 		case ECosmPartShape::Cone:
-			P.AxialCd = 0.24; P.ReverseCd = 0.92; P.SideCd = 0.40;
+			// SideCd is referenced to the true triangular side silhouette below;
+			// 0.80 replaces the old 0.40 that was carried on the bounding rectangle.
+			P.AxialCd = 0.24; P.ReverseCd = 0.92; P.SideCd = 0.80;
 			break;
 		case ECosmPartShape::Sphere:
 			P.AxialCd = P.ReverseCd = P.SideCd = 0.45;
@@ -516,10 +589,32 @@ void CosmVesselAero::BuildParts(const UVesselDefinition& Definition, int32 MinSt
 			P.AxialCd = P.ReverseCd = 0.72; P.SideCd = 0.68;
 			break;
 		}
-		if (Part->Physics.IsFrustum())
+		if (bFrustum)
 		{
+			// A frustum is a shell of revolution whatever primitive label the part
+			// carries: take the flare foredrag, flat-base reverse drag and crossflow
+			// drag from the shape itself, independent of the AeroShape label.
 			P.TopDiameterM = Part->Physics.TopDiameterM;
+			P.AxialCd = 0.72; P.ReverseCd = 0.92; P.SideCd = 0.68;
 			P.SideAreaXM2 = P.SideAreaYM2 = .5*(P.DimsM.X + P.TopDiameterM)*P.DimsM.Z;
+		}
+		else if (Shape == ECosmPartShape::Cone)
+		{
+			// Side view of a sharp cone is a triangle, not the bounding rectangle.
+			P.SideAreaXM2 = .5 * P.DimsM.Y * P.DimsM.Z;
+			P.SideAreaYM2 = .5 * P.DimsM.X * P.DimsM.Z;
+		}
+		else if (Shape == ECosmPartShape::Sphere)
+		{
+			// Side view of a sphere/ellipsoid is its projected disk area.
+			P.SideAreaXM2 = UE_DOUBLE_PI * 0.25 * P.DimsM.Y * P.DimsM.Z;
+			P.SideAreaYM2 = UE_DOUBLE_PI * 0.25 * P.DimsM.X * P.DimsM.Z;
+		}
+		if (Part->bParachute && !bFrustum)
+		{
+			// A stowed canopy is a pack, not a sharp nose: use the same blunt body
+			// coefficients whether the catalog labels its primitive Cone or Cylinder.
+			P.AxialCd = P.ReverseCd = 0.72; P.SideCd = 0.68;
 		}
 		P.bHeatShield = Part->bHeatShield;
 		P.BaseDragScale = (Shape == ECosmPartShape::Sphere || Shape == ECosmPartShape::Cube
@@ -588,32 +683,45 @@ namespace
 	{
 		// Axial exposure is independent of the visible flank. A stacked tank
 		// still produces cross-flow drag when the nose hides its forward face.
+		if (P.bSphereDrag)
+		{
+			// A sphere (or oblate/prolate spheroid) is isotropic about the flow:
+			// pressure drag points straight along -D with no lift component. Use the
+			// projected ellipse area for the local flow direction so non-spherical
+			// "Sphere" parts keep the right silhouette without inventing lift.
+			const double AreaX = UE_DOUBLE_PI * 0.25 * P.DimsM.Y * P.DimsM.Z;
+			const double AreaY = UE_DOUBLE_PI * 0.25 * P.DimsM.X * P.DimsM.Z;
+			const double AreaZ = P.AxialAreaM2;
+			const double Projected = FMath::Sqrt(FMath::Square(AreaX * D.X) + FMath::Square(AreaY * D.Y)
+				+ FMath::Square(AreaZ * D.Z));
+			const double Exposed = P.Exposure(P.Orientation.RotateVector(D));
+			return -D * (Q * SphereDragCd(Mach) * P.DragScale * Projected * Exposed);
+		}
 		const double Axial = P.Exposure(P.Orientation.GetAxisZ() * (D.Z >= 0.0 ? 1.0 : -1.0));
-		const double AxialCd = D.Z >= 0.0 ? P.AxialCd : P.ReverseCd;
 		double CdA = 0.0;
 		if (D.Z >= 0.0)
 		{
-			if (P.bCone)
-			{
-				// Sharp cone forebody: half-angle lookup from TN D-3088 Fig. 13.
-				const double HalfAngle = FMath::Atan2(0.5 * P.DimsM.X, FMath::Max(P.DimsM.Z, 1.0e-6));
-				CdA = Axial * P.AxialAreaM2 * D.Z * D.Z * ConeForedragCd(HalfAngle, Mach) * P.DragScale;
-			}
-			else if (P.TopDiameterM > 0.0 && P.DimsM.X > P.TopDiameterM)
+			if (P.TopDiameterM > 0.0 && P.DimsM.X > P.TopDiameterM)
 			{
 				// Expanding frustum shoulder: treat the exposed projected annulus as a
 				// conical shoulder with the same foredrag lookup at its flare angle.
 				const double FlareAngle = FMath::Atan2(0.5 * (P.DimsM.X - P.TopDiameterM), FMath::Max(P.DimsM.Z, 1.0e-6));
 				CdA = Axial * P.AxialAreaM2 * D.Z * D.Z * ConeForedragCd(FlareAngle, Mach) * P.DragScale;
 			}
+			else if (P.bSharpCone)
+			{
+				// Sharp cone forebody: half-angle lookup from TN D-3088 Fig. 13.
+				const double HalfAngle = FMath::Atan2(0.5 * P.DimsM.X, FMath::Max(P.DimsM.Z, 1.0e-6));
+				CdA = Axial * P.AxialAreaM2 * D.Z * D.Z * ConeForedragCd(HalfAngle, Mach) * P.DragScale;
+			}
 			else
 			{
-				CdA = Axial * AxialCd * P.AxialAreaM2 * D.Z * D.Z * MachCd;
+				CdA = Axial * P.AxialAreaM2 * D.Z * D.Z * AxialCdAt(P, Mach, MachCd, true);
 			}
 		}
 		else
 		{
-			CdA = Axial * AxialCd * P.AxialAreaM2 * D.Z * D.Z * MachCd;
+			CdA = Axial * P.AxialAreaM2 * D.Z * D.Z * AxialCdAt(P, Mach, MachCd, false);
 		}
 		FVector Force = -D * (Q * CdA);
 		if (D.Z > 0.0 && P.BaseDragScale > 0.0)
@@ -652,13 +760,13 @@ namespace
 			{
 				Slope = FrustumNormalSlope;
 			}
-			else if (P.bCone)
+			else if (P.bSharpCone)
 			{
 				Slope = ConeNormalSlope(FMath::Atan2(0.5 * P.DimsM.X, P.DimsM.Z));
 			}
 			const double Section = Slope * Shoulder * P.AxialAreaM2 * D.Z * D.Z
 				* BodyNormalMachFactor(Mach) * BodyNormalTransonicFactor(Mach);
-			Force -= Across * (Q * (Section + SideArea * SideExposure * P.SideCd * MachCd * S));
+			Force -= Across * (Q * (Section + SideArea * SideExposure * SideCdAt(P, Mach, MachCd) * S));
 		}
 		return Force;
 	}

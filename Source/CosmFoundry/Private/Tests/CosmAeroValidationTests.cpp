@@ -340,32 +340,33 @@ bool FCosmAeroValidationReferenceBaselineTest::RunTest(const FString&)
 		const FAxialCd CubeCd = AxialEffectiveCd(Cube, Mach, false);
 		const FAxialCd ShieldCd = AxialEffectiveCd(Shield, Mach, true);
 		AddInfo(FString::Printf(
-			TEXT("Baseline M=%.2f | Sphere=%.4f (ref subsonic ~0.40-0.47, M2 ~0.98-1.02, M3 ~0.94, M>=5 ~0.87-0.90)"),
+			TEXT("Baseline M=%.2f | Sphere=%.4f (TN D-8120 high-Re CD,C M0.1-2.0 + TN D-5600 Fig.6 M2.3-10.5)"),
 			Mach, SphereCd.Total));
 		AddInfo(FString::Printf(
 			TEXT("Baseline M=%.2f | Cone fwd total=%.4f (forebody TN D-3088=%.4f + base=%.4f) rev=%.4f (single 1x1x2 cone half-angle 14.04 deg)"),
 			Mach, ConeForward.Total, ConeForward.Forebody, ConeForward.Base, ConeReverse.Total));
 		AddInfo(FString::Printf(
-			TEXT("Baseline M=%.2f | Cube=%.4f (Holmes 2004 subsonic 1.00-1.27, random avg 1.16) | Shield rev=%.4f (Cp,max M5 = 1.809, M10 = 1.832)"),
+			TEXT("Baseline M=%.2f | Cube=%.4f (Holmes 2004 subsonic 1.16, IOP 2020 M0.8-3.8 face area, Rees 2021 M5 1.62) | Shield rev=%.4f (Cp,max M5 = 1.809, M10 = 1.832)"),
 			Mach, CubeCd.Total, ShieldCd.Total));
-		// Current baseline snapshot after the cone lookup, base-drag split and M1.15
-		// MachDragMultiplier peak: total-Cd shapes remain documented gaps.
+		// Current baseline snapshot: cone lookup + base-drag split, sphere/cube
+		// published Cd(M) tables; shield/shape gaps remain documented in AERO_VALIDATION.md.
 		if (FMath::IsNearlyEqual(Mach, 2.0, 1.0e-12))
 		{
-			TestTrue(TEXT("Baseline: sphere M=2 effective Cd is 0.4512"), FMath::IsNearlyEqual(SphereCd.Total, 0.4512, 1.0e-3));
+			TestTrue(TEXT("Baseline: sphere M=2 effective Cd is 0.94 (TN D-8120 continuum)"), FMath::IsNearlyEqual(SphereCd.Total, 0.94, 1.0e-3));
 			TestTrue(TEXT("Baseline: 14.04 deg cone M=2 forebody Cd is 0.1936 and base 0.122 (total 0.3156)"),
 				FMath::IsNearlyEqual(ConeForward.Forebody, 0.1936, 2.0e-3) && FMath::IsNearlyEqual(ConeForward.Base, 0.122, 1.0e-3)
 				&& FMath::IsNearlyEqual(ConeForward.Total, 0.3156, 2.0e-3));
 			TestTrue(TEXT("Baseline: cone reverse M=2 effective Cd is 0.9224"), FMath::IsNearlyEqual(ConeReverse.Total, 0.9224, 1.0e-3));
-			TestTrue(TEXT("Baseline: cube M=2 effective Cd is 0.8522"), FMath::IsNearlyEqual(CubeCd.Total, 0.8522, 1.0e-3));
+			TestTrue(TEXT("Baseline: cube M=2 effective Cd is 2.24 (IOP 2020 face-area peak)"), FMath::IsNearlyEqual(CubeCd.Total, 2.24, 1.0e-3));
 			TestTrue(TEXT("Baseline: shield reverse M=2 effective Cd is 1.2833"), FMath::IsNearlyEqual(ShieldCd.Total, 1.2833, 1.0e-3));
 		}
 		if (FMath::IsNearlyEqual(Mach, 5.0, 1.0e-12))
 		{
-			TestTrue(TEXT("Baseline: sphere M=5 effective Cd is 0.6075"), FMath::IsNearlyEqual(SphereCd.Total, 0.6075, 1.0e-4));
+			TestTrue(TEXT("Baseline: sphere M=5 effective Cd is 0.8934 (TN D-5600 Fig.6)"), FMath::IsNearlyEqual(SphereCd.Total, 0.8934, 1.0e-3));
 			TestTrue(TEXT("Baseline: cone M=5 forebody 0.1682 + base 0.041 = 0.2092"),
 				FMath::IsNearlyEqual(ConeForward.Forebody, 0.1682, 2.0e-3) && FMath::IsNearlyEqual(ConeForward.Base, 0.041, 1.0e-3)
 				&& FMath::IsNearlyEqual(ConeForward.Total, 0.2092, 2.0e-3));
+			TestTrue(TEXT("Baseline: cube M=5 effective Cd is 1.62 (Rees 2021 CFD)"), FMath::IsNearlyEqual(CubeCd.Total, 1.62, 1.0e-3));
 			TestTrue(TEXT("Baseline: shield reverse M=5 effective Cd is 1.728"), FMath::IsNearlyEqual(ShieldCd.Total, 1.728, 1.0e-3));
 		}
 	}

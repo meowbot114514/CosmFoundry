@@ -2,7 +2,7 @@
 
 > 2026-12-27 制定。依据公开标准与风洞/自由飞资料，规定大气剖面与逐部件气动在"不同大气数值"下的拟真判定方法和数值基准。
 > 2026-12-27 已实施：① `CosmAtmosphere::Sample` 无量纲递减率修订；② Foundry-1 类地大气配置（含可选 `atmosphereTemperature` 解耦）。③ 外形 Cd 查表与 `ReferenceBaseline` 断言按用户意见推迟（需要更多数据综合），当前只保留基线记录。
-> 2026-12-28 追加 §4.4：先用已入库的 HB-2 跨声速/高超声速 Mach 效应表与 AGARD-B 跨声速表建立 `BodyForce` / `WingForce` / `Preview` 参考模型校核断言并记录差距；同日修订了 `BodyForce` 法向力（锥角/扩张段/高 Mach 衰减）、`WingForce` 升力曲线（跨声速上凸 + 更线性的失速）与 `Preview` 法向力斜率，第二轮补上机体法向力 M0.89 跨声速上凸与机翼跨声速压心后移；§4.4 为两轮修订后的结果。
+> 2026-12-28 追加 §4.4：先用已入库的 HB-2 跨声速/高超声速 Mach 效应表与 AGARD-B 跨声速表建立 `BodyForce` / `WingForce` / `Preview` 参考模型校核断言并记录差距；同日完成四轮修订（法向力、翼面升力/失速/跨声速压心、`Preview` 斜率；HB-2 M0.89 上凸；Cone 查表 + 底阻拆分 + M1.15 峰；第四轮部件刚体/建模/气动分派一致性与 Sphere/Cube 外形阻力表），§4.4 为四轮修订后的结果（第四轮对 HB-2/AGARD-B 数值无影响）。
 
 ## 1. 三层校核
 
@@ -116,23 +116,23 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 
 ### 4.2 参考外形基线（`CosmFoundry.AeroValidation.ReferenceBaseline`，快照断言）
 
-当前生产常量下实测（`Cd_eff` 前体 = `(DragN − BaseDragN)/(q·底面积)`，底阻 = `BaseDragN/(q·底面积)`；`MachCd = 1 + 0.95·exp(-((M-1.15)/0.35)²) + 0.35·clamp((M-2)/3,0,1)`，`Cone` 前体按半角/Mach 查 TN D-3088 Fig. 13，底压按 `-Cpb(M)` 表）：
+当前生产常量下实测（`Cd_eff` 前体 = `(DragN − BaseDragN)/(q·底面积)`，底阻 = `BaseDragN/(q·底面积)`；`Sphere`/`Cube` 用各自发表的 `Cd(Mach)` 表，其余总阻外形用 `MachCd = 1 + 0.95·exp(-((M-1.15)/0.35)²) + 0.35·clamp((M-2)/3,0,1)`；`Cone` 前体按半角/Mach 查 TN D-3088 Fig. 13，底压按 `-Cpb(M)` 表）：
 
 | 外形（单件） | M=0.3 | M=0.8 | M=1.05 | M=2.0 | M=3.0 | M=5.0 | 实验参考 | 差距/备注 |
 |---|---:|---:|---:|---:|---:|---:|---|---|
-| Sphere（0.45×MachCd） | 0.451 | 0.607 | 0.844 | 0.451 | 0.503 | 0.608 | NOLTR 72-34 表 I（Re 1e3–1e4）：M 1.0 0.710–0.928，M 2.0 0.978–1.080，M 3.0 1.000–1.130，M 4.0 1.040–1.180；TN D-5600 图 6（高 Re）：M 1.9–2.2 ≈1.00–1.02，M≈3 ≈0.94，M≈4 ≈0.91，M≈10.5 ≈0.87 | 跨声速峰已接近 NOLTR 下界；超声速仍低估约 2×（单独 Cd(M) 表待后续） |
+| Sphere（`SphereCd(M)` 高 Re 表） | 0.398 | 0.500 | 0.745 | 0.940 | 0.939 | 0.893 | NASA TN D-8120 表 III 高 Re 连续流 `CD,C`（M 0.1–2.0）：M 0.3 0.398、M 0.8 0.500、M 1.0 0.710、M 1.5 0.910、M 2.0 0.940；TN D-5600 图 6 读图（±0.015）：M 2.3 0.97、M 2.96 0.94、M 3.96 0.91、M 4.63 0.895、M 10.49 0.87；TN D-5600 M1.9 1.02 与 D-8120 0.94 为已知 0.08 数据源散差 | 已由表驱动，各向同性（来流方向阻力，无升力）；M<0.1 夹 0.38、M>10.49 夹 0.87；低 Re 修正未建模 |
+| Cube（`CubeCd(M)` 翻滚平均表） | 1.160 | 1.770 | 2.063 | 2.240 | 1.950 | 1.620 | Holmes 2004 亚声速光滑流 1.00–1.27、随机平均 1.16；IOP 2020 图 5 面面积换算（±0.05）：M 0.8 1.77、1.15 2.18、1.5 2.26、1.9 2.30、2.0 2.24、2.4 2.06、3.0 1.95、3.6 1.89、3.8 1.90；Rees 2021 M5 CFD 1.620–1.623 | 已由表驱动（面面积口径）；M<0.3 夹 1.16、M>5 夹 1.62；薄盒体（太阳板/电池等）按同一方块表近似、M6–10 与定向分辨未建模 |
 | Cone 14.04° 前体（1×1×2，查表） | 0.037 | 0.111 | 0.216 | 0.194 | 0.170 | 0.168 | TN D-3088 图 13（10°/13.3°/15°/20°/25°/30°/40°/50° 曲线；本件半角 atan(0.5/2)=14.04°，介于 13.3°/15° 间插值） | 与图 13 表在读数容差 ±0.02 内；整机验证见 §4.4 |
 | Cone 14.04° 总阻力（前体+底阻） | 0.257 | 0.331 | 0.529 | 0.316 | 0.256 | 0.209 | 前体 CDf + 底压 `-Cpb(M)`（HB-2 跨声速 32 行均值 / AEDC Fig. 15c） | 底阻 0.220/0.220/0.3125/0.122/0.086/0.041 |
 | Cone 反向（0.92×MachCd） | 0.922 | 1.242 | 1.726 | 0.922 | 1.027 | 1.242 | 无直接单件数据；平板/钝底法向阻力同量级 | 只用迎风底面 ReverseCd，不叠加尾流底阻（待补参考） |
-| Cube（0.85×MachCd） | 0.852 | 1.147 | 1.594 | 0.852 | 0.949 | 1.148 | Holmes 等 2004 表 1（亚声速光滑流）：1.00–1.27，随机平均 1.16 | 亚声速低 15–25%；超声速仍无该资料直接表 |
-| 防热盾反向（1.28×MachCd） | 1.283 | 1.727 | 2.401 | 1.283 | 1.429 | 1.728 | 修正牛顿 `Cp,max`：M=5 为 1.809、M=10 为 1.832；Apollo CM 风洞/飞行数据（TN D-3890/D-5514/D-4185） | 需用 Apollo 数据进一步核对 |
+| 防热盾反向（1.28×MachCd） | 1.283 | 1.727 | 2.401 | 1.283 | 1.429 | 1.728 | 修正牛顿 `Cp,max`：M=5 为 1.809、M=10 为 1.832；Apollo CM 风洞/飞行数据（TN D-3890/D-5514/D-4185） | 仍为半经验常数×MachCd；Apollo 表 III M≥2.08 的 170°–172° `-CA` 约 1.44–1.51，M<2 与浅球冠本体数据仍缺，留待后续 |
 
-`ReferenceBaseline` 断言上表快照（M=2 与 M=5 的 Sphere/Cube/Cone 前体+底阻/Cone 反向/Shield 数值）并通过 `AddInfo` 打印全表；新 `CosmFoundry.AeroValidation.ConeForedrag` 逐点验证 8 个半角 × 22 个 Mach 节点的 Cone 查表与底阻拆分（§4.4.1、§4.4.5）。整机级的 HB-2 / AGARD-B 参考模型断言见 §4.4。
+`ReferenceBaseline` 断言上表快照（M=2 与 M=5 的 Sphere/Cube/Cone 前体+底阻/Cone 反向/Shield 数值）并通过 `AddInfo` 打印全表；`CosmFoundry.AeroValidation.ShapeDragTables` 逐点核对 Sphere/Cube 表与参考 CSV 及球体各向同性（§4.4.1c），`CosmFoundry.AeroValidation.ConeForedrag` 逐点验证 8 个半角 × 22 个 Mach 节点的 Cone 查表与底阻拆分（§4.4.1b）。`CosmFoundry.Part.CatalogConsistency` 对全部 94 个目录部件逐件审计刚体/视觉/气动分派。整机级的 HB-2 / AGARD-B 参考模型断言见 §4.4。
 
 ### 4.3 下一轮模型修改顺序（待确认后实施）
 
 1. `CosmAtmosphere::Sample` 无量纲递减率与 Foundry-1 类地大气配置均已落地（§3.3–3.4）。
-2. `Sphere`、`Cube` 增加按 Mach 的外形阻力表（或按外形分别给 Cd(Mach)），`Cone` 至少按半角 10°/25°/50° + 钝头比查表（TN D-3088 图 13–15）。**2026-12-28：已实施尖锥 d/D=0、10°–50° 的 TN D-3088 Fig. 13 查表（±0.02 数字化）与底阻拆分，并同步调整 `MachDragMultiplier` 峰位至 1.15 与机翼边阻 Cd（§4.4.5）；钝头 d/D=0.4/0.8 与 `Sphere`/`Cube` 单独 Cd(M) 表仍待后续。**
+2. `Sphere`、`Cube` 增加按 Mach 的外形阻力表（或按外形分别给 Cd(Mach)），`Cone` 至少按半角 10°/25°/50° + 钝头比查表（TN D-3088 图 13–15）。**2026-12-28：已实施尖锥 d/D=0、10°–50° 的 TN D-3088 Fig. 13 查表（±0.02 数字化）与底阻拆分（第三轮）；第四轮已实施 `Sphere`（TN D-8120 + TN D-5600 高 Re 表）与 `Cube`（Holmes + IOP 2020 + Rees 2021）的 Cd(M) 表及部件分派一致性修订（§4.4.5 第 8–9 条）。仍待后续：钝头 d/D=0.4/0.8 锥表、`Cylinder` 横向 Cd(M) 表（TN 2941/RM L54A14 目前只有文字趋势）、防热盾反向数据表与法向平板超声速表。**
 3. 用 TN D-4013/D-4014（Arcas）、HB-1/HB-2 与 RM-10 校核 `WingForce` 的 AR/Mach 缩放、CP 与 VAB 裕度。**2026-12-28：HB-2 / AGARD-B 校核断言落地（§4.4）；同日模型修订已实施锥角/扩张段法向力、高 Mach 衰减、`WingForce` 跨声速升力上凸/失速曲线与 `Preview` 法向斜率。**
 4. 用 TN D-3890/D-5514/D-4185 校核 `ShieldForce` 压心偏移与 Apollo CM 的配平/L-D。
 5. 热模型常数对齐 Sutton–Graves（`1.7415e-4` 对 `1.83e-4`，差 5%）另行确认。
@@ -146,7 +146,8 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 - **模型修订（第一轮）**：按 §4.4.5 的确认意见修订了 `CosmVesselAero.cpp` 的三处模型（`BodyForce` 法向力、`WingForce` 升力曲线与 Mach 缩放、`Preview` 法向力斜率），并同步更新 §4.4 的试验件机翼原点约定（生产 `Wing` 部件以几何盒中心为原点，即外露翼根弦盒中心 43.75% MAC）。
 - **模型修订（第二轮，同日）**：补上 `BodyForce` 法向力的 M0.88–0.90 跨声速上凸（拟合 HB-2 32 行 CNα）与 `WingForce` 跨声速压心后移（拟合 AGARD-B Cmα/CP，作用于翼力作用点）。
 - **模型修订（第三轮，同日）**：轴向阻力/底阻/Cone 查表——TN D-3088 Fig. 13 数字化 CSV 驱动尖锥前体查表；Frustum 扩张肩部按同表扩张角处理；前飞暴露底面加入 `-Cpb(M)` 底压阻力；`MachDragMultiplier` 峰位 1.05→1.15；`Wing` 边阻 `AxialCd/ReverseCd` 0.28→0.12 拟合 AGARD-B 零升前体阻力；`FCosmAeroResult` 新增 `BaseDragN`，测试按 `DragN−BaseDragN` 对参考 CDf 比较。
-- 以下为**三轮修订后**的实测结果与剩余差距（第三轮细节与验证记录见 `Docs/Verification/AERO_AXIAL_DRAG_2026-12-28.md`）。
+- **模型修订（第四轮，同日）**：目录全部 94 件的刚体/建模/气动一致性审计与修订（§4.4.1c）——圆台肩部优先于尖锥分支并使用扩张半角×暴露环面；发动机/降落伞包/圆台不再误用尖锥查表，发动机统一 0.84、伞包统一 0.72，圆台系数与 `AeroShape` 标签解耦；尖锥/球体侧投影改用真实轮廓（尖锥 `SideCd` 0.40→0.80 保持按真实三角形面积的横向系数，球体各向同性无升力）；`Sphere`/`Cube` 改用发表的高 Re/翻滚平均 `Cd(M)` 表。第四轮保持 HB-2/AGARD-B 数值不变（等价横向系数抵消侧投影修正）。
+- 以下为**四轮修订后**的实测结果与剩余差距（第三轮细节见 `Docs/Verification/AERO_AXIAL_DRAG_2026-12-28.md`，第四轮见 `Docs/Verification/PART_MODEL_CONSISTENCY_2026-12-28.md`）。
 
 #### 4.4.1 参考表自检
 
@@ -169,6 +170,21 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 - 底压表 `BasePressureCdAbs(M)`（代码内，`AERO_REFERENCE_DATA.md` §9.5）：M 0.69–1.39 取 HB-2 2025 表 32 行 `Cpb0` 均值（约 −0.22 → −0.33 @M1.1 → −0.28 @M1.39）；M 1.5–10.1 取 AEDC-TDR-64-137 Fig. 15c `CAb/2.56`（0.135 @M1.5 → 0.122 @M2 → 0.086 @M3 → 0.041 @M5 → 0.0023 @M10.1）。**两源在 M1.39→1.5 相差约 2×（−0.28 vs −0.135），表在 1.39–1.5 线性过渡**；这是已知数据冲突，HB-2 每行 `Cpb0` 还随直径/天平散开（模型平均底阻/单行参考 0.826–1.243×）。
 - 禁用底阻的形状：`Sphere`/`Cube`/`Wing` 的标称 Cd 已是总阻力口径，`BaseDragScale=0`；`Cone`/`Cylinder`/`Frustum`/发动机/防热盾等 `BaseDragScale=1`，仅在 D.Z>0 且底面暴露时加底阻，并随 12 g 限幅同比缩放。
 
+#### 4.4.1c 部件一致性审计与外形阻力表（第四轮新增）
+
+- `CosmFoundry.Part.CatalogConsistency` 对目录 **94 件**逐件通过 `CosmPartCatalog::CreatePart` + `BuildParts` + `SolveParts` 探测，日志分派计数：`SphereTable=4`（pod_mk1、antenna_dish、antenna_optical、goo）、`CubeTable=15`、`CylinderBody=36`、`Engine=13`、`SharpCone=9`（nose_cone/nose_cone_l/nose_cone_s/nose_cone_xl、cfp-000045/46/47 整流罩头锥、pod_mk3、antenna）、`Frustum=3`（adapter/adapter_s/adapter_l）、`Wing=5`、`Parachute=6`、`HeatShield=3`，合计 94。
+- 刚体/建模/视觉：94 件全部 `Visual.MeshScaleM == Physics.SizeM`、`Visual.Shape == Physics.AeroShape`、质量 > 0、上下连接节点位于 ±Z/2 且方向 ±Z；91 件盒代理部件 COM=0 且惯量为尺寸的实心盒公式（与 Chaos 焊接盒密度分布一致），3 件圆台使用精确实心圆台 COM（偏向 −Z 大端）与惯量（`CosmFoundry.Flight.RigidBody.AdapterCompound` 与 `CosmFoundry.AeroLab.ReducerPhysics` 已锁定）。唯一非轴对称的“圆形”部件是 `cfp-000048`（ATL-1 着陆腿 1.5982×0.5×2.8656，按椭圆截面柱近似，审计日志显式列出）。
+- 气动分派修正：
+  1. 圆台判断先于尖锥分支：目录圆台此前因 `AeroShape=Cone` 进入尖锥分支，按底径半角 `atan(0.5·D/L)`（adapter 46.2°、adapter_s 24.1°、adapter_l 49.5°）查表；现统一用扩张半角 `atan((D下−D上)/(2L))`（27.5°/12.6°/21.3°）× 暴露环面 `1−(D上/D下)²`（0.75/0.75/0.556），与 HB-2 圆台试验件口径一致。圆台默认 `ReverseCd=0.92/SideCd=0.68` 与 `AeroShape` 标签无关。
+  2. 发动机（13 件，11 件 Cone + 2 件 SRB Cylinder）不再因 `AeroShape=Cone` 进入尖锥查表；前/后向一律 0.84×MachCd（`HasEngine` 覆盖生效），基准单件探测 M1.15 前体 Cd=1.638。降落伞包（6 件，3 件 Cone + 3 件 Cylinder）统一 0.72×MachCd、侧向 0.68，不再因 Cone 标签被当作尖锥（旧 M0.3 下 32° 伞包 Cd≈0.15 而非机体 0.72）。
+  3. 侧投影面积按轮廓：尖锥 ½·D·L（旧 D·L 为 2×），球/椭球 π/4·D·L（旧 D·L 对球为 4/π 倍）；圆柱 D·L 与圆台梯形不变。尖锥 `SideCd` 由 0.40 改为 0.80，使其按真实三角形面积的横向阻力与旧“0.40×外接矩形”等效——HB-2/AGARD-B 校准数值因此保持不变（HB-2 CNα 均值仍 4.852/rad、AGARD-B CP 35.8/42.0/40.1% MAC 等）。
+  4. 球体改为各向同性阻力：`BodyForce` 对 `bSphereDrag` 直接沿 −D 施加 `Q·SphereCd(M)·DragScale·投影椭圆面积·Exposure`，在 20° 攻角 + 15° 侧滑下升力 <1e-6·阻力；非球形 `Sphere` 部件（天线碟 1.2×1.2×0.5）用三轴投影椭圆面积混合。
+- 外形 `Cd(M)` 表（未新增拟合参数，节点间线性插值、端点钳制）：
+  - `SphereCdTable`（34 节点，M 0.10–10.49）：M 0.10–2.00 取 TN D-8120 表 III `CD,C`（29 个精确表值，0.380→0.940）；M 2.30–10.49 取 TN D-5600 图 6 读图（2.30 0.97、2.96 0.94、3.96 0.91、4.63 0.895、10.49 0.87，±0.015）。`ShapeDragTables` 对照 `sphere_highre_0.3_6.csv` 31 个有效行 + `sphere_tn_d8120_continuum.csv` 低 Mach 4 行，max |模型−表|=0.0049（来自 Hodges M4.0 比较点 0.914 与线性插值 0.909）；TN D-5600 M1.9 的 1.02 与 D-8120 0.94 差 0.08 按已注明散差单列。端点夹 0.38/0.87。
+  - `CubeCdTable`（11 节点，M 0.30–5.00）：M 0.30/0.50 以下 1.16（Holmes 2004 随机平均，光滑流 1.00–1.27）；M 0.80–3.80 取 IOP 2020 图 5 面面积值（1.77/2.18/2.26/2.30/2.24/2.06/1.95/1.89/1.90，±0.05）；M 5.00 取 Rees 2021 CFD 1.620（表 5 为 1.620–1.623）。`ShapeDragTables` 与 IOP CSV 9 行逐点一致（max 偏差 0.00000），M5 与 Rees 差 0.003；M<0.3 夹 1.16、M>5 夹 1.62。
+  - 参考基线变化（§4.2）：Sphere M0.3 0.451→0.398、M0.8 0.607→0.500、M1.05 0.844→0.745、M2 0.451→0.940、M3 0.503→0.939、M5 0.608→0.893；Cube M0.3 0.852→1.160、M0.8 1.147→1.770、M1.05 1.594→2.063、M2 0.852→2.240、M3 0.949→1.950、M5 1.148→1.620。半球/方块不再乘 `MachCd`，也不加底阻；`AxialCd` 名义字段保留 0.45/0.85 作兼容快照。
+- 审计同时确认的近似（记录不掩盖）：圆截面非圆台部件仍用外接盒碰撞代理与实心盒惯量（统一约定，改精确凸包会改动地面接触与 Chaos 路径，留待单独评估）；`Cone` 标签的薄杆天线（antenna 7.1° 钳到 10°）与 `pod_mk3`（51.3° 钳到 50°）仍走尖锥表；薄盒体（太阳板 1.2×1.2×0.1 等）按方块翻滚平均表各向近似；`Cylinder` 横向 Cd 仍 0.68×MachCd；防热盾反向仍 1.28×MachCd。
+
 #### 4.4.2 试验件构造
 
 - **HB-2**：25° 半角锥头（长 1.072D）+ 圆柱（2.126D）+ 10° 尾扩张（1.701D，`CollisionProxy=Frustum`、`TopDiameterM=1.0D`，底部 1.6D），总长 4.9D，参考面积 πD²/4；质量 14/56/30 kg 使 COM 在 z=2.976D（距头部 1.924D，接近 1.95D 力矩参考点）。
@@ -177,7 +193,7 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 
 #### 4.4.3 HB-2 校核结果（BodyForce / SolveParts / Preview）
 
-| 量 | 参考（32 行） | 模型（第三轮修订后） | 差距/备注 |
+| 量 | 参考（32 行） | 模型（第三/四轮修订后） | 差距/备注 |
 |---|---:|---:|---|
 | CNα (1/rad) | 4.55–5.53（均值 4.833） | 4.669–5.478（均值 4.852） | 模型/参考 0.927–1.048（均值 1.004）；M=1.00：4.827 vs 4.78（+1.0%）；最大偏差 −7.3% 在 100 mm M0.79 |
 | CNα 随 Mach 变化 | 4.55–5.53（峰/谷 1.215×） | 4.669–5.478（1.173×） | 线性项乘 M0.89 上凸（×1.17）+ 二次横流随 `MachCd`，复现参考 M0.88–0.90 峰（模型 5.48 vs 参考 5.49–5.53） |
@@ -244,7 +260,7 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 
 #### 4.4.5 模型修订（已实施）与剩余差距
 
-**已实施（`Plugins/CosmVessel/Source/CosmVessel/Private/CosmVesselAero.cpp` / `CosmVesselAero.h`，三轮）**
+**已实施（`Plugins/CosmVessel/Source/CosmVessel/Private/CosmVesselAero.cpp` / `CosmVesselAero.h`，四轮）**
 
 1. `BodyForce` 法向力：锥头线性斜率系数 `0.40 + 4.39·sin(半锥角)`（半锥角由 `atan2(0.5·Dims.X, Dims.Z)` 取，钳制 0–75°）；Frustum 的环形面积变化 `Shoulder·AxialArea` 用系数 1.44（其它外形保持 0.20）；线性项乘跨声速上凸 `1 + 0.17·exp(−((M−0.89)/0.07)²)`（HB-2 M0.88–0.90 CNα 峰）与高 Mach 衰减 `1 − 0.45·clamp((M−2)/8, 0, 1)`。标定依据：HB-2 25° 锥 + 10° 扩张的 CNα（4.55–5.53/rad，含 M0.89 峰）与压心（AEDC 0.469–0.56L）、高 Mach CNα 衰减（4.78→2.69/rad），以及 AGARD-B 的整机初始 CLα（3.02/3.32/3.03/rad）。二次侧面积横流项与轴向阻力公式未改。
 2. `WingForce` 升力曲线：`LiftScale` 乘跨声速上凸 `1 + 0.15·exp(−((M−1.02)/0.16)²)`（标定 AGARD-B CLα 峰值在 M1.00）；失速曲线 `2U/(1+U²)` → `2U/(1+U¹²)`（`U=sinα/0.285`），12° 内近似线性、峰值约 13.5° 后快速衰减。AR 缩放、诱导阻力、边阻与横流项未改。
@@ -253,10 +269,12 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 5. **Cone 前体查表与扩张肩部**（第三轮）：`ConeForedragCd(半角, Mach)` 内嵌 TN D-3088 Fig. 13 的 8 半角×22 Mach 表（与 `Tools/AeroReferenceData/cone_foredrag_tn_d3088_fig13.csv` 同步；半角钳制 10°–50°、Mach 钳制 0–5，角度/Mach 双线性插值），`P.bCone` 前飞用 `CDf·AxialArea·D.Z²·DragScale`（不再乘 `MachCd`）；`TopDiameterM>0 && Dims.X>TopDiameter` 的 Frustum 扩张肩部按 `atan((D_b−D_t)/(2L))` 查同一张表并乘暴露环形投影面积（替代原 `0.72×MachCd` 钝面 Cd）；`ConeForedrag` 测试逐节点验证（8 个半角 × 21 个非零速 Mach 节点与 CSV 一致，最大偏差 0.00000）。
 6. **底阻拆分**（第三轮）：`FCosmAeroPart::BaseDragScale`（Cone/Cylinder/Frustum/发动机/防热盾=1；Sphere/Cube/Wing=0，因标称 Cd 已是总阻力）、`FCosmAeroPart::DragScale`（`DragCoefficient/0.30` 授权缩放）；前飞 `D.Z>0` 且 `Exposure(−AxisZ)>0` 时按 `Q·A_base·D.Z²·(-Cpb(M))·BaseDragScale·DragScale` 加在 `-D` 方向，并计入 12 g 限幅；`FCosmAeroResult::BaseDragN` 公开且随限幅缩放。`BasePressureCdAbs(M)` 表：M0.4–1.39 用 HB-2 2025 的 32 行 `Cpb0` 均值，M1.5–10.1 用 AEDC Fig. 15c 的 `CAb/2.56`，1.39–1.5 线性过渡（两源冲突已在 §4.4.1b 注明）；低 Mach/高 Mach 端点钳制。
 7. **`MachDragMultiplier` 峰位与机翼边阻**（第三轮）：峰位 1.05→1.15（宽 0.35、幅 0.95，高 Mach 平台 0.35 未变，故 M2/M5 的 Sphere/Cube/Shield 基线基本不变）；`Wing` 的 `AxialCd/ReverseCd` 0.28→0.12（`SideCd` 0.12 不变），与 Cone 查表/底阻拆分共同将 AGARD-B 零升前体阻力从 2.4–4.6× 降到 0.90–1.46×、峰位 M1.05→M1.20 附近（参考 M1.15）。
+8. **外形驱动分派与圆台/发动机/伞包统一**（第四轮）：`BuildParts` 新增 `bSharpCone`（仅真尖锥：`Cone` 且非发动机/伞包/圆台）、`bSphereDrag`、`bCubeDrag`；`BodyForce` 圆台肩部优先于尖锥，使用扩张半角并保留暴露环面；圆台默认系数（Reverse 0.92、Side 0.68）与 `AeroShape` 标签无关；发动机统一 0.84×MachCd、伞包统一 0.72×MachCd；尖锥/球体侧投影面积分别改为 0.5·D·L 与 π/4·D·L，尖锥 `SideCd` 0.40→0.80（真实三角形口径，等效旧外接矩形 0.40）；球体在 `BodyForce` 开头按投影椭圆面积施加沿 −D 的纯阻力（各向同性、无升力）。HB-2/AGARD-B 数值不变。
+9. **Sphere/Cube 外形 Cd(M) 表**（第四轮）：`SphereCdTable`（TN D-8120 29 精确点 + TN D-5600 5 读图点，M 0.10–10.49）与 `CubeCdTable`（Holmes 1.16 + IOP 2020 9 点 + Rees 2021 M5 1.62，M 0.30–5.00）内嵌于 `CosmVesselAero.cpp`，替代 `0.45×MachCd`/`0.85×MachCd`，各向按投影面面积、不叠底阻、端点钳制；`ReferenceBaseline` 快照与 §4.2 表更新，`ShapeDragTables` 对照参考 CSV 逐点验证。
 
 **仍存在的差距（下一轮）**
 
-1. **其余外形阻力表（§4.3 第 2 项剩余）**：`Sphere`、`Cube` 尚未按 Mach 单独建 Cd(M) 表（`MachCd` 单一半经验因子在峰位 1.15 下：Sphere M2/M5 仍 0.451/0.608 vs 高 Re 参考 ~1.0/~0.87；Cube 亚声速低 15–25%；防热盾反向仅 1.283/1.728）；`Cylinder`/默认/发动机/热盾的固定 Cd 与机翼边阻 0.12 仍是半经验值；轮挡/翼边横流未按 Mach 细分。
+1. **其余外形阻力表**：`Sphere`（TN D-8120 + TN D-5600）与 `Cube`（Holmes + IOP 2020 + Rees 2021）已按表驱动；仍待后续的是 `Cylinder` 横向 Cd(M)（TN 2941/RM L54A14 只有文字趋势，尚无数字化 CSV）、防热盾反向 Cd(M)（Apollo 表 III 的 170°–172° `-CA` 约 1.44–1.51 只覆盖 M≥2.08，浅球冠本体与低 Mach 数据缺）、TN D-3088 Fig. 14/15 钝头 d/D=0.4/0.8 表、法向平板超声速表格与方块 M6–10；`Wing` 边阻 0.12、发动机 0.84、防热盾 1.28 仍是半经验常数。
 2. **第三轮引入/暴露的轴向阻力残余**：HB-2 低 Mach 薄前体 `CAf` 偏高（M0.69–0.90 模型 0.285–0.450 vs 逐行参考 0.099–0.361，最高 2.88×，来自 Cone/肩部查表低 Mach 段与缺少蒙皮摩擦项），由 32 行平均底压表部分抵消后总 `CA0` 仍在 0.85–1.26×；HB-2 跨声速峰 M1.19 vs 参考 M1.10、M1.0/M1.10 CA0 比高阻力行低约 14%；HB-2 底压表在 M1.39→1.5 两源不连续（线性过渡）且未区分 75/100 mm 天平散差；AGARD-B 零升前体阻力在 M0.85–0.95 仍 1.29–1.46×，12° 前体阻力高 5–25%（高攻角非诱导阻力/诱导阻力分配），9.46° 尖拱头用 10° 锥查表代替的几何差异未消除。
 3. **小残差**：HB-2 M4–8 压心比 AEDC 靠前 0.05–0.08L（模型 0.48L vs 0.53–0.56L）；HB-2 CNα 最大偏差 −7.3%（100 mm M0.79）；AGARD-B 三 Mach 的 CP 为 +1.9/+0.9/−0.9% MAC（旧版 −0.4…−2.5% MAC）、Cmα 0.91/0.93/1.14×、50% MAC 裕度在 0.043D 内。
 4. **`Preview` 单标量裕度**：仍取 pitch/yaw 较小值；对无垂尾有翼构型被偏航轴主导（AGARD-B −3.565D vs 俯仰轴 +0.058D），建议后续评估分别输出两轴裕度/压心（需同步 UI/AeroLab/Aero Monitor）；HB-2 Preview 有效 CP 0.5295（纯法向力 0.4794，+0.050L）已在 AEDC 区间内。
@@ -278,9 +296,11 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 | `CosmFoundry.Orbital.AtmosphereEdges` | 无大气、`T0` 钳制、基准球以下、退化 `H` |
 | `CosmFoundry.Orbital.AtmosphereLapseScaling` | Titan-like 冷/深大气单调，及 `(T0,H)`/`(2T0,2H)` 无量纲相似性 |
 | `CosmFoundry.AeroValidation.AcrossAtmospheres` | 8 组大气 × 固定 Mach/q 的气动一致性及密度/声速/边界/高度/限幅 |
-| `CosmFoundry.AeroValidation.ReferenceBaseline` | 当前外形系数基线快照与参考数据 `AddInfo`（第三轮后新基线：Cone 前体/底阻拆分、Sphere/Cube/Shield 新 MachCd 峰） |
+| `CosmFoundry.AeroValidation.ReferenceBaseline` | 当前外形系数基线快照与参考数据 `AddInfo`（第四轮后新基线：Sphere/Cube 外形表、Cone 前体/底阻拆分、Shield 反向 1.28×MachCd） |
 | `CosmFoundry.AeroValidation.FoundryAtmosphereConfig` | 现 `Config/CosmSystem.json` 中 Foundry-1 的 Earth-like 大气数值、海平面（1200 m）密度/压力/声速及 0–80 km 与类地校准一致 |
 | `CosmFoundry.AeroValidation.ConeForedrag` | TN D-3088 Fig. 13 CSV 的 8 个半角 × 22 Mach 节点对生产 `Cone` 部件逐点探测（前体/底阻拆分、边界钳制、峰值、Sphere 底阻关闭）（§4.4.1b） |
+| `CosmFoundry.AeroValidation.ShapeDragTables` | Sphere（`sphere_highre_0.3_6.csv` 31 行 + TN D-8120 低 Mach 4 行，M 0.1–10.49）与 Cube（IOP 2020 9 行 + Rees 2021 M5）Cd(M) 表逐点核对、端点钳制、插值、球体 20°/15° 各向同性无升力、方块横向/反向等面（§4.4.1c） |
+| `CosmFoundry.Part.CatalogConsistency` | 目录全部 94 件逐件审计：刚体/视觉元数据、盒代理/圆台 COM 与惯量、轮廓面积、9 类气动分派与实际前体 Cd 探测（尖锥/圆台/发动机/伞包/球/方块/圆柱/翼/防热盾）（§4.4.1c） |
 | `CosmFoundry.AeroValidation.HB2Transonic` | HB-2 跨声速表（32 行，含 M0.89 CNα 上凸）+ AEDC Mach 效应表（M 1.5–10.1）对 `BodyForce` 的 `CNα`/`xcp/l`、`CA0` 前体+底阻（均值/逐行/匹配）与 `Preview` 裕度（§4.4.3） |
 | `CosmFoundry.AeroValidation.AgardBTransonic` | AGARD-B 表 2–11 对 `BodyForce`+`WingForce` 的升力、零升/12° 前体阻力（0.90–1.46×、峰位 1.20 vs 1.15）、俯仰力矩/压心（2% MAC 内）与 50% MAC 静稳定裕度（0.043D 内、隔离机翼斜率）（§4.4.4） |
 | `CosmFoundry.AeroValidation.StaticMarginPreview` | 独立复算 `Preview` 法向投影两轴探针与 COM/CP/Margin 内部一致性；HB-2 轴对称、AGARD-B 俯仰/偏航两轴分别对比参考压心与裕度（§4.4.3–4.4.4） |

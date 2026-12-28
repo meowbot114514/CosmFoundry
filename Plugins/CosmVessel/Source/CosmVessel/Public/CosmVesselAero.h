@@ -30,7 +30,13 @@ struct FCosmAeroPart
 	double BaseDragScale = 0.0;
 	double ParachuteAreaM2 = 0.0;
 	bool bRound = true;
+	/** Geometric cone flag (visual/telemetry); includes engines, parachute packs and frusta. */
 	bool bCone = false;
+	/** Sharp-cone TN D-3088 foredrag lookup applies (nose/fairing cones, conical capsules, spike antennas). */
+	bool bSharpCone = false;
+	/** Sphere/Cube shapes use their own published Cd(Mach) tables instead of Cd * MachDragMultiplier. */
+	bool bSphereDrag = false;
+	bool bCubeDrag = false;
 	bool bHeatShield = false;
 	/** Fraction of each vessel-axis face visible looking down the corresponding ray. */
 	FVector Positive = FVector::OneVector;

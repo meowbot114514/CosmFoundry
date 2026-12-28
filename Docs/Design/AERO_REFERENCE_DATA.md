@@ -95,12 +95,12 @@
 
 | 当前模型 | 可用新数据 | 建议 |
 |---|---|---|
-| `Sphere`（0.45×MachCd） | NOLTR 表 I、TN D-5600、Miller & Bailey/开源关联式、TN D-2801 | 先建 Cd(Mach) 高 Re 表：M 0.3–0.9 约 0.4–0.5；M 1–1.4 跨声速峰约 0.9–1.0；M 2–10 约 0.87–1.0 |
+| `Sphere`（已改用 `SphereCd(M)` 高 Re 表） | NOLTR 表 I、TN D-8120、TN D-5600、TN D-2801 | 已实施：M 0.10–2.00 用 TN D-8120 表 III `CD,C`（29 点），M 2.30–10.49 接 TN D-5600 图 6 读图（2.30 0.97、2.96 0.94、3.96 0.91、4.63 0.895、10.49 0.87），端点钳制 0.38/0.87；球体阻力各向同性（无升力）。缺口：低 Re/稀薄修正、M 6–10 的更高精度原始表 |
 | `Cone`（TN D-3088 Fig. 13 前体查表 + 底阻） | TN D-3088、TN D-2801 | 已实施尖锥前体按半角/Mach 查表（10°–50°、M 0–5，d/D=0）与暴露底面底压阻力表；仍有缺口：钝头 d/D=0.4/0.8 未表、细长头锥 <10° 钳制到 10°、M>5 沿用 M5 端点、低 Mach 薄前体模型前体略高（由底阻高估/lookup 拟合抵消） |
-| `Cube`（0.85×MachCd） | Holmes 2004（已有）、TN 2941/圆柱（横流参考） | 亚声速 1.0–1.27；超声速仍需补方块或法向平板表格 |
-| `Cylinder`/默认（0.72/0.68） | TN 2941、RM L54A14 | 横向阻力跨声速 1.2→1.9→超声速回落，M>4 近似常值 |
+| `Cube`（已改用 `CubeCd(M)` 翻滚平均表） | Holmes 2004、IOP 2020、Rees 2021 | 已实施：M≤0.5 1.16（Holmes 随机平均），M 0.8–3.8 用 IOP 2020 图 5 面面积换算（1.77–2.30–1.90），M5 用 Rees 2021 CFD 1.62，端点钳制 1.16/1.62；按投影面面积各向同表。缺口：M 6–10、定向分辨、薄平板侧向 |
+| `Cylinder`/默认（0.72/0.68） | TN 2941、RM L54A14 | 横向阻力跨声速 1.2→1.9→超声速回落、M>4 近似常值仍只有文字趋势，尚无数字化 Cd(M) 表，暂保持 0.68×MachCd |
 | `WingForce` + `BodyForce` | AGARD-B 表 2–11、L55D26、TN 3300、Arcas、RM-10 | 用 AGARD-B 表检验整机升力曲线/俯仰力矩量级（含 ±1σ 容差）；按锥/翼混合构型逐步推进 |
-| `ShieldForce` | AS-202/AS-501 飞行 L/D、TN D-3890/5514 | 先校核配平 L/D≈0.27–0.31、α_total≈160° 的返回舱配平行为与压心偏移 |
+| `ShieldForce` | AS-202/AS-501 飞行 L/D、TN D-3890/5514、Apollo 表 III | 压心偏移/配平行为已在 `CosmFoundry.Part.Aero.Geometry` 与 `StaticMarginPreview` 校核；反向 Cd 仍 1.28×MachCd。Apollo 表 III M≥2.08 的 170°–172° `-CA` 约 1.44–1.51 可作后续表，但 M<2 与浅球冠本体数据仍缺 |
 | `Preview`（VAB 裕度） | HB-2 CNα≈4.7/rad（M 0.7–1.39）、HB-1/HB-2 参考汇总 | 用 HB-2 作为细长锥-柱构型的 CNα/CP 基准 |
 
 ## 8. 第三轮追加（2026-12-27）
@@ -220,3 +220,10 @@
   - 交叉核对提示：AEDC-TDR-64-137 Fig. 15a 读出的 HB-2 CNα 在 M 1.5 为 0.0795/deg（4.56/rad），而 Damljanović et al. 2025（MDPI）Fig. 11 中 AEDC VKF 序列在 M≈1.5–2 约为 5.0–5.1/rad（0.087–0.089/deg）；两处均为图版读数，差异可能来自所选模型/天平与读图，使用 `hb2_mach_effects_aedc_tdr64_137.csv` 时 M 1.5–2 建议给 ±10% 不确定度。MDPI Fig. 10/11 仅到 M 4.5，仍不能补 M>10。
   - Apollo CM：确认 NASA TN D-3890 PDF 共 108 页，Fig. 5（p.29–40）、Fig. 7（p.41–48）为图版；低 Mach M 0.5–2.0 表格化需从这些页手工/半自动数字化，尚无现成数值表。NASA TM X-604/TM X-603 在 NTRS 无条目。
   - 结论：本轮（第五/六轮）新增可交付数据为 Apollo CM 表 III 扩充（141 行）；其余缺口按上表保留。
+
+### 9.8 2026-12-28 模型使用记录：Sphere/Cube 表与部件一致性
+
+- `SphereCdTable`（34 节点）与 `CubeCdTable`（11 节点）已内嵌于 `CosmVesselAero.cpp`，分别由 `sphere_highre_0.3_6.csv`（TN D-8120 表 III M 0.3–2.0 + TN D-5600 图 6 M>2 读图；低 Mach 0.10–0.25 另取自 `sphere_tn_d8120_continuum.csv`）与 `cube_supersonic_iop_2020.csv`（面面积列）+ `cube_m5_rees_2021.csv`（1.620–1.623，表取 1.62）+ Holmes 2004 亚声速随机平均 1.16 驱动；逐点核对见 `CosmFoundry.AeroValidation.ShapeDragTables`（球体高/低 Mach 全表与 CSV 最大偏差 0.0049，Cube IOP 行 0.00000、Rees 差 0.003）。
+- 已知散差处理：TN D-5600 M1.9 的 1.02 与 TN D-8120 的 0.94 相差 0.08，表在 M≤2.0 取 TN D-8120 并在 M≥2.3 接 TN D-5600；Hodges M4.0 的 0.914 是单点比较值，模型在 3.96–4.63 间线性插值得 0.909。
+- 同步修正的部件分派（`AeroShape=Cone` 的发动机/伞包/圆台不再误用尖锥查表；尖锥/球体侧投影面积改用真实轮廓；尖锥 SideCd 0.40→0.80 等效真实三角形口径）记录于 `AERO_VALIDATION.md` §4.4.1c 与 `Docs/Verification/PART_MODEL_CONSISTENCY_2026-12-28.md`。
+- 尚未表化：Apollo CM / 防热盾反向 Cd(M)、Cylinder 横向 Cd(M)（TN 2941/RM L54A14 无表格）、钝头锥 Fig. 14/15、法向平板超声速表；上述缺口继续保留，不用拟合值冒充测试数据。

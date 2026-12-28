@@ -536,6 +536,190 @@ bool FCosmAeroConeForedragTest::RunTest(const FString&)
 	return true;
 }
 
+// Published Cd(Mach) tables for the bluff reference shapes Sphere (TN D-8120 Table III
+// high-Re continuum + TN D-5600 Fig. 6) and Cube (Holmes 2004 subsonic average + IOP
+// 2020 face-area supersonic + Rees 2021 M5 CFD), probed through production BuildParts.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAeroShapeDragTablesTest, "CosmFoundry.AeroValidation.ShapeDragTables",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmAeroShapeDragTablesTest::RunTest(const FString&)
+{
+	auto BuildSingle = [](ECosmPartShape Shape, const FVector& SizeM)
+	{
+		UVesselDefinition* Ship = NewObject<UVesselDefinition>();
+		AddRefPart(Ship, FVector::ZeroVector, SizeM, Shape, 10.0);
+		TArray<FCosmAeroPart> Parts;
+		CosmVesselAero::BuildParts(*Ship, 0, Parts);
+		return Parts;
+	};
+	auto SolveAt = [](const TArray<FCosmAeroPart>& Parts, double Mach, const FVector& Dir)
+	{
+		FCosmAeroFlow Flow;
+		Flow.DensityKgM3 = 1.225;
+		Flow.SoundSpeedMps = 340.0;
+		Flow.VelocityMps = Dir.GetSafeNormal() * (Mach * Flow.SoundSpeedMps);
+		return CosmVesselAero::SolveParts(Parts, Flow);
+	};
+	const TArray<FCosmAeroPart> SphereParts = BuildSingle(ECosmPartShape::Sphere, FVector(1.0, 1.0, 1.0));
+	const TArray<FCosmAeroPart> CubeParts = BuildSingle(ECosmPartShape::Cube, FVector(1.0, 1.0, 1.0));
+	TestTrue(TEXT("Sphere/Cube reference parts build with table flags and no base drag"),
+		SphereParts.Num() == 1 && SphereParts[0].bSphereDrag && !SphereParts[0].bCubeDrag
+		&& SphereParts[0].BaseDragScale == 0.0 && CubeParts.Num() == 1 && CubeParts[0].bCubeDrag
+		&& !CubeParts[0].bSphereDrag && CubeParts[0].BaseDragScale == 0.0);
+
+	TArray<TArray<FString>> Rows;
+	if (!TestTrue(TEXT("Sphere high-Re reference CSV loads"),
+		LoadRefCsv(TEXT("sphere_highre_0.3_6.csv"), Rows)))
+	{
+		return false;
+	}
+	if (!TestEqual(TEXT("Sphere high-Re CSV has 32 rows (M 0.3-10.49, incl. TN D-5600 M1.9 comparison)"), Rows.Num(), 32))
+	{
+		return false;
+	}
+	double SphereMaxDev = 0.0;
+	int32 HighMachChecked = 0;
+	for (const TArray<FString>& C : Rows)
+	{
+		const double Mach = FCString::Atod(*C[0]);
+		const double Expected = FCString::Atod(*C[1]);
+		const bool bTnD5600 = C[2].Contains(TEXT("TN D-5600"));
+		if (Mach <= 2.0 + 1.0e-9 && bTnD5600)
+		{
+			// TN D-5600 Fig. 6 measures ~1.02 at M1.9 while the TN D-8120 continuum
+			// fit gives 0.94; both are carried in the CSV (documented 0.08 scatter).
+			const FCosmAeroResult R = SolveAt(SphereParts, Mach, FVector::UpVector);
+			const double Cd = R.DragN / (R.DynamicPressurePa * SphereParts[0].AxialAreaM2);
+			TestTrue(TEXT("Sphere M1.9: TN D-5600 comparison point sits within the documented 0.09 data band"),
+				FMath::Abs(Cd - Expected) <= 0.09);
+			continue;
+		}
+		++HighMachChecked;
+		const FCosmAeroResult R = SolveAt(SphereParts, Mach, FVector::UpVector);
+		const double Cd = R.DragN / (R.DynamicPressurePa * SphereParts[0].AxialAreaM2);
+		SphereMaxDev = FMath::Max(SphereMaxDev, FMath::Abs(Cd - Expected));
+		// Above M2 the continuation rows are figure readings (+/-0.015) and the Hodges
+		// M4.0 0.914 comparison point; the table interpolates the TN D-5600 rows.
+		const double Tol = Mach > 2.0 + 1.0e-9 ? 6.0e-3 : 2.0e-3;
+		if (!TestTrue(FString::Printf(TEXT("Sphere M=%.2f: model Cd %.4f matches table %.3f (+/-%.3f)"),
+			Mach, Cd, Expected, Tol), FMath::IsNearlyEqual(Cd, Expected, Tol)))
+		{
+			return false;
+		}
+	}
+	TestEqual(TEXT("Sphere high-Re rows checked exactly (TN D-8120 M0.3-2.0 + continuation M>2)"), HighMachChecked, 31);
+	// The low-Mach rows of TN D-8120 (M 0.1-0.25) are only in the 2-column table.
+	FString TnText;
+	const FString TnPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Tools/AeroReferenceData"),
+		TEXT("sphere_tn_d8120_continuum.csv"));
+	int32 LowMachRows = 0;
+	if (TestTrue(TEXT("TN D-8120 continuum CSV loads"), FFileHelper::LoadFileToString(TnText, *TnPath)))
+	{
+		TArray<FString> Lines;
+		TnText.ParseIntoArrayLines(Lines, false);
+		for (FString Line : Lines)
+		{
+			Line.TrimStartAndEndInline();
+			if (Line.IsEmpty() || Line.StartsWith(TEXT("#")) || Line.StartsWith(TEXT("mach"))) { continue; }
+			TArray<FString> C;
+			Line.ParseIntoArray(C, TEXT(","), false);
+			if (C.Num() < 2) { continue; }
+			const double Mach = FCString::Atod(*C[0]);
+			if (Mach >= 0.3 - 1.0e-9) { continue; }
+			const double Expected = FCString::Atod(*C[1]);
+			const FCosmAeroResult R = SolveAt(SphereParts, Mach, FVector::UpVector);
+			const double Cd = R.DragN / (R.DynamicPressurePa * SphereParts[0].AxialAreaM2);
+			SphereMaxDev = FMath::Max(SphereMaxDev, FMath::Abs(Cd - Expected));
+			++LowMachRows;
+			if (!TestTrue(FString::Printf(TEXT("Sphere M=%.2f low-Mach row: model Cd %.4f matches %.3f (+/-0.002)"),
+				Mach, Cd, Expected), FMath::IsNearlyEqual(Cd, Expected, 2.0e-3)))
+			{
+				return false;
+			}
+		}
+	}
+	TestEqual(TEXT("TN D-8120 low-Mach rows checked (M 0.1-0.25)"), LowMachRows, 4);
+	AddInfo(FString::Printf(TEXT("Sphere table probe: 31 high-Re CSV rows + 4 low-M rows (M 0.1-10.49), max |model-table| = %.5f"), SphereMaxDev));
+
+	if (!TestTrue(TEXT("Cube supersonic reference CSV loads"),
+		LoadRefCsv(TEXT("cube_supersonic_iop_2020.csv"), Rows)))
+	{
+		return false;
+	}
+	if (!TestEqual(TEXT("Cube IOP 2020 CSV has 9 Mach rows (M 0.8-3.8)"), Rows.Num(), 9))
+	{
+		return false;
+	}
+	double CubeMaxDev = 0.0;
+	for (const TArray<FString>& C : Rows)
+	{
+		const double Mach = FCString::Atod(*C[0]);
+		const double Expected = FCString::Atod(*C[2]); // face-area referenced Cx
+		const FCosmAeroResult R = SolveAt(CubeParts, Mach, FVector::UpVector);
+		const double Cd = R.DragN / (R.DynamicPressurePa * CubeParts[0].AxialAreaM2);
+		CubeMaxDev = FMath::Max(CubeMaxDev, FMath::Abs(Cd - Expected));
+		if (!TestTrue(FString::Printf(TEXT("Cube M=%.2f: model face-area Cd %.4f matches IOP table %.2f"),
+			Mach, Cd, Expected), FMath::IsNearlyEqual(Cd, Expected, 1.5e-3)))
+		{
+			return false;
+		}
+	}
+	if (!TestTrue(TEXT("Cube M=5 reference CSV loads"), LoadRefCsv(TEXT("cube_m5_rees_2021.csv"), Rows)))
+	{
+		return false;
+	}
+	const double M5Expected = FCString::Atod(*Rows[0][3]);
+	{
+		const FCosmAeroResult R = SolveAt(CubeParts, 5.0, FVector::UpVector);
+		const double Cd = R.DragN / (R.DynamicPressurePa * CubeParts[0].AxialAreaM2);
+		TestTrue(TEXT("Cube M=5: model face-area 1.620 matches Rees 2021 CFD 1.620-1.623"),
+			FMath::IsNearlyEqual(Cd, M5Expected, 5.0e-3));
+	}
+	AddInfo(FString::Printf(TEXT("Cube table probe: M0.8-3.8 IOP rows + M5 Rees CFD, max |model-table| = %.5f"), CubeMaxDev));
+
+	// Endpoints clamp outside the tabulated range; interpolation stays continuous.
+	auto SphereCdAt = [&](double Mach)
+	{
+		const FCosmAeroResult R = SolveAt(SphereParts, Mach, FVector::UpVector);
+		return R.DragN / (R.DynamicPressurePa * SphereParts[0].AxialAreaM2);
+	};
+	auto CubeCdAt = [&](double Mach)
+	{
+		const FCosmAeroResult R = SolveAt(CubeParts, Mach, FVector::UpVector);
+		return R.DragN / (R.DynamicPressurePa * CubeParts[0].AxialAreaM2);
+	};
+	TestTrue(TEXT("Sphere table clamps to 0.380 below M0.1 and 0.870 above M10.49"),
+		FMath::IsNearlyEqual(SphereCdAt(0.05), 0.380, 1.0e-3) && FMath::IsNearlyEqual(SphereCdAt(20.0), 0.870, 1.0e-3));
+	TestTrue(TEXT("Cube table clamps to 1.16 below M0.3 and 1.62 above M5"),
+		FMath::IsNearlyEqual(CubeCdAt(0.1), 1.160, 1.0e-3) && FMath::IsNearlyEqual(CubeCdAt(8.0), 1.620, 1.0e-3));
+	TestTrue(TEXT("Sphere at M1.05 interpolates 0.745 between M1.0 (0.71) and M1.10 (0.78)"),
+		FMath::IsNearlyEqual(SphereCdAt(1.05), 0.745, 1.0e-3));
+	TestTrue(TEXT("Cube at M1.05 interpolates between M0.8 (1.77) and M1.15 (2.18)"),
+		FMath::IsNearlyEqual(CubeCdAt(1.05), 2.0629, 2.0e-3));
+
+	// A sphere is isotropic: drag stays along the flow at incidence, with no lift.
+	{
+		const double Alpha = FMath::DegreesToRadians(20.0);
+		const double Beta = FMath::DegreesToRadians(15.0);
+		const FVector Dir(FMath::Sin(Alpha) * FMath::Cos(Beta), FMath::Sin(Alpha) * FMath::Sin(Beta), FMath::Cos(Alpha));
+		const FCosmAeroResult R = SolveAt(SphereParts, 2.0, Dir);
+		const double Cd = R.DragN / (R.DynamicPressurePa * SphereParts[0].AxialAreaM2);
+		TestTrue(TEXT("Sphere at 20 deg AoA / 15 deg slip: Cd stays 0.94 and lift is zero"),
+			FMath::IsNearlyEqual(Cd, 0.94, 2.0e-3) && R.LiftN < 1.0e-6 * R.DragN
+			&& (R.DragForceLocalN - R.DragDirLocal * R.DragN).Size() < 1.0e-9 * R.DragN);
+	}
+	// A cube presents the same face in lateral and reverse flow as in forward flow.
+	{
+		const double CdForward = CubeCdAt(2.0);
+		const FCosmAeroResult Lateral = SolveAt(CubeParts, 2.0, FVector::RightVector);
+		const FCosmAeroResult Reverse = SolveAt(CubeParts, 2.0, -FVector::UpVector);
+		TestTrue(TEXT("Cube at M2: lateral drag uses Y*Z face area at 2.24 and reverse uses 2.24"),
+			FMath::IsNearlyEqual(Lateral.DragN / (Lateral.DynamicPressurePa * 1.0), CdForward, 2.0e-3)
+			&& FMath::IsNearlyEqual(Reverse.DragN / (Reverse.DynamicPressurePa * 1.0), CdForward, 2.0e-3));
+	}
+	return true;
+}
+
 // HB-2 transonic and Mach-effects tables versus BodyForce/SolveParts. The reference table is
 // parsed from Tools/AeroReferenceData; the test article is the 25 deg cone + cylinder +
 // 10 deg flare stack above. CNalpha and xcp/l follow the wind-tunnel data; axial drag now
