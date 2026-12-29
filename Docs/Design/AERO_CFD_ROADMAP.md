@@ -78,7 +78,8 @@
   4. `provenance.json` 记录生成器、方法/公式与容差（明确标注 reduced-order，不是 RANS/LES）。
 - SU2 层：`cases.json` 定义 12 类规范原形/代表装配（圆柱横流、法向平板、钝头锥 d/D=0.4/0.8、球、方块、Apollo 浅球冠/完整返回舱、AGARD-B 三角翼、串联圆柱、并联助推器、翼身干扰）及 Mach/攻角/参考面积/网格拓扑/边界 marker；`su2 --generate-configs` 可批量产出 `.cfg` 模板（已验证生成 165 个配置，含 Reynolds/Sutherland/数值格式/marker）。
 - 本机 SU2 实测（2026-12-29）：`D:\SU2_v8.6.0_win64-omp\bin\SU2_CFD.exe` 为 SU2 v8.6.0 Harrier win64 OpenMP（无 MPI），可正常读自生成网格并求解；`aero_cfd_pipeline.py su2` 支持 `--su2-exe`/自动发现、`--threads`、网格缺失预检查（缺网格返回 4 并列出，不伪造结果）。2D 圆柱 O 网格（4k–262k quad）与 3D 球体立方球六面体网格（20k–138k hex）烟测/基准全部 `exit=0`：3D 138k hex 8 线程边际约 138 ms/iter（≈1.0 µs/cell·iter）、峰值 919 MiB（≈7 KB/cell）；2D 65k quad 8 线程 100 步 4.76 s、峰值 292 MiB（≈4.4 KB/cell）。12 类生产网格（对称半模/远场 30D/尾流加密）与收敛的 RANS 结果尚未生成；当前 8 GB 空闲内存下建议 3D 网格先控制在 ≤0.5M cells，优先跑 2D/轴对称原形。详见 `Docs/Verification/AERO_CFD_SU2_SMOKE_2026-12-29.md`。
-- 校验 `validate` 全部通过：公式极限（NACA 1135 M1/M5/M100）、20 行圆柱表、7 个 AR 的 VLM、既有 5 份风洞参考文件行数/表头（HB-2 32、AGARD-B 146、Apollo 12、Cone 22、Sphere 32）、12 个 SU2 算例。
+- 校验 `validate` 全部通过：公式极限（NACA 1135 M1/M5/M100）、20 行圆柱表、7 个 AR 的 VLM、既有 5 份风洞参考文件行数/表头（HB-2 32、AGARD-B 146、Apollo 12、Cone 22、Sphere 32）、12 个 SU2 算例、2 个 CFD 可视化数据集（schema/表面/场网格）。
+- CFD 可视化数据与查看器（2026-12-29 追加）：`Tools/AeroCfd/export_cfd_view.py` 将真实 SU2 圆柱算例后处理为紧凑 `cosmfoundry.cfd.view.v1` 数据集（`Tools/AeroReferenceData/cfd/cylinder_m03.cfd.json`、`cylinder_m2.cfd.json`，各 128 表面点、73×65 场网格、5–6 条等值线）；Aero Lab 新增 `CFD VIEW`（`SCosmAeroLab.cpp` + `CosmAeroCfd.h/.cpp`，`CosmFoundry.AeroLab.CfdReference` / `CosmFoundry.Rendered.AeroLab` 验证），Aero Monitor 新增 `CFD / SU2 离线参考` 视图（`--view cfd`、`--cfd-dir`、`--cfd-case`，`Test.ps1` 第 8 节验证）。数据来自 16384 四边形粗网格与有限迭代（M0.3 为非定常尾流快照，M2 为 8000 步 CD≈1.47±0.03），仅作离线参考可视化，不是网格收敛/风洞验证结果；见 `Docs/Verification/AERO_CFD_VIEW_2026-12-29.md`。
 
 ## 6. 下一阶段（Phase 3，未实施）
 

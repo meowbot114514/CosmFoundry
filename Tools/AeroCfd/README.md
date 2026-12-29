@@ -8,12 +8,14 @@
 | --- | --- |
 | `aero_cfd_pipeline.py` | 离线生成、校验、SU2 配置/运行入口（纯标准库，无需额外 Python 包） |
 | `su2_common.py` | 烟测脚本共用：SU2 可执行文件发现、线程/内存轮询、`history.csv` 解析 |
-| `smoke_cylinder2d.py` | 2D 圆柱 O 型网格烟测/基准（自动生成网格+配置并调用 SU2_CFD） |
+| `smoke_cylinder2d.py` | 2D 圆柱 O 型网格烟测/基准（自动生成网格+配置并调用 SU2_CFD；`--scheme`、`--write-paraview` 可产出后处理所需 VTK） |
 | `smoke_sphere3d.py` | 3D 球体立方球全六面体网格烟测/基准 |
+| `export_cfd_view.py` | 把 SU2 圆柱算例后处理为紧凑 `*.cfd.json`（`cosmfoundry.cfd.view.v1`），供 Aero Lab / Aero Monitor 可视化 |
 | `su2/cases.json` | 12 类规范原形/代表装配的 SU2 RANS 算例矩阵（Mach、攻角、参考量、网格拓扑、边界 marker 名） |
 | `benchmarks/su2_v8.6.0_smoke_2026-12-29.json` | 本机 SU2 v8.6.0 烟测/性能基准原始汇总（2D 4k–262k cells、3D 20k–138k hex、线程 1/2/4/8/12） |
 | `su2/generated/` | `su2 --generate-configs` 按需生成的 SU2 `.cfg` 模板（不提交网格，不伪造结果） |
-| `../../Tools/AeroReferenceData/generated/` | `generate` 产出的紧凑 CSV 与 `provenance.json` |
+| `../../Tools/AeroReferenceData/generated/` | `generate` 产出的紧凑 CSV 与 `provenance.json`（降阶解析表） |
+| `../../Tools/AeroReferenceData/cfd/` | Aero Lab / Aero Monitor 消费的离线 CFD 可视化数据集（`cylinder_m03.cfd.json`、`cylinder_m2.cfd.json`） |
 
 ## 两条数据层
 
@@ -28,6 +30,7 @@
    - 网格需按 `mesh` 字段用 gmsh/Pointwise 等生成同名的 `mesh_<case>.su2`（本仓库不携带大网格）。`--run` 会先检查 `.cfg` 引用的网格是否存在：缺失时列出所有缺失网格并返回退出码 4，不会逐个启动空跑、也不会伪造结果。
    - 本机已找到并验证 `D:\SU2_v8.6.0_win64-omp\bin\SU2_CFD.exe`（SU2 v8.6.0 Harrier，win64 OpenMP；无 MPI）。可执行文件发现顺序：`--su2-exe` → `SU2_CFD_EXE`/`SU2_CFD` → `SU2_HOME\bin\SU2_CFD(.exe)` → `PATH` → 本机 `C:/SU2*`/`D:/SU2*`/`E:/SU2*` 解压目录；`--threads N` 同时设置 `-t N` 与 `OMP_NUM_THREADS`。
    - 在 12 类生产网格生成前，可用 `smoke_cylinder2d.py` / `smoke_sphere3d.py` 做最小烟测与性能基准（只验证可运行性与资源开销，短迭代 CD/CL 不作为验证数据）。实测结果与 3D 网格预算见 [AERO_CFD_SU2_SMOKE_2026-12-29.md](../../Docs/Verification/AERO_CFD_SU2_SMOKE_2026-12-29.md)。
+   - **CFD 可视化数据层（2026-12-29 新增）**：`smoke_cylinder2d.py --write-paraview` 产出 `surface.vtk`/`vol_solution.vtk`（含 `Pressure_Coefficient`、`Mach` 等原始变量），`export_cfd_view.py --run-dir <dir> --out Tools\AeroReferenceData\cfd` 生成 `*.cfd.json`；Aero Lab 的 `CFD VIEW` 与 Aero Monitor 的 `CFD / SU2 离线参考` 视图读取这些文件（详见 [AERO_CFD_VIEW_2026-12-29.md](../../Docs/Verification/AERO_CFD_VIEW_2026-12-29.md)）。当前仅有 `cylinder_m03`（M0.3 快照）与 `cylinder_m2`（M2.0，8000 步）两个粗网格可视化参考算例，不是生产验证数据。
 
 ## 用法
 
@@ -46,9 +49,15 @@ python -X utf8 Tools\AeroCfd\aero_cfd_pipeline.py su2 --run --out "$env:TEMP\su2
 # 最小烟测/性能基准（自动生成网格+配置；--su2-exe 可省略以使用自动发现）
 python -X utf8 Tools\AeroCfd\smoke_cylinder2d.py --out "$env:TEMP\su2_cyl" --iter 100 --threads 8 --su2-exe "D:\SU2_v8.6.0_win64-omp\bin\SU2_CFD.exe"
 python -X utf8 Tools\AeroCfd\smoke_sphere3d.py --out "$env:TEMP\su2_sph" --iter 20 --threads 8 --n 24 --nrad 40 --su2-exe "D:\SU2_v8.6.0_win64-omp\bin\SU2_CFD.exe"
+
+# 生成可视化用 CFD 参考数据集（示例：M2 圆柱；产出后 Aero Lab / Aero Monitor 自动读取）
+python -X utf8 Tools\AeroCfd\smoke_cylinder2d.py --out "$env:TEMP\su2_vis_m2" `
+  --mach 2.0 --iter 8000 --threads 8 --cfl 2.0 --scheme AUSM --write-paraview --ncirc 128 --nrad 128
+python -X utf8 Tools\AeroCfd\export_cfd_view.py --run-dir "$env:TEMP\su2_vis_m2" `
+  --out Tools\AeroReferenceData\cfd --case cylinder_m2 --title "Cylinder M2.0" --notes "..."
 ```
 
-当前 `validate` 全部通过（20 行圆柱横流节点、7 个展弦比 VLM、5 份风洞参考文件行数/表头、12 个 SU2 算例）。降阶管线详细结果见 [AERO_CFD_PIPELINE_2026-12-29.md](../../Docs/Verification/AERO_CFD_PIPELINE_2026-12-29.md)；SU2 可运行性与性能实测见 [AERO_CFD_SU2_SMOKE_2026-12-29.md](../../Docs/Verification/AERO_CFD_SU2_SMOKE_2026-12-29.md)（2D 65k cells 8 线程约 47.6 ms/iter、峰值 292 MiB；3D 138k hex 8 线程边际约 138 ms/iter、峰值 919 MiB；本机 8 GB 空闲内存下建议 3D 网格 ≤0.5M cells，先用 2D/轴对称原形做网格收敛）。
+当前 `validate` 全部通过（20 行圆柱横流节点、7 个展弦比 VLM、5 份风洞参考文件行数/表头、12 个 SU2 算例、2 个 CFD 可视化数据集 schema/表面/场检查）。降阶管线详细结果见 [AERO_CFD_PIPELINE_2026-12-29.md](../../Docs/Verification/AERO_CFD_PIPELINE_2026-12-29.md)；SU2 可运行性与性能实测见 [AERO_CFD_SU2_SMOKE_2026-12-29.md](../../Docs/Verification/AERO_CFD_SU2_SMOKE_2026-12-29.md)；CFD 可视化数据与两个查看器见 [AERO_CFD_VIEW_2026-12-29.md](../../Docs/Verification/AERO_CFD_VIEW_2026-12-29.md)。
 
 ## 参考数据与许可
 

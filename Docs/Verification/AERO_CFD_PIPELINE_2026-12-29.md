@@ -38,14 +38,18 @@ python -X utf8 Tools\AeroCfd\aero_cfd_pipeline.py su2 --run --out "$env:TEMP\ope
 [PASS] reference cone_foredrag_tn_d3088_fig13.csv: 22 rows, column cd_10  (rows=22 col=True)
 [PASS] reference sphere_highre_0.3_6.csv: 32 rows, column mach  (rows=32 col=True)
 [PASS] SU2 case matrix has >= 8 canonical cases  (12)
+[PASS] CFD view datasets >= 2  (2)
+[PASS] CFD view datasets schema/surface/field  (cylinder_m03 M0.3 128pts; cylinder_m2 M2.0 128pts)
 VALIDATION PASSED
 ```
+
+> 2026-12-29 追加：`validate` 现在还检查 `Tools/AeroReferenceData/cfd/*.cfd.json`（Aero Lab / Aero Monitor 的离线 CFD 可视化数据），上述两条 `CFD view datasets` 即新增检查。两个数据集由 `export_cfd_view.py` 从真实 SU2 运行后处理得到，生成/验证与两个查看器接入详见 [AERO_CFD_VIEW_2026-12-29.md](AERO_CFD_VIEW_2026-12-29.md)。
 
 ## 4. SU2 配置矩阵
 
 - `Tools/AeroCfd/su2/cases.json` 定义 12 个规范原形/代表装配（含 Mach 列表、攻角、参考面积/长度、网格拓扑说明与边界 marker 名）：`cylinder_crossflow, flat_plate_normal, blunt_cone_d04, blunt_cone_d08, sphere, box, apollo_shield_only, apollo_cm_full, wing_agardb, tandem_cylinders, parallel_boosters, wing_body_interference`。
 - `su2 --generate-configs` 实际写出 **165** 个 `.cfg` 模板（RANS SST、Roe+MUSCL、3000 迭代，含 Reynolds/Sutherland/marker，引用 `mesh_<case>.su2`）；这些模板仅作外部网格/Fluent/SU2 准备的起点，未生成网格。
-- 2026-12-29 后续：本机找到 SU2 v8.6.0（`D:\SU2_v8.6.0_win64-omp\bin\SU2_CFD.exe`，OpenMP 无 MPI）。`su2 --run` 支持 `--su2-exe`/自动发现与 `--threads`，并在运行前检查缺失网格：对当前生成目录返回退出码 4，报告 165/165 个配置缺 12 个网格（不伪造结果）；对已备齐同名网格的目录实测可运行（5 步圆柱配置 `exit=0`）。最小烟测脚本 `smoke_cylinder2d.py` / `smoke_sphere3d.py` 可自动生成网格与配置并实测性能；实测资源开销、线程扩展与 3D 网格预算见 [AERO_CFD_SU2_SMOKE_2026-12-29.md](AERO_CFD_SU2_SMOKE_2026-12-29.md)。
+- 2026-12-29 后续：本机找到 SU2 v8.6.0（`D:\SU2_v8.6.0_win64-omp\bin\SU2_CFD.exe`，OpenMP 无 MPI）。`su2 --run` 支持 `--su2-exe`/自动发现与 `--threads`，并在运行前检查缺失网格：对当前生成目录返回退出码 4，报告 165/165 个配置缺 12 个网格（不伪造结果）；对已备齐同名网格的目录实测可运行（5 步圆柱配置 `exit=0`）。最小烟测脚本 `smoke_cylinder2d.py` / `smoke_sphere3d.py` 可自动生成网格与配置并实测性能；实测资源开销、线程扩展与 3D 网格预算见 [AERO_CFD_SU2_SMOKE_2026-12-29.md](AERO_CFD_SU2_SMOKE_2026-12-29.md)。CFD 可视化：`export_cfd_view.py` 从真实 SU2 圆柱算例生成 `Tools/AeroReferenceData/cfd/*.cfd.json`（M0.3 快照与 M2.0/CD≈1.47），Aero Lab `CFD VIEW` 与 Aero Monitor `CFD / SU2 离线参考` 视图已接入（`CosmFoundry.AeroLab.CfdReference`、`Rendered.AeroLab` 截图与 `AeroMonitor/Test.ps1` 验证），见 [AERO_CFD_VIEW_2026-12-29.md](AERO_CFD_VIEW_2026-12-29.md)。
 
 ## 5. 运行时联动
 

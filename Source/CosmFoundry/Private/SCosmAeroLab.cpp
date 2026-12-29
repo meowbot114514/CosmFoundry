@@ -1,4 +1,5 @@
 #include "CosmAeroLab.h"
+#include "CosmAeroCfd.h"
 #include "CosmAeroView.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmVabSubsystem.h"
@@ -23,6 +24,23 @@ static const FLinearColor Back(.006f,.014f,.027f), Panel(.013f,.032f,.056f), Gri
 static const FLinearColor Ink(.85f,.94f,1.f), Dim(.36f,.56f,.69f), Mint(.11f,.96f,.69f);
 static const FLinearColor Blue(.09f,.71f,1.f), Gold(1.f,.64f,.16f), Rose(1.f,.31f,.37f);
 constexpr int32 PageSize = 10;
+
+/** Blue -> cyan -> green -> yellow -> red/white heat scale used by the CFD reference view. */
+static FLinearColor CfdHeat(double T)
+{
+	T = FMath::Clamp(T, 0.0, 1.0);
+	static const FLinearColor Stops[] = {
+		FLinearColor(.018f,.035f,.16f), FLinearColor(.03f,.27f,.72f), FLinearColor(.02f,.72f,.86f),
+		FLinearColor(.16f,.86f,.52f), FLinearColor(.98f,.86f,.22f), FLinearColor(.98f,.36f,.13f),
+		FLinearColor(1.f,.96f,.88f)
+	};
+	const double Scaled = T * 6.0;
+	const int32 I = FMath::Min(5, FMath::FloorToInt(Scaled));
+	const float U = float(Scaled - I);
+	const FLinearColor& A = Stops[I];
+	const FLinearColor& B = Stops[I + 1];
+	return FLinearColor(A.R + (B.R - A.R) * U, A.G + (B.G - A.G) * U, A.B + (B.B - A.B) * U, 1.f);
+}
 
 class STunnel : public SCompoundWidget
 {
@@ -54,27 +72,31 @@ public:
 		for (const auto& Inst : Source->Parts) { LastStage = FMath::Max(LastStage, int32(Inst.Stage)); }
 		TSharedRef<SCanvas> Canvas = SNew(SCanvas).Visibility(EVisibility::SelfHitTestInvisible);
 		ChildSlot[Canvas];
-		auto Button = [&](int X,int Y,int W,TFunction<FString()> Label,TFunction<void()> Act, FName ButtonTag = NAME_None)
+		auto Button = [&](int X,int Y,int W,TFunction<FString()> Label,TFunction<void()> Act, FName ButtonTag = NAME_None,
+			TSharedPtr<SWidget>* Out = nullptr)
 		{
-			Canvas->AddSlot().Position(FVector2D(X,Y)).Size(FVector2D(W,30))
-			[SNew(SButton).Tag(ButtonTag).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			TSharedRef<SButton> Btn = SNew(SButton).Tag(ButtonTag).HAlign(HAlign_Center).VAlign(VAlign_Center)
 				.ButtonColorAndOpacity(FSlateColor(FLinearColor(.035f,.18f,.25f)))
 				.OnClicked_Lambda([Act](){ Act(); return FReply::Handled(); })
 				[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"),10))
-				.ColorAndOpacity(Ink).Text_Lambda([Label](){return FText::FromString(Label());})]];
+				.ColorAndOpacity(Ink).Text_Lambda([Label](){return FText::FromString(Label());})];
+			if (Out) { *Out = Btn; }
+			Canvas->AddSlot().Position(FVector2D(X,Y)).Size(FVector2D(W,30))[Btn];
 		};
-		Button(318,14,86,[this](){return FString(bSolid?TEXT("2D MAP"):TEXT("3D VIEW"));},
+		Button(300,14,82,[this](){return FString(bSolid?TEXT("2D MAP"):TEXT("3D VIEW"));},
 			[this](){ToggleView();},TEXT("LabView"));
-		Button(411,14,105,[this](){return FString(Pin->Label.IsEmpty()?TEXT("PIN RUN"):TEXT("UNPIN"));},
+		Button(388,14,86,[this](){return FString(bCfdMode?TEXT("EXIT CFD"):TEXT("CFD VIEW"));},
+			[this](){ToggleCfd();},TEXT("LabCfd"));
+		Button(480,14,96,[this](){return FString(Pin->Label.IsEmpty()?TEXT("PIN RUN"):TEXT("UNPIN"));},
 			[this](){Hold();},TEXT("LabHold"));
-		Button(523,14,114,[this](){return FString(bResponse?TEXT("SWEEPS"):TEXT("RELEASE 5s"));},
+		Button(582,14,108,[this](){return FString(bResponse?TEXT("SWEEPS"):TEXT("RELEASE 5s"));},
 			[this](){Release();},TEXT("LabRelease"));
-		Button(644,14,150,[this](){return FString(Reference.IsValid()
+		Button(696,14,134,[this](){return FString(Reference.IsValid()
 			? (bStandalone ? TEXT("STOCK CRAFT") : TEXT("VAB DESIGN")) : TEXT("TEST ADAPTERS"));},
 			[this](){ SwitchArticle(); },TEXT("LabAdapters"));
-		Button(802,14,90,[]{return FString(TEXT("RESET"));},[this](){Input = {}; BodyIndex = HomeIndex; bSpeed = false; Refresh();});
-		Button(900,14,122,[]{return FString(TEXT("EXPORT CSV"));},[this](){Export();},TEXT("LabExport"));
-		Button(1030,14,146,[this](){return FString(bStandalone ? TEXT("EXIT") : TEXT("BACK TO VAB"));},
+		Button(836,14,76,[]{return FString(TEXT("RESET"));},[this](){Input = {}; BodyIndex = HomeIndex; bSpeed = false; bCfdPinned = false; Refresh();});
+		Button(918,14,112,[]{return FString(TEXT("EXPORT CSV"));},[this](){Export();},TEXT("LabExport"));
+		Button(1036,14,140,[this](){return FString(bStandalone ? TEXT("EXIT") : TEXT("BACK TO VAB"));},
 			[this](){if (CloseAction) { CloseAction(); }},TEXT("LabClose"));
 		Button(36,104,212,[this](){return Bodies[BodyIndex].Name.ToString().Left(21) + TEXT("    >");},
 			[this](){BodyIndex = (BodyIndex+1)%Bodies.Num(); Refresh();});
@@ -116,8 +138,8 @@ public:
 			[this](){Input.Stage = (Input.Stage+1)%(LastStage+1); Refresh();});
 		Button(36,418,212,[this](){return FString(Input.bLimit ? TEXT("FLIGHT    /    12 g") : TEXT("RAW    /    NO CAP"));},
 			[this](){Input.bLimit = !Input.bLimit; Refresh();});
-		Button(1045,76,58,[]{return FString(TEXT("<"));},[this](){Page = FMath::Max(0,Page-1); Selected = INDEX_NONE; Invalidate(EInvalidateWidgetReason::Paint);});
-		Button(1110,76,58,[]{return FString(TEXT(">"));},[this](){if ((Page+1)*PageSize < Tunnel.Parts.Num()) { ++Page; Selected = INDEX_NONE; Invalidate(EInvalidateWidgetReason::Paint); }});
+		Button(1045,76,58,[]{return FString(TEXT("<"));},[this](){Page = FMath::Max(0,Page-1); Selected = INDEX_NONE; Invalidate(EInvalidateWidgetReason::Paint);},NAME_None,&PagePrevButton);
+		Button(1110,76,58,[]{return FString(TEXT(">"));},[this](){if ((Page+1)*PageSize < Tunnel.Parts.Num()) { ++Page; Selected = INDEX_NONE; Invalidate(EInvalidateWidgetReason::Paint); }},NAME_None,&PageNextButton);
 		Refresh();
 	}
 
@@ -150,6 +172,20 @@ public:
 		if (Event.GetEffectingButton() != EKeys::LeftMouseButton) { return FReply::Handled(); }
 		if (bDirty) { Refresh(); }
 		const FVector2D P = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+		if (bCfdMode)
+		{
+			if (P.X >= 755 && P.X < 1175 && P.Y >= 140 && P.Y < 420)
+			{
+				const int32 Row = FMath::FloorToInt((P.Y-140.)/28.);
+				if (CfdSets.IsValidIndex(Row))
+				{
+					CfdIndex = Row;
+					bCfdPinned = true;
+					Invalidate(EInvalidateWidgetReason::Paint);
+				}
+			}
+			return FReply::Handled();
+		}
 		if (bSolid && P.X>=285 && P.X<=725 && P.Y>=148 && P.Y<=368)
 		{
 			LastDrag=P;
@@ -224,15 +260,47 @@ private:
 		Frame = INDEX_NONE;
 		if (View && View->Ready()) { View->SetPose(FQuat::Identity); }
 	}
-	bool bSolid = false, bResponse = false;
+	bool bSolid = false, bResponse = false, bCfdMode = false, bCfdPinned = false, bCfdLoaded = false;
+	int32 CfdIndex = INDEX_NONE;
+	TArray<FCfdDataset> CfdSets;
+	TSharedPtr<SWidget> PagePrevButton, PageNextButton;
 	double Phase = 0.;
 	FVector2D LastDrag = FVector2D::ZeroVector;
 
 	UVesselDefinition& Article() const { return *(Reference.IsValid() ? Reference.Get() : Craft.Get()); }
 
+	void EnsureCfd()
+	{
+		if (bCfdLoaded) { return; }
+		bCfdLoaded = true;
+		CfdSets = LoadCfdDatasets();
+		if (!CfdSets.IsEmpty()) { CfdIndex = SelectCfdNearestMach(CfdSets, Input.Mach); }
+	}
+	void SelectCfdNearest()
+	{
+		if (!CfdSets.IsEmpty()) { CfdIndex = SelectCfdNearestMach(CfdSets, Input.Mach); }
+	}
+	void ToggleCfd()
+	{
+		if (bDirty) { Refresh(); }
+		if (!bCfdMode)
+		{
+			bCfdMode = true;
+			bSolid = false;
+			bCfdPinned = false;
+			EnsureCfd();
+			SelectCfdNearest();
+		}
+		else { bCfdMode = false; }
+		if (PagePrevButton.IsValid()) { PagePrevButton->SetVisibility(bCfdMode ? EVisibility::Collapsed : EVisibility::Visible); }
+		if (PageNextButton.IsValid()) { PageNextButton->SetVisibility(bCfdMode ? EVisibility::Collapsed : EVisibility::Visible); }
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
 	void ToggleView()
 	{
 		if (bDirty) { Refresh(); }
+		if (bCfdMode) { bCfdMode = false; bSolid = false; }
 		bSolid = !bSolid;
 		if (bSolid)
 		{
@@ -314,6 +382,11 @@ private:
 		Selected = INDEX_NONE;
 		bDirty = false;
 		Status.Reset();
+		if (bCfdMode)
+		{
+			EnsureCfd();
+			if (!bCfdPinned) { SelectCfdNearest(); }
+		}
 		Invalidate(EInvalidateWidgetReason::Paint);
 	}
 	void Export()
@@ -405,6 +478,26 @@ int32 STunnel::OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlat
 	Text(36,77,TEXT("01    FLOW CONDITIONS"),Blue);
 	const TCHAR* Labels[] = {TEXT("Altitude  km"),TEXT(""),bResponse?TEXT("Initial AoA"):TEXT("AoA  deg"),bResponse?TEXT("Initial slip"):TEXT("Slip  deg"),TEXT("Roll  deg"),TEXT("Fuel  %")};
 	for (int I=0;I<6;++I) Text(36,152+38*I,Labels[I],Ink);
+	const FCfdDataset* Cfd = bCfdMode && CfdSets.IsValidIndex(CfdIndex) ? &CfdSets[CfdIndex] : nullptr;
+	if (bCfdMode)
+	{
+		Text(290,77,TEXT("02    CFD REFERENCE    /    SU2 RANS SST"),Blue);
+		if (!Cfd)
+		{
+			Text(290,130,CfdSets.IsEmpty() ? TEXT("NO CFD DATASETS") : TEXT("NO DATASET SELECTED"),Rose,11);
+			Text(290,156,TEXT("Run Tools/AeroCfd/export_cfd_view.py to write *.cfd.json"),Dim,9);
+			Text(290,174,TEXT("Reference fields are canonical SU2 RANS results, not current vessel loads."),Dim,9);
+		}
+		else
+		{
+			Text(290,104,FString::Printf(TEXT("%s   /   M %.2f   /   AoA %.1f deg   /   Re %.3g"),
+				*Cfd->Title.Left(28),Cfd->Mach,Cfd->AlphaDeg,Cfd->Reynolds),Ink,9);
+			Text(290,124,FString::Printf(TEXT("%s   /   %d cells   /   %d iter   /   CD %.3f   /   Cp %.2f .. %.2f"),
+				*Cfd->Solver.Left(24),Cfd->MeshCells,Cfd->Iterations,Cfd->FinalCd,Cfd->CpMin,Cfd->CpMax),Dim,8);
+		}
+	}
+	else
+	{
 	Text(290,77,bSolid?TEXT("02    3D   /   DRAG"):TEXT("02    LOAD MAP"),Blue);
 	Text(431,78,TEXT("CM"),Gold,9);
 	Text(471,78,TEXT("CP*"),Blue,9);
@@ -425,7 +518,10 @@ int32 STunnel::OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlat
 		R.DragN*.001,R.LiftN*.001,(R.TorqueLocalNm | T.PitchAxis)*.001),Ink);
 	Text(292,424,bFlow ? FString::Printf(TEXT("Cd %.4f       Cl %+.4f       Cm %+.4f"),T.Coeff.Cd,T.Coeff.Cl,T.Coeff.Cm)
 		: FString(TEXT("No dynamic pressure   /   coefficients unavailable")),Mint,11);
+	}
 
+	if (!bCfdMode)
+	{
 	if (bSolid && View)
 	{
 		Out.PushClip(FSlateClippingZone(Geo.ToPaintGeometry(V(440,220),FSlateLayoutTransform(V(285,148)))));
@@ -589,6 +685,107 @@ int32 STunnel::OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlat
 		}
 	}
 	}
+	}
+	else if (Cfd)
+	{
+		// Offline SU2 CFD reference map: Mach heat map + contours + surface Cp ring.
+		const double XMin = Cfd->Field.XMin, XMax = Cfd->Field.XMax, YMin = Cfd->Field.YMin, YMax = Cfd->Field.YMax;
+		const double MX = 300., MY = 150., MW = 270., MH = 240.;
+		auto MapPt = [&](double XOverD, double YOverD)
+		{
+			return V(MX + (XOverD - XMin) / FMath::Max(1.e-9, XMax - XMin) * MW,
+				MY + (1.0 - (YOverD - YMin) / FMath::Max(1.e-9, YMax - YMin)) * MH);
+		};
+		Box(MX, MY, MW, MH, FLinearColor(.004f,.008f,.014f));
+		if (Cfd->Field.IsValid())
+		{
+			const int32 Nx = Cfd->Field.Nx, Ny = Cfd->Field.Ny;
+			const int32 RowStep = 1;
+			const double CellW = MW / double(Nx - 1);
+			const double CellH = MH / double(Ny - 1);
+			const double MMax = FMath::Max(.05, Cfd->FieldMachMax);
+			for (int32 J = 0; J < Ny - 1; J += RowStep)
+			{
+				const int32 J1 = FMath::Min(J + RowStep, Ny - 1);
+				int32 RunStart = -1, RunLevel = -1;
+				auto Flush = [&](int32 EndI)
+				{
+					if (RunStart >= 0 && EndI > RunStart)
+					{
+						Box(MX + RunStart * CellW, MY + MH - J1 * CellH,
+							(EndI - RunStart) * CellW + .6, (J1 - J) * CellH + .6,
+							CfdHeat((RunLevel + .5) / 36.0));
+					}
+					RunStart = -1;
+					RunLevel = -1;
+				};
+				for (int32 I = 0; I < Nx - 1; ++I)
+				{
+					const double M = Cfd->Field.Mach[J * Nx + I];
+					if (!FMath::IsFinite(M)) { Flush(I); continue; }
+					const int32 Level = FMath::Clamp(FMath::FloorToInt(M / MMax * 36.0), 0, 35);
+					if (RunStart < 0) { RunStart = I; RunLevel = Level; }
+					else if (Level != RunLevel) { Flush(I); RunStart = I; RunLevel = Level; }
+				}
+				Flush(Nx - 1);
+			}
+		}
+		for (const FCfdContour& C : Cfd->Contours)
+		{
+			const FLinearColor Color = C.bMajor ? Mint : FLinearColor(.88f,.95f,1.f,.40f);
+			const float Width = C.bMajor ? 2.2f : 1.f;
+			for (const TArray<V>& Poly : C.Polylines)
+			{
+				TArray<V> Screen;
+				Screen.Reserve(Poly.Num());
+				for (const V& Pt : Poly) { Screen.Add(MapPt(Pt.X, Pt.Y)); }
+				if (Screen.Num() >= 2) { Line(MoveTemp(Screen), Color, Width, 3); }
+			}
+		}
+		// Surface Cp ring (colored by Cp) and a thin cylinder outline.
+		const double CpSpan = FMath::Max(1.e-6, Cfd->CpMax - Cfd->CpMin);
+		for (int32 I = 0; I < Cfd->Surface.Num(); ++I)
+		{
+			const auto& A = Cfd->Surface[I];
+			const auto& B = Cfd->Surface[(I + 1) % Cfd->Surface.Num()];
+			const V PA = MapPt(A.XOverD, A.YOverD);
+			const V PB = MapPt(B.XOverD, B.YOverD);
+			if ((PA - PB).SizeSquared() > 400.0) { continue; }
+			Line({PA, PB}, CfdHeat((A.Cp - Cfd->CpMin) / CpSpan), 3.2f, 4);
+		}
+		Line({V(MX,MY),V(MX+MW,MY),V(MX+MW,MY+MH),V(MX,MY+MH),V(MX,MY)}, Dim, 1.f, 5);
+		Box(MX + 4, MY + 4, 78, 14, Panel);
+		Text(MX + 8, MY + 6, TEXT("MACH FIELD"), Ink, 8);
+		Box(MX + MW - 70, MY + MH - 18, 66, 14, Panel);
+		Text(MX + MW - 64, MY + MH - 16, TEXT("FLOW  ->"), Blue, 8);
+		// Legends for field Mach and surface Cp.
+		const double BarX = 582.;
+		Text(BarX, 150, TEXT("MACH FIELD"), Ink, 9);
+		for (int32 K = 0; K < 16; ++K)
+		{
+			Box(BarX, 166 + (15 - K) * 6, 16, 6.5, CfdHeat((K + .5) / 16.0));
+		}
+		Line({V(BarX,166),V(BarX+16,166),V(BarX+16,262),V(BarX,262),V(BarX,166)}, Dim, 1.f);
+		Text(BarX + 22, 164, FString::Printf(TEXT("%.2f"), Cfd->FieldMachMax), Ink, 8);
+		Text(BarX + 22, 250, TEXT("0.00"), Dim, 8);
+		Text(BarX, 270, FString::Printf(TEXT("range %.2f .. %.2f"), Cfd->FieldMachMin, Cfd->FieldMachMax), Dim, 7);
+		Text(BarX, 286, TEXT("SURFACE Cp"), Ink, 9);
+		for (int32 K = 0; K < 16; ++K)
+		{
+			Box(BarX, 304 + (15 - K) * 5, 16, 5.5, CfdHeat((K + .5) / 16.0));
+		}
+		Line({V(BarX,304),V(BarX+16,304),V(BarX+16,384),V(BarX,384),V(BarX,304)}, Dim, 1.f);
+		Text(BarX + 22, 302, FString::Printf(TEXT("%+.2f"), Cfd->CpMax), Ink, 8);
+		Text(BarX + 22, 372, FString::Printf(TEXT("%+.2f"), Cfd->CpMin), Dim, 8);
+		const FString Note = Cfd->Notes.IsEmpty() ? Cfd->Provenance : Cfd->Notes;
+		Text(290, 396, FString::Printf(TEXT("CASE %s  /  %s"), *Cfd->Case, *Cfd->Scheme.Left(42)), Ink, 8);
+		Text(290, 412, Note.Len() > 78 ? Note.Left(75) + TEXT("...") : Note, Gold, 8);
+		Text(290, 428, FString::Printf(TEXT("OFFLINE SU2 REFERENCE / %s / NOT CURRENT VESSEL"), bCfdPinned ? TEXT("PINNED") : TEXT("NEAREST MACH")), Dim, 8);
+		Text(290, 444, TEXT("Field = Mach contour map; thick ring = surface Cp. Click a dataset row to pin."), Dim, 8);
+	}
+
+	if (!bCfdMode)
+	{
 	Text(760,81,FString::Printf(TEXT("03    PART LOADS    /    %d - %d of %d"),T.Order.IsEmpty()?0:Page*PageSize+1,
 		FMath::Min((Page+1)*PageSize,T.Order.Num()),T.Order.Num()),Blue);
 	Text(760,118,TEXT("PART"),Dim,9);
@@ -610,18 +807,44 @@ int32 STunnel::OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlat
 		? FString::Printf(TEXT("#%d   %s    /    Stage %d"),T.Parts[Selected].DefinitionIndex+1,*T.Ids[Selected].ToString().Left(25),T.Parts[Selected].Stage+1)
 		: FString(TEXT("* CP = force-weighted location    /    click a part to isolate")),Dim,9);
 	Text(760,435,TEXT("Open = directional exposure    /    projected forces"),Dim,9);
+	}
+	else
+	{
+		Text(760,81,TEXT("03    CFD DATASETS"),Blue);
+		Text(760,118,TEXT("CASE"),Dim,9);
+		Text(930,118,TEXT("MACH"),Dim,9);
+		Text(990,118,TEXT("CELLS"),Dim,9);
+		Text(1056,118,TEXT("ITER"),Dim,9);
+		Text(1118,118,TEXT("CD"),Dim,9);
+		for (int32 J = 0; J < FMath::Min(PageSize, CfdSets.Num()); ++J)
+		{
+			const auto& D = CfdSets[J];
+			const int32 Y = 144 + J * 28;
+			if (J == CfdIndex) { Box(754, Y - 4, 418, 26, Grid); }
+			Text(760, Y, D.Case.Left(20), J == CfdIndex ? Gold : Ink, 9);
+			Text(930, Y, FString::Printf(TEXT("%.2f"), D.Mach), J == CfdIndex ? Gold : Dim, 9);
+			Text(990, Y, FString::Printf(TEXT("%d"), D.MeshCells), Dim, 9);
+			Text(1056, Y, FString::Printf(TEXT("%d"), D.Iterations), Dim, 9);
+			Text(1118, Y, FString::Printf(TEXT("%.3f"), D.FinalCd), Mint, 9);
+		}
+		Text(760, 418, Cfd ? FString::Printf(TEXT("Cp %+.2f .. %+.2f   field Mach %.2f .. %.2f"),
+			Cfd->CpMin, Cfd->CpMax, Cfd->FieldMachMin, Cfd->FieldMachMax) : FString(TEXT("No CFD dataset loaded")), Dim, 9);
+		Text(760, 435, Cfd ? FString::Printf(TEXT("Source %s  /  %s"), *FPaths::GetCleanFilename(Cfd->SourceFile), *Cfd->Solver.Left(18)) : FString(), Dim, 8);
+		Text(760, 452, Cfd ? (bCfdPinned ? FString(TEXT("Pinned dataset / click a row to switch / Mach auto-match paused"))
+			: FString::Printf(TEXT("Nearest Mach to %.2f / click a row to pin"), Input.Mach)) : FString(TEXT("Run Tools/AeroCfd/export_cfd_view.py")), Dim, 8);
+	}
 
-	auto Plot = [&](int X, const TCHAR* Label, const TArray<V>& Data, const TArray<V>& Prior, double Cursor, FLinearColor Tint)
+	auto Plot = [&](int X, const TCHAR* Label, const TArray<V>& Data, const TArray<V>& Prior, double Cursor, FLinearColor Tint, const TCHAR* Hint = nullptr)
 	{
 		Box(X,476,380,184,Panel);
 		Text(X+16,490,Label,Tint,11);
-		Text(X+238,492,bResponse ? (Trace.bStopped ? TEXT("STEP LIMIT") : TEXT("CLICK TIME   /   s")) : TEXT("CLICK TO SAMPLE"),Dim,8);
+		Text(X+238,492, Hint ? Hint : (bResponse ? (Trace.bStopped ? TEXT("STEP LIMIT") : TEXT("CLICK TIME   /   s")) : TEXT("CLICK TO SAMPLE")),Dim,8);
 		if (Data.Num()<2) { Text(X+115,562,TEXT("NO FLOW DATA"),Dim); return; }
 		double Lo=0., Hi=0.;
 		for (const V& P : Data) { Lo=FMath::Min(Lo,P.Y); Hi=FMath::Max(Hi,P.Y); }
 		for (const V& P : Prior) { Lo=FMath::Min(Lo,P.Y); Hi=FMath::Max(Hi,P.Y); }
 		if (Hi-Lo<1.e-7) { Lo=-.01; Hi=.01; }
-		const double Start=Data[0].X, End=bResponse?5.:Data.Last().X;
+		const double Start=Data[0].X, End=bCfdMode?Data.Last().X:(bResponse?5.:Data.Last().X);
 		auto Px=[&](double A){return X+76.+284.*(A-Start)/(End-Start);};
 		auto Py=[&](double A){return 526.+98.*(Hi-A)/(Hi-Lo);};
 		for (int I=0;I<=4;++I)
@@ -633,7 +856,7 @@ int32 STunnel::OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlat
 		Text(X+10,518,FString::Printf(TEXT("%.3g"),Hi),Dim,9);
 		Text(X+10,616,FString::Printf(TEXT("%.3g"),Lo),Dim,9);
 		Line({V(X+76,Py(0)),V(X+360,Py(0))},Dim);
-		if (bResponse && Frame!=INDEX_NONE) { Cursor=Trace.Alpha[Frame].X; }
+		if (!bCfdMode && bResponse && Frame!=INDEX_NONE) { Cursor=Trace.Alpha[Frame].X; }
 		if (Cursor>=Start && Cursor<=End) Line({V(Px(Cursor),526),V(Px(Cursor),624)},Gold,1.4f);
 		if (Prior.Num()>1)
 		{
@@ -645,7 +868,21 @@ int32 STunnel::OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlat
 		for (const V& P : Data) Curve.Emplace(Px(P.X),Py(P.Y));
 		Line(MoveTemp(Curve),Tint,2.f,2);
 	};
-	if (bResponse)
+	if (bCfdMode)
+	{
+		TArray<V> CpCurve, CutCurve, ConvCurve;
+		if (Cfd)
+		{
+			for (const auto& S : Cfd->Surface) { CpCurve.Emplace(S.ThetaDeg, S.Cp); }
+			CutCurve = Cfd->Cutline;
+			ConvCurve = Cfd->Convergence;
+		}
+		const TArray<V> Empty;
+		Plot(20,TEXT("SURFACE Cp / THETA deg"),CpCurve,Empty,-1.,Blue,TEXT("SU2 SURFACE"));
+		Plot(410,TEXT("MACH / X/D  CUT Y/D 0.75"),CutCurve,Empty,-1.,Mint,TEXT("HORIZONTAL CUT"));
+		Plot(800,TEXT("CD / ITERATION"),ConvCurve,Empty,-1.,Gold,TEXT("CONVERGENCE"));
+	}
+	else if (bResponse)
 	{
 		Plot(20,TEXT("AoA    /    deg"),Trace.Alpha,Pin->Response.Alpha,-1.,Blue);
 		Plot(410,TEXT("SLIP    /    deg"),Trace.Slip,Pin->Response.Slip,-1.,Mint);

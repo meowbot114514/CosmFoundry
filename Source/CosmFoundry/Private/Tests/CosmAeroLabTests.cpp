@@ -283,11 +283,26 @@ bool FCosmAeroLabView::RunTest(const FString&)
 		FScreenshotRequest::RequestScreenshot(Shot,true,false);
 		return true;
 	});
+	Scenario->AddStep(TEXT("Render CFD reference"),[this,Frames=0](ACosmPlayerController& PC) mutable
+	{
+		if (FScreenshotRequest::IsScreenshotRequested()) { return false; }
+		auto* Vab=PC.GetWorld()->GetSubsystem<UCosmVabSubsystem>();
+		if (Frames++ == 0)
+		{
+			TestTrue(TEXT("Open CFD reference"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabCfd")));
+			return false;
+		}
+		if (Frames < 6) { return false; }
+		const FString Shot=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/AeroLabCfd.png"));
+		FScreenshotRequest::RequestScreenshot(Shot,true,false);
+		return true;
+	});
 	Scenario->AddStep(TEXT("Return without editing"),[this,File,bPriorMessages](ACosmPlayerController& PC)
 	{
 		if (FScreenshotRequest::IsScreenshotRequested()) return false;
 		auto* Vab=PC.GetWorld()->GetSubsystem<UCosmVabSubsystem>();
 		TestTrue(TEXT("Screenshot saved"),IFileManager::Get().FileSize(*File)>0);
+		TestTrue(TEXT("CFD screenshot saved"),IFileManager::Get().FileSize(*(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/AeroLabCfd.png"))))>0);
 		TestTrue(TEXT("Lab stayed open"),Vab->IsAeroLabOpen());
 		TestTrue(TEXT("Return to VAB design"),ClickLabButton(*Vab->AeroLabWidget,TEXT("LabAdapters")));
 		Vab->CloseAeroLab();

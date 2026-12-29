@@ -15,6 +15,20 @@ namespace CosmFoundry
         static readonly Color Bg = C(0x0b111b), Card = C(0x131e2e), Line = C(0x243448), Ink = C(0xe5eff9), Muted = C(0x98b0c6),
             Mint = C(0x4be6c2), Blue = C(0x74bafa), Amber = C(0xffbd74), Pink = C(0xf68caa), Purple = C(0xc792ea),
             GridLine = C(0x1c2a3d), Btn = C(0x17273a), BtnHover = C(0x213a55);
+        static readonly int[] CfdStops = { 0x050929, 0x0845b8, 0x05b8db, 0x29db85, 0xfadb38, 0xfa5c21, 0xfff5e0 };
+
+        static Color CfdColor(double t)
+        {
+            if (double.IsNaN(t)) return C(0x05090f);
+            t = Math.Max(0.0, Math.Min(1.0, t));
+            double scaled = t * (CfdStops.Length - 1);
+            int idx = Math.Min(CfdStops.Length - 2, (int)Math.Floor(scaled));
+            double u = scaled - idx;
+            int a = CfdStops[idx], b = CfdStops[idx + 1];
+            int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+            int br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+            return Color.FromArgb((int)Math.Round(ar + (br - ar) * u), (int)Math.Round(ag + (bg - ag) * u), (int)Math.Round(ab + (bb - ab) * u));
+        }
 
         static readonly Dictionary<string, Font> fontCache = new Dictionary<string, Font>();
 
@@ -260,6 +274,7 @@ namespace CosmFoundry
             if (cursorIdx >= samples.Count) cursorIdx = Math.Max(0, samples.Count - 1);
             if (cursorIdx < 0) cursorIdx = 0;
             EnsureGeometry();
+            EnsureCfdSelection();
 
             PaintHeader(g, W);
             int kpiY = 54, kpiH = 80;
@@ -290,7 +305,7 @@ namespace CosmFoundry
                 PaintPartTable(g, new Rectangle(leftX, mainTop, tableW, mainH));
                 PaintSystems(g, new Rectangle(leftX + tableW + 8, mainTop, leftW - tableW - 8, mainH));
             }
-            else
+            else if (viewMode == 1)
             {
                 Array.Clear(polarTabRects, 0, 3);
                 Array.Clear(partSortRects, 0, partSortRects.Length);
@@ -298,6 +313,15 @@ namespace CosmFoundry
                 hits.Remove("flow3d");
                 PaintFlow2D(g, new Rectangle(leftX, mainTop, chartW, mainH));
                 PaintFlow3D(g, new Rectangle(leftX + chartW + 8, mainTop, chartW, mainH));
+            }
+            else
+            {
+                Array.Clear(polarTabRects, 0, 3);
+                Array.Clear(partSortRects, 0, partSortRects.Length);
+                PartRowHits.Clear();
+                hits.Remove("flow3d");
+                PaintCfdField(g, new Rectangle(leftX, mainTop, chartW, mainH));
+                PaintCfdSurface(g, new Rectangle(leftX + chartW + 8, mainTop, chartW, mainH));
             }
             if (viewMode == 1 || viewMode == 2)
             {
@@ -330,10 +354,10 @@ namespace CosmFoundry
 
         void PaintViewTabs(Graphics g, int W, int y)
         {
-            string[] labels = { "FLOW  /  2D \u00B7 3D \u6C14\u6D41\u6F14\u793A", "TELEMETRY  /  \u9065\u6D4B\u66F2\u7EBF", "PARTS  /  \u70ED \u00B7 \u7ED3\u6784 \u00B7 \u9010\u4EF6" };
-            int[] modes = { 1, 0, 2 };
+            string[] labels = { "FLOW  /  2D \u00B7 3D \u6C14\u6D41\u6F14\u793A", "TELEMETRY  /  \u9065\u6D4B\u66F2\u7EBF", "PARTS  /  \u70ED \u00B7 \u7ED3\u6784 \u00B7 \u9010\u4EF6", "CFD  /  SU2 \u79BB\u7EBF\u53C2\u8003" };
+            int[] modes = { 1, 0, 2, 3 };
             int x = 12;
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 4; i++)
             {
                 Size sz = Measure(g, labels[i], 11f, true);
                 Rectangle r = new Rectangle(x, y, sz.Width + 24, 24);
@@ -363,9 +387,32 @@ namespace CosmFoundry
                     x = r.Right + 4;
                 }
             }
+            else if (viewMode == 3)
+            {
+                x += 8;
+                string prevLabel = "\u25C0 CASE";
+                Size psz = Measure(g, prevLabel, 10f, true);
+                Rectangle prev = new Rectangle(x, y + 1, psz.Width + 16, 22);
+                hits["cfdprev"] = prev;
+                RoundRect(g, hoverKey == "cfdprev" ? BtnHover : Btn, Line, prev, 4);
+                Label(g, prevLabel, prev.X + 8, prev.Y + 4, psz.Width + 2, Muted, 10f, true);
+                x = prev.Right + 6;
+                string curCase = cfdIndex >= 0 && cfdIndex < cfdSets.Count ? cfdSets[cfdIndex].Case.ToUpperInvariant() : "NO CFD DATA";
+                Size csz = Measure(g, curCase, 10f, true);
+                Label(g, curCase, x, y + 6, csz.Width + 4, cfdSets.Count > 0 ? Amber : Muted, 10f, true);
+                x += csz.Width + 8;
+                string nextLabel = "CASE \u25B6";
+                Size nsz = Measure(g, nextLabel, 10f, true);
+                Rectangle next = new Rectangle(x, y + 1, nsz.Width + 16, 22);
+                hits["cfdnext"] = next;
+                RoundRect(g, hoverKey == "cfdnext" ? BtnHover : Btn, Line, next, 4);
+                Label(g, nextLabel, next.X + 8, next.Y + 4, nsz.Width + 2, Muted, 10f, true);
+                x = next.Right + 4;
+            }
             int hintRight = W - 12 - 348 - 10;
-            string hint = viewMode == 1 ? "TAB \u5207\u6362  \u00B7  3D \u62D6\u52A8\u65CB\u8F6C  \u00B7  \u6EDA\u8F6E\u4EC5 TELEMETRY/PARTS" : "TAB \u5207\u6362\u89C6\u56FE  \u00B7  PARTS \u89C6\u56FE\u53EF\u6EDA\u8F6E\u6EDA\u52A8\u9010\u4EF6\u8868";
-            if (hintRight - x > 120) LabelRight(g, hint, hintRight, y + 6, Muted, 10f);
+            string hint = viewMode == 1 ? "TAB \u5207\u6362  \u00B7  3D \u62D6\u52A8\u65CB\u8F6C  \u00B7  \u6EDA\u8F6E\u4EC5 TELEMETRY/PARTS"
+                : (viewMode == 3 ? "TAB \u5207\u6362  \u00B7  C \u5207\u7B97\u4F8B  \u00B7  \u70B9\u51FB\u7B97\u4F8B\u5361\u56FA\u5B9A" : "TAB \u5207\u6362\u89C6\u56FE  \u00B7  PARTS \u89C6\u56FE\u53EF\u6EDA\u8F6E\u6EDA\u52A8\u9010\u4EF6\u8868");
+            if (hintRight - x > TextWidth(g, hint, 10f, false) + 12) LabelRight(g, hint, hintRight, y + 6, Muted, 10f);
         }
 
         void DrawButton(Graphics g, string key, Rectangle r, string text, Color accent, bool active)
@@ -1375,6 +1422,270 @@ namespace CosmFoundry
             {
                 Label(g, "per-part arrays unavailable (legacy 35-column CSV)", x + 12, ly + 8, w - 24, Muted, 10f);
             }
+        }
+
+        // ---------------------------------------------------- CFD reference view
+
+        static double CfdSample(CfdDataset d, double x, double y)
+        {
+            if (d == null || d.Nx < 2 || d.Ny < 2) return double.NaN;
+            if (Math.Sqrt(x * x + y * y) <= d.BodyRadiusOverD) return double.NaN;
+            double fx = (x - d.XMin) / Math.Max(1e-9, d.XMax - d.XMin) * (d.Nx - 1);
+            double fy = (y - d.YMin) / Math.Max(1e-9, d.YMax - d.YMin) * (d.Ny - 1);
+            if (fx < 0 || fy < 0 || fx > d.Nx - 1 || fy > d.Ny - 1) return double.NaN;
+            int i0 = Math.Min(d.Nx - 2, (int)Math.Floor(fx));
+            int j0 = Math.Min(d.Ny - 2, (int)Math.Floor(fy));
+            double tx = fx - i0, ty = fy - j0;
+            double v00 = d.FieldMach[j0 * d.Nx + i0], v10 = d.FieldMach[j0 * d.Nx + i0 + 1];
+            double v01 = d.FieldMach[(j0 + 1) * d.Nx + i0], v11 = d.FieldMach[(j0 + 1) * d.Nx + i0 + 1];
+            if (double.IsNaN(v00) || double.IsNaN(v10) || double.IsNaN(v01) || double.IsNaN(v11)) return double.NaN;
+            return v00 * (1 - tx) * (1 - ty) + v10 * tx * (1 - ty) + v01 * (1 - tx) * ty + v11 * tx * ty;
+        }
+
+        Bitmap GetCfdBitmap(CfdDataset d, int mapW, int mapH)
+        {
+            if (d == null) return null;
+            int bw = Math.Min(240, Math.Max(100, mapW / 2));
+            int bh = Math.Max(40, (int)Math.Round(bw * (double)mapH / Math.Max(1, mapW)));
+            string key = d.Case + ":" + bw + "x" + bh;
+            Bitmap bmp;
+            if (cfdBitmapCache.TryGetValue(key, out bmp)) return bmp;
+            bmp = new Bitmap(bw, bh, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            double maxM = Math.Max(0.05, d.MachMax);
+            for (int py = 0; py < bh; py++)
+            {
+                double y = d.YMax - (py + 0.5) / bh * (d.YMax - d.YMin);
+                for (int px = 0; px < bw; px++)
+                {
+                    double x = d.XMin + (px + 0.5) / bw * (d.XMax - d.XMin);
+                    double m = CfdSample(d, x, y);
+                    bmp.SetPixel(px, py, double.IsNaN(m) ? C(0x05090f) : CfdColor(m / maxM));
+                }
+            }
+            cfdBitmapCache[key] = bmp;
+            return bmp;
+        }
+
+        static PointF CfdMapPoint(CfdDataset d, Rectangle map, double xOverD, double yOverD)
+        {
+            double fx = (xOverD - d.XMin) / Math.Max(1e-9, d.XMax - d.XMin);
+            double fy = (yOverD - d.YMin) / Math.Max(1e-9, d.YMax - d.YMin);
+            return new PointF((float)(map.X + fx * map.Width), (float)(map.Y + (1.0 - fy) * map.Height));
+        }
+
+        void PaintCfdField(Graphics g, Rectangle r)
+        {
+            Box(g, Card, r);
+            using (var p = new Pen(Line, 1f)) g.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1);
+            Label(g, "CFD REFERENCE  /  MACH FIELD", r.X + 14, r.Y + 10, r.Width - 180, Ink, 13f, true);
+            LabelRight(g, "OFFLINE SU2 RANS", r.Right - 14, r.Y + 12, Mint, 10f, true);
+            CfdDataset d = CurrentCfd();
+            if (d == null)
+            {
+                Label(g, cfdSets.Count == 0 ? "NO CFD DATASETS" : "NO CASE SELECTED", r.X + 16, r.Y + 80, r.Width - 32, Amber, 12f, true);
+                Label(g, "cfd dir: " + cfdDir, r.X + 16, r.Y + 108, r.Width - 32, Muted, 9.5f);
+                Label(g, "Run Tools/AeroCfd/export_cfd_view.py to produce *.cfd.json", r.X + 16, r.Y + 130, r.Width - 32, Muted, 9.5f);
+                return;
+            }
+            Label(g, d.Title + "  /  " + d.Solver, r.X + 14, r.Y + 32, r.Width - 28, Muted, 10f);
+            int padX = 20;
+            int mapW = r.Width - padX * 2;
+            int mapH = (int)Math.Round(mapW * (d.YMax - d.YMin) / Math.Max(1e-9, d.XMax - d.XMin));
+            int maxH = r.Height - 56 - 190;
+            if (mapH > maxH && maxH > 100)
+            {
+                mapH = maxH;
+                mapW = (int)Math.Round(mapH * (d.XMax - d.XMin) / Math.Max(1e-9, d.YMax - d.YMin));
+            }
+            int mapX = r.X + (r.Width - mapW) / 2;
+            int mapY = r.Y + 56;
+            Rectangle map = new Rectangle(mapX, mapY, mapW, mapH);
+            Box(g, C(0x05090f), map);
+            Bitmap bmp = GetCfdBitmap(d, mapW, mapH);
+            if (bmp != null)
+            {
+                InterpolationMode oldInterp = g.InterpolationMode;
+                System.Drawing.Drawing2D.PixelOffsetMode oldPixel = g.PixelOffsetMode;
+                g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                g.DrawImage(bmp, map);
+                g.InterpolationMode = oldInterp;
+                g.PixelOffsetMode = oldPixel;
+            }
+            GraphicsState state = g.Save();
+            g.SetClip(map);
+            foreach (CfdContour c in d.Contours)
+            {
+                Color col = c.Major ? Mint : Color.FromArgb(112, 226, 240, 255);
+                using (var pen = new Pen(col, c.Major ? 2.1f : 1.0f))
+                {
+                    foreach (double[] poly in c.Polylines)
+                    {
+                        int n = poly.Length / 2;
+                        if (n < 2) continue;
+                        PointF[] pts = new PointF[n];
+                        for (int i = 0; i < n; i++) pts[i] = CfdMapPoint(d, map, poly[2 * i], poly[2 * i + 1]);
+                        g.DrawLines(pen, pts);
+                    }
+                }
+            }
+            PointF center = CfdMapPoint(d, map, 0.0, 0.0);
+            double rad = d.BodyRadiusOverD / Math.Max(1e-9, d.XMax - d.XMin) * map.Width;
+            using (var bodyBrush = new SolidBrush(C(0x05090f)))
+                g.FillEllipse(bodyBrush, (float)(center.X - rad), (float)(center.Y - rad), (float)(2 * rad), (float)(2 * rad));
+            double cpSpan = Math.Max(1e-6, d.CpMax - d.CpMin);
+            for (int i = 0; i < d.Surface.Count; i++)
+            {
+                CfdSurfacePoint a = d.Surface[i], b = d.Surface[(i + 1) % d.Surface.Count];
+                PointF pa = CfdMapPoint(d, map, a.XOverD, a.YOverD);
+                PointF pb = CfdMapPoint(d, map, b.XOverD, b.YOverD);
+                double ddx = pa.X - pb.X, ddy = pa.Y - pb.Y;
+                if (ddx * ddx + ddy * ddy > 400.0) continue;
+                using (var pen = new Pen(CfdColor((a.Cp - d.CpMin) / cpSpan), 3.4f))
+                {
+                    pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+                    g.DrawLine(pen, pa, pb);
+                }
+            }
+            g.Restore(state);
+            using (var p = new Pen(Line, 1.2f)) g.DrawRectangle(p, map.X, map.Y, map.Width - 1, map.Height - 1);
+            Box(g, Color.FromArgb(230, Card), map.X + 6, map.Y + 6, 86, 18);
+            Label(g, "MACH FIELD", map.X + 11, map.Y + 9, 80, Ink, 9f, true);
+            Box(g, Color.FromArgb(230, Card), map.Right - 74, map.Bottom - 24, 68, 18);
+            Label(g, "FLOW  \u2192", map.Right - 68, map.Bottom - 21, 62, Blue, 9f, true);
+
+            // Legends under the map: Mach field bar and surface Cp ring bar.
+            int barY = map.Bottom + 22;
+            Label(g, "MACH FIELD", map.X, barY - 16, 140, Muted, 9f, true);
+            for (int k = 0; k < 24; k++) Box(g, CfdColor((k + 0.5) / 24.0), map.X + k * 9, barY, 10, 10);
+            using (var p = new Pen(Line, 1f)) g.DrawRectangle(p, map.X, barY, 216, 10);
+            Label(g, "0.00", map.X, barY + 12, 50, Muted, 9f);
+            LabelRight(g, d.MachMax.ToString("0.00", Inv), map.X + 216, barY + 12, Ink, 9f, true);
+            int cpBarX = map.X + 250;
+            Label(g, "SURFACE Cp (RING)", cpBarX, barY - 16, 170, Muted, 9f, true);
+            for (int k = 0; k < 20; k++) Box(g, CfdColor((k + 0.5) / 20.0), cpBarX + k * 6, barY, 7, 10);
+            using (var p = new Pen(Line, 1f)) g.DrawRectangle(p, cpBarX, barY, 120, 10);
+            Label(g, d.CpMin.ToString("+0.00;-0.00;0.00", Inv), cpBarX, barY + 12, 60, Muted, 9f);
+            LabelRight(g, d.CpMax.ToString("+0.00;-0.00;0.00", Inv), cpBarX + 120, barY + 12, Ink, 9f, true);
+
+            int y = barY + 36;
+            Label(g, "CASE " + d.Case + "  /  M " + d.Mach.ToString("0.00", Inv) + "  /  AoA " + d.AlphaDeg.ToString("0.0", Inv)
+                + " deg  /  Re " + d.Reynolds.ToString("0.00E+00", Inv) + "  /  " + d.MeshCells + " cells  /  " + d.Iterations + " iter",
+                r.X + 14, y, r.Width - 28, Ink, 9.5f, true);
+            y += 19;
+            Label(g, "CD " + d.FinalCd.ToString("0.000", Inv) + "  /  Cl " + d.FinalCl.ToString("+0.0000;-0.0000;0.0000", Inv)
+                + "  /  Cp " + d.CpMin.ToString("+0.00;-0.00;0.00", Inv) + " .. " + d.CpMax.ToString("+0.00;-0.00;0.00", Inv)
+                + "  /  " + d.Scheme, r.X + 14, y, r.Width - 28, Mint, 9.5f);
+            y += 20;
+            if (!string.IsNullOrEmpty(d.Notes))
+            {
+                TextRenderer.DrawText(g, d.Notes, F(9f, false), new Rectangle(r.X + 14, y, r.Width - 28, 42), Amber,
+                        TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                y += 46;
+            }
+            Label(g, "OFFLINE SU2 REFERENCE  /  " + (cfdPinned ? "PINNED" : "NEAREST MACH") + "  /  NOT CURRENT VESSEL",
+                r.X + 14, r.Bottom - 26, r.Width - 28, Amber, 9f, true);
+        }
+
+        void DrawCfdLineChart(Graphics g, Rectangle r, string title, double[] xs, double[] ys, Color tint, string kind)
+        {
+            Box(g, C(0x0f1928), r);
+            using (var p = new Pen(Line, 1f)) g.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1);
+            Label(g, title, r.X + 9, r.Y + 5, r.Width - 18, tint, 10f, true);
+            if (xs == null || ys == null || xs.Length < 2 || ys.Length < 2)
+            {
+                Label(g, "no data", r.X + 12, r.Y + 30, r.Width - 24, Muted, 9.5f);
+                return;
+            }
+            Rectangle plot = new Rectangle(r.X + 48, r.Y + 26, r.Width - 62, r.Height - 48);
+            double x0 = xs[0], x1 = xs[xs.Length - 1];
+            if (x1 <= x0) x1 = x0 + 1.0;
+            double lo = 0.0, hi = 0.0;
+            int n = Math.Min(xs.Length, ys.Length);
+            for (int i = 0; i < n; i++)
+            {
+                if (double.IsNaN(ys[i])) continue;
+                lo = Math.Min(lo, ys[i]);
+                hi = Math.Max(hi, ys[i]);
+            }
+            if (hi - lo < 1e-7) { lo -= 0.01; hi += 0.01; }
+            using (var gridPen = new Pen(GridLine, 1f))
+            {
+                for (int k = 0; k <= 4; k++)
+                {
+                    int gy = plot.Y + plot.Height * k / 4;
+                    g.DrawLine(gridPen, plot.X, gy, plot.Right, gy);
+                    int gx = plot.X + plot.Width * k / 4;
+                    g.DrawLine(gridPen, gx, plot.Y, gx, plot.Bottom);
+                }
+            }
+            using (var axisPen = new Pen(Line, 1f)) g.DrawRectangle(axisPen, plot.X, plot.Y, plot.Width, plot.Height);
+            for (int k = 0; k <= 4; k++)
+            {
+                double xv = x0 + (x1 - x0) * k / 4.0;
+                string xsLabel = Math.Abs(xv) >= 1000 ? xv.ToString("0", Inv) : xv.ToString("0.##", Inv);
+                int lx = plot.X + plot.Width * k / 4;
+                LabelRight(g, xsLabel, lx + 18, plot.Bottom + 4, Muted, 8.5f);
+                double yv = lo + (hi - lo) * (4 - k) / 4.0;
+                string ysLabel = Math.Abs(yv) >= 100 ? yv.ToString("0", Inv) : yv.ToString("0.##", Inv);
+                LabelRight(g, ysLabel, plot.X - 4, plot.Y + plot.Height * k / 4 - 6, Muted, 8.5f);
+            }
+            if (lo < 0 && hi > 0)
+            {
+                int zy = plot.Y + (int)Math.Round(plot.Height * hi / (hi - lo));
+                using (var zeroPen = new Pen(Color.FromArgb(150, Muted), 1f)) g.DrawLine(zeroPen, plot.X, zy, plot.Right, zy);
+            }
+            PointF[] pts = new PointF[n];
+            for (int i = 0; i < n; i++)
+            {
+                double xv = xs[i], yv = double.IsNaN(ys[i]) ? 0.0 : ys[i];
+                pts[i] = new PointF((float)(plot.X + (xv - x0) / (x1 - x0) * plot.Width),
+                    (float)(plot.Y + (hi - yv) / (hi - lo) * plot.Height));
+            }
+            using (var pen = new Pen(tint, 2f))
+            {
+                pen.LineJoin = LineJoin.Round;
+                g.DrawLines(pen, pts);
+            }
+        }
+
+        void PaintCfdSurface(Graphics g, Rectangle r)
+        {
+            Box(g, Card, r);
+            using (var p = new Pen(Line, 1f)) g.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1);
+            Label(g, "SURFACE Cp  /  CASE DATA", r.X + 14, r.Y + 10, r.Width - 150, Ink, 13f, true);
+            LabelRight(g, "NOT LIVE VESSEL", r.Right - 14, r.Y + 12, Amber, 10f, true);
+            CfdDataset d = CurrentCfd();
+            if (d == null)
+            {
+                Label(g, "No CFD dataset loaded", r.X + 14, r.Y + 70, r.Width - 28, Muted, 10f);
+                return;
+            }
+            int cx = r.X + 14, cy = r.Y + 34;
+            for (int i = 0; i < cfdSets.Count && cx < r.Right - 80; i++)
+            {
+                string cl = cfdSets[i].Case + "  M" + cfdSets[i].Mach.ToString("0.00", Inv);
+                Size sz = Measure(g, cl, 9.5f, true);
+                Rectangle chip = new Rectangle(cx, cy, sz.Width + 18, 22);
+                hits["cfdcase" + i] = chip;
+                bool active = i == cfdIndex;
+                RoundRect(g, active ? Color.FromArgb(45, Blue) : Btn, active ? Color.FromArgb(150, Blue) : Line, chip, 4);
+                Label(g, cl, chip.X + 9, chip.Y + 4, sz.Width + 2, active ? Blue : Muted, 9.5f, true);
+                cx = chip.Right + 6;
+            }
+            List<double> theta = new List<double>(), cp = new List<double>();
+            foreach (CfdSurfacePoint s in d.Surface) { theta.Add(s.ThetaDeg); cp.Add(s.Cp); }
+            int top = r.Y + 66;
+            int totalH = r.Bottom - 10 - top;
+            int h1 = Math.Max(120, (int)(totalH * 0.38));
+            int h2 = Math.Max(90, (int)(totalH * 0.28));
+            int h3 = Math.Max(80, totalH - h1 - h2 - 12);
+            DrawCfdLineChart(g, new Rectangle(r.X + 14, top, r.Width - 28, h1), "SURFACE Cp / THETA deg",
+                theta.ToArray(), cp.ToArray(), Blue, "cp");
+            DrawCfdLineChart(g, new Rectangle(r.X + 14, top + h1 + 6, r.Width - 28, h2), "MACH / X/D  (CUT Y/D 0.75)",
+                d.CutX, d.CutMach, Mint, "mach");
+            DrawCfdLineChart(g, new Rectangle(r.X + 14, top + h1 + h2 + 12, r.Width - 28, h3), "CD / ITERATION",
+                d.ConvIter, d.ConvCd, Amber, "cd");
         }
 
         void PaintPartTable(Graphics g, Rectangle r)

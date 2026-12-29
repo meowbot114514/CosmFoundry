@@ -364,6 +364,24 @@ def validate(out_dir: Path) -> bool:
     else:
         check("SU2 case matrix exists", False, str(matrix))
 
+    # Compact CFD visualization datasets consumed by Aero Lab / Aero Monitor.
+    cfd_files = sorted((REF_DATA / "cfd").glob("*.cfd.json"))
+    check("CFD view datasets >= 2", len(cfd_files) >= 2, str(len(cfd_files)))
+    cfd_ok = bool(cfd_files)
+    details = []
+    for p in cfd_files:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        field = d.get("field", {})
+        ok_ds = (d.get("format") == "cosmfoundry.cfd.view.v1"
+                 and len(d.get("surface", [])) >= 64
+                 and len(d.get("contours", [])) >= 3
+                 and field.get("nx", 0) * field.get("ny", 0) == len(field.get("mach", []))
+                 and len(field.get("cp", [])) == len(field.get("mach", []))
+                 and "mach" in d and "final_cd" in d)
+        cfd_ok = cfd_ok and ok_ds
+        details.append(f"{d.get('case')} M{d.get('mach')} {len(d.get('surface', []))}pts")
+    check("CFD view datasets schema/surface/field", cfd_ok, "; ".join(details))
+
     print("VALIDATION", "PASSED" if ok else "FAILED")
     return ok
 

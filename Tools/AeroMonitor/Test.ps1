@@ -287,4 +287,25 @@ $pngPC = Join-Path $dirX 'parts_click_row.png'
 $j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --size 1360x900 --cursor 0.1 --click 100,245 --snapshot `"$pngPC`" --timeout 10" (Join-Path $dirX 'parts_click_row.json') $pngPC
 if ($j.selected_part.part_id -ne 'fin_basic' -or !(Near $j.selected_part.moment_y_nm -6250) -or $null -ne $j.hover) { throw "PARTS row click probe mismatch" }
 
-Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery, replay, flow 2D/3D geometry, thermal/structure layer, attitude/force vectors, per-part loads, telemetry link, chart hover/click probes, alarm trace and legacy compatibility passed. $root"
+# 8. Offline SU2 CFD reference view: heatmap/surface charts, nearest-Mach selection, pinned case.
+$cfdDir = (Resolve-Path (Join-Path $PSScriptRoot "..\..\Tools\AeroReferenceData\cfd")).Path
+$dirC = Join-Path $root 'cfd'
+New-Item -ItemType Directory -Path $dirC | Out-Null
+$pngC1 = Join-Path $dirC 'cfd_m2.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view cfd --cfd-dir `"$cfdDir`" --cfd-case cylinder_m2 --cursor 40 --snapshot `"$pngC1`" --timeout 15" (Join-Path $dirC 'cfd_m2.json') $pngC1
+if ($j.view -ne 'cfd' -or $null -eq $j.cfd) { throw "CFD view snapshot missing cfd block" }
+if ($j.cfd.case -ne 'cylinder_m2' -or !(Near $j.cfd.mach 2.0) -or $j.cfd.pinned -ne $true -or $j.cfd.loaded -ne 2) { throw "CFD pinned case mismatch: $($j.cfd | ConvertTo-Json -Compress)" }
+if (!(Near $j.cfd.cd 1.471882) -or $j.cfd.surface_points -ne 128 -or $j.cfd.field_nx -ne 73 -or $j.cfd.field_ny -ne 65 -or $j.cfd.contours -lt 3) { throw "CFD M2 dataset metadata mismatch" }
+if ($j.cfd.cp_max -lt 1.0 -or $j.cfd.cp_min -gt 0.0 -or $j.cfd.field_mach_max -lt 2.0 -or $j.cfd.mesh_cells -ne 16384 -or $j.cfd.iterations -ne 8000) { throw "CFD M2 field ranges mismatch" }
+if ((Get-Item $pngC1).Length -lt 20000) { throw "CFD field snapshot looks empty" }
+$pngC2 = Join-Path $dirC 'cfd_m03_nearest.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view cfd --cfd-dir `"$cfdDir`" --cursor 0 --snapshot `"$pngC2`" --timeout 15" (Join-Path $dirC 'cfd_m03_nearest.json') $pngC2
+if ($j.cfd.case -ne 'cylinder_m03' -or $j.cfd.pinned -ne $false -or !(Near $j.cfd.mach 0.3) -or $j.cfd.cp_min -gt -0.5) { throw "CFD nearest-Mach (M0.3) mismatch: $($j.cfd | ConvertTo-Json -Compress)" }
+$pngC3 = Join-Path $dirC 'cfd_m2_nearest.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view cfd --cfd-dir `"$cfdDir`" --cursor 80 --snapshot `"$pngC3`" --timeout 15" (Join-Path $dirC 'cfd_m2_nearest.json') $pngC3
+if ($j.cfd.case -ne 'cylinder_m2' -or $j.cfd.pinned -ne $false) { throw "CFD nearest-Mach (M2.1) mismatch: $($j.cfd | ConvertTo-Json -Compress)" }
+$pngC4 = Join-Path $dirC 'cfd_click_chip.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view cfd --cfd-dir `"$cfdDir`" --cursor 80 --click 566,211 --snapshot `"$pngC4`" --timeout 15" (Join-Path $dirC 'cfd_click_chip.json') $pngC4
+if ($j.cfd.case -ne 'cylinder_m03' -or $j.cfd.pinned -ne $true) { throw "CFD case-chip click mismatch: $($j.cfd | ConvertTo-Json -Compress)" }
+
+Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery, replay, flow 2D/3D geometry, thermal/structure layer, attitude/force vectors, per-part loads, telemetry link, chart hover/click probes, alarm trace, offline CFD reference view and legacy compatibility passed. $root"

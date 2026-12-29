@@ -72,7 +72,14 @@ def write_cylinder_mesh(path: Path, radius=0.5, rfar=15.0, ncirc=64, nrad=64, fi
 
 
 def write_config(path: Path, mesh_name: str, mach: float, alpha: float, iters: int,
-                 reynolds: float, ref_length: float, cfl: float, screen_every: int = 10):
+                 reynolds: float, ref_length: float, cfl: float, scheme: str = "ROE",
+                 paraview: bool = False, screen_every: int = 10):
+    outputs = "RESTART, SURFACE_CSV, PARAVIEW_ASCII" if paraview else "RESTART, SURFACE_CSV"
+    extra = ""
+    if paraview:
+        extra = ("VOLUME_OUTPUT= ( COORDINATES, SOLUTION, PRIMITIVE )\n"
+                 "WRT_RESTART_OVERWRITE= YES\n"
+                 "WRT_SURFACE_OVERWRITE= YES\n")
     cfg = f"""% SU2 v8.x smoke/benchmark: 2D planar cylinder, compressible RANS SST
 SOLVER= RANS
 KIND_TURB_MODEL= SST
@@ -100,7 +107,7 @@ NUM_METHOD_GRAD= GREEN_GAUSS
 CFL_NUMBER= {cfl:g}
 CFL_ADAPT= NO
 ITER= {iters}
-CONV_NUM_METHOD_FLOW= ROE
+CONV_NUM_METHOD_FLOW= {scheme}
 MUSCL_FLOW= YES
 SLOPE_LIMITER_FLOW= VENKATAKRISHNAN
 TIME_DISCRE_FLOW= EULER_IMPLICIT
@@ -112,7 +119,7 @@ LINEAR_SOLVER_ITER= 10
 
 MESH_FORMAT= SU2
 MESH_FILENAME= {mesh_name}
-OUTPUT_FILES= ( RESTART, SURFACE_CSV )
+{extra}OUTPUT_FILES= ( {outputs} )
 SCREEN_OUTPUT= ( INNER_ITER, RMS_DENSITY, RMS_MOMENTUM-X, RMS_MOMENTUM-Y, RMS_ENERGY, DRAG, LIFT )
 SCREEN_WRT_FREQ_INNER= {screen_every}
 HISTORY_OUTPUT= ( ITER, RMS_RES, AERO_COEFF )
@@ -127,6 +134,9 @@ def main(argv=None) -> int:
     ap.add_argument("--alpha", type=float, default=0.0)
     ap.add_argument("--iter", type=int, default=100)
     ap.add_argument("--cfl", type=float, default=5.0)
+    ap.add_argument("--scheme", default="ROE", choices=["ROE", "AUSM", "SLAU2"])
+    ap.add_argument("--write-paraview", action="store_true",
+                    help="also write PARAVIEW_ASCII volume/surface files with primitive fields")
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--ncirc", type=int, default=64)
     ap.add_argument("--nrad", type=int, default=64)
@@ -148,7 +158,8 @@ def main(argv=None) -> int:
                                ncirc=args.ncirc, nrad=args.nrad, first_cell=args.first_cell)
     diameter = 2.0 * args.radius
     reynolds = args.reynolds if args.reynolds else freestream_reynolds(args.mach, ref_length_m=diameter)
-    write_config(cfg_path, mesh_path.name, args.mach, args.alpha, args.iter, reynolds, diameter, args.cfl)
+    write_config(cfg_path, mesh_path.name, args.mach, args.alpha, args.iter, reynolds, diameter, args.cfl,
+                 scheme=args.scheme, paraview=args.write_paraview)
     print(f"mesh: {meta['points']} points, {meta['quads']} quads, first cell {meta['first_cell_m']:.6g} m, "
           f"stretch={meta['stretch']:.3f} -> {mesh_path}")
     print(f"config -> {cfg_path} (Re={reynolds:.4g}, Mach={args.mach:g})")

@@ -315,7 +315,7 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 **Phase 4：离线管线（当前环境可执行层）**
 
 - `Tools/AeroCfd/aero_cfd_pipeline.py`：`generate` 写入 `Tools/AeroReferenceData/generated/`（圆柱牛顿横流 20 行、法向平板 20 行、VLM 7 个展弦比 AR 1–6，VLM 对 Helmbold 偏差 ≤5.36%，附 Prandtl 对比）；`validate` 全部通过（含 5 份风洞参考行数/表头核对）；`su2 --generate-configs` 按 12 类规范算例生成 165 个 `.cfg` 模板。
-- 本机已找到 SU2 v8.6.0（`D:\SU2_v8.6.0_win64-omp`，OpenMP 无 MPI）并用自生成 2D 圆柱/3D 球体粗网格完成最小烟测与性能基准（不是生产验证数据）：`su2 --run` 在缺网格时返回退出码 4 并列出缺失网格，`--su2-exe`/`--threads` 可用；3D 138k hex 8 线程约 138 ms/iter 边际、峰值 919 MiB，2D 65k quad 8 线程 100 步 4.76 s、峰值 292 MiB。3D 网格预算、超声速高 CFL 发散观察与后续 12 类生产网格/收敛/风洞对照、C++ 侧控制面/稀薄流/多方向波瓣留待 Phase 3，见 `Docs/Verification/AERO_CFD_SU2_SMOKE_2026-12-29.md`。
+- 本机已找到 SU2 v8.6.0（`D:\SU2_v8.6.0_win64-omp`，OpenMP 无 MPI）并用自生成 2D 圆柱/3D 球体粗网格完成最小烟测与性能基准（不是生产验证数据）：`su2 --run` 在缺网格时返回退出码 4 并列出缺失网格，`--su2-exe`/`--threads` 可用；3D 138k hex 8 线程约 138 ms/iter 边际、峰值 919 MiB，2D 65k quad 8 线程 100 步 4.76 s、峰值 292 MiB。3D 网格预算、超声速高 CFL 发散观察与后续 12 类生产网格/收敛/风洞对照、C++ 侧控制面/稀薄流/多方向波瓣留待 Phase 3，见 `Docs/Verification/AERO_CFD_SU2_SMOKE_2026-12-29.md`。离线 CFD 可视化数据（`Tools/AeroReferenceData/cfd/*.cfd.json`，M0.3/M2.0 圆柱 RANS）与 Aero Lab `CFD VIEW`、Aero Monitor `CFD / SU2 离线参考` 视图已接入（`Docs/Verification/AERO_CFD_VIEW_2026-12-29.md`），仍属粗网格参考展示，不是收敛/风洞验证结果。
 
 ## 5. 自动化测试与复测
 

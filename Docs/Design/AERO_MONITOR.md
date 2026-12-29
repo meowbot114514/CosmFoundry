@@ -2,11 +2,12 @@
 
 Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**游戏外独立监测程序**：独立 WinForms 窗口（.NET Framework 4.x，`Saved/Tools/CosmAeroMonitor.exe`），由 `Tools/AeroMonitor/Start.cmd` 构建并启动。它不启动 Unreal、不是游戏进程、不与游戏建立端口或内存通信，只以只读方式跟随 `UCosmFlightAeroRecorder` 写出的实时飞行气动 CSV、几何旁文件，以及可选的 `Saved/Telemetry/Flights/` 遥测日志，因此可与游戏并排、放在副屏或事后离线回放。
 
-窗口包含三个可切换视图（顶栏页签、`Tab` 循环、`1`/`2`/`3` 直选）：
+窗口包含四个可切换视图（顶栏页签、`Tab` 循环、`1`/`2`/`3`/`4` 直选）：
 
 - **FLOW / 2D · 3D 气流演示**（默认）：左半 2D 侧视气流、右半可拖动旋转的 3D 火箭气流；支持 `TEMP HEAT` / `LOAD HEAT` 着色切换；显示实时 `CP−COM` 稳定间隔，可点选部件查看详情卡。
 - **TELEMETRY / 遥测曲线**：Mach、动压 q、AoA/侧滑、极线四个曲线图；联动遥测事件以虚线/菱形标在时间曲线上，时间轴显示制导阶段色带；图内悬停显示样本十字线与读数浮框，点击曲线可跳到对应时刻。
 - **PARTS / 热 · 结构 · 逐件**：逐件载荷/蒙皮+热芯温度/烧蚀/质量/力矩表（可按 LOAD/TEMP/MOMENT/ORDER 排序），以及热、结构、姿态/轨道、质量/燃料、联动遥测和事件面板；行 hover/点击显示部件详情卡。
+- **CFD / SU2 离线参考**（`--view cfd`）：读取离线 SU2 RANS 后处理得到的 `*.cfd.json`，显示规范原形（当前为 M0.3/M2.0 圆柱横流）的 Mach 场热图/等值线、表面 Cp 环、`Cp–θ`、中心线 Mach 与 `CD–iteration` 收敛曲线；**不是当前飞船的 CFD，也不参与实时气动求解**。
 
 无论哪个视图，顶部指标卡、告警胶囊、右侧飞行器/气动力/会话信息与底部时间轴都保持显示；会话统计行与告警胶囊可点击跳到对应峰值/告警样本。
 
@@ -74,10 +75,22 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 
 ![PARTS 视图（再入段 MAX Q，逐件表 + 系统 + 联动遥测）](../Verification/AeroMonitorParts.png)
 
+## CFD / 离线 SU2 参考视图
+
+- **数据来源与目录**：`Tools/AeroCfd/export_cfd_view.py` 把真实 SU2 v8.6.0 RANS SST 输出的 `surface.csv`/`surface.vtk`、`vol_solution.vtk`、`history.csv` 转成紧凑 `*.cfd.json`（格式 `cosmfoundry.cfd.view.v1`）。`Tools/AeroReferenceData/cfd/` 已包含 `cylinder_m03`（M0.30，3000 步快照）与 `cylinder_m2`（M2.00，8000 步，CD≈1.47）两个 16384 四边形 O 网格算例。监测程序默认先找 `<EXE>\..\AeroLab\Cfd`（即 `Saved/AeroLab/Cfd`），为空时回退到仓库 `Tools/AeroReferenceData/cfd`；可用 `--cfd-dir <目录>` 显式指定、`--cfd-case <case>` 固定某算例。
+- **左面板 `CFD REFERENCE / MACH FIELD`**：把规则 73×65 场网格按 Mach 着色成平滑热图（蓝→青→绿→黄→红→白），叠加等值线（M=1 声速线薄荷绿加粗）、按表面 Cp 着色的圆柱环、Mach 与 Cp 色标、`CASE / M / AoA / Re / cells / iter / CD` 元数据、算例备注与 `OFFLINE SU2 REFERENCE / PINNED|NEAREST MACH / NOT CURRENT VESSEL` 标识。M2 可见弓形激波与尾流；M0.3 为瞬时涡脱落尾流快照。
+- **右面板 `SURFACE Cp / CASE DATA`**：顶部为算例切换卡片（点击固定），下方三张图分别为 `SURFACE Cp / THETA deg`（0–360° 表面压力系数）、`MACH / X/D (CUT Y/D 0.75)`（圆柱上方水平切线 Mach 分布）与 `CD / ITERATION`（收敛历史）。数据缺失时显示提示，不编造曲线。
+- **选择逻辑**：未固定时按当前游标样本的 Mach 自动取最近算例（例如实时/回放 Mach 0.5 → M0.3，Mach 2.1 → M2.0）；点击页签栏 `◀ CASE` / `CASE ▶` 或按 `C` 循环并固定，点击算例卡片或 `--cfd-case` 也会固定；固定后不再随 Mach 改变。该选择只影响 CFD 参考视图，不改变任何飞行数据或记录。
+- **快照/参数**：`--view cfd`（兼容 `reference`/`3`）进入该视图；快照 JSON 的 `view` 字段为 `"cfd"`，并新增顶层 `cfd` 对象（无数据时为 `null`）：`dir/loaded/case/title/solver/scheme/mach/alpha_deg/cd/cl/cp_min/cp_max/field_mach_min/field_mach_max/mesh_cells/iterations/surface_points/field_nx/field_ny/contours/selected_index/pinned/source_file`。
+- **限制**：CFD 参考数据来自 16384 单元粗网格与有限迭代，仅用于离线可视化演示与模型对照，**不是网格收敛/风洞验证结果**，也不对应当前飞船几何；M0.3 为未平均的非定常尾流快照，M2 最后 2000 步 CD 在 1.47±0.03 间小幅波动。真实生产网格（对称半模、远场 30D、尾流加密）与风洞逐点对照仍在路线图 Phase 3。
+- **验证**：`Tools/AeroMonitor/Test.ps1` 新增第 8 节：检查 `--view cfd` 快照 JSON（`cfd.case == cylinder_m2`、`cd≈1.471882`、128 表面点、73×65 场、5 条等值线、`pinned`）、未固定时按 Mach 自动选择 M0.3/M2.0，以及点击算例卡片固定 M0.3；PNG 快照非空。实测见 [AERO_CFD_VIEW_2026-12-29.md](../Verification/AERO_CFD_VIEW_2026-12-29.md)。
+
+![Aero Monitor CFD 参考视图（M2.0 圆柱横流）](../Verification/AeroMonitorCfd.png)
+
 ## 界面
 
 - **顶栏**：`AERO MONITOR / FLIGHT AERODYNAMICS MONITOR`、状态胶囊（`LIVE/IDLE/PAUSED/HISTORY/WAITING`）、告警胶囊、`冻结/继续`、`最新`、`打开回放`、`置顶` 与会话下拉（列出目录内全部气动会话 CSV，标注大小与修改时间，排除 `.parts.csv` 几何旁文件；可切换历史会话或选“跟随最新记录（实时）”）。
-- **视图页签**：`FLOW / 2D · 3D 气流演示`、`TELEMETRY / 遥测曲线`、`PARTS / 热 · 结构 · 逐件`。
+- **视图页签**：`FLOW / 2D · 3D 气流演示`、`TELEMETRY / 遥测曲线`、`PARTS / 热 · 结构 · 逐件`、`CFD / SU2 离线参考`（CFD 视图页签右侧带 `◀ CASE` / `CASE ▶` 算例切换）。
 - **指标卡（6 张）**：MACH（空速）、动压 q（密度）、攻角 AoA（侧滑）、气动载荷（阻力/升力/过载 g）、阻力系数 Cd（`L/D` 与 `CdA=Cd·S_ref`）、质量（燃料/油门）。
 - **TELEMETRY 视图（4 个图表）**：
   - `MACH / 马赫数`：Mach 随时间，M 1.0 虚线参考。
@@ -99,7 +112,8 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 | 操作 | 说明 |
 | --- | --- |
 | 点击顶栏按钮 / 会话下拉 | 冻结、回到最新、打开任意 CSV、切换置顶、切换会话 |
-| 点击视图页签 / `Tab` | 在 FLOW、TELEMETRY、PARTS 之间切换（`1` TELEMETRY、`2` FLOW、`3` PARTS） |
+| 点击视图页签 / `Tab` | 在 FLOW、TELEMETRY、PARTS、CFD 之间切换（`1` TELEMETRY、`2` FLOW、`3` PARTS、`4` CFD） |
+| CFD `◀ CASE` / `CASE ▶` / `C` / 算例卡片 | 切换并固定离线 CFD 参考算例（未固定时按当前游标 Mach 自动匹配最近算例） |
 | FLOW 顶栏 `TEMP HEAT` / `LOAD HEAT` | 切换温度热图 / 逐件载荷热图（3D 同时显示前 4 个部件力矢量） |
 | FLOW 2D/3D 点击部件 | 钉选/高亮该部件并显示 `PART DETAIL`；2D 点击空白清除选择 |
 | 3D 画布拖动 / 双击 / `R` | 旋转视角 / 复位视角（默认 yaw 0.65 rad、pitch 0.42 rad） |
@@ -156,7 +170,9 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 | `--dir <目录>` | `<EXE 目录>\..\AeroLab\Flight` | 实时会话目录（`Saved/AeroLab/Flight`） |
 | `--file <CSV>` | 无 | 以 `HISTORY` 模式直接打开指定 CSV（可与 `--snapshot` 配合）；同目录同名 `.parts.csv` 自动加载 |
 | `--telemetry-dir <目录>` | 从 `--dir` / EXE 目录推导 `Saved/Telemetry/Flights` | 联动遥测 `*-samples.csv` / `*-events.csv` 目录；显式指定时优先 |
-| `--view <flow\|telemetry\|parts>` | `flow` | 启动视图（`charts`/`0` = telemetry，`1` = flow，`2`/`thermal` = parts） |
+| `--view <flow\|telemetry\|parts\|cfd>` | `flow` | 启动视图（`charts`/`0` = telemetry，`1` = flow，`2`/`thermal` = parts，`cfd`/`reference`/`3` = 离线 CFD 参考） |
+| `--cfd-dir <目录>` | `<EXE>\..\AeroLab\Cfd`，空则回退 `Tools\AeroReferenceData\cfd` | 离线 CFD `*.cfd.json` 数据集目录 |
+| `--cfd-case <case>` | 无 | 启动/快照时固定指定 CFD 算例（如 `cylinder_m2`、`cylinder_m03`）；未指定则按游标 Mach 自动匹配最近算例 |
 | `--color <temp\|load>` | `temp` | FLOW 初始着色模式；`force` 等同 load |
 | `--cursor <maxq\|maxmach\|秒>` | 末尾 | 初始/快照游标：取会话 MAX Q、MAX MACH 或距 T+秒 最近的样本（`--file` 立即生效；`--dir` 快照时生效） |
 | `--select <part_id>` | 无 | 启动/快照时钉选指定部件（写入 `selected_part`，2D/3D/PARTS 与详情卡同步高亮；未知 ID 忽略） |
@@ -170,6 +186,8 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 
 快照 `.json` 保留原有字段（`mode`、`state`、`source`、`rows`、`skipped`、`cursor`、`window_s`、`view`、`color_mode`、`duration_s`、`geometry`、`stats`、`latest`），并扩展：
 
+- `view` 现可为 `flow`/`telemetry`/`parts`/`cfd`；`cfd` 为当前离线 CFD 参考算例对象或 `null`（字段见上节，含 `dir/loaded/case/mach/cd/cl/cp_min/cp_max/field_mach_min/field_mach_max/mesh_cells/iterations/surface_points/field_nx/field_ny/contours/selected_index/pinned/source_file`）。`--view cfd` 时其余遥测字段照常输出。
+
 - `stats` 新增热/结构/峰值扩展：`max_heat_flux_wm2`、`max_heat_flux_time_s`、`max_heat_flux_alt_m`、`max_critical_k`、`max_critical_k_time_s`、`max_hottest_shield_k`、`max_hottest_shield_k_time_s`、`max_joint_utilization`、`max_joint_utilization_time_s`，并为 `max_mach`/`max_q`/`max_load` 增加对应时刻字段 `max_mach_time_s`、`max_q_time_s`、`max_load_time_s`（相对会话起点秒；无该值时为 0）；告警轨迹字段 `alarm_samples`（告警样本数）、`critical_alarm_samples`（含严重告警的样本数）、`first_alarm_time_s`、`last_alarm_time_s`（相对会话起点秒，无告警为 0）。
 - `hover`：未指定 `--hover` 时为 `null`；指定后为对象，字段为 `{"x":..,"y":..,"target":"chart|part|polar_tab|hit|none"}`；`target=chart` 时另含 `chart`（`mach`/`q`/`angles`/`polar`）、`chart_index`、`sample_index`、`time_s`；`target=part` 时含 `part_id`；`target=polar_tab` 时含 `tab_index`；`target=hit` 时含 `key`。探针坐标与 `--size` 布局对应。
 - `derived`（当前游标样本的派生显示指标）：`ld_ratio`（`LiftN/DragN`，阻力过小或为 0 时为 0）、`cda_m2`（`Cd·S_ref`）、`ballistic_coeff_kg_m2`（`mass/(Cd·S_ref)`，CdA≤0 时为 0）、`load_g`（`LoadN/(mass·g0)`，g0=9.80665，质量≤0 时为 0）、`decel_g`（`DragN/(mass·g0)`）、`tw_ratio`（`ThrustN/(mass·g0)`）、`has_cp_offset`（`DragN+LiftN > 0.5 N` 且 CP 坐标非零、存在几何快照时为 true）、`cp_com_dz_m`（`COM.z−CP.z`）、`cp_com_dr_m`（横向偏置 `sqrt((CP.x−COM.x)²+(CP.y−COM.y)²)`）、`cp_com_margin_d`（`Δz/D`）、`cp_com_stable`（`has_cp_offset && Δz ≥ 0`）。
@@ -179,16 +197,16 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 
 ## 构建与测试
 
-- `Tools/AeroMonitor/Start.cmd` 调用系统 .NET Framework 4.x 64 位 `csc.exe`（`/target:winexe /optimize+ /codepage:65001`）编译 `AeroMonitor.cs`、`AeroDashboard.cs`、`AeroFlow.cs`，安装到 `Saved/Tools/CosmAeroMonitor.exe`；若旧 EXE 正在运行会先重命名再替换。
-- `Tools/AeroMonitor/Test.ps1` 编译后使用隔离临时目录验证：① 实时跟随从旧会话自动轮换到新会话（含扩展列解析）；② 增量尾读、半行拼接、坏行计入 `skipped`、限幅样本与热/结构统计、告警轨迹统计及告警；③ `--file` 回放带逗号/引号船名且末尾无换行的 CSV、无遥测目录不联动；④ `.parts.csv` 多级段几何解析、`--view flow/telemetry`、`--cursor maxq/秒` 与快照 PNG/JSON；⑤ 扩展列：新 85 列字段、热/结构读数与告警、四元数积分姿态、LOAD 着色快照、逐件 JSON、`--telemetry-dir` 按 GUID+时间匹配遥测样本与事件、`--view parts`；⑤b 显示优化第一批：`derived`/CP−COM 派生指标、峰值时刻、逐件 `arm_m/moment_nm/moment_y_nm`、`--select` 选中的 `selected_part`（含热芯温度、flags/尺寸、力矩）及 1140×820 小窗口快照；⑥ 旧 35 列 CSV 兼容回放（无逐件/告警/姿态/联动伪造数据）；⑦ 交互分析：Mach/q/AoA/极线图的 `--hover` 探针（坐标→最近样本、JSON `hover`）、`--click` 图表跳转到 T+60 s 样本并更新游标/窗口、PARTS 行 hover/点击探针、告警轨迹 fixture（`alarm_samples=3`、`critical_alarm_samples=1`、首末告警时刻、时间轴告警标记与图例）。失败抛错，成功输出测试目录。
+- `Tools/AeroMonitor/Start.cmd` 调用系统 .NET Framework 4.x 64 位 `csc.exe`（`/target:winexe /optimize+ /codepage:65001`）编译 `AeroMonitor.cs`、`AeroDashboard.cs`、`AeroFlow.cs`（CFD JSON 读取引用 `System.Web.Extensions.dll` 的 `JavaScriptSerializer`），安装到 `Saved/Tools/CosmAeroMonitor.exe`；若旧 EXE 正在运行会先重命名再替换。
+- `Tools/AeroMonitor/Test.ps1` 编译后使用隔离临时目录验证：① 实时跟随从旧会话自动轮换到新会话（含扩展列解析）；② 增量尾读、半行拼接、坏行计入 `skipped`、限幅样本与热/结构统计、告警轨迹统计及告警；③ `--file` 回放带逗号/引号船名且末尾无换行的 CSV、无遥测目录不联动；④ `.parts.csv` 多级段几何解析、`--view flow/telemetry`、`--cursor maxq/秒` 与快照 PNG/JSON；⑤ 扩展列：新 85 列字段、热/结构读数与告警、四元数积分姿态、LOAD 着色快照、逐件 JSON、`--telemetry-dir` 按 GUID+时间匹配遥测样本与事件、`--view parts`；⑤b 显示优化第一批：`derived`/CP−COM 派生指标、峰值时刻、逐件 `arm_m/moment_nm/moment_y_nm`、`--select` 选中的 `selected_part`（含热芯温度、flags/尺寸、力矩）及 1140×820 小窗口快照；⑥ 旧 35 列 CSV 兼容回放（无逐件/告警/姿态/联动伪造数据）；⑦ 交互分析：Mach/q/AoA/极线图的 `--hover` 探针（坐标→最近样本、JSON `hover`）、`--click` 图表跳转到 T+60 s 样本并更新游标/窗口、PARTS 行 hover/点击探针、告警轨迹 fixture（`alarm_samples=3`、`critical_alarm_samples=1`、首末告警时刻、时间轴告警标记与图例）；⑧ 离线 CFD 参考视图：`--view cfd --cfd-dir --cfd-case` 快照字段/PNG、最近 Mach 自动选择（M0.5→M0.3、M2.1→M2.0）与点击算例卡片固定。失败抛错，成功输出测试目录。
 - 手动验收：运行 `.\Scripts\Test\RunGame.ps1 -Scenario reentry`，进入后按 `O` 打开游戏内 `AERO INFO / FLIGHT`，再运行 `.\Tools\AeroMonitor\Start.cmd --topmost`；FLOW 视图应显示记录器几何的 2D/3D 气流与热着色，`LOAD HEAT` 可看逐件受力热图/箭头，`Tab` 切到 PARTS 可看逐件表与联动遥测/事件。实测记录见 [AERO_MONITOR_2026-12-27.md](../Verification/AERO_MONITOR_2026-12-27.md)、[三项扩展验证](../Verification/AERO_MONITOR_EXTENSIONS_2026-12-28.md) 与 [显示优化第一批验证](../Verification/AERO_MONITOR_DISPLAY_2026-12-29.md)。
 
 ## 文件
 
 | 文件 | 作用 |
 | --- | --- |
-| `Tools/AeroMonitor/AeroMonitor.cs` | 程序入口、参数与快照探针、CSV 发现/尾读/解析（85/35 列）、几何旁文件解析、遥测样本/事件联动、姿态积分、告警与告警轨迹、状态机、悬停/点击/键盘输入、快照导出 |
-| `Tools/AeroMonitor/AeroDashboard.cs` | 顶栏/告警、视图页签、指标卡、遥测曲线（含悬停读数/告警刻痕）、右栏、PARTS 逐件表/系统面板、时间轴/事件 |
+| `Tools/AeroMonitor/AeroMonitor.cs` | 程序入口、参数与快照探针、CSV 发现/尾读/解析（85/35 列）、几何旁文件解析、遥测样本/事件联动、离线 CFD `*.cfd.json` 读取与选择、姿态积分、告警与告警轨迹、状态机、悬停/点击/键盘输入、快照导出 |
+| `Tools/AeroMonitor/AeroDashboard.cs` | 顶栏/告警、视图页签、指标卡、遥测曲线（含悬停读数/告警刻痕）、右栏、PARTS 逐件表/系统面板、CFD 参考场热图/等值线/表面 Cp 与三张曲线、时间轴/事件 |
 | `Tools/AeroMonitor/AeroFlow.cs` | 2D/3D 气流视图：几何模型、热图/载荷着色与隔热盾发光、3D 姿态与投影、流线/激波/尾焰/真实力矢量/逐件箭头、3D 轨道相机 |
 | `Tools/AeroMonitor/Start.cmd` | 编译并启动（`--build` 只编译） |
 | `Tools/AeroMonitor/Test.ps1` | 自动化验证脚本 |
@@ -198,6 +216,7 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 
 - 监测数据完全来自飞行记录器（默认 10 Hz 模拟采样、0.5 s 刷盘）与遥测导出（0.25 s 采样、约 1 s 刷盘）；窗口刷新约 2 Hz 批量推进；不是独立的高频遥测通道。游戏暂停、进入轨道托管或关闭后不会产生新行。
 - 2D/3D 气流为几何示意，不是 CFD：流线只按轮廓偏转、不求解压力场、粘性、真实激波或尾流；侧视 2D 只反映俯仰平面的投影（AoA 与 XZ 力分量）；3D 部件形状用盒体/棱柱近似真实网格。
+- CFD 参考视图读取的是离线 SU2 规范原形结果（当前仅圆柱 M0.3/M2.0，16384 单元粗网格），不是当前飞船几何、不是实时计算，也未做网格收敛/风洞逐点验证；M0.3 为未时间平均的涡脱落快照，M2 的 CD 在最后 2000 步仍有 ±0.03 波动。不要将其当作飞行载荷或设计裕度依据。
 - 3D 姿态由 `omega` 积分（无绝对姿态四元数列），长时间回放会有积分漂移；首样本姿态为单位四元数，历史样本缺少 `omega` 时不会旋转。3D 火箭以集成四元数绕几何中心旋转，不能替代游戏内真实姿态显示。
 - 逐件温度为面平均蒙皮温度（`part_temps_k`）；JSON 另导出 `part_core_k`（-1 表示无热芯），PARTS 表的 `TEMP K` 列与 `PART DETAIL` 详情卡同时显示蒙皮温度与热芯温度（热芯高于蒙皮 5 K 标 `▲`）、限值、烧蚀、力、质量与作用点/力臂/力矩。热芯温度为零/负数或缺少该列时不显示热芯读数。没有隔热盾的飞船 `hottest_shield_k=0`、`shield_coverage=0`。
 - 逐件力矩为监测程序按 `r = part_points_m − com` 与 `part_forces_n` 计算的 `r×F`（N·m），用于定位俯仰力矩贡献；COM 优先取同会话 `.parts.csv` 的 `com_*`，缺失时用内置示意 COM 并在界面标注 `schematic`。它不是游戏内刚体动力学积分结果，CP−COM 静稳定裕度 `Δz/D` 也只是基于当前 `cp_*` 与几何 COM 的 Z 向差值（正值表示 CP 在 COM 之后/稳定方向，未计横向偏置与气动阻尼）。
