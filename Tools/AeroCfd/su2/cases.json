@@ -11,7 +11,9 @@
       "alpha_deg": [90.0],
       "ref_area_m2": 8.0,
       "ref_length_m": 1.0,
-      "mesh": "O-grid around cylinder, span 1 cell periodic/symmetry, y+<1 or wall-function mesh; farfield 30 D"
+      "mesh": "O-grid around cylinder, span 1 cell periodic/symmetry, y+<1 or wall-function mesh; farfield 30 D",
+      "wall_markers": ["cylinder"],
+      "far_markers": ["farfield"]
     },
     {
       "name": "flat_plate_normal",
@@ -20,7 +22,9 @@
       "alpha_deg": [90.0],
       "ref_area_m2": 1.0,
       "ref_length_m": 1.0,
-      "mesh": "Body-fitted box around plate, symmetry quarter, near wake refinement"
+      "mesh": "Body-fitted box around plate, symmetry quarter, near wake refinement",
+      "wall_markers": ["plate"],
+      "far_markers": ["farfield"]
     },
     {
       "name": "blunt_cone_d04",
@@ -29,7 +33,9 @@
       "alpha_deg": [0.0],
       "ref_area_m2": 0.785398,
       "ref_length_m": 1.0,
-      "mesh": "Axisymmetric body-fitted grid/half-body; blunt spherical cap radius d/2"
+      "mesh": "Axisymmetric body-fitted grid/half-body; blunt spherical cap radius d/2",
+      "wall_markers": ["body"],
+      "far_markers": ["farfield"]
     },
     {
       "name": "blunt_cone_d08",
@@ -38,7 +44,9 @@
       "alpha_deg": [0.0],
       "ref_area_m2": 0.785398,
       "ref_length_m": 1.0,
-      "mesh": "Axisymmetric body-fitted grid/half-body"
+      "mesh": "Axisymmetric body-fitted grid/half-body",
+      "wall_markers": ["body"],
+      "far_markers": ["farfield"]
     },
     {
       "name": "sphere",
@@ -47,7 +55,9 @@
       "alpha_deg": [0.0, 20.0],
       "ref_area_m2": 0.785398,
       "ref_length_m": 1.0,
-      "mesh": "Half-sphere symmetry, farfield 30 D, near-wall refinement"
+      "mesh": "Half-sphere symmetry, farfield 30 D, near-wall refinement",
+      "wall_markers": ["sphere"],
+      "far_markers": ["farfield"]
     },
     {
       "name": "box",
@@ -56,7 +66,9 @@
       "alpha_deg": [0.0, 30.0, 90.0],
       "ref_area_m2": 1.0,
       "ref_length_m": 1.0,
-      "mesh": "Body-fitted cube, symmetry where applicable, wake box"
+      "mesh": "Body-fitted cube, symmetry where applicable, wake box",
+      "wall_markers": ["box"],
+      "far_markers": ["farfield"]
     },
     {
       "name": "apollo_shield_only",
@@ -65,7 +77,9 @@
       "alpha_deg": [160.0, 170.0, 180.0],
       "ref_area_m2": 1.0,
       "ref_length_m": 1.0,
-      "mesh": "Axisymmetric/full body cap with sharp rim, wake refinement"
+      "mesh": "Axisymmetric/full body cap with sharp rim, wake refinement",
+      "wall_markers": ["shield"],
+      "far_markers": ["farfield"]
     },
     {
       "name": "apollo_cm_full",
@@ -74,7 +88,9 @@
       "alpha_deg": [160.0, 170.0, 180.0],
       "ref_area_m2": 1.0,
       "ref_length_m": 1.0,
-      "mesh": "Body-fitted capsule with shoulder/backshell, symmetry half-model"
+      "mesh": "Body-fitted capsule with shoulder/backshell, symmetry half-model",
+      "wall_markers": ["capsule"],
+      "far_markers": ["farfield"]
     },
     {
       "name": "wing_agardb",
@@ -83,7 +99,9 @@
       "alpha_deg": [-2.0, 0.0, 2.0, 6.0, 12.0],
       "ref_area_m2": 6.9282,
       "ref_length_m": 2.3094,
-      "mesh": "Sharp LE delta wing, symmetry half-model, farfield 30 MAC"
+      "mesh": "Sharp LE delta wing, symmetry half-model, farfield 30 MAC",
+      "wall_markers": ["wing"],
+      "far_markers": ["farfield"]
     },
     {
       "name": "tandem_cylinders",
@@ -92,7 +110,9 @@
       "alpha_deg": [0.0],
       "ref_area_m2": 0.785398,
       "ref_length_m": 1.0,
-      "mesh": "Two cylinders along streamwise axis, gap refinement, symmetry quarter"
+      "mesh": "Two cylinders along streamwise axis, gap refinement, symmetry quarter",
+      "wall_markers": ["cylinders"],
+      "far_markers": ["farfield"]
     },
     {
       "name": "parallel_boosters",
@@ -101,7 +121,9 @@
       "alpha_deg": [0.0, 6.0],
       "ref_area_m2": 0.785398,
       "ref_length_m": 1.0,
-      "mesh": "Multi-body overset or body-fitted multi-zone grid; symmetry half/quarter"
+      "mesh": "Multi-body overset or body-fitted multi-zone grid; symmetry half/quarter",
+      "wall_markers": ["boosters"],
+      "far_markers": ["farfield"]
     },
     {
       "name": "wing_body_interference",
@@ -110,7 +132,9 @@
       "alpha_deg": [0.0, 4.0, 12.0],
       "ref_area_m2": 0.785398,
       "ref_length_m": 1.0,
-      "mesh": "Body-fitted wing-body, boundary-layer refinement at wing-body junction"
+      "mesh": "Body-fitted wing-body, boundary-layer refinement at wing-body junction",
+      "wall_markers": ["wing_body"],
+      "far_markers": ["farfield"]
     }
   ]
 }

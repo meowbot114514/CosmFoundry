@@ -1,6 +1,6 @@
 # AeroCfd 离线管线验证（2026-12-29）
 
-工具：`Tools/AeroCfd/aero_cfd_pipeline.py`（Python 3.12.10，纯标准库）。本记录对应 Phase 4 的离线降阶层与 SU2 配置矩阵；当前机器未安装 `SU2_CFD`/`gmsh`，因此没有真实 RANS 输出，也没有伪造的 CFD 结果。
+工具：`Tools/AeroCfd/aero_cfd_pipeline.py`（Python 3.12.10，纯标准库）。本记录对应 Phase 4 的离线降阶生成层与 SU2 配置矩阵。2026-12-29 后续已在本机找到 SU2 v8.6.0 并完成最小烟测/性能基准（见 [AERO_CFD_SU2_SMOKE_2026-12-29.md](AERO_CFD_SU2_SMOKE_2026-12-29.md)）；`gmsh` 与 12 类生产网格尚未准备，因此还没有生产 RANS 结果，也没有伪造的 CFD 结果。
 
 ## 1. 执行命令
 
@@ -8,7 +8,8 @@
 python -X utf8 Tools\AeroCfd\aero_cfd_pipeline.py generate
 python -X utf8 Tools\AeroCfd\aero_cfd_pipeline.py validate
 python -X utf8 Tools\AeroCfd\aero_cfd_pipeline.py su2 --generate-configs --out "$env:TEMP\opencode\su2cfg"
-python -X utf8 Tools\AeroCfd\aero_cfd_pipeline.py su2 --run --out "$env:TEMP\opencode\su2cfg"   # 预期无求解器退出码 3
+python -X utf8 Tools\AeroCfd\aero_cfd_pipeline.py su2 --run --out "$env:TEMP\opencode\su2cfg" --threads 8 `
+  --su2-exe "D:\SU2_v8.6.0_win64-omp\bin\SU2_CFD.exe"   # 无网格时返回退出码 4 并列出缺失网格
 ```
 
 ## 2. 生成产物（`Tools/AeroReferenceData/generated/`）
@@ -42,9 +43,9 @@ VALIDATION PASSED
 
 ## 4. SU2 配置矩阵
 
-- `Tools/AeroCfd/su2/cases.json` 定义 12 个规范原形/代表装配（含 Mach 列表、攻角、参考面积/长度与网格拓扑说明）：`cylinder_crossflow, flat_plate_normal, blunt_cone_d04, blunt_cone_d08, sphere, box, apollo_shield_only, apollo_cm_full, wing_agardb, tandem_cylinders, parallel_boosters, wing_body_interference`。
-- `su2 --generate-configs` 实际写出 **165** 个 `.cfg` 模板（RANS SST、Roe+MUSCL、3000 迭代，引用 `mesh_<case>.su2`）；这些模板仅作外部网格/Fluent/SU2 准备的起点，未生成网格、未运行。
-- 当前环境无 `SU2_CFD`：`--run` 按设计输出安装提示并返回退出码 3；未来接入 SU2 后可直接按 `cases.json` 生成网格并做网格收敛/风洞对照，再用 `validate` 扩展检查。
+- `Tools/AeroCfd/su2/cases.json` 定义 12 个规范原形/代表装配（含 Mach 列表、攻角、参考面积/长度、网格拓扑说明与边界 marker 名）：`cylinder_crossflow, flat_plate_normal, blunt_cone_d04, blunt_cone_d08, sphere, box, apollo_shield_only, apollo_cm_full, wing_agardb, tandem_cylinders, parallel_boosters, wing_body_interference`。
+- `su2 --generate-configs` 实际写出 **165** 个 `.cfg` 模板（RANS SST、Roe+MUSCL、3000 迭代，含 Reynolds/Sutherland/marker，引用 `mesh_<case>.su2`）；这些模板仅作外部网格/Fluent/SU2 准备的起点，未生成网格。
+- 2026-12-29 后续：本机找到 SU2 v8.6.0（`D:\SU2_v8.6.0_win64-omp\bin\SU2_CFD.exe`，OpenMP 无 MPI）。`su2 --run` 支持 `--su2-exe`/自动发现与 `--threads`，并在运行前检查缺失网格：对当前生成目录返回退出码 4，报告 165/165 个配置缺 12 个网格（不伪造结果）；对已备齐同名网格的目录实测可运行（5 步圆柱配置 `exit=0`）。最小烟测脚本 `smoke_cylinder2d.py` / `smoke_sphere3d.py` 可自动生成网格与配置并实测性能；实测资源开销、线程扩展与 3D 网格预算见 [AERO_CFD_SU2_SMOKE_2026-12-29.md](AERO_CFD_SU2_SMOKE_2026-12-29.md)。
 
 ## 5. 运行时联动
 

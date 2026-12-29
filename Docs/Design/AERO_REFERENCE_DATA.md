@@ -241,7 +241,7 @@
 
 ### 9.10 2026-12-29 离线管线与生成的降阶表（Phase 4）
 
-- 管线：`Tools/AeroCfd/aero_cfd_pipeline.py`（纯 Python 标准库）；`generate` 写入 `Tools/AeroReferenceData/generated/`，`validate` 核对公式/表/风洞参考/SU2 矩阵，`su2 --generate-configs` 写 12 类规范算例的 SU2 `.cfg` 模板（当前环境无 `SU2_CFD`，`--run` 返回非零且不伪造结果）。详见 [AeroCfd README](../../Tools/AeroCfd/README.md)。
+- 管线：`Tools/AeroCfd/aero_cfd_pipeline.py`（纯 Python 标准库）；`generate` 写入 `Tools/AeroReferenceData/generated/`，`validate` 核对公式/表/风洞参考/SU2 矩阵，`su2 --generate-configs` 写 12 类规范算例的 SU2 `.cfg` 模板（165 个，含 boundary marker；本机已找到 SU2 v8.6.0 并用 `smoke_cylinder2d.py`/`smoke_sphere3d.py` 完成最小烟测与性能基准，`--run` 在缺网格时返回 4 并列出缺失文件，不伪造结果）。详见 [AeroCfd README](../../Tools/AeroCfd/README.md) 与 [SU2 烟测记录](../Verification/AERO_CFD_SU2_SMOKE_2026-12-29.md)。
 - `generated/cylinder_crossflow_modnewtonian.csv`：20 个 Mach 节点（M 1.0–20.0），`mach,cp_max,cd_cross_newtonian`；`cp_max` 为 NACA Report 1135（γ=1.4）正激波后总压系数（M1 1.2756 / M5 1.8088 / M100 1.8393），`cd_cross_newtonian=(2/3)cp_max`（迎风半圆积分，参考 D·L）。来源为公开公式解析计算而非风洞/CFD 读数；运行时 `CosmVesselAero.cpp` 在 M1.0→1.8 平滑混入该值，`CosmFoundry.AeroValidation.LocalPressureModel` 在 M≥1.8 逐行核对（容差 0.001，含无升力校验）。
 - `generated/flat_plate_normal_modnewtonian.csv`：同一 20 个 Mach 节点的法向平板 `cd_normal_plate=Cp_max(M)`（Newtonian 解析），作为 Phase 3/4 钝面/平板对照候选，尚未接入运行时。
 - `generated/wing_vlm_cl_alpha_incompressible.csv`：自写矩形翼马蹄涡 VLM（24 展向条带、1/4 弦束缚涡 + 3/4 弦配置点、远尾涡 60c）对 AR 1/1.5/2/2.309/3/4/6 的升力线斜率，对照 Helmbold 近似（最大偏差 5.36%）、Prandtl `2πAR/(AR+2)` 与自写 VLM 值；属离线面板求解，不是风洞实验数据，供 Phase 3 翼面/下洗标定。

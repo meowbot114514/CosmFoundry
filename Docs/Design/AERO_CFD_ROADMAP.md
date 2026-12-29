@@ -70,13 +70,14 @@
 
 ## 5. Phase 4：离线数据/CFD 管线（已完成可执行层）
 
-- 代码：`Tools/AeroCfd/aero_cfd_pipeline.py`（纯 Python 标准库）、`Tools/AeroCfd/su2/cases.json`、`Tools/AeroCfd/README.md`。
+- 代码：`Tools/AeroCfd/aero_cfd_pipeline.py`（纯 Python 标准库）、`Tools/AeroCfd/su2_common.py`、`Tools/AeroCfd/smoke_cylinder2d.py`、`Tools/AeroCfd/smoke_sphere3d.py`、`Tools/AeroCfd/su2/cases.json`、`Tools/AeroCfd/benchmarks/su2_v8.6.0_smoke_2026-12-29.json`、`Tools/AeroCfd/README.md`。
 - 已运行并可复现的降阶离线层：
   1. `cylinder_crossflow_modnewtonian.csv`（20 个 Mach 节点）与运行时 `ModifiedNewtonianCpMax/SideCdAt` 对照（C++ `LocalPressureModel`）。
   2. `flat_plate_normal_modnewtonian.csv`（法向平板 Newtonian `Cp_max`）。
   3. `wing_vlm_cl_alpha_incompressible.csv`：自写矩形翼马蹄涡 VLM（24 条带、远尾涡）对 AR 1–6 计算升力线斜率，与 Helmbold 近似最大偏差 5.36%，并同时给出 Prandtl 近似值。
   4. `provenance.json` 记录生成器、方法/公式与容差（明确标注 reduced-order，不是 RANS/LES）。
-- SU2 层：`cases.json` 定义 12 类规范原形/代表装配（圆柱横流、法向平板、钝头锥 d/D=0.4/0.8、球、方块、Apollo 浅球冠/完整返回舱、AGARD-B 三角翼、串联圆柱、并联助推器、翼身干扰）及 Mach/攻角/参考面积/网格拓扑；`su2 --generate-configs` 可批量产出 `.cfg` 模板（当前环境已验证生成 165 个配置）；当前机器没有 `SU2_CFD`，`--run` 明确报错返回非零，**不生成伪造 CFD 结果**。
+- SU2 层：`cases.json` 定义 12 类规范原形/代表装配（圆柱横流、法向平板、钝头锥 d/D=0.4/0.8、球、方块、Apollo 浅球冠/完整返回舱、AGARD-B 三角翼、串联圆柱、并联助推器、翼身干扰）及 Mach/攻角/参考面积/网格拓扑/边界 marker；`su2 --generate-configs` 可批量产出 `.cfg` 模板（已验证生成 165 个配置，含 Reynolds/Sutherland/数值格式/marker）。
+- 本机 SU2 实测（2026-12-29）：`D:\SU2_v8.6.0_win64-omp\bin\SU2_CFD.exe` 为 SU2 v8.6.0 Harrier win64 OpenMP（无 MPI），可正常读自生成网格并求解；`aero_cfd_pipeline.py su2` 支持 `--su2-exe`/自动发现、`--threads`、网格缺失预检查（缺网格返回 4 并列出，不伪造结果）。2D 圆柱 O 网格（4k–262k quad）与 3D 球体立方球六面体网格（20k–138k hex）烟测/基准全部 `exit=0`：3D 138k hex 8 线程边际约 138 ms/iter（≈1.0 µs/cell·iter）、峰值 919 MiB（≈7 KB/cell）；2D 65k quad 8 线程 100 步 4.76 s、峰值 292 MiB（≈4.4 KB/cell）。12 类生产网格（对称半模/远场 30D/尾流加密）与收敛的 RANS 结果尚未生成；当前 8 GB 空闲内存下建议 3D 网格先控制在 ≤0.5M cells，优先跑 2D/轴对称原形。详见 `Docs/Verification/AERO_CFD_SU2_SMOKE_2026-12-29.md`。
 - 校验 `validate` 全部通过：公式极限（NACA 1135 M1/M5/M100）、20 行圆柱表、7 个 AR 的 VLM、既有 5 份风洞参考文件行数/表头（HB-2 32、AGARD-B 146、Apollo 12、Cone 22、Sphere 32）、12 个 SU2 算例。
 
 ## 6. 下一阶段（Phase 3，未实施）
@@ -84,7 +85,7 @@
 - 翼面/尾翼小面板 VLM 或源汇机身耦合、翼身/多翼下洗上洗、后掠/翼型/超声速前缘判别，以及逐件附加力矩输出（支持净力抵消时的纯力偶/铰链力矩）。
 - 控制面偏转、铰链力矩、滚转/俯仰操纵效能与气动弹性限制。
 - Re/Kn 相关摩阻与稀薄流修正（补公开自由分子流/低 Re 数据）；Apollo 背壳/配平 L/D。
-- 26/50 方向波瓣或体素/切片网格 + 面积律波阻、并联助推器强干扰；真实 SU2 运行与网格收敛、风洞对照数据入库。
+- 26/50 方向波瓣或体素/切片网格 + 面积律波阻、并联助推器强干扰；按 `cases.json` 生成 12 类生产体拟合网格并做网格收敛/风洞对照、超声速高 Mach 数值稳定性调参，以及真实 RANS 结果入库。
 - AeroLab/Aero Monitor 显示局部条带、尾流阴影、局部 Cp 与 `cosm.Aero.Model` 对比曲线。
 
 ## 7. 原则与风险
