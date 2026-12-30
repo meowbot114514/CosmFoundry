@@ -1,0 +1,15 @@
+{
+  "generator": "Tools/AeroCfd/aero_cfd_pipeline.py",
+  "method": "modified Newtonian local-inclination pressure (gamma=1.4) + horseshoe VLM",
+  "kind": "reduced-order offline engineering data, NOT full RANS/LES CFD",
+  "gamma": 1.4,
+  "files": [
+    "cylinder_crossflow_modnewtonian.csv",
+    "flat_plate_normal_modnewtonian.csv",
+    "wing_vlm_cl_alpha_incompressible.csv"
+  ],
+  "tolerances": {
+    "cp_max_analytic": "closed form NACA 1135; double precision",
+    "vlm_vs_lifting_line": "finite-wing method comparison, not experimental validation"
+  }
+}

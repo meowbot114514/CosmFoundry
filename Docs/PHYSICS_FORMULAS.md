@@ -1,7 +1,7 @@
 # CosmFoundry 当前物理公式总览
 
-> 依据当前源码（2026-12-30，`E:\uep\CosmFoundry-DocsMain`）整理，供文档/演示直接渲染使用。  
-> 约定：时间单位 s，长度 m，质量 kg，力 N，力矩 N·m；速度 m/s，角速度 rad/s；所有状态量在可能处使用 double。向量以粗体表示，\(\hat{\mathbf z}\) 为参考系 \(+Z\)。  
+> 依据当前源码（2026-12-30，`E:\uep\CosmFoundry-DocsMain`）整理，供文档/演示直接渲染使用。\
+> 约定：时间单位 s，长度 m，质量 kg，力 N，力矩 N·m；速度 m/s，角速度 rad/s；所有状态量在可能处使用 double。向量以粗体表示，\(\hat{\mathbf z}\) 为参考系 \(+Z\)。\
 > 气动/热力中的经验查表（锥体前阻、球/立方体 \(C_D(M)\)、球面帽、飞机升力斜率等）只给出公式结构与参数含义，完整表格见对应源码。
 
 ## 目录
@@ -674,7 +674,7 @@ T \leftarrow T+\frac{Q_{\mathrm{exch}}}{A C_A}
 \[
 G_{ij} = \min(A_i,A_j)\cdot
 \begin{cases}
-0.4, & \text{brace}\\ 
+0.4, & \text{brace}\\
 3.0, & \text{weld}
 \end{cases}
 \]
@@ -1485,7 +1485,7 @@ K_n = \frac{1}{m_A}+\frac{1}{m_B}
 恢复系数：
 
 \[
-e = 
+e =
 \begin{cases}
 0.12, & |v_n|>0.5\\
 0, & \text{otherwise}
@@ -1660,7 +1660,7 @@ b_{\mathrm{soft}} = \frac{k}{d}\,\phi
 \]
 
 \[
-\mu = 
+\mu =
 \begin{cases}
 \mu_s, & \|\mathbf v_t\|\le v_s\;\text{and not sliding}\\
 \mu_d, & \text{sliding}

@@ -720,6 +720,143 @@ bool FCosmAeroShapeDragTablesTest::RunTest(const FString&)
 	return true;
 }
 
+// Blunt entry-capsule heat-shield-forward drag: Apollo CM clean configuration.
+// Low/transonic points are digitized from NASA TN D-3890 Fig. 5(k)/(l) and Fig. 6(f);
+// the supersonic continuation (M >= 4) is cross-checked against the 141-row
+// AEDC-TR-67-238 Table III CSV at alpha 170-181 deg (VKF-L low-Re rows excluded).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAeroApolloShieldTest, "CosmFoundry.AeroValidation.ApolloShield",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmAeroApolloShieldTest::RunTest(const FString&)
+{
+	UVesselDefinition* Ship = NewObject<UVesselDefinition>();
+	UPartDefinition* Shield = AddRefPart(Ship, FVector::ZeroVector, FVector(1.8, 1.8, 0.5), ECosmPartShape::Cylinder, 100.0);
+	Shield->bHeatShield = true;
+	TArray<FCosmAeroPart> Parts;
+	CosmVesselAero::BuildParts(*Ship, 0, Parts);
+	if (!TestTrue(TEXT("Heat-shield probe builds one round cap with BaseDragScale=1 and nominal ReverseCd 1.28"),
+		Parts.Num() == 1 && Parts[0].bHeatShield && Parts[0].bRound && Parts[0].BaseDragScale == 1.0
+		&& FMath::IsNearlyEqual(Parts[0].ReverseCd, 1.28, 1.0e-9)))
+	{
+		return false;
+	}
+	auto Probe = [&](double Mach, const FVector& Dir)
+	{
+		FCosmAeroFlow Flow;
+		Flow.DensityKgM3 = 1.225;
+		Flow.SoundSpeedMps = 340.0;
+		Flow.VelocityMps = Dir.GetSafeNormal() * (Mach * Flow.SoundSpeedMps);
+		return CosmVesselAero::SolveParts(Parts, Flow);
+	};
+	auto ReverseCd = [&](double Mach)
+	{
+		const FCosmAeroResult R = Probe(Mach, -FVector::UpVector);
+		return R.DragN / (R.DynamicPressurePa * Parts[0].AxialAreaM2);
+	};
+
+	TArray<TArray<FString>> Rows;
+	if (!TestTrue(TEXT("TN D-3890 Apollo CM shield-forward CSV loads"),
+		LoadRefCsv(TEXT("apollo_cm_cd_shield_forward_tn_d3890.csv"), Rows)))
+	{
+		return false;
+	}
+	if (!TestEqual(TEXT("Digitized TN D-3890 CSV holds 12 Mach rows (M 0.2-3.4)"), Rows.Num(), 12))
+	{
+		return false;
+	}
+	for (const TArray<FString>& C : Rows)
+	{
+		const double Mach = FCString::Atod(*C[0]);
+		const double Expected = FCString::Atod(*C[1]);
+		const double Cd = ReverseCd(Mach);
+		if (!TestTrue(FString::Printf(TEXT("Heat shield M=%.2f: model Cd %.4f matches TN D-3890 digitized %.2f (%s)"),
+			Mach, Cd, Expected, *C[2]), FMath::IsNearlyEqual(Cd, Expected, 2.0e-3)))
+		{
+			return false;
+		}
+	}
+	TestTrue(TEXT("Shield table clamps to 0.84 below M0.2 and 1.47 above M20"),
+		FMath::IsNearlyEqual(ReverseCd(0.05), 0.84, 2.0e-3) && FMath::IsNearlyEqual(ReverseCd(25.0), 1.47, 2.0e-3));
+	TestTrue(TEXT("Shield transonic Cd 1.30 at M1.1 (old 1.28*MachCd gave 2.50) and 0.86 at M0.3 (old 1.30)"),
+		FMath::IsNearlyEqual(ReverseCd(1.10), 1.30, 2.0e-3) && FMath::IsNearlyEqual(ReverseCd(0.30), 0.86, 2.0e-3));
+	{
+		const FCosmAeroResult Forward = Probe(2.0, FVector::UpVector);
+		const double MachCd2 = 1.0 + 0.95 * FMath::Exp(-FMath::Square((2.0 - 1.15) / 0.35));
+		TestTrue(TEXT("Heat shield apex-forward forebody stays on the Cylinder body law 0.72*MachCd (plus base drag 0.122)"),
+			FMath::IsNearlyEqual((Forward.DragN - Forward.BaseDragN) / (Forward.DynamicPressurePa * Parts[0].AxialAreaM2), 0.72 * MachCd2, 2.0e-3)
+			&& FMath::IsNearlyEqual(Forward.BaseDragN / (Forward.DynamicPressurePa * Parts[0].AxialAreaM2), 0.122, 2.0e-3));
+	}
+
+	FString Text;
+	const FString Path = FPaths::Combine(FPaths::ProjectDir(), TEXT("Tools/AeroReferenceData"),
+		TEXT("apollo_cm_aedc_tr67_238_tableIII.csv"));
+	if (!TestTrue(TEXT("Apollo CM Table III CSV loads"), FFileHelper::LoadFileToString(Text, *Path)))
+	{
+		return false;
+	}
+	TArray<FString> Lines;
+	Text.ParseIntoArrayLines(Lines, false);
+	struct FBin
+	{
+		double Mach = 0.0;
+		double Sum = 0.0;
+		int32 Count = 0;
+		double Min = 10.0;
+		double Max = -10.0;
+	};
+	TMap<int32, FBin> Bins;
+	int32 Alpha180RowChecked = 0;
+	double Alpha180Cd = 0.0;
+	for (FString Line : Lines)
+	{
+		Line.TrimStartAndEndInline();
+		if (Line.IsEmpty() || Line.StartsWith(TEXT("#")) || Line.StartsWith(TEXT("facility"))) { continue; }
+		TArray<FString> C;
+		Line.ParseIntoArray(C, TEXT(","), false);
+		if (C.Num() < 11) { continue; }
+		const FString Facility = C[0].TrimStartAndEnd();
+		if (Facility == TEXT("VKF-L")) { continue; } // low-density outlier at M10.15 (-CA 1.77)
+		const double Mach = FCString::Atod(*C[2]);
+		const double Alpha = FCString::Atod(*C[5]);
+		const double NegCA = FCString::Atod(*C[6]);
+		if (Alpha < 168.0 || Alpha > 181.0) { continue; }
+		if (Mach > 19.8 && Mach < 19.9 && Alpha >= 179.5)
+		{
+			Alpha180RowChecked = 1;
+			Alpha180Cd = NegCA;
+		}
+		const int32 Key = FMath::RoundToInt(Mach * 100.0);
+		FBin& Bin = Bins.FindOrAdd(Key);
+		Bin.Mach = Mach;
+		Bin.Sum += NegCA;
+		Bin.Count += 1;
+		Bin.Min = FMath::Min(Bin.Min, NegCA);
+		Bin.Max = FMath::Max(Bin.Max, NegCA);
+	}
+	TestEqual(TEXT("Table III alpha=180 row at M19.83 was found"), Alpha180RowChecked, 1);
+	TestTrue(TEXT("Table III M19.83 alpha=180 -CA 1.472 matches model within 0.02"),
+		FMath::IsNearlyEqual(Alpha180Cd, 1.472, 2.0e-3) && FMath::IsNearlyEqual(ReverseCd(19.83), Alpha180Cd, 2.0e-2));
+	double Worst = 0.0;
+	int32 BinsChecked = 0;
+	for (const TPair<int32, FBin>& Pair : Bins)
+	{
+		const FBin& Bin = Pair.Value;
+		const double Mean = Bin.Sum / FMath::Max(Bin.Count, 1);
+		const double Model = ReverseCd(Bin.Mach);
+		Worst = FMath::Max(Worst, FMath::Abs(Model - Mean));
+		++BinsChecked;
+		if (!TestTrue(FString::Printf(TEXT("Table III M=%.2f: mean -CA %.3f (%.3f-%.3f, %d rows) vs shield table %.3f (+/-0.07)"),
+			Bin.Mach, Mean, Bin.Min, Bin.Max, Bin.Count, Model), FMath::Abs(Model - Mean) <= 0.07))
+		{
+			return false;
+		}
+	}
+	TestTrue(TEXT("Table III cross-check covered at least 10 Mach bins"), BinsChecked >= 10);
+	AddInfo(FString::Printf(TEXT("Apollo shield check: 12 TN D-3890 digitized rows (M0.2-3.4) + %d Table III Mach bins (M>=2.08, alpha 168-181 deg), max |model - bin mean| = %.3f (M19.83 alpha180 row %.3f)"),
+		BinsChecked, Worst, Alpha180Cd));
+	return true;
+}
+
 // HB-2 transonic and Mach-effects tables versus BodyForce/SolveParts. The reference table is
 // parsed from Tools/AeroReferenceData; the test article is the 25 deg cone + cylinder +
 // 10 deg flare stack above. CNalpha and xcp/l follow the wind-tunnel data; axial drag now
@@ -1210,16 +1347,18 @@ bool FCosmAeroAgardBTransonicTest::RunTest(const FString&)
 		&& ModelCDf0[0] / RefCDf0[0] > 0.85 && ModelCDf0[0] / RefCDf0[0] < 1.20
 		&& ModelCDf0[1] / RefCDf0[1] > 0.85 && ModelCDf0[1] / RefCDf0[1] < 1.25
 		&& ModelCDf0[2] / RefCDf0[2] > 0.85 && ModelCDf0[2] / RefCDf0[2] < 1.20);
-	TestTrue(TEXT("AGARD-B drag: model 0->12 deg growth 11.05/8.46/6.98x follows reference 10.9/7.8/5.3x"),
-		ModelCDf12[0] / ModelCDf0[0] > 9.5 && ModelCDf12[0] / ModelCDf0[0] < 12.5
-		&& ModelCDf12[1] / ModelCDf0[1] > 7.5 && ModelCDf12[1] / ModelCDf0[1] < 9.5
-		&& ModelCDf12[2] / ModelCDf0[2] > 6.0 && ModelCDf12[2] / ModelCDf0[2] < 8.0
+	TestTrue(TEXT("AGARD-B drag: model 0->12 deg growth 9.34/7.13/5.76x follows reference 10.9/7.8/5.3x"),
+		ModelCDf12[0] / ModelCDf0[0] > 8.5 && ModelCDf12[0] / ModelCDf0[0] < 11.0
+		&& ModelCDf12[1] / ModelCDf0[1] > 6.5 && ModelCDf12[1] / ModelCDf0[1] < 8.5
+		&& ModelCDf12[2] / ModelCDf0[2] > 5.0 && ModelCDf12[2] / ModelCDf0[2] < 7.0
 		&& RefCDf12[0] / RefCDf0[0] > 9.0 && RefCDf12[0] / RefCDf0[0] < 12.0
 		&& RefCDf12[2] / RefCDf0[2] > 4.5 && RefCDf12[2] / RefCDf0[2] < 6.0);
-	TestTrue(TEXT("AGARD-B drag: model forebody drag at 12 deg is 1.05-1.25x the reference CDf"),
-		ModelCDf12[0] / RefCDf12[0] > 1.0 && ModelCDf12[0] / RefCDf12[0] < 1.20
-		&& ModelCDf12[1] / RefCDf12[1] > 1.05 && ModelCDf12[1] / RefCDf12[1] < 1.35
-		&& ModelCDf12[2] / RefCDf12[2] > 1.05 && ModelCDf12[2] / RefCDf12[2] < 1.35);
+	TestTrue(TEXT("AGARD-B drag: model forebody drag at 12 deg is 0.89/1.02/1.03x the reference CDf (was 1.22-1.25x)"),
+		FMath::IsNearlyEqual(ModelCDf12[0], 0.1233, 0.003) && FMath::IsNearlyEqual(ModelCDf12[1], 0.1632, 0.003)
+		&& FMath::IsNearlyEqual(ModelCDf12[2], 0.1607, 0.003)
+		&& ModelCDf12[0] / RefCDf12[0] > 0.85 && ModelCDf12[0] / RefCDf12[0] < 1.05
+		&& ModelCDf12[1] / RefCDf12[1] > 0.90 && ModelCDf12[1] / RefCDf12[1] < 1.10
+		&& ModelCDf12[2] / RefCDf12[2] > 0.90 && ModelCDf12[2] / RefCDf12[2] < 1.10);
 	const FAgardBProbe BodyOnly077 = ProbeAgardB(ForebodyParts, G, 0.77, 0.0, true);
 	TestTrue(TEXT("AGARD-B drag: isolated cone+cylinder forebody is 0.0069 at M0.77 (52% of total model forebody; wing edge drag 48%)"),
 		FMath::IsNearlyEqual(BodyOnly077.CD, 0.0069, 0.0015) && BodyOnly077.CD / ModelCDf0[0] > 0.45 && BodyOnly077.CD / ModelCDf0[0] < 0.62);

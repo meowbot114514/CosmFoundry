@@ -14,6 +14,16 @@
 
 ![三维风洞及自由转动](../Verification/AeroLab3D.png)
 
+### CFD 参考视图（`CFD VIEW`）
+
+- 顶栏 `CFD VIEW` 进入离线 SU2 参考视图（`EXIT CFD` 返回风洞）；此视图**不是当前试件的气动求解**，只读 `Saved/AeroLab/Cfd/*.cfd.json`，目录为空时回退到仓库 `Tools/AeroReferenceData/cfd/`。
+- 当前数据由 `Tools/AeroCfd/export_cfd_view.py` 从真实 SU2 v8.6.0 RANS SST 离线计算输出生成：`cylinder_m03`（M0.30，3000 步非定常尾流快照，CD 0.365）与 `cylinder_m2`（M2.00，AUSM/CFL2 8000 步，CD≈1.472），均为 16384 四边形 O 网格、远场 15D、128 个表面采样、73×65 场网格。来源、容差与限制见 [AERO_CFD_VIEW_2026-12-29.md](../Verification/AERO_CFD_VIEW_2026-12-29.md)。
+- 默认按左侧 `Mach` 选最接近的 CFD 算例（M0.8 → M0.3，改到 M2.0 → M2.0）；右侧 `03 CFD DATASETS` 显示全部算例，点击行固定（`PINNED`），`RESET` 或重新进入 `CFD VIEW` 取消固定并恢复按 Mach 自动匹配。左侧试件的几何、质量、攻角等不参与 CFD 数据计算，改动 Mach 只切换最近算例。
+- 中间面板：Mach 场热图 + 等值线（M2 可见弓形激波与尾流；M0.3 为涡脱落尾流）、按表面 Cp 着色的圆柱环、Mach/Cp 色标与算例元数据；底部三张曲线图显示 `SURFACE Cp / THETA deg`、`MACH / X/D (CUT Y/D 0.75)`、`CD / ITERATION`。`EXPORT CSV` 仍只导出当前试件风洞数据，不导出 CFD 参考数据集。
+- 验收：编辑器自动化 `CosmFoundry.AeroLab.CfdReference` 检查数据解析、字段范围与最近 Mach 选择；离屏渲染 `CosmFoundry.Rendered.AeroLab` 点击 `LabCfd` 并保存 `Saved/Screenshots/AeroLabCfd.png`。
+
+![Aero Lab CFD 参考视图](../Verification/AeroLabCfd.png)
+
 ## 操作
 
 - 天体按钮轮换当前星系中有表面的天体。Altitude 使用天体基准面以上的千米数。选择无大气天体或超过大气顶时，气动力归零，系数和曲线停用。
@@ -70,7 +80,7 @@
 
 ## 物理约定和限制
 
-复用 FCosmBodyInfo::SampleAir、CosmVesselAero::BuildParts 和 SolveParts。飞行积分器、部件目录和存档格式不变。每次打开使用一份已连接设计，切级时重建几何，改变工况时重新采样。静态扫描固定姿态，无推力、角速度、降落伞展开、烧蚀及结构断裂。静态恢复力矩不能单独证明动态稳定性。
+复用 FCosmBodyInfo::SampleAir、CosmVesselAero::BuildParts 和 SolveParts。飞行积分器、部件目录和存档格式不变。每次打开使用一份已连接设计，切级时重建几何，改变工况时重新采样。静态扫描固定姿态，无推力、角速度、降落伞展开、烧蚀及结构断裂。静态恢复力矩不能单独证明动态稳定性。2026-12-29 起 `BuildParts/SolveParts` 使用并集遮挡与尾流/底压闭合缓存、翼面 4×2 条带、修正牛顿高 Mach 横流与分离阻力标定（详见 [CFD 拟真路线图](AERO_CFD_ROADMAP.md)）；`cosm.Aero.Model 0` 可切换到旧路径做 A/B 对比。
 
 零滚转时，正攻角将速度从 +Z 偏向 −X，正升力沿垂直于空速的 +X 侧，正俯仰绕 +Y。Lift 是合升力大小，Cl 取其有符号投影。参考面积 S 为最大非翼部件横向直径 D 对应的圆面积，纯翼面取总翼面积并反算等效 D；含 `Aircraft` 整体机时 S 取各机 `WingAreaM2` 之和、D 取面积加权 MAC（`f35a` 为 42.7 m² / 4.17 m，故 Cm 按 `q·S·MAC`，Pitch margin 以 MAC 计）。Cd、Cl 按 qS 归一化，Cm 按 qSD 归一化。跨级比较时注意参考面积变化。
 
@@ -92,10 +102,10 @@
 
 ## 复验入口
 
-- 编辑器运行 CosmFoundry.AeroLab，检查逐件合力与力矩、正负攻角、参考面积、限幅、真空、千片圆盘积分、端口匹配、遮挡和分级；`CosmFoundry.AeroLab.StandaloneWindow` 检查独立窗口的天体加载、库装试件与评估；`CosmFoundry.AeroLab.FlightRecorder` 检查飞行 CSV 列与求解器侧滑/限幅字段。
+- 编辑器运行 CosmFoundry.AeroLab（含 `CfdReference` 离线 CFD 数据解析/最近 Mach 测试），检查逐件合力与力矩、正负攻角、参考面积、限幅、真空、千片圆盘积分、端口匹配、遮挡和分级；`CosmFoundry.AeroLab.StandaloneWindow` 检查独立窗口的天体加载、库装试件与评估；`CosmFoundry.AeroLab.FlightRecorder` 检查飞行 CSV 列与求解器侧滑/限幅字段。
 - 游戏模式运行 CosmFoundry.Flight.RigidBody.AdapterCompound，检查三款真实 Chaos 凸包、焊接后模拟质量及刷新后质量。其余刚体回归覆盖发射台分级、旋转地表着陆、RCS 与触地材质。
 - 离屏渲染运行 CosmFoundry.Rendered.AeroLab、CosmFoundry.Rendered.VabEditor 和 CosmFoundry.Rendered.AeroInfo。检查试件切换、导出、返回、空设计保护、VAB 操作与游戏内 Aero Info 窗口开关/截图；测试截图写入 Saved/Screenshots。
-- 外部监测程序运行 `powershell -File Tools\AeroMonitor\Test.ps1`：编译 `CosmAeroMonitor.exe` 后验证实时跟随新会话轮换、增量尾读（含半行与坏行恢复）、`--file` 回放（含带逗号/引号的船名）、`.parts.csv` 多级段几何解析、FLOW/TELEMETRY 视图切换、`--cursor maxq`/秒定位和快照导出。
+- 外部监测程序运行 `powershell -File Tools\AeroMonitor\Test.ps1`：编译 `CosmAeroMonitor.exe` 后验证实时跟随新会话轮换、增量尾读（含半行与坏行恢复）、`--file` 回放（含带逗号/引号的船名）、`.parts.csv` 多级段几何解析、FLOW/TELEMETRY/PARTS/CFD 视图切换、`--cursor maxq`/秒定位、离线 CFD 参考快照/最近 Mach/算例固定和快照导出。
 - 已知边界包括固定来流近似、侧向遮挡的包围盒近似、同一级所有油箱统一填充、未对万件构型连续拖动风洞控件做性能验收。开启风洞期间暂时关闭 UE 全局屏幕调试消息显示，退出时还原原设置。
 
 ## 第二阶段实测记录

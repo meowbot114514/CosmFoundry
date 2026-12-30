@@ -299,7 +299,7 @@ bool FCosmVabPartEditingTest::RunTest(const FString& Parameters)
 		Vab->SetSelectedTransformField(ECosmVabTransformField::LocationZ, 100.0);
 		Vab->SetSelectedTransformField(ECosmVabTransformField::LocationZ, 200.0);
 		Vab->EndFineEdit();
-		TestTrue(TEXT("Slider edits stay live at 50 deg and Z=200"), 
+		TestTrue(TEXT("Slider edits stay live at 50 deg and Z=200"),
 			FMath::IsNearlyEqual(LegSlot.Customization.LegDeployAngleDeg, 50.0, 1.0e-4)
 			&& FMath::IsNearlyEqual(LegSlot.Transform.GetLocation().Z, 200.0, 1.0e-3)
 			&& !Vab->IsFineEditActive());

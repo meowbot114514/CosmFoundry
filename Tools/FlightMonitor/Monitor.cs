@@ -30,6 +30,13 @@ namespace CosmFoundry
         int side;
         int passOffset;
         int offset;
+        int diagTab; // 0 = GPU passes, 1 = async jobs, 2 = object scan
+        int jobOffset, objectOffset;
+        Rectangle chartRect;
+        readonly Rectangle[] diagTabRects = new Rectangle[3];
+        int hoverSample = -1;
+        readonly bool hasHoverProbe, hasClickProbe;
+        readonly Point hoverProbe, clickProbe;
         const int Limit=2400;
         readonly string screenshot, pid;
         int takeAfter;
@@ -47,6 +54,18 @@ namespace CosmFoundry
             int i=Array.IndexOf(args,name);
             return i<0 || i+1>=args.Length ? null : args[i+1];
         }
+        static bool TryParsePoint(string s, out Point p)
+        {
+            p=Point.Empty;
+            if(string.IsNullOrEmpty(s)) return false;
+            string[] parts=s.Split(',');
+            int x,y;
+            if(parts.Length!=2) return false;
+            if(!int.TryParse(parts[0].Trim(),out x)) return false;
+            if(!int.TryParse(parts[1].Trim(),out y)) return false;
+            p=new Point(x,y);
+            return true;
+        }
         MonitorWindow(string[] args)
         {
             string explicitFolder=Arg(args,"--dir");
@@ -54,13 +73,21 @@ namespace CosmFoundry
             folder=Path.GetFullPath(explicitFolder ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"..\Telemetry"));
             screenshot=Arg(args,"--snapshot");
             pid=Arg(args,"--pid");
+            hasHoverProbe=TryParsePoint(Arg(args,"--hover"),out hoverProbe);
+            hasClickProbe=TryParsePoint(Arg(args,"--click"),out clickProbe);
             int.TryParse(Arg(args,"--samples"),out takeAfter);
+            string dtArg=Arg(args,"--diag-tab");
+            if(dtArg!=null) {
+                string d=dtArg.ToLowerInvariant();
+                diagTab=d=="jobs"?1:d=="objects"||d=="object"?2:0;
+            }
             Text="CosmFoundry   /   Flight Monitor";
             BackColor=Bg;
             ForeColor=Ink;
             Font=new Font("Microsoft YaHei UI",9);
             DoubleBuffered=true;
             ResizeRedraw=true;
+            KeyPreview=true;
             StartPosition=FormStartPosition.CenterScreen;
             MinimumSize=new Size(1000,740);
             ClientSize=new Size(1180,790);
@@ -106,12 +133,15 @@ namespace CosmFoundry
             seek.SetBounds(18,ClientSize.Height-41,ClientSize.Width-36,32);
             seek.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
             seek.TickStyle=TickStyle.None;
-            seek.Scroll+=delegate { offset=0; Invalidate(); };
+            seek.Scroll+=delegate { offset=0; hoverSample=-1; Invalidate(); };
             Controls.Add(seek);
             MouseWheel+=delegate(object sender,MouseEventArgs e) {
                 if(samples.Count==0) return;
                 if(side==1) {
-                    passOffset=Math.Max(0,passOffset-Math.Sign(e.Delta));
+                    int dir=Math.Sign(e.Delta);
+                    if(diagTab==0) passOffset=Math.Max(0,passOffset-dir);
+                    else if(diagTab==1) jobOffset=Math.Max(0,jobOffset-dir);
+                    else objectOffset=Math.Max(0,objectOffset-dir);
                     Invalidate();
                     return;
                 }
@@ -142,10 +172,23 @@ namespace CosmFoundry
                 if(samples.Count>=Math.Max(1,takeAfter)) {
                     using(var bmp=new Bitmap(Width,Height)) {
                         DrawToBitmap(bmp,new Rectangle(0,0,Width,Height));
+                        if(hasClickProbe) {
+                            HandleClick(clickProbe);
+                            hoverSample=-1;
+                            UpdateControls();
+                            Invalidate();
+                            DrawToBitmap(bmp,new Rectangle(0,0,Width,Height));
+                        }
+                        if(hasHoverProbe) {
+                            UpdateHover(hoverProbe);
+                            Invalidate();
+                            DrawToBitmap(bmp,new Rectangle(0,0,Width,Height));
+                        }
                         bmp.Save(screenshot,System.Drawing.Imaging.ImageFormat.Png);
                     }
                     WriteFile(Path.ChangeExtension(screenshot,"csv"));
                     if(!offline) WriteFile(Path.ChangeExtension(screenshot,"jsonl"));
+                    WriteSummary(Path.ChangeExtension(screenshot,"json"));
                     Close();
                 } else if((DateTime.UtcNow-start).TotalSeconds>60) { Environment.ExitCode=2; Close(); }
             };
@@ -182,6 +225,100 @@ namespace CosmFoundry
             if(!seek.Enabled) seek.Value=seek.Maximum;
             earlier.Visible=later.Visible=save.Enabled && Current.ContainsKey("hitches");
             Invalidate();
+        }
+        void UpdateHover(Point p)
+        {
+            hoverSample=(samples.Count>0 && chartRect.Contains(p)) ? ChartIndexAt(p.X) : -1;
+        }
+        int ChartIndexAt(int x)
+        {
+            if(samples.Count==0 || chartRect.IsEmpty) return -1;
+            int end=Math.Max(0,Math.Min(seek.Value,samples.Count-1));
+            int first=Math.Max(0,end-119);
+            if(end<=first) return end;
+            double u=(x-chartRect.Left)/(double)Math.Max(1,chartRect.Width);
+            u=Math.Max(0.0,Math.Min(1.0,u));
+            int idx=(int)Math.Round(first+u*(end-first));
+            return Math.Max(first,Math.Min(end,idx));
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if(samples.Count==0) return;
+            int next=chartRect.Contains(e.Location) ? ChartIndexAt(e.X) : -1;
+            if(next!=hoverSample) { hoverSample=next; Invalidate(); }
+            Cursor=next>=0 ? Cursors.Cross : Cursors.Default;
+        }
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if(hoverSample!=-1) { hoverSample=-1; Invalidate(); }
+            Cursor=Cursors.Default;
+        }
+        void HandleClick(Point p)
+        {
+            if(samples.Count==0) return;
+            if(p.Y>=161 && p.Y<=193 && p.X>=32 && p.X<240) {
+                mode=(Mode)Math.Max(0,Math.Min(3,(p.X-32)/52));
+                hoverSample=-1;
+                Invalidate();
+                return;
+            }
+            if(side==1) {
+                for(int i=0;i<diagTabRects.Length;i++) {
+                    if(diagTabRects[i].Width>0 && diagTabRects[i].Contains(p)) {
+                        diagTab=i;
+                        Invalidate();
+                        return;
+                    }
+                }
+            }
+            foreach(var row in rows) if(row.Key.Contains(p)) {
+                module=row.Value;
+                mode=Mode.Module;
+                hoverSample=-1;
+                Invalidate();
+                return;
+            }
+            if(chartRect.Contains(p)) {
+                int idx=ChartIndexAt(p.X);
+                if(idx>=0) {
+                    if(!offline && !frozen) frozen=true;
+                    seek.Value=idx;
+                    hoverSample=-1;
+                    UpdateControls();
+                    Invalidate();
+                }
+                return;
+            }
+        }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if(e.KeyCode==Keys.Space) {
+                if(!offline) { frozen=!frozen; UpdateControls(); }
+                e.Handled=true; e.SuppressKeyPress=true; return;
+            }
+            if(e.KeyCode==Keys.D1) { mode=Mode.Frame; Invalidate(); e.Handled=true; return; }
+            if(e.KeyCode==Keys.D2) { mode=Mode.Stall; Invalidate(); e.Handled=true; return; }
+            if(e.KeyCode==Keys.D3) { mode=Mode.Memory; Invalidate(); e.Handled=true; return; }
+            if(e.KeyCode==Keys.D4) { mode=Mode.Module; Invalidate(); e.Handled=true; return; }
+            if(samples.Count==0) return;
+            if(e.KeyCode==Keys.OemOpenBrackets) { Jump(-1); e.Handled=true; return; }
+            if(e.KeyCode==Keys.OemCloseBrackets) { Jump(1); e.Handled=true; return; }
+            if(e.KeyCode==Keys.Left || e.KeyCode==Keys.Right || e.KeyCode==Keys.Home || e.KeyCode==Keys.End) {
+                if(!offline && !frozen) frozen=true;
+                int step=(e.Modifiers & Keys.Shift)==Keys.Shift ? 10 : 1;
+                int next=seek.Value;
+                if(e.KeyCode==Keys.Home) next=0;
+                else if(e.KeyCode==Keys.End) next=samples.Count-1;
+                else next += e.KeyCode==Keys.Left ? -step : step;
+                seek.Value=Math.Max(0,Math.Min(samples.Count-1,next));
+                hoverSample=-1;
+                UpdateControls();
+                Invalidate();
+                e.Handled=true; e.SuppressKeyPress=true;
+            }
         }
         void ClearData()
         {
@@ -226,7 +363,10 @@ namespace CosmFoundry
             string[] fields=("pid frame ut ms p95 p99 p999 low01 gt rt gpu ram peak budget_ms hitch_ms worst_ms worst_frame "+
                 "intervals over_budget hitches total_hitches altitude_m speed_mps fuel_kg charge_ec links fleet actors rails_actors terminals max_hops research_credit chunks queued pending failed_builds queue_ms worker_ms workers gt_wait rt_wait rhi_ms growth ram_rate "+
                 "charge_capacity_ec net_ec_per_s heat_k heat_limit_k max_joint_utilization total_dv_mps current_stage_dv_mps attitude_error_deg "+
-                "viz_panels_open viz_hub_open viz_snapshot_ms viz_paint_ms auto_export telemetry_samples telemetry_events telemetry_rotations telemetry_ring_samples telemetry_ring_events").Split(' ');
+                "viz_panels_open viz_hub_open viz_snapshot_ms viz_paint_ms auto_export telemetry_samples telemetry_events telemetry_rotations telemetry_ring_samples telemetry_ring_events "+
+                "low_fps map eva warp soi_radius_m body_rotation_s stage throttle rails landed soi_geometric surface_speed_mps body_tilt_deg soi_parent "+
+                "orbit_apo_m orbit_peri_m orbit_e orbit_period_s docked impact_damage nearest_entity_m heat_shield_coverage charge_cap_ec joint_utilization "+
+                "vessels debris object_base object_new object_retained gc_epoch").Split(' ');
             string[] modules="Vessel Fleet Orbit PQS Colony Signal Map Solar HUD Career Save Load Objectives".Split(' ');
             var passes=samples.Select(GpuPasses).Where(v=>v!=null).SelectMany(v=>v.Keys)
                 .Distinct(StringComparer.Ordinal).Take(512).OrderBy(k=>k,StringComparer.Ordinal).ToArray();
@@ -245,9 +385,102 @@ namespace CosmFoundry
         }
         static string CsvValue(Row r,string key)
         {
-            if(r==null || !r.ContainsKey(key)) return "";
+            if(r==null) return "";
+            if(key=="low_fps") {
+                double p99=Num(r,"p99");
+                return p99>0 ? (1000.0/p99).ToString("R",System.Globalization.CultureInfo.InvariantCulture) : "";
+            }
+            if(!r.ContainsKey(key)) return "";
             double value=Num(r,key);
             return value<0 && key!="altitude_m" && key!="ram_rate" ? "" : value.ToString("R",System.Globalization.CultureInfo.InvariantCulture);
+        }
+        static double LowFps(Row r)
+        {
+            double p99=Num(r,"p99");
+            return p99>0 ? 1000.0/p99 : -1;
+        }
+        Row HoverValues(int idx)
+        {
+            Row h=new Row();
+            h["x"]=hoverProbe.X;
+            h["y"]=hoverProbe.Y;
+            h["sample_index"]=idx;
+            if(idx>=0 && idx<samples.Count) {
+                Row sample=samples[idx];
+                h["frame"]=Num(sample,"frame");
+                h["ut"]=Num(sample,"ut");
+                h["ms"]=Num(sample,"ms");
+                h["worst_ms"]=Num(sample,"worst_ms");
+                h["view"]=mode.ToString().ToLowerInvariant();
+            }
+            return h;
+        }
+        void WriteSummary(string path)
+        {
+            Row root=new Row();
+            root["state"]=offline ? "offline" : frozen ? "frozen" : online ? "live" : (samples.Count>0 ? "disconnected" : "waiting");
+            root["view"]=mode.ToString().ToLowerInvariant();
+            root["module"]=module;
+            root["side"]=side==1 ? "diagnostics" : side==2 ? "telemetry" : "tasks";
+            root["diag_tab"]=diagTab==1 ? "jobs" : diagTab==2 ? "objects" : "gpu";
+            root["samples"]=samples.Count;
+            root["cursor"]=seek.Value;
+            Row r=Current;
+            root["frame"]=Num(r,"frame");
+            root["ut"]=Num(r,"ut");
+            root["ms"]=Num(r,"ms");
+            root["p95"]=Num(r,"p95");
+            root["p99"]=Num(r,"p99");
+            root["low_fps"]=LowFps(r);
+            root["worst_ms"]=Num(r,"worst_ms");
+            root["worst_frame"]=Num(r,"worst_frame");
+            root["hitches"]=Num(r,"hitches");
+            root["total_hitches"]=Num(r,"total_hitches");
+            root["ram"]=Num(r,"ram");
+            root["peak"]=Num(r,"peak");
+            root["growth"]=Num(r,"growth");
+            root["diagnosis"]=Str(r,"diagnosis");
+            root["jobs"]=Items(r,"jobs").Length;
+            root["objects"]=Items(r,"objects").Length;
+            Row passes=GpuPasses(r);
+            root["gpu_passes"]=passes==null ? 0 : passes.Count;
+
+            double maxWorst=-1, maxMs=-1, maxRam=-1, maxPeak=-1, maxGpu=-1, maxGt=-1, maxRt=-1;
+            int worstSample=-1, hitchSamples=0;
+            double hitchEvents=0;
+            for(int i=0;i<samples.Count;i++) {
+                Row q=samples[i];
+                double w=Num(q,"worst_ms");
+                if(w>maxWorst) { maxWorst=w; worstSample=i; }
+                maxMs=Math.Max(maxMs,Num(q,"ms"));
+                maxRam=Math.Max(maxRam,Num(q,"ram"));
+                maxPeak=Math.Max(maxPeak,Num(q,"peak"));
+                maxGpu=Math.Max(maxGpu,Num(q,"gpu"));
+                maxGt=Math.Max(maxGt,Num(q,"gt"));
+                maxRt=Math.Max(maxRt,Num(q,"rt"));
+                double h=Num(q,"hitches");
+                if(h>0) { ++hitchSamples; hitchEvents+=h; }
+            }
+            Row session=new Row();
+            session["max_worst_ms"]=maxWorst>=0?maxWorst:0;
+            session["worst_sample"]=worstSample;
+            if(worstSample>=0) {
+                session["worst_sample_frame"]=Num(samples[worstSample],"frame");
+                session["worst_frame"]=Num(samples[worstSample],"worst_frame");
+                session["worst_fps"]=maxWorst>0?1000.0/maxWorst:-1;
+            }
+            session["max_ms"]=maxMs>=0?maxMs:0;
+            session["max_ram"]=maxRam>=0?maxRam:0;
+            session["max_peak"]=maxPeak>=0?maxPeak:0;
+            session["max_gpu"]=maxGpu>=0?maxGpu:0;
+            session["max_gt"]=maxGt>=0?maxGt:0;
+            session["max_rt"]=maxRt>=0?maxRt:0;
+            session["hitch_samples"]=hitchSamples;
+            session["hitch_events"]=hitchEvents;
+            root["session"]=session;
+
+            root["hover"]=hasHoverProbe ? HoverValues(hoverSample) : null;
+            File.WriteAllText(path,json.Serialize(root),new System.Text.UTF8Encoding(false));
         }
         void Save(object sender,EventArgs e)
         {

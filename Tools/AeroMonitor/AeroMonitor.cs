@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Management;
 using System.Text;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 namespace CosmFoundry
@@ -84,6 +85,33 @@ namespace CosmFoundry
         public string Pending = "";
     }
 
+    sealed class CfdSurfacePoint
+    {
+        public double ThetaDeg, XOverD, YOverD, Cp, Mach;
+    }
+
+    sealed class CfdContour
+    {
+        public double Level;
+        public bool Major;
+        public List<double[]> Polylines = new List<double[]>();
+    }
+
+    sealed class CfdDataset
+    {
+        public string Case = "", Title = "", Shape = "", Solver = "", Scheme = "", Provenance = "", Notes = "", SourceFile = "";
+        public double Mach, AlphaDeg, Reynolds, FinalCd, FinalCl, CpMin, CpMax, MachMin, MachMax, RefDiameterM = 1.0, RadiusM = 0.5;
+        public int MeshCells, Iterations;
+        public int Nx, Ny;
+        public double XMin = -2.0, XMax = 2.5, YMin = -2.0, YMax = 2.0;
+        public double[] FieldMach = new double[0], FieldCp = new double[0];
+        public List<CfdContour> Contours = new List<CfdContour>();
+        public List<CfdSurfacePoint> Surface = new List<CfdSurfacePoint>();
+        public double[] CutX = new double[0], CutMach = new double[0];
+        public double[] ConvIter = new double[0], ConvCd = new double[0];
+        public double BodyRadiusOverD { get { return RefDiameterM > 0.0 ? RadiusM / RefDiameterM : 0.5; } }
+    }
+
     // CosmFoundry / Aero Monitor: external, read-only flight aerodynamics
     // monitoring window. It tails the real-time CSV written by
     // UCosmFlightAeroRecorder under Saved/AeroLab/Flight (or replays a file),
@@ -115,6 +143,14 @@ namespace CosmFoundry
         const int MaxLineBytes = 1024 * 1024;
         const int MaxTelemetrySamples = 12000;
         const int MaxTelemetryEvents = 2000;
+        // Offline SU2 CFD reference datasets (viewMode 3). Read-only, not live telemetry.
+        string cfdDir = "";
+        readonly string cfdDirArg;
+        readonly List<CfdDataset> cfdSets = new List<CfdDataset>();
+        readonly Dictionary<string, Bitmap> cfdBitmapCache = new Dictionary<string, Bitmap>();
+        int cfdIndex = -1;
+        bool cfdPinned = false;
+
         string sourcePath = "";
         bool followLatest = true;
         bool tail = true;
@@ -138,9 +174,22 @@ namespace CosmFoundry
         static string cachedBody = "", cachedVessel = "", cachedGuid = "";
 
         int maxMachIdx = -1, maxQIdx = -1, maxLoadIdx = -1, maxAltIdx = -1, limitedCount = 0;
+        int maxHeatIdx = -1, maxCritIdx = -1, maxShieldIdx = -1, maxJointIdx = -1;
         double maxMachVal, maxQVal, maxLoadVal, maxAltVal;
         double maxHeatFluxVal, maxCriticalKVal, maxHottestShieldVal, maxJointUtilVal;
         double tBase = 0.0;
+        readonly List<int> alarmSampleIdx = new List<int>();
+        readonly List<int> criticalAlarmSampleIdx = new List<int>();
+
+        // Selection / hover part detail (by part_id; resolved against currentGeometry + CurSample).
+        string selectedPartName = "";
+        string hoverPartName = "";
+        readonly string selectArg;
+
+        // Snapshot probes (client pixel coordinates; for automated hover/click verification).
+        readonly bool hasClickProbe, hasHoverProbe;
+        readonly Point clickProbe, hoverProbe;
+        bool probeClicking = false;
 
         // Extension 3: linked Saved/Telemetry/Flights samples + events.
         string telemetryDir = "";
@@ -157,14 +206,19 @@ namespace CosmFoundry
         readonly Dictionary<string, Rectangle> hits = new Dictionary<string, Rectangle>();
         Rectangle timelineRect;
         Rectangle[] polarTabRects = new Rectangle[3];
-        Rectangle[] partSortRects = new Rectangle[3];
+        Rectangle[] partSortRects = new Rectangle[4];
+        // TELEMETRY chart geometry captured during paint (hover readout + click-to-jump).
+        Rectangle[] chartPlots = new Rectangle[4];
+        double[] chartMapX0 = new double[4], chartMapX1 = new double[4], chartMapY0 = new double[4], chartMapY1 = new double[4];
         int polarMode = 0;
         int viewMode = 1; // 0 = telemetry charts, 1 = flow 2D/3D, 2 = parts/thermal/structure
         int colorMode = 0; // 0 = temperature heat, 1 = part load heat, 2 = per-component / hull loads
-        int partSort = 0; // 0 = load desc, 1 = temp desc, 2 = part order
+        int partSort = 0; // 0 = load desc, 1 = temp desc, 2 = moment desc, 3 = part order
         int partScroll = 0;
         string hoverKey = "";
         int hoverPolar = -1;
+        int hoverChart = -1;
+        int hoverChartIdx = -1;
         bool draggingTimeline = false;
 
         static void LogFatal(Exception ex, string source)
@@ -214,6 +268,19 @@ namespace CosmFoundry
             return i < 0 || i + 1 >= args.Length ? null : args[i + 1];
         }
 
+        static bool TryParsePoint(string s, out Point p)
+        {
+            p = Point.Empty;
+            if (string.IsNullOrEmpty(s)) return false;
+            string[] parts = s.Split(',');
+            int x, y;
+            if (parts.Length != 2) return false;
+            if (!int.TryParse(parts[0].Trim(), NumberStyles.Integer, Inv, out x)) return false;
+            if (!int.TryParse(parts[1].Trim(), NumberStyles.Integer, Inv, out y)) return false;
+            p = new Point(x, y);
+            return true;
+        }
+
         AeroMonitorWindow(string[] args)
         {
             string explicitFolder = Arg(args, "--dir");
@@ -234,6 +301,13 @@ namespace CosmFoundry
             snapshotPath = Arg(args, "--snapshot");
             argFile = Arg(args, "--file");
             cursorArg = Arg(args, "--cursor");
+            selectArg = Arg(args, "--select");
+            if (!string.IsNullOrEmpty(selectArg)) selectedPartName = selectArg;
+            cfdDirArg = Arg(args, "--cfd-dir");
+            string cfdCaseArg = Arg(args, "--cfd-case");
+            ResolveAndLoadCfd(cfdDirArg, cfdCaseArg);
+            hasClickProbe = TryParsePoint(Arg(args, "--click"), out clickProbe);
+            hasHoverProbe = TryParsePoint(Arg(args, "--hover"), out hoverProbe);
             if (!int.TryParse(Arg(args, "--samples"), NumberStyles.Integer, Inv, out snapshotSamples) || snapshotSamples < 1) snapshotSamples = 1;
             if (!double.TryParse(Arg(args, "--timeout"), NumberStyles.Float, Inv, out snapshotTimeoutSec) || snapshotTimeoutSec <= 0) snapshotTimeoutSec = 30.0;
 
@@ -255,6 +329,7 @@ namespace CosmFoundry
                 if (va == "telemetry" || va == "charts" || va == "0") viewMode = 0;
                 else if (va == "flow" || va == "1") viewMode = 1;
                 else if (va == "parts" || va == "thermal" || va == "2") viewMode = 2;
+                else if (va == "cfd" || va == "reference" || va == "3") viewMode = 3;
             }
             string colorArg = Arg(args, "--color");
             if (colorArg != null)
@@ -298,6 +373,233 @@ namespace CosmFoundry
             timer.Tick += OnTick;
             timer.Start();
             FormClosed += delegate { timer.Dispose(); };
+        }
+
+        // ---------------------------------------------------------------- CFD reference data
+
+        static object CfdGet(Dictionary<string, object> d, string key)
+        {
+            object v;
+            return d != null && d.TryGetValue(key, out v) ? v : null;
+        }
+
+        static Dictionary<string, object> CfdDict(object o) { return o as Dictionary<string, object>; }
+        static object[] CfdArr(object o)
+        {
+            object[] arr = o as object[];
+            if (arr != null) return arr;
+            System.Collections.IList list = o as System.Collections.IList;
+            if (list == null) return null;
+            object[] res = new object[list.Count];
+            for (int i = 0; i < list.Count; i++) res[i] = list[i];
+            return res;
+        }
+
+        static double CfdNum(object o, double fallback = 0.0)
+        {
+            if (o == null) return fallback;
+            try { return Convert.ToDouble(o, Inv); } catch { return fallback; }
+        }
+
+        static string CfdStr(object o)
+        {
+            return o == null ? "" : Convert.ToString(o, Inv);
+        }
+
+        static double[] CfdNumArray(object o)
+        {
+            object[] arr = CfdArr(o);
+            if (arr == null) return new double[0];
+            double[] res = new double[arr.Length];
+            for (int i = 0; i < arr.Length; i++) res[i] = arr[i] == null ? double.NaN : CfdNum(arr[i], double.NaN);
+            return res;
+        }
+
+        static CfdDataset ParseCfdDataset(string file)
+        {
+            JavaScriptSerializer ser = new JavaScriptSerializer();
+            ser.MaxJsonLength = 16 * 1024 * 1024;
+            Dictionary<string, object> root = ser.Deserialize<Dictionary<string, object>>(File.ReadAllText(file, Encoding.UTF8));
+            if (root == null || CfdStr(CfdGet(root, "format")) != "cosmfoundry.cfd.view.v1") return null;
+            CfdDataset d = new CfdDataset();
+            d.SourceFile = file;
+            d.Case = CfdStr(CfdGet(root, "case"));
+            if (d.Case.Length == 0) return null;
+            d.Title = CfdStr(CfdGet(root, "title"));
+            d.Shape = CfdStr(CfdGet(root, "shape"));
+            d.Solver = CfdStr(CfdGet(root, "solver"));
+            d.Scheme = CfdStr(CfdGet(root, "scheme"));
+            d.Provenance = CfdStr(CfdGet(root, "provenance"));
+            d.Notes = CfdStr(CfdGet(root, "notes"));
+            d.Mach = CfdNum(CfdGet(root, "mach"));
+            d.AlphaDeg = CfdNum(CfdGet(root, "alpha_deg"));
+            d.Reynolds = CfdNum(CfdGet(root, "reynolds"));
+            d.FinalCd = CfdNum(CfdGet(root, "final_cd"));
+            d.FinalCl = CfdNum(CfdGet(root, "final_cl"));
+            d.CpMin = CfdNum(CfdGet(root, "cp_min"));
+            d.CpMax = CfdNum(CfdGet(root, "cp_max"));
+            d.MachMin = CfdNum(CfdGet(root, "mach_min"));
+            d.MachMax = CfdNum(CfdGet(root, "mach_max"));
+            d.RefDiameterM = CfdNum(CfdGet(root, "ref_diameter_m"), 1.0);
+            d.RadiusM = CfdNum(CfdGet(root, "radius_m"), 0.5 * d.RefDiameterM);
+            d.MeshCells = (int)Math.Round(CfdNum(CfdGet(root, "mesh_cells")));
+            d.Iterations = (int)Math.Round(CfdNum(CfdGet(root, "iterations")));
+
+            object[] surface = CfdArr(CfdGet(root, "surface"));
+            if (surface == null) return null;
+            foreach (object it in surface)
+            {
+                Dictionary<string, object> o = CfdDict(it);
+                if (o == null) continue;
+                CfdSurfacePoint s = new CfdSurfacePoint();
+                s.ThetaDeg = CfdNum(CfdGet(o, "theta_deg"));
+                s.XOverD = CfdNum(CfdGet(o, "x_over_d"));
+                s.YOverD = CfdNum(CfdGet(o, "y_over_d"));
+                s.Cp = CfdNum(CfdGet(o, "cp"));
+                s.Mach = CfdNum(CfdGet(o, "mach"));
+                d.Surface.Add(s);
+            }
+            if (d.Surface.Count < 8) return null;
+
+            Dictionary<string, object> field = CfdDict(CfdGet(root, "field"));
+            if (field == null) return null;
+            d.Nx = (int)Math.Round(CfdNum(CfdGet(field, "nx")));
+            d.Ny = (int)Math.Round(CfdNum(CfdGet(field, "ny")));
+            d.XMin = CfdNum(CfdGet(field, "x_min"), -2.0);
+            d.XMax = CfdNum(CfdGet(field, "x_max"), 2.5);
+            d.YMin = CfdNum(CfdGet(field, "y_min"), -2.0);
+            d.YMax = CfdNum(CfdGet(field, "y_max"), 2.0);
+            d.FieldMach = CfdNumArray(CfdGet(field, "mach"));
+            d.FieldCp = CfdNumArray(CfdGet(field, "cp"));
+            if (d.Nx < 2 || d.Ny < 2 || d.FieldMach.Length != d.Nx * d.Ny || d.FieldCp.Length != d.Nx * d.Ny) return null;
+
+            object[] contours = CfdArr(CfdGet(root, "contours"));
+            if (contours != null)
+            {
+                foreach (object it in contours)
+                {
+                    Dictionary<string, object> o = CfdDict(it);
+                    if (o == null) continue;
+                    CfdContour c = new CfdContour();
+                    c.Level = CfdNum(CfdGet(o, "level"));
+                    object major;
+                    c.Major = o.TryGetValue("major", out major) && major is bool && (bool)major;
+                    object[] lines = CfdArr(CfdGet(o, "polylines"));
+                    if (lines != null)
+                    {
+                        foreach (object lv in lines)
+                        {
+                            object[] flat = CfdArr(lv);
+                            if (flat == null || flat.Length < 4) continue;
+                            double[] pts = new double[flat.Length];
+                            for (int i = 0; i < flat.Length; i++) pts[i] = CfdNum(flat[i]);
+                            c.Polylines.Add(pts);
+                        }
+                    }
+                    d.Contours.Add(c);
+                }
+            }
+
+            Dictionary<string, object> cut = CfdDict(CfdGet(root, "cutline"));
+            if (cut != null) { d.CutX = CfdNumArray(CfdGet(cut, "x_over_d")); d.CutMach = CfdNumArray(CfdGet(cut, "mach")); }
+
+            object[] conv = CfdArr(CfdGet(root, "convergence"));
+            if (conv != null)
+            {
+                List<double> ci = new List<double>(), cc = new List<double>();
+                foreach (object it in conv)
+                {
+                    object[] pair = CfdArr(it);
+                    if (pair == null || pair.Length < 2) continue;
+                    ci.Add(CfdNum(pair[0]));
+                    cc.Add(CfdNum(pair[1]));
+                }
+                d.ConvIter = ci.ToArray();
+                d.ConvCd = cc.ToArray();
+            }
+            return d;
+        }
+
+        void ResolveAndLoadCfd(string dirArg, string preferredCase)
+        {
+            string exeDir = AppDomain.CurrentDomain.BaseDirectory;
+            string[] candidates;
+            if (!string.IsNullOrEmpty(dirArg))
+            {
+                candidates = new[] { Path.GetFullPath(dirArg) };
+            }
+            else
+            {
+                candidates = new[]
+                {
+                    Path.GetFullPath(Path.Combine(exeDir, @"..\AeroLab\Cfd")),
+                    Path.GetFullPath(Path.Combine(exeDir, @"..\..\Tools\AeroReferenceData\cfd")),
+                    Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, @"Tools\AeroReferenceData\cfd"))
+                };
+            }
+            cfdDir = candidates[0];
+            foreach (string cand in candidates)
+            {
+                if (Directory.Exists(cand) && Directory.GetFiles(cand, "*.cfd.json").Length > 0) { cfdDir = cand; break; }
+            }
+            if (!Directory.Exists(cfdDir)) return;
+            foreach (string file in Directory.GetFiles(cfdDir, "*.cfd.json").OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    CfdDataset d = ParseCfdDataset(file);
+                    if (d != null) cfdSets.Add(d);
+                }
+                catch { }
+            }
+            cfdSets.Sort(delegate(CfdDataset a, CfdDataset b)
+            {
+                int c = a.Mach.CompareTo(b.Mach);
+                return c != 0 ? c : string.CompareOrdinal(a.Case, b.Case);
+            });
+            if (!string.IsNullOrEmpty(preferredCase))
+            {
+                for (int i = 0; i < cfdSets.Count; i++)
+                {
+                    if (string.Equals(cfdSets[i].Case, preferredCase, StringComparison.OrdinalIgnoreCase))
+                    {
+                        cfdIndex = i;
+                        cfdPinned = true;
+                        break;
+                    }
+                }
+            }
+            if (cfdIndex < 0 && cfdSets.Count > 0) cfdIndex = 0;
+        }
+
+        void EnsureCfdSelection()
+        {
+            if (cfdSets.Count == 0) { cfdIndex = -1; return; }
+            if (cfdIndex < 0 || cfdIndex >= cfdSets.Count) cfdIndex = 0;
+            if (cfdPinned) return;
+            AeroSample cur = CurSample();
+            if (cur == null) return;
+            int best = 0;
+            double bestD = double.MaxValue;
+            for (int i = 0; i < cfdSets.Count; i++)
+            {
+                double dd = Math.Abs(cfdSets[i].Mach - cur.Mach);
+                if (dd < bestD) { bestD = dd; best = i; }
+            }
+            cfdIndex = best;
+        }
+
+        CfdDataset CurrentCfd()
+        {
+            return cfdIndex >= 0 && cfdIndex < cfdSets.Count ? cfdSets[cfdIndex] : null;
+        }
+
+        void CycleCfd(int dir)
+        {
+            if (cfdSets.Count == 0) return;
+            cfdIndex = ((cfdIndex < 0 ? 0 : cfdIndex) + dir + cfdSets.Count) % cfdSets.Count;
+            cfdPinned = true;
+            Invalidate();
         }
 
         // ---------------------------------------------------------------- data
@@ -357,6 +659,30 @@ namespace CosmFoundry
             using (var bmp = new Bitmap(Width, Height))
             {
                 DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
+                if (hasClickProbe)
+                {
+                    probeClicking = true;
+                    HandleLeftClick(clickProbe, 1);
+                    probeClicking = false;
+                    draggingTimeline = false;
+                    dragging3d = false;
+                    Cursor = Cursors.Default;
+                    hoverKey = "";
+                    hoverPolar = -1;
+                    hoverPartName = "";
+                    hoverChart = -1;
+                    hoverChartIdx = -1;
+                    Invalidate();
+                    Update();
+                    DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
+                }
+                if (hasHoverProbe)
+                {
+                    UpdateHover(hoverProbe);
+                    Invalidate();
+                    Update();
+                    DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
+                }
                 bmp.Save(snapshotPath, System.Drawing.Imaging.ImageFormat.Png);
             }
             WriteSnapshotJson(Path.ChangeExtension(snapshotPath, ".json"));
@@ -1440,6 +1766,16 @@ namespace CosmFoundry
             return list;
         }
 
+        List<TelemetrySample> TelemetrySamplesFor(AeroSample s)
+        {
+            var empty = new List<TelemetrySample>();
+            if (s == null) return empty;
+            string guid = NormGuid(s.Guid);
+            List<TelemetrySample> list;
+            if (guid.Length == 0 || !telemetryByGuid.TryGetValue(guid, out list)) return empty;
+            return list;
+        }
+
         List<TelemetryEvent> RecentTelemetryEvents(AeroSample s, int max)
         {
             var result = new List<TelemetryEvent>();
@@ -1529,9 +1865,12 @@ namespace CosmFoundry
         void ResetStats()
         {
             maxMachIdx = maxQIdx = maxLoadIdx = maxAltIdx = -1;
+            maxHeatIdx = maxCritIdx = maxShieldIdx = maxJointIdx = -1;
             maxMachVal = maxQVal = maxLoadVal = maxAltVal = 0.0;
             maxHeatFluxVal = maxCriticalKVal = maxHottestShieldVal = maxJointUtilVal = 0.0;
             limitedCount = 0;
+            alarmSampleIdx.Clear();
+            criticalAlarmSampleIdx.Clear();
         }
 
         void UpdateStats(AeroSample s, int idx)
@@ -1543,11 +1882,22 @@ namespace CosmFoundry
             if (s.Limited) limitedCount++;
             if (s.HasThermal)
             {
-                maxHeatFluxVal = Math.Max(maxHeatFluxVal, Math.Max(s.PeakFluxWm2, s.HeatFluxWm2));
-                maxCriticalKVal = Math.Max(maxCriticalKVal, Math.Max(s.CriticalK, s.HeatTempK));
-                maxHottestShieldVal = Math.Max(maxHottestShieldVal, s.HottestShieldK);
+                double heat = Math.Max(s.PeakFluxWm2, s.HeatFluxWm2);
+                if (maxHeatIdx < 0 || heat > maxHeatFluxVal) { maxHeatFluxVal = heat; maxHeatIdx = idx; }
+                double crit = Math.Max(s.CriticalK, s.HeatTempK);
+                if (maxCritIdx < 0 || crit > maxCriticalKVal) { maxCriticalKVal = crit; maxCritIdx = idx; }
+                if (maxShieldIdx < 0 || s.HottestShieldK > maxHottestShieldVal) { maxHottestShieldVal = s.HottestShieldK; maxShieldIdx = idx; }
             }
-            if (s.HasStructure) maxJointUtilVal = Math.Max(maxJointUtilVal, s.JointUtilization);
+            if (s.HasStructure)
+            {
+                if (maxJointIdx < 0 || s.JointUtilization > maxJointUtilVal) { maxJointUtilVal = s.JointUtilization; maxJointIdx = idx; }
+            }
+            int alarmSev = WorstAlarmSeverity(s);
+            if (alarmSev > 0)
+            {
+                alarmSampleIdx.Add(idx);
+                if (alarmSev >= 2) criticalAlarmSampleIdx.Add(idx);
+            }
         }
 
         static double CriticalRatio(AeroSample s)
@@ -1624,6 +1974,134 @@ namespace CosmFoundry
             double m = 0.0;
             if (s != null) foreach (V3 f in s.PartForcesN) m = Math.Max(m, f.Length());
             return m;
+        }
+
+        // ---- derived aerodynamic metrics (display + snapshot JSON) ----
+        const double G0 = 9.80665;
+
+        static double LiftDragRatio(AeroSample s)
+        {
+            return s == null || Math.Abs(s.DragN) < 1e-6 ? 0.0 : s.LiftN / s.DragN;
+        }
+
+        static double DragAreaCdA(AeroSample s)
+        {
+            return s == null ? 0.0 : s.Cd * s.RefArea;
+        }
+
+        static double BallisticCoeffKgM2(AeroSample s)
+        {
+            double cda = DragAreaCdA(s);
+            return s != null && cda > 1e-9 ? s.MassKg / cda : 0.0;
+        }
+
+        static double LoadG(AeroSample s)
+        {
+            return s == null || s.MassKg <= 1e-6 ? 0.0 : s.LoadN / (s.MassKg * G0);
+        }
+
+        static double DecelG(AeroSample s)
+        {
+            return s == null || s.MassKg <= 1e-6 ? 0.0 : s.DragN / (s.MassKg * G0);
+        }
+
+        static double ThrustWeight(AeroSample s)
+        {
+            return s == null || s.MassKg <= 1e-6 ? 0.0 : s.ThrustN / (s.MassKg * G0);
+        }
+
+        static bool HasValidCp(AeroSample s)
+        {
+            return s != null && (s.DragN + s.LiftN) > 0.5 && (Math.Abs(s.CpX) + Math.Abs(s.CpY) + Math.Abs(s.CpZ)) > 1.0e-9;
+        }
+
+        static double RefDiameterFor(AeroSample s, GeometryBlock geo)
+        {
+            if (s != null && s.RefDiameter > 0.05) return s.RefDiameter;
+            if (geo != null && geo.MaxR > 0.01) return geo.MaxR * 2.0;
+            return 1.0;
+        }
+
+        // Longitudinal interval between CP and COM along body Z: (COM.z - CP.z).
+        // Positive means the CP sits behind the COM (tail-ward, the stable VAB convention).
+        bool CpComMetrics(AeroSample s, out double deltaZM, out double radialM, out double deltaZD)
+        {
+            deltaZM = radialM = deltaZD = 0.0;
+            if (!HasValidCp(s) || currentGeometry == null) return false;
+            GeometryBlock geo = currentGeometry;
+            deltaZM = geo.ComZ - s.CpZ;
+            double dx = s.CpX - geo.ComX, dy = s.CpY - geo.ComY;
+            radialM = Math.Sqrt(dx * dx + dy * dy);
+            deltaZD = deltaZM / Math.Max(RefDiameterFor(s, geo), 1.0e-6);
+            return true;
+        }
+
+        static V3 PartArmM(AeroSample s, int idx, GeometryBlock geo)
+        {
+            if (s == null || idx < 0 || idx >= s.PartPointsM.Length) return new V3(0, 0, 0);
+            V3 point = s.PartPointsM[idx];
+            double cx = geo != null ? geo.ComX : 0.0;
+            double cy = geo != null ? geo.ComY : 0.0;
+            double cz = geo != null ? geo.ComZ : 0.0;
+            return new V3(point.X - cx, point.Y - cy, point.Z - cz);
+        }
+
+        static V3 PartMomentNm(AeroSample s, int idx, GeometryBlock geo)
+        {
+            if (s == null || idx < 0 || idx >= s.PartForcesN.Length) return new V3(0, 0, 0);
+            return PartArmM(s, idx, geo).Cross(s.PartForcesN[idx]);
+        }
+
+        int WorstAlarmIndex()
+        {
+            int best = -1, bestSev = 0;
+            double bestScore = -1.0;
+            foreach (int i in alarmSampleIdx)
+            {
+                if (i < 0 || i >= samples.Count) continue;
+                AeroSample s = samples[i];
+                int sev = WorstAlarmSeverity(s);
+                if (sev <= 0) continue;
+                double score = CriticalRatio(s) + s.JointUtilization + (s.ChuteTooHot ? 4.0 : 0.0) + (s.DamagedJointCount > 0 ? 4.0 : 0.0);
+                if (sev > bestSev || (sev == bestSev && score > bestScore)) { bestSev = sev; bestScore = score; best = i; }
+            }
+            return best;
+        }
+
+        double FirstAlarmTime()
+        {
+            return alarmSampleIdx.Count > 0 ? RelAt(alarmSampleIdx[0]) : 0.0;
+        }
+
+        double LastAlarmTime()
+        {
+            return alarmSampleIdx.Count > 0 ? RelAt(alarmSampleIdx[alarmSampleIdx.Count - 1]) : 0.0;
+        }
+
+        void JumpAdjacentAlarm(int dir)
+        {
+            if (alarmSampleIdx.Count == 0) return;
+            int target = -1;
+            if (dir > 0)
+            {
+                foreach (int idx in alarmSampleIdx) { if (idx > cursorIdx) { target = idx; break; } }
+            }
+            else
+            {
+                for (int i = alarmSampleIdx.Count - 1; i >= 0; i--)
+                {
+                    if (alarmSampleIdx[i] < cursorIdx) { target = alarmSampleIdx[i]; break; }
+                }
+            }
+            if (target >= 0) JumpToSample(target);
+        }
+
+        void JumpToSample(int idx)
+        {
+            if (idx < 0 || idx >= samples.Count) return;
+            paused = true;
+            cursorIdx = idx;
+            Invalidate();
         }
 
         int PartStateIndex(AeroSample s, GeometryBlock geo, int pi, GeoPart p)
@@ -1740,6 +2218,22 @@ namespace CosmFoundry
             Invalidate();
         }
 
+        void StepCursorSeconds(double delta)
+        {
+            if (samples.Count == 0) return;
+            paused = true;
+            double target = RelAt(cursorIdx) + delta;
+            int best = cursorIdx;
+            double bestD = double.MaxValue;
+            for (int i = 0; i < samples.Count; i++)
+            {
+                double d = Math.Abs(RelAt(i) - target);
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            cursorIdx = best;
+            Invalidate();
+        }
+
         void PickSession(string path)
         {
             paused = false;
@@ -1824,25 +2318,22 @@ namespace CosmFoundry
                 return;
             }
             if (draggingTimeline) { ScrubTo(e.X); return; }
-            string key = HitAt(e.Location);
-            int ph = PolarTabAt(e.Location);
-            string newHover = key ?? "";
-            if (newHover != hoverKey || ph != hoverPolar)
-            {
-                hoverKey = newHover;
-                hoverPolar = ph;
-                Cursor = (key != null || ph >= 0) ? Cursors.Hand : Cursors.Default;
-                Invalidate();
-            }
+            if (UpdateHover(e.Location)) Invalidate();
+            Cursor desired = hoverChart >= 0 ? Cursors.Cross
+                : ((hoverKey != "" || hoverPolar >= 0 || hoverPartName != "") ? Cursors.Hand : Cursors.Default);
+            if (Cursor != desired) Cursor = desired;
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (hoverKey != "" || hoverPolar != -1)
+            if (hoverKey != "" || hoverPolar != -1 || hoverPartName != "" || hoverChart != -1 || hoverChartIdx != -1)
             {
                 hoverKey = "";
                 hoverPolar = -1;
+                hoverPartName = "";
+                hoverChart = -1;
+                hoverChartIdx = -1;
                 Cursor = Cursors.Default;
                 Invalidate();
             }
@@ -1858,45 +2349,127 @@ namespace CosmFoundry
         {
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
-            if (e.Clicks >= 2)
+            HandleLeftClick(e.Location, e.Clicks);
+        }
+
+        void HandleLeftClick(Point location, int clicks)
+        {
+            if (clicks >= 2)
             {
-                if (timelineRect.Contains(e.Location)) { FollowLatest(); return; }
-                if (ViewHit("flow3d", e.Location)) { ResetOrbit(); Invalidate(); return; }
+                if (timelineRect.Contains(location)) { FollowLatest(); return; }
+                if (ViewHit("flow3d", location)) { ResetOrbit(); Invalidate(); return; }
             }
-            if (ViewHit("view0", e.Location)) { viewMode = 0; Invalidate(); return; }
-            if (ViewHit("view1", e.Location)) { viewMode = 1; Invalidate(); return; }
-            if (ViewHit("view2", e.Location)) { viewMode = 2; Invalidate(); return; }
-            if (ViewHit("color0", e.Location)) { colorMode = 0; Invalidate(); return; }
-            if (ViewHit("color1", e.Location)) { colorMode = 1; Invalidate(); return; }
-            if (ViewHit("color2", e.Location)) { colorMode = 2; Invalidate(); return; }
-            if (ViewHit("psort0", e.Location)) { partSort = 0; partScroll = 0; Invalidate(); return; }
-            if (ViewHit("psort1", e.Location)) { partSort = 1; partScroll = 0; Invalidate(); return; }
-            if (ViewHit("psort2", e.Location)) { partSort = 2; partScroll = 0; Invalidate(); return; }
-            if (ViewHit("orbit_auto", e.Location)) { autoOrbit = !autoOrbit; Invalidate(); return; }
-            if (ViewHit("orbit_reset", e.Location)) { ResetOrbit(); Invalidate(); return; }
-            if (ViewHit("flow3d", e.Location))
+            if (ViewHit("view0", location)) { viewMode = 0; Invalidate(); return; }
+            if (ViewHit("view1", location)) { viewMode = 1; Invalidate(); return; }
+            if (ViewHit("view2", location)) { viewMode = 2; Invalidate(); return; }
+            if (ViewHit("view3", location)) { viewMode = 3; Invalidate(); return; }
+            if (ViewHit("cfdprev", location)) { CycleCfd(-1); return; }
+            if (ViewHit("cfdnext", location)) { CycleCfd(1); return; }
+            if (viewMode == 3)
             {
+                for (int i = 0; i < cfdSets.Count; i++)
+                {
+                    if (ViewHit("cfdcase" + i, location))
+                    {
+                        cfdIndex = i;
+                        cfdPinned = true;
+                        Invalidate();
+                        return;
+                    }
+                }
+            }
+            if (ViewHit("color0", location)) { colorMode = 0; Invalidate(); return; }
+            if (ViewHit("color1", location)) { colorMode = 1; Invalidate(); return; }
+            if (ViewHit("color2", location)) { colorMode = 2; Invalidate(); return; }
+            if (ViewHit("psort0", location)) { partSort = 0; partScroll = 0; Invalidate(); return; }
+            if (ViewHit("psort1", location)) { partSort = 1; partScroll = 0; Invalidate(); return; }
+            if (ViewHit("psort2", location)) { partSort = 2; partScroll = 0; Invalidate(); return; }
+            if (ViewHit("psort3", location)) { partSort = 3; partScroll = 0; Invalidate(); return; }
+            if (ViewHit("orbit_auto", location)) { autoOrbit = !autoOrbit; Invalidate(); return; }
+            if (ViewHit("orbit_reset", location)) { ResetOrbit(); Invalidate(); return; }
+            if (ViewHit("alarm_jump", location)) { JumpToSample(WorstAlarmIndex()); return; }
+            if (ViewHit("jump_mach", location)) { JumpToSample(maxMachIdx); return; }
+            if (ViewHit("jump_q", location)) { JumpToSample(maxQIdx); return; }
+            if (ViewHit("jump_load", location)) { JumpToSample(maxLoadIdx); return; }
+            if (ViewHit("jump_heat", location)) { JumpToSample(maxHeatIdx); return; }
+            if (ViewHit("jump_crit", location)) { JumpToSample(maxCritIdx); return; }
+            if (ViewHit("jump_joint", location)) { JumpToSample(maxJointIdx); return; }
+            if (ViewHit("part_card", location))
+            {
+                // Clicking a transient hover card pins its part; a pinned card swallows clicks.
+                if (string.IsNullOrEmpty(selectedPartName) && !string.IsNullOrEmpty(hoverPartName))
+                {
+                    selectedPartName = hoverPartName;
+                    hoverPartName = "";
+                    Invalidate();
+                }
+                return;
+            }
+            if (viewMode == 0)
+            {
+                int chart = ChartAt(location);
+                if (chart >= 0)
+                {
+                    int idx = ChartSampleAt(chart, location);
+                    if (idx >= 0)
+                    {
+                        hoverChart = -1;
+                        hoverChartIdx = -1;
+                        JumpToSample(idx);
+                    }
+                    return;
+                }
+            }
+            if (viewMode == 2)
+            {
+                int row = PartRowAt(location);
+                if (row >= 0)
+                {
+                    string nm = PartRowHits[row].Name;
+                    selectedPartName = (selectedPartName == nm) ? "" : nm;
+                    hoverPartName = "";
+                    Invalidate();
+                    return;
+                }
+            }
+            if (viewMode == 1 && !flow2dRect.IsEmpty && flow2dRect.Contains(location))
+            {
+                string hitPart = PartAtPoint(location);
+                selectedPartName = hitPart ?? "";
+                hoverPartName = "";
+                Invalidate();
+                return;
+            }
+            if (ViewHit("flow3d", location))
+            {
+                string hitPart = PartAtPoint(location);
+                if (!string.IsNullOrEmpty(hitPart))
+                {
+                    selectedPartName = hitPart;
+                    hoverPartName = "";
+                    Invalidate();
+                }
                 dragging3d = true;
-                lastMouseX = e.X;
-                lastMouseY = e.Y;
+                lastMouseX = location.X;
+                lastMouseY = location.Y;
                 Cursor = Cursors.SizeAll;
                 return;
             }
-            int ph = PolarTabAt(e.Location);
+            int ph = PolarTabAt(location);
             if (ph >= 0) { polarMode = ph; Invalidate(); return; }
-            if (timelineRect.Contains(e.Location) && samples.Count > 0)
+            if (timelineRect.Contains(location) && samples.Count > 0)
             {
                 draggingTimeline = true;
                 paused = !followLatest ? paused : true;
-                ScrubTo(e.X);
+                ScrubTo(location.X);
                 return;
             }
-            string key = HitAt(e.Location);
+            string key = HitAt(location);
             if (key == "pause") TogglePause();
             else if (key == "latest") FollowLatest();
-            else if (key == "open") OpenDialog();
+            else if (key == "open") { if (!probeClicking) OpenDialog(); }
             else if (key == "top") { TopMost = !TopMost; Invalidate(); }
-            else if (key == "session") ShowSessionMenu();
+            else if (key == "session") { if (!probeClicking) ShowSessionMenu(); }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -1934,15 +2507,32 @@ namespace CosmFoundry
             base.OnKeyDown(e);
             if (e.KeyCode == Keys.Space) { TogglePause(); e.Handled = true; }
             else if (e.KeyCode == Keys.End) { FollowLatest(); e.Handled = true; }
-            else if (e.KeyCode == Keys.Tab) { viewMode = (viewMode + 2) % 3; Invalidate(); e.Handled = true; }
+            else if (e.KeyCode == Keys.Tab)
+            {
+                viewMode = viewMode == 1 ? 0 : viewMode == 0 ? 2 : viewMode == 2 ? 3 : 1;
+                Invalidate();
+                e.Handled = true;
+            }
             else if (e.KeyCode == Keys.D1) { viewMode = 0; Invalidate(); e.Handled = true; }
             else if (e.KeyCode == Keys.D2) { viewMode = 1; Invalidate(); e.Handled = true; }
             else if (e.KeyCode == Keys.D3) { viewMode = 2; Invalidate(); e.Handled = true; }
+            else if (e.KeyCode == Keys.D4) { viewMode = 3; Invalidate(); e.Handled = true; }
+            else if (e.KeyCode == Keys.C && viewMode == 3) { CycleCfd(1); e.Handled = true; }
+            else if (e.KeyCode == Keys.Escape)
+            {
+                if (selectedPartName != "" || hoverPartName != "") { selectedPartName = ""; hoverPartName = ""; Invalidate(); }
+                e.Handled = true;
+            }
             else if (e.KeyCode == Keys.R && viewMode == 1) { ResetOrbit(); Invalidate(); e.Handled = true; }
             else if (e.KeyCode == Keys.C && viewMode == 1) { colorMode = (colorMode + 1) % 3; Invalidate(); e.Handled = true; }
+            else if (e.KeyCode == Keys.Home) { JumpToSample(0); e.Handled = true; }
+            else if (e.KeyCode == Keys.OemOpenBrackets) { JumpAdjacentAlarm(-1); e.Handled = true; }
+            else if (e.KeyCode == Keys.OemCloseBrackets) { JumpAdjacentAlarm(1); e.Handled = true; }
             else if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right)
             {
-                StepCursor(e.KeyCode == Keys.Left ? -1 : 1);
+                bool shift = (e.Modifiers & Keys.Shift) == Keys.Shift;
+                if (shift) StepCursorSeconds(e.KeyCode == Keys.Left ? -1.0 : 1.0);
+                else StepCursor(e.KeyCode == Keys.Left ? -1 : 1);
                 e.Handled = true;
             }
         }
@@ -1954,6 +2544,95 @@ namespace CosmFoundry
                 if (kv.Value.Contains(p)) return kv.Key;
             }
             return null;
+        }
+
+        int ChartAt(Point p)
+        {
+            if (viewMode != 0) return -1;
+            for (int i = 0; i < chartPlots.Length; i++)
+            {
+                if (!chartPlots[i].IsEmpty && chartPlots[i].Contains(p)) return i;
+            }
+            return -1;
+        }
+
+        bool ChartMapSample(int chart, int idx, out double xv, out double yv)
+        {
+            xv = yv = 0.0;
+            if (idx < 0 || idx >= samples.Count) return false;
+            AeroSample s = samples[idx];
+            if (chart == 0) { xv = XRel(s); yv = YMach(s); return true; }
+            if (chart == 1) { xv = XRel(s); yv = YQKpa(s); return true; }
+            if (chart == 2) { xv = XRel(s); yv = YAoa(s); return true; }
+            if (chart == 3)
+            {
+                if (polarMode == 0) { xv = XMach(s); yv = YCd(s); }
+                else if (polarMode == 1) { xv = YAoa(s); yv = YCl(s); }
+                else { xv = YAoa(s); yv = YCm(s); }
+                return true;
+            }
+            return false;
+        }
+
+        int ChartSampleAt(int chart, Point p)
+        {
+            if (viewMode != 0 || samples.Count == 0 || chart < 0 || chart >= chartPlots.Length) return -1;
+            Rectangle plot = chartPlots[chart];
+            if (plot.IsEmpty) return -1;
+            int first, end;
+            WindowIndices(out first, out end);
+            if (end < first) return -1;
+            int best = -1;
+            double bestD = double.MaxValue;
+            if (chart == 3)
+            {
+                for (int i = first; i <= end; i++)
+                {
+                    double xv, yv;
+                    if (!ChartMapSample(3, i, out xv, out yv)) continue;
+                    PointF sp = MapPoint(plot, chartMapX0[3], chartMapX1[3], chartMapY0[3], chartMapY1[3], xv, yv);
+                    double dx = sp.X - p.X, dy = sp.Y - p.Y, d = dx * dx + dy * dy;
+                    if (d < bestD) { bestD = d; best = i; }
+                }
+            }
+            else
+            {
+                double x0 = chartMapX0[chart], x1 = chartMapX1[chart];
+                double u = (p.X - plot.Left) / (double)Math.Max(1, plot.Width);
+                u = Math.Max(0.0, Math.Min(1.0, u));
+                double target = x0 + u * (x1 - x0);
+                for (int i = first; i <= end; i++)
+                {
+                    double d = Math.Abs(RelAt(i) - target);
+                    if (d < bestD) { bestD = d; best = i; }
+                }
+            }
+            return best;
+        }
+
+        bool UpdateHover(Point p)
+        {
+            string key = HitAt(p);
+            int ph = PolarTabAt(p);
+            string partHover = PartAtPoint(p);
+            if (partHover == null) partHover = "";
+            int chart = ChartAt(p);
+            int chartIdx = -1;
+            if (chart >= 0)
+            {
+                chartIdx = ChartSampleAt(chart, p);
+                if (chartIdx < 0) chart = -1;
+            }
+            if (key != hoverKey || ph != hoverPolar || partHover != hoverPartName || chart != hoverChart || chartIdx != hoverChartIdx)
+            {
+                hoverKey = key ?? "";
+                hoverPolar = ph;
+                hoverPartName = partHover;
+                hoverChart = chart;
+                hoverChartIdx = chartIdx;
+                return true;
+            }
+            return false;
         }
 
         int PolarTabAt(Point p)
@@ -2076,9 +2755,39 @@ namespace CosmFoundry
             sb.Append("}");
         }
 
+        void AppendHoverProbeJson(StringBuilder sb)
+        {
+            if (!hasHoverProbe) { sb.Append("null"); return; }
+            sb.Append("{\"x\": ").Append(hoverProbe.X).Append(", \"y\": ").Append(hoverProbe.Y).Append(", \"target\": ");
+            if (hoverChart >= 0 && hoverChartIdx >= 0 && hoverChartIdx < samples.Count)
+            {
+                string[] names = { "mach", "q", "angles", "polar" };
+                sb.Append("\"chart\", \"chart\": \"").Append(names[hoverChart]).Append("\", \"chart_index\": ").Append(hoverChart)
+                    .Append(", \"sample_index\": ").Append(hoverChartIdx).Append(", \"time_s\": ").Append(J(RelAt(hoverChartIdx)));
+            }
+            else if (!string.IsNullOrEmpty(hoverPartName))
+            {
+                sb.Append("\"part\", \"part_id\": \"").Append(Esc(hoverPartName)).Append("\"");
+            }
+            else if (hoverPolar >= 0)
+            {
+                sb.Append("\"polar_tab\", \"tab_index\": ").Append(hoverPolar);
+            }
+            else if (!string.IsNullOrEmpty(hoverKey))
+            {
+                sb.Append("\"hit\", \"key\": \"").Append(Esc(hoverKey)).Append("\"");
+            }
+            else
+            {
+                sb.Append("\"none\"");
+            }
+            sb.Append("}");
+        }
+
         void WriteSnapshotJson(string path)
         {
             EnsureTelemetryLoaded();
+            EnsureGeometry();
             AeroSample cur = CurSample();
             TelemetrySample link = TelemetryFor(cur);
             List<TelemetryEvent> allEvents = TelemetryEventsFor(cur);
@@ -2101,8 +2810,43 @@ namespace CosmFoundry
             }
             sb.Append("  \"cursor\": ").Append(cursorIdx).Append(",\n");
             sb.Append("  \"window_s\": ").Append(J(windowSec)).Append(",\n");
-            sb.Append("  \"view\": \"").Append(viewMode == 1 ? "flow" : (viewMode == 2 ? "parts" : "telemetry")).Append("\",\n");
+            string viewName = viewMode == 1 ? "flow" : (viewMode == 2 ? "parts" : (viewMode == 3 ? "cfd" : "telemetry"));
+            sb.Append("  \"view\": \"").Append(viewName).Append("\",\n");
             sb.Append("  \"color_mode\": \"").Append(colorMode == 0 ? "temp" : (colorMode == 1 ? "load" : "component")).Append("\",\n");
+            sb.Append("  \"cfd\": ");
+            CfdDataset snapCfd = CurrentCfd();
+            if (snapCfd == null)
+            {
+                sb.Append("null,\n");
+            }
+            else
+            {
+                sb.Append("{");
+                sb.Append("\"dir\": \"").Append(Esc(cfdDir)).Append("\", ");
+                sb.Append("\"loaded\": ").Append(cfdSets.Count).Append(", ");
+                sb.Append("\"case\": \"").Append(Esc(snapCfd.Case)).Append("\", ");
+                sb.Append("\"title\": \"").Append(Esc(snapCfd.Title)).Append("\", ");
+                sb.Append("\"solver\": \"").Append(Esc(snapCfd.Solver)).Append("\", ");
+                sb.Append("\"scheme\": \"").Append(Esc(snapCfd.Scheme)).Append("\", ");
+                sb.Append("\"mach\": ").Append(J(snapCfd.Mach)).Append(", ");
+                sb.Append("\"alpha_deg\": ").Append(J(snapCfd.AlphaDeg)).Append(", ");
+                sb.Append("\"cd\": ").Append(J(snapCfd.FinalCd)).Append(", ");
+                sb.Append("\"cl\": ").Append(J(snapCfd.FinalCl)).Append(", ");
+                sb.Append("\"cp_min\": ").Append(J(snapCfd.CpMin)).Append(", ");
+                sb.Append("\"cp_max\": ").Append(J(snapCfd.CpMax)).Append(", ");
+                sb.Append("\"field_mach_min\": ").Append(J(snapCfd.MachMin)).Append(", ");
+                sb.Append("\"field_mach_max\": ").Append(J(snapCfd.MachMax)).Append(", ");
+                sb.Append("\"mesh_cells\": ").Append(snapCfd.MeshCells).Append(", ");
+                sb.Append("\"iterations\": ").Append(snapCfd.Iterations).Append(", ");
+                sb.Append("\"surface_points\": ").Append(snapCfd.Surface.Count).Append(", ");
+                sb.Append("\"field_nx\": ").Append(snapCfd.Nx).Append(", ");
+                sb.Append("\"field_ny\": ").Append(snapCfd.Ny).Append(", ");
+                sb.Append("\"contours\": ").Append(snapCfd.Contours.Count).Append(", ");
+                sb.Append("\"selected_index\": ").Append(cfdIndex).Append(", ");
+                sb.Append("\"pinned\": ").Append(cfdPinned ? "true" : "false").Append(", ");
+                sb.Append("\"source_file\": \"").Append(Esc(Path.GetFileName(snapCfd.SourceFile))).Append("\"");
+                sb.Append("},\n");
+            }
             sb.Append("  \"geometry\": ");
             if (currentGeometry == null)
             {
@@ -2118,22 +2862,54 @@ namespace CosmFoundry
                 sb.Append("\"max_radius_m\": ").Append(J(currentGeometry.MaxR)).Append(", ");
                 sb.Append("\"length_m\": ").Append(J(currentGeometry.MaxZ - currentGeometry.MinZ)).Append(", ");
                 sb.Append("\"is_aircraft\": ").Append(currentGeometry.IsAircraft ? "true" : "false");
+                sb.Append(", ");
+                sb.Append("\"com_m\": [").Append(J(currentGeometry.ComX)).Append(", ").Append(J(currentGeometry.ComY)).Append(", ").Append(J(currentGeometry.ComZ)).Append("]");
                 sb.Append("},\n");
             }
             sb.Append("  \"duration_s\": ").Append(J(SessionDuration())).Append(",\n");
             sb.Append("  \"stats\": {");
             sb.Append("\"max_mach\": ").Append(J(maxMachVal));
             sb.Append(", \"max_mach_alt_m\": ").Append(maxMachIdx >= 0 ? J(samples[maxMachIdx].AltM) : "0");
+            sb.Append(", \"max_mach_time_s\": ").Append(maxMachIdx >= 0 ? J(RelAt(maxMachIdx)) : "0");
             sb.Append(", \"max_q_pa\": ").Append(J(maxQVal));
             sb.Append(", \"max_q_alt_m\": ").Append(maxQIdx >= 0 ? J(samples[maxQIdx].AltM) : "0");
             sb.Append(", \"max_q_time_s\": ").Append(maxQIdx >= 0 ? J(RelAt(maxQIdx)) : "0");
             sb.Append(", \"max_load_n\": ").Append(J(maxLoadVal));
+            sb.Append(", \"max_load_time_s\": ").Append(maxLoadIdx >= 0 ? J(RelAt(maxLoadIdx)) : "0");
             sb.Append(", \"max_alt_m\": ").Append(J(maxAltVal));
             sb.Append(", \"limited_rows\": ").Append(limitedCount);
             sb.Append(", \"max_heat_flux_wm2\": ").Append(J(maxHeatFluxVal));
+            sb.Append(", \"max_heat_flux_time_s\": ").Append(maxHeatIdx >= 0 ? J(RelAt(maxHeatIdx)) : "0");
+            sb.Append(", \"max_heat_flux_alt_m\": ").Append(maxHeatIdx >= 0 ? J(samples[maxHeatIdx].AltM) : "0");
             sb.Append(", \"max_critical_k\": ").Append(J(maxCriticalKVal));
+            sb.Append(", \"max_critical_k_time_s\": ").Append(maxCritIdx >= 0 ? J(RelAt(maxCritIdx)) : "0");
             sb.Append(", \"max_hottest_shield_k\": ").Append(J(maxHottestShieldVal));
+            sb.Append(", \"max_hottest_shield_k_time_s\": ").Append(maxShieldIdx >= 0 ? J(RelAt(maxShieldIdx)) : "0");
             sb.Append(", \"max_joint_utilization\": ").Append(J(maxJointUtilVal));
+            sb.Append(", \"max_joint_utilization_time_s\": ").Append(maxJointIdx >= 0 ? J(RelAt(maxJointIdx)) : "0");
+            sb.Append(", \"alarm_samples\": ").Append(alarmSampleIdx.Count);
+            sb.Append(", \"critical_alarm_samples\": ").Append(criticalAlarmSampleIdx.Count);
+            sb.Append(", \"first_alarm_time_s\": ").Append(J(FirstAlarmTime()));
+            sb.Append(", \"last_alarm_time_s\": ").Append(J(LastAlarmTime()));
+            sb.Append("},\n");
+
+            // Derived aerodynamic metrics for the current cursor (display + automation).
+            double dLd = LiftDragRatio(cur), dCda = DragAreaCdA(cur), dBeta = BallisticCoeffKgM2(cur);
+            double dLoadG = LoadG(cur), dDecelG = DecelG(cur), dTw = ThrustWeight(cur);
+            double cpDzM = 0.0, cpDrM = 0.0, cpDzD = 0.0;
+            bool hasCpCom = CpComMetrics(cur, out cpDzM, out cpDrM, out cpDzD);
+            sb.Append("  \"derived\": {");
+            sb.Append("\"ld_ratio\": ").Append(J(dLd));
+            sb.Append(", \"cda_m2\": ").Append(J(dCda));
+            sb.Append(", \"ballistic_coeff_kg_m2\": ").Append(J(dBeta));
+            sb.Append(", \"load_g\": ").Append(J(dLoadG));
+            sb.Append(", \"decel_g\": ").Append(J(dDecelG));
+            sb.Append(", \"tw_ratio\": ").Append(J(dTw));
+            sb.Append(", \"has_cp_offset\": ").Append(hasCpCom ? "true" : "false");
+            sb.Append(", \"cp_com_dz_m\": ").Append(J(hasCpCom ? cpDzM : 0.0));
+            sb.Append(", \"cp_com_dr_m\": ").Append(J(hasCpCom ? cpDrM : 0.0));
+            sb.Append(", \"cp_com_margin_d\": ").Append(J(hasCpCom ? cpDzD : 0.0));
+            sb.Append(", \"cp_com_stable\": ").Append(hasCpCom && cpDzD >= 0.0 ? "true" : "false");
             sb.Append("},\n");
             sb.Append("  \"latest\": ");
             if (cur == null)
@@ -2297,10 +3073,47 @@ namespace CosmFoundry
                     sb.Append(", \"force_mag_n\": ").Append(J(f.Length()));
                     sb.Append(", \"force_n\": [").Append(J(f.X)).Append(", ").Append(J(f.Y)).Append(", ").Append(J(f.Z)).Append("]");
                     sb.Append(", \"point_m\": [").Append(J(p.X)).Append(", ").Append(J(p.Y)).Append(", ").Append(J(p.Z)).Append("]");
+                    V3 arm = PartArmM(cur, i, currentGeometry);
+                    V3 mom = PartMomentNm(cur, i, currentGeometry);
+                    sb.Append(", \"arm_m\": [").Append(J(arm.X)).Append(", ").Append(J(arm.Y)).Append(", ").Append(J(arm.Z)).Append("]");
+                    sb.Append(", \"moment_nm\": [").Append(J(mom.X)).Append(", ").Append(J(mom.Y)).Append(", ").Append(J(mom.Z)).Append("]");
+                    sb.Append(", \"moment_y_nm\": ").Append(J(mom.Y));
                     sb.Append("}");
                 }
             }
             sb.Append("],\n");
+
+            // Selected part detail (hover/pin in the UI, or --select <part_id> for snapshots).
+            sb.Append("  \"selected_part\": ");
+            PartCardInfo selInfo;
+            if (string.IsNullOrEmpty(selectedPartName) || !BuildPartCard(selectedPartName, out selInfo))
+            {
+                sb.Append("null,\n");
+            }
+            else
+            {
+                GeoPart sg = selInfo.Geo;
+                bool hasSample = selInfo.SampleIdx >= 0;
+                sb.Append("{");
+                sb.Append("\"part_id\": \"").Append(Esc(selInfo.Name)).Append("\"");
+                sb.Append(", \"stage\": ").Append(sg != null ? sg.PartStage : -1);
+                sb.Append(", \"flags\": ").Append(sg != null ? sg.Flags : 0);
+                sb.Append(", \"dims_m\": [").Append(sg != null ? J(sg.DX) : "0").Append(", ").Append(sg != null ? J(sg.DY) : "0").Append(", ").Append(sg != null ? J(sg.DZ) : "0").Append("]");
+                sb.Append(", \"sample_index\": ").Append(selInfo.SampleIdx);
+                sb.Append(", \"temp_k\": ").Append(J(hasSample ? selInfo.Temp : 0.0));
+                sb.Append(", \"core_k\": ").Append(J(hasSample ? selInfo.Core : 0.0));
+                sb.Append(", \"limit_k\": ").Append(J(hasSample ? selInfo.Limit : 0.0));
+                sb.Append(", \"ablated_kg\": ").Append(J(hasSample ? selInfo.Ablated : 0.0));
+                sb.Append(", \"mass_kg\": ").Append(J(hasSample ? selInfo.Mass : 0.0));
+                sb.Append(", \"fuel_kg\": ").Append(J(hasSample ? selInfo.Fuel : 0.0));
+                sb.Append(", \"force_mag_n\": ").Append(J(selInfo.Force.Length()));
+                sb.Append(", \"force_n\": [").Append(J(selInfo.Force.X)).Append(", ").Append(J(selInfo.Force.Y)).Append(", ").Append(J(selInfo.Force.Z)).Append("]");
+                sb.Append(", \"point_m\": [").Append(J(selInfo.Point.X)).Append(", ").Append(J(selInfo.Point.Y)).Append(", ").Append(J(selInfo.Point.Z)).Append("]");
+                sb.Append(", \"arm_m\": [").Append(J(selInfo.Arm.X)).Append(", ").Append(J(selInfo.Arm.Y)).Append(", ").Append(J(selInfo.Arm.Z)).Append("]");
+                sb.Append(", \"moment_nm\": [").Append(J(selInfo.Moment.X)).Append(", ").Append(J(selInfo.Moment.Y)).Append(", ").Append(J(selInfo.Moment.Z)).Append("]");
+                sb.Append(", \"moment_y_nm\": ").Append(J(selInfo.Moment.Y));
+                sb.Append("},\n");
+            }
 
             sb.Append("  \"thermal\": {");
             if (cur != null)
@@ -2362,6 +3175,10 @@ namespace CosmFoundry
                 sb.Append(", \"payload_mass_kg\": ").Append(J(cur.PayloadMassKg));
             }
             sb.Append("},\n");
+
+            sb.Append("  \"hover\": ");
+            AppendHoverProbeJson(sb);
+            sb.Append(",\n");
 
             sb.Append("  \"links\": {\n    \"telemetry\": {\n");
             sb.Append("      \"dir\": \"").Append(Esc(telemetryDir)).Append("\",\n");

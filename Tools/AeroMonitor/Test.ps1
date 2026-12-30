@@ -93,6 +93,7 @@ if ($j.rows -ne 5 -or $j.skipped -ne 1) { throw "Tail rows/skipped mismatch: row
 if (!(Near $j.latest.mach 0.5) -or !(Near $j.latest.q_pa 25000) -or $j.latest.limited -ne 1) { throw "Tail latest mismatch" }
 if (!(Near $j.stats.max_mach 0.5) -or !(Near $j.stats.max_q_pa 25000) -or $j.stats.limited_rows -ne 1) { throw "Tail stats mismatch" }
 if (!(Near $j.stats.max_critical_k 1450) -or !(Near $j.stats.max_joint_utilization 0.9)) { throw "Tail thermal/structure stats mismatch" }
+if ($j.stats.alarm_samples -ne 1 -or $j.stats.critical_alarm_samples -ne 1 -or !(Near $j.stats.first_alarm_time_s 0.4) -or !(Near $j.stats.last_alarm_time_s 0.4)) { throw "Tail alarm trace stats mismatch" }
 if (@($j.alarms).Count -lt 3) { throw "Tail thermal/structure alarms were not raised" }
 if ((Get-Item $pngB).Length -lt 10000) { throw 'Empty tail snapshot' }
 
@@ -200,12 +201,32 @@ if ($j.links.telemetry.sample.sas_name -ne 'PROGRADE' -or $j.links.telemetry.sam
 if (!(Near $j.links.telemetry.sample.node_dv_mps 120) -or !(Near $j.links.telemetry.sample.heat_flux_wm2 1250000) -or !(Near $j.links.telemetry.sample.heat_k 1420)) { throw "Linked node/heat fields mismatch" }
 if ($j.links.telemetry.events_total -ne 2 -or @($j.links.telemetry.events).Count -ne 1 -or $j.links.telemetry.events[0].kind -ne 'STAGE') { throw "Linked events mismatch: total=$($j.links.telemetry.events_total) near=$(@($j.links.telemetry.events).Count)" }
 if (!(Near $j.stats.max_heat_flux_wm2 1200000) -or !(Near $j.stats.max_critical_k 1450) -or !(Near $j.stats.max_joint_utilization 0.9)) { throw "Extended session stats mismatch" }
+if ($j.stats.alarm_samples -ne 2 -or $j.stats.critical_alarm_samples -ne 2 -or !(Near $j.stats.first_alarm_time_s 0.1) -or !(Near $j.stats.last_alarm_time_s 0.2)) { throw "Extended alarm trace stats mismatch" }
+if ($null -ne $j.hover) { throw "hover should be null without --hover" }
+if (!(Near $j.stats.max_heat_flux_time_s 0.0) -or !(Near $j.stats.max_critical_k_time_s 0.1) -or !(Near $j.stats.max_joint_utilization_time_s 0.1)) { throw "Peak stat timing mismatch" }
+$massG = 143384 * 9.80665
+if (!(Near $j.derived.ld_ratio 0.075) -or !(Near $j.derived.cda_m2 12.1396) -or !(Near $j.derived.load_g (500000 / $massG)) -or !(Near $j.derived.decel_g (400000 / $massG)) -or !(Near $j.derived.tw_ratio (2400000 / $massG))) { throw "Derived aero metrics mismatch" }
+if (!(Near $j.derived.ballistic_coeff_kg_m2 (143384 / 12.1396)) -or $j.derived.has_cp_offset -ne $true -or $j.derived.cp_com_stable -ne $false) { throw "Derived ballistic/CP flags mismatch" }
+if (!(Near $j.geometry.com_m[2] 1.0) -or !(Near $j.derived.cp_com_dz_m -5.5) -or !(Near $j.derived.cp_com_margin_d (-5.5 / 3.75)) -or !(Near $j.derived.cp_com_dr_m 0.1)) { throw "CP-COM stability metrics mismatch" }
+if (!(Near $j.parts[0].arm_m[2] 0.0) -or !(Near $j.parts[0].moment_y_nm 0.0) -or !(Near $j.parts[1].moment_nm[0] -500.0) -or !(Near $j.parts[2].arm_m[2] -2.5) -or !(Near $j.parts[2].moment_y_nm -6250.0)) { throw "Per-part arm/moment mismatch" }
+if ($null -ne $j.selected_part) { throw "selected_part should be null without --select" }
 
 $pngP = Join-Path $dirX 'parts.png'
 $j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --cursor 0.1 --snapshot `"$pngP`" --timeout 10" (Join-Path $dirX 'parts.json') $pngP
 if ($j.view -ne 'parts' -or $j.geometry.source -ne 'parts' -or $j.geometry.part_count -ne 3) { throw "PARTS view snapshot mismatch" }
 if ($j.parts[0].part_id -ne 'nose_cone' -or $j.parts[0].limit_k -ne 1200 -or !(Near $j.parts[0].temp_k 1450) -or !(Near $j.parts[0].force_n[0] 1000) -or !(Near $j.parts[0].point_m[2] 1)) { throw "Per-part JSON rows mismatch" }
 if (-not $j.links.telemetry.linked -or $j.links.telemetry.sample.sas_mode -ne 2) { throw "PARTS view telemetry link mismatch" }
+
+# 5b. Display content: selected part detail (hot core), moment sort, CP-COM + derived metrics.
+$pngSelP = Join-Path $dirX 'parts_selected.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --cursor 0.1 --select tank_l --snapshot `"$pngSelP`" --timeout 10" (Join-Path $dirX 'parts_selected.json') $pngSelP
+if ($j.selected_part.part_id -ne 'tank_l' -or $j.selected_part.stage -ne 0 -or !(Near $j.selected_part.temp_k 410.5) -or !(Near $j.selected_part.core_k 400.5) -or !(Near $j.selected_part.limit_k 1500) -or !(Near $j.selected_part.moment_nm[0] -500.0) -or !(Near $j.selected_part.arm_m[2] 1.0)) { throw "Selected part detail mismatch" }
+$pngSelF = Join-Path $dirX 'flow_selected.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view flow --color load --cursor 0.1 --select fin_basic --snapshot `"$pngSelF`" --timeout 10" (Join-Path $dirX 'flow_selected.json') $pngSelF
+if ($j.selected_part.part_id -ne 'fin_basic' -or $j.selected_part.flags -ne 8 -or !(Near $j.selected_part.dims_m[0] 0.15) -or !(Near $j.selected_part.moment_y_nm -6250.0) -or !(Near $j.selected_part.force_n[0] 2500.0)) { throw "Selected flow part detail mismatch" }
+$pngSelS = Join-Path $dirX 'parts_small.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --size 1140x820 --cursor 0.1 --select fin_basic --snapshot `"$pngSelS`" --timeout 10" (Join-Path $dirX 'parts_small.json') $pngSelS
+if ($j.selected_part.part_id -ne 'fin_basic' -or (Get-Item $pngSelS).Length -lt 10000) { throw "Small-size selected PARTS snapshot mismatch" }
 
 # 6. Legacy 35-column CSV still parses; missing layers stay unavailable without alarms.
 $dirL = Join-Path $root 'legacy'
@@ -224,8 +245,73 @@ if (@($j.latest.part_ids).Count -ne 0 -or @($j.parts).Count -ne 0 -or @($j.alarm
 if (!(Near $j.latest.omega_x_rad_s 0) -or $j.links.telemetry.linked) { throw "Legacy row should keep zero/default extensions" }
 if ($j.geometry.source -ne 'fallback') { throw "Legacy CSV without parts sidecar should use schematic geometry" }
 if ($null -ne $j.latest.applied_scale) { throw "Legacy records must not invent raw loads" }
+if ($j.stats.alarm_samples -ne 0 -or $j.stats.critical_alarm_samples -ne 0 -or !(Near $j.stats.first_alarm_time_s 0) -or !(Near $j.stats.last_alarm_time_s 0)) { throw "Legacy CSV should have no alarm trace" }
 
-# 7. The three limiter fields follow the original 85 columns.
+# 7. Interactive telemetry charts: hover probe, click-to-jump, PARTS row probes, alarm trace.
+$dirT = Join-Path $root 'charts'
+New-Item -ItemType Directory -Path $dirT | Out-Null
+$csvT = Join-Path $dirT 'flight-aero-20260105-000000-001.csv'
+$rowsT = @(
+    (Row 0.0 0.5 1000 'Vessel_1' 0 1.0 0.0 600.0 0.2 0 0 -12.0 1),
+    (Row 20.0 0.9 4000 'Vessel_1' 0 2.0 0.0 700.0 0.3 0 0 -12.0 1),
+    (Row 40.0 1.3 9000 'Vessel_1' 0 3.0 0.0 1300.0 0.8 0 0 -12.0 1),
+    (Row 60.0 1.7 16000 'Vessel_1' 0 4.0 0.0 1400.0 0.9 1 0 -12.0 1),
+    (Row 80.0 2.1 25000 'Vessel_1' 0 5.0 0.0 1450.0 0.95 2 1 -12.0 1),
+    (Row 100.0 2.5 36000 'Vessel_1' 0 6.0 0.0 900.0 0.4 0 0 -12.0 1)
+)
+[IO.File]::WriteAllText($csvT, $header + "`n" + ($rowsT -join "`n") + "`n")
+$pngCT = Join-Path $dirT 'telemetry.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --snapshot `"$pngCT`" --timeout 10" (Join-Path $dirT 'telemetry.json') $pngCT
+if ($j.rows -ne 6 -or $j.cursor -ne 5 -or $null -ne $j.hover) { throw "Chart fixture baseline mismatch" }
+if ($j.stats.alarm_samples -ne 3 -or $j.stats.critical_alarm_samples -ne 1 -or !(Near $j.stats.first_alarm_time_s 40) -or !(Near $j.stats.last_alarm_time_s 80)) { throw "Alarm trace fixture mismatch" }
+
+$pngHM = Join-Path $dirT 'hover_mach.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --hover 272,320 --snapshot `"$pngHM`" --timeout 10" (Join-Path $dirT 'hover_mach.json') $pngHM
+if ($j.hover.target -ne 'chart' -or $j.hover.chart -ne 'mach' -or $j.hover.chart_index -ne 0 -or $j.hover.sample_index -ne 3 -or !(Near $j.hover.time_s 60) -or $j.cursor -ne 5) { throw "Mach hover probe mismatch: $($j.hover | ConvertTo-Json -Compress)" }
+$pngHQ = Join-Path $dirT 'hover_q.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --hover 764,320 --snapshot `"$pngHQ`" --timeout 10" (Join-Path $dirT 'hover_q.json') $pngHQ
+if ($j.hover.chart -ne 'q' -or $j.hover.chart_index -ne 1 -or $j.hover.sample_index -ne 3 -or !(Near $j.hover.time_s 60)) { throw "Q hover probe mismatch: $($j.hover | ConvertTo-Json -Compress)" }
+$pngHA = Join-Path $dirT 'hover_angles.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --hover 272,649 --snapshot `"$pngHA`" --timeout 10" (Join-Path $dirT 'hover_angles.json') $pngHA
+if ($j.hover.chart -ne 'angles' -or $j.hover.chart_index -ne 2 -or $j.hover.sample_index -ne 3 -or !(Near $j.hover.time_s 60)) { throw "Angles hover probe mismatch: $($j.hover | ConvertTo-Json -Compress)" }
+$pngHP = Join-Path $dirT 'hover_polar.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --hover 800,650 --snapshot `"$pngHP`" --timeout 10" (Join-Path $dirT 'hover_polar.json') $pngHP
+if ($j.hover.chart -ne 'polar' -or $j.hover.chart_index -ne 3 -or $j.hover.sample_index -ne 3 -or !(Near $j.hover.time_s 60)) { throw "Polar hover probe mismatch: $($j.hover | ConvertTo-Json -Compress)" }
+
+$pngCM = Join-Path $dirT 'click_mach.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view telemetry --size 1360x900 --cursor 100 --click 272,320 --snapshot `"$pngCM`" --timeout 10" (Join-Path $dirT 'click_mach.json') $pngCM
+if ($j.cursor -ne 3 -or !(Near $j.latest.universe_s 60) -or $j.state -ne 'HISTORY' -or $null -ne $j.hover) { throw "Chart click jump mismatch: cursor=$($j.cursor) time=$($j.latest.universe_s)" }
+
+$pngPH = Join-Path $dirX 'parts_hover_row.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --size 1360x900 --cursor 0.1 --hover 100,245 --snapshot `"$pngPH`" --timeout 10" (Join-Path $dirX 'parts_hover_row.json') $pngPH
+if ($j.hover.target -ne 'part' -or $j.hover.part_id -ne 'fin_basic' -or $null -ne $j.selected_part) { throw "PARTS row hover probe mismatch: $($j.hover | ConvertTo-Json -Compress)" }
+$pngPC = Join-Path $dirX 'parts_click_row.png'
+$j = Wait-Snapshot "--file `"$csvX`" --telemetry-dir `"$telDir`" --view parts --size 1360x900 --cursor 0.1 --click 100,245 --snapshot `"$pngPC`" --timeout 10" (Join-Path $dirX 'parts_click_row.json') $pngPC
+if ($j.selected_part.part_id -ne 'fin_basic' -or !(Near $j.selected_part.moment_y_nm -6250) -or $null -ne $j.hover) { throw "PARTS row click probe mismatch" }
+
+# 8. Offline SU2 CFD reference view: heatmap/surface charts, nearest-Mach selection, pinned case.
+$cfdDir = (Resolve-Path (Join-Path $PSScriptRoot "..\..\Tools\AeroReferenceData\cfd")).Path
+$dirC = Join-Path $root 'cfd'
+New-Item -ItemType Directory -Path $dirC | Out-Null
+$pngC1 = Join-Path $dirC 'cfd_m2.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view cfd --cfd-dir `"$cfdDir`" --cfd-case cylinder_m2 --cursor 40 --snapshot `"$pngC1`" --timeout 15" (Join-Path $dirC 'cfd_m2.json') $pngC1
+if ($j.view -ne 'cfd' -or $null -eq $j.cfd) { throw "CFD view snapshot missing cfd block" }
+if ($j.cfd.case -ne 'cylinder_m2' -or !(Near $j.cfd.mach 2.0) -or $j.cfd.pinned -ne $true -or $j.cfd.loaded -ne 2) { throw "CFD pinned case mismatch: $($j.cfd | ConvertTo-Json -Compress)" }
+if (!(Near $j.cfd.cd 1.471882) -or $j.cfd.surface_points -ne 128 -or $j.cfd.field_nx -ne 73 -or $j.cfd.field_ny -ne 65 -or $j.cfd.contours -lt 3) { throw "CFD M2 dataset metadata mismatch" }
+if ($j.cfd.cp_max -lt 1.0 -or $j.cfd.cp_min -gt 0.0 -or $j.cfd.field_mach_max -lt 2.0 -or $j.cfd.mesh_cells -ne 16384 -or $j.cfd.iterations -ne 8000) { throw "CFD M2 field ranges mismatch" }
+if ((Get-Item $pngC1).Length -lt 20000) { throw "CFD field snapshot looks empty" }
+$pngC2 = Join-Path $dirC 'cfd_m03_nearest.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view cfd --cfd-dir `"$cfdDir`" --cursor 0 --snapshot `"$pngC2`" --timeout 15" (Join-Path $dirC 'cfd_m03_nearest.json') $pngC2
+if ($j.cfd.case -ne 'cylinder_m03' -or $j.cfd.pinned -ne $false -or !(Near $j.cfd.mach 0.3) -or $j.cfd.cp_min -gt -0.5) { throw "CFD nearest-Mach (M0.3) mismatch: $($j.cfd | ConvertTo-Json -Compress)" }
+$pngC3 = Join-Path $dirC 'cfd_m2_nearest.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view cfd --cfd-dir `"$cfdDir`" --cursor 80 --snapshot `"$pngC3`" --timeout 15" (Join-Path $dirC 'cfd_m2_nearest.json') $pngC3
+if ($j.cfd.case -ne 'cylinder_m2' -or $j.cfd.pinned -ne $false) { throw "CFD nearest-Mach (M2.1) mismatch: $($j.cfd | ConvertTo-Json -Compress)" }
+$pngC4 = Join-Path $dirC 'cfd_click_chip.png'
+$j = Wait-Snapshot "--file `"$csvT`" --telemetry-dir `"$noTel`" --view cfd --cfd-dir `"$cfdDir`" --cursor 80 --click 566,211 --snapshot `"$pngC4`" --timeout 15" (Join-Path $dirC 'cfd_click_chip.json') $pngC4
+if ($j.cfd.case -ne 'cylinder_m03' -or $j.cfd.pinned -ne $true) { throw "CFD case-chip click mismatch: $($j.cfd | ConvertTo-Json -Compress)" }
+
+
+# 9. The three limiter fields follow the original 85 columns.
 $csvCap = Join-Path $dirL 'flight-aero-20260104-000000-002.csv'
 $rowCap = (Row 2.0 1.15 40000 'Capped' 1) + ',24000,150,0.5'
 [IO.File]::WriteAllText($csvCap, $header + ",raw_force_n,raw_torque_nm,applied_scale`n" + $rowCap + "`n")
@@ -233,7 +319,7 @@ $pngCap = Join-Path $dirL 'cap.png'
 $j = Wait-Snapshot "--file `"$csvCap`" --snapshot `"$pngCap`" --timeout 10" (Join-Path $dirL 'cap.json') $pngCap
 if ($j.latest.raw_force_n -ne 24000 -or $j.latest.raw_torque_nm -ne 150 -or $j.latest.applied_scale -ne 0.5) { throw "Raw loads missing" }
 
-# 8. Aircraft sidecar: +X up / +Z nose geometry is displayed upright/horizontal.
+# 10. Aircraft sidecar: +X up / +Z nose geometry is displayed upright/horizontal.
 $dirF = Join-Path $root 'aircraft'
 New-Item -ItemType Directory -Path $dirF | Out-Null
 $csvF = Join-Path $dirF 'flight-aero-20260105-000000-001.csv'
@@ -252,7 +338,7 @@ $j = Wait-Snapshot "--file `"$csvF`" --telemetry-dir `"$noTel`" --view flow --cu
 if ($j.geometry.is_aircraft -ne $true -or $j.attitude.frame -ne 'aircraft-up-x') { throw "Aircraft display frame mismatch: is_aircraft=$($j.geometry.is_aircraft) frame=$($j.attitude.frame)" }
 if ($j.geometry.part_count -ne 4) { throw "Aircraft component geometry count mismatch: $($j.geometry.part_count)" }
 
-# 9. Large replay: streaming parse keeps at most MaxSamples+TrimBatch rows.
+# 11. Large replay: streaming parse keeps at most MaxSamples+TrimBatch rows.
 $dirM = Join-Path $root 'memory'
 New-Item -ItemType Directory -Path $dirM | Out-Null
 $csvM = Join-Path $dirM 'flight-aero-20260106-000000-001.csv'
@@ -270,7 +356,7 @@ if ($j.skipped -ne 0 -or !(Near $j.latest.universe_s 1199.9)) { throw "Large rep
 if ($j.memory.working_set_mb -ge 300) { throw "Large replay memory too high: $($j.memory.working_set_mb) MB" }
 Write-Output ("Large replay memory: rows={0} working_set={1:N1} MB managed={2:N1} MB" -f $j.rows, $j.memory.working_set_mb, $j.memory.managed_mb)
 
-# 10. Per-airframe-component / per-hull loads: parse, display mode and JSON export.
+# 12. Per-airframe-component / per-hull loads: parse, display mode and JSON export.
 $dirC = Join-Path $root 'components'
 New-Item -ItemType Directory -Path $dirC | Out-Null
 $csvC = Join-Path $dirC 'flight-aero-20260107-000000-001.csv'
@@ -295,4 +381,4 @@ if ($null -eq $wingC -or !(Near $wingC.force_mag_n 4176.122) -or !(Near $wingC.f
 $wingP = @($j.aircraft_components | Where-Object { $_.name -eq 'WingInnerR' })[0]
 if (!(Near $wingP.point_m[0] -0.32) -or !(Near $wingP.point_m[2] 0.05)) { throw "WingInnerR component point mismatch" }
 
-Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery, replay, flow 2D/3D geometry, thermal/structure layer, attitude/force vectors, per-part loads, per-component/hull loads, telemetry link, legacy compatibility, aircraft upright display and bounded-memory large replay passed. $root"
+Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery, replay, flow 2D/3D geometry, thermal/structure layer, attitude/force vectors, per-part loads, per-component/hull loads, telemetry link, chart probes, alarms, offline CFD, legacy compatibility, aircraft upright display and bounded-memory large replay passed. $root"
