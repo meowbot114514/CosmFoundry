@@ -47,6 +47,8 @@ struct FCosmVesselFlightState
 		return HasGuidanceTask() || HasRunningScript() || bNodeBurnActive || bAutoTransferActive || bMissionMoonEnroute || bMissionReturnEnroute;
 	}
 	UPROPERTY() bool bWarpToTransferWindow = false;
+	UPROPERTY(Transient) bool bWarpToMapEvent = false;
+	UPROPERTY(Transient) FCosmBodyHandle WarpEventParent;
 	UPROPERTY() double WarpTargetSec = 0.0;
 	/** Handle of this vessel's registered ignition event (0 = none). */
 	uint64 NextEventHandle = 0;

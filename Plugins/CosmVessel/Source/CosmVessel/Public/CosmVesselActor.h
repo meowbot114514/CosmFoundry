@@ -164,6 +164,8 @@ public:
 	 */
 	const TArray<FVector>& GetLastAeroForcesLocalN() const { return AeroForcesLocalN; }
 	const TArray<FVector>& GetLastAeroPointsLocalM() const { return AeroPointsLocalM; }
+	/** Modeled airframe component loads from the latest SolveParts (empty for non-aircraft / vacuum). */
+	const TArray<FCosmAeroComponentLoad>& GetLastAircraftComponentLoads() const { return LastAero.AircraftLoads; }
 
 	/** Weld-spring visual flex, one entry per active part mesh. */
 	TArray<FVector> PartBaseRelCm;
@@ -324,6 +326,20 @@ public:
 	int32 GetActiveLegCount() const { return ActiveLegCount; }
 	/** Leg tip positions in vessel space; empty when the hull has no gear. */
 	const TArray<FVector>& GetLegTipsLocalM() const { return LegTipLocalM; }
+	/** True when the active assembly contains a single-piece Aircraft part. */
+	bool IsAircraftCraft() const { return bAircraftCraft; }
+	/** True when the active assembly has wheeled aircraft landing gear. */
+	bool HasAircraftGear() const { return bAircraftGear; }
+	/** True while the aircraft gear carries ground load in the manual integrator. */
+	bool IsAircraftGearOnGround() const { return bAircraftGearOnGround; }
+	/** Gear stance pitch on flat ground (rad, positive nose-up). */
+	double GetAircraftGearStancePitchRad() const { return AircraftGearStancePitchRad; }
+	/** Attitude for a horizontal runway rollout with the gear stance pitch applied. */
+	FQuat MakeAircraftRunwayAttitude(const FVector& SurfaceUp, const FVector& Heading) const;
+	/** Vertical root-to-lowest-gear distance at the given attitude (m). */
+	double GetAircraftGearSeatLiftM(const FQuat& Attitude, const FVector& SurfaceUp) const;
+	/** Stand the vessel on its gear along a runway heading (local +Z = heading, +X = up). */
+	void AlignToRunway(const FVector& SurfaceUp, const FVector& Heading);
 	/** Lower-hull support points derived from the active parts' collision proxies. */
 	const TArray<FVector>& GetHullContactPointsLocalM() const { return HullContactPointsLocalM; }
 	FCosmContactMaterial GetHullContactMaterial() const { return HullContactMaterial; }
@@ -464,6 +480,8 @@ public:
 	const FVector& GetEngineGimbalDeflectionRad() const { return EngineGimbalDeflectionRad; }
 	/** Vessel-local thrust direction of one engine after gimbal deflection. */
 	FVector GetEngineNozzleDirectionLocal(int32 PartIndex) const;
+	/** Vessel-local thrust application / nozzle pivot point of one engine mount. */
+	FVector GetEnginePivotLocalM(int32 PartIndex) const;
 	/** Commanded body rate from the last attitude control step (rad/s, local). */
 	const FVector& GetLastRateCommandLocalRad() const { return LastRateCommandLocalRad; }
 
@@ -590,6 +608,13 @@ public:
 	const FCosmVesselAutomationCommand& GetAutomationCommand() const { return AutomationCommand; }
 	/** Actual thrust applied on the last physics step (N). */
 	double GetLastAppliedThrustN() const { return LastAppliedThrustN; }
+	/**
+	 * Thrust ratio of an air-breathing engine rated at static sea level:
+	 * ambient density ratio (rho / rho0) times a turbofan Mach table (fixed-inlet
+	 * ram rise up to M~1.5, then supersonic decay). Engines with
+	 * Engine.bAirBreathing apply this factor in both flight integrators.
+	 */
+	static double AirBreathingThrustFactor(double Mach, double DensityRatio);
 	/** Hull temperature limit (K) for the thermal gauge. */
 	double GetHullMaxTemperatureK() const { return HullMaxTemperatureK; }
 	/** Latest ledger-backed structural utilization (0..1; 1 = joint limit). */
@@ -810,6 +835,9 @@ protected:
 	bool BuildAttitudeDemand(double DeltaSeconds, FCosmVesselAttitudeDemand& OutDemand);
 	/** Drive engine nozzles from directional input and slew back to centre. */
 	void UpdateEngineGimbal(double DeltaSeconds);
+	/** Pilot stick rates mapped to physical body axes (aircraft: X yaw, Y pitch, Z roll). */
+	FVector PilotRateCommandLocal(double Roll, double Pitch, double Yaw,
+		double RollRateRadPerSec, double PitchRateRadPerSec, double YawRateRadPerSec) const;
 	/** Vessel-local thrust direction for one gimballing engine mount. */
 	FVector ComputeEngineThrustDirectionLocal(double EngineRangeRad, const FVector& MountLocalM) const;
 	/** Deflection tangent that aligns the active engine thrust line through the wet centre of mass. */
@@ -823,6 +851,8 @@ protected:
 	void LeaveRailsNow();
 	void AdvanceRails();
 	friend class FCosmThermalEntryFlightTest;
+	friend class FCosmAeroIntegrationTest;
+	friend class FCosmVesselLayoutTest;
 	friend class FCosmDockedAblationTest;
 	void IntegrateManualFlight(double DeltaSeconds);
 	bool ShouldUseChaosSurface() const;
@@ -831,9 +861,22 @@ protected:
 	void EnterChaosSurface();
 	void TickChaosSurface(double DeltaSeconds);
 	void SyncManualStateFromChaos();
+	/** Frame-rotation terms for the near-surface Chaos bridge, relative to this
+	 *  vessel's ManualBody inertial frame (valid even when the origin anchor is
+	 *  another body): origin velocity (FrameVel), fictitious acceleration of the
+	 *  co-rotating origin, anchor body spin, co-rotating offset A = R*C_rot and
+	 *  anchor-vs-vessel body-centre velocity difference. */
+	void ComputeChaosFrameTerms(const FCosmBodyInfo& Info, double EpochSec,
+		FVector& OutFrameVelMps, FVector& OutFictitiousAccelMps2,
+		FVector& OutFrameOmegaRadS, FVector& OutFrameCoRotOffsetM,
+		FVector& OutFrameBodyVelDiffMps) const;
 	void ReleaseLaunchClampInternal();
 	void SyncManualFrameFromUniverse();
 	void AdoptExternalActorAttitude();
+	/** Register/cancel a universe-clock event at the next atmosphere-boundary
+	 *  crossing of the current rail conic, so high warp stops exactly there. */
+	void UpdateWarpBoundaryEvent();
+	void ClearWarpBoundaryEvent();
 	void ResetManualClockAndInterpolation();
 	void PublishManualRenderTransform(double Alpha);
 	void BuildModularAssembly(bool bStageReleased = false);
@@ -907,6 +950,8 @@ protected:
 	double DetachedRestTimeSec = 0.0;
 	/** True when high warp hands this manual craft to analytic rails. */
 	bool bAutoWarpRails = false;
+	/** Clock event at the next rail-exit/atmosphere boundary crossing. */
+	uint64 WarpBoundaryEventHandle = 0;
 	bool bRemoteControlActive = false;
 	ECosmVesselSasMode SasMode = ECosmVesselSasMode::Off;
 	/** Route attitude through the torque pipeline (see StepAttitudeControl). */
@@ -999,6 +1044,12 @@ protected:
 	FVector EngineGimbalDeflectionRad = FVector::ZeroVector;
 	/** SAS-off release damping window: armed while the pilot holds attitude input. */
 	double SasOffReleaseDampTimeSec = 0.0;
+	// Stage/assembly layout only. Mount transforms, fuel, inertia and applied forces remain live.
+	TArray<int32> StageEngineIndices;
+	TArray<int32> GimbalMeshIndices;
+	bool bAirBreathingStage = false;
+	double InstalledWheelTorqueNm = 0.0;
+	double InstalledWheelMomentumNms = 0.0;
 	double CachedGimbalRangeRad = 0.0;
 	double CachedGimbalRateRadPerSec = 0.0;
 	double CachedWheelTorqueNm = 0.0;
@@ -1039,6 +1090,25 @@ protected:
 	int32 ActiveLegCount = 0;
 	/** Tip of every installed leg in vessel space, for multi-point contact. */
 	TArray<FVector> LegTipLocalM;
+	/** Aircraft wheel gear state (part-local points transformed to vessel space). */
+	bool bAircraftCraft = false;
+	bool bAircraftGear = false;
+	bool bAircraftGearOnGround = false;
+	double AircraftGearStancePitchRad = 0.0;
+	double AircraftGearRollingFriction = 0.04;
+	double AircraftGearBrakeFriction = 0.35;
+	double AircraftGearWheelRadiusM = 0.28;
+	/** Vessel-local aircraft gear tips plus part axes for the procedural visuals. */
+	TArray<FVector> AircraftGearPointsLocalM;
+	TArray<FVector> AircraftGearUpLocalM;
+	TArray<FVector> AircraftGearAxleLocalM;
+	TArray<double> AircraftGearStrutLengthM;
+	/** Procedural strut/wheel visuals attached under BodyMesh while the gear is down. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> AircraftGearVisuals;
+	bool bAircraftGearVisualsShown = false;
+	void RebuildAircraftGearVisuals();
+	void UpdateAircraftGearVisuals();
 	double BellyClearanceM = 0.0;
 	/** Lower-hull support points (part proxy corners) for multipoint terrain contact. */
 	TArray<FVector> HullContactCornersLocalM;
@@ -1092,6 +1162,9 @@ protected:
 	void IntegrateRcs(double SimSec, const FVector& WetCenterM);
 	/** Rebuild the cached gimbal/wheel capability after an assembly or stage change. */
 	void RebuildActuatorCache();
+	void RefreshActuatorLimits();
+	double StageThrustScale(const FCosmBodyInfo& Body, double AltM, const FCosmAirSample& Air,
+		const FVector& AirRelativeVelMps) const;
 	/** Rebuild the recovery cache (chute area, legs, shield coverage) after assembly changes. */
 	void RebuildRecoveryCache();
 	double RecoveryAltitudeM(const FCosmBodyInfo& Body, double DatumAltitudeM) const;
@@ -1122,6 +1195,12 @@ protected:
 	int32 ChaosHitCount = 0;
 	FVector ChaosLastUniverseOriginM = FVector::ZeroVector;
 	FVector ChaosLastInfoUniPosM = FVector::ZeroVector;
+	/** Co-rotating origin offset R*C_rot and frame rotation basis at the
+	 *  previous Chaos tick (zero/identity when the origin anchor is not this
+	 *  vessel's body). Spinning the offset by the quat step gives the frame's
+	 *  normal every-frame motion, so the remainder is a real mapping shift. */
+	FVector ChaosLastFrameCoRotOffsetM = FVector::ZeroVector;
+	FQuat ChaosLastFrameDragQuat = FQuat::Identity;
 	FIntVector ChaosLastWorldOriginLocation = FIntVector::ZeroValue;
 	bool bChaosMappingValid = false;
 

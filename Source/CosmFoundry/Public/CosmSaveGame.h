@@ -150,6 +150,10 @@ struct FCosmVesselPartSave
 	/** Optional fairing petal count / legacy-shroud state (missing in old saves). */
 	UPROPERTY(BlueprintReadWrite, Category = "Save")
 	FCosmFairingConfig Fairing;
+
+	/** Optional editable part options (landing leg angle, engine closure shroud). */
+	UPROPERTY(BlueprintReadWrite, Category = "Save")
+	FCosmPartCustomization Customization;
 };
 
 /** One independent vessel in the universe. Absolute universe state is

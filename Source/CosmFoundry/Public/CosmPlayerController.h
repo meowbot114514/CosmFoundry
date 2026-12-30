@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmMapPick.h"
 #include "GameFramework/PlayerController.h"
 #include "CosmCommandAuthority.h"
 #include "CosmManeuverNode.h"
@@ -55,7 +56,12 @@ class COSMFOUNDRY_API ACosmPlayerController : public APlayerController
 
 public:
 	ACosmPlayerController();
+	friend class FCosmRenderedMapOrbitControlsTest;
+	friend class FCosmSuborbitalAutoWarpTest;
 
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	const FCosmMapPick* GetMapPick() const { return MapPicks.IsValidIndex(MapPickIndex) ? &MapPicks[MapPickIndex] : nullptr; }
+	int32 MapPickCount() const { return MapPicks.Num(); }
 	virtual void InitInputSystem() override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
@@ -351,6 +357,8 @@ public:
 	void BeginTargetWarp(UCosmTimeSubsystem& Time, const AVessel& Vessel, double TargetSec,
 		bool bTransferWindow = false);
 	void CancelTargetWarp(bool bRestoreWarp);
+	/** Keep the shared-clock event at the active target-warp epoch in sync. */
+	void SyncWarpTargetEvent(UCosmTimeSubsystem& Time);
 
 	/** Execute the planned local moon transfer (instantaneous assisted burn). */
 	UFUNCTION(Exec)
@@ -710,6 +718,7 @@ public:
 	bool IsManeuverHandleDragging() const { return bManeuverHandleDragging; }
 	/** Axis (0=prograde, 1=normal, 2=radial) and sign of the active handle drag. */
 	int32 GetManeuverHandleAxis() const;
+	double GetMapDragDelta() const { return ManeuverHandleIndex % 2 == 0 ? MapDragMps : -MapDragMps; }
 	/** Drag the node center hub along its base orbit to scrub the selected stage's T+/T-. */
 	bool BeginManeuverTimeDrag(int32 StageIndex);
 	void UpdateManeuverTimeDrag(double TargetTimeSec);
@@ -764,6 +773,8 @@ protected:
 	/** AUTO BURN may warp to the node; off by default (explicit WARP only). */
 	bool bNodeAutoWarp = false;
 	double CurrentSafetyWarpCap = 100000.0;
+	/** Shared-clock event that stops a target warp exactly on its target time. */
+	uint64 WarpTargetEventHandle = 0;
 	/** Temporarily switched off for high-warp near-body testing. */
 	bool bWarpNearBodySafety = true;
 	float MapVesselThrottleAxis = 0.0f;
@@ -781,6 +792,43 @@ protected:
 	void OnReturnToSurveyPawn();
 	/** Resolve a map LMB click after a drag has been ruled out. */
 	void HandleMapClickAtCursor();
+	bool MapPointerBlocked() const;
+	void UpdateMapPick();
+	void OpenOrbitMenu(FVector2D Mouse, bool bNode);
+	void ApplyOrbitPick(const FCosmMapPick& Pick);
+	void WarpToMapEvent(const FCosmMapPick& Pick);
+	bool CanEditMapPlan();
+	void DeleteMapStage();
+	void UndoMapEdit();
+	struct FMapPlan
+	{
+		TArray<FCosmManeuverNode> Nodes;
+		int32 Selected = 0;
+		bool bBaseOverride = false;
+		FOrbitalElements Base;
+		FCosmBodyHandle Parent;
+		TWeakObjectPtr<AVessel> Owner;
+	};
+	FMapPlan CaptureMapPlan() const;
+	static bool SameMapPlan(const FMapPlan& A, const FMapPlan& B);
+	bool MatchesMapPlan(const FMapPlan& Plan) const { return SameMapPlan(Plan, CaptureMapPlan()); }
+	void RestoreMapPlan(const FMapPlan& Plan);
+	void RecordMapEdit(FMapPlan Before);
+	TArray<FMapPlan> MapUndo;
+	FMapPlan MapLastEdit;
+	FMapPlan MapDragBefore;
+	TArray<FCosmMapPick> MapPicks;
+	int32 MapPickIndex = 0;
+	FVector2D MapPickAnchor = FVector2D::ZeroVector;
+	bool bMapPan = false;
+	bool bMapBlockLook = false;
+	bool bMapNodeMenuPending = false;
+	FVector2D MapNodeMenuStart = FVector2D::ZeroVector;
+	double MapDragMps = 0.0;
+	double MapTimeCursorSec = 0.0;
+	double MapLastClickSec = -1.0;
+	FVector2D MapLastClick = FVector2D::ZeroVector;
+	int32 MapLastHandle = INDEX_NONE;
 	void OnDebugHyperbola();
 	void OnDebugTransfer();
 	void OnDebugTransferWarp();
@@ -891,10 +939,6 @@ protected:
 	double ManeuverTimeDragLastSec = 0.0;
 	double ManeuverTimeDragMinSec = 0.0;
 	double ManeuverTimeDragMaxSec = 0.0;
-	TArray<FCosmManeuverNode> ManeuverTimeDragStages;
-	bool bManeuverTimeDragBaseOverride = false;
-	FOrbitalElements ManeuverTimeDragBaseElements;
-	FCosmBodyHandle ManeuverTimeDragBaseParent;
 
 	// ---- transfer planner ----
 	void PlanNextTransfer(int32 Direction);
@@ -918,8 +962,8 @@ protected:
 		FCosmManeuverNode& Node,
 		const FOrbitalElements& BaseElements,
 		FCosmBodyHandle ParentBody,
-		double NodeTimeSec);
-	bool RebuildManeuverChain(int32 FromStage);
+		double NodeTimeSec, bool bScheduled = false);
+	bool RebuildManeuverChain(int32 FromStage, bool bScheduled = false);
 	void SetManeuverStages(const TArray<FCosmManeuverNode>& Stages);
 	FCosmManeuverNode* GetManeuverStagePtr(int32 Index);
 	const FCosmManeuverNode* GetManeuverStagePtr(int32 Index) const;

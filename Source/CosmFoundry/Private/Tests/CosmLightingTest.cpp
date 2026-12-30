@@ -273,8 +273,8 @@ bool FCosmAtmosphereLookTest::RunTest(const FString& Parameters)
 	const FCosmAtmosphereLook Orbit = CosmLighting::BuildAtmosphereLook(Input);
 
 	TestTrue(TEXT("Ground and orbit looks expose H"), Ground.H == 0.0 && Orbit.H == 1.0);
-	TestTrue(TEXT("Ground has denser Rayleigh and thinner orbit column"),
-		Ground.RayleighScatteringScale < Orbit.RayleighScatteringScale);
+	TestTrue(TEXT("Ground column is denser than the orbital view column so the shell stays visible from space"),
+		Ground.RayleighScatteringScale > Orbit.RayleighScatteringScale);
 	TestTrue(TEXT("Sky light base is brightest on the ground"),
 		Ground.SkyLightBaseIntensity > Orbit.SkyLightBaseIntensity + 0.1f);
 	TestTrue(TEXT("Exposure is darker on the ground than in orbit"),

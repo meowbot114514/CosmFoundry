@@ -149,6 +149,10 @@ namespace CosmMapOrbit
 		FOrbitalElements RelativeElements;
 	};
 
+	/** Convert a solved closest approach into a body-relative encounter, applying the current SOI. */
+	bool ClassifyEncounter(const FClosestApproach& Closest, double BodyGM, double BodySurfaceRadiusM,
+		double BodySoiRadiusM, FEncounter& Out);
+
 	/**
 	 * Detect a flyby or ballistic capture with BodyOrbit around the shared
 	 * central body. An encounter exists when the minimum separation lies inside

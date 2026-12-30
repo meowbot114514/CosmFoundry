@@ -131,7 +131,7 @@ private:
 		FVector& OutVelMps) const;
 	const FCosmBodyRecord* FindRecord(const FCosmBodyHandle& Handle) const;
 	FCosmBodyHandle FindSOIBodyInternal(const FVector& UniPosM, TOptional<double> UniverseTimeSec) const;
-	void FeedFrameAnchor();
+	void FeedFrameAnchor(double EndUniverseTimeSec);
 
 	TMap<int32, FCosmBodyRecord> Bodies;
 	mutable TMap<FCosmEphemerisKey, FCosmBodyInfo> EphemerisCache;

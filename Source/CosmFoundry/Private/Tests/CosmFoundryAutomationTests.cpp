@@ -1389,6 +1389,48 @@ bool FCosmWarpReentryGuardTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmWarpManualHandoffTest,
+	"CosmFoundry.Warp.ManualHandoffStaysBehindCap",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmWarpManualHandoffTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmVesselWarpState State;
+	State.bOnRails = false;
+	State.AltitudeM = 200000.0;
+	State.bInAtmosphere = false;
+	State.bUnderThrust = false;
+
+	FCosmVesselWarpLimits Limits;
+	Limits.MaxAtmosphereRate = 4.0;
+	Limits.MaxSpaceRate = 1000.0;
+	Limits.SafeAltitudeM = 120000.0;
+
+	// Above the safe altitude the vessel hands itself to rails when a >4x
+	// rate is requested, but the cap must stay at the fine rate until that
+	// handoff has actually happened; otherwise the manual frame would get a
+	// rail-sized universe delta.
+	TestTrue(TEXT("Manual craft above the safe altitude stays at the fine cap"),
+		NearlyEqual(CosmWarpPolicy::ComputeCap(State, Limits), 4.0, 1.0e-9));
+
+	State.bOnRails = true;
+	State.PeriapsisAltitudeM = 300000.0;
+	TestTrue(TEXT("Once on rails the same state releases the space cap"),
+		NearlyEqual(CosmWarpPolicy::ComputeCap(State, Limits), 1000.0, 1.0e-9));
+
+	TestTrue(TEXT("Approach cap ramps linearly with time to boundary"),
+		NearlyEqual(CosmWarpPolicy::ComputeApproachCap(100.0, 4.0, 1000.0), 200.0, 1.0e-9));
+	TestTrue(TEXT("Approach cap respects the space ceiling"),
+		NearlyEqual(CosmWarpPolicy::ComputeApproachCap(10000.0, 4.0, 1000.0), 1000.0, 1.0e-9));
+	TestTrue(TEXT("Approach cap floors at the atmosphere band"),
+		NearlyEqual(CosmWarpPolicy::ComputeApproachCap(0.2, 4.0, 1000.0), 4.0, 1.0e-9));
+	TestTrue(TEXT("Negative/invalid time to boundary uses the floor"),
+		NearlyEqual(CosmWarpPolicy::ComputeApproachCap(-5.0, 4.0, 1000.0), 4.0, 1.0e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FCosmMapOcclusionBehindTest,
 	"CosmFoundry.Map.OcclusionBehindSphere",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1682,6 +1724,46 @@ bool FCosmWarpEventTruncationTest::RunTest(const FString& Parameters)
 	Time->UnregisterEvent(EventHandle);
 	Time->AdvanceAndGetDelta(1.0f);
 	TestEqual(TEXT("Clock resumes after the event"), Time->GetUniverseTime(), 2000.0, 1.0e-6);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmWarpEventPrecisionTest, "CosmFoundry.Warp.EventExactTimeAndSanitizedDelta",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmWarpEventPrecisionTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UCosmTimeSubsystem* Time = NewObject<UCosmTimeSubsystem>(GetTransientPackage());
+	if (!TestNotNull(TEXT("Time subsystem"), Time))
+	{
+		return true;
+	}
+	Time->SetUniverseTime(10000.0);
+	Time->SetWarpRate(10000.0);
+	const double EventSec = 10000.0 + 1234.567890123;
+	double ObservedEnd = -1.0;
+	Time->OnStepAdvanced().AddLambda(
+		[&ObservedEnd](const FCosmSimulationStep& Step) { ObservedEnd = Step.EndUniverseTimeSec; });
+	Time->RegisterEvent(EventSec);
+	const double First = Time->AdvanceAndGetDelta(0.5);
+	TestTrue(TEXT("Step truncates at the event offset"),
+		NearlyEqual(First, EventSec - 10000.0, 1.0e-9));
+	TestTrue(TEXT("Clock lands exactly on the event time"),
+		Time->GetUniverseTime() == EventSec);
+	TestTrue(TEXT("Broadcast step ends exactly on the event time"),
+		ObservedEnd == EventSec);
+	TestTrue(TEXT("Remainder is carried after truncation"),
+		Time->GetPendingUniverseSec() > 0.0);
+
+	// Sanitised frame deltas: a paused/negative or NaN frame must not move
+	// the clock or poison the carried backlog.
+	UCosmTimeSubsystem* Clean = NewObject<UCosmTimeSubsystem>(GetTransientPackage());
+	Clean->SetWarpRate(10.0);
+	TestTrue(TEXT("Negative frame delta advances nothing"),
+		NearlyEqual(Clean->AdvanceAndGetDelta(-0.25), 0.0, 1.0e-12));
+	TestTrue(TEXT("NaN frame delta advances nothing"),
+		NearlyEqual(Clean->AdvanceAndGetDelta(FMath::Sqrt(-1.0)), 0.0, 1.0e-12));
+	TestTrue(TEXT("Backlog resumes cleanly after invalid frames"),
+		NearlyEqual(Clean->AdvanceAndGetDelta(0.1), 1.0, 1.0e-9));
 	return true;
 }
 

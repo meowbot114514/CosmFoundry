@@ -89,6 +89,88 @@ namespace CosmFairing
 		return IsRing(Part) && (Config.bLegacyShroud || Config.Version == 0);
 	}
 
+	bool HasCustomProfile(const FCosmFairingConfig& Config)
+	{
+		return Config.Profile.Num() >= 2;
+	}
+
+	void StartProfile(FCosmFairingConfig& Config, double RingHeightM, double BaseRadiusM)
+	{
+		if (Config.Profile.Num() > 0)
+		{
+			return;
+		}
+		Config.Version = 1;
+		Config.bLegacyShroud = false;
+		FCosmFairingProfileRing Base;
+		Base.HeightM = FMath::Max(RingHeightM, 0.02);
+		Base.RadiusM = FMath::Max(BaseRadiusM, 0.05);
+		Config.Profile.Add(Base);
+		Config.bProfileClosed = false;
+		Config.ProfileCursor = 0;
+	}
+
+	void NormalizeProfile(FCosmFairingConfig& Config, double RingHeightM, double BaseRadiusM)
+	{
+		if (Config.Profile.IsEmpty())
+		{
+			Config.bProfileClosed = false;
+			Config.ProfileCursor = -1;
+			return;
+		}
+		const double MinH = FMath::Max(RingHeightM, 0.02) + 0.02;
+		const double MaxR = FMath::Max(BaseRadiusM, 0.05) * 4.0;
+		for (FCosmFairingProfileRing& R : Config.Profile)
+		{
+			R.HeightM = FMath::Clamp(R.HeightM, 0.02, 200.0);
+			R.RadiusM = FMath::Clamp(R.RadiusM, 0.0, MaxR);
+		}
+		// Stable sort by height, then enforce a strict minimum spacing so the
+		// loft never folds back on itself.
+		Config.Profile.Sort([](const FCosmFairingProfileRing& A, const FCosmFairingProfileRing& B)
+		{
+			return A.HeightM < B.HeightM;
+		});
+		for (int32 I = 0; I < Config.Profile.Num(); ++I)
+		{
+			Config.Profile[I].HeightM = FMath::Max(Config.Profile[I].HeightM, I == 0 ? MinH : Config.Profile[I - 1].HeightM + 0.02);
+		}
+		if (Config.bProfileClosed)
+		{
+			Config.Profile.Last().RadiusM = 0.0;
+		}
+		if (!Config.Profile.IsValidIndex(Config.ProfileCursor))
+		{
+			Config.ProfileCursor = Config.Profile.Num() - 1;
+		}
+	}
+
+	double ProfileTopHeightM(const FCosmFairingConfig& Config)
+	{
+		double Top = 0.0;
+		for (const FCosmFairingProfileRing& R : Config.Profile) { Top = FMath::Max(Top, R.HeightM); }
+		return Top;
+	}
+
+	double ProfileVolumeM3(const FCosmFairingConfig& Config)
+	{
+		if (Config.Profile.Num() < 2) { return 0.0; }
+		TArray<FCosmFairingProfileRing> Sorted = Config.Profile;
+		Sorted.Sort([](const FCosmFairingProfileRing& A, const FCosmFairingProfileRing& B)
+		{
+			return A.HeightM < B.HeightM;
+		});
+		double Volume = 0.0;
+		for (int32 I = 1; I < Sorted.Num(); ++I)
+		{
+			const double H = FMath::Max(0.0, Sorted[I].HeightM - Sorted[I - 1].HeightM);
+			const double R0 = Sorted[I - 1].RadiusM;
+			const double R1 = Sorted[I].RadiusM;
+			Volume += UE_DOUBLE_PI * H * (R0 * R0 + R0 * R1 + R1 * R1) / 3.0;
+		}
+		return Volume;
+	}
+
 	FCosmFairingConfig DefaultConfigForPart(
 		const UPartDefinition& Part, const FCosmFairingConfig* ParentConfig)
 	{
@@ -267,6 +349,40 @@ namespace CosmFairing
 				(RingHeightM * 0.5f + BarrelHeightM + NoseHeightM * 0.5f) * 100.0f,
 				NoseHeightM, NoseMassKg);
 		}
+
+		/** Split a custom vertical profile shell into Petals pieces. */
+		void AppendProfileShroud(
+			const FCosmVesselPartInstance& Instance, TArray<FPetalPlacement>& Out)
+		{
+			const FCosmFairingConfig& Config = Instance.Fairing;
+			if (!HasCustomProfile(Config) || !Instance.Part)
+			{
+				return;
+			}
+			const int32 Petals = NormalizePetals(Config.Petals);
+			const double RingHeightM = Instance.Part->Physics.SizeM.Z;
+			const FQuat RingRotation = Instance.RelTransform.GetRotation();
+			const FVector RingBottom = Instance.RelTransform.GetLocation()
+				+ RingRotation.RotateVector(FVector(0.0, 0.0, -RingHeightM * 50.0));
+			// Thin composite shell mass estimated from the enclosed volume.
+			const double ShellMassKg = FMath::Max(0.25, ProfileVolumeM3(Config) * 12.0);
+			const double PerPetalKg = FMath::Max(0.05, ShellMassKg / Petals);
+			const double Step = 2.0 * UE_DOUBLE_PI / static_cast<double>(Petals);
+			for (int32 K = 0; K < Petals; ++K)
+			{
+				const double Mid = Step * (K + 0.5);
+				FPetalPlacement P;
+				P.Role = ECosmFairingPartRole::Barrel;
+				P.PetalIndex = K;
+				P.Petals = Petals;
+				P.Profile = Config.Profile;
+				P.RelTransform = FTransform(RingRotation, RingBottom, FVector::OneVector);
+				P.RadialRel = RingRotation.RotateVector(
+					FVector(FMath::Cos(Mid), FMath::Sin(Mid), 0.0));
+				P.MassKg = PerPetalKg;
+				Out.Add(P);
+			}
+		}
 	}
 
 	void AppendJettisonPetals(
@@ -280,9 +396,16 @@ namespace CosmFairing
 		{
 			AppendSectionPetals(Instance, Out);
 		}
-		else if (IsRing(Instance.Part) && IsLegacyShroudActive(Instance.Part, Instance.Fairing))
+		else if (IsRing(Instance.Part))
 		{
-			AppendLegacyShroud(Instance, Out);
+			if (HasCustomProfile(Instance.Fairing))
+			{
+				AppendProfileShroud(Instance, Out);
+			}
+			else if (IsLegacyShroudActive(Instance.Part, Instance.Fairing))
+			{
+				AppendLegacyShroud(Instance, Out);
+			}
 		}
 	}
 }

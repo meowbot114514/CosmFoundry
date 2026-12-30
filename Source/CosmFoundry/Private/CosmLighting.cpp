@@ -138,7 +138,7 @@ FCosmAtmosphereLook CosmLighting::BuildAtmosphereLook(const FCosmAtmosphereLookI
 
 	Look.ExposureBias = static_cast<float>(Blend(-2.1, -1.8, -0.95));
 	Look.BloomIntensity = static_cast<float>(Blend(0.16, 0.09, 0.035));
-	Look.ColorSaturation = static_cast<float>(Blend(1.12, 1.05, 1.02));
+	Look.ColorSaturation = static_cast<float>(Blend(1.035, 1.01, 1.0));
 	if (!Input.bHasAtmosphere)
 	{
 		Look.SkyLightBaseIntensity = 0.01f;
@@ -147,13 +147,17 @@ FCosmAtmosphereLook CosmLighting::BuildAtmosphereLook(const FCosmAtmosphereLookI
 
 	// Scattering coefficients are per-km. Keep the surface column close to
 	// Earth's optical depth so direct sunlight stays neutral for lit PBR
-	// terrain; the dense limb look comes from the upper/orbit regimes.
-	Look.RayleighScatteringScale = static_cast<float>(Blend(0.085, 0.22, 0.32));
+	// terrain. Above the air column (upper/orbit regimes) the column must get
+	// *thinner*, not denser: an inflated orbital scale (previously 0.36) put a
+	// blue veil over the whole shell seen from orbit and hid the surface.
+	// 0.060 at orbit gives a ~0.25 vertical blue optical depth while the long
+	// grazing limb path still produces a visible atmospheric rim.
+	Look.RayleighScatteringScale = static_cast<float>(Blend(0.085, 0.095, 0.060));
 	Look.MieScatteringScale = static_cast<float>(Blend(0.02, 0.01, 0.005));
 	Look.MieAbsorptionScale = static_cast<float>(Blend(0.005, 0.004, 0.002));
 	Look.MultiScatteringFactor = static_cast<float>(Blend(0.90, 1.15, 1.30));
 	Look.OtherAbsorptionScale = static_cast<float>(Blend(0.002, 0.001, 0.0005));
-	Look.RayleighExponentialDistribution = static_cast<float>(Blend(8.0, 8.0, 10.0));
+	Look.RayleighExponentialDistribution = static_cast<float>(Blend(8.0, 8.0, 9.0));
 	Look.MieAnisotropy = static_cast<float>(Blend(0.80, 0.68, 0.55));
 	Look.MieExponentialDistribution = static_cast<float>(Blend(1.2, 1.2, 1.6));
 
@@ -183,6 +187,11 @@ FCosmAtmosphereLook CosmLighting::BuildAtmosphereLook(const FCosmAtmosphereLookI
 	Albedo *= 0.72f;
 	Albedo.A = 1.0f;
 	Look.GroundAlbedo = Albedo;
+
+	// Grazing illumination warms the aerosol layer only. Leave daytime Rayleigh neutral.
+	const double Twilight = 1.0 - Smooth(0.0, 0.21, FMath::Abs(Input.SunElevationSin));
+	Look.Mie = FMath::Lerp(Look.Mie, FLinearColor(.42f,.28f,.18f), float(Twilight*.65));
+	Look.ExposureBias -= float(.12*Twilight*UpperW);
 
 	// Extra night-side exposure: only inside the lower atmosphere. The HUD
 	// starfield draws after tone mapping, so dimming the 3D scene only makes

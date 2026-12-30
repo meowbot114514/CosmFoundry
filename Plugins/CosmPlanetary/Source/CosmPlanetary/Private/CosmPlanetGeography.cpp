@@ -5,6 +5,7 @@
 #include "CosmPlanetTypes.h"
 #include "CosmLayerNoise.h"
 #include "Misc/Crc.h"
+#include "Misc/Paths.h"
 
 void UCosmPlanetGeography::Initialize(
 	int32 InSeed,
@@ -20,6 +21,8 @@ void UCosmPlanetGeography::Initialize(
 	bool bSkipClimate)
 {
 	Recipe = InRecipe;
+	SourcePlanet.Reset();
+	EcologyField.Reset();
 	Seed = Recipe.IsLayered() ? Recipe.Resolve(Recipe.LandSeed) : InSeed;
 	PlateCount = FMath::Clamp(InPlateCount, 4, 64);
 	ContinentalFraction = FMath::Clamp(InContinentalFraction, 0.05, 0.95);
@@ -58,11 +61,56 @@ bool UCosmPlanetGeography::IsFoundationOcean(const FVector& LocalUnitDir) const
 	return IsOcean(LocalUnitDir);
 }
 
+TSharedPtr<FCosmPlanetEcologyField> UCosmPlanetGeography::EnsureEcologyField(int32 PreferredWidth) const
+{
+	if (!bInitialized || Recipe.Kind != FCosmPlanetRecipe::EKind::Earth)
+	{
+		return nullptr;
+	}
+	const int32 Derived = FMath::Clamp(FMath::RoundToInt(RadiusM / 4000.0), 64, 512) & ~1;
+	const int32 Want = PreferredWidth > 0
+		? (FMath::Clamp(PreferredWidth, 64, 512) & ~1) : Derived;
+	if (EcologyField.IsValid() && EcologyField->GetWidth() >= Want)
+	{
+		return EcologyField;
+	}
+	const FString FieldKey = FString::Printf(
+		TEXT("v%d|%s|R=%.17g|sea=%.17g|base=%.17g|seed=%d|plates=%d|cont=%.17g|ocean=%d|frac=%.17g"),
+		FCosmPlanetEcologyField::CacheFormatVersion, *Recipe.CacheKey(),
+		RadiusM, SeaLevelM, BaseTemperatureC, Seed, PlateCount,
+		ContinentalFraction, bHasOcean ? 1 : 0, OceanFraction);
+	const FString CachePath = FPaths::Combine(
+		FPaths::ProjectSavedDir(), TEXT("CosmPlanetAssets"),
+		FString::Printf(TEXT("Ecology_%08x_%dx%d.ecofield"),
+			FCrc::StrCrc32(*FieldKey), Want, FMath::Max(Want / 2, 32)));
+	if (Want >= 192)
+	{
+		TSharedPtr<FCosmPlanetEcologyField> Loaded = MakeShared<FCosmPlanetEcologyField>();
+		if (Loaded->LoadFromFile(CachePath, FieldKey))
+		{
+			EcologyField = Loaded;
+			return EcologyField;
+		}
+	}
+	TSharedPtr<FCosmPlanetEcologyField> Built = MakeShared<FCosmPlanetEcologyField>();
+	if (Built->Build(*this, SourcePlanet.Get(), Want))
+	{
+		if (Want >= 192)
+		{
+			Built->SaveToFile(CachePath, FieldKey);
+		}
+		EcologyField = Built;
+		return EcologyField;
+	}
+	return nullptr;
+}
+
 void UCosmPlanetGeography::InitializeReliefFrom(
 	const UCosmPlanetGeography& Foundation, const FCosmPlanetRecipe& NewRecipe)
 {
 	Plates = Foundation.Plates;
 	Recipe = NewRecipe;
+	EcologyField.Reset();
 	Seed = Foundation.Seed;
 	PlateCount = Foundation.PlateCount;
 	ContinentalFraction = Foundation.ContinentalFraction;
@@ -421,7 +469,9 @@ void UCosmPlanetGeography::BuildClimateGrid(bool bQuick)
 	// Two prevailing-wind seasons. Blend their precipitation continuously
 	// across the trades, westerlies and polar cells rather than changing
 	// direction abruptly at 30 / 60 degrees. Amounts are dimensionless.
-	ParallelFor(ClimateLat, [this, &Elevations](int32 J)
+	const double OceanEvapScale = FMath::Clamp(Recipe.OceanEvaporation, 0.2, 2.0);
+	const double RainShadowScale = FMath::Clamp(Recipe.RainShadow, 0.2, 2.0);
+	ParallelFor(ClimateLat, [this, &Elevations, OceanEvapScale, RainShadowScale](int32 J)
 	{
 		const double Lat = UE_DOUBLE_PI * ((J + 0.5) / ClimateLat - 0.5);
 		const double Degrees = FMath::Abs(FMath::RadiansToDegrees(Lat));
@@ -452,11 +502,11 @@ void UCosmPlanetGeography::BuildClimateGrid(bool bQuick)
 					const double Warmth = FMath::SmoothStep(-20.0, 22.0, double(ClimateSeaTempC[Idx]));
 					const bool Water = bHasOcean && Height < 0;
 					const double Lift = FMath::Max(0.0, Height - FMath::Max(0.0, Prev));
-					const double Forced = FMath::Min(Lift / 2400.0, 2.0);
+					const double Forced = FMath::Min(Lift / 2400.0 * RainShadowScale, 2.0);
 					const double Wet = 0.006 + 0.041 * Trades + 0.027 * Fronts;
 					const double Loss = 1.0 - FMath::Exp(-Wet * Step - Forced);
 					const double Source = !bHasOcean ? 0.0 : Water ?
-						(0.015 + 0.25 * Warmth) : (0.002 + 0.006 * Warmth);
+						(0.015 + 0.25 * Warmth) * OceanEvapScale : (0.002 + 0.006 * Warmth);
 					const double Recharge = 1.0 - FMath::Exp(-Source * Step);
 					const double Carry = (1.0 - Loss) * (1.0 - Recharge);
 					if (Lap == 0)
@@ -476,6 +526,15 @@ void UCosmPlanetGeography::BuildClimateGrid(bool bQuick)
 			}
 		}
 	});
+
+	const double WindStrength = FMath::Clamp(Recipe.WindStrength, 0.2, 2.0);
+	if (WindStrength != 1.0)
+	{
+		for (float& R : ClimateRain)
+		{
+			R = FMath::Min(1.6f, R * static_cast<float>(WindStrength));
+		}
+	}
 
 	// Light 3x3 relaxation removes single-cell biome speckle without erasing
 	// the wind-band/rain-shadow structure. Longitude wraps; latitude clamps.
@@ -631,6 +690,7 @@ void UCosmPlanetGeography::InitializeForPlanet(const UPlanetDefinition& Planet, 
 	Initialize(SourceSeed, Planet.TectonicPlateCount, Planet.ContinentalPlateFraction,
 		Planet.RadiusMeters, Planet.SeaLevelMeters, Planet.BaseTemperatureC,
 		Planet.bHasOcean, Planet.OceanFraction, Planet.Recipe, bQuick, bSkipClimate);
+	SourcePlanet = const_cast<UPlanetDefinition*>(&Planet);
 }
 
 int32 UCosmPlanetGeography::PlateIndex(const FVector& LocalUnitDir) const

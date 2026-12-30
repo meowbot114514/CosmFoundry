@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmVesselTypes.h"
 
 class UVesselDefinition;
 
@@ -15,6 +16,12 @@ struct FCosmAeroPart
 	double WingAreaM2 = 0.0;
 	double LiftCoeff = 0.0;
 	int32 Stage = 0;
+
+	/** Part-local centre of mass (m). Aircraft loads and moments use it as the reference. */
+	FVector CenterOfMassM = FVector::ZeroVector;
+	/** Single-piece aircraft branch (AeroShape == Aircraft) and its lumped coefficients. */
+	bool bAircraft = false;
+	FCosmPartAircraftSpec Aircraft;
 
 	/** Positive for tapered adapters with a finite +Z interface. */
 	double TopDiameterM = 0.;
@@ -58,6 +65,17 @@ struct FCosmAeroPart
 	double JointStrengthN = 2.0e6;
 };
 
+struct FCosmAeroComponentLoad
+{
+	FName Name;
+	ECosmAirframeComponent Kind = ECosmAirframeComponent::Other;
+	FVector ForceLocalN = FVector::ZeroVector;
+	/** Application point (component aero centre) in vessel-local metres. */
+	FVector PointLocalM = FVector::ZeroVector;
+	double LocalAoaDeg = 0.0;
+	double LocalCl = 0.0;
+};
+
 struct FCosmAeroResult
 {
 	double DensityKgM3 = 0.0;
@@ -76,6 +94,10 @@ struct FCosmAeroResult
 	double SlipDeg = 0.0;
 	/** True when the 12 g safety cap scaled the loads in this evaluation. */
 	bool bLimited = false;
+	/** SolveParts result before integration limiting, about the step COM. */
+	FVector RawForceLocalN = FVector::ZeroVector;
+	FVector RawTorqueLocalNm = FVector::ZeroVector;
+	double AppliedScale = 1.0;
 	/** Drag component from exposed aft-facing wake base pressure (positive magnitude, along DragDirLocal). */
 	double BaseDragN = 0.0;
 	FVector DragDirLocal = FVector::ZeroVector;
@@ -84,7 +106,11 @@ struct FCosmAeroResult
 	FVector DragForceLocalN = FVector::ZeroVector;
 	FVector LiftForceLocalN = FVector::ZeroVector;
 	FVector TorqueLocalNm = FVector::ZeroVector;
+	/** Raw loads of each modeled airframe component (populated for distributed aircraft). */
+	TArray<FCosmAeroComponentLoad> AircraftLoads;
 };
+
+/** One modeled airframe component's raw load in vessel-local axes from the vessel origin. */
 
 /** Air-relative COM flow and loads in vessel axes. ChuteDragN is the total canopy drag. */
 struct FCosmAeroFlow
@@ -98,6 +124,14 @@ struct FCosmAeroFlow
 	double ThrustN = 0.0;
 	double MaxForceN = TNumericLimits<double>::Max();
 	bool bStruts = false;
+
+	/** Both flight backends supply root velocity relative to the air at the root. */
+	void SetRootFlow(const FVector& RootAirMps, const FVector& RelativeOmega, const FVector& ComLocalM)
+	{
+		CenterM = ComLocalM;
+		AngularRadPerSec = RelativeOmega;
+		VelocityMps = RootAirMps + FVector::CrossProduct(RelativeOmega, ComLocalM);
+	}
 
 	/** Velocity through co-rotating air at a mount, in vessel axes (m/s). */
 	FVector VelocityAtMps(const FVector& MountM) const
@@ -131,6 +165,9 @@ struct FCosmDragCube
 
 namespace CosmVesselAero
 {
+	/** Uncapped, zero-slip +/-2 degree probe. Axis is a transverse unit vector in vessel axes. */
+	COSMVESSEL_API TOptional<double> StaticMargin(const TArray<FCosmAeroPart>& Parts,
+		FCosmAeroFlow Flow, const FVector& Axis, double Mach, double DiameterM);
 	/** Populate active geometry and resolve directional visibility once per assembly. */
 	COSMVESSEL_API void BuildParts(const UVesselDefinition& Definition, int32 MinStage, TArray<FCosmAeroPart>& Out);
 	/** O(n) local loads. Optional forces and application points use Parts order. */

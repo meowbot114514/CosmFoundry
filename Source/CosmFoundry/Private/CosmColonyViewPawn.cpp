@@ -1,7 +1,6 @@
 #include "CosmColonyViewPawn.h"
 
 #include "Camera/CameraComponent.h"
-#include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/Material.h"
@@ -41,16 +40,6 @@ ACosmColonyViewPawn::ACosmColonyViewPawn()
 	Camera->PostProcessSettings.MotionBlurAmount = 0.0f;
 	Camera->PostProcessSettings.bOverride_BloomIntensity = true;
 	Camera->PostProcessSettings.BloomIntensity = 0.35f;
-
-	// The colony view can be on the night side; a camera-mounted fill keeps the
-	// district lines and the planet readable without touching world lighting.
-	FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("ColonyFill"));
-	FillLight->SetupAttachment(Camera);
-	FillLight->SetMobility(EComponentMobility::Movable);
-	FillLight->SetIntensity(4.0e7f);
-	FillLight->SetAttenuationRadius(1.0e9f);
-	FillLight->SetLightColor(FLinearColor(0.70f, 0.82f, 1.0f));
-	FillLight->SetCastShadows(false);
 
 	auto MakeGridMesh = [this, Root](const TCHAR* Name)
 	{

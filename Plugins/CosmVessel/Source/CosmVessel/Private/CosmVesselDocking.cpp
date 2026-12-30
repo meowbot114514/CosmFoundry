@@ -322,6 +322,7 @@ bool AVessel::UndockPort(int32 HostPort, bool bPushApart)
 
 void AVessel::EndPlay(const EEndPlayReason::Type Reason)
 {
+	ClearWarpBoundaryEvent();
 	if (IsDocked() && Reason == EEndPlayReason::Destroyed) { UndockAll(); }
 	Super::EndPlay(Reason);
 }

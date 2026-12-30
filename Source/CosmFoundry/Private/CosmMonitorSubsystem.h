@@ -56,7 +56,7 @@ struct FCosmMonitorEvent
 
 struct FCosmMonitorSample
 {
-	double Ms = 0, Gt = -1, Rt = -1, Gpu = -1, P95 = 0, P99 = 0, Low = 0;
+	double Ms = 0, Gt = -1, Rt = -1, Gpu = -1, P95 = 0, P99 = 0, Low = 0, P999 = 0, Low01 = 0;
 	double Ram = -1, Peak = -1, Epoch = 0;
 	FCosmFrameWindow Window;
 	uint64 TotalHitches = 0;
@@ -199,6 +199,27 @@ private:
 		}
 	};
 	FCosmFrameRing Frames;
+	/** Longer wall-time ring (~14 s at 144 Hz) for the 0.1% low: a 300-frame
+	 *  window's 0.1% quantile is just its single worst frame. */
+	struct FCosmLongFrameRing
+	{
+		static constexpr int32 Capacity = 2048;
+		double Values[Capacity] = {};
+		int32 Head = 0;
+		int32 Count = 0;
+
+		void Add(double Ms)
+		{
+			if (Count < Capacity) { Values[(Head + Count) % Capacity] = Ms; ++Count; }
+			else { Values[Head] = Ms; Head = (Head + 1) % Capacity; }
+		}
+		void CopyTo(TArray<double>& Out) const
+		{
+			Out.Reset(Count);
+			for (int32 I = 0; I < Count; ++I) { Out.Add(Values[(Head + I) % Capacity]); }
+		}
+	};
+	FCosmLongFrameRing LongFrames;
 	double LastWall = 0, NextPublish = 0, NextProbe = 0;
 	/** Last state actually written, so an idle monitor stops rewriting the file. */
 	double LastWrittenEpoch = -1.0;

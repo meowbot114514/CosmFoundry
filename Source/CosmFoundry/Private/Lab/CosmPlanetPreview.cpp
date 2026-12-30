@@ -1,7 +1,9 @@
 #include "CosmPlanetPreview.h"
 
 #include "Async/ParallelFor.h"
+#include "CosmEcology.h"
 #include "CosmLaunchFootprint.h"
+#include "CosmPlanetGeography.h"
 #include "CosmPlanetVisual.h"
 #include "CosmTileTerrain.h"
 
@@ -31,6 +33,7 @@ void FCosmPlanetPreview::Prepare(UPlanetDefinition* Source, const FCosmPlanetRec
 	Recipe.Apply(*Planet);
 	if (Prior && Prior->Pass != ECosmLabPass::Quick && Pass != ECosmLabPass::Full
 		&& Prior->HalfSpanM == HalfSpanM && (HalfSpanM == 0 || Prior->Anchor == Anchor)
+		&& FMath::IsNearlyEqual(Prior->ReliefExaggeration, ReliefExaggeration)
 		&& SameTerrain(Recipe, Prior->Planet->Recipe))
 	{
 		// No height resampling for palette sliders, relighting and diagnostic layers.
@@ -48,12 +51,15 @@ void FCosmPlanetPreview::Prepare(UPlanetDefinition* Source, const FCosmPlanetRec
 		}
 		else { Stats.Sites = 0; }
 		Sampler.Reset(Prior->Sampler.Get());
+		Ecology = Prior->Ecology;
 		Vertices = Prior->Vertices;
 		Triangles = Prior->Triangles;
 		return;
 	}
 	auto* Geo = NewObject<UCosmPlanetGeography>(Planet.Get());
 	Geo->InitializeForPlanet(*Planet, Pass == ECosmLabPass::Quick);
+	Ecology = Geo->EnsureEcologyField(
+		Pass == ECosmLabPass::Quick ? 112 : (Pass == ECosmLabPass::Fine ? 256 : 0));
 	Sampler.Reset(CreateNoiseTerrainSamplerForPlanet(Planet.Get(), Planet.Get(), Geo));
 	if (Pass == ECosmLabPass::Full)
 	{
@@ -66,6 +72,11 @@ void FCosmPlanetPreview::Prepare(UPlanetDefinition* Source, const FCosmPlanetRec
 FVector FCosmPlanetPreview::Direction(double LatDeg, double LonDeg)
 {
 	return FRotator(LatDeg, LonDeg, 0).Vector();
+}
+
+bool FCosmPlanetPreview::SampleEcology(const FVector& Dir, FCosmEcologySample& Out) const
+{
+	return Ecology.IsValid() && Ecology->SampleDir(Dir, Out);
 }
 
 FLinearColor FCosmPlanetPreview::Shade(const FSample& Sample) const
@@ -99,6 +110,47 @@ FLinearColor FCosmPlanetPreview::Shade(const FSample& Sample) const
 	{
 		return CosmPlanetVisual::SampleBiomeTint(*Planet, Dir, H, Geo);
 	}
+	if (Layer == ECosmLabLayer::Rainfall)
+	{
+		FCosmEcologySample Eco;
+		if (!SampleEcology(Dir, Eco)) { return FLinearColor(0.02f, 0.025f, 0.03f, 1.f); }
+		const float P = FMath::Clamp(float(Eco.Precipitation01), 0.f, 1.f);
+		const float M = FMath::Clamp(float(Eco.Moisture01), 0.f, 1.f);
+		const FLinearColor Dry(0.38f, 0.20f, 0.07f, 1.f);
+		const FLinearColor Wet(0.025f, 0.34f, 0.72f, 1.f);
+		FLinearColor C = FMath::Lerp(Dry, Wet, FMath::Sqrt(P));
+		return FMath::Lerp(C, FLinearColor(0.02f, 0.02f, 0.06f, 1.f), FMath::Clamp(-H / 4000.0, 0.0, 1.0) * 0.55f)
+			* (0.85f + 0.15f * M);
+	}
+	if (Layer == ECosmLabLayer::Hydrology)
+	{
+		FCosmEcologySample Eco;
+		const bool bEco = SampleEcology(Dir, Eco);
+		if (Sea) { return FLinearColor(0.012f, 0.045f, 0.12f, 1.f); }
+		if (!bEco) { return FLinearColor(0.05f, 0.05f, 0.05f, 1.f); }
+		const float River = FMath::Clamp(float(Eco.River01), 0.f, 1.f);
+		const float Lake = FMath::Clamp(float(Eco.Lake01), 0.f, 1.f);
+		const float Flow = FMath::Clamp(float(Eco.Flow01), 0.f, 1.f);
+		FLinearColor C = FMath::Lerp(FLinearColor(0.24f, 0.22f, 0.19f, 1.f),
+			FLinearColor(0.55f, 0.68f, 0.52f, 1.f), Flow * 0.55f);
+		C = FMath::Lerp(C, FLinearColor(0.02f, 0.36f, 0.78f, 1.f), FMath::SmoothStep(0.12f, 0.75f, River));
+		C = FMath::Lerp(C, FLinearColor(0.05f, 0.16f, 0.48f, 1.f), FMath::SmoothStep(0.10f, 0.70f, Lake));
+		return C;
+	}
+	if (Layer == ECosmLabLayer::Biomass)
+	{
+		if (Sea) { return FLinearColor(0.01f, 0.035f, 0.09f, 1.f); }
+		FCosmEcologySample Eco;
+		if (!SampleEcology(Dir, Eco)) { return FLinearColor(0.08f, 0.07f, 0.06f, 1.f); }
+		const auto Habitat = CosmEcology::Evaluate(*Planet, Dir * Planet->RadiusMeters,
+			H, Eco.TempC, Eco.Moisture01, Eco.Slope01, &Eco);
+		FLinearColor C(0.36f, 0.28f, 0.17f, 1.f);
+		C = FMath::Lerp(C, FLinearColor(0.32f, 0.42f, 0.12f, 1.f), FMath::Clamp(Habitat.Grass * 1.15f, 0.f, 1.f));
+		C = FMath::Lerp(C, FLinearColor(0.035f, 0.17f, 0.06f, 1.f), FMath::Clamp(Habitat.Trees * 1.2f, 0.f, 1.f));
+		C = FMath::Lerp(C, FLinearColor(0.03f, 0.26f, 0.20f, 1.f), FMath::Clamp(Habitat.Wetland * 1.1f, 0.f, 1.f));
+		C = FMath::Lerp(C, FLinearColor(0.72f, 0.78f, 0.82f, 1.f), FMath::Clamp(Habitat.Cold * 0.55f, 0.f, 0.55f));
+		return C;
+	}
 	const FVector& N = Sample.Normal;
 	const double Slope = FMath::Clamp(1.0 - (N | Dir), 0.0, 1.0);
 	if (Layer == ECosmLabLayer::Slope)
@@ -110,7 +162,7 @@ FLinearColor FCosmPlanetPreview::Shade(const FSample& Sample) const
 	}
 	const auto Natural = CosmPlanetVisual::ResolveSurfaceColor(*Planet, Dir, H, Slope, Geo);
 	const double Light = bFlatLight ? 1.0 : 0.17 + 1.04 * FMath::Max(0.0, N | Sun);
-	FLinearColor Color = Natural.Color * float(Light);
+	FLinearColor Color = CosmPlanetVisual::HabitatTint(*Planet, Geo, Dir, H, Slope, Natural.Color) * float(Light);
 	Color.A = 1;
 	return Color;
 }
@@ -136,8 +188,19 @@ void FCosmPlanetPreview::Generate()
 	const double Radius = Planet->RadiusMeters;
 	const FVector East = FRotator(0, Anchor.Rotation().Yaw + 90.0, 0).Vector();
 	const FVector North = Anchor ^ East;
+	const double ReliefScale = FMath::Clamp(ReliefExaggeration, 1.0, 32.0);
+	auto VisualHeightM = [this, ReliefScale](double RawHeightM) -> double
+	{
+		if (Planet->bHasOcean)
+		{
+			// Keep the sea surface at its true datum and exaggerate land relief.
+			return Planet->SeaLevelMeters
+				+ FMath::Max(0.0, RawHeightM - Planet->SeaLevelMeters) * ReliefScale;
+		}
+		return RawHeightM * ReliefScale;
+	};
 	const double Center = Sampler->GetHeightMeters(Anchor);
-	const double CenterM = Planet->bHasOcean ? FMath::Max(Planet->SeaLevelMeters, Center) : Center;
+	const double CenterM = VisualHeightM(Center);
 	Vertices.SetNumUninitialized(Stride * (Rows + 1));
 	Samples = MakeShared<TArray<FSample>>();
 	Samples->SetNumUninitialized(Vertices.Num());
@@ -153,7 +216,7 @@ void FCosmPlanetPreview::Generate()
 				: Direction(90 * V, 180 * U);
 			const int32 I = X + Y * Stride;
 			const double H = Sampler->GetHeightMeters(D);
-			const double TopM = Planet->bHasOcean ? FMath::Max(Planet->SeaLevelMeters, H) : H;
+			const double TopM = VisualHeightM(H);
 			if (Local)
 			{
 				const FVector DeltaM = D * (Radius + TopM) - Anchor * (Radius + CenterM);
@@ -220,6 +283,13 @@ void FCosmPlanetPreview::Analyze()
 	}
 	Stats.Ocean = 1.0 - double(Land) / Count;
 	for (double& Bin : Stats.SlopeBins) { Bin = 100.0 * Bin / FMath::Max(1, Land); }
+	if (Ecology.IsValid())
+	{
+		const FCosmEcologyFieldStats& ES = Ecology->GetStats();
+		Stats.ForestFraction = ES.ForestFraction;
+		Stats.WetlandFraction = ES.WetlandFraction;
+		Stats.RiverFraction = ES.RiverCellFraction;
+	}
 
 	if (Pass != ECosmLabPass::Full || !Planet->bHasOcean) { return; }
 	// Same four latitude rings as the VAB. The lab uses the preview sun,
@@ -248,6 +318,15 @@ FString FCosmPlanetPreview::Probe(const FVector& Dir) const
 	const double Slope = FMath::RadiansToDegrees(FMath::Acos(CosmPlanetVisual::TerrainNormal(*Sampler, Dir) | Dir));
 	FString Out = FString::Printf(TEXT("Elevation    %+.1f m\nSlope (8 m)    %.2f deg\nClimate    %.1f C   /   %.0f%%\nRain index    %.2f\nSurface    %s"),
 		H, Slope, Temp, 100 * Moist, Rain, Biome ? *Biome->BiomeId.ToString() : TEXT("Unclassified"));
+	FCosmEcologySample Eco;
+	if (SampleEcology(Dir, Eco))
+	{
+		const auto Habitat = CosmEcology::Evaluate(*Planet, Dir * Planet->RadiusMeters,
+			H, Eco.TempC, Eco.Moisture01, Eco.Slope01, &Eco);
+		Out += FString::Printf(TEXT("\nPrecip field  %.0f%%\nSoil moisture %.0f%%\nRiver / lake  %.2f / %.2f\nBiomass  trees %.0f%%  grass %.0f%%"),
+			100.0 * Eco.Precipitation01, 100.0 * Eco.Moisture01,
+			Eco.River01, Eco.Lake01, 100.0 * Habitat.Trees, 100.0 * Habitat.Grass);
+	}
 	if (Grid.IsValid())
 	{
 		double Mean = 0, Area = 0;

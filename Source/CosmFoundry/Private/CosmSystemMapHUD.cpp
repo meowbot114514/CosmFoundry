@@ -135,6 +135,23 @@ void ACosmSystemMapHUD::DrawHUD()
 	DrawColonyMarkers2D();
 	DrawVesselMarkers(*MapPawn, *PC);
 	DrawManeuverGizmo(*MapPawn, *PC);
+	if (PC)
+	{
+		if (const FCosmMapPick* Pick = PC->GetMapPick())
+		{
+			const auto* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+			const double Remaining = Pick->TimeSec - (Time ? Time->GetUniverseTime() : 0.0);
+			const FLinearColor Tint = FLinearColor::FromSRGBColor(Pick->Color);
+			const float X = Pick->Screen.X, Y = Pick->Screen.Y;
+			DrawRect(Tint, X - 2, Y - 2, 4, 4);
+			const float Left = FMath::Clamp(X + 14.f, 4.f, FMath::Max(4.f, ScreenW - 270.f));
+			const float Top = FMath::Clamp(Y - 39.f, 4.f, FMath::Max(4.f, ScreenH - 48.f));
+			const FString Hint = PC->MapPickCount() > 1 ? TEXT("  [Alt+Wheel]") : TEXT("");
+			DrawTextShadowed(Pick->Label + Hint, Left, Top, Tint, 0.88f, false);
+			DrawTextShadowed(FString::Printf(TEXT("T-%s   Alt %s"), *FormatDuration(FMath::Max(0.0, Remaining)),
+				*FormatKm(Pick->AltitudeM)), Left, Top + 16, FLinearColor::White, 0.84f, false);
+		}
+	}
 	DrawInfoPanel();
 	DrawTimeBadge();
 	DrawTransferPlannerLegend();
@@ -1043,7 +1060,7 @@ void ACosmSystemMapHUD::DrawInfoPanel()
 	DrawTextShadowed(FString::Printf(
 		TEXT("%s drag  rotate    WHEEL  zoom    [ ] swap drag"),
 		DragButton), PanelX + 16.0f, ControlsY, Dim, 0.82f, false);
-	DrawTextShadowed(TEXT("LMB click  vessel/body/orbit: node   drag hub: T+/T-"), PanelX + 16.0f, ControlsY + 17.0f, Dim, 0.82f, false);
+	DrawTextShadowed(TEXT("LMB menu   MMB pan   hub drag: time   RMB hub: edit"), PanelX + 16.0f, ControlsY + 17.0f, Dim, 0.82f, false);
 	DrawTextShadowed(TEXT("TAB cycle focus (body / vessel)  R refit  M close"), PanelX + 16.0f, ControlsY + 34.0f, Dim, 0.82f, false);
 	DrawTextShadowed(TEXT("W/S throttle  Space stage  T SAS  Z manual"), PanelX + 16.0f, ControlsY + 51.0f, Dim, 0.82f, false);
 }
@@ -1149,13 +1166,22 @@ void ACosmSystemMapHUD::DrawManeuverGizmo(const ACosm3DMapPawn& MapPawn, const A
 		DrawTextShadowed(FString::Printf(TEXT("%s %+.1f m/s"), AxisNames[Axis], Values[Axis]),
 			LabelX, LabelY, AxisColors[Axis], 0.74f, false);
 	}
-	if (Hovered >= 0)
+	if (CosmPC->IsManeuverHandleDragging())
+	{
+		float X, Y;
+		if (CosmPC->GetMousePosition(X, Y))
+		{
+			DrawTextShadowed(FString::Printf(TEXT("%+.2f m/s"), CosmPC->GetMapDragDelta()),
+				FMath::Clamp(X + 14.f, 4.f, ScreenW - 120.f), FMath::Max(4.f, Y - 19.f), FLinearColor::White, 0.84f, false);
+		}
+	}
+	else if (Hovered >= 0)
 	{
 		const float HoverX = static_cast<float>(FMath::Clamp(
 			Gizmo.Handle[Hovered].X + 12.0, 8.0, FMath::Max(8.0, ScreenW - 150.0)));
 		const float HoverY = static_cast<float>(FMath::Clamp(
 			Gizmo.Handle[Hovered].Y + 10.0, 8.0, FMath::Max(8.0, ScreenH - 24.0)));
-		DrawTextShadowed(TEXT("DRAG  (Shift fine)"), HoverX, HoverY,
+		DrawTextShadowed(TEXT("DRAG / WHEEL  (Shift fine)"), HoverX, HoverY,
 			FLinearColor::White, 0.68f, false);
 	}
 }

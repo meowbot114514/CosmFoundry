@@ -8,6 +8,7 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "ProceduralMeshComponent.h"
 #include "CosmOriginSubsystem.h"
+#include "CosmTimeSubsystem.h"
 #include "CosmBodyFrame.h"
 #include "CosmPlanetActor.h"
 #include "CosmPlanetVisual.h"
@@ -53,6 +54,12 @@ namespace
 		CosmPerf::FCosmPerfMetricHandle NeighborRebuildMs = CosmPerf::RegisterMetric(
 			TEXT("cosm.planetary.pqs.neighbor_rebuild_ms"),
 			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle Discarded = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.stale_builds"), ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle Retiring = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.retire_queue"), ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Planetary.PQS"));
+		CosmPerf::FCosmPerfMetricHandle CollisionActive = CosmPerf::RegisterMetric(
+			TEXT("cosm.planetary.pqs.active_collision"), ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Planetary.PQS"));
 		CosmPerf::FCosmPerfMetricHandle EvictCount = CosmPerf::RegisterMetric(
 			TEXT("cosm.planetary.pqs.evict_count"),
 			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Planetary.PQS"));
@@ -175,6 +182,7 @@ void UCosmTerrainLODComponent::InitPlanet(ACosmPlanetActor* InPlanet)
 		GridRes = FMath::Clamp(GridRes & ~1, 4, 64);
 		PlanetActor = InPlanet;
 		QuadCenterHeightCache.Reset();
+		bQuadtreeValid = false;
 		bInitialized = true;
 
 		int32 Level = FixedLODLevel;
@@ -230,10 +238,14 @@ void UCosmTerrainLODComponent::SetFixedLOD(bool bEnabled, int32 Level)
 	// Drop transient walk/build state; cached chunks remain valid.
 	BuildQueue.Reset();
 	QueuedSet.Reset();
+	BuildQueueHead = 0;
 	FrameLeaves.Reset();
 	DisplayLeaves.Reset();
+	DisplayKeyList.Reset();
+	SortedLeafQuads.Reset();
 	SplitNodes.Reset();
 	PrevSplitNodes.Reset();
+	bQuadtreeValid = false;
 }
 
 FVector UCosmTerrainLODComponent::ComputeQuadCenterUniM(const FCosmQuadId& Quad, double& OutChunkArcM)
@@ -279,46 +291,58 @@ FVector UCosmTerrainLODComponent::ComputeQuadCenterUniM(const FCosmQuadId& Quad,
 	return Planet->GetUniversePosMeters() + Dir * (RadiusM + HeightM);
 }
 
-void UCosmTerrainLODComponent::UpdateQuadtree()
+bool UCosmTerrainLODComponent::ResolveQuadtreeFocus(FVector& OutFocusRelM, double& OutAltM) const
 {
-	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().QuadtreeMs);
 	const ACosmPlanetActor* Planet = PlanetActor.Get();
 	UWorld* World = GetWorld();
 	if (!Planet || !Planet->GetPlanetDefinition() || !World)
 	{
-		return;
+		return false;
 	}
-
-	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
-	if (!Origin)
+	const UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+	if (!Origin || !Origin->GetFocusActor())
 	{
-		return;
+		return false;
 	}
-
-	const AActor* Focus = Origin->GetFocusActor();
-	if (!Focus)
-	{
-		return;
-	}
-
-	const FVector PlanetUniM = Planet->GetUniversePosMeters();
-
 	// Quad directions, cached centers and collision ranges all use body-fixed axes.
-	// Keep the translation anchor for distance calculations, undo the planet spin once.
-	CurrentFocusRelM = Planet->GetActorQuat().UnrotateVector(
-		Focus->GetActorLocation() - Planet->GetActorLocation()) / 100.0;
-	const FVector FocusUniM = PlanetUniM + CurrentFocusRelM;
+	// Resolve the focus at the current epoch (authoritative provider when one is
+	// installed): actor transforms can lag by a physics step or render
+	// extrapolation, so using them made LOD selection and streaming trail a
+	// moving camera and pop at high speed / warp. Fall back to the actor when no
+	// provider or epoch is available (editor tests).
+	const UCosmTimeSubsystem* Clock = World->GetSubsystem<UCosmTimeSubsystem>();
+	const double EpochSec = Clock ? Clock->GetUniverseTime() : -1.0;
+	FVector FocusUniWorldM;
+	if (!Origin->ResolveFocusUniverseAt(EpochSec, FocusUniWorldM))
+	{
+		return false;
+	}
+	const FVector PlanetUniM = Planet->GetUniversePosMeters();
+	OutFocusRelM = Planet->GetActorQuat().UnrotateVector(FocusUniWorldM - PlanetUniM);
+	OutAltM = FMath::Max(OutFocusRelM.Size() - Planet->GetPlanetDefinition()->RadiusMeters, 100.0);
+	return true;
+}
+
+void UCosmTerrainLODComponent::UpdateQuadtree()
+{
+	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().QuadtreeMs);
+	const ACosmPlanetActor* Planet = PlanetActor.Get();
+	if (!Planet || !Planet->GetPlanetDefinition())
+	{
+		return;
+	}
+	// TickComponent resolves the focus once per frame and refreshes
+	// CurrentFocusRelM/CurrentCamAltM before calling this (only when the walk is
+	// actually due). Do not resolve again here: the authoritative focus provider
+	// can be an expensive vessel state evaluation.
+	const FVector& FocusRelM = CurrentFocusRelM;
+	const double CamAltM = CurrentCamAltM;
+	const FVector FocusUniM = Planet->GetUniversePosMeters() + FocusRelM;
 	const double PlanetRadiusM = Planet->GetPlanetDefinition()->RadiusMeters;
-	const double CamAltM = FMath::Max(CurrentFocusRelM.Size() - PlanetRadiusM, 100.0);
 
-	// Rebuild the work queue every frame from the current leaf set. A chunk
-	// that stopped being a leaf must not keep consuming build budget, and the
-	// nearest-first ShowLeaf order becomes the streaming priority.
-	BuildQueue.Reset();
-	QueuedSet.Reset();
-	CollisionBuildsThisFrame = 0;
-	NeighborChecksThisFrame = 0;
-
+	// Rebuild the work queue from the current leaf set. A chunk that stopped
+	// being a leaf must not keep consuming build budget, and the nearest-first
+	// ShowLeaf order becomes the streaming priority.
 	// Hysteresis reads the PREVIOUS frame's split set. The current set is
 	// rebuilt below and must not be consulted while deciding this frame's
 	// splits (that made SplitHysteresis unreachable).
@@ -337,27 +361,63 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 	EnforceNeighborLodConstraint(FrameLeaves);
 
 	// Build/show the nearest leaves first so the horizon fills in around the
-	// player instead of streaming the far side of the planet.
-	TArray<FCosmQuadId> Leaves;
-	Leaves.Reserve(FrameLeaves.Num());
+	// player instead of streaming the far side of the planet. Precompute the
+	// sort key once per leaf: the comparator used to recompute QuadCenterDir on
+	// every comparison (O(n log n) trig/vector math at 2500+ leaves).
+	struct FCosmLeafSort
+	{
+		FCosmQuadId Quad;
+		double SortDot = 0.0;
+	};
+	TArray<FCosmLeafSort> SortedLeaves;
+	SortedLeaves.Reserve(FrameLeaves.Num());
+	const FVector FocusDir = CurrentFocusRelM.GetSafeNormal();
 	for (const TPair<uint64, FCosmQuadId>& Pair : FrameLeaves)
 	{
-		Leaves.Add(Pair.Value);
+		FCosmLeafSort Leaf;
+		Leaf.Quad = Pair.Value;
+		Leaf.SortDot = FVector::DotProduct(CosmSurfaceTiles::QuadCenterDir(Leaf.Quad), FocusDir);
+		SortedLeaves.Add(Leaf);
 	}
-	const FVector FocusDir = CurrentFocusRelM.GetSafeNormal();
-	Leaves.Sort([&FocusDir](const FCosmQuadId& A, const FCosmQuadId& B)
+	SortedLeaves.Sort([](const FCosmLeafSort& A, const FCosmLeafSort& B)
 	{
-		const double DotA = FVector::DotProduct(CosmSurfaceTiles::QuadCenterDir(A), FocusDir);
-		const double DotB = FVector::DotProduct(CosmSurfaceTiles::QuadCenterDir(B), FocusDir);
-		return DotA > DotB;
+		return A.SortDot > B.SortDot;
 	});
+	SortedLeafQuads.Reset();
+	SortedLeafQuads.Reserve(SortedLeaves.Num());
+	LastQuadtreeMaxLevel = 0;
+	for (const FCosmLeafSort& Leaf : SortedLeaves)
+	{
+		SortedLeafQuads.Add(Leaf.Quad);
+		LastQuadtreeMaxLevel = FMath::Max(LastQuadtreeMaxLevel, static_cast<int32>(Leaf.Quad.Level));
+	}
+	CachedFocusDir = FocusDir;
+	CachedCamAltM = CamAltM;
+	CachedPlanetRadiusM = PlanetRadiusM;
+	ApplyLeafSet(/*bQueueNewLeaves=*/true);
+	LastQuadtreeFocusRelM = FocusRelM;
+	LastQuadtreeAltM = CamAltM;
+	LastWalkWallSec = FPlatformTime::Seconds();
+	LastDisplayVersion = ChunksBuiltVersion;
+	bQuadtreeValid = true;
+}
+
+void UCosmTerrainLODComponent::ApplyLeafSet(bool bQueueNewLeaves)
+{
+	if (bQueueNewLeaves)
+	{
+		BuildQueue.Reset();
+		QueuedSet.Reset();
+		BuildQueueHead = 0;
+	}
 
 	// While a split is still streaming, its built siblings must NOT render on
 	// top of the parent fallback: overlapping coplanar chunks z-fight into the
 	// dark rectangular seams seen during descent. Pick one nearest built
 	// ancestor per unfinished leaf, then suppress every descendant of it.
 	TSet<uint64> FallbackKeys;
-	for (const FCosmQuadId& Quad : Leaves)
+	FallbackKeys.Reserve(SortedLeafQuads.Num() / 8 + 8);
+	for (const FCosmQuadId& Quad : SortedLeafQuads)
 	{
 		if (IsChunkBuilt(Quad))
 		{
@@ -397,13 +457,25 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 		return false;
 	};
 
-	// DisplayLeaves is the set that actually contributes pixels this frame:
-	// built desired leaves plus fallback ancestors. This is the authoritative
-	// neighbour set for fanning queries; using FrameLeaves here would fan to
-	// neighbours that are still streaming and leave a visible crack at the
-	// frontier.
+	// DisplayLeaves and the hole counters share one ancestor walk per leaf;
+	// the old code repeated the same TMap lookups in three separate passes.
 	DisplayLeaves.Reset();
-	for (const FCosmQuadId& Quad : Leaves)
+	DisplayKeyList.Reset();
+	HoleLeafCount = 0;
+	VisibleHoleLeafCount = 0;
+	// Fallback ancestors first: they sit at the streaming frontier and are the
+	// most likely place for a visual crack to be on screen, and every
+	// time-sliced scan (collision, neighbour edges) visits them first.
+	for (const uint64 FallbackKey : FallbackKeys)
+	{
+		if (const FCosmChunkEntry* Entry = Chunks.Find(static_cast<int64>(FallbackKey));
+			Entry && !IsUnderFallback(Entry->Quad))
+		{
+			DisplayLeaves.Add(FallbackKey, Entry->Quad);
+			DisplayKeyList.Add(static_cast<int64>(FallbackKey));
+		}
+	}
+	for (const FCosmQuadId& Quad : SortedLeafQuads)
 	{
 		if (IsUnderFallback(Quad))
 		{
@@ -412,55 +484,48 @@ void UCosmTerrainLODComponent::UpdateQuadtree()
 		if (IsChunkBuilt(Quad))
 		{
 			DisplayLeaves.Add(Quad.Key(), Quad);
+			DisplayKeyList.Add(static_cast<int64>(Quad.Key()));
+			continue;
 		}
-	}
-	for (const uint64 FallbackKey : FallbackKeys)
-	{
-		if (const FCosmChunkEntry* Entry = Chunks.Find(static_cast<int64>(FallbackKey));
-			Entry && !IsUnderFallback(Entry->Quad))
+		++HoleLeafCount;
+		const double ChunkArcM = CosmQuadArcMeters(Quad.Level, CachedPlanetRadiusM);
+		if (bFixedLOD || !IsBeyondHorizon(CosmSurfaceTiles::QuadCenterDir(Quad),
+			ChunkArcM, CachedFocusDir, CachedCamAltM, CachedPlanetRadiusM))
 		{
-			DisplayLeaves.Add(FallbackKey, Entry->Quad);
-		}
-	}
-
-	HoleLeafCount = 0;
-	VisibleHoleLeafCount = 0;
-	for (const FCosmQuadId& Quad : Leaves)
-	{
-		if (!IsUnderFallback(Quad) && !IsChunkBuilt(Quad))
-		{
-			++HoleLeafCount;
-			const double ChunkArcM = CosmQuadArcMeters(Quad.Level, PlanetRadiusM);
-			if (bFixedLOD || !IsBeyondHorizon(CosmSurfaceTiles::QuadCenterDir(Quad),
-				ChunkArcM, FocusDir, CamAltM, PlanetRadiusM))
-			{
-				++VisibleHoleLeafCount;
-			}
+			++VisibleHoleLeafCount;
 		}
 	}
 
 	// All desired leaves stream in; the ones already built can render now.
-	for (const FCosmQuadId& Quad : Leaves)
+	if (bQueueNewLeaves)
 	{
-		QueueChunk(Quad);
-	}
-
-	// Check fallback ancestors first: they sit at the streaming frontier and
-	// are the most likely place for a visual crack to be on screen.
-	for (const uint64 FallbackKey : FallbackKeys)
-	{
-		if (DisplayLeaves.Contains(FallbackKey))
+		for (const FCosmQuadId& Quad : SortedLeafQuads)
 		{
-			ShowLeaf(DisplayLeaves.FindChecked(FallbackKey));
+			QueueChunk(Quad);
 		}
 	}
 
-	for (const FCosmQuadId& Quad : Leaves)
+	// Show every displayed leaf (now O(1) per entry; collision and neighbour
+	// work is time-sliced in the tick passes) and hide everything else.
+	for (const int64 Key : DisplayKeyList)
 	{
-		if (DisplayLeaves.Contains(Quad.Key()))
+		if (const FCosmQuadId* Quad = DisplayLeaves.Find(static_cast<uint64>(Key)))
 		{
-			ShowLeaf(Quad);
+			ShowLeaf(*Quad);
 		}
+	}
+	SweepHiddenChunks();
+
+	++DisplayTopologyVersion;
+	if (DisplayKeyList.IsEmpty())
+	{
+		CollisionScanCursor = 0;
+		NeighborScanCursor = 0;
+	}
+	else
+	{
+		CollisionScanCursor %= DisplayKeyList.Num();
+		NeighborScanCursor %= DisplayKeyList.Num();
 	}
 }
 
@@ -533,6 +598,25 @@ void UCosmTerrainLODComponent::EnforceNeighborLodConstraint(TMap<uint64, FCosmQu
 	constexpr int32 MaxPasses = 16;
 	constexpr int32 MaxConstrainedLeaves = 6000;
 
+	// A leaf whose four edge-adjacent same-level cells all exist in the leaf set
+	// cannot have a finer neighbour: leaves form a disjoint partition, so a
+	// same-level cell sharing an edge covers that edge completely. Most leaves
+	// are interior to a uniform LOD band, so this cheap TMap check skips the
+	// 24-probe neighbour query for them; only LOD-ring borders and cube-face
+	// edges pay for the full cross-face query.
+	auto HasSameLevelNeighbors = [&Leaves](const FCosmQuadId& Q) -> bool
+	{
+		const int32 Side = 1 << Q.Level;
+		const int32 X = static_cast<int32>(Q.X);
+		const int32 Y = static_cast<int32>(Q.Y);
+		if (X > 0 && !Leaves.Contains(FCosmQuadId(Q.Face, Q.Level, Q.X - 1, Q.Y).Key())) { return false; }
+		if (X + 1 < Side && !Leaves.Contains(FCosmQuadId(Q.Face, Q.Level, Q.X + 1, Q.Y).Key())) { return false; }
+		if (Y > 0 && !Leaves.Contains(FCosmQuadId(Q.Face, Q.Level, Q.X, Q.Y - 1).Key())) { return false; }
+		if (Y + 1 < Side && !Leaves.Contains(FCosmQuadId(Q.Face, Q.Level, Q.X, Q.Y + 1).Key())) { return false; }
+		// A missing in-face neighbour or a face-edge cell needs the full query.
+		return X > 0 && X + 1 < Side && Y > 0 && Y + 1 < Side;
+	};
+
 	for (int32 Pass = 0; Pass < MaxPasses; ++Pass)
 	{
 		TArray<FCosmQuadId> ToSplit;
@@ -542,6 +626,10 @@ void UCosmTerrainLODComponent::EnforceNeighborLodConstraint(TMap<uint64, FCosmQu
 		{
 			const FCosmQuadId& Leaf = Pair.Value;
 			if (Leaf.Level + 1 >= MaxLODLevel)
+			{
+				continue;
+			}
+			if (HasSameLevelNeighbors(Leaf))
 			{
 				continue;
 			}
@@ -588,15 +676,25 @@ bool UCosmTerrainLODComponent::FindCoveringLeaf(
 	uint8 Face,
 	double U,
 	double V,
-	FCosmQuadId& OutLeaf) const
+	FCosmQuadId& OutLeaf,
+	int32 HintLevel) const
 {
 	if (U < 0.0 || U > 1.0 || V < 0.0 || V > 1.0)
 	{
 		return false;
 	}
 
-	for (int32 Level = 0; Level <= MaxLODLevel; ++Level)
+	// Leaves are a disjoint partition of each face, so at most one level has a
+	// key containing (U,V). Start at the querying leaf's level and walk
+	// outward: neighbours are almost always the same/adjacent LOD, which turns
+	// the old Level 0..MaxLODLevel scan (10+ TMap lookups for detail chunks)
+	// into one or two lookups.
+	auto TestLevel = [&](int32 Level, FCosmQuadId& Out) -> bool
 	{
+		if (Level < 0 || Level > MaxLODLevel)
+		{
+			return false;
+		}
 		const uint32 Side = 1u << Level;
 		const uint32 QX = FMath::Clamp(
 			static_cast<uint32>(FMath::FloorToInt(U * Side)), 0u, Side - 1u);
@@ -605,7 +703,34 @@ bool UCosmTerrainLODComponent::FindCoveringLeaf(
 		const FCosmQuadId Candidate(Face, static_cast<uint8>(Level), QX, QY);
 		if (const FCosmQuadId* Found = Leaves.Find(Candidate.Key()))
 		{
-			OutLeaf = *Found;
+			Out = *Found;
+			return true;
+		}
+		return false;
+	};
+
+	if (HintLevel >= 0)
+	{
+		const int32 ClampedHint = FMath::Clamp(HintLevel, 0, MaxLODLevel);
+		if (TestLevel(ClampedHint, OutLeaf))
+		{
+			return true;
+		}
+		const int32 MaxDelta = FMath::Max(ClampedHint, MaxLODLevel - ClampedHint);
+		for (int32 Delta = 1; Delta <= MaxDelta; ++Delta)
+		{
+			if (TestLevel(ClampedHint - Delta, OutLeaf) || TestLevel(ClampedHint + Delta, OutLeaf))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	for (int32 Level = 0; Level <= MaxLODLevel; ++Level)
+	{
+		if (TestLevel(Level, OutLeaf))
+		{
 			return true;
 		}
 	}
@@ -632,8 +757,8 @@ FCosmChunkNeighborLevels UCosmTerrainLODComponent::QueryNeighborLevels(
 		// Prefer the visible ancestor at streaming frontiers. Where there
 		// is no visible mesh yet, prepare the edge for its queued neighbour
 		// instead of adding a temporary flange and rebuilding both chunks.
-		return FindCoveringLeaf(Leaves, Face, U, V, OutLeaf)
-			|| (&Leaves == &DisplayLeaves && FindCoveringLeaf(FrameLeaves, Face, U, V, OutLeaf));
+		return FindCoveringLeaf(Leaves, Face, U, V, OutLeaf, Quad.Level)
+			|| (&Leaves == &DisplayLeaves && FindCoveringLeaf(FrameLeaves, Face, U, V, OutLeaf, Quad.Level));
 	};
 
 	auto QueryPoint = [&](double U, double V, FCosmQuadId& OutLeaf) -> bool
@@ -724,11 +849,9 @@ void UCosmTerrainLODComponent::ShowLeaf(const FCosmQuadId& Quad)
 			// Edge fanning is baked at build time. If the displayed neighbour
 			// topology changed since then, the old edge is no longer watertight
 			// (a coarse neighbour merged away, or a cross-face seam appeared).
-			// Rebuild conservatively, with a per-frame budget, instead of
-			// relying on the skirt to hide a topology mismatch.
+			// That check is time-sliced by TickNeighborSweep so steady flight does
+			// not re-query every visible chunk every frame.
 			ShowEntry(*Entry);
-			MaybeRebuildNeighborEdges(*Entry);
-			MaybeBuildCollision(*Entry);
 		}
 	}
 }
@@ -792,7 +915,7 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 	// visible hitch whenever the streaming catches up, so bound the pass by time as
 	// well as by count and let the rest spill into the next frames.
 	const double UploadStartSec = FPlatformTime::Seconds();
-	constexpr double UploadBudgetSec = 0.0025;
+	constexpr double UploadBudgetSec = 0.0012;
 	int32 Uploaded = 0;
 	for (auto It = PendingBuilds.CreateIterator(); It; ++It)
 	{
@@ -816,7 +939,16 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 				Chunks.Contains(static_cast<int64>(Result->Quad.Key()));
 			// A normal build must not overwrite an existing chunk; a rebuild
 			// exists precisely to replace one.
-			if (Result->bRebuild || !bAlreadyBuilt)
+			// A completed worker may belong to the previous side of the planet.
+			// Keep ancestors: they can still cover unfinished splits.
+			const uint64 Key = Result->Quad.Key();
+			if (bQuadtreeValid && !FrameLeaves.Contains(Key) && !DisplayLeaves.Contains(Key)
+				&& !SplitNodes.Contains(Key))
+			{
+				Outcome = TEXT("Obsolete");
+				CosmPerf::AddCounter(GetPqsPerfMetrics().Discarded);
+			}
+			else if (Result->bRebuild || !bAlreadyBuilt)
 			{
 				UploadChunk(*Result);
 				Outcome = TEXT("Uploaded");
@@ -833,10 +965,9 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 	int32 Started = 0;
 	while (Started < Budget
 		&& PendingBuilds.Num() < FMath::Max(MaxAsyncChunkBuilds, 1)
-		&& !BuildQueue.IsEmpty())
+		&& BuildQueueHead < BuildQueue.Num())
 	{
-		const FCosmQuadId Quad = BuildQueue[0];
-		BuildQueue.RemoveAt(0, EAllowShrinking::No);
+		const FCosmQuadId Quad = BuildQueue[BuildQueueHead++];
 		QueuedSet.Remove(Quad.Key());
 		if (!Chunks.Contains(static_cast<int64>(Quad.Key()))
 			&& !PendingBuilds.Contains(Quad.Key()))
@@ -851,6 +982,13 @@ void UCosmTerrainLODComponent::ProcessBuildQueue(int32 Budget)
 			StartChunkBuild(Quad, QueryNeighborLevels(Quad, NeighborSet, true));
 			++Started;
 		}
+	}
+	// Compact consumed entries in one move instead of shifting the array on
+	// every single pop (the queue can hold hundreds of frontier leaves).
+	if (BuildQueueHead > 0 && (BuildQueueHead >= BuildQueue.Num() || BuildQueueHead >= 64))
+	{
+		BuildQueue.RemoveAt(0, BuildQueueHead, EAllowShrinking::No);
+		BuildQueueHead = 0;
 	}
 }
 
@@ -957,6 +1095,10 @@ UProceduralMeshComponent* UCosmTerrainLODComponent::AcquireChunkMesh()
 		MeshComp->RegisterComponent();
 	}
 
+	// Pooled chunks may have been detached while hidden; keep them under the
+	// planet root so visible chunks follow its rotation.
+	MeshComp->AttachToComponent(Planet->GetRootComponent(),
+		FAttachmentTransformRules::KeepRelativeTransform);
 	MeshComp->SetVisibility(false, true);
 	MeshComp->ClearAllMeshSections();
 	return MeshComp;
@@ -1017,6 +1159,7 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 		: (bUnlitTerrain
 			? CosmPlanetVisual::ResolveUnlitVertexColorMaterial()
 			: CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition(), &bWeights, &bGeometryDetail));
+	TArray<FVector2D> Directions;
 	TArray<FVector2D> DetailPlanar;
 	TArray<FVector2D> DetailHeightMask;
 	TArray<FVector2D> DetailRelief;
@@ -1031,11 +1174,13 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 			DetailHeightMask.Reserve(Count);
 			DetailRelief.Reserve(Count);
 			const bool bMoon = Def->SurfaceProfile.StyleId == TEXT("regolith");
-			const FVector Phase = Result.CenterRelM.GridSnap(256.0);
+			SurfaceMaterial = Planet->GetSurfaceLook(SurfaceMaterial);
+			Directions.Reserve(Count);
+			const FVector Phase = Result.CenterRelM.GridSnap(4096.0);
 			for (int32 I = 0; I < Count; ++I)
 			{
 				// Subtract one constant per chunk so adjacent chunks differ by
-				// whole 256 m noise periods and stay seam-free in float precision.
+				// whole 4096 m noise periods and stay seam-free in float precision.
 				const FVector BodyM = Result.CenterRelM + Mesh.Vertices[I] * 0.01;
 				const FVector P = BodyM - Phase;
 				const double Radius = BodyM.Size();
@@ -1043,8 +1188,9 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 					? (Mesh.Normals[I] | BodyM) / Radius : 1.0;
 				DetailPlanar.Emplace(P.X, P.Y);
 				DetailHeightMask.Emplace(P.Z, bMoon ? -1.0 : double(Mesh.Weights[I].A));
-				DetailRelief.Emplace(1.0 - FMath::Clamp(Radial, -1.0, 1.0),
-					Radius - Def->RadiusMeters - Def->SeaLevelMeters);
+				const FVector Dir = BodyM.GetSafeNormal();
+				Directions.Emplace(Dir.X,Dir.Y);
+				DetailRelief.Emplace(Dir.Z, 1.0 - FMath::Clamp(Radial, -1.0, 1.0));
 			}
 		}
 	}
@@ -1104,7 +1250,7 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	const int32 WriteSection = Existing ? (1 - PreviousSection) : 0;
 	MeshComp->CreateMeshSection_LinearColor(
 		WriteSection, Result.MeshData.Vertices, Result.MeshData.Triangles,
-		Result.MeshData.Normals, Result.MeshData.UVs,
+		Result.MeshData.Normals, Directions.IsEmpty() ? Result.MeshData.UVs : Directions,
 		DetailPlanar, DetailHeightMask, DetailRelief, VertexColors,
 		TArray<FProcMeshTangent>(), false);
 
@@ -1177,14 +1323,16 @@ void UCosmTerrainLODComponent::UploadChunk(const FCosmChunkBuildResult& Result)
 	}
 	++MeshUpdatesThisFrame;
 	++MeshUpdatesTotal;
+	// The display set depends on which leaves are built; let the next tick
+	// refresh it without repeating the whole quadtree walk.
+	++ChunksBuiltVersion;
 
 	// The collision twin is a separate component (so visual streaming can
 	// never be blocked by physics cooking), but it must describe the exact
-	// same surface. If the visual edge topology changed, rebuild it now.
-	if (bReplacing && Entry.bCollisionBuilt)
-	{
-		BuildCollisionChunk(Result.Quad, Entry, /*bForce=*/true);
-	}
+	// same surface. When the visual edge topology changed, Entry.CollisionNeighbors
+	// no longer matches Entry.Neighbors, so TickCollisionSweep requests a
+	// worker build and DrainCollisionBuilds cooks it without stalling this
+	// upload frame.
 }
 
 void UCosmTerrainLODComponent::ReleaseChunkMesh(FCosmChunkEntry& Entry)
@@ -1251,8 +1399,27 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 		return;
 	}
 
+	UploadCollisionMesh(Quad, Entry, MeshData, CenterRelM, CenterHeightM, Entry.Neighbors);
+}
+
+void UCosmTerrainLODComponent::UploadCollisionMesh(
+	const FCosmQuadId& Quad,
+	FCosmChunkEntry& Entry,
+	const FCosmChunkMeshData& MeshData,
+	const FVector& CenterRelM,
+	double CenterHeightM,
+	const FCosmChunkNeighborLevels& Neighbors)
+{
+	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().CollisionBuildMs);
+	ACosmPlanetActor* Planet = PlanetActor.Get();
+	if (!Planet)
+	{
+		return;
+	}
+	CosmPerf::AddCounter(GetPqsPerfMetrics().CollisionBuildCount);
 	const FVector CenterRelCm = CenterRelM * 100.0;
 	Entry.CenterRelM = CenterRelM;
+	Entry.CenterHeightM = CenterHeightM;
 
 	UProceduralMeshComponent* Collision = Entry.CollisionMesh.Get();
 	if (!Collision)
@@ -1302,10 +1469,14 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 	Collision->SetCollisionEnabled(Entry.bVisible
 		? ECollisionEnabled::QueryAndPhysics
 		: ECollisionEnabled::NoCollision);
+	Entry.bCollisionEnabled = Entry.bVisible;
+	if (Entry.bVisible) { ActiveCollisionKeys.Add(static_cast<int64>(Entry.Quad.Key())); }
+	else { ActiveCollisionKeys.Remove(static_cast<int64>(Entry.Quad.Key())); }
 
 	// A freshly cooked triangle mesh starts at rest on the game thread. Seed the
 	// kinematic body one physics frame behind its visual pose and target the
 	// current pose so the very first step already carries planet surface velocity.
+	// (Collision cooking is budgeted separately from visual uploads.)
 	if (UWorld* World = GetWorld())
 	{
 		if (FBodyInstance* Body = Collision->GetBodyInstance())
@@ -1339,12 +1510,168 @@ void UCosmTerrainLODComponent::BuildCollisionChunk(
 	Entry.LastCollisionWorldCm = Planet->GetActorTransform().TransformPosition(CenterRelCm);
 	Entry.bHasCollisionWorld = true;
 	Entry.bCollisionBuilt = true;
+	Entry.CollisionNeighbors = Neighbors;
+	(void)Quad;
+}
+
+void UCosmTerrainLODComponent::RequestCollisionBuild(const FCosmChunkEntry& Entry)
+{
+	ACosmPlanetActor* Planet = PlanetActor.Get();
+	UWorld* World = GetWorld();
+	if (!Planet || !World || !Planet->GetSampler() || !Planet->GetPlanetDefinition())
+	{
+		return;
+	}
+	const uint64 Key = Entry.Quad.Key();
+	if (PendingCollisionBuilds.Contains(Key))
+	{
+		return;
+	}
+	const int32 MaxPending = FMath::Clamp(MaxAsyncChunkBuilds, 1, 2);
+	if (PendingCollisionBuilds.Num() >= MaxPending)
+	{
+		return;
+	}
+
+	const FCosmQuadId Quad = Entry.Quad;
+	const FCosmChunkNeighborLevels Neighbors = Entry.Neighbors;
+	const int32 PhysRes = CollisionGridRes <= 0
+		? GridRes : FMath::Clamp(CollisionGridRes, 2, GridRes);
+	TSharedPtr<FCosmCollisionBuildResult> Result = MakeShared<FCosmCollisionBuildResult>();
+	Result->Quad = Quad;
+	Result->Neighbors = Neighbors;
+	Result->PhysRes = PhysRes;
+	TSharedPtr<TPromise<TSharedPtr<FCosmCollisionBuildResult>>> Promise =
+		MakeShared<TPromise<TSharedPtr<FCosmCollisionBuildResult>>>();
+	TSharedPtr<FCosmPendingCollisionBuild> Pending = MakeShared<FCosmPendingCollisionBuild>();
+	Pending->Future = Promise->GetFuture();
+	PendingCollisionBuilds.Add(Key, Pending);
+
+	const UCosmTerrainSampler* Sampler = Planet->GetSampler();
+	const UPlanetDefinition* Definition = Planet->GetPlanetDefinition();
+	Async(EAsyncExecution::ThreadPool,
+		[Result, Promise, Sampler, Definition, Quad, PhysRes, Neighbors]()
+		{
+			Result->bSuccess = CosmBuildChunkCollisionMesh(
+				*Sampler, *Definition, FVector::ZeroVector, Quad, PhysRes,
+				Result->MeshData, Result->CenterRelM, Result->CenterHeightM, Neighbors);
+			Result->Neighbors = Neighbors;
+			Result->PhysRes = PhysRes;
+			Promise->SetValue(Result);
+		});
+}
+
+void UCosmTerrainLODComponent::DrainCollisionBuilds()
+{
+	if (PendingCollisionBuilds.IsEmpty())
+	{
+		return;
+	}
+	// Never stack a collision cook on top of a visual chunk upload in the same
+	// frame: each is a multi-millisecond game-thread operation and combining
+	// them is the main source of streaming-time frame-time spikes. Collision
+	// cooking resumes on the next frame without a visual upload.
+	if (MeshUpdatesThisFrame > 0)
+	{
+		return;
+	}
+	const double StartSec = FPlatformTime::Seconds();
+	constexpr double UploadBudgetSec = 0.0015;
+	const int32 MaxPerFrame = FMath::Max(CollisionChunksPerFrame, 1);
+	const int32 CurPhysRes = CollisionGridRes <= 0
+		? GridRes : FMath::Clamp(CollisionGridRes, 2, GridRes);
+	int32 Uploaded = 0;
+	for (auto It = PendingCollisionBuilds.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().IsValid() || !It.Value()->Future.IsReady())
+		{
+			continue;
+		}
+		TSharedPtr<FCosmCollisionBuildResult> Result = It.Value()->Future.Get();
+		FCosmChunkEntry* Entry = (Result.IsValid() && Result->bSuccess)
+			? Chunks.Find(static_cast<int64>(Result->Quad.Key())) : nullptr;
+		const bool bUseful = Entry && Entry->bVisible && Entry->bBuilt && Entry->Mesh
+			&& Result->PhysRes == CurPhysRes && Entry->Neighbors == Result->Neighbors;
+		if (bUseful && (Uploaded >= MaxPerFrame
+			|| (Uploaded > 0 && FPlatformTime::Seconds() - StartSec > UploadBudgetSec)))
+		{
+			// Leave the finished result queued for the next frame instead of
+			// cooking two collision meshes in one frame.
+			break;
+		}
+		It.RemoveCurrent();
+		if (!bUseful)
+		{
+			continue;
+		}
+		UploadCollisionMesh(Result->Quad, *Entry, Result->MeshData,
+			Result->CenterRelM, Result->CenterHeightM, Result->Neighbors);
+		++Uploaded;
+		++CollisionBuildsThisFrame;
+	}
+}
+
+void UCosmTerrainLODComponent::TickCollisionSweep()
+{
+	const int32 Num = DisplayKeyList.Num();
+	if (Num <= 0)
+	{
+		return;
+	}
+	const int32 MaxPending = FMath::Clamp(MaxAsyncChunkBuilds, 1, 2);
+	if (PendingCollisionBuilds.Num() >= MaxPending)
+	{
+		return;
+	}
+	// An unchanged, fully scanned display cannot acquire new collision needs
+	// until the focus, settings, visibility or edge topology changes.
+	if (LastCollisionVersion == DisplayTopologyVersion && LastCollisionFocus == CurrentFocusRelM
+		&& LastCollisionRadius == CollisionMaxDistanceM && LastCollisionLevel == CollisionLODLevel
+		&& PendingCollisionBuilds.IsEmpty()) { return; }
+	// Start workers for displayed chunks that have no collision twin yet (or
+	// whose twin predates a neighbour-driven visual rebuild). The meshes are
+	// sampled on worker threads; DrainCollisionBuilds cooks at most one per frame.
+	int32 Scanned = 0;
+	while (Scanned < Num && PendingCollisionBuilds.Num() < MaxPending)
+	{
+		if (CollisionScanCursor < 0 || CollisionScanCursor >= Num)
+		{
+			CollisionScanCursor = 0;
+		}
+		const int64 Key = DisplayKeyList[CollisionScanCursor++];
+		++Scanned;
+		if (FCosmChunkEntry* Entry = Chunks.Find(Key))
+		{
+			MaybeBuildCollision(*Entry);
+		}
+	}
+	if (Scanned == Num && PendingCollisionBuilds.IsEmpty())
+	{
+		LastCollisionVersion = DisplayTopologyVersion;
+		LastCollisionFocus = CurrentFocusRelM;
+		LastCollisionRadius = CollisionMaxDistanceM;
+		LastCollisionLevel = CollisionLODLevel;
+	}
+	else { LastCollisionVersion = MAX_uint64; }
+	if (CollisionScanCursor >= Num) { CollisionScanCursor = 0; }
 }
 
 void UCosmTerrainLODComponent::MaybeBuildCollision(FCosmChunkEntry& Entry)
 {
-	if (Entry.bCollisionBuilt || !Entry.Mesh || !Entry.bVisible
-		|| CollisionBuildsThisFrame >= CollisionChunksPerFrame)
+	if (!Entry.Mesh || !Entry.bVisible)
+	{
+		return;
+	}
+	if (Entry.bCollisionBuilt && Entry.CollisionNeighbors == Entry.Neighbors)
+	{
+		return;
+	}
+	if (PendingCollisionBuilds.Contains(Entry.Quad.Key()))
+	{
+		return;
+	}
+	const int32 MaxPending = FMath::Clamp(MaxAsyncChunkBuilds, 1, 2);
+	if (PendingCollisionBuilds.Num() >= MaxPending)
 	{
 		return;
 	}
@@ -1361,8 +1688,7 @@ void UCosmTerrainLODComponent::MaybeBuildCollision(FCosmChunkEntry& Entry)
 		return;
 	}
 
-	BuildCollisionChunk(Entry.Quad, Entry);
-	++CollisionBuildsThisFrame;
+	RequestCollisionBuild(Entry);
 }
 
 bool UCosmTerrainLODComponent::HasReadyCollisionNear(const FVector& FocusRelM, double RadiusM) const
@@ -1403,6 +1729,32 @@ bool UCosmTerrainLODComponent::HasReadyCollisionNear(const FVector& FocusRelM, d
 	return false;
 }
 
+void UCosmTerrainLODComponent::SyncCollisionEntry(
+	FCosmChunkEntry& Entry, const FTransform& PlanetTM, const FQuat& PlanetRot)
+{
+	UProceduralMeshComponent* Collision = Entry.CollisionMesh.Get();
+	if (!Collision)
+	{
+		return;
+	}
+	const FVector WorldLoc = PlanetTM.TransformPosition(Entry.CenterRelM * 100.0);
+	// Normal surface spin is fed to Chaos as a kinematic target so contacts
+	// see real ground velocity. A world-origin rebase or scripted mapping
+	// change moves the target by kilometres; sending that through
+	// SetKinematicTarget alone would turn it into a ~5000 km/s sweep and
+	// launch any resting hull. Teleport the pose and target together on
+	// discontinuities, and let the engine shift actor-owned bodies itself.
+	// Compare against the last synced target (the component pose follows the
+	// kinematic target immediately, even before the solver steps).
+	const bool bJump = !Entry.bHasCollisionWorld
+		|| FVector::DistSquared(WorldLoc, Entry.LastCollisionWorldCm) > FMath::Square(10000.0);
+	Collision->SetWorldLocationAndRotation(
+		WorldLoc, PlanetRot, false, nullptr,
+		bJump ? ETeleportType::TeleportPhysics : ETeleportType::None);
+	Entry.LastCollisionWorldCm = WorldLoc;
+	Entry.bHasCollisionWorld = true;
+}
+
 void UCosmTerrainLODComponent::SyncCollisionTransforms()
 {
 	ACosmPlanetActor* Planet = PlanetActor.Get();
@@ -1412,30 +1764,15 @@ void UCosmTerrainLODComponent::SyncCollisionTransforms()
 	}
 	const FTransform PlanetTM = Planet->GetActorTransform();
 	const FQuat PlanetRot = PlanetTM.GetRotation();
-	for (TPair<int64, FCosmChunkEntry>& Pair : Chunks)
+	// The index is maintained on cook, show, hide and eviction. Store keys,
+	// never pointers into the reallocating chunk map.
+	for (int64 Key : ActiveCollisionKeys)
 	{
-		FCosmChunkEntry& Entry = Pair.Value;
-		UProceduralMeshComponent* Collision = Entry.CollisionMesh.Get();
-		if (!Collision)
+		FCosmChunkEntry* Entry = Chunks.Find(Key);
+		if (Entry && Entry->bVisible && Entry->bCollisionEnabled && Entry->CollisionMesh)
 		{
-			continue;
+			SyncCollisionEntry(*Entry, PlanetTM, PlanetRot);
 		}
-		const FVector WorldLoc = PlanetTM.TransformPosition(Entry.CenterRelM * 100.0);
-		// Normal surface spin is fed to Chaos as a kinematic target so contacts
-		// see real ground velocity. A world-origin rebase or scripted mapping
-		// change moves the target by kilometres; sending that through
-		// SetKinematicTarget alone would turn it into a ~5000 km/s sweep and
-		// launch any resting hull. Teleport the pose and target together on
-		// discontinuities, and let the engine shift actor-owned bodies itself.
-		// Compare against the last synced target (the component pose follows the
-		// kinematic target immediately, even before the solver steps).
-		const bool bJump = !Entry.bHasCollisionWorld
-			|| FVector::DistSquared(WorldLoc, Entry.LastCollisionWorldCm) > FMath::Square(10000.0);
-		Collision->SetWorldLocationAndRotation(
-			WorldLoc, PlanetRot, false, nullptr,
-			bJump ? ETeleportType::TeleportPhysics : ETeleportType::None);
-		Entry.LastCollisionWorldCm = WorldLoc;
-		Entry.bHasCollisionWorld = true;
 	}
 }
 
@@ -1446,12 +1783,32 @@ void UCosmTerrainLODComponent::ShowEntry(FCosmChunkEntry& Entry)
 		Entry.bVisible = true;
 		if (Entry.Mesh)
 		{
+			// Hidden chunks are detached from the rotating planet root so the
+			// root transform update never walks thousands of off-screen chunk
+			// components. Reattach and restore the planet-relative placement
+			// before the chunk becomes visible again.
+			if (const ACosmPlanetActor* Planet = PlanetActor.Get())
+			{
+				Entry.Mesh->AttachToComponent(Planet->GetRootComponent(),
+					FAttachmentTransformRules::KeepRelativeTransform);
+				Entry.Mesh->SetRelativeLocationAndRotation(
+					Entry.CenterRelM * 100.0, FQuat::Identity);
+			}
 			Entry.Mesh->SetVisibility(true, true);
 		}
 	}
-	if (Entry.bCollisionBuilt && Entry.CollisionMesh)
+	if (Entry.bCollisionBuilt && Entry.CollisionMesh && !Entry.bCollisionEnabled)
 	{
+		// Collision twins are only synced while enabled; catch this one up to
+		// the planet's current pose before switching collision back on.
+		if (const ACosmPlanetActor* Planet = PlanetActor.Get())
+		{
+			const FTransform PlanetTM = Planet->GetActorTransform();
+			SyncCollisionEntry(Entry, PlanetTM, PlanetTM.GetRotation());
+		}
 		Entry.CollisionMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		Entry.bCollisionEnabled = true;
+		ActiveCollisionKeys.Add(static_cast<int64>(Entry.Quad.Key()));
 	}
 	Entry.LastAccessFrame = FrameCounter;
 }
@@ -1515,19 +1872,7 @@ void UCosmTerrainLODComponent::MaybeRebuildNeighborEdges(FCosmChunkEntry& Entry)
 	{
 		return;
 	}
-	// Checking every visible chunk every frame is wasteful. The displayed
-	// topology only changes on split/merge events; a short stagger catches it
-	// without turning neighbour queries into a per-frame cost.
-	if (FrameCounter - Entry.LastNeighborCheckFrame < 5)
-	{
-		return;
-	}
-	if (NeighborChecksThisFrame >= 64)
-	{
-		return;
-	}
 	Entry.LastNeighborCheckFrame = FrameCounter;
-	++NeighborChecksThisFrame;
 
 	FCosmPerfDurationScope PerfScope(GetPqsPerfMetrics().NeighborRebuildMs);
 	CosmPerf::AddCounter(GetPqsPerfMetrics().NeighborCheckCount);
@@ -1537,6 +1882,63 @@ void UCosmTerrainLODComponent::MaybeRebuildNeighborEdges(FCosmChunkEntry& Entry)
 	{
 		CosmPerf::AddCounter(GetPqsPerfMetrics().NeighborRebuildCount);
 		StartChunkBuild(Entry.Quad, Current, /*bRebuild=*/true);
+	}
+}
+
+void UCosmTerrainLODComponent::TickNeighborSweep(int32 Budget)
+{
+	// Edge rebuilds are only needed when the displayed leaf topology changes
+	// (a split/merge, a chunk arriving, or a fallback ancestor appearing). A
+	// continuous round-robin scan walks the displayed list once per topology
+	// version at Budget entries per frame, so steady flight pays nothing.
+	const int32 Num = DisplayKeyList.Num();
+	if (Num <= 0 || Budget <= 0)
+	{
+		return;
+	}
+	if (DisplayTopologyVersion != NeighborCycleVersion)
+	{
+		NeighborCycleVersion = DisplayTopologyVersion;
+		NeighborCycleVisited = 0;
+	}
+	if (NeighborCycleVisited >= Num)
+	{
+		return;
+	}
+	if (NeighborScanCursor < 0 || NeighborScanCursor >= Num)
+	{
+		NeighborScanCursor = 0;
+	}
+	int32 Scanned = 0;
+	const int32 MaxPending = FMath::Max(MaxAsyncChunkBuilds, 1);
+	while (NeighborCycleVisited < Num && Scanned < Budget)
+	{
+		// Pause the sweep while every rebuild slot is busy. Consuming cursor
+		// entries here without checking them would mark the version as swept
+		// and leave a mismatched edge unchecked until the next topology change.
+		if (!bFixedLOD && PendingBuilds.Num() >= MaxPending)
+		{
+			break;
+		}
+		const int64 Key = DisplayKeyList[NeighborScanCursor];
+		if (++NeighborScanCursor >= Num)
+		{
+			NeighborScanCursor = 0;
+		}
+		++NeighborCycleVisited;
+		++Scanned;
+		FCosmChunkEntry* Entry = Chunks.Find(Key);
+		if (!Entry || !Entry->bVisible || !Entry->Mesh)
+		{
+			continue;
+		}
+		if (Entry->LastNeighborCheckVersion == DisplayTopologyVersion)
+		{
+			continue;
+		}
+		Entry->LastNeighborCheckVersion = DisplayTopologyVersion;
+		++NeighborChecksThisFrame;
+		MaybeRebuildNeighborEdges(*Entry);
 	}
 }
 
@@ -1550,114 +1952,72 @@ void UCosmTerrainLODComponent::SweepHiddenChunks()
 		if (Entry.bVisible && Entry.LastAccessFrame != FrameCounter)
 		{
 			Entry.bVisible = false;
+			ActiveCollisionKeys.Remove(Pair.Key);
 			if (Entry.Mesh)
 			{
 				Entry.Mesh->SetVisibility(false, true);
+				// Off-screen chunks do not need to follow the planet root's
+				// per-frame rotation; ShowEntry reattaches on display.
+				Entry.Mesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 			}
-			if (Entry.CollisionMesh)
+			if (Entry.CollisionMesh && Entry.bCollisionEnabled)
 			{
 				Entry.CollisionMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Entry.bCollisionEnabled = false;
 			}
 		}
 	}
 }
 
-void UCosmTerrainLODComponent::ReleaseHiddenChunks()
+void UCosmTerrainLODComponent::EvictStaleChunks()
 {
-	// Drop every chunk that is not on screen: used when the near terrain is
-	// switched off entirely (orbit / shell-only), where keeping the cache costs
-	// memory for geometry that will not be drawn again any time soon.
-	for (auto It = Chunks.CreateIterator(); It; ++It)
+	if (!RetiredChunks.IsEmpty() || Chunks.Num() <= MaxCachedChunks) { return; }
+	TrimTarget = FMath::Max(DisplayKeyList.Num(), FMath::RoundToInt32(MaxCachedChunks*.8));
+	constexpr uint64 Grace = 120;
+	for (const auto& Pair : Chunks)
 	{
-		FCosmChunkEntry& Entry = It.Value();
-		if (Entry.bVisible)
+		const auto& Entry = Pair.Value;
+		if (!Entry.bVisible && !FrameLeaves.Contains(Entry.Quad.Key())
+			&& FrameCounter > Entry.LastAccessFrame + Grace)
+		{
+			RetiredChunks.Add(Pair.Key);
+		}
+	}
+	// Pop oldest first. Keep the queue across frames so sorting and scanning
+	// are not repeated for every eight components we can afford to destroy.
+	RetiredChunks.Sort([this](int64 A,int64 B)
+	{
+		return Chunks.FindChecked(A).LastAccessFrame > Chunks.FindChecked(B).LastAccessFrame;
+	});
+}
+
+void UCosmTerrainLODComponent::DrainRetiredChunks()
+{
+	if (RetiredChunks.IsEmpty()) { return; }
+	const double Deadline = FPlatformTime::Seconds()+.0008;
+	for (int32 I=0; I<8 && !RetiredChunks.IsEmpty(); ++I)
+	{
+		if (Chunks.Num()<=TrimTarget) { RetiredChunks.Reset(); break; }
+		const int64 Key=RetiredChunks.Pop(EAllowShrinking::No);
+		FCosmChunkEntry* Entry=Chunks.Find(Key);
+		// A chunk can become useful again while awaiting release. Pending
+		// workers stay tracked until complete, including at world teardown.
+		if (!Entry || Entry->bVisible || PendingCollisionBuilds.Contains(uint64(Key))
+			|| PendingBuilds.Contains(uint64(Key)) || (!bSuppressed &&
+				(FrameLeaves.Contains(uint64(Key)) || FrameCounter <= Entry->LastAccessFrame+120)))
 		{
 			continue;
 		}
-		ReleaseChunkMesh(Entry);
-		if (Entry.CollisionMesh)
+		ActiveCollisionKeys.Remove(Key);
+		ReleaseChunkMesh(*Entry);
+		if (Entry->CollisionMesh)
 		{
-			if (AActor* Owner = GetOwner())
-			{
-				Owner->RemoveInstanceComponent(Entry.CollisionMesh);
-			}
-			Entry.CollisionMesh->DestroyComponent();
+			if (AActor* Owner=GetOwner()) { Owner->RemoveInstanceComponent(Entry->CollisionMesh); }
+			Entry->CollisionMesh->DestroyComponent();
 		}
-		It.RemoveCurrent();
+		Chunks.Remove(Key);
 		CosmPerf::AddCounter(GetPqsPerfMetrics().EvictCount);
-	}
-}
-
-void UCosmTerrainLODComponent::EvictStaleChunks(int32 KeepAtMost)
-{
-	// Low-water mark that also respects what is on screen. A fixed fraction of the
-	// ceiling ignored the visible set: at low altitude hundreds of chunks are
-	// visible, so the margin between the low-water mark and the visible count
-	// collapsed and chunks were released moments after they were needed again,
-	// which reads as the terrain breaking apart under the craft.
-	int32 VisibleChunks = 0;
-	for (const TPair<int64, FCosmChunkEntry>& Pair : Chunks)
-	{
-		if (Pair.Value.bVisible) { ++VisibleChunks; }
-	}
-	// Keep twice what is on screen. A fixed margin smaller than the visible set put
-	// the eviction line inside the working set: chunks were released and rebuilt
-	// every pass, which is both a game-thread spike (each rebuild uploads a mesh
-	// section) and a one-frame hole where the old section was already gone.
-	const int32 KeepVisibleMargin = FMath::Max(VisibleChunks, 400);
-	const int32 Target = KeepAtMost >= 0
-		? KeepAtMost
-		: FMath::Max(FMath::RoundToInt32(MaxCachedChunks * 0.8), VisibleChunks + KeepVisibleMargin);
-	if (Chunks.Num() <= Target)
-	{
-		return;
-	}
-
-	struct FEvictCandidate
-	{
-		int64 Key;
-		uint64 LastAccess;
-	};
-
-	TArray<FEvictCandidate> Candidates;
-	Candidates.Reserve(Chunks.Num());
-	for (const TPair<int64, FCosmChunkEntry>& Pair : Chunks)
-	{
-		// Grace period: a chunk that was visible within the last two seconds is
-		// about to be needed again on a moving craft, so dropping it now only buys
-		// a rebuild and a visible hole.
-		constexpr uint64 EvictGraceFrames = 120;
-		if (!Pair.Value.bVisible
-			&& FrameCounter > Pair.Value.LastAccessFrame + EvictGraceFrames)
-		{
-			Candidates.Add({ Pair.Key, Pair.Value.LastAccessFrame });
-		}
-	}
-	Candidates.Sort([](const FEvictCandidate& A, const FEvictCandidate& B) { return A.LastAccess < B.LastAccess; });
-
-	AActor* Owner = GetOwner();
-	int32 Excess = Chunks.Num() - Target;
-	for (const FEvictCandidate& Candidate : Candidates)
-	{
-		if (Excess <= 0)
-		{
-			break;
-		}
-		if (FCosmChunkEntry* Entry = Chunks.Find(Candidate.Key))
-		{
-			ReleaseChunkMesh(*Entry);
-			if (Entry->CollisionMesh)
-			{
-				if (Owner)
-				{
-					Owner->RemoveInstanceComponent(Entry->CollisionMesh);
-				}
-				Entry->CollisionMesh->DestroyComponent();
-			}
-			Chunks.Remove(Candidate.Key);
-			CosmPerf::AddCounter(GetPqsPerfMetrics().EvictCount);
-			--Excess;
-		}
+		if (FPlatformTime::Seconds()>=Deadline) { break; }
 	}
 }
 
@@ -1668,13 +2028,25 @@ void UCosmTerrainLODComponent::SetSuppressed(bool bInSuppressed)
 		return;
 	}
 	bSuppressed = bInSuppressed;
+	bQuadtreeValid = false;
+	RetiredChunks.Reset();
+	UploadStreak = 0;
+	LastCollisionVersion = MAX_uint64;
 
 	if (bSuppressed)
 	{
 		DisplayLeaves.Reset();
-		// Switching the near terrain off (orbit / shell-only) is the moment to give
-		// the surface geometry back instead of holding it until the cap is hit.
-		ReleaseHiddenChunks();
+		DisplayKeyList.Reset();
+		SortedLeafQuads.Reset();
+		// Disable contacts immediately but defer heavy destruction. A short
+		// map inspection can reuse the working set on return to flight.
+		SuppressedAt = FPlatformTime::Seconds();
+		TrimTarget = 0;
+		Chunks.GetKeys(RetiredChunks);
+		ActiveCollisionKeys.Reset();
+		BuildQueue.Reset();
+		BuildQueueHead = 0;
+		QueuedSet.Reset();
 		for (TPair<int64, FCosmChunkEntry>& Pair : Chunks)
 		{
 			FCosmChunkEntry& Entry = Pair.Value;
@@ -1684,10 +2056,12 @@ void UCosmTerrainLODComponent::SetSuppressed(bool bInSuppressed)
 				if (Entry.Mesh)
 				{
 					Entry.Mesh->SetVisibility(false, true);
+					Entry.Mesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 				}
-				if (Entry.CollisionMesh)
+				if (Entry.CollisionMesh && Entry.bCollisionEnabled)
 				{
 					Entry.CollisionMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					Entry.bCollisionEnabled = false;
 				}
 			}
 		}
@@ -1707,6 +2081,14 @@ void UCosmTerrainLODComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		}
 	}
 	PendingBuilds.Empty();
+	for (const TPair<uint64, TSharedPtr<FCosmPendingCollisionBuild>>& Pair : PendingCollisionBuilds)
+	{
+		if (Pair.Value.IsValid() && Pair.Value->Future.IsValid())
+		{
+			Pair.Value->Future.Wait();
+		}
+	}
+	PendingCollisionBuilds.Empty();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -1718,19 +2100,103 @@ void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	CosmPerf::AddCounter(GetPqsPerfMetrics().TickCount);
 
 	MeshUpdatesThisFrame = 0;
-	if (!bInitialized || bSuppressed || bStreamingFrozen)
+	if (bSuppressed && bInitialized)
+	{
+		for (auto It=PendingBuilds.CreateIterator(); It; ++It)
+		{
+			if (It.Value()->Future.IsReady())
+			{
+				CosmLive::Consume(It.Value()->TraceId,TEXT("Suppressed"));
+				It.RemoveCurrent();
+			}
+		}
+		for (auto It=PendingCollisionBuilds.CreateIterator(); It; ++It)
+		{
+			if (It.Value()->Future.IsReady()) { It.RemoveCurrent(); }
+		}
+		if (FPlatformTime::Seconds()-SuppressedAt > 2. && PendingBuilds.IsEmpty() && PendingCollisionBuilds.IsEmpty())
+		{
+			DrainRetiredChunks();
+		}
+		return;
+	}
+	if (!bInitialized || bStreamingFrozen)
 	{
 		return;
 	}
 	++FrameCounter;
+	CollisionBuildsThisFrame = 0;
+	NeighborChecksThisFrame = 0;
 
-	UpdateQuadtree();
-	ProcessBuildQueue(ChunksBuiltPerFrame);
-	SweepHiddenChunks();
+	// Resolve the focus once per frame (the authoritative provider can be an
+	// expensive vessel state evaluation). The full quadtree walk, neighbour
+	// constraint pass and sort only run when the focus moved far enough to
+	// change split decisions, or when something invalidated the leaf set.
+	const ACosmPlanetActor* Planet = PlanetActor.Get();
+	FVector FocusRelM;
+	double CamAltM = 0.0;
+	bool bDueForWalk = !bQuadtreeValid;
+	bool bFocusResolved = false;
+	if (Planet && Planet->GetPlanetDefinition()
+		&& ResolveQuadtreeFocus(FocusRelM, CamAltM))
+	{
+		bFocusResolved = true;
+		CurrentFocusRelM = FocusRelM;
+		CurrentCamAltM = CamAltM;
+		if (!bDueForWalk)
+		{
+			const double RadiusM = Planet->GetPlanetDefinition()->RadiusMeters;
+			const double LeafArc = CosmQuadArcMeters(
+				static_cast<uint8>(FMath::Clamp(LastQuadtreeMaxLevel, 0, MaxLODLevel)), RadiusM);
+			const double MoveDist = FVector::Dist(FocusRelM, LastQuadtreeFocusRelM);
+			const double AltDelta = FMath::Abs(CamAltM - LastQuadtreeAltM);
+			const double MoveThreshold = FMath::Max(LeafArc * QuadtreeMoveFraction, 4.0);
+			const double AltThreshold = FMath::Max(CamAltM * 0.05, 4.0);
+			const bool bMoved = MoveDist > 0.05 || AltDelta > 0.05;
+			const double SinceWalk = FPlatformTime::Seconds() - LastWalkWallSec;
+			bDueForWalk = MoveDist > MoveThreshold || AltDelta > AltThreshold
+				|| (bMoved && SinceWalk >= QuadtreeMaxIntervalSec);
+		}
+	}
+	if (bDueForWalk)
+	{
+		if (bFocusResolved)
+		{
+			UpdateQuadtree();
+		}
+	}
+	else if (ChunksBuiltVersion != LastDisplayVersion)
+	{
+		// A worker chunk finished (or a chunk was removed): rebuild only the
+		// displayed leaf/fallback set from the cached sorted leaves. No tree
+		// walk, no neighbour constraint pass, no sort.
+		ApplyLeafSet(/*bQueueNewLeaves=*/false);
+		LastDisplayVersion = ChunksBuiltVersion;
+	}
+
+	// Reserve a cook slot during continuous visual streaming. Otherwise a
+	// ready collision twin could be postponed for the entire descent.
+	bool bReadyCook = false;
+	if (UploadStreak >= 3)
+	{
+		for (const auto& Pair : PendingCollisionBuilds)
+		{
+			if (Pair.Value && Pair.Value->Future.IsReady()) { bReadyCook = true; break; }
+		}
+	}
+	if (!bReadyCook) { ProcessBuildQueue(ChunksBuiltPerFrame); }
+	UploadStreak = MeshUpdatesThisFrame > 0 ? FMath::Min(UploadStreak + 1,3) : 0;
+	// Collision twins are sampled on worker threads and cooked at most one per
+	// frame; edge checks walk the displayed list only after a topology change.
+	DrainCollisionBuilds();
+	TickCollisionSweep();
+	TickNeighborSweep(NeighborChecksPerFrame);
 
 	{
 		FPqsPerfMetrics& Metrics = GetPqsPerfMetrics();
-		CosmPerf::SetGauge(Metrics.BuildQueueLength, BuildQueue.Num());
+		CosmPerf::SetGauge(Metrics.BuildQueueLength, GetQueuedBuildCount());
+		CosmPerf::SetGauge(Metrics.Retiring, RetiredChunks.Num());
+		CosmPerf::SetGauge(Metrics.CollisionActive, ActiveCollisionKeys.Num());
 		CosmPerf::SetGauge(Metrics.PendingBuilds, PendingBuilds.Num());
 		CosmPerf::SetGauge(Metrics.DisplayLeaves, DisplayLeaves.Num());
 		if ((FrameCounter % 300u) == 0)
@@ -1745,6 +2211,7 @@ void UCosmTerrainLODComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	{
 		EvictStaleChunks();
 	}
+	DrainRetiredChunks();
 
 	if ((FrameCounter % 300u) == 0)
 	{

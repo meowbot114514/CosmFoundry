@@ -1,7 +1,7 @@
 {
   "schema": "cosmfoundry.part_identity_registry",
   "schema_version": 1,
-  "updated": "2026-12-25",
+  "updated": "2026-12-29",
   "manufacturers": {
     "MB": {
       "display_name": {
@@ -2378,6 +2378,23 @@
       "variant": "MONOLITH",
       "revision": "A",
       "status": "reserved"
+    },
+    {
+      "part_id": "f35a",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-AER-F35A-A-A",
+      "display_name": {
+        "en": "F-35A Lightning II",
+        "zh-Hans": "F-35A 闪电II"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "AER",
+      "part_name": "F35A",
+      "variant": "A",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Command"
     }
   ]
 }

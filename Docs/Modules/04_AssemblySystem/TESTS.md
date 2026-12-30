@@ -2,6 +2,12 @@
 
 > 编辑器测试覆盖装配图、实例拾取与分级。完整鼠标拖放流程见手工用例 ASM-M09 至 ASM-M11。
 
+## 模型目录与拖动
+
+- `CosmFoundry.Vab.TransformPanel` 检查沿 X 移动不改变 Y、Z，临时自由移动不取整，取消保留历史和原连接，提交后一次撤销恢复。
+- `CosmFoundry.Vab.LargeCraftPreview` 检查万件构型下的子树排除、原挂点回接、跨格吸附和实例拾取。
+- `CosmFoundry.Rendered.VabEditor` 检查目录模型覆盖、悬停切换、关闭吸附、挂点世界坐标和径向占用，在 UI 可见时保存截图。操作与命令见[机库操作说明](../../Design/VAB_CATALOG_AND_MOVEMENT.md)。
+
 ## 静稳定估计
 
 `CosmFoundry.Vab.TransformPanel` 通过修改根件坐标和撤销操作验证 CM、CP 随构型更新。`CosmFoundry.Vab.LargeCraftPreview` 检查万件估计和悬空部件排除。`CosmFoundry.Rendered.VabEditor` 验证从机库入口到视口投影的标记。人工核对可装四片对称尾翼，勾选 CM / CP，移动到箭头并观察裕度变化。

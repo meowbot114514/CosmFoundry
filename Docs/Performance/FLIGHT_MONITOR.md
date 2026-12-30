@@ -29,7 +29,7 @@ F4 面板（500×700）在帧耗时、模块条、SOI/轨道读数之后新增�
 
 ## 指标与回放
 
-面板的 FPS 使用最近 60 个世界 tick 的平均实时时间换算。P95/P99 使用最近 300 个间隔，1% low 为 1000/P99 的近似值。引擎 CSV 的 frame_time_ms 仍遵循原采样器 DeltaTime，固定步长下会与实时时间不同。GT、RT、GPU 使用引擎最近可用的线程计时和 RHI GPU 计时，可能存在延迟，不可用时显示横线。RAM 为进程当前和进程启动以来峰值物理内存，单位 MiB。
+面板的 FPS 使用最近 60 个世界 tick 的平均实时时间换算。P95/P99 使用最近 300 个间隔，1% low 为 1000/P99 的近似值。`live-<pid>.json` 额外发布基于 2048 帧长环的 `p999` 与 `low01 = 1000 / p999`（更接近 0.1% low；300 帧环的 0.1% 分位只是单帧最大值）。引擎 CSV 的 frame_time_ms 仍遵循原采样器 DeltaTime，固定步长下会与实时时间不同。GT、RT、GPU 使用引擎最近可用的线程计时和 RHI GPU 计时，可能存在延迟，不可用时显示横线。RAM 为进程当前和进程启动以来峰值物理内存，单位 MiB。
 
 模块条按本次最慢模块归一化。覆盖飞行器、机队、轨道、PQS、殖民地、信号、地图、太阳能、HUD、生涯、存档、读档和任务。值为刷新周期内选定函数在游戏线程的累计耗时除以帧数，含子调用，不能直接相加。后台线程、GPU、完整子系统成本不能由这些条形图推断。
 
@@ -37,7 +37,7 @@ F4 面板（500×700）在帧耗时、模块条、SOI/轨道读数之后新增�
 
 每个游戏进程约 4 Hz 异步替换 `Saved/Telemetry/live-<pid>.json`，只保留最新快照。桌面端忽略超过 4 秒的文件。退出查看器约 5 秒后游戏停止为此心跳推送。无网络端口。做基准时关闭查看器以避免额外采样成本。
 
-`live-<pid>.json` 在原有字段之后追加 S14 字段（旧查看器/回放忽略未知键）：
+`live-<pid>.json` 在原有字段之后追加 S14 字段（旧查看器/回放忽略未知键）；性能字段同时包含 `p999`（2048 帧环 P99.9 帧耗时）和 `low01`（对应 0.1% low 帧率，单位 fps）：
 
 - 任务与自驾：`telemetry_valid`、`task_kind`、`task_phase`、`next_event`、`nav_target`、`autopilot_program`、`autopilot_phase`、`autopilot_owns`、`autopilot_has_attitude`、`autopilot_attitude_error_deg`、`autopilot_cmd_throttle`、`autopilot_actual_throttle`。
 - 资源与载荷：`charge_ec`、`charge_capacity_ec`、`net_ec_per_s`、`heat_k`、`heat_limit_k`、`heat_shield_coverage`、`max_joint_utilization`、`total_dv_mps`、`current_stage_dv_mps`。

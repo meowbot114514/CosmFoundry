@@ -1,0 +1,6333 @@
+{
+ "schema": "cosmfoundry.part_consistency_audit",
+ "catalog_parts": 95,
+ "counts": {
+  "models": {
+   "cf25r-glb": 87,
+   "procedural-fairing": 8
+  },
+  "proxies": {
+   "Box": 92,
+   "Frustum": 3
+  },
+  "aero_classes": {
+   "sphere": 4,
+   "body-round": 36,
+   "cube": 15,
+   "engine-blunt": 13,
+   "sharp-cone": 9,
+   "frustum": 3,
+   "wing": 5,
+   "parachute-blunt": 6,
+   "heatshield": 3,
+   "aircraft": 1
+  },
+  "round_visual_parts": 62,
+  "round_visual_box_proxy": 59,
+  "com_z_gt_4pct": 39,
+  "com_z_gt_10pct": 14
+ },
+ "parts": [
+  {
+   "id": "pod_mk1",
+   "name": "Mk1 Command Pod",
+   "cat": "Command",
+   "shape": "Sphere",
+   "dims": [
+    1.7,
+    1.7,
+    1.7
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sphere",
+   "aero_axial_area": 2.2698,
+   "aero_sideX": 2.2698,
+   "aero_sideY": 2.2698,
+   "mech_size_m": [
+    1.7,
+    1.7,
+    1.7
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.7,
+    1.7,
+    1.7
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 2.2662,
+   "sil_sideX": 2.1294,
+   "sil_sideY": 2.1409,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.066,
+   "sideY_ratio": 1.06,
+   "hull_volume": 2.20481,
+   "hull_area": 8.9995,
+   "hull_centroid": [
+    0.0026,
+    0.0,
+    -0.1787
+   ],
+   "com_z_frac": 0.1051,
+   "proxy_volume": 4.913,
+   "proxy_vs_hull": 2.228,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.85,
+    0.7293,
+    0.399
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "pod_mk2",
+   "name": "Mk2 Lander Can",
+   "cat": "Command",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    2.6
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 6.5,
+   "aero_sideY": 6.5,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "diameter": 2.5,
+    "height": 2.6
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.496,
+    2.496,
+    2.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.9984,
+    0.9984,
+    1.0
+   ],
+   "sil_axial": 4.8905,
+   "sil_sideX": 4.811,
+   "sil_sideY": 4.7931,
+   "ax_ratio": 1.004,
+   "sideX_ratio": 1.351,
+   "sideY_ratio": 1.356,
+   "hull_volume": 7.37489,
+   "hull_area": 20.166,
+   "hull_centroid": [
+    0.0021,
+    0.0002,
+    -0.2111
+   ],
+   "com_z_frac": 0.0812,
+   "proxy_volume": 16.25,
+   "proxy_vs_hull": 2.203,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.248,
+    1.0797,
+    0.7231
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "probe_octo",
+   "name": "Octo Probe Core",
+   "cat": "Command",
+   "shape": "Cube",
+   "dims": [
+    0.7,
+    0.7,
+    0.35
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 0.49,
+   "aero_sideX": 0.245,
+   "aero_sideY": 0.245,
+   "mech_size_m": [
+    0.7,
+    0.7,
+    0.35
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.7,
+    0.7,
+    0.35
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.4059,
+   "sil_sideX": 0.2399,
+   "sil_sideY": 0.2397,
+   "ax_ratio": 1.207,
+   "sideX_ratio": 1.021,
+   "sideY_ratio": 1.022,
+   "hull_volume": 0.13673,
+   "hull_area": 1.5105,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.1715,
+   "proxy_vs_hull": 1.254,
+   "roundness": 0.7654,
+   "r_profile": [
+    0.3788,
+    0.3488,
+    0.3788
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "lander_can",
+   "name": "Landing Can",
+   "cat": "Command",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    2.2
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 5.5,
+   "aero_sideY": 5.5,
+   "mech_size_m": [
+    2.5,
+    2.5,
+    2.2
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.5,
+    2.5,
+    2.2
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 4.9009,
+   "sil_sideX": 4.966,
+   "sil_sideY": 4.9753,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.108,
+   "sideY_ratio": 1.105,
+   "hull_volume": 9.09432,
+   "hull_area": 23.1007,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    -0.139
+   ],
+   "com_z_frac": 0.0632,
+   "proxy_volume": 13.75,
+   "proxy_vs_hull": 1.512,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.25,
+    1.2036,
+    0.8125
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "tank_s_short",
+   "name": "FL-T200 Tank",
+   "cat": "FuelTank",
+   "shape": "Cylinder",
+   "dims": [
+    1.25,
+    1.25,
+    1.8
+   ],
+   "fuel": 2054.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 2.25,
+   "aero_sideY": 2.25,
+   "mech_size_m": [
+    1.25,
+    1.25,
+    1.8
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.25,
+    1.25,
+    1.8
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 1.2252,
+   "sil_sideX": 2.2474,
+   "sil_sideY": 2.2474,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.001,
+   "sideY_ratio": 1.001,
+   "hull_volume": 2.20053,
+   "hull_area": 9.4104,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 2.8125,
+   "proxy_vs_hull": 1.278,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.6227,
+    0.6228,
+    0.6227
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "tank_s_long",
+   "name": "FL-T800 Tank",
+   "cat": "FuelTank",
+   "shape": "Cylinder",
+   "dims": [
+    1.25,
+    1.25,
+    3.6
+   ],
+   "fuel": 4109.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 4.5,
+   "aero_sideY": 4.5,
+   "mech_size_m": [
+    1.25,
+    1.25,
+    3.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.25,
+    1.25,
+    3.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 1.2252,
+   "sil_sideX": 4.4974,
+   "sil_sideY": 4.4974,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.001,
+   "sideY_ratio": 1.001,
+   "hull_volume": 4.40591,
+   "hull_area": 16.4761,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 5.625,
+   "proxy_vs_hull": 1.277,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.6228,
+    0.6228,
+    0.6228
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "tank_m",
+   "name": "M-6 Tank",
+   "cat": "FuelTank",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    6.0
+   ],
+   "fuel": 27390.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 15.0,
+   "aero_sideY": 15.0,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "diameter": 2.5,
+    "height": 6.0
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.491,
+    2.49,
+    6.0
+   ],
+   "glb_center": [
+    -0.0005,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.9964,
+    0.996,
+    1.0
+   ],
+   "sil_axial": 4.8607,
+   "sil_sideX": 14.9162,
+   "sil_sideY": 14.9191,
+   "ax_ratio": 1.01,
+   "sideX_ratio": 1.006,
+   "sideY_ratio": 1.005,
+   "hull_volume": 29.11896,
+   "hull_area": 56.1393,
+   "hull_centroid": [
+    -0.0001,
+    0.0001,
+    -0.0001
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 37.5,
+   "proxy_vs_hull": 1.288,
+   "roundness": 0.7095,
+   "r_profile": [
+    1.249,
+    1.2495,
+    1.249
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "tank_l",
+   "name": "L-9 Tank",
+   "cat": "FuelTank",
+   "shape": "Cylinder",
+   "dims": [
+    3.75,
+    3.75,
+    9.0
+   ],
+   "fuel": 92535.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 33.75,
+   "aero_sideY": 33.75,
+   "mech_size_m": [
+    3.75,
+    3.75,
+    9.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.75,
+    3.75,
+    9.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 11.0269,
+   "sil_sideX": 33.727,
+   "sil_sideY": 33.7268,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.001,
+   "sideY_ratio": 1.001,
+   "hull_volume": 99.11471,
+   "hull_area": 127.0893,
+   "hull_centroid": [
+    0.0,
+    0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 126.5625,
+   "proxy_vs_hull": 1.277,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.8683,
+    1.8683,
+    1.8683
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "tank_jumbo",
+   "name": "Jumbo-15 Tank",
+   "cat": "FuelTank",
+   "shape": "Cylinder",
+   "dims": [
+    3.75,
+    3.75,
+    15.0
+   ],
+   "fuel": 154101.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 56.25,
+   "aero_sideY": 56.25,
+   "mech_size_m": [
+    3.75,
+    3.75,
+    15.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.75,
+    3.75,
+    15.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 11.0269,
+   "sil_sideX": 56.227,
+   "sil_sideY": 56.2268,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.0,
+   "sideY_ratio": 1.0,
+   "hull_volume": 165.27677,
+   "hull_area": 197.747,
+   "hull_centroid": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 210.9375,
+   "proxy_vs_hull": 1.276,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.8683,
+    1.8683,
+    1.8683
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "tank_mono",
+   "name": "Service Tank",
+   "cat": "FuelTank",
+   "shape": "Cylinder",
+   "dims": [
+    1.25,
+    1.25,
+    1.8
+   ],
+   "fuel": 500.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 2.25,
+   "aero_sideY": 2.25,
+   "mech_size_m": [
+    1.25,
+    1.25,
+    1.8
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.25,
+    1.25,
+    1.8
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 1.2252,
+   "sil_sideX": 2.2474,
+   "sil_sideY": 2.2474,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.001,
+   "sideY_ratio": 1.001,
+   "hull_volume": 2.20053,
+   "hull_area": 9.4104,
+   "hull_centroid": [
+    -0.0,
+    0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 2.8125,
+   "proxy_vs_hull": 1.278,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.6227,
+    0.6054,
+    0.6227
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "engine_spark",
+   "name": "Spark Engine",
+   "cat": "Engine",
+   "shape": "Cone",
+   "dims": [
+    0.6,
+    0.6,
+    0.8
+   ],
+   "fuel": 0.0,
+   "thrust": 32000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 0.2827,
+   "aero_sideX": 0.24,
+   "aero_sideY": 0.24,
+   "mech_size_m": [
+    0.6,
+    0.6,
+    0.8
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.5922,
+    0.5922,
+    0.8
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.987,
+    0.987,
+    1.0
+   ],
+   "sil_axial": 0.275,
+   "sil_sideX": 0.4121,
+   "sil_sideY": 0.4222,
+   "ax_ratio": 1.028,
+   "sideX_ratio": 0.582,
+   "sideY_ratio": 0.568,
+   "hull_volume": 0.16983,
+   "hull_area": 1.728,
+   "hull_centroid": [
+    -0.0029,
+    0.0009,
+    0.041
+   ],
+   "com_z_frac": 0.0513,
+   "proxy_volume": 0.288,
+   "proxy_vs_hull": 1.696,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.2134,
+    0.2765,
+    0.2961
+   ],
+   "visual_class": "inverted cone/bell"
+  },
+  {
+   "id": "engine_terrier",
+   "name": "Terrier Engine",
+   "cat": "Engine",
+   "shape": "Cone",
+   "dims": [
+    1.2,
+    1.2,
+    1.6
+   ],
+   "fuel": 0.0,
+   "thrust": 130000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 1.131,
+   "aero_sideX": 0.96,
+   "aero_sideY": 0.96,
+   "mech_size_m": [
+    1.2,
+    1.2,
+    1.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.1856,
+    1.1856,
+    1.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.988,
+    0.988,
+    1.0
+   ],
+   "sil_axial": 1.1029,
+   "sil_sideX": 1.6257,
+   "sil_sideY": 1.6257,
+   "ax_ratio": 1.025,
+   "sideX_ratio": 0.591,
+   "sideY_ratio": 0.591,
+   "hull_volume": 1.30875,
+   "hull_area": 6.7808,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    -0.0908
+   ],
+   "com_z_frac": 0.0568,
+   "proxy_volume": 2.304,
+   "proxy_vs_hull": 1.76,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.5786,
+    0.4021,
+    0.4236
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "engine_reliant",
+   "name": "Reliant Engine",
+   "cat": "Engine",
+   "shape": "Cone",
+   "dims": [
+    1.3,
+    1.3,
+    2.3
+   ],
+   "fuel": 0.0,
+   "thrust": 550000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 1.3273,
+   "aero_sideX": 1.495,
+   "aero_sideY": 1.495,
+   "mech_size_m": [
+    1.3,
+    1.3,
+    2.3
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.2831,
+    1.2831,
+    2.3
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.987,
+    0.987,
+    1.0
+   ],
+   "sil_axial": 1.291,
+   "sil_sideX": 2.7008,
+   "sil_sideY": 2.7277,
+   "ax_ratio": 1.028,
+   "sideX_ratio": 0.554,
+   "sideY_ratio": 0.548,
+   "hull_volume": 2.50836,
+   "hull_area": 10.6646,
+   "hull_centroid": [
+    0.003,
+    0.0009,
+    0.0738
+   ],
+   "com_z_frac": 0.0321,
+   "proxy_volume": 3.887,
+   "proxy_vs_hull": 1.55,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.5203,
+    0.599,
+    0.6416
+   ],
+   "visual_class": "other round"
+  },
+  {
+   "id": "engine_kestrel",
+   "name": "Kestrel Engine",
+   "cat": "Engine",
+   "shape": "Cone",
+   "dims": [
+    1.5,
+    1.5,
+    2.6
+   ],
+   "fuel": 0.0,
+   "thrust": 600000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 1.7671,
+   "aero_sideX": 1.95,
+   "aero_sideY": 1.95,
+   "mech_size_m": [
+    1.5,
+    1.5,
+    2.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.482,
+    1.482,
+    2.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.988,
+    0.988,
+    1.0
+   ],
+   "sil_axial": 1.7232,
+   "sil_sideX": 3.3028,
+   "sil_sideY": 3.3028,
+   "ax_ratio": 1.025,
+   "sideX_ratio": 0.59,
+   "sideY_ratio": 0.59,
+   "hull_volume": 3.32425,
+   "hull_area": 12.9796,
+   "hull_centroid": [
+    -0.0,
+    0.0,
+    -0.1475
+   ],
+   "com_z_frac": 0.0567,
+   "proxy_volume": 5.85,
+   "proxy_vs_hull": 1.76,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.7236,
+    0.4792,
+    0.5295
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "engine_forge",
+   "name": "Forge Engine",
+   "cat": "Engine",
+   "shape": "Cone",
+   "dims": [
+    2.5,
+    2.5,
+    3.2
+   ],
+   "fuel": 0.0,
+   "thrust": 1300000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 4.0,
+   "aero_sideY": 4.0,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "diameter": 2.5,
+    "height": 3.2
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.484,
+    2.484,
+    3.2
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.9936,
+    0.9936,
+    1.0
+   ],
+   "sil_axial": 4.8442,
+   "sil_sideX": 6.8541,
+   "sil_sideY": 6.854,
+   "ax_ratio": 1.013,
+   "sideX_ratio": 0.584,
+   "sideY_ratio": 0.584,
+   "hull_volume": 11.63377,
+   "hull_area": 28.7809,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    0.1768
+   ],
+   "com_z_frac": 0.0552,
+   "proxy_volume": 20.0,
+   "proxy_vs_hull": 1.719,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.85,
+    1.0166,
+    1.242
+   ],
+   "visual_class": "inverted cone/bell"
+  },
+  {
+   "id": "engine_mainsail",
+   "name": "Mainsail Engine",
+   "cat": "Engine",
+   "shape": "Cone",
+   "dims": [
+    2.5,
+    2.5,
+    3.6
+   ],
+   "fuel": 0.0,
+   "thrust": 2400000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 4.5,
+   "aero_sideY": 4.5,
+   "mech_size_m": [
+    2.5,
+    2.5,
+    3.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.4825,
+    2.4825,
+    3.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.993,
+    0.993,
+    1.0
+   ],
+   "sil_axial": 4.8325,
+   "sil_sideX": 7.0093,
+   "sil_sideY": 8.2452,
+   "ax_ratio": 1.016,
+   "sideX_ratio": 0.642,
+   "sideY_ratio": 0.546,
+   "hull_volume": 13.04812,
+   "hull_area": 29.762,
+   "hull_centroid": [
+    -0.0,
+    -0.0017,
+    -0.0444
+   ],
+   "com_z_frac": 0.0123,
+   "proxy_volume": 22.5,
+   "proxy_vs_hull": 1.724,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.2171,
+    1.2413,
+    0.8013
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "srb_hammer",
+   "name": "Hammer SRB",
+   "cat": "Engine",
+   "shape": "Cylinder",
+   "dims": [
+    1.25,
+    1.25,
+    5.0
+   ],
+   "fuel": 4500.0,
+   "thrust": 480000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 6.25,
+   "aero_sideY": 6.25,
+   "mech_size_m": [
+    1.25,
+    1.25,
+    5.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.2325,
+    1.2325,
+    5.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.986,
+    0.986,
+    1.0
+   ],
+   "sil_axial": 1.1901,
+   "sil_sideX": 5.9762,
+   "sil_sideY": 5.9762,
+   "ax_ratio": 1.031,
+   "sideX_ratio": 1.046,
+   "sideY_ratio": 1.046,
+   "hull_volume": 5.6484,
+   "hull_area": 20.4597,
+   "hull_centroid": [
+    -0.0,
+    -0.0001,
+    0.1214
+   ],
+   "com_z_frac": 0.0243,
+   "proxy_volume": 7.8125,
+   "proxy_vs_hull": 1.383,
+   "roundness": 0.7088,
+   "r_profile": [
+    0.6163,
+    0.6138,
+    0.6163
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "srb_kickback",
+   "name": "Kickback SRB",
+   "cat": "Engine",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    8.0
+   ],
+   "fuel": 16000.0,
+   "thrust": 1600000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 20.0,
+   "aero_sideY": 20.0,
+   "mech_size_m": [
+    2.5,
+    2.5,
+    8.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.465,
+    2.465,
+    8.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.986,
+    0.986,
+    1.0
+   ],
+   "sil_axial": 4.7606,
+   "sil_sideX": 19.1177,
+   "sil_sideY": 19.1177,
+   "ax_ratio": 1.031,
+   "sideX_ratio": 1.046,
+   "sideY_ratio": 1.046,
+   "hull_volume": 36.07627,
+   "hull_area": 67.0459,
+   "hull_centroid": [
+    0.0,
+    -0.0002,
+    0.1985
+   ],
+   "com_z_frac": 0.0248,
+   "proxy_volume": 50.0,
+   "proxy_vs_hull": 1.386,
+   "roundness": 0.7088,
+   "r_profile": [
+    1.2169,
+    1.2277,
+    1.2325
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "engine_aether",
+   "name": "Aether Deep-Space Engine",
+   "cat": "Engine",
+   "shape": "Cone",
+   "dims": [
+    2.5,
+    2.5,
+    3.4
+   ],
+   "fuel": 0.0,
+   "thrust": 320000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 4.25,
+   "aero_sideY": 4.25,
+   "mech_size_m": [
+    2.5,
+    2.5,
+    3.4
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.4675,
+    2.4675,
+    3.4
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.987,
+    0.987,
+    1.0
+   ],
+   "sil_axial": 4.7743,
+   "sil_sideX": 8.2401,
+   "sil_sideY": 8.2401,
+   "ax_ratio": 1.028,
+   "sideX_ratio": 0.516,
+   "sideY_ratio": 0.516,
+   "hull_volume": 15.66128,
+   "hull_area": 34.971,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    0.0215
+   ],
+   "com_z_frac": 0.0063,
+   "proxy_volume": 21.25,
+   "proxy_vs_hull": 1.357,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.1644,
+    0.4215,
+    1.2338
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "nose_cone",
+   "name": "Aerodynamic Nose Cone",
+   "cat": "Structure",
+   "shape": "Cone",
+   "dims": [
+    1.25,
+    1.25,
+    3.0
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sharp-cone",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 1.875,
+   "aero_sideY": 1.875,
+   "mech_size_m": [
+    1.25,
+    1.25,
+    3.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.25,
+    1.25,
+    3.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 1.2252,
+   "sil_sideX": 2.4389,
+   "sil_sideY": 2.4387,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 0.769,
+   "sideY_ratio": 0.769,
+   "hull_volume": 1.81361,
+   "hull_area": 8.9359,
+   "hull_centroid": [
+    0.0013,
+    -0.0015,
+    -0.5546
+   ],
+   "com_z_frac": 0.1849,
+   "proxy_volume": 4.6875,
+   "proxy_vs_hull": 2.585,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.6153,
+    0.468,
+    0.1935
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "nose_cone_l",
+   "name": "Large Nose Cone",
+   "cat": "Structure",
+   "shape": "Cone",
+   "dims": [
+    2.5,
+    2.5,
+    4.0
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sharp-cone",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 5.0,
+   "aero_sideY": 5.0,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "diameter": 2.5,
+    "height": 4.0
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.496,
+    2.496,
+    4.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.9984,
+    0.9984,
+    1.0
+   ],
+   "sil_axial": 4.8787,
+   "sil_sideX": 6.5539,
+   "sil_sideY": 6.5674,
+   "ax_ratio": 1.006,
+   "sideX_ratio": 0.763,
+   "sideY_ratio": 0.761,
+   "hull_volume": 9.88938,
+   "hull_area": 26.0956,
+   "hull_centroid": [
+    0.0003,
+    0.0002,
+    -0.7482
+   ],
+   "com_z_frac": 0.187,
+   "proxy_volume": 25.0,
+   "proxy_vs_hull": 2.528,
+   "roundness": 0.708,
+   "r_profile": [
+    1.2495,
+    0.9717,
+    0.3724
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "adapter",
+   "name": "2.5 to 1.25 Adapter",
+   "cat": "Structure",
+   "shape": "Cone",
+   "dims": [
+    2.5,
+    2.5,
+    1.2
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Frustum",
+   "aero_class": "frustum",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 2.25,
+   "aero_sideY": 2.25,
+   "mech_size_m": null,
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.5,
+    2.5,
+    1.2
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 4.9052,
+   "sil_sideX": 2.2605,
+   "sil_sideY": 2.2605,
+   "ax_ratio": 1.001,
+   "sideX_ratio": 0.995,
+   "sideY_ratio": 0.995,
+   "hull_volume": 3.45888,
+   "hull_area": 14.1266,
+   "hull_centroid": [
+    0.0,
+    0.0,
+    -0.1281
+   ],
+   "com_z_frac": 0.1067,
+   "proxy_volume": 3.4361,
+   "proxy_vs_hull": 0.993,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.222,
+    0.989,
+    0.7135
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "decoupler_s",
+   "name": "TD-12 Decoupler",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    1.25,
+    1.25,
+    0.5
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 0.625,
+   "aero_sideY": 0.625,
+   "mech_size_m": [
+    1.25,
+    1.25,
+    0.5
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.2437,
+    1.2437,
+    0.5
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.995,
+    0.995,
+    1.0
+   ],
+   "sil_axial": 1.2131,
+   "sil_sideX": 0.6217,
+   "sil_sideY": 0.6217,
+   "ax_ratio": 1.012,
+   "sideX_ratio": 1.005,
+   "sideY_ratio": 1.005,
+   "hull_volume": 0.60616,
+   "hull_area": 4.3425,
+   "hull_centroid": [
+    -0.0,
+    -0.0001,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.7812,
+   "proxy_vs_hull": 1.289,
+   "roundness": 0.7091,
+   "r_profile": [
+    0.6219,
+    0.617,
+    0.6219
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "decoupler_m",
+   "name": "TD-25 Decoupler",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    0.45
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 1.125,
+   "aero_sideY": 1.125,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "diameter": 2.5,
+    "height": 0.45
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.484,
+    2.4919,
+    0.45
+   ],
+   "glb_center": [
+    0.0,
+    -0.0039,
+    0.0
+   ],
+   "ext_ratio": [
+    0.9936,
+    0.9968,
+    1.0
+   ],
+   "sil_axial": 4.8518,
+   "sil_sideX": 1.1174,
+   "sil_sideY": 1.1157,
+   "ax_ratio": 1.012,
+   "sideX_ratio": 1.007,
+   "sideY_ratio": 1.008,
+   "hull_volume": 2.17411,
+   "hull_area": 12.9623,
+   "hull_centroid": [
+    0.0,
+    -0.0002,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 2.8125,
+   "proxy_vs_hull": 1.294,
+   "roundness": 0.7105,
+   "r_profile": [
+    1.242,
+    1.2499,
+    1.242
+   ],
+   "visual_class": "flat round disk"
+  },
+  {
+   "id": "fairing_s",
+   "name": "1.25 m Fairing Interface Ring",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    1.25,
+    1.25,
+    0.16
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": true,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 0.2,
+   "aero_sideY": 0.2,
+   "model": "procedural-fairing"
+  },
+  {
+   "id": "fairing_m",
+   "name": "2.5 m Fairing Interface Ring",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    0.2
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": true,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 0.5,
+   "aero_sideY": 0.5,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "diameter": 2.5,
+    "height": 3.4
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.484,
+    2.484,
+    3.4
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.9936,
+    0.9936,
+    17.0
+   ],
+   "sil_axial": 4.848,
+   "sil_sideX": 7.4448,
+   "sil_sideY": 7.3507,
+   "ax_ratio": 1.013,
+   "sideX_ratio": 0.067,
+   "sideY_ratio": 0.068,
+   "hull_volume": 13.2489,
+   "hull_area": 29.5486,
+   "hull_centroid": [
+    0.0003,
+    0.0,
+    -0.2846
+   ],
+   "com_z_frac": 1.4231,
+   "proxy_volume": 1.25,
+   "proxy_vs_hull": 0.094,
+   "roundness": 0.7116,
+   "r_profile": [
+    1.2498,
+    1.2314,
+    0.8082
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "cfp-000042",
+   "name": "1.25 m Fairing Barrel",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    1.25,
+    1.25,
+    0.95
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 1.1875,
+   "aero_sideY": 1.1875,
+   "model": "procedural-fairing"
+  },
+  {
+   "id": "cfp-000043",
+   "name": "2.5 m Fairing Barrel",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    1.15
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 2.875,
+   "aero_sideY": 2.875,
+   "model": "procedural-fairing"
+  },
+  {
+   "id": "cfp-000044",
+   "name": "3.75 m Fairing Barrel",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    3.75,
+    3.75,
+    1.7
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 6.375,
+   "aero_sideY": 6.375,
+   "model": "procedural-fairing"
+  },
+  {
+   "id": "cfp-000045",
+   "name": "1.25 m Fairing Nose Cone",
+   "cat": "Structure",
+   "shape": "Cone",
+   "dims": [
+    1.25,
+    1.25,
+    1.09
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sharp-cone",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 0.6813,
+   "aero_sideY": 0.6813,
+   "model": "procedural-fairing"
+  },
+  {
+   "id": "cfp-000046",
+   "name": "2.5 m Fairing Nose Cone",
+   "cat": "Structure",
+   "shape": "Cone",
+   "dims": [
+    2.5,
+    2.5,
+    2.05
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sharp-cone",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 2.5625,
+   "aero_sideY": 2.5625,
+   "model": "procedural-fairing"
+  },
+  {
+   "id": "cfp-000047",
+   "name": "3.75 m Fairing Nose Cone",
+   "cat": "Structure",
+   "shape": "Cone",
+   "dims": [
+    3.75,
+    3.75,
+    3.04
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sharp-cone",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 5.7,
+   "aero_sideY": 5.7,
+   "model": "procedural-fairing"
+  },
+  {
+   "id": "fin_basic",
+   "name": "Basic Fin",
+   "cat": "Wing",
+   "shape": "Wing",
+   "dims": [
+    0.16,
+    2.2,
+    2.6
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 2.5,
+   "lift_coeff": 0.2,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "wing",
+   "aero_axial_area": 0.352,
+   "aero_sideX": 5.72,
+   "aero_sideY": 0.416,
+   "mech_size_m": [
+    0.16,
+    2.2,
+    2.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.16,
+    2.2,
+    2.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.2265,
+   "sil_sideX": 2.7304,
+   "sil_sideY": 0.357,
+   "ax_ratio": 1.554,
+   "sideX_ratio": 2.095,
+   "sideY_ratio": 1.165,
+   "hull_volume": 0.30729,
+   "hull_area": 6.1823,
+   "hull_centroid": [
+    0.0,
+    -0.3988,
+    -0.0418
+   ],
+   "com_z_frac": 0.0161,
+   "proxy_volume": 0.9152,
+   "proxy_vs_hull": 2.978,
+   "roundness": 0.9995,
+   "r_profile": [
+    1.1002,
+    1.0034,
+    1.0236
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "fin_avionics",
+   "name": "Avionics Fin",
+   "cat": "Wing",
+   "shape": "Wing",
+   "dims": [
+    0.18,
+    2.8,
+    3.2
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 3.0,
+   "lift_coeff": 0.4,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "wing",
+   "aero_axial_area": 0.504,
+   "aero_sideX": 8.96,
+   "aero_sideY": 0.576,
+   "mech_size_m": [
+    0.18,
+    2.8,
+    3.2
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.18,
+    2.8,
+    3.2
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.3244,
+   "sil_sideX": 3.3216,
+   "sil_sideY": 0.4495,
+   "ax_ratio": 1.554,
+   "sideX_ratio": 2.697,
+   "sideY_ratio": 1.281,
+   "hull_volume": 0.41812,
+   "hull_area": 7.5928,
+   "hull_centroid": [
+    -0.0,
+    -0.5007,
+    0.1209
+   ],
+   "com_z_frac": 0.0378,
+   "proxy_volume": 1.6128,
+   "proxy_vs_hull": 3.857,
+   "roundness": 0.9997,
+   "r_profile": [
+    1.4002,
+    1.4024,
+    1.3024
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "winglet",
+   "name": "Winglet",
+   "cat": "Wing",
+   "shape": "Wing",
+   "dims": [
+    0.12,
+    1.6,
+    1.8
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 1.5,
+   "lift_coeff": 0.6,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "wing",
+   "aero_axial_area": 0.192,
+   "aero_sideX": 2.88,
+   "aero_sideY": 0.216,
+   "mech_size_m": [
+    0.12,
+    1.6,
+    1.8
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.12,
+    1.6,
+    1.8
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.1234,
+   "sil_sideX": 1.6163,
+   "sil_sideY": 0.186,
+   "ax_ratio": 1.556,
+   "sideX_ratio": 1.782,
+   "sideY_ratio": 1.161,
+   "hull_volume": 0.12936,
+   "hull_area": 3.6023,
+   "hull_centroid": [
+    0.0,
+    -0.2483,
+    -0.009
+   ],
+   "com_z_frac": 0.005,
+   "proxy_volume": 0.3456,
+   "proxy_vs_hull": 2.672,
+   "roundness": 0.9993,
+   "r_profile": [
+    0.8001,
+    0.7302,
+    0.7445
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "strut",
+   "name": "Strut Connector",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    0.1,
+    0.1,
+    1.0
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 0.0079,
+   "aero_sideX": 0.1,
+   "aero_sideY": 0.1,
+   "mech_size_m": [
+    0.1,
+    0.1,
+    1.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.1,
+    0.1,
+    1.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.0078,
+   "sil_sideX": 0.1,
+   "sil_sideY": 0.1,
+   "ax_ratio": 1.004,
+   "sideX_ratio": 1.0,
+   "sideY_ratio": 1.0,
+   "hull_volume": 0.00782,
+   "hull_area": 0.3282,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.01,
+   "proxy_vs_hull": 1.279,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.05,
+    0.0,
+    0.05
+   ],
+   "visual_class": "other round"
+  },
+  {
+   "id": "parachute",
+   "name": "Mk16 Parachute",
+   "cat": "Utility",
+   "shape": "Cone",
+   "dims": [
+    1.25,
+    1.25,
+    1.0
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": true,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "parachute-blunt",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 0.625,
+   "aero_sideY": 0.625,
+   "mech_size_m": [
+    1.25,
+    1.25,
+    1.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.2437,
+    1.2437,
+    1.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.995,
+    0.995,
+    1.0
+   ],
+   "sil_axial": 1.213,
+   "sil_sideX": 1.0466,
+   "sil_sideY": 1.0542,
+   "ax_ratio": 1.012,
+   "sideX_ratio": 0.597,
+   "sideY_ratio": 0.593,
+   "hull_volume": 0.89399,
+   "hull_area": 4.9499,
+   "hull_centroid": [
+    0.0,
+    0.0,
+    -0.0941
+   ],
+   "com_z_frac": 0.0941,
+   "proxy_volume": 1.5625,
+   "proxy_vs_hull": 1.748,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.6219,
+    0.5859,
+    0.3695
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "parachute_drogue",
+   "name": "Mk2-R Drogue Chute",
+   "cat": "Utility",
+   "shape": "Cone",
+   "dims": [
+    0.8,
+    0.8,
+    0.8
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": true,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "parachute-blunt",
+   "aero_axial_area": 0.5027,
+   "aero_sideX": 0.32,
+   "aero_sideY": 0.32,
+   "mech_size_m": [
+    0.8,
+    0.8,
+    0.8
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.796,
+    0.796,
+    0.8
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.995,
+    0.995,
+    1.0
+   ],
+   "sil_axial": 0.4968,
+   "sil_sideX": 0.4921,
+   "sil_sideY": 0.489,
+   "ax_ratio": 1.012,
+   "sideX_ratio": 0.65,
+   "sideY_ratio": 0.654,
+   "hull_volume": 0.2551,
+   "hull_area": 2.1691,
+   "hull_centroid": [
+    -0.0,
+    0.0,
+    -0.1092
+   ],
+   "com_z_frac": 0.1365,
+   "proxy_volume": 0.512,
+   "proxy_vs_hull": 2.007,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.398,
+    0.3595,
+    0.1512
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "parachute_mk25",
+   "name": "Mk25 Main Chute",
+   "cat": "Utility",
+   "shape": "Cone",
+   "dims": [
+    1.6,
+    1.6,
+    1.2
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": true,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "parachute-blunt",
+   "aero_axial_area": 2.0106,
+   "aero_sideX": 0.96,
+   "aero_sideY": 0.96,
+   "mech_size_m": [
+    1.6,
+    1.6,
+    1.2
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.592,
+    1.592,
+    1.2
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.995,
+    0.995,
+    1.0
+   ],
+   "sil_axial": 1.9874,
+   "sil_sideX": 1.6518,
+   "sil_sideY": 1.6591,
+   "ax_ratio": 1.012,
+   "sideX_ratio": 0.581,
+   "sideY_ratio": 0.579,
+   "hull_volume": 1.84556,
+   "hull_area": 8.0363,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    -0.0927
+   ],
+   "com_z_frac": 0.0773,
+   "proxy_volume": 3.072,
+   "proxy_vs_hull": 1.665,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.796,
+    0.7503,
+    0.521
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "battery_s",
+   "name": "Z-400 Battery",
+   "cat": "Utility",
+   "shape": "Cube",
+   "dims": [
+    0.5,
+    0.5,
+    0.3
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 0.25,
+   "aero_sideX": 0.15,
+   "aero_sideY": 0.15,
+   "mech_size_m": [
+    0.5,
+    0.5,
+    0.3
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.5,
+    0.5,
+    0.3
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.2497,
+   "sil_sideX": 0.1499,
+   "sil_sideY": 0.1495,
+   "ax_ratio": 1.001,
+   "sideX_ratio": 1.001,
+   "sideY_ratio": 1.004,
+   "hull_volume": 0.0746,
+   "hull_area": 1.0685,
+   "hull_centroid": [
+    -0.0002,
+    -0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.075,
+   "proxy_vs_hull": 1.005,
+   "roundness": 0.9921,
+   "r_profile": [
+    0.3508,
+    0.2756,
+    0.3508
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "solar_s",
+   "name": "OX-1 Solar Panel",
+   "cat": "Utility",
+   "shape": "Cube",
+   "dims": [
+    0.5,
+    0.5,
+    0.1
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 0.25,
+   "aero_sideX": 0.05,
+   "aero_sideY": 0.05,
+   "mech_size_m": [
+    0.5,
+    0.5,
+    0.1
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.5,
+    0.5,
+    0.1
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.25,
+   "sil_sideX": 0.0423,
+   "sil_sideY": 0.0454,
+   "ax_ratio": 1.0,
+   "sideX_ratio": 1.183,
+   "sideY_ratio": 1.102,
+   "hull_volume": 0.01981,
+   "hull_area": 0.6202,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    0.0092
+   ],
+   "com_z_frac": 0.0924,
+   "proxy_volume": 0.025,
+   "proxy_vs_hull": 1.262,
+   "roundness": 0.9974,
+   "r_profile": [
+    0.1233,
+    0.3525,
+    0.3526
+   ],
+   "visual_class": "flat plate/box"
+  },
+  {
+   "id": "rcs_tank",
+   "name": "RCS Tank",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    1.25,
+    1.25,
+    1.8
+   ],
+   "fuel": 500.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 2.25,
+   "aero_sideY": 2.25,
+   "mech_size_m": [
+    1.25,
+    1.25,
+    1.8
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.25,
+    1.25,
+    1.8
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 1.2252,
+   "sil_sideX": 2.2474,
+   "sil_sideY": 2.2474,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.001,
+   "sideY_ratio": 1.001,
+   "hull_volume": 2.20053,
+   "hull_area": 9.4104,
+   "hull_centroid": [
+    -0.0,
+    0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 2.8125,
+   "proxy_vs_hull": 1.278,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.6227,
+    0.6054,
+    0.6227
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "rcs_thruster",
+   "name": "RCS Thruster Block",
+   "cat": "Utility",
+   "shape": "Cube",
+   "dims": [
+    0.3,
+    0.3,
+    0.2
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 0.09,
+   "aero_sideX": 0.06,
+   "aero_sideY": 0.06,
+   "mech_size_m": [
+    0.3,
+    0.3,
+    0.2
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.3,
+    0.3,
+    0.2
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.0727,
+   "sil_sideX": 0.0498,
+   "sil_sideY": 0.0499,
+   "ax_ratio": 1.238,
+   "sideX_ratio": 1.204,
+   "sideY_ratio": 1.203,
+   "hull_volume": 0.01014,
+   "hull_area": 0.2537,
+   "hull_centroid": [
+    -0.0279,
+    -0.0,
+    0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.018,
+   "proxy_vs_hull": 1.775,
+   "roundness": 0.8849,
+   "r_profile": [
+    0.1877,
+    0.1541,
+    0.1877
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "landing_leg",
+   "name": "LT-1 Landing Leg",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    0.3,
+    0.3,
+    1.2
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": true,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 0.0707,
+   "aero_sideX": 0.36,
+   "aero_sideY": 0.36,
+   "mech_size_m": [
+    0.3,
+    0.3,
+    1.2
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.3,
+    0.3,
+    1.2
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.0804,
+   "sil_sideX": 0.3438,
+   "sil_sideY": 0.196,
+   "ax_ratio": 0.879,
+   "sideX_ratio": 1.047,
+   "sideY_ratio": 1.837,
+   "hull_volume": 0.04998,
+   "hull_area": 1.0021,
+   "hull_centroid": [
+    -0.0288,
+    0.0,
+    -0.0713
+   ],
+   "com_z_frac": 0.0594,
+   "proxy_volume": 0.108,
+   "proxy_vs_hull": 2.161,
+   "roundness": 0.9384,
+   "r_profile": [
+    0.1559,
+    0.1249,
+    0.184
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "ladder",
+   "name": "Pegasus Ladder",
+   "cat": "Utility",
+   "shape": "Cube",
+   "dims": [
+    0.2,
+    0.2,
+    1.0
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 0.04,
+   "aero_sideX": 0.2,
+   "aero_sideY": 0.2,
+   "mech_size_m": [
+    0.2,
+    0.2,
+    1.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.2,
+    0.2,
+    1.0
+   ],
+   "glb_center": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.0387,
+   "sil_sideX": 0.1992,
+   "sil_sideY": 0.182,
+   "ax_ratio": 1.034,
+   "sideX_ratio": 1.004,
+   "sideY_ratio": 1.099,
+   "hull_volume": 0.03525,
+   "hull_area": 0.7715,
+   "hull_centroid": [
+    -0.0037,
+    -0.0,
+    0.0091
+   ],
+   "com_z_frac": 0.0091,
+   "proxy_volume": 0.04,
+   "proxy_vs_hull": 1.135,
+   "roundness": 0.9859,
+   "r_profile": [
+    0.1394,
+    0.1192,
+    0.1394
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "antenna",
+   "name": "Communotron 16",
+   "cat": "Utility",
+   "shape": "Cone",
+   "dims": [
+    0.2,
+    0.2,
+    0.8
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sharp-cone",
+   "aero_axial_area": 0.0314,
+   "aero_sideX": 0.08,
+   "aero_sideY": 0.08,
+   "mech_size_m": [
+    0.2,
+    0.2,
+    0.8
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.2,
+    0.2,
+    0.8
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.0313,
+   "sil_sideX": 0.0955,
+   "sil_sideY": 0.0986,
+   "ax_ratio": 1.003,
+   "sideX_ratio": 0.838,
+   "sideY_ratio": 0.811,
+   "hull_volume": 0.01109,
+   "hull_area": 0.3327,
+   "hull_centroid": [
+    -0.001,
+    0.0,
+    -0.1733
+   ],
+   "com_z_frac": 0.2166,
+   "proxy_volume": 0.032,
+   "proxy_vs_hull": 2.885,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.1,
+    0.0286,
+    0.0073
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "antenna_omni",
+   "name": "Omni UHF Antenna",
+   "cat": "Utility",
+   "shape": "Cube",
+   "dims": [
+    0.25,
+    0.25,
+    0.9
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 0.0625,
+   "aero_sideX": 0.225,
+   "aero_sideY": 0.225,
+   "mech_size_m": [
+    0.25,
+    0.25,
+    0.9
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.25,
+    0.25,
+    0.9
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.0606,
+   "sil_sideX": 0.1896,
+   "sil_sideY": 0.188,
+   "ax_ratio": 1.031,
+   "sideX_ratio": 1.187,
+   "sideY_ratio": 1.197,
+   "hull_volume": 0.03873,
+   "hull_area": 0.759,
+   "hull_centroid": [
+    -0.0024,
+    -0.0001,
+    -0.0816
+   ],
+   "com_z_frac": 0.0906,
+   "proxy_volume": 0.0563,
+   "proxy_vs_hull": 1.452,
+   "roundness": 0.9856,
+   "r_profile": [
+    0.1595,
+    0.0936,
+    0.0951
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "antenna_dish",
+   "name": "X-Band Dish",
+   "cat": "Utility",
+   "shape": "Sphere",
+   "dims": [
+    1.2,
+    1.2,
+    0.5
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sphere",
+   "aero_axial_area": 1.131,
+   "aero_sideX": 0.4712,
+   "aero_sideY": 0.4712,
+   "mech_size_m": [
+    1.2,
+    1.2,
+    0.5
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.2,
+    1.2,
+    0.5
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 1.1298,
+   "sil_sideX": 0.4385,
+   "sil_sideY": 0.4385,
+   "ax_ratio": 1.001,
+   "sideX_ratio": 1.075,
+   "sideY_ratio": 1.075,
+   "hull_volume": 0.32292,
+   "hull_area": 2.8792,
+   "hull_centroid": [
+    -0.0,
+    0.0,
+    0.0102
+   ],
+   "com_z_frac": 0.0203,
+   "proxy_volume": 0.72,
+   "proxy_vs_hull": 2.23,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.3174,
+    0.5087,
+    0.0708
+   ],
+   "visual_class": "sphere/capsule"
+  },
+  {
+   "id": "antenna_relay",
+   "name": "S-Band Relay Mast",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    1.0,
+    1.0,
+    1.4
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 0.7854,
+   "aero_sideX": 1.4,
+   "aero_sideY": 1.4,
+   "mech_size_m": [
+    1.0,
+    1.0,
+    1.4
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.0,
+    1.0,
+    1.4
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.7841,
+   "sil_sideX": 1.3068,
+   "sil_sideY": 1.3068,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.071,
+   "sideY_ratio": 1.071,
+   "hull_volume": 0.97017,
+   "hull_area": 5.4061,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    -0.0446
+   ],
+   "com_z_frac": 0.0318,
+   "proxy_volume": 1.4,
+   "proxy_vs_hull": 1.443,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.5,
+    0.4641,
+    0.4531
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "antenna_optical",
+   "name": "Optical Deep-Space Terminal",
+   "cat": "Utility",
+   "shape": "Sphere",
+   "dims": [
+    2.0,
+    2.0,
+    0.8
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sphere",
+   "aero_axial_area": 3.1416,
+   "aero_sideX": 1.2566,
+   "aero_sideY": 1.2566,
+   "mech_size_m": [
+    2.0,
+    2.0,
+    0.8
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.0,
+    2.0,
+    0.8
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 3.1365,
+   "sil_sideX": 1.4173,
+   "sil_sideY": 1.5059,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 0.887,
+   "sideY_ratio": 0.834,
+   "hull_volume": 1.97011,
+   "hull_area": 9.3807,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    -0.0458
+   ],
+   "com_z_frac": 0.0573,
+   "proxy_volume": 3.2,
+   "proxy_vs_hull": 1.624,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.0,
+    0.9855,
+    0.804
+   ],
+   "visual_class": "other round"
+  },
+  {
+   "id": "docking_s",
+   "name": "Clamp-O-Tron Jr.",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    0.8,
+    0.8,
+    0.3
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 0.5027,
+   "aero_sideX": 0.24,
+   "aero_sideY": 0.24,
+   "mech_size_m": [
+    0.8,
+    0.8,
+    0.3
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.8,
+    0.8,
+    0.3
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.502,
+   "sil_sideX": 0.2235,
+   "sil_sideY": 0.2186,
+   "ax_ratio": 1.001,
+   "sideX_ratio": 1.074,
+   "sideY_ratio": 1.098,
+   "hull_volume": 0.1283,
+   "hull_area": 1.4544,
+   "hull_centroid": [
+    0.0,
+    0.0,
+    -0.0082
+   ],
+   "com_z_frac": 0.0272,
+   "proxy_volume": 0.192,
+   "proxy_vs_hull": 1.496,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.3488,
+    0.3787,
+    0.3408
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "docking_m",
+   "name": "Clamp-O-Tron",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    1.6,
+    1.6,
+    0.4
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 2.0106,
+   "aero_sideX": 0.64,
+   "aero_sideY": 0.64,
+   "mech_size_m": [
+    1.6,
+    1.6,
+    0.4
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.6,
+    1.6,
+    0.4
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 2.0081,
+   "sil_sideX": 0.5859,
+   "sil_sideY": 0.603,
+   "ax_ratio": 1.001,
+   "sideX_ratio": 1.092,
+   "sideY_ratio": 1.061,
+   "hull_volume": 0.69342,
+   "hull_area": 5.0846,
+   "hull_centroid": [
+    -0.0,
+    0.0,
+    -0.0097
+   ],
+   "com_z_frac": 0.0244,
+   "proxy_volume": 1.024,
+   "proxy_vs_hull": 1.477,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.6996,
+    0.7575,
+    0.6946
+   ],
+   "visual_class": "flat round disk"
+  },
+  {
+   "id": "thermo",
+   "name": "Thermometer",
+   "cat": "Science",
+   "shape": "Cube",
+   "dims": [
+    0.2,
+    0.2,
+    0.1
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 0.04,
+   "aero_sideX": 0.02,
+   "aero_sideY": 0.02,
+   "mech_size_m": [
+    0.2,
+    0.2,
+    0.1
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.2,
+    0.2,
+    0.1
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    -0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.0363,
+   "sil_sideX": 0.0191,
+   "sil_sideY": 0.0197,
+   "ax_ratio": 1.101,
+   "sideX_ratio": 1.047,
+   "sideY_ratio": 1.017,
+   "hull_volume": 0.00341,
+   "hull_area": 0.1349,
+   "hull_centroid": [
+    -0.007,
+    0.0072,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.004,
+   "proxy_vs_hull": 1.173,
+   "roundness": 0.9903,
+   "r_profile": [
+    0.1401,
+    0.1104,
+    0.1401
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "goo",
+   "name": "Mystery Goo",
+   "cat": "Science",
+   "shape": "Sphere",
+   "dims": [
+    0.6,
+    0.6,
+    0.6
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sphere",
+   "aero_axial_area": 0.2827,
+   "aero_sideX": 0.2827,
+   "aero_sideY": 0.2827,
+   "mech_size_m": [
+    0.6,
+    0.6,
+    0.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.6,
+    0.6,
+    0.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.2858,
+   "sil_sideX": 0.2823,
+   "sil_sideY": 0.2858,
+   "ax_ratio": 0.989,
+   "sideX_ratio": 1.002,
+   "sideY_ratio": 0.989,
+   "hull_volume": 0.10988,
+   "hull_area": 1.1463,
+   "hull_centroid": [
+    -0.0222,
+    -0.0,
+    0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.216,
+   "proxy_vs_hull": 1.966,
+   "roundness": 0.8301,
+   "r_profile": [
+    0.2129,
+    0.3522,
+    0.2129
+   ],
+   "visual_class": "sphere/capsule"
+  },
+  {
+   "id": "materials",
+   "name": "Materials Bay",
+   "cat": "Science",
+   "shape": "Cube",
+   "dims": [
+    1.0,
+    1.0,
+    0.8
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 1.0,
+   "aero_sideX": 0.8,
+   "aero_sideY": 0.8,
+   "mech_size_m": [
+    1.0,
+    1.0,
+    0.8
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.0,
+    1.0,
+    0.8
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.9978,
+   "sil_sideX": 0.7995,
+   "sil_sideY": 0.7932,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.001,
+   "sideY_ratio": 1.009,
+   "hull_volume": 0.78856,
+   "hull_area": 4.966,
+   "hull_centroid": [
+    -0.004,
+    -0.0,
+    -0.0002
+   ],
+   "com_z_frac": 0.0002,
+   "proxy_volume": 0.8,
+   "proxy_vs_hull": 1.015,
+   "roundness": 0.9883,
+   "r_profile": [
+    0.6988,
+    0.5453,
+    0.6988
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "probe_mini",
+   "name": "Micro Probe Core",
+   "cat": "Command",
+   "shape": "Cube",
+   "dims": [
+    0.625,
+    0.625,
+    0.35
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 0.3906,
+   "aero_sideX": 0.2188,
+   "aero_sideY": 0.2188,
+   "mech_size_m": [
+    0.625,
+    0.625,
+    0.35
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.625,
+    0.625,
+    0.35
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.3791,
+   "sil_sideX": 0.2114,
+   "sil_sideY": 0.2114,
+   "ax_ratio": 1.03,
+   "sideX_ratio": 1.035,
+   "sideY_ratio": 1.035,
+   "hull_volume": 0.12518,
+   "hull_area": 1.4465,
+   "hull_centroid": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.1367,
+   "proxy_vs_hull": 1.092,
+   "roundness": 0.8923,
+   "r_profile": [
+    0.3944,
+    0.3402,
+    0.3944
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "pod_mk3",
+   "name": "Mk3 Command Pod",
+   "cat": "Command",
+   "shape": "Cone",
+   "dims": [
+    3.75,
+    3.75,
+    1.5
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sharp-cone",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 2.8125,
+   "aero_sideY": 2.8125,
+   "mech_size_m": [
+    3.75,
+    3.75,
+    1.5
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.75,
+    3.75,
+    1.5
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 11.0269,
+   "sil_sideX": 3.9343,
+   "sil_sideY": 3.9936,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 0.715,
+   "sideY_ratio": 0.704,
+   "hull_volume": 8.76796,
+   "hull_area": 27.1611,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    -0.1934
+   ],
+   "com_z_frac": 0.1289,
+   "proxy_volume": 21.0938,
+   "proxy_vs_hull": 2.406,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.875,
+    1.5446,
+    0.7111
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "tank_tiny",
+   "name": "FL-T100 Tank",
+   "cat": "FuelTank",
+   "shape": "Cylinder",
+   "dims": [
+    0.625,
+    0.625,
+    1.2
+   ],
+   "fuel": 342.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 0.3068,
+   "aero_sideX": 0.75,
+   "aero_sideY": 0.75,
+   "mech_size_m": [
+    0.625,
+    0.625,
+    1.2
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.625,
+    0.625,
+    1.2
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.3063,
+   "sil_sideX": 0.7494,
+   "sil_sideY": 0.7494,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.001,
+   "sideY_ratio": 1.001,
+   "hull_volume": 0.36694,
+   "hull_area": 2.9414,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.4688,
+   "proxy_vs_hull": 1.277,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.3114,
+    0.3109,
+    0.3114
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "tank_m_short",
+   "name": "M-3 Tank",
+   "cat": "FuelTank",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    3.0
+   ],
+   "fuel": 13695.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 7.5,
+   "aero_sideY": 7.5,
+   "mech_size_m": [
+    2.5,
+    2.5,
+    3.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.5,
+    2.5,
+    3.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 4.9009,
+   "sil_sideX": 7.4898,
+   "sil_sideY": 7.4897,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.001,
+   "sideY_ratio": 1.001,
+   "hull_volume": 14.66457,
+   "hull_area": 32.9315,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 18.75,
+   "proxy_vs_hull": 1.279,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.2455,
+    1.2455,
+    1.2455
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "tank_m_long",
+   "name": "M-9 Tank",
+   "cat": "FuelTank",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    9.0
+   ],
+   "fuel": 41086.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 22.5,
+   "aero_sideY": 22.5,
+   "mech_size_m": [
+    2.5,
+    2.5,
+    9.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.5,
+    2.5,
+    9.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 4.9009,
+   "sil_sideX": 22.4898,
+   "sil_sideY": 22.4897,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.0,
+   "sideY_ratio": 1.0,
+   "hull_volume": 44.06971,
+   "hull_area": 80.0365,
+   "hull_centroid": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 56.25,
+   "proxy_vs_hull": 1.276,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.2455,
+    1.2455,
+    1.2455
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "tank_l_short",
+   "name": "L-4 Tank",
+   "cat": "FuelTank",
+   "shape": "Cylinder",
+   "dims": [
+    3.75,
+    3.75,
+    4.5
+   ],
+   "fuel": 46221.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 16.875,
+   "aero_sideY": 16.875,
+   "mech_size_m": [
+    3.75,
+    3.75,
+    4.5
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.75,
+    3.75,
+    4.5
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 11.0269,
+   "sil_sideX": 16.852,
+   "sil_sideY": 16.8518,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 1.001,
+   "sideY_ratio": 1.001,
+   "hull_volume": 49.49353,
+   "hull_area": 74.0962,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 63.2812,
+   "proxy_vs_hull": 1.279,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.8682,
+    1.8683,
+    1.8682
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "engine_mite",
+   "name": "Mite Engine",
+   "cat": "Engine",
+   "shape": "Cone",
+   "dims": [
+    0.625,
+    0.625,
+    0.6
+   ],
+   "fuel": 0.0,
+   "thrust": 22000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 0.3068,
+   "aero_sideX": 0.1875,
+   "aero_sideY": 0.1875,
+   "mech_size_m": [
+    0.625,
+    0.625,
+    0.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.6169,
+    0.6169,
+    0.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.987,
+    0.987,
+    1.0
+   ],
+   "sil_axial": 0.2984,
+   "sil_sideX": 0.3073,
+   "sil_sideY": 0.3198,
+   "ax_ratio": 1.028,
+   "sideX_ratio": 0.61,
+   "sideY_ratio": 0.586,
+   "hull_volume": 0.12791,
+   "hull_area": 1.4142,
+   "hull_centroid": [
+    0.005,
+    0.0016,
+    0.0414
+   ],
+   "com_z_frac": 0.069,
+   "proxy_volume": 0.2344,
+   "proxy_vs_hull": 1.832,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.1977,
+    0.288,
+    0.3084
+   ],
+   "visual_class": "inverted cone/bell"
+  },
+  {
+   "id": "engine_vac_m",
+   "name": "Vesta Vacuum Engine",
+   "cat": "Engine",
+   "shape": "Cone",
+   "dims": [
+    2.5,
+    2.5,
+    3.0
+   ],
+   "fuel": 0.0,
+   "thrust": 1500000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 3.75,
+   "aero_sideY": 3.75,
+   "mech_size_m": [
+    2.5,
+    2.5,
+    3.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.47,
+    2.47,
+    3.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.988,
+    0.988,
+    1.0
+   ],
+   "sil_axial": 4.7867,
+   "sil_sideX": 6.6339,
+   "sil_sideY": 6.6339,
+   "ax_ratio": 1.025,
+   "sideX_ratio": 0.565,
+   "sideY_ratio": 0.565,
+   "hull_volume": 11.56484,
+   "hull_area": 28.6044,
+   "hull_centroid": [
+    -0.0,
+    0.0,
+    -0.12
+   ],
+   "com_z_frac": 0.04,
+   "proxy_volume": 18.75,
+   "proxy_vs_hull": 1.621,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.2065,
+    0.9396,
+    0.9775
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "engine_heavy",
+   "name": "Anvil Engine",
+   "cat": "Engine",
+   "shape": "Cone",
+   "dims": [
+    3.75,
+    3.75,
+    4.0
+   ],
+   "fuel": 0.0,
+   "thrust": 6000000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 7.5,
+   "aero_sideY": 7.5,
+   "mech_size_m": [
+    3.75,
+    3.75,
+    4.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.7238,
+    3.7238,
+    4.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.993,
+    0.993,
+    1.0
+   ],
+   "sil_axial": 10.8731,
+   "sil_sideX": 14.1395,
+   "sil_sideY": 14.4012,
+   "ax_ratio": 1.016,
+   "sideX_ratio": 0.53,
+   "sideY_ratio": 0.521,
+   "hull_volume": 39.5539,
+   "hull_area": 62.8027,
+   "hull_centroid": [
+    -0.0,
+    -0.0003,
+    0.0686
+   ],
+   "com_z_frac": 0.0171,
+   "proxy_volume": 56.25,
+   "proxy_vs_hull": 1.422,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.8228,
+    1.8619,
+    1.7775
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "engine_vac_xl",
+   "name": "Void Vacuum Engine",
+   "cat": "Engine",
+   "shape": "Cone",
+   "dims": [
+    3.75,
+    3.75,
+    3.6
+   ],
+   "fuel": 0.0,
+   "thrust": 3600000.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "engine-blunt",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 6.75,
+   "aero_sideY": 6.75,
+   "mech_size_m": [
+    3.75,
+    3.75,
+    3.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.705,
+    3.705,
+    3.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.988,
+    0.988,
+    1.0
+   ],
+   "sil_axial": 10.7701,
+   "sil_sideX": 11.9402,
+   "sil_sideY": 11.9402,
+   "ax_ratio": 1.025,
+   "sideX_ratio": 0.565,
+   "sideY_ratio": 0.565,
+   "hull_volume": 31.22075,
+   "hull_area": 55.0275,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    -0.144
+   ],
+   "com_z_frac": 0.04,
+   "proxy_volume": 50.625,
+   "proxy_vs_hull": 1.622,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.8103,
+    1.4029,
+    1.4663
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "nose_cone_s",
+   "name": "Small Nose Cone",
+   "cat": "Structure",
+   "shape": "Cone",
+   "dims": [
+    0.625,
+    0.625,
+    1.6
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sharp-cone",
+   "aero_axial_area": 0.3068,
+   "aero_sideX": 0.5,
+   "aero_sideY": 0.5,
+   "mech_size_m": [
+    0.625,
+    0.625,
+    1.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.625,
+    0.625,
+    1.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.3063,
+   "sil_sideX": 0.6378,
+   "sil_sideY": 0.6361,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 0.784,
+   "sideY_ratio": 0.786,
+   "hull_volume": 0.23351,
+   "hull_area": 2.3194,
+   "hull_centroid": [
+    0.0007,
+    -0.0008,
+    -0.3018
+   ],
+   "com_z_frac": 0.1886,
+   "proxy_volume": 0.625,
+   "proxy_vs_hull": 2.677,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.3076,
+    0.233,
+    0.0775
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "nose_cone_xl",
+   "name": "Extra-Large Nose Cone",
+   "cat": "Structure",
+   "shape": "Cone",
+   "dims": [
+    3.75,
+    3.75,
+    6.0
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "sharp-cone",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 11.25,
+   "aero_sideY": 11.25,
+   "mech_size_m": [
+    3.75,
+    3.75,
+    6.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.75,
+    3.75,
+    6.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 11.0269,
+   "sil_sideX": 15.0609,
+   "sil_sideY": 15.1984,
+   "ax_ratio": 1.002,
+   "sideX_ratio": 0.747,
+   "sideY_ratio": 0.74,
+   "hull_volume": 34.47935,
+   "hull_area": 59.5028,
+   "hull_centroid": [
+    -0.0002,
+    -0.003,
+    -1.0768
+   ],
+   "com_z_frac": 0.1795,
+   "proxy_volume": 84.375,
+   "proxy_vs_hull": 2.447,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.846,
+    1.4892,
+    0.5805
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "adapter_s",
+   "name": "1.25 to 0.625 Adapter",
+   "cat": "Structure",
+   "shape": "Cone",
+   "dims": [
+    1.25,
+    1.25,
+    1.4
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Frustum",
+   "aero_class": "frustum",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 1.3125,
+   "aero_sideY": 1.3125,
+   "mech_size_m": null,
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.25,
+    1.25,
+    1.4
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 1.2263,
+   "sil_sideX": 1.3195,
+   "sil_sideY": 1.3322,
+   "ax_ratio": 1.001,
+   "sideX_ratio": 0.995,
+   "sideY_ratio": 0.985,
+   "hull_volume": 1.01724,
+   "hull_area": 5.7934,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    -0.1488
+   ],
+   "com_z_frac": 0.1063,
+   "proxy_volume": 1.0022,
+   "proxy_vs_hull": 0.985,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.612,
+    0.505,
+    0.3573
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "adapter_l",
+   "name": "3.75 to 2.5 Adapter",
+   "cat": "Structure",
+   "shape": "Cone",
+   "dims": [
+    3.75,
+    3.75,
+    1.6
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Frustum",
+   "aero_class": "frustum",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 5.0,
+   "aero_sideY": 5.0,
+   "mech_size_m": null,
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.75,
+    3.75,
+    1.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 11.0368,
+   "sil_sideX": 5.0114,
+   "sil_sideY": 5.0114,
+   "ax_ratio": 1.001,
+   "sideX_ratio": 0.998,
+   "sideY_ratio": 0.998,
+   "hull_volume": 12.47513,
+   "hull_area": 32.8337,
+   "hull_centroid": [
+    0.0,
+    0.0,
+    -0.1051
+   ],
+   "com_z_frac": 0.0657,
+   "proxy_volume": 12.4355,
+   "proxy_vs_hull": 0.997,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.847,
+    1.6206,
+    1.3385
+   ],
+   "visual_class": "other round"
+  },
+  {
+   "id": "decoupler_tiny",
+   "name": "TD-06 Decoupler",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    0.625,
+    0.625,
+    0.4
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 0.3068,
+   "aero_sideX": 0.25,
+   "aero_sideY": 0.25,
+   "mech_size_m": [
+    0.625,
+    0.625,
+    0.4
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.6219,
+    0.6219,
+    0.4
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.995,
+    0.995,
+    1.0
+   ],
+   "sil_axial": 0.3033,
+   "sil_sideX": 0.2487,
+   "sil_sideY": 0.2487,
+   "ax_ratio": 1.012,
+   "sideX_ratio": 1.005,
+   "sideY_ratio": 1.005,
+   "hull_volume": 0.12123,
+   "hull_area": 1.3778,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.1562,
+   "proxy_vs_hull": 1.289,
+   "roundness": 0.7091,
+   "r_profile": [
+    0.3109,
+    0.3085,
+    0.3109
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "decoupler_xl",
+   "name": "TD-37 Decoupler",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    3.75,
+    3.75,
+    1.0
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 3.75,
+   "aero_sideY": 3.75,
+   "mech_size_m": [
+    3.75,
+    3.75,
+    1.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.7313,
+    3.7313,
+    1.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.995,
+    0.995,
+    1.0
+   ],
+   "sil_axial": 10.9197,
+   "sil_sideX": 3.73,
+   "sil_sideY": 3.73,
+   "ax_ratio": 1.011,
+   "sideX_ratio": 1.005,
+   "sideY_ratio": 1.005,
+   "hull_volume": 10.91186,
+   "hull_area": 33.2547,
+   "hull_centroid": [
+    -0.0,
+    0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 14.0625,
+   "proxy_vs_hull": 1.289,
+   "roundness": 0.7091,
+   "r_profile": [
+    1.8656,
+    1.8487,
+    1.8656
+   ],
+   "visual_class": "flat round disk"
+  },
+  {
+   "id": "fairing_xl",
+   "name": "3.75 m Fairing Interface Ring",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    3.75,
+    3.75,
+    0.26
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": true,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 0.975,
+   "aero_sideY": 0.975,
+   "model": "procedural-fairing"
+  },
+  {
+   "id": "radial_decoupler",
+   "name": "Radial Decoupler",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    0.4,
+    0.4,
+    1.2
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 0.1257,
+   "aero_sideX": 0.48,
+   "aero_sideY": 0.48,
+   "mech_size_m": [
+    0.4,
+    0.4,
+    1.2
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.4,
+    0.4,
+    1.2
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.1478,
+   "sil_sideX": 0.4798,
+   "sil_sideY": 0.4485,
+   "ax_ratio": 0.85,
+   "sideX_ratio": 1.0,
+   "sideY_ratio": 1.07,
+   "hull_volume": 0.16571,
+   "hull_area": 1.9714,
+   "hull_centroid": [
+    -0.0118,
+    -0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.192,
+   "proxy_vs_hull": 1.159,
+   "roundness": 0.9743,
+   "r_profile": [
+    0.2566,
+    0.2214,
+    0.2566
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "fin_large",
+   "name": "Heavy Fin",
+   "cat": "Wing",
+   "shape": "Wing",
+   "dims": [
+    0.25,
+    3.2,
+    4.0
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 8.0,
+   "lift_coeff": 0.25,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "wing",
+   "aero_axial_area": 0.8,
+   "aero_sideX": 12.8,
+   "aero_sideY": 1.0,
+   "mech_size_m": [
+    0.25,
+    3.2,
+    4.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.25,
+    3.2,
+    4.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.5151,
+   "sil_sideX": 8.569,
+   "sil_sideY": 0.9395,
+   "ax_ratio": 1.553,
+   "sideX_ratio": 1.494,
+   "sideY_ratio": 1.064,
+   "hull_volume": 1.44038,
+   "hull_area": 18.9482,
+   "hull_centroid": [
+    0.0,
+    -0.5029,
+    -0.1848
+   ],
+   "com_z_frac": 0.0462,
+   "proxy_volume": 3.2,
+   "proxy_vs_hull": 2.222,
+   "roundness": 0.9996,
+   "r_profile": [
+    1.6043,
+    1.6,
+    1.4895
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "docking_l",
+   "name": "Clamp-O-Tron Sr.",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    0.5
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 1.25,
+   "aero_sideY": 1.25,
+   "mech_size_m": [
+    2.5,
+    2.5,
+    0.5
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.5,
+    2.5,
+    0.5
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 4.9025,
+   "sil_sideX": 1.1733,
+   "sil_sideY": 1.1737,
+   "ax_ratio": 1.001,
+   "sideX_ratio": 1.065,
+   "sideY_ratio": 1.065,
+   "hull_volume": 2.16191,
+   "hull_area": 11.8348,
+   "hull_centroid": [
+    0.0,
+    0.0,
+    -0.0086
+   ],
+   "com_z_frac": 0.0172,
+   "proxy_volume": 3.125,
+   "proxy_vs_hull": 1.445,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.09,
+    1.1837,
+    1.0853
+   ],
+   "visual_class": "flat round disk"
+  },
+  {
+   "id": "rcs_thruster_l",
+   "name": "RCS Block XL",
+   "cat": "Utility",
+   "shape": "Cube",
+   "dims": [
+    0.4,
+    0.4,
+    0.4
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 0.16,
+   "aero_sideX": 0.16,
+   "aero_sideY": 0.16,
+   "mech_size_m": [
+    0.4,
+    0.4,
+    0.4
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.4,
+    0.4,
+    0.4
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.1339,
+   "sil_sideX": 0.1331,
+   "sil_sideY": 0.134,
+   "ax_ratio": 1.195,
+   "sideX_ratio": 1.203,
+   "sideY_ratio": 1.194,
+   "hull_volume": 0.03711,
+   "hull_area": 0.5805,
+   "hull_centroid": [
+    -0.0346,
+    -0.0,
+    0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.064,
+   "proxy_vs_hull": 1.725,
+   "roundness": 0.8822,
+   "r_profile": [
+    0.2495,
+    0.2092,
+    0.2495
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "heat_shield_s",
+   "name": "1.25 m Heat Shield",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    1.25,
+    1.25,
+    0.4
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": true,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "heatshield",
+   "aero_axial_area": 1.2272,
+   "aero_sideX": 0.5,
+   "aero_sideY": 0.5,
+   "mech_size_m": [
+    1.25,
+    1.25,
+    0.4
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.245,
+    1.245,
+    0.4
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.996,
+    0.996,
+    1.0
+   ],
+   "sil_axial": 1.2161,
+   "sil_sideX": 0.4133,
+   "sil_sideY": 0.4133,
+   "ax_ratio": 1.009,
+   "sideX_ratio": 1.21,
+   "sideY_ratio": 1.21,
+   "hull_volume": 0.35741,
+   "hull_area": 3.1085,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    0.0355
+   ],
+   "com_z_frac": 0.0888,
+   "proxy_volume": 0.625,
+   "proxy_vs_hull": 1.749,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.3372,
+    0.6225,
+    0.5959
+   ],
+   "visual_class": "flat round disk"
+  },
+  {
+   "id": "heat_shield_m",
+   "name": "2.5 m Heat Shield",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    0.5
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": true,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "heatshield",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 1.25,
+   "aero_sideY": 1.25,
+   "mech_size_m": [
+    2.5,
+    2.5,
+    0.5
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.49,
+    2.49,
+    0.5
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.996,
+    0.996,
+    1.0
+   ],
+   "sil_axial": 4.8645,
+   "sil_sideX": 1.0351,
+   "sil_sideY": 1.0376,
+   "ax_ratio": 1.009,
+   "sideX_ratio": 1.208,
+   "sideY_ratio": 1.205,
+   "hull_volume": 1.79201,
+   "hull_area": 11.0892,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    0.044
+   ],
+   "com_z_frac": 0.088,
+   "proxy_volume": 3.125,
+   "proxy_vs_hull": 1.744,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.6706,
+    1.245,
+    1.1918
+   ],
+   "visual_class": "flat round disk"
+  },
+  {
+   "id": "heat_shield_xl",
+   "name": "3.75 m Heat Shield",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    3.75,
+    3.75,
+    0.6
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": true,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "heatshield",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 2.25,
+   "aero_sideY": 2.25,
+   "mech_size_m": [
+    3.75,
+    3.75,
+    0.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.735,
+    3.735,
+    0.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.996,
+    0.996,
+    1.0
+   ],
+   "sil_axial": 10.9452,
+   "sil_sideX": 1.8631,
+   "sil_sideY": 1.8631,
+   "ax_ratio": 1.009,
+   "sideX_ratio": 1.208,
+   "sideY_ratio": 1.208,
+   "hull_volume": 4.84208,
+   "hull_area": 24.0712,
+   "hull_centroid": [
+    -0.0,
+    -0.0,
+    0.0529
+   ],
+   "com_z_frac": 0.0882,
+   "proxy_volume": 8.4375,
+   "proxy_vs_hull": 1.743,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.0059,
+    1.8675,
+    1.7876
+   ],
+   "visual_class": "flat round disk"
+  },
+  {
+   "id": "parachute_s",
+   "name": "Mk10 Parachute",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    0.625,
+    0.625,
+    0.6
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": true,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "parachute-blunt",
+   "aero_axial_area": 0.3068,
+   "aero_sideX": 0.375,
+   "aero_sideY": 0.375,
+   "mech_size_m": [
+    0.625,
+    0.625,
+    0.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.6219,
+    0.6219,
+    0.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.995,
+    0.995,
+    1.0
+   ],
+   "sil_axial": 0.3032,
+   "sil_sideX": 0.3332,
+   "sil_sideY": 0.3332,
+   "ax_ratio": 1.012,
+   "sideX_ratio": 1.125,
+   "sideY_ratio": 1.125,
+   "hull_volume": 0.1474,
+   "hull_area": 1.4831,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    -0.0367
+   ],
+   "com_z_frac": 0.0611,
+   "proxy_volume": 0.2344,
+   "proxy_vs_hull": 1.59,
+   "roundness": 0.7071,
+   "r_profile": [
+    0.3109,
+    0.2932,
+    0.2218
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "parachute_l",
+   "name": "Mk25-XL Chute",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    1.6
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": true,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "parachute-blunt",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 4.0,
+   "aero_sideY": 4.0,
+   "mech_size_m": [
+    2.5,
+    2.5,
+    1.6
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.4875,
+    2.4875,
+    1.6
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.995,
+    0.995,
+    1.0
+   ],
+   "sil_axial": 4.852,
+   "sil_sideX": 3.6323,
+   "sil_sideY": 3.6343,
+   "ax_ratio": 1.012,
+   "sideX_ratio": 1.101,
+   "sideY_ratio": 1.101,
+   "hull_volume": 6.54031,
+   "hull_area": 18.8755,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    -0.0807
+   ],
+   "com_z_frac": 0.0505,
+   "proxy_volume": 10.0,
+   "proxy_vs_hull": 1.529,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.2438,
+    1.2022,
+    0.9367
+   ],
+   "visual_class": "cone/tapered"
+  },
+  {
+   "id": "parachute_xl",
+   "name": "Mk40 Heavy Chute",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    3.75,
+    3.75,
+    2.0
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": true,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "parachute-blunt",
+   "aero_axial_area": 11.0447,
+   "aero_sideX": 7.5,
+   "aero_sideY": 7.5,
+   "mech_size_m": [
+    3.75,
+    3.75,
+    2.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.7313,
+    3.7313,
+    2.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.995,
+    0.995,
+    1.0
+   ],
+   "sil_axial": 10.9169,
+   "sil_sideX": 6.9517,
+   "sil_sideY": 6.9517,
+   "ax_ratio": 1.012,
+   "sideX_ratio": 1.079,
+   "sideY_ratio": 1.079,
+   "hull_volume": 19.10637,
+   "hull_area": 39.5247,
+   "hull_centroid": [
+    0.0,
+    -0.0,
+    -0.0758
+   ],
+   "com_z_frac": 0.0379,
+   "proxy_volume": 28.125,
+   "proxy_vs_hull": 1.472,
+   "roundness": 0.7071,
+   "r_profile": [
+    1.8656,
+    1.8034,
+    1.5009
+   ],
+   "visual_class": "other round"
+  },
+  {
+   "id": "landing_leg_m",
+   "name": "LT-2 Landing Leg",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    0.4,
+    0.4,
+    2.0
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": true,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 0.1257,
+   "aero_sideX": 0.8,
+   "aero_sideY": 0.8,
+   "mech_size_m": [
+    0.4,
+    0.4,
+    2.0
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.4,
+    0.4,
+    2.0
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.1429,
+   "sil_sideX": 0.764,
+   "sil_sideY": 0.4378,
+   "ax_ratio": 0.879,
+   "sideX_ratio": 1.047,
+   "sideY_ratio": 1.827,
+   "hull_volume": 0.14821,
+   "hull_area": 2.194,
+   "hull_centroid": [
+    -0.0386,
+    0.0,
+    -0.1178
+   ],
+   "com_z_frac": 0.0589,
+   "proxy_volume": 0.32,
+   "proxy_vs_hull": 2.159,
+   "roundness": 0.9384,
+   "r_profile": [
+    0.2079,
+    0.1665,
+    0.2453
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "landing_leg_xl",
+   "name": "LT-3 Heavy Leg",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    0.5,
+    0.5,
+    2.8
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": true,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 0.1963,
+   "aero_sideX": 1.4,
+   "aero_sideY": 1.4,
+   "mech_size_m": [
+    0.5,
+    0.5,
+    2.8
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.5,
+    0.5,
+    2.8
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    -0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.2449,
+   "sil_sideX": 1.3371,
+   "sil_sideY": 0.785,
+   "ax_ratio": 0.802,
+   "sideX_ratio": 1.047,
+   "sideY_ratio": 1.783,
+   "hull_volume": 0.36892,
+   "hull_area": 4.224,
+   "hull_centroid": [
+    -0.0449,
+    0.0,
+    -0.2339
+   ],
+   "com_z_frac": 0.0835,
+   "proxy_volume": 0.7,
+   "proxy_vs_hull": 1.897,
+   "roundness": 0.9473,
+   "r_profile": [
+    0.3278,
+    0.2082,
+    0.3066
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "battery_l",
+   "name": "Z-2000 Battery",
+   "cat": "Utility",
+   "shape": "Cube",
+   "dims": [
+    0.8,
+    0.8,
+    0.5
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 0.64,
+   "aero_sideX": 0.4,
+   "aero_sideY": 0.4,
+   "mech_size_m": [
+    0.8,
+    0.8,
+    0.5
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.8,
+    0.8,
+    0.5
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.6391,
+   "sil_sideX": 0.3998,
+   "sil_sideY": 0.3985,
+   "ax_ratio": 1.001,
+   "sideX_ratio": 1.001,
+   "sideY_ratio": 1.004,
+   "hull_volume": 0.31828,
+   "hull_area": 2.797,
+   "hull_centroid": [
+    -0.0004,
+    0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.32,
+   "proxy_vs_hull": 1.005,
+   "roundness": 0.9919,
+   "r_profile": [
+    0.5611,
+    0.4743,
+    0.5611
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "solar_l",
+   "name": "OX-4 Solar Array",
+   "cat": "Utility",
+   "shape": "Cube",
+   "dims": [
+    1.2,
+    1.2,
+    0.1
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 1.44,
+   "aero_sideX": 0.12,
+   "aero_sideY": 0.12,
+   "mech_size_m": [
+    1.2,
+    1.2,
+    0.1
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.2,
+    1.2,
+    0.1
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 1.44,
+   "sil_sideX": 0.0991,
+   "sil_sideY": 0.1148,
+   "ax_ratio": 1.0,
+   "sideX_ratio": 1.211,
+   "sideY_ratio": 1.045,
+   "hull_volume": 0.11585,
+   "hull_area": 3.1517,
+   "hull_centroid": [
+    -0.0,
+    0.0,
+    0.0086
+   ],
+   "com_z_frac": 0.0861,
+   "proxy_volume": 0.144,
+   "proxy_vs_hull": 1.243,
+   "roundness": 0.9982,
+   "r_profile": [
+    0.4535,
+    0.8469,
+    0.847
+   ],
+   "visual_class": "flat plate/box"
+  },
+  {
+   "id": "battery_xl",
+   "name": "Z-10000 Battery",
+   "cat": "Utility",
+   "shape": "Cube",
+   "dims": [
+    2.0,
+    2.0,
+    0.8
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 4.0,
+   "aero_sideX": 1.6,
+   "aero_sideY": 1.6,
+   "mech_size_m": [
+    2.0,
+    2.0,
+    0.8
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.0,
+    2.0,
+    0.8
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 3.9951,
+   "sil_sideX": 1.5993,
+   "sil_sideY": 1.5945,
+   "ax_ratio": 1.001,
+   "sideX_ratio": 1.0,
+   "sideY_ratio": 1.003,
+   "hull_volume": 3.18409,
+   "hull_area": 14.0262,
+   "hull_centroid": [
+    -0.0009,
+    -0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 3.2,
+   "proxy_vs_hull": 1.005,
+   "roundness": 0.9937,
+   "r_profile": [
+    1.4053,
+    1.261,
+    1.4053
+   ],
+   "visual_class": "flat plate/box"
+  },
+  {
+   "id": "solar_xl",
+   "name": "OX-8 Solar Wing",
+   "cat": "Utility",
+   "shape": "Cube",
+   "dims": [
+    2.4,
+    2.4,
+    0.12
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 5.76,
+   "aero_sideX": 0.288,
+   "aero_sideY": 0.288,
+   "mech_size_m": [
+    2.4,
+    2.4,
+    0.12
+   ],
+   "mech_envelope_m": null,
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.4,
+    2.4,
+    0.12
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    -0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 5.76,
+   "sil_sideX": 0.2334,
+   "sil_sideY": 0.271,
+   "ax_ratio": 1.0,
+   "sideX_ratio": 1.234,
+   "sideY_ratio": 1.063,
+   "hull_volume": 0.54318,
+   "hull_area": 12.1626,
+   "hull_centroid": [
+    0.0,
+    0.0,
+    0.0117
+   ],
+   "com_z_frac": 0.0972,
+   "proxy_volume": 0.6912,
+   "proxy_vs_hull": 1.273,
+   "roundness": 0.9991,
+   "r_profile": [
+    0.7453,
+    1.6954,
+    1.6956
+   ],
+   "visual_class": "flat plate/box"
+  },
+  {
+   "id": "cfp-000002",
+   "name": "2.5 m Payload Attach Fitting",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    0.45
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 1.125,
+   "aero_sideY": 1.125,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "diameter": 2.5,
+    "height": 0.45
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.4843,
+    2.4843,
+    0.45
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.9937,
+    0.9937,
+    1.0
+   ],
+   "sil_axial": 4.8536,
+   "sil_sideX": 0.8837,
+   "sil_sideY": 0.8875,
+   "ax_ratio": 1.011,
+   "sideX_ratio": 1.273,
+   "sideY_ratio": 1.268,
+   "hull_volume": 1.44125,
+   "hull_area": 10.7164,
+   "hull_centroid": [
+    -0.0022,
+    -0.0003,
+    -0.0498
+   ],
+   "com_z_frac": 0.1107,
+   "proxy_volume": 2.8125,
+   "proxy_vs_hull": 1.951,
+   "roundness": 0.7116,
+   "r_profile": [
+    1.25,
+    1.1145,
+    0.669
+   ],
+   "visual_class": "flat round disk"
+  },
+  {
+   "id": "cfp-000004",
+   "name": "2.5 m Interstage Adapter",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    1.2
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 3.0,
+   "aero_sideY": 3.0,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "diameter": 2.5,
+    "height": 1.2
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.484,
+    2.484,
+    1.2
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.9936,
+    0.9936,
+    1.0
+   ],
+   "sil_axial": 4.863,
+   "sil_sideX": 2.9753,
+   "sil_sideY": 2.9752,
+   "ax_ratio": 1.009,
+   "sideX_ratio": 1.008,
+   "sideY_ratio": 1.008,
+   "hull_volume": 5.81246,
+   "hull_area": 18.6512,
+   "hull_centroid": [
+    0.0,
+    0.0002,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 7.5,
+   "proxy_vs_hull": 1.29,
+   "roundness": 0.7117,
+   "r_profile": [
+    1.2501,
+    1.2491,
+    1.25
+   ],
+   "visual_class": "cylinder"
+  },
+  {
+   "id": "cfp-000005",
+   "name": "2.5 m Boattail",
+   "cat": "Structure",
+   "shape": "Cylinder",
+   "dims": [
+    2.5,
+    2.5,
+    0.9
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 4.9087,
+   "aero_sideX": 2.25,
+   "aero_sideY": 2.25,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "diameter": 2.5,
+    "height": 0.9
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    2.484,
+    2.484,
+    0.9
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    -0.0
+   ],
+   "ext_ratio": [
+    0.9936,
+    0.9936,
+    1.0
+   ],
+   "sil_axial": 4.8582,
+   "sil_sideX": 1.9998,
+   "sil_sideY": 1.9985,
+   "ax_ratio": 1.01,
+   "sideX_ratio": 1.125,
+   "sideY_ratio": 1.126,
+   "hull_volume": 3.51922,
+   "hull_area": 14.1228,
+   "hull_centroid": [
+    -0.0003,
+    0.0006,
+    0.041
+   ],
+   "com_z_frac": 0.0456,
+   "proxy_volume": 5.625,
+   "proxy_vs_hull": 1.598,
+   "roundness": 0.7117,
+   "r_profile": [
+    0.9892,
+    1.142,
+    1.25
+   ],
+   "visual_class": "other round"
+  },
+  {
+   "id": "cfp-000006",
+   "name": "2.5 m Class Grid Fin",
+   "cat": "Wing",
+   "shape": "Wing",
+   "dims": [
+    0.318,
+    1.5775,
+    1.115
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.5,
+   "lift_coeff": 0.15,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "wing",
+   "aero_axial_area": 0.5016,
+   "aero_sideX": 1.7589,
+   "aero_sideY": 0.3546,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "x_thickness": 0.318,
+    "y_span": 1.5775,
+    "z_chord": 1.115,
+    "diameter": 1.5775,
+    "height": 1.115
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.318,
+    1.5775,
+    1.115
+   ],
+   "glb_center": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.3602,
+   "sil_sideX": 1.6518,
+   "sil_sideY": 0.3056,
+   "ax_ratio": 1.393,
+   "sideX_ratio": 1.065,
+   "sideY_ratio": 1.16,
+   "hull_volume": 0.35531,
+   "hull_area": 4.069,
+   "hull_centroid": [
+    0.0378,
+    -0.0165,
+    0.0054
+   ],
+   "com_z_frac": 0.0049,
+   "proxy_volume": 0.5593,
+   "proxy_vs_hull": 1.574,
+   "roundness": 0.9982,
+   "r_profile": [
+    0.8001,
+    0.8032,
+    0.8001
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "cfp-000048",
+   "name": "ATL-1 Telescopic Landing Leg",
+   "cat": "Utility",
+   "shape": "Cylinder",
+   "dims": [
+    1.5982,
+    0.5,
+    2.8656
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": true,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "body-round",
+   "aero_axial_area": 0.6276,
+   "aero_sideX": 1.4328,
+   "aero_sideY": 4.5798,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "deployed_x_width": 1.5982,
+    "deployed_y_depth": 0.5,
+    "deployed_z_height": 2.8656,
+    "stowed_catalog_m": [
+     0.5,
+     0.5,
+     2.8
+    ],
+    "diameter": 0.5,
+    "height": 2.8656
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    1.5982,
+    0.5,
+    2.8656
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.7602,
+   "sil_sideX": 1.3481,
+   "sil_sideY": 2.7995,
+   "ax_ratio": 0.826,
+   "sideX_ratio": 1.063,
+   "sideY_ratio": 1.636,
+   "hull_volume": 1.23308,
+   "hull_area": 8.251,
+   "hull_centroid": [
+    -0.2327,
+    0.0014,
+    -0.3602
+   ],
+   "com_z_frac": 0.1257,
+   "proxy_volume": 2.2899,
+   "proxy_vs_hull": 1.857,
+   "roundness": 0.9644,
+   "r_profile": [
+    0.7991,
+    0.2992,
+    0.8075
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "cfp-000049",
+   "name": "Quad RCS Nozzle Block",
+   "cat": "Utility",
+   "shape": "Cube",
+   "dims": [
+    0.3125,
+    0.5017,
+    0.5017
+   ],
+   "fuel": 0.0,
+   "thrust": 0.0,
+   "wing_area": 0.0,
+   "lift_coeff": 0.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": false,
+   "proxy": "Box",
+   "aero_class": "cube",
+   "aero_axial_area": 0.1568,
+   "aero_sideX": 0.2517,
+   "aero_sideY": 0.1568,
+   "mech_size_m": null,
+   "mech_envelope_m": {
+    "x_depth": 0.3125,
+    "y_width": 0.5017,
+    "z_height": 0.5017,
+    "diameter": 0.5017,
+    "height": 0.5017
+   },
+   "model": "cf25r-glb",
+   "glb_ext": [
+    0.3125,
+    0.5017,
+    0.5017
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    0.9999,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 0.128,
+   "sil_sideX": 0.1546,
+   "sil_sideY": 0.1268,
+   "ax_ratio": 1.225,
+   "sideX_ratio": 1.628,
+   "sideY_ratio": 1.237,
+   "hull_volume": 0.03977,
+   "hull_area": 0.6186,
+   "hull_centroid": [
+    0.0089,
+    0.0,
+    -0.0
+   ],
+   "com_z_frac": 0.0,
+   "proxy_volume": 0.0787,
+   "proxy_vs_hull": 1.978,
+   "roundness": 0.8927,
+   "r_profile": [
+    0.1562,
+    0.2638,
+    0.1562
+   ],
+   "visual_class": "box/cube"
+  },
+  {
+   "id": "f35a",
+   "name": "F-35A Lightning II",
+   "cat": "Command",
+   "shape": "Aircraft",
+   "dims": [
+    3.323,
+    10.722,
+    15.67
+   ],
+   "fuel": 8390.0,
+   "thrust": 191300.0,
+   "wing_area": 42.7,
+   "lift_coeff": 1.0,
+   "parachute": false,
+   "heatshield": false,
+   "leg": false,
+   "fairing": false,
+   "engine": true,
+   "proxy": "Box",
+   "aero_class": "aircraft",
+   "aero_axial_area": 35.6292,
+   "aero_sideX": 168.0137,
+   "aero_sideY": 52.0714,
+   "mech_size_m": [
+    3.323,
+    10.722,
+    15.67
+   ],
+   "mech_envelope_m": [
+    3.323,
+    10.722,
+    15.67
+   ],
+   "model": "cf25r-glb",
+   "glb_ext": [
+    3.323,
+    10.722,
+    15.67
+   ],
+   "glb_center": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "ext_ratio": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "sil_axial": 24.1145,
+   "sil_sideX": 104.2385,
+   "sil_sideY": 37.2938,
+   "ax_ratio": 1.477,
+   "sideX_ratio": 1.612,
+   "sideY_ratio": 1.396,
+   "hull_volume": 191.16008,
+   "hull_area": 243.8597,
+   "hull_centroid": [
+    -0.1566,
+    0.0002,
+    -2.1425
+   ],
+   "com_z_frac": 0.1367,
+   "proxy_volume": 558.3097,
+   "proxy_vs_hull": 2.921,
+   "roundness": 0.96,
+   "r_profile": [
+    3.6782,
+    2.5604,
+    1.4497
+   ],
+   "visual_class": "box/cube"
+  }
+ ],
+ "stats": {
+  "glb_ext_ratio_min": 0.986,
+  "glb_ext_ratio_max": 1.0,
+  "box_proxy_hull_median": 1.55,
+  "box_proxy_hull_p90": 2.439,
+  "box_proxy_hull_max": 3.857,
+  "box_proxy_hull_ge_1p5": 44,
+  "box_proxy_hull_ge_2": 17
+ }
+}

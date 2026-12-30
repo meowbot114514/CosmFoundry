@@ -15,9 +15,9 @@
 - 旧档兼容：schema ≤ 6 的零件快照仍以 flat 字段（`dryMassKg`/`meshScaleM`/`shape`/`tint`/`wingAreaM2`/`liftCoefficient`）保存，读档按 transient 字段导入后由 `MigrateLegacyConfig()` 迁移到新配置；新快照写 `Visual`/`Physics` 与 `bConfigMigrated`，不会再次迁移。
 - 接地间隙改由物理碰撞代理计算（`CosmVesselAssembler::ComputeGroundContactClearanceM`），不再取决于渲染网格。
 - `FCosmAttachNode` 顶/底/径向挂点数据。
-- **全目录造型补齐（2026-12-28）**：除既有 18 个 CF25R 网格与 9 个程序化整流罩外，其余 67 个现役件全部具备独立造型并接入 `/Game/CF25`；37 个预留件也补齐源模型，但保持 `reserved`、不导入包。机库总覆盖 85 个独立网格 + 9 个程序化罩件，共 104 个新模型、1,671,316 三角面。明细与验收见 [库存部件建模](../../Design/FLEET_MODELS.md)。
-- `CosmVesselPartCatalog` 代码目录：**94 个零件 ID** = 82 个历史库存件 + 6 个已激活 opaque `cfp-*` CF25R 件（`cfp-000002/000004/000005/000006/000048/000049`）+ 6 个 2026-12-25 整流罩套件新增的筒段/头锥（`cfp-000042…000047`，3 个尺寸 × Barrel/Nose）；旧 `fairing_s/m/xl` 改为接口环。整流罩改为「接口环 + 沿 +Z 堆叠 Barrel/Nose 段」的游戏内搭建，点击任意段弹出 FAIRING DESIGNER 设置 2/3/4/6 瓣并同步整条堆叠；抛罩时筒段/头锥按瓣数分解为碎片，接口环保留。旧 craft/存档自动补 2 瓣隐式默认罩。W1 清单见 [ROSTER 4.2](ROSTER.md)，验收见 `CosmFoundry.Part.W1Catalog`。设计见 [FAIRING_KIT](../../Design/FAIRING_KIT.md)。
-- 整流罩兼容：旧 `fairing_*` ID 永久保留为接口环；新增不透明 ID `cfp-000042…000047` 已在 `part_identity_registry.json` 登记为 active（当前 131 identities = 82 active legacy + 12 active opaque catalog parts + 37 reserved opaque parts）。`FCosmFairingConfig` 随 VAB 实例、`BuildDefinition` 快照、craft JSON 和世界存档（schema 6 可选字段）传递。
+- **全目录造型补齐（2026-12-28）**：除既有 18 个 CF25R 网格与 9 个程序化整流罩外，其余 67 个现役件全部具备独立造型并接入 `/Game/CF25`；37 个预留件也补齐源模型，但保持 `reserved`、不导入包。机库总覆盖 86 个独立网格 + 9 个程序化罩件，共 105 个新模型、1,710,700 三角面（2026-12-29 追加单件飞行器 `f35a`）。明细与验收见 [库存部件建模](../../Design/FLEET_MODELS.md) 与 [F-35A 接入与标定](../../Verification/F35A_AIRCRAFT_2026-12-29.md)。
+- `CosmVesselPartCatalog` 代码目录（2026-12-29）：**95 个零件 ID** = 原 94 件（82 个历史库存件 + 6 个已激活 opaque `cfp-*` CF25R 件（`cfp-000002/000004/000005/000006/000048/000049`）+ 6 个 2026-12-25 整流罩套件新增的筒段/头锥（`cfp-000042…000047`，3 个尺寸 × Barrel/Nose），实战/伙伴：见下）+ **1 个单件整体机 `f35a`**（`EPartCategory::Command`、`ECosmPartShape::Aircraft`，`FCosmPartAircraftSpec` 与 `Engine.bAirBreathing`）；旧 `fairing_s/m/xl` 改为接口环。整流罩改为「接口环 + 沿 +Z 堆叠 Barrel/Nose 段」的游戏内搭建，点击任意段弹出 FAIRING DESIGNER 设置 2/3/4/6 瓣并同步整条堆叠；抛罩时筒段/头锥按瓣数分解为碎片，接口环保留。旧 craft/存档自动补 2 瓣隐式默认罩。W1 清单见 [ROSTER 4.2](ROSTER.md)，验收见 `CosmFoundry.Part.W1Catalog`。设计见 [FAIRING_KIT](../../Design/FAIRING_KIT.md)。
+- 整流罩兼容：旧 `fairing_*` ID 永久保留为接口环；新增不透明 ID `cfp-000042…000047` 已在 `part_identity_registry.json` 登记为 active（当前 132 identities = 83 active legacy + 12 active opaque catalog parts + 37 reserved opaque parts；2026-12-29 加入 `f35a`）。`FCosmFairingConfig` 随 VAB 实例、`BuildDefinition` 快照、craft JSON 和世界存档（schema 6 可选字段）传递。
 - `FCosmAntennaSpec` 天线频段/功率/增益/带宽/中继/距离；4 种信号部件。
 - `bFairing` 独立标记；整流罩与降落伞作为释放事件进入 VAB 释放序列。
 - `FCosmVesselPartInstance` 零件实例（定义 + 变换 + stage）。
@@ -44,7 +44,7 @@
 | 项 | 结果 |
 |---|---|
 | 构建 | 通过 |
-| 本模块自动化 | `CosmFoundry.Part.CF25R`（逐一遍历 94 个目录 ID：85 件独立网格＋9 件程序化罩件）、`PartLegacyMigration`、`PartSnapshotMigration`；`CosmFoundry.Part` 30/30、`Vab+Assembly+AeroLab+Vessel` 58/58（2026-12-28） |
+| 本模块自动化 | `CosmFoundry.Part.CF25R`（逐一遍历 95 个目录 ID：86 件独立网格＋9 件程序化罩件）、`PartLegacyMigration`、`PartSnapshotMigration`；`CosmFoundry.Part` 30/30、`Vab+Assembly+AeroLab+Vessel` 58/58（2026-12-28）；2026-12-29 追加 `f35a` 后复跑见 [F-35A 文档](../../Verification/F35A_AIRCRAFT_2026-12-29.md) |
 | 手工 | VAB 放置/发射/分级可用；气动/机翼可用 |
 
 ## 4. 已知风险

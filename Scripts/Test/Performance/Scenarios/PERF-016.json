@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "scenario_id": "PERF-016",
+  "name": "Stage500",
+  "description": "Stage a 500-part rocket and measure the transient plus detached-body work.",
+  "test": "CosmFoundry.Performance.Special",
+  "rendered": true,
+  "clock_mode": "realtime",
+  "frame_cap": 0,
+  "warmup_seconds": 2,
+  "measure_seconds": 6,
+  "iterations": 1,
+  "seed": 20261125,
+  "arguments": [
+    "-RenderOffscreen",
+    "-Windowed",
+    "-ForceRes",
+    "-ResX=1920",
+    "-ResY=1080",
+    "-NoVSync"
+  ]
+}

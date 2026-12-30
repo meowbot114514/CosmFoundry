@@ -448,6 +448,7 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 	{
 		const double Ms = (Wall-LastWall)*1000.;
 		Frames.Add(Ms);
+		LongFrames.Add(Ms);
 		if (Ms > Pending.WorstMs)
 		{
 			double Totals[CosmLive::Count];
@@ -489,7 +490,7 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 		View.Vessel = TEXT("Observer");
 		View.Soi = TEXT("-");
 		ResetTelemetryFields(View);
-		NextPublish = Wall + 0.25;
+		NextPublish = Wall + 0.5;
 		Publish();
 		return;
 	}
@@ -729,7 +730,7 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 	}
 	if (Program && Program->IsEnabled()) { M.Add(TEXT("research_credit"),Program->GetState().MissionCredit); }
 	if (!bRefresh) { return; }
-	NextPublish = Wall+0.25;
+	NextPublish = Wall+0.5;
 	View.Epoch = Now; View.Career = Career; View.Vessel = Craft; View.Soi = Soi;
 	FillTelemetryView(*PC, *World, View, M);
 	View.Metrics = MoveTemp(M);
@@ -789,6 +790,15 @@ void UCosmMonitorSubsystem::Tick(float DeltaSeconds)
 		for (int32 I = 0; I < Recent; ++I) { Sum += Frames.Latest(I); }
 		View.Ms = Sum / Recent;
 		View.Low = 1000./View.P99;
+		if (LongFrames.Count > 0)
+		{
+			TArray<double> LongSorted;
+			LongFrames.CopyTo(LongSorted);
+			LongSorted.Sort();
+			const int32 Idx999 = FMath::Clamp(FMath::CeilToInt(0.999 * LongSorted.Num()) - 1, 0, LongSorted.Num() - 1);
+			View.P999 = LongSorted[Idx999];
+			View.Low01 = View.P999 > 0.0 ? 1000.0 / View.P999 : 0.0;
+		}
 		History.Add(View.Window);
 		if (History.Num()>120) { History.RemoveAt(0); }
 	}
@@ -993,6 +1003,8 @@ void UCosmMonitorSubsystem::Publish()
 	Data->SetNumberField(TEXT("total_hitches"),double(View.TotalHitches));
 	Data->SetNumberField(TEXT("p95"),View.P95);
 	Data->SetNumberField(TEXT("p99"),View.P99);
+	Data->SetNumberField(TEXT("p999"),View.P999);
+	Data->SetNumberField(TEXT("low01"),View.Low01);
 	Data->SetNumberField(TEXT("gt"),View.Gt);
 	Data->SetNumberField(TEXT("rt"),View.Rt);
 	Data->SetNumberField(TEXT("gpu"),View.Gpu);

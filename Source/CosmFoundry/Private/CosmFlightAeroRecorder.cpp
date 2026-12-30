@@ -1,4 +1,5 @@
 #include "CosmFlightAeroRecorder.h"
+#include "Async/Async.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOrbitalTypes.h"
 #include "CosmPlayerController.h"
@@ -91,13 +92,14 @@ FString UCosmFlightAeroRecorder::CsvHeader()
 		TEXT("critical_part_id,critical_shield_prot,chute_too_hot,heat_flux_wm2,heat_temp_k,")
 		TEXT("min_joint_strength_n,joint_utilization,damaged_joint_count,")
 		TEXT("part_ids,part_temps_k,part_ablated_kg,part_limits_k,part_core_k,part_mass_kg,part_fuel_kg,")
-		TEXT("part_forces_n,part_points_m\n");
+		TEXT("part_forces_n,part_points_m,raw_force_n,raw_torque_nm,applied_scale,")
+		TEXT("aircraft_components\n");
 }
 
 FString UCosmFlightAeroRecorder::FormatCsvRow(const FCosmFlightAeroSample& S)
 {
 	TArray<FString> C;
-	C.Reserve(85);
+	C.Reserve(88);
 	C.Add(FString::Printf(TEXT("%.9f"), S.UniverseTimeSec));
 	C.Add(QuoteField(S.Body));
 	C.Add(QuoteField(S.VesselName));
@@ -193,13 +195,31 @@ FString UCosmFlightAeroRecorder::FormatCsvRow(const FCosmFlightAeroSample& S)
 	C.Add(JoinSixG(S.PartFuelKg));
 	C.Add(JoinVectors(S.PartForcesN));
 	C.Add(JoinVectors(S.PartPointsM));
+	C.Add(FString::Printf(TEXT("%.9g"), S.RawForceN));
+	C.Add(FString::Printf(TEXT("%.9g"), S.RawTorqueNm));
+	C.Add(FString::Printf(TEXT("%.9g"), S.AppliedScale));
+	// 88: modeled airframe component loads: name:fx:fy:fz:px:py:pz:cl per component.
+	{
+		TArray<FString> Items;
+		Items.Reserve(S.AircraftCompNames.Num());
+		for (int32 I = 0; I < S.AircraftCompNames.Num(); ++I)
+		{
+			const FVector F = S.AircraftCompForcesN.IsValidIndex(I) ? S.AircraftCompForcesN[I] : FVector::ZeroVector;
+			const FVector P = S.AircraftCompPointsM.IsValidIndex(I) ? S.AircraftCompPointsM[I] : FVector::ZeroVector;
+			const double Cl = S.AircraftCompCl.IsValidIndex(I) ? S.AircraftCompCl[I] : 0.0;
+			Items.Add(FString::Printf(TEXT("%s:%.6g:%.6g:%.6g:%.6g:%.6g:%.6g:%.4f"),
+				*S.AircraftCompNames[I], F.X, F.Y, F.Z, P.X, P.Y, P.Z, Cl));
+		}
+		C.Add(JoinStrings(Items));
+	}
 	return FString::Join(C, TEXT(",")) + TEXT("\n");
 }
 
 FString UCosmFlightAeroRecorder::PartsCsvHeader()
 {
 	return TEXT("vessel_stage,com_x_m,com_y_m,com_z_m,name,part_stage,rel_x_m,rel_y_m,rel_z_m,")
-		TEXT("dim_x_m,dim_y_m,dim_z_m,qx,qy,qz,qw,wing_area_m2,top_diameter_m,flags\n");
+		TEXT("dim_x_m,dim_y_m,dim_z_m,qx,qy,qz,qw,wing_area_m2,top_diameter_m,flags,")
+		TEXT("parent_name,component_kind,component_index\n");
 }
 
 FString UCosmFlightAeroRecorder::FormatPartRow(int32 VesselStage, const FVector& ComM, const FCosmAeroPart& P, const FString& PartName)
@@ -207,11 +227,25 @@ FString UCosmFlightAeroRecorder::FormatPartRow(int32 VesselStage, const FVector&
 	const int32 Flags = (P.bRound ? 1 : 0) | (P.bCone ? 2 : 0) | (P.bHeatShield ? 4 : 0)
 		| (P.WingAreaM2 > 0.0 ? 8 : 0) | (P.ParachuteAreaM2 > 0.0 ? 16 : 0);
 	return FString::Printf(
-		TEXT("%d,%.6f,%.6f,%.6f,%s,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.9g,%.9g,%.9g,%.9g,%.6f,%.6f,%d\n"),
+		TEXT("%d,%.6f,%.6f,%.6f,%s,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.9g,%.9g,%.9g,%.9g,%.6f,%.6f,%d,,\n"),
 		VesselStage, ComM.X, ComM.Y, ComM.Z, *QuoteField(PartName), P.Stage,
 		P.RelPosM.X, P.RelPosM.Y, P.RelPosM.Z, P.DimsM.X, P.DimsM.Y, P.DimsM.Z,
 		P.Orientation.X, P.Orientation.Y, P.Orientation.Z, P.Orientation.W,
 		P.WingAreaM2, P.TopDiameterM, Flags);
+}
+
+FString UCosmFlightAeroRecorder::FormatComponentRow(int32 VesselStage, const FVector& ComM,
+	const FCosmAeroPart& P, const FCosmAirframeComponent& C, const FString& ParentName, int32 ComponentIndex)
+{
+	const int32 Flags = 32; // airframe component row
+	const FVector WorldCenter = P.RelPosM + P.Orientation.RotateVector(C.CenterM);
+	const FQuat WorldQuat = P.Orientation * C.Orientation;
+	return FString::Printf(
+		TEXT("%d,%.6f,%.6f,%.6f,%s,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.9g,%.9g,%.9g,%.9g,%.6f,%.6f,%d,%s,%d,%d\n"),
+		VesselStage, ComM.X, ComM.Y, ComM.Z, *QuoteField(C.Name.ToString()), P.Stage,
+		WorldCenter.X, WorldCenter.Y, WorldCenter.Z, C.SizeM.X, C.SizeM.Y, C.SizeM.Z,
+		WorldQuat.X, WorldQuat.Y, WorldQuat.Z, WorldQuat.W,
+		C.AreaM2, 0.0, Flags, *QuoteField(ParentName), static_cast<int32>(C.Kind), ComponentIndex);
 }
 
 FString UCosmFlightAeroRecorder::FormatPartsRows(const AVessel& Vessel, int32 VesselStage)
@@ -219,7 +253,7 @@ FString UCosmFlightAeroRecorder::FormatPartsRows(const AVessel& Vessel, int32 Ve
 	const UVesselDefinition* Def = Vessel.GetVesselDefinition();
 	const FVector Com = Vessel.GetCenterOfMassLocalM();
 	FString Out;
-	Out.Reserve(Vessel.AeroParts.Num() * 140);
+	Out.Reserve(Vessel.AeroParts.Num() * 220);
 	for (const FCosmAeroPart& P : Vessel.AeroParts)
 	{
 		FString Name;
@@ -229,6 +263,13 @@ FString UCosmFlightAeroRecorder::FormatPartsRows(const AVessel& Vessel, int32 Ve
 		}
 		if (Name.IsEmpty()) { Name = FString::Printf(TEXT("part_%d"), P.DefinitionIndex + 1); }
 		Out += FormatPartRow(VesselStage, Com, P, Name);
+		if (P.bAircraft && P.Aircraft.Components.Num() > 0)
+		{
+			for (int32 I = 0; I < P.Aircraft.Components.Num(); ++I)
+			{
+				Out += FormatComponentRow(VesselStage, Com, P, P.Aircraft.Components[I], Name, I);
+			}
+		}
 	}
 	return Out;
 }
@@ -296,6 +337,9 @@ bool UCosmFlightAeroRecorder::BuildSample(const AVessel& Vessel, FCosmFlightAero
 	Out.TorqueNm = Aero.TorqueLocalNm;
 	Out.CenterOfPressureM = Aero.CenterOfPressureLocalM;
 	Out.bLimited = Aero.bLimited;
+	Out.RawForceN = Aero.RawForceLocalN.Size();
+	Out.RawTorqueNm = Aero.RawTorqueLocalNm.Size();
+	Out.AppliedScale = Aero.AppliedScale;
 	Out.AngularVelocityLocalRad = Vessel.GetAngularVelocityLocalRad();
 	Out.DragDirLocal = Aero.DragDirLocal;
 	Out.LiftDirLocal = Aero.LiftDirLocal;
@@ -408,6 +452,22 @@ bool UCosmFlightAeroRecorder::BuildSample(const AVessel& Vessel, FCosmFlightAero
 		Out.PartForcesN.Add(ForceN);
 		Out.PartPointsM.Add(PointM);
 	}
+	// Distributed airframe component loads (vessel-local, raw after limiter scale).
+	if (bUseCachedLoads)
+	{
+		const TArray<FCosmAeroComponentLoad>& CompLoads = Vessel.GetLastAircraftComponentLoads();
+		Out.AircraftCompNames.Reserve(CompLoads.Num());
+		Out.AircraftCompForcesN.Reserve(CompLoads.Num());
+		Out.AircraftCompPointsM.Reserve(CompLoads.Num());
+		Out.AircraftCompCl.Reserve(CompLoads.Num());
+		for (const FCosmAeroComponentLoad& Load : CompLoads)
+		{
+			Out.AircraftCompNames.Add(Load.Name.ToString());
+			Out.AircraftCompForcesN.Add(Load.ForceLocalN);
+			Out.AircraftCompPointsM.Add(Load.PointLocalM);
+			Out.AircraftCompCl.Add(Load.LocalCl);
+		}
+	}
 
 	MeasureReference(Vessel.AeroParts, Out.RefAreaM2, Out.RefDiameterM);
 	const double QA = Out.DynamicPressurePa * Out.RefAreaM2;
@@ -438,7 +498,7 @@ void UCosmFlightAeroRecorder::Deinitialize()
 			Time->OnStepAdvanced().RemoveAll(this);
 		}
 	}
-	Flush();
+	FlushAndWait();
 	Super::Deinitialize();
 }
 
@@ -459,23 +519,43 @@ bool UCosmFlightAeroRecorder::EnsureFile()
 	}
 	PartsPath = OutputPath.LeftChop(4) + TEXT(".parts.csv");
 	GeometryVesselStage = INDEX_NONE;
+	GeometrySignature = 0;
 	UE_LOG(LogTemp, Display, TEXT("AeroRecorder: recording aerodynamic data to %s"), *OutputPath);
 	return true;
 }
 
-bool UCosmFlightAeroRecorder::WriteGeometry(const AVessel& Vessel, int32 Stage)
+uint32 UCosmFlightAeroRecorder::ComputeGeometrySignature(const AVessel& Vessel)
+{
+	// Identity of the displayed geometry: vessel + active aero layout. A stage
+	// change with the same layout can append another vessel_stage block to the
+	// sidecar, but switching vessels or changing parts must replace the stale
+	// sidecar so live monitors never combine new samples with old geometry.
+	FString Key = Vessel.GetPersistentId().ToString();
+	for (const FCosmAeroPart& P : Vessel.AeroParts)
+	{
+		Key += FString::Printf(TEXT("|%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%d"),
+			P.DefinitionIndex, P.RelPosM.X, P.RelPosM.Y, P.RelPosM.Z,
+			P.DimsM.X, P.DimsM.Y, P.DimsM.Z,
+			P.Orientation.X, P.Orientation.Y, P.Orientation.Z, P.Orientation.W,
+			P.WingAreaM2, P.TopDiameterM, P.Stage);
+	}
+	return FCrc::StrCrc32(*Key);
+}
+
+bool UCosmFlightAeroRecorder::WriteGeometry(const AVessel& Vessel, int32 Stage, bool bRewrite)
 {
 	if (PartsPath.IsEmpty()) { return false; }
 	const bool bNew = !IFileManager::Get().FileExists(*PartsPath);
-	FString Text = bNew ? PartsCsvHeader() : FString();
+	const bool bReplace = bNew || bRewrite;
+	FString Text = bReplace ? PartsCsvHeader() : FString();
 	Text += FormatPartsRows(Vessel, Stage);
 	const bool bOk = FFileHelper::SaveStringToFile(Text, *PartsPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
-		&IFileManager::Get(), bNew ? FILEWRITE_None : FILEWRITE_Append);
+		&IFileManager::Get(), bReplace ? FILEWRITE_None : FILEWRITE_Append);
 	if (bOk)
 	{
 		GeometryVesselStage = Stage;
-		UE_LOG(LogTemp, Display, TEXT("AeroRecorder: vessel geometry stage %d (%d parts) written to %s"),
-			Stage, Vessel.AeroParts.Num(), *PartsPath);
+		UE_LOG(LogTemp, Display, TEXT("AeroRecorder: vessel geometry stage %d (%d parts) %s %s"),
+			Stage, Vessel.AeroParts.Num(), bReplace ? TEXT("written to") : TEXT("appended to"), *PartsPath);
 	}
 	return bOk;
 }
@@ -486,9 +566,16 @@ bool UCosmFlightAeroRecorder::Record(const AVessel& Vessel)
 	if (!BuildSample(Vessel, Sample)) { return false; }
 	if (!EnsureFile()) { return false; }
 	const int32 Stage = Vessel.GetCurrentStage();
-	if (Stage != GeometryVesselStage)
+	const uint32 Signature = ComputeGeometrySignature(Vessel);
+	const bool bLayoutChanged = Signature != GeometrySignature;
+	if (bLayoutChanged || Stage != GeometryVesselStage)
 	{
-		WriteGeometry(Vessel, Stage);
+		// A replaced sidecar is rewritten from scratch; a new stage of the
+		// same vessel layout appends so historical stages remain resolvable.
+		if (WriteGeometry(Vessel, Stage, bLayoutChanged))
+		{
+			GeometrySignature = Signature;
+		}
 	}
 	Pending += FormatCsvRow(Sample);
 	RowsWritten++;
@@ -501,12 +588,45 @@ bool UCosmFlightAeroRecorder::Record(const AVessel& Vessel)
 void UCosmFlightAeroRecorder::Flush()
 {
 	if (Pending.IsEmpty() || OutputPath.IsEmpty()) { return; }
-	if (FFileHelper::SaveStringToFile(Pending, *OutputPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
-		&IFileManager::Get(), FILEWRITE_Append))
+	if (WriteTask.IsValid())
 	{
-		Pending.Reset();
-		LastFlushWall = FPlatformTime::Seconds();
+		if (!WriteTask.IsReady())
+		{
+			// Keep buffering while the worker owns the previous append; dropped
+			// only if the disk stalls for an extreme amount of time.
+			if (Pending.Len() > 4 * 1024 * 1024) { Pending.Reset(); }
+			return;
+		}
+		WriteTask.Wait();
+		WriteTask = TFuture<void>();
 	}
+	FString Text = MoveTemp(Pending);
+	Pending.Reset();
+	FString Path = OutputPath;
+	LastFlushWall = FPlatformTime::Seconds();
+	WriteTask = Async(EAsyncExecution::ThreadPool,
+		[Path = MoveTemp(Path), Text = MoveTemp(Text)]()
+		{
+			FFileHelper::SaveStringToFile(Text, *Path,
+				FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+				&IFileManager::Get(), FILEWRITE_Append);
+		});
+}
+
+void UCosmFlightAeroRecorder::FlushAndWait()
+{
+	if (WriteTask.IsValid())
+	{
+		WriteTask.Wait();
+		WriteTask = TFuture<void>();
+	}
+	if (Pending.IsEmpty() || OutputPath.IsEmpty()) { return; }
+	const FString Text = MoveTemp(Pending);
+	Pending.Reset();
+	FFileHelper::SaveStringToFile(Text, *OutputPath,
+		FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+		&IFileManager::Get(), FILEWRITE_Append);
+	LastFlushWall = FPlatformTime::Seconds();
 }
 
 void UCosmFlightAeroRecorder::OnStep(const FCosmSimulationStep& Step)

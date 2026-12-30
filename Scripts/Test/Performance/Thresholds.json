@@ -6,6 +6,14 @@
     "fail_relative": 0.15
   },
   "metrics": {
+    "cosm.live.wall_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.08, "fail_relative": 0.20 },
+    "cosm.render.draw_p95": { "direction": "lower", "aggregate": "last", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.render.primitive_p95": { "direction": "lower", "aggregate": "last", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.render.texture_memory_mb": { "direction": "lower", "aggregate": "max", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.special.return_memory_mib": { "direction": "lower", "aggregate": "max", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.special.transition_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.15, "fail_relative": 0.35 },
+    "cosm.engine.frame.gpu_frame_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.engine.frame.game_thread_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
     "cosm.engine.frame.frame_time_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.05, "fail_relative": 0.15 },
     "cosm.core.time.advance_cost_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
     "cosm.core.origin.frame_drag_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
@@ -30,7 +38,7 @@
     "cosm.planetary.pqs.neighbor_rebuild_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.30 },
     "cosm.colony.build.tick_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
     "cosm.colony.build.placement_ms": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.30 },
-    "cosm.engine.memory.current_mb": { "direction": "lower", "aggregate": "p95", "warning_relative": 0.10, "fail_relative": 0.25 },
+    "cosm.engine.memory.current_mb": { "direction": "lower", "aggregate": "max", "warning_relative": 0.10, "fail_relative": 0.25 },
     "cosm.core.time.universe_time_s": { "direction": "neutral" },
     "cosm.core.time.universe_delta_s": { "direction": "neutral" },
     "cosm.core.time.measured_warp_ratio": { "direction": "neutral" }

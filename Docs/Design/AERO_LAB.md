@@ -57,7 +57,7 @@
 
 - `cosm.AeroRecord`（默认 1，0 关闭）控制是否记录；`cosm.AeroRecordHz`（默认 10，钳制 1–120）为按模拟时间的采样率。
 - 仅记录玩家受控飞船（`GetVizVessel`）且未在轨道上的时刻；写入 `Saved/AeroLab/Flight/flight-aero-<时间戳>.csv`，每 0.5 s 或 8 KB 刷新，飞行中即可读取。每次游戏进程开始记录时新建一个会话文件。
-- 主 CSV 共 **85 列**；前 35 列是原始气动契约，后 50 列为三项飞行数据扩展（旧版 35 列 CSV 仍可回放）：
+- 主 CSV 共 **88 列**。原有 85 列位置保持不变，末尾增加 `raw_force_n`、`raw_torque_nm`、`applied_scale`，详见[载荷分流](AERO_CONSISTENCY_PLAN.md)。旧版 35 列和 85 列 CSV 仍可回放。
   - 0–34（原样保留）：`universe_s,body,vessel,vessel_guid,stage,alt_m,air_density_kg_m3,air_pressure_pa,air_temperature_k,sound_speed_mps,speed_mps,mach,q_pa,aoa_deg,slip_deg,mass_kg,fuel_kg,throttle,thrust_n,drag_n,lift_n,induced_drag_n,load_n,torque_x_nm,torque_y_nm,torque_z_nm,cp_x_m,cp_y_m,cp_z_m,cd,cl,cm,ref_area_m2,ref_diameter_m,limited`。
   - 35–49 姿态与真实力矢量（箭体系）：`omega_x_rad_s,omega_y_rad_s,omega_z_rad_s,drag_dir_x,drag_dir_y,drag_dir_z,lift_dir_x,lift_dir_y,lift_dir_z,drag_fx_n,drag_fy_n,drag_fz_n,lift_fx_n,lift_fy_n,lift_fz_n`；来源 `AVessel::GetAngularVelocityLocalRad()` 与 `LastAero.DragDirLocal/LiftDirLocal/DragForceLocalN/LiftForceLocalN`。
   - 50–60 轨道与质量：`vertical_mps,apo_m,peri_m,ecc,inc_deg,orbit_bound,stage_fuel_kg,stage_fuel_cap_kg,stage_fuels_kg,mass_nonfuel_kg,payload_mass_kg`；`GetOrbitElements` 仅在相对当前参考天体为束缚椭圆时置 `orbit_bound=1`，否则 `apo_m/peri_m/ecc=-1`、`inc_deg=0`；`stage_fuels_kg` 为 `|` 分隔的各 StageFuelKg。
@@ -72,7 +72,7 @@
 
 复用 FCosmBodyInfo::SampleAir、CosmVesselAero::BuildParts 和 SolveParts。飞行积分器、部件目录和存档格式不变。每次打开使用一份已连接设计，切级时重建几何，改变工况时重新采样。静态扫描固定姿态，无推力、角速度、降落伞展开、烧蚀及结构断裂。静态恢复力矩不能单独证明动态稳定性。
 
-零滚转时，正攻角将速度从 +Z 偏向 −X，正升力沿垂直于空速的 +X 侧，正俯仰绕 +Y。Lift 是合升力大小，Cl 取其有符号投影。参考面积 S 为最大非翼部件横向直径 D 对应的圆面积，纯翼面取总翼面积并反算等效 D。Cd、Cl 按 qS 归一化，Cm 按 qSD 归一化。跨级比较时注意参考面积变化。
+零滚转时，正攻角将速度从 +Z 偏向 −X，正升力沿垂直于空速的 +X 侧，正俯仰绕 +Y。Lift 是合升力大小，Cl 取其有符号投影。参考面积 S 为最大非翼部件横向直径 D 对应的圆面积，纯翼面取总翼面积并反算等效 D；含 `Aircraft` 整体机时 S 取各机 `WingAreaM2` 之和、D 取面积加权 MAC（`f35a` 为 42.7 m² / 4.17 m，故 Cm 按 `q·S·MAC`，Pitch margin 以 MAC 计）。Cd、Cl 按 qS 归一化，Cm 按 qSD 归一化。跨级比较时注意参考面积变化。
 
 金色十字是当前燃料下的质心，蓝色菱形 CP 是逐件受力模长加权的作用中心。Pitch margin 用当前 Mach、滚转平面和燃料量，在零侧滑下取 ±2° 未限幅扰动的力矩差与法向力差计算，正值表示该平面的小扰动恢复趋势。VAB 顶部的稳定评级则使用满油、Mach 0.30 和两轴较小裕度。详见[气动设计](VESSEL_AERO.md)。
 

@@ -20,6 +20,11 @@ class UCosmMapLineComponent : public UPrimitiveComponent
 public:
 	UCosmMapLineComponent();
 	void SetLines(TArray<FCosmMapLine>&& NewLines);
+	void BeginBatch() { Pending.Reset(); }
+	void AppendLine(const FCosmMapLine& Line) { Pending.Add(Line); }
+	int32 CommitBatch();
+	void ReleaseBatch();
+	int32 GetLineCount() const { return Lines.Num(); }
 	void SetUniformThinLines(TArray<FCosmMapLine>&& NewLines, FColor Color);
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
@@ -30,6 +35,7 @@ private:
 	void UpdateLines(TArray<FCosmMapLine>&& NewLines);
 
 	TArray<FCosmMapLine> Lines;
+	TArray<FCosmMapLine> Pending;
 	TOptional<FColor> UniformThinColor;
 	FBox LineBounds = FBox(ForceInit);
 };

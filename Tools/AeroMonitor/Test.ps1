@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot\Start.cmd" --build
 if ($LASTEXITCODE) { throw 'AeroMonitor build failed' }
+& (Join-Path $PSScriptRoot '..\..\Scripts\Test\StartTestMonitors.ps1')
 $exe = (Resolve-Path "$PSScriptRoot\..\..\Saved\Tools\CosmAeroMonitor.exe").Path
 $root = Join-Path (Split-Path $exe) ("TestAero-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
@@ -222,5 +223,76 @@ if ($j.view -ne 'parts' -or $j.rows -ne 2 -or $j.skipped -ne 0 -or !(Near $j.lat
 if (@($j.latest.part_ids).Count -ne 0 -or @($j.parts).Count -ne 0 -or @($j.alarms).Count -ne 0) { throw "Legacy row should not invent per-part/alarm data" }
 if (!(Near $j.latest.omega_x_rad_s 0) -or $j.links.telemetry.linked) { throw "Legacy row should keep zero/default extensions" }
 if ($j.geometry.source -ne 'fallback') { throw "Legacy CSV without parts sidecar should use schematic geometry" }
+if ($null -ne $j.latest.applied_scale) { throw "Legacy records must not invent raw loads" }
 
-Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery, replay, flow 2D/3D geometry, thermal/structure layer, attitude/force vectors, per-part loads, telemetry link and legacy compatibility passed. $root"
+# 7. The three limiter fields follow the original 85 columns.
+$csvCap = Join-Path $dirL 'flight-aero-20260104-000000-002.csv'
+$rowCap = (Row 2.0 1.15 40000 'Capped' 1) + ',24000,150,0.5'
+[IO.File]::WriteAllText($csvCap, $header + ",raw_force_n,raw_torque_nm,applied_scale`n" + $rowCap + "`n")
+$pngCap = Join-Path $dirL 'cap.png'
+$j = Wait-Snapshot "--file `"$csvCap`" --snapshot `"$pngCap`" --timeout 10" (Join-Path $dirL 'cap.json') $pngCap
+if ($j.latest.raw_force_n -ne 24000 -or $j.latest.raw_torque_nm -ne 150 -or $j.latest.applied_scale -ne 0.5) { throw "Raw loads missing" }
+
+# 8. Aircraft sidecar: +X up / +Z nose geometry is displayed upright/horizontal.
+$dirF = Join-Path $root 'aircraft'
+New-Item -ItemType Directory -Path $dirF | Out-Null
+$csvF = Join-Path $dirF 'flight-aero-20260105-000000-001.csv'
+[IO.File]::WriteAllText($csvF, $header + "`n" + (Row 0.0 0.7 20000 'f35a') + "`n" + (Row 0.1 0.8 25000 'f35a') + "`n")
+$partsF = Join-Path $dirF 'flight-aero-20260105-000000-001.parts.csv'
+$partsHeaderF = $partsHeader + ',parent_name,component_kind,component_index'
+$partsRowsF = @(
+    '0,0.000000,0.000000,-0.735000,f35a,0,0.000000,0.000000,0.000000,3.323000,10.722000,15.670000,0,0,0,1,42.700000,0.000000,0,, -1,0',
+    '0,0.000000,0.000000,-0.735000,FuselageCenter,0,0.000000,0.000000,-0.500000,1.850000,2.150000,3.900000,0,0,0,1,0.000000,0.000000,32,f35a,0,0',
+    '0,0.000000,0.000000,-0.735000,WingInnerR,0,-0.320000,1.860000,0.050000,0.240000,2.780000,4.400000,0,0,0,1,12.500000,0.000000,32,f35a,3,8',
+    '0,0.000000,0.000000,-0.735000,Nozzle,0,0.000000,0.000000,-6.950000,1.050000,1.050000,1.800000,0,0,0,1,0.000000,0.000000,32,f35a,6,18'
+)
+[IO.File]::WriteAllText($partsF, $partsHeaderF + "`n" + ($partsRowsF -join "`n") + "`n")
+$pngF = Join-Path $dirF 'aircraft_flow3d.png'
+$j = Wait-Snapshot "--file `"$csvF`" --telemetry-dir `"$noTel`" --view flow --cursor 0.1 --snapshot `"$pngF`" --timeout 10" (Join-Path $dirF 'aircraft_flow3d.json') $pngF
+if ($j.geometry.is_aircraft -ne $true -or $j.attitude.frame -ne 'aircraft-up-x') { throw "Aircraft display frame mismatch: is_aircraft=$($j.geometry.is_aircraft) frame=$($j.attitude.frame)" }
+if ($j.geometry.part_count -ne 4) { throw "Aircraft component geometry count mismatch: $($j.geometry.part_count)" }
+
+# 9. Large replay: streaming parse keeps at most MaxSamples+TrimBatch rows.
+$dirM = Join-Path $root 'memory'
+New-Item -ItemType Directory -Path $dirM | Out-Null
+$csvM = Join-Path $dirM 'flight-aero-20260106-000000-001.csv'
+$swM = New-Object IO.StreamWriter($csvM, $false, [Text.UTF8Encoding]::new($false))
+try {
+    $swM.WriteLine($header)
+    for ($i = 0; $i -lt 12000; $i++) {
+        $swM.WriteLine((Row (0.1 * $i) (0.2 + 0.00005 * $i) (1000 + $i) 'LargeReplay'))
+    }
+} finally { $swM.Dispose() }
+$pngM = Join-Path $dirM 'large.png'
+$j = Wait-Snapshot "--file `"$csvM`" --telemetry-dir `"$noTel`" --view parts --snapshot `"$pngM`" --timeout 20" (Join-Path $dirM 'large.json') $pngM
+if ($j.rows -gt 8200 -or $j.rows -lt 8000) { throw "Large replay was not trimmed to the bounded window: rows=$($j.rows)" }
+if ($j.skipped -ne 0 -or !(Near $j.latest.universe_s 1199.9)) { throw "Large replay tail mismatch: skipped=$($j.skipped) t=$($j.latest.universe_s)" }
+if ($j.memory.working_set_mb -ge 300) { throw "Large replay memory too high: $($j.memory.working_set_mb) MB" }
+Write-Output ("Large replay memory: rows={0} working_set={1:N1} MB managed={2:N1} MB" -f $j.rows, $j.memory.working_set_mb, $j.memory.managed_mb)
+
+# 10. Per-airframe-component / per-hull loads: parse, display mode and JSON export.
+$dirC = Join-Path $root 'components'
+New-Item -ItemType Directory -Path $dirC | Out-Null
+$csvC = Join-Path $dirC 'flight-aero-20260107-000000-001.csv'
+$partsC = Join-Path $dirC 'flight-aero-20260107-000000-001.parts.csv'
+$compC = 'FuselageCenter:1200:0:-800:0:0:-0.5:0.1|WingInnerR:4000:0:-1200:-0.32:1.86:0.05:1.2|Nozzle:0:0:-500:0:0:-6.95:0.02|VerticalTailL:0:-600:-100:0.5:-1.42:-5.735:0.2'
+$rowsC = @(
+    ((Row 0.0 0.7 20000 'f35a') + ',24000,150,0.5,' + $compC),
+    ((Row 0.1 0.8 25000 'f35a') + ',26000,160,0.45,' + $compC)
+)
+[IO.File]::WriteAllText($csvC, $header + ",raw_force_n,raw_torque_nm,applied_scale,aircraft_components`n" + ($rowsC -join "`n") + "`n")
+[IO.File]::WriteAllText($partsC, $partsHeaderF + "`n" + ($partsRowsF -join "`n") + "`n")
+$pngC = Join-Path $dirC 'components_flow.png'
+$j = Wait-Snapshot "--file `"$csvC`" --telemetry-dir `"$noTel`" --view flow --color comp --cursor 0.1 --snapshot `"$pngC`" --timeout 10" (Join-Path $dirC 'components_flow.json') $pngC
+if ($j.color_mode -ne 'component' -or $j.geometry.is_aircraft -ne $true -or $j.attitude.frame -ne 'aircraft-up-x') {
+    throw "Component loads mode/frame mismatch: color=$($j.color_mode) aircraft=$($j.geometry.is_aircraft) frame=$($j.attitude.frame)"
+}
+if (@($j.aircraft_components).Count -ne 4) { throw "Aircraft component load count mismatch: $(@($j.aircraft_components).Count)" }
+$wingC = @($j.aircraft_components | Where-Object { $_.name -eq 'WingInnerR' })[0]
+if ($null -eq $wingC -or !(Near $wingC.force_mag_n 4176.122) -or !(Near $wingC.force_n[0] 4000) -or !(Near $wingC.cl 1.2)) {
+    throw "WingInnerR component load mismatch: mag=$($wingC.force_mag_n)"
+}
+$wingP = @($j.aircraft_components | Where-Object { $_.name -eq 'WingInnerR' })[0]
+if (!(Near $wingP.point_m[0] -0.32) -or !(Near $wingP.point_m[2] 0.05)) { throw "WingInnerR component point mismatch" }
+
+Write-Output "AeroMonitor live rotation, incremental tail, malformed-row recovery, replay, flow 2D/3D geometry, thermal/structure layer, attitude/force vectors, per-part loads, per-component/hull loads, telemetry link, legacy compatibility, aircraft upright display and bounded-memory large replay passed. $root"

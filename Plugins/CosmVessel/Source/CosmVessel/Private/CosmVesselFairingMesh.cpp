@@ -428,11 +428,79 @@ namespace
 		}
 	}
 
+	// ------------------------------------------------------------------------
+	// Custom vertical fairing profile: lathe shell around the Z axis built from
+	// (height, radius) rings in metres.  Mesh coordinates are part-local cm
+	// relative to the ring bottom plane (layer uses identity scale).
+	// ------------------------------------------------------------------------
+	UStaticMesh* BuildProfileMesh(
+		const TArray<FCosmFairingProfileRing>& RingsIn, int32 PetalsIn, int32 SinglePetal)
+	{
+		if (RingsIn.Num() < 2) { return nullptr; }
+		TArray<FCosmFairingProfileRing> Rings = RingsIn;
+		Rings.Sort([](const FCosmFairingProfileRing& A, const FCosmFairingProfileRing& B)
+		{
+			return A.HeightM < B.HeightM;
+		});
+		const int32 Petals = CosmFairing::NormalizePetals(PetalsIn);
+		FFairingMeshBuilder B;
+		const float Step = TwoPi / static_cast<float>(Petals);
+		const float HalfGap = FMath::DegreesToRadians(0.9f);
+		const int32 FirstPetal = SinglePetal >= 0 ? FMath::Clamp(SinglePetal, 0, Petals - 1) : 0;
+		const int32 LastPetal = SinglePetal >= 0 ? FirstPetal : Petals - 1;
+		for (int32 P = FirstPetal; P <= LastPetal; ++P)
+		{
+			const float BaseA = Step * static_cast<float>(P);
+			const float A0 = BaseA + HalfGap;
+			const float A1 = BaseA + Step - HalfGap;
+			const int32 Segs = FMath::Clamp(FMath::RoundToInt(40.0f / Petals), 6, 24);
+			const float Span = A1 - A0;
+			for (int32 I = 1; I < Rings.Num(); ++I)
+			{
+				const double R0 = FMath::Max(Rings[I - 1].RadiusM, 0.0) * 100.0;
+				const double R1 = FMath::Max(Rings[I].RadiusM, 0.0) * 100.0;
+				const double Z0 = Rings[I - 1].HeightM * 100.0;
+				const double Z1 = Rings[I].HeightM * 100.0;
+				const double DrDz = (R1 - R0) / FMath::Max(Z1 - Z0, 0.01);
+				const double NormalLen = FMath::Sqrt(1.0 + DrDz * DrDz);
+				for (int32 S = 0; S < Segs; ++S)
+				{
+					const float FA = static_cast<float>(S) / Segs;
+					const float FB = static_cast<float>(S + 1) / Segs;
+					const float A = A0 + Span * FA;
+					const float C = A0 + Span * FB;
+					auto Pt = [&](float Ang, double Rad, double Z)
+					{
+						return FVector3f(static_cast<float>(Rad * FMath::Cos(Ang)),
+							static_cast<float>(Rad * FMath::Sin(Ang)), static_cast<float>(Z));
+					};
+					auto Nr = [&](float Ang)
+					{
+						return FVector3f(static_cast<float>(FMath::Cos(Ang) / NormalLen),
+							static_cast<float>(FMath::Sin(Ang) / NormalLen),
+							static_cast<float>(-DrDz / NormalLen));
+					};
+					const float V0 = static_cast<float>((Z0 - Rings[0].HeightM * 100.0) / 100.0);
+					const float V1 = static_cast<float>((Z1 - Rings[0].HeightM * 100.0) / 100.0);
+					// A zero-radius ring (closed profile) collapses to the axis
+					// point; degenerate corner quads produce one valid triangle.
+					B.Quad(
+						Pt(A, R0, Z0), Pt(C, R0, Z0), Pt(C, R1, Z1), Pt(A, R1, Z1),
+						Nr(A), Nr(C), Nr(C), Nr(A),
+						UV(FA, V0), UV(FB, V0), UV(FB, V1), UV(FA, V1));
+				}
+			}
+		}
+		return BuildTransientMesh(B, TEXT("FairingProfileShell"));
+	}
+
 	// Runtime mesh cache. Meshes are rooted, so raw pointers stay valid for
 	// the process lifetime and are shared by VAB preview, flight and debris.
 	UStaticMesh* GRingMesh = nullptr;
 	UStaticMesh* GFullMeshes[2][4] = { { nullptr, nullptr, nullptr, nullptr }, { nullptr, nullptr, nullptr, nullptr } };
 	UStaticMesh* GPetalMeshes[2][4] = { { nullptr, nullptr, nullptr, nullptr }, { nullptr, nullptr, nullptr, nullptr } };
+	TMap<FString, UStaticMesh*> GProfileMeshes;
+	UStaticMesh* GProfileMeshScratch = nullptr;
 
 	int32 RoleIndex(ECosmFairingPartRole Role)
 	{
@@ -547,6 +615,35 @@ namespace CosmVesselVisuals
 		return GPetalMeshes[R][P];
 	}
 
+	UStaticMesh* GetFairingProfileMesh(
+		const TArray<FCosmFairingProfileRing>& Rings, int32 Petals, int32 SinglePetal)
+	{
+		if (Rings.Num() < 2)
+		{
+			return nullptr;
+		}
+		const int32 NormPetals = CosmFairing::NormalizePetals(Petals);
+		FString Key = FString::Printf(TEXT("p%d"), NormPetals);
+		if (SinglePetal >= 0)
+		{
+			Key += FString::Printf(TEXT("s%d"), FMath::Clamp(SinglePetal, 0, NormPetals - 1));
+		}
+		for (const FCosmFairingProfileRing& R : Rings)
+		{
+			Key += FString::Printf(TEXT("|%.3f:%.3f"), R.HeightM, R.RadiusM);
+		}
+		if (UStaticMesh** Found = GProfileMeshes.Find(Key))
+		{
+			return *Found;
+		}
+		UStaticMesh* Mesh = BuildProfileMesh(Rings, NormPetals, SinglePetal);
+		if (Mesh)
+		{
+			GProfileMeshes.Add(Key, Mesh);
+		}
+		return Mesh;
+	}
+
 	UStaticMesh* GetPartBaseMesh(const UPartDefinition& Part, const FCosmFairingConfig* FairingConfig)
 	{
 		const int32 Petals = FairingConfig ? CosmFairing::NormalizePetals(FairingConfig->Petals) : 2;
@@ -632,6 +729,27 @@ namespace CosmVesselVisuals
 			OutLayers.Add(Band);
 		}
 
+		if (CosmFairing::HasCustomProfile(Config))
+		{
+			// Custom vertical profile: lofted shell above the ring, built from
+			// the mouse-edited (height, radius) ring list. Replaces the stacked
+			// kit / legacy shroud while it is active.
+			if (UStaticMesh* ProfileMesh = GetFairingProfileMesh(Config.Profile, Petals))
+			{
+				const FQuat RingRotation = Base.Transform.GetRotation();
+				FLayer Shell;
+				Shell.Mesh = ProfileMesh;
+				Shell.Transform = FTransform(
+					RingRotation,
+					Base.Transform.GetLocation() + RingRotation.RotateVector(FVector(0.0, 0.0, -RingHeightM * 50.0)),
+					FVector::OneVector);
+				Shell.Color = White;
+				Shell.Style = EStyle::Painted;
+				Shell.bBase = false;
+				OutLayers.Add(Shell);
+			}
+			return;
+		}
 		if (!CosmFairing::IsLegacyShroudActive(&Part, Config))
 		{
 			return;

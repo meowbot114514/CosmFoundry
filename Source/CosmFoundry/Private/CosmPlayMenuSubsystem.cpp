@@ -9,6 +9,7 @@
 #include "CosmSessionSubsystem.h"
 #include "CosmSurfaceRules.h"
 #include "CosmVesselActor.h"
+#include "CosmVabSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -102,6 +103,11 @@ void UCosmPlayMenuSubsystem::OpenTitle()
 
 void UCosmPlayMenuSubsystem::Pause()
 {
+	if (const auto* PC = Player.Get(); PC && PC->IsVabMode())
+	{
+		auto* Vab = PC->GetWorld()->GetSubsystem<UCosmVabSubsystem>();
+		if (Vab && Vab->CancelActiveEdit()) { return; }
+	}
 	OpenMenu(false);
 }
 

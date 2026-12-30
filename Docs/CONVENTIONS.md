@@ -104,6 +104,9 @@ chore(build): add reproducible build script
 
 ## 8. 测试规范
 
+- 每次跑测试前，先打开独立的 Aero Monitor 和 Flight Monitor 性能诊断窗口，确认均可见、处于实时跟随状态且连接到本次测试的 Saved 目录。测试期间保持两个窗口开启。连接失败时先恢复监控再启动测试。
+- 使用仓库测试脚本自动检查。手工测试先运行 `./Scripts/Test/StartTestMonitors.ps1`，给 UE 传入 `-CosmStream` 并保持气动记录开启。无飞行世界或无受控飞船时说明数据缺失原因，禁止使用旧回放冒充实时数据。详见[构建与测试](BUILD_AND_TEST.md)。
+- 做性能对照时，两组保持相同的实时监控、渲染配置、场景参数和采样时长。
 - 纯函数（Kepler、Lambert、时间、轨道根数、公式）优先写 Automation Test。
 - 状态机/世界交互优先写无渲染 smoke test 或控制台驱动测试。
 - 每个修复至少补一个可自动化的回归点；无法自动化时在 `Tests/ManualChecks.md` 记录手工步骤。

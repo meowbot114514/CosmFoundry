@@ -45,6 +45,39 @@ void ACosmObserverPawn::InitializeAt(
 	ReturnPawn = InReturnPawn;
 }
 
+bool ACosmObserverPawn::GetUniversePositionAt(double EpochSec, FVector& OutUniM) const
+{
+	const UWorld* World = GetWorld();
+	const UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	if (!Orbit || EpochSec < 0.0 || !AnchorBody.IsValid() || AnchorRadiusM <= 0.0)
+	{
+		return false;
+	}
+	FCosmBodyInfo Info;
+	if (!Orbit->GetBodyInfoAtTime(AnchorBody, EpochSec, Info))
+	{
+		return false;
+	}
+	FQuat BodyQuat = FQuat::Identity;
+	if (const ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(World, AnchorBody))
+	{
+		if (Planet->IsVisualRotationFrozen())
+		{
+			BodyQuat = Planet->GetFrozenVisualRotation();
+		}
+		else if (const UPlanetDefinition* Def = Planet->GetPlanetDefinition())
+		{
+			BodyQuat = ACosmPlanetActor::RotationAt(*Def, EpochSec);
+		}
+		else
+		{
+			BodyQuat = Planet->GetActorQuat();
+		}
+	}
+	OutUniM = Info.UniPosM + BodyQuat.RotateVector(AnchorDir * AnchorRadiusM);
+	return true;
+}
+
 void ACosmObserverPawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -75,7 +108,11 @@ void ACosmObserverPawn::Tick(float DeltaSeconds)
 	}
 
 	const FVector Local = AnchorDir * AnchorRadiusM;
-	const FVector UniM = Info.UniPosM + BodyQuat.RotateVector(Local);
+	FVector UniM;
+	if (!GetUniversePositionAt(Info.UniverseTimeSec, UniM))
+	{
+		UniM = Info.UniPosM + BodyQuat.RotateVector(Local);
+	}
 	SetActorLocation(Origin->ToWorldCm(UniM), false, nullptr, ETeleportType::TeleportPhysics);
 
 	// The camera stays fixed on the planet but the view is steerable: accumulate the

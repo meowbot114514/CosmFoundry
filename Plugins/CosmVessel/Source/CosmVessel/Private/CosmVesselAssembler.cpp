@@ -38,6 +38,7 @@ namespace
 			break;
 		case ECosmPartShape::Cube:
 		case ECosmPartShape::Wing:
+		case ECosmPartShape::Aircraft:
 			Path = TEXT("/Engine/BasicShapes/Cube.Cube");
 			break;
 		case ECosmPartShape::Sphere:
@@ -664,8 +665,8 @@ double CosmVesselAssembler::ComputeLowestPartBottomM(
 		}
 		// Contact uses the physics collision proxy, never the rendered mesh.
 		const double BottomM = Instance.RelTransform.GetLocation().Z / 100.0
-			- (Part->Physics.IsFrustum()
-				? Part->Physics.FrustumSupportM(Instance.RelTransform.GetRotation().UnrotateVector(-FVector::UpVector))
+			- (Part->Physics.IsHullShaped()
+				? Part->Physics.HullSupportM(Instance.RelTransform.GetRotation().UnrotateVector(-FVector::UpVector))
 				: Part->Physics.GetProxyExtentM().Z);
 		LowestZ = FMath::Min(LowestZ, BottomM);
 	}
@@ -979,7 +980,7 @@ void CosmVesselAssembler::BuildPartVisuals(
 		{
 			TArray<CosmVesselVisuals::FLayer> Layers;
 			CosmVesselVisuals::ComposePartLayers(
-				*Part, Instance.RelTransform, Layers, &Instance.Fairing);
+				*Part, Instance.RelTransform, Layers, &Instance.Fairing, &Instance.Customization);
 			if (Layers.IsEmpty() || !Layers[0].Mesh)
 			{
 				continue;
@@ -1022,7 +1023,7 @@ void CosmVesselAssembler::BuildPartVisuals(
 		const FLinearColor Tint = CosmVesselVisuals::ResolveBaseColor(*Part);
 		const CosmVesselVisuals::EStyle Style = CosmVesselVisuals::ResolveBaseStyle(*Part);
 		const FTransform VisualTransform =
-			CosmVesselVisuals::GetBaseTransform(*Part, Instance.RelTransform);
+			CosmVesselVisuals::GetCustomizedBaseTransform(*Part, Instance.RelTransform, &Instance.Customization);
 		UMaterialInterface* MaterialOverride = Part->Visual.Material.LoadSynchronous();
 
 		const auto Key = MakeTuple(Instance.Stage, Mesh,

@@ -174,6 +174,28 @@ UCosmMapLineComponent::UCosmMapLineComponent()
 	SetCastShadow(false);
 }
 
+int32 UCosmMapLineComponent::CommitBatch()
+{
+	const int32 Count = Pending.Num();
+	bool bChanged = Count != Lines.Num() || UniformThinColor.IsSet();
+	// Never compare padding bytes. An unchanged paused view keeps its scene proxy.
+	for (int32 I = 0; !bChanged && I < Count; ++I)
+	{
+		const FCosmMapLine& A = Pending[I];
+		const FCosmMapLine& B = Lines[I];
+		bChanged = A.Start != B.Start || A.End != B.End || A.PixelWidth != B.PixelWidth || A.Color != B.Color;
+	}
+	if (bChanged) { SetLines(MoveTemp(Pending)); }
+	if (Pending.Max() > FMath::Max(8192, Count * 4)) { Pending.Empty(); }
+	return Count;
+}
+
+void UCosmMapLineComponent::ReleaseBatch()
+{
+	Pending.Empty();
+	SetLines({});
+}
+
 void UCosmMapLineComponent::SetLines(TArray<FCosmMapLine>&& NewLines)
 {
 	UniformThinColor.Reset();
@@ -192,7 +214,7 @@ void UCosmMapLineComponent::UpdateLines(TArray<FCosmMapLine>&& NewLines)
 	{
 		return;
 	}
-	Lines = MoveTemp(NewLines);
+	Swap(Lines, NewLines);
 	LineBounds.Init();
 	for (const FCosmMapLine& Line : Lines)
 	{

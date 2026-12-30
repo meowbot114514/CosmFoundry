@@ -1,6 +1,6 @@
 """Offline verification of the exported fleet: no Blender, no UE process.
 
-    python Tools/PartStudio/validate_fleet.py           # 104 new models
+    python Tools/PartStudio/validate_fleet.py           # generated fleet + ORIGINAL 18
     python Tools/PartStudio/validate_fleet.py --ue      # + imported packages
 
 Checks the five declared artefacts per part, the GLB/FBX geometry contract, the
@@ -18,7 +18,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fleet_inventory import ART, CONTENT, collect, select  # noqa: E402
+from fleet_inventory import ART, CONTENT, ORIGINAL, catalog_sizes, collect, select  # noqa: E402
 
 C5 = {'engine_terrier', 'engine_kestrel', 'engine_vac_m', 'engine_vac_xl',
       'cfp-000014', 'cfp-000028'}
@@ -91,12 +91,27 @@ def main() -> int:
     parser.add_argument('ids', nargs='*')
     args = parser.parse_args()
     parts = collect()
-    ids = args.ids or select(parts, ['P1', 'P2', 'P3', 'P4'])
+    if args.ids:
+        ids = []
+        catalog_ids = catalog_sizes()
+        for name in args.ids:
+            if name in ORIGINAL or name in catalog_ids:
+                ids.append(name)
+            else:
+                ids.extend(select(parts, [name]))
+        ids = list(dict.fromkeys(ids))
+    else:
+        # Cover the original 18 hand-authored parts as well as the generated fleet,
+        # so envelope drift (e.g. legacy art) cannot hide behind the ORIGINAL skip.
+        ids = select(parts, ['P1', 'P2', 'P3', 'P4']) + sorted(ORIGINAL)
     total = 0
     for pid in ids:
-        spec = parts[pid]
         folder = ART / pid
         files = {ext: folder / (pid + ext) for ext in ('.blend', '.glb', '.png')}
+        if pid == 'f35a':
+            # The airflow master keeps the user's F35A.blend name; the reduced
+            # catalogue mesh scene lives in f35a_asset.blend (Windows is case-insensitive).
+            files['.blend'] = folder / 'f35a_asset.blend'
         files['fbx'] = folder / ('SM_' + pid + '.fbx')
         files['json'] = folder / 'mechanisms.json'
         for key, path in files.items():
@@ -107,11 +122,20 @@ def main() -> int:
         data = json.loads(files['json'].read_text(encoding='utf-8'))
         doc, meshes, triangles, materials = glb(files['.glb'])
         verts, _ = fbx(files['fbx'])
-        dims = tuple(float(v) for v in data['size_m'])
-        assert math.isclose(triangles, data['statistics']['triangles'], rel_tol=1e-9), pid
-        assert len(materials) == len(data['statistics']['slots']), (pid, materials)
-        assert data['statistics']['slots'][0] == 'MB.AlLithium2195', pid
-        assert 5 <= len(materials) <= 8 and triangles <= 40000, (pid, len(materials))
+        is_original = pid in ORIGINAL
+        if 'size_m' in data:
+            dims = tuple(float(v) for v in data['size_m'])
+        else:
+            # The 18 original parts predate the size_m field; use the catalog
+            # envelope so their legacy art cannot silently drift from physics.
+            assert is_original, (pid, 'missing size_m')
+            dims = tuple(float(v) for v in catalog_sizes()[pid])
+        if 'triangles' in data.get('statistics', {}):
+            assert math.isclose(triangles, data['statistics']['triangles'], rel_tol=1e-9), pid
+        if not is_original:
+            assert len(materials) == len(data['statistics']['slots']), (pid, materials)
+            assert data['statistics']['slots'][0] == 'MB.AlLithium2195', pid
+            assert 5 <= len(materials) <= 8 and triangles <= 40000, (pid, len(materials))
         # Blender (x, y, z) -> glTF (x, z, -y): all three extents must match the
         # catalogue envelope in the FBX's unit frame.
         lo = [min(p[i] for _, pts in meshes for p in pts) for i in range(3)]
@@ -125,24 +149,28 @@ def main() -> int:
             # Authored detail stays inside the catalogue envelope but fills it
             # (>=96%); the FBX is the same geometry divided by that envelope.
             assert 0.96 * want <= extent <= want + 1e-3, (pid, axis, extent, want)
-            assert abs(a + b) < 1e-3, (pid, 'not centred', axis)
+            # Original art predates the 1 mm centring rule (decoupler_m is 4 mm off).
+            centre_tol = 0.01 if is_original else 1e-3
+            assert abs(a + b) < centre_tol, (pid, 'not centred', axis, a + b)
             assert abs(unit[1][order[axis]] - unit[0][order[axis]] - extent / want) < 1e-3, (pid, axis, 'fbx')
-        if pid in C5:
-            names = sorted(name for name, _ in meshes)
-            assert names == [pid + '_extension', pid + '_head'], (pid, names)
-            assert data['geometry']['extension_node_prefix'] == 'Extension '
-        else:
-            assert len(doc['meshes']) == 1, (pid, len(doc['meshes']))
-        if pid == 'engine_mainsail':
-            # The top 0.9 m must pass through the boattail's 0.92 m bore.
-            wide = [p for _, pts in meshes for p in pts if p[1] >= .9]
-            assert wide and max(math.hypot(p[0], p[2]) for p in wide) <= .82, pid
-        if data.get('status') == 'reserved':
-            assert pid not in {p.stem[3:] for p in (CONTENT).glob('SM_*.uasset')}, pid
+        if not is_original:
+            if pid in C5:
+                names = sorted(name for name, _ in meshes)
+                assert names == [pid + '_extension', pid + '_head'], (pid, names)
+                assert data['geometry']['extension_node_prefix'] == 'Extension '
+            else:
+                assert len(doc['meshes']) == 1, (pid, len(doc['meshes']))
+            if pid == 'engine_mainsail':
+                # The top 0.9 m must pass through the boattail's 0.92 m bore.
+                wide = [p for _, pts in meshes for p in pts if p[1] >= .9]
+                assert wide and max(math.hypot(p[0], p[2]) for p in wide) <= .82, pid
+            if data.get('status') == 'reserved':
+                assert pid not in {p.stem[3:] for p in (CONTENT).glob('SM_*.uasset')}, pid
         total += triangles
     if args.ue:
         for pid in ids:
-            if parts[pid]['status'] not in ('active', 'auxiliary'):
+            status = parts[pid]['status'] if pid in parts else 'original'
+            if status not in ('active', 'auxiliary'):
                 continue
             asset = CONTENT / ('SM_' + pid + '.uasset')
             assert asset.is_file() and asset.read_bytes()[:4] == b'\xc1\x83\x2a\x9e', pid

@@ -16,13 +16,13 @@
 
 ## 交付结果（2026-12-28）
 
-机库原有的 94 个 ID 中，18 个 CF25R 独立网格与 9 个程序化整流罩保留；其余 67 个现役件与 37 个预留件全部补齐，共 104 个目录模型、1,671,316 三角面。目录外演示构型另有 9 件（测绘机 8 个部件与货箱）投入使用，合计 **113 个新模型、1,713,876 三角面**，`Art/CF25R` 共 132 个部件目录。每件包含可编辑 `.blend`、米制 `.glb`、按目录尺寸归一化的 `SM_*.fbx`、960×960 预览与 `mechanisms.json`。现役 67 件与 9 件演示件已导入 `/Game/CF25`（94 个 `SM_*`）；37 个预留件只留在 `Art/`，不进入目录、配方或包。
+机库原有的 94 个 ID 中，18 个 CF25R 独立网格与 9 个程序化整流罩保留；其余 67 个现役件与 37 个预留件全部补齐，共 104 个目录模型、1,671,316 三角面。2026-12-29 追加单件飞行器 `f35a`（F-35A Lightning II，39,384 三角面、7 个 `MB.*` 槽、`f35a_asset.blend` 与 `SM_f35a.fbx`，由 `build_f35a_airflow.py` + `build_f35a.py` 生成），目录模型共 **105 个、1,710,700 三角面**。目录外演示构型另有 9 件（测绘机 8 个部件与货箱）投入使用，合计 **114 个新模型、1,753,260 三角面**，`Art/CF25R` 共 133 个部件目录。每件包含可编辑 `.blend`、米制 `.glb`、按目录尺寸归一化的 `SM_*.fbx`、960×960 预览与 `mechanisms.json`。现役 68 件与 9 件演示件已导入 `/Game/CF25`（95 个 `SM_*`）；37 个预留件只留在 `Art/`，不进入目录、配方或包。`f35a` 的模型改造、气动/推进标定与测试见 [F-35A 接入与标定](../Verification/F35A_AIRCRAFT_2026-12-29.md)；其基地跑道与轮式横向起飞见 [跑道与横向起飞](../Verification/RUNWAY_TAKEOFF_2026-12-29.md)（起落架为目录物理字段 + 程序化视觉，不改变 39,384 三角面的收轮网格）。
 
 | 批次 | 件数 | 内容 |
 |---|---:|---|
 | P1 | 3 | Mainsail、OX-1 太阳翼、M 型对接口 |
 | P2 | 24 | 其余动力、指令舱、探针、贮箱、供电与通信 |
-| P3 | 40 | 分离、载荷、结构、热防护、回收、科研、梯子与地面接口 |
+| P3 | 41 | 分离、载荷、结构、热防护、回收、科研、梯子与地面接口；单件飞行器 `f35a` |
 | P4 | 37 | X3 剩余机构、X5/X6 系列与三种新原型发动机 |
 | 演示 | 9 | 测绘机机身/座舱/四片翼面/两台涡扇与货箱 |
 
@@ -36,12 +36,12 @@
 
 | 检查 | 结果 |
 |---|---|
-| 离线导出校验 `python Tools/PartStudio/validate_fleet.py --ue` | **PASS**：104 个目录模型＋9 件演示件、包络、材质首槽、C5 双节点、Mainsail 上部净空、预留件未入库、94 个 UE 包已绑定 |
-| Blender 逐模块几何自检 | 19/19 动力、29/29 舱体、20/20 设备、36/36 结构回收 |
-| UE 导入 `import_fleet.py` | **76 网格**（67 目录件＋9 演示件），槽位与材质映射一致，包内 0 error |
-| 编辑器构建 | Succeeded（2026-12-28 02:00） |
-| `Part+Vab+Assembly+AeroLab+Vessel` | **88/88**：85 件独立网格逐一绑定、9 件整流罩保持程序化、关闭开关可回退 |
-| 玩法 `AssemblyLaunch`、`VabBraceRoundTrip`、`VabLaunchPartsReservation`、`CF25RPathfinder`、`D01DockCraft`、`SurveyCruiseHold` | **6/6** |
+| 离线导出校验 `python Tools/PartStudio/validate_fleet.py --ue` | **PASS**：105 个目录模型＋9 件演示件、包络、材质首槽、C5 双节点、Mainsail 上部净空、预留件未入库、95 个 UE 包已绑定 |
+| Blender 逐模块几何自检 | 19/19 动力、29/29 舱体、20/20 设备、36/36 结构回收；F-35A 气流自检 14/14 新件封闭流形、18/18 进气流线、96/96 外涵、161/161 加力（`Art/CF25R/f35a/airflow_report.json`） |
+| UE 导入 `import_fleet.py` | **77 网格**（68 目录件＋9 演示件），槽位与材质映射一致，包内 0 error |
+| 编辑器构建 | Succeeded（2026-12-29，见 F-35A 文档执行记录） |
+| `Part+Vab+Assembly+AeroLab+Vessel` | **88/88**：85 件独立网格逐一绑定、9 件整流罩保持程序化、关闭开关可回退；`CosmFoundry.Part.CF25R` 更新为 86 authored + 9 procedural（2026-12-29） |
+| 玩法 `AssemblyLaunch`、`VabBraceRoundTrip`、`VabLaunchPartsReservation`、`CF25RPathfinder`、`D01DockCraft`、`SurveyCruiseHold` | **6/6**（2026-12-28）；新增 `F35ALaunch` 见 F-35A 文档 |
 
 未执行：实机目视（nullrhi）、Rendered 全量与成品包、机构动画（着陆腿收拢、栅格舵偏转、整流罩开合）、远景 LOD 与万件性能复测。
 

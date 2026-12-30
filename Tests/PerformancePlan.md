@@ -1,6 +1,6 @@
 # CosmFoundry 性能测试计划
 
-> 状态：11 个场景/25 个运行点已通过；同机基线 + 回归比较器已可用；CI `Performance Smoke` run `48301322485` 通过。
+> 首批 11 个场景、25 个运行点的验收记录见第 4 节。本轮新增 10 个真实渲染场景，见[专项测试与减面验证](../Docs/Performance/SPECIAL_SCENARIOS.md)。每次开测前须通过双监控窗口检查。
 > 交接文档：[HANDOFF.md](../Docs/Performance/HANDOFF.md)
 > 设计说明：[SYSTEM_DESIGN.md](../Docs/Performance/SYSTEM_DESIGN.md)
 > 代码审查：[CODE_AUDIT.md](../Docs/Performance/CODE_AUDIT.md)
@@ -20,6 +20,7 @@
 
 # 场景 runner
 .\Scripts\Test\RunPerformanceTests.ps1 -Scenario PERF-000
+.\Scripts\Test\RunPerformanceTests.ps1 -Scenario special -Iterations 1
 .\Scripts\Test\RunPerformanceTests.ps1 -Scenario all -Iterations 3
 
 # 基线 / 回归比较
@@ -64,8 +65,18 @@ Saved/TestReports/Performance/<ScenarioId>/<RunId>/
 | PERF-010 | ColonyBuildingScale | P1 | 已实现（smoke） | 雷达殖民地 demo 后测量 build tick/建筑数 |
 | PERF-011 | LongSessionSoak | P1 | 已实现（smoke） | 60 秒世界 soak；跨世界长会话仍待扩展 |
 | PERF-014 | BackgroundSwarmNoSolve | P1 | 已实现（RB-P02，2026-12-24） | 10k 后台星群记录下真实手动 `AVessel` 无新增求解接触/约束行/求解迭代/活跃体；`manual_integration_ms` p95 ≤ 基线 +5%；导出 `PERF-014A/014` CSV/Summary，见 [T4 验证](../Docs/Verification/T4_RIGID_BODY_PERF_ROLLBACK_2026-12-24.md) |
-| PERF-012 | ResourceNetworkStress | P2 | 不做 | 等资源系统 |
-| PERF-013 | ColonyAgentStress | P2 | 不做 | 等 Agent/居民模拟 |
+| PERF-012 | SurfaceIdle | P0 | 已实现 | 主星静置，检查 PQS 和飞行休眠 |
+| PERF-013 | ForestFlyover | P0 | 已实现 | 按当前种子找林地，以 140 m/s 在离地 70 m 处掠过 |
+| PERF-014-entry | EntrySweep | P0 | 已实现 | 从 400 km 脚本回放到地面，命令行选择 PERF-014 |
+| PERF-015 | Launch500 | P0 | 已实现 | 500 部件火箭点火、解锁和起飞 |
+| PERF-016 | Stage500 | P0 | 已实现 | 500 部件飞行器分级并跟踪瞬时开销 |
+| PERF-017 | SwarmMap | P0 | 已实现 | 10,000 颗卫星，全轨道显示并旋转地图 |
+| PERF-018 | NodeScrub | P0 | 已实现 | 三段机动计划，连续调整首节点时间 |
+| PERF-019 | Hangar10000 | P0 | 已实现 | 机库生成 10,000 个相连部件并反复选中 |
+| PERF-020 | ShellZoom | P0 | 已实现 | 地图缩放往返，可固定原始网格对照 |
+| PERF-021 | ViewCycle | P0 | 已实现 | 飞行、地图与机库循环，检查返回后的对象与内存 |
+
+原先预留的资源网络和居民模拟尚无运行场景，后续分配独立编号。刚体星群基准保留 `PERF-014A` 和 `PERF-014`。再入测试使用 `PERF-014.json` 中的 `entry` 变体，基线和报告按 `PERF-014-entry` 识别。
 
 ## 3. 每个场景的最低要求
 

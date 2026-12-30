@@ -271,6 +271,8 @@ function Start-Game {
         return
     }
 
+    & (Join-Path $PSScriptRoot "StartTestMonitors.ps1") -SavedDir (Join-Path (Split-Path $project -Parent) "Saved")
+    $gameArgs += "-CosmStream"
     $process = Start-Process -FilePath $editor -ArgumentList $gameArgs `
         -WorkingDirectory (Split-Path $project -Parent) -PassThru
     Write-Host "Started UnrealEditor PID $($process.Id)" -ForegroundColor Green

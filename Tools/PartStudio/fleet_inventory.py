@@ -78,6 +78,11 @@ def collect(include_extra=True):
         for pid, size in EXTRAS.items():
             index[pid] = dict(part_id=pid, status='auxiliary', size_m=size, part_type='AUX',
                               generator='auxiliary', batch='aux')
+    if 'f35a' in index:
+        # Single-piece F-35A aircraft: built by build_f35a_airflow.py + build_f35a.py,
+        # validated by its own airflow self-check and the shared artefact contract.
+        index['f35a']['generator'] = 'aircraft'
+        index['f35a']['batch'] = 'P3'
     return index
 
 

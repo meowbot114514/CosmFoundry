@@ -1,36 +1,34 @@
 // Procedural PBR detail for M_Cosm_Terrain_Blend.
-// Inputs are assembled by the planet meshes: Tint = vertex colour (biome/relief
-// tint), Planar/HeightMask = body-fixed position in metres (offset by whole
-// 256 m periods per PQS chunk), Relief = (slope, altitude above sea).
-// The shader is deliberately function-free so it can live in a UE Custom node.
+// UV0 and UV3.x hold the unit radius. UV1 and UV2.x are body metres
+// modulo a common 4096 m chunk offset. UV2.y is water/regolith, UV3.y slope.
 float3 p = float3(Planar.xy, HeightMask.x);
-float water = saturate(HeightMask.y);
+float water = smoothstep(.32,.68,HeightMask.y);
 float moon = saturate(-HeightMask.y);
 float earth = 1.0 - max(water, moon);
+float slope = Relief.y;
 float3 base = Tint.rgb;
+float ice = smoothstep(.23,.59,min(base.r,min(base.g,base.b)));
+float liquid = water*(1-ice);
+float canopy = earth*smoothstep(.006,.075,base.g-base.r);
+float shelf = smoothstep(.038,.19,base.g);
+float3 sea = lerp(float3(.004,.021,.052),float3(.035,.19,.195),shelf);
+base = lerp(base, lerp(sea,base,.28), liquid);
+base *= 1-.29*cover;
+float roughBase = lerp(lerp(.79,.88,canopy),.17,liquid);
+roughBase = lerp(roughBase,.48,ice);
 float footprint = max(length(ddx(p)), length(ddy(p)));
-// Coarse shells interpolate UV1..3 over hundreds of km: reject non-finite or
-// huge footprints before smoothstep so the fade never becomes NaN.
-if (!(footprint < 10.0))
-{
-    return float4(base, 0.8);
-}
-float fade = 1.0 - smoothstep(2.5, 10.0, footprint);
-if (fade <= 0.0)
-{
-    return float4(base, 0.8);
-}
-
-// Four periodic 3D value-noise octaves. All lattice periods divide 256 m, so
-// subtracting a whole 256 m multiple per chunk never changes the pattern.
+if (!(footprint < 36.0)) { return float4(base,roughBase); }
+float fade = 1.0-smoothstep(8,36,footprint);
 float field = 0.0;
 float vein = 0.0;
 float grit = 0.0;
 float dust = 0.0;
-for (int oct = 0; oct < 4; ++oct)
+[loop] for (int oct = 0; oct < 4; ++oct)
 {
-    float scale = oct == 0 ? 32.0 : (oct == 1 ? 8.0 : (oct == 2 ? 2.0 : 0.25));
-    int mask = oct == 0 ? 7 : (oct == 1 ? 31 : (oct == 2 ? 127 : 255));
+    float scale = oct==0 ? 64 : (oct==1 ? 16 : (oct==2 ? 4 : 1));
+    // Finer octaves have zero contribution beyond this projected size.
+    if (footprint >= .95 * scale) break;
+    int mask = (int)(4096/scale)-1;
     float3 coord = p / scale;
     int3 ci = int3(floor(coord));
     float3 ct = frac(coord);
@@ -54,17 +52,17 @@ for (int oct = 0; oct < 4; ++oct)
             }
         }
     }
-    float n = acc * 2.0 - 1.0;
+    float n = (acc * 2.0 - 1.0)*(1-smoothstep(.28,.95,footprint/scale));
     if (oct == 0) { field = n; }
     else if (oct == 1) { vein = n; }
     else if (oct == 2) { grit = n; }
     else { dust = n; }
 }
 
-float cliffs = smoothstep(0.008, 0.14, Relief.x + 0.009 * vein);
-float wet = earth * (1.0 - smoothstep(1.0, 20.0, Relief.y + 2.8 * field + vein));
-float sand = earth * (1.0 - smoothstep(50.0, 300.0, Relief.y)) * (1.0 - cliffs);
-float snow = earth * smoothstep(5400.0, 6550.0, Relief.y);
+float cliffs = smoothstep(.008,.14,slope+.009*vein);
+float wet = saturate(4*water*(1-water));
+float sand = earth*(1-cliffs)*(1-canopy);
+float snow = ice;
 float strataLine = pow(saturate(1.0 - abs(vein + 0.44 * field + 0.18 * grit)), 8.0);
 float detail = 0.145 * field + 0.155 * vein + 0.14 * grit + 0.11 * dust;
 
@@ -80,6 +78,6 @@ colour = lerp(colour, base * (1.0 + 0.035 * vein), water);
 
 float rough = lerp(0.86 - 0.18 * cliffs + 0.055 * grit, 0.93 + 0.04 * grit, moon);
 rough = lerp(rough, 0.39, wet);
-rough = lerp(rough, 0.27, water);
+rough = lerp(rough, .145+.055*vein, liquid);
 rough *= lerp(1.0, 0.90, snow);
-return float4(lerp(base, max(colour, 0.0), fade), lerp(0.8, rough, fade));
+return float4(lerp(base, max(colour, 0.0), fade), lerp(roughBase, rough, fade));

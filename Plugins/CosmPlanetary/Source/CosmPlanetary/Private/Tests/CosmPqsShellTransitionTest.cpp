@@ -4,6 +4,7 @@
 
 #include "CosmPlanetTypes.h"
 #include "CosmPlanetVisual.h"
+#include "CosmPlanetShellComponent.h"
 #include "CosmNoise.h"
 #include "Materials/MaterialInterface.h"
 
@@ -243,6 +244,35 @@ bool FCosmLunarMorphologyTest::RunTest(const FString& Parameters)
 		MareSamples > Samples / 20 && MareSamples < Samples * 3 / 5);
 	TestTrue(TEXT("Lunar field contains elevated highland terrain"),
 		HighlandSamples > Samples / 20);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmShellReliefOffsetTest, "CosmFoundry.Planetary.ShellReliefPreserved",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmShellReliefOffsetTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const double FoundryOffset = UCosmPlanetShellComponent::ComputeShellOffsetMeters(1200.0, true, 1500.0);
+	TestTrue(TEXT("Foundry ocean stays just above the atmosphere datum"),
+		FMath::IsNearlyEqual(FoundryOffset, -1150.0, 1.0e-9));
+	const double FoundryOcean = 1200.0 + FoundryOffset;
+	const double FoundryPeak = 8000.0 + FoundryOffset;
+	TestTrue(TEXT("Ocean sits at datum + 50 m"), FMath::IsNearlyEqual(FoundryOcean, 50.0, 1.0e-9));
+	TestTrue(TEXT("Uniform offset preserves the full mountain relief"),
+		FMath::IsNearlyEqual(FoundryPeak - FoundryOcean, 6800.0, 1.0e-9));
+
+	// Coarse atmosphere shell: sea-level world must not clamp lowlands flat.
+	const double CoarseOffset = UCosmPlanetShellComponent::ComputeShellOffsetMeters(0.0, true, 30000.0);
+	TestTrue(TEXT("Coarse atmosphere shell rises to the datum instead of flattening"),
+		FMath::IsNearlyEqual(CoarseOffset, 50.0, 1.0e-9));
+	TestTrue(TEXT("Coarse height spread survives the offset"),
+		FMath::IsNearlyEqual((3000.0 + CoarseOffset) - (0.0 + CoarseOffset), 3000.0, 1.0e-9));
+
+	// Airless bodies have no atmosphere datum to avoid; keep the uniform inset.
+	const double AirlessOffset = UCosmPlanetShellComponent::ComputeShellOffsetMeters(-3000.0, false, 30000.0);
+	TestTrue(TEXT("Airless coarse shell keeps its uniform inset"),
+		FMath::IsNearlyEqual(AirlessOffset, -30000.0, 1.0e-9));
 	return true;
 }
 

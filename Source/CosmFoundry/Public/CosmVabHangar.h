@@ -44,6 +44,20 @@ public:
 	/** Ray from body centre onto the pad deck, in metres, independent of mesh LOD. */
 	bool PadRadiusAt(FCosmBodyHandle Body, const FQuat& BodyRotation, const FVector& RadialUnit, double& OutRadiusM, FVector* OutNormal = nullptr) const;
 
+	/** Ray from body centre onto the horizontal runway deck, in metres. */
+	bool RunwayRadiusAt(FCosmBodyHandle Body, const FQuat& BodyRotation, const FVector& RadialUnit, double& OutRadiusM, FVector* OutNormal = nullptr) const;
+
+	/**
+	 * Runway geometry in hangar-local metres: a 900 m paved strip starting at
+	 * the apron edge and running along +X away from the open hangar front.
+	 * The aircraft spawn point sits RunwaySpawnXM past the hangar origin.
+	 */
+	static constexpr double RunwayStartXM = 330.0;
+	static constexpr double RunwayEndXM = 1230.0;
+	static constexpr double RunwayHalfWidthM = 22.5;
+	static constexpr double RunwayTopZM = 0.50;
+	static constexpr double RunwaySpawnXM = 375.0;
+
 	/** 0 = closed, 1 = open. */
 	void SetDoorOpen(float Alpha);
 	/** 0 = raised, 1 = lowered by one meter. */
@@ -56,6 +70,10 @@ public:
 	/** Pad outside the open front, local +X. */
 	void GetLaunchPadWorld(
 		FVector& OutLoc, FVector& OutUp, FVector& OutForward) const;
+
+	/** Runway spawn point outside the open front, local +X heading. */
+	void GetRunwayWorld(
+		FVector& OutLoc, FVector& OutUp, FVector& OutHeading) const;
 
 	/** Scale all interior/exterior bay lights (1 = authored base). */
 	void SetInteriorLightScale(float Scale);

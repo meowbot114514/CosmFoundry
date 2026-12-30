@@ -1,7 +1,6 @@
 #include "CosmSurfaceFlyer.h"
 
 #include "Camera/CameraComponent.h"
-#include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -46,12 +45,6 @@ ACosmSurfaceFlyer::ACosmSurfaceFlyer()
 	Camera->SetRelativeRotation(FRotator(-10.0, 0.0, 0.0));
 	Camera->SetFieldOfView(70.0f);
 
-	UPointLightComponent* FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("AircraftFillLight"));
-	FillLight->SetupAttachment(Camera);
-	FillLight->SetIntensity(1000000.0f);
-	FillLight->SetAttenuationRadius(12000.0f);
-	FillLight->SetCastShadows(false);
-	FillLight->SetLightColor(FLinearColor(1.0f, 0.96f, 0.90f));
 }
 
 void ACosmSurfaceFlyer::BeginPlay()

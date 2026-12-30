@@ -10,9 +10,11 @@
  *  - Universe coordinates ("Uni") are in METERS, double precision, in an inertial
  *    frame fixed to the star-system barycenter. UE5 FVector is double, so we use
  *    FVector directly, but always name uni-space variables clearly (e.g. FocusUniM).
- *  - UE world coordinates are CENTIMETERS, float-safe only within ~20km of the
- *    world origin. UCosmOriginSubsystem owns the mapping between the two spaces
- *    and rebases the UE world origin when the focus actor drifts too far.
+ *  - UE world coordinates are CENTIMETERS in double (UE5 large world coordinates:
+ *    FVector/FTransform are double). Float32 remains for GPU vertex data, which
+ *    must stay relative to a local origin (PQS chunk centre, primitive origin).
+ *    UCosmOriginSubsystem owns the mapping between the two spaces and rebases
+ *    the UE world origin when the focus actor drifts too far.
  *
  * Domain plugins share these reference frames. The game module binds domain
  * state to the actors and input in a particular world.

@@ -138,8 +138,8 @@ namespace CosmVesselVisuals
 
 	UStaticMesh* LoadShapeMesh(ECosmPartShape Shape)
 	{
-		static TWeakObjectPtr<UStaticMesh> Cache[5];
-		const int32 Slot = FMath::Clamp(static_cast<int32>(Shape), 0, 4);
+		static TWeakObjectPtr<UStaticMesh> Cache[6];
+		const int32 Slot = FMath::Clamp(static_cast<int32>(Shape), 0, 5);
 		if (UStaticMesh* Cached = Cache[Slot].Get())
 		{
 			return Cached;
@@ -152,6 +152,7 @@ namespace CosmVesselVisuals
 			break;
 		case ECosmPartShape::Cube:
 		case ECosmPartShape::Wing:
+		case ECosmPartShape::Aircraft:
 			Path = TEXT("/Engine/BasicShapes/Cube.Cube");
 			break;
 		case ECosmPartShape::Sphere:
@@ -304,11 +305,31 @@ namespace CosmVesselVisuals
 		return Out;
 	}
 
+	FTransform GetCustomizedBaseTransform(
+		const UPartDefinition& Part, const FTransform& InstanceTransform,
+		const FCosmPartCustomization* Customization)
+	{
+		FTransform Out = GetBaseTransform(Part, InstanceTransform);
+		if (!Customization || !Part.bLandingLeg || Customization->LegDeployAngleDeg <= 0.01)
+		{
+			return Out;
+		}
+		// Swing the whole leg (and its foot layer) around the top pivot (+Z half height).
+		const double AngleDeg = FMath::Clamp(Customization->LegDeployAngleDeg, 0.0, 75.0);
+		const FQuat Rot = Out.GetRotation();
+		const FVector PivotCm(0.0, 0.0, Part.Physics.SizeM.Z * 50.0);
+		const FQuat Swing(FVector(0.0, 1.0, 0.0), FMath::DegreesToRadians(AngleDeg));
+		const FQuat NewRot = Rot * Swing;
+		const FVector NewLoc = Out.GetLocation() + Rot.RotateVector(PivotCm) - NewRot.RotateVector(PivotCm);
+		return FTransform(NewRot, NewLoc, Out.GetScale3D());
+	}
+
 	void ComposePartLayers(
 		const UPartDefinition& Part,
 		const FTransform& InstanceTransform,
 		TArray<FLayer>& OutLayers,
-		const FCosmFairingConfig* FairingConfig)
+		const FCosmFairingConfig* FairingConfig,
+		const FCosmPartCustomization* Customization)
 	{
 		OutLayers.Reset();
 		if (CosmFairing::IsFairingPart(&Part))
@@ -331,18 +352,49 @@ namespace CosmVesselVisuals
 
 		FLayer Base;
 		Base.Mesh = Mesh;
-		Base.Transform = GetBaseTransform(Part, InstanceTransform);
+		Base.Transform = GetCustomizedBaseTransform(Part, InstanceTransform, Customization);
 		Base.Color = ResolveBaseColor(Part);
 		Base.Style = ResolveBaseStyle(Part);
 		Base.bBase = true;
 		OutLayers.Add(Base);
+
+		// Engine closure shroud: procedural boattail collar around the top of the
+		// engine, connecting visually to the part mounted above it.
+		if (Customization && Customization->bClosureShroud && Part.HasEngine())
+		{
+			const double RadiusM = Part.Physics.SizeM.X * 0.5;
+			const double LengthM = Customization->ClosureShroudLengthM > 0.05
+				? FMath::Min(Customization->ClosureShroudLengthM, Part.Physics.SizeM.Z)
+				: FMath::Min(0.65, FMath::Max(0.20, Part.Physics.SizeM.Z * 0.32));
+			if (RadiusM > 0.05 && LengthM > 0.05)
+			{
+				TArray<FCosmFairingProfileRing> Rings;
+				FCosmFairingProfileRing Low; Low.HeightM = 0.0; Low.RadiusM = RadiusM * 0.74;
+				FCosmFairingProfileRing Mid; Mid.HeightM = LengthM * 0.55; Mid.RadiusM = RadiusM * 0.93;
+				FCosmFairingProfileRing Top; Top.HeightM = LengthM; Top.RadiusM = RadiusM * 1.07;
+				Rings.Add(Low); Rings.Add(Mid); Rings.Add(Top);
+				if (UStaticMesh* ShroudMesh = GetFairingProfileMesh(Rings, 4))
+				{
+					const FQuat Rot = Base.Transform.GetRotation();
+					const FVector BaseLoc = Base.Transform.GetLocation()
+						+ Rot.RotateVector(FVector(0.0, 0.0, (Part.Physics.SizeM.Z * 0.5 - LengthM) * 100.0));
+					FLayer Shroud;
+					Shroud.Mesh = ShroudMesh;
+					Shroud.Transform = FTransform(Rot, BaseLoc, FVector::OneVector);
+					Shroud.Color = GetArtColorToken(TEXT("Metal.Gunmetal"), FLinearColor(0.32f, 0.35f, 0.39f, 1.0f));
+					Shroud.Style = EStyle::Metal;
+					Shroud.bBase = false;
+					OutLayers.Add(Shroud);
+				}
+			}
+		}
 
 		if (!Part.Visual.Mesh.IsNull())
 		{
 			return;
 		}
 
-		const FQuat Rotation = InstanceTransform.GetRotation();
+		const FQuat Rotation = Base.Transform.GetRotation();
 		const FVector Origin = Base.Transform.GetLocation();
 		const FVector Size = PositiveSize(Part.GetVisualScaleM());
 		const FLinearColor BaseColor = Base.Color;

@@ -25,6 +25,8 @@ struct FCosmChaosShapeInfo
 	FTransform LocalTransform = FTransform::Identity;
 	FVector ExtentCm = FVector(1.0, 1.0, 1.0);
 	double VolumeLiters = 0.;
+	/** Share of the owning part's mass carried by this shape (1 for single-shape parts). */
+	double MassShare = 1.0;
 	int32 PartIndex = INDEX_NONE;
 };
 

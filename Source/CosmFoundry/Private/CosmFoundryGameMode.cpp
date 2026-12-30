@@ -42,6 +42,7 @@
 #include "CosmKepler.h"
 #include "CosmFlightSurface.h"
 #include "CosmNoise.h"
+#include "CosmObserverPawn.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOrbitalTypes.h"
@@ -220,6 +221,69 @@ void ACosmFoundryGameMode::BeginPlay()
 		return;
 	}
 #endif
+	// Authoritative focus universe position for origin anchor selection/rebasing.
+	// At high warp the vessel actor transform still holds the previous frame's
+	// pose, so the origin would recenter a stale point and leave the current
+	// frame's displacement as a huge world coordinate. Rails vessels are solved
+	// exactly at the requested epoch; manual/Chaos vessels extrapolate their
+	// body-relative state over the short frame gap.
+	if (UWorld* SetupWorld = GetWorld())
+	{
+		if (UCosmOriginSubsystem* Origin = SetupWorld->GetSubsystem<UCosmOriginSubsystem>())
+		{
+			Origin->SetFocusUniverseProvider([](const AActor* Focus, double EpochSec, FVector& OutUniM)
+			{
+				if (const ACosmObserverPawn* Observer = Cast<ACosmObserverPawn>(Focus))
+				{
+					return Observer->GetUniversePositionAt(EpochSec, OutUniM);
+				}
+				const AVessel* Vessel = Cast<AVessel>(Focus);
+				const UWorld* World = Vessel ? Vessel->GetWorld() : nullptr;
+				const UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+				if (!Vessel || !Orbit || EpochSec < 0.0)
+				{
+					return false;
+				}
+				const AVessel* StateVessel = Vessel->GetDockHost() ? Vessel->GetDockHost() : Vessel;
+				if (StateVessel->IsOnRails())
+				{
+					FOrbitalElements Elements;
+					FCosmBodyHandle Parent;
+					if (!StateVessel->GetOrbitElements(Elements, Parent) || !Parent.IsValid())
+					{
+						return false;
+					}
+					FCosmBodyInfo ParentInfo;
+					if (!Orbit->GetBodyInfoAtTime(Parent, EpochSec, ParentInfo) || ParentInfo.GM <= 0.0)
+					{
+						return false;
+					}
+					CosmKepler::FOrbitalState State;
+					if (!CosmKepler::SolveState(Elements, ParentInfo.GM, EpochSec, State))
+					{
+						return false;
+					}
+					OutUniM = ParentInfo.UniPosM + State.PosM;
+					return true;
+				}
+				const FCosmBodyHandle Body = StateVessel->GetVelocityReferenceBody();
+				FVector RelPosM, RelVelMps;
+				if (!Body.IsValid() || !StateVessel->GetBodyRelativeState(Body, RelPosM, RelVelMps))
+				{
+					return false;
+				}
+				FCosmBodyInfo BodyInfo;
+				if (!Orbit->GetBodyInfoAtTime(Body, EpochSec, BodyInfo))
+				{
+					return false;
+				}
+				const double StateSec = StateVessel->GetStateUniverseTimeSec();
+				const double Dt = StateSec >= 0.0 ? FMath::Clamp(EpochSec - StateSec, 0.0, 2.0) : 0.0;
+				OutUniM = BodyInfo.UniPosM + RelPosM + RelVelMps * Dt;
+				return true;
+			});
+		}
+	}
 	SetupSpaceWorld();
 
 	if (UWorld* World = GetWorld())

@@ -1,16 +1,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CosmMapPick.h"
 #include "GameFramework/Pawn.h"
 #include "CosmOrbitalTypes.h"
 #include "Cosm3DMapPawn.generated.h"
 
 class UCosmMapLineComponent;
+class FCosmMapOrbitCache;
 class UCameraComponent;
 class USceneComponent;
 class UStaticMeshComponent;
 class UDirectionalLightComponent;
-class UPointLightComponent;
 class APlayerController;
 class AVessel;
 class ACosmPlanetActor;
@@ -73,6 +74,7 @@ class COSMFOUNDRY_API ACosm3DMapPawn : public APawn
 
 public:
 	ACosm3DMapPawn();
+	friend class FCosmRenderedMapOrbitControlsTest;
 
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -104,6 +106,11 @@ public:
 	void RotateBy(float DeltaX, float DeltaY);
 	void ZoomBy(float Steps);
 	void CycleFocus(int32 Direction);
+	void PanPixels(FVector2D Delta);
+	void SmoothFocus(TFunctionRef<void()> Change);
+	bool PreviousFocus();
+	void CenterOnMapPoint(FVector PositionCm);
+	void CollectMapPicks(APlayerController& PC, FVector2D Mouse, TArray<FCosmMapPick>& Out) const;
 	void RefitView();
 	void SetSignalLinksVisible(bool bVisible) { bShowSignalLinks = bVisible; }
 	bool AreSignalLinksVisible() const { return bShowSignalLinks; }
@@ -124,22 +131,6 @@ public:
 	void SetShowAllSwarmOrbits(bool bShow) { bShowAllSwarmOrbits = bShow; }
 	bool AreAllSwarmOrbitsShown() const { return bShowAllSwarmOrbits; }
 	FCosmBodyHandle HitTestBodyAtScreen(APlayerController* PC);
-
-	/** Hit-test the controlled vessel's live orbit; returns the next universe
-	 *  time at the clicked orbit point for maneuver-node creation. */
-	bool HitTestVesselOrbitAtScreen(
-		APlayerController* PC, double& OutNodeTimeSec);
-
-	/**
-	 * Hit-test every stage base orbit and the last stage's result orbit.
-	 * Returns the stage to edit and the clicked node time; bOutAppendStage is
-	 * true when the click was on the last preview orbit (NODE+ at that point).
-	 */
-	bool HitTestManeuverOrbitAtScreen(
-		APlayerController* PC,
-		int32& OutStageIndex,
-		double& OutNodeTimeSec,
-		bool& bOutAppendStage);
 
 	/** KSP-style node gizmo: screen projection + per-pixel sensitivity of the selected node's six handles. */
 	bool GetManeuverHandleScreen(APlayerController* PC, FCosmManeuverHandleScreen& Out) const;
@@ -248,14 +239,6 @@ protected:
 	FVector FocusMapPos() const;
 	const FCosmBodyInfo* FindBody(const FCosmBodyHandle& Handle) const;
 	FString FormatKm(double Meters) const;
-	/** Shared screen-space hit test for an elliptical orbit. */
-	bool HitTestOrbitAtScreen(
-		APlayerController* PC,
-		const FOrbitalElements& Elements,
-		const FCosmBodyInfo& Parent,
-		double EarliestTimeSec,
-		double& OutTimeSec,
-		double& OutDistPx) const;
 	float GetMapPointSize() const;
 	/** True when a solid body sphere covers this map-space segment. */
 	bool IsMapSegmentOccluded(
@@ -278,12 +261,12 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TObjectPtr<UCameraComponent> Camera;
 
-	/** Map-only key/fill lights for the solid body spheres. */
+	/** Map-only key/fill lights for the solid body spheres (diffuse only, no camera light). */
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TObjectPtr<UDirectionalLightComponent> KeyLight;
 
 	UPROPERTY(VisibleAnywhere, Category = "Map")
-	TObjectPtr<UPointLightComponent> FillLight;
+	TObjectPtr<UDirectionalLightComponent> FillLight;
 
 	UPROPERTY(VisibleAnywhere, Category = "Map")
 	TObjectPtr<UCosmMapLineComponent> LiveOrbitLines;
@@ -322,6 +305,33 @@ protected:
 	 *  map, or every transient debug line leaves a visible echo. */
 	FIntVector LastWorldOriginCm = FIntVector::ZeroValue;
 	FRotator ViewRotation = FRotator(-55.0f, 0.0f, 0.0f);
+	struct FViewBookmark
+	{
+		FCosmBodyHandle Body;
+		TWeakObjectPtr<AVessel> Vessel;
+		FName Record;
+		FRotator Rotation;
+		FVector Pan;
+		double Distance;
+	};
+	TArray<FViewBookmark> FocusHistory;
+	FVector PanCm = FVector::ZeroVector;
+	FVector BlendFrom = FVector::ZeroVector;
+	double BlendTime = 0.0;
+	double ZoomTargetCm = 0.0;
+	struct FPickOrbit
+	{
+		FOrbitalElements Elements;
+		FCosmMapPick Source;
+		double EarliestSec = 0.0;
+	};
+	// Lifetime is exactly one map visit, even when the pawn itself is reused.
+	TSharedPtr<FCosmMapOrbitCache> OrbitCache;
+	TArray<FPickOrbit> PickOrbits;
+	TArray<FCosmMapPick> PickEvents;
+	void RegisterOrbit(const FOrbitalElements& Elements, const FCosmBodyInfo& Parent, AVessel* Vessel,
+		int32 Stage, double StartSec, FColor Color);
+	void RegisterEvent(FVector Position, FString Name, double TimeSec, FColor Color, double AltitudeM, double WarpLeadSec = 0.0);
 	double OrbitDistanceCm = 2.0e6;
 	double SystemRadiusCm = 1.0e6;
 	bool bMapActive = false;

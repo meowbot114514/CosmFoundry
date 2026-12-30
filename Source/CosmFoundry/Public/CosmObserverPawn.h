@@ -31,6 +31,9 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
+	/** Authoritative universe position (metres) of the body-fixed anchor at EpochSec. */
+	bool GetUniversePositionAt(double EpochSec, FVector& OutUniM) const;
+
 	FCosmBodyHandle GetAnchorBody() const { return AnchorBody; }
 	/** The pawn to possess again when the observer is dismissed. */
 	APawn* GetReturnPawn() const { return ReturnPawn.Get(); }

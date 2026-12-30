@@ -7,12 +7,15 @@
 #include "CosmTerrainSampler.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "DesktopPlatformModule.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
+#include "IDesktopPlatform.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
 #include "Rendering/DrawElements.h"
@@ -251,6 +254,7 @@ namespace CosmPlanetPainterDetail
 			Recipe.Apply(*Planet);
 			auto* Geo = NewObject<UCosmPlanetGeography>(Planet.Get());
 			Geo->InitializeForPlanet(*Planet, false);
+			Geo->EnsureEcologyField(192);
 			Sampler.Reset(CreateNoiseTerrainSamplerForPlanet(Planet.Get(), Planet.Get(), Geo));
 		}
 
@@ -271,14 +275,26 @@ namespace CosmPlanetPainterDetail
 					const double HeightM = Sampler->GetHeightMeters(Dir);
 					const double Alt = HeightM - Planet->SeaLevelMeters;
 					double Slope = 0.0;
+					double ReliefShade = 1.0;
 					if (!(Planet->bHasOcean && Alt < 0.0))
 					{
 						const FVector Normal = CosmPlanetVisual::TerrainNormal(*Sampler, Dir);
 						Slope = FMath::Clamp(1.0 - FVector::DotProduct(Normal, Dir), 0.0, 1.0);
+						// Directional hillshade: without it the generated map only
+						// shows color ramps and hides where mountains/craters rise.
+						const FVector Light = FVector(0.45, -0.55, 0.70).GetSafeNormal();
+						ReliefShade = FMath::Clamp(0.48 + 0.78 * FMath::Max(0.0, FVector::DotProduct(Normal, Light)), 0.55, 1.32);
 					}
 					const CosmPlanetVisual::FCosmSurfaceColor Color = CosmPlanetVisual::ResolveSurfaceColor(
 						*Planet, Dir, Alt, Slope, Sampler->Geography.Get());
-					FColor Pixel = Color.Color.ToFColor(true);
+					FLinearColor BaseColor = Color.Color;
+					if (!(Planet->bHasOcean && Alt < 0.0))
+					{
+						BaseColor = CosmPlanetVisual::HabitatTint(*Planet, Sampler->Geography.Get(),
+							Dir, Alt, Slope, BaseColor);
+					}
+					FLinearColor Shaded = BaseColor * static_cast<float>(ReliefShade);
+					FColor Pixel = Shaded.ToFColor(true);
 					Pixel.A = 255;
 					Pixels[Y * Width + X] = Pixel;
 				}
@@ -374,11 +390,17 @@ namespace CosmPlanetPainter
 		bool bSmoke = false;
 		int32 SmokeStep = 0;
 		double SmokeAt = 0.0;
+		FString PendingImportPath;
+		FString SmokeImportPath;
+		int32 SmokeCandidates = 96;
+		bool bSmokeImported = false;
 
 		void Open(FName Name);
 		void BuildUI();
 		TSharedRef<SWidget> Button(const FString& Caption, TFunction<void()> Action,
 			TFunction<bool()> Active = {}, const FString& Hint = {});
+		void ImportImage();
+		bool ImportImageFile(const FString& Path);
 		void RefreshTarget();
 		void RefreshCandidateList();
 		void RefreshReliefList();
@@ -409,6 +431,10 @@ namespace CosmPlanetPainter
 		Controller = PC;
 		System = Path;
 		bSmoke = FParse::Param(FCommandLine::Get(), TEXT("CosmPlanetPainterSmoke"));
+		FParse::Value(FCommandLine::Get(), TEXT("CosmPainterImport="), PendingImportPath);
+		SmokeImportPath = PendingImportPath;
+		FParse::Value(FCommandLine::Get(), TEXT("CosmPainterSmokeCandidates="), SmokeCandidates);
+		SmokeCandidates = FMath::Clamp(SmokeCandidates, 64, 5000);
 		ButtonStyle = FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
 		const FSlateBrush White = *FCoreStyle::Get().GetBrush("WhiteBrush");
 		ButtonStyle.SetNormal(White).SetHovered(White).SetPressed(White)
@@ -525,6 +551,22 @@ namespace CosmPlanetPainter
 		RefreshCandidateList();
 		RefreshReliefList();
 		ShowTargetView();
+		if (!PendingImportPath.IsEmpty())
+		{
+			const FString ImportPath = PendingImportPath;
+			PendingImportPath.Empty();
+			const bool bOk = ImportImageFile(ImportPath);
+			if (bSmoke)
+			{
+				bSmokeImported = bOk;
+				if (!bOk)
+				{
+					UE_LOG(LogTemp, Error, TEXT("PlanetPainter: smoke import failed: %s"), *Notice);
+					SmokeStep = 99;
+					FPlatformMisc::RequestExitWithStatus(false, 1);
+				}
+			}
+		}
 	}
 
 	void SCosmPlanetPainter::BuildUI()
@@ -576,6 +618,8 @@ namespace CosmPlanetPainter
 					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
 					.Value_Lambda([this]() { return BrushRadiusDeg; })
 					.OnValueChanged_Lambda([this](double Value) { BrushRadiusDeg = FMath::Clamp(Value, 1.0, 90.0); })]]];
+		Left->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Button(TEXT("Import image..."), [this]() { ImportImage(); },
+			{}, TEXT("Import an equirectangular map (PNG/JPG/BMP/TGA). Blue = Ocean/Maria; Earth: orange/brown or light gray/white = Mountain; Moon: purple/red/orange = Crater; other opaque colours = Land/Highland; transparent or black = unpainted."))];
 		Left->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().Padding(0, 0, 3, 0)[Button(TEXT("Undo"), [this]() { Undo(); },
 				{}, TEXT("Undo the last stroke"))]
@@ -604,11 +648,11 @@ namespace CosmPlanetPainter
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)[Label(TEXT("0 = auto"), 9, Muted)]];
 		Left->AddSlot().AutoHeight().Padding(0, 14, 0, 6)[Label(TEXT("HOW TO USE"), 9, Mint, true)];
 		const FString Help = bMoon
-			? TEXT("1. Paint Maria and Highland. Optional: paint Crater inside highland; keep some plain Highland around it. Unpainted cells are ignored.\n\n"
+			? TEXT("1. Paint Maria and Highland, or click Import image... with a 2:1 equirectangular map (dark blue-gray/blue = Maria, purple/red/orange = Crater, other opaque colours = Highland, transparent/black = unpainted). Optional: paint Crater inside highland; keep some plain Highland around it. Unpainted cells are ignored.\n\n"
 				"2. The painted Maria share sets each candidate's Maria threshold.\n\n"
 				"3. Click Fit seed. Coast / maria seeds are scored first, then Ranges / basins, Hills / craters and Fine relief seeds are fitted for the Crater target.\n\n"
 				"4. Pick candidates, inspect Generated map, then Save preset and load it in Planet Lab.")
-			: TEXT("1. Paint Land and Ocean. Optional: paint Mountain inside land; keep some plain Land around it. Unpainted cells are ignored.\n\n"
+			: TEXT("1. Paint Land and Ocean, or click Import image... with a 2:1 equirectangular map (blue = Ocean, orange/brown or light gray/white = Mountain, other opaque colours = Land, transparent/black = unpainted). Optional: paint Mountain inside land; keep some plain Land around it. Unpainted cells are ignored.\n\n"
 				"2. The painted Ocean share sets the planet's ocean cover for the fit.\n\n"
 				"3. Click Fit seed. Foundation and Coast seeds are scored first, then Ranges / basins and Hills / craters seeds are fitted for the Mountain target.\n\n"
 				"4. Pick candidates, inspect Generated map, then Save preset and load it in Planet Lab.");
@@ -881,6 +925,65 @@ namespace CosmPlanetPainter
 		RefreshTarget();
 		RefreshReliefList();
 		ShowTargetView();
+	}
+
+	void SCosmPlanetPainter::ImportImage()
+	{
+		if (Search.IsValid() || ReliefSearch.IsValid())
+		{
+			Notice = TEXT("Waiting for the current fit to finish...");
+			return;
+		}
+		IDesktopPlatform* Desktop = FDesktopPlatformModule::Get();
+		if (!Desktop)
+		{
+			Notice = TEXT("File dialog is unavailable");
+			return;
+		}
+		const FString DefaultDir = FPaths::ConvertRelativePathToFull(
+			FPaths::ProjectSavedDir() / TEXT("PlanetLab/Imports"));
+		IFileManager::Get().MakeDirectory(*DefaultDir, true);
+		const void* ParentHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(SharedThis(this));
+		TArray<FString> Files;
+		const bool bPicked = Desktop->OpenFileDialog(ParentHandle,
+			TEXT("Import planet map (equirectangular 2:1)"), DefaultDir, FString(),
+			TEXT("Images (*.png;*.jpg;*.jpeg;*.bmp;*.tga)|*.png;*.jpg;*.jpeg;*.bmp;*.tga|All files (*.*)|*.*"),
+			0, Files);
+		if (bPicked && !Files.IsEmpty())
+		{
+			ImportImageFile(Files[0]);
+		}
+	}
+
+	bool SCosmPlanetPainter::ImportImageFile(const FString& Path)
+	{
+		if (Search.IsValid() || ReliefSearch.IsValid())
+		{
+			Notice = TEXT("Waiting for the current fit to finish...");
+			return false;
+		}
+		FCosmPainterTarget Imported;
+		FString Error;
+		if (!ImportPainterImageFile(Path, Mode, Imported, Error))
+		{
+			Notice = FString::Printf(TEXT("Import failed: %s"), *Error);
+			UE_LOG(LogTemp, Display, TEXT("PlanetPainter: import %s failed: %s"), *Path, *Error);
+			return false;
+		}
+		PushUndo();
+		InvalidateFit();
+		Target = MoveTemp(Imported);
+		bTargetDirty = false;
+		RefreshTarget();
+		RefreshReliefList();
+		ShowTargetView();
+		const FCosmPainterTargetStats Stats = MeasurePainterTarget(Target, 4096);
+		Notice = FString::Printf(TEXT("Imported %s  (Land/Maria %.0f%%, Ocean/Highland %.0f%%, Mountain/Crater %.0f%%, unpainted %.0f%%)"),
+			*FPaths::GetCleanFilename(Path), Stats.PrimaryFraction * 100.0, Stats.SecondaryFraction * 100.0,
+			Stats.ReliefFraction * 100.0, Stats.UnpaintedFraction * 100.0);
+		UE_LOG(LogTemp, Display, TEXT("PlanetPainter: imported %s primary=%.3f secondary=%.3f relief=%.3f unpainted=%.3f"),
+			*Path, Stats.PrimaryFraction, Stats.SecondaryFraction, Stats.ReliefFraction, Stats.UnpaintedFraction);
+		return true;
 	}
 
 	void SCosmPlanetPainter::InvalidateFit()
@@ -1274,23 +1377,33 @@ namespace CosmPlanetPainter
 	{
 		if (SmokeStep == 0)
 		{
-			Target.Clear();
-			// Smoke target: secondary class fills the world, two primary blobs,
-			// plus relief marks inside the first blob / highland.
-			for (uint8& L : Target.Labels) { L = 2; }
-			Target.Paint(FRotator(8.0, -24.0, 0.0).Vector(), 36.0, 1);
-			Target.Paint(FRotator(-24.0, 118.0, 0.0).Vector(), 24.0, 1);
-			if (Mode == FKind::Moon)
+			if (SmokeImportPath.IsEmpty())
 			{
-				Target.Paint(FRotator(42.0, 60.0, 0.0).Vector(), 14.0, 3);
-				Target.Paint(FRotator(-42.0, -80.0, 0.0).Vector(), 10.0, 3);
+				Target.Clear();
+				// Smoke target: secondary class fills the world, two primary blobs,
+				// plus relief marks inside the first blob / highland.
+				for (uint8& L : Target.Labels) { L = 2; }
+				Target.Paint(FRotator(8.0, -24.0, 0.0).Vector(), 36.0, 1);
+				Target.Paint(FRotator(-24.0, 118.0, 0.0).Vector(), 24.0, 1);
+				if (Mode == FKind::Moon)
+				{
+					Target.Paint(FRotator(42.0, 60.0, 0.0).Vector(), 14.0, 3);
+					Target.Paint(FRotator(-42.0, -80.0, 0.0).Vector(), 10.0, 3);
+				}
+				else
+				{
+					Target.Paint(FRotator(10.0, -18.0, 0.0).Vector(), 13.0, 3);
+					Target.Paint(FRotator(-22.0, 120.0, 0.0).Vector(), 8.0, 3);
+				}
 			}
-			else
+			else if (!bSmokeImported)
 			{
-				Target.Paint(FRotator(10.0, -18.0, 0.0).Vector(), 13.0, 3);
-				Target.Paint(FRotator(-22.0, 120.0, 0.0).Vector(), 8.0, 3);
+				UE_LOG(LogTemp, Error, TEXT("PlanetPainter: smoke import target missing: %s"), *SmokeImportPath);
+				SmokeStep = 99;
+				FPlatformMisc::RequestExitWithStatus(false, 1);
+				return;
 			}
-			CandidateCount = 96;
+			CandidateCount = SmokeCandidates;
 			RefreshTarget();
 			ShowTargetView();
 			StartFit();

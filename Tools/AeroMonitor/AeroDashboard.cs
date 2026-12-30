@@ -305,15 +305,15 @@ namespace CosmFoundry
             if (viewMode == 1)
             {
                 x += 8;
-                string[] cls = { "TEMP HEAT", "LOAD HEAT" };
-                for (int i = 0; i < 2; i++)
+                string[] cls = { "TEMP HEAT", "LOAD HEAT", "COMP LOADS" };
+                for (int i = 0; i < 3; i++)
                 {
                     Size sz = Measure(g, cls[i], 10f, true);
                     Rectangle r = new Rectangle(x, y + 1, sz.Width + 16, 22);
                     hits["color" + i] = r;
                     bool active = colorMode == i;
                     bool hover = hoverKey == "color" + i;
-                    Color accent = i == 0 ? Amber : Purple;
+                    Color accent = i == 0 ? Amber : (i == 1 ? Purple : Mint);
                     RoundRect(g, active ? Color.FromArgb(45, accent) : (hover ? BtnHover : Btn), active ? Color.FromArgb(140, accent) : Line, r, 4);
                     Label(g, cls[i], r.X + 8, r.Y + 4, sz.Width + 2, active ? accent : (hover ? Ink : Muted), 10f, true);
                     x = r.Right + 4;
@@ -321,7 +321,8 @@ namespace CosmFoundry
             }
             int hintRight = W - 12 - 348 - 10;
             string hint = viewMode == 1 ? "TAB \u5207\u6362  \u00B7  3D \u62D6\u52A8\u65CB\u8F6C  \u00B7  \u6EDA\u8F6E\u4EC5 TELEMETRY/PARTS" : "TAB \u5207\u6362\u89C6\u56FE  \u00B7  PARTS \u89C6\u56FE\u53EF\u6EDA\u8F6E\u6EDA\u52A8\u9010\u4EF6\u8868";
-            if (hintRight - x > 120) LabelRight(g, hint, hintRight, y + 6, Muted, 10f);
+            if (hintRight - x > 120 && TextWidth(g, hint, 10f, false) < hintRight - x - 8)
+                LabelRight(g, hint, hintRight, y + 6, Muted, 10f);
         }
 
         void DrawButton(Graphics g, string key, Rectangle r, string text, Color accent, bool active)
@@ -896,7 +897,11 @@ namespace CosmFoundry
             }
             string tag;
             Color tc;
-            if (s.Limited) { tag = "12 G LIMITER"; tc = Pink; }
+            if (s.Limited)
+            {
+                tag = s.HasRawLoads ? "12 G / " + (100 * s.AppliedScale).ToString("0.#", Inv) + "% APPLIED" : "12 G LIMITER";
+                tc = Pink;
+            }
             else if (s.QPa <= 0.5) { tag = "VACUUM"; tc = Muted; }
             else { tag = "NOMINAL"; tc = Mint; }
             int ptw = TextWidth(g, tag, 10f, true);

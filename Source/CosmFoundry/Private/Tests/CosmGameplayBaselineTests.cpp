@@ -507,7 +507,12 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		// Full 143384 kg craft: the 2.6 m and 1.6 m upper engines now occupy
 		// their own bays rather than intersecting the preceding tanks.
 		TestEqual(TEXT("Default stack retains all four radial fins and six instruments"), PartCount, 21);
-		TestEqual(TEXT("Default full rocket uses the wet assembly centre"), Vessel->CenterOfMassLocalM.Z, 10.819617, 1.0e-5);
+		// Round/tapered catalog parts carry their model-derived COM (frustum/cone
+	// integration), the four radial fins use their GLB convex hull COM and the
+	// multi-band hull parts (pods/engines/heat shields) use their integrated
+	// two-band hull COM; the stack centre moved 10.819617 -> 10.807046 ->
+	// 10.806976 -> 10.805793 m with unchanged masses.
+	TestEqual(TEXT("Default full rocket uses the wet assembly centre"), Vessel->CenterOfMassLocalM.Z, 10.805793, 1.0e-5);
 		TestTrue(TEXT("Fresh vessel starts parked on the pad"), Vessel->IsLandedSleeping());
 		FVector Position;
 		FVector Velocity;
@@ -568,7 +573,7 @@ bool FCosmBaselineAssemblyLaunch::RunTest(const FString& Parameters)
 		TestEqual(TEXT("The launched craft can separate its first stage"), Vessel->GetCurrentStage(), 1);
 		// The 36809 kg surviving stack uses the same original pad datum.
 		TestEqual(TEXT("Staging computes a new wet centre for the surviving stack"),
-			Vessel->CenterOfMassLocalM.Z, 19.714022, 1.0e-5);
+			Vessel->CenterOfMassLocalM.Z, 19.702561, 1.0e-5);
 		TestTrue(TEXT("Separation retains the upper stage propellant"), UpperStageFuelKg > 0.0
 			&& Vessel->GetStageFuelKgArray().IsValidIndex(1)
 			&& FMath::IsNearlyEqual(Vessel->GetStageFuelKgArray()[1], UpperStageFuelKg));

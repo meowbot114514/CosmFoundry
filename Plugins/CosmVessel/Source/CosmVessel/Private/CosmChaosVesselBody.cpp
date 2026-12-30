@@ -20,7 +20,7 @@ ACosmChaosVesselBody::ACosmChaosVesselBody()
 	Core->SetGenerateOverlapEvents(false);
 	Core->SetEnableGravity(false);
 	Core->SetLinearDamping(0.0f);
-	Core->SetAngularDamping(0.05f);
+	Core->SetAngularDamping(0.0f);
 }
 
 void ACosmChaosVesselBody::BuildCompound(
@@ -54,7 +54,7 @@ void ACosmChaosVesselBody::BuildCompound(
 	Core->SetPhysMaterialOverride(ContactMaterial);
 	Core->SetEnableGravity(false);
 	Core->SetLinearDamping(0.0f);
-	Core->SetAngularDamping(0.05f);
+	Core->SetAngularDamping(0.0f);
 	Core->SetUseCCD(true);
 	Core->OnComponentHit.AddDynamic(this, &ACosmChaosVesselBody::HandleComponentHit);
 	// Must be set before the physics state is created so the Chaos shape
@@ -113,83 +113,138 @@ void ACosmChaosVesselBody::BuildCompound(
 		{
 			// Deployed feet reach one leg stroke below the leg proxy box. Extend
 			// the rigid shape downward only so the foot carries the hull before
-			// the engine bells and the visual feet meet the terrain.
+			// the engine bells and the visual feet meet the terrain. A positive
+			// customization angle swings the box around its top pivot like the
+			// visual leg.
 			const double FootCm = CosmRecovery::LegStrokeM * 100.0;
-			ShapeLocal.AddToTranslation(
-				-ShapeLocal.GetRotation().GetNormalized().GetAxisZ() * (FootCm * 0.5));
+			const FVector BoxCenterLocalCm = CosmDeployedLegBoxCenterLocalM(
+				Instance.Customization, ExtentM.Z, CosmRecovery::LegStrokeM) * 100.0;
+			const FQuat Rot = Instance.RelTransform.GetRotation().GetNormalized();
+			ShapeLocal.SetRotation(Rot * CosmLegDeploySwingQuat(Instance.Customization));
+			ShapeLocal.SetLocation(Instance.RelTransform.GetLocation() + Rot.RotateVector(BoxCenterLocalCm));
 			ExtentCm.Z += FootCm * 0.5;
 		}
-		UPrimitiveComponent* Shape = nullptr;
-		double VolumeLiters = 8.0 * ExtentCm.X * ExtentCm.Y * ExtentCm.Z / 1000.0;
-		if (Part->Physics.IsFrustum())
+		struct FPartShapePiece
 		{
-			// Cook one solid convex hull without rendering triangles. Keep hit ownership per part.
-			auto* Hull = NewObject<UProceduralMeshComponent>(this);
-			Hull->bUseComplexAsSimpleCollision = false;
-			TArray<FVector> Points;
-			Part->Physics.FrustumPoints(Points);
-			for (auto& Point : Points) { Point *= 100.; }
-			Hull->AddCollisionConvexMesh(Points);
-			Shape = Hull;
-			const double B = ExtentM.X, T = Part->Physics.TopDiameterM * .5;
-			const double N = FCosmPartPhysicsSpec::RimSegments;
-			const double PolygonArea = .5*N*FMath::Sin(2.*UE_DOUBLE_PI/N);
-			VolumeLiters = 1000.*PolygonArea*(B*B+B*T+T*T)*Part->Physics.SizeM.Z/3.;
-		}
-		else
+			TArray<FVector> PointsM;
+			FVector ExtentCm = FVector(1.0, 1.0, 1.0);
+			double VolumeLiters = 0.0;
+			bool bConvex = false;
+		};
+		TArray<FPartShapePiece> Pieces;
+		double TotalVolumeLiters = 0.0;
+		if (Part->Physics.HasHullShapes())
 		{
-			auto* Box = NewObject<UBoxComponent>(this);
-			Box->SetBoxExtent(ExtentCm);
-			Shape = Box;
+			for (const FCosmCollisionHull& Hull : Part->Physics.HullShapes)
+			{
+				if (Hull.VerticesM.Num() < 4 || Hull.VolumeM3 <= 0.0)
+				{
+					continue;
+				}
+				FPartShapePiece& Piece = Pieces.AddDefaulted_GetRef();
+				Piece.bConvex = true;
+				Piece.PointsM = Hull.VerticesM;
+				Piece.VolumeLiters = Hull.VolumeM3 * 1000.0;
+				FVector Min(TNumericLimits<double>::Max(), TNumericLimits<double>::Max(), TNumericLimits<double>::Max());
+				FVector Max(-TNumericLimits<double>::Max(), -TNumericLimits<double>::Max(), -TNumericLimits<double>::Max());
+				for (const FVector& V : Hull.VerticesM)
+				{
+					Min = FVector::Min(Min, V);
+					Max = FVector::Max(Max, V);
+				}
+				Piece.ExtentCm = ((Max - Min) * 50.0).ComponentMax(FVector(1.0));
+				TotalVolumeLiters += Piece.VolumeLiters;
+			}
 		}
-		Shape->SetMobility(EComponentMobility::Movable);
-		Shape->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-		Shape->SetCollisionObjectType(ECC_PhysicsBody);
-		Shape->SetCollisionResponseToAllChannels(ECR_Block);
-		// Vessel-vessel contacts are resolved by the analytical capsule
-		// subsystem (which has separation grace). Letting Chaos also collide two
-		// vessel compounds double-resolves staged hulls that overlap around the
-		// decoupler and can explode them apart.
-		Shape->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-		Shape->SetGenerateOverlapEvents(false);
-		Shape->SetEnableGravity(false);
-		Shape->SetLinearDamping(0.0f);
-		Shape->SetAngularDamping(0.0f);
-		Shape->SetCanEverAffectNavigation(false);
-		Shape->SetupAttachment(Core);
-		AddInstanceComponent(Shape);
-		Shape->RegisterComponent();
-		// Each collision box carries its own part's current mass (dry + fuel)
-		// through density, so the Chaos body derives the vessel's real mass,
-		// centre of mass and inertia from the mass distribution instead of a
-		// single point mass on the 2 cm root box.
+		else if (Part->Physics.IsEllipsoid() || Part->Physics.IsFrustum())
+		{
+			FPartShapePiece& Piece = Pieces.AddDefaulted_GetRef();
+			Piece.bConvex = true;
+			Part->Physics.HullPointsLocalM(Piece.PointsM);
+			Piece.VolumeLiters = FMath::Max(Part->Physics.VolumeM3() * 1000.0, 1.0);
+			Piece.ExtentCm = ExtentCm;
+			TotalVolumeLiters = Piece.VolumeLiters;
+		}
+		if (Pieces.IsEmpty())
+		{
+			FPartShapePiece& Piece = Pieces.AddDefaulted_GetRef();
+			Piece.bConvex = false;
+			Piece.ExtentCm = ExtentCm;
+			Piece.VolumeLiters = 8.0 * ExtentCm.X * ExtentCm.Y * ExtentCm.Z / 1000.0;
+			TotalVolumeLiters = Piece.VolumeLiters;
+		}
 		const double PartMass = InPartMassKg.IsValidIndex(PartIndex)
 			? FMath::Max(InPartMassKg[PartIndex], 0.0) : 0.0;
-		const float ShapeDensity = VolumeLiters > 1.0e-6 && PartMass > 0.0
-			? static_cast<float>(FMath::Max(PartMass / VolumeLiters, 1.0e-4))
-			: 1.0e-4f;
-		UPhysicalMaterial* ShapeMaterial = NewObject<UPhysicalMaterial>(this);
-		ApplyContactSettings(ShapeMaterial, ShapeDensity);
-		PartShapeMaterials.Add(ShapeMaterial);
-		Shape->SetPhysMaterialOverride(ShapeMaterial);
-		Shape->SetRelativeTransform(FTransform(
-			ShapeLocal.GetRotation().GetNormalized(),
-			ShapeLocal.GetLocation(),
-			FVector::OneVector));
-		// Welded shapes keep their own component as the hit owner, so bind here
-		// as well as on the root; otherwise contacts resolve to an unbound box.
-		Shape->OnComponentHit.AddDynamic(this, &ACosmChaosVesselBody::HandleComponentHit);
-		// Transfer the transformed box into the simulated root body's compound shape.
-		Shape->WeldTo(Core);
-		PartShapes.Add(Shape);
-		FCosmChaosShapeInfo ShapeInfo;
-		ShapeInfo.LocalTransform = FTransform(ShapeLocal.GetRotation().GetNormalized(),
-			ShapeLocal.GetLocation(), FVector::OneVector);
-		ShapeInfo.ExtentCm = ExtentCm;
-		ShapeInfo.VolumeLiters = VolumeLiters;
-		ShapeInfo.PartIndex = PartIndex;
-		ShapeInfos.Add(ShapeInfo);
-		++ShapeCount;
+		for (int32 PieceIndex = 0; PieceIndex < Pieces.Num(); ++PieceIndex)
+		{
+			const FPartShapePiece& Piece = Pieces[PieceIndex];
+			UPrimitiveComponent* Shape = nullptr;
+			if (Piece.bConvex)
+			{
+				// Cook one solid convex hull without rendering triangles. Keep hit ownership per part.
+				auto* Hull = NewObject<UProceduralMeshComponent>(this);
+				Hull->bUseComplexAsSimpleCollision = false;
+				TArray<FVector> Points = Piece.PointsM;
+				for (auto& Point : Points) { Point *= 100.; }
+				Hull->AddCollisionConvexMesh(Points);
+				Shape = Hull;
+			}
+			else
+			{
+				auto* Box = NewObject<UBoxComponent>(this);
+				Box->SetBoxExtent(Piece.ExtentCm);
+				Shape = Box;
+			}
+			Shape->SetMobility(EComponentMobility::Movable);
+			Shape->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			Shape->SetCollisionObjectType(ECC_PhysicsBody);
+			Shape->SetCollisionResponseToAllChannels(ECR_Block);
+			// Vessel-vessel contacts are resolved by the analytical capsule
+			// subsystem (which has separation grace). Letting Chaos also collide two
+			// vessel compounds double-resolves staged hulls that overlap around the
+			// decoupler and can explode them apart.
+			Shape->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+			Shape->SetGenerateOverlapEvents(false);
+			Shape->SetEnableGravity(false);
+			Shape->SetLinearDamping(0.0f);
+			Shape->SetAngularDamping(0.0f);
+			Shape->SetCanEverAffectNavigation(false);
+			Shape->SetupAttachment(Core);
+			AddInstanceComponent(Shape);
+			Shape->RegisterComponent();
+			// Each collision shape carries its share of the part's current mass
+			// (dry + fuel) through density, so the Chaos body derives the vessel's
+			// real mass, centre of mass and inertia from the mass distribution
+			// instead of a single point mass on the 2 cm root box.
+			const double MassShare = TotalVolumeLiters > 1.0e-6
+				? Piece.VolumeLiters / TotalVolumeLiters : 1.0 / Pieces.Num();
+			const float ShapeDensity = Piece.VolumeLiters > 1.0e-6 && PartMass > 0.0
+				? static_cast<float>(FMath::Max(PartMass * MassShare / Piece.VolumeLiters, 1.0e-4))
+				: 1.0e-4f;
+			UPhysicalMaterial* ShapeMaterial = NewObject<UPhysicalMaterial>(this);
+			ApplyContactSettings(ShapeMaterial, ShapeDensity);
+			PartShapeMaterials.Add(ShapeMaterial);
+			Shape->SetPhysMaterialOverride(ShapeMaterial);
+			Shape->SetRelativeTransform(FTransform(
+				ShapeLocal.GetRotation().GetNormalized(),
+				ShapeLocal.GetLocation(),
+				FVector::OneVector));
+			// Welded shapes keep their own component as the hit owner, so bind here
+			// as well as on the root; otherwise contacts resolve to an unbound shape.
+			Shape->OnComponentHit.AddDynamic(this, &ACosmChaosVesselBody::HandleComponentHit);
+			// Transfer the transformed shape into the simulated root body's compound shape.
+			Shape->WeldTo(Core);
+			PartShapes.Add(Shape);
+			FCosmChaosShapeInfo ShapeInfo;
+			ShapeInfo.LocalTransform = FTransform(ShapeLocal.GetRotation().GetNormalized(),
+				ShapeLocal.GetLocation(), FVector::OneVector);
+			ShapeInfo.ExtentCm = Piece.ExtentCm;
+			ShapeInfo.VolumeLiters = Piece.VolumeLiters;
+			ShapeInfo.MassShare = MassShare;
+			ShapeInfo.PartIndex = PartIndex;
+			ShapeInfos.Add(ShapeInfo);
+			++ShapeCount;
+		}
 	}
 
 	// Core contributes only a gram: the welded part boxes carry the full wet
@@ -225,7 +280,7 @@ void ACosmChaosVesselBody::UpdateMassProperties(double MassKg, const FVector& Ce
 		const double PartMass = PartMassKg.IsValidIndex(ShapeInfo.PartIndex)
 			? FMath::Max(PartMassKg[ShapeInfo.PartIndex], 0.0) : 0.0;
 		ShapeMaterial->Density = VolumeLiters > 1.0e-6 && PartMass > 0.0
-			? static_cast<float>(FMath::Max(PartMass / VolumeLiters, 1.0e-4))
+			? static_cast<float>(FMath::Max(PartMass * ShapeInfo.MassShare / VolumeLiters, 1.0e-4))
 			: 1.0e-4f;
 	}
 	Core->SetCenterOfMass(FVector::ZeroVector);

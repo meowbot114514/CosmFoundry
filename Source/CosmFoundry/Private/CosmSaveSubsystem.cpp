@@ -89,6 +89,7 @@ namespace
 			Part.Stage = Instance.Stage;
 			Part.RelTransform = Instance.RelTransform;
 			Part.Fairing = Instance.Fairing;
+			Part.Customization = Instance.Customization;
 			if (Part.PartId.ToString().Contains(TEXT(":")))
 			{
 				if (!Content.ResolvePart(Part.PartId))
@@ -212,6 +213,7 @@ namespace
 			Instance.Stage = SavedPart.Stage;
 			Instance.RelTransform = RelTransform;
 			Instance.Fairing = Fairing;
+			Instance.Customization = SavedPart.Customization;
 			Instance.Links = SavedPart.Links;
 		}
 		if (OutDefinition && !CosmStructure::ValidateLinks(*OutDefinition))

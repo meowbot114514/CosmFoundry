@@ -101,7 +101,7 @@ bool FCosmAeroFlightRecorderTest::RunTest(const FString&)
 	const FString Header = UCosmFlightAeroRecorder::CsvHeader();
 	TArray<FString> HeaderCols;
 	Header.TrimEnd().ParseIntoArray(HeaderCols, TEXT(","), false);
-	TestEqual(TEXT("Flight aero CSV has 85 columns"), HeaderCols.Num(), 85);
+	TestEqual(TEXT("Flight aero CSV appends limiter and airframe-component columns"), HeaderCols.Num(), 89);
 	TestTrue(TEXT("Header names time, density, drag, coefficients and the three data layers"),
 		Header.Contains(TEXT("universe_s")) && Header.Contains(TEXT("air_density_kg_m3"))
 		&& Header.Contains(TEXT("drag_n")) && Header.Contains(TEXT("cd")) && Header.Contains(TEXT("limited"))
@@ -110,7 +110,8 @@ bool FCosmAeroFlightRecorderTest::RunTest(const FString&)
 		&& Header.Contains(TEXT("hottest_shield_k")) && Header.Contains(TEXT("ablator_fraction"))
 		&& Header.Contains(TEXT("critical_part_id")) && Header.Contains(TEXT("joint_utilization"))
 		&& Header.Contains(TEXT("part_ids")) && Header.Contains(TEXT("part_temps_k"))
-		&& Header.Contains(TEXT("part_ablated_kg")) && Header.Contains(TEXT("part_forces_n")) && Header.Contains(TEXT("part_points_m")));
+		&& Header.Contains(TEXT("part_ablated_kg")) && Header.Contains(TEXT("part_forces_n")) && Header.Contains(TEXT("part_points_m"))
+		&& Header.Contains(TEXT("aircraft_components")));
 	TestTrue(TEXT("Original 35-column aero contract keeps its column positions"),
 		HeaderCols[15] == TEXT("mass_kg") && HeaderCols[29] == TEXT("cd") && HeaderCols[34] == TEXT("limited")
 		&& HeaderCols[35] == TEXT("omega_x_rad_s") && HeaderCols[84] == TEXT("part_points_m"));
@@ -187,9 +188,12 @@ bool FCosmAeroFlightRecorderTest::RunTest(const FString&)
 	Sample.PartFuelKg = { 0.0, 1000.5 };
 	Sample.PartForcesN = { FVector(1000.0, 0.0, 0.0), FVector(0.0, 500.0, -2000.0) };
 	Sample.PartPointsM = { FVector(0.0, 0.0, 1.0), FVector(0.0, 0.0, 2.0) };
+	Sample.RawForceN = 24000.0;
+	Sample.RawTorqueNm = 150.0;
+	Sample.AppliedScale = 0.5;
 	const FString Row = UCosmFlightAeroRecorder::FormatCsvRow(Sample);
 	TestTrue(TEXT("Row starts with time and vessel, orbit/part masks stay integers"),
-		Row.StartsWith(TEXT("123.500000000,\"Foundry-1\"")) && Row.EndsWith(TEXT(",0:0:1|0:0:2\n")));
+		Row.StartsWith(TEXT("123.500000000,\"Foundry-1\"")) && Row.EndsWith(TEXT(",0:0:1|0:0:2,24000,150,0.5,\n")));
 	TArray<FString> RowCols;
 	FString Trimmed = Row;
 	Trimmed.TrimEnd().ParseIntoArray(RowCols, TEXT(","), false);
@@ -214,6 +218,21 @@ bool FCosmAeroFlightRecorderTest::RunTest(const FString&)
 	TestEqual(TEXT("Per-part core temperatures"), RowCols[80], TEXT("-1.00|400.50"));
 	TestEqual(TEXT("Per-part vector forces"), RowCols[83], TEXT("1000:0:0|0:500:-2000"));
 	TestEqual(TEXT("Per-part application points"), RowCols[84], TEXT("0:0:1|0:0:2"));
+	TestEqual(TEXT("Empty airframe-component column stays last"), RowCols[88], TEXT(""));
+	{
+		FCosmFlightAeroSample CompSample = Sample;
+		CompSample.AircraftCompNames = { TEXT("WingOuterR"), TEXT("VerticalTailL") };
+		CompSample.AircraftCompForcesN = { FVector(1000.0, 0.0, -100.0), FVector(0.0, -250.0, 0.0) };
+		CompSample.AircraftCompPointsM = { FVector(-0.36, 4.03, -0.84), FVector(1.05, -1.42, -4.5) };
+		CompSample.AircraftCompCl = { 0.42, 0.1 };
+		const FString CompRow = UCosmFlightAeroRecorder::FormatCsvRow(CompSample);
+		TArray<FString> CompCols;
+		FString CompTrim = CompRow;
+		CompTrim.TrimEnd().ParseIntoArray(CompCols, TEXT(","), false);
+		TestEqual(TEXT("Airframe component loads append as one pipe-separated column"), CompCols.Num(), 89);
+		TestEqual(TEXT("Component column encodes name:force:point:cl"),
+			CompCols[88], TEXT("WingOuterR:1000:0:-100:-0.36:4.03:-0.84:0.4200|VerticalTailL:0:-250:0:1.05:-1.42:-4.5:0.1000"));
+	}
 	TestTrue(TEXT("Commas in names are CSV-quoted"),
 		UCosmFlightAeroRecorder::FormatCsvRow([&]() { FCosmFlightAeroSample S = Sample; S.VesselName = TEXT("A,\"B\""); return S; }())
 			.Contains(TEXT("\"A,\"\"B\"\"\"")));
@@ -241,7 +260,9 @@ bool FCosmAeroFlightRecorderTest::RunTest(const FString&)
 	const FString PartsHeader = UCosmFlightAeroRecorder::PartsCsvHeader();
 	TArray<FString> PartsHeaderCols;
 	PartsHeader.TrimEnd().ParseIntoArray(PartsHeaderCols, TEXT(","), false);
-	TestEqual(TEXT("Parts sidecar CSV has 19 columns"), PartsHeaderCols.Num(), 19);
+	TestEqual(TEXT("Parts sidecar CSV has 22 columns (19 + component link columns)"), PartsHeaderCols.Num(), 22);
+	TestTrue(TEXT("Parts header ends with parent_name,component_kind,component_index"),
+		PartsHeader.Contains(TEXT("parent_name,component_kind,component_index")));
 	FCosmAeroPart Geo;
 	Geo.DefinitionIndex = 3;
 	Geo.Stage = 1;
@@ -258,14 +279,27 @@ bool FCosmAeroFlightRecorderTest::RunTest(const FString&)
 	TestTrue(TEXT("Parts row carries vessel stage, COM and quoted part name"),
 		GeoRow.StartsWith(TEXT("2,0.100000,-0.200000,0.300000,\"tank, \"\"core\"\"\",1,")));
 	TestTrue(TEXT("Parts row carries dims, quaternion, areas and flags"),
-		GeoRow.EndsWith(TEXT(",1.900000,1.900000,4.500000,0,0,0,1,0.000000,0.000000,1\n")));
+		GeoRow.EndsWith(TEXT(",1.900000,1.900000,4.500000,0,0,0,1,0.000000,0.000000,1,,\n")));
 	Geo.WingAreaM2 = 1.5;
 	Geo.bRound = false;
 	Geo.bHeatShield = true;
 	Geo.ParachuteAreaM2 = 0.6;
 	const FString WingRow = UCosmFlightAeroRecorder::FormatPartRow(0, FVector::ZeroVector, Geo, TEXT("wing_l"));
 	TestTrue(TEXT("Wing, heat shield and parachute bits are encoded in flags"),
-		WingRow.EndsWith(TEXT(",1.500000,0.000000,28\n")));
+		WingRow.EndsWith(TEXT(",1.500000,0.000000,28,,\n")));
+	// Modeled airframe component row links to its parent part and kind.
+	FCosmAirframeComponent WingComp;
+	WingComp.Name = TEXT("WingOuterR");
+	WingComp.Kind = ECosmAirframeComponent::Wing;
+	WingComp.CenterM = FVector(-0.36, 4.03, -0.84);
+	WingComp.SizeM = FVector(0.16, 2.66, 2.90);
+	WingComp.Orientation = FQuat(FVector(1.0, 0.0, 0.0), FMath::DegreesToRadians(-15.0));
+	WingComp.AreaM2 = 8.85;
+	const FString CompRow = UCosmFlightAeroRecorder::FormatComponentRow(0, FVector::ZeroVector, Geo, WingComp, TEXT("f35a"), 11);
+	TestTrue(TEXT("Component row carries parent link and kind"), CompRow.Contains(TEXT(",\"WingOuterR\",1,")));
+	TestTrue(TEXT("Component row ends with parent_name f35a, kind 3 and index 11"), CompRow.EndsWith(TEXT(",\"f35a\",3,11\n")));
+	TestTrue(TEXT("Component row carries area and component flag 32"),
+		CompRow.Contains(TEXT(",8.850000,0.000000,32,")));
 
 	// New solver fields: lateral slip angle, sound speed and limiter flag.
 	FCosmAeroFlow Flow;

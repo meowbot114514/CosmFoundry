@@ -14,6 +14,7 @@ ADR 记录“为什么这样设计”，以及被否决的替代方案。编号�
 | 0006 | [星球表面采样与调参草稿](0006-planet-lab.md) | Accepted |
 | 0007 | [统一空气采样与热状态归属](0007-air-sampling.md) | Accepted |
 | 0008 | [殖民地工业经济的状态归属、时间与运输](0008-colony-industrial-economy.md) | Accepted |
+| 0009 | [飞船热网络与轨道推进](0009-thermal-network.md) | Accepted |
 
 ## 模板
 

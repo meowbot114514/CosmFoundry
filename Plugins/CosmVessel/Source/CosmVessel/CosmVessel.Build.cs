@@ -15,6 +15,7 @@ public class CosmVessel : ModuleRules
 			"PhysicsCore",
 			"MeshDescription",
 			"StaticMeshDescription",
+			"Json",
 			"CosmCore",
 			"CosmOrbital",
 			"CosmPlanetary"

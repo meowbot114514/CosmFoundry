@@ -30,11 +30,14 @@ def measure_ground(path):
     return max_coverage
 
 
-def measure(folder, body):
+def measure(folder, body, prefix="G4", suffix=""):
+    paths = [folder / f"{prefix}_{body}_{suffix}{index:02}.png" for index in range(12)]
+    if not all(path.exists() for path in paths):
+        return None
     previous = None
     means, changes, fractions = [], [], []
-    for index in range(12):
-        with Image.open(folder / f"G4_{body}_{index:02}.png") as image:
+    for path in paths:
+        with Image.open(path) as image:
             frame = np.asarray(image.convert("L"), dtype=np.float32)
         means.append(float(frame.mean(dtype=np.float64)))
         if previous is not None:
@@ -42,8 +45,10 @@ def measure(folder, body):
             changes.append(float(diff.mean()))
             fractions.append(float((diff > 8).mean()))
         previous = frame
-    print(f"{body} mean={np.mean(means):.4f} max_mean_step={np.max(np.abs(np.diff(means))):.5f} "
+    label = f"{prefix}:{body}" if prefix != "G4" else body
+    print(f"{label} mean={np.mean(means):.4f} max_mean_step={np.max(np.abs(np.diff(means))):.5f} "
           f"max_frame_mae={max(changes):.5f} max_fraction_above_8={max(fractions):.6%}")
+    return max(changes), max(fractions)
 
 
 if __name__ == "__main__":
@@ -53,6 +58,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     for name in ("Foundry-1", "Dustmoon"):
         measure(args.folder, name)
+        measure(args.folder, name, prefix="PqsGround")
     ground = args.folder / "G4_Foundry-1_2m.png"
     if ground.exists() and measure_ground(ground) > 0.5:
         raise SystemExit("Inspect the 2 m shot: a straight intensity jump spans over half the view")

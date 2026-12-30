@@ -48,10 +48,8 @@ if (-not $baselineData.scenarios) {
     throw "Baseline has no scenarios: $Baseline"
 }
 
-$thresholdData = $null
-if ($Thresholds -and (Test-Path -LiteralPath $Thresholds)) {
-    $thresholdData = Get-Content -LiteralPath $Thresholds -Raw | ConvertFrom-Json
-}
+if (!$Thresholds) { $Thresholds = Join-Path $ScriptDir 'Performance\Thresholds.json' }
+$thresholdData = Get-Content -LiteralPath $Thresholds -Raw | ConvertFrom-Json
 
 $defaults = [PSCustomObject]@{
     warning_relative = 0.05
@@ -148,6 +146,9 @@ foreach ($summaryPath in $resolvedSummaries) {
         if ($baseMachine.$key -and $baseMachine.$key -ne $currentData.$key) { $mismatch += $key }
     }
     if ($baselineScenario.clock_mode -and $baselineScenario.clock_mode -ne $currentData.clock_mode) { $mismatch += "clock_mode" }
+    foreach ($key in 'frame_cap','seed','measure_seconds','warmup_seconds') {
+        if ($null -ne $baselineScenario.$key -and $baselineScenario.$key -ne $currentData.$key) { $mismatch += $key }
+    }
     if ($mismatch.Count) {
         $machineMismatch = $true
         $warningCount++

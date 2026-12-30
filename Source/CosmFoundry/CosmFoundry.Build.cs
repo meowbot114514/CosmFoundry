@@ -29,7 +29,15 @@ public class CosmFoundry : ModuleRules
 			"JsonUtilities",
 			"RenderCore",
 			"RHI",
-			"ProceduralMeshComponent"
+			"ProceduralMeshComponent",
+			"ImageWrapper",
+			"ImageCore"
 		});
+		// Planet Painter image import uses the native file dialog; the painter
+		// itself is compiled only when !UE_BUILD_SHIPPING.
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			PrivateDependencyModuleNames.Add("DesktopPlatform");
+		}
 	}
 }

@@ -4,10 +4,11 @@
 #include "CosmTerrainSampler.h"
 #include "CosmHexGrid.h"
 #include "CosmTileRuleset.h"
+#include "CosmEcologyField.h"
 #include "UObject/StrongObjectPtr.h"
 
 enum class ECosmLabPass : uint8 { Quick, Fine, Full };
-enum class ECosmLabLayer : uint8 { Natural, Height, Slope, Structure, Heat, Water, Biome };
+enum class ECosmLabLayer : uint8 { Natural, Height, Slope, Structure, Heat, Water, Biome, Rainfall, Hydrology, Biomass };
 
 struct FCosmLabStats
 {
@@ -18,6 +19,9 @@ struct FCosmLabStats
 	FVector Steepest = FVector::ForwardVector;
 	FVector Launch = FVector::ZeroVector;
 	int32 Sites = 0;
+	double ForestFraction = 0.0;
+	double WetlandFraction = 0.0;
+	double RiverFraction = 0.0;
 };
 
 /** A job owns a separate immutable sampler, never a reference into the live world. */
@@ -27,10 +31,13 @@ struct FCosmPlanetPreview
 	TStrongObjectPtr<UCosmNoiseTerrainSampler> Sampler;
 	TStrongObjectPtr<UCosmHexGrid> Grid;
 	TStrongObjectPtr<UCosmTileRuleset> Rules;
+	TSharedPtr<FCosmPlanetEcologyField> Ecology;
 	ECosmLabPass Pass = ECosmLabPass::Quick;
 	ECosmLabLayer Layer = ECosmLabLayer::Natural;
 	FVector Anchor = FVector::ForwardVector;
 	double HalfSpanM = 0.0;
+	/** Vertical exaggeration for the preview mesh only (data/analysis stay 1:1). */
+	double ReliefExaggeration = 1.0;
 	FVector Sun = FVector(1, -0.6, 0.6).GetSafeNormal();
 	FCosmLabStats Stats;
 	TArray<FVector> Vertices;
@@ -57,6 +64,7 @@ private:
 	};
 	TSharedPtr<TArray<FSample>> Samples;
 	bool bRecolor = false;
+	bool SampleEcology(const FVector& Dir, FCosmEcologySample& Out) const;
 	FLinearColor Shade(const FSample& Sample) const;
 	void Analyze();
 	bool District(const FVector& Dir, double& MeanSlopeDeg, double& AreaM2) const;

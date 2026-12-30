@@ -16,6 +16,8 @@ public class CosmPlanetary : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"MeshDescription",
+			"StaticMeshDescription",
 			"ProceduralMeshComponent"
 		});
 	}

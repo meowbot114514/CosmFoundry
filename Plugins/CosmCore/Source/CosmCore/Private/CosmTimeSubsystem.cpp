@@ -115,7 +115,8 @@ void UCosmTimeSubsystem::SetUniverseTime(double NewTimeSec)
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("SetUniverseTime"), TEXT("Time"));
 	PendingUniverseSec = 0.0;
-	LastStep = {NewTimeSec, NewTimeSec, 0.0f, GetEffectiveWarpRate()};
+	LastEffectiveRate = GetEffectiveWarpRate();
+	LastStep = {NewTimeSec, NewTimeSec, 0.0, GetEffectiveWarpRate()};
 	CosmPerf::SetUniverseTime(NewTimeSec);
 	if (CosmPerf::IsCapturing())
 	{
@@ -221,11 +222,15 @@ void UCosmTimeSubsystem::ClampWarpIndex()
 	}
 }
 
-double UCosmTimeSubsystem::AdvanceAndGetDelta(float RealDeltaTime)
+double UCosmTimeSubsystem::AdvanceAndGetDelta(double RealDeltaTime)
 {
 	const bool bCapture = CosmPerf::IsCapturing();
 	const double PerfStartSec = bCapture ? FPlatformTime::Seconds() : 0.0;
 
+	// Sanitise the frame delta once so a paused/NaN frame cannot poison the
+	// carried universe backlog.
+	const double SafeRealDelta = FMath::IsFinite(RealDeltaTime)
+		? FMath::Max(RealDeltaTime, 0.0) : 0.0;
 	const double Rate = GetEffectiveWarpRate();
 	// A rate drop (WarpDown, flight cap, safety slowdown) must cancel the
 	// backlog accumulated at the old rate; otherwise the clock would keep
@@ -240,33 +245,38 @@ double UCosmTimeSubsystem::AdvanceAndGetDelta(float RealDeltaTime)
 	// frame should hand to the simulation. Carry the remainder instead of
 	// dropping it; the budget covers 20 FPS at 100000x (5000 s/frame).
 	constexpr double MaxUniverseStepSec = 8000.0;
-	PendingUniverseSec += static_cast<double>(RealDeltaTime) * Rate;
+	PendingUniverseSec += SafeRealDelta * Rate;
 	double UniDelta = FMath::Min(PendingUniverseSec, MaxUniverseStepSec);
 	const double Start = GetUniverseTime();
 	// Never step past the earliest pending event: ignition, SOI crossing or
-	// contact. The tail stays pending until the owners handle their events.
+	// contact. Stop exactly on the event time (do not reconstruct it as
+	// Start + (Event - Start), which can round a fraction of an ulp past the
+	// event) and carry only the tail. The tail stays pending until the owners
+	// handle their events.
+	double End = Start + UniDelta;
 	const double NextEventSec = GetNextEventTime(Start);
-	if (NextEventSec > Start && NextEventSec < Start + UniDelta)
+	if (NextEventSec > Start && NextEventSec - Start <= UniDelta)
 	{
-		UniDelta = NextEventSec - Start;
+		End = NextEventSec;
+		UniDelta = FMath::Max(0.0, End - Start);
 	}
 	PendingUniverseSec = FMath::Max(0.0, PendingUniverseSec - UniDelta);
-	LastStep = {Start, Start + UniDelta, RealDeltaTime, Rate};
+	LastStep = {Start, End, SafeRealDelta, Rate};
 	StepAdvanced.Broadcast(LastStep);
 
 	CosmPerf::SetUniverseTime(LastStep.EndUniverseTimeSec);
 	if (bCapture)
 	{
 		FTimePerfMetrics& Metrics = GetTimePerfMetrics();
-		const double MeasuredRate = RealDeltaTime > UE_SMALL_NUMBER
-			? UniDelta / static_cast<double>(RealDeltaTime) : 0.0;
+		const double MeasuredRate = SafeRealDelta > UE_SMALL_NUMBER
+			? UniDelta / SafeRealDelta : 0.0;
 		CosmPerf::AddCounter(Metrics.StepCount);
 		CosmPerf::SetGauge(Metrics.RequestedWarp, GetRequestedWarpRate());
 		CosmPerf::SetGauge(Metrics.EffectiveWarp, Rate);
 		CosmPerf::SetGauge(Metrics.MeasuredWarp, MeasuredRate);
 		CosmPerf::SetGauge(Metrics.WarpCap, GetWarpRateCap());
 		CosmPerf::SetGauge(Metrics.Locked, bWarpLocked ? 1.0 : 0.0);
-		CosmPerf::SetGauge(Metrics.RealDeltaMs, static_cast<double>(RealDeltaTime) * 1000.0);
+		CosmPerf::SetGauge(Metrics.RealDeltaMs, SafeRealDelta * 1000.0);
 		CosmPerf::SetGauge(Metrics.UniverseDeltaSec, UniDelta);
 		CosmPerf::SetGauge(Metrics.UniverseTimeSec, LastStep.EndUniverseTimeSec);
 		CosmPerf::RecordDuration(

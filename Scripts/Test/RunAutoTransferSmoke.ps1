@@ -39,6 +39,7 @@ $ConsoleLogPath = Join-Path $LogDir "AutoTransferSmoke-$Stamp.console.log"
 
 $args = @(
     $ProjectFile,
+    "-CosmStream",
     "-game",
     "-nullrhi",
     "-unattended",
@@ -55,6 +56,7 @@ Write-Host "  Project: $ProjectFile"
 Write-Host "  Log    : $LogPath"
 Write-Host ""
 
+& (Join-Path $PSScriptRoot "StartTestMonitors.ps1") -SavedDir (Join-Path (Split-Path $ProjectFile -Parent) "Saved")
 & $EditorCmd @args 2>&1 | Tee-Object -FilePath $ConsoleLogPath
 $exitCode = $LASTEXITCODE
 

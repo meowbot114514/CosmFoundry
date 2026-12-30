@@ -126,6 +126,12 @@ bool FCosmPlanetLabDocument::LoadPreset(const FString& Path, FString& Error)
 	{
 		if (!P.Supports(Next)) { continue; }
 		double& V = Next.*P.Field;
+		if (!Root->HasField(P.Key))
+		{
+			if (P.bOptional) { V = P.Default; continue; }
+			Error = FString(TEXT("Invalid preset field: ")) + P.Key;
+			return false;
+		}
 		if (!Root->TryGetNumberField(P.Key, V) || !FMath::IsFinite(V) || V < P.Min || V > P.Max
 			|| (P.Step >= 1 && FMath::FloorToDouble(V) != V))
 		{

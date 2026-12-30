@@ -1,5 +1,7 @@
 # 05 · Physics & Simulation — 测试用例
 
+**2026-12-28**　`CosmFoundry.Part.Aero.FrameAndLimits` 验证局部速度、马赫数与载荷比例。`CosmFoundry.AeroLab.Loads` 对照 VAB 两轴裕度。`CosmFoundry.Flight.AeroIntegration` 校验自由自旋和等质量双舱接头力。逆行回归与完整命令见[气动一致性方案](../../Design/AERO_CONSISTENCY_PLAN.md)。
+
 **2026-12-26**　编辑器运行 `CosmFoundry.Part.Aero` 和 `CosmFoundry.Vessel`，游戏运行 `CosmFoundry.Flight.Thermal`、`CosmFoundry.Flight.LocalFracture` 和 `CosmFoundry.Flight.CommandOverheat`。对照反向、侧飞、正常防护、热态分离和高温故障。
 
 > 轨道数值在编辑器自动化中验证，飞行路径在游戏世界内验收。

@@ -117,7 +117,7 @@ bool FCosmCF25RModelsTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("%s renders as one authored mesh"), *Label),
 			Layers.Num() == 1 && Layers[0].Mesh == Mesh);
 	}
-	TestEqual(TEXT("Entire authored catalog"), Authored, 85);
+	TestEqual(TEXT("Entire authored catalog"), Authored, 86);
 	TestEqual(TEXT("Three rings and six stackable sections"), Procedural, 9);
 
 	Switch->SetWithCurrentPriority(1);

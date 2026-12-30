@@ -548,7 +548,8 @@ bool CosmBuildChunkMesh(
 			Planet, RadialDir[I], HeightCache[I] - Planet.SeaLevelMeters, Slope, Geography);
 
 		OutMesh.Normals[I] = VertNormal;
-		OutMesh.Colors[I] = Surface.Color;
+		OutMesh.Colors[I] = CosmPlanetVisual::HabitatTint(Planet, Geography, RadialDir[I],
+			HeightCache[I] - Planet.SeaLevelMeters, Slope, Surface.Color);
 		OutMesh.Weights[I] = Surface.Weights();
 	}
 

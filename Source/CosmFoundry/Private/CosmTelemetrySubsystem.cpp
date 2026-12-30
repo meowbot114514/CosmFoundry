@@ -1,5 +1,6 @@
 #include "CosmTelemetrySubsystem.h"
 
+#include "Async/Async.h"
 #include "CosmAscentTask.h"
 #include "CosmCommandAuthority.h"
 #include "CosmDispersion.h"
@@ -357,6 +358,8 @@ void UCosmTelemetrySubsystem::StartExportSegment()
 	PendingEvents.Reset();
 	PendingSampleLines = 0;
 	PendingEventLines = 0;
+	bSampleFileCreated = false;
+	bEventFileCreated = false;
 }
 
 void UCosmTelemetrySubsystem::ResetEdgeState(FVesselState& State)
@@ -614,56 +617,122 @@ void UCosmTelemetrySubsystem::FlushBuffers(bool bForce)
 		return;
 	}
 	const double Wall = FPlatformTime::Seconds();
-	if (!bForce && PendingSampleLines < 32 && PendingEventLines < 8 && Wall - LastFlushWall < FlushIntervalSec)
+	if (bForce)
+	{
+		// Explicit flush / teardown / tests need a completed write.
+		if (ExportWrite.IsValid())
+		{
+			ExportWrite.Wait();
+			ExportWrite = TFuture<void>();
+		}
+		IFileManager& FM = IFileManager::Get();
+		if (!PendingSamples.IsEmpty())
+		{
+			FString Text = MoveTemp(PendingSamples);
+			PendingSamples.Reset();
+			if (!bSampleFileCreated)
+			{
+				Text = FString(SampleHeader) + Text;
+				bSampleFileCreated = true;
+			}
+			if (FFileHelper::SaveStringToFile(Text, *SamplePath,
+				FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &FM, FILEWRITE_Append))
+			{
+				ExportedSamples += PendingSampleLines;
+			}
+			PendingSampleLines = 0;
+		}
+		if (!PendingEvents.IsEmpty())
+		{
+			FString Text = MoveTemp(PendingEvents);
+			PendingEvents.Reset();
+			if (!bEventFileCreated)
+			{
+				Text = FString(EventHeader) + Text;
+				bEventFileCreated = true;
+			}
+			if (FFileHelper::SaveStringToFile(Text, *EventPath,
+				FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &FM, FILEWRITE_Append))
+			{
+				ExportedEvents += PendingEventLines;
+			}
+			PendingEventLines = 0;
+		}
+		LastFlushWall = Wall;
+		WriteSummaryFile();
+		return;
+	}
+	if (PendingSampleLines < 32 && PendingEventLines < 8 && Wall - LastFlushWall < FlushIntervalSec)
 	{
 		return;
 	}
 	if (PendingSamples.IsEmpty() && PendingEvents.IsEmpty())
 	{
-		if (bForce) { WriteSummaryFile(); }
 		return;
 	}
-	IFileManager& FM = IFileManager::Get();
-	if (!PendingSamples.IsEmpty())
+	if (ExportWrite.IsValid())
 	{
-		if (!FM.FileExists(*SamplePath))
-		{
-			PendingSamples = FString(SampleHeader) + PendingSamples;
-		}
-		if (FFileHelper::SaveStringToFile(PendingSamples, *SamplePath,
-			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &FM, FILEWRITE_Append))
-		{
-			ExportedSamples += PendingSampleLines;
-		}
+		if (!ExportWrite.IsReady()) { return; }
+		ExportWrite.Wait();
+		ExportWrite = TFuture<void>();
+	}
+	const bool bWriteSample = !PendingSamples.IsEmpty();
+	const bool bWriteEvents = !PendingEvents.IsEmpty();
+	FString SampleText, EventText;
+	if (bWriteSample)
+	{
+		SampleText = MoveTemp(PendingSamples);
 		PendingSamples.Reset();
+		if (!bSampleFileCreated)
+		{
+			SampleText = FString(SampleHeader) + SampleText;
+			bSampleFileCreated = true;
+		}
+		ExportedSamples += PendingSampleLines;
 		PendingSampleLines = 0;
 	}
-	if (!PendingEvents.IsEmpty())
+	if (bWriteEvents)
 	{
-		if (!FM.FileExists(*EventPath))
-		{
-			PendingEvents = FString(EventHeader) + PendingEvents;
-		}
-		if (FFileHelper::SaveStringToFile(PendingEvents, *EventPath,
-			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &FM, FILEWRITE_Append))
-		{
-			ExportedEvents += PendingEventLines;
-		}
+		EventText = MoveTemp(PendingEvents);
 		PendingEvents.Reset();
+		if (!bEventFileCreated)
+		{
+			EventText = FString(EventHeader) + EventText;
+			bEventFileCreated = true;
+		}
+		ExportedEvents += PendingEventLines;
 		PendingEventLines = 0;
 	}
 	LastFlushWall = Wall;
+	const FString SamplePathCopy = SamplePath;
+	const FString EventPathCopy = EventPath;
+	ExportWrite = Async(EAsyncExecution::ThreadPool,
+		[SamplePathCopy, EventPathCopy, SampleText = MoveTemp(SampleText), EventText = MoveTemp(EventText),
+			bWriteSample, bWriteEvents]()
+		{
+			IFileManager& Files = IFileManager::Get();
+			if (bWriteSample)
+			{
+				FFileHelper::SaveStringToFile(SampleText, *SamplePathCopy,
+					FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &Files, FILEWRITE_Append);
+			}
+			if (bWriteEvents)
+			{
+				FFileHelper::SaveStringToFile(EventText, *EventPathCopy,
+					FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &Files, FILEWRITE_Append);
+			}
+		});
 
-	// Rotate oversized logs so long sessions stay manageable.
+	// Rotate oversized logs so long sessions stay manageable. Only happens
+	// after ~16 MB; waiting here keeps segment headers deterministic.
+	IFileManager& FM = IFileManager::Get();
 	if (FM.FileSize(*SamplePath) > MaxExportBytes || FM.FileSize(*EventPath) > MaxExportBytes)
 	{
+		ExportWrite.Wait();
+		ExportWrite = TFuture<void>();
 		WriteSummaryFile();
 		++RotationIndex;
 		StartExportSegment();
-	}
-	if (bForce)
-	{
-		WriteSummaryFile();
 	}
 }
 

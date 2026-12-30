@@ -19,7 +19,7 @@
 | PART-A09 | `CosmFoundry.Part.LargeVesselRelease` | 四级各 2,500 件，连续分离三次，核对母船保留模块、子船级号及剩油、分离速度，以及碎片批次中的位置、朝向、缩放和数量 | PASS（2026-12-10，Win64 Editor） |
 | PART-A10 | `CosmFoundry.Part.SurfaceRocketBatchStage` | 300 件地表火箭经 `StageRocket` 分级后，检查剩余 150 件的位置、上面级保留的 321 kg 推进剂、批次注册状态及可视部件的碰撞设置 | PASS（2026-12-10，Win64 Editor） |
 | PART-A11 | `CosmFoundry.Part.CF25` | CF25 四件（pod_mk2/decoupler_m/tank_m/engine_forge）网格绑定、物理不变、PBR 槽、VAB 拾取与 0.45 m 分离器装配高度 12.25 m | PASS（2026-12-25，Editor） |
-| PART-A12 | `CosmFoundry.Part.CF25R` | 遍历全部 94 个目录 ID：85 件绑定 `/Game/CF25/SM_<id>` 且槽 0 材质一致，9 件整流罩保持程序化；关闭 `cosm.Parts.CF25` 时全部回退；ATL-1 腿（撞限 22 m/s、枢轴 −0.6 m）与四向 RCS 块（模型铭牌 4×220 N，游戏目录 3000 N/喷口） | PASS（2026-12-28，Editor） |
+| PART-A12 | `CosmFoundry.Part.CF25R` | 遍历全部 95 个目录 ID：86 件绑定 `/Game/CF25/SM_<id>` 且槽 0 材质一致，9 件整流罩保持程序化；关闭 `cosm.Parts.CF25` 时全部回退；ATL-1 腿（撞限 22 m/s、枢轴 −0.6 m）与四向 RCS 块（模型铭牌 4×220 N，游戏目录 3000 N/喷口） | PASS（2026-12-28，Editor；2026-12-29 目录追加 f35a 后更新为 95/86，复跑见 F-35A 文档） |
 | PART-A13 | `CosmFoundry.Vessel.CF25RQuadRcs` | 单块四向 35° 外倾喷口方向；四块 16 喷口 ±X/±Y/±Z 平衡平移与三轴力矩矩阵满秩（游戏目录 3000 N/喷口） | PASS（2026-12-25，Editor；数值 2026-12-26 更新） |
 | PART-A14 | `CosmFoundry.Flight.CF25RPathfinder` | VAB 载入 24 件整机、发射台静止、4 腿/16 喷口、分离后 13 件着陆级、六向 RCS 权限与 +Z 脉冲 | PASS（2026-12-25，Game） |
 | PART-A15 | `CosmFoundry.Flight.CF25RAscentToOrbit` | 整机自动上升入轨：Pe 145.1 km、e 0.0115、Stage 1 剩油 5,085 kg、maxQ 18.9 kPa | PASS（2026-12-25，Game） |
@@ -28,6 +28,9 @@
 | PART-A18 | `CosmFoundry.Part.LegacyFairingDefault` | 无配置旧环隐式 2 瓣整罩（4 片，210 kg = 旧 320 − 环 110）、环保留；旧全高变换迁移底面不变 | PASS（2026-12-25，Win64 Editor） |
 | PART-A19 | `CosmFoundry.Part.FairingMeshGeneration` | 运行时环/筒段/头锥/单瓣网格生成、1 m 包络、瓣数缓存键 | PASS（2026-12-25，Win64 Editor） |
 | PART-A20 | `CosmFoundry.Vab.FairingDesigner` | 瓣数归一化；沿 +Z 堆叠；点击部件打开弹窗；瓣数同步整条堆叠；Vessel 定义与 craft JSON 往返；旧 craft 迁移、隐式罩替换 | PASS（2026-12-25，Win64 Editor） |
+
+| PART-A21 | `CosmFoundry.Part.F35A` / `.Aero` / `.Performance` | 单件 F-35A：目录参数（9,980 kg 空重、8,390 kg 油、191.3 kN、Isp 1,200 s）、前三点轮式起落架与 2.56° 停机仰角、Cd0 与跨声速峰、失速/失速后、超声速升力衰减、俯仰/偏航静稳定、阻尼、12 g 限幅、11 km 配平、空气涡轮推力衰减与升限包络 | 见 [F-35A 文档](../../../Verification/F35A_AIRCRAFT_2026-12-29.md) 执行记录 |
+| PART-A22 | `CosmFoundry.AeroLab.F35A` / `CosmFoundry.Flight.F35ALaunch` | 风洞参考量 42.7 m²/MAC 4.17、静态系数与扫描、120/240 Hz 释放；VAB 单件 `f35a` 滚出 900 m 跑道（解析道面、3 轮点、无垂直夹持）、满油门滑跑、68 m/s 抬前轮、12° SAS 保持、约 83 m/s 离地并在 512 m 处爬升 5 m（耗油、无损伤） | 见 [F-35A 文档](../../../Verification/F35A_AIRCRAFT_2026-12-29.md) 与 [跑道与横向起飞](../../../Verification/RUNWAY_TAKEOFF_2026-12-29.md) 执行记录 |
 
 运行部件回归和实际耗油场景。万件用例另记录一次阻力几何构建耗时，单位为毫秒。
 

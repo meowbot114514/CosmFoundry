@@ -4,7 +4,11 @@
 
 #include "CosmPlanetActor.h"
 #include "CosmBodyRotation.h"
+#include "CosmOriginSubsystem.h"
+#include "CosmTimeSubsystem.h"
+#include "Components/SceneComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "ProceduralMeshComponent.h"
@@ -207,6 +211,97 @@ bool FCosmPqsChunkPlacementTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("A 240 Hz spin step moves the patch to its absolute target"),
 			North.Mesh->GetComponentLocation().Equals(Expected, 0.1));
 	}
+	// This actor has no focus provider. Position changes above automatically
+	// selected shell-only mode, even though the fixture showed its own twin.
+	Terrain.SetSuppressed(false);
+	TestTrue(TEXT("Only the visible collision twin needs frame sync"),
+		Terrain.ActiveCollisionKeys.Contains(int64(NorthEdge.Key())));
+	Terrain.SetSuppressed(true);
+	TestTrue(TEXT("Suppression disables contacts before deferred release"),
+		Terrain.ActiveCollisionKeys.IsEmpty() && !North.bCollisionEnabled && !North.CollisionMesh->IsQueryCollisionEnabled());
+	TestTrue(TEXT("Short map visits retain reusable geometry"),Terrain.IsChunkBuilt(NorthEdge));
+	Terrain.SetSuppressed(false);
+	Terrain.DrainRetiredChunks();
+	TestTrue(TEXT("Resumption cancels pending retirement"),Terrain.IsChunkBuilt(NorthEdge));
+	Terrain.SetSuppressed(true);
+	for (int32 I=0; I<4; ++I) { Terrain.DrainRetiredChunks(); }
+	TestEqual(TEXT("Suppressed chunks drain over bounded passes"), Terrain.GetBuiltChunkCount(),0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmPqsFocusProviderTest,
+	"CosmFoundry.Planetary.PqsFocusProvider",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmPqsFocusProviderTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World)) { return false; }
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	auto* Planet = World->SpawnActor<ACosmPlanetActor>();
+	if (!TestNotNull(TEXT("Planet actor"), Planet)) { return false; }
+	Planet->FarShell = nullptr;
+	auto* Definition = NewObject<UPlanetDefinition>(Planet);
+	Definition->RadiusMeters = 2000000.0;
+	Definition->RotationPeriodSec = 86400.0;
+	Definition->AxialTiltDeg = 17.0;
+	Definition->bHasOcean = false;
+	Planet->InitWithDefinition(Definition);
+	const FVector PlanetUniM(1.0e8, -2.0e8, 3.0e7);
+	Planet->SetUniversePosMeters(PlanetUniM);
+	Planet->SetUniverseRotation(FQuat(FVector::UpVector, 0.73));
+	const FQuat PlanetRot = Planet->GetActorQuat();
+
+	auto* Focus = World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("Focus actor"), Focus)) { return false; }
+	USceneComponent* Root = NewObject<USceneComponent>(Focus, TEXT("Root"));
+	Focus->SetRootComponent(Root);
+	Root->RegisterComponent();
+
+	UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>();
+	UCosmTimeSubsystem* Clock = World->GetSubsystem<UCosmTimeSubsystem>();
+	if (!TestNotNull(TEXT("Origin subsystem"), Origin) || !TestNotNull(TEXT("Time subsystem"), Clock))
+	{
+		return false;
+	}
+	Origin->SetFocusActor(Focus);
+	Origin->InitializeOriginAt(PlanetUniM);
+	Clock->SetUniverseTime(123.5);
+	UCosmTerrainLODComponent& Terrain = *Planet->Terrain;
+	// InitWithDefinition had no focus yet, so visual state suppressed the PQS.
+	Terrain.SetSuppressed(false);
+
+	// The actor sits on the opposite side of the planet; the provider gives the
+	// current-epoch focus near the north pole. The quadtree must use the provider.
+	Focus->SetActorLocation(Origin->ToWorldCm(PlanetUniM + FVector(-500000.0, 0.0, 0.0)));
+	const FVector ProviderRelM(120000.0, -340000.0, 510000.0);
+	const FVector ProviderUniM = PlanetUniM + PlanetRot.RotateVector(ProviderRelM);
+	double SeenEpoch = -1.0;
+	Origin->SetFocusUniverseProvider(
+		[ProviderUniM, &SeenEpoch](const AActor*, double EpochSec, FVector& OutUniM)
+		{
+			SeenEpoch = EpochSec;
+			OutUniM = ProviderUniM;
+			return true;
+		});
+	Terrain.TickComponent(0.016f, LEVELTICK_All, nullptr);
+	const FVector ExpectedBodyFixedM = PlanetRot.UnrotateVector(ProviderUniM - PlanetUniM);
+	TestEqual(TEXT("Quadtree resolves the current universe epoch"), SeenEpoch, 123.5);
+	TestTrue(FString::Printf(TEXT("Quadtree focus uses the provider (err %.6f m)"),
+		FVector::Dist(Terrain.GetFocusBodyFixedM(), ExpectedBodyFixedM)),
+		FVector::Dist(Terrain.GetFocusBodyFixedM(), ExpectedBodyFixedM) < 1.0e-6);
+
+	// Without a provider the actor transform remains the compatibility fallback.
+	Origin->SetFocusUniverseProvider(nullptr);
+	const FVector ActorRelM(-70000.0, 80000.0, -210000.0);
+	Focus->SetActorLocation(Origin->ToWorldCm(PlanetUniM + PlanetRot.RotateVector(ActorRelM)));
+	Terrain.TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TestTrue(FString::Printf(TEXT("Quadtree focus falls back to the actor (err %.6f m)"),
+		FVector::Dist(Terrain.GetFocusBodyFixedM(), ActorRelM)),
+		FVector::Dist(Terrain.GetFocusBodyFixedM(), ActorRelM) < 1.0e-6);
 	return true;
 }
 

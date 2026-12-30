@@ -62,7 +62,7 @@ void FArticleView::Build(const UVesselDefinition& Craft, const FTunnel& T)
 	{
 		const auto& Inst = Craft.Parts[P.DefinitionIndex];
 		TArray<CosmVesselVisuals::FLayer> Layers;
-		CosmVesselVisuals::ComposePartLayers(*Inst.Part, Inst.RelTransform, Layers, &Inst.Fairing);
+		CosmVesselVisuals::ComposePartLayers(*Inst.Part, Inst.RelTransform, Layers, &Inst.Fairing, &Inst.Customization);
 		for (const auto& Layer : Layers)
 		{
 			if (!Layer.Mesh) { continue; }

@@ -4,6 +4,7 @@
 
 #include "CosmKepler.h"
 #include "CosmMapOrbitMath.h"
+#include "CosmMapOrbitCache.h"
 #include "CosmTelemetry.h"
 
 namespace
@@ -15,6 +16,79 @@ namespace
 		CosmKepler::StateToElements(Pos, Vel, GM, Epoch, Elements);
 		return Elements;
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMapOrbitCacheTest, "CosmFoundry.Map.OrbitCache",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmMapOrbitCacheTest::RunTest(const FString&)
+{
+	FCosmMapOrbitCache Cache;
+	FOrbitalElements Ship;
+	Ship.SemiMajorAxisM = 7.e6;
+	Ship.Eccentricity = 0.;
+	constexpr double GM = 3.986e14;
+	auto* Path = Cache.Ellipse(Ship, 64);
+	if (!TestNotNull(TEXT("Bound ellipse can be cached"), Path)) { return false; }
+	auto Shifted = Ship;
+	Shifted.EpochTimeSec = 42;
+	Shifted.MeanAnomalyAtEpoch = .75;
+	TestTrue(TEXT("A phase change does not change an outline"), Cache.Ellipse(Shifted, 64) == Path);
+	int32 Calls = 0;
+	auto Pixel = [&](FVector P, FVector2D& Out)
+	{
+		++Calls;
+		Out = FVector2D(P.X, P.Y);
+		return true;
+	};
+	const FIntRect View(0, 0, 800, 600);
+	const FVector Center(400, 300, 0);
+	Cache.Project(*Path, Center, 1.e-5, View, FMatrix::Identity, false, Pixel);
+	Cache.Project(*Path, Center, 1.e-5, View, FMatrix::Identity, false, Pixel);
+	TestEqual(TEXT("Repeated hover projects only once"), Calls, 65);
+	TestEqual(TEXT("Block bounds retain the crossing segment"), Path->NearestChord(
+		(Path->Pixels[15]+Path->Pixels[16])*.5, 1.), 15);
+	TestEqual(TEXT("No chord for a mouse far from the outline"), Path->NearestChord(FVector2D(0,0), 10.), INDEX_NONE);
+	Cache.Project(*Path, Center + FVector(5,0,0), 1.e-5, View, FMatrix::Identity, false, Pixel);
+	TestEqual(TEXT("Moving the reference body invalidates projected points"), Calls, 130);
+	FMatrix Changed = FMatrix::Identity;
+	Changed.M[0][0] = 2;
+	Cache.Project(*Path, Center + FVector(5,0,0), 1.e-5, View, Changed, false, Pixel);
+	TestEqual(TEXT("Changing the camera invalidates projected points"), Calls, 195);
+	TestFalse(TEXT("Excessive geometry is rejected"), Cache.Ellipse(Ship, FCosmMapOrbitCache::MaxSegments + 1) != nullptr);
+
+	// Two circular trajectories have an interior conjunction at t=500 s.
+	auto Target = Ship;
+	Target.SemiMajorAxisM = 9.e6;
+	auto Rate = [](double Radius) { return FMath::Sqrt(3.986e14/(Radius*Radius*Radius)); };
+	Target.MeanAnomalyAtEpoch = 500.*(Rate(Ship.SemiMajorAxisM) - Rate(Target.SemiMajorAxisM));
+	CosmMapOrbit::FClosestApproach CA;
+	TestTrue(TEXT("Initial search succeeds"), Cache.ClosestApproach(Ship,Target,GM,0.,1000.,128,CA));
+	TestTrue(TEXT("Conjunction occurs inside the window"), FMath::IsNearlyEqual(CA.TimeSec, 500., .01));
+	TestTrue(TEXT("Slow advance retains interior conjunction"), Cache.ClosestApproach(Ship,Target,GM,.01,1000.,128,CA));
+	TestEqual(TEXT("Sliding window accepts a proven safe suffix"), Cache.ForecastHits(), 1);
+	CosmMapOrbit::FClosestApproach Direct;
+	TestTrue(TEXT("Fresh solve agrees with rolling forecast"),
+		CosmMapOrbit::ClosestApproach(Ship,Target,GM,.01,1000.,128,Direct)
+		&& FMath::IsNearlyEqual(Direct.DistanceM, CA.DistanceM, .001)
+		&& FMath::IsNearlyEqual(Direct.TimeSec, CA.TimeSec, .01));
+	TestTrue(TEXT("Warp past conjunction does not reuse past events"),
+		Cache.ClosestApproach(Ship,Target,GM,600.,1000.,128,CA) && CA.TimeSec >= 600.);
+	TestTrue(TEXT("Changing the phase invalidates the forecast"),
+		Cache.ClosestApproach(Shifted,Target,GM,600.,1000.,128,CA) && Cache.ForecastHits() == 1);
+	CosmMapOrbit::FEncounter Flyby;
+	TestFalse(TEXT("Disjoint radial bands reject encounter"),
+		Cache.EncounterWithBody(Ship,Target,GM,0.,1000.,1.e10,1.e4,1.e5,128,Flyby));
+	TestEqual(TEXT("No encounter sweep was needed"), Cache.RejectedPairs(), 1);
+	for (int32 I=0; I<FCosmMapOrbitCache::MaxOutlines+3; ++I)
+	{
+		Ship.InclinationDeg = I;
+		Cache.Ellipse(Ship, 32);
+		Cache.ClosestApproach(Ship,Target,GM,0.,1000.,16,CA);
+	}
+	TestEqual(TEXT("Geometry count is bounded while editing"), Cache.NumOutlines(), FCosmMapOrbitCache::MaxOutlines);
+	TestEqual(TEXT("Prediction count is bounded while editing"), Cache.NumForecasts(), FCosmMapOrbitCache::MaxForecasts);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(

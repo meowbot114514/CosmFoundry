@@ -10,7 +10,7 @@ struct FCosmSimulationStep
 {
 	double StartUniverseTimeSec = 0.0;
 	double EndUniverseTimeSec = 0.0;
-	float RealDeltaTimeSec = 0.0f;
+	double RealDeltaTimeSec = 0.0;
 	double EffectiveWarpRate = 1.0;
 };
 
@@ -129,7 +129,7 @@ public:
 	static const TArray<double>& GetWarpRates();
 
 	/** Helper for other subsystems: effective delta in universe seconds. */
-	double AdvanceAndGetDelta(float RealDeltaTime);
+	double AdvanceAndGetDelta(double RealDeltaTime);
 
 private:
 	void ClampWarpIndex();

@@ -55,6 +55,14 @@ bool CosmFlightSurface::SampleFloor(const ACosmPlanetActor& Planet, FCosmBodyHan
 					if (OutNormal) { *OutNormal = DeckNormal; }
 				}
 			}
+			if (It->RunwayRadiusAt(Body, Out.BodyToInertial, Out.GetRadialUp(), DeckRadiusM, &DeckNormal))
+			{
+				if (!Out.DeckHeightM || DeckRadiusM - Out.DatumRadiusM > *Out.DeckHeightM)
+				{
+					Out.DeckHeightM = DeckRadiusM - Out.DatumRadiusM;
+					if (OutNormal) { *OutNormal = DeckNormal; }
+				}
+			}
 		}
 	}
 	if (OutNormal && (!Out.DeckHeightM || *Out.DeckHeightM < Out.GetNaturalHeightM()))

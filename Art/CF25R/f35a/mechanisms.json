@@ -1,0 +1,86 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "f35a.glb",
+  "axes": {
+    "up": "+X (part frame)",
+    "span": "+Y",
+    "nose": "+Z"
+  },
+  "part_id": "f35a",
+  "designation": "MB-X0-AER-F35A-A-A",
+  "status": "active",
+  "part_type": "AER",
+  "generator": "aircraft",
+  "batch": "P3",
+  "size_m": [
+    3.323,
+    10.722,
+    15.67
+  ],
+  "visual_envelope_m": [
+    3.323,
+    10.722,
+    15.67
+  ],
+  "geometry": {
+    "archetype": "F-35A Lightning II single-piece airframe (opened DSI intakes + F135 turbofan)",
+    "source_scene": "F35A.blend (art frame -X nose, +Y left, +Z up)",
+    "airflow_report": "airflow_report.json",
+    "intakes": {
+      "baffles_removed": [
+        "DSI.Baffle.L",
+        "DSI.Baffle.R"
+      ],
+      "ducts": [
+        "Airflow.SDuct.L",
+        "Airflow.SDuct.R"
+      ],
+      "plenum": "Airflow.InletPlenum",
+      "duct_wall_m": 0.028,
+      "engine_axis": [
+        0.0,
+        0.0
+      ]
+    },
+    "engine": {
+      "layout": "two-spool low-bypass afterburning turbofan (F135-class, visual model)",
+      "fan_stages": 3,
+      "compressor_stages": 6,
+      "turbine_stages": 3,
+      "afterburner_flame_holder_rings": 3,
+      "nozzle": "existing 15-petal assembly, backdrop discs removed",
+      "removed_backdrop_objects": 52
+    },
+    "triangle_reduction": {
+      "source_triangles": 729298,
+      "target_triangles": 40000,
+      "final_triangles": 39384
+    }
+  },
+  "statistics": {
+    "components": 1,
+    "vertices": 21578,
+    "triangles": 39384,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Gunmetal",
+      "MB.Titanium6Al4V",
+      "MB.Carbon",
+      "MB.HeatTintedInconel",
+      "MB.SapphireGlass"
+    ],
+    "min_x": -1.6615,
+    "max_x": 1.6615,
+    "min_z": -7.835,
+    "max_z": 7.835,
+    "max_radius_m": 5.388089,
+    "center_origin_shift": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}

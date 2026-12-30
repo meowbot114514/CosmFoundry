@@ -42,9 +42,15 @@ TConstArrayView<FCosmPlanetParameter> FCosmPlanetRecipe::Parameters()
 		{TEXT("baseTemperature"), TEXT("Equator (C)"), TEXT("Climate"), EKind::Earth, &FCosmPlanetRecipe::BaseTemperature, -40, 65, 1, true},
 		{TEXT("polarDrop"), TEXT("Polar drop (C)"), TEXT("Climate"), EKind::Earth, &FCosmPlanetRecipe::PolarDrop, 0, 100, 1, false},
 		{TEXT("humidity"), TEXT("Humidity bias"), TEXT("Climate"), EKind::Earth, &FCosmPlanetRecipe::Humidity, -0.8, 0.8, 0.01, false},
+		{TEXT("windStrength"), TEXT("Wind strength"), TEXT("Climate"), EKind::Earth, &FCosmPlanetRecipe::WindStrength, 0.2, 2, 0.05, false, true, 1},
+		{TEXT("oceanEvaporation"), TEXT("Ocean evaporation"), TEXT("Climate"), EKind::Earth, &FCosmPlanetRecipe::OceanEvaporation, 0.2, 2, 0.05, false, true, 1},
+		{TEXT("rainShadow"), TEXT("Rain shadow"), TEXT("Climate"), EKind::Earth, &FCosmPlanetRecipe::RainShadow, 0.2, 2, 0.05, false, true, 1},
 		{TEXT("snowLine"), TEXT("Snow line (m)"), TEXT("Climate"), EKind::Earth, &FCosmPlanetRecipe::SnowLine, 500, 10500, 50, true},
-		{TEXT("vegetation"), TEXT("Plant tint"), TEXT("Climate"), EKind::Earth, &FCosmPlanetRecipe::Vegetation, 0, 1, 0.01, false},
+		{TEXT("vegetation"), TEXT("Vegetation cover"), TEXT("Climate"), EKind::Earth, &FCosmPlanetRecipe::Vegetation, 0, 1, 0.01, false},
 		{TEXT("aridity"), TEXT("Desert tint"), TEXT("Climate"), EKind::Earth, &FCosmPlanetRecipe::Aridity, 0, 1, 0.01, false},
+		{TEXT("wetlandBias"), TEXT("Wetland cover"), TEXT("Hydrology"), EKind::Earth, &FCosmPlanetRecipe::WetlandBias, 0, 2, 0.05, false, true, 1},
+		{TEXT("riverDensity"), TEXT("River density"), TEXT("Hydrology"), EKind::Earth, &FCosmPlanetRecipe::RiverDensity, 0.25, 3, 0.05, false, true, 1},
+		{TEXT("lakeAbundance"), TEXT("Lake abundance"), TEXT("Hydrology"), EKind::Earth, &FCosmPlanetRecipe::LakeAbundance, 0.25, 3, 0.05, false, true, 1},
 		{TEXT("seaHue"), TEXT("Sea hue shift"), TEXT("Palette"), EKind::Earth, &FCosmPlanetRecipe::SeaHue, -180, 180, 1, false},
 		{TEXT("beachHue"), TEXT("Beach hue shift"), TEXT("Palette"), EKind::Earth, &FCosmPlanetRecipe::BeachHue, -180, 180, 1, false},
 		{TEXT("rockHue"), TEXT("Rock hue shift"), TEXT("Palette"), EKind::Earth, &FCosmPlanetRecipe::RockHue, -180, 180, 1, false},
@@ -83,7 +89,9 @@ FString FCosmPlanetRecipe::CacheKey() const
 	FString Result = FString::Printf(TEXT("|gen%d.%d.r3"), Version, int32(Kind));
 	for (const auto& P : Parameters())
 	{
-		if (P.Supports(*this)) { Result += FString::Printf(TEXT("|%s=%.17g"), P.Key, this->*P.Field); }
+		if (!P.Supports(*this)) { continue; }
+		if (P.bOptional && (this->*P.Field) == P.Default) { continue; }
+		Result += FString::Printf(TEXT("|%s=%.17g"), P.Key, this->*P.Field);
 	}
 	return Result;
 }

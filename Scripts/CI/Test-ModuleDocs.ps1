@@ -10,6 +10,7 @@ if (-not $RepoRoot) {
     $RepoRoot = (Resolve-Path (Join-Path $ScriptDir "..\..")).Path
 }
 $RepoRoot = (Resolve-Path $RepoRoot).Path
+& (Join-Path $PSScriptRoot '..\Test\StartTestMonitors.ps1') -SavedDir (Join-Path $RepoRoot 'Saved')
 $ModulesRoot = Join-Path $RepoRoot "Docs\Modules"
 $IndexPath = Join-Path $ModulesRoot "README.md"
 

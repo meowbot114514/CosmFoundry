@@ -5,15 +5,25 @@
 ## 入门
 
 - [D01 轨道交会、对接与补给任务](Verification/ORBITAL_DOCKING_D01_2026-12-27.md)
+- [浮动原点 float→double 与抖动验证（2026-12-29）](Verification/ORIGIN_DOUBLE_AND_FLOAT_AUDIT_2026-12-29.md)
+- [物理公式总览（Markdown 数学渲染）](PHYSICS_FORMULAS.md)
+- [时间变速精度与自动变速倍率优化（2026-12-30）](Verification/TIME_WARP_PRECISION_AND_AUTO_RATE_2026-12-30.md)
+- [星球生成器高低差可见性排查与修复（2026-12-30）](Verification/PLANET_RELIEF_VISIBILITY_2026-12-30.md)
+- [全球生态水文场第一阶段与 Planet Lab 图层（2026-12-30）](Verification/ECOLOGY_HYDROLOGY_FIELD_2026-12-30.md)
+- [星球绘制器绘图导入与主星重新生成（2026-12-31）](Verification/PLANET_PAINTER_IMPORT_AND_NEW_HOME_2026-12-31.md)
 
 
 - [行星大气、飞行和再入](Design/AERO_ENVIRONMENT.md) · [部件气动](Design/VESSEL_AERO.md) · [逐件热力](Design/VESSEL_HEAT.md)
+- [飞船热网络与轨道推进的架构决策](adr/0009-thermal-network.md)
+- [飞船气动一致性修复与后续标定方案](Design/AERO_CONSISTENCY_PLAN.md)
 - [气动、热力与程序化生态联合验收（2026-12-26）](Verification/AERO_THERMAL_ECOLOGY_2026-12-26.md)
 
 - [星球生成 v2 与 Planet Lab](Design/PLANET_LAB.md)
+- [星球美术与可复用生态分布](Design/PLANET_ART_ECOLOGY.md)
 - [星球生成与实验室验证（2026-12-26）](Verification/PLANET_LAB_2026-12-26.md)
 - [游戏内定制的可搭建整流罩（Fairing Kit，2026-12-25）](Design/FAIRING_KIT.md)
 - [整流罩套件验证（2026-12-25）](Verification/FAIRING_KIT_2026-12-25.md)
+- [轨道地图操作 01～06](Design/MAP_INTERACTION.md)
 - [系统地图轨道显示、焦点与操作体验升级（2026-12-26）](Design/MAP_ORBIT_AND_PLANET_PRESENTATION.md)
 - [系统地图轨道显示、焦点与操作体验升级验证（2026-12-26）](Verification/MAP_ORBIT_UI_2026-12-26.md)
 - [机动节点中心拖动 T+/T- 验证（2026-12-26）](Verification/MANEUVER_NODE_TIME_DRAG_2026-12-26.md)
@@ -101,6 +111,7 @@
 
 ## 性能测试
 
+- [性能专项测试与减面验证](Performance/SPECIAL_SCENARIOS.md)
 - [飞行监测、独立窗口与任务定义](Performance/FLIGHT_MONITOR.md)
 - [性能交接文档](Performance/HANDOFF.md)
 - [性能系统设计](Performance/SYSTEM_DESIGN.md)
@@ -124,6 +135,7 @@
 - [自动规划与飞行可视化目标：现状对照与实施基线](Design/AUTONOMOUS_FLIGHT_SYSTEM_BASELINE.md)
 - [飞行数据契约与任务状态机（Phase 0）](Design/FLIGHT_DATA_CONTRACTS.md)
 - [VAB 设计](VAB_Design.md)
+- [机库模型目录、拖动与吸附操作](Design/VAB_CATALOG_AND_MOVEMENT.md)
 - [共享世界地表 EVA](EVA_Design.md)
 - [殖民地区块架构](COLONY_ARCHITECTURE.md)
 - [殖民地工业经济设计与验收 · 从航天基地到地月工业文明](COLONY_PROGRESSION_PLAN.md) · [架构决策](adr/0008-colony-industrial-economy.md)

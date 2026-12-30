@@ -2,6 +2,7 @@
 #include "Performance/CosmLive.h"
 
 #include "CosmSun.h"
+#include "CosmSolarBatch.h"
 #include "CosmKepler.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
@@ -9,6 +10,7 @@
 #include "CosmVesselActor.h"
 #include "CosmVesselSwarmRenderer.h"
 #include "Engine/StaticMesh.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
@@ -52,6 +54,12 @@ namespace
 		CosmPerf::FCosmPerfMetricHandle PromotionCount = CosmPerf::RegisterMetric(
 			TEXT("cosm.vessel.promotion_count"),
 			ECosmPerfMetricType::Counter, TEXT("count"), TEXT("Vessel.Swarm"));
+		CosmPerf::FCosmPerfMetricHandle TinyProxyCount = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.tiny_proxy_count"),
+			ECosmPerfMetricType::Gauge, TEXT("count"), TEXT("Vessel.Swarm"));
+		CosmPerf::FCosmPerfMetricHandle RecordStorageBytes = CosmPerf::RegisterMetric(
+			TEXT("cosm.vessel.record_storage_bytes"),
+			ECosmPerfMetricType::Gauge, TEXT("bytes"), TEXT("Vessel.Swarm"));
 		CosmPerf::FCosmPerfMetricHandle RendererMs = CosmPerf::RegisterMetric(
 			TEXT("cosm.vessel.swarm_renderer_ms"),
 			ECosmPerfMetricType::Duration, TEXT("ms"), TEXT("Vessel.Swarm"));
@@ -73,8 +81,9 @@ namespace
 void UCosmVesselSimulationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	Records.Reset();
-	CachedBodies.Reset();
+	Records.Empty();
+	RecordById.Empty();
+	CachedBodies.Empty();
 	NextId = 1;
 	LastOrbitUpdateSec = -1.0;
 	LastPromotionSec = -1.0;
@@ -87,14 +96,18 @@ void UCosmVesselSimulationSubsystem::Deinitialize()
 	{
 		DeactivateRecord(Record);
 	}
-	Records.Reset();
-	CachedBodies.Reset();
+	Records.Empty();
+	RecordById.Empty();
+	CachedBodies.Empty();
 	if (ACosmVesselSwarmRenderer* Renderer = SwarmRenderer.Get())
 	{
 		Renderer->ClearInstances();
 		Renderer->Destroy();
 	}
 	SwarmRenderer.Reset();
+	TinyProxyIds.Empty();
+	DetailedTransforms.Empty();
+	TinyTransforms.Empty();
 	Super::Deinitialize();
 }
 
@@ -114,6 +127,7 @@ FName UCosmVesselSimulationSubsystem::AddRecord(
 {
 	FCosmVesselRecord& Record = Records.AddDefaulted_GetRef();
 	Record.Id = FName(*FString::Printf(TEXT("SAT_%06d"), NextId++));
+	RecordById.Add(Record.Id, Records.Num() - 1);
 	Record.Definition = Definition;
 	if (Definition) { Record.ElectricalBus.Configure(*Definition, 0, 1.0); }
 	Record.Elements = Elements;
@@ -138,30 +152,43 @@ void UCosmVesselSimulationSubsystem::ClearStressRecords()
 			continue;
 		}
 		DeactivateRecord(Records[Index]);
+		RecordById.Remove(Records[Index].Id);
 		Records.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+		if (Records.IsValidIndex(Index)) { RecordById.FindChecked(Records[Index].Id) = Index; }
 	}
 	if (OldCount != Records.Num())
 	{
+		// A completed stress run must not pin the capacity of a 10k satellite fleet.
+		Records.Shrink();
+		RecordById.Compact();
+		RecordById.Shrink();
 		++OrbitRevision;
 	}
 	if (ACosmVesselSwarmRenderer* Renderer = SwarmRenderer.Get())
 	{
 		Renderer->ClearInstances();
 	}
+	ProxyPart.Reset();
+	ProxyRevision = MAX_uint64;
+	TinyProxyIds.Empty();
+	DetailedTransforms.Empty();
+	TinyTransforms.Empty();
+	if (auto* Renderer = SwarmRenderer.Get()) { Renderer->SetProxyMesh(nullptr); }
+	CosmPerf::SetGauge(GetSwarmPerfMetrics().TinyProxyCount, 0);
 	CosmPerf::AddCounter(GetSwarmPerfMetrics().ClearStressCount);
 	CosmPerf::SetGauge(GetSwarmPerfMetrics().RecordCount, Records.Num());
 }
 
 FCosmVesselRecord* UCosmVesselSimulationSubsystem::FindRecord(FName Id)
 {
-	return Records.FindByPredicate(
-		[Id](const FCosmVesselRecord& Record) { return Record.Id == Id; });
+	const int32* Index = RecordById.Find(Id);
+	return Index ? &Records[*Index] : nullptr;
 }
 
 const FCosmVesselRecord* UCosmVesselSimulationSubsystem::FindRecord(FName Id) const
 {
-	return Records.FindByPredicate(
-		[Id](const FCosmVesselRecord& Record) { return Record.Id == Id; });
+	const int32* Index = RecordById.Find(Id);
+	return Index ? &Records[*Index] : nullptr;
 }
 
 AVessel* UCosmVesselSimulationSubsystem::PromoteRecord(FName Id)
@@ -243,7 +270,7 @@ void UCosmVesselSimulationSubsystem::UpdateOrbits(
 		CachedBodies.Add(Info.Handle.Handle, Info);
 	}
 
-	const FCosmBodyInfo* Star = CachedBodies.Find(Orbit->GetRootBodyHandle().Handle);
+	FCosmSolarBatch Solar(*Orbit, BodyInfos);
 	Orbit->BeginEphemerisCache();
 	for (FCosmVesselRecord& Record : Records)
 	{
@@ -263,9 +290,8 @@ void UCosmVesselSimulationSubsystem::UpdateOrbits(
 			if (!SolveRecord(Record, *Body, UniverseTimeSec, *Orbit) || !Record.ElectricalBus.IsInstalled()) { continue; }
 			// Sample the coast conic, not a straight tangent: a long step on a
 			// tangent leaves the orbit and can miss the planet's shadow entirely.
-			CosmSolarSettlement::Settle(Record.ElectricalBus,
-				StartEpochSec, ElapsedSec, Record.RuntimeState.SasMode != 0, 0.0, *Orbit,
-				[&Orbit, StartElements, StartBody, StartPosM](double MidSec) -> FVector
+			Solar.Settle(Record.ElectricalBus, StartEpochSec, ElapsedSec, Record.RuntimeState.SasMode != 0,
+				[&](double MidSec) -> FVector
 				{
 					FCosmBodyInfo ParentInfo;
 					CosmKepler::FOrbitalState State;
@@ -412,6 +438,7 @@ void UCosmVesselSimulationSubsystem::CollectCountMetrics(
 	CosmPerf::SetGauge(Metrics.PartCount, Parts);
 	CosmPerf::SetGauge(Metrics.ActiveActorCount, Active);
 	CosmPerf::SetGauge(Metrics.RecordCount, Records.Num());
+	CosmPerf::SetGauge(Metrics.RecordStorageBytes, Records.GetAllocatedSize() + RecordById.GetAllocatedSize());
 }
 
 void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
@@ -428,12 +455,13 @@ void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
 	ACosmVesselSwarmRenderer* Renderer = SwarmRenderer.Get();
 	constexpr int32 MaxNearInstances = 512;
 	const double RadiusSq = RadiusM * RadiusM;
-	TArray<FVector, TInlineAllocator<32>> NearWorldCm;
+	struct FNearProxy { FVector WorldCm; FName Id; };
+	TArray<FNearProxy, TInlineAllocator<32>> NearWorldCm;
 	for (const FCosmVesselRecord& Record : Records)
 	{
 		if (!Record.IsActive() && FVector::DistSquared(Record.PositionM, ViewerUniM) <= RadiusSq)
 		{
-			NearWorldCm.Add(Origin->ToWorldCm(Record.PositionM));
+			NearWorldCm.Add({Origin->ToWorldCm(Record.PositionM), Record.Id});
 			if (NearWorldCm.Num() == MaxNearInstances)
 			{
 				break;
@@ -442,6 +470,8 @@ void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
 	}
 	if (NearWorldCm.IsEmpty())
 	{
+		TinyProxyIds.Reset();
+		CosmPerf::SetGauge(GetSwarmPerfMetrics().TinyProxyCount, 0);
 		if (Renderer)
 		{
 			Renderer->ClearInstances();
@@ -458,44 +488,78 @@ void UCosmVesselSimulationSubsystem::UpdateNearFieldRenderer(
 		Renderer->Tags.Add(TEXT("CosmVesselSwarmRenderer"));
 		SwarmRenderer = Renderer;
 	}
-	UStaticMesh* ProxyMesh = nullptr;
-	FVector ProxyScale(1.0, 1.0, 1.0);
-	TSet<const UVesselDefinition*> CheckedDefinitions;
-	for (const FCosmVesselRecord& Record : Records)
+	if (ProxyRevision != OrbitRevision)
 	{
-		if (!IsValid(Record.Definition) || CheckedDefinitions.Contains(Record.Definition))
+		ProxyRevision = OrbitRevision;
+		ProxyPart.Reset();
+		TSet<const UVesselDefinition*> Checked;
+		for (const FCosmVesselRecord& Record : Records)
 		{
-			continue;
-		}
-		CheckedDefinitions.Add(Record.Definition);
-		for (const FCosmVesselPartInstance& Instance : Record.Definition->Parts)
-		{
-			if (Instance.Part && !Instance.Part->Visual.Mesh.IsNull())
+			if (!IsValid(Record.Definition) || Checked.Contains(Record.Definition)) { continue; }
+			Checked.Add(Record.Definition);
+			for (const FCosmVesselPartInstance& Mount : Record.Definition->Parts)
 			{
-				ProxyMesh = Instance.Part->Visual.Mesh.LoadSynchronous();
-				if (ProxyMesh)
+				if (Mount.Part && !Mount.Part->Visual.Mesh.IsNull())
 				{
-					ProxyScale = Instance.Part->GetVisualScaleM();
+					ProxyPart = Mount.Part;
 					break;
 				}
 			}
+			if (ProxyPart.IsValid()) { break; }
 		}
-		if (ProxyMesh)
+	}
+	// Preserve the existing shared representative mesh. For a distant swarm
+	// there is no need to load a full craft mesh from disk.
+	UPartDefinition* Part = ProxyPart.Get();
+	UStaticMesh* ProxyMesh = Part ? Part->Visual.Mesh.Get() : nullptr;
+	const FVector Scale = Part ? Part->GetVisualScaleM() : FVector::OneVector;
+	FVector CameraCm = FVector::ZeroVector, Forward = FVector::ZeroVector;
+	double FocalPx = 0.0;
+	if (APlayerController* PC = World->GetFirstPlayerController())
+	{
+		const auto* Manager = PC->PlayerCameraManager.Get();
+		if (Manager && !Manager->IsOrthographic() && Manager->GetFOVAngle() > 0.0f)
 		{
-			break;
+			int32 Width, Height;
+			PC->GetViewportSize(Width, Height);
+			CameraCm = Manager->GetCameraLocation();
+			Forward = Manager->GetCameraRotation().Vector();
+			FocalPx = Width * 0.5 / FMath::Tan(FMath::DegreesToRadians(Manager->GetFOVAngle() * 0.5));
 		}
 	}
-	if (ProxyMesh)
+	const auto BoundsFor = [Part, Scale](UStaticMesh* Mesh)
 	{
-		Renderer->SetProxyMesh(ProxyMesh);
-	}
-	TArray<FTransform> Transforms;
-	Transforms.Reserve(NearWorldCm.Num());
-	for (const FVector& WorldCm : NearWorldCm)
+		if (Mesh) { return Mesh->GetBounds().BoxExtent * Scale.GetAbs(); }
+		const FVector Basic = Scale.GetAbs() * 50.0;
+		return Part ? Basic.ComponentMax(Part->Physics.GetProxyExtentM() * 100.0) : Basic;
+	};
+	FVector ExtentCm = BoundsFor(ProxyMesh);
+	DetailedTransforms.Reset();
+	TinyTransforms.Reset();
+	TSet<FName> NextTiny;
+	for (const FNearProxy& Near : NearWorldCm)
 	{
-		Transforms.Emplace(FRotator::ZeroRotator, WorldCm, ProxyScale);
+		const double DepthCm = FVector::DotProduct(Near.WorldCm - CameraCm, Forward);
+		const bool bWasTiny = TinyProxyIds.Contains(Near.Id);
+		if (ACosmVesselSwarmRenderer::UseTinyProxy(2.0 * ExtentCm.Size(), DepthCm, FocalPx, bWasTiny))
+		{
+			NextTiny.Add(Near.Id);
+			TinyTransforms.Emplace(FRotator::ZeroRotator, Near.WorldCm, ExtentCm / 50.0);
+		}
+		else
+		{
+			if (!ProxyMesh && Part && DetailedTransforms.IsEmpty())
+			{
+				ProxyMesh = Part->Visual.Mesh.LoadSynchronous();
+				ExtentCm = BoundsFor(ProxyMesh);
+			}
+			DetailedTransforms.Emplace(FRotator::ZeroRotator, Near.WorldCm, ProxyMesh ? Scale : FVector::OneVector);
+		}
 	}
-	Renderer->UpdateInstances(Transforms);
+	TinyProxyIds = MoveTemp(NextTiny);
+	CosmPerf::SetGauge(GetSwarmPerfMetrics().TinyProxyCount, TinyProxyIds.Num());
+	Renderer->SetProxyMesh(ProxyMesh);
+	Renderer->UpdateInstances(DetailedTransforms, TinyTransforms);
 }
 
 void UCosmVesselSimulationSubsystem::PromoteNearby(

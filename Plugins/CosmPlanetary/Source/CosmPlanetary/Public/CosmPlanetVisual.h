@@ -21,6 +21,9 @@ namespace CosmPlanetVisual
 	/** Startup policy shared by the game thread, visual mesh and collision builder. */
 	COSMPLANETARY_API bool UsesPqsWater(const UPlanetDefinition& Planet);
 
+	COSMPLANETARY_API FLinearColor HabitatTint(const UPlanetDefinition& Planet, const UCosmPlanetGeography* Geography,
+		FVector Dir, double AltitudeM, double Slope, FLinearColor Base);
+
 	/** Result of the surface shading lookup. */
 	struct FCosmSurfaceColor
 	{

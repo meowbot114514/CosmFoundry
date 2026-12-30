@@ -272,6 +272,98 @@ bool CosmKepler::SolveState(const FOrbitalElements& E, double ParentGM, double U
 	return false;
 }
 
+bool CosmKepler::TimeToInboundRadius(const FOrbitalElements& E, double ParentGM,
+	double FromTimeSec, double TargetRadiusM, double& OutTimeSec)
+{
+	OutTimeSec = -1.0;
+	const double A = E.SemiMajorAxisM;
+	const double Ecc = E.Eccentricity;
+	if (!(ParentGM > 0.0) || !FMath::IsFinite(A) || !FMath::IsFinite(Ecc)
+		|| Ecc < 0.0 || !(TargetRadiusM > 0.0)
+		|| !FMath::IsFinite(FromTimeSec) || !FMath::IsFinite(TargetRadiusM))
+	{
+		return false;
+	}
+
+	FOrbitalState Now;
+	if (!SolveState(E, ParentGM, FromTimeSec, Now))
+	{
+		return false;
+	}
+	const double R0 = Now.PosM.Size();
+	if (R0 <= TargetRadiusM + 1.0e-6)
+	{
+		OutTimeSec = 0.0;
+		return true;
+	}
+	const double RadialMps = FVector::DotProduct(Now.PosM, Now.VelMps) / FMath::Max(R0, 1.0e-9);
+
+	if (A > 0.0 && Ecc < 1.0)
+	{
+		const double PeriapsisM = A * (1.0 - Ecc);
+		const double ApoapsisM = A * (1.0 + Ecc);
+		if (TargetRadiusM <= PeriapsisM + 1.0e-6 || TargetRadiusM > ApoapsisM + 1.0e-3)
+		{
+			return false;
+		}
+		if (Ecc < 1.0e-12)
+		{
+			// Circular orbit: the radius is constant, so an outside state never crosses.
+			return false;
+		}
+		// r = a (1 - e cos E). The outbound crossing is at E = Eb and the
+		// inbound crossing is at E = 2*pi - Eb.
+		const double CosEb = FMath::Clamp((1.0 - TargetRadiusM / A) / Ecc, -1.0, 1.0);
+		const double Eb = FMath::Acos(CosEb);
+		const double Et = TwoPi - Eb;
+		const double MeanMotion = FMath::Sqrt(ParentGM / (A * A * A));
+		const double MNow = WrapPos(
+			E.MeanAnomalyAtEpoch + MeanMotion * (FromTimeSec - E.EpochTimeSec));
+		const double MTarget = WrapPos(Et - Ecc * FMath::Sin(Et));
+		const double DeltaM = WrapPos(MTarget - MNow);
+		const double Dt = DeltaM / MeanMotion;
+		if (!FMath::IsFinite(Dt) || Dt < 0.0)
+		{
+			return false;
+		}
+		OutTimeSec = Dt;
+		return true;
+	}
+
+	if (A < 0.0 && Ecc > 1.0)
+	{
+		const double AbsA = -A;
+		const double PeriapsisM = AbsA * (Ecc - 1.0);
+		if (TargetRadiusM <= PeriapsisM + 1.0e-6)
+		{
+			return false;
+		}
+		// A hyperbolic outbound leg never returns to the body.
+		if (RadialMps >= 0.0)
+		{
+			return false;
+		}
+		const double CoshHt = FMath::Max(1.0, (TargetRadiusM / AbsA + 1.0) / Ecc);
+		const double CoshH0 = FMath::Max(1.0, (R0 / AbsA + 1.0) / Ecc);
+		const double AcoshHt = FMath::Loge(CoshHt + FMath::Sqrt(FMath::Max(0.0, CoshHt * CoshHt - 1.0)));
+		const double AcoshH0 = FMath::Loge(CoshH0 + FMath::Sqrt(FMath::Max(0.0, CoshH0 * CoshH0 - 1.0)));
+		const double Ht = -AcoshHt;
+		const double H0 = -AcoshH0;
+		const double MeanMotion = FMath::Sqrt(ParentGM / (AbsA * AbsA * AbsA));
+		const double MTarget = Ecc * FMath::Sinh(Ht) - Ht;
+		const double MNow = Ecc * FMath::Sinh(H0) - H0;
+		const double Dt = (MTarget - MNow) / MeanMotion;
+		if (!FMath::IsFinite(Dt) || Dt < 0.0)
+		{
+			return false;
+		}
+		OutTimeSec = Dt;
+		return true;
+	}
+
+	return false;
+}
+
 bool CosmKepler::SampleEllipseOutline(
 	const FOrbitalElements& Elements, TArrayView<FVector> OutPointsM)
 {

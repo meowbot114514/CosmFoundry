@@ -77,6 +77,12 @@ v0.2.0 暂时使用 Development 配置以保留开发版参数 HUD 与材质/光
 
 ## 4. 运行 Automation 测试
 
+每次开始测试都要先打开 Aero Monitor 和 Flight Monitor 性能诊断窗口，测试期间保持两边实时跟随。仓库的自动化、性能和成品包入口会在启动测试进程前执行 [StartTestMonitors.ps1](../Scripts/Test/StartTestMonitors.ps1)。它检查窗口可见性、跟随状态、目标目录和性能窗口心跳，并恢复最小化窗口。准备失败时本轮停止，先修复再重试。
+
+手工启动测试的第一步是运行 `./Scripts/Test/StartTestMonitors.ps1`。使用不同工程或成品包时传入其实际 `-SavedDir`，再给 UE 添加 `-CosmStream` 并保持气动记录开启。窗口应分别读取该目录下的 `AeroLab/Flight` 与 `Telemetry`。纯编辑器测试没有飞行世界，脚本自测也可能没有实时飞行数据，注明原因并保持跟随。
+
+渲染专项场景、同机对照和长时循环见[性能专项测试与减面验证](Performance/SPECIAL_SCENARIOS.md)。
+
 ```powershell
 # 全部 CosmFoundry.* 测试
 .\Scripts\Test\RunTests.cmd

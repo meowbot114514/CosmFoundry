@@ -59,6 +59,20 @@ struct FCosmVesselWarpState
 namespace CosmWarpPolicy
 {
 	/**
+	 * Real-time time constant for a boundary approach. A cap of
+	 * SecondsToBoundary / RampSec keeps roughly this many real seconds of
+	 * margin while still allowing high warp during a long coast; the minimum
+	 * rate lets the craft actually reach the boundary and finish the approach.
+	 */
+	inline constexpr double ApproachRampSec = 0.5;
+
+	COSMFOUNDRY_API double ComputeApproachCap(
+		double SecondsToBoundary,
+		double MinRate,
+		double MaxRate,
+		double RampSec = ApproachRampSec);
+
+	/**
 	 * Base cap for the current body. Ground rest wins over the rail check:
 	 * the manual integrator freezes a landed craft in the body frame, so
 	 * universe time may advance without physics/collision work.

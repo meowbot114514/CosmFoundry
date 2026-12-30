@@ -30,6 +30,10 @@ namespace CosmFoundry
         public double QX, QY, QZ, QW = 1.0;
         public double WingArea, TopDiameter;
         public int Flags;
+        public bool IsComponent;
+        public string Parent = "";
+        public int ComponentKind = -1;
+        public bool Hidden;
         public bool IsWing { get { return (Flags & 8) != 0; } }
         public bool IsRound { get { return (Flags & 1) != 0; } }
         public bool IsCone { get { return (Flags & 2) != 0; } }
@@ -42,6 +46,8 @@ namespace CosmFoundry
         public double ComX, ComY, ComZ;
         public List<GeoPart> Parts = new List<GeoPart>();
         public bool Fallback;
+        // Airframe component rows carry the +X up / +Y right / +Z nose aircraft frame.
+        public bool IsAircraft;
         public double MinX, MaxX, MinY, MaxY, MinZ, MaxZ, MaxR;
     }
 
@@ -98,6 +104,15 @@ namespace CosmFoundry
             return v + t * qw + q.Cross(t);
         }
 
+        // Aircraft parts are authored +X up, +Y right span, +Z nose; rockets use
+        // +Z as the stack/nose axis. Map the aircraft frame into the monitor's
+        // rocket render frame so +X(up) becomes render +Z(up) and the nose (+Z)
+        // lies horizontally along render +X instead of standing upright.
+        static V3 AircraftDisplayVec(V3 v)
+        {
+            return new V3(v.Z, -v.Y, v.X);
+        }
+
         static V3 PartCorner(GeoPart p, int i)
         {
             V3 local = new V3(
@@ -111,6 +126,20 @@ namespace CosmFoundry
         static Color PartBaseColor(GeoPart p, int idx)
         {
             string n = (p.Name ?? "").ToLowerInvariant();
+            if (p.IsComponent)
+            {
+                switch (p.ComponentKind)
+                {
+                    case 0: return C(0x8fa3b8); // fuselage
+                    case 1: return C(0x5f7085); // intake
+                    case 2: return C(0x9fb4c8); // LERX
+                    case 3: return C(0xc98f54); // wing
+                    case 4: return C(0xd19a5c); // stabilator
+                    case 5: return C(0xb98550); // vertical tail
+                    case 6: return C(0x6b7280); // nozzle
+                    default: return C(0x8b9bb0);
+                }
+            }
             if ((p.Flags & 8) != 0) return C(0xd89a52);
             if (n.Contains("engine")) return C(0x77808f);
             if (n.Contains("nose")) return C(0x74bafa);
@@ -163,6 +192,15 @@ namespace CosmFoundry
                 if (s.HasThermal) return TempHeatColor(s.HeatTempK);
                 return baseCol;
             }
+            if (colorMode == 2 && p.IsComponent)
+            {
+                int ci = AircraftCompIndex(s, p.Name);
+                if (ci >= 0 && ci < s.AircraftCompForcesN.Length)
+                {
+                    double max = MaxAircraftCompForce(s);
+                    return LoadHeatColor(max > 1.0e-9 ? s.AircraftCompForcesN[ci].Length() / max : 0.0);
+                }
+            }
             if (s.HasParts && idx >= 0 && idx < s.PartForcesN.Length)
             {
                 double max = MaxPartForceMag(s);
@@ -170,6 +208,27 @@ namespace CosmFoundry
             }
             if (s.HasVectors || s.HasParts) return LoadHeatColor(0.0);
             return baseCol;
+        }
+
+        static int AircraftCompIndex(AeroSample s, string name)
+        {
+            if (s == null || s.AircraftCompNames == null || string.IsNullOrEmpty(name)) return -1;
+            for (int i = 0; i < s.AircraftCompNames.Length; i++)
+            {
+                if (string.Equals(s.AircraftCompNames[i], name, StringComparison.Ordinal)) return i;
+            }
+            return -1;
+        }
+
+        static double MaxAircraftCompForce(AeroSample s)
+        {
+            double m = 0.0;
+            if (s != null && s.AircraftCompForcesN != null)
+            {
+                for (int i = 0; i < s.AircraftCompForcesN.Length; i++)
+                    m = Math.Max(m, s.AircraftCompForcesN[i].Length());
+            }
+            return m;
         }
 
         double PartThermalGlow(AeroSample s, GeometryBlock geo, int pi, GeoPart p)
@@ -314,6 +373,13 @@ namespace CosmFoundry
                         block = new GeometryBlock { VesselStage = key, ComX = comx, ComY = comy, ComZ = comz };
                         geometryByStage[key] = block;
                     }
+                    string parent = "";
+                    int compKind = -1;
+                    if (f.Count >= 21)
+                    {
+                        parent = (f[19] ?? "").Trim();
+                        int.TryParse(f[20], out compKind);
+                    }
                     block.Parts.Add(new GeoPart
                     {
                         Name = f[4],
@@ -321,10 +387,20 @@ namespace CosmFoundry
                         X = x, Y = y, Z = z,
                         DX = dx, DY = dy, DZ = dz,
                         QX = qx, QY = qy, QZ = qz, QW = qw,
-                        WingArea = wing, TopDiameter = top, Flags = (int)Math.Round(flags)
+                        WingArea = wing, TopDiameter = top, Flags = (int)Math.Round(flags),
+                        Parent = parent, ComponentKind = compKind, IsComponent = parent.Length > 0
                     });
                 }
-                foreach (var kv in geometryByStage) ComputeBounds(kv.Value);
+                foreach (var kv in geometryByStage)
+                {
+                    // When a part row has modeled airframe component rows, hide the
+                    // coarse parent box so the monitor draws the real airframe.
+                    var parents = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (GeoPart p in kv.Value.Parts) if (p.IsComponent && !string.IsNullOrEmpty(p.Parent)) parents.Add(p.Parent);
+                    if (parents.Count > 0) foreach (GeoPart p in kv.Value.Parts) if (!p.IsComponent && parents.Contains(p.Name)) p.Hidden = true;
+                    kv.Value.IsAircraft = parents.Count > 0;
+                    ComputeBounds(kv.Value);
+                }
             }
             catch (Exception) { }
         }
@@ -334,13 +410,15 @@ namespace CosmFoundry
             double minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9, minZ = 1e9, maxZ = -1e9, maxR = 0.0;
             foreach (GeoPart p in b.Parts)
             {
+                if (p.Hidden) continue;
                 for (int i = 0; i < 8; i++)
                 {
                     V3 v = PartCorner(p, i);
                     minX = Math.Min(minX, v.X); maxX = Math.Max(maxX, v.X);
                     minY = Math.Min(minY, v.Y); maxY = Math.Max(maxY, v.Y);
                     minZ = Math.Min(minZ, v.Z); maxZ = Math.Max(maxZ, v.Z);
-                    if (!p.IsWing) maxR = Math.Max(maxR, Math.Sqrt(v.X * v.X + v.Y * v.Y));
+                    bool bLiftingComponent = p.IsComponent && (p.ComponentKind == 2 || p.ComponentKind == 3 || p.ComponentKind == 4 || p.ComponentKind == 5);
+                    if (!p.IsWing && !bLiftingComponent) maxR = Math.Max(maxR, Math.Sqrt(v.X * v.X + v.Y * v.Y));
                 }
             }
             if (minZ > maxZ) { minX = maxX = minY = maxY = minZ = maxZ = 0.0; }
@@ -453,13 +531,15 @@ namespace CosmFoundry
             }
 
             GeometryBlock geo = currentGeometry;
+            bool aircraft = geo.IsAircraft;
             double uMin = 1e9, uMax = -1e9, vMin = 1e9, vMax = -1e9;
             foreach (GeoPart p in geo.Parts)
             {
+                if (p.Hidden) continue;
                 for (int i = 0; i < 8; i++)
                 {
                     V3 c = PartCorner(p, i);
-                    double u = c.Z, v = -c.X;
+                    double u = c.Z, v = aircraft ? c.X : -c.X;
                     if (u < uMin) uMin = u;
                     if (u > uMax) uMax = u;
                     if (v < vMin) vMin = v;
@@ -480,7 +560,7 @@ namespace CosmFoundry
 
             double phase = Environment.TickCount * 0.001;
             V3 flow = AirflowDirBody(cur);
-            double e1x = flow.Z, e1y = -flow.X;
+            double e1x = flow.Z, e1y = aircraft ? flow.X : -flow.X;
             double e1l = Math.Sqrt(e1x * e1x + e1y * e1y);
             if (e1l < 1e-6) { e1x = -1.0; e1y = 0.0; } else { e1x /= e1l; e1y /= e1l; }
             double e2x = -e1y, e2y = e1x;
@@ -496,11 +576,12 @@ namespace CosmFoundry
             double aMinAll = 1e9, aMaxAll = -1e9, aTip = 1e9, tipL = 0.0;
             foreach (GeoPart p in geo.Parts)
             {
+                if (p.Hidden) continue;
                 double a0 = 1e9, a1 = -1e9, l0 = 1e9, l1 = -1e9;
                 for (int i = 0; i < 8; i++)
                 {
                     V3 c = PartCorner(p, i);
-                    double du = c.Z - uMid, dv = -c.X - vMid;
+                    double du = c.Z - uMid, dv = (aircraft ? c.X : -c.X) - vMid;
                     double a = du * e1x + dv * e1y;
                     double l = du * e2x + dv * e2y;
                     if (a < a0) a0 = a;
@@ -660,6 +741,7 @@ namespace CosmFoundry
             for (int pi = 0; pi < geo.Parts.Count; pi++)
             {
                 GeoPart p = geo.Parts[pi];
+                if (p.Hidden) continue;
                 Color baseCol = PartDisplayColor(cur, geo, pi, p);
                 double glow = PartThermalGlow(cur, geo, pi, p);
                 Color fill = ScaleColor(baseCol, 0.78);
@@ -671,7 +753,7 @@ namespace CosmFoundry
                     for (int i = 0; i < 8; i++)
                     {
                         V3 c = PartCorner(p, i);
-                        double gu = c.Z, gv = -c.X;
+                        double gu = c.Z, gv = aircraft ? c.X : -c.X;
                         if (gu < gu0) gu0 = gu; if (gu > gu1) gu1 = gu;
                         if (gv < gv0) gv0 = gv; if (gv > gv1) gv1 = gv;
                     }
@@ -695,7 +777,7 @@ namespace CosmFoundry
                     for (int i = 0; i < 8; i++)
                     {
                         V3 c = PartCorner(p, i);
-                        double u = c.Z, v = -c.X;
+                        double u = c.Z, v = aircraft ? c.X : -c.X;
                         if (u < u0) u0 = u; if (u > u1) u1 = u;
                         if (v < v0) v0 = v; if (v > v1) v1 = v;
                     }
@@ -713,7 +795,8 @@ namespace CosmFoundry
                     V3 top3 = new V3(p.X, p.Y, p.Z) + axis3 * half;
                     double rBot = p.DX * 0.5;
                     double rTop = p.IsCone ? 0.025 : (p.TopDiameter > 0.0 ? p.TopDiameter * 0.5 : rBot);
-                    PointF bc = Map2(bot3.Z, -bot3.X), tc = Map2(top3.Z, -top3.X);
+                    PointF bc = Map2(bot3.Z, aircraft ? bot3.X : -bot3.X);
+                    PointF tc = Map2(top3.Z, aircraft ? top3.X : -top3.X);
                     float ax = tc.X - bc.X, ay = tc.Y - bc.Y;
                     float alen = (float)Math.Sqrt(ax * ax + ay * ay);
                     if (alen < 1.2f)
@@ -756,8 +839,8 @@ namespace CosmFoundry
             }
 
             // Markers, flow/attitude vectors and force arrows.
-            PointF comPx = Map2(geo.ComZ, -geo.ComX);
-            PointF cpPx = Map2(cur.CpZ, -cur.CpX);
+            PointF comPx = Map2(geo.ComZ, aircraft ? geo.ComX : -geo.ComX);
+            PointF cpPx = Map2(cur.CpZ, aircraft ? cur.CpX : -cur.CpX);
             double vdx = -e1x, vdy = -e1y; // velocity direction in body 2D
             // Real force directions (LastAero.DragDirLocal/LiftDirLocal) projected onto Z-X,
             // falling back to the airflow-relative construction for legacy rows.
@@ -766,9 +849,9 @@ namespace CosmFoundry
             if (cur.HasVectors)
             {
                 double dl = Math.Sqrt(cur.DragDirZ * cur.DragDirZ + cur.DragDirX * cur.DragDirX);
-                if (dl > 0.05) { dsx = cur.DragDirZ / dl; dsy = cur.DragDirX / dl; }
+                if (dl > 0.05) { dsx = cur.DragDirZ / dl; dsy = (aircraft ? -1.0 : 1.0) * cur.DragDirX / dl; }
                 double ll = Math.Sqrt(cur.LiftDirZ * cur.LiftDirZ + cur.LiftDirX * cur.LiftDirX);
-                if (ll > 0.05) { lsx = cur.LiftDirZ / ll; lsy = cur.LiftDirX / ll; }
+                if (ll > 0.05) { lsx = cur.LiftDirZ / ll; lsy = (aircraft ? -1.0 : 1.0) * cur.LiftDirX / ll; }
             }
             double fRef = Math.Max(Math.Max(cur.DragN, cur.LiftN), Math.Max(cur.ThrustN, 1.0));
             double maxArm = Clamp(Rm * scale * 3.4, 40.0, 80.0);
@@ -825,6 +908,42 @@ namespace CosmFoundry
             PlaceTag(g, "COM", comPx.X + 8, comPx.Y + 6, Amber, canvas, usedTags);
             PlaceTag(g, "CP", cpPx.X + 8, cpPx.Y - 8, Blue, canvas, usedTags);
 
+            // COMP LOADS: per airframe component / hull force vectors in the side view.
+            if (colorMode == 2 && cur.AircraftCompNames.Length > 0
+                && cur.AircraftCompForcesN.Length == cur.AircraftCompNames.Length)
+            {
+                double maxComp = MaxAircraftCompForce(cur);
+                int cn = cur.AircraftCompNames.Length;
+                int[] compOrder = new int[cn];
+                for (int i = 0; i < cn; i++) compOrder[i] = i;
+                Array.Sort(compOrder, delegate(int a, int b)
+                {
+                    return cur.AircraftCompForcesN[b].Length().CompareTo(cur.AircraftCompForcesN[a].Length());
+                });
+                for (int rank = 0; rank < cn; rank++)
+                {
+                    int i = compOrder[rank];
+                    double mag = cur.AircraftCompForcesN[i].Length();
+                    if (mag < 1.0e-3) continue;
+                    V3 cpnt = i < cur.AircraftCompPointsM.Length ? cur.AircraftCompPointsM[i] : new V3(0, 0, 0);
+                    PointF from = Map2(cpnt.Z, aircraft ? cpnt.X : -cpnt.X);
+                    V3 f = cur.AircraftCompForcesN[i];
+                    double fu = f.Z;
+                    double fv = aircraft ? f.X : -f.X;
+                    double fl = Math.Sqrt(fu * fu + fv * fv);
+                    if (fl < 1.0e-6) continue;
+                    float lenPx = (float)(10.0 + maxArm * 0.5 * Math.Sqrt(mag / maxComp));
+                    PointF tip = new PointF(from.X + (float)(fu / fl * lenPx), from.Y - (float)(fv / fl * lenPx));
+                    Color col = LoadHeatColor(mag / maxComp);
+                    DrawArrow2D(g, from, tip, col, 1.6f);
+                    if (rank < 5)
+                    {
+                        PlaceTag(g, cur.AircraftCompNames[i] + " " + FmtForceShort(mag),
+                            tip.X + 4, tip.Y - 14, col, canvas, usedTags);
+                    }
+                }
+            }
+
             // AoA arc at COM between body +Z and the velocity vector.
             if (bVel && (cur.AoaDeg > 0.15 || cur.AoaDeg < -0.15))
             {
@@ -847,10 +966,11 @@ namespace CosmFoundry
             if (cur.LiftN > 1.0) roRight = DrawRightText(g, "LIFT " + FmtForceShort(cur.LiftN), roRight, canvas.Y + 6, Mint, 9.5f, true);
             if (cur.DragN > 1.0) roRight = DrawRightText(g, "DRAG " + FmtForceShort(cur.DragN), roRight, canvas.Y + 6, Amber, 9.5f, true);
             if (bVel) roRight = DrawRightText(g, "V " + cur.Speed.ToString("0.0", Inv) + " m/s", roRight, canvas.Y + 6, Blue, 9.5f, true);
-            string modeTag = colorMode == 0 ? "TEMP HEAT" : "LOAD HEAT";
+            string modeTag = colorMode == 0 ? "TEMP HEAT" : (colorMode == 1 ? "LOAD HEAT" : "COMP LOADS");
+            Color modeCol = colorMode == 0 ? Amber : (colorMode == 1 ? Purple : Mint);
             DrawRightText(g, modeTag + "  \u00B7  \u03C9 " + cur.OmegaX.ToString("+0.000;-0.000;0.000", Inv) + " " +
                 cur.OmegaY.ToString("+0.000;-0.000;0.000", Inv) + " " + cur.OmegaZ.ToString("+0.000;-0.000;0.000", Inv) + " rad/s",
-                canvas.Right - 8, canvas.Y + 22, colorMode == 0 ? Amber : Purple, 9.5f, true);
+                canvas.Right - 8, canvas.Y + 22, modeCol, 9.5f, true);
             if (!bFlow)
             {
                 string note = cur.QPa <= 0.5 && cur.Mach < 0.05 ? "VACUUM \u00B7 NO STREAMLINES" : "LOW SPEED \u00B7 STREAMLINES OFF";
@@ -863,7 +983,8 @@ namespace CosmFoundry
             Label(g, "M " + cur.Mach.ToString("0.000", Inv) + "    q " + (cur.QPa / 1000.0).ToString("0.00", Inv) + " kPa    AoA " + FmtSigned(cur.AoaDeg, "0.00") + "\u00B0    Slip " + FmtSigned(cur.SlipDeg, "0.00") + "\u00B0",
                 r.X + 14, footY, r.Width - 28, Ink, 11.5f, true);
             footY += 20;
-            Label(g, "SIDE VIEW (Z\u2013X)  \u00B7  \u6C14\u6D41\u6309\u6765\u6D41\u65B9\u5411\u7ED5\u6295\u5F71\u8F6E\u5ED3\u504F\u8F6C\uFF0C\u4E0D\u662F CFD", r.X + 14, footY, r.Width - 28, Muted, 10f);
+            string sideViewTag = aircraft ? "AIRCRAFT SIDE VIEW (NOSE +Z / UP +X)" : "SIDE VIEW (Z\u2013X)";
+            Label(g, sideViewTag + "  \u00B7  \u6C14\u6D41\u6309\u6765\u6D41\u65B9\u5411\u7ED5\u6295\u5F71\u8F6E\u5ED3\u504F\u8F6C\uFF0C\u4E0D\u662F CFD", r.X + 14, footY, r.Width - 28, Muted, 10f);
             footY += 18;
             int legX = r.X + 14;
             legX = LegendDot(g, "V", Blue, legX, footY);
@@ -1006,8 +1127,12 @@ namespace CosmFoundry
                 return;
             }
             GeometryBlock geo = currentGeometry;
+            bool aircraft = geo.IsAircraft;
             V3 bodyCenter = new V3(0.5 * (geo.MinX + geo.MaxX), 0.5 * (geo.MinY + geo.MaxY), 0.5 * (geo.MinZ + geo.MaxZ));
             V3 center = bodyCenter;
+            // Aircraft parts are authored +X up / +Z nose; display them upright and
+            // horizontal in the monitor's +Z-up render frame (D * attitude * body).
+            V3 centerDisp = aircraft ? AircraftDisplayVec(bodyCenter) : bodyCenter;
             double yaw = orbitYaw, pitch = orbitPitch;
             double cyaw = Math.Cos(yaw), syaw = Math.Sin(yaw), cpit = Math.Cos(pitch), spit = Math.Sin(pitch);
             double halfLen = 0.5 * (geo.MaxZ - geo.MinZ) + geo.MaxR;
@@ -1018,7 +1143,8 @@ namespace CosmFoundry
             double ccx = canvas.X + canvas.Width * 0.5, ccy = canvas.Y + canvas.Height * 0.5;
             Func<V3, V3> ToCam = delegate(V3 b)
             {
-                V3 p = b - center;
+                V3 pb = aircraft ? AircraftDisplayVec(b) : b;
+                V3 p = pb - centerDisp;
                 double x0 = p.X, y0 = p.Z, z0 = -p.Y;
                 double x1 = x0 * cyaw + z0 * syaw;
                 double z1 = -x0 * syaw + z0 * cyaw;
@@ -1051,6 +1177,7 @@ namespace CosmFoundry
             V3 tipWorld = center;
             foreach (GeoPart p in geo.Parts)
             {
+                if (p.Hidden) continue;
                 for (int i = 0; i < 8; i++)
                 {
                     V3 wc = PartCornerWorld(p, i, bodyCenter, cur);
@@ -1073,7 +1200,9 @@ namespace CosmFoundry
                 double rr = 0.0;
                 foreach (GeoPart p in geo.Parts)
                 {
+                    if (p.Hidden) continue;
                     if (p.IsWing) continue;
+                    if (p.IsComponent && (p.ComponentKind == 3 || p.ComponentKind == 4)) continue;
                     double minPs = 1e9, maxPs = -1e9;
                     for (int k = 0; k < 8; k++)
                     {
@@ -1171,6 +1300,7 @@ namespace CosmFoundry
             for (int pi = 0; pi < geo.Parts.Count; pi++)
             {
                 GeoPart p = geo.Parts[pi];
+                if (p.Hidden) continue;
                 Color baseCol = PartDisplayColor(cur, geo, pi, p);
                 double glow = PartThermalGlow(cur, geo, pi, p);
                 Color faceBase = glow > 0.01 ? LerpColor(baseCol, C(0xffe6b8), 0.22 * glow) : baseCol;
@@ -1249,7 +1379,7 @@ namespace CosmFoundry
 
             // Real force vectors in 3D: drag/lift directions come from LastAero
             // (falling back to airflow geometry only for legacy rows); per-part
-            // arrows appear in LOAD HEAT mode.
+            // arrows appear in LOAD HEAT mode, per-component/hull arrows in COMP LOADS.
             double maxArm3 = Clamp(targetHalf * 0.55, 34.0, 88.0);
             double fRef = Math.Max(Math.Max(cur.DragN, cur.LiftN), Math.Max(cur.ThrustN, 1.0));
             Func<V3, V3, float, PointF> ArrowTip = delegate(V3 fromW, V3 dirW, float lenPx)
@@ -1298,7 +1428,42 @@ namespace CosmFoundry
                 DrawArrow2D(g, from, tip, Purple, 2.2f);
                 PlaceTag(g, "T " + FmtForceShort(cur.ThrustN), tip.X + 4, tip.Y - 14, Purple, canvas, usedTags);
             }
-            if (colorMode == 1 && cur.HasParts && cur.PartIds.Length > 0)
+            if (colorMode >= 1 && cur.AircraftCompNames.Length > 0 && cur.AircraftCompForcesN.Length == cur.AircraftCompNames.Length)
+            {
+                // Distributed airframe component/hull loads: an arrow per modeled
+                // surface or section. LOAD HEAT labels the top 3; COMP LOADS labels
+                // the top 8 and adds the ranked overlay panel below.
+                double maxCompMag = 1.0e-9;
+                foreach (V3 cf in cur.AircraftCompForcesN) maxCompMag = Math.Max(maxCompMag, cf.Length());
+                int nComp = cur.AircraftCompNames.Length;
+                int[] compOrder = new int[nComp];
+                for (int i = 0; i < nComp; i++) compOrder[i] = i;
+                Array.Sort(compOrder, delegate(int a, int b)
+                {
+                    return cur.AircraftCompForcesN[b].Length().CompareTo(cur.AircraftCompForcesN[a].Length());
+                });
+                int labelCount = colorMode == 2 ? 8 : 3;
+                bool[] labelled = new bool[nComp];
+                for (int rank = 0; rank < nComp && rank < labelCount; rank++) labelled[compOrder[rank]] = true;
+                for (int i = 0; i < nComp; i++)
+                {
+                    double mag = cur.AircraftCompForcesN[i].Length();
+                    if (mag < 1.0e-3) continue;
+                    V3 localPoint = i < cur.AircraftCompPointsM.Length ? cur.AircraftCompPointsM[i] : new V3(0, 0, geo.ComZ);
+                    V3 pointW = AttWorldPoint(localPoint, bodyCenter, cur);
+                    V3 forceW = AttVec(cur.AircraftCompForcesN[i], cur).Normalized();
+                    float lenPx = (float)(10.0 + maxArm3 * 0.5 * Math.Sqrt(mag / maxCompMag));
+                    PointF from = Project(ToCam(pointW));
+                    PointF tip = ArrowTip(pointW, forceW, lenPx);
+                    Color col = LoadHeatColor(mag / maxCompMag);
+                    DrawArrow2D(g, from, tip, col, colorMode == 2 ? 1.9f : 1.5f);
+                    if (labelled[i])
+                    {
+                        PlaceTag(g, cur.AircraftCompNames[i] + " " + FmtForceShort(mag), tip.X + 4, tip.Y - 14, col, canvas, usedTags);
+                    }
+                }
+            }
+            else if (colorMode == 1 && cur.HasParts && cur.PartIds.Length > 0)
             {
                 double maxMag = MaxPartForceMag(cur);
                 if (maxMag > 1.0e-6)
@@ -1328,6 +1493,7 @@ namespace CosmFoundry
 
             // Orientation triad (bottom-left): nose +Z, velocity V, airflow F (all render frame).
             DrawOrientationTriad(g, canvas, ToCam, center, flow, noseWorld);
+            if (colorMode == 2) DrawAircraftLoadsPanel(g, canvas, cur);
 
             // Canvas captions.
             Label(g, "GEOMETRIC FLOW GUIDE  \u00B7  NOT CFD", canvas.X + 8, canvas.Y + 6, canvas.Width - 16, WithAlpha(Muted, 170), 9.5f);
@@ -1343,7 +1509,8 @@ namespace CosmFoundry
             string vname = string.IsNullOrEmpty(cur.Vessel) ? "VESSEL" : cur.Vessel;
             string geoTag = geo.Fallback ? "schematic" : (geo.Parts.Count + " parts");
             Label(g, vname + "  \u00B7  " + geoTag + "  \u00B7  STAGE " + (cur.Stage + 1).ToString(Inv) + "  \u00B7  " +
-                (colorMode == 0 ? "TEMP HEAT" : "LOAD HEAT"), r.X + 14, fy, r.Width - 28, Ink, 11f, true);
+                (colorMode == 0 ? "TEMP HEAT" : (colorMode == 1 ? "LOAD HEAT" : "COMP LOADS")),
+                r.X + 14, fy, r.Width - 28, Ink, 11f, true);
             fy += 18;
             Label(g, "M " + cur.Mach.ToString("0.000", Inv) + "   q " + (cur.QPa / 1000.0).ToString("0.00", Inv) + " kPa   AoA " + FmtSigned(cur.AoaDeg, "0.00") + "\u00B0   Slip " + FmtSigned(cur.SlipDeg, "0.00") + "\u00B0   v " + cur.Speed.ToString("0.0", Inv) + " m/s" +
                 "   \u03C9 " + cur.OmegaX.ToString("+0.00;-0.00;0.00", Inv) + "/" + cur.OmegaY.ToString("+0.00;-0.00;0.00", Inv) + "/" + cur.OmegaZ.ToString("+0.00;-0.00;0.00", Inv) + " rad/s",
@@ -1351,6 +1518,44 @@ namespace CosmFoundry
             fy += 17;
             Label(g, (geo.Fallback ? "SCHEMATIC \u661F\u7BAD" : "RECORDER GEOMETRY") + "  \u00B7  \u6D41\u7EBF\u4E3A\u51E0\u4F55\u504F\u8F6C\u793A\u610F  \u00B7  " + (geo.Fallback ? "no parts sidecar" : "flight-aero-*.parts.csv"),
                 r.X + 14, fy, r.Width - 28, WithAlpha(Muted, 150), 9.5f);
+        }
+
+        void DrawAircraftLoadsPanel(Graphics g, Rectangle canvas, AeroSample cur)
+        {
+            if (cur == null || cur.AircraftCompNames.Length == 0
+                || cur.AircraftCompForcesN.Length != cur.AircraftCompNames.Length) return;
+            int n = cur.AircraftCompNames.Length;
+            int[] order = new int[n];
+            for (int i = 0; i < n; i++) order[i] = i;
+            Array.Sort(order, delegate(int a, int b)
+            {
+                return cur.AircraftCompForcesN[b].Length().CompareTo(cur.AircraftCompForcesN[a].Length());
+            });
+            double maxMag = MaxAircraftCompForce(cur);
+            int rows = Math.Min(8, n);
+            int pw = Math.Min(186, Math.Max(152, canvas.Width * 2 / 5));
+            int extra = n > rows ? 14 : 0;
+            int ph = 24 + rows * 16 + extra + 4;
+            Rectangle pr = new Rectangle(canvas.Right - pw - 10, canvas.Bottom - ph - 32, pw, ph);
+            RoundRect(g, Color.FromArgb(218, 0x0b, 0x11, 0x1b), Color.FromArgb(150, Line), pr, 5);
+            Label(g, "COMPONENT LOADS  n=" + n.ToString(Inv), pr.X + 8, pr.Y + 5, pw - 16, Mint, 9.5f, true);
+            int y = pr.Y + 22;
+            for (int r = 0; r < rows; r++)
+            {
+                int i = order[r];
+                double mag = cur.AircraftCompForcesN[i].Length();
+                Color col = LoadHeatColor(maxMag > 1.0e-9 ? mag / maxMag : 0.0);
+                Box(g, col, pr.X + 8, y + 4, 5, 5);
+                string val = FmtForceShort(mag);
+                int valW = TextWidth(g, val, 9.5f, true);
+                Label(g, cur.AircraftCompNames[i], pr.X + 17, y, pw - 26 - valW, Ink, 9.5f);
+                Label(g, val, pr.X + pw - 8 - valW, y, valW + 2, col, 9.5f, true);
+                y += 16;
+            }
+            if (n > rows)
+            {
+                Label(g, "+" + (n - rows).ToString(Inv) + " more  \u00B7  color=load/max", pr.X + 8, y, pw - 16, WithAlpha(Muted, 170), 8.5f);
+            }
         }
 
         void DrawMiniButton(Graphics g, string key, Rectangle r, string text, Color accent, bool active)

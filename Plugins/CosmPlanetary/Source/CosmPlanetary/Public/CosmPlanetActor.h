@@ -12,6 +12,8 @@ class UCosmPlanetShellComponent;
 class UCosmPlanetGeography;
 class UCosmGlobalSurfaceMap;
 class UProceduralMeshComponent;
+class UInstancedStaticMeshComponent;
+struct FCosmPlantField;
 
 /**
  * Runtime representation of one celestial body's surface world.
@@ -28,6 +30,28 @@ class COSMPLANETARY_API ACosmPlanetActor : public AActor
 
 public:
 	ACosmPlanetActor();
+	virtual void Tick(float DeltaSeconds) override;
+	UMaterialInterface* GetSurfaceLook(UMaterialInterface* Fallback) const;
+	void BuildWeather();
+	void UpdateVegetation();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SurfaceLook;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> WeatherLook;
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UProceduralMeshComponent> WeatherShell;
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UProceduralMeshComponent> PlantPatch;
+	/** Each batch is a non-colliding species attached to the patch anchor. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> PlantBatches;
+	TSharedPtr<FCosmPlantField> PlantField;
+	void ResetPlantField();
+	int32 GetVisiblePlantCount() const;
+	int32 LastPlantCellsSampled = 0;
+	int32 LastPlantCellsReused = 0;
+	int32 WeatherTier = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Planet")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -92,7 +116,7 @@ public:
 	const FVector& GetUniversePosMeters() const { return UniversePosM; }
 
 	/** Applies a centre from the scene's ephemeris binding. */
-	void SetUniversePosMeters(const FVector& InUniM);
+	void SetUniversePosMeters(const FVector& InUniM, bool bSyncCollision = true);
 
 	/**
 	 * Presentation-only map preview: show the existing whole-planet FarShell
@@ -108,7 +132,7 @@ public:
 	 * world<->planet-local mapping used by the VAB and colony placement.
 	 * Lighting does not hang off this actor (ACosmosLightingRig owns it).
 	 */
-	void SetUniverseRotation(const FQuat& Rotation);
+	void SetUniverseRotation(const FQuat& Rotation, bool bSyncCollision = true);
 
 	/** Current visual spin (identity until the scene subsystem syncs). */
 	FQuat GetUniverseRotation() const;

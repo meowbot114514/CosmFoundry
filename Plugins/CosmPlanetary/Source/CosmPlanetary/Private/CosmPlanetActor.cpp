@@ -11,6 +11,7 @@
 #include "CosmPlanetShellComponent.h"
 #include "CosmPlanetVisual.h"
 #include "CosmOriginSubsystem.h"
+#include "CosmTimeSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "Misc/Crc.h"
@@ -37,7 +38,8 @@ FQuat ACosmPlanetActor::RotationAt(const UPlanetDefinition& Definition, double E
 
 ACosmPlanetActor::ACosmPlanetActor()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickInterval = 0.10f;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
@@ -55,6 +57,16 @@ ACosmPlanetActor::ACosmPlanetActor()
 	OceanSphere->SetGenerateOverlapEvents(false);
 	OceanSphere->SetCastShadow(false);
 	OceanSphere->bUseAsyncCooking = false;
+	WeatherShell = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("CloudDeck"));
+	PlantPatch = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Habitat"));
+	for (UProceduralMeshComponent* Layer : {WeatherShell.Get(), PlantPatch.Get()})
+	{
+		Layer->SetupAttachment(SceneRoot);
+		Layer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Layer->SetGenerateOverlapEvents(false);
+		Layer->SetCanEverAffectNavigation(false);
+		Layer->SetCastShadow(false);
+	}
 }
 
 void ACosmPlanetActor::BeginPlay()
@@ -103,6 +115,10 @@ void ACosmPlanetActor::InitWithDefinition(UPlanetDefinition* InDef)
 	UCosmPlanetGeography* PlanetGeography = NewObject<UCosmPlanetGeography>(this);
 	PlanetGeography->InitializeForPlanet(*PlanetDefinition);
 	Geography = PlanetGeography;
+	// Bake the coarse climate/hydrology/vegetation field once on the game thread
+	// so PQS parallel chunk builders only ever sample an immutable field.
+	PlanetGeography->EnsureEcologyField();
+	BuildWeather();
 
 	// Radius-scaled SurfaceProfile + detail stack. Shared with the separate
 	// EVA surface world so its tile samples exactly the same planet height.
@@ -350,7 +366,7 @@ FVector ACosmPlanetActor::NaturalNormal(const FCosmSurfaceSample& Sample, double
 	return Sample.BodyToInertial.RotateVector((N | Up) < 0.0 ? -N : N);
 }
 
-void ACosmPlanetActor::SetUniversePosMeters(const FVector& InUniM)
+void ACosmPlanetActor::SetUniversePosMeters(const FVector& InUniM, bool bSyncCollision)
 {
 	UniversePosM = InUniM;
 	if (bMapPreviewActive)
@@ -364,12 +380,16 @@ void ACosmPlanetActor::SetUniversePosMeters(const FVector& InUniM)
 	{
 		if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
 		{
-			SetActorLocation(Origin->ToWorldCm(UniversePosM));
+			const FVector NewWorld = Origin->ToWorldCm(UniversePosM);
+			if (!GetActorLocation().Equals(NewWorld, 1.0e-3))
+			{
+				SetActorLocation(NewWorld);
+			}
 		}
 	}
 
 	UpdateVisualState();
-	if (Terrain)
+	if (bSyncCollision && Terrain)
 	{
 		Terrain->SyncCollisionTransforms();
 	}
@@ -409,12 +429,14 @@ void ACosmPlanetActor::SetMapPreview(bool bEnabled, const FVector& InLocationCm,
 	if (bFirstPreview)
 	{
 		bMapPreviewActive = true;
+		PlantPatch->SetVisibility(false, true);
 		bMapPreviewWasFarShellOnly = bFarShellOnly;
 		bFarShellOnly = true;
 		SetActorHiddenInGame(false);
 		if (SceneRoot)
 		{
 			SceneRoot->SetVisibility(true, true);
+			PlantPatch->SetVisibility(false, true);
 		}
 		if (Terrain)
 		{
@@ -442,7 +464,7 @@ void ACosmPlanetActor::SetMapPreview(bool bEnabled, const FVector& InLocationCm,
 	}
 }
 
-void ACosmPlanetActor::SetUniverseRotation(const FQuat& Rotation)
+void ACosmPlanetActor::SetUniverseRotation(const FQuat& Rotation, bool bSyncCollision)
 {
 	// MoveComponent compares rotators at 1e-4 degrees. At 2000 km radius
 	// this can hold the surface still for 3.5 m, then jump an entire frame.
@@ -456,7 +478,7 @@ void ACosmPlanetActor::SetUniverseRotation(const FQuat& Rotation)
 		// Visual chunks follow the teleported root, but terrain collision twins
 		// are detached and receive kinematic targets so contacts see the surface
 		// velocity instead of a stationary wall.
-		if (Terrain)
+		if (bSyncCollision && Terrain)
 		{
 			Terrain->SyncCollisionTransforms();
 		}
@@ -483,14 +505,21 @@ void ACosmPlanetActor::UpdateVisualState()
 	const double RadiusM = GetRadiusMeters();
 
 	double DistanceM = TNumericLimits<double>::Max();
+	FVector FocusUniM = FVector::ZeroVector;
+	bool bFocusResolved = false;
 	if (UWorld* World = GetWorld())
 	{
 		if (UCosmOriginSubsystem* Origin = World->GetSubsystem<UCosmOriginSubsystem>())
 		{
-			if (const AActor* Focus = Origin->GetFocusActor())
+			// Resolve the focus at the current epoch when an authoritative provider
+			// exists: actor transforms can lag by a physics step, and handoff
+			// decisions made from them can toggle shell/PQS late at speed.
+			const UCosmTimeSubsystem* Clock = World->GetSubsystem<UCosmTimeSubsystem>();
+			const double EpochSec = Clock ? Clock->GetUniverseTime() : -1.0;
+			if (Origin->GetFocusActor() && Origin->ResolveFocusUniverseAt(EpochSec, FocusUniM))
 			{
-				DistanceM = FVector::Dist(
-					Focus->GetActorLocation(), GetActorLocation()) / 100.0;
+				DistanceM = FVector::Dist(FocusUniM, GetUniversePosMeters());
+				bFocusResolved = true;
 			}
 		}
 	}
@@ -551,7 +580,7 @@ void ACosmPlanetActor::UpdateVisualState()
 		FCommandLine::Get(), TEXT("CosmNoShell"));
 	const bool bShowShell = !bNoShell && !bNearTerrainSuppressed && !bPqsOnly;
 
-	if (FarShell)
+	if (FarShell && FarShell->IsVisible() != bShowShell)
 	{
 		FarShell->SetVisibility(bShowShell, true);
 	}
@@ -562,7 +591,10 @@ void ACosmPlanetActor::UpdateVisualState()
 		const bool bShowOcean = !CosmPlanetVisual::UsesPqsWater(*PlanetDefinition) && PlanetDefinition->SurfaceProfile.bUseOceanSphere
 			&& PlanetDefinition->bHasOcean && bPqsAllowed && (bHasPqsCoverage || bNoShell)
 			&& !FParse::Param(FCommandLine::Get(), TEXT("CosmNoOcean"));
-		OceanSphere->SetVisibility(bShowOcean, true);
+		if (OceanSphere->IsVisible() != bShowOcean)
+		{
+			OceanSphere->SetVisibility(bShowOcean, true);
+		}
 	}
 	if (Terrain)
 	{
@@ -586,27 +618,17 @@ void ACosmPlanetActor::UpdateVisualState()
 			// the visual surface disagreeing with the collision surface.
 			const double FocusRadiusM = bFocusPlaced ? DistanceM : 0.0;
 			double SampleRadiusM = 0.0;
-			if (bFocusPlaced && PlanetDefinition && GetSampler())
+			if (bFocusPlaced && PlanetDefinition && GetSampler() && bFocusResolved)
 			{
-				if (const UWorld* LogWorld = GetWorld())
+				// GetHeightMeters expects a body-fixed direction. Feeding it the
+				// un-rotated world direction sampled a different longitude, which
+				// is why the reported gap moved with the body spin instead of
+				// with the ground under the craft.
+				const FVector Dir = GetActorQuat().UnrotateVector(
+					(FocusUniM - GetUniversePosMeters()).GetSafeNormal());
+				if (!Dir.IsNearlyZero())
 				{
-					if (const UCosmOriginSubsystem* LogOrigin = LogWorld->GetSubsystem<UCosmOriginSubsystem>())
-					{
-						if (const AActor* LogFocus = LogOrigin->GetFocusActor())
-						{
-							// GetHeightMeters expects a body-fixed direction. Feeding it the
-							// un-rotated world direction sampled a different longitude, which
-							// is why the reported gap moved with the body spin instead of
-							// with the ground under the craft.
-							const FVector Dir = GetActorQuat().UnrotateVector(
-								(LogOrigin->ToUniverseM(LogFocus->GetActorLocation())
-									- GetUniversePosMeters()).GetSafeNormal());
-							if (!Dir.IsNearlyZero())
-							{
-								SampleRadiusM = PlanetDefinition->RadiusMeters + GetSampler()->GetHeightMeters(Dir);
-							}
-						}
-					}
+					SampleRadiusM = PlanetDefinition->RadiusMeters + GetSampler()->GetHeightMeters(Dir);
 				}
 			}
 			UE_LOG(LogTemp, Warning,

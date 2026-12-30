@@ -100,7 +100,9 @@ UVesselDefinition* MakeReducerStack()
 		Mount.RelTransform.SetLocation(FVector(0.,0.,100.*(Z+.5*Part->Physics.SizeM.Z)));
 		Mount.RelTransform.SetScale3D(Part->GetVisualScaleM());
 		Z += Part->Physics.SizeM.Z;
-		if (Part->Physics.IsFrustum()) { ++Stage; }
+		// Reducers are the authored aero frusta (adapters); round rigid-body hull
+		// proxies on tanks/cones do not change the staging fixture.
+		if (Part->Physics.AeroUsesFrustum()) { ++Stage; }
 	}
 	return Stack;
 }
@@ -113,15 +115,30 @@ void FTunnel::Evaluate(const UVesselDefinition& Craft, const FCosmBodyInfo& Body
 		CosmVesselAero::BuildParts(Craft, Input.Stage, Parts);
 		Ids.Reset();
 		Area = Diameter = 0.;
+		bool bAircraft = false;
+		double MacArea = 0.;
 		for (const auto& P : Parts)
 		{
 			Ids.Add(Craft.Parts[P.DefinitionIndex].Part->PartId);
+			if (P.bAircraft)
+			{
+				// Integrated aircraft normalize by wing area and mean aerodynamic chord:
+				// Cd, Cl per WingAreaM2 and Cm / pitch margin per MAC.
+				bAircraft = true;
+				const double Wa = FMath::Max(P.WingAreaM2, .1);
+				const double Mac = P.Aircraft.MACM > 0. ? P.Aircraft.MACM : FMath::Max(Wa / FMath::Max(P.DimsM.Y, .1), .1);
+				Area += P.WingAreaM2;
+				Diameter += Mac * Wa;
+				MacArea += Wa;
+				continue;
+			}
 			if (P.WingAreaM2 <= 0.) { Diameter = FMath::Max3(Diameter, P.DimsM.X, P.DimsM.Y); }
 		}
-		// A wing-only fixture uses planform area and equivalent circular diameter.
-		if (Diameter > 0.) { Area = UE_DOUBLE_PI * Diameter * Diameter * .25; }
+		if (bAircraft) { Diameter = MacArea > 0. ? Diameter / MacArea : 0.; }
+		else if (Diameter > 0.) { Area = UE_DOUBLE_PI * Diameter * Diameter * .25; }
 		else
 		{
+			// A wing-only fixture uses planform area and equivalent circular diameter.
 			for (const auto& P : Parts) { Area += P.WingAreaM2; }
 			Diameter = FMath::Sqrt(4. * Area / UE_DOUBLE_PI);
 		}
@@ -167,28 +184,9 @@ void FTunnel::Evaluate(const UVesselDefinition& Craft, const FCosmBodyInfo& Body
 	};
 	// Small-angle derivative about zero incidence in the selected roll plane.
 	// Use the unbounded forces so the limiter cannot mask a restoring moment.
-	PitchMargin.Reset();
-	if (Air.DensityKgM3 > 0. && Diameter > 0. && Input.Mach > 0.)
-	{
-		FCosmAeroFlow TestFlow = Flow;
-		TestFlow.MaxForceN = TNumericLimits<double>::Max();
-		const double Angle = FMath::DegreesToRadians(2.);
-		auto Perturb = [&](double Side)
-		{
-			TestFlow.VelocityMps = (FVector::UpVector * FMath::Cos(Angle) + Normal * (Side * FMath::Sin(Angle)))
-				* Input.Mach * Air.SoundSpeedMps;
-			return CosmVesselAero::SolveParts(Parts, TestFlow);
-		};
-		const auto A = Perturb(1.);
-		const auto B = Perturb(-1.);
-		const double Slope = (A.DragForceLocalN + A.LiftForceLocalN - B.DragForceLocalN - B.LiftForceLocalN) | Normal;
-		if (Slope < -UE_DOUBLE_SMALL_NUMBER)
-		{
-			PitchMargin = -((A.TorqueLocalNm - B.TorqueLocalNm) | PitchAxis) / (Slope * Diameter);
-		}
-	}
+	PitchMargin = CosmVesselAero::StaticMargin(Parts, Flow, Normal, Input.Mach, Diameter);
 	Coeff = Probe(Input.Mach, Input.Alpha, true);
-	bLimited = Input.bLimit && (Result.DragForceLocalN + Result.LiftForceLocalN).Size() >= Cap * .999999;
+	bLimited = Result.bLimited;
 	// The flight solver clears its ledger in vacuum. Keep the diagram and rows addressable.
 	if (Forces.IsEmpty())
 	{
@@ -288,7 +286,7 @@ void FTunnel::ReadSample(const FResponse& Trace, int32 Index, const FSettings& I
 	Flow.VelocityMps = Direction * Result.SpeedMps;
 	if (Input.bLimit) { Flow.MaxForceN = FMath::Max(Mass,1.)*12.*9.80665; }
 	Result = CosmVesselAero::SolveParts(Parts,Flow,&Forces,&Points);
-	bLimited = (Result.DragForceLocalN + Result.LiftForceLocalN).Size() >= Flow.MaxForceN*.999999;
+	bLimited = Result.bLimited;
 	Order.Sort([this](int32 I,int32 J){ return Forces[I].SizeSquared()>Forces[J].SizeSquared(); });
 	const double QA = Result.DynamicPressurePa * Area;
 	if (QA > 0.)
@@ -306,10 +304,11 @@ FString FTunnel::Csv(const FCosmBodyInfo& Body, const FSettings& Input) const
 	FString S = FString::Printf(TEXT("body,alt_km,mach,alpha_deg,beta_deg,roll_deg,stage,fuel_pct,limit_enabled,kg,q_pa,area_m2,diameter_m\n%s,%.6g,%.6g,%.6g,%.6g,%.6g,%d,%.6g,%d,%.9g,%.9g,%.9g,%.9g\n"),
 		*Body.Name.ToString(), Input.AltitudeKm, Input.Mach, Input.Alpha, Input.Beta, Input.Roll, Input.Stage+1, Input.Fuel,
 		int32(Input.bLimit), Mass, Result.DynamicPressurePa, Area, Diameter);
-	S += TEXT("\ncm_x_m,cm_y_m,cm_z_m,drag_n,lift_n,tx_nm,ty_nm,tz_nm,limited,airspeed_mps,density_kg_m3,sound_mps\n");
-	S += FString::Printf(TEXT("%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%d,%.9g,%.9g,%.9g\n"),
+	S += TEXT("\ncm_x_m,cm_y_m,cm_z_m,drag_n,lift_n,tx_nm,ty_nm,tz_nm,limited,airspeed_mps,density_kg_m3,sound_mps,raw_force_n,raw_torque_nm,applied_scale\n");
+	S += FString::Printf(TEXT("%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n"),
 		Center.X, Center.Y, Center.Z, Result.DragN, Result.LiftN, Result.TorqueLocalNm.X, Result.TorqueLocalNm.Y,
-		Result.TorqueLocalNm.Z, int32(bLimited), Result.SpeedMps, Air.DensityKgM3, Air.SoundSpeedMps);
+		Result.TorqueLocalNm.Z, int32(bLimited), Result.SpeedMps, Air.DensityKgM3, Air.SoundSpeedMps,
+		Result.RawForceLocalN.Size(), Result.RawTorqueLocalNm.Size(), Result.AppliedScale);
 	if (Result.DynamicPressurePa > 0. && Area > 0.)
 	{
 		S += FString::Printf(TEXT("\ncd,cl,cm,pitch_margin_d\n%.9g,%.9g,%.9g,%s\n"), Coeff.Cd, Coeff.Cl, Coeff.Cm,

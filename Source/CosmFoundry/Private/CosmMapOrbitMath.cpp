@@ -486,16 +486,19 @@ namespace CosmMapOrbit
 		FEncounter& Out)
 	{
 		Out = FEncounter();
-		if (!(BodyGM > 0.0))
-		{
-			return false;
-		}
+		FClosestApproach Closest;
+		return BodyGM > 0.0 && ClosestApproach(
+			VesselOrbit, BodyOrbit, CentralGM, StartSec, HorizonSec, Samples, Closest)
+			&& ClassifyEncounter(Closest, BodyGM, BodySurfaceRadiusM, BodySoiRadiusM, Out);
+	}
+
+	bool ClassifyEncounter(const FClosestApproach& Closest, double BodyGM, double BodySurfaceRadiusM,
+		double BodySoiRadiusM, FEncounter& Out)
+	{
+		Out = FEncounter();
 		const double SoiRadiusM = BodySoiRadiusM > 0.0
 			? BodySoiRadiusM : FMath::Max(BodySurfaceRadiusM * 2.0, 1000.0);
-		FClosestApproach Closest;
-		if (!ClosestApproach(
-			VesselOrbit, BodyOrbit, CentralGM, StartSec, HorizonSec, Samples, Closest)
-			|| Closest.DistanceM > SoiRadiusM)
+		if (!Closest.bValid || !(BodyGM > 0.0) || Closest.DistanceM > SoiRadiusM)
 		{
 			return false;
 		}

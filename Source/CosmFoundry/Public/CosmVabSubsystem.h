@@ -9,6 +9,7 @@
 #include "CosmVabSubsystem.generated.h"
 
 class ACosmVabHangar;
+class FCosmVabCatalogView;
 class ACosmVabPawn;
 class ACosmPlayerController;
 class ACosmLocalMapActor;
@@ -76,6 +77,8 @@ public:
 	/** VAB orbit button: false = RMB (default), true = LMB. */
 	void SetLeftMouseOrbit(bool bLeft) { bLeftMouseOrbit = bLeft; }
 	bool IsLeftMouseOrbit() const { return bLeftMouseOrbit; }
+	bool IsEditingPart() const { return Interaction != ECosmVabInteraction::Idle || !PendingPartId.IsNone(); }
+	bool IsScreenInBuildArea(const FVector2D& ScreenPos) const;
 	void ExitVab(bool bApplyCraft);
 	bool OpenAeroLab();
 	void CloseAeroLab();
@@ -88,6 +91,8 @@ public:
 	void NewEmptyCraft();
 
 	// ---- catalog -------------------------------------------------------
+	/** One preview scene per world. Only the visible screen ticks its cameras. */
+	TSharedPtr<FCosmVabCatalogView> AcquireCatalogView();
 	const TArray<TObjectPtr<UPartDefinition>>& GetCatalog() const { return Catalog; }
 	void SetFilterText(const FString& Text) { FilterText = Text; }
 	void SetCategoryFilter(int32 Category) { CategoryFilter = Category; }
@@ -132,6 +137,7 @@ public:
 	void FitSelectedToNearest();
 	void AutoStage();
 	void CancelPending();
+	bool CancelActiveEdit();
 
 	// ---- numeric transform / linked symmetry ----------------------------
 	double GetSelectedTransformField(ECosmVabTransformField Field) const;
@@ -156,6 +162,64 @@ public:
 	bool SetFairingDesignerPetals(int32 Petals);
 	FString GetFairingDesignerTitle() const;
 	FString GetFairingDesignerSummary() const;
+
+	/** 3D fairing drawing mode: the floating window button starts it, the mouse then shapes the shell in the viewport. */
+	bool IsFairingDrawing() const { return bFairingDrawActive; }
+	bool BeginFairingDrawing();
+	void EndFairingDrawing();
+	/** Confirm the current ring and add the next working ring above it (or finish if closed). */
+	bool ConfirmFairingDrawingRing();
+	/** Remove the working/top ring from the profile. */
+	bool RemoveLastFairingProfileRing();
+	FString GetFairingDrawingHint() const;
+	/** Screen-space pointer test set by SCosmVabScreen so viewport drawing ignores clicks on the floating window. */
+	void SetPointerOverFloatingPanel(bool bOver) { bPointerOverFloatingPanel = bOver; }
+
+	// ---- per-part editable options / custom vertical fairing profile ------
+	/** True when the selected part exposes the part-options editor (fairing, leg, engine). */
+	bool SelectedHasPartOptions() const;
+	FString GetPartOptionsSummary() const;
+	bool SelectedIsLandingLeg() const;
+	double GetSelectedLegAngleDeg() const;
+	bool SetSelectedLegAngleDeg(double AngleDeg);
+	bool SelectedIsEngine() const;
+	bool GetSelectedClosureShroud() const;
+	bool SetSelectedClosureShroud(bool bEnabled);
+	double GetSelectedClosureShroudLengthM() const;
+	bool SetSelectedClosureShroudLengthM(double LengthM);
+	/** Slider upper bound for the closure shroud: the selected engine's height (m). */
+	double GetSelectedClosureShroudMaxLengthM() const;
+
+	/**
+	 * Continuous slider/text-session edit: the first mutation pushes one undo
+	 * entry, later mutations update in place until EndFineEdit().
+	 */
+	void BeginFineEdit();
+	void EndFineEdit();
+	bool IsFineEditActive() const { return bFineEditActive; }
+
+	/** Ring part that owns the vertical fairing profile (designer part or selected ring stack). */
+	int32 FairingProfilePartIndex() const;
+	int32 GetFairingProfileCount() const;
+	int32 GetFairingProfileCursor() const;
+	bool IsFairingProfileClosed() const;
+	double GetFairingProfileBaseRadiusM() const;
+	double GetFairingProfileBaseHeightM() const;
+	FString GetFairingProfileSummary() const;
+	/** Move/add rings from the 2D profile editor; heights metres above ring bottom, radius metres. */
+	bool SetFairingProfileNode(int32 NodeIndex, double HeightM, double RadiusM, bool bPushUndo = true);
+	int32 AddFairingProfileNode(double HeightM, double RadiusM);
+	bool CloseFairingProfile(bool bPushUndo = true);
+	bool ClearFairingProfile();
+	/** Rings currently owned by the fairing profile part (empty reference when unavailable). */
+	const TArray<FCosmFairingProfileRing>& GetFairingProfileRings() const;
+	/** Slider helpers: select a ring node and read the selected ring's values. */
+	void SelectFairingProfileNode(int32 NodeIndex);
+	void StepFairingProfileSelection(int32 Delta);
+	double GetFairingProfileCursorHeightM() const;
+	double GetFairingProfileCursorRadiusM() const;
+	/** Display name of the selected part (empty when none). */
+	FString GetSelectedPartName() const;
 
 	// ---- release sequence ----------------------------------------------
 	const TArray<FCosmVabReleaseEvent>& GetReleaseEvents() const { return ReleaseEvents; }
@@ -195,6 +259,8 @@ public:
 
 	// ---- stats / validation -------------------------------------------
 	const FCosmVesselStats& GetStats() const { return Stats; }
+	/** True when the current design contains a single-piece Aircraft part (runway rollout). */
+	bool IsAircraftCraft() const;
 	int32 GetMaxStage() const { return MaxStage; }
 	int32 GetStageCount() const { return StageInfos.Num(); }
 	FString GetSummary() const;
@@ -260,10 +326,12 @@ public:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FCosmVabLargeCraftPreviewTest;
+	friend class FCosmPerfSpecial;
 	friend class FCosmVabTransformPanelTest;
 	friend class FCosmVabEditorPlayTest;
 	friend class FCosmAeroLabView;
 	friend class FCosmVabFairingDesignerTest;
+	friend class FCosmVabPartEditingTest;
 #endif
 	// ---- owned runtime objects ----------------------------------------
 	UPROPERTY()
@@ -300,6 +368,13 @@ private:
 		int32 Instance = INDEX_NONE;
 	};
 	TArray<FPreviewInstance> PartPreviewInstances;
+	struct FDetailRef
+	{
+		int32 Batch;
+		int32 Instance;
+		FTransform Relative;
+	};
+	TMultiMap<int32, FDetailRef> PartDetails;
 	int32 GetHitPartIndex(const FHitResult& Hit) const;
 	void ClearPreview();
 	void RefreshCraft();
@@ -348,6 +423,8 @@ private:
 
 	TArray<TArray<FCosmVabPart>> UndoStack;
 	TArray<TArray<FCosmVabPart>> RedoStack;
+	bool bFineEditActive = false;
+	bool bFineEditUndoPushed = false;
 
 	FCosmVesselStats Stats;
 	FCosmStaticStability AeroPreview;
@@ -356,6 +433,9 @@ private:
 	TArray<FString> ValidationWarnings;
 
 	TSharedPtr<SWidget> ScreenWidget;
+	TSharedPtr<FCosmVabCatalogView> CachedCatalogView;
+	FDelegateHandle CatalogTrimHandle;
+	void TrimIdleCatalog();
 	TSharedPtr<SWidget> AeroLabWidget;
 	TSharedPtr<CosmAeroLab::FBaseline> AeroLabBaseline;
 	bool bDebugBeforeLab = false;
@@ -397,16 +477,31 @@ private:
 	FVector PartDragStartWorld = FVector::ZeroVector;
 	bool bPartDragMoved = false;
 	bool bDragTransformCurrent = false;
+	bool bDragSnapActive = false;
+	FVector2D DragCursor = FVector2D::ZeroVector;
+	FVector2D DragOffset = FVector2D::ZeroVector;
+	FVector2D AccumulateDrag(const FVector2D& Cursor);
+	bool WantSnap() const;
+	void SaveDragUndo(const TArray<FTransform>& Original);
+	void CommitMovedBranch(int32 ParentIndex, ECosmVabAttach Attach);
 	FVector LastPartDragDelta = FVector::ZeroVector;
 	bool bPartDragSnapped = false;
 	int32 PartDragSnapParent = INDEX_NONE;
 	ECosmVabAttach PartDragSnapAttach = ECosmVabAttach::Root;
 	TArray<FCosmVabReleaseEvent> ReleaseEvents;
 	bool bFairingDesignerOpen = false;
+	bool bFairingDrawActive = false;
+	bool bPrevDrawLmb = false;
+	bool bPrevDrawRmb = false;
+	bool bPointerOverFloatingPanel = false;
+	FVector2D LastDrawCursor = FVector2D(-1.0e6, -1.0e6);
 	int32 FairingDesignerPartIndex = INDEX_NONE;
+	void UpdateFairingDrawing(float DeltaTime);
 	TArray<bool> PartConnected;
 	TBitArray<> TopOccupied;
 	TBitArray<> BottomOccupied;
+	TMultiMap<int32, int32> RadialChildren;
+	bool RadialSlotTaken(int32 ParentIndex, const FVector& Direction, int32 Ignore = INDEX_NONE) const;
 	CosmVabGraph::FPartGrid SnapGrid;
 	struct FProjectedNode
 	{
@@ -446,6 +541,8 @@ private:
 	void RebuildPreview();
 	void RecomputeStats();
 	void PushUndo();
+	/** Push undo once for a continuous edit session, or normally outside one. */
+	void PushUndoForEdit();
 	void UpdateConnectivity();
 	void RefreshReleaseEvents();
 	void CollectFairingAssembly(int32 StartIndex, TArray<int32>& OutIndices) const;
@@ -463,7 +560,6 @@ private:
 	void EndPartDrag();
 	void DestroyGhostPreview();
 	void UpdateGhostPreview(const FCosmVabDropTarget& Target);
-	bool IsScreenInBuildArea(const FVector2D& ScreenPos) const;
 	bool GetViewportCursorPosition(FVector2D& OutScreenPos) const;
 	bool GetMouseRay(
 		const FVector2D& ScreenPos, FVector& OutOrigin, FVector& OutDir) const;
@@ -516,16 +612,12 @@ private:
 	bool bGizmoDragging = false;
 	bool bLeftMouseOrbit = false;
 	bool bGizmoDetached = false;
-	bool bGizmoUndoPushed = false;
 	bool bSnapEnabled = true;
 	bool bLinkSymmetryEdits = true;
-	FVector2D GizmoStartMouse = FVector2D::ZeroVector;
 	FVector GizmoStartCenter = FVector::ZeroVector;
 	FVector GizmoAxisLocal = FVector::ZeroVector;
 	double GizmoAppliedCm = 0.0;
 	double GizmoAppliedYawDeg = 0.0;
-	int32 GizmoStartParent = INDEX_NONE;
-	ECosmVabAttach GizmoStartAttach = ECosmVabAttach::Root;
 	int32 GizmoSnapParent = INDEX_NONE;
 	ECosmVabAttach GizmoSnapAttach = ECosmVabAttach::Root;
 	bool bGizmoSnapped = false;

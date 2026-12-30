@@ -11,55 +11,59 @@ ACosmVesselSwarmRenderer::ACosmVesselSwarmRenderer()
 	Instances = CreateDefaultSubobject<UInstancedStaticMeshComponent>(
 		TEXT("SwarmInstances"));
 	SetRootComponent(Instances);
-	Instances->SetMobility(EComponentMobility::Movable);
-	Instances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Instances->SetGenerateOverlapEvents(false);
-	Instances->SetCastShadow(false);
-	Instances->SetVisibility(false);
-	if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(
-		nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+	TinyInstances = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SubpixelSwarm"));
+	TinyInstances->SetupAttachment(Instances);
+	for (UInstancedStaticMeshComponent* Component : {Instances.Get(), TinyInstances.Get()})
 	{
-		Instances->SetStaticMesh(Sphere);
+		Component->SetMobility(EComponentMobility::Movable);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetGenerateOverlapEvents(false);
+		Component->SetCanEverAffectNavigation(false);
+		Component->SetCastShadow(false);
+		Component->SetVisibility(false);
 	}
+	DefaultProxy = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	Instances->SetStaticMesh(DefaultProxy);
+	TinyInstances->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 }
 
 void ACosmVesselSwarmRenderer::SetProxyMesh(UStaticMesh* Mesh)
 {
-	if (Instances && Mesh)
+	UStaticMesh* Desired = Mesh ? Mesh : DefaultProxy.Get();
+	if (Instances->GetStaticMesh() != Desired) { Instances->SetStaticMesh(Desired); }
+}
+
+namespace
+{
+	void UploadSwarmTransforms(UInstancedStaticMeshComponent& Component, const TArray<FTransform>& Transforms)
 	{
-		Instances->SetStaticMesh(Mesh);
+		if (Transforms.IsEmpty())
+		{
+			if (Component.GetInstanceCount() > 0) { Component.ClearInstances(); }
+			Component.SetVisibility(false);
+			return;
+		}
+		Component.SetVisibility(true);
+		if (Component.GetInstanceCount() == Transforms.Num())
+		{
+			Component.BatchUpdateInstancesTransforms(0, Transforms, true, true, true);
+		}
+		else
+		{
+			Component.ClearInstances();
+			Component.AddInstances(Transforms, false, true, false);
+		}
 	}
 }
 
-void ACosmVesselSwarmRenderer::UpdateInstances(
-	const TArray<FTransform>& Transforms)
+void ACosmVesselSwarmRenderer::UpdateInstances(const TArray<FTransform>& Detailed, const TArray<FTransform>& Tiny)
 {
-	if (!Instances)
-	{
-		return;
-	}
-	if (Transforms.IsEmpty())
-	{
-		ClearInstances();
-		return;
-	}
-	Instances->SetVisibility(true);
-	if (Instances->GetInstanceCount() == Transforms.Num())
-	{
-		Instances->BatchUpdateInstancesTransforms(0, Transforms, true, true, true);
-	}
-	else
-	{
-		Instances->ClearInstances();
-		Instances->AddInstances(Transforms, false, true);
-	}
+	UploadSwarmTransforms(*Instances, Detailed);
+	UploadSwarmTransforms(*TinyInstances, Tiny);
 }
 
 void ACosmVesselSwarmRenderer::ClearInstances()
 {
-	if (Instances && Instances->GetInstanceCount() > 0)
-	{
-		Instances->ClearInstances();
-		Instances->SetVisibility(false);
-	}
+	UploadSwarmTransforms(*Instances, {});
+	UploadSwarmTransforms(*TinyInstances, {});
 }

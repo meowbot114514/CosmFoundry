@@ -23,7 +23,7 @@ editor = u.get_editor_subsystem(u.StaticMeshEditorSubsystem) or u.get_default_ob
 parts = collect()
 active = select(parts, ['P1', 'P2', 'P3'])
 auxiliary = sorted(pid for pid, spec in parts.items() if spec['status'] == 'auxiliary')
-assert len(active) == 67 and set(active).isdisjoint(auxiliary), (len(active), auxiliary)
+assert len(active) == 68 and set(active).isdisjoint(auxiliary), (len(active), auxiliary)
 requested = (os.environ.get('COSM_FLEET_IDS') or '').split(',')
 requested = [pid.strip() for pid in requested if pid.strip()]
 if requested:

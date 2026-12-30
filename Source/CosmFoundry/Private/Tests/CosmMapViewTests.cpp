@@ -3,6 +3,8 @@
 #include "Camera/PlayerCameraManager.h"
 #include "CosmGameplayScenario.h"
 #include "Cosm3DMapPawn.h"
+#include "CosmMapOrbitCache.h"
+#include "CosmMapLineComponent.h"
 #include "CosmKepler.h"
 #include "CosmBuildManager.h"
 #include "CosmOrbitSubsystem.h"
@@ -17,6 +19,8 @@
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/Events.h"
+#include "InputKeyEventArgs.h"
+#include "CosmFlightState.h"
 #include "Layout/Geometry.h"
 #include "Misc/ScopeExit.h"
 #include "UnrealClient.h"
@@ -652,6 +656,91 @@ bool FCosmRenderedMapOrbitControlsTest::RunTest(const FString& Parameters)
 			return true;
 		};
 		CheckGizmo(TEXT("initial zoom"));
+		TestTrue(TEXT("Opening a map populates the local cache"),
+			Map->OrbitCache.IsValid() && Map->OrbitCache->NumOutlines() > 0);
+		TestTrue(TEXT("Visible orbits are batched into a line layer"), Map->LiveOrbitLines->GetLineCount() > 0);
+		FCosmManeuverNode Initial;
+		FCosmBodyInfo Primary;
+		if (Controller.GetSelectedManeuverNode(Initial)
+			&& Controller.GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Initial.ParentBody, Primary))
+		{
+			// Sample the visible half of the projected ellipse; the far half can be occluded.
+			TArray<FCosmMapPick> Hits;
+			bool bApsis = false, bOverlap = false, bPoint = false;
+			FCosmMapPick Point;
+			for (int32 I = 0; I < 24; ++I)
+			{
+				double Passage = 0;
+				CosmKepler::FOrbitalState State;
+				FVector2D Screen;
+				if (!CosmKepler::NextTrueAnomalyTime(Initial.BaseElements, Primary.GM, I * UE_DOUBLE_PI / 12,
+					Initial.CreatedTimeSec + 10, Passage)
+					|| !CosmKepler::SolveState(Initial.BaseElements, Primary.GM, Passage, State)
+					|| !Map->ProjectUniverseToScreen(Primary.UniPosM + State.PosM, Screen)) { continue; }
+				Map->CollectMapPicks(Controller, Screen, Hits);
+				bApsis |= Hits.ContainsByPredicate([](const FCosmMapPick& P)
+					{ return P.Stage == 0 && P.bEvent && (P.Label.EndsWith(TEXT("Ap")) || P.Label.EndsWith(TEXT("Pe"))); });
+				const FCosmMapPick* Live = Hits.FindByPredicate([](const FCosmMapPick& P) { return P.Stage == 0 && !P.bEvent; });
+				if (Live)
+				{
+					bOverlap |= Hits.ContainsByPredicate([](const FCosmMapPick& P) { return P.Stage == 1; });
+					if (Live->DistancePx < 1 && Live->TimeSec > Initial.CreatedTimeSec + 60)
+					{
+						Point = *Live;
+						bPoint = true;
+					}
+				}
+			}
+			TestTrue(TEXT("A visible apsis is interactive"), bApsis);
+			TestTrue(TEXT("Coincident live and zero-dV preview remain separately selectable"), bOverlap);
+			if (TestTrue(TEXT("An interpolated live point is selectable within one pixel"), bPoint))
+			{
+				Controller.MapPicks = {Point};
+				Controller.MapPickIndex = 0;
+				Controller.OpenOrbitMenu(Point.Screen, false);
+				TestTrue(TEXT("The orbit menu takes pointer ownership"), Controller.MapPointerBlocked());
+				Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Escape, IE_Pressed, 1.f));
+				FCosmManeuverNode Check;
+				TestTrue(TEXT("Dismissing a pick does not move a node"), !Controller.MapBodyMenu.IsValid()
+					&& Controller.GetSelectedManeuverNode(Check) && Check.NodeTimeSec == Initial.NodeTimeSec);
+				Controller.ApplyOrbitPick(Point);
+				TestTrue(TEXT("Explicit move commits the picked passage"), Controller.GetSelectedManeuverNode(Check)
+					&& FMath::Abs(Check.NodeTimeSec - Point.TimeSec) < 0.01);
+				Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Delete, IE_Pressed, 1.f));
+				TestEqual(TEXT("Delete removes just the selected node"), Controller.GetManeuverStageCount(), 0);
+				Point.WarpLeadSec = 5.0;
+				Controller.WarpToMapEvent(Point);
+				TestTrue(TEXT("Boundary warp stops before the event"),
+					FMath::Abs(Controller.GetFlightState().WarpTargetSec - Point.TimeSec + 5.0) < 0.01);
+				TestTrue(TEXT("Warp to point needs no fabricated node"), Controller.GetFlightState().bWarpToMapEvent
+					&& Controller.GetManeuverStageCount() == 0);
+				Controller.CancelTargetWarp(true);
+				Controller.UndoMapEdit();
+				TestTrue(TEXT("Undo restores the deleted node"), Controller.GetSelectedManeuverNode(Check)
+					&& FMath::Abs(Check.NodeTimeSec - Point.TimeSec) < 0.01);
+				Controller.UndoMapEdit();
+				TestTrue(TEXT("Second undo restores the prior plan"), Controller.GetSelectedManeuverNode(Check)
+					&& Check.NodeTimeSec == Initial.NodeTimeSec);
+			}
+			if (TestTrue(TEXT("A map handle drag starts"), Controller.BeginManeuverHandleDrag(0,
+				FVector2D::ZeroVector, FVector2D(1, 0), 1.0)))
+			{
+				Controller.UpdateManeuverHandleDrag(FVector2D(5, 0));
+				Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Escape, IE_Pressed, 1.f));
+				FCosmManeuverNode Restored;
+				TestTrue(TEXT("Escape rolls back the handle without opening pause"),
+					!Controller.IsManeuverHandleDragging() && Controller.GetSelectedManeuverNode(Restored)
+					&& Restored.ProgradeMps == Initial.ProgradeMps);
+			}
+			const auto OriginalFocus = Map->GetFocusKind();
+			Map->SmoothFocus([&] { Map->SetFocusVessel(Cast<AVessel>(Map->GetReturnPawn())); });
+			Map->PanPixels(FVector2D(22, -14));
+			TestTrue(TEXT("Pan preserves the tracked craft and back restores focus"), Map->IsFocusVessel()
+				&& Map->PreviousFocus() && Map->GetFocusKind() == OriginalFocus);
+			Map->Tick(0.1f);
+			Map->Tick(0.1f);
+			Map->Tick(0.1f);
+		}
 		Map->ZoomBy(-5.0f);
 		Map->Tick(0.016f);
 		CheckGizmo(TEXT("zoomed out"));
@@ -778,6 +867,9 @@ bool FCosmRenderedMapOrbitControlsTest::RunTest(const FString& Parameters)
 		}
 		InvokeAction(*this, Controller, TEXT("ToggleOrbitMap"));
 		TestFalse(TEXT("Map closes after the rendered controls test"), Controller.IsMapMode());
+		TestTrue(TEXT("Closing releases map-only forecast, pick and line storage"),
+			!Map->OrbitCache.IsValid() && Map->PickOrbits.IsEmpty() && Map->PickEvents.IsEmpty()
+			&& Map->SwarmBodyOrbitLines.IsEmpty() && Map->LiveOrbitLines->GetLineCount() == 0);
 		return true;
 	});
 	AddCommand(Scenario);

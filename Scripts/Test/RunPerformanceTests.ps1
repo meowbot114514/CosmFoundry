@@ -6,6 +6,8 @@ param(
     [string]$ProjectFile,
     [switch]$BuildFirst,
     [switch]$NoNullRHI,
+    [switch]$FullShell,
+    [ValidateRange(0,3600)][int]$MeasureSeconds = 0,
     [string]$Baseline,
     [string]$Thresholds,
     [string]$CandidateBaseline,
@@ -21,6 +23,11 @@ if (-not $ProjectFile) {
     $ProjectFile = Join-Path $RepoRoot "CosmFoundry.uproject"
 }
 $ProjectFile = (Resolve-Path $ProjectFile).Path
+
+$projectRoot = Split-Path $ProjectFile -Parent
+if (!$Thresholds) { $Thresholds = Join-Path $ScriptDir 'Performance\Thresholds.json' }
+if ($FullShell -and $Scenario -ne 'PERF-020') { throw '-FullShell requires -Scenario PERF-020' }
+if ($MeasureSeconds -gt 0 -and $MeasureSeconds -lt 6) { throw 'Use at least six seconds for a complete view cycle.' }
 
 $gitCmdDir = "C:\Program Files\Git\cmd"
 if (Test-Path (Join-Path $gitCmdDir "git.exe")) {
@@ -64,6 +71,15 @@ if ($Scenario -eq "smoke") {
     $matrix = @("PERF-002-n100", "PERF-003", "PERF-007-dynamic")
     $selected = @($allScenarios | Where-Object { $matrix -contains $_.BaseName -or ($matrix -like "$($_.BaseName)-*") })
 }
+elseif ($Scenario -eq "special") {
+    $ids = @(12..21 | ForEach-Object { 'PERF-{0:D3}' -f $_ })
+    $selected = @($allScenarios | Where-Object { $_.BaseName -in $ids })
+    if ($selected.Count -ne $ids.Count) {
+        throw "Incomplete special matrix. Missing: $(($ids | Where-Object { $_ -notin $selected.BaseName }) -join ', ')"
+    }
+    # The legacy background-swarm benchmark already publishes PERF-014.
+    $matrix = @($ids | ForEach-Object { if ($_ -eq 'PERF-014') { 'PERF-014-entry' } else { $_ } })
+}
 elseif ($Scenario -eq "all") {
     $selected = $allScenarios
 }
@@ -88,16 +104,16 @@ if ($Baseline -and $CandidateBaseline -and [IO.Path]::GetFullPath($Baseline) -eq
 $gitCommit = ""
 $gitBranch = ""
 try {
-    $gitCommit = (& git -C $RepoRoot rev-parse HEAD 2>$null)
-    $gitBranch = (& git -C $RepoRoot rev-parse --abbrev-ref HEAD 2>$null)
+    $gitCommit = (& git -C $projectRoot rev-parse HEAD 2>$null)
+    $gitBranch = (& git -C $projectRoot rev-parse --abbrev-ref HEAD 2>$null)
 }
 catch {
     # Metadata stays empty rather than guessed.
 }
 
 $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$LogDir = Join-Path $RepoRoot "Saved\Logs"
-$ReportRoot = Join-Path $RepoRoot "Saved\TestReports\Performance\Automation"
+$LogDir = Join-Path $projectRoot "Saved\Logs"
+$ReportRoot = Join-Path $projectRoot "Saved\TestReports\Performance\Automation"
 New-Item -ItemType Directory -Force -Path $LogDir, $ReportRoot | Out-Null
 
 $results = @()
@@ -138,6 +154,9 @@ foreach ($file in $selected) {
         } else {
             [string]$config.scenario_id
         }
+        if ($FullShell) {
+            $scenarioId += '-full'
+        }
         if ($matrix.Count -and $scenarioId -notin $matrix) { continue }
         $measure = if ($variant.measure_seconds) {
             [double]$variant.measure_seconds
@@ -146,6 +165,7 @@ foreach ($file in $selected) {
         } else {
             3.0
         }
+        if ($MeasureSeconds -gt 0 -and $config.rendered) { $measure = $MeasureSeconds }
         $measureText = $measure.ToString("0.###", [Globalization.CultureInfo]::InvariantCulture)
         $variantArgs = @($config.arguments) + @($variant.arguments)
 
@@ -157,8 +177,10 @@ foreach ($file in $selected) {
             $automationReport = Join-Path $ReportRoot $label
             New-Item -ItemType Directory -Force -Path $automationReport | Out-Null
 
+            $setupCommands = if ($FullShell) { "cosm.Planet.ShellLOD 0, " } else { "" }
             $editorArgs = @(
                 $ProjectFile,
+                "-CosmStream",
                 "-game",
                 "-unattended",
                 "-nop4",
@@ -166,7 +188,7 @@ foreach ($file in $selected) {
                 "-NoSplash",
                 "-ForceLogFlush",
                 "-abslog=$logPath",
-                "-ExecCmds=Automation RunTests $($config.test); Quit",
+                "-ExecCmds=$($setupCommands)Automation RunTests $($config.test); Quit",
                 "-TestExit=Automation Test Queue Empty",
                 "-ReportExportPath=$automationReport",
                 "-CosmIsolatedPerf",
@@ -174,11 +196,16 @@ foreach ($file in $selected) {
                 "-CosmPerfMeasureSeconds=$measureText",
                 "-CosmPerfSeed=$seed",
                 "-CosmPerfClockMode=$clockMode",
-                "-CosmPerfFrameCap=$frameCap",
-                "-CosmPerfGitCommit=$gitCommit",
-                "-CosmPerfGitBranch=$gitBranch"
+                "-CosmPerfFrameCap=$frameCap"
             )
-            if (-not $NoNullRHI) {
+            # UE parses the next switch as the value of an empty key in exported worktrees.
+            if ($gitCommit) { $editorArgs += "-CosmPerfGitCommit=$gitCommit" }
+            if ($gitBranch) { $editorArgs += "-CosmPerfGitBranch=$gitBranch" }
+            if ($config.rendered) {
+                $warmup = ([double]$config.warmup_seconds).ToString("0.###", [Globalization.CultureInfo]::InvariantCulture)
+                $editorArgs += "-CosmPerfWarmupSeconds=$warmup"
+            }
+            if (-not $NoNullRHI -and !$config.rendered) {
                 $editorArgs += "-nullrhi"
             }
             if ($clockMode -eq "fixed") {
@@ -195,6 +222,7 @@ foreach ($file in $selected) {
             Write-Host "  Log   : $logPath"
 
             $runStart = Get-Date
+            & (Join-Path $PSScriptRoot "StartTestMonitors.ps1") -SavedDir (Join-Path (Split-Path $ProjectFile -Parent) "Saved")
             & $EditorCmd @editorArgs 2>&1 | Tee-Object -FilePath $consolePath
             $exitCode = $LASTEXITCODE
 
@@ -203,11 +231,12 @@ foreach ($file in $selected) {
                 $completed = [bool](Select-String -LiteralPath $logPath -Pattern "TEST COMPLETE\. EXIT CODE: 0" -Quiet)
             }
 
+            $summary = $null
             $summaryPath = $null
             $runId = ""
             $result = "UNKNOWN"
             $dropped = 0
-            $scenarioReportDir = Join-Path $RepoRoot "Saved\TestReports\Performance\$scenarioId"
+            $scenarioReportDir = Join-Path $projectRoot "Saved\TestReports\Performance\$scenarioId"
             if (Test-Path -LiteralPath $scenarioReportDir) {
                 $latest = Get-ChildItem -LiteralPath $scenarioReportDir -Directory |
                     Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -223,13 +252,31 @@ foreach ($file in $selected) {
                 }
             }
 
-            $passed = ($exitCode -eq 0 -and $completed -and ($result -eq "PASS" -or $result -eq "WARNING"))
-            if (-not $passed) { $failed = $true }
-            if ($summaryPath) { $summaryPaths += $summaryPath }
+            $live = $completed -and [bool](Select-String -LiteralPath $logPath -Pattern 'CosmMonitor: first telemetry write saved=1 moved=1' -Quiet)
+            $aero = $completed -and [bool](Select-String -LiteralPath $logPath -Pattern 'AeroRecorder: vessel geometry' -Quiet)
+            $passed = ($exitCode -eq 0 -and $completed -and $dropped -eq 0 -and ($result -eq "PASS" -or $result -eq "WARNING"))
 
+            if ($config.rendered -and $passed -and (!$live -or (!$aero -and $config.scenario_id -match '^PERF-01[2-6]$'))) {
+                Write-Host "Required monitor stream missing for $scenarioId (live=$live aero=$aero)" -ForegroundColor Red
+                $passed = $false
+            }
+            if ($config.rendered -and $passed -and ($summary.resolution_x -ne 1920 -or $summary.resolution_y -ne 1080)) {
+                Write-Host "Invalid measurement viewport $($summary.resolution_x)x$($summary.resolution_y), expected 1920x1080" -ForegroundColor Red
+                $passed = $false
+            }
+            if ($passed -and (Select-String -LiteralPath $logPath -Pattern 'Failed to compile Material|LogAutomationController: Error:' -Quiet)) {
+                Write-Host "Invalid measurement with shader fallback or test error" -ForegroundColor Red
+                $passed = $false
+            }
+            if ($passed -and ($summary.scenario_id -ne $scenarioId -or !$summary.measured_frames)) {
+                Write-Host "Wrong scenario or empty measurement in $summaryPath" -ForegroundColor Red
+                $passed = $false
+            }
+            if (!$passed) { $failed = $true } else { $summaryPaths += $summaryPath }
             $results += [PSCustomObject]@{
                 Scenario = $scenarioId
                 BaseScenario = $config.scenario_id
+                FullShell = $FullShell.IsPresent
                 Variant = $variantId
                 Iteration = $i
                 RunId = $runId
@@ -237,6 +284,21 @@ foreach ($file in $selected) {
                 DroppedSamples = $dropped
                 ExitCode = $exitCode
                 TestCompleted = $completed
+                LiveTelemetry = $live
+                AeroRecording = $aero
+                Passed = $passed
+                Width = $summary.resolution_x
+                Height = $summary.resolution_y
+                Frames = $summary.measured_frames
+                WallP95ms = $summary.metrics.'cosm.live.wall_ms'.p95
+                WallP99ms = $summary.metrics.'cosm.live.wall_ms'.p99
+                CpuGameP95ms = $summary.metrics.'cosm.engine.frame.game_thread_ms'.p95
+                CpuRenderP95ms = $summary.metrics.'cosm.engine.frame.render_thread_ms'.p95
+                GpuP95ms = $summary.metrics.'cosm.engine.frame.gpu_frame_ms'.p95
+                DrawCallsP95 = $summary.metrics.'cosm.render.draw_p95'.last
+                PrimitivesP95 = $summary.metrics.'cosm.render.primitive_p95'.last
+                PeakProcessMiB = $summary.metrics.'cosm.engine.memory.current_mb'.max
+                PeakTextureMiB = $summary.metrics.'cosm.render.texture_memory_mb'.max
                 ClockMode = $clockMode
                 FrameCap = $frameCap
                 Summary = $summaryPath
@@ -268,6 +330,7 @@ if (!$results.Count -or ($matrix.Count -and @($matrix | Where-Object { $_ -notin
 if ($CandidateBaseline -and !$failed) {
     $argsForBaseline = @{
         Output = $CandidateBaseline
+        ReportsRoot = Split-Path $ReportRoot -Parent
         SummaryPaths = $summaryPaths
         Runs = [Math]::Max(1,$Iterations)
         Thresholds = $Thresholds

@@ -36,7 +36,7 @@ namespace CosmPlanetLab
 	static const FLinearColor Mint(0.16f, 0.88f, 0.71f);
 	static const FLinearColor Amber(1.f, 0.58f, 0.19f);
 	static const TCHAR* LayerNames[] = {TEXT("Surface"), TEXT("Height"), TEXT("Slope"), TEXT("Plates"),
-		TEXT("Heat"), TEXT("Moisture"), TEXT("Biome")};
+		TEXT("Heat"), TEXT("Moisture"), TEXT("Biome"), TEXT("Rain"), TEXT("Rivers"), TEXT("Biomass")};
 
 	using FRecipe = FCosmPlanetRecipe;
 	using FPass = ECosmLabPass;
@@ -96,6 +96,7 @@ namespace CosmPlanetLab
 		TOptional<FPass> Pending;
 		FLayer Layer = FLayer::Natural;
 		double HalfSpanM = 0;
+		double OrbitReliefScale = 8.0;
 		double Longitude = 170, Latitude = 13, Zoom = 1;
 		double LocalYaw = -70, LocalPitch = 35;
 		FVector Pick = FVector::ForwardVector;
@@ -438,6 +439,15 @@ namespace CosmPlanetLab
 				[this, Span]() { SetView(Span); }, [this, Span]() { return HalfSpanM == Span; })];
 		}
 		Right->AddSlot().AutoHeight()[Views];
+		Title(TEXT("ORBIT RELIEF"));
+		auto ReliefViews = SNew(SHorizontalBox);
+		for (double Scale : {1.0, 4.0, 8.0, 16.0})
+		{
+			ReliefViews->AddSlot().Padding(1)[Button(FString::Printf(TEXT("x%.0f"), Scale),
+				[this, Scale]() { OrbitReliefScale = Scale; Schedule(FPass::Fine); },
+				[this, Scale]() { return FMath::IsNearlyEqual(OrbitReliefScale, Scale); })];
+		}
+		Right->AddSlot().AutoHeight()[ReliefViews];
 		Title(TEXT("LIGHTING"));
 		Right->AddSlot().AutoHeight()[SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().Padding(0,0,3,0)[Button(TEXT("Relight"), [this]()
@@ -456,7 +466,8 @@ namespace CosmPlanetLab
 		for (int32 I = 0; I < UE_ARRAY_COUNT(LayerNames); ++I)
 		{
 			const auto Kind = FLayer(I);
-			if (Doc.Draft.IsMoon() && (Kind == FLayer::Water || Kind == FLayer::Heat)) { continue; }
+			if (Doc.Draft.IsMoon() && (Kind == FLayer::Water || Kind == FLayer::Heat
+				|| Kind == FLayer::Rainfall || Kind == FLayer::Hydrology || Kind == FLayer::Biomass)) { continue; }
 			Layers->AddSlot().AutoWidth().Padding(2)[Button(Doc.Draft.IsMoon() && Kind == FLayer::Structure
 				? TEXT("Maria") : LayerNames[I], [this, Kind]() { Layer = Kind; Schedule(FPass::Fine); },
 				[this, Kind]() { return Layer == Kind; })];
@@ -522,6 +533,7 @@ namespace CosmPlanetLab
 			Back->Sun = Sun;
 			Back->Anchor = Pick;
 			Back->HalfSpanM = HalfSpanM;
+			Back->ReliefExaggeration = HalfSpanM > 0.0 ? 1.0 : OrbitReliefScale;
 			Back->Layer = Layer;
 			Back->bFlatLight = bFlat;
 			Pending.Reset();
@@ -554,10 +566,17 @@ namespace CosmPlanetLab
 			Summary += F.Pass == FPass::Full ? FString::Printf(TEXT("\nLaunch candidates    %d"), S.Sites)
 				: TEXT("\nFull analysis checks sites");
 		}
+		if (!Doc.Draft.IsMoon() && S.ForestFraction + S.WetlandFraction + S.RiverFraction > 0.0)
+		{
+			Summary += FString::Printf(TEXT("\nForest %.1f%%   Wetland %.1f%%   Rivers %.1f%%"),
+				S.ForestFraction * 100.0, S.WetlandFraction * 100.0, S.RiverFraction * 100.0);
+		}
 		Readout = F.Probe(Pick);
 		const TCHAR* Keys[] = {TEXT("Natural surface and coast"), TEXT("Blue depths, green lowlands, gold peaks"),
 			TEXT("Green 0 to red 30+ deg"), Doc.Draft.IsMoon() ? TEXT("Dark basalt plains") : TEXT("Hue identifies a plate"),
-			TEXT("Blue -40 C to red 40 C"), TEXT("Ochre dry to blue humid"), TEXT("Stock biome tints")};
+			TEXT("Blue -40 C to red 40 C"), TEXT("Ochre dry to blue humid"), TEXT("Stock biome tints"),
+			TEXT("Ochre dry to blue rainy (orographic + wind belts)"), TEXT("Grey flow, blue rivers and lakes"),
+			TEXT("Barren to grass, forest and wetland biomass")};
 		Legend = Keys[int32(Layer)];
 		UE_LOG(LogTemp, Display, TEXT("PlanetLab: %s %s %s span=%.0f ocean=%.4f range=%.1f..%.1f sites=%d"),
 			*Doc.Body.ToString(), *Status, LayerNames[int32(Layer)], HalfSpanM, S.Ocean, S.LowM, S.HighM, S.Sites);

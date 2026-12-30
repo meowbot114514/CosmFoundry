@@ -11,10 +11,12 @@ on:
       - "Source/CosmFoundry/**"
       - "Plugins/**/Source/**"
       - "Tools/FlightMonitor/**"
+      - "Tools/AeroMonitor/**"
+      - "Tools/PlanetArt/**"
   workflow_dispatch:
     inputs:
       scenario:
-        description: "Scenario id, smoke or all"
+        description: "Scenario id, smoke, special or all"
         required: false
         default: "smoke"
       baseline:
@@ -73,6 +75,7 @@ jobs:
         shell: powershell
         run: |
           .\Tools\FlightMonitor\Test.ps1
+          .\Tools\AeroMonitor\Test.ps1
           .\Scripts\Test\TestPerformanceGate.ps1
           .\Scripts\Test\RunTests.ps1 -TestFilter CosmFoundry.Monitor
 

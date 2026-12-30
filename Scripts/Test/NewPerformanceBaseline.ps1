@@ -31,10 +31,8 @@ function Get-MetricDirection([string]$Name, $MetricConfig) {
     return "neutral"
 }
 
-$thresholdData = $null
-if ($Thresholds -and (Test-Path -LiteralPath $Thresholds)) {
-    $thresholdData = Get-Content -LiteralPath $Thresholds -Raw | ConvertFrom-Json
-}
+if (!$Thresholds) { $Thresholds = Join-Path $ScriptDir 'Performance\Thresholds.json' }
+$thresholdData = Get-Content -LiteralPath $Thresholds -Raw | ConvertFrom-Json
 
 $selection = @{}
 foreach ($item in $SummaryPaths) { $selection[(Resolve-Path -LiteralPath $item).Path] = $true }
@@ -73,7 +71,7 @@ foreach ($dir in $scenarioDirs) {
         if ($run.result -ne "PASS" -or $run.dropped_samples -gt 0 -or $run.scenario_id -ne $dir.Name -or !$run.metrics) {
             throw "Unusable baseline input: $($runDir.FullName)"
         }
-        foreach ($key in @("cpu_name","gpu_name","platform","rhi","engine_version","build_configuration","resolution_x","resolution_y","clock_mode","git_commit")) {
+        foreach ($key in @("cpu_name","gpu_name","platform","rhi","engine_version","build_configuration","resolution_x","resolution_y","clock_mode","frame_cap","git_commit","measure_seconds","warmup_seconds","seed")) {
             if ($summaries.Count -and $summaries[0].$key -ne $run.$key) { throw "Mixed $key for $($dir.Name)" }
         }
         $summaries += $run
@@ -97,6 +95,8 @@ foreach ($dir in $scenarioDirs) {
         if ($direction -eq "neutral") { continue }
 
         $p95s = @()
+        $peaks = @()
+        $p99s = @()
         $means = @()
         $lasts = @()
         $units = @()
@@ -106,6 +106,8 @@ foreach ($dir in $scenarioDirs) {
             $metric = Get-JsonValue $summary.metrics $metricName
             if (-not $metric) { continue }
             $p95s += [double]$metric.p95
+            if ($null -ne $metric.max) { $peaks += [double]$metric.max }
+            if ($null -ne $metric.p99) { $p99s += [double]$metric.p99 }
             $means += [double]$metric.mean
             $lasts += [double]$metric.last
             $units += [string]$metric.unit
@@ -124,6 +126,8 @@ foreach ($dir in $scenarioDirs) {
             samples = $p95s.Count
             mean = $medianMean
             p95 = $medianP95
+            p99 = if ($p99s.Count) { Get-RunMedian $p99s } else { $null }
+            max = if ($peaks.Count) { Get-RunMedian $peaks } else { $null }
             last = $medianLast
         }
     }
@@ -133,6 +137,10 @@ foreach ($dir in $scenarioDirs) {
         result = [string]$summaries[0].result
         runs = $summaries.Count
         clock_mode = [string]$summaries[0].clock_mode
+        frame_cap = $summaries[0].frame_cap
+        measure_seconds = $summaries[0].measure_seconds
+        warmup_seconds = $summaries[0].warmup_seconds
+        seed = $summaries[0].seed
         metrics = $metrics
     }
 }
@@ -152,7 +160,8 @@ $baseline = [ordered]@{
     schema_version = 1
     baseline_id = "baseline-" + (Get-Date -Format "yyyyMMdd-HHmmss")
     created_utc = (Get-Date).ToUniversalTime().ToString("o")
-    git_commit = if ($firstMetadata) { [string]$firstMetadata.git_commit } else { "" }
+    # Old exports without Git metadata could absorb the following UE option.
+    git_commit = if ($firstMetadata.git_commit -notlike '-CosmPerf*') { [string]$firstMetadata.git_commit } else { "" }
     runs_per_scenario = $Runs
     machine = $machine
     scenarios = $scenarios

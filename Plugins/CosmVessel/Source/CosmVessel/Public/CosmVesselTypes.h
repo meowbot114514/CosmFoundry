@@ -34,7 +34,9 @@ enum class ECosmPartShape : uint8
 	Cone,
 	Cube,
 	Sphere,
-	Wing
+	Wing,
+	/** Single-piece aircraft: one integrated airframe with its own aero model (see FCosmPartAircraftSpec). */
+	Aircraft
 };
 
 /** Collision proxy primitive owned by the physics configuration. */
@@ -64,6 +66,19 @@ enum class ECosmFairingPartRole : uint8
 	Nose
 };
 
+/** One node of a custom vertical fairing profile (metres above the ring bottom). */
+USTRUCT(BlueprintType)
+struct FCosmFairingProfileRing
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairing")
+	double HeightM = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairing")
+	double RadiusM = 0.0;
+};
+
 /** Per-instance fairing configuration (saved with crafts and vessels). */
 USTRUCT(BlueprintType)
 struct FCosmFairingConfig
@@ -84,7 +99,77 @@ struct FCosmFairingConfig
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairing")
 	bool bLegacyShroud = false;
+
+	/**
+	 * Custom vertical fairing profile built in the VAB profile editor: rings
+	 * ordered by ascending HeightM (metres above the ring bottom), each with a
+	 * radius. When two or more rings are present the ring renders this lofted
+	 * shell instead of the stacked barrel/nose sections; bProfileClosed marks a
+	 * completed shell closed on the axis. Empty = stacked kit / legacy shroud.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairing")
+	TArray<FCosmFairingProfileRing> Profile;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairing")
+	bool bProfileClosed = false;
+
+	/** Node currently selected by the profile editor cursor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairing")
+	int32 ProfileCursor = -1;
 };
+
+/** Per-instance editable part options (landing leg angle, engine closure shroud). */
+USTRUCT(BlueprintType)
+struct FCosmPartCustomization
+{
+	GENERATED_BODY()
+
+	/** Landing leg deploy angle from the part -Z axis in degrees. < 0 = default straight leg. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Customization")
+	double LegDeployAngleDeg = -1.0;
+
+	/** Engine closure shroud (boattail collar) enabled between this engine and the part above. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Customization")
+	bool bClosureShroud = false;
+
+	/** Closure shroud length in metres; 0 = automatic from the engine size. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Customization")
+	double ClosureShroudLengthM = 0.0;
+};
+
+/**
+ * Local foot point (metres, part frame, about the part centre) of a landing leg
+ * swung by the customization angle around its top pivot (+Z half-height).  With
+ * angle 0 (or < 0) this is the classic (0, 0, -(HalfZ + LegLength)) foot.
+ */
+inline double CosmLegDeployAngleDeg(const FCosmPartCustomization& Custom)
+{
+	return Custom.LegDeployAngleDeg > 0.0 ? FMath::Clamp(Custom.LegDeployAngleDeg, 0.0, 75.0) : 0.0;
+}
+
+inline FQuat CosmLegDeploySwingQuat(const FCosmPartCustomization& Custom)
+{
+	return FQuat(FVector(0.0, 1.0, 0.0), FMath::DegreesToRadians(CosmLegDeployAngleDeg(Custom)));
+}
+
+inline FVector CosmDeployedLegFootLocalM(const FCosmPartCustomization& Custom, double HalfZM, double LegLengthM)
+{
+	const FVector Pivot(0.0, 0.0, FMath::Max(HalfZM, 0.0));
+	const FVector FootDown(0.0, 0.0, -FMath::Max(HalfZM, 0.0) - FMath::Max(LegLengthM, 0.0));
+	return Pivot + CosmLegDeploySwingQuat(Custom).RotateVector(FootDown - Pivot);
+}
+
+/**
+ * Centre (part frame, metres) of the landing-leg collision box rotated around
+ * its top pivot and extended down by half the stroke.  With angle 0 this is
+ * the historical (0, 0, -stroke/2) shift used by the Chaos compound.
+ */
+inline FVector CosmDeployedLegBoxCenterLocalM(const FCosmPartCustomization& Custom, double HalfZM, double StrokeM)
+{
+	const double H = FMath::Max(HalfZM, 0.0);
+	const FVector Pivot(0.0, 0.0, H);
+	return Pivot + CosmLegDeploySwingQuat(Custom).RotateVector(FVector(0.0, 0.0, -(H + StrokeM * 0.5)));
+}
 
 /**
  * Visual-only part configuration: mesh, material, primitive fallback, rendered
@@ -119,6 +204,205 @@ struct FCosmPartVisualSpec
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Visual")
 	FLinearColor Tint = FLinearColor(0.65f, 0.66f, 0.68f, 1.0f);
+};
+
+/** Airframe sub-component role for the distributed single-piece aircraft model. */
+UENUM(BlueprintType)
+enum class ECosmAirframeComponent : uint8
+{
+	Fuselage,
+	Intake,
+	LERX,
+	Wing,
+	Stabilator,
+	VerticalTail,
+	Nozzle,
+	Other
+};
+
+/**
+ * One modeled sub-component of a single-piece aircraft (wing panel, stabilator,
+ * vertical tail, fuselage section, intake, LERX, nozzle). Geometry is in part
+ * metres (+X up, +Y right span, +Z nose) and drives both the distributed aero
+ * solver and the Aero Monitor airframe display.
+ */
+USTRUCT(BlueprintType)
+struct FCosmAirframeComponent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	FName Name;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	ECosmAirframeComponent Kind = ECosmAirframeComponent::Other;
+
+	/** Box centre in part metres. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	FVector CenterM = FVector::ZeroVector;
+
+	/** Box full extents in part metres (X thickness/height, Y span, Z chord/length). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	FVector SizeM = FVector(0.1, 0.1, 0.1);
+
+	/** Orientation in the part frame (sweep, tail cant, ...). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	FQuat Orientation = FQuat::Identity;
+
+	/** Lifting reference area for lifting surfaces (wing panels, stabilators, fins). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	double AreaM2 = 0.0;
+
+	/** Crossflow side area (fuselage sections, nozzle). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	double SideAreaM2 = 0.0;
+
+	/** Zero-lift drag area share Cd0*S (m^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	double DragAreaM2 = 0.0;
+
+	/** Transonic wave-drag area share (m^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	double WaveDragAreaM2 = 0.0;
+};
+
+/**
+ * Distributed wing-body-tail model for a single-piece aircraft part (AeroShape == Aircraft).
+ *
+ * Part frame: +Z nose/chord, +X up/lift normal, +Y right span. When Components
+ * is populated the solver evaluates local flow at every modeled sub-component
+ * (wing panels, stabilators, canted fins, fuselage sections, intakes, LERX,
+ * nozzle) and accumulates forces and moments about the part CG; otherwise it
+ * falls back to the legacy lumped coefficients below. Reference area is
+ * Physics.WingAreaM2; moments use MACM.
+ */
+USTRUCT(BlueprintType)
+struct FCosmPartAircraftSpec
+{
+	GENERATED_BODY()
+
+	/** Mean aerodynamic chord (m); 0 falls back to WingAreaM2 / SizeM.Y. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double MACM = 0.0;
+
+	/** Subsonic zero-lift drag area Cd0*S (m^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double ZeroLiftDragAreaM2 = 0.0;
+
+	/** Transonic wave-drag area (m^2): peak increment added to Cd0*S near Mach 1.05. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double WaveDragAreaM2 = 0.0;
+
+	/** Subsonic wing-body lift slope (1/rad). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double LiftSlopePerRad = 0.0;
+
+	/** Wing stall onset (deg, positive AoA). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double StallAoADeg = 20.0;
+
+	/** Clean peak lift coefficient at the stall break. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double MaxLiftCoeff = 1.25;
+
+	/** Multiplier on 1/(pi*AR*0.85) induced drag (wing planform AR = span^2 / S). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double InducedDragFactor = 1.0;
+
+	/** Wing quarter-chord (at the MAC) ahead of the CG along +Z (m, positive ahead). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double WingACOffsetM = 0.0;
+
+	/** Horizontal stabilator reference area (m^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double TailAreaM2 = 0.0;
+
+	/** CG to tail quarter-chord distance (m, positive aft); also used for the vertical tail. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double TailArmM = 0.0;
+
+	/** Horizontal tail lift slope (1/rad). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double TailLiftSlopePerRad = 3.4;
+
+	/** Downwash gradient d(epsilon)/d(alpha) at the tail. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double DownwashGradient = 0.35;
+
+	/** Fuselage side area used for crossflow side force (m^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double SideAreaM2 = 0.0;
+
+	/** Vertical tail reference area (m^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double VertTailAreaM2 = 0.0;
+
+	/** Vertical tail lift slope (1/rad). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double VertTailLiftSlopePerRad = 2.8;
+
+	/** Roll damping coefficient -Clp used as q*S*b^2/(2V) * RollDampingCoeff * roll rate. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double RollDampingCoeff = 0.35;
+
+	/** Pitch damping coefficient -Cmq used as q*S*MAC^2/(2V) * PitchDampingCoeff * pitch rate. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	double PitchDampingCoeff = 0.0;
+
+	/**
+	 * Landing-gear wheel contact points in part-local metres (+X up, +Y span,
+	 * +Z nose), measured from the part origin. Empty = no wheeled gear. The
+	 * stance pitch on flat ground is derived from the nose/main points.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	TArray<FVector> LandingGearPointsM;
+
+	/** Effective rolling friction of the wheels while throttle is above idle. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft", meta = (ClampMin = "0"))
+	double LandingGearRollingFriction = 0.04;
+
+	/** Effective braking friction applied at idle throttle (wheel brakes). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft", meta = (ClampMin = "0"))
+	double LandingGearBrakeFriction = 0.35;
+
+	/** Wheel radius used by the procedural gear visual (m). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft", meta = (ClampMin = "0"))
+	double LandingGearWheelRadiusM = 0.28;
+
+	/**
+	 * Thrust-vectoring nozzle pivot / thrust application point in part-local
+	 * metres (+X up, +Y span, +Z nose). A single-piece aircraft has no separate
+	 * engine part transform, so its integrated engine pushes at the modeled
+	 * nozzle instead of the airframe origin; the vectoring moment arm is
+	 * measured from the current wet centre of mass to this point.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	FVector NozzlePivotM = FVector(0.0, 0.0, -6.95);
+
+	/**
+	 * Modeled airframe components. Empty = legacy lumped wing-body-tail solver.
+	 * When present the distributed solver uses these surfaces/volumes for both
+	 * loads and the Aero Monitor geometry export.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	TArray<FCosmAirframeComponent> Components;
+};
+
+/**
+ * One convex collision hull in the part frame (metres, origin at the physics
+ * envelope centre). Used when a modeled part cannot be represented by a box,
+ * cylinder or ellipsoid (F-35A airframe, wings, non-axisymmetric hardware).
+ */
+USTRUCT(BlueprintType)
+struct FCosmCollisionHull
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	TArray<FVector> VerticesM;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	double VolumeM3 = 0.0;
 };
 
 /**
@@ -157,9 +441,200 @@ struct FCosmPartPhysicsSpec
 	UPROPERTY(EditAnywhere, Category = "Part|Physics")
 	double TopDiameterM = 0.;
 
+	/**
+	 * Optional reference areas measured from the modeled mesh (m^2). Zero keeps
+	 * the AeroShape + SizeM formula; when set they drive axial / side crossflow
+	 * drag so aero reference geometry follows the visual model.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	double AeroAxialAreaM2 = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	double AeroSideAreaXM2 = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	double AeroSideAreaYM2 = 0.0;
+
+	/**
+	 * True when CollisionProxy == Frustum / TopDiameterM only describe the round
+	 * rigid-body hull (COM, inertia, contact, Chaos) and the aero solver keeps
+	 * the AeroShape branch (cylinder / blunt cone / engine / parachute ...).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	bool bRigidBodyRoundHull = false;
+
+	/** Modeled convex collision hulls; empty for analytic proxies. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	TArray<FCosmCollisionHull> HullShapes;
+
 	bool IsFrustum() const
 	{
 		return CollisionProxy == ECosmCollisionProxy::Frustum && TopDiameterM > 0. && TopDiameterM <= SizeM.X && SizeM.Z > 0.;
+	}
+
+	bool HasHullShapes() const
+	{
+		return HullShapes.Num() > 0;
+	}
+
+	/** True for a tri-axial ellipsoid rigid hull (solid-ellipsoid COM/inertia). */
+	bool IsEllipsoid() const
+	{
+		return CollisionProxy == ECosmCollisionProxy::Sphere && SizeM.X > 0. && SizeM.Y > 0. && SizeM.Z > 0.;
+	}
+
+	/** True when a convex/analytic hull drives contact and Chaos geometry. */
+	bool IsHullShaped() const
+	{
+		return IsFrustum() || IsEllipsoid() || HasHullShapes();
+	}
+
+	bool AeroUsesFrustum() const
+	{
+		return IsFrustum() && !bRigidBodyRoundHull;
+	}
+
+	/** Configure a solid ellipsoid hull matching SizeM (COM at origin). */
+	void ConfigureEllipsoid()
+	{
+		check(SizeM.X > 0. && SizeM.Y > 0. && SizeM.Z > 0.);
+		CollisionProxy = ECosmCollisionProxy::Sphere;
+		TopDiameterM = 0.;
+		CenterOfMassM = FVector::ZeroVector;
+		const double Rx = SizeM.X * .5, Ry = SizeM.Y * .5, Rz = SizeM.Z * .5;
+		InertiaDiagKgM2 = FVector(
+			DryMassKg * (Ry * Ry + Rz * Rz) / 5.0,
+			DryMassKg * (Rx * Rx + Rz * Rz) / 5.0,
+			DryMassKg * (Rx * Rx + Ry * Ry) / 5.0);
+		bRigidBodyRoundHull = true;
+	}
+
+	/** Sample points on the ellipsoid surface (poles + latitude rings). */
+	void EllipsoidPoints(TArray<FVector>& Out) const
+	{
+		Out.Reset();
+		const double Rx = SizeM.X * .5, Ry = SizeM.Y * .5, Rz = SizeM.Z * .5;
+		constexpr int32 Segments = 24;
+		constexpr int32 Rings = 12;
+		Out.Add(FVector(0.0, 0.0, Rz));
+		for (int32 R = 1; R < Rings; ++R)
+		{
+			const double Lat = UE_DOUBLE_PI * (static_cast<double>(R) / Rings) - UE_DOUBLE_PI * 0.5;
+			const double C = FMath::Cos(Lat), S = FMath::Sin(Lat);
+			for (int32 Sg = 0; Sg < Segments; ++Sg)
+			{
+				const double A = 2.0 * UE_DOUBLE_PI * Sg / Segments;
+				Out.Add(FVector(Rx * C * FMath::Cos(A), Ry * C * FMath::Sin(A), Rz * S));
+			}
+		}
+		Out.Add(FVector(0.0, 0.0, -Rz));
+	}
+
+	double EllipsoidSupportM(const FVector& Direction) const
+	{
+		const double X = Direction.X * SizeM.X * .5;
+		const double Y = Direction.Y * SizeM.Y * .5;
+		const double Z = Direction.Z * SizeM.Z * .5;
+		return FMath::Sqrt(X * X + Y * Y + Z * Z);
+	}
+
+	/** All local convex hull sample points (metres) for contact/Chaos. */
+	void HullPointsLocalM(TArray<FVector>& Out) const
+	{
+		Out.Reset();
+		if (HasHullShapes())
+		{
+			int32 Total = 0;
+			for (const FCosmCollisionHull& Hull : HullShapes) { Total += Hull.VerticesM.Num(); }
+			Out.Reserve(Total);
+			for (const FCosmCollisionHull& Hull : HullShapes)
+			{
+				Out.Append(Hull.VerticesM);
+			}
+			return;
+		}
+		if (IsEllipsoid())
+		{
+			EllipsoidPoints(Out);
+			return;
+		}
+		if (IsFrustum())
+		{
+			FrustumPoints(Out);
+			return;
+		}
+		const FVector E = GetProxyExtentM();
+		for (int32 Sx = -1; Sx <= 1; Sx += 2)
+		{
+			for (int32 Sy = -1; Sy <= 1; Sy += 2)
+			{
+				for (int32 Sz = -1; Sz <= 1; Sz += 2)
+				{
+					Out.Add(FVector(E.X * Sx, E.Y * Sy, E.Z * Sz));
+				}
+			}
+		}
+	}
+
+	/** Support distance max(dot(point, Direction)) in metres. */
+	double HullSupportM(const FVector& Direction) const
+	{
+		if (HasHullShapes())
+		{
+			double Best = -TNumericLimits<double>::Max();
+			for (const FCosmCollisionHull& Hull : HullShapes)
+			{
+				for (const FVector& V : Hull.VerticesM)
+				{
+					Best = FMath::Max(Best, FVector::DotProduct(V, Direction));
+				}
+			}
+			return Best == -TNumericLimits<double>::Max() ? 0.0 : Best;
+		}
+		if (IsEllipsoid())
+		{
+			return EllipsoidSupportM(Direction);
+		}
+		if (IsFrustum())
+		{
+			return FrustumSupportM(Direction);
+		}
+		const FVector E = GetProxyExtentM();
+		return E.X * FMath::Abs(Direction.X) + E.Y * FMath::Abs(Direction.Y) + E.Z * FMath::Abs(Direction.Z);
+	}
+
+	double VolumeM3() const
+	{
+		if (HasHullShapes())
+		{
+			double Total = 0.0;
+			for (const FCosmCollisionHull& Hull : HullShapes) { Total += FMath::Max(Hull.VolumeM3, 0.0); }
+			return Total;
+		}
+		if (IsEllipsoid())
+		{
+			return 4.0 / 3.0 * UE_DOUBLE_PI * SizeM.X * SizeM.Y * SizeM.Z / 8.0;
+		}
+		if (IsFrustum())
+		{
+			const double B = SizeM.X * .5, T = TopDiameterM * .5;
+			const double N = RimSegments;
+			const double PolygonArea = .5 * N * FMath::Sin(2.0 * UE_DOUBLE_PI / N);
+			return PolygonArea * (B * B + B * T + T * T) * SizeM.Z / 3.0;
+		}
+		const FVector E = GetProxyExtentM();
+		return 8.0 * E.X * E.Y * E.Z;
+	}
+
+	/**
+	 * Configure a round rigid-body hull (cylinder, cone, tapered pod or engine)
+	 * with the exact frustum COM/inertia, while aero keeps AeroShape.
+	 */
+	void ConfigureRoundHull(double UpperM)
+	{
+		check(SizeM.X > 0. && FMath::IsNearlyEqual(SizeM.X, SizeM.Y, 1.0e-3 * SizeM.X) && SizeM.Z > 0.);
+		ConfigureFrustum(FMath::Clamp(UpperM, 0.02 * SizeM.X, SizeM.X));
+		bRigidBodyRoundHull = true;
 	}
 
 	/** Uniform solid frustum with mass fixed by the catalogue. Integrate disks about the wet axis. */
@@ -212,6 +687,15 @@ struct FCosmPartPhysicsSpec
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
 	double LiftCoefficient = 1.0;
+
+	/** Lumped aero coefficients for single-piece aircraft (AeroShape == Aircraft). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Physics")
+	FCosmPartAircraftSpec Aircraft;
+
+	bool IsAircraft() const
+	{
+		return AeroShape == ECosmPartShape::Aircraft;
+	}
 
 	/** Collision proxy half-extent; defaults to half the physics size. */
 	FVector GetProxyExtentM() const
@@ -308,6 +792,14 @@ struct FCosmEngineSpec
 	/** Maximum gimbal slew rate in degrees per second. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
 	double GimbalRateDegPerSec = 0.0;
+
+	/**
+	 * Air-breathing engine (turbofan): MaxThrustN is the static sea-level rating
+	 * and actual thrust lapses with flight Mach number and ambient density
+	 * (AVessel::AirBreathingThrustFactor). False keeps the constant-thrust model.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Engine")
+	bool bAirBreathing = false;
 };
 
 USTRUCT(BlueprintType)
@@ -634,6 +1126,10 @@ struct FCosmVesselPartInstance
 	/** Fairing petal count / legacy-shroud state for fairing kit parts. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Fairing")
 	FCosmFairingConfig Fairing;
+
+	/** Editable per-instance part options (landing leg angle, engine closure shroud). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Customization")
+	FCosmPartCustomization Customization;
 
 	/** Stable per-vessel identity endpoints. */
 	UPROPERTY()

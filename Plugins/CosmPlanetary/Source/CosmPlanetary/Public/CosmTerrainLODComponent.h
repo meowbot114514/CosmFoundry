@@ -41,6 +41,23 @@ struct FCosmPendingChunkBuild
 	TFuture<TSharedPtr<FCosmChunkBuildResult>> Future;
 };
 
+/** Completed worker-thread collision twin build, cooked on the game thread. */
+struct FCosmCollisionBuildResult
+{
+	FCosmQuadId Quad;
+	FCosmChunkNeighborLevels Neighbors;
+	FCosmChunkMeshData MeshData;
+	FVector CenterRelM = FVector::ZeroVector;
+	double CenterHeightM = 0.0;
+	int32 PhysRes = 0;
+	bool bSuccess = false;
+};
+
+struct FCosmPendingCollisionBuild
+{
+	TFuture<TSharedPtr<FCosmCollisionBuildResult>> Future;
+};
+
 /**
  * Cube-sphere quadtree terrain streaming.
  *
@@ -81,6 +98,8 @@ struct FCosmChunkEntry
 
 	FCosmQuadId Quad;
 	FCosmChunkNeighborLevels Neighbors;
+	/** Neighbour levels baked into the current collision twin. */
+	FCosmChunkNeighborLevels CollisionNeighbors;
 
 	bool bBuilt = false;
 	bool bVisible = false;
@@ -89,8 +108,12 @@ struct FCosmChunkEntry
 	int32 ActiveSection = 0;
 	bool bBoundsMismatch = false;
 	bool bCollisionBuilt = false;
+	/** Mirrors the collision component's current collision-enabled state. */
+	bool bCollisionEnabled = false;
 	uint64 LastAccessFrame = 0;
 	uint64 LastNeighborCheckFrame = 0;
+	/** Display topology version this chunk's edges were last checked against. */
+	uint64 LastNeighborCheckVersion = 0;
 	int32 VertexCount = 0;
 	int32 TriangleCount = 0;
 };
@@ -202,7 +225,7 @@ public:
 	double CollisionMaxDistanceM = 50000.0;
 
 	UPROPERTY(EditAnywhere, Category = "LOD")
-	/**	 * Hard ceiling on cached chunks. Each entry owns a static mesh and a collision
+	/**	 * Soft ceiling on cached chunks. Visible and streaming leaves are protected. Each entry owns a static mesh and a collision
 	 * mesh, so this is a memory budget in disguise: 5000 let a ground session sit
 	 * at thousands of chunks with only a few hundred visible and never evict.
 	 */
@@ -215,16 +238,36 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "0", ClampMax = "1024"))
 	int32 MaxPooledChunkMeshes = 256;
 
-	/** Enable horizon culling once the camera is this high. Kept at 30 km for
-	 *  now: at lower altitude the focus->universe mapping can be one frame
-	 *  stale, and culling the root quads from that direction produced a fully
-	 *  empty terrain. Fix the focus mapping before lowering this. */
+	/** Re-walk the quadtree only once the focus moved this fraction of the
+	 *  finest active chunk arc (or the altitude changed by a matching amount).
+	 *  Between walks the existing leaf set stays valid, so the full tree walk,
+	 *  neighbour constraint pass and sort are skipped entirely. */
+	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	double QuadtreeMoveFraction = 0.15;
+
+	/** While the focus is moving, force a quadtree walk at least this often. */
+	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "0.01", ClampMax = "2.0"))
+	double QuadtreeMaxIntervalSec = 0.2;
+
+	/** Visible-chunk neighbour edge checks per frame. Edge checks only run after
+	 *  the displayed topology changed; steady flight costs nothing here. */
+	UPROPERTY(EditAnywhere, Category = "LOD", meta = (ClampMin = "1", ClampMax = "64"))
+	int32 NeighborChecksPerFrame = 24;
+
+	/** Altitude above which horizon culling discards back-of-planet leaves.
+	 *  The quadtree resolves the focus and planet position at the current
+	 *  epoch (PqsFocusProvider tests), so the one-frame-stale mapping that
+	 *  once produced an empty terrain is gone; 0 keeps culling active from
+	 *  ground level. The same IsBeyondHorizon margin is used for coverage
+	 *  hole accounting, so the visible-set definition stays consistent. */
 	UPROPERTY(EditAnywhere, Category = "LOD")
-	double HorizonCullMinAltitudeM = 30000.0;
+	double HorizonCullMinAltitudeM = 0.0;
 
 	UFUNCTION(BlueprintPure, Category = "LOD")
-	int32 GetQueuedBuildCount() const { return BuildQueue.Num(); }
+	int32 GetQueuedBuildCount() const { return FMath::Max(BuildQueue.Num() - BuildQueueHead, 0); }
 	int32 GetPendingBuildCount() const { return PendingBuilds.Num(); }
+	/** Last quadtree focus in body-fixed axes (metres from planet centre), diagnostics/tests. */
+	const FVector& GetFocusBodyFixedM() const { return CurrentFocusRelM; }
 	/** Leaves the current walk wants drawn, whether or not their mesh exists yet. */
 	int32 GetDisplayLeafCount() const { return DisplayLeaves.Num(); }
 	double GetLastWorkerMs() const { return LastWorkerMs; }
@@ -241,6 +284,7 @@ public:
 		return Entry ? Entry->ActiveSection : -1;
 	}
 	int32 GetMeshUpdatesThisFrame() const { return MeshUpdatesThisFrame; }
+	int32 GetMeshUpdatesTotal() const { return MeshUpdatesTotal; }
 	int32 GetTotalVertexCount() const { return TotalVertices; }
 	int32 GetTotalTriangleCount() const { return TotalTriangles; }
 	int32 GetVisibleWithoutSectionCount() const { return VisibleWithoutSection; }
@@ -249,6 +293,7 @@ public:
 	bool HasReadyCollisionNear(const FVector& FocusRelM, double RadiusM) const;
 	/** Kinematic targets for the detached collision twins follow the planet transform. */
 	void SyncCollisionTransforms();
+	void SyncCollisionEntry(FCosmChunkEntry& Entry, const FTransform& PlanetTM, const FQuat& PlanetRot);
 	int32 GetHoleLeafCount() const { return HoleLeafCount; }
 	int32 GetVisibleHoleLeafCount() const { return VisibleHoleLeafCount; }
 	bool HasCompleteVisibleCoverage() const
@@ -278,13 +323,19 @@ public:
 	void SetSuppressed(bool bInSuppressed);
 
 	/** Freeze quadtree/build/eviction while the vessel is resting on the ground. */
-	void SetStreamingFrozen(bool bInFrozen) { bStreamingFrozen = bInFrozen; }
+	void SetStreamingFrozen(bool bInFrozen)
+	{
+		if (bStreamingFrozen != bInFrozen) { bQuadtreeValid = false; bDisplayDirty = true; }
+		bStreamingFrozen = bInFrozen;
+	}
 	bool IsStreamingFrozen() const { return bStreamingFrozen; }
 
 private:
 	friend class FCosmPqsChunkPlacementTest;
 
+	bool ResolveQuadtreeFocus(FVector& OutFocusRelM, double& OutAltM) const;
 	void UpdateQuadtree();
+	void ApplyLeafSet(bool bQueueNewLeaves);
 	void CollectLeaves(
 		const FCosmQuadId& Quad,
 		const FVector& FocusUniM,
@@ -296,7 +347,8 @@ private:
 		uint8 Face,
 		double U,
 		double V,
-		FCosmQuadId& OutLeaf) const;
+		FCosmQuadId& OutLeaf,
+		int32 HintLevel = -1) const;
 	FCosmChunkNeighborLevels QueryNeighborLevels(
 		const FCosmQuadId& Quad,
 		const TMap<uint64, FCosmQuadId>& Leaves,
@@ -315,6 +367,17 @@ private:
 		const FCosmQuadId& Quad,
 		FCosmChunkEntry& Entry,
 		bool bForce = false);
+	void UploadCollisionMesh(
+		const FCosmQuadId& Quad,
+		FCosmChunkEntry& Entry,
+		const FCosmChunkMeshData& MeshData,
+		const FVector& CenterRelM,
+		double CenterHeightM,
+		const FCosmChunkNeighborLevels& Neighbors);
+	void RequestCollisionBuild(const FCosmChunkEntry& Entry);
+	void DrainCollisionBuilds();
+	void TickCollisionSweep();
+	void TickNeighborSweep(int32 Budget);
 	void MaybeBuildCollision(FCosmChunkEntry& Entry);
 	void ShowEntry(FCosmChunkEntry& Entry);
 	void MaybeRebuildNeighborEdges(FCosmChunkEntry& Entry);
@@ -323,9 +386,18 @@ private:
 		const FCosmChunkNeighborLevels& Current,
 		uint8 QuadLevel);
 	void SweepHiddenChunks();
-	void EvictStaleChunks(int32 KeepAtMost = -1);
-	/** Release every chunk that is not visible right now. */
-	void ReleaseHiddenChunks();
+	void EvictStaleChunks();
+	/** Budgeted, revalidated release of retired geometry. */
+	void DrainRetiredChunks();
+	TArray<int64> RetiredChunks;
+	int32 TrimTarget = 0;
+	double SuppressedAt = 0.;
+	TSet<int64> ActiveCollisionKeys;
+	uint64 LastCollisionVersion = MAX_uint64;
+	FVector LastCollisionFocus = FVector::ZeroVector;
+	double LastCollisionRadius = -1.;
+	int32 LastCollisionLevel = -1;
+	int32 UploadStreak = 0;
 	bool IsChunkBuilt(const FCosmQuadId& Quad) const;
 	bool ShouldSplitQuad(
 		const FCosmQuadId& Quad,
@@ -362,7 +434,10 @@ private:
 	double LastQueueMs = -1;
 	TArray<FCosmQuadId> BuildQueue;
 	TSet<uint64> QueuedSet;
+	/** Index of the next queue entry to pop; avoids O(n) RemoveAt(0) shifts. */
+	int32 BuildQueueHead = 0;
 	TMap<uint64, TSharedPtr<FCosmPendingChunkBuild>> PendingBuilds;
+	TMap<uint64, TSharedPtr<FCosmPendingCollisionBuild>> PendingCollisionBuilds;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UProceduralMeshComponent>> ChunkMeshPool;
@@ -372,6 +447,29 @@ private:
 	/** Previous frame's split set. This is what drives merge hysteresis. */
 	TSet<uint64> PrevSplitNodes;
 	FVector CurrentFocusRelM = FVector::ZeroVector;
+	double CurrentCamAltM = 0.0;
+	/** Sorted desired leaves from the last full walk; reused by display-only refreshes. */
+	TArray<FCosmQuadId> SortedLeafQuads;
+	/** Keys of DisplayLeaves in show order (fallback ancestors first), for time-sliced scans. */
+	TArray<int64> DisplayKeyList;
+	FVector CachedFocusDir = FVector::ZeroVector;
+	double CachedCamAltM = 0.0;
+	double CachedPlanetRadiusM = 0.0;
+	FVector LastQuadtreeFocusRelM = FVector::ZeroVector;
+	double LastQuadtreeAltM = -1.0;
+	double LastWalkWallSec = 0.0;
+	int32 LastQuadtreeMaxLevel = 0;
+	/** Bumped whenever a chunk becomes built or is removed; drives display-only refreshes. */
+	uint64 ChunksBuiltVersion = 0;
+	uint64 LastDisplayVersion = 0;
+	/** Bumped whenever the displayed leaf/collision topology is refreshed. */
+	uint64 DisplayTopologyVersion = 0;
+	uint64 NeighborCycleVersion = 0;
+	int32 NeighborCycleVisited = 0;
+	int32 CollisionScanCursor = 0;
+	int32 NeighborScanCursor = 0;
+	bool bQuadtreeValid = false;
+	bool bDisplayDirty = false;
 	int32 CollisionBuildsThisFrame = 0;
 	int32 NeighborChecksThisFrame = 0;
 	int32 FailedChunkBuilds = 0;

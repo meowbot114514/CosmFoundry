@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
+using System.Management;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Row = System.Collections.Generic.Dictionary<string,object>;
@@ -12,7 +13,10 @@ namespace CosmFoundry
 {
     sealed partial class MonitorWindow : Form
     {
-        readonly string folder;
+        string folder;
+        readonly bool explicitDir;
+        bool autoSource = true;
+        DateTime nextDiscover = DateTime.MinValue;
         readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength=1048576 };
         readonly List<Row> samples = new List<Row>();
         readonly ComboBox sources = new ComboBox();
@@ -45,7 +49,9 @@ namespace CosmFoundry
         }
         MonitorWindow(string[] args)
         {
-            folder=Path.GetFullPath(Arg(args,"--dir") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"..\Telemetry"));
+            string explicitFolder=Arg(args,"--dir");
+            explicitDir=explicitFolder!=null;
+            folder=Path.GetFullPath(explicitFolder ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"..\Telemetry"));
             screenshot=Arg(args,"--snapshot");
             pid=Arg(args,"--pid");
             int.TryParse(Arg(args,"--samples"),out takeAfter);
@@ -70,7 +76,12 @@ namespace CosmFoundry
             sources.FlatStyle=FlatStyle.Flat;
             sources.SetBounds(ClientSize.Width-490,19,146,30);
             sources.Anchor=AnchorStyles.Top|AnchorStyles.Right;
-            sources.SelectionChangeCommitted+=delegate { source=""; Poll(); };
+            sources.SelectionChangeCommitted+=delegate {
+                autoSource=false;
+                source=sources.SelectedItem==null?"":sources.SelectedItem.ToString();
+                last=DateTime.MinValue;
+                Poll();
+            };
             Controls.Add(sources);
             diagButton=Action(side==1?"查看任务":"性能诊断",604,delegate(object sender,EventArgs e) {
                 side=side==1?0:1;
@@ -118,8 +129,15 @@ namespace CosmFoundry
             if(file!=null) LoadFile(file);
             UpdateControls();
             var start=DateTime.UtcNow;
+            bool testLive=args.Contains("--test-live");
+            string testTitle=Text;
             timer.Tick+=delegate {
                 Poll();
+                if(testLive) {
+                    string followStatus=!offline && !frozen && autoSource && side==1 ? "FOLLOW" : "PAUSED";
+                    string caption=testTitle+" ["+followStatus+"]";
+                    if(Text!=caption) Text=caption;
+                }
                 if(screenshot==null) return;
                 if(samples.Count>=Math.Max(1,takeAfter)) {
                     using(var bmp=new Bitmap(Width,Height)) {
@@ -205,7 +223,7 @@ namespace CosmFoundry
                 return;
             }
             // Export only known numeric fields. User-supplied task text stays in JSONL.
-            string[] fields=("pid frame ut ms p95 p99 gt rt gpu ram peak budget_ms hitch_ms worst_ms worst_frame "+
+            string[] fields=("pid frame ut ms p95 p99 p999 low01 gt rt gpu ram peak budget_ms hitch_ms worst_ms worst_frame "+
                 "intervals over_budget hitches total_hitches altitude_m speed_mps fuel_kg charge_ec links fleet actors rails_actors terminals max_hops research_credit chunks queued pending failed_builds queue_ms worker_ms workers gt_wait rt_wait rhi_ms growth ram_rate "+
                 "charge_capacity_ec net_ec_per_s heat_k heat_limit_k max_joint_utilization total_dv_mps current_stage_dv_mps attitude_error_deg "+
                 "viz_panels_open viz_hub_open viz_snapshot_ms viz_paint_ms auto_export telemetry_samples telemetry_events telemetry_rotations telemetry_ring_samples telemetry_ring_events").Split(' ');
@@ -240,6 +258,47 @@ namespace CosmFoundry
                     Invalidate();
                 }
         }
+        static string ExtractProjectPath(string cmd)
+        {
+            int idx=cmd.IndexOf(".uproject",StringComparison.OrdinalIgnoreCase);
+            if(idx<0) return null;
+            int end=idx+".uproject".Length;
+            int start;
+            if(idx>0 && cmd[idx-1]=='"') {
+                start=cmd.LastIndexOf('"',idx-2)+1;
+                if(start<0) start=0;
+            } else {
+                int sp=cmd.LastIndexOf(' ',idx);
+                start=sp<0?0:sp+1;
+            }
+            return cmd.Substring(start,end-start).Trim('"');
+        }
+        static string DiscoverGameFolder(string relativeLeaf,string pattern)
+        {
+            string bestFolder=null;
+            DateTime bestWrite=DateTime.MinValue;
+            try {
+                using(var searcher=new ManagementObjectSearcher(
+                    "SELECT CommandLine FROM Win32_Process WHERE Name='UnrealEditor.exe' OR Name='UnrealEditor-Cmd.exe'"))
+                foreach(ManagementObject proc in searcher.Get()) {
+                    string cmd=proc["CommandLine"] as string;
+                    if(String.IsNullOrEmpty(cmd) || cmd.IndexOf("-game",StringComparison.OrdinalIgnoreCase)<0) continue;
+                    string proj=ExtractProjectPath(cmd);
+                    if(String.IsNullOrEmpty(proj)) continue;
+                    string dir=Path.GetDirectoryName(proj);
+                    if(String.IsNullOrEmpty(dir)) continue;
+                    string candidate=Path.Combine(dir,relativeLeaf);
+                    if(!Directory.Exists(candidate)) continue;
+                    DateTime newest=DateTime.MinValue;
+                    try {
+                        foreach(FileInfo fi in new DirectoryInfo(candidate).GetFiles(pattern))
+                            if(fi.LastWriteTimeUtc>newest) newest=fi.LastWriteTimeUtc;
+                    } catch { }
+                    if(bestFolder==null || newest>bestWrite) { bestFolder=candidate; bestWrite=newest; }
+                }
+            } catch { }
+            return bestFolder;
+        }
         void Poll()
         {
             if(offline) return;
@@ -257,18 +316,33 @@ namespace CosmFoundry
                     pulse=now.AddSeconds(1);
                 }
                 if(frozen) return;
+                if(!explicitDir && now>=nextDiscover) {
+                    nextDiscover=now.AddSeconds(2);
+                    string discovered=DiscoverGameFolder(@"Saved\Telemetry","live-*.json");
+                    if(discovered!=null && !String.Equals(discovered,folder,StringComparison.OrdinalIgnoreCase)) {
+                        folder=discovered; source=""; autoSource=true; last=DateTime.MinValue;
+                    }
+                }
                 var files=new DirectoryInfo(folder).GetFiles("live-*.json")
                     .Where(f=>pid==null || f.Name=="live-"+pid+".json")
-                    .Where(f=>(now-f.LastWriteTimeUtc).Duration().TotalSeconds<4)
-                    .OrderBy(f=>f.Name).ToArray();
+                    .Where(f=>{ double age=(now-f.LastWriteTimeUtc).TotalSeconds; return age>=-2 && age<4; })
+                    .OrderByDescending(f=>f.LastWriteTimeUtc).ThenBy(f=>f.Name).ToArray();
+                FileInfo chosen=null;
+                if(files.Length>0) {
+                    if(pid==null && autoSource) chosen=files[0];
+                    else {
+                        chosen=files.FirstOrDefault(f=>f.Name==source);
+                        if(chosen==null) { autoSource=true; chosen=files[0]; }
+                    }
+                }
                 var names=files.Select(f=>f.Name).ToArray();
                 if(!names.SequenceEqual(sources.Items.Cast<string>())) {
                     sources.Items.Clear(); sources.Items.AddRange(names);
-                    if(files.Length>0) sources.SelectedIndex=Math.Max(0,Array.IndexOf(names,source));
                 }
-                online=files.Length>0;
-                if(!online) return;
-                FileInfo file=files[sources.SelectedIndex];
+                online=files.Length>0 && chosen!=null;
+                if(!online) { if(sources.Items.Count>0) sources.SelectedIndex=-1; return; }
+                sources.SelectedIndex=Math.Max(0,Array.IndexOf(names,chosen.Name));
+                FileInfo file=chosen;
                 if(file.Name==source && file.LastWriteTimeUtc==last) return;
                 if(file.Length>1048576) throw new InvalidDataException("数据文件过大");
                 Row r;

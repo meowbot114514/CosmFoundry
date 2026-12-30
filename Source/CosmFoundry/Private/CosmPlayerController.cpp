@@ -853,6 +853,7 @@ void ACosmPlayerController::Tick(float DeltaTime)
 	{
 		UpdateMapDrag();
 		UpdateManeuverHandleHover();
+		UpdateMapPick();
 	}
 	else if (!IsSurveying() && !bEvaMode)
 	{
@@ -1206,7 +1207,12 @@ void ACosmPlayerController::UpdatePqsContact(float DeltaSeconds)
 
 		if (bSeamlessLanded && Vessel->GetThrottle() > 0.05)
 		{
-			Vessel->AlignToLaunchPad(RadialDir, Vessel->GetActorForwardVector());
+			// Rockets lift off upright on their pad plane; horizontal aircraft
+			// keep their runway attitude and roll on their wheels instead.
+			if (!Vessel->IsAircraftCraft())
+			{
+				Vessel->AlignToLaunchPad(RadialDir, Vessel->GetActorForwardVector());
+			}
 			bSeamlessLanded = false;
 			Vessel->SetLandedSleep(false);
 			if (Planet->Terrain)
@@ -4406,7 +4412,7 @@ bool ACosmPlayerController::BuildManeuverNodeFromBase(
 	FCosmManeuverNode& Node,
 	const FOrbitalElements& BaseElements,
 	FCosmBodyHandle ParentBody,
-	double NodeTimeSec)
+	double NodeTimeSec, bool bScheduled)
 {
 	const UWorld* World = GetWorld();
 	const UCosmOrbitSubsystem* Orbit = World ? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
@@ -4416,7 +4422,8 @@ bool ACosmPlayerController::BuildManeuverNodeFromBase(
 		Node.bValid = false;
 		return false;
 	}
-	return CosmTransferPlanner::BuildManeuverNode(*Orbit, Node, BaseElements, ParentBody, Time->GetUniverseTime(), NodeTimeSec);
+	return CosmTransferPlanner::BuildManeuverNode(*Orbit, Node, BaseElements, ParentBody, Time->GetUniverseTime(), NodeTimeSec,
+		bScheduled ? CosmTransferPlanner::ENodeTimeRange::ScheduledEvent : CosmTransferPlanner::ENodeTimeRange::MapArc);
 }
 
 bool ACosmPlayerController::RebuildManeuverNode(double NodeTimeSec)
@@ -4462,7 +4469,7 @@ bool ACosmPlayerController::RebuildManeuverNode(double NodeTimeSec)
 		return false;
 	}
 	GetFlightState().ActiveManeuverNode = Node;
-	if (GetFlightState().bWarpToTargetActive && !GetFlightState().bWarpToTransferWindow)
+	if (GetFlightState().bWarpToTargetActive && !GetFlightState().bWarpToTransferWindow && !GetFlightState().bWarpToMapEvent)
 	{
 		GetFlightState().WarpTargetSec = GetFlightState().ActiveManeuverNode.NodeTimeSec;
 	}
@@ -4570,7 +4577,7 @@ void ACosmPlayerController::SetManeuverStages(
 	ClampSelectedManeuverStage();
 }
 
-bool ACosmPlayerController::RebuildManeuverChain(int32 FromStage)
+bool ACosmPlayerController::RebuildManeuverChain(int32 FromStage, bool bScheduled)
 {
 	const int32 Count = GetManeuverStageCount();
 	if (Count <= 0)
@@ -4629,8 +4636,8 @@ bool ACosmPlayerController::RebuildManeuverChain(int32 FromStage)
 		}
 		Stages[Index].BaseElements = Base;
 		Stages[Index].ParentBody = Parent;
-		if (!BuildManeuverNodeFromBase(
-			Stages[Index], Base, Parent, Stages[Index].NodeTimeSec))
+		const bool bBuilt = BuildManeuverNodeFromBase(Stages[Index], Base, Parent, Stages[Index].NodeTimeSec, bScheduled);
+		if (!bBuilt)
 		{
 			Keep = Index;
 			break;
@@ -4724,7 +4731,7 @@ void ACosmPlayerController::MoveManeuverNode(double FractionOfPeriod)
 			Later->NodeTimeSec += NewTime - OldTime;
 		}
 	}
-	if (RebuildManeuverChain(GetFlightState().SelectedManeuverStage))
+	if (RebuildManeuverChain(GetFlightState().SelectedManeuverStage, bMapMode))
 	{
 		FCosmManeuverNode Node;
 		if (GetSelectedManeuverNode(Node))
@@ -4771,7 +4778,7 @@ void ACosmPlayerController::AdjustManeuverNode(int32 Axis, double DeltaMps)
 	{
 		Stage->RadialMps += DeltaMps;
 	}
-	if (RebuildManeuverChain(GetFlightState().SelectedManeuverStage))
+	if (RebuildManeuverChain(GetFlightState().SelectedManeuverStage, bMapMode))
 	{
 		FCosmManeuverNode Node;
 		if (GetSelectedManeuverNode(Node))
@@ -5623,6 +5630,15 @@ FString ACosmPlayerController::GetSoiTargetSummary() const
 
 void ACosmPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (WarpTargetEventHandle != 0)
+	{
+		if (UCosmTimeSubsystem* Time = GetWorld()
+			? GetWorld()->GetSubsystem<UCosmTimeSubsystem>() : nullptr)
+		{
+			Time->UnregisterEvent(WarpTargetEventHandle);
+		}
+		WarpTargetEventHandle = 0;
+	}
 	if (CareerPanel && GetWorld() && GetWorld()->GetGameViewport())
 	{
 		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(CareerPanel.ToSharedRef());
@@ -6231,8 +6247,8 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 		MakeButton(TEXT("ARCH"), [this]() { ToggleArchWindow(); })
 	});
 	AddRow({
-		MakeButton(TEXT("ZOOM+"), [this]() { OnMapZoom(1.0f); }),
-		MakeButton(TEXT("ZOOM-"), [this]() { OnMapZoom(-1.0f); })
+		MakeButton(TEXT("ZOOM+"), [this]() { if (bMapMode && MapPawn) { MapPawn->ZoomBy(1.0f); } else { OnMapZoom(1.0f); } }),
+		MakeButton(TEXT("ZOOM-"), [this]() { if (bMapMode && MapPawn) { MapPawn->ZoomBy(-1.0f); } else { OnMapZoom(-1.0f); } })
 	});
 	AddRow({
 		MakeButton(TEXT("SURVEY"), [this]() { OnReturnToSurveyPawn(); }),
@@ -6613,8 +6629,8 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 	AddRow({
 		MakeButton(TEXT("FOCUS"), [this]() { OnMapCycleFocus(); }),
 		MakeButton(TEXT("REFIT"), [this]() { OnMapRefit(); }),
-		MakeButton(TEXT("ZOOM+"), [this]() { OnMapZoom(1.0f); }),
-		MakeButton(TEXT("ZOOM-"), [this]() { OnMapZoom(-1.0f); })
+		MakeButton(TEXT("ZOOM+"), [this]() { if (bMapMode && MapPawn) { MapPawn->ZoomBy(1.0f); } else { OnMapZoom(1.0f); } }),
+		MakeButton(TEXT("ZOOM-"), [this]() { if (bMapMode && MapPawn) { MapPawn->ZoomBy(-1.0f); } else { OnMapZoom(-1.0f); } })
 	});
 
 	TSharedRef<SScrollBox> Scroll = SNew(SScrollBox);
@@ -7563,10 +7579,12 @@ void ACosmPlayerController::UpdateMapDrag()
 			double TargetTime = 0.0;
 			if (MapPawn->FindManeuverStageTimeAtScreen(
 				this, ManeuverTimeDragStage, FVector2D(MouseX, MouseY),
-				ManeuverTimeDragLastSec, ManeuverTimeDragMinSec,
+				MapTimeCursorSec, ManeuverTimeDragMinSec,
 				ManeuverTimeDragMaxSec, TargetTime))
 			{
-				UpdateManeuverTimeDrag(TargetTime);
+				const double Delta = TargetTime - MapTimeCursorSec;
+				MapTimeCursorSec = TargetTime;
+				UpdateManeuverTimeDrag(ManeuverTimeDragLastSec + Delta * GetManeuverFineModifierScale());
 			}
 		}
 		bMapMouseDragging = false;
@@ -7594,14 +7612,11 @@ void ACosmPlayerController::UpdateMapDrag()
 		bMapClickMoved = false;
 		return;
 	}
-	if (bVirtualControlPanelOpen
-		|| MapBodyMenu.IsValid() || MapVesselMenu.IsValid()
-		|| IsTransferPlannerPointerOver() || IsVisualizationPointerOver()
-		|| IsArchWindowPointerOver() || IsMonitorPointerOver())
+	if (MapPointerBlocked())
 	{
-		bMapMouseDragging = false;
-		bMapClickPending = false;
-		bMapClickMoved = false;
+		bMapBlockLook = true;
+		bMapPan = bMapNodeMenuPending = false;
+		bMapMouseDragging = bMapClickPending = bMapClickMoved = false;
 		return;
 	}
 
@@ -7618,6 +7633,28 @@ void ACosmPlayerController::UpdateMapDrag()
 	const bool bHaveMouse = GetMousePosition(MouseX, MouseY);
 	const FVector2D MousePos(MouseX, MouseY);
 
+	if (bMapPan)
+	{
+		bMapPan = Pressed.Contains(EKeys::MiddleMouseButton) || IsInputKeyDown(EKeys::MiddleMouseButton);
+		if (bMapPan && bHaveMouse) { MapPawn->PanPixels(MousePos - LastMapMousePos); LastMapMousePos = MousePos; }
+		bMapMouseDragging = bMapClickPending = false;
+		return;
+	}
+	if (bMapNodeMenuPending)
+	{
+		if (!bHaveMouse || (MousePos - MapNodeMenuStart).Size() >= 5.0) { bMapNodeMenuPending = false; }
+		else
+		{
+			if (!Pressed.Contains(EKeys::RightMouseButton) && !IsInputKeyDown(EKeys::RightMouseButton))
+			{
+				bMapNodeMenuPending = false;
+				OpenOrbitMenu(MousePos, true);
+			}
+			return;
+		}
+	}
+	if (!bLookDown) { bMapBlockLook = false; }
+
 	// Track click vs drag for both drag choices. This must run even when the
 	// look button is not held: in RMB mode a long LMB drag is still a drag,
 	// and must not pop the body menu at the release point.
@@ -7632,7 +7669,7 @@ void ACosmPlayerController::UpdateMapDrag()
 	// Resolve a deferred LMB click when the button is released.
 	if (bMapClickPending && !bLmbDown)
 	{
-		const bool bMoved = bMapClickMoved;
+		const bool bMoved = bMapClickMoved || !bHaveMouse || (MousePos - MapClickStartPos).Size() >= 5.0;
 		bMapClickPending = false;
 		bMapClickMoved = false;
 		if (!bMoved)
@@ -7641,7 +7678,7 @@ void ACosmPlayerController::UpdateMapDrag()
 		}
 	}
 
-	if (!bLookDown)
+	if (!bLookDown || bMapBlockLook)
 	{
 		bMapMouseDragging = false;
 		if (bHaveMouse)
@@ -7674,7 +7711,7 @@ void ACosmPlayerController::UpdateMapDrag()
 		{
 			if ((MousePos - MapClickStartPos).Size() < 5.0)
 			{
-				bMapMouseDragging = true;
+				bMapMouseDragging = false;
 				return;
 			}
 			bMapClickMoved = true;
@@ -8218,10 +8255,11 @@ double ACosmPlayerController::ComputeSafetyWarpCap(const AVessel& Vessel) const
 	// to warp far out and is throttled as it closes on the boundary.
 	bool bBoundOrbit = true;
 	bool bUnboundOutbound = false;
+	bool bHasElements = false;
+	FOrbitalElements Elements;
 	double RadialMps = 0.0;
 	if (!bSettled)
 	{
-		FOrbitalElements Elements;
 		FCosmBodyHandle ElementsParent;
 		if (Vessel.GetOrbitElements(Elements, ElementsParent)
 			&& ElementsParent == Soi
@@ -8237,16 +8275,20 @@ double ACosmPlayerController::ComputeSafetyWarpCap(const AVessel& Vessel) const
 			RadialMps = FVector::DotProduct(
 				RelVelMps, RelPosM.GetSafeNormal());
 			bUnboundOutbound = !bBoundOrbit && RadialMps >= -1.0;
+			bHasElements = true;
 		}
 	}
 
 	double Cap = CosmWarpPolicy::ComputeCap(State, Limits);
 
-	// Unbound approach with a low periapsis: far out, allow the space cap;
-	// close in, bound each frame to ~20x the time remaining to the safety
-	// boundary. Bound low-periapsis orbits stay at atmosphere pace until a
-	// burn raises them.
-	if (!bSettled && State.bOnRails && !bBoundOrbit
+	// A rail conic with a periapsis inside the atmosphere/safety buffer used
+	// to stay at the 4x atmosphere rate for the whole orbit, which parked
+	// suborbital hops and low-periapsis orbits at 4x even at apoapsis. Far
+	// above the safe altitude the analytic conic is still safe: allow the
+	// space rate and shrink it with the time left to the next inbound crossing
+	// of the safety boundary. The vessel also registers a clock event at the
+	// rail-exit boundary, so even a long frame cannot tunnel past it.
+	if (!bSettled && State.bOnRails && bHasElements
 		&& State.PeriapsisAltitudeM < Limits.GetSafeAltitudeM()
 		&& State.AltitudeM >= Limits.GetSafeAltitudeM())
 	{
@@ -8254,16 +8296,25 @@ double ACosmPlayerController::ComputeSafetyWarpCap(const AVessel& Vessel) const
 			+ Limits.GetSafeAltitudeM();
 		if (bUnboundOutbound)
 		{
+			// An escaping hyperbola past periapsis never comes back.
 			Cap = FMath::Max(Cap, Limits.MaxSpaceRate);
 		}
 		else
 		{
-			const double ToBoundarySec = FMath::Max(
-				(DistM - BoundaryM) / FMath::Max(-RadialMps, 1.0), 0.0);
-			const double ApproachCap = FMath::Max(
-				ToBoundarySec * 20.0, Limits.MaxAtmosphereRate);
-			Cap = FMath::Clamp(
-				ApproachCap, 1.0, Limits.MaxSpaceRate);
+			double ToBoundarySec = 0.0;
+			if (CosmKepler::TimeToInboundRadius(
+				Elements, SoiInfo.GM, StateTimeSec, BoundaryM, ToBoundarySec))
+			{
+				const double ApproachCap = CosmWarpPolicy::ComputeApproachCap(
+					ToBoundarySec, Limits.MaxAtmosphereRate, Limits.MaxSpaceRate);
+				Cap = FMath::Clamp(ApproachCap, 1.0, Limits.MaxSpaceRate);
+			}
+			else
+			{
+				// Could not prove a future boundary crossing: stay at the
+				// conservative live-physics band.
+				Cap = FMath::Min(Cap, Limits.MaxAtmosphereRate);
+			}
 		}
 	}
 
@@ -8302,6 +8353,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 	{
 		return;
 	}
+	SyncWarpTargetEvent(*Time);
 	if (bEvaMode)
 	{
 		Time->SetWarpIndex(0);
@@ -8339,24 +8391,32 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 	if (GetFlightState().bWarpToTargetActive)
 	{
 		const FCosmVesselFlightState& Flight = GetFlightState();
-		const bool bHasTarget = Flight.bWarpToTransferWindow
+		FOrbitalElements EventOrbit;
+		FCosmBodyHandle EventParent;
+		const bool bHasTarget = Flight.bWarpToMapEvent
+			? bMapMode && Vessel->IsOnRails() && Vessel->GetOrbitElements(EventOrbit, EventParent)
+				&& EventParent.Handle == Flight.WarpEventParent.Handle
+			: Flight.bWarpToTransferWindow
 			? Flight.ActiveTransferPlan.bValid && Flight.ActiveTransferPlan.DepartureTimeSec == Flight.WarpTargetSec
 				&& Vessel->IsOnRails()
 			: Flight.ActiveManeuverNode.bValid;
 		if (!bHasTarget)
 		{
-			CancelTargetWarp(true);
+			const bool bEvent = Flight.bWarpToMapEvent;
+			CancelTargetWarp(!bEvent);
+			if (bEvent) { Time->SetWarpIndex(0); }
 		}
 		else
 		{
 			const double Remaining = Flight.WarpTargetSec - Time->GetUniverseTime();
 			if (Remaining <= 0.05)
 			{
+				const bool bMapEvent = Flight.bWarpToMapEvent;
 				const bool bTransferWindow = Flight.bWarpToTransferWindow;
 				CancelTargetWarp(false);
 				Time->SetWarpIndex(0);
 				CosmShowMessage(
-					bTransferWindow ? TEXT("Transfer window reached") : TEXT("Warp to node complete - press EXEC to burn"),
+					bMapEvent ? TEXT("Map event reached") : bTransferWindow ? TEXT("Transfer window reached") : TEXT("Warp to node complete - press EXEC to burn"),
 					FColor(210, 160, 255));
 			}
 			else
@@ -8367,7 +8427,7 @@ void ACosmPlayerController::UpdateWarpSafety(float DeltaSeconds)
 				// when the orbit periapsis is safely above the atmosphere,
 				// even inside the body's manual-flight near zone; the NodeCap
 				// above still guarantees the ignition time is not skipped.
-				if (Vessel->IsOnRails())
+				if (!Flight.bWarpToMapEvent && Vessel->IsOnRails())
 				{
 					UWorld* SafetyWorld = GetWorld();
 					UCosmOrbitSubsystem* SafetyOrbit = SafetyWorld
@@ -8582,6 +8642,29 @@ void ACosmPlayerController::WarpToManeuverNode()
 		FColor(210, 160, 255));
 }
 
+void ACosmPlayerController::SyncWarpTargetEvent(UCosmTimeSubsystem& Time)
+{
+	const FCosmVesselFlightState& Flight = GetFlightState();
+	const double Now = Time.GetUniverseTime();
+	if (!Flight.bWarpToTargetActive || !(Flight.WarpTargetSec > Now + 1.0e-6))
+	{
+		if (WarpTargetEventHandle != 0)
+		{
+			Time.UnregisterEvent(WarpTargetEventHandle);
+			WarpTargetEventHandle = 0;
+		}
+		return;
+	}
+	if (WarpTargetEventHandle == 0)
+	{
+		WarpTargetEventHandle = Time.RegisterEvent(Flight.WarpTargetSec);
+	}
+	else
+	{
+		Time.UpdateEvent(WarpTargetEventHandle, Flight.WarpTargetSec);
+	}
+}
+
 void ACosmPlayerController::BeginTargetWarp(UCosmTimeSubsystem& Time, const AVessel& Vessel, double TargetSec,
 	bool bTransferWindow)
 {
@@ -8591,8 +8674,12 @@ void ACosmPlayerController::BeginTargetWarp(UCosmTimeSubsystem& Time, const AVes
 		Flight.WarpIndexBeforeTarget = Time.GetWarpRateIndex();
 	}
 	Flight.WarpTargetSec = TargetSec;
+	Flight.bWarpToMapEvent = false;
 	Flight.bWarpToTransferWindow = bTransferWindow;
 	Flight.bWarpToTargetActive = true;
+	// Stop the shared clock exactly on the target epoch so a long frame
+	// cannot step across a maneuver node, map event or transfer window.
+	SyncWarpTargetEvent(Time);
 	CurrentSafetyWarpCap = ComputeSafetyWarpCap(Vessel);
 	const double RemainingSec = TargetSec - Time.GetUniverseTime();
 	Time.SetWarpRateCap(FMath::Min(CurrentSafetyWarpCap, RemainingSec > 2.0 ? RemainingSec : 1.0));
@@ -8601,22 +8688,25 @@ void ACosmPlayerController::BeginTargetWarp(UCosmTimeSubsystem& Time, const AVes
 
 void ACosmPlayerController::CancelTargetWarp(bool bRestoreWarp)
 {
+	UWorld* World = GetWorld();
+	UCosmTimeSubsystem* Time = World
+		? World->GetSubsystem<UCosmTimeSubsystem>() : nullptr;
 	FCosmVesselFlightState& Flight = GetFlightState();
+	Flight.bWarpToMapEvent = false;
 	Flight.bWarpToTransferWindow = false;
+	if (WarpTargetEventHandle != 0 && Time)
+	{
+		Time->UnregisterEvent(WarpTargetEventHandle);
+	}
+	WarpTargetEventHandle = 0;
 	if (!Flight.bWarpToTargetActive)
 	{
 		return;
 	}
 	Flight.bWarpToTargetActive = false;
-	if (bRestoreWarp)
+	if (bRestoreWarp && Time)
 	{
-		if (UWorld* World = GetWorld())
-		{
-			if (UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>())
-			{
-				Time->SetWarpIndex(Flight.WarpIndexBeforeTarget);
-			}
-		}
+		Time->SetWarpIndex(Flight.WarpIndexBeforeTarget);
 	}
 }
 
@@ -9074,28 +9164,43 @@ bool ACosmPlayerController::SetupDemoBase()
 		return false;
 	}
 	// Park the starting craft beside the main pad so the LAUNCH-created ship
-	// does not spawn inside it.
+	// does not spawn inside it. Seat the root on the local surface height and
+	// add its hull reach: the pad plane is only the ground reference, so a raw
+	// root-radius placement leaves the lower hull (13.7 m on the demo rocket)
+	// buried in the terrain.
 	const FVector PadRight = FVector::CrossProduct(
 		PadUp, PadForward).GetSafeNormal();
-	const FVector SourceLoc = PadLoc - PadForward * 220.0
+	FVector SourceLoc = PadLoc - PadForward * 220.0
 		+ PadRight * 120.0;
-	const FVector SourceUniM = Origin->ToUniverseM(SourceLoc);
-	const FVector RelPosM = SourceUniM - Info.UniPosM;
+	FVector SourceUniM = Origin->ToUniverseM(SourceLoc);
+	FVector SourceDir = (SourceUniM - Info.UniPosM).GetSafeNormal();
+	if (SourceDir.IsNearlyZero()) { SourceDir = PadUp; }
+	FCosmSurfaceSample SourceGround;
+	double SourceHeightM = FMath::Max((SourceUniM - Info.UniPosM).Size() - Info.SurfaceRadiusM, 0.0);
+	FVector SourceUp = PadUp;
+	if (HomePlanet->SampleSurface(Body, Info.UniverseTimeSec, SourceUniM - Info.UniPosM, SourceGround))
+	{
+		SourceHeightM = SourceGround.GetSurfaceHeightM();
+		SourceUp = SourceGround.GetRadialUp();
+	}
+	const double SeatReachM = Vessel->GetGroundContactSeatReachM();
+	const FVector RelPosM = SourceDir * (Info.SurfaceRadiusM + SourceHeightM + SeatReachM);
+	SourceLoc = Origin->ToWorldCm(Info.UniPosM + RelPosM);
 	// Face the hangar centre instead of looking straight past its side wall,
 	// so the base is in frame on the first spawn and after Y returns the view.
 	const FVector HangarCentreLoc = PadLoc + PadForward * 280.0;
 	FVector LookDir = HangarCentreLoc - SourceLoc;
-	LookDir -= PadUp * FVector::DotProduct(LookDir, PadUp);
+	LookDir -= SourceUp * FVector::DotProduct(LookDir, SourceUp);
 	LookDir = LookDir.GetSafeNormal();
 	if (LookDir.IsNearlyZero())
 	{
 		LookDir = PadForward;
 	}
 	Vessel->SetBodyRelativeState(Body, RelPosM, FVector::ZeroVector);
-	Vessel->AlignToLaunchPad(PadUp, LookDir);
+	Vessel->AlignToLaunchPad(SourceUp, LookDir);
 	Vessel->SetActorLocation(SourceLoc);
 	Vessel->SetActorRotation(
-		FRotationMatrix::MakeFromXZ(LookDir, PadUp).Rotator());
+		FRotationMatrix::MakeFromXZ(LookDir, SourceUp).Rotator());
 	Vessel->SetLaunchPadContact(Body, RelPosM.Size());
 	Vessel->SetLandedSleep(true);
 	Vessel->SetCameraWorldClamp(
@@ -10306,6 +10411,8 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 		float MouseY = 0.0f;
 		GetMousePosition(MouseX, MouseY);
 		const FVector2D ScreenPos(MouseX, MouseY);
+		MapLastClick = ScreenPos;
+		MapLastClickSec = FPlatformTime::Seconds();
 		if (Candidates.Num() == 1)
 		{
 			ChooseMapVesselMarker(Candidates[0], ScreenPos);
@@ -10349,6 +10456,15 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 		}
 	}
 
+	float PickX, PickY;
+	if (!GetMousePosition(PickX, PickY)) { return; }
+	MapLastClick = FVector2D(PickX, PickY);
+	MapLastClickSec = FPlatformTime::Seconds();
+	if (const FCosmMapPick* Pick = GetMapPick(); Pick && (Pick->Screen - MapLastClick).Size() <= 14.0)
+	{
+		OpenOrbitMenu(MapLastClick, false);
+		return;
+	}
 	const FName OrbitId = MapPawn->HitTestSwarmOrbitAtScreen(this);
 	if (!OrbitId.IsNone())
 	{
@@ -10368,84 +10484,6 @@ void ACosmPlayerController::HandleMapClickAtCursor()
 		float MouseY = 0.0f;
 		GetMousePosition(MouseX, MouseY);
 		OpenMapBodyMenu(Body, FVector2D(MouseX, MouseY));
-		return;
-	}
-
-	// Node-stage orbit click -> select that stage and move its node point.
-	// Every stage's base orbit is clickable: stage 0 is the live vessel orbit,
-	// stage n is the previous stage's predicted result orbit. The final
-	// preview orbit appends a new stage when no base orbit was hit.
-	int32 StageIndex = INDEX_NONE;
-	double NodeTimeSec = 0.0;
-	bool bAppendStage = false;
-	const bool bLargeSwarm = [this]()
-	{
-		if (UWorld* W = GetWorld())
-		{
-			if (const UCosmVesselSimulationSubsystem* S =
-				W->GetSubsystem<UCosmVesselSimulationSubsystem>())
-			{
-				return S->Num() > 512;
-			}
-		}
-		return false;
-	}();
-	if (!bLargeSwarm && MapPawn->HitTestManeuverOrbitAtScreen(
-		this, StageIndex, NodeTimeSec, bAppendStage))
-	{
-		bool bApplied = false;
-		if (bAppendStage)
-		{
-			TArray<FCosmManeuverNode> Stages;
-			GetManeuverNodeChain(Stages);
-			if (Stages.Num() > 0)
-			{
-				FCosmManeuverNode NewNode;
-				NewNode.BaseElements = Stages.Last().ResultElements;
-				NewNode.ParentBody = Stages.Last().ParentBody;
-				NewNode.NodeTimeSec = NodeTimeSec;
-				Stages.Add(NewNode);
-				SetManeuverStages(Stages);
-				GetFlightState().SelectedManeuverStage = Stages.Num() - 1;
-				bApplied = RebuildManeuverChain(GetFlightState().SelectedManeuverStage);
-			}
-		}
-		else if (FCosmManeuverNode* Stage =
-			GetManeuverStagePtr(StageIndex))
-		{
-			GetFlightState().SelectedManeuverStage = StageIndex;
-			Stage->NodeTimeSec = NodeTimeSec;
-			bApplied = RebuildManeuverChain(StageIndex);
-		}
-		FCosmManeuverNode Selected;
-		if (bApplied && GetSelectedManeuverNode(Selected))
-		{
-			CosmShowMessage(Selected.Status, FColor(200, 140, 255));
-		}
-		else
-		{
-			CosmShowMessage(
-				TEXT("Could not place the node on that stage orbit"),
-				FColor::Orange);
-		}
-		CloseMapBodyMenu();
-		return;
-	}
-
-	// Orbit click -> create a maneuver node at that orbit point.
-	if (MapPawn->HitTestVesselOrbitAtScreen(this, NodeTimeSec))
-	{
-		// Clicking the orbit creates a fresh plan; do not inherit the last
-		// node's dV components.
-		GetFlightState().ActiveManeuverNode = FCosmManeuverNode();
-		GetFlightState().ManeuverNodeChain.Reset();
-		GetFlightState().SelectedManeuverStage = 0;
-		if (RebuildManeuverNode(NodeTimeSec))
-		{
-			CosmShowMessage(GetFlightState().ActiveManeuverNode.Status,
-				FColor(200, 140, 255));
-		}
-		CloseMapBodyMenu();
 		return;
 	}
 
@@ -10479,6 +10517,10 @@ void ACosmPlayerController::OnConfirmPlacement()
 			return;
 		}
 
+		if (bMapPan || bManeuverHandleDragging || bManeuverTimeDragging || bDevConsoleOpen) { return; }
+		UpdateManeuverHandleHover();
+		UpdateMapPick();
+		bMapBlockLook = false;
 		// KSP-style maneuver handle: pressing on a handle starts a drag that
 		// retunes the selected node component; it must not arm a map click.
 		{
@@ -10489,15 +10531,36 @@ void ACosmPlayerController::OnConfirmPlacement()
 			FVector2D AxisDir = FVector2D::ZeroVector;
 			double MpsPerPixel = 0.0;
 			if (GetMousePosition(MouseX, MouseY)
-				&& MapPawn->HitTestManeuverHandleAtScreen(this, HandleIndex, HandleScreen, AxisDir, MpsPerPixel)
-				&& BeginManeuverHandleDrag(HandleIndex, FVector2D(MouseX, MouseY), AxisDir, MpsPerPixel))
+				&& MapPawn->HitTestManeuverHandleAtScreen(this, HandleIndex, HandleScreen, AxisDir, MpsPerPixel))
 			{
+				const double Now = FPlatformTime::Seconds();
+				const FVector2D Pos(MouseX, MouseY);
+				if (MapLastHandle == HandleIndex && Now - MapLastClickSec < 0.38
+					&& (Pos - MapLastClick).Size() < 6.0 && CanEditMapPlan())
+				{
+					FMapPlan Before = CaptureMapPlan();
+					if (FCosmManeuverNode* Node = GetManeuverStagePtr(Before.Selected))
+					{
+						if (HandleIndex < 2) { Node->ProgradeMps = 0; }
+						else if (HandleIndex < 4) { Node->NormalMps = 0; }
+						else { Node->RadialMps = 0; }
+						if (!RebuildManeuverChain(Before.Selected, true)) { RestoreMapPlan(Before); }
+						else { RecordMapEdit(Before); }
+					}
+					MapLastHandle = INDEX_NONE;
+					return;
+				}
+				MapLastHandle = HandleIndex;
+				MapLastClick = Pos;
+				MapLastClickSec = Now;
+				if (CanEditMapPlan()) { BeginManeuverHandleDrag(HandleIndex, Pos, AxisDir, MpsPerPixel); }
 				bMapClickPending = false;
 				bMapClickMoved = true;
 				return;
 			}
 		}
 
+		MapLastHandle = INDEX_NONE;
 		// Maneuver node hub: dragging it along the base orbit scrubs T+/T-.
 		// The hub owns the press even when editing is currently locked so a
 		// click on the node center never falls through and re-places the node.
@@ -10505,7 +10568,7 @@ void ACosmPlayerController::OnConfirmPlacement()
 			FVector2D TimeCenter = FVector2D::ZeroVector;
 			if (MapPawn->HitTestManeuverTimeHandleAtScreen(this, TimeCenter))
 			{
-				BeginManeuverTimeDrag(GetFlightState().SelectedManeuverStage);
+				if (CanEditMapPlan()) { BeginManeuverTimeDrag(GetFlightState().SelectedManeuverStage); }
 				bMapClickPending = false;
 				bMapClickMoved = true;
 				return;
@@ -11934,6 +11997,13 @@ void ACosmPlayerController::CloseMapMode()
 		EndManeuverTimeDrag(true);
 	}
 
+	MapUndo.Reset();
+	MapPicks.Reset();
+	MapLastEdit = MapDragBefore = FMapPlan();
+	MapLastHandle = INDEX_NONE;
+	MapLastClickSec = -1;
+	bMapPan = bMapBlockLook = bMapNodeMenuPending = false;
+	if (GetFlightState().bWarpToMapEvent) { CancelTargetWarp(false); }
 	bMapMode = false;
 	bMapMouseDragging = false;
 	bMapClickPending = false;
@@ -12004,7 +12074,7 @@ void ACosmPlayerController::OnMapCycleFocus()
 	COSM_ARCH_SCOPE_CAT(TEXT("OnMapCycleFocus"), TEXT("Map"));
 	if (bMapMode && MapPawn)
 	{
-		MapPawn->CycleFocus(1);
+		MapPawn->SmoothFocus([&] { MapPawn->CycleFocus(1); });
 	}
 }
 
@@ -12047,7 +12117,26 @@ void ACosmPlayerController::OnMapZoom(float Value)
 	{
 		if (MapPawn)
 		{
-			MapPawn->ZoomBy(Value);
+			if (MapPointerBlocked() || bMapPan || bManeuverTimeDragging || bManeuverHandleDragging) { return; }
+			UpdateManeuverHandleHover();
+			const int32 Handle = MapPawn->GetHoveredManeuverHandle();
+			if (Handle >= 0)
+			{
+				if (CanEditMapPlan())
+				{
+					const FMapPlan Before = CaptureMapPlan();
+					AdjustManeuverNodeByStep(Handle / 2, Handle % 2 ? -Value : Value);
+					if (Before.Nodes.Num() != GetManeuverStageCount()) { RestoreMapPlan(Before); }
+					else { RecordMapEdit(Before); }
+				}
+				return;
+			}
+			if (MapPicks.Num() > 1 && (IsInputKeyDown(EKeys::LeftAlt) || IsInputKeyDown(EKeys::RightAlt)))
+			{
+				MapPickIndex = (MapPickIndex + (Value > 0 ? 1 : -1) + MapPicks.Num()) % MapPicks.Num();
+				return;
+			}
+			MapPawn->ZoomBy(Value * (IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift) ? 0.2f : 1.0f));
 		}
 		return;
 	}
@@ -12255,11 +12344,11 @@ void ACosmPlayerController::OpenMapVesselMenu(
 						{
 							if (AVessel* Selected = MapVesselMenuSelection.Get())
 							{
-								MapPawn->SetFocusVessel(Selected);
+								MapPawn->SmoothFocus([&] { MapPawn->SetFocusVessel(Selected); });
 							}
 							else if (AVessel* Controlled = Cast<AVessel>(PreMapPawn.Get()))
 							{
-								MapPawn->SetFocusVessel(Controlled);
+								MapPawn->SmoothFocus([&] { MapPawn->SetFocusVessel(Controlled); });
 							}
 						}
 						CloseMapVesselMenu();
@@ -12509,7 +12598,7 @@ void ACosmPlayerController::OpenMapBodyMenu(
 					{
 						if (MapPawn)
 						{
-							MapPawn->SetFocusBody(Body);
+							MapPawn->SmoothFocus([&] { MapPawn->SetFocusBody(Body); });
 							MapPawn->RefitView();
 						}
 						CloseMapBodyMenu();
@@ -13426,6 +13515,8 @@ bool ACosmPlayerController::BeginManeuverHandleDrag(int32 HandleIndex, const FVe
 	}
 	const int32 Axis = HandleIndex / 2;
 	ManeuverHandleStartValue = Axis == 0 ? Stage->ProgradeMps : (Axis == 1 ? Stage->NormalMps : Stage->RadialMps);
+	MapDragBefore = CaptureMapPlan();
+	MapDragMps = 0.0;
 	bManeuverHandleDragging = true;
 	ManeuverHandleIndex = HandleIndex;
 	ManeuverHandleStartMouse = HandleScreen;
@@ -13453,15 +13544,16 @@ void ACosmPlayerController::UpdateManeuverHandleDrag(const FVector2D& MouseScree
 	{
 		return;
 	}
+	MapDragMps += CosmVisualizationMath::HandleDragDeltaMps(Pixels - ManeuverHandleLastPixels, ManeuverHandleMpsPerPixel, GetManeuverFineModifierScale());
 	ManeuverHandleLastPixels = Pixels;
 	const int32 Axis = FMath::Clamp(ManeuverHandleIndex / 2, 0, 2);
 	const double Sign = (ManeuverHandleIndex % 2 == 0) ? 1.0 : -1.0;
-	const double DeltaMps = Sign * CosmVisualizationMath::HandleDragDeltaMps(Pixels, ManeuverHandleMpsPerPixel, GetManeuverFineModifierScale());
+	const double DeltaMps = Sign * MapDragMps;
 	const double Value = ManeuverHandleStartValue + DeltaMps;
 	if (Axis == 0) { Stage->ProgradeMps = Value; }
 	else if (Axis == 1) { Stage->NormalMps = Value; }
 	else { Stage->RadialMps = Value; }
-	RebuildManeuverChain(GetFlightState().SelectedManeuverStage);
+	if (!RebuildManeuverChain(GetFlightState().SelectedManeuverStage, bMapMode)) { EndManeuverHandleDrag(true); }
 }
 
 void ACosmPlayerController::EndManeuverHandleDrag(bool bCancel)
@@ -13471,15 +13563,9 @@ void ACosmPlayerController::EndManeuverHandleDrag(bool bCancel)
 		return;
 	}
 	bManeuverHandleDragging = false;
-	FCosmManeuverNode* Stage = GetManeuverStagePtr(GetFlightState().SelectedManeuverStage);
-	if (bCancel && Stage && Stage->bValid && ManeuverHandleIndex >= 0)
-	{
-		const int32 Axis = FMath::Clamp(ManeuverHandleIndex / 2, 0, 2);
-		if (Axis == 0) { Stage->ProgradeMps = ManeuverHandleStartValue; }
-		else if (Axis == 1) { Stage->NormalMps = ManeuverHandleStartValue; }
-		else { Stage->RadialMps = ManeuverHandleStartValue; }
-		RebuildManeuverChain(GetFlightState().SelectedManeuverStage);
-	}
+	if (bCancel) { RestoreMapPlan(MapDragBefore); }
+	else { RecordMapEdit(MapDragBefore); }
+	MapDragBefore = FMapPlan();
 	ManeuverHandleIndex = -1;
 	ManeuverHandleLastPixels = 0.0;
 	if (!bCancel)
@@ -13542,16 +13628,9 @@ bool ACosmPlayerController::BeginManeuverTimeDrag(int32 StageIndex)
 	{
 		return false;
 	}
-	TArray<FCosmManeuverNode> Snapshot;
-	GetManeuverNodeChain(Snapshot);
-	if (Snapshot.Num() != Count)
-	{
-		return false;
-	}
-	ManeuverTimeDragStages = MoveTemp(Snapshot);
-	bManeuverTimeDragBaseOverride = Flight.bNodeBaseOverride;
-	ManeuverTimeDragBaseElements = Flight.NodeBaseOverrideElements;
-	ManeuverTimeDragBaseParent = Flight.NodeBaseOverrideParent;
+	MapDragBefore = CaptureMapPlan();
+	if (MapDragBefore.Nodes.Num() != Count) { return false; }
+	MapTimeCursorSec = Stage->NodeTimeSec;
 	ManeuverTimeDragStage = StageIndex;
 	ManeuverTimeDragStartSec = Stage->NodeTimeSec;
 	ManeuverTimeDragLastSec = Stage->NodeTimeSec;
@@ -13568,7 +13647,7 @@ void ACosmPlayerController::UpdateManeuverTimeDrag(double TargetTimeSec)
 	{
 		return;
 	}
-	if (!FMath::IsFinite(TargetTimeSec) || ManeuverTimeDragStages.Num() == 0)
+	if (!FMath::IsFinite(TargetTimeSec) || MapDragBefore.Nodes.IsEmpty())
 	{
 		EndManeuverTimeDrag(true);
 		return;
@@ -13579,20 +13658,8 @@ void ACosmPlayerController::UpdateManeuverTimeDrag(double TargetTimeSec)
 	{
 		return;
 	}
-	FCosmVesselFlightState& Flight = GetFlightState();
-	// Restore the drag-start chain first so a later stage dropped by an
-	// earlier intermediate update reappears when the drag comes back.
-	Flight.ManeuverNodeChain.Reset();
-	for (int32 Index = 0; Index + 1 < ManeuverTimeDragStages.Num(); ++Index)
-	{
-		Flight.ManeuverNodeChain.Add(ManeuverTimeDragStages[Index]);
-	}
-	Flight.ActiveManeuverNode = ManeuverTimeDragStages.Last();
-	Flight.bNodeBaseOverride = bManeuverTimeDragBaseOverride;
-	Flight.NodeBaseOverrideElements = ManeuverTimeDragBaseElements;
-	Flight.NodeBaseOverrideParent = ManeuverTimeDragBaseParent;
-	Flight.SelectedManeuverStage = FMath::Clamp(
-		ManeuverTimeDragStage, 0, ManeuverTimeDragStages.Num() - 1);
+	RestoreMapPlan(MapDragBefore);
+	GetFlightState().SelectedManeuverStage = ManeuverTimeDragStage;
 	FCosmManeuverNode* Stage = GetManeuverStagePtr(ManeuverTimeDragStage);
 	if (!Stage || !Stage->bValid)
 	{
@@ -13603,14 +13670,14 @@ void ACosmPlayerController::UpdateManeuverTimeDrag(double TargetTimeSec)
 	Stage->NodeTimeSec = Clamped;
 	// Keep later stages in phase with the dragged node, matching T+/T-.
 	for (int32 Index = ManeuverTimeDragStage + 1;
-		Index < ManeuverTimeDragStages.Num(); ++Index)
+		Index < MapDragBefore.Nodes.Num(); ++Index)
 	{
 		if (FCosmManeuverNode* Later = GetManeuverStagePtr(Index))
 		{
-			Later->NodeTimeSec = ManeuverTimeDragStages[Index].NodeTimeSec + Delta;
+			Later->NodeTimeSec = MapDragBefore.Nodes[Index].NodeTimeSec + Delta;
 		}
 	}
-	RebuildManeuverChain(ManeuverTimeDragStage);
+	if (!RebuildManeuverChain(ManeuverTimeDragStage, bMapMode)) { EndManeuverTimeDrag(true); return; }
 	ManeuverTimeDragLastSec = Clamped;
 }
 
@@ -13621,22 +13688,9 @@ void ACosmPlayerController::EndManeuverTimeDrag(bool bCancel)
 		return;
 	}
 	bManeuverTimeDragging = false;
-	FCosmVesselFlightState& Flight = GetFlightState();
-	if (bCancel && ManeuverTimeDragStages.Num() > 0)
-	{
-		Flight.ManeuverNodeChain.Reset();
-		for (int32 Index = 0; Index + 1 < ManeuverTimeDragStages.Num(); ++Index)
-		{
-			Flight.ManeuverNodeChain.Add(ManeuverTimeDragStages[Index]);
-		}
-		Flight.ActiveManeuverNode = ManeuverTimeDragStages.Last();
-		Flight.bNodeBaseOverride = bManeuverTimeDragBaseOverride;
-		Flight.NodeBaseOverrideElements = ManeuverTimeDragBaseElements;
-		Flight.NodeBaseOverrideParent = ManeuverTimeDragBaseParent;
-		Flight.SelectedManeuverStage = FMath::Clamp(
-			ManeuverTimeDragStage, 0, ManeuverTimeDragStages.Num() - 1);
-	}
-	ManeuverTimeDragStages.Reset();
+	if (bCancel) { RestoreMapPlan(MapDragBefore); }
+	else { RecordMapEdit(MapDragBefore); }
+	MapDragBefore = FMapPlan();
 	ManeuverTimeDragStage = 0;
 	if (!bCancel)
 	{
@@ -13665,8 +13719,7 @@ void ACosmPlayerController::UpdateManeuverHandleHover()
 	FVector2D AxisDir = FVector2D::ZeroVector;
 	double MpsPerPixel = 0.0;
 	bool bTimeHovered = false;
-	if (!IsVisualizationPointerOver() && !bVirtualControlPanelOpen && !MapBodyMenu.IsValid() && !MapVesselMenu.IsValid()
-		&& !IsArchWindowPointerOver() && !IsMonitorPointerOver())
+	if (!MapPointerBlocked() && !bMapPan && !bMapMouseDragging)
 	{
 		if (MapPawn->HitTestManeuverHandleAtScreen(this, HandleIndex, HandleScreen, AxisDir, MpsPerPixel))
 		{

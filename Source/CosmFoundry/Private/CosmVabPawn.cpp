@@ -51,18 +51,14 @@ void ACosmVabPawn::Tick(float DeltaSeconds)
 		// LMB also selects parts and drags gizmos. Do not steal it while the
 		// cursor is over a part, an active gizmo, or one of the VAB panels.
 		bAllowLeftOrbit = Vab->GetHoveredIndex() == INDEX_NONE
-			&& !Vab->IsGizmoDragging();
+			&& !Vab->IsEditingPart();
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
 		{
 			float MouseX = 0.0f;
 			float MouseY = 0.0f;
-			int32 ViewX = 0;
-			int32 ViewY = 0;
-			PC->GetViewportSize(ViewX, ViewY);
 			if (PC->GetMousePosition(MouseX, MouseY))
 			{
-				bAllowLeftOrbit &= MouseX > 380.0f && MouseX < ViewX - 400.0f
-					&& MouseY > 70.0f && MouseY < ViewY - 100.0f;
+				bAllowLeftOrbit &= Vab->IsScreenInBuildArea(FVector2D(MouseX, MouseY));
 			}
 		}
 	}

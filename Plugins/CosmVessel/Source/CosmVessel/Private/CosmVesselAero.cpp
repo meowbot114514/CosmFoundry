@@ -5,11 +5,8 @@
 namespace
 {
 	/**
-	* Transonic axial-drag multiplier for total-Cd shapes (sphere, cube, shield shell,
-	* wing edge, cylinder faces). Peak moved from M 1.05 to 1.15 to follow HB-2/AGARD-B
-	* transonic drag peaks; the supersonic plateau (0.35 beyond M 5) is kept so the
-	* reference-shape baseline at M 2-5 stays comparable while shape tables remain the
-	* documented next step for sphere/cube/shield.
+	* Local transonic multiplier for the shield, wing and generic body terms.
+	* Sphere and cube use independent total-drag tables.
 	*/
 	double MachDragMultiplier(double Mach)
 	{
@@ -552,10 +549,13 @@ void CosmVesselAero::BuildParts(const UVesselDefinition& Definition, int32 MinSt
 		P.LiftCoeff = FMath::Max(Part->Physics.LiftCoefficient, 0.0);
 		P.ParachuteAreaM2 = Part->bParachute ? FMath::Max(Part->ParachuteDragAreaM2, 0.0) : 0.0;
 		P.DryMassKg = Part->Physics.DryMassKg;
+		P.CenterOfMassM = Part->Physics.CenterOfMassM;
 		P.JointStrengthN = CosmStructure::PartJointStrengthN(Instance);
 		const ECosmPartShape Shape = Part->Physics.AeroShape;
-		const bool bFrustum = Part->Physics.IsFrustum();
-		P.bRound = Shape != ECosmPartShape::Wing && Shape != ECosmPartShape::Cube;
+		const bool bFrustum = Part->Physics.AeroUsesFrustum();
+		P.bAircraft = Shape == ECosmPartShape::Aircraft;
+		P.Aircraft = P.bAircraft ? Part->Physics.Aircraft : FCosmPartAircraftSpec();
+		P.bRound = Shape != ECosmPartShape::Wing && Shape != ECosmPartShape::Cube && !P.bAircraft;
 		P.bCone = Shape == ECosmPartShape::Cone;
 		// Only true sharp-cone forebodies use the TN D-3088 lookup. Engine bells,
 		// parachute packs and frustum shells keep the generic body model they had
@@ -610,6 +610,11 @@ void CosmVesselAero::BuildParts(const UVesselDefinition& Definition, int32 MinSt
 			P.SideAreaXM2 = UE_DOUBLE_PI * 0.25 * P.DimsM.Y * P.DimsM.Z;
 			P.SideAreaYM2 = UE_DOUBLE_PI * 0.25 * P.DimsM.X * P.DimsM.Z;
 		}
+		// Model-measured reference areas (silhouette projections of the actual
+		// CF25R mesh) override the shape formula where authored on the catalog.
+		if (Part->Physics.AeroAxialAreaM2 > 0.0) { P.AxialAreaM2 = Part->Physics.AeroAxialAreaM2; }
+		if (Part->Physics.AeroSideAreaXM2 > 0.0) { P.SideAreaXM2 = Part->Physics.AeroSideAreaXM2; }
+		if (Part->Physics.AeroSideAreaYM2 > 0.0) { P.SideAreaYM2 = Part->Physics.AeroSideAreaYM2; }
 		if (Part->bParachute && !bFrustum)
 		{
 			// A stowed canopy is a pack, not a sharp nose: use the same blunt body
@@ -618,7 +623,7 @@ void CosmVesselAero::BuildParts(const UVesselDefinition& Definition, int32 MinSt
 		}
 		P.bHeatShield = Part->bHeatShield;
 		P.BaseDragScale = (Shape == ECosmPartShape::Sphere || Shape == ECosmPartShape::Cube
-			|| Shape == ECosmPartShape::Wing) ? 0.0 : 1.0;
+			|| Shape == ECosmPartShape::Wing || P.bAircraft) ? 0.0 : 1.0;
 		if (P.bHeatShield) { P.ReverseCd = 1.28; } // local -Z is the ablative face
 		if (Part->HasEngine()) { P.AxialCd = P.ReverseCd = 0.84; }
 		// The catalogue's default 0.30 leaves the shape calibration intact.
@@ -796,6 +801,324 @@ namespace
 		return (FVector::UpVector - Offset / Rc) * Load
 			- Lateral * (0.5 * Density * MachCd * Side * P.SideCd * RimArea * SideSpeed);
 	}
+
+	// ------------------------------------------------------------------
+	// Single-piece aircraft (AeroShape == Aircraft)
+	// ------------------------------------------------------------------
+	double TableLookup(const double* Xs, const double* Ys, int32 Num, double X)
+	{
+		if (X <= Xs[0]) { return Ys[0]; }
+		if (X >= Xs[Num - 1]) { return Ys[Num - 1]; }
+		int32 Hi = 1;
+		while (Hi < Num - 1 && Xs[Hi] < X) { ++Hi; }
+		const double Span = Xs[Hi] - Xs[Hi - 1];
+		const double T = Span > 1.0e-9 ? (X - Xs[Hi - 1]) / Span : 0.0;
+		return FMath::Lerp(Ys[Hi - 1], Ys[Hi], T);
+	}
+
+	/** Lift-slope Mach factor: mild subsonic rise, transonic hump, supersonic decay. */
+	double AircraftLiftMachFactor(double Mach)
+	{
+		static const double M[] = {0.0, 0.6, 0.85, 1.0, 1.15, 1.4, 1.6, 2.0, 2.5, 3.0};
+		static const double L[] = {1.0, 1.02, 1.07, 1.15, 1.08, 0.86, 0.72, 0.52, 0.40, 0.33};
+		return TableLookup(M, L, UE_ARRAY_COUNT(M), Mach);
+	}
+
+	/** Transonic wave-drag hump (peak 1.0 at M 1.05) plus a small supersonic floor ramp. */
+	double AircraftWaveShape(double Mach)
+	{
+		const double Peak = Mach <= 1.05
+			? FMath::Exp(-FMath::Square((Mach - 1.05) / 0.17))
+			: FMath::Exp(-FMath::Square((Mach - 1.05) / 0.55));
+		return Peak + 0.25 * FMath::Clamp((Mach - 1.2) / 1.3, 0.0, 1.0);
+	}
+
+	/**
+	 * Legacy lumped wing-body-tail aircraft load in part axes, moments about the part CG.
+	 * D is the unit flow direction in part axes (positive AoA when D.X < 0),
+	 * Omega the air-relative angular velocity in part axes, Q the dynamic pressure.
+	 */
+	FVector AircraftLumpedForce(const FCosmAeroPart& P, const FVector& D, const FVector& Omega,
+		double Q, double Speed, double Mach, FVector& OutMomentLocalNm)
+	{
+		const FCosmPartAircraftSpec& A = P.Aircraft;
+		OutMomentLocalNm = FVector::ZeroVector;
+		const double S = FMath::Max(P.WingAreaM2, 1.0e-3);
+		const double Span = FMath::Max(P.DimsM.Y, 0.1);
+		const double AR = FMath::Clamp(Span * Span / S, 0.5, 12.0);
+		const double MAC = A.MACM > 0.0 ? A.MACM : FMath::Max(S / Span, 0.1);
+		const double Dp2 = FMath::Square(D.X) + FMath::Square(D.Z);
+		const double Dp = FMath::Sqrt(Dp2);
+		const double Alpha = Dp > 1.0e-4 ? FMath::Atan2(-D.X, D.Z) : 0.0;
+		const double AbsAlpha = FMath::Abs(Alpha);
+		const double Sign = Alpha >= 0.0 ? 1.0 : -1.0;
+		const double Stall = FMath::DegreesToRadians(FMath::Clamp(A.StallAoADeg, 4.0, 45.0));
+		const double CLPeak = FMath::Max(A.MaxLiftCoeff, 0.05);
+		const double CLa = FMath::Max(A.LiftSlopePerRad, 0.0) * AircraftLiftMachFactor(Mach) * Dp2;
+		double CL = 0.0;
+		if (AbsAlpha <= Stall)
+		{
+			CL = FMath::Clamp(CLa * Alpha, -CLPeak, CLPeak);
+		}
+		else
+		{
+			// Post-stall cross-fade from the wing stall break to flat-plate lift.
+			const double CLStall = Sign * FMath::Min(CLa * Stall, CLPeak);
+			const double T = FMath::Clamp((AbsAlpha - Stall) / FMath::DegreesToRadians(7.0), 0.0, 1.0);
+			const double Blend = T * T * (3.0 - 2.0 * T);
+			CL = FMath::Lerp(CLStall, 1.05 * FMath::Sin(2.0 * Alpha), Blend);
+		}
+		const double CDi = CL * CL * FMath::Max(A.InducedDragFactor, 0.0) / (UE_DOUBLE_PI * AR * 0.85);
+		const double StallFrac = FMath::Clamp((AbsAlpha - 0.55 * Stall) / (0.75 * Stall), 0.0, 1.0);
+		const double CDSep = 0.45 * FMath::Square(FMath::Sin(Alpha)) * StallFrac;
+		const double CDBeta = (FMath::Max(A.SideAreaM2, 0.0) / S) * 0.30 * FMath::Pow(FMath::Abs(D.Y), 3.0);
+		const double CD0 = (FMath::Max(A.ZeroLiftDragAreaM2, 0.0)
+			+ FMath::Max(A.WaveDragAreaM2, 0.0) * AircraftWaveShape(Mach)) / S;
+		const double CD = CD0 + CDi + CDSep + CDBeta;
+		const double Qp = Q * Dp2;
+		const FVector LiftDir(FMath::Cos(Alpha), 0.0, FMath::Sin(Alpha));
+		const FVector WingF = LiftDir * (Qp * S * CL) - D * (Q * S * CD);
+		const FVector Rw(0.0, 0.0, A.WingACOffsetM);
+		FVector F = WingF;
+		FVector M = FVector::CrossProduct(Rw, WingF);
+		// Wing airfoil zero-lift pitching moment (nose-down) about the AC.
+		// Local +Y torque pitches the nose up (positive AoA rate), so a
+		// nose-down moment is +Y. The old negative sign trimmed the aircraft
+		// hands-off at about -1.8 deg AoA, i.e. with persistent downforce.
+		M.Y += 0.012 * Qp * S * MAC * (1.0 + 0.5 * FMath::Square(FMath::Sin(Alpha)));
+
+		// Horizontal stabilator: downwash, tail arm and pitch-rate damping via local velocity.
+		if (A.TailAreaM2 > 0.0 && A.TailLiftSlopePerRad > 0.0 && A.TailArmM > 0.0)
+		{
+			const FVector Rt(0.0, 0.0, -A.TailArmM);
+			const FVector Vt = D * Speed + FVector::CrossProduct(Omega, Rt);
+			const double Vt2 = Vt.SizeSquared();
+			if (Vt2 > 1.0e-4 && Speed > 0.05)
+			{
+				const double VtLen = FMath::Sqrt(Vt2);
+				const FVector Dt = Vt / VtLen;
+				const double AlphaT = FMath::Atan2(-Dt.X, FMath::Max(Dt.Z, 0.05));
+				const double Eps = FMath::Clamp(A.DownwashGradient, 0.0, 1.0) * Alpha;
+				const double CLt = 0.95 * FMath::Tanh(A.TailLiftSlopePerRad * (AlphaT - Eps) / 0.95);
+				const double Qt = Q * Vt2 / FMath::Max(Speed * Speed, 1.0e-6);
+				const FVector LiftDirT(FMath::Cos(AlphaT), 0.0, FMath::Sin(AlphaT));
+				const double CDt = 0.010 + 0.9 * CLt * CLt / (UE_DOUBLE_PI * 4.0 * 0.8);
+				const FVector Ft = LiftDirT * (Qt * A.TailAreaM2 * CLt) - Dt * (Qt * A.TailAreaM2 * CDt);
+				F += Ft;
+				M += FVector::CrossProduct(Rt, Ft);
+			}
+		}
+
+		// Fuselage crossflow side force and vertical-tail weathercock/yaw damping.
+		const double Beta = FMath::Asin(FMath::Clamp(D.Y, -1.0, 1.0));
+		const double Sb = FMath::Max(A.SideAreaM2, 0.0) * 0.6;
+		F.Y += -Q * Sb * FMath::Abs(FMath::Sin(Beta)) * FMath::Sin(Beta);
+		if (A.VertTailAreaM2 > 0.0 && A.VertTailLiftSlopePerRad > 0.0 && A.TailArmM > 0.0)
+		{
+			const FVector Rv(0.0, 0.0, -A.TailArmM);
+			const FVector Vv = D * Speed + FVector::CrossProduct(Omega, Rv);
+			const double Vv2 = Vv.SizeSquared();
+			if (Vv2 > 1.0e-4 && Speed > 0.05)
+			{
+				const FVector Dv = Vv / FMath::Sqrt(Vv2);
+				const double BetaV = FMath::Asin(FMath::Clamp(Dv.Y, -1.0, 1.0));
+				const double CLv = FMath::Clamp(-A.VertTailLiftSlopePerRad * BetaV, -1.0, 1.0);
+				const double Qv = Q * Vv2 / FMath::Max(Speed * Speed, 1.0e-6);
+				const FVector Fv(0.0, Qv * A.VertTailAreaM2 * CLv, 0.0);
+				F += Fv;
+				M += FVector::CrossProduct(Rv, Fv);
+			}
+		}
+		// Pitch and roll damping about the body axes (wing-body contributions; the
+		// horizontal tail also damps pitch through its local velocity above).
+		M.Y -= Q * S * MAC * FMath::Max(A.PitchDampingCoeff, 0.0) * Omega.Y * MAC
+			/ (2.0 * FMath::Max(Speed, 1.0));
+		M.Z -= Q * S * Span * Span / (2.0 * FMath::Max(Speed, 1.0))
+			* FMath::Max(A.RollDampingCoeff, 0.0) * Omega.Z;
+		OutMomentLocalNm = M;
+		return F;
+	}
+
+	struct FAircraftCompLoadLocal
+	{
+		FName Name;
+		ECosmAirframeComponent Kind = ECosmAirframeComponent::Other;
+		FVector ForcePartN = FVector::ZeroVector;
+		FVector PointPartM = FVector::ZeroVector;
+		double AoaDeg = 0.0;
+		double Cl = 0.0;
+	};
+
+	/** Wing lift coefficient with the calibrated stall break and flat-plate blend. */
+	double AircraftWingCL(double Alpha, double Stall, double CLPeak, double CLa)
+	{
+		const double AbsAlpha = FMath::Abs(Alpha);
+		const double Sign = Alpha >= 0.0 ? 1.0 : -1.0;
+		if (AbsAlpha <= Stall)
+		{
+			return FMath::Clamp(CLa * Alpha, -CLPeak, CLPeak);
+		}
+		const double CLStall = Sign * FMath::Min(CLa * Stall, CLPeak);
+		const double T = FMath::Clamp((AbsAlpha - Stall) / FMath::DegreesToRadians(7.0), 0.0, 1.0);
+		const double Blend = T * T * (3.0 - 2.0 * T);
+		return FMath::Lerp(CLStall, 1.05 * FMath::Sin(2.0 * Alpha), Blend);
+	}
+
+	/**
+	 * Distributed airframe load: evaluates the local flow at every modeled
+	 * component (wing panels, stabilators, canted fins, fuselage sections,
+	 * intakes, LERX, nozzle) and sums force + moment about the part CG.
+	 */
+	FVector AircraftComponentForce(const FCosmAeroPart& P, const FVector& D, const FVector& Omega,
+		double Q, double Speed, double Mach, FVector& OutMomentLocalNm, TArray<FAircraftCompLoadLocal>* OutLoads)
+	{
+		const FCosmPartAircraftSpec& A = P.Aircraft;
+		OutMomentLocalNm = FVector::ZeroVector;
+		const double S = FMath::Max(P.WingAreaM2, 1.0e-3);
+		const double Span = FMath::Max(P.DimsM.Y, 0.1);
+		const double AR = FMath::Clamp(Span * Span / S, 0.5, 12.0);
+		const double MAC = A.MACM > 0.0 ? A.MACM : FMath::Max(S / Span, 0.1);
+		const double Dp2 = FMath::Square(D.X) + FMath::Square(D.Z);
+		const double Dp = FMath::Sqrt(Dp2);
+		const double Alpha = Dp > 1.0e-4 ? FMath::Atan2(-D.X, D.Z) : 0.0;
+		const double Stall = FMath::DegreesToRadians(FMath::Clamp(A.StallAoADeg, 4.0, 45.0));
+		const double CLPeak = FMath::Max(A.MaxLiftCoeff, 0.05);
+		const double MachF = AircraftLiftMachFactor(Mach);
+		const double WaveShape = AircraftWaveShape(Mach);
+		const double V2Ref = FMath::Max(Speed * Speed, 1.0e-6);
+		FVector F = FVector::ZeroVector;
+		FVector M = FVector::ZeroVector;
+		TArray<FAircraftCompLoadLocal, TInlineAllocator<24>> Loads;
+		auto Record = [&Loads, &F, &M, &P](const FCosmAirframeComponent& C, const FVector& CompF, double AoaDeg, double Cl)
+		{
+			F += CompF;
+			const FVector R = C.CenterM - P.CenterOfMassM;
+			M += FVector::CrossProduct(R, CompF);
+			FAircraftCompLoadLocal& L = Loads.AddDefaulted_GetRef();
+			L.Name = C.Name;
+			L.Kind = C.Kind;
+			L.ForcePartN = CompF;
+			L.PointPartM = C.CenterM;
+			L.AoaDeg = AoaDeg;
+			L.Cl = Cl;
+		};
+
+		// Pass 1: wing lifting surfaces (local flow at each panel, coupled induced drag).
+		double WingAreaUsed = 0.0;
+		double WingLiftSum = 0.0;
+		TArray<FVector, TInlineAllocator<8>> WingDloc;
+		TArray<double, TInlineAllocator<8>> WingAlpha;
+		TArray<double, TInlineAllocator<8>> WingDp2;
+		TArray<double, TInlineAllocator<8>> WingCL;
+		TArray<int32, TInlineAllocator<8>> WingIndex;
+		for (int32 I = 0; I < A.Components.Num(); ++I)
+		{
+			const FCosmAirframeComponent& C = A.Components[I];
+			if (C.Kind != ECosmAirframeComponent::Wing || C.AreaM2 <= 0.0) { continue; }
+			const FVector R = C.CenterM - P.CenterOfMassM;
+			const FVector V = D * Speed + FVector::CrossProduct(Omega, R);
+			const double VLen = V.Size();
+			const FVector Dl = VLen > 1.0e-6 ? V / VLen : D;
+			const double Dp2i = FMath::Square(Dl.X) + FMath::Square(Dl.Z);
+			const double Alphai = Dp2i > 1.0e-8 ? FMath::Atan2(-Dl.X, Dl.Z) : 0.0;
+			const double CLi = AircraftWingCL(Alphai, Stall, CLPeak, FMath::Max(A.LiftSlopePerRad, 0.0) * MachF * Dp2i);
+			WingDloc.Add(Dl);
+			WingAlpha.Add(Alphai);
+			WingDp2.Add(Dp2i);
+			WingCL.Add(CLi);
+			WingIndex.Add(I);
+			WingAreaUsed += C.AreaM2;
+			WingLiftSum += C.AreaM2 * CLi;
+		}
+		const double WingCLAvg = WingAreaUsed > 1.0e-9 ? WingLiftSum / WingAreaUsed : 0.0;
+		const double CDi = WingCLAvg * WingCLAvg * FMath::Max(A.InducedDragFactor, 0.0) / (UE_DOUBLE_PI * AR * 0.85);
+		for (int32 W = 0; W < WingIndex.Num(); ++W)
+		{
+			const FCosmAirframeComponent& C = A.Components[WingIndex[W]];
+			const FVector& Dl = WingDloc[W];
+			const double Alphai = WingAlpha[W];
+			const double Dp2i = WingDp2[W];
+			const double CLi = WingCL[W];
+			const double StallFrac = FMath::Clamp((FMath::Abs(Alphai) - 0.55 * Stall) / (0.75 * Stall), 0.0, 1.0);
+			const double CDSep = 0.45 * FMath::Square(FMath::Sin(Alphai)) * StallFrac;
+			const FVector LiftDir(FMath::Cos(Alphai), 0.0, FMath::Sin(Alphai));
+			const FVector Fi = LiftDir * (Q * Dp2i * C.AreaM2 * CLi)
+				- Dl * (Q * C.AreaM2 * (CDi + CDSep))
+				- Dl * (Q * (FMath::Max(C.DragAreaM2, 0.0) + FMath::Max(C.WaveDragAreaM2, 0.0) * WaveShape));
+			Record(C, Fi, FMath::RadiansToDegrees(Alphai), CLi);
+			// Wing airfoil zero-lift moment share + wing-body pitch/roll damping share.
+			M.Y += 0.012 * (Q * Dp2i) * C.AreaM2 * MAC * (1.0 + 0.5 * FMath::Square(FMath::Sin(Alphai)));
+			M.Y -= Q * C.AreaM2 * MAC * MAC * FMath::Max(A.PitchDampingCoeff, 0.0) * Omega.Y / (2.0 * FMath::Max(Speed, 1.0));
+			M.Z -= Q * C.AreaM2 * Span * Span / (2.0 * FMath::Max(Speed, 1.0)) * FMath::Max(A.RollDampingCoeff, 0.0) * Omega.Z;
+		}
+
+		// Pass 2: stabilators, canted fins, fuselage/intake/LERX/nozzle bodies.
+		for (int32 I = 0; I < A.Components.Num(); ++I)
+		{
+			const FCosmAirframeComponent& C = A.Components[I];
+			if (C.Kind == ECosmAirframeComponent::Wing) { continue; }
+			const FVector R = C.CenterM - P.CenterOfMassM;
+			const FVector V = D * Speed + FVector::CrossProduct(Omega, R);
+			const double V2 = V.SizeSquared();
+			const double Ratio = V2 / V2Ref;
+			const FVector Dl = V2 > 1.0e-8 ? V / FMath::Sqrt(V2) : D;
+			switch (C.Kind)
+			{
+			case ECosmAirframeComponent::Stabilator:
+			{
+				if (C.AreaM2 <= 0.0 || A.TailLiftSlopePerRad <= 0.0 || V2 <= 1.0e-4 || Speed <= 0.05) { break; }
+				const double AlphaT = FMath::Atan2(-Dl.X, FMath::Max(Dl.Z, 0.05));
+				const double Eps = FMath::Clamp(A.DownwashGradient, 0.0, 1.0) * Alpha;
+				const double CLt = 0.95 * FMath::Tanh(A.TailLiftSlopePerRad * (AlphaT - Eps) / 0.95);
+				const double Qt = Q * Ratio;
+				const FVector LiftDirT(FMath::Cos(AlphaT), 0.0, FMath::Sin(AlphaT));
+				const double CDt = 0.010 + 0.9 * CLt * CLt / (UE_DOUBLE_PI * 4.0 * 0.8);
+				const FVector Ft = LiftDirT * (Qt * C.AreaM2 * CLt) - Dl * (Qt * C.AreaM2 * CDt);
+				Record(C, Ft, FMath::RadiansToDegrees(AlphaT), CLt);
+				break;
+			}
+			case ECosmAirframeComponent::VerticalTail:
+			{
+				if (C.AreaM2 <= 0.0 || A.VertTailLiftSlopePerRad <= 0.0 || V2 <= 1.0e-4 || Speed <= 0.05) { break; }
+				const double BetaV = FMath::Asin(FMath::Clamp(Dl.Y, -1.0, 1.0));
+				const double CLv = FMath::Clamp(-A.VertTailLiftSlopePerRad * BetaV, -1.0, 1.0);
+				const FVector Fv(0.0, Q * Ratio * C.AreaM2 * CLv, 0.0);
+				Record(C, Fv, FMath::RadiansToDegrees(BetaV), CLv);
+				break;
+			}
+			default:
+			{
+				FVector Ff = FVector::ZeroVector;
+				const double Beta = FMath::Asin(FMath::Clamp(Dl.Y, -1.0, 1.0));
+				if (C.SideAreaM2 > 0.0)
+				{
+					Ff.Y += -Q * Ratio * (C.SideAreaM2 * 0.6) * FMath::Abs(FMath::Sin(Beta)) * FMath::Sin(Beta);
+					Ff -= Dl * (Q * Ratio * C.SideAreaM2 * 0.30 * FMath::Pow(FMath::Abs(Dl.Y), 3.0));
+				}
+				Ff -= Dl * (Q * (FMath::Max(C.DragAreaM2, 0.0) + FMath::Max(C.WaveDragAreaM2, 0.0) * WaveShape));
+				Record(C, Ff, FMath::RadiansToDegrees(Beta), 0.0);
+				break;
+			}
+			}
+		}
+		OutMomentLocalNm = M;
+		if (OutLoads)
+		{
+			OutLoads->Reserve(Loads.Num());
+			for (const FAircraftCompLoadLocal& L : Loads) { OutLoads->Add(L); }
+		}
+		return F;
+	}
+
+	FVector AircraftForce(const FCosmAeroPart& P, const FVector& D, const FVector& Omega,
+		double Q, double Speed, double Mach, FVector& OutMomentLocalNm, TArray<FAircraftCompLoadLocal>* OutLoads)
+	{
+		if (P.Aircraft.Components.Num() > 0)
+		{
+			return AircraftComponentForce(P, D, Omega, Q, Speed, Mach, OutMomentLocalNm, OutLoads);
+		}
+		return AircraftLumpedForce(P, D, Omega, Q, Speed, Mach, OutMomentLocalNm);
+	}
 }
 
 FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, const FCosmAeroFlow& Flow,
@@ -825,7 +1148,6 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 	FVector TotalN = FVector::ZeroVector;
 	double SumWeights = 0.0;
 	double BaseDragNTotal = 0.0;
-	const double MachCd = MachDragMultiplier(R.Mach);
 	for (const FCosmAeroPart& P : Parts)
 	{
 		FVector PointM = P.RelPosM;
@@ -833,14 +1155,42 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 		const double V2 = Velocity.SizeSquared();
 		FVector F = FVector::ZeroVector;
 		double PartBaseDrag = 0.0;
+		// Aircraft loads act about the part CG and carry their own moment; other
+		// parts keep the single force-at-point ledger unchanged.
+		const FVector CgPartM = P.RelPosM + P.Orientation.RotateVector(P.CenterOfMassM);
+		FVector AircraftTorqueLocalNm = FVector::ZeroVector;
+		const bool bAircraftLoad = P.bAircraft && V2 > 0.0001;
 		if (V2 > 0.0001)
 		{
 			const double Speed = FMath::Sqrt(V2);
 			const FVector U = Velocity / Speed;
 			const FVector D = P.Orientation.UnrotateVector(U);
 			const double Q = 0.5 * Flow.DensityKgM3 * V2;
+			const double LocalMach = Speed / Sound;
+			const double MachCd = MachDragMultiplier(LocalMach);
 			FVector PartN;
-			if (P.bHeatShield && D.Z < 0.0)
+			if (P.bAircraft)
+			{
+				const FVector OmegaLocal = P.Orientation.UnrotateVector(Flow.AngularRadPerSec);
+				TArray<FAircraftCompLoadLocal> CompLoads;
+				PartN = AircraftForce(P, D, OmegaLocal, Q, Speed, LocalMach, AircraftTorqueLocalNm, &CompLoads);
+				// Publish the equivalent centre of pressure (CG + F x M / |F|^2) for
+				// the ledger/telemetry. The applied torque below is the exact moment.
+				const FVector RotF = P.Orientation.RotateVector(PartN);
+				const FVector RotT = P.Orientation.RotateVector(AircraftTorqueLocalNm);
+				PointM = CgPartM + FVector::CrossProduct(RotF, RotT) / FMath::Max(PartN.SizeSquared(), 1.0);
+				for (const FAircraftCompLoadLocal& L : CompLoads)
+				{
+					FCosmAeroComponentLoad& OutLoad = R.AircraftLoads.AddDefaulted_GetRef();
+					OutLoad.Name = L.Name;
+					OutLoad.Kind = L.Kind;
+					OutLoad.ForceLocalN = P.Orientation.RotateVector(L.ForcePartN);
+					OutLoad.PointLocalM = P.RelPosM + P.Orientation.RotateVector(L.PointPartM);
+					OutLoad.LocalAoaDeg = L.AoaDeg;
+					OutLoad.LocalCl = L.Cl;
+				}
+			}
+			else if (P.bHeatShield && D.Z < 0.0)
 			{
 				PartN = ShieldForce(P, D * Speed, P.Orientation.UnrotateVector(Flow.AngularRadPerSec),
 					Flow.DensityKgM3, MachCd, PointM);
@@ -849,13 +1199,13 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 			{
 				if (P.WingAreaM2 > 0.0)
 				{
-					PartN = WingForce(P, D, Q * P.Exposure(U), Speed / Sound, MachCd, R.InducedDragN);
+					PartN = WingForce(P, D, Q * P.Exposure(U), LocalMach, MachCd, R.InducedDragN);
 					// Transonic CP shift of lifting surfaces along the chord (local -Z).
-					PointM -= P.Orientation.GetAxisZ() * WingCpShiftM(P, Speed / Sound);
+					PointM -= P.Orientation.GetAxisZ() * WingCpShiftM(P, LocalMach);
 				}
 				else
 				{
-					PartN = BodyForce(P, D, Q, Speed / Sound, MachCd, PartBaseDrag);
+					PartN = BodyForce(P, D, Q, LocalMach, MachCd, PartBaseDrag);
 				}
 			}
 			if (P.TopDiameterM > 0.)
@@ -874,7 +1224,15 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 		if (OutForcesN) { OutForcesN->Add(F); }
 		if (OutPointsM) { OutPointsM->Add(PointM); }
 		TotalN += F;
-		R.TorqueLocalNm += FVector::CrossProduct(PointM - Flow.CenterM, F);
+		if (bAircraftLoad)
+		{
+			R.TorqueLocalNm += FVector::CrossProduct(CgPartM - Flow.CenterM, F)
+				+ P.Orientation.RotateVector(AircraftTorqueLocalNm);
+		}
+		else
+		{
+			R.TorqueLocalNm += FVector::CrossProduct(PointM - Flow.CenterM, F);
+		}
 		const double Weight = F.Size();
 		SumWeights += Weight;
 		R.CenterOfPressureLocalM += PointM * Weight;
@@ -888,16 +1246,20 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 
 	// Preserve the existing 12 g safety limit while keeping moments, the load
 	// ledger and telemetry consistent with what the rigid body receives.
+	R.RawForceLocalN = TotalN;
+	R.RawTorqueLocalNm = R.TorqueLocalNm;
 	const double Magnitude = TotalN.Size();
 	if (Magnitude > Flow.MaxForceN && Magnitude > 0.0)
 	{
 		R.bLimited = true;
-		const double Scale = Flow.MaxForceN / Magnitude;
+		const double Scale = FMath::Max(0.0, Flow.MaxForceN) / Magnitude;
+		R.AppliedScale = Scale;
 		TotalN *= Scale;
 		R.TorqueLocalNm *= Scale;
 		R.InducedDragN *= Scale;
 		BaseDragNTotal *= Scale;
 		if (OutForcesN) { for (FVector& F : *OutForcesN) { F *= Scale; } }
+		for (FCosmAeroComponentLoad& L : R.AircraftLoads) { L.ForceLocalN *= Scale; }
 	}
 	R.BaseDragN = BaseDragNTotal;
 	R.DragN = FVector::DotProduct(TotalN, R.DragDirLocal);
@@ -910,6 +1272,31 @@ FCosmAeroResult CosmVesselAero::SolveParts(const TArray<FCosmAeroPart>& Parts, c
 }
 
 
+TOptional<double> CosmVesselAero::StaticMargin(const TArray<FCosmAeroPart>& Parts,
+	FCosmAeroFlow Flow, const FVector& Axis, double Mach, double DiameterM)
+{
+	if (Mach <= 0.0 || DiameterM <= 0.0 || Flow.DensityKgM3 <= 0.0 || Flow.SoundSpeedMps <= 0.0) { return {}; }
+	Flow.MaxForceN = TNumericLimits<double>::Max();
+	Flow.AngularRadPerSec = FVector::ZeroVector;
+	Flow.ChuteDragN = 0.0;
+	const double Angle = FMath::DegreesToRadians(2.0);
+	const FVector Along = FVector::UpVector * FMath::Cos(Angle);
+	const FVector Across = Axis * FMath::Sin(Angle);
+	const double Speed = Flow.SoundSpeedMps * Mach;
+	Flow.VelocityMps = (Along + Across) * Speed;
+	const auto Plus = SolveParts(Parts, Flow);
+	Flow.VelocityMps = (Along - Across) * Speed;
+	const auto Minus = SolveParts(Parts, Flow);
+	// Project normal to each probe separately so tilted drag cannot dilute the slope.
+	const FVector Transverse = Axis * FMath::Cos(Angle);
+	const FVector Axial = FVector::UpVector * FMath::Sin(Angle);
+	const double Slope = (Plus.LiftForceLocalN | (Transverse - Axial))
+		- (Minus.LiftForceLocalN | (Transverse + Axial));
+	if (Slope >= -UE_DOUBLE_SMALL_NUMBER) { return {}; }
+	const FVector DT = Plus.TorqueLocalNm - Minus.TorqueLocalNm;
+	return -(DT | FVector::CrossProduct(FVector::UpVector, Axis)) / (Slope * DiameterM);
+}
+
 FCosmStaticStability CosmVesselAero::Preview(const UVesselDefinition& Definition)
 {
 	FCosmStaticStability R;
@@ -917,6 +1304,7 @@ FCosmStaticStability CosmVesselAero::Preview(const UVesselDefinition& Definition
 	BuildParts(Definition, 0, Parts);
 	if (Parts.IsEmpty()) { return R; }
 	double MassKg = 0.0;
+	bool HasAircraft = false;
 	FBox Bounds(ForceInit);
 	for (const FCosmAeroPart& P : Parts)
 	{
@@ -924,7 +1312,15 @@ FCosmStaticStability CosmVesselAero::Preview(const UVesselDefinition& Definition
 		const double M = P.DryMassKg + Part->Tank.CapacityKg;
 		R.CenterM += (P.RelPosM + P.Orientation.RotateVector(Part->Physics.CenterOfMassM)) * M;
 		MassKg += M;
-		if (P.WingAreaM2 <= 0.0)
+		if (P.bAircraft)
+		{
+			// Integrated aircraft: report the static margin in mean aerodynamic chords.
+			const double MAC = P.Aircraft.MACM > 0.0 ? P.Aircraft.MACM
+				: FMath::Max(P.WingAreaM2 / FMath::Max(P.DimsM.Y, 0.1), 0.1);
+			R.DiameterM = FMath::Max(R.DiameterM, MAC);
+			HasAircraft = true;
+		}
+		else if (P.WingAreaM2 <= 0.0)
 		{
 			R.DiameterM = FMath::Max3(R.DiameterM, P.DimsM.X, P.DimsM.Y);
 		}
@@ -937,39 +1333,16 @@ FCosmStaticStability CosmVesselAero::Preview(const UVesselDefinition& Definition
 	FCosmAeroFlow Flow;
 	Flow.CenterM = R.CenterM;
 	Flow.DensityKgM3 = 1.0;
-	const double ProbeRad = FMath::DegreesToRadians(2.0);
+	// Each transverse axis uses the same probe as Aero Lab.
 	const FVector Size = Bounds.GetSize();
-	R.bRocket = Size.Z > 2.0 * FMath::Max(Size.X, Size.Y)
+	R.bRocket = !HasAircraft && Size.Z > 2.0 * FMath::Max(Size.X, Size.Y)
 		&& (R.CenterM - Bounds.GetCenter()).Size2D() < R.DiameterM * 0.25;
 	for (const FVector& Axis : {FVector::ForwardVector, FVector::RightVector})
 	{
-		// Differentiate about the current centre of mass. Selecting the lower
-		// margin avoids declaring a two-fin design stable in both axes.
-		auto Probe = [&](double Sign)
-		{
-			Flow.VelocityMps = (FVector::UpVector * FMath::Cos(ProbeRad)
-				+ Axis * (Sign * FMath::Sin(ProbeRad))) * (Flow.SoundSpeedMps * 0.30);
-			return SolveParts(Parts, Flow);
-		};
-		const FCosmAeroResult Plus = Probe(1.0);
-		const FCosmAeroResult Minus = Probe(-1.0);
-		// Project each load onto the normal direction of its own probe. Differencing the
-		// total force vector along the axis would also include the rotation of the drag
-		// vector (~2*Drag*beta), which inflated the slope and diluted the CP on high-drag
-		// bodies such as HB-2. The moment difference still contains the physical moment of
-		// the tilted drag along the body.
-		const FVector NormalPlus = -Axis * FMath::Cos(ProbeRad) + FVector::UpVector * FMath::Sin(ProbeRad);
-		const FVector NormalMinus = Axis * FMath::Cos(ProbeRad) + FVector::UpVector * FMath::Sin(ProbeRad);
-		const double Slope = -(((Plus.DragForceLocalN + Plus.LiftForceLocalN) | NormalPlus)
-			+ ((Minus.DragForceLocalN + Minus.LiftForceLocalN) | NormalMinus));
-		const FVector DT = Plus.TorqueLocalNm - Minus.TorqueLocalNm;
-		if (Slope >= -UE_DOUBLE_SMALL_NUMBER)
-		{
-			R.bRocket = false;
-			continue;
-		}
-		const double OffsetM = (DT | FVector::CrossProduct(FVector::UpVector, Axis)) / Slope;
-		const double Margin = -OffsetM / R.DiameterM;
+		const auto Probe = StaticMargin(Parts, Flow, Axis, 0.30, R.DiameterM);
+		if (!Probe.IsSet()) { R.bRocket = false; continue; }
+		const double Margin = Probe.GetValue();
+		const double OffsetM = -Margin * R.DiameterM;
 		if (!R.bHasPressure || Margin < R.Margin)
 		{
 			R.bHasPressure = true;

@@ -21,8 +21,9 @@ void UCosmPlanetSceneSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	UCosmOrbitSubsystem* Orbit = Collection.InitializeDependency<UCosmOrbitSubsystem>();
+	// SyncPlanetPositions already pushes body spin at the end of its pass; binding
+	// PushBodySpinToVessels here as well iterated every vessel twice per frame.
 	Orbit->OnEphemerisUpdated().AddUObject(this, &UCosmPlanetSceneSubsystem::SyncPlanetPositions);
-	Orbit->OnEphemerisUpdated().AddUObject(this, &UCosmPlanetSceneSubsystem::PushBodySpinToVessels);
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().SetTimer(SpinTimer, this,
@@ -159,9 +160,11 @@ void UCosmPlanetSceneSubsystem::SyncPlanetPositionsInternal(bool bPushBodySpin)
 		FVector Position;
 		if (ACosmPlanetActor* Planet = Entry.Value.Get())
 		{
+			bool bPoseChanged = false;
 			if (Orbit->GetBodyPosition(FCosmBodyHandle{Entry.Key}, Position))
 			{
-				Planet->SetUniversePosMeters(Position);
+				bPoseChanged |= !Planet->GetUniversePosMeters().Equals(Position, 1.0e-3);
+				Planet->SetUniversePosMeters(Position, /*bSyncCollision=*/false);
 			}
 			FCosmBodyInfo Info;
 			if (const UPlanetDefinition* Def = Planet->GetPlanetDefinition())
@@ -175,7 +178,18 @@ void UCosmPlanetSceneSubsystem::SyncPlanetPositionsInternal(bool bPushBodySpin)
 				{
 					AppliedRotation = GetEffectiveRotation(*Def, Info.UniverseTimeSec);
 				}
-				Planet->SetUniverseRotation(AppliedRotation);
+				bPoseChanged |= !Planet->GetActorQuat().Equals(AppliedRotation.GetNormalized(), 1.0e-12);
+				Planet->SetUniverseRotation(AppliedRotation, /*bSyncCollision=*/false);
+			}
+			// Position and rotation used to each run their own collision sync,
+			// walking every cached chunk twice per frame. One pass after both
+			// transforms are applied is enough (and only for enabled twins).
+			if (bPoseChanged)
+			{
+				if (UCosmTerrainLODComponent* Terrain = Planet->GetTerrainLOD())
+				{
+					Terrain->SyncCollisionTransforms();
+				}
 			}
 		}
 	}

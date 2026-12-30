@@ -8,6 +8,8 @@
 
 ## 1. 编辑图
 
+目录和拖放交互见[机库模型目录与移动](../../Design/VAB_CATALOG_AND_MOVEMENT.md)。目录使用单独的预览场景，缩略图不参与机库内射线拾取。拖动操作到松手时才写入撤销记录。
+
 ```text
 FCosmVabPart
   ├── PartId / Part

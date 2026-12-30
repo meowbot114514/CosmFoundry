@@ -1,4 +1,5 @@
 #include "CosmPlanetVisual.h"
+#include "CosmEcology.h"
 #include "CosmTerrainSampler.h"
 
 #include "CosmPlanetGeography.h"
@@ -103,6 +104,33 @@ FLinearColor CosmPlanetVisual::SampleBiomeTint(
 		return Tint;
 	}
 	return FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
+}
+
+FLinearColor CosmPlanetVisual::HabitatTint(const UPlanetDefinition& Planet, const UCosmPlanetGeography* Geography,
+	FVector Dir, double AltitudeM, double Slope, FLinearColor Base)
+{
+	if (!Geography || !CosmEcology::Enabled(Planet) || (Planet.bHasOcean && AltitudeM <= 0)) { return Base; }
+	double C, M;
+	Geography->EvalClimate(Dir, AltitudeM, C, M);
+	FCosmEcologySample EcoSample;
+	const FCosmPlanetEcologyField* Field = Geography->GetEcologyField();
+	const bool bEco = Field && Field->SampleDir(Dir, EcoSample);
+	const auto H = CosmEcology::Evaluate(Planet, Dir*Planet.RadiusMeters, AltitudeM, C, M, Slope,
+		bEco ? &EcoSample : nullptr);
+	const float Snow = FMath::SmoothStep(.27f, .62f, FMath::Min3(Base.R,Base.G,Base.B));
+	const FLinearColor Grass = FMath::Lerp(FLinearColor(.31f,.22f,.09f), FLinearColor(.13f,.18f,.065f), float(M));
+	const FLinearColor Tree = FMath::Lerp(FLinearColor(.03f,.084f,.034f),FLinearColor(.024f,.064f,.052f),H.Cold);
+	FLinearColor Soil = FMath::Lerp(Base, Grass, H.Grass*.8f);
+	Soil = FMath::Lerp(Soil, Tree, FMath::Min(1.f,H.Trees*1.32f));
+	Soil = FMath::Lerp(Soil,FLinearColor(.038f,.11f,.07f),H.Marsh);
+	if (bEco)
+	{
+		// Riparian greenery cuts visibly through otherwise dry lowlands; wet
+		// ground darkens slightly without replacing the biome base colour.
+		Soil = FMath::Lerp(Soil, FLinearColor(.045f,.16f,.065f), H.Riparian * 0.35f * (1.f - Snow));
+		Soil = FMath::Lerp(Soil, FLinearColor(.32f,.24f,.15f), H.Arid * 0.18f * (1.f - Snow));
+	}
+	return FMath::Lerp(Soil,Base,Snow);
 }
 
 CosmPlanetVisual::FCosmSurfaceColor CosmPlanetVisual::ResolveSurfaceColor(
@@ -425,10 +453,10 @@ UMaterialInterface* CosmPlanetVisual::ResolveUnlitVertexColorMaterial()
 FVector CosmPlanetVisual::TerrainNormal(const UCosmTerrainSampler& Sampler, const FVector& Up)
 {
 	const double R = Sampler.GetDatumRadiusMeters();
-	const FVector Ref = FMath::Abs(Up.Z) > 0.9
-		? FVector(1.0, 0.0, 0.0) : FVector(0.0, 0.0, 1.0);
-	const FVector East = FVector::CrossProduct(Ref, Up).GetSafeNormal();
-	const FVector North = FVector::CrossProduct(Up, East).GetSafeNormal();
+	// Continuous tangent frame away from the south pole, with no latitude switch.
+	const FQuat Frame = FQuat::FindBetweenNormals(FVector::UpVector, Up);
+	const FVector East = Frame.GetAxisX();
+	const FVector North = Frame.GetAxisY();
 	constexpr double StepM = 8.0;
 	const double Ang = StepM / FMath::Max(R, 1.0);
 	auto SampleH = [&Sampler](const FVector& Dir)

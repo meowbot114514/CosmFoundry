@@ -151,6 +151,30 @@ bool FCosmLabCoverage::RunTest(const FString&)
 		TestTrue(TEXT("A palette edit reuses the sampler"), Tint.Sampler.Get() == Frame.Sampler.Get());
 		TestTrue(TEXT("A palette edit preserves the mesh"), Tint.Vertices == Frame.Vertices);
 		TestTrue(TEXT("A palette edit changes the preview"), Tint.Colors != Frame.Colors);
+		{
+			auto VerticalSpread = [](const FCosmPlanetPreview& P)
+			{
+				double Low = TNumericLimits<double>::Max();
+				double High = TNumericLimits<double>::Lowest();
+				for (const FVector& V : P.Vertices)
+				{
+					const double R = V.Size();
+					Low = FMath::Min(Low, R);
+					High = FMath::Max(High, R);
+				}
+				return High - Low;
+			};
+			FCosmPlanetPreview Exag;
+			Exag.Pass = ECosmLabPass::Fine;
+			Exag.Sun = Frame.Sun;
+			Exag.ReliefExaggeration = 8.0;
+			Exag.Prepare(Doc.Source.Get(), Doc.Draft, &Frame);
+			Exag.Generate();
+			TestTrue(TEXT("Orbit relief exaggeration rebuilds the mesh"),
+				Exag.Vertices.Num() > 0 && Exag.Vertices != Frame.Vertices);
+			TestTrue(TEXT("Orbit relief exaggeration scales the mesh height spread"),
+				VerticalSpread(Exag) > VerticalSpread(Frame) * 4.0);
+		}
 		FCosmPlanetPreview Quick;
 		Quick.Pass = ECosmLabPass::Quick;
 		Quick.Prepare(Doc.Source.Get(), Doc.Draft);

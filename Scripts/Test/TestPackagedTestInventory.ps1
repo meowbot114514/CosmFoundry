@@ -3,6 +3,7 @@
 param()
 
 $ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'StartTestMonitors.ps1')
 Set-StrictMode -Version 2.0
 . (Join-Path $PSScriptRoot 'PackagedTestInventory.ps1')
 $source = Join-Path $PSScriptRoot '../../Source/CosmFoundry/Private/Tests'

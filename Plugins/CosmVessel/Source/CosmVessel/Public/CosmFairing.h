@@ -29,6 +29,27 @@ namespace CosmFairing
 	/** True when a ring still carries the implicit pre-designer default shroud. */
 	COSMVESSEL_API bool IsLegacyShroudActive(const UPartDefinition* Part, const FCosmFairingConfig& Config);
 
+	// ---- custom vertical profile (VAB mouse/profile editor) ----------------
+	/** True when the config carries a loftable vertical profile (>= 2 rings). */
+	COSMVESSEL_API bool HasCustomProfile(const FCosmFairingConfig& Config);
+
+	/**
+	 * Start a vertical profile on an empty config: first node at the ring top
+	 * (HeightM = ring height, RadiusM = ring radius). No-op if already started.
+	 */
+	COSMVESSEL_API void StartProfile(FCosmFairingConfig& Config, double RingHeightM, double BaseRadiusM);
+
+	/**
+	 * Sort by height and clamp every ring: HeightM in [RingHeightM + 0.02, +200],
+	 * RadiusM in [0, 4 * BaseRadiusM]. A closed profile ends at RadiusM = 0.
+	 */
+	COSMVESSEL_API void NormalizeProfile(FCosmFairingConfig& Config, double RingHeightM, double BaseRadiusM);
+
+	/** Height of the highest ring above the ring bottom (m); 0 when empty. */
+	COSMVESSEL_API double ProfileTopHeightM(const FCosmFairingConfig& Config);
+	/** Solid-of-revolution volume enclosed by the profile rings above the ring bottom (m^3). */
+	COSMVESSEL_API double ProfileVolumeM3(const FCosmFairingConfig& Config);
+
 	/** Configuration for a freshly placed VAB part; sections inherit a parent fairing's petals. */
 	COSMVESSEL_API FCosmFairingConfig DefaultConfigForPart(
 		const UPartDefinition& Part, const FCosmFairingConfig* ParentConfig = nullptr);
@@ -62,6 +83,8 @@ namespace CosmFairing
 		/** Vessel-local unit direction from the stack axis toward the petal midpoint. */
 		FVector RadialRel = FVector::ForwardVector;
 		double MassKg = 0.0;
+		/** Non-empty for a custom vertical-profile petal (loft mesh source). */
+		TArray<FCosmFairingProfileRing> Profile;
 	};
 
 	/**

@@ -1,0 +1,1447 @@
+{
+ "pod_mk1": {
+  "tri_sil_axial": 2.2688,
+  "tri_sil_sideX": 1.9814,
+  "tri_sil_sideY": 2.01224,
+  "hull_volume": 2.20481,
+  "hull_centroid": [
+   0.00264,
+   4e-05,
+   -0.1787
+  ],
+  "hull_inertia_per_kg": [
+   0.66417,
+   0.66786,
+   0.55439
+  ],
+  "single_proxy_volume": 3.85866
+ },
+ "pod_mk2": {
+  "tri_sil_axial": 4.89861,
+  "tri_sil_sideX": 4.24244,
+  "tri_sil_sideY": 4.29582,
+  "hull_volume": 7.3749,
+  "hull_centroid": [
+   0.00207,
+   0.00023,
+   -0.21106
+  ],
+  "hull_inertia_per_kg": [
+   5.02647,
+   5.04146,
+   3.93508
+  ],
+  "single_proxy_volume": 12.76272
+ },
+ "probe_octo": {
+  "tri_sil_axial": 0.40644,
+  "tri_sil_sideX": 0.2251,
+  "tri_sil_sideY": 0.22562,
+  "hull_volume": 0.13673,
+  "hull_centroid": [
+   0.0,
+   0.0,
+   -0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.00562,
+   0.00562,
+   0.00864
+  ],
+  "single_proxy_volume": 0.1715
+ },
+ "lander_can": {
+  "tri_sil_axial": 4.90668,
+  "tri_sil_sideX": 4.57572,
+  "tri_sil_sideY": 4.60771,
+  "hull_volume": 9.09432,
+  "hull_centroid": [
+   0.0,
+   -1e-05,
+   -0.13901
+  ],
+  "hull_inertia_per_kg": [
+   6.21847,
+   6.21891,
+   6.47971
+  ],
+  "single_proxy_volume": 10.79922
+ },
+ "tank_s_short": {
+  "tri_sil_axial": 1.22666,
+  "tri_sil_sideX": 2.13403,
+  "tri_sil_sideY": 2.13606,
+  "hull_volume": 2.20052,
+  "hull_centroid": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.80574,
+   0.80574,
+   0.42839
+  ],
+  "single_proxy_volume": 2.20893
+ },
+ "tank_s_long": {
+  "tri_sil_axial": 1.22668,
+  "tri_sil_sideX": 4.27276,
+  "tri_sil_sideY": 4.27439,
+  "hull_volume": 4.40591,
+  "hull_centroid": [
+   -0.0,
+   -0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   5.17716,
+   5.17716,
+   0.85844
+  ],
+  "single_proxy_volume": 4.41786
+ },
+ "tank_m": {
+  "tri_sil_axial": 4.85621,
+  "tri_sil_sideX": 14.22565,
+  "tri_sil_sideY": 14.19767,
+  "hull_volume": 29.11901,
+  "hull_centroid": [
+   -0.00013,
+   6e-05,
+   -0.00011
+  ],
+  "hull_inertia_per_kg": [
+   98.42767,
+   98.42347,
+   22.49363
+  ],
+  "single_proxy_volume": 29.45243
+ },
+ "tank_l": {
+  "tri_sil_axial": 11.03993,
+  "tri_sil_sideX": 32.20137,
+  "tri_sil_sideY": 32.21094,
+  "hull_volume": 99.11456,
+  "hull_centroid": [
+   0.0,
+   -0.0,
+   -0.0
+  ],
+  "hull_inertia_per_kg": [
+   754.20064,
+   754.20066,
+   173.77649
+  ],
+  "single_proxy_volume": 99.40196
+ },
+ "tank_jumbo": {
+  "tri_sil_axial": 11.03996,
+  "tri_sil_sideX": 53.80061,
+  "tri_sil_sideY": 53.80619,
+  "hull_volume": 165.27651,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   3239.1318,
+   3239.13182,
+   289.89046
+  ],
+  "single_proxy_volume": 165.66993
+ },
+ "tank_mono": {
+  "tri_sil_axial": 1.22666,
+  "tri_sil_sideX": 1.83217,
+  "tri_sil_sideY": 1.82756,
+  "hull_volume": 2.20052,
+  "hull_centroid": [
+   0.0,
+   -0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.80574,
+   0.80574,
+   0.42839
+  ],
+  "single_proxy_volume": 2.20893
+ },
+ "engine_spark": {
+  "tri_sil_axial": 0.27528,
+  "tri_sil_sideX": 0.23116,
+  "tri_sil_sideY": 0.28783,
+  "hull_volume": 0.16983,
+  "hull_centroid": [
+   -0.0029,
+   0.00093,
+   0.04104
+  ],
+  "hull_inertia_per_kg": [
+   0.01169,
+   0.01179,
+   0.00593
+  ],
+  "single_proxy_volume": 0.22184
+ },
+ "engine_terrier": {
+  "tri_sil_axial": 1.10437,
+  "tri_sil_sideX": 1.10448,
+  "tri_sil_sideY": 1.18223,
+  "hull_volume": 1.30875,
+  "hull_centroid": [
+   0.0,
+   0.0,
+   -0.09083
+  ],
+  "hull_inertia_per_kg": [
+   0.35898,
+   0.35898,
+   0.17698
+  ],
+  "single_proxy_volume": 1.32116
+ },
+ "engine_reliant": {
+  "tri_sil_axial": 1.29247,
+  "tri_sil_sideX": 1.567,
+  "tri_sil_sideY": 1.93392,
+  "hull_volume": 2.50836,
+  "hull_centroid": [
+   0.00295,
+   0.00094,
+   0.07379
+  ],
+  "hull_inertia_per_kg": [
+   1.31042,
+   1.31404,
+   0.4409
+  ],
+  "single_proxy_volume": 2.99423
+ },
+ "engine_kestrel": {
+  "tri_sil_axial": 1.72552,
+  "tri_sil_sideX": 2.31051,
+  "tri_sil_sideY": 2.41588,
+  "hull_volume": 3.32425,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   -0.14753
+  ],
+  "hull_inertia_per_kg": [
+   2.16565,
+   2.16565,
+   0.70263
+  ],
+  "single_proxy_volume": 3.3545
+ },
+ "engine_forge": {
+  "tri_sil_axial": 4.43379,
+  "tri_sil_sideX": 3.50099,
+  "tri_sil_sideY": 3.63078,
+  "hull_volume": 11.63379,
+  "hull_centroid": [
+   0.0,
+   -0.0,
+   0.17676
+  ],
+  "hull_inertia_per_kg": [
+   13.10559,
+   13.10559,
+   6.97923
+  ],
+  "single_proxy_volume": 15.50755
+ },
+ "engine_mainsail": {
+  "tri_sil_axial": 3.91682,
+  "tri_sil_sideX": 3.54478,
+  "tri_sil_sideY": 5.3868,
+  "hull_volume": 13.04813,
+  "hull_centroid": [
+   -0.0,
+   -0.00171,
+   -0.04439
+  ],
+  "hull_inertia_per_kg": [
+   15.00809,
+   16.10395,
+   8.09076
+  ],
+  "single_proxy_volume": 12.0096
+ },
+ "srb_hammer": {
+  "tri_sil_axial": 1.19188,
+  "tri_sil_sideX": 5.4836,
+  "tri_sil_sideY": 5.56905,
+  "hull_volume": 5.64837,
+  "hull_centroid": [
+   -0.0,
+   -0.00012,
+   0.12137
+  ],
+  "hull_inertia_per_kg": [
+   11.26285,
+   11.26354,
+   1.04126
+  ],
+  "single_proxy_volume": 6.13592
+ },
+ "srb_kickback": {
+  "tri_sil_axial": 4.76753,
+  "tri_sil_sideX": 17.41309,
+  "tri_sil_sideY": 17.6167,
+  "hull_volume": 36.0763,
+  "hull_centroid": [
+   0.0,
+   -0.00024,
+   0.19847
+  ],
+  "hull_inertia_per_kg": [
+   189.07559,
+   189.09267,
+   26.48352
+  ],
+  "single_proxy_volume": 39.26991
+ },
+ "engine_aether": {
+  "tri_sil_axial": 4.77984,
+  "tri_sil_sideX": 4.86241,
+  "tri_sil_sideY": 5.70832,
+  "hull_volume": 15.66129,
+  "hull_centroid": [
+   0.0,
+   -0.0,
+   0.02149
+  ],
+  "hull_inertia_per_kg": [
+   20.82004,
+   20.82004,
+   11.48697
+  ],
+  "single_proxy_volume": 16.36869
+ },
+ "nose_cone": {
+  "tri_sil_axial": 1.22664,
+  "tri_sil_sideX": 2.4295,
+  "tri_sil_sideY": 2.43125,
+  "hull_volume": 1.81361,
+  "hull_centroid": [
+   0.00132,
+   -0.00146,
+   -0.55461
+  ],
+  "hull_inertia_per_kg": [
+   0.91768,
+   0.91791,
+   0.24637
+  ],
+  "single_proxy_volume": 1.71369
+ },
+ "nose_cone_l": {
+  "tri_sil_axial": 4.85555,
+  "tri_sil_sideX": 6.56621,
+  "tri_sil_sideY": 6.57234,
+  "hull_volume": 9.88939,
+  "hull_centroid": [
+   0.00033,
+   0.00017,
+   -0.74818
+  ],
+  "hull_inertia_per_kg": [
+   10.39299,
+   10.40724,
+   5.53321
+  ],
+  "single_proxy_volume": 9.01757
+ },
+ "adapter": {
+  "tri_sil_axial": 4.02848,
+  "tri_sil_sideX": 2.24718,
+  "tri_sil_sideY": 2.24714,
+  "hull_volume": 3.45889,
+  "hull_centroid": [
+   -0.0,
+   -0.0,
+   -0.12808
+  ],
+  "hull_inertia_per_kg": [
+   1.27203,
+   1.27203,
+   1.80518
+  ],
+  "single_proxy_volume": 3.41408
+ },
+ "decoupler_s": {
+  "tri_sil_axial": 0.49996,
+  "tri_sil_sideX": 0.59929,
+  "tri_sil_sideY": 0.59124,
+  "hull_volume": 0.60616,
+  "hull_centroid": [
+   -0.0,
+   -5e-05,
+   -0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.0711,
+   0.07108,
+   0.11696
+  ],
+  "single_proxy_volume": 0.61359
+ },
+ "decoupler_m": {
+  "tri_sil_axial": 1.83874,
+  "tri_sil_sideX": 1.04577,
+  "tri_sil_sideY": 1.04323,
+  "hull_volume": 2.17411,
+  "hull_centroid": [
+   0.0,
+   -0.00024,
+   -0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.87284,
+   0.87219,
+   1.67218
+  ],
+  "single_proxy_volume": 2.20893
+ },
+ "fin_basic": {
+  "tri_sil_axial": 0.18471,
+  "tri_sil_sideX": 2.70061,
+  "tri_sil_sideY": 0.33207,
+  "hull_volume": 0.30729,
+  "hull_centroid": [
+   -0.0,
+   -0.3988,
+   -0.04184
+  ],
+  "hull_inertia_per_kg": [
+   0.17888,
+   0.09499,
+   0.08473
+  ],
+  "single_proxy_volume": 0.30729
+ },
+ "fin_avionics": {
+  "tri_sil_axial": 0.26726,
+  "tri_sil_sideX": 3.23613,
+  "tri_sil_sideY": 0.39824,
+  "hull_volume": 0.41813,
+  "hull_centroid": [
+   0.0,
+   -0.50073,
+   0.12094
+  ],
+  "hull_inertia_per_kg": [
+   0.3653,
+   0.17846,
+   0.18828
+  ],
+  "single_proxy_volume": 0.41813
+ },
+ "winglet": {
+  "tri_sil_axial": 0.10055,
+  "tri_sil_sideX": 1.60105,
+  "tri_sil_sideY": 0.16962,
+  "hull_volume": 0.12936,
+  "hull_centroid": [
+   0.0,
+   -0.24834,
+   -0.00901
+  ],
+  "hull_inertia_per_kg": [
+   0.03945,
+   0.01877,
+   0.02086
+  ],
+  "single_proxy_volume": 0.12936
+ },
+ "strut": {
+  "tri_sil_axial": 0.00783,
+  "tri_sil_sideX": 0.06063,
+  "tri_sil_sideY": 0.05899,
+  "hull_volume": 0.00782,
+  "hull_centroid": [
+   -0.0,
+   -0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.00066,
+   0.00066,
+   1e-05
+  ],
+  "single_proxy_volume": 0.00785
+ },
+ "parachute": {
+  "tri_sil_axial": 1.21443,
+  "tri_sil_sideX": 1.01775,
+  "tri_sil_sideY": 1.03332,
+  "hull_volume": 0.89399,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   -0.09408
+  ],
+  "hull_inertia_per_kg": [
+   0.13078,
+   0.13078,
+   0.14215
+  ],
+  "single_proxy_volume": 0.78878
+ },
+ "parachute_drogue": {
+  "tri_sil_axial": 0.49743,
+  "tri_sil_sideX": 0.47907,
+  "tri_sil_sideY": 0.47494,
+  "hull_volume": 0.2551,
+  "hull_centroid": [
+   0.0,
+   1e-05,
+   -0.10922
+  ],
+  "hull_inertia_per_kg": [
+   0.01754,
+   0.01754,
+   0.01598
+  ],
+  "single_proxy_volume": 0.20255
+ },
+ "parachute_mk25": {
+  "tri_sil_axial": 1.98971,
+  "tri_sil_sideX": 1.60194,
+  "tri_sil_sideY": 1.61209,
+  "hull_volume": 1.84556,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   -0.0927
+  ],
+  "hull_inertia_per_kg": [
+   0.43111,
+   0.43127,
+   0.48858
+  ],
+  "single_proxy_volume": 1.65841
+ },
+ "battery_s": {
+  "tri_sil_axial": 0.23735,
+  "tri_sil_sideX": 0.14193,
+  "tri_sil_sideY": 0.14946,
+  "hull_volume": 0.0746,
+  "hull_centroid": [
+   -0.00022,
+   -0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.0021,
+   0.0021,
+   0.00309
+  ],
+  "single_proxy_volume": 0.075
+ },
+ "solar_s": {
+  "tri_sil_axial": 0.25048,
+  "tri_sil_sideX": 0.03286,
+  "tri_sil_sideY": 0.03886,
+  "hull_volume": 0.01981,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   0.00924
+  ],
+  "hull_inertia_per_kg": [
+   0.00037,
+   0.0004,
+   0.00075
+  ],
+  "single_proxy_volume": 0.025
+ },
+ "rcs_tank": {
+  "tri_sil_axial": 1.22666,
+  "tri_sil_sideX": 1.85873,
+  "tri_sil_sideY": 1.85656,
+  "hull_volume": 2.20052,
+  "hull_centroid": [
+   0.0,
+   0.0,
+   -0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.80574,
+   0.80574,
+   0.42839
+  ],
+  "single_proxy_volume": 2.20893
+ },
+ "rcs_thruster": {
+  "tri_sil_axial": 0.04051,
+  "tri_sil_sideX": 0.03659,
+  "tri_sil_sideY": 0.03135,
+  "hull_volume": 0.01014,
+  "hull_centroid": [
+   -0.02786,
+   0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   7e-05,
+   7e-05,
+   0.0001
+  ],
+  "single_proxy_volume": 0.018
+ },
+ "landing_leg": {
+  "tri_sil_axial": 0.06907,
+  "tri_sil_sideX": 0.18463,
+  "tri_sil_sideY": 0.09319,
+  "hull_volume": 0.04998,
+  "hull_centroid": [
+   -0.02881,
+   0.0,
+   -0.07129
+  ],
+  "hull_inertia_per_kg": [
+   0.00543,
+   0.00535,
+   0.0005
+  ],
+  "single_proxy_volume": 0.08482
+ },
+ "ladder": {
+  "tri_sil_axial": 0.01616,
+  "tri_sil_sideX": 0.08818,
+  "tri_sil_sideY": 0.05355,
+  "hull_volume": 0.03525,
+  "hull_centroid": [
+   -0.00366,
+   -0.0,
+   0.00911
+  ],
+  "hull_inertia_per_kg": [
+   0.0027,
+   0.00269,
+   0.00022
+  ],
+  "single_proxy_volume": 0.04
+ },
+ "antenna": {
+  "tri_sil_axial": 0.03138,
+  "tri_sil_sideX": 0.05416,
+  "tri_sil_sideY": 0.05629,
+  "hull_volume": 0.01109,
+  "hull_centroid": [
+   -0.00103,
+   0.0,
+   -0.17326
+  ],
+  "hull_inertia_per_kg": [
+   0.00033,
+   0.00033,
+   4e-05
+  ],
+  "single_proxy_volume": 0.00898
+ },
+ "antenna_omni": {
+  "tri_sil_axial": 0.05892,
+  "tri_sil_sideX": 0.1084,
+  "tri_sil_sideY": 0.10584,
+  "hull_volume": 0.03873,
+  "hull_centroid": [
+   -0.00243,
+   -9e-05,
+   -0.08155
+  ],
+  "hull_inertia_per_kg": [
+   0.00232,
+   0.00233,
+   0.00031
+  ],
+  "single_proxy_volume": 0.05625
+ },
+ "antenna_dish": {
+  "tri_sil_axial": 1.1313,
+  "tri_sil_sideX": 0.31387,
+  "tri_sil_sideY": 0.31357,
+  "hull_volume": 0.32292,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   0.01017
+  ],
+  "hull_inertia_per_kg": [
+   0.0247,
+   0.0247,
+   0.04059
+  ],
+  "single_proxy_volume": 0.37699
+ },
+ "antenna_relay": {
+  "tri_sil_axial": 0.78505,
+  "tri_sil_sideX": 0.96351,
+  "tri_sil_sideY": 0.92836,
+  "hull_volume": 0.97017,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   -0.04457
+  ],
+  "hull_inertia_per_kg": [
+   0.20361,
+   0.20361,
+   0.11005
+  ],
+  "single_proxy_volume": 1.09956
+ },
+ "antenna_optical": {
+  "tri_sil_axial": 3.14021,
+  "tri_sil_sideX": 1.26474,
+  "tri_sil_sideY": 1.37403,
+  "hull_volume": 1.97011,
+  "hull_centroid": [
+   0.0,
+   0.0,
+   -0.04585
+  ],
+  "hull_inertia_per_kg": [
+   0.47387,
+   0.53043,
+   0.8096
+  ],
+  "single_proxy_volume": 2.51327
+ },
+ "docking_s": {
+  "tri_sil_axial": 0.50316,
+  "tri_sil_sideX": 0.21062,
+  "tri_sil_sideY": 0.21018,
+  "hull_volume": 0.1283,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   -0.00815
+  ],
+  "hull_inertia_per_kg": [
+   0.00533,
+   0.00533,
+   0.00893
+  ],
+  "single_proxy_volume": 0.1508
+ },
+ "docking_m": {
+  "tri_sil_axial": 2.01263,
+  "tri_sil_sideX": 0.55787,
+  "tri_sil_sideY": 0.58271,
+  "hull_volume": 0.69342,
+  "hull_centroid": [
+   0.0,
+   -0.0,
+   -0.00974
+  ],
+  "hull_inertia_per_kg": [
+   0.10595,
+   0.10595,
+   0.19531
+  ],
+  "single_proxy_volume": 0.80425
+ },
+ "thermo": {
+  "tri_sil_axial": 0.02451,
+  "tri_sil_sideX": 0.01843,
+  "tri_sil_sideY": 0.01828,
+  "hull_volume": 0.00341,
+  "hull_centroid": [
+   -0.00703,
+   0.00715,
+   -0.0
+  ],
+  "hull_inertia_per_kg": [
+   1e-05,
+   1e-05,
+   2e-05
+  ],
+  "single_proxy_volume": 0.004
+ },
+ "goo": {
+  "tri_sil_axial": 0.26882,
+  "tri_sil_sideX": 0.28265,
+  "tri_sil_sideY": 0.2689,
+  "hull_volume": 0.10988,
+  "hull_centroid": [
+   -0.02218,
+   -0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.00366,
+   0.00406,
+   0.00406
+  ],
+  "single_proxy_volume": 0.1131
+ },
+ "materials": {
+  "tri_sil_axial": 0.95971,
+  "tri_sil_sideX": 0.80109,
+  "tri_sil_sideY": 0.74875,
+  "hull_volume": 0.78856,
+  "hull_centroid": [
+   -0.00398,
+   -0.0,
+   -0.00019
+  ],
+  "hull_inertia_per_kg": [
+   0.10613,
+   0.10613,
+   0.13002
+  ],
+  "single_proxy_volume": 0.8
+ },
+ "probe_mini": {
+  "tri_sil_axial": 0.37964,
+  "tri_sil_sideX": 0.19892,
+  "tri_sil_sideY": 0.20052,
+  "hull_volume": 0.12518,
+  "hull_centroid": [
+   -0.0,
+   -0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.00492,
+   0.00492,
+   0.00754
+  ],
+  "single_proxy_volume": 0.13672
+ },
+ "pod_mk3": {
+  "tri_sil_axial": 11.03991,
+  "tri_sil_sideX": 3.69674,
+  "tri_sil_sideY": 3.74227,
+  "hull_volume": 8.768,
+  "hull_centroid": [
+   -0.0,
+   -2e-05,
+   -0.19336
+  ],
+  "hull_inertia_per_kg": [
+   6.34052,
+   6.45303,
+   10.58404
+  ],
+  "single_proxy_volume": 16.56699
+ },
+ "tank_tiny": {
+  "tri_sil_axial": 0.30667,
+  "tri_sil_sideX": 0.71071,
+  "tri_sil_sideY": 0.71723,
+  "hull_volume": 0.36694,
+  "hull_centroid": [
+   0.0,
+   0.0,
+   -0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.05282,
+   0.05282,
+   0.01787
+  ],
+  "single_proxy_volume": 0.36816
+ },
+ "tank_m_short": {
+  "tri_sil_axial": 4.90667,
+  "tri_sil_sideX": 7.14508,
+  "tri_sil_sideY": 7.18811,
+  "hull_volume": 14.66456,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   16.65024,
+   16.65024,
+   11.41603
+  ],
+  "single_proxy_volume": 14.72622
+ },
+ "tank_m_long": {
+  "tri_sil_axial": 4.90671,
+  "tri_sil_sideX": 21.43621,
+  "tri_sil_sideY": 21.44124,
+  "hull_volume": 44.06968,
+  "hull_centroid": [
+   -0.0,
+   -0.0,
+   -0.0
+  ],
+  "hull_inertia_per_kg": [
+   314.1357,
+   314.1357,
+   34.35189
+  ],
+  "single_proxy_volume": 44.17865
+ },
+ "tank_l_short": {
+  "tri_sil_axial": 11.03991,
+  "tri_sil_sideX": 16.1284,
+  "tri_sil_sideY": 16.12198,
+  "hull_volume": 49.49346,
+  "hull_centroid": [
+   0.0,
+   -0.0,
+   -0.0
+  ],
+  "hull_inertia_per_kg": [
+   126.44158,
+   126.44159,
+   86.69204
+  ],
+  "single_proxy_volume": 49.70098
+ },
+ "engine_mite": {
+  "tri_sil_axial": 0.29874,
+  "tri_sil_sideX": 0.16665,
+  "tri_sil_sideY": 0.21553,
+  "hull_volume": 0.12791,
+  "hull_centroid": [
+   0.00499,
+   0.0016,
+   0.0414
+  ],
+  "hull_inertia_per_kg": [
+   0.00586,
+   0.00599,
+   0.0046
+  ],
+  "single_proxy_volume": 0.18051
+ },
+ "engine_vac_m": {
+  "tri_sil_axial": 4.79321,
+  "tri_sil_sideX": 4.59548,
+  "tri_sil_sideY": 4.87159,
+  "hull_volume": 11.56485,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   -0.12003
+  ],
+  "hull_inertia_per_kg": [
+   12.15376,
+   12.15376,
+   7.23186
+  ],
+  "single_proxy_volume": 11.67383
+ },
+ "engine_heavy": {
+  "tri_sil_axial": 10.88587,
+  "tri_sil_sideX": 9.14345,
+  "tri_sil_sideY": 10.46745,
+  "hull_volume": 39.5539,
+  "hull_centroid": [
+   -0.0,
+   -0.00027,
+   0.06856
+  ],
+  "hull_inertia_per_kg": [
+   81.48987,
+   81.47315,
+   63.10024
+  ],
+  "single_proxy_volume": 41.65233
+ },
+ "engine_vac_xl": {
+  "tri_sil_axial": 10.78468,
+  "tri_sil_sideX": 8.34298,
+  "tri_sil_sideY": 8.90727,
+  "hull_volume": 31.22076,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   -0.14399
+  ],
+  "hull_inertia_per_kg": [
+   55.15059,
+   55.15059,
+   43.9208
+  ],
+  "single_proxy_volume": 31.52025
+ },
+ "nose_cone_s": {
+  "tri_sil_axial": 0.30666,
+  "tri_sil_sideX": 0.63504,
+  "tri_sil_sideY": 0.63326,
+  "hull_volume": 0.23352,
+  "hull_centroid": [
+   0.00065,
+   -0.00076,
+   -0.30183
+  ],
+  "hull_inertia_per_kg": [
+   0.03288,
+   0.03288,
+   0.00775
+  ],
+  "single_proxy_volume": 0.21289
+ },
+ "nose_cone_xl": {
+  "tri_sil_axial": 11.0398,
+  "tri_sil_sideX": 14.98137,
+  "tri_sil_sideY": 15.0466,
+  "hull_volume": 34.47934,
+  "hull_centroid": [
+   -0.00024,
+   -0.00296,
+   -1.07676
+  ],
+  "hull_inertia_per_kg": [
+   82.38933,
+   82.7583,
+   43.83624
+  ],
+  "single_proxy_volume": 30.84639
+ },
+ "adapter_s": {
+  "tri_sil_axial": 1.0784,
+  "tri_sil_sideX": 1.30683,
+  "tri_sil_sideY": 1.31342,
+  "hull_volume": 1.01724,
+  "hull_centroid": [
+   0.0,
+   -0.0,
+   -0.14882
+  ],
+  "hull_inertia_per_kg": [
+   0.21392,
+   0.2151,
+   0.1337
+  ],
+  "single_proxy_volume": 0.99577
+ },
+ "adapter_l": {
+  "tri_sil_axial": 6.86497,
+  "tri_sil_sideX": 5.00119,
+  "tri_sil_sideY": 5.00119,
+  "hull_volume": 12.47515,
+  "hull_centroid": [
+   0.0,
+   0.0,
+   -0.10506
+  ],
+  "hull_inertia_per_kg": [
+   10.69789,
+   10.68531,
+   16.28378
+  ],
+  "single_proxy_volume": 12.35572
+ },
+ "decoupler_tiny": {
+  "tri_sil_axial": 0.12407,
+  "tri_sil_sideX": 0.23925,
+  "tri_sil_sideY": 0.23585,
+  "hull_volume": 0.12123,
+  "hull_centroid": [
+   0.0,
+   -3e-05,
+   -0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.00454,
+   0.00454,
+   0.00585
+  ],
+  "single_proxy_volume": 0.12272
+ },
+ "decoupler_xl": {
+  "tri_sil_axial": 4.56219,
+  "tri_sil_sideX": 3.65418,
+  "tri_sil_sideY": 3.58541,
+  "hull_volume": 10.91186,
+  "hull_centroid": [
+   -0.0,
+   0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   10.38648,
+   10.38039,
+   18.95049
+  ],
+  "single_proxy_volume": 11.04466
+ },
+ "radial_decoupler": {
+  "tri_sil_axial": 0.12314,
+  "tri_sil_sideX": 0.48118,
+  "tri_sil_sideY": 0.26328,
+  "hull_volume": 0.16571,
+  "hull_centroid": [
+   -0.01184,
+   0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.01941,
+   0.01968,
+   0.00407
+  ],
+  "single_proxy_volume": 0.1508
+ },
+ "fin_large": {
+  "tri_sil_axial": 0.42238,
+  "tri_sil_sideX": 8.5489,
+  "tri_sil_sideY": 0.90813,
+  "hull_volume": 1.44039,
+  "hull_centroid": [
+   0.0,
+   -0.50287,
+   -0.18485
+  ],
+  "hull_inertia_per_kg": [
+   2.14795,
+   1.23292,
+   0.92426
+  ],
+  "single_proxy_volume": 1.44039
+ },
+ "docking_l": {
+  "tri_sil_axial": 4.91368,
+  "tri_sil_sideX": 1.13065,
+  "tri_sil_sideY": 1.13683,
+  "hull_volume": 2.16191,
+  "hull_centroid": [
+   -0.0,
+   -0.0,
+   -0.00858
+  ],
+  "hull_inertia_per_kg": [
+   0.79554,
+   0.79554,
+   1.5092
+  ],
+  "single_proxy_volume": 2.45437
+ },
+ "rcs_thruster_l": {
+  "tri_sil_axial": 0.08129,
+  "tri_sil_sideX": 0.10235,
+  "tri_sil_sideY": 0.08921,
+  "hull_volume": 0.03711,
+  "hull_centroid": [
+   -0.03456,
+   -0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.00064,
+   0.00066,
+   0.00066
+  ],
+  "single_proxy_volume": 0.064
+ },
+ "heat_shield_s": {
+  "tri_sil_axial": 1.21771,
+  "tri_sil_sideX": 0.41083,
+  "tri_sil_sideY": 0.41063,
+  "hull_volume": 0.35741,
+  "hull_centroid": [
+   0.0,
+   -3e-05,
+   0.03553
+  ],
+  "hull_inertia_per_kg": [
+   0.0326,
+   0.0326,
+   0.05861
+  ],
+  "single_proxy_volume": 0.49087
+ },
+ "heat_shield_m": {
+  "tri_sil_axial": 4.87078,
+  "tri_sil_sideX": 1.03156,
+  "tri_sil_sideY": 1.03374,
+  "hull_volume": 1.79201,
+  "hull_centroid": [
+   -1e-05,
+   -5e-05,
+   0.04402
+  ],
+  "hull_inertia_per_kg": [
+   0.61411,
+   0.61402,
+   1.1763
+  ],
+  "single_proxy_volume": 2.45437
+ },
+ "heat_shield_xl": {
+  "tri_sil_axial": 10.95819,
+  "tri_sil_sideX": 1.86177,
+  "tri_sil_sideY": 1.86085,
+  "hull_volume": 4.84208,
+  "hull_centroid": [
+   -0.0,
+   -3e-05,
+   0.05292
+  ],
+  "hull_inertia_per_kg": [
+   3.67959,
+   3.67931,
+   7.15717
+  ],
+  "single_proxy_volume": 6.6268
+ },
+ "parachute_s": {
+  "tri_sil_axial": 0.30361,
+  "tri_sil_sideX": 0.32443,
+  "tri_sil_sideY": 0.32433,
+  "hull_volume": 0.1474,
+  "hull_centroid": [
+   0.0,
+   0.0,
+   -0.03667
+  ],
+  "hull_inertia_per_kg": [
+   0.00693,
+   0.00693,
+   0.00607
+  ],
+  "single_proxy_volume": 0.18408
+ },
+ "parachute_l": {
+  "tri_sil_axial": 4.8577,
+  "tri_sil_sideX": 3.55089,
+  "tri_sil_sideY": 3.56642,
+  "hull_volume": 6.5403,
+  "hull_centroid": [
+   0.0,
+   -1e-05,
+   -0.08075
+  ],
+  "hull_inertia_per_kg": [
+   3.46639,
+   3.4663,
+   4.4175
+  ],
+  "single_proxy_volume": 7.85398
+ },
+ "parachute_xl": {
+  "tri_sil_axial": 10.92961,
+  "tri_sil_sideX": 6.79237,
+  "tri_sil_sideY": 6.79012,
+  "hull_volume": 19.10638,
+  "hull_centroid": [
+   0.0,
+   0.0,
+   -0.07577
+  ],
+  "hull_inertia_per_kg": [
+   20.77523,
+   20.77523,
+   29.71774
+  ],
+  "single_proxy_volume": 22.08932
+ },
+ "landing_leg_m": {
+  "tri_sil_axial": 0.12339,
+  "tri_sil_sideX": 0.45187,
+  "tri_sil_sideY": 0.22395,
+  "hull_volume": 0.14822,
+  "hull_centroid": [
+   -0.03863,
+   -0.0,
+   -0.1178
+  ],
+  "hull_inertia_per_kg": [
+   0.04393,
+   0.0435,
+   0.00263
+  ],
+  "single_proxy_volume": 0.25133
+ },
+ "landing_leg_xl": {
+  "tri_sil_axial": 0.22202,
+  "tri_sil_sideX": 0.84304,
+  "tri_sil_sideY": 0.33282,
+  "hull_volume": 0.36892,
+  "hull_centroid": [
+   -0.04486,
+   -0.0,
+   -0.23387
+  ],
+  "hull_inertia_per_kg": [
+   0.21285,
+   0.21067,
+   0.01153
+  ],
+  "single_proxy_volume": 0.54978
+ },
+ "battery_l": {
+  "tri_sil_axial": 0.60862,
+  "tri_sil_sideX": 0.37895,
+  "tri_sil_sideY": 0.39818,
+  "hull_volume": 0.31828,
+  "hull_centroid": [
+   -0.00035,
+   -0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.0235,
+   0.02341,
+   0.03374
+  ],
+  "single_proxy_volume": 0.32
+ },
+ "solar_l": {
+  "tri_sil_axial": 1.44278,
+  "tri_sil_sideX": 0.07659,
+  "tri_sil_sideY": 0.09647,
+  "hull_volume": 0.11585,
+  "hull_centroid": [
+   -0.0,
+   -0.0,
+   0.00861
+  ],
+  "hull_inertia_per_kg": [
+   0.0121,
+   0.01338,
+   0.02534
+  ],
+  "single_proxy_volume": 0.144
+ },
+ "battery_xl": {
+  "tri_sil_axial": 3.7622,
+  "tri_sil_sideX": 1.51632,
+  "tri_sil_sideY": 1.59441,
+  "hull_volume": 3.18409,
+  "hull_centroid": [
+   -0.00086,
+   -0.0,
+   -0.0
+  ],
+  "hull_inertia_per_kg": [
+   1.22702,
+   1.22109,
+   2.11067
+  ],
+  "single_proxy_volume": 3.2
+ },
+ "solar_xl": {
+  "tri_sil_axial": 5.7712,
+  "tri_sil_sideX": 0.18351,
+  "tri_sil_sideY": 0.21177,
+  "hull_volume": 0.54318,
+  "hull_centroid": [
+   0.0,
+   0.0,
+   0.01167
+  ],
+  "hull_inertia_per_kg": [
+   0.22899,
+   0.24945,
+   0.47751
+  ],
+  "single_proxy_volume": 0.6912
+ },
+ "cfp-000002": {
+  "tri_sil_axial": 4.16172,
+  "tri_sil_sideX": 0.81247,
+  "tri_sil_sideY": 0.81495,
+  "hull_volume": 1.44125,
+  "hull_centroid": [
+   -0.00222,
+   -0.00035,
+   -0.04983
+  ],
+  "hull_inertia_per_kg": [
+   0.44476,
+   0.44254,
+   0.84775
+  ],
+  "single_proxy_volume": 2.20893
+ },
+ "cfp-000004": {
+  "tri_sil_axial": 4.57643,
+  "tri_sil_sideX": 2.80181,
+  "tri_sil_sideY": 2.82452,
+  "hull_volume": 5.81246,
+  "hull_centroid": [
+   2e-05,
+   0.00019,
+   -2e-05
+  ],
+  "hull_inertia_per_kg": [
+   2.93342,
+   2.934,
+   4.48255
+  ],
+  "single_proxy_volume": 5.89049
+ },
+ "cfp-000005": {
+  "tri_sil_axial": 2.31805,
+  "tri_sil_sideX": 1.49698,
+  "tri_sil_sideY": 1.92208,
+  "hull_volume": 3.51922,
+  "hull_centroid": [
+   -0.00027,
+   0.00057,
+   0.04105
+  ],
+  "hull_inertia_per_kg": [
+   1.35373,
+   1.3527,
+   2.24626
+  ],
+  "single_proxy_volume": 4.41786
+ },
+ "cfp-000006": {
+  "tri_sil_axial": 0.22829,
+  "tri_sil_sideX": 0.5123,
+  "tri_sil_sideY": 0.27382,
+  "hull_volume": 0.35531,
+  "hull_centroid": [
+   0.0378,
+   -0.01654,
+   0.00544
+  ],
+  "hull_inertia_per_kg": [
+   0.09118,
+   0.03407,
+   0.06111
+  ],
+  "single_proxy_volume": 0.35531
+ },
+ "cfp-000048": {
+  "tri_sil_axial": 0.55648,
+  "tri_sil_sideX": 0.73095,
+  "tri_sil_sideY": 0.78385,
+  "hull_volume": 1.23308,
+  "hull_centroid": [
+   -0.23273,
+   0.00141,
+   -0.36018
+  ],
+  "hull_inertia_per_kg": [
+   0.69603,
+   0.8417,
+   0.18893
+  ],
+  "single_proxy_volume": 2.2899
+ },
+ "cfp-000049": {
+  "tri_sil_axial": 0.07523,
+  "tri_sil_sideX": 0.11809,
+  "tri_sil_sideY": 0.08,
+  "hull_volume": 0.03977,
+  "hull_centroid": [
+   0.00887,
+   0.0,
+   0.0
+  ],
+  "hull_inertia_per_kg": [
+   0.00084,
+   0.0007,
+   0.00071
+  ],
+  "single_proxy_volume": 0.07866
+ }
+}

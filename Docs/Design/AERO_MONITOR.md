@@ -121,7 +121,7 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 
 - 每 125 ms 轮询目录，按修改时间选择最新的非空气动会话 `*.csv`（忽略 `*.parts.csv`）；跟随最新时如果游戏退出并开始新会话（新文件），自动切换并从头读取，同时切换对应的 `.parts.csv` 几何。
 - 以 `FileShare.ReadWrite | FileShare.Delete` 打开文件，按字节偏移增量读取；只解析完整行（以 `\n` 结尾），半行保留在缓冲区等待下一次写入，不阻塞游戏端追加/刷新（0.5 s 或 8 KB）。
-- **新 85 列 CSV**：前 35 列按原契约严格解析；35–84 列按固定位置解析，列表列（`stage_fuels_kg`、`part_ids` 等）用 `|` 分隔，`part_forces_n`/`part_points_m` 的每个元素为 `x:y:z` 三元组。列数不足或数值无法解析的行计入 `skipped`，不中断读取；缺失/非数值的可选列不伪造。**旧 35 列 CSV** 仍可回放，扩展字段保持零/空，不产生热/结构告警、不旋转姿态、不使用逐件热图/载荷表，遥测联动仍需匹配 GUID+时间。
+- **88 列 CSV** 保留旧 85 列位置。前 35 列按原契约解析，索引 35–84 的列表用 `|` 分隔，部件力和位置各用 `x:y:z` 三元组。索引 85–87 新增 `raw_force_n`、`raw_torque_nm`、`applied_scale`。限幅时标签显示实际施加比例，快照 JSON 的 `latest` 给出三个新字段。旧 35 和 85 列记录缺少这些值时不补造数据。详见[气动一致性方案](AERO_CONSISTENCY_PLAN.md)。
 - `Cd/Cl/Cm`、参考面积/直径、CP 直接取 CSV 列（与 Aero Lab 同口径）；`limited` 为当步 12 g 限幅标记。逐件力为 `ApplyAeroLoads` 中 `SolveParts(..., &AeroForcesLocalN, &AeroPointsLocalM)` 经 12 g 限幅后的缓存（真空时为 0），作用点在箭体系局部坐标。
 - 文件被截断/替换时自动重读；`.parts.csv` 仅在其长度或修改时间变化时重读。
 
@@ -167,7 +167,7 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 
 | 文件 | 作用 |
 | --- | --- |
-| `Tools/AeroMonitor/AeroMonitor.cs` | 程序入口、参数、CSV 发现/尾读/解析（85/35 列）、几何旁文件解析、遥测样本/事件联动、姿态积分、告警、状态机、输入与快照导出 |
+| `Tools/AeroMonitor/AeroMonitor.cs` | 程序入口、参数、CSV 发现/尾读/解析（88/85/35 列）、几何旁文件解析、遥测样本/事件联动、姿态积分、告警、状态机、输入与快照导出 |
 | `Tools/AeroMonitor/AeroDashboard.cs` | 顶栏/告警、视图页签、指标卡、遥测曲线、右栏、PARTS 逐件表/系统面板、时间轴/事件 |
 | `Tools/AeroMonitor/AeroFlow.cs` | 2D/3D 气流视图：几何模型、热图/载荷着色与隔热盾发光、3D 姿态与投影、流线/激波/尾焰/真实力矢量/逐件箭头、3D 轨道相机 |
 | `Tools/AeroMonitor/Start.cmd` | 编译并启动（`--build` 只编译） |
@@ -184,3 +184,19 @@ Aero Monitor 是类似 [FlightMonitor](../Performance/FLIGHT_MONITOR.md) 的**�
 - 遥测联动只做最近邻时间匹配（`|Δt| ≤ 0.30 s`），不插值；遥测文件按 GUID 文本快筛 + 至多 8 个匹配分段，极长会话轮转超过 8 段时只保留前 8 个匹配文件；无匹配时遥测字段显示 `no match`。
 - 同一时刻只显示一个会话；会话切换会清空当前窗口内历史，不回写游戏或记录文件。
 - 窗口按 100% 像素绘制，不随系统 DPI 缩放；最小外部窗口 1140×820 时自动压缩右栏与图例，PARTS 系统面板底部内容在最小高度下可能裁剪（默认 1360×900 完整显示）。
+
+## F-35A 部件几何与第 89 列（2026-12-30）
+
+- 主 CSV 第 89 列 ircraft_components：
+ame:fx:fy:fz:px:py:pz:cl，以 | 分隔；仅在分布式机体气动（如 F-35A）有载荷时写入。力为机体系 N，作用点为机体系 m。
+- parts.csv 追加三列 parent_name,component_kind,component_index；35a 部件行之后追加 17 行部件几何（lags=32，父名 35a，component_kind: 0 机身、1 进气道、2 LERX、3 机翼、4 平尾、5 垂尾、6 喷口）。旧的 19 列 parts.csv 仍兼容。
+- AeroMonitor 读取部件行后隐藏父级粗盒，按真实布局绘制 2D/3D 机体；部件温度/载荷颜色通过 parent_name 映射到父部件遥测状态；LOAD HEAT 视图为每个部件画载荷箭头并标注最大三个部件。
+
+
+## 2026-12-31 更新：内存、飞机摆正与分凸包受力
+
+- **内存**：CSV 与遥测文件改为 64 KiB 流式读取，只保留未完成行缓冲；遥测按第三列 `vessel_guid` 原地过滤当前飞行器并限制为 12000 样本 / 2000 事件；重复的 `part_ids`、`part_limits_k`、部件名按值复用。12000 行回放裁剪后 `rows=8181`、Working Set 56.1 MB；真实 37 MB F-35A 日志回放 Working Set 66.7 MB。
+- **F-35A 摆正**：`.parts.csv` 含组件行时判定 `IsAircraft`，显示系采用 `D(x,y,z)=(z,-y,x)`，把 +X 上 / +Z 机头的部件摆成水平且机头朝 +X；2D 侧视同样使用 +X 向上并修正阻力/升力箭头符号。
+- **分凸包/分部件受力**：FLOW 新增 **COMP LOADS** 颜色模式（`--color comp` 或 FLOW 下按 `C`）。2D/3D 在每个气动分部件（F-35A 共 17 个，覆盖 15 个碰撞凸包对应区域）的气动中心绘制真实力箭头、按自身载荷着色，3D 右下角列出前 8 名载荷；snapshot JSON 新增 `aircraft_components` 数组。游戏控制台 `cosm.Vessel.DrawAero 2` 同步绘制逐部件箭头与标签。
+- **F-35A 矢量喷口**：`GimbalRangeDeg=20`、`GimbalRateDegPerSec=60`，推力作用于喷口枢轴 `NozzlePivotM=(0,0,-6.95)`（相对湿质心臂长约 6.215 m）；飞机操纵轴映射为 X=偏航/Y=俯仰/Z=滚转，地面 45–70 m/s 门限内不矢量偏转，整机网格不随喷口旋转。
+- 详细验证见 [AERO_MONITOR_AND_F35A_VECTORING_2026-12-31](../Verification/AERO_MONITOR_AND_F35A_VECTORING_2026-12-31.md)。

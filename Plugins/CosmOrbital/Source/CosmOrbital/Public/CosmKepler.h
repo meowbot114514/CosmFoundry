@@ -27,6 +27,16 @@ namespace CosmKepler
 	COSMORBITAL_API bool NextDirectionTime(const FOrbitalElements& E, double ParentGM, const FVector& Direction,
 		double EarliestSec, double& OutUniverseSec);
 
+	/**
+	 * Seconds from FromTimeSec to the next inbound crossing of TargetRadiusM on
+	 * an elliptic or hyperbolic conic (parent-relative metres). Returns false
+	 * when the trajectory never reaches that radius on an inbound leg (periapsis
+	 * above the target, or a hyperbolic outbound leg). OutTimeSec is 0 when the
+	 * state at FromTimeSec is already at or below TargetRadiusM.
+	 */
+	COSMORBITAL_API bool TimeToInboundRadius(const FOrbitalElements& E, double ParentGM,
+		double FromTimeSec, double TargetRadiusM, double& OutTimeSec);
+
 	/** Sample a closed ellipse in parent-relative meters, uniformly in eccentric anomaly.
 	 *  The last point repeats periapsis. At least three segments are required. */
 	COSMORBITAL_API bool SampleEllipseOutline(

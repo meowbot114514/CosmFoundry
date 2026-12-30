@@ -4,6 +4,49 @@
 #include "CosmVesselTypes.h"
 #include "Misc/AutomationTest.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAeroFrameTest, "CosmFoundry.Part.Aero.FrameAndLimits",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmAeroFrameTest::RunTest(const FString&)
+{
+	// Reconstruct the root velocity as SyncManualStateFromChaos does, then
+	// remove surface motion at the root. COM must see the same air in both modes.
+	const FVector Com(0, 0, 20), Spin(0, 0.001, 0), Omega(0, 1, 0);
+	const FVector ComVelocity(100, 0, 0), RootAir(10, 0, 0);
+	FCosmAeroFlow Flow;
+	Flow.SetRootFlow(ComVelocity - FVector::CrossProduct(Omega, Com) - RootAir, Omega - Spin, Com);
+	TestTrue(TEXT("COM velocity includes the offset and air spin exactly once"),
+		Flow.VelocityMps.Equals(ComVelocity - RootAir - FVector::CrossProduct(Spin, Com), 1.e-9));
+	TestTrue(TEXT("Root velocity survives conversion"), Flow.VelocityAtMps(FVector::ZeroVector).Equals(FVector(70,0,0), 1.e-9));
+
+	// Opposite motions at the same mount: one from rotation, one from
+	// translation. Different COM Mach numbers must not affect local drag.
+	Flow.DensityKgM3 = 1.0;
+	Flow.SoundSpeedMps = 100.0;
+	Flow.SetRootFlow(FVector(0,0,65), FVector(0,-1,0), FVector::ZeroVector);
+	TArray<FCosmAeroPart> Parts;
+	auto& P = Parts.AddDefaulted_GetRef();
+	P.AxialAreaM2 = 1.0;
+	P.RelPosM = FVector(50,0,0);
+	const auto Rotating = CosmVesselAero::SolveParts(Parts, Flow);
+	auto Straight = Flow;
+	Straight.SetRootFlow(FVector(0,0,115), FVector::ZeroVector, FVector::ZeroVector);
+	const auto Linear = CosmVesselAero::SolveParts(Parts, Straight);
+	TestEqual(TEXT("Local Mach 1.15 uses the same drag in rotation"), Rotating.DragN, Linear.DragN, 1.e-7);
+	TestEqual(TEXT("Telemetry retains COM Mach"), Rotating.Mach, 0.65, 1.e-9);
+	Flow.MaxForceN = Rotating.DragN * 0.25;
+	TArray<FVector> Loads;
+	const auto Capped = CosmVesselAero::SolveParts(Parts, Flow, &Loads);
+	TestTrue(TEXT("Raw force and moment survive the cap"), Capped.bLimited
+		&& Capped.RawForceLocalN.Equals(Rotating.DragForceLocalN, 1.e-7)
+		&& Capped.RawTorqueLocalNm.Equals(Rotating.TorqueLocalNm, 1.e-7));
+	TestEqual(TEXT("Capped scale"), Capped.AppliedScale, 0.25, 1.e-9);
+	TestTrue(TEXT("The applied ledger is proportional to the physical loads"), Loads.Num() == 1
+		&& Loads[0].Equals(Capped.RawForceLocalN * Capped.AppliedScale, 1.e-7)
+		&& Capped.TorqueLocalNm.Equals(Capped.RawTorqueLocalNm * Capped.AppliedScale, 1.e-7));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAeroLoadsTest, "CosmFoundry.Part.Aero.Loads",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

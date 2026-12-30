@@ -9,6 +9,8 @@
 #include "CosmVabHangar.h"
 #include "CosmVabPawn.h"
 #include "CosmVabSubsystem.h"
+#include "CosmVabScreen.h"
+#include "CosmVabCatalogView.h"
 #include "CosmVesselActor.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -206,6 +208,41 @@ bool FCosmVabTransformPanelTest::RunTest(const FString& Parameters)
 		ECosmVabTransformField::LocationX, 60000.0));
 	TestTrue(TEXT("Rejected edits do not mutate transform"),
 		Vab->Parts[FinA].Transform.GetLocation().Equals(BeforeInvalid.GetLocation(), 1.0e-6));
+
+	// An X handle must not round Y/Z or detach the branch before release.
+	Vab->bInVab = true;
+	Vab->Parts[FinA].Transform.SetLocation(FVector(143, 11, 183));
+	const auto BeforeDrag = Vab->Parts[FinA].Transform;
+	const int32 History = Vab->UndoStack.Num();
+	auto BeginX = [&]()
+	{
+		Vab->GizmoSubtree = {FinA, FinAChild};
+		Vab->GizmoStartTransforms = {Vab->Parts[FinA].Transform, Vab->Parts[FinAChild].Transform};
+		Vab->GizmoMode = ECosmVabGizmoMode::AxisX;
+		Vab->GizmoAxisLocal = FVector::ForwardVector;
+		Vab->GizmoStartCenter = BeforeDrag.GetLocation();
+		Vab->bGizmoDragging = Vab->bGizmoDetached = true;
+		Vab->bDragTransformCurrent = false;
+		Vab->bDragSnapActive = true;
+		Vab->Interaction = ECosmVabInteraction::GizmoDrag;
+	};
+	BeginX();
+	Vab->ApplyGizmoTranslation(31.0);
+	CheckLoc(TEXT("Grid rounds only the active axis"), FinA, FVector(170,11,183));
+	TestTrue(TEXT("Cancel restores the moving subtree"), Vab->CancelActiveEdit());
+	TestTrue(TEXT("Cancelled move leaves history and attachment intact"),
+		Vab->UndoStack.Num() == History && Vab->Parts[FinA].Parent == Root
+		&& Vab->Parts[FinA].Transform.Equals(BeforeDrag));
+	BeginX();
+	Vab->bDragSnapActive = false;
+	Vab->ApplyGizmoTranslation(31.0);
+	CheckLoc(TEXT("Bypass keeps fractional grid position"), FinA, FVector(174,11,183));
+	Vab->EndGizmoDrag();
+	TestEqual(TEXT("One committed drag adds one undo"), Vab->UndoStack.Num(), History+1);
+	Vab->Undo();
+	TestTrue(TEXT("Undo restores branch and pose"), Vab->Parts[FinA].Parent == Root
+		&& Vab->Parts[FinA].Transform.Equals(BeforeDrag));
+	Vab->bInVab = false;
 	return true;
 }
 
@@ -407,6 +444,26 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 				return true;
 			}
 			TestTrue(TEXT("VAB entry samples the launch construct"), Vab->GetAeroPreview().bHasPressure);
+			const auto Screen = StaticCastSharedPtr<SCosmVabScreen>(Vab->ScreenWidget);
+			if (!TestTrue(TEXT("Rendered VAB owns a catalog scene"), Screen && Screen->CatalogView)) { return true; }
+			int32 PreviewCount = 0;
+			for (const auto& Entry : Vab->GetCatalog())
+			{
+				const auto* Brush = Entry ? Screen->CatalogView->Image(Entry->PartId) : nullptr;
+				if (Brush && Brush->GetResourceObject()) { ++PreviewCount; }
+			}
+			AddInfo(FString::Printf(TEXT("VAB catalog meshes %d/%d"), PreviewCount, Vab->GetCatalog().Num()));
+			TestEqual(TEXT("Every available part has a mesh preview"), PreviewCount, Vab->GetCatalog().Num());
+			const FName PreviewId(TEXT("tank_s_long"));
+			auto& View = *Screen->CatalogView;
+			const auto* StaticImage = View.Image(PreviewId);
+			View.Hover(PreviewId, true);
+			View.Tick(FPlatformTime::Seconds() + 0.4);
+			const auto* RotatingImage = View.Image(PreviewId);
+			TestTrue(TEXT("Hover activates the isolated rotating part"), StaticImage && RotatingImage
+				&& StaticImage->GetResourceObject() != RotatingImage->GetResourceObject());
+			View.Hover(PreviewId, false);
+			TestTrue(TEXT("Leaving returns to the atlas"), View.Image(PreviewId) == StaticImage);
 			const auto& Events = Vab->GetReleaseEvents();
 			if (!TestTrue(TEXT("Stock craft has two release slots"), Events.Num() >= 2))
 			{
@@ -457,6 +514,14 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 			}
 			// Miss the mesh and place through the same screen-space fallback as a catalog drop.
 			const FVector2D Drop = Top + (Top - Center).GetSafeNormal() * 45.0;
+			FCosmVabDropTarget Target;
+			Vab->ToggleSnap();
+			TestTrue(TEXT("A disabled snap leaves even the exact socket free"),
+				Vab->ComputeDropTarget(TEXT("tank_s_long"), Top, Target) && Target.bValid && !Target.bAttach);
+			Vab->ToggleSnap();
+			TestTrue(TEXT("Fallback marker is the actual world socket"),
+				Vab->ComputeDropTarget(TEXT("tank_s_long"), Drop, Target) && Target.bAttach
+				&& Target.ContactPoint.Equals(Root.TransformPosition(CosmVabGraph::GetNodeLocal(Vab->Parts[0], true)), 0.1));
 			int32 Width, Height;
 			PC->GetViewportSize(Width, Height);
 			if (!TestTrue(FString::Printf(TEXT("Drop point %s is in the %dx%d build area (tank top %s)"),
@@ -484,6 +549,9 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("World-space contact lands on the tank's local +X side"), First.X > 0
 				&& FMath::IsNearlyEqual(First.Y, TankCenter.Y, 0.01));
 			TestTrue(TEXT("Fins sit on opposite sides"), FVector(-First.X, First.Y, First.Z).Equals(Mirror, 0.01));
+			TestTrue(TEXT("An occupied radial slot accepts its own branch only"),
+				Vab->RadialSlotTaken(1, FVector::ForwardVector)
+				&& !Vab->RadialSlotTaken(1, FVector::ForwardVector, 2));
 			for (int32 I = 2; I < 4; ++I)
 			{
 				const FTransform& Fin = Vab->Parts[I].Transform;
@@ -586,7 +654,7 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 			IFileManager::Get().MakeDirectory(*FPaths::GetPath(ShotPath), true);
 			IFileManager::Get().Delete(*ShotPath, false, true, true);
 			bShotStarted = true;
-			ShotWait = 6;
+			ShotWait = 26;
 			return false;
 		}
 		if (!bShotRequested)
@@ -596,7 +664,7 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 				--ShotWait;
 				return false;
 			}
-			FScreenshotRequest::RequestScreenshot(ShotPath, false, false);
+			FScreenshotRequest::RequestScreenshot(ShotPath, true, false);
 			bShotRequested = true;
 			ShotWait = 5;
 			return false;

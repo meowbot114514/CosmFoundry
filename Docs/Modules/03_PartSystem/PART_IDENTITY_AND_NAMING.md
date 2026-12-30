@@ -292,3 +292,4 @@ reserved X5/X6: {'X5': 14, 'X6': 14}
 | 2026-12-25 | 新增预留 ID `cfp-000048`（`MB-X0-REC-LEG-ATL1-A`，ATL-1 可调斜向伸缩着陆腿，X0/REC）；注册表 124 条 = 82 active + 42 reserved |
 | 2026-12-25 | 新增预留 ID `cfp-000049`（`MB-X0-RCS-RCSBLOCK-QUAD4-A`，四喷口 RCS 喷口组，X0/RCS）；注册表 125 条 = 82 active + 43 reserved |
 | 2026-12-25 | 接入 CF25R 建模：`cfp-000002`/`000004`/`000005`/`000006`/`000048`/`000049` 转为 active 并进入目录/`/Game/CF25`；注册表 125 条 = 82 active legacy + 6 active opaque + 37 reserved；校验脚本支持 active opaque 目录件 |
+| 2026-12-29 | 新增单件飞行器 `f35a`（`MB-X0-AER-F35A-A-A`，X0/AER，legacy 方案、`legacy_category = Command`，active）；目录 95 件，注册表 132 条 = 83 active legacy + 12 active opaque + 37 reserved；`validate_part_identity_registry.py` PASS。该 ID 为既有用户资产名（`Art/CF25R/f35a`），未另分配 opaque 编号 |

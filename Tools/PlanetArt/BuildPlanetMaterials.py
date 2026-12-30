@@ -48,39 +48,91 @@ def connect_constant(value, prop, x, y):
     return node
 
 
-def build_terrain():
-    global mat_global
-    mat = ensure_material('M_Cosm_Terrain_Blend')
-    mat_global = mat
-    code = Path(__file__).with_name('PlanetTerrainPbr.hlsl').read_text(encoding='utf-8')
-    custom = LIB.create_material_expression(
-        mat, ue.MaterialExpressionCustom, -420, 0)
-    custom.set_editor_property('description', 'PlanetTerrainPbr')
-    custom.set_editor_property('code', code)
-    custom.set_editor_property('output_type', ue.CustomMaterialOutputType.CMOT_FLOAT4)
-    inputs = []
-    for key in ('Tint', 'Planar', 'HeightMask', 'Relief'):
+def expression(code, inputs, output, y):
+    expr = LIB.create_material_expression(mat_global, ue.MaterialExpressionCustom, -420, y)
+    expr.set_editor_property('code', code)
+    expr.set_editor_property('output_type', output)
+    slots = []
+    for name in inputs:
         slot = ue.CustomInput()
-        slot.set_editor_property('input_name', key)
-        inputs.append(slot)
-    custom.set_editor_property('inputs', inputs)
+        slot.set_editor_property('input_name', name)
+        slots.append(slot)
+    expr.set_editor_property('inputs', slots)
+    for name, source in inputs.items():
+        connect(source, '', expr, name)
+    return expr
 
-    tint = LIB.create_material_expression(
-        mat, ue.MaterialExpressionVertexColor, -900, -150)
-    connect(tint, '', custom, 'Tint')
-    for index, key in enumerate(('Planar', 'HeightMask', 'Relief')):
-        uv = LIB.create_material_expression(
-            mat, ue.MaterialExpressionTextureCoordinate, -900, index * 150)
-        uv.set_editor_property('coordinate_index', index + 1)
-        connect(uv, '', custom, key)
 
-    assert LIB.connect_material_property(custom, '', ue.MaterialProperty.MP_BASE_COLOR)
-    connect_constant(0.55, ue.MaterialProperty.MP_ROUGHNESS, -150, 140)
-    connect_constant(0.0, ue.MaterialProperty.MP_METALLIC, -150, 300)
-    connect_constant(0.38, ue.MaterialProperty.MP_SPECULAR, -150, 380)
+def shader(name):
+    return Path(__file__).with_name(name + '.hlsl').read_text(encoding='utf-8')
+
+
+def build_surface(cloud):
+    global mat_global
+    mat = ensure_material('M_Cosm_Clouds' if cloud else 'M_Cosm_Terrain_Blend')
+    mat_global = mat
+    inputs = {}
+    for index, key in enumerate(('BodyXY', 'Planar', 'HeightMask', 'Relief')):
+        if cloud and index in (1, 2):
+            continue
+        uv = LIB.create_material_expression(mat, ue.MaterialExpressionTextureCoordinate, -900, index * 150)
+        uv.set_editor_property('coordinate_index', index)
+        inputs[key] = uv
+    for index, key in enumerate(('Weather', 'Phase', 'Wave')):
+        param = LIB.create_material_expression(mat, ue.MaterialExpressionScalarParameter, -900, 640+index*160)
+        param.set_editor_property('parameter_name', key)
+        inputs[key] = param
+    prop = ue.MaterialProperty
+    sun = LIB.create_material_expression(mat, ue.MaterialExpressionVectorParameter, -900, 1210)
+    sun.set_editor_property('parameter_name', 'Sun')
+    inputs['Sun'] = sun
+    code = shader('PlanetWeather')
+    if cloud:
+        mat.set_editor_property('two_sided', True)
+        mat.set_editor_property('blend_mode', ue.BlendMode.BLEND_TRANSLUCENT)
+        mat.set_editor_property('translucency_lighting_mode', ue.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+        custom = expression(code + 'return float4(.78,.815,.86,cover*.86);', inputs,
+                            ue.CustomMaterialOutputType.CMOT_FLOAT4, 0)
+        light = expression("""
+float3 dir = normalize(float3(BodyXY, Relief.x));
+float mu = dot(dir,Sun.rgb);
+float3 dusk = lerp(float3(1,.42,.20),float3(.95,.98,1),smoothstep(.0,.33,mu));
+return dusk * smoothstep(-.055,.125,mu)*(.26+1.55*saturate(mu));
+""", inputs, ue.CustomMaterialOutputType.CMOT_FLOAT3, 490)
+        assert LIB.connect_material_property(light, '', prop.MP_EMISSIVE_COLOR)
+        connect_mask(custom, 'a', prop.MP_OPACITY, -130, 180)
+        connect_constant(.97, prop.MP_ROUGHNESS, -130, 340)
+    else:
+        code = '#define COSM_GROUND 1\n' + code + '\n#undef COSM_GROUND\n'
+        inputs['Tint'] = LIB.create_material_expression(mat, ue.MaterialExpressionVertexColor, -900, -150)
+        custom = expression(code + shader('PlanetTerrainPbr'), inputs, ue.CustomMaterialOutputType.CMOT_FLOAT4, 0)
+        connect_mask(custom, 'a', prop.MP_ROUGHNESS, -130, 180)
+        mat.set_editor_property('tangent_space_normal', False)
+        normal = expression(shader('PlanetWaves'), inputs, ue.CustomMaterialOutputType.CMOT_FLOAT3, 480)
+        assert LIB.connect_material_property(normal, '', prop.MP_NORMAL)
+    connect_mask(custom, 'rgb', prop.MP_BASE_COLOR, -130, 0)
     LIB.recompile_material(mat)
     assert ASSETS.save_loaded_asset(mat, False)
-    ue.log('PLANET MATERIAL SAVED: M_Cosm_Terrain_Blend')
+    ue.log('PLANET MATERIAL SAVED: ' + mat.get_name())
+
+
+def build_foliage():
+    global mat_global
+    mat = ensure_material('M_Cosm_Foliage')
+    mat_global = mat
+    tint = LIB.create_material_expression(mat, ue.MaterialExpressionVertexColor, -500, 0)
+    assert LIB.connect_material_property(tint, '', ue.MaterialProperty.MP_BASE_COLOR)
+    sunlit = LIB.create_material_expression(mat, ue.MaterialExpressionScalarParameter, -520, 230)
+    sunlit.set_editor_property('parameter_name', 'Sunlit')
+    fill = expression('return Tint.rgb * saturate(Sunlit) * .52;', {
+        'Tint': tint,
+        'Sunlit': sunlit
+    }, ue.CustomMaterialOutputType.CMOT_FLOAT3, 180)
+    assert LIB.connect_material_property(fill, '', ue.MaterialProperty.MP_EMISSIVE_COLOR)
+    connect_constant(.84, ue.MaterialProperty.MP_ROUGHNESS, -130, 380)
+    LIB.recompile_material(mat)
+    assert ASSETS.save_loaded_asset(mat, False)
+    ue.log('PLANET MATERIAL SAVED: ' + mat.get_name())
 
 
 def build_ocean():
@@ -117,6 +169,8 @@ def build_vertexcolor():
 
 
 mat_global = None
-build_terrain()
+build_foliage()
+build_surface(True)
+build_surface(False)
 build_ocean()
 build_vertexcolor()

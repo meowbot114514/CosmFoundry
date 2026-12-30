@@ -9,6 +9,58 @@
 
 using namespace CosmGameplayTest;
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAeroIntegrationTest, "CosmFoundry.Flight.AeroIntegration", GameplayFlags)
+bool FCosmAeroIntegrationTest::RunTest(const FString&)
+{
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("testing free spin and the load path on a two-pod stack"), [this](ACosmPlayerController& PC)
+	{
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, *PC.GetWorld(), Home)) { return true; }
+		AVessel* Ship = PC.GetWorld()->SpawnActor<AVessel>();
+		if (!TestNotNull(TEXT("Aero test vessel"), Ship)) { return true; }
+		ON_SCOPE_EXIT { Ship->Destroy(); };
+		auto* Craft = NewObject<UVesselDefinition>(Ship);
+		for (int32 I = 0; I < 2; ++I)
+		{
+			auto& M = Craft->Parts.AddDefaulted_GetRef();
+			M.Part = CosmPartCatalog::CreatePart(Craft, TEXT("pod_mk1"));
+			M.Links.InstanceId = FGuid::NewGuid();
+			if (I == 1) { M.Links.ParentId = Craft->Parts[0].Links.InstanceId; }
+			M.RelTransform.SetLocation(FVector(0, 0, 170.0 * I));
+		}
+		Ship->ApplyCraftDefinition(Craft);
+		Ship->SetSasMode(int32(ECosmVesselSasMode::Off));
+		Ship->CutThrottle();
+		Ship->SetBodyAngularVelocityRadPerSec(FVector::ZeroVector);
+		Ship->SetActorRotation(FQuat::Identity);
+		const FVector Position(0, 0, Home.SurfaceRadiusM + 4000.0);
+		Ship->SetBodyRelativeState(Home.Handle, Position, FVector(0, 0, 800));
+		Ship->ManualBodyState.AngularVelocityLocalRadPerSec = FVector(0, 0, 0.5);
+		const double Dt = 1.0 / 120.0;
+		Ship->IntegrateManualFlight(Dt);
+		const auto& Aero = Ship->LastAero;
+		TestTrue(TEXT("The integration cap actually engaged"), Aero.bLimited && Aero.AppliedScale < 0.9);
+		TestEqual(TEXT("Axial flow cannot brake a coaxial spin without a torque"),
+			Ship->GetAngularVelocityLocalRad().Z, 0.5, 1.e-7);
+		const auto& Applied = Ship->GetLastAeroForcesLocalN();
+		TArray<CosmStructure::FCosmSectionLoad> Loads;
+		if (!TestTrue(TEXT("One weld and two aero ledger rows"), Ship->ComputeLedgerSectionLoads(Loads)
+			&& Loads.Num() == 1 && Applied.Num() == 2 && Aero.AppliedScale > 0.0)) { return true; }
+		// Equal masses. Gravity cancels and the joint carries half the difference
+		// of physical forces, independent of which pod is the primary child.
+		const double ExpectedN = 0.5 * (Applied[1] - Applied[0]).Size() / Aero.AppliedScale;
+		TestTrue(TEXT("One pod shields the other"), ExpectedN > 1.e4);
+		TestEqual(TEXT("Section load recovers raw force and matching inertia"),
+			Loads[0].ForceMagnitudeN, ExpectedN, 1.e-4 * ExpectedN);
+		AddInfo(FString::Printf(TEXT("Aero integration raw=%.2f N scale=%.6f joint=%.2f N expected=%.2f N"),
+			Aero.RawForceLocalN.Size(), Aero.AppliedScale, Loads[0].ForceMagnitudeN, ExpectedN));
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmThermalEntryFlightTest, "CosmFoundry.Flight.ThermalEntry", GameplayFlags)
 bool FCosmThermalEntryFlightTest::RunTest(const FString& Parameters)
 {

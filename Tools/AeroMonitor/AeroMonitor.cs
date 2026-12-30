@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Management;
 using System.Text;
 using System.Windows.Forms;
 
@@ -16,6 +18,8 @@ namespace CosmFoundry
         public double TorqueX, TorqueY, TorqueZ, CpX, CpY, CpZ, Cd, Cl, Cm, RefArea, RefDiameter;
         public int Stage;
         public bool Limited;
+        public bool HasRawLoads;
+        public double RawForceN, RawTorqueNm, AppliedScale;
         public string Body = "", Vessel = "", Guid = "";
 
         // Extension 2: attitude, real force vectors, orbit/propellant/mass.
@@ -39,6 +43,10 @@ namespace CosmFoundry
         public double[] PartTempsK = new double[0], PartAblatedKg = new double[0], PartLimitsK = new double[0],
             PartCoreK = new double[0], PartMassKg = new double[0], PartFuelKg = new double[0];
         public V3[] PartForcesN = new V3[0], PartPointsM = new V3[0];
+        // Distributed airframe component loads (single-piece aircraft), vessel-local.
+        public string[] AircraftCompNames = new string[0];
+        public V3[] AircraftCompForcesN = new V3[0], AircraftCompPointsM = new V3[0];
+        public double[] AircraftCompCl = new double[0];
 
         public bool HasOmega, HasVectors, HasOrbit, HasThermal, HasStructure, HasParts;
 
@@ -85,7 +93,10 @@ namespace CosmFoundry
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         static readonly double[] WindowSteps = { 15, 30, 60, 120, 300, 600, 1200, 2400 };
 
-        readonly string folder;
+        string folder;
+        readonly bool explicitDir;
+        readonly bool explicitTelemetryDir;
+        DateTime nextDiscover = DateTime.MinValue;
         readonly string snapshotPath;
         readonly string argFile;
         readonly string cursorArg;
@@ -95,6 +106,15 @@ namespace CosmFoundry
         readonly DateTime startedUtc = DateTime.UtcNow;
         readonly Timer timer = new Timer { Interval = 125 };
 
+        // Live monitoring is bounded: long flights otherwise grow samples without
+        // limit and can exhaust memory alongside the game process. ~13 min at
+        // 10 Hz covers the dashboard's shorter windows; older rows are trimmed.
+        const int MaxSamples = 8000;
+        const int TrimBatch = 200;
+        const long LiveTailBytes = 2 * 1024 * 1024;
+        const int MaxLineBytes = 1024 * 1024;
+        const int MaxTelemetrySamples = 12000;
+        const int MaxTelemetryEvents = 2000;
         string sourcePath = "";
         bool followLatest = true;
         bool tail = true;
@@ -104,9 +124,18 @@ namespace CosmFoundry
         long offset = 0;
         bool headerSeen = false;
         int skipped = 0;
-        readonly List<byte> pendingBytes = new List<byte>();
+        // Only the bytes of an unfinished line are retained; file reads are
+        // streamed in 64 KiB chunks instead of materialising whole logs.
+        readonly MemoryStream pendingLine = new MemoryStream();
+        readonly byte[] readBuffer = new byte[64 * 1024];
         readonly List<AeroSample> samples = new List<AeroSample>();
         List<string> sessionFiles = new List<string>();
+        // Repeated per-row metadata (part ids, limits, vessel names) is interned
+        // by value so 8000 samples share one copy instead of thousands.
+        static string[] cachedPartIds = new string[0];
+        static double[] cachedPartLimits = new double[0];
+        static string[] cachedAircraftNames = new string[0];
+        static string cachedBody = "", cachedVessel = "", cachedGuid = "";
 
         int maxMachIdx = -1, maxQIdx = -1, maxLoadIdx = -1, maxAltIdx = -1, limitedCount = 0;
         double maxMachVal, maxQVal, maxLoadVal, maxAltVal;
@@ -123,6 +152,7 @@ namespace CosmFoundry
         readonly Dictionary<string, List<TelemetrySample>> telemetryByGuid = new Dictionary<string, List<TelemetrySample>>();
         readonly Dictionary<string, List<TelemetryEvent>> telemetryEventsByGuid = new Dictionary<string, List<TelemetryEvent>>();
         string telemetrySampleFile = "", telemetryEventFile = "";
+        string telemetryTargetGuid = "";
 
         readonly Dictionary<string, Rectangle> hits = new Dictionary<string, Rectangle>();
         Rectangle timelineRect;
@@ -130,18 +160,50 @@ namespace CosmFoundry
         Rectangle[] partSortRects = new Rectangle[3];
         int polarMode = 0;
         int viewMode = 1; // 0 = telemetry charts, 1 = flow 2D/3D, 2 = parts/thermal/structure
-        int colorMode = 0; // 0 = temperature heat map, 1 = per-part load heat map
+        int colorMode = 0; // 0 = temperature heat, 1 = part load heat, 2 = per-component / hull loads
         int partSort = 0; // 0 = load desc, 1 = temp desc, 2 = part order
         int partScroll = 0;
         string hoverKey = "";
         int hoverPolar = -1;
         bool draggingTimeline = false;
 
+        static void LogFatal(Exception ex, string source)
+        {
+            try
+            {
+                string logDir = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\Logs"));
+                Directory.CreateDirectory(logDir);
+                string path = Path.Combine(logDir, "AeroMonitor-crash.log");
+                using (Process p = Process.GetCurrentProcess())
+                {
+                    string text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", Inv) + " [" + source + "] pid="
+                        + p.Id + " ws_mb=" + (p.WorkingSet64 / (1024.0 * 1024.0)).ToString("0.0", Inv)
+                        + " managed_mb=" + (GC.GetTotalMemory(false) / (1024.0 * 1024.0)).ToString("0.0", Inv)
+                        + Environment.NewLine + ex + Environment.NewLine + Environment.NewLine;
+                    File.AppendAllText(path, text, Encoding.UTF8);
+                }
+            }
+            catch (Exception) { }
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += delegate(object sender, System.Threading.ThreadExceptionEventArgs e)
+            {
+                LogFatal(e.Exception, "UI thread");
+                MessageBox.Show("Aero Monitor encountered an error. Details were written to Saved\\Logs\\AeroMonitor-crash.log:\n\n"
+                    + e.Exception.Message, "Aero Monitor", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Environment.ExitCode = 3;
+                Application.Exit();
+            };
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+            {
+                LogFatal(e.ExceptionObject as Exception ?? new Exception("Unhandled exception"), "AppDomain");
+            };
             using (var app = new AeroMonitorWindow(args)) Application.Run(app);
             return Environment.ExitCode;
         }
@@ -154,8 +216,11 @@ namespace CosmFoundry
 
         AeroMonitorWindow(string[] args)
         {
-            folder = Path.GetFullPath(Arg(args, "--dir") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\AeroLab\Flight"));
+            string explicitFolder = Arg(args, "--dir");
+            explicitDir = explicitFolder != null;
+            folder = Path.GetFullPath(explicitFolder ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\AeroLab\Flight"));
             string telemetryArg = Arg(args, "--telemetry-dir");
+            explicitTelemetryDir = !string.IsNullOrEmpty(telemetryArg);
             if (!string.IsNullOrEmpty(telemetryArg))
             {
                 telemetryDir = Path.GetFullPath(telemetryArg);
@@ -196,6 +261,7 @@ namespace CosmFoundry
             {
                 string ca = colorArg.ToLowerInvariant();
                 if (ca == "load" || ca == "force") colorMode = 1;
+                else if (ca == "component" || ca == "components" || ca == "comp" || ca == "hull") colorMode = 2;
                 else colorMode = 0;
             }
             string sizeArg = Arg(args, "--size");
@@ -218,6 +284,16 @@ namespace CosmFoundry
             else
             {
                 Poll();
+            }
+            if (Array.IndexOf(args, "--test-live") >= 0)
+            {
+                string title = Text;
+                timer.Tick += delegate
+                {
+                    string mode = followLatest && !paused ? "FOLLOW" : "PAUSED";
+                    string caption = title + " [" + mode + "]";
+                    if (Text != caption) Text = caption;
+                };
             }
             timer.Tick += OnTick;
             timer.Start();
@@ -287,6 +363,57 @@ namespace CosmFoundry
             Close();
         }
 
+        static string ExtractProjectPath(string cmd)
+        {
+            int idx = cmd.IndexOf(".uproject", StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return null;
+            int end = idx + ".uproject".Length;
+            int start;
+            if (idx > 0 && cmd[idx - 1] == '"')
+            {
+                start = cmd.LastIndexOf('"', idx - 2) + 1;
+                if (start < 0) start = 0;
+            }
+            else
+            {
+                int sp = cmd.LastIndexOf(' ', idx);
+                start = sp < 0 ? 0 : sp + 1;
+            }
+            return cmd.Substring(start, end - start).Trim('"');
+        }
+
+        static string DiscoverGameFolder(string relativeLeaf, string pattern)
+        {
+            string bestFolder = null;
+            DateTime bestWrite = DateTime.MinValue;
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher(
+                    "SELECT CommandLine FROM Win32_Process WHERE Name='UnrealEditor.exe' OR Name='UnrealEditor-Cmd.exe'"))
+                foreach (ManagementObject proc in searcher.Get())
+                {
+                    string cmd = proc["CommandLine"] as string;
+                    if (string.IsNullOrEmpty(cmd) || cmd.IndexOf("-game", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    string proj = ExtractProjectPath(cmd);
+                    if (string.IsNullOrEmpty(proj)) continue;
+                    string dir = Path.GetDirectoryName(proj);
+                    if (string.IsNullOrEmpty(dir)) continue;
+                    string candidate = Path.Combine(dir, relativeLeaf);
+                    if (!Directory.Exists(candidate)) continue;
+                    DateTime newest = DateTime.MinValue;
+                    try
+                    {
+                        foreach (FileInfo fi in new DirectoryInfo(candidate).GetFiles(pattern))
+                            if (fi.LastWriteTimeUtc > newest) newest = fi.LastWriteTimeUtc;
+                    }
+                    catch (Exception) { }
+                    if (bestFolder == null || newest > bestWrite) { bestFolder = candidate; bestWrite = newest; }
+                }
+            }
+            catch (Exception) { }
+            return bestFolder;
+        }
+
         List<string> ScanFiles()
         {
             var list = new List<string>();
@@ -312,6 +439,27 @@ namespace CosmFoundry
 
         void Poll()
         {
+            if (followLatest && !explicitDir)
+            {
+                DateTime now = DateTime.UtcNow;
+                if (now >= nextDiscover)
+                {
+                    nextDiscover = now.AddSeconds(2);
+                    string discovered = DiscoverGameFolder(@"Saved\AeroLab\Flight", "flight-aero-*.csv");
+                    if (discovered != null && !string.Equals(discovered, folder, StringComparison.OrdinalIgnoreCase))
+                    {
+                        folder = discovered;
+                        if (!explicitTelemetryDir)
+                        {
+                            string nearFolder = Path.GetFullPath(Path.Combine(folder, @"..\..\Telemetry\Flights"));
+                            string nearExe = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\Telemetry\Flights"));
+                            telemetryDir = Directory.Exists(nearFolder) || !Directory.Exists(nearExe) ? nearFolder : nearExe;
+                        }
+                        sourcePath = "";
+                        ResetTelemetryLink();
+                    }
+                }
+            }
             List<string> files = ScanFiles();
             sessionFiles = files;
             if (followLatest)
@@ -341,6 +489,7 @@ namespace CosmFoundry
             telemetryEventsByGuid.Clear();
             telemetrySampleFile = "";
             telemetryEventFile = "";
+            telemetryTargetGuid = "";
         }
 
         void SwitchSource(string path, bool liveTail)
@@ -349,14 +498,38 @@ namespace CosmFoundry
             tail = liveTail;
             offset = 0;
             headerSeen = false;
-            pendingBytes.Clear();
+            pendingLine.SetLength(0);
             samples.Clear();
             skipped = 0;
             cursorIdx = 0;
             partScroll = 0;
             ResetStats();
             ResetTelemetryLink();
-            if (tail) ReadAppended(); else ReadWhole();
+            if (tail)
+            {
+                // Start near the tail of a long running flight log instead of
+                // reading tens of megabytes of old rows into memory up front.
+                try
+                {
+                    long len = new FileInfo(path).Length;
+                    if (len > LiveTailBytes)
+                    {
+                        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        {
+                            fs.Seek(len - LiveTailBytes, SeekOrigin.Begin);
+                            int b;
+                            while ((b = fs.ReadByte()) >= 0)
+                            {
+                                if (b == (byte)'\n') { offset = fs.Position; break; }
+                            }
+                            if (offset <= 0) offset = len - LiveTailBytes;
+                        }
+                    }
+                }
+                catch (Exception) { offset = 0; }
+                ReadAppended();
+            }
+            else ReadWhole();
             cursorIdx = samples.Count > 0 ? samples.Count - 1 : 0;
         }
 
@@ -374,25 +547,19 @@ namespace CosmFoundry
             {
                 using (var fs = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 {
-                    byte[] buf = new byte[64 * 1024];
                     int n;
-                    while ((n = fs.Read(buf, 0, buf.Length)) > 0)
+                    while ((n = fs.Read(readBuffer, 0, readBuffer.Length)) > 0)
                     {
-                        for (int i = 0; i < n; i++) pendingBytes.Add(buf[i]);
+                        offset += n;
+                        ProcessBuffer(readBuffer, n);
                     }
-                    offset = fs.Length;
+                    offset = fs.Position;
                 }
             }
             catch (IOException) { return; }
             catch (UnauthorizedAccessException) { return; }
-            ProcessPending();
             // A missing trailing newline on the last line of a replay file still counts.
-            if (pendingBytes.Count > 0)
-            {
-                byte[] rest = pendingBytes.ToArray();
-                pendingBytes.Clear();
-                HandleLine(Encoding.UTF8.GetString(rest).TrimEnd('\r'));
-            }
+            FlushPendingLine();
         }
 
         void ReadAppended()
@@ -406,7 +573,7 @@ namespace CosmFoundry
                     {
                         offset = 0;
                         headerSeen = false;
-                        pendingBytes.Clear();
+                        pendingLine.SetLength(0);
                         samples.Clear();
                         skipped = 0;
                         cursorIdx = 0;
@@ -415,40 +582,74 @@ namespace CosmFoundry
                     }
                     if (fs.Length == offset) return;
                     fs.Seek(offset, SeekOrigin.Begin);
-                    byte[] buf = new byte[64 * 1024];
                     int n;
-                    while ((n = fs.Read(buf, 0, buf.Length)) > 0)
+                    while ((n = fs.Read(readBuffer, 0, readBuffer.Length)) > 0)
                     {
-                        for (int i = 0; i < n; i++) pendingBytes.Add(buf[i]);
                         offset += n;
+                        ProcessBuffer(readBuffer, n);
                     }
                 }
             }
             catch (IOException) { return; }
             catch (UnauthorizedAccessException) { return; }
-            ProcessPending();
             if (!paused && samples.Count > 0) cursorIdx = samples.Count - 1;
             if (cursorIdx >= samples.Count) cursorIdx = Math.Max(0, samples.Count - 1);
             if (cursorIdx < 0) cursorIdx = 0;
         }
 
-        void ProcessPending()
+        void DeliverLine(byte[] buf, int offset, int count)
+        {
+            if (count > 0 && buf[offset + count - 1] == (byte)'\r') count--;
+            if (count <= 0) return;
+            HandleLine(Encoding.UTF8.GetString(buf, offset, count));
+        }
+
+        void ProcessBuffer(byte[] buf, int count)
         {
             int start = 0;
-            for (int i = 0; i < pendingBytes.Count; i++)
+            for (int i = 0; i < count; i++)
             {
-                if (pendingBytes[i] != (byte)'\n') continue;
-                int len = i - start;
-                if (len > 0)
+                if (buf[i] != (byte)'\n') continue;
+                int segLen = i - start;
+                if (pendingLine.Length == 0)
                 {
-                    byte[] lineBytes = new byte[len];
-                    pendingBytes.CopyTo(start, lineBytes, 0, len);
-                    string line = Encoding.UTF8.GetString(lineBytes).TrimEnd('\r');
-                    HandleLine(line);
+                    DeliverLine(buf, start, segLen);
+                }
+                else
+                {
+                    if (pendingLine.Length + segLen <= MaxLineBytes)
+                    {
+                        pendingLine.Write(buf, start, segLen);
+                        DeliverLine(pendingLine.GetBuffer(), 0, (int)pendingLine.Length);
+                    }
+                    else
+                    {
+                        skipped++;
+                    }
+                    pendingLine.SetLength(0);
                 }
                 start = i + 1;
             }
-            if (start > 0) pendingBytes.RemoveRange(0, start);
+            int remain = count - start;
+            if (remain > 0)
+            {
+                if (pendingLine.Length + remain <= MaxLineBytes)
+                {
+                    pendingLine.Write(buf, start, remain);
+                }
+                else
+                {
+                    pendingLine.SetLength(0);
+                    skipped++;
+                }
+            }
+        }
+
+        void FlushPendingLine()
+        {
+            if (pendingLine.Length <= 0) return;
+            DeliverLine(pendingLine.GetBuffer(), 0, (int)pendingLine.Length);
+            pendingLine.SetLength(0);
         }
 
         void HandleLine(string line)
@@ -466,6 +667,16 @@ namespace CosmFoundry
             IntegrateAttitude(prev, s);
             samples.Add(s);
             UpdateStats(s, samples.Count - 1);
+            if (samples.Count > MaxSamples + TrimBatch)
+            {
+                int drop = samples.Count - MaxSamples;
+                samples.RemoveRange(0, drop);
+                if (cursorIdx >= drop) cursorIdx -= drop; else cursorIdx = 0;
+                // Indices of recorded maxima shift with the trim; rebuild the
+                // stats over the retained window so jump-to-max remains valid.
+                ResetStats();
+                for (int i = 0; i < samples.Count; i++) UpdateStats(samples[i], i);
+            }
         }
 
         static List<string> SplitCsv(string line)
@@ -528,6 +739,49 @@ namespace CosmFoundry
             return true;
         }
 
+        static string ReuseString(string value, ref string cache)
+        {
+            if (string.Equals(value, cache, StringComparison.Ordinal)) return cache;
+            cache = value;
+            return value;
+        }
+
+        static bool SameStrings(string[] a, string[] b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (!string.Equals(a[i], b[i], StringComparison.Ordinal)) return false;
+            }
+            return true;
+        }
+
+        static bool SameDoubles(double[] a, double[] b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+            return true;
+        }
+
+        static string[] ReuseStrings(string[] value, ref string[] cache)
+        {
+            if (SameStrings(value, cache)) return cache;
+            cache = value;
+            return value;
+        }
+
+        static double[] ReuseDoubles(double[] value, ref double[] cache)
+        {
+            if (SameDoubles(value, cache)) return cache;
+            cache = value;
+            return value;
+        }
+
         static bool ParseVectorList(string text, out V3[] values)
         {
             values = new V3[0];
@@ -547,6 +801,37 @@ namespace CosmFoundry
                 list[i] = new V3(x, y, z);
             }
             values = list;
+            return true;
+        }
+
+        // Column 88: pipe-separated modeled airframe loads "name:fx:fy:fz:px:py:pz:cl".
+        static bool ParseAircraftComponents(string text, out string[] names, out V3[] forces, out V3[] points, out double[] cls)
+        {
+            names = new string[0]; forces = new V3[0]; points = new V3[0]; cls = new double[0];
+            if (text == null) return false;
+            text = text.Trim();
+            if (text.Length == 0) return true;
+            string[] parts = text.Split('|');
+            var n = new string[parts.Length];
+            var f = new V3[parts.Length];
+            var p = new V3[parts.Length];
+            var c = new double[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string[] q = parts[i].Split(':');
+                if (q.Length < 8) return false;
+                double[] v = new double[7];
+                for (int k = 0; k < 7; k++)
+                {
+                    if (!double.TryParse(q[k + 1].Trim(), NumberStyles.Float, Inv, out v[k])
+                        || double.IsNaN(v[k]) || double.IsInfinity(v[k])) return false;
+                }
+                n[i] = q[0].Trim();
+                f[i] = new V3(v[0], v[1], v[2]);
+                p[i] = new V3(v[3], v[4], v[5]);
+                c[i] = v[6];
+            }
+            names = n; forces = f; points = p; cls = c;
             return true;
         }
 
@@ -604,9 +889,12 @@ namespace CosmFoundry
             if (!D(f, 4, out stage) || !D(f, 34, out limited)) return null;
             s.Stage = (int)Math.Round(stage);
             s.Limited = limited != 0.0;
-            s.Body = f[1];
-            s.Vessel = f[2];
-            s.Guid = f[3];
+            s.HasRawLoads = f.Count >= 88 && D(f, 85, out s.RawForceN) && D(f, 86, out s.RawTorqueNm)
+                && D(f, 87, out s.AppliedScale) && s.RawForceN >= 0 && s.RawTorqueNm >= 0
+                && s.AppliedScale >= 0 && s.AppliedScale <= 1;
+            s.Body = ReuseString(f[1], ref cachedBody);
+            s.Vessel = ReuseString(f[2], ref cachedVessel);
+            s.Guid = ReuseString(f[3], ref cachedGuid);
 
             // Extension 2: attitude, real force vectors, orbit/propellant/mass.
             double v;
@@ -669,16 +957,27 @@ namespace CosmFoundry
                     && ParseDoubleList(f[82], out fuel) && ParseVectorList(f[83], out forces)
                     && ParseVectorList(f[84], out points))
                 {
-                    s.PartIds = ids;
+                    s.PartIds = ReuseStrings(ids, ref cachedPartIds);
                     s.PartTempsK = temps;
                     s.PartAblatedKg = ablated;
-                    s.PartLimitsK = limits;
+                    s.PartLimitsK = ReuseDoubles(limits, ref cachedPartLimits);
                     s.PartCoreK = core;
                     s.PartMassKg = mass;
                     s.PartFuelKg = fuel;
                     s.PartForcesN = forces;
                     s.PartPointsM = points;
                     s.HasParts = ids.Length > 0;
+                }
+            }
+            if (f.Count > 88)
+            {
+                string[] cn; V3[] cf, cp; double[] cc;
+                if (ParseAircraftComponents(f[88], out cn, out cf, out cp, out cc))
+                {
+                    s.AircraftCompNames = ReuseStrings(cn, ref cachedAircraftNames);
+                    s.AircraftCompForcesN = cf;
+                    s.AircraftCompPointsM = cp;
+                    s.AircraftCompCl = cc;
                 }
             }
             return s;
@@ -699,43 +998,42 @@ namespace CosmFoundry
             return "";
         }
 
-        static bool FileContainsGuid(string path, string guid)
+        static bool ForEachSharedLine(string path, Action<string> action)
         {
             try
             {
                 using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                using (var sr = new StreamReader(fs, Encoding.UTF8, true))
+                using (var sr = new StreamReader(fs, Encoding.UTF8, true, 64 * 1024))
                 {
-                    char[] buf = new char[32768];
-                    string carry = "";
-                    int n;
-                    while ((n = sr.Read(buf, 0, buf.Length)) > 0)
-                    {
-                        string chunk = carry + new string(buf, 0, n);
-                        if (chunk.IndexOf(guid, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-                        carry = chunk.Length > 64 ? chunk.Substring(chunk.Length - 64) : chunk;
-                    }
+                    string line;
+                    while ((line = sr.ReadLine()) != null) action(line);
                 }
+                return true;
             }
-            catch (Exception) { }
-            return false;
+            catch (Exception) { return false; }
         }
 
-        static string ReadSharedText(string path, out long length)
+        // Telemetry files contain many vessels. Match the third CSV field
+        // (vessel_guid) in place so unrelated rows never allocate a row model.
+        static bool ThirdFieldGuidEquals(string line, string normTarget)
         {
-            length = 0;
-            try
+            if (string.IsNullOrEmpty(normTarget)) return false;
+            int p1 = line.IndexOf(',');
+            if (p1 < 0) return false;
+            int p2 = line.IndexOf(',', p1 + 1);
+            if (p2 < 0) return false;
+            int p3 = line.IndexOf(',', p2 + 1);
+            int start = p2 + 1;
+            int end = p3 < 0 ? line.Length : p3;
+            int ti = 0;
+            for (int i = start; i < end; i++)
             {
-                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                {
-                    length = fs.Length;
-                    using (var sr = new StreamReader(fs, Encoding.UTF8, true))
-                    {
-                        return sr.ReadToEnd();
-                    }
-                }
+                char c = line[i];
+                if (c == '"' || c == ' ' || c == '-' || c == '{' || c == '}') continue;
+                if (ti >= normTarget.Length) return false;
+                if (char.ToUpperInvariant(c) != normTarget[ti++]) return false;
             }
-            catch (Exception) { return null; }
+            return ti == normTarget.Length;
         }
 
         static void SortAndDedupeSamples(List<TelemetrySample> list)
@@ -830,6 +1128,10 @@ namespace CosmFoundry
             }
             if (list.Count > 0 && sample.Time < list[list.Count - 1].Time) SortAndDedupeSamples(list);
             list.Add(sample);
+            if (list.Count > MaxTelemetrySamples + 1000)
+            {
+                list.RemoveRange(0, list.Count - MaxTelemetrySamples);
+            }
         }
 
         static void AddTelemetryEvent(Dictionary<string, List<TelemetryEvent>> store, string guid, TelemetryEvent ev)
@@ -842,6 +1144,54 @@ namespace CosmFoundry
             }
             if (list.Count > 0 && ev.Time < list[list.Count - 1].Time) SortAndDedupeEvents(list);
             list.Add(ev);
+            if (list.Count > MaxTelemetryEvents + 200)
+            {
+                list.RemoveRange(0, list.Count - MaxTelemetryEvents);
+            }
+        }
+
+        static long CollectMatchingTelemetrySamples(string path, string targetGuid, List<TelemetrySample> dest)
+        {
+            long len;
+            try { len = new FileInfo(path).Length; } catch (Exception) { return -1; }
+            bool added = false;
+            bool ok = ForEachSharedLine(path, delegate(string line)
+            {
+                if (line.Length == 0 || line.StartsWith("utc,", StringComparison.Ordinal)) return;
+                if (!ThirdFieldGuidEquals(line, targetGuid)) return;
+                string rowGuid;
+                TelemetrySample ts = ParseTelemetrySampleLine(line, out rowGuid);
+                if (ts == null || !string.Equals(rowGuid, targetGuid, StringComparison.OrdinalIgnoreCase)) return;
+                dest.Add(ts);
+                added = true;
+                if (dest.Count > MaxTelemetrySamples + 2000)
+                {
+                    dest.RemoveRange(0, dest.Count - MaxTelemetrySamples);
+                }
+            });
+            return ok && added ? len : -1;
+        }
+
+        static long CollectMatchingTelemetryEvents(string path, string targetGuid, List<TelemetryEvent> dest)
+        {
+            long len;
+            try { len = new FileInfo(path).Length; } catch (Exception) { return -1; }
+            bool added = false;
+            bool ok = ForEachSharedLine(path, delegate(string line)
+            {
+                if (line.Length == 0 || line.StartsWith("utc,", StringComparison.Ordinal)) return;
+                if (!ThirdFieldGuidEquals(line, targetGuid)) return;
+                string rowGuid;
+                TelemetryEvent ev = ParseTelemetryEventLine(line, out rowGuid);
+                if (ev == null || !string.Equals(rowGuid, targetGuid, StringComparison.OrdinalIgnoreCase)) return;
+                dest.Add(ev);
+                added = true;
+                if (dest.Count > MaxTelemetryEvents + 200)
+                {
+                    dest.RemoveRange(0, dest.Count - MaxTelemetryEvents);
+                }
+            });
+            return ok && added ? len : -1;
         }
 
         void ResolveTelemetry(List<string> sampleCandidates, List<string> eventCandidates, string targetGuid)
@@ -852,47 +1202,46 @@ namespace CosmFoundry
             telemetryEventTails.Clear();
             telemetrySampleFile = "";
             telemetryEventFile = "";
+            telemetryTargetGuid = targetGuid;
             int kept = 0;
             foreach (string sf in sampleCandidates)
             {
                 if (kept >= 8) break;
-                if (!FileContainsGuid(sf, targetGuid)) continue;
-                long len;
-                string text = ReadSharedText(sf, out len);
-                if (text == null) continue;
-                var tempSamples = new Dictionary<string, List<TelemetrySample>>();
-                foreach (string raw in text.Split('\n'))
+                var mine = new List<TelemetrySample>();
+                long len = CollectMatchingTelemetrySamples(sf, targetGuid, mine);
+                if (len < 0 || mine.Count == 0) continue;
+                List<TelemetrySample> dest;
+                if (!telemetryByGuid.TryGetValue(targetGuid, out dest))
                 {
-                    string line = raw.TrimEnd('\r');
-                    if (line.Length == 0 || line.StartsWith("utc,", StringComparison.Ordinal)) continue;
-                    string rowGuid;
-                    TelemetrySample ts = ParseTelemetrySampleLine(line, out rowGuid);
-                    if (ts != null) AddTelemetrySample(tempSamples, rowGuid, ts);
+                    dest = new List<TelemetrySample>();
+                    telemetryByGuid[targetGuid] = dest;
                 }
-                List<TelemetrySample> mine;
-                if (!tempSamples.TryGetValue(targetGuid, out mine) || mine.Count == 0) continue;
-                foreach (var kv in tempSamples)
+                dest.AddRange(mine);
+                SortAndDedupeSamples(dest);
+                if (dest.Count > MaxTelemetrySamples)
                 {
-                    List<TelemetrySample> dest;
-                    if (!telemetryByGuid.TryGetValue(kv.Key, out dest)) { dest = new List<TelemetrySample>(); telemetryByGuid[kv.Key] = dest; }
-                    dest.AddRange(kv.Value);
+                    dest.RemoveRange(0, dest.Count - MaxTelemetrySamples);
                 }
                 telemetrySampleTails.Add(new TelemetryFileTail { Path = sf, Offset = len });
                 if (telemetrySampleFile.Length == 0) telemetrySampleFile = Path.GetFileName(sf);
                 string ef = EventPathFor(sf);
                 if (ef.Length > 0 && File.Exists(ef))
                 {
-                    long elen;
-                    string etext = ReadSharedText(ef, out elen);
-                    if (etext != null)
+                    var events = new List<TelemetryEvent>();
+                    long elen = CollectMatchingTelemetryEvents(ef, targetGuid, events);
+                    if (elen >= 0 && events.Count > 0)
                     {
-                        foreach (string raw in etext.Split('\n'))
+                        List<TelemetryEvent> edest;
+                        if (!telemetryEventsByGuid.TryGetValue(targetGuid, out edest))
                         {
-                            string line = raw.TrimEnd('\r');
-                            if (line.Length == 0 || line.StartsWith("utc,", StringComparison.Ordinal)) continue;
-                            string rowGuid;
-                            TelemetryEvent ev = ParseTelemetryEventLine(line, out rowGuid);
-                            if (ev != null) AddTelemetryEvent(telemetryEventsByGuid, rowGuid, ev);
+                            edest = new List<TelemetryEvent>();
+                            telemetryEventsByGuid[targetGuid] = edest;
+                        }
+                        edest.AddRange(events);
+                        SortAndDedupeEvents(edest);
+                        if (edest.Count > MaxTelemetryEvents)
+                        {
+                            edest.RemoveRange(0, edest.Count - MaxTelemetryEvents);
                         }
                         telemetryEventTails.Add(new TelemetryFileTail { Path = ef, Offset = elen });
                         if (telemetryEventFile.Length == 0) telemetryEventFile = Path.GetFileName(ef);
@@ -900,8 +1249,6 @@ namespace CosmFoundry
                 }
                 kept++;
             }
-            foreach (var list in telemetryByGuid.Values) SortAndDedupeSamples(list);
-            foreach (var list in telemetryEventsByGuid.Values) SortAndDedupeEvents(list);
             telemetryRetryLength = -1;
             if (telemetrySampleTails.Count == 0 && sampleCandidates.Count > 0)
             {
@@ -945,6 +1292,7 @@ namespace CosmFoundry
                     string line = text.Substring(start, i - start).TrimEnd('\r');
                     start = i + 1;
                     if (line.Length == 0 || line.StartsWith("utc,", StringComparison.Ordinal)) continue;
+                    if (!ThirdFieldGuidEquals(line, telemetryTargetGuid)) continue;
                     string rowGuid;
                     if (events)
                     {
@@ -976,6 +1324,11 @@ namespace CosmFoundry
             if (cur != null) targetGuid = NormGuid(cur.Guid);
             if (targetGuid.Length == 0 && samples.Count > 0) targetGuid = NormGuid(samples[samples.Count - 1].Guid);
             if (targetGuid.Length == 0) return;
+            if (telemetryResolved && targetGuid.Length > 0
+                && !string.Equals(telemetryTargetGuid, targetGuid, StringComparison.OrdinalIgnoreCase))
+            {
+                ResetTelemetryLink();
+            }
 
             var sampleCandidates = new List<string>();
             var eventCandidates = new List<string>();
@@ -1276,6 +1629,14 @@ namespace CosmFoundry
         int PartStateIndex(AeroSample s, GeometryBlock geo, int pi, GeoPart p)
         {
             if (s == null || !s.HasParts) return -1;
+            if (p.IsComponent)
+            {
+                for (int i = 0; i < s.PartIds.Length; i++)
+                {
+                    if (string.Equals(s.PartIds[i], p.Parent, StringComparison.Ordinal)) return i;
+                }
+                return -1;
+            }
             if (s.PartIds.Length == geo.Parts.Count && pi < s.PartIds.Length
                 && string.Equals(s.PartIds[pi], p.Name, StringComparison.Ordinal)) return pi;
             for (int i = 0; i < s.PartIds.Length; i++)
@@ -1305,7 +1666,9 @@ namespace CosmFoundry
             if (!followLatest) return "HISTORY";
             if (paused) return "PAUSED";
             double age = FreshAgeSec();
-            return age >= 0 && age < 3.0 ? "LIVE" : "IDLE";
+            // A freshly written file can briefly carry an mtime slightly ahead
+            // of UtcNow while the writer closes its handle; do not flash IDLE.
+            return age >= -5.0 && age < 5.0 ? "LIVE" : "IDLE";
         }
 
         Color StateColor(string st)
@@ -1505,6 +1868,7 @@ namespace CosmFoundry
             if (ViewHit("view2", e.Location)) { viewMode = 2; Invalidate(); return; }
             if (ViewHit("color0", e.Location)) { colorMode = 0; Invalidate(); return; }
             if (ViewHit("color1", e.Location)) { colorMode = 1; Invalidate(); return; }
+            if (ViewHit("color2", e.Location)) { colorMode = 2; Invalidate(); return; }
             if (ViewHit("psort0", e.Location)) { partSort = 0; partScroll = 0; Invalidate(); return; }
             if (ViewHit("psort1", e.Location)) { partSort = 1; partScroll = 0; Invalidate(); return; }
             if (ViewHit("psort2", e.Location)) { partSort = 2; partScroll = 0; Invalidate(); return; }
@@ -1575,6 +1939,7 @@ namespace CosmFoundry
             else if (e.KeyCode == Keys.D2) { viewMode = 1; Invalidate(); e.Handled = true; }
             else if (e.KeyCode == Keys.D3) { viewMode = 2; Invalidate(); e.Handled = true; }
             else if (e.KeyCode == Keys.R && viewMode == 1) { ResetOrbit(); Invalidate(); e.Handled = true; }
+            else if (e.KeyCode == Keys.C && viewMode == 1) { colorMode = (colorMode + 1) % 3; Invalidate(); e.Handled = true; }
             else if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right)
             {
                 StepCursor(e.KeyCode == Keys.Left ? -1 : 1);
@@ -1726,10 +2091,18 @@ namespace CosmFoundry
             sb.Append("  \"source\": \"").Append(Esc(sourcePath)).Append("\",\n");
             sb.Append("  \"rows\": ").Append(samples.Count).Append(",\n");
             sb.Append("  \"skipped\": ").Append(skipped).Append(",\n");
+            using (Process proc = Process.GetCurrentProcess())
+            {
+                sb.Append("  \"memory\": {\"working_set_mb\": ")
+                    .Append(J(proc.WorkingSet64 / (1024.0 * 1024.0)))
+                    .Append(", \"managed_mb\": ")
+                    .Append(J(GC.GetTotalMemory(false) / (1024.0 * 1024.0)))
+                    .Append("},\n");
+            }
             sb.Append("  \"cursor\": ").Append(cursorIdx).Append(",\n");
             sb.Append("  \"window_s\": ").Append(J(windowSec)).Append(",\n");
             sb.Append("  \"view\": \"").Append(viewMode == 1 ? "flow" : (viewMode == 2 ? "parts" : "telemetry")).Append("\",\n");
-            sb.Append("  \"color_mode\": \"").Append(colorMode == 1 ? "load" : "temp").Append("\",\n");
+            sb.Append("  \"color_mode\": \"").Append(colorMode == 0 ? "temp" : (colorMode == 1 ? "load" : "component")).Append("\",\n");
             sb.Append("  \"geometry\": ");
             if (currentGeometry == null)
             {
@@ -1743,7 +2116,8 @@ namespace CosmFoundry
                 sb.Append("\"block_stage\": ").Append(currentGeometry.VesselStage).Append(", ");
                 sb.Append("\"part_count\": ").Append(currentGeometry.Parts.Count).Append(", ");
                 sb.Append("\"max_radius_m\": ").Append(J(currentGeometry.MaxR)).Append(", ");
-                sb.Append("\"length_m\": ").Append(J(currentGeometry.MaxZ - currentGeometry.MinZ));
+                sb.Append("\"length_m\": ").Append(J(currentGeometry.MaxZ - currentGeometry.MinZ)).Append(", ");
+                sb.Append("\"is_aircraft\": ").Append(currentGeometry.IsAircraft ? "true" : "false");
                 sb.Append("},\n");
             }
             sb.Append("  \"duration_s\": ").Append(J(SessionDuration())).Append(",\n");
@@ -1804,6 +2178,12 @@ namespace CosmFoundry
                 sb.Append(", \"ref_area_m2\": ").Append(J(cur.RefArea));
                 sb.Append(", \"ref_diameter_m\": ").Append(J(cur.RefDiameter));
                 sb.Append(", \"limited\": ").Append(cur.Limited ? 1 : 0);
+                if (cur.HasRawLoads)
+                {
+                    sb.Append(", \"raw_force_n\": ").Append(J(cur.RawForceN));
+                    sb.Append(", \"raw_torque_nm\": ").Append(J(cur.RawTorqueNm));
+                    sb.Append(", \"applied_scale\": ").Append(J(cur.AppliedScale));
+                }
                 sb.Append(", \"omega_x_rad_s\": ").Append(J(cur.OmegaX));
                 sb.Append(", \"omega_y_rad_s\": ").Append(J(cur.OmegaY));
                 sb.Append(", \"omega_z_rad_s\": ").Append(J(cur.OmegaZ));
@@ -1866,6 +2246,26 @@ namespace CosmFoundry
                 AppendVecArray(sb, cur.PartPointsM);
                 sb.Append("},\n");
             }
+
+            // Distributed airframe component / hull loads (single-piece aircraft).
+            sb.Append("  \"aircraft_components\": [");
+            if (cur != null && cur.AircraftCompNames.Length > 0
+                && cur.AircraftCompForcesN.Length == cur.AircraftCompNames.Length)
+            {
+                for (int i = 0; i < cur.AircraftCompNames.Length; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    V3 cf = cur.AircraftCompForcesN[i];
+                    V3 cp = i < cur.AircraftCompPointsM.Length ? cur.AircraftCompPointsM[i] : new V3(0, 0, 0);
+                    double cl = i < cur.AircraftCompCl.Length ? cur.AircraftCompCl[i] : 0.0;
+                    sb.Append("{\"name\": \"").Append(Esc(cur.AircraftCompNames[i])).Append("\"");
+                    sb.Append(", \"force_mag_n\": ").Append(J(cf.Length()));
+                    sb.Append(", \"force_n\": [").Append(J(cf.X)).Append(", ").Append(J(cf.Y)).Append(", ").Append(J(cf.Z)).Append("]");
+                    sb.Append(", \"point_m\": [").Append(J(cp.X)).Append(", ").Append(J(cp.Y)).Append(", ").Append(J(cp.Z)).Append("]");
+                    sb.Append(", \"cl\": ").Append(J(cl)).Append("}");
+                }
+            }
+            sb.Append("],\n");
 
             sb.Append("  \"alarms\": [");
             for (int i = 0; i < alarms.Count; i++)
@@ -1930,6 +2330,8 @@ namespace CosmFoundry
             sb.Append("},\n");
 
             sb.Append("  \"attitude\": {");
+            sb.Append("\"frame\": \"").Append(currentGeometry != null && currentGeometry.IsAircraft
+                ? "aircraft-up-x" : "rocket-up-z").Append("\", ");
             if (cur != null)
             {
                 sb.Append("\"omega_x_rad_s\": ").Append(J(cur.OmegaX));

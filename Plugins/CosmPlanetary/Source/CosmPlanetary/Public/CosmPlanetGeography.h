@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 #include "CosmPlanetRecipe.h"
+#include "CosmEcologyField.h"
 #include "CosmPlanetGeography.generated.h"
 
 /**
@@ -60,6 +61,10 @@ public:
 	void InitializeReliefFrom(const UCosmPlanetGeography& Foundation, const FCosmPlanetRecipe& NewRecipe);
 
 	bool IsInitialized() const { return bInitialized; }
+	const FCosmPlanetRecipe& GetRecipe() const { return Recipe; }
+	/** Lazily built coarse ecology/hydrology bake (Earth recipes). */
+	TSharedPtr<FCosmPlanetEcologyField> EnsureEcologyField(int32 PreferredWidth = 0) const;
+	const FCosmPlanetEcologyField* GetEcologyField() const { return EcologyField.Get(); }
 	int32 GetSeed() const { return Seed; }
 	int32 GetPlateCount() const { return PlateCount; }
 	double GetContinentalFraction() const { return ContinentalFraction; }
@@ -116,6 +121,11 @@ private:
 	bool bInitialized = false;
 
 	double OceanFraction = 0.68;
+
+	/** Source definition when built via InitializeForPlanet (weak, for ecology bake). */
+	TWeakObjectPtr<UPlanetDefinition> SourcePlanet;
+	/** Coarse ecology/hydrology field built on demand; independent of Geo lifetime after bake. */
+	mutable TSharedPtr<FCosmPlanetEcologyField> EcologyField;
 
 	// ---- wind / rain-shadow climate grid (built once in Initialize) ----
 

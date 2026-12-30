@@ -54,6 +54,27 @@ struct FCosmPainterTargetStats
 /** Area-weighted (Fibonacci) target statistics. */
 FCosmPainterTargetStats MeasurePainterTarget(const FCosmPainterTarget& Target, int32 SampleCount = 4096);
 
+/**
+ * Classifies one imported image pixel into a painter target label (0..3).
+ * Unpainted (0): alpha < 128 or near-black. Earth: blue-dominant = Ocean (2);
+ * warm orange/brown or light neutral gray = Mountain (3); other opaque colours
+ * = Land (1). Moon: dark low-saturation or blue-dominant = Maria (1);
+ * purple/red/orange = Crater (3); other opaque colours = Highland (2).
+ */
+uint8 ClassifyPainterPixel(const FColor& Pixel, ECosmPainterKind Kind);
+
+/**
+ * Resamples an equirectangular image (row 0 = +90 deg latitude, column 0 =
+ * -180 deg longitude, any size, bilinear with alpha-weighted colour) into a
+ * 360x180 painter target. Transparent or black source pixels stay unpainted.
+ */
+bool ImportPainterImagePixels(TArrayView64<const FColor> Pixels, int32 SrcWidth, int32 SrcHeight,
+	ECosmPainterKind Kind, FCosmPainterTarget& OutTarget, FString* OutError = nullptr);
+
+/** Decodes a PNG/JPG/BMP/TGA file with ImageWrapper and imports it as a target. */
+bool ImportPainterImageFile(const FString& Path, ECosmPainterKind Kind,
+	FCosmPainterTarget& OutTarget, FString& OutError);
+
 struct FCosmPainterCandidate
 {
 	int32 LandSeed = 0;        // Earth only; Moon leaves it untouched.

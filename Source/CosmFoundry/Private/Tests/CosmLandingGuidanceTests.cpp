@@ -11,6 +11,11 @@
 #include "Engine/PostProcessVolume.h"
 #include "Camera/CameraComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
+#include "CosmPlanetVisual.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "CosmEcology.h"
+#include "CosmPlanetGeography.h"
 #include "CosmPlanetShellComponent.h"
 #include "CosmGlobalSurfaceMap.h"
 #include "Performance/CosmLive.h"
@@ -438,20 +443,22 @@ bool FCosmSurfaceAudit::RunTest(const FString& Parameters)
 						if (Planet->GetPlanetDefinition()->Recipe.Kind == FCosmPlanetRecipe::EKind::Earth)
 						{
 							int32 Active = 0, Detailed = 0;
+							bool bPbr = false;
+							auto* Expected = CosmPlanetVisual::ResolveSurfaceMaterial(Planet->GetPlanetDefinition(),nullptr,&bPbr);
 							TInlineComponentArray<UProceduralMeshComponent*> Meshes(Planet);
 							for (auto* Mesh : Meshes)
 							{
-								if (!Mesh->IsVisible()) { continue; }
+								if (Mesh == Planet->WeatherShell || Mesh == Planet->PlantPatch || Mesh == Planet->FarShell || !Mesh->IsVisible()) { continue; }
 								for (int32 Idx = 0; Idx < Mesh->GetNumSections(); ++Idx)
 								{
 									const auto* Section = Mesh->GetProcMeshSection(Idx);
 									if (!Section || Section->ProcVertexBuffer.IsEmpty() || !Section->bSectionVisible) { continue; }
 									++Active;
 									const auto* Mat = Mesh->GetMaterial(Idx);
-									if (Mat && Mat->GetFName() == TEXT("M_SurfaceDetail")) { ++Detailed; }
+									if (Mat && (bPbr ? Mat->GetMaterial() == Expected : Mat->GetFName() == TEXT("M_SurfaceDetail"))) { ++Detailed; }
 								}
 							}
-							AddInfo(FString::Printf(TEXT("G4 active M_SurfaceDetail sections %d / %d"), Detailed, Active));
+							AddInfo(FString::Printf(TEXT("G4 active terrain detail sections %d / %d"), Detailed, Active));
 							if (!FParse::Param(FCommandLine::Get(), TEXT("CosmNoSurfaceDetail")))
 							{
 								TestTrue(TEXT("Stock ground uses the procedural material"), Detailed > 0);
@@ -476,6 +483,61 @@ bool FCosmSurfaceAudit::RunTest(const FString& Parameters)
 			return true;
 		});
 	}
+	auto Forest = MakeShared<FLandingScenarioState>();
+	Scenario->AddStep(TEXT("locate habitat from the current recipe"), [this, Forest](ACosmPlayerController& PC)
+	{
+		if (!SetUpDescent(*this,PC,HomeBodyName,3000,0,FVector::ZeroVector,*Forest)) { return true; }
+		auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(),Forest->Body.Handle);
+		const auto& Def = *Planet->GetPlanetDefinition();
+		const FVector Sun = Planet->GetActorQuat().UnrotateVector(-Forest->Body.UniPosM.GetSafeNormal());
+		if (!Planet->SurfaceLook) { return true; }
+		TestTrue(TEXT("Temperate ocean world has cloud geometry"), Planet->WeatherShell->GetNumSections()>0);
+		for (int32 I=0; I<8192; ++I)
+		{
+			const FVector D = FVector(FMath::Cos(I*2.4),FMath::Sin(I*2.4),I/2048.-2).GetSafeNormal();
+			if ((D|Sun)<.45) { continue; }
+			const double Height = Planet->GetHeightAtDirMeters(D);
+			const double Alt = Height - Def.SeaLevelMeters;
+			if (Alt<60) { continue; }
+			double C,M;
+			Planet->GetGeography()->EvalClimate(D,Alt,C,M);
+			const double Slope = CosmPlanetVisual::ShellSlope(Def,*Planet->GetSampler(),D,false);
+			if (CosmEcology::Evaluate(Def,D*Def.RadiusMeters,Alt,C,M,Slope).Trees < .35f) { continue; }
+			Forest->Site = D;
+			IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"),*GLog,PC.GetWorld());
+			auto* Viewer = CastChecked<ACosmObserverPawn>(PC.GetPawn());
+			FVector X,Y;
+			D.FindBestAxisVectors(X,Y);
+			Viewer->InitializeAt(Forest->Body.Handle,D,Def.RadiusMeters+Height+28,
+				FRotationMatrix::MakeFromZX(D,X).ToQuat()*FRotator(-36,0,0).Quaternion(),Viewer->GetReturnPawn());
+			Forest->SiteEpochSec = PC.GetWorld()->GetRealTimeSeconds();
+			AddInfo(FString::Printf(TEXT("Forest fixed=%s Temp=%.2f moisture=%.2f"),*D.ToString(),C,M));
+			return true;
+		}
+		AddError(TEXT("No suitable native forest"));
+		return true;
+	});
+	Scenario->AddStep(TEXT("verify visible non-colliding vegetation"), [this,Forest](ACosmPlayerController& PC)
+	{
+		if (!Cast<ACosmObserverPawn>(PC.GetPawn())) { return true; }
+		if (PC.GetWorld()->GetRealTimeSeconds()-Forest->SiteEpochSec<5) { return false; }
+		auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(),Forest->Body.Handle);
+		TestTrue(TEXT("Forest has visible instances"), Planet->GetVisiblePlantCount() > 0);
+		TestTrue(TEXT("Bounded near/mid/far/horizon species batches"), Planet->PlantBatches.Num() >= 3
+			&& Planet->PlantBatches.Num() <= 18);
+		for (const auto& Batch : Planet->PlantBatches)
+		{
+			TestTrue(TEXT("Foliage cannot affect terrain contacts"), Batch &&
+				Batch->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+		}
+		FScreenshotRequest::RequestScreenshot(TEXT("G4_Forest"),false,false);
+		return true;
+	});
+	Scenario->AddStep(TEXT("return from habitat"), [](ACosmPlayerController& PC)
+	{
+		if (Cast<ACosmObserverPawn>(PC.GetPawn())) { IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"),*GLog,PC.GetWorld()); }
+		return true;
+	});
 	auto Dusk = MakeShared<FLandingScenarioState>();
 	Scenario->AddStep(TEXT("observe home terminator across atmosphere refreshes"), [this, Dusk](ACosmPlayerController& PC)
 	{
@@ -525,6 +587,90 @@ bool FCosmSurfaceAudit::RunTest(const FString& Parameters)
 		Rig->Apply(Night);
 		TestEqual(TEXT("Daylight restores current altitude intensity"), Rig->GetSkyLight()->Intensity, 0.4f, 0.0001f);
 		Rig->Destroy();
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmVegetationLodAudit, "CosmFoundry.Rendered.VegetationLod", GameplayFlags)
+bool FCosmVegetationLodAudit::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender()) { return true; }
+	auto Data = MakeShared<FLandingScenarioState>();
+	auto WaitStart = MakeShared<double>(0.0);
+	auto* Scenario = new FGameplayScenario(*this);
+	// Radii above ground for the three LOD visibility bands and a view pitch
+	// that keeps the horizon / landscape in frame.
+	static constexpr double Altitudes[] = {28.0, 700.0, 2400.0};
+	static constexpr double Pitches[] = {-8.0, -16.0, -58.0};
+
+	auto AimAt = [](ACosmPlayerController& PC, const FCosmBodyInfo& Body, const FVector& Site,
+		double RadiusM, double Pitch)
+	{
+		auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Body.Handle);
+		const FVector Sun = Planet->GetActorQuat().UnrotateVector(-Body.UniPosM.GetSafeNormal());
+		// Look across the sunlight direction so trees and terrain are side-lit.
+		FVector Tangent = FVector::CrossProduct(Site, Sun).GetSafeNormal();
+		if (Tangent.IsNearlyZero()) { Site.FindBestAxisVectors(Tangent, Tangent); }
+		const FQuat Orientation = FRotationMatrix::MakeFromXZ(Tangent, Site).ToQuat()
+			* FRotator(Pitch, 0, 0).Quaternion();
+		auto* Viewer = CastChecked<ACosmObserverPawn>(PC.GetPawn());
+		Viewer->InitializeAt(Body.Handle, Site, RadiusM, Orientation, Viewer->GetReturnPawn());
+	};
+
+	Scenario->AddStep(TEXT("locate sunlit forest and frame the ground view"), [this, Data, WaitStart, AimAt](ACosmPlayerController& PC)
+	{
+		if (!SetUpDescent(*this, PC, HomeBodyName, 3000, 0, FVector::ZeroVector, *Data)) { return true; }
+		auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+		const auto& Def = *Planet->GetPlanetDefinition();
+		const FVector Sun = Planet->GetActorQuat().UnrotateVector(-Data->Body.UniPosM.GetSafeNormal());
+		for (int32 I = 0; I < 8192; ++I)
+		{
+			const FVector D = FVector(FMath::Cos(I * 2.4), FMath::Sin(I * 2.4), I / 2048.0 - 2.0).GetSafeNormal();
+			if ((D | Sun) < 0.45) { continue; }
+			const double Height = Planet->GetHeightAtDirMeters(D);
+			const double Alt = Height - Def.SeaLevelMeters;
+			if (Alt < 60) { continue; }
+			double C, M;
+			Planet->GetGeography()->EvalClimate(D, Alt, C, M);
+			const double Slope = CosmPlanetVisual::ShellSlope(Def, *Planet->GetSampler(), D, false);
+			if (CosmEcology::Evaluate(Def, D * Def.RadiusMeters, Alt, C, M, Slope).Trees < .35f) { continue; }
+			Data->Site = D;
+			IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, PC.GetWorld());
+			AimAt(PC, Data->Body, D, Def.RadiusMeters + Height + Altitudes[0], Pitches[0]);
+			*WaitStart = FPlatformTime::Seconds();
+			AddInfo(FString::Printf(TEXT("VegetationLod site fixed=%s ground=%.1f m"), *D.ToString(), Height));
+			return true;
+		}
+		AddError(TEXT("No suitable native forest"));
+		return true;
+	});
+	auto Frame = MakeShared<int32>(0);
+	Scenario->AddStep(TEXT("compare vegetation visibility from ground through horizon altitude"), [this, Data, WaitStart, Frame, AimAt](ACosmPlayerController& PC)
+	{
+		if (!Cast<ACosmObserverPawn>(PC.GetPawn())) { return true; }
+		auto* Planet = UCosmPlanetSceneSubsystem::FindPlanet(PC.GetWorld(), Data->Body.Handle);
+		if (!Planet) { return true; }
+		if (FPlatformTime::Seconds() - *WaitStart < (*Frame == 0 ? 6.0 : 5.0)) { return false; }
+		const int32 Visible = Planet->GetVisiblePlantCount();
+		AddInfo(FString::Printf(TEXT("VegetationLod frame=%d alt=%.0f m visible=%d batches=%d"),
+			*Frame, Altitudes[*Frame], Visible, Planet->PlantBatches.Num()));
+		TestTrue(TEXT("Visible vegetation in this altitude band"), Visible > 0);
+		TestTrue(TEXT("Bounded near/mid/far/horizon species batches"), Planet->PlantBatches.Num() >= 3
+			&& Planet->PlantBatches.Num() <= 18);
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("G5_Forest_%04dm"), int32(Altitudes[*Frame])), false, false);
+		++*Frame;
+		if (*Frame >= 3) { return true; }
+		const auto& Def = *Planet->GetPlanetDefinition();
+		const double Height = Planet->GetHeightAtDirMeters(Data->Site);
+		AimAt(PC, Data->Body, Data->Site, Def.RadiusMeters + Height + Altitudes[*Frame], Pitches[*Frame]);
+		*WaitStart = FPlatformTime::Seconds();
+		return false;
+	});
+	Scenario->AddStep(TEXT("return from vegetation view"), [](ACosmPlayerController& PC)
+	{
+		if (Cast<ACosmObserverPawn>(PC.GetPawn())) { IConsoleManager::Get().ProcessUserConsoleInput(TEXT("CosmObserver"), *GLog, PC.GetWorld()); }
 		return true;
 	});
 	AddCommand(Scenario);

@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot\Start.cmd" --build
 if ($LASTEXITCODE) { throw 'Monitor build failed' }
+& (Join-Path $PSScriptRoot '..\..\Scripts\Test\StartTestMonitors.ps1')
 $exe = (Resolve-Path "$PSScriptRoot\..\..\Saved\Tools\CosmFlightMonitor.exe").Path
 $dir = Join-Path (Split-Path $exe) ("Test-" + [guid]::NewGuid().ToString('N'))
 New-Item -Path $dir -ItemType Directory | Out-Null

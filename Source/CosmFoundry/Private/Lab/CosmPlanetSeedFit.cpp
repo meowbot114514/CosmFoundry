@@ -2,7 +2,12 @@
 
 #include "Async/ParallelFor.h"
 #include "HAL/PlatformMisc.h"
+#include "IImageWrapperModule.h"
+#include "ImageCore.h"
 #include "Math/RandomStream.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
 
 #include <atomic>
@@ -812,4 +817,138 @@ FCosmPlanetRecipe ApplyPainterRelief(
 		R.DetailSeed = Candidate.DetailSeed;
 	}
 	return R;
+}
+
+namespace
+{
+	uint8 ClassifyPainterRgb(int32 R, int32 G, int32 B, ECosmPainterKind Kind)
+	{
+		const int32 Max = FMath::Max3(R, G, B);
+		const int32 Min = FMath::Min3(R, G, B);
+		if (Max <= 12) { return 0; }
+		if (Kind == ECosmPainterKind::Earth)
+		{
+			// Blue water: clearly blue-dominant.
+			if (B > R && B > G && B - FMath::Max(R, G) >= 24) { return 2; }
+			// Warm rock / soil (orange-brown) or light neutral rock and snow.
+			const bool bWarmRelief = R * 4 >= G * 5 && R - B >= 60;
+			const bool bNeutralRelief = Max - Min <= 28 && Max >= 140;
+			if (bWarmRelief || bNeutralRelief) { return 3; }
+			return 1;
+		}
+		// Moon: purple, red or orange marks craters inside highland. Check this
+		// before blue so purple (B > R but R > G) is not mistaken for Maria.
+		if (R >= G + 20 && (B >= G + 8 || R >= B + 20)) { return 3; }
+		// Dark plains (dark neutral or blue-dominant) are Maria.
+		if ((B > G && B > R) || (Max <= 96 && Max - Min <= 40)) { return 1; }
+		return 2;
+	}
+}
+
+uint8 ClassifyPainterPixel(const FColor& Pixel, ECosmPainterKind Kind)
+{
+	if (Pixel.A < 128)
+	{
+		return 0;
+	}
+	return ClassifyPainterRgb(Pixel.R, Pixel.G, Pixel.B, Kind);
+}
+
+bool ImportPainterImagePixels(TArrayView64<const FColor> Pixels, int32 SrcWidth, int32 SrcHeight,
+	ECosmPainterKind Kind, FCosmPainterTarget& OutTarget, FString* OutError)
+{
+	auto Fail = [OutError](const TCHAR* Message)
+	{
+		if (OutError) { *OutError = Message; }
+		return false;
+	};
+	if (SrcWidth <= 0 || SrcHeight <= 0 || Pixels.Num() < int64(SrcWidth) * int64(SrcHeight))
+	{
+		return Fail(TEXT("Image has no readable pixels"));
+	}
+	OutTarget.Reset(FCosmPainterTarget::DefaultWidth, FCosmPainterTarget::DefaultHeight);
+	const int32 Width = OutTarget.Width;
+	const int32 Height = OutTarget.Height;
+	int32 Painted = 0;
+	for (int32 Y = 0; Y < Height; ++Y)
+	{
+		// Clamp the sample coordinate to the pixel grid before splitting into
+		// cell + fraction so polar rows never blend with the opposite edge.
+		const double V = FMath::Clamp((double(Y) + 0.5) / double(Height) * double(SrcHeight) - 0.5,
+			0.0, double(SrcHeight - 1));
+		const int32 Y0 = FMath::FloorToInt32(V);
+		const int32 Y1 = FMath::Min(Y0 + 1, SrcHeight - 1);
+		const double TY = V - double(Y0);
+		for (int32 X = 0; X < Width; ++X)
+		{
+			const double U = FMath::Clamp((double(X) + 0.5) / double(Width) * double(SrcWidth) - 0.5,
+				0.0, double(SrcWidth - 1));
+			const int32 X0 = FMath::FloorToInt32(U);
+			const int32 X1 = FMath::Min(X0 + 1, SrcWidth - 1);
+			const double TX = U - double(X0);
+			const FColor& P00 = Pixels[int64(Y0) * SrcWidth + X0];
+			const FColor& P10 = Pixels[int64(Y0) * SrcWidth + X1];
+			const FColor& P01 = Pixels[int64(Y1) * SrcWidth + X0];
+			const FColor& P11 = Pixels[int64(Y1) * SrcWidth + X1];
+			const double W00 = (1.0 - TX) * (1.0 - TY), W10 = TX * (1.0 - TY);
+			const double W01 = (1.0 - TX) * TY, W11 = TX * TY;
+			// Alpha-weighted colour keeps transparent edges from bleeding black
+			// into the sampled target cell.
+			const double Alpha = W00 * P00.A + W10 * P10.A + W01 * P01.A + W11 * P11.A;
+			if (Alpha < 128.0) { continue; }
+			const double Inv = 1.0 / Alpha;
+			const int32 R = FMath::RoundToInt32((W00 * P00.R * P00.A + W10 * P10.R * P10.A
+				+ W01 * P01.R * P01.A + W11 * P11.R * P11.A) * Inv);
+			const int32 G = FMath::RoundToInt32((W00 * P00.G * P00.A + W10 * P10.G * P10.A
+				+ W01 * P01.G * P01.A + W11 * P11.G * P11.A) * Inv);
+			const int32 B = FMath::RoundToInt32((W00 * P00.B * P00.A + W10 * P10.B * P10.A
+				+ W01 * P01.B * P01.A + W11 * P11.B * P11.A) * Inv);
+			const uint8 Label = ClassifyPainterRgb(R, G, B, Kind);
+			if (Label != 0)
+			{
+				OutTarget.Labels[Y * Width + X] = Label;
+				++Painted;
+			}
+		}
+	}
+	if (Painted == 0)
+	{
+		return Fail(TEXT("Image contains no painted pixels (all transparent or black)"));
+	}
+	return true;
+}
+
+bool ImportPainterImageFile(const FString& Path, ECosmPainterKind Kind,
+	FCosmPainterTarget& OutTarget, FString& OutError)
+{
+	OutError.Reset();
+	TArray<uint8> Compressed;
+	if (!FFileHelper::LoadFileToArray(Compressed, *Path))
+	{
+		OutError = FString::Printf(TEXT("Cannot read %s"), *FPaths::GetCleanFilename(Path));
+		return false;
+	}
+	IImageWrapperModule& Module = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	if (Module.DetectImageFormat(Compressed.GetData(), Compressed.Num()) == EImageFormat::Invalid)
+	{
+		OutError = TEXT("Unsupported image format (use PNG, JPG, BMP or TGA)");
+		return false;
+	}
+	FImage Image;
+	if (!Module.DecompressImage(Compressed.GetData(), Compressed.Num(), Image))
+	{
+		OutError = TEXT("Cannot decode image");
+		return false;
+	}
+	if (Image.Format != ERawImageFormat::BGRA8)
+	{
+		Image.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+	}
+	if (Image.Format != ERawImageFormat::BGRA8 || Image.SizeX <= 0 || Image.SizeY <= 0)
+	{
+		OutError = TEXT("Cannot convert image to 8-bit RGBA");
+		return false;
+	}
+	const FImage& ConstImage = Image;
+	return ImportPainterImagePixels(ConstImage.AsBGRA8(), Image.SizeX, Image.SizeY, Kind, OutTarget, &OutError);
 }

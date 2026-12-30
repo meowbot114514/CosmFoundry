@@ -7,6 +7,7 @@
 #include "CosmBodyFrame.h"
 #include "CosmBodyRotation.h"
 #include "CosmOriginSubsystem.h"
+#include "CosmPlanetActor.h"
 #include "CosmTimeSubsystem.h"
 
 namespace
@@ -167,7 +168,7 @@ void UCosmOrbitSubsystem::ResolveAllPositions(double UniverseTimeSec)
 	}
 }
 
-void UCosmOrbitSubsystem::FeedFrameAnchor()
+void UCosmOrbitSubsystem::FeedFrameAnchor(double EndUniverseTimeSec)
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -181,18 +182,28 @@ void UCosmOrbitSubsystem::FeedFrameAnchor()
 		return;
 	}
 
-	const AActor* Focus = Origin->GetFocusActor();
-	if (!Focus)
+	// Use the authoritative focus position at the resolved epoch when available;
+	// the actor transform still holds the previous frame's (high-warp stale) pose.
+	FVector FocusUniM;
+	if (!Origin->GetFocusActor() || !Origin->ResolveFocusUniverseAt(EndUniverseTimeSec, FocusUniM))
 	{
 		return;
 	}
-
-	const FVector FocusUniM = Origin->ToUniverseM(Focus->GetActorLocation());
 	const FCosmBodyHandle Soi = FindSOIBody(FocusUniM);
-	FVector SoiUniM;
-	if (Soi.IsValid() && GetBodyPosition(Soi, SoiUniM))
+	FCosmBodyInfo SoiInfo;
+	if (Soi.IsValid() && GetBodyInfo(Soi, SoiInfo))
 	{
-		Origin->SetFrameBody(Soi, SoiUniM);
+		// Feed the body's spin so frame drag can hold a body-fixed offset. The
+		// lever arm covers the surface, atmosphere and a small margin; outside it
+		// (high orbits, SOI boundary, stars) the origin falls back to translation.
+		const FQuat BodyQuat = ACosmPlanetActor::IsRotationEnabled()
+			? FCosmBodyRotation::Evaluate(SoiInfo.RotationPeriodSec, SoiInfo.AxialTiltDeg,
+				SoiInfo.UniverseTimeSec)
+			: FQuat::Identity;
+		const double LeverCapM = SoiInfo.bHasSurface
+			? SoiInfo.SurfaceRadiusM + FMath::Max(SoiInfo.AtmosphereTopM, 50000.0) + 25000.0
+			: 0.0;
+		Origin->SetFrameBody(Soi, SoiInfo.UniPosM, BodyQuat, LeverCapM);
 	}
 }
 
@@ -205,10 +216,10 @@ void UCosmOrbitSubsystem::AdvanceEphemeris(const FCosmSimulationStep& Step)
 		CosmPerf::AddCounter(GetOrbitPerfMetrics().EphemerisUpdateCount);
 	}
 	ResolveAllPositions(Step.EndUniverseTimeSec);
-	FeedFrameAnchor();
+	FeedFrameAnchor(Step.EndUniverseTimeSec);
 	if (UCosmOriginSubsystem* Origin = GetWorld()->GetSubsystem<UCosmOriginSubsystem>())
 	{
-		Origin->TickAfterOrbit(Step.RealDeltaTimeSec);
+		Origin->TickAfterOrbit(Step.RealDeltaTimeSec, Step.EndUniverseTimeSec);
 	}
 	// Scene subscribers map terrain and its collision into the finalized world frame.
 	EphemerisUpdated.Broadcast();

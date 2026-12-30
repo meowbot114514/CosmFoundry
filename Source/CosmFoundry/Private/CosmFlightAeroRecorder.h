@@ -1,11 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/Future.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "CosmVesselAero.h"
 #include "CosmFlightAeroRecorder.generated.h"
 
 class AVessel;
-struct FCosmAeroPart;
 struct FCosmSimulationStep;
 
 /** One real-time flight aerodynamic sample (one CSV row). */
@@ -42,6 +43,9 @@ struct FCosmFlightAeroSample
 	double RefAreaM2 = 0.0;
 	double RefDiameterM = 0.0;
 	bool bLimited = false;
+	double RawForceN = 0.0;
+	double RawTorqueNm = 0.0;
+	double AppliedScale = 1.0;
 
 	// Attitude and real force vectors from LastAero (vessel-local axes).
 	FVector AngularVelocityLocalRad = FVector::ZeroVector;
@@ -90,6 +94,12 @@ struct FCosmFlightAeroSample
 	TArray<double> PartFuelKg;
 	TArray<FVector> PartForcesN;
 	TArray<FVector> PartPointsM;
+
+	// Distributed airframe component loads (single-piece aircraft), vessel-local.
+	TArray<FString> AircraftCompNames;
+	TArray<FVector> AircraftCompForcesN;
+	TArray<FVector> AircraftCompPointsM;
+	TArray<double> AircraftCompCl;
 };
 
 /**
@@ -121,6 +131,9 @@ public:
 	/** Geometry sidecar CSV (same stem + ".parts.csv"): one row per active aero part per vessel stage. */
 	static FString PartsCsvHeader();
 	static FString FormatPartRow(int32 VesselStage, const FVector& ComM, const FCosmAeroPart& Part, const FString& PartName);
+	/** One modeled airframe component row (same stage/com, parent_name links to the part row). */
+	static FString FormatComponentRow(int32 VesselStage, const FVector& ComM,
+		const FCosmAeroPart& Part, const FCosmAirframeComponent& Component, const FString& ParentName, int32 ComponentIndex);
 	static FString FormatPartsRows(const AVessel& Vessel, int32 VesselStage);
 	/** Fill a sample from the vessel's current state and latest aero result. */
 	static bool BuildSample(const AVessel& Vessel, FCosmFlightAeroSample& Out);
@@ -129,6 +142,7 @@ public:
 
 	/** Record one sample for the vessel immediately (used by the step callback and diagnostics). */
 	bool Record(const AVessel& Vessel);
+	/** Queue buffered rows onto the worker thread (never blocks the game thread). */
 	void Flush();
 	const FString& GetOutputPath() const { return OutputPath; }
 	const FString& GetPartsPath() const { return PartsPath; }
@@ -137,13 +151,17 @@ public:
 private:
 	void OnStep(const FCosmSimulationStep& Step);
 	bool EnsureFile();
-	bool WriteGeometry(const AVessel& Vessel, int32 Stage);
+	bool WriteGeometry(const AVessel& Vessel, int32 Stage, bool bRewrite);
+	void FlushAndWait();
+	static uint32 ComputeGeometrySignature(const AVessel& Vessel);
 
 	FString OutputPath;
 	FString PartsPath;
 	FString Pending;
+	TFuture<void> WriteTask;
 	int64 RowsWritten = 0;
 	int32 GeometryVesselStage = INDEX_NONE;
+	uint32 GeometrySignature = 0;
 	double LastSampleEpoch = -1.0e9;
 	double LastFlushWall = 0.0;
 };

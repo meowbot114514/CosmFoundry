@@ -174,6 +174,9 @@ def main():
     if args.replace and not args.targets:
         parser.error('Specify a batch or exact ID for replacement')
     for pid in ids:
+        if collect()[pid]['generator'] == 'aircraft':
+            print('CUSTOM BUILD (run build_f35a_airflow.py + build_f35a.py):', pid, flush=True)
+            continue
         build(all_parts[pid], args)
     print('FLEET COMPLETED', len(ids), flush=True)
 

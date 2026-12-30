@@ -1,0 +1,204 @@
+{
+  "removed": [
+    "DSI.Baffle.L",
+    "DSI.Baffle.R",
+    "nz.annulus.0",
+    "nz.annulus.1",
+    "nz.annulus.2",
+    "nz.annulus.3",
+    "nz.annulus.4",
+    "nz.annulus.5",
+    "nz.annulus.6",
+    "nz.blackout",
+    "nz.centre",
+    "nz.edgeShadow",
+    "nz.fluting.0",
+    "nz.fluting.1",
+    "nz.fluting.10",
+    "nz.fluting.11",
+    "nz.fluting.12",
+    "nz.fluting.13",
+    "nz.fluting.14",
+    "nz.fluting.15",
+    "nz.fluting.16",
+    "nz.fluting.17",
+    "nz.fluting.18",
+    "nz.fluting.19",
+    "nz.fluting.2",
+    "nz.fluting.20",
+    "nz.fluting.21",
+    "nz.fluting.22",
+    "nz.fluting.23",
+    "nz.fluting.24",
+    "nz.fluting.25",
+    "nz.fluting.26",
+    "nz.fluting.27",
+    "nz.fluting.28",
+    "nz.fluting.29",
+    "nz.fluting.3",
+    "nz.fluting.4",
+    "nz.fluting.5",
+    "nz.fluting.6",
+    "nz.fluting.7",
+    "nz.fluting.8",
+    "nz.fluting.9",
+    "nz.recess",
+    "nz.recessedCentre",
+    "nz.relief.0",
+    "nz.relief.1",
+    "nz.relief.2",
+    "nz.relief.3",
+    "nz.relief.4",
+    "nz.relief.5",
+    "nz.relief.6",
+    "nz.relief.7"
+  ],
+  "failures": [],
+  "checks": {
+    "new_mesh_topology": {
+      "Airflow.InletPlenum": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 802,
+        "triangles": 1912
+      },
+      "Airflow.SDuct.L": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 2800,
+        "triangles": 5600
+      },
+      "Airflow.SDuct.R": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 2800,
+        "triangles": 5600
+      },
+      "Engine.AfterburnerDuct": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 288,
+        "triangles": 576
+      },
+      "Engine.Case": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 336,
+        "triangles": 672
+      },
+      "Engine.Combustor": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 288,
+        "triangles": 576
+      },
+      "Engine.Compressor": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 648,
+        "triangles": 1296
+      },
+      "Engine.CoreCowl": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 480,
+        "triangles": 960
+      },
+      "Engine.CoreHub": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 240,
+        "triangles": 400
+      },
+      "Engine.Fan": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 728,
+        "triangles": 1360
+      },
+      "Engine.FlameHolders": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 696,
+        "triangles": 1392
+      },
+      "Engine.FuelSpray": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 200,
+        "triangles": 400
+      },
+      "Engine.Splitter": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 240,
+        "triangles": 480
+      },
+      "Engine.Turbine": {
+        "nonmanifold_edges": 0,
+        "boundary_edges": 0,
+        "polygons": 360,
+        "triangles": 720
+      }
+    },
+    "intake_to_engine_L": {
+      "streamlines": 9,
+      "clear": 9,
+      "fan_face_hit": [
+        "Engine.Fan",
+        0.71
+      ],
+      "fan_face_ok": true,
+      "blocked": []
+    },
+    "intake_to_engine_R": {
+      "streamlines": 9,
+      "clear": 9,
+      "fan_face_hit": [
+        "Engine.Fan",
+        0.75
+      ],
+      "fan_face_ok": true,
+      "blocked": []
+    },
+    "bypass_duct_to_exit": {
+      "rays": 96,
+      "clear": 96,
+      "blockers": {}
+    },
+    "afterburner_to_nozzle_exit": {
+      "rays": 161,
+      "clear": 161,
+      "blockers": {}
+    },
+    "nozzle_rear_first_hit": {
+      "Engine.FlameHolders": 40,
+      "Engine.Fan": 20,
+      "Engine.CoreCowl": 24,
+      "Engine.Turbine": 24,
+      "Engine.CoreHub": 13
+    }
+  },
+  "summary": {
+    "objects": 827,
+    "triangles": 729298,
+    "new_objects": [
+      "Airflow.InletPlenum",
+      "Airflow.SDuct.L",
+      "Airflow.SDuct.R",
+      "Engine.AfterburnerDuct",
+      "Engine.Case",
+      "Engine.Combustor",
+      "Engine.Compressor",
+      "Engine.CoreCowl",
+      "Engine.CoreHub",
+      "Engine.Fan",
+      "Engine.FlameHolders",
+      "Engine.FuelSpray",
+      "Engine.Splitter",
+      "Engine.Turbine"
+    ],
+    "new_triangles": 21944
+  },
+  "passed": true
+}

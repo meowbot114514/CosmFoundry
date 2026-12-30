@@ -2,10 +2,14 @@
 
 #include "Lab/CosmPlanetLabDocument.h"
 #include "Lab/CosmPlanetSeedFit.h"
+#include "HAL/FileManager.h"
+#include "IImageWrapperModule.h"
+#include "ImageCore.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
 
 namespace
 {
@@ -450,6 +454,99 @@ bool FCosmPlanetPainterFitTest::RunTest(const FString&)
 					FMath::IsNearlyEqual(A.Candidates[0].Score, B.Candidates[0].Score, 1.0e-12));
 			}
 		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmPlanetPainterImportTest, "CosmFoundry.PlanetLab.PainterImport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmPlanetPainterImportTest::RunTest(const FString&)
+{
+	auto Pixel = [](int32 R, int32 G, int32 B, int32 A = 255)
+	{
+		return FColor(uint8(R), uint8(G), uint8(B), uint8(A));
+	};
+
+	// Pixel legend for both world kinds.
+	TestEqual(TEXT("Earth blue is ocean"), int32(ClassifyPainterPixel(Pixel(28, 74, 132), ECosmPainterKind::Earth)), 2);
+	TestEqual(TEXT("Earth green is land"), int32(ClassifyPainterPixel(Pixel(62, 142, 84), ECosmPainterKind::Earth)), 1);
+	TestEqual(TEXT("Earth orange is mountain"), int32(ClassifyPainterPixel(Pixel(198, 126, 54), ECosmPainterKind::Earth)), 3);
+	TestEqual(TEXT("Earth light gray is mountain"), int32(ClassifyPainterPixel(Pixel(210, 210, 206), ECosmPainterKind::Earth)), 3);
+	TestEqual(TEXT("Earth tan is land"), int32(ClassifyPainterPixel(Pixel(205, 175, 125), ECosmPainterKind::Earth)), 1);
+	TestEqual(TEXT("Earth transparent is unpainted"), int32(ClassifyPainterPixel(Pixel(62, 142, 84, 0), ECosmPainterKind::Earth)), 0);
+	TestEqual(TEXT("Earth black is unpainted"), int32(ClassifyPainterPixel(Pixel(0, 0, 0), ECosmPainterKind::Earth)), 0);
+	TestEqual(TEXT("Moon dark plains are maria"), int32(ClassifyPainterPixel(Pixel(58, 60, 68), ECosmPainterKind::Moon)), 1);
+	TestEqual(TEXT("Moon blue is maria"), int32(ClassifyPainterPixel(Pixel(30, 70, 160), ECosmPainterKind::Moon)), 1);
+	TestEqual(TEXT("Moon light gray is highland"), int32(ClassifyPainterPixel(Pixel(176, 172, 160), ECosmPainterKind::Moon)), 2);
+	TestEqual(TEXT("Moon purple is crater"), int32(ClassifyPainterPixel(Pixel(126, 84, 156), ECosmPainterKind::Moon)), 3);
+	TestEqual(TEXT("Moon red is crater"), int32(ClassifyPainterPixel(Pixel(200, 60, 50), ECosmPainterKind::Moon)), 3);
+
+	// Equirectangular resampling, orientation and transparent regions.
+	{
+		TArray<FColor> Src;
+		Src.Init(Pixel(28, 74, 132), 8);
+		for (int32 X = 2; X < 4; ++X)
+		{
+			Src[0 * 4 + X] = Pixel(62, 142, 84);
+			Src[1 * 4 + X] = Pixel(62, 142, 84);
+		}
+		Src[0 * 4 + 2] = Pixel(198, 126, 54);
+		Src[0 * 4 + 3] = Pixel(198, 126, 54);
+		Src[1 * 4 + 0] = Pixel(0, 0, 0, 0);
+		Src[1 * 4 + 1] = Pixel(0, 0, 0, 0);
+		FCosmPainterTarget Target;
+		FString Error;
+		TestTrue(TEXT("Pixels import"),
+			ImportPainterImagePixels(TArrayView64<const FColor>(Src.GetData(), Src.Num()), 4, 2,
+				ECosmPainterKind::Earth, Target, &Error));
+		TestEqual(TEXT("Target width is 360"), Target.Width, 360);
+		TestEqual(TEXT("Target height is 180"), Target.Height, 180);
+		TestEqual(TEXT("North-west is ocean"), int32(Target.LabelAt(TestDirection(45.0, -90.0))), 2);
+		TestEqual(TEXT("North-east is mountain"), int32(Target.LabelAt(TestDirection(45.0, 90.0))), 3);
+		TestEqual(TEXT("South-east is land"), int32(Target.LabelAt(TestDirection(-45.0, 90.0))), 1);
+		TestEqual(TEXT("South-west transparent stays unpainted"), int32(Target.LabelAt(TestDirection(-45.0, -90.0))), 0);
+		TestEqual(TEXT("North pole row keeps the top source row"), int32(Target.LabelAt(TestDirection(89.5, -90.0))), 2);
+		const FCosmPainterTargetStats Stats = MeasurePainterTarget(Target, 4096);
+		TestTrue(TEXT("Imported target has painted classes"),
+			Stats.Primary > 0 && Stats.Secondary > 0 && Stats.Relief > 0 && Stats.UnpaintedFraction > 0.0);
+	}
+
+	// File decode round trip and error handling.
+	{
+		IImageWrapperModule& Module = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+		TArray<FColor> Src;
+		Src.Init(Pixel(28, 74, 132), 32 * 16);
+		for (int32 Y = 0; Y < 16; ++Y)
+		{
+			for (int32 X = 16; X < 32; ++X)
+			{
+				Src[Y * 32 + X] = Pixel(62, 142, 84);
+			}
+		}
+		FImage Image(32, 16, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+		FMemory::Memcpy(Image.RawData.GetData(), Src.GetData(), Src.Num() * sizeof(FColor));
+		TArray64<uint8> Encoded;
+		TestTrue(TEXT("Encode PNG fixture"), Module.CompressImage(Encoded, EImageFormat::PNG, Image));
+		const FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation");
+		const FString PngPath = Dir / (FGuid::NewGuid().ToString() + TEXT("-painter-import.png"));
+		const FString BadPath = Dir / (FGuid::NewGuid().ToString() + TEXT("-painter-import-bad.png"));
+		ON_SCOPE_EXIT
+		{
+			IFileManager::Get().Delete(*PngPath);
+			IFileManager::Get().Delete(*BadPath);
+		};
+		TestTrue(TEXT("Write PNG fixture"), FFileHelper::SaveArrayToFile(Encoded, *PngPath));
+		FCosmPainterTarget Target;
+		FString Error;
+		TestTrue(TEXT("Import PNG file"), ImportPainterImageFile(PngPath, ECosmPainterKind::Earth, Target, Error));
+		TestEqual(TEXT("PNG west is ocean"), int32(Target.LabelAt(TestDirection(0.0, -90.0))), 2);
+		TestEqual(TEXT("PNG east is land"), int32(Target.LabelAt(TestDirection(0.0, 90.0))), 1);
+		TestFalse(TEXT("Missing file fails"), ImportPainterImageFile(BadPath, ECosmPainterKind::Earth, Target, Error));
+		TestTrue(TEXT("Missing file explains failure"), Error.Contains(TEXT("Cannot read")));
+		const TArray<uint8> Garbage = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+		TestTrue(TEXT("Write garbage fixture"), FFileHelper::SaveArrayToFile(Garbage, *BadPath));
+		TestFalse(TEXT("Unsupported bytes fail"), ImportPainterImageFile(BadPath, ECosmPainterKind::Earth, Target, Error));
+		TestTrue(TEXT("Unsupported bytes explain failure"), Error.Contains(TEXT("Unsupported image format")));
 	}
 	return true;
 }

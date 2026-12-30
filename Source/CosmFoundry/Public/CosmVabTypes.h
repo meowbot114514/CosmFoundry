@@ -136,6 +136,10 @@ struct FCosmVabPart
 	UPROPERTY()
 	FCosmFairingConfig Fairing;
 
+	/** Editable per-part options (landing leg angle, engine closure shroud). */
+	UPROPERTY()
+	FCosmPartCustomization Customization;
+
 	/** Legacy endpoint links preserved with the editable part. */
 	UPROPERTY()
 	FCosmPartLinks Links;

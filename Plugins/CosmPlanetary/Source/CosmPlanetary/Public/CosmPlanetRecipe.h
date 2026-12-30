@@ -66,6 +66,13 @@ struct COSMPLANETARY_API FCosmPlanetRecipe
 	double Lacunarity = 2;
 	double Warp = 0.23;
 	double SeaLevel = 1200;
+	// Optional ecology/hydrology controls (Earth). Defaults leave legacy output unchanged.
+	double WindStrength = 1;
+	double OceanEvaporation = 1;
+	double RainShadow = 1;
+	double RiverDensity = 1;
+	double LakeAbundance = 1;
+	double WetlandBias = 1;
 
 	int32 Resolve(double LayerSeed) const { return int32(LayerSeed == 0 ? NoiseSeed : LayerSeed); }
 	static TConstArrayView<FCosmPlanetParameter> Parameters();
@@ -92,6 +99,10 @@ struct FCosmPlanetParameter
 	double Max;
 	double Step;
 	bool bPlanetField;
+	/** Optional parameters may be absent from older presets and are skipped
+	 *  from CacheKey while they equal Default (keeps old bake hashes stable). */
+	bool bOptional = false;
+	double Default = 0.0;
 	bool Supports(const FCosmPlanetRecipe& R) const
 	{
 		return Kind == FCosmPlanetRecipe::EKind::Legacy || Kind == R.Kind;

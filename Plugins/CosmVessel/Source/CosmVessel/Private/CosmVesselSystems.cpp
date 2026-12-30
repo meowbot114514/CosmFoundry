@@ -1,6 +1,7 @@
 #include "CosmVesselSystems.h"
 #include "Performance/CosmLive.h"
 #include "CosmResources.h"
+#include "CosmSolarBatch.h"
 #include "CosmSun.h"
 
 #include "CosmOrbitSubsystem.h"
@@ -311,66 +312,97 @@ void CosmSolarSettlement::Settle(FCosmElectricalBus& Bus, const FVector& ShipUni
 		[&ShipUniM](double) { return ShipUniM; });
 }
 
+namespace
+{
+	bool SampleSolarFrame(const UCosmOrbitSubsystem& Orbit, FCosmBodyHandle Star,
+		TConstArrayView<FCosmBodyInfo> Bodies, double MidSec, FVector& StarUniM,
+		TArray<CosmSun::FCosmSunOccluder>& Occluders)
+	{
+		FCosmBodyInfo StarInfo;
+		if (!Star.IsValid() || !Orbit.GetBodyInfoAtTime(Star, MidSec, StarInfo)) { return false; }
+		StarUniM = StarInfo.UniPosM;
+		Occluders.Reset(Bodies.Num());
+		for (const FCosmBodyInfo& Body : Bodies)
+		{
+			FCosmBodyInfo Info;
+			if (Body.Handle != Star && Orbit.GetBodyInfoAtTime(Body.Handle, MidSec, Info) && Info.SurfaceRadiusM > 0.0)
+			{
+				Occluders.Add({Info.UniPosM, Info.SurfaceRadiusM});
+			}
+		}
+		return true;
+	}
+
+	void SettleVisibility(FCosmElectricalBus& Bus, double StartEpochSec, double TotalSec,
+		bool bSas, double RcsPulseSec, TFunctionRef<double(double)> VisibilityAt)
+	{
+		COSM_LIVE(Solar);
+		if (!FMath::IsFinite(TotalSec) || TotalSec <= 0.0)
+		{
+			Bus.Advance(FMath::Max(TotalSec, 0.0), 0.0, bSas, RcsPulseSec);
+			return;
+		}
+		const int32 Slices = FMath::Clamp(FMath::CeilToInt(TotalSec / 10.0), 1, 4096);
+		const double Slice = TotalSec / Slices;
+		for (int32 Index = 0; Index < Slices; ++Index)
+		{
+			const double MidSec = StartEpochSec + (Index + 0.5) * Slice;
+			Bus.Advance(Slice, VisibilityAt(MidSec), bSas, Index == 0 ? RcsPulseSec : 0.0);
+		}
+	}
+}
+
+FCosmSolarBatch::FCosmSolarBatch(const UCosmOrbitSubsystem& InOrbit, TConstArrayView<FCosmBodyInfo> InBodies)
+	: Orbit(InOrbit), Bodies(InBodies), Star(InOrbit.GetRootBodyHandle())
+{
+}
+
+void FCosmSolarBatch::Settle(FCosmElectricalBus& Bus, double StartEpochSec, double ElapsedSec,
+	bool bSas, TFunctionRef<FVector(double)> ShipAtSec)
+{
+	// No quantisation of epochs, even when a craft starts part-way through a warp.
+	// Bound both snapshot count and total occluders. Rare excess epochs use the scratch frame.
+	const int32 Limit = FMath::Min(4096, 65536 / FMath::Max(Bodies.Num(), 1));
+	SettleVisibility(Bus, StartEpochSec, ElapsedSec, bSas, 0.0, [&](double MidSec)
+	{
+		const FVector ShipUniM = ShipAtSec(MidSec);
+		FSnapshot* Frame = Snapshots.Find(MidSec);
+		if (!Frame)
+		{
+			Frame = Snapshots.Num() < Limit ? &Snapshots.Add(MidSec) : &Scratch;
+			Frame->bValid = SampleSolarFrame(Orbit, Star, Bodies, MidSec, Frame->StarUniM, Frame->Occluders);
+		}
+		return Frame->bValid ? CosmSun::SunVisibility(ShipUniM, Frame->StarUniM, Frame->Occluders) : 1.0;
+	});
+}
+
 void CosmSolarSettlement::Settle(FCosmElectricalBus& Bus,
 	double StartEpochSec, double TotalSec, bool bSas, double RcsPulseSec,
 	const UCosmOrbitSubsystem& Orbit, const FShipPositionSampler& ShipAtSec)
 {
 	const FCosmBodyHandle Star = Orbit.GetRootBodyHandle();
-	TArray<FCosmBodyInfo> AllBodies;
-	Orbit.GetAllBodies(AllBodies);
-	const FOccluderSampler OccludersAt =
-		[&Orbit, Star, AllBodies](double MidSec, const FVector& ShipUniM,
-			FVector& OutStarUniM, TArray<CosmSun::FCosmSunOccluder>& OutOccluders) -> bool
-	{
-		FCosmBodyInfo StarInfo;
-		if (!Star.IsValid() || !Orbit.GetBodyInfoAtTime(Star, MidSec, StarInfo))
+	TArray<FCosmBodyInfo> Bodies;
+	Orbit.GetAllBodies(Bodies);
+	SettleSampled(Bus, StartEpochSec, TotalSec, bSas, RcsPulseSec, ShipAtSec,
+		[&](double MidSec, const FVector&, FVector& StarUniM, TArray<CosmSun::FCosmSunOccluder>& Occluders)
 		{
-			return false;
-		}
-		OutStarUniM = StarInfo.UniPosM;
-		for (const FCosmBodyInfo& Body : AllBodies)
-		{
-			FCosmBodyInfo Info;
-			if (Body.Handle != Star
-				&& Orbit.GetBodyInfoAtTime(Body.Handle, MidSec, Info)
-				&& Info.SurfaceRadiusM > 0.0)
-			{
-				CosmSun::FCosmSunOccluder& Occluder = OutOccluders.AddDefaulted_GetRef();
-				Occluder.CentreUniM = Info.UniPosM;
-				Occluder.RadiusM = Info.SurfaceRadiusM;
-			}
-		}
-		return true;
-	};
-	SettleSampled(Bus, StartEpochSec, TotalSec, bSas, RcsPulseSec, ShipAtSec, OccludersAt);
+			return SampleSolarFrame(Orbit, Star, Bodies, MidSec, StarUniM, Occluders);
+		});
 }
 
 void CosmSolarSettlement::SettleSampled(FCosmElectricalBus& Bus,
 	double StartEpochSec, double TotalSec, bool bSas, double RcsPulseSec,
 	const FShipPositionSampler& ShipAtSec, const FOccluderSampler& OccludersAtSec)
 {
-	COSM_LIVE(Solar);
-	if (!FMath::IsFinite(TotalSec) || TotalSec <= 0.0)
+	TArray<CosmSun::FCosmSunOccluder> Occluders;
+	SettleVisibility(Bus, StartEpochSec, TotalSec, bSas, RcsPulseSec, [&](double MidSec)
 	{
-		Bus.Advance(FMath::Max(TotalSec, 0.0), 0.0, bSas, RcsPulseSec);
-		return;
-	}
-	constexpr double SliceSec = 10.0;
-	const int32 Slices = FMath::Clamp(FMath::CeilToInt(TotalSec / SliceSec), 1, 4096);
-	const double Slice = TotalSec / Slices;
-	for (int32 Index = 0; Index < Slices; ++Index)
-	{
-		const double MidSec = StartEpochSec + (Index + 0.5) * Slice;
 		const FVector ShipUniM = ShipAtSec(MidSec);
-		double Visibility = 1.0;
 		FVector StarUniM;
-		TArray<CosmSun::FCosmSunOccluder> Occluders;
-		if (OccludersAtSec(MidSec, ShipUniM, StarUniM, Occluders))
-		{
-			Visibility = CosmSun::SunVisibility(ShipUniM, StarUniM, Occluders);
-		}
-		Bus.Advance(Slice, Visibility, bSas, Index == 0 ? RcsPulseSec : 0.0);
-	}
+		Occluders.Reset();
+		return OccludersAtSec(MidSec, ShipUniM, StarUniM, Occluders)
+			? CosmSun::SunVisibility(ShipUniM, StarUniM, Occluders) : 1.0;
+	});
 }
 CosmSolarSettlement::FShipPositionSampler CosmSolarSettlement::MakeLinearIntervalSampler(
 	const FVector& StartPosM, const FVector& EndPosM, double StartSec, double EndSec)

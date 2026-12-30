@@ -72,7 +72,7 @@
         "gravity": 9.81,
         "seaLevel": 1200.0,
         "ocean": true,
-        "oceanFraction": 0.70,
+        "oceanFraction": 0.67,
         "tectonicPlates": 24,
         "continentalFraction": 0.44,
         "oceanColor": [10, 48, 105],
@@ -95,7 +95,13 @@
         "warpAtmosphereRate": 4.0,
         "warpSpaceRate": 1000.0,
         "noiseSeed": 20261125,
-        "generation": { "version": 2 },
+        "generation": {
+          "version": 2,
+          "landSeed": 555030721,
+          "coastSeed": 934563649,
+          "rangeSeed": 176303505,
+          "hillSeed": 487766625
+        },
         "noiseLayers": [
           { "type": "fbm", "frequency": 1.6, "amplitude": 6240.0, "octaves": 5, "warp": 0.18 },
           { "type": "ridged", "frequency": 6.5, "amplitude": 3360.0, "octaves": 6, "warp": 0.30 },

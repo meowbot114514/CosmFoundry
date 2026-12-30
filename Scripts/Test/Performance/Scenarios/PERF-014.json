@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "scenario_id": "PERF-014",
+  "name": "EntrySweep",
+  "description": "Scripted altitude sweep from 400 km to contact with manual atmosphere and heat sampling.",
+  "test": "CosmFoundry.Performance.Special",
+  "rendered": true,
+  "clock_mode": "realtime",
+  "frame_cap": 0,
+  "warmup_seconds": 2,
+  "measure_seconds": 18,
+  "iterations": 1,
+  "seed": 20261125,
+  "variants": [{ "id": "entry", "arguments": [] }],
+  "arguments": [
+    "-RenderOffscreen",
+    "-Windowed",
+    "-ForceRes",
+    "-ResX=1920",
+    "-ResY=1080",
+    "-NoVSync"
+  ]
+}

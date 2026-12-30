@@ -74,9 +74,17 @@ private:
 
 	UPROPERTY()
 	TArray<FCosmVesselRecord> Records;
+	// Index only, never keep pointers across array reallocations or swap removals.
+	TMap<FName, int32> RecordById;
 	UPROPERTY()
 	TWeakObjectPtr<ACosmVesselSwarmRenderer> SwarmRenderer;
 	TWeakObjectPtr<APawn> MapViewer;
+	// The representative visual is selected once per layout revision. Do not retain assets on clear.
+	uint64 ProxyRevision = MAX_uint64;
+	TWeakObjectPtr<UPartDefinition> ProxyPart;
+	TSet<FName> TinyProxyIds;
+	TArray<FTransform> DetailedTransforms;
+	TArray<FTransform> TinyTransforms;
 	TMap<uint32, FCosmBodyInfo> CachedBodies;
 	double LastOrbitUpdateSec = -1.0;
 	double LastPromotionSec = -1.0;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/Future.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "CosmTelemetry.h"
 #include "CosmTelemetrySubsystem.generated.h"
@@ -110,6 +111,9 @@ private:
 	int32 RotationIndex = 0;
 	double LastFlushWall = 0.0;
 	double ExportStartUtc = 0.0;
+	TFuture<void> ExportWrite;
+	bool bSampleFileCreated = false;
+	bool bEventFileCreated = false;
 
 	mutable FCosmVisualizationSnapshot CachedSnapshot;
 	mutable double CachedSnapshotWall = -1.0;

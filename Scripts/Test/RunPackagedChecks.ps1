@@ -24,7 +24,9 @@ function Get-GameBinary([string]$Archive) {
 
 function Invoke-Game($Binary, [string]$Label, [string]$UserDirectory, [string[]]$Arguments) {
     $logPath = Join-Path $runRoot "$Label.log"
+    & (Join-Path $PSScriptRoot "StartTestMonitors.ps1") -SavedDir (Join-Path $UserDirectory "Saved")
     $argsForProcess = @(
+        "-CosmStream",
         "-unattended", "-nop4", "-NoSound", "-NoSplash", "-noexceptionhandler",
         ('"-UserDir={0}"' -f $UserDirectory),
         ('"-abslog={0}"' -f $logPath)

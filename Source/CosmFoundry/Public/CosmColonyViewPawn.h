@@ -12,7 +12,6 @@ class ACosmPlanetActor;
 class ACosmConstructionSite;
 class UBuildingDefinition;
 class UCameraComponent;
-class UPointLightComponent;
 class UProceduralMeshComponent;
 class UCosmColonySubsystem;
 
@@ -89,9 +88,6 @@ public:
 private:
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UCameraComponent> Camera;
-
-	UPROPERTY(VisibleAnywhere)
-	TObjectPtr<UPointLightComponent> FillLight;
 
 	/** Planet-wide district grid: one static mesh, one draw call. */
 	UPROPERTY(VisibleAnywhere)

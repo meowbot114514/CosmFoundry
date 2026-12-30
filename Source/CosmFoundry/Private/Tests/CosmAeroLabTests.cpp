@@ -43,6 +43,20 @@ bool FCosmAeroLabLoads::RunTest(const FString&)
 	S.bLimit = false;
 	T.Evaluate(*Craft,Home,S);
 	TestEqual(TEXT("Full COM"), T.Center.Z, 1.8, 1.e-7);
+	// Compare like-for-like axes and fuel state with the VAB preview.
+	auto PreviewSettings = S;
+	PreviewSettings.Mach = 0.30;
+	PreviewSettings.bLimit = true;
+	FTunnel Probe;
+	Probe.Evaluate(*Craft, Home, PreviewSettings);
+	const auto Pitch = Probe.PitchMargin;
+	PreviewSettings.Roll = 90.0;
+	Probe.Evaluate(*Craft, Home, PreviewSettings);
+	const auto Preview = CosmVesselAero::Preview(*Craft);
+	if (!TestTrue(TEXT("Both axes have a normal response"),
+		Pitch.IsSet() && Probe.PitchMargin.IsSet() && Preview.bHasPressure)) { return false; }
+	TestEqual(TEXT("VAB agrees with the weaker of the two unbounded tunnel probes"),
+		Preview.Margin, FMath::Min(Pitch.GetValue(), Probe.PitchMargin.GetValue()), 1.e-6);
 	TestEqual(TEXT("Air-relative q"), T.Result.DynamicPressurePa, .5*T.Air.DensityKgM3*FMath::Square(T.Air.SoundSpeedMps*S.Mach),1.e-5);
 	TestEqual(TEXT("AoA sweep"),T.Lift.Num(),61);
 	TestTrue(TEXT("Transonic sample"),T.Drag.ContainsByPredicate([](const auto& V){return FMath::IsNearlyEqual(V.X,1.05,1.e-6);}));

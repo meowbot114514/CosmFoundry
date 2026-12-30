@@ -127,7 +127,7 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 | Cone 反向（0.92×MachCd） | 0.922 | 1.242 | 1.726 | 0.922 | 1.027 | 1.242 | 无直接单件数据；平板/钝底法向阻力同量级 | 只用迎风底面 ReverseCd，不叠加尾流底阻（待补参考） |
 | 防热盾反向（1.28×MachCd） | 1.283 | 1.727 | 2.401 | 1.283 | 1.429 | 1.728 | 修正牛顿 `Cp,max`：M=5 为 1.809、M=10 为 1.832；Apollo CM 风洞/飞行数据（TN D-3890/D-5514/D-4185） | 仍为半经验常数×MachCd；Apollo 表 III M≥2.08 的 170°–172° `-CA` 约 1.44–1.51，M<2 与浅球冠本体数据仍缺，留待后续 |
 
-`ReferenceBaseline` 断言上表快照（M=2 与 M=5 的 Sphere/Cube/Cone 前体+底阻/Cone 反向/Shield 数值）并通过 `AddInfo` 打印全表；`CosmFoundry.AeroValidation.ShapeDragTables` 逐点核对 Sphere/Cube 表与参考 CSV 及球体各向同性（§4.4.1c），`CosmFoundry.AeroValidation.ConeForedrag` 逐点验证 8 个半角 × 22 个 Mach 节点的 Cone 查表与底阻拆分（§4.4.1b）。`CosmFoundry.Part.CatalogConsistency` 对全部 94 个目录部件逐件审计刚体/视觉/气动分派。整机级的 HB-2 / AGARD-B 参考模型断言见 §4.4。
+`ReferenceBaseline` 断言上表快照（M=2 与 M=5 的 Sphere/Cube/Cone 前体+底阻/Cone 反向/Shield 数值）并通过 `AddInfo` 打印全表；`CosmFoundry.AeroValidation.ShapeDragTables` 逐点核对 Sphere/Cube 表与参考 CSV 及球体各向同性（§4.4.1c），`CosmFoundry.AeroValidation.ConeForedrag` 逐点验证 8 个半角 × 22 个 Mach 节点的 Cone 查表与底阻拆分（§4.4.1b）。`CosmFoundry.Part.CatalogConsistency` 对全部 95 个目录部件逐件审计刚体/视觉/气动分派（含 2026-12-29 新增的 Aircraft 整体机分支）。整机级的 HB-2 / AGARD-B 参考模型断言见 §4.4。
 
 ### 4.3 下一轮模型修改顺序（待确认后实施）
 
@@ -172,8 +172,8 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 
 #### 4.4.1c 部件一致性审计与外形阻力表（第四轮新增）
 
-- `CosmFoundry.Part.CatalogConsistency` 对目录 **94 件**逐件通过 `CosmPartCatalog::CreatePart` + `BuildParts` + `SolveParts` 探测，日志分派计数：`SphereTable=4`（pod_mk1、antenna_dish、antenna_optical、goo）、`CubeTable=15`、`CylinderBody=36`、`Engine=13`、`SharpCone=9`（nose_cone/nose_cone_l/nose_cone_s/nose_cone_xl、cfp-000045/46/47 整流罩头锥、pod_mk3、antenna）、`Frustum=3`（adapter/adapter_s/adapter_l）、`Wing=5`、`Parachute=6`、`HeatShield=3`，合计 94。
-- 刚体/建模/视觉：94 件全部 `Visual.MeshScaleM == Physics.SizeM`、`Visual.Shape == Physics.AeroShape`、质量 > 0、上下连接节点位于 ±Z/2 且方向 ±Z；91 件盒代理部件 COM=0 且惯量为尺寸的实心盒公式（与 Chaos 焊接盒密度分布一致），3 件圆台使用精确实心圆台 COM（偏向 −Z 大端）与惯量（`CosmFoundry.Flight.RigidBody.AdapterCompound` 与 `CosmFoundry.AeroLab.ReducerPhysics` 已锁定）。唯一非轴对称的“圆形”部件是 `cfp-000048`（ATL-1 着陆腿 1.5982×0.5×2.8656，按椭圆截面柱近似，审计日志显式列出）。
+- `CosmFoundry.Part.CatalogConsistency` 对目录 **95 件**逐件通过 `CosmPartCatalog::CreatePart` + `BuildParts` + `SolveParts` 探测，日志分派计数：`SphereTable=4`（pod_mk1、antenna_dish、antenna_optical、goo）、`CubeTable=15`、`CylinderBody=36`、`Aircraft=1`（f35a，单独由 `CosmFoundry.Part.F35A.*` 校核）、`Engine=13`、`SharpCone=9`（nose_cone/nose_cone_l/nose_cone_s/nose_cone_xl、cfp-000045/46/47 整流罩头锥、pod_mk3、antenna）、`Frustum=3`（adapter/adapter_s/adapter_l）、`Wing=5`、`Parachute=6`、`HeatShield=3`，合计 95。
+- 刚体/建模/视觉：95 件全部 `Visual.MeshScaleM == Physics.SizeM`、`Visual.Shape == Physics.AeroShape`、质量 > 0、上下连接节点位于 ±Z/2 且方向 ±Z；91 件盒代理部件 COM=0 且惯量为尺寸的实心盒公式（与 Chaos 焊接盒密度分布一致），3 件圆台使用精确实心圆台 COM（偏向 −Z 大端）与惯量，1 件 Aircraft（`f35a`）使用显式 35% MAC 重心与干/湿惯量（`CosmFoundry.Flight.RigidBody.AdapterCompound` 与 `CosmFoundry.AeroLab.ReducerPhysics` 已锁定圆台）。唯一非轴对称的“圆形”部件是 `cfp-000048`（ATL-1 着陆腿 1.5982×0.5×2.8656，按椭圆截面柱近似，审计日志显式列出）。
 - 气动分派修正：
   1. 圆台判断先于尖锥分支：目录圆台此前因 `AeroShape=Cone` 进入尖锥分支，按底径半角 `atan(0.5·D/L)`（adapter 46.2°、adapter_s 24.1°、adapter_l 49.5°）查表；现统一用扩张半角 `atan((D下−D上)/(2L))`（27.5°/12.6°/21.3°）× 暴露环面 `1−(D上/D下)²`（0.75/0.75/0.556），与 HB-2 圆台试验件口径一致。圆台默认 `ReverseCd=0.92/SideCd=0.68` 与 `AeroShape` 标签无关。
   2. 发动机（13 件，11 件 Cone + 2 件 SRB Cylinder）不再因 `AeroShape=Cone` 进入尖锥查表；前/后向一律 0.84×MachCd（`HasEngine` 覆盖生效），基准单件探测 M1.15 前体 Cd=1.638。降落伞包（6 件，3 件 Cone + 3 件 Cylinder）统一 0.72×MachCd、侧向 0.68，不再因 Cone 标签被当作尖锥（旧 M0.3 下 32° 伞包 Cd≈0.15 而非机体 0.72）。

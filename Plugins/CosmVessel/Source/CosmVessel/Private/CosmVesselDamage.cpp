@@ -385,9 +385,13 @@ void AVessel::ComputeSectionLoadsInternal(bool bImpact, const FVector& ImpactAcc
 			{
 				continue;
 			}
-			External[Record.PartIndex] += Record.ForceLocalN;
+			// The integration ledger stays capped. Only the aerodynamic rows
+			// in this non-impact structural calculation recover the raw load.
+			const FVector Force = Record.Source == CosmStructure::ECosmLoadSource::Aero && LastAero.bLimited
+				&& LastAero.AppliedScale > 0.0 ? Record.ForceLocalN / LastAero.AppliedScale : Record.ForceLocalN;
+			External[Record.PartIndex] += Force;
 			ExternalTorque[Record.PartIndex] += Record.TorqueLocalNm
-				+ FVector::CrossProduct(Record.PointLocalM - Center[Record.PartIndex], Record.ForceLocalN);
+				+ FVector::CrossProduct(Record.PointLocalM - Center[Record.PartIndex], Force);
 		}
 		for (int32 I = 0; I < Num; ++I)
 		{
@@ -1126,7 +1130,8 @@ bool AVessel::HasFairing() const
 		if (!Instance.Part || Instance.Stage < CurrentStage) { continue; }
 		if (CosmFairing::IsSection(Instance.Part)) { return true; }
 		if (CosmFairing::IsRing(Instance.Part)
-			&& CosmFairing::IsLegacyShroudActive(Instance.Part, Instance.Fairing))
+			&& (CosmFairing::HasCustomProfile(Instance.Fairing)
+				|| CosmFairing::IsLegacyShroudActive(Instance.Part, Instance.Fairing)))
 		{
 			return true;
 		}
@@ -1184,18 +1189,22 @@ bool AVessel::JettisonFairings()
 		}
 	}
 	TArray<int32> LegacyRings;
+	TArray<int32> ProfileRings;
 	for (int32 I = 0; I < VesselDefinition->Parts.Num(); ++I)
 	{
 		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[I];
 		if (!Instance.Part || Instance.Stage < CurrentStage) { continue; }
-		if (CosmFairing::IsRing(Instance.Part)
-			&& CosmFairing::IsLegacyShroudActive(Instance.Part, Instance.Fairing)
-			&& !RingsWithSections.Contains(I))
+		if (!CosmFairing::IsRing(Instance.Part) || RingsWithSections.Contains(I)) { continue; }
+		if (CosmFairing::HasCustomProfile(Instance.Fairing))
+		{
+			ProfileRings.Add(I);
+		}
+		else if (CosmFairing::IsLegacyShroudActive(Instance.Part, Instance.Fairing))
 		{
 			LegacyRings.Add(I);
 		}
 	}
-	if (SectionIndices.IsEmpty() && LegacyRings.IsEmpty()) { return false; }
+	if (SectionIndices.IsEmpty() && LegacyRings.IsEmpty() && ProfileRings.IsEmpty()) { return false; }
 
 	FTransform ParentTransform = GetActorTransform();
 	ParentTransform.SetRotation(GetPhysicsAttitude());
@@ -1214,8 +1223,10 @@ bool AVessel::JettisonFairings()
 		const CosmFairing::FPetalPlacement& Placement) -> bool
 	{
 		if (!OwnerInstance.Part) { return false; }
-		UStaticMesh* Mesh = CosmVesselVisuals::GetFairingPetalMesh(
-			Placement.Role, Placement.Petals);
+		UStaticMesh* Mesh = Placement.Profile.Num() >= 2
+			? CosmVesselVisuals::GetFairingProfileMesh(
+				Placement.Profile, Placement.Petals, Placement.PetalIndex)
+			: CosmVesselVisuals::GetFairingPetalMesh(Placement.Role, Placement.Petals);
 		if (!Mesh) { return false; }
 		const FTransform Transform = Placement.RelTransform * ParentTransform;
 		FActorSpawnParameters Params;
@@ -1263,20 +1274,26 @@ bool AVessel::JettisonFairings()
 			}
 		}
 	}
-	for (const int32 RingIndex : LegacyRings)
+	auto SpawnRingPetals = [&](const TArray<int32>& RingIndices) -> bool
 	{
-		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[RingIndex];
-		Placements.Reset();
-		CosmFairing::AppendJettisonPetals(Instance, Placements);
-		for (const CosmFairing::FPetalPlacement& Placement : Placements)
+		for (const int32 RingIndex : RingIndices)
 		{
-			if (!SpawnPetal(Instance, Placement))
+			const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[RingIndex];
+			Placements.Reset();
+			CosmFairing::AppendJettisonPetals(Instance, Placements);
+			for (const CosmFairing::FPetalPlacement& Placement : Placements)
 			{
-				for (ACosmDebris* Already : Spawned) { if (Already) { Already->Destroy(); } }
-				return false;
+				if (!SpawnPetal(Instance, Placement))
+				{
+					for (ACosmDebris* Already : Spawned) { if (Already) { Already->Destroy(); } }
+					return false;
+				}
 			}
 		}
-	}
+		return true;
+	};
+	if (!SpawnRingPetals(LegacyRings)) { return false; }
+	if (!SpawnRingPetals(ProfileRings)) { return false; }
 	if (Spawned.IsEmpty()) { return false; }
 
 	UVesselDefinition* Survivor = NewObject<UVesselDefinition>(this);
@@ -1288,6 +1305,19 @@ bool AVessel::JettisonFairings()
 		FCosmFairingConfig& Config = Survivor->Parts[RingIndex].Fairing;
 		Config.Version = 1;
 		Config.bLegacyShroud = false;
+		Config.Petals = CosmFairing::NormalizePetals(Config.Petals);
+	}
+	// The custom vertical profile shell is released in petals; the interface
+	// ring stays on the craft as a bare ring afterwards.
+	for (const int32 RingIndex : ProfileRings)
+	{
+		if (!Survivor->Parts.IsValidIndex(RingIndex)) { continue; }
+		FCosmFairingConfig& Config = Survivor->Parts[RingIndex].Fairing;
+		Config.Version = 1;
+		Config.bLegacyShroud = false;
+		Config.Profile.Reset();
+		Config.bProfileClosed = false;
+		Config.ProfileCursor = -1;
 		Config.Petals = CosmFairing::NormalizePetals(Config.Petals);
 	}
 	// A ring that carried explicit sections never keeps an implicit shroud.

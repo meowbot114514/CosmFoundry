@@ -69,6 +69,7 @@ $ConsoleLogPath = Join-Path $LogDir "$RunName-$Stamp.console.log"
 
 $testArgs = @(
     $ProjectFile,
+    "-CosmStream",
     "-ExecCmds=$(if ($Cvar) { "$Cvar, " })Automation RunTests $TestFilter; Quit",
     "-unattended",
     "-nop4",
@@ -109,6 +110,7 @@ Write-Host "  Console: $ConsoleLogPath"
 Write-Host "  Report : $ReportDir"
 Write-Host ""
 
+& (Join-Path $PSScriptRoot "StartTestMonitors.ps1") -SavedDir (Join-Path (Split-Path $ProjectFile -Parent) "Saved")
 & $EditorCmd @testArgs 2>&1 | Tee-Object -FilePath $ConsoleLogPath
 $exitCode = $LASTEXITCODE
 

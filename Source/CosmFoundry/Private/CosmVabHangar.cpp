@@ -425,19 +425,95 @@ void ACosmVabHangar::BuildHangar()
 	AddMesh(TEXT("PadCurb"), Cylinder, FVector(280, 0, 0.62),
 		FVector(63, 63, 0.16),
 		FLinearColor(0.42f, 0.40f, 0.34f, 1.0f), false);
-	AddMesh(TEXT("PadApproachLineL"), Cube,
-		FVector(420, -18, 0.22), FVector(220, 0.8, 0.05),
-		FLinearColor(0.72f, 0.62f, 0.18f, 1.0f), false);
-	AddMesh(TEXT("PadApproachLineR"), Cube,
-		FVector(420, 18, 0.22), FVector(220, 0.8, 0.05),
-		FLinearColor(0.72f, 0.62f, 0.18f, 1.0f), false);
-	for (int32 Dash = 0; Dash < 8; ++Dash)
+	// ---- runway ----------------------------------------------------------
+	// A 900 m paved strip leaves the apron edge along local +X, so a horizontal
+	// aircraft lifts off away from the hangar. The flat deck top sits at
+	// RunwayTopZM; ACosmVabHangar::RunwayRadiusAt exposes the same plane to
+	// CosmFlightSurface::SampleFloor for wheels, EVA and landings.
+	const double RStart = RunwayStartXM;
+	const double REnd = RunwayEndXM;
+	const double RHalfW = RunwayHalfWidthM;
+	const double RMid = 0.5 * (RStart + REnd);
+	const double RLen = REnd - RStart;
+	const double RTop = RunwayTopZM;
+	const FLinearColor RunwaySlabColor(0.055f, 0.058f, 0.064f, 1.0f);
+	const FLinearColor RunwayShoulderColor(0.14f, 0.145f, 0.155f, 1.0f);
+	const FLinearColor RunwayPaint(0.86f, 0.87f, 0.89f, 1.0f);
+	const FLinearColor RunwayLightWarm(1.0f, 0.86f, 0.36f, 1.0f);
+	const FLinearColor RunwayLightGreen(0.25f, 1.0f, 0.45f, 1.0f);
+	const FLinearColor RunwayLightRed(1.0f, 0.22f, 0.16f, 1.0f);
+	AddMesh(TEXT("Runway"), Cube, FVector(RMid, 0.0, RTop - 0.5),
+		FVector(RLen, 2.0 * RHalfW, 1.0), RunwaySlabColor);
+	AddMesh(TEXT("RunwayShoulderL"), Cube, FVector(RMid, -(RHalfW + 2.0), RTop - 0.75),
+		FVector(RLen + 2.0, 4.0, 1.5), RunwayShoulderColor);
+	AddMesh(TEXT("RunwayShoulderR"), Cube, FVector(RMid, RHalfW + 2.0, RTop - 0.75),
+		FVector(RLen + 2.0, 4.0, 1.5), RunwayShoulderColor);
+	AddMesh(TEXT("RunwayFoundation"), Cube, FVector(RMid, 0.0, RTop - 25.5),
+		FVector(RLen - 4.0, 2.0 * RHalfW - 3.0, 50.0),
+		FLinearColor(0.035f, 0.038f, 0.044f, 1.0f));
+	const double MarkZ = RTop + 0.02;
+	// Edge stripes.
+	AddMesh(TEXT("RunwayEdgeL"), Cube, FVector(RMid, -(RHalfW - 1.0), MarkZ),
+		FVector(RLen - 12.0, 0.8, 0.04), RunwayPaint, false);
+	AddMesh(TEXT("RunwayEdgeR"), Cube, FVector(RMid, RHalfW - 1.0, MarkZ),
+		FVector(RLen - 12.0, 0.8, 0.04), RunwayPaint, false);
+	// Centerline dashes.
+	for (int32 Dash = 0; Dash < 14; ++Dash)
 	{
-		AddMesh(*FString::Printf(TEXT("PadCenterDash%d"), Dash), Cube,
-			FVector(325.0 + Dash * 26.0, 0, 0.23),
-			FVector(10, 0.9, 0.05),
-			FLinearColor(0.72f, 0.62f, 0.18f, 1.0f), false);
+		AddMesh(*FString::Printf(TEXT("RunwayCenterDash%02d"), Dash), Cube,
+			FVector(RStart + 34.0 + Dash * 62.0, 0.0, MarkZ),
+			FVector(30.0, 0.9, 0.04), RunwayPaint, false);
 	}
+	// Threshold piano keys at both ends and aiming-point blocks.
+	for (int32 End = 0; End < 2; ++End)
+	{
+		const double X = End == 0 ? RStart + 28.0 : REnd - 28.0;
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			for (int32 Key = 0; Key < 5; ++Key)
+			{
+				AddMesh(*FString::Printf(TEXT("RunwayThreshold%d_%d_%d"), End, Side, Key), Cube,
+					FVector(X, Side * (2.2 + Key * 3.8), MarkZ),
+					FVector(32.0, 1.8, 0.04), RunwayPaint, false);
+			}
+		}
+	}
+	for (int32 End = 0; End < 2; ++End)
+	{
+		const double X = End == 0 ? RStart + 210.0 : REnd - 210.0;
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			AddMesh(*FString::Printf(TEXT("RunwayAim%d_%d"), End, Side), Cube,
+				FVector(X, Side * 5.2, MarkZ), FVector(26.0, 2.8, 0.04),
+				RunwayPaint, false);
+		}
+	}
+	// Edge lights every 60 m, green threshold bar at the spawn end and red at
+	// the far end (emissive-looking painted boxes, no dynamic lights per lamp).
+	for (int32 Lamp = 0; Lamp <= 14; ++Lamp)
+	{
+		const double X = RStart + 20.0 + Lamp * 60.0;
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			AddMesh(*FString::Printf(TEXT("RunwayEdgeLamp%d_%d"), Lamp, Side), Cube,
+				FVector(X, Side * (RHalfW + 1.2), RTop + 0.22),
+				FVector(0.6, 0.6, 0.44), RunwayLightWarm, false);
+		}
+	}
+	for (int32 Lamp = 0; Lamp <= 10; ++Lamp)
+	{
+		const double Y = -20.0 + Lamp * 4.0;
+		AddMesh(*FString::Printf(TEXT("RunwayThresholdLampA%d"), Lamp), Cube,
+			FVector(RStart + 3.0, Y, RTop + 0.22), FVector(0.6, 0.6, 0.44),
+			RunwayLightGreen, false);
+		AddMesh(*FString::Printf(TEXT("RunwayThresholdLampB%d"), Lamp), Cube,
+			FVector(REnd - 3.0, Y, RTop + 0.22), FVector(0.6, 0.6, 0.44),
+			RunwayLightRed, false);
+	}
+	AddLight(FVector(RunwaySpawnXM, 0.0, 11.0), 320000.0f, 190.0f,
+		FLinearColor(1.0f, 0.94f, 0.82f, 1.0f));
+	AddLight(FVector(RMid, 0.0, 11.0), 300000.0f, 220.0f,
+		FLinearColor(1.0f, 0.94f, 0.82f, 1.0f));
 
 	// Ceiling light fixtures. Emissive boxes give the bay a visible lighting
 	// layout even when the star is on the far side of the planet.
@@ -631,6 +707,42 @@ void ACosmVabHangar::GetLaunchPadWorld(
 	// Face the rocket back toward the open front so the default chase camera
 	// looks past the vehicle at the hangar instead of away from it.
 	OutForward = -T.GetUnitAxis(EAxis::X);
+}
+
+bool ACosmVabHangar::RunwayRadiusAt(FCosmBodyHandle Body, const FQuat& BodyRotation,
+	const FVector& RadialUnit, double& OutRadiusM, FVector* OutNormal) const
+{
+	if (!bHasBodyAnchor || Body != AnchorBody || IsHidden()) { return false; }
+	const FVector Radial = RadialUnit.GetSafeNormal();
+	if (Radial.IsNearlyZero()) { return false; }
+	const FVector Ray = BodyRotation.UnrotateVector(Radial);
+	const FVector LocalRay = AnchorBodyRelRot.UnrotateVector(Ray);
+	if (LocalRay.Z <= 0.2) { return false; }
+	const FVector LocalOrigin = -AnchorBodyRelRot.UnrotateVector(AnchorBodyRelPosM);
+	const double T = (RunwayTopZM - LocalOrigin.Z) / LocalRay.Z;
+	if (!FMath::IsFinite(T) || T <= 0.0) { return false; }
+	const double LocalX = LocalOrigin.X + LocalRay.X * T;
+	const double LocalY = LocalOrigin.Y + LocalRay.Y * T;
+	if (LocalX < RunwayStartXM || LocalX > RunwayEndXM
+		|| FMath::Abs(LocalY) > RunwayHalfWidthM)
+	{
+		return false;
+	}
+	OutRadiusM = T;
+	if (OutNormal)
+	{
+		*OutNormal = BodyRotation.RotateVector(AnchorBodyRelRot.GetAxisZ());
+	}
+	return true;
+}
+
+void ACosmVabHangar::GetRunwayWorld(
+	FVector& OutLoc, FVector& OutUp, FVector& OutHeading) const
+{
+	const FTransform T = GetActorTransform();
+	OutLoc = T.TransformPosition(FVector(RunwaySpawnXM * 100.0, 0.0, RunwayTopZM * 100.0));
+	OutUp = T.GetUnitAxis(EAxis::Z);
+	OutHeading = T.GetUnitAxis(EAxis::X);
 }
 
 void ACosmVabHangar::SetInteriorLightScale(float Scale)

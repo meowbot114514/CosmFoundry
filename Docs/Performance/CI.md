@@ -53,6 +53,12 @@ Windows PowerShell on the runner, auto-detects UE 5.8 from `UE_5_8_ROOT` or
 the standard `E:\UE\UE_5.8` / `C:\UE\UE_5.8` / `D:\UE\UE_5.8` paths, and
 uploads logs/reports even when a step fails.
 
+## 双监控与渲染专项
+
+自托管 Windows runner 需要登录到可见的交互桌面，并能显示 Aero Monitor 与 Flight Monitor 诊断窗口。每次启动测试前由脚本检查两个实时窗口，无法显示时中止。服务会话需要改为交互会话后再运行。
+
+推送默认执行 `smoke`，定时任务选择 `all`，其中包含 PERF-012 至 PERF-021。手动工作流可以指定 `special` 只跑这十项。运行机须支持真实 RHI 与 1920×1080 离屏渲染。检查 Runner CSV 中的 `LiveTelemetry`、`AeroRecording`、分辨率和丢样数。本页既有流水线运行记录早于本次扩展，新的专项数据来自[本地验证](SPECIAL_SCENARIOS.md)。
+
 ## Runner note
 
 The registered `CosmFoundry-UE58-User` VM runner was offline. Starting
