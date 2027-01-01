@@ -17,6 +17,7 @@
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmPlayerController.h"
+#include "CosmSignalSubsystem.h"
 #include "CosmSpaceSky.h"
 #include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
@@ -92,6 +93,115 @@ void ACosmSystemMapHUD::SetMapVisible(bool bInVisible)
 	bVisible = bInVisible;
 }
 
+void ACosmSystemMapHUD::DrawFlightLoads()
+{
+#if ENABLE_DRAW_DEBUG
+	static const auto* Mode = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.Vessel.DrawAero"));
+	static const auto* Selected = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.Vessel.AeroPart"));
+	if (!Mode || Mode->GetInt() < 3 || !Selected || ScreenW < 480 || ScreenH < 260) { return; }
+	auto* PC = GetOwningPlayerController();
+	auto* Ship = PC ? Cast<AVessel>(PC->GetPawn()) : nullptr;
+	if (!Ship || Ship->IsOnRails() || Ship->IsHidden() || !Ship->GetVesselDefinition()) { return; }
+	const int32 Filter = Selected->GetInt();
+	const auto& Forces = Ship->GetLastAeroForcesLocalN();
+	const auto& Points = Ship->GetLastAeroPointsLocalM();
+	const auto& Mass = Ship->GetPartMassStates();
+	const auto& Parts = Ship->GetVesselDefinition()->Parts;
+	const auto& Aero = Ship->LastAero;
+	const bool bFlow = Aero.DynamicPressurePa > 0. && !Ship->IsLandedSleeping()
+		&& Points.Num() == Ship->AeroParts.Num() && Forces.Num() == Points.Num();
+	const float Mid = ScreenW * .5f;
+	const float TextScale = FMath::Clamp(ScreenW / 1460.f, .74f, 1.f);
+	const float Top = ScreenH * .17f;
+	const FLinearColor Green(.24f, 1.f, .46f);
+	const FLinearColor Gold(1.f, .61f, .19f);
+	const FLinearColor Panel(.008f, .014f, .02f, .76f);
+	const bool Detailed = Mode->GetInt() >= 4 || Filter >= 0;
+	DrawTextShadowed(FString::Printf(TEXT("M %.2f   q %.1f kPa    |    %d part%s"), Aero.Mach,
+		Aero.DynamicPressurePa * .001, Mass.Num(), Mass.Num() == 1 ? TEXT("") : TEXT("s")), Mid - 107, Top - 36, FLinearColor::White, TextScale, false);
+	auto Mark = [&](const FVector& Local, const TCHAR* Label, float Offset, FLinearColor Color)
+	{
+		FVector2D P;
+		if (PC->ProjectWorldLocationToScreen(Ship->GetActorTransform().TransformPositionNoScale(Local * 100.), P, true))
+		{
+			DrawTextShadowed(Label, P.X + Offset, P.Y - 15, Color, TextScale, false);
+		}
+	};
+	Mark(Ship->GetCenterOfMassLocalM(), TEXT("COM"), 15, Green);
+	if (bFlow && !Aero.RawForceLocalN.IsNearlyZero()) { Mark(Aero.CenterOfPressureLocalM, TEXT("CP"), -36, FLinearColor(1.f,.36f,.9f)); }
+	if (!Detailed) { return; }
+
+	// Put labels in two lanes, sorted by screen height. Keep the centre clear.
+	struct FRow { int32 I, M; FVector2D Pixel; int32 Component = INDEX_NONE; };
+	TArray<FRow, TInlineAllocator<32>> Rows;
+	int32 M = 0;
+	for (int32 I = 0; I < Ship->AeroParts.Num(); ++I)
+	{
+		const int32 Id = Ship->AeroParts[I].DefinitionIndex;
+		if (Filter >= 0 && Id != Filter) { continue; }
+		while (M < Mass.Num() && Mass[M].DefinitionIndex < Id) { ++M; }
+		if (!Mass.IsValidIndex(M) || Mass[M].DefinitionIndex != Id || !Parts.IsValidIndex(Id) || !Parts[Id].Part) { continue; }
+		FVector2D Pixel;
+		if (!PC->ProjectWorldLocationToScreen(Ship->GetActorTransform().TransformPositionNoScale(Mass[M].CenterLocalM*100.), Pixel, true)) { continue; }
+		Rows.Add(FRow{I,M,Pixel});
+	}
+	if (bFlow && Rows.Num() == 1 && Ship->AeroParts.Num() == 1 && Filter < 0)
+	{
+		for (int32 C = 0; C < Aero.AircraftLoads.Num(); ++C)
+		{
+			const auto& Load = Aero.AircraftLoads[C];
+			FVector2D Pixel;
+			if (PC->ProjectWorldLocationToScreen(Ship->GetActorTransform().TransformPositionNoScale(Load.PointLocalM*100.), Pixel, true))
+			{
+				Rows.Add(FRow{0,0,Pixel,C});
+			}
+		}
+	}
+	Rows.StableSort([](const FRow& A, const FRow& B){ return A.Pixel.X < B.Pixel.X; });
+	const float Step = 43.f * TextScale;
+	const int32 MaxRows = FMath::Max(1, FMath::FloorToInt(ScreenH * .64f / Step));
+	const int32 Projected = Rows.Num();
+	const int32 Visible = FMath::Min(2 * MaxRows, Projected);
+	const int32 Left = (Visible + 1) / 2;
+	Rows.SetNum(Visible);
+	auto ByY = [](const FRow& A, const FRow& B){ return A.Pixel.Y < B.Pixel.Y; };
+	if (Visible > 1)
+	{
+		MakeArrayView(Rows).Left(Left).StableSort(ByY);
+		MakeArrayView(Rows).Right(Visible - Left).StableSort(ByY);
+	}
+	const float Width = FMath::Min(Mid * .66f, 260.f * TextScale);
+	const float StartY = .5f * (ScreenH - Step * ((Visible + 1) / 2));
+	for (int32 K = 0; K < Visible; ++K)
+	{
+		const auto& Row = Rows[K];
+		const auto& Part = Mass[Row.M];
+		const FVector Force = bFlow ? Forces[Row.I] : FVector::ZeroVector;
+		const double Torque = bFlow ? FVector::CrossProduct(Points[Row.I] - Ship->GetCenterOfMassLocalM(), Force).Size() : 0.;
+		const float X = K >= Left ? Mid * 1.5f : Mid * .5f - Width;
+		const float Y = StartY + Step * (K >= Left ? K-Left : K);
+		DrawLine(Row.Pixel.X, Row.Pixel.Y, K >= Left ? X : X + Width, Y + Step*.45f, FLinearColor(.36f,.9f,.76f,.54f), 1.f);
+		DrawRect(Panel, X, Y, Width, Step - 3);
+		if (Row.Component != INDEX_NONE)
+		{
+			const auto& Load = Aero.AircraftLoads[Row.Component];
+			DrawTextShadowed(Load.Name.ToString(), X+6, Y+2, FLinearColor(.5f,.8f,1.f), TextScale, false);
+			DrawTextShadowed(FString::Printf(TEXT("%.1f N   AoA %.1f deg"), Load.ForceLocalN.Size(), Load.LocalAoaDeg),
+				X+6, Y+Step*.43f, Gold, TextScale, false);
+			continue;
+		}
+		DrawTextShadowed(FString::Printf(TEXT("#%d  %s   %.1f kg"), Part.DefinitionIndex,
+			*Parts[Part.DefinitionIndex].Part->PartId.ToString().Left(18), Part.MassKg), X+6,Y+2,Green,TextScale,false);
+		DrawTextShadowed(FString::Printf(TEXT("%.1f N    %.1f Nm"), Force.Size(), Torque), X+6,Y+Step*.43f,Gold,TextScale,false);
+	}
+	if (Visible < Projected || (Filter >= 0 && !Visible))
+	{
+		DrawTextShadowed(FString::Printf(TEXT("%d/%d visible   cosm.Vessel.AeroPart -1 / index"), Visible, Projected),
+			Mid - 160, ScreenH*.84f, Gold, TextScale, false);
+	}
+#endif
+}
+
 void ACosmSystemMapHUD::DrawHUD()
 {
 	COSM_LIVE(Hud);
@@ -112,6 +222,7 @@ void ACosmSystemMapHUD::DrawHUD()
 	if (!bVisible)
 	{
 		DrawNightSky();
+		DrawFlightLoads();
 		return;
 	}
 
@@ -158,6 +269,7 @@ void ACosmSystemMapHUD::DrawHUD()
 	if (MapPawn->AreSignalLinksVisible())
 	{
 		DrawSignalMarginLegend();
+		DrawSignalRouteSummary();
 	}
 }
 
@@ -724,6 +836,67 @@ void ACosmSystemMapHUD::DrawSignalMarginLegend()
 	DrawTextShadowed(TEXT("0"), X, Y + 22.0f, TextColor, 0.70f, false);
 	DrawTextShadowed(TEXT("10"), X + Width * 0.5f - 6.0f, Y + 22.0f, TextColor, 0.70f, false);
 	DrawTextShadowed(TEXT("20+"), X + Width - 17.0f, Y + 22.0f, TextColor, 0.70f, false);
+}
+
+void ACosmSystemMapHUD::DrawSignalRouteSummary()
+{
+	const UWorld* World = GetWorld();
+	const UCosmSignalSubsystem* Signal = World ? World->GetSubsystem<UCosmSignalSubsystem>() : nullptr;
+	if (!Signal || Signal->GetStatuses().IsEmpty())
+	{
+		return;
+	}
+	const float Right = ScreenW - 36.0f;
+	float Y = 160.0f;
+	int32 Shown = 0;
+	for (const FCosmSignalStatus& Status : Signal->GetStatuses())
+	{
+		if (!Status.bConnected || Shown >= 4)
+		{
+			continue;
+		}
+		const CosmMapSignalDisplay::FCosmSignalRouteSummary Summary =
+			CosmMapSignalDisplay::SummarizeRoute(Status);
+		if (!Summary.bValid)
+		{
+			continue;
+		}
+		const FString Line = CosmMapSignalDisplay::FormatRouteSummary(Summary);
+		const FLinearColor Color = FLinearColor::FromSRGBColor(
+			CosmMapSignalDisplay::ColorForMargin(Summary.MinMarginDb));
+		const float Width = FMath::Clamp(Line.Len() * 6.4f, 240.0f, 560.0f);
+		DrawTextShadowed(Line, FMath::Max(12.0f, Right - Width), Y, Color, 0.68f, false);
+		Y += 16.0f;
+		++Shown;
+	}
+	if (Shown > 0)
+	{
+		DrawTextShadowed(TEXT("SIGNAL ROUTES  relay path / bottleneck hop / min margin"),
+			FMath::Max(12.0f, Right - 360.0f), Y - Shown * 16.0f - 14.0f,
+			FLinearColor(0.70f, 0.79f, 0.88f), 0.64f, false);
+	}
+	const TArray<FCosmSignalFlow>& Flows = Signal->GetTrafficFlows();
+	const TArray<FCosmSignalAllocation>& Allocations = Signal->GetTrafficAllocations();
+	int32 FlowsShown = 0;
+	if (!Flows.IsEmpty())
+	{
+		DrawTextShadowed(TEXT("SIGNAL TRAFFIC  shared bandwidth allocations"),
+			FMath::Max(12.0f, Right - 300.0f), Y + 2.0f,
+			FLinearColor(0.70f, 0.79f, 0.88f), 0.64f, false);
+		Y += 16.0f;
+	}
+	for (int32 Index = 0; Index < Flows.Num() && Index < Allocations.Num() && FlowsShown < 4; ++Index)
+	{
+		const FCosmSignalAllocation& Allocation = Allocations[Index];
+		const FString Line = CosmMapSignalDisplay::FormatFlowAllocation(Flows[Index], Allocation);
+		const FLinearColor Color = Allocation.GrantedBps <= 0.0
+			? FLinearColor(1.0f, 0.38f, 0.32f)
+			: (Allocation.bDemandLimited ? FLinearColor(0.45f, 0.85f, 1.0f) : FLinearColor(0.55f, 0.95f, 0.65f));
+		const float Width = FMath::Clamp(Line.Len() * 6.4f, 220.0f, 420.0f);
+		DrawTextShadowed(Line, FMath::Max(12.0f, Right - Width), Y, Color, 0.66f, false);
+		Y += 15.0f;
+		++FlowsShown;
+	}
 }
 
 void ACosmSystemMapHUD::DrawTransferPlannerLegend()

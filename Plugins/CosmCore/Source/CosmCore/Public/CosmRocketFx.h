@@ -2,48 +2,32 @@
 
 #include "CoreMinimal.h"
 
-class AActor;
 class USceneComponent;
-class UStaticMeshComponent;
+class UInstancedStaticMeshComponent;
 class UPointLightComponent;
-class UMaterialInstanceDynamic;
 
-/**
- * Small, content-free rocket exhaust effect.
- *
- * Two nested cones plus a point light give a readable engine plume without a
- * Niagara asset. The effect is intentionally cheap (2 components + 1 light);
- * it is a placeholder until the real VFX asset pass.
- */
 namespace CosmRocketFx
 {
-	struct FEnginePlume
+	/** Nozzle exit in attachment-local centimetres and the actual thrust in local newtons. */
+	struct FExhaust
 	{
-		UStaticMeshComponent* OuterMesh = nullptr;
-		UStaticMeshComponent* InnerMesh = nullptr;
-		UPointLightComponent* Light = nullptr;
-		UMaterialInstanceDynamic* OuterMaterial = nullptr;
-		UMaterialInstanceDynamic* InnerMaterial = nullptr;
-		float Phase = 0.0f;
+		FVector ExitCm;
+		FVector ForceN;
+		double RatedThrustN;
+		double WidthM;
 	};
 
-	/** Create the plume under Attach. Safe to call more than once. */
-	COSMCORE_API void CreatePlume(
-		AActor* Owner,
-		USceneComponent* Attach,
-		FEnginePlume& OutPlume,
-		const FVector& RelativeOffsetCm = FVector(0.0, 0.0, -1200.0));
+	/** Two shared cone batches and a single spill light, independent of engine count. */
+	struct COSMCORE_API FEnginePlumes
+	{
+		void Update(USceneComponent& Attach, TConstArrayView<FExhaust> Engines, double TimeSec);
+		void Reset();
 
-	/**
-	 * Animate the plume. Throttle 0 hides it; higher throttle increases length,
-	 * flicker and light. TimeSeconds drives the deterministic flicker.
-	 */
-	COSMCORE_API void UpdatePlume(
-		FEnginePlume& Plume,
-		double Throttle,
-		double TimeSeconds,
-		double LengthScale = 1.0);
-
-	/** Short bright flash used for staging. */
-	COSMCORE_API void FlashPlume(FEnginePlume& Plume, double Intensity);
+	private:
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Outer;
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Inner;
+		TWeakObjectPtr<UPointLightComponent> Light;
+		TArray<FTransform> OuterTransforms;
+		TArray<FTransform> InnerTransforms;
+	};
 }

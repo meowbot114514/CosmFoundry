@@ -1,6 +1,6 @@
 # CosmFoundry 项目模块树
 
-> 基线：v0.2.0（2026-12-02）  
+> [阶段进度、验证记录与合入清单](../PROGRESS.md) · 2027-01-01
 > 本文是一级模块的唯一索引。每个模块固定维护五份文档：需求、技术设计、开发任务、测试用例、当前进度。
 
 ## 1. 模块树
@@ -107,26 +107,20 @@ CosmFoundry (Game)
 
 ## 3. 状态总览
 
-成熟度：
+实现与验收分开记录。各模块的早期估算保留在对应阶段记录中。
 
-- `Planned`：只有设计，没有运行时代码。
-- `Skeleton`：类型/接口存在，主路径未打通。
-- `Alpha`：主路径可运行，边界条件/存档/测试不完整。
-- `Beta`：主路径稳定，有自动化回归，仍有已知缺口。
-- `Stable`：接口、存档、测试、性能基线均受控。
-
-| 模块 | 成熟度 | 完成度 | 最近验证 | 主要风险 |
-|---|---|---:|---|---|
-| 01 Core Framework | Beta | 72% | 构建、28 项自动化测试、schema 2 多船存档、地图多船标记、warp 区间、地图遮挡、origin smoke | 殖民地/任务未入档；场景切换仍靠内存 handoff |
-| 02 Planet & Terrain | Beta | 86% | 8 项本模块 + 全局 28 项测试；PQS-only；跨面 fan；固定 LOD；近地 540 chunks/200 FPS；落地 step=0；日面赤道基地选点 | EVA 仍用 tile 桥接；低 LOD 海岸颜色待改 |
-| 03 Part System | Alpha | 58% | PartModule 骨架/状态/聚合；3 项 Part 测试；PartStates 入档 | OnStart/OnTick 未接资源；数据资产未完全落盘 |
-| 04 Assembly System | Beta | 78% | VAB 编辑、3D gizmo/节点吸附、LAUNCH 新建发射台飞行器、DecouplerLink/冲量、独立子级 AVessel、初始 Demo | 径向挂点图、子装配、物理接头未完成 |
-| 05 Physics & Simulation | Beta | 68% | Kepler/Lambert/SOI/自动转移 smoke | 无 n-body；碰撞/热/结构仍是近似 |
-| 06 Resource System | Skeleton | 25% | 分级燃料、无限燃料 cheat、殖民地流量 | 只有 LFO；无 EC/资源流/存档 |
-| 07 Flight & Control | Beta | 62% | SAS、节点、自动转移、相机 clamp | 控制器过大；Enhanced Input 未迁移 |
-| 08 Agent & Evaluation | Planned | 8% | 无 | 无观测/动作/评分/回放；固定 Mission 流程 |
-| 09 Signal System | Alpha | 70% | 7 项 Signal 测试 + 卫星样式测试；全局 58 项编辑器 + 17 项玩法；运行时自动 DSN + 240 卫星压力测试 | 天线指向、链路调度、地面站存档未做 |
-| 跨模块性能 | Beta | - | 4 项 Perf API；25 次场景运行（PERF-000…011）；全量编辑器 62/62、玩法基线 17/17；同机基线/阈值/比较器；GitHub Actions run `48301322485` PASS | 打包 baseline 未重跑；CI 阈值待多机校准；GPU/线程时间不可用 |
+| 模块 | 工作区能力 | 待验收或开发 |
+|---|---|---|
+| [01 核心框架](01_CoreFramework/STATUS.md) | 世界存档 schema 7，兼容读取 1–6。浮动原点、变速与多船状态已有回归记录。 | 用旧档跨场景验证船只、站点和运输任务恢复。 |
+| [02 星球与地形](02_PlanetTerrain/STATUS.md) | PQS 地形、Planet Painter 导入、生态水文场与按星球种子选样的植被已接入。 | 复查跨种子植被分布和旋转地表着陆。 |
+| [03 部件](03_PartSystem/STATUS.md) | F-35A 与 F/A-18D 已有目录、气动和部件测试。模型检查覆盖 85 个 GLB 部件。 | 逐项核对新资产依赖、凸包轮廓、活动面和打包加载。 |
+| [04 机库与装配](04_AssemblySystem/STATUS.md) | 三列模型预览、节点吸附、自由拖移、整流罩绘制和相机操作已有实现。 | 复查分级后重建、发动机显示和首次打开机库的停顿。 |
+| [05 物理模拟](05_PhysicsSimulation/STATUS.md) | 轨道传播、局部来流、热传导与烧蚀已接入。F/A-18D 高迎角失速和力矩记录有专项回归。 | 近地接管、四腿支撑、甲板稳定和再起飞已过无渲染回归，待多帧率实机复验。 |
+| [06 资源与殖民地](06_ResourceSystem/STATUS.md) | 推进剂、电量、RCS 消耗、对接调拨、殖民地生产与工业生涯已接入。 | 地月工业全流程需贯通存读档、本地制造、再次发射和成品验收。 |
+| [07 飞控与地图](07_FlightControl/STATUS.md) | 地图交互、SAS/RCS、机动和 D01 连续交会已接入。三种起点均有自动对接记录；自动转移有限点火按发动机 Δv 计量（`PadToDustmoon`、`BackgroundTransferAfterSwitch`、`InterplanetaryWindow` 通过），D01 上面级换用 Vesta 后双发射锁定余量 3,790.82 kg。 | 在同一构建中验证有画面对接、手动接管；无渲染回归已过，有画面与打包验收未做。 |
+| [08 智能体与评测](08_AgentEvaluation/STATUS.md) | 处于规划阶段。现有任务脚本、自动化测试和遥测可复用。 | 独立观测、动作、评分与回放接口仍待实现。 |
+| [09 通信](09_SignalSystem/STATUS.md) | 第 4 轮已接入逐流调度、站点供电预算、解析天气和可选链路模型，配置随存档恢复。 | 生涯仅一条活动下行流。站点未逐秒扣电，旧雷达站注册表未重建。 |
+| [跨模块性能](../Performance/SPECIAL_SCENARIOS.md) | 十项基线和 LOD 对照已有记录。 | 地形调整后需同版重跑十项。 |
 
 ## 4. 文档契约
 
@@ -150,14 +144,7 @@ STATUS.md         当前进度：成熟度、完成项、风险、下一里程�
 
 ## 5. 当前跨模块优先级
 
-| 优先级 | 事项 | 模块 | 原因 |
-|---|---|---|---|
-| P0 | PQS 视觉/物理统一、LOD 滞回、邻居边重建、跨面 fan | 02 | 直接影响无缝降落与地表可信度 |
-| P0 | PQS-only 默认路径稳定，tile 仅保留为 EVA 临时桥 | 02/07 | 三层结构简化为 shell + PQS |
-| P1 | 全局存档与版本迁移 | 01 | 当前只有内存 handoff 和 VAB craft |
-| P1 | PartModule 生命周期 | 03/04 | 零件行为无法数据驱动扩展 |
-| P1 | 统一资源容器与 EC | 06 | 燃料/电力/殖民地经济需要同一套模型 |
-| P2 | 观测/动作/评分/回放接口 | 08 | 为自动评测和 Agent 训练提供稳定边界 |
+按[阶段清单](../PROGRESS.md)先核清分散工作树与资产，再进行同一构建的回归和打包验证。性能复测、工业生涯与后续接口分别跟踪。
 
 ## 6. 模块文档
 

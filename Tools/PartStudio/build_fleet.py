@@ -175,7 +175,7 @@ def main():
         parser.error('Specify a batch or exact ID for replacement')
     for pid in ids:
         if collect()[pid]['generator'] == 'aircraft':
-            print('CUSTOM BUILD (run build_f35a_airflow.py + build_f35a.py):', pid, flush=True)
+            print('CUSTOM BUILD (run the model-specific PartStudio builder):', pid, flush=True)
             continue
         build(all_parts[pid], args)
     print('FLEET COMPLETED', len(ids), flush=True)

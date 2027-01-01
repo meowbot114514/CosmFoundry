@@ -20,8 +20,10 @@ namespace
 	constexpr double CircularizePeriapsisToleranceM = 5000.0;
 	constexpr double CircularizeMaxEccentricity = 0.02;
 
-	// Aim for the largest satellite's orbital plane to reduce later transfer costs.
-	// A planet without moons (or a polar launch) falls back to a local eastward track.
+	TAutoConsoleVariable<int32> DockEastLaunch(TEXT("cosm.Ascent.DueEast"), 0,
+		TEXT("Use local east for parking orbit ascent, e.g. two launches from an equatorial docking base. 0 keeps the satellite plane."));
+
+	// The default ascent targets the largest satellite's plane.
 	FVector LaunchPlaneNormal(const UCosmOrbitSubsystem& Orbit, const FCosmBodyInfo& Body, const FVector& Up)
 	{
 		FVector Normal = FVector::UpVector;
@@ -133,6 +135,14 @@ bool UCosmFlightControlSubsystem::StartAscent(AVessel& Ship, FString& Error)
 	Task.PadRadiusM = P.Size();
 	Task.StartTimeSec = Ship.GetStateUniverseTimeSec();
 	Task.PlaneNormal = LaunchPlaneNormal(Orbit, Body, P.GetSafeNormal());
+	if (DockEastLaunch.GetValueOnGameThread() != 0)
+	{
+		// The ordinary lunar departure heading changes with the pad's longitude.
+		// An equatorial pair instead shares the body's inertial spin plane.
+		const FVector SpinAxis = Ship.GetBodyAngularVelocityRadPerSec().GetSafeNormal(1.e-20);
+		const FVector EastPlane = FVector::VectorPlaneProject(SpinAxis, P.GetSafeNormal()).GetSafeNormal();
+		if (!EastPlane.IsNearlyZero()) { Task.PlaneNormal = EastPlane; }
+	}
 	Task.Phase = ECosmAscentPhase::Climb;
 	Task.Mode = ECosmAscentGuidanceMode::Vertical;
 	Task.ModeStartTimeSec = Task.StartTimeSec;

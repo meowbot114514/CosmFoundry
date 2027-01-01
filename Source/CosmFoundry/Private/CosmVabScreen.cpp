@@ -1406,7 +1406,7 @@ TSharedRef<SWidget> SCosmVabScreen::BuildPartOptionsPanel()
 			return Vab && Vab->SelectedHasPartOptions() && !Vab->IsLaunching()
 				? EVisibility::Visible : EVisibility::Collapsed;
 		})
-		.WidthOverride(352.0f)
+		.WidthOverride(380.0f)
 		[
 			SNew(SBorder)
 			.BorderBackgroundColor(PanelBorder)
@@ -1418,38 +1418,124 @@ TSharedRef<SWidget> SCosmVabScreen::BuildPartOptionsPanel()
 				.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
 				.Padding(12.0f)
 				[
-					SNew(SVerticalBox)
-					// Draggable title bar.
-					+ SVerticalBox::Slot().AutoHeight()
+					SNew(SBox)
+					.MaxDesiredHeight(450.0f)
 					[
-						SNew(SCosmFloatingDragHandle)
-						.OnDragDelta_Lambda([this](const FVector2D& Delta)
-						{
-							FloatingPanelPos += Delta;
-							FloatingPanelPos.X = FMath::Clamp(FloatingPanelPos.X, 4.0, 1500.0);
-							FloatingPanelPos.Y = FMath::Clamp(FloatingPanelPos.Y, 4.0, 900.0);
-						})
+						SNew(SScrollBox)
+						.ScrollBarThickness(FVector2D(4.0f, 4.0f))
+						+ SScrollBox::Slot()
 						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+							SNew(SVerticalBox)
+							// Draggable title bar.
+							+ SVerticalBox::Slot().AutoHeight()
 							[
-								MakeLabel(TEXT("PART OPTIONS  (drag)"), 12, true, FLinearColor(0.55f, 0.85f, 1.0f))
-							]
-							+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(10.0f, 0.0f, 0.0f, 0.0f)
-							[
-								MakeLabelLambda([this]()
+								SNew(SCosmFloatingDragHandle)
+								.OnDragDelta_Lambda([this](const FVector2D& Delta)
 								{
-									return Vab ? Vab->GetSelectedPartName() : FString();
-								}, 9, true, TextMain)
+									FloatingPanelPos += Delta;
+									FloatingPanelPos.X = FMath::Clamp(FloatingPanelPos.X, 4.0, 1500.0);
+									FloatingPanelPos.Y = FMath::Clamp(FloatingPanelPos.Y, 4.0, 900.0);
+								})
+								[
+									SNew(SHorizontalBox)
+									+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+									[
+										MakeLabel(TEXT("PART OPTIONS  (drag)"), 12, true, FLinearColor(0.55f, 0.85f, 1.0f))
+									]
+									+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(10.0f, 0.0f, 0.0f, 0.0f)
+									[
+										MakeLabelLambda([this]()
+										{
+											return Vab ? Vab->GetSelectedPartName() : FString();
+										}, 9, true, TextMain)
+									]
+								]
 							]
-						]
-					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f, 0.0f, 5.0f)
 					[
 						MakeLabelLambda([this]()
 						{
 							return Vab ? Vab->GetPartOptionsSummary() : FString();
 						}, 8, false, TextMain)
+					]
+					// ---- axis edit: count + radial/mirror mode ----
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 2.0f)
+					[
+						MakeSep()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 1.0f)
+					[
+						MakeLabel(TEXT("AXIS EDIT / SYMMETRY  (next placements)"), 10, true, FLinearColor(0.55f, 0.85f, 1.0f))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 1.0f, 0.0f, 2.0f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 5.0f, 0.0f)
+						[
+							MakeButton(TEXT("AXIS EDIT ON/OFF"), [this]()
+							{
+								if (Vab) { Vab->SetAxisEditEnabled(!Vab->IsAxisEditEnabled()); }
+							}, FLinearColor(0.10f, 0.24f, 0.32f, 1.0f), 9)
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+						[
+							MakeLabelLambda([this]()
+							{
+								if (!Vab) { return FString(); }
+								return Vab->IsAxisEditEnabled()
+									? FString::Printf(TEXT("AXIS ON: x%d copies around stack Z"), Vab->GetAxisCount())
+									: FString::Printf(TEXT("AXIS OFF (x%d ready)"), Vab->GetAxisCountSetting());
+							}, 8, true, TextMain)
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 1.0f, 0.0f, 2.0f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 5.0f, 0.0f)
+						[ MakeLabel(TEXT("AXIS COUNT"), 8, true, TextDim) ]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+						[
+							MakeValueSlider(
+								[this]()
+								{
+									if (!Vab) { return 4.0f; }
+									return static_cast<float>(Vab->IsAxisEditEnabled()
+										? Vab->GetAxisCount() : Vab->GetAxisCountSetting());
+								},
+								2.0f, static_cast<float>(UCosmVabSubsystem::MaxAxisCount),
+								[this](float V)
+								{
+									if (Vab) { Vab->SetAxisCount(FMath::RoundToInt(V)); }
+								}, 1.0f)
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(5.0f, 0.0f, 0.0f, 0.0f)
+						[
+							MakeLabelLambda([this]()
+							{
+								if (!Vab) { return FString(); }
+								return FString::Printf(TEXT("x%d"), Vab->IsAxisEditEnabled()
+									? Vab->GetAxisCount() : Vab->GetAxisCountSetting());
+							}, 8, false, TextMain)
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 1.0f, 0.0f, 2.0f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+						[
+							MakeButton(TEXT("AXIS Z"), [this]() { if (Vab) { Vab->SetAxisEditEnabled(true); } },
+								FLinearColor(0.08f, 0.24f, 0.30f, 1.0f), 8)
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+						[
+							MakeButton(TEXT("MIRROR X"), [this]() { if (Vab) { Vab->SetSymmetryMode(ECosmVabSymmetryMode::MirrorX); } },
+								FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 8)
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
+						[
+							MakeButton(TEXT("MIRROR Y"), [this]() { if (Vab) { Vab->SetSymmetryMode(ECosmVabSymmetryMode::MirrorY); } },
+								FLinearColor(0.06f, 0.16f, 0.26f, 1.0f), 8)
+						]
 					]
 					// ---- fairing: petals slider + 3D drawing + profile actions ----
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
@@ -1497,6 +1583,106 @@ TSharedRef<SWidget> SCosmVabScreen::BuildPartOptionsPanel()
 									{
 										return Vab ? Vab->GetFairingDesignerSummary() : FString();
 									}, 8, false, TextMain)
+								]
+							]
+							// Selected fairing ring numeric sliders (work independently of the 3D view).
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 2.0f)
+							[
+								SNew(SBox)
+								.Visibility_Lambda([this]()
+								{
+									return Vab && Vab->IsSelectedFairing() && Vab->GetFairingProfileCount() > 0
+										? EVisibility::Visible : EVisibility::Collapsed;
+								})
+								[
+									SNew(SVerticalBox)
+									+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 1.0f)
+									[
+										SNew(SHorizontalBox)
+										+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f, 0.0f)
+										[
+											MakeButton(TEXT("< RING"), [this]()
+											{
+												if (Vab) { Vab->StepFairingProfileSelection(-1); }
+											}, FLinearColor(0.06f, 0.14f, 0.23f, 1.0f), 8)
+										]
+										+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).HAlign(HAlign_Center)
+										[
+											MakeLabelLambda([this]()
+											{
+												if (!Vab) { return FString(); }
+												const int32 Count = Vab->GetFairingProfileCount();
+												if (Count <= 0) { return FString(TEXT("NO RING")); }
+												const int32 Cursor = FMath::Clamp(Vab->GetFairingProfileCursor(), 0, Count - 1);
+												return FString::Printf(TEXT("RING %d / %d"), Cursor + 1, Count);
+											}, 8, true, TextDim)
+										]
+										+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f, 0.0f)
+										[
+											MakeButton(TEXT("RING >"), [this]()
+											{
+												if (Vab) { Vab->StepFairingProfileSelection(1); }
+											}, FLinearColor(0.06f, 0.14f, 0.23f, 1.0f), 8)
+										]
+									]
+									+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 1.0f, 0.0f, 0.0f)
+									[
+										SNew(SHorizontalBox)
+										+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 5.0f, 0.0f)
+										[ MakeLabel(TEXT("HEIGHT m"), 8, true, TextDim) ]
+										+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+										[
+											MakeValueSlider(
+												[this]() { return Vab ? static_cast<float>(Vab->GetFairingProfileCursorHeightM()) : 0.0f; },
+												0.05f, 40.0f,
+												[this](float V)
+												{
+													if (!Vab) { return; }
+													const int32 Cursor = Vab->GetFairingProfileCursor();
+													const TArray<FCosmFairingProfileRing>& Rings = Vab->GetFairingProfileRings();
+													if (Rings.IsValidIndex(Cursor))
+													{
+														Vab->SetFairingProfileNode(Cursor, V, Rings[Cursor].RadiusM);
+													}
+												}, 0.01f)
+										]
+										+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(5.0f, 0.0f, 0.0f, 0.0f)
+										[
+											MakeLabelLambda([this]()
+											{
+												return Vab ? FString::Printf(TEXT("%.2f"), Vab->GetFairingProfileCursorHeightM()) : FString();
+											}, 8, false, TextMain)
+										]
+									]
+									+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 1.0f, 0.0f, 0.0f)
+									[
+										SNew(SHorizontalBox)
+										+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 5.0f, 0.0f)
+										[ MakeLabel(TEXT("RADIUS m"), 8, true, TextDim) ]
+										+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+										[
+											MakeValueSlider(
+												[this]() { return Vab ? static_cast<float>(Vab->GetFairingProfileCursorRadiusM()) : 0.0f; },
+												0.0f, 8.0f,
+												[this](float V)
+												{
+													if (!Vab) { return; }
+													const int32 Cursor = Vab->GetFairingProfileCursor();
+													const TArray<FCosmFairingProfileRing>& Rings = Vab->GetFairingProfileRings();
+													if (Rings.IsValidIndex(Cursor))
+													{
+														Vab->SetFairingProfileNode(Cursor, Rings[Cursor].HeightM, V);
+													}
+												}, 0.01f)
+										]
+										+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(5.0f, 0.0f, 0.0f, 0.0f)
+										[
+											MakeLabelLambda([this]()
+											{
+												return Vab ? FString::Printf(TEXT("%.2f"), Vab->GetFairingProfileCursorRadiusM()) : FString();
+											}, 8, false, TextMain)
+										]
+									]
 								]
 							]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 3.0f)
@@ -1743,6 +1929,8 @@ TSharedRef<SWidget> SCosmVabScreen::BuildPartOptionsPanel()
 						[ MakeTransformField(TEXT("Y"), ECosmVabTransformField::Yaw) ]
 						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(1.0f)
 						[ MakeTransformField(TEXT("R"), ECosmVabTransformField::Roll) ]
+					]
+						]
 					]
 				]
 			]

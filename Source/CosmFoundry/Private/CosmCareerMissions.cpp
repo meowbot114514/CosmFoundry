@@ -8,6 +8,7 @@
 #include "CosmOrbitSubsystem.h"
 #include "CosmPlanetActor.h"
 #include "CosmPlanetTypes.h"
+#include "CosmSignal.h"
 #include "CosmSignalSubsystem.h"
 #include "CosmVabSubsystem.h"
 #include "CosmVesselActor.h"
@@ -212,14 +213,33 @@ void UCosmCareerSubsystem::Observe(AVessel& Ship, const FCosmBodyInfo& Body,
 		Data.Transfer.Start(bOrbital ? 262144.0 : 65536.0);
 	}
 	FCosmSignalStatus Link;
-	if (Ship.HasElectricalPower())
+	UCosmSignalSubsystem* SignalSubsystem = GetWorld()->GetSubsystem<UCosmSignalSubsystem>();
+	if (Ship.HasElectricalPower() && SignalSubsystem)
 	{
-		if (auto* Signal = GetWorld()->GetSubsystem<UCosmSignalSubsystem>())
-		{
-			Link = Signal->GetVesselStatus(Ship.GetFName());
-		}
+		Link = SignalSubsystem->GetVesselStatus(Ship.GetFName());
 	}
-	if (Data.Transfer.Advance(Link, FMath::Max(BeginSec, Data.EpochSec), EndSec)) { Receive(Data); }
+	// Route the single career downlink through the shared scheduler and publish
+	// it as the active traffic flow so the map HUD shows the allocation/bottleneck.
+	TArray<FCosmSignalFlow> Flows;
+	if (Link.bConnected && Link.Route.bConnected)
+	{
+		FCosmSignalFlow& Flow = Flows.AddDefaulted_GetRef();
+		Flow.Id = TEXT("CareerDownlink");
+		Flow.Route = Link.Route;
+		Flow.Priority = 0;
+		Flow.Weight = 1.0;
+		Flow.DemandBps = 0.0;
+	}
+	if (SignalSubsystem)
+	{
+		SignalSubsystem->ReportTrafficFlows(Flows);
+	}
+	double GrantedBps = 0.0;
+	if (SignalSubsystem && SignalSubsystem->GetTrafficAllocations().IsValidIndex(0))
+	{
+		GrantedBps = SignalSubsystem->GetTrafficAllocations()[0].GrantedBps;
+	}
+	if (Data.Transfer.AdvanceAllocated(Link, GrantedBps, FMath::Max(BeginSec, Data.EpochSec), EndSec)) { Receive(Data); }
 	else if (Data.Transfer.IsInFlight()) { Status = TEXT("Waiting for downlink arrival."); }
 	else if (!Link.bConnected) { Status = TEXT("Stored on board. Restore signal or recover."); }
 	else { Status = FString::Printf(TEXT("Downlink: %.1f kbit remaining"), Data.Transfer.GetRemainingBits() / 1000.0); }

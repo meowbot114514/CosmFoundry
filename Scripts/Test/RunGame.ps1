@@ -16,6 +16,9 @@ param(
         "dustmoon",
         "ceria",
         "ember",
+        "dock",
+        "dockfar",
+        "mach",
         "reentry",
         "flat",
         "faces",
@@ -39,6 +42,7 @@ param(
     [int]$Width = 1600,
     [int]$Height = 900,
     [int]$FixedLevel = 5,
+    [ValidateRange(0,4)][int]$AeroDebug = 0,
     [switch]$NoInfiniteFuel,
     # A/B the rotation default without editing code: 0 freezes planets, 1 is the
     # shipped behaviour. Both cvars move together so the pair stays consistent.
@@ -152,6 +156,9 @@ function Get-ScenarioArgs {
         "dustmoon" { return @("-CosmStartBody=Dustmoon", "-CosmStartAlt=90") }
         "ceria"    { return @("-CosmStartBody=Ceria", "-CosmStartAlt=80") }
         "ember"    { return @("-CosmStartBody=Ember", "-CosmStartAlt=100") }
+        "dock"     { return @("-CosmStartBody=Foundry-1", "-CosmDockDemo", "-CosmStockMissions") }
+        "dockfar"  { return @("-CosmStartBody=Foundry-1", "-CosmDockDemo", "-CosmDockFar", "-CosmStockMissions") }
+        "mach"     { return @("-CosmStartBody=Foundry-1", "-CosmMachDemo") }
         "reentry"  { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=20") }
         "flat"     { return @("-CosmFlatTerrain", "-CosmStartBody=Dustmoon", "-CosmStartAlt=80") }
         "faces"    { return @("-CosmFixedLOD=0", "-CosmStartBody=Dustmoon", "-CosmStartAlt=80") }
@@ -247,11 +254,14 @@ function Start-Game {
     # Playable entry points use the normal audio device and fuel simulation.
     if ($Name -notin @("title", "career")) {
         $gameArgs += "-NoSound"
-        if (-not $NoInfiniteFuel) {
+        if (-not $NoInfiniteFuel -and $Name -notin @("dock","dockfar")) {
             $gameArgs += "-CosmInfiniteFuel"
         }
     }
-    $gameArgs += $RotationArgs
+    if ($AeroDebug -gt 0) {
+        $commands = if ($RotationArgs.Count) { $RotationArgs[0].Substring(10) + ", " } else { "" }
+        $gameArgs += ('-ExecCmds="' + $commands + "cosm.Vessel.DrawAero $AeroDebug" + '"')
+    } else { $gameArgs += $RotationArgs }
     $gameArgs += $scenarioArgs
     $gameArgs += $ExtraArgs
 
@@ -318,6 +328,9 @@ while ($true) {
     Write-Host " 23) Initial demo - Equator Base -> VAB -> launch"
     Write-Host " 24) Title screen - game audio and finite fuel"
     Write-Host " 25) Career - game audio and finite fuel"
+    Write-Host " 26) F-35A Mach pass - 3 km AGL"
+    Write-Host " 27) D01 docking - final approach from 75 m"
+    Write-Host " 28) D01 docking - orbital rendezvous and capture"
     Write-Host "  0) Exit"
     $choice = Read-Host "Select"
     switch ($choice) {
@@ -346,6 +359,9 @@ while ($true) {
         "23" { Start-Game "demo"; exit 0 }
         "24" { Start-Game "title"; exit 0 }
         "25" { Start-Game "career"; exit 0 }
+        "26" { Start-Game "mach"; exit 0 }
+        "27" { Start-Game "dock"; exit 0 }
+        "28" { Start-Game "dockfar"; exit 0 }
         "0" { exit 0 }
         default { Write-Host "Unknown choice: $choice" -ForegroundColor Yellow }
     }

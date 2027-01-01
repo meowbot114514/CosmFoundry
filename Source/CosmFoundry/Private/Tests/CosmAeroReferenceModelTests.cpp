@@ -1529,6 +1529,126 @@ bool FCosmAeroAgardBTransonicTest::RunTest(const FString&)
 	return true;
 }
 
+// NACA TN 3300 (Bromm 1954) supersonic AGARD-B reference: CL_alpha decay,
+// drag-due-to-lift factor K = dCD/dCL^2, lift-dependent drag polar and
+// zero-lift forebody drag at M 1.62 / 1.94 / 2.41. The production WingForce
+// must use the supersonic lift-slope decay and Ackeret-derived drag floor
+// without disturbing the transonic M0.77-1.20 calibration above.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmAeroAgardBSupersonicTest, "CosmFoundry.AeroValidation.AgardBSupersonic",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmAeroAgardBSupersonicTest::RunTest(const FString&)
+{
+	TArray<TArray<FString>> Rows;
+	if (!TestTrue(TEXT("AGARD-B supersonic TN 3300 reference CSV loads"),
+		LoadRefCsv(TEXT("agardb_supersonic_tn3300_1954.csv"), Rows)))
+	{
+		return false;
+	}
+	if (!TestEqual(TEXT("AGARD-B supersonic table has 3 Mach rows (1.62 / 1.94 / 2.41)"), Rows.Num(), 3))
+	{
+		return false;
+	}
+	struct FSupRef { double Mach = 0.0, CLa = 0.0, CD0 = 0.0, K = 0.0, LDMax = 0.0, Xcp = 0.0; };
+	TArray<FSupRef> Refs;
+	for (const TArray<FString>& C : Rows)
+	{
+		if (C.Num() < 7) { continue; }
+		FSupRef R;
+		R.Mach = FCString::Atod(*C[0]);
+		R.CLa = FCString::Atod(*C[1]);
+		R.CD0 = FCString::Atod(*C[3]);
+		R.K = FCString::Atod(*C[4]);
+		R.LDMax = FCString::Atod(*C[5]);
+		R.Xcp = FCString::Atod(*C[6]);
+		Refs.Add(R);
+	}
+	if (!TestEqual(TEXT("AGARD-B supersonic rows parsed"), Refs.Num(), 3)) { return false; }
+	TestTrue(TEXT("TN 3300 spot values: M1.62 CLa 2.64, K 0.35, L/Dmax 4.85; M2.41 CLa 1.95, K 0.62, L/Dmax 4.20"),
+		FMath::IsNearlyEqual(Refs[0].Mach, 1.62, 1.0e-6) && FMath::IsNearlyEqual(Refs[0].CLa, 2.64, 1.0e-9)
+		&& FMath::IsNearlyEqual(Refs[0].K, 0.35, 1.0e-9) && FMath::IsNearlyEqual(Refs[0].LDMax, 4.85, 1.0e-9)
+		&& FMath::IsNearlyEqual(Refs[2].Mach, 2.41, 1.0e-6) && FMath::IsNearlyEqual(Refs[2].CLa, 1.95, 1.0e-9)
+		&& FMath::IsNearlyEqual(Refs[2].K, 0.62, 1.0e-9) && FMath::IsNearlyEqual(Refs[2].LDMax, 4.20, 1.0e-9));
+
+	const FAgardBGeometry G;
+	UVesselDefinition* Ship = BuildAgardBModel(G, AgardBLiftCoeff);
+	TArray<FCosmAeroPart> Parts;
+	CosmVesselAero::BuildParts(*Ship, 0, Parts);
+	if (!TestEqual(TEXT("AGARD-B supersonic article builds (cone + cylinder + two half wings)"), Parts.Num(), 4))
+	{
+		return false;
+	}
+
+	double ModelCLa[3] = {0.0, 0.0, 0.0};
+	double ModelK[3] = {0.0, 0.0, 0.0};
+	double ModelCD0[3] = {0.0, 0.0, 0.0};
+	double ModelLDMax[3] = {0.0, 0.0, 0.0};
+	double ModelCD12[3] = {0.0, 0.0, 0.0};
+	for (int32 I = 0; I < 3; ++I)
+	{
+		const FSupRef& R = Refs[I];
+		// Lift-curve slope from a -2..2 deg least-squares fit (radians).
+		TArray<double> Alphas, CLs, CDSquaredX, CDValues;
+		const double FitAlphas[] = {-2.0, -1.0, 0.0, 1.0, 2.0};
+		for (const double A : FitAlphas)
+		{
+			const FAgardBProbe P = ProbeAgardB(Parts, G, R.Mach, A);
+			Alphas.Add(A);
+			CLs.Add(P.CL);
+		}
+		ModelCLa[I] = FitAgainstAlphaRad(Alphas, CLs).SlopePerRad;
+
+		// Drag polar fit CD = CD0 + K * CL^2 over alpha 0..6 deg (attached flow).
+		double Sx = 0.0, Sy = 0.0, Sxx = 0.0, Sxy = 0.0;
+		int32 N = 0;
+		for (double A = 0.0; A <= 6.0 + 1.0e-9; A += 1.0)
+		{
+			const FAgardBProbe P = ProbeAgardB(Parts, G, R.Mach, A);
+			const double X = P.CL * P.CL;
+			Sx += X; Sy += P.CD; Sxx += X * X; Sxy += X * P.CD; ++N;
+			if (FMath::IsNearlyEqual(A, 6.0, 1.0e-9))
+			{
+				ModelCD12[I] = P.CD;
+				for (double AScan = 0.0; AScan <= 10.0 + 1.0e-9; AScan += 0.25)
+				{
+					const FAgardBProbe Q = ProbeAgardB(Parts, G, R.Mach, AScan);
+					if (Q.CL > 0.02) { ModelLDMax[I] = FMath::Max(ModelLDMax[I], Q.CL / FMath::Max(Q.CD, 1.0e-9)); }
+				}
+			}
+		}
+		const double Den = N * Sxx - Sx * Sx;
+		const double Slope = Den > 1.0e-12 ? (N * Sxy - Sx * Sy) / Den : 0.0;
+		const double Intercept = (Sy - Slope * Sx) / FMath::Max(N, 1);
+		ModelK[I] = Slope;
+		ModelCD0[I] = Intercept;
+		AddInfo(FString::Printf(
+			TEXT("AGARDB supersonic M=%.2f | CLa model %.3f vs ref %.3f (%.3fx) | K model %.3f vs ref %.3f (%.3fx) | CD0 model %.4f vs ref %.4f | L/Dmax model %.2f vs ref %.2f | CD(6deg) %.4f"),
+			R.Mach, ModelCLa[I], R.CLa, ModelCLa[I] / R.CLa, ModelK[I], R.K, ModelK[I] / R.K,
+			ModelCD0[I], R.CD0, ModelLDMax[I], R.LDMax, ModelCD12[I]));
+		TestTrue(*FString::Printf(TEXT("AGARD-B supersonic M=%.2f: CL_alpha within 10%% of TN 3300 (%.3f vs %.3f)"),
+			R.Mach, ModelCLa[I], R.CLa),
+			ModelCLa[I] / R.CLa > 0.90 && ModelCLa[I] / R.CLa < 1.10);
+		TestTrue(*FString::Printf(TEXT("AGARD-B supersonic M=%.2f: drag-due-to-lift K within 18%% of TN 3300 (%.3f vs %.3f)"),
+			R.Mach, ModelK[I], R.K),
+			ModelK[I] / R.K > 0.82 && ModelK[I] / R.K < 1.18);
+		TestTrue(*FString::Printf(TEXT("AGARD-B supersonic M=%.2f: zero-lift forebody CD within 35%% of TN 3300 (%.4f vs %.4f)"),
+			R.Mach, ModelCD0[I], R.CD0),
+			ModelCD0[I] / R.CD0 > 0.65 && ModelCD0[I] / R.CD0 < 1.35);
+		TestTrue(*FString::Printf(TEXT("AGARD-B supersonic M=%.2f: best L/D within 30%% of TN 3300 (%.2f vs %.2f)"),
+			R.Mach, ModelLDMax[I], R.LDMax),
+			ModelLDMax[I] / R.LDMax > 0.70 && ModelLDMax[I] / R.LDMax < 1.30);
+	}
+	// Lift-slope decay from M1.62 to M2.41 and lift-drag growth are the key
+	// supersonic physics: TN 3300 gives 1.95/2.64 = 0.739 and 0.62/0.35 = 1.77.
+	TestTrue(FString::Printf(TEXT("AGARD-B supersonic CL_alpha decays 1.62->2.41 by factor %.3f (ref 0.739)"),
+		ModelCLa[2] / ModelCLa[0]),
+		ModelCLa[2] / ModelCLa[0] > 0.70 && ModelCLa[2] / ModelCLa[0] < 0.78);
+	TestTrue(FString::Printf(TEXT("AGARD-B supersonic K grows 1.62->2.41 by factor %.3f (ref 1.77)"),
+		ModelK[2] / ModelK[0]),
+		ModelK[2] / ModelK[0] > 1.50 && ModelK[2] / ModelK[0] < 2.00 && ModelK[2] > ModelK[1] && ModelK[1] > ModelK[0]);
+	return true;
+}
+
 // Static-margin Preview validation on both reference articles: internal consistency with an
 // independent replica of the 2 deg probe, snapshot of the current margin/COM, and the gap
 // against the reference-implied CP and static margin about the same centre of mass.

@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CosmPlanetActor.h"
+#include "CosmBodyFrame.h"
 #include "CosmBodyRotation.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmTimeSubsystem.h"
@@ -12,6 +13,81 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "ProceduralMeshComponent.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmPqsCollisionReadinessTest, "CosmFoundry.Planetary.CollisionReadiness",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmPqsCollisionReadinessTest::RunTest(const FString& Parameters)
+{
+	// At a 2,000 km radius the first cook step must move a few metres,
+	// including at frame rates above 120 Hz and away from the chunk centre.
+	constexpr double ChunkSpinPeriodSec = 86400.0;
+	constexpr double TiltDeg = 12.0;
+	constexpr double NowSec = 12345.0;
+	const FVector PlanetCm(-2.1e8, 7.4e7, 1200.0);
+	const FVector CenterCm(2.e8, 0.0, 0.0);
+	const FVector Spin = FCosmBodyFrame::AngularVelocityRadPerSec(ChunkSpinPeriodSec, TiltDeg);
+	const FQuat Rotation = FCosmBodyRotation::Evaluate(ChunkSpinPeriodSec, TiltDeg, NowSec);
+	const FTransform Target(Rotation, PlanetCm + Rotation.RotateVector(CenterCm));
+	for (double DeltaSec : {1.0 / 60.0, 1.0 / 240.0})
+	{
+		const FTransform Prev = UCosmTerrainLODComponent::PreviousCollisionPose(Target, PlanetCm, Spin, DeltaSec);
+		const FQuat Expected = FCosmBodyRotation::Evaluate(ChunkSpinPeriodSec, TiltDeg, NowSec - DeltaSec);
+		TestTrue(TEXT("Cook seeds the previous orientation"), Prev.GetRotation().Equals(Expected, 1.e-10));
+		const FVector CornerCm(11000.0, -6000.0, 3500.0);
+		TestTrue(TEXT("Rotating off-centre support follows the exact surface arc in cm"),
+			Prev.TransformPosition(CornerCm).Equals(PlanetCm + Expected.RotateVector(CenterCm + CornerCm), 1.e-4));
+	}
+	TestTrue(TEXT("A frozen surface gets no artificial sweep"),
+		UCosmTerrainLODComponent::PreviousCollisionPose(Target, PlanetCm, FVector::ZeroVector, 1.0 / 60.0).Equals(Target));
+	TestTrue(TEXT("An unadvanced world gets no artificial sweep"),
+		UCosmTerrainLODComponent::PreviousCollisionPose(Target, PlanetCm, Spin, 0.0).Equals(Target));
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("World"), World)) { return false; }
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	auto* Planet = World->SpawnActor<ACosmPlanetActor>();
+	if (!TestNotNull(TEXT("Planet"), Planet)) { return false; }
+	UCosmTerrainLODComponent& Terrain = *Planet->Terrain;
+	// Two sloping triangles share the same AABB. Only one is cooked at first.
+	const FVector PatchM(0.0, 0.0, 2.e6);
+	const TArray<FVector> Corners = {
+		FVector(-100, -100, -40), FVector(100, -100, 40),
+		FVector(-100, 100, -40), FVector(100, 100, 40)
+	};
+	auto AddTriangle = [&](int64 Id, const TArray<int32>& Indices)
+	{
+		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(Planet);
+		Mesh->bUseAsyncCooking = false;
+		Mesh->SetCollisionProfileName(TEXT("BlockAll"));
+		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		Planet->AddInstanceComponent(Mesh);
+		Mesh->RegisterComponent();
+		Mesh->SetWorldLocationAndRotation(FVector(13000, -800, 90), FQuat(FVector::UpVector, 0.7));
+		Mesh->CreateMeshSection_LinearColor(0, Corners, Indices, TArray<FVector>(), TArray<FVector2D>(),
+			TArray<FLinearColor>(), TArray<FProcMeshTangent>(), true);
+		FCosmChunkEntry& Entry = Terrain.Chunks.Add(Id);
+		Entry.bVisible = Entry.bCollisionBuilt = true;
+		Entry.CollisionMesh = Mesh;
+		Entry.CenterRelM = PatchM;
+		return Mesh;
+	};
+	auto FocusAbove = [&PatchM](double X)
+	{
+		const FVector PointM = PatchM + FVector(X, X, X * 0.4);
+		return PointM + PointM.GetSafeNormal() * 14.0;
+	};
+	AddTriangle(1, {0, 2, 1});
+	TestTrue(TEXT("Slope directly below the focus"), Terrain.HasReadyCollisionNear(FocusAbove(-0.5), 4000.0));
+	TestFalse(TEXT("Search stops before the slope"), Terrain.HasReadyCollisionNear(FocusAbove(-0.5), 13.0));
+	TestFalse(TEXT("An empty AABB corner cannot trigger Chaos"), Terrain.HasReadyCollisionNear(FocusAbove(0.5), 4000.0));
+	auto* Second = AddTriangle(2, {1, 2, 3});
+	TestTrue(TEXT("Neighbour now covers the focus"), Terrain.HasReadyCollisionNear(FocusAbove(0.5), 15.0));
+	TestTrue(TEXT("Shared edge has support"), Terrain.HasReadyCollisionNear(FocusAbove(0.0), 15.0));
+	Second->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	TestFalse(TEXT("Query-only geometry offers no physical support"), Terrain.HasReadyCollisionNear(FocusAbove(0.5), 15.0));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSurfaceEpochTest, "CosmFoundry.Planetary.SurfaceEpoch",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

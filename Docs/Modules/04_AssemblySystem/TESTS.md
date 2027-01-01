@@ -1,5 +1,7 @@
 # 04 · Assembly System — 测试用例
 
+ASM-STOCK-01 · `CosmFoundry.Baseline.VabLaunchPartsReservation` 检查库存为空、占用库存、成功预留和扣料一次。 [接管回归](../../Verification/INTEGRATION_HANDOFF_2027-01-01.md)
+
 > 编辑器测试覆盖装配图、实例拾取与分级。完整鼠标拖放流程见手工用例 ASM-M09 至 ASM-M11。
 
 ## 模型目录与拖动

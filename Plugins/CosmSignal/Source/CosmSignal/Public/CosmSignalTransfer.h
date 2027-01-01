@@ -20,6 +20,16 @@ struct COSMSIGNAL_API FCosmSignalTransfer
 	/** Apply this route over [StartUniverseSec, EndUniverseSec]. True once all bits arrive. */
 	bool Advance(const FCosmSignalStatus& Status, double StartUniverseSec, double EndUniverseSec);
 
+	/**
+	 * Apply a scheduler-granted rate (SIG-T13) over [StartUniverseSec,
+	 * EndUniverseSec]. The route must still be connected and supplies the
+	 * propagation latency; AllocatedRateBps is the share after contention.
+	 * A zero allocation pauses sending without losing queued bits.
+	 */
+	bool AdvanceAllocated(
+		const FCosmSignalStatus& Status, double AllocatedRateBps,
+		double StartUniverseSec, double EndUniverseSec);
+
 	bool IsValid() const;
 	bool IsStarted() const { return TotalBits > 0.0; }
 	bool IsInFlight() const { return IsStarted() && RemainingBits == 0.0 && !IsDelivered(); }
@@ -45,4 +55,8 @@ private:
 
 	UPROPERTY(SaveGame)
 	bool bAdvanced = false;
+
+	bool AdvanceWindow(
+		bool bRadioAvailable, double RateBps, double LatencySec,
+		double StartUniverseSec, double EndUniverseSec);
 };

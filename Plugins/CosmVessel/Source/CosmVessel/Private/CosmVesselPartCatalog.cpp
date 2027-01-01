@@ -6,6 +6,8 @@
 #include "Misc/PackageName.h"
 
 #include "CosmF35ACollisionHulls.inl"
+#include "CosmFA18DCollisionHulls.inl"
+#include "CosmFA18DAirframe.inl"
 #include "CosmWingCollisionHulls.inl"
 #include "CosmPartMultiHulls.inl"
 
@@ -446,6 +448,13 @@ namespace
 				ECosmPartShape::Aircraft, 9980.0, FVector(3.323, 10.722, 15.670),
 				8390.0, 191300.0, 1200.0, 42.7, 1.0, 1, 100.0, 0.0, 0.0, 0.0,
 				false, false, false, false, 90000 },
+			// F/A-18D Hornet: NAVAIR / NASA TM 107601 envelope (4.66 m high, 11.43 m bare
+			// span, 17.07 m long), 400 ft2 wing (37.16 m2), 23,050 lb empty, 10,860 lb
+			// internal fuel, two F404-GE-402 engines (2 x 78.7 kN afterburner).
+			{ TEXT("fa18d"), TEXT("F/A-18D Hornet"), EPartCategory::Command,
+				ECosmPartShape::Aircraft, 10455.0, FVector(4.660, 11.430, 17.067),
+				4925.0, 157400.0, 1500.0, 37.16, 1.0, 2, 120.0, 0.0, 0.0, 0.0,
+				false, false, false, false, 72000 },
 		};
 		return Data;
 	}
@@ -492,6 +501,12 @@ namespace
 			Spec.BandwidthHz = 10.0e6;
 			Spec.RequiredSnrDb = 3.0;
 			Spec.MaxRangeM = 5.0e9;
+			// Directional X-band dish: roughly +X on the craft. Wide 60-degree
+			// half-power beam keeps it forgiving; the other antenna parts stay
+			// isotropic so existing relay/optical/stress paths are unchanged.
+			Spec.BeamwidthDeg = 60.0;
+			Spec.BoresightLocal = FVector(1.0, 0.0, 0.0);
+			Spec.bBodyFixed = true;
 		}
 		else if (Id == TEXT("antenna_relay"))
 		{
@@ -614,6 +629,24 @@ namespace
 				for (int32 I = 0; I < Range.Count; ++I)
 				{
 					const double* V = CosmF35ACollisionHulls::GPoints[Range.First + I];
+					Hull.VerticesM.Add(FVector(V[0], V[1], V[2]));
+				}
+			}
+		}
+		if (PartId == TEXT("fa18d"))
+		{
+			// Symmetric 21-hull airframe from Art/CF25R/fa18d/fa18d_collision_hulls.json
+			// (embedded in CosmFA18DCollisionHulls.inl): fuselage stations, intakes,
+			// LEX, inner/outer wings, stabilators, fins, two nozzles and three gear groups.
+			P.HullShapes.Reset();
+			for (const CosmFA18DCollisionHulls::FHullRange& Range : CosmFA18DCollisionHulls::GHulls)
+			{
+				FCosmCollisionHull& Hull = P.HullShapes.AddDefaulted_GetRef();
+				Hull.VolumeM3 = Range.VolumeM3;
+				Hull.VerticesM.Reserve(Range.Count);
+				for (int32 I = 0; I < Range.Count; ++I)
+				{
+					const double* V = CosmFA18DCollisionHulls::GPoints[Range.First + I];
 					Hull.VerticesM.Add(FVector(V[0], V[1], V[2]));
 				}
 			}
@@ -796,6 +829,7 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 				C.Name = FName(Name);
 				C.Kind = Kind;
 				C.CenterM = Center;
+				C.AeroCenterM = Center;
 				C.SizeM = Size;
 				C.Orientation = Orientation;
 				C.AreaM2 = Area;
@@ -803,23 +837,28 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 				C.DragAreaM2 = Drag;
 				C.WaveDragAreaM2 = Wave;
 			};
-			AddComp(TEXT("FuselageNose"), ECosmAirframeComponent::Fuselage, FVector(0.0, 0.0, 5.55), FVector(1.10, 1.30, 4.10), FQuat::Identity, 0.0, 5.0, 0.10, 0.10);
-			AddComp(TEXT("FuselageCockpit"), ECosmAirframeComponent::Fuselage, FVector(0.20, 0.0, 3.00), FVector(1.72, 2.35, 2.90), FQuat::Identity, 0.0, 4.0, 0.12, 0.10);
-			AddComp(TEXT("FuselageCenter"), ECosmAirframeComponent::Fuselage, FVector(0.0, 0.0, -0.50), FVector(1.85, 2.15, 3.90), FQuat::Identity, 0.0, 9.0, 0.24, 0.16);
-			AddComp(TEXT("FuselageAft"), ECosmAirframeComponent::Fuselage, FVector(-0.05, 0.0, -4.20), FVector(1.55, 1.85, 3.90), FQuat::Identity, 0.0, 4.0, 0.20, 0.14);
+			// Wave-drag area 1.281 m2: fuselage/nozzle 0.441, wings 0.560, tail
+			// surfaces 0.280 (stabilators 0.08 each, fins 0.06 each). Total is
+			// unchanged from the single-piece calibrations; distributing part of it
+			// to the tail makes their transonic/supersonic wave drag and trim drag
+			// explicit (SU2 validation 2026-12-30 flagged the missing tail drag).
+			AddComp(TEXT("FuselageNose"), ECosmAirframeComponent::Fuselage, FVector(0.0, 0.0, 5.55), FVector(1.10, 1.30, 4.10), FQuat::Identity, 0.0, 5.0, 0.10, 0.08);
+			AddComp(TEXT("FuselageCockpit"), ECosmAirframeComponent::Fuselage, FVector(0.20, 0.0, 3.00), FVector(1.72, 2.35, 2.90), FQuat::Identity, 0.0, 4.0, 0.12, 0.08);
+			AddComp(TEXT("FuselageCenter"), ECosmAirframeComponent::Fuselage, FVector(0.0, 0.0, -0.50), FVector(1.85, 2.15, 3.90), FQuat::Identity, 0.0, 9.0, 0.24, 0.12);
+			AddComp(TEXT("FuselageAft"), ECosmAirframeComponent::Fuselage, FVector(-0.05, 0.0, -4.20), FVector(1.55, 1.85, 3.90), FQuat::Identity, 0.0, 4.0, 0.20, 0.10);
 			AddComp(TEXT("Nozzle"), ECosmAirframeComponent::Nozzle, FVector(0.0, 0.0, -6.95), FVector(1.05, 1.05, 1.80), FQuat::Identity, 0.0, 1.0, 0.08, 0.061);
 			AddComp(TEXT("IntakeR"), ECosmAirframeComponent::Intake, FVector(-0.02, 1.42, 2.35), FVector(0.92, 0.72, 2.70), FQuat::Identity, 0.0, 0.0, 0.0, 0.0);
 			AddComp(TEXT("IntakeL"), ECosmAirframeComponent::Intake, FVector(-0.02, -1.42, 2.35), FVector(0.92, 0.72, 2.70), FQuat::Identity, 0.0, 0.0, 0.0, 0.0);
 			AddComp(TEXT("LERXR"), ECosmAirframeComponent::LERX, FVector(0.0, 1.35, 2.60), FVector(0.14, 0.72, 3.40), RotX(-35.0), 0.0, 0.0, 0.0, 0.0);
 			AddComp(TEXT("LERXL"), ECosmAirframeComponent::LERX, FVector(0.0, -1.35, 2.60), FVector(0.14, 0.72, 3.40), RotX(35.0), 0.0, 0.0, 0.0, 0.0);
-			AddComp(TEXT("WingInnerR"), ECosmAirframeComponent::Wing, FVector(-0.32, 1.86, 0.05), FVector(0.24, 2.78, 4.40), RotX(-4.0), 12.5, 0.0, 0.06, 0.18);
-			AddComp(TEXT("WingInnerL"), ECosmAirframeComponent::Wing, FVector(-0.32, -1.86, 0.05), FVector(0.24, 2.78, 4.40), RotX(4.0), 12.5, 0.0, 0.06, 0.18);
-			AddComp(TEXT("WingOuterR"), ECosmAirframeComponent::Wing, FVector(-0.36, 3.90, -0.84), FVector(0.16, 2.20, 2.90), RotX(-15.0), 8.85, 0.0, 0.0397, 0.18);
-			AddComp(TEXT("WingOuterL"), ECosmAirframeComponent::Wing, FVector(-0.36, -3.90, -0.84), FVector(0.16, 2.20, 2.90), RotX(15.0), 8.85, 0.0, 0.0397, 0.18);
-			AddComp(TEXT("StabilatorR"), ECosmAirframeComponent::Stabilator, FVector(-0.12, 1.95, -5.735), FVector(0.18, 2.70, 2.40), RotX(-10.0), 5.25, 0.0, 0.0, 0.0);
-			AddComp(TEXT("StabilatorL"), ECosmAirframeComponent::Stabilator, FVector(-0.12, -1.95, -5.735), FVector(0.18, 2.70, 2.40), RotX(10.0), 5.25, 0.0, 0.0, 0.0);
-			AddComp(TEXT("VerticalTailR"), ECosmAirframeComponent::VerticalTail, FVector(0.50, 1.42, -5.735), FVector(2.45, 0.16, 2.10), RotZ(25.0), 3.00, 0.0, 0.0, 0.0);
-			AddComp(TEXT("VerticalTailL"), ECosmAirframeComponent::VerticalTail, FVector(0.50, -1.42, -5.735), FVector(2.45, 0.16, 2.10), RotZ(-25.0), 3.00, 0.0, 0.0, 0.0);
+			AddComp(TEXT("WingInnerR"), ECosmAirframeComponent::Wing, FVector(-0.32, 1.86, 0.05), FVector(0.24, 2.78, 4.40), RotX(-4.0), 12.5, 0.0, 0.06, 0.15);
+			AddComp(TEXT("WingInnerL"), ECosmAirframeComponent::Wing, FVector(-0.32, -1.86, 0.05), FVector(0.24, 2.78, 4.40), RotX(4.0), 12.5, 0.0, 0.06, 0.15);
+			AddComp(TEXT("WingOuterR"), ECosmAirframeComponent::Wing, FVector(-0.36, 3.90, -0.84), FVector(0.16, 2.20, 2.90), RotX(-15.0), 8.85, 0.0, 0.0397, 0.13);
+			AddComp(TEXT("WingOuterL"), ECosmAirframeComponent::Wing, FVector(-0.36, -3.90, -0.84), FVector(0.16, 2.20, 2.90), RotX(15.0), 8.85, 0.0, 0.0397, 0.13);
+			AddComp(TEXT("StabilatorR"), ECosmAirframeComponent::Stabilator, FVector(-0.12, 1.95, -5.735), FVector(0.18, 2.70, 2.40), RotX(-10.0), 5.25, 0.0, 0.0, 0.08);
+			AddComp(TEXT("StabilatorL"), ECosmAirframeComponent::Stabilator, FVector(-0.12, -1.95, -5.735), FVector(0.18, 2.70, 2.40), RotX(10.0), 5.25, 0.0, 0.0, 0.08);
+			AddComp(TEXT("VerticalTailR"), ECosmAirframeComponent::VerticalTail, FVector(0.50, 1.42, -5.735), FVector(2.45, 0.16, 2.10), RotZ(25.0), 3.00, 0.0, 0.0, 0.06);
+			AddComp(TEXT("VerticalTailL"), ECosmAirframeComponent::VerticalTail, FVector(0.50, -1.42, -5.735), FVector(2.45, 0.16, 2.10), RotZ(-25.0), 3.00, 0.0, 0.0, 0.06);
 			// 191.3 kN is the sea-level static F135-PW-100 afterburner rating;
 			// thrust lapses with flight Mach and density in AVessel.
 			Part->Engine.bAirBreathing = true;
@@ -829,6 +868,80 @@ UPartDefinition* CosmPartCatalog::CreatePart(UObject* Outer, FName PartId)
 			Part->Engine.GimbalRangeDeg = 20.0;
 			Part->Engine.GimbalRateDegPerSec = 60.0;
 			Ac.NozzlePivotM = FVector(0.0, 0.0, -6.95);
+		}
+		if (PartId == TEXT("fa18d"))
+		{
+			// Single-piece F/A-18D Hornet. Sources and calibrations are recorded in
+			// Docs/Verification/FA18D_AIRCRAFT_2026-12-31.md.  The 4.660 x 11.430 x
+			// 17.067 m envelope is the rest-pose mesh (gear down, wings spread);
+			// 37.16 m2 wing and 3.512 m MAC are NASA TM 107601 F/A-18 reference values.
+			// CG sits 1% MAC aft of the 25% MAC wing aerodynamic centre (z = -1.794 m),
+			// giving about 14% static margin with the 8.18 m2 stabilators.
+			Part->Physics.CenterOfMassM = FVector(-0.35, 0.0, -1.83);
+			// Authored about dry mass (10,455 kg); wet (15,380 kg) moments become
+			// 311k yaw / 188k pitch / 41.9k roll kg*m2 (radii ~4.5 / 3.5 / 1.65 m).
+			Part->Physics.InertiaDiagKgM2 = FVector(211500.0, 127800.0, 28500.0);
+			FCosmPartAircraftSpec& Ac = Part->Physics.Aircraft;
+			Ac.MACM = 3.512;
+			Ac.ZeroLiftDragAreaM2 = 0.855;
+			Ac.WaveDragAreaM2 = 1.120;
+			// 3.38 (was 3.3) compensates the ~1/cos(sweep) local-frame reduction of the
+			// real-geometry swept panels so the clean CL(6 deg)/CLmax stay on the
+			// calibrated F/A-18D curve (see FA18D_REAL_AERO_OPTIMIZATION_2026-12-31.md).
+			Ac.LiftSlopePerRad = 3.38;
+			Ac.StallAoADeg = 22.0;
+			Ac.MaxLiftCoeff = 1.35;
+			Ac.InducedDragFactor = 1.0;
+			Ac.WingACOffsetM = 0.036;          // area-weighted wing AC ahead of CG
+			Ac.TailAreaM2 = 8.18;
+			Ac.TailArmM = 4.95;
+			Ac.TailLiftSlopePerRad = 2.6;
+			Ac.DownwashGradient = 0.32;
+			Ac.SideAreaM2 = 24.0;
+			Ac.VertTailAreaM2 = 9.662;
+			Ac.VertTailLiftSlopePerRad = 2.4;
+			Ac.RollDampingCoeff = 0.45;
+			Ac.PitchDampingCoeff = 2.0;
+			Ac.bFlightControlSurfaces = true;
+			// Tricycle gear measured from the model wheel bottoms: nose pair at
+			// Z=+2.983 m (Y=+-0.174) and main pair at Z=-3.067 m (Y=+-1.555), all
+			// touching X=-2.324 m in the rest pose.  Wheelbase 6.05 m, track 3.11 m.
+			Ac.LandingGearPointsM = {
+				FVector(-2.324, 0.174, 2.983),
+				FVector(-2.324, -0.174, 2.983),
+				FVector(-2.324, 1.555, -3.067),
+				FVector(-2.324, -1.555, -3.067)
+			};
+			Ac.LandingGearRollingFriction = 0.04;
+			Ac.LandingGearBrakeFriction = 0.35;
+			Ac.LandingGearWheelRadiusM = 0.367;
+			Ac.NozzlePivotM = FVector(-0.416, 0.0, -7.256);
+			for (int32 I = 0; I < CosmFA18DAirframe::GComponentCount; ++I)
+			{
+				const CosmFA18DAirframe::FCompSeed& CompSeed = CosmFA18DAirframe::GComponents[I];
+				FCosmAirframeComponent& C = Ac.Components.AddDefaulted_GetRef();
+				C.Name = FName(CompSeed.Name);
+				C.Kind = CompSeed.Kind;
+				C.CenterM = CompSeed.CenterM;
+				C.AeroCenterM = CompSeed.AeroCenterM;
+				C.SizeM = CompSeed.SizeM;
+				C.Orientation = CompSeed.Orientation.GetNormalized();
+				C.bOrientedAero = CompSeed.bOrientedAero;
+				C.AreaM2 = CompSeed.AreaM2;
+				C.SideAreaM2 = CompSeed.SideAreaM2;
+				C.DragAreaM2 = CompSeed.DragAreaM2;
+				C.WaveDragAreaM2 = CompSeed.WaveDragAreaM2;
+				C.VortexLiftCoeff = CompSeed.VortexLiftCoeff;
+				C.ControlEffectiveness = CompSeed.ControlEffectiveness;
+				C.bFoldDependent = CompSeed.bFoldDependent;
+				C.bGearDependent = CompSeed.bGearDependent;
+				C.bHookDependent = CompSeed.bHookDependent;
+			}
+			// Two GE F404-GE-402 afterburning turbofans (2 x 78.7 kN combined
+			// 157.4 kN); fixed convergent-divergent nozzles, no thrust vectoring.
+			Part->Engine.bAirBreathing = true;
+			Part->Engine.GimbalRangeDeg = 0.0;
+			Part->Engine.GimbalRateDegPerSec = 0.0;
 		}
 		ConfigureModelGeometry(Part, PartId);
 		if (PartId == TEXT("adapter_s")) { Part->Physics.ConfigureFrustum(.625); }

@@ -2,7 +2,7 @@
 
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
-#include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -32,135 +32,113 @@ namespace
 		return Cached.Get();
 	}
 
-	UStaticMeshComponent* CreateCone(
-		AActor* Owner,
-		USceneComponent* Attach,
-		const FVector& Offset,
-		const FVector& Scale,
-		UMaterialInstanceDynamic*& OutMaterial)
+	UInstancedStaticMeshComponent* CreateCones(
+		USceneComponent& Attach, UStaticMesh* Cone, FName Tag, const FLinearColor& Color)
 	{
-		if (!Owner || !Attach)
-		{
-			return nullptr;
-		}
-		UStaticMesh* Mesh = LoadConeMesh();
-		if (!Mesh)
-		{
-			return nullptr;
-		}
-
-		UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(Owner);
-		Component->SetMobility(EComponentMobility::Movable);
-		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Component->SetGenerateOverlapEvents(false);
-		Component->SetCastShadow(false);
-		Component->SetStaticMesh(Mesh);
-		Component->RegisterComponent();
-		Component->AttachToComponent(
-			Attach, FAttachmentTransformRules::KeepRelativeTransform);
-		Component->SetRelativeLocation(Offset);
-		Component->SetRelativeScale3D(Scale);
-		Component->SetVisibility(false, true);
-
+		auto* Mesh = NewObject<UInstancedStaticMeshComponent>(Attach.GetOwner());
+		Mesh->ComponentTags.Add(Tag);
+		Mesh->SetMobility(EComponentMobility::Movable);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->SetGenerateOverlapEvents(false);
+		Mesh->SetCanEverAffectNavigation(false);
+		Mesh->SetCastShadow(false);
+		Mesh->SetStaticMesh(Cone);
+		Mesh->SetupAttachment(&Attach);
 		if (UMaterialInterface* Base = LoadBaseMaterial())
 		{
-			OutMaterial = UMaterialInstanceDynamic::Create(Base, Component);
-			if (OutMaterial)
-			{
-				OutMaterial->SetVectorParameterValue(
-					TEXT("Color"), FLinearColor(1.0f, 0.42f, 0.05f, 1.0f));
-				Component->SetMaterial(0, OutMaterial);
-			}
+			UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Base, Mesh);
+			Material->SetVectorParameterValue(TEXT("Color"), Color);
+			Mesh->SetMaterial(0, Material);
 		}
-		return Component;
+		Mesh->RegisterComponent();
+		return Mesh;
+	}
+
+	void PublishCones(UInstancedStaticMeshComponent& Mesh, const TArray<FTransform>& Poses)
+	{
+		if (Mesh.GetInstanceCount() == Poses.Num())
+		{
+			Mesh.BatchUpdateInstancesTransforms(0, Poses, false, true, true);
+		}
+		else
+		{
+			Mesh.ClearInstances();
+			Mesh.AddInstances(Poses, false, false, false);
+		}
 	}
 }
 
-void CosmRocketFx::CreatePlume(
-	AActor* Owner,
-	USceneComponent* Attach,
-	FEnginePlume& OutPlume,
-	const FVector& RelativeOffsetCm)
+void CosmRocketFx::FEnginePlumes::Reset()
 {
-	if (OutPlume.OuterMesh)
+	if (OuterTransforms.IsEmpty()) { return; }
+	OuterTransforms.Reset();
+	InnerTransforms.Reset();
+	if (Outer.IsValid()) { Outer->ClearInstances(); }
+	if (Inner.IsValid()) { Inner->ClearInstances(); }
+	if (Light.IsValid()) { Light->SetIntensity(0.0f); }
+}
+
+void CosmRocketFx::FEnginePlumes::Update(
+	USceneComponent& Attach, TConstArrayView<FExhaust> Engines, double TimeSec)
+{
+	if (Engines.IsEmpty())
 	{
+		Reset();
 		return;
 	}
-
-	OutPlume.OuterMesh = CreateCone(
-		Owner, Attach, RelativeOffsetCm,
-		FVector(2.8, 2.8, 7.0), OutPlume.OuterMaterial);
-	OutPlume.InnerMesh = CreateCone(
-		Owner, Attach, RelativeOffsetCm + FVector(0.0, 0.0, 100.0),
-		FVector(1.6, 1.6, 4.4), OutPlume.InnerMaterial);
-	if (OutPlume.InnerMaterial)
+	UStaticMesh* Cone = LoadConeMesh();
+	if (!Cone) { return; }
+	if (!Outer.IsValid())
 	{
-		OutPlume.InnerMaterial->SetVectorParameterValue(
-			TEXT("Color"), FLinearColor(1.0f, 0.88f, 0.35f, 1.0f));
+		Outer = CreateCones(Attach, Cone, TEXT("Cosm.Plume.Outer"), FLinearColor(1.0f, 0.42f, 0.05f));
+	}
+	if (!Inner.IsValid())
+	{
+		Inner = CreateCones(Attach, Cone, TEXT("Cosm.Plume.Inner"), FLinearColor(1.0f, 0.88f, 0.35f));
+	}
+	if (!Light.IsValid())
+	{
+		Light = NewObject<UPointLightComponent>(Attach.GetOwner());
+		Light->SetMobility(EComponentMobility::Movable);
+		Light->SetupAttachment(&Attach);
+		Light->SetLightColor(FLinearColor(1.0f, 0.46f, 0.10f));
+		Light->SetAttenuationRadius(3500.0f);
+		Light->SetCastShadows(false);
+		Light->RegisterComponent();
 	}
 
-	OutPlume.Light = NewObject<UPointLightComponent>(Owner);
-	if (OutPlume.Light)
+	const FBox Bounds = Cone->GetBoundingBox();
+	const FVector Size = Bounds.GetSize();
+	OuterTransforms.Reset(Engines.Num());
+	InnerTransforms.Reset(Engines.Num());
+	double TotalForceN = 0.0;
+	double PeakThrottle = 0.0;
+	FVector LightMoment = FVector::ZeroVector;
+	for (const FExhaust& Engine : Engines)
 	{
-		OutPlume.Light->SetMobility(EComponentMobility::Movable);
-		OutPlume.Light->SetupAttachment(Attach);
-		OutPlume.Light->SetRelativeLocation(RelativeOffsetCm + FVector(0.0, 0.0, 250.0));
-		OutPlume.Light->SetLightColor(FLinearColor(1.0f, 0.46f, 0.10f));
-		OutPlume.Light->SetAttenuationRadius(3500.0f);
-		OutPlume.Light->SetIntensity(0.0f);
-		OutPlume.Light->SetCastShadows(false);
-		OutPlume.Light->RegisterComponent();
-	}
-}
+		const double ForceN = Engine.ForceN.Size();
+		const double Throttle = FMath::Clamp(ForceN / Engine.RatedThrustN, 0.0, 1.0);
+		const FVector Outward = -Engine.ForceN.GetSafeNormal();
+		const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, Outward);
+		const double Flicker = 0.93 + 0.07 * FMath::Sin(TimeSec * 41.0 + OuterTransforms.Num() * 1.7);
+		const double WidthCm = Engine.WidthM * 100.0 * (0.70 + 0.30 * Throttle);
+		const double LengthCm = Engine.WidthM * 380.0 * (0.25 + 0.75 * Throttle) * Flicker;
 
-void CosmRocketFx::UpdatePlume(
-	FEnginePlume& Plume,
-	double Throttle,
-	double TimeSeconds,
-	double LengthScale)
-{
-	const double SafeThrottle = FMath::Clamp(Throttle, 0.0, 1.0);
-	const bool bActive = SafeThrottle > 0.005;
-	const float Flicker = 0.88f + 0.12f * FMath::Sin(
-		static_cast<float>(TimeSeconds) * 41.0f + Plume.Phase);
-	const float FineFlicker = 0.94f + 0.06f * FMath::Sin(
-		static_cast<float>(TimeSeconds) * 67.0f + Plume.Phase * 1.7f);
-	const float Length = static_cast<float>(LengthScale)
-		* (0.35f + 0.65f * static_cast<float>(SafeThrottle));
-
-	if (Plume.OuterMesh)
-	{
-		Plume.OuterMesh->SetVisibility(bActive, true);
-		Plume.OuterMesh->SetRelativeScale3D(FVector(
-			(1.7f + 0.9f * static_cast<float>(SafeThrottle)) * FineFlicker,
-			(1.7f + 0.9f * static_cast<float>(SafeThrottle)) * FineFlicker,
-			4.0f * Length * Flicker));
+		// The wide end of BasicShapes/Cone is at local Min.Z. Scale about the
+		// exit, not the mesh pivot, so throttle/flicker never open a visible gap.
+		auto ConePose = [&](double Width, double Length)
+		{
+			const FVector Scale(Width / Size.X, Width / Size.Y, Length / Size.Z);
+			return FTransform(Rotation, Engine.ExitCm - Outward * (Bounds.Min.Z * Scale.Z), Scale);
+		};
+		OuterTransforms.Add(ConePose(WidthCm, LengthCm));
+		InnerTransforms.Add(ConePose(WidthCm * 0.58, LengthCm * 1.17));
+		LightMoment += (Engine.ExitCm + Outward * LengthCm * 0.22) * ForceN;
+		TotalForceN += ForceN;
+		PeakThrottle = FMath::Max(PeakThrottle, Throttle);
 	}
-	if (Plume.InnerMesh)
-	{
-		Plume.InnerMesh->SetVisibility(bActive, true);
-		Plume.InnerMesh->SetRelativeScale3D(FVector(
-			(0.9f + 0.5f * static_cast<float>(SafeThrottle)) * FineFlicker,
-			(0.9f + 0.5f * static_cast<float>(SafeThrottle)) * FineFlicker,
-			2.2f * Length * Flicker));
-	}
-	if (Plume.Light)
-	{
-		Plume.Light->SetIntensity(bActive
-			? (2500.0f + 12000.0f * static_cast<float>(SafeThrottle)) * Flicker
-			: 0.0f);
-	}
-}
-
-void CosmRocketFx::FlashPlume(FEnginePlume& Plume, double Intensity)
-{
-	if (Plume.Light)
-	{
-		Plume.Light->SetIntensity(
-			FMath::Max(static_cast<float>(Intensity), 18000.0f));
-	}
-	if (Plume.OuterMesh)
-	{
-		Plume.OuterMesh->SetVisibility(true, true);
-	}
+	PublishCones(*Outer.Get(), OuterTransforms);
+	PublishCones(*Inner.Get(), InnerTransforms);
+	Light->SetRelativeLocation(LightMoment / FMath::Max(TotalForceN, UE_DOUBLE_SMALL_NUMBER));
+	Light->SetIntensity(static_cast<float>(14500.0 * PeakThrottle));
 }

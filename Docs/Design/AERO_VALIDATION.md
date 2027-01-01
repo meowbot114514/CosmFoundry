@@ -317,6 +317,25 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 - `Tools/AeroCfd/aero_cfd_pipeline.py`：`generate` 写入 `Tools/AeroReferenceData/generated/`（圆柱牛顿横流 20 行、法向平板 20 行、VLM 7 个展弦比 AR 1–6，VLM 对 Helmbold 偏差 ≤5.36%，附 Prandtl 对比）；`validate` 全部通过（含 5 份风洞参考行数/表头核对）；`su2 --generate-configs` 按 12 类规范算例生成 165 个 `.cfg` 模板。
 - 本机已找到 SU2 v8.6.0（`D:\SU2_v8.6.0_win64-omp`，OpenMP 无 MPI）并用自生成 2D 圆柱/3D 球体粗网格完成最小烟测与性能基准（不是生产验证数据）：`su2 --run` 在缺网格时返回退出码 4 并列出缺失网格，`--su2-exe`/`--threads` 可用；3D 138k hex 8 线程约 138 ms/iter 边际、峰值 919 MiB，2D 65k quad 8 线程 100 步 4.76 s、峰值 292 MiB。3D 网格预算、超声速高 CFL 发散观察与后续 12 类生产网格/收敛/风洞对照、C++ 侧控制面/稀薄流/多方向波瓣留待 Phase 3，见 `Docs/Verification/AERO_CFD_SU2_SMOKE_2026-12-29.md`。离线 CFD 可视化数据（`Tools/AeroReferenceData/cfd/*.cfd.json`，M0.3/M2.0 圆柱 RANS）与 Aero Lab `CFD VIEW`、Aero Monitor `CFD / SU2 离线参考` 视图已接入（`Docs/Verification/AERO_CFD_VIEW_2026-12-29.md`），仍属粗网格参考展示，不是收敛/风洞验证结果。
 
+### 4.6 超声速气动修订（2026-12-31）
+
+背景：用户要求推进超声速气动表现并补充参考资料、多次验证。修订前审查发现两处明确物理缺口：① 单件 F-35A 的分布部件模型中只有机翼乘 `AircraftLiftMachFactor(M)`，平尾与垂尾升力线斜率没有 Mach 衰减（`AircraftLumpedForce` 同样冻结平尾/垂尾斜率），导致 M0.6→M2.0 静稳定裕度由 0.088 膨胀到 0.223 MAC、M2.4 达 0.275 MAC，与真实战斗机跨/超声速配平趋势相反；② 通用 `WingForce` 与 F-35A 的诱导阻力全部用亚声速公式 `CL²/(πAR e)`，没有 Ackeret 超声速升致阻力（波阻随升力增长）项，M1.6 最佳 L/D 偏高到 7.93（修订后 5.09）。此外平尾/垂尾在 F-35A 波阻面积中原来为 0，尾翼超声速波阻/配平阻力缺失。
+
+参考数据（新增）：`Tools/AeroReferenceData/agardb_supersonic_tn3300_1954.csv`，NACA TN 3300（Bromm 1954）AGARD-B 60° 三角翼-体标模在 M1.62/1.94/2.41 的图版读数：`CLα=2.64/2.35/1.95 /rad`、零底阻 `CD0=0.0255/0.0238/0.0235`、`K=ΔCD/CL²=0.35/0.46/0.62`、`(L/D)max=4.85/4.75/4.20`、`xcp=5.70/5.65/5.45 D`（不确定度与来源见 `AERO_REFERENCE_DATA.md` §10）。公开 F-35A 包线资料（Lockheed Martin 规格页、DOT&E FY2012、AIAA 2018-3679）只用于边界条件与背景，不作逐点系数拟合，因为公开渠道没有 F-35A 超声速部件系数表。
+
+模型修订（`CosmVesselAero.cpp`、`CosmVesselPartCatalog.cpp`）：
+
+1. **通用升力面**（`WingForce`，非 legacy 路径）：在既有 `1/√(1+0.18M²)` 与跨声速高斯峰基础上乘 `SupersonicWingLiftSlopeDecay(M) = clamp(1 − 0.088(M−1.2)², 0.55, 1)`，M≤1.2 恒为 1（M0.77–1.20 跨声速标定完全保持），M1.62/1.94/2.41 为 0.985/0.952/0.871；与 AGARD-B 的 CLα 衰减（2.64→2.35→1.95，比值 0.890/0.739）一致。实测 `CosmFoundry.AeroValidation.AgardBSupersonic`：模型 CLα = **2.598 / 2.371 / 1.991 /rad**（参考 2.640 / 2.350 / 1.950，偏差 −1.6% / +0.9% / +2.1%），M1.62→2.41 衰减比 0.766（参考 0.739）；修订前该模型因分母仅 `1/√(1+0.18M²)`，M2.41 的 CLα 偏高约 14%、衰减仅 0.848。
+2. **通用升致阻力下限**：`CDi = CL² · max(1/(πAR·0.82), K_sup(M))`，`K_sup(M)=0.20√(M²−1)`（M>1）。0.20 系数 = 0.8×Ackeret 平板 `K=√(M²−1)/4`，因为模型 `WingForce` 在附着流已有 `0.74·MachCd·sin²α` 横流阻力，二者合计对 TN 3300 AGARD-B 的 `ΔCD/CL²` 给出实测拟合 **0.363 / 0.433 / 0.577**（参考 0.350 / 0.460 / 0.620，偏差 +3.8% / −5.9% / −6.9%；K 增长 1.59× vs 参考 1.77×）；M≤1.17 时 `0.20√(M²−1) < 1/(πAR·0.82)`，不影响 M0.70–1.20 跨声速标定。同时模型预测的 AGARD-B 零升阻力 0.0217/0.0193/0.0183 比 TN 3300 的 0.0255/0.0238/0.0235 低 15–22%，因此最佳 L/D 5.63/5.47/4.85 比参考 4.85/4.75/4.20 高约 13–16%（零升阻力偏低为已知缺口，见 §4.4.1/4.4.5）。
+3. **单件飞机（F-35A）**：
+   - 平尾 `CLt` 与垂尾 `CLv` 均乘与机翼相同的 `AircraftLiftMachFactor(M)`；机翼、平尾、垂尾的升力线斜率现在按同一比例随 Mach 衰减，静稳定裕度保持在约 0.092 MAC（M1.6/2.0/2.4），不再随 Mach 虚假增大。
+   - 机翼与平尾的诱导阻力用 `CDi = CL² · max(InducedDragFactor/(πAR·0.85), K_A(M))`，`K_A(M)=0.25√(M²−1)`（全 Ackeret 平板，因为 F-35A 机翼附着流没有横流阻力项）；平尾 `CDt = 0.010 + CDi_tail + WaveDragArea·WaveShape`。
+   - 波阻面积总量 1.281 m² 不变，重新分摊：机身/喷口 0.441、机翼 0.560（内 0.15×2 + 外 0.13×2）、平尾 0.160（0.08×2）、垂尾 0.120（0.06×2）。平尾/垂尾分量现在含 `WaveDragArea·WaveShape`（随 `AircraftWaveShape(M)` 变化），因此零升总阻力与 M1.05 跨声速峰值严格不变，而尾翼波阻/配平阻力在分量遥测与 AeroMonitor `COMP LOADS` 中显式出现。
+4. **兼容性**：`cosm.Aero.Model 0` 下通用 `WingForce` 不应用 1/2 的修正（保持旧诱导阻力与升力斜率）；F-35A 无旧部件模式，其修订对默认路径生效。`DragArea` 总和 0.9394、`WaveArea` 总和 1.281 与 `F35A.Components` 断言保持；F-35A `Aero` 测试的 M1.6 升力斜率比断言由旧的 0.76±0.05 更新为 0.72±0.03（平尾不再冻结后总斜率比等于 `AircraftLiftMachFactor(1.6)`）。
+5. **新增验证**：`CosmFoundry.AeroValidation.AgardBSupersonic`（TN 3300 三轮 Mach 的 CLα、K、CD0、L/Dmax 与衰减比）、`CosmFoundry.Part.F35A.Supersonic`（11 km 湿重配平、静稳定裕度、K_eff、L/Dmax、平尾局部 CL 随 Mach 衰减）、`CosmFoundry.Flight.F35ASupersonicPass`（游戏内启动 F-35A 后用 `CosmMachPass` 在 2 km 实测 M0.8/1.01/1.6/2.0 的实时 AVessel 气动与 17 个部件载荷）。详细数值与多轮日志见 `Docs/Verification/SUPERSONIC_AERO_REFERENCE_AND_VALIDATION_2026-12-31.md`。
+
+已知边界与后续：F-35A 没有公开超声速逐点风洞/CFD 数据，AGARD-B 仅是无尾三角翼-体标模，故本轮不按“F-35A 实测”重拟合整机包线；平尾/垂尾仍不产生机身 AoA 升力、垂尾零升摩阻面积仍归入其他部件（SU2 报告已列出）；超声速配平阻力、控制面效能、进气道/喷管干扰与真实 RANS 仍是下一阶段。发动机全油门周期净功（Phugoid 能量泵）与超声速升致阻力是相互独立的问题，后者此次按 Ackeret 修正，前者仍待用户选择自动油门/推力曲线方案。
+
 ## 5. 自动化测试与复测
 
 ```powershell
@@ -345,3 +364,6 @@ Earth-like 基准：`ρ0=1.225 kg/m³`、`T0=288.15 K`（`baseTemperature=15 °C
 | `CosmFoundry.AeroValidation.LocalPressureModel` | 离线 `cylinder_crossflow_modnewtonian.csv` 20 节点对照：M≥1.8 生产圆柱纯横流 Cd 与 `(2/3)Cp_max(M)` 误差 <0.001、无升力、前飞底阻保留（§4.5） |
 | `CosmFoundry.AeroValidation.WingStrips` | 4×2 翼面条带：纯平移升力/诱导阻力与旧单点一致、附着流阻力低于旧 1.14 项、带基础升力的滚转角速度产生反向阻尼力矩、失速后阻力增长（§4.5） |
 | `CosmFoundry.AeroValidation.AssemblyInterference` | 并集遮挡（两半遮挡件→0 暴露）、尾流因子与运行时下游力缩放比一致、底压闭合使上游底阻降到 <45%、`cosm.Aero.Model` 回退（§4.5） |
+| `CosmFoundry.AeroValidation.AgardBSupersonic` | NACA TN 3300 的 AGARD-B M1.62/1.94/2.41 参考表：CLα（偏差 −1.6%/+0.9%/+2.1%）、K=ΔCD/CL²（+3.8%/−5.9%/−6.9%）、CD0、最佳 L/D、CLα 衰减与 K 增长（§4.6） |
+| `CosmFoundry.Part.F35A.Supersonic` | F-35A 11 km 湿重：平尾局部 CL 随 Mach 衰减、M1.6/2.0/2.4 静稳定裕度 0.0925–0.0932 MAC、K_eff 0.110/0.255/0.445、最佳 L/D 5.09/4.23、M1.6/M2.0 配平阻力（§4.6） |
+| `CosmFoundry.Flight.F35ASupersonicPass` | 游戏内启动 F-35A 后用 `CosmMachPass` 在 2 km 实时采样 M0.8/1.01/1.59/1.99：17 个部件载荷、有限阻力/升力与物理 CD（§4.6） |

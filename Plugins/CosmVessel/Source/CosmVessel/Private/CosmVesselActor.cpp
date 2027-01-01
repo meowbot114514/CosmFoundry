@@ -37,6 +37,7 @@ static TAutoConsoleVariable<int32> CVarHeatDamage(
 #include "Components/InstancedStaticMeshComponent.h"
 #include "CosmKepler.h"
 #include "CosmRecovery.h"
+#include "CosmSurfaceContact.h"
 #include "CosmBodyFrame.h"
 #include "CosmOriginSubsystem.h"
 #include "CosmOrbitSubsystem.h"
@@ -477,7 +478,6 @@ void AVessel::BeginPlay()
 		BodyMesh->SetAngularDamping(0.35f);
 
 		BuildModularAssembly();
-		CosmRocketFx::CreatePlume(this, BodyMesh, EnginePlume, FVector(0.0, 0.0, -1250.0));
 		return;
 	}
 
@@ -498,7 +498,6 @@ void AVessel::BeginPlay()
 	BodyMesh->SetMassOverrideInKg(NAME_None, DryMassKg, true);
 	BodyMesh->SetLinearDamping(0.0f);
 	BodyMesh->SetAngularDamping(0.35f);
-	CosmRocketFx::CreatePlume(this, BodyMesh, EnginePlume, FVector(0.0, 0.0, -1250.0));
 	bLastPerfOnRails = bOnRails;
 }
 
@@ -754,6 +753,11 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 	}
 	ManualContactCache.Reset();
 	bChaosAssemblyDirty = true;
+	if (!bStageReleased)
+	{
+		DestroyAircraftArticulationVisuals();
+		bAircraftSystemsNeedReset = true;
+	}
 
 	// Templates may be shared by multiple vessels. Only migrate a private copy.
 	if (!CosmStructure::HasLinks(*VesselDefinition))
@@ -780,6 +784,10 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		}
 		CosmVesselAssembler::RemoveReleasedVisuals(
 			CurrentStage, PartMeshes, PartStages, &PartMeshPartIndices);
+		for (auto It = EngineMeshByPart.CreateIterator(); It; ++It)
+		{
+			if (!It.Value().Mesh.IsValid()) { It.RemoveCurrent(); }
+		}
 	}
 	else
 	{
@@ -796,13 +804,16 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		TArray<UStaticMeshComponent*> NewMeshes;
 		CosmVesselAssembler::BuildPartVisuals(
 			this, BodyMesh, *VesselDefinition, CurrentStage, NewMeshes, PartStages,
-			&PartMeshPartIndices);
+			&PartMeshPartIndices, &EngineMeshByPart);
 		for (UStaticMeshComponent* Mesh : NewMeshes)
 		{
 			Mesh->SetVisibility(!bFirstPersonCamera);
 			PartMeshes.Add(Mesh);
 		}
 	}
+	// The force ledger can outlive a fracture until the next solver step.
+	// Never retain old exhaust instances across an assembly change.
+	EnginePlumes.Reset();
 	PartBaseRelCm.Reset();
 	PartBaseRelTransforms.Reset();
 	for (const TObjectPtr<UStaticMeshComponent>& Mesh : PartMeshes)
@@ -821,7 +832,10 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 	PartFlexOffsetCm.Init(FVector::ZeroVector, PartBaseRelCm.Num());
 	PartFlexVelCm.Init(FVector::ZeroVector, PartBaseRelCm.Num());
 	AeroParts.Reset();
+	AeroForcesLocalN.Reset();
+	AeroPointsLocalM.Reset();
 	LastAero = FCosmAeroResult();
+	UpdateFlightVapor(false);
 	// A brand-new hull starts with a full battery; later assemblies (staging,
 	// docking, fracture) keep the current fill fraction. Without this a freshly
 	// spawned pod had 0 EC, which gated SAS and every actuator behind charge.
@@ -878,6 +892,12 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 		RebuildPartModules();
 	}
 	ApplyStats();
+	if (bAircraftSystemsNeedReset)
+	{
+		ResetAircraftSystemsState();
+		bAircraftSystemsNeedReset = false;
+	}
+	RebuildAircraftArticulationVisuals();
 	RebuildAircraftGearVisuals();
 	UpdateCameraStructureCenter();
 }
@@ -914,7 +934,9 @@ void AVessel::GetPartMassKg(TArray<double>& OutMassKg) const
 	for (const FCosmVesselPartInstance& Instance : VesselDefinition->Parts)
 	{
 		double Mass = 0.0;
-		if (Instance.Part)
+		// Only attached hardware contributes mass and structural loads. Parts
+		// on already-jettisoned stages are no longer part of the active hull.
+		if (Instance.Part && Instance.Stage >= CurrentStage)
 		{
 			const double Fuel = Instance.Part->Tank.CapacityKg > 0.0
 				? GetStageFillFraction(Instance.Stage) * Instance.Part->Tank.CapacityKg : 0.0;
@@ -1443,6 +1465,7 @@ void AVessel::RebuildRecoveryCache()
 	LegTipPartIndex.Reset();
 	bAircraftCraft = false;
 	bAircraftGear = false;
+	bAircraftFCS = false;
 	AircraftGearStancePitchRad = 0.0;
 	AircraftGearRollingFriction = 0.04;
 	AircraftGearBrakeFriction = 0.35;
@@ -1474,6 +1497,7 @@ void AVessel::RebuildRecoveryCache()
 			{
 				bAircraftCraft = true;
 				const FCosmPartAircraftSpec& Ac = Part->Physics.Aircraft;
+				if (Ac.bFlightControlSurfaces) { bAircraftFCS = true; }
 				AircraftGearRollingFriction = FMath::Max(0.0, Ac.LandingGearRollingFriction);
 				AircraftGearBrakeFriction = FMath::Max(0.0, Ac.LandingGearBrakeFriction);
 				AircraftGearWheelRadiusM = FMath::Clamp(Ac.LandingGearWheelRadiusM, 0.05, 1.5);
@@ -1792,9 +1816,12 @@ void AVessel::SetDeepSpacePointMass(bool bEnabled)
 	SetActorEnableCollision(!bEnabled);
 	if (bEnabled)
 	{
-		CosmRocketFx::UpdatePlume(EnginePlume, 0.0, 0.0, 1.0);
+		EnginePlumes.Reset();
 	}
 }
+
+static TAutoConsoleVariable<int32> CVarCosmDrawAero(TEXT("cosm.Vessel.DrawAero"), 0,
+		TEXT("Show aerodynamic directions at the force-weighted centre: 1 = cyan drag/yellow lift, 2 = aircraft components, 3 = part forces and mass centres, 4 = detailed part vectors."));
 
 void AVessel::Tick(float DeltaTime)
 {
@@ -1833,7 +1860,9 @@ void AVessel::Tick(float DeltaTime)
 
 	if (DockHost.IsValid())
 	{
+		EnginePlumes.Reset();
 		const double PreviousEpoch = LastTickUniverseTimeSec;
+		UpdateFlightVapor(false);
 		FollowDockHost();
 		FCosmBodyInfo DockBody;
 		if (PreviousEpoch >= 0.0 && Orbit->GetBodyInfoAtTime(GetVelocityReferenceBody(), GetStateUniverseTimeSec(), DockBody))
@@ -1999,6 +2028,18 @@ void AVessel::Tick(float DeltaTime)
 				bPostPeriapsisSafe = PeRadiusM - PostInfo.SurfaceRadiusM
 					> PostInfo.AtmosphereTopM + LeaveRailsMarginM;
 			}
+			else if (RailsParent.IsValid()
+				&& Orbit->GetBodyInfoAtTime(RailsParent, LastStateUniverseTimeSec, PostInfo)
+				&& PostInfo.GM > 0.0 && !PostInfo.bHasSurface)
+			{
+				// A central star has no terrain or atmosphere to enter; its
+				// analytic conic stays valid after an SOI re-root. Without this
+				// the surface-only guard below drops heliocentric orbits to
+				// manual at high warp, leaving the auto transfer unable to
+				// wait for its next node on rails.
+				PostAltM = TNumericLimits<double>::Max();
+				bPostPeriapsisSafe = true;
+			}
 			if (!RailsParent.IsValid()
 				|| (PostAltM < PostInfo.AtmosphereTopM + LeaveRailsMarginM && !bPostPeriapsisSafe))
 			{
@@ -2048,18 +2089,16 @@ void AVessel::Tick(float DeltaTime)
 		}
 		LastTickUniverseTimeSec = Time->GetUniverseTime();
 
-		if (bChaosSurfaceActive)
+		// A streamed collision tile can disappear or be replaced after entry.
+		// Fall back to the analytic solver in this same tick if support is lost.
+		const bool bCanUseChaos = ShouldUseChaosSurface();
+		if (bChaosSurfaceActive && (!bCanUseChaos || bChaosAssemblyDirty))
 		{
-			const double GapM = ManualBodyState.PositionM.Size() - GroundContactRadiusM - GetGroundContactReachM();
-			if (bOnRails || !bGroundContactValid || GroundContactBody != ManualBody
-				|| GapM > 90.0 || bChaosAssemblyDirty)
-			{
-				ExitChaosSurface();
-			}
+			ExitChaosSurface();
 		}
 		if (!bChaosSurfaceActive)
 		{
-			if (!bLandedSleep && !bHasLaunchPadSupport && ShouldUseChaosSurface())
+			if (bCanUseChaos)
 			{
 				// Arm for one tick first: the PQS collision twin is kinematic and
 				// its surface velocity is only established on its first physics
@@ -2164,10 +2203,10 @@ void AVessel::Tick(float DeltaTime)
 
 	AdvanceElectricalBus(Time->GetUniverseTime());
 
-	static TAutoConsoleVariable<int32> DrawAero(TEXT("cosm.Vessel.DrawAero"), 0,
-		TEXT("Show aerodynamic directions at the force-weighted centre: 1 = cyan drag/yellow lift, 2 = plus per-component/hull force arrows."));
-	const int32 DrawAeroMode = (bPlayerControlled && !bOnRails) ? DrawAero.GetValueOnGameThread() : 0;
-	if (DrawAeroMode > 0 && LastAero.DynamicPressurePa > 0.0)
+	const int32 DrawAeroMode = (bPlayerControlled && !bOnRails) ? CVarCosmDrawAero.GetValueOnGameThread() : 0;
+	UpdateFlightVapor(bPlayerControlled && !bOnRails && !bLandedSleep && !IsHidden());
+	if (DrawAeroMode >= 3 && !IsHidden()) { DrawPartLoads(DrawAeroMode); }
+	if (DrawAeroMode > 0 && !IsHidden() && LastAero.DynamicPressurePa > 0.0)
 	{
 		const FVector At = GetActorLocation() + GetActorQuat().RotateVector(LastAero.CenterOfPressureLocalM * 100.0);
 		auto DrawDirection = [&](const FVector& Axis, FColor Color)
@@ -2178,7 +2217,7 @@ void AVessel::Tick(float DeltaTime)
 		};
 		DrawDirection(LastAero.DragDirLocal, FColor::Cyan);
 		DrawDirection(LastAero.LiftDirLocal, FColor::Yellow);
-		if (DrawAeroMode >= 2 && LastAero.AircraftLoads.Num() > 0)
+		if ((DrawAeroMode == 2 || (DrawAeroMode >= 3 && AeroParts.Num() == 1)) && LastAero.AircraftLoads.Num() > 0)
 		{
 			// Per-component / per-hull loads: each modeled surface pushes at its
 			// own aero centre; colour runs blue (light) -> red (heaviest).
@@ -2202,6 +2241,7 @@ void AVessel::Tick(float DeltaTime)
 				const float LenCm = static_cast<float>(60.0 + 420.0 * LoadFrac);
 				DrawDebugDirectionalArrow(World, ArrowOrigin, ArrowOrigin + LoadDir * LenCm, 34.0f, LoadColor,
 					false, 0.0f, SDPG_Foreground, 3.0f);
+				if (DrawAeroMode != 2) { continue; }
 				DrawDebugString(World, ArrowOrigin + LoadDir * (LenCm + 18.0f),
 					FString::Printf(TEXT("%s %.0f kN"), *Load.Name.ToString(), MagN / 1000.0),
 					nullptr, LoadColor, 0.0f, false, 0.55f);
@@ -2240,11 +2280,14 @@ void AVessel::Tick(float DeltaTime)
 		}
 	}
 
-	UpdateEngineVisuals();
+	if (bAircraftFCS)
+	{
+		UpdateAircraftSystems(DeltaTime);
+		UpdateAircraftArticulationVisuals();
+	}
 
 	const double NowSec = World->GetTimeSeconds();
-	CosmRocketFx::UpdatePlume(
-		EnginePlume, bOnRails ? 0.0 : Throttle, NowSec, 1.0);
+	UpdateEngineVisuals(NowSec);
 
 	if (bPlayerControlled)
 	{
@@ -2271,7 +2314,6 @@ void AVessel::Tick(float DeltaTime)
 			(StageFlashUntil - NowSec) / 0.55, 0.0, 1.0);
 		DrawDebugSphere(World, FlashPos, static_cast<float>(350.0 + 1200.0 * Alpha),
 			18, FColor(255, 160, 60), false, 0.03f, 0, 14.0f);
-		CosmRocketFx::FlashPlume(EnginePlume, 24000.0 * Alpha);
 	}
 
 	// Manual flight now supports the fine 1x..4x range with real physics
@@ -3047,6 +3089,13 @@ FCosmAeroFlow AVessel::MakeAeroFlow(const FCosmAirSample& Air, const FVector& Ai
 	Flow.MaxForceN = FMath::Max(MassKg, 1.0) * (12.0 * 9.80665);
 	Flow.ThrustN = ThrustN;
 	Flow.bStruts = bStrutsEnabled;
+	if (bAircraftFCS)
+	{
+		Flow.Airframe = AircraftControl;
+		Flow.Airframe.GearDeployment = AircraftSys.GearPosition;
+		Flow.Airframe.HookDeployment = AircraftSys.Hook01;
+		Flow.Airframe.WingFoldDeg = AircraftSys.WingFold01 * 93.0;
+	}
 	const double ChuteAreaM2 = GetEffectiveParachuteAreaM2();
 	if (ChuteAreaM2 > 0.0)
 	{
@@ -3069,16 +3118,34 @@ FVector AVessel::SampleAeroAcceleration(const FCosmBodyInfo& Body, double DatumA
 
 void AVessel::ApplyAeroLoads(const FCosmAeroFlow& Flow, const FQuat& Attitude, bool bChaos)
 {
-	LastAero = CosmVesselAero::SolveParts(AeroParts, Flow, &AeroForcesLocalN, &AeroPointsLocalM);
+	TArray<FVector> AeroCouplesNm;
+	LastAero = CosmVesselAero::SolveParts(AeroParts, Flow, &AeroForcesLocalN, &AeroPointsLocalM, &AeroCouplesNm);
 	const FVector OriginCm = bChaos ? ChaosSurfaceBody->GetBodyLocationCm() : FVector::ZeroVector;
 	for (int32 Index = 0; Index < AeroForcesLocalN.Num(); ++Index)
 	{
 		const FCosmAeroPart& P = AeroParts[Index];
 		const FVector& F = AeroForcesLocalN[Index];
-		if (F.IsNearlyZero()) { continue; }
+		const FVector CoupleNm = AeroCouplesNm.IsValidIndex(Index) ? AeroCouplesNm[Index] : FVector::ZeroVector;
+		if (F.IsNearlyZero() && CoupleNm.IsNearlyZero()) { continue; }
 		const FVector& PointM = AeroPointsLocalM[Index];
-		RecordStepForce(P.DefinitionIndex, CosmStructure::ECosmLoadSource::Aero, PointM, F);
-		if (bChaos)
+		if (!F.IsNearlyZero())
+		{
+			RecordStepForce(P.DefinitionIndex, CosmStructure::ECosmLoadSource::Aero, PointM, F);
+		}
+		if (!CoupleNm.IsNearlyZero())
+		{
+			// Lift-parallel aerodynamic moment (the F/A-18D yaw weathercock and
+			// damping term) that a single offset-point force cannot carry. Without
+			// it the manual rigid body never receives Cn_beta / Cn_r and diverges
+			// into a growing Dutch-roll / roll oscillation.
+			RecordVesselForce(CosmStructure::ECosmLoadSource::Aero, CenterOfMassLocalM, FVector::ZeroVector, CoupleNm);
+			if (bChaos)
+			{
+				const FVector AngAccelLocal = InverseInertiaTensorLocalKgM2.Multiply(CoupleNm);
+				ChaosSurfaceBody->AddAngularAccelerationRadS2(Attitude.RotateVector(AngAccelLocal));
+			}
+		}
+		if (bChaos && !F.IsNearlyZero())
 		{
 			// Apply once at the same lever arm used by the manual load ledger.
 			ChaosSurfaceBody->AddForceAtWorldCm(Attitude.RotateVector(F) * 100.0,
@@ -3264,6 +3331,11 @@ FVector AVessel::RecenterReferenceOriginToCenterOfMass()
 	UpdatePhysicsMass();
 	RebuildRecoveryCache();
 	RebuildAircraftGearVisuals();
+	// The joint locations and RCS arms are expressed in the old frame too.
+	// Refresh them without spawning the visual assembly again.
+	StructureGraph = CosmStructure::BuildGraph(*VesselDefinition, 5.0, CurrentStage);
+	EnsureJointDamageTopology();
+	CosmRcs::BuildJets(*VesselDefinition, CurrentStage, RcsJets);
 	if (VesselDefinition)
 	{
 		// Hull support points live in the reference-origin frame: rebuild them
@@ -3334,7 +3406,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	ForceLedger.Reset();
 	if (bLandedSleep)
 	{
-		if (bAircraftGear) { bAircraftGearOnGround = true; }
+		if (bAircraftGear) { bAircraftGearOnGround = AreAircraftWheelsUsable(); }
 		// A player holding the throttle axis has to wake the hull even before the
 		// throttle value ramps up: while asleep the integrator never runs, so the
 		// axis would otherwise be sampled forever without moving the throttle.
@@ -3697,7 +3769,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	constexpr double SpringC = 15.5;
 	// The pad support is an authored flight-root plane. Free feet are measured
 	// against the actual ground; the belly only contributes after it touches.
-	const bool bGear = bUseGroundContact && !bHasLaunchPadSupport && !LegTipLocalM.IsEmpty();
+	const bool bGear = bUseGroundContact && !bHasLaunchPadSupport && !LegTipLocalM.IsEmpty()
+		&& (!bAircraftGear || AreAircraftWheelsUsable());
 	const bool bMultiPointHull = bUseGroundContact && !bHasLaunchPadSupport
 		&& CVarContactMultiPointHull.GetValueOnGameThread() != 0
 		&& !HullContactPointsLocalM.IsEmpty();
@@ -3734,7 +3807,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			// cooldown keeps rough-terrain chatter from re-triggering impact damage,
 			// fracture diagnostics and the HUD warning on every step.
 			FVector ImpactRelative = SurfaceRelative;
-			if (bAircraftGear)
+			if (bAircraftGear && AreAircraftWheelsUsable())
 			{
 				// Wheeled aircraft roll and lift off horizontally: forward speed
 				// over the runway is not an impact. Only motion into the surface
@@ -4187,7 +4260,8 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 			// Soft wheel contacts only become active once separation goes
 			// negative; keep "on the gear" true while the tires still touch or
 			// hover within a few centimetres of the deck during the first step.
-			bAircraftGearOnGround = bUseGroundContact && (NormalImpulseNs > 0.0 || EndGapM < 0.05);
+			bAircraftGearOnGround = AreAircraftWheelsUsable() && bUseGroundContact
+				&& (NormalImpulseNs > 0.0 || EndGapM < 0.05);
 		}
 	}
 	else
@@ -4336,7 +4410,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	}
 	if (bAircraftGear)
 	{
-		bAircraftGearOnGround = bUseGroundContact && NormalImpulseNs > 0.0;
+		bAircraftGearOnGround = AreAircraftWheelsUsable() && bUseGroundContact && NormalImpulseNs > 0.0;
 	}
 	CosmPerf::AddCounter(GetVesselPerfMetrics().ManualSubsteps, PerfSubsteps);
 
@@ -4687,8 +4761,7 @@ bool AVessel::ShouldUseChaosSurface() const
 	{
 		return false;
 	}
-	if (!CollisionReady || !GetWorld()
-		|| !CollisionReady(GetWorld(), ManualBody, ManualBodyState.PositionM, 4000.0))
+	if (!CollisionReady || !GetWorld())
 	{
 		return false;
 	}
@@ -4700,7 +4773,20 @@ bool AVessel::ShouldUseChaosSurface() const
 	// Enter the Chaos bubble a little above the highest part/foot extent so the
 	// handover happens before any visual terrain contact.
 	const double GapM = Dist - GroundContactRadiusM - GetGroundContactReachM();
-	return GapM < 60.0;
+	if (GapM >= (bChaosSurfaceActive ? 90.0 : 60.0)) { return false; }
+	// A missed sweep must not keep a fast, unsupported hull below the
+	// analytic surface. Let pending Chaos impacts report their own velocity.
+	if (GapM < -0.5 && !bTouchingTerrain
+		&& (!ChaosSurfaceBody || ChaosSurfaceBody->GetPendingHits().IsEmpty()))
+	{
+		return false;
+	}
+	const auto* Time = GetWorld()->GetSubsystem<UCosmTimeSubsystem>();
+	if (!Time || !FMath::IsNearlyEqual(Time->GetEffectiveWarpRate(), 1.0)) { return false; }
+	// The reference origin can be below the surviving stage after separation.
+	const FVector ProbeM = ManualBodyState.PositionM
+		+ ManualBodyState.Attitude.RotateVector(CenterOfMassLocalM) + ManualBodyState.PositionM / Dist;
+	return CollisionReady(GetWorld(), ManualBody, ProbeM, 4000.0);
 }
 
 int32 AVessel::GetChaosSurfaceShapeCount() const
@@ -4792,6 +4878,7 @@ void AVessel::EnterChaosSurface()
 				continue;
 			}
 			FTransform ShapeLocal = Instance.RelTransform;
+			double StretchZ = 1.0;
 			if (Part->bLandingLeg)
 			{
 				const FVector BoxCenterLocalCm = CosmDeployedLegBoxCenterLocalM(
@@ -4799,12 +4886,20 @@ void AVessel::EnterChaosSurface()
 				const FQuat Rot = Instance.RelTransform.GetRotation().GetNormalized();
 				ShapeLocal.SetRotation(Rot * CosmLegDeploySwingQuat(Instance.Customization));
 				ShapeLocal.SetLocation(Instance.RelTransform.GetLocation() + Rot.RotateVector(BoxCenterLocalCm));
+				if (!Part->Physics.HasHullShapes())
+				{
+					StretchZ = CosmSurfaceContact::LegAxialScale(ExtentM.Z, CosmRecovery::LegStrokeM);
+				}
 				ExtentM.Z += CosmRecovery::LegStrokeM * 0.5;
 			}
 			const FQuat ShapeRot = BodyAttitude * ShapeLocal.GetRotation().GetNormalized();
 			const FVector CenterRelM = BodyAttitude.RotateVector(ShapeLocal.GetLocation() * 0.01);
+			// h(S hull, d) = h(hull, transpose(S) d). Keep the scaled direction
+			// unnormalised so the entire deployed foot clears the contact plane.
+			FVector LocalDown = ShapeRot.UnrotateVector(-UpWorld);
+			LocalDown.Z *= StretchZ;
 			const double ProjectionM = Part->Physics.IsHullShaped()
-				? Part->Physics.HullSupportM(ShapeRot.UnrotateVector(-UpWorld))
+				? Part->Physics.HullSupportM(LocalDown)
 				: FMath::Abs(FVector::DotProduct(ShapeRot.GetAxisX(), UpWorld)) * ExtentM.X +
 				FMath::Abs(FVector::DotProduct(ShapeRot.GetAxisY(), UpWorld)) * ExtentM.Y +
 				FMath::Abs(FVector::DotProduct(ShapeRot.GetAxisZ(), UpWorld)) * ExtentM.Z;
@@ -5294,112 +5389,89 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 		ChaosSurfaceBody->UpdateMassProperties(GetWetMassKg(), CenterOfMassLocalM, PartMassKg);
 	}
 
-	// Physical contact probe for per-part support telemetry/loads. Chaos reports
-	// one aggregated hit per body pair, so measure which part proxy boxes are
-	// actually within contact distance of the same collision geometry instead of
-	// treating that single event as the whole footprint.
+	// Sweep the actual oriented proxy, not a ray through its centre. On a
+	// slope or tipped hull the first contact is usually an edge or corner.
+	// Chaos owns the normal collision; only the tangent impulses are solved
+	// here, against the true co-rotating surface velocity at each support.
 	{
 		const FVector UpWorld = ManualBodyState.PositionM.GetSafeNormal();
+		const FVector ComCm = ChaosSurfaceBody->GetCenterOfMassWorldCm();
+		const FVector ComRelM = ManualBodyState.PositionM + (ComCm - LocCm) * 0.01;
+		const FVector GroundVelocity = FVector::CrossProduct(PlanetSpin, ComRelM);
+		const FVector GroundAccel = FVector::CrossProduct(PlanetSpin, GroundVelocity);
+		const FVector FreeAccel = Rot.RotateVector(ForceLedger.SumAbout(CenterOfMassLocalM).ForceN)
+			/ MassKg - GroundAccel;
 		FCollisionQueryParams ProbeParams(SCENE_QUERY_STAT(CosmChaosContactProbe), false, this);
 		ProbeParams.AddIgnoredActor(ChaosSurfaceBody);
-		struct FProbeContact
-		{
-			int32 PartIndex = INDEX_NONE;
-			FVector PointWorldCm = FVector::ZeroVector;
-			FVector NormalWorld = FVector::UpVector;
-		};
-		TArray<FProbeContact, TInlineAllocator<16>> ContactProbes;
-		const double MarginCm = 4.0;
+		TArray<CosmSurfaceContact::FSupport, TInlineAllocator<16>> Supports;
+		constexpr double MarginCm = 1.0;
 		for (const FCosmChaosShapeInfo& Shape : ChaosSurfaceBody->GetShapeInfos())
 		{
-			if (!VesselDefinition || !VesselDefinition->Parts.IsValidIndex(Shape.PartIndex))
-			{
-				continue;
-			}
+			if (!VesselDefinition || !VesselDefinition->Parts.IsValidIndex(Shape.PartIndex)) { continue; }
 			const FCosmVesselPartInstance& Mount = VesselDefinition->Parts[Shape.PartIndex];
-			if (!Mount.Part || Mount.Stage < CurrentStage)
+			if (!Mount.Part || Mount.Stage < CurrentStage) { continue; }
+			const FQuat ShapeRot = Rot * Shape.LocalTransform.GetRotation();
+			const FVector Center = LocCm + Rot.RotateVector(Shape.LocalTransform.GetLocation());
+			FHitResult Hit;
+			if (!World->SweepSingleByObjectType(Hit, Center + UpWorld * 25.0, Center - UpWorld * MarginCm,
+				ShapeRot, FCollisionObjectQueryParams(ECC_WorldStatic),
+				FCollisionShape::MakeBox(Shape.ExtentCm), ProbeParams)
+				|| !Hit.GetComponent() || !Hit.GetComponent()->IsPhysicsCollisionEnabled()
+				|| Hit.GetComponent()->GetCollisionResponseToChannel(ECC_PhysicsBody) != ECR_Block
+				|| FVector::DotProduct(Hit.ImpactNormal, UpWorld) <= 0.0)
 			{
 				continue;
 			}
-			const FQuat ShapeWorldRot = Rot * Shape.LocalTransform.GetRotation();
-			const FVector CenterWorld = LocCm + Rot.RotateVector(Shape.LocalTransform.GetLocation());
-			const double ProjectionCm = Mount.Part->Physics.IsHullShaped()
-				? 100.*Mount.Part->Physics.HullSupportM(ShapeWorldRot.UnrotateVector(-UpWorld))
-				: FMath::Abs(FVector::DotProduct(ShapeWorldRot.GetAxisX(), UpWorld)) * Shape.ExtentCm.X +
-				FMath::Abs(FVector::DotProduct(ShapeWorldRot.GetAxisY(), UpWorld)) * Shape.ExtentCm.Y +
-				FMath::Abs(FVector::DotProduct(ShapeWorldRot.GetAxisZ(), UpWorld)) * Shape.ExtentCm.Z;
-			const FVector Start = CenterWorld + UpWorld * (ProjectionCm + 50.0);
-			const FVector End = CenterWorld - UpWorld * (ProjectionCm + MarginCm);
-			FHitResult Hit;
-			if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, ProbeParams))
-			{
-				FProbeContact& Contact = ContactProbes.AddDefaulted_GetRef();
-				Contact.PartIndex = Shape.PartIndex;
-				Contact.PointWorldCm = CenterWorld - UpWorld * ProjectionCm;
-				Contact.NormalWorld = Hit.ImpactNormal.IsNearlyZero() ? UpWorld : Hit.ImpactNormal.GetSafeNormal();
-			}
+			const auto& Physics = Mount.Part->Physics;
+			FCosmContactMaterial Part;
+			Part.FrictionStatic = Physics.ContactFrictionStatic;
+			Part.FrictionDynamic = Physics.ContactFrictionDynamic;
+			Part.Restitution = Physics.ContactRestitution;
+			auto& Support = Supports.AddDefaulted_GetRef();
+			Support.PartIndex = Shape.PartIndex;
+			const bool bDeck = Hit.GetComponent()->ComponentHasTag(TEXT("CosmLaunchDeck"));
+			Support.Material = CosmSurfaceContact::GroundPair(Part, bDeck);
+			// A convex sweep can report a bevel or simplex normal even inside
+			// the flat deck. Its authored top plane has a unique normal.
+			Support.Normal = bDeck && (Hit.ImpactNormal | Hit.GetComponent()->GetUpVector()) > 0.98
+				? Hit.GetComponent()->GetUpVector() : Hit.ImpactNormal.GetSafeNormal();
+			// Face-on sweeps return an arbitrary triangle witness. Centre the
+			// support on the face to avoid changing its lever arm at a PQS seam.
+			const FVector LocalNormal = ShapeRot.UnrotateVector(Support.Normal);
+			const FVector ContactCm = !Hit.bStartPenetrating && LocalNormal.GetAbsMax() < 0.999999
+				? Hit.ImpactPoint
+				: Center - Support.Normal * (LocalNormal.GetAbs() | Shape.ExtentCm);
+			Support.ArmM = (ContactCm - ComCm) * 0.01;
 		}
-		if (bTouchingTerrain || !ContactProbes.IsEmpty())
-		{
-			LastContactPointCount = ContactProbes.Num();
-		}
-		if (!ContactProbes.IsEmpty())
+		LastContactPointCount = Supports.Num();
+		if (!Supports.IsEmpty())
 		{
 			ChaosLastSupportTimeSec = EpochSec;
+			// Estimate sustained load, excluding the normal impact impulse, which
+			// is already handled by Chaos. Thrust unloading a foot reduces grip.
+			for (auto& Support : Supports)
+			{
+				Support.LoadN = MassKg * FMath::Max(0.0, -FVector::DotProduct(FreeAccel, Support.Normal)) / Supports.Num();
+			}
+			CosmSurfaceContact::SolveFriction(MakeArrayView(Supports), DeltaSeconds, MassKg,
+				Rot, ManualBodyState.InverseInertiaLocalKgM2,
+				// Restore the frame velocity removed on entry before subtracting inertial ground speed.
+				PreVelCmS * 0.01 + FrameRotVelMps - GroundVelocity + FreeAccel * DeltaSeconds, PreAngRadS - PlanetSpin);
 		}
-		const double SupportN = MassKg * FMath::Max(GravityAccelMps2.Size(), 1.0)
-			/ FMath::Max(ContactProbes.Num(), 1);
-		for (const FProbeContact& Contact : ContactProbes)
+		for (const auto& Support : Supports)
 		{
-			const FCosmVesselPartInstance& Mount = VesselDefinition->Parts[Contact.PartIndex];
-			if (!Mount.Part)
+			const FVector ContactCm = ComCm + Support.ArmM * 100.0;
+			const FVector FrictionN = DeltaSeconds > UE_SMALL_NUMBER
+				? Support.TangentImpulseNs / DeltaSeconds : FVector::ZeroVector;
+			if (!FrictionN.IsNearlyZero())
 			{
-				continue;
+				ChaosSurfaceBody->AddForceAtWorldCm(FrictionN * 100.0, ContactCm);
 			}
-			const FVector PointLocalM = Rot.UnrotateVector((Contact.PointWorldCm - LocCm) * 0.01);
-			const FVector ForceLocalN = Rot.UnrotateVector(Contact.NormalWorld) * SupportN;
-			RecordStepForce(Contact.PartIndex,
-				Mount.Part->bLandingLeg
-					? CosmStructure::ECosmLoadSource::Gear
-					: CosmStructure::ECosmLoadSource::Contact,
-				PointLocalM, ForceLocalN);
-		}
-		// The contact material is frictionless so Chaos never drags the hull
-		// against a collision twin whose contact velocity differs from the
-		// co-rotating surface. Apply bounded Coulomb linear friction against the
-		// true surface velocity at the wet centre, plus a separate angular
-		// damper. Keeping linear friction as one force avoids over-constraining
-		// four simultaneous foot contacts (which pumped centimetre creep on the
-		// launch pad); the angular damper stops spinning wrecks without injecting
-		// translation.
-		if (!ContactProbes.IsEmpty() && DeltaSeconds > 1.0e-4)
-		{
-			const double MaxAccel = 0.55 * FMath::Max(GravityAccelMps2.Size(), 0.1);
-			constexpr double MaxFrictionRatePerSec = 20.0;
-			const FVector ComRelM = ManualBodyState.PositionM
-				+ Rot.RotateVector(CenterOfMassLocalM);
-			const FVector SurfaceVelMps = FVector::CrossProduct(PlanetSpin, ComRelM);
-			// PreVelCmS is a world velocity; convert to body-relative inertial first.
-			const FVector VRelMps = PreVelCmS * 0.01 + FrameRotVelMps - SurfaceVelMps;
-			const FVector VTangMps = VRelMps - UpWorld * FVector::DotProduct(VRelMps, UpWorld);
-			const double TangSpeed = VTangMps.Size();
-			if (TangSpeed > 1.0e-4)
-			{
-				const double Scale = FMath::Min(MaxFrictionRatePerSec, MaxAccel / TangSpeed);
-				ChaosSurfaceBody->AddAccelerationCmS2(-VTangMps * (Scale * 100.0));
-			}
-			const double OmegaWorldSq = PreAngRadS.SizeSquared();
-			if (OmegaWorldSq > 1.0e-8)
-			{
-				constexpr double AngularDampRatePerSec = 6.0;
-				constexpr double MaxAngularAccelRadS2 = 2.5;
-				FVector AngularAccel = PreAngRadS * -AngularDampRatePerSec;
-				if (AngularAccel.SizeSquared() > FMath::Square(MaxAngularAccelRadS2))
-				{
-					AngularAccel = AngularAccel.GetSafeNormal() * MaxAngularAccelRadS2;
-				}
-				ChaosSurfaceBody->AddAngularAccelerationRadS2(AngularAccel);
-			}
+			const FCosmVesselPartInstance& Mount = VesselDefinition->Parts[Support.PartIndex];
+			RecordStepForce(Support.PartIndex,
+				Mount.Part->bLandingLeg ? CosmStructure::ECosmLoadSource::Gear : CosmStructure::ECosmLoadSource::Contact,
+				Rot.UnrotateVector((ContactCm - LocCm) * 0.01),
+				Rot.UnrotateVector(Support.Normal * Support.LoadN + FrictionN));
 		}
 		// Chaos hit events are sparse while a wreck skids or rolls. Keep the
 		// touching episode alive from the physical support probes instead, so
@@ -5476,6 +5548,7 @@ void AVessel::InputCameraZoom(float Val)
 
 void AVessel::InputCutThrottle()
 {
+	EnginePlumes.Reset();
 	Throttle = 0.0;
 	ThrottleRate = 0.0;
 	VirtualThrottleAxis = 0.0f;
@@ -6154,37 +6227,106 @@ FVector AVessel::GetEngineNozzleDirectionLocal(int32 PartIndex) const
 		GetEnginePivotLocalM(PartIndex));
 }
 
-void AVessel::UpdateEngineVisuals()
+namespace
 {
-	if (!VesselDefinition || PartMeshPartIndices.Num() != PartMeshes.Num())
+	/** Lowest rendered point along the thrust axis, in vessel-local centimetres. */
+	double EngineExhaustPlaneCm(const UStaticMesh& Shape, const FTransform& Pose,
+		const FVector& OriginCm, const FVector& Axis)
 	{
+		const FBox Bounds = Shape.GetBoundingBox();
+		const FVector Center = Pose.TransformPosition(Bounds.GetCenter());
+		const FVector Projection = Pose.GetRotation().UnrotateVector(Axis) * Pose.GetScale3D();
+		return (Center - OriginCm).Dot(Axis) - Bounds.GetExtent().Dot(Projection.GetAbs());
+	}
+
+	FVector EngineNozzleExitCm(const UStaticMeshComponent& Mesh, const FTransform& Pose, const FVector& Axis)
+	{
+		static const FName NozzleSocket(TEXT("Nozzle"));
+		if (Mesh.DoesSocketExist(NozzleSocket))
+		{
+			return Pose.TransformPosition(Mesh.GetSocketTransform(NozzleSocket, RTS_Component).GetLocation());
+		}
+
+		// CF25R uses a centred, unit-box bell. Legacy engines may be inverted
+		// cones or have a separate lip extending below their primitive base.
+		const FVector OriginCm = Pose.GetLocation();
+		double Plane = EngineExhaustPlaneCm(*Mesh.GetStaticMesh(), Pose, OriginCm, Axis);
+		for (const USceneComponent* Child : Mesh.GetAttachChildren())
+		{
+			const auto* Detail = Cast<UStaticMeshComponent>(Child);
+			if (Detail && Detail->GetStaticMesh())
+			{
+				Plane = FMath::Min(Plane, EngineExhaustPlaneCm(*Detail->GetStaticMesh(),
+					Detail->GetRelativeTransform() * Pose, OriginCm, Axis));
+			}
+		}
+		return OriginCm + Axis * Plane;
+	}
+}
+
+void AVessel::UpdateEngineVisuals(double TimeSec)
+{
+	if (!VesselDefinition || !BodyMesh || bFirstPersonCamera || bDeepSpacePointMass)
+	{
+		EnginePlumes.Reset();
 		return;
 	}
-	for (const int32 MeshIndex : GimbalMeshIndices)
+	// Keep nozzles moving even while the throttle is closed. Only current-stage
+	// engines participate in this actuator; dormant upper stages stay at rest.
+	for (const auto& Binding : EngineMeshByPart)
 	{
-		if (!PartMeshes.IsValidIndex(MeshIndex)) { continue; }
-		UStaticMeshComponent* Mesh = PartMeshes[MeshIndex].Get();
-		const int32 PartIndex = PartMeshPartIndices[MeshIndex];
-		if (!Mesh || !VesselDefinition->Parts.IsValidIndex(PartIndex) || !PartBaseRelTransforms.IsValidIndex(MeshIndex))
-		{
-			continue;
-		}
-		const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[PartIndex];
-		if (!Instance.Part || Instance.Stage < CurrentStage
-			|| Instance.Part->Engine.MaxThrustN <= 0.0
-			|| Instance.Part->Engine.GimbalRangeDeg <= 0.0
-			|| Instance.Part->Physics.IsAircraft())
-		{
-			continue;
-		}
-		const double EngineRangeRad = FMath::DegreesToRadians(
-			Instance.Part->Engine.GimbalRangeDeg);
-		const FVector Dir = ComputeEngineThrustDirectionLocal(
-			EngineRangeRad, GetEnginePivotLocalM(PartIndex));
-		const FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector, Dir);
-		Mesh->SetRelativeRotation(
-			(Tilt * PartBaseRelTransforms[MeshIndex].GetRotation()).GetNormalized());
+		UStaticMeshComponent* Mesh = Binding.Value.Mesh.Get();
+		if (!Mesh || Binding.Value.InstanceIndex != INDEX_NONE
+			|| !VesselDefinition->Parts.IsValidIndex(Binding.Key)) { continue; }
+		const auto& Mount = VesselDefinition->Parts[Binding.Key];
+		if (Mount.Stage != CurrentStage || !Mount.Part
+			|| Mount.Part->Engine.GimbalRangeDeg <= 0.0
+			|| Mount.Part->Physics.IsAircraft()) { continue; }
+		const FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector,
+			GetEngineNozzleDirectionLocal(Binding.Key));
+		Mesh->SetRelativeRotation((Tilt * Mount.RelTransform.GetRotation()).GetNormalized());
 	}
+
+	if (bOnRails || Throttle <= 0.0 || !CanOperateAfterDamage() || GetCurrentStageFuelKg() <= 0.0)
+	{
+		EnginePlumes.Reset();
+		return;
+	}
+
+	EngineExhausts.Reset();
+	for (const CosmStructure::FCosmPartForceRecord& Row : ForceLedger.Rows)
+	{
+		if (Row.Source != CosmStructure::ECosmLoadSource::Engine
+			|| !VesselDefinition->Parts.IsValidIndex(Row.PartIndex)
+			|| Row.ForceLocalN.IsNearlyZero()) { continue; }
+
+		const FCosmVesselPartInstance& Mount = VesselDefinition->Parts[Row.PartIndex];
+		if (!Mount.Part || !Mount.Part->HasEngine() || Mount.Stage != CurrentStage
+			|| Mount.Part->Physics.IsAircraft()
+			|| Mount.Links.InstanceId != Row.InstanceId) { continue; }
+
+		const auto* Binding = EngineMeshByPart.Find(Row.PartIndex);
+		const UStaticMeshComponent* Mesh = Binding ? Binding->Mesh.Get() : nullptr;
+		if (!Mesh || !Mesh->GetStaticMesh() || !Mesh->IsVisible()) { continue; }
+
+		FVector Axis = Row.ForceLocalN.GetSafeNormal();
+		FTransform Pose = Mesh->GetRelativeTransform();
+		if (Binding->InstanceIndex != INDEX_NONE)
+		{
+			// Batches flex as a unit. Their unarticulated bells stay at their
+			// own exit planes, while exhaust still follows the force vector.
+			const auto* Batch = Cast<UInstancedStaticMeshComponent>(Mesh);
+			FTransform InstancePose;
+			if (!Batch || !Batch->GetInstanceTransform(Binding->InstanceIndex, InstancePose)) { continue; }
+			Pose = InstancePose * Pose;
+			Axis = FVector::UpVector;
+		}
+		const FVector ExitCm = EngineNozzleExitCm(*Mesh, Pose, Axis);
+		const FVector SizeM = Pose.GetScale3D().GetAbs();
+		EngineExhausts.Add({ExitCm, Row.ForceLocalN, Mount.Part->Engine.MaxThrustN,
+			FMath::Max(0.05, 0.62 * FMath::Min(SizeM.X, SizeM.Y))});
+	}
+	EnginePlumes.Update(*BodyMesh, EngineExhausts, TimeSec);
 }
 
 void AVessel::ApplySas(double DeltaSeconds)
@@ -6276,8 +6418,21 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 	bool bSasOffReleaseDamp = false;
 	if (!bSasDemand && !bPilotAttitude)
 	{
+		// With SAS off and the stick released the FBW surfaces still follow the
+		// stick: return them to neutral instead of freezing the last damping
+		// command (which would leave a permanent roll/pitch trim deflection).
+		auto NeutralizeIdleAircraftSurfaces = [this, DeltaSeconds]()
+		{
+			if (bAircraftFCS && AircraftSys.bInstalled)
+			{
+				CommandAircraftPrimaryControls(FVector::ZeroVector, DeltaSeconds, 1.0);
+			}
+			LastAttitudeTorqueLocalNm = FVector::ZeroVector;
+			LastRateCommandLocalRad = FVector::ZeroVector;
+		};
 		if (SasOffReleaseDampTimeSec <= 0.0 || bLandedSleep)
 		{
+			NeutralizeIdleAircraftSurfaces();
 			return;
 		}
 		const bool bAboveRest = ManualBodyState.AngularVelocityLocalRadPerSec.SizeSquared()
@@ -6286,6 +6441,7 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 		{
 			// Settled: disarm so later uncommanded torques are not fought either.
 			SasOffReleaseDampTimeSec = 0.0;
+			NeutralizeIdleAircraftSurfaces();
 			return;
 		}
 		bSasOffReleaseDamp = true;
@@ -6371,11 +6527,29 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 	const FVector RequestedTotal = CosmAttitude::TorqueCommandTensor(
 		RateCmd, ManualBodyState.AngularVelocityLocalRadPerSec,
 		InertiaTensorLocalKgM2, Unlimited, RateGainPerSec, true);
+	// Fly-by-wire aircraft (F/A-18D): derive surface commands from the desired
+	// body torque, then feed the aerodynamic moment forward so the wheels only
+	// trim the residual instead of fighting the stabilators/ailerons/rudders.
+	double SurfacePitchGate = 1.0;
+	if (bAircraftFCS && bAircraftGear && bAircraftGearOnGround)
+	{
+		FVector GroundVelocity = ManualBodyState.LinearVelocityMps;
+		if (CVarSurfaceCorotation.GetValueOnGameThread() != 0 && BodyAngularVelocity.SizeSquared() > 0.0)
+		{
+			GroundVelocity -= FVector::CrossProduct(BodyAngularVelocity, ManualBodyState.PositionM);
+		}
+		SurfacePitchGate = FMath::Clamp((GroundVelocity.Size() - 45.0) / 25.0, 0.0, 1.0);
+	}
+	if (bAircraftFCS)
+	{
+		CommandAircraftPrimaryControls(RequestedTotal, DeltaSeconds, SurfacePitchGate);
+	}
 	// Feed forward the applied aerodynamic moment within existing actuator
 	// limits. Free flight and pilot inputs keep their full aerodynamic response.
 	const bool bTrackRetrograde = bSasDemand && !bPilotAttitude && SasMode == ECosmVesselSasMode::Retrograde;
+	const bool bFeedForwardAero = bTrackRetrograde || bAircraftFCS;
 	FVector RequestedResidual = RequestedTotal - ThrustTorqueLocalNm
-		- (bTrackRetrograde ? LastAero.TorqueLocalNm : FVector::ZeroVector);
+		- (bFeedForwardAero ? LastAero.TorqueLocalNm : FVector::ZeroVector);
 	if (bAircraftGear && bAircraftGearOnGround)
 	{
 		// On the wheels the wheel torque cannot rotate the aircraft at rest:
@@ -6542,6 +6716,14 @@ void AVessel::InputStage()
 		return;
 	}
 
+	// Drain the old compound before reading the release pose or applying the
+	// recoil. A deferred exit would copy its pre-separation velocity back over
+	// the new hull's velocity on the following tick.
+	if (bChaosSurfaceActive)
+	{
+		ExitChaosSurface();
+	}
+
 	// Small stages always separate as one intact child hull, even when the
 	// player stacked them without an explicit decoupler. Beyond this many
 	// parts the bounded debris-batch path stays in use (10k stress fixtures).
@@ -6576,6 +6758,9 @@ void AVessel::InputStage()
 	}
 
 	AVessel* ReleasedChild = nullptr;
+	UVesselDefinition* RetainedDefinition = nullptr;
+	double NextStageFuelKg = StageFuelKg.IsValidIndex(CurrentStage + 1)
+		? StageFuelKg[CurrentStage + 1] : 0.0;
 	FVector SeparationImpulseLocal = FVector::ZeroVector;
 	FVector DecouplerLocalM = FVector::ZeroVector;
 	FVector ChildComLocalM = FVector::ZeroVector;
@@ -6599,6 +6784,7 @@ void AVessel::InputStage()
 			return;
 		}
 		Child->SetVesselDefinition(ChildDefinition);
+		Child->bStrutsEnabled = bStrutsEnabled;
 		Child->FinishSpawning(SpawnTransform);
 		const FVector ImpulseMps = SpawnTransform.TransformVectorNoScale(ActiveLink.SeparationImpulseMps);
 		Child->SoiBody = GetVelocityReferenceBody();
@@ -6611,8 +6797,33 @@ void AVessel::InputStage()
 		{
 			Child->BuildModularAssembly();
 		}
-		Child->StageFuelKg[0] = FMath::Clamp(GetCurrentStageFuelKg(), 0.0, Child->FuelCapacityKg);
+		// A ring can leave same-stage hardware on the surviving side. Promote
+		// that hardware on a private definition; just advancing CurrentStage
+		// would silently discard its mass, modules, colliders and propellant.
+		if (bHasDecouplerLink)
+		{
+			TBitArray<> Released(false, VesselDefinition->Parts.Num());
+			for (const int32 Index : ActiveLink.ChildPartIndices) { Released[Index] = true; }
+			for (int32 Index = 0; Index < VesselDefinition->Parts.Num(); ++Index)
+			{
+				const FCosmVesselPartInstance& Instance = VesselDefinition->Parts[Index];
+				if (!Instance.Part || Instance.Stage != CurrentStage || Released[Index]) { continue; }
+				if (!RetainedDefinition)
+				{
+					RetainedDefinition = NewObject<UVesselDefinition>(this);
+					RetainedDefinition->Parts = VesselDefinition->Parts;
+				}
+				RetainedDefinition->Parts[Index].Stage = CurrentStage + 1;
+			}
+		}
+		// All tanks on the departing stage shared its fill fraction. Preserve
+		// the exact fuel amount on the common whole-stage path.
+		const double ReleasedFuelKg = RetainedDefinition
+			? GetStageFillFraction(CurrentStage) * Child->FuelCapacityKg : GetCurrentStageFuelKg();
+		Child->StageFuelKg[0] = FMath::Clamp(ReleasedFuelKg, 0.0, Child->FuelCapacityKg);
 		Child->FuelKg = Child->StageFuelKg[0];
+		NextStageFuelKg += GetCurrentStageFuelKg() - Child->FuelKg;
+		Child->UpdatePhysicsMass();
 		Child->ElectricalBus.ChargeEC = Child->ElectricalBus.CapacityEC * ElectricalBus.FillFraction();
 		Child->RestoreThermal(Thermal.Parts());
 		Child->ThermalFailureDelaySec = ThermalFailureDelaySec;
@@ -6675,8 +6886,33 @@ void AVessel::InputStage()
 		}
 	}
 
+	// Only commit after every required spawn succeeded. No applied force or
+	// gimbal deflection from the departed engines belongs to the next stage.
+	WakeForRigidBodyCollision();
+	ForceLedger.Reset();
+	LastAppliedThrustN = 0.0;
+	LastAppliedStepLoads = {};
+	ThrustTorqueLocalNm = FVector::ZeroVector;
+	EngineGimbalDeflectionRad = FVector::ZeroVector;
+	LastAttitudeTorqueLocalNm = FVector::ZeroVector;
+	LastRcsOutput = {};
+	LastRcsStepFraction = 0.0;
 	CurrentStage++;
-	BuildModularAssembly(true);
+	if (RetainedDefinition)
+	{
+		VesselDefinition = RetainedDefinition;
+		// Mixed visual batches and module stage tags need a fresh assembly.
+		BuildModularAssembly();
+		StageFuelKg[CurrentStage] = FMath::Clamp(NextStageFuelKg, 0.0, GetCurrentStageFuelCapacityKg());
+		FuelKg = GetTotalActiveFuelKg();
+		UpdatePhysicsMass();
+		UpdateCameraStructureCenter();
+	}
+	else
+	{
+		BuildModularAssembly(true);
+	}
+	LastActuatorAuthority = BuildActuatorAuthority();
 
 	// Momentum-conserving separation: the authored impulse is the child's
 	// relative velocity gain, so the parent receives the equal and opposite
@@ -6697,6 +6933,17 @@ void AVessel::InputStage()
 		{
 			ReleasedChild->RecenterReferenceOriginToCenterOfMass();
 		}
+		// A background booster has no controller to seed its first surface
+		// sample. Share only the nearby terrain datum, never a launch clamp,
+		// a contact manifold or the old stack's root-to-ground distance.
+		if (bGroundContactValid && !bHasLaunchPadSupport && GroundContactBody == ManualBody
+			&& GroundContactBody == ReleasedChild->ManualBody)
+		{
+			GroundContactOffsetM = GetGroundContactClearanceM();
+			ReleasedChild->SetGroundContact(GroundContactBody, GroundContactRadiusM,
+				ReleasedChild->GetGroundContactClearanceM());
+		}
+		ReleasedChild->LastActuatorAuthority = ReleasedChild->BuildActuatorAuthority();
 		if (!SeparationImpulseLocal.IsNearlyZero())
 		{
 			const double ParentMassKg = GetWetMassKg();
@@ -7073,7 +7320,7 @@ FQuat AVessel::MakeAircraftRunwayAttitude(const FVector& SurfaceUp, const FVecto
 
 double AVessel::GetAircraftGearSeatLiftM(const FQuat& Attitude, const FVector& SurfaceUp) const
 {
-	if (!bAircraftGear || AircraftGearPointsLocalM.IsEmpty())
+	if (!bAircraftGear || !AreAircraftWheelsUsable() || AircraftGearPointsLocalM.IsEmpty())
 	{
 		return 0.0;
 	}
@@ -7107,7 +7354,7 @@ void AVessel::AlignToRunway(const FVector& SurfaceUp, const FVector& Heading)
 	{
 		SasHoldRotation = Attitude.Rotator();
 	}
-	bAircraftGearOnGround = bAircraftGear;
+	bAircraftGearOnGround = bAircraftGear && AreAircraftWheelsUsable();
 }
 
 void AVessel::RebuildAircraftGearVisuals()
@@ -7118,6 +7365,8 @@ void AVessel::RebuildAircraftGearVisuals()
 	}
 	AircraftGearVisuals.Reset();
 	bAircraftGearVisualsShown = true;
+	// The F/A-18D draws its own articulated struts, oleos, wheels and doors.
+	if (bArticulatedAircraft) { return; }
 	if (!bAircraftGear || !BodyMesh || AircraftGearPointsLocalM.IsEmpty() || !GetWorld())
 	{
 		return;

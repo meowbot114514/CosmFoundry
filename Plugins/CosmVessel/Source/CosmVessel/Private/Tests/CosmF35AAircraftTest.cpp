@@ -345,11 +345,12 @@ bool FCosmF35AAeroTest::RunTest(const FString&)
 		ClPeak > 1.27 && ClPeak < 1.40 && ClAtPeakAlpha >= 18.0 && ClAtPeakAlpha <= 21.0);
 	TestTrue(TEXT("30 deg is post-stall (lower lift, high drag)"), Cl(R30, 0.3) < ClPeak * 0.92 && Cd(R30) > 0.20);
 
-	// 3. Supersonic lift-slope decay.
+	// 3. Supersonic lift-slope decay. Both wings and tails use the same Mach
+	//    factor now, so the total slope ratio equals AircraftLiftMachFactor(1.6)=0.72.
 	const double Slope03 = Cl(R2, 0.3) / FMath::DegreesToRadians(2.0);
 	const double Slope16 = Cl(Rig.Solve(Rho, Sound, 1.6, 2.0), 1.6) / FMath::DegreesToRadians(2.0);
-	TestTrue(FString::Printf(TEXT("supersonic lift slope at M1.6 is ~76%% of subsonic (%.3f)"), Slope16 / Slope03),
-		FMath::IsNearlyEqual(Slope16 / Slope03, 0.76, 0.05));
+	TestTrue(FString::Printf(TEXT("supersonic lift slope at M1.6 is ~72%% of subsonic (%.3f)"), Slope16 / Slope03),
+		FMath::IsNearlyEqual(Slope16 / Slope03, 0.72, 0.03));
 
 	// 4. Static margins (pitch in MAC, yaw) from the same small-perturbation probe as AeroLab.
 	FCosmAeroFlow ProbeFlow;
@@ -387,6 +388,137 @@ bool FCosmF35AAeroTest::RunTest(const FString&)
 		TrimAoA > 4.0 && TrimAoA < 7.0 && TrimCl > 0.36 && TrimCl < 0.44 && TrimCl / TrimCd > 7.0 && TrimCl / TrimCd < 10.0);
 	AddInfo(FString::Printf(TEXT("F-35A wet 11 km M0.8: trim AoA %.2f deg, CL %.3f, Cd %.4f, L/D %.2f, drag %.1f kN"),
 		TrimAoA, TrimCl, TrimCd, TrimCl / TrimCd, TrimDrag / 1000.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmF35ASupersonicTest, "CosmFoundry.Part.F35A.Supersonic",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmF35ASupersonicTest::RunTest(const FString&)
+{
+	FF35Rig Rig;
+	if (!Rig.Build(*this)) { return false; }
+	// F-35A public envelope anchors (Lockheed Martin F-35A spec sheet / DOT&E FY2012):
+	// Mach 1.6 maximum speed, 50,000 ft ceiling, 42.7 m2 wing, 10.722 m span. The checks
+	// below are relative to the calibrated wet aircraft at 11 km (the supersonic test band).
+	const double Rho = 1.225, Sound = 340.0;
+	const double QRef = 0.5 * Rho * FMath::Square(1.6 * Sound);
+	auto Slat = [&](double Mach, double AlphaDeg)
+	{
+		const FCosmAeroResult R = Rig.Solve(Rho, Sound, Mach, AlphaDeg);
+		double Sum = 0.0;
+		int32 Count = 0;
+		for (const FCosmAeroComponentLoad& L : R.AircraftLoads)
+		{
+			if (L.Kind == ECosmAirframeComponent::Stabilator)
+			{
+				Sum += FMath::Abs(L.LocalCl);
+				++Count;
+			}
+		}
+		return Count > 0 ? Sum / Count : 0.0;
+	};
+	// 1. Horizontal-tail lift now decays with Mach like the wing (old model left the
+	// stabilator slope frozen at its M0.3 value). Compare local stabilator CL at 2 deg.
+	const double Stab03 = Slat(0.3, 2.0);
+	const double Stab16 = Slat(1.6, 2.0);
+	TestTrue(FString::Printf(TEXT("stabilator local CL decays with Mach: M1.6/M0.3 = %.3f (~0.72)"), Stab16 / Stab03),
+		Stab03 > 1.0e-4 && Stab16 / Stab03 > 0.64 && Stab16 / Stab03 < 0.79);
+
+	// 2. Supersonic lift-slope decay of the whole aircraft at 11 km.
+	auto SlopeAt = [&](double Mach, double AltM)
+	{
+		const FCosmAirSample Air = Rig.Body.SampleAir(1201.0 + AltM);
+		const double A = FMath::DegreesToRadians(0.5);
+		const FCosmAeroResult R = Rig.Solve(Air.DensityKgM3, Air.SoundSpeedMps, Mach, 0.5);
+		const double Q = 0.5 * Air.DensityKgM3 * FMath::Square(Mach * Air.SoundSpeedMps);
+		return (R.LiftForceLocalN.X * FMath::Cos(A) + R.LiftForceLocalN.Z * FMath::Sin(A))
+			/ (Q * Rig.AreaM2 * FMath::Sin(A));
+	};
+	const double Slope08 = SlopeAt(0.8, 11000.0);
+	const double Slope16 = SlopeAt(1.6, 11000.0);
+	const double Slope24 = SlopeAt(2.4, 11000.0);
+	TestTrue(FString::Printf(TEXT("supersonic lift slope M1.6=%.3f M2.4=%.3f per rad; ratios %.3f/%.3f"),
+		Slope16, Slope24, Slope16 / Slope08, Slope24 / Slope08),
+		FMath::IsNearlyEqual(Slope16 / Slope08, 0.68, 0.06) && FMath::IsNearlyEqual(Slope24 / Slope08, 0.40, 0.05));
+
+	// 3. Static margin must stay bounded across the supersonic band. With the old
+	//    frozen stabilator slope it ballooned from 0.088 MAC at M0.6 to 0.22 MAC at M2.0.
+	auto MarginAt = [&](double Mach, double AltM)
+	{
+		const FCosmAirSample Air = Rig.Body.SampleAir(1201.0 + AltM);
+		const double Q = 0.5 * Air.DensityKgM3 * FMath::Square(Mach * Air.SoundSpeedMps);
+		auto Coeff = [&](double A)
+		{
+			const FCosmAeroResult R = Rig.Solve(Air.DensityKgM3, Air.SoundSpeedMps, Mach, A);
+			const double Ar = FMath::DegreesToRadians(A);
+			const double CL = (R.LiftForceLocalN.X * FMath::Cos(Ar) + R.LiftForceLocalN.Z * FMath::Sin(Ar)) / (Q * Rig.AreaM2);
+			const double Cm = R.TorqueLocalNm.Y / (Q * Rig.AreaM2 * Rig.MacM);
+			return FVector2D(CL, Cm);
+		};
+		const FVector2D P = Coeff(2.0), M = Coeff(-2.0);
+		return -(P.Y - M.Y) / FMath::Max(P.X - M.X, 1.0e-9);
+	};
+	const double Margin16 = MarginAt(1.6, 11000.0);
+	const double Margin20 = MarginAt(2.0, 11000.0);
+	const double Margin24 = MarginAt(2.4, 11000.0);
+	TestTrue(FString::Printf(TEXT("supersonic static margin stays bounded: M1.6 %.4f, M2.0 %.4f, M2.4 %.4f MAC"),
+		Margin16, Margin20, Margin24),
+		Margin16 > 0.06 && Margin16 < 0.13 && Margin20 > 0.06 && Margin20 < 0.13
+		&& Margin24 > 0.06 && Margin24 < 0.13
+		&& FMath::Max3(Margin16, Margin20, Margin24) - FMath::Min3(Margin16, Margin20, Margin24) < 0.02);
+
+	// 4. Supersonic lift-dependent drag (Ackeret floor) and trimmed polar at 11 km.
+	auto PolarAt = [&](double Mach, double AlphaDeg, double& OutCL, double& OutCD)
+	{
+		const FCosmAirSample Air = Rig.Body.SampleAir(1201.0 + 11000.0);
+		const double Q = 0.5 * Air.DensityKgM3 * FMath::Square(Mach * Air.SoundSpeedMps);
+		const FCosmAeroResult R = Rig.Solve(Air.DensityKgM3, Air.SoundSpeedMps, Mach, AlphaDeg);
+		const double Ar = FMath::DegreesToRadians(AlphaDeg);
+		OutCL = (R.LiftForceLocalN.X * FMath::Cos(Ar) + R.LiftForceLocalN.Z * FMath::Sin(Ar)) / (Q * Rig.AreaM2);
+		OutCD = R.DragN / (Q * Rig.AreaM2);
+	};
+	auto EffectiveK = [&](double Mach)
+	{
+		double CL0 = 0.0, CD0 = 0.0, CL6 = 0.0, CD6 = 0.0;
+		PolarAt(Mach, 0.0, CL0, CD0);
+		PolarAt(Mach, 6.0, CL6, CD6);
+		return (CD6 - CD0) / FMath::Max(CL6 * CL6, 1.0e-9);
+	};
+	const double K08 = EffectiveK(0.8);
+	const double K16 = EffectiveK(1.6);
+	const double K24 = EffectiveK(2.4);
+	TestTrue(FString::Printf(TEXT("supersonic drag due to lift K_eff: M0.8 %.4f, M1.6 %.4f, M2.4 %.4f"), K08, K16, K24),
+		FMath::IsNearlyEqual(K08, 0.110, 0.02) && K16 > 2.0 * K08 && K16 < 3.0 * K08
+		&& K24 > 3.5 * K08 && K24 < 5.0 * K08 && K24 > 1.5 * K16);
+
+	double BestLD16 = 0.0, BestLD24 = 0.0;
+	for (int32 I = 0; I <= 56; ++I)
+	{
+		const double A = 0.25 * I;
+		double CL = 0.0, CD = 0.0;
+		PolarAt(1.6, A, CL, CD);
+		if (CL > 0.02) { BestLD16 = FMath::Max(BestLD16, CL / FMath::Max(CD, 1.0e-9)); }
+		PolarAt(2.4, A, CL, CD);
+		if (CL > 0.02) { BestLD24 = FMath::Max(BestLD24, CL / FMath::Max(CD, 1.0e-9)); }
+	}
+	TestTrue(FString::Printf(TEXT("supersonic best L/D: M1.6 %.2f (~5.1), M2.4 %.2f (~4.2)"), BestLD16, BestLD24),
+		BestLD16 > 4.6 && BestLD16 < 5.6 && BestLD24 > 3.7 && BestLD24 < 4.7 && BestLD16 > BestLD24);
+
+	double Drag16 = 0.0, Cl16 = 0.0, Cd16 = 0.0;
+	const double TrimAoA16 = Rig.TrimAoADeg(11000.0, 1.6, Drag16, Cl16, Cd16);
+	double Drag20 = 0.0, Cl20 = 0.0, Cd20 = 0.0;
+	const double TrimAoA20 = Rig.TrimAoADeg(11000.0, 2.0, Drag20, Cl20, Cd20);
+	TestTrue(FString::Printf(TEXT("11 km wet trim M1.6: AoA %.2f, CL %.3f, CD %.4f, L/D %.2f, D %.1f kN; M2.0 D %.1f kN"),
+		TrimAoA16, Cl16, Cd16, Cl16 / Cd16, Drag16 / 1000.0, Drag20 / 1000.0),
+		TrimAoA16 > 1.5 && TrimAoA16 < 2.5 && Cl16 > 0.09 && Cl16 < 0.12
+		&& Cd16 > 0.037 && Cd16 < 0.045 && Cl16 / Cd16 > 2.3 && Cl16 / Cd16 < 2.9
+		&& Drag16 > 64000.0 && Drag16 < 77000.0
+		&& TrimAoA20 > 1.2 && TrimAoA20 < 2.2 && Drag20 > 78000.0 && Drag20 < 96000.0);
+	AddInfo(FString::Printf(TEXT("F-35A supersonic: slope M0.8/1.6/2.4 %.2f/%.2f/%.2f per rad; margins %.4f/%.4f/%.4f MAC"),
+		Slope08, Slope16, Slope24, Margin16, Margin20, Margin24));
+	AddInfo(FString::Printf(TEXT("F-35A supersonic: K_eff M0.8/1.6/2.4 %.4f/%.4f/%.4f; L/Dmax M1.6 %.2f M2.4 %.2f; M1.6 trim D %.1f kN"),
+		K08, K16, K24, BestLD16, BestLD24, Drag16 / 1000.0));
 	return true;
 }
 

@@ -9,6 +9,7 @@
 #include "CosmRcs.h"
 #include "CosmDocking.h"
 #include "CosmVesselTypes.h"
+#include "CosmVesselAssembler.h"
 #include "CosmVesselRecord.h"
 #include "CosmVesselThermal.h"
 #include "CosmAtmosphere.h"
@@ -330,6 +331,40 @@ public:
 	bool IsAircraftCraft() const { return bAircraftCraft; }
 	/** True when the active assembly has wheeled aircraft landing gear. */
 	bool HasAircraftGear() const { return bAircraftGear; }
+	/** True when the single-piece aircraft has FBW-driven movable surfaces (F/A-18D). */
+	bool HasFlightControlSurfaces() const { return bAircraftFCS; }
+	bool HasAircraftArticulation() const { return bArticulatedAircraft; }
+	int32 GetAircraftArticulationComponentCount() const { return AircraftArticulationComps.Num(); }
+	/** Union of the articulated body/component mesh bounds in the aircraft root frame (metres). */
+	FBox GetAircraftArticulationLocalBounds() const;
+	/**
+	 * Last value applied to one articulated visual component (degrees for rotating
+	 * surfaces, translation units for translation channels).  ComponentId is the
+	 * articulation descriptor id, e.g. "aileron_l", "stabilator_r", "rudder_r",
+	 * "flap_l", "le_outer_l", "brake_dorsal", "wing_outer_l".  Used by automation
+	 * to prove the visible meshes actually follow the flight-control state.
+	 */
+	double GetAircraftVisualSurfaceValue(const TCHAR* ComponentId) const;
+	bool ToggleAircraftLandingGear();
+	void CycleAircraftFlaps();
+	void SetAircraftFlapMode(int32 Mode);
+	int32 GetAircraftFlapMode() const;
+	bool ToggleAircraftSpeedBrake();
+	bool ToggleAircraftArrestingHook();
+	bool ToggleAircraftCanopy();
+	bool ToggleAircraftBoardingLadder();
+	bool ToggleAircraftWingFold();
+	double GetAircraftGearPosition() const;
+	bool IsAircraftGearCommandDown() const;
+	bool IsAircraftSpeedBrakeDeployed() const;
+	bool IsAircraftHookDown() const;
+	bool IsAircraftCanopyOpen() const;
+	bool IsAircraftLadderDown() const;
+	bool IsAircraftWingsFolded() const;
+	/** Compact status line for HUD/tests (gear, flaps, brake, hook, canopy, ladder, fold). */
+	FString GetAircraftSystemSummary() const;
+	const FCosmAirframeControlState& GetAircraftControlState() const { return AircraftControl; }
+	const FCosmAirframeSystemState& GetAircraftSystemState() const { return AircraftSys; }
 	/** True while the aircraft gear carries ground load in the manual integrator. */
 	bool IsAircraftGearOnGround() const { return bAircraftGearOnGround; }
 	/** Gear stance pitch on flat ground (rad, positive nose-up). */
@@ -844,8 +879,8 @@ protected:
 	FVector ComputeEngineTrimDeflectionLocal() const;
 	/** Deflection tangent that makes the active engine thrust produce DesiredThrustTorqueNm about the wet centre. */
 	FVector SolveEngineThrustTorqueDeflectionLocal(const FVector& DesiredThrustTorqueNm) const;
-	/** Apply gimbal tilt to small-craft engine part visuals. */
-	void UpdateEngineVisuals();
+	/** Apply gimbal tilt and update shared exhaust batches for the firing stage. */
+	void UpdateEngineVisuals(double TimeSec);
 	/** P1 torque path: turn SAS/pilot demand into actuator torque for this substep. */
 	void StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm);
 	void LeaveRailsNow();
@@ -977,7 +1012,14 @@ protected:
 	FCosmBodyHandle RailsParent;
 	FOrbitalElements RailsElements;
 
-	CosmRocketFx::FEnginePlume EnginePlume;
+	CosmRocketFx::FEnginePlumes EnginePlumes;
+	TMap<int32, CosmVesselAssembler::FEngineVisual> EngineMeshByPart;
+	TArray<CosmRocketFx::FExhaust> EngineExhausts;
+	UPROPERTY(Transient)
+	TObjectPtr<class UProceduralMeshComponent> FlightVapor;
+	double VaporNextUpdate = 0.;
+	void UpdateFlightVapor(bool bActive);
+	void DrawPartLoads(int32 Mode) const;
 	double CameraShakePhase = 0.0;
 	double LastVesselLogTime = -100.0;
 	/**
@@ -1109,6 +1151,28 @@ protected:
 	bool bAircraftGearVisualsShown = false;
 	void RebuildAircraftGearVisuals();
 	void UpdateAircraftGearVisuals();
+	/** F/A-18D flight-control surfaces, gear/door sequencing and secondary systems. */
+	void ResetAircraftSystemsState();
+	void UpdateAircraftSystems(double DeltaSeconds);
+	bool AreAircraftWheelsUsable() const;
+	void CommandAircraftPrimaryControls(const FVector& DesiredTorqueNm, double DeltaSeconds, double PitchGate);
+	/** Articulated visual meshes attached under the single-piece aircraft base component. */
+	void DestroyAircraftArticulationVisuals();
+	void RebuildAircraftArticulationVisuals();
+	void UpdateAircraftArticulationVisuals();
+	bool bAircraftFCS = false;
+	bool bAircraftSystemsNeedReset = true;
+	FCosmAirframeControlState AircraftControl;
+	FCosmAirframeSystemState AircraftSys;
+	bool bArticulatedAircraft = false;
+	TWeakObjectPtr<UStaticMeshComponent> AircraftArticulationPartMesh;
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> AircraftArticulationRoot = nullptr;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> AircraftArticulationComps;
+	TArray<uint8> AircraftArticulationChannels;
+	TArray<int32> AircraftArticulationDesc;
+	TArray<double> AircraftArticulationApplied;
 	double BellyClearanceM = 0.0;
 	/** Lower-hull support points (part proxy corners) for multipoint terrain contact. */
 	TArray<FVector> HullContactCornersLocalM;

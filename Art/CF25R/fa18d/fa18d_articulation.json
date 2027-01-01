@@ -1,0 +1,3692 @@
+{
+ "schema": "cosmfoundry.fa18d_articulation",
+ "schema_version": 1,
+ "units": "metres",
+ "channels": [
+  "AileronL",
+  "AileronR",
+  "FlapL",
+  "FlapR",
+  "Slat",
+  "StabilatorL",
+  "StabilatorR",
+  "RudderL",
+  "RudderR",
+  "SpeedBrake",
+  "Retract",
+  "DoorMain",
+  "DoorNose",
+  "PreDoorMain",
+  "PreDoorNose",
+  "Truck",
+  "Oleo",
+  "Steer",
+  "Canopy",
+  "Ladder",
+  "Hook",
+  "WingFold",
+  "Nozzle",
+  "Rotor",
+  "WheelSpin",
+  "LaunchBarRetract"
+ ],
+ "components": [
+  {
+   "index": 0,
+   "name": "Wing.Outer.L",
+   "id": "wing_outer_l",
+   "asset": "SM_fa18d_p_wing_outer_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -7.7713,
+    -378.6,
+    -222.6724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "WingFold",
+   "channel_index": 21,
+   "axis": [
+    0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": -93.0,
+   "unit": "01",
+   "source_channel": "fold",
+   "source_preview": 93.0,
+   "triangles": 5216,
+   "vertices": 3719,
+   "fbx_bytes": 140684
+  },
+  {
+   "index": 1,
+   "name": "Aileron.L",
+   "id": "aileron_l",
+   "asset": "SM_fa18d_p_aileron_l",
+   "parent": 0,
+   "rest_loc_cm": [
+    -9.8603,
+    -0.6,
+    -127.3908
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "AileronL",
+   "channel_index": 0,
+   "axis": [
+    0.0413,
+    0.99572,
+    0.08265
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "aileron",
+   "source_preview": 21.0,
+   "triangles": 866,
+   "vertices": 753,
+   "fbx_bytes": 42412
+  },
+  {
+   "index": 2,
+   "name": "Wing.Outer.R",
+   "id": "wing_outer_r",
+   "asset": "SM_fa18d_p_wing_outer_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -7.7713,
+    378.6,
+    -222.6724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "WingFold",
+   "channel_index": 21,
+   "axis": [
+    0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": 93.0,
+   "unit": "01",
+   "source_channel": "fold",
+   "source_preview": -93.0,
+   "triangles": 5514,
+   "vertices": 3858,
+   "fbx_bytes": 147004
+  },
+  {
+   "index": 3,
+   "name": "Aileron.R",
+   "id": "aileron_r",
+   "asset": "SM_fa18d_p_aileron_r",
+   "parent": 2,
+   "rest_loc_cm": [
+    -9.8603,
+    0.6,
+    -127.3907
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "AileronR",
+   "channel_index": 1,
+   "axis": [
+    -0.0413,
+    0.99572,
+    -0.08265
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "aileron",
+   "source_preview": -21.0,
+   "triangles": 866,
+   "vertices": 753,
+   "fbx_bytes": 41900
+  },
+  {
+   "index": 4,
+   "name": "Brake.Dorsal",
+   "id": "brake_dorsal",
+   "asset": "SM_fa18d_p_brake_dorsal",
+   "parent": -1,
+   "rest_loc_cm": [
+    58.4999,
+    0.0,
+    -243.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "SpeedBrake",
+   "channel_index": 9,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": -1.0,
+   "unit": "deg",
+   "source_channel": "brake",
+   "source_preview": 54.0,
+   "triangles": 3760,
+   "vertices": 2958,
+   "fbx_bytes": 112380
+  },
+  {
+   "index": 5,
+   "name": "Brake.Strut",
+   "id": "brake_strut",
+   "asset": "SM_fa18d_p_brake_strut",
+   "parent": -1,
+   "rest_loc_cm": [
+    33.4999,
+    0.0,
+    -278.3724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "SpeedBrake",
+   "channel_index": 9,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": -1.12148,
+   "unit": "deg",
+   "source_channel": "ram",
+   "source_preview": 0.0,
+   "triangles": 346,
+   "vertices": 195,
+   "fbx_bytes": 25548
+  },
+  {
+   "index": 6,
+   "name": "Brake.Rod",
+   "id": "brake_rod",
+   "asset": "SM_fa18d_p_brake_rod",
+   "parent": 5,
+   "rest_loc_cm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "trans",
+   "channel": "SpeedBrake",
+   "channel_index": 9,
+   "trans_cm": [
+    0.0651,
+    -0.677,
+    0.0815
+   ],
+   "unit": "deg",
+   "source_channel": "jack",
+   "source_preview": 0.0,
+   "triangles": 180,
+   "vertices": 92,
+   "fbx_bytes": 21996
+  },
+  {
+   "index": 7,
+   "name": "Canopy.Frame",
+   "id": "canopy_frame",
+   "asset": "SM_fa18d_p_canopy_frame",
+   "parent": -1,
+   "rest_loc_cm": [
+    65.4999,
+    0.0,
+    80.8276
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Canopy",
+   "channel_index": 18,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": 31.0,
+   "unit": "01",
+   "source_channel": "canopy",
+   "source_preview": -31.0,
+   "triangles": 5607,
+   "vertices": 4268,
+   "fbx_bytes": 157164
+  },
+  {
+   "index": 8,
+   "name": "Canopy.Lift.L",
+   "id": "canopy_lift_l",
+   "asset": "SM_fa18d_p_canopy_lift_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -1.9001,
+    -27.7,
+    149.0276
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Canopy",
+   "channel_index": 18,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": -3.24,
+   "unit": "01",
+   "source_channel": "canopyLift",
+   "source_preview": 0.0,
+   "triangles": 92,
+   "vertices": 50,
+   "fbx_bytes": 17980
+  },
+  {
+   "index": 9,
+   "name": "Canopy.Jack.L",
+   "id": "canopy_jack_l",
+   "asset": "SM_fa18d_p_canopy_jack_l",
+   "parent": 8,
+   "rest_loc_cm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "trans",
+   "channel": "Canopy",
+   "channel_index": 18,
+   "trans_cm": [
+    -29.1977,
+    -1.0791,
+    11.3291
+   ],
+   "unit": "01",
+   "source_channel": "canopyJack",
+   "source_preview": 0.0,
+   "triangles": 90,
+   "vertices": 49,
+   "fbx_bytes": 17772
+  },
+  {
+   "index": 10,
+   "name": "Canopy.Lift.R",
+   "id": "canopy_lift_r",
+   "asset": "SM_fa18d_p_canopy_lift_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -1.9001,
+    27.7,
+    149.0276
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Canopy",
+   "channel_index": 18,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": -3.24,
+   "unit": "01",
+   "source_channel": "canopyLift",
+   "source_preview": 0.0,
+   "triangles": 92,
+   "vertices": 50,
+   "fbx_bytes": 17980
+  },
+  {
+   "index": 11,
+   "name": "Canopy.Jack.R",
+   "id": "canopy_jack_r",
+   "asset": "SM_fa18d_p_canopy_jack_r",
+   "parent": 10,
+   "rest_loc_cm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "trans",
+   "channel": "Canopy",
+   "channel_index": 18,
+   "trans_cm": [
+    -29.1977,
+    -1.0791,
+    11.3291
+   ],
+   "unit": "01",
+   "source_channel": "canopyJack",
+   "source_preview": 0.0,
+   "triangles": 90,
+   "vertices": 49,
+   "fbx_bytes": 17772
+  },
+  {
+   "index": 12,
+   "name": "Door.Main.Aft.L",
+   "id": "door_main_aft_l",
+   "asset": "SM_fa18d_p_door_main_aft_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -106.1959,
+    -34.3,
+    -322.8724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "DoorMain",
+   "channel_index": 11,
+   "axis": [
+    -0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": 86.0,
+   "unit": "01",
+   "source_channel": "door",
+   "source_preview": -86.0,
+   "triangles": 552,
+   "vertices": 352,
+   "fbx_bytes": 31132
+  },
+  {
+   "index": 13,
+   "name": "Door.Main.Aft.R",
+   "id": "door_main_aft_r",
+   "asset": "SM_fa18d_p_door_main_aft_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -106.1959,
+    34.3,
+    -322.8724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "DoorMain",
+   "channel_index": 11,
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "gain": 86.0,
+   "unit": "01",
+   "source_channel": "door",
+   "source_preview": 86.0,
+   "triangles": 552,
+   "vertices": 352,
+   "fbx_bytes": 31132
+  },
+  {
+   "index": 14,
+   "name": "Door.Main.In.L",
+   "id": "door_main_in_l",
+   "asset": "SM_fa18d_p_door_main_in_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -105.7289,
+    -34.3,
+    -182.2224
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "DoorMain",
+   "channel_index": 11,
+   "axis": [
+    -0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": 90.0,
+   "unit": "01",
+   "source_channel": "door",
+   "source_preview": -90.0,
+   "triangles": 458,
+   "vertices": 305,
+   "fbx_bytes": 29324
+  },
+  {
+   "index": 15,
+   "name": "Door.Main.In.R",
+   "id": "door_main_in_r",
+   "asset": "SM_fa18d_p_door_main_in_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -105.7289,
+    34.3,
+    -182.2224
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "DoorMain",
+   "channel_index": 11,
+   "axis": [
+    -0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": 90.0,
+   "unit": "01",
+   "source_channel": "door",
+   "source_preview": 90.0,
+   "triangles": 458,
+   "vertices": 305,
+   "fbx_bytes": 29308
+  },
+  {
+   "index": 16,
+   "name": "Door.Main.Out.L",
+   "id": "door_main_out_l",
+   "asset": "SM_fa18d_p_door_main_out_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -68.9568,
+    -112.2,
+    -236.8725
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "DoorMain",
+   "channel_index": 11,
+   "axis": [
+    0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": 92.0,
+   "unit": "01",
+   "source_channel": "door",
+   "source_preview": 92.0,
+   "triangles": 458,
+   "vertices": 305,
+   "fbx_bytes": 29564
+  },
+  {
+   "index": 17,
+   "name": "Door.Main.Out.R",
+   "id": "door_main_out_r",
+   "asset": "SM_fa18d_p_door_main_out_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -68.9568,
+    112.2,
+    -236.8725
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "DoorMain",
+   "channel_index": 11,
+   "axis": [
+    -0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": 92.0,
+   "unit": "01",
+   "source_channel": "door",
+   "source_preview": -92.0,
+   "triangles": 458,
+   "vertices": 305,
+   "fbx_bytes": 29484
+  },
+  {
+   "index": 18,
+   "name": "Door.Main.Shutter.L",
+   "id": "door_main_shutter_l",
+   "asset": "SM_fa18d_p_door_main_shutter_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -62.9676,
+    -112.2,
+    -151.0224
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "PreDoorMain",
+   "channel_index": 13,
+   "axis": [
+    0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": 92.0,
+   "unit": "01",
+   "source_channel": "preDoor",
+   "source_preview": 92.0,
+   "triangles": 458,
+   "vertices": 305,
+   "fbx_bytes": 29340
+  },
+  {
+   "index": 19,
+   "name": "Door.Main.Shutter.R",
+   "id": "door_main_shutter_r",
+   "asset": "SM_fa18d_p_door_main_shutter_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -62.9676,
+    112.2,
+    -151.0224
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "PreDoorMain",
+   "channel_index": 13,
+   "axis": [
+    0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": 92.0,
+   "unit": "01",
+   "source_channel": "preDoor",
+   "source_preview": -92.0,
+   "triangles": 458,
+   "vertices": 305,
+   "fbx_bytes": 29164
+  },
+  {
+   "index": 20,
+   "name": "Door.N.Aft.L",
+   "id": "door_n_aft_l",
+   "asset": "SM_fa18d_p_door_n_aft_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -84.6093,
+    -29.5,
+    280.3776
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "DoorNose",
+   "channel_index": 12,
+   "axis": [
+    -0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": -143.0,
+   "unit": "01",
+   "source_channel": "door",
+   "source_preview": 143.0,
+   "triangles": 458,
+   "vertices": 305,
+   "fbx_bytes": 29676
+  },
+  {
+   "index": 21,
+   "name": "Door.N.Aft.R",
+   "id": "door_n_aft_r",
+   "asset": "SM_fa18d_p_door_n_aft_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -84.6093,
+    29.5,
+    280.3776
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "DoorNose",
+   "channel_index": 12,
+   "axis": [
+    0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": -143.0,
+   "unit": "01",
+   "source_channel": "door",
+   "source_preview": -143.0,
+   "triangles": 458,
+   "vertices": 305,
+   "fbx_bytes": 29628
+  },
+  {
+   "index": 22,
+   "name": "Door.N.Fore.L",
+   "id": "door_n_fore_l",
+   "asset": "SM_fa18d_p_door_n_fore_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -85.8924,
+    -29.5,
+    428.2776
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "DoorNose",
+   "channel_index": 12,
+   "axis": [
+    0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": 91.0,
+   "unit": "01",
+   "source_channel": "door",
+   "source_preview": 91.0,
+   "triangles": 462,
+   "vertices": 311,
+   "fbx_bytes": 29836
+  },
+  {
+   "index": 23,
+   "name": "Door.N.Fore.R",
+   "id": "door_n_fore_r",
+   "asset": "SM_fa18d_p_door_n_fore_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -85.6648,
+    29.5,
+    397.7776
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "DoorNose",
+   "channel_index": 12,
+   "axis": [
+    -0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": 91.0,
+   "unit": "01",
+   "source_channel": "door",
+   "source_preview": -91.0,
+   "triangles": 462,
+   "vertices": 311,
+   "fbx_bytes": 29580
+  },
+  {
+   "index": 24,
+   "name": "Door.N.Shutter.R",
+   "id": "door_n_shutter_r",
+   "asset": "SM_fa18d_p_door_n_shutter_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -86.2173,
+    29.5,
+    464.4776
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "PreDoorNose",
+   "channel_index": 14,
+   "axis": [
+    0.0,
+    -0.0,
+    -1.0
+   ],
+   "gain": 91.0,
+   "unit": "01",
+   "source_channel": "preDoor",
+   "source_preview": -91.0,
+   "triangles": 458,
+   "vertices": 305,
+   "fbx_bytes": 29324
+  },
+  {
+   "index": 25,
+   "name": "Fan.L",
+   "id": "fan_l",
+   "asset": "SM_fa18d_p_fan_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -65.3001,
+    -93.1,
+    -56.5004
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Rotor",
+   "channel_index": 23,
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "rotor",
+   "source_preview": 360.0,
+   "triangles": 216,
+   "vertices": 168,
+   "fbx_bytes": 20892
+  },
+  {
+   "index": 26,
+   "name": "Fan.R",
+   "id": "fan_r",
+   "asset": "SM_fa18d_p_fan_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -65.3001,
+    93.1,
+    -56.5004
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Rotor",
+   "channel_index": 23,
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "rotor",
+   "source_preview": 360.0,
+   "triangles": 216,
+   "vertices": 168,
+   "fbx_bytes": 20908
+  },
+  {
+   "index": 27,
+   "name": "Flap.L",
+   "id": "flap_l",
+   "asset": "SM_fa18d_p_flap_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -6.2725,
+    -108.8,
+    -319.9982
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "FlapL",
+   "channel_index": 2,
+   "axis": [
+    0.0417,
+    0.99314,
+    0.10925
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "flap",
+   "source_preview": -39.0,
+   "triangles": 1072,
+   "vertices": 970,
+   "fbx_bytes": 48428
+  },
+  {
+   "index": 28,
+   "name": "Flap.R",
+   "id": "flap_r",
+   "asset": "SM_fa18d_p_flap_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -6.2725,
+    108.8,
+    -319.9982
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "FlapR",
+   "channel_index": 3,
+   "axis": [
+    -0.0417,
+    0.99314,
+    -0.10925
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "flap",
+   "source_preview": -39.0,
+   "triangles": 1072,
+   "vertices": 970,
+   "fbx_bytes": 48204
+  },
+  {
+   "index": 29,
+   "name": "Hook",
+   "id": "hook",
+   "asset": "SM_fa18d_p_hook",
+   "parent": -1,
+   "rest_loc_cm": [
+    -91.2001,
+    0.0,
+    -514.2724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Hook",
+   "channel_index": 20,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": 31.0,
+   "unit": "01",
+   "source_channel": "hook",
+   "source_preview": -31.0,
+   "triangles": 308,
+   "vertices": 172,
+   "fbx_bytes": 25068
+  },
+  {
+   "index": 30,
+   "name": "Strut.L",
+   "id": "strut_l",
+   "asset": "SM_fa18d_p_strut_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -65.9001,
+    -83.5,
+    -294.9724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Retract",
+   "channel_index": 10,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": 106.9,
+   "unit": "01",
+   "source_channel": "gear",
+   "source_preview": -106.9,
+   "triangles": 98,
+   "vertices": 55,
+   "fbx_bytes": 17964
+  },
+  {
+   "index": 31,
+   "name": "Knee.L",
+   "id": "knee_l",
+   "asset": "SM_fa18d_p_knee_l",
+   "parent": 30,
+   "rest_loc_cm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Retract",
+   "channel_index": 10,
+   "axis": [
+    -0.19937,
+    -0.0,
+    -0.97992
+   ],
+   "gain": 31.84,
+   "unit": "01",
+   "source_channel": "knee",
+   "source_preview": -31.84,
+   "triangles": 992,
+   "vertices": 794,
+   "fbx_bytes": 47196
+  },
+  {
+   "index": 32,
+   "name": "Strut.R",
+   "id": "strut_r",
+   "asset": "SM_fa18d_p_strut_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -65.9001,
+    83.5,
+    -294.9724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Retract",
+   "channel_index": 10,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": 106.9,
+   "unit": "01",
+   "source_channel": "gear",
+   "source_preview": -106.9,
+   "triangles": 98,
+   "vertices": 55,
+   "fbx_bytes": 17948
+  },
+  {
+   "index": 33,
+   "name": "Knee.R",
+   "id": "knee_r",
+   "asset": "SM_fa18d_p_knee_r",
+   "parent": 32,
+   "rest_loc_cm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Retract",
+   "channel_index": 10,
+   "axis": [
+    -0.19937,
+    -0.0,
+    -0.97992
+   ],
+   "gain": -31.84,
+   "unit": "01",
+   "source_channel": "knee",
+   "source_preview": 31.84,
+   "triangles": 992,
+   "vertices": 794,
+   "fbx_bytes": 46828
+  },
+  {
+   "index": 34,
+   "name": "LE.Inner.L",
+   "id": "le_inner_l",
+   "asset": "SM_fa18d_p_le_inner_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -7.9503,
+    -108.8,
+    -106.5922
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Slat",
+   "channel_index": 4,
+   "axis": [
+    0.03934,
+    0.93714,
+    0.34674
+   ],
+   "gain": -1.0,
+   "unit": "deg",
+   "source_channel": "slat",
+   "source_preview": 19.0,
+   "triangles": 854,
+   "vertices": 789,
+   "fbx_bytes": 43804
+  },
+  {
+   "index": 35,
+   "name": "LE.Inner.R",
+   "id": "le_inner_r",
+   "asset": "SM_fa18d_p_le_inner_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -7.9503,
+    108.8,
+    -106.5922
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Slat",
+   "channel_index": 4,
+   "axis": [
+    -0.03934,
+    0.93714,
+    -0.34674
+   ],
+   "gain": -1.0,
+   "unit": "deg",
+   "source_channel": "slat",
+   "source_preview": 19.0,
+   "triangles": 854,
+   "vertices": 789,
+   "fbx_bytes": 43836
+  },
+  {
+   "index": 36,
+   "name": "LE.Outer.L",
+   "id": "le_outer_l",
+   "asset": "SM_fa18d_p_le_outer_l",
+   "parent": 0,
+   "rest_loc_cm": [
+    -11.5308,
+    -0.6,
+    16.0322
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Slat",
+   "channel_index": 4,
+   "axis": [
+    0.03932,
+    0.93714,
+    0.34674
+   ],
+   "gain": -1.0,
+   "unit": "deg",
+   "source_channel": "slat",
+   "source_preview": 19.0,
+   "triangles": 696,
+   "vertices": 612,
+   "fbx_bytes": 39356
+  },
+  {
+   "index": 37,
+   "name": "LE.Outer.R",
+   "id": "le_outer_r",
+   "asset": "SM_fa18d_p_le_outer_r",
+   "parent": 2,
+   "rest_loc_cm": [
+    -11.5308,
+    0.6,
+    16.0322
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Slat",
+   "channel_index": 4,
+   "axis": [
+    -0.03932,
+    0.93714,
+    -0.34674
+   ],
+   "gain": -1.0,
+   "unit": "deg",
+   "source_channel": "slat",
+   "source_preview": 19.0,
+   "triangles": 696,
+   "vertices": 612,
+   "fbx_bytes": 39260
+  },
+  {
+   "index": 38,
+   "name": "Ladder.Swivel",
+   "id": "ladder_swivel",
+   "asset": "SM_fa18d_p_ladder_swivel",
+   "parent": -1,
+   "rest_loc_cm": [
+    -17.0001,
+    82.2,
+    224.8276
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Ladder",
+   "channel_index": 19,
+   "axis": [
+    1.0,
+    -0.0,
+    0.0
+   ],
+   "gain": 89.0,
+   "unit": "01",
+   "source_channel": "ladderYaw",
+   "source_preview": -89.0,
+   "triangles": 216,
+   "vertices": 116,
+   "fbx_bytes": 21452
+  },
+  {
+   "index": 39,
+   "name": "Ladder.Steps",
+   "id": "ladder_steps",
+   "asset": "SM_fa18d_p_ladder_steps",
+   "parent": 38,
+   "rest_loc_cm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Ladder",
+   "channel_index": 19,
+   "axis": [
+    -0.0,
+    1.0,
+    0.0
+   ],
+   "gain": 70.0,
+   "unit": "01",
+   "source_channel": "ladderDrop",
+   "source_preview": -70.0,
+   "triangles": 1508,
+   "vertices": 1088,
+   "fbx_bytes": 52556
+  },
+  {
+   "index": 40,
+   "name": "Strut.N",
+   "id": "strut_n",
+   "asset": "SM_fa18d_p_strut_n",
+   "parent": -1,
+   "rest_loc_cm": [
+    -65.3001,
+    0.0,
+    310.8276
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Retract",
+   "channel_index": 10,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": 98.2,
+   "unit": "01",
+   "source_channel": "gear",
+   "source_preview": -98.2,
+   "triangles": 1240,
+   "vertices": 894,
+   "fbx_bytes": 51388
+  },
+  {
+   "index": 41,
+   "name": "Oleo.N",
+   "id": "oleo_n",
+   "asset": "SM_fa18d_p_oleo_n",
+   "parent": 40,
+   "rest_loc_cm": [
+    -90.0,
+    0.0,
+    -6.9
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "trans",
+   "channel": "Oleo",
+   "channel_index": 16,
+   "trans_cm": [
+    -7.0768,
+    -0.0617,
+    -1.3249
+   ],
+   "unit": "01",
+   "source_channel": "stroke",
+   "source_preview": 0.072,
+   "triangles": 94,
+   "vertices": 49,
+   "fbx_bytes": 16956
+  },
+  {
+   "index": 42,
+   "name": "Steer.N",
+   "id": "steer_n",
+   "asset": "SM_fa18d_p_steer_n",
+   "parent": 41,
+   "rest_loc_cm": [
+    -24.8,
+    0.0,
+    -2.6001
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Steer",
+   "channel_index": 17,
+   "axis": [
+    1.0,
+    -0.0,
+    -0.0
+   ],
+   "gain": -1.0,
+   "unit": "deg",
+   "source_channel": "steer",
+   "source_preview": 24.0,
+   "triangles": 256,
+   "vertices": 158,
+   "fbx_bytes": 23260
+  },
+  {
+   "index": 43,
+   "name": "Launchbar",
+   "id": "launchbar",
+   "asset": "SM_fa18d_p_launchbar",
+   "parent": 42,
+   "rest_loc_cm": [
+    -1.2,
+    0.0,
+    4.3
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "LaunchBarRetract",
+   "channel_index": 25,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": 36.0,
+   "unit": "01",
+   "source_channel": "bar",
+   "source_preview": 70.0,
+   "triangles": 342,
+   "vertices": 221,
+   "fbx_bytes": 26844
+  },
+  {
+   "index": 44,
+   "name": "NoseStay.Sleeve",
+   "id": "nosestay_sleeve",
+   "asset": "SM_fa18d_p_nosestay_sleeve",
+   "parent": -1,
+   "rest_loc_cm": [
+    -79.4001,
+    0.0,
+    208.2276
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Retract",
+   "channel_index": 10,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": 42.28,
+   "unit": "01",
+   "source_channel": "stayAngle",
+   "source_preview": 0.0,
+   "triangles": 232,
+   "vertices": 152,
+   "fbx_bytes": 23932
+  },
+  {
+   "index": 45,
+   "name": "NoseStay.Stem",
+   "id": "nosestay_stem",
+   "asset": "SM_fa18d_p_nosestay_stem",
+   "parent": 44,
+   "rest_loc_cm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "trans",
+   "channel": "Retract",
+   "channel_index": 10,
+   "trans_cm": [
+    -73.854,
+    -46.9181,
+    13.8908
+   ],
+   "unit": "01",
+   "source_channel": "staySlide",
+   "source_preview": 0.0,
+   "triangles": 140,
+   "vertices": 88,
+   "fbx_bytes": 20364
+  },
+  {
+   "index": 46,
+   "name": "Oleo.L",
+   "id": "oleo_l",
+   "asset": "SM_fa18d_p_oleo_l",
+   "parent": 31,
+   "rest_loc_cm": [
+    -77.636,
+    -20.6,
+    25.694
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "trans",
+   "channel": "Oleo",
+   "channel_index": 16,
+   "trans_cm": [
+    -1.8988,
+    0.1949,
+    8.9998
+   ],
+   "unit": "01",
+   "source_channel": "stroke",
+   "source_preview": 0.092,
+   "triangles": 114,
+   "vertices": 67,
+   "fbx_bytes": 18684
+  },
+  {
+   "index": 47,
+   "name": "Oleo.R",
+   "id": "oleo_r",
+   "asset": "SM_fa18d_p_oleo_r",
+   "parent": 33,
+   "rest_loc_cm": [
+    -77.636,
+    20.6,
+    25.6939
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "trans",
+   "channel": "Oleo",
+   "channel_index": 16,
+   "trans_cm": [
+    2.4638,
+    -3.5723,
+    8.1122
+   ],
+   "unit": "01",
+   "source_channel": "stroke",
+   "source_preview": 0.092,
+   "triangles": 114,
+   "vertices": 67,
+   "fbx_bytes": 18716
+  },
+  {
+   "index": 48,
+   "name": "Petal.L.01",
+   "id": "petal_l_01",
+   "asset": "SM_fa18d_p_petal_l_01",
+   "parent": -1,
+   "rest_loc_cm": [
+    -41.6001,
+    -5.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -1.0,
+    -0.0,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 22764
+  },
+  {
+   "index": 49,
+   "name": "Petal.L.02",
+   "id": "petal_l_02",
+   "asset": "SM_fa18d_p_petal_l_02",
+   "parent": -1,
+   "rest_loc_cm": [
+    -18.6001,
+    -11.6628,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.86603,
+    0.5,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21756
+  },
+  {
+   "index": 50,
+   "name": "Petal.L.03",
+   "id": "petal_l_03",
+   "asset": "SM_fa18d_p_petal_l_03",
+   "parent": -1,
+   "rest_loc_cm": [
+    -1.763,
+    -28.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.5,
+    0.86603,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21804
+  },
+  {
+   "index": 51,
+   "name": "Petal.L.04",
+   "id": "petal_l_04",
+   "asset": "SM_fa18d_p_petal_l_04",
+   "parent": -1,
+   "rest_loc_cm": [
+    4.3999,
+    -51.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21708
+  },
+  {
+   "index": 52,
+   "name": "Petal.L.05",
+   "id": "petal_l_05",
+   "asset": "SM_fa18d_p_petal_l_05",
+   "parent": -1,
+   "rest_loc_cm": [
+    -1.763,
+    -74.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.5,
+    0.86603,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 22876
+  },
+  {
+   "index": 53,
+   "name": "Petal.L.06",
+   "id": "petal_l_06",
+   "asset": "SM_fa18d_p_petal_l_06",
+   "parent": -1,
+   "rest_loc_cm": [
+    -18.6001,
+    -91.3371,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.86603,
+    0.5,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21708
+  },
+  {
+   "index": 54,
+   "name": "Petal.L.07",
+   "id": "petal_l_07",
+   "asset": "SM_fa18d_p_petal_l_07",
+   "parent": -1,
+   "rest_loc_cm": [
+    -41.6001,
+    -97.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    1.0,
+    -0.0,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21708
+  },
+  {
+   "index": 55,
+   "name": "Petal.L.08",
+   "id": "petal_l_08",
+   "asset": "SM_fa18d_p_petal_l_08",
+   "parent": -1,
+   "rest_loc_cm": [
+    -64.6001,
+    -91.3371,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.86603,
+    -0.5,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21740
+  },
+  {
+   "index": 56,
+   "name": "Petal.L.09",
+   "id": "petal_l_09",
+   "asset": "SM_fa18d_p_petal_l_09",
+   "parent": -1,
+   "rest_loc_cm": [
+    -81.4373,
+    -74.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.5,
+    -0.86603,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 22908
+  },
+  {
+   "index": 57,
+   "name": "Petal.L.10",
+   "id": "petal_l_10",
+   "asset": "SM_fa18d_p_petal_l_10",
+   "parent": -1,
+   "rest_loc_cm": [
+    -87.6001,
+    -51.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21756
+  },
+  {
+   "index": 58,
+   "name": "Petal.L.11",
+   "id": "petal_l_11",
+   "asset": "SM_fa18d_p_petal_l_11",
+   "parent": -1,
+   "rest_loc_cm": [
+    -81.4373,
+    -28.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.5,
+    -0.86603,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21740
+  },
+  {
+   "index": 59,
+   "name": "Petal.L.12",
+   "id": "petal_l_12",
+   "asset": "SM_fa18d_p_petal_l_12",
+   "parent": -1,
+   "rest_loc_cm": [
+    -64.6001,
+    -11.6628,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.86603,
+    -0.5,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21724
+  },
+  {
+   "index": 60,
+   "name": "Petal.R.01",
+   "id": "petal_r_01",
+   "asset": "SM_fa18d_p_petal_r_01",
+   "parent": -1,
+   "rest_loc_cm": [
+    -41.6001,
+    97.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -1.0,
+    -0.0,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 22812
+  },
+  {
+   "index": 61,
+   "name": "Petal.R.02",
+   "id": "petal_r_02",
+   "asset": "SM_fa18d_p_petal_r_02",
+   "parent": -1,
+   "rest_loc_cm": [
+    -18.6001,
+    91.3372,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.86603,
+    0.5,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21756
+  },
+  {
+   "index": 62,
+   "name": "Petal.R.03",
+   "id": "petal_r_03",
+   "asset": "SM_fa18d_p_petal_r_03",
+   "parent": -1,
+   "rest_loc_cm": [
+    -1.763,
+    74.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.5,
+    0.86603,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21772
+  },
+  {
+   "index": 63,
+   "name": "Petal.R.04",
+   "id": "petal_r_04",
+   "asset": "SM_fa18d_p_petal_r_04",
+   "parent": -1,
+   "rest_loc_cm": [
+    4.3999,
+    51.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21660
+  },
+  {
+   "index": 64,
+   "name": "Petal.R.05",
+   "id": "petal_r_05",
+   "asset": "SM_fa18d_p_petal_r_05",
+   "parent": -1,
+   "rest_loc_cm": [
+    -1.763,
+    28.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.5,
+    0.86603,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 22844
+  },
+  {
+   "index": 65,
+   "name": "Petal.R.06",
+   "id": "petal_r_06",
+   "asset": "SM_fa18d_p_petal_r_06",
+   "parent": -1,
+   "rest_loc_cm": [
+    -18.6001,
+    11.6629,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.86603,
+    0.5,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21708
+  },
+  {
+   "index": 66,
+   "name": "Petal.R.07",
+   "id": "petal_r_07",
+   "asset": "SM_fa18d_p_petal_r_07",
+   "parent": -1,
+   "rest_loc_cm": [
+    -41.6001,
+    5.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    1.0,
+    -0.0,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21628
+  },
+  {
+   "index": 67,
+   "name": "Petal.R.08",
+   "id": "petal_r_08",
+   "asset": "SM_fa18d_p_petal_r_08",
+   "parent": -1,
+   "rest_loc_cm": [
+    -64.6001,
+    11.6629,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.86603,
+    -0.5,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21740
+  },
+  {
+   "index": 68,
+   "name": "Petal.R.09",
+   "id": "petal_r_09",
+   "asset": "SM_fa18d_p_petal_r_09",
+   "parent": -1,
+   "rest_loc_cm": [
+    -81.4373,
+    28.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.5,
+    -0.86603,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 22892
+  },
+  {
+   "index": 69,
+   "name": "Petal.R.10",
+   "id": "petal_r_10",
+   "asset": "SM_fa18d_p_petal_r_10",
+   "parent": -1,
+   "rest_loc_cm": [
+    -87.6001,
+    51.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21724
+  },
+  {
+   "index": 70,
+   "name": "Petal.R.11",
+   "id": "petal_r_11",
+   "asset": "SM_fa18d_p_petal_r_11",
+   "parent": -1,
+   "rest_loc_cm": [
+    -81.4373,
+    74.5,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.5,
+    -0.86603,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21772
+  },
+  {
+   "index": 71,
+   "name": "Petal.R.12",
+   "id": "petal_r_12",
+   "asset": "SM_fa18d_p_petal_r_12",
+   "parent": -1,
+   "rest_loc_cm": [
+    -64.6001,
+    91.3372,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.86603,
+    -0.5,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 170,
+   "vertices": 121,
+   "fbx_bytes": 21724
+  },
+  {
+   "index": 72,
+   "name": "Rudder.L",
+   "id": "rudder_l",
+   "asset": "SM_fa18d_p_rudder_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    10.4999,
+    -96.2514,
+    -540.3479
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "RudderL",
+   "channel_index": 7,
+   "axis": [
+    0.89579,
+    -0.32159,
+    -0.30682
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "yaw",
+   "source_preview": 25.0,
+   "triangles": 757,
+   "vertices": 675,
+   "fbx_bytes": 38524
+  },
+  {
+   "index": 73,
+   "name": "Rudder.R",
+   "id": "rudder_r",
+   "asset": "SM_fa18d_p_rudder_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    10.4999,
+    96.2514,
+    -540.3479
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "RudderR",
+   "channel_index": 8,
+   "axis": [
+    0.89579,
+    0.32159,
+    -0.30682
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "yaw",
+   "source_preview": 25.0,
+   "triangles": 758,
+   "vertices": 677,
+   "fbx_bytes": 38268
+  },
+  {
+   "index": 74,
+   "name": "Scissor.L",
+   "id": "scissor_l",
+   "asset": "SM_fa18d_p_scissor_l",
+   "parent": 46,
+   "rest_loc_cm": [
+    -32.743,
+    -9.1,
+    2.5797
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Oleo",
+   "channel_index": 16,
+   "axis": [
+    -0.0,
+    1.0,
+    -0.0
+   ],
+   "gain": -8.0,
+   "unit": "01",
+   "source_channel": "scissor",
+   "source_preview": 8.0,
+   "triangles": 220,
+   "vertices": 152,
+   "fbx_bytes": 22732
+  },
+  {
+   "index": 75,
+   "name": "Scissor.N",
+   "id": "scissor_n",
+   "asset": "SM_fa18d_p_scissor_n",
+   "parent": 41,
+   "rest_loc_cm": [
+    -25.9,
+    0.0,
+    -4.1
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Oleo",
+   "channel_index": 16,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": 9.0,
+   "unit": "01",
+   "source_channel": "scissor",
+   "source_preview": -9.0,
+   "triangles": 108,
+   "vertices": 68,
+   "fbx_bytes": 18620
+  },
+  {
+   "index": 76,
+   "name": "Scissor.R",
+   "id": "scissor_r",
+   "asset": "SM_fa18d_p_scissor_r",
+   "parent": 47,
+   "rest_loc_cm": [
+    -32.743,
+    9.1,
+    2.5797
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Oleo",
+   "channel_index": 16,
+   "axis": [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   "gain": -8.0,
+   "unit": "01",
+   "source_channel": "scissor",
+   "source_preview": 8.0,
+   "triangles": 220,
+   "vertices": 152,
+   "fbx_bytes": 22588
+  },
+  {
+   "index": 77,
+   "name": "Seal.L.01",
+   "id": "seal_l_01",
+   "asset": "SM_fa18d_p_seal_l_01",
+   "parent": -1,
+   "rest_loc_cm": [
+    -29.6945,
+    -7.0674,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.96593,
+    0.25882,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17308
+  },
+  {
+   "index": 78,
+   "name": "Seal.L.02",
+   "id": "seal_l_02",
+   "asset": "SM_fa18d_p_seal_l_02",
+   "parent": -1,
+   "rest_loc_cm": [
+    -9.0732,
+    -18.9731,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.70711,
+    0.70711,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17308
+  },
+  {
+   "index": 79,
+   "name": "Seal.L.03",
+   "id": "seal_l_03",
+   "asset": "SM_fa18d_p_seal_l_03",
+   "parent": -1,
+   "rest_loc_cm": [
+    2.8325,
+    -39.5943,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.25882,
+    0.96593,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17308
+  },
+  {
+   "index": 80,
+   "name": "Seal.L.04",
+   "id": "seal_l_04",
+   "asset": "SM_fa18d_p_seal_l_04",
+   "parent": -1,
+   "rest_loc_cm": [
+    2.8325,
+    -63.4057,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.25882,
+    0.96593,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17292
+  },
+  {
+   "index": 81,
+   "name": "Seal.L.05",
+   "id": "seal_l_05",
+   "asset": "SM_fa18d_p_seal_l_05",
+   "parent": -1,
+   "rest_loc_cm": [
+    -9.0732,
+    -84.0269,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.70711,
+    0.70711,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17292
+  },
+  {
+   "index": 82,
+   "name": "Seal.L.06",
+   "id": "seal_l_06",
+   "asset": "SM_fa18d_p_seal_l_06",
+   "parent": -1,
+   "rest_loc_cm": [
+    -29.6945,
+    -95.9326,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.96593,
+    0.25882,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17308
+  },
+  {
+   "index": 83,
+   "name": "Seal.L.07",
+   "id": "seal_l_07",
+   "asset": "SM_fa18d_p_seal_l_07",
+   "parent": -1,
+   "rest_loc_cm": [
+    -53.5058,
+    -95.9326,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.96593,
+    -0.25882,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17308
+  },
+  {
+   "index": 84,
+   "name": "Seal.L.08",
+   "id": "seal_l_08",
+   "asset": "SM_fa18d_p_seal_l_08",
+   "parent": -1,
+   "rest_loc_cm": [
+    -74.127,
+    -84.0269,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.70711,
+    -0.70711,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17292
+  },
+  {
+   "index": 85,
+   "name": "Seal.L.09",
+   "id": "seal_l_09",
+   "asset": "SM_fa18d_p_seal_l_09",
+   "parent": -1,
+   "rest_loc_cm": [
+    -86.0327,
+    -63.4057,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.25882,
+    -0.96593,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17324
+  },
+  {
+   "index": 86,
+   "name": "Seal.L.10",
+   "id": "seal_l_10",
+   "asset": "SM_fa18d_p_seal_l_10",
+   "parent": -1,
+   "rest_loc_cm": [
+    -86.0327,
+    -39.5943,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.25882,
+    -0.96593,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17292
+  },
+  {
+   "index": 87,
+   "name": "Seal.L.11",
+   "id": "seal_l_11",
+   "asset": "SM_fa18d_p_seal_l_11",
+   "parent": -1,
+   "rest_loc_cm": [
+    -74.127,
+    -18.9731,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.70711,
+    -0.70711,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17292
+  },
+  {
+   "index": 88,
+   "name": "Seal.L.12",
+   "id": "seal_l_12",
+   "asset": "SM_fa18d_p_seal_l_12",
+   "parent": -1,
+   "rest_loc_cm": [
+    -53.5058,
+    -7.0674,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.96593,
+    -0.25882,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17324
+  },
+  {
+   "index": 89,
+   "name": "Seal.R.01",
+   "id": "seal_r_01",
+   "asset": "SM_fa18d_p_seal_r_01",
+   "parent": -1,
+   "rest_loc_cm": [
+    -29.6945,
+    95.9326,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.96593,
+    0.25882,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17324
+  },
+  {
+   "index": 90,
+   "name": "Seal.R.02",
+   "id": "seal_r_02",
+   "asset": "SM_fa18d_p_seal_r_02",
+   "parent": -1,
+   "rest_loc_cm": [
+    -9.0732,
+    84.0269,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.70711,
+    0.70711,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17308
+  },
+  {
+   "index": 91,
+   "name": "Seal.R.03",
+   "id": "seal_r_03",
+   "asset": "SM_fa18d_p_seal_r_03",
+   "parent": -1,
+   "rest_loc_cm": [
+    2.8325,
+    63.4057,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.25882,
+    0.96593,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17292
+  },
+  {
+   "index": 92,
+   "name": "Seal.R.04",
+   "id": "seal_r_04",
+   "asset": "SM_fa18d_p_seal_r_04",
+   "parent": -1,
+   "rest_loc_cm": [
+    2.8325,
+    39.5943,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.25882,
+    0.96593,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17292
+  },
+  {
+   "index": 93,
+   "name": "Seal.R.05",
+   "id": "seal_r_05",
+   "asset": "SM_fa18d_p_seal_r_05",
+   "parent": -1,
+   "rest_loc_cm": [
+    -9.0732,
+    18.9731,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.70711,
+    0.70711,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17276
+  },
+  {
+   "index": 94,
+   "name": "Seal.R.06",
+   "id": "seal_r_06",
+   "asset": "SM_fa18d_p_seal_r_06",
+   "parent": -1,
+   "rest_loc_cm": [
+    -29.6945,
+    7.0674,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.96593,
+    0.25882,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17308
+  },
+  {
+   "index": 95,
+   "name": "Seal.R.07",
+   "id": "seal_r_07",
+   "asset": "SM_fa18d_p_seal_r_07",
+   "parent": -1,
+   "rest_loc_cm": [
+    -53.5058,
+    7.0674,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.96593,
+    -0.25882,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17324
+  },
+  {
+   "index": 96,
+   "name": "Seal.R.08",
+   "id": "seal_r_08",
+   "asset": "SM_fa18d_p_seal_r_08",
+   "parent": -1,
+   "rest_loc_cm": [
+    -74.127,
+    18.9731,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.70711,
+    -0.70711,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17292
+  },
+  {
+   "index": 97,
+   "name": "Seal.R.09",
+   "id": "seal_r_09",
+   "asset": "SM_fa18d_p_seal_r_09",
+   "parent": -1,
+   "rest_loc_cm": [
+    -86.0327,
+    39.5943,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    0.25882,
+    -0.96593,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17308
+  },
+  {
+   "index": 98,
+   "name": "Seal.R.10",
+   "id": "seal_r_10",
+   "asset": "SM_fa18d_p_seal_r_10",
+   "parent": -1,
+   "rest_loc_cm": [
+    -86.0327,
+    63.4057,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.25882,
+    -0.96593,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17308
+  },
+  {
+   "index": 99,
+   "name": "Seal.R.11",
+   "id": "seal_r_11",
+   "asset": "SM_fa18d_p_seal_r_11",
+   "parent": -1,
+   "rest_loc_cm": [
+    -74.127,
+    84.0269,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.70711,
+    -0.70711,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17292
+  },
+  {
+   "index": 100,
+   "name": "Seal.R.12",
+   "id": "seal_r_12",
+   "asset": "SM_fa18d_p_seal_r_12",
+   "parent": -1,
+   "rest_loc_cm": [
+    -53.5058,
+    95.9326,
+    -725.7724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Nozzle",
+   "channel_index": 22,
+   "axis": [
+    -0.96593,
+    -0.25882,
+    0.0
+   ],
+   "gain": -5.7,
+   "unit": "01",
+   "source_channel": "nozzle",
+   "source_preview": 5.7,
+   "triangles": 110,
+   "vertices": 57,
+   "fbx_bytes": 17292
+  },
+  {
+   "index": 101,
+   "name": "Stabilator.L",
+   "id": "stabilator_l",
+   "asset": "SM_fa18d_p_stabilator_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -45.1001,
+    -104.3,
+    -620.2724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "StabilatorL",
+   "channel_index": 5,
+   "axis": [
+    0.13476,
+    0.99088,
+    -0.0
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "pitch",
+   "source_preview": 16.0,
+   "triangles": 2140,
+   "vertices": 1924,
+   "fbx_bytes": 76924
+  },
+  {
+   "index": 102,
+   "name": "Stabilator.R",
+   "id": "stabilator_r",
+   "asset": "SM_fa18d_p_stabilator_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -45.1001,
+    104.3,
+    -620.2724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "StabilatorR",
+   "channel_index": 6,
+   "axis": [
+    -0.13476,
+    0.99088,
+    0.0
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "pitch",
+   "source_preview": 16.0,
+   "triangles": 2140,
+   "vertices": 1924,
+   "fbx_bytes": 77612
+  },
+  {
+   "index": 103,
+   "name": "Truck.L",
+   "id": "truck_l",
+   "asset": "SM_fa18d_p_truck_l",
+   "parent": 46,
+   "rest_loc_cm": [
+    -32.743,
+    -9.1,
+    2.5797
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Truck",
+   "channel_index": 15,
+   "axis": [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   "gain": 7.0,
+   "unit": "01",
+   "source_channel": "truck",
+   "source_preview": -7.0,
+   "triangles": 614,
+   "vertices": 477,
+   "fbx_bytes": 34364
+  },
+  {
+   "index": 104,
+   "name": "Truck.R",
+   "id": "truck_r",
+   "asset": "SM_fa18d_p_truck_r",
+   "parent": 47,
+   "rest_loc_cm": [
+    -32.743,
+    9.1,
+    2.5797
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Truck",
+   "channel_index": 15,
+   "axis": [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   "gain": 7.0,
+   "unit": "01",
+   "source_channel": "truck",
+   "source_preview": -7.0,
+   "triangles": 614,
+   "vertices": 477,
+   "fbx_bytes": 34124
+  },
+  {
+   "index": 105,
+   "name": "Turbine.L",
+   "id": "turbine_l",
+   "asset": "SM_fa18d_p_turbine_l",
+   "parent": -1,
+   "rest_loc_cm": [
+    -41.6001,
+    -51.5,
+    -590.0724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Rotor",
+   "channel_index": 23,
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "rotor",
+   "source_preview": 360.0,
+   "triangles": 216,
+   "vertices": 168,
+   "fbx_bytes": 22012
+  },
+  {
+   "index": 106,
+   "name": "Turbine.R",
+   "id": "turbine_r",
+   "asset": "SM_fa18d_p_turbine_r",
+   "parent": -1,
+   "rest_loc_cm": [
+    -41.6001,
+    51.5,
+    -590.0724
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "Rotor",
+   "channel_index": 23,
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "gain": 1.0,
+   "unit": "deg",
+   "source_channel": "rotor",
+   "source_preview": 360.0,
+   "triangles": 216,
+   "vertices": 168,
+   "fbx_bytes": 22028
+  },
+  {
+   "index": 107,
+   "name": "Wheel.L",
+   "id": "wheel_l",
+   "asset": "SM_fa18d_p_wheel_l",
+   "parent": 103,
+   "rest_loc_cm": [
+    -20.021,
+    -42.3,
+    -39.5466
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "WheelSpin",
+   "channel_index": 24,
+   "axis": [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   "gain": -1.0,
+   "unit": "deg",
+   "source_channel": "tire",
+   "source_preview": 360.0,
+   "triangles": 1090,
+   "vertices": 699,
+   "fbx_bytes": 41820
+  },
+  {
+   "index": 108,
+   "name": "Wheel.N.L",
+   "id": "wheel_n_l",
+   "asset": "SM_fa18d_p_wheel_n_l",
+   "parent": 42,
+   "rest_loc_cm": [
+    -26.4,
+    -17.4,
+    -3.0
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "WheelSpin",
+   "channel_index": 24,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": -1.0,
+   "unit": "deg",
+   "source_channel": "tire",
+   "source_preview": 360.0,
+   "triangles": 782,
+   "vertices": 473,
+   "fbx_bytes": 34492
+  },
+  {
+   "index": 109,
+   "name": "Wheel.N.R",
+   "id": "wheel_n_r",
+   "asset": "SM_fa18d_p_wheel_n_r",
+   "parent": 42,
+   "rest_loc_cm": [
+    -26.4,
+    17.4,
+    -3.0
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "WheelSpin",
+   "channel_index": 24,
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gain": -1.0,
+   "unit": "deg",
+   "source_channel": "tire",
+   "source_preview": 360.0,
+   "triangles": 782,
+   "vertices": 473,
+   "fbx_bytes": 34716
+  },
+  {
+   "index": 110,
+   "name": "Wheel.R",
+   "id": "wheel_r",
+   "asset": "SM_fa18d_p_wheel_r",
+   "parent": 104,
+   "rest_loc_cm": [
+    -20.021,
+    42.3,
+    -39.5466
+   ],
+   "rest_quat_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "motion_kind": "rot",
+   "channel": "WheelSpin",
+   "channel_index": 24,
+   "axis": [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   "gain": -1.0,
+   "unit": "deg",
+   "source_channel": "tire",
+   "source_preview": 360.0,
+   "triangles": 1098,
+   "vertices": 703,
+   "fbx_bytes": 42092
+  }
+ ],
+ "notes": "Rest transforms are stored in part-frame axes: component FBX meshes are local part-axis vertices relative to their pivot, so rest rotations are identity and each rotation axis / translation vector is already expressed in the part frame (X up, Y right, Z nose)."
+}

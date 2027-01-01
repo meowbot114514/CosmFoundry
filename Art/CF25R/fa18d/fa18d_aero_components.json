@@ -1,0 +1,1762 @@
+{
+ "schema": "cosmfoundry.fa18d_aero_components",
+ "schema_version": 2,
+ "units": "metres",
+ "frame": "+X up, +Y right span, +Z nose; origin at rest-pose bbox centre",
+ "local_frame": "+X surface normal/up, +Y span, +Z chord (upstream); Orientation is local->part (FQuat x,y,z,w)",
+ "center_definition": "lifting surfaces: area-weighted 25% chord line of real planform; bodies: real geometry OBB centre",
+ "source": "FA18D_source.blend -> work/fa18d_detailed.npz/.json + fa18d_collision_hulls.json",
+ "component_count": 38,
+ "max_lr_mirror_error_m": 0.0,
+ "components": [
+  {
+   "name": "FuselageNose",
+   "kind": "Fuselage",
+   "calibrated_center": [
+    -0.55,
+    0.0,
+    7.0
+   ],
+   "area": 0.0,
+   "side": 2.0,
+   "drag": 0.05,
+   "wave": 0.03,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.4905,
+    0.0,
+    6.9916
+   ],
+   "aero_center_calibrated": [
+    -0.55,
+    0.0,
+    7.0
+   ],
+   "geometry_center": [
+    -0.4905,
+    0.0,
+    6.9916
+   ],
+   "size": [
+    1.4137,
+    1.2756,
+    3.0833
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 33933,
+   "estimated_planform_area_m2": 2.855,
+   "estimated_mean_chord_m": 2.238
+  },
+  {
+   "name": "FuselageCockpit",
+   "kind": "Fuselage",
+   "calibrated_center": [
+    -0.05,
+    0.0,
+    3.3
+   ],
+   "area": 0.0,
+   "side": 5.0,
+   "drag": 0.07,
+   "wave": 0.06,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.0141,
+    0.0,
+    3.3251
+   ],
+   "aero_center_calibrated": [
+    -0.05,
+    0.0,
+    3.3
+   ],
+   "geometry_center": [
+    -0.0141,
+    0.0,
+    3.3251
+   ],
+   "size": [
+    2.3965,
+    2.272,
+    4.2497
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 66672,
+   "estimated_planform_area_m2": 6.87,
+   "estimated_mean_chord_m": 3.024
+  },
+  {
+   "name": "FuselageCenter",
+   "kind": "Fuselage",
+   "calibrated_center": [
+    -0.3,
+    0.0,
+    -0.7
+   ],
+   "area": 0.0,
+   "side": 7.0,
+   "drag": 0.145,
+   "wave": 0.14,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.06,
+    0.0,
+    -0.7936
+   ],
+   "aero_center_calibrated": [
+    -0.3,
+    0.0,
+    -0.7
+   ],
+   "geometry_center": [
+    -0.06,
+    0.0,
+    -0.7936
+   ],
+   "size": [
+    2.0982,
+    2.7195,
+    3.984
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 103187,
+   "estimated_planform_area_m2": 10.201,
+   "estimated_mean_chord_m": 3.751
+  },
+  {
+   "name": "FuselageAft",
+   "kind": "Fuselage",
+   "calibrated_center": [
+    -0.3,
+    0.0,
+    -4.8
+   ],
+   "area": 0.0,
+   "side": 6.0,
+   "drag": 0.1,
+   "wave": 0.09,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.3143,
+    0.0,
+    -5.1746
+   ],
+   "aero_center_calibrated": [
+    -0.3,
+    0.0,
+    -4.8
+   ],
+   "geometry_center": [
+    -0.3143,
+    0.0,
+    -5.1746
+   ],
+   "size": [
+    1.6554,
+    2.4324,
+    4.7462
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 72558,
+   "estimated_planform_area_m2": 10.014,
+   "estimated_mean_chord_m": 4.117
+  },
+  {
+   "kind": "Nozzle",
+   "area": 0.0,
+   "side": 1.0,
+   "drag": 0.03,
+   "wave": 0.03,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "name": "NozzleL",
+   "center": [
+    -0.416,
+    -0.515,
+    -6.9067
+   ],
+   "aero_center_calibrated": [
+    -0.416,
+    -0.515,
+    -7.25
+   ],
+   "geometry_center": [
+    -0.416,
+    -0.515,
+    -6.9067
+   ],
+   "size": [
+    1.048,
+    1.048,
+    2.11
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 80,
+   "estimated_planform_area_m2": 0.0,
+   "estimated_mean_chord_m": 0.0
+  },
+  {
+   "name": "NozzleR",
+   "kind": "Nozzle",
+   "calibrated_center": [
+    -0.416,
+    0.515,
+    -7.25
+   ],
+   "area": 0.0,
+   "side": 1.0,
+   "drag": 0.03,
+   "wave": 0.03,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.416,
+    0.515,
+    -6.9067
+   ],
+   "aero_center_calibrated": [
+    -0.416,
+    0.515,
+    -7.25
+   ],
+   "geometry_center": [
+    -0.416,
+    0.515,
+    -6.9067
+   ],
+   "size": [
+    1.048,
+    1.048,
+    2.11
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 80,
+   "estimated_planform_area_m2": 0.0,
+   "estimated_mean_chord_m": 0.0
+  },
+  {
+   "kind": "Intake",
+   "area": 0.0,
+   "side": 1.0,
+   "drag": 0.04,
+   "wave": 0.02,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "name": "IntakeL",
+   "center": [
+    -0.1981,
+    -0.6797,
+    -1.192
+   ],
+   "aero_center_calibrated": [
+    -0.3,
+    -0.82,
+    0.35
+   ],
+   "geometry_center": [
+    -0.1981,
+    -0.6797,
+    -1.192
+   ],
+   "size": [
+    1.8711,
+    1.2304,
+    3.4913
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 56,
+   "estimated_planform_area_m2": 0.41,
+   "estimated_mean_chord_m": 2.335
+  },
+  {
+   "name": "IntakeR",
+   "kind": "Intake",
+   "calibrated_center": [
+    -0.3,
+    0.82,
+    0.35
+   ],
+   "area": 0.0,
+   "side": 1.0,
+   "drag": 0.04,
+   "wave": 0.02,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.1981,
+    0.6797,
+    -1.192
+   ],
+   "aero_center_calibrated": [
+    -0.3,
+    0.82,
+    0.35
+   ],
+   "geometry_center": [
+    -0.1981,
+    0.6797,
+    -1.192
+   ],
+   "size": [
+    1.8711,
+    1.2304,
+    3.4913
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 56,
+   "estimated_planform_area_m2": 0.41,
+   "estimated_mean_chord_m": 2.335
+  },
+  {
+   "kind": "LERX",
+   "area": 2.601,
+   "side": 0.0,
+   "drag": 0.012,
+   "wave": 0.02,
+   "vortex": 8.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "name": "LEXL",
+   "center": [
+    -0.0054,
+    -0.8939,
+    2.3868
+   ],
+   "aero_center_calibrated": [
+    0.0,
+    -0.86,
+    2.05
+   ],
+   "geometry_center": [
+    -0.0054,
+    -0.8939,
+    2.3868
+   ],
+   "size": [
+    0.4621,
+    1.0118,
+    4.813
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 30,
+   "estimated_planform_area_m2": 0.0,
+   "estimated_mean_chord_m": 0.0
+  },
+  {
+   "name": "LEXR",
+   "kind": "LERX",
+   "calibrated_center": [
+    0.0,
+    0.86,
+    2.05
+   ],
+   "area": 2.601,
+   "side": 0.0,
+   "drag": 0.012,
+   "wave": 0.02,
+   "vortex": 8.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.0054,
+    0.8939,
+    2.3868
+   ],
+   "aero_center_calibrated": [
+    0.0,
+    0.86,
+    2.05
+   ],
+   "geometry_center": [
+    -0.0054,
+    0.8939,
+    2.3868
+   ],
+   "size": [
+    0.4621,
+    1.0118,
+    4.813
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 30,
+   "estimated_planform_area_m2": 0.0,
+   "estimated_mean_chord_m": 0.0
+  },
+  {
+   "kind": "Wing",
+   "area": 8.5,
+   "side": 0.0,
+   "drag": 0.04,
+   "wave": 0.12,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "name": "WingInnerL",
+   "center": [
+    -0.0403,
+    -2.4426,
+    -2.0449
+   ],
+   "aero_center_calibrated": [
+    -0.1,
+    -2.35,
+    -1.07
+   ],
+   "geometry_center": [
+    -0.1033,
+    -2.3966,
+    -2.4389
+   ],
+   "size": [
+    0.3417,
+    3.1696,
+    2.048
+   ],
+   "orientation": [
+    0.1151265,
+    0.0,
+    0.0,
+    0.9933508
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 22684,
+   "estimated_planform_area_m2": 4.884,
+   "estimated_mean_chord_m": 1.541
+  },
+  {
+   "name": "WingInnerR",
+   "kind": "Wing",
+   "calibrated_center": [
+    -0.1,
+    2.35,
+    -1.07
+   ],
+   "area": 8.5,
+   "side": 0.0,
+   "drag": 0.04,
+   "wave": 0.12,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.0403,
+    2.4426,
+    -2.0449
+   ],
+   "aero_center_calibrated": [
+    -0.1,
+    2.35,
+    -1.07
+   ],
+   "geometry_center": [
+    -0.1033,
+    2.3966,
+    -2.4389
+   ],
+   "size": [
+    0.3417,
+    3.1696,
+    2.048
+   ],
+   "orientation": [
+    -0.1151265,
+    -0.0,
+    0.0,
+    0.9933508
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 22684,
+   "estimated_planform_area_m2": 4.884,
+   "estimated_mean_chord_m": 1.541
+  },
+  {
+   "kind": "Wing",
+   "area": 3.82,
+   "side": 0.0,
+   "drag": 0.03,
+   "wave": 0.078,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": true,
+   "gear": false,
+   "hook": false,
+   "name": "WingOuterL",
+   "center": [
+    -0.2156,
+    -4.6728,
+    -2.7148
+   ],
+   "aero_center_calibrated": [
+    -0.18,
+    -4.64,
+    -1.67
+   ],
+   "geometry_center": [
+    -0.2072,
+    -4.6625,
+    -2.9827
+   ],
+   "size": [
+    0.2251,
+    2.1021,
+    1.3685
+   ],
+   "orientation": [
+    0.1130695,
+    0.0,
+    0.0,
+    0.9935871
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 12976,
+   "estimated_planform_area_m2": 2.116,
+   "estimated_mean_chord_m": 1.007
+  },
+  {
+   "name": "WingOuterR",
+   "kind": "Wing",
+   "calibrated_center": [
+    -0.18,
+    4.64,
+    -1.67
+   ],
+   "area": 3.82,
+   "side": 0.0,
+   "drag": 0.03,
+   "wave": 0.078,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": true,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.2156,
+    4.6728,
+    -2.7148
+   ],
+   "aero_center_calibrated": [
+    -0.18,
+    4.64,
+    -1.67
+   ],
+   "geometry_center": [
+    -0.2072,
+    4.6625,
+    -2.9827
+   ],
+   "size": [
+    0.2251,
+    2.1021,
+    1.3685
+   ],
+   "orientation": [
+    -0.1130695,
+    -0.0,
+    0.0,
+    0.9935871
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 12976,
+   "estimated_planform_area_m2": 2.116,
+   "estimated_mean_chord_m": 1.007
+  },
+  {
+   "kind": "Flap",
+   "area": 2.875,
+   "side": 0.0,
+   "drag": 0.015,
+   "wave": 0.008,
+   "vortex": 0.0,
+   "control": 0.85,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "name": "FlapL",
+   "center": [
+    -0.2946,
+    -2.4472,
+    -3.4583
+   ],
+   "aero_center_calibrated": [
+    -0.35,
+    -2.52,
+    -3.52
+   ],
+   "geometry_center": [
+    -0.3364,
+    -2.5191,
+    -3.5958
+   ],
+   "size": [
+    0.6462,
+    2.5731,
+    1.0277
+   ],
+   "orientation": [
+    0.0332749,
+    0.0,
+    0.0,
+    0.9994462
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 8748,
+   "estimated_planform_area_m2": 1.929,
+   "estimated_mean_chord_m": 0.75
+  },
+  {
+   "name": "FlapR",
+   "kind": "Flap",
+   "calibrated_center": [
+    -0.35,
+    2.52,
+    -3.52
+   ],
+   "area": 2.875,
+   "side": 0.0,
+   "drag": 0.015,
+   "wave": 0.008,
+   "vortex": 0.0,
+   "control": 0.85,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.2946,
+    2.4472,
+    -3.4583
+   ],
+   "aero_center_calibrated": [
+    -0.35,
+    2.52,
+    -3.52
+   ],
+   "geometry_center": [
+    -0.3364,
+    2.5191,
+    -3.5958
+   ],
+   "size": [
+    0.6462,
+    2.5731,
+    1.0277
+   ],
+   "orientation": [
+    -0.0332749,
+    -0.0,
+    0.0,
+    0.9994462
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 8748,
+   "estimated_planform_area_m2": 1.929,
+   "estimated_mean_chord_m": 0.75
+  },
+  {
+   "kind": "Aileron",
+   "area": 1.135,
+   "side": 0.0,
+   "drag": 0.008,
+   "wave": 0.006,
+   "vortex": 0.0,
+   "control": 0.55,
+   "fold": true,
+   "gear": false,
+   "hook": false,
+   "name": "AileronL",
+   "center": [
+    -0.2773,
+    -4.6424,
+    -3.6497
+   ],
+   "aero_center_calibrated": [
+    -0.32,
+    -4.68,
+    -3.72
+   ],
+   "geometry_center": [
+    -0.3132,
+    -4.678,
+    -3.7344
+   ],
+   "size": [
+    0.347,
+    1.7893,
+    0.8244
+   ],
+   "orientation": [
+    0.0199241,
+    0.0,
+    0.0,
+    0.9998015
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 6730,
+   "estimated_planform_area_m2": 1.056,
+   "estimated_mean_chord_m": 0.59
+  },
+  {
+   "name": "AileronR",
+   "kind": "Aileron",
+   "calibrated_center": [
+    -0.32,
+    4.68,
+    -3.72
+   ],
+   "area": 1.135,
+   "side": 0.0,
+   "drag": 0.008,
+   "wave": 0.006,
+   "vortex": 0.0,
+   "control": 0.55,
+   "fold": true,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.2773,
+    4.6424,
+    -3.6497
+   ],
+   "aero_center_calibrated": [
+    -0.32,
+    4.68,
+    -3.72
+   ],
+   "geometry_center": [
+    -0.3132,
+    4.678,
+    -3.7344
+   ],
+   "size": [
+    0.347,
+    1.7893,
+    0.8244
+   ],
+   "orientation": [
+    -0.0199241,
+    -0.0,
+    0.0,
+    0.9998015
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 6730,
+   "estimated_planform_area_m2": 1.056,
+   "estimated_mean_chord_m": 0.59
+  },
+  {
+   "kind": "Slat",
+   "area": 1.15,
+   "side": 0.0,
+   "drag": 0.01,
+   "wave": 0.004,
+   "vortex": 0.0,
+   "control": 0.42,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "name": "SlatInnerL",
+   "center": [
+    -0.1402,
+    -2.5467,
+    -1.0777
+   ],
+   "aero_center_calibrated": [
+    -0.18,
+    -2.5,
+    -1.1
+   ],
+   "geometry_center": [
+    -0.177,
+    -2.5425,
+    -1.2421
+   ],
+   "size": [
+    0.3844,
+    2.9082,
+    0.7643
+   ],
+   "orientation": [
+    0.1974937,
+    0.0,
+    0.0,
+    0.9803042
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 5732,
+   "estimated_planform_area_m2": 1.771,
+   "estimated_mean_chord_m": 0.609
+  },
+  {
+   "name": "SlatInnerR",
+   "kind": "Slat",
+   "calibrated_center": [
+    -0.18,
+    2.5,
+    -1.1
+   ],
+   "area": 1.15,
+   "side": 0.0,
+   "drag": 0.01,
+   "wave": 0.004,
+   "vortex": 0.0,
+   "control": 0.42,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.1402,
+    2.5467,
+    -1.0777
+   ],
+   "aero_center_calibrated": [
+    -0.18,
+    2.5,
+    -1.1
+   ],
+   "geometry_center": [
+    -0.177,
+    2.5425,
+    -1.2421
+   ],
+   "size": [
+    0.3844,
+    2.9082,
+    0.7643
+   ],
+   "orientation": [
+    -0.1974937,
+    -0.0,
+    0.0,
+    0.9803042
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 5732,
+   "estimated_planform_area_m2": 1.771,
+   "estimated_mean_chord_m": 0.609
+  },
+  {
+   "kind": "Slat",
+   "area": 1.1,
+   "side": 0.0,
+   "drag": 0.01,
+   "wave": 0.004,
+   "vortex": 0.0,
+   "control": 0.42,
+   "fold": true,
+   "gear": false,
+   "hook": false,
+   "name": "SlatOuterL",
+   "center": [
+    -0.2413,
+    -4.6546,
+    -2.0214
+   ],
+   "aero_center_calibrated": [
+    -0.27,
+    -4.66,
+    -2.05
+   ],
+   "geometry_center": [
+    -0.2716,
+    -4.6534,
+    -2.1454
+   ],
+   "size": [
+    0.2863,
+    2.1182,
+    0.5227
+   ],
+   "orientation": [
+    0.2022925,
+    0.0,
+    0.0,
+    0.9793251
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 4532,
+   "estimated_planform_area_m2": 0.889,
+   "estimated_mean_chord_m": 0.42
+  },
+  {
+   "name": "SlatOuterR",
+   "kind": "Slat",
+   "calibrated_center": [
+    -0.27,
+    4.66,
+    -2.05
+   ],
+   "area": 1.1,
+   "side": 0.0,
+   "drag": 0.01,
+   "wave": 0.004,
+   "vortex": 0.0,
+   "control": 0.42,
+   "fold": true,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.2413,
+    4.6546,
+    -2.0214
+   ],
+   "aero_center_calibrated": [
+    -0.27,
+    4.66,
+    -2.05
+   ],
+   "geometry_center": [
+    -0.2716,
+    4.6534,
+    -2.1454
+   ],
+   "size": [
+    0.2863,
+    2.1182,
+    0.5227
+   ],
+   "orientation": [
+    -0.2022925,
+    -0.0,
+    0.0,
+    0.9793251
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 4532,
+   "estimated_planform_area_m2": 0.889,
+   "estimated_mean_chord_m": 0.42
+  },
+  {
+   "kind": "Stabilator",
+   "area": 4.09,
+   "side": 0.0,
+   "drag": 0.0,
+   "wave": 0.05,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "name": "StabilatorL",
+   "center": [
+    -0.6164,
+    -2.3377,
+    -6.777
+   ],
+   "aero_center_calibrated": [
+    -0.61,
+    -2.03,
+    -6.78
+   ],
+   "geometry_center": [
+    -0.6184,
+    -2.0583,
+    -7.0036
+   ],
+   "size": [
+    0.5265,
+    3.6809,
+    2.2317
+   ],
+   "orientation": [
+    0.2901485,
+    0.0,
+    0.0,
+    0.9569816
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 15152,
+   "estimated_planform_area_m2": 4.932,
+   "estimated_mean_chord_m": 1.34
+  },
+  {
+   "name": "StabilatorR",
+   "kind": "Stabilator",
+   "calibrated_center": [
+    -0.61,
+    2.03,
+    -6.78
+   ],
+   "area": 4.09,
+   "side": 0.0,
+   "drag": 0.0,
+   "wave": 0.05,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.6164,
+    2.3377,
+    -6.777
+   ],
+   "aero_center_calibrated": [
+    -0.61,
+    2.03,
+    -6.78
+   ],
+   "geometry_center": [
+    -0.6184,
+    2.0583,
+    -7.0036
+   ],
+   "size": [
+    0.5265,
+    3.6809,
+    2.2317
+   ],
+   "orientation": [
+    -0.2901485,
+    -0.0,
+    0.0,
+    0.9569816
+   ],
+   "frame_kind": "lifting",
+   "vertex_count": 15152,
+   "estimated_planform_area_m2": 4.932,
+   "estimated_mean_chord_m": 1.34
+  },
+  {
+   "kind": "VerticalTail",
+   "area": 4.114,
+   "side": 0.0,
+   "drag": 0.007,
+   "wave": 0.04,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "name": "VerticalTailL",
+   "center": [
+    1.2088,
+    -1.3827,
+    -4.7235
+   ],
+   "aero_center_calibrated": [
+    0.75,
+    -1.36,
+    -4.95
+   ],
+   "geometry_center": [
+    1.0396,
+    -1.3028,
+    -5.0446
+   ],
+   "size": [
+    0.1941,
+    3.9606,
+    1.8706
+   ],
+   "orientation": [
+    0.2547353,
+    0.1783676,
+    0.5451375,
+    0.7785371
+   ],
+   "frame_kind": "fin",
+   "vertex_count": 18284,
+   "estimated_planform_area_m2": 4.283,
+   "estimated_mean_chord_m": 1.081
+  },
+  {
+   "name": "VerticalTailR",
+   "kind": "VerticalTail",
+   "calibrated_center": [
+    0.75,
+    1.36,
+    -4.95
+   ],
+   "area": 4.114,
+   "side": 0.0,
+   "drag": 0.007,
+   "wave": 0.04,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    1.2088,
+    1.3827,
+    -4.7235
+   ],
+   "aero_center_calibrated": [
+    0.75,
+    1.36,
+    -4.95
+   ],
+   "geometry_center": [
+    1.0396,
+    1.3028,
+    -5.0446
+   ],
+   "size": [
+    0.1941,
+    3.9606,
+    1.8706
+   ],
+   "orientation": [
+    -0.2547353,
+    0.1783676,
+    -0.5451375,
+    0.7785371
+   ],
+   "frame_kind": "fin",
+   "vertex_count": 18284,
+   "estimated_planform_area_m2": 4.283,
+   "estimated_mean_chord_m": 1.081
+  },
+  {
+   "kind": "Rudder",
+   "area": 0.717,
+   "side": 0.0,
+   "drag": 0.003,
+   "wave": 0.01,
+   "vortex": 0.0,
+   "control": 1.6,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "name": "RudderL",
+   "center": [
+    0.9888,
+    -1.2986,
+    -5.846
+   ],
+   "aero_center_calibrated": [
+    0.85,
+    -1.5,
+    -5.4
+   ],
+   "geometry_center": [
+    0.9781,
+    -1.2792,
+    -5.9542
+   ],
+   "size": [
+    0.0761,
+    1.6256,
+    0.4885
+   ],
+   "orientation": [
+    0.1102687,
+    0.077211,
+    0.5683559,
+    0.8116963
+   ],
+   "frame_kind": "fin",
+   "vertex_count": 4418,
+   "estimated_planform_area_m2": 0.687,
+   "estimated_mean_chord_m": 0.422
+  },
+  {
+   "name": "RudderR",
+   "kind": "Rudder",
+   "calibrated_center": [
+    0.85,
+    1.5,
+    -5.4
+   ],
+   "area": 0.717,
+   "side": 0.0,
+   "drag": 0.003,
+   "wave": 0.01,
+   "vortex": 0.0,
+   "control": 1.6,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    0.9888,
+    1.2986,
+    -5.846
+   ],
+   "aero_center_calibrated": [
+    0.85,
+    1.5,
+    -5.4
+   ],
+   "geometry_center": [
+    0.9781,
+    1.2792,
+    -5.9542
+   ],
+   "size": [
+    0.0761,
+    1.6256,
+    0.4885
+   ],
+   "orientation": [
+    -0.1102687,
+    0.077211,
+    -0.5683559,
+    0.8116963
+   ],
+   "frame_kind": "fin",
+   "vertex_count": 4418,
+   "estimated_planform_area_m2": 0.687,
+   "estimated_mean_chord_m": 0.422
+  },
+  {
+   "name": "PylonCenter",
+   "kind": "Other",
+   "calibrated_center": [
+    -1.148,
+    0.0,
+    -1.276
+   ],
+   "area": 0.0,
+   "side": 0.0,
+   "drag": 0.012,
+   "wave": 0.004,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -1.1483,
+    0.0,
+    -1.2757
+   ],
+   "aero_center_calibrated": [
+    -1.148,
+    0.0,
+    -1.276
+   ],
+   "geometry_center": [
+    -1.1483,
+    0.0,
+    -1.2757
+   ],
+   "size": [
+    0.5166,
+    0.2521,
+    2.2091
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 1368,
+   "estimated_planform_area_m2": 0.396,
+   "estimated_mean_chord_m": 1.571
+  },
+  {
+   "kind": "Other",
+   "area": 0.0,
+   "side": 0.0,
+   "drag": 0.014,
+   "wave": 0.003,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "name": "PylonInboardL",
+   "center": [
+    -0.3847,
+    -2.135,
+    -1.9702
+   ],
+   "aero_center_calibrated": [
+    -0.385,
+    -2.135,
+    -1.97
+   ],
+   "geometry_center": [
+    -0.3847,
+    -2.135,
+    -1.9702
+   ],
+   "size": [
+    0.5166,
+    0.2521,
+    2.0738
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 3768,
+   "estimated_planform_area_m2": 0.417,
+   "estimated_mean_chord_m": 1.655
+  },
+  {
+   "name": "PylonInboardR",
+   "kind": "Other",
+   "calibrated_center": [
+    -0.385,
+    2.135,
+    -1.97
+   ],
+   "area": 0.0,
+   "side": 0.0,
+   "drag": 0.014,
+   "wave": 0.003,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.3847,
+    2.135,
+    -1.9702
+   ],
+   "aero_center_calibrated": [
+    -0.385,
+    2.135,
+    -1.97
+   ],
+   "geometry_center": [
+    -0.3847,
+    2.135,
+    -1.9702
+   ],
+   "size": [
+    0.5166,
+    0.2521,
+    2.0738
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 3768,
+   "estimated_planform_area_m2": 0.417,
+   "estimated_mean_chord_m": 1.655
+  },
+  {
+   "kind": "Other",
+   "area": 0.0,
+   "side": 0.0,
+   "drag": 0.012,
+   "wave": 0.003,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "name": "PylonOutboardL",
+   "center": [
+    -0.4306,
+    -3.229,
+    -2.2185
+   ],
+   "aero_center_calibrated": [
+    -0.431,
+    -3.229,
+    -2.219
+   ],
+   "geometry_center": [
+    -0.4306,
+    -3.229,
+    -2.2185
+   ],
+   "size": [
+    0.5166,
+    0.2521,
+    1.9317
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 3768,
+   "estimated_planform_area_m2": 0.383,
+   "estimated_mean_chord_m": 1.52
+  },
+  {
+   "name": "PylonOutboardR",
+   "kind": "Other",
+   "calibrated_center": [
+    -0.431,
+    3.229,
+    -2.219
+   ],
+   "area": 0.0,
+   "side": 0.0,
+   "drag": 0.012,
+   "wave": 0.003,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.4306,
+    3.229,
+    -2.2185
+   ],
+   "aero_center_calibrated": [
+    -0.431,
+    3.229,
+    -2.219
+   ],
+   "geometry_center": [
+    -0.4306,
+    3.229,
+    -2.2185
+   ],
+   "size": [
+    0.5166,
+    0.2521,
+    1.9317
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 3768,
+   "estimated_planform_area_m2": 0.383,
+   "estimated_mean_chord_m": 1.52
+  },
+  {
+   "kind": "Other",
+   "area": 0.0,
+   "side": 0.0,
+   "drag": 0.008,
+   "wave": 0.002,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": true,
+   "gear": false,
+   "hook": false,
+   "name": "PylonTipL",
+   "center": [
+    -0.2604,
+    -5.647,
+    -2.7847
+   ],
+   "aero_center_calibrated": [
+    -0.26,
+    -5.647,
+    -2.785
+   ],
+   "geometry_center": [
+    -0.2604,
+    -5.647,
+    -2.7847
+   ],
+   "size": [
+    0.189,
+    0.136,
+    2.948
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 2028,
+   "estimated_planform_area_m2": 0.339,
+   "estimated_mean_chord_m": 2.49
+  },
+  {
+   "name": "PylonTipR",
+   "kind": "Other",
+   "calibrated_center": [
+    -0.26,
+    5.647,
+    -2.785
+   ],
+   "area": 0.0,
+   "side": 0.0,
+   "drag": 0.008,
+   "wave": 0.002,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": true,
+   "gear": false,
+   "hook": false,
+   "center": [
+    -0.2604,
+    5.647,
+    -2.7847
+   ],
+   "aero_center_calibrated": [
+    -0.26,
+    5.647,
+    -2.785
+   ],
+   "geometry_center": [
+    -0.2604,
+    5.647,
+    -2.7847
+   ],
+   "size": [
+    0.189,
+    0.136,
+    2.948
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 2028,
+   "estimated_planform_area_m2": 0.339,
+   "estimated_mean_chord_m": 2.49
+  },
+  {
+   "name": "SpeedBrake",
+   "kind": "SpeedBrake",
+   "calibrated_center": [
+    0.5,
+    0.0,
+    -3.6
+   ],
+   "area": 1.291,
+   "side": 0.0,
+   "drag": 0.0,
+   "wave": 0.0,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false,
+   "center": [
+    0.5035,
+    0.0,
+    -3.4397
+   ],
+   "aero_center_calibrated": [
+    0.5,
+    0.0,
+    -3.6
+   ],
+   "geometry_center": [
+    0.5035,
+    0.0,
+    -3.4397
+   ],
+   "size": [
+    0.2076,
+    0.958,
+    1.973
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 3700,
+   "estimated_planform_area_m2": 1.878,
+   "estimated_mean_chord_m": 1.961
+  },
+  {
+   "name": "LandingGear",
+   "kind": "Other",
+   "calibrated_center": [
+    -1.5,
+    0.0,
+    0.0
+   ],
+   "area": 0.0,
+   "side": 0.0,
+   "drag": 0.2,
+   "wave": 0.0,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": true,
+   "hook": false,
+   "center": [
+    -1.4146,
+    0.0,
+    0.5893
+   ],
+   "aero_center_calibrated": [
+    -1.5,
+    0.0,
+    0.0
+   ],
+   "geometry_center": [
+    -1.4146,
+    0.0,
+    0.5893
+   ],
+   "size": [
+    1.8307,
+    3.424,
+    8.7157
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 91998,
+   "estimated_planform_area_m2": 12.497,
+   "estimated_mean_chord_m": 3.65
+  },
+  {
+   "name": "ArrestingHook",
+   "kind": "Other",
+   "calibrated_center": [
+    -0.8,
+    0.0,
+    -6.0
+   ],
+   "area": 0.0,
+   "side": 0.0,
+   "drag": 0.03,
+   "wave": 0.0,
+   "vortex": 0.0,
+   "control": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": true,
+   "center": [
+    -1.0295,
+    0.0,
+    -6.3231
+   ],
+   "aero_center_calibrated": [
+    -0.8,
+    0.0,
+    -6.0
+   ],
+   "geometry_center": [
+    -1.0295,
+    0.0,
+    -6.3231
+   ],
+   "size": [
+    0.375,
+    0.2026,
+    2.3709
+   ],
+   "orientation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "frame_kind": "body",
+   "vertex_count": 1588,
+   "estimated_planform_area_m2": 0.389,
+   "estimated_mean_chord_m": 1.917
+  }
+ ]
+}

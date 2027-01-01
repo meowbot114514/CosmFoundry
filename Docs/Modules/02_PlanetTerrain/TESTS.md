@@ -1,7 +1,11 @@
 # 02 · Planet & Terrain — 测试用例
 
 > 自动化命名：`CosmFoundry.Planetary.<Behavior>`（殖民地区块网格 P0 使用 `CosmFoundry.Colony.HexGrid.*`）
-> 当前：本模块 13 项自动化 + 3 项区块网格测试；全局 47 项通过（2026-12-07）
+> 历史基线：本模块 13 项自动化 + 3 项区块网格测试；全局 47 项通过（2026-12-07）
+
+## 旋转地表与接管条件
+
+- PLAN-COLL-01 · `CosmFoundry.Planetary.CollisionReadiness`。核对 60/240 Hz 下的偏心点自转、冻结与零时间步。在真实烘焙的相邻三角形上检查径向距离、空角、共享边和仅查询网格。见[核对记录](../../Verification/PQS_INTEGRATION_2027-01-01.md)。
 
 ## 星球生成与调参
 

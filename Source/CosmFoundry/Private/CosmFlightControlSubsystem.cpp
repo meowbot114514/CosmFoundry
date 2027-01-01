@@ -198,10 +198,12 @@ bool UCosmFlightControlSubsystem::BeginNodeBurn(AVessel& Vessel, const FCosmMane
 			Report.EventLog.Add(MoveTemp(Event));
 		}
 	}
-	if (Source != ECosmFlightCommandSource::Transfer || State.ActiveTransferPlan.bOptimizedWindow)
-	{
-		State.NodeBurnEngineBaselineMps = Vessel.GetEngineDeltaVMps();
-	}
+	// Every automatic burn is measured by integrated engine delta-v. Measuring
+	// inertial velocity change instead includes gravity during the finite burn
+	// and stops a long burn short along its direction, which throws a
+	// multi-month transfer off target. The baseline is refreshed at ignition so
+	// coasting/earlier burns never leak into this burn's progress.
+	State.NodeBurnEngineBaselineMps = Vessel.GetEngineDeltaVMps();
 	State.NodeBurnIgnitionTime = Node.NodeTimeSec - LeadSec;
 	State.bNodeBurnWaiting = State.NodeBurnIgnitionTime - Time->GetUniverseTime() > 0.8;
 	State.BumpStateVersion();

@@ -249,3 +249,29 @@
 - `cfd/`（2026-12-29 追加，供 Aero Lab / Aero Monitor 的离线 CFD 参考视图）：`cylinder_m03.cfd.json`（SU2 v8.6.0 RANS SST，M0.30，16384 四边形 O 网格 128×128，远场 15D，ROE MUSCL CFL5，3000 步非定常涡脱落快照，CD=0.365，Cp −2.223…+0.999，场 Mach 0.003…0.544）与 `cylinder_m2.cfd.json`（同网格，M2.00，AUSM MUSCL CFL2，8000 步，CD=1.4719（末 2000 步 1.47±0.03），Cp −0.345…+1.742，场 Mach 0.110…3.740）。由 `Tools/AeroCfd/export_cfd_view.py` 从 SU2 `surface.csv`/`vol_solution.vtk`/`history.csv` 后处理生成（格式 `cosmfoundry.cfd.view.v1`：73×65 场网格含 NaN 机身掩码、128 表面点、5–6 条 Mach 等值线、水平切线 Mach 与 CD–迭代曲线）；是粗网格有限迭代的工程可视化参考，**不是网格收敛/风洞验证数据**，来源与限制见 `Docs/Verification/AERO_CFD_VIEW_2026-12-29.md`。
 - SU2 算例矩阵 `Tools/AeroCfd/su2/cases.json`：12 类规范原形/代表装配（圆柱横流、法向平板、TN D-3088 钝头锥 d/D=0.4/0.8、球、方块、Apollo 浅球冠/完整返回舱、AGARD-B 三角翼、串联圆柱、并联助推器、翼身干扰），含 Mach/攻角列表、参考面积/长度、网格拓扑说明；网格须按 `mesh` 字段外部生成，不随仓库提交，也不以未运行结果冒充数据。
 - 缺口与计划：真实 SU2 网格运行/网格收敛、与风洞逐点对照、Cylinder 横向 Cd(M)（TN 2941/RM L54A14 无表格）、钝头锥 Fig. 14/15、法向平板实验表、方块 M6–10 与 Apollo 背壳/配平升力仍属 Phase 3/后续；本轮不以解析/估算值冒充实验数据。
+
+## 10. 2026-12-31 第七轮：AGARD-B 超声速参考与 F-35A 公开包线资料
+
+### 10.1 NACA TN 3300：AGARD-B 超声速数据（新增机器可读表）
+
+- 来源：August F. Bromm, Jr., *Investigation of Lift, Drag, and Pitching Moment of a 60° Delta-Wing-Body Combination (AGARD Calibration Model B) in the Langley 9-Inch Supersonic Tunnel*, NACA TN 3300, September 1954（公有领域）。NTRS 记录号 `19930084038`；由于 NTRS 下载端点本机返回 403，实际下载使用 UNT Digital Library 的同一扫描件：https://digital.library.unt.edu/ark:/67531/metadc57292/m2/1/high_res_d/19930084038.pdf （19 页，1401×1673/150 dpi 渲染页用于读图）。
+- 新文件 `Tools/AeroReferenceData/agardb_supersonic_tn3300_1954.csv`（3 行，M 1.62 / 1.94 / 2.41；空气，Re_L≈3.0×10⁶，干净模型，零底阻条件 `CDb=0`，力矩参考点 50% MAC）：
+
+| M | CLα (1/rad) | CLα (1/deg) | CD0（前体，零底阻） | K = ΔCD/CL² | (L/D)max | xcp/D（自机头） |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1.62 | 2.64 | 0.0460 | 0.0255 | 0.35 | 4.85 | 5.70 |
+| 1.94 | 2.35 | 0.0410 | 0.0238 | 0.46 | 4.75 | 5.65 |
+| 2.41 | 1.95 | 0.0340 | 0.0235 | 0.62 | 4.20 | 5.45 |
+
+- 读图来源：CLα 与 Cmα 取 Fig. 4（M=1.62/1.94/2.41 的干净模型空心圆，CLα 纵轴 0–0.08/deg）；CD0 取 Fig. 9 零升阻力曲线（干净模型 M1.62≈0.0255、M1.94≈0.0235、M2.41≈0.0233）；K 取 Fig. 8 的 ΔCD/CL² 曲线（拟合 α≈±6° 内的 CD–CL² 斜率）；(L/D)max 取 Fig. 7；xcp 取 Fig. 5（以机头为原点、机身直径 D 为单位，8.5D 长机身）。图 3(a)/(b)/(c) 的 CL/CD/Cm–α 扫描曲线用于交叉核对（M1.62 CL 在 2°≈0.09、6°≈0.27；M1.94 在 2°≈0.08、6°≈0.23；CD 低谷与 CD0 读图一致）。
+- 标称不确定度（300 dpi 扫描 + 图版读数）：CLα ±0.03/rad、CD0 ±0.002、K ±0.02、(L/D)max ±0.10、xcp ±0.10D。这是图版数字化值，不是报告表格值；不得把它当作比 ±0.02 更精确的实验表。原报告精度声明：CL ±0.0004、CD ±0.001、CDb ±0.002、Cm ±0.0005、α ±0.1°、M ±0.01。
+- 与已有 `agardb_transonic_2020.csv` 的关系：同一 AGARD-B 标模（60° 三角翼、4% 双凸翼型、8.5D 旋成体）在 M 0.70–1.20 的六风洞平均表 + M 1.62/1.94/2.41 的 Langley 9 英寸超声速风洞数据，覆盖亚/跨/超声速；注意口径差异：TN 3300 的 `CD` 是零底阻前体阻力（实测底压修正），与 2020 表的 “forebody drag = 总阻力 − 由底压换算的底阻” 口径一致；TN 3300 表中 K 按 `CD–CL²` 斜率拟合，已包含该模型的全部升致阻力（含黏性/横流贡献），不只是涡诱导阻力。
+- 用途：`CosmFoundry.AeroValidation.AgardBSupersonic` 用生产 `WingForce`/`BodyForce` 重建 AGARD-B 标模，逐 Mach 核对 CLα、K、CD0、最佳 L/D 和 CLα 衰减（M1.62→2.41 的 0.739 倍）及 K 增长（1.77 倍）。模型修订（2026-12-31）依据：`WingForce` 的超声速升力斜率衰减 `1−0.088(M−1.2)²` 与升致阻力下限 `K_sup=0.20√(M²−1)`；F-35A 分布部件模型使用同一升力斜率衰减散度思路，但采用全 Ackeret 平板下限 `0.25√(M²−1)`（因机翼部件在附着流没有横流阻力项）。
+
+### 10.2 公开 F-35A 包线/性能资料（背景与边界条件，不作逐点系数拟合）
+
+- **Lockheed Martin F-35A 规格页**（官方公开 PDF，2019-09 版）：https://www.lockheedmartin.com/content/dam/lockheed-martin/aero/documents/F-35/f35A.pdf — 长度 15.7 m、翼展 10.7 m、机翼面积 42.7 m²、最大速度 Mach 1.6；与目录 `f35a` 几何/面积一致。
+- **DOT&E FY2012 F-35 JSF 年度报告**（公开 PDF）：https://www.dote.osd.mil/Portals/97/pub/reports/FY2012/dod/2012f35jsf.pdf — F-35A 试飞于 2012-03 达到 700 KCAS / Mach 1.6、2012-11 达到 50,000 ft 设计升限；同报告记录 0.8→1.2 Mach 加速指标由 55 s 放宽到 63 s（+8 s）。这只用于包线边界（最高 Mach、升限）与后续加速/推力标定背景，本轮不据此改发动机模型。
+- **AIAA 2018-3679《F-35 Aerodynamic Performance Verification》**（公开批准发布号 JSF18-500；公开托管副本 https://www.aibslong.com/uploads/files/F-35%E8%B5%84%E6%96%99.pdf ，DOI 10.2514/6.2018-3679）：约 50,000 小时风洞试验（15 个模型、23 座风洞）；飞行试验在 36,089 ft、M0.85 得到干净构型升力曲线/阻力极曲线（Fig. 11–12），并用 250→450 microinch 表面粗糙度修正与 0.0005 CD（1 drag count）量级评估数据库；文中未公开可直接用于表格拟合的超声速逐点 F-35A 系数。
+- **Virginia Tech / W. H. Mason 公开 F-35 设计分析讲义**（https://archive.aoe.vt.edu/mason/Mason_f/F35ASpr11.pdf 等）：给出 AR≈2.68、最大速度 M1.6、非超巡；其 CD0/L/Dmax 为概念设计估算而非官方试验数据，仅用于交叉核对量级（不作为标定来源）。
+- 结论与缺口：F-35A 的公开超声速风洞/CFD 逐点部件系数仍不可得；本轮不编造 F-35A 专用超声速表。超声速升力面衰减和升致阻力采用 TN 3300 AGARD-B 公开实验标定，F-35A 仅沿用其形状（升力斜率衰减由现有 F-35A `AircraftLiftMachFactor` 表控制，超声速升致阻力用全 Ackeret 下限），并以公开包线（Mach 1.6、实用升限 15–17 km）做合理性边界。后续若取得公开的 F-35A 超声速风洞/CFD 数据，应新增独立 CSV 并逐点校核，而不是改写成看似来自 F-35A 的拟合表。

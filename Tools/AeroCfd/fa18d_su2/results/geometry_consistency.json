@@ -1,0 +1,1706 @@
+{
+ "schema": "cosmfoundry.fa18d_geometry_consistency",
+ "schema_version": 1,
+ "frame": "+X up, +Y right span, +Z nose; metres; origin at rest-pose bbox centre",
+ "hull_count": 21,
+ "hull_volume_m3": 88.442,
+ "single_box_volume_m3": 909.05,
+ "coverage": {
+  "inside_fraction": 0.9977273608311366,
+  "max_outside_m": 0.020120487218593164,
+  "p99_outside_m": 0.006492317628296706
+ },
+ "symmetry_max_error_m": 0.0,
+ "component_counts": {
+  "all": 38,
+  "external_airframe": 28,
+  "pylons": 7,
+  "virtual_drag": 3
+ },
+ "mean_box_inside_hull_frac": {
+  "all_38": 0.6657,
+  "external_28": 0.5917,
+  "pylons_7": 0.9687,
+  "virtual_3": 0.6489
+ },
+ "envelope_m": {
+  "source_mesh": [
+   4.660002714859421,
+   11.429999828338623,
+   17.06655216217041
+  ],
+  "catalog_SizeM": [
+   4.66,
+   11.43,
+   17.067
+  ],
+  "hulls_union": [
+   4.66,
+   11.43,
+   17.0666
+  ],
+  "aero_all_38": [
+   4.0,
+   11.444,
+   16.875
+  ],
+  "aero_external_28": [
+   3.125,
+   11.129999999999999,
+   16.875
+  ]
+ },
+ "budgets": {
+  "lift_area_total": 37.16,
+  "fixed_wing_area": 24.64,
+  "flap_area": 5.75,
+  "aileron_area": 2.27,
+  "slat_area": 4.5,
+  "stabilator_area": 8.18,
+  "fin_rudder_area": 9.661999999999999,
+  "lex_area": 5.202,
+  "side_area_total": 24.0,
+  "drag_area_clean": 0.855,
+  "wave_area_total": 1.12,
+  "speed_brake_area": 1.291
+ },
+ "rigid_body": {
+  "dry_mass_kg": 10455.0,
+  "fuel_kg": 4925.0,
+  "wet_mass_kg": 15380.0,
+  "com_m": [
+   -0.35,
+   0.0,
+   -1.83
+  ],
+  "wing_ac_m": [
+   -0.35,
+   0.0,
+   -1.794
+  ],
+  "wing_ac_offset_m": -0.03600000000000003,
+  "inertia_dry_kgm2": [
+   211500.0,
+   127800.0,
+   28500.0
+  ],
+  "inertia_wet_kgm2": [
+   311130.6,
+   188002.3,
+   41925.4
+  ],
+  "nozzle_pivot_m": [
+   -0.416,
+   0.0,
+   -7.256
+  ],
+  "gear_contacts_m": [
+   [
+    -2.324,
+    0.174,
+    2.983
+   ],
+   [
+    -2.324,
+    -0.174,
+    2.983
+   ],
+   [
+    -2.324,
+    1.555,
+    -3.067
+   ],
+   [
+    -2.324,
+    -1.555,
+    -3.067
+   ]
+  ],
+  "wheel_track_m": 3.11,
+  "wheelbase_m": 6.05
+ },
+ "components": [
+  {
+   "name": "FuselageNose",
+   "kind": "Fuselage",
+   "group": "external",
+   "inside_hull_frac": 0.4201,
+   "center": [
+    -0.55,
+    0.0,
+    7.0
+   ],
+   "size": [
+    1.05,
+    1.35,
+    3.05
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 2.0,
+   "drag_area_m2": 0.05,
+   "wave_area_m2": 0.03,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "FuselageCockpit",
+   "kind": "Fuselage",
+   "group": "external",
+   "inside_hull_frac": 0.6146,
+   "center": [
+    -0.05,
+    0.0,
+    3.3
+   ],
+   "size": [
+    1.95,
+    2.2,
+    4.25
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 5.0,
+   "drag_area_m2": 0.07,
+   "wave_area_m2": 0.06,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "FuselageCenter",
+   "kind": "Fuselage",
+   "group": "external",
+   "inside_hull_frac": 0.7211,
+   "center": [
+    -0.3,
+    0.0,
+    -0.7
+   ],
+   "size": [
+    1.85,
+    3.6,
+    4.25
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 7.0,
+   "drag_area_m2": 0.145,
+   "wave_area_m2": 0.14,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "FuselageAft",
+   "kind": "Fuselage",
+   "group": "external",
+   "inside_hull_frac": 0.6308,
+   "center": [
+    -0.3,
+    0.0,
+    -4.8
+   ],
+   "size": [
+    1.7,
+    3.15,
+    4.0
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 6.0,
+   "drag_area_m2": 0.1,
+   "wave_area_m2": 0.09,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "NozzleL",
+   "kind": "Nozzle",
+   "group": "external",
+   "inside_hull_frac": 0.6493,
+   "center": [
+    -0.416,
+    -0.515,
+    -7.25
+   ],
+   "size": [
+    1.05,
+    1.05,
+    2.2
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 1.0,
+   "drag_area_m2": 0.03,
+   "wave_area_m2": 0.03,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "NozzleR",
+   "kind": "Nozzle",
+   "group": "external",
+   "inside_hull_frac": 0.6493,
+   "center": [
+    -0.416,
+    0.515,
+    -7.25
+   ],
+   "size": [
+    1.05,
+    1.05,
+    2.2
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 1.0,
+   "drag_area_m2": 0.03,
+   "wave_area_m2": 0.03,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "IntakeL",
+   "kind": "Intake",
+   "group": "external",
+   "inside_hull_frac": 0.9572,
+   "center": [
+    -0.3,
+    -0.82,
+    0.35
+   ],
+   "size": [
+    0.9,
+    0.7,
+    2.7
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 1.0,
+   "drag_area_m2": 0.04,
+   "wave_area_m2": 0.02,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "IntakeR",
+   "kind": "Intake",
+   "group": "external",
+   "inside_hull_frac": 0.9572,
+   "center": [
+    -0.3,
+    0.82,
+    0.35
+   ],
+   "size": [
+    0.9,
+    0.7,
+    2.7
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 1.0,
+   "drag_area_m2": 0.04,
+   "wave_area_m2": 0.02,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "LEXL",
+   "kind": "LERX",
+   "group": "external",
+   "inside_hull_frac": 0.6291,
+   "center": [
+    0.0,
+    -0.86,
+    2.05
+   ],
+   "size": [
+    0.35,
+    0.9,
+    4.6
+   ],
+   "area_m2": 2.601,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.012,
+   "wave_area_m2": 0.02,
+   "vortex_lift": 8.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "LEXR",
+   "kind": "LERX",
+   "group": "external",
+   "inside_hull_frac": 0.6291,
+   "center": [
+    0.0,
+    0.86,
+    2.05
+   ],
+   "size": [
+    0.35,
+    0.9,
+    4.6
+   ],
+   "area_m2": 2.601,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.012,
+   "wave_area_m2": 0.02,
+   "vortex_lift": 8.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "WingInnerL",
+   "kind": "Wing",
+   "group": "external",
+   "inside_hull_frac": 0.4653,
+   "center": [
+    -0.1,
+    -2.35,
+    -1.07
+   ],
+   "size": [
+    0.34,
+    2.6,
+    3.6
+   ],
+   "area_m2": 8.5,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.04,
+   "wave_area_m2": 0.12,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "WingInnerR",
+   "kind": "Wing",
+   "group": "external",
+   "inside_hull_frac": 0.4653,
+   "center": [
+    -0.1,
+    2.35,
+    -1.07
+   ],
+   "size": [
+    0.34,
+    2.6,
+    3.6
+   ],
+   "area_m2": 8.5,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.04,
+   "wave_area_m2": 0.12,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "WingOuterL",
+   "kind": "Wing",
+   "group": "external",
+   "inside_hull_frac": 0.3987,
+   "center": [
+    -0.18,
+    -4.64,
+    -1.67
+   ],
+   "size": [
+    0.24,
+    1.85,
+    2.7
+   ],
+   "area_m2": 3.82,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.03,
+   "wave_area_m2": 0.078,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": true,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "WingOuterR",
+   "kind": "Wing",
+   "group": "external",
+   "inside_hull_frac": 0.3987,
+   "center": [
+    -0.18,
+    4.64,
+    -1.67
+   ],
+   "size": [
+    0.24,
+    1.85,
+    2.7
+   ],
+   "area_m2": 3.82,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.03,
+   "wave_area_m2": 0.078,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": true,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "FlapL",
+   "kind": "Flap",
+   "group": "external",
+   "inside_hull_frac": 0.9792,
+   "center": [
+    -0.35,
+    -2.52,
+    -3.52
+   ],
+   "size": [
+    0.3,
+    2.5,
+    0.75
+   ],
+   "area_m2": 2.875,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.015,
+   "wave_area_m2": 0.008,
+   "vortex_lift": 0.0,
+   "control_eff": 0.85,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "FlapR",
+   "kind": "Flap",
+   "group": "external",
+   "inside_hull_frac": 0.9792,
+   "center": [
+    -0.35,
+    2.52,
+    -3.52
+   ],
+   "size": [
+    0.3,
+    2.5,
+    0.75
+   ],
+   "area_m2": 2.875,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.015,
+   "wave_area_m2": 0.008,
+   "vortex_lift": 0.0,
+   "control_eff": 0.85,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "AileronL",
+   "kind": "Aileron",
+   "group": "external",
+   "inside_hull_frac": 0.9358,
+   "center": [
+    -0.32,
+    -4.68,
+    -3.72
+   ],
+   "size": [
+    0.22,
+    1.75,
+    0.6
+   ],
+   "area_m2": 1.135,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.008,
+   "wave_area_m2": 0.006,
+   "vortex_lift": 0.0,
+   "control_eff": 0.55,
+   "fold": true,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "AileronR",
+   "kind": "Aileron",
+   "group": "external",
+   "inside_hull_frac": 0.9358,
+   "center": [
+    -0.32,
+    4.68,
+    -3.72
+   ],
+   "size": [
+    0.22,
+    1.75,
+    0.6
+   ],
+   "area_m2": 1.135,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.008,
+   "wave_area_m2": 0.006,
+   "vortex_lift": 0.0,
+   "control_eff": 0.55,
+   "fold": true,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "SlatInnerL",
+   "kind": "Slat",
+   "group": "external",
+   "inside_hull_frac": 0.537,
+   "center": [
+    -0.18,
+    -2.5,
+    -1.1
+   ],
+   "size": [
+    0.25,
+    2.35,
+    1.5
+   ],
+   "area_m2": 1.15,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.01,
+   "wave_area_m2": 0.004,
+   "vortex_lift": 0.0,
+   "control_eff": 0.42,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "SlatInnerR",
+   "kind": "Slat",
+   "group": "external",
+   "inside_hull_frac": 0.537,
+   "center": [
+    -0.18,
+    2.5,
+    -1.1
+   ],
+   "size": [
+    0.25,
+    2.35,
+    1.5
+   ],
+   "area_m2": 1.15,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.01,
+   "wave_area_m2": 0.004,
+   "vortex_lift": 0.0,
+   "control_eff": 0.42,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "SlatOuterL",
+   "kind": "Slat",
+   "group": "external",
+   "inside_hull_frac": 0.9404,
+   "center": [
+    -0.27,
+    -4.66,
+    -2.05
+   ],
+   "size": [
+    0.2,
+    1.75,
+    1.15
+   ],
+   "area_m2": 1.1,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.01,
+   "wave_area_m2": 0.004,
+   "vortex_lift": 0.0,
+   "control_eff": 0.42,
+   "fold": true,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "SlatOuterR",
+   "kind": "Slat",
+   "group": "external",
+   "inside_hull_frac": 0.9404,
+   "center": [
+    -0.27,
+    4.66,
+    -2.05
+   ],
+   "size": [
+    0.2,
+    1.75,
+    1.15
+   ],
+   "area_m2": 1.1,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.01,
+   "wave_area_m2": 0.004,
+   "vortex_lift": 0.0,
+   "control_eff": 0.42,
+   "fold": true,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "StabilatorL",
+   "kind": "Stabilator",
+   "group": "external",
+   "inside_hull_frac": 0.235,
+   "center": [
+    -0.61,
+    -2.03,
+    -6.78
+   ],
+   "size": [
+    0.18,
+    2.25,
+    2.25
+   ],
+   "area_m2": 4.09,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.0,
+   "wave_area_m2": 0.05,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "StabilatorR",
+   "kind": "Stabilator",
+   "group": "external",
+   "inside_hull_frac": 0.235,
+   "center": [
+    -0.61,
+    2.03,
+    -6.78
+   ],
+   "size": [
+    0.18,
+    2.25,
+    2.25
+   ],
+   "area_m2": 4.09,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.0,
+   "wave_area_m2": 0.05,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "VerticalTailL",
+   "kind": "VerticalTail",
+   "group": "external",
+   "inside_hull_frac": 0.2031,
+   "center": [
+    0.75,
+    -1.36,
+    -4.95
+   ],
+   "size": [
+    2.2,
+    0.18,
+    2.6
+   ],
+   "area_m2": 4.114,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.007,
+   "wave_area_m2": 0.04,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "VerticalTailR",
+   "kind": "VerticalTail",
+   "group": "external",
+   "inside_hull_frac": 0.2031,
+   "center": [
+    0.75,
+    1.36,
+    -4.95
+   ],
+   "size": [
+    2.2,
+    0.18,
+    2.6
+   ],
+   "area_m2": 4.114,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.007,
+   "wave_area_m2": 0.04,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "RudderL",
+   "kind": "Rudder",
+   "group": "external",
+   "inside_hull_frac": 0.1603,
+   "center": [
+    0.85,
+    -1.5,
+    -5.4
+   ],
+   "size": [
+    2.1,
+    0.15,
+    2.2
+   ],
+   "area_m2": 0.717,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.003,
+   "wave_area_m2": 0.01,
+   "vortex_lift": 0.0,
+   "control_eff": 1.6,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "RudderR",
+   "kind": "Rudder",
+   "group": "external",
+   "inside_hull_frac": 0.1603,
+   "center": [
+    0.85,
+    1.5,
+    -5.4
+   ],
+   "size": [
+    2.1,
+    0.15,
+    2.2
+   ],
+   "area_m2": 0.717,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.003,
+   "wave_area_m2": 0.01,
+   "vortex_lift": 0.0,
+   "control_eff": 1.6,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "PylonCenter",
+   "kind": "Other",
+   "group": "pylon",
+   "inside_hull_frac": 1.0,
+   "center": [
+    -1.148,
+    0.0,
+    -1.276
+   ],
+   "size": [
+    0.25,
+    0.3,
+    2.2
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.012,
+   "wave_area_m2": 0.004,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "PylonInboardL",
+   "kind": "Other",
+   "group": "pylon",
+   "inside_hull_frac": 1.0,
+   "center": [
+    -0.385,
+    -2.135,
+    -1.97
+   ],
+   "size": [
+    0.25,
+    0.3,
+    2.0
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.014,
+   "wave_area_m2": 0.003,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "PylonInboardR",
+   "kind": "Other",
+   "group": "pylon",
+   "inside_hull_frac": 1.0,
+   "center": [
+    -0.385,
+    2.135,
+    -1.97
+   ],
+   "size": [
+    0.25,
+    0.3,
+    2.0
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.014,
+   "wave_area_m2": 0.003,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "PylonOutboardL",
+   "kind": "Other",
+   "group": "pylon",
+   "inside_hull_frac": 1.0,
+   "center": [
+    -0.431,
+    -3.229,
+    -2.219
+   ],
+   "size": [
+    0.25,
+    0.3,
+    1.9
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.012,
+   "wave_area_m2": 0.003,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "PylonOutboardR",
+   "kind": "Other",
+   "group": "pylon",
+   "inside_hull_frac": 1.0,
+   "center": [
+    -0.431,
+    3.229,
+    -2.219
+   ],
+   "size": [
+    0.25,
+    0.3,
+    1.9
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.012,
+   "wave_area_m2": 0.003,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "PylonTipL",
+   "kind": "Other",
+   "group": "pylon",
+   "inside_hull_frac": 0.8906,
+   "center": [
+    -0.26,
+    -5.647,
+    -2.785
+   ],
+   "size": [
+    0.14,
+    0.15,
+    2.95
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.008,
+   "wave_area_m2": 0.002,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": true,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "PylonTipR",
+   "kind": "Other",
+   "group": "pylon",
+   "inside_hull_frac": 0.8906,
+   "center": [
+    -0.26,
+    5.647,
+    -2.785
+   ],
+   "size": [
+    0.14,
+    0.15,
+    2.95
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.008,
+   "wave_area_m2": 0.002,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": true,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "SpeedBrake",
+   "kind": "SpeedBrake",
+   "group": "virtual",
+   "inside_hull_frac": 0.6412,
+   "center": [
+    0.5,
+    0.0,
+    -3.6
+   ],
+   "size": [
+    0.2,
+    0.96,
+    1.97
+   ],
+   "area_m2": 1.291,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.0,
+   "wave_area_m2": 0.0,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": false
+  },
+  {
+   "name": "LandingGear",
+   "kind": "Other",
+   "group": "virtual",
+   "inside_hull_frac": 0.3056,
+   "center": [
+    -1.5,
+    0.0,
+    0.0
+   ],
+   "size": [
+    1.2,
+    3.1,
+    6.2
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.2,
+   "wave_area_m2": 0.0,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": true,
+   "hook": false
+  },
+  {
+   "name": "ArrestingHook",
+   "kind": "Other",
+   "group": "virtual",
+   "inside_hull_frac": 1.0,
+   "center": [
+    -0.8,
+    0.0,
+    -6.0
+   ],
+   "size": [
+    0.3,
+    0.2,
+    2.4
+   ],
+   "area_m2": 0.0,
+   "side_area_m2": 0.0,
+   "drag_area_m2": 0.03,
+   "wave_area_m2": 0.0,
+   "vortex_lift": 0.0,
+   "control_eff": 0.0,
+   "fold": false,
+   "gear": false,
+   "hook": true
+  }
+ ],
+ "matched_pairs": [
+  {
+   "name": "FuselageNose",
+   "kind": "Fuselage",
+   "aero_center": [
+    -0.55,
+    0.0,
+    7.0
+   ],
+   "aero_size": [
+    1.05,
+    1.35,
+    3.05
+   ],
+   "hull_center": [
+    -0.5236000000000001,
+    0.0,
+    7.11295
+   ],
+   "hull_size": [
+    1.3474,
+    1.1918,
+    2.840700000000001
+   ],
+   "delta_center": [
+    -0.02639999999999998,
+    0.0,
+    -0.11294999999999966
+   ],
+   "delta_size": [
+    -0.2973999999999999,
+    0.15820000000000012,
+    0.20929999999999893
+   ],
+   "inside_hull_frac": 0.4201
+  },
+  {
+   "name": "FuselageCockpit",
+   "kind": "Fuselage",
+   "aero_center": [
+    -0.05,
+    0.0,
+    3.3
+   ],
+   "aero_size": [
+    1.95,
+    2.2,
+    4.25
+   ],
+   "hull_center": [
+    -0.09915000000000007,
+    0.0,
+    2.21725
+   ],
+   "hull_size": [
+    2.6149,
+    2.5992,
+    7.136699999999999
+   ],
+   "delta_center": [
+    0.04915000000000007,
+    0.0,
+    1.0827499999999999
+   ],
+   "delta_size": [
+    -0.6649,
+    -0.3992,
+    -2.8866999999999994
+   ],
+   "inside_hull_frac": 0.6146
+  },
+  {
+   "name": "FuselageCenter",
+   "kind": "Fuselage",
+   "aero_center": [
+    -0.3,
+    0.0,
+    -0.7
+   ],
+   "aero_size": [
+    1.85,
+    3.6,
+    4.25
+   ],
+   "hull_center": [
+    -0.21685000000000004,
+    0.0,
+    -1.9857
+   ],
+   "hull_size": [
+    2.3795,
+    6.6094,
+    4.002
+   ],
+   "delta_center": [
+    -0.08314999999999995,
+    0.0,
+    1.2857
+   ],
+   "delta_size": [
+    -0.5295000000000001,
+    -3.0094,
+    0.24800000000000022
+   ],
+   "inside_hull_frac": 0.7211
+  },
+  {
+   "name": "FuselageAft",
+   "kind": "Fuselage",
+   "aero_center": [
+    -0.3,
+    0.0,
+    -4.8
+   ],
+   "aero_size": [
+    1.7,
+    3.15,
+    4.0
+   ],
+   "hull_center": [
+    -0.31635,
+    0.0,
+    -5.1111
+   ],
+   "hull_size": [
+    1.8013000000000001,
+    2.4294,
+    4.8732
+   ],
+   "delta_center": [
+    0.01635000000000003,
+    0.0,
+    0.3111000000000006
+   ],
+   "delta_size": [
+    -0.10130000000000017,
+    0.7206000000000001,
+    -0.8731999999999998
+   ],
+   "inside_hull_frac": 0.6308
+  },
+  {
+   "name": "NozzleL",
+   "kind": "Nozzle",
+   "aero_center": [
+    -0.416,
+    -0.515,
+    -7.25
+   ],
+   "aero_size": [
+    1.05,
+    1.05,
+    2.2
+   ],
+   "hull_center": [
+    -0.416,
+    -0.515,
+    -6.906700000000001
+   ],
+   "hull_size": [
+    1.048,
+    1.0479999999999998,
+    2.1100000000000003
+   ],
+   "delta_center": [
+    0.0,
+    0.0,
+    -0.3432999999999993
+   ],
+   "delta_size": [
+    0.0020000000000000018,
+    0.002000000000000224,
+    0.08999999999999986
+   ],
+   "inside_hull_frac": 0.6493
+  },
+  {
+   "name": "NozzleR",
+   "kind": "Nozzle",
+   "aero_center": [
+    -0.416,
+    0.515,
+    -7.25
+   ],
+   "aero_size": [
+    1.05,
+    1.05,
+    2.2
+   ],
+   "hull_center": [
+    -0.416,
+    0.515,
+    -6.906700000000001
+   ],
+   "hull_size": [
+    1.048,
+    1.0479999999999998,
+    2.1100000000000003
+   ],
+   "delta_center": [
+    0.0,
+    0.0,
+    -0.3432999999999993
+   ],
+   "delta_size": [
+    0.0020000000000000018,
+    0.002000000000000224,
+    0.08999999999999986
+   ],
+   "inside_hull_frac": 0.6493
+  },
+  {
+   "name": "IntakeL",
+   "kind": "Intake",
+   "aero_center": [
+    -0.3,
+    -0.82,
+    0.35
+   ],
+   "aero_size": [
+    0.9,
+    0.7,
+    2.7
+   ],
+   "hull_center": [
+    -0.19814999999999994,
+    -0.6797,
+    -1.19205
+   ],
+   "hull_size": [
+    1.8711,
+    1.2304,
+    3.4913
+   ],
+   "delta_center": [
+    -0.10185000000000005,
+    -0.14029999999999998,
+    1.5420500000000001
+   ],
+   "delta_size": [
+    -0.9711,
+    -0.5304,
+    -0.7912999999999997
+   ],
+   "inside_hull_frac": 0.9572
+  },
+  {
+   "name": "IntakeR",
+   "kind": "Intake",
+   "aero_center": [
+    -0.3,
+    0.82,
+    0.35
+   ],
+   "aero_size": [
+    0.9,
+    0.7,
+    2.7
+   ],
+   "hull_center": [
+    -0.19814999999999994,
+    0.6797,
+    -1.19205
+   ],
+   "hull_size": [
+    1.8711,
+    1.2304,
+    3.4913
+   ],
+   "delta_center": [
+    -0.10185000000000005,
+    0.14029999999999998,
+    1.5420500000000001
+   ],
+   "delta_size": [
+    -0.9711,
+    -0.5304,
+    -0.7912999999999997
+   ],
+   "inside_hull_frac": 0.9572
+  },
+  {
+   "name": "LEXL",
+   "kind": "LERX",
+   "aero_center": [
+    0.0,
+    -0.86,
+    2.05
+   ],
+   "aero_size": [
+    0.35,
+    0.9,
+    4.6
+   ],
+   "hull_center": [
+    -0.0054499999999999965,
+    -0.8938999999999999,
+    2.3868
+   ],
+   "hull_size": [
+    0.46209999999999996,
+    1.0118,
+    4.813000000000001
+   ],
+   "delta_center": [
+    0.0054499999999999965,
+    0.03389999999999993,
+    -0.3368000000000002
+   ],
+   "delta_size": [
+    -0.11209999999999998,
+    -0.11180000000000001,
+    -0.21300000000000097
+   ],
+   "inside_hull_frac": 0.6291
+  },
+  {
+   "name": "LEXR",
+   "kind": "LERX",
+   "aero_center": [
+    0.0,
+    0.86,
+    2.05
+   ],
+   "aero_size": [
+    0.35,
+    0.9,
+    4.6
+   ],
+   "hull_center": [
+    -0.0054499999999999965,
+    0.8938999999999999,
+    2.3868
+   ],
+   "hull_size": [
+    0.46209999999999996,
+    1.0118,
+    4.813000000000001
+   ],
+   "delta_center": [
+    0.0054499999999999965,
+    -0.03389999999999993,
+    -0.3368000000000002
+   ],
+   "delta_size": [
+    -0.11209999999999998,
+    -0.11180000000000001,
+    -0.21300000000000097
+   ],
+   "inside_hull_frac": 0.6291
+  },
+  {
+   "name": "WingInnerL",
+   "kind": "Wing",
+   "aero_center": [
+    -0.1,
+    -2.35,
+    -1.07
+   ],
+   "aero_size": [
+    0.34,
+    2.6,
+    3.6
+   ],
+   "hull_center": [
+    -0.31065,
+    -2.4486,
+    -2.2033
+   ],
+   "hull_size": [
+    0.7565,
+    2.7212,
+    4.025799999999999
+   ],
+   "delta_center": [
+    0.21064999999999998,
+    0.0985999999999998,
+    1.1333
+   ],
+   "delta_size": [
+    -0.4164999999999999,
+    -0.12119999999999997,
+    -0.4257999999999993
+   ],
+   "inside_hull_frac": 0.4653
+  },
+  {
+   "name": "WingInnerR",
+   "kind": "Wing",
+   "aero_center": [
+    -0.1,
+    2.35,
+    -1.07
+   ],
+   "aero_size": [
+    0.34,
+    2.6,
+    3.6
+   ],
+   "hull_center": [
+    -0.31065,
+    2.4486,
+    -2.2033
+   ],
+   "hull_size": [
+    0.7565,
+    2.7212,
+    4.025799999999999
+   ],
+   "delta_center": [
+    0.21064999999999998,
+    -0.0985999999999998,
+    1.1333
+   ],
+   "delta_size": [
+    -0.4164999999999999,
+    -0.12119999999999997,
+    -0.4257999999999993
+   ],
+   "inside_hull_frac": 0.4653
+  },
+  {
+   "name": "WingOuterL",
+   "kind": "Wing",
+   "aero_center": [
+    -0.18,
+    -4.64,
+    -1.67
+   ],
+   "aero_size": [
+    0.24,
+    1.85,
+    2.7
+   ],
+   "hull_center": [
+    -0.27065,
+    -4.73895,
+    -2.7847
+   ],
+   "hull_size": [
+    0.43210000000000004,
+    1.9520999999999997,
+    2.9480000000000004
+   ],
+   "delta_center": [
+    0.09065000000000001,
+    0.09895000000000032,
+    1.1147
+   ],
+   "delta_size": [
+    -0.19210000000000005,
+    -0.10209999999999964,
+    -0.24800000000000022
+   ],
+   "inside_hull_frac": 0.3987
+  },
+  {
+   "name": "WingOuterR",
+   "kind": "Wing",
+   "aero_center": [
+    -0.18,
+    4.64,
+    -1.67
+   ],
+   "aero_size": [
+    0.24,
+    1.85,
+    2.7
+   ],
+   "hull_center": [
+    -0.27065,
+    4.73895,
+    -2.7847
+   ],
+   "hull_size": [
+    0.43210000000000004,
+    1.9520999999999997,
+    2.9480000000000004
+   ],
+   "delta_center": [
+    0.09065000000000001,
+    -0.09895000000000032,
+    1.1147
+   ],
+   "delta_size": [
+    -0.19210000000000005,
+    -0.10209999999999964,
+    -0.24800000000000022
+   ],
+   "inside_hull_frac": 0.3987
+  },
+  {
+   "name": "StabilatorL",
+   "kind": "Stabilator",
+   "aero_center": [
+    -0.61,
+    -2.03,
+    -6.78
+   ],
+   "aero_size": [
+    0.18,
+    2.25,
+    2.25
+   ],
+   "hull_center": [
+    -0.61845,
+    -2.25435,
+    -6.7934
+   ],
+   "hull_size": [
+    0.5265,
+    2.2531,
+    3.479800000000001
+   ],
+   "delta_center": [
+    0.008450000000000069,
+    0.22435000000000027,
+    0.013399999999999856
+   ],
+   "delta_size": [
+    -0.3465,
+    -0.0030999999999998806,
+    -1.229800000000001
+   ],
+   "inside_hull_frac": 0.235
+  },
+  {
+   "name": "StabilatorR",
+   "kind": "Stabilator",
+   "aero_center": [
+    -0.61,
+    2.03,
+    -6.78
+   ],
+   "aero_size": [
+    0.18,
+    2.25,
+    2.25
+   ],
+   "hull_center": [
+    -0.61845,
+    2.25435,
+    -6.7934
+   ],
+   "hull_size": [
+    0.5265,
+    2.2531,
+    3.479800000000001
+   ],
+   "delta_center": [
+    0.008450000000000069,
+    -0.22435000000000027,
+    0.013399999999999856
+   ],
+   "delta_size": [
+    -0.3465,
+    -0.0030999999999998806,
+    -1.229800000000001
+   ],
+   "inside_hull_frac": 0.235
+  },
+  {
+   "name": "VerticalTailL",
+   "kind": "VerticalTail",
+   "aero_center": [
+    0.75,
+    -1.36,
+    -4.95
+   ],
+   "aero_size": [
+    2.2,
+    0.18,
+    2.6
+   ],
+   "hull_center": [
+    1.1175,
+    -1.2916,
+    -4.77375
+   ],
+   "hull_size": [
+    2.4250000000000003,
+    1.0252,
+    3.5741000000000005
+   ],
+   "delta_center": [
+    -0.36749999999999994,
+    -0.06840000000000002,
+    -0.17625000000000046
+   ],
+   "delta_size": [
+    -0.2250000000000001,
+    -0.8452,
+    -0.9741000000000004
+   ],
+   "inside_hull_frac": 0.2031
+  },
+  {
+   "name": "VerticalTailR",
+   "kind": "VerticalTail",
+   "aero_center": [
+    0.75,
+    1.36,
+    -4.95
+   ],
+   "aero_size": [
+    2.2,
+    0.18,
+    2.6
+   ],
+   "hull_center": [
+    1.1175,
+    1.2916,
+    -4.77375
+   ],
+   "hull_size": [
+    2.4250000000000003,
+    1.0252,
+    3.5741000000000005
+   ],
+   "delta_center": [
+    -0.36749999999999994,
+    0.06840000000000002,
+    -0.17625000000000046
+   ],
+   "delta_size": [
+    -0.2250000000000001,
+    -0.8452,
+    -0.9741000000000004
+   ],
+   "inside_hull_frac": 0.2031
+  }
+ ]
+}

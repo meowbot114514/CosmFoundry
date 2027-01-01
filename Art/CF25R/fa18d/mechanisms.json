@@ -1,0 +1,76 @@
+{
+  "schema": "cosmfoundry.mechanisms",
+  "schema_version": 1,
+  "units": "metres",
+  "asset_glb": "fa18d.glb",
+  "axes": {
+    "up": "+X (part frame)",
+    "span": "+Y",
+    "nose": "+Z"
+  },
+  "part_id": "fa18d",
+  "designation": "MB-X0-AER-FA18D-A-A",
+  "status": "active",
+  "part_type": "AER",
+  "generator": "aircraft",
+  "batch": "P3",
+  "size_m": [
+    4.66,
+    11.43,
+    17.067
+  ],
+  "visual_envelope_m": [
+    4.66,
+    11.43,
+    17.067
+  ],
+  "geometry": {
+    "archetype": "F/A-18D Hornet two-seat carrier-capable multirole fighter",
+    "source_scene": "FA18D_source.blend (motion study, 255 mesh objects, 111 animated rigid groups)",
+    "articulation_json": "fa18d_articulation.json",
+    "articulated_parts": "parts/",
+    "collision_hulls_json": "fa18d_collision_hulls.json",
+    "triangle_reduction": {
+      "source_triangles": 1969174,
+      "catalogue_target": 39000,
+      "catalogue_final": 35765,
+      "articulated_target": 120000,
+      "articulated_final": 119463
+    }
+  },
+  "statistics": {
+    "components": 1,
+    "vertices": 62583,
+    "triangles": 35765,
+    "slots": [
+      "MB.AlLithium2195",
+      "MB.AlAnodized7075",
+      "MB.Gunmetal",
+      "MB.Titanium6Al4V",
+      "MB.Carbon",
+      "MB.HeatTintedInconel",
+      "MB.SapphireGlass",
+      "MB.SafetyRed"
+    ],
+    "articulated_components": 111,
+    "articulated_triangles": 119463,
+    "source_mesh_objects": 255,
+    "source_triangles": 1969174,
+    "min_x": -2.33,
+    "max_x": 2.33,
+    "min_z": -8.5335,
+    "max_z": 8.5335
+  },
+  "part_frame": {
+    "bbox_centre_shift_from_source_art_m": [
+      -2.33,
+      0.0,
+      -0.0017
+    ],
+    "source_art_centre": [
+      -0.0,
+      -0.00172,
+      2.33
+    ]
+  }
+}

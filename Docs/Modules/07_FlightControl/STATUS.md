@@ -1,5 +1,13 @@
 # 07 · Flight & Control — 当前进度
 
+**2027-01-02**　自动转移旧式点火改按发动机积分 Δv 计量并启用末帧羽化，后台转移允许在无 warp 所有权时降回 1×，恒星 SOI 过渡后保持解析轨道；`PadToDustmoon`、`BackgroundTransferAfterSwitch`、`InterplanetaryWindow` 均通过（见[自动转移有限点火修复](../../Verification/AUTO_TRANSFER_FINITE_BURN_FIX_2027-01-02.md)）。D01 上面级核对后换用 Vesta，双发射锁定余量 3,790.82 kg（见[D01 燃料与部件核对](../../Verification/D01_FUEL_AND_PART_AUDIT_2027-01-02.md)）。 [接管回归](../../Verification/INTEGRATION_HANDOFF_2027-01-01.md)
+
+> [阶段核对 · 2027-01-01](../../PROGRESS.md)　地图交互、SAS/RCS、机动和 D01 连续交会已接入。三种起点均有自动对接记录。 [详细依据](../../Verification/D01_CONTINUOUS_2027-01-01.md)
+>
+> **下一步**　在同一构建中验证有画面对接、手动接管和低余量退出。
+
+下方保留各轮开发记录，日期和估算仅适用于对应阶段。
+
 **2026-12-26**　[大气采样](../../Design/AERO_ENVIRONMENT.md)用于上升限流、着陆与落点预测。仪表增加攻角、升阻力和合力矩。沙盒 REENTRY 使用完整大气入口，保留指定高度的控制台探针。
 
 > 更新：2026-12-26

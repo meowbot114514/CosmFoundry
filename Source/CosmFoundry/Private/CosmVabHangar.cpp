@@ -397,6 +397,7 @@ void ACosmVabHangar::BuildHangar()
 		PadMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		PadMesh->SetCollisionProfileName(TEXT("BlockAll"));
 		PadMesh->SetGenerateOverlapEvents(false);
+		PadMesh->ComponentTags.AddUnique(TEXT("CosmLaunchDeck"));
 		PadMesh->SetNotifyRigidBodyCollision(true);
 		LaunchPadMesh = PadMesh;
 	}

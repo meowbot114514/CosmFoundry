@@ -218,8 +218,11 @@ namespace
 		// Ownership is granted by the player controller and is not held while an
 		// automatic transfer runs, which used to leave the transfer waiting for its
 		// own node at 1x: the clock barely advanced and every long leg timed out.
-		// A burn this transfer armed itself is its own job, so it may warp for it.
-		if (bOwnsWarp || (Index != 0 && State.bNodeBurnWaiting))
+		// A burn this transfer armed itself is its own job, so it may warp for it,
+		// and it must be able to drop back to 1x for alignment/burn even after the
+		// player has switched to another vessel (otherwise the background ship is
+		// put straight back on rails by the high-warp rule and can never align).
+		if (bOwnsWarp || Index == 0 || (Index != 0 && State.bNodeBurnWaiting))
 		{
 			Time->SetWarpIndex(Index);
 		}
@@ -3083,13 +3086,14 @@ namespace
 								auto DistanceAt = [&](double SampleSec) -> double
 								{
 									CosmKepler::FOrbitalState ShipAt;
-									FCosmBodyInfo TargetAt;
-									if (!CosmKepler::SolveState(AimElements, AimParentInfo.GM, SampleSec, ShipAt)
+									FCosmBodyInfo TargetAt, ParentAt;
+									if (!Orbit->GetBodyInfoAtTime(AimParent, SampleSec, ParentAt)
+										|| !CosmKepler::SolveState(AimElements, AimParentInfo.GM, SampleSec, ShipAt)
 										|| !Orbit->GetBodyInfoAtTime(State.ActiveTransferPlan.TargetBody, SampleSec, TargetAt))
 									{
 										return -1.0;
 									}
-									return FVector::Dist(ShipAt.PosM, TargetAt.UniPosM);
+									return FVector::Dist(ShipAt.PosM, TargetAt.UniPosM - ParentAt.UniPosM);
 								};
 								double MinDistM = TNumericLimits<double>::Max();
 								constexpr int32 AimSteps = 96;

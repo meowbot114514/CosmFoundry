@@ -2,11 +2,28 @@
 
 #include "CosmVesselTypes.h"
 #include "CosmRecovery.h"
+#include "CosmSurfaceContact.h"
 #include "Components/BoxComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "Engine/World.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+
+namespace
+{
+	void RefreshCompoundMass(UBoxComponent& Core, const FVector& CenterCm)
+	{
+		FBodyInstance* Body = Core.GetBodyInstance();
+		if (!Body || !Body->IsValidBodyInstance()) { return; }
+		// COMNudge on a welded root only shifts the root contribution (1 g).
+		// Set the complete body's mass-space translation AFTER Chaos combines
+		// the welded boxes, preserving its calculated principal axes.
+		Body->UpdateMassProperties();
+		FTransform MassFrame = Body->GetMassSpaceLocal();
+		MassFrame.SetTranslation(CenterCm);
+		Body->SetMassSpaceLocal(MassFrame);
+	}
+}
 
 ACosmChaosVesselBody::ACosmChaosVesselBody()
 {
@@ -161,7 +178,15 @@ void ACosmChaosVesselBody::BuildCompound(
 			FPartShapePiece& Piece = Pieces.AddDefaulted_GetRef();
 			Piece.bConvex = true;
 			Part->Physics.HullPointsLocalM(Piece.PointsM);
-			Piece.VolumeLiters = FMath::Max(Part->Physics.VolumeM3() * 1000.0, 1.0);
+			// A deployed round leg needs the same axial extension as its box
+			// proxy. Its centre has already moved down by half the stroke.
+			const double StretchZ = Part->bLandingLeg
+				? CosmSurfaceContact::LegAxialScale(ExtentM.Z, CosmRecovery::LegStrokeM) : 1.0;
+			if (StretchZ != 1.0)
+			{
+				for (FVector& Point : Piece.PointsM) { Point.Z *= StretchZ; }
+			}
+			Piece.VolumeLiters = FMath::Max(Part->Physics.VolumeM3() * StretchZ * 1000.0, 1.0);
 			Piece.ExtentCm = ExtentCm;
 			TotalVolumeLiters = Piece.VolumeLiters;
 		}
@@ -249,13 +274,10 @@ void ACosmChaosVesselBody::BuildCompound(
 
 	// Core contributes only a gram: the welded part boxes carry the full wet
 	// mass. Align the simulated centre of mass with the analytic wet centre.
-	Core->SetCenterOfMass(FVector::ZeroVector);
-	Core->SetMassOverrideInKg(NAME_None, 0.001f, true);
-	const FTransform CoreTransform = Core->GetComponentTransform();
-	ShapeCenterOfMassLocalCm = CoreTransform.InverseTransformPosition(Core->GetCenterOfMass());
-	Core->SetCenterOfMass(BuiltCenterOfMassLocalCm - ShapeCenterOfMassLocalCm);
+	RefreshCompoundMass(*Core, BuiltCenterOfMassLocalCm);
 	Core->SetPhysicsLinearVelocity(WorldVelCmS);
 	Core->SetPhysicsAngularVelocityInRadians(WorldAngVelRadS);
+	SetPreStepKinematics(WorldVelCmS, WorldAngVelRadS);
 }
 
 void ACosmChaosVesselBody::UpdateMassProperties(double MassKg, const FVector& CenterOfMassLocalM,
@@ -283,10 +305,7 @@ void ACosmChaosVesselBody::UpdateMassProperties(double MassKg, const FVector& Ce
 			? static_cast<float>(FMath::Max(PartMass * ShapeInfo.MassShare / VolumeLiters, 1.0e-4))
 			: 1.0e-4f;
 	}
-	Core->SetCenterOfMass(FVector::ZeroVector);
-	ShapeCenterOfMassLocalCm = Core->GetComponentTransform().InverseTransformPosition(
-		Core->GetCenterOfMass());
-	Core->SetCenterOfMass(BuiltCenterOfMassLocalCm - ShapeCenterOfMassLocalCm);
+	RefreshCompoundMass(*Core, BuiltCenterOfMassLocalCm);
 }
 
 void ACosmChaosVesselBody::SetBodyTransformWorld(const FVector& WorldLocCm, const FQuat& WorldRot)

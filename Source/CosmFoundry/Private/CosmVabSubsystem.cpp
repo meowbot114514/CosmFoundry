@@ -66,6 +66,43 @@ namespace
 {
 	constexpr double VabG0 = 9.80665;
 	constexpr double VabFitDistanceCm = 600.0;
+	constexpr double VabGizmoAxisPickRadiusPx = 8.0;
+	constexpr double VabGizmoRingPickRadiusPx = 6.0;
+	constexpr double VabGizmoCenterDeadZonePx = 9.0;
+	constexpr double VabGizmoStartFraction = 0.22;
+	constexpr double VabSnapPixels = 90.0;
+
+	double VabChildAttachRadiusCm(const UPartDefinition& Child)
+	{
+		const FCosmPartPhysicsSpec& S = Child.Physics;
+		if (S.IsFrustum())
+		{
+			return 25.0 * (S.SizeM.X + S.TopDiameterM);
+		}
+		return FMath::Max(S.SizeM.X, S.SizeM.Y) * 50.0;
+	}
+
+	/** Half-width of a radial child measured tangentially around the parent axis. */
+	double VabChildRadialHalfWidthCm(const UPartDefinition& Child)
+	{
+		const FCosmPartPhysicsSpec& S = Child.Physics;
+		if (S.IsFrustum())
+		{
+			return 25.0 * (S.SizeM.X + S.TopDiameterM);
+		}
+		if (S.AeroShape == ECosmPartShape::Wing)
+		{
+			// Wings orient local Y along the radial direction; only the thin X
+			// thickness occupies angular width around the parent.
+			return FMath::Max(S.SizeM.X * 50.0, 1.5);
+		}
+		return FMath::Max(S.SizeM.X, S.SizeM.Y) * 50.0;
+	}
+
+	double VabPartRadialHalfWidthCm(const FCosmVabPart& Part)
+	{
+		return Part.Part ? VabChildRadialHalfWidthCm(*Part.Part) : 0.0;
+	}
 
 	UStaticMesh* LoadVabShape(ECosmPartShape Shape)
 	{
@@ -1631,6 +1668,8 @@ void UCosmVabSubsystem::SetSelectedIndex(int32 Index)
 	{
 		bFairingDesignerOpen = false;
 		bFairingDrawActive = false;
+		bFairingDrawPlaneValid = false;
+		bFairingNavAbsorb = false;
 		FairingDesignerPartIndex = INDEX_NONE;
 	}
 	UpdateVisualHighlights();
@@ -1703,15 +1742,120 @@ FTransform UCosmVabSubsystem::MakeAttachTransform(
 	return FTransform(Rot, Loc, Child.GetVisualScaleM());
 }
 
+bool UCosmVabSubsystem::RadialDirectionFreeForChild(
+	int32 ParentIndex, const FVector& Direction, const UPartDefinition* Child,
+	int32 IgnoreGroup, int32 IgnorePart, bool bIncludeAxisCopies) const
+{
+	if (!Parts.IsValidIndex(ParentIndex) || !Parts[ParentIndex].Part)
+	{
+		return false;
+	}
+	const FCosmVabPart& Parent = Parts[ParentIndex];
+	const FVector Up = Parent.Transform.TransformVectorNoScale(FVector(0.0, 0.0, 1.0)).GetSafeNormal();
+	FVector Dir = Direction - Up * (Direction | Up);
+	if (!Dir.Normalize())
+	{
+		return false;
+	}
+	const double ParentRadius = GetPartRadiusCm(ParentIndex);
+	const double ChildRadius = Child ? VabChildAttachRadiusCm(*Child) : 0.0;
+	const double ChildHalfWidth = Child ? VabChildRadialHalfWidthCm(*Child) : 0.0;
+	const double NewDist = FMath::Max(ParentRadius + ChildRadius, 1.0);
+	auto CheckDir = [&](const FVector& TestDir) -> bool
+	{
+		for (auto It = RadialChildren.CreateConstKeyIterator(ParentIndex); It; ++It)
+		{
+			const int32 OtherIndex = It.Value();
+			if (OtherIndex == IgnorePart || OtherIndex == ParentIndex
+				|| !Parts.IsValidIndex(OtherIndex) || !Parts[OtherIndex].Part)
+			{
+				continue;
+			}
+			if (IgnoreGroup != INDEX_NONE && Parts[OtherIndex].SymmetryGroup == IgnoreGroup)
+			{
+				continue;
+			}
+			const FVector Offset = GetPartCenterLocal(OtherIndex) - GetPartCenterLocal(ParentIndex);
+			FVector OtherDir = Offset - Up * (Offset | Up);
+			if (!OtherDir.Normalize())
+			{
+				continue;
+			}
+			const double Angle = FMath::Acos(FMath::Clamp(TestDir | OtherDir, -1.0, 1.0));
+			const double OtherDist = FMath::Max(Offset.Size(), 1.0);
+			const double Clearance = FMath::Atan2(ChildHalfWidth, NewDist)
+				+ FMath::Atan2(VabPartRadialHalfWidthCm(Parts[OtherIndex]), OtherDist)
+				+ 0.02;
+			if (Angle < Clearance)
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	if (!CheckDir(Dir))
+	{
+		return false;
+	}
+	if (bIncludeAxisCopies && SymmetryMode == ECosmVabSymmetryMode::Radial && SymmetryCount > 1)
+	{
+		for (int32 Copy = 1; Copy < SymmetryCount; ++Copy)
+		{
+			const double AngleDeg = 360.0 * Copy / SymmetryCount;
+			const FVector Rotated = Dir.RotateAngleAxis(AngleDeg, Up);
+			if (!CheckDir(Rotated))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+FVector UCosmVabSubsystem::ResolveFreeRadialDirection(
+	int32 ParentIndex, const FVector& DesiredDir, const UPartDefinition* Child,
+	int32 IgnoreGroup, int32 IgnorePart, bool bIncludeAxisCopies) const
+{
+	if (!Parts.IsValidIndex(ParentIndex) || !Parts[ParentIndex].Part)
+	{
+		return DesiredDir;
+	}
+	const FCosmVabPart& Parent = Parts[ParentIndex];
+	const FVector Up = Parent.Transform.TransformVectorNoScale(FVector(0.0, 0.0, 1.0)).GetSafeNormal();
+	FVector Dir = DesiredDir - Up * (DesiredDir | Up);
+	if (!Dir.Normalize())
+	{
+		Dir = Parent.Transform.TransformVectorNoScale(FVector(1.0, 0.0, 0.0));
+		Dir -= Up * (Dir | Up);
+		if (!Dir.Normalize())
+		{
+			Dir = FVector::CrossProduct(Up, FVector::ForwardVector).GetSafeNormal();
+		}
+	}
+	if (RadialDirectionFreeForChild(ParentIndex, Dir, Child, IgnoreGroup, IgnorePart, bIncludeAxisCopies))
+	{
+		return Dir;
+	}
+	// Sweep outward in 2 degree steps so a free side direction is found near the
+	// cursor even when parts already occupy part of the ring.
+	for (int32 Step = 1; Step <= 90; ++Step)
+	{
+		const double AngleDeg = 2.0 * Step;
+		for (const double Sign : {1.0, -1.0})
+		{
+			const FVector Rotated = Dir.RotateAngleAxis(Sign * AngleDeg, Up);
+			if (RadialDirectionFreeForChild(ParentIndex, Rotated, Child, IgnoreGroup, IgnorePart, bIncludeAxisCopies))
+			{
+				return Rotated.GetSafeNormal();
+			}
+		}
+	}
+	return Dir;
+}
+
 bool UCosmVabSubsystem::RadialSlotTaken(int32 ParentIndex, const FVector& Direction, int32 Ignore) const
 {
-	for (auto It = RadialChildren.CreateConstKeyIterator(ParentIndex); It; ++It)
-	{
-		if (It.Value() == Ignore || !Parts.IsValidIndex(It.Value())) { continue; }
-		const FVector Offset = GetPartCenterLocal(It.Value()) - GetPartCenterLocal(ParentIndex);
-		if ((Offset.GetSafeNormal() | Direction) > 0.999) { return true; }
-	}
-	return false;
+	return !RadialDirectionFreeForChild(ParentIndex, Direction, nullptr, INDEX_NONE, Ignore, false);
 }
 
 bool UCosmVabSubsystem::IsNodeOccupied(int32 ParentIndex, ECosmVabAttach Side) const
@@ -2387,6 +2531,8 @@ void UCosmVabSubsystem::SaveDragUndo(const TArray<FTransform>& Original)
 bool UCosmVabSubsystem::CancelActiveEdit()
 {
 	if (!bInVab || IsAeroLabOpen()) { return false; }
+	// RMB (CancelPlacement) is also the orbit button while drawing a fairing;
+	// it must stay a pure view action. ESC is routed through PlayMenu::Pause().
 	if (Interaction == ECosmVabInteraction::Idle && PendingPartId.IsNone()) { return false; }
 	if (Interaction == ECosmVabInteraction::CatalogPress || Interaction == ECosmVabInteraction::CatalogDrag)
 	{
@@ -2554,7 +2700,7 @@ void UCosmVabSubsystem::BeginCatalogDrag()
 		return;
 	}
 	const int32 GhostCount = SymmetryMode == ECosmVabSymmetryMode::Radial
-		? FMath::Clamp(SymmetryCount, 1, 8) : 2;
+		? FMath::Clamp(SymmetryCount, 1, MaxAxisCount) : 2;
 	for (int32 Index = 0; Index < GhostCount; ++Index)
 	{
 		UStaticMeshComponent* Ghost = NewObject<UStaticMeshComponent>(
@@ -2840,7 +2986,7 @@ void UCosmVabSubsystem::UpdatePartDrag()
 		PC->GetViewportSize(Width, Height);
 		const double HalfFov = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() * 0.5 : 45.0;
 		const double CmPerPixel = 2.0 * Distance * FMath::Tan(FMath::DegreesToRadians(HalfFov)) / FMath::Max(1, Width);
-		const double RadiusCm = FMath::Clamp(24.0 * CmPerPixel, 12.0, 120.0);
+		const double RadiusCm = FMath::Clamp(32.0 * CmPerPixel, 18.0, 180.0);
 		if (FindGizmoSnap(Adjustment, ParentIndex, Attach, GizmoSubtree, RadiusCm))
 		{
 			ApplyEditTransforms(SelectedIndex, GizmoSubtree, PartDragStartTransforms,
@@ -2972,9 +3118,15 @@ void UCosmVabSubsystem::CommitDropTarget(const FCosmVabDropTarget& Target)
 	PushUndo();
 	if (Target.bAttach && Parts.IsValidIndex(Target.Parent))
 	{
-		AddSymmetricParts(
+		const int32 NewIndex = AddSymmetricParts(
 			DragPart, Target.Parent, Target.Side,
 			Target.RadialDir, Target.Stage);
+		// Select the last placed copy so the floating panel and the status line
+		// describe the part that was actually attached (including axis copies).
+		if (Parts.IsValidIndex(NewIndex))
+		{
+			SelectedIndex = NewIndex;
+		}
 	}
 	else
 	{
@@ -2985,7 +3137,8 @@ void UCosmVabSubsystem::CommitDropTarget(const FCosmVabDropTarget& Target)
 	DestroyGhostPreview();
 	DragPart = nullptr;
 	RefreshCraft();
-	if (Target.bAttach && Parts.IsValidIndex(Target.Parent))
+	if (Target.bAttach && Parts.IsValidIndex(Target.Parent)
+		&& Parts.IsValidIndex(SelectedIndex) && Parts[SelectedIndex].Part)
 	{
 		Notify(FString::Printf(TEXT("Attached %s to %s"),
 			*Parts[SelectedIndex].Part->DisplayName.ToString(),
@@ -3015,63 +3168,69 @@ void UCosmVabSubsystem::CommitCatalogDrop()
 }
 
 int32 UCosmVabSubsystem::FindNearestFreeNodeOnPart(
-	int32 PartIndex, const FVector& ContactWorld,
+	int32 PartIndex, const FVector& ContactWorld, const UPartDefinition& Child,
 	ECosmVabAttach& OutSide, FVector& OutRadialDir,
-	FVector& OutNodeWorld) const
+	FVector& OutNodeWorld, int32 IgnoreGroup) const
 {
 	OutSide = ECosmVabAttach::Root;
 	OutRadialDir = FVector::ZeroVector;
 	OutNodeWorld = FVector::ZeroVector;
-	if (!Parts.IsValidIndex(PartIndex) || !Hangar)
+	if (!Parts.IsValidIndex(PartIndex) || !Parts[PartIndex].Part || !Hangar)
+	{
+		return INDEX_NONE;
+	}
+	USceneComponent* CraftRoot = Hangar->GetCraftRoot();
+	if (!CraftRoot)
 	{
 		return INDEX_NONE;
 	}
 	const FCosmVabPart& Part = Parts[PartIndex];
-	const FTransform RootTransform = Hangar->GetCraftRoot()->GetComponentTransform();
+	const FTransform RootTransform = CraftRoot->GetComponentTransform();
+	const FVector LocalContact = RootTransform.InverseTransformPosition(ContactWorld);
+	const FVector Center = Part.Transform.GetLocation();
+	const FVector Up = Part.Transform.TransformVectorNoScale(FVector(0.0, 0.0, 1.0)).GetSafeNormal();
+	const double ParentRadius = GetPartRadiusCm(PartIndex);
 	double BestDistance = TNumericLimits<double>::Max();
 	ECosmVabAttach BestSide = ECosmVabAttach::Root;
 	FVector BestDir = FVector::ZeroVector;
-	FVector BestNode = FVector::ZeroVector;
+	FVector BestNodeLocal = FVector::ZeroVector;
 
-	auto Consider = [&](ECosmVabAttach Side, const FVector& Dir,
-		const FVector& NodeLocal)
+	auto ConsiderLocal = [&](ECosmVabAttach Side, const FVector& Dir, const FVector& NodeLocal)
 	{
-		const FVector NodeWorld = RootTransform.TransformPosition(NodeLocal);
-		const double Distance = FVector::Dist(NodeWorld, ContactWorld);
+		const double Distance = FVector::Dist(NodeLocal, LocalContact);
 		if (Distance < BestDistance)
 		{
 			BestDistance = Distance;
 			BestSide = Side;
-			BestDir = Dir;
-			BestNode = NodeWorld;
+			BestDir = Dir.GetSafeNormal();
+			BestNodeLocal = NodeLocal;
 		}
 	};
-
+	const FVector AxisX = Part.Transform.TransformVectorNoScale(FVector(1.0, 0.0, 0.0));
 	if (!IsNodeOccupied(PartIndex, ECosmVabAttach::Top))
 	{
-		Consider(ECosmVabAttach::Top,
-			Part.Transform.TransformVectorNoScale(FVector(1.0, 0.0, 0.0)),
-			CosmVabGraph::GetNodeLocal(Part, true));
+		ConsiderLocal(ECosmVabAttach::Top, AxisX, GetPartNodeLocal(PartIndex, true));
 	}
 	if (!IsNodeOccupied(PartIndex, ECosmVabAttach::Bottom))
 	{
-		Consider(ECosmVabAttach::Bottom,
-			Part.Transform.TransformVectorNoScale(FVector(1.0, 0.0, 0.0)),
-			CosmVabGraph::GetNodeLocal(Part, false));
+		ConsiderLocal(ECosmVabAttach::Bottom, AxisX, GetPartNodeLocal(PartIndex, false));
 	}
-	const double Radius = CosmVabGraph::GetPartRadiusCm(Part);
-	for (int32 Side = 0; Side < 4; ++Side)
+
+	// Free-angle side socket: use the actual surface hit direction around the
+	// parent axis instead of snapping to four cardinal points.
+	const FVector Rel = LocalContact - Center;
+	const FVector Radial = Rel - Up * (Rel | Up);
+	const FVector Desired = Radial.SizeSquared() > 1.0 ? Radial.GetSafeNormal() : AxisX;
+	const bool bCheckAxisCopies = IgnoreGroup == INDEX_NONE;
+	const FVector Dir = ResolveFreeRadialDirection(PartIndex, Desired, &Child,
+		IgnoreGroup, INDEX_NONE, bCheckAxisCopies);
+	if (RadialDirectionFreeForChild(PartIndex, Dir, &Child, IgnoreGroup, INDEX_NONE, bCheckAxisCopies))
 	{
-		const double Angle = UE_DOUBLE_PI * 0.5 * Side;
-		const FVector Dir = Part.Transform.TransformVectorNoScale(
-			FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0));
-		if (RadialSlotTaken(PartIndex, Dir)) { continue; }
-		Consider(ECosmVabAttach::Radial, Dir,
-			Part.Transform.GetLocation() + Dir * Radius);
+		ConsiderLocal(ECosmVabAttach::Radial, Dir, Center + Dir * ParentRadius);
 	}
 	OutSide = BestSide;
 	OutRadialDir = BestDir;
-	OutNodeWorld = BestNode;
+	OutNodeWorld = RootTransform.TransformPosition(BestNodeLocal);
 	return BestSide == ECosmVabAttach::Root ? INDEX_NONE : PartIndex;
 }
 
@@ -3104,7 +3263,7 @@ bool UCosmVabSubsystem::ComputeDropTarget(
 		FVector Dir = FVector::ZeroVector;
 		FVector NodeWorld = FVector::ZeroVector;
 		const int32 Parent = FindNearestFreeNodeOnPart(
-			HitIndex, HitWorld, Side, Dir, NodeWorld);
+			HitIndex, HitWorld, *Child, Side, Dir, NodeWorld);
 		if (Parts.IsValidIndex(Parent) && Side != ECosmVabAttach::Root)
 		{
 			OutTarget.bValid = true;
@@ -3126,8 +3285,8 @@ bool UCosmVabSubsystem::ComputeDropTarget(
 	int32 ParentIndex = INDEX_NONE;
 	ECosmVabAttach Side = ECosmVabAttach::Root;
 	FVector RadialDir = FVector::ZeroVector;
-	if (bSnap && FindNearestFreeNode(
-		ScreenPos, ParentIndex, Side, RadialDir, 56.0)
+	if (bSnap && FindNearestFreeNodeForChild(
+		ScreenPos, *Child, ParentIndex, Side, RadialDir, VabSnapPixels)
 		&& Parts.IsValidIndex(ParentIndex))
 	{
 		OutTarget.bValid = true;
@@ -3193,8 +3352,12 @@ bool UCosmVabSubsystem::DropPartAtScreen(
 	PushUndo();
 	if (Target.bAttach && Parts.IsValidIndex(Target.Parent))
 	{
-		AddSymmetricParts(Child, Target.Parent, Target.Side,
+		const int32 NewIndex = AddSymmetricParts(Child, Target.Parent, Target.Side,
 			Target.RadialDir, Target.Stage);
+		if (Parts.IsValidIndex(NewIndex))
+		{
+			SelectedIndex = NewIndex;
+		}
 	}
 	else
 	{
@@ -3246,6 +3409,22 @@ bool UCosmVabSubsystem::FindNearestFreeNode(
 	const FVector2D& ScreenPos, int32& OutParent, ECosmVabAttach& OutSide,
 	FVector& OutRadialDir, double MaxPixels)
 {
+	return FindNearestFreeNodeCore(ScreenPos, nullptr, OutParent, OutSide, OutRadialDir, MaxPixels);
+}
+
+bool UCosmVabSubsystem::FindNearestFreeNodeForChild(
+	const FVector2D& ScreenPos, const UPartDefinition& Child,
+	int32& OutParent, ECosmVabAttach& OutSide, FVector& OutRadialDir,
+	double MaxPixels)
+{
+	return FindNearestFreeNodeCore(ScreenPos, &Child, OutParent, OutSide, OutRadialDir, MaxPixels);
+}
+
+bool UCosmVabSubsystem::FindNearestFreeNodeCore(
+	const FVector2D& ScreenPos, const UPartDefinition* Child,
+	int32& OutParent, ECosmVabAttach& OutSide, FVector& OutRadialDir,
+	double MaxPixels)
+{
 	OutParent = INDEX_NONE;
 	OutSide = ECosmVabAttach::Root;
 	OutRadialDir = FVector::ZeroVector;
@@ -3268,87 +3447,107 @@ bool UCosmVabSubsystem::FindNearestFreeNode(
 	}
 	const FIntRect ViewRect = Projection.GetConstrainedViewRect();
 	const FMatrix ViewProjection = Projection.ComputeViewProjectionMatrix();
-	constexpr double CellPixels = 128.0;
-	auto ScreenCell = [](const FVector2D& Screen)
+	FVector RayOrigin, RayDir;
+	if (!GetMouseRay(ScreenPos, RayOrigin, RayDir))
 	{
-		return FIntPoint(FMath::FloorToInt(Screen.X / CellPixels), FMath::FloorToInt(Screen.Y / CellPixels));
-	};
-	auto NodeDirection = [](const FCosmVabPart& Part, int32 Node)
-	{
-		const double Angle = UE_DOUBLE_PI * 0.5 * FMath::Max(Node - 2, 0);
-		return Part.Transform.TransformVectorNoScale(FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0));
-	};
-
-	if (!bProjectedNodesValid || ProjectedView != ViewProjection || ProjectedViewRect != ViewRect
-		|| !ProjectedRoot.Equals(RootTransform, 0.0))
-	{
-		ProjectedNodes.Reset();
-		for (int32 Index = 0; Index < Parts.Num(); ++Index)
-		{
-			const FCosmVabPart& Part = Parts[Index];
-			if (!Part.Part)
-			{
-				continue;
-			}
-			for (int32 Node = 0; Node < 6; ++Node)
-			{
-				if ((Node == 0 && TopOccupied[Index]) || (Node == 1 && BottomOccupied[Index]))
-				{
-					continue;
-				}
-				if (Node >= 2 && RadialSlotTaken(Index, NodeDirection(Part, Node))) { continue; }
-				const FVector Local = Node < 2 ? CosmVabGraph::GetNodeLocal(Part, Node == 0)
-					: Part.Transform.GetLocation() + NodeDirection(Part, Node) * CosmVabGraph::GetPartRadiusCm(Part);
-				const FVector World = RootTransform.TransformPosition(Local);
-				FVector2D Screen;
-				if (FSceneView::ProjectWorldToScreen(World, ViewRect, ViewProjection, Screen))
-				{
-					Screen -= FVector2D(ViewRect.Min);
-					if (PC->PostProcessWorldToScreen(World, Screen, true))
-					{
-						ProjectedNodes.FindOrAdd(ScreenCell(Screen)).Add({Screen, Index, Node});
-					}
-				}
-			}
-		}
-		ProjectedView = ViewProjection;
-		ProjectedViewRect = ViewRect;
-		ProjectedRoot = RootTransform;
-		bProjectedNodesValid = true;
+		return false;
 	}
+	const FVector LocalRayOrigin = RootTransform.InverseTransformPosition(RayOrigin);
+	const FVector LocalRayDir = RootTransform.InverseTransformVectorNoScale(RayDir).GetSafeNormal();
 
-	const FIntPoint Min = ScreenCell(ScreenPos - FVector2D(MaxPixels, MaxPixels));
-	const FIntPoint Max = ScreenCell(ScreenPos + FVector2D(MaxPixels, MaxPixels));
 	double BestDistanceSquared = FMath::Square(MaxPixels);
-	const FProjectedNode* Best = nullptr;
-	for (int32 X = Min.X; X <= Max.X; ++X)
-	for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+	int32 BestParent = INDEX_NONE;
+	ECosmVabAttach BestSide = ECosmVabAttach::Root;
+	FVector BestDir = FVector::ZeroVector;
+	auto Consider = [&](const FVector& LocalNode, int32 ParentIndex,
+		ECosmVabAttach Side, const FVector& Dir)
 	{
-		const TArray<FProjectedNode>* Bucket = ProjectedNodes.Find(FIntPoint(X, Y));
-		if (!Bucket)
+		const FVector World = RootTransform.TransformPosition(LocalNode);
+		FVector2D Screen;
+		if (!FSceneView::ProjectWorldToScreen(World, ViewRect, ViewProjection, Screen))
+		{
+			return;
+		}
+		Screen -= FVector2D(ViewRect.Min);
+		if (!PC->PostProcessWorldToScreen(World, Screen, true))
+		{
+			return;
+		}
+		const double DistanceSquared = FVector2D::DistSquared(ScreenPos, Screen);
+		if (DistanceSquared < BestDistanceSquared)
+		{
+			BestDistanceSquared = DistanceSquared;
+			BestParent = ParentIndex;
+			BestSide = Side;
+			BestDir = Dir;
+		}
+	};
+
+	for (int32 Index = 0; Index < Parts.Num(); ++Index)
+	{
+		const FCosmVabPart& Part = Parts[Index];
+		if (!Part.Part)
 		{
 			continue;
 		}
-		for (const FProjectedNode& Node : *Bucket)
+		if (!IsNodeOccupied(Index, ECosmVabAttach::Top))
 		{
-			const double Distance = FVector2D::DistSquared(ScreenPos, Node.Screen);
-			const bool bEarlier = Best && (Node.PartIndex < Best->PartIndex
-				|| (Node.PartIndex == Best->PartIndex && Node.NodeIndex < Best->NodeIndex));
-			if (Distance < BestDistanceSquared || (Distance == BestDistanceSquared && bEarlier))
+			Consider(CosmVabGraph::GetNodeLocal(Part, true), Index, ECosmVabAttach::Top, FVector::ZeroVector);
+		}
+		if (!IsNodeOccupied(Index, ECosmVabAttach::Bottom))
+		{
+			Consider(CosmVabGraph::GetNodeLocal(Part, false), Index, ECosmVabAttach::Bottom, FVector::ZeroVector);
+		}
+		// Free-angle ring: intersect the cursor ray with the plane through the
+		// part centre perpendicular to its stack axis; the radial direction gives
+		// a continuous side socket around the whole circumference.
+		const FVector Center = Part.Transform.GetLocation();
+		const FVector Up = Part.Transform.TransformVectorNoScale(FVector(0.0, 0.0, 1.0)).GetSafeNormal();
+		FVector Desired = Part.Transform.TransformVectorNoScale(FVector(1.0, 0.0, 0.0));
+		bool bHaveDesired = false;
+		const double Denom = LocalRayDir | Up;
+		if (FMath::Abs(Denom) > 0.2)
+		{
+			const double T = ((Center - LocalRayOrigin) | Up) / Denom;
+			if (T > 0.0)
 			{
-				BestDistanceSquared = Distance;
-				Best = &Node;
+				const FVector Hit = LocalRayOrigin + LocalRayDir * T;
+				const FVector Radial = (Hit - Center) - Up * ((Hit - Center) | Up);
+				if (Radial.SizeSquared() > 1.0)
+				{
+					Desired = Radial.GetSafeNormal();
+					bHaveDesired = true;
+				}
 			}
 		}
+		if (!bHaveDesired)
+		{
+			// Looking almost along the ring plane: the ray/plane intersection is
+			// unstable, so aim radially toward the point on the cursor ray
+			// closest to the part centre (camera-facing side socket).
+			const double AlongRay = (Center - LocalRayOrigin) | LocalRayDir;
+			const FVector Closest = LocalRayOrigin + LocalRayDir * AlongRay;
+			const FVector Radial = (Closest - Center) - Up * ((Closest - Center) | Up);
+			if (Radial.SizeSquared() > 1.0)
+			{
+				Desired = Radial.GetSafeNormal();
+			}
+		}
+		const FVector Dir = ResolveFreeRadialDirection(Index, Desired, Child,
+			INDEX_NONE, INDEX_NONE, true);
+		if (RadialDirectionFreeForChild(Index, Dir, Child, INDEX_NONE, INDEX_NONE, true))
+		{
+			Consider(Center + Dir * GetPartRadiusCm(Index), Index, ECosmVabAttach::Radial, Dir);
+		}
 	}
-	if (Best)
+	if (BestParent == INDEX_NONE)
 	{
-		OutParent = Best->PartIndex;
-		OutSide = Best->NodeIndex == 0 ? ECosmVabAttach::Top
-			: (Best->NodeIndex == 1 ? ECosmVabAttach::Bottom : ECosmVabAttach::Radial);
-		OutRadialDir = NodeDirection(Parts[OutParent], Best->NodeIndex);
+		return false;
 	}
-	return OutParent != INDEX_NONE;
+	OutParent = BestParent;
+	OutSide = BestSide;
+	OutRadialDir = BestDir;
+	return true;
 }
 
 bool UCosmVabSubsystem::PlacePartFree(
@@ -3401,7 +3600,7 @@ TArray<FTransform> UCosmVabSubsystem::MakeSymmetryTransforms(
 
 	if (SymmetryMode == ECosmVabSymmetryMode::Radial)
 	{
-		const int32 Count = FMath::Clamp(SymmetryCount, 1, 8);
+		const int32 Count = FMath::Clamp(SymmetryCount, 1, MaxAxisCount);
 		const bool bOnAxis =
 			FVector(Base.GetLocation().X - ParentTransform.GetLocation().X,
 				Base.GetLocation().Y - ParentTransform.GetLocation().Y, 0.0)
@@ -3521,11 +3720,41 @@ int32 UCosmVabSubsystem::AddSymmetricParts(
 void UCosmVabSubsystem::SetSymmetryMode(ECosmVabSymmetryMode Mode)
 {
 	SymmetryMode = Mode;
+	if (Mode == ECosmVabSymmetryMode::Radial && SymmetryCount > 1)
+	{
+		LastAxisCount = SymmetryCount;
+	}
 	const TCHAR* Label = Mode == ECosmVabSymmetryMode::MirrorX
 		? TEXT("MIRROR X")
 		: (Mode == ECosmVabSymmetryMode::MirrorY
 			? TEXT("MIRROR Y") : TEXT("RADIAL"));
 	Notify(FString::Printf(TEXT("Symmetry: %s x%d"), Label, SymmetryCount));
+}
+
+void UCosmVabSubsystem::SetAxisEditEnabled(bool bEnabled)
+{
+	if (bEnabled)
+	{
+		SymmetryMode = ECosmVabSymmetryMode::Radial;
+		SymmetryCount = FMath::Clamp(FMath::Max(LastAxisCount, 2), 2, MaxAxisCount);
+		LastAxisCount = SymmetryCount;
+		Notify(FString::Printf(TEXT("Axis edit ON: placing x%d symmetric parts around the stack axis"), SymmetryCount));
+		return;
+	}
+	if (SymmetryMode == ECosmVabSymmetryMode::Radial && SymmetryCount > 1)
+	{
+		LastAxisCount = SymmetryCount;
+	}
+	SymmetryCount = 1;
+	Notify(TEXT("Axis edit OFF: single-part placement"));
+}
+
+void UCosmVabSubsystem::SetAxisCount(int32 Count)
+{
+	SymmetryMode = ECosmVabSymmetryMode::Radial;
+	SymmetryCount = FMath::Clamp(Count, 2, MaxAxisCount);
+	LastAxisCount = SymmetryCount;
+	Notify(FString::Printf(TEXT("Axis edit: x%d symmetric parts around the stack axis"), SymmetryCount));
 }
 
 void UCosmVabSubsystem::FitSelectedToNearest()
@@ -3810,6 +4039,8 @@ void UCosmVabSubsystem::OpenFairingDesigner(int32 PartIndex)
 		bFairingDrawActive = false;
 		bPrevDrawLmb = false;
 		bPrevDrawRmb = false;
+		bFairingDrawPlaneValid = false;
+		bFairingNavAbsorb = false;
 	}
 }
 
@@ -3819,6 +4050,8 @@ void UCosmVabSubsystem::CloseFairingDesigner()
 	bFairingDrawActive = false;
 	bPrevDrawLmb = false;
 	bPrevDrawRmb = false;
+	bFairingDrawPlaneValid = false;
+	bFairingNavAbsorb = false;
 	FairingDesignerPartIndex = INDEX_NONE;
 }
 
@@ -4363,12 +4596,66 @@ bool UCosmVabSubsystem::BeginFairingDrawing()
 	Config.ProfileCursor = Config.Profile.Num() - 1;
 	CosmFairing::NormalizeProfile(Config, BaseH, BaseR);
 	Config.ProfileCursor = Config.Profile.Num() - 1;
+	// Freeze the construction plane once, at the view the user starts from.
+	// Camera orbit/pan/zoom afterwards changes only the view, never the shell.
+	const FTransform RootT = (Hangar && Hangar->GetCraftRoot())
+		? Hangar->GetCraftRoot()->GetComponentTransform() : FTransform::Identity;
+	const FTransform PartT = Parts[RingIdx].Transform;
+	const FQuat PartWorldRot = RootT.GetRotation() * PartT.GetRotation();
+	FairingDrawBottomWorld = RootT.TransformPosition(
+		PartT.GetLocation() + PartT.GetRotation().RotateVector(FVector(0.0, 0.0, -BaseH * 50.0)));
+	FairingDrawAxisWorld = PartWorldRot.RotateVector(FVector(0.0, 0.0, 1.0)).GetSafeNormal();
+	FVector PlaneNormal = PartWorldRot.RotateVector(FVector(0.0, 1.0, 0.0));
+	if (PC && PC->PlayerCameraManager)
+	{
+		PlaneNormal = PC->PlayerCameraManager->GetCameraLocation() - FairingDrawBottomWorld;
+		PlaneNormal -= FairingDrawAxisWorld * (PlaneNormal | FairingDrawAxisWorld);
+	}
+	if (!PlaneNormal.Normalize())
+	{
+		PlaneNormal = PartWorldRot.RotateVector(FVector(0.0, 1.0, 0.0));
+		PlaneNormal -= FairingDrawAxisWorld * (PlaneNormal | FairingDrawAxisWorld);
+		if (!PlaneNormal.Normalize())
+		{
+			PlaneNormal = FVector::CrossProduct(FairingDrawAxisWorld, FVector::ForwardVector).GetSafeNormal();
+		}
+	}
+	FairingDrawPlaneNormalWorld = PlaneNormal;
+	bFairingDrawPlaneValid = true;
+	bFairingNavAbsorb = false;
 	bFairingDrawActive = true;
 	bPrevDrawLmb = true; // ignore the mouse-up edge that started the button
 	bPrevDrawRmb = true;
 	LastDrawCursor = FVector2D(-1.0e6, -1.0e6);
 	RefreshCraft();
-	Notify(TEXT("Drawing fairing in 3D: move mouse (up = height, sideways = radius), click = confirm ring, right-click/ESC = finish"));
+	Notify(TEXT("Drawing fairing: move pointer = height/radius, LMB = confirm ring, ESC/STOP = finish. Camera stays free (RMB orbit / MMB pan) and never edits the shell."));
+	return true;
+}
+
+bool UCosmVabSubsystem::ComputeFairingDrawPoint(
+	const FVector& RayOrigin, const FVector& RayDir,
+	double& OutHeightM, double& OutRadiusM) const
+{
+	if (!bFairingDrawPlaneValid)
+	{
+		return false;
+	}
+	const double Denom = FVector::DotProduct(RayDir, FairingDrawPlaneNormalWorld);
+	if (FMath::Abs(Denom) < 1.0e-5)
+	{
+		return false;
+	}
+	const double T = FVector::DotProduct(
+		FairingDrawBottomWorld - RayOrigin, FairingDrawPlaneNormalWorld) / Denom;
+	if (!FMath::IsFinite(T) || T <= 0.0)
+	{
+		return false;
+	}
+	const FVector Hit = RayOrigin + RayDir * T;
+	const FVector Rel = Hit - FairingDrawBottomWorld;
+	const double AlongAxis = FVector::DotProduct(Rel, FairingDrawAxisWorld);
+	OutHeightM = AlongAxis * 0.01;
+	OutRadiusM = (Rel - FairingDrawAxisWorld * AlongAxis).Size() * 0.01;
 	return true;
 }
 
@@ -4381,6 +4668,8 @@ void UCosmVabSubsystem::EndFairingDrawing()
 	bFairingDrawActive = false;
 	bPrevDrawLmb = false;
 	bPrevDrawRmb = false;
+	bFairingDrawPlaneValid = false;
+	bFairingNavAbsorb = false;
 	Notify(TEXT("Fairing drawing finished"));
 }
 
@@ -4454,13 +4743,14 @@ FString UCosmVabSubsystem::GetFairingDrawingHint() const
 {
 	if (!bFairingDrawActive)
 	{
-		return TEXT("Click START DRAWING FAIRING, then move the mouse in the 3D bay: vertical = ring height, horizontal = ring radius. Move onto the vertical axis to close the shell.");
+		return TEXT("START DRAWING FAIRING then move the pointer in 3D: vertical = ring height, sideways = radius, axis = close. The construction plane is frozen at start; RMB orbit / MMB pan / wheel zoom keep the camera free and never edit the shell.");
 	}
-	return TEXT("DRAWING: move mouse (up = height, sideways = radius, axis = close) | left click = confirm ring / finish when closed | right click or ESC = finish");
+	return TEXT("DRAWING: pointer = height/radius (axis = close) | LMB confirm ring / finish when closed | RMB orbit + MMB pan free (never edits) | ESC or STOP finishes");
 }
 
 void UCosmVabSubsystem::UpdateFairingDrawing(float DeltaTime)
 {
+	(void)DeltaTime;
 	if (!bFairingDrawActive)
 	{
 		return;
@@ -4479,24 +4769,7 @@ void UCosmVabSubsystem::UpdateFairingDrawing(float DeltaTime)
 	}
 	const double BaseH = Parts[RingIdx].Part->Physics.SizeM.Z;
 	const double BaseR = Parts[RingIdx].Part->Physics.SizeM.X * 0.5;
-	int32 WorkIdx = Config.Profile.Num() - 1;
-	const FTransform PartT = Parts[RingIdx].Transform;
-	const FTransform RootT = Hangar->GetCraftRoot()->GetComponentTransform();
-	const FVector BottomLocalCm = PartT.GetLocation()
-		+ PartT.GetRotation().RotateVector(FVector(0.0, 0.0, -BaseH * 50.0));
-	const FVector BottomWorld = RootT.TransformPosition(BottomLocalCm);
-	const FQuat PartWorldRot = RootT.GetRotation() * PartT.GetRotation();
-	const FVector AxisWorld = PartWorldRot.RotateVector(FVector(0.0, 0.0, 1.0)).GetSafeNormal();
-	const double TopH = FMath::Max(Config.Profile.Last().HeightM, BaseH + 0.4);
-	if (VabPawn)
-	{
-		const FVector FocusWorld = BottomWorld + AxisWorld * (TopH * 50.0);
-		const float FrameRadiusCm = FMath::Max(1200.0f,
-			static_cast<float>(FMath::Max(TopH * 0.7, BaseR * 2.2)) * 100.0f);
-		VabPawn->FocusOn(FocusWorld, FrameRadiusCm);
-		// Slow auto orbit keeps the growing shell visible against the model.
-		VabPawn->Orbit(DeltaTime * 10.0f, 0.0f);
-	}
+	const int32 WorkIdx = Config.Profile.Num() - 1;
 	FVector2D Cursor;
 	const bool bCursorValid = GetViewportCursorPosition(Cursor)
 		&& IsScreenInBuildArea(Cursor) && !bPointerOverFloatingPanel;
@@ -4506,58 +4779,64 @@ void UCosmVabSubsystem::UpdateFairingDrawing(float DeltaTime)
 	const bool bRmbDown = PC->IsInputKeyDown(EKeys::RightMouseButton)
 		|| (FSlateApplication::IsInitialized()
 			&& FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::RightMouseButton));
-	// Only reshape when the mouse actually moved: the auto-following camera
-	// must not deform a shell while the cursor is stationary.
+	const bool bMmbDown = PC->IsInputKeyDown(EKeys::MiddleMouseButton)
+		|| (FSlateApplication::IsInitialized()
+			&& FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::MiddleMouseButton));
+	const bool bCameraNav = bRmbDown || bMmbDown
+		|| (VabPawn && (VabPawn->IsCameraOrbiting() || VabPawn->IsCameraPanning()));
+	if (bCameraNav)
+	{
+		// Orbiting or panning is view-only: absorb the cursor delta so releasing
+		// the mouse cannot deform the shell or confirm a ring.
+		if (bCursorValid) { LastDrawCursor = Cursor; }
+		bPrevDrawLmb = bLmbDown;
+		bPrevDrawRmb = bRmbDown;
+		bFairingNavAbsorb = true;
+		return;
+	}
+	if (bFairingNavAbsorb)
+	{
+		// One frame after orbit/pan ends can still carry residual cursor motion;
+		// absorb it as well so moving the view never edits the shell.
+		if (bCursorValid) { LastDrawCursor = Cursor; }
+		bPrevDrawLmb = bLmbDown;
+		bPrevDrawRmb = bRmbDown;
+		bFairingNavAbsorb = false;
+		return;
+	}
+	// Only reshape when the pointer actually moved. The plane and origin were
+	// frozen at BeginFairingDrawing, so camera changes cannot move the shell.
 	if (bCursorValid && FVector2D::DistSquared(Cursor, LastDrawCursor) > 0.25)
 	{
 		LastDrawCursor = Cursor;
 		FVector RayOrigin, RayDir;
-		if (GetMouseRay(Cursor, RayOrigin, RayDir))
+		double H = 0.0, R = 0.0;
+		if (GetMouseRay(Cursor, RayOrigin, RayDir)
+			&& ComputeFairingDrawPoint(RayOrigin, RayDir, H, R))
 		{
-			const FVector CamLoc = PC->PlayerCameraManager
-				? PC->PlayerCameraManager->GetCameraLocation() : RayOrigin;
-			FVector PlaneNormal = CamLoc - BottomWorld;
-			PlaneNormal -= AxisWorld * FVector::DotProduct(PlaneNormal, AxisWorld);
-			if (PlaneNormal.Normalize())
+			const double PrevH = Config.Profile.Num() >= 2
+				? Config.Profile[Config.Profile.Num() - 2].HeightM : BaseH;
+			const double NewH = FMath::Clamp(H, PrevH + 0.04, 60.0);
+			R = FMath::Clamp(R, 0.0, BaseR * 4.0);
+			const bool bNearAxis = R <= FMath::Max(0.04 * BaseR, 0.03);
+			const double NewR = bNearAxis ? 0.0 : R;
+			FCosmFairingProfileRing& Work = Config.Profile.Last();
+			if (FMath::Abs(Work.HeightM - NewH) > 0.004
+				|| FMath::Abs(Work.RadiusM - NewR) > 0.004
+				|| Config.bProfileClosed != bNearAxis
+				|| Config.ProfileCursor != WorkIdx)
 			{
-				const double Denom = FVector::DotProduct(RayDir, PlaneNormal);
-				if (FMath::Abs(Denom) > 1.0e-5)
-				{
-					const double T = FVector::DotProduct(BottomWorld - RayOrigin, PlaneNormal) / Denom;
-					if (T > 0.0)
-					{
-						const FVector Hit = RayOrigin + RayDir * T;
-						const FVector Rel = Hit - BottomWorld;
-						const double H = FVector::DotProduct(Rel, AxisWorld) * 0.01;
-						const FVector Radial = Rel - AxisWorld * FVector::DotProduct(Rel, AxisWorld);
-						double R = Radial.Size() * 0.01;
-						const double PrevH = Config.Profile.Num() >= 2
-							? Config.Profile[Config.Profile.Num() - 2].HeightM : BaseH;
-						const double NewH = FMath::Clamp(H, PrevH + 0.04, 60.0);
-						R = FMath::Clamp(R, 0.0, BaseR * 4.0);
-						const bool bNearAxis = R <= FMath::Max(0.04 * BaseR, 0.03);
-						const double NewR = bNearAxis ? 0.0 : R;
-						FCosmFairingProfileRing& Work = Config.Profile.Last();
-						if (FMath::Abs(Work.HeightM - NewH) > 0.004
-							|| FMath::Abs(Work.RadiusM - NewR) > 0.004
-							|| Config.bProfileClosed != bNearAxis
-							|| Config.ProfileCursor != WorkIdx)
-						{
-							Work.HeightM = NewH;
-							Work.RadiusM = NewR;
-							Config.bProfileClosed = bNearAxis;
-							Config.ProfileCursor = WorkIdx;
-							CosmFairing::NormalizeProfile(Config, BaseH, BaseR);
-							Config.ProfileCursor = Config.Profile.Num() - 1;
-							RefreshCraft();
-						}
-					}
-				}
+				Work.HeightM = NewH;
+				Work.RadiusM = NewR;
+				Config.bProfileClosed = bNearAxis;
+				Config.ProfileCursor = WorkIdx;
+				CosmFairing::NormalizeProfile(Config, BaseH, BaseR);
+				Config.ProfileCursor = Config.Profile.Num() - 1;
+				RefreshCraft();
 			}
 		}
 	}
 	const bool bLmbEdge = bLmbDown && !bPrevDrawLmb;
-	const bool bRmbEdge = bRmbDown && !bPrevDrawRmb;
 	bPrevDrawLmb = bLmbDown;
 	bPrevDrawRmb = bRmbDown;
 	if (bCursorValid && bLmbEdge && !bPointerOverFloatingPanel)
@@ -4570,10 +4849,6 @@ void UCosmVabSubsystem::UpdateFairingDrawing(float DeltaTime)
 		{
 			ConfirmFairingDrawingRing();
 		}
-	}
-	if (bRmbEdge || PC->WasInputKeyJustPressed(EKeys::Escape))
-	{
-		EndFairingDrawing();
 	}
 }
 
@@ -5140,6 +5415,20 @@ void UCosmVabSubsystem::UpdateNodeMarkers()
 			Markers.Add(FTransform(FRotator::ZeroRotator,
 				GetPartNodeLocal(Index, false), FVector(0.14)));
 		}
+		// A visible ring of side-attachment markers: lateral snapping is free
+		// angle, not restricted to four cardinal points.
+		const FVector Center = GetPartCenterLocal(Index);
+		const double Radius = GetPartRadiusCm(Index);
+		const FQuat Rot = Parts[Index].Transform.GetRotation();
+		constexpr int32 RingMarkers = 8;
+		for (int32 Step = 0; Step < RingMarkers; ++Step)
+		{
+			const double Angle = 2.0 * UE_DOUBLE_PI * Step / RingMarkers;
+			const FVector Dir = Rot.RotateVector(FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0));
+			if (RadialSlotTaken(Index, Dir)) { continue; }
+			Markers.Add(FTransform(FRotator::ZeroRotator,
+				Center + Dir * Radius, FVector(0.075)));
+		}
 	};
 	if (Parts.IsValidIndex(SelectedIndex))
 	{
@@ -5658,6 +5947,8 @@ bool UCosmVabSubsystem::EncodeCraft(FString& Json) const
 	Root->SetStringField(TEXT("game_version"), TEXT("0.1.0"));
 	Root->SetStringField(TEXT("name"), CraftName);
 	Root->SetNumberField(TEXT("sym_mode"), static_cast<int32>(SymmetryMode));
+	Root->SetNumberField(TEXT("sym_count"), SymmetryCount);
+	Root->SetNumberField(TEXT("axis_count"), LastAxisCount);
 
 	TArray<TSharedPtr<FJsonValue>> PartArray;
 	for (const FCosmVabPart& P : Parts)
@@ -5995,6 +6286,15 @@ bool UCosmVabSubsystem::DecodeCraft(const FString& Json, const FString& Path, bo
 			: (Mode == 2 ? ECosmVabSymmetryMode::MirrorY
 				: ECosmVabSymmetryMode::Radial);
 	}
+	if (Root->HasField(TEXT("axis_count")))
+	{
+		LastAxisCount = FMath::Clamp(static_cast<int32>(
+			Root->GetNumberField(TEXT("axis_count"))), 2, MaxAxisCount);
+	}
+	SymmetryCount = Root->HasField(TEXT("sym_count"))
+		? FMath::Clamp(static_cast<int32>(
+			Root->GetNumberField(TEXT("sym_count"))), 1, MaxAxisCount)
+		: 1;
 	if (bUseSavedName)
 	{
 		FString Name;
@@ -6161,7 +6461,9 @@ void UCosmVabSubsystem::FinishLaunch()
 	FVector PadForward;
 	Hangar->GetLaunchPadWorld(PadLoc, PadUp, PadForward);
 
-	FVector RelPosM = Origin->ToUniverseM(PadLoc) - Info.UniPosM;
+	// The legacy stock check uses the visible hangar, even while VAB freezes rotation.
+	const FVector HangarRelM = Origin->ToUniverseM(PadLoc) - Info.UniPosM;
+	FVector RelPosM = HangarRelM;
 	FCosmBodyInfo PadInfo;
 	FVector PadRelM;
 	FVector PadBodyUp;
@@ -6193,7 +6495,7 @@ void UCosmVabSubsystem::FinishLaunch()
 		ACosmPlanetActor* Planet = nullptr;
 		FString ReserveError;
 		// Colony coordinates are body-fixed. Retain the legacy lookup for pre-industrial saves.
-		FVector DistrictDir = RelPosM;
+		FVector DistrictDir = HangarRelM;
 		if (bProgram && Career->IsIndustrial())
 		{
 			if (const auto* Site = LaunchColony ? LaunchColony->FindPlanet(HomeBodyHandle) : nullptr)
@@ -6478,7 +6780,7 @@ double UCosmVabSubsystem::GetPartRadiusCm(int32 Index) const
 double UCosmVabSubsystem::GetGizmoAxisLengthCm() const
 {
 	const double Radius = GetPartRadiusCm(SelectedIndex);
-	return FMath::Clamp(Radius * 2.5, 140.0, 700.0);
+	return FMath::Clamp(Radius * 1.6, 90.0, 360.0);
 }
 
 bool UCosmVabSubsystem::FindGizmoSnap(
@@ -6498,6 +6800,8 @@ bool UCosmVabSubsystem::FindGizmoSnap(
 	const FVector SelectedBottom = GetPartNodeLocal(SelectedIndex, false);
 	const FVector SelectedCenter = GetPartCenterLocal(SelectedIndex);
 	const double SelectedRadius = GetPartRadiusCm(SelectedIndex);
+	const UPartDefinition* SelectedDef = Parts[SelectedIndex].Part;
+	const int32 SelectedGroup = Parts[SelectedIndex].SymmetryGroup;
 	double BestDist = SnapDistanceCm;
 	TBitArray<> Excluded(false, Parts.Num());
 	for (const int32 Index : Subtree)
@@ -6508,23 +6812,12 @@ bool UCosmVabSubsystem::FindGizmoSnap(
 		}
 	}
 
-	TArray<int32> Candidates;
-	const FInt64Vector CenterCell = SnapGrid.CellOf(SelectedCenter);
-	for (int32 X = -1; X <= 1; ++X)
-	for (int32 Y = -1; Y <= 1; ++Y)
-	for (int32 Z = -1; Z <= 1; ++Z)
+	// Scan all fixed parts directly. The old grid-cell window could miss a valid
+	// socket while the selected branch moved across cell boundaries; VAB craft
+	// sizes are small enough that a direct scan is cheap and always current.
+	for (int32 Index = 0; Index < Parts.Num(); ++Index)
 	{
-		if (const TArray<int32>* Bucket = SnapGrid.Cells.Find(CenterCell + FInt64Vector(X, Y, Z)))
-		{
-			Candidates.Append(*Bucket);
-		}
-	}
-	// Keep index order as the tie-break for equidistant attachment nodes.
-	Candidates.Sort();
-	for (const int32 Index : Candidates)
-	{
-		if (Excluded[Index]
-			|| !Parts[Index].Part)
+		if (Excluded[Index] || Index == SelectedIndex || !Parts[Index].Part)
 		{
 			continue;
 		}
@@ -6566,50 +6859,48 @@ bool UCosmVabSubsystem::FindGizmoSnap(
 			OutParent = Index;
 			OutAttach = ECosmVabAttach::Bottom;
 		}
-		// Radial snap: the selected part centre onto one of four side nodes.
-		for (int32 Side = 0; Side < 4; ++Side)
+		// Free-angle radial snap: align the selected part on the parent's side
+		// at whatever angle it currently approaches from around the stack axis.
+		if (!SelectedDef)
 		{
-			const double Angle = UE_DOUBLE_PI * 0.5 * Side;
-			const FVector Dir = Parts[Index].Transform.GetRotation().RotateVector(
-				FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0));
-			const FVector Node = OtherCenter
-				+ Dir * (OtherRadius + SelectedRadius);
-			Dist = FVector::Dist(SelectedCenter, Node);
-			if (Dist < BestDist && Allowed(Node - SelectedCenter) && !RadialSlotTaken(Index, Dir, SelectedIndex))
-			{
-				BestDist = Dist;
-				OutAdjustment = Node - SelectedCenter;
-				OutParent = Index;
-				OutAttach = ECosmVabAttach::Radial;
-			}
+			continue;
+		}
+		const FVector Up = Parts[Index].Transform.TransformVectorNoScale(FVector(0.0, 0.0, 1.0)).GetSafeNormal();
+		FVector Rel = SelectedCenter - OtherCenter;
+		FVector Desired = Rel - Up * (Rel | Up);
+		if (Desired.SizeSquared() < 1.0)
+		{
+			Desired = Parts[Index].Transform.TransformVectorNoScale(FVector(1.0, 0.0, 0.0));
+		}
+		const FVector Dir = ResolveFreeRadialDirection(Index, Desired, SelectedDef,
+			SelectedGroup, SelectedIndex, false);
+		if (!RadialDirectionFreeForChild(Index, Dir, SelectedDef, SelectedGroup, SelectedIndex, false))
+		{
+			continue;
+		}
+		const FVector Node = OtherCenter + Dir * (OtherRadius + SelectedRadius);
+		Dist = FVector::Dist(SelectedCenter, Node);
+		if (Dist < BestDist && Allowed(Node - SelectedCenter))
+		{
+			BestDist = Dist;
+			OutAdjustment = Node - SelectedCenter;
+			OutParent = Index;
+			OutAttach = ECosmVabAttach::Radial;
 		}
 	}
 	return OutParent != INDEX_NONE;
 }
 
-bool UCosmVabSubsystem::TryBeginGizmoDrag()
+ECosmVabGizmoMode UCosmVabSubsystem::HitTestGizmo(const FVector2D& Mouse) const
 {
-	if (!bInVab || bLaunching || !PC || !Hangar
-		|| !Parts.IsValidIndex(SelectedIndex)
-		|| PendingPartId != NAME_None)
+	if (!PC || !Hangar || !Parts.IsValidIndex(SelectedIndex) || !Parts[SelectedIndex].Part)
 	{
-		return false;
+		return ECosmVabGizmoMode::None;
 	}
 	USceneComponent* CraftRoot = Hangar->GetCraftRoot();
-	FVector2D Mouse;
-	if (!GetViewportCursorPosition(Mouse))
-	{
-		float MouseX = 0.0f;
-		float MouseY = 0.0f;
-		if (!PC->GetMousePosition(MouseX, MouseY))
-		{
-			return false;
-		}
-		Mouse = FVector2D(MouseX, MouseY);
-	}
 	if (!CraftRoot)
 	{
-		return false;
+		return ECosmVabGizmoMode::None;
 	}
 	const FTransform RootTransform = CraftRoot->GetComponentTransform();
 	const FVector Center = GetPartCenterLocal(SelectedIndex);
@@ -6625,7 +6916,14 @@ bool UCosmVabSubsystem::TryBeginGizmoDrag()
 	if (!UGameplayStatics::ProjectWorldToScreen(
 		PC, WorldCenter, CenterScreen, true))
 	{
-		return false;
+		return ECosmVabGizmoMode::None;
+	}
+	// The part centre belongs to free part dragging: no gizmo handle may start
+	// there, otherwise clicking the part would always grab an axis.
+	if (FVector2D::DistSquared(Mouse, CenterScreen)
+		<= FMath::Square(VabGizmoCenterDeadZonePx))
+	{
+		return ECosmVabGizmoMode::None;
 	}
 
 	auto DistToSegment = [](const FVector2D& Point,
@@ -6639,7 +6937,7 @@ bool UCosmVabSubsystem::TryBeginGizmoDrag()
 	};
 
 	ECosmVabGizmoMode BestMode = ECosmVabGizmoMode::None;
-	double BestDist = 18.0;
+	double BestDist = VabGizmoAxisPickRadiusPx;
 	for (int32 Axis = 0; Axis < 3; ++Axis)
 	{
 		FVector2D EndScreen;
@@ -6649,17 +6947,22 @@ bool UCosmVabSubsystem::TryBeginGizmoDrag()
 		{
 			continue;
 		}
-		FVector2D Direction = EndScreen - CenterScreen;
-		if (Direction.Size() < 4.0)
+		const FVector2D ScreenAxis = EndScreen - CenterScreen;
+		const double AxisPixels = ScreenAxis.Size();
+		// An axis pointing almost straight at the camera has no usable screen
+		// handle; do not inflate its hit area around the part centre.
+		if (AxisPixels < 12.0)
 		{
 			continue;
 		}
-		if (Direction.Size() < 24.0)
-		{
-			EndScreen = CenterScreen + Direction.GetSafeNormal() * 90.0;
-		}
-		const double Dist = DistToSegment(Mouse, CenterScreen, EndScreen);
-		if (Dist < BestDist)
+		const FVector2D Direction = ScreenAxis / AxisPixels;
+		// Keep the part centre clear for free dragging: the axis handle starts
+		// beyond a small dead zone and uses a tight pick radius.
+		const FVector2D StartScreen = CenterScreen + Direction * (AxisPixels * VabGizmoStartFraction);
+		const double Dist = FMath::Min(
+			DistToSegment(Mouse, StartScreen, EndScreen),
+			FVector2D::Distance(Mouse, EndScreen));
+		if (Dist <= VabGizmoAxisPickRadiusPx && Dist < BestDist)
 		{
 			BestDist = Dist;
 			BestMode = Axis == 0 ? ECosmVabGizmoMode::AxisX
@@ -6669,7 +6972,7 @@ bool UCosmVabSubsystem::TryBeginGizmoDrag()
 	}
 
 	// Yaw ring in the craft XY plane.
-	const double RingRadius = AxisLength * 0.85;
+	const double RingRadius = AxisLength * 0.80;
 	constexpr int32 RingSegments = 48;
 	FVector2D PrevScreen;
 	bool bHavePrev = false;
@@ -6690,7 +6993,7 @@ bool UCosmVabSubsystem::TryBeginGizmoDrag()
 		if (bHavePrev)
 		{
 			const double Dist = DistToSegment(Mouse, PrevScreen, Screen);
-			if (Dist < 14.0 && Dist < BestDist)
+			if (Dist <= VabGizmoRingPickRadiusPx && Dist < BestDist)
 			{
 				BestDist = Dist;
 				BestMode = ECosmVabGizmoMode::Yaw;
@@ -6699,12 +7002,34 @@ bool UCosmVabSubsystem::TryBeginGizmoDrag()
 		PrevScreen = Screen;
 		bHavePrev = true;
 	}
+	return BestMode;
+}
 
+bool UCosmVabSubsystem::TryBeginGizmoDrag()
+{
+	if (!bInVab || bLaunching || !PC || !Hangar
+		|| !Parts.IsValidIndex(SelectedIndex)
+		|| PendingPartId != NAME_None)
+	{
+		return false;
+	}
+	FVector2D Mouse;
+	if (!GetViewportCursorPosition(Mouse))
+	{
+		float MouseX = 0.0f;
+		float MouseY = 0.0f;
+		if (!PC->GetMousePosition(MouseX, MouseY))
+		{
+			return false;
+		}
+		Mouse = FVector2D(MouseX, MouseY);
+	}
+	const ECosmVabGizmoMode BestMode = HitTestGizmo(Mouse);
 	if (BestMode == ECosmVabGizmoMode::None)
 	{
 		return false;
 	}
-
+	const FVector Center = GetPartCenterLocal(SelectedIndex);
 	GizmoMode = BestMode;
 	GizmoStartCenter = Center;
 	GizmoAxisLocal = BestMode == ECosmVabGizmoMode::AxisX
@@ -6966,27 +7291,28 @@ void UCosmVabSubsystem::DrawGizmo()
 		RootTransform.TransformVectorNoScale(FVector(0.0, 1.0, 0.0)),
 		RootTransform.TransformVectorNoScale(FVector(0.0, 0.0, 1.0))
 	};
-	const FColor Colors[3] = {
-		FColor(235, 80, 70), FColor(80, 220, 110), FColor(80, 140, 255)
-	};
-	for (int32 Axis = 0; Axis < 3; ++Axis)
-	{
-		const bool bActive =
-			(Axis == 0 && GizmoMode == ECosmVabGizmoMode::AxisX)
-			|| (Axis == 1 && GizmoMode == ECosmVabGizmoMode::AxisY)
-			|| (Axis == 2 && GizmoMode == ECosmVabGizmoMode::AxisZ);
-		const FColor Color = bActive ? FColor::Yellow : Colors[Axis];
-		const FVector End = Center + Axes[Axis] * AxisLength;
-		DrawDebugLine(World, Center, End, Color, false, 0.0f,
-			SDPG_Foreground, 3.0f);
-		DrawDebugSphere(World, End, 8.0f, 8, Color, false, 0.0f,
-			SDPG_Foreground, 1.5f);
-	}
-	DrawDebugSphere(World, Center, 10.0f, 12, FColor::White, false,
-		0.0f, SDPG_Foreground, 1.5f);
+		const FColor Colors[3] = {
+			FColor(235, 80, 70), FColor(80, 220, 110), FColor(80, 140, 255)
+		};
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			const bool bActive =
+				(Axis == 0 && GizmoMode == ECosmVabGizmoMode::AxisX)
+				|| (Axis == 1 && GizmoMode == ECosmVabGizmoMode::AxisY)
+				|| (Axis == 2 && GizmoMode == ECosmVabGizmoMode::AxisZ);
+			const FColor Color = bActive ? FColor::Yellow : Colors[Axis];
+			const FVector Start = Center + Axes[Axis] * (AxisLength * VabGizmoStartFraction);
+			const FVector End = Center + Axes[Axis] * AxisLength;
+			DrawDebugLine(World, Start, End, Color, false, 0.0f,
+				SDPG_Foreground, 2.5f);
+			DrawDebugSphere(World, End, 6.0f, 8, Color, false, 0.0f,
+				SDPG_Foreground, 1.2f);
+		}
+		DrawDebugSphere(World, Center, 7.0f, 12, FColor::White, false,
+			0.0f, SDPG_Foreground, 1.2f);
 
-	// Yaw ring in the craft XY plane.
-	const double RingRadius = AxisLength * 0.85;
+		// Yaw ring in the craft XY plane.
+		const double RingRadius = AxisLength * 0.80;
 	const bool bRingActive = GizmoMode == ECosmVabGizmoMode::Yaw;
 	const FColor RingColor = bRingActive ? FColor::Yellow : FColor(80, 215, 255);
 	constexpr int32 RingSegments = 48;
@@ -7042,8 +7368,11 @@ void UCosmVabSubsystem::UpdateHover()
 
 void UCosmVabSubsystem::HandleClick()
 {
-	if (!bInVab || bLaunching || !PC || IsAeroLabOpen())
+	if (!bInVab || bLaunching || !PC || IsAeroLabOpen() || bFairingDrawActive
+		|| bPointerOverFloatingPanel)
 	{
+		// During fairing drawing the LMB press confirms a ring; clicks over the
+		// floating part editor must never select or drag the part behind it.
 		return;
 	}
 	if (Interaction != ECosmVabInteraction::Idle)

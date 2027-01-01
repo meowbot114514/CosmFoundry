@@ -2395,6 +2395,23 @@
       "revision": "A",
       "status": "active",
       "legacy_category": "Command"
+    },
+    {
+      "part_id": "fa18d",
+      "id_scheme": "legacy",
+      "designation": "MB-X0-AER-FA18D-A-A",
+      "display_name": {
+        "en": "F/A-18D Hornet",
+        "zh-Hans": "F/A-18D 大黄蜂"
+      },
+      "manufacturer": "MB",
+      "series": "X0",
+      "part_type": "AER",
+      "part_name": "FA18D",
+      "variant": "A",
+      "revision": "A",
+      "status": "active",
+      "legacy_category": "Command"
     }
   ]
 }

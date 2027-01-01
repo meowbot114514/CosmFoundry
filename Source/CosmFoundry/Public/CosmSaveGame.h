@@ -12,6 +12,7 @@
 #include "CosmFlightLog.h"
 #include "CosmSurveyFlight.h"
 #include "CosmCareerState.h"
+#include "CosmSignalTypes.h"
 #include "CosmInterbodySubsystem.h"
 #include "CosmVesselSystems.h"
 #include "CosmSurfaceAttachment.h"
@@ -375,6 +376,13 @@ public:
 
 	/** Schema 6. Older sandbox saves have no career or parked launch-site vessel. */
 	UPROPERTY() FCosmCareerState Career;
+
+	/**
+	 * Optional schema 7 field: registered ground stations (including relay
+	 * stations) and auto-DSN mode. Older saves leave bValid false and keep the
+	 * legacy reconstruction (career Home_Base or auto DSN).
+	 */
+	UPROPERTY() FCosmSignalNetworkState SignalNetwork;
 
 	/** Schema 7. Each physical manifest or scheduled interbody trip is stored once. */
 	UPROPERTY() FCosmInterbodySnapshot Transport;

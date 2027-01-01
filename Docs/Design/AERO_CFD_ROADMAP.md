@@ -2,7 +2,7 @@
 
 基线：`main` `4d4b3f2`（2026-12-29）。本文件把“CFD 拟真”落成可验证的工程层次：**运行时降阶模型（ROM） + 离线数据/CFD 管线**，而不是在游戏里逐帧求解三维 Navier–Stokes。
 
-> 状态：**Phase 0、1、2、4 已落地**；Phase 3（高阶翼面/控制面、稀薄气体、完整离线 CFD 运行）留给下一阶段。具体数值与验证记录见 [AERO_CFD_VALIDATION_2026-12-29.md](../Verification/AERO_CFD_VALIDATION_2026-12-29.md) 与 [AERO_CFD_PIPELINE_2026-12-29.md](../Verification/AERO_CFD_PIPELINE_2026-12-29.md)。
+> 状态：**Phase 0、1、2、4 已落地**；**Phase 3 部分落地（2026-12-31）**：通用 `WingForce` 与 F-35A 分布模型已接入超声速升力斜率衰减、Ackeret 升致阻力下限及安定面/垂尾 Ma 修正，并用 NACA TN 3300 AGARD-B 超声速标模数据校核（见 `AERO_VALIDATION.md` §4.6 与 `AERO_REFERENCE_DATA.md` §10）。Phase 3 其余项（高阶翼面/控制面、稀薄气体、完整离线 CFD 运行、真实 F-35A 超声速风洞数据）留给下一阶段。具体数值与验证记录见 [AERO_CFD_VALIDATION_2026-12-29.md](../Verification/AERO_CFD_VALIDATION_2026-12-29.md)、[AERO_CFD_PIPELINE_2026-12-29.md](../Verification/AERO_CFD_PIPELINE_2026-12-29.md) 与 [SUPERSONIC_AERO_REFERENCE_AND_VALIDATION_2026-12-31.md](../Verification/SUPERSONIC_AERO_REFERENCE_AND_VALIDATION_2026-12-31.md)。
 
 ## 1. 目标与边界
 
@@ -81,12 +81,13 @@
 - 校验 `validate` 全部通过：公式极限（NACA 1135 M1/M5/M100）、20 行圆柱表、7 个 AR 的 VLM、既有 5 份风洞参考文件行数/表头（HB-2 32、AGARD-B 146、Apollo 12、Cone 22、Sphere 32）、12 个 SU2 算例、2 个 CFD 可视化数据集（schema/表面/场网格）。
 - CFD 可视化数据与查看器（2026-12-29 追加）：`Tools/AeroCfd/export_cfd_view.py` 将真实 SU2 圆柱算例后处理为紧凑 `cosmfoundry.cfd.view.v1` 数据集（`Tools/AeroReferenceData/cfd/cylinder_m03.cfd.json`、`cylinder_m2.cfd.json`，各 128 表面点、73×65 场网格、5–6 条等值线）；Aero Lab 新增 `CFD VIEW`（`SCosmAeroLab.cpp` + `CosmAeroCfd.h/.cpp`，`CosmFoundry.AeroLab.CfdReference` / `CosmFoundry.Rendered.AeroLab` 验证），Aero Monitor 新增 `CFD / SU2 离线参考` 视图（`--view cfd`、`--cfd-dir`、`--cfd-case`，`Test.ps1` 第 8 节验证）。数据来自 16384 四边形粗网格与有限迭代（M0.3 为非定常尾流快照，M2 为 8000 步 CD≈1.47±0.03），仅作离线参考可视化，不是网格收敛/风洞验证结果；见 `Docs/Verification/AERO_CFD_VIEW_2026-12-29.md`。
 
-## 6. 下一阶段（Phase 3，未实施）
+## 6. 下一阶段（Phase 3，部分实施：2026-12-31 超声速升力/阻力修订）
 
-- 翼面/尾翼小面板 VLM 或源汇机身耦合、翼身/多翼下洗上洗、后掠/翼型/超声速前缘判别，以及逐件附加力矩输出（支持净力抵消时的纯力偶/铰链力矩）。
+- **已实施（2026-12-31）**：`WingForce` 增加 `(M-1.2)²` 超声速升力斜率衰减与 `K_sup=0.20√(M²-1)` 升致阻力下限（以 NACA TN 3300 AGARD-B M1.62/1.94/2.41 标定）；F-35A `AircraftComponentForce`/`AircraftLumpedForce` 对平尾/垂尾施加同一 `AircraftLiftMachFactor(M)`，并以全 Ackeret 平板 `K=0.25√(M²-1)` 作为升致阻力下限，F-35A 波阻面积 1.281 m² 总量不变、其中 0.28 m² 分摊给平尾（0.08×2）和垂尾（0.06×2）以显式计入尾翼波阻/配平阻力。验证：`CosmFoundry.AeroValidation.AgardBSupersonic`、`CosmFoundry.Part.F35A.Supersonic`、`CosmFoundry.Flight.F35ASupersonicPass`。
+- **未实施**：翼面/尾翼小面板 VLM 或源汇机身耦合、翼身/多翼下洗上洗、后掠/翼型/超声速前缘判别，以及逐件附加力矩输出（支持净力抵消时的纯力偶/铰链力矩）。
 - 控制面偏转、铰链力矩、滚转/俯仰操纵效能与气动弹性限制。
 - Re/Kn 相关摩阻与稀薄流修正（补公开自由分子流/低 Re 数据）；Apollo 背壳/配平 L/D。
-- 26/50 方向波瓣或体素/切片网格 + 面积律波阻、并联助推器强干扰；按 `cases.json` 生成 12 类生产体拟合网格并做网格收敛/风洞对照、超声速高 Mach 数值稳定性调参，以及真实 RANS 结果入库。
+- 26/50 方向波瓣或体素/切片网格 + 面积律波阻、并联助推器强干扰；按 `cases.json` 生成 12 类生产体拟合网格并做网格收敛/风洞对照、超声速高 Mach 数值稳定性调参，以及真实 RANS 结果入库；补 F-35A 公开超声速风洞/CFD 逐点数据（目前只有 AGARD-B 通用标模公开实验数据）。
 - AeroLab/Aero Monitor 显示局部条带、尾流阴影、局部 Cp 与 `cosm.Aero.Model` 对比曲线。
 
 ## 7. 原则与风险

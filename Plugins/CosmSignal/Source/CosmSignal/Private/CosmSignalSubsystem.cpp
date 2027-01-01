@@ -4,6 +4,7 @@
 
 #include "CosmSignal.h"
 #include "CosmOrbitSubsystem.h"
+#include "CosmTimeSubsystem.h"
 #include "CosmVesselActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -32,6 +33,9 @@ void UCosmSignalSubsystem::Deinitialize()
 	Terminals.Reset();
 	Statuses.Reset();
 	LastBodies.Reset();
+	BodyRainRates.Reset();
+	TrafficFlows.Reset();
+	TrafficAllocations.Reset();
 	Super::Deinitialize();
 }
 
@@ -54,7 +58,8 @@ TArray<FCosmAntennaSpec> UCosmSignalSubsystem::MakeDefaultGroundAntennas(bool bI
 
 void UCosmSignalSubsystem::RegisterGroundStation(
 	FName Id, const FVector& UniversePosM,
-	const TArray<FCosmAntennaSpec>& Antennas)
+	const TArray<FCosmAntennaSpec>& Antennas,
+	double PowerDemandUnits, int32 PowerPriority)
 {
 	FCosmSignalTerminal Station;
 	Station.Id = Id;
@@ -62,6 +67,9 @@ void UCosmSignalSubsystem::RegisterGroundStation(
 	Station.Antennas = Antennas;
 	Station.bGroundStation = true;
 	Station.bRelay = true;
+	Station.PowerDemandUnits = FMath::IsFinite(PowerDemandUnits)
+		? FMath::Max(0.0, PowerDemandUnits) : 1.0;
+	Station.PowerPriority = PowerPriority;
 	GroundStations.Add(MoveTemp(Station));
 	GroundStationBodies.Add(FCosmBodyHandle());
 	GroundStationLocalOffsets.Add(FVector::ZeroVector);
@@ -72,13 +80,17 @@ void UCosmSignalSubsystem::RegisterGroundStation(
 
 void UCosmSignalSubsystem::RegisterGroundStationOnBody(
 	FName Id, FCosmBodyHandle Body, const FVector& BodyLocalOffsetM,
-	const TArray<FCosmAntennaSpec>& Antennas)
+	const TArray<FCosmAntennaSpec>& Antennas,
+	double PowerDemandUnits, int32 PowerPriority)
 {
 	FCosmSignalTerminal Station;
 	Station.Id = Id;
 	Station.Antennas = Antennas;
 	Station.bGroundStation = true;
 	Station.bRelay = true;
+	Station.PowerDemandUnits = FMath::IsFinite(PowerDemandUnits)
+		? FMath::Max(0.0, PowerDemandUnits) : 1.0;
+	Station.PowerPriority = PowerPriority;
 	UWorld* World = GetWorld();
 	if (UCosmOrbitSubsystem* Orbit = World
 		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr)
@@ -108,6 +120,289 @@ void UCosmSignalSubsystem::ClearGroundStations()
 	Terminals.Reset();
 	RoutedTerminals.Reset();
 	InvalidateRouteCache();
+}
+
+FCosmSignalNetworkState UCosmSignalSubsystem::CaptureNetworkState() const
+{
+	FCosmSignalNetworkState State;
+	State.bValid = true;
+	State.bAutoGroundStations = bAutoGroundStations;
+	State.BodyRainRates = BodyRainRates;
+	State.bAutoWeather = bAutoWeather;
+	State.Model = ModelOptions;
+	UWorld* World = GetWorld();
+	const UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	State.GroundStations.Reserve(GroundStations.Num());
+	for (int32 Index = 0; Index < GroundStations.Num(); ++Index)
+	{
+		const FCosmSignalTerminal& Station = GroundStations[Index];
+		if (Station.Id.IsNone() || !Station.bGroundStation)
+		{
+			continue;
+		}
+		FCosmSignalStationRecord Record;
+		Record.Id = Station.Id;
+		Record.Antennas = Station.Antennas;
+		Record.bRelay = Station.bRelay;
+		Record.PowerDemandUnits = Station.PowerDemandUnits;
+		Record.PowerPriority = Station.PowerPriority;
+		FCosmBodyInfo Body;
+		if (Orbit
+			&& GroundStationBodies.IsValidIndex(Index)
+			&& GroundStationBodies[Index].IsValid()
+			&& GroundStationLocalOffsets.IsValidIndex(Index)
+			&& Orbit->GetBodyInfo(GroundStationBodies[Index], Body))
+		{
+			Record.BodyName = Body.Name;
+			Record.PositionM = GroundStationLocalOffsets[Index];
+		}
+		else
+		{
+			Record.BodyName = NAME_None;
+			Record.PositionM = Station.PositionM;
+		}
+		State.GroundStations.Add(MoveTemp(Record));
+	}
+	return State;
+}
+
+void UCosmSignalSubsystem::RestoreNetworkState(const FCosmSignalNetworkState& State)
+{
+	if (!State.bValid)
+	{
+		return;
+	}
+	ClearGroundStations();
+	bAutoGroundStations = State.bAutoGroundStations;
+	bAutoWeather = State.bAutoWeather;
+	ModelOptions = State.Model;
+	ModelOptions.ProtocolOverhead = FMath::IsFinite(ModelOptions.ProtocolOverhead)
+		? FMath::Clamp(ModelOptions.ProtocolOverhead, 0.0, 0.9) : 0.0;
+	BodyRainRates.Reset();
+	for (const TPair<FName, double>& Pair : State.BodyRainRates)
+	{
+		if (!Pair.Key.IsNone() && FMath::IsFinite(Pair.Value) && Pair.Value > 0.0)
+		{
+			BodyRainRates.Add(Pair.Key, FMath::Clamp(Pair.Value, 0.0, 500.0));
+		}
+	}
+	UWorld* World = GetWorld();
+	const UCosmOrbitSubsystem* Orbit = World
+		? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+	TMap<FName, FCosmBodyHandle> BodyByName;
+	if (Orbit)
+	{
+		TArray<FCosmBodyInfo> Bodies;
+		Orbit->GetAllBodies(Bodies);
+		for (const FCosmBodyInfo& Body : Bodies)
+		{
+			BodyByName.Add(Body.Name, Body.Handle);
+		}
+	}
+	TSet<FName> SeenIds;
+	for (const FCosmSignalStationRecord& Record : State.GroundStations)
+	{
+		if (Record.Id.IsNone() || SeenIds.Contains(Record.Id))
+		{
+			UE_LOG(LogTemp, Warning,
+				TEXT("CosmSignal: skipped invalid or duplicate saved station '%s'"),
+				*Record.Id.ToString());
+			continue;
+		}
+		if (!FMath::IsFinite(Record.PositionM.X)
+			|| !FMath::IsFinite(Record.PositionM.Y)
+			|| !FMath::IsFinite(Record.PositionM.Z))
+		{
+			UE_LOG(LogTemp, Warning,
+				TEXT("CosmSignal: skipped saved station '%s' with a non-finite position"),
+				*Record.Id.ToString());
+			continue;
+		}
+		FCosmBodyHandle BodyHandle;
+		FVector LocalOffset = FVector::ZeroVector;
+		FVector PositionM = Record.PositionM;
+		if (!Record.BodyName.IsNone())
+		{
+			const FCosmBodyHandle* Found = BodyByName.Find(Record.BodyName);
+			if (!Found || !Found->IsValid())
+			{
+				UE_LOG(LogTemp, Warning,
+					TEXT("CosmSignal: skipped saved station '%s' on missing body '%s'"),
+					*Record.Id.ToString(), *Record.BodyName.ToString());
+				continue;
+			}
+			BodyHandle = *Found;
+			LocalOffset = Record.PositionM;
+			FCosmBodyInfo Body;
+			if (Orbit && Orbit->GetBodyInfo(BodyHandle, Body))
+			{
+				PositionM = Body.UniPosM + LocalOffset;
+			}
+		}
+		FCosmSignalTerminal Station;
+		Station.Id = Record.Id;
+		Station.PositionM = PositionM;
+		Station.Antennas = Record.Antennas;
+		Station.bGroundStation = true;
+		Station.bRelay = Record.bRelay;
+		Station.PowerDemandUnits = FMath::IsFinite(Record.PowerDemandUnits)
+			? FMath::Max(0.0, Record.PowerDemandUnits) : 1.0;
+		Station.PowerPriority = Record.PowerPriority;
+		GroundStations.Add(MoveTemp(Station));
+		GroundStationBodies.Add(BodyHandle);
+		GroundStationLocalOffsets.Add(LocalOffset);
+		SeenIds.Add(Record.Id);
+	}
+	bAutoStationsInitialized = GroundStations.Num() > 0;
+	InvalidateRouteCache();
+	Recalculate();
+}
+
+bool UCosmSignalSubsystem::GetGroundStationBodyAnchor(
+	FName Id, FName& OutBodyName, FVector& OutLocalOffsetM) const
+{
+	OutBodyName = NAME_None;
+	OutLocalOffsetM = FVector::ZeroVector;
+	for (int32 Index = 0; Index < GroundStations.Num(); ++Index)
+	{
+		if (GroundStations[Index].Id != Id)
+		{
+			continue;
+		}
+		if (!GroundStationBodies.IsValidIndex(Index)
+			|| !GroundStationBodies[Index].IsValid()
+			|| !GroundStationLocalOffsets.IsValidIndex(Index))
+		{
+			return false;
+		}
+		UWorld* World = GetWorld();
+		const UCosmOrbitSubsystem* Orbit = World
+			? World->GetSubsystem<UCosmOrbitSubsystem>() : nullptr;
+		FCosmBodyInfo Body;
+		if (!Orbit || !Orbit->GetBodyInfo(GroundStationBodies[Index], Body))
+		{
+			return false;
+		}
+		OutBodyName = Body.Name;
+		OutLocalOffsetM = GroundStationLocalOffsets[Index];
+		return true;
+	}
+	return false;
+}
+
+void UCosmSignalSubsystem::SetGroundStationPower(FName Id, bool bPowered)
+{
+	bool bChanged = false;
+	for (FCosmSignalTerminal& Station : GroundStations)
+	{
+		if (Station.Id == Id && Station.bGroundStation && Station.bPowered != bPowered)
+		{
+			Station.bPowered = bPowered;
+			bChanged = true;
+		}
+	}
+	if (bChanged)
+	{
+		InvalidateRouteCache();
+		Recalculate();
+	}
+}
+
+void UCosmSignalSubsystem::SetBodyRainRate(FName BodyName, double RainRateMmPerHour)
+{
+	if (BodyName.IsNone())
+	{
+		return;
+	}
+	const double Clamped = FMath::IsFinite(RainRateMmPerHour)
+		? FMath::Clamp(RainRateMmPerHour, 0.0, 500.0) : 0.0;
+	const double Previous = BodyRainRates.FindRef(BodyName);
+	if (Clamped <= 0.0)
+	{
+		if (Previous <= 0.0)
+		{
+			return;
+		}
+		BodyRainRates.Remove(BodyName);
+	}
+	else
+	{
+		if (FMath::IsNearlyEqual(Previous, Clamped, 1.0e-9))
+		{
+			return;
+		}
+		BodyRainRates.Add(BodyName, Clamped);
+	}
+	InvalidateRouteCache();
+	Recalculate();
+}
+
+void UCosmSignalSubsystem::SetGroundStationPowerBudget(
+	FName Id, double DemandUnits, int32 Priority)
+{
+	const double Demand = FMath::IsFinite(DemandUnits)
+		? FMath::Max(0.0, DemandUnits) : 1.0;
+	bool bChanged = false;
+	for (FCosmSignalTerminal& Station : GroundStations)
+	{
+		if (Station.Id == Id && Station.bGroundStation)
+		{
+			if (!FMath::IsNearlyEqual(Station.PowerDemandUnits, Demand, 1.0e-9)
+				|| Station.PowerPriority != Priority)
+			{
+				Station.PowerDemandUnits = Demand;
+				Station.PowerPriority = Priority;
+				bChanged = true;
+			}
+		}
+	}
+	if (bChanged)
+	{
+		// The bridge recomputes supply on its next refresh; rebuild now so the
+		// saved snapshot and the runtime station agree immediately.
+		InvalidateRouteCache();
+		Recalculate();
+	}
+}
+
+void UCosmSignalSubsystem::SetAutoWeather(bool bEnable)
+{
+	if (bAutoWeather == bEnable)
+	{
+		return;
+	}
+	bAutoWeather = bEnable;
+	InvalidateRouteCache();
+	Recalculate();
+}
+
+void UCosmSignalSubsystem::SetModelOptions(const FCosmSignalModelOptions& Options)
+{
+	FCosmSignalModelOptions Clean = Options;
+	Clean.ProtocolOverhead = FMath::IsFinite(Clean.ProtocolOverhead)
+		? FMath::Clamp(Clean.ProtocolOverhead, 0.0, 0.9) : 0.0;
+	const bool bChanged = ModelOptions.bHalfDuplexRelays != Clean.bHalfDuplexRelays
+		|| ModelOptions.bRetransmission != Clean.bRetransmission
+		|| !FMath::IsNearlyEqual(ModelOptions.ProtocolOverhead, Clean.ProtocolOverhead, 1.0e-12);
+	ModelOptions = Clean;
+	if (bChanged)
+	{
+		InvalidateRouteCache();
+		Recalculate();
+	}
+}
+
+void UCosmSignalSubsystem::ReportTrafficFlows(const TArray<FCosmSignalFlow>& Flows)
+{
+	TrafficFlows = Flows;
+	CosmSignal::AllocateSharedBandwidth(TrafficFlows, TrafficAllocations);
+}
+
+void UCosmSignalSubsystem::ClearTrafficFlows()
+{
+	TrafficFlows.Reset();
+	TrafficAllocations.Reset();
 }
 
 void UCosmSignalSubsystem::SetCareerMode(bool bEnable)
@@ -180,6 +475,7 @@ void UCosmSignalSubsystem::CollectVessels(
 		FCosmSignalTerminal Terminal;
 		Terminal.Id = Vessel->GetFName();
 		Terminal.PositionM = Vessel->GetUniversePosMeters();
+		Terminal.Attitude = Vessel->GetActorQuat();
 		Terminal.bPowered = !bCareerMode || Vessel->HasElectricalPower();
 		const UVesselDefinition* Definition = Vessel->GetVesselDefinition();
 		if (Definition)
@@ -589,6 +885,17 @@ void UCosmSignalSubsystem::Recalculate()
 			Body.RadiusM = RadiusM;
 			Body.AtmosphereTopM = Info.AtmosphereTopM;
 			Body.bOpaque = true;
+			Body.bStar = !Info.ParentHandle.IsValid();
+			if (bAutoWeather && !BodyRainRates.Contains(Info.Name))
+			{
+				const UCosmTimeSubsystem* Time = World->GetSubsystem<UCosmTimeSubsystem>();
+				Body.RainRateMmPerHour = CosmSignal::WeatherRainRateMmPerHour(
+					Info.Name, Time ? Time->GetUniverseTime() : 0.0);
+			}
+			else
+			{
+				Body.RainRateMmPerHour = BodyRainRates.FindRef(Info.Name);
+			}
 		}
 	}
 
@@ -671,6 +978,7 @@ void UCosmSignalSubsystem::Recalculate()
 		if (Routes.IsValidIndex(RouteIndex))
 		{
 			Status.Route = Routes[RouteIndex];
+			CosmSignal::ApplyModelToRoute(Status.Route, ModelOptions);
 		}
 		Status.bConnected = Status.Route.bConnected;
 		Status.Hops = FMath::Max(0, Status.Route.Path.Num() - 1);
@@ -681,12 +989,22 @@ void UCosmSignalSubsystem::Recalculate()
 			{
 				Names.Add(Hop.ToString());
 			}
+			FString BottleneckText;
+			int32 BottleneckIndex = INDEX_NONE;
+			if (CosmSignal::FindBottleneckLink(Status.Route, BottleneckIndex)
+				&& Status.Route.Path.IsValidIndex(BottleneckIndex)
+				&& Status.Route.Path.IsValidIndex(BottleneckIndex + 1))
+			{
+				BottleneckText = FString::Printf(TEXT("  |  bottleneck %s > %s"),
+					*Status.Route.Path[BottleneckIndex].ToString(),
+					*Status.Route.Path[BottleneckIndex + 1].ToString());
+			}
 			Status.Summary = FString::Printf(
-				TEXT("%s  |  %d hop(s)  |  min margin %.1f dB  |  %.1f kbps  |  %.1f s"),
+				TEXT("%s  |  %d hop(s)  |  min margin %.1f dB  |  %.1f kbps  |  %.1f s%s"),
 				*FString::Join(Names, TEXT(" > ")),
 				Status.Hops, Status.Route.MinMarginDb,
 				Status.Route.DataRateBps / 1000.0,
-				Status.Route.TotalLatencySec);
+				Status.Route.TotalLatencySec, *BottleneckText);
 		}
 		else if (!Status.Route.BlockedBy.IsNone())
 		{

@@ -97,6 +97,16 @@ void UCosmInputRouterComponent::RegisterDefaultMappings()
 	// F6 keeps the canopy key off P, which stays the debug node binding.
 	AddAction("DeployChutes", EKeys::F6);
 	AddAction("JettisonFairing", EKeys::F9);
+	// F/A-18D systems. G/F/Y share keys with landing/return shortcuts; those
+	// handlers ignore an aircraft with flight-control surfaces so each press
+	// reaches exactly one action while piloting the Hornet.
+	AddAction("AircraftGear", EKeys::G);
+	AddAction("AircraftFlaps", EKeys::F);
+	AddAction("AircraftBrake", EKeys::J);
+	AddAction("AircraftHook", EKeys::H);
+	AddAction("AircraftCanopy", EKeys::U);
+	AddAction("AircraftLadder", EKeys::N);
+	AddAction("AircraftWingFold", EKeys::Y);
 
 	// Shift+T / Ctrl+T are distinguished inside the T handler. Shift+N is
 	// handled by OnDebugReentry; no second action is bound to either key.
@@ -202,6 +212,13 @@ void UCosmInputRouterComponent::BindActions(UInputComponent& Input) const
 	Input.BindAction(TEXT("Jump"), IE_Pressed, Controller, &ACosmPlayerController::OnMapVesselStage);
 	Input.BindAction(TEXT("DeployChutes"), IE_Pressed, Controller, &ACosmPlayerController::OnDeployChutes);
 	Input.BindAction(TEXT("JettisonFairing"), IE_Pressed, Controller, &ACosmPlayerController::OnJettisonFairing);
+	Input.BindAction(TEXT("AircraftGear"), IE_Pressed, Controller, &ACosmPlayerController::OnAircraftLandingGear);
+	Input.BindAction(TEXT("AircraftFlaps"), IE_Pressed, Controller, &ACosmPlayerController::OnAircraftFlaps);
+	Input.BindAction(TEXT("AircraftBrake"), IE_Pressed, Controller, &ACosmPlayerController::OnAircraftSpeedBrake);
+	Input.BindAction(TEXT("AircraftHook"), IE_Pressed, Controller, &ACosmPlayerController::OnAircraftHook);
+	Input.BindAction(TEXT("AircraftCanopy"), IE_Pressed, Controller, &ACosmPlayerController::OnAircraftCanopy);
+	Input.BindAction(TEXT("AircraftLadder"), IE_Pressed, Controller, &ACosmPlayerController::OnAircraftLadder);
+	Input.BindAction(TEXT("AircraftWingFold"), IE_Pressed, Controller, &ACosmPlayerController::OnAircraftWingFold);
 	Input.BindAction(TEXT("ToggleManualPhysics"), IE_Pressed, Controller, &ACosmPlayerController::OnMapVesselToggleManual);
 	// One binding owns T. Shift is inspected in the handler: a separate
 	// Shift+T action fired together with plain T and toggled SAS off while

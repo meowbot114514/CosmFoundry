@@ -128,4 +128,177 @@ bool FCosmSignalRemoteControl::RunTest(const FString& Parameters)
 	return true;
 }
 
+
+namespace
+{
+	FCosmSignalFlow MakeSharedFlow(
+		FName Id, int32 Priority, double Weight, double DemandBps,
+		const TArray<FName>& Path, const TArray<double>& Capacities)
+	{
+		FCosmSignalFlow Flow;
+		Flow.Id = Id;
+		Flow.Priority = Priority;
+		Flow.Weight = Weight;
+		Flow.DemandBps = DemandBps;
+		Flow.Route.bConnected = true;
+		Flow.Route.Path = Path;
+		double Bottleneck = 0.0;
+		for (int32 Index = 0; Index < Capacities.Num() && Index + 1 < Path.Num(); ++Index)
+		{
+			FCosmSignalLink& Link = Flow.Route.Links.AddDefaulted_GetRef();
+			Link.bValid = true;
+			Link.DataRateBps = Capacities[Index];
+			Bottleneck = Index == 0 ? Capacities[Index] : FMath::Min(Bottleneck, Capacities[Index]);
+		}
+		Flow.Route.DataRateBps = Bottleneck;
+		Flow.Route.MinMarginDb = 10.0;
+		return Flow;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSignalSharedBandwidth,
+	"CosmFoundry.Signal.SharedBandwidth",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSignalSharedBandwidth::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto Allocate = [](const TArray<FCosmSignalFlow>& Flows)
+	{
+		TArray<FCosmSignalAllocation> Allocations;
+		CosmSignal::AllocateSharedBandwidth(Flows, Allocations);
+		return Allocations;
+	};
+
+	// Two equal probes share the relay -> ground hop (1000 bit/s).
+	const TArray<FName> ProbeA = { TEXT("P1"), TEXT("R"), TEXT("G") };
+	const TArray<FName> ProbeB = { TEXT("P2"), TEXT("R"), TEXT("G") };
+	const TArray<double> Fast = { 5000.0, 5000.0 };
+	const TArray<double> Shared = { 5000.0, 1000.0 };
+	{
+		TArray<FCosmSignalFlow> Flows = {
+			MakeSharedFlow(TEXT("A"), 0, 1.0, 0.0, ProbeA, Shared),
+			MakeSharedFlow(TEXT("B"), 0, 1.0, 0.0, ProbeB, Shared)
+		};
+		const TArray<FCosmSignalAllocation> Out = Allocate(Flows);
+		TestEqual(TEXT("One allocation per flow"), Out.Num(), 2);
+		TestTrue(TEXT("Equal elastic flows split the shared hop"),
+			FMath::IsNearlyEqual(Out[0].GrantedBps, 500.0, 1.0e-6)
+			&& FMath::IsNearlyEqual(Out[1].GrantedBps, 500.0, 1.0e-6));
+		TestTrue(TEXT("Shared grants never exceed the bottleneck"),
+			Out[0].GrantedBps + Out[1].GrantedBps <= 1000.0 + 1.0e-6);
+		TestTrue(TEXT("Elastic flows are not marked demand-limited"),
+			!Out[0].bDemandLimited && !Out[1].bDemandLimited);
+
+		Flows[1].Weight = 3.0;
+		const TArray<FCosmSignalAllocation> Weighted = Allocate(Flows);
+		TestTrue(TEXT("Weights split the shared hop 1:3"),
+			FMath::IsNearlyEqual(Weighted[0].GrantedBps, 250.0, 1.0e-6)
+			&& FMath::IsNearlyEqual(Weighted[1].GrantedBps, 750.0, 1.0e-6));
+
+		Flows[1].Weight = 1.0;
+		Flows[0].Priority = 10;
+		const TArray<FCosmSignalAllocation> Strict = Allocate(Flows);
+		TestTrue(TEXT("Higher priority takes the whole elastic bottleneck first"),
+			FMath::IsNearlyEqual(Strict[0].GrantedBps, 1000.0, 1.0e-6)
+			&& FMath::IsNearlyEqual(Strict[1].GrantedBps, 0.0, 1.0e-6));
+
+		Flows[0].DemandBps = 400.0;
+		const TArray<FCosmSignalAllocation> Capped = Allocate(Flows);
+		TestTrue(TEXT("A demand cap releases leftover bandwidth to lower priority"),
+			FMath::IsNearlyEqual(Capped[0].GrantedBps, 400.0, 1.0e-6)
+			&& Capped[0].bDemandLimited
+			&& FMath::IsNearlyEqual(Capped[1].GrantedBps, 600.0, 1.0e-6)
+			&& !Capped[1].bDemandLimited);
+	}
+
+	// A probe with its own 100 bit/s upstream only uses 100 of the fair 500,
+	// so the other probe gets the freed 900 bit/s on the shared R->G hop.
+	{
+		const TArray<double> Narrow = { 100.0, 1000.0 };
+		TArray<FCosmSignalFlow> Flows = {
+			MakeSharedFlow(TEXT("A"), 0, 1.0, 0.0, ProbeA, Narrow),
+			MakeSharedFlow(TEXT("B"), 0, 1.0, 0.0, ProbeB, Shared)
+		};
+		const TArray<FCosmSignalAllocation> Out = Allocate(Flows);
+		TestTrue(TEXT("Upstream bottleneck frees downstream capacity"),
+			FMath::IsNearlyEqual(Out[0].GrantedBps, 100.0, 1.0e-6)
+			&& FMath::IsNearlyEqual(Out[1].GrantedBps, 900.0, 1.0e-6));
+	}
+
+	// Independent, invalid, zero-weight and demand-capped flows.
+	{
+		const TArray<FName> ProbeC = { TEXT("X"), TEXT("Y") };
+		const TArray<FName> ProbeD = { TEXT("X2"), TEXT("Y2") };
+		const TArray<FName> ProbeE = { TEXT("X3"), TEXT("Y3") };
+		const TArray<double> Only = { 300.0 };
+		FCosmSignalFlow Disconnected = MakeSharedFlow(TEXT("off"), 5, 1.0, 0.0, ProbeC, Only);
+		Disconnected.Route.bConnected = false;
+		TArray<FCosmSignalFlow> Flows = {
+			MakeSharedFlow(TEXT("solo"), 0, 1.0, 0.0, ProbeC, Only),
+			Disconnected,
+			MakeSharedFlow(TEXT("zero"), 0, 0.0, 0.0, ProbeD, Only),
+			MakeSharedFlow(TEXT("capped"), 0, 1.0, 120.0, ProbeE, Only)
+		};
+		const TArray<FCosmSignalAllocation> Out = Allocate(Flows);
+		TestEqual(TEXT("Order and ids follow the input"), Out[0].Id, FName(TEXT("solo")));
+		TestEqual(TEXT("A non-shared link grants its full capacity"), Out[0].GrantedBps, 300.0);
+		TestEqual(TEXT("A disconnected route gets nothing"), Out[1].GrantedBps, 0.0);
+		TestEqual(TEXT("A zero-weight flow gets nothing"), Out[2].GrantedBps, 0.0);
+		TestTrue(TEXT("An explicit demand caps a flow and marks it"),
+			FMath::IsNearlyEqual(Out[3].GrantedBps, 120.0, 1.0e-6) && Out[3].bDemandLimited);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSignalTransferScheduled,
+	"CosmFoundry.Signal.TransferScheduled",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSignalTransferScheduled::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FCosmSignalStatus Radio;
+	Radio.bConnected = Radio.Route.bConnected = true;
+	Radio.Route.Path = { TEXT("PROBE"), TEXT("GROUND") };
+	Radio.Route.Links.AddDefaulted();
+	Radio.Route.Links[0].bValid = true;
+	Radio.Route.Links[0].DataRateBps = 100.0;
+	Radio.Route.Links[0].LatencySec = 3.0;
+	Radio.Route.DataRateBps = 100.0;
+	Radio.Route.TotalLatencySec = 3.0;
+
+	// Two equal flows share one 100 bit/s link.
+	const TArray<FName> Path = { TEXT("PROBE"), TEXT("GROUND") };
+	const TArray<double> Capacity = { 100.0 };
+	TArray<FCosmSignalFlow> Flows = {
+		MakeSharedFlow(TEXT("A"), 0, 1.0, 0.0, Path, Capacity),
+		MakeSharedFlow(TEXT("B"), 0, 1.0, 0.0, Path, Capacity)
+	};
+	TArray<FCosmSignalAllocation> Allocations;
+	CosmSignal::AllocateSharedBandwidth(Flows, Allocations);
+	TestEqual(TEXT("Two flows share the single hop"), Allocations.Num(), 2);
+	TestEqual(TEXT("Each flow gets half the link"), Allocations[0].GrantedBps, 50.0);
+
+	FCosmSignalTransfer Shared;
+	FCosmSignalTransfer Raw;
+	Shared.Start(500.0);
+	Raw.Start(500.0);
+	TestFalse(TEXT("Shared flow sends 100 bits in two seconds"), Shared.AdvanceAllocated(Radio, Allocations[0].GrantedBps, 0.0, 2.0));
+	TestEqual(TEXT("Scheduled transfer uses its allocated rate"), Shared.GetRemainingBits(), 400.0);
+	Raw.Advance(Radio, 0.0, 2.0);
+	TestEqual(TEXT("Unallocated transfer still uses the raw route rate"), Raw.GetRemainingBits(), 300.0);
+
+	// A starved flow (granted 0) keeps its queue and does not backfill.
+	TestFalse(TEXT("A zero allocation pauses the transfer"), Shared.AdvanceAllocated(Radio, 0.0, 2.0, 5.0));
+	TestEqual(TEXT("Starved time sends no bits"), Shared.GetRemainingBits(), 400.0);
+	TestFalse(TEXT("Eight more seconds at 50 bit/s finish sending but wait for latency"),
+		Shared.AdvanceAllocated(Radio, 50.0, 5.0, 15.0));
+	TestEqual(TEXT("All bits are now in flight"), Shared.GetRemainingBits(), 0.0);
+	TestTrue(TEXT("The last bit arrives at t=16 after 3 s latency"),
+		Shared.AdvanceAllocated({}, 0.0, 15.0, 16.0));
+	TestTrue(TEXT("Delivered state persists"), Shared.IsDelivered());
+	return true;
+}
+
 #endif

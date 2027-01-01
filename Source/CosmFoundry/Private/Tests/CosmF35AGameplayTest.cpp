@@ -7,6 +7,7 @@
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmVabHangar.h"
 #include "CosmVabSubsystem.h"
+#include "CosmVesselAero.h"
 #include "CosmVesselSystems.h"
 
 using namespace CosmGameplayTest;
@@ -242,6 +243,72 @@ bool FCosmF35ALaunchTest::RunTest(const FString& Parameters)
 		}
 		return false;
 	});
+	AddCommand(Scenario);
+	return true;
+}
+
+// In-game supersonic pass check: launch the catalog F-35A and use the sandbox
+// Mach pass teleport to sample the live AVessel aerodynamics at M0.8 / 1.01 /
+// 1.6 / 2.0 at 2 km AGL. This exercises the same SolveParts path as flight and
+// confirms the distributed component loads remain finite across the transonic
+// and supersonic bands.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmF35ASupersonicPassTest, "CosmFoundry.Flight.F35ASupersonicPass", GameplayFlags)
+
+bool FCosmF35ASupersonicPassTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("launch the F-35A for Mach passes"), [this](ACosmPlayerController& Controller)
+	{
+		UWorld& World = *Controller.GetWorld();
+		UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+		if (!TestTrue(TEXT("Enter VAB"), Vab && Vab->EnterVab(&Controller))) { return true; }
+		Vab->NewEmptyCraft();
+		Vab->SetPendingPart(TEXT("f35a"));
+		Vab->AttachPending(ECosmVabAttach::Root);
+		Vab->StartLaunch();
+		TestNotNull(TEXT("F-35A launched for Mach passes"), Cast<AVessel>(Controller.GetPawn()));
+		return true;
+	});
+	const float Targets[] = {0.8f, 1.01f, 1.6f, 2.0f};
+	for (int32 Pass = 0; Pass < UE_ARRAY_COUNT(Targets); ++Pass)
+	{
+		auto Frame = MakeShared<int32>(0);
+		auto Previous = MakeShared<double>(0.0);
+		const float Target = Targets[Pass];
+		Scenario->AddStep(TEXT("sample live supersonic aerodynamics"), [this, Frame, Previous, Target, Pass](ACosmPlayerController& Controller)
+		{
+			AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+			if (!TestNotNull(TEXT("Controlled F-35A"), Ship)) { return true; }
+			if (*Frame == 0)
+			{
+				Ship->CutThrottle();
+				Controller.CosmMachPass(Target, 2.0f);
+			}
+			++(*Frame);
+			if (*Frame < 14) { return false; }
+			const FCosmAeroResult& A = Ship->LastAero;
+			const double CD = A.DragN / FMath::Max(A.DynamicPressurePa * 42.7, 1.0);
+			TestTrue(FString::Printf(TEXT("Mach %.2f pass retains requested Mach (got %.3f) and finite freestream"),
+				Target, A.Mach),
+				FMath::Abs(A.Mach - Target) < 0.06 && A.DynamicPressurePa > 1000.0
+				&& FMath::IsFinite(A.DragN) && FMath::IsFinite(A.LiftN) && A.DragN > 0.0);
+			TestEqual(FString::Printf(TEXT("Mach %.2f pass reports all 17 F-35A component loads"), Target),
+				A.AircraftLoads.Num(), 17);
+			TestTrue(FString::Printf(TEXT("Mach %.2f pass effective CD=%.4f is physical (0.015-0.10)"), Target, CD),
+				CD > 0.015 && CD < 0.10);
+			if (Pass == 0) { *Previous = A.DragN; }
+			if (Pass == 3)
+			{
+				TestTrue(FString::Printf(TEXT("M2.0 drag %.1f kN exceeds M0.8 drag %.1f kN at the same 2 km pass altitude"),
+					A.DragN / 1000.0, *Previous / 1000.0), A.DragN > 2.5 * *Previous);
+			}
+			AddInfo(FString::Printf(
+				TEXT("F-35A live pass M=%.2f: q=%.0f Pa, drag=%.1f kN, lift=%.1f kN, CD=%.4f, loads=%d"),
+				A.Mach, A.DynamicPressurePa, A.DragN / 1000.0, A.LiftN / 1000.0, CD, A.AircraftLoads.Num()));
+			return true;
+		});
+	}
 	AddCommand(Scenario);
 	return true;
 }

@@ -1,19 +1,32 @@
 # CosmFoundry 技术文档
 
+**[当前开发进度与阶段验收](PROGRESS.md)** · [九个模块](Modules/README.md)
+
 本目录是项目技术文档的唯一入口。代码注释解释“怎么做”，文档解释“为什么这样做、边界是什么、如何验证”。
 
 ## 入门
 
-- [D01 轨道交会、对接与补给任务](Verification/ORBITAL_DOCKING_D01_2026-12-27.md)
+- [主工作树接管与玩法回归](Verification/INTEGRATION_HANDOFF_2027-01-01.md)
+- [自动转移有限点火与后台转移修复（2027-01-02）](Verification/AUTO_TRANSFER_FINITE_BURN_FIX_2027-01-02.md)
+- [D01 燃料余量与部件数值核对（2027-01-02）](Verification/D01_FUEL_AND_PART_AUDIT_2027-01-02.md)
+
+- [PQS 地形碰撞与历史工作树核对](Verification/PQS_INTEGRATION_2027-01-01.md)
+- [阶段性收尾：分级重建、共转面摩擦与多发动机尾焰整合（2027-01-01）](Verification/WRAPUP_CONTACT_STAGING_PLUME_2027-01-01.md)
+
+- [D01 轨道交会、对接与补给任务](Verification/ORBITAL_DOCKING_D01_2026-12-27.md) · [双发射与连续对接测试](Verification/D01_CONTINUOUS_2027-01-01.md)
 - [浮动原点 float→double 与抖动验证（2026-12-29）](Verification/ORIGIN_DOUBLE_AND_FLOAT_AUDIT_2026-12-29.md)
 - [物理公式总览（Markdown 数学渲染）](PHYSICS_FORMULAS.md)
 - [时间变速精度与自动变速倍率优化（2026-12-30）](Verification/TIME_WARP_PRECISION_AND_AUTO_RATE_2026-12-30.md)
 - [星球生成器高低差可见性排查与修复（2026-12-30）](Verification/PLANET_RELIEF_VISIBILITY_2026-12-30.md)
 - [全球生态水文场第一阶段与 Planet Lab 图层（2026-12-30）](Verification/ECOLOGY_HYDROLOGY_FIELD_2026-12-30.md)
 - [星球绘制器绘图导入与主星重新生成（2026-12-31）](Verification/PLANET_PAINTER_IMPORT_AND_NEW_HOME_2026-12-31.md)
+- [F/A-18D Hornet 凸包、完整气动与全可动部件操控（2026-12-31）](Verification/FA18D_AIRCRAFT_2026-12-31.md)
+- [F/A-18D 几何/建模一致性绘图与分块体 SU2 CFD 校核（2026-12-31，优化前基线）](Verification/FA18D_GEOMETRY_AND_SU2_2026-12-31.md)
+- [F/A-18D 真实几何气动与可动部件联动优化（2026-12-31）](Verification/FA18D_REAL_AERO_OPTIMIZATION_2026-12-31.md)
+- [F-35A 接入与标定（2026-12-29）](Verification/F35A_AIRCRAFT_2026-12-29.md) · [超声速气动参考与验证（2026-12-31）](Verification/SUPERSONIC_AERO_REFERENCE_AND_VALIDATION_2026-12-31.md)
 
 
-- [行星大气、飞行和再入](Design/AERO_ENVIRONMENT.md) · [部件气动](Design/VESSEL_AERO.md) · [逐件热力](Design/VESSEL_HEAT.md)
+- [行星大气、飞行和再入](Design/AERO_ENVIRONMENT.md) · [部件气动](Design/VESSEL_AERO.md) · [超音速试飞与逐件受力](Design/MACH_FLIGHT.md) · [逐件热力](Design/VESSEL_HEAT.md)
 - [飞船热网络与轨道推进的架构决策](adr/0009-thermal-network.md)
 - [飞船气动一致性修复与后续标定方案](Design/AERO_CONSISTENCY_PLAN.md)
 - [气动、热力与程序化生态联合验收（2026-12-26）](Verification/AERO_THERMAL_ECOLOGY_2026-12-26.md)
@@ -79,7 +92,7 @@
 - [世界尺度与数值设计](WorldScale.md)
 - [真实尺度方案（提案）](WorldScale_Real.md)
 - [星球光照系统诊断](Lighting_System.md)
-- [待完成事项总览（两方统一）](PENDING_WORK.md)
+- [历史待办快照（2026-12-12）](PENDING_WORK.md)
 
 ## 测试版玩法
 

@@ -1,7 +1,9 @@
 #include "CosmSignalLinkActor.h"
 
 #include "Components/LineBatchComponent.h"
+#include "CosmColonySubsystem.h"
 #include "CosmOriginSubsystem.h"
+#include "CosmPlanetActor.h"
 #include "CosmSignal.h"
 #include "CosmSignalSubsystem.h"
 #include "Engine/World.h"
@@ -168,4 +170,172 @@ void ACosmSignalLinkActor::RefreshLines()
 			TEXT("CosmSignalLines: %d terminal(s), %d link(s)"),
 			Terminals.Num(), DrawnLines);
 	}
+}
+bool UCosmSignalPowerSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game
+		|| WorldType == EWorldType::PIE
+		|| WorldType == EWorldType::GamePreview;
+}
+
+void UCosmSignalPowerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	// Evaluate on the first tick; later updates use a short real-time interval.
+	RefreshAccumulator = 1.0f;
+	PowerUpdateCount = 0;
+	ManagedStationCount = 0;
+}
+
+void UCosmSignalPowerSubsystem::Deinitialize()
+{
+	ManagedStationCount = 0;
+	Super::Deinitialize();
+}
+
+TStatId UCosmSignalPowerSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UCosmSignalPowerSubsystem, STATGROUP_Tickables);
+}
+
+void UCosmSignalPowerSubsystem::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	RefreshAccumulator += DeltaSeconds;
+	if (RefreshAccumulator < 0.25f)
+	{
+		return;
+	}
+	RefreshAccumulator = 0.0f;
+	UpdateGroundStationPower();
+}
+
+void UCosmSignalPowerSubsystem::RefreshPower()
+{
+	UpdateGroundStationPower();
+}
+
+void UCosmSignalPowerSubsystem::UpdateGroundStationPower()
+{
+	UWorld* World = GetWorld();
+	UCosmSignalSubsystem* Signal = World ? World->GetSubsystem<UCosmSignalSubsystem>() : nullptr;
+	if (!World || !Signal)
+	{
+		return;
+	}
+	UCosmColonySubsystem* Colony = World->GetSubsystem<UCosmColonySubsystem>();
+	struct FColonyStation
+	{
+		FName Id;
+		FName BodyName;
+		FCosmTileId Tile;
+		double Demand = 1.0;
+		int32 Priority = 0;
+	};
+	// Snapshot the station list: SetGroundStationPower rebuilds the cached graph
+	// but keeps the ground-station array valid.
+	TArray<FCosmSignalTerminal> Stations = Signal->GetGroundStations();
+	TArray<FColonyStation> Budgeted;
+	for (const FCosmSignalTerminal& Station : Stations)
+	{
+		if (Station.Id.IsNone())
+		{
+			continue;
+		}
+		bool bManaged = false;
+		FName BodyName;
+		FVector LocalOffsetM = FVector::ZeroVector;
+		if (Colony && Signal->GetGroundStationBodyAnchor(Station.Id, BodyName, LocalOffsetM))
+		{
+			ACosmPlanetActor* Planet = Colony->FindPlanetByName(BodyName);
+			if (Planet && !LocalOffsetM.IsNearlyZero())
+			{
+				const FVector DirInertial = LocalOffsetM.GetSafeNormal();
+				FCosmTileId Tile;
+				bool bResolved = Colony->GetTileIdAtDir(
+					Planet, Planet->GetActorQuat().UnrotateVector(DirInertial), Tile);
+				FCosmTileState* TileState = bResolved
+					? Colony->GetTileState(Planet, Tile.CellIndex) : nullptr;
+				if (!TileState || TileState->ColonyId.IsNone())
+				{
+					// Legacy radar stations were registered with a grid-local
+					// direction as if it were an inertial offset. Retry raw.
+					FCosmTileId RawTile;
+					if (Colony->GetTileIdAtDir(Planet, DirInertial, RawTile))
+					{
+						FCosmTileState* RawState = Colony->GetTileState(Planet, RawTile.CellIndex);
+						if (RawState && !RawState->ColonyId.IsNone())
+						{
+							Tile = RawTile;
+							TileState = RawState;
+						}
+					}
+				}
+				if (TileState && !TileState->ColonyId.IsNone())
+				{
+					FColonyStation& Entry = Budgeted.AddDefaulted_GetRef();
+					Entry.Id = Station.Id;
+					Entry.BodyName = BodyName;
+					Entry.Tile = Tile;
+					Entry.Demand = FMath::IsFinite(Station.PowerDemandUnits)
+						? FMath::Max(0.0, Station.PowerDemandUnits) : 1.0;
+					Entry.Priority = Station.PowerPriority;
+					bManaged = true;
+				}
+			}
+		}
+		if (!bManaged)
+		{
+			// Fixed stations, automatic DSN on unclaimed terrain and stations
+			// outside any colony district stay on external power.
+			Signal->SetGroundStationPower(Station.Id, true);
+		}
+	}
+
+	// Within one colony district serve stations by descending priority while
+	// the available Power stock covers the cumulative demand; the rest shed.
+	TArray<bool> Handled;
+	Handled.Init(false, Budgeted.Num());
+	for (int32 Index = 0; Index < Budgeted.Num(); ++Index)
+	{
+		if (Handled[Index])
+		{
+			continue;
+		}
+		const FColonyStation& Anchor = Budgeted[Index];
+		TArray<int32> Group;
+		for (int32 Other = Index; Other < Budgeted.Num(); ++Other)
+		{
+			if (!Handled[Other] && Budgeted[Other].BodyName == Anchor.BodyName
+				&& Budgeted[Other].Tile == Anchor.Tile)
+			{
+				Group.Add(Other);
+			}
+		}
+		Group.Sort([&Budgeted](const int32 A, const int32 B)
+		{
+			if (Budgeted[A].Priority != Budgeted[B].Priority)
+			{
+				return Budgeted[A].Priority > Budgeted[B].Priority;
+			}
+			return Budgeted[A].Id.ToString() < Budgeted[B].Id.ToString();
+		});
+		const double Available = Colony
+			? Colony->GetTileAvailableStock(Anchor.BodyName, Anchor.Tile, TEXT("Power")) : 0.0;
+		double Used = 0.0;
+		for (const int32 Item : Group)
+		{
+			Handled[Item] = true;
+			const FColonyStation& Candidate = Budgeted[Item];
+			const bool bPowered = Candidate.Demand <= 0.0
+				|| Used + Candidate.Demand <= Available + 1.0e-6;
+			if (bPowered && Candidate.Demand > 0.0)
+			{
+				Used += Candidate.Demand;
+			}
+			Signal->SetGroundStationPower(Candidate.Id, bPowered);
+		}
+	}
+	ManagedStationCount = Budgeted.Num();
+	++PowerUpdateCount;
 }

@@ -19,6 +19,9 @@ void SCosmRendezvousControls::Construct(const FArguments& Args)
 	auto AddStart = [&](const TCHAR* Label, bool bDock)
 	{
 		Starts->AddSlot().FillWidth(1).Padding(1)[SNew(SButton).Text(FText::FromString(Label)).IsFocusable(false)
+			.ToolTipText(FText::FromString(bDock
+				? TEXT("Rendezvous, match velocity and dock. Requires RCS and a passive target with a compatible port.")
+				: TEXT("Match velocity and hold nearby without docking.")))
 			.OnClicked_Lambda([this, bDock]()
 			{
 				if (AVessel* Ship = Vessel.Get(nullptr))
@@ -32,7 +35,7 @@ void SCosmRendezvousControls::Construct(const FArguments& Args)
 	};
 	AddStart(TEXT("RENDEZVOUS"), false);
 	AddStart(TEXT("AUTO DOCK"), true);
-	ChildSlot[SNew(SExpandableArea).InitiallyCollapsed(true).HeaderPadding(FMargin(3, 2))
+	ChildSlot[SNew(SExpandableArea).InitiallyCollapsed(!FParse::Param(FCommandLine::Get(), TEXT("CosmDockDemo"))).HeaderPadding(FMargin(3, 2))
 		.HeaderContent()[SNew(STextBlock).Text(FText::FromString(TEXT("RENDEZVOUS & DOCKING")))]
 		.BodyContent()[SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]()
@@ -163,6 +166,10 @@ TSharedRef<SWidget> SCosmRendezvousControls::BuildDockingMission()
 				if (Metrics.FindRef(TEXT("docked")) > 0.0)
 				{
 					Summary += TEXT("  |  DOCKED");
+					if (Task->Steps.IsValidIndex(Task->Index) && Task->Steps[Task->Index].Hold > 0.)
+					{
+						Summary += TEXT("\nHold connection until the countdown ends");
+					}
 					if (const double* Kg = Metrics.Find(TEXT("transferred_fuel_kg")))
 					{
 						Summary += FString::Printf(TEXT("  |  Net fuel %.1f kg"), *Kg);
@@ -183,9 +190,13 @@ TSharedRef<SWidget> SCosmRendezvousControls::BuildDockingMission()
 					{
 						Summary += FString::Printf(TEXT("  |  Rel %.2f m/s"), *Speed);
 					}
-					if (const double* Gap = Metrics.Find(TEXT("port_distance_m")); Gap && *Gap <= 50.0)
+					if (const double* Gap = Metrics.Find(TEXT("port_distance_m")); Gap && *Gap <= 2000.0)
 					{
 						Summary += FString::Printf(TEXT("\nPort gap %.2f m"), *Gap);
+						if (const double* PortSpeed = Metrics.Find(TEXT("closing_speed_mps")))
+						{
+							Summary += FString::Printf(TEXT("  |  Port speed %.2f m/s"), *PortSpeed);
+						}
 						if (const double* Angle = Metrics.Find(TEXT("port_alignment_deg")))
 						{
 							Summary += FString::Printf(TEXT("  |  Alignment %.1f deg"), *Angle);

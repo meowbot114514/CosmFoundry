@@ -27,6 +27,9 @@ public:
 		float InMaxDistanceCm = 8000.0f);
 	void SetFreeCamera(bool bFree);
 	bool IsFreeCamera() const { return bFreeCamera; }
+	/** True while the right/middle mouse button is actively orbiting or panning the bay camera. */
+	bool IsCameraOrbiting() const { return bOrbiting; }
+	bool IsCameraPanning() const { return bPanning; }
 
 	FVector GetFocus() const { return Focus; }
 	float GetDistance() const { return Distance; }

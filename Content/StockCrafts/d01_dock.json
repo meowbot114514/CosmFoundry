@@ -21,9 +21,9 @@
       "loc_m": [0, 0, 28.45], "rot_deg": [0, 0, 0], "scale_m": [2.5, 2.5, 6.0]
     },
     {
-      "part_id": "engine_forge", "stage": 1, "parent": 2, "attach": 2,
+      "part_id": "engine_vac_m", "stage": 1, "parent": 2, "attach": 2,
       "sym_group": -1, "sym_index": 0, "sym_count": 1, "sym_mode": 0,
-      "loc_m": [0, 0, 23.85], "rot_deg": [0, 0, 0], "scale_m": [2.5, 2.5, 3.2]
+      "loc_m": [0, 0, 23.95], "rot_deg": [0, 0, 0], "scale_m": [2.5, 2.5, 3.0]
     },
     {
       "part_id": "cfp-000005", "stage": 1, "parent": 2, "attach": 2,

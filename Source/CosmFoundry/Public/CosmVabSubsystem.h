@@ -129,10 +129,27 @@ public:
 	void DuplicateSelected();
 	void MoveSelectedStage(int32 Delta);
 	void RotateSelected(bool bYaw);
-	void SetSymmetry(int32 Count) { SymmetryCount = FMath::Clamp(Count, 1, 8); }
+	/** Upper bound of radial/axis symmetry copies accepted by the editor. */
+	static constexpr int32 MaxAxisCount = 12;
+	void SetSymmetry(int32 Count)
+	{
+		SymmetryCount = FMath::Clamp(Count, 1, MaxAxisCount);
+		if (SymmetryCount > 1) { LastAxisCount = SymmetryCount; }
+	}
 	int32 GetSymmetry() const { return SymmetryCount; }
 	void SetSymmetryMode(ECosmVabSymmetryMode Mode);
 	ECosmVabSymmetryMode GetSymmetryMode() const { return SymmetryMode; }
+	/**
+	 * Axis edit: while enabled, attaching a part to a side socket places the
+	 * configured number of symmetric copies around the parent's stack axis.
+	 */
+	void SetAxisEditEnabled(bool bEnabled);
+	bool IsAxisEditEnabled() const { return SymmetryMode == ECosmVabSymmetryMode::Radial && SymmetryCount > 1; }
+	/** Set and enable the axis-copy count (2..MaxAxisCount). */
+	void SetAxisCount(int32 Count);
+	int32 GetAxisCount() const { return SymmetryCount; }
+	/** Last configured count, retained while axis edit is toggled off. */
+	int32 GetAxisCountSetting() const { return LastAxisCount; }
 	/** Pull the selected part onto the nearest free node / craft centerline. */
 	void FitSelectedToNearest();
 	void AutoStage();
@@ -332,6 +349,7 @@ private:
 	friend class FCosmAeroLabView;
 	friend class FCosmVabFairingDesignerTest;
 	friend class FCosmVabPartEditingTest;
+	friend class FCosmVabFreeRadialAxisTest;
 #endif
 	// ---- owned runtime objects ----------------------------------------
 	UPROPERTY()
@@ -444,6 +462,8 @@ private:
 	int32 HoveredIndex = INDEX_NONE;
 	int32 ActiveStage = 0;
 	int32 SymmetryCount = 1;
+	/** Remembered axis-copy count so the floating panel slider keeps its value while axis edit is off. */
+	int32 LastAxisCount = 4;
 	ECosmVabSymmetryMode SymmetryMode = ECosmVabSymmetryMode::Radial;
 	int32 NextSymmetryGroup = 0;
 	int32 MaxStage = 0;
@@ -496,12 +516,29 @@ private:
 	bool bPointerOverFloatingPanel = false;
 	FVector2D LastDrawCursor = FVector2D(-1.0e6, -1.0e6);
 	int32 FairingDesignerPartIndex = INDEX_NONE;
+	/** Frozen construction plane for fairing drawing; camera moves must not alter it. */
+	bool bFairingDrawPlaneValid = false;
+	/** Swallows the first pointer delta after camera orbit/pan so navigation never edits the shell. */
+	bool bFairingNavAbsorb = false;
+	FVector FairingDrawBottomWorld = FVector::ZeroVector;
+	FVector FairingDrawAxisWorld = FVector::UpVector;
+	FVector FairingDrawPlaneNormalWorld = FVector::ForwardVector;
+	bool ComputeFairingDrawPoint(const FVector& RayOrigin, const FVector& RayDir,
+		double& OutHeightM, double& OutRadiusM) const;
 	void UpdateFairingDrawing(float DeltaTime);
 	TArray<bool> PartConnected;
 	TBitArray<> TopOccupied;
 	TBitArray<> BottomOccupied;
 	TMultiMap<int32, int32> RadialChildren;
 	bool RadialSlotTaken(int32 ParentIndex, const FVector& Direction, int32 Ignore = INDEX_NONE) const;
+	/** True when a radial child with this angular footprint would overlap an existing side child. */
+	bool RadialDirectionFreeForChild(int32 ParentIndex, const FVector& Direction,
+		const UPartDefinition* Child, int32 IgnoreGroup = INDEX_NONE,
+		int32 IgnorePart = INDEX_NONE, bool bIncludeAxisCopies = false) const;
+	/** Closest free angle around the parent axis to DesiredDir (craft-local, perpendicular to axis). */
+	FVector ResolveFreeRadialDirection(int32 ParentIndex, const FVector& DesiredDir,
+		const UPartDefinition* Child, int32 IgnoreGroup = INDEX_NONE,
+		int32 IgnorePart = INDEX_NONE, bool bIncludeAxisCopies = false) const;
 	CosmVabGraph::FPartGrid SnapGrid;
 	struct FProjectedNode
 	{
@@ -567,9 +604,9 @@ private:
 		FName PartId, const FVector2D& ScreenPos,
 		FCosmVabDropTarget& OutTarget);
 	int32 FindNearestFreeNodeOnPart(
-		int32 PartIndex, const FVector& ContactWorld,
+		int32 PartIndex, const FVector& ContactWorld, const UPartDefinition& Child,
 		ECosmVabAttach& OutSide, FVector& OutRadialDir,
-		FVector& OutNodeWorld) const;
+		FVector& OutNodeWorld, int32 IgnoreGroup = INDEX_NONE) const;
 	void CommitDropTarget(const FCosmVabDropTarget& Target);
 
 	// ---- symmetry / fitting -------------------------------------------
@@ -591,8 +628,18 @@ private:
 	bool FindNearestFreeNode(
 		const FVector2D& ScreenPos, int32& OutParent, ECosmVabAttach& OutSide,
 		FVector& OutRadialDir, double MaxPixels);
+	bool FindNearestFreeNodeForChild(
+		const FVector2D& ScreenPos, const UPartDefinition& Child,
+		int32& OutParent, ECosmVabAttach& OutSide, FVector& OutRadialDir,
+		double MaxPixels);
+	bool FindNearestFreeNodeCore(
+		const FVector2D& ScreenPos, const UPartDefinition* Child,
+		int32& OutParent, ECosmVabAttach& OutSide, FVector& OutRadialDir,
+		double MaxPixels);
 
 	// ---- gizmo state --------------------------------------------------
+	/** Screen-space pick test for the selected part's three move axes and yaw ring. */
+	ECosmVabGizmoMode HitTestGizmo(const FVector2D& Mouse) const;
 	bool TryBeginGizmoDrag();
 	void UpdateGizmoDrag();
 	void EndGizmoDrag();

@@ -106,6 +106,13 @@ void UCosmPlayMenuSubsystem::Pause()
 	if (const auto* PC = Player.Get(); PC && PC->IsVabMode())
 	{
 		auto* Vab = PC->GetWorld()->GetSubsystem<UCosmVabSubsystem>();
+		if (Vab && Vab->IsFairingDrawing())
+		{
+			// ESC finishes fairing drawing instead of opening the pause menu;
+			// RMB orbit/pan never reaches this path.
+			Vab->EndFairingDrawing();
+			return;
+		}
 		if (Vab && Vab->CancelActiveEdit()) { return; }
 	}
 	OpenMenu(false);

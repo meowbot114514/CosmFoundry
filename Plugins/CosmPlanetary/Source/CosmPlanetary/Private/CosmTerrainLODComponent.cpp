@@ -1369,6 +1369,22 @@ void UCosmTerrainLODComponent::ReleaseChunkMesh(FCosmChunkEntry& Entry)
 	(void)Planet;
 }
 
+FTransform UCosmTerrainLODComponent::PreviousCollisionPose(const FTransform& CurrentWorldCm,
+	const FVector& PlanetWorldCm, const FVector& SpinRadPerSec, double DeltaSec)
+{
+	const double Rate = SpinRadPerSec.Size();
+	if (!FMath::IsFinite(DeltaSec) || DeltaSec <= 0.0 || !FMath::IsFinite(Rate) || Rate <= 0.0)
+	{
+		return CurrentWorldCm;
+	}
+	// Both translations are already in cm. Rewind the complete pose about
+	// the spin axis so off-centre contacts also carry the right velocity.
+	const FQuat Rewind(SpinRadPerSec / Rate, -Rate * DeltaSec);
+	const FVector OffsetCm = CurrentWorldCm.GetLocation() - PlanetWorldCm;
+	return FTransform((Rewind * CurrentWorldCm.GetRotation()).GetNormalized(),
+		PlanetWorldCm + Rewind.RotateVector(OffsetCm));
+}
+
 void UCosmTerrainLODComponent::BuildCollisionChunk(
 	const FCosmQuadId& Quad,
 	FCosmChunkEntry& Entry,
@@ -1485,23 +1501,13 @@ void UCosmTerrainLODComponent::UploadCollisionMesh(
 			const FQuat PlanetRot = PlanetTM.GetRotation();
 			const FVector WorldCenter = PlanetTM.TransformPosition(CenterRelCm);
 			const UPlanetDefinition* Def = Planet->GetPlanetDefinition();
-			const bool bSpins = ACosmPlanetActor::IsRotationEnabled() && Def
-				&& FMath::Abs(Def->RotationPeriodSec) > UE_KINDA_SMALL_NUMBER;
+			const bool bSpins = ACosmPlanetActor::IsRotationEnabled() && Def && !Planet->IsVisualRotationFrozen();
 			const FVector Spin = bSpins
 				? FCosmBodyFrame::AngularVelocityRadPerSec(Def->RotationPeriodSec, Def->AxialTiltDeg)
 				: FVector::ZeroVector;
-			const FVector SurfaceVelCmS = FVector::CrossProduct(
-				Spin, WorldCenter - Planet->GetActorLocation()) * 100.0;
-			double Dt = World->GetDeltaSeconds();
-			if (Dt < 1.0e-4)
-			{
-				Dt = 1.0 / 60.0;
-			}
-			Dt = FMath::Clamp(Dt, 1.0 / 120.0, 0.1);
 			const FTransform CurTM(PlanetRot, WorldCenter);
-			const FTransform PrevTM(PlanetRot, WorldCenter - SurfaceVelCmS * Dt);
-			// Seed the first physics step with a real Prev->Cur sweep so a newly
-			// cooked chunk already carries the planet's surface velocity.
+			const FTransform PrevTM = PreviousCollisionPose(
+				CurTM, Planet->GetActorLocation(), Spin, World->GetDeltaSeconds());
 			Body->SetBodyTransform(PrevTM, ETeleportType::TeleportPhysics);
 			Body->SetBodyTransform(CurTM, ETeleportType::None);
 		}
@@ -1693,38 +1699,49 @@ void UCosmTerrainLODComponent::MaybeBuildCollision(FCosmChunkEntry& Entry)
 
 bool UCosmTerrainLODComponent::HasReadyCollisionNear(const FVector& FocusRelM, double RadiusM) const
 {
-	(void)RadiusM;
+	const double DistanceM = FocusRelM.Size();
+	if (!FMath::IsFinite(RadiusM) || RadiusM <= 0.0 || !FMath::IsFinite(DistanceM) || DistanceM <= 1.0)
+	{
+		return false;
+	}
+	const FVector Up = FocusRelM / DistanceM;
+	const FVector DownCm = -Up * (FMath::Min(RadiusM, DistanceM) * 100.0);
 	for (const TPair<int64, FCosmChunkEntry>& Pair : Chunks)
 	{
 		const FCosmChunkEntry& Entry = Pair.Value;
-		if (!Entry.bVisible || !Entry.bCollisionBuilt
-			|| !Entry.CollisionMesh || !Entry.CollisionMesh->IsQueryCollisionEnabled())
+		UProceduralMeshComponent* Collision = Entry.CollisionMesh.Get();
+		if (!Entry.bVisible || !Entry.bCollisionBuilt || !Collision
+			|| !Collision->IsQueryCollisionEnabled() || !Collision->IsPhysicsCollisionEnabled()
+			|| Collision->GetCollisionResponseToChannel(ECC_PhysicsBody) != ECR_Block)
 		{
 			continue;
 		}
-		const FBodyInstance* Body = Entry.CollisionMesh->GetBodyInstance();
+		// Cull against the cached local bounds before locking any Chaos body.
+		// An AABB alone includes empty corners of sloping and cross-face patches.
+		const FProcMeshSection* Section = Collision->GetProcMeshSection(0);
+		const FVector FocusLocalCm = (FocusRelM - Entry.CenterRelM) * 100.0;
+		// Start 1 cm outside to include a root already resting on a triangle.
+		const FVector StartCm = FocusLocalCm + Up;
+		const FVector EndCm = FocusLocalCm + DownCm;
+		if (!Section || !FMath::LineBoxIntersection(Section->SectionLocalBox.ExpandBy(1.0),
+			StartCm, EndCm, EndCm - StartCm))
+		{
+			continue;
+		}
+		const FBodyInstance* Body = Collision->GetBodyInstance();
 		if (!Body || !Body->IsValidBodyInstance())
 		{
 			continue;
 		}
-		const double CenterRadius = Entry.CenterRelM.Size();
-		if (CenterRadius <= 1.0)
+		// Trace the cooked shape in its own current physics pose. During a
+		// kinematic update this can lag the component target by one spin step.
+		const FTransform PhysicsPose = Body->GetUnrealWorldTransform(false, true);
+		FHitResult Hit;
+		if (Body->LineTrace(Hit, PhysicsPose.TransformPosition(StartCm),
+			PhysicsPose.TransformPosition(EndCm), /*bTraceComplex=*/true, /*bReturnPhysicalMaterial=*/false))
 		{
-			continue;
+			return true;
 		}
-		const FVector Up = Entry.CenterRelM / CenterRadius;
-		// Project the vessel root onto the chunk's tangent plane: the root sits
-		// ~14 m above the surface and must not fail the chunk's thin radial bounds.
-		const FVector FocusOnPlane = FocusRelM - Up * (FVector::DotProduct(FocusRelM, Up) - CenterRadius);
-		const FBox LocalBox = Entry.CollisionMesh->CalcBounds(FTransform::Identity).GetBox();
-		const FVector FocusChunkLocalCm = (FocusOnPlane - Entry.CenterRelM) * 100.0;
-		// The focus must actually sit over this chunk's footprint, not merely a
-		// neighbour whose collision finished first.
-		if (!LocalBox.ExpandBy(250.0).IsInsideOrOn(FocusChunkLocalCm))
-		{
-			continue;
-		}
-		return true;
 	}
 	return false;
 }

@@ -59,10 +59,12 @@ protected:
 	void DrawTimeBadge();
 	void DrawTransferPlannerLegend();
 	void DrawNightSky();
+	void DrawFlightLoads();
 	void DrawBodyOrbits2D();
 	void DrawColonyMarkers2D();
 	void DrawVesselMarkers(const ACosm3DMapPawn& MapPawn, const APlayerController& PC);
 	void DrawSignalMarginLegend();
+	void DrawSignalRouteSummary();
 	void DrawManeuverGizmo(const ACosm3DMapPawn& MapPawn, const APlayerController& PC);
 	/** 2D fallback line: true when a solid body sphere covers this 3D segment. */
 	bool IsUniverseSegmentHidden(

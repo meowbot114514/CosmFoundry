@@ -19,6 +19,13 @@ class UStaticMesh;
  */
 namespace CosmVesselAssembler
 {
+	/** Engine visual lookup by definition index. Large craft share a component. */
+	struct FEngineVisual
+	{
+		TWeakObjectPtr<UStaticMeshComponent> Mesh;
+		int32 InstanceIndex = INDEX_NONE;
+	};
+
 	/** Use the same custom mesh or stock primitive for an independently detached part. */
 	UStaticMesh* GetPartMesh(const UPartDefinition& Part);
 	/** Two-stage launch vehicle (booster + upper stage + command pod). */
@@ -87,7 +94,8 @@ namespace CosmVesselAssembler
 		int32 MinStage,
 		TArray<UStaticMeshComponent*>& OutMeshes,
 		TArray<int32>& OutStages,
-		TArray<int32>* OutPartIndices = nullptr);
+		TArray<int32>* OutPartIndices = nullptr,
+		TMap<int32, FEngineVisual>* OutEngineVisuals = nullptr);
 
 	/**
 	 * Destroy a part visual component and any detail children attached to it.

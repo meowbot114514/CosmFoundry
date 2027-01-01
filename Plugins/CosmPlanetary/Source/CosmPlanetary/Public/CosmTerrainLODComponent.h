@@ -289,7 +289,7 @@ public:
 	int32 GetTotalTriangleCount() const { return TotalTriangles; }
 	int32 GetVisibleWithoutSectionCount() const { return VisibleWithoutSection; }
 	int32 GetBoundsMismatchCount() const { return BoundsMismatchChunks; }
-	/** True when a visible anchored chunk near FocusRelM already owns an enabled cooked collision twin. */
+	/** Test the radial segment from the body-fixed focus (metres) down by RadiusM against cooked terrain. */
 	bool HasReadyCollisionNear(const FVector& FocusRelM, double RadiusM) const;
 	/** Kinematic targets for the detached collision twins follow the planet transform. */
 	void SyncCollisionTransforms();
@@ -332,6 +332,11 @@ public:
 
 private:
 	friend class FCosmPqsChunkPlacementTest;
+	friend class FCosmPqsCollisionReadinessTest;
+
+	/** Rewind a freshly cooked twin by one physics frame about the current world-space planet centre. */
+	static FTransform PreviousCollisionPose(const FTransform& CurrentWorldCm,
+		const FVector& PlanetWorldCm, const FVector& SpinRadPerSec, double DeltaSec);
 
 	bool ResolveQuadtreeFocus(FVector& OutFocusRelM, double& OutAltM) const;
 	void UpdateQuadtree();

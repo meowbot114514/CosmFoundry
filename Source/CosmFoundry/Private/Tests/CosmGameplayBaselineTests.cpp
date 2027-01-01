@@ -1871,15 +1871,31 @@ bool FCosmBaselinePartMassAndThrust::RunTest(const FString& Parameters)
 			{
 				return Part.DefinitionIndex == 1 && Part.FuelKg == 2054.0 && Part.MassKg == 2224.0;
 			}));
+		// Use the installed transforms (legacy craft import can shift the reference)
+		// and independent fixture masses. Visual scale must not scale a physical offset.
+		const auto& Parts = Vessel->GetVesselDefinition()->Parts;
+		if (!TestEqual(TEXT("Fixture mounts"), Parts.Num(), 3)) { return true; }
+		auto CenterAt = [&Parts](int32 Index)
+		{
+			const auto& Mount = Parts[Index];
+			return Mount.RelTransform.TransformPositionNoScale(Mount.Part->Physics.CenterOfMassM * 100.0) * 0.01;
+		};
+		const FVector DryMoment = CenterAt(0) * 900.0 + CenterAt(1) * 170.0 + CenterAt(2) * 200.0;
+		const auto ExpectedCenter = [&](double FuelKg)
+		{
+			return (DryMoment + CenterAt(1) * FuelKg) / (1270.0 + FuelKg);
+		};
+		AddInfo(FString::Printf(TEXT("Three-part COM in m: actual %s, expected %s"),
+			*Vessel->CenterOfMassLocalM.ToString(), *ExpectedCenter(2054.0).ToString()));
 		TestTrue(TEXT("Full-fuel centre follows the three-part mass distribution"),
-			Vessel->CenterOfMassLocalM.Equals(FVector(0.045126, 0.0, 2.871540), 1.0e-5));
+			Vessel->CenterOfMassLocalM.Equals(ExpectedCenter(2054.0), 1.0e-5));
 
 		Vessel->RestoreStageFuelState(0, {900.0});
-		TestTrue(TEXT("Restoring half fuel moves the centre toward the dry parts"),
-			Vessel->CenterOfMassLocalM.Equals(FVector(0.069124, 0.0, 3.069124), 1.0e-5));
+		TestTrue(TEXT("Restoring 900 kg of fuel moves the centre toward the dry parts"),
+			Vessel->CenterOfMassLocalM.Equals(ExpectedCenter(900.0), 1.0e-5));
 		Vessel->RestoreStageFuelState(0, {0.0});
 		TestTrue(TEXT("Empty fuel state uses the dry distribution"),
-			Vessel->CenterOfMassLocalM.Equals(FVector(0.118110, 0.0, 3.472441), 1.0e-5));
+			Vessel->CenterOfMassLocalM.Equals(ExpectedCenter(0.0), 1.0e-5));
 
 		Vessel->RefillAllStageFuel();
 		const double OrbitRadiusM = Home.SurfaceRadiusM + FMath::Max(300000.0, Home.AtmosphereTopM + 50000.0);
@@ -1905,8 +1921,10 @@ bool FCosmBaselinePartMassAndThrust::RunTest(const FString& Parameters)
 			[](const FCosmPartMassState& Part) { return Part.DefinitionIndex == 1; });
 		TestTrue(TEXT("Only the attached tank supplies fuel"), Tank && Vessel->GetFuelKg() < 2054.0
 			&& FMath::IsNearlyEqual(Tank->FuelKg, Vessel->GetFuelKg()));
+		// The vertical thrust acts 0.75 m off axis. The lever arm changes as fuel burns.
+		const double ExpectedMomentNm = (Vessel->CenterOfMassLocalM.X - 0.75) * 130000.0;
 		TestEqual(TEXT("The offset engine produces the expected lateral moment"),
-			Vessel->GetThrustTorqueLocalNm().Y / Vessel->GetThrottle(), -91633.57, 20.0);
+			Vessel->GetThrustTorqueLocalNm().Y / Vessel->GetThrottle(), ExpectedMomentNm, 20.0);
 		TestTrue(TEXT("The thrust rotates the craft toward negative X"), Vessel->GetActorUpVector().X < -0.001);
 		Vessel->SetRemoteControlActive(false);
 		Vessel->CutThrottle();

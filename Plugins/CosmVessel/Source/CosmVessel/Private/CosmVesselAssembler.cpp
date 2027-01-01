@@ -664,10 +664,13 @@ double CosmVesselAssembler::ComputeLowestPartBottomM(
 			continue;
 		}
 		// Contact uses the physics collision proxy, never the rendered mesh.
+		// The proxy support must follow the part's attitude: a rotated box
+		// reaches below its mount by the projected half extents, not just Z.
+		const FVector UpLocal = Instance.RelTransform.GetRotation().GetNormalized().UnrotateVector(FVector::UpVector);
 		const double BottomM = Instance.RelTransform.GetLocation().Z / 100.0
 			- (Part->Physics.IsHullShaped()
-				? Part->Physics.HullSupportM(Instance.RelTransform.GetRotation().UnrotateVector(-FVector::UpVector))
-				: Part->Physics.GetProxyExtentM().Z);
+				? Part->Physics.HullSupportM(-UpLocal)
+				: FVector::DotProduct(UpLocal.GetAbs(), Part->Physics.GetProxyExtentM()));
 		LowestZ = FMath::Min(LowestZ, BottomM);
 	}
 	return LowestZ == TNumericLimits<double>::Max() ? 0.0 : LowestZ;
@@ -749,6 +752,7 @@ bool CosmVesselAssembler::FindStageDecouplerLink(
 	const UVesselDefinition& Definition, int32 Stage, FCosmDecouplerLink& OutLink)
 {
 	OutLink = FCosmDecouplerLink();
+	int32 DecouplerCount = 0;
 	for (int32 Index = 0; Index < Definition.Parts.Num(); ++Index)
 	{
 		const FCosmVesselPartInstance& Instance = Definition.Parts[Index];
@@ -757,8 +761,13 @@ bool CosmVesselAssembler::FindStageDecouplerLink(
 			continue;
 		}
 		OutLink.ChildPartIndices.Add(Index);
-		if (Instance.Part->bDecoupler && (OutLink.DecouplerPartIndex == INDEX_NONE
-			|| Instance.Part->PartId.LexicalLess(OutLink.DecouplerPartId)))
+		if (!Instance.Part->bDecoupler)
+		{
+			continue;
+		}
+		++DecouplerCount;
+		if (OutLink.DecouplerPartIndex == INDEX_NONE
+			|| Instance.Part->PartId.LexicalLess(OutLink.DecouplerPartId))
 		{
 			OutLink.DecouplerPartIndex = Index;
 			OutLink.DecouplerPartId = Instance.Part->PartId;
@@ -770,10 +779,12 @@ bool CosmVesselAssembler::FindStageDecouplerLink(
 	{
 		OutLink.SeparationImpulseMps = SeparationImpulseFor(
 			Definition.Parts[OutLink.DecouplerPartIndex].RelTransform.GetLocation() / 100.0);
+		// The simultaneous release path creates one child for the whole stage.
+		// A single ring's half-space cannot describe several different interfaces.
 		// Keep the release set to the parts actually joined to this decoupler;
 		// the plain stage list stays as the fallback when topology is unusable.
 		TArray<int32> Component;
-		if (CosmStructure::DecouplerReleaseSet(
+		if (DecouplerCount == 1 && CosmStructure::DecouplerReleaseSet(
 			CosmStructure::BuildGraph(Definition), Definition.Parts,
 			OutLink.DecouplerPartIndex, Stage, Component) > 0)
 		{
@@ -894,8 +905,13 @@ void CosmVesselAssembler::BuildPartVisuals(
 	int32 MinStage,
 	TArray<UStaticMeshComponent*>& OutMeshes,
 	TArray<int32>& OutStages,
-	TArray<int32>* OutPartIndices)
+	TArray<int32>* OutPartIndices,
+	TMap<int32, FEngineVisual>* OutEngineVisuals)
 {
+	if (OutEngineVisuals)
+	{
+		OutEngineVisuals->Reset();
+	}
 	if (OutPartIndices)
 	{
 		OutPartIndices->Reset();
@@ -920,6 +936,7 @@ void CosmVesselAssembler::BuildPartVisuals(
 		CosmVesselVisuals::EStyle Style = CosmVesselVisuals::EStyle::Painted;
 		int32 Stage = 0;
 		TArray<FTransform> Transforms;
+		TArray<TPair<int32, int32>> EngineInstances;
 	};
 	TArray<FBatch> Batches;
 	TMap<TTuple<int32, UStaticMesh*, uint8, FLinearColor, UMaterialInterface*>, int32> LastBatchByAppearance;
@@ -998,6 +1015,10 @@ void CosmVesselAssembler::BuildPartVisuals(
 			{
 				OutPartIndices->Add(PartIndex);
 			}
+			if (OutEngineVisuals && Part->HasEngine())
+			{
+				OutEngineVisuals->Add(PartIndex).Mesh = Component;
+			}
 			for (int32 LayerIndex = 1; LayerIndex < Layers.Num(); ++LayerIndex)
 			{
 				const CosmVesselVisuals::FLayer& Layer = Layers[LayerIndex];
@@ -1038,7 +1059,11 @@ void CosmVesselAssembler::BuildPartVisuals(
 			Batches[BatchIndex].Material = MaterialOverride;
 			Batches[BatchIndex].Stage = Instance.Stage;
 		}
-		Batches[BatchIndex].Transforms.Add(VisualTransform);
+		const int32 InstanceIndex = Batches[BatchIndex].Transforms.Add(VisualTransform);
+		if (OutEngineVisuals && Part->HasEngine())
+		{
+			Batches[BatchIndex].EngineInstances.Emplace(PartIndex, InstanceIndex);
+		}
 	}
 	for (FBatch& Batch : Batches)
 	{
@@ -1064,6 +1089,15 @@ void CosmVesselAssembler::BuildPartVisuals(
 		if (OutPartIndices)
 		{
 			OutPartIndices->Add(INDEX_NONE);
+		}
+		if (OutEngineVisuals)
+		{
+			for (const auto& Entry : Batch.EngineInstances)
+			{
+				FEngineVisual& Visual = OutEngineVisuals->Add(Entry.Key);
+				Visual.Mesh = Component;
+				Visual.InstanceIndex = Entry.Value;
+			}
 		}
 	}
 }

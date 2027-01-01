@@ -9,6 +9,9 @@
 #include "CosmConstraintSolver.h"
 #include "CosmContact.h"
 #include "CosmInertia.h"
+#include "CosmSurfaceContact.h"
+#include "CosmVesselAssembler.h"
+#include "CosmVesselTypes.h"
 
 namespace
 {
@@ -915,6 +918,75 @@ bool FCosmContactEnergyAuditTest::RunTest(const FString& Parameters)
 			FMath::Abs(EnergyAfter / EnergyBefore - 0.25) < 1.0e-6);
 		TestTrue(TEXT("Restitution never adds energy"), EnergyAfter <= EnergyBefore + 1.0e-9);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmMovingSurfaceTest, "CosmFoundry.Contact.MovingSurface",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmMovingSurfaceTest::RunTest(const FString& Parameters)
+{
+	using namespace CosmSurfaceContact;
+	const FVector RootMps(0.0, 110.0, 0.0);
+	const FVector Omega(0.0, 1.0, 0.0);
+	const FVector Arm(0.0, 0.0, 10.0);
+	const FVector ComMps = VelocityAtOffset(RootMps, Omega, Arm);
+	TestTrue(TEXT("Chaos receives rotating COM velocity"), ComMps.Equals(FVector(10.0, 110.0, 0.0)));
+	TestTrue(TEXT("Exit restores reference velocity"), VelocityAtOffset(ComMps, Omega, -Arm).Equals(RootMps));
+
+	auto* Craft = NewObject<UVesselDefinition>();
+	auto& Mount = Craft->Parts.AddDefaulted_GetRef();
+	Mount.Part = NewObject<UPartDefinition>(Craft);
+	Mount.Part->Physics.SizeM = FVector(4.0, 2.0, 1.0);
+	Mount.RelTransform = FTransform(FQuat(FVector::RightVector, UE_DOUBLE_PI * 0.5), FVector(0.0, 0.0, 500.0));
+	TestTrue(TEXT("A rotated upper stage entirely above the old root retains signed reach"),
+		FMath::IsNearlyEqual(CosmVesselAssembler::ComputeGroundContactClearanceM(*Craft, 0), -2.5));
+
+	const FCosmInertiaTensor Inverse = FCosmInertiaTensor::FromDiagonal(FVector(0.01));
+	FSupport Point;
+	Point.LoadN = 1000.0;
+	Point.Material.FrictionStatic = 0.8;
+	Point.Material.FrictionDynamic = 0.4;
+	auto Solve = [&](FVector Velocity, FVector Spin = FVector::ZeroVector)
+	{
+		Point.TangentImpulseNs = FVector::ZeroVector;
+		SolveFriction(MakeArrayView(&Point, 1), 0.01, 100.0, FQuat::Identity, Inverse, Velocity, Spin);
+		return Point.TangentImpulseNs;
+	};
+	TestTrue(TEXT("Static friction arrests slow motion without reversal"),
+		Solve(FVector(0.06, 0.0, -2.0)).Equals(FVector(-6.0, 0.0, 0.0), 1.e-8));
+	TestTrue(TEXT("Sliding impulse equals mu_d N dt, independent of iterations"),
+		Solve(FVector(2.0, 0.0, -5.0)).Equals(FVector(-4.0, 0.0, 0.0), 1.e-8));
+	Point.ArmM = FVector(0.0, 0.0, -1.0);
+	TestTrue(TEXT("Rolling without slip has zero friction"), Solve(FVector::ForwardVector, Omega).IsNearlyZero());
+	TestTrue(TEXT("Pure spin drags the foot and yields a restoring torque"),
+		Solve(FVector::ZeroVector, Omega).Equals(FVector(4.0, 0.0, 0.0)));
+	Point.Normal = FVector(0.6, 0.0, 0.8);
+	const FVector OnSlope = Solve(FVector::ForwardVector);
+	TestTrue(TEXT("Slope friction tangent to local face"), !OnSlope.IsNearlyZero() && FMath::Abs(Point.Normal | OnSlope) < 1.e-8);
+	Point.LoadN = 0.0;
+	TestTrue(TEXT("Thrust unloading the contact removes friction"), Solve(FVector::ForwardVector).IsNearlyZero());
+
+	FSupport Feet[4];
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		Feet[Index].ArmM = FVector(Index & 1 ? 1.0 : -1.0, Index & 2 ? 1.0 : -1.0, -10.0);
+		Feet[Index].LoadN = 250.0;
+	}
+	SolveFriction(MakeArrayView(Feet), 0.01, 100.0, FQuat::Identity, Inverse,
+		FVector::ZeroVector, FVector(0.001, -0.001, 0.0));
+	for (const FSupport& Foot : Feet)
+	{
+		TestTrue(TEXT("Small solver tilt corrections cannot propel a four-foot stance"), Foot.TangentImpulseNs.IsNearlyZero());
+	}
+	SolveFriction(MakeArrayView(Feet), 0.01, 100.0, FQuat::Identity, Inverse,
+		FVector::ZeroVector, FVector(0.0, 0.0, 0.1));
+	FVector AngularImpulse = FVector::ZeroVector;
+	for (const FSupport& Foot : Feet)
+	{
+		AngularImpulse += Foot.ArmM ^ Foot.TangentImpulseNs;
+	}
+	TestTrue(TEXT("Loaded feet still resist yaw"), AngularImpulse.Z < 0.0);
 	return true;
 }
 

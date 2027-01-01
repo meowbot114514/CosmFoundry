@@ -164,4 +164,121 @@ bool FCosmLargeVesselReleaseTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmStageRebuildTest, "CosmFoundry.Part.StageRebuild",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmStageRebuildTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World)) { return false; }
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	AVessel* Ship = World->SpawnActor<AVessel>();
+	if (!TestNotNull(TEXT("Stage vessel"), Ship)) { return false; }
+
+	UVesselDefinition* Craft = NewObject<UVesselDefinition>(Ship);
+	auto Add = [Craft](FName Id, int32 Stage, double ZM, double DryKg, int32 Parent)
+	{
+		auto* Part = NewObject<UPartDefinition>(Craft);
+		Part->PartId = Id;
+		Part->Physics.DryMassKg = DryKg;
+		Part->Physics.SizeM = FVector(1.0);
+		Part->Visual.MeshScaleM = Part->Physics.SizeM;
+		Part->bConfigMigrated = true;
+		auto& Mount = Craft->Parts.AddDefaulted_GetRef();
+		Mount.Part = Part;
+		Mount.Stage = Stage;
+		Mount.RelTransform.SetLocation(FVector(0.0, 0.0, ZM * 100.0));
+		Mount.Links.InstanceId = FGuid::NewGuid();
+		if (Parent != INDEX_NONE) { Mount.Links.ParentId = Craft->Parts[Parent].Links.InstanceId; }
+		return Part;
+	};
+
+	// The auxiliary tank has the same stage number as the booster, but sits
+	// on the retained side of the ring. Stage 0 starts 25% full and 1 at 62.5%.
+	Add(TEXT("pod"), 1, 5.0, 300.0, INDEX_NONE)->bIsCommand = true;
+	auto* Upper = Add(TEXT("upper"), 1, 3.0, 100.0, 0);
+	Upper->Tank.CapacityKg = 400.0;
+	Upper->Engine.MaxThrustN = 12000.0;
+	auto* Aux = Add(TEXT("upper_aux"), 0, 2.0, 40.0, 1);
+	Aux->Tank.CapacityKg = 200.0;
+	Add(TEXT("ring"), 0, 0.0, 50.0, 1)->bDecoupler = true;
+	auto* Booster = Add(TEXT("booster"), 0, -4.0, 100.0, 3);
+	Booster->Tank.CapacityKg = 200.0;
+	Booster->Engine.MaxThrustN = 24000.0;
+	auto* Jet = Add(TEXT("jet"), 0, -3.0, 20.0, 4);
+	Jet->RcsThrustN = 100.0;
+	Jet->RcsJetDirections = { FVector::ForwardVector };
+
+	// Simultaneous rings are a single whole-stage event under the current
+	// assembler contract. One ring's half-space must not clip the other.
+	Aux->bDecoupler = true;
+	FCosmDecouplerLink Multi;
+	TestTrue(TEXT("Multiple rings resolve"), CosmVesselAssembler::FindStageDecouplerLink(*Craft, 0, Multi));
+	TestEqual(TEXT("Both rings and all lower hardware release together"), Multi.ChildPartIndices.Num(), 4);
+	Aux->bDecoupler = false;
+
+	Ship->ApplyCraftDefinition(Craft);
+	Ship->RestoreStageFuelState(0, {100.0, 250.0});
+	Ship->InitializeInUniverse(FVector(100.0, 150.0, 0.0), FVector::ZeroVector, 0.0);
+	Ship->SetGroundContact(Ship->GetVelocityReferenceBody(), 175.0, Ship->GetGroundContactClearanceM());
+	Ship->SetLandedSleep(true);
+	Ship->SetBodyAngularVelocityRadPerSec(FVector(0.0, 0.0, 0.001));
+	const double MassBefore = Ship->GetWetMassKg();
+	const double FuelBefore = Ship->GetFuelKg();
+	const double IxxBefore = Ship->GetInertiaTensorLocalKgM2().GetDiagonal().X;
+	TestEqual(TEXT("Warm the attached mass cache"), Ship->GetPartMassStates().Num(), 6);
+	Ship->StageVessel();
+
+	AVessel* Child = nullptr;
+	for (TActorIterator<AVessel> It(World); It; ++It)
+	{
+		if (*It != Ship) { Child = *It; break; }
+	}
+	if (!TestNotNull(TEXT("Released booster"), Child)) { return false; }
+	TestFalse(TEXT("Separation wakes a resting parent"), Ship->IsLandedSleeping());
+	TestTrue(TEXT("A background booster has a contact sample immediately"), Child->HasGroundContact());
+	TestEqual(TEXT("The child starts on the same terrain datum"), Child->GetGroundContactRadiusM(), 175.0);
+	TestEqual(TEXT("The child uses its own contact offset after recentering"),
+		Child->CaptureSystemsState().GroundContactOffsetM, Child->GetGroundContactClearanceM());
+	TestEqual(TEXT("The parent discards the booster contact offset"),
+		Ship->CaptureSystemsState().GroundContactOffsetM, Ship->GetGroundContactClearanceM());
+	TestFalse(TEXT("The released booster is not clamped"), Child->IsLaunchClamped());
+	TestEqual(TEXT("Template stage is unchanged"), Craft->Parts[2].Stage, 0);
+	TestEqual(TEXT("Upper stage retains the auxiliary tank"), Ship->GetPartStates().Num(), 3);
+	TestEqual(TEXT("The retained tank joins the new stage"), Ship->GetVesselDefinition()->Parts[2].Stage, 1);
+	TestEqual(TEXT("No old booster in the active mass cache"), Ship->GetPartMassStates().Num(), 3);
+	TestEqual(TEXT("Only the released stage is present"), Child->GetPartMassStates().Num(), 3);
+	TestEqual(TEXT("Upper thrust is recomputed"), Ship->MaxThrustN, 12000.0);
+	TestEqual(TEXT("Lower thrust belongs to the child"), Child->MaxThrustN, 24000.0);
+	TestEqual(TEXT("Retained fuel goes to the next stage"), Ship->GetCurrentStageFuelKg(), 300.0);
+	TestEqual(TEXT("Only fuel in released tanks follows the child"), Child->GetCurrentStageFuelKg(), 50.0);
+	TestEqual(TEXT("Fuel conservation"), Ship->GetFuelKg() + Child->GetFuelKg(), FuelBefore);
+	TestEqual(TEXT("Mass conservation"), Ship->GetWetMassKg() + Child->GetWetMassKg(), MassBefore);
+	TArray<double> Masses;
+	Ship->GetPartMassKg(Masses);
+	const TArray<double> ExpectedMasses = {300.0, 300.0, 140.0, 0.0, 0.0, 0.0};
+	TestEqual(TEXT("Only attached hardware contributes to structural loads"), Masses, ExpectedMasses);
+	TestTrue(TEXT("Parent wet centre follows the three active parts"),
+		FMath::IsNearlyEqual(Ship->CenterOfMassLocalM.Z, 2680.0 / 740.0, 1.e-8));
+	TestTrue(TEXT("Upper stage loses the long lever arm"),
+		Ship->GetInertiaTensorLocalKgM2().GetDiagonal().X < IxxBefore);
+	// 50 kg at +3 m, 150 kg at -1 m, and a 20 kg jet on the wet centre.
+	TestTrue(TEXT("Child pitch inertia is about the new centre"),
+		FMath::IsNearlyEqual(Child->GetInertiaTensorLocalKgM2().GetDiagonal().X, 600.0 + 220.0 / 6.0, 1.e-7));
+	TestTrue(TEXT("The child inherits the planetary rotation"),
+		Child->GetBodyAngularVelocityRadPerSec().Equals(Ship->GetBodyAngularVelocityRadPerSec()));
+	TestTrue(TEXT("A jet on the child centre has full balanced authority"),
+		FMath::IsNearlyEqual(Child->GetRcsAuthority(FVector::ForwardVector), 100.0 / 220.0, 1.e-7));
+	const auto& Joints = Child->GetStructureGraph().Joints;
+	TestEqual(TEXT("Both booster joints survive"), Joints.Num(), 2);
+	for (const auto& Joint : Joints)
+	{
+		const auto& Parts = Child->GetVesselDefinition()->Parts;
+		const FVector Midpoint = 0.5 * (Parts[Joint.ParentIndex].RelTransform.GetLocation()
+			+ Parts[Joint.ChildIndex].RelTransform.GetLocation());
+		TestTrue(TEXT("Child joint positions use the recentred frame"), Joint.LocalPointCm.Equals(Midpoint, 1.e-6));
+	}
+	return true;
+}
+
 #endif

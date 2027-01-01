@@ -1,5 +1,9 @@
 # 07 · Flight & Control — 测试用例
 
+**2027-01-02**　`CosmFoundry.Flight.PadToDustmoon` 通过（`GameplayTests-20270102-013123.log`）：出发 1525.3/1525.3、中途修正与捕获各次点火按发动机积分 Δv 完成并羽化截止，`CosmAuto: complete target=Dustmoon`。`BackgroundTransferAfterSwitch`、`InterplanetaryWindow`（恒星 SOI 保持在轨，见[有限点火修复](../../Verification/AUTO_TRANSFER_FINITE_BURN_FIX_2027-01-02.md)）、`AutoTransferToDustmoon`、`ReturnFromDustmoon`、`D01DockCraft`、`VesselApproach.D01`、`ContinuousD01` 3/3 通过；编辑器全量 331/331（`Tests-20270102-015156.log`）。D01 换 Vesta 后的余量核对见[D01 燃料与部件核对](../../Verification/D01_FUEL_AND_PART_AUDIT_2027-01-02.md)。
+
+FLT-COAST-01 · `CosmFoundry.Flight.PadToDustmoon` 检查出发到目标捕获的全过程。核对 `CosmAutoDiag: coast aim` 的距离与母星相对轨道，诊断输出不能代替捕获断言。 [接管回归](../../Verification/INTEGRATION_HANDOFF_2027-01-01.md)
+
 **2026-12-26**　`-Game` 下运行 `CosmFoundry.Flight.AscentPlanner`、`CF25RAscentToOrbit`、`PadToDustmoon`、`Landing` 与 `ReentryProbe`（均使用 `CosmFoundry.Flight.` 前缀），检查峰值、剩余燃料、飞行遥测、着陆和 200 × 35 km 再入入口。
 
 > 飞行、后台任务与地表巡航使用真实游戏世界，玩家面板使用离屏渲染。

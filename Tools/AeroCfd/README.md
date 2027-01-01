@@ -59,6 +59,8 @@ python -X utf8 Tools\AeroCfd\export_cfd_view.py --run-dir "$env:TEMP\su2_vis_m2"
 
 当前 `validate` 全部通过（20 行圆柱横流节点、7 个展弦比 VLM、5 份风洞参考文件行数/表头、12 个 SU2 算例、2 个 CFD 可视化数据集 schema/表面/场检查）。降阶管线详细结果见 [AERO_CFD_PIPELINE_2026-12-29.md](../../Docs/Verification/AERO_CFD_PIPELINE_2026-12-29.md)；SU2 可运行性与性能实测见 [AERO_CFD_SU2_SMOKE_2026-12-29.md](../../Docs/Verification/AERO_CFD_SU2_SMOKE_2026-12-29.md)；CFD 可视化数据与两个查看器见 [AERO_CFD_VIEW_2026-12-29.md](../../Docs/Verification/AERO_CFD_VIEW_2026-12-29.md)。
 
+单件飞机的部件盒 Euler 校核流水线另见 `f35a_su2/`（F-35A 17 部件，60 例）与 `fa18d_su2/`（F/A-18D 38 分区表镜像、28 个外部盒、31 例 + 几何一致性绘图，并在真实几何 OBB/后掠局部流升级后重跑 31 例）；F/A-18D 结果与图见 [FA18D_GEOMETRY_AND_SU2_2026-12-31.md](../../Docs/Verification/FA18D_GEOMETRY_AND_SU2_2026-12-31.md)（优化前基线）与 [FA18D_REAL_AERO_OPTIMIZATION_2026-12-31.md](../../Docs/Verification/FA18D_REAL_AERO_OPTIMIZATION_2026-12-31.md)（真实几何优化）。
+
 ## 参考数据与许可
 
 - 公式来源：NACA Report 1135（1953，公有领域 NASA/NACA 报告）；Helmbold/Prandtl 有限翼近似为教科书公式（仅作对比）。

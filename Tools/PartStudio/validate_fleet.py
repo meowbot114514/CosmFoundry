@@ -108,10 +108,10 @@ def main() -> int:
     for pid in ids:
         folder = ART / pid
         files = {ext: folder / (pid + ext) for ext in ('.blend', '.glb', '.png')}
-        if pid == 'f35a':
-            # The airflow master keeps the user's F35A.blend name; the reduced
-            # catalogue mesh scene lives in f35a_asset.blend (Windows is case-insensitive).
-            files['.blend'] = folder / 'f35a_asset.blend'
+        if pid in ('f35a', 'fa18d'):
+            # The source/motion master keeps the user's model name; the reduced
+            # catalogue mesh scene lives in <id>_asset.blend (Windows is case-insensitive).
+            files['.blend'] = folder / (pid + '_asset.blend')
         files['fbx'] = folder / ('SM_' + pid + '.fbx')
         files['json'] = folder / 'mechanisms.json'
         for key, path in files.items():

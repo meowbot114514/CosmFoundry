@@ -85,6 +85,7 @@ Saved/Crafts/<sanitized-craft-name>.json
 | `Vessels[].Systems.ThermalFailureDelaySec`、`bBurnedOut` | 可选。保存下次热断裂前的剩余宇宙秒数和烧毁标志。旧档分别默认为 0 和假。详见[热状态迁移](Design/VESSEL_HEAT.md)。 |
 | `BaseVesselId`、`BaseStage`、`LaunchSiteDir` | 停放船 GUID、基地流程和行星局部单位方向。新存档在恢复天体后重建机库。 |
 | `Career` | 任务阶段、船员归属、基地与勘测地块、科研回传进度、制造和运输凭据。只引用稳定 ID，库存和人口仍以殖民地记录为准。 |
+| `SignalNetwork` | 可选（schema 7 向后兼容新增）。`bValid`、`bAutoGroundStations`、已注册地面站列表（站 ID、`BodyName` + 天体局部偏移或固定站宇宙位置、天线硬件、显式中继标志、`PowerDemandUnits`/`PowerPriority` 站点预算）、`BodyRainRates`（天体名 → 手动 mm/h）、`bAutoWeather` 和高保真模型选项 `Model`（半双工中继/重传/协议开销）。读档在建筑/殖民地/生涯恢复之后应用；站点供电是派生状态，由殖民地电网刷新重算，不入档。旧档 `bValid=false` 时沿用生涯 `Home_Base` 或自动 DSN。 |
 | `Vessels[].Parts` | 部件定义 ID、分级和飞船局部变换，以及可选整流罩配置 `Fairing`（`Version`/`Petals`/`bLegacyShroud`）。原版程序生成零件携带重建所需的数据，Mod 零件由内容目录解析。 |
 | `FlightPrograms` | 按飞船 GUID 记录节点队列、点火进度、发动机速度增量基准、转移路线和飞行操纵。脚本保存源码、步骤和宇宙时截止值。RCS 保存船体局部指令、平衡开关、剩余脉冲秒数和总开关（旧档缺省开启）。每条记录以内嵌天体名称表绑定参考系。 |
 | `FlightLogs` | 按飞船 GUID 保存滚动记录、最老样本的索引和录制开关。每个样本带飞船状态历元、参考天体名及天体惯性系下的位置和速度。 |
@@ -98,6 +99,7 @@ Saved/Crafts/<sanitized-craft-name>.json
 
 上升、降落和交会的执行阶段存入 `FlightPrograms`。地表目标保存为参考天体单位方向。飞船目标保存为 GUID，恢复全部船体后才重新绑定。已完成的对接按 `DockingJoints` 恢复，读档不会再次执行捕获或分离冲量。
 
+- `SignalNetwork` 是 Schema 7 的可选向后兼容新增字段，不提升 `CurrentSchema`。旧档缺少该块或 `bValid=false` 时不会报错，按原路径重建生涯 `Home_Base` 或沙盒自动 DSN；旧档中已注册的 `RADAR_*` 站不会自动重建。新档在信号子系统中完整恢复地面站（含中继站）的天线、天体锚点、自动 DSN 模式、手动雨率、自动天气开关、站点用电预算和高保真模型选项。站点供电不保存，读档后由 `UCosmSignalPowerSubsystem` 按殖民地地块可用 `Power` 库存与站点预算重新计算。
 - Schema 7 新开生涯设置 `Career.bIndustrial`。旧档缺失标志默认关闭，不补发商品、不改变发射收费。项目记录包含设计键、VAB 配方 JSON、发射区、目标量。唯一地块的 `ProjectStock` 与 `ProjectDemand` 按商品相加必须等于目标量，取消归还原地，生成失败回到备料状态。月球来源数字是库存的子集，不能再加进可用量。订阅 `IndustrialNoticeMask` 默认 7，低三位对应施工、到货和窗口，维生告警常显。
 - `ColonyBodies` 记录工业政策、规模与剩余工期、人口资格及成长、矿藏、在途和结算时刻。读回工业实体建筑按定义恢复工业造价和工期，不改全局模板。活动跨星任务必须能关联原船与相同人数的名册，历史航线凭据允许保留已回收的飞船 ID。等待操作只在当前会话有效。
 - Schema 6 允许一艘主船使用不同端口连接多艘从船。读档拒绝端口复用、循环和多重上级。旧版无法表达这些关系及任务进度，故提升世界格式版本。格式 1–5 沿用沙盒模式，飞船配方仍为格式 1。

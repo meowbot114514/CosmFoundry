@@ -1186,6 +1186,40 @@ bool FCosmSaveRoundTripTest::RunTest(const FString& Parameters)
 	Save->Session.HandoffStage = 1;
 	Save->Session.HandoffStageFuelKg = { 100.0, 250.0 };
 
+	Save->SignalNetwork.bValid = true;
+	Save->SignalNetwork.bAutoGroundStations = false;
+	FCosmSignalStationRecord BodyStation;
+	BodyStation.Id = TEXT("RADAR_1");
+	BodyStation.BodyName = TEXT("Foundry-1");
+	BodyStation.PositionM = FVector(2000100.0, 250000.0, -125000.0);
+	BodyStation.bRelay = true;
+	BodyStation.PowerDemandUnits = 2.0;
+	BodyStation.PowerPriority = 3;
+	FCosmAntennaSpec RadarAntenna;
+	RadarAntenna.Band = TEXT("X");
+	RadarAntenna.FrequencyHz = 8.4e9;
+	RadarAntenna.TxPowerW = 300.0;
+	RadarAntenna.TxGainDbi = 45.0;
+	RadarAntenna.RxGainDbi = 45.0;
+	RadarAntenna.BandwidthHz = 5.0e6;
+	RadarAntenna.RequiredSnrDb = 3.0;
+	RadarAntenna.bCanRelay = true;
+	RadarAntenna.MaxRangeM = 5.0e9;
+	BodyStation.Antennas.Add(RadarAntenna);
+	Save->SignalNetwork.GroundStations.Add(BodyStation);
+	FCosmSignalStationRecord FixedStation;
+	FixedStation.Id = TEXT("DEEP_FIXED");
+	FixedStation.BodyName = NAME_None;
+	FixedStation.PositionM = FVector(-3.0e8, 4.0e8, 5.0e7);
+	FixedStation.bRelay = false;
+	FixedStation.Antennas.Add(RadarAntenna);
+	Save->SignalNetwork.GroundStations.Add(FixedStation);
+	Save->SignalNetwork.BodyRainRates.Add(TEXT("Foundry-1"), 12.5);
+	Save->SignalNetwork.bAutoWeather = true;
+	Save->SignalNetwork.Model.bHalfDuplexRelays = true;
+	Save->SignalNetwork.Model.bRetransmission = true;
+	Save->SignalNetwork.Model.ProtocolOverhead = 0.15;
+
 	FCosmVesselSave ChildSave;
 	ChildSave.VesselName = TEXT("SaveTestChild");
 	ChildSave.UniPosM = FVector(2.2e8, 3.1e7, -4.1e6);
@@ -1245,6 +1279,42 @@ bool FCosmSaveRoundTripTest::RunTest(const FString& Parameters)
 			Loaded->Session.Landing.Direction.Equals(FVector(1.0, 0.0, 0.0), 1.0e-9));
 		TestEqual(TEXT("Handoff stage round-trips"),
 			Loaded->Session.HandoffStage, 1);
+		TestTrue(TEXT("Signal network validity round-trips"),
+			Loaded->SignalNetwork.bValid && !Loaded->SignalNetwork.bAutoGroundStations);
+		TestEqual(TEXT("Signal station count round-trips"),
+			Loaded->SignalNetwork.GroundStations.Num(), 2);
+		if (Loaded->SignalNetwork.GroundStations.Num() == 2)
+		{
+			const FCosmSignalStationRecord& LoadedBody = Loaded->SignalNetwork.GroundStations[0];
+			const FCosmSignalStationRecord& LoadedFixed = Loaded->SignalNetwork.GroundStations[1];
+			TestTrue(TEXT("Body-anchored station keeps its body and offset"),
+				LoadedBody.Id == FName(TEXT("RADAR_1"))
+				&& LoadedBody.BodyName == FName(TEXT("Foundry-1"))
+				&& LoadedBody.PositionM.Equals(BodyStation.PositionM, 1.0e-6)
+				&& LoadedBody.bRelay);
+			TestTrue(TEXT("Station power budget round-trips"),
+				FMath::IsNearlyEqual(LoadedBody.PowerDemandUnits, 2.0, 1.0e-9)
+				&& LoadedBody.PowerPriority == 3);
+			TestTrue(TEXT("Fixed relay keeps its position and relay flag"),
+				LoadedFixed.Id == FName(TEXT("DEEP_FIXED"))
+				&& LoadedFixed.BodyName.IsNone()
+				&& LoadedFixed.PositionM.Equals(FixedStation.PositionM, 1.0e-6)
+				&& !LoadedFixed.bRelay);
+			TestTrue(TEXT("Station antenna hardware round-trips"),
+				LoadedBody.Antennas.Num() == 1
+				&& LoadedBody.Antennas[0].Band == FName(TEXT("X"))
+				&& FMath::IsNearlyEqual(LoadedBody.Antennas[0].FrequencyHz, 8.4e9, 1.0)
+				&& FMath::IsNearlyEqual(LoadedBody.Antennas[0].MaxRangeM, 5.0e9, 1.0)
+				&& LoadedBody.Antennas[0].bCanRelay);
+		}
+		TestTrue(TEXT("Body rain rate round-trips"),
+			FMath::IsNearlyEqual(
+				Loaded->SignalNetwork.BodyRainRates.FindRef(TEXT("Foundry-1")), 12.5, 1.0e-9));
+		TestTrue(TEXT("Auto weather and high-fidelity model options round-trip"),
+			Loaded->SignalNetwork.bAutoWeather
+			&& Loaded->SignalNetwork.Model.bHalfDuplexRelays
+			&& Loaded->SignalNetwork.Model.bRetransmission
+			&& FMath::IsNearlyEqual(Loaded->SignalNetwork.Model.ProtocolOverhead, 0.15, 1.0e-9));
 		TestEqual(TEXT("Multi-vessel count round-trips"),
 			Loaded->Vessels.Num(), 1);
 		if (Loaded->Vessels.Num() == 1)

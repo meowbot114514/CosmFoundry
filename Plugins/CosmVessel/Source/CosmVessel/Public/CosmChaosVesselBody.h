@@ -108,7 +108,6 @@ private:
 	FVector PreStepVelCmS = FVector::ZeroVector;
 	FVector PreStepAngVelRadS = FVector::ZeroVector;
 	FVector BuiltCenterOfMassLocalCm = FVector::ZeroVector;
-	FVector ShapeCenterOfMassLocalCm = FVector::ZeroVector;
 	double BuiltMassKg = 0.0;
 	int32 ShapeCount = 0;
 };

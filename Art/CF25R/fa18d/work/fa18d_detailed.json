@@ -1,0 +1,9722 @@
+{
+ "objects": [
+  {
+   "name": "Aerial.Footings",
+   "collection": "15  |  Intake grilles and skin joints",
+   "collections": [
+    "15  |  Intake grilles and skin joints"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 3704,
+   "tris": 7088,
+   "v0": 0,
+   "t0": 0,
+   "bbox_min": [
+    -0.44719,
+    -0.67418,
+    2.72938
+   ],
+   "bbox_max": [
+    0.44713,
+    1.748,
+    3.02744
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Fair",
+    "M_D_Join",
+    "M_D_Alu",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Lip",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Aileron.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Outer.L",
+   "channel": "aileron",
+   "custom": {
+    "channel": "aileron",
+    "axis": "X",
+    "preview": "21.0"
+   },
+   "verts": 1278,
+   "tris": 2552,
+   "v0": 3704,
+   "t0": 7088,
+   "bbox_min": [
+    -5.5638,
+    3.50614,
+    1.84334
+   ],
+   "bbox_max": [
+    -3.78573,
+    4.10957,
+    2.17138
+   ],
+   "pivot": [
+    -3.792,
+    3.49891,
+    2.15368
+   ],
+   "materials": [
+    "M_D_Port",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Aileron.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Outer.R",
+   "channel": "aileron",
+   "custom": {
+    "channel": "aileron",
+    "axis": "X",
+    "preview": "-21.0"
+   },
+   "verts": 1278,
+   "tris": 2552,
+   "v0": 4982,
+   "t0": 9640,
+   "bbox_min": [
+    3.78573,
+    3.50614,
+    1.84334
+   ],
+   "bbox_max": [
+    5.5638,
+    4.10957,
+    2.17138
+   ],
+   "pivot": [
+    3.792,
+    3.49891,
+    2.15368
+   ],
+   "materials": [
+    "M_D_Wing",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Airframe.Fittings",
+   "collection": "12  |  Vents \u2022 lights \u2022 aerials",
+   "collections": [
+    "12  |  Vents \u2022 lights \u2022 aerials"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 9512,
+   "tris": 18736,
+   "v0": 6260,
+   "t0": 12192,
+   "bbox_min": [
+    -1.08001,
+    -6.60762,
+    1.11763
+   ],
+   "bbox_max": [
+    1.08001,
+    6.091,
+    3.30294
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Paint",
+    "M_D_Trim",
+    "M_D_Nickel",
+    "M_D_Steel",
+    "M_D_Panel",
+    "M_D_Strip",
+    "M_D_Lip",
+    "M_D_Cut",
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Lamp",
+    "M_D_LensR"
+   ]
+  },
+  {
+   "name": "Bay.Dorsal.Formers",
+   "collection": "03A  |  Dorsal well",
+   "collections": [
+    "03A  |  Dorsal well"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 13844,
+   "tris": 26288,
+   "v0": 15772,
+   "t0": 30928,
+   "bbox_min": [
+    -0.4625,
+    2.5215,
+    2.51577
+   ],
+   "bbox_max": [
+    0.4625,
+    4.36,
+    2.67815
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Recess",
+    "M_D_Web",
+    "M_D_Primed",
+    "M_D_Dull",
+    "M_D_Lip",
+    "M_D_Alu",
+    "M_D_Join",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Well",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Bay.Dorsal.Hinge",
+   "collection": "03B  |  Speed brake",
+   "collections": [
+    "03B  |  Speed brake"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 3080,
+   "tris": 5920,
+   "v0": 29616,
+   "t0": 57216,
+   "bbox_min": [
+    -0.39723,
+    2.338,
+    2.79246
+   ],
+   "bbox_max": [
+    0.39723,
+    2.468,
+    2.947
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Steel",
+    "M_D_Dull",
+    "M_D_Lip",
+    "M_D_Web",
+    "M_D_Join",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Alu"
+   ]
+  },
+  {
+   "name": "Bay.Dorsal.Plumbing",
+   "collection": "03A  |  Dorsal well",
+   "collections": [
+    "03A  |  Dorsal well"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 10514,
+   "tris": 20120,
+   "v0": 32696,
+   "t0": 63136,
+   "bbox_min": [
+    -0.4175,
+    2.359,
+    2.53202
+   ],
+   "bbox_max": [
+    0.4175,
+    4.36,
+    2.75
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Alu",
+    "M_D_Bushing",
+    "M_D_Fitting",
+    "M_D_Hose",
+    "M_D_Clamp",
+    "M_D_Web",
+    "M_D_Steel",
+    "M_D_Dull",
+    "M_D_Nickel",
+    "M_D_Recess",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Bay.Dorsal.Sill",
+   "collection": "03A  |  Dorsal well",
+   "collections": [
+    "03A  |  Dorsal well"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 10708,
+   "tris": 20400,
+   "v0": 43210,
+   "t0": 83256,
+   "bbox_min": [
+    -0.532,
+    2.303,
+    2.64776
+   ],
+   "bbox_max": [
+    0.532,
+    4.529,
+    2.94351
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Lip",
+    "M_D_Recess",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Gasket"
+   ]
+  },
+  {
+   "name": "Bay.Dorsal.Trough",
+   "collection": "03A  |  Dorsal well",
+   "collections": [
+    "03A  |  Dorsal well"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 1402,
+   "tris": 2800,
+   "v0": 53918,
+   "t0": 103656,
+   "bbox_min": [
+    -0.512,
+    2.323,
+    2.48446
+   ],
+   "bbox_max": [
+    0.512,
+    4.509,
+    2.9281
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Gasket",
+    "M_D_Lip",
+    "M_D_Well",
+    "M_D_Web"
+   ]
+  },
+  {
+   "name": "Bay.Dorsal.Trunnion",
+   "collection": "03B  |  Speed brake",
+   "collections": [
+    "03B  |  Speed brake"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 688,
+   "tris": 1280,
+   "v0": 55320,
+   "t0": 106456,
+   "bbox_min": [
+    -0.168,
+    2.67,
+    2.543
+   ],
+   "bbox_max": [
+    0.168,
+    2.884,
+    2.72065
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Web",
+    "M_D_Lip",
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Steel",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Bay.L",
+   "collection": "11  |  Main gear \u2022 L",
+   "collections": [
+    "11  |  Main gear \u2022 L"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 7380,
+   "tris": 14204,
+   "v0": 56008,
+   "t0": 107736,
+   "bbox_min": [
+    -1.1305,
+    0.9475,
+    1.28015
+   ],
+   "bbox_max": [
+    -0.3315,
+    3.7825,
+    2.2015
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Nickel",
+    "M_D_Graphite",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Web",
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Well"
+   ]
+  },
+  {
+   "name": "Bay.N",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 7436,
+   "tris": 14308,
+   "v0": 63388,
+   "t0": 121940,
+   "bbox_min": [
+    -0.305,
+    -4.9625,
+    1.47572
+   ],
+   "bbox_max": [
+    0.305,
+    -1.9875,
+    2.0535
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Nickel",
+    "M_D_Graphite",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Web",
+    "M_D_Dull",
+    "M_D_Alu"
+   ]
+  },
+  {
+   "name": "Bay.N.Saddle",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 376,
+   "tris": 704,
+   "v0": 70824,
+   "t0": 136248,
+   "bbox_min": [
+    -0.286,
+    -2.1455,
+    1.486
+   ],
+   "bbox_max": [
+    0.286,
+    -2.0005,
+    2.022
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Web",
+    "M_D_Gear",
+    "M_D_Dull",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Bay.R",
+   "collection": "11  |  Main gear \u2022 R",
+   "collections": [
+    "11  |  Main gear \u2022 R"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 7380,
+   "tris": 14204,
+   "v0": 71200,
+   "t0": 136952,
+   "bbox_min": [
+    0.3315,
+    0.9475,
+    1.28015
+   ],
+   "bbox_max": [
+    1.1305,
+    3.7825,
+    2.2015
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Nickel",
+    "M_D_Graphite",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Web",
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Well"
+   ]
+  },
+  {
+   "name": "Belly.Fillet.L",
+   "collection": "02  |  Intakes and LEX",
+   "collections": [
+    "02  |  Intakes and LEX"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 2838,
+   "tris": 5672,
+   "v0": 78580,
+   "t0": 151156,
+   "bbox_min": [
+    -0.691,
+    0.58722,
+    1.21619
+   ],
+   "bbox_max": [
+    -0.239,
+    0.85892,
+    1.57921
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Fore",
+    "M_D_Belly"
+   ]
+  },
+  {
+   "name": "Belly.Fillet.R",
+   "collection": "02  |  Intakes and LEX",
+   "collections": [
+    "02  |  Intakes and LEX"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 2838,
+   "tris": 5672,
+   "v0": 81418,
+   "t0": 156828,
+   "bbox_min": [
+    0.239,
+    0.58722,
+    1.21619
+   ],
+   "bbox_max": [
+    0.691,
+    0.85892,
+    1.57921
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Fore",
+    "M_D_Belly"
+   ]
+  },
+  {
+   "name": "Bracket.Aileron.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Outer.L",
+   "channel": null,
+   "custom": {},
+   "verts": 960,
+   "tris": 1856,
+   "v0": 84256,
+   "t0": 162500,
+   "bbox_min": [
+    -5.34836,
+    3.29981,
+    2.00778
+   ],
+   "bbox_max": [
+    -3.96664,
+    3.66656,
+    2.18958
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Steel",
+    "M_D_Lip"
+   ]
+  },
+  {
+   "name": "Bracket.Aileron.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Outer.R",
+   "channel": null,
+   "custom": {},
+   "verts": 960,
+   "tris": 1856,
+   "v0": 85216,
+   "t0": 164356,
+   "bbox_min": [
+    3.96664,
+    3.29981,
+    2.00778
+   ],
+   "bbox_max": [
+    5.34836,
+    3.66655,
+    2.18958
+   ],
+   "pivot": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Steel",
+    "M_D_Lip"
+   ]
+  },
+  {
+   "name": "Bracket.Flap.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Inner.L",
+   "channel": null,
+   "custom": {},
+   "verts": 1440,
+   "tris": 2784,
+   "v0": 86176,
+   "t0": 166212,
+   "bbox_min": [
+    -3.62336,
+    3.01178,
+    2.07957
+   ],
+   "bbox_max": [
+    -1.30664,
+    3.52652,
+    2.31518
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Steel",
+    "M_D_Lip"
+   ]
+  },
+  {
+   "name": "Bracket.Flap.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Inner.R",
+   "channel": null,
+   "custom": {},
+   "verts": 1440,
+   "tris": 2784,
+   "v0": 87616,
+   "t0": 168996,
+   "bbox_min": [
+    1.30664,
+    3.01178,
+    2.07957
+   ],
+   "bbox_max": [
+    3.62336,
+    3.52652,
+    2.31518
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Steel",
+    "M_D_Lip"
+   ]
+  },
+  {
+   "name": "Brake.Clevis",
+   "collection": "03B  |  Speed brake",
+   "collections": [
+    "03B  |  Speed brake"
+   ],
+   "parent": "Brake.Dorsal",
+   "channel": null,
+   "custom": {},
+   "verts": 928,
+   "tris": 1768,
+   "v0": 89056,
+   "t0": 171780,
+   "bbox_min": [
+    -0.1245,
+    3.49,
+    2.714
+   ],
+   "bbox_max": [
+    0.1245,
+    3.752,
+    2.85163
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Web",
+    "M_D_Dull",
+    "M_D_Nickel",
+    "M_D_Steel",
+    "M_D_Lip",
+    "M_D_Alu"
+   ]
+  },
+  {
+   "name": "Brake.Dorsal",
+   "collection": "03B  |  Speed brake",
+   "collections": [
+    "03B  |  Speed brake"
+   ],
+   "parent": "FA18D",
+   "channel": "brake",
+   "custom": {
+    "channel": "brake",
+    "axis": "X",
+    "preview": "54.0"
+   },
+   "verts": 3700,
+   "tris": 7396,
+   "v0": 89984,
+   "t0": 173548,
+   "bbox_min": [
+    -0.479,
+    2.4515,
+    2.72973
+   ],
+   "bbox_max": [
+    0.479,
+    4.4245,
+    2.93732
+   ],
+   "pivot": [
+    0.0,
+    2.436,
+    2.915
+   ],
+   "materials": [
+    "M_D_Airframe",
+    "M_D_Return",
+    "M_D_Well"
+   ]
+  },
+  {
+   "name": "Brake.Knuckles",
+   "collection": "03B  |  Speed brake",
+   "collections": [
+    "03B  |  Speed brake"
+   ],
+   "parent": "Brake.Dorsal",
+   "channel": null,
+   "custom": {},
+   "verts": 1176,
+   "tris": 2288,
+   "v0": 93684,
+   "t0": 180944,
+   "bbox_min": [
+    -0.333,
+    2.404,
+    2.80978
+   ],
+   "bbox_max": [
+    0.333,
+    2.543,
+    2.947
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Alu",
+    "M_D_Web",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Brake.Rod",
+   "collection": "03B  |  Speed brake",
+   "collections": [
+    "03B  |  Speed brake"
+   ],
+   "parent": "Brake.Strut",
+   "channel": "jack",
+   "custom": {
+    "channel": "jack",
+    "axis": "Z",
+    "preview": "0.0"
+   },
+   "verts": 682,
+   "tris": 1360,
+   "v0": 94860,
+   "t0": 183232,
+   "bbox_min": [
+    -0.038,
+    2.86583,
+    2.6473
+   ],
+   "bbox_max": [
+    0.038,
+    3.667,
+    2.803
+   ],
+   "pivot": [
+    0.0,
+    2.782,
+    2.665
+   ],
+   "materials": [
+    "M_D_Chrome",
+    "M_D_Alu",
+    "M_D_Dull",
+    "M_D_Steel",
+    "M_D_Bushing"
+   ]
+  },
+  {
+   "name": "Brake.Strut",
+   "collection": "03B  |  Speed brake",
+   "collections": [
+    "03B  |  Speed brake"
+   ],
+   "parent": "FA18D",
+   "channel": "ram",
+   "custom": {
+    "channel": "ram",
+    "axis": "X",
+    "preview": "0.0"
+   },
+   "verts": 1854,
+   "tris": 3664,
+   "v0": 95542,
+   "t0": 184592,
+   "bbox_min": [
+    -0.07089,
+    2.728,
+    2.611
+   ],
+   "bbox_max": [
+    0.07089,
+    3.34436,
+    2.78168
+   ],
+   "pivot": [
+    0.0,
+    2.782,
+    2.665
+   ],
+   "materials": [
+    "M_D_Steel",
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Gasket",
+    "M_D_Clamp",
+    "M_D_Fitting",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Brake.Web",
+   "collection": "03B  |  Speed brake",
+   "collections": [
+    "03B  |  Speed brake"
+   ],
+   "parent": "Brake.Dorsal",
+   "channel": null,
+   "custom": {},
+   "verts": 20836,
+   "tris": 39672,
+   "v0": 97396,
+   "t0": 188256,
+   "bbox_min": [
+    -0.475,
+    2.4555,
+    2.70061
+   ],
+   "bbox_max": [
+    0.475,
+    4.4205,
+    2.93718
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Web",
+    "M_D_Well",
+    "M_D_Recess",
+    "M_D_Join",
+    "M_D_Alu",
+    "M_D_Dull",
+    "M_D_Primed",
+    "M_D_Lip",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Brakepack.L",
+   "collection": "17  |  Wheel wells and hydraulics",
+   "collections": [
+    "17  |  Wheel wells and hydraulics"
+   ],
+   "parent": "Truck.L",
+   "channel": null,
+   "custom": {},
+   "verts": 1325,
+   "tris": 2450,
+   "v0": 118232,
+   "t0": 227928,
+   "bbox_min": [
+    -1.37967,
+    2.6693,
+    0.18503
+   ],
+   "bbox_max": [
+    -1.12138,
+    3.24574,
+    0.71773
+   ],
+   "pivot": [
+    0.0,
+    -0.26049,
+    0.28095
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Steel",
+    "M_D_Nickel",
+    "M_D_Join",
+    "M_D_Fitting",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Hose"
+   ]
+  },
+  {
+   "name": "Brakepack.R",
+   "collection": "17  |  Wheel wells and hydraulics",
+   "collections": [
+    "17  |  Wheel wells and hydraulics"
+   ],
+   "parent": "Truck.R",
+   "channel": null,
+   "custom": {},
+   "verts": 1325,
+   "tris": 2450,
+   "v0": 119557,
+   "t0": 230378,
+   "bbox_min": [
+    1.12141,
+    2.66929,
+    0.18503
+   ],
+   "bbox_max": [
+    1.37986,
+    3.24574,
+    0.71785
+   ],
+   "pivot": [
+    0.0,
+    -0.26049,
+    0.28095
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Steel",
+    "M_D_Nickel",
+    "M_D_Join",
+    "M_D_Fitting",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Hose"
+   ]
+  },
+  {
+   "name": "CabinHull",
+   "collection": "01  |  Mold line",
+   "collections": [
+    "01  |  Mold line"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 47543,
+   "tris": 95082,
+   "v0": 120882,
+   "t0": 232828,
+   "bbox_min": [
+    -1.30411,
+    -6.745,
+    1.2231
+   ],
+   "bbox_max": [
+    1.30411,
+    0.86502,
+    3.07159
+   ],
+   "pivot": [
+    0.0,
+    -6.745,
+    1.94
+   ],
+   "materials": [
+    "M_D_Fore",
+    "M_D_Join",
+    "",
+    "M_D_Recess"
+   ]
+  },
+  {
+   "name": "Canopy.Clevis.L",
+   "collection": "07  |  Glass and rails",
+   "collections": [
+    "07  |  Glass and rails"
+   ],
+   "parent": "Canopy.Frame",
+   "channel": null,
+   "custom": {},
+   "verts": 26,
+   "tris": 48,
+   "v0": 168425,
+   "t0": 327910,
+   "bbox_min": [
+    -0.39459,
+    -1.40444,
+    2.84994
+   ],
+   "bbox_max": [
+    -0.27341,
+    -1.36956,
+    2.90806
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Canopy.Clevis.R",
+   "collection": "07  |  Glass and rails",
+   "collections": [
+    "07  |  Glass and rails"
+   ],
+   "parent": "Canopy.Frame",
+   "channel": null,
+   "custom": {},
+   "verts": 26,
+   "tris": 48,
+   "v0": 168451,
+   "t0": 327958,
+   "bbox_min": [
+    0.27341,
+    -1.40444,
+    2.84994
+   ],
+   "bbox_max": [
+    0.39459,
+    -1.36956,
+    2.90806
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Canopy.Frame",
+   "collection": "07  |  Glass and rails",
+   "collections": [
+    "07  |  Glass and rails"
+   ],
+   "parent": "FA18D",
+   "channel": "canopy",
+   "custom": {
+    "channel": "canopy",
+    "axis": "X",
+    "preview": "-31.0"
+   },
+   "verts": 17328,
+   "tris": 33132,
+   "v0": 168477,
+   "t0": 328006,
+   "bbox_min": [
+    -0.53367,
+    -4.19277,
+    2.61805
+   ],
+   "bbox_max": [
+    0.53386,
+    -0.67335,
+    3.53829
+   ],
+   "pivot": [
+    0.0,
+    -0.81,
+    2.985
+   ],
+   "materials": [
+    "M_D_Graphite",
+    "M_D_Paint",
+    "M_D_Seal",
+    "M_D_Gasket",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Steel",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Canopy.Jack.L",
+   "collection": "07  |  Glass and rails",
+   "collections": [
+    "07  |  Glass and rails"
+   ],
+   "parent": "Canopy.Lift.L",
+   "channel": "canopyJack",
+   "custom": {
+    "channel": "canopyJack",
+    "axis": "Z",
+    "preview": "0.0"
+   },
+   "verts": 60,
+   "tris": 112,
+   "v0": 185805,
+   "t0": 361138,
+   "bbox_min": [
+    -0.302,
+    -1.49085,
+    2.40237
+   ],
+   "bbox_max": [
+    -0.252,
+    -1.36478,
+    2.88922
+   ],
+   "pivot": [
+    -0.277,
+    -1.492,
+    2.311
+   ],
+   "materials": [
+    "M_D_Chrome",
+    "M_D_Shade"
+   ]
+  },
+  {
+   "name": "Canopy.Jack.R",
+   "collection": "07  |  Glass and rails",
+   "collections": [
+    "07  |  Glass and rails"
+   ],
+   "parent": "Canopy.Lift.R",
+   "channel": "canopyJack",
+   "custom": {
+    "channel": "canopyJack",
+    "axis": "Z",
+    "preview": "0.0"
+   },
+   "verts": 60,
+   "tris": 112,
+   "v0": 185865,
+   "t0": 361250,
+   "bbox_min": [
+    0.252,
+    -1.49085,
+    2.40237
+   ],
+   "bbox_max": [
+    0.302,
+    -1.36478,
+    2.88922
+   ],
+   "pivot": [
+    0.277,
+    -1.492,
+    2.311
+   ],
+   "materials": [
+    "M_D_Chrome",
+    "M_D_Shade"
+   ]
+  },
+  {
+   "name": "Canopy.Lift.L",
+   "collection": "07  |  Glass and rails",
+   "collections": [
+    "07  |  Glass and rails"
+   ],
+   "parent": "FA18D",
+   "channel": "canopyLift",
+   "custom": {
+    "channel": "canopyLift",
+    "axis": "X",
+    "preview": "0.0"
+   },
+   "verts": 68,
+   "tris": 128,
+   "v0": 185925,
+   "t0": 361362,
+   "bbox_min": [
+    -0.309,
+    -1.51853,
+    2.30599
+   ],
+   "bbox_max": [
+    -0.245,
+    -1.37593,
+    2.76507
+   ],
+   "pivot": [
+    -0.277,
+    -1.492,
+    2.311
+   ],
+   "materials": [
+    "M_D_Steel",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Canopy.Lift.R",
+   "collection": "07  |  Glass and rails",
+   "collections": [
+    "07  |  Glass and rails"
+   ],
+   "parent": "FA18D",
+   "channel": "canopyLift",
+   "custom": {
+    "channel": "canopyLift",
+    "axis": "X",
+    "preview": "0.0"
+   },
+   "verts": 68,
+   "tris": 128,
+   "v0": 185993,
+   "t0": 361490,
+   "bbox_min": [
+    0.245,
+    -1.51853,
+    2.30599
+   ],
+   "bbox_max": [
+    0.309,
+    -1.37593,
+    2.76507
+   ],
+   "pivot": [
+    0.277,
+    -1.492,
+    2.311
+   ],
+   "materials": [
+    "M_D_Steel",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Canopy.Sillwork.L",
+   "collection": "16  |  Canopy trim",
+   "collections": [
+    "16  |  Canopy trim"
+   ],
+   "parent": "Canopy.Frame",
+   "channel": null,
+   "custom": {},
+   "verts": 10022,
+   "tris": 19380,
+   "v0": 186061,
+   "t0": 361618,
+   "bbox_min": [
+    -0.44094,
+    -4.16455,
+    2.67513
+   ],
+   "bbox_max": [
+    -0.00749,
+    -0.88949,
+    3.49726
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Steel",
+    "M_D_Hose",
+    "M_D_Slate",
+    "M_D_Gunmetal",
+    "M_D_Dull",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Alu",
+    "M_D_Join",
+    "M_D_Chrome"
+   ]
+  },
+  {
+   "name": "Canopy.Sillwork.R",
+   "collection": "16  |  Canopy trim",
+   "collections": [
+    "16  |  Canopy trim"
+   ],
+   "parent": "Canopy.Frame",
+   "channel": null,
+   "custom": {},
+   "verts": 10022,
+   "tris": 19380,
+   "v0": 196083,
+   "t0": 380998,
+   "bbox_min": [
+    0.00749,
+    -4.16455,
+    2.67513
+   ],
+   "bbox_max": [
+    0.44094,
+    -0.88949,
+    3.49758
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Steel",
+    "M_D_Hose",
+    "M_D_Slate",
+    "M_D_Gunmetal",
+    "M_D_Dull",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Alu",
+    "M_D_Join",
+    "M_D_Chrome"
+   ]
+  },
+  {
+   "name": "Canopy.StaticTrack.L",
+   "collection": "16  |  Canopy trim",
+   "collections": [
+    "16  |  Canopy trim"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 3443,
+   "tris": 6510,
+   "v0": 206105,
+   "t0": 400378,
+   "bbox_min": [
+    -0.4065,
+    -4.11181,
+    2.62551
+   ],
+   "bbox_max": [
+    -0.2795,
+    -0.81255,
+    2.98203
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Graphite",
+    "M_D_Gunmetal",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Cut",
+    "M_D_Steel",
+    "M_D_Patch",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Canopy.StaticTrack.R",
+   "collection": "16  |  Canopy trim",
+   "collections": [
+    "16  |  Canopy trim"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 3443,
+   "tris": 6510,
+   "v0": 209548,
+   "t0": 406888,
+   "bbox_min": [
+    0.2795,
+    -4.11181,
+    2.62551
+   ],
+   "bbox_max": [
+    0.4065,
+    -0.81255,
+    2.98203
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Graphite",
+    "M_D_Gunmetal",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Cut",
+    "M_D_Steel",
+    "M_D_Patch",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Cockpit.Sill",
+   "collection": "07  |  Glass and rails",
+   "collections": [
+    "07  |  Glass and rails"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 10340,
+   "tris": 20272,
+   "v0": 212991,
+   "t0": 413398,
+   "bbox_min": [
+    -0.46473,
+    -5.20693,
+    2.50449
+   ],
+   "bbox_max": [
+    0.46473,
+    -0.60278,
+    3.16553
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Paint",
+    "M_D_Graphite",
+    "M_D_Gasket",
+    "M_D_Join",
+    "M_D_Steel",
+    "M_D_Nickel",
+    "M_D_Trim",
+    "M_D_Panel"
+   ]
+  },
+  {
+   "name": "Collar.L",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 1066,
+   "tris": 2128,
+   "v0": 223331,
+   "t0": 433670,
+   "bbox_min": [
+    -1.035,
+    5.85,
+    1.394
+   ],
+   "bbox_max": [
+    0.005,
+    7.352,
+    2.434
+   ],
+   "pivot": [
+    -0.515,
+    6.91,
+    1.914
+   ],
+   "materials": [
+    "M_D_Titanium",
+    "M_D_Shade",
+    "M_D_Void"
+   ]
+  },
+  {
+   "name": "Collar.R",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 1066,
+   "tris": 2128,
+   "v0": 224397,
+   "t0": 435798,
+   "bbox_min": [
+    -0.005,
+    5.85,
+    1.394
+   ],
+   "bbox_max": [
+    1.035,
+    7.352,
+    2.434
+   ],
+   "pivot": [
+    0.515,
+    6.91,
+    1.914
+   ],
+   "materials": [
+    "M_D_Titanium",
+    "M_D_Shade",
+    "M_D_Void"
+   ]
+  },
+  {
+   "name": "Cove.Inner.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Inner.L",
+   "channel": null,
+   "custom": {},
+   "verts": 2212,
+   "tris": 4376,
+   "v0": 225463,
+   "t0": 437926,
+   "bbox_min": [
+    -3.79446,
+    0.18872,
+    2.02021
+   ],
+   "bbox_max": [
+    -1.103,
+    4.21448,
+    2.38092
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Panel",
+    "M_D_Lateral",
+    "M_D_Trim",
+    "M_D_Steel",
+    "M_D_Nickel",
+    "M_D_Paint"
+   ]
+  },
+  {
+   "name": "Cove.Inner.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Inner.R",
+   "channel": null,
+   "custom": {},
+   "verts": 2212,
+   "tris": 4376,
+   "v0": 227675,
+   "t0": 442302,
+   "bbox_min": [
+    1.103,
+    0.18872,
+    2.02021
+   ],
+   "bbox_max": [
+    3.79446,
+    4.21448,
+    2.38092
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Panel",
+    "M_D_Lateral",
+    "M_D_Trim",
+    "M_D_Steel",
+    "M_D_Nickel",
+    "M_D_Paint"
+   ]
+  },
+  {
+   "name": "Cove.Outer.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Outer.L",
+   "channel": null,
+   "custom": {},
+   "verts": 332,
+   "tris": 640,
+   "v0": 229887,
+   "t0": 446678,
+   "bbox_min": [
+    -5.57333,
+    2.0272,
+    1.96178
+   ],
+   "bbox_max": [
+    -3.77804,
+    3.66721,
+    2.18255
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Panel",
+    "M_D_Trim",
+    "M_D_Paint"
+   ]
+  },
+  {
+   "name": "Cove.Outer.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Outer.R",
+   "channel": null,
+   "custom": {},
+   "verts": 332,
+   "tris": 640,
+   "v0": 230219,
+   "t0": 447318,
+   "bbox_min": [
+    3.77804,
+    2.0272,
+    1.96178
+   ],
+   "bbox_max": [
+    5.57333,
+    3.66721,
+    2.18255
+   ],
+   "pivot": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Panel",
+    "M_D_Trim",
+    "M_D_Paint"
+   ]
+  },
+  {
+   "name": "Cowl.L",
+   "collection": "02  |  Intakes and LEX",
+   "collections": [
+    "02  |  Intakes and LEX"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 4968,
+   "tris": 9936,
+   "v0": 230551,
+   "t0": 447958,
+   "bbox_min": [
+    -1.29163,
+    0.20595,
+    1.1963
+   ],
+   "bbox_max": [
+    -0.34471,
+    0.87602,
+    2.39768
+   ],
+   "pivot": [
+    -0.94,
+    0.19644,
+    1.85
+   ],
+   "materials": [
+    "M_D_Void",
+    "M_D_DuctDeep",
+    "M_D_Duct",
+    "M_D_Trim",
+    "M_D_Lateral",
+    "M_D_Fair",
+    "M_D_Join"
+   ]
+  },
+  {
+   "name": "Cowl.R",
+   "collection": "02  |  Intakes and LEX",
+   "collections": [
+    "02  |  Intakes and LEX"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 4968,
+   "tris": 9936,
+   "v0": 235519,
+   "t0": 457894,
+   "bbox_min": [
+    0.34471,
+    0.20595,
+    1.1963
+   ],
+   "bbox_max": [
+    1.29163,
+    0.87602,
+    2.39768
+   ],
+   "pivot": [
+    0.94,
+    0.19644,
+    1.85
+   ],
+   "materials": [
+    "M_D_Void",
+    "M_D_DuctDeep",
+    "M_D_Duct",
+    "M_D_Trim",
+    "M_D_Lateral",
+    "M_D_Fair",
+    "M_D_Join"
+   ]
+  },
+  {
+   "name": "Divider.L",
+   "collection": "02  |  Intakes and LEX",
+   "collections": [
+    "02  |  Intakes and LEX"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 32526,
+   "tris": 59164,
+   "v0": 240487,
+   "t0": 467830,
+   "bbox_min": [
+    -1.225,
+    -0.547,
+    1.36355
+   ],
+   "bbox_max": [
+    -0.48842,
+    0.58722,
+    2.26178
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Lip",
+    "M_D_Fair",
+    "M_D_Trim",
+    "M_D_Slate",
+    "M_D_Join",
+    "M_D_Panel",
+    "M_D_Cut",
+    "M_D_Void"
+   ]
+  },
+  {
+   "name": "Divider.R",
+   "collection": "02  |  Intakes and LEX",
+   "collections": [
+    "02  |  Intakes and LEX"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 32526,
+   "tris": 59164,
+   "v0": 273013,
+   "t0": 526994,
+   "bbox_min": [
+    0.48842,
+    -0.547,
+    1.36355
+   ],
+   "bbox_max": [
+    1.225,
+    0.58722,
+    2.26178
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Lip",
+    "M_D_Fair",
+    "M_D_Trim",
+    "M_D_Slate",
+    "M_D_Join",
+    "M_D_Panel",
+    "M_D_Cut",
+    "M_D_Void"
+   ]
+  },
+  {
+   "name": "Door.Main.Aft.L",
+   "collection": "11  |  Main gear \u2022 L",
+   "collections": [
+    "11  |  Main gear \u2022 L"
+   ],
+   "parent": "FA18D",
+   "channel": "door",
+   "custom": {
+    "channel": "door",
+    "axis": "X",
+    "preview": "-86.0"
+   },
+   "verts": 3336,
+   "tris": 6520,
+   "v0": 305539,
+   "t0": 586158,
+   "bbox_min": [
+    -0.83326,
+    2.68716,
+    0.51841
+   ],
+   "bbox_max": [
+    -0.28354,
+    3.76685,
+    1.28398
+   ],
+   "pivot": [
+    -0.343,
+    3.227,
+    1.26804
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Door.Main.Aft.R",
+   "collection": "11  |  Main gear \u2022 R",
+   "collections": [
+    "11  |  Main gear \u2022 R"
+   ],
+   "parent": "FA18D",
+   "channel": "door",
+   "custom": {
+    "channel": "door",
+    "axis": "X",
+    "preview": "86.0"
+   },
+   "verts": 3336,
+   "tris": 6520,
+   "v0": 308875,
+   "t0": 592678,
+   "bbox_min": [
+    0.28354,
+    2.68716,
+    0.51841
+   ],
+   "bbox_max": [
+    0.83326,
+    3.76685,
+    1.28398
+   ],
+   "pivot": [
+    0.343,
+    3.227,
+    1.26804
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Door.Main.In.L",
+   "collection": "11  |  Main gear \u2022 L",
+   "collections": [
+    "11  |  Main gear \u2022 L"
+   ],
+   "parent": "FA18D",
+   "channel": "door",
+   "custom": {
+    "channel": "door",
+    "axis": "X",
+    "preview": "-90.0"
+   },
+   "verts": 2692,
+   "tris": 5232,
+   "v0": 312211,
+   "t0": 599198,
+   "bbox_min": [
+    -0.42965,
+    0.9642,
+    0.85171
+   ],
+   "bbox_max": [
+    -0.2687,
+    2.67685,
+    1.28852
+   ],
+   "pivot": [
+    -0.343,
+    1.8205,
+    1.27271
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Door.Main.In.R",
+   "collection": "11  |  Main gear \u2022 R",
+   "collections": [
+    "11  |  Main gear \u2022 R"
+   ],
+   "parent": "FA18D",
+   "channel": "door",
+   "custom": {
+    "channel": "door",
+    "axis": "X",
+    "preview": "90.0"
+   },
+   "verts": 2692,
+   "tris": 5232,
+   "v0": 314903,
+   "t0": 604430,
+   "bbox_min": [
+    0.2687,
+    0.9642,
+    0.85171
+   ],
+   "bbox_max": [
+    0.42965,
+    2.67685,
+    1.28852
+   ],
+   "pivot": [
+    0.343,
+    1.8205,
+    1.27271
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Door.Main.Out.L",
+   "collection": "11  |  Main gear \u2022 L",
+   "collections": [
+    "11  |  Main gear \u2022 L"
+   ],
+   "parent": "FA18D",
+   "channel": "door",
+   "custom": {
+    "channel": "door",
+    "axis": "X",
+    "preview": "92.0"
+   },
+   "verts": 2692,
+   "tris": 5232,
+   "v0": 317595,
+   "t0": 609662,
+   "bbox_min": [
+    -1.54231,
+    2.0571,
+    1.30561
+   ],
+   "bbox_max": [
+    -1.07547,
+    2.67687,
+    1.65642
+   ],
+   "pivot": [
+    -1.122,
+    2.367,
+    1.64043
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Door.Main.Out.R",
+   "collection": "11  |  Main gear \u2022 R",
+   "collections": [
+    "11  |  Main gear \u2022 R"
+   ],
+   "parent": "FA18D",
+   "channel": "door",
+   "custom": {
+    "channel": "door",
+    "axis": "X",
+    "preview": "-92.0"
+   },
+   "verts": 2692,
+   "tris": 5232,
+   "v0": 320287,
+   "t0": 614894,
+   "bbox_min": [
+    1.07547,
+    2.0571,
+    1.30561
+   ],
+   "bbox_max": [
+    1.54231,
+    2.67687,
+    1.65642
+   ],
+   "pivot": [
+    1.122,
+    2.367,
+    1.64043
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Door.Main.Shutter.L",
+   "collection": "11  |  Main gear \u2022 L",
+   "collections": [
+    "11  |  Main gear \u2022 L"
+   ],
+   "parent": "FA18D",
+   "channel": "preDoor",
+   "custom": {
+    "channel": "preDoor",
+    "axis": "X",
+    "preview": "92.0"
+   },
+   "verts": 2692,
+   "tris": 5232,
+   "v0": 322979,
+   "t0": 620126,
+   "bbox_min": [
+    -1.14157,
+    0.96409,
+    1.21343
+   ],
+   "bbox_max": [
+    -0.775,
+    2.0529,
+    1.71613
+   ],
+   "pivot": [
+    -1.122,
+    1.5085,
+    1.70032
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Door.Main.Shutter.R",
+   "collection": "11  |  Main gear \u2022 R",
+   "collections": [
+    "11  |  Main gear \u2022 R"
+   ],
+   "parent": "FA18D",
+   "channel": "preDoor",
+   "custom": {
+    "channel": "preDoor",
+    "axis": "X",
+    "preview": "-92.0"
+   },
+   "verts": 2692,
+   "tris": 5232,
+   "v0": 325671,
+   "t0": 625358,
+   "bbox_min": [
+    0.775,
+    0.96409,
+    1.21343
+   ],
+   "bbox_max": [
+    1.14157,
+    2.0529,
+    1.71613
+   ],
+   "pivot": [
+    1.122,
+    1.5085,
+    1.70032
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Door.N.Aft.L",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "FA18D",
+   "channel": "door",
+   "custom": {
+    "channel": "door",
+    "axis": "X",
+    "preview": "143.0"
+   },
+   "verts": 2692,
+   "tris": 5232,
+   "v0": 328363,
+   "t0": 630590,
+   "bbox_min": [
+    -0.58455,
+    -3.61088,
+    1.34205
+   ],
+   "bbox_max": [
+    -0.2737,
+    -2.00012,
+    1.49975
+   ],
+   "pivot": [
+    -0.295,
+    -2.8055,
+    1.48391
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Door.N.Aft.R",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "FA18D",
+   "channel": "door",
+   "custom": {
+    "channel": "door",
+    "axis": "X",
+    "preview": "-143.0"
+   },
+   "verts": 2692,
+   "tris": 5232,
+   "v0": 331055,
+   "t0": 635822,
+   "bbox_min": [
+    0.2737,
+    -3.61088,
+    1.34205
+   ],
+   "bbox_max": [
+    0.58455,
+    -2.00012,
+    1.49975
+   ],
+   "pivot": [
+    0.295,
+    -2.8055,
+    1.48391
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Door.N.Fore.L",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "FA18D",
+   "channel": "door",
+   "custom": {
+    "channel": "door",
+    "axis": "X",
+    "preview": "91.0"
+   },
+   "verts": 2720,
+   "tris": 5280,
+   "v0": 333747,
+   "t0": 641054,
+   "bbox_min": [
+    -0.40394,
+    -4.94889,
+    1.18105
+   ],
+   "bbox_max": [
+    -0.26605,
+    -3.62011,
+    1.48692
+   ],
+   "pivot": [
+    -0.295,
+    -4.2845,
+    1.47108
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim",
+    "M_D_Panel"
+   ]
+  },
+  {
+   "name": "Door.N.Fore.R",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "FA18D",
+   "channel": "door",
+   "custom": {
+    "channel": "door",
+    "axis": "X",
+    "preview": "-91.0"
+   },
+   "verts": 2720,
+   "tris": 5280,
+   "v0": 336467,
+   "t0": 646334,
+   "bbox_min": [
+    0.26832,
+    -4.33889,
+    1.18337
+   ],
+   "bbox_max": [
+    0.39691,
+    -3.62011,
+    1.4892
+   ],
+   "pivot": [
+    0.295,
+    -3.9795,
+    1.47335
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim",
+    "M_D_Panel"
+   ]
+  },
+  {
+   "name": "Door.N.Shutter.R",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "FA18D",
+   "channel": "preDoor",
+   "custom": {
+    "channel": "preDoor",
+    "axis": "X",
+    "preview": "-91.0"
+   },
+   "verts": 2692,
+   "tris": 5232,
+   "v0": 339187,
+   "t0": 651614,
+   "bbox_min": [
+    0.004,
+    -4.94889,
+    1.36711
+   ],
+   "bbox_max": [
+    0.3108,
+    -4.34411,
+    1.49459
+   ],
+   "pivot": [
+    0.295,
+    -4.6465,
+    1.46783
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Red",
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Fan.L",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "rotor",
+   "custom": {
+    "channel": "rotor",
+    "axis": "Y",
+    "preview": "360.0"
+   },
+   "verts": 996,
+   "tris": 1872,
+   "v0": 341879,
+   "t0": 656846,
+   "bbox_min": [
+    -1.20972,
+    0.52787,
+    1.39853
+   ],
+   "bbox_max": [
+    -0.65228,
+    0.57282,
+    1.95549
+   ],
+   "pivot": [
+    -0.931,
+    0.56328,
+    1.677
+   ],
+   "materials": [
+    "M_D_FanSteel",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Fan.R",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "rotor",
+   "custom": {
+    "channel": "rotor",
+    "axis": "Y",
+    "preview": "360.0"
+   },
+   "verts": 996,
+   "tris": 1872,
+   "v0": 342875,
+   "t0": 658718,
+   "bbox_min": [
+    0.65228,
+    0.52787,
+    1.39853
+   ],
+   "bbox_max": [
+    1.20972,
+    0.57282,
+    1.95549
+   ],
+   "pivot": [
+    0.931,
+    0.56328,
+    1.677
+   ],
+   "materials": [
+    "M_D_FanSteel",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Fence.L",
+   "collection": "02  |  Intakes and LEX",
+   "collections": [
+    "02  |  Intakes and LEX"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 34,
+   "tris": 60,
+   "v0": 343871,
+   "t0": 660590,
+   "bbox_min": [
+    -1.17115,
+    -0.66059,
+    2.11562
+   ],
+   "bbox_max": [
+    -1.11085,
+    0.16459,
+    2.44876
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Paint"
+   ]
+  },
+  {
+   "name": "Fence.R",
+   "collection": "02  |  Intakes and LEX",
+   "collections": [
+    "02  |  Intakes and LEX"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 34,
+   "tris": 60,
+   "v0": 343905,
+   "t0": 660650,
+   "bbox_min": [
+    1.11085,
+    -0.66059,
+    2.11562
+   ],
+   "bbox_max": [
+    1.17115,
+    0.16459,
+    2.44876
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Paint"
+   ]
+  },
+  {
+   "name": "Fin.Cap.L",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 988,
+   "tris": 1972,
+   "v0": 343939,
+   "t0": 660710,
+   "bbox_min": [
+    -1.80418,
+    4.75535,
+    4.0215
+   ],
+   "bbox_max": [
+    -1.47274,
+    6.52249,
+    4.66
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Tail",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Fin.Cap.R",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 988,
+   "tris": 1972,
+   "v0": 344927,
+   "t0": 662682,
+   "bbox_min": [
+    1.47274,
+    4.75535,
+    4.0215
+   ],
+   "bbox_max": [
+    1.80418,
+    6.52249,
+    4.66
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Tail",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Fin.L",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 2148,
+   "tris": 4292,
+   "v0": 345915,
+   "t0": 664654,
+   "bbox_min": [
+    -1.59125,
+    3.12097,
+    2.31283
+   ],
+   "bbox_max": [
+    -0.84519,
+    5.93802,
+    4.021
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Tail",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Fin.R",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 2148,
+   "tris": 4292,
+   "v0": 348063,
+   "t0": 668946,
+   "bbox_min": [
+    0.84519,
+    3.12097,
+    2.31283
+   ],
+   "bbox_max": [
+    1.59125,
+    5.93802,
+    4.021
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Tail",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Flap.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Inner.L",
+   "channel": "flap",
+   "custom": {
+    "channel": "flap",
+    "axis": "X",
+    "preview": "-39.0"
+   },
+   "verts": 1542,
+   "tris": 3080,
+   "v0": 350211,
+   "t0": 673238,
+   "bbox_min": [
+    -3.78291,
+    3.21118,
+    1.67051
+   ],
+   "bbox_max": [
+    -1.25,
+    4.04881,
+    2.28572
+   ],
+   "pivot": [
+    -1.088,
+    3.19826,
+    2.26728
+   ],
+   "materials": [
+    "M_D_Port",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Flap.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Inner.R",
+   "channel": "flap",
+   "custom": {
+    "channel": "flap",
+    "axis": "X",
+    "preview": "-39.0"
+   },
+   "verts": 1542,
+   "tris": 3080,
+   "v0": 351753,
+   "t0": 676318,
+   "bbox_min": [
+    1.25,
+    3.21118,
+    1.67051
+   ],
+   "bbox_max": [
+    3.78291,
+    4.04881,
+    2.28572
+   ],
+   "pivot": [
+    1.088,
+    3.19826,
+    2.26728
+   ],
+   "materials": [
+    "M_D_Wing",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Fold.Spar.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Inner.L",
+   "channel": null,
+   "custom": {},
+   "verts": 20726,
+   "tris": 41068,
+   "v0": 353295,
+   "t0": 679398,
+   "bbox_min": [
+    -3.8092,
+    2.1271,
+    2.09576
+   ],
+   "bbox_max": [
+    -3.63,
+    3.35788,
+    2.27549
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Airframe",
+    "M_D_Steel",
+    "M_D_Fair",
+    "M_D_Nickel",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Alu",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Patch"
+   ]
+  },
+  {
+   "name": "Fold.Spar.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Inner.R",
+   "channel": null,
+   "custom": {},
+   "verts": 20726,
+   "tris": 41068,
+   "v0": 374021,
+   "t0": 720466,
+   "bbox_min": [
+    3.63,
+    2.1271,
+    2.09576
+   ],
+   "bbox_max": [
+    3.8092,
+    3.35788,
+    2.27549
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Airframe",
+    "M_D_Steel",
+    "M_D_Fair",
+    "M_D_Nickel",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Alu",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Patch"
+   ]
+  },
+  {
+   "name": "Fold.Wing.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Outer.L",
+   "channel": null,
+   "custom": {},
+   "verts": 19544,
+   "tris": 38732,
+   "v0": 394747,
+   "t0": 761534,
+   "bbox_min": [
+    -3.942,
+    2.1271,
+    2.09576
+   ],
+   "bbox_max": [
+    -3.76289,
+    3.35788,
+    2.2754
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Airframe",
+    "M_D_Join",
+    "M_D_Steel",
+    "M_D_Fair",
+    "M_D_Nickel",
+    "M_D_Lip",
+    "M_D_Alu",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Patch"
+   ]
+  },
+  {
+   "name": "Fold.Wing.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Outer.R",
+   "channel": null,
+   "custom": {},
+   "verts": 19544,
+   "tris": 38732,
+   "v0": 414291,
+   "t0": 800266,
+   "bbox_min": [
+    3.76289,
+    2.1271,
+    2.09576
+   ],
+   "bbox_max": [
+    3.942,
+    3.35788,
+    2.2754
+   ],
+   "pivot": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Airframe",
+    "M_D_Join",
+    "M_D_Steel",
+    "M_D_Fair",
+    "M_D_Nickel",
+    "M_D_Lip",
+    "M_D_Alu",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Patch"
+   ]
+  },
+  {
+   "name": "Glass.Front",
+   "collection": "07  |  Glass and rails",
+   "collections": [
+    "07  |  Glass and rails"
+   ],
+   "parent": "Canopy.Frame",
+   "channel": null,
+   "custom": {},
+   "verts": 1272,
+   "tris": 2392,
+   "v0": 433835,
+   "t0": 838998,
+   "bbox_min": [
+    -0.45177,
+    -4.12912,
+    2.73708
+   ],
+   "bbox_max": [
+    0.45177,
+    -2.68924,
+    3.51351
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Canopy"
+   ]
+  },
+  {
+   "name": "Glass.Rear",
+   "collection": "07  |  Glass and rails",
+   "collections": [
+    "07  |  Glass and rails"
+   ],
+   "parent": "Canopy.Frame",
+   "channel": null,
+   "custom": {},
+   "verts": 1272,
+   "tris": 2392,
+   "v0": 435107,
+   "t0": 841390,
+   "bbox_min": [
+    -0.45184,
+    -2.6743,
+    2.81987
+   ],
+   "bbox_max": [
+    0.45184,
+    -0.67437,
+    3.51411
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Canopy"
+   ]
+  },
+  {
+   "name": "Hardware.Aileron.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Aileron.L",
+   "channel": null,
+   "custom": {},
+   "verts": 3888,
+   "tris": 7180,
+   "v0": 436379,
+   "t0": 843782,
+   "bbox_min": [
+    -5.537,
+    3.5332,
+    1.86471
+   ],
+   "bbox_max": [
+    -3.81095,
+    4.05521,
+    2.16733
+   ],
+   "pivot": [
+    -0.12295,
+    -0.68304,
+    1.59749
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Airframe",
+    "M_D_Lip"
+   ]
+  },
+  {
+   "name": "Hardware.Aileron.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Aileron.R",
+   "channel": null,
+   "custom": {},
+   "verts": 3888,
+   "tris": 7180,
+   "v0": 440267,
+   "t0": 850962,
+   "bbox_min": [
+    3.81095,
+    3.5332,
+    1.86471
+   ],
+   "bbox_max": [
+    5.537,
+    4.05521,
+    2.16733
+   ],
+   "pivot": [
+    0.12295,
+    -0.68304,
+    1.59749
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Airframe",
+    "M_D_Lip"
+   ]
+  },
+  {
+   "name": "Hardware.Fin.Cap.L",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "Fin.Cap.L",
+   "channel": null,
+   "custom": {},
+   "verts": 3096,
+   "tris": 5628,
+   "v0": 444155,
+   "t0": 858142,
+   "bbox_min": [
+    -1.79533,
+    4.86781,
+    4.0463
+   ],
+   "bbox_max": [
+    -1.48245,
+    6.41792,
+    4.6332
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join"
+   ]
+  },
+  {
+   "name": "Hardware.Fin.Cap.R",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "Fin.Cap.R",
+   "channel": null,
+   "custom": {},
+   "verts": 3096,
+   "tris": 5628,
+   "v0": 447251,
+   "t0": 863770,
+   "bbox_min": [
+    1.48245,
+    4.86781,
+    4.0463
+   ],
+   "bbox_max": [
+    1.79533,
+    6.41792,
+    4.6332
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join"
+   ]
+  },
+  {
+   "name": "Hardware.Fin.L",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "Fin.L",
+   "channel": null,
+   "custom": {},
+   "verts": 12052,
+   "tris": 22272,
+   "v0": 450347,
+   "t0": 869398,
+   "bbox_min": [
+    -1.58241,
+    3.25715,
+    2.36035
+   ],
+   "bbox_max": [
+    -0.85426,
+    5.82603,
+    3.9942
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Fair",
+    "M_D_Slate"
+   ]
+  },
+  {
+   "name": "Hardware.Fin.R",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "Fin.R",
+   "channel": null,
+   "custom": {},
+   "verts": 12052,
+   "tris": 22272,
+   "v0": 462399,
+   "t0": 891670,
+   "bbox_min": [
+    0.85426,
+    3.25715,
+    2.36035
+   ],
+   "bbox_max": [
+    1.58241,
+    5.82603,
+    3.9942
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Fair",
+    "M_D_Slate"
+   ]
+  },
+  {
+   "name": "Hardware.Flap.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Flap.L",
+   "channel": null,
+   "custom": {},
+   "verts": 4860,
+   "tris": 8916,
+   "v0": 474451,
+   "t0": 913942,
+   "bbox_min": [
+    -3.75622,
+    3.23599,
+    1.71651
+   ],
+   "bbox_max": [
+    -1.27477,
+    3.9964,
+    2.27424
+   ],
+   "pivot": [
+    -0.17698,
+    -0.76652,
+    2.20661
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Airframe",
+    "M_D_Lip"
+   ]
+  },
+  {
+   "name": "Hardware.Flap.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Flap.R",
+   "channel": null,
+   "custom": {},
+   "verts": 4860,
+   "tris": 8916,
+   "v0": 479311,
+   "t0": 922858,
+   "bbox_min": [
+    1.27477,
+    3.23599,
+    1.71651
+   ],
+   "bbox_max": [
+    3.75622,
+    3.9964,
+    2.27424
+   ],
+   "pivot": [
+    0.17698,
+    -0.76652,
+    2.20661
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Airframe",
+    "M_D_Lip"
+   ]
+  },
+  {
+   "name": "Hardware.LE.Inner.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "LE.Inner.L",
+   "channel": null,
+   "custom": {},
+   "verts": 4120,
+   "tris": 7520,
+   "v0": 484171,
+   "t0": 931774,
+   "bbox_min": [
+    -3.75568,
+    0.38905,
+    1.96076
+   ],
+   "bbox_max": [
+    -1.37321,
+    1.99027,
+    2.34515
+   ],
+   "pivot": [
+    0.09609,
+    0.25332,
+    -0.05632
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Fair",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Hardware.LE.Inner.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "LE.Inner.R",
+   "channel": null,
+   "custom": {},
+   "verts": 4120,
+   "tris": 7520,
+   "v0": 488291,
+   "t0": 939294,
+   "bbox_min": [
+    1.37321,
+    0.38905,
+    1.96076
+   ],
+   "bbox_max": [
+    3.75568,
+    1.99027,
+    2.34515
+   ],
+   "pivot": [
+    -0.09609,
+    0.25332,
+    -0.05632
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Fair",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Hardware.LE.Outer.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "LE.Outer.L",
+   "channel": null,
+   "custom": {},
+   "verts": 3196,
+   "tris": 5868,
+   "v0": 492411,
+   "t0": 946814,
+   "bbox_min": [
+    -5.53755,
+    1.53955,
+    1.91747
+   ],
+   "bbox_max": [
+    -3.80845,
+    2.65759,
+    2.20151
+   ],
+   "pivot": [
+    0.09609,
+    0.25331,
+    -0.05632
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Fair",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Hardware.LE.Outer.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "LE.Outer.R",
+   "channel": null,
+   "custom": {},
+   "verts": 3196,
+   "tris": 5868,
+   "v0": 495607,
+   "t0": 952682,
+   "bbox_min": [
+    3.80845,
+    1.53955,
+    1.91747
+   ],
+   "bbox_max": [
+    5.53755,
+    2.65759,
+    2.20151
+   ],
+   "pivot": [
+    -0.09609,
+    0.25331,
+    -0.05632
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Fair",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Hardware.Rudder.L",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "Rudder.L",
+   "channel": null,
+   "custom": {},
+   "verts": 3360,
+   "tris": 6236,
+   "v0": 498803,
+   "t0": 958550,
+   "bbox_min": [
+    -1.54363,
+    5.55567,
+    2.6638
+   ],
+   "bbox_max": [
+    -1.00689,
+    6.29531,
+    3.9702
+   ],
+   "pivot": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Airframe",
+    "M_D_Lip"
+   ]
+  },
+  {
+   "name": "Hardware.Rudder.R",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "Rudder.R",
+   "channel": null,
+   "custom": {},
+   "verts": 3360,
+   "tris": 6236,
+   "v0": 502163,
+   "t0": 964786,
+   "bbox_min": [
+    1.00689,
+    5.55567,
+    2.6638
+   ],
+   "bbox_max": [
+    1.54363,
+    6.29531,
+    3.9702
+   ],
+   "pivot": [
+    0.0,
+    -0.0,
+    -0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Airframe",
+    "M_D_Lip"
+   ]
+  },
+  {
+   "name": "Hardware.Stabilator.L",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "Stabilator.L",
+   "channel": null,
+   "custom": {},
+   "verts": 9672,
+   "tris": 17640,
+   "v0": 505523,
+   "t0": 971022,
+   "bbox_min": [
+    -3.35502,
+    5.2028,
+    1.44831
+   ],
+   "bbox_max": [
+    -1.15398,
+    8.42406,
+    1.97059
+   ],
+   "pivot": [
+    -0.04588,
+    -0.09979,
+    0.33737
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Fair",
+    "M_D_Slate"
+   ]
+  },
+  {
+   "name": "Hardware.Stabilator.R",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "Stabilator.R",
+   "channel": null,
+   "custom": {},
+   "verts": 9672,
+   "tris": 17640,
+   "v0": 515195,
+   "t0": 988662,
+   "bbox_min": [
+    1.15398,
+    5.2028,
+    1.44831
+   ],
+   "bbox_max": [
+    3.35502,
+    8.42406,
+    1.97059
+   ],
+   "pivot": [
+    0.04588,
+    -0.09979,
+    0.33737
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Fair",
+    "M_D_Slate"
+   ]
+  },
+  {
+   "name": "Hardware.Wing.Inner.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Inner.L",
+   "channel": null,
+   "custom": {},
+   "verts": 19334,
+   "tris": 35900,
+   "v0": 524867,
+   "t0": 1006302,
+   "bbox_min": [
+    -3.7532,
+    1.19083,
+    2.05584
+   ],
+   "bbox_max": [
+    -1.1128,
+    3.36263,
+    2.39745
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Fair",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Slate",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Hardware.Wing.Inner.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Inner.R",
+   "channel": null,
+   "custom": {},
+   "verts": 19334,
+   "tris": 35900,
+   "v0": 544201,
+   "t0": 1042202,
+   "bbox_min": [
+    1.1128,
+    1.19083,
+    2.05584
+   ],
+   "bbox_max": [
+    3.7532,
+    3.36263,
+    2.39745
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Fair",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Slate",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Hardware.Wing.Outer.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Outer.L",
+   "channel": null,
+   "custom": {},
+   "verts": 10962,
+   "tris": 20464,
+   "v0": 563535,
+   "t0": 1078102,
+   "bbox_min": [
+    -5.5642,
+    2.16583,
+    2.01025
+   ],
+   "bbox_max": [
+    -3.8168,
+    3.54843,
+    2.22733
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Fair",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Slate"
+   ]
+  },
+  {
+   "name": "Hardware.Wing.Outer.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Outer.R",
+   "channel": null,
+   "custom": {},
+   "verts": 10494,
+   "tris": 19540,
+   "v0": 574497,
+   "t0": 1098566,
+   "bbox_min": [
+    3.8168,
+    2.16583,
+    2.01025
+   ],
+   "bbox_max": [
+    5.5642,
+    3.54843,
+    2.22733
+   ],
+   "pivot": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Lip",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Fair",
+    "M_D_Slate",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Hook",
+   "collection": "03C  |  Ventilation",
+   "collections": [
+    "03C  |  Ventilation"
+   ],
+   "parent": "FA18D",
+   "channel": "hook",
+   "custom": {
+    "channel": "hook",
+    "axis": "X",
+    "preview": "-31.0"
+   },
+   "verts": 216,
+   "tris": 420,
+   "v0": 584991,
+   "t0": 1118106,
+   "bbox_min": [
+    -0.07014,
+    5.13596,
+    1.11295
+   ],
+   "bbox_max": [
+    0.07014,
+    7.50686,
+    1.48796
+   ],
+   "pivot": [
+    0.0,
+    5.141,
+    1.418
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Steel",
+    "M_D_Shade"
+   ]
+  },
+  {
+   "name": "Hook.Grip",
+   "collection": "03  |  Dorsal and arrestor",
+   "collections": [
+    "03  |  Dorsal and arrestor"
+   ],
+   "parent": "Hook",
+   "channel": null,
+   "custom": {},
+   "verts": 1372,
+   "tris": 2720,
+   "v0": 585207,
+   "t0": 1118526,
+   "bbox_min": [
+    -0.10132,
+    5.2778,
+    1.17219
+   ],
+   "bbox_max": [
+    0.10132,
+    7.45081,
+    1.48168
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    -0.112
+   ],
+   "materials": [
+    "M_D_Alu",
+    "M_D_Steel",
+    "M_D_Dull",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Intake.Covers.L",
+   "collection": "14  |  Structural skin",
+   "collections": [
+    "14  |  Structural skin"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 10390,
+   "tris": 19972,
+   "v0": 586579,
+   "t0": 1121246,
+   "bbox_min": [
+    -1.29489,
+    0.34951,
+    1.32946
+   ],
+   "bbox_max": [
+    -0.99439,
+    2.936,
+    2.10813
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Lateral",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Panel",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Fair",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Aft"
+   ]
+  },
+  {
+   "name": "Intake.Covers.R",
+   "collection": "14  |  Structural skin",
+   "collections": [
+    "14  |  Structural skin"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 10390,
+   "tris": 19972,
+   "v0": 596969,
+   "t0": 1141218,
+   "bbox_min": [
+    0.99439,
+    0.34951,
+    1.32959
+   ],
+   "bbox_max": [
+    1.29489,
+    2.936,
+    2.10808
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Lateral",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Panel",
+    "M_D_Patch",
+    "M_D_Airframe",
+    "M_D_Fair",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Aft"
+   ]
+  },
+  {
+   "name": "Joint.Radome",
+   "collection": "01  |  Mold line",
+   "collections": [
+    "01  |  Mold line"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 2048,
+   "tris": 4096,
+   "v0": 607359,
+   "t0": 1161190,
+   "bbox_min": [
+    -0.49,
+    -8.12333,
+    1.24443
+   ],
+   "bbox_max": [
+    0.48999,
+    -6.736,
+    2.2074
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Steel",
+    "M_D_Panel"
+   ]
+  },
+  {
+   "name": "Knee.L",
+   "collection": "11  |  Main gear \u2022 L",
+   "collections": [
+    "11  |  Main gear \u2022 L"
+   ],
+   "parent": "Strut.L",
+   "channel": "knee",
+   "custom": {
+    "channel": "knee",
+    "axis": "X",
+    "preview": "-31.84"
+   },
+   "verts": 3684,
+   "tris": 7072,
+   "v0": 609407,
+   "t0": 1165286,
+   "bbox_min": [
+    -1.16766,
+    2.56634,
+    0.56655
+   ],
+   "bbox_max": [
+    -0.599,
+    3.18434,
+    1.83072
+   ],
+   "pivot": [
+    -0.835,
+    2.948,
+    1.671
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Nickel",
+    "M_D_Steel",
+    "M_D_Web",
+    "M_D_Rubber",
+    "M_D_Graphite",
+    "M_D_Chrome",
+    "M_D_Shade",
+    "M_D_Dull"
+   ]
+  },
+  {
+   "name": "Knee.R",
+   "collection": "11  |  Main gear \u2022 R",
+   "collections": [
+    "11  |  Main gear \u2022 R"
+   ],
+   "parent": "Strut.R",
+   "channel": "knee",
+   "custom": {
+    "channel": "knee",
+    "axis": "X",
+    "preview": "31.84"
+   },
+   "verts": 3684,
+   "tris": 7072,
+   "v0": 613091,
+   "t0": 1172358,
+   "bbox_min": [
+    0.599,
+    2.56634,
+    0.56655
+   ],
+   "bbox_max": [
+    1.16761,
+    3.1844,
+    1.83072
+   ],
+   "pivot": [
+    0.835,
+    2.948,
+    1.671
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Nickel",
+    "M_D_Steel",
+    "M_D_Web",
+    "M_D_Rubber",
+    "M_D_Graphite",
+    "M_D_Chrome",
+    "M_D_Shade",
+    "M_D_Dull"
+   ]
+  },
+  {
+   "name": "LE.Inner.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Inner.L",
+   "channel": "slat",
+   "custom": {
+    "channel": "slat",
+    "axis": "X",
+    "preview": "19.0"
+   },
+   "verts": 1612,
+   "tris": 3220,
+   "v0": 616775,
+   "t0": 1179430,
+   "bbox_min": [
+    -3.78242,
+    0.32506,
+    1.96152
+   ],
+   "bbox_max": [
+    -1.34841,
+    2.05173,
+    2.34451
+   ],
+   "pivot": [
+    -1.088,
+    1.0642,
+    2.2505
+   ],
+   "materials": [
+    "M_D_Port",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "LE.Inner.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Inner.R",
+   "channel": "slat",
+   "custom": {
+    "channel": "slat",
+    "axis": "X",
+    "preview": "19.0"
+   },
+   "verts": 1612,
+   "tris": 3220,
+   "v0": 618387,
+   "t0": 1182650,
+   "bbox_min": [
+    1.34841,
+    0.32506,
+    1.96152
+   ],
+   "bbox_max": [
+    3.78242,
+    2.05173,
+    2.34451
+   ],
+   "pivot": [
+    1.088,
+    1.0642,
+    2.2505
+   ],
+   "materials": [
+    "M_D_Wing",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "LE.Outer.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Outer.L",
+   "channel": "slat",
+   "custom": {
+    "channel": "slat",
+    "axis": "X",
+    "preview": "19.0"
+   },
+   "verts": 1336,
+   "tris": 2668,
+   "v0": 619999,
+   "t0": 1185870,
+   "bbox_min": [
+    -5.56433,
+    1.4841,
+    1.91521
+   ],
+   "bbox_max": [
+    -3.78362,
+    2.71063,
+    2.2015
+   ],
+   "pivot": [
+    -3.792,
+    2.06468,
+    2.13698
+   ],
+   "materials": [
+    "M_D_Port",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "LE.Outer.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Outer.R",
+   "channel": "slat",
+   "custom": {
+    "channel": "slat",
+    "axis": "X",
+    "preview": "19.0"
+   },
+   "verts": 1336,
+   "tris": 2668,
+   "v0": 621335,
+   "t0": 1188538,
+   "bbox_min": [
+    3.78362,
+    1.4841,
+    1.91521
+   ],
+   "bbox_max": [
+    5.56433,
+    2.71063,
+    2.2015
+   ],
+   "pivot": [
+    3.792,
+    2.06468,
+    2.13698
+   ],
+   "materials": [
+    "M_D_Wing",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Ladder.Socket",
+   "collection": "19  |  Access ladder",
+   "collections": [
+    "19  |  Access ladder"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 478,
+   "tris": 896,
+   "v0": 622671,
+   "t0": 1191206,
+   "bbox_min": [
+    0.7385,
+    -2.3445,
+    2.186
+   ],
+   "bbox_max": [
+    0.9055,
+    -2.1555,
+    2.283
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Fair",
+    "M_D_Dull",
+    "M_D_Steel",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Ladder.Steps",
+   "collection": "19  |  Access ladder",
+   "collections": [
+    "19  |  Access ladder"
+   ],
+   "parent": "Ladder.Swivel",
+   "channel": "ladderDrop",
+   "custom": {
+    "channel": "ladderDrop",
+    "axis": "X",
+    "preview": "-70.0"
+   },
+   "verts": 10245,
+   "tris": 19822,
+   "v0": 623149,
+   "t0": 1192102,
+   "bbox_min": [
+    0.6509,
+    -2.27794,
+    1.99651
+   ],
+   "bbox_max": [
+    1.00061,
+    -0.4787,
+    2.19741
+   ],
+   "pivot": [
+    0.822,
+    -2.25,
+    2.16
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Dull",
+    "M_D_Nickel",
+    "M_D_Steel",
+    "M_D_Pale",
+    "M_D_Web",
+    "M_D_Join",
+    "M_D_Paint",
+    "M_D_Lateral"
+   ]
+  },
+  {
+   "name": "Ladder.Swivel",
+   "collection": "19  |  Access ladder",
+   "collections": [
+    "19  |  Access ladder"
+   ],
+   "parent": "FA18D",
+   "channel": "ladderYaw",
+   "custom": {
+    "channel": "ladderYaw",
+    "axis": "X",
+    "preview": "-89.0"
+   },
+   "verts": 944,
+   "tris": 1872,
+   "v0": 633394,
+   "t0": 1211924,
+   "bbox_min": [
+    0.714,
+    -2.318,
+    2.12919
+   ],
+   "bbox_max": [
+    0.93,
+    -2.182,
+    2.197
+   ],
+   "pivot": [
+    0.822,
+    -2.25,
+    2.16
+   ],
+   "materials": [
+    "M_D_Steel",
+    "M_D_Dull",
+    "M_D_Gear"
+   ]
+  },
+  {
+   "name": "Launchbar",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "Steer.N",
+   "channel": "bar",
+   "custom": {
+    "channel": "bar",
+    "axis": "X",
+    "preview": "70.0"
+   },
+   "verts": 1850,
+   "tris": 3600,
+   "v0": 634338,
+   "t0": 1213796,
+   "bbox_min": [
+    -0.099,
+    -3.56197,
+    0.485
+   ],
+   "bbox_max": [
+    0.099,
+    -3.026,
+    0.77006
+   ],
+   "pivot": [
+    0.0,
+    -3.058,
+    0.517
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Web",
+    "M_D_Dull",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Liner.L",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 4098,
+   "tris": 7952,
+   "v0": 636188,
+   "t0": 1217396,
+   "bbox_min": [
+    -1.039,
+    5.893,
+    1.39
+   ],
+   "bbox_max": [
+    0.009,
+    7.295,
+    2.438
+   ],
+   "pivot": [
+    -0.515,
+    6.91,
+    1.914
+   ],
+   "materials": [
+    "M_D_Shade",
+    "M_D_Titanium",
+    "M_D_Nickel",
+    "M_D_Bright",
+    "M_D_Bronze"
+   ]
+  },
+  {
+   "name": "Liner.R",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 4098,
+   "tris": 7952,
+   "v0": 640286,
+   "t0": 1225348,
+   "bbox_min": [
+    -0.009,
+    5.893,
+    1.39
+   ],
+   "bbox_max": [
+    1.039,
+    7.295,
+    2.438
+   ],
+   "pivot": [
+    0.515,
+    6.91,
+    1.914
+   ],
+   "materials": [
+    "M_D_Shade",
+    "M_D_Titanium",
+    "M_D_Nickel",
+    "M_D_Bright",
+    "M_D_Bronze"
+   ]
+  },
+  {
+   "name": "Louvre.Fore.L",
+   "collection": "15  |  Intake grilles and skin joints",
+   "collections": [
+    "15  |  Intake grilles and skin joints"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 1048,
+   "tris": 1992,
+   "v0": 644384,
+   "t0": 1233300,
+   "bbox_min": [
+    -0.2735,
+    -6.09042,
+    2.20371
+   ],
+   "bbox_max": [
+    -0.0285,
+    -5.8568,
+    2.45276
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Lip",
+    "M_D_Cut",
+    "M_D_Slate",
+    "M_D_Join",
+    "M_D_Web",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Louvre.Fore.R",
+   "collection": "15  |  Intake grilles and skin joints",
+   "collections": [
+    "15  |  Intake grilles and skin joints"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 1048,
+   "tris": 1992,
+   "v0": 645432,
+   "t0": 1235292,
+   "bbox_min": [
+    0.0285,
+    -6.09042,
+    2.20371
+   ],
+   "bbox_max": [
+    0.2735,
+    -5.8568,
+    2.45276
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Lip",
+    "M_D_Cut",
+    "M_D_Slate",
+    "M_D_Join",
+    "M_D_Web",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Louvre.Spine.L",
+   "collection": "15  |  Intake grilles and skin joints",
+   "collections": [
+    "15  |  Intake grilles and skin joints"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 912,
+   "tris": 1740,
+   "v0": 646480,
+   "t0": 1237284,
+   "bbox_min": [
+    -0.2655,
+    -0.55533,
+    2.85378
+   ],
+   "bbox_max": [
+    -0.0645,
+    -0.412,
+    3.06736
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Lip",
+    "M_D_Cut",
+    "M_D_Slate",
+    "M_D_Join",
+    "M_D_Web",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Louvre.Spine.R",
+   "collection": "15  |  Intake grilles and skin joints",
+   "collections": [
+    "15  |  Intake grilles and skin joints"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 912,
+   "tris": 1740,
+   "v0": 647392,
+   "t0": 1239024,
+   "bbox_min": [
+    0.0645,
+    -0.55533,
+    2.85378
+   ],
+   "bbox_max": [
+    0.2655,
+    -0.412,
+    3.06738
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Lip",
+    "M_D_Cut",
+    "M_D_Slate",
+    "M_D_Join",
+    "M_D_Web",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Markings.Fin.L",
+   "collection": "18  |  Low visibility marks \u2022 optional",
+   "collections": [
+    "18  |  Low visibility marks \u2022 optional"
+   ],
+   "parent": "Fin.L",
+   "channel": null,
+   "custom": {},
+   "verts": 5173,
+   "tris": 9003,
+   "v0": 648304,
+   "t0": 1240764,
+   "bbox_min": [
+    -1.79577,
+    4.37045,
+    2.879
+   ],
+   "bbox_max": [
+    -1.19887,
+    6.4275,
+    4.6265
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Slate",
+    "M_D_Bar",
+    "M_D_Stencil",
+    "M_D_Insignia",
+    "M_D_Cloud",
+    "M_D_Patch"
+   ]
+  },
+  {
+   "name": "Markings.Fin.R",
+   "collection": "18  |  Low visibility marks \u2022 optional",
+   "collections": [
+    "18  |  Low visibility marks \u2022 optional"
+   ],
+   "parent": "Fin.R",
+   "channel": null,
+   "custom": {},
+   "verts": 5173,
+   "tris": 9003,
+   "v0": 653477,
+   "t0": 1249767,
+   "bbox_min": [
+    1.19851,
+    4.37045,
+    2.879
+   ],
+   "bbox_max": [
+    1.79598,
+    6.4275,
+    4.6265
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Slate",
+    "M_D_Bar",
+    "M_D_Stencil",
+    "M_D_Insignia",
+    "M_D_Cloud",
+    "M_D_Patch"
+   ]
+  },
+  {
+   "name": "Markings.Rudder.L",
+   "collection": "18  |  Low visibility marks \u2022 optional",
+   "collections": [
+    "18  |  Low visibility marks \u2022 optional"
+   ],
+   "parent": "Rudder.L",
+   "channel": null,
+   "custom": {},
+   "verts": 650,
+   "tris": 1040,
+   "v0": 658650,
+   "t0": 1258770,
+   "bbox_min": [
+    -1.46859,
+    5.76828,
+    3.005
+   ],
+   "bbox_max": [
+    -1.18256,
+    6.17735,
+    3.7725
+   ],
+   "pivot": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Insignia"
+   ]
+  },
+  {
+   "name": "Markings.Rudder.R",
+   "collection": "18  |  Low visibility marks \u2022 optional",
+   "collections": [
+    "18  |  Low visibility marks \u2022 optional"
+   ],
+   "parent": "Rudder.R",
+   "channel": null,
+   "custom": {},
+   "verts": 650,
+   "tris": 1040,
+   "v0": 659300,
+   "t0": 1259810,
+   "bbox_min": [
+    1.18256,
+    5.76828,
+    3.005
+   ],
+   "bbox_max": [
+    1.46727,
+    6.18717,
+    3.7725
+   ],
+   "pivot": [
+    0.0,
+    -0.0,
+    -0.0
+   ],
+   "materials": [
+    "M_D_Insignia"
+   ]
+  },
+  {
+   "name": "Markings.Side.L",
+   "collection": "18  |  Low visibility marks \u2022 optional",
+   "collections": [
+    "18  |  Low visibility marks \u2022 optional"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 9169,
+   "tris": 14951,
+   "v0": 659950,
+   "t0": 1260850,
+   "bbox_min": [
+    -1.27853,
+    -6.16604,
+    1.46267
+   ],
+   "bbox_max": [
+    -0.33306,
+    5.56854,
+    2.78449
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Stencil",
+    "M_D_Insignia",
+    "M_D_Cloud",
+    "M_D_Caution",
+    "M_D_Slate",
+    "M_D_Recess"
+   ]
+  },
+  {
+   "name": "Markings.Side.R",
+   "collection": "18  |  Low visibility marks \u2022 optional",
+   "collections": [
+    "18  |  Low visibility marks \u2022 optional"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 9169,
+   "tris": 14951,
+   "v0": 669119,
+   "t0": 1275801,
+   "bbox_min": [
+    0.33466,
+    -6.1698,
+    1.46267
+   ],
+   "bbox_max": [
+    1.27853,
+    5.56636,
+    2.78451
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Stencil",
+    "M_D_Insignia",
+    "M_D_Cloud",
+    "M_D_Caution",
+    "M_D_Slate",
+    "M_D_Recess"
+   ]
+  },
+  {
+   "name": "Markings.Wing.L",
+   "collection": "18  |  Low visibility marks \u2022 optional",
+   "collections": [
+    "18  |  Low visibility marks \u2022 optional"
+   ],
+   "parent": "Wing.Outer.L",
+   "channel": null,
+   "custom": {},
+   "verts": 627,
+   "tris": 840,
+   "v0": 678288,
+   "t0": 1290752,
+   "bbox_min": [
+    -4.95048,
+    3.061,
+    2.16477
+   ],
+   "bbox_max": [
+    -4.47798,
+    3.381,
+    2.19327
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Insignia"
+   ]
+  },
+  {
+   "name": "Markings.Wing.R",
+   "collection": "18  |  Low visibility marks \u2022 optional",
+   "collections": [
+    "18  |  Low visibility marks \u2022 optional"
+   ],
+   "parent": "Wing.Outer.R",
+   "channel": null,
+   "custom": {},
+   "verts": 3294,
+   "tris": 5896,
+   "v0": 678915,
+   "t0": 1291592,
+   "bbox_min": [
+    4.07783,
+    2.548,
+    2.18112
+   ],
+   "bbox_max": [
+    4.78817,
+    2.894,
+    2.22465
+   ],
+   "pivot": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Insignia",
+    "M_D_Cloud"
+   ]
+  },
+  {
+   "name": "NoseStay.Lugs",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "Strut.N",
+   "channel": null,
+   "custom": {},
+   "verts": 1814,
+   "tris": 3456,
+   "v0": 682209,
+   "t0": 1297488,
+   "bbox_min": [
+    -0.10926,
+    -3.152,
+    0.741
+   ],
+   "bbox_max": [
+    0.10926,
+    -2.80442,
+    0.91063
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Steel",
+    "M_D_Dull"
+   ]
+  },
+  {
+   "name": "NoseStay.Sleeve",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "FA18D",
+   "channel": "stayAngle",
+   "custom": {
+    "channel": "stayAngle",
+    "axis": "X",
+    "preview": "0.0"
+   },
+   "verts": 1084,
+   "tris": 2096,
+   "v0": 684023,
+   "t0": 1300944,
+   "bbox_min": [
+    -0.121,
+    -2.79607,
+    0.85907
+   ],
+   "bbox_max": [
+    0.121,
+    -2.028,
+    1.592
+   ],
+   "pivot": [
+    0.0,
+    -2.084,
+    1.536
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Steel",
+    "M_D_Graphite",
+    "M_D_Nickel",
+    "M_D_Web"
+   ]
+  },
+  {
+   "name": "NoseStay.Stem",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "NoseStay.Sleeve",
+   "channel": "staySlide",
+   "custom": {
+    "channel": "staySlide",
+    "axis": "Z",
+    "preview": "0.0"
+   },
+   "verts": 418,
+   "tris": 800,
+   "v0": 685107,
+   "t0": 1303040,
+   "bbox_min": [
+    -0.10836,
+    -2.862,
+    0.8
+   ],
+   "bbox_max": [
+    0.10836,
+    -2.06742,
+    1.55455
+   ],
+   "pivot": [
+    0.0,
+    -2.084,
+    1.536
+   ],
+   "materials": [
+    "M_D_Chrome",
+    "M_D_Pale",
+    "M_D_Gear",
+    "M_D_Dull",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Oleo.L",
+   "collection": "11  |  Main gear \u2022 L",
+   "collections": [
+    "11  |  Main gear \u2022 L"
+   ],
+   "parent": "Knee.L",
+   "channel": "stroke",
+   "custom": {
+    "channel": "stroke",
+    "axis": "Z",
+    "preview": "0.092"
+   },
+   "verts": 226,
+   "tris": 432,
+   "v0": 685525,
+   "t0": 1303840,
+   "bbox_min": [
+    -1.22543,
+    2.56868,
+    0.4877
+   ],
+   "bbox_max": [
+    -0.93646,
+    2.80623,
+    1.03662
+   ],
+   "pivot": [
+    -1.041,
+    2.69106,
+    0.89464
+   ],
+   "materials": [
+    "M_D_Chrome",
+    "M_D_Gear",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Oleo.N",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "Strut.N",
+   "channel": "stroke",
+   "custom": {
+    "channel": "stroke",
+    "axis": "Z",
+    "preview": "0.072"
+   },
+   "verts": 82,
+   "tris": 160,
+   "v0": 685751,
+   "t0": 1304272,
+   "bbox_min": [
+    -0.05138,
+    -3.09171,
+    0.45519
+   ],
+   "bbox_max": [
+    0.05138,
+    -2.95429,
+    0.81781
+   ],
+   "pivot": [
+    0.0,
+    -3.041,
+    0.777
+   ],
+   "materials": [
+    "M_D_Chrome"
+   ]
+  },
+  {
+   "name": "Oleo.R",
+   "collection": "11  |  Main gear \u2022 R",
+   "collections": [
+    "11  |  Main gear \u2022 R"
+   ],
+   "parent": "Knee.R",
+   "channel": "stroke",
+   "custom": {
+    "channel": "stroke",
+    "axis": "Z",
+    "preview": "0.092"
+   },
+   "verts": 226,
+   "tris": 432,
+   "v0": 685833,
+   "t0": 1304432,
+   "bbox_min": [
+    0.93662,
+    2.56857,
+    0.4877
+   ],
+   "bbox_max": [
+    1.22548,
+    2.80594,
+    1.03666
+   ],
+   "pivot": [
+    1.041,
+    2.69106,
+    0.89464
+   ],
+   "materials": [
+    "M_D_Chrome",
+    "M_D_Gear",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.01",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 686059,
+   "t0": 1304864,
+   "bbox_min": [
+    -0.1618,
+    7.226,
+    1.79322
+   ],
+   "bbox_max": [
+    -0.033,
+    7.96,
+    2.03478
+   ],
+   "pivot": [
+    -0.055,
+    7.256,
+    1.914
+   ],
+   "materials": [
+    "M_D_Prop",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.02",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 686711,
+   "t0": 1306076,
+   "bbox_min": [
+    -0.25517,
+    7.226,
+    2.00942
+   ],
+   "bbox_max": [
+    -0.05021,
+    7.96,
+    2.25053
+   ],
+   "pivot": [
+    -0.11663,
+    7.256,
+    2.144
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.03",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 687363,
+   "t0": 1307288,
+   "bbox_min": [
+    -0.41958,
+    7.226,
+    2.17383
+   ],
+   "bbox_max": [
+    -0.17702,
+    7.96,
+    2.37748
+   ],
+   "pivot": [
+    -0.285,
+    7.256,
+    2.31237
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.04",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 688015,
+   "t0": 1308500,
+   "bbox_min": [
+    -0.63578,
+    7.226,
+    2.2672
+   ],
+   "bbox_max": [
+    -0.39422,
+    7.96,
+    2.396
+   ],
+   "pivot": [
+    -0.515,
+    7.256,
+    2.374
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.05",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 688667,
+   "t0": 1309712,
+   "bbox_min": [
+    -0.85153,
+    7.226,
+    2.17383
+   ],
+   "bbox_max": [
+    -0.61042,
+    7.96,
+    2.37879
+   ],
+   "pivot": [
+    -0.745,
+    7.256,
+    2.31237
+   ],
+   "materials": [
+    "M_D_Prop",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.06",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 689319,
+   "t0": 1310924,
+   "bbox_min": [
+    -0.97848,
+    7.226,
+    2.00942
+   ],
+   "bbox_max": [
+    -0.77483,
+    7.96,
+    2.25198
+   ],
+   "pivot": [
+    -0.91337,
+    7.256,
+    2.144
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.07",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 689971,
+   "t0": 1312136,
+   "bbox_min": [
+    -0.997,
+    7.226,
+    1.79322
+   ],
+   "bbox_max": [
+    -0.8682,
+    7.96,
+    2.03478
+   ],
+   "pivot": [
+    -0.975,
+    7.256,
+    1.914
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.08",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 690623,
+   "t0": 1313348,
+   "bbox_min": [
+    -0.97979,
+    7.226,
+    1.57747
+   ],
+   "bbox_max": [
+    -0.77482,
+    7.96,
+    1.81858
+   ],
+   "pivot": [
+    -0.91337,
+    7.256,
+    1.684
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.09",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 691275,
+   "t0": 1314560,
+   "bbox_min": [
+    -0.85298,
+    7.226,
+    1.45052
+   ],
+   "bbox_max": [
+    -0.61042,
+    7.96,
+    1.65418
+   ],
+   "pivot": [
+    -0.745,
+    7.256,
+    1.51563
+   ],
+   "materials": [
+    "M_D_Prop",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.10",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 691927,
+   "t0": 1315772,
+   "bbox_min": [
+    -0.63578,
+    7.226,
+    1.432
+   ],
+   "bbox_max": [
+    -0.39422,
+    7.96,
+    1.5608
+   ],
+   "pivot": [
+    -0.515,
+    7.256,
+    1.454
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.11",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 692579,
+   "t0": 1316984,
+   "bbox_min": [
+    -0.41958,
+    7.226,
+    1.44921
+   ],
+   "bbox_max": [
+    -0.17847,
+    7.96,
+    1.65418
+   ],
+   "pivot": [
+    -0.285,
+    7.256,
+    1.51563
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.L.12",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 693231,
+   "t0": 1318196,
+   "bbox_min": [
+    -0.25518,
+    7.226,
+    1.57602
+   ],
+   "bbox_max": [
+    -0.05152,
+    7.96,
+    1.81858
+   ],
+   "pivot": [
+    -0.11663,
+    7.256,
+    1.684
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.01",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 693883,
+   "t0": 1319408,
+   "bbox_min": [
+    0.8682,
+    7.226,
+    1.79322
+   ],
+   "bbox_max": [
+    0.997,
+    7.96,
+    2.03478
+   ],
+   "pivot": [
+    0.975,
+    7.256,
+    1.914
+   ],
+   "materials": [
+    "M_D_Prop",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.02",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 694535,
+   "t0": 1320620,
+   "bbox_min": [
+    0.77483,
+    7.226,
+    2.00942
+   ],
+   "bbox_max": [
+    0.97979,
+    7.96,
+    2.25053
+   ],
+   "pivot": [
+    0.91337,
+    7.256,
+    2.144
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.03",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 695187,
+   "t0": 1321832,
+   "bbox_min": [
+    0.61042,
+    7.226,
+    2.17383
+   ],
+   "bbox_max": [
+    0.85298,
+    7.96,
+    2.37748
+   ],
+   "pivot": [
+    0.745,
+    7.256,
+    2.31237
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.04",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 695839,
+   "t0": 1323044,
+   "bbox_min": [
+    0.39422,
+    7.226,
+    2.2672
+   ],
+   "bbox_max": [
+    0.63578,
+    7.96,
+    2.396
+   ],
+   "pivot": [
+    0.515,
+    7.256,
+    2.374
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.05",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 696491,
+   "t0": 1324256,
+   "bbox_min": [
+    0.17847,
+    7.226,
+    2.17383
+   ],
+   "bbox_max": [
+    0.41958,
+    7.96,
+    2.37879
+   ],
+   "pivot": [
+    0.285,
+    7.256,
+    2.31237
+   ],
+   "materials": [
+    "M_D_Prop",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.06",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 697143,
+   "t0": 1325468,
+   "bbox_min": [
+    0.05152,
+    7.226,
+    2.00942
+   ],
+   "bbox_max": [
+    0.25517,
+    7.96,
+    2.25198
+   ],
+   "pivot": [
+    0.11663,
+    7.256,
+    2.144
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.07",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 697795,
+   "t0": 1326680,
+   "bbox_min": [
+    0.033,
+    7.226,
+    1.79322
+   ],
+   "bbox_max": [
+    0.1618,
+    7.96,
+    2.03478
+   ],
+   "pivot": [
+    0.055,
+    7.256,
+    1.914
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.08",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 698447,
+   "t0": 1327892,
+   "bbox_min": [
+    0.05021,
+    7.226,
+    1.57747
+   ],
+   "bbox_max": [
+    0.25518,
+    7.96,
+    1.81858
+   ],
+   "pivot": [
+    0.11663,
+    7.256,
+    1.684
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.09",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 699099,
+   "t0": 1329104,
+   "bbox_min": [
+    0.17702,
+    7.226,
+    1.45052
+   ],
+   "bbox_max": [
+    0.41958,
+    7.96,
+    1.65418
+   ],
+   "pivot": [
+    0.285,
+    7.256,
+    1.51563
+   ],
+   "materials": [
+    "M_D_Prop",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.10",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 699751,
+   "t0": 1330316,
+   "bbox_min": [
+    0.39422,
+    7.226,
+    1.432
+   ],
+   "bbox_max": [
+    0.63578,
+    7.96,
+    1.5608
+   ],
+   "pivot": [
+    0.515,
+    7.256,
+    1.454
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.11",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 700403,
+   "t0": 1331528,
+   "bbox_min": [
+    0.61042,
+    7.226,
+    1.44921
+   ],
+   "bbox_max": [
+    0.85153,
+    7.96,
+    1.65418
+   ],
+   "pivot": [
+    0.745,
+    7.256,
+    1.51563
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Petal.R.12",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 652,
+   "tris": 1212,
+   "v0": 701055,
+   "t0": 1332740,
+   "bbox_min": [
+    0.77482,
+    7.226,
+    1.57602
+   ],
+   "bbox_max": [
+    0.97848,
+    7.96,
+    1.81858
+   ],
+   "pivot": [
+    0.91337,
+    7.256,
+    1.684
+   ],
+   "materials": [
+    "M_D_Shingle",
+    "M_D_Soot",
+    "M_D_HotLiner",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Pylon.Center",
+   "collection": "06  |  Empty pylons",
+   "collections": [
+    "06  |  Empty pylons"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 1368,
+   "tris": 2528,
+   "v0": 701707,
+   "t0": 1333952,
+   "bbox_min": [
+    -0.12603,
+    0.16944,
+    0.92337
+   ],
+   "bbox_max": [
+    0.12603,
+    2.37856,
+    1.44
+   ],
+   "pivot": [
+    0.0,
+    1.274,
+    1.365
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Panel",
+    "M_D_Trim",
+    "M_D_Steel",
+    "M_D_Nickel",
+    "M_D_Grey"
+   ]
+  },
+  {
+   "name": "Pylon.Cheeks.Inboard.L",
+   "collection": "06  |  Empty pylons",
+   "collections": [
+    "06  |  Empty pylons"
+   ],
+   "parent": "Pylon.Inboard.L",
+   "channel": null,
+   "custom": {},
+   "verts": 1404,
+   "tris": 2704,
+   "v0": 703075,
+   "t0": 1336480,
+   "bbox_min": [
+    -2.21066,
+    1.53516,
+    1.84663
+   ],
+   "bbox_max": [
+    -2.05934,
+    2.18384,
+    1.92663
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Nickel",
+    "M_D_Dull",
+    "M_D_Alu"
+   ]
+  },
+  {
+   "name": "Pylon.Cheeks.Inboard.R",
+   "collection": "06  |  Empty pylons",
+   "collections": [
+    "06  |  Empty pylons"
+   ],
+   "parent": "Pylon.Inboard.R",
+   "channel": null,
+   "custom": {},
+   "verts": 1404,
+   "tris": 2704,
+   "v0": 704479,
+   "t0": 1339184,
+   "bbox_min": [
+    2.05934,
+    1.53516,
+    1.84663
+   ],
+   "bbox_max": [
+    2.21066,
+    2.18384,
+    1.92663
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Nickel",
+    "M_D_Dull",
+    "M_D_Alu"
+   ]
+  },
+  {
+   "name": "Pylon.Cheeks.Outboard.L",
+   "collection": "06  |  Empty pylons",
+   "collections": [
+    "06  |  Empty pylons"
+   ],
+   "parent": "Pylon.Outboard.L",
+   "channel": null,
+   "custom": {},
+   "verts": 1404,
+   "tris": 2704,
+   "v0": 705883,
+   "t0": 1341888,
+   "bbox_min": [
+    -3.30466,
+    1.77716,
+    1.80068
+   ],
+   "bbox_max": [
+    -3.15334,
+    2.42584,
+    1.88068
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Nickel",
+    "M_D_Dull",
+    "M_D_Alu"
+   ]
+  },
+  {
+   "name": "Pylon.Cheeks.Outboard.R",
+   "collection": "06  |  Empty pylons",
+   "collections": [
+    "06  |  Empty pylons"
+   ],
+   "parent": "Pylon.Outboard.R",
+   "channel": null,
+   "custom": {},
+   "verts": 1404,
+   "tris": 2704,
+   "v0": 707287,
+   "t0": 1344592,
+   "bbox_min": [
+    3.15334,
+    1.77716,
+    1.80068
+   ],
+   "bbox_max": [
+    3.30466,
+    2.42584,
+    1.88068
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Nickel",
+    "M_D_Dull",
+    "M_D_Alu"
+   ]
+  },
+  {
+   "name": "Pylon.Inboard.L",
+   "collection": "06  |  Empty pylons",
+   "collections": [
+    "06  |  Empty pylons"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 2364,
+   "tris": 4448,
+   "v0": 708691,
+   "t0": 1347296,
+   "bbox_min": [
+    -2.26103,
+    0.93158,
+    1.687
+   ],
+   "bbox_max": [
+    -2.00897,
+    3.00538,
+    2.20363
+   ],
+   "pivot": [
+    -2.135,
+    1.855,
+    2.12863
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Dull",
+    "M_D_Airframe",
+    "M_D_Join",
+    "M_D_Nickel",
+    "M_D_Panel",
+    "M_D_Trim",
+    "M_D_Steel",
+    "M_D_Grey"
+   ]
+  },
+  {
+   "name": "Pylon.Inboard.R",
+   "collection": "06  |  Empty pylons",
+   "collections": [
+    "06  |  Empty pylons"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 2364,
+   "tris": 4448,
+   "v0": 711055,
+   "t0": 1351744,
+   "bbox_min": [
+    2.00897,
+    0.93158,
+    1.687
+   ],
+   "bbox_max": [
+    2.26103,
+    3.00538,
+    2.20363
+   ],
+   "pivot": [
+    2.135,
+    1.855,
+    2.12863
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Dull",
+    "M_D_Airframe",
+    "M_D_Join",
+    "M_D_Nickel",
+    "M_D_Panel",
+    "M_D_Trim",
+    "M_D_Steel",
+    "M_D_Grey"
+   ]
+  },
+  {
+   "name": "Pylon.Outboard.L",
+   "collection": "06  |  Empty pylons",
+   "collections": [
+    "06  |  Empty pylons"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 2364,
+   "tris": 4448,
+   "v0": 713419,
+   "t0": 1356192,
+   "bbox_min": [
+    -3.35503,
+    1.25093,
+    1.64105
+   ],
+   "bbox_max": [
+    -3.10297,
+    3.18264,
+    2.15768
+   ],
+   "pivot": [
+    -3.229,
+    2.097,
+    2.08268
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Dull",
+    "M_D_Airframe",
+    "M_D_Join",
+    "M_D_Nickel",
+    "M_D_Panel",
+    "M_D_Trim",
+    "M_D_Steel",
+    "M_D_Grey"
+   ]
+  },
+  {
+   "name": "Pylon.Outboard.R",
+   "collection": "06  |  Empty pylons",
+   "collections": [
+    "06  |  Empty pylons"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 2364,
+   "tris": 4448,
+   "v0": 715783,
+   "t0": 1360640,
+   "bbox_min": [
+    3.10297,
+    1.25093,
+    1.64105
+   ],
+   "bbox_max": [
+    3.35503,
+    3.18264,
+    2.15768
+   ],
+   "pivot": [
+    3.229,
+    2.097,
+    2.08268
+   ],
+   "materials": [
+    "M_D_Belly",
+    "M_D_Dull",
+    "M_D_Airframe",
+    "M_D_Join",
+    "M_D_Nickel",
+    "M_D_Panel",
+    "M_D_Trim",
+    "M_D_Steel",
+    "M_D_Grey"
+   ]
+  },
+  {
+   "name": "Pylon.Tip.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Wing.Outer.L",
+   "channel": null,
+   "custom": {},
+   "verts": 906,
+   "tris": 1792,
+   "v0": 718147,
+   "t0": 1365088,
+   "bbox_min": [
+    -5.715,
+    1.309,
+    1.97513
+   ],
+   "bbox_max": [
+    -5.579,
+    4.257,
+    2.16413
+   ],
+   "pivot": [
+    -5.58,
+    2.925,
+    2.06213
+   ],
+   "materials": [
+    "M_D_Paint",
+    "M_D_Panel",
+    "M_D_Nickel",
+    "M_D_LensG",
+    "M_D_Dull"
+   ]
+  },
+  {
+   "name": "Pylon.Tip.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Wing.Outer.R",
+   "channel": null,
+   "custom": {},
+   "verts": 906,
+   "tris": 1792,
+   "v0": 719053,
+   "t0": 1366880,
+   "bbox_min": [
+    5.579,
+    1.309,
+    1.97513
+   ],
+   "bbox_max": [
+    5.715,
+    4.257,
+    2.16413
+   ],
+   "pivot": [
+    5.58,
+    2.925,
+    2.06213
+   ],
+   "materials": [
+    "M_D_Paint",
+    "M_D_Panel",
+    "M_D_Nickel",
+    "M_D_LensR",
+    "M_D_Dull"
+   ]
+  },
+  {
+   "name": "Radome",
+   "collection": "01  |  Mold line",
+   "collections": [
+    "01  |  Mold line"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 5890,
+   "tris": 11776,
+   "v0": 719959,
+   "t0": 1368672,
+   "bbox_min": [
+    -0.481,
+    -8.535,
+    1.24771
+   ],
+   "bbox_max": [
+    0.481,
+    -6.745,
+    2.19843
+   ],
+   "pivot": [
+    0.0,
+    -8.535,
+    1.94
+   ],
+   "materials": [
+    "M_D_Bright",
+    "M_D_Fore"
+   ]
+  },
+  {
+   "name": "Rudder.L",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "Fin.L",
+   "channel": "yaw",
+   "custom": {
+    "channel": "yaw",
+    "axis": "X",
+    "preview": "25.0"
+   },
+   "verts": 1058,
+   "tris": 2112,
+   "v0": 725849,
+   "t0": 1380448,
+   "bbox_min": [
+    -1.55359,
+    5.50344,
+    2.639
+   ],
+   "bbox_max": [
+    -0.9986,
+    6.35414,
+    3.997
+   ],
+   "pivot": [
+    -0.96251,
+    5.40176,
+    2.435
+   ],
+   "materials": [
+    "M_D_Tail",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Rudder.R",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "Fin.R",
+   "channel": "yaw",
+   "custom": {
+    "channel": "yaw",
+    "axis": "X",
+    "preview": "25.0"
+   },
+   "verts": 1058,
+   "tris": 2112,
+   "v0": 726907,
+   "t0": 1382560,
+   "bbox_min": [
+    0.9986,
+    5.50344,
+    2.639
+   ],
+   "bbox_max": [
+    1.55359,
+    6.35414,
+    3.997
+   ],
+   "pivot": [
+    0.96251,
+    5.40176,
+    2.435
+   ],
+   "materials": [
+    "M_D_Tail",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Scissor.L",
+   "collection": "11  |  Main gear \u2022 L",
+   "collections": [
+    "11  |  Main gear \u2022 L"
+   ],
+   "parent": "Oleo.L",
+   "channel": "scissor",
+   "custom": {
+    "channel": "scissor",
+    "axis": "X",
+    "preview": "8.0"
+   },
+   "verts": 214,
+   "tris": 400,
+   "v0": 727965,
+   "t0": 1384672,
+   "bbox_min": [
+    -1.21837,
+    2.55283,
+    0.5577
+   ],
+   "bbox_max": [
+    -0.94255,
+    2.74642,
+    1.07009
+   ],
+   "pivot": [
+    -1.132,
+    2.66526,
+    0.56721
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Steel",
+    "M_D_Pale"
+   ]
+  },
+  {
+   "name": "Scissor.N",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "Oleo.N",
+   "channel": "scissor",
+   "custom": {
+    "channel": "scissor",
+    "axis": "X",
+    "preview": "-9.0"
+   },
+   "verts": 198,
+   "tris": 368,
+   "v0": 728179,
+   "t0": 1385072,
+   "bbox_min": [
+    -0.073,
+    -3.01104,
+    0.50364
+   ],
+   "bbox_max": [
+    0.073,
+    -2.787,
+    0.826
+   ],
+   "pivot": [
+    0.0,
+    -3.0,
+    0.518
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Scissor.R",
+   "collection": "11  |  Main gear \u2022 R",
+   "collections": [
+    "11  |  Main gear \u2022 R"
+   ],
+   "parent": "Oleo.R",
+   "channel": "scissor",
+   "custom": {
+    "channel": "scissor",
+    "axis": "X",
+    "preview": "8.0"
+   },
+   "verts": 214,
+   "tris": 400,
+   "v0": 728377,
+   "t0": 1385440,
+   "bbox_min": [
+    0.94248,
+    2.55283,
+    0.55776
+   ],
+   "bbox_max": [
+    1.21869,
+    2.74642,
+    1.07009
+   ],
+   "pivot": [
+    1.132,
+    2.66526,
+    0.56721
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Steel",
+    "M_D_Pale"
+   ]
+  },
+  {
+   "name": "Seal.L.01",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 728591,
+   "t0": 1385840,
+   "bbox_min": [
+    -0.17029,
+    7.226,
+    1.9667
+   ],
+   "bbox_max": [
+    -0.05095,
+    7.952,
+    2.08803
+   ],
+   "pivot": [
+    -0.07067,
+    7.256,
+    2.03306
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.L.02",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 728791,
+   "t0": 1386236,
+   "bbox_min": [
+    -0.28506,
+    7.226,
+    2.14394
+   ],
+   "bbox_max": [
+    -0.14712,
+    7.952,
+    2.28188
+   ],
+   "pivot": [
+    -0.18973,
+    7.256,
+    2.23927
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.L.03",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 728991,
+   "t0": 1386632,
+   "bbox_min": [
+    -0.4623,
+    7.226,
+    2.25871
+   ],
+   "bbox_max": [
+    -0.34097,
+    7.952,
+    2.37805
+   ],
+   "pivot": [
+    -0.39594,
+    7.256,
+    2.35833
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.L.04",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 729191,
+   "t0": 1387028,
+   "bbox_min": [
+    -0.68903,
+    7.226,
+    2.25871
+   ],
+   "bbox_max": [
+    -0.5677,
+    7.952,
+    2.37805
+   ],
+   "pivot": [
+    -0.63406,
+    7.256,
+    2.35833
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.L.05",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 729391,
+   "t0": 1387424,
+   "bbox_min": [
+    -0.88288,
+    7.226,
+    2.14394
+   ],
+   "bbox_max": [
+    -0.74494,
+    7.952,
+    2.28188
+   ],
+   "pivot": [
+    -0.84027,
+    7.256,
+    2.23927
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.L.06",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 729591,
+   "t0": 1387820,
+   "bbox_min": [
+    -0.97905,
+    7.226,
+    1.9667
+   ],
+   "bbox_max": [
+    -0.85971,
+    7.952,
+    2.08803
+   ],
+   "pivot": [
+    -0.95933,
+    7.256,
+    2.03306
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.L.07",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 729791,
+   "t0": 1388216,
+   "bbox_min": [
+    -0.97905,
+    7.226,
+    1.73997
+   ],
+   "bbox_max": [
+    -0.85971,
+    7.952,
+    1.8613
+   ],
+   "pivot": [
+    -0.95933,
+    7.256,
+    1.79494
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.L.08",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 729991,
+   "t0": 1388612,
+   "bbox_min": [
+    -0.88288,
+    7.226,
+    1.54612
+   ],
+   "bbox_max": [
+    -0.74494,
+    7.952,
+    1.68406
+   ],
+   "pivot": [
+    -0.84027,
+    7.256,
+    1.58873
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.L.09",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 730191,
+   "t0": 1389008,
+   "bbox_min": [
+    -0.68903,
+    7.226,
+    1.44995
+   ],
+   "bbox_max": [
+    -0.5677,
+    7.952,
+    1.56929
+   ],
+   "pivot": [
+    -0.63406,
+    7.256,
+    1.46967
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.L.10",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 730391,
+   "t0": 1389404,
+   "bbox_min": [
+    -0.4623,
+    7.226,
+    1.44995
+   ],
+   "bbox_max": [
+    -0.34097,
+    7.952,
+    1.56929
+   ],
+   "pivot": [
+    -0.39594,
+    7.256,
+    1.46967
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.L.11",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 730591,
+   "t0": 1389800,
+   "bbox_min": [
+    -0.28506,
+    7.226,
+    1.54612
+   ],
+   "bbox_max": [
+    -0.14712,
+    7.952,
+    1.68406
+   ],
+   "pivot": [
+    -0.18973,
+    7.256,
+    1.58873
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.L.12",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 730791,
+   "t0": 1390196,
+   "bbox_min": [
+    -0.17029,
+    7.226,
+    1.73997
+   ],
+   "bbox_max": [
+    -0.05095,
+    7.952,
+    1.8613
+   ],
+   "pivot": [
+    -0.07067,
+    7.256,
+    1.79494
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.01",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 730991,
+   "t0": 1390592,
+   "bbox_min": [
+    0.85971,
+    7.226,
+    1.9667
+   ],
+   "bbox_max": [
+    0.97905,
+    7.952,
+    2.08803
+   ],
+   "pivot": [
+    0.95933,
+    7.256,
+    2.03306
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.02",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 731191,
+   "t0": 1390988,
+   "bbox_min": [
+    0.74494,
+    7.226,
+    2.14394
+   ],
+   "bbox_max": [
+    0.88288,
+    7.952,
+    2.28188
+   ],
+   "pivot": [
+    0.84027,
+    7.256,
+    2.23927
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.03",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 731391,
+   "t0": 1391384,
+   "bbox_min": [
+    0.5677,
+    7.226,
+    2.25871
+   ],
+   "bbox_max": [
+    0.68903,
+    7.952,
+    2.37805
+   ],
+   "pivot": [
+    0.63406,
+    7.256,
+    2.35833
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.04",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 731591,
+   "t0": 1391780,
+   "bbox_min": [
+    0.34097,
+    7.226,
+    2.25871
+   ],
+   "bbox_max": [
+    0.4623,
+    7.952,
+    2.37805
+   ],
+   "pivot": [
+    0.39594,
+    7.256,
+    2.35833
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.05",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 731791,
+   "t0": 1392176,
+   "bbox_min": [
+    0.14712,
+    7.226,
+    2.14394
+   ],
+   "bbox_max": [
+    0.28506,
+    7.952,
+    2.28188
+   ],
+   "pivot": [
+    0.18973,
+    7.256,
+    2.23927
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.06",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 731991,
+   "t0": 1392572,
+   "bbox_min": [
+    0.05095,
+    7.226,
+    1.9667
+   ],
+   "bbox_max": [
+    0.17029,
+    7.952,
+    2.08803
+   ],
+   "pivot": [
+    0.07067,
+    7.256,
+    2.03306
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.07",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 732191,
+   "t0": 1392968,
+   "bbox_min": [
+    0.05095,
+    7.226,
+    1.73997
+   ],
+   "bbox_max": [
+    0.17029,
+    7.952,
+    1.8613
+   ],
+   "pivot": [
+    0.07067,
+    7.256,
+    1.79494
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.08",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 732391,
+   "t0": 1393364,
+   "bbox_min": [
+    0.14712,
+    7.226,
+    1.54612
+   ],
+   "bbox_max": [
+    0.28506,
+    7.952,
+    1.68406
+   ],
+   "pivot": [
+    0.18973,
+    7.256,
+    1.58873
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.09",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 732591,
+   "t0": 1393760,
+   "bbox_min": [
+    0.34097,
+    7.226,
+    1.44995
+   ],
+   "bbox_max": [
+    0.4623,
+    7.952,
+    1.56929
+   ],
+   "pivot": [
+    0.39594,
+    7.256,
+    1.46967
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.10",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 732791,
+   "t0": 1394156,
+   "bbox_min": [
+    0.5677,
+    7.226,
+    1.44995
+   ],
+   "bbox_max": [
+    0.68903,
+    7.952,
+    1.56929
+   ],
+   "pivot": [
+    0.63406,
+    7.256,
+    1.46967
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.11",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 732991,
+   "t0": 1394552,
+   "bbox_min": [
+    0.74494,
+    7.226,
+    1.54612
+   ],
+   "bbox_max": [
+    0.88288,
+    7.952,
+    1.68406
+   ],
+   "pivot": [
+    0.84027,
+    7.256,
+    1.58873
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Seal.R.12",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "nozzle",
+   "custom": {
+    "channel": "nozzle",
+    "axis": "X",
+    "preview": "5.7"
+   },
+   "verts": 200,
+   "tris": 396,
+   "v0": 733191,
+   "t0": 1394948,
+   "bbox_min": [
+    0.85971,
+    7.226,
+    1.73997
+   ],
+   "bbox_max": [
+    0.97905,
+    7.952,
+    1.8613
+   ],
+   "pivot": [
+    0.95933,
+    7.256,
+    1.79494
+   ],
+   "materials": [
+    "M_D_Soot"
+   ]
+  },
+  {
+   "name": "Skin.Details.L",
+   "collection": "14  |  Structural skin",
+   "collections": [
+    "14  |  Structural skin"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 3128,
+   "tris": 5976,
+   "v0": 733391,
+   "t0": 1395344,
+   "bbox_min": [
+    -1.08155,
+    -6.52616,
+    1.61129
+   ],
+   "bbox_max": [
+    -0.47066,
+    5.02938,
+    2.08331
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Fair",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Panel",
+    "M_D_Alu"
+   ]
+  },
+  {
+   "name": "Skin.Details.R",
+   "collection": "14  |  Structural skin",
+   "collections": [
+    "14  |  Structural skin"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 3128,
+   "tris": 5976,
+   "v0": 736519,
+   "t0": 1401320,
+   "bbox_min": [
+    0.47066,
+    -6.52616,
+    1.61129
+   ],
+   "bbox_max": [
+    1.08146,
+    5.02939,
+    2.08331
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Fair",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Panel",
+    "M_D_Alu"
+   ]
+  },
+  {
+   "name": "Skin.Fasteners.L",
+   "collection": "14  |  Structural skin",
+   "collections": [
+    "14  |  Structural skin"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 41296,
+   "tris": 77124,
+   "v0": 739647,
+   "t0": 1407296,
+   "bbox_min": [
+    -1.28981,
+    -6.64345,
+    1.19382
+   ],
+   "bbox_max": [
+    -0.03552,
+    6.91145,
+    3.06839
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Fair",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Patch",
+    "M_D_Alu",
+    "M_D_Slate",
+    "M_D_Airframe",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Steel",
+    "M_D_Trim",
+    "M_D_Gasket"
+   ]
+  },
+  {
+   "name": "Skin.Fasteners.R",
+   "collection": "14  |  Structural skin",
+   "collections": [
+    "14  |  Structural skin"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 43368,
+   "tris": 81060,
+   "v0": 780943,
+   "t0": 1484420,
+   "bbox_min": [
+    0.03564,
+    -6.64345,
+    1.19384
+   ],
+   "bbox_max": [
+    1.2898,
+    6.91145,
+    3.06841
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Fair",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Patch",
+    "M_D_Alu",
+    "M_D_Slate",
+    "M_D_Airframe",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Steel",
+    "M_D_Trim",
+    "M_D_Gasket"
+   ]
+  },
+  {
+   "name": "Spine.Hatches",
+   "collection": "14  |  Structural skin",
+   "collections": [
+    "14  |  Structural skin"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 24896,
+   "tris": 47668,
+   "v0": 824311,
+   "t0": 1565480,
+   "bbox_min": [
+    -0.796,
+    -0.57939,
+    2.45868
+   ],
+   "bbox_max": [
+    0.796,
+    6.32175,
+    3.0113
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Airframe",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Alu",
+    "M_D_Slate",
+    "M_D_Fair",
+    "M_D_Dull",
+    "M_D_Patch",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Stabilator.L",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "FA18D",
+   "channel": "pitch",
+   "custom": {
+    "channel": "pitch",
+    "axis": "X",
+    "preview": "16.0"
+   },
+   "verts": 5480,
+   "tris": 10956,
+   "v0": 849207,
+   "t0": 1613148,
+   "bbox_min": [
+    -3.38087,
+    5.05182,
+    1.44972
+   ],
+   "bbox_max": [
+    -1.12783,
+    8.53155,
+    1.97482
+   ],
+   "pivot": [
+    -1.043,
+    6.201,
+    1.879
+   ],
+   "materials": [
+    "M_D_Tail",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Stabilator.R",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "FA18D",
+   "channel": "pitch",
+   "custom": {
+    "channel": "pitch",
+    "axis": "X",
+    "preview": "16.0"
+   },
+   "verts": 5480,
+   "tris": 10956,
+   "v0": 854687,
+   "t0": 1624104,
+   "bbox_min": [
+    1.12783,
+    5.05182,
+    1.44972
+   ],
+   "bbox_max": [
+    3.38087,
+    8.53155,
+    1.97482
+   ],
+   "pivot": [
+    1.043,
+    6.201,
+    1.879
+   ],
+   "materials": [
+    "M_D_Tail",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Steer.N",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "Oleo.N",
+   "channel": "steer",
+   "custom": {
+    "channel": "steer",
+    "axis": "X",
+    "preview": "24.0"
+   },
+   "verts": 1234,
+   "tris": 2408,
+   "v0": 860167,
+   "t0": 1635060,
+   "bbox_min": [
+    -0.204,
+    -3.08637,
+    0.203
+   ],
+   "bbox_max": [
+    0.204,
+    -2.90934,
+    0.74771
+   ],
+   "pivot": [
+    0.0,
+    -3.015,
+    0.529
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Pale",
+    "M_D_Nickel",
+    "M_D_Steel",
+    "M_D_Rubber",
+    "M_D_Cable"
+   ]
+  },
+  {
+   "name": "Strake.L",
+   "collection": "02  |  Intakes and LEX",
+   "collections": [
+    "02  |  Intakes and LEX"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 8842,
+   "tris": 17680,
+   "v0": 861401,
+   "t0": 1637468,
+   "bbox_min": [
+    -1.39978,
+    -4.795,
+    2.04437
+   ],
+   "bbox_max": [
+    -0.388,
+    3.985,
+    2.60878
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Lateral"
+   ]
+  },
+  {
+   "name": "Strake.LightPanel.L",
+   "collection": "14  |  Structural skin",
+   "collections": [
+    "14  |  Structural skin"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 5106,
+   "tris": 9824,
+   "v0": 870243,
+   "t0": 1655148,
+   "bbox_min": [
+    -1.35974,
+    -4.37774,
+    2.16421
+   ],
+   "bbox_max": [
+    -0.46591,
+    0.056,
+    2.50641
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Airframe",
+    "M_D_Lip",
+    "M_D_LensG",
+    "M_D_Slate",
+    "M_D_Patch",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Strake.LightPanel.R",
+   "collection": "14  |  Structural skin",
+   "collections": [
+    "14  |  Structural skin"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 5106,
+   "tris": 9824,
+   "v0": 875349,
+   "t0": 1664972,
+   "bbox_min": [
+    0.46591,
+    -4.37774,
+    2.16417
+   ],
+   "bbox_max": [
+    1.35974,
+    0.056,
+    2.50641
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Airframe",
+    "M_D_Lip",
+    "M_D_LensR",
+    "M_D_Slate",
+    "M_D_Patch",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Strake.R",
+   "collection": "02  |  Intakes and LEX",
+   "collections": [
+    "02  |  Intakes and LEX"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 8842,
+   "tris": 17680,
+   "v0": 880455,
+   "t0": 1674796,
+   "bbox_min": [
+    0.388,
+    -4.795,
+    2.04437
+   ],
+   "bbox_max": [
+    1.39978,
+    3.985,
+    2.60878
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Lateral"
+   ]
+  },
+  {
+   "name": "Strut.Cables.L",
+   "collection": "17  |  Wheel wells and hydraulics",
+   "collections": [
+    "17  |  Wheel wells and hydraulics"
+   ],
+   "parent": "Knee.L",
+   "channel": null,
+   "custom": {},
+   "verts": 2941,
+   "tris": 5582,
+   "v0": 889297,
+   "t0": 1692476,
+   "bbox_min": [
+    -1.1485,
+    2.61858,
+    1.05694
+   ],
+   "bbox_max": [
+    -0.78979,
+    2.97133,
+    1.6547
+   ],
+   "pivot": [
+    0.0,
+    -0.27396,
+    0.62128
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Clamp",
+    "M_D_Hose",
+    "M_D_Alu",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Strut.Cables.R",
+   "collection": "17  |  Wheel wells and hydraulics",
+   "collections": [
+    "17  |  Wheel wells and hydraulics"
+   ],
+   "parent": "Knee.R",
+   "channel": null,
+   "custom": {},
+   "verts": 2941,
+   "tris": 5582,
+   "v0": 892238,
+   "t0": 1698058,
+   "bbox_min": [
+    0.78979,
+    2.64301,
+    0.99905
+   ],
+   "bbox_max": [
+    1.15025,
+    3.06074,
+    1.61282
+   ],
+   "pivot": [
+    0.0,
+    -0.27396,
+    0.62128
+   ],
+   "materials": [
+    "M_D_Dull",
+    "M_D_Clamp",
+    "M_D_Hose",
+    "M_D_Alu",
+    "M_D_Nickel",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Strut.L",
+   "collection": "11  |  Main gear \u2022 L",
+   "collections": [
+    "11  |  Main gear \u2022 L"
+   ],
+   "parent": "FA18D",
+   "channel": "gear",
+   "custom": {
+    "channel": "gear",
+    "axis": "X",
+    "preview": "-106.9"
+   },
+   "verts": 110,
+   "tris": 208,
+   "v0": 895179,
+   "t0": 1703640,
+   "bbox_min": [
+    -1.041,
+    2.84198,
+    1.56498
+   ],
+   "bbox_max": [
+    -0.629,
+    3.05402,
+    1.77702
+   ],
+   "pivot": [
+    -0.835,
+    2.948,
+    1.671
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Strut.N",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "FA18D",
+   "channel": "gear",
+   "custom": {
+    "channel": "gear",
+    "axis": "X",
+    "preview": "-98.2"
+   },
+   "verts": 3712,
+   "tris": 7296,
+   "v0": 895289,
+   "t0": 1703848,
+   "bbox_min": [
+    -0.24,
+    -3.24394,
+    0.73588
+   ],
+   "bbox_max": [
+    0.24,
+    -2.91355,
+    1.76589
+   ],
+   "pivot": [
+    0.0,
+    -3.11,
+    1.677
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Steel",
+    "M_D_Pale",
+    "M_D_Nickel",
+    "M_D_Graphite",
+    "M_D_Clamp",
+    "M_D_Dull",
+    "M_D_LensG",
+    "M_D_Ochre",
+    "M_D_LensR",
+    "M_D_Lamp"
+   ]
+  },
+  {
+   "name": "Strut.N.Bridle",
+   "collection": "17  |  Wheel wells and hydraulics",
+   "collections": [
+    "17  |  Wheel wells and hydraulics"
+   ],
+   "parent": "Strut.N",
+   "channel": null,
+   "custom": {},
+   "verts": 2800,
+   "tris": 5352,
+   "v0": 899001,
+   "t0": 1711144,
+   "bbox_min": [
+    -0.18931,
+    -3.23569,
+    0.75631
+   ],
+   "bbox_max": [
+    0.18931,
+    -2.9445,
+    1.59463
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Hose",
+    "M_D_Nickel",
+    "M_D_Clamp",
+    "M_D_Web",
+    "M_D_Dull",
+    "M_D_Steel",
+    "M_D_Well",
+    "M_D_Join"
+   ]
+  },
+  {
+   "name": "Strut.R",
+   "collection": "11  |  Main gear \u2022 R",
+   "collections": [
+    "11  |  Main gear \u2022 R"
+   ],
+   "parent": "FA18D",
+   "channel": "gear",
+   "custom": {
+    "channel": "gear",
+    "axis": "X",
+    "preview": "-106.9"
+   },
+   "verts": 110,
+   "tris": 208,
+   "v0": 901801,
+   "t0": 1716496,
+   "bbox_min": [
+    0.629,
+    2.84198,
+    1.56498
+   ],
+   "bbox_max": [
+    1.041,
+    3.05402,
+    1.77702
+   ],
+   "pivot": [
+    0.835,
+    2.948,
+    1.671
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Tail.Fairing.L",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 3306,
+   "tris": 6512,
+   "v0": 901911,
+   "t0": 1716704,
+   "bbox_min": [
+    -1.72292,
+    2.985,
+    2.235
+   ],
+   "bbox_max": [
+    -0.779,
+    6.55905,
+    4.496
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Trim",
+    "M_D_Dull",
+    "M_D_Tail",
+    "M_D_Paint",
+    "M_D_LensR",
+    "M_D_Strip",
+    "M_D_Join"
+   ]
+  },
+  {
+   "name": "Tail.Fairing.R",
+   "collection": "05  |  Empennage",
+   "collections": [
+    "05  |  Empennage"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 3306,
+   "tris": 6512,
+   "v0": 905217,
+   "t0": 1723216,
+   "bbox_min": [
+    0.779,
+    2.985,
+    2.235
+   ],
+   "bbox_max": [
+    1.72292,
+    6.55905,
+    4.496
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Trim",
+    "M_D_Dull",
+    "M_D_Tail",
+    "M_D_Paint",
+    "M_D_LensR",
+    "M_D_Strip",
+    "M_D_Join"
+   ]
+  },
+  {
+   "name": "Tailcone",
+   "collection": "03C  |  Ventilation",
+   "collections": [
+    "03C  |  Ventilation"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 5204,
+   "tris": 10136,
+   "v0": 908523,
+   "t0": 1729728,
+   "bbox_min": [
+    -1.164,
+    4.595,
+    1.338
+   ],
+   "bbox_max": [
+    1.164,
+    7.546,
+    2.23524
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Paint",
+    "M_D_Steel",
+    "M_D_Dull",
+    "M_D_Join",
+    "M_D_Trim",
+    "M_D_Slate",
+    "M_D_Alu",
+    "M_D_Lip",
+    "M_D_Cut",
+    "M_D_Gasket",
+    "M_D_Recess",
+    "M_D_Web",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Tailpipe.Casing.L",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 5064,
+   "tris": 9360,
+   "v0": 913727,
+   "t0": 1739864,
+   "bbox_min": [
+    -1.038,
+    6.12,
+    1.391
+   ],
+   "bbox_max": [
+    0.008,
+    7.237,
+    2.437
+   ],
+   "pivot": [
+    -0.515,
+    6.91,
+    1.914
+   ],
+   "materials": [
+    "M_D_Titanium",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Brake",
+    "M_D_Alu",
+    "M_D_Shade"
+   ]
+  },
+  {
+   "name": "Tailpipe.Casing.R",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 5064,
+   "tris": 9360,
+   "v0": 918791,
+   "t0": 1749224,
+   "bbox_min": [
+    -0.008,
+    6.12,
+    1.391
+   ],
+   "bbox_max": [
+    1.038,
+    7.237,
+    2.437
+   ],
+   "pivot": [
+    0.515,
+    6.91,
+    1.914
+   ],
+   "materials": [
+    "M_D_Titanium",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Brake",
+    "M_D_Alu",
+    "M_D_Shade"
+   ]
+  },
+  {
+   "name": "Tandem.Buckets",
+   "collection": "08  |  Replaceable cockpit",
+   "collections": [
+    "08  |  Replaceable cockpit"
+   ],
+   "parent": "cockpit_interior_coarse",
+   "channel": null,
+   "custom": {},
+   "verts": 1910,
+   "tris": 3604,
+   "v0": 923855,
+   "t0": 1758584,
+   "bbox_min": [
+    -0.373,
+    -4.32053,
+    2.04973
+   ],
+   "bbox_max": [
+    0.373,
+    -1.12803,
+    3.44564
+   ],
+   "pivot": [
+    0.0,
+    -2.815,
+    2.19
+   ],
+   "materials": [
+    "M_D_Graphite",
+    "M_D_Cockpit",
+    "M_D_Fabric",
+    "M_D_Rubber",
+    "M_D_Seal",
+    "M_D_Steel",
+    "M_D_Khaki",
+    "M_D_Nickel",
+    "M_D_Void",
+    "M_D_Slate",
+    "M_D_Dull",
+    "M_D_HUD"
+   ]
+  },
+  {
+   "name": "Tandem.Contours",
+   "collection": "08  |  Replaceable cockpit",
+   "collections": [
+    "08  |  Replaceable cockpit"
+   ],
+   "parent": "cockpit_interior_coarse",
+   "channel": null,
+   "custom": {},
+   "verts": 820,
+   "tris": 1536,
+   "v0": 925765,
+   "t0": 1762188,
+   "bbox_min": [
+    -0.269,
+    -4.04505,
+    2.59814
+   ],
+   "bbox_max": [
+    0.269,
+    -1.61516,
+    3.45359
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Graphite",
+    "M_D_Seal",
+    "M_D_Rubber",
+    "M_D_Khaki",
+    "M_D_Grey",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Tandem.Padding",
+   "collection": "08  |  Replaceable cockpit",
+   "collections": [
+    "08  |  Replaceable cockpit"
+   ],
+   "parent": "cockpit_interior_coarse",
+   "channel": null,
+   "custom": {},
+   "verts": 6100,
+   "tris": 11632,
+   "v0": 926585,
+   "t0": 1763724,
+   "bbox_min": [
+    -0.30175,
+    -4.14043,
+    2.43348
+   ],
+   "bbox_max": [
+    0.30194,
+    -1.606,
+    3.40209
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Fabric",
+    "M_D_Rubber",
+    "M_D_Slate",
+    "M_D_Gunmetal",
+    "M_D_Join",
+    "M_D_Nickel",
+    "M_D_Khaki",
+    "M_D_Alu",
+    "M_D_Steel",
+    "M_D_Dull",
+    "M_D_Hose",
+    "M_D_Grey",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Tongue.Aileron.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Aileron.L",
+   "channel": null,
+   "custom": {},
+   "verts": 604,
+   "tris": 1168,
+   "v0": 932685,
+   "t0": 1775356,
+   "bbox_min": [
+    -5.2667,
+    3.4742,
+    1.94363
+   ],
+   "bbox_max": [
+    -4.04917,
+    3.80562,
+    2.19033
+   ],
+   "pivot": [
+    -0.12295,
+    -0.68304,
+    1.59749
+   ],
+   "materials": [
+    "M_D_Web",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Tongue.Aileron.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Aileron.R",
+   "channel": null,
+   "custom": {},
+   "verts": 604,
+   "tris": 1168,
+   "v0": 933289,
+   "t0": 1776524,
+   "bbox_min": [
+    4.04917,
+    3.4742,
+    1.94363
+   ],
+   "bbox_max": [
+    5.2667,
+    3.80562,
+    2.19033
+   ],
+   "pivot": [
+    0.12295,
+    -0.68304,
+    1.59749
+   ],
+   "materials": [
+    "M_D_Web",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Tongue.Flap.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "Flap.L",
+   "channel": null,
+   "custom": {},
+   "verts": 906,
+   "tris": 1752,
+   "v0": 933893,
+   "t0": 1777692,
+   "bbox_min": [
+    -3.54475,
+    3.17208,
+    1.98713
+   ],
+   "bbox_max": [
+    -1.38689,
+    3.62788,
+    2.31668
+   ],
+   "pivot": [
+    -0.17698,
+    -0.76652,
+    2.20661
+   ],
+   "materials": [
+    "M_D_Web",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Tongue.Flap.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "Flap.R",
+   "channel": null,
+   "custom": {},
+   "verts": 906,
+   "tris": 1752,
+   "v0": 934799,
+   "t0": 1779444,
+   "bbox_min": [
+    1.38689,
+    3.17208,
+    1.98713
+   ],
+   "bbox_max": [
+    3.54475,
+    3.62788,
+    2.31668
+   ],
+   "pivot": [
+    0.17698,
+    -0.76652,
+    2.20661
+   ],
+   "materials": [
+    "M_D_Web",
+    "M_D_Lip",
+    "M_D_Join",
+    "M_D_Dull",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Torque.Pins.L",
+   "collection": "17  |  Wheel wells and hydraulics",
+   "collections": [
+    "17  |  Wheel wells and hydraulics"
+   ],
+   "parent": "Scissor.L",
+   "channel": null,
+   "custom": {},
+   "verts": 796,
+   "tris": 1536,
+   "v0": 935705,
+   "t0": 1781196,
+   "bbox_min": [
+    -1.25629,
+    2.54596,
+    0.52402
+   ],
+   "bbox_max": [
+    -0.92772,
+    2.70845,
+    0.95857
+   ],
+   "pivot": [
+    0.0,
+    -0.27396,
+    0.62128
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Torque.Pins.R",
+   "collection": "17  |  Wheel wells and hydraulics",
+   "collections": [
+    "17  |  Wheel wells and hydraulics"
+   ],
+   "parent": "Scissor.R",
+   "channel": null,
+   "custom": {},
+   "verts": 796,
+   "tris": 1536,
+   "v0": 936501,
+   "t0": 1782732,
+   "bbox_min": [
+    0.92771,
+    2.54596,
+    0.52402
+   ],
+   "bbox_max": [
+    1.25628,
+    2.70846,
+    0.95857
+   ],
+   "pivot": [
+    0.0,
+    -0.27396,
+    0.62128
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Dull",
+    "M_D_Alu",
+    "M_D_Steel"
+   ]
+  },
+  {
+   "name": "Truck.L",
+   "collection": "11  |  Main gear \u2022 L",
+   "collections": [
+    "11  |  Main gear \u2022 L"
+   ],
+   "parent": "Oleo.L",
+   "channel": "truck",
+   "custom": {
+    "channel": "truck",
+    "axis": "X",
+    "preview": "-7.0"
+   },
+   "verts": 2542,
+   "tris": 4944,
+   "v0": 937297,
+   "t0": 1784268,
+   "bbox_min": [
+    -1.55615,
+    2.65399,
+    0.18565
+   ],
+   "bbox_max": [
+    -1.01809,
+    3.24208,
+    0.74368
+   ],
+   "pivot": [
+    -1.132,
+    2.66526,
+    0.56721
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Dull",
+    "M_D_Pale",
+    "M_D_Join",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Steel",
+    "M_D_Brake",
+    "M_D_Rubber"
+   ]
+  },
+  {
+   "name": "Truck.R",
+   "collection": "11  |  Main gear \u2022 R",
+   "collections": [
+    "11  |  Main gear \u2022 R"
+   ],
+   "parent": "Oleo.R",
+   "channel": "truck",
+   "custom": {
+    "channel": "truck",
+    "axis": "X",
+    "preview": "-7.0"
+   },
+   "verts": 2542,
+   "tris": 4944,
+   "v0": 939839,
+   "t0": 1789212,
+   "bbox_min": [
+    1.01813,
+    2.65399,
+    0.18565
+   ],
+   "bbox_max": [
+    1.55615,
+    3.24208,
+    0.74376
+   ],
+   "pivot": [
+    1.132,
+    2.66526,
+    0.56721
+   ],
+   "materials": [
+    "M_D_Gear",
+    "M_D_Dull",
+    "M_D_Pale",
+    "M_D_Join",
+    "M_D_Nickel",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Steel",
+    "M_D_Brake",
+    "M_D_Rubber"
+   ]
+  },
+  {
+   "name": "Turbine.L",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "rotor",
+   "custom": {
+    "channel": "rotor",
+    "axis": "Y",
+    "preview": "360.0"
+   },
+   "verts": 996,
+   "tris": 1872,
+   "v0": 942381,
+   "t0": 1794156,
+   "bbox_min": [
+    -0.87564,
+    5.86651,
+    1.55368
+   ],
+   "bbox_max": [
+    -0.15436,
+    6.01957,
+    2.27434
+   ],
+   "pivot": [
+    -0.515,
+    5.899,
+    1.914
+   ],
+   "materials": [
+    "M_D_Shade",
+    "M_D_Bronze"
+   ]
+  },
+  {
+   "name": "Turbine.R",
+   "collection": "09  |  Powerplants",
+   "collections": [
+    "09  |  Powerplants"
+   ],
+   "parent": "FA18D",
+   "channel": "rotor",
+   "custom": {
+    "channel": "rotor",
+    "axis": "Y",
+    "preview": "360.0"
+   },
+   "verts": 996,
+   "tris": 1872,
+   "v0": 943377,
+   "t0": 1796028,
+   "bbox_min": [
+    0.15436,
+    5.86651,
+    1.55368
+   ],
+   "bbox_max": [
+    0.87564,
+    6.01957,
+    2.27434
+   ],
+   "pivot": [
+    0.515,
+    5.899,
+    1.914
+   ],
+   "materials": [
+    "M_D_Shade",
+    "M_D_Bronze"
+   ]
+  },
+  {
+   "name": "TwinHull",
+   "collection": "01  |  Mold line",
+   "collections": [
+    "01  |  Mold line"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 23821,
+   "tris": 47638,
+   "v0": 944373,
+   "t0": 1797900,
+   "bbox_min": [
+    -1.30411,
+    0.865,
+    1.18799
+   ],
+   "bbox_max": [
+    1.30411,
+    7.00502,
+    3.01709
+   ],
+   "pivot": [
+    0.0,
+    0.865,
+    1.94
+   ],
+   "materials": [
+    "M_D_Aft",
+    "M_D_Join",
+    "",
+    "M_D_Recess"
+   ]
+  },
+  {
+   "name": "Vent.Aft.L",
+   "collection": "03C  |  Ventilation",
+   "collections": [
+    "03C  |  Ventilation"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 1890,
+   "tris": 3624,
+   "v0": 968194,
+   "t0": 1845538,
+   "bbox_min": [
+    -0.6155,
+    4.5935,
+    2.5694
+   ],
+   "bbox_max": [
+    -0.2305,
+    5.1205,
+    2.81766
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Recess",
+    "M_D_Patch",
+    "M_D_Gasket",
+    "M_D_Steel",
+    "M_D_Cut",
+    "M_D_Join",
+    "M_D_Alu",
+    "M_D_Dull",
+    "M_D_Lip",
+    "M_D_Web"
+   ]
+  },
+  {
+   "name": "Vent.Aft.R",
+   "collection": "03C  |  Ventilation",
+   "collections": [
+    "03C  |  Ventilation"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 1890,
+   "tris": 3624,
+   "v0": 970084,
+   "t0": 1849162,
+   "bbox_min": [
+    0.2305,
+    4.5935,
+    2.5694
+   ],
+   "bbox_max": [
+    0.6155,
+    5.1205,
+    2.81766
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Recess",
+    "M_D_Patch",
+    "M_D_Gasket",
+    "M_D_Steel",
+    "M_D_Cut",
+    "M_D_Join",
+    "M_D_Alu",
+    "M_D_Dull",
+    "M_D_Lip",
+    "M_D_Web"
+   ]
+  },
+  {
+   "name": "Well.Details.L",
+   "collection": "17  |  Wheel wells and hydraulics",
+   "collections": [
+    "17  |  Wheel wells and hydraulics"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 7446,
+   "tris": 14216,
+   "v0": 971974,
+   "t0": 1852786,
+   "bbox_min": [
+    -1.136,
+    1.017,
+    1.647
+   ],
+   "bbox_max": [
+    -0.33,
+    3.6925,
+    2.1755
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Steel",
+    "M_D_Clamp",
+    "M_D_Hose",
+    "M_D_Fitting",
+    "M_D_Alu",
+    "M_D_Web",
+    "M_D_Dull",
+    "M_D_Well",
+    "M_D_Join",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Primed",
+    "M_D_Slate",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Well.Details.N",
+   "collection": "17  |  Wheel wells and hydraulics",
+   "collections": [
+    "17  |  Wheel wells and hydraulics"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 5628,
+   "tris": 10816,
+   "v0": 979420,
+   "t0": 1867002,
+   "bbox_min": [
+    -0.307,
+    -4.86586,
+    1.54992
+   ],
+   "bbox_max": [
+    0.307,
+    -2.0775,
+    2.0275
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Steel",
+    "M_D_Clamp",
+    "M_D_Hose",
+    "M_D_Fitting",
+    "M_D_Alu",
+    "M_D_Web",
+    "M_D_Dull",
+    "M_D_Well",
+    "M_D_Join",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Primed",
+    "M_D_Slate",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Well.Details.R",
+   "collection": "17  |  Wheel wells and hydraulics",
+   "collections": [
+    "17  |  Wheel wells and hydraulics"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 7446,
+   "tris": 14216,
+   "v0": 985048,
+   "t0": 1877818,
+   "bbox_min": [
+    0.33,
+    1.017,
+    1.647
+   ],
+   "bbox_max": [
+    1.136,
+    3.6925,
+    2.1755
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Steel",
+    "M_D_Clamp",
+    "M_D_Hose",
+    "M_D_Fitting",
+    "M_D_Alu",
+    "M_D_Web",
+    "M_D_Dull",
+    "M_D_Well",
+    "M_D_Join",
+    "M_D_Cut",
+    "M_D_Graphite",
+    "M_D_Primed",
+    "M_D_Slate",
+    "M_D_Nickel"
+   ]
+  },
+  {
+   "name": "Wheel.L",
+   "collection": "11  |  Main gear \u2022 L",
+   "collections": [
+    "11  |  Main gear \u2022 L"
+   ],
+   "parent": "Truck.L",
+   "channel": "tire",
+   "custom": {
+    "channel": "tire",
+    "axis": "X",
+    "preview": "360.0"
+   },
+   "verts": 6578,
+   "tris": 12848,
+   "v0": 992494,
+   "t0": 1892034,
+   "bbox_min": [
+    -1.712,
+    2.69376,
+    3e-05
+   ],
+   "bbox_max": [
+    -1.398,
+    3.4277,
+    0.73397
+   ],
+   "pivot": [
+    -1.555,
+    3.06073,
+    0.367
+   ],
+   "materials": [
+    "M_D_Tyre",
+    "M_D_Gear",
+    "M_D_Steel",
+    "M_D_Nickel",
+    "M_D_Rubber",
+    "M_D_Brake",
+    "M_D_Grey"
+   ]
+  },
+  {
+   "name": "Wheel.N.L",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "Steer.N",
+   "channel": "tire",
+   "custom": {
+    "channel": "tire",
+    "axis": "X",
+    "preview": "360.0"
+   },
+   "verts": 4938,
+   "tris": 9712,
+   "v0": 999072,
+   "t0": 1904882,
+   "bbox_min": [
+    -0.2625,
+    -3.25,
+    -0.0
+   ],
+   "bbox_max": [
+    -0.066,
+    -2.72,
+    0.53
+   ],
+   "pivot": [
+    -0.174,
+    -2.985,
+    0.265
+   ],
+   "materials": [
+    "M_D_Tyre",
+    "M_D_Gear",
+    "M_D_Steel",
+    "M_D_Nickel",
+    "M_D_Rubber",
+    "M_D_Brake"
+   ]
+  },
+  {
+   "name": "Wheel.N.R",
+   "collection": "10  |  Landing gear",
+   "collections": [
+    "10  |  Landing gear"
+   ],
+   "parent": "Steer.N",
+   "channel": "tire",
+   "custom": {
+    "channel": "tire",
+    "axis": "X",
+    "preview": "360.0"
+   },
+   "verts": 4938,
+   "tris": 9712,
+   "v0": 1004010,
+   "t0": 1914594,
+   "bbox_min": [
+    0.066,
+    -3.25,
+    0.0
+   ],
+   "bbox_max": [
+    0.2625,
+    -2.72,
+    0.53
+   ],
+   "pivot": [
+    0.174,
+    -2.985,
+    0.265
+   ],
+   "materials": [
+    "M_D_Tyre",
+    "M_D_Gear",
+    "M_D_Steel",
+    "M_D_Nickel",
+    "M_D_Rubber",
+    "M_D_Brake"
+   ]
+  },
+  {
+   "name": "Wheel.R",
+   "collection": "11  |  Main gear \u2022 R",
+   "collections": [
+    "11  |  Main gear \u2022 R"
+   ],
+   "parent": "Truck.R",
+   "channel": "tire",
+   "custom": {
+    "channel": "tire",
+    "axis": "X",
+    "preview": "360.0"
+   },
+   "verts": 6578,
+   "tris": 12848,
+   "v0": 1008948,
+   "t0": 1924306,
+   "bbox_min": [
+    1.398,
+    2.69376,
+    3e-05
+   ],
+   "bbox_max": [
+    1.712,
+    3.4277,
+    0.73397
+   ],
+   "pivot": [
+    1.555,
+    3.06073,
+    0.367
+   ],
+   "materials": [
+    "M_D_Tyre",
+    "M_D_Gear",
+    "M_D_Steel",
+    "M_D_Nickel",
+    "M_D_Rubber",
+    "M_D_Brake",
+    "M_D_Grey"
+   ]
+  },
+  {
+   "name": "Windscreen.Edge.L",
+   "collection": "16  |  Canopy trim",
+   "collections": [
+    "16  |  Canopy trim"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 567,
+   "tris": 1070,
+   "v0": 1015526,
+   "t0": 1937154,
+   "bbox_min": [
+    -0.399,
+    -5.04369,
+    2.65575
+   ],
+   "bbox_max": [
+    -0.20722,
+    -4.09847,
+    2.84409
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Join",
+    "M_D_Alu",
+    "M_D_Seal"
+   ]
+  },
+  {
+   "name": "Windscreen.Edge.R",
+   "collection": "16  |  Canopy trim",
+   "collections": [
+    "16  |  Canopy trim"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 567,
+   "tris": 1070,
+   "v0": 1016093,
+   "t0": 1938224,
+   "bbox_min": [
+    0.2074,
+    -5.04357,
+    2.656
+   ],
+   "bbox_max": [
+    0.39914,
+    -4.09847,
+    2.84407
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Join",
+    "M_D_Alu",
+    "M_D_Seal"
+   ]
+  },
+  {
+   "name": "Windshield",
+   "collection": "07  |  Glass and rails",
+   "collections": [
+    "07  |  Glass and rails"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 1272,
+   "tris": 2392,
+   "v0": 1016660,
+   "t0": 1939294,
+   "bbox_min": [
+    -0.39417,
+    -5.18354,
+    2.61367
+   ],
+   "bbox_max": [
+    0.39417,
+    -4.03816,
+    3.10344
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Canopy"
+   ]
+  },
+  {
+   "name": "Wing.Inner.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 3350,
+   "tris": 6696,
+   "v0": 1017932,
+   "t0": 1941686,
+   "bbox_min": [
+    -3.78,
+    1.07783,
+    2.05587
+   ],
+   "bbox_max": [
+    -1.088,
+    3.47796,
+    2.39756
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Port",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Wing.Inner.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "FA18D",
+   "channel": null,
+   "custom": {},
+   "verts": 3350,
+   "tris": 6696,
+   "v0": 1021282,
+   "t0": 1948382,
+   "bbox_min": [
+    1.088,
+    1.07783,
+    2.05587
+   ],
+   "bbox_max": [
+    3.78,
+    3.47796,
+    2.39756
+   ],
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Wing",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Wing.Outer.L",
+   "collection": "04  |  Wing \u2022 L",
+   "collections": [
+    "04  |  Wing \u2022 L"
+   ],
+   "parent": "FA18D",
+   "channel": "fold",
+   "custom": {
+    "channel": "fold",
+    "axis": "X",
+    "preview": "93.0"
+   },
+   "verts": 2482,
+   "tris": 4960,
+   "v0": 1024632,
+   "t0": 1955078,
+   "bbox_min": [
+    -5.591,
+    2.0781,
+    2.01076
+   ],
+   "bbox_max": [
+    -3.792,
+    3.63196,
+    2.23537
+   ],
+   "pivot": [
+    -3.786,
+    2.225,
+    2.25229
+   ],
+   "materials": [
+    "M_D_Port",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Wing.Outer.R",
+   "collection": "04  |  Wing \u2022 R",
+   "collections": [
+    "04  |  Wing \u2022 R"
+   ],
+   "parent": "FA18D",
+   "channel": "fold",
+   "custom": {
+    "channel": "fold",
+    "axis": "X",
+    "preview": "-93.0"
+   },
+   "verts": 2482,
+   "tris": 4960,
+   "v0": 1027114,
+   "t0": 1960038,
+   "bbox_min": [
+    3.792,
+    2.0781,
+    2.01076
+   ],
+   "bbox_max": [
+    5.591,
+    3.63196,
+    2.23537
+   ],
+   "pivot": [
+    3.786,
+    2.225,
+    2.25229
+   ],
+   "materials": [
+    "M_D_Wing",
+    "M_D_Join",
+    "M_D_Trim"
+   ]
+  },
+  {
+   "name": "Wingtip.Trim.L",
+   "collection": "06  |  Empty pylons",
+   "collections": [
+    "06  |  Empty pylons"
+   ],
+   "parent": "Pylon.Tip.L",
+   "channel": null,
+   "custom": {},
+   "verts": 1122,
+   "tris": 2088,
+   "v0": 1029596,
+   "t0": 1964998,
+   "bbox_min": [
+    -5.71377,
+    1.5313,
+    2.01043
+   ],
+   "bbox_max": [
+    -5.5925,
+    4.0727,
+    2.15223
+   ],
+   "pivot": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Join",
+    "M_D_Alu",
+    "M_D_Lip",
+    "M_D_Dull",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  },
+  {
+   "name": "Wingtip.Trim.R",
+   "collection": "06  |  Empty pylons",
+   "collections": [
+    "06  |  Empty pylons"
+   ],
+   "parent": "Pylon.Tip.R",
+   "channel": null,
+   "custom": {},
+   "verts": 1122,
+   "tris": 2088,
+   "v0": 1030718,
+   "t0": 1967086,
+   "bbox_min": [
+    5.5925,
+    1.5313,
+    2.01043
+   ],
+   "bbox_max": [
+    5.71377,
+    4.0727,
+    2.15223
+   ],
+   "pivot": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "materials": [
+    "M_D_Join",
+    "M_D_Alu",
+    "M_D_Lip",
+    "M_D_Dull",
+    "M_D_Cut",
+    "M_D_Graphite"
+   ]
+  }
+ ],
+ "total_verts": 1031840,
+ "total_tris": 1969174
+}

@@ -233,7 +233,7 @@ def audit():
         },
         "parts": rows,
     }
-    glb_rows = [r for r in rows if r["model"] == "cf25r-glb" and r["id"] not in ("fairing_m", "f35a")]
+    glb_rows = [r for r in rows if r["model"] == "cf25r-glb" and r["id"] not in ("fairing_m", "f35a", "fa18d")]
     er = [x for r in glb_rows for x in r["ext_ratio"]]
     boxh = sorted(r["proxy_vs_hull"] for r in rows if r.get("proxy_vs_hull") and r["proxy"] == "Box" and r["id"] != "fairing_m")
     out["stats"] = {

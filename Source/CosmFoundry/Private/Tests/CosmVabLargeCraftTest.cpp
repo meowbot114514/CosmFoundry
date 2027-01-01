@@ -12,6 +12,8 @@
 #include "CosmVabScreen.h"
 #include "CosmVabCatalogView.h"
 #include "CosmVesselActor.h"
+#include "CosmVesselPartCatalog.h"
+#include "CosmPlayMenuSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -397,7 +399,10 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 		ShotWait = 0,
 		bShotStarted = false,
 		bShotRequested = false,
-		Deadline = FPlatformTime::Seconds() + 60.0]() mutable
+		Phase = 0, PhaseWait = 0, FairingIndex = -1,
+		CamLoc0 = FVector::ZeroVector, CamRot0 = FRotator::ZeroRotator,
+		Focus0 = FVector::ZeroVector, Dist0 = 0.0f, Summary0 = FString(),
+		Deadline = FPlatformTime::Seconds() + 120.0]() mutable
 	{
 		UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
 		ACosmPlayerController* PC = World && World->HasBegunPlay()
@@ -418,6 +423,11 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 		if (!Vab || World == PreviousWorld.Get())
 		{
 			return false;
+		}
+		if (HasAnyErrors())
+		{
+			// The scope exit above already left the bay after a failed check.
+			return true;
 		}
 		if (Step < 0)
 		{
@@ -666,19 +676,453 @@ bool FCosmVabEditorPlayTest::RunTest(const FString& Parameters)
 			}
 			FScreenshotRequest::RequestScreenshot(ShotPath, true, false);
 			bShotRequested = true;
-			ShotWait = 5;
+			ShotWait = 45;
 			return false;
 		}
-		if (ShotWait > 0)
+		if (ShotWait > 2)
 		{
 			--ShotWait;
 			return false;
 		}
-		TestTrue(TEXT("VAB P0 screenshot was written"), IFileManager::Get().FileExists(*ShotPath));
+		if (!IFileManager::Get().FileExists(*ShotPath))
+		{
+			if (ShotWait > 0)
+			{
+				--ShotWait;
+				return false;
+			}
+			TestTrue(TEXT("VAB P0 screenshot was written"), false);
+			return false;
+		}
+		TestTrue(TEXT("VAB P0 screenshot was written"), true);
 		AddInfo(FString::Printf(TEXT("RBTest:Vab:Visual screenshot=%s"), *ShotPath));
+
+		// ---- tighter gizmo hit area + clear part centre ----
+		if (Phase == 0)
+		{
+		// ---- continuous side snap on screen space (not four cardinal slots) ----
+		// Runs once on the screenshot camera where the stack is centred in the bay.
+		{
+			Vab->SetSymmetryMode(ECosmVabSymmetryMode::Radial);
+			Vab->SetSymmetry(1);
+			const FVector ProbeCenter = Vab->GetPartCenterLocal(1);
+			FVector2D ProbeCenterScreen(0.0, 0.0);
+			const bool bProbeProjected = Project(ProbeCenter, ProbeCenterScreen);
+			const bool bProbeInArea = bProbeProjected
+				&& Vab->IsScreenInBuildArea(ProbeCenterScreen);
+			if (TestTrue(*FString::Printf(
+				TEXT("Probe tank centre projects on screen [c=%s screen=(%.1f,%.1f) proj=%d area=%d]"),
+				*ProbeCenter.ToCompactString(), ProbeCenterScreen.X, ProbeCenterScreen.Y,
+				bProbeProjected ? 1 : 0, bProbeInArea ? 1 : 0), bProbeInArea))
+			{
+				const FVector2D PixelOffsets[] = {
+					FVector2D(18.0, 5.0), FVector2D(-18.0, -5.0),
+					FVector2D(5.0, 18.0), FVector2D(-5.0, -18.0),
+					FVector2D(14.0, -12.0), FVector2D(-14.0, 12.0),
+					FVector2D(22.0, 0.0), FVector2D(-22.0, 0.0),
+					FVector2D(0.0, 22.0), FVector2D(0.0, -22.0)
+				};
+				bool bSideProbe = false;
+				FVector FreeSideDir = FVector::ZeroVector;
+				FVector2D ProbeScreen = FVector2D::ZeroVector;
+				FString ProbeDiag;
+				for (const FVector2D& PixelOffset : PixelOffsets)
+				{
+					const FVector2D CandidateScreen = ProbeCenterScreen + PixelOffset;
+					if (!Vab->IsScreenInBuildArea(CandidateScreen))
+					{
+						ProbeDiag += TEXT(" [out]");
+						continue;
+					}
+					FVector RayOrigin, RayDir;
+					if (!PC->DeprojectScreenPositionToWorld(
+						CandidateScreen.X, CandidateScreen.Y, RayOrigin, RayDir))
+					{
+						ProbeDiag += TEXT(" [ray]");
+						continue;
+					}
+					const FVector LocalOrigin = Root.InverseTransformPosition(RayOrigin);
+					const FVector LocalDir = Root.InverseTransformVectorNoScale(RayDir).GetSafeNormal();
+					if (FMath::Abs(LocalDir.Z) < 0.05)
+					{
+						ProbeDiag += TEXT(" [parallel]");
+						continue;
+					}
+					const double T = (ProbeCenter.Z - LocalOrigin.Z) / LocalDir.Z;
+					if (T <= 0.0)
+					{
+						ProbeDiag += TEXT(" [behind]");
+						continue;
+					}
+					FVector Desired = LocalOrigin + LocalDir * T - ProbeCenter;
+					Desired.Z = 0.0;
+					if (!Desired.Normalize())
+					{
+						ProbeDiag += TEXT(" [centre]");
+						continue;
+					}
+					// Skip directions aimed at the two fins (local +-X) and the
+					// other cardinal axis so the probe proves a true free angle.
+					if (FMath::Abs(Desired.X) < 0.2 || FMath::Abs(Desired.Y) < 0.2)
+					{
+						ProbeDiag += TEXT(" [cardinal]");
+						continue;
+					}
+					int32 FnParent = INDEX_NONE;
+					ECosmVabAttach FnSide = ECosmVabAttach::Root;
+					FVector FnDir = FVector::ZeroVector;
+					const bool bFound = Vab->FindNearestFreeNode(
+						CandidateScreen, FnParent, FnSide, FnDir, 90.0);
+					if (bFound && FnParent == 1 && FnSide == ECosmVabAttach::Radial
+						&& FnDir.Equals(Desired, 0.03))
+					{
+						ProbeScreen = CandidateScreen;
+						FreeSideDir = Desired;
+						bSideProbe = true;
+						break;
+					}
+					ProbeDiag += FString::Printf(TEXT(" [found=%d p=%d s=%d dot=%.3f]"),
+						bFound ? 1 : 0, FnParent, static_cast<int32>(FnSide),
+						FVector::DotProduct(FnDir, Desired));
+				}
+				if (TestTrue(*FString::Printf(
+					TEXT("Screen-space scan finds a free-angle side socket away from the fins%s"),
+					*ProbeDiag), bSideProbe))
+				{
+					TestTrue(TEXT("Free-angle side probe is not a cardinal slot"),
+						FMath::Abs(FreeSideDir.X) > 0.2 && FMath::Abs(FreeSideDir.Y) > 0.2);
+					FCosmVabDropTarget FreeDrop;
+					TestTrue(TEXT("Catalog drop snaps to a free-angle side direction"),
+						Vab->ComputeDropTarget(TEXT("fin_basic"), ProbeScreen, FreeDrop)
+						&& FreeDrop.bValid && FreeDrop.bAttach && FreeDrop.Parent == 1
+						&& FreeDrop.Side == ECosmVabAttach::Radial);
+					TestTrue(TEXT("Dropped part faces a collision-free radial direction"),
+						Vab->RadialDirectionFreeForChild(1, FreeDrop.RadialDir,
+							Vab->CreateCatalogPart(TEXT("fin_basic")), INDEX_NONE, INDEX_NONE, false));
+				}
+			}
+		}
+
+			Vab->SetSelectedIndex(1);
+			Vab->VabPawn->FocusOn(Root.TransformPosition(Vab->GetPartCenterLocal(1)), 350.0f);
+			Phase = 1;
+			PhaseWait = 4;
+			return false;
+		}
+		if (Phase == 1)
+		{
+			if (PhaseWait > 0) { --PhaseWait; return false; }
+			USceneComponent* GizmoRoot = Vab->Hangar->GetCraftRoot();
+			const FTransform RootT = GizmoRoot->GetComponentTransform();
+			auto ProjectGizmo = [&](const FVector& Local, FVector2D& Screen)
+			{
+				return UGameplayStatics::ProjectWorldToScreen(
+					PC, RootT.TransformPosition(Local), Screen, true);
+			};
+			const FVector GC = Vab->GetPartCenterLocal(1);
+			FVector2D CScreen;
+			if (!TestTrue(TEXT("Gizmo centre projects"), ProjectGizmo(GC, CScreen)))
+			{
+				return true;
+			}
+			TestTrue(TEXT("Gizmo centre keeps the part body free to drag"),
+				Vab->HitTestGizmo(CScreen) == ECosmVabGizmoMode::None);
+			TestTrue(TEXT("Gizmo centre dead zone covers small offsets"),
+				Vab->HitTestGizmo(CScreen + FVector2D(3.0, -2.0)) == ECosmVabGizmoMode::None);
+			const double AxisLen = Vab->GetGizmoAxisLengthCm();
+			TestTrue(TEXT("Gizmo axes are shorter than the old oversized handles"),
+				AxisLen >= 90.0 && AxisLen <= 360.0);
+			const FVector GizmoAxes[3] = {
+				FVector(1.0, 0.0, 0.0), FVector(0.0, 1.0, 0.0), FVector(0.0, 0.0, 1.0)
+			};
+			const ECosmVabGizmoMode GizmoModes[3] = {
+				ECosmVabGizmoMode::AxisX, ECosmVabGizmoMode::AxisY, ECosmVabGizmoMode::AxisZ
+			};
+			int32 AxisChecked = 0;
+			for (int32 A = 0; A < 3; ++A)
+			{
+				FVector2D End;
+				if (!ProjectGizmo(GC + GizmoAxes[A] * AxisLen, End))
+				{
+					continue;
+				}
+				const FVector2D Seg = End - CScreen;
+				const double Px = Seg.Size();
+				if (Px < 40.0)
+				{
+					continue;
+				}
+				const FVector2D Dir = Seg / Px;
+				const FVector2D Perp(-Dir.Y, Dir.X);
+				const FVector2D Mid = CScreen + Dir * (Px * 0.55);
+				TestTrue(*FString::Printf(TEXT("Gizmo axis %d grabbed on the handle"), A),
+					Vab->HitTestGizmo(Mid + Perp * 4.0) == GizmoModes[A]);
+				TestTrue(*FString::Printf(TEXT("Gizmo axis %d leaves clicks 11px away free"), A),
+					Vab->HitTestGizmo(Mid + Perp * 11.0) != GizmoModes[A]);
+				++AxisChecked;
+			}
+			TestTrue(TEXT("At least two projected gizmo axes were measured"), AxisChecked >= 2);
+			const double RingR = AxisLen * 0.80;
+			FVector2D RingMid, RingOuter;
+			const FVector RingLocal = GC + (GizmoAxes[0] * FMath::Cos(0.7)
+				+ GizmoAxes[1] * FMath::Sin(0.7)) * RingR;
+			const FVector RingOutLocal = GC + (GizmoAxes[0] * FMath::Cos(0.7)
+				+ GizmoAxes[1] * FMath::Sin(0.7)) * (RingR + 40.0);
+			if (TestTrue(TEXT("Yaw ring point projects"),
+				ProjectGizmo(RingLocal, RingMid) && ProjectGizmo(RingOutLocal, RingOuter)))
+			{
+				TestTrue(TEXT("Yaw ring handle is picked"),
+					Vab->HitTestGizmo(RingMid) == ECosmVabGizmoMode::Yaw);
+				const FVector2D OutDir = (RingOuter - RingMid).GetSafeNormal();
+				TestTrue(TEXT("Yaw ring leaves clicks 9px outside free"),
+					Vab->HitTestGizmo(RingMid + OutDir * 9.0) != ECosmVabGizmoMode::Yaw);
+			}
+			// ---- fairing editor: free camera, frozen construction plane ----
+			Vab->SetSelectedIndex(1);
+			Vab->SetPendingPart(TEXT("fairing_m"));
+			Vab->AttachPending(ECosmVabAttach::Top);
+			FairingIndex = Vab->Parts.Num() - 1;
+			if (!TestTrue(TEXT("Fairing part attached for the drawing test"),
+				Vab->Parts.IsValidIndex(FairingIndex)))
+			{
+				return true;
+			}
+			Vab->SetSelectedIndex(FairingIndex);
+			Vab->OpenFairingDesignerForSelected();
+			Vab->AddFairingProfileNode(1.0, 0.7);
+			if (!TestTrue(TEXT("Fairing drawing starts in the rendered bay"), Vab->BeginFairingDrawing()))
+			{
+				return true;
+			}
+			Phase = 2;
+			PhaseWait = 6;
+			return false;
+		}
+		if (Phase == 2)
+		{
+			if (PhaseWait > 0) { --PhaseWait; return false; }
+			CamLoc0 = PC->PlayerCameraManager->GetCameraLocation();
+			CamRot0 = PC->PlayerCameraManager->GetCameraRotation();
+			Focus0 = Vab->VabPawn->GetFocus();
+			Dist0 = Vab->VabPawn->GetDistance();
+			Summary0 = Vab->GetFairingProfileSummary();
+			Phase = 3;
+			PhaseWait = 20;
+			return false;
+		}
+		if (Phase == 3)
+		{
+			if (PhaseWait > 0) { --PhaseWait; return false; }
+			TestTrue(TEXT("Fairing drawing never moves the bay camera focus"),
+				Vab->VabPawn->GetFocus().Equals(Focus0, 0.01)
+				&& FMath::IsNearlyEqual(Vab->VabPawn->GetDistance(), Dist0, 0.01f));
+			TestTrue(TEXT("Fairing drawing never auto-orbits the bay camera"),
+				PC->PlayerCameraManager->GetCameraLocation().Equals(CamLoc0, 0.1)
+				&& PC->PlayerCameraManager->GetCameraRotation().Equals(CamRot0, 0.05));
+			// The player orbits and pans freely while drawing.
+			Vab->VabPawn->Orbit(160.0f, 40.0f);
+			Vab->VabPawn->Pan(25.0f, -12.0f);
+			Phase = 4;
+			PhaseWait = 10;
+			return false;
+		}
+		if (Phase == 4)
+		{
+			if (PhaseWait > 0) { --PhaseWait; return false; }
+			TestTrue(TEXT("Free camera navigation changes the view"),
+				!PC->PlayerCameraManager->GetCameraLocation().Equals(CamLoc0, 1.0));
+			TestEqual(TEXT("Camera orbit/pan never edits the fairing profile"),
+				Vab->GetFairingProfileSummary(), Summary0);
+			TestTrue(TEXT("Drawing stays active across camera navigation"), Vab->IsFairingDrawing());
+			Vab->HandleClick();
+			TestTrue(TEXT("Click release cannot steal selection while drawing"),
+				Vab->IsFairingDrawing() && Vab->SelectedIndex == FairingIndex);
+			Vab->CancelPending();
+			TestTrue(TEXT("RMB cancel placement never ends fairing drawing"), Vab->IsFairingDrawing());
+			if (auto* PlayMenu = World->GetGameInstance()->GetSubsystem<UCosmPlayMenuSubsystem>())
+			{
+				PlayMenu->Pause();
+				TestFalse(TEXT("ESC finishes drawing without pausing the game"),
+					Vab->IsFairingDrawing() || UGameplayStatics::IsGamePaused(World));
+			}
+			else
+			{
+				Vab->EndFairingDrawing();
+			}
+			TestFalse(TEXT("Drawing ends through the ESC/STOP finish"), Vab->IsFairingDrawing());
+			Vab->ExitVab(false);
+			return true;
+		}
 		Vab->ExitVab(false);
 		return true;
 	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmVabFreeRadialAxisTest, "CosmFoundry.Vab.FreeRadialAxis",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmVabFreeRadialAxisTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Free radial test world"), World))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	UCosmVabSubsystem* Vab = World->GetSubsystem<UCosmVabSubsystem>();
+	Vab->Hangar = World->SpawnActor<ACosmVabHangar>();
+	if (!TestNotNull(TEXT("Free radial hangar"), Vab->Hangar.Get()))
+	{
+		return false;
+	}
+	UPartDefinition* Tank = CosmPartCatalog::CreatePart(Vab, TEXT("tank_s_long"));
+	UPartDefinition* Fin = CosmPartCatalog::CreatePart(Vab, TEXT("fin_basic"));
+	if (!TestNotNull(TEXT("tank_s_long definition"), Tank)
+		|| !TestNotNull(TEXT("fin_basic definition"), Fin))
+	{
+		return false;
+	}
+
+	auto LocalDir = [](double Deg)
+	{
+		const double R = FMath::DegreesToRadians(Deg);
+		return FVector(FMath::Cos(R), FMath::Sin(R), 0.0);
+	};
+	auto MakeSingleTank = [&]()
+	{
+		Vab->NewEmptyCraft();
+		Vab->SetSymmetryMode(ECosmVabSymmetryMode::Radial);
+		Vab->SetSymmetry(1);
+		Vab->SetPendingPart(TEXT("tank_s_long"));
+		Vab->AttachPending(ECosmVabAttach::Root);
+	};
+	MakeSingleTank();
+	if (!TestEqual(TEXT("Root tank created"), Vab->Parts.Num(), 1))
+	{
+		return false;
+	}
+	USceneComponent* CraftRoot = Vab->Hangar->GetCraftRoot();
+	if (!TestNotNull(TEXT("Craft root"), CraftRoot))
+	{
+		return false;
+	}
+	const FTransform RootTransform = CraftRoot->GetComponentTransform();
+	const FVector TankCenter = Vab->GetPartCenterLocal(0);
+	const double TankRadius = Vab->GetPartRadiusCm(0);
+
+	// 1) Free-angle lateral attachment (not one of the four old cardinal slots).
+	Vab->SetPendingPart(TEXT("fin_basic"));
+	Vab->AttachToPart(0, ECosmVabAttach::Radial,
+		RootTransform.TransformPosition(TankCenter + LocalDir(37.0) * 10.0));
+	if (!TestEqual(TEXT("Free-angle attach adds one fin"), Vab->Parts.Num(), 2))
+	{
+		return false;
+	}
+	const FVector FinOffset = Vab->GetPartCenterLocal(1) - TankCenter;
+	const double FinRadius = Vab->GetPartRadiusCm(1);
+	TestTrue(TEXT("Fin attaches on the continuous 37 degree ring direction"),
+		FinOffset.GetSafeNormal().Equals(LocalDir(37.0), 0.001));
+	TestTrue(TEXT("Free-angle fin sits on the radial contact ring"),
+		FMath::IsNearlyEqual(FinOffset.Size(), TankRadius + FinRadius, 0.05));
+	TestTrue(TEXT("Placed free-angle direction is occupied"),
+		Vab->RadialSlotTaken(0, LocalDir(37.0)));
+	TestTrue(TEXT("Occupied direction accepts its own branch"),
+		!Vab->RadialSlotTaken(0, LocalDir(37.0), 1));
+	TestFalse(TEXT("Other continuous side directions remain free"),
+		Vab->RadialSlotTaken(0, LocalDir(121.0)));
+	const FVector Resolved = Vab->ResolveFreeRadialDirection(
+		0, LocalDir(37.0), Fin, INDEX_NONE, INDEX_NONE, false);
+	TestFalse(TEXT("A blocked angle resolves away from the existing fin"),
+		Resolved.Equals(LocalDir(37.0), 0.001));
+	TestTrue(TEXT("Resolved direction is collision free"),
+		Vab->RadialDirectionFreeForChild(0, Resolved, Fin, INDEX_NONE, INDEX_NONE, false));
+
+	// 2) Free-angle lateral snap while moving a part.
+	Vab->Parts[1].Transform.SetLocation(
+		TankCenter + LocalDir(205.0) * (TankRadius + FinRadius + 40.0));
+	Vab->SetSelectedIndex(1);
+	FVector Adjustment = FVector::ZeroVector;
+	int32 SnapParent = INDEX_NONE;
+	ECosmVabAttach SnapAttach = ECosmVabAttach::Root;
+	TestTrue(TEXT("Moving a fin near an arbitrary side angle snaps"),
+		Vab->FindGizmoSnap(Adjustment, SnapParent, SnapAttach, {1}, 80.0));
+	TestEqual(TEXT("Free-angle snap targets the tank"), SnapParent, 0);
+	TestEqual(TEXT("Free-angle snap uses a radial socket"), SnapAttach, ECosmVabAttach::Radial);
+	TestTrue(TEXT("Snap lands on the continuous 205 degree ring"),
+		(Vab->GetPartCenterLocal(1) + Adjustment - TankCenter).GetSafeNormal()
+			.Equals(LocalDir(205.0), 0.002));
+
+	// 3) Axis edit: configured copies wrap a free-angle placement around the stack axis.
+	MakeSingleTank();
+	Vab->SetSelectedIndex(0);
+	Vab->SetAxisEditEnabled(true);
+	TestTrue(TEXT("Axis edit toggles on"), Vab->IsAxisEditEnabled());
+	TestEqual(TEXT("Axis edit restores the remembered count"), Vab->GetAxisCount(), 4);
+	Vab->SetAxisCount(5);
+	TestEqual(TEXT("Axis count accepts 5"), Vab->GetAxisCount(), 5);
+	Vab->SetAxisCount(99);
+	TestEqual(TEXT("Axis count clamps to the editor maximum"),
+		Vab->GetAxisCount(), UCosmVabSubsystem::MaxAxisCount);
+	Vab->SetAxisCount(1);
+	TestEqual(TEXT("Axis count never drops below two while editing"), Vab->GetAxisCount(), 2);
+	Vab->SetAxisCount(5);
+	const TArray<FTransform> Copies = Vab->MakeSymmetryTransforms(
+		0, ECosmVabAttach::Radial, LocalDir(17.0), *Fin);
+	TestEqual(TEXT("Axis edit produces one part per configured axis"), Copies.Num(), 5);
+	for (int32 I = 1; I < Copies.Num(); ++I)
+	{
+		const FVector Offset = Copies[I].GetLocation() - TankCenter;
+		TestTrue(TEXT("Axis copies evenly wrap the free-angle ring"),
+			Offset.GetSafeNormal().Equals(LocalDir(17.0 + 72.0 * I), 0.002));
+	}
+	Vab->SetPendingPart(TEXT("fin_basic"));
+	Vab->AttachPending(ECosmVabAttach::Radial);
+	if (!TestEqual(TEXT("Axis edit places five symmetric parts on build"), Vab->Parts.Num(), 6))
+	{
+		return false;
+	}
+	const double FinRadiusAfter = Vab->GetPartRadiusCm(1);
+	for (int32 I = 1; I < 6; ++I)
+	{
+		const FVector Offset = Vab->GetPartCenterLocal(I) - TankCenter;
+		TestTrue(TEXT("Built axis copy sits on its equal-angle ring"),
+			Offset.GetSafeNormal().Equals(LocalDir(72.0 * (I - 1)), 0.002));
+		TestTrue(TEXT("Built axis copy keeps radial contact distance"),
+			FMath::IsNearlyEqual(Offset.Size(), TankRadius + FinRadiusAfter, 0.05));
+		TestEqual(TEXT("Built axis copy remembers its group size"), Vab->Parts[I].SymmetryCount, 5);
+		TestTrue(TEXT("Built axis copy is linked to the same group"),
+			Vab->Parts[I].SymmetryGroup != INDEX_NONE
+				&& Vab->Parts[I].SymmetryGroup == Vab->Parts[1].SymmetryGroup);
+		TestTrue(TEXT("Built axis copy is radial"), Vab->Parts[I].Parent == 0
+			&& Vab->Parts[I].ParentAttach == ECosmVabAttach::Radial);
+	}
+	FString Saved;
+	TestTrue(TEXT("Axis-edited craft serializes"), Vab->EncodeCraft(Saved));
+
+	// 4) Switching axis edit off returns to single placement and keeps the slider setting.
+	Vab->SetAxisEditEnabled(false);
+	TestFalse(TEXT("Axis edit toggles off"), Vab->IsAxisEditEnabled());
+	TestEqual(TEXT("Axis edit off is single placement"), Vab->GetSymmetry(), 1);
+	TestEqual(TEXT("Axis count setting is remembered while off"), Vab->GetAxisCountSetting(), 5);
+	Vab->SetSelectedIndex(0);
+	Vab->SetPendingPart(TEXT("fin_basic"));
+	const int32 BeforeSingle = Vab->Parts.Num();
+	Vab->AttachPending(ECosmVabAttach::Radial);
+	TestEqual(TEXT("Axis edit off places exactly one part"), Vab->Parts.Num(), BeforeSingle + 1);
+	Vab->SetAxisEditEnabled(true);
+	TestEqual(TEXT("Re-enabling axis edit restores the slider count"), Vab->GetAxisCount(), 5);
+
+	// 5) Save/load keeps axis edit state and count.
+	Vab->SetAxisCount(7);
+	TestTrue(TEXT("Axis-edited craft serializes again"), Vab->EncodeCraft(Saved));
+	Vab->SetAxisEditEnabled(false);
+	TestTrue(TEXT("Saved axis-edited craft loads"), Vab->DecodeCraft(Saved, FString(), false));
+	TestTrue(TEXT("Loaded craft restores axis edit"), Vab->IsAxisEditEnabled());
+	TestEqual(TEXT("Loaded craft restores its axis count"), Vab->GetAxisCount(), 7);
+	TestEqual(TEXT("Loaded craft restores the remembered axis count"), Vab->GetAxisCountSetting(), 7);
 	return true;
 }
 

@@ -1,5 +1,11 @@
 # 05 · Physics & Simulation — 测试用例
 
+PHYS-CHAOS-02 · `CosmFoundry.Flight.Landing.CoastForecast` 保留撞击伤害、撞击位置及预测与实际时差 0.7 秒的检查。结合 FourLegSupport、PadStability 和 TouchdownTakeoff 复查接管后的支撑连续性。
+
+PHYS-CHAOS-01 · `CosmFoundry.Flight.ChaosStageTransfer` 检查近地分级前后的刚体质量、质心和反冲。`CosmFoundry.Baseline.PartMassAndThrust` 检查不同燃料量的一阶矩，`CosmFoundry.Flight.Landing.HullContactMaterial` 核对凸包支撑方向和材质。 [接管回归](../../Verification/INTEGRATION_HANDOFF_2027-01-01.md)
+
+**2027-01-01**　收尾第 2 轮：编辑器 `CosmFoundry.Part.StageRebuild`（单环分离保留同级副箱、燃料/质量守恒、重心/惯量/关节随重定心更新）、`CosmFoundry.Contact.MovingSurface`（旋转面速度、静/滑摩擦、滚动/自旋、四点支撑漂移抑制）与 `CosmFoundry.Vessel.EngineBatch`（大船批处理发动机实例绑定），玩法 `CosmFoundry.Flight.EnginePlumes`（三台助推发动机尾焰跟随摆角、分级和收油门清零）。详见[收尾整合验证](../../Verification/WRAPUP_CONTACT_STAGING_PLUME_2027-01-01.md)。
+
 **2026-12-28**　`CosmFoundry.Part.Aero.FrameAndLimits` 验证局部速度、马赫数与载荷比例。`CosmFoundry.AeroLab.Loads` 对照 VAB 两轴裕度。`CosmFoundry.Flight.AeroIntegration` 校验自由自旋和等质量双舱接头力。逆行回归与完整命令见[气动一致性方案](../../Design/AERO_CONSISTENCY_PLAN.md)。
 
 **2026-12-26**　编辑器运行 `CosmFoundry.Part.Aero` 和 `CosmFoundry.Vessel`，游戏运行 `CosmFoundry.Flight.Thermal`、`CosmFoundry.Flight.LocalFracture` 和 `CosmFoundry.Flight.CommandOverheat`。对照反向、侧飞、正常防护、热态分离和高温故障。

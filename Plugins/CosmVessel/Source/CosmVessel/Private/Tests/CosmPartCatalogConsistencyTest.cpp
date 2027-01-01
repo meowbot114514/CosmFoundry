@@ -532,7 +532,7 @@ bool FCosmCatalogConsistencyTest::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("Catalog audit: non-axisymmetric round-flagged parts: %s"),
 		NonAxisymmetricRound.IsEmpty() ? TEXT("none") : *FString::Join(NonAxisymmetricRound, TEXT(", "))));
 	TestEqual(TEXT("Every catalog part falls into exactly one aero branch"), SumBranches, TotalParts);
-	TestTrue(TEXT("Catalog still covers 95 parts (update the audit when the roster changes)"), TotalParts == 95);
+	TestTrue(TEXT("Catalog still covers 96 parts (update the audit when the roster changes)"), TotalParts == 96);
 	TestEqual(TEXT("Only cfp-000048 (landing leg) is a non-axisymmetric round-flagged part"),
 		NonAxisymmetricRound.Num(), 1);
 	TestTrue(TEXT("The catalog audit found sharp cones, frusta, engines, parachutes, spheres, cubes, cylinders, wings, shields and the aircraft"),

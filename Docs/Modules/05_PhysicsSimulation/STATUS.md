@@ -1,5 +1,15 @@
 # 05 · Physics & Simulation — 当前进度
 
+共转参考系的支撑摩擦已补回原点速度，复合刚体在焊接与燃料更新后设置整体湿质心。 [接管回归](../../Verification/INTEGRATION_HANDOFF_2027-01-01.md)
+
+> [阶段核对 · 2027-01-01](../../PROGRESS.md)　轨道传播、局部来流、热传导与烧蚀已接入。F/A-18D 高迎角失速和力矩记录有专项回归。 [详细依据](../../Verification/FA18D_REAL_AERO_OPTIMIZATION_2026-12-31.md)
+>
+> **下一步**　近地接管、四腿支撑、甲板稳定和再起飞已过无渲染回归，待多帧率实机复验。
+>
+> **2027-01-01 收尾第 2 轮**　移入 contact-1226 的分级保留同级部件重建、共转面库仑摩擦（`CosmSurfaceContact`）与多发动机尾焰；新增 `Part.StageRebuild`、`Contact.MovingSurface`、`Vessel.EngineBatch`、`Flight.EnginePlumes` 用例，编辑器 331/331，详见 [收尾整合验证](../../Verification/WRAPUP_CONTACT_STAGING_PLUME_2027-01-01.md)。
+
+下方保留各轮开发记录，日期和估算仅适用于对应阶段。
+
 **2026-12-28**　[气动一致性修复](../../Design/AERO_CONSISTENCY_PLAN.md)统一局部来流和静稳定探针，分离积分限幅与非撞击结构载荷，调整逆行 SAS 制动与补偿。
 
 **2026-12-26**　[部件气动](../../Design/VESSEL_AERO.md)在常规飞行和近地刚体施加局部载荷。防热盾遮挡、传热、失效与质量守恒见[热模型](../../Design/VESSEL_HEAT.md)。
@@ -83,7 +93,7 @@
 4. **manual 积分确定性未声明**：不同帧率可能产生不同结果。
 5. **旧调试命令仍可 teleport**：自动转移主路径已清理，但全项目未完全禁止。
 6. **大 teleport 后的首次 rebase 仍可能有一帧不一致**：`SetNewWorldOrigin` 在焦点刚切换/传送的同一帧没有稳定移动新焦点；近地已用 10 km clearance 禁止 rebase，轨道 teleport 仍需继续收敛。
-7. **近地接触的混合模型**：Chaos 路径已用“单动态体 + 焊接代理盒复合体”碰撞 PQS 碰撞网格与发射台；切向摩擦仍是零物理摩擦 + 探针支撑点库仑补偿（≤0.8g），PQS 碰撞 twin 仍是与视觉网格同分辨率的完整网格（`CollisionGridRes=0`），尚未接入逐部件凸包、逐点/逐生物群系地面材质与恢复系数；解析路径继续保留为 `cosm.Chaos.SurfacePhysics=0` 回退，见 [近地 Chaos 刚体验证](../Verification/CHAOS_SURFACE_RIGID_BODY_2026-12-25.md) 与 [S28 设计](../../Design/S28_TERRAIN_CONTACT_MATERIALS.md) 的 P1/P2 路线。
+7. **近地接触的混合模型**：Chaos 路径已用“单动态体 + 焊接代理盒复合体”碰撞 PQS 碰撞网格与发射台；切向摩擦已改为实际朝向代理盒 sweep + 逐支撑点累计冲量库仑求解（`CosmSurfaceContact`，含支撑面约束与角向响应，见 [收尾整合验证](../../Verification/WRAPUP_CONTACT_STAGING_PLUME_2027-01-01.md)），此前的射线探针 + ≤0.8g 线性补偿已移除；PQS 碰撞 twin 仍是与视觉网格同分辨率的完整网格（`CollisionGridRes=0`），尚未接入逐部件凸包、逐点/逐生物群系地面材质与恢复系数；解析路径继续保留为 `cosm.Chaos.SurfacePhysics=0` 回退，见 [近地 Chaos 刚体验证](../Verification/CHAOS_SURFACE_RIGID_BODY_2026-12-25.md) 与 [S28 设计](../../Design/S28_TERRAIN_CONTACT_MATERIALS.md) 的 P1/P2 路线。
 
 ## 5. 下一里程碑
 

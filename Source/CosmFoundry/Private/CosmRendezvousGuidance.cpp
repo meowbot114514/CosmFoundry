@@ -91,9 +91,9 @@ bool UCosmFlightControlSubsystem::StartRendezvous(AVessel& Ship, AVessel* Target
 		return false;
 	}
 	const FVector Separation = TargetP - P;
-	if (bDock && (Separation.Size() > CloseRangeM || !Ship.HasRcs() || !ChoosePorts(Ship, *Target, Separation, Task)))
+	if (bDock && (!Ship.HasRcs() || !ChoosePorts(Ship, *Target, Separation, Task)))
 	{
-		Error = TEXT("Docking requires RCS, matching ports and a target within 2 km");
+		Error = TEXT("Docking requires RCS and compatible free ports");
 		return false;
 	}
 	const bool bFar = Separation.SizeSquared() > FMath::Square(CloseRangeM);
@@ -231,7 +231,15 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 	FVector ClosingCommandMps = FVector::ZeroVector;
 	const FVector TargetUp = TargetP.GetSafeNormal();
 	FVector Goal = Separation + TargetUp * FMath::Max(30.0, Ship.GetGroundContactClearanceM() + Target->GetGroundContactClearanceM() + 8.0);
-	if (Task.bDock)
+	// A far AUTO DOCK starts with the ordinary orbital burns. Keep main
+	// propulsion available for large residual errors outside the RCS corridor.
+	const bool bTerminalDock = Task.bDock && Separation.SizeSquared() <= FMath::Square(CloseRangeM);
+	if (!bTerminalDock && Task.Phase == ECosmRendezvousPhase::Closing)
+	{
+		Task.Phase = ECosmRendezvousPhase::Approach;
+		Task.FirstLatchRejectionSec.Reset();
+	}
+	if (bTerminalDock)
 	{
 		FCosmDockingPort A, B;
 		if (!CosmDocking::ReadPort(Ship.GetVesselDefinition(), Ship.GetCurrentStage(), Task.Port, A)
@@ -310,15 +318,15 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 	const double SpeedLimit = Task.Phase == ECosmRendezvousPhase::Closing ? 0.28 : 40.0;
 	const FVector Toward = Goal.GetSafeNormal();
 	const double RcsAuthority = Ship.GetRcsAuthority(Toward);
-	const double Authority = Task.bDock || RcsAuthority > 0.0 ? RcsAuthority : MainAccel;
+	const double Authority = bTerminalDock || RcsAuthority > 0.0 ? RcsAuthority : MainAccel;
 	const double DesiredSpeed = FMath::Min3(Goal.Size() * 0.3, SpeedLimit, FMath::Sqrt(Goal.Size() * FMath::Max(0.1, Authority) * 0.5));
 	const FVector Delta = (Task.Phase == ECosmRendezvousPhase::Closing
 		? ClosingCommandMps : Toward * DesiredSpeed) - RelativeVelocity;
 	const FVector Dir = Delta.GetSafeNormal();
 	const double Thrust = Ship.GetRcsAuthority(Dir);
-	if (Thrust > 0.0 || Task.bDock)
+	if (Thrust > 0.0 || bTerminalDock)
 	{
-		if (!Task.bDock) { Ship.SetAutomationCommand({}); }
+		if (!bTerminalDock) { Ship.SetAutomationCommand({}); }
 		Ship.CutThrottle();
 		if (Delta.IsNearlyZero(0.01)) { return; }
 		if (Thrust > 0.0 && Ship.RequestRcsPulse(
@@ -326,7 +334,7 @@ void UCosmFlightControlSubsystem::AdvanceRendezvous(AVessel& Ship, FCosmVesselFl
 		{
 			return;
 		}
-		if (Task.bDock)
+		if (bTerminalDock)
 		{
 			Fail(TEXT("Insufficient fueled RCS on the required axis"));
 			return;

@@ -1,0 +1,20 @@
+# AGARD Calibration Model B (60 deg delta wing-body) supersonic reference, digitized from
+# NACA TN 3300 (Bromm 1954): "Investigation of Lift, Drag, and Pitching Moment of a 60 deg
+# Delta-Wing-Body Combination (AGARD Calibration Model B) in the Langley 9-Inch Supersonic Tunnel".
+# Source PDF (public domain): https://digital.library.unt.edu/ark:/67531/metadc57292/m2/1/high_res_d/19930084038.pdf
+# Also NTRS 19930084038. Test gas air, Re_L ~ 3.0e6, clean model (no fixed transition).
+# Reference area = total wing area (4*sqrt(3)*D^2); coefficients in the report are for the
+# zero-base-drag condition ("CDb = 0", measured base pressure subtracted) and moments are about
+# 50% MAC. Figure numbers refer to TN 3300:
+#   CL_alpha_per_rad = Fig. 4 CL_alpha (reading of clean-model circle; per deg x 57.29578)
+#   CD0_forebody     = Fig. 9 zero-lift drag, clean model (CDb = 0)
+#   K_lift_drag      = Fig. 8 drag rise due to lift, clean model: slope of CD vs CL^2 (Delta CD / CL^2)
+#   LD_max           = Fig. 7 maximum lift-drag ratio, clean model
+#   xcp_over_D       = Fig. 5 centre of pressure from nose, in body diameters (D = body diameter;
+#                      moment reference at 5.56D from nose = 50% MAC)
+# Reading accuracy (300 dpi scan): CL_alpha +/-0.03 per rad, CD0 +/-0.002, K +/-0.02,
+# LD_max +/-0.10, xcp +/-0.10 D. These are figure reads, not tabulated report values.
+mach,CL_alpha_per_rad,CL_alpha_per_deg,CD0_forebody,K_lift_drag,LD_max,xcp_over_D,figures,note
+1.62,2.64,0.0460,0.0255,0.35,4.85,5.70,"Fig.4,5,7,8,9","clean model, Re_L~3.0e6, zero base drag"
+1.94,2.35,0.0410,0.0238,0.46,4.75,5.65,"Fig.4,5,7,8,9","clean model, Re_L~3.0e6, zero base drag"
+2.41,1.95,0.0340,0.0235,0.62,4.20,5.45,"Fig.4,5,7,8,9","clean model, Re_L~3.0e6, zero base drag"

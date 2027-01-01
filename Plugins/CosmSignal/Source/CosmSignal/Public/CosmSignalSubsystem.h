@@ -31,14 +31,48 @@ public:
 	/** Register a fixed ground station / DSN terminal. */
 	void RegisterGroundStation(
 		FName Id, const FVector& UniversePosM,
-		const TArray<FCosmAntennaSpec>& Antennas);
+		const TArray<FCosmAntennaSpec>& Antennas,
+		double PowerDemandUnits = 1.0, int32 PowerPriority = 0);
 	/** Station fixed to a body: position is recomputed every graph refresh. */
 	void RegisterGroundStationOnBody(
 		FName Id, FCosmBodyHandle Body, const FVector& BodyLocalOffsetM,
-		const TArray<FCosmAntennaSpec>& Antennas);
+		const TArray<FCosmAntennaSpec>& Antennas,
+		double PowerDemandUnits = 1.0, int32 PowerPriority = 0);
 	void ClearGroundStations();
 	void SetAutoGroundStations(bool bEnable) { bAutoGroundStations = bEnable; }
 	bool IsAutoGroundStations() const { return bAutoGroundStations; }
+	/** Colony-grid power demand and shedding priority of a ground station. */
+	void SetGroundStationPowerBudget(FName Id, double DemandUnits, int32 Priority);
+	/** Rain rate (mm/h) at a body; <= 0 clears it. Rebuilds routes on change. */
+	void SetBodyRainRate(FName BodyName, double RainRateMmPerHour);
+	double GetBodyRainRate(FName BodyName) const { return BodyRainRates.FindRef(BodyName); }
+	/** Automatic deterministic rain for bodies without a manual rate. */
+	void SetAutoWeather(bool bEnable);
+	bool IsAutoWeather() const { return bAutoWeather; }
+	/** Optional high-fidelity link/protocol model; defaults are all off. */
+	void SetModelOptions(const FCosmSignalModelOptions& Options);
+	const FCosmSignalModelOptions& GetModelOptions() const { return ModelOptions; }
+	/**
+	 * Publish the active concurrent data flows (SIG-T18) and allocate their
+	 * shared bandwidth from the current routes. HUD/console read the cached
+	 * flow/allocation pair; pass an empty array to clear the report.
+	 */
+	void ReportTrafficFlows(const TArray<FCosmSignalFlow>& Flows);
+	void ClearTrafficFlows();
+	const TArray<FCosmSignalFlow>& GetTrafficFlows() const { return TrafficFlows; }
+	const TArray<FCosmSignalAllocation>& GetTrafficAllocations() const { return TrafficAllocations; }
+
+	/**
+	 * Snapshot the registered ground stations (including relay-capable ones)
+	 * and the auto-DSN mode for saving. Body-anchored stations store the body
+	 * name plus a local offset instead of a runtime handle.
+	 */
+	FCosmSignalNetworkState CaptureNetworkState() const;
+	/**
+	 * Replace the ground stations from a saved snapshot. Invalid or duplicate
+	 * records are skipped with a warning; an invalid state is ignored.
+	 */
+	void RestoreNetworkState(const FCosmSignalNetworkState& State);
 
 	/** Select explicit stations and hardware-dependent links for the progression scenario. */
 	void SetCareerMode(bool bEnable);
@@ -73,8 +107,22 @@ public:
 	const TArray<FCosmSignalStatus>& GetStatuses() const { return Statuses; }
 	FCosmSignalStatus GetVesselStatus(FName VesselId) const;
 	const TArray<FCosmSignalTerminal>& GetTerminals() const { return Terminals; }
+	const TArray<FCosmSignalTerminal>& GetGroundStations() const { return GroundStations; }
 	/** Ground stations plus the capped set used for route solving. */
 	const TArray<FCosmSignalTerminal>& GetRoutedTerminals() const { return RoutedTerminals; }
+	/**
+	 * Resolve the body-local anchor of a ground station. Returns false for a
+	 * fixed station or an unknown id. OutLocalOffsetM is relative to the body
+	 * centre in inertial (universe) axes, metres.
+	 */
+	bool GetGroundStationBodyAnchor(
+		FName Id, FName& OutBodyName, FVector& OutLocalOffsetM) const;
+	/**
+	 * Update a single ground station's power state. Unpowered stations stay on
+	 * the map as endpoints but cannot carry or relay traffic. Rebuilds routes
+	 * only when the state actually changes.
+	 */
+	void SetGroundStationPower(FName Id, bool bPowered);
 	const TArray<FCosmSignalBody>& GetBodies() const { return LastBodies; }
 	FString GetStatusText() const;
 
@@ -104,6 +152,11 @@ private:
 	bool bAutoGroundStations = true;
 	bool bAutoStationsInitialized = false;
 	bool bCareerMode = false;
+	bool bAutoWeather = false;
+	TMap<FName, double> BodyRainRates;
+	FCosmSignalModelOptions ModelOptions;
+	TArray<FCosmSignalFlow> TrafficFlows;
+	TArray<FCosmSignalAllocation> TrafficAllocations;
 
 	const FCosmSignalStatus* FindVesselStatus(FName VesselId) const;
 	void AddAutoGroundStations();

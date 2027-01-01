@@ -431,4 +431,291 @@ bool FCosmSignalAntennaCatalogTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSignalPointingSolarTest,
+	"CosmFoundry.Signal.PointingAndSolar",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSignalPointingSolarTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto Directional = [](double GainDbi, double BeamwidthDeg, bool bBodyFixed)
+	{
+		FCosmAntennaSpec Spec = XBand(50.0, GainDbi, GainDbi, 10.0e6, false, 5.0e9);
+		Spec.BeamwidthDeg = BeamwidthDeg;
+		Spec.BoresightLocal = FVector(-1.0, 0.0, 0.0);
+		Spec.bBodyFixed = bBodyFixed;
+		return Spec;
+	};
+	const TArray<FCosmAntennaSpec> ProbeAntennas = { Directional(32.0, 10.0, true) };
+	const TArray<FCosmAntennaSpec> GroundAntennas = { Directional(32.0, 10.0, false) };
+	const TArray<FCosmSignalBody> NoBodies;
+	FCosmSignalTerminal Probe = MakeSignalTerminal(
+		TEXT("PROBE"), FVector(1.0e6, 0.0, 0.0), ProbeAntennas);
+	FCosmSignalTerminal Ground = MakeSignalTerminal(
+		TEXT("GROUND"), FVector::ZeroVector, GroundAntennas, true);
+
+	const FCosmSignalLink Aligned = CosmSignal::EvaluateLink(Probe, Ground, NoBodies);
+	TestTrue(TEXT("The aligned directional dish closes its link"), Aligned.bValid);
+	TestEqual(TEXT("An aligned chassis antenna has no pointing loss"), Aligned.PointingLossDb, 0.0);
+
+	Probe.Attitude = FQuat(FVector::UpVector, FMath::DegreesToRadians(15.0));
+	const FCosmSignalLink Rotated = CosmSignal::EvaluateLink(Probe, Ground, NoBodies);
+	const double ExpectedRotatedLoss = 12.0 * FMath::Square(15.0 / 10.0);
+	TestTrue(TEXT("A 15 deg chassis error on a 10 deg beam costs about 27 dB"),
+		FMath::IsNearlyEqual(Rotated.PointingLossDb, ExpectedRotatedLoss, 1.0e-3));
+	TestTrue(TEXT("Pointing loss reduces margin one-for-one"),
+		FMath::IsNearlyEqual(Aligned.MarginDb - Rotated.MarginDb, ExpectedRotatedLoss, 0.05));
+	TestTrue(TEXT("A 27 dB loss still closes when the raw margin is large"), Rotated.bValid);
+
+	Probe.Attitude = FQuat(FVector::UpVector, FMath::DegreesToRadians(30.0));
+	const FCosmSignalLink Mispointed = CosmSignal::EvaluateLink(Probe, Ground, NoBodies);
+	TestTrue(TEXT("Pointing loss is clamped to 60 dB far outside the main lobe"),
+		FMath::IsNearlyEqual(Mispointed.PointingLossDb, 60.0, 1.0e-3));
+	TestFalse(TEXT("A far mispointed link drops below the threshold"), Mispointed.bValid);
+
+	Probe.Attitude = FQuat::Identity;
+	Probe.AttitudeErrorDeg = 4.0;
+	const FCosmSignalLink Uncertain = CosmSignal::EvaluateLink(Probe, Ground, NoBodies);
+	const double ExpectedErrorLoss = 12.0 * FMath::Square(4.0 / 10.0);
+	TestTrue(TEXT("Attitude error adds to the pointing offset"),
+		FMath::IsNearlyEqual(Uncertain.PointingLossDb, ExpectedErrorLoss, 1.0e-3));
+	Probe.AttitudeErrorDeg = 0.0;
+
+	// Isotropic (BeamwidthDeg=0) antennas keep the legacy fixed-gain model.
+	FCosmSignalTerminal IsotropicProbe = Probe;
+	IsotropicProbe.Antennas[0].BeamwidthDeg = 0.0;
+	IsotropicProbe.Attitude = FQuat(FVector::UpVector, FMath::DegreesToRadians(75.0));
+	const FCosmSignalLink Isotropic =
+		CosmSignal::EvaluateLink(IsotropicProbe, Ground, NoBodies);
+	TestEqual(TEXT("An isotropic antenna ignores chassis attitude"),
+		Isotropic.PointingLossDb, 0.0);
+	TestEqual(TEXT("An isotropic link keeps the aligned margin"),
+		Isotropic.MarginDb, Aligned.MarginDb, 1.0e-6);
+
+	// Solar noise: the receiver main beam points at the transmitter; a star
+	// behind the transmitter on the same line of sight raises the noise floor.
+	FCosmSignalBody Star;
+	Star.Name = TEXT("Star");
+	Star.bOpaque = false;
+	Star.bStar = true;
+	Star.PositionM = FVector(1.0e12, 0.0, 0.0);
+	const FCosmSignalLink SunInBeam =
+		CosmSignal::EvaluateLink(Probe, Ground, { Star });
+	const double ExpectedSunNoise = 10.0 * FMath::LogX(10.0, 1.0 + 50000.0 / 290.0);
+	TestTrue(TEXT("A star in the receiver main lobe adds solar noise"),
+		FMath::IsNearlyEqual(SunInBeam.SolarNoiseDb, ExpectedSunNoise, 1.0e-3));
+	TestTrue(TEXT("Solar noise reduces the link margin"),
+		Aligned.MarginDb - SunInBeam.MarginDb > 20.0);
+	Star.PositionM = FVector(0.0, 1.0e12, 0.0);
+	const FCosmSignalLink SunOffBeam =
+		CosmSignal::EvaluateLink(Probe, Ground, { Star });
+	TestEqual(TEXT("A star 90 deg off a 10 deg beam adds no noise"),
+		SunOffBeam.SolarNoiseDb, 0.0);
+	FCosmSignalTerminal IsotropicGround = Ground;
+	IsotropicGround.Antennas[0].BeamwidthDeg = 0.0;
+	const FCosmSignalLink IsotropicSun =
+		CosmSignal::EvaluateLink(Probe, IsotropicGround, { Star });
+	TestEqual(TEXT("Isotropic antennas have no modelled solar noise"),
+		IsotropicSun.SolarNoiseDb, 0.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSignalRainAttenuationTest,
+	"CosmFoundry.Signal.RainAttenuation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSignalRainAttenuationTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const double RadiusM = 6.371e6;
+	FCosmSignalBody Wet;
+	Wet.Name = TEXT("WetWorld");
+	Wet.RadiusM = RadiusM;
+	Wet.AtmosphereTopM = 100.0e3;
+	Wet.RainRateMmPerHour = 25.0;
+	const double AltitudeM = 1.0e6;
+	const FVector GroundPos(RadiusM, 0.0, 0.0);
+	const FVector OrbitPos(RadiusM + AltitudeM, 0.0, 0.0);
+	auto AntennaAt = [](double FrequencyHz, FName Band)
+	{
+		return CosmSignal::MakeAntenna(
+			Band, FrequencyHz, 1000.0, 60.0, 60.0, 5.0e6, 0.0, true, 5.0e9);
+	};
+	auto MakePair = [&](const FCosmAntennaSpec& Spec, FCosmSignalTerminal& OutGround, FCosmSignalTerminal& OutProbe)
+	{
+		const TArray<FCosmAntennaSpec> Antennas = { Spec };
+		OutGround = MakeSignalTerminal(TEXT("GROUND"), GroundPos, Antennas, true, true);
+		OutProbe = MakeSignalTerminal(TEXT("PROBE"), OrbitPos, Antennas, false, false);
+	};
+
+	FCosmSignalTerminal GroundX, ProbeX;
+	MakePair(AntennaAt(8.4e9, TEXT("X")), GroundX, ProbeX);
+	const FCosmSignalBody Dry = [&]() { FCosmSignalBody B = Wet; B.RainRateMmPerHour = 0.0; return B; }();
+	const FCosmSignalLink DryLink = CosmSignal::EvaluateLink(GroundX, ProbeX, { Dry });
+	const FCosmSignalLink WetLink = CosmSignal::EvaluateLink(GroundX, ProbeX, { Wet });
+	TestEqual(TEXT("A dry body adds no rain loss"), DryLink.RainLossDb, 0.0);
+	TestTrue(TEXT("A 25 mm/h X-band rain layer crossing costs measurable dB"),
+		WetLink.RainLossDb > 0.5 && WetLink.RainLossDb < 10.0);
+	TestTrue(TEXT("Rain loss reduces margin one-for-one"),
+		FMath::IsNearlyEqual(DryLink.MarginDb - WetLink.MarginDb, WetLink.RainLossDb, 1.0e-3));
+	TestTrue(TEXT("Rain loss is included in PathLossDb"),
+		FMath::IsNearlyEqual(WetLink.PathLossDb - DryLink.PathLossDb, WetLink.RainLossDb, 1.0e-3));
+	TestTrue(TEXT("The link remains diagnostic and reports its new margin"),
+		WetLink.SnrDb < DryLink.SnrDb);
+
+	FCosmSignalBody Heavy = Wet;
+	Heavy.RainRateMmPerHour = 50.0;
+	const FCosmSignalLink HeavyLink = CosmSignal::EvaluateLink(GroundX, ProbeX, { Heavy });
+	TestTrue(TEXT("Heavier rain attenuates more"), HeavyLink.RainLossDb > WetLink.RainLossDb);
+
+	// Frequency scaling: S < X < optical for the same rain layer geometry.
+	FCosmSignalTerminal GroundS, ProbeS, GroundOpt, ProbeOpt;
+	MakePair(AntennaAt(2.2e9, TEXT("S")), GroundS, ProbeS);
+	MakePair(AntennaAt(1.934e14, TEXT("OPT")), GroundOpt, ProbeOpt);
+	const FCosmSignalLink SLink = CosmSignal::EvaluateLink(GroundS, ProbeS, { Wet });
+	const FCosmSignalLink OptLink = CosmSignal::EvaluateLink(GroundOpt, ProbeOpt, { Wet });
+	TestTrue(TEXT("Rain attenuation increases from S to X to optical"),
+		SLink.RainLossDb < WetLink.RainLossDb && WetLink.RainLossDb < OptLink.RainLossDb);
+	TestTrue(TEXT("Optical rain crossing is severe"), OptLink.RainLossDb > 20.0);
+
+	// A ray that stays in space never enters the lower rain layer.
+	const TArray<FCosmAntennaSpec> HighAntennas = { AntennaAt(8.4e9, TEXT("X")) };
+	const FCosmSignalTerminal HighA = MakeSignalTerminal(
+		TEXT("HIGH_A"), FVector(RadiusM + 5.0e6, 0.0, 0.0), HighAntennas);
+	const FCosmSignalTerminal HighB = MakeSignalTerminal(
+		TEXT("HIGH_B"), FVector(RadiusM + 5.0e6, 1.0e6, 0.0), HighAntennas);
+	const FCosmSignalLink HighLink = CosmSignal::EvaluateLink(HighA, HighB, { Wet });
+	TestEqual(TEXT("A link that stays above the rain layer is not attenuated"),
+		HighLink.RainLossDb, 0.0);
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSignalAutoWeatherTest,
+	"CosmFoundry.Signal.AutoWeather",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSignalAutoWeatherTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const double First = CosmSignal::WeatherRainRateMmPerHour(TEXT("Foundry-1"), 12345.0);
+	const double Again = CosmSignal::WeatherRainRateMmPerHour(TEXT("Foundry-1"), 12345.0);
+	TestEqual(TEXT("Weather is deterministic for the same body and time"), Again, First);
+	TestTrue(TEXT("Rain rate stays inside the game range"),
+		First >= 0.0 && First <= 80.0);
+	bool bSawDry = false;
+	bool bSawWet = false;
+	bool bDiffersFromOtherBody = false;
+	double PreviousOther = CosmSignal::WeatherRainRateMmPerHour(TEXT("Dustmoon"), 0.0);
+	for (int32 Step = 0; Step < 48; ++Step)
+	{
+		const double TimeSec = Step * 1800.0;
+		const double Rain = CosmSignal::WeatherRainRateMmPerHour(TEXT("Foundry-1"), TimeSec);
+		const double Other = CosmSignal::WeatherRainRateMmPerHour(TEXT("Dustmoon"), TimeSec);
+		TestTrue(TEXT("Every sampled rain rate is finite and bounded"),
+			FMath::IsFinite(Rain) && Rain >= 0.0 && Rain <= 80.0);
+		bSawDry |= Rain <= 0.0;
+		bSawWet |= Rain > 0.0;
+		bDiffersFromOtherBody |= !FMath::IsNearlyEqual(Rain, Other, 1.0e-6)
+			&& !FMath::IsNearlyEqual(Other, PreviousOther, 1.0e-6);
+		PreviousOther = Other;
+	}
+	TestTrue(TEXT("A 24 h sample contains dry periods"), bSawDry);
+	TestTrue(TEXT("A 24 h sample contains wet periods"), bSawWet);
+	TestTrue(TEXT("Different bodies have independent weather phases"), bDiffersFromOtherBody);
+	TestTrue(TEXT("Negative universe times are handled"),
+		FMath::IsFinite(CosmSignal::WeatherRainRateMmPerHour(TEXT("Foundry-1"), -3600.0)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FCosmSignalHalfDuplexModelTest,
+	"CosmFoundry.Signal.HalfDuplexModel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCosmSignalHalfDuplexModelTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	auto MakeRoute = [](int32 Hops, double MarginDb)
+	{
+		FCosmSignalRoute Route;
+		Route.bConnected = true;
+		Route.MinMarginDb = MarginDb;
+		Route.Path = { TEXT("A"), TEXT("R"), TEXT("G") };
+		if (Hops == 1)
+		{
+			Route.Path = { TEXT("A"), TEXT("G") };
+		}
+		for (int32 Index = 0; Index < Hops; ++Index)
+		{
+			FCosmSignalLink& Link = Route.Links.AddDefaulted_GetRef();
+			Link.bValid = true;
+			Link.DataRateBps = 1000.0;
+		}
+		Route.DataRateBps = 1000.0;
+		return Route;
+	};
+
+	FCosmSignalModelOptions Defaults;
+	const FCosmSignalRoute Relay = MakeRoute(2, 20.0);
+	TestEqual(TEXT("Default model leaves the route factor at one"),
+		CosmSignal::ModeledRateFactor(Relay, Defaults), 1.0);
+	FCosmSignalRoute Untouched = Relay;
+	CosmSignal::ApplyModelToRoute(Untouched, Defaults);
+	TestEqual(TEXT("Default model leaves link and route rates untouched"),
+		Untouched.Links[0].DataRateBps, 1000.0);
+	TestEqual(TEXT("Default model leaves the route bottleneck untouched"),
+		Untouched.DataRateBps, 1000.0);
+
+	FCosmSignalModelOptions Protocol;
+	Protocol.ProtocolOverhead = 0.1;
+	FCosmSignalRoute ProtocolRoute = Relay;
+	CosmSignal::ApplyModelToRoute(ProtocolRoute, Protocol);
+	TestTrue(TEXT("Protocol overhead removes its fraction from every hop"),
+		FMath::IsNearlyEqual(ProtocolRoute.Links[0].DataRateBps, 900.0, 1.0e-6)
+		&& FMath::IsNearlyEqual(ProtocolRoute.Links[1].DataRateBps, 900.0, 1.0e-6)
+		&& FMath::IsNearlyEqual(ProtocolRoute.DataRateBps, 900.0, 1.0e-6));
+	Protocol.ProtocolOverhead = 5.0;
+	FCosmSignalRoute Clamped = Relay;
+	CosmSignal::ApplyModelToRoute(Clamped, Protocol);
+	TestTrue(TEXT("Protocol overhead clamps to 90 percent"),
+		FMath::IsNearlyEqual(Clamped.DataRateBps, 100.0, 1.0e-6));
+
+	FCosmSignalModelOptions HalfDuplex;
+	HalfDuplex.bHalfDuplexRelays = true;
+	FCosmSignalRoute HalfRelay = Relay;
+	CosmSignal::ApplyModelToRoute(HalfRelay, HalfDuplex);
+	TestTrue(TEXT("A route with an intermediate relay runs at half rate"),
+		FMath::IsNearlyEqual(HalfRelay.DataRateBps, 500.0, 1.0e-6));
+	const FCosmSignalRoute Direct = MakeRoute(1, 20.0);
+	TestEqual(TEXT("A direct route is unaffected by half-duplex relays"),
+		CosmSignal::ModeledRateFactor(Direct, HalfDuplex), 1.0);
+
+	FCosmSignalModelOptions Retransmit;
+	Retransmit.bRetransmission = true;
+	const double HighMarginFactor = CosmSignal::ModeledRateFactor(Relay, Retransmit);
+	const double ExpectedHighMargin = 1.0 - 0.5 * FMath::Exp(-20.0 / 6.0);
+	TestTrue(TEXT("Retransmission factor follows the margin formula"),
+		FMath::IsNearlyEqual(HighMarginFactor, ExpectedHighMargin, 1.0e-9));
+	TestEqual(TEXT("At the 0 dB threshold retransmission costs half the rate"),
+		CosmSignal::ModeledRateFactor(MakeRoute(2, 0.0), Retransmit), 0.5);
+
+	FCosmSignalModelOptions Combined;
+	Combined.bHalfDuplexRelays = true;
+	Combined.bRetransmission = true;
+	Combined.ProtocolOverhead = 0.2;
+	FCosmSignalRoute CombinedRoute = Relay;
+	CosmSignal::ApplyModelToRoute(CombinedRoute, Combined);
+	const double ExpectedCombined = 0.8 * 0.5 * ExpectedHighMargin;
+	TestTrue(TEXT("Model factors multiply across overhead, half-duplex and retries"),
+		FMath::IsNearlyEqual(CombinedRoute.Links[0].DataRateBps, 1000.0 * ExpectedCombined, 1.0e-6)
+		&& FMath::IsNearlyEqual(CombinedRoute.Links[1].DataRateBps, 1000.0 * ExpectedCombined, 1.0e-6)
+		&& FMath::IsNearlyEqual(CombinedRoute.DataRateBps, 1000.0 * ExpectedCombined, 1.0e-6));
+	return true;
+}
+
 #endif

@@ -22,6 +22,7 @@
 #include "HAL/IConsoleManager.h"
 #include "CosmVesselPartCatalog.h"
 #include "CosmVesselAssembler.h"
+#include "CosmChaosVesselBody.h"
 #include "CosmRecovery.h"
 #include "CosmFlightControlSubsystem.h"
 #include "CosmFlightSurface.h"
@@ -1202,6 +1203,69 @@ static bool InstallFourLegPod(FAutomationTestBase& Test, AVessel& Ship)
 	return Ship.GetLegTipsLocalM().Num() == 4;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmChaosStageTransfer, "CosmFoundry.Flight.ChaosStageTransfer", GameplayFlags)
+bool FCosmChaosStageTransfer::RunTest(const FString& Parameters)
+{
+	auto Data = MakeShared<FLandingScenarioState>();
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("fall inside the surface physics bubble"), [this, Data](ACosmPlayerController& PC)
+	{
+		auto& Ship = *CastChecked<AVessel>(PC.GetPawn());
+		Ship.ApplyCraftDefinition(CosmVesselAssembler::CreateDemoRocket(&Ship));
+		SetUpDescent(*this, PC, HomeBodyName, 40.0, 0.0, FVector::ZeroVector, *Data);
+		return true;
+	});
+	auto CheckCompound = [this](AVessel& Ship)
+	{
+		for (TActorIterator<ACosmChaosVesselBody> It(Ship.GetWorld()); It; ++It)
+		{
+			if (It->GetOwner() != &Ship) { continue; }
+			const auto& Body = **It;
+			const auto* Core = CastChecked<UPrimitiveComponent>(Body.GetRootComponent());
+			const double WetMassKg = Ship.GetWetMassKg();
+			AddInfo(FString::Printf(TEXT("Stage %d, Chaos shapes %d, simulated %.3f kg, wet %.3f kg"),
+				Ship.GetCurrentStage(), Body.GetShapeCount(), Core->GetMass(), WetMassKg));
+			TestTrue(TEXT("Simulated mass follows wet mass"), FMath::IsNearlyEqual(double(Core->GetMass()), WetMassKg, 0.01 * WetMassKg));
+			TSet<int32> AttachedParts;
+			for (const auto& Shape : Body.GetShapeInfos()) { AttachedParts.Add(Shape.PartIndex); }
+			TestEqual(TEXT("Only attached parts contribute colliders"), AttachedParts.Num(), Ship.GetStats().PartCount);
+			const FVector ActualCm = Body.GetActorTransform().InverseTransformPosition(Body.GetCenterOfMassWorldCm());
+			AddInfo(FString::Printf(TEXT("Simulated COM cm %s, expected %s"), *ActualCm.ToString(),
+				*(Ship.CenterOfMassLocalM * 100.0).ToString()));
+			TestTrue(TEXT("Simulated COM matches the current wet centre"),
+				ActualCm.Equals(Ship.CenterOfMassLocalM * 100.0, 0.5));
+			return;
+		}
+		AddError(TEXT("No active compound found"));
+	};
+	Scenario->AddStep(TEXT("stage while the old compound is authoritative"), [this, CheckCompound, Data](ACosmPlayerController& PC)
+	{
+		auto& Ship = *CastChecked<AVessel>(PC.GetPawn());
+		if (!Ship.IsChaosSurfaceActive()) { return false; }
+		CheckCompound(Ship);
+		Ship.StageVessel();
+		TestFalse(TEXT("Old collision compound drained immediately"), Ship.IsChaosSurfaceActive());
+		TestEqual(TEXT("Advanced to upper stage"), Ship.GetCurrentStage(), 1);
+		Data->SiteEpochSec = Ship.GetStateUniverseTimeSec();
+		Data->ImpactVelocityMps = Ship.GetManualLinearVelocityMps();
+		return true;
+	});
+	Scenario->AddStep(TEXT("confirm rebuilt mass and recoil"), [this, CheckCompound, Data](ACosmPlayerController& PC)
+	{
+		auto& Ship = *CastChecked<AVessel>(PC.GetPawn());
+		if (!Ship.IsChaosSurfaceActive()) { return false; }
+		CheckCompound(Ship);
+		const double Elapsed = Ship.GetStateUniverseTimeSec() - Data->SiteEpochSec;
+		const double Gravity = Data->Body.GM / Ship.GetManualRelPosM().SizeSquared();
+		const FVector Expected = Data->ImpactVelocityMps.GetValue() - FVector::UpVector * (Gravity * Elapsed);
+		TestTrue(TEXT("Re-entry does not overwrite recoil with the old hull velocity"),
+			(Ship.GetManualLinearVelocityMps() - Expected).Size() < 0.5);
+		return true;
+	});
+	AddCommand(Scenario);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmSlopeSupport, "CosmFoundry.Flight.Landing.SlopeSupport", GameplayFlags)
 bool FCosmSlopeSupport::RunTest(const FString& Parameters)
 {
@@ -1351,11 +1415,29 @@ bool FCosmVesselHullContactMaterial::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Landing leg exposes its foot tip"), Ship.GetLegTipsLocalM().Num() == 1);
 		TestTrue(TEXT("Hull support points come from the pod collision proxy"),
 			Ship.GetHullContactPointsLocalM().Num() == 4);
+		// The stock pod uses convex pieces. Check the support function for
+		// each downward probe instead of assuming a 1.7 m cube.
+		const auto& PodPhysics = Craft->Parts[0].Part->Physics;
+		TestTrue(TEXT("Mk1 has authored hull geometry"), PodPhysics.IsHullShaped());
+		TArray<FVector> Vertices;
+		PodPhysics.HullPointsLocalM(Vertices);
 		for (const FVector& Point : Ship.GetHullContactPointsLocalM())
 		{
-			TestTrue(TEXT("Support corner sits on the pod proxy bottom"),
-				FMath::IsNearlyEqual(Point.Z, -0.85, 1.e-6)
-				&& FMath::Abs(Point.X) <= 0.85 + 1.e-6 && FMath::Abs(Point.Y) <= 0.85 + 1.e-6);
+			TestTrue(TEXT("Support lies on the pod hull"),
+				Vertices.ContainsByPredicate([&](const FVector& V) { return V.Equals(Point, 1.e-6); }));
+		}
+		for (double X : {-0.22, 0.22})
+		{
+			for (double Y : {-0.22, 0.22})
+			{
+				const FVector Direction = FVector(X, Y, -1.0).GetSafeNormal();
+				const double Reach = PodPhysics.HullSupportM(Direction);
+				TestTrue(TEXT("A support point reaches each lower hull extreme"),
+					Ship.GetHullContactPointsLocalM().ContainsByPredicate([&](const FVector& P)
+					{
+						return FMath::IsNearlyEqual(P | Direction, Reach, 1.e-6);
+					}));
+			}
 		}
 
 		FCosmContactMaterial Terrain;
@@ -1445,6 +1527,8 @@ bool FCosmPadStability::RunTest(const FString& Parameters)
 		if (Samples->Frames++ == 0)
 		{
 			Samples->FirstCm = Offset;
+			AddInfo(FString::Printf(TEXT("Deck offset cm %s, supports %d, Chaos %d"),
+				*Offset.ToString(), Ship.GetLastContactPointCount(), Ship.IsChaosSurfaceActive()));
 			// The hull pose was solved against the pad one physics frame before
 			// the deck transform is refreshed for this frame. At spin speed that
 			// is a bounded ~2.5 m tangential reading offset; anything beyond it

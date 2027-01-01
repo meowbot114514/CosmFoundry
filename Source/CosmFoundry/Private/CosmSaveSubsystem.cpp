@@ -21,6 +21,7 @@
 #include "CosmOrbitSubsystem.h"
 #include "CosmSaveGame.h"
 #include "CosmSessionSubsystem.h"
+#include "CosmSignalSubsystem.h"
 #include "CosmPlayerController.h"
 #include "CosmSurfaceFlyer.h"
 #include "CosmLocalMapActor.h"
@@ -511,6 +512,10 @@ bool UCosmSaveSubsystem::BuildSave(
 	Save->Header.ScaleProfile = CosmWorldScale::GetActiveProfile().Id;
 	Save->Objectives = World->GetSubsystem<UCosmMonitorSubsystem>()->Runtime.Snapshot(Save->Header.UniverseTimeSec);
 	Save->Career = GameInstance->GetSubsystem<UCosmCareerSubsystem>()->GetState();
+	if (const UCosmSignalSubsystem* Signal = World->GetSubsystem<UCosmSignalSubsystem>())
+	{
+		Save->SignalNetwork = Signal->CaptureNetworkState();
+	}
 	if (const auto* Lines = World->GetSubsystem<UCosmInterbodySubsystem>())
 	{
 		Save->Transport = Lines->GetState();
@@ -1291,6 +1296,20 @@ bool UCosmSaveSubsystem::ApplySave(
 	// Route validation requires the restored districts and reserved berths.
 	if (!World->GetSubsystem<UCosmInterbodySubsystem>()->Restore(Save.Transport, OutError)) { return false; }
 	GetGameInstance()->GetSubsystem<UCosmCareerSubsystem>()->Restore(Save.Career);
+	// Career restore rebuilds Home_Base; the saved network snapshot is
+	// authoritative when present and replaces it (including sandbox radar
+	// stations that are not re-registered by any other restore path).
+	if (UCosmSignalSubsystem* Signal = World->GetSubsystem<UCosmSignalSubsystem>())
+	{
+		if (Save.SignalNetwork.bValid)
+		{
+			Signal->RestoreNetworkState(Save.SignalNetwork);
+		}
+		else
+		{
+			Signal->Recalculate();
+		}
+	}
 	if (auto* Pilot = Cast<ACosmPlayerController>(PlayerController))
 	{
 		Pilot->RestoreBaseView(RestoredVessels.FindRef(Save.BaseVesselId), Save.BaseStage);

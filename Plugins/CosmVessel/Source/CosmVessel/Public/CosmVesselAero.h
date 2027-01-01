@@ -119,6 +119,83 @@ struct FCosmAeroResult
 
 /** One modeled airframe component's raw load in vessel-local axes from the vessel origin. */
 
+/**
+ * Current deflection of the movable airframe surfaces (degrees; all positive
+ * conventions are aerodynamic: TE-down for stabilators/ailerons/flaps,
+ * LE-down for slats, TE-right for rudders, panel up for the speed brake).
+ * Deployments are 0..1.  Zero-initialised state is the clean, gear-up,
+ * wings-spread configuration used by isolated Aero Lab probes.
+ */
+struct FCosmAirframeControlState
+{
+	double StabilatorL = 0.0;
+	double StabilatorR = 0.0;
+	double AileronL = 0.0;
+	double AileronR = 0.0;
+	double FlapL = 0.0;
+	double FlapR = 0.0;
+	double SlatL = 0.0;
+	double SlatR = 0.0;
+	double RudderL = 0.0;
+	double RudderR = 0.0;
+	double SpeedBrakeDeg = 0.0;
+	double GearDeployment = 0.0;
+	double HookDeployment = 0.0;
+	double WingFoldDeg = 0.0;
+};
+
+/**
+ * Runtime state of a fly-by-wire aircraft with movable aircraft systems
+ * (F/A-18D).  Angles are physical deflections in degrees; *01 positions are
+ * normalised 0..1 deployments.  This is transient runtime state, not saved.
+ */
+struct FCosmAirframeSystemState
+{
+	bool bInstalled = false;
+	/** 0 AUTO, 1 HALF, 2 FULL (NATOPS flap switch). */
+	int32 FlapMode = 1;
+	double FlapL = 0.0, FlapR = 0.0, Slat = 0.0, AileronDroop = 0.0;
+
+	// Landing gear sequencing: 0 locked, 1 opening doors, 2 swinging, 3 closing doors.
+	bool bGearCommandDown = true;
+	double GearPosition = 1.0;
+	int32 GearStage = 0;
+	double GearStageTime = 0.0;
+	double GearMoveFrom = 1.0, GearMoveTo = 1.0;
+	double DoorMain = 0.0, DoorNose = 0.0, PreDoorMain = 0.0, PreDoorNose = 0.0;
+
+	bool bSpeedBrake = false;
+	double SpeedBrake01 = 0.0;
+	bool bHookDown = false;
+	double Hook01 = 0.0;
+	bool bCanopyOpen = false;
+	double Canopy01 = 0.0;
+	bool bLadderDown = false;
+	double Ladder01 = 0.0;
+	bool bWingsFolded = false;
+	double WingFold01 = 0.0;
+	double LaunchBarExtend01 = 1.0;
+
+	double OleoCompression = 0.0;
+	double NoseSteerDeg = 0.0;
+	double Nozzle01 = 0.0;
+	double RotorDeg = 0.0;
+	double WheelDeg = 0.0;
+
+	// Primary flight-control surfaces: actual slew and FBW targets (degrees).
+	double StabL = 0.0, StabR = 0.0;
+	double AileronRollL = 0.0, AileronRollR = 0.0;
+	double RudderL = 0.0, RudderR = 0.0;
+	double TargetStabL = 0.0, TargetStabR = 0.0;
+	double TargetAileronRollL = 0.0, TargetAileronRollR = 0.0;
+	double TargetRudderL = 0.0, TargetRudderR = 0.0;
+
+	// Latest aero environment sampled for scheduling/diagnostics.
+	double LastAirSpeedMps = 0.0;
+	double LastMach = 0.0;
+	double LastDynamicPressurePa = 0.0;
+};
+
 /** Air-relative COM flow and loads in vessel axes. ChuteDragN is the total canopy drag. */
 struct FCosmAeroFlow
 {
@@ -131,6 +208,8 @@ struct FCosmAeroFlow
 	double ThrustN = 0.0;
 	double MaxForceN = TNumericLimits<double>::Max();
 	bool bStruts = false;
+	/** Movable-surface state for aircraft with distributed control surfaces. */
+	FCosmAirframeControlState Airframe;
 
 	/** Both flight backends supply root velocity relative to the air at the root. */
 	void SetRootFlow(const FVector& RootAirMps, const FVector& RelativeOmega, const FVector& ComLocalM)
@@ -177,9 +256,14 @@ namespace CosmVesselAero
 		FCosmAeroFlow Flow, const FVector& Axis, double Mach, double DiameterM);
 	/** Populate active geometry, resolve directional visibility, wake shade and base closure once per assembly. */
 	COSMVESSEL_API void BuildParts(const UVesselDefinition& Definition, int32 MinStage, TArray<FCosmAeroPart>& Out);
-	/** O(n) local loads. Optional forces and application points use Parts order. */
+	/**
+	 * O(n) local loads. Optional forces, application points and pure couples use
+	 * Parts order (vessel-local axes). A part's ledger torque is
+	 * cross(PointM - About, ForceN) + CoupleNm.
+	 */
 	COSMVESSEL_API FCosmAeroResult SolveParts(const TArray<FCosmAeroPart>& Parts, const FCosmAeroFlow& Flow,
-		TArray<FVector>* OutForcesN = nullptr, TArray<FVector>* OutPointsM = nullptr);
+		TArray<FVector>* OutForcesN = nullptr, TArray<FVector>* OutPointsM = nullptr,
+		TArray<FVector>* OutCouplesNm = nullptr);
 	/** Full tanks, Mach 0.30, small pitch and yaw perturbations about +Z. */
 	COSMVESSEL_API FCosmStaticStability Preview(const UVesselDefinition& Definition);
 	/** Resolve axial occlusion and accumulate exposed face areas and their moments. */

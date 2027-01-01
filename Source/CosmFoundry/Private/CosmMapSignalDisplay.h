@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CosmSignal.h"
 #include "CosmSignalTypes.h"
 
 namespace CosmMapSignalDisplay
@@ -48,5 +49,83 @@ namespace CosmMapSignalDisplay
 			}
 		}
 		return Margins;
+	}
+
+	/** Map HUD summary of one connected route: relay path, bottleneck hop and margin. */
+	struct FCosmSignalRouteSummary
+	{
+		bool bValid = false;
+		FName Source;
+		FName Destination;
+		FString PathText;
+		FName BottleneckFrom;
+		FName BottleneckTo;
+		double BottleneckRateBps = 0.0;
+		double MinMarginDb = 0.0;
+		int32 Hops = 0;
+	};
+
+	inline FCosmSignalRouteSummary SummarizeRoute(const FCosmSignalStatus& Status)
+	{
+		FCosmSignalRouteSummary Summary;
+		const FCosmSignalRoute& Route = Status.Route;
+		if (!Status.bConnected || !Route.bConnected || Route.Path.Num() < 2)
+		{
+			return Summary;
+		}
+		Summary.bValid = true;
+		Summary.Source = Route.Path[0];
+		Summary.Destination = Route.Path.Last();
+		TArray<FString> Names;
+		Names.Reserve(Route.Path.Num());
+		for (const FName& Hop : Route.Path)
+		{
+			Names.Add(Hop.ToString());
+		}
+		Summary.PathText = FString::Join(Names, TEXT(" > "));
+		Summary.MinMarginDb = Route.MinMarginDb;
+		Summary.Hops = Route.Path.Num() - 1;
+		int32 LinkIndex = INDEX_NONE;
+		if (CosmSignal::FindBottleneckLink(Route, LinkIndex)
+			&& Route.Path.IsValidIndex(LinkIndex)
+			&& Route.Path.IsValidIndex(LinkIndex + 1))
+		{
+			Summary.BottleneckFrom = Route.Path[LinkIndex];
+			Summary.BottleneckTo = Route.Path[LinkIndex + 1];
+			Summary.BottleneckRateBps = Route.Links[LinkIndex].DataRateBps;
+		}
+		else
+		{
+			Summary.BottleneckRateBps = Route.DataRateBps;
+		}
+		return Summary;
+	}
+
+	inline FString FormatRouteSummary(const FCosmSignalRouteSummary& Summary)
+	{
+		if (!Summary.bValid)
+		{
+			return TEXT("NO SIGNAL");
+		}
+		const FString Bottleneck = Summary.BottleneckFrom.IsNone()
+			? FString(TEXT("-"))
+			: FString::Printf(TEXT("%s > %s"),
+				*Summary.BottleneckFrom.ToString(), *Summary.BottleneckTo.ToString());
+		return FString::Printf(
+			TEXT("%s  |  %d hop(s)  |  bottleneck %s %.1f kbps  |  min margin %.1f dB"),
+			*Summary.PathText, Summary.Hops, *Bottleneck,
+			Summary.BottleneckRateBps / 1000.0, Summary.MinMarginDb);
+	}
+
+	/** One HUD line for a concurrent flow and its scheduler allocation. */
+	inline FString FormatFlowAllocation(
+		const FCosmSignalFlow& Flow, const FCosmSignalAllocation& Allocation)
+	{
+		const bool bQueued = Allocation.GrantedBps <= 0.0;
+		const FString State = bQueued ? FString(TEXT("QUEUED"))
+			: (Allocation.bDemandLimited ? FString(TEXT("DEMAND")) : FString(TEXT("GRANTED")));
+		return FString::Printf(TEXT("flow %s  P%d w%.1f  %s %.1f kbps"),
+			*Flow.Id.ToString(), Flow.Priority, Flow.Weight,
+			*State, Allocation.GrantedBps / 1000.0);
 	}
 }

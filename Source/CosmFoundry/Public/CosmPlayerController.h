@@ -242,6 +242,11 @@ public:
 	UFUNCTION(Exec)
 	void CosmRocketAlt(float AltitudeKm);
 
+	/** Sandbox flight test at a specified airspeed and height above terrain. */
+	UFUNCTION(Exec)
+	void CosmMachPass(float Mach, float HeightKm);
+	bool StartMachTest();
+
 	/** Enter manual PQS flight without level travel. */
 	UFUNCTION(Exec)
 	void CosmEntry();
@@ -693,6 +698,7 @@ public:
 	/** Flight HUD panels (used by rendered layout regression tests). */
 	TSharedPtr<SWidget> GetSasPanelWidget() const { return SasPanelBox; }
 	TSharedPtr<SWidget> GetRcsPanelWidget() const { return RcsPanelBox; }
+	TSharedPtr<SWidget> GetAircraftPanelWidget() const { return AircraftPanelBox; }
 	/** A visualization window's hit-testable panel content (used by hit-testing regression tests). */
 	TSharedPtr<SWidget> GetVisualizationPanelContentWidget(ECosmVizPanel Panel) const;
 
@@ -761,6 +767,15 @@ protected:
 	void OnMapVesselCycleSas();
 	/** R key / HUD RCS button: toggle the controlled vessel's RCS master switch in normal flight. */
 	void OnToggleRcs();
+	/** F/A-18D aircraft systems: G gear, F flaps, J speed brake, H hook, U canopy, N ladder, Y wing fold. */
+	void OnAircraftLandingGear();
+	void OnAircraftFlaps();
+	void OnAircraftSpeedBrake();
+	void OnAircraftHook();
+	void OnAircraftCanopy();
+	void OnAircraftLadder();
+	void OnAircraftWingFold();
+	AVessel* GetAircraftSystemVessel() const;
 
 	void UpdateWarpSafety(float DeltaSeconds);
 	double ComputeSafetyWarpCap(const AVessel& Vessel) const;
@@ -1164,6 +1179,7 @@ protected:
 	TSharedPtr<SWidget> NavBallBox;
 	TSharedPtr<SWidget> SasPanelBox;
 	TSharedPtr<SWidget> RcsPanelBox;
+	TSharedPtr<SWidget> AircraftPanelBox;
 	TSharedPtr<SWidget> NodePanelBox;
 
 	TSharedPtr<SCosmColonyScreen> ColonyScreen;

@@ -1,7 +1,7 @@
 """UE 5.8 commandlet: import the active fleet FBX set into /Game/CF25.
 
 Only P1-P3 (active catalogue IDs) are imported; reserved models stay in Art so
-the catalogue and the shipped content keep 94+18+9 semantics. Re-runs replace
+the catalogue and the shipped content keep the active fleet semantics. Re-runs replace
 an existing mesh in place and re-cook one convex pick hull.
 """
 from pathlib import Path
@@ -23,7 +23,7 @@ editor = u.get_editor_subsystem(u.StaticMeshEditorSubsystem) or u.get_default_ob
 parts = collect()
 active = select(parts, ['P1', 'P2', 'P3'])
 auxiliary = sorted(pid for pid, spec in parts.items() if spec['status'] == 'auxiliary')
-assert len(active) == 68 and set(active).isdisjoint(auxiliary), (len(active), auxiliary)
+assert len(active) == 69 and set(active).isdisjoint(auxiliary), (len(active), auxiliary)
 requested = (os.environ.get('COSM_FLEET_IDS') or '').split(',')
 requested = [pid.strip() for pid in requested if pid.strip()]
 if requested:

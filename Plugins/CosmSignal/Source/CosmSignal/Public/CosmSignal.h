@@ -78,6 +78,46 @@ namespace CosmSignal
 		const TArray<FCosmSignalBody>& Bodies, int32 MaxHops,
 		TArray<FCosmSignalRoute>& OutRoutes);
 
+	/**
+	 * Index of the connected route hop with the lowest data rate (the
+	 * bottleneck). Returns false for a disconnected/empty route.
+	 */
+	COSMSIGNAL_API bool FindBottleneckLink(
+		const FCosmSignalRoute& Route, int32& OutLinkIndex);
+
+	/**
+	 * Allocate shared link capacity among concurrent data flows (SIG-T13).
+	 *
+	 * Every route hop consumes capacity of its directed terminal pair
+	 * (Path[i] -> Path[i+1]) equal to Links[i].DataRateBps. Higher Priority
+	 * classes are served first; within a class bandwidth is split as weighted
+	 * max-min fair sharing, capped by DemandBps when positive. OutAllocations
+	 * has one entry per input flow in the same order; invalid routes and
+	 * zero-weight flows receive 0. The sum of grants on any directed hop never
+	 * exceeds that hop's raw capacity.
+	 */
+	COSMSIGNAL_API void AllocateSharedBandwidth(
+		const TArray<FCosmSignalFlow>& Flows,
+		TArray<FCosmSignalAllocation>& OutAllocations);
+
+	/**
+	 * Deterministic game-scale rain rate (mm/h, 0..80) for automatic weather
+	 * (SIG-T19). Bodies without an atmosphere are still ignored by the caller.
+	 */
+	COSMSIGNAL_API double WeatherRainRateMmPerHour(FName BodyName, double UniverseSec);
+
+	/**
+	 * Effective-rate multiplier for the optional high-fidelity model (SIG-T20):
+	 * (1 - protocol overhead) × retransmission factor × 0.5 for relay routes
+	 * when half-duplex relays are enabled. Defaults return 1.0.
+	 */
+	COSMSIGNAL_API double ModeledRateFactor(
+		const FCosmSignalRoute& Route, const FCosmSignalModelOptions& Options);
+
+	/** Scale a connected route's link and route data rates by ModeledRateFactor. */
+	COSMSIGNAL_API void ApplyModelToRoute(
+		FCosmSignalRoute& Route, const FCosmSignalModelOptions& Options);
+
 	/** Human-readable one-line link description (diagnostics/HUD). */
 	COSMSIGNAL_API FString DescribeLink(
 		FName From, FName To, const FCosmSignalLink& Link);

@@ -23,8 +23,10 @@
 #include "SCosmFlightInstruments.h"
 #include "SCosmMissionScript.h"
 #include "SCosmRcsControls.h"
+#include "SCosmAircraftControls.h"
 #include "SCosmLandingControls.h"
 #include "SCosmRendezvousControls.h"
+#include "CosmDockingPractice.h"
 #include "CosmFlightSurface.h"
 #include "CosmLighting.h"
 #include "CosmosLightingRig.h"
@@ -122,6 +124,7 @@
 #include "CosmSignalSubsystem.h"
 #include "CosmSignal.h"
 #include "CosmVesselAssembler.h"
+#include "CosmVesselPartCatalog.h"
 #include "CosmVesselSimulationSubsystem.h"
 
 namespace
@@ -531,6 +534,20 @@ void ACosmPlayerController::BeginPlay()
 				this, [this, StartBody, StartAltKm]()
 				{
 					CosmPossessVessel();
+					if (FParse::Param(FCommandLine::Get(), TEXT("CosmDockDemo")) && AllowSandboxTools())
+					{
+						FString Error;
+						const bool bFar = FParse::Param(FCommandLine::Get(), TEXT("CosmDockFar"));
+						if (!CosmDockingPractice::Start(*this, bFar, Error)) { CosmShowMessage(Error, FColor::Orange); }
+						else { CosmShowMessage(TEXT("D01  |  AUTO DOCK  |  0 for controls"), FColor::Cyan); }
+						SetVirtualControlPanelOpen(true);
+						return;
+					}
+					if (FParse::Param(FCommandLine::Get(), TEXT("CosmMachDemo")))
+					{
+						if (!StartMachTest()) { CosmShowMessage(TEXT("Mach test unavailable"), FColor::Orange); }
+						return;
+					}
 					if (UWorld* W = GetWorld())
 					{
 						W->GetTimerManager().SetTimer(
@@ -1493,6 +1510,7 @@ void ACosmPlayerController::OnSurfaceLookPressed()
 		|| (VirtualControlPanel.IsValid() && VirtualControlPanel->IsHovered())
 		|| (SasPanelBox.IsValid() && SasPanelBox->IsHovered())
 		|| (RcsPanelBox.IsValid() && RcsPanelBox->IsHovered())
+		|| (AircraftPanelBox.IsValid() && AircraftPanelBox->IsHovered())
 		|| (NodePanelBox.IsValid() && NodePanelBox->IsHovered()))
 	{
 		return;
@@ -1619,6 +1637,51 @@ void ACosmPlayerController::OnToggleRcs()
 	UE_LOG(LogTemp, Display, TEXT("CosmRcs: %s enabled=%d"), *Vessel->GetName(), bEnabled ? 1 : 0);
 }
 
+AVessel* ACosmPlayerController::GetAircraftSystemVessel() const
+{
+	if (bVabMode || bMapMode || bEvaMode || IsSurveying() || bColonyScreenOpen || IsSlateTextInputFocused())
+	{
+		return nullptr;
+	}
+	AVessel* Vessel = Cast<AVessel>(GetPawn());
+	return Vessel && Vessel->HasFlightControlSurfaces() ? Vessel : nullptr;
+}
+
+void ACosmPlayerController::OnAircraftLandingGear()
+{
+	if (AVessel* Ship = GetAircraftSystemVessel()) { Ship->ToggleAircraftLandingGear(); }
+}
+
+void ACosmPlayerController::OnAircraftFlaps()
+{
+	if (AVessel* Ship = GetAircraftSystemVessel()) { Ship->CycleAircraftFlaps(); }
+}
+
+void ACosmPlayerController::OnAircraftSpeedBrake()
+{
+	if (AVessel* Ship = GetAircraftSystemVessel()) { Ship->ToggleAircraftSpeedBrake(); }
+}
+
+void ACosmPlayerController::OnAircraftHook()
+{
+	if (AVessel* Ship = GetAircraftSystemVessel()) { Ship->ToggleAircraftArrestingHook(); }
+}
+
+void ACosmPlayerController::OnAircraftCanopy()
+{
+	if (AVessel* Ship = GetAircraftSystemVessel()) { Ship->ToggleAircraftCanopy(); }
+}
+
+void ACosmPlayerController::OnAircraftLadder()
+{
+	if (AVessel* Ship = GetAircraftSystemVessel()) { Ship->ToggleAircraftBoardingLadder(); }
+}
+
+void ACosmPlayerController::OnAircraftWingFold()
+{
+	if (AVessel* Ship = GetAircraftSystemVessel()) { Ship->ToggleAircraftWingFold(); }
+}
+
 void ACosmPlayerController::CosmRocket()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("CosmRocket"), TEXT("Debug"));
@@ -1653,6 +1716,73 @@ void ACosmPlayerController::CosmRocketAlt(float AltitudeKm)
 	Ship->SetLandedSleep(false);
 	const double Radius = Sample.DatumRadiusM + Sample.GetSurfaceHeightM() + Ship->GetGroundContactClearanceM();
 	Ship->SetBodyRelativeState(Body, P.GetSafeNormal() * (Radius + FMath::Clamp(AltitudeKm, 0.f, 100.f) * 1000.), V);
+}
+
+bool ACosmPlayerController::StartMachTest()
+{
+	if (!AllowSandboxTools()) { return false; }
+	AVessel* Ship = Cast<AVessel>(GetPawn());
+	if (!Ship) { return false; }
+	const FCosmBodyHandle Body = Ship->GetVelocityReferenceBody();
+	FCosmBodyInfo Info;
+	if (!GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Body, Info) || !Info.bHasSurface) { return false; }
+	auto* Craft = NewObject<UVesselDefinition>(Ship);
+	auto* Aircraft = CosmPartCatalog::CreatePart(Craft, TEXT("f35a"));
+	if (!Aircraft) { return false; }
+	auto& Mount = Craft->Parts.AddDefaulted_GetRef();
+	Mount.Part = Aircraft;
+	Mount.Stage = 0;
+	Mount.RelTransform = FTransform(FQuat::Identity, FVector::ZeroVector, Aircraft->GetVisualScaleM());
+	Ship->ApplyCraftDefinition(Craft);
+	// Offset from the subsolar point to avoid the launch epoch eclipse.
+	const FVector Sun = -Info.UniPosM.GetSafeNormal();
+	FVector Side, Along;
+	Sun.FindBestAxisVectors(Side, Along);
+	const FVector Up = (Sun + Side * .56).GetSafeNormal();
+	Ship->SetBodyRelativeState(Body, Up * (Info.SurfaceRadiusM + 5000.), FVector::ZeroVector);
+	Ship->AlignToLaunchPad(Along, Up);
+	CosmMachPass(1.02f, 3.f);
+	Ship->SetPilotThrottle(.7);
+	return !Ship->IsOnRails();
+}
+
+void ACosmPlayerController::CosmMachPass(float Mach, float HeightKm)
+{
+	if (!AllowSandboxTools() || !FMath::IsFinite(Mach) || !FMath::IsFinite(HeightKm)) { return; }
+	AVessel* Ship = Cast<AVessel>(GetPawn());
+	if (!Ship || Ship->IsOnRails() || Mach < 0.2f || Mach > 4.f || HeightKm < 0.5f || HeightKm > 20.f)
+	{
+		CosmShowMessage(TEXT("Manual flight required. CosmMachPass 0.2..4 0.5..20 (Mach, km AGL)"), FColor::Orange);
+		return;
+	}
+	const FCosmBodyHandle Body = Ship->GetVelocityReferenceBody();
+	ACosmPlanetActor* Planet = UCosmPlanetSceneSubsystem::FindPlanet(GetWorld(), Body);
+	FCosmBodyInfo Info;
+	FCosmSurfaceSample Sample;
+	FVector P, V;
+	if (!Planet || !GetWorld()->GetSubsystem<UCosmOrbitSubsystem>()->GetBodyInfo(Body, Info)
+		|| !Ship->GetBodyRelativeState(Body, P, V)
+		|| !CosmFlightSurface::SampleContact(*Planet, Body, Ship->GetStateUniverseTimeSec(), P, Sample)) { return; }
+	const FVector Up = P.GetSafeNormal();
+	const FVector Target = Up * (Sample.DatumRadiusM + Sample.GetSurfaceHeightM() + HeightKm * 1000.);
+	const auto Air = Info.SampleAir(Target.Size() - Info.SurfaceRadiusM);
+	if (Air.DensityKgM3 <= 0. || Air.SoundSpeedMps <= 0.)
+	{
+		CosmShowMessage(TEXT("No atmosphere at the test altitude"), FColor::Orange);
+		return;
+	}
+	FVector Heading = FVector::VectorPlaneProject(Ship->GetActorUpVector(), Up).GetSafeNormal();
+	if (Heading.IsNearlyZero()) { Heading = FVector::VectorPlaneProject(Ship->GetActorForwardVector(), Up).GetSafeNormal(); }
+	if (Heading.IsNearlyZero()) { return; }
+	const auto* Rotation = IConsoleManager::Get().FindConsoleVariable(TEXT("cosm.SurfaceCorotation"));
+	const FVector Wind = Rotation && !Rotation->GetInt() ? FVector::ZeroVector
+		: FVector::CrossProduct(Ship->GetBodyAngularVelocityRadPerSec(), Target);
+	Ship->ClearGroundContact();
+	Ship->ReleaseLaunchClamp();
+	Ship->SetLandedSleep(false);
+	Ship->SetBodyRelativeState(Body, Target, Wind + Heading * (Mach * Air.SoundSpeedMps));
+	Ship->AlignToLaunchPad(Heading, Up);
+	CosmShowMessage(FString::Printf(TEXT("Mach %.2f   %.1f km AGL   |   Free flight"), Mach, HeightKm), FColor::Cyan);
 }
 
 void ACosmPlayerController::CosmInfiniteFuel()
@@ -6190,6 +6320,13 @@ void ACosmPlayerController::CreateVirtualControlPanel()
 			return Ship && Ship->HasRcs() ? EVisibility::Visible : EVisibility::Collapsed;
 		})
 		.Vessel_Lambda([this]() { return Cast<AVessel>(GetPawn()); })];
+	Content->AddSlot().AutoHeight()[SNew(SCosmAircraftControls)
+		.Visibility_Lambda([this]()
+		{
+			const AVessel* Ship = GetFlightVessel();
+			return Ship && Ship->HasFlightControlSurfaces() ? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		.Vessel_Lambda([this]() { return GetFlightVessel(); })];
 	Content->AddSlot().AutoHeight()[SNew(SCosmLandingControls)
 		.Visibility_Lambda([this]() { return !IsSurveying() && !bVabMode && !bEvaMode && GetFlightVessel() ? EVisibility::Visible : EVisibility::Collapsed; })
 		.Vessel_Lambda([this]() { return GetFlightVessel(); })];
@@ -7145,6 +7282,13 @@ void ACosmPlayerController::CreateFlightHud()
 		[
 			NodeBody
 		];
+	AircraftPanelBox = SNew(SBorder)
+		.BorderBackgroundColor(FLinearColor(0.032f, 0.024f, 0.014f, 0.92f))
+		.Padding(FMargin(7.0f))
+		[
+			SNew(SCosmAircraftControls)
+			.Vessel_Lambda([this]() { return GetFlightVessel(); })
+		];
 
 	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
 	Row->AddSlot()
@@ -7166,6 +7310,13 @@ void ACosmPlayerController::CreateFlightHud()
 		.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
 		[
 			RcsPanelBox.ToSharedRef()
+		];
+	Row->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Bottom)
+		.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
+		[
+			AircraftPanelBox.ToSharedRef()
 		];
 	Row->AddSlot()
 		.AutoWidth()
@@ -7199,6 +7350,7 @@ void ACosmPlayerController::RemoveFlightHud()
 	NavBallBox.Reset();
 	SasPanelBox.Reset();
 	RcsPanelBox.Reset();
+	AircraftPanelBox.Reset();
 	NodePanelBox.Reset();
 }
 
@@ -7224,6 +7376,11 @@ void ACosmPlayerController::RefreshFlightHudVisibility()
 	{
 		RcsPanelBox->SetVisibility(
 			bShowFlight ? EVisibility::Visible : EVisibility::Collapsed);
+	}
+	if (AircraftPanelBox.IsValid())
+	{
+		AircraftPanelBox->SetVisibility(
+			(bShowFlight && V && V->HasFlightControlSurfaces()) ? EVisibility::Visible : EVisibility::Collapsed);
 	}
 	if (!bShowFlight)
 	{
@@ -9361,6 +9518,8 @@ void ACosmPlayerController::OnDemoVabLaunched(AVessel* NewVessel)
 
 void ACosmPlayerController::OnDemoReturnToBase()
 {
+	// Y is shared with the F/A-18D wing-fold control while piloting that aircraft.
+	if (GetAircraftSystemVessel()) { return; }
 	CosmReturnToBase();
 }
 
@@ -10736,6 +10895,8 @@ void ACosmPlayerController::OnPossessNearestVessel()
 void ACosmPlayerController::OnReturnToSurveyPawn()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("OnReturnToSurveyPawn"), TEXT("Input"));
+	// F is the flap-switch key while piloting an aircraft with movable surfaces.
+	if (GetAircraftSystemVessel()) { return; }
 	if (bEvaMode)
 	{
 		ExitEvaInWorld();
@@ -10893,6 +11054,8 @@ bool ACosmPlayerController::MakeLandingSiteForDirection(
 void ACosmPlayerController::OnLandOnSurface()
 {
 	COSM_ARCH_SCOPE_CAT(TEXT("OnLandOnSurface"), TEXT("Surface"));
+	// G is the landing-gear handle while piloting an aircraft with retractable gear.
+	if (GetAircraftSystemVessel()) { return; }
 	if (bVabMode)
 	{
 		return;

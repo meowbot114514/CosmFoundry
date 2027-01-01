@@ -217,7 +217,17 @@ enum class ECosmAirframeComponent : uint8
 	Stabilator,
 	VerticalTail,
 	Nozzle,
-	Other
+	Other,
+	/** Movable trailing-edge aileron (roll differential plus droop). */
+	Aileron,
+	/** Movable trailing-edge flap. */
+	Flap,
+	/** Movable leading-edge flap / slat. */
+	Slat,
+	/** Movable vertical-tail rudder. */
+	Rudder,
+	/** Dorsal speed-brake panel. */
+	SpeedBrake
 };
 
 /**
@@ -237,17 +247,25 @@ struct FCosmAirframeComponent
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
 	ECosmAirframeComponent Kind = ECosmAirframeComponent::Other;
 
-	/** Box centre in part metres. */
+	/** Real component geometry OBB centre in part metres (display, recorder, CFD). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
 	FVector CenterM = FVector::ZeroVector;
 
-	/** Box full extents in part metres (X thickness/height, Y span, Z chord/length). */
+	/** Force-application point in part metres (calibrated aerodynamic centre or real body centroid). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	FVector AeroCenterM = FVector::ZeroVector;
+
+	/** Real component OBB extents in the local frame (X normal/thickness, Y span, Z chord). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
 	FVector SizeM = FVector(0.1, 0.1, 0.1);
 
-	/** Orientation in the part frame (sweep, tail cant, ...). */
+	/** Real local frame in the part frame (X normal, Y span, Z chord; sweep / tail cant). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
 	FQuat Orientation = FQuat::Identity;
+
+	/** Resolve lifting-surface flow in the real swept local frame (F/A-18D real-geometry mode). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	bool bOrientedAero = false;
 
 	/** Lifting reference area for lifting surfaces (wing panels, stabilators, fins). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
@@ -264,6 +282,26 @@ struct FCosmAirframeComponent
 	/** Transonic wave-drag area share (m^2). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
 	double WaveDragAreaM2 = 0.0;
+
+	/** Leading-edge-extension vortex-lift multiplier applied to sin^2(a)*cos(a). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	double VortexLiftCoeff = 0.0;
+
+	/** Lift increment per radian of TE-down (or slat LE-down) deflection. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	double ControlEffectiveness = 0.0;
+
+	/** Component rides on the folding outer wing panel (lift and drag collapse when folded). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	bool bFoldDependent = false;
+
+	/** Drag/area only appears when the landing gear is deployed (0..1). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	bool bGearDependent = false;
+
+	/** Drag area only appears when the arresting hook is lowered (0..1). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft|Component")
+	bool bHookDependent = false;
 };
 
 /**
@@ -386,6 +424,15 @@ struct FCosmPartAircraftSpec
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
 	TArray<FCosmAirframeComponent> Components;
+
+	/**
+	 * True for a fly-by-wire aircraft whose movable control surfaces are
+	 * driven by AVessel (stabilators, ailerons, rudders, flaps, slats, speed
+	 * brake) and whose control-surface forces carry the primary control
+	 * moment before reaction-wheel residuals.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part|Aircraft")
+	bool bFlightControlSurfaces = false;
 };
 
 /**
@@ -859,6 +906,25 @@ struct FCosmAntennaSpec
 	/** Hard cut-off in meters; 0 = no explicit limit (link budget only). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
 	double MaxRangeM = 0.0;
+
+	/**
+	 * Full half-power beamwidth in degrees for directional antennas (SIG-T15).
+	 * 0 = isotropic / legacy fixed-gain model with no pointing loss.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	double BeamwidthDeg = 0.0;
+
+	/** Antenna boresight in terminal local axes when bBodyFixed is set. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	FVector BoresightLocal = FVector(1.0, 0.0, 0.0);
+
+	/**
+	 * True when the beam follows the terminal Attitude (spacecraft body-fixed).
+	 * False = steerable/gimballed or ground tracking; only AttitudeErrorDeg
+	 * applies. Only relevant when BeamwidthDeg > 0.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Signal")
+	bool bBodyFixed = false;
 
 	bool IsValidAntenna() const
 	{
