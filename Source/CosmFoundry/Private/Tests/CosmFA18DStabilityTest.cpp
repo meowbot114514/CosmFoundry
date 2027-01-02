@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "CosmBodyFrame.h"
 #include "CosmFlightSurface.h"
 #include "CosmPlanetSceneSubsystem.h"
 #include "CosmVabHangar.h"
@@ -308,6 +309,209 @@ bool FCosmFA18DStabilityTest::RunTest(const FString& Parameters)
 		return true;
 	});
 	AddCommand(Scenario);
+	return true;
+}
+
+namespace
+{
+	struct FNoSasAircraftRun
+	{
+		bool bVectoring = false;
+		int32 Phase = 0;
+		double PhaseStart = 0.0;
+		FVector RateAtPress = FVector::ZeroVector;
+		double RollRate = 0.0;
+		double PitchRate = 0.0;
+		double YawRate = 0.0;
+		double AileronMax = 0.0;
+		double StabilatorMax = 0.0;
+		double RudderMax = 0.0;
+		FVector GimbalAtPitch = FVector::ZeroVector;
+		FVector GimbalAtYaw = FVector::ZeroVector;
+		double AileronL = 0.0;
+		double AileronR = 0.0;
+		double AeroTorqueZ = 0.0;
+		double SaTorqueZ = 0.0;
+		FVector RateCmdAtRoll = FVector::ZeroVector;
+		FVector MaxTorqueAtRoll = FVector::ZeroVector;
+		double Speed = 0.0;
+	};
+
+	FGameplayScenario* MakeNoSasAircraftScenario(FAutomationTestBase& Test, const TCHAR* PartId)
+	{
+		const bool bVectoring = FString(PartId) == TEXT("f35a");
+		const TSharedRef<FNoSasAircraftRun> Run = MakeShared<FNoSasAircraftRun>();
+		Run->bVectoring = bVectoring;
+		auto* Scenario = new FGameplayScenario(Test);
+		Scenario->AddStep(TEXT("launch the single-piece aircraft and place it in high-speed SAS-off flight"),
+			[&Test, Run, PartId](ACosmPlayerController& Controller) -> bool
+		{
+			UWorld& World = *Controller.GetWorld();
+			FCosmBodyInfo Home;
+			if (!GetHomeBody(Test, World, Home)) { return true; }
+			UCosmVabSubsystem* Vab = World.GetSubsystem<UCosmVabSubsystem>();
+			if (!Test.TestTrue(TEXT("Enter VAB"), Vab && Vab->EnterVab(&Controller))) { return true; }
+			Vab->NewEmptyCraft();
+			Vab->SetPendingPart(PartId);
+			Vab->AttachPending(ECosmVabAttach::Root);
+			Vab->StartLaunch();
+			AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+			if (!Test.TestNotNull(TEXT("Controlled aircraft"), Ship)) { return true; }
+			Ship->SetLandedSleep(false);
+			Ship->SetSasMode(0);
+			Ship->SetAutomationCommand({});
+			Ship->CutThrottle();
+			Ship->StopRcs();
+			Ship->SetRcsEnabled(false);
+			const FVector Up(1.0, 0.0, 0.0);
+			const FVector Heading(0.0, 1.0, 0.0);
+			const FVector RelPos = Up * (Home.SurfaceRadiusM + 5000.0);
+			const FVector Spin = FCosmBodyFrame::AngularVelocityRadPerSec(Home.RotationPeriodSec, Home.AxialTiltDeg);
+			const FVector SurfaceVel = FCosmBodyFrame::SurfaceVelocityMps(Home.UniPosM + RelPos, Home.UniPosM, Spin);
+			Ship->SetBodyRelativeState(Home.Handle, RelPos, SurfaceVel + Heading * 330.0);
+			Ship->AlignToRunway(Up, Heading);
+			Ship->SetVirtualAttitude(0.0f, 0.0f, 0.0f);
+			Ship->SetPilotThrottle(0.95);
+			if (Ship->IsAircraftGearCommandDown()) { Ship->ToggleAircraftLandingGear(); }
+			Run->PhaseStart = World.GetTimeSeconds();
+			Run->Phase = 1;
+			return true;
+		});
+		Scenario->AddStep(TEXT("verify SAS-off roll, pitch and yaw response and their control effectors"),
+			[&Test, Run](ACosmPlayerController& Controller) -> bool
+		{
+			AVessel* Ship = Cast<AVessel>(Controller.GetPawn());
+			if (!Test.TestNotNull(TEXT("Aircraft pawn"), Ship)) { return true; }
+			const double Now = Controller.GetWorld()->GetTimeSeconds();
+			const auto Pressure = [&Controller](const FKey& Key)
+			{
+				Controller.InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.0f));
+			};
+			const auto Release = [&Controller](const FKey& Key)
+			{
+				Controller.InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.0f));
+			};
+			const auto Advance = [Run, Now]()
+			{
+				Run->PhaseStart = Now;
+				++Run->Phase;
+			};
+			const FCosmAirframeControlState Surfaces = Ship->GetAircraftControlState();
+			const FVector Omega = Ship->GetAngularVelocityLocalRad();
+			const FVector Gimbal = Ship->GetEngineGimbalDeflectionRad();
+			if (Run->Phase == 4)
+			{
+				if (FMath::Abs(Gimbal.X) > FMath::Abs(Run->GimbalAtPitch.X)) { Run->GimbalAtPitch.X = Gimbal.X; }
+			}
+			if (Run->Phase == 6)
+			{
+				if (FMath::Abs(Gimbal.Y) > FMath::Abs(Run->GimbalAtYaw.Y)) { Run->GimbalAtYaw.Y = Gimbal.Y; }
+			}
+			if (Run->Phase == 1)
+			{
+				if (Now - Run->PhaseStart < 1.5) { return false; }
+				Run->Speed = Ship->LastAero.SpeedMps;
+				Test.TestTrue(FString::Printf(TEXT("Aircraft is airborne at high speed (aero speed %.1f m/s, gearOnGround %d, landedSleep %d)"),
+					Run->Speed, Ship->IsAircraftGearOnGround() ? 1 : 0, Ship->IsLandedSleeping() ? 1 : 0),
+					Run->Speed > 150.0 && !Ship->IsAircraftGearOnGround());
+				Run->RateAtPress = Omega;
+				Pressure(EKeys::A);
+				Advance();
+				return false;
+			}
+			if (Run->Phase == 2)
+			{
+				if (Now - Run->PhaseStart < 0.6) { return false; }
+				Run->RollRate = Omega.Z - Run->RateAtPress.Z;
+				Run->AileronL = Surfaces.AileronL;
+				Run->AileronR = Surfaces.AileronR;
+				Run->AileronMax = FMath::Max(FMath::Abs(Surfaces.AileronL), FMath::Abs(Surfaces.AileronR));
+				Run->AeroTorqueZ = Ship->LastAero.TorqueLocalNm.Z;
+				Run->SaTorqueZ = Ship->GetLastAttitudeTorqueLocalNm().Z;
+				Run->RateCmdAtRoll = Ship->GetLastRateCommandLocalRad();
+				Run->MaxTorqueAtRoll = Ship->GetActuatorAuthority().MaxTorqueNm;
+				Release(EKeys::A);
+				Advance();
+				return false;
+			}
+			if (Run->Phase == 3)
+			{
+				if (Now - Run->PhaseStart < 0.4) { return false; }
+				Run->RateAtPress = Omega;
+				Pressure(EKeys::Up);
+				Advance();
+				return false;
+			}
+			if (Run->Phase == 4)
+			{
+				if (Now - Run->PhaseStart < 0.6) { return false; }
+				Run->PitchRate = Omega.Y - Run->RateAtPress.Y;
+				Run->StabilatorMax = FMath::Max(FMath::Abs(Surfaces.StabilatorL), FMath::Abs(Surfaces.StabilatorR));
+				Release(EKeys::Up);
+				Advance();
+				return false;
+			}
+			if (Run->Phase == 5)
+			{
+				if (Now - Run->PhaseStart < 0.4) { return false; }
+				Run->RateAtPress = Omega;
+				Pressure(EKeys::Right);
+				Advance();
+				return false;
+			}
+			if (Run->Phase == 6)
+			{
+				if (Now - Run->PhaseStart < 0.6) { return false; }
+				Run->YawRate = Omega.X - Run->RateAtPress.X;
+				Run->RudderMax = FMath::Max(FMath::Abs(Surfaces.RudderL), FMath::Abs(Surfaces.RudderR));
+				Release(EKeys::Right);
+				Advance();
+				return false;
+			}
+			if (Now - Run->PhaseStart < 0.4) { return false; }
+			Test.AddInfo(FString::Printf(
+				TEXT("NoSAS %s: speed=%.1f roll=%.3f rad/s rateCmd=(%.3f,%.3f,%.3f) ailL/R=%.1f/%.1f deg aeroMz=%.0f saMz=%.0f maxTqZ=%.0f pitch=%.3f stab=%.1f gimbalX=%.2f deg yaw=%.3f rud=%.1f gimbalY=%.2f deg"),
+				Run->bVectoring ? TEXT("F-35A") : TEXT("F/A-18D"), Run->Speed,
+				Run->RollRate, Run->RateCmdAtRoll.X, Run->RateCmdAtRoll.Y, Run->RateCmdAtRoll.Z,
+				Run->AileronL, Run->AileronR, Run->AeroTorqueZ, Run->SaTorqueZ, Run->MaxTorqueAtRoll.Z,
+				Run->PitchRate, Run->StabilatorMax,
+				FMath::RadiansToDegrees(Run->GimbalAtPitch.X), Run->YawRate, Run->RudderMax,
+				FMath::RadiansToDegrees(Run->GimbalAtYaw.Y)));
+			Test.TestTrue(TEXT("SAS-off roll input produces a visible roll-rate change"), FMath::Abs(Run->RollRate) > 0.05);
+			Test.TestTrue(TEXT("SAS-off pitch input produces a visible pitch-rate change"), FMath::Abs(Run->PitchRate) > 0.04);
+			Test.TestTrue(TEXT("SAS-off yaw input produces a visible yaw-rate change"), FMath::Abs(Run->YawRate) > 0.03);
+			if (Run->bVectoring)
+			{
+				Test.TestTrue(TEXT("F-35A thrust vectoring responds to pitch input"),
+					FMath::Abs(Run->GimbalAtPitch.X) > FMath::DegreesToRadians(0.5));
+				Test.TestTrue(TEXT("F-35A thrust vectoring responds to yaw input"),
+					FMath::Abs(Run->GimbalAtYaw.Y) > FMath::DegreesToRadians(0.5));
+			}
+			else
+			{
+				Test.TestTrue(TEXT("F/A-18D ailerons deflect for roll input"), Run->AileronMax > 3.0);
+				Test.TestTrue(TEXT("F/A-18D stabilators deflect for pitch input"), Run->StabilatorMax > 3.0);
+				Test.TestTrue(TEXT("F/A-18D rudders deflect for yaw input"), Run->RudderMax > 3.0);
+			}
+			return true;
+		}, 20.0);
+		return Scenario;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmF35ANoSasControlTest, "CosmFoundry.Flight.F35ANoSasControl", GameplayFlags)
+bool FCosmF35ANoSasControlTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	AddCommand(MakeNoSasAircraftScenario(*this, TEXT("f35a")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmFA18DNoSasControlTest, "CosmFoundry.Flight.FA18DNoSasControl", GameplayFlags)
+bool FCosmFA18DNoSasControlTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	AddCommand(MakeNoSasAircraftScenario(*this, TEXT("fa18d")));
 	return true;
 }
 

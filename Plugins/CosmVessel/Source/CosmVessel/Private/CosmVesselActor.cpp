@@ -3643,6 +3643,12 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		}
 	}
 	const bool bUseGroundContact = bGroundContactValid && GroundContactBody == ManualBody;
+	if (bAircraftGear && !bUseGroundContact)
+	{
+		// Above the ground-contact sampling band an aircraft is airborne even
+		// if the wheels last touched the runway on an earlier step.
+		bAircraftGearOnGround = false;
+	}
 	const FCosmVesselIntegrationSlice Slice = FCosmVesselDynamics::MakeManualSlice(DeltaSeconds, bUseGroundContact);
 	const double SimSeconds = Slice.DurationSec;
 	const double MassKg = GetWetMassKg();

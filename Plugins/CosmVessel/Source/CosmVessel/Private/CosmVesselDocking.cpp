@@ -481,7 +481,7 @@ double AVessel::GetStackDeltaVMps() const
 	GatherStackEngineGroups(Groups);
 	TArray<double> Weights;
 	ComputeStackEngineWeights(Groups, EngineControlMode, Weights);
-	constexpr double G0 = 9.80665;
+	constexpr double Gravity0 = 9.80665;
 	FVector NetForce = FVector::ZeroVector;
 	double MassFlowKgPerSec = 0.0;
 	double UsableFuelKg = 0.0;
@@ -492,7 +492,7 @@ double AVessel::GetStackDeltaVMps() const
 		const bool bFueled = CosmCheats::bInfiniteFuel || G.FuelKg > 0.0;
 		if (!G.bOperational || !bFueled || Weight <= 0.0) { continue; }
 		NetForce += G.ForceFullLocalN * Weight;
-		MassFlowKgPerSec += Weight * G.MaxThrustN / (FMath::Max(G.IspSec, 1.0) * G0);
+		MassFlowKgPerSec += Weight * G.MaxThrustN / (FMath::Max(G.IspSec, 1.0) * Gravity0);
 		UsableFuelKg += G.FuelKg;
 	}
 	// In automatic fuel-transfer mode every docked hull can feed the firing
@@ -507,10 +507,10 @@ double AVessel::GetStackDeltaVMps() const
 	}
 	const double NetThrustN = NetForce.Size();
 	if (MassFlowKgPerSec <= 0.0 || NetThrustN <= 0.0 || UsableFuelKg <= 0.0) { return 0.0; }
-	const double EffectiveIsp = NetThrustN / (G0 * MassFlowKgPerSec);
+	const double EffectiveIsp = NetThrustN / (Gravity0 * MassFlowKgPerSec);
 	const double WetKg = FMath::Max(GetWetMassKg(), 1.0);
 	const double FinalKg = FMath::Max(WetKg - UsableFuelKg, 1.0);
-	return EffectiveIsp * G0 * FMath::Loge(WetKg / FinalKg);
+	return EffectiveIsp * Gravity0 * FMath::Loge(WetKg / FinalKg);
 }
 
 void AVessel::ComputeStackEngineThrust(double SimDt, double InThrottle, const FCosmBodyInfo& Info, double AltM,
@@ -530,7 +530,7 @@ void AVessel::ComputeStackEngineThrust(double SimDt, double InThrottle, const FC
 			Guest->DockedVisualThrottle = 0.0;
 		}
 	}
-	constexpr double G0 = 9.80665;
+	constexpr double Gravity0 = 9.80665;
 	const double ThrottleClamped = FMath::Clamp(InThrottle, 0.0, 1.0);
 	bool bBurnedHost = false;
 	TArray<AVessel*> BurnedGuests;
@@ -544,7 +544,7 @@ void AVessel::ComputeStackEngineThrust(double SimDt, double InThrottle, const FC
 		if (!bFueled || HullOwner->MaxThrustN <= 0.0 || !HullOwner->CanOperateAfterDamage()) { continue; }
 		const double ThrustScale = HullOwner->StageThrustScale(Info, AltM, Air, AirRelativeVelMps);
 		const double RequestedThrustN = HullOwner->MaxThrustN * ThrottleClamped * Weight * ThrustScale;
-		const double RequestedBurnKg = RequestedThrustN / (FMath::Max(HullOwner->IspSec, 1.0) * G0) * SimDt;
+		const double RequestedBurnKg = RequestedThrustN / (FMath::Max(HullOwner->IspSec, 1.0) * Gravity0) * SimDt;
 		if (RequestedBurnKg <= 0.0) { continue; }
 		const double CurrentFuel = HullOwner->GetCurrentStageFuelKg();
 		const double BurnKg = CosmCheats::bInfiniteFuel ? RequestedBurnKg : FMath::Min(RequestedBurnKg, CurrentFuel);
