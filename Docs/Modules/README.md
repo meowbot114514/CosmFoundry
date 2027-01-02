@@ -117,7 +117,7 @@ CosmFoundry (Game)
 | [04 机库与装配](04_AssemblySystem/STATUS.md) | 三列模型预览、节点吸附、自由拖移、整流罩绘制和相机操作已有实现。 | 复查分级后重建、发动机显示和首次打开机库的停顿。 |
 | [05 物理模拟](05_PhysicsSimulation/STATUS.md) | 轨道传播、局部来流、热传导与烧蚀已接入。F/A-18D 高迎角失速和力矩记录有专项回归。 | 近地接管、四腿支撑、甲板稳定和再起飞已过无渲染回归，待多帧率实机复验。 |
 | [06 资源与殖民地](06_ResourceSystem/STATUS.md) | 推进剂、电量、RCS 消耗、对接调拨、殖民地生产与工业生涯已接入。 | 地月工业全流程需贯通存读档、本地制造、再次发射和成品验收。 |
-| [07 飞控与地图](07_FlightControl/STATUS.md) | 地图交互、SAS/RCS、机动和 D01 连续交会已接入。三种起点均有自动对接记录；自动转移有限点火按发动机 Δv 计量（`PadToDustmoon`、`BackgroundTransferAfterSwitch`、`InterplanetaryWindow` 通过），D01 上面级换用 Vesta 后双发射锁定余量 3,790.82 kg。 | 在同一构建中验证有画面对接、手动接管；无渲染回归已过，有画面与打包验收未做。 |
+| [07 飞控与地图](07_FlightControl/STATUS.md) | 地图交互、SAS/RCS、机动和 D01 连续交会已接入。三种起点均有自动对接记录；自动转移有限点火按发动机 Δv 计量（`PadToDustmoon`、`BackgroundTransferAfterSwitch`、`InterplanetaryWindow` 通过）；D01 上面级换用 Vesta 后双发射锁定余量 3,790.82 kg；RCS 姿态辅助与蓝白喷流已接入。 | 成品包 Flight 批三项（`LaunchPadCoRotation`、`PadToDustmoon` 超时余量、`ScreenPriority` 批内挂起）待修复复验；有画面对接与性能验收未做。 |
 | [08 智能体与评测](08_AgentEvaluation/STATUS.md) | 处于规划阶段。现有任务脚本、自动化测试和遥测可复用。 | 独立观测、动作、评分与回放接口仍待实现。 |
 | [09 通信](09_SignalSystem/STATUS.md) | 第 4 轮已接入逐流调度、站点供电预算、解析天气和可选链路模型，配置随存档恢复。 | 生涯仅一条活动下行流。站点未逐秒扣电，旧雷达站注册表未重建。 |
 | [跨模块性能](../Performance/SPECIAL_SCENARIOS.md) | 十项基线和 LOD 对照已有记录。 | 地形调整后需同版重跑十项。 |

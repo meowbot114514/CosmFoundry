@@ -1,10 +1,10 @@
 # CosmFoundry 阶段进度与收尾清单
 
-2027-01-02 核对并推送 Windows 主工作树 `CosmFoundry-DocsMain`。**当前处于集成验收前。** 本地和远端 main 已同步（2027-01-01/02 集成提交 `f7c283e` 及两个等效分支归并提交；其后仅文档提交）。历史核对基线为 `14d4eff`；本页“工作树与合入范围”的计数保留该基线核对时的快照。远端分支已与本地同步；下载包及渲染/打包验收不能据此视为已具备相同功能。
+2027-01-02 核对并推送 Windows 主工作树 `CosmFoundry-DocsMain`。**当前处于集成验收前。** 本地和远端 main 已同步至 `6ebcc11`（2027-01-01/02 集成提交 `f7c283e`、两个等效分支归并提交，以及 RCS 姿态辅助/喷流收尾提交 `6ebcc11`）。历史核对基线为 `14d4eff`；本页“工作树与合入范围”的计数保留该基线核对时的快照。远端分支已与本地同步；Win64 成品包已构建但 Flight 批验收未通过，详见[成品包验收](Verification/WIN64_PACKAGE_2027-01-02.md)。
 
 ## 2027-01-02 接管复测
 
-[最新同版验收](Verification/INTEGRATION_HANDOFF_2027-01-01.md)通过编辑器 331/331、玩法专项 58/58，包含着陆、分级、发射库存、尾焰与 D01 对接。**2027-01-02 后续修复**：`PadToDustmoon`、`BackgroundTransferAfterSwitch`、`InterplanetaryWindow` 通过（[自动转移有限点火修复](Verification/AUTO_TRANSFER_FINITE_BURN_FIX_2027-01-02.md)）；D01 上面级核对后改用 Vesta，双发射锁定余量 3,790.82 kg（[D01 燃料与部件核对](Verification/D01_FUEL_AND_PART_AUDIT_2027-01-02.md)）。**仍需处理** D01 外段接近仍以 RCS 为主；有画面、性能与打包验收未做。
+[最新同版验收](Verification/INTEGRATION_HANDOFF_2027-01-01.md)通过编辑器 331/331、玩法专项 58/58，包含着陆、分级、发射库存、尾焰与 D01 对接。**2027-01-02 后续修复**：`PadToDustmoon`、`BackgroundTransferAfterSwitch`、`InterplanetaryWindow` 通过（[自动转移有限点火修复](Verification/AUTO_TRANSFER_FINITE_BURN_FIX_2027-01-02.md)）；D01 上面级核对后改用 Vesta，双发射锁定余量 3,790.82 kg（[D01 燃料与部件核对](Verification/D01_FUEL_AND_PART_AUDIT_2027-01-02.md)）。**RCS 收尾**：姿态辅助、喷口分配与蓝白喷流已提交 `6ebcc11`，编辑器 332/332、飞行 8/8、D01 4/4、`Rendered.RcsJets` 通过（[RCS 验证](Verification/RCS_ATTITUDE_2027-01-02.md)）。**Win64 Development 成品包**已构建：Baseline 34/34 及 Map/Mods/旧档/转移 smoke 通过；Flight 批因 `LaunchPadCoRotation`（PQS 块流送时序）、`PadToDustmoon`（60 s 步骤超时）与 `ScreenPriority`（批内挂起、独立通过）未完成，见[成品包验收](Verification/WIN64_PACKAGE_2027-01-02.md)。**仍需处理** 上述成品包 Flight 三项、D01 外段接近以 RCS 为主、性能与画面验收。
 
 ## 九个模块
 
@@ -42,8 +42,10 @@
 | 01-01 收尾玩法回归 | 信号 3/3 + 生涯首飞 1/1；`Flight.EnginePlumes` 1/1；`AssemblyLaunch`、`LandingAndEva`、`VectorEngineWheel` 3/3。`Flight.PadToDustmoon` 当时在自动转移滑行阶段超时 | `GameplayTests-20270101-170752.log`、`-170613.log`、`-170835.log` |
 | 01-02 自动转移修复 | `PadToDustmoon` 1/1 PASS（出发/中途修正/捕获各次点火按发动机 Δv 完成）；`BackgroundTransferAfterSwitch`、`InterplanetaryWindow`（恒星 SOI 保持在轨）、`AutoTransferToDustmoon`、`ReturnFromDustmoon` 均 PASS | `GameplayTests-20270102-013123.log`、`-014457.log`、`-015114.log`、`-013345.log` |
 | 01-02 D01 部件核对 | 上面级 Forge→Vesta：`D01DockCraft` 1/1、`VesselApproach.D01` 1/1、`ContinuousD01` 3/3（锁定 3,790.82 / 4,940.62 / 3,005.65 kg） | `GameplayTests-20270102-012421.log`、`-012516.log`、`-012845.log` |
-| 01-02 编辑器（修复后） | **331/331 PASS** | `Tests-20270102-015156.log` |
+| 01-02 编辑器（自动转移/D01 修复后） | **331/331 PASS** | `Tests-20270102-015156.log` |
 | 01-02 信号与生涯回归 | 信号 3/3 + 生涯首飞 1/1 PASS | `GameplayTests-20270102-014835.log` |
+| 01-02 RCS 姿态辅助与喷流 | 编辑器 **332/332**、飞行 **8/8**、D01 **4/4**（锁定 3,173.94 / 4,940.86 / 2,967.75 kg）、`Rendered.RcsJets` PASS | `Tests-20270102-145715.log`、`GameplayTests-20270102-145818.log`、`-145903.log`、`RenderedGameplayTests-20270102-130634.log` |
+| 01-02 Win64 Development 成品包 | 构建/打包成功；Gameplay(Baseline) **34/34**、Map、Mods 3/3、SurfaceSave/Restart、TransferSmoke PASS；Flight 批超时（77 项完成中 75 成功、`LaunchPadCoRotation` 与 `PadToDustmoon` 失败，`ScreenPriority` 批内挂起；约 14 项未跑） | `Saved/TestReports/Packaged-20270102-152046/`（见[成品包验收](Verification/WIN64_PACKAGE_2027-01-02.md)） |
 | 01-01 对接玩法 | 10/10，含 3 个连续流程、目标丢失和锁定保护 | `Saved/TestReports/Docking/GameplayTests-20270101-124506.log` |
 | 01-01 通信与生涯 | 遥控权限、地面供电、网络持久化 3/3，生涯首飞 1/1。此前失败的 PointingAndSolar 已在编辑器全量中通过 | `GameplayTests-20270101-125809.log`、`GameplayTests-20270101-125842.log` |
 | 12-31 飞机玩法 | F/A-18D 失速、稳定性、系统，F-35A 发射与超音速，机库发射共 6/6。FA18DSystems 渲染复测曾因内存不足中断 | `GameplayTests-20261231-225036.log` |
@@ -73,7 +75,7 @@
 ## 建议收尾顺序
 
 1. **P0 飞行与合入。** 已修复自动转移有限点火计量（`PadToDustmoon` 通过）、后台转移降倍率请求（`BackgroundTransferAfterSwitch` 通过）与恒星 SOI 过渡后离开 rails（`InterplanetaryWindow` 通过），并完成 D01 上面级 Vesta 换型与燃料核对；继续逐组确认其他工作树是否还有未被覆盖的改动，明确源码、原始模型、运行资产、自动化和文档清单，在干净检出中确认资源可加载。
-2. **P0 同版验证。** 固定候选提交和构建，在每次测试前运行[双监视器检查](../Scripts/Test/StartTestMonitors.ps1)，确认 Aero Monitor 与 Flight Monitor 实时跟随。重跑编辑器全量、玩法、D01、通信、旧档和飞机渲染，记录版本、日志和中断。补做 Win64 包内启动与资源加载。
+2. **P0 同版验证。** 固定候选提交和构建，在每次测试前运行[双监视器检查](../Scripts/Test/StartTestMonitors.ps1)，确认 Aero Monitor 与 Flight Monitor 实时跟随。重跑编辑器全量、玩法、D01、通信、旧档和飞机渲染，记录版本、日志和中断。Win64 Development 包已构建并完成部分验收；下一步修复[成品包 Flight 批三项](Verification/WIN64_PACKAGE_2027-01-02.md)后重跑完整 `RunPackagedChecks.ps1` 并补做 `-BaselineArchive` 性能对照。
 3. **P1 体验与性能。** 同机同设置重跑十项场景，复核帧时间、峰值内存、首开和发射尖峰。贯通生涯首飞至地月工业再发射。
 4. **P2 后续开发。** 单独排期多条并发数据流下的通信模型、站点动态扣电与旧站迁移，以及智能体评测接口。
 

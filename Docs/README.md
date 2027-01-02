@@ -7,6 +7,7 @@
 ## 入门
 
 - [RCS 姿态辅助、喷流与验证](Verification/RCS_ATTITUDE_2027-01-02.md)
+- [Win64 Development 成品包验收（2027-01-02）](Verification/WIN64_PACKAGE_2027-01-02.md)
 
 - [主工作树接管与玩法回归](Verification/INTEGRATION_HANDOFF_2027-01-01.md)
 - [自动转移有限点火与后台转移修复（2027-01-02）](Verification/AUTO_TRANSFER_FINITE_BURN_FIX_2027-01-02.md)

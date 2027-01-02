@@ -2,6 +2,8 @@
 
 RCS 可辅助滚转、俯仰、偏航，允许组合平移与转向。HUD 增加 TURN 和 MOVE + TURN 状态。 [RCS 验证](../../Verification/RCS_ATTITUDE_2027-01-02.md)
 
+**2027-01-02 成品包**　Win64 Development 包 Baseline 34/34 与 Map/Mods/旧档/转移 smoke 通过；Flight 批在成品包中因 `LaunchPadCoRotation`（PQS 流送时序）、`PadToDustmoon`（60 s 步骤超时）与 `ScreenPriority`（批内挂起、独立通过）未完成，待修复后重跑。见[成品包验收](../../Verification/WIN64_PACKAGE_2027-01-02.md)。
+
 **2027-01-02**　自动转移旧式点火改按发动机积分 Δv 计量并启用末帧羽化，后台转移允许在无 warp 所有权时降回 1×，恒星 SOI 过渡后保持解析轨道；`PadToDustmoon`、`BackgroundTransferAfterSwitch`、`InterplanetaryWindow` 均通过（见[自动转移有限点火修复](../../Verification/AUTO_TRANSFER_FINITE_BURN_FIX_2027-01-02.md)）。D01 上面级核对后换用 Vesta，双发射锁定余量 3,790.82 kg（见[D01 燃料与部件核对](../../Verification/D01_FUEL_AND_PART_AUDIT_2027-01-02.md)）。 [接管回归](../../Verification/INTEGRATION_HANDOFF_2027-01-01.md)
 
 > [阶段核对 · 2027-01-01](../../PROGRESS.md)　地图交互、SAS/RCS、机动和 D01 连续交会已接入。三种起点均有自动对接记录。 [详细依据](../../Verification/D01_CONTINUOUS_2027-01-01.md)
