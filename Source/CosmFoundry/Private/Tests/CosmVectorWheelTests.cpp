@@ -138,7 +138,7 @@ bool FCosmVesselVectorWheelTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FCosmVesselManualReleaseDampTest, "CosmFoundry.Flight.ManualReleaseDampsSpin", GameplayFlags)
+	FCosmVesselManualReleaseDampTest, "CosmFoundry.Flight.SasOffCoasts", GameplayFlags)
 
 bool FCosmVesselManualReleaseDampTest::RunTest(const FString& Parameters)
 {
@@ -237,10 +237,13 @@ bool FCosmVesselManualReleaseDampTest::RunTest(const FString& Parameters)
 		if (State->Phase == 1)
 		{
 			State->SasOffAfterRate = Rate.Size();
-			TestTrue(TEXT("SAS-off release damps the roll instead of coasting"),
-				State->SasOffAfterRate < 0.02);
-			TestTrue(TEXT("Residual roll after SAS-off release is near zero"),
-				FMath::Abs(Rate.X) < 0.01);
+			// SAS off means coast: with the stick released no wheel, RCS or
+			// gimbal torque may cancel the angular momentum the pilot built up.
+			TestTrue(TEXT("SAS-off release preserves the built-up roll rate"),
+				FMath::Abs(Rate.X) > 0.5 * FMath::Abs(State->ReleaseRate)
+					&& ((Rate.X > 0.0) == (State->ReleaseRate > 0.0)));
+			TestTrue(TEXT("SAS-off release coasts above the old 8 deg/s command band"),
+				State->SasOffAfterRate > FMath::DegreesToRadians(8.0));
 			TestTrue(TEXT("Nozzle recentres after release"),
 				Deflection.Size() < FMath::DegreesToRadians(0.25));
 			// Second burn hold with SAS Stability on (the default pilot case).
@@ -254,7 +257,7 @@ bool FCosmVesselManualReleaseDampTest::RunTest(const FString& Parameters)
 		Controller.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.0f));
 		Ship->CutThrottle();
 		AddInfo(FString::Printf(
-			TEXT("ManualRelease: peakRoll=%.4f sasOffRelease=%.4f sasOffAfter=%.5f sasOnRelease=%.4f sasOnAfter=%.5f gimbalDeg=%.3f"),
+			TEXT("ManualRelease: peakRoll=%.4f sasOffRelease=%.4f sasOffCoast=%.5f sasOnRelease=%.4f sasOnAfter=%.5f gimbalDeg=%.3f"),
 			State->PeakRollRate, State->ReleaseRate, State->SasOffAfterRate,
 			State->SasReleaseRate, State->SasAfterRate,
 			FMath::RadiansToDegrees(Deflection.Size())));

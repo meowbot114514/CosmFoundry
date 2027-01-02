@@ -345,4 +345,152 @@ bool FCosmTwoOrbitRendezvous::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmVesselDockedStackControl, "CosmFoundry.Flight.DockedStackControl", GameplayFlags)
+bool FCosmVesselDockedStackControl::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	struct FState
+	{
+		TWeakObjectPtr<AVessel> Guest;
+		int32 Phase = 0;
+		double PhaseStartSec = 0.0;
+		double HostFuelBefore = 0.0;
+		double GuestFuelBefore = 0.0;
+		double FuelTotalBefore = 0.0;
+		FVector EngineDeltaBefore = FVector::ZeroVector;
+	};
+	TSharedRef<FState> State = MakeShared<FState>();
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("dock two nose-to-nose service craft and compare auto and manual engine vectors"),
+		[this, State](ACosmPlayerController& PC) -> bool
+	{
+		AVessel& Host = *CastChecked<AVessel>(PC.GetPawn());
+		UWorld& World = *PC.GetWorld();
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, World, Home)) { return true; }
+		if (!State->Guest.IsValid())
+		{
+			EquipServiceCraft(Host, TEXT("docking_s"), true);
+			const double R = Home.SurfaceRadiusM + 220000.0;
+			const FVector P(R, 0.0, 0.0);
+			const FVector V(0.0, FMath::Sqrt(Home.GM / R), 0.0);
+			Host.SetBodyRelativeState(Home.Handle, P, V);
+			Host.SetActorRotation(FQuat::Identity);
+			Host.SetSasMode(0);
+			Host.SetAutomationCommand({});
+			Host.CutThrottle();
+			Host.StopRcs();
+			Host.SetRcsEnabled(false);
+			if (!Host.IsManualControlOverride()) { Host.ToggleManual(); }
+			AVessel* Guest = World.SpawnActor<AVessel>();
+			if (!TestNotNull(TEXT("Guest spawn"), Guest)) { return true; }
+			EquipServiceCraft(*Guest, TEXT("docking_s"), true);
+			const FQuat Flip(FVector::ForwardVector, UE_DOUBLE_PI);
+			Guest->SetActorRotation(Flip);
+			TArray<FCosmDockingPort> HostPorts;
+			TArray<FCosmDockingPort> GuestPorts;
+			Host.GetDockingPorts(HostPorts);
+			Guest->GetDockingPorts(GuestPorts);
+			if (!TestEqual(TEXT("Host has one free docking port"), HostPorts.Num(), 1)
+				|| !TestEqual(TEXT("Guest has one free docking port"), GuestPorts.Num(), 1)) { return true; }
+			const FVector GuestOffset = HostPorts[0].PositionLocalM - Flip.RotateVector(GuestPorts[0].PositionLocalM);
+			Guest->SetBodyRelativeState(Home.Handle, P + GuestOffset, V);
+			Guest->SetActorRotation(Flip);
+			FString Error;
+			const bool bDocked = Host.TryDock(*Guest, HostPorts[0].PartIndex, GuestPorts[0].PartIndex, Error);
+			if (!TestTrue(FString::Printf(TEXT("Dock nose-to-nose: %s"), *Error), bDocked)) { return true; }
+			State->Guest = Guest;
+			Guest->SetHullEngineEnabled(true);
+			Host.SetHullEngineEnabled(true);
+
+			Host.SetEngineControlMode(ECosmEngineControlMode::Auto);
+			const TArray<FCosmEngineGroupSummary> AutoGroups = Host.GetEngineGroupSummaries();
+			if (!TestEqual(TEXT("Two engine groups for the docked pair"), AutoGroups.Num(), 2)) { return true; }
+			TestTrue(TEXT("Host group points forward and is selected by Auto"), AutoGroups[0].bHost && AutoGroups[0].Weight > 0.99);
+			TestTrue(TEXT("Inverted guest group is skipped by Auto"), !AutoGroups[1].bHost && AutoGroups[1].Weight < 0.01);
+			TestTrue(TEXT("Stack thrust equals the forward host engine"), Host.GetStackThrustN() > 0.9 * Host.MaxThrustN);
+			TestTrue(TEXT("Stack thrust axis is forward"), Host.GetStackThrustAxisLocal().Z > 0.99);
+
+			Host.SetEngineControlMode(ECosmEngineControlMode::Manual);
+			const TArray<FCosmEngineGroupSummary> ManualGroups = Host.GetEngineGroupSummaries();
+			TestTrue(TEXT("Manual mode fires both enabled hull groups"),
+				ManualGroups.Num() == 2 && ManualGroups[1].Weight > 0.99);
+			TestTrue(TEXT("Opposed nose-to-nose vectors cancel when both groups are enabled"),
+				Host.GetStackThrustN() < 0.15 * Host.MaxThrustN);
+			Guest->SetHullEngineEnabled(false);
+			TestTrue(TEXT("Disabling the guest restores the host thrust in manual mode"),
+				Host.GetStackThrustN() > 0.9 * Host.MaxThrustN);
+			Guest->SetHullEngineEnabled(true);
+
+			Host.SetEngineControlMode(ECosmEngineControlMode::Auto);
+			Host.SetPilotThrottle(1.0);
+			State->PhaseStartSec = Host.GetStateUniverseTimeSec();
+			State->HostFuelBefore = Host.GetCurrentStageFuelKg();
+			State->GuestFuelBefore = Guest->GetCurrentStageFuelKg();
+			State->EngineDeltaBefore = Host.GetEngineDeltaVMps();
+			State->Phase = 1;
+			return false;
+		}
+
+		AVessel* Guest = State->Guest.Get();
+		if (!TestNotNull(TEXT("Docked guest survives"), Guest)) { return true; }
+		if (State->Phase == 1)
+		{
+			if (Host.GetStateUniverseTimeSec() - State->PhaseStartSec < 0.4) { return false; }
+			TestTrue(TEXT("Auto engine burns host fuel"), Host.GetCurrentStageFuelKg() < State->HostFuelBefore - 0.1);
+			TestTrue(TEXT("Auto engine leaves the inverted guest tank untouched"),
+				FMath::IsNearlyEqual(Guest->GetCurrentStageFuelKg(), State->GuestFuelBefore, 0.01));
+			TestTrue(TEXT("Forward vector thrust accelerates along host +Z"),
+				Host.GetEngineDeltaVMps().Z - State->EngineDeltaBefore.Z > 0.05);
+			Host.CutThrottle();
+			Host.SetPilotThrottle(0.0);
+			if (!TestFalse(TEXT("Fuel auto transfer defaults to manual"), Host.IsDockedFuelAutoTransfer())
+				|| !TestFalse(TEXT("Power auto transfer defaults to manual"), Host.IsDockedPowerAutoTransfer())) { return true; }
+			Host.RestoreStageFuelState(0, {100.0});
+			Guest->RestoreStageFuelState(0, {1000.0});
+			FCosmVesselSystemsState HostSystems = Host.CaptureSystemsState();
+			FCosmVesselSystemsState GuestSystems = Guest->CaptureSystemsState();
+			HostSystems.ChargeEC = 20.0;
+			GuestSystems.ChargeEC = 180.0;
+			Host.RestoreSystemsState(HostSystems);
+			Guest->RestoreSystemsState(GuestSystems);
+			State->HostFuelBefore = Host.GetCurrentStageFuelKg();
+			State->GuestFuelBefore = Guest->GetCurrentStageFuelKg();
+			State->FuelTotalBefore = Host.GetCurrentStageFuelKg() + Guest->GetCurrentStageFuelKg();
+			State->PhaseStartSec = Host.GetStateUniverseTimeSec();
+			State->Phase = 2;
+			return false;
+		}
+		if (State->Phase == 2)
+		{
+			if (Host.GetStateUniverseTimeSec() - State->PhaseStartSec < 0.2) { return false; }
+			TestTrue(TEXT("Manual mode leaves fuel untouched"),
+				FMath::IsNearlyEqual(Host.GetCurrentStageFuelKg(), State->HostFuelBefore, 0.01)
+					&& FMath::IsNearlyEqual(Guest->GetCurrentStageFuelKg(), State->GuestFuelBefore, 0.01));
+			TestTrue(TEXT("Manual mode leaves charge untouched"),
+				FMath::IsNearlyEqual(Host.GetChargeEC(), 20.0, 0.05)
+					&& FMath::IsNearlyEqual(Guest->GetChargeEC(), 180.0, 0.05));
+			Host.SetDockedFuelAutoTransfer(true);
+			Host.SetDockedPowerAutoTransfer(true);
+			State->PhaseStartSec = Host.GetStateUniverseTimeSec();
+			State->Phase = 3;
+			return false;
+		}
+		if (Host.GetStateUniverseTimeSec() - State->PhaseStartSec < 0.2) { return false; }
+		const double HostFuelCap = Host.GetCurrentStageFuelCapacityKg();
+		const double GuestFuelCap = Guest->GetCurrentStageFuelCapacityKg();
+		TestTrue(TEXT("Auto fuel equalizes the current-stage fill fraction"), HostFuelCap > 0.0 && GuestFuelCap > 0.0
+			&& FMath::Abs(Host.GetCurrentStageFuelKg() / HostFuelCap - Guest->GetCurrentStageFuelKg() / GuestFuelCap) < 1.e-3);
+		TestTrue(TEXT("Auto fuel preserves total fuel"),
+			FMath::IsNearlyEqual(Host.GetCurrentStageFuelKg() + Guest->GetCurrentStageFuelKg(), State->FuelTotalBefore, 0.01));
+		const double HostChargeCap = Host.GetChargeCapacityEC();
+		const double GuestChargeCap = Guest->GetChargeCapacityEC();
+		TestTrue(TEXT("Auto power equalizes the charge fraction"), HostChargeCap > 0.0 && GuestChargeCap > 0.0
+			&& FMath::Abs(Host.GetChargeEC() / HostChargeCap - Guest->GetChargeEC() / GuestChargeCap) < 1.e-3);
+		return true;
+	}, 30.0);
+	AddCommand(Scenario);
+	return true;
+}
+
 #endif

@@ -17,7 +17,7 @@ private:
 	TSharedRef<SWidget> BuildTransferPanel();
 	AVessel* SelectedGuest() const;
 	AVessel* VesselForCommand();
-	FReply Transfer(bool bReceive, bool bFuel);
+	FReply Transfer(bool bReceive, bool bFuel, double Requested = -1.0);
 	FGuid GuestId;
 	TAttribute<AVessel*> Vessel, Target;
 	FGuid MessageOwner;

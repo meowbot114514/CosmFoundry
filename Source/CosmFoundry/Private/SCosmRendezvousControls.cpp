@@ -229,7 +229,7 @@ AVessel* SCosmRendezvousControls::SelectedGuest() const
 	return Ship->GetDockGuest(Selected ? Selected->HostPort : Links.Last().HostPort);
 }
 
-FReply SCosmRendezvousControls::Transfer(bool bReceive, bool bFuel)
+FReply SCosmRendezvousControls::Transfer(bool bReceive, bool bFuel, double Requested)
 {
 	auto* Ship = VesselForCommand();
 	if (!Ship) { return FReply::Handled(); }
@@ -246,9 +246,10 @@ FReply SCosmRendezvousControls::Transfer(bool bReceive, bool bFuel)
 			if (Stages[I] > 0.0) { OtherStage = I; break; }
 		}
 	}
+	const double Amount = Requested > 0.0 ? Requested : (bFuel ? 100.0 : 10.0);
 	const double Moved = bFuel
-		? Source.TransferFuelTo(Destination, bReceive ? OtherStage : Active, bReceive ? Active : OtherStage, 100.0)
-		: Source.TransferChargeTo(Destination, 10.0);
+		? Source.TransferFuelTo(Destination, bReceive ? OtherStage : Active, bReceive ? Active : OtherStage, Amount)
+		: Source.TransferChargeTo(Destination, Amount);
 	MessageOwner = Ship->GetPersistentId();
 	Message = Moved > 0.0 ? FString::Printf(TEXT("Transferred %.2f %s"), Moved, bFuel ? TEXT("kg") : TEXT("EC"))
 		: TEXT("No transfer. Check the source, destination capacity and hull condition.");
@@ -257,25 +258,60 @@ FReply SCosmRendezvousControls::Transfer(bool bReceive, bool bFuel)
 
 TSharedRef<SWidget> SCosmRendezvousControls::BuildTransferPanel()
 {
-	auto Row = [this](bool bFuel)
+	auto Row = [this](bool bFuel, bool bAll)
 	{
+		const TCHAR* TakeLabel = bFuel ? (bAll ? TEXT("TAKE ALL kg") : TEXT("TAKE 100 kg"))
+			: (bAll ? TEXT("TAKE ALL EC") : TEXT("TAKE 10 EC"));
+		const TCHAR* SendLabel = bFuel ? (bAll ? TEXT("SEND ALL kg") : TEXT("SEND 100 kg"))
+			: (bAll ? TEXT("SEND ALL EC") : TEXT("SEND 10 EC"));
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1)[SNew(SButton).IsFocusable(false).ContentPadding(FMargin(2))
-				.Text(FText::FromString(bFuel ? TEXT("TAKE 100 kg") : TEXT("TAKE 10 EC")))
-				.OnClicked_Lambda([this, bFuel]() { return Transfer(true, bFuel); })]
+				.IsEnabled_Lambda([this, bFuel]()
+				{
+					const AVessel* Ship = Vessel.Get(nullptr);
+					return Ship && (bFuel ? !Ship->IsDockedFuelAutoTransfer() : !Ship->IsDockedPowerAutoTransfer());
+				})
+				.Text(FText::FromString(TakeLabel))
+				.OnClicked_Lambda([this, bFuel, bAll]() { return Transfer(true, bFuel, bAll ? 1.0e9 : -1.0); })]
 			+ SHorizontalBox::Slot().FillWidth(1)[SNew(SButton).IsFocusable(false).ContentPadding(FMargin(2))
-				.Text(FText::FromString(bFuel ? TEXT("SEND 100 kg") : TEXT("SEND 10 EC")))
-				.OnClicked_Lambda([this, bFuel]() { return Transfer(false, bFuel); })];
+				.IsEnabled_Lambda([this, bFuel]()
+				{
+					const AVessel* Ship = Vessel.Get(nullptr);
+					return Ship && (bFuel ? !Ship->IsDockedFuelAutoTransfer() : !Ship->IsDockedPowerAutoTransfer());
+				})
+				.Text(FText::FromString(SendLabel))
+				.OnClicked_Lambda([this, bFuel, bAll]() { return Transfer(false, bFuel, bAll ? 1.0e9 : -1.0); })];
+	};
+	auto ModeButton = [this](TFunction<FString()> Label, TFunction<void(AVessel&)> Toggle)
+	{
+		return SNew(SButton).IsFocusable(false).ContentPadding(FMargin(3, 2))
+			.Text_Lambda([Label]() { return FText::FromString(Label()); })
+			.OnClicked_Lambda([this, Toggle]()
+			{
+				AVessel* Ship = Vessel.Get(nullptr);
+				if (Ship && (!Ship->GetDockingJoints().IsEmpty() || Ship->GetDockedHullCount() > 0))
+				{
+					if (AVessel* Command = VesselForCommand()) { Toggle(*Command); }
+				}
+				return FReply::Handled();
+			});
 	};
 	auto WhenDocked = [this]() { return SelectedGuest() ? EVisibility::Visible : EVisibility::Collapsed; };
+	auto WhenManualEngine = [this]()
+	{
+		const AVessel* Ship = Vessel.Get(nullptr);
+		return Ship && SelectedGuest() && Ship->GetEngineControlMode() == ECosmEngineControlMode::Manual
+			? EVisibility::Visible : EVisibility::Collapsed;
+	};
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(1, 4)[SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]()
 		{
 			const auto* Ship = Vessel.Get(nullptr);
 			if (!Ship) { return FText::GetEmpty(); }
 			const auto& Bus = Ship->GetElectricalBus();
-			FString Summary = FString::Printf(TEXT("Active stage %.1f kg | %.1f / %.1f EC\nSolar +%.3f   Load -%.3f EC/s"),
-				Ship->GetCurrentStageFuelKg(), Bus.ChargeEC, Bus.CapacityEC, Bus.GenerationECPerSec, Bus.DrawECPerSec);
+			FString Summary = FString::Printf(TEXT("Active stage %.1f kg | %.1f / %.1f EC  (solar %.3f, load %.3f EC/s)\nHost fuel %.1f kg"),
+				Ship->GetCurrentStageFuelKg(), Bus.ChargeEC, Bus.CapacityEC,
+				Bus.GenerationECPerSec, Bus.DrawECPerSec, Ship->GetCurrentStageFuelKg());
 			if (!Ship->CanOperateAfterDamage()) { Summary += TEXT("\nCommand or power unavailable"); }
 			else if (!Ship->HasElectricalPower()) { Summary += TEXT("\nNo power. Restore sunlight or transfer charge."); }
 			if (const auto* Guest = SelectedGuest())
@@ -283,6 +319,20 @@ TSharedRef<SWidget> SCosmRendezvousControls::BuildTransferPanel()
 				Summary += FString::Printf(TEXT("\n%s | %.1f kg | %.1f EC"), *Guest->GetName(), Guest->GetCurrentStageFuelKg(), Guest->GetChargeEC());
 			}
 			else { Summary += TEXT("\nTransfer with the next tank stage"); }
+			if (Ship->GetDockedHullCount() > 0)
+			{
+				Summary += FString::Printf(TEXT("\nSTACK %d  mass %.0f kg  thrust %.0f kN  dV %.0f m/s"),
+					Ship->GetDockedHullCount() + 1, Ship->GetWetMassKg(),
+					Ship->GetStackThrustN() / 1000.0, Ship->GetStackDeltaVMps());
+				TArray<FCosmEngineGroupSummary> Groups = Ship->GetEngineGroupSummaries();
+				for (const FCosmEngineGroupSummary& Group : Groups)
+				{
+					Summary += FString::Printf(TEXT("\n  %s engine: %.2f  fuel %.0f/%.0f kg%s"),
+						Group.bHost ? TEXT("HOST") : TEXT("GUEST"), Group.Weight,
+						Group.AvailableFuelKg, Group.FuelCapacityKg,
+						Group.bFueled && Group.bOperational ? TEXT("") : TEXT("  (unavailable)"));
+				}
+			}
 			return FText::FromString(Summary);
 		})]
 		+ SVerticalBox::Slot().AutoHeight()[SNew(SButton).Visibility_Lambda(WhenDocked).IsFocusable(false)
@@ -298,6 +348,54 @@ TSharedRef<SWidget> SCosmRendezvousControls::BuildTransferPanel()
 				}
 				return FReply::Handled();
 			})]
-		+ SVerticalBox::Slot().AutoHeight()[Row(true)]
-		+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).Visibility_Lambda(WhenDocked)[Row(false)]];
+		+ SVerticalBox::Slot().AutoHeight().Padding(1, 2)[SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1)[ModeButton([this]()
+				{
+					const AVessel* Ship = Vessel.Get(nullptr);
+					return FString::Printf(TEXT("ENGINE: %s"), Ship && Ship->GetEngineControlMode() == ECosmEngineControlMode::Auto ? TEXT("AUTO") : TEXT("MANUAL"));
+				}, [](AVessel& Ship)
+				{
+					Ship.SetEngineControlMode(Ship.GetEngineControlMode() == ECosmEngineControlMode::Auto
+						? ECosmEngineControlMode::Manual : ECosmEngineControlMode::Auto);
+				})]
+			+ SHorizontalBox::Slot().FillWidth(1)[ModeButton([this]()
+				{
+					const AVessel* Ship = Vessel.Get(nullptr);
+					return FString::Printf(TEXT("FUEL: %s"), Ship && Ship->IsDockedFuelAutoTransfer() ? TEXT("AUTO") : TEXT("MANUAL"));
+				}, [](AVessel& Ship) { Ship.SetDockedFuelAutoTransfer(!Ship.IsDockedFuelAutoTransfer()); })]
+			+ SHorizontalBox::Slot().FillWidth(1)[ModeButton([this]()
+				{
+					const AVessel* Ship = Vessel.Get(nullptr);
+					return FString::Printf(TEXT("POWER: %s"), Ship && Ship->IsDockedPowerAutoTransfer() ? TEXT("AUTO") : TEXT("MANUAL"));
+				}, [](AVessel& Ship) { Ship.SetDockedPowerAutoTransfer(!Ship.IsDockedPowerAutoTransfer()); })]]
+		+ SVerticalBox::Slot().AutoHeight().Padding(1, 1)[SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1)[SNew(SButton).Visibility_Lambda(WhenManualEngine).IsFocusable(false).ContentPadding(FMargin(2))
+				.Text_Lambda([this]()
+				{
+					const AVessel* Ship = Vessel.Get(nullptr);
+					return FText::FromString(FString::Printf(TEXT("HOST ENG: %s"), Ship && Ship->IsHullEngineEnabled() ? TEXT("ON") : TEXT("OFF")));
+				})
+				.OnClicked_Lambda([this]()
+				{
+					if (AVessel* Ship = VesselForCommand()) { Ship->SetHullEngineEnabled(!Ship->IsHullEngineEnabled()); }
+					return FReply::Handled();
+				})]
+			+ SHorizontalBox::Slot().FillWidth(1)[SNew(SButton).Visibility_Lambda(WhenManualEngine).IsFocusable(false).ContentPadding(FMargin(2))
+				.Text_Lambda([this]()
+				{
+					const AVessel* Guest = SelectedGuest();
+					return FText::FromString(FString::Printf(TEXT("GUEST ENG: %s"), Guest && Guest->IsHullEngineEnabled() ? TEXT("ON") : TEXT("OFF")));
+				})
+				.OnClicked_Lambda([this]()
+				{
+					if (AVessel* Guest = SelectedGuest())
+					{
+						if (AVessel* Ship = VesselForCommand()) { Guest->SetHullEngineEnabled(!Guest->IsHullEngineEnabled()); }
+					}
+					return FReply::Handled();
+				})]]
+		+ SVerticalBox::Slot().AutoHeight().Padding(1, 2)[Row(true, false)]
+		+ SVerticalBox::Slot().AutoHeight()[Row(true, true)]
+		+ SVerticalBox::Slot().AutoHeight().Padding(1, 2)[SNew(SBox).Visibility_Lambda(WhenDocked)[Row(false, false)]]
+		+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).Visibility_Lambda(WhenDocked)[Row(false, true)]];
 }

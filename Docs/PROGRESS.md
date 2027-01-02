@@ -45,6 +45,7 @@
 | 01-02 编辑器（自动转移/D01 修复后） | **331/331 PASS** | `Tests-20270102-015156.log` |
 | 01-02 信号与生涯回归 | 信号 3/3 + 生涯首飞 1/1 PASS | `GameplayTests-20270102-014835.log` |
 | 01-02 RCS 姿态辅助与喷流 | 编辑器 **332/332**、飞行 **8/8**、D01 **4/4**（锁定 3,173.94 / 4,940.86 / 2,967.75 kg）、`Rendered.RcsJets` PASS | `Tests-20270102-145715.log`、`GameplayTests-20270102-145818.log`、`-145903.log`、`RenderedGameplayTests-20270102-130634.log` |
+| 01-02 组合体矢量推进、资源转移与 SAS 关机滑行 | SAS 关闭松开姿态键后不再用动量轮/RCS/矢量发动机主动阻尼（`cosm.SasOffDamping` 默认 0）；对接组合体发动机 AUTO/MANUAL 按矢量求和，燃料/电力转移默认手动可切 AUTO；`DockedStackControl`、`SasOffCoasts`、`D01DockCraft`、`VesselApproach.D01`、`Docking`、`RcsPilotTurn`、`RcsTranslation`、`RcsControls`、`VectorEngineWheel` 共 10 项 PASS；部件操控设计见 [PART_CONTROL](Design/PART_CONTROL.md) | `GameplayTests-20270102-204607.log` |
 | 01-02 Win64 Development 成品包 | 构建/打包成功；Gameplay(Baseline) **34/34**、Map、Mods 3/3、SurfaceSave/Restart、TransferSmoke PASS；Flight 批超时（77 项完成中 75 成功、`LaunchPadCoRotation` 与 `PadToDustmoon` 失败，`ScreenPriority` 批内挂起；约 14 项未跑） | `Saved/TestReports/Packaged-20270102-152046/`（见[成品包验收](Verification/WIN64_PACKAGE_2027-01-02.md)） |
 | 01-01 对接玩法 | 10/10，含 3 个连续流程、目标丢失和锁定保护 | `Saved/TestReports/Docking/GameplayTests-20270101-124506.log` |
 | 01-01 通信与生涯 | 遥控权限、地面供电、网络持久化 3/3，生涯首飞 1/1。此前失败的 PointingAndSolar 已在编辑器全量中通过 | `GameplayTests-20270101-125809.log`、`GameplayTests-20270101-125842.log` |

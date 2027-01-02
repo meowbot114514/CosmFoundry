@@ -1,5 +1,6 @@
 #include "CosmVesselActor.h"
 
+#include "CosmCheats.h"
 #include "CosmOrbitSubsystem.h"
 #include "CosmOriginSubsystem.h"
 #include "Engine/World.h"
@@ -230,6 +231,9 @@ bool AVessel::RestoreDockingJoint(AVessel& Guest, const FCosmDockingJoint& Joint
 	Guest.DockHost = this;
 	Guest.CutThrottle();
 	Guest.StopRcs();
+	Guest.DockedVisualThrottle = 0.0;
+	Guest.ForceLedger.Reset();
+	Guest.RcsGlow.Reset();
 	Guest.SetAutomationCommand({});
 	Guest.AddTickPrerequisiteActor(this);
 	UpdatePhysicsMass();
@@ -307,6 +311,9 @@ bool AVessel::UndockPort(int32 HostPort, bool bPushApart)
 	const double MassFraction = Guest->GetWetMassKg() / GetWetMassKg();
 	Guest->RemoveTickPrerequisiteActor(this);
 	Guest->DockHost.Reset();
+	Guest->DockedVisualThrottle = 0.0;
+	Guest->ForceLedger.Reset();
+	Guest->RcsGlow.Reset();
 	Guest->ResetManualClockAndInterpolation();
 	DockedHulls.RemoveAt(Index);
 	UpdatePhysicsMass();
@@ -318,6 +325,375 @@ bool AVessel::UndockPort(int32 HostPort, bool bPushApart)
 		for (const FDockedHull& Hull : DockedHulls) { if (AVessel* Attached = Hull.Guest.Get()) { Attached->FollowDockHost(); } }
 	}
 	return true;
+}
+
+void AVessel::GatherStackEngineGroups(TArray<FStackEngineGroup>& Out) const
+{
+	Out.Reset();
+	auto AddGroup = [&Out](AVessel* HullOwner, bool bHost, const FVector& Offset, const FQuat& Rot)
+	{
+		FStackEngineGroup Group;
+		Group.HullOwner = HullOwner;
+		Group.bHost = bHost;
+		Group.OffsetLocalM = Offset;
+		Group.RotationLocal = Rot;
+		if (!HullOwner)
+		{
+			Out.Add(Group);
+			return;
+		}
+		Group.MaxThrustN = HullOwner->MaxThrustN;
+		Group.IspSec = HullOwner->IspSec;
+		Group.FuelKg = HullOwner->GetCurrentStageFuelKg();
+		Group.FuelCapacityKg = HullOwner->GetCurrentStageFuelCapacityKg();
+		Group.bOperational = HullOwner->CanOperateAfterDamage();
+		FVector ForceHost = FVector::ZeroVector;
+		if (HullOwner->VesselDefinition && HullOwner->MaxThrustN > 0.0)
+		{
+			for (const int32 PartIndex : HullOwner->StageEngineIndices)
+			{
+				if (!HullOwner->VesselDefinition->Parts.IsValidIndex(PartIndex)) { continue; }
+				const FCosmVesselPartInstance& Instance = HullOwner->VesselDefinition->Parts[PartIndex];
+				const UPartDefinition* Part = Instance.Part;
+				if (!Part || Instance.Stage != HullOwner->CurrentStage || Part->Engine.MaxThrustN <= 0.0) { continue; }
+				const FVector MountM = HullOwner->GetEnginePivotLocalM(PartIndex);
+				const FVector DirLocal = HullOwner->ComputeEngineThrustDirectionLocal(
+					FMath::DegreesToRadians(Part->Engine.GimbalRangeDeg), MountM);
+				const FVector ForceOwner = DirLocal * Part->Engine.MaxThrustN;
+				ForceHost += bHost ? ForceOwner : Rot.RotateVector(ForceOwner);
+			}
+		}
+		Group.ForceFullLocalN = ForceHost;
+		Out.Add(Group);
+	};
+	AddGroup(const_cast<AVessel*>(this), true, FVector::ZeroVector, FQuat::Identity);
+	for (const FDockedHull& Hull : DockedHulls)
+	{
+		AddGroup(Hull.Guest.Get(), false, Hull.Joint.GuestOffsetLocalM, Hull.Joint.GuestRotationLocal);
+	}
+}
+
+void AVessel::ComputeStackEngineWeights(const TArray<FStackEngineGroup>& Groups,
+	ECosmEngineControlMode Mode, TArray<double>& OutWeights)
+{
+	OutWeights.SetNumZeroed(Groups.Num());
+	if (Groups.Num() <= 1)
+	{
+		if (Groups.Num() == 1 && Groups[0].bOperational) { OutWeights[0] = 1.0; }
+		return;
+	}
+	if (Mode == ECosmEngineControlMode::Manual)
+	{
+		for (int32 Index = 0; Index < Groups.Num(); ++Index)
+		{
+			const FStackEngineGroup& G = Groups[Index];
+			const bool bEnabled = G.HullOwner && G.HullOwner->IsHullEngineEnabled();
+			OutWeights[Index] = bEnabled && G.bOperational ? 1.0 : 0.0;
+		}
+		return;
+	}
+	// Auto: prefer every group whose thrust adds along the stack's forward +Z
+	// axis. Groups pointing against it are skipped so a nose-to-nose pair does
+	// not cancel itself. If no group points forward, fall back to the strongest
+	// single group so an inverted guest can still drive the stack.
+	bool bAnyForward = false;
+	for (int32 Index = 0; Index < Groups.Num(); ++Index)
+	{
+		const FStackEngineGroup& G = Groups[Index];
+		const bool bFueled = CosmCheats::bInfiniteFuel || G.FuelKg > 0.0;
+		if (!G.bOperational || !bFueled || G.ForceFullLocalN.IsNearlyZero(1.0e-6)) { continue; }
+		if ((G.ForceFullLocalN | FVector::UpVector) > 0.05 * G.ForceFullLocalN.Size())
+		{
+			OutWeights[Index] = 1.0;
+			bAnyForward = true;
+		}
+	}
+	if (!bAnyForward)
+	{
+		int32 Best = INDEX_NONE;
+		double BestMag = 0.0;
+		for (int32 Index = 0; Index < Groups.Num(); ++Index)
+		{
+			const FStackEngineGroup& G = Groups[Index];
+			const bool bFueled = CosmCheats::bInfiniteFuel || G.FuelKg > 0.0;
+			if (!G.bOperational || !bFueled) { continue; }
+			const double Mag = G.ForceFullLocalN.Size();
+			if (Mag > BestMag * 1.0001)
+			{
+				BestMag = Mag;
+				Best = Index;
+			}
+		}
+		if (Best != INDEX_NONE) { OutWeights[Best] = 1.0; }
+	}
+}
+
+TArray<FCosmEngineGroupSummary> AVessel::GetEngineGroupSummaries() const
+{
+	TArray<FStackEngineGroup> Groups;
+	GatherStackEngineGroups(Groups);
+	TArray<double> Weights;
+	ComputeStackEngineWeights(Groups, EngineControlMode, Weights);
+	TArray<FCosmEngineGroupSummary> Out;
+	Out.Reserve(Groups.Num());
+	for (int32 Index = 0; Index < Groups.Num(); ++Index)
+	{
+		const FStackEngineGroup& G = Groups[Index];
+		FCosmEngineGroupSummary Summary;
+		Summary.Hull = G.HullOwner;
+		Summary.bHost = G.bHost;
+		Summary.bOperational = G.bOperational;
+		Summary.bManualEnabled = G.HullOwner ? G.HullOwner->IsHullEngineEnabled() : false;
+		Summary.bFueled = CosmCheats::bInfiniteFuel || G.FuelKg > 0.0;
+		Summary.AvailableFuelKg = G.FuelKg;
+		Summary.FuelCapacityKg = G.FuelCapacityKg;
+		Summary.MaxThrustN = G.MaxThrustN;
+		Summary.IspSec = G.IspSec;
+		Summary.Weight = Weights.IsValidIndex(Index) ? Weights[Index] : 0.0;
+		if (Summary.bOperational && Summary.bFueled)
+		{
+			Summary.ForceLocalN = G.ForceFullLocalN * Summary.Weight;
+		}
+		Out.Add(Summary);
+	}
+	return Out;
+}
+
+FVector AVessel::GetStackThrustLocalN() const
+{
+	FVector Total = FVector::ZeroVector;
+	for (const FCosmEngineGroupSummary& Group : GetEngineGroupSummaries())
+	{
+		Total += Group.ForceLocalN;
+	}
+	return Total;
+}
+
+FVector AVessel::GetStackThrustAxisLocal() const
+{
+	const FVector Thrust = GetStackThrustLocalN();
+	return Thrust.SizeSquared() > 1.0e-6 ? Thrust.GetSafeNormal() : FVector::UpVector;
+}
+
+double AVessel::GetStackDeltaVMps() const
+{
+	TArray<FStackEngineGroup> Groups;
+	GatherStackEngineGroups(Groups);
+	TArray<double> Weights;
+	ComputeStackEngineWeights(Groups, EngineControlMode, Weights);
+	constexpr double G0 = 9.80665;
+	FVector NetForce = FVector::ZeroVector;
+	double MassFlowKgPerSec = 0.0;
+	double UsableFuelKg = 0.0;
+	for (int32 Index = 0; Index < Groups.Num(); ++Index)
+	{
+		const FStackEngineGroup& G = Groups[Index];
+		const double Weight = Weights.IsValidIndex(Index) ? Weights[Index] : 0.0;
+		const bool bFueled = CosmCheats::bInfiniteFuel || G.FuelKg > 0.0;
+		if (!G.bOperational || !bFueled || Weight <= 0.0) { continue; }
+		NetForce += G.ForceFullLocalN * Weight;
+		MassFlowKgPerSec += Weight * G.MaxThrustN / (FMath::Max(G.IspSec, 1.0) * G0);
+		UsableFuelKg += G.FuelKg;
+	}
+	// In automatic fuel-transfer mode every docked hull can feed the firing
+	// engines, so the whole current-stage pool is usable.
+	if (bAutoTransferFuel && !DockedHulls.IsEmpty())
+	{
+		UsableFuelKg = GetCurrentStageFuelKg();
+		for (const FDockedHull& Hull : DockedHulls)
+		{
+			if (const AVessel* Guest = Hull.Guest.Get()) { UsableFuelKg += Guest->GetCurrentStageFuelKg(); }
+		}
+	}
+	const double NetThrustN = NetForce.Size();
+	if (MassFlowKgPerSec <= 0.0 || NetThrustN <= 0.0 || UsableFuelKg <= 0.0) { return 0.0; }
+	const double EffectiveIsp = NetThrustN / (G0 * MassFlowKgPerSec);
+	const double WetKg = FMath::Max(GetWetMassKg(), 1.0);
+	const double FinalKg = FMath::Max(WetKg - UsableFuelKg, 1.0);
+	return EffectiveIsp * G0 * FMath::Loge(WetKg / FinalKg);
+}
+
+void AVessel::ComputeStackEngineThrust(double SimDt, double InThrottle, const FCosmBodyInfo& Info, double AltM,
+	const FCosmAirSample& Air, const FVector& AirRelativeVelMps, const FVector& CenterLocalM,
+	FStackEngineStepResult& Out, TArray<FVector>* OutChaosMountPointsLocalM, TArray<FVector>* OutChaosForcesLocalN)
+{
+	Out = FStackEngineStepResult();
+	TArray<FStackEngineGroup> Groups;
+	GatherStackEngineGroups(Groups);
+	TArray<double> Weights;
+	ComputeStackEngineWeights(Groups, EngineControlMode, Weights);
+	for (const FDockedHull& Hull : DockedHulls)
+	{
+		if (AVessel* Guest = Hull.Guest.Get())
+		{
+			Guest->ForceLedger.Reset();
+			Guest->DockedVisualThrottle = 0.0;
+		}
+	}
+	constexpr double G0 = 9.80665;
+	const double ThrottleClamped = FMath::Clamp(InThrottle, 0.0, 1.0);
+	bool bBurnedHost = false;
+	TArray<AVessel*> BurnedGuests;
+	for (int32 GroupIndex = 0; GroupIndex < Groups.Num(); ++GroupIndex)
+	{
+		const FStackEngineGroup& G = Groups[GroupIndex];
+		AVessel* HullOwner = G.HullOwner;
+		const double Weight = Weights.IsValidIndex(GroupIndex) ? Weights[GroupIndex] : 0.0;
+		if (!HullOwner || Weight <= 0.0 || ThrottleClamped <= 0.0 || SimDt <= 0.0) { continue; }
+		const bool bFueled = CosmCheats::bInfiniteFuel || HullOwner->GetCurrentStageFuelKg() > 0.0;
+		if (!bFueled || HullOwner->MaxThrustN <= 0.0 || !HullOwner->CanOperateAfterDamage()) { continue; }
+		const double ThrustScale = HullOwner->StageThrustScale(Info, AltM, Air, AirRelativeVelMps);
+		const double RequestedThrustN = HullOwner->MaxThrustN * ThrottleClamped * Weight * ThrustScale;
+		const double RequestedBurnKg = RequestedThrustN / (FMath::Max(HullOwner->IspSec, 1.0) * G0) * SimDt;
+		if (RequestedBurnKg <= 0.0) { continue; }
+		const double CurrentFuel = HullOwner->GetCurrentStageFuelKg();
+		const double BurnKg = CosmCheats::bInfiniteFuel ? RequestedBurnKg : FMath::Min(RequestedBurnKg, CurrentFuel);
+		const double ActualThrustN = RequestedThrustN * (BurnKg / RequestedBurnKg);
+		if (ActualThrustN <= 0.0) { continue; }
+		if (!G.bHost) { HullOwner->DockedVisualThrottle = FMath::Max(HullOwner->DockedVisualThrottle, ThrottleClamped * Weight); }
+		const double FlowKgPerSec = CosmCheats::bInfiniteFuel
+			? 0.0 : BurnKg / FMath::Max(SimDt, UE_DOUBLE_SMALL_NUMBER);
+		FVector GroupForceHost = FVector::ZeroVector;
+		FVector GroupTorqueHost = FVector::ZeroVector;
+		bool bAnyEnginePart = false;
+		if (HullOwner->VesselDefinition && HullOwner->MaxThrustN > 0.0)
+		{
+			for (const int32 PartIndex : HullOwner->StageEngineIndices)
+			{
+				if (!HullOwner->VesselDefinition->Parts.IsValidIndex(PartIndex)) { continue; }
+				const FCosmVesselPartInstance& Instance = HullOwner->VesselDefinition->Parts[PartIndex];
+				const UPartDefinition* Part = Instance.Part;
+				if (!Part || Instance.Stage != HullOwner->CurrentStage || Part->Engine.MaxThrustN <= 0.0) { continue; }
+				bAnyEnginePart = true;
+				const double PartShare = Part->Engine.MaxThrustN / HullOwner->MaxThrustN;
+				const double PartThrustN = ActualThrustN * PartShare;
+				const FVector MountLocal = HullOwner->GetEnginePivotLocalM(PartIndex);
+				const FVector DirLocal = HullOwner->ComputeEngineThrustDirectionLocal(
+					FMath::DegreesToRadians(Part->Engine.GimbalRangeDeg), MountLocal);
+				const FVector ForceOwner = DirLocal * PartThrustN;
+				const FVector MountHost = G.OffsetLocalM + G.RotationLocal.RotateVector(MountLocal);
+				const FVector ForceHost = G.bHost ? ForceOwner : G.RotationLocal.RotateVector(ForceOwner);
+				GroupForceHost += ForceHost;
+				GroupTorqueHost += FVector::CrossProduct(MountHost - CenterLocalM, ForceHost);
+				if (G.bHost)
+				{
+					RecordStepForce(PartIndex, CosmStructure::ECosmLoadSource::Engine, MountLocal,
+						ForceOwner, FlowKgPerSec * PartShare);
+					Out.HostThrustN += PartThrustN;
+					LastHostEngineThrustN = Out.HostThrustN;
+				}
+				else
+				{
+					HullOwner->RecordStepForce(PartIndex, CosmStructure::ECosmLoadSource::Engine, MountLocal,
+						ForceOwner, FlowKgPerSec * PartShare);
+				}
+				if (OutChaosMountPointsLocalM && OutChaosForcesLocalN)
+				{
+					OutChaosMountPointsLocalM->Add(MountHost);
+					OutChaosForcesLocalN->Add(ForceHost);
+				}
+			}
+		}
+		if (!bAnyEnginePart)
+		{
+			const FVector ForceOwner = FVector::UpVector * ActualThrustN;
+			const FVector MountLocal = HullOwner->StageThrustCenterLocalM;
+			const FVector MountHost = G.OffsetLocalM + G.RotationLocal.RotateVector(MountLocal);
+			const FVector ForceHost = G.bHost ? ForceOwner : G.RotationLocal.RotateVector(ForceOwner);
+			GroupForceHost += ForceHost;
+			GroupTorqueHost += FVector::CrossProduct(MountHost - CenterLocalM, ForceHost);
+			if (G.bHost) { Out.HostThrustN += ActualThrustN; LastHostEngineThrustN = Out.HostThrustN; }
+			if (OutChaosMountPointsLocalM && OutChaosForcesLocalN)
+			{
+				OutChaosMountPointsLocalM->Add(MountHost);
+				OutChaosForcesLocalN->Add(ForceHost);
+			}
+		}
+		Out.ForceLocalN += GroupForceHost;
+		Out.TorqueLocalNm += GroupTorqueHost;
+		if (!G.bHost && (!GroupForceHost.IsNearlyZero() || !GroupTorqueHost.IsNearlyZero()))
+		{
+			// One hull-level row carries the guest engine resultant into the
+			// host force ledger; guest-local rows above only drive its visuals.
+			ForceLedger.Add(INDEX_NONE, FGuid(), CosmStructure::ECosmLoadSource::Engine, CenterLocalM,
+				GroupForceHost, GroupTorqueHost, 0.0, CenterOfMassLocalM, FlowKgPerSec);
+		}
+		if (!CosmCheats::bInfiniteFuel)
+		{
+			HullOwner->StageFuelKg[HullOwner->CurrentStage] = FMath::Max(CurrentFuel - BurnKg, 0.0);
+			HullOwner->FuelKg = HullOwner->GetTotalActiveFuelKg();
+			if (G.bHost) { bBurnedHost = true; }
+			else if (!BurnedGuests.Contains(HullOwner)) { BurnedGuests.Add(HullOwner); }
+		}
+	}
+	for (AVessel* Guest : BurnedGuests) { Guest->UpdatePhysicsMass(); }
+	if (bBurnedHost || !BurnedGuests.IsEmpty()) { UpdatePhysicsMass(); }
+	Out.NetThrustN = Out.ForceLocalN.Size();
+	// Can any selected group still produce thrust after this step?
+	for (int32 GroupIndex = 0; GroupIndex < Groups.Num(); ++GroupIndex)
+	{
+		const FStackEngineGroup& G = Groups[GroupIndex];
+		const double Weight = Weights.IsValidIndex(GroupIndex) ? Weights[GroupIndex] : 0.0;
+		if (!G.HullOwner || Weight <= 0.0 || !G.bOperational || G.MaxThrustN <= 0.0) { continue; }
+		if (CosmCheats::bInfiniteFuel || G.HullOwner->GetCurrentStageFuelKg() > 0.0)
+		{
+			Out.bAnyCapability = true;
+			break;
+		}
+	}
+}
+
+void AVessel::SettleDockedResourceTransfer()
+{
+	if (DockedHulls.IsEmpty() || (!bAutoTransferFuel && !bAutoTransferPower)) { return; }
+	if (bAutoTransferFuel)
+	{
+		for (const FDockedHull& Hull : DockedHulls)
+		{
+			AVessel* Guest = Hull.Guest.Get();
+			if (!Guest) { continue; }
+			const double HostCapacity = GetCurrentStageFuelCapacityKg();
+			const double GuestCapacity = Guest->GetCurrentStageFuelCapacityKg();
+			if (HostCapacity <= 0.0 || GuestCapacity <= 0.0) { continue; }
+			const double HostFill = GetCurrentStageFuelKg() / HostCapacity;
+			const double GuestFill = Guest->GetCurrentStageFuelKg() / GuestCapacity;
+			const double Diff = GuestFill - HostFill;
+			if (FMath::Abs(Diff) <= 1.0e-5) { continue; }
+			const double Amount = Diff / (1.0 / GuestCapacity + 1.0 / HostCapacity);
+			if (Amount > 0.0)
+			{
+				Guest->TransferFuelTo(*this, Guest->CurrentStage, CurrentStage, Amount);
+			}
+			else
+			{
+				TransferFuelTo(*Guest, CurrentStage, Guest->CurrentStage, -Amount);
+			}
+		}
+	}
+	if (bAutoTransferPower)
+	{
+		for (const FDockedHull& Hull : DockedHulls)
+		{
+			AVessel* Guest = Hull.Guest.Get();
+			if (!Guest) { continue; }
+			const double HostCapacity = GetChargeCapacityEC();
+			const double GuestCapacity = Guest->GetChargeCapacityEC();
+			if (HostCapacity <= 0.0 || GuestCapacity <= 0.0) { continue; }
+			const double HostFill = GetChargeEC() / HostCapacity;
+			const double GuestFill = Guest->GetChargeEC() / GuestCapacity;
+			const double Diff = GuestFill - HostFill;
+			if (FMath::Abs(Diff) <= 1.0e-5) { continue; }
+			const double Amount = Diff / (1.0 / GuestCapacity + 1.0 / HostCapacity);
+			if (Amount > 0.0)
+			{
+				Guest->TransferChargeTo(*this, Amount);
+			}
+			else
+			{
+				TransferChargeTo(*Guest, -Amount);
+			}
+		}
+	}
 }
 
 void AVessel::EndPlay(const EEndPlayReason::Type Reason)

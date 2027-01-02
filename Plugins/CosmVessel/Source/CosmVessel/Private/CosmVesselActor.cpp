@@ -61,6 +61,16 @@ namespace
 		TEXT("Multiplier on available actuator torque when ActuatorAuthority is strict."),
 		ECVF_Default);
 
+	/**
+	 * 0 = with SAS off, releasing the attitude keys leaves angular momentum
+	 * coasting; reaction wheels, RCS and engine gimbals only respond while the
+	 * pilot holds an input. 1 = the former two-second release damper.
+	 */
+	static TAutoConsoleVariable<int32> CVarSasOffReleaseDamping(
+		TEXT("cosm.SasOffDamping"), 0,
+		TEXT("1 = actively damp residual spin after releasing attitude input with SAS off; 0 = coast and keep momentum."),
+		ECVF_Default);
+
 	// Strict-mode reaction wheel sizing, expressed in the hull's own inertia
 	// frame. See RebuildActuatorCache for why a wheel must scale with the hull.
 	constexpr double CosmWheelSizingAngularAccelRadPerSec2 = 6.0;
@@ -1696,7 +1706,7 @@ bool AVessel::TryThermalFailure()
 FCosmActuatorAuthority AVessel::BuildActuatorAuthority() const
 {
 	FCosmActuatorInputs Inputs;
-	Inputs.ThrustN = LastAppliedThrustN;
+	Inputs.ThrustN = LastHostEngineThrustN;
 	Inputs.ThrustArmM = StageThrustCenterLocalM - CenterOfMassLocalM;
 	Inputs.GimbalRangeRad = CachedGimbalRangeRad;
 	if (bRcsEnabled)
@@ -1864,8 +1874,6 @@ void AVessel::Tick(float DeltaTime)
 
 	if (DockHost.IsValid())
 	{
-		RcsPlumes.Reset();
-		EnginePlumes.Reset();
 		const double PreviousEpoch = LastTickUniverseTimeSec;
 		UpdateFlightVapor(false);
 		FollowDockHost();
@@ -1891,6 +1899,23 @@ void AVessel::Tick(float DeltaTime)
 		}
 		LastTickUniverseTimeSec = GetStateUniverseTimeSec();
 		AdvanceElectricalBus(Time->GetUniverseTime());
+		const double DockVisualTimeSec = World->GetTimeSeconds();
+		if (DockHost->IsOnRails() || DockHost->GetThrottle() <= 0.0)
+		{
+			EnginePlumes.Reset();
+		}
+		else
+		{
+			UpdateEngineVisuals(DockVisualTimeSec);
+		}
+		if (RcsGlow.IsEmpty() || !bRcsEnabled)
+		{
+			RcsPlumes.Reset();
+		}
+		else
+		{
+			UpdateRcsVisuals(DockVisualTimeSec);
+		}
 		return;
 	}
 
@@ -2207,6 +2232,10 @@ void AVessel::Tick(float DeltaTime)
 	}
 
 	AdvanceElectricalBus(Time->GetUniverseTime());
+	if (!DockHost.IsValid() && !DockedHulls.IsEmpty())
+	{
+		SettleDockedResourceTransfer();
+	}
 
 	const int32 DrawAeroMode = (bPlayerControlled && !bOnRails) ? CVarCosmDrawAero.GetValueOnGameThread() : 0;
 	UpdateFlightVapor(bPlayerControlled && !bOnRails && !bLandedSleep && !IsHidden());
@@ -3408,6 +3437,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 
 	ThrustTorqueLocalNm = FVector::ZeroVector;
 	LastAppliedThrustN = 0.0;
+	LastHostEngineThrustN = 0.0;
 	LastAppliedStepLoads = {};
 	ForceLedger.Reset();
 	if (bLandedSleep)
@@ -3662,7 +3692,28 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	double ThrustN = 0.0;
 	FVector EngineAccelMps2 = FVector::ZeroVector;
 	const int32 EngineRowStart = ForceLedger.Rows.Num();
-	if (SimSeconds > 0.0 && Throttle > 0.0 && MaxThrustN > 0.0 && CurrentStageFuel > 0.0)
+	if (!DockedHulls.IsEmpty())
+	{
+		if (SimSeconds > 0.0)
+		{
+			FStackEngineStepResult StepResult;
+			ComputeStackEngineThrust(SimSeconds, Throttle, Info, AltM, Air, AirRelativeVelMps, StepCenterLocalM, StepResult);
+			ThrustN = StepResult.NetThrustN;
+			EngineAccelMps2 = StepResult.ForceLocalN.IsNearlyZero()
+				? FVector::ZeroVector : Attitude.RotateVector(StepResult.ForceLocalN / MassKg);
+			ThrustTorqueLocalNm = StepResult.TorqueLocalNm;
+			if (Throttle > 0.0 && !StepResult.bAnyCapability)
+			{
+				CutThrottle();
+				if (GEngine)
+				{
+					GEngine->AddOnScreenDebugMessage(-1, 3.0f, FColor::Orange,
+						TEXT("STACK FLAMEOUT: no selected engine has fuel"));
+				}
+			}
+		}
+	}
+	else if (SimSeconds > 0.0 && Throttle > 0.0 && MaxThrustN > 0.0 && CurrentStageFuel > 0.0)
 	{
 		// Air-breathing engines lapse with flight Mach and ambient density; rocket
 		// and other constant-thrust engines keep their full rated thrust.
@@ -3712,6 +3763,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		}
 		EngineAccelMps2 = Attitude.RotateVector(EngineForceLocalN / MassKg);
 		ThrustTorqueLocalNm = EngineTorqueLocalNm;
+		LastHostEngineThrustN = ThrustN;
 		if (!CosmCheats::bInfiniteFuel)
 		{
 			StageFuelKg[CurrentStage] = FMath::Max(CurrentStageFuel - BurnKg, 0.0);
@@ -3737,6 +3789,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	{
 		EngineAccelMps2 = Attitude.RotateVector(FVector::UpVector) * (MaxThrustAccelMps2 * Throttle);
 	}
+	if (DockedHulls.IsEmpty()) { LastHostEngineThrustN = ThrustN; }
 	LastAppliedThrustN = ThrustN;
 	LastAppliedStepLoads = CosmStructure::CaptureAppliedStepLoads(ThrustN, ThrustTorqueLocalNm, MassKg, LastStateUniverseTimeSec);
 	if (SimSeconds > 0.0 && !EngineAccelMps2.IsNearlyZero())
@@ -5281,11 +5334,39 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 	const FCosmAirSample Air = Info.SampleAir(AltM);
 	UpdateEngineGimbal(DeltaSeconds);
 	ThrustTorqueLocalNm = FVector::ZeroVector;
+	LastHostEngineThrustN = 0.0;
 	double ThrustN = 0.0;
 	FVector ChaosEngineForceLocalN = FVector::ZeroVector;
 	const double CurrentStageFuel = GetCurrentStageFuelKg();
 	const int32 EngineRowStart = ForceLedger.Rows.Num();
-	if (DeltaSeconds > 0.0 && Throttle > 0.0 && MaxThrustN > 0.0 && CurrentStageFuel > 0.0)
+	if (!DockedHulls.IsEmpty())
+	{
+		if (DeltaSeconds > 0.0)
+		{
+			FStackEngineStepResult StepResult;
+			TArray<FVector> MountPoints;
+			TArray<FVector> MountForces;
+			ComputeStackEngineThrust(DeltaSeconds, Throttle, Info, AltM, Air, AirRelativeVelMps,
+				CenterOfMassLocalM, StepResult, &MountPoints, &MountForces);
+			ThrustN = StepResult.NetThrustN;
+			ChaosEngineForceLocalN = StepResult.ForceLocalN;
+			ThrustTorqueLocalNm = StepResult.TorqueLocalNm;
+			if (ChaosSurfaceBody)
+			{
+				for (int32 Index = 0; Index < MountPoints.Num() && Index < MountForces.Num(); ++Index)
+				{
+					const FVector PointWorldCm = LocCm + Rot.RotateVector(MountPoints[Index] * 100.0);
+					ChaosSurfaceBody->AddForceAtWorldCm(Rot.RotateVector(MountForces[Index]) * 100.0, PointWorldCm);
+				}
+			}
+			if (Throttle > 0.0 && !StepResult.bAnyCapability) { CutThrottle(); }
+			if (!ChaosEngineForceLocalN.IsNearlyZero())
+			{
+				EngineDeltaVMps += Rot.RotateVector(ChaosEngineForceLocalN / MassKg) * DeltaSeconds;
+			}
+		}
+	}
+	else if (DeltaSeconds > 0.0 && Throttle > 0.0 && MaxThrustN > 0.0 && CurrentStageFuel > 0.0)
 	{
 		const double ThrustScale = StageThrustScale(Info, AltM, Air, AirRelativeVelMps);
 		const double RequestedThrustN = MaxThrustN * Throttle * ThrustScale;
@@ -5355,6 +5436,7 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 	{
 		CutThrottle();
 	}
+	if (DockedHulls.IsEmpty()) { LastHostEngineThrustN = ThrustN; }
 	LastAppliedThrustN = ThrustN;
 	LastAppliedStepLoads = CosmStructure::CaptureAppliedStepLoads(
 		ThrustN, ThrustTorqueLocalNm, GetWetMassKg(), LastStateUniverseTimeSec);
@@ -5977,10 +6059,14 @@ void AVessel::UpdateEngineGimbal(double DeltaSeconds)
 	const bool bStabilizing = SasMode != ECosmVesselSasMode::Off
 		|| !AutomationCommand.GuidanceDirection.IsNearlyZero()
 		|| !AutomationCommand.AlignmentAxis.IsNearlyZero();
-	if (bPilotAttitude)
+	if (bPilotAttitude && CVarSasOffReleaseDamping.GetValueOnGameThread() != 0)
 	{
 		// Arm the SAS-off release-damping window for the moment the stick is let go.
 		SasOffReleaseDampTimeSec = CosmVesselSasOffReleaseDampWindowSec;
+	}
+	else if (CVarSasOffReleaseDamping.GetValueOnGameThread() == 0)
+	{
+		SasOffReleaseDampTimeSec = 0.0;
 	}
 	const bool bFueled = CosmCheats::bInfiniteFuel || GetCurrentStageFuelKg() > 0.0;
 	// LastAppliedThrustN is cleared at the top of IntegrateManualFlight before
@@ -6298,7 +6384,8 @@ void AVessel::UpdateEngineVisuals(double TimeSec)
 		Mesh->SetRelativeRotation((Tilt * Mount.RelTransform.GetRotation()).GetNormalized());
 	}
 
-	if (bOnRails || Throttle <= 0.0 || !CanOperateAfterDamage() || GetCurrentStageFuelKg() <= 0.0)
+	const double EngineVisualThrottle = DockHost.IsValid() ? DockedVisualThrottle : Throttle;
+	if (bOnRails || EngineVisualThrottle <= 0.0 || !CanOperateAfterDamage() || GetCurrentStageFuelKg() <= 0.0)
 	{
 		EnginePlumes.Reset();
 		return;
@@ -6418,9 +6505,14 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm, F
 	// the pilot taps the opposite key. The damping window is armed only while
 	// the pilot is steering, so an uncommanded physical torque (e.g. an offset
 	// engine with SAS off) still turns the craft instead of being cancelled.
-	if (bPilotAttitude)
+	const bool bSasOffDampingEnabled = CVarSasOffReleaseDamping.GetValueOnGameThread() != 0;
+	if (bPilotAttitude && bSasOffDampingEnabled)
 	{
 		SasOffReleaseDampTimeSec = CosmVesselSasOffReleaseDampWindowSec;
+	}
+	else if (!bSasOffDampingEnabled)
+	{
+		SasOffReleaseDampTimeSec = 0.0;
 	}
 	else
 	{
@@ -6441,7 +6533,7 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm, F
 			LastAttitudeTorqueLocalNm = FVector::ZeroVector;
 			LastRateCommandLocalRad = FVector::ZeroVector;
 		};
-		if (SasOffReleaseDampTimeSec <= 0.0 || bLandedSleep)
+		if (!bSasOffDampingEnabled || SasOffReleaseDampTimeSec <= 0.0 || bLandedSleep)
 		{
 			NeutralizeIdleAircraftSurfaces();
 			return;
@@ -7035,8 +7127,10 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 		? 0.0
 		: FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
 			FVector::DotProduct(VelDir, NoseDir), -1.0, 1.0)));
+	const bool bDockedStack = !DockedHulls.IsEmpty();
+	const double StackThrustN = bDockedStack ? GetStackThrustN() : MaxThrustN;
 	const double ActiveThrottle = bOnRails ? 0.0 : Throttle;
-	const double ActiveThrustKN = MaxThrustN * ActiveThrottle / 1000.0;
+	const double ActiveThrustKN = StackThrustN * ActiveThrottle / 1000.0;
 	const bool bSurfaceBody = Info.bHasSurface && Info.SurfaceRadiusM > 0.0;
 	const double RangeKm = AltM / 1000.0;
 	const FString RangeText = bSurfaceBody
@@ -7102,7 +7196,7 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 		GetPartMassKg(PartMassKg);
 		CosmStructure::FCosmLoadState LoadState;
 		const double MassKg = FMath::Max(GetWetMassKg(), 1.0);
-		LoadState.LinearAccelLocalMps2 = FVector(0.0, 0.0, Throttle * MaxThrustN / MassKg);
+		LoadState.LinearAccelLocalMps2 = FVector(0.0, 0.0, Throttle * StackThrustN / MassKg);
 		LoadState.AngularVelocityLocalRad = ManualBodyState.AngularVelocityLocalRadPerSec;
 		LoadState.AngularAccelLocalRadPerSec2 = FVector(
 			LastAttitudeTorqueLocalNm.X / FMath::Max(InertiaDiagonalLocalKgM2.X, 1.0),
@@ -7172,6 +7266,23 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 				GetEffectiveParachuteAreaM2(), Canopy,
 				ActiveLegCount, HeatShieldCoverage * 100.0);
 		}
+		if (bDockedStack)
+		{
+			for (const FDockedHull& Hull : DockedHulls)
+			{
+				const AVessel* Guest = Hull.Guest.Get();
+				if (!Guest) { continue; }
+				TArray<FCosmResourceContainer> GuestContainers;
+				Guest->GetResourceContainers(GuestContainers);
+				for (const FCosmResourceContainer& Container : GuestContainers)
+				{
+					ResourceLine += FString::Printf(TEXT("  [%s] %s %.0f/%.0f (%.0f%%)"),
+						*Guest->GetName(),
+						Container.TypeId == CosmResources::EC() ? TEXT("EC") : TEXT("LFO"),
+						Container.Amount, Container.Capacity, Container.GetFraction() * 100.0);
+				}
+			}
+		}
 		if (!ResourceLine.IsEmpty())
 		{
 			GEngine->AddOnScreenDebugMessage(411, 0.0f,
@@ -7181,19 +7292,61 @@ void AVessel::UpdateDebugHud(double AltM, const FCosmBodyInfo& Info)
 	}
 
 	const double CurrentMassKg = GetWetMassKg();
-	const double CurrentTWR = MaxThrustN / (CurrentMassKg * 9.80665);
-	const FString FuelText = CosmCheats::bInfiniteFuel
-		? FString(TEXT("INF"))
-		: FString::Printf(TEXT("stg %.0f/%.0f (tot %.0f) kg"),
+	const double CurrentTWR = StackThrustN / (CurrentMassKg * 9.80665);
+	FString FuelText;
+	if (CosmCheats::bInfiniteFuel)
+	{
+		FuelText = TEXT("INF");
+	}
+	else if (bDockedStack)
+	{
+		double StackCurrentFuel = GetCurrentStageFuelKg();
+		double StackCurrentCapacity = GetCurrentStageFuelCapacityKg();
+		double StackTotalFuel = GetTotalActiveFuelKg();
+		for (const FDockedHull& Hull : DockedHulls)
+		{
+			if (const AVessel* Guest = Hull.Guest.Get())
+			{
+				StackCurrentFuel += Guest->GetCurrentStageFuelKg();
+				StackCurrentCapacity += Guest->GetCurrentStageFuelCapacityKg();
+				StackTotalFuel += Guest->GetTotalActiveFuelKg();
+			}
+		}
+		FuelText = FString::Printf(TEXT("stg %.0f/%.0f (tot %.0f) kg"),
+			StackCurrentFuel, StackCurrentCapacity, StackTotalFuel);
+	}
+	else
+	{
+		FuelText = FString::Printf(TEXT("stg %.0f/%.0f (tot %.0f) kg"),
 			GetCurrentStageFuelKg(), GetCurrentStageFuelCapacityKg(), FuelKg);
+	}
+	const double DisplayDeltaVMps = bDockedStack ? GetStackDeltaVMps() : Stats.DeltaVMps;
 	GEngine->AddOnScreenDebugMessage(
 		7, 0.0f, FColor(200, 220, 255),
 		FString::Printf(
 			TEXT("DESIGN  stage %d/%d  mass %.0f kg  fuel %s  thrust %.0f kN  TWR %.2f  dV %.0f m/s  COM (%.2f, %.2f, %.2f) m"),
 			CurrentStage + 1, TotalStages,
 			CurrentMassKg, *FuelText,
-			MaxThrustN / 1000.0, CurrentTWR, Stats.DeltaVMps,
+			StackThrustN / 1000.0, CurrentTWR, DisplayDeltaVMps,
 			CenterOfMassLocalM.X, CenterOfMassLocalM.Y, CenterOfMassLocalM.Z));
+	if (bDockedStack)
+	{
+		TArray<FCosmEngineGroupSummary> Groups = GetEngineGroupSummaries();
+		FString GroupText;
+		for (int32 Index = 0; Index < Groups.Num(); ++Index)
+		{
+			const TCHAR* Tag = Groups[Index].bHost ? TEXT("HOST") : TEXT("GUEST");
+			GroupText += FString::Printf(TEXT("%s%s %.2f"), Index ? TEXT("  ") : TEXT(""), Tag, Groups[Index].Weight);
+		}
+		const FVector Axis = GetStackThrustAxisLocal();
+		GEngine->AddOnScreenDebugMessage(405, 0.0f, FColor(160, 210, 255),
+			FString::Printf(TEXT("STACK %d  ENG %s  %s  net %.0f kN  axis (%.2f, %.2f, %.2f)  FUEL %s  POWER %s"),
+				DockedHulls.Num() + 1,
+				EngineControlMode == ECosmEngineControlMode::Auto ? TEXT("AUTO") : TEXT("MANUAL"),
+				*GroupText, StackThrustN / 1000.0, Axis.X, Axis.Y, Axis.Z,
+				bAutoTransferFuel ? TEXT("AUTO") : TEXT("MANUAL"),
+				bAutoTransferPower ? TEXT("AUTO") : TEXT("MANUAL")));
+	}
 
 	if (LastAero.DynamicPressurePa > 0.5)
 	{

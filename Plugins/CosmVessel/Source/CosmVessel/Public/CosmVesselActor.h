@@ -37,6 +37,33 @@ struct FCosmVesselAutomationCommand
 	FVector AlignmentAxis = FVector::ZeroVector;
 };
 
+/** How a docked stack chooses which hull engine groups produce thrust. */
+enum class ECosmEngineControlMode : uint8
+{
+	/** Pick effective engine groups and apply each hull's own thrust vector. */
+	Auto,
+	/** Follow the per-hull engine enable switches and the master throttle. */
+	Manual
+};
+
+/** Read-only snapshot of one docked hull's active-stage engine group. */
+struct FCosmEngineGroupSummary
+{
+	TWeakObjectPtr<class AVessel> Hull;
+	bool bHost = false;
+	bool bOperational = false;
+	bool bManualEnabled = true;
+	bool bFueled = false;
+	double AvailableFuelKg = 0.0;
+	double FuelCapacityKg = 0.0;
+	double MaxThrustN = 0.0;
+	double IspSec = 300.0;
+	/** Full-throttle share selected by Auto or by the manual enable switch. */
+	double Weight = 0.0;
+	/** Effective host-local thrust at the current weight (zero without fuel). */
+	FVector ForceLocalN = FVector::ZeroVector;
+};
+
 /** Mass of an attached part, derived from the current stage fuel. */
 struct FCosmPartMassState
 {
@@ -281,6 +308,22 @@ public:
 	void GetDockingPorts(TArray<FCosmDockingPort>& Out) const;
 	bool IsDocked() const { return DockHost.IsValid() || !DockedHulls.IsEmpty(); }
 	bool IsPortOccupied(int32 PartIndex) const;
+	/** Docked stack controls: engine group selection, summaries and resource transfer modes. */
+	void SetEngineControlMode(ECosmEngineControlMode Mode) { EngineControlMode = Mode; }
+	ECosmEngineControlMode GetEngineControlMode() const { return EngineControlMode; }
+	void SetHullEngineEnabled(bool bEnabled) { bHullEngineEnabled = bEnabled; }
+	bool IsHullEngineEnabled() const { return bHullEngineEnabled; }
+	TArray<FCosmEngineGroupSummary> GetEngineGroupSummaries() const;
+	FVector GetStackThrustLocalN() const;
+	double GetStackThrustN() const { return GetStackThrustLocalN().Size(); }
+	FVector GetStackThrustAxisLocal() const;
+	double GetStackDeltaVMps() const;
+	int32 GetDockedHullCount() const { return DockedHulls.Num(); }
+	/** Fuel and power transfer between docked hulls. Default is manual. */
+	void SetDockedFuelAutoTransfer(bool bAuto) { bAutoTransferFuel = bAuto; }
+	bool IsDockedFuelAutoTransfer() const { return bAutoTransferFuel; }
+	void SetDockedPowerAutoTransfer(bool bAuto) { bAutoTransferPower = bAuto; }
+	bool IsDockedPowerAutoTransfer() const { return bAutoTransferPower; }
 	AVessel* GetDockGuest(int32 HostPort) const;
 	TArray<FCosmDockingJoint> GetDockingJoints() const;
 	AVessel* GetDockHost() const { return DockHost.Get(); }
@@ -1103,6 +1146,43 @@ protected:
 	TWeakObjectPtr<AActor> SeparationIgnoreActor;
 	double SeparationIgnoreUntilUniverseSec = -1.0;
 	double LastAppliedThrustN = 0.0;
+	/** Hull-local engine thrust from the last step (gimbal authority input). */
+	double LastHostEngineThrustN = 0.0;
+	ECosmEngineControlMode EngineControlMode = ECosmEngineControlMode::Auto;
+	bool bHullEngineEnabled = true;
+	bool bAutoTransferFuel = false;
+	bool bAutoTransferPower = false;
+	/** Effective throttle for a docked guest's engine plume visuals. */
+	double DockedVisualThrottle = 0.0;
+	struct FStackEngineGroup
+	{
+		AVessel* HullOwner = nullptr;
+		bool bHost = false;
+		FVector OffsetLocalM = FVector::ZeroVector;
+		FQuat RotationLocal = FQuat::Identity;
+		double MaxThrustN = 0.0;
+		double IspSec = 300.0;
+		double FuelKg = 0.0;
+		double FuelCapacityKg = 0.0;
+		bool bOperational = false;
+		FVector ForceFullLocalN = FVector::ZeroVector;
+	};
+	struct FStackEngineStepResult
+	{
+		FVector ForceLocalN = FVector::ZeroVector;
+		FVector TorqueLocalNm = FVector::ZeroVector;
+		double NetThrustN = 0.0;
+		double HostThrustN = 0.0;
+		bool bAnyCapability = false;
+	};
+	void GatherStackEngineGroups(TArray<FStackEngineGroup>& Out) const;
+	static void ComputeStackEngineWeights(const TArray<FStackEngineGroup>& Groups,
+		ECosmEngineControlMode Mode, TArray<double>& OutWeights);
+	void ComputeStackEngineThrust(double SimDt, double InThrottle, const FCosmBodyInfo& Info, double AltM,
+		const FCosmAirSample& Air, const FVector& AirRelativeVelMps, const FVector& CenterLocalM,
+		FStackEngineStepResult& Out, TArray<FVector>* OutChaosMountPointsLocalM = nullptr,
+		TArray<FVector>* OutChaosForcesLocalN = nullptr);
+	void SettleDockedResourceTransfer();
 	/** Loads applied in the last integration step, before any failure handling. */
 	CosmStructure::FCosmAppliedStepLoads LastAppliedStepLoads;
 	/**
