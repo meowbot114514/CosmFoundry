@@ -7,6 +7,7 @@
 #include "CosmVabSubsystem.h"
 #include "CosmVesselActor.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
 
 bool CosmDockingPractice::Start(ACosmPlayerController& PC, bool bFar, FString& Error)
 {
@@ -74,5 +75,10 @@ bool CosmDockingPractice::Start(ACosmPlayerController& PC, bool bFar, FString& E
 	}
 	// The controller normally publishes the possessed ship on its next tick.
 	Flight->SetWarpVessel(Ship);
-	return Flight->StartRendezvous(*Ship, Target, true, Error);
+	// -CosmDockManual starts the same close-range practice but hands the ship
+	// over immediately: stopping the rendezvous task leaves SAS in stability,
+	// RCS enabled and the ship coasting at the initial separation.
+	if (!Flight->StartRendezvous(*Ship, Target, true, Error)) { return false; }
+	if (FParse::Param(FCommandLine::Get(), TEXT("CosmDockManual"))) { Flight->CancelRendezvous(*Ship); }
+	return true;
 }

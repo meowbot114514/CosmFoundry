@@ -539,6 +539,10 @@ void ACosmPlayerController::BeginPlay()
 						FString Error;
 						const bool bFar = FParse::Param(FCommandLine::Get(), TEXT("CosmDockFar"));
 						if (!CosmDockingPractice::Start(*this, bFar, Error)) { CosmShowMessage(Error, FColor::Orange); }
+						else if (FParse::Param(FCommandLine::Get(), TEXT("CosmDockManual")))
+						{
+							CosmShowMessage(TEXT("D01  |  MANUAL CONTROL  |  RCS on  |  0 for controls"), FColor::Cyan);
+						}
 						else { CosmShowMessage(TEXT("D01  |  AUTO DOCK  |  0 for controls"), FColor::Cyan); }
 						SetVirtualControlPanelOpen(true);
 						return;

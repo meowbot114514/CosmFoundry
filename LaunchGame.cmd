@@ -40,6 +40,7 @@ echo    title      title screen (default)
 echo    career     career start
 echo    normal     flight start, 120 km over Foundry-1
 echo    dock       D01 docking approach from 75 m, finite fuel
+echo    dockmanual D01 docking approach from 75 m, manual RCS control
 echo    dockfar    D01 full orbital rendezvous and docking, finite fuel
 echo    mach       F-35A transonic flight, 3 km above terrain
 echo    daynight   ground start, equator - for the day/night visual check

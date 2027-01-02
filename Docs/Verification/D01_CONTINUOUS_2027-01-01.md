@@ -6,14 +6,16 @@
 
 ```powershell
 .\LaunchGame.cmd dock -BuildFirst
+.\LaunchGame.cmd dockmanual
 .\LaunchGame.cmd dockfar
 ```
 
-快速启动菜单的 27 和 28 分别对应这两条路线。两者都使用沙盒、内置任务和有限燃料。进入世界约 5 秒后，脚本从机库载入 `cosmfoundry.base:d01_dock`，准备两艘同构上面级、选定被动目标、启用 RCS、绑定 D01 并启动自动对接。之后由游戏飞控执行。
+快速启动菜单的 27、29 和 28 分别对应这三条路线。三者都使用沙盒、内置任务和有限燃料。进入世界约 5 秒后，脚本从机库载入 `cosmfoundry.base:d01_dock`，准备两艘同构上面级、选定被动目标、启用 RCS、绑定 D01。`dock` 与 `dockfar` 启动自动对接，之后由游戏飞控执行；`dockmanual`（`-CosmDockManual`）立即以 `Manual control` 中止引导，保留 SAS 稳定、RCS 开启和 75 m 初始间隔，交给玩家手动接近。
 
 | 入口 | 初始条件 | 用途 |
 |---|---|---|
 | `dock` | 220 km 轨道，端口相隔 75 m，初始姿态相对 | 练习最后接近和补给 |
+| `dockmanual` | 同 `dock`，但引导已中止，SAS 稳定 | 手动 RCS 接近、对准与锁定 |
 | `dockfar` | 两条圆轨道分别高 220 km 和 223.5 km，相位差 0.008 rad，船间约 18.1 km | 观察出发点火、滑行、匹配速度和 RCS 交接 |
 
 按 `0` 切换控制面板，查看 **RENDEZVOUS & DOCKING**。练习入口已展开该区域。可通过 **STOP APPROACH** 中止飞控。**CANCEL D01** 只停止任务计分。不要在对接途中关闭 RCS 或接管目标船。

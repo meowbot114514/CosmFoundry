@@ -17,6 +17,7 @@ param(
         "ceria",
         "ember",
         "dock",
+        "dockmanual",
         "dockfar",
         "mach",
         "reentry",
@@ -157,6 +158,9 @@ function Get-ScenarioArgs {
         "ceria"    { return @("-CosmStartBody=Ceria", "-CosmStartAlt=80") }
         "ember"    { return @("-CosmStartBody=Ember", "-CosmStartAlt=100") }
         "dock"     { return @("-CosmStartBody=Foundry-1", "-CosmDockDemo", "-CosmStockMissions") }
+        # Same 75 m practice start as dock, but guidance is cancelled at once so
+        # the ship is handed over for manual RCS approach.
+        "dockmanual" { return @("-CosmStartBody=Foundry-1", "-CosmDockDemo", "-CosmDockManual", "-CosmStockMissions") }
         "dockfar"  { return @("-CosmStartBody=Foundry-1", "-CosmDockDemo", "-CosmDockFar", "-CosmStockMissions") }
         "mach"     { return @("-CosmStartBody=Foundry-1", "-CosmMachDemo") }
         "reentry"  { return @("-CosmStartBody=Foundry-1", "-CosmStartAlt=20") }
@@ -254,7 +258,7 @@ function Start-Game {
     # Playable entry points use the normal audio device and fuel simulation.
     if ($Name -notin @("title", "career")) {
         $gameArgs += "-NoSound"
-        if (-not $NoInfiniteFuel -and $Name -notin @("dock","dockfar")) {
+        if (-not $NoInfiniteFuel -and $Name -notin @("dock","dockmanual","dockfar")) {
             $gameArgs += "-CosmInfiniteFuel"
         }
     }
@@ -331,6 +335,7 @@ while ($true) {
     Write-Host " 26) F-35A Mach pass - 3 km AGL"
     Write-Host " 27) D01 docking - final approach from 75 m"
     Write-Host " 28) D01 docking - orbital rendezvous and capture"
+    Write-Host " 29) D01 docking - manual approach from 75 m"
     Write-Host "  0) Exit"
     $choice = Read-Host "Select"
     switch ($choice) {
@@ -362,6 +367,7 @@ while ($true) {
         "26" { Start-Game "mach"; exit 0 }
         "27" { Start-Game "dock"; exit 0 }
         "28" { Start-Game "dockfar"; exit 0 }
+        "29" { Start-Game "dockmanual"; exit 0 }
         "0" { exit 0 }
         default { Write-Host "Unknown choice: $choice" -ForegroundColor Yellow }
     }
