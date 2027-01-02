@@ -814,6 +814,9 @@ void AVessel::BuildModularAssembly(bool bStageReleased)
 	// The force ledger can outlive a fracture until the next solver step.
 	// Never retain old exhaust instances across an assembly change.
 	EnginePlumes.Reset();
+	RcsPlumes.Reset();
+	RcsGlow.Reset();
+	LastRcsStepFraction = 0.0;
 	PartBaseRelCm.Reset();
 	PartBaseRelTransforms.Reset();
 	for (const TObjectPtr<UStaticMeshComponent>& Mesh : PartMeshes)
@@ -1816,6 +1819,7 @@ void AVessel::SetDeepSpacePointMass(bool bEnabled)
 	SetActorEnableCollision(!bEnabled);
 	if (bEnabled)
 	{
+		RcsPlumes.Reset();
 		EnginePlumes.Reset();
 	}
 }
@@ -1860,6 +1864,7 @@ void AVessel::Tick(float DeltaTime)
 
 	if (DockHost.IsValid())
 	{
+		RcsPlumes.Reset();
 		EnginePlumes.Reset();
 		const double PreviousEpoch = LastTickUniverseTimeSec;
 		UpdateFlightVapor(false);
@@ -2288,6 +2293,7 @@ void AVessel::Tick(float DeltaTime)
 
 	const double NowSec = World->GetTimeSeconds();
 	UpdateEngineVisuals(NowSec);
+	UpdateRcsVisuals(NowSec);
 
 	if (bPlayerControlled)
 	{
@@ -3746,7 +3752,12 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		EngineDeltaVMps += EngineAccelMps2 * SimSeconds;
 	}
 
-	IntegrateRcs(SimSeconds, StepCenterLocalM);
+	// Solve stick and translation together before the ledger is consumed.
+	FVector ControlTorqueNm = FVector::ZeroVector;
+	FVector RcsDemandNm = FVector::ZeroVector;
+	const bool bJetControl = HasRcs() && bRcsEnabled && CanSteerAfterDamage();
+	if (bJetControl) { StepAttitudeControl(SimSeconds, ControlTorqueNm, &RcsDemandNm); }
+	IntegrateRcs(SimSeconds, StepCenterLocalM, RcsDemandNm);
 	// Aerodynamic forces, evaluated against the air the vessel is moving through.
 	const FCosmAeroFlow Flow = MakeAeroFlow(Air, AirRelativeVelMps, Attitude, StepCenterLocalM, MassKg, ThrustN);
 	ApplyAeroLoads(Flow, Attitude, false);
@@ -3835,7 +3846,6 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 	FVector ContactTorqueImpulse = FVector::ZeroVector;
 	double NormalImpulseNs = 0.0;
 	int32 LoadedLegs = 0;
-	FVector ControlTorqueNm = FVector::ZeroVector;
 	auto SampleLegFloor = [&](const FVector& TipM, double ElapsedSec, FVector& PointM, FVector& Normal, FVector& Velocity)
 	{
 		FCosmSurfaceSample Floor;
@@ -3932,7 +3942,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 				EffectiveRoll * RollRateDeg * SimSeconds);
 			ManualBodyState.Attitude = (ManualBodyState.Attitude * DeltaRot.Quaternion()).GetNormalized();
 		}
-		if (CanSteerAfterDamage())
+		if (!bJetControl && CanSteerAfterDamage())
 		{
 			StepAttitudeControl(SimSeconds, ControlTorqueNm);
 		}
@@ -4603,7 +4613,7 @@ void AVessel::IntegrateManualFlight(double DeltaSeconds)
 		// kinematic path is selected. The control torque is booked as a pure couple
 		// in the ledger, which also includes every engine, RCS, aero, gear and
 		// contact force this step produced.
-		if (CanSteerAfterDamage()) { StepAttitudeControl(SimSeconds, ControlTorqueNm); }
+		if (!bJetControl && CanSteerAfterDamage()) { StepAttitudeControl(SimSeconds, ControlTorqueNm); }
 	}
 	if (!ControlTorqueNm.IsNearlyZero())
 	{
@@ -5357,7 +5367,10 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 	// RCS translation shares the analytic allocation and propellant burn; each
 	// firing jet is applied at its mount so Chaos gets the same translation and
 	// trim torque as the manual integrator.
-	IntegrateRcs(DeltaSeconds, CenterOfMassLocalM);
+	FVector ControlTorqueNm = FVector::ZeroVector;
+	FVector RcsDemandNm = FVector::ZeroVector;
+	if (CanSteerAfterDamage()) { StepAttitudeControl(DeltaSeconds, ControlTorqueNm, &RcsDemandNm); }
+	IntegrateRcs(DeltaSeconds, CenterOfMassLocalM, RcsDemandNm);
 	if (LastRcsStepFraction > 0.0 && ChaosSurfaceBody)
 	{
 		for (int32 JetIndex = 0; JetIndex < LastRcsOutput.JetFractions.Num() && JetIndex < RcsJets.Num(); ++JetIndex)
@@ -5489,8 +5502,6 @@ void AVessel::TickChaosSurface(double DeltaSeconds)
 	// engine gimbal moment already applied at the thrust mounts above.
 	if (CanSteerAfterDamage())
 	{
-		FVector ControlTorqueNm = FVector::ZeroVector;
-		StepAttitudeControl(DeltaSeconds, ControlTorqueNm);
 		if (!ControlTorqueNm.IsNearlyZero())
 		{
 			const FVector AngAccelLocal = ManualBodyState.InverseInertiaLocalKgM2.Multiply(ControlTorqueNm);
@@ -6372,7 +6383,7 @@ void AVessel::ApplySas(double DeltaSeconds)
 	LastPublishedAttitude = GetActorQuat();
 }
 
-void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
+void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm, FVector* OutRcsNm)
 {
 	if (!bTorqueAttitude || DeltaSeconds <= 0.0)
 	{
@@ -6574,6 +6585,24 @@ void AVessel::StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm)
 	if (bStrictActuators)
 	{
 		AppliedTorque = CosmActuators::ClampTorque(Control, RequestedResidual, WheelTorque);
+		if (OutRcsNm && !Control.RcsTorqueNm.IsNearlyZero())
+		{
+			// Keep routine SAS trim on the wheels. Stick commands and release
+			// damping share the load, bounded by the installed jet moments.
+			const bool bAssist = bPilotAttitude || bSasOffReleaseDamp;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				const double Cap = LastActuatorAuthority.RcsTorqueNm[Axis] * 0.5;
+				const double Wheel = Control.WheelTorqueNm[Axis];
+				const double AxisDemand = AppliedTorque[Axis];
+				const double WheelShare = bAssist ? 0.65 : 1.0;
+				const double Jet = AxisDemand - FMath::Clamp(AxisDemand * WheelShare, -Wheel, Wheel);
+				(*OutRcsNm)[Axis] = FMath::Clamp(Jet, -Cap, Cap);
+				WheelTorque[Axis] = FMath::Clamp(AxisDemand - (*OutRcsNm)[Axis], -Wheel, Wheel);
+			}
+			// The physical jets enter through the point-force ledger, never twice.
+			AppliedTorque = WheelTorque;
+		}
 	}
 	else
 	{

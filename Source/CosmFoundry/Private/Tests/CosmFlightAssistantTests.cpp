@@ -1,6 +1,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CosmGameplayScenario.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Camera/CameraActor.h"
+#include "Materials/MaterialInterface.h"
+#include "Camera/CameraComponent.h"
+#include "UnrealClient.h"
+#if WITH_EDITOR
+#include "AssetCompilingManager.h"
+#endif
 #include "CosmFlightControlSubsystem.h"
 #include "CosmFlightRecorderSubsystem.h"
 #include "CosmKepler.h"
@@ -17,6 +25,134 @@
 #include "Misc/ScopeExit.h"
 
 using namespace CosmGameplayTest;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRenderedRcs, "CosmFoundry.Rendered.RcsJets",
+	GameplayFlags | EAutomationTestFlags::NonNullRHI)
+bool FCosmRenderedRcs::RunTest(const FString& Parameters)
+{
+	auto* Scenario = new FGameplayScenario(*this);
+	auto Frame = MakeShared<int32>(0);
+	Scenario->AddStep(TEXT("frame a coasting satellite"), [this](ACosmPlayerController& PC)
+	{
+		auto& Ship = *CastChecked<AVessel>(PC.GetPawn());
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, *Ship.GetWorld(), Home)) { return true; }
+		Ship.ApplyCraftDefinition(CosmVesselAssembler::CreateSignalSatellite(&Ship));
+		const double R = Home.SurfaceRadiusM + 220000.0;
+		if (!TestTrue(TEXT("Park satellite"), Ship.ForceRailsStateAround(Home.Handle,
+			Home.UniPosM + FVector(R, 0, 0), FVector(0, FMath::Sqrt(Home.GM / R), 0)))) { return true; }
+		Ship.ToggleManual();
+		Ship.SetSasMode(0);
+		Ship.SetRcsEnabled(true);
+		auto* Camera = PC.GetWorld()->SpawnActor<ACameraActor>();
+		if (!TestNotNull(TEXT("RCS inspection camera"), Camera)) { return true; }
+		Camera->AttachToComponent(Ship.BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		const FVector Offset(740.0, 350.0, 270.0);
+		Camera->SetActorRelativeLocation(Offset + FVector(0.0, 0.0, -70.0));
+		Camera->SetActorRelativeRotation((-Offset).Rotation());
+		Camera->GetCameraComponent()->SetFieldOfView(54.f);
+		PC.SetViewTarget(Camera);
+#if WITH_EDITOR
+		if (!TestNotNull(TEXT("RCS plume material"), LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Game/Cosm/Materials/Flight/M_Cosm_RcsJet.M_Cosm_RcsJet")))) { return true; }
+		FAssetCompilingManager::Get().FinishAllCompilation();
+#endif
+		return true;
+	});
+	Scenario->AddStep(TEXT("capture opposing jets and a translation pulse"), [this, Frame](ACosmPlayerController& PC)
+	{
+		auto& Ship = *CastChecked<AVessel>(PC.GetPawn());
+		if (FScreenshotRequest::IsScreenshotRequested()) { return false; }
+		switch (++*Frame)
+		{
+		case 40: PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::A, IE_Pressed, 1.f)); break;
+		case 44:
+			TestTrue(TEXT("Firing while rolling"), Ship.GetLastRcsStepFraction() > 0.0);
+			FScreenshotRequest::RequestScreenshot(TEXT("RcsRoll"), false, false);
+			break;
+		case 48: PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::A, IE_Released, 0.f)); break;
+		case 90: TestTrue(TEXT("Translation pulse"), Ship.RequestRcsPulse(FVector::UpVector, 0.5, true)); break;
+		case 100:
+			TestTrue(TEXT("Firing during translation"), Ship.GetLastRcsStepFraction() > 0.0);
+			FScreenshotRequest::RequestScreenshot(TEXT("RcsTranslate"), false, false);
+			break;
+		case 125:
+			Ship.SetRcsEnabled(false);
+			if (auto* Camera = Cast<ACameraActor>(PC.GetViewTarget()))
+			{
+				PC.SetViewTarget(&Ship);
+				Camera->Destroy();
+			}
+			return true;
+		}
+		return false;
+	}, 90.0);
+	AddCommand(Scenario);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRcsPilotTurn, "CosmFoundry.Flight.RcsPilotTurn", GameplayFlags)
+bool FCosmRcsPilotTurn::RunTest(const FString& Parameters)
+{
+	auto Fuel = MakeShared<double>(0.0);
+	auto* Scenario = new FGameplayScenario(*this);
+	Scenario->AddStep(TEXT("roll a probe with the RCS master on"), [this, Fuel](ACosmPlayerController& PC)
+	{
+		auto& Ship = *CastChecked<AVessel>(PC.GetPawn());
+		FCosmBodyInfo Home;
+		if (!GetHomeBody(*this, *Ship.GetWorld(), Home)) { return true; }
+		Ship.ApplyCraftDefinition(CosmVesselAssembler::CreateSignalSatellite(&Ship));
+		const double Radius = Home.SurfaceRadiusM + 220000.0;
+		if (!TestTrue(TEXT("Park probe"), Ship.ForceRailsStateAround(Home.Handle,
+			Home.UniPosM + FVector(Radius, 0, 0), FVector(0, FMath::Sqrt(Home.GM / Radius), 0)))) { return true; }
+		Ship.ToggleManual();
+		Ship.SetSasMode(0);
+		Ship.SetRcsEnabled(true);
+		*Fuel = Ship.GetFuelKg();
+		PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::A, IE_Pressed, 1.0f));
+		return true;
+	});
+	Scenario->AddStep(TEXT("check actual jet torque, flow and plume batches"), [this, Fuel](ACosmPlayerController& PC)
+	{
+		auto& Ship = *CastChecked<AVessel>(PC.GetPawn());
+		if (Ship.GetLastRcsStepFraction() <= 0.0) { return false; }
+		PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::A, IE_Released, 0.0f));
+		TestTrue(TEXT("Pilot roll produces RCS moment"), FMath::Abs(Ship.GetLastRcsOutput().TorqueLocalNm.X) > 0.01);
+		TestTrue(TEXT("Rotation spends fuel without translation input"), Ship.GetFuelKg() < *Fuel && !Ship.HasRcsTranslationInput());
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Meshes(&Ship);
+		int32 Count = 0;
+		for (auto* Mesh : Meshes)
+		{
+			if (!Mesh->ComponentHasTag(TEXT("Cosm.RCS.Outer"))) { continue; }
+			Count += Mesh->GetInstanceCount();
+			TestTrue(TEXT("RCS exhaust cannot collide"), Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+			for (int32 I = 0; I < Mesh->GetInstanceCount(); ++I)
+			{
+				FTransform Pose;
+				if (!TestTrue(TEXT("Read jet instance"), Mesh->GetInstanceTransform(I, Pose))) { continue; }
+				bool bOpposesForce = false;
+				for (const auto& Row : Ship.GetStepForceRecords())
+				{
+					if (Row.Source == CosmStructure::ECosmLoadSource::Rcs &&
+						(Row.ForceLocalN.GetSafeNormal() | Pose.GetRotation().GetAxisZ()) < -0.999)
+					{
+						bOpposesForce = true;
+					}
+				}
+				TestTrue(TEXT("Stream points opposite a firing jet"), bOpposesForce);
+			}
+		}
+		TestTrue(TEXT("Opposing nozzle streams visible with throttle closed"), Count >= 2);
+		Ship.SetRcsEnabled(false);
+		for (auto* Mesh : Meshes)
+		{
+			if (Mesh->ComponentHasTag(TEXT("Cosm.RCS.Outer"))) { TestEqual(TEXT("Cutoff clears streams"), Mesh->GetInstanceCount(), 0); }
+		}
+		return true;
+	}, 4.0);
+	AddCommand(Scenario);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRcsTranslation, "CosmFoundry.Flight.RcsTranslation", GameplayFlags)
 bool FCosmRcsTranslation::RunTest(const FString& Parameters)

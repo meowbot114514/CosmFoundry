@@ -1,6 +1,7 @@
 #include "CosmVesselActor.h"
 
 #include "CosmCheats.h"
+#include "Components/StaticMeshComponent.h"
 #include "CosmTimeSubsystem.h"
 #include "Engine/World.h"
 
@@ -12,6 +13,8 @@ void AVessel::SetRcsEnabled(bool bEnabled)
 	{
 		// The master switch is a cutoff: release both timed pulses and held input.
 		StopRcs();
+		RcsPlumes.Reset();
+		RcsGlow.Reset();
 		LastRcsOutput = {};
 	}
 }
@@ -71,13 +74,16 @@ double AVessel::GetRcsAuthority(const FVector& Direction) const
 	return FMath::Max(0.0, Output.ForceLocalN | Local) / GetWetMassKg();
 }
 
-void AVessel::IntegrateRcs(double SimSec, const FVector& WetCenterM)
+void AVessel::IntegrateRcs(double SimSec, const FVector& WetCenterM, const FVector& TorqueNm)
 {
 	LastRcsStepFraction = 0.0;
 	if (SimSec <= 0.0) { return; }
+	// Preserve sub-frame firings through a render tick, without adding impulse.
+	for (float& Glow : RcsGlow) { Glow = FMath::Max(0.f, Glow - float(SimSec / 0.095)); }
 	const bool bManual = !RcsTranslationInput.IsNearlyZero();
 	const bool bPulse = RcsRemainingSec > 0.0;
-	if (!bManual && !bPulse) { return; }
+	const bool bTurn = !TorqueNm.IsNearlyZero();
+	if (!bManual && !bPulse && !bTurn) { return; }
 	if (!bRcsEnabled || !CanOperateAfterDamage() || !HasRcs() || !HasElectricalPower() || DockHost.IsValid())
 	{
 		// RCS master switch, power or dock gate. Held input is transient and simply
@@ -86,14 +92,15 @@ void AVessel::IntegrateRcs(double SimSec, const FVector& WetCenterM)
 		LastRcsOutput = {};
 		return;
 	}
-	const FVector Command = bManual ? RcsTranslationInput : RcsTranslation;
+	const double PulseSec = FMath::Min(SimSec, RcsRemainingSec);
+	const FVector Command = bManual ? RcsTranslationInput : RcsTranslation * (bTurn ? PulseSec / SimSec : 1.0);
 	const bool bBalance = bManual ? bBalanceRcsInput : bBalanceRcs;
 	// A held pilot command fires for the whole step; a timed pulse only for its
 	// remaining duration. Forces are scaled by the powered share of the step.
-	const double ActiveSec = bManual ? SimSec : FMath::Min(SimSec, RcsRemainingSec);
-	LastRcsOutput = CosmRcs::Allocate(RcsJets, WetCenterM, Command, StageFuelKg, bBalance);
+	const double ActiveSec = (bManual || bTurn) ? SimSec : PulseSec;
+	LastRcsOutput = CosmRcs::Allocate(RcsJets, WetCenterM, Command, StageFuelKg, bBalance, TorqueNm);
 	if (!bManual) { RcsRemainingSec = FMath::Max(0.0, RcsRemainingSec - ActiveSec); }
-	if (LastRcsOutput.ForceLocalN.IsNearlyZero())
+	if (LastRcsOutput.ForceLocalN.IsNearlyZero() && LastRcsOutput.TorqueLocalNm.IsNearlyZero())
 	{
 		if (!bManual) { StopRcs(); }
 		return;
@@ -117,12 +124,48 @@ void AVessel::IntegrateRcs(double SimSec, const FVector& WetCenterM)
 	PoweredRcsSec += PoweredSec;
 	const double Fraction = PoweredSec / SimSec;
 	LastRcsStepFraction = Fraction;
+	RcsGlow.SetNumZeroed(RcsJets.Num());
 	for (int32 I = 0; I < LastRcsOutput.JetFractions.Num(); ++I)
 	{
 		const auto& Jet = RcsJets[I];
 		const double JetFraction = LastRcsOutput.JetFractions[I];
+		if (JetFraction * Fraction > 0.001)
+		{
+			RcsGlow[I] = FMath::Max(RcsGlow[I], float(FMath::Sqrt(JetFraction * Fraction)));
+		}
 		const double JetFlowKgPerSec = CosmCheats::bInfiniteFuel ? 0.0 : Jet.FuelKgPerSec * Fraction * JetFraction;
 		RecordStepForce(Jet.PartIndex, CosmStructure::ECosmLoadSource::Rcs, Jet.PositionM,
 			Jet.ForceN * (Fraction * JetFraction), JetFlowKgPerSec);
 	}
+}
+
+void AVessel::UpdateRcsVisuals(double TimeSec)
+{
+	if (!bRcsEnabled || !BodyMesh || !VesselDefinition || bOnRails || bFirstPersonCamera
+		|| bDeepSpacePointMass || RcsGlow.IsEmpty() || !HasElectricalPower() || !CanOperateAfterDamage())
+	{
+		RcsPlumes.Reset();
+		return;
+	}
+	TArray<CosmRocketFx::FExhaust, TInlineAllocator<16>> Streams;
+	for (int32 I = 0; I < RcsJets.Num() && I < RcsGlow.Num(); ++I)
+	{
+		const FCosmRcsJet& Jet = RcsJets[I];
+		const double Duty = RcsGlow[I];
+		if (Duty < 0.001 || !VesselDefinition->Parts.IsValidIndex(Jet.PartIndex)) { continue; }
+		const auto& Mount = VesselDefinition->Parts[Jet.PartIndex];
+		if (!Mount.Part || Mount.Stage < CurrentStage) { continue; }
+		const FVector Out = -Jet.ForceN.GetSafeNormal();
+		const FVector Axis = Mount.RelTransform.GetRotation().UnrotateVector(Out);
+		const FVector Half = Mount.Part->Physics.SizeM * 0.5;
+		double Reach = TNumericLimits<double>::Max();
+		for (int32 K = 0; K < 3; ++K)
+		{
+			if (FMath::Abs(Axis[K]) > 1.e-6) { Reach = FMath::Min(Reach, Half[K] / FMath::Abs(Axis[K])); }
+		}
+		const double Width = FMath::Clamp(0.20 * FMath::Sqrt(Jet.ForceN.Size() / 1000.0), 0.14, 0.36);
+		Streams.Add({(Jet.PositionM + Out * Reach) * 100.0, Jet.ForceN * Duty, Jet.ForceN.Size(), Width});
+	}
+	if (Streams.IsEmpty()) { RcsGlow.Reset(); }
+	RcsPlumes.Update(*BodyMesh, Streams, TimeSec, true);
 }

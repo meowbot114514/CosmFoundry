@@ -28,5 +28,6 @@ namespace CosmRcs
 	COSMVESSEL_API void BuildJets(const UVesselDefinition& Design, int32 FirstAttachedStage, TArray<FCosmRcsJet>& Out);
 	/** Direction and magnitude (0..1) request local translation. Empty stages provide zero authority. */
 	COSMVESSEL_API FCosmRcsSolution Allocate(TConstArrayView<FCosmRcsJet> Jets, const FVector& WetCenterM,
-		const FVector& Translation, TConstArrayView<double> StageFuelKg, bool bBalance);
+		const FVector& Translation, TConstArrayView<double> StageFuelKg, bool bBalance,
+		const FVector& RequestedTorqueNm = FVector::ZeroVector);
 }

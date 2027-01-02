@@ -1,5 +1,7 @@
 # 05 · Physics & Simulation — 当前进度
 
+平移与姿态请求由同一组有限推力喷口执行。喷口在安装点施力，控制力矩只补飞轮份额。 [RCS 验证](../../Verification/RCS_ATTITUDE_2027-01-02.md)
+
 共转参考系的支撑摩擦已补回原点速度，复合刚体在焊接与燃料更新后设置整体湿质心。 [接管回归](../../Verification/INTEGRATION_HANDOFF_2027-01-01.md)
 
 > [阶段核对 · 2027-01-01](../../PROGRESS.md)　轨道传播、局部来流、热传导与烧蚀已接入。F/A-18D 高迎角失速和力矩记录有专项回归。 [详细依据](../../Verification/FA18D_REAL_AERO_OPTIMIZATION_2026-12-31.md)

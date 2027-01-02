@@ -20,7 +20,7 @@ namespace CosmRocketFx
 	/** Two shared cone batches and a single spill light, independent of engine count. */
 	struct COSMCORE_API FEnginePlumes
 	{
-		void Update(USceneComponent& Attach, TConstArrayView<FExhaust> Engines, double TimeSec);
+		void Update(USceneComponent& Attach, TConstArrayView<FExhaust> Engines, double TimeSec, bool bRcs = false);
 		void Reset();
 
 	private:

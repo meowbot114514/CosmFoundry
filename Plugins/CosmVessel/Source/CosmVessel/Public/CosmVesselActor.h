@@ -882,7 +882,7 @@ protected:
 	/** Apply gimbal tilt and update shared exhaust batches for the firing stage. */
 	void UpdateEngineVisuals(double TimeSec);
 	/** P1 torque path: turn SAS/pilot demand into actuator torque for this substep. */
-	void StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm);
+	void StepAttitudeControl(double DeltaSeconds, FVector& InOutTorqueNm, FVector* OutRcsNm = nullptr);
 	void LeaveRailsNow();
 	void AdvanceRails();
 	friend class FCosmThermalEntryFlightTest;
@@ -1013,6 +1013,9 @@ protected:
 	FOrbitalElements RailsElements;
 
 	CosmRocketFx::FEnginePlumes EnginePlumes;
+	CosmRocketFx::FEnginePlumes RcsPlumes;
+	TArray<float, TInlineAllocator<16>> RcsGlow;
+	void UpdateRcsVisuals(double TimeSec);
 	TMap<int32, CosmVesselAssembler::FEngineVisual> EngineMeshByPart;
 	TArray<CosmRocketFx::FExhaust> EngineExhausts;
 	UPROPERTY(Transient)
@@ -1223,7 +1226,7 @@ protected:
 	bool bRcsEnabled = true;
 	double LastRcsStepFraction = 0.0;
 	FCosmRcsSolution LastRcsOutput;
-	void IntegrateRcs(double SimSec, const FVector& WetCenterM);
+	void IntegrateRcs(double SimSec, const FVector& WetCenterM, const FVector& TorqueNm);
 	/** Rebuild the cached gimbal/wheel capability after an assembly or stage change. */
 	void RebuildActuatorCache();
 	void RefreshActuatorLimits();

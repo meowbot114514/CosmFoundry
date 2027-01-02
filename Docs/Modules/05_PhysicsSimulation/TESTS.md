@@ -1,5 +1,7 @@
 # 05 · Physics & Simulation — 测试用例
 
+PHYS-RCS-ROT · `CosmFoundry.Vessel.RcsRotation` 覆盖三轴纯力偶、混合输入、逆向不可达和空箱。 [RCS 验证](../../Verification/RCS_ATTITUDE_2027-01-02.md)
+
 PHYS-CHAOS-02 · `CosmFoundry.Flight.Landing.CoastForecast` 保留撞击伤害、撞击位置及预测与实际时差 0.7 秒的检查。结合 FourLegSupport、PadStability 和 TouchdownTakeoff 复查接管后的支撑连续性。
 
 PHYS-CHAOS-01 · `CosmFoundry.Flight.ChaosStageTransfer` 检查近地分级前后的刚体质量、质心和反冲。`CosmFoundry.Baseline.PartMassAndThrust` 检查不同燃料量的一阶矩，`CosmFoundry.Flight.Landing.HullContactMaterial` 核对凸包支撑方向和材质。 [接管回归](../../Verification/INTEGRATION_HANDOFF_2027-01-01.md)

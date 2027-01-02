@@ -1631,7 +1631,7 @@ void ACosmPlayerController::OnToggleRcs()
 	const bool bEnabled = Vessel->IsRcsEnabled();
 	CosmShowMessage(
 		bEnabled
-			? TEXT("RCS ON  -  H/N fwd/back  K/I up/down  J/L left/right")
+			? TEXT("RCS ON  -  H/N K/I J/L translate  |  A/D roll  |  Arrows steer")
 			: TEXT("RCS OFF"),
 		bEnabled ? FColor::Green : FColor::Orange);
 	UE_LOG(LogTemp, Display, TEXT("CosmRcs: %s enabled=%d"), *Vessel->GetName(), bEnabled ? 1 : 0);
@@ -7122,7 +7122,13 @@ void ACosmPlayerController::CreateFlightHud()
 		if (!V->IsRcsEnabled()) { return FText::FromString(TEXT("OFF - PRESS R")); }
 		if (V->IsDocked()) { return FText::FromString(TEXT("DOCKED")); }
 		if (!V->HasElectricalPower()) { return FText::FromString(TEXT("NO POWER")); }
-		if (V->IsRcsTranslating()) { return FText::FromString(TEXT("FIRING")); }
+		if (V->GetLastRcsStepFraction() > 0.0)
+		{
+			const auto& Output = V->GetLastRcsOutput();
+			const bool bTurn = !Output.TorqueLocalNm.IsNearlyZero(0.1);
+			const bool bMove = V->HasRcsTranslationInput() || V->GetRcsRemainingSec() > 0.0;
+			return FText::FromString(bTurn ? (bMove ? TEXT("MOVE + TURN") : TEXT("TURN")) : TEXT("FIRING"));
+		}
 		return FText::FromString(TEXT("READY - HOLD KEYS"));
 	};
 	auto GetRcsStatusColor = [GetHudVessel]() -> FSlateColor

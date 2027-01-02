@@ -43,13 +43,13 @@ void SCosmRcsControls::Construct(const FArguments& Args)
 	Pulse(TEXT("+Y"), FVector::RightVector); Pulse(TEXT("−Y"), -FVector::RightVector);
 	Pulse(TEXT("+Z"), FVector::UpVector); Pulse(TEXT("−Z"), -FVector::UpVector);
 	ChildSlot[SNew(SExpandableArea).InitiallyCollapsed(true).HeaderPadding(FMargin(3, 2))
-		.HeaderContent()[SNew(STextBlock).Text(FText::FromString(TEXT("RCS TRANSLATION")))]
+		.HeaderContent()[SNew(STextBlock).Text(FText::FromString(TEXT("RCS · TRANSLATION + ATTITUDE")))]
 		.BodyContent()[SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[SNew(SCheckBox)
 				.IsChecked_Lambda([this]() { return bBalance ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { bBalance = State == ECheckBoxState::Checked; })
 				[SNew(STextBlock).Text(FText::FromString(TEXT("Balance about wet mass center")))]]
-			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("Body axes · 0.25 s pulse")))]
+			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("A/D roll · Arrows steer · 0.25 s translation")))]
 			+ SVerticalBox::Slot().AutoHeight()[Buttons]
 			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]()
 			{

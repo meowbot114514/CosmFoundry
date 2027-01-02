@@ -1,5 +1,7 @@
 # 03 · Part System — 测试用例
 
+PART-RCS-ROT · `CosmFoundry.Vessel.CF25RQuadRcs` 核对喷口布局和六向权限。 [RCS 验证](../../Verification/RCS_ATTITUDE_2027-01-02.md)
+
 > 编辑器用例覆盖目录、部件状态与分块物理。发射和耗油在游戏世界内验收。
 
 ## 1. 自动化

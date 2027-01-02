@@ -41,4 +41,28 @@ bool FCosmRcsBalanceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCosmRcsTurnTest, "CosmFoundry.Vessel.RcsRotation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCosmRcsTurnTest::RunTest(const FString& Parameters)
+{
+	const TArray<double> Fuel{1.0};
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		FVector Arm = FVector::ZeroVector, Force = FVector::ZeroVector;
+		Arm[(Axis + 1) % 3] = 1.0;
+		Force[(Axis + 2) % 3] = 1000.0;
+		const TArray<FCosmRcsJet> Jets{{Arm, Force, 0, 0.5}, {-Arm, -Force, 0, 0.5}};
+		const FVector Goal = FVector::CrossProduct(Arm, Force);
+		const auto Turn = CosmRcs::Allocate(Jets, FVector::ZeroVector, FVector::ZeroVector, Fuel, true, Goal);
+		TestTrue(TEXT("Opposed jets produce a pure couple"), Turn.ForceLocalN.Size() < 0.1 && Turn.TorqueLocalNm.Equals(Goal, 0.1));
+		TestEqual(TEXT("Both jets consume propellant"), Turn.FuelKgPerSec[0], 0.5, 0.001);
+		const auto Mixed = CosmRcs::Allocate(Jets, {}, Force * 0.00025, Fuel, true, Goal);
+		TestTrue(TEXT("Translate and turn together"), Mixed.ForceLocalN.Equals(Force * 0.25, 0.1) && Mixed.TorqueLocalNm.Equals(Goal, 0.1));
+		TestTrue(TEXT("Cannot reverse one-way jets"), CosmRcs::Allocate(Jets, {}, {}, Fuel, true, -Goal).TorqueLocalNm.IsNearlyZero());
+		const TArray<double> Empty{0.0};
+		TestTrue(TEXT("No free torque on empty stage"), CosmRcs::Allocate(Jets, {}, {}, Empty, true, Goal).TorqueLocalNm.IsNearlyZero());
+	}
+	return true;
+}
+
 #endif
