@@ -6449,6 +6449,19 @@ void UCosmVabSubsystem::FinishLaunch()
 		return;
 	}
 
+	// Release the hangar preview before the launched vessel builds its own
+	// visuals. A single-piece F/A-18D instantiates 111 articulated static-mesh
+	// components; keeping the preview batches, highlight overlays and ghost
+	// meshes alive across that load pushed the editor-game process over the
+	// system commit limit on low-memory machines.
+	ClearPreview();
+	DestroyGhostPreview();
+	if (GEngine)
+	{
+		// Full purge + RHI flush + registered memory-trim delegates.
+		GEngine->TrimMemory();
+	}
+
 	FCosmBodyInfo Info;
 	if (!Orbit->GetBodyInfo(HomeBodyHandle, Info))
 	{
